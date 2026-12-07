@@ -4,17 +4,18 @@ name: pr-title
 # becomes the merge commit subject, so keeping it conventional keeps history
 # (and any future changelog automation) clean.
 #
-# `pull_request_target` (not `pull_request`) is used so the check re-runs when
-# the title is *edited* without a new push. That trigger runs with the base
-# repo's elevated token, so this workflow is written to be safe regardless:
-#   - it never checks out the PR head; the default checkout is the trusted
-#     base branch, so no code from the fork is ever executed;
-#   - the elevated token is dropped to `contents: read`;
+# `pull_request` with the `edited` type, so the check re-runs when the title is
+# edited without a new push. GitHub blocks `pull_request_target` on public
+# repositories by default, and this check never needed its elevated token.
+# The workflow still treats the pull request as untrusted:
+#   - it checks out the base branch, not the PR, so the Makefile and the
+#     commitlint config it runs are the trusted ones;
+#   - the token is `contents: read`;
 #   - the attacker-controlled title is passed via `env`, never interpolated
 #     into the shell, so it cannot inject commands.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 permissions:
@@ -31,6 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.base_ref }}
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
