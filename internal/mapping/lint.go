@@ -328,7 +328,7 @@ func literalUserType(user string) (string, bool) {
 		return "", false
 	}
 	rest := user[colon+1:]
-	if hash := strings.IndexByte(rest, '#'); hash >= 0 {
+	if hash := hashOutside(rest); hash >= 0 {
 		relation := rest[hash+1:]
 		if strings.Contains(relation, "{{") {
 			return "", false
@@ -336,6 +336,25 @@ func literalUserType(user string) (string, bool) {
 		return typ + "#" + relation, true
 	}
 	return typ, true
+}
+
+// hashOutside is the index of the first "#" in s that is not inside a
+// {{ … }} interpolation, or -1. A "#" inside one is part of an expression
+// (a string such as "user#admin"), not the userset separator.
+func hashOutside(s string) int {
+	for i := 0; i < len(s); i++ {
+		switch {
+		case strings.HasPrefix(s[i:], "{{"):
+			end := strings.Index(s[i:], "}}")
+			if end < 0 {
+				return -1
+			}
+			i += end + 1
+		case s[i] == '#':
+			return i
+		}
+	}
+	return -1
 }
 
 // identPattern is mapper's own rule for a variable name.

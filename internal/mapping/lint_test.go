@@ -196,6 +196,24 @@ func TestLintUserTypeNotDirectlyRelatedWarns(t *testing.T) {
 	}
 }
 
+func TestLintHashInsideAnInterpolationIsNotAUserset(t *testing.T) {
+	ix := mapping.IndexModel(testModel())
+	d := &mapping.Document{Rules: []mapping.Rule{{
+		Name: "r",
+		Tuples: []mapping.Tuple{
+			// The "#" is inside a string in the expression, so the user is a
+			// plain "user", which the relation accepts.
+			{User: `user:{{ fga_escape("user#admin") }}`, Relation: "member", Object: "organization:1"},
+			// Only the "#" after the interpolation separates the userset.
+			{User: `group:{{ fga_escape("a#b") }}#member`, Relation: "member", Object: "organization:1"},
+		},
+	}}}
+
+	if ps := mapping.Lint(d, ix); len(ps) != 0 {
+		t.Fatalf("expected no problems: %+v", ps)
+	}
+}
+
 func TestLintIteratorNeedsSourceAndAlias(t *testing.T) {
 	d := &mapping.Document{Rules: []mapping.Rule{{
 		Name:     "r",
