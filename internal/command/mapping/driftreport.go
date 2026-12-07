@@ -6,10 +6,55 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/openfga/mapper/language"
+
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/mapping/snapshot"
 	"github.com/sergiught/openfga-cli/internal/output"
 )
+
+// renderDrift prints the human report: when the store was read, the snapshot
+// header, each kind of drift with its tuples, and what was not checked.
+// how says how the stored side was read ("" for a read that is not described)
+// and conf what the confirm step did (nil when nothing differed).
+func renderDrift(w io.Writer, run *snapshotRun, storeLabel string, how string, storeReadAt time.Time, stored, objects int, afterProvider bool, desired snapshot.Tuples, diff snapshot.DiffLists, notChecked []snapshot.NotChecked, conf *confirmOut) error {
+	if !output.Plain {
+		return renderDriftReport(w, run, storeLabel, how, storeReadAt, stored, objects, afterProvider, desired, diff, notChecked, conf)
+	}
+	label := output.SanitizeField(run.Provider.Label())
+	// The store line follows the provider header when the store was read after
+	// the provider, and is left out when it was not read at all.
+	if !afterProvider {
+		storeReadLine(w, run, storeLabel, how, storeReadAt, stored, 0)
+	}
+	snapshotHeader(w, run.Provider.Label(), run.Result, run.Since)
+	if afterProvider && !storeReadAt.IsZero() {
+		storeReadLine(w, run, storeLabel, how, storeReadAt, stored, objects)
+	}
+
+	// A stale tuple is shown as the delete it would become.
+	stale := deleting{diff.Stale}
+	if err := renderSections(w, []tupleSection{
+		{"missing", "in " + label + ", not in the store", diff.Missing, nil},
+		{"changed", "condition differs", diff.Changed, diff.Was},
+		{"stale", "in the store, not in " + label, stale, nil},
+	}); err != nil {
+		return err
+	}
+
+	if err := renderNotChecked(w, notChecked); err != nil {
+		return err
+	}
+	for i, n := range driftNotes(how, conf) {
+		if i == 0 {
+			_, _ = fmt.Fprintln(w)
+		}
+		if _, err := fmt.Fprintln(w, n); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // storeHowText is what ends the store line for a store read from the change log.
 func storeHowText(how string) string {
@@ -20,6 +65,40 @@ func storeHowText(how string) string {
 		return "kept copy, caught up from the change log"
 	}
 	return ""
+}
+
+// driftNotes are the lines under the report about how the stored side was read
+// and what the confirm step did.
+func driftNotes(how string, conf *confirmOut) []string {
+	var notes []string
+	if how == "changes" || how == "copy" {
+		line := "The change log can be about 2 minutes behind the store."
+		if conf != nil && conf.Ran {
+			line += " Each difference below was read again just now."
+		}
+		notes = append(notes, line)
+	}
+	if conf != nil && conf.Ran && conf.Dropped > 0 {
+		was, is := "were", "are"
+		if conf.Dropped == 1 {
+			was, is = "was", "is"
+		}
+		notes = append(notes, fmt.Sprintf("%s %s gone when read again and %s not listed.", mapping.Plural(conf.Dropped, "difference"), was, is))
+	}
+	if conf != nil && !conf.Ran {
+		notes = append(notes, "More than "+thousands(confirmLimit)+" differences: they were not read again, so some may already be fixed in the store.")
+	}
+	return notes
+}
+
+// deleting reads a list of tuples as the deletes they would become.
+type deleting struct{ snapshot.Tuples }
+
+func (d deleting) Each(fn func(language.Tuple) error) error {
+	return d.Tuples.Each(func(t language.Tuple) error {
+		t.Action = language.ActionDelete
+		return fn(t)
+	})
 }
 
 // renderNotChecked prints the plain NOT CHECKED block, nothing when empty.

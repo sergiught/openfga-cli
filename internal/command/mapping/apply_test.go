@@ -149,6 +149,12 @@ type changeReq struct {
 	PageSize                           int
 }
 
+func (fs *fakeStore) changeRequests() []changeReq {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	return append([]changeReq(nil), fs.changeReqs...)
+}
+
 // changeType is the object type of a change's tuple key.
 func changeType(key map[string]any) string {
 	obj, _ := key["object"].(string)

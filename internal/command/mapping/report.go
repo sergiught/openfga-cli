@@ -40,6 +40,37 @@ type reportSection struct {
 	was    snapshot.Tuples
 }
 
+// renderDriftReport prints the drift report. The store row comes before the
+// provider rows unless it was read after them, and is left out when the store
+// was not read at all.
+func renderDriftReport(w io.Writer, run *snapshotRun, storeLabel, how string, storeReadAt time.Time, stored, objects int, afterProvider bool, desired snapshot.Tuples, diff snapshot.DiffLists, notChecked []snapshot.NotChecked, conf *confirmOut) error {
+	label := output.SanitizeField(run.Provider.Label())
+	var rows []headerRow
+	if !afterProvider {
+		rows = append(rows, storeRow(run, storeLabel, how, storeReadAt, stored, 0))
+	}
+	rows = append(rows, providerRow(label, run.Result, run.Since))
+	if afterProvider && !storeReadAt.IsZero() {
+		rows = append(rows, storeRow(run, storeLabel, how, storeReadAt, stored, objects))
+	}
+
+	missing, changed := count(diff.Missing), count(diff.Changed)
+	sync := count(desired) - missing - changed
+	summary := strings.Join([]string{
+		countPart("+", missing, "missing", style.Green),
+		countPart("~", changed, "changed", style.Amber),
+		countPart("-", count(diff.Stale), "stale", style.Red),
+		muted(thousands(sync) + " in sync"),
+	}, joint())
+	rows = append(rows, headerRow{label: "Drift", text: summary})
+
+	return writeReport(w, rows, []reportSection{
+		{"MISSING", style.Green, "+", "in " + label + ", not in the store", diff.Missing, nil},
+		{"CHANGED", style.Amber, "~", "whose condition differs", diff.Changed, diff.Was},
+		{"STALE", style.Red, "-", "in the store, not in " + label, diff.Stale, nil},
+	}, notChecked, driftNotes(how, conf))
+}
+
 // renderBackfillReport prints the backfill report. With nothing desired it is
 // the provider row and a line saying so; the store was not read.
 func renderBackfillReport(w io.Writer, run *snapshotRun, storeLabel string, storeReadAt time.Time, stored, objects int, desired snapshot.Tuples, diff snapshot.DiffLists, existing int, notChecked []snapshot.NotChecked) error {

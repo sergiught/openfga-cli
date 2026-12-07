@@ -38,6 +38,12 @@ func storeNameRuns() []storeNameRun {
 			_, stderr, err := runBackfill(t, c, nil, mp, "--provider", "fake", "--force")
 			return stderr, err
 		}},
+		{"drift", func(t *testing.T, fs *fakeStore) (string, error) {
+			fs.tuples = append(fs.tuples, member("u1"))
+			useFakeProvider(t, fakeProvider{types: fakeTypes(), result: memberResult("u1", "u2")})
+			_, stderr, err := runDrift(t, fs.cli(), nil, driftArgs(t, driftMapping, "--force")...)
+			return stderr, err
+		}},
 	}
 }
 

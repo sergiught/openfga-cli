@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/sergiught/openfga-cli/internal/clierr"
+	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/mapping/snapshot"
 	"github.com/sergiught/openfga-cli/internal/mapping/snapshot/workfile"
 	"github.com/sergiught/openfga-cli/internal/output"
@@ -280,6 +282,26 @@ const storeRunFinishedKey = "store.run-finished"
 
 // storeWritesKey is the work file's note of the shapes its store read covered.
 const storeWritesKey = "store.writes"
+
+// storeHowKey is the work file's note of how this run read the stored side. It
+// does not start with "store.": it belongs to one run, so Adopt drops it.
+const storeHowKey = "run.store-read-how"
+
+// writtenShapes lists the shapes the mapping writes, sorted, or "*" when a rule
+// templates its type or relation and so can write any.
+func writtenShapes(doc *mapping.Document) []string {
+	seen := map[string]bool{}
+	for _, r := range doc.Rules {
+		shapes, unshaped := mapping.RuleShapes(r)
+		if unshaped > 0 {
+			seen["*"] = true
+		}
+		for _, s := range shapes {
+			seen[s.String()] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(seen))
+}
 
 // shapeName is a written shape as a message names it.
 func shapeName(w string) string {

@@ -3,6 +3,7 @@ package mapping
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,8 +37,18 @@ func exists(path string) bool {
 	return err == nil
 }
 
+// useCacheDir points the default work file location at a fresh directory.
+func useCacheDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	old := cacheDir
+	cacheDir = func() (string, error) { return dir, nil }
+	t.Cleanup(func() { cacheDir = old })
+	return dir
+}
+
 func TestWorkFileDeletedAfterAForcedRun(t *testing.T) {
-	for _, name := range []string{"backfill"} {
+	for _, name := range []string{"backfill", "drift"} {
 		t.Run(name, func(t *testing.T) {
 			configtest.Isolate(t)
 			fs := newFakeStore(t)
@@ -61,7 +72,7 @@ func TestWorkFileDeletedAfterAForcedRun(t *testing.T) {
 }
 
 func TestKeepStateKeepsIt(t *testing.T) {
-	for _, name := range []string{"backfill"} {
+	for _, name := range []string{"backfill", "drift"} {
 		t.Run(name, func(t *testing.T) {
 			configtest.Isolate(t)
 			fs := newFakeStore(t)
@@ -83,7 +94,7 @@ func TestKeepStateKeepsIt(t *testing.T) {
 }
 
 func TestFailureKeepsTheFileAndHints(t *testing.T) {
-	for _, name := range []string{"backfill"} {
+	for _, name := range []string{"backfill", "drift"} {
 		t.Run(name+" write failure", func(t *testing.T) {
 			configtest.Isolate(t)
 			fs := newFakeStore(t)
@@ -151,9 +162,79 @@ func TestFailureUnderMachineOutputPutsTheHintInTheError(t *testing.T) {
 	}
 }
 
+func TestExistingFileIsReplacedWithANotice(t *testing.T) {
+	configtest.Isolate(t)
+	dir := useCacheDir(t)
+	pinNow(t, 60e9)
+	fs := newFakeStore(t)
+	useFakeProvider(t, fakeProvider{types: fakeTypes(), result: memberResult("u1")})
+	args := driftArgs(t, driftMapping, "--force", "--keep-state")
+	if _, stderr, err := runBackfill(t, fs.cli(), nil, args...); err != nil {
+		t.Fatalf("err = %v\n%s", err, stderr)
+	}
+	found, _ := filepath.Glob(filepath.Join(dir, "ofga", "mappings", "*.db"))
+	if len(found) != 1 {
+		t.Fatalf("work files = %v", found)
+	}
+	_, stderr, err := runBackfill(t, fs.cli(), nil, args...)
+	if err != nil {
+		t.Fatalf("err = %v\n%s", err, stderr)
+	}
+	want := "discarding the unfinished run from 2026-11-19 14:03 UTC at " + found[0]
+	if strings.Count(stderr, "discarding") != 1 || !strings.Contains(stderr, want) {
+		t.Errorf("want one line %q:\n%s", want, stderr)
+	}
+	if !exists(found[0]) {
+		t.Error("the new run's file is gone")
+	}
+}
+
+func TestDefaultStateUnderCacheDir(t *testing.T) {
+	configtest.Isolate(t)
+	dir := useCacheDir(t)
+	fs := newFakeStore(t)
+	useFakeProvider(t, fakeProvider{types: fakeTypes(), result: memberResult("u1")})
+	args := driftArgs(t, driftMapping, "--force", "--keep-state")
+	if _, stderr, err := runDrift(t, fs.cli(), nil, args...); err != nil {
+		t.Fatalf("err = %v\n%s", err, stderr)
+	}
+	found, _ := filepath.Glob(filepath.Join(dir, "ofga", "mappings", "m-*.db"))
+	if len(found) != 1 {
+		t.Fatalf("work files = %v", found)
+	}
+	info, err := os.Stat(filepath.Dir(found[0]))
+	if err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("directory = %v, %v", info, err)
+	}
+}
+
+func TestNoCacheDirNeedsState(t *testing.T) {
+	for _, name := range []string{"backfill", "drift"} {
+		t.Run(name, func(t *testing.T) {
+			configtest.Isolate(t)
+			old := cacheDir
+			cacheDir = func() (string, error) { return "", errors.New("no home") }
+			t.Cleanup(func() { cacheDir = old })
+			fs := newFakeStore(t)
+			var calls int
+			useFakeProvider(t, fakeProvider{types: fakeTypes(), result: memberResult("u1"), calls: &calls})
+			_, _, err := runSnapshotCmd(t, fs.cli(), nil, name, driftArgs(t, driftMapping, "--force")...)
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if hint := clierr.NewEnvelope(err).Error.Hint; hint != "pass --state FILE to choose where the work file goes" {
+				t.Errorf("hint = %q", hint)
+			}
+			if calls != 0 || len(fs.readRequests()) != 0 || fs.writeCount() != 0 {
+				t.Errorf("provider reads = %d, store reads = %d, writes = %d", calls, len(fs.readRequests()), fs.writeCount())
+			}
+		})
+	}
+}
+
 // A provider whose Save fails stands for a work file that cannot be written.
 func TestUnwritableWorkFileFailsBeforeWriting(t *testing.T) {
-	for _, name := range []string{"backfill"} {
+	for _, name := range []string{"backfill", "drift"} {
 		t.Run(name, func(t *testing.T) {
 			configtest.Isolate(t)
 			fs := newFakeStore(t)
@@ -194,6 +275,37 @@ func TestCountedLenNeverAsksTheFile(t *testing.T) {
 	err = l.Each(func(language.Tuple) error { return nil })
 	if err == nil || !strings.Contains(err.Error(), f.Path()) {
 		t.Errorf("Each err = %v, want one naming %s", err, f.Path())
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("write failed") }
+
+// A payload that cannot be written is an output failure, not a finished run.
+func TestDriftOutputFailureKeepsTheFileAndHints(t *testing.T) {
+	configtest.Isolate(t)
+	fs := newFakeStore(t, member("u1"))
+	useFakeProvider(t, fakeProvider{types: fakeTypes(), result: memberResult("u1")})
+	state := filepath.Join(t.TempDir(), "w.db")
+	c := fs.cli()
+	c.JSON = true
+	root := New(c).Command()
+	var errb bytes.Buffer
+	root.SetOut(failingWriter{})
+	root.SetErr(&errb)
+	args := stateArgs(t, driftMapping, state, "--force")
+	root.SetArgs(append([]string{"drift"}, args...))
+	root.SilenceUsage, root.SilenceErrors = true, true
+	err := root.ExecuteContext(context.Background())
+	if err == nil {
+		t.Fatal("want the write error")
+	}
+	if !exists(state) {
+		t.Fatal("the work file was deleted")
+	}
+	if hint := clierr.NewEnvelope(err).Error.Hint; !strings.Contains(hint, keptLine("drift", args)) {
+		t.Errorf("hint = %q", hint)
 	}
 }
 
