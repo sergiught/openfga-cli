@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -88,9 +89,178 @@ type fakeStore struct {
 	writes []string
 	// failWrite makes every /write answer 400 with this body when set.
 	failWrite string
+	// failFrom, when > 0, makes the failFrom-th /write and every later one
+	// answer 400 with failWrite (or a generic body when that is empty).
+	failFrom int
+	// maxChanges, when > 0, makes a /write carrying more changes answer 400
+	// exceeded_entity_limit, as a store with a lower per-request limit does.
+	maxChanges int
+	// failAt makes only the listed (1-based) /write numbers answer 400.
+	failAt map[int]bool
+	// altStore, when set, is a second store id GET /stores/{id} answers for.
+	altStore string
+	// log, when non-nil, gets "store read" for each /read, in order with
+	// the fake provider's entries.
+	log *[]string
+	// onWrite, when non-nil, is called with the number of writes so far as
+	// each /write arrives. Returning true holds the request unanswered until
+	// the client gives up (or a few seconds pass), so a test can cancel
+	// mid-request without racing the response.
+	onWrite func(n int) bool
+	// reads records every /read request body, in order.
+	reads []readReq
+	// bigStore makes an unfiltered /read (no tuple_key) always answer with a
+	// continuation token, as a store far larger than the mapping's data does.
+	bigStore bool
+	// pageSize, when > 0, pages filtered /read answers by that many tuples.
+	pageSize int
+	// failReadObject, when set, makes a /read whose tuple_key names that object answer 400.
+	failReadObject string
+	// failReadUser, when set, makes a /read whose tuple_key names that user answer 400.
+	failReadUser string
 	// getStoreStatus, when > 0, makes GET /stores/{id} answer with it, as a
 	// credential that may read and write tuples but not the store's metadata does.
 	getStoreStatus int
+	// changes is the store's change log, oldest first. The fake appends to it on
+	// every accepted /write (writes and deletes), stamped with fs.now().
+	changes []fakeChange
+	// changeReqs records every GET /changes, in order.
+	changeReqs []changeReq
+	// lagChanges, when > 0, keeps the newest that-many changes out of /changes.
+	lagChanges int
+	// refuseChanges makes /changes answer 400 validation_error.
+	refuseChanges bool
+	// now, when non-nil, replaces time.Now for stamping changes.
+	now func() time.Time
+	// onChanges, when non-nil, is called with each GET /changes request as it arrives.
+	onChanges func(changeReq)
+}
+
+// fakeChange is one entry of the fake's change log.
+type fakeChange struct {
+	Op  string // TUPLE_OPERATION_WRITE or TUPLE_OPERATION_DELETE
+	Key map[string]any
+	At  time.Time
+}
+
+// changeReq is one GET /changes request as the fake saw it.
+type changeReq struct {
+	Type, ContinuationToken, StartTime string
+	PageSize                           int
+}
+
+// changeType is the object type of a change's tuple key.
+func changeType(key map[string]any) string {
+	obj, _ := key["object"].(string)
+	typ, _, _ := strings.Cut(obj, ":")
+	return typ
+}
+
+// serveChanges answers GET /changes as OpenFGA does: the token is
+// "<type>|<index>", a caught-up stream gets the token it sent back, and a token
+// issued for another type or a start time in the future is a 400.
+func (fs *fakeStore) serveChanges(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	req := changeReq{Type: q.Get("type"), ContinuationToken: q.Get("continuation_token"), StartTime: q.Get("start_time")}
+	req.PageSize, _ = strconv.Atoi(q.Get("page_size"))
+	fs.changeReqs = append(fs.changeReqs, req)
+	if fs.onChanges != nil {
+		fs.onChanges(req)
+	}
+	bad := func(msg string) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = fmt.Fprintf(w, `{"code":"validation_error","message":%q}`, msg)
+	}
+	if fs.refuseChanges {
+		bad("changes refused")
+		return
+	}
+	log := fs.changes[:len(fs.changes)-min(fs.lagChanges, len(fs.changes))]
+	var own []fakeChange
+	for _, c := range log {
+		if req.Type == "" || changeType(c.Key) == req.Type {
+			own = append(own, c)
+		}
+	}
+	start := 0
+	switch {
+	case req.ContinuationToken != "":
+		typ, idx, ok := strings.Cut(req.ContinuationToken, "|")
+		n, err := strconv.Atoi(idx)
+		if !ok || err != nil || typ != req.Type {
+			bad("invalid continuation token")
+			return
+		}
+		start = n
+	case req.StartTime != "":
+		at, err := time.Parse(time.RFC3339Nano, req.StartTime)
+		if err != nil || at.After(fs.clock()) {
+			bad("invalid start time")
+			return
+		}
+		start = len(own)
+		for i, c := range own {
+			if !c.At.Before(at) {
+				start = i
+				break
+			}
+		}
+	}
+	pageSize := req.PageSize
+	if pageSize <= 0 {
+		pageSize = 50
+	}
+	out := []map[string]any{}
+	token := req.ContinuationToken
+	if start < len(own) {
+		end := min(start+pageSize, len(own))
+		for _, c := range own[start:end] {
+			out = append(out, map[string]any{"tuple_key": c.Key, "operation": c.Op, "timestamp": c.At.UTC().Format(time.RFC3339Nano)})
+		}
+		token = fmt.Sprintf("%s|%d", req.Type, end)
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"changes": out, "continuation_token": token})
+}
+
+func (fs *fakeStore) clock() time.Time {
+	if fs.now != nil {
+		return fs.now()
+	}
+	return time.Now()
+}
+
+// recordChanges appends the changes of an accepted /write body to the log.
+func (fs *fakeStore) recordChanges(body []byte) {
+	var wr struct {
+		Writes struct {
+			TupleKeys []map[string]any `json:"tuple_keys"`
+		} `json:"writes"`
+		Deletes struct {
+			TupleKeys []map[string]any `json:"tuple_keys"`
+		} `json:"deletes"`
+	}
+	_ = json.Unmarshal(body, &wr)
+	at := fs.clock()
+	for _, k := range wr.Writes.TupleKeys {
+		fs.changes = append(fs.changes, fakeChange{Op: "TUPLE_OPERATION_WRITE", Key: k, At: at})
+	}
+	for _, k := range wr.Deletes.TupleKeys {
+		fs.changes = append(fs.changes, fakeChange{Op: "TUPLE_OPERATION_DELETE", Key: k, At: at})
+	}
+}
+
+// readReq is one /read request as the fake saw it.
+type readReq struct {
+	TupleKey          map[string]string `json:"tuple_key"`
+	PageSize          int               `json:"page_size"`
+	ContinuationToken string            `json:"continuation_token"`
+	Consistency       string            `json:"consistency"`
+}
+
+func (fs *fakeStore) readRequests() []readReq {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	return append([]readReq(nil), fs.reads...)
 }
 
 func newFakeStore(t *testing.T, stored ...map[string]any) *fakeStore {
@@ -108,26 +278,99 @@ func newFakeStore(t *testing.T, stored ...map[string]any) *fakeStore {
 				return
 			}
 			_, _ = io.WriteString(w, `{"id":"`+applyStoreID+`","name":"acme"}`)
+		case fs.altStore != "" && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/stores/"+fs.altStore):
+			_, _ = io.WriteString(w, `{"id":"`+fs.altStore+`","name":"other"}`)
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/changes"):
+			fs.serveChanges(w, r)
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/read"):
-			var req struct {
-				TupleKey map[string]string `json:"tuple_key"`
+			if fs.log != nil {
+				*fs.log = append(*fs.log, "store read")
 			}
+			var req readReq
 			_ = json.NewDecoder(r.Body).Decode(&req)
+			fs.reads = append(fs.reads, req)
+			// Every mappings read must see the latest writes: a read served from
+			// a cache could miss a tuple and plan a duplicate or a wrong delete.
+			if req.Consistency != "HIGHER_CONSISTENCY" {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = fmt.Fprintf(w, `{"code":"validation_error","message":"read asked for consistency %q"}`, req.Consistency)
+				return
+			}
+			if (fs.failReadObject != "" && req.TupleKey["object"] == fs.failReadObject) ||
+				(fs.failReadUser != "" && req.TupleKey["user"] == fs.failReadUser) {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `{"code":"validation_error","message":"read rejected"}`)
+				return
+			}
 			var out []map[string]any
 			for _, k := range fs.tuples {
 				if matchesKey(k, req.TupleKey) {
 					out = append(out, map[string]any{"key": k})
 				}
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"tuples": out, "continuation_token": ""})
+			token := ""
+			if fs.pageSize > 0 && len(req.TupleKey) > 0 {
+				off, _ := strconv.Atoi(req.ContinuationToken)
+				end := min(off+fs.pageSize, len(out))
+				if end < len(out) {
+					token = strconv.Itoa(end)
+				}
+				out = out[off:end]
+			}
+			if fs.bigStore && len(req.TupleKey) == 0 {
+				unfiltered := 0
+				for _, rr := range fs.reads {
+					if len(rr.TupleKey) == 0 {
+						unfiltered++
+					}
+				}
+				// A reader that never stops paging fails here instead of
+				// running until the test binary times out.
+				if unfiltered > 50 {
+					w.WriteHeader(http.StatusInternalServerError)
+					_, _ = io.WriteString(w, `{"code":"internal_error","message":"the fake store was paged more than 50 times"}`)
+					return
+				}
+				token = "more"
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"tuples": out, "continuation_token": token})
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/write"):
 			b, _ := io.ReadAll(r.Body)
 			fs.writes = append(fs.writes, string(b))
-			if fs.failWrite != "" {
-				w.WriteHeader(http.StatusBadRequest)
-				_, _ = io.WriteString(w, fs.failWrite)
+			if fs.onWrite != nil && fs.onWrite(len(fs.writes)) {
+				select {
+				case <-r.Context().Done():
+				case <-time.After(5 * time.Second):
+				}
 				return
 			}
+			if fs.maxChanges > 0 {
+				var wr struct {
+					Writes struct {
+						TupleKeys []json.RawMessage `json:"tuple_keys"`
+					} `json:"writes"`
+					Deletes struct {
+						TupleKeys []json.RawMessage `json:"tuple_keys"`
+					} `json:"deletes"`
+				}
+				_ = json.Unmarshal(b, &wr)
+				if len(wr.Writes.TupleKeys)+len(wr.Deletes.TupleKeys) > fs.maxChanges {
+					fs.writes = fs.writes[:len(fs.writes)-1]
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = fmt.Fprintf(w, `{"code":"exceeded_entity_limit","message":"The number of write operations exceeds the allowed limit of %d"}`, fs.maxChanges)
+					return
+				}
+			}
+			if fs.failWrite != "" || fs.failAt[len(fs.writes)] || (fs.failFrom > 0 && len(fs.writes) >= fs.failFrom) {
+				body := fs.failWrite
+				if body == "" {
+					body = `{"code":"validation_error","message":"write rejected"}`
+				}
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, body)
+				return
+			}
+			fs.recordChanges(b)
 			_, _ = io.WriteString(w, "{}")
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)

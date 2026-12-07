@@ -292,7 +292,7 @@ func resumeHint(cmd *cobra.Command, eventsPath, command string) string {
 	if eventsPath == "-" {
 		hint = "resume by feeding the same events to: " + command
 	}
-	for _, name := range []string{"header", "auth-token-file", "auth-client-secret-file", "auth-private-key-file"} {
+	for _, name := range secretFlags {
 		if f := cmd.Flags().Lookup(name); f != nil && f.Changed {
 			return hint + " (plus the --header/--auth-* flags you used)"
 		}

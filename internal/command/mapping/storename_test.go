@@ -24,11 +24,25 @@ func storeNameRuns() []storeNameRun {
 			_, stderr, err := runApply(t, context.Background(), fs.cli(), nil, mp, "--events", ep, "--force")
 			return stderr, err
 		}},
+		{"backfill", func(t *testing.T, fs *fakeStore) (string, error) {
+			useFakeProvider(t, fakeProvider{types: fakeTypes(), result: fakeResult()})
+			mp := writeFile(t, t.TempDir(), "m.yaml", memberSnapshotMapping)
+			_, stderr, err := runBackfill(t, fs.cli(), nil, mp, "--provider", "fake", "--force")
+			return stderr, err
+		}},
+		{"backfill -o json", func(t *testing.T, fs *fakeStore) (string, error) {
+			useFakeProvider(t, fakeProvider{types: fakeTypes(), result: fakeResult()})
+			mp := writeFile(t, t.TempDir(), "m.yaml", memberSnapshotMapping)
+			c := fs.cli()
+			c.JSON = true
+			_, stderr, err := runBackfill(t, c, nil, mp, "--provider", "fake", "--force")
+			return stderr, err
+		}},
 	}
 }
 
 // A credential may be allowed to read and write tuples but not to read the
-// store itself. The name is only for display, so the command goes on and shows
+// store itself. The name is only for display, so the commands go on and show
 // the store's id instead.
 func TestStoreNameLookupRejectedFallsBackToTheID(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound} {
@@ -44,7 +58,7 @@ func TestStoreNameLookupRejectedFallsBackToTheID(t *testing.T) {
 				if fs.writeCount() == 0 {
 					t.Fatalf("nothing written\n%s", stderr)
 				}
-				if !strings.Contains(stderr, "store "+applyStoreID) {
+				if !strings.Contains(r.name, "json") && !strings.Contains(stderr, "store "+applyStoreID) {
 					t.Errorf("stderr does not name the store by its id:\n%s", stderr)
 				}
 				if strings.Contains(stderr, "acme") {
