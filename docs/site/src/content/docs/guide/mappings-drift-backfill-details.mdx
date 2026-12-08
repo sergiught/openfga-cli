@@ -1192,7 +1192,11 @@ check can fail on drift.
   requests at a time and does not pace itself. It has not been tried against a
   hosted store that rate-limits reads.
 - **Roles.** Only roles assigned to a member directly are read.
-- **Groups.** There is no snapshot type for them.
+- **Groups.** There is no snapshot type for them, so the tuples a rule writes
+  from group events are never in the snapshot. In a shape no snapshot rule
+  writes they are left alone. In a shape a snapshot rule also writes they look
+  stale, and `--prune` deletes them, as with any other writer of an owned
+  shape.
 - **A delete rule and the order of events.** A snapshot does not say which
   event happened last, so a tuple that one event writes and a rule on an earlier
   type, or on the same type, removes is set aside and listed under `NOT CHECKED`.

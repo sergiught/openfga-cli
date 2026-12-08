@@ -201,8 +201,13 @@ read it is still deleted.
 
 - **Groups.** Relationship Sync handles SCIM group events and group role
   assignments. Auth0 has no snapshot type for them, so their tuples cannot be
-  backfilled or checked. They are never reported as stale either: their shapes
-  are not written by a snapshot rule.
+  backfilled or checked. Whether they can be reported as stale depends on
+  their shapes. A group rule that writes a shape no snapshot rule writes is
+  left alone and listed under `NOT CHECKED`. A group rule that writes a shape
+  a snapshot rule also writes, such as `user assignee role`, is not: the tuples
+  that came from groups are not in the snapshot, so `drift` reports them as
+  stale and `--prune` deletes them. Do not use `--prune` on a mapping where
+  the two share a shape.
 - **Tuples another system writes.** If something other than the pipeline writes
   a shape that a snapshot rule also writes, `drift` reports those tuples as
   stale and `--prune` deletes them.

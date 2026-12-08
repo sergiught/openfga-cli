@@ -669,7 +669,8 @@ cannot reproduce.
 - A tuple with a `when` of its own that names other event types is not compared.
   Its shape is left out of the check, and the report says so.
 - A wildcard tuple such as `user:*` has a shape of its own. A wildcard you wrote
-  by hand is never stale unless a rule writes `user:*` itself.
+  by hand is never stale unless a snapshot rule writes that wildcard shape
+  itself.
 - `tuple_filters` in a snapshot rule act on the replay, not on the store. The
   replay starts from an empty store, so a filter sees only tuples written by
   earlier snapshot events.
@@ -715,7 +716,9 @@ cannot reproduce.
   ten times in a row fails the read with "Auth0 kept rate-limiting the read (10
   answers of HTTP 429 in a row for one request); wait a minute and run it
   again".
-- Groups are not covered yet; there is no snapshot type for them.
+- Groups are not covered yet; there is no snapshot type for them. A tuple a
+  rule writes from a group event is not in the snapshot, so in a shape a
+  snapshot rule also writes it looks stale and `--prune` deletes it.
 
 #### Checking only recent changes
 
