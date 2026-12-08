@@ -787,10 +787,10 @@ A failed run also keeps its work file; see
 | --- | --- |
 | No difference | `no drift: N tuples match Auth0`, exit `0`. |
 | No difference, with `--since` | `no drift found: N tuples match Auth0; --since read only the users changed since T UTC, so tuples of other users were not checked`, exit `0`. |
-| `--dry-run` | Report, then `dry run: nothing written`, exit `3`. |
+| `--dry-run` | With a difference: report, then `dry run: nothing written`, exit `3`. With none it ends like the first row, exit `0`. |
 | No terminal, `--no-input`, or machine output, without `--force` | Report, then `report only; to write: <command> --force`, exit `3`. When only stale tuples remain, the hint is `report only; to delete N stale tuples: <command> --prune --force`, without `--prune` in the hint when it was given. |
-| On a terminal | One question for the writes, then with `--prune` one for the deletes. |
-| `--force` | Writes the missing and changed tuples without asking. With `--prune` it also deletes the stale ones. |
+| On a terminal | One question for the writes, then with `--prune` one for the deletes. Exit `0` when every question was answered yes, exit `3` after a no. When only stale tuples differ and `--prune` was not given, nothing is asked: `N stale tuples left alone; to delete them: <command> --prune`, exit `3`. |
+| `--force` | Writes the missing and changed tuples without asking. With `--prune` it also deletes the stale ones. Exit `0`, also when stale tuples are left because `--prune` was not given. |
 
 Every hint that names a command prints the command you typed, with the flag it
 adds or drops. A `--header` or `--auth-*` flag is left out of it, and the hint
@@ -1142,16 +1142,22 @@ tuples deleted. `deletes` counts those and the tuples deleted to be replaced.
 
 | Code | Meaning | When |
 | --- | --- | --- |
-| `0` | Nothing was refused or failed | No drift; everything found was written; a `drift` without `--prune` that was given `--force` or a yes wrote what is missing or changed and left stale tuples; `backfill` with nothing missing or with `--dry-run` |
+| `0` | Nothing was refused or failed | `drift`: no difference found, or the writes were approved (with `--prune`, the deletes too), also when stale tuples are left because `--prune` was not given. `backfill`: nothing missing, the missing tuples were written, or `--dry-run`; tuples stored under another condition are left alone and never change the code |
 | `1` | Error | Invalid mapping, Auth0 or OpenFGA refused, a write failed |
 | `2` | Usage | A flag, `--since`, `--store-read`, a missing Auth0 setting, a refused `--resume` |
-| `3` | Something differs and was not written | `--dry-run` of `drift`; a run that cannot ask and was not given `--force`; a declined question |
+| `3` | A difference was found and not written | A `drift --dry-run` that finds a difference; a `drift` that finds a difference, or a `backfill` with tuples missing, that cannot ask and was not given `--force`; a question answered no; a `drift` on a terminal without `--prune` or `--force` when only stale tuples differ |
 | `4` | Network | Auth0 or OpenFGA unreachable |
 | `130` | Canceled | Ctrl-C |
 
 `backfill --dry-run` exits `0`: a preview that finds tuples missing is not a
-failure. `drift --dry-run` exits `3` when it finds a difference, so a scheduled
-check can fail on drift.
+failure. `drift --dry-run` exits `3` when it finds a difference and `0` when it
+finds none, so a scheduled check can fail on drift.
+
+In a script, use `drift --dry-run` as the check. No other run's exit `0` says
+the store matches Auth0: `backfill` exits `0` with tuples left under another
+condition, and a `drift` that writes exits `0` with stale tuples left unless
+`--prune` was given. No exit code counts a shape listed under `NOT CHECKED` or,
+with `--since`, the tuples of users that were not read.
 
 ## Known limits
 

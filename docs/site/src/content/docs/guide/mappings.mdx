@@ -566,13 +566,14 @@ or `-o yaml`, both commands only report unless you pass `--force`. `drift`
 prints `report only; to write: <command> --force`. `backfill` prints the result,
 then `to preview: <command> --dry-run` and `to write: <command> --force`. Both
 exit `3`, because something differs and was not written. `backfill` exits `0`
-when nothing is missing, and `backfill --dry-run` exits `0`. The exit code says
-what is left:
+when nothing is missing, and `backfill --dry-run` exits `0`. Only
+`drift --dry-run` exits `0` to say that no difference was found, so use it as
+the check in a script. The exit codes:
 
 | Code | Meaning |
 | --- | --- |
-| `0` | no drift, or everything found was written (a `drift` without `--prune` that is given `--force` or a yes leaves stale tuples and still exits `0`) |
-| `3` | something differs and was not written: `drift --dry-run`, a run that cannot ask and has no `--force`, or a declined question |
+| `0` | `drift`: no difference found, or the writes were approved (a run without `--prune` that is given `--force` or a yes leaves stale tuples and still exits `0`). `backfill`: nothing missing, the missing tuples were written, or `--dry-run`; tuples there under another condition are left alone and do not change the code |
+| `3` | a difference was found and not written: a `drift --dry-run` that finds one, a run that cannot ask and has no `--force`, a declined question, or a `drift` on a terminal without `--prune` or `--force` when only stale tuples differ |
 | `1` | error |
 | `2` | usage error, such as a missing Auth0 setting |
 | `4` | a network error, reaching the store or the provider |

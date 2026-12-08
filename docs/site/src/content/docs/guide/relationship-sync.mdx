@@ -139,8 +139,8 @@ Run the check whenever you want to know whether the store matches Auth0:
 ofga mappings drift mapping.cli.yaml --provider auth0 --dry-run
 ```
 
-It writes nothing. It exits `0` when the store matches Auth0 and `3` when
-something differs, and lists each tuple that is missing, changed or stale. See
+It writes nothing. It exits `0` when it finds no difference and `3` when it
+finds one, and lists each tuple that is missing, changed or stale. See
 [Drift](../mappings/#drift) for the report.
 
 With the pipeline running, a change made during the check can show up as drift:
