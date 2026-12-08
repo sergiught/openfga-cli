@@ -165,9 +165,10 @@ func TestSnapshotEndToEndAuth0(t *testing.T) {
 		t.Fatalf("store read at %v must not be after the snapshot started at %v", res.StoreReadAt, res.StartedAt)
 	}
 
-	// 4. --force fixes the missing tuple, and the stale one keeps the exit code at 3.
+	// 4. --force fixes the missing tuple; the stale one is left, which an
+	// approved run without --prune does not count as a failure.
 	res, err = drift("--force")
-	wantCode("drift --force", err, 3)
+	wantCode("drift --force", err, 0)
 	if res.Sent.Writes != 1 || res.Sent.Deletes != 0 || res.Pruned != 0 || len(res.Stale) != 1 {
 		t.Fatalf("drift --force: %+v", res)
 	}
@@ -205,6 +206,6 @@ func TestSnapshotEndToEndAuth0(t *testing.T) {
 	human("drift", 0, "--dry-run")
 	diverge(bf.Tuples)
 	human("drift", 3, "--dry-run")
-	human("drift", 3, "--force")
+	human("drift", 0, "--force")
 	human("drift", 0, "--prune", "--force")
 }
