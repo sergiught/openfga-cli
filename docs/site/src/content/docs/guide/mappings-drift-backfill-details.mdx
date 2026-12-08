@@ -726,7 +726,8 @@ Every message says what the store holds now. A failure is exit `4` when the
 store could not be reached, `130` when you interrupted the run, `1` otherwise.
 The one line that says how to go on follows the message: `work file kept at
 <path>; to continue: <command> --resume`, with the flags you typed (a `drift
---prune` that failed while deleting repeats `--prune`).
+--prune` that failed while deleting repeats `--prune`). A `--store-read` you
+typed is left out, because a resumed run reuses the store read it saved.
 
 | Message | What the store holds |
 | --- | --- |
@@ -872,7 +873,8 @@ find that file. With `--state FILE` the run cannot be given its own file, so
 when `FILE` already holds a kept store copy the run stops with exit `2` before
 changing it: `<path> holds a kept store copy, which a --since run that reads
 users only would discard`, and the hint `pass another --state path for a --since
-run that reads users only`. A file with no complete copy is replaced as usual.
+run that reads users only`. A run with `--resume` stops the same way. A file
+with no complete copy is replaced as usual, or continued by `--resume`.
 
 `--state FILE` puts the file somewhere else. It is the only way to choose a
 place when the user cache directory cannot be found; without it, the run
