@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.272.0](https://github.com/sergiught/openfga-cli/compare/v0.271.0...v0.272.0) (2026-12-08)
+
+
+### Features
+
+* **mappings:** backfill a store from an Auth0 tenant ([#243](https://github.com/sergiught/openfga-cli/issues/243)) ([712da3e](https://github.com/sergiught/openfga-cli/commit/712da3e87d148fa674e55bd2624a0154e5ad2130))
+* **mappings:** find and fix drift between Auth0 and a store ([#244](https://github.com/sergiught/openfga-cli/issues/244)) ([39af13c](https://github.com/sergiught/openfga-cli/commit/39af13c5cca58c0f1da57c69085c43ff4cb794c5))
+
+
+### Bug fixes
+
+* **mappings:** do not read a "#" inside an interpolation as the userset separator ([#241](https://github.com/sergiught/openfga-cli/issues/241)) ([4a82a1b](https://github.com/sergiught/openfga-cli/commit/4a82a1bdab2f258cc2c5352e50531296e37a8e03))
+* **mappings:** show the store id in apply when the store's name cannot be read ([#242](https://github.com/sergiught/openfga-cli/issues/242)) ([9a72f8b](https://github.com/sergiught/openfga-cli/commit/9a72f8b0404dc0b1a81db233c1b79688ecde7e83))
+
+
+### Documentation
+
+* **mappings:** a guide to backfill and drift ([#245](https://github.com/sergiught/openfga-cli/issues/245)) ([b4e442b](https://github.com/sergiught/openfga-cli/commit/b4e442b75dac79f488bf29bd068c93651837332f))
+
 ## [0.271.0](https://github.com/sergiught/openfga-cli/compare/v0.270.0...v0.271.0) (2026-11-11)
 
 
