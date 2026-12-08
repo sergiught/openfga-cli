@@ -60,7 +60,9 @@ trace each shape below to a rule. Output is trimmed only where a line says `...`
 application that may use the Auth0 Management API. Give the three settings as
 the variables below, or as the flags `--auth0-domain`, `--auth0-client-id` and
 `--auth0-client-secret-file`. The variable holds the secret itself; the flag takes
-a file that holds it. Use the tenant's own domain, not a custom one. The
+a file that holds it. A secret typed into an `export` line at a prompt is saved
+in your shell history, so set the variable from a secret manager or use the
+file. Use the tenant's own domain, not a custom one. The
 details page lists the [settings](../mappings-drift-backfill-details/#settings)
 and the [scopes](../mappings-drift-backfill-details/#the-six-types) the
 application needs.

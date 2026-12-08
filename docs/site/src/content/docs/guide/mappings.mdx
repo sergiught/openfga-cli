@@ -307,8 +307,11 @@ names. They read three settings:
 | Application client ID | `--auth0-client-id` | `AUTH0_CLIENT_ID` |
 | Application client secret | `--auth0-client-secret-file` (a file holding it) | `AUTH0_CLIENT_SECRET` |
 
-A flag wins over its variable. No flag takes the secret itself, so it never
-lands in your shell history. The tenant name the snapshot events carry, in
+A flag wins over its variable. No flag takes the secret itself, so it is never
+an argument of the `ofga` command, which other processes on the machine can
+read. A secret typed into an `export` line at a prompt is still saved in your
+shell history: set the variable from a secret manager, or use
+`--auth0-client-secret-file`. The tenant name the snapshot events carry, in
 `a0tenant` and `data.context.tenant.id`, is the first label of the domain. With
 a custom domain such as `login.example.com` that label is `login`, which is not
 the tenant: give the tenant's own domain, such as `example.us.auth0.com`, or

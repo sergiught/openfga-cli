@@ -605,8 +605,10 @@ template has no fixed shape. Delete templates, rules with `action: delete`, and
 `tuple_filters` contribute no shapes.
 
 `drift` may call a stored tuple stale only when its shape is **owned**: written
-by a snapshot rule's template that snapshot events can fire. This is what keeps
-`drift` away from tuples other systems, other rules or a person wrote.
+by a snapshot rule's template that snapshot events can fire. This keeps `drift`
+away from the tuples of every other shape, whoever wrote them. Inside an owned
+shape it cannot tell who wrote a tuple: one that another system, another rule
+or a person wrote there looks stale as well; see [Known limits](#known-limits).
 
 ### Which templates count
 
@@ -844,8 +846,11 @@ written as a stream.
 
 The work file holds the events read from Auth0, the tuples read from the store
 and the plan built from them. That is personal data from your provider: user
-ids, emails, organization names. The file is created readable by its owner only
-(`0600`, in a directory made `0700`).
+ids, emails, organization names. A new file is created readable by its owner
+only (`0600`), and a directory that does not exist yet is made `0700`. Nothing
+that already exists is tightened: a directory that is already there keeps its
+permissions, and so does an empty file already at the `--state` path. With
+`--state`, pick a directory only you can read.
 To remove a kept file, delete it (`rm <path>`, plus any `-wal`, `-shm` or `-journal`
 file beside it); a failed run prints the path, and the default directory is
 under [Where it lives](#where-it-lives).
