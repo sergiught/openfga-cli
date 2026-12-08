@@ -36,6 +36,8 @@ func TestNextCommand(t *testing.T) {
 	}{
 		{"no args", "backfill", nil, []string{"force"}, nil,
 			"ofga mappings backfill --force"},
+		{"file named like a flag", "backfill", []string{"--state", "w.db", "--", "-m.yaml"}, []string{"resume"}, nil,
+			"ofga mappings backfill ./-m.yaml --state w.db --resume"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

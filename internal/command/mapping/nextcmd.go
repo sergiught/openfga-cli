@@ -21,6 +21,9 @@ var secretFlags = []string{"header", "auth-token-file", "auth-client-secret-file
 func nextCommand(cmd *cobra.Command, add, drop []string) string {
 	parts := []string{cmd.CommandPath()}
 	for _, a := range cmd.Flags().Args() {
+		if strings.HasPrefix(a, "-") {
+			a = "./" + a // a file typed after "--"; as it stands it would read as a flag
+		}
 		parts = append(parts, shellQuote(a))
 	}
 	var omitted bool
