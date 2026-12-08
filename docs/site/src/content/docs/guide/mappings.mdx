@@ -415,7 +415,9 @@ and says how many it left out; `-o json` lists them all.
 Stale tuples are only looked for in shapes a snapshot rule writes: a shape is a
 tuple's user type, relation and object type, such as `user member organization`.
 A rule that writes anything else, or a snapshot rule whose type or relation is
-a template, is listed under `NOT CHECKED` and never changes the exit code.
+a template, is listed under `NOT CHECKED`. Being listed never changes the exit
+code by itself. The missing and changed tuples of a templated snapshot rule are
+still found and still count; only its stale tuples cannot be.
 
 ```bash
 ofga mappings drift examples/mappings/auth0.yaml --provider auth0 --dry-run

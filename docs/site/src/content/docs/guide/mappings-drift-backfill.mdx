@@ -174,7 +174,11 @@ Delete 1 stale tuple from store acme (01H...)? These are all the tuples of the s
 
 Read the question before you answer. `drift` cannot tell who wrote a tuple of a
 shape your rules own, so it deletes all of them that Auth0 does not back, also
-ones another tool wrote. If you only want to look, add `--dry-run`: it reports
+ones another tool wrote. It deletes what was stale when Auth0 was read: a tuple
+that is granted again after that is still deleted, so stop whatever writes live
+events to the store before you prune; see
+[Known limits](../mappings-drift-backfill-details/#known-limits). If you only
+want to look, add `--dry-run`: it reports
 and writes nothing. Dropping `--prune` is not enough, because `drift` still
 offers to write the missing tuples and replace the changed ones.
 

@@ -192,8 +192,10 @@ stale, and `--prune` would delete it.
    change made in Auth0 while you repaired still reaches the store.
 
 If the pause outlasts Auth0's hold on the events, the pipeline resumes from the
-current time and the events in between are gone. Run steps 2 to 4 again after
-it resumes.
+current time and the events in between are gone. Repeat the repair from step 1:
+pause the pipeline again before you run steps 2 to 4. Do not run `--prune`
+while it is running, because a tuple that Auth0 grants again after `drift` has
+read it is still deleted.
 
 ## What it cannot check
 
