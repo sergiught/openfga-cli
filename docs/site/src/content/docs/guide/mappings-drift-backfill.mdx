@@ -1,0 +1,208 @@
+---
+title: How drift and backfill work
+description: The ideas behind ofga mappings drift and ofga mappings backfill, and a first run of each against an Auth0 tenant.
+sidebar:
+  order: 7.5
+---
+
+Your identity provider and your OpenFGA store describe the same people, and
+nothing keeps them equal by itself. A live event can be missed, a tuple can be
+written by hand, a mapping can change. `ofga mappings backfill` writes the
+tuples the store lacks. `ofga mappings drift` also finds the ones that no longer
+belong, and the ones whose condition differs.
+
+This page explains how they decide, then walks through a first run against Auth0.
+The [details page](../mappings-drift-backfill-details/) covers every step, flag
+and failure.
+
+## The ideas
+
+**Expected tuples.** Both commands read the provider's current state, such as
+the members of each organization, and turn each item into a snapshot event. They
+run the events through your mapping file, the same one `ofga mappings apply`
+uses. The tuples that come out are the **expected** tuples: what the store
+should hold if every event had been seen.
+
+**Missing, changed and stale.** The expected tuples are compared with the store.
+A tuple is **missing** when the store lacks it, **changed** when the store holds
+it under another condition, and **stale** when the store holds it and nothing
+expects it. `backfill` writes the missing ones. `drift` reports all three, writes
+the missing and changed ones when you agree, and deletes the stale ones only with
+`--prune`.
+
+**Only some tuples are compared.** A rule takes part when its `when` names a
+snapshot type, for example `input.type == "snapshot.organization.member"`.
+Only the shapes those rules write, such as `user member organization`, are
+compared. A tuple of any other shape is left alone, because something else may
+own it.
+
+**`drift` reads the store before the provider.** If the provider were read
+first, a live event could write a tuple in between. It would be in the store
+and not in the snapshot, so it would look stale. Reading the store first means
+the snapshot is never older than what it is compared with.
+
+`backfill` never deletes, so it reads the provider first and the store after.
+So does a `drift --since` run with no shape left to check for stale tuples. In
+those runs a tuple that a live event deletes between the two reads looks
+missing and is written back; see
+[Known limits](../mappings-drift-backfill-details/#known-limits).
+
+## A first run
+
+The examples use a mapping file `auth0.yaml` with three rules: members of an
+organization, the roles they hold, and the connections an organization enables.
+The example mappings in [Checking for drift and
+backfilling](../mappings/#checking-for-drift-and-backfilling), and
+`examples/mappings-full/` in the repository, show rules of this kind, so you can
+trace each shape below to a rule. Output is trimmed only where a line says `...`.
+
+**1. Say which tenant to read.** The commands need a machine-to-machine
+application that may use the Auth0 Management API. Give the three settings as
+the variables below, or as the flags `--auth0-domain`, `--auth0-client-id` and
+`--auth0-client-secret-file`. The variable holds the secret itself; the flag takes
+a file that holds it. A secret typed into an `export` line at a prompt is saved
+in your shell history, so set the variable from a secret manager or use the
+file. Use the tenant's own domain, not a custom one. The
+details page lists the [settings](../mappings-drift-backfill-details/#settings)
+and the [scopes](../mappings-drift-backfill-details/#the-six-types) the
+application needs.
+
+```bash
+export AUTH0_DOMAIN=example.us.auth0.com AUTH0_CLIENT_ID=... AUTH0_CLIENT_SECRET=...
+```
+
+If one is missing, the command lists every missing setting and reads nothing.
+
+**2. Preview the backfill.** A dry run reads the provider and the store and
+writes nothing, so you can see what a real run would do.
+
+```bash
+ofga mappings backfill auth0.yaml --dry-run
+```
+
+```
+  Auth0     example.us.auth0.com · 16:23:31 → 16:23:32 UTC
+            snapshot.organization.member       1
+            snapshot.organization.member.role  1
+  Store     acme · 16:23:32 UTC · 0 tuples
+
+  Backfill  + 2 missing · 0 already there · 2 from Auth0
+
+  MISSING  2 tuples in Auth0, not in the store
+  user assignee role · 1
+    + user:auth0|anne assignee role:rol_admin
+  user member organization · 1
+    + user:auth0|anne member organization:org_acme
+● dry run: nothing written
+```
+
+The `Auth0` rows show how many events were read for each type. The `Backfill`
+row says two tuples are expected and the store holds none of them.
+
+**3. Backfill.** Without `--dry-run` the same report ends with a question, and the
+tuples are written when you answer yes.
+
+```bash
+ofga mappings backfill auth0.yaml
+```
+
+```
+...
+● Snapshot is 1s old; changes since then are not reflected.
+Write 2 tuples to store acme (01H...)? [y/N]: y
+● wrote 2 tuples to store acme; 0 already there (Auth0 state as of 16:23:33 UTC)
+Keep the work file at ~/.cache/ofga/mappings/auth0-1a2b3c4d5e6f.db to reuse? [y/N]:
+```
+
+The age line is how old the provider read is, because anything that changed
+since is not in it. Running `backfill` again is safe: it writes only what is
+still missing. Without a terminal it needs `--force` instead of the question.
+
+**4. Check for drift.** Time passes. In Auth0, Anne loses her role and the
+organization gains a SAML connection. `drift` finds both, and offers to write the
+new tuple.
+
+```bash
+ofga mappings drift auth0.yaml
+```
+
+```
+  Store  acme · 16:23:33 UTC · 2 tuples
+  Auth0  example.us.auth0.com · 16:23:33 → 16:23:34 UTC
+         snapshot.organization.connection  1
+         snapshot.organization.member      1
+
+  Drift  + 1 missing · ~ 0 changed · - 1 stale · 1 in sync
+
+  MISSING  1 tuple in Auth0, not in the store
+  connection enabled organization · 1
+    + connection:con_acme_saml enabled organization:org_acme
+
+  STALE  1 tuple in the store, not in Auth0
+  user assignee role · 1
+    - user:auth0|anne assignee role:rol_admin
+● Snapshot is 1s old; changes since then are not reflected.
+Write 1 tuple to store acme (01H...)? [y/N]: y
+● sent 1 write to store acme (Auth0 state as of 16:23:34 UTC)
+● wrote 1 missing; 1 stale left; to delete them: ofga mappings drift auth0.yaml --prune
+Keep the work file at ~/.cache/ofga/mappings/auth0-1a2b3c4d5e6f.db so the next drift check reads only what changed? [y/N]:
+```
+
+`Store` comes first because it is read first. The `Drift` row counts each kind,
+and the one stale tuple is left alone, with the command that would delete it.
+The run exits `0` because what was missing is now written. It exits `3` when a
+difference was found and not written, for example with `--dry-run` or after you
+answer no.
+
+**5. Delete what is stale.** Stale tuples go only when you ask with `--prune`.
+
+```bash
+ofga mappings drift auth0.yaml --prune
+```
+
+```
+...
+  Drift  + 0 missing · ~ 0 changed · - 1 stale · 2 in sync
+
+  STALE  1 tuple in the store, not in Auth0
+  user assignee role · 1
+    - user:auth0|anne assignee role:rol_admin
+  STALE  1 tuple to delete
+  user assignee role · 1
+● Snapshot is 1s old; changes since then are not reflected.
+Delete 1 stale tuple from store acme (01H...)? These are all the tuples of the shapes above that no snapshot rule writes, including any that another tool wrote. [y/N]: y
+● deleted 1 stale tuple from store acme
+```
+
+Read the question before you answer. `drift` cannot tell who wrote a tuple of a
+shape your rules own, so it deletes all of them that Auth0 does not back, also
+ones another tool wrote. It deletes what was stale when Auth0 was read: a tuple
+that is granted again after that is still deleted, so stop whatever writes live
+events to the store before you prune; see
+[Known limits](../mappings-drift-backfill-details/#known-limits). If you only
+want to look, add `--dry-run`: it reports
+and writes nothing. Dropping `--prune` is not enough, because `drift` still
+offers to write the missing tuples and replace the changed ones.
+
+## Checking often
+
+A run can keep its work file, an SQLite file that holds a copy of the store as
+`drift` read it. Pass `--keep-state`, or answer yes to the question on a
+terminal. The next `drift` of the same mapping and store finds the copy and asks
+OpenFGA's change log only for what happened since, so a large store is not read
+again. It then reads each difference once more by its full key, so a change the
+log has not shown yet does not give a false report. It can still hide a real
+difference for a few minutes, which the next run finds. Above 1,000 differences
+that second read is skipped, and the report says so: `More than 1,000
+differences: they were not read again, so some may already be fixed in the
+store.` `--store-read full` ignores
+the copy and reads the whole store; `--store-read changes` insists on the change
+log.
+
+## Where to go next
+
+- [Drift and backfill in detail](../mappings-drift-backfill-details/): every
+  step, how the store is read, writing and failures, `--resume`, `--since`, JSON
+  output and exit codes.
+- Reference for [`drift`](../../reference/mappings/drift/) and
+  [`backfill`](../../reference/mappings/backfill/).
