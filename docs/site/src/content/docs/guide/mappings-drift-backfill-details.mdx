@@ -819,10 +819,13 @@ For stale tuples:
   It says what `--prune` deletes because `drift` cannot tell who wrote a tuple
   of an owned shape; see [Known limits](#known-limits).
 
-`drift` exits `0` when every missing and changed tuple was written. A
-`--force` run without `--prune` writes them, leaves the stale tuples, and exits
-`0`: it prints `wrote N missing, replaced M changed; K stale left; to delete
-them: <command> --prune`, and the JSON `remaining` field carries the counts.
+`drift` exits `0` when every missing and changed tuple was written. A run
+without `--prune` that was given `--force`, or whose write question you
+answered yes, writes them, leaves the stale tuples, and exits `0`: it prints
+`wrote N missing, replaced M changed; K stale left; to delete them: <command>
+--prune`, and the JSON `remaining` field carries the counts. So exit `0` after
+a run that writes does not say the store equals Auth0. To test that, run
+`drift --dry-run` or read `remaining`.
 `drift` exits `3` when something that differs was not written: with `--dry-run`,
 in a run that cannot ask and was not given `--force`, or after answering no.
 
@@ -1139,7 +1142,7 @@ tuples deleted. `deletes` counts those and the tuples deleted to be replaced.
 
 | Code | Meaning | When |
 | --- | --- | --- |
-| `0` | Nothing left to do | No drift; everything found was written; `drift --force` without `--prune` wrote what is missing or changed and left stale tuples; `backfill` with nothing missing or with `--dry-run` |
+| `0` | Nothing was refused or failed | No drift; everything found was written; a `drift` without `--prune` that was given `--force` or a yes wrote what is missing or changed and left stale tuples; `backfill` with nothing missing or with `--dry-run` |
 | `1` | Error | Invalid mapping, Auth0 or OpenFGA refused, a write failed |
 | `2` | Usage | A flag, `--since`, `--store-read`, a missing Auth0 setting, a refused `--resume` |
 | `3` | Something differs and was not written | `--dry-run` of `drift`; a run that cannot ask and was not given `--force`; a declined question |

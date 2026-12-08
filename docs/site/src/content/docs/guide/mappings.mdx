@@ -571,7 +571,7 @@ what is left:
 
 | Code | Meaning |
 | --- | --- |
-| `0` | no drift, or everything found was written (`drift --force` without `--prune` leaves stale tuples and still exits `0`) |
+| `0` | no drift, or everything found was written (a `drift` without `--prune` that is given `--force` or a yes leaves stale tuples and still exits `0`) |
 | `3` | something differs and was not written: `drift --dry-run`, a run that cannot ask and has no `--force`, or a declined question |
 | `1` | error |
 | `2` | usage error, such as a missing Auth0 setting |
