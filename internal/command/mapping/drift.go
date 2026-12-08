@@ -283,8 +283,8 @@ func (c *Command) drift(cmd *cobra.Command, path, provider, since string, prune,
 	if err != nil {
 		return workErr(workPath, err)
 	}
-	// The copy may lag the store, so each difference is read again before it is
-	// reported or repaired.
+	// The copy may lag the store, so the differences are read again before they
+	// are reported or repaired, unless there are more than confirmLimit of them.
 	// first is the tally before the confirm step; whether confirm appears in the
 	// JSON depends on it.
 	first := counts
@@ -314,11 +314,13 @@ func (c *Command) drift(cmd *cobra.Command, path, provider, since string, prune,
 	missing, changed, stale := counts.Missing, counts.Changed, counts.Stale
 	writesDone, pruned := missing+changed == 0, false
 	// wroteMissing, swapped and deleted count what a failed send got through
-	// before it stopped, so left is not planned totals after a failure.
-	var wroteMissing, swapped, deleted int
+	// before it stopped, so left is not planned totals after a failure. gone
+	// counts the changed tuples a failed replace deleted and could not write
+	// in either version: the store is without them, so they are left as missing.
+	var wroteMissing, swapped, deleted, gone int
 	// left is what still differs after the writes and deletes done so far.
 	left := func() (m, ch, s int) {
-		m, ch, s = max(missing-wroteMissing, 0), max(changed-swapped, 0), max(stale-deleted, 0)
+		m, ch, s = max(missing-wroteMissing, 0)+gone, max(changed-swapped-gone, 0), max(stale-deleted, 0)
 		if writesDone {
 			m, ch = 0, 0
 		}
@@ -446,6 +448,7 @@ func (c *Command) drift(cmd *cobra.Command, path, provider, since string, prune,
 		res.Sent.Writes += sent.Writes
 		res.Sent.Deletes += sent.Deletes
 		swapped += sent.Writes
+		gone = sent.Deletes - sent.Writes
 		if err == nil {
 			return nil
 		}

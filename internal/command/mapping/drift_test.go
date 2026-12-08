@@ -700,6 +700,10 @@ func TestDriftLostTuplesAreNamed(t *testing.T) {
 	if got.Sent.Deletes != 1 || got.Sent.Writes != 0 {
 		t.Errorf("sent = %+v, want 1 delete", got.Sent)
 	}
+	// The store is now without the tuple, so it is left as missing, not changed.
+	if got.Remaining == nil || *got.Remaining != (remainingOut{Missing: 1}) {
+		t.Errorf("remaining = %+v, want 1 missing", got.Remaining)
+	}
 }
 
 func TestDriftMissingWriteFailureDeletesNothing(t *testing.T) {
