@@ -162,6 +162,27 @@ func TestFailureUnderMachineOutputPutsTheHintInTheError(t *testing.T) {
 	}
 }
 
+// A resumed run reuses the store read it saved and refuses --store-read, so
+// the command the hint prints leaves that flag out.
+func TestResumeHintLeavesOutStoreRead(t *testing.T) {
+	configtest.Isolate(t)
+	fs := newFakeStore(t)
+	fs.failWrite = `{"code":"validation_error","message":"type not found"}`
+	useFakeProvider(t, fakeProvider{types: fakeTypes(), result: memberResult("u1")})
+	state := filepath.Join(t.TempDir(), "w.db")
+	c := fs.cli()
+	c.JSON = true
+	args := stateArgs(t, driftMapping, state, "--force", "--store-read", "full")
+	_, _, err := runDrift(t, c, nil, args...)
+	if err == nil || !exists(state) {
+		t.Fatalf("err = %v, file exists = %v", err, exists(state))
+	}
+	hint := clierr.NewEnvelope(err).Error.Hint
+	if !strings.Contains(hint, keptLine("drift", args)) || strings.Contains(hint, "--store-read") {
+		t.Errorf("hint = %q", hint)
+	}
+}
+
 func TestExistingFileIsReplacedWithANotice(t *testing.T) {
 	configtest.Isolate(t)
 	dir := useCacheDir(t)

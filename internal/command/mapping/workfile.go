@@ -52,9 +52,10 @@ type workState struct {
 	finished bool
 }
 
-// keptHint is the line a failed run ends with.
+// keptHint is the line a failed run ends with. A resumed run reuses the store
+// read it saved and refuses --store-read, so the command leaves that flag out.
 func keptHint(cmd *cobra.Command, path string) string {
-	return "work file kept at " + path + "; to continue: " + nextCommand(cmd, []string{"resume"}, nil)
+	return "work file kept at " + path + "; to continue: " + nextCommand(cmd, []string{"resume"}, []string{"store-read"})
 }
 
 // end closes the work file at the end of a run whose outcome is err. A failure
