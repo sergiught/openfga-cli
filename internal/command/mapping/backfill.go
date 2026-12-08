@@ -83,7 +83,7 @@ func (c *Command) newBackfillCmd() *cobra.Command {
 		Long: "Write the tuples an identity provider's current state calls for and the store lacks. With no file argument it uses ./mapping.yaml.\n\n" +
 			"To preview, pass --dry-run: it reads the provider and the store, then lists what it would write. Nothing is written.\n\n" +
 			"To apply, answer the question, or pass --force to write without asking. A backfill only adds tuples; use drift to change or delete.\n\n" +
-			"Exit codes: 0 nothing differs, or everything you approved was written · 1 error · 2 usage · 3 something differs and was not written · 4 network · 130 interrupted.\n\n" +
+			"Exit codes: 0 nothing to write, a dry run, or the missing tuples were written · 1 error · 2 usage · 3 tuples are missing and were not written, because you declined or the run could not ask · 4 network · 130 interrupted.\n\n" +
 			"Details: the \"Drift and backfill\" guide.",
 		Example: `# See what a backfill from Auth0 would write
 ofga mappings backfill auth0.yaml --dry-run

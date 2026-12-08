@@ -11,7 +11,7 @@ To preview, pass --dry-run: it reads the provider and the store, then lists what
 
 To apply, answer the question, or pass --force to write without asking. A backfill only adds tuples; use drift to change or delete.
 
-Exit codes: 0 nothing differs, or everything you approved was written · 1 error · 2 usage · 3 something differs and was not written · 4 network · 130 interrupted.
+Exit codes: 0 nothing to write, a dry run, or the missing tuples were written · 1 error · 2 usage · 3 tuples are missing and were not written, because you declined or the run could not ask · 4 network · 130 interrupted.
 
 Details: the "Drift and backfill" guide.
 
