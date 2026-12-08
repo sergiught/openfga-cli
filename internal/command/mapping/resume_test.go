@@ -844,6 +844,44 @@ func TestResumedDriftRefusesWhenItNoLongerCanReuseItsStoreRead(t *testing.T) {
 	}
 }
 
+// A mapping edit can turn a resumed --since run into one that reads users
+// only. That read only adds to the store copy, so a complete copy the earlier
+// run saved would hide a tuple deleted since.
+func TestResumedUsersOnlyDriftRefusesAFileWithACompleteStoreCopy(t *testing.T) {
+	configtest.Isolate(t)
+	pinNow(t, 0)
+	fs := newFakeStore(t)
+	state := filepath.Join(t.TempDir(), "w.db")
+	units := unitsOf("snapshot.user", "u1", "u2")
+	mk := func(failAfter int) fakeProvider {
+		p := unitProvider(units, failAfter, nil)
+		p.types = windowedTypes()
+		return p
+	}
+
+	// A shape is owned: the store is copied whole, then the provider read fails.
+	useFakeProvider(t, mk(1))
+	if stdout1, stderr1, err := runDrift(t, fs.cli(), nil, stateArgs(t, flipMapping(false), state, "--since", "2h", "--force")...); err == nil || !exists(state) {
+		t.Fatalf("first run: err = %v, exists = %v\n%s%s", err, exists(state), stdout1, stderr1)
+	}
+	reads := len(fs.readRequests())
+
+	useFakeProvider(t, mk(0))
+	_, stderr, err := runDrift(t, fs.cli(), nil, stateArgs(t, flipMapping(true), state, "--since", "2h", "--force", "--resume")...)
+	if clierr.Code(err) != clierr.CodeUsage {
+		t.Fatalf("code = %d, err = %v; want a usage error\n%s", clierr.Code(err), err, stderr)
+	}
+	if !strings.Contains(err.Error(), "holds a kept store copy") || !strings.Contains(err.Error(), state) {
+		t.Errorf("error does not name the file and the copy: %v", err)
+	}
+	if fs.writeCount() != 0 || len(fs.readRequests()) != reads {
+		t.Errorf("the refusal touched the store: %d writes, %d more reads", fs.writeCount(), len(fs.readRequests())-reads)
+	}
+	if !exists(state) {
+		t.Error("the refusal deleted the work file")
+	}
+}
+
 func TestDriftNotesThatItReadTheStoreBeforeTheProvider(t *testing.T) {
 	configtest.Isolate(t)
 	fs := newFakeStore(t, member("u1"))

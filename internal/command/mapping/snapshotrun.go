@@ -152,7 +152,7 @@ func (c *Command) runSnapshot(cmd *cobra.Command, path, provider string, since t
 	if err != nil {
 		return nil, err
 	}
-	if usersOnly && opts.state.path != "" && !opts.state.resume {
+	if usersOnly && opts.state.path != "" {
 		if err := refuseKeptCopy(workPath); err != nil {
 			return nil, err
 		}
