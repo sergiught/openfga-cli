@@ -1,0 +1,89 @@
+---
+title: "ofga mappings drift"
+description: "Compare the store with an identity provider's current state and fix the difference"
+sidebar:
+  order: 102
+---
+
+Compare the store with what an identity provider says it should hold, and fix the difference. With no file argument it uses ./mapping.yaml.
+
+To preview, run it as it is, or with --dry-run: it reads the store and the provider, then lists the tuples that are missing, changed and stale. Nothing is written.
+
+To apply, answer the questions, or pass --force to write the missing and changed tuples without asking. Stale tuples are deleted only with --prune.
+
+Exit codes: 0 nothing differs, or everything you approved was written · 1 error · 2 usage · 3 something differs and was not written · 4 network · 130 interrupted.
+
+Details: the "Drift and backfill" guide.
+
+## Usage
+
+```sh
+ofga mappings drift [file] [flags]
+```
+
+## Examples
+
+```sh
+# See what differs between the store and Auth0
+ofga mappings drift auth0.yaml --dry-run
+
+# Check only the users changed in the last two hours
+ofga mappings drift auth0.yaml --since 2h --dry-run
+
+# Fix it, including stale tuples, without the prompts
+ofga mappings drift auth0.yaml --auth0-client-secret-file ./secret --prune --force
+```
+
+## Flags
+
+| Flag | Description | Default |
+| --- | --- | --- |
+| `--auth0-client-id` | Auth0 machine-to-machine client ID (else $AUTH0_CLIENT_ID) |   |
+| `--auth0-client-secret-file` | file holding the client secret (else $AUTH0_CLIENT_SECRET) |   |
+| `--auth0-domain` | Auth0 tenant domain (else $AUTH0_DOMAIN) |   |
+| `-n, --dry-run` | show the drift without writing anything | `false` |
+| `-f, --force` | write without asking | `false` |
+| `--keep-state` | keep the work file after the run finishes, without asking | `false` |
+| `--provider` | identity provider to read (default auth0) | `auth0` |
+| `--prune` | also delete stale tuples the provider no longer backs | `false` |
+| `--resume` | continue from the work file of a run that did not finish | `false` |
+| `--since` | read only what changed since a duration ago (2h) or an RFC 3339 time; users only |   |
+| `--state` | work file that keeps what the run reads and plans (default: a file in the user cache directory named after the mapping and store) |   |
+| `--store-read` | how to read the store: auto (whole store, or only what changed when a kept work file has a copy), full (whole store), changes (the change log; it must be complete, as on Auth0 FGA) | `auto` |
+
+<details>
+<summary>Global flags</summary>
+
+```
+      --agent[=true|false]               agent mode: compact JSON, no prompts, no color, no success chatter (also OPENFGA_AGENT_MODE=1)
+      --api-url string                   OpenFGA API URL (overrides profile/env)
+      --auth-client-secret-file string   read the process-scoped OAuth client secret from a file
+      --auth-private-key-file string     read the process-scoped private-key JWT signing key from a file
+      --auth-token-file string           read the process-scoped API token from a file
+      --config string                    path to the config file (overrides OPENFGA_CONFIG)
+  -d, --debug[=true|false]               enable debug logging
+      --header stringArray               extra request header as 'Name: value' (repeatable; adds to the profile's headers)
+      --jq string                        filter machine-readable output through this jq expression (implies -o json)
+      --json[=true|false]                output machine-readable JSON (alias for --output json)
+      --model-id string                  authorization model ID (overrides profile/env)
+      --no-color[=true|false]            disable colored output
+      --no-input[=true|false]            never prompt or launch the interactive TUI
+  -o, --output string                    output format: json, jsonl, yaml, plain or table (takes precedence over --json/--yaml/--plain)
+      --plain[=true|false]               output unstyled, tab-separated rows (alias for --output plain)
+  -p, --profile string                   configuration profile to use
+  -q, --quiet[=true|false]               suppress incidental output
+      --store-id string                  store ID (overrides profile/env)
+      --theme string                     color theme (aurora, catppuccin, charm, dracula, gruvbox, nord, tokyonight, mono)
+      --timeout duration                 per-request timeout (0 disables) (default 30s)
+  -v, --verbose[=true|false]             alias for --debug
+      --yaml[=true|false]                output machine-readable YAML (alias for --output yaml)
+```
+
+</details>
+
+## Related
+
+- [ofga mappings apply](../apply/)
+- [ofga mappings backfill](../backfill/)
+- [ofga mappings test](../test/)
+- [ofga mappings validate](../validate/)

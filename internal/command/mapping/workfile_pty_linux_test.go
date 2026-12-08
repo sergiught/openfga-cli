@@ -20,7 +20,7 @@ func TestInteractiveKeepPrompt(t *testing.T) {
 		{"declined write then keep", "n\ny\n", nil, true},
 		{"declined write then delete", "n\n\n", nil, false},
 	} {
-		for _, name := range []string{"backfill"} {
+		for _, name := range []string{"backfill", "drift"} {
 			t.Run(name+" "+tc.name, func(t *testing.T) {
 				configtest.Isolate(t)
 				fs := newFakeStore(t)

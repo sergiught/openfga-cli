@@ -158,6 +158,29 @@ func TestBackfillDrawsTheCardInsteadOfProgressLines(t *testing.T) {
 	w.noCardAfter(t, wrote)
 }
 
+func TestDriftDrawsTheCardInsteadOfProgressLines(t *testing.T) {
+	configtest.Isolate(t)
+	interactiveProgress(t)
+	useCard(t)
+	fs := newFakeStore(t, member("gone"))
+	useFakeProvider(t, fakeProvider{types: fakeTypes(), result: memberResult("u1")})
+	w, err := runTogether(t, fs.cli(), nil, "drift", driftArgs(t, driftMapping, "--prune", "--force")...)
+	out := w.text()
+	if err != nil {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	inOrder(t, out, "ofga mappings drift", "read in ", "Store  ", "ofga mappings drift", "wrote in ", "sent 1 write to store acme",
+		"ofga mappings drift", "pruned in ", "deleted 1 stale tuple from store acme")
+	noLegacy(t, out)
+	read := w.indexOf(0, "read in ")
+	w.onlyCard(t, w.firstCard(0), read)
+	wrote := w.indexOf(read, "wrote in ")
+	w.onlyCard(t, w.firstCard(read+1), wrote)
+	pruned := w.indexOf(wrote, "pruned in ")
+	w.onlyCard(t, w.firstCard(wrote+1), pruned)
+	w.noCardAfter(t, pruned)
+}
+
 func TestBackfillProviderFailureStopsTheCardFirst(t *testing.T) {
 	configtest.Isolate(t)
 	useCard(t)
@@ -199,6 +222,56 @@ func TestBackfillWriteFailureSummarisesBeforeTheFailureText(t *testing.T) {
 	w.noCardAfter(t, wrote)
 }
 
+func TestDryRunHasOneLiveStretchAndNoWritePhase(t *testing.T) {
+	for _, name := range []string{"backfill", "drift"} {
+		t.Run(name, func(t *testing.T) {
+			configtest.Isolate(t)
+			useCard(t)
+			fs := newFakeStore(t, member("gone"))
+			useFakeProvider(t, fakeProvider{types: fakeTypes(), result: memberResult("u1")})
+			args := driftArgs(t, driftMapping, "--dry-run")
+			if name == "backfill" {
+				args = []string{writeFile(t, t.TempDir(), "m.yaml", memberSnapshotMapping), "--provider", "fake", "--dry-run"}
+			}
+			w, _ := runTogether(t, fs.cli(), nil, name, args...)
+			out := w.text()
+			if n := strings.Count(out, "read in "); n != 1 {
+				t.Errorf("%d live stretches, want 1:\n%s", n, out)
+			}
+			for _, ch := range w.list {
+				if isCard(ch) && strings.Contains(ansi.Strip(ch), "Write") {
+					t.Fatalf("a frame names the Write phase in a dry run:\n%s", ansi.Strip(ch))
+				}
+			}
+			if strings.Contains(out, "wrote in ") {
+				t.Errorf("a dry run wrote:\n%s", out)
+			}
+			w.noCardAfter(t, w.indexOf(0, "read in "))
+		})
+	}
+}
+
+func TestNoCardForMachineOutput(t *testing.T) {
+	for _, name := range []string{"backfill", "drift"} {
+		t.Run(name, func(t *testing.T) {
+			configtest.Isolate(t)
+			asked := useCard(t)
+			fs := newFakeStore(t)
+			useFakeProvider(t, fakeProvider{types: fakeTypes(), result: memberResult("u1")})
+			c := fs.cli()
+			c.JSON = true
+			args := driftArgs(t, driftMapping, "--dry-run")
+			if name == "backfill" {
+				args = []string{writeFile(t, t.TempDir(), "m.yaml", memberSnapshotMapping), "--provider", "fake", "--dry-run"}
+			}
+			w, _ := runTogether(t, c, nil, name, args...)
+			if *asked != 0 || strings.Contains(w.text(), "ofga mappings") {
+				t.Errorf("a card was built (%d times) or drawn:\n%s", *asked, w.text())
+			}
+		})
+	}
+}
+
 // Tracing is checked on the constructor's gate and, for backfill, through the
 // command with a read that fails before the store is read: a traced POST body
 // races inside the request tracer, which this test is not about.
@@ -219,4 +292,56 @@ func TestNoCardUnderTracing(t *testing.T) {
 	if (&Command{cli: c}).liveStatus(io.Discard, false, "t") != nil || *asked != 0 {
 		t.Error("liveStatus built a card under tracing")
 	}
+}
+
+func TestDriftSinceUsersOnlyDeclaresNoPruneStep(t *testing.T) {
+	configtest.Isolate(t)
+	interactiveProgress(t)
+	useCard(t)
+	pinNow(t, 0)
+	fs := newFakeStore(t, map[string]any{"user": "user:gone", "relation": "member", "object": "tenant:t1"})
+	useFakeProvider(t, fakeProvider{types: windowedTypes(), result: windowedResult()})
+	mp := writeFile(t, t.TempDir(), "m.yaml", userSnapshotMapping)
+	w, err := runTogether(t, fs.cli(), nil, "drift", mp, "--provider", "fake", "--since", "2h", "--prune", "--force")
+	if err != nil {
+		t.Fatalf("err = %v\n%s", err, w.text())
+	}
+	frames := 0
+	for _, ch := range w.list {
+		if !isCard(ch) {
+			continue
+		}
+		frames++
+		text := ansi.Strip(ch)
+		if strings.Contains(text, "Prune") {
+			t.Fatalf("a frame names Prune, which cannot run here:\n%s", text)
+		}
+		if strings.Contains(text, "Write") {
+			inOrder(t, text, "Fake", "Store", "Write")
+		}
+	}
+	if frames == 0 {
+		t.Fatal("no frame drawn")
+	}
+}
+
+func TestDriftWriteFailureSummarisesBeforeTheFailureText(t *testing.T) {
+	configtest.Isolate(t)
+	interactiveProgress(t)
+	useCard(t)
+	fs := newFakeStore(t)
+	fs.failWrite = `{"code":"validation_error","message":"type not found"}`
+	useFakeProvider(t, fakeProvider{types: fakeTypes(), result: memberResult("u1")})
+	w, err := runTogether(t, fs.cli(), nil, "drift", driftArgs(t, driftMapping, "--force")...)
+	if err == nil {
+		t.Fatal("want a write failure")
+	}
+	read := w.indexOf(0, "read in ")
+	wrote := w.indexOf(read, "wrote in ")
+	failure := w.indexOf(wrote, "before the failure")
+	if read < 0 || wrote < 0 || failure < 0 {
+		t.Fatalf("want the read, wrote and failure lines in order:\n%s", w.text())
+	}
+	w.onlyCard(t, w.firstCard(read+1), wrote)
+	w.noCardAfter(t, wrote)
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/sergiught/openfga-cli/internal/clierr"
+	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/mapping/snapshot"
 	"github.com/sergiught/openfga-cli/internal/mapping/snapshot/workfile"
 	"github.com/sergiught/openfga-cli/internal/output"
@@ -50,9 +52,10 @@ type workState struct {
 	finished bool
 }
 
-// keptHint is the line a failed run ends with.
+// keptHint is the line a failed run ends with. A resumed run reuses the store
+// read it saved and refuses --store-read, so the command leaves that flag out.
 func keptHint(cmd *cobra.Command, path string) string {
-	return "work file kept at " + path + "; to continue: " + nextCommand(cmd, []string{"resume"}, nil)
+	return "work file kept at " + path + "; to continue: " + nextCommand(cmd, []string{"resume"}, []string{"store-read"})
 }
 
 // end closes the work file at the end of a run whose outcome is err. A failure
@@ -280,6 +283,26 @@ const storeRunFinishedKey = "store.run-finished"
 
 // storeWritesKey is the work file's note of the shapes its store read covered.
 const storeWritesKey = "store.writes"
+
+// storeHowKey is the work file's note of how this run read the stored side. It
+// does not start with "store.": it belongs to one run, so Adopt drops it.
+const storeHowKey = "run.store-read-how"
+
+// writtenShapes lists the shapes the mapping writes, sorted, or "*" when a rule
+// templates its type or relation and so can write any.
+func writtenShapes(doc *mapping.Document) []string {
+	seen := map[string]bool{}
+	for _, r := range doc.Rules {
+		shapes, unshaped := mapping.RuleShapes(r)
+		if unshaped > 0 {
+			seen["*"] = true
+		}
+		for _, s := range shapes {
+			seen[s.String()] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(seen))
+}
 
 // shapeName is a written shape as a message names it.
 func shapeName(w string) string {

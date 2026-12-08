@@ -21,7 +21,7 @@ rules:
 `
 
 func TestStreamedReadGivesTheSameResultsAsAReturnedOne(t *testing.T) {
-	for _, cmd := range []string{"backfill"} {
+	for _, cmd := range []string{"drift", "backfill"} {
 		t.Run(cmd, func(t *testing.T) {
 			configtest.Isolate(t)
 			pinNow(t, 0)
@@ -97,7 +97,7 @@ func TestStreamedBackfillDrawsTheCardWithoutAReplayStep(t *testing.T) {
 }
 
 func TestCardHasNoReplayRowWhenEventsAreReturned(t *testing.T) {
-	for _, cmd := range []string{"backfill"} {
+	for _, cmd := range []string{"drift", "backfill"} {
 		t.Run(cmd, func(t *testing.T) {
 			configtest.Isolate(t)
 			interactiveProgress(t)

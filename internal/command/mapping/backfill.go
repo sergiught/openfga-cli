@@ -38,32 +38,6 @@ type backfillResult struct {
 	Sent        sentOut         `json:"sent"`
 }
 
-// notCheckedOut is a rule whose tuples the run cannot vouch for.
-type notCheckedOut struct {
-	Rule   string   `json:"rule"`
-	Reason string   `json:"reason"`
-	Shapes []string `json:"shapes"`
-	// Tuples are the contested tuples a rule's entry stands for.
-	Tuples []tupleOut `json:"tuples,omitempty"`
-}
-
-// notCheckedOuts is the JSON form of the not-checked entries, never nil.
-func notCheckedOuts(ns []snapshot.NotChecked) []notCheckedOut {
-	out := make([]notCheckedOut, 0, len(ns))
-	for _, n := range ns {
-		shapes := make([]string, 0, len(n.Shapes))
-		for _, s := range n.Shapes {
-			shapes = append(shapes, s.String())
-		}
-		o := notCheckedOut{Rule: n.Rule, Reason: n.Reason, Shapes: shapes}
-		if len(n.Tuples) > 0 {
-			o.Tuples = tuplesOut(n.Tuples)
-		}
-		out = append(out, o)
-	}
-	return out
-}
-
 // sentOut is how many changes reached the store.
 type sentOut struct {
 	Writes  int `json:"writes"`
