@@ -201,11 +201,11 @@ func (l *List) applyFilterHint() {
 
 // hintWidth is the room the title bar has. Measured, not derived: bubbles
 // truncates the title against the pane width but renders it inside a padded
-// bar, so the last few columns overflow — a title of Width()-3 already puts the
+// bar, so the last few columns overflow — a title of Width()-1 already puts the
 // line one column over, and an overflowing title wraps, which costs the app a
 // row and pushes its footer off screen. TestTitleBarBudget and
 // TestTitleBarBudgetIsTight pin it from above and below.
-func (l *List) hintWidth() int { return l.Model.Width() - 4 }
+func (l *List) hintWidth() int { return l.Model.Width() - 2 }
 
 // truncateHint keeps the title bar inside its pane: overflowing it wraps, and
 // the extra line pushes the app's own footer off screen.

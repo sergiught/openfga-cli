@@ -40,7 +40,7 @@ func newEmbeddedEngine(serverOpts map[string]any, wrap func(storage.OpenFGADatas
 
 // NewEmbeddedEngineOn is NewEmbeddedEngine on the given datastore instead of
 // a fresh in-memory one (same raised list caps). The engine takes ownership
-// of ds: closing the engine calls server.Close(), which in OpenFGA v1.22.1
+// of ds: closing the engine calls server.Close(), which in OpenFGA v1.23.0
 // also closes the datastore, so callers must not close ds again.
 func NewEmbeddedEngineOn(ds storage.OpenFGADatastore, serverOpts map[string]any) (Engine, error) {
 	_, srvOpts, err := parseServerOpts(serverOpts)
