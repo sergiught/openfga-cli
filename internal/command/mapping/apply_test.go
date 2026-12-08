@@ -88,6 +88,9 @@ type fakeStore struct {
 	writes []string
 	// failWrite makes every /write answer 400 with this body when set.
 	failWrite string
+	// getStoreStatus, when > 0, makes GET /stores/{id} answer with it, as a
+	// credential that may read and write tuples but not the store's metadata does.
+	getStoreStatus int
 }
 
 func newFakeStore(t *testing.T, stored ...map[string]any) *fakeStore {
@@ -99,6 +102,11 @@ func newFakeStore(t *testing.T, stored ...map[string]any) *fakeStore {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/stores/"+applyStoreID):
+			if fs.getStoreStatus > 0 {
+				w.WriteHeader(fs.getStoreStatus)
+				_, _ = fmt.Fprintf(w, `{"code":"store_lookup_rejected","message":"answered %d"}`, fs.getStoreStatus)
+				return
+			}
 			_, _ = io.WriteString(w, `{"id":"`+applyStoreID+`","name":"acme"}`)
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/read"):
 			var req struct {
