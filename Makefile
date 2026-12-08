@@ -40,7 +40,7 @@ $(BINARIES_DIR)/govulncheck:
 
 $(BINARIES_DIR)/commitlint:
 	@echo "==> Installing commitlint into $(BINARIES_DIR)"
-	@GOBIN=$(BINARIES_DIR) go install github.com/conventionalcommit/commitlint@cbc379cadff4bf80bdb621b556e617cca39e1029 # v0.12.0
+	@GOBIN=$(BINARIES_DIR) go install github.com/conventionalcommit/commitlint@e1869236bb49235b010d827b22d740dc6e044ff6 # v0.13.0
 
 #-----------------------------------------------------------------------------------------------------------------------
 # Build & run
