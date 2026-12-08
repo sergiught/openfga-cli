@@ -687,8 +687,11 @@ In JSON the step is the `confirm` field: `ran`, `checked` and `dropped`.
 ### Requests
 
 A request carries at most 100 changes and is either all writes or all deletes.
-Requests go out four at a time, deletes first: every delete request has
-finished before the first write request starts. After a failure, the requests
+The writes of missing tuples and the deletes of stale ones go out four requests
+at a time. `drift` works in this order: it writes the missing tuples, then
+replaces the changed ones, and with `--prune` deletes the stale ones last,
+after a question of their own. So what Auth0 grants is in the store before
+anything stale is removed. After a failure, the requests
 already in flight finish and are counted, and no new one starts.
 Writes ignore a tuple that is already there and deletes ignore one that is
 already gone, so sending the same change twice is harmless. A store set to
