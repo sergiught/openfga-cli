@@ -672,6 +672,13 @@ relation and object), with higher consistency, 8 at a time. It corrects its copy
 of the store from the answers and compares again. A difference that was already
 fixed in the store drops out and is not listed or written.
 
+The second read only takes differences away. It never looks at a tuple that
+matched, so it cannot find what the change log has not shown yet: a tuple Auth0
+grants that was deleted from the store in the last minutes still counts as
+there, and a tuple written in the last minutes that no rule writes is not yet
+seen as stale. The next run finds them, and so does `--store-read full`, which
+reads the store itself.
+
 The report says how many dropped: `N differences were gone when read again and
 are not listed.` (`1 difference was gone when read again and is not listed.`) When the stored side came from the change log it also says `The
 change log can be about 2 minutes behind the store. Each difference below was
@@ -1164,6 +1171,12 @@ with `--since`, the tuples of users that were not read.
 
 ## Known limits
 
+- **A change log that is behind.** With a kept copy or `--store-read changes`,
+  a change made to the store in the last minutes may not be in the change log
+  yet. Reading each difference again removes the false differences this
+  causes, but a difference the lag hides is found only by a later run or by
+  `--store-read full`; see [Confirming each
+  difference](#confirming-each-difference).
 - **A change log that was trimmed.** `--store-read changes` and a kept copy
   trust the change log to go back to the first write. A server that dropped old
   changes gives a copy that misses old tuples; `--store-read full` reads the

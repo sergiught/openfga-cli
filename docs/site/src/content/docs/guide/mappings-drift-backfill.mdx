@@ -191,7 +191,8 @@ A run can keep its work file, an SQLite file that holds a copy of the store as
 terminal. The next `drift` of the same mapping and store finds the copy and asks
 OpenFGA's change log only for what happened since, so a large store is not read
 again. It then reads each difference once more by its full key, so a change the
-log has not shown yet does not give a false report. Above 1,000 differences
+log has not shown yet does not give a false report. It can still hide a real
+difference for a few minutes, which the next run finds. Above 1,000 differences
 that second read is skipped, and the report says so: `More than 1,000
 differences: they were not read again, so some may already be fixed in the
 store.` `--store-read full` ignores
