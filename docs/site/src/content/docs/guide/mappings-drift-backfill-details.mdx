@@ -620,6 +620,12 @@ A tuple template can carry a `when` of its own:
   snapshot types the rule itself opts in to.
 - A `when` that does not parse: not owned.
 
+A template that does not count leaves its shape alone only while no template
+that counts writes the same shape, in this rule or in any other. When one does,
+the shape is owned. The tuples that only the live template writes are not in
+the snapshot, so they look stale and `--prune` deletes them. The rule is then
+not listed under `NOT CHECKED` for that shape.
+
 ### Templated shapes
 
 A template that counts but has a templated user type, relation or object type
@@ -1182,7 +1188,8 @@ with `--since`, the tuples of users that were not read.
   changes gives a copy that misses old tuples; `--store-read full` reads the
   store itself.
 - **Another writer of an owned shape.** `drift` cannot tell who wrote a tuple.
-  A rule that is not a snapshot rule, another system or a second tenant writing
+  A rule that is not a snapshot rule, a tuple template whose own `when` leaves
+  out snapshot events, another system or a second tenant writing
   a shape the snapshot rules own makes those tuples look stale, and `--prune`
   deletes them. Nothing warns about this before the question.
 - **Disk and memory.** The events are saved in the work file as they are

@@ -668,7 +668,9 @@ cannot reproduce.
   count. A quoted string that starts with `snapshot.` and is not a type is an
   error, and the error lists the types the provider has.
 - A tuple with a `when` of its own that names other event types is not compared.
-  Its shape is left out of the check, and the report says so.
+  Its shape is left out of the check, and the report says so, unless another
+  tuple that snapshot events can fire writes the same shape. Then the shape is
+  checked, and the tuples only the live event writes look stale.
 - A wildcard tuple such as `user:*` has a shape of its own. A wildcard you wrote
   by hand is never stale unless a snapshot rule writes that wildcard shape
   itself.
