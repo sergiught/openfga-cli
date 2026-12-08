@@ -34,10 +34,14 @@ func nextCommand(cmd *cobra.Command, add, drop []string) string {
 		case slices.Contains(secretFlags, f.Name):
 			omitted = true
 		case f.Value.Type() == "bool":
-			// An explicit false is the same as not typing the flag.
-			if f.Value.String() == "true" {
+			switch {
+			case f.Value.String() == "true":
 				set[f.Name] = true
 				parts = append(parts, "--"+f.Name)
+			case !slices.Contains(add, f.Name):
+				// An explicit false can overrule the environment, as
+				// --agent=false does, so it is repeated.
+				parts = append(parts, "--"+f.Name+"=false")
 			}
 		default:
 			set[f.Name] = true

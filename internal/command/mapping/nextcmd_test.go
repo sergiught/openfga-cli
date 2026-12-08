@@ -15,6 +15,7 @@ func parsed(t *testing.T, name string, args ...string) *cobra.Command {
 	root := &cobra.Command{Use: "ofga"}
 	root.PersistentFlags().String("api-url", "", "")
 	root.PersistentFlags().StringArray("header", nil, "")
+	root.PersistentFlags().Bool("agent", false, "")
 	root.AddCommand(New(&cli.CLI{}).Command())
 	cmd, rest, err := root.Find(append([]string{"mappings", name}, args...))
 	if err != nil {
@@ -35,6 +36,10 @@ func TestNextCommand(t *testing.T) {
 		want      string
 	}{
 		{"no args", "backfill", nil, []string{"force"}, nil,
+			"ofga mappings backfill --force"},
+		{"explicit false is kept", "backfill", []string{"--agent=false"}, []string{"resume"}, nil,
+			"ofga mappings backfill --agent=false --resume"},
+		{"explicit false gives way to the added flag", "backfill", []string{"--force=false"}, []string{"force"}, nil,
 			"ofga mappings backfill --force"},
 		{"file named like a flag", "backfill", []string{"--state", "w.db", "--", "-m.yaml"}, []string{"resume"}, nil,
 			"ofga mappings backfill ./-m.yaml --state w.db --resume"},
