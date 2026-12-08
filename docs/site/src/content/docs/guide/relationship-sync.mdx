@@ -147,8 +147,11 @@ With the pipeline running, a change made during the check can show up as drift:
 the event is still on its way. Run the check again a few minutes later. What is
 still reported then is real.
 
-`--since` checks only the users changed in a recent window, which is much
-faster on a large tenant:
+`--since` narrows the user read to the users changed in a recent window. It
+needs a rule that answers `snapshot.user`: on a mapping with none, such as one
+that holds only the membership rule above, the run stops with exit `2`.
+Organizations, their members and connections are always read in full, so
+`--since` shortens the check only by the time reading users takes:
 
 ```bash
 ofga mappings drift mapping.cli.yaml --provider auth0 --since 2h --dry-run

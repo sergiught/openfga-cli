@@ -61,7 +61,7 @@ order tells you what has not happened yet when you see an error.
 | 10 | A work file is opened: a new one, a kept copy of the store, or the one `--resume` continues | none | exit `1`, or `2` when `--resume` refuses |
 | 11 | `drift` only: the store side is built, by a whole-store read or from the kept copy | OpenFGA | exit `1` or `4` |
 | 12 | Auth0 is read | Auth0 | exit `1` or `4` |
-| 13 | The snapshot events are replayed through the mapping, while step 12 reads them | none | exit `1` |
+| 13 | The snapshot events are replayed through the mapping, after step 12 has read and saved all of them | none | exit `1` |
 | 14 | `backfill`, and `drift --since` when nothing can be stale: the store is read | OpenFGA | exit `1` or `4` |
 | 15 | Desired and stored tuples are compared; `drift` reads each difference again to confirm it, and the report is printed | none, or OpenFGA for the confirm | exit `1` or `4` |
 | 16 | Writes, after a question or with `--force` | OpenFGA | see [Writing](#writing) |
@@ -87,10 +87,16 @@ comment or a string that merely contains the name does not count. What counts:
 What does not count: `!=`, a negated comparison, a comparison with a variable
 instead of a quoted string, and a `when` that does not parse.
 
-A rule that opts in to at least one type is a **snapshot rule**. Every other
-rule is ignored by the replay only in the sense that no snapshot event matches
-it; see [Shapes and ownership](#shapes-and-ownership) for how it still affects
-what `drift` may call stale.
+A rule that opts in to at least one type is a **snapshot rule**. Opting in
+decides which types are read and which shapes `drift` may call stale; see
+[Shapes and ownership](#shapes-and-ownership). It does not filter the replay:
+every rule in the file is evaluated on every snapshot event. A rule that did
+not opt in usually matches none of them, because its `when` asks for a live
+event type. One whose `when` is true for another reason, such as `when: true`
+or a test that never reads `input.type`, still runs on snapshot events. The
+tuples it writes there are compared and written like a snapshot rule's, and
+what it removes takes part in the replay. Only a snapshot rule makes a shape
+owned, so such a rule alone never gets a tuple called stale.
 
 One consequence of reading the expression's structure: `input.type ==
 "snapshot.user" && false` still opts the rule in, although it can never be
@@ -385,8 +391,8 @@ and the writes. Otherwise it shows a running count and the rate.
 `drift` reads the whole store this way, because OpenFGA does not report how many
 tuples it holds.
 
-The events are replayed during the Auth0 step, and that step's note says how
-many tuples came from how many events.
+The events are replayed at the end of the Auth0 step, once the read is
+complete, and that step's note says how many tuples came from how many events.
 
 Below the steps, the card shows:
 
@@ -405,7 +411,7 @@ The card is erased before the report or a question is printed. One summary line
 stays behind, for example:
 
 ```text
-● read in 9m 24s · Auth0 4,035 requests, 12 rate limited · store 12,043 requests · peak memory 1.3 GB
+● read in 9m 24s · Auth0 4,035 requests, 12 rate limited · store 12,043 requests · peak memory 118 MB
 ```
 
 The write leaves `● wrote in ...` and a prune leaves `● pruned in ...`. A run
@@ -426,11 +432,11 @@ members of X/Y organizations`.
 ## Replaying the events
 
 The events are run through the compiled mapping one at a time, in the order
-they were read, exactly as `ofga mappings apply` would run them. They are
-replayed while Auth0 is still being read, as soon as their order allows, so a
-rule that fails on an event stops the read at once instead of after it. The
-order of the replay is the one described below, the same as if the replay
-began after the read. There is one difference from `apply`: **the store the
+described below, exactly as `ofga mappings apply` would run them. The replay
+begins after the Auth0 read has finished and every event is saved in the work
+file. A rule that fails on an event therefore stops the run after the read, not
+during it, and the read is not lost: the events stay in the kept work file.
+There is one difference from `apply`: **the store the
 rules see is empty**. A `tuple_filter` therefore finds only tuples that
 snapshot events wrote, never what the real store holds.
 
@@ -824,8 +830,15 @@ seconds under a minute, whole minutes after.
 ## Large tenants and resuming
 
 Both commands keep what they read and plan in a **work file**, an SQLite
-database on disk, instead of in memory. Memory stays flat however large the
-tenant is, and a run that stops part way can pick up where it left off.
+database on disk, instead of in memory. Memory no longer grows with the number
+of events and tuples, and a run that stops part way can pick up where it left
+off.
+
+Some things are still held in memory and grow with the tenant: the list of
+organizations, what the replay remembers about removals and set-aside tuples,
+and, with `-o yaml`, `-o jsonl` or `--jq`, the whole lists of tuples in the
+result. For a large run use the human report or plain `-o json`, which is
+written as a stream.
 
 ### What the work file holds
 
@@ -1109,7 +1122,7 @@ schemas](../output-schemas/).
 | `not_checked` | both | `[{rule, reason, shapes}]`, and `tuples` when the entry stands for set-aside tuples. Always an array. |
 | `sent` | both | `{writes, deletes}` that reached the store. |
 | `pruned` | `drift` | Stale tuples deleted, also when the prune failed part-way. |
-| `remaining` | `drift` | `{missing, changed, stale}` still different after the run. After a failed write it is what the planned changes minus what went through leaves, not the planned totals. Absent when nothing remains. |
+| `remaining` | `drift` | `{missing, changed, stale}` still different after the run. After a failed write it is what the planned changes minus what went through leaves, not the planned totals. Always present: all three are `0` when nothing remains, so test the counts, not whether the field is there. |
 
 `--plain` prints tab-separated key and value lines: `store`, `provider`,
 `dry_run`, `missing`, `changed`, `writes` and `not_checked`, plus `tuples` and
@@ -1142,11 +1155,11 @@ check can fail on drift.
   A rule that is not a snapshot rule, another system or a second tenant writing
   a shape the snapshot rules own makes those tuples look stale, and `--prune`
   deletes them. Nothing warns about this before the question.
-- **Memory.** The events are not kept: each is replayed and dropped. Users from
-  the list are held until the user read ends, and from the export job a
-  thousand at a time. Organization events that finish out of order wait for the
-  organizations before them, and member roles are held until the members have
-  been read. The tuples themselves are kept for the whole run.
+- **Disk and memory.** The events are saved in the work file as they are
+  read, a thousand at a time, and replayed from there. They and the tuples stay
+  on disk until the work file is deleted: a finished run deletes it unless you
+  keep it, and a failed run leaves it. What is still held in memory is listed
+  under [Large tenants and resuming](#large-tenants-and-resuming).
 - **A full store read.** `drift` without `--since` reads every tuple in the
   store, one request per 100, one after another.
 - **Users created and deleted during the list.** If one user is deleted and
