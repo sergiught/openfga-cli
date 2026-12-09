@@ -15,10 +15,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/auth0/go-auth0/v2/management"
-	"github.com/auth0/go-auth0/v2/management/client"
-	"github.com/auth0/go-auth0/v2/management/core"
-	"github.com/auth0/go-auth0/v2/management/option"
+	"github.com/auth0/go-auth0/v3/management"
+	"github.com/auth0/go-auth0/v3/management/client"
+	"github.com/auth0/go-auth0/v3/management/core"
+	"github.com/auth0/go-auth0/v3/management/option"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/sergiught/openfga-cli/internal/mapping/snapshot"
