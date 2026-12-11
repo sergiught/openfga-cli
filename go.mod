@@ -28,7 +28,7 @@ require (
 	github.com/lucasb-eyer/go-colorful v1.4.1
 	github.com/muesli/go-app-paths v0.2.2
 	github.com/oklog/ulid/v2 v2.1.2
-	github.com/openfga/api/proto v0.0.0-20260928071936-c0650ce2169b
+	github.com/openfga/api/proto v0.0.0-20261211161738-3707107240aa
 	github.com/openfga/language/pkg/go v0.3.2
 	github.com/openfga/mapper v0.1.1
 	github.com/openfga/openfga v1.23.0
