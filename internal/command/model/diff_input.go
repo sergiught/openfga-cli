@@ -35,7 +35,7 @@ const implicitStoreArg = "\x00store"
 // resolveDiffArgs maps one or two arguments to the (old, new) pair: a single
 // argument is compared against the store's latest model.
 func resolveDiffArgs(args []string) (old, new string, err error) {
-	if len(args) == 1 {
+	if len(args) < 2 {
 		return implicitStoreArg, args[0], nil
 	}
 	if args[0] == "-" && args[1] == "-" {
