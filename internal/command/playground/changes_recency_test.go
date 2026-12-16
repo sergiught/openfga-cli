@@ -11,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
-
 	"github.com/sergiught/go-openfga/openfga"
 )
 
@@ -212,25 +210,8 @@ func TestTupleWrittenInvalidatesChangesWithoutEagerReload(t *testing.T) {
 	midGen := got.changesGen
 
 	// Drain the command(s) tupleWrittenMsg dispatched (toast + tuples reload)
-	// until the model settles, mirroring pump()'s loop but starting from the
-	// already-produced (got, cmd) pair.
-	queue := []tea.Msg{}
-	collectCmd(cmd, &queue)
-	var final tea.Model = got
-	for i := 0; len(queue) > 0; i++ {
-		if i > 1000 {
-			t.Fatal("did not settle")
-		}
-		msg := queue[0]
-		queue = queue[1:]
-		var c tea.Cmd
-		final, c = final.Update(msg)
-		collectCmd(c, &queue)
-	}
-	fm := final.(Model)
-	if fm.pendingLoads != 0 {
-		t.Fatalf("pendingLoads = %d after everything settles, want 0", fm.pendingLoads)
-	}
+	// until the model settles and the reload has landed.
+	fm := drive(t, got, nil, cmd, "the tuples reload to land", func(m Model) bool { return m.pendingLoads == 0 }).(Model)
 	if changesCalls.Load() != 0 {
 		t.Fatalf("the /changes endpoint was hit %d times after a tuple write; want 0 — invalidation must not eagerly scan the change feed", changesCalls.Load())
 	}
