@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/auth0/go-auth0/v2/management"
+	"github.com/auth0/go-auth0/v3/management"
 	"golang.org/x/oauth2"
 
 	"github.com/sergiught/openfga-cli/internal/clierr"

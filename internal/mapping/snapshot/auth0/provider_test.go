@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/auth0/go-auth0/v2/management/option"
+	"github.com/auth0/go-auth0/v3/management/option"
 
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/mapping/snapshot"
