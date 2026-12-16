@@ -104,6 +104,13 @@ jobs:
           security unlock-keychain -p '' ofga-ci.keychain
           security list-keychains -d user -s ofga-ci.keychain $(security list-keychains -d user | tr -d '"')
           security default-keychain -s ofga-ci.keychain
+      # The ubuntu job builds before it tests; without the same step here,
+      # TestMainFileRunsStandalone compiles the whole binary inside its own
+      # five-minute limit, next to the -race test builds. On an empty build
+      # cache it runs out of time, and a failed job does not save its cache,
+      # so the next run starts empty again.
+      - name: build
+        run: go build ./...
       - name: test
         # As on ubuntu: fail loudly rather than skip if the provisioned keychain
         # ever stops working.
