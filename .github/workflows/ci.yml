@@ -79,6 +79,10 @@ jobs:
           '
 
   test-macos:
+    # Runs on pushes to main only. A macOS runner is often not available for
+    # 15 minutes or more, which held up every pull request. On a pull request
+    # the job is skipped, and a skipped job satisfies the required check.
+    if: github.event_name == 'push'
     # Intel rather than macos-latest (arm64): arm64 is the pool GitHub reports
     # as short on capacity, and what this job checks is the OS, not the chip.
     runs-on: macos-26-intel
