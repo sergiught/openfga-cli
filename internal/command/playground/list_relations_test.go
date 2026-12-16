@@ -141,8 +141,8 @@ func TestListRelationsFormRunsAndRecordsHistory(t *testing.T) {
 	for _, r := range "document:roadmap" {
 		m = pump(t, m, key(string(r)))
 	}
-	m = pump(t, m, key("enter")) // -> context toggle (last field)
-	m = pump(t, m, key("enter")) // submit
+	m = pump(t, m, key("enter"))                                                                              // -> context toggle (last field)
+	m = pumpUntil(t, m, "the list-relations result", func(m Model) bool { return m.hasResult }, key("enter")) // submit
 
 	mod := m.(Model)
 	if !mod.hasResult || mod.result.err != nil {

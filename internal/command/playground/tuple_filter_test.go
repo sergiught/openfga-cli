@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"charm.land/bubbles/v2/list"
@@ -55,11 +56,18 @@ func applyFind(t *testing.T, m tea.Model, term string) tea.Model {
 // readBody starts a server that records the last /read body it was sent.
 func readBody(t *testing.T) (*openfga.Client, func() map[string]any) {
 	t.Helper()
-	var body map[string]any
+	var (
+		mu   sync.Mutex
+		body map[string]any
+	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var b map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&b)
-		body = b
+		if strings.HasSuffix(r.URL.Path, "/read") {
+			var b map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&b)
+			mu.Lock()
+			body = b
+			mu.Unlock()
+		}
 		_ = json.NewEncoder(w).Encode(openfga.ReadResponse{})
 	}))
 	t.Cleanup(srv.Close)
@@ -67,7 +75,11 @@ func readBody(t *testing.T) (*openfga.Client, func() map[string]any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return cl, func() map[string]any { return body }
+	return cl, func() map[string]any {
+		mu.Lock()
+		defer mu.Unlock()
+		return body
+	}
 }
 
 // rejectedFilterModel submits a filter the client accepts and the server does
@@ -854,8 +866,8 @@ func TestReloadPathsSendTheWantedFilter(t *testing.T) {
 		if cmd == nil {
 			t.Fatalf("%s: expected a reload command", tc.name)
 		}
-		var queue []tea.Msg
-		collectCmd(cmd, &queue) // a write dispatches several loads at once
+		startCmds(cmd) // a write dispatches several loads at once
+		waitFor(t, "the reload's /read", func() bool { return body() != nil })
 		tk, _ := body()["tuple_key"].(map[string]any)
 		if tk == nil || tk["object"] != "document:new" {
 			t.Fatalf("%s: reload sent %v, want the wanted filter", tc.name, body())
@@ -873,11 +885,8 @@ func TestReloadAfterRejectionSendsNoFilter(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("expected a reload command")
 	}
-	var queue []tea.Msg
-	collectCmd(cmd, &queue)
-	if body() == nil {
-		t.Fatal("no /read reached the server")
-	}
+	startCmds(cmd)
+	waitFor(t, "a /read to reach the server", func() bool { return body() != nil })
 	if _, ok := body()["tuple_key"]; ok {
 		t.Fatalf("a reload after a rejection must not re-send the refused filter, got %v", body())
 	}

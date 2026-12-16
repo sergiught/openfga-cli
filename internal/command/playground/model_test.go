@@ -481,32 +481,38 @@ func skipBackgroundMsg(msg tea.Msg) bool {
 	return false
 }
 
-// runCmd executes a command but gives up if it doesn't return promptly. The
-// messages we care about (query results, graph frames) arrive near-instantly;
-// the long timer-based cursor-blink commands we'd discard anyway block for
-// ~half a second each, so abandoning them keeps the pump fast.
-func runCmd(cmd tea.Cmd) tea.Msg {
+// collectCmd runs a command (recursing into batches) and enqueues the resulting
+// messages, mimicking the Bubble Tea runtime so async command results actually
+// flow back into the model. It gives up on a command that doesn't return within
+// 40ms: the long timer commands we'd discard anyway (cursor blink, ambient
+// drift) block for far longer, so abandoning them keeps the pump fast.
+func collectCmd(cmd tea.Cmd, queue *[]tea.Msg) { collectLate(cmd, queue, nil) }
+
+// collectLate is collectCmd that, when late is non-nil, keeps each command it
+// gave up on there, so drive can still take its result.
+func collectLate(cmd tea.Cmd, queue *[]tea.Msg, late *[]chan tea.Msg) {
+	if cmd == nil {
+		return
+	}
 	done := make(chan tea.Msg, 1)
 	go func() { done <- cmd() }()
 	select {
 	case msg := <-done:
-		return msg
+		enqueueMsg(msg, queue, late)
 	case <-time.After(40 * time.Millisecond):
-		return nil
+		if late != nil {
+			*late = append(*late, done)
+		}
 	}
 }
 
-// collectCmd runs a command (recursing into batches) and enqueues the resulting
-// messages, mimicking the Bubble Tea runtime so async command results actually
-// flow back into the model.
-func collectCmd(cmd tea.Cmd, queue *[]tea.Msg) {
-	if cmd == nil {
-		return
-	}
-	switch msg := runCmd(cmd).(type) {
+// enqueueMsg queues what a command returned: a batch's commands run in turn,
+// and nil and background messages are dropped.
+func enqueueMsg(msg tea.Msg, queue *[]tea.Msg, late *[]chan tea.Msg) {
+	switch msg := msg.(type) {
 	case tea.BatchMsg:
 		for _, c := range msg {
-			collectCmd(c, queue)
+			collectLate(c, queue, late)
 		}
 	case nil:
 	default:
@@ -520,18 +526,85 @@ func collectCmd(cmd tea.Cmd, queue *[]tea.Msg) {
 // command until the model settles, returning the final model.
 func pump(t *testing.T, m tea.Model, msgs ...tea.Msg) tea.Model {
 	t.Helper()
-	queue := append([]tea.Msg(nil), msgs...)
-	for i := 0; len(queue) > 0; i++ {
-		if i > 1000 {
-			t.Fatal("pump did not settle")
-		}
-		msg := queue[0]
-		queue = queue[1:]
-		var cmd tea.Cmd
-		m, cmd = m.Update(msg)
-		collectCmd(cmd, &queue)
+	return drive(t, m, msgs, nil, "", nil)
+}
+
+// pumpUntil pumps like pump, then keeps feeding in the results of the commands
+// pump gave up on until done holds, failing the test after 10s with what it was
+// waiting for. A step that waits on a test server needs it: on a loaded runner
+// the round trip can outlast collectCmd's 40ms, and pump alone drops the reply.
+func pumpUntil(t *testing.T, m tea.Model, what string, done func(Model) bool, msgs ...tea.Msg) tea.Model {
+	t.Helper()
+	return drive(t, m, msgs, nil, what, done)
+}
+
+// drive runs cmd, then feeds the queue and every follow-up command into m until
+// the model settles and, when done is set, until done holds.
+func drive(t *testing.T, m tea.Model, queue []tea.Msg, cmd tea.Cmd, what string, done func(Model) bool) tea.Model {
+	t.Helper()
+	var late []chan tea.Msg
+	keep := &late
+	if done == nil {
+		keep = nil
 	}
-	return m
+	collectLate(cmd, &queue, keep)
+	deadline := time.Now().Add(10 * time.Second)
+	for n := 0; ; {
+		for len(queue) > 0 {
+			if n++; n > 1000 {
+				t.Fatal("pump did not settle")
+			}
+			msg := queue[0]
+			queue = queue[1:]
+			var c tea.Cmd
+			m, c = m.Update(msg)
+			collectLate(c, &queue, keep)
+		}
+		if done == nil || done(m.(Model)) {
+			return m
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out after 10s waiting for %s", what)
+		}
+		time.Sleep(time.Millisecond)
+		waiting := late
+		late = nil
+		for _, ch := range waiting {
+			select {
+			case msg := <-ch:
+				enqueueMsg(msg, &queue, keep)
+			default:
+				late = append(late, ch)
+			}
+		}
+	}
+}
+
+// startCmds runs cmd and every command in its batches in the background
+// without feeding the results back, for a test that only needs the requests
+// they send to reach the server.
+func startCmds(cmd tea.Cmd) {
+	if cmd == nil {
+		return
+	}
+	go func() {
+		if batch, ok := cmd().(tea.BatchMsg); ok {
+			for _, c := range batch {
+				startCmds(c)
+			}
+		}
+	}()
+}
+
+// waitFor polls cond until it holds, failing the test after 10s with what it
+// was waiting for.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !cond(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out after 10s waiting for %s", what)
+		}
+	}
 }
 
 // TestQueryFormEnterNavigationRunsCheck types into all three check fields,
@@ -583,8 +656,8 @@ func TestQueryFormEnterNavigationRunsCheck(t *testing.T) {
 	for _, r := range "document:roadmap" {
 		m = pump(t, m, key(string(r)))
 	}
-	m = pump(t, m, key("enter")) // -> context toggle (off, last field)
-	m = pump(t, m, key("enter")) // submit from the last field
+	m = pump(t, m, key("enter"))                                                                     // -> context toggle (off, last field)
+	m = pumpUntil(t, m, "the check result", func(m Model) bool { return m.hasResult }, key("enter")) // submit from the last field
 
 	mod := m.(Model)
 	if !mod.editing {
@@ -775,8 +848,8 @@ func TestDigitKeyJumpsSectionInsteadOfRerunning(t *testing.T) {
 	for _, r := range "document:roadmap" {
 		m = pump(t, m, key(string(r)))
 	}
-	m = pump(t, m, key("enter")) // -> context toggle (off, last field)
-	m = pump(t, m, key("enter")) // first run
+	m = pump(t, m, key("enter"))                                                                           // -> context toggle (off, last field)
+	m = pumpUntil(t, m, "the first run's result", func(m Model) bool { return m.hasResult }, key("enter")) // first run
 
 	mod := m.(Model)
 	if len(mod.history) != 1 {
@@ -952,7 +1025,7 @@ func TestGraphSpringScrollSettles(t *testing.T) {
 
 	// "end" springs the viewport to the bottom. Step the frames directly rather
 	// than through pump: each frame arrives as a 16ms tea.Tick, and pump's
-	// runCmd abandons any command that takes longer than 40ms, so on a loaded
+	// collectCmd abandons any command that takes longer than 40ms, so on a loaded
 	// runner a single late frame drops the tick and strands the spring short of
 	// its target. The spring is deterministic (fixed dt), so feeding frames
 	// straight in settles in a fixed count with no wall clock involved.
@@ -1466,8 +1539,14 @@ func TestShiftArrowsPanModelGraph(t *testing.T) {
 	mod.graphVP.SetContent(strings.Repeat("relation line\n", 200))
 	before := mod.graphVP.YOffset()
 
+	// Step the spring frames directly, as TestGraphSpringScrollSettles does:
+	// through pump, one 16ms frame that a loaded runner delivers past
+	// collectCmd's 40ms drops the tick and leaves the viewport where it was.
 	var m2 tea.Model = mod
-	m2 = pump(t, m2, key("shift+down"))
+	m2, _ = m2.Update(key("shift+down"))
+	for i := 0; i < 600 && m2.(Model).graphAnimating; i++ {
+		m2, _ = m2.Update(graphTickMsg(time.Time{}))
+	}
 
 	final := m2.(Model)
 	if got := final.graphVP.YOffset(); got == before {
@@ -1556,12 +1635,10 @@ func TestAssertionAddFormErrorShowsDialog(t *testing.T) {
 	m = pump(t, m, key("enter")) // -> toggle field
 	m = pump(t, m, key("enter")) // -> contextual tuples (empty)
 	m = pump(t, m, key("enter")) // -> context JSON (empty)
-	m = pump(t, m, key("enter")) // submit -> write -> 400
+	// submit -> write -> 400
+	m = pumpUntil(t, m, "the failed write to populate the error modal", func(m Model) bool { return m.formErr != "" }, key("enter"))
 
 	mod := m.(Model)
-	if mod.formErr == "" {
-		t.Fatal("a failed assertion write should populate the error modal")
-	}
 	if mod.status != "" {
 		t.Errorf("api error must stay out of the footer; status = %q", mod.status)
 	}
