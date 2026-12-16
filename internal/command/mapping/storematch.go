@@ -184,12 +184,14 @@ func (s storeClient) ReadMatchingFrom(ctx context.Context, want snapshot.Wanted,
 			return nil
 		})
 	}
-	if err := g.Wait(); err != nil {
-		return 0, 0, err
+	// A canceled context stops the loop above either without any read failing
+	// or with one failing on the connection the cancel closed; either way what
+	// was read so far is only part of the store.
+	err = g.Wait()
+	if cerr := ctx.Err(); cerr != nil {
+		return 0, 0, cerr
 	}
-	// A canceled context stops the loop above without any read failing, so
-	// what was read so far is only part of the store.
-	if err := ctx.Err(); err != nil {
+	if err != nil {
 		return 0, 0, err
 	}
 
@@ -236,16 +238,16 @@ func (s storeClient) ReadMatchingFrom(ctx context.Context, want snapshot.Wanted,
 			break
 		}
 	}
-	if err := g.Wait(); err != nil {
+	// As in the pair phase, a cancel wins over a read it made fail.
+	err = g.Wait()
+	if cerr := ctx.Err(); cerr != nil {
+		return 0, 0, cerr
+	}
+	if err != nil {
 		return 0, 0, err
 	}
 	if walkErr != nil {
 		return 0, 0, walkErr
-	}
-	// A canceled context stops the loop above without any read failing, so
-	// what was read so far is only part of the store.
-	if err := ctx.Err(); err != nil {
-		return 0, 0, err
 	}
 	return read, nobjects, nil
 }

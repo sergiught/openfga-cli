@@ -706,7 +706,11 @@ func interruptedCatchUp(t *testing.T) (fs *fakeStore, mp, state string) {
 		}
 	}
 	_, stderr, err := runDriftCtx(t, ctx, fs.cli(), stateArgs(t, mp, state, "--dry-run")...)
+	// A request the cancel cut off can still be in the handler, which reads
+	// the hook under the lock.
+	fs.mu.Lock()
 	fs.onChanges = nil
+	fs.mu.Unlock()
 	if clierr.Code(err) != clierr.CodeCanceled {
 		t.Fatalf("code %d, err = %v\n%s", clierr.Code(err), err, stderr)
 	}

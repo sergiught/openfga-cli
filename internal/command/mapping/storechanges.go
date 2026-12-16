@@ -92,10 +92,14 @@ func (s storeClient) ReadChanges(ctx context.Context, streams []changeStream, ke
 			}
 		})
 	}
-	if err := g.Wait(); err != nil {
-		return 0, 0, err
+	err = g.Wait()
+	// A canceled context ends the reads either without any failing or with one
+	// failing on the connection the cancel closed; either way the run was
+	// canceled, and what was read so far is only part of the changes.
+	if cerr := ctx.Err(); cerr != nil {
+		return 0, 0, cerr
 	}
-	if err := ctx.Err(); err != nil {
+	if err != nil {
 		return 0, 0, err
 	}
 	return read, kept, nil
