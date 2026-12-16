@@ -79,7 +79,13 @@ jobs:
           '
 
   test-macos:
-    runs-on: macos-latest
+    # Runs on pushes to main only. A macOS runner is often not available for
+    # 15 minutes or more, which held up every pull request. On a pull request
+    # the job is skipped, and a skipped job satisfies the required check.
+    if: github.event_name == 'push'
+    # Intel rather than macos-latest (arm64): arm64 is the pool GitHub reports
+    # as short on capacity, and what this job checks is the OS, not the chip.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -102,6 +108,13 @@ jobs:
           security unlock-keychain -p '' ofga-ci.keychain
           security list-keychains -d user -s ofga-ci.keychain $(security list-keychains -d user | tr -d '"')
           security default-keychain -s ofga-ci.keychain
+      # The ubuntu job builds before it tests; without the same step here,
+      # TestMainFileRunsStandalone compiles the whole binary inside its own
+      # five-minute limit, next to the -race test builds. On an empty build
+      # cache it runs out of time, and a failed job does not save its cache,
+      # so the next run starts empty again.
+      - name: build
+        run: go build ./...
       - name: test
         # As on ubuntu: fail loudly rather than skip if the provisioned keychain
         # ever stops working.
