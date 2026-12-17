@@ -9,8 +9,6 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
-
-	"github.com/sergiught/openfga-cli/internal/style"
 )
 
 func githubModel() *openfga.AuthorizationModel {
@@ -510,18 +508,19 @@ func TestTTUEdgeLandsOnTitleAndSuppressesDirect(t *testing.T) {
 		}
 	}
 
-	// Colour: the doc source port must be amber (ttu), not green. Cells of the
+	// Colour: the doc source port must be the tuple-to-userset colour, not the
+	// direct-edge one. Cells of the
 	// same colour are merged into one escape run, so match the run prefix. Cut
 	// the line at doc's right border so folder's own green edge (to user) on
 	// the same canvas row is not mistaken for a doc port.
 	cell := ansi.Cut(strings.Split(g.RenderDiagram(), "\n")[ports[0]], 0, rx+2)
-	amber := strings.TrimSuffix(colorRune('x', style.Amber), "x\x1b[m")
-	green := strings.TrimSuffix(colorRune('x', style.Green), "x\x1b[m")
+	amber := strings.TrimSuffix(colorRune('x', edgeColor("ttu")), "x\x1b[m")
+	green := strings.TrimSuffix(colorRune('x', edgeColor("direct")), "x\x1b[m")
 	if !strings.Contains(cell, amber+"├") {
-		t.Errorf("source port should be amber: %q", cell)
+		t.Errorf("source port should be the ttu colour: %q", cell)
 	}
 	if strings.Contains(cell, green+"├") {
-		t.Errorf("no green port expected on doc row: %q", cell)
+		t.Errorf("no direct-coloured port expected on doc row: %q", cell)
 	}
 }
 
@@ -747,5 +746,100 @@ type doc
 	// The CLI's JSON edges keep their one-per-target aggregation.
 	if cli := (DiagramEdge{From: "doc", To: "folder", Kind: "direct", Via: "parent"}); !slices.Contains(g.Edges, cli) {
 		t.Fatalf("graph edges %v changed, want %v", g.Edges, cli)
+	}
+}
+
+func longRowModel() *openfga.AuthorizationModel {
+	long := strings.Repeat("a_very_long_relation_name_", 4)
+	return &openfga.AuthorizationModel{
+		SchemaVersion: "1.1",
+		TypeDefinitions: []openfga.TypeDefinition{
+			{Type: "user"},
+			{Type: "doc", Relations: map[string]openfga.Userset{
+				long:     openfga.This(),
+				"viewer": openfga.This(),
+			}, Metadata: &openfga.Metadata{Relations: map[string]openfga.RelationMetadata{
+				long:     {DirectlyRelatedUserTypes: []openfga.RelationReference{openfga.DirectType("user")}},
+				"viewer": {DirectlyRelatedUserTypes: []openfga.RelationReference{openfga.DirectType("user")}},
+			}}},
+		},
+	}
+}
+
+func TestCardRowsAreCappedWithAnEllipsis(t *testing.T) {
+	g := ParseModel(longRowModel())
+	out := ansi.Strip(g.RenderDiagramWith(DiagramOptions{Expanded: map[string]bool{"doc": true}}))
+	lines, _ := cardLines(t, out, "doc")
+	var capped bool
+	for _, ln := range lines {
+		if strings.Contains(ln, "…") {
+			capped = true
+		}
+	}
+	if !capped {
+		t.Fatalf("an over-long relation row must end in an ellipsis:\n%s", strings.Join(lines, "\n"))
+	}
+	// borders (2) + one space of padding each side (2) + 40 inner columns
+	if w := len([]rune(lines[0])); w > cardMaxInner+4 {
+		t.Errorf("card is %d columns wide, want at most %d", w, cardMaxInner+4)
+	}
+}
+
+func TestCardHeaderSitsDirectlyOnTheFirstRow(t *testing.T) {
+	g := ParseModel(githubModel())
+	out := ansi.Strip(g.RenderDiagramWith(DiagramOptions{}))
+	lines, _ := cardLines(t, out, "repo")
+	// top border, title, then relation rows straight away, bottom border.
+	if len(lines) != 2+2+1 {
+		t.Fatalf("repo card has %d rows, want 5 (no separator, no blank row):\n%s", len(lines), strings.Join(lines, "\n"))
+	}
+	if !strings.Contains(lines[2], "admin") || !strings.Contains(lines[3], "owner") {
+		t.Errorf("relation rows must follow the header directly:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+func TestCardBordersKeepThePageBackgroundAndBodyIsFilled(t *testing.T) {
+	g := ParseModel(githubModel())
+	out := g.RenderDiagramWith(DiagramOptions{})
+	rows := strings.Split(out, "\n")
+	plain := strings.Split(ansi.Strip(out), "\n")
+	_, top := cardLines(t, ansi.Strip(out), "repo")
+	// A body row: its interior carries the card fill, its border does not.
+	y := top + 2
+	x0 := strings.IndexRune(plain[y], '│')
+	pos := len([]rune(plain[y][:x0]))
+	// ansi.Cut keeps trailing escapes, so look only at what precedes the glyph.
+	sgrBefore := func(col int) string {
+		cell := ansi.Cut(rows[y], col, col+1)
+		return cell[:strings.IndexFunc(cell, func(r rune) bool { return r != '\x1b' && r != '[' && r != ';' && r != 'm' && (r < '0' || r > '9') })]
+	}
+	bodyCell, borderCell := sgrBefore(pos+2), sgrBefore(pos)
+	if !strings.Contains(bodyCell, "48;2;") {
+		t.Errorf("card body cell is not filled: %q", bodyCell)
+	}
+	if strings.Contains(borderCell, "48;2;") {
+		t.Errorf("card border cell must stay on the page background: %q", borderCell)
+	}
+}
+
+func TestPulseHeadIsABoldDot(t *testing.T) {
+	g := ParseModel(githubModel())
+	still := ansi.Strip(g.RenderDiagramWith(DiagramOptions{}))
+	pulsed := ansi.Strip(g.RenderDiagramWith(DiagramOptions{Anim: &DiagramAnim{Pulse: 0.5, Pulses: true, Reveal: 1}}))
+	if strings.Count(pulsed, "●") <= strings.Count(still, "●") {
+		t.Error("an active pulse must draw a ● head on at least one edge")
+	}
+}
+
+func TestDiagramHeaderLegendIsOneLine(t *testing.T) {
+	g := ParseModel(githubModel())
+	h := ansi.Strip(g.diagramHeader(true, ""))
+	if strings.Contains(h, "\n") {
+		t.Errorf("legend must be one line: %q", h)
+	}
+	for _, want := range []string{"schema", "direct", "inherited"} {
+		if !strings.Contains(h, want) {
+			t.Errorf("legend missing %q: %q", want, h)
+		}
 	}
 }

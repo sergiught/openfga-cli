@@ -230,9 +230,9 @@ func (g Graph) routeDiagram(opts DiagramOptions) *routedDiagram {
 
 func (g Graph) diagramHeader(allExpanded bool, focus string) string {
 	parts := []string{
-		colorRune('─', style.Green) + " " + style.Faint.Render("direct"),
-		colorRune('─', style.Amber) + " " + style.Faint.Render("inherited (tuple-to-userset)"),
-		style.Faint.Render("↑↓←→ pan"),
+		colorRune('─', edgeColor("direct")) + " " + style.Faint.Render("direct"),
+		colorRune('─', edgeColor("ttu")) + " " + style.Faint.Render("inherited"),
+		weightLegend(),
 	}
 	if !allExpanded {
 		parts = append(parts, style.Faint.Render("tab/enter expand"))
@@ -240,8 +240,8 @@ func (g Graph) diagramHeader(allExpanded bool, focus string) string {
 	if focus != "" {
 		parts = append(parts, style.Faint.Render("lines of "+style.SanitizeTerminal(focus)+" only · a all"))
 	}
-	legend := strings.Join(parts, "    ")
-	return style.Subtitle.Render("schema "+style.SanitizeTerminal(g.SchemaVersion)) + "    " + legend + "\n" + weightLegend()
+	legend := strings.Join(parts, "   ")
+	return style.Subtitle.Render("schema "+style.SanitizeTerminal(g.SchemaVersion)) + "   " + legend
 }
 
 // --- node boxes ---
@@ -269,9 +269,10 @@ type nodeBox struct {
 }
 
 const (
-	hgap   = 10 // horizontal space between columns
-	vgap   = 3  // vertical space between stacked boxes (edge lanes)
-	margin = 3  // free border around the whole canvas for detours
+	hgap         = 10 // horizontal space between columns
+	vgap         = 3  // vertical space between stacked boxes (edge lanes)
+	cardMaxInner = 40 // longest relation row before it is cut with an ellipsis
+	margin       = 1  // free border around the whole canvas for detours
 )
 
 func (g Graph) buildBoxes(opts DiagramOptions) []*nodeBox {
@@ -289,6 +290,13 @@ func (g Graph) buildBoxes(opts DiagramOptions) []*nodeBox {
 				b.rows = append(b.rows, compactRow(r))
 			}
 			b.rels = append(b.rels, r.Name)
+		}
+
+		for i, row := range b.rows {
+			if len(row) > cardMaxInner {
+				row = append(append([]scell{}, row[:cardMaxInner-1]...), scell{r: '…', fg: style.Muted})
+				b.rows[i] = row
+			}
 		}
 
 		// Arrange rows into interior columns so a tall card fits the viewport.
@@ -320,7 +328,7 @@ func (g Graph) buildBoxes(opts DiagramOptions) []*nodeBox {
 		b.w = b.innerW + 4 // borders + one space of padding each side
 		b.h = 3            // top border + title + bottom border
 		if len(b.rows) > 0 {
-			b.h += 1 + perCol // separator + one line per relation row
+			b.h += perCol // one line per relation row, right under the header
 		}
 		boxes = append(boxes, b)
 	}
@@ -341,7 +349,7 @@ func fillRowIndex(b *nodeBox) {
 	i := 0
 	for _, col := range b.cols {
 		for j := range col {
-			b.rowY[b.rels[i]] = b.y + 3 + j
+			b.rowY[b.rels[i]] = b.y + 2 + j
 			i++
 		}
 	}
@@ -672,18 +680,20 @@ func paintPulses(c *canvas, paths [][][2]int, phase float64) {
 		f := phase + 0.37*float64(j)
 		f -= math.Floor(f)
 		head := int(f * float64(n))
-		for t, k := range []float64{0, 0.6, 0.3} {
-			i := head - t
-			if i < 0 {
-				break
+		// A glowing dot: the head cell becomes a bright "●"; its neighbours
+		// along the path are tinted toward it.
+		for d, k := range []float64{0.30, 0.55, 0, 0.55, 0.30} {
+			i := head + d - 2
+			if i < 0 || i >= n {
+				continue
 			}
 			x, y := path[i][0], path[i][1]
 			if x < 0 || y < 0 || x >= c.w || y >= c.h {
 				continue
 			}
 			cell := &c.cells[y][x]
-			if t == 0 {
-				cell.fg, cell.bold = style.Secondary, true
+			if k == 0 {
+				cell.r, cell.fg, cell.bold = '●', style.Secondary, true
 			} else if cell.fg != nil {
 				cell.fg = style.Blend(cell.fg, style.Secondary, k)
 			}
@@ -692,7 +702,7 @@ func paintPulses(c *canvas, paths [][][2]int, phase float64) {
 }
 
 func drawBox(c *canvas, b *nodeBox, selected bool, stops map[int][]color.Color) {
-	bc := style.Subtle
+	bc := style.BgHighlight
 	if selected {
 		bc = style.Accent
 	}
@@ -714,7 +724,7 @@ func drawBox(c *canvas, b *nodeBox, selected bool, stops map[int][]color.Color) 
 	n := right - left - 1
 	bar, ok := stops[n]
 	if !ok {
-		bar = style.GradientStops(n, 0)
+		bar = style.CardHeaderStops(n)
 		stops[n] = bar
 	}
 	barAt := func(x int) color.Color {
@@ -735,12 +745,7 @@ func drawBox(c *canvas, b *nodeBox, selected bool, stops map[int][]color.Color) 
 	}
 
 	if len(b.rows) > 0 {
-		sep := ty + 1
-		c.set(left, sep, scell{r: '├', fg: bc})
-		c.set(right, sep, scell{r: '┤', fg: bc})
-		for x := left + 1; x < right; x++ {
-			c.set(x, sep, scell{r: '─', fg: bc})
-		}
+		sep := ty
 		for y := sep + 1; y < b.y+b.h-1; y++ {
 			c.set(left, y, scell{r: '│', fg: bc})
 			c.set(right, y, scell{r: '│', fg: bc})
@@ -764,6 +769,22 @@ func drawBox(c *canvas, b *nodeBox, selected bool, stops map[int][]color.Color) 
 	c.set(right, bottom, scell{r: '╯', fg: bc})
 	for x := left + 1; x < right; x++ {
 		c.set(x, bottom, scell{r: '─', fg: bc})
+	}
+
+	// Fill the card body (everything but the header bar and the border) so the
+	// card reads as a raised surface. Border cells keep the page background: a
+	// line glyph only covers the middle of its cell, and the rest must not
+	// look filled.
+	for y := top + 1; y < bottom; y++ {
+		if y == ty {
+			continue
+		}
+		for x := left + 1; x < right; x++ {
+			if cell := c.cells[y][x]; cell.bg == nil {
+				cell.bg = style.BgCard
+				c.cells[y][x] = cell
+			}
+		}
 	}
 }
 
@@ -1428,9 +1449,9 @@ func indexBoxes(boxes []*nodeBox) map[string]*nodeBox {
 
 func edgeColor(kind string) color.Color {
 	if kind == "ttu" {
-		return style.Amber
+		return style.Blend(style.BgBase, style.Amber, 0.55)
 	}
-	return style.Green
+	return style.Blend(style.BgBase, style.Accent, 0.45)
 }
 
 func colorRune(r rune, fg color.Color) string {

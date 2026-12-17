@@ -21,8 +21,22 @@ func TestDiagramNilAnimStable(t *testing.T) {
 		t.Fatalf("nil-Anim output changed:\n%s\nwant:\n%s", got, want)
 	}
 	still := ansi.Strip(g.RenderDiagramWith(DiagramOptions{Expanded: ExpandAll(g), Anim: &DiagramAnim{Reveal: 1, Pulses: true, Pulse: 0.4}}))
-	if still != got {
-		t.Fatal("pulses must only recolor, never change glyphs")
+	// A pulse is a "●" head on an edge cell; every other glyph is untouched.
+	gr, sr := []rune(got), []rune(still)
+	if len(gr) != len(sr) {
+		t.Fatalf("pulses changed the frame size: %d -> %d runes", len(gr), len(sr))
+	}
+	heads := 0
+	for i := range gr {
+		if gr[i] != sr[i] {
+			if sr[i] != '●' {
+				t.Fatalf("pulse changed glyph %q to %q at rune %d; only ● heads may differ", gr[i], sr[i], i)
+			}
+			heads++
+		}
+	}
+	if heads == 0 {
+		t.Fatal("an active pulse must draw at least one ● head")
 	}
 }
 

@@ -1,14 +1,8 @@
-schema 1.1    ─ direct    ─ inherited (tuple-to-userset)    ↑↓←→ pan
-● cheap  ● moderate  ● costly  ∞ recursive
+schema 1.1   ─ direct   ─ inherited   ● cheap  ● moderate  ● costly  ∞ recursive
 
-
-
-                                              ╭────────────────────────────╮
-   ╭──────────────────────────────────╮       │  ╭────────────────╮        │
-   │ repo                             │       │╭▸┤ organization   │        │ ╭──────╮
-   ├──────────────────────────────────┤       ││ ├────────────────┤        ├▸┤ user │
-   │ ● admin ←user ⇡member from owner ├───────╯│ │ ● member ←user ├────────╯ ╰──────╯
-   │ ● owner ←organization            ├────────╯ ╰────────────────╯
-   ╰──────────────────────────────────╯
-
-
+                                            ╭────────────────────────────╮
+ ╭──────────────────────────────────╮       │  ╭────────────────╮        │
+ │ repo                             │       │╭▸┤ organization   │        │ ╭──────╮
+ │ ● admin ←user ⇡member from owner ├───────╯│ │ ● member ←user ├────────┴▸┤ user │
+ │ ● owner ←organization            ├────────╯ ╰────────────────╯          ╰──────╯
+ ╰──────────────────────────────────╯
