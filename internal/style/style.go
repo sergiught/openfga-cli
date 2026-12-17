@@ -299,16 +299,19 @@ const (
 
 // Dot returns a colored ● for the given state.
 func Dot(state DotState) string {
-	c := Faintc
+	return lipgloss.NewStyle().Foreground(dotColor(state)).Render(IconDot)
+}
+
+func dotColor(state DotState) color.Color {
 	switch state {
 	case DotOnline:
-		c = Green
+		return Green
 	case DotBusy:
-		c = Amber
+		return Amber
 	case DotError:
-		c = Red
+		return Red
 	}
-	return lipgloss.NewStyle().Foreground(c).Render(IconDot)
+	return Faintc
 }
 
 // FieldHighlight is the background that marks the focused form field's row:
@@ -527,4 +530,93 @@ func sectionHeader(title string, width int, titleColor, ruleColor color.Color) s
 		return t
 	}
 	return t + " " + lipgloss.NewStyle().Foreground(ruleColor).Render(strings.Repeat("─", rem))
+}
+
+// GradientEnds returns the brand gradient's end colors: the theme's
+// GradStartHex/GradEndHex when both parse, else Primary and Secondary. ok is
+// false under the mono theme, which has no gradients.
+func GradientEnds() (start, end color.Color, ok bool) {
+	if Active.Name == "mono" {
+		return Primary, Secondary, false
+	}
+	c1, err1 := colorful.Hex(Active.GradStartHex)
+	c2, err2 := colorful.Hex(Active.GradEndHex)
+	if err1 != nil || err2 != nil {
+		return Primary, Secondary, true
+	}
+	return lipgloss.Color(c1.Hex()), lipgloss.Color(c2.Hex()), true
+}
+
+// GradientStops returns n Lab-blended colors from the gradient start to its
+// end, shifted by the drift phase. Under mono every stop is Primary.
+func GradientStops(n int, phase float64) []color.Color {
+	if n <= 0 {
+		return nil
+	}
+	stops := make([]color.Color, n)
+	start, end, ok := GradientEnds()
+	if !ok {
+		for i := range stops {
+			stops[i] = Primary
+		}
+		return stops
+	}
+	off := phaseOffset(phase)
+	for i := range stops {
+		t := 0.0
+		if n > 1 {
+			t = float64(i) / float64(n-1)
+		}
+		stops[i] = Blend(start, end, clamp01(t+off))
+	}
+	return stops
+}
+
+// SoftPill renders a nav pill exactly width cells wide: a Primary "▎" bar
+// followed by bold text over a background that fades from a gradient tint at
+// the left to BgBase at the right. Text is truncated with "…". Mono falls back
+// to a plain Primary chip.
+func SoftPill(text string, width int, phase float64) string {
+	if width <= 0 {
+		return ""
+	}
+	if Active.Name == "mono" {
+		chip := Chip(ansi.Truncate(text, max(width-2, 0), "…"), OnAccent, Primary)
+		chip = ansi.Truncate(chip, width, "")
+		return chip + strings.Repeat(" ", width-lipgloss.Width(chip))
+	}
+	bar := lipgloss.NewStyle().Foreground(Primary).Render("▎")
+	body := width - 1
+	if body == 0 {
+		return bar
+	}
+	text = ansi.Truncate(text, body, "…")
+	tint := GradientStops(2, phase)[0]
+	var b strings.Builder
+	b.WriteString(bar)
+	cell := 0
+	put := func(s string, w int) {
+		k := 0.0
+		if body > 1 {
+			k = float64(cell) / float64(body-1)
+		}
+		bg := Blend(BgBase, tint, 0.35*(1-k))
+		b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(Fg).Background(bg).Render(s))
+		cell += w
+	}
+	for _, r := range text {
+		put(string(r), ansi.StringWidth(string(r)))
+	}
+	for cell < body {
+		put(" ", 1)
+	}
+	return b.String()
+}
+
+// Breathe returns the status dot with its color pulsing toward Faintc as
+// phase loops 0..1. Phase 0 is identical to Dot(state).
+func Breathe(state DotState, phase float64) string {
+	k := 0.55 * (0.5 - 0.5*math.Cos(2*math.Pi*phase))
+	c := Blend(dotColor(state), Faintc, k)
+	return lipgloss.NewStyle().Foreground(c).Render(IconDot)
 }

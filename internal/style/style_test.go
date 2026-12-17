@@ -185,3 +185,104 @@ func TestSectionHeader(t *testing.T) {
 		t.Fatal("tinted rule must differ from the default")
 	}
 }
+
+func TestGradientEndsFallsBackToPrimarySecondary(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()) })
+	if !SetTheme("charm") {
+		t.Fatal("charm theme missing")
+	}
+	s, e, ok := GradientEnds()
+	if !ok || s != Primary || e != Secondary {
+		t.Fatalf("GradientEnds = %v %v %v, want Primary Secondary true", s, e, ok)
+	}
+}
+
+func TestGradientEndsAurora(t *testing.T) {
+	Apply(theme.Default())
+	s, e, ok := GradientEnds()
+	if !ok {
+		t.Fatal("aurora must have gradient ends")
+	}
+	if s != lipgloss.Color(Active.GradStartHex) || e != lipgloss.Color(Active.GradEndHex) {
+		t.Fatalf("ends = %v %v, want %s %s", s, e, Active.GradStartHex, Active.GradEndHex)
+	}
+}
+
+func TestGradientEndsMono(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()) })
+	Apply(theme.Mono())
+	if _, _, ok := GradientEnds(); ok {
+		t.Fatal("mono must report ok=false")
+	}
+	for _, c := range GradientStops(3, 0.3) {
+		if c != Primary {
+			t.Fatalf("mono stop = %v, want Primary", c)
+		}
+	}
+}
+
+func TestGradientStops(t *testing.T) {
+	Apply(theme.Default())
+	s, e, _ := GradientEnds()
+	stops := GradientStops(5, 0)
+	if len(stops) != 5 || stops[0] != Blend(s, e, 0) || stops[4] != Blend(s, e, 1) {
+		t.Fatalf("unexpected stops %v", stops)
+	}
+	if GradientStops(0, 0) != nil {
+		t.Fatal("n=0 must be nil")
+	}
+}
+
+func TestSoftPillWidth(t *testing.T) {
+	Apply(theme.Default())
+	long := strings.Repeat("x", 40)
+	for _, w := range []int{1, 2, 4, 12, 30} {
+		for _, txt := range []string{long, "ab", "日本語"} {
+			if got := lipgloss.Width(SoftPill(txt, w, 0.3)); got != w {
+				t.Errorf("SoftPill(%q, %d) width = %d", txt, w, got)
+			}
+		}
+	}
+	if SoftPill("a", 0, 0) != "" {
+		t.Error("width 0 must be empty")
+	}
+}
+
+func TestSoftPillMono(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()) })
+	Apply(theme.Mono())
+	for _, w := range []int{1, 4, 12} {
+		if got := lipgloss.Width(SoftPill("Check", w, 0)); got != w {
+			t.Errorf("mono width = %d, want %d", got, w)
+		}
+	}
+	if !strings.Contains(stripANSI(SoftPill("Check", 12, 0)), "Check") {
+		t.Error("mono pill must contain the label")
+	}
+}
+
+func TestBreathePhaseZeroMatchesDot(t *testing.T) {
+	Apply(theme.Default())
+	for _, st := range []DotState{DotOnline, DotBusy, DotError, DotOffline} {
+		if Breathe(st, 0) != Dot(st) {
+			t.Errorf("state %d: Breathe(0) != Dot", st)
+		}
+	}
+	if Breathe(DotOnline, 0.5) == Dot(DotOnline) {
+		t.Error("phase 0.5 must differ")
+	}
+}
+
+func TestExistingHelpersUnchanged(t *testing.T) {
+	Apply(theme.Default())
+	if got, want := Chip("a", OnAccent, Primary), "\x1b[48;2;0;250;255m \x1b[m\x1b[1;38;2;8;19;15;48;2;0;250;255ma\x1b[m\x1b[48;2;0;250;255m \x1b[m"; got != want {
+		t.Errorf("Chip = %q", got)
+	}
+	if got, want := Keycap("q"), "\x1b[48;2;30;38;51m \x1b[m\x1b[38;2;136;147;160;48;2;30;38;51mq\x1b[m\x1b[48;2;30;38;51m \x1b[m"; got != want {
+		t.Errorf("Keycap = %q", got)
+	}
+	want := "\x1b[1;38;2;0;250;255mO\x1b[m\x1b[1;38;2;68;251;238mp\x1b[m\x1b[1;38;2;93;251;220me\x1b[m\x1b[1;38;2;110;252;203mn\x1b[m\x1b[1;38;2;122;253;185mF\x1b[m\x1b[1;38;2;132;254;167mG\x1b[m\x1b[1;38;2;139;255;149mA\x1b[m"
+	if got := Gradient("OpenFGA"); got != want {
+		t.Errorf("Gradient = %q", got)
+	}
+}
