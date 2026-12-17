@@ -156,6 +156,12 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 	return r.header + "\n\n" + c.String(), slices.Clone(r.bounds)
 }
 
+// CanPulse reports whether the cached diagram is small enough (in drawn
+// edges) for DiagramAnim.Pulses to have any effect. False before any render.
+func (dc *DiagramCache) CanPulse() bool {
+	return dc != nil && dc.routed != nil && len(dc.routed.shown) <= maxPulseEdges
+}
+
 func (dc *DiagramCache) matches(g Graph, opts DiagramOptions) bool {
 	if dc.routed == nil || len(dc.types) != len(g.Types) || &dc.types[0] != &g.Types[0] || dc.height != opts.ViewportHeight || dc.focus != focusOf(opts) {
 		return false

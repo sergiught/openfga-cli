@@ -30,7 +30,7 @@ func (m *Model) graphAnim() *fga.DiagramAnim {
 		return nil
 	}
 	rising := m.clock.Linear("cards") < 1
-	pulsing := m.clock.Looping("pulse")
+	pulsing := m.clock.Looping("pulse") && m.graphCache.CanPulse()
 	if !rising && !pulsing {
 		return nil
 	}
@@ -46,7 +46,7 @@ func (m *Model) graphAnim() *fga.DiagramAnim {
 // graphAnimating reports whether a clock frame must re-render the graph.
 func (m *Model) graphAnimating() bool {
 	return m.section == secModel && m.graphView == 0 && len(m.graph.Types) > 0 &&
-		(m.clock.Looping("pulse") || m.clock.Linear("cards") < 1)
+		((m.clock.Looping("pulse") && m.graphCache.CanPulse()) || m.clock.Linear("cards") < 1)
 }
 
 // renderGraph renders the model pane in the active view: the node-link

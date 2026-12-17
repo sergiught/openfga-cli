@@ -2,6 +2,7 @@ package playground
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 )
@@ -360,5 +362,45 @@ func TestPulseLoopOnlyOnModelSection(t *testing.T) {
 	m, _ = m.Update(key("1"))
 	if m.(Model).clock.Looping("pulse") {
 		t.Fatal("pulse loop must stop on leaving the Model section")
+	}
+}
+
+// fanGraph has n types each pointing at one hub, so n edges are drawn.
+func fanGraph(n int) fga.Graph {
+	defs := []openfga.TypeDefinition{{Type: "hub"}}
+	for i := 0; i < n; i++ {
+		defs = append(defs, openfga.TypeDefinition{
+			Type:      fmt.Sprintf("t%03d", i),
+			Relations: map[string]openfga.Userset{"r": openfga.This()},
+			Metadata: &openfga.Metadata{Relations: map[string]openfga.RelationMetadata{
+				"r": {DirectlyRelatedUserTypes: []openfga.RelationReference{openfga.DirectType("hub")}},
+			}},
+		})
+	}
+	return fga.ParseModel(&openfga.AuthorizationModel{ID: "fan", SchemaVersion: "1.1", TypeDefinitions: defs})
+}
+
+func pulseLoopAfterEntering(t *testing.T, g fga.Graph) bool {
+	t.Helper()
+	enableMotion(t)
+	m := newTestModel()
+	m, _ = m.Update(modelLoadedMsg{modelID: "fan", graph: g})
+	m, _ = m.Update(key("3"))
+	m, _ = m.Update(key("enter"))
+	if m.(Model).graphFocusEdges { // big models open showing one card's edges
+		m, _ = m.Update(key("a"))
+	}
+	return m.(Model).clock.Looping("pulse")
+}
+
+func TestPulseLoopSkippedAboveEdgeCap(t *testing.T) {
+	if pulseLoopAfterEntering(t, fanGraph(80)) {
+		t.Fatal("pulse loop must not run when the graph has too many edges to pulse")
+	}
+}
+
+func TestPulseLoopRunsBelowEdgeCap(t *testing.T) {
+	if !pulseLoopAfterEntering(t, fanGraph(5)) {
+		t.Fatal("pulse loop should run for a small graph")
 	}
 }

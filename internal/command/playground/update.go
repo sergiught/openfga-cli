@@ -66,7 +66,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !ok {
 		return nm, cmd
 	}
-	return m2, tea.Batch(cmd, m2.playTransitions(before))
+	tc := m2.playTransitions(before)
+	return m2, tea.Batch(cmd, tc)
 }
 
 // motionSnapshot is the handful of values whose change starts an animation.
@@ -85,7 +86,7 @@ func (m Model) motionSnapshot() motionSnapshot {
 // playTransitions starts the animations for whatever changed since before.
 // Keys never wait on them: the state has already changed, this only decorates.
 // Every returned command must reach the runtime (the clock runs one tick chain).
-func (m Model) playTransitions(before motionSnapshot) tea.Cmd {
+func (m *Model) playTransitions(before motionSnapshot) tea.Cmd {
 	var cmds []tea.Cmd
 	now := m.motionSnapshot()
 	if now.section != before.section {
@@ -99,11 +100,17 @@ func (m Model) playTransitions(before motionSnapshot) tea.Cmd {
 		cmds = append(cmds, m.clock.Play("cards", cardsRise))
 	}
 	// The pulse loop runs only while the node-link diagram is on screen.
-	if want := now.section == secModel && now.graphView == 0 && len(m.graph.Types) > 0; want != m.clock.Looping("pulse") {
+	// It is skipped when the graph has too many edges to pulse: the frames
+	// would re-render an unchanged diagram forever.
+	if want := now.section == secModel && now.graphView == 0 && len(m.graph.Types) > 0 && m.graphCache.CanPulse(); want != m.clock.Looping("pulse") {
 		if want {
 			cmds = append(cmds, m.clock.StartLoop("pulse", pulsePeriod))
 		} else {
 			m.clock.StopLoop("pulse")
+			// Never leave a frozen mid-pulse frame behind.
+			if m.graphView == 0 && len(m.graph.Types) > 0 {
+				m.graphVP.SetContent(m.renderGraph())
+			}
 		}
 	}
 	if now.dialogOpen && !before.dialogOpen {
