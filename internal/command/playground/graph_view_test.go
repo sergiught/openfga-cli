@@ -242,18 +242,20 @@ func TestGraphFooterAndHelpAdvertiseExpand(t *testing.T) {
 	m, _ = m.Update(key("3"))
 	m, _ = m.Update(key("enter"))
 	out := ansi.Strip(m.(Model).viewString())
-	if !strings.Contains(out, "tab select") || !strings.Contains(out, "↵ expand") {
-		t.Errorf("footer lacks expand hint:\n%s", out)
+	// The footer is capped at two hints plus "? help", so the expand hint
+	// rides in the pinned legend and the full bindings in the help overlay.
+	if !strings.Contains(out, "tab/enter expand") {
+		t.Errorf("legend lacks expand hint:\n%s", out)
 	}
 	m, _ = m.Update(key("?"))
-	if h := ansi.Strip(view(m)); !strings.Contains(h, "expand/collapse all") {
-		t.Errorf("help lacks 'expand/collapse all':\n%s", h)
+	if h := ansi.Strip(view(m)); !strings.Contains(h, "expand/collapse all") || !strings.Contains(h, "select type") {
+		t.Errorf("help lacks the expand/select bindings:\n%s", h)
 	}
 }
 
 func TestGraphFooterNoExpandHintOnEmptyModel(t *testing.T) {
 	m := loadedFocused(fga.Graph{})
-	if out := ansi.Strip(m.(Model).viewString()); strings.Contains(out, "tab select") {
+	if out := ansi.Strip(m.(Model).viewString()); strings.Contains(out, "tab/enter expand") {
 		t.Errorf("empty model should show no expand hint:\n%s", out)
 	}
 }
@@ -380,7 +382,9 @@ func TestGraphTabKeepsTitleVisibleOnWideCard(t *testing.T) {
 		if !ok {
 			t.Fatal("selected card has no bounds")
 		}
-		if b.X-2 < mm.graphVP.XOffset() {
+		// The title's left edge, plus the two cells of port glyphs before it
+		// (clamped at the canvas edge: the margin is one cell wide).
+		if max(b.X-2, 0) < mm.graphVP.XOffset() {
 			t.Fatalf("title of %s hidden: card X=%d xoffset=%d", b.Type, b.X, mm.graphVP.XOffset())
 		}
 	}
@@ -458,7 +462,7 @@ func stressGraph(t *testing.T) fga.Graph {
 // canvas above it.
 func TestGraphLoadRevealsSelectedCard(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 14})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 10})
 	m, _ = m.Update(modelLoadedMsg{modelID: "stress", graph: stressGraph(t)})
 	mm := m.(Model)
 	b, ok := mm.cardBounds(mm.graphSel)
@@ -497,9 +501,11 @@ func TestGraphLargeModelFocusesSelectedCardsLines(t *testing.T) {
 	if all := arrows(m); all <= focused {
 		t.Fatalf("all-lines render has %d arrowheads, focused %d", all, focused)
 	}
-	if !strings.Contains(ansi.Strip(m.(Model).viewString()), "a all lines") {
-		t.Error("footer should advertise the a key")
+	m, _ = m.Update(key("?"))
+	if h := ansi.Strip(view(m)); !strings.Contains(h, "selected/all lines") {
+		t.Errorf("help should advertise the a key:\n%s", h)
 	}
+	m, _ = m.Update(key("esc"))
 
 	m, _ = m.Update(key("a"))
 	if !m.(Model).graphFocusEdges {
@@ -549,7 +555,7 @@ func TestGraphLegendStaysOnScreen(t *testing.T) {
 		t.Fatal("fixture should be taller than the viewport")
 	}
 	view := ansi.Strip(m.viewString())
-	for _, want := range []string{"inherited (tuple-to-userset)", "costly"} {
+	for _, want := range []string{"inherited", "costly"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("legend %q scrolled out of view", want)
 		}
@@ -620,31 +626,33 @@ func TestGraphToggleCardKeepsTitleRowWhenLegendChanges(t *testing.T) {
 		b, _ := mm.cardBounds(mm.graphSel)
 		return mm.graphHeaderHeight() + b.Y - mm.graphVP.YOffset()
 	}
-	// Find a pane width where the returning hint wraps the legend.
-	for width := 60; width <= 240; width++ {
-		m := loadedFocused(largeGraph())
-		m, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: 14})
+	// Find a pane width where the returning hint wraps the legend. The legend
+	// is one line now, so a short pane and a walk down the cards are needed to
+	// land one away from both scroll limits.
+	for width := 40; width <= 240; width++ {
+		m := loadedFocused(stressGraph(t))
+		m, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: 10})
 		m, _ = m.Update(key("E"))
-		for range 6 {
+		for range 22 {
 			m, _ = m.Update(key("tab"))
+			mm := m.(Model)
+			// Keep the card away from the scroll limits so its row can be kept.
+			b, _ := mm.cardBounds(mm.graphSel)
+			if b.Y < 2 || mm.graphMaxOffset()-b.Y < 2 {
+				continue
+			}
+			mm.snapGraphTo(b.Y - 1)
+			before, legend := screenRow(mm), mm.graphHeaderHeight()
+			got, _ := mm.Update(key("enter"))
+			mm = got.(Model)
+			if mm.graphHeaderHeight() == legend {
+				continue
+			}
+			if after := screenRow(mm); after != before {
+				t.Fatalf("width %d: title moved from screen row %d to %d", width, before, after)
+			}
+			return
 		}
-		mm := m.(Model)
-		// Keep the card away from the scroll limits so its row can be kept.
-		b, _ := mm.cardBounds(mm.graphSel)
-		if b.Y < 2 || mm.graphMaxOffset()-b.Y < 2 {
-			continue
-		}
-		mm.snapGraphTo(b.Y - 1)
-		before, legend := screenRow(mm), mm.graphHeaderHeight()
-		got, _ := mm.Update(key("enter"))
-		mm = got.(Model)
-		if mm.graphHeaderHeight() == legend {
-			continue
-		}
-		if after := screenRow(mm); after != before {
-			t.Fatalf("width %d: title moved from screen row %d to %d", width, before, after)
-		}
-		return
 	}
 	t.Fatal("no width changes the legend height; fixture no longer exercises the case")
 }
@@ -685,7 +693,7 @@ func TestGraphClickVisibleCardCancelsScroll(t *testing.T) {
 // the diagram must open on its selected card, as it does on load.
 func TestGraphWeightedRoundTripRevealsSelectedCard(t *testing.T) {
 	m := loadedFocused(stressGraph(t))
-	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 14})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 10})
 	m, _ = m.Update(key("v"))
 	m, _ = m.Update(key("v"))
 	mm := m.(Model)

@@ -706,7 +706,7 @@ func TestTuplesPaneFitsAndKeepsAdvertisingF(t *testing.T) {
 		// the footer — and the last keycap surviving is what proves the key row
 		// still fits, since it is truncated from the right.
 		footer := lastNonEmptyLine(view)
-		if !strings.Contains(footer, "f filter") || !strings.Contains(footer, "? help") {
+		if !strings.Contains(footer, "/ find") || !strings.Contains(footer, "? help") {
 			t.Fatalf("w=%d: footer must advertise f and not be truncated, got %q", w, footer)
 		}
 		for _, line := range strings.Split(view, "\n") {
@@ -1030,7 +1030,7 @@ func TestResizeUnderAnAppliedFindKeepsTheFrame(t *testing.T) {
 				t.Fatalf("w=%d: line overflows the frame by %d columns: %q", w, got-w, line)
 			}
 		}
-		if !strings.Contains(lastNonEmptyLine(view), "f filter") {
+		if !strings.Contains(lastNonEmptyLine(view), "? help") {
 			t.Fatalf("w=%d: the footer is gone after the resize:\n%s", w, view)
 		}
 	}

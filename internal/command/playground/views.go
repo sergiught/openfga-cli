@@ -493,7 +493,7 @@ func masterDetailW(list, title, card string, lw, w, h int) string {
 	left := lipgloss.NewStyle().Width(lw).Height(h).Render(list)
 	right := card
 	if title != "" {
-		right = style.SectionHeader(title, cw) + "\n" + card
+		right = style.Card(title, card, cw)
 	}
 	right = lipgloss.NewStyle().Width(cw).Height(h).Render(right)
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right)

@@ -124,7 +124,7 @@ func (m Model) profileLines(w, h int) []string {
 
 // clipLines fits s into at most h lines of at most w cells each.
 func clipLines(s string, w, h int) string {
-	lines := strings.Split(ansi.Hardwrap(s, max(1, w), true), "\n")
+	lines := strings.Split(ansi.Wrap(s, max(1, w), ""), "\n")
 	if len(lines) > h {
 		lines = lines[:max(0, h)]
 	}
@@ -215,7 +215,7 @@ func (m Model) reviewBody(w, h int) string {
 
 	title, card := m.reviewCard(cur)
 	title = ansi.Truncate(title, max(1, cw), "…")
-	return masterDetailW(strings.Join(lines, "\n"), title, clipLines(card, cw, h-1), lw, w, h)
+	return masterDetailW(strings.Join(lines, "\n"), title, clipLines(card, cw-1, h-1), lw, w, h)
 }
 
 func (o optimizer) reviewRow(s string, selected, dim bool) string {

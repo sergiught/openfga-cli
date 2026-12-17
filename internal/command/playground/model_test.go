@@ -1128,7 +1128,7 @@ func TestQueryDashboardHeightCapKeepsStatusBarVisible(t *testing.T) {
 		t.Fatalf("frame has %d lines, want 12 (height)", len(lines))
 	}
 	last := lines[len(lines)-1]
-	if !strings.Contains(last, "q") {
+	if !strings.Contains(last, "? help") {
 		t.Errorf("status bar keycap missing from the final frame line at height 12: %q", last)
 	}
 }
