@@ -41,7 +41,7 @@ func Enabled() bool { return enabled.Load() }
 // Reduced reports whether ambient animation should be suppressed: an explicit
 // opt-out, or an environment that makes constant repaints costly or ugly
 // (dumb terminal, NO_COLOR). This lets users on SSH or battery stop the
-// perpetual repaint animation would otherwise cause.
+// perpetual repaint that animation would otherwise cause.
 func Reduced() bool {
 	// Accept both the canonical OPENFGA_-prefixed name and the legacy OFGA_ one
 	// (kept for compatibility) so the opt-out matches every other env var.
