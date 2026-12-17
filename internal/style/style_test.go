@@ -2,12 +2,12 @@ package style
 
 import (
 	"image/color"
-	"regexp"
 	"strings"
 	"testing"
 
 	lipgloss "charm.land/lipgloss/v2"
 
+	"github.com/sergiught/openfga-cli/internal/style/styletest"
 	"github.com/sergiught/openfga-cli/internal/theme"
 )
 
@@ -239,12 +239,12 @@ func TestSoftPillWidth(t *testing.T) {
 	long := strings.Repeat("x", 40)
 	for _, w := range []int{1, 2, 4, 12, 30} {
 		for _, txt := range []string{long, "ab", "日本語"} {
-			if got := lipgloss.Width(SoftPill(txt, w, 0.3)); got != w {
-				t.Errorf("SoftPill(%q, %d) width = %d", txt, w, got)
+			if got := lipgloss.Width(SoftPillTrail(txt, "", w)); got != w {
+				t.Errorf("SoftPillTrail(%q, %d) width = %d", txt, w, got)
 			}
 		}
 	}
-	if SoftPill("a", 0, 0) != "" {
+	if SoftPillTrail("a", "", 0) != "" {
 		t.Error("width 0 must be empty")
 	}
 }
@@ -253,11 +253,11 @@ func TestSoftPillMono(t *testing.T) {
 	t.Cleanup(func() { Apply(theme.Default()) })
 	Apply(theme.Mono())
 	for _, w := range []int{1, 4, 12} {
-		if got := lipgloss.Width(SoftPill("Check", w, 0)); got != w {
+		if got := lipgloss.Width(SoftPillTrail("Check", "", w)); got != w {
 			t.Errorf("mono width = %d, want %d", got, w)
 		}
 	}
-	if !strings.Contains(stripANSI(SoftPill("Check", 12, 0)), "Check") {
+	if !strings.Contains(stripANSI(SoftPillTrail("Check", "", 12)), "Check") {
 		t.Error("mono pill must contain the label")
 	}
 }
@@ -371,7 +371,7 @@ func TestCardWrapsLongBodyAndMonoIsPlain(t *testing.T) {
 	t.Cleanup(func() { Apply(theme.Default()) })
 	Apply(theme.Mono())
 	got = Card("T", "body", 20)
-	if colourSGR.MatchString(got) || !strings.Contains(got, "T") || !strings.Contains(got, "body") {
+	if styletest.ColourSGR.MatchString(got) || !strings.Contains(got, "T") || !strings.Contains(got, "body") {
 		t.Errorf("mono card = %q", got)
 	}
 	if first := strings.SplitN(got, "\n", 2)[0]; !strings.Contains(first, ";4") && !strings.Contains(first, "[4") {
@@ -382,12 +382,12 @@ func TestCardWrapsLongBodyAndMonoIsPlain(t *testing.T) {
 func TestSoftPillTrailKeepsWidthAndBadgeInside(t *testing.T) {
 	Apply(theme.Default())
 	for _, w := range []int{1, 2, 6, 14, 30} {
-		got := SoftPillTrail("Stores", "[3]", w, 0)
+		got := SoftPillTrail("Stores", "[3]", w)
 		if lipgloss.Width(got) != w {
 			t.Errorf("w=%d width = %d", w, lipgloss.Width(got))
 		}
 	}
-	plain := stripANSI(SoftPillTrail("Stores", "12", 20, 0))
+	plain := stripANSI(SoftPillTrail("Stores", "12", 20))
 	if !strings.HasPrefix(plain, "▎Stores") || !strings.Contains(plain, "12") {
 		t.Errorf("pill = %q", plain)
 	}
@@ -400,7 +400,7 @@ func TestSoftPillTrailMono(t *testing.T) {
 	t.Cleanup(func() { Apply(theme.Default()) })
 	Apply(theme.Mono())
 	for _, w := range []int{1, 4, 20} {
-		if got := lipgloss.Width(SoftPillTrail("Check", "9", w, 0)); got != w {
+		if got := lipgloss.Width(SoftPillTrail("Check", "9", w)); got != w {
 			t.Errorf("mono width = %d, want %d", got, w)
 		}
 	}
@@ -419,14 +419,11 @@ func TestAuroraSurfaces(t *testing.T) {
 func TestSoftPillTrailMonoKeepsEdgeAndText(t *testing.T) {
 	t.Cleanup(func() { Apply(theme.Default()) })
 	Apply(theme.Mono())
-	got := stripANSI(SoftPillTrail("Model", "3", 20, 0))
+	got := stripANSI(SoftPillTrail("Model", "3", 20))
 	if !strings.HasPrefix(got, "▎") || !strings.Contains(got, "Model") || !strings.HasSuffix(strings.TrimRight(got, " "), "3") {
 		t.Errorf("mono pill = %q, want the ▎ edge, label and badge", got)
 	}
-	if colourSGR.MatchString(SoftPillTrail("Model", "3", 20, 0)) {
+	if styletest.ColourSGR.MatchString(SoftPillTrail("Model", "3", 20)) {
 		t.Error("mono pill must carry no colour")
 	}
 }
-
-// colourSGR matches a colour SGR parameter (not bold, underline or reset).
-var colourSGR = regexp.MustCompile(`\x1b\[[0-9;]*(?:^|;|\[)?(?:3[0-8]|4[0-8]|9[0-7]|10[0-7])[;m]`)

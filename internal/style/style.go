@@ -575,20 +575,13 @@ func GradientStops(n int, phase float64) []color.Color {
 	return stops
 }
 
-// SoftPill renders a nav pill exactly width cells wide with no trailing text;
-// see SoftPillTrail.
-func SoftPill(text string, width int, phase float64) string {
-	return SoftPillTrail(text, "", width, phase)
-}
-
 // SoftPillTrail renders a nav pill exactly width cells wide: a pure Primary
 // "▎" edge, then bold bright text over a horizontal gradient from a strong
 // cyan tint (50% over the panel) to a faint mint tint (17%). The optional
 // trail (a badge) is muted and right-aligned inside the pill with one cell of
 // breathing room before its edge. Text is truncated with "…". Under mono the
-// tint goes and the edge plus bold text carry the row. The phase is accepted for call-site symmetry; the
-// pill itself does not drift.
-func SoftPillTrail(text, trail string, width int, _ float64) string {
+// tint goes and the edge plus bold text carry the row.
+func SoftPillTrail(text, trail string, width int) string {
 	if width <= 0 {
 		return ""
 	}

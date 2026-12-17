@@ -580,7 +580,7 @@ func (s *Shell) renderNav(n NavItem, pill bool, width, badgeW int) string {
 	}
 	rowW := max(width-lipgloss.Width(prefix), 0)
 	if pill {
-		return prefix + style.SoftPillTrail(label, n.Badge, rowW, s.drift)
+		return prefix + style.SoftPillTrail(label, n.Badge, rowW)
 	}
 	labelW := max(rowW-badgeW-1, 0)
 	text := ansi.Truncate(" "+label, labelW, "…")
@@ -617,22 +617,20 @@ func (s *Shell) renderMain(height int) string {
 		mainTotal = 6
 	}
 	innerW := mainTotal - 2 // 1-col margin each side
-	header := style.SectionHeader(s.mainTitle, innerW)
-	if s.focus == FocusPanel {
-		title := s.mainTitle
-		// Under the mono theme the Primary focus tint collapses to no color, so
-		// add a caret marker to keep the focused panel distinguishable.
-		if style.Active.Name == "mono" {
-			title = "▸ " + title
+	var header string
+	if style.Active.Name == "mono" {
+		header = style.SectionHeader(s.mainTitle, innerW)
+		if s.focus == FocusPanel {
+			// Under the mono theme the Primary focus tint collapses to no color, so
+			// add a caret marker to keep the focused panel distinguishable.
+			header = style.SectionHeaderFocused("▸ "+s.mainTitle, innerW)
 		}
-		header = style.SectionHeaderFocused(title, innerW)
+	} else {
+		header = glassHeader(s.mainTitle, innerW, s.focus == FocusPanel)
 	}
 	body := fitLines(s.mainBody, innerW)
 	if s.entranceGhost {
 		body = lipgloss.NewStyle().Foreground(style.Faintc).Render(ansi.Strip(body))
-	}
-	if style.Active.Name != "mono" {
-		header = glassHeader(s.mainTitle, innerW, s.focus == FocusPanel)
 	}
 	content := header + "\n\n" + body
 	// When the sidebar is hidden, prepend a compact tab strip so the section
@@ -779,14 +777,60 @@ const dividerFadeRows = 8
 // model pill to make room.
 const minStatusText = 8
 
+const helpHint = "? help"
+
+// isExitHint reports whether a hint is the screen's exit or cancel key (esc, q,
+// "esc/q" or ctrl+c), which the footer must never drop.
+func isExitHint(h string) bool {
+	key, _, _ := strings.Cut(h, " ")
+	if key == "ctrl+c" {
+		return true
+	}
+	for _, part := range strings.Split(key, "/") {
+		if part == "esc" || part == "q" {
+			return true
+		}
+	}
+	return false
+}
+
 // StatusHints is the subset of keys the footer actually shows: the first two
-// and the last (conventionally "? help"). Mouse hit-testing and the footer
-// both use it, so a clickable keycap is always a visible one.
+// and the last (conventionally "? help"), plus the screen's exit hint (esc or
+// q) when it would otherwise be dropped, which can make four. With no
+// "? help" (a field has the keys) the exit hint stands in for the last one.
+// Mouse hit-testing and the footer both use it, so a clickable keycap is
+// always a visible one.
 func StatusHints(keys []string) []string {
 	if len(keys) <= maxStatusHints {
 		return keys
 	}
-	return []string{keys[0], keys[1], keys[len(keys)-1]}
+	exit := -1
+	for i, k := range keys {
+		if isExitHint(k) {
+			exit = i
+			break
+		}
+	}
+	tail := len(keys) - 1
+	if keys[tail] != helpHint && exit >= 2 {
+		tail = exit
+	}
+	out := []string{keys[0], keys[1]}
+	if exit >= 2 && exit != tail {
+		out = append(out, keys[exit])
+	}
+	return append(out, keys[tail])
+}
+
+// dropLowestHint removes the lowest-priority hint: the earliest one that is
+// neither the exit hint nor "? help".
+func dropLowestHint(hints []string) []string {
+	for i, h := range hints {
+		if h != helpHint && !isExitHint(h) {
+			return append(append([]string{}, hints[:i]...), hints[i+1:]...)
+		}
+	}
+	return hints
 }
 
 // keycapChip is style.Keycap with the same rounded caps the segments wear.
@@ -838,11 +882,22 @@ func (s *Shell) renderStatus() string {
 	}
 	hints := StatusHints(s.status.Keys)
 	var keys []string
-	for _, k := range hints {
-		keys = append(keys, keycapChip(k))
+	var right string
+	var rw int
+	for {
+		keys = keys[:0]
+		for _, k := range hints {
+			keys = append(keys, keycapChip(k))
+		}
+		right = strings.Join(keys, " ")
+		rw = lipgloss.Width(right)
+		// Never overflow: shed the lowest-priority hints first.
+		next := dropLowestHint(hints)
+		if rw <= max(s.width-2, 0) || len(next) == len(hints) {
+			break
+		}
+		hints = next
 	}
-	right := strings.Join(keys, " ")
-	rw := lipgloss.Width(right)
 	// The model pill is the first thing to go when the bar is tight: a cut-off
 	// id is useless, while the free text (a count) still says something.
 	if s.status.Model != "" {

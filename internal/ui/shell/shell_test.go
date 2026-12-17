@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/style/styletest"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/logo"
 )
@@ -669,10 +670,6 @@ func TestDialogRisesOneRowEarly(t *testing.T) {
 	}
 }
 
-// colourSGR matches an SGR sequence that sets a foreground or background
-// colour (not bold/reset).
-var colourSGR = regexp.MustCompile(`\x1b\[[0-9;]*(?:^|;|\[)?(?:3[0-8]|4[0-8]|9[0-7]|10[0-7])[;m]`)
-
 func TestStatusHintsCapAtThreeAndHitTestMatches(t *testing.T) {
 	s := New()
 	s.SetSize(120, 30)
@@ -697,7 +694,7 @@ func TestStatusHintsCapAtThreeAndHitTestMatches(t *testing.T) {
 		if got := s.KeyHit(sp.start+1, s.statusRow); got != sp.hint {
 			t.Errorf("KeyHit(%d) = %q, want %q", sp.start+1, got, sp.hint)
 		}
-		if !strings.Contains(foot[:0]+ansi.Strip(ansi.Cut(strings.Split(view, "\n")[s.statusRow], sp.start, sp.end)), sp.hint) {
+		if !strings.Contains(ansi.Strip(ansi.Cut(strings.Split(view, "\n")[s.statusRow], sp.start, sp.end)), sp.hint) {
 			t.Errorf("span [%d,%d) does not cover %q", sp.start, sp.end, sp.hint)
 		}
 	}
@@ -839,7 +836,7 @@ func TestMonoGlassSurfacesCarryNoColour(t *testing.T) {
 		s.SetMain("Stores", "body")
 		s.SetStatus(Status{Profile: "prod", Store: "demo", Keys: []string{"a", "b", "c", "? help"}})
 		view := s.View()
-		if loc := colourSGR.FindStringIndex(view); loc != nil {
+		if loc := styletest.ColourSGR.FindStringIndex(view); loc != nil {
 			t.Errorf("%v: mono view carries colour %q", size, view[loc[0]:loc[1]])
 		}
 		for i, ln := range strings.Split(view, "\n") {
@@ -932,5 +929,47 @@ func TestStatusKeepsOneColumnRightMargin(t *testing.T) {
 	foot := stripAnsi(lastLine(s.View()))
 	if !strings.HasSuffix(foot, " ") || lipgloss.Width(foot) != 100 {
 		t.Errorf("footer must end in a blank margin cell and fill the width: %q", foot)
+	}
+}
+
+func TestStatusHintsKeepTheExitHint(t *testing.T) {
+	cases := []struct {
+		name string
+		keys []string
+		want []string
+	}{
+		{"exit in the middle", []string{"a one", "b two", "esc cancel", "d four", "? help"}, []string{"a one", "b two", "esc cancel", "? help"}},
+		{"exit already kept", []string{"esc back to graph", "b two", "c three", "? help"}, []string{"esc back to graph", "b two", "? help"}},
+		{"q quit", []string{"a", "b", "c", "q quit", "? help"}, []string{"a", "b", "q quit", "? help"}},
+		{"no help, exit kept over last", []string{"a", "b", "esc cancel", "d", "e"}, []string{"a", "b", "esc cancel"}},
+		{"no help, exit already first", []string{"esc cancel", "b", "c", "d"}, []string{"esc cancel", "b", "d"}},
+		{"no help, no exit keeps last", []string{"a", "b", "c", "d"}, []string{"a", "b", "d"}},
+	}
+	for _, c := range cases {
+		got := StatusHints(c.keys)
+		if strings.Join(got, "|") != strings.Join(c.want, "|") {
+			t.Errorf("%s: StatusHints = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestStatusHintsExitSurvivesNarrowWidthAndHitTestMatches(t *testing.T) {
+	s := New()
+	s.SetSize(80, 24)
+	s.SetStatus(Status{Profile: "production-eu", Keys: []string{"tab next field", "enter submit now", "ctrl+s save everything", "esc cancel", "? help"}})
+	view := s.View()
+	foot := lastLine(stripAnsi(view))
+	if lipgloss.Width(foot) > 80 {
+		t.Fatalf("footer width %d > 80: %q", lipgloss.Width(foot), foot)
+	}
+	for _, want := range []string{"esc cancel", "? help"} {
+		if !strings.Contains(foot, want) {
+			t.Errorf("footer missing %q: %q", want, foot)
+		}
+	}
+	for _, sp := range s.keySpans {
+		if got := s.KeyHit(sp.start+1, s.statusRow); got != sp.hint {
+			t.Errorf("KeyHit = %q, want %q", got, sp.hint)
+		}
 	}
 }

@@ -673,8 +673,9 @@ func fadeRect(c *canvas, x0, y0, w, h int, k float64) {
 }
 
 // paintPulses lights a short comet on every edge path: a bright head and two
-// fading trailing cells, offset per edge so they do not move in lockstep. Only
-// colors change, never glyphs.
+// fading trailing cells, offset per edge so they do not move in lockstep. The
+// head draws a bold "●" over a line glyph; arrowhead runes are left
+// intact, so the head skips arrowheads.
 func paintPulses(c *canvas, paths [][][2]int, phase float64) {
 	for j, path := range paths {
 		n := len(path)
@@ -697,6 +698,9 @@ func paintPulses(c *canvas, paths [][][2]int, phase float64) {
 			}
 			cell := &c.cells[y][x]
 			if k == 0 {
+				if isArrowhead(cell.r) {
+					continue
+				}
 				cell.r, cell.fg, cell.bold = '●', style.Secondary, true
 			} else if cell.fg != nil {
 				cell.fg = style.Blend(cell.fg, style.Secondary, k)
@@ -750,8 +754,7 @@ func drawBox(c *canvas, b *nodeBox, selected bool, stops map[int][]color.Color) 
 	}
 
 	if len(b.rows) > 0 {
-		sep := ty
-		for y := sep + 1; y < b.y+b.h-1; y++ {
+		for y := ty + 1; y < b.y+b.h-1; y++ {
 			c.set(left, y, scell{r: '│', fg: bc})
 			c.set(right, y, scell{r: '│', fg: bc})
 			for i := 0; i < b.innerW; i++ {
@@ -762,7 +765,7 @@ func drawBox(c *canvas, b *nodeBox, selected bool, stops map[int][]color.Color) 
 		for ci, col := range b.cols {
 			for j, row := range col {
 				for i, s := range row {
-					c.set(innerStart+off+i, sep+1+j, s)
+					c.set(innerStart+off+i, ty+1+j, s)
 				}
 			}
 			off += b.colW[ci] + 2

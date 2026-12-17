@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // filtersDoc is one rule with the member-added sample and fs as its filters.
@@ -188,5 +190,19 @@ func TestTwoFiltersAreToldApartByTheirObject(t *testing.T) {
 	out := plain(h.view(60, 12))
 	if !strings.Contains(out, "organization:alpha") || !strings.Contains(out, "organization:bravo") {
 		t.Fatalf("at 60 columns the rows do not show their objects:\n%s", out)
+	}
+}
+
+// A screen with more keys than the footer shows must still advertise its way
+// out: the shell caps the hints but keeps the exit hint.
+func TestFilterListFooterKeepsItsExitHint(t *testing.T) {
+	h := newHarness(t, filtersDoc(false), nil, openFilters)
+	keys := h.top().Keys()
+	if len(keys) <= 4 {
+		t.Fatalf("fixture needs more keys than the footer shows, got %q", keys)
+	}
+	got := shell.StatusHints(keys)
+	if len(got) > 4 || !slices.Contains(got, "esc back") || !slices.Contains(got, "? help") {
+		t.Errorf("StatusHints(%q) = %q, want the exit hint and help kept", keys, got)
 	}
 }

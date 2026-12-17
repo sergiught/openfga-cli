@@ -428,12 +428,12 @@ func TestOptimizer_ProfileWindowCentresAndLabels(t *testing.T) {
 func TestOptimizer_FooterWording(t *testing.T) {
 	m := review(t, referenceDSL(t))
 	out := view(m)
-	if !strings.Contains(out, "? help") || strings.Contains(out, "esc cancel") {
+	if !strings.Contains(out, "esc back to graph") || strings.Contains(out, "esc cancel") {
 		t.Errorf("review footer:\n%s", out)
 	}
 	m, _ = shiftB(t, optModel(t, referenceDSL(t)), true)
 	out = view(m)
-	if !strings.Contains(out, "? help") || strings.Contains(out, "esc cancel") {
+	if !strings.Contains(out, "esc back to graph") || strings.Contains(out, "esc cancel") {
 		t.Errorf("bench footer:\n%s", out)
 	}
 }
