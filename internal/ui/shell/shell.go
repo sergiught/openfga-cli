@@ -9,6 +9,7 @@ package shell
 
 import (
 	"image/color"
+	"math"
 	"strings"
 
 	lipgloss "charm.land/lipgloss/v2"
@@ -87,6 +88,9 @@ type Shell struct {
 
 	drift         float64
 	navGlide      float64 // fractional pill row; -1 = at the active item
+	dialogP       float64 // dialog open progress, 0..1
+	toastIn       float64 // toast slide-in progress, 0..1
+	toastOut      float64 // toast fade-out progress, 0..1
 	entranceFrac  float64
 	entranceGhost bool
 
@@ -162,11 +166,20 @@ func (s *Shell) InDialog(x, y int) bool {
 }
 
 // New returns an empty shell.
-func New() *Shell { return &Shell{navGlide: -1} }
+func New() *Shell { return &Shell{navGlide: -1, dialogP: 1, toastIn: 1} }
 
 // SetNavGlide sets the pill's fractional nav row (-1 = at the active item).
-// Rendering currently ignores fractions other than -1.
+// Otherwise the pill is drawn on row round(pos), clamped to the nav range;
+// hit-testing is unaffected.
 func (s *Shell) SetNavGlide(pos float64) { s.navGlide = pos }
+
+// SetDialogProgress sets the dialog's open progress (1 = settled). It only
+// changes colours and a one-row rise; the dialog's box never moves for hit-testing.
+func (s *Shell) SetDialogProgress(p float64) { s.dialogP = p }
+
+// SetToastMotion sets the toast's slide-in (1 = settled) and fade-out
+// (0 = fully visible) progress.
+func (s *Shell) SetToastMotion(in, out float64) { s.toastIn, s.toastOut = in, out }
 
 // SetSize records the available terminal size.
 func (s *Shell) SetSize(w, h int) { s.width, s.height = w, h }
@@ -307,20 +320,22 @@ func (s *Shell) View() string {
 	var layers []*lipgloss.Layer
 	if s.dialogTitle != "" || s.dialogBody != "" {
 		// Dim the base frame into a scrim behind the dialog.
-		dim := lipgloss.NewStyle().Foreground(style.Faintc).Render(ansi.Strip(base))
+		dim := lipgloss.NewStyle().Foreground(style.Blend(style.Fg, style.Faintc, s.dialogP)).Render(ansi.Strip(base))
 		layers = append(layers, lipgloss.NewLayer(dim).X(0).Y(0).Z(0))
 
 		dlg := s.renderDialog()
 		dw, dh := lipgloss.Width(dlg), lipgloss.Height(dlg)
 		dx := (s.width - dw) / 2
 		dy := (s.height - dh) / 2
-		// Shadow: a BgOverlay-filled block offset +1,+1 behind the dialog.
-		shadow := lipgloss.NewStyle().Background(style.BgOverlay).
-			Width(dw).Height(dh).Render("")
-		layers = append(layers,
-			lipgloss.NewLayer(shadow).X(dx+1).Y(dy+1).Z(1),
-			lipgloss.NewLayer(dlg).X(dx).Y(dy).Z(2),
-		)
+		if s.dialogP < 0.5 {
+			dy-- // rises into place
+		} else {
+			// Shadow: a BgOverlay-filled block offset +1,+1 behind the dialog.
+			shadow := lipgloss.NewStyle().Background(style.BgOverlay).
+				Width(dw).Height(dh).Render("")
+			layers = append(layers, lipgloss.NewLayer(shadow).X(dx+1).Y(dy+1).Z(1))
+		}
+		layers = append(layers, lipgloss.NewLayer(dlg).X(dx).Y(dy).Z(2))
 	} else if s.entranceFrac > 0 && !s.Collapsed() {
 		// Entrance: sidebar slides in from the left as its own layer; the
 		// main pane and status stay at their final positions.
@@ -352,7 +367,19 @@ func (s *Shell) View() string {
 		if ty < 0 {
 			ty = 0
 		}
-		layers = append(layers, lipgloss.NewLayer(s.toast).X(tx).Y(ty).Z(3))
+		toast := s.toast
+		if s.toastOut > 0 {
+			fade := lipgloss.NewStyle().Foreground(style.Blend(style.Fg, style.BgBase, s.toastOut))
+			lines := strings.Split(ansi.Strip(toast), "\n")
+			for i, ln := range lines {
+				lines[i] = fade.Render(ln)
+			}
+			toast = strings.Join(lines, "\n")
+		}
+		if s.toastIn < 1 {
+			tx += int((1 - max(s.toastIn, 0)) * float64(lipgloss.Width(s.toast)+2))
+		}
+		layers = append(layers, lipgloss.NewLayer(toast).X(tx).Y(ty).Z(3))
 	}
 
 	cv := lipgloss.NewCanvas(s.width, s.height)
@@ -402,6 +429,9 @@ func (s *Shell) renderDialog() string {
 	accent := s.dialogAccent
 	if accent == nil {
 		accent = style.Primary
+	}
+	if s.dialogP < 1 {
+		accent = style.Blend(style.BgBase, accent, max(s.dialogP, 0))
 	}
 	title := lipgloss.NewStyle().Bold(true).Foreground(accent).Render(s.dialogTitle)
 	return lipgloss.NewStyle().
@@ -495,8 +525,9 @@ func (s *Shell) renderSidebar(height int) string {
 			badgeW = max(badgeW, lipgloss.Width(n.Badge)+1)
 		}
 	}
-	for _, n := range s.nav {
-		b.WriteString(s.renderNav(n, inner, badgeW) + "\n")
+	pill := s.pillRow()
+	for i, n := range s.nav {
+		b.WriteString(s.renderNav(n, i == pill, inner, badgeW) + "\n")
 	}
 	content := b.String()
 	footer := s.footer
@@ -523,10 +554,24 @@ func (s *Shell) renderSidebar(height int) string {
 	return padBlock(content, w, height)
 }
 
+// pillRow is the nav row carrying the pill: the gliding row when a glide is
+// set, else the active item (-1 when none).
+func (s *Shell) pillRow() int {
+	if s.navGlide >= 0 && len(s.nav) > 0 {
+		return min(int(math.Round(s.navGlide)), len(s.nav)-1)
+	}
+	for i, n := range s.nav {
+		if n.Active {
+			return i
+		}
+	}
+	return -1
+}
+
 // renderNav renders one nav row exactly width cells wide: the label (a soft
 // gradient pill when active) followed by a faint right-aligned badge column
 // badgeW cells wide.
-func (s *Shell) renderNav(n NavItem, width, badgeW int) string {
+func (s *Shell) renderNav(n NavItem, pill bool, width, badgeW int) string {
 	label := strings.TrimSpace(n.Icon + " " + n.Label)
 	// The key prefix sits outside the pill/padding, immediately before it, and
 	// deliberately carries no trailing space of its own: the pill's bar and the
@@ -539,7 +584,7 @@ func (s *Shell) renderNav(n NavItem, width, badgeW int) string {
 	}
 	labelW := max(width-badgeW-lipgloss.Width(prefix), 0)
 	var out string
-	if n.Active {
+	if pill {
 		out = prefix + style.SoftPill(label, labelW, s.drift)
 	} else {
 		text := ansi.Truncate(" "+label, labelW, "…")
@@ -653,10 +698,26 @@ func capChip(text string, fg, bg color.Color) string {
 	return capSt.Render(ic.CapL) + chip + capSt.Render(ic.CapR)
 }
 
+// profileChip is the profile segment: a drifting gradient pill capped with
+// the gradient's end colours, or today's plain chip under mono.
+func (s *Shell) profileChip() string {
+	c0, c1, ok := style.GradientEnds()
+	if !ok {
+		return capChip(s.status.Profile, style.OnAccent, style.Primary)
+	}
+	chip := style.GradientPillPhase(s.status.Profile, s.drift)
+	ic := icons.I()
+	if ic.CapL == "" {
+		return chip
+	}
+	return lipgloss.NewStyle().Foreground(c0).Render(ic.CapL) + chip +
+		lipgloss.NewStyle().Foreground(c1).Render(ic.CapR)
+}
+
 func (s *Shell) renderStatus() string {
 	var segs []string
 	if s.status.Profile != "" {
-		segs = append(segs, capChip(s.status.Profile, style.OnAccent, style.Primary))
+		segs = append(segs, s.profileChip())
 	}
 	if s.status.Mode != "" {
 		segs = append(segs, capChip(s.status.Mode, style.OnAccent, style.Violet))

@@ -506,3 +506,126 @@ func TestMonoNavPillKeepsLabel(t *testing.T) {
 		t.Errorf("mono Slim width = %d", lw)
 	}
 }
+
+func motionShell(w, h int) *Shell {
+	s := New()
+	s.SetSize(w, h)
+	var nav []NavItem
+	for i, l := range []string{"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf"} {
+		nav = append(nav, NavItem{Label: l, Active: i == 5})
+	}
+	s.SetSidebar([]string{"store: demo"}, nav, "online")
+	s.SetMain("Title", "body")
+	s.SetStatus(Status{Profile: "prod", Left: "ready", Keys: []string{"q"}})
+	return s
+}
+
+func lineWith(view, needle string) string {
+	for _, ln := range strings.Split(view, "\n") {
+		if strings.Contains(stripAnsi(ln), needle) {
+			return stripAnsi(ln)
+		}
+	}
+	return ""
+}
+
+func TestNavGlideDrawsPillMidway(t *testing.T) {
+	s := motionShell(110, 32)
+	s.SetNavGlide(2.4)
+	v := s.View()
+	if !strings.Contains(lineWith(v, "Charlie"), "▎") {
+		t.Error("row 2 should carry the pill")
+	}
+	if strings.Contains(lineWith(v, "Foxtrot"), "▎") {
+		t.Error("the active row should render inactive while the pill is elsewhere")
+	}
+	s.SetNavGlide(99)
+	if !strings.Contains(lineWith(s.View(), "Golf"), "▎") {
+		t.Error("glide past the end clamps to the last row")
+	}
+}
+
+func TestDialogProgressGeometryStable(t *testing.T) {
+	s := motionShell(100, 30)
+	s.SetDialog("Pick", "one\ntwo")
+	s.SetDialogProgress(1)
+	var a []bool
+	for y := 0; y < 30; y++ {
+		for x := 0; x < 100; x++ {
+			a = append(a, s.InDialog(x, y))
+		}
+	}
+	s.SetDialogProgress(0.2)
+	i := 0
+	for y := 0; y < 30; y++ {
+		for x := 0; x < 100; x++ {
+			if s.InDialog(x, y) != a[i] {
+				t.Fatalf("InDialog(%d,%d) changed with progress", x, y)
+			}
+			i++
+		}
+	}
+}
+
+func TestViewSizeStableMidAnimation(t *testing.T) {
+	ps := []float64{0, 0.3, 1}
+	for _, sz := range [][2]int{{40, 15}, {76, 24}, {200, 60}} {
+		w, h := sz[0], sz[1]
+		for _, dp := range ps {
+			for _, ti := range ps {
+				for _, to := range ps {
+					for _, g := range ps {
+						s := motionShell(w, h)
+						s.SetDialog("Pick", "one\ntwo")
+						s.SetToast(" saved ok ")
+						s.SetDialogProgress(dp)
+						s.SetToastMotion(ti, to)
+						s.SetNavGlide(g * 6)
+						lines := strings.Split(s.View(), "\n")
+						if len(lines) != h {
+							t.Fatalf("%dx%d dp=%v in=%v out=%v g=%v: %d lines", w, h, dp, ti, to, g, len(lines))
+						}
+						for i, ln := range lines {
+							if lw := lipgloss.Width(ln); lw != w {
+								t.Fatalf("%dx%d dp=%v in=%v out=%v g=%v: line %d width %d", w, h, dp, ti, to, g, i, lw)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestToastSlideStartsOffscreen(t *testing.T) {
+	s := motionShell(110, 32)
+	s.SetToast(" saved ok ")
+	s.SetToastMotion(0, 0)
+	if strings.Contains(stripAnsi(s.View()), "saved ok") {
+		t.Error("toast at in=0 should be off-screen")
+	}
+	s.SetToastMotion(1, 0)
+	if !strings.Contains(stripAnsi(s.View()), "saved ok") {
+		t.Error("toast at in=1 should be visible")
+	}
+}
+
+func TestToastFadeOutKeepsPosition(t *testing.T) {
+	s := motionShell(110, 32)
+	s.SetToast(" saved ok ")
+	col := func() (int, int) {
+		for y, ln := range strings.Split(s.View(), "\n") {
+			p := ansi.Strip(ln)
+			if i := strings.Index(p, "saved ok"); i >= 0 {
+				return y, lipgloss.Width(p[:i])
+			}
+		}
+		return -1, -1
+	}
+	y0, x0 := col()
+	s.SetToastMotion(1, 0.5)
+	y1, x1 := col()
+	if x0 < 0 || x0 != x1 || y0 != y1 {
+		t.Errorf("toast moved: (%d,%d) -> (%d,%d)", x0, y0, x1, y1)
+	}
+}
