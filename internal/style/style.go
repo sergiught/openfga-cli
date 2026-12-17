@@ -585,21 +585,20 @@ func SoftPill(text string, width int, phase float64) string {
 // "▎" edge, then bold bright text over a horizontal gradient from a strong
 // cyan tint (50% over the panel) to a faint mint tint (17%). The optional
 // trail (a badge) is muted and right-aligned inside the pill with one cell of
-// breathing room before its edge. Text is truncated with "…". Mono falls back
-// to a plain Primary chip. The phase is accepted for call-site symmetry; the
+// breathing room before its edge. Text is truncated with "…". Under mono the
+// tint goes and the edge plus bold text carry the row. The phase is accepted for call-site symmetry; the
 // pill itself does not drift.
 func SoftPillTrail(text, trail string, width int, _ float64) string {
 	if width <= 0 {
 		return ""
 	}
-	if Active.Name == "mono" {
-		chip := Chip(ansi.Truncate(text, max(width-2, 0), "…"), OnAccent, Primary)
-		chip = ansi.Truncate(chip, width, "")
-		return chip + strings.Repeat(" ", width-lipgloss.Width(chip))
+	mono := Active.Name == "mono"
+	var left, right color.Color
+	if !mono {
+		c0, c1, _ := GradientEnds()
+		left, right = Blend(BgPanel, c0, 0.5), Blend(BgPanel, c1, 0.17)
 	}
-	c0, c1, _ := GradientEnds()
-	left := Blend(BgPanel, c0, 0.5)
-	right := Blend(BgPanel, c1, 0.17)
+	// Under mono the edge alone marks the row: no tint, just bold text.
 	bar := lipgloss.NewStyle().Foreground(Primary).Background(left).Render("▎")
 	body := width - 1
 	if body == 0 {
@@ -621,7 +620,11 @@ func SoftPillTrail(text, trail string, width int, _ float64) string {
 		if body > 1 {
 			k = float64(cell) / float64(body-1)
 		}
-		b.WriteString(lipgloss.NewStyle().Bold(bold).Foreground(fg).Background(Blend(left, right, k)).Render(s))
+		if mono {
+			b.WriteString(lipgloss.NewStyle().Bold(bold).Render(s))
+		} else {
+			b.WriteString(lipgloss.NewStyle().Bold(bold).Foreground(fg).Background(Blend(left, right, k)).Render(s))
+		}
 		cell += w
 	}
 	for _, r := range text {
@@ -659,7 +662,7 @@ func GlassRows(s string, width int) string {
 			lines[i] = ln + strings.Repeat(" ", gap)
 		}
 	}
-	return PaintBg(strings.Join(lines, "\n"), mixRGB(BgBase, Primary, 0.16))
+	return PaintBg(strings.Join(lines, "\n"), mixRGB(BgBase, Primary, 0.12))
 }
 
 // Card renders a titled detail card exactly width cells wide: a gradient
@@ -667,7 +670,8 @@ func GlassRows(s string, width int) string {
 // graph cards use. Long body lines wrap to the card width. Under mono it returns the plain title and body.
 func Card(title, body string, width int) string {
 	if Active.Name == "mono" || width < 4 {
-		return title + "\n" + body
+		// No colour bar to set the title apart, so underline it.
+		return lipgloss.NewStyle().Bold(true).Underline(true).Render(title) + "\n" + body
 	}
 	stops := CardHeaderStops(width)
 	var hb strings.Builder

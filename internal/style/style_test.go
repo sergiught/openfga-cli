@@ -2,6 +2,7 @@ package style
 
 import (
 	"image/color"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -370,8 +371,11 @@ func TestCardWrapsLongBodyAndMonoIsPlain(t *testing.T) {
 	t.Cleanup(func() { Apply(theme.Default()) })
 	Apply(theme.Mono())
 	got = Card("T", "body", 20)
-	if strings.Contains(got, "\x1b[") || !strings.Contains(got, "T") || !strings.Contains(got, "body") {
+	if colourSGR.MatchString(got) || !strings.Contains(got, "T") || !strings.Contains(got, "body") {
 		t.Errorf("mono card = %q", got)
+	}
+	if first := strings.SplitN(got, "\n", 2)[0]; !strings.Contains(first, ";4") && !strings.Contains(first, "[4") {
+		t.Errorf("mono card title must be underlined in place of the header bar: %q", first)
 	}
 }
 
@@ -411,3 +415,18 @@ func TestAuroraSurfaces(t *testing.T) {
 		t.Error("BgCard must be a distinct raised surface")
 	}
 }
+
+func TestSoftPillTrailMonoKeepsEdgeAndText(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()) })
+	Apply(theme.Mono())
+	got := stripANSI(SoftPillTrail("Model", "3", 20, 0))
+	if !strings.HasPrefix(got, "▎") || !strings.Contains(got, "Model") || !strings.HasSuffix(strings.TrimRight(got, " "), "3") {
+		t.Errorf("mono pill = %q, want the ▎ edge, label and badge", got)
+	}
+	if colourSGR.MatchString(SoftPillTrail("Model", "3", 20, 0)) {
+		t.Error("mono pill must carry no colour")
+	}
+}
+
+// colourSGR matches a colour SGR parameter (not bold, underline or reset).
+var colourSGR = regexp.MustCompile(`\x1b\[[0-9;]*(?:^|;|\[)?(?:3[0-8]|4[0-8]|9[0-7]|10[0-7])[;m]`)

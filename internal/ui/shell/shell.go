@@ -641,23 +641,30 @@ func (s *Shell) renderMain(height int) string {
 		content = s.navStrip(innerW) + "\n" + content
 	}
 	block := padBlock(content, mainTotal, height)
+	if s.Collapsed() {
+		if style.Active.Name == "mono" {
+			return block
+		}
+		return style.PaintBg(block, style.BgBase)
+	}
 	if style.Active.Name == "mono" {
-		return block
+		// Plain text edge: the divider has no colour to fade, but the panes
+		// still need a line between them.
+		lines := strings.Split(block, "\n")
+		for i, ln := range lines {
+			lines[i] = "│" + ansi.TruncateLeft(ln, 1, "")
+		}
+		return strings.Join(lines, "\n")
 	}
 	block = style.PaintBg(block, style.BgBase)
-	if s.Collapsed() {
-		return block
-	}
 	// A 1-column glass edge down the left of the main pane (in place of its
 	// padding cell, so nothing shifts) separates it from the sidebar panel,
-	// fading from a bright cyan tint at the top to a slate hairline.
+	// fading from cyan over its top rows into a slate hairline, the same lerp
+	// as the rule under the wordmark.
 	lines := strings.Split(block, "\n")
 	for i, ln := range lines {
-		k := 0.0
-		if len(lines) > 1 {
-			k = float64(i) / float64(len(lines)-1)
-		}
-		c := style.Blend(style.Blend(style.BgBase, style.Primary, 0.75), style.BgHighlight, k)
+		k := min(float64(i)/dividerFadeRows, 1)
+		c := style.Blend(style.Blend(style.BgBase, style.Primary, 0.6), style.BgHighlight, k)
 		edge := lipgloss.NewStyle().Foreground(c).Background(style.BgBase).Render("▏")
 		lines[i] = edge + ansi.TruncateLeft(ln, 1, "")
 	}
@@ -668,11 +675,12 @@ func (s *Shell) renderMain(height int) string {
 // that runs the pane's width, over a gentle gradient rule that fades out. The
 // strip and title brighten while the panel owns focus.
 func glassHeader(title string, width int, focused bool) string {
-	tint := style.Blend(style.BgBase, style.Primary, 0.09)
-	tc := style.Muted
+	// The title wears the same Primary on every screen; only the strip's tint
+	// brightens with focus.
+	tint := style.Blend(style.BgBase, style.Primary, 0.13)
+	tc := style.Primary
 	if focused {
-		tint = style.Blend(style.BgBase, style.Primary, 0.15)
-		tc = style.Primary
+		tint = style.Blend(style.BgBase, style.Primary, 0.2)
 	}
 	t := ansi.Truncate(" "+title+" ", width, "…")
 	out := lipgloss.NewStyle().Bold(true).Foreground(tc).Background(tint).Render(t)
@@ -754,7 +762,7 @@ func (s *Shell) navStrip(width int) string {
 func capChip(text string, fg, bg color.Color) string {
 	ic := icons.I()
 	chip := style.Chip(text, fg, bg)
-	if ic.CapL == "" {
+	if ic.CapL == "" || style.Active.Name == "mono" {
 		return chip
 	}
 	capSt := lipgloss.NewStyle().Foreground(bg)
@@ -763,6 +771,13 @@ func capChip(text string, fg, bg color.Color) string {
 
 // maxStatusHints caps the footer's keycaps so the bar stays calm.
 const maxStatusHints = 3
+
+// dividerFadeRows is how many rows the divider takes to fade from cyan to slate.
+const dividerFadeRows = 8
+
+// minStatusText is the free text the status bar keeps before it drops the
+// model pill to make room.
+const minStatusText = 8
 
 // StatusHints is the subset of keys the footer actually shows: the first two
 // and the last (conventionally "? help"). Mouse hit-testing and the footer
@@ -778,7 +793,7 @@ func StatusHints(keys []string) []string {
 func keycapChip(k string) string {
 	ic := icons.I()
 	kc := style.Keycap(k)
-	if ic.CapL == "" {
+	if ic.CapL == "" || style.Active.Name == "mono" {
 		return kc
 	}
 	capSt := lipgloss.NewStyle().Foreground(style.BgRaised)
@@ -810,12 +825,13 @@ func (s *Shell) renderStatus() string {
 		segs = append(segs, capChip(s.status.Mode, style.Fg, style.BgRaised))
 	}
 	if s.status.Store != "" {
-		segs = append(segs, capChip(s.status.Store, style.Fg, style.BgRaised))
+		storeBg := style.BgRaised
+		if style.Active.Name != "mono" {
+			// A faint cyan wash ties the store pill to the profile gradient.
+			storeBg = style.Blend(style.BgRaised, style.Primary, 0.14)
+		}
+		segs = append(segs, capChip(s.status.Store, style.Fg, storeBg))
 	}
-	if s.status.Model != "" {
-		segs = append(segs, capChip(s.status.Model, style.Muted, style.BgRaised))
-	}
-	left := strings.Join(segs, " ")
 	txt := s.status.Left
 	if s.status.Spinner != "" {
 		txt = s.status.Spinner + " " + txt
@@ -827,12 +843,26 @@ func (s *Shell) renderStatus() string {
 	}
 	right := strings.Join(keys, " ")
 	rw := lipgloss.Width(right)
+	// The model pill is the first thing to go when the bar is tight: a cut-off
+	// id is useless, while the free text (a count) still says something.
+	if s.status.Model != "" {
+		model := capChip(s.status.Model, style.Muted, style.BgRaised)
+		withModel := strings.Join(append(append([]string{}, segs...), model), " ")
+		need := lipgloss.Width(withModel)
+		if txt != "" {
+			need += 1 + min(lipgloss.Width(txt), minStatusText)
+		}
+		if need <= max(s.width-rw-2, 0) {
+			segs = append(segs, model)
+		}
+	}
+	left := strings.Join(segs, " ")
 
 	// Record each keycap's column span (right-aligned block) and the footer row
 	// for mouse hit-testing.
 	s.statusRow = s.bodyHeight()
 	s.keySpans = s.keySpans[:0]
-	kx := s.width - rw
+	kx := s.width - 1 - rw // one-column right margin, shared with the main pane
 	for i, k := range hints {
 		w := lipgloss.Width(keys[i])
 		s.keySpans = append(s.keySpans, keySpan{start: kx, end: kx + w, hint: k})
@@ -841,7 +871,7 @@ func (s *Shell) renderStatus() string {
 	// Truncate the (possibly long) status text so the bar fits one line and never
 	// wraps; keep the right-side key hints and the profile/mode/store pills
 	// whole, so only the free text gives way.
-	maxLeft := max(s.width-rw-1, 0)
+	maxLeft := max(s.width-rw-2, 0)
 	if txt != "" {
 		room := maxLeft - lipgloss.Width(left) - 1
 		if left == "" {
@@ -856,9 +886,10 @@ func (s *Shell) renderStatus() string {
 		}
 	}
 	left = ansi.Truncate(left, maxLeft, "…")
-	gap := s.width - lipgloss.Width(left) - rw
+	gap := s.width - 1 - lipgloss.Width(left) - rw
 	if gap < 1 {
 		gap = 1
 	}
-	return style.PaintBg(ansi.Truncate(left+strings.Repeat(" ", gap)+right, s.width, ""), style.BgPanel)
+	line := ansi.Truncate(left+strings.Repeat(" ", gap)+right+" ", s.width, "")
+	return style.PaintBg(line, style.BgPanel)
 }

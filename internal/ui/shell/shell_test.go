@@ -868,3 +868,69 @@ func TestGlassViewFitsAtRealSizes(t *testing.T) {
 		}
 	}
 }
+
+func TestMonoDividerAndNavEdge(t *testing.T) {
+	t.Cleanup(func() { style.SetTheme("aurora") })
+	style.SetTheme("mono")
+	s := newSidebarShell(110)
+	s.SetMain("Stores", "body")
+	s.SetStatus(Status{Keys: []string{"q"}})
+	lines := strings.Split(s.View(), "\n")
+	col := s.sidebarOccupied()
+	for i := 0; i < s.bodyHeight(); i++ {
+		if got := ansi.Strip(ansi.Cut(lines[i], col, col+1)); got != "│" {
+			t.Fatalf("row %d divider cell = %q, want │", i, got)
+		}
+	}
+	// Mono draws neither caps nor tint, so the active nav row needs its edge.
+	if row := lineWith(s.View(), "12"); !strings.Contains(row, "▎") {
+		t.Errorf("active nav row has no edge in mono: %q", row)
+	}
+	if strings.Contains(s.View(), icons.I().CapL) && icons.I().CapL != "" {
+		t.Error("mono status pills must not wear caps")
+	}
+}
+
+func TestSectionTitleSameForegroundWhateverTheFocus(t *testing.T) {
+	titleFg := regexp.MustCompile(`(38;2;\d+;\d+;\d+)[^m]*m Stores`)
+	fg := func(f Focus) string {
+		s := newSidebarShell(110)
+		s.SetMain("Stores", "body")
+		s.SetFocus(f)
+		m := titleFg.FindStringSubmatch(s.View())
+		if m == nil {
+			t.Fatalf("no styled title found for focus %v", f)
+		}
+		return m[1]
+	}
+	if a, b := fg(FocusSidebar), fg(FocusPanel); a != b {
+		t.Errorf("title colour differs by focus: %s vs %s", a, b)
+	}
+}
+
+func TestStatusDropsModelPillBeforeText(t *testing.T) {
+	s := New()
+	s.SetSize(100, 24)
+	s.SetStatus(Status{Profile: "Profile: playground", Store: "Store: github", Model: "Model ID: 01MA2P4SA6QC75SHWY988978BH (latest)", Left: "7 stores", Keys: []string{"a", "b", "c", "? help"}})
+	foot := lastLine(stripAnsi(s.View()))
+	if strings.Contains(foot, "Model ID") {
+		t.Errorf("model pill should be dropped when tight: %q", foot)
+	}
+	if !strings.Contains(foot, "7 stores") {
+		t.Errorf("count text lost: %q", foot)
+	}
+	s.SetSize(200, 24)
+	if foot := lastLine(stripAnsi(s.View())); !strings.Contains(foot, "01MA2P4SA6QC75SHWY988978BH (latest)") {
+		t.Errorf("model pill should show whole when there is room: %q", foot)
+	}
+}
+
+func TestStatusKeepsOneColumnRightMargin(t *testing.T) {
+	s := New()
+	s.SetSize(100, 24)
+	s.SetStatus(Status{Profile: "p", Keys: []string{"a", "? help"}})
+	foot := stripAnsi(lastLine(s.View()))
+	if !strings.HasSuffix(foot, " ") || lipgloss.Width(foot) != 100 {
+		t.Errorf("footer must end in a blank margin cell and fill the width: %q", foot)
+	}
+}

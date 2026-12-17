@@ -377,7 +377,7 @@ func (m Model) apiLogTabAt(x, y int) (int, bool) {
 	}
 	w, _ := m.contentSize()
 	lw := apiLogListWidth(w)
-	cw := w - lw - 2
+	cw := w - lw - 1
 	if cw < 10 {
 		return 0, false
 	}
@@ -467,7 +467,7 @@ func renderBody(raw []byte, pretty bool) string {
 // to a second line on a narrow pane).
 func (m *Model) refreshAPILogVP() {
 	w, h := m.contentSize()
-	cw := w - apiLogListWidth(w) - 2
+	cw := w - apiLogListWidth(w) - 1
 	if cw < 1 {
 		cw = 1
 	}

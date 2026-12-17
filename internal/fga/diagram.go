@@ -230,8 +230,8 @@ func (g Graph) routeDiagram(opts DiagramOptions) *routedDiagram {
 
 func (g Graph) diagramHeader(allExpanded bool, focus string) string {
 	parts := []string{
-		colorRune('─', edgeColor("direct")) + " " + style.Faint.Render("direct"),
-		colorRune('─', edgeColor("ttu")) + " " + style.Faint.Render("inherited"),
+		colorRune('─', style.Accent) + " " + style.Faint.Render("direct"),
+		colorRune('─', style.Amber) + " " + style.Faint.Render("inherited"),
 		weightLegend(),
 	}
 	if !allExpanded {
@@ -251,6 +251,7 @@ type scell struct {
 	fg   color.Color
 	bg   color.Color
 	bold bool
+	ul   bool // underline: the mono card title's stand-in for the header bar
 }
 
 type nodeBox struct {
@@ -617,7 +618,7 @@ func (c *canvas) String() string {
 			s := row[x]
 			j := x
 			var seg []rune
-			for j < end && row[j].fg == s.fg && row[j].bg == s.bg && row[j].bold == s.bold {
+			for j < end && row[j].fg == s.fg && row[j].bg == s.bg && row[j].bold == s.bold && row[j].ul == s.ul {
 				seg = append(seg, row[j].r)
 				j++
 			}
@@ -631,7 +632,10 @@ func (c *canvas) String() string {
 			if s.bold {
 				st = st.Bold(true)
 			}
-			if s.fg == nil && s.bg == nil && !s.bold {
+			if s.ul {
+				st = st.Underline(true)
+			}
+			if s.fg == nil && s.bg == nil && !s.bold && !s.ul {
 				b.WriteString(string(seg))
 			} else {
 				b.WriteString(st.Render(string(seg)))
@@ -740,6 +744,7 @@ func drawBox(c *canvas, b *nodeBox, selected bool, stops map[int][]color.Color) 
 		s := scell{r: ' ', fg: style.OnAccent, bg: barAt(innerStart + i), bold: true}
 		if i < len(b.title) {
 			s.r = b.title[i].r
+			s.ul = style.Active.Name == "mono"
 		}
 		c.set(innerStart+i, ty, s)
 	}
@@ -1449,9 +1454,9 @@ func indexBoxes(boxes []*nodeBox) map[string]*nodeBox {
 
 func edgeColor(kind string) color.Color {
 	if kind == "ttu" {
-		return style.Blend(style.BgBase, style.Amber, 0.55)
+		return style.Blend(style.BgBase, style.Amber, 0.6)
 	}
-	return style.Blend(style.BgBase, style.Accent, 0.45)
+	return style.Blend(style.BgBase, style.Accent, 0.55)
 }
 
 func colorRune(r rune, fg color.Color) string {

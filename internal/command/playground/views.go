@@ -332,14 +332,27 @@ func (m Model) sidebarContext() []string {
 		return []string{style.Dot(style.DotOffline) + " " + style.Faint.Render("disconnected")}
 	}
 	dot := style.Breathe(style.DotOnline, m.clock.Phase("breathe"))
+	if m.narrow() {
+		// The profile name alone: "connected · " would cut it off.
+		return []string{dot + " " + style.Faint.Render(safeText(m.profile))}
+	}
 	return []string{dot + " " + style.Faint.Render("connected · "+safeText(m.profile))}
 }
+
+// narrowBelow is the terminal width under which the sidebar's labels shorten
+// to fit its fixed column.
+const narrowBelow = 110
+
+func (m Model) narrow() bool { return m.width < narrowBelow }
 
 func (m Model) sidebarNav() []shell.NavItem {
 	ic := icons.I()
 	sectionIcons := []string{ic.Profile, ic.Store, ic.Model, ic.Tuple, ic.Change, ic.Query, ic.Assert, ic.APILog, ic.Check}
 	items := make([]shell.NavItem, len(sectionNames))
 	for i, name := range sectionNames {
+		if m.narrow() && section(i) == secQuery {
+			name = "Queries"
+		}
 		it := shell.NavItem{Label: name, Icon: sectionIcons[i], Key: itoa(i + 1), Active: section(i) == m.section}
 		switch section(i) {
 		case secProfiles:
@@ -486,7 +499,7 @@ func masterDetail(list, title, card string, w, h int) string {
 // section widen the list beyond the default split (the API Logs tab uses it to
 // give long URLs more room).
 func masterDetailW(list, title, card string, lw, w, h int) string {
-	cw := w - lw - 2
+	cw := w - lw - 1
 	if cw < 10 {
 		return list // too narrow: list only
 	}
