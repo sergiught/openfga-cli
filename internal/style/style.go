@@ -7,6 +7,7 @@ package style
 import (
 	"image/color"
 	"math"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -58,6 +59,7 @@ var (
 	BgRaised    color.Color // main pane, cards (old BgPanel call sites move here)
 	BgHighlight color.Color // chips, badges, keycaps
 	BgOverlay   color.Color // dialog scrim/shadow
+	BgCard      color.Color // filled body of a graph card or detail card
 	Subtle      color.Color
 	Green       color.Color
 	Amber       color.Color
@@ -110,6 +112,7 @@ func Apply(t theme.Theme) {
 	if BgOverlay == nil {
 		BgOverlay = t.BgBase
 	}
+	BgCard = Blend(BgBase, BgRaised, 0.38)
 	Green, Amber, Red, Info = t.Success, t.Warning, t.Error, t.Info
 	OnAccent = t.OnAccent
 
@@ -572,11 +575,20 @@ func GradientStops(n int, phase float64) []color.Color {
 	return stops
 }
 
-// SoftPill renders a nav pill exactly width cells wide: a Primary "▎" bar
-// followed by bold text over a background that fades from a gradient tint at
-// the left to BgBase at the right. Text is truncated with "…". Mono falls back
-// to a plain Primary chip.
+// SoftPill renders a nav pill exactly width cells wide with no trailing text;
+// see SoftPillTrail.
 func SoftPill(text string, width int, phase float64) string {
+	return SoftPillTrail(text, "", width, phase)
+}
+
+// SoftPillTrail renders a nav pill exactly width cells wide: a pure Primary
+// "▎" edge, then bold bright text over a horizontal gradient from a strong
+// cyan tint (50% over the panel) to a faint mint tint (17%). The optional
+// trail (a badge) is muted and right-aligned inside the pill with one cell of
+// breathing room before its edge. Text is truncated with "…". Mono falls back
+// to a plain Primary chip. The phase is accepted for call-site symmetry; the
+// pill itself does not drift.
+func SoftPillTrail(text, trail string, width int, _ float64) string {
 	if width <= 0 {
 		return ""
 	}
@@ -585,32 +597,137 @@ func SoftPill(text string, width int, phase float64) string {
 		chip = ansi.Truncate(chip, width, "")
 		return chip + strings.Repeat(" ", width-lipgloss.Width(chip))
 	}
-	bar := lipgloss.NewStyle().Foreground(Primary).Render("▎")
+	c0, c1, _ := GradientEnds()
+	left := Blend(BgPanel, c0, 0.5)
+	right := Blend(BgPanel, c1, 0.17)
+	bar := lipgloss.NewStyle().Foreground(Primary).Background(left).Render("▎")
 	body := width - 1
 	if body == 0 {
 		return bar
 	}
-	text = ansi.Truncate(text, body, "…")
-	tint := GradientStops(2, phase)[0]
+	tw := lipgloss.Width(trail)
+	if tw > 0 {
+		tw++
+	}
+	if tw >= body { // no room for text plus badge: the text wins
+		trail, tw = "", 0
+	}
+	text = ansi.Truncate(text, max(body-tw, 1), "…")
 	var b strings.Builder
 	b.WriteString(bar)
 	cell := 0
-	put := func(s string, w int) {
+	put := func(s string, w int, fg color.Color, bold bool) {
 		k := 0.0
 		if body > 1 {
 			k = float64(cell) / float64(body-1)
 		}
-		bg := Blend(BgBase, tint, 0.35*(1-k))
-		b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(Fg).Background(bg).Render(s))
+		b.WriteString(lipgloss.NewStyle().Bold(bold).Foreground(fg).Background(Blend(left, right, k)).Render(s))
 		cell += w
 	}
 	for _, r := range text {
-		put(string(r), ansi.StringWidth(string(r)))
+		put(string(r), ansi.StringWidth(string(r)), Fg, true)
+	}
+	for cell < body-tw {
+		put(" ", 1, Fg, true)
+	}
+	for _, r := range trail {
+		put(string(r), ansi.StringWidth(string(r)), Muted, false)
 	}
 	for cell < body {
-		put(" ", 1)
+		put(" ", 1, Fg, false)
 	}
 	return b.String()
+}
+
+// mixRGB is Blend in sRGB, matching how CSS composites an rgba() layer.
+func mixRGB(a, b color.Color, k float64) color.Color {
+	ca, ok1 := colorful.MakeColor(a)
+	cb, ok2 := colorful.MakeColor(b)
+	if !ok1 || !ok2 {
+		return a
+	}
+	return lipgloss.Color(ca.BlendRgb(cb, k).Clamped().Hex())
+}
+
+// GlassRows pads every line of s to width and lays a faint cyan tint (16% over
+// the page) behind it: the selected-row treatment on list screens. Under mono
+// it only pads.
+func GlassRows(s string, width int) string {
+	lines := strings.Split(s, "\n")
+	for i, ln := range lines {
+		if gap := width - lipgloss.Width(ln); gap > 0 {
+			lines[i] = ln + strings.Repeat(" ", gap)
+		}
+	}
+	return PaintBg(strings.Join(lines, "\n"), mixRGB(BgBase, Primary, 0.16))
+}
+
+// Card renders a titled detail card exactly width cells wide: a gradient
+// header bar with bold OnAccent text over a BgCard body, the same surface the
+// graph cards use. Long body lines wrap to the card width. Under mono it returns the plain title and body.
+func Card(title, body string, width int) string {
+	if Active.Name == "mono" || width < 4 {
+		return title + "\n" + body
+	}
+	stops := CardHeaderStops(width)
+	var hb strings.Builder
+	cell := 0
+	for _, r := range ansi.Truncate(" "+SanitizeTerminal(title), width, "…") {
+		hb.WriteString(lipgloss.NewStyle().Bold(true).Foreground(OnAccent).Background(stops[min(cell, width-1)]).Render(string(r)))
+		cell += ansi.StringWidth(string(r))
+	}
+	for ; cell < width; cell++ {
+		hb.WriteString(lipgloss.NewStyle().Background(stops[cell]).Render(" "))
+	}
+	// Wrap, never cut: a long ID or URL in a detail card must stay readable.
+	lines := strings.Split(ansi.Wrap(body, width-1, ""), "\n")
+	for i, ln := range lines {
+		ln = ansi.Truncate(" "+ln, width, "")
+		lines[i] = ln + strings.Repeat(" ", max(width-lipgloss.Width(ln), 0))
+	}
+	return hb.String() + "\n" + PaintBg(strings.Join(lines, "\n"), BgCard)
+}
+
+// CardHeaderStops returns n colors for a card's header bar: the mockup's
+// teal-to-green sweep under the aurora theme, else the brand gradient.
+func CardHeaderStops(n int) []color.Color {
+	if Active.Name != "aurora" {
+		return GradientStops(n, 0)
+	}
+	stops := make([]color.Color, n)
+	a, b := lipgloss.Color("#00B8C4"), lipgloss.Color("#3FD99A")
+	for i := range stops {
+		k := 0.0
+		if n > 1 {
+			k = float64(i) / float64(n-1)
+		}
+		stops[i] = Blend(a, b, k)
+	}
+	return stops
+}
+
+// PaintBg paints bg behind every cell of s: each line opens with the
+// background and re-applies it after any SGR reset, so unstyled and
+// foreground-only runs sit on the surface while runs with their own
+// background keep it. A no-op under mono. Lines should already be padded to
+// the width the surface should cover.
+func PaintBg(s string, bg color.Color) string {
+	if Active.Name == "mono" || bg == nil {
+		return s
+	}
+	c, ok := colorful.MakeColor(bg)
+	if !ok {
+		return s
+	}
+	r, g, b := c.RGB255()
+	on := "\x1b[48;2;" + strconv.Itoa(int(r)) + ";" + strconv.Itoa(int(g)) + ";" + strconv.Itoa(int(b)) + "m"
+	s = strings.ReplaceAll(s, "\x1b[m", "\x1b[m"+on)
+	s = strings.ReplaceAll(s, "\x1b[0m", "\x1b[0m"+on)
+	lines := strings.Split(s, "\n")
+	for i, ln := range lines {
+		lines[i] = on + ln + "\x1b[m"
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Breathe returns the status dot with its color pulsing toward Faintc as

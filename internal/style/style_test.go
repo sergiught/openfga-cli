@@ -275,7 +275,7 @@ func TestBreathePhaseZeroMatchesDot(t *testing.T) {
 
 func TestExistingHelpersUnchanged(t *testing.T) {
 	Apply(theme.Default())
-	if got, want := Chip("a", OnAccent, Primary), "\x1b[48;2;0;250;255m \x1b[m\x1b[1;38;2;8;19;15;48;2;0;250;255ma\x1b[m\x1b[48;2;0;250;255m \x1b[m"; got != want {
+	if got, want := Chip("a", OnAccent, Primary), "\x1b[48;2;0;250;255m \x1b[m\x1b[1;38;2;4;22;26;48;2;0;250;255ma\x1b[m\x1b[48;2;0;250;255m \x1b[m"; got != want {
 		t.Errorf("Chip = %q", got)
 	}
 	if got, want := Keycap("q"), "\x1b[48;2;30;38;51m \x1b[m\x1b[38;2;136;147;160;48;2;30;38;51mq\x1b[m\x1b[48;2;30;38;51m \x1b[m"; got != want {
@@ -284,5 +284,130 @@ func TestExistingHelpersUnchanged(t *testing.T) {
 	want := "\x1b[1;38;2;0;250;255mO\x1b[m\x1b[1;38;2;68;251;238mp\x1b[m\x1b[1;38;2;93;251;220me\x1b[m\x1b[1;38;2;110;252;203mn\x1b[m\x1b[1;38;2;122;253;185mF\x1b[m\x1b[1;38;2;132;254;167mG\x1b[m\x1b[1;38;2;139;255;149mA\x1b[m"
 	if got := Gradient("OpenFGA"); got != want {
 		t.Errorf("Gradient = %q", got)
+	}
+}
+
+func TestPaintBgCoversEveryCellAndSurvivesResets(t *testing.T) {
+	Apply(theme.Default())
+	bg := lipgloss.Color("#0B0F14")
+	in := "ab " + lipgloss.NewStyle().Foreground(Primary).Render("cd") + " ef\nzz"
+	got := PaintBg(in, bg)
+	const on = "\x1b[48;2;11;15;20m"
+	for i, ln := range strings.Split(got, "\n") {
+		if !strings.HasPrefix(ln, on) {
+			t.Errorf("line %d does not open with the background: %q", i, ln)
+		}
+	}
+	// The reset after the styled run must be followed by the background again.
+	if !strings.Contains(got, "\x1b[m"+on+" ef") {
+		t.Errorf("background not restored after a reset: %q", got)
+	}
+	if stripANSI(got) != stripANSI(in) {
+		t.Errorf("PaintBg changed the text: %q", stripANSI(got))
+	}
+}
+
+func TestPaintBgNoopUnderMono(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()) })
+	Apply(theme.Mono())
+	if got := PaintBg("a\nb", lipgloss.Color("#123456")); got != "a\nb" {
+		t.Errorf("mono PaintBg = %q, want untouched", got)
+	}
+}
+
+func TestGlassRowsPadsEveryLineToWidth(t *testing.T) {
+	Apply(theme.Default())
+	got := GlassRows("one\ntwo-long", 20)
+	for i, ln := range strings.Split(got, "\n") {
+		if w := lipgloss.Width(ln); w != 20 {
+			t.Errorf("line %d width = %d, want 20", i, w)
+		}
+	}
+	if !strings.Contains(got, "\x1b[48;2;") {
+		t.Error("glass rows must carry a background tint")
+	}
+	Apply(theme.Mono())
+	t.Cleanup(func() { Apply(theme.Default()) })
+	if strings.Contains(GlassRows("one", 8), "\x1b[") {
+		t.Error("mono glass rows must not emit colour")
+	}
+}
+
+func TestCardHasGradientTitleBarAndFilledBody(t *testing.T) {
+	Apply(theme.Default())
+	got := Card("Store", "id: 1\nname: demo", 24)
+	lines := strings.Split(got, "\n")
+	if len(lines) != 3 {
+		t.Fatalf("lines = %d, want 3", len(lines))
+	}
+	for i, ln := range lines {
+		if w := lipgloss.Width(ln); w != 24 {
+			t.Errorf("line %d width = %d, want 24", i, w)
+		}
+	}
+	if !strings.HasPrefix(stripANSI(lines[0]), " Store") || !strings.Contains(stripANSI(lines[1]), "id: 1") {
+		t.Errorf("unexpected card content %q", stripANSI(got))
+	}
+	// Gradient bar: the first and last header cells have different backgrounds.
+	h := CardHeaderStops(24)
+	if h[0] == h[23] {
+		t.Error("header stops must sweep")
+	}
+}
+
+func TestCardWrapsLongBodyAndMonoIsPlain(t *testing.T) {
+	Apply(theme.Default())
+	long := strings.Repeat("x", 60)
+	got := Card("T", long, 20)
+	for i, ln := range strings.Split(got, "\n") {
+		if w := lipgloss.Width(ln); w != 20 {
+			t.Errorf("line %d width = %d", i, w)
+		}
+	}
+	if joined := strings.ReplaceAll(strings.ReplaceAll(stripANSI(got), "\n", ""), " ", ""); !strings.Contains(joined, long) {
+		t.Error("wrapping must keep every character of the body")
+	}
+	t.Cleanup(func() { Apply(theme.Default()) })
+	Apply(theme.Mono())
+	got = Card("T", "body", 20)
+	if strings.Contains(got, "\x1b[") || !strings.Contains(got, "T") || !strings.Contains(got, "body") {
+		t.Errorf("mono card = %q", got)
+	}
+}
+
+func TestSoftPillTrailKeepsWidthAndBadgeInside(t *testing.T) {
+	Apply(theme.Default())
+	for _, w := range []int{1, 2, 6, 14, 30} {
+		got := SoftPillTrail("Stores", "[3]", w, 0)
+		if lipgloss.Width(got) != w {
+			t.Errorf("w=%d width = %d", w, lipgloss.Width(got))
+		}
+	}
+	plain := stripANSI(SoftPillTrail("Stores", "12", 20, 0))
+	if !strings.HasPrefix(plain, "▎Stores") || !strings.Contains(plain, "12") {
+		t.Errorf("pill = %q", plain)
+	}
+	if !strings.HasSuffix(strings.TrimRight(plain, " "), "12") || strings.HasSuffix(plain, "12") {
+		t.Errorf("badge must sit inside the pill with a trailing cell: %q", plain)
+	}
+}
+
+func TestSoftPillTrailMono(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()) })
+	Apply(theme.Mono())
+	for _, w := range []int{1, 4, 20} {
+		if got := lipgloss.Width(SoftPillTrail("Check", "9", w, 0)); got != w {
+			t.Errorf("mono width = %d, want %d", got, w)
+		}
+	}
+}
+
+func TestAuroraSurfaces(t *testing.T) {
+	Apply(theme.Default())
+	if BgBase != lipgloss.Color("#0B0F14") || BgPanel != lipgloss.Color("#070A0E") || OnAccent != lipgloss.Color("#04161A") {
+		t.Errorf("aurora surfaces = %v %v %v", BgBase, BgPanel, OnAccent)
+	}
+	if BgCard == nil || BgCard == BgBase {
+		t.Error("BgCard must be a distinct raised surface")
 	}
 }
