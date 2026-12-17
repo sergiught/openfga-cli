@@ -13,6 +13,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/list"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
@@ -71,6 +72,7 @@ func (m Model) viewString() string {
 	m.sh.SetStatus(st)
 
 	if title, body := m.dialogContent(); body != "" {
+		m.sh.SetDialogProgress(m.clock.Progress("dialog"))
 		if m.formErr != "" || m.confirm != nil {
 			m.sh.SetDialog(title, body, style.Red) // error / destructive: red title + border
 		} else if m.opt.dialog {
@@ -82,11 +84,40 @@ func (m Model) viewString() string {
 		m.sh.SetDialog("", "")
 	}
 	m.sh.SetToast(m.toasts.View())
+	m.sh.SetToastMotion(m.clock.Progress("toast"), 0)
+	if m.clock.Moving("nav") {
+		m.sh.SetNavGlide(m.clock.Value("nav"))
+	} else {
+		m.sh.SetNavGlide(-1)
+	}
+	m.feedListMotion()
 	entrance := m.clock.Value("entrance")
 	m.sh.SetEntrance(entrance, entrance > 0.55)
 	m.sh.SetDrift(m.clock.Phase("drift"))
 	m.sh.SetFocus(m.focus)
 	return m.sh.View()
+}
+
+// dialogOpen reports whether a modal dialog is showing.
+func (m Model) dialogOpen() bool {
+	_, body := m.dialogContent()
+	return body != ""
+}
+
+// feedListMotion hands the section list the clock's reveal and trail progress;
+// every other list renders settled.
+func (m Model) feedListMotion() {
+	active, _ := m.sectionList()
+	for _, l := range []*list.List{m.profilesList, m.storesList, m.tuplesList, m.changesList, m.assertionsList} {
+		if l == nil {
+			continue
+		}
+		reveal := 1.0
+		if l == active {
+			reveal = m.clock.Linear("section")
+		}
+		l.SetMotion(reveal, m.clock.Linear("trail"), l.TrailFrom())
+	}
 }
 
 // dialogContent returns the title and body for the current modal state, or
@@ -306,8 +337,8 @@ func (m Model) sidebarContext() []string {
 	if m.storeID == "" {
 		return []string{style.Dot(style.DotOffline) + " " + style.Faint.Render("disconnected")}
 	}
-	dot := lipgloss.NewStyle().Foreground(style.Green).Render(style.IconDot)
-	return []string{dot + " " + style.Faint.Render("connected")}
+	dot := style.Breathe(style.DotOnline, m.clock.Phase("breathe"))
+	return []string{dot + " " + style.Faint.Render("connected · "+safeText(m.profile))}
 }
 
 func (m Model) sidebarNav() []shell.NavItem {

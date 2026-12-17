@@ -4,12 +4,17 @@
 package list
 
 import (
+	"bytes"
+	"io"
+	"strings"
+
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/motion"
 )
 
 // Item is a generic list row carrying display text plus an id/index payload.
@@ -43,13 +48,94 @@ type List struct {
 	delegate   list.DefaultDelegate
 	compact    bool
 	filterHint string
+
+	// Motion state, fed by the owner each frame (see SetMotion). The defaults
+	// (reveal 1, trail 1, from -1) render exactly the static list.
+	md        *motionDelegate
+	reveal    float64
+	trail     float64
+	trailFrom int
+	moved     bool
+	moveFrom  int
+}
+
+// SetMotion sets how far the row reveal (linear progress, staggered per row)
+// and the selection trail have run, and the row the trail fades from (-1 for
+// none). 1, 1, -1 is the settled, static list.
+func (l *List) SetMotion(reveal, trail float64, from int) {
+	l.reveal, l.trail, l.trailFrom = reveal, trail, from
+}
+
+// TrailFrom is the row the selection trail fades from (-1 for none).
+func (l *List) TrailFrom() int { return l.trailFrom }
+
+// TakeMove reports, and clears, a selection change recorded by Update,
+// SelectIndex or SelectID: from is the row the selection left.
+func (l *List) TakeMove() (from int, ok bool) {
+	from, ok = l.moveFrom, l.moved
+	l.moved = false
+	return from, ok
+}
+
+func (l *List) noteMove(before int) {
+	if after := l.Model.Index(); after != before && !l.moved {
+		l.moved, l.moveFrom = true, before
+	}
+}
+
+// motionDelegate wraps the themed delegate to stagger-reveal rows and draw the
+// selection trail. With reveal and trail settled it is a pure pass-through.
+type motionDelegate struct{ l *List }
+
+func (d *motionDelegate) Height() int  { return d.l.delegate.Height() }
+func (d *motionDelegate) Spacing() int { return d.l.delegate.Spacing() }
+func (d *motionDelegate) Update(msg tea.Msg, m *list.Model) tea.Cmd {
+	return d.l.delegate.Update(msg, m)
+}
+
+func (d *motionDelegate) Render(w io.Writer, m list.Model, index int, item list.Item) {
+	l := d.l
+	if l.reveal >= 1 && (l.trail >= 1 || l.trailFrom < 0) {
+		l.delegate.Render(w, m, index, item)
+		return
+	}
+	var buf bytes.Buffer
+	l.delegate.Render(&buf, m, index, item)
+	out := buf.String()
+
+	prog := 1.0
+	if l.reveal < 1 {
+		prog = motion.Stagger(l.reveal, index-m.Paginator.Page*m.Paginator.PerPage)
+	}
+	switch {
+	case prog < 0.15:
+		out = strings.Repeat("\n", max(strings.Count(out, "\n"), 0))
+	case prog < 1:
+		st := lipgloss.NewStyle().Foreground(style.Blend(style.BgBase, style.Muted, prog))
+		lines := strings.Split(ansi.Strip(out), "\n")
+		for i, ln := range lines {
+			lines[i] = st.Render(ln)
+		}
+		out = strings.Join(lines, "\n")
+	default:
+		if l.trail < 1 && index == l.trailFrom && index != m.Index() {
+			first, rest, _ := strings.Cut(out, "\n")
+			mark := lipgloss.NewStyle().Foreground(style.Blend(style.Secondary, style.BgBase, l.trail)).Render("▏")
+			out = mark + ansi.TruncateLeft(first, 1, "")
+			if rest != "" || strings.Contains(buf.String(), "\n") {
+				out += "\n" + rest
+			}
+		}
+	}
+	_, _ = io.WriteString(w, out)
 }
 
 // New creates a list with the themed delegate.
 func New() *List {
 	d := list.NewDefaultDelegate()
-	l := &List{delegate: d}
-	model := list.New(nil, &l.delegate, 0, 0)
+	l := &List{delegate: d, reveal: 1, trail: 1, trailFrom: -1}
+	l.md = &motionDelegate{l: l}
+	model := list.New(nil, l.md, 0, 0)
 	model.SetShowHelp(false)
 	model.SetShowStatusBar(false)
 	// The title bar line is already reserved whenever filtering is enabled (the
@@ -91,24 +177,28 @@ func (l *List) Restyle() {
 	if selWidth < 0 {
 		selWidth = 0
 	}
+	accent := style.Secondary
+	if start, _, ok := style.GradientEnds(); ok {
+		accent = start
+	}
 	l.delegate.Styles = list.DefaultItemStyles{
 		NormalTitle: lipgloss.NewStyle().Foreground(style.Fg).Padding(0, 0, 0, 2),
 		NormalDesc:  lipgloss.NewStyle().Foreground(style.Muted).Padding(0, 0, 0, 2),
 		SelectedTitle: lipgloss.NewStyle().
 			Border(lipgloss.ThickBorder(), false, false, false, true).
-			BorderForeground(style.Secondary).
+			BorderForeground(accent).
 			Foreground(style.Primary).Bold(true).
 			Padding(0, 0, 0, 1).MaxWidth(selWidth),
 		SelectedDesc: lipgloss.NewStyle().
 			Border(lipgloss.ThickBorder(), false, false, false, true).
-			BorderForeground(style.Secondary).
+			BorderForeground(accent).
 			Foreground(style.Muted).
 			Padding(0, 0, 0, 1).MaxWidth(selWidth),
 		DimmedTitle: lipgloss.NewStyle().Foreground(style.Muted).Padding(0, 0, 0, 2),
 		DimmedDesc:  lipgloss.NewStyle().Foreground(style.Faintc).Padding(0, 0, 0, 2),
 		FilterMatch: lipgloss.NewStyle().Underline(true).Foreground(style.Keyword),
 	}
-	l.Model.SetDelegate(&l.delegate)
+	l.Model.SetDelegate(l.md)
 }
 
 // SetItems replaces the list items, re-running an applied "/" filter over them.
@@ -298,14 +388,20 @@ func (l *List) IndexAt(row int) int {
 }
 
 // SelectIndex highlights the item at the given absolute index.
-func (l *List) SelectIndex(i int) { l.Model.Select(i) }
+func (l *List) SelectIndex(i int) {
+	before := l.Model.Index()
+	l.Model.Select(i)
+	l.noteMove(before)
+}
 
 // SelectID highlights an item by ID within the currently visible (filtered)
 // rows. It returns false when the filter excludes the item.
 func (l *List) SelectID(id string) bool {
 	for i, row := range l.Model.VisibleItems() {
 		if item, ok := row.(Item); ok && item.ID == id {
+			before := l.Model.Index()
 			l.Model.Select(i)
+			l.noteMove(before)
 			return true
 		}
 	}
@@ -318,7 +414,9 @@ func (l *List) View() string { return l.Model.View() }
 // Update forwards a message to the underlying list model.
 func (l *List) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
+	before := l.Model.Index()
 	l.Model, cmd = l.Model.Update(msg)
+	l.noteMove(before)
 	// This is where the filter is applied and cleared, so it is where the title
 	// bar has to be recomputed — driving it from SetItems alone left the title a
 	// reload behind the state it describes, in both directions.

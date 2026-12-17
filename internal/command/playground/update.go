@@ -15,6 +15,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/optimize/benchfmt"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
@@ -23,6 +24,13 @@ import (
 // sectionFade is how long the incoming section takes to materialize from its
 // ghost preview after a section change.
 const sectionFade = 400 * time.Millisecond
+
+// Durations of the dialog fade-in, toast slide-in and list selection trail.
+const (
+	dialogFade = 150 * time.Millisecond
+	toastSlide = 220 * time.Millisecond
+	trailFade  = 140 * time.Millisecond
+)
 
 type pendingAction struct{ runAssertions bool }
 
@@ -42,6 +50,58 @@ func flashTick() tea.Cmd {
 // model first (so its expiry timer advances regardless of which branch below
 // handles the message), then dispatches as before.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if _, frame := msg.(motion.FrameMsg); frame {
+		return m.update(msg)
+	}
+	before := m.motionSnapshot()
+	nm, cmd := m.update(msg)
+	m2, ok := nm.(Model)
+	if !ok {
+		return nm, cmd
+	}
+	return m2, tea.Batch(cmd, m2.playTransitions(before))
+}
+
+// motionSnapshot is the handful of values whose change starts an animation.
+type motionSnapshot struct {
+	section    section
+	dialogOpen bool
+	toasts     int
+}
+
+func (m Model) motionSnapshot() motionSnapshot {
+	return motionSnapshot{m.section, m.dialogOpen(), len(m.toasts.Levels())}
+}
+
+// playTransitions starts the animations for whatever changed since before.
+// Keys never wait on them: the state has already changed, this only decorates.
+// Every returned command must reach the runtime (the clock runs one tick chain).
+func (m Model) playTransitions(before motionSnapshot) tea.Cmd {
+	var cmds []tea.Cmd
+	now := m.motionSnapshot()
+	if now.section != before.section {
+		cmds = append(cmds, m.clock.SetTarget("nav", float64(now.section)))
+		// gotoSection already plays the fade; this covers every other path.
+		if m.clock.Linear("section") >= 1 {
+			cmds = append(cmds, m.clock.Play("section", sectionFade))
+		}
+	}
+	if now.dialogOpen && !before.dialogOpen {
+		cmds = append(cmds, m.clock.Play("dialog", dialogFade))
+	}
+	if now.toasts > before.toasts {
+		cmds = append(cmds, m.clock.Play("toast", toastSlide))
+	}
+	if l, _ := m.sectionList(); l != nil {
+		if from, ok := l.TakeMove(); ok {
+			l.SetMotion(1, 0, from)
+			cmds = append(cmds, m.clock.Play("trail", trailFade))
+		}
+	}
+	return tea.Batch(cmds...)
+}
+
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	wasMoving := m.clock.Moving("graph")
 	if handled, cmd := m.clock.Update(msg); handled {
 		// The clock's own frame: advance the animations. Only a moving graph

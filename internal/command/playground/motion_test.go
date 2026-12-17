@@ -241,3 +241,84 @@ func TestAmbientFrameKeepsClampedGraphOffset(t *testing.T) {
 		t.Fatalf("ambient frame moved the viewport offset %d -> %d", clamped, got)
 	}
 }
+
+// A key never waits on the glide: the section changes in the same Update and
+// only the nav pill animates toward it.
+func TestNavKeyActsDuringGlide(t *testing.T) {
+	enableMotion(t)
+	m := newTestModel()
+	start := m.(Model).section
+	m, cmd1 := m.Update(key("down"))
+	m, cmd2 := m.Update(key("down"))
+	mod := m.(Model)
+	if want := (start + 2) % section(len(sectionNames)); mod.section != want {
+		t.Fatalf("section = %v, want %v immediately", mod.section, want)
+	}
+	if cmd1 == nil && cmd2 == nil {
+		t.Fatal("the glide needs a clock tick")
+	}
+	if !mod.clock.Moving("nav") {
+		t.Fatal("nav pill should be gliding")
+	}
+	// Drive it to rest: it lands on the new index.
+	cmd := tea.Batch(cmd1, cmd2)
+	m = driveFrames(m, cmd, 400, func(x Model) bool { return !x.clock.Moving("nav") })
+	if got := m.(Model).clock.Value("nav"); got != float64(mod.section) {
+		t.Fatalf("nav settled at %v, want %v", got, float64(mod.section))
+	}
+}
+
+func TestDialogOpenPlaysTween(t *testing.T) {
+	enableMotion(t)
+	m := newTestModel()
+	m, _ = m.Update(key("?"))
+	mod := m.(Model)
+	if !mod.dialogOpen() {
+		t.Fatal("help should open a dialog")
+	}
+	if got := mod.clock.Linear("dialog"); got >= 1 {
+		t.Fatalf("dialog tween should be running, linear = %v", got)
+	}
+}
+
+func TestIdleTicksOnlyAmbient(t *testing.T) {
+	enableMotion(t)
+	m := newTestModel()
+	m, cmd := m.Update(key("down"))
+	cmd = tea.Batch(cmd, m.(Model).clock.StartLoop("drift", 10*time.Second))
+	for i := 0; i < 800 && cmd != nil && m.(Model).clock.Animating(); i++ {
+		frames := frameMsgs(cmd)
+		if len(frames) == 0 {
+			t.Fatal("chain ended while animating")
+		}
+		m, cmd = m.Update(frames[0])
+	}
+	if m.(Model).clock.Animating() {
+		t.Fatal("tweens/springs never settled")
+	}
+	if len(frameMsgs(cmd)) == 0 {
+		t.Fatal("ambient loop must keep the chain alive once settled")
+	}
+
+	motion.Enable(false)
+	_, cmd = m.Update(key("down"))
+	if n := len(frameMsgs(cmd)); n != 0 {
+		t.Fatalf("motion disabled: key press produced %d frame cmds", n)
+	}
+}
+
+func TestResizeMidGlideKeepsFrameSize(t *testing.T) {
+	enableMotion(t)
+	m := newTestModel()
+	m, _ = m.Update(key("down"))
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 70, Height: 20})
+	lines := strings.Split(m.View().Content, "\n")
+	if len(lines) != 20 {
+		t.Fatalf("got %d lines, want 20", len(lines))
+	}
+	for i, ln := range lines {
+		if w := ansi.StringWidth(ln); w != 70 {
+			t.Fatalf("line %d width %d, want 70", i, w)
+		}
+	}
+}

@@ -465,6 +465,8 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 	// A lightly-damped spring gives scrolling momentum without overshoot.
 	clock.DefineSpring("graph", 8.0, 1.0, 0.5)
 	clock.DefineSpring("entrance", 7.0, 0.9, 0.01)
+	clock.DefineSpring("nav", 9.0, 0.55, 0.02)
+	clock.Jump("nav", float64(secProfiles))
 	// The entrance starts off-screen. When motion is off (mono theme, reduced
 	// motion, or a test) the clock reports the settled end state instead, so
 	// the frame boots settled with nothing to animate.
@@ -594,6 +596,7 @@ func (m Model) Init() tea.Cmd {
 		cmds = append(cmds, m.clock.SetTarget("entrance", 0))
 	}
 	cmds = append(cmds, m.clock.StartLoop("drift", 10*time.Second))
+	cmds = append(cmds, m.clock.StartLoop("breathe", 2*time.Second))
 	if m.storeID != "" {
 		cmds = append(cmds,
 			m.startModelCmd(),
