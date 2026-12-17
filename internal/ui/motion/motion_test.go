@@ -283,3 +283,23 @@ func TestStagger(t *testing.T) {
 		t.Fatal("p should be clamped")
 	}
 }
+
+func TestMoving(t *testing.T) {
+	enableForTest(t, true)
+	c := NewClock()
+	if c.Moving("nope") {
+		t.Fatal("unknown id must not be moving")
+	}
+	c.DefineSpring("x", 8, 1, 0.5)
+	if c.Moving("x") {
+		t.Fatal("defined but untargeted spring must not be moving")
+	}
+	c.SetTarget("x", 10)
+	if !c.Moving("x") {
+		t.Fatal("targeted spring must be moving")
+	}
+	c.Jump("x", 10)
+	if c.Moving("x") {
+		t.Fatal("jumped spring is settled")
+	}
+}

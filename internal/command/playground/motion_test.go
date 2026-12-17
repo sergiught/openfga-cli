@@ -3,6 +3,7 @@ package playground
 import (
 	"context"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -197,5 +198,46 @@ func TestSectionSwitchFadesViaClock(t *testing.T) {
 	// Past the 0.35 threshold the frame is the real one again.
 	if got := at(100 * time.Millisecond); got != normal {
 		t.Error("body should be the normal frame once progress passes 0.35")
+	}
+}
+
+// An ambient (drift) frame must not rewrite the graph viewport: the offset can
+// be clamped by a resize without the spring knowing.
+func TestAmbientFrameKeepsClampedGraphOffset(t *testing.T) {
+	m := loadedFocused(stressGraph(t))
+	enableMotion(t)
+	// The drift loop starts the clock's tick chain and keeps it alive after the
+	// graph spring settles, so every later frame is ambient.
+	cmd := m.(Model).clock.StartLoop("drift", 10*time.Second)
+	m, _ = m.Update(key("end"))
+	for i := 0; i < 600 && m.(Model).clock.Moving("graph"); i++ {
+		frames := frameMsgs(cmd)
+		if len(frames) == 0 {
+			t.Fatal("tick chain ended while the graph was still moving")
+		}
+		m, cmd = m.Update(frames[0])
+	}
+	mod := m.(Model)
+	if mod.clock.Moving("graph") || mod.clock.Value("graph") < 1 {
+		t.Fatalf("graph must settle deep, value=%v", mod.clock.Value("graph"))
+	}
+	// Shrinking the window makes the viewport clamp its offset; the spring keeps
+	// its old value. Growing it back restores the room without the offset.
+	long := strings.Repeat("relation line\n", 200)
+	mod.graphVP.SetContent("one\ntwo")
+	mod.graphVP.SetContent(long)
+	clamped := mod.graphVP.YOffset()
+	if float64(clamped) == mod.clock.Value("graph") {
+		t.Fatalf("content change did not clamp: offset=%d spring=%v", clamped, mod.clock.Value("graph"))
+	}
+	m = mod
+	frames := frameMsgs(cmd)
+	if len(frames) == 0 {
+		t.Fatal("ambient loop should keep ticking")
+	}
+	m, _ = m.Update(frames[0])
+	mod = m.(Model)
+	if got := mod.graphVP.YOffset(); got != clamped {
+		t.Fatalf("ambient frame moved the viewport offset %d -> %d", clamped, got)
 	}
 }

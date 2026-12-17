@@ -140,6 +140,13 @@ func (c *Clock) Value(id string) float64 {
 	return 0
 }
 
+// Moving reports whether a spring exists and is still unsettled; it is false
+// for unknown ids.
+func (c *Clock) Moving(id string) bool {
+	s := c.springs[id]
+	return s != nil && !s.settled
+}
+
 func (c *Clock) spring(id string) *spring {
 	if s := c.springs[id]; s != nil {
 		return s

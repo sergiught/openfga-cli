@@ -22,7 +22,7 @@ func newPaneModel(value string, totalW int) Model {
 	sh.SetSize(totalW, 30)
 	ed := vimedit.New()
 	ed.SetValue(value)
-	return Model{sh: sh, editor: ed}
+	return Model{sh: sh, editor: ed, clock: motion.NewClock()}
 }
 
 func TestEditorBodyShowsFooterOnError(t *testing.T) {

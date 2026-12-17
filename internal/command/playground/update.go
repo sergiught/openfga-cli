@@ -42,10 +42,15 @@ func flashTick() tea.Cmd {
 // model first (so its expiry timer advances regardless of which branch below
 // handles the message), then dispatches as before.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	wasMoving := m.clock.Moving("graph")
 	if handled, cmd := m.clock.Update(msg); handled {
-		// The clock's own frame: advance the animations and apply the graph
-		// spring's position to the viewport.
-		m.graphVP.SetYOffset(int(math.Round(m.clock.Value("graph"))))
+		// The clock's own frame: advance the animations. Only a moving graph
+		// spring writes the viewport (the settling frame still lands on the
+		// target); settled or ambient frames must not undo offsets that other
+		// code clamped or set without touching the spring.
+		if wasMoving {
+			m.graphVP.SetYOffset(int(math.Round(m.clock.Value("graph"))))
+		}
 		return m, cmd
 	}
 	toastCmd := m.toasts.Update(msg)
