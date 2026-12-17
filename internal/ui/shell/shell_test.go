@@ -186,8 +186,8 @@ func TestBrandLineInSidebar(t *testing.T) {
 	if strings.Contains(plain, "authorization playground") {
 		t.Fatal("sidebar must not carry the tagline")
 	}
-	if !strings.Contains(plain, "╱╱╱") {
-		t.Fatal("sidebar must carry hatch bands")
+	if !strings.Contains(plain, "◆ openfga") || strings.Contains(plain, "╱╱╱") {
+		t.Fatal("sidebar must carry the slim wordmark and no hatch bands")
 	}
 }
 
@@ -244,8 +244,8 @@ func TestWordmarkRendersInWideSidebar(t *testing.T) {
 	s.SetBrand("", "v1")
 	s.SetMain("Query", "body")
 	out := stripAnsi(s.View())
-	if !strings.Contains(out, "▟███▙") {
-		t.Fatal("wide sidebar must render the block wordmark")
+	if !strings.Contains(out, "◆ openfga") || strings.Contains(out, "▟███▙") {
+		t.Fatal("wide sidebar must render the slim wordmark, not the block art")
 	}
 	if !strings.Contains(out, "v1") {
 		t.Fatal("brand line must show version")
@@ -264,8 +264,8 @@ func TestWordmarkFallsBackOnShortTerminal(t *testing.T) {
 	if strings.Contains(out, "▟███▙") {
 		t.Fatal("short terminal must fall back to the text wordmark")
 	}
-	if !strings.Contains(out, "OpenFGA") {
-		t.Fatal("fallback wordmark must read OpenFGA")
+	if !strings.Contains(out, "◆ openfga") {
+		t.Fatal("short terminal must still render the slim wordmark")
 	}
 }
 
@@ -283,8 +283,8 @@ func TestNavItemKeyPrefix(t *testing.T) {
 	}
 	// The digit sits outside the active pill so the digit column is uniformly
 	// styled down every row.
-	if !strings.Contains(out, "[2] ▣ Stores") {
-		t.Fatalf("active row should read '[2] ▣ Stores':\n%s", out)
+	if !strings.Contains(out, "[2]▎▣ Stores") {
+		t.Fatalf("active row should read '[2]▎▣ Stores':\n%s", out)
 	}
 	if !strings.Contains(out, "[1] ◉ Profiles") {
 		t.Fatalf("inactive row should read '[1] ◉ Profiles':\n%s", out)
@@ -416,5 +416,70 @@ func TestShell_SetDialogResetsWide(t *testing.T) {
 	}
 	if lipgloss.Width(wide) != 112 {
 		t.Errorf("wide dialog outer width %d, want 112", lipgloss.Width(wide))
+	}
+}
+
+func newSidebarShell(w int) *Shell {
+	s := New()
+	s.SetSize(w, 30)
+	s.SetBrand("", "v0.272.0")
+	nav := make([]NavItem, 8)
+	for i := range nav {
+		nav[i] = NavItem{Label: "Item", Icon: "•"}
+	}
+	nav[2].Active = true
+	nav[2].Badge = "12"
+	nav[5].Badge = "7"
+	nav[6].Badge = "1234"
+	s.SetSidebar([]string{"store: demo"}, nav, "online")
+	return s
+}
+
+func TestSidebarBrandIsOneLine(t *testing.T) {
+	s := newSidebarShell(110)
+	for _, ln := range strings.Split(stripAnsi(s.renderSidebar(s.bodyHeight())), "\n") {
+		if strings.TrimSpace(ln) == "" {
+			continue
+		}
+		if !strings.Contains(ln, "openfga") || strings.Contains(ln, "╱") {
+			t.Fatalf("first line = %q, want slim wordmark without hatch", ln)
+		}
+		break
+	}
+	if strings.Contains(stripAnsi(s.renderSidebar(s.bodyHeight())), "╱") {
+		t.Error("sidebar should have no hatch bands")
+	}
+}
+
+func TestNavHitAfterRestyle(t *testing.T) {
+	s := newSidebarShell(110)
+	s.View()
+	for i := 0; i < 8; i++ {
+		if got := s.NavHit(2, s.navTop+i); got != i {
+			t.Errorf("NavHit(2, navTop+%d) = %d, want %d", i, got, i)
+		}
+	}
+}
+
+func TestBadgesRightAligned(t *testing.T) {
+	s := newSidebarShell(110)
+	s.View()
+	sb := strings.Split(stripAnsi(s.renderSidebar(s.bodyHeight())), "\n")
+	end := -1
+	for i, n := range []int{2, 5, 6} {
+		ln := strings.TrimRight(sb[s.navTop+n], " ")
+		if end == -1 {
+			end = lipgloss.Width(ln)
+		} else if lipgloss.Width(ln) != end {
+			t.Errorf("row %d (%d) badge ends at %d, want %d: %q", i, n, lipgloss.Width(ln), end, ln)
+		}
+	}
+}
+
+func TestCollapsedStripUnchanged(t *testing.T) {
+	s := newSidebarShell(60)
+	s.nav[2].Label = "Tuples"
+	if !strings.Contains(stripAnsi(s.navStrip(56)), "Tuples") {
+		t.Error("collapsed strip should contain the active label")
 	}
 }

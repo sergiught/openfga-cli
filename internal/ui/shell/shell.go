@@ -86,6 +86,7 @@ type Shell struct {
 	toast                   string
 
 	drift         float64
+	navGlide      float64 // fractional pill row; -1 = at the active item
 	entranceFrac  float64
 	entranceGhost bool
 
@@ -161,7 +162,11 @@ func (s *Shell) InDialog(x, y int) bool {
 }
 
 // New returns an empty shell.
-func New() *Shell { return &Shell{} }
+func New() *Shell { return &Shell{navGlide: -1} }
+
+// SetNavGlide sets the pill's fractional nav row (-1 = at the active item).
+// Rendering currently ignores fractions other than -1.
+func (s *Shell) SetNavGlide(pos float64) { s.navGlide = pos }
 
 // SetSize records the available terminal size.
 func (s *Shell) SetSize(w, h int) { s.width, s.height = w, h }
@@ -226,8 +231,8 @@ func (s *Shell) SetSidebar(context []string, nav []NavItem, footer string) {
 // SetMain sets the main pane title and body.
 func (s *Shell) SetMain(title, body string) { s.mainTitle, s.mainBody = title, body }
 
-// SetBrand sets the sidebar's tagline (left) and version (right), rendered
-// dim inside the wordmark's hatch band area.
+// SetBrand sets the sidebar's tagline and version. The slim brand row shows
+// only the wordmark and the version; the tagline is retained for callers.
 func (s *Shell) SetBrand(tagline, version string) { s.tagline, s.version = tagline, version }
 
 // SetStatus sets the bottom status bar's segments.
@@ -463,50 +468,15 @@ func (s *Shell) renderSidebar(height int) string {
 	w := s.sidebarWidth()
 	inner := w - 2
 	var b strings.Builder
-	// Logo: the stacked OPENFGA block wordmark when the sidebar is wide and
-	// tall enough, otherwise a single-line gradient "OpenFGA" with a diagonal
-	// field tail (Crush's small-logo treatment).
-	// The hatch bands + version are the sidebar's focus indicator: dim when the
-	// panel owns focus, lit to bold Primary when the sidebar (tab selection)
-	// does.
-	frameStyle := lipgloss.NewStyle().Foreground(style.Faintc)
+	// Brand row: a slim drifting wordmark with the version, then a hairline
+	// rule that doubles as the sidebar's focus indicator (faint when the panel
+	// owns focus, Primary when the sidebar does).
+	rule := style.Faint
 	if s.focus == FocusSidebar {
-		frameStyle = lipgloss.NewStyle().Foreground(style.Primary).Bold(true)
+		rule = lipgloss.NewStyle().Foreground(style.Primary)
 	}
-	hatch := frameStyle.Render(strings.Repeat("╱", inner))
-	hatchDown := frameStyle.Render(strings.Repeat("╲", inner))
-	mw, _ := logo.WordmarkSize()
-	if inner >= mw && height >= 26 {
-		var art string
-		if s.entranceFrac > 0 {
-			art = logo.Wordmark(1 - s.entranceFrac)
-		} else {
-			art = logo.Wordmark(-1)
-		}
-		// Tuck the version onto the wordmark's baseline (the FGA row),
-		// right-aligned to the sidebar edge; it shares the frame's focus tint.
-		lines := strings.Split(art, "\n")
-		last := strings.TrimRight(lines[len(lines)-1], " ")
-		ver := frameStyle.Render(s.version)
-		gap := inner - lipgloss.Width(last) - lipgloss.Width(ver)
-		if gap < 1 {
-			gap = 1
-		}
-		lines[len(lines)-1] = last + strings.Repeat(" ", gap) + ver
-		art = strings.Join(lines, "\n")
-		// Hatch bands frame the title with one blank line of breathing room on
-		// each side; the bottom band mirrors the top with the inverse diagonal.
-		b.WriteString(hatch + "\n\n")
-		b.WriteString(art + "\n\n")
-		b.WriteString(hatchDown + "\n\n")
-	} else {
-		line := style.Gradient("OpenFGA")
-		if rem := inner - lipgloss.Width(line) - 1; rem > 0 {
-			line += " " + frameStyle.Render(strings.Repeat("╱", rem))
-		}
-		b.WriteString(line + "\n")
-		b.WriteString(s.brandLine(inner, frameStyle) + "\n\n")
-	}
+	b.WriteString(logo.Slim(s.version, inner, s.drift) + "\n")
+	b.WriteString(rule.Render(strings.Repeat("─", inner)) + "\n\n")
 	// The context lines carry the same 1-col horizontal padding that a keyless
 	// nav row opens with, so their icon (e.g. the connection dot) aligns with
 	// the tab icons in that case. A nav row with a Key prefix shifts its icon
@@ -519,8 +489,14 @@ func (s *Shell) renderSidebar(height int) string {
 	// sidebar is the first element in the frame, so this row is also the
 	// absolute screen row.
 	s.navTop = strings.Count(b.String(), "\n")
+	badgeW := 0
 	for _, n := range s.nav {
-		b.WriteString(s.renderNav(n) + "\n")
+		if n.Badge != "" {
+			badgeW = max(badgeW, lipgloss.Width(n.Badge)+1)
+		}
+	}
+	for _, n := range s.nav {
+		b.WriteString(s.renderNav(n, inner, badgeW) + "\n")
 	}
 	content := b.String()
 	footer := s.footer
@@ -547,40 +523,32 @@ func (s *Shell) renderSidebar(height int) string {
 	return padBlock(content, w, height)
 }
 
-// brandLine sets the tagline (left) and version (right) in the frame's focus
-// tone, space-filled to width — the fallback brand row for the narrow sidebar.
-func (s *Shell) brandLine(width int, st lipgloss.Style) string {
-	tag := st.Render(s.tagline)
-	ver := st.Render(s.version)
-	gap := width - lipgloss.Width(tag) - lipgloss.Width(ver)
-	if gap < 1 {
-		return ansi.Truncate(tag, width, "…")
-	}
-	return tag + strings.Repeat(" ", gap) + ver
-}
-
-func (s *Shell) renderNav(n NavItem) string {
+// renderNav renders one nav row exactly width cells wide: the label (a soft
+// gradient pill when active) followed by a faint right-aligned badge column
+// badgeW cells wide.
+func (s *Shell) renderNav(n NavItem, width, badgeW int) string {
 	label := strings.TrimSpace(n.Icon + " " + n.Label)
 	// The key prefix sits outside the pill/padding, immediately before it, and
-	// deliberately carries no trailing space of its own: both the active pill
-	// and the inactive Padding(0,1) below already open with a literal leading
-	// space, so the prefix borrows that space as its separator instead of
-	// doubling it. style.Keycap is intentionally not used here: it paints a
-	// BgRaised background that would fight the active row's gradient pill.
+	// deliberately carries no trailing space of its own: the pill's bar and the
+	// inactive row's leading space already act as the separator.
+	// style.Keycap is intentionally not used here: it paints a BgRaised
+	// background that would fight the active row's gradient pill.
 	var prefix string
 	if n.Key != "" {
 		prefix = style.Faint.Render("[" + n.Key + "]")
 	}
+	labelW := max(width-badgeW-lipgloss.Width(prefix), 0)
+	var out string
 	if n.Active {
-		out := prefix + style.GradientPillPhase(label, s.drift)
-		if n.Badge != "" {
-			out += " " + style.Chip(n.Badge, style.Muted, style.BgHighlight)
-		}
-		return out
+		out = prefix + style.SoftPill(label, labelW, s.drift)
+	} else {
+		text := ansi.Truncate(" "+label, labelW, "…")
+		text += strings.Repeat(" ", max(labelW-lipgloss.Width(text), 0))
+		out = prefix + lipgloss.NewStyle().Foreground(style.Muted).Render(text)
 	}
-	out := prefix + lipgloss.NewStyle().Padding(0, 1).Foreground(style.Muted).Render(label)
-	if n.Badge != "" {
-		out += " " + style.Chip(n.Badge, style.Muted, style.BgHighlight)
+	if badgeW > 0 {
+		badge := ansi.Truncate(n.Badge, badgeW-1, "")
+		out += strings.Repeat(" ", badgeW-lipgloss.Width(badge)) + style.Faint.Render(badge)
 	}
 	return out
 }

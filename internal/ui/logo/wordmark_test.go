@@ -56,3 +56,29 @@ func TestWordmarkShimmerDiffersButKeepsShape(t *testing.T) {
 		t.Fatal("shimmer must not alter the glyph layout")
 	}
 }
+
+func TestSlimWidthExact(t *testing.T) {
+	for _, w := range []int{10, 24, 40} {
+		got := Slim("v0.272.0-11-gabc", w, 0)
+		if lw := lipgloss.Width(got); lw != w {
+			t.Errorf("width %d: got %d cells: %q", w, lw, ansi.Strip(got))
+		}
+		if !strings.Contains(ansi.Strip(got), "openfga") {
+			t.Errorf("width %d: missing wordmark: %q", w, ansi.Strip(got))
+		}
+	}
+}
+
+func TestSlimTruncatesThenDropsVersion(t *testing.T) {
+	got := ansi.Strip(Slim("v0.272.0-11-gabc", 16, 0))
+	if !strings.HasSuffix(got, "…") {
+		t.Errorf("width 16: version should end in an ellipsis: %q", got)
+	}
+	got = ansi.Strip(Slim("v0.272.0-11-gabc", 11, 0))
+	if strings.Contains(got, "v") {
+		t.Errorf("width 11: version should be dropped: %q", got)
+	}
+	if lipgloss.Width(got) != 11 {
+		t.Errorf("width 11: got %d cells", lipgloss.Width(got))
+	}
+}

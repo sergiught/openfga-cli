@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	colorful "github.com/lucasb-eyer/go-colorful"
 
 	"github.com/sergiught/openfga-cli/internal/style"
@@ -120,5 +121,36 @@ func Wordmark(phase float64) string {
 			b.WriteString("\n")
 		}
 	}
+	return b.String()
+}
+
+// slimMark is the one-line wordmark text.
+const slimMark = "◆ openfga"
+
+// Slim renders the one-line brand row exactly width cells wide: a drifting
+// gradient "◆ openfga" with version right-aligned and faint. The version is
+// truncated with an ellipsis to fit after a one-column gap and dropped when
+// fewer than four cells remain for it.
+func Slim(version string, width int, phase float64) string {
+	if width <= 0 {
+		return ""
+	}
+	runes := []rune(slimMark)
+	if len(runes) > width {
+		runes = runes[:width]
+	}
+	stops := style.GradientStops(len(runes), phase)
+	var b strings.Builder
+	for i, r := range runes {
+		b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(stops[i]).Render(string(r)))
+	}
+	used := len(runes)
+	if avail := width - used - 1; avail >= 4 && version != "" {
+		v := ansi.Truncate(version, avail, "…")
+		b.WriteString(strings.Repeat(" ", width-used-lipgloss.Width(v)))
+		b.WriteString(style.Faint.Render(v))
+		return b.String()
+	}
+	b.WriteString(strings.Repeat(" ", width-used))
 	return b.String()
 }

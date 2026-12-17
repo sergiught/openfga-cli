@@ -258,7 +258,9 @@ func TestTheWorkspaceFollowsTheIconRung(t *testing.T) {
 		}
 	}
 	icons.Apply(icons.ModeOff)
-	v = h.view()
+	// The first row carries the brand mark "◆ openfga", which is not an icon
+	// rung glyph even though it shares a codepoint with one.
+	_, v, _ = strings.Cut(h.view(), "\n")
 	for _, g := range glyphs {
 		if strings.Contains(v, g) {
 			t.Fatalf("glyphs are off and the workspace still draws %q:\n%s", g, v)
