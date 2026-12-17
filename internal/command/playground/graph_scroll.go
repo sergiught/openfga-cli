@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/ui/motion"
 )
 
 const (
@@ -19,7 +20,33 @@ const (
 
 // graphOpts is the diagram state handed to the renderer.
 func (m *Model) graphOpts() fga.DiagramOptions {
-	return fga.DiagramOptions{Expanded: m.graphExpanded, Selected: m.graphSel, ViewportHeight: m.graphBodyHeight(), FocusEdges: m.graphFocusEdges}
+	return fga.DiagramOptions{Expanded: m.graphExpanded, Selected: m.graphSel, ViewportHeight: m.graphBodyHeight(), FocusEdges: m.graphFocusEdges, Anim: m.graphAnim()}
+}
+
+// graphAnim is the diagram's current motion frame, or nil (today's static
+// render) when nothing is in flight.
+func (m *Model) graphAnim() *fga.DiagramAnim {
+	if !motion.Enabled() || m.clock == nil || m.graphView != 0 {
+		return nil
+	}
+	rising := m.clock.Linear("cards") < 1
+	pulsing := m.clock.Looping("pulse")
+	if !rising && !pulsing {
+		return nil
+	}
+	a := &fga.DiagramAnim{Reveal: 1, Pulses: pulsing, Pulse: m.clock.Phase("pulse")}
+	if rising {
+		p := m.clock.Linear("cards")
+		a.Reveal = m.clock.Progress("cards")
+		a.CardReveal = func(k int) float64 { return motion.Stagger(p, k) }
+	}
+	return a
+}
+
+// graphAnimating reports whether a clock frame must re-render the graph.
+func (m *Model) graphAnimating() bool {
+	return m.section == secModel && m.graphView == 0 && len(m.graph.Types) > 0 &&
+		(m.clock.Looping("pulse") || m.clock.Linear("cards") < 1)
 }
 
 // renderGraph renders the model pane in the active view: the node-link

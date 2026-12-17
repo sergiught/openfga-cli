@@ -1011,14 +1011,12 @@ func TestQueryBodyRendersNonBadgeResultInCard(t *testing.T) {
 // TestGraphSpringScrollSettles drives the spring-scroll animation and verifies
 // the viewport reaches the requested offset and the clock settles.
 func TestGraphSpringScrollSettles(t *testing.T) {
-	m := newTestModel()
-	m, _ = m.Update(key("3"))     // Model section (graph view)
-	m, _ = m.Update(key("enter")) // descend into the panel
+	// A tall real diagram (the pulse loop re-renders the graph on every frame,
+	// so content swapped in by hand would not survive).
+	m := loadedFocused(stressGraph(t))
 
-	// Make the content taller than the viewport so there is room to scroll.
 	enableMotion(t) // after navigating: the section fade's tick is not pumped here
 	mod := m.(Model)
-	mod.graphVP.SetContent(strings.Repeat("relation line\n", 200))
 	target := mod.graphMaxOffset()
 	if target == 0 {
 		t.Fatal("expected a scrollable graph viewport")
@@ -1414,13 +1412,12 @@ func TestArrowsStayCursorMovementWhileEditing(t *testing.T) {
 // animated, so the change is only observable after pumping graph ticks
 // (see TestGraphSpringScrollSettles for the same pattern).
 func TestShiftArrowsPanModelGraph(t *testing.T) {
-	m := newTestModel()
-	m, _ = m.Update(key("3"))     // Model section (graph view)
-	m, _ = m.Update(key("enter")) // descend into the panel
+	// A tall real diagram: the pulse loop re-renders the graph on every frame,
+	// so content swapped in by hand would not survive.
+	m := loadedFocused(stressGraph(t))
 
 	enableMotion(t) // after navigating: the section fade's tick is not pumped here
 	mod := m.(Model)
-	mod.graphVP.SetContent(strings.Repeat("relation line\n", 200))
 	before := mod.graphVP.YOffset()
 
 	// Step the spring frames directly, as TestGraphSpringScrollSettles does:

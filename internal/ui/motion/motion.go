@@ -191,6 +191,9 @@ func (c *Clock) StartLoop(id string, period time.Duration) tea.Cmd {
 // else animates.
 func (c *Clock) StopLoop(id string) { delete(c.loops, id) }
 
+// Looping reports whether the loop is running (always false when disabled).
+func (c *Clock) Looping(id string) bool { return Enabled() && c.loops[id] != nil }
+
 // Phase is a running loop's position in [0,1), or 0 when disabled or stopped.
 func (c *Clock) Phase(id string) float64 {
 	l := c.loops[id]

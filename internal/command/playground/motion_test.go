@@ -296,7 +296,8 @@ func TestIdleTicksOnlyAmbient(t *testing.T) {
 	if m.(Model).clock.Animating() {
 		t.Fatal("tweens/springs never settled")
 	}
-	if len(frameMsgs(cmd)) == 0 {
+	frames := frameMsgs(cmd)
+	if len(frames) == 0 {
 		t.Fatal("ambient loop must keep the chain alive once settled")
 	}
 
@@ -320,5 +321,44 @@ func TestResizeMidGlideKeepsFrameSize(t *testing.T) {
 		if w := ansi.StringWidth(ln); w != 70 {
 			t.Fatalf("line %d width %d, want 70", i, w)
 		}
+	}
+}
+
+func TestPulseLoopOnlyOnModelSection(t *testing.T) {
+	enableMotion(t)
+	m := newTestModel()
+	if m.(Model).clock.Looping("pulse") {
+		t.Fatal("pulse loop running outside the Model section")
+	}
+	m, cmd := m.Update(key("3"))
+	mm := m.(Model)
+	if mm.section != secModel {
+		t.Fatalf("section = %v, want model", mm.section)
+	}
+	if !mm.clock.Looping("pulse") {
+		t.Fatal("pulse loop should run on the Model section")
+	}
+	if mm.clock.Linear("cards") >= 1 {
+		t.Fatal("cards should rise on entering the Model section")
+	}
+	frames := frameMsgs(cmd)
+	if len(frames) == 0 {
+		t.Fatal("entering the Model section must hand the clock tick to the runtime")
+	}
+	// A clock frame re-renders the diagram with the cards mid-rise.
+	m, _ = m.Update(frames[0])
+	m, _ = m.Update(key("enter")) // focus the pane so `v` reaches the graph
+	// The weighted view has no pulses.
+	m, _ = m.Update(key("v"))
+	if m.(Model).clock.Looping("pulse") {
+		t.Fatal("pulse loop must stop in the weighted view")
+	}
+	m, _ = m.Update(key("v"))
+	if !m.(Model).clock.Looping("pulse") {
+		t.Fatal("pulse loop should resume in the node-link view")
+	}
+	m, _ = m.Update(key("1"))
+	if m.(Model).clock.Looping("pulse") {
+		t.Fatal("pulse loop must stop on leaving the Model section")
 	}
 }

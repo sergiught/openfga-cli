@@ -3,6 +3,7 @@ package fga
 import (
 	"image/color"
 	"maps"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -31,6 +32,21 @@ type DiagramOptions struct {
 	// model reads as one card's neighbourhood. Cards stay where they would be
 	// with every edge drawn. Ignored when Selected is "".
 	FocusEdges bool
+	// Anim draws one frame of the model graph's motion; nil is the static
+	// diagram. It is render-time only: the cached layout and routing ignore it.
+	Anim *DiagramAnim
+}
+
+// maxPulseEdges is the most shown edges a pulse animation is drawn for; a
+// denser diagram stays still so the frame stays cheap and legible.
+const maxPulseEdges = 60
+
+// DiagramAnim is one frame of the diagram's motion.
+type DiagramAnim struct {
+	Reveal     float64             // edge brightness, 0 (background) to 1
+	CardReveal func(k int) float64 // eased progress of the k-th card in bounds order; nil = 1
+	Pulse      float64             // pulse position along every edge, in [0,1)
+	Pulses     bool                // draw travelling pulses
 }
 
 // ExpandAll returns an Expanded set naming every type of g.
@@ -82,6 +98,7 @@ type routedDiagram struct {
 	edges  *canvas
 	header string
 	bounds []CardBounds
+	paths  [][][2]int // each painted edge's cells, source gutter to arrow, in paint order
 }
 
 // RenderDiagramCached is RenderDiagramLayout reusing cache's layout when only
@@ -102,8 +119,38 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 	}
 
 	c := r.edges.clone()
+	anim := opts.Anim
+	if anim != nil {
+		if _, _, ok := style.GradientEnds(); ok && anim.Reveal < 1 {
+			fadeCanvas(c, anim.Reveal)
+		}
+		if anim.Pulses && len(r.shown) <= maxPulseEdges {
+			paintPulses(c, r.paths, anim.Pulse)
+		}
+	}
+	index := make(map[string]int, len(r.bounds))
+	for k, bd := range r.bounds {
+		index[bd.Type] = k
+	}
+	stops := map[int][]color.Color{}
 	for _, b := range r.boxes {
-		drawBox(c, b, b.typ == opts.Selected)
+		prog := 1.0
+		if anim != nil && anim.CardReveal != nil {
+			prog = anim.CardReveal(index[b.typ])
+		}
+		if prog < 0.15 {
+			continue
+		}
+		bb := b
+		if prog < 0.5 {
+			cp := *b
+			cp.y++
+			bb = &cp
+		}
+		drawBox(c, bb, b.typ == opts.Selected, stops)
+		if _, _, ok := style.GradientEnds(); ok && prog < 1 {
+			fadeRect(c, bb.x, bb.y, bb.w, bb.h, prog)
+		}
 	}
 	drawPorts(c, r.boxes, r.shown)
 	return r.header + "\n\n" + c.String(), slices.Clone(r.bounds)
@@ -151,7 +198,7 @@ func (g Graph) routeDiagram(opts DiagramOptions) *routedDiagram {
 
 	w, h := canvasBounds(boxes)
 	c := newCanvas(w, h)
-	routeEdges(c, boxes, shown)
+	paths := routeEdges(c, boxes, shown)
 
 	allExpanded := true
 	for _, t := range g.Types {
@@ -172,7 +219,7 @@ func (g Graph) routeDiagram(opts DiagramOptions) *routedDiagram {
 		}
 		return bounds[i].Y < bounds[j].Y
 	})
-	return &routedDiagram{boxes: boxes, shown: shown, edges: c, header: header, bounds: bounds}
+	return &routedDiagram{boxes: boxes, shown: shown, edges: c, header: header, bounds: bounds, paths: paths}
 }
 
 func (g Graph) diagramHeader(allExpanded bool, focus string) string {
@@ -586,7 +633,59 @@ func (c *canvas) String() string {
 
 // --- box drawing ---
 
-func drawBox(c *canvas, b *nodeBox, selected bool) {
+// fadeCanvas blends every colored cell toward the background by 1-k.
+func fadeCanvas(c *canvas, k float64) {
+	fadeRect(c, 0, 0, c.w, c.h, k)
+}
+
+// fadeRect blends the colors of the cells in the rectangle k of the way from
+// the background to themselves.
+func fadeRect(c *canvas, x0, y0, w, h int, k float64) {
+	for y := max(y0, 0); y < min(y0+h, c.h); y++ {
+		row := c.cells[y]
+		for x := max(x0, 0); x < min(x0+w, c.w); x++ {
+			if row[x].fg != nil {
+				row[x].fg = style.Blend(style.BgBase, row[x].fg, k)
+			}
+			if row[x].bg != nil {
+				row[x].bg = style.Blend(style.BgBase, row[x].bg, k)
+			}
+		}
+	}
+}
+
+// paintPulses lights a short comet on every edge path: a bright head and two
+// fading trailing cells, offset per edge so they do not move in lockstep. Only
+// colors change, never glyphs.
+func paintPulses(c *canvas, paths [][][2]int, phase float64) {
+	for j, path := range paths {
+		n := len(path)
+		if n == 0 {
+			continue
+		}
+		f := phase + 0.37*float64(j)
+		f -= math.Floor(f)
+		head := int(f * float64(n))
+		for t, k := range []float64{0, 0.6, 0.3} {
+			i := head - t
+			if i < 0 {
+				break
+			}
+			x, y := path[i][0], path[i][1]
+			if x < 0 || y < 0 || x >= c.w || y >= c.h {
+				continue
+			}
+			cell := &c.cells[y][x]
+			if t == 0 {
+				cell.fg, cell.bold = style.Secondary, true
+			} else if cell.fg != nil {
+				cell.fg = style.Blend(cell.fg, style.Secondary, k)
+			}
+		}
+	}
+}
+
+func drawBox(c *canvas, b *nodeBox, selected bool, stops map[int][]color.Color) {
 	bc := style.Subtle
 	if selected {
 		bc = style.Accent
@@ -605,11 +704,24 @@ func drawBox(c *canvas, b *nodeBox, selected bool) {
 	ty := top + 1
 	c.set(left, ty, scell{r: '│', fg: bc})
 	c.set(right, ty, scell{r: '│', fg: bc})
+	// The bar is a left-to-right brand gradient (flat Primary under mono).
+	n := right - left - 1
+	bar, ok := stops[n]
+	if !ok {
+		bar = style.GradientStops(n, 0)
+		stops[n] = bar
+	}
+	barAt := func(x int) color.Color {
+		if i := x - left - 1; i >= 0 && i < len(bar) {
+			return bar[i]
+		}
+		return style.Primary
+	}
 	for x := left + 1; x < right; x++ {
-		c.set(x, ty, scell{r: ' ', bg: style.Primary})
+		c.set(x, ty, scell{r: ' ', bg: barAt(x)})
 	}
 	for i := 0; i < b.innerW; i++ {
-		s := scell{r: ' ', fg: style.OnAccent, bg: style.Primary, bold: true}
+		s := scell{r: ' ', fg: style.OnAccent, bg: barAt(innerStart + i), bold: true}
 		if i < len(b.title) {
 			s.r = b.title[i].r
 		}
@@ -668,7 +780,10 @@ func drawPorts(c *canvas, boxes []*nodeBox, edges []DiagramEdge) {
 
 // --- edge routing (A* around the boxes) ---
 
-func routeEdges(c *canvas, boxes []*nodeBox, edges []DiagramEdge) {
+// routeEdges draws the edges onto c and returns each painted edge's path in
+// paint order; edges that cannot be routed are skipped and absent.
+func routeEdges(c *canvas, boxes []*nodeBox, edges []DiagramEdge) [][][2]int {
+	var paths [][][2]int
 	grid := newRouteGrid(c, boxes)
 	search := newAStarScratch(c.w * c.h)
 	byType := indexBoxes(boxes)
@@ -727,7 +842,9 @@ func routeEdges(c *canvas, boxes []*nodeBox, edges []DiagramEdge) {
 		}
 		path = append(path, [2]int{dst.x - 1, ty})
 		paintPath(c, path, grid.usedBy, ids[dst.typ], edgeColor(e.Kind))
+		paths = append(paths, path)
 	}
+	return paths
 }
 
 func sign(n int) int {

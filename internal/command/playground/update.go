@@ -25,6 +25,13 @@ import (
 // ghost preview after a section change.
 const sectionFade = 400 * time.Millisecond
 
+// cardsRise is the model graph's staggered card reveal; pulsePeriod is one
+// trip of an edge pulse.
+const (
+	cardsRise   = 400 * time.Millisecond
+	pulsePeriod = 2200 * time.Millisecond
+)
+
 // Durations of the dialog fade-in, toast slide-in and list selection trail.
 const (
 	dialogFade = 150 * time.Millisecond
@@ -67,10 +74,12 @@ type motionSnapshot struct {
 	section    section
 	dialogOpen bool
 	toasts     int
+	modelDSL   string
+	graphView  int
 }
 
 func (m Model) motionSnapshot() motionSnapshot {
-	return motionSnapshot{m.section, m.dialogOpen(), len(m.toasts.Levels())}
+	return motionSnapshot{m.section, m.dialogOpen(), len(m.toasts.Levels()), m.modelDSL, m.graphView}
 }
 
 // playTransitions starts the animations for whatever changed since before.
@@ -84,6 +93,17 @@ func (m Model) playTransitions(before motionSnapshot) tea.Cmd {
 		// gotoSection already plays the fade; this covers every other path.
 		if m.clock.Linear("section") >= 1 {
 			cmds = append(cmds, m.clock.Play("section", sectionFade))
+		}
+	}
+	if now.section == secModel && (before.section != secModel || before.modelDSL != now.modelDSL) {
+		cmds = append(cmds, m.clock.Play("cards", cardsRise))
+	}
+	// The pulse loop runs only while the node-link diagram is on screen.
+	if want := now.section == secModel && now.graphView == 0 && len(m.graph.Types) > 0; want != m.clock.Looping("pulse") {
+		if want {
+			cmds = append(cmds, m.clock.StartLoop("pulse", pulsePeriod))
+		} else {
+			m.clock.StopLoop("pulse")
 		}
 	}
 	if now.dialogOpen && !before.dialogOpen {
@@ -103,7 +123,14 @@ func (m Model) playTransitions(before motionSnapshot) tea.Cmd {
 
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	wasMoving := m.clock.Moving("graph")
+	wasAnimating := m.graphAnimating()
 	if handled, cmd := m.clock.Update(msg); handled {
+		// Re-render the diagram for this frame of the card rise / edge pulses;
+		// SetContent keeps the scroll offsets; the settling frame renders once
+		// more so the diagram lands on its static look.
+		if wasAnimating || m.graphAnimating() {
+			m.graphVP.SetContent(m.renderGraph())
+		}
 		// The clock's own frame: advance the animations. Only a moving graph
 		// spring writes the viewport (the settling frame still lands on the
 		// target); settled or ambient frames must not undo offsets that other
