@@ -11,6 +11,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -197,11 +198,12 @@ func TestStatusKeysAreWholeAtMinimumWidth(t *testing.T) {
 	}
 }
 
-// assertKeysWhole checks every hint the workspace offers is on screen, whole,
-// and that "? help" survived.
+// assertKeysWhole checks every hint the footer shows is on screen, whole, and
+// that "? help" survived. The footer shows at most three keycaps (the first
+// two and the last), so the rest are only in the help overlay.
 func assertKeysWhole(t *testing.T, label string, h *wsHarness) {
 	t.Helper()
-	keys := h.w.keys()
+	keys := shell.StatusHints(h.w.keys())
 	line := lastLine(h.w.View())
 	for _, k := range keys {
 		if !strings.Contains(line, k) {

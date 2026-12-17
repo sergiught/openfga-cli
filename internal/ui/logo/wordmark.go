@@ -135,7 +135,8 @@ func slimMark() string {
 }
 
 // Slim renders the one-line brand row exactly width cells wide: a drifting
-// gradient "◆ openfga" with version right-aligned and faint. The version is
+// "◆ openfga" (cyan to mint and back, per letter) with the version core
+// (vX.Y.Z, cut at the first "-" or "+") right-aligned and faint. The version is
 // truncated with an ellipsis to fit after a one-column gap and dropped when
 // fewer than four cells remain for it.
 func Slim(version string, width int, phase float64) string {
@@ -146,12 +147,22 @@ func Slim(version string, width int, phase float64) string {
 	if len(runes) > width {
 		runes = runes[:width]
 	}
-	stops := style.GradientStops(len(runes), phase)
+	c0, c1, ok := style.GradientEnds()
 	var b strings.Builder
 	for i, r := range runes {
-		b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(stops[i]).Render(string(r)))
+		fg := style.Primary
+		if ok {
+			// cyan -> mint -> cyan, drifting along the word
+			t := float64(i)/float64(max(len(runes)-1, 1)) + phase
+			t -= math.Floor(t)
+			fg = style.Blend(c0, c1, 1-math.Abs(2*t-1))
+		}
+		b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(fg).Render(string(r)))
 	}
 	used := len(runes)
+	if i := strings.IndexAny(version, "-+"); i > 0 {
+		version = version[:i] // drop pre-release and build metadata
+	}
 	if avail := width - used - 1; avail >= 4 && version != "" {
 		v := ansi.Truncate(version, avail, "…")
 		b.WriteString(strings.Repeat(" ", width-used-lipgloss.Width(v)))

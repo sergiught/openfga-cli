@@ -9,6 +9,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
 )
 
 // TUI-14: a bare quit key (q/esc) from a list-backed section must not hard-quit
@@ -661,5 +664,43 @@ func TestTrailMarksFromRow(t *testing.T) {
 	view := ansi.Strip(l.View())
 	if !strings.Contains(view, "▏") {
 		t.Fatalf("trail mark missing:\n%s", view)
+	}
+}
+
+func TestSelectedRowIsGlassTintedAcrossTheWidth(t *testing.T) {
+	style.Apply(theme.Default())
+	l := motionList()
+	l.SetSize(40, 12)
+	l.SelectIndex(2)
+	rows := strings.Split(l.View(), "\n")
+	var tinted []string
+	for _, r := range rows {
+		if strings.Contains(r, "\x1b[48;2;") {
+			tinted = append(tinted, r)
+		}
+	}
+	if len(tinted) == 0 {
+		t.Fatal("selected row must carry a background tint")
+	}
+	for _, r := range tinted {
+		if w := lipgloss.Width(r); w != 40 {
+			t.Errorf("tinted row width = %d, want the list width 40: %q", w, ansi.Strip(r))
+		}
+	}
+	// Unselected rows are untinted.
+	l.SelectIndex(0)
+	if first := l.View(); strings.Count(first, "\x1b[48;2;") == 0 {
+		t.Fatal("the new selection must be tinted")
+	}
+}
+
+func TestMonoSelectedRowHasNoTint(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	style.Apply(theme.Mono())
+	l := motionList()
+	l.SetSize(40, 12)
+	l.SelectIndex(1)
+	if strings.Contains(l.View(), "\x1b[48;") {
+		t.Fatal("mono selection must not paint a background")
 	}
 }

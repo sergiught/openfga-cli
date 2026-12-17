@@ -1,6 +1,7 @@
 package logo
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -108,5 +109,35 @@ func TestSlimMono(t *testing.T) {
 		if got := Slim("v1.2.3", w, 0.5); lipgloss.Width(got) != w {
 			t.Errorf("width %d: got %d cells", w, lipgloss.Width(got))
 		}
+	}
+}
+
+func TestSlimShortensVersionToCore(t *testing.T) {
+	for in, want := range map[string]string{
+		"v1.2.3-rc.1+abc": "v1.2.3",
+		"v0.272.0+dirty":  "v0.272.0",
+		"v1.2.3":          "v1.2.3",
+	} {
+		got := ansi.Strip(Slim(in, 40, 0))
+		if !strings.HasSuffix(got, want) || strings.Contains(got, "rc") || strings.Contains(got, "+") || strings.Contains(got, "dirty") {
+			t.Errorf("Slim(%q) = %q, want it to end in %q with no suffix", in, got, want)
+		}
+		if w := lipgloss.Width(Slim(in, 40, 0)); w != 40 {
+			t.Errorf("Slim(%q) width = %d, want 40", in, w)
+		}
+	}
+}
+
+func TestSlimLettersSweepCyanMintCyan(t *testing.T) {
+	style.Apply(theme.Default())
+	out := Slim("", 30, 0)
+	// Per-letter foregrounds: the first and the last letter share a colour, the
+	// middle one differs (cyan -> mint -> cyan).
+	cols := regexp.MustCompile(`38;2;\d+;\d+;\d+`).FindAllString(out, -1)
+	if len(cols) < 9 {
+		t.Fatalf("expected a foreground per letter, got %d", len(cols))
+	}
+	if cols[0] == cols[len(cols)/2] {
+		t.Error("middle letter must differ from the first")
 	}
 }

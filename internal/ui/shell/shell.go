@@ -501,15 +501,10 @@ func (s *Shell) renderSidebar(height int) string {
 	w := s.sidebarWidth()
 	inner := w - 2
 	var b strings.Builder
-	// Brand row: a slim drifting wordmark with the version, then a hairline
-	// rule that doubles as the sidebar's focus indicator (faint when the panel
-	// owns focus, Primary when the sidebar does).
-	rule := style.Faint
-	if s.focus == FocusSidebar {
-		rule = lipgloss.NewStyle().Foreground(style.Primary)
-	}
+	// Brand row: a slim drifting wordmark with the version, then a constant dim
+	// gradient hairline directly beneath it.
 	b.WriteString(logo.Slim(s.version, inner, s.drift) + "\n")
-	b.WriteString(rule.Render(strings.Repeat("─", inner)) + "\n\n")
+	b.WriteString(dimRule(inner) + "\n")
 	// The context lines carry the same 1-col horizontal padding that a keyless
 	// nav row opens with, so their icon (e.g. the connection dot) aligns with
 	// the tab icons in that case. A nav row with a Key prefix shifts its icon
@@ -522,7 +517,7 @@ func (s *Shell) renderSidebar(height int) string {
 	// sidebar is the first element in the frame, so this row is also the
 	// absolute screen row.
 	s.navTop = strings.Count(b.String(), "\n")
-	badgeW := 0
+	badgeW := 4 // fixed, so every badge ends in the same column on every screen
 	for _, n := range s.nav {
 		if n.Badge != "" {
 			badgeW = max(badgeW, lipgloss.Width(n.Badge)+1)
@@ -551,10 +546,8 @@ func (s *Shell) renderSidebar(height int) string {
 		content = strings.Join(lines[:height], "\n")
 	}
 
-	// Content stays fg-only: no Background() here. The sidebar is a flat
-	// column on the shared base background — structure comes from the hatch
-	// bands and typography, not a painted panel fill.
-	return padBlock(content, w, height)
+	// The sidebar sits on the darker panel surface (a no-op under mono).
+	return style.PaintBg(padBlock(content, w, height), style.BgPanel)
 }
 
 // pillRow is the nav row carrying the pill: the gliding row when a glide is
@@ -571,9 +564,9 @@ func (s *Shell) pillRow() int {
 	return -1
 }
 
-// renderNav renders one nav row exactly width cells wide: the label (a soft
-// gradient pill when active) followed by a faint right-aligned badge column
-// badgeW cells wide.
+// renderNav renders one nav row exactly width cells wide. The active row is a
+// soft gradient pill spanning the whole row with its badge muted inside it;
+// an inactive row is muted text with its badge in the same right-hand column.
 func (s *Shell) renderNav(n NavItem, pill bool, width, badgeW int) string {
 	label := strings.TrimSpace(n.Icon + " " + n.Label)
 	// The key prefix sits outside the pill/padding, immediately before it, and
@@ -585,20 +578,34 @@ func (s *Shell) renderNav(n NavItem, pill bool, width, badgeW int) string {
 	if n.Key != "" {
 		prefix = style.Faint.Render("[" + n.Key + "]")
 	}
-	labelW := max(width-badgeW-lipgloss.Width(prefix), 0)
-	var out string
+	rowW := max(width-lipgloss.Width(prefix), 0)
 	if pill {
-		out = prefix + style.SoftPill(label, labelW, s.drift)
-	} else {
-		text := ansi.Truncate(" "+label, labelW, "…")
-		text += strings.Repeat(" ", max(labelW-lipgloss.Width(text), 0))
-		out = prefix + lipgloss.NewStyle().Foreground(style.Muted).Render(text)
+		return prefix + style.SoftPillTrail(label, n.Badge, rowW, s.drift)
 	}
+	labelW := max(rowW-badgeW-1, 0)
+	text := ansi.Truncate(" "+label, labelW, "…")
+	text += strings.Repeat(" ", max(labelW-lipgloss.Width(text), 0))
+	out := prefix + lipgloss.NewStyle().Foreground(style.Muted).Render(text)
 	if badgeW > 0 {
 		badge := ansi.Truncate(n.Badge, badgeW-1, "")
-		out += strings.Repeat(" ", badgeW-lipgloss.Width(badge)) + style.Faint.Render(badge)
+		out += strings.Repeat(" ", badgeW-lipgloss.Width(badge)) + lipgloss.NewStyle().Foreground(style.Muted).Render(badge) + " "
 	}
 	return out
+}
+
+// dimRule is the sidebar header's hairline: a constant dim cyan-to-mint fade.
+func dimRule(w int) string {
+	c0, c1, ok := style.GradientEnds()
+	if !ok {
+		return style.Faint.Render(strings.Repeat("─", w))
+	}
+	a, z := style.Blend(style.BgPanel, c0, 0.4), style.Blend(style.BgPanel, c1, 0.1)
+	var b strings.Builder
+	for i := range w {
+		k := float64(i) / float64(max(w-1, 1))
+		b.WriteString(lipgloss.NewStyle().Foreground(style.Blend(a, z, k)).Render("─"))
+	}
+	return b.String()
 }
 
 func (s *Shell) renderMain(height int) string {
@@ -624,13 +631,66 @@ func (s *Shell) renderMain(height int) string {
 	if s.entranceGhost {
 		body = lipgloss.NewStyle().Foreground(style.Faintc).Render(ansi.Strip(body))
 	}
+	if style.Active.Name != "mono" {
+		header = glassHeader(s.mainTitle, innerW, s.focus == FocusPanel)
+	}
 	content := header + "\n\n" + body
 	// When the sidebar is hidden, prepend a compact tab strip so the section
 	// context (and the other sections) stay visible.
 	if s.Collapsed() {
 		content = s.navStrip(innerW) + "\n" + content
 	}
-	return padBlock(content, mainTotal, height)
+	block := padBlock(content, mainTotal, height)
+	if style.Active.Name == "mono" {
+		return block
+	}
+	block = style.PaintBg(block, style.BgBase)
+	if s.Collapsed() {
+		return block
+	}
+	// A 1-column glass edge down the left of the main pane (in place of its
+	// padding cell, so nothing shifts) separates it from the sidebar panel,
+	// fading from a bright cyan tint at the top to a slate hairline.
+	lines := strings.Split(block, "\n")
+	for i, ln := range lines {
+		k := 0.0
+		if len(lines) > 1 {
+			k = float64(i) / float64(len(lines)-1)
+		}
+		c := style.Blend(style.Blend(style.BgBase, style.Primary, 0.75), style.BgHighlight, k)
+		edge := lipgloss.NewStyle().Foreground(c).Background(style.BgBase).Render("▏")
+		lines[i] = edge + ansi.TruncateLeft(ln, 1, "")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// glassHeader is the main pane's section header: the title on a tinted strip
+// that runs the pane's width, over a gentle gradient rule that fades out. The
+// strip and title brighten while the panel owns focus.
+func glassHeader(title string, width int, focused bool) string {
+	tint := style.Blend(style.BgBase, style.Primary, 0.09)
+	tc := style.Muted
+	if focused {
+		tint = style.Blend(style.BgBase, style.Primary, 0.15)
+		tc = style.Primary
+	}
+	t := ansi.Truncate(" "+title+" ", width, "…")
+	out := lipgloss.NewStyle().Bold(true).Foreground(tc).Background(tint).Render(t)
+	rem := width - lipgloss.Width(t)
+	if rem <= 0 {
+		return out
+	}
+	c0, c1, _ := style.GradientEnds()
+	hi := style.Blend(style.BgBase, c0, 0.55)
+	lo := style.Blend(style.BgBase, c1, 0.4)
+	var b strings.Builder
+	b.WriteString(out)
+	for i := range rem {
+		k := float64(i) / float64(max(rem-1, 1))
+		fg := style.Blend(style.Blend(hi, lo, min(k*2, 1)), style.BgHighlight, max(k*2-1, 0))
+		b.WriteString(lipgloss.NewStyle().Foreground(fg).Background(tint).Render("─"))
+	}
+	return b.String()
 }
 
 // padBlock lays content out as a block w columns wide and at least h lines
@@ -701,6 +761,30 @@ func capChip(text string, fg, bg color.Color) string {
 	return capSt.Render(ic.CapL) + chip + capSt.Render(ic.CapR)
 }
 
+// maxStatusHints caps the footer's keycaps so the bar stays calm.
+const maxStatusHints = 3
+
+// StatusHints is the subset of keys the footer actually shows: the first two
+// and the last (conventionally "? help"). Mouse hit-testing and the footer
+// both use it, so a clickable keycap is always a visible one.
+func StatusHints(keys []string) []string {
+	if len(keys) <= maxStatusHints {
+		return keys
+	}
+	return []string{keys[0], keys[1], keys[len(keys)-1]}
+}
+
+// keycapChip is style.Keycap with the same rounded caps the segments wear.
+func keycapChip(k string) string {
+	ic := icons.I()
+	kc := style.Keycap(k)
+	if ic.CapL == "" {
+		return kc
+	}
+	capSt := lipgloss.NewStyle().Foreground(style.BgRaised)
+	return capSt.Render(ic.CapL) + kc + capSt.Render(ic.CapR)
+}
+
 // profileChip is the profile segment: a drifting gradient pill capped with
 // the gradient's end colours, or today's plain chip under mono.
 func (s *Shell) profileChip() string {
@@ -723,25 +807,23 @@ func (s *Shell) renderStatus() string {
 		segs = append(segs, s.profileChip())
 	}
 	if s.status.Mode != "" {
-		segs = append(segs, capChip(s.status.Mode, style.OnAccent, style.Violet))
+		segs = append(segs, capChip(s.status.Mode, style.Fg, style.BgRaised))
 	}
 	if s.status.Store != "" {
-		segs = append(segs, capChip(s.status.Store, style.Fg, style.BgHighlight))
+		segs = append(segs, capChip(s.status.Store, style.Fg, style.BgRaised))
 	}
 	if s.status.Model != "" {
-		segs = append(segs, capChip(s.status.Model, style.Muted, style.BgHighlight))
+		segs = append(segs, capChip(s.status.Model, style.Muted, style.BgRaised))
 	}
 	left := strings.Join(segs, " ")
 	txt := s.status.Left
 	if s.status.Spinner != "" {
 		txt = s.status.Spinner + " " + txt
 	}
-	if txt != "" {
-		left += " " + lipgloss.NewStyle().Foreground(style.Faintc).Render(txt)
-	}
+	hints := StatusHints(s.status.Keys)
 	var keys []string
-	for _, k := range s.status.Keys {
-		keys = append(keys, style.Keycap(k))
+	for _, k := range hints {
+		keys = append(keys, keycapChip(k))
 	}
 	right := strings.Join(keys, " ")
 	rw := lipgloss.Width(right)
@@ -751,21 +833,32 @@ func (s *Shell) renderStatus() string {
 	s.statusRow = s.bodyHeight()
 	s.keySpans = s.keySpans[:0]
 	kx := s.width - rw
-	for i, k := range s.status.Keys {
+	for i, k := range hints {
 		w := lipgloss.Width(keys[i])
 		s.keySpans = append(s.keySpans, keySpan{start: kx, end: kx + w, hint: k})
 		kx += w + 1 // + separator space
 	}
 	// Truncate the (possibly long) status text so the bar fits one line and never
-	// wraps; keep the right-side key hints visible.
-	maxLeft := s.width - rw - 1
-	if maxLeft < 0 {
-		maxLeft = 0
+	// wraps; keep the right-side key hints and the profile/mode/store pills
+	// whole, so only the free text gives way.
+	maxLeft := max(s.width-rw-1, 0)
+	if txt != "" {
+		room := maxLeft - lipgloss.Width(left) - 1
+		if left == "" {
+			room = maxLeft
+		}
+		if room > 0 {
+			sep := ""
+			if left != "" {
+				sep = " "
+			}
+			left += sep + lipgloss.NewStyle().Foreground(style.Faintc).Render(ansi.Truncate(txt, room, "…"))
+		}
 	}
 	left = ansi.Truncate(left, maxLeft, "…")
 	gap := s.width - lipgloss.Width(left) - rw
 	if gap < 1 {
 		gap = 1
 	}
-	return ansi.Truncate(left+strings.Repeat(" ", gap)+right, s.width, "")
+	return style.PaintBg(ansi.Truncate(left+strings.Repeat(" ", gap)+right, s.width, ""), style.BgPanel)
 }

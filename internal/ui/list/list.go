@@ -90,7 +90,19 @@ func (d *motionDelegate) Update(msg tea.Msg, m *list.Model) tea.Cmd {
 	return d.l.delegate.Update(msg, m)
 }
 
+// Render draws one row. The selected row is laid on a glass tint across the
+// full list width; every other row goes through motion untouched.
 func (d *motionDelegate) Render(w io.Writer, m list.Model, index int, item list.Item) {
+	if index != m.Index() || style.Active.Name == "mono" {
+		d.render(w, m, index, item)
+		return
+	}
+	var buf bytes.Buffer
+	d.render(&buf, m, index, item)
+	_, _ = io.WriteString(w, style.GlassRows(buf.String(), m.Width()))
+}
+
+func (d *motionDelegate) render(w io.Writer, m list.Model, index int, item list.Item) {
 	l := d.l
 	if l.trail >= 1 || l.trailFrom < 0 {
 		l.delegate.Render(w, m, index, item)
