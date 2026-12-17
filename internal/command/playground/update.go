@@ -2,7 +2,7 @@ package playground
 
 import (
 	"fmt"
-	"os"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -20,54 +20,13 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
 
-// reducedMotion reports whether ambient animation (the gradient drift) should be
-// suppressed: an explicit opt-out, or an environment that makes constant
-// repaints costly or ugly (dumb terminal, NO_COLOR). This lets users on SSH or
-// battery stop the perpetual repaint the drift would otherwise cause.
-func reducedMotion() bool {
-	// Accept both the canonical OPENFGA_-prefixed name and the legacy OFGA_ one
-	// (kept for compatibility) so the opt-out matches every other env var.
-	return os.Getenv("OPENFGA_REDUCED_MOTION") != "" ||
-		os.Getenv("OFGA_REDUCED_MOTION") != "" ||
-		os.Getenv("NO_COLOR") != "" ||
-		os.Getenv("TERM") == "dumb"
-}
+// sectionFade is how long the incoming section takes to materialize from its
+// ghost preview after a section change.
+const sectionFade = 400 * time.Millisecond
 
 type pendingAction struct{ runAssertions bool }
 
 var pending pendingAction
-
-// entranceTickMsg drives the launch animation: the sidebar springs in from
-// the left while the main pane materializes. Stops when settled.
-type entranceTickMsg struct{}
-
-func entranceTick() tea.Cmd {
-	return tea.Tick(time.Millisecond*33, func(time.Time) tea.Msg {
-		return entranceTickMsg{}
-	})
-}
-
-// driftTickMsg advances the ambient gradient drift on the wordmark and the
-// active nav pill. It re-arms continuously (the drift is ambience by design) on
-// capable, motion-friendly terminals; it never starts on the mono rung and
-// stops when reducedMotion() is set, so SSH/battery users can opt out.
-type driftTickMsg struct{}
-
-func driftTick() tea.Cmd {
-	return tea.Tick(time.Millisecond*200, func(time.Time) tea.Msg {
-		return driftTickMsg{}
-	})
-}
-
-// fadeMsg fires after a section change to materialize the incoming frame from
-// its ghost preview. Does not re-arm — fires exactly once per section switch.
-type fadeMsg struct{}
-
-func fadeTick() tea.Cmd {
-	return tea.Tick(70*time.Millisecond, func(time.Time) tea.Msg {
-		return fadeMsg{}
-	})
-}
 
 // flashMsg ends the one-frame verdict-color flash on the Result
 // section-header rule. Does not re-arm — fires exactly once per badge result.
@@ -83,6 +42,12 @@ func flashTick() tea.Cmd {
 // model first (so its expiry timer advances regardless of which branch below
 // handles the message), then dispatches as before.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if handled, cmd := m.clock.Update(msg); handled {
+		// The clock's own frame: advance the animations and apply the graph
+		// spring's position to the viewport.
+		m.graphVP.SetYOffset(int(math.Round(m.clock.Value("graph"))))
+		return m, cmd
+	}
 	toastCmd := m.toasts.Update(msg)
 	wasLoading := m.loading
 	nm, cmd := m.dispatch(msg)
@@ -110,8 +75,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// kill it before the first renderable frame. Only a genuine
 		// mid-flight resize (m.ready already true) snaps it.
 		if m.ready {
-			m.entering = false
-			m.entranceFrac = 0
+			m.clock.Jump("entrance", 0)
 		}
 		m.width, m.height = msg.Width, msg.Height
 		m.resize()
@@ -721,35 +685,6 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 
-	case graphTickMsg:
-		return m.advanceGraphScroll()
-
-	case entranceTickMsg:
-		if !m.entering {
-			return m, nil
-		}
-		m.entranceFrac, m.entranceVel = m.entranceSpring.Update(m.entranceFrac, m.entranceVel, 0)
-		if m.entranceFrac < 0.01 {
-			m.entranceFrac = 0
-			m.entering = false
-			return m, nil
-		}
-		return m, entranceTick()
-
-	case driftTickMsg:
-		m.drift += 0.02
-		if m.drift >= 1 {
-			m.drift -= 1
-		}
-		if reducedMotion() {
-			return m, nil
-		}
-		return m, driftTick()
-
-	case fadeMsg:
-		m.fading = false
-		return m, nil
-
 	case flashMsg:
 		m.flash = false
 		return m, nil
@@ -1140,9 +1075,9 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 		return m.gotoSection(section(key[0] - '1'))
 	case "enter":
 		m.focus = shell.FocusPanel
-		m.fading = true
+		fade := m.clock.Play("section", sectionFade)
 		nm, cmd := m.onEnterSection()
-		return nm, tea.Batch(cmd, fadeTick())
+		return nm, tea.Batch(cmd, fade)
 	case "n", "a", "e", "d", "f":
 		// Empty-state call-to-action keys ("press n to create one") are panel
 		// actions. Descend into the panel and replay the key so a new user's very
@@ -1181,9 +1116,9 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 		m.stopOptimizer()
 	}
 	m.section = to
-	m.fading = true
+	fade := m.clock.Play("section", sectionFade)
 	nm, cmd := m.onEnterSection()
-	return nm, tea.Batch(cmd, fadeTick())
+	return nm, tea.Batch(cmd, fade)
 }
 
 // handleModelPicker handles keys while the Model section's model-switcher

@@ -444,8 +444,11 @@ func TestOptimizer_GatedRowShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := review(t, string(b))
+	// Wide enough that the card text stays on one row: the settled frame has
+	// the sidebar beside it, which would otherwise interleave with wrapped rows.
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 220, Height: 40})
 	out := view(m)
-	// The card is narrow and hard-wraps, so compare without whitespace.
+	// The card hard-wraps, so compare without whitespace.
 	flat := strings.Join(strings.Fields(out), "")
 	for _, want := range []string{"doc#viewer S4 (not applied)", "changes whether OpenFGA can build the weighted graph"} {
 		if !strings.Contains(flat, strings.Join(strings.Fields(want), "")) {

@@ -3,7 +3,6 @@ package playground
 import (
 	"math"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -12,22 +11,11 @@ import (
 )
 
 const (
-	// graphFPS is the animation refresh rate for spring-based graph scrolling.
-	graphFPS = 60
 	// graphLineStep is how many lines a single arrow keypress targets.
 	graphLineStep = 3
 	// graphColStep is how many columns a single left/right keypress pans.
 	graphColStep = 6
 )
-
-// graphTickMsg drives the graph scroll animation, one frame at a time.
-type graphTickMsg time.Time
-
-func graphTick() tea.Cmd {
-	return tea.Tick(time.Second/time.Duration(graphFPS), func(t time.Time) tea.Msg {
-		return graphTickMsg(t)
-	})
-}
 
 // graphOpts is the diagram state handed to the renderer.
 func (m *Model) graphOpts() fga.DiagramOptions {
@@ -263,17 +251,15 @@ func (m *Model) toggleGraphAll() {
 // snapGraphTo jumps the vertical scroll to line y with no animation.
 func (m *Model) snapGraphTo(y int) {
 	y = min(max(0, y), m.graphMaxOffset())
-	m.graphPos, m.graphVel, m.graphTarget = float64(y), 0, float64(y)
-	m.graphAnimating = false
+	m.clock.Jump("graph", float64(y))
+	m.graphTarget = float64(y)
 	m.graphVP.SetYOffset(y)
 }
 
 // resetGraphScroll snaps the graph viewport back to the top-left with no motion.
 func (m *Model) resetGraphScroll() {
-	m.graphPos = 0
-	m.graphVel = 0
+	m.clock.Jump("graph", 0)
 	m.graphTarget = 0
-	m.graphAnimating = false
 	m.graphVP.SetYOffset(0)
 	m.graphVP.SetXOffset(0)
 }
@@ -313,34 +299,9 @@ func (m Model) scrollGraphTo(target float64) (tea.Model, tea.Cmd) {
 		target = maxOff
 	}
 	m.graphTarget = target
-	if m.graphAnimating {
-		// The running tick loop will ease toward the new target.
-		return m, nil
-	}
-	m.graphAnimating = true
-	return m, graphTick()
-}
-
-// advanceGraphScroll steps the spring one frame toward the target and schedules
-// the next frame until the motion settles.
-func (m Model) advanceGraphScroll() (tea.Model, tea.Cmd) {
-	if !m.graphAnimating {
-		return m, nil
-	}
-	m.graphPos, m.graphVel = m.graphSpring.Update(m.graphPos, m.graphVel, m.graphTarget)
-
-	// Settle once we're within half a line of the target and nearly stopped,
-	// so we don't tick forever on sub-pixel residue.
-	if math.Abs(m.graphTarget-m.graphPos) < 0.5 && math.Abs(m.graphVel) < 0.5 {
-		m.graphPos = m.graphTarget
-		m.graphVel = 0
-		m.graphAnimating = false
-	}
-
-	m.graphVP.SetYOffset(int(math.Round(m.graphPos)))
-
-	if m.graphAnimating {
-		return m, graphTick()
-	}
-	return m, nil
+	// Repeated calls just retarget the in-flight spring; with motion off the
+	// spring jumps, so apply it to the viewport now.
+	cmd := m.clock.SetTarget("graph", target)
+	m.graphVP.SetYOffset(int(math.Round(m.clock.Value("graph"))))
+	return m, cmd
 }

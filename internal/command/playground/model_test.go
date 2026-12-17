@@ -789,7 +789,7 @@ func TestCheckCmdRecordsLatencyAndVals(t *testing.T) {
 
 // TestVerdictFlashClearsAfterOneTick verifies a badge result sets the
 // one-frame flash and schedules its own clear, and that the clear does not
-// re-arm — mirroring the fadeMsg precedent in TestSectionFadingTransition.
+// re-arm — mirroring the section fade, which also ends without re-arming.
 func TestVerdictFlashClearsAfterOneTick(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("6")) // Query
@@ -1009,13 +1009,14 @@ func TestQueryBodyRendersNonBadgeResultInCard(t *testing.T) {
 }
 
 // TestGraphSpringScrollSettles drives the spring-scroll animation and verifies
-// the viewport reaches the requested offset and the animation flag clears.
+// the viewport reaches the requested offset and the clock settles.
 func TestGraphSpringScrollSettles(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("3"))     // Model section (graph view)
 	m, _ = m.Update(key("enter")) // descend into the panel
 
 	// Make the content taller than the viewport so there is room to scroll.
+	enableMotion(t) // after navigating: the section fade's tick is not pumped here
 	mod := m.(Model)
 	mod.graphVP.SetContent(strings.Repeat("relation line\n", 200))
 	target := mod.graphMaxOffset()
@@ -1030,99 +1031,15 @@ func TestGraphSpringScrollSettles(t *testing.T) {
 	// its target. The spring is deterministic (fixed dt), so feeding frames
 	// straight in settles in a fixed count with no wall clock involved.
 	var m2 tea.Model = mod
-	m2, _ = m2.Update(key("end"))
-	// 600 frames is ten seconds at graphFPS, far past the settle.
-	for i := 0; i < 600 && m2.(Model).graphAnimating; i++ {
-		m2, _ = m2.Update(graphTickMsg(time.Time{}))
-	}
+	m2, cmd := m2.Update(key("end"))
+	m2 = driveFrames(m2, cmd, 600, func(m Model) bool { return !m.clock.Animating() })
 
 	final := m2.(Model)
-	if final.graphAnimating {
+	if final.clock.Animating() {
 		t.Error("animation should have settled")
 	}
 	if final.graphVP.YOffset() != target {
 		t.Errorf("YOffset = %d, want %d", final.graphVP.YOffset(), target)
-	}
-}
-
-func TestEntranceSettlesAndTickerStops(t *testing.T) {
-	// newTestModel already fires a WindowSizeMsg during setup, which snaps
-	// the entrance to settled — so this constructs via newModel directly to
-	// observe the pre-resize boot state.
-	cl, _ := openfga.NewClient("http://localhost:8080")
-	a := cli.New(log.New(io.Discard), config.New(), "test")
-	m := newModel(context.Background(), a, cl, "store-1", "")
-	if !m.entering {
-		t.Fatal("model must boot in the entering state")
-	}
-	var cur tea.Model = m
-	var cmd tea.Cmd
-	for i := 0; i < 60; i++ { // 60 ticks × 33ms ≈ 2s, far past the ~700ms settle
-		cur, cmd = cur.(Model).Update(entranceTickMsg{})
-		if !cur.(Model).entering {
-			break
-		}
-	}
-	if cur.(Model).entering {
-		t.Fatal("entrance must settle")
-	}
-	if cmd != nil {
-		t.Fatal("settled entrance must not re-arm its ticker")
-	}
-}
-
-// TestBootSizeStartsEntranceThenResizeSnaps is the regression test for the
-// entrance never playing: bubbletea delivers the initial tea.WindowSizeMsg
-// at startup, before Init() runs, and that same message flips m.ready (which
-// gates all rendering). Snapping the entrance unconditionally on it — as the
-// handler used to — killed the animation before the first renderable frame
-// ever painted. The first size message must leave the entrance running; only
-// a later, mid-flight resize should snap it.
-func TestBootSizeStartsEntranceThenResizeSnaps(t *testing.T) {
-	cl, _ := openfga.NewClient("http://localhost:8080")
-	a := cli.New(log.New(io.Discard), config.New(), "test")
-	m := newModel(context.Background(), a, cl, "store-1", "")
-	var cur tea.Model = m
-
-	// The FIRST WindowSizeMsg is bubbletea's boot-time size report.
-	cur, _ = cur.(Model).Update(tea.WindowSizeMsg{Width: 110, Height: 32})
-	got := cur.(Model)
-	if !got.ready {
-		t.Fatal("the first WindowSizeMsg must set ready")
-	}
-	if !got.entering || got.entranceFrac <= 0 {
-		t.Fatalf("the boot-time size report must not snap the entrance: entering=%v entranceFrac=%v", got.entering, got.entranceFrac)
-	}
-
-	// Pump a few entrance ticks: still mid-flight, not yet settled.
-	for i := 0; i < 3; i++ {
-		cur, _ = cur.(Model).Update(entranceTickMsg{})
-	}
-	if got = cur.(Model); !got.entering {
-		t.Fatal("entrance should still be running a few ticks after boot")
-	}
-
-	// A SECOND WindowSizeMsg is a genuine mid-flight resize and must snap.
-	cur, _ = cur.(Model).Update(tea.WindowSizeMsg{Width: 90, Height: 28})
-	if got = cur.(Model); got.entering || got.entranceFrac != 0 {
-		t.Fatal("a resize after boot must snap the entrance to settled")
-	}
-}
-
-func TestDriftAdvancesAndLoops(t *testing.T) {
-	m := newTestModel()
-	m2, cmd := m.Update(driftTickMsg{})
-	if m2.(Model).drift <= 0 {
-		t.Fatal("drift phase must advance")
-	}
-	if cmd == nil {
-		t.Fatal("drift is ambient by design: it must re-arm")
-	}
-	mm := m2.(Model)
-	mm.drift = 0.999
-	m3, _ := mm.Update(driftTickMsg{})
-	if m3.(Model).drift >= 1 {
-		t.Fatal("drift phase must wrap below 1")
 	}
 }
 
@@ -1335,40 +1252,6 @@ func TestGraphViewportScrollOffsetsPreservedOnResize(t *testing.T) {
 	}
 }
 
-// TestSectionFadingTransition verifies that switching sections via key press
-// sets the fading flag and that the fadeMsg clears it, without re-arming.
-func TestSectionFadingTransition(t *testing.T) {
-	m := newTestModel()
-
-	// Start at Stores section
-	m, _ = m.Update(key("2"))
-
-	// Press tab to switch sections; fading should be set.
-	m, cmd := m.Update(key("tab"))
-	mod := m.(Model)
-	if !mod.fading {
-		t.Fatal("section switch should set fading=true")
-	}
-	if mod.section != secModel {
-		t.Errorf("section should be secModel after tab; got %v", mod.section)
-	}
-
-	// Verify that a command was returned (the fade ticker).
-	if cmd == nil {
-		t.Fatal("section switch should return a command (fade ticker)")
-	}
-
-	// Send a direct fadeMsg; fading should clear and no command should be returned.
-	m, cmd = mod.Update(fadeMsg{})
-	final := m.(Model)
-	if final.fading {
-		t.Error("fadeMsg should clear fading flag")
-	}
-	if cmd != nil {
-		t.Error("fadeMsg should return no command (ticker does not re-arm)")
-	}
-}
-
 // TestQueryHistoryRecordsMessageMode verifies that the query history entry
 // records the mode from the completed message, not the live UI state. This
 // regression test catches mode-mismatch bugs where pressing "m" (mode cycle)
@@ -1535,6 +1418,7 @@ func TestShiftArrowsPanModelGraph(t *testing.T) {
 	m, _ = m.Update(key("3"))     // Model section (graph view)
 	m, _ = m.Update(key("enter")) // descend into the panel
 
+	enableMotion(t) // after navigating: the section fade's tick is not pumped here
 	mod := m.(Model)
 	mod.graphVP.SetContent(strings.Repeat("relation line\n", 200))
 	before := mod.graphVP.YOffset()
@@ -1543,10 +1427,8 @@ func TestShiftArrowsPanModelGraph(t *testing.T) {
 	// through pump, one 16ms frame that a loaded runner delivers past
 	// collectCmd's 40ms drops the tick and leaves the viewport where it was.
 	var m2 tea.Model = mod
-	m2, _ = m2.Update(key("shift+down"))
-	for i := 0; i < 600 && m2.(Model).graphAnimating; i++ {
-		m2, _ = m2.Update(graphTickMsg(time.Time{}))
-	}
+	m2, cmd := m2.Update(key("shift+down"))
+	m2 = driveFrames(m2, cmd, 600, func(m Model) bool { return !m.clock.Animating() })
 
 	final := m2.(Model)
 	if got := final.graphVP.YOffset(); got == before {

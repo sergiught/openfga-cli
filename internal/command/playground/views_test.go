@@ -11,6 +11,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/dsl"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
@@ -99,6 +100,7 @@ func TestResizeReflowsEditorScrollAfterShrink(t *testing.T) {
 	m.historyList = uilist.New()
 	m.editorOpen = true
 	m.ready = true
+	m.clock = motion.NewClock()
 
 	// A generous size first: the editor is tall enough that the whole buffer
 	// fits, so editorTop stays 0.

@@ -82,8 +82,9 @@ func (m Model) viewString() string {
 		m.sh.SetDialog("", "")
 	}
 	m.sh.SetToast(m.toasts.View())
-	m.sh.SetEntrance(m.entranceFrac, m.entering && m.entranceFrac > 0.55)
-	m.sh.SetDrift(m.drift)
+	entrance := m.clock.Value("entrance")
+	m.sh.SetEntrance(entrance, entrance > 0.55)
+	m.sh.SetDrift(m.clock.Phase("drift"))
 	m.sh.SetFocus(m.focus)
 	return m.sh.View()
 }
@@ -437,7 +438,7 @@ func (m Model) sectionBody() string {
 	case secTestResults:
 		body = m.testResultsBody()
 	}
-	if m.fading {
+	if m.clock.Progress("section") < 0.35 {
 		return style.Faint.Render(ansi.Strip(body))
 	}
 	return body

@@ -7,12 +7,12 @@ import (
 	"net"
 	"regexp"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
-	"github.com/charmbracelet/harmonica"
 
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/apilog"
@@ -26,6 +26,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/field"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
@@ -145,18 +146,11 @@ type Model struct {
 	width, height int
 	ready         bool
 
-	// launch entrance: entranceFrac springs 1→0 (driven by entranceSpring)
-	// while entering is true; the shell uses it to slide the sidebar in and
-	// ghost the main pane. drift is the ambient gradient phase (0→1, wraps)
-	// that animates the wordmark and active nav pill continuously, on its
-	// own perpetual ticker, independent of the entrance.
-	entering       bool
-	entranceFrac   float64
-	entranceVel    float64
-	entranceSpring harmonica.Spring
-	drift          float64
-
-	fading bool // true while rendering incoming section as a ghost frame
+	// clock drives every animation: the launch entrance ("entrance" spring
+	// 1→0, which slides the sidebar in and ghosts the main pane), the ambient
+	// gradient drift ("drift" loop), the section-change fade ("section" tween)
+	// and the graph scroll ("graph" spring). A pointer, so Model copies share it.
+	clock *motion.Clock
 
 	storeID       string
 	storeName     string
@@ -328,13 +322,9 @@ type Model struct {
 	// start with it on, `a` toggles it.
 	graphFocusEdges bool
 
-	// graph viewport spring scrolling: graphPos is the animated (fractional)
-	// scroll offset that eases toward graphTarget via graphSpring.
-	graphSpring    harmonica.Spring
-	graphPos       float64
-	graphVel       float64
-	graphTarget    float64
-	graphAnimating bool
+	// graph viewport spring scrolling: the clock's "graph" spring holds the
+	// animated (fractional) scroll offset and eases toward graphTarget.
+	graphTarget float64
 
 	changesCapped bool // more changes exist than are shown (hit the display cap)
 	changesTotal  int  // the feed's true size as of the last load, for an honest capped status
@@ -471,17 +461,15 @@ type workbench struct {
 func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, modelID string) Model {
 	sp := spinner.New(spinner.WithSpinner(spinner.Dot), spinner.WithStyle(lipgloss.NewStyle().Foreground(style.Primary)))
 
+	clock := motion.NewClock()
 	// A lightly-damped spring gives scrolling momentum without overshoot.
-	graphSpring := harmonica.NewSpring(harmonica.FPS(graphFPS), 8.0, 1.0)
-	entranceSpring := harmonica.NewSpring(harmonica.FPS(30), 7.0, 0.9)
-
-	// The mono theme boots settled — no motion to speak of, so the entrance
-	// animation is skipped entirely. Reduced motion (an explicit opt-out, or an
-	// environment where constant repaints are costly/ugly) skips it too — the
-	// same intent that already suppresses the ambient gradient drift.
-	entering, entranceFrac := true, 1.0
-	if style.Active.Name == "mono" || reducedMotion() {
-		entering, entranceFrac = false, 0
+	clock.DefineSpring("graph", 8.0, 1.0, 0.5)
+	clock.DefineSpring("entrance", 7.0, 0.9, 0.01)
+	// The entrance starts off-screen. When motion is off (mono theme, reduced
+	// motion, or a test) the clock reports the settled end state instead, so
+	// the frame boots settled with nothing to animate.
+	if motion.Enabled() {
+		clock.Jump("entrance", 1)
 	}
 
 	profile := cli.Config.Active
@@ -492,25 +480,22 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 	}
 
 	m := Model{
-		cli:            cli,
-		client:         cl,
-		ctx:            ctx,
-		spinner:        sp,
-		sh:             shell.New(),
-		entering:       entering,
-		entranceFrac:   entranceFrac,
-		entranceSpring: entranceSpring,
-		section:        secProfiles,
-		apiLogPretty:   true,
-		version:        cli.Version,
-		storeID:        storeID,
-		modelID:        modelID,
-		profile:        profile,
-		apiURL:         apiURL,
-		graphSpring:    graphSpring,
-		graphCache:     &fga.DiagramCache{},
-		loading:        true,
-		pendingLoads:   initialPendingLoads(storeID),
+		cli:          cli,
+		client:       cl,
+		ctx:          ctx,
+		spinner:      sp,
+		sh:           shell.New(),
+		clock:        clock,
+		section:      secProfiles,
+		apiLogPretty: true,
+		version:      cli.Version,
+		storeID:      storeID,
+		modelID:      modelID,
+		profile:      profile,
+		apiURL:       apiURL,
+		graphCache:   &fga.DiagramCache{},
+		loading:      true,
+		pendingLoads: initialPendingLoads(storeID),
 		// Generations start at 1, not 0: 0 is reserved as the "untagged"
 		// sentinel (see staleGen) so messages built by tests/code that don't
 		// set a generation are never mistaken for stale. Starting real
@@ -603,12 +588,12 @@ func (m Model) Init() tea.Cmd {
 			return bootNoticeMsg{text: "glyphs: nerdfont (detected) — press ctrl+g if they show as boxes"}
 		})
 	}
-	if m.entering {
-		cmds = append(cmds, entranceTick())
+	// The clock runs a single tick chain: only the first of these returns a
+	// command; the rest ride the chain it started.
+	if m.clock.Value("entrance") > 0 {
+		cmds = append(cmds, m.clock.SetTarget("entrance", 0))
 	}
-	if style.Active.Name != "mono" && !reducedMotion() {
-		cmds = append(cmds, driftTick())
-	}
+	cmds = append(cmds, m.clock.StartLoop("drift", 10*time.Second))
 	if m.storeID != "" {
 		cmds = append(cmds,
 			m.startModelCmd(),
@@ -649,6 +634,7 @@ func isPermissionErr(err error) bool {
 
 // Run launches the playground.
 func Run(ctx context.Context, cli *cli.CLI) error {
+	motion.Auto(style.Active.Name)
 	r, err := cli.Resolve()
 	if err != nil {
 		return err
@@ -745,6 +731,7 @@ type SeedOptions struct {
 // presses ctrl+g: that sets a global display preference rather than persisting
 // anything about the ephemeral store/model this run was seeded with.
 func RunSeeded(ctx context.Context, cli *cli.CLI, o SeedOptions) error {
+	motion.Auto(style.Active.Name)
 	m := newSeededModel(ctx, cli, o)
 	return launch(ctx, cli, m, apilog.NewRecorder(apiLogHistory))
 }
@@ -814,6 +801,7 @@ type SandboxOptions struct {
 // presented under the synthetic `playground` profile. Nothing about it is ever
 // written to config.toml.
 func RunSandbox(ctx context.Context, cli *cli.CLI, o SandboxOptions) error {
+	motion.Auto(style.Active.Name)
 	rec := apilog.NewRecorder(apiLogHistory)
 	cl, err := newSandboxClient(cli, o.Endpoint, rec)
 	if err != nil {

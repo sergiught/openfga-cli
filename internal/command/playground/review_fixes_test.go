@@ -11,6 +11,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
@@ -125,7 +126,7 @@ func TestPersistStoreWithoutOverride(t *testing.T) {
 	}
 }
 
-// CFG-19: reducedMotion honors both the canonical OPENFGA_ and legacy OFGA_ env
+// CFG-19: motion.Reduced honors both the canonical OPENFGA_ and legacy OFGA_ env
 // var names.
 func TestReducedMotionEnvVars(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
@@ -133,18 +134,18 @@ func TestReducedMotionEnvVars(t *testing.T) {
 
 	t.Setenv("OFGA_REDUCED_MOTION", "")
 	t.Setenv("OPENFGA_REDUCED_MOTION", "")
-	if reducedMotion() {
-		t.Fatal("reducedMotion should be false with neither env var set")
+	if motion.Reduced() {
+		t.Fatal("motion.Reduced should be false with neither env var set")
 	}
 
 	t.Setenv("OPENFGA_REDUCED_MOTION", "1")
-	if !reducedMotion() {
+	if !motion.Reduced() {
 		t.Fatal("OPENFGA_REDUCED_MOTION should enable reduced motion")
 	}
 
 	t.Setenv("OPENFGA_REDUCED_MOTION", "")
 	t.Setenv("OFGA_REDUCED_MOTION", "1")
-	if !reducedMotion() {
+	if !motion.Reduced() {
 		t.Fatal("legacy OFGA_REDUCED_MOTION should still enable reduced motion")
 	}
 }

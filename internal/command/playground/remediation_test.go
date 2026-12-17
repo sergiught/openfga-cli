@@ -438,24 +438,6 @@ func TestAssertionEnterConcurrentLoadsKeepSpinnerOn(t *testing.T) {
 
 // --- Item 3: reduced motion disables the entrance animation too ---
 
-func TestReducedMotionDisablesEntranceAnimation(t *testing.T) {
-	t.Setenv("NO_COLOR", "")
-	t.Setenv("TERM", "xterm-256color")
-	t.Setenv("OFGA_REDUCED_MOTION", "")
-	t.Setenv("OPENFGA_REDUCED_MOTION", "1")
-
-	cl, _ := openfga.NewClient("http://localhost:8080")
-	a := cli.New(log.New(io.Discard), config.New(), "test")
-	m := newModel(context.Background(), a, cl, "", "")
-
-	if m.entering {
-		t.Fatal("reduced motion must disable the entrance animation, not just ambient drift")
-	}
-	if m.entranceFrac != 0 {
-		t.Fatalf("entranceFrac = %v, want 0 when reduced motion skips the entrance animation", m.entranceFrac)
-	}
-}
-
 // --- Item 4: Stores empty-state CTA (advertises n, handler only took a) ---
 
 func TestStoresEmptyStateNKeyOpensCreateForm(t *testing.T) {

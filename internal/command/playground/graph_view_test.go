@@ -577,16 +577,17 @@ func TestGraphExpandAllKeepsSelectedCardInColumns(t *testing.T) {
 // toward the card it left.
 func TestGraphTabBackToVisibleCardCancelsScroll(t *testing.T) {
 	m := loadedFocused(stressGraph(t))
-	for i := 0; i < 40 && !m.(Model).graphAnimating; i++ {
+	enableMotion(t)
+	for i := 0; i < 40 && !m.(Model).clock.Animating(); i++ {
 		m, _ = m.Update(key("tab"))
 	}
-	if !m.(Model).graphAnimating {
+	if !m.(Model).clock.Animating() {
 		t.Skip("no tab scrolled the viewport")
 	}
 	m, _ = m.Update(key("shift+tab"))
 	mm := m.(Model)
-	if mm.graphAnimating || mm.graphTarget != float64(mm.graphVP.YOffset()) {
-		t.Fatalf("still scrolling: animating=%v target=%v offset=%d", mm.graphAnimating, mm.graphTarget, mm.graphVP.YOffset())
+	if mm.clock.Animating() || mm.graphTarget != float64(mm.graphVP.YOffset()) {
+		t.Fatalf("still scrolling: animating=%v target=%v offset=%d", mm.clock.Animating(), mm.graphTarget, mm.graphVP.YOffset())
 	}
 }
 
@@ -652,11 +653,12 @@ func TestGraphToggleCardKeepsTitleRowWhenLegendChanges(t *testing.T) {
 // tab scroll is still running must stop the scroll toward the card left.
 func TestGraphClickVisibleCardCancelsScroll(t *testing.T) {
 	m := loadedFocused(stressGraph(t))
-	for i := 0; i < 40 && !m.(Model).graphAnimating; i++ {
+	enableMotion(t)
+	for i := 0; i < 40 && !m.(Model).clock.Animating(); i++ {
 		m, _ = m.Update(key("tab"))
 	}
 	mm := m.(Model)
-	if !mm.graphAnimating {
+	if !mm.clock.Animating() {
 		t.Skip("no tab scrolled the viewport")
 	}
 	bx, by := mm.sh.MainBodyOrigin()
@@ -671,8 +673,8 @@ func TestGraphClickVisibleCardCancelsScroll(t *testing.T) {
 		if mm.graphSel != b.Type {
 			t.Fatalf("click should select %s, selected %s", b.Type, mm.graphSel)
 		}
-		if mm.graphAnimating || mm.graphTarget != float64(mm.graphVP.YOffset()) {
-			t.Fatalf("still scrolling: animating=%v target=%v offset=%d", mm.graphAnimating, mm.graphTarget, mm.graphVP.YOffset())
+		if mm.clock.Animating() || mm.graphTarget != float64(mm.graphVP.YOffset()) {
+			t.Fatalf("still scrolling: animating=%v target=%v offset=%d", mm.clock.Animating(), mm.graphTarget, mm.graphVP.YOffset())
 		}
 		return
 	}
