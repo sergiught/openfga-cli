@@ -629,3 +629,39 @@ func TestToastFadeOutKeepsPosition(t *testing.T) {
 		t.Errorf("toast moved: (%d,%d) -> (%d,%d)", x0, y0, x1, y1)
 	}
 }
+
+func titleRow(view, title string) int {
+	for y, ln := range strings.Split(view, "\n") {
+		if strings.Contains(ansi.Strip(ln), title) {
+			return y
+		}
+	}
+	return -1
+}
+
+func TestDialogRiseNeverAboveTop(t *testing.T) {
+	s := motionShell(60, 12)
+	s.SetDialog("RiseTitle", strings.TrimSuffix(strings.Repeat("line\n", 8), "\n"))
+	s.SetDialogProgress(0.2)
+	v := s.View()
+	if n := len(strings.Split(v, "\n")); n != 12 {
+		t.Fatalf("frame has %d lines, want 12", n)
+	}
+	if titleRow(v, "RiseTitle") < 0 {
+		t.Error("dialog title clipped off the top")
+	}
+	if !strings.Contains(ansi.Strip(strings.Split(v, "\n")[0]), "╭") {
+		t.Error("dialog top border clipped off the top")
+	}
+}
+
+func TestDialogRisesOneRowEarly(t *testing.T) {
+	s := motionShell(100, 30)
+	s.SetDialog("RiseTitle", "one\ntwo")
+	s.SetDialogProgress(1)
+	settled := titleRow(s.View(), "RiseTitle")
+	s.SetDialogProgress(0.2)
+	if got := titleRow(s.View(), "RiseTitle"); settled < 0 || got != settled-1 {
+		t.Errorf("title row at p=0.2 = %d, want %d", got, settled-1)
+	}
+}

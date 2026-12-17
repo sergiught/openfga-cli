@@ -171,6 +171,7 @@ func New() *Shell { return &Shell{navGlide: -1, dialogP: 1, toastIn: 1} }
 // SetNavGlide sets the pill's fractional nav row (-1 = at the active item).
 // Otherwise the pill is drawn on row round(pos), clamped to the nav range;
 // hit-testing is unaffected.
+// The collapsed nav strip ignores glide.
 func (s *Shell) SetNavGlide(pos float64) { s.navGlide = pos }
 
 // SetDialogProgress sets the dialog's open progress (1 = settled). It only
@@ -328,7 +329,9 @@ func (s *Shell) View() string {
 		dx := (s.width - dw) / 2
 		dy := (s.height - dh) / 2
 		if s.dialogP < 0.5 {
-			dy-- // rises into place
+			if dy > 0 {
+				dy-- // rises into place, never above the top
+			}
 		} else {
 			// Shadow: a BgOverlay-filled block offset +1,+1 behind the dialog.
 			shadow := lipgloss.NewStyle().Background(style.BgOverlay).
