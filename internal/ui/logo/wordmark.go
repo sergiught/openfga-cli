@@ -9,6 +9,7 @@ import (
 	colorful "github.com/lucasb-eyer/go-colorful"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 // wordmarkGlyphs holds the 5-row, 5-column quadrant-rounded block letterforms
@@ -124,8 +125,14 @@ func Wordmark(phase float64) string {
 	return b.String()
 }
 
-// slimMark is the one-line wordmark text.
-const slimMark = "◆ openfga"
+// slimMark returns the one-line wordmark text; the "◆" mark is dropped when
+// decorative glyphs are off.
+func slimMark() string {
+	if icons.Current() == icons.ModeOff {
+		return "openfga"
+	}
+	return "◆ openfga"
+}
 
 // Slim renders the one-line brand row exactly width cells wide: a drifting
 // gradient "◆ openfga" with version right-aligned and faint. The version is
@@ -135,7 +142,7 @@ func Slim(version string, width int, phase float64) string {
 	if width <= 0 {
 		return ""
 	}
-	runes := []rune(slimMark)
+	runes := []rune(slimMark())
 	if len(runes) > width {
 		runes = runes[:width]
 	}

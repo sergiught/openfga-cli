@@ -9,6 +9,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/logo"
 )
 
 func TestSizingWideHasSidebar(t *testing.T) {
@@ -481,5 +482,27 @@ func TestCollapsedStripUnchanged(t *testing.T) {
 	s.nav[2].Label = "Tuples"
 	if !strings.Contains(stripAnsi(s.navStrip(56)), "Tuples") {
 		t.Error("collapsed strip should contain the active label")
+	}
+	if strings.Contains(stripAnsi(s.navStrip(56)), "openfga") {
+		t.Error("collapsed strip must not render the wordmark")
+	}
+	s.SetMain("T", "b")
+	sidebarless := stripAnsi(s.renderMain(s.bodyHeight()))
+	if strings.Contains(sidebarless, "openfga") {
+		t.Error("collapsed mode must not render the wordmark")
+	}
+}
+
+func TestMonoNavPillKeepsLabel(t *testing.T) {
+	t.Cleanup(func() { style.SetTheme("charm") })
+	style.SetTheme("mono")
+	s := newSidebarShell(110)
+	s.nav[2].Label = "Tuples"
+	sb := s.renderSidebar(s.bodyHeight())
+	if !strings.Contains(stripAnsi(sb), "Tuples") {
+		t.Error("active mono nav row must render its label")
+	}
+	if lw := lipgloss.Width(logo.Slim("v1", 24, 0)); lw != 24 {
+		t.Errorf("mono Slim width = %d", lw)
 	}
 }

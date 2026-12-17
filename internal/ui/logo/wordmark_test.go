@@ -9,6 +9,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 func TestWordmarkDimensions(t *testing.T) {
@@ -80,5 +81,32 @@ func TestSlimTruncatesThenDropsVersion(t *testing.T) {
 	}
 	if lipgloss.Width(got) != 11 {
 		t.Errorf("width 11: got %d cells", lipgloss.Width(got))
+	}
+}
+
+func TestSlimOmitsMarkWhenIconsOff(t *testing.T) {
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	icons.Apply(icons.ModeOff)
+	for _, w := range []int{7, 10, 24} {
+		got := Slim("v1.2.3", w, 0)
+		plain := ansi.Strip(got)
+		if strings.Contains(plain, "◆") || !strings.HasPrefix(plain, "openfga") {
+			t.Errorf("width %d: want bare wordmark, got %q", w, plain)
+		}
+		if lipgloss.Width(got) != w {
+			t.Errorf("width %d: got %d cells", w, lipgloss.Width(got))
+		}
+	}
+}
+
+func TestSlimMono(t *testing.T) {
+	t.Cleanup(func() { style.SetTheme("charm") })
+	if !style.SetTheme("mono") {
+		t.Fatal("mono theme missing")
+	}
+	for _, w := range []int{10, 24} {
+		if got := Slim("v1.2.3", w, 0.5); lipgloss.Width(got) != w {
+			t.Errorf("width %d: got %d cells", w, lipgloss.Width(got))
+		}
 	}
 }
