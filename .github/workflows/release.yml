@@ -65,7 +65,7 @@ jobs:
       - name: install Syft for release SBOMs
         uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
-          syft-version: v1.57.2
+          syft-version: v1.58.0
       - name: install cosign for keyless signing
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: log in to GitHub Container Registry
