@@ -148,9 +148,14 @@ type Model struct {
 
 	// clock drives every animation: the launch entrance ("entrance" spring
 	// 1→0, which slides the sidebar in and ghosts the main pane), the ambient
-	// gradient drift ("drift" loop), the section-change fade ("section" tween)
-	// and the graph scroll ("graph" spring). A pointer, so Model copies share it.
+	// gradient drift ("drift" loop), and the graph scroll ("graph" spring). A pointer, so Model copies share it.
 	clock *motion.Clock
+
+	// lastInput is when the user last pressed a key, used the mouse or resized
+	// the window; ambientPaused is set once ambientIdle passes without input
+	// (see pauseAmbient/noteInput).
+	lastInput     time.Time
+	ambientPaused bool
 
 	storeID       string
 	storeName     string
@@ -465,7 +470,9 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 	// A lightly-damped spring gives scrolling momentum without overshoot.
 	clock.DefineSpring("graph", 8.0, 1.0, 0.5)
 	clock.DefineSpring("entrance", 7.0, 0.9, 0.01)
-	clock.DefineSpring("nav", 9.0, 0.55, 0.02)
+	// The nav glide is a quick, slightly underdamped spring: it settles in under
+	// 150ms (eps is a few hundredths of a row, invisible) with a small overshoot.
+	clock.DefineSpring("nav", 120.0, 0.65, 0.06)
 	clock.Jump("nav", float64(secProfiles))
 	// The entrance starts off-screen. When motion is off (mono theme, reduced
 	// motion, or a test) the clock reports the settled end state instead, so
@@ -488,6 +495,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		spinner:      sp,
 		sh:           shell.New(),
 		clock:        clock,
+		lastInput:    clock.Now(),
 		section:      secProfiles,
 		apiLogPretty: true,
 		version:      cli.Version,
@@ -595,8 +603,8 @@ func (m Model) Init() tea.Cmd {
 	if m.clock.Value("entrance") > 0 {
 		cmds = append(cmds, m.clock.SetTarget("entrance", 0))
 	}
-	cmds = append(cmds, m.clock.StartLoop("drift", 10*time.Second))
-	cmds = append(cmds, m.clock.StartLoop("breathe", 2*time.Second))
+	cmds = append(cmds, m.clock.StartLoop("drift", driftPeriod))
+	cmds = append(cmds, m.clock.StartLoop("breathe", breathePeriod))
 	if m.storeID != "" {
 		cmds = append(cmds,
 			m.startModelCmd(),

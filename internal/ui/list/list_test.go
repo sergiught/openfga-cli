@@ -625,18 +625,6 @@ func motionList() *List {
 	return l
 }
 
-func TestRevealStaggersRows(t *testing.T) {
-	l := motionList()
-	l.SetMotion(0.15, 1, -1)
-	view := ansi.Strip(l.View())
-	if !strings.Contains(view, "row0") {
-		t.Fatalf("row 0 should be revealed at 0.15:\n%s", view)
-	}
-	if strings.Contains(view, "row5") {
-		t.Fatalf("row 5 should still be blank at 0.15:\n%s", view)
-	}
-}
-
 func TestTakeMoveReportsOnce(t *testing.T) {
 	l := motionList()
 	if _, ok := l.TakeMove(); ok {
@@ -656,11 +644,11 @@ func TestTakeMoveReportsOnce(t *testing.T) {
 	}
 }
 
-func TestRevealOneMatchesStatic(t *testing.T) {
+func TestSettledMotionMatchesStatic(t *testing.T) {
 	l := motionList()
 	l.SelectIndex(2)
 	before := l.View()
-	l.SetMotion(1, 1, -1)
+	l.SetMotion(1, -1)
 	if got := l.View(); got != before {
 		t.Fatal("settled motion must render byte-identical output")
 	}
@@ -669,7 +657,7 @@ func TestRevealOneMatchesStatic(t *testing.T) {
 func TestTrailMarksFromRow(t *testing.T) {
 	l := motionList()
 	l.SelectIndex(2)
-	l.SetMotion(1, 0.2, 0)
+	l.SetMotion(0.2, 0)
 	view := ansi.Strip(l.View())
 	if !strings.Contains(view, "▏") {
 		t.Fatalf("trail mark missing:\n%s", view)

@@ -97,6 +97,9 @@ func NewClock() *Clock {
 	}
 }
 
+// Now is the clock's current time (the test hook's time source when set).
+func (c *Clock) Now() time.Time { return c.now() }
+
 // SetNow replaces the time source (a test hook).
 func (c *Clock) SetNow(f func() time.Time) { c.now = f }
 
@@ -268,8 +271,8 @@ func (c *Clock) start() tea.Cmd {
 	return tea.Tick(d, func(time.Time) tea.Msg { return FrameMsg{clock: id} })
 }
 
-// Stagger is the eased progress of item i in a 400ms reveal. Item i starts at
-// min(i,6)*45ms and lasts 160ms. p is the reveal tween's linear progress
+// Stagger is the eased progress of item i in a 300ms reveal. Item i starts at
+// min(i,6)*30ms and lasts 120ms. p is the reveal tween's linear progress
 // (Clock.Linear); p >= 1 always yields 1 so the final frame lands settled.
 func Stagger(p float64, i int) float64 {
 	p = clamp01(p)
@@ -277,8 +280,8 @@ func Stagger(p float64, i int) float64 {
 		return 1
 	}
 	i = min(max(i, 0), 6)
-	start := float64(i) * 45
-	return easeOutCubic(clamp01((p*400 - start) / 160))
+	start := float64(i) * 30
+	return easeOutCubic(clamp01((p*300 - start) / 120))
 }
 
 func easeOutCubic(t float64) float64 { u := 1 - t; return 1 - u*u*u }

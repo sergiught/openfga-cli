@@ -165,41 +165,138 @@ func TestReducedMotionDisablesEntranceAnimation(t *testing.T) {
 	}
 }
 
-func TestSectionSwitchFadesViaClock(t *testing.T) {
+// A section switch draws its content in full on the very first frame: no
+// content fade, no staggered row reveal.
+func TestSectionSwitchShowsContentImmediately(t *testing.T) {
 	enableMotion(t)
 	now := time.Unix(1000, 0)
 	m := newTestModel().(Model)
 	m.clock.SetNow(func() time.Time { return now })
 	var cur tea.Model = m
-	cur, cmd := cur.Update(key("tab"))
-	if cmd == nil {
-		t.Fatal("section switch should return a command (the clock tick)")
-	}
+	cur, _ = cur.Update(key("tab"))
 	mod := cur.(Model)
-	if mod.clock.Linear("section") != 0 {
-		t.Fatalf("section tween should start at 0, got %v", mod.clock.Linear("section"))
+	if mod.clock.Linear("section") != 1 {
+		t.Fatalf("no section tween may run, linear = %v", mod.clock.Linear("section"))
 	}
-	at := func(p time.Duration) string {
-		now = time.Unix(1000, 0).Add(p)
-		return mod.sectionBody()
+	first := mod.sectionBody()
+	if first == style.Faint.Render(ansi.Strip(first)) {
+		t.Fatal("first frame after a switch must not be the faint ghost")
 	}
-	normal := at(sectionFade)
-	if mod.clock.Progress("section") != 1 {
-		t.Fatalf("progress after the tween = %v, want 1", mod.clock.Progress("section"))
+	now = now.Add(time.Second)
+	if later := mod.sectionBody(); later != first {
+		t.Fatal("first frame after a switch must already equal the settled frame")
 	}
-	ghost := style.Faint.Render(ansi.Strip(normal))
-	if got := at(0); got != ghost {
-		t.Error("body at progress 0 should be the faint ghost frame")
+	if l, _ := mod.sectionList(); l != nil && !strings.Contains(ansi.Strip(l.View()), ansi.Strip(strings.SplitN(l.View(), "\n", 2)[0])) {
+		t.Fatal("list rows must be drawn")
 	}
-	if p := mod.clock.Progress("section"); p >= 0.35 {
-		t.Fatalf("progress at 0 = %v, want < 0.35", p)
+}
+
+func TestMotionDurationsAreSnappy(t *testing.T) {
+	for name, d := range map[string]time.Duration{"dialog": dialogFade, "toast": toastSlide, "cards": cardsRise, "trail": trailFade} {
+		limit := 150 * time.Millisecond
+		if name == "cards" {
+			limit = 300 * time.Millisecond
+		}
+		if name == "trail" {
+			limit = 140 * time.Millisecond
+		}
+		if d > limit {
+			t.Errorf("%s = %v, want <= %v", name, d, limit)
+		}
 	}
-	if got := at(40 * time.Millisecond); got != ghost { // progress ~0.27 < 0.35
-		t.Error("body should still be the ghost frame early in the tween")
+}
+
+// The nav pill settles within 150ms of simulated frame time and overshoots
+// its target once on the way.
+func TestNavGlideSettlesFastWithOvershoot(t *testing.T) {
+	enableMotion(t)
+	c := newBareModel("").clock
+	c.Jump("nav", 0)
+	cmd := c.SetTarget("nav", 1)
+	var over float64
+	frames := 0
+	for ; c.Moving("nav") && frames < 30; frames++ {
+		fm := frameMsgs(cmd)
+		if len(fm) == 0 {
+			t.Fatal("tick chain ended while the nav spring was moving")
+		}
+		_, cmd = c.Update(fm[0])
+		over = max(over, c.Value("nav")-1)
 	}
-	// Past the 0.35 threshold the frame is the real one again.
-	if got := at(100 * time.Millisecond); got != normal {
-		t.Error("body should be the normal frame once progress passes 0.35")
+	// Frames are one animTick (33ms) apart.
+	if got := time.Duration(frames) * 33 * time.Millisecond; got > 150*time.Millisecond {
+		t.Fatalf("nav settled after %v (%d frames), want <= 150ms", got, frames)
+	}
+	if over <= 0 {
+		t.Fatal("nav should overshoot its target slightly")
+	}
+	if over > 0.2 {
+		t.Fatalf("nav overshoot %v is not slight", over)
+	}
+}
+
+// idleModel is a ready model under a fake clock with the ambient loops started.
+func idleModel(t *testing.T) (Model, *time.Time, tea.Cmd) {
+	t.Helper()
+	enableMotion(t)
+	now := time.Unix(1000, 0)
+	m := newBareModel("")
+	m.clock.SetNow(func() time.Time { return now })
+	m.clock.Jump("entrance", 0)
+	cmd := m.Init()
+	var cur tea.Model = m
+	cur, rc := cur.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
+	return cur.(Model), &now, tea.Batch(cmd, rc)
+}
+
+func TestAmbientPausesAfterIdle(t *testing.T) {
+	m, now, cmd := idleModel(t)
+	frames := frameMsgs(cmd)
+	if len(frames) == 0 {
+		t.Fatal("ambient loops should tick before the pause")
+	}
+	*now = now.Add(ambientIdle - time.Second)
+	cur, cmd := tea.Model(m).Update(frames[0])
+	frames = frameMsgs(cmd)
+	if len(frames) == 0 || !cur.(Model).clock.Looping("drift") {
+		t.Fatal("loops must keep running before the idle threshold")
+	}
+	*now = now.Add(2 * time.Second)
+	cur, cmd = cur.Update(frames[0])
+	mod := cur.(Model)
+	if n := len(frameMsgs(cmd)); n != 0 {
+		t.Fatalf("paused ambient must schedule no ticks, got %d", n)
+	}
+	if mod.clock.Animating() || mod.clock.Looping("drift") || mod.clock.Looping("breathe") || mod.clock.Looping("pulse") {
+		t.Fatal("all ambient loops must be stopped")
+	}
+	if mod.clock.Phase("drift") != 0 || mod.clock.Phase("breathe") != 0 {
+		t.Fatal("paused phases must be settled at 0")
+	}
+}
+
+func TestInputResumesAmbient(t *testing.T) {
+	for name, msg := range map[string]tea.Msg{
+		"key":    key("?"),
+		"mouse":  tea.MouseWheelMsg{},
+		"resize": tea.WindowSizeMsg{Width: 100, Height: 30},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, now, cmd := idleModel(t)
+			*now = now.Add(ambientIdle + time.Second)
+			cur, cmd := tea.Model(m).Update(frameMsgs(cmd)[0])
+			if len(frameMsgs(cmd)) != 0 {
+				t.Fatal("expected a paused clock")
+			}
+			cur, cmd = cur.Update(msg)
+			if len(frameMsgs(cmd)) == 0 {
+				t.Fatal("input must return the tick command that resumes the loops")
+			}
+			mod := cur.(Model)
+			if !mod.clock.Looping("drift") || !mod.clock.Looping("breathe") {
+				t.Fatal("drift and breathe must run again after input")
+			}
+		})
 	}
 }
 

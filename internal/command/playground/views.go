@@ -104,19 +104,13 @@ func (m Model) dialogOpen() bool {
 	return body != ""
 }
 
-// feedListMotion hands the section list the clock's reveal and trail progress;
-// every other list renders settled.
+// feedListMotion hands the lists the clock's selection-trail progress.
 func (m Model) feedListMotion() {
-	active, _ := m.sectionList()
 	for _, l := range []*list.List{m.profilesList, m.storesList, m.tuplesList, m.changesList, m.assertionsList} {
 		if l == nil {
 			continue
 		}
-		reveal := 1.0
-		if l == active {
-			reveal = m.clock.Linear("section")
-		}
-		l.SetMotion(reveal, m.clock.Linear("trail"), l.TrailFrom())
+		l.SetMotion(m.clock.Linear("trail"), l.TrailFrom())
 	}
 }
 
@@ -468,9 +462,6 @@ func (m Model) sectionBody() string {
 		body = m.apiLogsBody()
 	case secTestResults:
 		body = m.testResultsBody()
-	}
-	if m.clock.Progress("section") < 0.35 {
-		return style.Faint.Render(ansi.Strip(body))
 	}
 	return body
 }

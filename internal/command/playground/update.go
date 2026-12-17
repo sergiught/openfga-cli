@@ -21,21 +21,28 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
 
-// sectionFade is how long the incoming section takes to materialize from its
-// ghost preview after a section change.
-const sectionFade = 400 * time.Millisecond
+// ambientIdle is how long the user may go without a key, mouse or resize
+// before the ambient loops (wordmark drift, connected-dot breathe, edge pulses)
+// stop and the screen settles to a static frame.
+const ambientIdle = 6 * time.Second
+
+// Periods of the wordmark drift and connected-dot breathe loops.
+const (
+	driftPeriod   = 10 * time.Second
+	breathePeriod = 2 * time.Second
+)
 
 // cardsRise is the model graph's staggered card reveal; pulsePeriod is one
 // trip of an edge pulse.
 const (
-	cardsRise   = 400 * time.Millisecond
+	cardsRise   = 300 * time.Millisecond
 	pulsePeriod = 2200 * time.Millisecond
 )
 
 // Durations of the dialog fade-in, toast slide-in and list selection trail.
 const (
 	dialogFade = 150 * time.Millisecond
-	toastSlide = 220 * time.Millisecond
+	toastSlide = 150 * time.Millisecond
 	trailFade  = 140 * time.Millisecond
 )
 
@@ -61,13 +68,42 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.update(msg)
 	}
 	before := m.motionSnapshot()
+	var resume tea.Cmd
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.MouseMsg, tea.WindowSizeMsg:
+		resume = m.noteInput()
+	}
 	nm, cmd := m.update(msg)
 	m2, ok := nm.(Model)
 	if !ok {
 		return nm, cmd
 	}
 	tc := m2.playTransitions(before)
-	return m2, tea.Batch(cmd, tc)
+	return m2, tea.Batch(cmd, tc, resume)
+}
+
+// noteInput records user input and, if the ambient loops were paused, restarts
+// the drift and breathe loops (the pulse loop restarts in playTransitions). The
+// returned command must reach the runtime.
+func (m *Model) noteInput() tea.Cmd {
+	m.lastInput = m.clock.Now()
+	if !m.ambientPaused {
+		return nil
+	}
+	m.ambientPaused = false
+	return tea.Batch(m.clock.StartLoop("drift", driftPeriod), m.clock.StartLoop("breathe", breathePeriod))
+}
+
+// pauseAmbient stops the ambient loops once ambientIdle has passed without
+// input, so the clock schedules no more ticks and the frame is static.
+func (m *Model) pauseAmbient() {
+	if m.ambientPaused || m.clock.Now().Sub(m.lastInput) < ambientIdle {
+		return
+	}
+	m.ambientPaused = true
+	m.clock.StopLoop("drift")
+	m.clock.StopLoop("breathe")
+	m.clock.StopLoop("pulse")
 }
 
 // motionSnapshot is the handful of values whose change starts an animation.
@@ -91,10 +127,6 @@ func (m *Model) playTransitions(before motionSnapshot) tea.Cmd {
 	now := m.motionSnapshot()
 	if now.section != before.section {
 		cmds = append(cmds, m.clock.SetTarget("nav", float64(now.section)))
-		// gotoSection already plays the fade; this covers every other path.
-		if m.clock.Linear("section") >= 1 {
-			cmds = append(cmds, m.clock.Play("section", sectionFade))
-		}
 	}
 	if now.section == secModel && (before.section != secModel || before.modelDSL != now.modelDSL) {
 		cmds = append(cmds, m.clock.Play("cards", cardsRise))
@@ -102,7 +134,7 @@ func (m *Model) playTransitions(before motionSnapshot) tea.Cmd {
 	// The pulse loop runs only while the node-link diagram is on screen.
 	// It is skipped when the graph has too many edges to pulse: the frames
 	// would re-render an unchanged diagram forever.
-	if want := now.section == secModel && now.graphView == 0 && len(m.graph.Types) > 0 && m.graphCache.CanPulse(); want != m.clock.Looping("pulse") {
+	if want := !m.ambientPaused && now.section == secModel && now.graphView == 0 && len(m.graph.Types) > 0 && m.graphCache.CanPulse(); want != m.clock.Looping("pulse") {
 		if want {
 			cmds = append(cmds, m.clock.StartLoop("pulse", pulsePeriod))
 		} else {
@@ -121,7 +153,7 @@ func (m *Model) playTransitions(before motionSnapshot) tea.Cmd {
 	}
 	if l, _ := m.sectionList(); l != nil {
 		if from, ok := l.TakeMove(); ok {
-			l.SetMotion(1, 0, from)
+			l.SetMotion(0, from)
 			cmds = append(cmds, m.clock.Play("trail", trailFade))
 		}
 	}
@@ -131,6 +163,9 @@ func (m *Model) playTransitions(before motionSnapshot) tea.Cmd {
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	wasMoving := m.clock.Moving("graph")
 	wasAnimating := m.graphAnimating()
+	if _, frame := msg.(motion.FrameMsg); frame {
+		m.pauseAmbient()
+	}
 	if handled, cmd := m.clock.Update(msg); handled {
 		// Re-render the diagram for this frame of the card rise / edge pulses;
 		// SetContent keeps the scroll offsets; the settling frame renders once
@@ -1174,9 +1209,7 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 		return m.gotoSection(section(key[0] - '1'))
 	case "enter":
 		m.focus = shell.FocusPanel
-		fade := m.clock.Play("section", sectionFade)
-		nm, cmd := m.onEnterSection()
-		return nm, tea.Batch(cmd, fade)
+		return m.onEnterSection()
 	case "n", "a", "e", "d", "f":
 		// Empty-state call-to-action keys ("press n to create one") are panel
 		// actions. Descend into the panel and replay the key so a new user's very
@@ -1200,8 +1233,8 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// gotoSection moves the highlighted tab (staying in sidebar focus) and plays
-// the section-change fade, lazy-loading the target section's data.
+// gotoSection moves the highlighted tab (staying in sidebar focus) and lazy-loads the
+// target section's data.
 func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 	// The resolution tree is a secQuery sub-mode with its own layered esc
 	// handling (see handleKey). Leaving the section any other way — mouse,
@@ -1215,9 +1248,7 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 		m.stopOptimizer()
 	}
 	m.section = to
-	fade := m.clock.Play("section", sectionFade)
-	nm, cmd := m.onEnterSection()
-	return nm, tea.Batch(cmd, fade)
+	return m.onEnterSection()
 }
 
 // handleModelPicker handles keys while the Model section's model-switcher

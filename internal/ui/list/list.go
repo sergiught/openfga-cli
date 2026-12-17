@@ -14,7 +14,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/motion"
 )
 
 // Item is a generic list row carrying display text plus an id/index payload.
@@ -50,20 +49,18 @@ type List struct {
 	filterHint string
 
 	// Motion state, fed by the owner each frame (see SetMotion). The defaults
-	// (reveal 1, trail 1, from -1) render exactly the static list.
+	// (trail 1, from -1) render exactly the static list.
 	md        *motionDelegate
-	reveal    float64
 	trail     float64
 	trailFrom int
 	moved     bool
 	moveFrom  int
 }
 
-// SetMotion sets how far the row reveal (linear progress, staggered per row)
-// and the selection trail have run, and the row the trail fades from (-1 for
-// none). 1, 1, -1 is the settled, static list.
-func (l *List) SetMotion(reveal, trail float64, from int) {
-	l.reveal, l.trail, l.trailFrom = reveal, trail, from
+// SetMotion sets how far the selection trail has run and the row it fades
+// from (-1 for none). 1, -1 is the settled, static list.
+func (l *List) SetMotion(trail float64, from int) {
+	l.trail, l.trailFrom = trail, from
 }
 
 // TrailFrom is the row the selection trail fades from (-1 for none).
@@ -83,8 +80,8 @@ func (l *List) noteMove(before int) {
 	}
 }
 
-// motionDelegate wraps the themed delegate to stagger-reveal rows and draw the
-// selection trail. With reveal and trail settled it is a pure pass-through.
+// motionDelegate wraps the themed delegate to draw the selection trail. With
+// the trail settled it is a pure pass-through.
 type motionDelegate struct{ l *List }
 
 func (d *motionDelegate) Height() int  { return d.l.delegate.Height() }
@@ -95,36 +92,19 @@ func (d *motionDelegate) Update(msg tea.Msg, m *list.Model) tea.Cmd {
 
 func (d *motionDelegate) Render(w io.Writer, m list.Model, index int, item list.Item) {
 	l := d.l
-	if l.reveal >= 1 && (l.trail >= 1 || l.trailFrom < 0) {
+	if l.trail >= 1 || l.trailFrom < 0 {
 		l.delegate.Render(w, m, index, item)
 		return
 	}
 	var buf bytes.Buffer
 	l.delegate.Render(&buf, m, index, item)
 	out := buf.String()
-
-	prog := 1.0
-	if l.reveal < 1 {
-		prog = motion.Stagger(l.reveal, index-m.Paginator.Page*m.Paginator.PerPage)
-	}
-	switch {
-	case prog < 0.15:
-		out = strings.Repeat("\n", max(strings.Count(out, "\n"), 0))
-	case prog < 1:
-		st := lipgloss.NewStyle().Foreground(style.Blend(style.BgBase, style.Muted, prog))
-		lines := strings.Split(ansi.Strip(out), "\n")
-		for i, ln := range lines {
-			lines[i] = st.Render(ln)
-		}
-		out = strings.Join(lines, "\n")
-	default:
-		if l.trail < 1 && index == l.trailFrom && index != m.Index() {
-			first, rest, _ := strings.Cut(out, "\n")
-			mark := lipgloss.NewStyle().Foreground(style.Blend(style.Secondary, style.BgBase, l.trail)).Render("▏")
-			out = mark + ansi.TruncateLeft(first, 1, "")
-			if rest != "" || strings.Contains(buf.String(), "\n") {
-				out += "\n" + rest
-			}
+	if index == l.trailFrom && index != m.Index() {
+		first, rest, _ := strings.Cut(out, "\n")
+		mark := lipgloss.NewStyle().Foreground(style.Blend(style.Secondary, style.BgBase, l.trail)).Render("▏")
+		out = mark + ansi.TruncateLeft(first, 1, "")
+		if rest != "" || strings.Contains(buf.String(), "\n") {
+			out += "\n" + rest
 		}
 	}
 	_, _ = io.WriteString(w, out)
@@ -133,7 +113,7 @@ func (d *motionDelegate) Render(w io.Writer, m list.Model, index int, item list.
 // New creates a list with the themed delegate.
 func New() *List {
 	d := list.NewDefaultDelegate()
-	l := &List{delegate: d, reveal: 1, trail: 1, trailFrom: -1}
+	l := &List{delegate: d, trail: 1, trailFrom: -1}
 	l.md = &motionDelegate{l: l}
 	model := list.New(nil, l.md, 0, 0)
 	model.SetShowHelp(false)
