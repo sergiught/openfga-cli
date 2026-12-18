@@ -1318,3 +1318,21 @@ func TestDialogPaintsNoShadowRectangle(t *testing.T) {
 		t.Fatal("the dialog frame paints a background (shadow) block")
 	}
 }
+
+// When the keys crowd the position counter, the hints give way first: at least
+// three columns always separate the last hint from the counter.
+func TestStatusKeepsAGapBeforeThePosition(t *testing.T) {
+	s := New()
+	s.SetSize(87, 30)
+	s.SetStatus(Status{Mode: "MODEL", Position: "2 types · 2 relations",
+		Keys: []string{"space accept", "a all", "w write new model", "B benchmark selection", "esc back to graph"}})
+	lines := strings.Split(stripAnsi(s.View()), "\n")
+	row := strings.TrimRight(lines[len(lines)-1], " ")
+	i := strings.Index(row, "2 types")
+	if i < 0 {
+		t.Fatalf("position missing: %q", row)
+	}
+	if gap := len(row[:i]) - len(strings.TrimRight(row[:i], " ")); gap < 3 {
+		t.Errorf("gap before the position = %d, want >= 3: %q", gap, row)
+	}
+}
