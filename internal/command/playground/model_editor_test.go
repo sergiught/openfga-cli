@@ -126,8 +126,8 @@ func TestNavClickIgnoredWhileModelEditorOpen(t *testing.T) {
 	_ = m.viewString()
 	x, y := -1, -1
 	for row := 0; row < 32 && y < 0; row++ {
-		if m.sh.NavHit(2, row) == int(secProfiles) {
-			x, y = 2, row
+		if m.sh.NavHit(1, row) == int(secProfiles) {
+			x, y = 1, row
 		}
 	}
 	if y < 0 {

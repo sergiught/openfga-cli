@@ -515,7 +515,8 @@ func InsetBox(label, meta, body string, outer int, focus bool) string {
 	}
 	bs := lipgloss.NewStyle().Foreground(bc)
 	ls := lipgloss.NewStyle().Foreground(lc)
-	if focus {
+	if focus || mono {
+		// Mono has no accent colour, so the title is bold to stand apart from the border.
 		ls = ls.Bold(true)
 	}
 	inner := outer - 2

@@ -280,8 +280,10 @@ func TestCardWrapsLongBodyAndMonoIsPlain(t *testing.T) {
 		}
 	}
 	var body strings.Builder
-	for _, ln := range strings.Split(stripANSI(got), "\n") {
-		body.WriteString(strings.Trim(ln, "╭╮╰╯─│ T"))
+	lines := strings.Split(stripANSI(got), "\n")
+	for _, ln := range lines[1 : len(lines)-1] {
+		// Cut the 2-column border and 1-column pad each side; no character set.
+		body.WriteString(strings.TrimSpace(ansi.Cut(ln, 2, lipgloss.Width(ln)-2)))
 	}
 	if body.String() != long {
 		t.Errorf("wrapping must keep every character of the body, got %q", body.String())
@@ -292,8 +294,12 @@ func TestCardWrapsLongBodyAndMonoIsPlain(t *testing.T) {
 	if styletest.ColourSGR.MatchString(got) || !strings.Contains(got, "T") || !strings.Contains(got, "body") {
 		t.Errorf("mono card = %q", got)
 	}
-	if first := strings.SplitN(got, "\n", 2)[0]; !strings.HasPrefix(first, "╭─ T ") {
+	first := strings.SplitN(got, "\n", 2)[0]
+	if !strings.HasPrefix(stripANSI(first), "╭─ T ") {
 		t.Errorf("mono card keeps the inset title in a plain rounded box: %q", first)
+	}
+	if !strings.Contains(first, "\x1b[1m") {
+		t.Errorf("mono card title should be bold: %q", first)
 	}
 }
 
@@ -314,6 +320,14 @@ func TestOrangeIsPerThemeWithWarningFallback(t *testing.T) {
 	aurora := Orange
 	if !SetTheme("dracula") || Orange == aurora {
 		t.Fatalf("dracula's orange must come from its theme, got %v", Orange)
+	}
+	for _, name := range theme.Names() {
+		if name == "mono" {
+			continue
+		}
+		if !SetTheme(name) || Orange == Amber {
+			t.Errorf("theme %s must define its own orange, got %v (warning %v)", name, Orange, Amber)
+		}
 	}
 	th := theme.Default()
 	th.Orange = nil

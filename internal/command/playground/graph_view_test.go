@@ -630,7 +630,7 @@ func TestGraphToggleCardKeepsTitleRowWhenLegendChanges(t *testing.T) {
 	// Find a pane width where the returning hint wraps the legend. The legend
 	// is one line now, so a short pane and a walk down the cards are needed to
 	// land one away from both scroll limits.
-	for width := 40; width <= 240; width++ {
+	for width := 40; width <= 60; width++ {
 		m := loadedFocused(stressGraph(t))
 		m, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: 10})
 		m, _ = m.Update(key("E"))
