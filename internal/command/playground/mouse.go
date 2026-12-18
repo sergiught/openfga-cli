@@ -217,6 +217,15 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	if m.editing {
 		return m, nil
 	}
+	// A breadcrumb segment jumps to its section like the digit key does.
+	if seg := m.sh.BreadcrumbHit(msg.X, msg.Y); seg != "" {
+		if m.editorOpen {
+			return m, nil
+		}
+		to := map[string]section{"profile": secProfiles, "store": secStores, "model": secModel}[seg]
+		m.focus = shell.FocusPanel
+		return m.gotoSection(to)
+	}
 	if idx := m.sh.NavHit(msg.X, msg.Y); idx >= 0 {
 		// The DSL editor owns the keyboard while it's open (handleKey routes on
 		// editorOpen), so jumping sections out from under it would draw one

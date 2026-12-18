@@ -722,7 +722,7 @@ func TestTopBarIsABreadcrumb(t *testing.T) {
 	s := New()
 	s.SetSize(120, 30)
 	s.SetTopBar(bar)
-	right := s.topBarRightFor(topFit{})
+	right, _ := s.topBarRightFor(topFit{})
 	crumbs := right[:strings.Index(right, "\x1b[1;")] // up to the bold connection pill
 	if got := strings.Count(ansi.Strip(crumbs), "›"); got != 2 {
 		t.Errorf("want 2 separators between 3 segments, got %d: %q", got, ansi.Strip(right))
@@ -734,7 +734,8 @@ func TestTopBarIsABreadcrumb(t *testing.T) {
 	}
 	// A dropped segment takes its separator with it.
 	for _, f := range []topFit{{noStore: true}, {noProfile: true}, {noModel: true}} {
-		plain := ansi.Strip(s.topBarRightFor(f))
+		rt, _ := s.topBarRightFor(f)
+		plain := ansi.Strip(rt)
 		if strings.Count(plain, "›") != 1 || strings.HasPrefix(strings.TrimSpace(plain), "›") {
 			t.Errorf("fit %+v: stray separator: %q", f, plain)
 		}

@@ -803,7 +803,7 @@ type topFit struct {
 }
 
 // topBarRightFor renders the breadcrumb and connection pill for one shrink step.
-func (s *Shell) topBarRightFor(f topFit) string {
+func (s *Shell) topBarRightFor(f topFit) (string, []crumbSpan) {
 	t := s.topBar
 	cut := func(txt string, n int) string {
 		if n > 0 {
@@ -818,14 +818,25 @@ func (s *Shell) topBarRightFor(f topFit) string {
 	// A segment with no text is left out, so a caller without a profile or a
 	// store (the mappings workspace) shows only the pills it has.
 	var segs []string
+	var spans []crumbSpan
+	x := 0
+	add := func(name, text string) {
+		if len(segs) > 0 {
+			x += 3 // the " › " separator
+		}
+		w := lipgloss.Width(text)
+		spans = append(spans, crumbSpan{name: name, start: x, end: x + w})
+		x += w
+		segs = append(segs, text)
+	}
 	if t.Profile.Text != "" && !f.noProfile {
-		segs = append(segs, crumb(t.Profile, style.Secondary))
+		add("profile", crumb(t.Profile, style.Secondary))
 	}
 	if store.Text != "" && !f.noStore {
-		segs = append(segs, crumb(store, style.Violet))
+		add("store", crumb(store, style.Violet))
 	}
 	if t.Model.Text != "" && !f.noModel {
-		segs = append(segs, crumb(TopSeg{t.Model.Icon, cut(t.Model.Text, f.modelMax) + t.Suffix}, style.Orange))
+		add("model", crumb(TopSeg{t.Model.Icon, cut(t.Model.Text, f.modelMax) + t.Suffix}, style.Orange))
 	}
 	right := strings.Join(segs, style.Faint.Render(" › "))
 	if t.Conn != ConnNone {
@@ -834,7 +845,30 @@ func (s *Shell) topBarRightFor(f topFit) string {
 		}
 		right += connPill(t, f.shortConn)
 	}
-	return right
+	return right, spans
+}
+
+// crumbSpan is one rendered breadcrumb segment's columns, relative to the
+// start of the bar's right side.
+type crumbSpan struct {
+	name       string
+	start, end int
+}
+
+// BreadcrumbHit returns which top-bar segment ("profile", "store" or "model")
+// is at screen cell (x, y), or "" when the click missed or the segment was
+// dropped for width. It reads the layout renderTopBar draws.
+func (s *Shell) BreadcrumbHit(x, y int) string {
+	if y != 0 || s.topBar == nil {
+		return ""
+	}
+	_, spans, origin := s.layoutTopBar()
+	for _, sp := range spans {
+		if x >= origin+sp.start && x < origin+sp.end {
+			return sp.name
+		}
+	}
+	return ""
 }
 
 // topBarBadge is the app badge. The CLI version is shown under the sidebar
@@ -859,12 +893,20 @@ func (s *Shell) renderTopBar() string {
 	if s.topBar == nil {
 		return s.renderTopBarPlain()
 	}
+	line, _, _ := s.layoutTopBar()
+	return line
+}
+
+// layoutTopBar renders the pill bar and returns its line, the breadcrumb
+// segment spans and the screen column where the right side starts. Drawing and
+// hit-testing both go through it, so they cannot drift.
+func (s *Shell) layoutTopBar() (string, []crumbSpan, int) {
 	room := s.width - 2 // one margin column each side
 	bd := s.topBarBadge()
 	fits := func(right string) bool { return lipgloss.Width(bd)+1+lipgloss.Width(right) <= room }
-	right := s.topBarRightFor(topFit{})
+	right, spans := s.topBarRightFor(topFit{})
 	pick := func(f topFit) bool {
-		right = s.topBarRightFor(f)
+		right, spans = s.topBarRightFor(f)
 		return fits(right)
 	}
 	modelW := lipgloss.Width(s.topBar.Model.Text)
@@ -895,7 +937,8 @@ func (s *Shell) renderTopBar() string {
 		done = pick(f)
 	}
 	gap := max(room-lipgloss.Width(bd)-lipgloss.Width(right), 1)
-	return ansi.Truncate(" "+bd+strings.Repeat(" ", gap)+right+" ", s.width, "")
+	line := ansi.Truncate(" "+bd+strings.Repeat(" ", gap)+right+" ", s.width, "")
+	return line, spans, 1 + lipgloss.Width(bd) + gap
 }
 
 // renderTopBarPlain is the pill-less bar used when SetTopBar was not called.

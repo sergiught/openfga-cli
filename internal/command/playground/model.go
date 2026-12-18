@@ -240,6 +240,9 @@ type Model struct {
 	// glyphHint asks Init to advertise ctrl+g once on startup. See
 	// needsGlyphHint for when that is warranted.
 	glyphHint bool
+	// firstRun asks Init for the one-time "how to get around" hint: the config
+	// file did not exist before this launch, or this is a sandbox session.
+	firstRun bool
 	// storesForbidden is set when listing stores was rejected by the server for
 	// lack of permission (401/403). The Stores panel then shows a "no permission
 	// to manage stores" notice instead of an empty "no stores" state.
@@ -604,9 +607,16 @@ func initialPendingLoads(storeID string) int {
 	return 5 // stores, model, tuples, changes, assertions
 }
 
+// firstRunHint is the one-time startup toast for a new config or a sandbox.
+const firstRunHint = "1–9 sections · ctrl+k commands · ? help"
+
 // Init kicks off initial loads.
 func (m Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{m.spinner.Tick, loadStoresCmd(m.ctx, m.client, m.storesGen)}
+	// Pushed first so the more specific notices below stay on top of it.
+	if m.firstRun {
+		cmds = append(cmds, func() tea.Msg { return bootNoticeMsg{text: firstRunHint} })
+	}
 	if m.bootNotice != "" {
 		notice := m.bootNotice
 		cmds = append(cmds, func() tea.Msg { return bootNoticeMsg{text: notice} })
@@ -697,13 +707,15 @@ func Run(ctx context.Context, cli *cli.CLI) error {
 	// still run without it, just without persisting selections — but the
 	// failure must still be visible to the user rather than silently swallowed
 	// at debug level.
-	if !cli.Config.Existed() {
+	firstRun := !cli.Config.Existed()
+	if firstRun {
 		if err := cli.SaveConfig(); err != nil {
 			cli.Logger.Warn("failed to write initial config", "error", err)
 		}
 	}
 	m := newModel(ctx, cli, cl, r.StoreID, r.ModelID)
 	m.bootNotice = bootNotice
+	m.firstRun = firstRun
 	return launch(ctx, cli, m, rec)
 }
 
@@ -870,6 +882,7 @@ func newSandboxModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, o Sa
 		}
 	}
 	m.adoptEphemeral(name, cl, o.Endpoint, "", "")
+	m.firstRun = true
 	if o.Endpoint != "" {
 		m.bootNotice = "playground at " + o.Endpoint
 	}
