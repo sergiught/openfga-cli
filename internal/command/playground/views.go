@@ -1047,7 +1047,7 @@ func (m Model) statusKeys() []string {
 	// Sub-editors that capture every key advertise only their own bindings.
 	switch {
 	case m.formErr != "":
-		return []string{"↵ dismiss", "esc"}
+		return []string{"↵ dismiss", "esc close"}
 	case m.formKind == formCreateStore:
 		// Single-field form: Enter submits (ctrl+s also works); match the dialog hint.
 		return []string{"↵ create", "esc cancel"}
@@ -1073,26 +1073,26 @@ func (m Model) statusKeys() []string {
 		// whole playground rather than just the in-flight suite.
 		return []string{"running…", "ctrl+c quit"}
 	case m.section == secModel && m.modelPicking:
-		return []string{"↑↓ browse", "↵ select", "esc"}
+		return []string{"↑↓ browse", "↵ select", "esc cancel"}
 	case m.section == secQuery && m.historyPicking:
-		return []string{"↑↓ browse", "↵ rerun", "esc"}
+		return []string{"↑↓ browse", "↵ rerun", "esc cancel"}
 	case m.section == secQuery && m.editing:
 		// Enter advances between fields and only runs on the last one; ctrl+s
 		// runs from anywhere. Spell both out so the hint matches reality.
-		return []string{"↑↓ field", "tab mode", "↵ next/run", "ctrl+s run", "ctrl+r resolve", "esc"}
+		return []string{"↑↓ field", "tab mode", "↵ next/run", "ctrl+s run", "ctrl+r resolve", "esc done"}
 	case m.section == secQuery && m.showRes:
-		return []string{"↑↓←→ scroll", "p ACL path", "r close", "esc"}
+		return []string{"↑↓←→ scroll", "p ACL path", "r close", "esc back"}
 	}
 	// Sidebar (tab selection) focus: browse tabs, enter to descend.
 	if m.focus == shell.FocusSidebar {
-		return []string{"↑↓/tab", "↵ open", "1-9 jump", "ctrl+k palette", "q quit"}
+		return []string{"↑↓/tab move", "↵ open", "1-9 jump", "ctrl+k palette", "q quit"}
 	}
 	// Panel focus: section-specific keys, esc back to the tabs.
 	switch m.section {
 	case secProfiles:
-		return []string{"↑↓", "↵ switch", "a add", "e edit", "d delete", "esc"}
+		return []string{"↑↓ move", "↵ switch", "a add", "e edit", "d delete", "esc back"}
 	case secStores:
-		return []string{"↑↓", "/ filter", "↵ select", "a add", "d delete", "r reload", "esc"}
+		return []string{"↑↓ move", "/ filter", "↵ select", "a add", "d delete", "r reload", "esc back"}
 	case secModel:
 		if m.opt.view == optReview {
 			return []string{"space accept", "a all", "w write new model", "B benchmark selection", "esc back to graph"}
@@ -1107,22 +1107,22 @@ func (m Model) statusKeys() []string {
 				hints = append(hints, "a all lines")
 			}
 		}
-		return append(hints, "B benchmark · o optimize", "e edit DSL", "m switch", "r reload", "esc")
+		return append(hints, "B benchmark · o optimize", "e edit DSL", "m switch", "r reload", "esc back")
 	case secTuples:
 		if m.width < 120 {
 			// The count on the other side of the footer is worth more than the
 			// compact-view hint, which the ? overlay also carries.
-			return []string{"↑↓", "/ find", "f filter", "a add", "d del", "r reload", "esc"}
+			return []string{"↑↓ move", "/ find", "f filter", "a add", "d del", "r reload", "esc back"}
 		}
-		return []string{"↑↓", "/ find", "f filter", "a add", "d delete", "r reload", m.compactHint(), "esc"}
+		return []string{"↑↓ move", "/ find", "f filter", "a add", "d delete", "r reload", m.compactHint(), "esc back"}
 	case secChanges:
-		return []string{"↑↓", "/ filter", "r reload", m.compactHint(), "esc"}
+		return []string{"↑↓ move", "/ filter", "r reload", m.compactHint(), "esc back"}
 	case secQuery:
-		return []string{"i/↵ edit", "tab mode", "h rerun", "r resolve", "esc"}
+		return []string{"i/↵ edit", "tab mode", "h rerun", "r resolve", "esc back"}
 	case secAssertions:
-		return []string{"↑↓", "↵ run", "a add", "e edit", "d delete", "t run all", m.compactHint(), "esc"}
+		return []string{"↑↓ move", "↵ run", "a add", "e edit", "d delete", "t run all", m.compactHint(), "esc back"}
 	case secAPILogs:
-		return []string{"↑↓ list", "tab section", "j down/k up", "←→ url", "c fmt", "x clear", "esc"}
+		return []string{"↑↓ list", "tab section", "j down/k up", "←→ url", "c fmt", "x clear", "esc back"}
 	case secTestResults:
 		return m.testResultsFooterKeys()
 	}
@@ -1140,7 +1140,7 @@ func (m Model) compactHint() string {
 
 // testResultsFooterKeys returns the Tests section's footer keycap hints,
 // tiered by terminal width (m.width) so the essential navigation ("↑↓
-// select") and way-out ("esc") hints always survive. Without tiering, the
+// select") and way-out ("esc back") hints always survive. Without tiering, the
 // full hint list renders wider than even a 120-column terminal — and
 // shell.Shell.renderStatus truncates the *whole* joined key row from its
 // right-hand end when the row overflows, which cuts off the trailing hints
@@ -1152,13 +1152,13 @@ func (m Model) compactHint() string {
 func (m Model) testResultsFooterKeys() []string {
 	switch {
 	case m.width >= 120:
-		return []string{"↑↓ select", "↵/space expand", "n new", "e edit", "d delete", "r run", "R run file", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc"}
+		return []string{"↑↓ select", "↵ expand", "n new", "e edit", "d delete", "r run", "R run file", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc back"}
 	case m.width >= 100:
-		return []string{"↑↓ select", "↵ expand", "n new", "e edit", "d del", "r run", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc"}
+		return []string{"↑↓ select", "↵ open", "n new", "e edit", "d del", "r run", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc back"}
 	case m.width >= 80:
-		return []string{"↑↓ select", "n new", "r run", m.wbCoverageFooterHint(), "esc"}
+		return []string{"↑↓ select", "n new", "r run", m.wbCoverageFooterHint(), "esc back"}
 	default:
-		return []string{"↑↓ select", "esc"}
+		return []string{"↑↓ select", "esc back"}
 	}
 }
 
@@ -1381,6 +1381,11 @@ func (m Model) positionText() string {
 	case secAssertions:
 		return pos(m.assertionsList, "assertion", len(m.assertions))
 	case secQuery:
+		// The open resolution tree has no fields; the form's position would
+		// read as a stale "field 1/4" over it.
+		if m.showRes && m.resTree != nil {
+			return plural(resNodeCount(m.resTree), "node")
+		}
 		if m.qform == nil {
 			return ""
 		}
@@ -1408,6 +1413,15 @@ func (m Model) positionText() string {
 		}
 	}
 	return ""
+}
+
+// resNodeCount is the number of nodes in a resolution tree.
+func resNodeCount(n *fga.ResNode) int {
+	c := 1
+	for _, ch := range n.Children {
+		c += resNodeCount(ch)
+	}
+	return c
 }
 
 // relationCount is the number of relation definitions across every type of

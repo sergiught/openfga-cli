@@ -1035,8 +1035,11 @@ func (m *Model) refreshResVP() {
 			body = style.Faint.Render("no granting path — this relation doesn't resolve to the user")
 		}
 	}
+	body = centreIfFits(body, m.resVP.Width())
 	m.resVP.SetContent(body)
-	m.resVP.SetXOffset(topRowOffset(body, m.resVP.Width()))
+	// Never scroll on open: a tree wider than the pane starts left-aligned so
+	// its left-most box is not clipped, and a narrower one is centred instead.
+	m.resVP.SetXOffset(0)
 }
 
 // --- list population ---

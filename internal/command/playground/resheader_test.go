@@ -94,10 +94,9 @@ func TestResolutionHeaderClickActions(t *testing.T) {
 	}
 }
 
-// A wide resolution tree centres its root over every branch, so the root sits
-// far right of the viewport's left edge. The tree must open with the root in
-// view, not on the empty canvas beside it.
-func TestResolutionTreeOpensWithItsRootInView(t *testing.T) {
+// A wide resolution tree opens left-aligned, so its left-most box is not
+// clipped at column 0; the root centred over the branches may be scrolled to.
+func TestResolutionTreeOpensLeftAlignedWhenWide(t *testing.T) {
 	var kids []*fga.ResNode
 	for i := 0; i < 8; i++ {
 		kids = append(kids, &fga.ResNode{Name: "document:roadmap#branch" + string(rune('a'+i)), Users: []string{"team:engineering#member"}})
@@ -110,9 +109,56 @@ func TestResolutionTreeOpensWithItsRootInView(t *testing.T) {
 	mm.resTree = root
 	mm.resVP.SetWidth(60)
 	mm.refreshResVP()
+	if mm.resVP.XOffset() != 0 {
+		t.Fatalf("a wide tree must open unscrolled, got x offset %d", mm.resVP.XOffset())
+	}
 	vp := ansi.Strip(mm.resVP.View())
-	if !strings.Contains(strings.Split(vp, "\n")[0], "╭") {
-		t.Fatalf("the root box is out of view:\n%s", vp)
+	boxAtEdge := false
+	for _, l := range strings.Split(vp, "\n") {
+		boxAtEdge = boxAtEdge || strings.HasPrefix(l, "╭")
+	}
+	if !boxAtEdge {
+		t.Fatalf("the left-most box is clipped:\n%s", vp)
+	}
+}
+
+// A tree narrower than the pane is centred in it.
+func TestResolutionTreeIsCentredWhenItFits(t *testing.T) {
+	root := &fga.ResNode{Name: "document:roadmap#viewer", Users: []string{"user:anne"}}
+	m := newTestModel()
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	mm := m.(Model)
+	mm.result.vals = [3]string{"user:anne", "viewer", "document:roadmap"}
+	mm.resTree = root
+	mm.resVP.SetWidth(80)
+	mm.refreshResVP()
+	first := strings.Split(ansi.Strip(mm.resVP.View()), "\n")[0]
+	lead := lipgloss.Width(first) - lipgloss.Width(strings.TrimLeft(first, " "))
+	trail := 80 - lead - lipgloss.Width(strings.TrimSpace(first))
+	if lead < 5 || lead-trail > 3 || trail-lead > 3 {
+		t.Fatalf("a narrow tree should be centred, got %d left / %d right: %q", lead, trail, first)
+	}
+}
+
+// While the tree is open the counter is the tree's, never the query form's
+// "field i/n", and every hint key carries a label.
+func TestResolutionTreeCounterAndHints(t *testing.T) {
+	m := newTestModel()
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	mm := m.(Model)
+	mm.section = secQuery
+	mm.showRes = true
+	mm.resTree = &fga.ResNode{Name: "a#b", Op: fga.ResUnion, Children: []*fga.ResNode{{Name: "c#d"}, {Name: "e#f"}}}
+	if got := mm.positionText(); got != "3 nodes" {
+		t.Fatalf("counter = %q, want 3 nodes", got)
+	}
+	for _, k := range mm.statusKeys() {
+		if !strings.Contains(k, " ") {
+			t.Fatalf("hint %q has no label", k)
+		}
+	}
+	if !strings.Contains(strings.Join(mm.statusKeys(), "|"), "esc back") {
+		t.Fatalf("tree hints must label esc: %v", mm.statusKeys())
 	}
 }
 
@@ -138,5 +184,22 @@ func TestResolutionPaneHasNoDuplicateHeaderOrRule(t *testing.T) {
 	}
 	if got := len(strings.Split(body, "\n")); got > func() int { _, h := mm.contentSize(); return h }() {
 		t.Errorf("the pane is %d rows, taller than the main pane", got)
+	}
+}
+
+// Every status/toolbar hint names what its key does, in every section and
+// focus layer: a bare "esc" tells the user nothing.
+func TestNoHintKeyIsUnlabeled(t *testing.T) {
+	for sec := range sectionNames {
+		for _, focus := range []shell.Focus{shell.FocusSidebar, shell.FocusPanel} {
+			for _, width := range []int{80, 100, 120, 160} {
+				m := Model{section: section(sec), focus: focus, width: width}
+				for _, k := range m.statusKeys() {
+					if k != "" && !strings.Contains(k, " ") {
+						t.Errorf("section %d focus %v width %d: hint %q is unlabeled", sec, focus, width, k)
+					}
+				}
+			}
+		}
 	}
 }
