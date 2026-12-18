@@ -16,6 +16,7 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/fga"
 )
 
 // TestQueryFieldCount verifies list-relations uses two input fields (User,
@@ -60,7 +61,7 @@ func TestRelationsForTypeErrors(t *testing.T) {
 
 // TestQueryLabelsListRelations verifies the two-field labels for the new mode.
 func TestQueryLabelsListRelations(t *testing.T) {
-	labels, _ := queryLabels("list-relations")
+	labels, _ := queryLabels("list-relations", fga.Graph{})
 	if labels[0] != "User" || labels[1] != "Object" {
 		t.Errorf("queryLabels(list-relations) labels = %v, want [User Object …]", labels)
 	}
@@ -69,10 +70,10 @@ func TestQueryLabelsListRelations(t *testing.T) {
 // TestBuildQueryFormListRelationsHasTwoFields verifies the form carries two
 // input fields plus the context toggle (three values), one fewer than check.
 func TestBuildQueryFormListRelationsHasTwoFields(t *testing.T) {
-	if n := len(buildQueryForm("list-relations", 80, false).Values()); n != 3 {
+	if n := len(buildQueryForm("list-relations", 80, false, fga.Graph{}).Values()); n != 3 {
 		t.Errorf("list-relations form has %d values, want 3 (User, Object, toggle)", n)
 	}
-	if n := len(buildQueryForm("check", 80, false).Values()); n != 4 {
+	if n := len(buildQueryForm("check", 80, false, fga.Graph{}).Values()); n != 4 {
 		t.Errorf("check form has %d values, want 4 (User, Relation, Object, toggle)", n)
 	}
 }

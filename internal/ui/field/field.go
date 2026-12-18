@@ -55,12 +55,28 @@ func New(label, placeholder string) *Field {
 	// leak a 256-color placeholder gray and a white reverse-video cursor.
 	st := in.Styles()
 	text := lipgloss.NewStyle().Foreground(style.Fg)
-	placeholderStyle := lipgloss.NewStyle().Foreground(style.Faintc)
-	st.Focused.Text, st.Focused.Placeholder = text, placeholderStyle
-	st.Blurred.Text, st.Blurred.Placeholder = text, placeholderStyle
+	ph := placeholderStyle()
+	st.Focused.Text, st.Focused.Placeholder = text, ph
+	st.Blurred.Text, st.Blurred.Placeholder = text, ph
 	st.Cursor.Color = style.Primary
 	in.SetStyles(st)
 	return &Field{kind: kindText, label: label, in: in}
+}
+
+// NewExample is New for a placeholder that is an example value: it reads
+// "e.g. <example>" so it can't be mistaken for typed text.
+func NewExample(label, example string) *Field {
+	return New(label, "e.g. "+example)
+}
+
+// placeholderStyle renders placeholders faint and italic, so they stay
+// distinguishable from typed text without colour (the mono theme).
+func placeholderStyle() lipgloss.Style {
+	st := lipgloss.NewStyle().Foreground(style.Faintc).Italic(true)
+	if style.Active.Name == "mono" {
+		st = st.Faint(true)
+	}
+	return st
 }
 
 // NewArea returns a multi-line text field, for values such as expressions whose
@@ -86,13 +102,12 @@ func NewArea(label, placeholder string) *Field {
 // styleArea themes an area like New themes a text input.
 func (f *Field) styleArea() {
 	text := lipgloss.NewStyle().Foreground(style.Fg)
-	placeholder := lipgloss.NewStyle().Foreground(style.Faintc)
+	placeholder := placeholderStyle()
 	focused := lipgloss.NewStyle()
 	st := f.area.Styles()
 	st.Focused = textarea.StyleState{Base: focused, Text: text, CursorLine: text, Placeholder: placeholder, EndOfBuffer: focused}
 	plain := lipgloss.NewStyle().Foreground(style.Fg)
-	faint := lipgloss.NewStyle().Foreground(style.Faintc)
-	st.Blurred = textarea.StyleState{Text: plain, CursorLine: plain, Placeholder: faint}
+	st.Blurred = textarea.StyleState{Text: plain, CursorLine: plain, Placeholder: placeholder}
 	st.Cursor.Color = style.Primary
 	f.area.SetStyles(st)
 }

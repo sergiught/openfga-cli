@@ -59,6 +59,11 @@ type Graph struct {
 	src *openfga.AuthorizationModel
 }
 
+// HasConditions reports whether the model defines any ABAC conditions.
+func (g Graph) HasConditions() bool {
+	return g.src != nil && len(g.src.Conditions) > 0
+}
+
 // RelationsForObject returns every relation defined on the type of object (the
 // part before the ":"), in the graph's sorted order. It backs the
 // list-relations query, which tests a user against all of them. It errors when

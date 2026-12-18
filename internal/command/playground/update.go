@@ -723,7 +723,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			if draft != nil && !msg.deleted && !isConnErr(msg.err) && m.canReopenTupleForm(draft) {
 				dw, dh := m.sh.DialogSize()
-				m.form = buildWriteTupleForm(dw)
+				m.form = buildWriteTupleForm(dw, m.graph)
 				m.form.SetHeight(dh)
 				m.form.SetValues(draft)
 				m.form.Resume()
@@ -880,13 +880,6 @@ func isNoModels(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "no authorization models found")
 }
 
-// toastErr surfaces a failed API call as a transient toast (and flags a
-// possible connection loss). A normal API error stays out of the footer status
-// line, but a connection failure is persisted there — a toast expires after a
-// few seconds while the outage doesn't, and the user may not have been looking.
-// It also collapses the storm of per-section toasts that a single unreachable
-// server produces (stores + model + tuples + changes + assertions all fail at
-// once) into one, so the stack isn't flooded with the same outage.
 // canReopenTupleForm reports whether a failed tuple write may bring the form
 // back: only while the user is still where they submitted it, with nothing
 // else open over it.
@@ -900,6 +893,13 @@ func (m Model) canReopenTupleForm(draft []string) bool {
 	return len(draft) > 0
 }
 
+// toastErr surfaces a failed API call as a transient toast (and flags a
+// possible connection loss). A normal API error stays out of the footer status
+// line, but a connection failure is persisted there — a toast expires after a
+// few seconds while the outage doesn't, and the user may not have been looking.
+// It also collapses the storm of per-section toasts that a single unreachable
+// server produces (stores + model + tuples + changes + assertions all fail at
+// once) into one, so the stack isn't flooded with the same outage.
 func (m *Model) toastErr(label string, err error) tea.Cmd {
 	wasConnLost := m.connLost
 	m.connLost = isConnErr(err)

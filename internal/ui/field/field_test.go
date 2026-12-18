@@ -8,6 +8,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
 )
 
 func key(s string) tea.KeyPressMsg {
@@ -377,5 +379,39 @@ func TestFormPositionCountsVisibleFields(t *testing.T) {
 	f.FocusIndex(2)
 	if at, of := f.Position(); at != 2 || of != 2 {
 		t.Fatalf("position with a hidden field = %d/%d, want 2/2", at, of)
+	}
+}
+
+func TestPlaceholderIsItalicAndFaint(t *testing.T) {
+	f := NewForm(New("User", "e.g. user:anne"))
+	f.SetWidth(40)
+	f.Init()
+	out := f.View()
+	if !strings.Contains(ansi.Strip(out), "e.g. user:anne") {
+		t.Fatalf("placeholder missing: %q", out)
+	}
+	if !strings.Contains(out, "\x1b[3") && !strings.Contains(out, ";3m") && !strings.Contains(out, ";3;") {
+		t.Errorf("placeholder is not italic: %q", out)
+	}
+}
+
+func TestNewExamplePrefixesEg(t *testing.T) {
+	f := NewForm(NewExample("User", "user:anne"))
+	f.SetWidth(40)
+	f.Init()
+	if !strings.Contains(ansi.Strip(f.View()), "e.g. user:anne") {
+		t.Fatalf("example placeholder missing: %q", ansi.Strip(f.View()))
+	}
+}
+
+func TestPlaceholderDistinguishableInMono(t *testing.T) {
+	style.Apply(theme.Mono())
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	f := NewForm(New("User", "e.g. user:anne"))
+	f.SetWidth(40)
+	f.Init()
+	out := f.View()
+	if !strings.Contains(out, "\x1b[") || !strings.Contains(out, "3") {
+		t.Errorf("mono placeholder carries no italic/faint attribute: %q", out)
 	}
 }

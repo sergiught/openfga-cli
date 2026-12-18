@@ -32,11 +32,11 @@ func (m Model) enterForm(kind formKind) (tea.Model, tea.Cmd) {
 	case formCreateStore:
 		m.form = buildCreateStoreForm(dw)
 	case formWriteTuple:
-		m.form = buildWriteTupleForm(dw)
+		m.form = buildWriteTupleForm(dw, m.graph)
 	case formTupleFilter:
-		m.form = buildTupleFilterForm(dw, m.tupleFilters.draft)
+		m.form = buildTupleFilterForm(dw, m.tupleFilters.draft, m.graph)
 	case formWriteAssertion:
-		m.form = buildWriteAssertionForm(dw)
+		m.form = buildWriteAssertionForm(dw, m.graph)
 	case formAddProfile:
 		m.profileAuthMethod = config.AuthNone
 		m.form = buildProfileForm(true, m.profileAuthMethod, dw)
@@ -134,11 +134,14 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if err != nil {
 				return resume(err.Error())
 			}
-			cond, err := parseCondition(vals[3], vals[4])
-			if err != nil {
-				return resume(err.Error())
+			// The condition fields exist only for models with conditions.
+			if len(vals) >= 5 {
+				cond, err := parseCondition(vals[3], vals[4])
+				if err != nil {
+					return resume(err.Error())
+				}
+				key.Condition = cond
 			}
-			key.Condition = cond
 			m.tupleDraft, m.tupleDraftSection = vals, m.section
 			m.beginLoad()
 			m.tupleMutating = true

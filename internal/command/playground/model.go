@@ -1377,7 +1377,7 @@ func (m *Model) rebuildQueryForm() {
 	if w < 1 {
 		w = 1
 	}
-	m.qform = buildQueryForm(queryModes[m.qmode], w, m.qShowContext)
+	m.qform = buildQueryForm(queryModes[m.qmode], w, m.qShowContext, m.graph)
 	m.qform.SetHeight(h - 2)
 	m.qform.Init()
 }

@@ -307,7 +307,7 @@ func (m Model) dialogContent() (string, string) {
 	case m.formKind == formCreateStore:
 		return "Create Store", m.form.View() + "\n\n" + style.Faint.Render("↵ create · esc cancel")
 	case m.formKind == formWriteTuple:
-		return "Write Tuple", m.form.View() + "\n\n" + style.Faint.Render("tab move · ctrl+s submit · esc cancel")
+		return "Write Tuple", m.form.View()
 	case m.formKind == formTupleFilter:
 		subtitle := "Re-reads from the server; needs an object.\nSubmit all blank to clear."
 		if m.tupleFilters.draft != m.tupleFilters.wanted {

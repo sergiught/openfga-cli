@@ -92,10 +92,10 @@ func TestPaletteBackspaceAndReopenResetQuery(t *testing.T) {
 
 func TestFormHintIsPrecededByABlankLine(t *testing.T) {
 	m := newTestModel().(Model)
-	nm, _ := m.enterForm(formWriteTuple)
+	nm, _ := m.enterForm(formCreateStore)
 	lines := strings.Split(stripANSIView(nm.(Model).viewString()), "\n")
 	for i, ln := range lines {
-		if strings.Contains(ln, "ctrl+s submit") && strings.Contains(ln, "tab move") {
+		if strings.Contains(ln, "↵ create") && strings.Contains(ln, "esc cancel") {
 			if i == 0 {
 				t.Fatal("hint is on the first row")
 			}

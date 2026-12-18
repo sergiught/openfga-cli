@@ -8,17 +8,40 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/field"
 )
 
-// queryLabels returns the three field labels+placeholders for a query mode.
-func queryLabels(mode string) (labels [3]string, placeholders [3]string) {
+// modelExamples picks the example user, relation and object the forms show as
+// placeholders: the first relation of the loaded model that takes a plain
+// (non-userset) user type directly. Without such a relation (no model loaded
+// yet) it falls back to the generic document example.
+func modelExamples(g fga.Graph) (user, relation, object string) {
+	for _, t := range g.Types {
+		for _, e := range g.Edges {
+			if e.Kind == "direct" && e.From == t.Name && e.ToRelation == "" && e.Via != "" {
+				return e.To + ":anne", e.Via, t.Name + ":roadmap"
+			}
+		}
+	}
+	return "user:anne", "viewer", "document:roadmap"
+}
+
+// typeOf is the type part of a type:id example.
+func typeOf(ref string) string {
+	t, _, _ := strings.Cut(ref, ":")
+	return t
+}
+
+// queryLabels returns the three field labels+placeholders for a query mode,
+// with examples drawn from the loaded model.
+func queryLabels(mode string, g fga.Graph) (labels [3]string, placeholders [3]string) {
+	u, r, o := modelExamples(g)
 	switch mode {
 	case "list-objects":
-		return [3]string{"Type", "Relation", "User"}, [3]string{"document", "viewer", "user:anne"}
+		return [3]string{"Type", "Relation", "User"}, [3]string{typeOf(o), r, u}
 	case "list-users":
-		return [3]string{"Object", "Relation", "User type"}, [3]string{"document:roadmap", "viewer", "user"}
+		return [3]string{"Object", "Relation", "User type"}, [3]string{o, r, typeOf(u)}
 	case "list-relations":
-		return [3]string{"User", "Object", ""}, [3]string{"user:anne", "document:roadmap", ""}
+		return [3]string{"User", "Object", ""}, [3]string{u, o, ""}
 	default: // check
-		return [3]string{"User", "Relation", "Object"}, [3]string{"user:anne", "viewer", "document:roadmap"}
+		return [3]string{"User", "Relation", "Object"}, [3]string{u, r, o}
 	}
 }
 
@@ -26,11 +49,11 @@ func queryLabels(mode string) (labels [3]string, placeholders [3]string) {
 // fields are hidden behind a toggle so the common query stays three fields;
 // flipping the toggle reveals them (see advanceQueryForm's rebuild).
 // Values() = [a, b, c, show_context, context_json?, contextual?].
-func buildQueryForm(mode string, w int, showContext bool) *field.Form {
-	labels, ph := queryLabels(mode)
+func buildQueryForm(mode string, w int, showContext bool, g fga.Graph) *field.Form {
+	labels, ph := queryLabels(mode, g)
 	fields := make([]*field.Field, 0, 4)
 	for i := 0; i < queryFieldCount(mode); i++ {
-		fields = append(fields, field.New(labels[i], ph[i]))
+		fields = append(fields, field.NewExample(labels[i], ph[i]))
 	}
 	fields = append(fields, field.NewToggle("Context + Contextual Tuples", "on", "off", showContext))
 	// The user/object fields sit at different positions per mode.
@@ -48,8 +71,8 @@ func buildQueryForm(mode string, w int, showContext bool) *field.Form {
 	}
 	if showContext {
 		fields = append(fields,
-			field.New("Context (JSON)", `{"current_time":"2023-01-01T00:00:00Z"}`).WithValidate(vJSON),
-			field.New("Contextual Tuples", "user:anne member team:eng; user:bob viewer doc:1"),
+			field.NewExample("Context (JSON)", `{"current_time":"2023-01-01T00:00:00Z"}`).WithValidate(vJSON),
+			field.NewExample("Contextual Tuples", "user:anne member team:eng; user:bob viewer doc:1"),
 		)
 	}
 	f := field.NewForm(fields...)
@@ -59,22 +82,30 @@ func buildQueryForm(mode string, w int, showContext bool) *field.Form {
 
 // buildCreateStoreForm builds the create-store form. Read with Values()[0].
 func buildCreateStoreForm(w int) *field.Form {
-	f := field.NewForm(field.New("Store name", "my-store"))
+	f := field.NewForm(field.NewExample("Store name", "my-store"))
 	f.SetWidth(w)
 	return f
 }
 
-// buildWriteTupleForm builds the add-tuple form. The condition fields are
-// optional (for `[user with …]` relations).
-// Values() = [user, relation, object, condition, condition_context].
-func buildWriteTupleForm(w int) *field.Form {
-	f := field.NewForm(
-		field.New("User", "user:anne").WithValidate(vUser),
-		field.New("Relation", "viewer"),
-		field.New("Object", "document:roadmap").WithValidate(vObject),
-		field.New("Condition", "non_expired_grant"),
-		field.New("Condition context (JSON)", `{"grant_duration":"10m"}`).WithValidate(vJSON),
-	)
+// buildWriteTupleForm builds the add-tuple form. The optional condition fields
+// (for `[user with …]` relations) appear only when the model defines
+// conditions.
+// Values() = [user, relation, object] or, with conditions,
+// [user, relation, object, condition, condition_context].
+func buildWriteTupleForm(w int, g fga.Graph) *field.Form {
+	u, r, o := modelExamples(g)
+	fields := []*field.Field{
+		field.NewExample("User", u).WithValidate(vUser),
+		field.NewExample("Relation", r),
+		field.NewExample("Object", o).WithValidate(vObject),
+	}
+	if g.HasConditions() {
+		fields = append(fields,
+			field.NewExample("Condition", "non_expired_grant"),
+			field.NewExample("Condition context (JSON)", `{"grant_duration":"10m"}`).WithValidate(vJSON),
+		)
+	}
+	f := field.NewForm(fields...)
 	f.SetWidth(w)
 	return f
 }
@@ -85,13 +116,14 @@ func buildWriteTupleForm(w int) *field.Form {
 // a refusal, when it is the text the user still has to fix. All three fields
 // are optional; submitting them all empty clears the filter.
 // Values() = [user, relation, object].
-func buildTupleFilterForm(w int, cur tupleFilter) *field.Form {
+func buildTupleFilterForm(w int, cur tupleFilter, g fga.Graph) *field.Form {
+	u, r, o := modelExamples(g)
 	f := field.NewForm(
 		// The same checks the --user and --object flags apply, so the two
 		// surfaces say the same thing about the same value.
-		field.New("User", "user:anne").WithValidate(fga.ValidateReadUser),
-		field.New("Relation", "viewer").WithValidate(fga.ValidateReadRelation),
-		field.New("Object", "document:roadmap").WithValidate(fga.ValidateReadObject),
+		field.NewExample("User", u).WithValidate(fga.ValidateReadUser),
+		field.NewExample("Relation", r).WithValidate(fga.ValidateReadRelation),
+		field.NewExample("Object", o).WithValidate(fga.ValidateReadObject),
 	)
 	f.SetWidth(w)
 	f.SetValues([]string{cur.User, cur.Relation, cur.Object})
@@ -107,14 +139,15 @@ func tupleFilterFromForm(vals []string) tupleFilter {
 
 // buildWriteAssertionForm builds the add/edit-assertion form.
 // Values() = [user, relation, object, expect, contextual_tuples, context_json].
-func buildWriteAssertionForm(w int) *field.Form {
+func buildWriteAssertionForm(w int, g fga.Graph) *field.Form {
+	u, r, o := modelExamples(g)
 	f := field.NewForm(
-		field.New("User", "user:anne").WithValidate(vUser),
-		field.New("Relation", "reader"),
-		field.New("Object", "repo:openfga/openfga").WithValidate(vObject),
+		field.NewExample("User", u).WithValidate(vUser),
+		field.NewExample("Relation", r),
+		field.NewExample("Object", o).WithValidate(vObject),
 		field.NewToggle("Expect", "Allowed", "Denied", true),
-		field.New("Contextual Tuples", "user:anne member team:eng; user:bob viewer doc:1"),
-		field.New("Context (JSON)", `{"current_time":"2023-01-01T00:00:00Z"}`).WithValidate(vJSON),
+		field.NewExample("Contextual Tuples", "user:anne member team:eng; user:bob viewer doc:1"),
+		field.NewExample("Context (JSON)", `{"current_time":"2023-01-01T00:00:00Z"}`).WithValidate(vJSON),
 	)
 	f.SetWidth(w)
 	return f
@@ -146,7 +179,7 @@ func authMethodIndex(m string) int {
 func buildProfileForm(add bool, method string, w int) *field.Form {
 	var fields []*field.Field
 	if add {
-		fields = append(fields, field.New("Profile name", "staging"))
+		fields = append(fields, field.NewExample("Profile name", "staging"))
 	}
 	fields = append(fields,
 		field.New("API URL", config.DefaultAPIURL).WithValidate(vURL),
