@@ -139,6 +139,7 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return resume(err.Error())
 			}
 			key.Condition = cond
+			m.tupleDraft, m.tupleDraftSection = vals, m.section
 			m.beginLoad()
 			m.tupleMutating = true
 			m.tupleMutationGen++

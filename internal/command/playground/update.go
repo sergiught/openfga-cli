@@ -718,7 +718,20 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.tupleMutating = false
 		m.mutationStatus = ""
+		draft := m.tupleDraft
+		m.tupleDraft = nil
 		if msg.err != nil {
+			if draft != nil && !msg.deleted && !isConnErr(msg.err) && m.canReopenTupleForm(draft) {
+				dw, dh := m.sh.DialogSize()
+				m.form = buildWriteTupleForm(dw)
+				m.form.SetHeight(dh)
+				m.form.SetValues(draft)
+				m.form.Resume()
+				m.formKind = formWriteTuple
+				m.formErr = errStr(msg.err)
+				m.status = ""
+				return m, m.form.Init()
+			}
 			return m, m.toastErr("tuple", msg.err)
 		}
 		m.connLost = false
@@ -874,6 +887,19 @@ func isNoModels(err error) bool {
 // It also collapses the storm of per-section toasts that a single unreachable
 // server produces (stores + model + tuples + changes + assertions all fail at
 // once) into one, so the stack isn't flooded with the same outage.
+// canReopenTupleForm reports whether a failed tuple write may bring the form
+// back: only while the user is still where they submitted it, with nothing
+// else open over it.
+func (m Model) canReopenTupleForm(draft []string) bool {
+	if m.section != m.tupleDraftSection || m.formKind != formNone || m.formErr != "" {
+		return false
+	}
+	if m.helpOpen || m.paletteOpen || m.confirm != nil || m.opt.dialog || m.wb.newPromptOpen {
+		return false
+	}
+	return len(draft) > 0
+}
+
 func (m *Model) toastErr(label string, err error) tea.Cmd {
 	wasConnLost := m.connLost
 	m.connLost = isConnErr(err)

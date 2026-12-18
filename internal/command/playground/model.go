@@ -259,7 +259,12 @@ type Model struct {
 	storeDeleteGen         int
 	modelApplyGen          int
 	tupleMutationGen       int
-	assertionWriteGen      int
+	// tupleDraft is what the user submitted in the Write Tuple form, and
+	// tupleDraftSection the section they were in: a failed write reopens the
+	// form with these, unless they have moved on.
+	tupleDraft        []string
+	tupleDraftSection section
+	assertionWriteGen int
 
 	toasts toast.Model
 
@@ -2005,6 +2010,17 @@ func short(id string) string {
 func errStr(err error) string {
 	if err == nil {
 		return ""
+	}
+	// An API error's own text is "METHOD URL: status code message"; the
+	// server's message is what the user can act on.
+	var apiErr *openfga.ErrorResponse
+	if errors.As(err, &apiErr) {
+		switch {
+		case apiErr.Message != "":
+			return safeMultiline(apiErr.Message)
+		case apiErr.Code != "":
+			return safeMultiline(apiErr.Code)
+		}
 	}
 	return safeMultiline(err.Error())
 }
