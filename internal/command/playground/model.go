@@ -898,6 +898,10 @@ func (m *Model) rememberSandboxWorkspace() {
 // --- sizing ---
 
 func (m *Model) resize() {
+	// The shell sizes the main pane from its chrome (sidebar column, toolbar
+	// rows), which View normally fills in, so set it before measuring.
+	m.sh.SetSidebar(m.sidebarNav())
+	m.sh.SetTop("", "", m.toolbarText(), "")
 	m.sh.SetSize(m.width, m.height)
 	w, h := m.sh.MainSize()
 	lw := splitListWidth(w)

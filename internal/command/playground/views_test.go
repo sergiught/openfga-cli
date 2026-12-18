@@ -1,14 +1,18 @@
 package playground
 
 import (
+	"io"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 
+	"charm.land/log/v2"
 	"github.com/sergiught/go-openfga/openfga"
 
+	"github.com/sergiught/openfga-cli/internal/cli"
+	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/dsl"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
@@ -22,7 +26,7 @@ func newPaneModel(value string, totalW int) Model {
 	sh.SetSize(totalW, 30)
 	ed := vimedit.New()
 	ed.SetValue(value)
-	return Model{sh: sh, editor: ed, clock: motion.NewClock()}
+	return Model{sh: sh, editor: ed, clock: motion.NewClock(), cli: cli.New(log.New(io.Discard), config.New(), "test")}
 }
 
 func TestEditorBodyShowsFooterOnError(t *testing.T) {

@@ -216,10 +216,12 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			m.stopOptimizer()
 			m.graphView = 1 - m.graphView
 			m.initGraphState()
-			m.graphVP.SetContent(m.renderGraph())
+			body := m.renderGraph()
+			m.graphVP.SetContent(body)
 			m.resetGraphScroll()
 			m.revealSelectedGraphCard()
 			if m.graphView == 1 {
+				m.snapGraphTo(firstVisibleRow(body, m.graphVP.Width()))
 				m.status = "weighted graph — v for diagram"
 			} else {
 				m.status = "model diagram — v for weighted graph"

@@ -750,3 +750,38 @@ func TestNotebookOriginClicksReachListRowAndGraphCard(t *testing.T) {
 		t.Errorf("click on the drawn card selected %q, want %q", got, b.Type)
 	}
 }
+
+// githubSampleGraph parses the sandbox github sample, whose weighted graph has
+// a tall middle column that leaves the first screenful of the canvas empty.
+func githubSampleGraph(t *testing.T) fga.Graph {
+	t.Helper()
+	dsl, err := os.ReadFile("../../sandbox/samples/github/model.fga")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := transformer.TransformDSLToJSON(string(dsl))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var model openfga.AuthorizationModel
+	if err := json.Unmarshal([]byte(raw), &model); err != nil {
+		t.Fatal(err)
+	}
+	return fga.ParseModel(&model)
+}
+
+// TestWeightedGraphStartsOnItsFirstBoxes: the weighted layout centres short
+// columns vertically, so the toggle must open on the first boxes rather than on
+// the empty canvas above them.
+func TestWeightedGraphStartsOnItsFirstBoxes(t *testing.T) {
+	m := newTestModel()
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 24})
+	m, _ = m.Update(modelLoadedMsg{modelID: "gh", graph: githubSampleGraph(t)})
+	m, _ = m.Update(key("3"))
+	m, _ = m.Update(key("enter"))
+	m, _ = m.Update(key("v"))
+	vp := ansi.Strip(m.(Model).graphVP.View())
+	if !strings.Contains(vp, "╭") {
+		t.Fatalf("the weighted graph opens on an empty screen:\n%s", vp)
+	}
+}

@@ -333,3 +333,24 @@ func (m Model) scrollGraphTo(target float64) (tea.Model, tea.Cmd) {
 	m.graphVP.SetYOffset(int(math.Round(m.clock.Value("graph"))))
 	return m, cmd
 }
+
+// firstVisibleRow is the first line of body that draws something within the
+// first width columns, or failing that the first non-blank line. The weighted
+// layout centres short columns vertically, so the top-left of its canvas can be
+// empty for a whole screenful.
+func firstVisibleRow(body string, width int) int {
+	first := -1
+	for i, line := range strings.Split(ansi.Strip(body), "\n") {
+		r := []rune(line)
+		if strings.TrimSpace(line) != "" && first < 0 {
+			first = i
+		}
+		if len(r) > width {
+			r = r[:width]
+		}
+		if strings.TrimSpace(string(r)) != "" {
+			return i
+		}
+	}
+	return max(first, 0)
+}
