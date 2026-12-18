@@ -239,7 +239,7 @@ func TestForeignFrameIgnored(t *testing.T) {
 func TestAutoRespectsReducedAndMono(t *testing.T) {
 	enableForTest(t, false)
 	t.Setenv("OPENFGA_REDUCED_MOTION", "1")
-	Auto("aurora")
+	Auto("aurora", "")
 	if Enabled() {
 		t.Fatal("reduced motion must disable")
 	}
@@ -247,11 +247,11 @@ func TestAutoRespectsReducedAndMono(t *testing.T) {
 	t.Setenv("OFGA_REDUCED_MOTION", "")
 	t.Setenv("NO_COLOR", "")
 	t.Setenv("TERM", "xterm-256color")
-	Auto("mono")
+	Auto("mono", "")
 	if Enabled() {
 		t.Fatal("mono theme must disable")
 	}
-	Auto("aurora")
+	Auto("aurora", "")
 	if !Enabled() {
 		t.Fatal("aurora should enable")
 	}
@@ -301,5 +301,21 @@ func TestMoving(t *testing.T) {
 	c.Jump("x", 10)
 	if c.Moving("x") {
 		t.Fatal("jumped spring is settled")
+	}
+}
+
+func TestAutoRespectsConfigOff(t *testing.T) {
+	enableForTest(t, true)
+	t.Setenv("OPENFGA_REDUCED_MOTION", "")
+	t.Setenv("OFGA_REDUCED_MOTION", "")
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("TERM", "xterm-256color")
+	Auto("aurora", "off")
+	if Enabled() {
+		t.Fatal("config motion=off must disable")
+	}
+	Auto("aurora", "")
+	if !Enabled() {
+		t.Fatal("empty config should leave motion on")
 	}
 }

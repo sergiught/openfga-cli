@@ -163,6 +163,7 @@ type Config struct {
 	Active                    string              `toml:"active_profile"`
 	Theme                     string              `toml:"theme,omitempty"`
 	Icons                     string              `toml:"icons,omitempty"`
+	Motion                    string              `toml:"motion,omitempty"`
 	PendingCredentialCleanups []CredentialCleanup `toml:"pending_credential_cleanup,omitempty" json:"-"`
 	Profiles                  map[string]Profile  `toml:"profiles"`
 
@@ -261,6 +262,10 @@ func (c *Config) IconsMode() string {
 	}
 	return c.Icons
 }
+
+// MotionMode returns the configured motion preference: "off" disables the
+// playground's animation, anything else leaves it automatic.
+func (c *Config) MotionMode() string { return c.Motion }
 
 // resolvePath computes the config file path: an explicit OPENFGA_CONFIG wins,
 // otherwise the platform-appropriate default is used.

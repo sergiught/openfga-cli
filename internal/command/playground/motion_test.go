@@ -152,7 +152,7 @@ func TestReducedMotionDisablesEntranceAnimation(t *testing.T) {
 	t.Setenv("OPENFGA_REDUCED_MOTION", "1")
 	prev := motion.Enable(true)
 	t.Cleanup(func() { motion.Enable(prev) })
-	motion.Auto("dark") // what Run does before newModel
+	motion.Auto("dark", "") // what Run does before newModel
 
 	m := newBareModel("")
 	if got := m.clock.Value("entrance"); got != 0 {

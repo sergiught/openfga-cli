@@ -3,6 +3,9 @@ package playground
 import (
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
+	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -68,6 +71,29 @@ func (m Model) paletteCommands() []paletteCmd {
 		}
 	}
 	act("Clear API logs", "x · API Logs", secAPILogs, "x")
+	motionTitle := "Motion: turn off"
+	if !motion.Enabled() {
+		motionTitle = "Motion: turn on"
+	}
+	cmds = append(cmds,
+		paletteCmd{motionTitle, "", func(m Model) (tea.Model, tea.Cmd) {
+			cmd := m.toggleMotion()
+			return m, cmd
+		}},
+		paletteCmd{"Glyphs: cycle", "ctrl+g", func(m Model) (tea.Model, tea.Cmd) {
+			cmd := m.cycleIcons()
+			return m, cmd
+		}},
+	)
+	for _, name := range theme.Names() {
+		if name == style.Active.Name {
+			continue
+		}
+		cmds = append(cmds, paletteCmd{"Theme: " + name, "", func(m Model) (tea.Model, tea.Cmd) {
+			cmd := m.setTheme(name)
+			return m, cmd
+		}})
+	}
 	cmds = append(cmds,
 		paletteCmd{"Help", "?", func(m Model) (tea.Model, tea.Cmd) {
 			m.helpOpen = true

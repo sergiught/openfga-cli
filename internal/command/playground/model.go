@@ -662,7 +662,7 @@ func isPermissionErr(err error) bool {
 
 // Run launches the playground.
 func Run(ctx context.Context, cli *cli.CLI) error {
-	motion.Auto(style.Active.Name)
+	motion.Auto(style.Active.Name, cli.Config.MotionMode())
 	r, err := cli.Resolve()
 	if err != nil {
 		return err
@@ -759,7 +759,7 @@ type SeedOptions struct {
 // presses ctrl+g: that sets a global display preference rather than persisting
 // anything about the ephemeral store/model this run was seeded with.
 func RunSeeded(ctx context.Context, cli *cli.CLI, o SeedOptions) error {
-	motion.Auto(style.Active.Name)
+	motion.Auto(style.Active.Name, cli.Config.MotionMode())
 	m := newSeededModel(ctx, cli, o)
 	return launch(ctx, cli, m, apilog.NewRecorder(apiLogHistory))
 }
@@ -829,7 +829,7 @@ type SandboxOptions struct {
 // presented under the synthetic `playground` profile. Nothing about it is ever
 // written to config.toml.
 func RunSandbox(ctx context.Context, cli *cli.CLI, o SandboxOptions) error {
-	motion.Auto(style.Active.Name)
+	motion.Auto(style.Active.Name, cli.Config.MotionMode())
 	rec := apilog.NewRecorder(apiLogHistory)
 	cl, err := newSandboxClient(cli, o.Endpoint, rec)
 	if err != nil {
@@ -1661,6 +1661,47 @@ func (m *Model) cycleIcons() tea.Cmd {
 
 	m.cli.Config.Icons = name
 	m.status = "glyphs: " + name
+	if err := m.saveConfig(); err != nil {
+		return m.configSaveErrCmd(err)
+	}
+	return m.toasts.Push(toast.Info, m.status+" — saved")
+}
+
+// setTheme applies the named theme, restyles the lists (they cache their row
+// styles) and persists it. mono implies no motion, matching motion.Auto.
+func (m *Model) setTheme(name string) tea.Cmd {
+	if !style.SetTheme(name) {
+		return nil
+	}
+	motion.Auto(name, m.cli.Config.MotionMode())
+	for _, l := range []*uilist.List{m.profilesList, m.storesList, m.tuplesList, m.modelsList, m.changesList, m.assertionsList, m.paletteList, m.historyList} {
+		if l != nil {
+			l.Restyle()
+		}
+	}
+	m.cli.Config.Theme = name
+	m.status = "theme: " + name
+	if err := m.saveConfig(); err != nil {
+		return m.configSaveErrCmd(err)
+	}
+	return m.toasts.Push(toast.Info, m.status+" — saved")
+}
+
+// toggleMotion flips animation on or off and persists the choice.
+func (m *Model) toggleMotion() tea.Cmd {
+	state := "off"
+	if motion.Enabled() {
+		m.cli.Config.Motion = "off"
+		motion.Enable(false)
+	} else {
+		m.cli.Config.Motion = ""
+		motion.Auto(style.Active.Name, "")
+		state = "on"
+		if !motion.Enabled() {
+			state = "off (disabled by the theme or environment)"
+		}
+	}
+	m.status = "motion: " + state
 	if err := m.saveConfig(); err != nil {
 		return m.configSaveErrCmd(err)
 	}

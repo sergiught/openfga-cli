@@ -51,9 +51,11 @@ func Reduced() bool {
 		os.Getenv("TERM") == "dumb"
 }
 
-// Auto enables motion unless the environment asks for reduced motion or the
-// theme is "mono".
-func Auto(themeName string) { Enable(!Reduced() && themeName != "mono") }
+// Auto enables motion unless the environment asks for reduced motion, the
+// theme is "mono", or the config's motion setting (configured) is "off".
+func Auto(themeName, configured string) {
+	Enable(!Reduced() && themeName != "mono" && configured != "off")
+}
 
 // FrameMsg is the clock's tick. Frames carry the id of the clock that
 // scheduled them; any other clock ignores them.

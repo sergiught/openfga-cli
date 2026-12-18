@@ -197,6 +197,7 @@ func (l *List) Restyle() {
 		DimmedDesc:  lipgloss.NewStyle().Foreground(style.Faintc).Padding(0, 0, 0, 2),
 		FilterMatch: lipgloss.NewStyle().Underline(true).Foreground(style.Keyword),
 	}
+	l.Model.Styles.Title = style.Faint
 	l.Model.SetDelegate(l.md)
 }
 

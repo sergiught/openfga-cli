@@ -540,3 +540,22 @@ func TestResolveNoticesCompleteEnvGrantIsQuiet(t *testing.T) {
 		t.Errorf("complete grant should produce no notices, got %v", r.Notices)
 	}
 }
+
+func TestConfigMotionRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	c, err := LoadFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Motion = "off"
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Motion != "off" || got.MotionMode() != "off" {
+		t.Fatalf("Motion = %q, want off", got.Motion)
+	}
+}
