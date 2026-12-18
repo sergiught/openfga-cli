@@ -20,6 +20,9 @@ func paletteModel(t *testing.T, h int) tea.Model {
 
 func TestPaletteShowsEightRowsAtHeight40(t *testing.T) {
 	m := paletteModel(t, 40)
+	for _, r := range "go to" { // the action rows come first; narrow to the section rows
+		m, _ = m.Update(key(string(r)))
+	}
 	plain := stripANSIView(m.(Model).viewString())
 	rows := 0
 	for _, ln := range strings.Split(plain, "\n") {
@@ -34,6 +37,9 @@ func TestPaletteShowsEightRowsAtHeight40(t *testing.T) {
 
 func TestPaletteRowIsOneLineWithRightAlignedSection(t *testing.T) {
 	m := paletteModel(t, 40)
+	for _, r := range "go to" {
+		m, _ = m.Update(key(string(r)))
+	}
 	for _, ln := range strings.Split(stripANSIView(m.(Model).viewString()), "\n") {
 		if strings.Contains(ln, "Go to Tuples") {
 			if !strings.Contains(ln, "section 4") {

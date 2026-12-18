@@ -1095,11 +1095,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "enter":
 			if it, ok := m.paletteList.Selected(); ok {
 				m.paletteOpen = false
-				m.focus = shell.FocusSidebar
-				// Delegate to gotoSection rather than re-inlining its
-				// bookkeeping — a second copy is how the showRes leak (see
-				// gotoSection's comment) went unnoticed here in the first place.
-				return m.gotoSection(section(it.Index))
+				if cmds := m.paletteCommands(); it.Index < len(cmds) && cmds[it.Index].title == it.ID {
+					return cmds[it.Index].run(m)
+				}
 			}
 		}
 		q := m.paletteQuery

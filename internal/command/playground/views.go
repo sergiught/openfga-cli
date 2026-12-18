@@ -1409,7 +1409,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	case secAPILogs:
 		groups = [][2]string{{"tab", "detail"}, {"J/K", "scroll"}, {"c", "compact"}, {"x", "clear"}}
 	case secTestResults:
-		groups = [][2]string{{"r", "run"}, {"R", "run file"}, {"a", "new"}, {"e", "edit"}, {"c", "coverage"}}
+		groups = [][2]string{{"r", "run"}, {"R", "run file"}, {"a", "add"}, {"e", "edit"}, {"c", "coverage"}}
 	}
 	acts = make([]shell.Action, len(groups))
 	for i, g := range groups {

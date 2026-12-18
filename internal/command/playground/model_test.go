@@ -1051,7 +1051,7 @@ func TestCommandPaletteJumpsToSection(t *testing.T) {
 	if !m.(Model).paletteOpen {
 		t.Fatal("ctrl+k should open the command palette")
 	}
-	if !strings.Contains(stripANSIView(m.(Model).viewString()), "Go to") {
+	if !strings.Contains(stripANSIView(m.(Model).viewString()), "Add tuple") {
 		t.Error("palette overlay should be visible")
 	}
 	m, _ = m.Update(key("esc"))

@@ -1323,15 +1323,15 @@ func (m *Model) populatePalette() {
 	w := max(m.paletteList.Model.Width()-3, 1) // selection bar + padding
 	q := strings.ToLower(m.paletteQuery)
 	var items []uilist.Item
-	for i, name := range sectionNames {
-		if q != "" && !strings.Contains(strings.ToLower(name), q) {
+	for i, c := range m.paletteCommands() {
+		if q != "" && !strings.Contains(strings.ToLower(c.title), q) {
 			continue
 		}
-		title, desc := "Go to "+name, "section "+itoa(i+1)
-		if gap := w - lipgloss.Width(title) - lipgloss.Width(desc); gap >= 2 {
-			title += strings.Repeat(" ", gap) + style.Faint.Render(desc)
+		title := c.title
+		if gap := w - lipgloss.Width(title) - lipgloss.Width(c.keyHint); gap >= 2 {
+			title += strings.Repeat(" ", gap) + style.Faint.Render(c.keyHint)
 		}
-		items = append(items, uilist.Item{TitleText: title, Filter: name, ID: itoa(i), Index: i})
+		items = append(items, uilist.Item{TitleText: title, Filter: c.title, ID: c.title, Index: i})
 	}
 	m.paletteList.SetItems(items)
 }
