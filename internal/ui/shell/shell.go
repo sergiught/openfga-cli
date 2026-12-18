@@ -1162,31 +1162,51 @@ func (s *Shell) renderStatusActions() string {
 	if pw > 0 {
 		room -= pw + 2
 	}
-	n, used := 0, 0
-	for n < len(segs) {
-		w := widths[n]
-		if n > 0 {
-			w += 2
+	extra := strings.TrimSpace(s.status.Spinner + " " + s.status.Left)
+	ew := 0
+	if extra != "" {
+		ew = lipgloss.Width(extra)
+	}
+	// Actions drop first (whole pairs, from the right); then the status text
+	// is truncated.
+	need := func(n int) int {
+		w := ew
+		for i := 0; i < n; i++ {
+			if i > 0 || ew > 0 {
+				w += 2
+			}
+			w += widths[i]
 		}
-		if used+w > room {
-			break
-		}
-		used += w
-		n++
+		return w
+	}
+	n := len(segs)
+	for n > 0 && need(n) > room {
+		n--
+	}
+	if ew > room {
+		extra = ansi.Truncate(extra, max(room, 0), "…")
+	}
+	if extra != "" {
+		extra = style.Faint.Render(extra)
 	}
 
 	s.statusRow = s.height - 1
 	s.keySpans = s.keySpans[:0]
 	base := 1 + lipgloss.Width(left)
-	x := base
+	x := base + lipgloss.Width(extra)
 	for i := 0; i < n; i++ {
-		if i > 0 {
+		if i > 0 || extra != "" {
 			x += 2
 		}
 		s.keySpans = append(s.keySpans, keySpan{start: x, end: x + widths[i], hint: s.actions[i].Key + " " + s.actions[i].Label})
 		x += widths[i]
 	}
 	atxt := strings.Join(segs[:n], "  ")
+	if extra != "" && n > 0 {
+		atxt = extra + "  " + atxt
+	} else {
+		atxt = extra + atxt
+	}
 
 	tail := 1
 	if pw > 0 {

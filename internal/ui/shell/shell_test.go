@@ -1708,3 +1708,28 @@ func TestFooterActionsKeyHit(t *testing.T) {
 		t.Errorf("the gap before must not hit n new")
 	}
 }
+
+func TestFooterActionsKeepStatusTextAndDropActionsFirst(t *testing.T) {
+	acts := []Action{{"r", "run"}, {"n", "new"}, {"d", "delete"}}
+	for w := 120; w >= 40; w-- {
+		s := actionsShell(w, acts)
+		s.SetStatus(Status{Mode: "CHECK", Position: "4 types", Spinner: "*", Left: "saving", Keys: []string{"esc back", "? help"}})
+		assertFrame(t, s, w, 24)
+		foot := lastLine(stripAnsi(s.View()))
+		if !strings.Contains(foot, "? help") || !strings.Contains(foot, "esc back") {
+			t.Fatalf("width %d lost exit/help: %q", w, foot)
+		}
+		if strings.Contains(foot, "d delete") && !strings.Contains(foot, "* saving") {
+			t.Fatalf("width %d dropped the status text before an action: %q", w, foot)
+		}
+	}
+	s := actionsShell(62, acts)
+	s.SetStatus(Status{Mode: "CHECK", Position: "4 types", Spinner: "*", Left: "saving", Keys: []string{"esc back", "? help"}})
+	foot := lastLine(stripAnsi(s.View()))
+	if !strings.Contains(foot, "* saving") || strings.Contains(foot, "d delete") || !strings.Contains(foot, "r run") {
+		t.Errorf("want status text, first action, no last action: %q", foot)
+	}
+	if strings.Index(foot, "* saving") > strings.Index(foot, "r run") {
+		t.Errorf("status text must precede the actions: %q", foot)
+	}
+}
