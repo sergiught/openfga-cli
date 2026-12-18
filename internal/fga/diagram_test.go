@@ -438,14 +438,18 @@ func TestPortsAttachToViaAndTargetRelation(t *testing.T) {
 	}
 }
 
-func TestLeafEdgesLandOnTitleRow(t *testing.T) {
+func TestLeafEdgesLandOnTheFirstInteriorRow(t *testing.T) {
 	g := ParseModel(portModel())
 	out := ansi.Strip(g.RenderDiagram())
 	lines := strings.Split(out, "\n")
 	x := cardLeft(t, out, "user")
 	ul, top := cardLines(t, out, "user")
 	if r := runeAt(lines, top+1, x); r != '┤' {
-		t.Errorf("user title row should carry a target port, got %q", r)
+		t.Errorf("user first interior row should carry a target port, got %q", r)
+	}
+	// The top-border row holds the corners and the inset title: no edge docks there.
+	if r := runeAt(lines, top, x); r != '╭' {
+		t.Errorf("user top-border row holds %q, want the corner", r)
 	}
 	for y := top + 2; y < top+len(ul); y++ {
 		if r := runeAt(lines, y, x); r != '│' && r != '╰' {

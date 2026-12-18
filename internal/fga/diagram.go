@@ -132,7 +132,6 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 	for k, bd := range r.bounds {
 		index[bd.Type] = k
 	}
-	stops := map[int][]color.Color{}
 	for _, b := range r.boxes {
 		prog := 1.0
 		if anim != nil && anim.CardReveal != nil {
@@ -147,7 +146,7 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 			cp.y++
 			bb = &cp
 		}
-		drawBox(c, bb, b.typ == opts.Selected, stops)
+		drawBox(c, bb, b.typ == opts.Selected)
 		if _, _, ok := style.GradientEnds(); ok && prog < 1 {
 			fadeRect(c, bb.x, bb.y, bb.w, bb.h, prog)
 		}
@@ -251,7 +250,7 @@ type scell struct {
 	fg   color.Color
 	bg   color.Color
 	bold bool
-	ul   bool // underline: the mono card title's stand-in for the header bar
+	ul   bool // underline: the mono card title's stand-in for the accent colour
 }
 
 type nodeBox struct {
@@ -343,8 +342,11 @@ func compactRow(r Relation) []scell {
 	return append(cells, styledRunes(r.Name, style.Cyan)...)
 }
 
-// fillRowIndex records the absolute canvas row of the title and of every
-// relation; b.y must already be known.
+// fillRowIndex records the absolute canvas row of every relation, and under ""
+// the card's first interior row (b.y+1). The title is inset in the top border
+// (row b.y), whose side cells are corners, so an edge cannot dock there; the
+// first interior row is where a relation-less leaf card's edges land and where
+// an edge naming no relation falls back to. b.y must already be known.
 func fillRowIndex(b *nodeBox) {
 	b.rowY = map[string]int{"": b.y + 1}
 	i := 0
@@ -709,7 +711,7 @@ func paintPulses(c *canvas, paths [][][2]int, phase float64) {
 	}
 }
 
-func drawBox(c *canvas, b *nodeBox, selected bool, stops map[int][]color.Color) {
+func drawBox(c *canvas, b *nodeBox, selected bool) {
 	bc := style.Subtle
 	if selected {
 		bc = style.Primary
@@ -901,7 +903,7 @@ func (g *routeGrid) passable(x, y int, dst int32) bool {
 }
 
 // sourcePortRow is the row an edge leaves its source box from: the source
-// relation's row, else the title row.
+// relation's row, else the card's first interior row.
 func sourcePortRow(b *nodeBox, e DiagramEdge) int {
 	if y, ok := b.rowY[e.Via]; ok && e.Via != "" {
 		return y
@@ -910,7 +912,7 @@ func sourcePortRow(b *nodeBox, e DiagramEdge) int {
 }
 
 // targetPortRow is the row an edge arrives on: the target relation's row when
-// the edge names one, else the title row.
+// the edge names one, else the card's first interior row.
 func targetPortRow(b *nodeBox, e DiagramEdge) int {
 	if y, ok := b.rowY[e.ToRelation]; ok && e.ToRelation != "" {
 		return y
@@ -971,7 +973,7 @@ func (g Graph) directAssigner(e DiagramEdge, skip func(rel string) bool) (string
 
 // routableEdges drops edges to types absent from the layout and direct edges
 // made redundant by a ttu edge over the same tupleset. Edges into relation-less
-// leaf types (such as user) are kept and land on the leaf card's title row.
+// leaf types (such as user) are kept and land on the leaf card's first interior row.
 func routableEdges(edges []DiagramEdge, byType map[string]*nodeBox) []DiagramEdge {
 	type key struct{ from, to, via string }
 	ttu := map[key]bool{}
