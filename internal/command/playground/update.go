@@ -40,6 +40,8 @@ const (
 	dialogFade = 150 * time.Millisecond
 	toastSlide = 150 * time.Millisecond
 	trailFade  = 140 * time.Millisecond
+	// sectionFade ghosts the main body briefly after a section switch.
+	sectionFade = 120 * time.Millisecond
 )
 
 type pendingAction struct{ runAssertions bool }
@@ -121,6 +123,7 @@ func (m *Model) playTransitions(before motionSnapshot) tea.Cmd {
 	now := m.motionSnapshot()
 	if now.section != before.section {
 		cmds = append(cmds, m.clock.SetTarget("nav", float64(now.section)))
+		cmds = append(cmds, m.clock.Play("section", sectionFade))
 	}
 	if now.section == secModel && (before.section != secModel || before.modelDSL != now.modelDSL) {
 		cmds = append(cmds, m.clock.Play("cards", cardsRise))

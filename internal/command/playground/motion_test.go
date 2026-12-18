@@ -164,7 +164,8 @@ func TestReducedMotionDisablesEntranceAnimation(t *testing.T) {
 }
 
 // A section switch draws its content in full on the very first frame: no
-// content fade, no staggered row reveal.
+// content fade, no staggered row reveal. (The shell's brief ghost of the main
+// body is a separate frame-level fade; sectionBody itself stays settled.)
 func TestSectionSwitchShowsContentImmediately(t *testing.T) {
 	enableMotion(t)
 	now := time.Unix(1000, 0)
@@ -173,9 +174,6 @@ func TestSectionSwitchShowsContentImmediately(t *testing.T) {
 	var cur tea.Model = m
 	cur, _ = cur.Update(key("tab"))
 	mod := cur.(Model)
-	if mod.clock.Linear("section") != 1 {
-		t.Fatalf("no section tween may run, linear = %v", mod.clock.Linear("section"))
-	}
 	first := mod.sectionBody()
 	if first == style.Faint.Render(ansi.Strip(first)) {
 		t.Fatal("first frame after a switch must not be the faint ghost")
@@ -483,5 +481,31 @@ func TestLogoIsFinishedWhenMotionIsOff(t *testing.T) {
 	m.Init()
 	if got := m.clock.Linear("logo"); got != 1 {
 		t.Fatalf("logo progress with motion off = %v, want 1", got)
+	}
+}
+
+// TestSectionSwitchFadesTheBody: a section switch ghosts the main body for
+// sectionFade on the shared clock, then settles; with motion off it never does.
+func TestSectionSwitchFadesTheBody(t *testing.T) {
+	m, now, _ := idleModel(t)
+	cur, _ := tea.Model(m).Update(key("2"))
+	fading := cur.(Model).viewString()
+	if cur.(Model).clock.Linear("section") >= 1 {
+		t.Fatal("a section switch must start the section fade")
+	}
+	*now = now.Add(sectionFade + time.Millisecond)
+	done := cur.(Model).viewString()
+	if fading == done {
+		t.Fatal("the body must be ghosted during the fade and normal after")
+	}
+	if cur.(Model).clock.Linear("section") < 1 {
+		t.Fatal("fade must be over once the clock passes sectionFade")
+	}
+
+	// Motion off: no fade.
+	motion.Enable(false)
+	off, _ := tea.Model(m).Update(key("2"))
+	if off.(Model).clock.Linear("section") < 1 {
+		t.Fatal("reduced/disabled motion must skip the fade")
 	}
 }
