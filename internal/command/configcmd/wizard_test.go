@@ -3,10 +3,13 @@ package configcmd
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/config"
@@ -290,6 +293,34 @@ func TestValidateURL(t *testing.T) {
 	for _, bad := range []string{"", "ftp://x", "not a url", "localhost:8080"} {
 		if err := validateURL(bad); err == nil {
 			t.Errorf("%q should be invalid", bad)
+		}
+	}
+}
+
+// The card must fit the terminal: below 30 rows the five-row block wordmark
+// collapses to one line so the card (and its footer) is not clipped.
+func TestWizardCardFitsShortTerminals(t *testing.T) {
+	for _, size := range [][2]int{{70, 20}, {70, 24}, {70, 29}, {90, 30}, {90, 40}} {
+		m := newTestWizard(&fakeProber{})
+		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		out := ansi.Strip(m.viewString())
+		if h := lipgloss.Height(out); h != size[1] {
+			t.Errorf("%dx%d: frame is %d rows\n%s", size[0], size[1], h, out)
+		}
+		if !strings.Contains(out, "╰") || !strings.Contains(out, "enter begin") {
+			t.Errorf("%dx%d: card clipped\n%s", size[0], size[1], out)
+		}
+	}
+}
+
+// The welcome copy wraps to the card's interior, so no word is orphaned on a
+// line of its own by a second wrap.
+func TestWizardWelcomeCopyWrapsOnce(t *testing.T) {
+	m := newTestWizard(&fakeProber{})
+	m.Update(tea.WindowSizeMsg{Width: 90, Height: 40})
+	for _, l := range strings.Split(ansi.Strip(m.viewString()), "\n") {
+		if w := strings.TrimSpace(strings.Trim(l, "│ ")); w == "and" || w == "optional" || w == "model." {
+			t.Errorf("orphaned word line %q", l)
 		}
 	}
 }

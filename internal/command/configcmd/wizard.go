@@ -516,7 +516,6 @@ func (m *wizardModel) applyWidth() {
 	for _, f := range []*field.Form{m.connForm, m.authForm, m.storeForm, m.modelForm} {
 		if f != nil {
 			f.SetWidth(w)
-			f.SetHighlight(style.BgHighlight)
 		}
 	}
 }

@@ -65,6 +65,10 @@ func (m *wizardModel) View() tea.View {
 	return v
 }
 
+// wordmarkMinHeight is the terminal height from which the wizard shows the
+// big block wordmark; shorter terminals would clip the card.
+const wordmarkMinHeight = 30
+
 func (m *wizardModel) viewString() string {
 	if m.width < 44 || m.height < 16 {
 		return lipgloss.Place(max(m.width, 1), max(m.height, 1),
@@ -76,7 +80,12 @@ func (m *wizardModel) viewString() string {
 	cw := m.contentWidth()
 
 	var b strings.Builder
-	b.WriteString(logo.Wordmark(-1))
+	if m.height >= wordmarkMinHeight {
+		b.WriteString(logo.Wordmark(-1))
+	} else {
+		// The block wordmark is twelve rows tall; short terminals get one line.
+		b.WriteString(style.Gradient("OPENFGA"))
+	}
 	b.WriteString("\n\n")
 	b.WriteString(style.Title.Render(info.title))
 	if m.seed.profile != "" {
@@ -85,7 +94,7 @@ func (m *wizardModel) viewString() string {
 	b.WriteString("\n")
 	b.WriteString(style.Subtitle.Render(info.subtitle))
 	b.WriteString("\n\n")
-	b.WriteString(m.stepBody(cw))
+	b.WriteString(m.stepBody(cw - 2))
 
 	// style.Frame adds 6 columns of chrome (cw + 6) but this card has always
 	// rendered at cw + 4, so cw - 2 keeps the rendered size byte-identical.
