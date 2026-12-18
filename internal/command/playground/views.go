@@ -274,15 +274,15 @@ func (m Model) dialogContent() (string, string) {
 		}
 		return "Confirm", body
 	case m.paletteOpen:
-		return "Command palette", m.paletteList.View() + "\n" + style.Faint.Render("↑↓ choose · enter go · esc close")
+		return "Command palette", lipgloss.NewStyle().Foreground(style.Primary).Render("› ") + safeText(m.paletteQuery) + style.Faint.Render("▏") + "\n" + m.paletteList.View() + "\n" + style.Faint.Render("↑↓ choose · enter go · esc close")
 	case m.wb.newPromptOpen:
 		return "New test file", style.Faint.Render("in "+safeText(m.wb.newPromptDir)+"/") +
 			"\n" + style.Value.Render("> "+safeText(m.wb.newPromptInput)) +
 			"\n\n" + style.Faint.Render("enter create · esc cancel")
 	case m.formKind == formCreateStore:
-		return "Create Store", m.form.View() + "\n" + style.Faint.Render("↵ create · esc cancel")
+		return "Create Store", m.form.View() + "\n\n" + style.Faint.Render("↵ create · esc cancel")
 	case m.formKind == formWriteTuple:
-		return "Write Tuple", m.form.View() + "\n" + style.Faint.Render("tab move · ctrl+s submit · esc cancel")
+		return "Write Tuple", m.form.View() + "\n\n" + style.Faint.Render("tab move · ctrl+s submit · esc cancel")
 	case m.formKind == formTupleFilter:
 		subtitle := "Re-reads from the server; needs an object.\nSubmit all blank to clear."
 		if m.tupleFilters.draft != m.tupleFilters.wanted {
@@ -292,7 +292,7 @@ func (m Model) dialogContent() (string, string) {
 			}
 		}
 		return "Filter Tuples", style.Faint.Render(subtitle) +
-			"\n" + m.form.View() + "\n" +
+			"\n" + m.form.View() + "\n\n" +
 			style.Faint.Render("tab move · ctrl+s apply · esc cancel")
 	case m.formKind == formWriteAssertion:
 		title := "Add Assertion"
@@ -301,9 +301,9 @@ func (m Model) dialogContent() (string, string) {
 		}
 		return title, m.form.View() + "\n\n" + style.Faint.Render("tab move · space toggle · ctrl+s save · esc cancel")
 	case m.formKind == formAddProfile:
-		return "Add Profile", m.form.View() + "\n" + style.Faint.Render("tab/↑↓ move · ←→ auth method · ctrl+s save · esc cancel")
+		return "Add Profile", m.form.View() + "\n\n" + style.Faint.Render("tab/↑↓ move · ←→ auth method · ctrl+s save · esc cancel")
 	case m.formKind == formEditProfile:
-		return "Edit Profile", m.form.View() + "\n" + style.Faint.Render("tab/↑↓ move · ←→ auth method · ctrl+s save · esc cancel")
+		return "Edit Profile", m.form.View() + "\n\n" + style.Faint.Render("tab/↑↓ move · ←→ auth method · ctrl+s save · esc cancel")
 	case m.section == secModel && m.modelPicking:
 		inner := m.modelsList.View()
 		if m.loading && len(m.models) == 0 {

@@ -1761,3 +1761,15 @@ func TestFooterActionsKeepStatusTextAndDropActionsFirst(t *testing.T) {
 		t.Errorf("status text must precede the actions: %q", foot)
 	}
 }
+
+func TestDialogBorderUsesSubtle(t *testing.T) {
+	s := New()
+	s.SetSize(100, 30)
+	s.SetDialog("Pick", "one\ntwo")
+	first := strings.Split(s.renderDialog(), "\n")[0]
+	want := lipgloss.NewStyle().Foreground(style.Subtle).Render("╭")
+	want = want[:strings.Index(want, "╭")]
+	if want == "" || !strings.HasPrefix(first, want) {
+		t.Fatalf("dialog border should be Subtle: want prefix %q, got %q", want, first)
+	}
+}

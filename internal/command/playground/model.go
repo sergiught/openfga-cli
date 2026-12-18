@@ -372,6 +372,9 @@ type Model struct {
 
 	paletteOpen bool
 	paletteList *uilist.List
+	// paletteQuery is what has been typed since the palette opened; the palette
+	// filters on it directly, with no "/" step.
+	paletteQuery string
 
 	historyPicking bool
 	historyList    *uilist.List
@@ -532,7 +535,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		modelsList:     uilist.New(),
 		changesList:    uilist.New(),
 		assertionsList: uilist.New(),
-		paletteList:    uilist.New(),
+		paletteList:    newPaletteList(),
 		historyList:    uilist.New(),
 		editor:         vimedit.New(),
 		editorCells:    &editorCellCache{},
@@ -937,7 +940,9 @@ func (m *Model) resize() {
 	if dh > 12 {
 		dh = 12
 	}
-	m.paletteList.SetSize(dw, dh)
+	// One row goes to the query prompt above the list.
+	m.paletteList.SetSize(dw, max(dh-1, 1))
+	m.populatePalette()
 	m.modelsList.SetSize(dw, dh)
 	m.historyList.SetSize(dw, dh)
 	if m.form != nil {
@@ -1242,10 +1247,22 @@ func assertResultWord(r assertResult) string {
 	return "assertion FAILED (got " + boolWord(r.got) + ")"
 }
 
+// populatePalette rebuilds the palette rows: one line each, the command on
+// the left and its section label right-aligned and faint, narrowed by the
+// typed query.
 func (m *Model) populatePalette() {
-	items := make([]uilist.Item, len(sectionNames))
+	w := max(m.paletteList.Model.Width()-3, 1) // selection bar + padding
+	q := strings.ToLower(m.paletteQuery)
+	var items []uilist.Item
 	for i, name := range sectionNames {
-		items[i] = uilist.Item{TitleText: "Go to " + name, DescText: "section " + itoa(i+1), Filter: name, ID: itoa(i), Index: i}
+		if q != "" && !strings.Contains(strings.ToLower(name), q) {
+			continue
+		}
+		title, desc := "Go to "+name, "section "+itoa(i+1)
+		if gap := w - lipgloss.Width(title) - lipgloss.Width(desc); gap >= 2 {
+			title += strings.Repeat(" ", gap) + style.Faint.Render(desc)
+		}
+		items = append(items, uilist.Item{TitleText: title, Filter: name, ID: itoa(i), Index: i})
 	}
 	m.paletteList.SetItems(items)
 }
@@ -1961,4 +1978,14 @@ func isConnErr(err error) bool {
 		}
 	}
 	return false
+}
+
+// newPaletteList is a one-line-row list with its own filter UI switched off:
+// the palette draws a "› " query row itself and filters as you type.
+func newPaletteList() *uilist.List {
+	l := uilist.New()
+	l.SetCompact(true)
+	l.Model.SetFilteringEnabled(false)
+	l.Model.SetShowTitle(false)
+	return l
 }

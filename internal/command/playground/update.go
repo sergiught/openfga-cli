@@ -1095,6 +1095,23 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m.gotoSection(section(it.Index))
 			}
 		}
+		q := m.paletteQuery
+		if msg.String() == "backspace" {
+			if r := []rune(q); len(r) > 0 {
+				q = string(r[:len(r)-1])
+			}
+		} else if text := msg.Key().Text; text != "" {
+			q += text
+		}
+		if q != m.paletteQuery {
+			m.paletteQuery = q
+			m.populatePalette()
+			m.paletteList.SelectIndex(0)
+			return m, nil
+		}
+		if msg.Key().Text != "" {
+			return m, nil
+		}
 		cmd := m.paletteList.Update(msg)
 		return m, cmd
 	}
@@ -1171,6 +1188,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch key {
 	case "ctrl+k":
 		m.paletteOpen = true
+		m.paletteQuery = ""
+		m.populatePalette()
 		return m, nil
 	case "?":
 		m.helpOpen = true

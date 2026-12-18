@@ -500,8 +500,8 @@ func joinColumns(left string, leftW int, right string) string {
 	return b.String()
 }
 
-// renderDialog draws the modal box: a rounded, primary-bordered panel with the
-// title bold above the body. The interior is flat (base surface) — the active
+// renderDialog draws the modal box: a rounded, softly bordered (Subtle) panel with the
+// accent-coloured title bold above the body. The interior is flat (base surface) — the active
 // form field carries the only highlight; the dimmed scrim gives the modal its
 // depth.
 func (s *Shell) renderDialog() string {
@@ -513,6 +513,10 @@ func (s *Shell) renderDialog() string {
 	if s.dialogP < 1 {
 		accent = style.Blend(style.BgBase, accent, max(s.dialogP, 0))
 	}
+	border := style.Subtle
+	if s.dialogP < 1 {
+		border = style.Blend(style.BgBase, border, max(s.dialogP, 0))
+	}
 	title := lipgloss.NewStyle().Bold(true).Foreground(accent).Render(s.dialogTitle)
 	body := s.dialogBody
 	if maxOff := s.DialogMaxScroll(body); maxOff > 0 {
@@ -523,7 +527,7 @@ func (s *Shell) renderDialog() string {
 			style.Faint.Render(fmt.Sprintf("↑↓ pgup/pgdn scroll · %d more", len(lines)-off-rows))
 	}
 	return lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).BorderForeground(accent).
+		Border(lipgloss.RoundedBorder()).BorderForeground(border).
 		Width(dw).Padding(0, 2).
 		Render(title + "\n\n" + body)
 }
