@@ -320,13 +320,6 @@ func dotColor(state DotState) color.Color {
 	return Faintc
 }
 
-// FieldHighlight is the background that marks the focused form field's row:
-// the base surface lifted toward the primary accent so the active field reads
-// as "here" without falling back on a neutral gray.
-func FieldHighlight() color.Color {
-	return Blend(BgBase, Primary, 0.2)
-}
-
 // Blend returns the color k of the way (in Lab space) from a to b. k=0 is a,
 // k=1 is b. Falls back to a when either color can't be converted, or under
 // the mono theme (no color blending).
@@ -418,6 +411,27 @@ func SectionHeaderNoted(title string, width int, notes ...string) string {
 			" " + rule.Render(note) + " " + rule.Render("─")
 	}
 	return SectionHeader(title, width)
+}
+
+// SubLabel is a plain dim label for a block inside a pane ("Result", "Recent"):
+// the notebook look rules only the pane's own heading, so inner blocks carry no
+// rule. tint colours it (Faintc for the ordinary label), width cuts it.
+func SubLabel(text string, width int, tint color.Color) string {
+	return lipgloss.NewStyle().Foreground(tint).Render(ansi.Truncate(text, max(width, 1), "…"))
+}
+
+// SubLabelNoted is SubLabel with the first of notes that fits set against the
+// right-hand edge, a cell of daylight (two when it can) between the two.
+func SubLabelNoted(title string, width int, notes ...string) string {
+	for _, note := range notes {
+		gap := width - lipgloss.Width(title) - lipgloss.Width(note)
+		if note == "" || gap < 2 {
+			continue
+		}
+		return lipgloss.NewStyle().Foreground(Muted).Render(title) + strings.Repeat(" ", gap) +
+			lipgloss.NewStyle().Foreground(Faintc).Render(note)
+	}
+	return lipgloss.NewStyle().Foreground(Muted).Render(ansi.Truncate(title, max(width, 1), "…"))
 }
 
 // SectionHeaderFocused renders the header with both the title and rule in the

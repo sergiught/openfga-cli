@@ -149,12 +149,12 @@ func (c *Preview) View(w, rows int) string {
 
 	var b strings.Builder
 	if window != "" {
-		b.WriteString(style.SectionHeaderNoted(title, w, notes...))
+		b.WriteString(style.SubLabelNoted(title, w, notes...))
 		b.WriteString("\n")
 		b.WriteString(window)
 		b.WriteString("\n\n")
 	}
-	b.WriteString(style.SectionHeader("preview", w))
+	b.WriteString(style.SubLabel("preview", w, style.Faintc))
 	b.WriteString("\n")
 	b.WriteString(eval)
 	return b.String()

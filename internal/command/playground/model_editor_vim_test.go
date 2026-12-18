@@ -255,3 +255,16 @@ func TestEditorLongCommandLineShowsItsEnd(t *testing.T) {
 		t.Fatalf("status line lost the end of the command or overflowed: %q", line)
 	}
 }
+
+// The mode indicator is a bold coloured word, not a painted pill.
+func TestEditorModeIndicatorPaintsNoBackground(t *testing.T) {
+	m := openEditorOn(t, "model\n")
+	m, _ = m.Update(key("i"))
+	raw := m.(Model).editorStatusLine(80)
+	if !strings.Contains(ansi.Strip(raw), "INSERT") {
+		t.Fatalf("no mode name: %q", ansi.Strip(raw))
+	}
+	if strings.Contains(raw, "\x1b[48;") || strings.Contains(raw, ";48;") {
+		t.Fatalf("mode indicator paints a background: %q", raw)
+	}
+}

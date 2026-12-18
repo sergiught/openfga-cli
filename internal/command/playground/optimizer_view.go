@@ -109,7 +109,7 @@ func (m Model) profileLines(w, h int) []string {
 		c := rows[i]
 		l := cell(names[i], fmt.Sprint(c.Before.Reads), benchfmt.Dispatch(c.Before.Dispatches), fmt.Sprintf("%.2f", c.Before.P50Ms))
 		if i == cur {
-			l = lipgloss.NewStyle().Reverse(true).Render(ansi.Strip(l))
+			l = selBar() + strings.TrimPrefix(l, " ")
 		}
 		if bar := int(float64(barW) * float64(c.Before.Reads) / float64(maxReads)); bar > 0 {
 			l += "  " + style.Faint.Render(strings.Repeat("█", bar))
@@ -218,16 +218,22 @@ func (m Model) reviewBody(w, h int) string {
 	return masterDetailW(strings.Join(lines, "\n"), title, clipLines(card, cw-1, h-1), lw, w, h)
 }
 
+// selBar is the accent bar that marks the selected row, the same thick bar the
+// shared list and the API Logs rows use.
+func selBar() string {
+	return lipgloss.NewStyle().Foreground(style.Primary).Render("┃")
+}
+
+// reviewRow draws one review line behind a two-column gutter that carries the
+// selection bar, so the text does not shift when the cursor moves.
 func (o optimizer) reviewRow(s string, selected, dim bool) string {
-	switch {
-	case selected && dim:
-		return lipgloss.NewStyle().Reverse(true).Faint(true).Render(s)
-	case selected:
-		return lipgloss.NewStyle().Reverse(true).Render(s)
-	case dim:
-		return style.Faint.Render(s)
+	if dim {
+		s = style.Faint.Render(s)
 	}
-	return s
+	if selected {
+		return selBar() + " " + s
+	}
+	return "  " + s
 }
 
 // wrapLines wraps s to width w and splits it into lines.

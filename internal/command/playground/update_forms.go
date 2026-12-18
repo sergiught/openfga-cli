@@ -8,7 +8,6 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/fga"
-	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
@@ -46,8 +45,6 @@ func (m Model) enterForm(kind formKind) (tea.Model, tea.Cmd) {
 		m.form = buildProfileForm(false, m.profileAuthMethod, dw)
 	}
 	m.form.SetHeight(dh)
-	// Emphasize the active field with the theme highlight; others stay plain.
-	m.form.SetHighlight(style.FieldHighlight())
 	return m, m.form.Init()
 }
 
@@ -79,7 +76,6 @@ func (m *Model) rebuildProfileForm() tea.Cmd {
 	dw, dh := m.sh.DialogSize()
 	m.form = buildProfileForm(add, method, dw)
 	m.form.SetHeight(dh)
-	m.form.SetHighlight(style.FieldHighlight())
 	var pre []string
 	idx := 0
 	if add {

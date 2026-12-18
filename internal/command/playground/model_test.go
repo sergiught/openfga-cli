@@ -1153,19 +1153,38 @@ func TestQueryBodyShowsModeChipAndResult(t *testing.T) {
 	}
 }
 
-// TestQueryBodyUsesSectionHeaders verifies the query body's result and
-// history blocks sit under flat "Result"/"Recent" header rules instead of
-// the old bordered result card (Task 3's de-boxed query body).
-func TestQueryBodyUsesSectionHeaders(t *testing.T) {
+// TestQueryBodyUsesSubLabels verifies the query body's result and history
+// blocks sit under plain dim "Result"/"Recent" sub-labels (no rule, no box),
+// and that nothing in the body paints a background: the mode pill, the form and
+// the history chips are all foreground-only.
+func TestQueryBodyUsesSubLabels(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("6")) // Query
 	m, _ = m.Update(queryResultMsg{title: "Check", lines: []string{"user:anne viewer document:roadmap"}, ok: true, badge: true})
-	plain := stripANSIView(m.(Model).queryBody())
-	if !strings.Contains(plain, "Result ─") {
-		t.Fatal("query result must sit under a Result header rule")
+	mm := m.(Model)
+	mm.history = []histEntry{{mode: "check", vals: [3]string{"user:anne", "viewer", "document:roadmap"}, ok: true}}
+	raw := mm.queryBody()
+	plain := stripANSIView(raw)
+	// The ALLOWED/DENIED verdict is a status badge, painted on purpose.
+	if i := strings.Index(raw, "ALLOWED"); i >= 0 {
+		raw = raw[:strings.LastIndex(raw[:i], "\n")] + raw[i+strings.Index(raw[i:], "\n"):]
 	}
-	if !strings.Contains(plain, "Recent ─") {
-		t.Fatal("history must sit under a Recent header rule")
+	for _, label := range []string{"Result", "Recent"} {
+		found := false
+		for _, l := range strings.Split(plain, "\n") {
+			if strings.TrimSpace(l) == label {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%q must be a plain sub-label on its own line:\n%s", label, plain)
+		}
+	}
+	if strings.Contains(plain, "─") {
+		t.Fatalf("no rule in the query body:\n%s", plain)
+	}
+	if strings.Contains(raw, "\x1b[48;") || strings.Contains(raw, ";48;") {
+		t.Fatalf("query body paints a background:\n%q", raw)
 	}
 	if strings.Contains(plain, "╭") {
 		t.Fatal("query body must not contain boxes")

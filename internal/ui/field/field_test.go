@@ -28,29 +28,25 @@ func key(s string) tea.KeyPressMsg {
 	}
 }
 
-func TestSetHighlightMarksFocusedRowOnly(t *testing.T) {
-	const bgSGR = "48;2;18;52;86" // #123456
-	f := NewForm(New("Alpha", "aa"), New("Beta", "bb"))
+// The focused field is marked by a bold primary label, never by a painted
+// background: the form must emit no background colour at all.
+func TestFocusedFieldIsACyanLabelNotABackground(t *testing.T) {
+	f := NewForm(New("Alpha", "aa"), New("Beta", "bb"), NewArea("Gamma", ""))
 	f.SetWidth(40)
-	f.SetHighlight(lipgloss.Color("#123456"))
 	f.Init() // focuses "Alpha"
-	var focusedHL, unfocusedHL bool
-	for _, ln := range strings.Split(f.View(), "\n") {
+	out := f.View()
+	if strings.Contains(out, "\x1b[48;") || strings.Contains(out, ";48;") {
+		t.Fatalf("form paints a background: %q", out)
+	}
+	for _, ln := range strings.Split(out, "\n") {
 		plain := ansi.Strip(ln)
-		if strings.Contains(ln, bgSGR) {
-			if strings.Contains(plain, "Alpha") {
-				focusedHL = true
-			}
-			if strings.Contains(plain, "Beta") {
-				unfocusedHL = true
-			}
+		bold := strings.Contains(ln, "\x1b[1;") || strings.Contains(ln, "\x1b[1m")
+		switch {
+		case strings.Contains(plain, "Alpha") && !bold:
+			t.Fatalf("the focused label should be bold: %q", ln)
+		case strings.Contains(plain, "Beta") && bold:
+			t.Fatalf("an unfocused label must not be bold: %q", ln)
 		}
-	}
-	if !focusedHL {
-		t.Fatal("the focused field's row must carry the highlight")
-	}
-	if unfocusedHL {
-		t.Fatal("unfocused fields must not carry any highlight")
 	}
 }
 
@@ -127,7 +123,6 @@ func TestInsertSanitizesTerminalControls(t *testing.T) {
 func TestFocusedInputStartsAtCursor(t *testing.T) {
 	f := NewForm(New("User", "user:anne"), New("Relation", "viewer"))
 	f.SetWidth(40)
-	f.SetHighlight(lipgloss.Color("#123456"))
 	f.Init()
 	lines := strings.Split(ansi.Strip(f.View()), "\n")
 	if strings.Contains(lines[1], "▐▌") {

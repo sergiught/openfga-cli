@@ -39,7 +39,12 @@ func (h *wsHarness) rename(i int, name string) {
 }
 
 // toastText is what the toasts say, with the box's padding and wrapping gone.
-func (h *wsHarness) toastText() string { return flat(plain(h.w.toasts.View())) }
+// toastText is the toast's words with its rounded border taken off, so a
+// message the toast wrapped reads as one run.
+func (h *wsHarness) toastText() string {
+	return flat(strings.NewReplacer("╭", " ", "╮", " ", "╰", " ", "╯", " ", "─", " ", "│", " ").
+		Replace(plain(h.w.toasts.View())))
+}
 
 func flat(s string) string { return strings.Join(strings.Fields(s), "") }
 

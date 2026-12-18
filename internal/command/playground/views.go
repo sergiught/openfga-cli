@@ -457,7 +457,7 @@ func (m Model) sectionBody() string {
 func splitListWidth(w int) int { return w * 2 / 5 }
 
 // masterDetail joins a list (40%) and a flat preview pane (60%) into a
-// single row. The preview's title sits under a style.SectionHeader rule
+// single row. The preview's title sits under a style.SubLabel
 // instead of a bordered card; the whole split is borderless and
 // background-free, matching the main pane's flat treatment.
 func masterDetail(list, title, card string, w, h int) string {
@@ -693,7 +693,7 @@ func (m Model) editorStatusLine(w int) string {
 	case vimedit.Command:
 		bg = style.Amber
 	}
-	left := style.Chip(mode.String(), style.OnAccent, bg) + " "
+	left := lipgloss.NewStyle().Bold(true).Foreground(bg).Render(mode.String()) + " "
 	cur := m.editor.Cursor()
 	right := style.Faint.Render(fmt.Sprintf("%d:%d", cur.Row+1, cur.Col+1))
 	switch {
@@ -811,15 +811,15 @@ func (m Model) queryBody() string {
 		return head + "\n" + m.resVP.View()
 	}
 
-	// Mode selector: every query mode is shown as a segmented strip with the
-	// active one filled and the rest faint; `m` cycles between them (the keys
+	// Mode selector: every query mode is shown as a strip with the active one a
+	// bold cyan label and the rest faint; `m` cycles between them (the keys
 	// live in the status bar, not here). The fields carry their own focus
 	// accents, so no extra box is drawn around them — the main panel frames the
 	// whole section.
 	segs := make([]string, len(queryModes))
 	for i, name := range queryModes {
 		if i == m.qmode {
-			segs[i] = style.Chip(name, style.Secondary, style.BgRaised)
+			segs[i] = lipgloss.NewStyle().Padding(0, 1).Bold(true).Foreground(style.Primary).Render(name)
 			continue
 		}
 		segs[i] = lipgloss.NewStyle().Padding(0, 1).Foreground(style.Faintc).Render(name)
@@ -849,11 +849,11 @@ func (m Model) queryBody() string {
 				tint = style.Red
 			}
 		}
-		b.WriteString("\n\n" + style.SectionHeaderTinted("Result", w, tint) + "\n" + m.renderResult())
+		b.WriteString("\n\n" + style.SubLabel("Result", w, tint) + "\n" + m.renderResult())
 	}
 
 	if len(m.history) > 0 {
-		b.WriteString("\n\n" + style.SectionHeader("Recent", w) + "\n" + m.historyStrip(w))
+		b.WriteString("\n\n" + style.SubLabel("Recent", w, style.Faintc) + "\n" + m.historyStrip(w))
 	}
 
 	// Chip + form + result + history can add up to more rows than short
@@ -912,8 +912,8 @@ func (m Model) historyStrip(maxW int) string {
 				ic, c = icons.I().Check, style.Green
 			}
 		}
-		label := lipgloss.NewStyle().Foreground(c).Background(style.BgHighlight).Render(ic)
-		chip := style.Chip(label+" "+safeText(histNotation(h)), style.Muted, style.BgHighlight)
+		chip := lipgloss.NewStyle().Foreground(c).Render(ic) + " " +
+			lipgloss.NewStyle().Foreground(style.Muted).Render(safeText(histNotation(h)))
 		// Keep only the (newest-first) chips that fit on the one-line strip;
 		// otherwise the panel's fitLines hard-truncates it with a stray ellipsis.
 		sep := 0

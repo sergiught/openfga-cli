@@ -1285,7 +1285,6 @@ func (m *Model) rebuildQueryForm() {
 	}
 	m.qform = buildQueryForm(queryModes[m.qmode], w, m.qShowContext)
 	m.qform.SetHeight(h - 2)
-	m.qform.SetHighlight(style.FieldHighlight())
 	m.qform.Init()
 }
 

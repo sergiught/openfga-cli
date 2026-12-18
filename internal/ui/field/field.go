@@ -4,7 +4,6 @@
 package field
 
 import (
-	"image/color"
 	"strconv"
 	"strings"
 
@@ -80,19 +79,15 @@ func NewArea(label, placeholder string) *Field {
 	a.MaxContentHeight = 10000
 	a.KeyMap.InsertNewline = binding.NewBinding(binding.WithKeys("alt+enter", "shift+enter", "ctrl+j"))
 	f := &Field{kind: kindArea, label: label, area: a}
-	f.styleArea(nil)
+	f.styleArea()
 	return f
 }
 
-// styleArea themes an area like New themes a text input, with bg behind the
-// focused text when it is set.
-func (f *Field) styleArea(bg color.Color) {
+// styleArea themes an area like New themes a text input.
+func (f *Field) styleArea() {
 	text := lipgloss.NewStyle().Foreground(style.Fg)
 	placeholder := lipgloss.NewStyle().Foreground(style.Faintc)
 	focused := lipgloss.NewStyle()
-	if bg != nil {
-		text, placeholder, focused = text.Background(bg), placeholder.Background(bg), focused.Background(bg)
-	}
 	st := f.area.Styles()
 	st.Focused = textarea.StyleState{Base: focused, Text: text, CursorLine: text, Placeholder: placeholder, EndOfBuffer: focused}
 	plain := lipgloss.NewStyle().Foreground(style.Fg)
@@ -338,9 +333,8 @@ func (f *Field) insert(text string) {
 	f.in.SetCursor(pos + len(clean))
 }
 
-// inputView renders the field's input line (no label), honoring focus and the
-// optional highlight background.
-func (f *Field) inputView(focused bool, hl color.Color) string {
+// inputView renders the field's input line (no label), honoring focus.
+func (f *Field) inputView(focused bool) string {
 	switch f.kind {
 	case kindText:
 		return f.in.View()
@@ -348,9 +342,6 @@ func (f *Field) inputView(focused bool, hl color.Color) string {
 		return f.area.View()
 	}
 	base := lipgloss.NewStyle()
-	if hl != nil && focused {
-		base = base.Background(hl)
-	}
 	if f.kind == kindSelect {
 		cur := ""
 		if len(f.options) > 0 {
@@ -383,37 +374,13 @@ type Form struct {
 	fields    []*Field
 	focus     int
 	completed bool
-	width     int         // content width, for the focused row's full-width highlight
-	height    int         // maximum rendered rows; 0 means unconstrained
-	highlight color.Color // focused-row background; nil disables highlighting
-	visible   []bool      // per-field visibility; nil means every field is visible
+	width     int    // content width of the labels
+	height    int    // maximum rendered rows; 0 means unconstrained
+	visible   []bool // per-field visibility; nil means every field is visible
 }
 
 // NewForm builds a form; the first field takes focus on Init.
 func NewForm(fields ...*Field) *Form { return &Form{fields: fields} }
-
-// SetHighlight sets the background that marks the focused field's row (label +
-// input). Unfocused fields render with no background so only the active field
-// is emphasized. The focused input carries the same background so its row fills
-// cleanly; blurred inputs stay transparent.
-func (f *Form) SetHighlight(c color.Color) {
-	f.highlight = c
-	for _, fl := range f.fields {
-		if fl.kind == kindArea {
-			fl.styleArea(c)
-			continue
-		}
-		if fl.kind != kindText {
-			continue // toggles carry the highlight via inputView
-		}
-		st := fl.in.Styles()
-		st.Focused.Text = lipgloss.NewStyle().Foreground(style.Fg).Background(c)
-		st.Focused.Placeholder = lipgloss.NewStyle().Foreground(style.Faintc).Background(c)
-		st.Blurred.Text = lipgloss.NewStyle().Foreground(style.Fg)
-		st.Blurred.Placeholder = lipgloss.NewStyle().Foreground(style.Faintc)
-		fl.in.SetStyles(st)
-	}
-}
 
 // SetWidth sizes every input to the available content width.
 func (f *Form) SetWidth(w int) {
@@ -713,18 +680,15 @@ func (f *Form) View() string {
 		}
 		focused := i == f.focus && !f.completed
 		var b strings.Builder
-		if focused && f.highlight != nil {
-			hl := lipgloss.NewStyle().Background(f.highlight)
-			label := hl.Bold(true).Foreground(style.Primary).Width(f.width).Render(fl.label)
-			b.WriteString(label + "\n" + hl.Width(f.width).Render(fl.inputView(true, f.highlight)))
-		} else {
-			// Width, like the focused branch above: a label longer than the form's
-			// width otherwise renders at its natural size and pushes whatever the
-			// caller draws around the form — a frame, a neighbouring pane — wider
-			// than the space the form was given.
-			label := lipgloss.NewStyle().Foreground(style.Muted).Width(f.width).Render(fl.label)
-			b.WriteString(label + "\n" + fl.inputView(false, nil))
+		// The focused field is a bold primary label; the others are muted.
+		// Width: a label longer than the form's width otherwise renders at its
+		// natural size and pushes whatever the caller draws around the form (a
+		// frame, a neighbouring pane) wider than the space the form was given.
+		labelSt := lipgloss.NewStyle().Foreground(style.Muted).Width(f.width)
+		if focused {
+			labelSt = labelSt.Bold(true).Foreground(style.Primary)
 		}
+		b.WriteString(labelSt.Render(fl.label) + "\n" + fl.inputView(focused))
 		if fl.err != "" {
 			b.WriteString("\n" + lipgloss.NewStyle().Foreground(style.Red).Render("  "+fl.err))
 		}

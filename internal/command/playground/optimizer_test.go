@@ -404,7 +404,7 @@ func TestOptimizer_ProfileWindowCentresAndLabels(t *testing.T) {
 		lines := mm.profileLines(80, h)
 		var rows []string
 		for _, l := range lines {
-			if f := strings.Fields(ansi.Strip(l)); len(f) > 0 && len(f[0]) == 3 && f[0][0] == 'r' {
+			if f := strings.Fields(strings.TrimPrefix(ansi.Strip(l), "┃")); len(f) > 0 && len(f[0]) == 3 && f[0][0] == 'r' {
 				rows = append(rows, f[0])
 			}
 		}
@@ -1111,7 +1111,9 @@ func TestOptimizer_WriteDialogWarnsWhenNotLatest(t *testing.T) {
 	}
 }
 
-func TestOptimizer_BenchCursorRowKeepsBar(t *testing.T) {
+// The optimizer marks its cursor row with the shared accent bar, not a
+// reverse-video (painted) row, in the benchmark table and the review list.
+func TestOptimizer_CursorRowIsAnAccentBar(t *testing.T) {
 	var checks []bench.CheckResult
 	for i := 0; i < 3; i++ {
 		var c bench.CheckResult
@@ -1122,19 +1124,29 @@ func TestOptimizer_BenchCursorRowKeepsBar(t *testing.T) {
 	mm := newTestModel().(Model)
 	mm.opt.profile = &bench.Result{Checks: checks}
 	mm.opt.cursor = 1
+	bars := 0
 	for _, l := range mm.profileLines(100, 30) {
-		if !strings.Contains(ansi.Strip(l), "r01") {
-			continue
+		if strings.Contains(l, "\x1b[7m") {
+			t.Errorf("reverse-video row: %q", l)
 		}
-		pre, _, ok := strings.Cut(l, "█")
-		if !ok {
-			t.Fatalf("cursor row lost its bar: %q", l)
+		if strings.Contains(ansi.Strip(l), "┃") {
+			bars++
+			if !strings.Contains(ansi.Strip(l), "┃ r01") && !strings.Contains(ansi.Strip(l), "┃r01") {
+				t.Errorf("the bar is on the wrong row: %q", ansi.Strip(l))
+			}
+			if !strings.Contains(l, "█") {
+				t.Errorf("cursor row lost its reads bar: %q", l)
+			}
 		}
-		rev := strings.LastIndex(pre, "\x1b[7m")
-		if rev < 0 || !strings.Contains(pre[rev:], "\x1b[m") && !strings.Contains(pre[rev:], "\x1b[0m") {
-			t.Errorf("bar is inside the reverse span: %q", l)
-		}
-		return
 	}
-	t.Fatal("cursor row not found")
+	if bars != 1 {
+		t.Fatalf("want exactly one bar row, got %d", bars)
+	}
+	o := optimizer{}
+	if got := o.reviewRow("x", true, false); strings.Contains(got, "\x1b[7m") || !strings.Contains(ansi.Strip(got), "┃") {
+		t.Errorf("review row selected = %q", got)
+	}
+	if got := ansi.Strip(o.reviewRow("x", false, true)); strings.Contains(got, "┃") {
+		t.Errorf("review row unselected = %q", got)
+	}
 }
