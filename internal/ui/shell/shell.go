@@ -577,8 +577,8 @@ func (s *Shell) renderSidebar(height int) string {
 }
 
 // paintLogo draws the OpenFGA mark over the blank rows at the bottom of the
-// sidebar, centred across it, with "OpenFGA" and the CLI version on one line
-// centred under it, one blank row below. It needs one blank row between the
+// sidebar, left-aligned with the nav text, with "OpenFGA" and the CLI version
+// on one line under it, one blank row below. It needs one blank row between the
 // last nav item and the footer. Nothing is ever clipped: the label is dropped
 // when it does not fit, and when the mark does not fit nothing is drawn.
 func (s *Shell) paintLogo(rows []string, w, inner, navRows int) {
@@ -606,16 +606,10 @@ func (s *Shell) paintLogo(rows []string, w, inner, navRows int) {
 	if navRows+1+len(lines) < len(rows) {
 		start-- // keep one blank row under the footer when there is room
 	}
-	// Centre within the inner columns: after the one-column left margin and
-	// before the spacer next to the divider. The label is centred on the
-	// mark's centre so the two line up.
-	markLead := 1 + (inner-logo.MarkWidth)/2
+	// Start at the nav's text column (2), or at the margin (1) when the
+	// sidebar is too narrow for that.
+	lead := min(2, 1+inner-logo.MarkWidth)
 	for i, ln := range lines {
-		lead := markLead
-		if widths[i] != logo.MarkWidth && widths[i] > 0 {
-			lead = max(markLead+(logo.MarkWidth-widths[i])/2, 1)
-			lead = min(lead, 1+inner-widths[i])
-		}
 		rows[start+i] = strings.Repeat(" ", lead) + ln + strings.Repeat(" ", max(w-lead-widths[i], 0))
 	}
 }

@@ -1471,11 +1471,8 @@ func TestSidebarFooterShowsMarkNameAndVersionWhenItFits(t *testing.T) {
 	if first+logo.MarkHeight >= len(rows) {
 		t.Fatalf("mark must leave a blank row under it, first=%d rows=%d", first, len(rows))
 	}
-	// The sidebar is 34 columns: a one-column margin, 32 inner columns and
-	// a spacer, so the 22-column mark starts at 1+(32-22)/2.
-	markX := 1 + (34-2-logo.MarkWidth)/2
-	if got := strings.Index(rows[first+4], "\ue0b6"); got != markX {
-		t.Errorf("mark left pad = %d, want %d (centred)", got, markX)
+	if got := strings.Index(rows[first+4], "\ue0b6"); got != 2 {
+		t.Errorf("mark left pad = %d, want 2 (the nav's text column)", got)
 	}
 	for _, r := range rows[first : first+logo.MarkHeight+1] {
 		if strings.Contains(r, "OpenFGA") {
@@ -1486,8 +1483,8 @@ func TestSidebarFooterShowsMarkNameAndVersionWhenItFits(t *testing.T) {
 	if got := strings.TrimSpace(label); got != "OpenFGA v1.2.3" {
 		t.Errorf("label row = %q, want the name and version", got)
 	}
-	if got, want := strings.Index(label, "OpenFGA"), markX+(logo.MarkWidth-len("OpenFGA v1.2.3"))/2; got != want {
-		t.Errorf("label must be centred under the mark: column %d, want %d", got, want)
+	if got := strings.Index(label, "OpenFGA"); got != 2 {
+		t.Errorf("label must start at the mark's column: column %d, want 2", got)
 	}
 	assertFrame(t, s, 140, 40)
 }
