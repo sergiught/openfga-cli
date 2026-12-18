@@ -1494,16 +1494,15 @@ func topBarRow(m tea.Model) string {
 
 // TestTopBarShowsTheStoreAndFullModelID verifies the top bar's pills show the
 // selected store's name and the model id in full (no truncation).
-func TestTopBarShowsTheStoreAndFullModelID(t *testing.T) {
+func TestTopBarShowsTheStoreAndElidedModelID(t *testing.T) {
 	m := newTestModel()
-	// Widen the terminal so the full (untruncated) model id fits beside the
-	// other pills.
+	// A 26-character model id is mid-elided in the pill, like store ids.
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 32})
 	m, _ = m.Update(modelLoadedMsg{modelID: "01HXMODEL00000000000000000", graph: sampleGraph()})
 	bar := topBarRow(m)
 	ic := icons.I()
-	if !strings.Contains(bar, strings.TrimSpace(ic.Model+" 01HXMODEL00000000000000000")) {
-		t.Errorf("top bar should show the full model id in its pill; got:\n%s", bar)
+	if !strings.Contains(bar, strings.TrimSpace(ic.Model+" "+midElide("01HXMODEL00000000000000000"))) {
+		t.Errorf("top bar should show the elided model id in its pill; got:\n%s", bar)
 	}
 	if !strings.Contains(bar, strings.TrimSpace(ic.Store+" demo")) {
 		t.Errorf("top bar should show the selected store name; got:\n%s", bar)

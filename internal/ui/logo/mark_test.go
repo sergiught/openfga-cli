@@ -115,3 +115,22 @@ func TestMarkColours(t *testing.T) {
 		t.Errorf("mono mark must be plain: %q", joined)
 	}
 }
+
+// TestLogoNodesNotBrightest: the unjoined nodes use the muted tone, never the
+// theme's brightest foreground.
+func TestLogoNodesNotBrightest(t *testing.T) {
+	t.Cleanup(func() { style.SetTheme("aurora") })
+	style.SetTheme("aurora")
+	probe := lipgloss.NewStyle().Foreground(style.Fg).Render("x")
+	fgSGR := probe[:strings.Index(probe, "x")]
+	if fgSGR == "" {
+		t.Fatal("could not derive the Fg SGR")
+	}
+	if joined := strings.Join(Mark(1), "\n"); strings.Contains(joined, fgSGR) {
+		t.Errorf("mark still uses the brightest foreground %q", fgSGR)
+	}
+	mp := lipgloss.NewStyle().Foreground(style.Muted).Render("x")
+	if !strings.Contains(strings.Join(Mark(1), "\n"), mp[:strings.Index(mp, "x")]) {
+		t.Error("unjoined nodes should use the muted tone")
+	}
+}

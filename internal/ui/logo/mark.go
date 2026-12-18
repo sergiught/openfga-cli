@@ -85,7 +85,7 @@ func Mark(progress float64) []string {
 			cells[row][col] = glyph
 			return
 		}
-		c := style.Fg
+		c := style.Muted
 		if linked {
 			c = style.Blend(style.Primary, style.Secondary, t)
 		}

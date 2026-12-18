@@ -147,7 +147,7 @@ func (m Model) helpBody() string {
 	case secStores:
 		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "open store"}, {"a", "add"}, {"d", "delete"}, {"r", "reload"}}
 	case secModel:
-		section = [][2]string{{"↑↓ k/j", "scroll"}, {"←→ h/l", "pan"}, {"pgup/pgdn b/f/space", "page"}, {"g/G home/end", "top/bottom"}, {"v", "weighted graph"}, {"tab/shift+tab", "select type"}, {"↵", "expand/collapse"}, {"E", "expand/collapse all"}, {"a", "selected/all lines"}, {"B", "benchmark the model"}, {"o", "review optimizations"}, {"e", "edit DSL"}, {"m", "switch model"}, {"r", "reload"}}
+		section = [][2]string{{"↑↓ k/j", "scroll"}, {"←→ h/l", "pan"}, {"pgup/pgdn b/f/space", "page"}, {"g/G home/end", "top/bottom"}, {"v", "cost view (weighted graph)"}, {"tab/shift+tab", "select type"}, {"↵", "expand/collapse"}, {"E", "expand/collapse all"}, {"a", "edges: selected/all lines"}, {"B", "benchmark the model"}, {"o", "review optimizations"}, {"e", "edit DSL"}, {"m", "switch model"}, {"r", "reload"}}
 	case secTuples:
 		section = [][2]string{
 			{"↑↓", "move"},
@@ -1164,7 +1164,7 @@ func (m Model) statusKeys() []string {
 		if m.graphView == 0 && len(m.graph.Types) > 0 {
 			hints = append(hints, "tab select", "↵ expand")
 			if m.graphSel != "" {
-				hints = append(hints, "a all lines")
+				hints = append(hints, "a edges")
 			}
 		}
 		return append(hints, "B benchmark · o optimize", "e edit DSL", "m switch", "r reload", "esc back")
@@ -1249,7 +1249,7 @@ func (m Model) graphViewHint() string {
 	if m.graphView == 1 {
 		return "v diagram"
 	}
-	return "v weighted"
+	return "v cost view"
 }
 
 // sectionStatus is the footer's left-hand message: a count of the current
@@ -1370,7 +1370,7 @@ func (m Model) topBarPills() shell.TopBar {
 		Busy:    m.mutationStatus != "" || m.loading,
 	}
 	if m.modelID != "" {
-		t.Model = shell.TopSeg{Icon: ic.Model, Text: safeText(m.modelID)}
+		t.Model = shell.TopSeg{Icon: ic.Model, Text: midElide(safeText(m.modelID))}
 		if m.modelIsLatest {
 			t.Suffix = " (latest)"
 		}
@@ -1402,7 +1402,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	case secStores:
 		groups = [][2]string{{"↵", "open"}, {"a", "add"}, {"d", "delete"}, {"/", "filter"}, {"r", "reload"}}
 	case secModel:
-		groups = [][2]string{{"↵", "expand"}, {"a", "lines"}, {"v", "weighted"}, {"e", "edit DSL"}, {"o", "optimize"}, {"m", "switch model"}, {"r", "reload"}}
+		groups = [][2]string{{"↵", "expand"}, {"a", "edges"}, {"v", "cost view"}, {"e", "edit DSL"}, {"o", "optimize"}, {"m", "switch model"}, {"r", "reload"}}
 	case secTuples:
 		groups = [][2]string{{"a", "add"}, {"d", "delete"}, {"/", "filter"}, {"f", "server filter"}, {"v", "compact"}, {"r", "reload"}}
 	case secChanges:

@@ -1918,3 +1918,21 @@ func TestNavShowsKeyNumberLeft(t *testing.T) {
 		t.Error("number and count must use different styles")
 	}
 }
+
+func TestFooterKeepsSpinnerWhenNarrow(t *testing.T) {
+	acts := []Action{{"↵", "expand"}, {"a", "edges"}, {"v", "cost view"}, {"e", "edit DSL"}, {"o", "optimize"}, {"m", "switch model"}, {"r", "reload"}}
+	s := New()
+	s.SetSize(70, 24)
+	s.SetStatus(Status{Mode: "MODEL", Spinner: "⠋", Left: "loading model", Position: "4 types", Keys: []string{"esc back", "? help"}})
+	s.SetActions(acts)
+	foot := lastLine(stripAnsi(s.View()))
+	for _, want := range []string{"⠋ loading model", "esc back", "? help"} {
+		if !strings.Contains(foot, want) {
+			t.Errorf("footer lost %q at width 70: %q", want, foot)
+		}
+	}
+	if strings.Contains(foot, "r reload") {
+		t.Errorf("actions should drop before the status: %q", foot)
+	}
+	assertFrame(t, s, 70, 24)
+}

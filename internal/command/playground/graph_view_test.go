@@ -30,8 +30,8 @@ func TestGraphViewToggle(t *testing.T) {
 	}
 
 	// The focused pane footer advertises the toggle (the view you'd switch to).
-	if !strings.Contains(diagram, "v weighted") {
-		t.Errorf("model footer should advertise 'v weighted' on the diagram")
+	if !strings.Contains(diagram, "v cost view") {
+		t.Errorf("model footer should advertise 'v cost view' on the diagram")
 	}
 
 	m, _ = m.Update(key("v"))

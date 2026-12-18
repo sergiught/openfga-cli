@@ -17,6 +17,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/dsl"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
@@ -475,6 +476,37 @@ func TestIconsOffNoCheckmark(t *testing.T) {
 	for _, it := range m.sidebarNav() {
 		if strings.Contains(it.Icon+it.Label, "✓") {
 			t.Errorf("nav item %q carries a checkmark: icon %q", it.Label, it.Icon)
+		}
+	}
+}
+
+func TestTopBarElidesModelID(t *testing.T) {
+	const id = "01HZXABCDEFGHJKMNPQRSTVWXY" // 26 characters
+	m := newTestModel()
+	m, _ = m.Update(modelLoadedMsg{modelID: id, graph: sampleGraph()})
+	mm := m.(Model)
+	want := midElide(id)
+	if got := mm.topBarPills().Model.Text; got != want {
+		t.Fatalf("top bar model text = %q, want %q", got, want)
+	}
+	top := strings.SplitN(mm.viewString(), "\n", 2)[0]
+	if !strings.Contains(ansi.Strip(top), want) || strings.Contains(ansi.Strip(top), id) {
+		t.Fatalf("top bar should show the elided id %q: %q", want, ansi.Strip(top))
+	}
+	probe := lipgloss.NewStyle().Foreground(style.Orange).Render("x")
+	orange := probe[:strings.Index(probe, "x")]
+	if !strings.Contains(top, orange) {
+		t.Errorf("model id should stay orange: %q", top)
+	}
+}
+
+func TestModelFooterLabels(t *testing.T) {
+	m := newTestModel()
+	m, _ = m.Update(key("3"))
+	foot := footerText(m.(Model))
+	for _, want := range []string{"a edges", "v cost view"} {
+		if !strings.Contains(foot, want) {
+			t.Errorf("model footer missing %q: %q", want, foot)
 		}
 	}
 }
