@@ -2310,3 +2310,20 @@ func TestClickingAOneLineStoreRowSelectsIt(t *testing.T) {
 		t.Errorf("click on the charlie row selected %+v (ok=%v), want index 2", it, ok)
 	}
 }
+
+// Filtering Stores by an ID suffix must not highlight inside the faint ID's
+// escape sequence, which would leak SGR fragments into the row.
+func TestStoreFilterByIDSuffixLeavesNoEscapeDebris(t *testing.T) {
+	m := newTestModel().(Model)
+	m.stores = []openfga.Store{{ID: "01MA55ABCDEFGHJKMNPQRSGB9Q", Name: "a-much-longer-store-name"}}
+	m.section = secStores
+	m.width, m.height = 120, 30
+	m.resize()
+	m.populateStores()
+	m.storesList.Model.SetFilterText("GB9Q")
+	m.storesList.SetItems(m.storeItems())
+	plain := ansi.Strip(m.storesList.Model.View())
+	if strings.ContainsAny(plain, ";[") || !strings.Contains(plain, "01MA55…GB9Q") {
+		t.Errorf("escape debris or damaged ID in filtered row:\n%s", plain)
+	}
+}

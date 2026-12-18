@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"charm.land/bubbles/v2/list"
 	"context"
 	"errors"
 	"fmt"
@@ -534,7 +535,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		spinnerRunning: true, // Init starts the tick loop for the initial load
 		status:         "loading stores…",
 		profilesList:   uilist.New(),
-		storesList:     uilist.New(),
+		storesList:     newStoresList(),
 		tuplesList:     uilist.New(),
 		modelsList:     uilist.New(),
 		changesList:    uilist.New(),
@@ -1109,6 +1110,35 @@ func (m *Model) storeItems() []uilist.Item {
 		items[i] = uilist.Item{TitleText: title, DescText: id, Filter: name + " " + id, ID: s.ID, Index: i}
 	}
 	return items
+}
+
+// newStoresList is a list whose filter matches the name and the ID but only
+// highlights the name: the right-aligned ID is pre-styled, and a match index
+// landing inside its escape sequence would splice the highlight into it.
+func newStoresList() *uilist.List {
+	l := uilist.New()
+	l.Model.Filter = func(term string, targets []string) []list.Rank {
+		ranks := list.DefaultFilter(term, targets)
+		for i, r := range ranks {
+			t := []rune(targets[r.Index])
+			nameLen := len(t)
+			for j := len(t) - 1; j >= 0; j-- {
+				if t[j] == ' ' {
+					nameLen = j
+					break
+				}
+			}
+			kept := r.MatchedIndexes[:0:0]
+			for _, ix := range r.MatchedIndexes {
+				if ix < nameLen {
+					kept = append(kept, ix)
+				}
+			}
+			ranks[i].MatchedIndexes = kept
+		}
+		return ranks
+	}
+	return l
 }
 
 // midElide shortens a long ID (a 26-character ULID) to its first 6 and last 4
