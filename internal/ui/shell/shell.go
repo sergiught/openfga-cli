@@ -98,7 +98,15 @@ type Shell struct {
 	// recorded during renderStatus for mouse hit-testing.
 	statusRow int
 	keySpans  []keySpan
+	actions   []Action
 }
+
+// Action is one section-level footer action: a key and what it does.
+type Action struct{ Key, Label string }
+
+// SetActions sets the actions the footer shows after the mode chip. With none
+// set the footer shows Status.Keys as before.
+func (s *Shell) SetActions(a []Action) { s.actions = a }
 
 type keySpan struct {
 	start, end int
@@ -1030,6 +1038,9 @@ func dropLowestHint(hints []string) []string {
 }
 
 func (s *Shell) renderStatus() string {
+	if len(s.actions) > 0 {
+		return s.renderStatusActions()
+	}
 	left := ""
 	if s.status.Mode != "" {
 		left = badge(s.status.Mode, style.Primary) + " "
@@ -1089,6 +1100,111 @@ func (s *Shell) renderStatus() string {
 	lw := lipgloss.Width(left) + lipgloss.Width(txt)
 	gap := max(s.width-1-1-lw-pw, 1)
 	return ansi.Truncate(" "+left+txt+strings.Repeat(" ", gap)+pos+" ", s.width, "")
+}
+
+// renderStatusActions draws the footer when actions are set: mode chip, the
+// actions, then the exit hint and "? help" from Status.Keys on the right, then
+// the position. Actions drop from the right, whole pairs, before the exit hint
+// or help are touched.
+func (s *Shell) renderStatusActions() string {
+	left := ""
+	if s.status.Mode != "" {
+		left = badge(s.status.Mode, style.Primary) + " "
+	}
+	pos := style.Faint.Render(s.status.Position)
+	pw := lipgloss.Width(pos)
+
+	var right []string
+	for _, k := range s.status.Keys {
+		if isExitHint(k) {
+			right = append(right, k)
+			break
+		}
+	}
+	for _, k := range s.status.Keys {
+		if k == helpHint {
+			right = append(right, k)
+			break
+		}
+	}
+	var rparts []string
+	var rstarts, rends []int
+	rx := 0
+	for i, h := range right {
+		key, desc, _ := strings.Cut(h, " ")
+		if desc == "" && key == "esc" {
+			desc = "back"
+		}
+		seg := lipgloss.NewStyle().Foreground(style.Muted).Render(key)
+		if desc != "" {
+			seg += " " + style.Faint.Render(desc)
+		}
+		if i > 0 {
+			rx += 3
+		}
+		rstarts = append(rstarts, rx)
+		rx += lipgloss.Width(seg)
+		rends = append(rends, rx)
+		rparts = append(rparts, seg)
+	}
+	rtxt := strings.Join(rparts, style.Faint.Render(" · "))
+	rw := lipgloss.Width(rtxt)
+
+	segs := make([]string, len(s.actions))
+	widths := make([]int, len(s.actions))
+	for i, a := range s.actions {
+		segs[i] = lipgloss.NewStyle().Foreground(style.Primary).Render(a.Key) + " " +
+			lipgloss.NewStyle().Foreground(style.Muted).Render(a.Label)
+		widths[i] = lipgloss.Width(a.Key) + 1 + lipgloss.Width(a.Label)
+	}
+	// 2 margin cells, 2 between actions and the right block, 2 before the position.
+	room := s.width - 2 - lipgloss.Width(left) - rw - 2
+	if pw > 0 {
+		room -= pw + 2
+	}
+	n, used := 0, 0
+	for n < len(segs) {
+		w := widths[n]
+		if n > 0 {
+			w += 2
+		}
+		if used+w > room {
+			break
+		}
+		used += w
+		n++
+	}
+
+	s.statusRow = s.height - 1
+	s.keySpans = s.keySpans[:0]
+	base := 1 + lipgloss.Width(left)
+	x := base
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			x += 2
+		}
+		s.keySpans = append(s.keySpans, keySpan{start: x, end: x + widths[i], hint: s.actions[i].Key + " " + s.actions[i].Label})
+		x += widths[i]
+	}
+	atxt := strings.Join(segs[:n], "  ")
+
+	tail := 1
+	if pw > 0 {
+		tail = pw + 3
+	}
+	rbase := s.width - tail - rw
+	if pw == 0 {
+		rbase = s.width - 1 - rw
+	}
+	for i, h := range right {
+		s.keySpans = append(s.keySpans, keySpan{start: rbase + rstarts[i], end: rbase + rends[i], hint: h})
+	}
+	gap := max(rbase-base-lipgloss.Width(atxt), 1)
+	line := " " + left + atxt + strings.Repeat(" ", gap) + rtxt
+	if pw > 0 {
+		line += "  " + pos
+	}
+	return ansi.Truncate(line+" ", s.width, "")
 }
 
 // EmptyState renders a "nothing here" pane exactly h lines of w cells: a

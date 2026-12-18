@@ -1633,3 +1633,78 @@ func TestEmptyStateContentAndFallback(t *testing.T) {
 		t.Errorf("small fallback should be title only:\n%s", small)
 	}
 }
+
+func actionsShell(w int, acts []Action) *Shell {
+	s := New()
+	s.SetSize(w, 24)
+	s.SetStatus(Status{Mode: "CHECK", Position: "4 types", Keys: []string{"a one", "b two", "c three", "esc back", "? help"}})
+	s.SetActions(acts)
+	return s
+}
+
+func TestFooterActionsRenderInOrder(t *testing.T) {
+	s := actionsShell(120, []Action{{"r", "run"}, {"n", "new"}, {"d", "delete"}})
+	foot := lastLine(stripAnsi(s.View()))
+	i, j, k := strings.Index(foot, "r run"), strings.Index(foot, "n new"), strings.Index(foot, "d delete")
+	if i < 0 || j <= i || k <= j {
+		t.Fatalf("actions out of order or missing: %q", foot)
+	}
+	if !strings.Contains(foot, "r run  n new  d delete") {
+		t.Errorf("pairs must be two spaces apart: %q", foot)
+	}
+	for _, want := range []string{"esc back", "? help", "4 types"} {
+		if !strings.Contains(foot, want) {
+			t.Errorf("footer missing %q: %q", want, foot)
+		}
+	}
+	if strings.Contains(foot, "a one") {
+		t.Errorf("actions replace the screen's own hints: %q", foot)
+	}
+	assertFrame(t, s, 120, 24)
+}
+
+func TestFooterActionsDropFromTheRightAndKeepHelp(t *testing.T) {
+	acts := []Action{{"r", "run"}, {"n", "new"}, {"d", "delete"}, {"x", "export everything"}}
+	prev := 5
+	for w := 120; w >= 40; w-- {
+		s := actionsShell(w, acts)
+		foot := lastLine(stripAnsi(s.View()))
+		assertFrame(t, s, w, 24)
+		if !strings.Contains(foot, "? help") || !strings.Contains(foot, "esc back") {
+			t.Fatalf("width %d lost exit/help: %q", w, foot)
+		}
+		n := 0
+		for _, a := range acts {
+			if strings.Contains(foot, a.Key+" "+a.Label) {
+				if n >= 0 && strings.Contains(foot, acts[n].Key+" "+acts[n].Label) {
+					n++
+				} else {
+					t.Fatalf("width %d shows a non-prefix set: %q", w, foot)
+				}
+			}
+		}
+		if n > prev {
+			t.Fatalf("width %d shows more actions (%d) than a wider one (%d)", w, n, prev)
+		}
+		prev = n
+	}
+	if prev == len(acts) {
+		t.Error("expected some action to drop by width 40")
+	}
+}
+
+func TestFooterActionsKeyHit(t *testing.T) {
+	s := actionsShell(120, []Action{{"r", "run"}, {"n", "new"}})
+	s.View()
+	row := lastLine(stripAnsi(s.View()))
+	x := strings.Index(row, "n new")
+	x = lipgloss.Width(row[:x])
+	for _, dx := range []int{0, 2, 4} {
+		if got := s.KeyHit(x+dx, s.statusRow); got != "n new" {
+			t.Errorf("KeyHit(+%d) = %q, want %q", dx, got, "n new")
+		}
+	}
+	if got := s.KeyHit(x-1, s.statusRow); got == "n new" {
+		t.Errorf("the gap before must not hit n new")
+	}
+}
