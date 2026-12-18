@@ -212,7 +212,7 @@ func TestSectionHintsUseTheRulingKeymap(t *testing.T) {
 			}
 		}
 	}
-	if help := ansi.Strip((Model{section: secQuery}).helpBody()); !strings.Contains(help, "↵ l →") {
+	if help := ansi.Strip((Model{section: secQuery}).helpBody()); !strings.Contains(help, "↵ / l") {
 		t.Fatalf("global help should list the sidebar's l/→:\n%s", help)
 	}
 }

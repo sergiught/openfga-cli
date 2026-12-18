@@ -69,7 +69,7 @@ func (m Model) viewString() string {
 		m.sh.SetDialogProgress(m.clock.Progress("dialog"))
 		if m.formErr != "" || m.confirm != nil {
 			m.sh.SetDialog(title, body, style.Red) // error / destructive: red title + border
-		} else if m.opt.dialog {
+		} else if m.opt.dialog || m.helpOpen {
 			m.sh.SetWideDialog(title, body)
 		} else {
 			m.sh.SetDialog(title, body)
@@ -129,14 +129,15 @@ func (m Model) feedListMotion() {
 // section, formatted as an aligned two-column reference.
 func (m Model) helpBody() string {
 	global := [][2]string{
-		{"↑↓ / j k", "move between sections (from the sidebar)"},
-		{"↵ l →", "enter the panel (esc returns to the sections)"},
 		{"1–9", "jump to a section"},
+		{"↑↓ / j k", "move between sections"},
+		{"↵ / l", "open the section"},
+		{"esc / q", "back to sections"},
+		{"q", "quit (from sections)"},
 		{"ctrl+k", "command palette"},
 		{"ctrl+l", "redraw the screen"},
 		{"ctrl+g", "cycle glyphs (nerdfont / unicode / off)"},
 		{"?", "toggle this help"},
-		{"q", "quit (from the sections)"},
 		{"ctrl+c", "quit"},
 	}
 	var section [][2]string
@@ -204,8 +205,19 @@ func (m Model) helpBody() string {
 			{":%s/a/b/g  :q  :q!", "substitute, close, discard"},
 		})
 	}
-	return style.Faint.Render("GLOBAL") + "\n" + render(global) +
+	globalRows := render(global)
+	if m.sh != nil {
+		// Two columns when both halves fit the (wide) overlay with a 4-cell gap.
+		w, _ := m.sh.WideDialogSize()
+		half := (len(global) + 1) / 2
+		left, right := render(global[:half]), render(global[half:])
+		if lipgloss.Width(left)+4+lipgloss.Width(right) <= w {
+			globalRows = lipgloss.JoinHorizontal(lipgloss.Top, left, "    ", right)
+		}
+	}
+	return style.Faint.Render("1–9 sections · ctrl+k commands · esc back · ? close") +
 		"\n\n" + style.Faint.Render(strings.ToUpper(sectionNames[m.section])) + "\n" + render(section) + optGroup +
+		"\n\n" + style.Faint.Render("GLOBAL") + "\n" + globalRows +
 		"\n\n" + style.Faint.Render("? or esc to close")
 }
 

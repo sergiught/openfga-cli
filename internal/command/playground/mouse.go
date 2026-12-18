@@ -10,6 +10,15 @@ import (
 // split out of update.go's message dispatch to keep that file focused.
 func (m Model) handleWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	horizontal := msg.Button == tea.MouseWheelLeft || msg.Button == tea.MouseWheelRight
+	// The help overlay scrolls with the wheel.
+	if m.helpOpen && !horizontal {
+		if msg.Button == tea.MouseWheelUp {
+			m.scrollHelp(-3)
+		} else {
+			m.scrollHelp(3)
+		}
+		return m, nil
+	}
 	// The write dialog owns the wheel: scroll its diff, never the view behind.
 	if !horizontal && m.opt.dialog && !m.helpOpen && m.formErr == "" && m.confirm == nil {
 		if msg.Button == tea.MouseWheelUp {
