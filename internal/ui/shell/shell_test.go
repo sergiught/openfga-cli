@@ -1762,14 +1762,25 @@ func TestFooterActionsKeepStatusTextAndDropActionsFirst(t *testing.T) {
 	}
 }
 
-func TestDialogBorderUsesSubtle(t *testing.T) {
-	s := New()
-	s.SetSize(100, 30)
-	s.SetDialog("Pick", "one\ntwo")
-	first := strings.Split(s.renderDialog(), "\n")[0]
-	want := lipgloss.NewStyle().Foreground(style.Subtle).Render("╭")
-	want = want[:strings.Index(want, "╭")]
-	if want == "" || !strings.HasPrefix(first, want) {
-		t.Fatalf("dialog border should be Subtle: want prefix %q, got %q", want, first)
+func TestDialogBorderUsesTheDialogAccent(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		accent []color.Color
+		want   color.Color
+	}{
+		{"default is the theme primary", nil, style.Primary},
+		{"explicit accent wins", []color.Color{style.Red}, style.Red},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := New()
+			s.SetSize(100, 30)
+			s.SetDialog("Pick", "one\ntwo", tc.accent...)
+			first := strings.Split(s.renderDialog(), "\n")[0]
+			want := lipgloss.NewStyle().Foreground(tc.want).Render("╭")
+			want = want[:strings.Index(want, "╭")]
+			if want == "" || !strings.HasPrefix(first, want) {
+				t.Fatalf("dialog border should use the accent: want prefix %q, got %q", want, first)
+			}
+		})
 	}
 }
