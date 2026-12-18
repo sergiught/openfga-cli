@@ -561,7 +561,9 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		{m.changesList, tuplePlaceholder},
 		{m.assertionsList, tuplePlaceholder},
 	} {
-		fl.list.SetFilterHint("press / to filter")
+		if fl.list != m.storesList {
+			fl.list.SetFilterHint("press / to filter")
+		}
 		fl.list.SetFilterPlaceholder(fl.placeholder)
 	}
 	// Tuples has two filters: "/" narrows the rows already loaded, "f" re-reads
@@ -917,6 +919,8 @@ func (m *Model) resize() {
 	lw := listPaneWidth(w)
 	m.profilesList.SetSize(lw, h)
 	m.storesList.SetSize(lw, h)
+	m.storesList.SetCompact(true)
+	m.refreshStoreRows()
 	// Tuples/Changes/Assertions collapse to a full-width bare list in compact
 	// mode (see m.compact), so they size to the full width instead of the
 	// list/detail split's list width.
@@ -1087,13 +1091,44 @@ func (m *Model) populateProfiles() {
 }
 
 func (m *Model) populateStores() {
+	m.storesList.SetItems(m.storeItems())
+	m.selectCurrentStore()
+}
+
+// storeItems builds the one-line Stores rows: the name on the left and the
+// middle-elided ID right-aligned and faint, filterable on the full ID.
+func (m *Model) storeItems() []uilist.Item {
+	w := max(m.storesList.Model.Width()-3, 1) // selection bar + padding
 	items := make([]uilist.Item, len(m.stores))
 	for i, s := range m.stores {
 		name, id := safeText(s.Name), safeText(s.ID)
-		items[i] = uilist.Item{TitleText: name, DescText: id, Filter: name + " " + id, ID: s.ID, Index: i}
+		title, short := name, midElide(id)
+		if gap := w - lipgloss.Width(title) - lipgloss.Width(short); gap >= 2 {
+			title += strings.Repeat(" ", gap) + style.Faint.Render(short)
+		}
+		items[i] = uilist.Item{TitleText: title, DescText: id, Filter: name + " " + id, ID: s.ID, Index: i}
 	}
-	m.storesList.SetItems(items)
-	m.selectCurrentStore()
+	return items
+}
+
+// midElide shortens a long ID (a 26-character ULID) to its first 6 and last 4
+// characters around an ellipsis; shorter strings are returned unchanged.
+func midElide(id string) string {
+	r := []rune(id)
+	if len(r) <= 11 {
+		return id
+	}
+	return string(r[:6]) + "…" + string(r[len(r)-4:])
+}
+
+// refreshStoreRows re-lays the Stores rows for the current pane width, keeping
+// the highlighted row.
+func (m *Model) refreshStoreRows() {
+	sel, ok := m.storesList.Selected()
+	m.storesList.SetItems(m.storeItems())
+	if ok {
+		m.storesList.SelectID(sel.ID)
+	}
 }
 
 func (m *Model) selectCurrentStore() {

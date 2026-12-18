@@ -1158,17 +1158,19 @@ func TestOptimizer_CardTextIsWrappedOnce(t *testing.T) {
 	m, _ = m.Update(key("down"))
 	out := ansi.Strip(view(m))
 	var body []string
+	col := -1
 	for _, l := range strings.Split(out, "\n") {
-		i := strings.Index(l, "│")
-		j := strings.LastIndex(l, "│")
-		if i < 0 || j <= i {
+		if col < 0 {
+			// The card's rule is the first run of "─" that follows the sidebar's "│".
+			if i, j := strings.Index(l, "│"), strings.Index(l, "────"); i >= 0 && j > i {
+				col = ansi.StringWidth(l[:j])
+			}
 			continue
 		}
-		// The card is the right-hand column: its border is the last pair.
-		if k := strings.LastIndex(l[:j], "│"); k >= 0 && k > i {
-			i = k
+		if ansi.StringWidth(l) <= col {
+			continue
 		}
-		body = append(body, strings.TrimSpace(l[i+len("│"):j]))
+		body = append(body, strings.TrimSpace(ansi.Cut(l, col, ansi.StringWidth(l))))
 	}
 	inner := 0
 	for _, l := range body {
@@ -1181,6 +1183,9 @@ func TestOptimizer_CardTextIsWrappedOnce(t *testing.T) {
 			continue
 		}
 		first, _, _ := strings.Cut(b, " ")
+		if strings.HasSuffix(first, ":") {
+			continue // a "key: value" row starts a new line on purpose
+		}
 		if ansi.StringWidth(a)+1+ansi.StringWidth(first) <= inner {
 			t.Errorf("line %q was cut short though %q fits (inner %d):\n%s", a, first, inner, out)
 		}

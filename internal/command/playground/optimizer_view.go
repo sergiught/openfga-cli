@@ -215,8 +215,8 @@ func (m Model) reviewBody(w, h int) string {
 
 	title, card := m.reviewCard(cur)
 	title = ansi.Truncate(title, max(1, cw), "…")
-	// Wrap once, to the card's inner width (its border and pad take 2 columns a side, its border 2 rows).
-	return masterDetailW(strings.Join(lines, "\n"), title, clipLines(card, cw-4, h-2), lw, w, h)
+	// Wrap once, to the card's width; its title and rule take 2 rows.
+	return masterDetailW(strings.Join(lines, "\n"), title, clipLines(card, cw, h-2), lw, w, h)
 }
 
 // selBar is the accent bar that marks the selected row, the same thick bar the

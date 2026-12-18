@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/log/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/cli"
@@ -936,7 +937,7 @@ func TestStoreListSanitizesTerminalControls(t *testing.T) {
 	if !ok {
 		t.Fatal("expected a selected store")
 	}
-	if strings.Contains(item.TitleText, attack) || strings.ContainsAny(item.TitleText, "\x1b\x07") {
+	if plain := ansi.Strip(item.TitleText); strings.Contains(plain, attack) || strings.ContainsAny(plain, "\x1b\x07") {
 		t.Fatalf("store title retained terminal controls: %q", item.TitleText)
 	}
 	if item.ID != "store-1" {

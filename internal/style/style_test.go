@@ -247,24 +247,24 @@ func TestGlassRowsPadsEveryLineToWidth(t *testing.T) {
 	}
 }
 
-func TestCardIsARoundedBoxWithTheTitleInsetInTheTopBorder(t *testing.T) {
+func TestCardIsUnboxedWithATitleAndARule(t *testing.T) {
 	Apply(theme.Default())
 	got := Card("Store", "id: 1\nname: demo", 24)
-	lines := strings.Split(got, "\n")
+	lines := strings.Split(stripANSI(got), "\n")
 	if len(lines) != 4 {
-		t.Fatalf("lines = %d, want 4 (top border, 2 body rows, bottom border)", len(lines))
+		t.Fatalf("lines = %d, want 4 (title, rule, 2 body rows)", len(lines))
 	}
-	for i, ln := range lines {
-		if w := lipgloss.Width(ln); w != 24 {
-			t.Errorf("line %d width = %d, want 24", i, w)
-		}
+	if lines[0] != "Store" || lines[1] != strings.Repeat("─", 24) {
+		t.Errorf("want a title line then a 24-cell rule, got %q / %q", lines[0], lines[1])
 	}
-	plain := strings.Split(stripANSI(got), "\n")
-	if !strings.HasPrefix(plain[0], "╭─ Store ") || !strings.HasSuffix(plain[0], "╮") {
-		t.Errorf("title must be inset in the top border: %q", plain[0])
+	if lines[2] != "id: 1" || lines[3] != "name: demo" {
+		t.Errorf("unexpected body %q", lines[2:])
 	}
-	if !strings.Contains(plain[1], "id: 1") || !strings.HasPrefix(plain[3], "╰") || !strings.HasSuffix(plain[3], "╯") {
-		t.Errorf("unexpected card content %q", stripANSI(got))
+	if strings.ContainsAny(stripANSI(got), "╭╮╰╯│") {
+		t.Errorf("the card must have no border runes: %q", stripANSI(got))
+	}
+	if !strings.Contains(strings.SplitN(got, "\n", 2)[0], "\x1b[1m") {
+		t.Error("the title line must be bold")
 	}
 	if strings.Contains(got, "\x1b[48;") {
 		t.Error("the card body is unfilled in the notebook look")
@@ -275,16 +275,13 @@ func TestCardWrapsLongBodyAndMonoIsPlain(t *testing.T) {
 	Apply(theme.Default())
 	long := strings.Repeat("x", 60)
 	got := Card("T", long, 20)
-	for i, ln := range strings.Split(got, "\n") {
-		if w := lipgloss.Width(ln); w != 20 {
-			t.Errorf("line %d width = %d", i, w)
-		}
-	}
 	var body strings.Builder
 	lines := strings.Split(stripANSI(got), "\n")
-	for _, ln := range lines[1 : len(lines)-1] {
-		// Cut the 2-column border and 1-column pad each side; no character set.
-		body.WriteString(strings.TrimSpace(ansi.Cut(ln, 2, lipgloss.Width(ln)-2)))
+	for i, ln := range lines[2:] {
+		if w := lipgloss.Width(ln); w > 20 {
+			t.Errorf("body line %d width = %d", i, w)
+		}
+		body.WriteString(ln)
 	}
 	if body.String() != long {
 		t.Errorf("wrapping must keep every character of the body, got %q", body.String())
@@ -296,9 +293,6 @@ func TestCardWrapsLongBodyAndMonoIsPlain(t *testing.T) {
 		t.Errorf("mono card = %q", got)
 	}
 	first := strings.SplitN(got, "\n", 2)[0]
-	if !strings.HasPrefix(stripANSI(first), "╭─ T ") {
-		t.Errorf("mono card keeps the inset title in a plain rounded box: %q", first)
-	}
 	if !strings.Contains(first, "\x1b[1m") {
 		t.Errorf("mono card title should be bold: %q", first)
 	}
@@ -349,9 +343,9 @@ func TestOrangeIsPerThemeWithWarningFallback(t *testing.T) {
 func TestCardWrapsAtWordBoundaries(t *testing.T) {
 	out := ansi.Strip(Card("Tuple", "repo:openfga/openfga#owner@organization:openfga", 22))
 	lines := strings.Split(out, "\n")
-	body := lines[1 : len(lines)-1]
+	body := lines[2:]
 	for i, l := range body[:len(body)-1] {
-		l = strings.TrimSpace(strings.Trim(strings.TrimSpace(l), "│"))
+		l = strings.TrimSpace(l)
 		if !strings.ContainsAny(l[len(l)-1:], "/#@:,") {
 			t.Fatalf("line %d ends mid-word (%q):\n%s", i, l, out)
 		}

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"image/color"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -140,8 +142,8 @@ func (m Model) apiLogsBody() string {
 const apiLogMinPathW = 8
 
 // apiLogCardPad is the columns the detail card spends on each side of its
-// body (border plus a space), so its interior is 2*apiLogCardPad narrower.
-const apiLogCardPad = 2
+// body (none: the card is unboxed), so its interior is 2*apiLogCardPad narrower.
+const apiLogCardPad = 0
 
 // apiLogInnerW is the width the detail card's interior has to draw in, for a
 // main pane w columns wide.
@@ -229,7 +231,7 @@ func (m Model) apiLogList(entries []apilog.Entry, sel, width, h int) string {
 // so the columns line up down the list. hscroll shifts the path left so a long
 // URL can be read in full with the ←/→ keys.
 func apiLogRow(e apilog.Entry, width, hscroll int) string {
-	path := safeText(urlPath(e.URL))
+	path := elideULIDs(safeText(urlPath(e.URL)))
 	// The latency lives in the detail pane; the list shows just the status (plus
 	// a compact retry marker) so the URL gets as much room as possible.
 	// The retry marker sits before the status so the status column stays
@@ -238,11 +240,11 @@ func apiLogRow(e apilog.Entry, width, hscroll int) string {
 	if e.Attempt > 1 {
 		right = style.Faint.Render(fmt.Sprintf("×%d ", e.Attempt)) + right
 	}
-	prefix := style.Faint.Render(e.Time.Format("15:04:05")) + " " + safeText(e.Method) + " "
+	prefix := style.Faint.Render(e.Time.Format("15:04:05")) + " " + methodLabel(e.Method) + " "
 	// On a narrow list the timestamp goes first, so the path and the status
 	// keep their room instead of the status wrapping onto a second line.
 	if width-lipgloss.Width(right)-1-lipgloss.Width(prefix) < apiLogMinPathW {
-		prefix = safeText(e.Method) + " "
+		prefix = methodLabel(e.Method) + " "
 	}
 
 	avail := width - lipgloss.Width(right) - 1
@@ -265,6 +267,32 @@ func apiLogRow(e apilog.Entry, width, hscroll int) string {
 		shown += strings.Repeat(" ", pad)
 	}
 	return prefix + shown + " " + right
+}
+
+// ulidRE matches a 26-character ULID (the OpenFGA store and model ID shape).
+var ulidRE = regexp.MustCompile(`[0-9A-HJKMNP-TV-Z]{26}`)
+
+// elideULIDs middle-elides every ULID in a path so rows stay short.
+func elideULIDs(path string) string { return ulidRE.ReplaceAllStringFunc(path, midElide) }
+
+// methodLabel colours an HTTP method by verb (foreground only, so mono stays
+// free of fills).
+func methodLabel(method string) string {
+	m := safeText(method)
+	var c color.Color
+	switch strings.ToUpper(m) {
+	case "GET":
+		c = style.Info
+	case "POST":
+		c = style.Orange
+	case "PUT", "PATCH":
+		c = style.Amber
+	case "DELETE":
+		c = style.Red
+	default:
+		return m
+	}
+	return lipgloss.NewStyle().Foreground(c).Render(m)
 }
 
 // statusLabel colors the status code by class, or shows ERR on a transport
@@ -372,8 +400,8 @@ func apiLogTabStrip(active, width int) string {
 // apiLogTabAt maps a click position to a detail sub-section tab index. It
 // returns false when the click is not on the tab strip: the wrong row, an error
 // entry (which renders no strip), or a layout too narrow to show the detail
-// pane. The strip starts at by+3 — the base-URL header (1), the detail section
-// title (1) and the status line (1) precede it — at the detail pane's left edge
+// pane. The strip starts at by+4 — the base-URL header (1), the detail title (1),
+// its rule (1) and the status line (1) precede it — at the detail pane's left edge
 // (list width + the one-column gap from masterDetailW), and continues onto
 // further rows when the pane is too narrow to hold every label on one line.
 func (m Model) apiLogTabAt(x, y int) (int, bool) {
@@ -401,7 +429,7 @@ func (m Model) apiLogTabAt(x, y int) (int, bool) {
 	}
 	bx, by := m.sh.MainBodyOrigin()
 	rows := apiLogTabLayout(apiLogInnerW(w))
-	row := y - (by + 3)
+	row := y - (by + 4)
 	if row < 0 || row >= len(rows) {
 		return 0, false
 	}

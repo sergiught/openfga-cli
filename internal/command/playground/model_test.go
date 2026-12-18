@@ -2259,3 +2259,54 @@ func TestTuplesEmptyStateAndQueriesCounter(t *testing.T) {
 		t.Errorf("queries counter = %q", got)
 	}
 }
+
+func TestStoreRowsAreOneLineWithTheElidedID(t *testing.T) {
+	m := newTestModel().(Model)
+	m.stores = []openfga.Store{{ID: "01MA55ABCDEFGHJKMNPQRSGB9Q", Name: "demo"}}
+	m.populateStores()
+	m.resize()
+	it, ok := m.storesList.Selected()
+	if !ok {
+		t.Fatal("expected a selected store")
+	}
+	if strings.Contains(it.TitleText, "\n") {
+		t.Fatalf("a store row must be one line: %q", it.TitleText)
+	}
+	plain := ansi.Strip(it.TitleText)
+	if !strings.HasPrefix(plain, "demo") || !strings.HasSuffix(plain, "01MA55…GB9Q") {
+		t.Errorf("row must be name then the right-aligned elided ID: %q", plain)
+	}
+	if h := lipgloss.Height(ansi.Strip(m.storesList.Model.View())); h > m.storesList.Model.Height() {
+		t.Errorf("list is %d rows tall, budget %d", h, m.storesList.Model.Height())
+	}
+}
+
+// Stores rows are one line each, so a click must select the row drawn under it.
+func TestClickingAOneLineStoreRowSelectsIt(t *testing.T) {
+	m := newTestModel().(Model)
+	m.stores = []openfga.Store{
+		{ID: "01MA55ABCDEFGHJKMNPQRSGB9Q", Name: "alpha"},
+		{ID: "01MA56ABCDEFGHJKMNPQRSGB9Q", Name: "bravo"},
+		{ID: "01MA57ABCDEFGHJKMNPQRSGB9Q", Name: "charlie"},
+	}
+	m.section = secStores
+	m.width, m.height = 120, 30
+	m.resize()
+	m.populateStores()
+	frame := strings.Split(ansi.Strip(m.viewString()), "\n")
+	row := -1
+	for i, l := range frame {
+		if strings.Contains(l, "charlie") {
+			row = i
+		}
+	}
+	if row < 0 {
+		t.Fatalf("charlie not drawn:\n%s", strings.Join(frame, "\n"))
+	}
+	bx, _ := m.sh.MainBodyOrigin()
+	next, _ := m.Update(tea.MouseClickMsg{X: bx + 2, Y: row, Button: tea.MouseLeft})
+	it, ok := next.(Model).storesList.Selected()
+	if !ok || it.Index != 2 {
+		t.Errorf("click on the charlie row selected %+v (ok=%v), want index 2", it, ok)
+	}
+}

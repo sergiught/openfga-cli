@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"image/color"
 	"net/http"
 	"strings"
 	"testing"
@@ -22,7 +23,7 @@ func TestAPILogTabAtMapsClickToTab(t *testing.T) {
 	bx, by := m.sh.MainBodyOrigin()
 	w, _ := m.contentSize()
 	rx := bx + apiLogListWidth(w) + 1 + apiLogCardPad
-	y := by + 3 // base-URL header + section title + status line precede the strip
+	y := by + 4 // base-URL header + title + rule + status line precede the strip
 
 	if i, ok := m.apiLogTabAt(rx, y); !ok || i != 0 {
 		t.Fatalf("click on first tab = (%d,%v), want (0,true)", i, ok)
@@ -59,11 +60,11 @@ func TestAPILogTabAtMapsClickOnAWrappedRow(t *testing.T) {
 	// The first label of the second row.
 	second := rows[1][0]
 	rx := bx + lw + 1 + apiLogCardPad
-	if i, ok := m.apiLogTabAt(rx, by+4); !ok || i != second {
+	if i, ok := m.apiLogTabAt(rx, by+5); !ok || i != second {
 		t.Fatalf("click on the wrapped row = (%d,%v), want (%d,true)", i, ok, second)
 	}
 	// A row past the end of the strip still misses.
-	if _, ok := m.apiLogTabAt(rx, by+3+len(rows)); ok {
+	if _, ok := m.apiLogTabAt(rx, by+4+len(rows)); ok {
 		t.Error("a click below the last strip row must not hit a tab")
 	}
 }
@@ -477,7 +478,7 @@ func TestAPILogKeysNilRecorderNoPanic(t *testing.T) {
 	}
 }
 
-// The detail card is a closed box exactly as tall as the pane, and a list row
+// The detail card is unboxed (title, rule, content) exactly as tall as the pane, and a list row
 // never wraps its status code onto a second line, at any width.
 func TestAPILogsBodyFitsThePaneAtEveryWidth(t *testing.T) {
 	for _, width := range []int{70, 93, 120} {
@@ -489,16 +490,18 @@ func TestAPILogsBodyFitsThePaneAtEveryWidth(t *testing.T) {
 		if len(lines) != h {
 			t.Errorf("width %d: body is %d rows, pane is %d", width, len(lines), h)
 		}
-		var top, bottom bool
+		var rule bool
 		for _, l := range lines {
 			if lipgloss.Width(l) > w {
 				t.Errorf("width %d: row is %d wide, pane is %d: %q", width, lipgloss.Width(l), w, l)
 			}
-			top = top || strings.Contains(l, "╭")
-			bottom = bottom || strings.Contains(l, "╰") && strings.Contains(l, "╯")
+			rule = rule || strings.Contains(l, "────")
+			if strings.ContainsAny(l, "╭╮╰╯") {
+				t.Errorf("width %d: the detail card must not be boxed: %q", width, l)
+			}
 		}
-		if !top || !bottom {
-			t.Errorf("width %d: the detail box is open (top=%v bottom=%v):\n%s", width, top, bottom, strings.Join(lines, "\n"))
+		if !rule {
+			t.Errorf("width %d: the detail card has no rule under its title:\n%s", width, strings.Join(lines, "\n"))
 		}
 		for _, l := range lines {
 			if strings.Contains(l, "POST") && !strings.Contains(l, "200") {
@@ -519,5 +522,42 @@ func TestAPILogRowNeverExceedsItsWidth(t *testing.T) {
 	}
 	if row := ansi.Strip(apiLogRow(sampleEntry(), 16, 0)); !strings.Contains(row, "200") {
 		t.Errorf("the status code is lost on a narrow row: %q", row)
+	}
+}
+
+func TestMidElide(t *testing.T) {
+	for in, want := range map[string]string{
+		"01MA55ABCDEFGHJKMNPQRSGB9Q": "01MA55…GB9Q",
+		"":                           "",
+		"store-1":                    "store-1",
+		"01234567890":                "01234567890",
+		"012345678901":               "012345…8901",
+	} {
+		if got := midElide(in); got != want {
+			t.Errorf("midElide(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestAPILogRowElidesStoreIDsInThePath(t *testing.T) {
+	e := sampleEntry()
+	e.URL = "https://api.example/stores/01MA55ABCDEFGHJKMNPQRSGB9Q/check"
+	row := ansi.Strip(apiLogRow(e, 80, 0))
+	if !strings.Contains(row, "/stores/01MA55…GB9Q/check") || strings.Contains(row, "ABCDEFGHJK") {
+		t.Errorf("row must show the elided store ID: %q", row)
+	}
+}
+
+func TestAPILogRowColoursTheMethodByVerb(t *testing.T) {
+	for _, tc := range []struct {
+		method string
+		want   color.Color
+	}{{"GET", style.Info}, {"POST", style.Orange}, {"PUT", style.Amber}, {"PATCH", style.Amber}, {"DELETE", style.Red}} {
+		want := lipgloss.NewStyle().Foreground(tc.want).Render(tc.method)
+		e := sampleEntry()
+		e.Method = tc.method
+		if got := apiLogRow(e, 80, 0); !strings.Contains(got, want) {
+			t.Errorf("%s not coloured as expected: %q", tc.method, got)
+		}
 	}
 }
