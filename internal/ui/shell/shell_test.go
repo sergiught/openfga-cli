@@ -1324,16 +1324,22 @@ func TestTallDialogIsCappedAndScrollsInsideItsBorder(t *testing.T) {
 	}
 }
 
-// The dialog has no painted shadow rectangle behind it: the frame carries no
-// background colour at all (depth comes from the dimmed scrim and the border).
+// The dialog's solid surface stays inside its box: no row outside the box
+// carries a background colour, so there is no shadow rectangle around it.
 func TestDialogPaintsNoShadowRectangle(t *testing.T) {
 	s := New()
 	s.SetSize(100, 30)
 	s.SetSidebar([]NavItem{{Label: "Model", Active: true}})
 	s.SetMain("Title", "body")
 	s.SetDialog("Pick", "one\ntwo")
-	if raw := s.View(); strings.Contains(raw, "\x1b[48;") || strings.Contains(raw, ";48;") {
-		t.Fatal("the dialog frame paints a background (shadow) block")
+	for y, ln := range strings.Split(s.View(), "\n") {
+		inBox := false
+		for x := 0; x < 100 && !inBox; x++ {
+			inBox = s.InDialog(x, y)
+		}
+		if !inBox && (strings.Contains(ln, "\x1b[48;") || strings.Contains(ln, ";48;")) {
+			t.Fatalf("row %d outside the dialog paints a background (shadow) block", y)
+		}
 	}
 }
 
@@ -1777,10 +1783,109 @@ func TestDialogBorderUsesTheDialogAccent(t *testing.T) {
 			s.SetDialog("Pick", "one\ntwo", tc.accent...)
 			first := strings.Split(s.renderDialog(), "\n")[0]
 			want := lipgloss.NewStyle().Foreground(tc.want).Render("╭")
-			want = want[:strings.Index(want, "╭")]
+			want = strings.TrimSuffix(want[:strings.Index(want, "╭")], "m") // the box may append a background
 			if want == "" || !strings.HasPrefix(first, want) {
 				t.Fatalf("dialog border should use the accent: want prefix %q, got %q", want, first)
 			}
 		})
+	}
+}
+
+func dialogShell(w, h int) *Shell {
+	s := New()
+	s.SetSize(w, h)
+	s.SetSidebar([]NavItem{{Label: "Model", Active: true}})
+	s.SetMain("Title", strings.TrimSuffix(strings.Repeat(strings.Repeat("XYZXYZ", 40)+"\n", 40), "\n"))
+	s.SetStatus(Status{Left: "ready", Keys: []string{"q"}})
+	s.SetDialog("Pick", "one\ntwo")
+	s.SetDialogProgress(1)
+	return s
+}
+
+func TestDialogIsCentred(t *testing.T) {
+	s := dialogShell(150, 40)
+	dw := lipgloss.Width(s.renderDialog())
+	want := (150 - dw) / 2
+	found := false
+	for _, ln := range strings.Split(stripAnsi(s.View()), "\n") {
+		if i := strings.Index(ln, "╭"); i >= 0 {
+			col := lipgloss.Width(ln[:i])
+			if col < want-1 || col > want+1 {
+				t.Fatalf("dialog left edge at column %d, want %d±1", col, want)
+			}
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("dialog top border not found")
+	}
+}
+
+// unpaintedCells returns the printable cells of an ANSI string drawn without
+// an active background (SGR 48 or a 40-47/100-107 colour).
+func unpaintedCells(out string) []rune {
+	var bad []rune
+	bg := false
+	rs := []rune(out)
+	for i := 0; i < len(rs); i++ {
+		if rs[i] != 0x1b {
+			if !bg {
+				bad = append(bad, rs[i])
+			}
+			continue
+		}
+		j := i + 2
+		for j < len(rs) && rs[j] != 'm' {
+			j++
+		}
+		params := strings.Split(string(rs[i+2:j]), ";")
+		if len(params) == 1 && params[0] == "" {
+			params = []string{"0"}
+		}
+		for k := 0; k < len(params); k++ {
+			switch p := params[k]; {
+			case p == "0":
+				bg = false
+			case p == "49":
+				bg = false
+			case p == "38" || p == "58" || p == "48":
+				if p == "48" {
+					bg = true
+				}
+				if k+1 < len(params) && params[k+1] == "5" {
+					k += 2
+				} else {
+					k += 4
+				}
+			case len(p) == 2 && p[0] == '4' && p[1] >= '0' && p[1] <= '7':
+				bg = true
+			}
+		}
+		i = j
+	}
+	return bad
+}
+
+func TestDialogHasSolidSurface(t *testing.T) {
+	s := dialogShell(150, 40)
+	// Stripped view: no underlying text inside the box.
+	lines := strings.Split(stripAnsi(s.View()), "\n")
+	for y, ln := range lines {
+		r := []rune(ln)
+		for x := 0; x < len(r); x++ {
+			if s.InDialog(x, y) && strings.ContainsRune("XYZ", r[x]) {
+				t.Fatalf("row %d col %d: underlying text bleeds through the dialog: %q", y, x, ln)
+			}
+		}
+	}
+	// Every cell of the box (border, padding, title, body) carries a background,
+	// settled and mid-animation.
+	for _, p := range []float64{1, 0.2} {
+		s.SetDialogProgress(p)
+		for y, ln := range strings.Split(s.renderDialog(), "\n") {
+			if bad := unpaintedCells(ln); len(bad) > 0 {
+				t.Errorf("p=%v dialog row %d has %d cells without a background: %q", p, y, len(bad), ln)
+			}
+		}
 	}
 }

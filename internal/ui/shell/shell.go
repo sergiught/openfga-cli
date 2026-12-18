@@ -524,8 +524,24 @@ func (s *Shell) renderDialog() string {
 	}
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).BorderForeground(accent).
+		BorderBackground(style.BgBase).Background(style.BgBase).
 		Width(dw).Padding(0, 2).
-		Render(title + "\n\n" + body)
+		Render(solidify(title+"\n\n"+body, style.BgBase))
+}
+
+// solidify keeps bg active across the resets that pre-styled segments emit, so
+// a dialog's text cells never fall back to the terminal (or the layer below).
+// A colourless bg (mono) leaves s untouched.
+func solidify(s string, bg color.Color) string {
+	probe := lipgloss.NewStyle().Background(bg).Render("x")
+	pre, _, ok := strings.Cut(probe, "x")
+	if !ok || pre == "" || !strings.HasPrefix(pre, "\x1b[") {
+		return s
+	}
+	for _, reset := range []string{"\x1b[m", "\x1b[0m"} {
+		s = strings.ReplaceAll(s, reset, reset+pre)
+	}
+	return strings.ReplaceAll(pre+s, "\n", "\n"+pre)
 }
 
 // DialogSize returns the interior content budget of the modal dialog:

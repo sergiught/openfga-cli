@@ -390,7 +390,7 @@ func apiLogTabStrip(active, width int) string {
 				segs[j] = lipgloss.NewStyle().Bold(true).Foreground(style.Secondary).Render(apiLogTabs[i])
 				continue
 			}
-			segs[j] = style.Faint.Render(apiLogTabs[i])
+			segs[j] = lipgloss.NewStyle().Foreground(style.Muted).Render(apiLogTabs[i])
 		}
 		lines[r] = strings.Join(segs, apiLogTabSep)
 	}

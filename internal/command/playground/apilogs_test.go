@@ -571,3 +571,11 @@ func TestElideULIDsLeavesLongerRunsAlone(t *testing.T) {
 		t.Errorf("a real ULID was not elided: %q", got)
 	}
 }
+
+func TestAPILogInactiveTabsAreMuted(t *testing.T) {
+	strip := apiLogTabStrip(0, 120)
+	want := lipgloss.NewStyle().Foreground(style.Muted).Render(apiLogTabs[1])
+	if !strings.Contains(strip, want) {
+		t.Errorf("inactive tab %q is not rendered in style.Muted: %q", apiLogTabs[1], strip)
+	}
+}
