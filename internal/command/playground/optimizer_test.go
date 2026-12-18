@@ -1149,3 +1149,44 @@ func TestOptimizer_CursorRowIsAnAccentBar(t *testing.T) {
 		t.Errorf("review row unselected = %q", got)
 	}
 }
+
+// The detail card's text is wrapped once, to the card's inner width: a line is
+// only short when the next word would not fit, never because it was wrapped
+// first at a wider width and then again by the card.
+func TestOptimizer_CardTextIsWrappedOnce(t *testing.T) {
+	m := review(t, adviceOnlyDSL)
+	m, _ = m.Update(key("down"))
+	out := ansi.Strip(view(m))
+	var body []string
+	for _, l := range strings.Split(out, "\n") {
+		i := strings.Index(l, "│")
+		j := strings.LastIndex(l, "│")
+		if i < 0 || j <= i {
+			continue
+		}
+		// The card is the right-hand column: its border is the last pair.
+		if k := strings.LastIndex(l[:j], "│"); k >= 0 && k > i {
+			i = k
+		}
+		body = append(body, strings.TrimSpace(l[i+len("│"):j]))
+	}
+	inner := 0
+	for _, l := range body {
+		inner = max(inner, ansi.StringWidth(l))
+	}
+	checked := 0
+	for i := 0; i+1 < len(body); i++ {
+		a, b := body[i], body[i+1]
+		if a == "" || b == "" {
+			continue
+		}
+		first, _, _ := strings.Cut(b, " ")
+		if ansi.StringWidth(a)+1+ansi.StringWidth(first) <= inner {
+			t.Errorf("line %q was cut short though %q fits (inner %d):\n%s", a, first, inner, out)
+		}
+		checked++
+	}
+	if checked == 0 {
+		t.Fatalf("no wrapped card text found:\n%s", out)
+	}
+}
