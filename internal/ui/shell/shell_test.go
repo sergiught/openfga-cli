@@ -10,7 +10,6 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/style/styletest"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
-	"github.com/sergiught/openfga-cli/internal/ui/logo"
 )
 
 func TestSizingWideHasSidebar(t *testing.T) {
@@ -43,7 +42,7 @@ func TestSizingNarrowCollapses(t *testing.T) {
 func TestViewFitsWidth(t *testing.T) {
 	s := New()
 	s.SetSize(100, 24)
-	s.SetSidebar([]string{"store: demo"}, []NavItem{{Label: "Model", Active: true}, {Label: "Tuples", Badge: "42"}}, "online")
+	s.SetSidebar([]NavItem{{Label: "Model", Active: true}, {Label: "Tuples", Badge: "42"}})
 	s.SetMain("Authorization Model", "type document")
 	s.SetStatus(Status{Left: "ready", Keys: []string{"q"}})
 	view := s.View()
@@ -64,7 +63,7 @@ func TestRegionsFillFullWidth(t *testing.T) {
 	for _, total := range []int{100, 120, 90} { // wide (sidebar shown)
 		s := New()
 		s.SetSize(total, 24)
-		s.SetSidebar([]string{"store: demo"}, []NavItem{{Label: "Model", Active: true}}, "online")
+		s.SetSidebar([]NavItem{{Label: "Model", Active: true}})
 		s.SetMain("Title", "body")
 		sb := s.renderSidebar(s.bodyHeight())
 		main := s.renderMain(s.bodyHeight())
@@ -97,7 +96,7 @@ func TestMainSizeIsInterior(t *testing.T) {
 func TestActiveNavShowsBadge(t *testing.T) {
 	s := New()
 	s.SetSize(100, 24)
-	s.SetSidebar(nil, []NavItem{{Label: "Tuples", Badge: "42", Active: true}}, "")
+	s.SetSidebar([]NavItem{{Label: "Tuples", Badge: "42", Active: true}})
 	if !strings.Contains(stripAnsi(s.View()), "42") {
 		t.Error("active nav item should still show its badge count")
 	}
@@ -106,7 +105,7 @@ func TestActiveNavShowsBadge(t *testing.T) {
 func TestSetDialogKeepsBaseDimensions(t *testing.T) {
 	s := New()
 	s.SetSize(80, 24)
-	s.SetSidebar([]string{"store: demo"}, []NavItem{{Label: "Model", Active: true}}, "online")
+	s.SetSidebar([]NavItem{{Label: "Model", Active: true}})
 	s.SetMain("Title", "body")
 	s.SetStatus(Status{Left: "ready", Keys: []string{"q"}})
 	s.SetDialog("Pick", "one\ntwo")
@@ -148,6 +147,7 @@ func TestFlatMainPaneWithHeadingRow(t *testing.T) {
 	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
 	s := New()
 	s.SetSize(100, 30)
+	s.SetSidebar([]NavItem{{Label: "Query", Active: true}})
 	s.SetMain("Query", "body")
 	s.SetStatus(Status{Mode: "CHECK", Keys: []string{"q"}})
 	out := s.View()
@@ -173,10 +173,10 @@ func TestFlatMainPaneWithHeadingRow(t *testing.T) {
 	}
 }
 
-func TestBrandLineInSidebar(t *testing.T) {
+func TestTopBarCarriesTheBrandAndVersion(t *testing.T) {
 	s := New()
 	s.SetSize(120, 30)
-	s.SetBrand("", "v1")
+	s.SetBrand("v1")
 	s.SetMain("Query", "body")
 	plain := stripAnsi(s.View())
 	if !strings.Contains(plain, "v1") {
@@ -190,13 +190,13 @@ func TestBrandLineInSidebar(t *testing.T) {
 	}
 }
 
-// TestFocusHighlightIsReciprocal verifies the focus tint lives on the main
+// TestFocusOnlyRecoloursTheMainHeading verifies the focus tint lives on the main
 // header only and never alters either region's layout.
-func TestFocusHighlightIsReciprocal(t *testing.T) {
+func TestFocusOnlyRecoloursTheMainHeading(t *testing.T) {
 	s := New()
 	s.SetSize(120, 32)
 	s.SetMain("Stores", "body")
-	s.SetBrand("", "v1")
+	s.SetBrand("v1")
 
 	s.SetFocus(FocusSidebar)
 	sbSidebar := s.renderSidebar(s.bodyHeight())
@@ -206,8 +206,7 @@ func TestFocusHighlightIsReciprocal(t *testing.T) {
 	sbPanel := s.renderSidebar(s.bodyHeight())
 	mainPanel := s.renderMain(s.bodyHeight())
 
-	// The sidebar's rule under the wordmark is a constant dim gradient now, so
-	// focus only moves the main pane's title strip.
+	// Focus only recolours the main pane's heading.
 	if sbSidebar != sbPanel {
 		t.Fatal("sidebar must look the same whichever pane has focus")
 	}
@@ -239,10 +238,10 @@ func TestEntranceSlidesAndSettles(t *testing.T) {
 	}
 }
 
-func TestWordmarkRendersInWideSidebar(t *testing.T) {
+func TestBadgeRendersInTheTopBarAtAnyWidth(t *testing.T) {
 	s := New()
 	s.SetSize(120, 35)
-	s.SetBrand("", "v1")
+	s.SetBrand("v1")
 	s.SetMain("Query", "body")
 	out := stripAnsi(s.View())
 	if !strings.Contains(out, "◆ openfga") || strings.Contains(out, "▟███▙") {
@@ -259,7 +258,7 @@ func TestWordmarkRendersInWideSidebar(t *testing.T) {
 func TestWordmarkFallsBackOnShortTerminal(t *testing.T) {
 	s := New()
 	s.SetSize(120, 20) // bodyHeight 19 < 26
-	s.SetBrand("", "v1")
+	s.SetBrand("v1")
 	s.SetMain("Query", "body")
 	out := stripAnsi(s.View())
 	if strings.Contains(out, "▟███▙") {
@@ -273,10 +272,10 @@ func TestWordmarkFallsBackOnShortTerminal(t *testing.T) {
 func TestNavItemsCarryNoKeyPrefix(t *testing.T) {
 	s := New()
 	s.SetSize(110, 32)
-	s.SetSidebar(nil, []NavItem{
+	s.SetSidebar([]NavItem{
 		{Label: "Profiles", Icon: "◉", Key: "1"},
 		{Label: "Stores", Icon: "▣", Key: "2", Badge: "12", Active: true},
-	}, "")
+	})
 	out := ansi.Strip(s.View())
 
 	if strings.Contains(out, "[1]") || strings.Contains(out, "[2]") {
@@ -294,7 +293,7 @@ func TestNavItemsCarryNoKeyPrefix(t *testing.T) {
 func TestNavItemWithoutKeyIsUnchanged(t *testing.T) {
 	s := New()
 	s.SetSize(110, 32)
-	s.SetSidebar(nil, []NavItem{{Label: "Profiles", Icon: "◉"}}, "")
+	s.SetSidebar([]NavItem{{Label: "Profiles", Icon: "◉"}})
 	if out := ansi.Strip(s.View()); strings.Contains(out, "[") {
 		t.Fatalf("an empty Key must render no bracket:\n%s", out)
 	}
@@ -305,9 +304,9 @@ func TestNavItemWithoutKeyIsUnchanged(t *testing.T) {
 func TestActiveNavRowIsNotPillPainted(t *testing.T) {
 	s := New()
 	s.SetSize(110, 32)
-	s.SetSidebar(nil, []NavItem{
+	s.SetSidebar([]NavItem{
 		{Label: "Stores", Icon: "▣", Key: "2", Active: true},
-	}, "")
+	})
 	var row string
 	for _, ln := range strings.Split(s.View(), "\n") {
 		if strings.Contains(ansi.Strip(ln), "Stores") {
@@ -326,14 +325,14 @@ func TestActiveNavRowIsNotPillPainted(t *testing.T) {
 // TestNavStripKeyFallback covers criterion 6: in the collapsed one-line tab
 // strip, an inactive item shows its icon whether or not it has a Key, an
 // icon-less item falls back to "[k]" so the segment isn't blank, and the
-// active item still renders its full icon+label pill text.
+// active item is its icon alone, marked by the bar.
 func TestNavStripKeyFallback(t *testing.T) {
 	s := New()
 	s.SetSize(60, 20) // below collapseBelow (76 cols)
 	if !s.Collapsed() {
 		t.Fatal("60 cols should collapse the sidebar; the collapse threshold must have moved")
 	}
-	s.SetSidebar(nil, []NavItem{
+	s.SetSidebar([]NavItem{
 		// The active item carries a Key so the strip's treatment of it is pinned:
 		// it is dropped, unlike the expanded rows where it renders as a prefix.
 		{Label: "Stores", Icon: "▣", Key: "2", Active: true},
@@ -341,12 +340,12 @@ func TestNavStripKeyFallback(t *testing.T) {
 		{Label: "Assertions", Icon: "✓"},
 		// No icon: what the "off" glyph set produces, where "[k]" beats blank.
 		{Label: "Tests", Key: "9"},
-	}, "")
+	})
 	s.SetMain("Stores", "body")
 	out := ansi.Strip(s.View())
 
-	if !strings.Contains(out, "▣ Stores") {
-		t.Fatalf("collapsed strip should render the active item's full icon+label pill text:\n%s", out)
+	if !strings.Contains(out, "▎▣ ") || strings.Contains(strings.Split(out, "\n")[s.topRows()], "▣ Stores") {
+		t.Fatalf("collapsed strip should mark the active icon with a bar and leave the name to the heading row:\n%s", out)
 	}
 	if strings.Contains(out, "[2]") {
 		t.Fatalf("collapsed strip should drop the active item's key; its labeled pill already says where you are:\n%s", out)
@@ -411,7 +410,8 @@ func TestShell_SetDialogResetsWide(t *testing.T) {
 func newSidebarShell(w int) *Shell {
 	s := New()
 	s.SetSize(w, 30)
-	s.SetBrand("", "v0.272.0")
+	s.SetBrand("v0.272.0")
+	s.SetTop("", "", "toolbar", "")
 	nav := make([]NavItem, 8)
 	for i := range nav {
 		nav[i] = NavItem{Label: "Item", Icon: "•"}
@@ -420,7 +420,7 @@ func newSidebarShell(w int) *Shell {
 	nav[2].Badge = "12"
 	nav[5].Badge = "7"
 	nav[6].Badge = "1234"
-	s.SetSidebar([]string{"store: demo"}, nav, "online")
+	s.SetSidebar(nav)
 	return s
 }
 
@@ -442,23 +442,13 @@ func TestSidebarIsNavOnly(t *testing.T) {
 	}
 }
 
-func TestNavHitAfterRestyle(t *testing.T) {
-	s := newSidebarShell(110)
-	s.View()
-	for i := 0; i < 8; i++ {
-		if got := s.NavHit(2, s.navTop+i); got != i {
-			t.Errorf("NavHit(2, navTop+%d) = %d, want %d", i, got, i)
-		}
-	}
-}
-
 func TestBadgesRightAligned(t *testing.T) {
 	s := newSidebarShell(110)
 	s.View()
 	sb := strings.Split(stripAnsi(s.renderSidebar(s.bodyHeight())), "\n")
 	end := -1
 	for i, n := range []int{2, 5, 6} {
-		ln := strings.TrimRight(sb[s.navTop-topRows+n], " ")
+		ln := strings.TrimRight(sb[n], " ")
 		if end == -1 {
 			end = lipgloss.Width(ln)
 		} else if lipgloss.Width(ln) != end {
@@ -467,11 +457,15 @@ func TestBadgesRightAligned(t *testing.T) {
 	}
 }
 
-func TestCollapsedStripUnchanged(t *testing.T) {
+func TestCollapsedStripIsIconsOnly(t *testing.T) {
 	s := newSidebarShell(60)
 	s.nav[2].Label = "Tuples"
-	if !strings.Contains(stripAnsi(s.navStrip(56)), "Tuples") {
-		t.Error("collapsed strip should contain the active label")
+	strip := stripAnsi(s.navStrip(56))
+	if strings.Contains(strip, "Tuples") || strings.Contains(strip, "Item") {
+		t.Errorf("collapsed strip repeats the section name the heading row shows: %q", strip)
+	}
+	if !strings.Contains(strip, "▎•") {
+		t.Errorf("collapsed strip should mark the active icon with the bar: %q", strip)
 	}
 	if strings.Contains(stripAnsi(s.navStrip(56)), "openfga") {
 		t.Error("collapsed strip must not render the wordmark")
@@ -492,9 +486,6 @@ func TestMonoNavPillKeepsLabel(t *testing.T) {
 	if !strings.Contains(stripAnsi(sb), "Tuples") {
 		t.Error("active mono nav row must render its label")
 	}
-	if lw := lipgloss.Width(logo.Slim("v1", 24, 0)); lw != 24 {
-		t.Errorf("mono Slim width = %d", lw)
-	}
 }
 
 func motionShell(w, h int) *Shell {
@@ -504,7 +495,7 @@ func motionShell(w, h int) *Shell {
 	for i, l := range []string{"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf"} {
 		nav = append(nav, NavItem{Label: l, Active: i == 5})
 	}
-	s.SetSidebar([]string{"store: demo"}, nav, "online")
+	s.SetSidebar(nav)
 	s.SetMain("Title", "body")
 	s.SetStatus(Status{Left: "ready", Keys: []string{"q"}})
 	return s
@@ -702,7 +693,7 @@ func TestStatusFewHintsAreKept(t *testing.T) {
 func TestTopBarProfilePillNeverTruncated(t *testing.T) {
 	s := New()
 	s.SetSize(60, 24)
-	s.SetBrand("", "v0.271.1")
+	s.SetBrand("v0.271.1")
 	s.SetTopBar(TopBar{
 		Profile: TopSeg{"P", "production-eu"},
 		Store:   TopSeg{"S", "a-store-with-a-rather-long-name"},
@@ -726,7 +717,7 @@ func lastLine(s string) string {
 // bodyRows are the frame rows between the chrome above and the status line.
 func bodyRows(s *Shell) []string {
 	lines := strings.Split(s.View(), "\n")
-	return lines[topRows : topRows+s.bodyHeight()]
+	return lines[s.topRows() : s.topRows()+s.bodyHeight()]
 }
 
 func TestDividerIsOneDimLineOnEveryBodyRow(t *testing.T) {
@@ -874,8 +865,8 @@ func TestMonoGlassSurfacesCarryNoColour(t *testing.T) {
 		s := New()
 		s.SetSize(size[0], size[1])
 		nav := []NavItem{{Label: "Stores", Icon: "•", Key: "2", Badge: "3", Active: true}, {Label: "Model", Key: "3", Badge: "1"}}
-		s.SetSidebar([]string{"store: demo"}, nav, "online")
-		s.SetBrand("", "v1.2.3-rc.1")
+		s.SetSidebar(nav)
+		s.SetBrand("v1.2.3-rc.1")
 		s.SetMain("Stores", "body")
 		s.SetStatus(Status{Keys: []string{"a", "b", "c", "? help"}})
 		view := s.View()
@@ -980,7 +971,7 @@ func TestTopBarShrinksModelBeforeStoreAndKeepsItsSuffix(t *testing.T) {
 	bar := func(w int) string {
 		s := New()
 		s.SetSize(w, 24)
-		s.SetBrand("", "v0.271.1")
+		s.SetBrand("v0.271.1")
 		s.SetTopBar(TopBar{
 			Profile: TopSeg{"P", "playground"}, Store: TopSeg{"S", "github"},
 			Model: TopSeg{"M", "01MA2P4SA6QC75SHWY988978BH"}, Suffix: " (latest)", Conn: "● connected",
@@ -1056,8 +1047,8 @@ func TestStatusHintsExitSurvivesNarrowWidthAndHitTestMatches(t *testing.T) {
 func TestNavHitUsesTopRows(t *testing.T) {
 	s := newSidebarShell(110)
 	s.View()
-	if topRows != 4 || s.navTop != 4 {
-		t.Fatalf("topRows=%d navTop=%d, want 4 and 4 (first nav row shares the title row)", topRows, s.navTop)
+	if s.topRows() != 4 || s.navTop != 4 {
+		t.Fatalf("topRows=%d navTop=%d, want 4 and 4 (first nav row shares the title row)", s.topRows(), s.navTop)
 	}
 	if got := s.NavHit(2, 4); got != 0 {
 		t.Errorf("NavHit(2, 4) = %d, want 0", got)
@@ -1069,7 +1060,7 @@ func TestNavHitUsesTopRows(t *testing.T) {
 
 // The sidebar is unboxed: clicks map to the item under them from column 1 to
 // the spacer before the divider, and the margin column selects nothing.
-func TestNavHitInsideSidebarBox(t *testing.T) {
+func TestNavHitSpansTheUnboxedSidebar(t *testing.T) {
 	s := newSidebarShell(110)
 	s.View()
 	for i := range s.nav {
@@ -1083,21 +1074,18 @@ func TestNavHitInsideSidebarBox(t *testing.T) {
 			t.Errorf("NavHit(%d, navTop) = %d, want -1 (margin/spacer/divider column)", x, got)
 		}
 	}
-	if got := s.NavHit(3, topRows-1); got != -1 {
+	if got := s.NavHit(3, s.topRows()-1); got != -1 {
 		t.Errorf("row above the sidebar hit %d, want -1", got)
 	}
 }
 
 // The main pane has no frame: the title heading sits on the first body row,
 // content starts on the next, one column after the divider and its spacer.
-func TestMainBodyOriginFollowsDivider(t *testing.T) {
+// (MainBodyOrigin itself is pinned by TestMainBodyOriginMatchesWhereContentStarts.)
+func TestMainPaneIsFramelessBesideTheDivider(t *testing.T) {
 	s := newSidebarShell(110)
 	s.SetMain("Model", "BODYCELL")
 	s.View()
-	bx, by := s.MainBodyOrigin()
-	if bx != s.sidebarOccupied()+2 || by != topRows+1 {
-		t.Fatalf("origin = (%d,%d), want (%d,%d)", bx, by, s.sidebarOccupied()+2, topRows+1)
-	}
 	rows := strings.Split(ansi.Strip(s.renderMain(s.bodyHeight())), "\n")
 	if !strings.HasPrefix(rows[0], "│ Model") {
 		t.Errorf("heading row = %q, want divider then title", rows[0])
@@ -1117,7 +1105,7 @@ func TestTopBarVersionDropsBeforeStoreName(t *testing.T) {
 	}{{100, true}, {50, false}} {
 		s := New()
 		s.SetSize(tc.w, 24)
-		s.SetBrand("", "v0.271.1")
+		s.SetBrand("v0.271.1")
 		s.SetTop("demo-store-name", "profile · model", "", "")
 		bar := stripAnsi(s.renderTopBar())
 		if lipgloss.Width(bar) > tc.w {
@@ -1175,6 +1163,101 @@ func TestMainBodyOriginMatchesWhereContentStarts(t *testing.T) {
 		got = len([]rune(lines[by][:max(got, 0)]))
 		if got != bx {
 			t.Errorf("w=%d: content starts at column %d of row %d, MainBodyOrigin = (%d,%d)", w, got, by, bx, by)
+		}
+	}
+}
+
+// Without a toolbar, or on a short terminal, the toolbar row and the blank row
+// under it are dropped so the body keeps the rows and hit-testing follows.
+func TestShortTerminalAndEmptyToolbarDropTheToolbarRows(t *testing.T) {
+	for name, tc := range map[string]struct {
+		h       int
+		toolbar string
+	}{
+		"short":         {16, "toolbar"},
+		"empty toolbar": {30, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSidebarShell(80)
+			s.SetSize(80, tc.h)
+			s.SetTop("", "", tc.toolbar, "")
+			s.SetMain("Model", "BODYCELL")
+			lines := strings.Split(stripAnsi(s.View()), "\n")
+			if len(lines) != tc.h {
+				t.Fatalf("frame is %d rows, want %d", len(lines), tc.h)
+			}
+			if s.topRows() != 2 || s.navTop != 2 {
+				t.Fatalf("topRows=%d navTop=%d, want 2 and 2", s.topRows(), s.navTop)
+			}
+			if !strings.Contains(lines[2], "Model") {
+				t.Errorf("the heading must sit right under the rule: %q", lines[2])
+			}
+			bx, by := s.MainBodyOrigin()
+			if by != 3 || !strings.HasPrefix(lines[by][len(string([]rune(lines[by])[:bx])):], "BODYCELL") {
+				t.Errorf("origin (%d,%d) does not land on the body: %q", bx, by, lines[by])
+			}
+			if got := s.NavHit(2, 2); got != 0 {
+				t.Errorf("NavHit(2, 2) = %d, want 0", got)
+			}
+			_, mh := s.MainSize()
+			if mh != s.bodyHeight()-1 {
+				t.Errorf("MainSize height %d, want %d", mh, s.bodyHeight()-1)
+			}
+		})
+	}
+}
+
+// While the sidebar slides in, only its rows move: the heading row and the
+// divider column stay exactly where the settled frame has them.
+func TestEntranceKeepsDividerAndHeadingStill(t *testing.T) {
+	s := newSidebarShell(110)
+	s.SetMain("Query", "body")
+	settled := strings.Split(stripAnsi(s.View()), "\n")
+	s.SetEntrance(0.5, false)
+	moving := strings.Split(stripAnsi(s.View()), "\n")
+	dx := s.sidebarOccupied()
+	top := s.topRows()
+	for y := top; y < top+s.bodyHeight(); y++ {
+		sr, mr := []rune(settled[y]), []rune(moving[y])
+		if sr[dx] != mr[dx] {
+			t.Errorf("row %d: divider column changed %q -> %q", y, string(sr[dx]), string(mr[dx]))
+		}
+	}
+	if strings.TrimRight(string([]rune(settled[top])[dx:]), " ") != strings.TrimRight(string([]rune(moving[top])[dx:]), " ") {
+		t.Errorf("heading row moved: %q vs %q", settled[top], moving[top])
+	}
+	changed := false
+	for y := top; y < top+len(s.nav); y++ {
+		if settled[y] != moving[y] {
+			changed = true
+		}
+	}
+	if !changed {
+		t.Error("the sidebar rows must slide mid-entrance")
+	}
+}
+
+// A shell without nav items (the mappings start screen) has no sidebar
+// column, divider or tab strip: the main pane takes the full width.
+func TestNoNavItemsMeansNoSidebarColumn(t *testing.T) {
+	for _, w := range []int{110, 60} {
+		s := New()
+		s.SetSize(w, 30)
+		s.SetTop("", "", "toolbar", "")
+		s.SetMain("Pick a file", "BODYCELL")
+		lines := strings.Split(stripAnsi(s.View()), "\n")
+		if len(lines) != 30 {
+			t.Fatalf("w=%d: %d rows", w, len(lines))
+		}
+		if strings.Contains(strings.Join(lines[s.topRows():29], "\n"), "│") {
+			t.Errorf("w=%d: a divider is drawn with no sidebar", w)
+		}
+		bx, by := s.MainBodyOrigin()
+		if bx != 2 || !strings.HasPrefix(string([]rune(lines[by])[bx:]), "BODYCELL") {
+			t.Errorf("w=%d: origin (%d,%d) does not land on the body: %q", w, bx, by, lines[by])
+		}
+		if mw, _ := s.MainSize(); mw != w-3 {
+			t.Errorf("w=%d: MainSize width = %d, want %d", w, mw, w-3)
 		}
 	}
 }

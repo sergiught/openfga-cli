@@ -1,9 +1,9 @@
-// Package shell renders the Crush-style playground frame: a left sidebar
-// (gradient logo + context + nav + status footer), a main content pane, and a
-// bottom status bar, composited flat on a lipgloss canvas with no painted
-// panel backgrounds — structure comes from headers and rules. The one boxed
-// exception is the centered modal dialog (with dim scrim and drop shadow);
-// a bottom-right toast layers on top of everything. Styling is driven by the
+// Package shell renders the notebook frame: a top bar (badge and pills), a
+// full-width rule and a toolbar row, an unboxed sidebar of nav items beside
+// one dim divider and the main pane with its heading row, and a bottom status
+// bar, composited flat on a lipgloss canvas with no painted panel
+// backgrounds. The boxed exceptions are the centered modal dialog (over a dim
+// scrim) and the bottom-right toast, which layers on top of everything. Styling is driven by the
 // active theme via the style package.
 package shell
 
@@ -26,9 +26,9 @@ const (
 	statusHeight  = 1
 )
 
-// Focus identifies which region owns the highlight: the sidebar (tab
-// selection) lights up its hatch bands + version; the main panel lights up its
-// section header. Exactly one is focused at a time.
+// Focus identifies which region owns the highlight: the sidebar's selected
+// item keeps its bar, and the main panel lights its heading row. Exactly one is
+// focused at a time.
 type Focus int
 
 const (
@@ -41,13 +41,9 @@ type NavItem struct {
 	Label string
 	Icon  string
 	Badge string
-	// Key is an accelerator advertised as a faint "[k]" prefix; "" renders
-	// none. In the collapsed one-line strip (navStrip) it is not shown at all
-	// unless the item has no Icon to show in its place, and the active item
-	// there always renders as an icon+label pill. Nothing constrains its
-	// length: the strip and the expanded rows both budget for a short chord, so
-	// a long Key ("ctrl+shift+q") eats the width the label needed and truncates
-	// the label instead of itself.
+	// Key is the item's accelerator. Neither the expanded sidebar nor the
+	// collapsed strip prints it, except that the strip falls back to "[k]" for
+	// an item with no Icon to show in its place.
 	Key    string
 	Active bool
 }
@@ -65,14 +61,12 @@ type Status struct {
 type Shell struct {
 	width, height int
 
-	context []string
-	nav     []NavItem
-	footer  string
+	nav []NavItem
 
 	mainTitle string
 	mainBody  string
 
-	tagline, version string
+	version string
 
 	topLeft, topRight, toolbar, mainMeta string
 	topBar                               *TopBar
@@ -86,8 +80,7 @@ type Shell struct {
 	dialogWide              bool        // the dialog spans the terminal instead of half of it
 	toast                   string
 
-	drift         float64
-	navGlide      float64 // fractional pill row; -1 = at the active item
+	navGlide      float64 // fractional bar row; -1 = at the active item
 	dialogP       float64 // dialog open progress, 0..1
 	toastIn       float64 // toast slide-in progress, 0..1
 	toastOut      float64 // toast fade-out progress, 0..1
@@ -143,12 +136,12 @@ func (s *Shell) InSidebar(x int) bool {
 }
 
 // MainBodyOrigin returns the screen cell (x, y) of the top-left of the main
-// pane's body — below the section header and its blank rule line — for mouse
-// hit-testing. The main pane has a 1-col left padding and renders as
-// "header\n\nbody", so the body starts at row 2.
+// pane's body — the row under its heading — for mouse hit-testing. The pane
+// sits after the divider and a one-column spacer; collapsed, the tab strip adds
+// a row above the heading.
 func (s *Shell) MainBodyOrigin() (int, int) {
-	y := topRows + 1 // the title heading sits on row topRows
-	if s.Collapsed() {
+	y := s.topRows() + 1 // the title heading sits on row topRows()
+	if s.hasStrip() {
 		y++ // the collapsed tab strip adds one row above the heading
 	}
 	return s.sidebarOccupied() + 2, y
@@ -167,20 +160,35 @@ func (s *Shell) InDialog(x, y int) bool {
 	return x >= dx && x < dx+dw && y >= dy && y < dy+dh
 }
 
-// SetTop sets the pre-styled top bar (left: store name etc., right: meta), the
-// toolbar row and the main box's right-inset meta text.
+// SetTop sets the pre-styled text beside the badge (left) and at the far right
+// (right) of the plain top bar, the toolbar row and the main heading's
+// right-aligned counter. SetTopBar's pills take precedence over right.
 func (s *Shell) SetTop(left, right, toolbar, mainMeta string) {
 	s.topLeft, s.topRight, s.toolbar, s.mainMeta = left, right, toolbar, mainMeta
 }
 
-// topRows is the height of the top bar, its rule, the toolbar row and a blank row.
-const topRows = 4
+// fullTopRows is the height of the top bar, its rule, the toolbar row and a blank row.
+const fullTopRows = 4
+
+// shortHeight is the terminal height under which the toolbar and its blank
+// row are dropped so the body keeps room on a short terminal.
+const shortHeight = 24
+
+// topRows is the number of rows above the body: the top bar and its rule,
+// plus the toolbar and a blank row unless the toolbar is empty or the
+// terminal is short.
+func (s *Shell) topRows() int {
+	if s.toolbar == "" || s.height < shortHeight {
+		return fullTopRows - 2
+	}
+	return fullTopRows
+}
 
 // New returns an empty shell.
 func New() *Shell { return &Shell{navGlide: -1, dialogP: 1, toastIn: 1} }
 
-// SetNavGlide sets the pill's fractional nav row (-1 = at the active item).
-// Otherwise the pill is drawn on row round(pos), clamped to the nav range;
+// SetNavGlide sets the selection bar's fractional nav row (-1 = at the active
+// item). Otherwise the bar is drawn on row round(pos), clamped to the nav range;
 // hit-testing is unaffected.
 // The collapsed nav strip ignores glide.
 func (s *Shell) SetNavGlide(pos float64) { s.navGlide = pos }
@@ -199,10 +207,15 @@ func (s *Shell) SetSize(w, h int) { s.width, s.height = w, h }
 // Collapsed reports whether the sidebar is hidden at the current width.
 func (s *Shell) Collapsed() bool { return s.width < collapseBelow }
 
+// hasStrip reports whether the one-line tab strip sits above the main heading:
+// the sidebar is collapsed and there are nav items to show. A shell with no nav
+// items (the mappings start screen) has neither sidebar nor strip.
+func (s *Shell) hasStrip() bool { return s.Collapsed() && len(s.nav) > 0 }
+
 // sidebarWidth returns the CONTENT width passed to lipgloss Width().
 // The sidebar's total column occupation = sidebarWidth() + 2 (padding) + 1 (border).
 func (s *Shell) sidebarWidth() int {
-	if s.Collapsed() {
+	if s.Collapsed() || len(s.nav) == 0 {
 		return 0
 	}
 	w := s.width / 4
@@ -219,14 +232,14 @@ func (s *Shell) sidebarWidth() int {
 // a flat column with no border; Width(w) already includes its padding in
 // lipgloss v1. Zero when collapsed.
 func (s *Shell) sidebarOccupied() int {
-	if s.Collapsed() {
+	if s.hasStrip() {
 		return 0
 	}
 	return s.sidebarWidth()
 }
 
 func (s *Shell) bodyHeight() int {
-	h := s.height - statusHeight - topRows
+	h := s.height - statusHeight - s.topRows()
 	if h < 1 {
 		h = 1
 	}
@@ -241,7 +254,7 @@ func (s *Shell) MainSize() (int, int) {
 		w = 1
 	}
 	h := s.bodyHeight() - 1 // title heading row
-	if s.Collapsed() {
+	if s.hasStrip() {
 		h-- // tab strip
 	}
 	if h < 1 {
@@ -250,18 +263,14 @@ func (s *Shell) MainSize() (int, int) {
 	return w, h
 }
 
-// SetSidebar sets the sidebar content. The logo is rendered by the shell itself
-// (sized to the sidebar width).
-func (s *Shell) SetSidebar(context []string, nav []NavItem, footer string) {
-	s.context, s.nav, s.footer = context, nav, footer
-}
+// SetSidebar sets the sidebar's nav items.
+func (s *Shell) SetSidebar(nav []NavItem) { s.nav = nav }
 
 // SetMain sets the main pane title and body.
 func (s *Shell) SetMain(title, body string) { s.mainTitle, s.mainBody = title, body }
 
-// SetBrand sets the sidebar's tagline and version. The slim brand row shows
-// only the wordmark and the version; the tagline is retained for callers.
-func (s *Shell) SetBrand(tagline, version string) { s.tagline, s.version = tagline, version }
+// SetBrand sets the version shown in the top-bar badge.
+func (s *Shell) SetBrand(version string) { s.version = version }
 
 // SetStatus sets the bottom status bar's segments.
 func (s *Shell) SetStatus(st Status) { s.status = st }
@@ -302,9 +311,6 @@ func (s *Shell) dialogOuterWidth(wide bool) int {
 // SetToast sets (or clears, when empty) the bottom-right toast slot.
 func (s *Shell) SetToast(view string) { s.toast = view }
 
-// SetDrift sets the ambient gradient phase for the wordmark and active pill.
-func (s *Shell) SetDrift(p float64) { s.drift = p }
-
 // SetFocus sets which region carries the focus highlight (sidebar or panel).
 func (s *Shell) SetFocus(f Focus) { s.focus = f }
 
@@ -323,7 +329,7 @@ func (s *Shell) View() string {
 	// Safety net: never emit more than height rows or wider than width. Any
 	// residual overflow would scroll the terminal and corrupt the layout.
 	base := clampFrame(
-		s.renderTopBar()+"\n"+s.renderRule()+"\n"+s.renderToolbar()+"\n"+s.composeTop(body)+"\n"+s.renderStatus(),
+		s.renderTop()+"\n"+s.composeTop(body)+"\n"+s.renderStatus(),
 		s.width, s.height,
 	)
 
@@ -353,12 +359,12 @@ func (s *Shell) View() string {
 			layers = append(layers, lipgloss.NewLayer(shadow).X(dx+1).Y(dy+1).Z(1))
 		}
 		layers = append(layers, lipgloss.NewLayer(dlg).X(dx).Y(dy).Z(2))
-	} else if s.entranceFrac > 0 && !s.Collapsed() {
+	} else if s.entranceFrac > 0 && s.sidebarOccupied() > 0 {
 		// Entrance: sidebar slides in from the left as its own layer; the
 		// main pane and status stay at their final positions.
 		off := int(s.entranceFrac * float64(s.sidebarOccupied()))
 		rest := lipgloss.JoinVertical(lipgloss.Left,
-			s.renderTopBar(), s.renderRule(), s.renderToolbar(),
+			s.renderTop(),
 			lipgloss.JoinHorizontal(lipgloss.Top,
 				strings.Repeat(" ", s.sidebarOccupied()), s.renderMain(body)),
 			s.renderStatus(),
@@ -366,7 +372,7 @@ func (s *Shell) View() string {
 		rest = clampFrame(rest, s.width, s.height)
 		layers = append(layers,
 			lipgloss.NewLayer(rest).X(0).Y(0).Z(0),
-			lipgloss.NewLayer(s.renderSidebar(body)).X(-off).Y(topRows).Z(1),
+			lipgloss.NewLayer(s.renderSidebar(body)).X(-off).Y(s.topRows()).Z(1),
 		)
 	} else if s.toast == "" {
 		// Nothing layered on top: the base frame is the frame. Drawing it
@@ -408,7 +414,7 @@ func (s *Shell) View() string {
 // composeTop lays out the sidebar (when shown) beside the main pane.
 func (s *Shell) composeTop(body int) string {
 	main := s.renderMain(body)
-	if s.Collapsed() {
+	if s.sidebarOccupied() == 0 {
 		return main
 	}
 	return joinColumns(s.renderSidebar(body), s.sidebarOccupied(), main)
@@ -514,9 +520,9 @@ func clampFrame(s string, w, h int) string {
 
 func (s *Shell) renderSidebar(height int) string {
 	w := s.sidebarWidth()
-	inner := max(w-2, 1) // one margin column left, one spacer before the divider
-	s.navTop = topRows   // first nav row shares the main pane's title row
-	badgeW := 4          // fixed, so every badge ends in the same column on every screen
+	inner := max(w-2, 1)   // one margin column left, one spacer before the divider
+	s.navTop = s.topRows() // first nav row shares the main pane's title row
+	badgeW := 4            // fixed, so every badge ends in the same column on every screen
 	for _, n := range s.nav {
 		if n.Badge != "" {
 			badgeW = max(badgeW, lipgloss.Width(n.Badge)+1)
@@ -623,17 +629,26 @@ func (s *Shell) topBarRightFor(modelMax, storeMax int) string {
 		return txt
 	}
 	store := TopSeg{t.Store.Icon, cut(t.Store.Text, storeMax)}
-	if t.Busy {
+	if t.Busy && store.Text != "" {
 		store.Text += " ●"
 	}
-	segs := []string{
-		pill(t.Profile, style.Secondary),
-		pill(store, style.Violet),
+	// A segment with no text is left out, so a caller without a profile or a
+	// store (the mappings workspace) shows only the pills it has.
+	var segs []string
+	if t.Profile.Text != "" {
+		segs = append(segs, pill(t.Profile, style.Secondary))
+	}
+	if store.Text != "" {
+		segs = append(segs, pill(store, style.Violet))
 	}
 	if t.Model.Text != "" {
 		segs = append(segs, pill(TopSeg{t.Model.Icon, cut(t.Model.Text, modelMax) + t.Suffix}, style.Orange))
 	}
-	return strings.Join(segs, " ") + "  " + t.Conn
+	right := strings.Join(segs, " ")
+	if t.Conn != "" {
+		right += "  " + t.Conn
+	}
+	return right
 }
 
 // topBarBadge is the app badge, with the CLI version inside it when asked.
@@ -647,6 +662,10 @@ func (s *Shell) topBarBadge(withVersion bool) string {
 	}
 	return badge(text, style.Primary)
 }
+
+// BadgeWidth is the width of the top bar's app badge without its version, which
+// is the first thing the bar gives up when width runs short.
+func (s *Shell) BadgeWidth() int { return lipgloss.Width(s.topBarBadge(false)) }
 
 // renderTopBar is row 0: the app badge (with the version) on the left and the
 // profile, store and model pills plus connection status on the right. When
@@ -701,6 +720,15 @@ func (s *Shell) renderRule() string {
 	return lipgloss.NewStyle().Foreground(style.Subtle).Render(strings.Repeat("─", s.width))
 }
 
+// renderTop is the top bar, its rule and, when there is room, the toolbar.
+func (s *Shell) renderTop() string {
+	top := s.renderTopBar() + "\n" + s.renderRule()
+	if s.topRows() == fullTopRows {
+		top += "\n" + s.renderToolbar()
+	}
+	return top
+}
+
 // renderToolbar is row 2: plain-text actions of the current section.
 func (s *Shell) renderToolbar() string {
 	row := ansi.Truncate(" "+s.toolbar, s.width, "…")
@@ -717,7 +745,7 @@ func (s *Shell) renderMain(height int) string {
 	innerW := mainTotal - 3 // divider column, left pad, right margin
 	boxH := height - 1      // title heading row
 	strip := ""
-	if s.Collapsed() {
+	if s.hasStrip() {
 		boxH--
 		strip = " " + s.navStrip(mainTotal-2)
 		strip += strings.Repeat(" ", max(mainTotal-lipgloss.Width(strip), 0))
@@ -751,7 +779,7 @@ func (s *Shell) renderMain(height int) string {
 	lines = append([]string{head}, lines...)
 	// One thin dim vertical line between sidebar and main, full body height.
 	div := " "
-	if !s.Collapsed() {
+	if s.sidebarOccupied() > 0 {
 		div = lipgloss.NewStyle().Foreground(style.Subtle).Render("│")
 	}
 	out := make([]string, 0, height)
@@ -769,12 +797,19 @@ func (s *Shell) renderMain(height int) string {
 }
 
 // navStrip renders a one-line horizontal tab strip for the collapsed layout:
-// the active section as a labeled pill, the rest as dim icons.
+// icons only, the active one marked by a bar and bold primary.
 func (s *Shell) navStrip(width int) string {
 	segs := make([]string, 0, len(s.nav))
 	for _, n := range s.nav {
 		if n.Active {
-			segs = append(segs, lipgloss.NewStyle().Bold(true).Foreground(style.Primary).Render("▎"+strings.TrimSpace(n.Icon+" "+n.Label)))
+			// The heading row under the strip already names the section, so the
+			// active tab is its icon alone; the label stands in only when the
+			// glyph set is off and there is no icon.
+			seg := n.Icon
+			if seg == "" {
+				seg = n.Label
+			}
+			segs = append(segs, lipgloss.NewStyle().Bold(true).Foreground(style.Primary).Render("▎"+seg))
 		} else {
 			// "[k]" is three columns where an icon is one, so keying every
 			// inactive item costs the nine-tab strip ~16 columns and truncates

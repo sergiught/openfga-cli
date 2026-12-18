@@ -7,7 +7,6 @@ package style
 import (
 	"image/color"
 	"math"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -60,7 +59,6 @@ var (
 	BgRaised    color.Color // main pane, cards (old BgPanel call sites move here)
 	BgHighlight color.Color // chips, badges, keycaps
 	BgOverlay   color.Color // dialog scrim/shadow
-	BgCard      color.Color // filled body of a graph card or detail card
 	Subtle      color.Color
 	Green       color.Color
 	Amber       color.Color
@@ -113,7 +111,6 @@ func Apply(t theme.Theme) {
 	if BgOverlay == nil {
 		BgOverlay = t.BgBase
 	}
-	BgCard = Blend(BgBase, BgRaised, 0.38)
 	Green, Amber, Red, Info = t.Success, t.Warning, t.Error, t.Info
 	OnAccent = t.OnAccent
 
@@ -375,96 +372,6 @@ func Gradient(s string) string {
 	return b.String()
 }
 
-// GradientBlock applies the brand gradient diagonally across multi-line block
-// art (e.g. a wordmark): color advances with column + row so it flows from the
-// top-left start color to the bottom-right end color. Mono/no-gradient themes
-// fall back to solid bold Primary.
-func GradientBlock(s string) string {
-	return GradientBlockPhase(s, 0)
-}
-
-// phaseOffset converts a looping drift phase into a smooth ping-pong ramp
-// offset, so the gradient breathes back and forth with no wrap seam.
-func phaseOffset(phase float64) float64 { return 0.25 * math.Sin(2*math.Pi*phase) }
-
-func clamp01(v float64) float64 {
-	if v < 0 {
-		return 0
-	}
-	if v > 1 {
-		return 1
-	}
-	return v
-}
-
-// GradientBlockPhase renders block art like GradientBlock with the ramp
-// position shifted by a drift phase. Phase 0 is byte-identical to
-// GradientBlock. Mono/no-gradient themes fall back identically.
-func GradientBlockPhase(s string, phase float64) string {
-	if Active.Name == "mono" || Active.GradStartHex == "" || Active.GradEndHex == "" {
-		return lipgloss.NewStyle().Bold(true).Foreground(Primary).Render(s)
-	}
-	c1, err1 := colorful.Hex(Active.GradStartHex)
-	c2, err2 := colorful.Hex(Active.GradEndHex)
-	if err1 != nil || err2 != nil {
-		return lipgloss.NewStyle().Bold(true).Foreground(Primary).Render(s)
-	}
-	off := phaseOffset(phase)
-	lines := strings.Split(s, "\n")
-	maxW := 0
-	for _, ln := range lines {
-		if w := len([]rune(ln)); w > maxW {
-			maxW = w
-		}
-	}
-	denom := float64(maxW + len(lines) - 2)
-	if denom < 1 {
-		denom = 1
-	}
-	var b strings.Builder
-	for r, ln := range lines {
-		for i, ch := range ln {
-			t := clamp01(float64(i+r)/denom + off)
-			c := c1.BlendLab(c2, t).Clamped()
-			b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(c.Hex())).Render(string(ch)))
-		}
-		if r < len(lines)-1 {
-			b.WriteString("\n")
-		}
-	}
-	return b.String()
-}
-
-// GradientPillPhase is GradientPill with a drift phase; phase 0 matches
-// GradientPill exactly.
-func GradientPillPhase(text string, phase float64) string {
-	if Active.Name == "mono" || Active.GradStartHex == "" || Active.GradEndHex == "" {
-		return Chip(text, OnAccent, Primary)
-	}
-	c1, err1 := colorful.Hex(Active.GradStartHex)
-	c2, err2 := colorful.Hex(Active.GradEndHex)
-	if err1 != nil || err2 != nil {
-		return Chip(text, OnAccent, Primary)
-	}
-	off := phaseOffset(phase)
-	padded := " " + text + " "
-	runes := []rune(padded)
-	n := len(runes)
-	var b strings.Builder
-	for i, r := range runes {
-		t := 0.0
-		if n > 1 {
-			t = float64(i) / float64(n-1)
-		}
-		t = clamp01(t + off)
-		c := c1.BlendLab(c2, t).Clamped()
-		b.WriteString(lipgloss.NewStyle().Bold(true).
-			Foreground(OnAccent).Background(lipgloss.Color(c.Hex())).
-			Render(string(r)))
-	}
-	return b.String()
-}
-
 // Chip renders a small filled label: bold fg on bg with 1-col padding.
 func Chip(text string, fg, bg color.Color) string {
 	return lipgloss.NewStyle().Bold(true).Foreground(fg).Background(bg).Padding(0, 1).Render(text)
@@ -473,13 +380,6 @@ func Chip(text string, fg, bg color.Color) string {
 // Keycap renders a dim key hint pill (e.g. "q", "↵") on the raised surface.
 func Keycap(k string) string {
 	return lipgloss.NewStyle().Foreground(Muted).Background(BgRaised).Padding(0, 1).Render(k)
-}
-
-// GradientPill renders text on a per-rune brand-gradient background with
-// OnAccent foreground — the active-nav treatment. Mono themes fall back to a
-// plain Primary chip.
-func GradientPill(text string) string {
-	return GradientPillPhase(text, 0)
 }
 
 // SectionHeader renders a crush-style section header: a mid-tone bold title
@@ -556,91 +456,6 @@ func GradientEnds() (start, end color.Color, ok bool) {
 	return lipgloss.Color(c1.Hex()), lipgloss.Color(c2.Hex()), true
 }
 
-// GradientStops returns n Lab-blended colors from the gradient start to its
-// end, shifted by the drift phase. Under mono every stop is Primary.
-func GradientStops(n int, phase float64) []color.Color {
-	if n <= 0 {
-		return nil
-	}
-	stops := make([]color.Color, n)
-	start, end, ok := GradientEnds()
-	if !ok {
-		for i := range stops {
-			stops[i] = Primary
-		}
-		return stops
-	}
-	off := phaseOffset(phase)
-	for i := range stops {
-		t := 0.0
-		if n > 1 {
-			t = float64(i) / float64(n-1)
-		}
-		stops[i] = Blend(start, end, clamp01(t+off))
-	}
-	return stops
-}
-
-// SoftPillTrail renders a nav pill exactly width cells wide: a pure Primary
-// "▎" edge, then bold bright text over a horizontal gradient from a strong
-// cyan tint (50% over the panel) to a faint mint tint (17%). The optional
-// trail (a badge) is muted and right-aligned inside the pill with one cell of
-// breathing room before its edge. Text is truncated with "…". Under mono the
-// tint goes and the edge plus bold text carry the row.
-func SoftPillTrail(text, trail string, width int) string {
-	if width <= 0 {
-		return ""
-	}
-	mono := Active.Name == "mono"
-	var left, right color.Color
-	if !mono {
-		c0, c1, _ := GradientEnds()
-		left, right = Blend(BgPanel, c0, 0.5), Blend(BgPanel, c1, 0.17)
-	}
-	// Under mono the edge alone marks the row: no tint, just bold text.
-	bar := lipgloss.NewStyle().Foreground(Primary).Background(left).Render("▎")
-	body := width - 1
-	if body == 0 {
-		return bar
-	}
-	tw := lipgloss.Width(trail)
-	if tw > 0 {
-		tw++
-	}
-	if tw >= body { // no room for text plus badge: the text wins
-		trail, tw = "", 0
-	}
-	text = ansi.Truncate(text, max(body-tw, 1), "…")
-	var b strings.Builder
-	b.WriteString(bar)
-	cell := 0
-	put := func(s string, w int, fg color.Color, bold bool) {
-		k := 0.0
-		if body > 1 {
-			k = float64(cell) / float64(body-1)
-		}
-		if mono {
-			b.WriteString(lipgloss.NewStyle().Bold(bold).Render(s))
-		} else {
-			b.WriteString(lipgloss.NewStyle().Bold(bold).Foreground(fg).Background(Blend(left, right, k)).Render(s))
-		}
-		cell += w
-	}
-	for _, r := range text {
-		put(string(r), ansi.StringWidth(string(r)), Fg, true)
-	}
-	for cell < body-tw {
-		put(" ", 1, Fg, true)
-	}
-	for _, r := range trail {
-		put(string(r), ansi.StringWidth(string(r)), Muted, false)
-	}
-	for cell < body {
-		put(" ", 1, Fg, false)
-	}
-	return b.String()
-}
-
 // GlassRows pads every line of s to width. The notebook look is flat, so it no
 // longer tints: the selected row is marked by the list's accent bar instead.
 func GlassRows(s string, width int) string {
@@ -707,48 +522,6 @@ func InsetBox(label, meta, body string, outer int, focus bool) string {
 	}
 	b.WriteString("\n" + bs.Render(bl+strings.Repeat(h, outer-2)+br))
 	return b.String()
-}
-
-// CardHeaderStops returns n colors for a card's header bar: the mockup's
-// teal-to-green sweep under the aurora theme, else the brand gradient.
-func CardHeaderStops(n int) []color.Color {
-	if Active.Name != "aurora" {
-		return GradientStops(n, 0)
-	}
-	stops := make([]color.Color, n)
-	a, b := lipgloss.Color("#00B8C4"), lipgloss.Color("#3FD99A")
-	for i := range stops {
-		k := 0.0
-		if n > 1 {
-			k = float64(i) / float64(n-1)
-		}
-		stops[i] = Blend(a, b, k)
-	}
-	return stops
-}
-
-// PaintBg paints bg behind every cell of s: each line opens with the
-// background and re-applies it after any SGR reset, so unstyled and
-// foreground-only runs sit on the surface while runs with their own
-// background keep it. A no-op under mono. Lines should already be padded to
-// the width the surface should cover.
-func PaintBg(s string, bg color.Color) string {
-	if Active.Name == "mono" || bg == nil {
-		return s
-	}
-	c, ok := colorful.MakeColor(bg)
-	if !ok {
-		return s
-	}
-	r, g, b := c.RGB255()
-	on := "\x1b[48;2;" + strconv.Itoa(int(r)) + ";" + strconv.Itoa(int(g)) + ";" + strconv.Itoa(int(b)) + "m"
-	s = strings.ReplaceAll(s, "\x1b[m", "\x1b[m"+on)
-	s = strings.ReplaceAll(s, "\x1b[0m", "\x1b[0m"+on)
-	lines := strings.Split(s, "\n")
-	for i, ln := range lines {
-		lines[i] = on + ln + "\x1b[m"
-	}
-	return strings.Join(lines, "\n")
 }
 
 // Breathe returns the status dot with its color pulsing toward Faintc as

@@ -114,9 +114,6 @@ func TestChipKeycapPillRender(t *testing.T) {
 	if w := lipgloss.Width(Keycap("q")); w != 3 {
 		t.Fatalf("Keycap width = %d, want 3", w)
 	}
-	if w := lipgloss.Width(GradientPill("ofga")); w != 6 {
-		t.Fatalf("GradientPill width = %d, want 6", w)
-	}
 }
 
 // stripANSI removes CSI sequences for assertion purposes.
@@ -151,19 +148,6 @@ func TestVioletMagentaFallbacks(t *testing.T) {
 	Apply(theme.Default())
 	if Violet == Keyword {
 		t.Fatal("aurora must define its own Violet")
-	}
-}
-
-func TestGradientPhaseHelpers(t *testing.T) {
-	if got := GradientBlockPhase("AB\nCD", 0); got != GradientBlock("AB\nCD") {
-		t.Fatal("phase 0 must equal GradientBlock")
-	}
-	moved := GradientBlockPhase("AB\nCD", 0.25)
-	if stripAnsiStr(moved) != "AB\nCD" {
-		t.Fatal("phase must not alter content")
-	}
-	if moved == GradientBlockPhase("AB\nCD", 0) {
-		t.Fatal("nonzero phase must change colors under aurora")
 	}
 }
 
@@ -215,51 +199,6 @@ func TestGradientEndsMono(t *testing.T) {
 	if _, _, ok := GradientEnds(); ok {
 		t.Fatal("mono must report ok=false")
 	}
-	for _, c := range GradientStops(3, 0.3) {
-		if c != Primary {
-			t.Fatalf("mono stop = %v, want Primary", c)
-		}
-	}
-}
-
-func TestGradientStops(t *testing.T) {
-	Apply(theme.Default())
-	s, e, _ := GradientEnds()
-	stops := GradientStops(5, 0)
-	if len(stops) != 5 || stops[0] != Blend(s, e, 0) || stops[4] != Blend(s, e, 1) {
-		t.Fatalf("unexpected stops %v", stops)
-	}
-	if GradientStops(0, 0) != nil {
-		t.Fatal("n=0 must be nil")
-	}
-}
-
-func TestSoftPillWidth(t *testing.T) {
-	Apply(theme.Default())
-	long := strings.Repeat("x", 40)
-	for _, w := range []int{1, 2, 4, 12, 30} {
-		for _, txt := range []string{long, "ab", "日本語"} {
-			if got := lipgloss.Width(SoftPillTrail(txt, "", w)); got != w {
-				t.Errorf("SoftPillTrail(%q, %d) width = %d", txt, w, got)
-			}
-		}
-	}
-	if SoftPillTrail("a", "", 0) != "" {
-		t.Error("width 0 must be empty")
-	}
-}
-
-func TestSoftPillMono(t *testing.T) {
-	t.Cleanup(func() { Apply(theme.Default()) })
-	Apply(theme.Mono())
-	for _, w := range []int{1, 4, 12} {
-		if got := lipgloss.Width(SoftPillTrail("Check", "", w)); got != w {
-			t.Errorf("mono width = %d, want %d", got, w)
-		}
-	}
-	if !strings.Contains(stripANSI(SoftPillTrail("Check", "", 12)), "Check") {
-		t.Error("mono pill must contain the label")
-	}
 }
 
 func TestBreathePhaseZeroMatchesDot(t *testing.T) {
@@ -285,34 +224,6 @@ func TestExistingHelpersUnchanged(t *testing.T) {
 	want := "\x1b[1;38;2;0;250;255mO\x1b[m\x1b[1;38;2;68;251;238mp\x1b[m\x1b[1;38;2;93;251;220me\x1b[m\x1b[1;38;2;110;252;203mn\x1b[m\x1b[1;38;2;122;253;185mF\x1b[m\x1b[1;38;2;132;254;167mG\x1b[m\x1b[1;38;2;139;255;149mA\x1b[m"
 	if got := Gradient("OpenFGA"); got != want {
 		t.Errorf("Gradient = %q", got)
-	}
-}
-
-func TestPaintBgCoversEveryCellAndSurvivesResets(t *testing.T) {
-	Apply(theme.Default())
-	bg := lipgloss.Color("#0B0F14")
-	in := "ab " + lipgloss.NewStyle().Foreground(Primary).Render("cd") + " ef\nzz"
-	got := PaintBg(in, bg)
-	const on = "\x1b[48;2;11;15;20m"
-	for i, ln := range strings.Split(got, "\n") {
-		if !strings.HasPrefix(ln, on) {
-			t.Errorf("line %d does not open with the background: %q", i, ln)
-		}
-	}
-	// The reset after the styled run must be followed by the background again.
-	if !strings.Contains(got, "\x1b[m"+on+" ef") {
-		t.Errorf("background not restored after a reset: %q", got)
-	}
-	if stripANSI(got) != stripANSI(in) {
-		t.Errorf("PaintBg changed the text: %q", stripANSI(got))
-	}
-}
-
-func TestPaintBgNoopUnderMono(t *testing.T) {
-	t.Cleanup(func() { Apply(theme.Default()) })
-	Apply(theme.Mono())
-	if got := PaintBg("a\nb", lipgloss.Color("#123456")); got != "a\nb" {
-		t.Errorf("mono PaintBg = %q, want untouched", got)
 	}
 }
 
@@ -385,52 +296,10 @@ func TestCardWrapsLongBodyAndMonoIsPlain(t *testing.T) {
 	}
 }
 
-func TestSoftPillTrailKeepsWidthAndBadgeInside(t *testing.T) {
-	Apply(theme.Default())
-	for _, w := range []int{1, 2, 6, 14, 30} {
-		got := SoftPillTrail("Stores", "[3]", w)
-		if lipgloss.Width(got) != w {
-			t.Errorf("w=%d width = %d", w, lipgloss.Width(got))
-		}
-	}
-	plain := stripANSI(SoftPillTrail("Stores", "12", 20))
-	if !strings.HasPrefix(plain, "▎Stores") || !strings.Contains(plain, "12") {
-		t.Errorf("pill = %q", plain)
-	}
-	if !strings.HasSuffix(strings.TrimRight(plain, " "), "12") || strings.HasSuffix(plain, "12") {
-		t.Errorf("badge must sit inside the pill with a trailing cell: %q", plain)
-	}
-}
-
-func TestSoftPillTrailMono(t *testing.T) {
-	t.Cleanup(func() { Apply(theme.Default()) })
-	Apply(theme.Mono())
-	for _, w := range []int{1, 4, 20} {
-		if got := lipgloss.Width(SoftPillTrail("Check", "9", w)); got != w {
-			t.Errorf("mono width = %d, want %d", got, w)
-		}
-	}
-}
-
 func TestAuroraSurfaces(t *testing.T) {
 	Apply(theme.Default())
 	if BgBase != lipgloss.Color("#0B0F14") || BgPanel != lipgloss.Color("#070A0E") || OnAccent != lipgloss.Color("#04161A") {
 		t.Errorf("aurora surfaces = %v %v %v", BgBase, BgPanel, OnAccent)
-	}
-	if BgCard == nil || BgCard == BgBase {
-		t.Error("BgCard must be a distinct raised surface")
-	}
-}
-
-func TestSoftPillTrailMonoKeepsEdgeAndText(t *testing.T) {
-	t.Cleanup(func() { Apply(theme.Default()) })
-	Apply(theme.Mono())
-	got := stripANSI(SoftPillTrail("Model", "3", 20))
-	if !strings.HasPrefix(got, "▎") || !strings.Contains(got, "Model") || !strings.HasSuffix(strings.TrimRight(got, " "), "3") {
-		t.Errorf("mono pill = %q, want the ▎ edge, label and badge", got)
-	}
-	if styletest.ColourSGR.MatchString(SoftPillTrail("Model", "3", 20)) {
-		t.Error("mono pill must carry no colour")
 	}
 }
 

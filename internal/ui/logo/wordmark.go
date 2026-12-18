@@ -5,11 +5,9 @@ import (
 	"strings"
 
 	lipgloss "charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 	colorful "github.com/lucasb-eyer/go-colorful"
 
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 // wordmarkGlyphs holds the 5-row, 5-column quadrant-rounded block letterforms
@@ -122,53 +120,5 @@ func Wordmark(phase float64) string {
 			b.WriteString("\n")
 		}
 	}
-	return b.String()
-}
-
-// slimMark returns the one-line wordmark text; the "◆" mark is dropped when
-// decorative glyphs are off.
-func slimMark() string {
-	if icons.Current() == icons.ModeOff {
-		return "openfga"
-	}
-	return "◆ openfga"
-}
-
-// Slim renders the one-line brand row exactly width cells wide: a drifting
-// "◆ openfga" (cyan to mint and back, per letter) with the version core
-// (vX.Y.Z, cut at the first "-" or "+") right-aligned and faint. The version is
-// truncated with an ellipsis to fit after a one-column gap and dropped when
-// fewer than four cells remain for it.
-func Slim(version string, width int, phase float64) string {
-	if width <= 0 {
-		return ""
-	}
-	runes := []rune(slimMark())
-	if len(runes) > width {
-		runes = runes[:width]
-	}
-	c0, c1, ok := style.GradientEnds()
-	var b strings.Builder
-	for i, r := range runes {
-		fg := style.Primary
-		if ok {
-			// cyan -> mint -> cyan, drifting along the word
-			t := float64(i)/float64(max(len(runes)-1, 1)) + phase
-			t -= math.Floor(t)
-			fg = style.Blend(c0, c1, 1-math.Abs(2*t-1))
-		}
-		b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(fg).Render(string(r)))
-	}
-	used := len(runes)
-	if i := strings.IndexAny(version, "-+"); i > 0 {
-		version = version[:i] // drop pre-release and build metadata
-	}
-	if avail := width - used - 1; avail >= 4 && version != "" {
-		v := ansi.Truncate(version, avail, "…")
-		b.WriteString(strings.Repeat(" ", width-used-lipgloss.Width(v)))
-		b.WriteString(style.Faint.Render(v))
-		return b.String()
-	}
-	b.WriteString(strings.Repeat(" ", width-used))
 	return b.String()
 }

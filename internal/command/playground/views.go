@@ -45,8 +45,8 @@ func (m Model) viewString() string {
 		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
 			style.Faint.Render("terminal too small — need at least 40×10"))
 	}
-	m.sh.SetSidebar(m.sidebarContext(), m.sidebarNav(), m.sidebarFooter())
-	m.sh.SetBrand("", m.version)
+	m.sh.SetSidebar(m.sidebarNav())
+	m.sh.SetBrand(m.version)
 	m.sh.SetMain(m.mainTitle(), m.sectionBody())
 	// Always advertise the help overlay so every binding is discoverable.
 	st := shell.Status{Left: m.mutationStatus, Keys: append(m.statusKeys(), "? help")}
@@ -84,7 +84,6 @@ func (m Model) viewString() string {
 	m.feedListMotion()
 	entrance := m.clock.Value("entrance")
 	m.sh.SetEntrance(entrance, entrance > 0.55)
-	m.sh.SetDrift(m.clock.Phase("drift"))
 	m.sh.SetFocus(m.focus)
 	return m.sh.View()
 }
@@ -309,27 +308,6 @@ func (m Model) dialogContent() (string, string) {
 	return "", ""
 }
 
-// sidebarContext shows the connection status above the nav. The active store
-// and model already appear in the bottom status bar, so they aren't repeated
-// here.
-func (m Model) sidebarContext() []string {
-	// A connection failure takes precedence over the store state: it must be
-	// visible even when no store is selected (e.g. the server was unreachable on
-	// the very first stores load, so nothing could be selected).
-	if m.connLost {
-		return []string{style.Dot(style.DotError) + " " + style.Failure.Render("connection lost")}
-	}
-	if m.storeID == "" {
-		return []string{style.Dot(style.DotOffline) + " " + style.Faint.Render("disconnected")}
-	}
-	dot := style.Breathe(style.DotOnline, m.clock.Phase("breathe"))
-	if m.narrow() {
-		// The profile name alone: "connected · " would cut it off.
-		return []string{dot + " " + style.Faint.Render(safeText(m.profile))}
-	}
-	return []string{dot + " " + style.Faint.Render("connected · "+safeText(m.profile))}
-}
-
 // narrowBelow is the terminal width under which the sidebar's labels shorten
 // to fit its fixed column.
 const narrowBelow = 110
@@ -377,10 +355,6 @@ func (m Model) sidebarNav() []shell.NavItem {
 	}
 	return items
 }
-
-// sidebarFooter is intentionally empty: the connection status now sits above
-// the nav (sidebarContext) and store/model live in the bottom status bar.
-func (m Model) sidebarFooter() string { return "" }
 
 func (m Model) sectionBody() string {
 	var body string
@@ -1281,7 +1255,7 @@ func (m Model) topBarPills() shell.TopBar {
 			t.Suffix = " (latest)"
 		}
 	}
-	t.Conn = style.Dot(style.DotOnline) + " " + style.Faint.Render("connected")
+	t.Conn = style.Breathe(style.DotOnline, m.clock.Phase("breathe")) + " " + style.Faint.Render("connected")
 	switch {
 	case m.connLost:
 		t.Conn = style.Dot(style.DotError) + " " + style.Faint.Render("connection lost")

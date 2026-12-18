@@ -15,6 +15,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // longReason is a read-only reason long enough to wrap in the banner.
@@ -57,7 +58,7 @@ func assertFrame(t *testing.T, label string, view string, width, height int, pan
 }
 
 func TestWorkspaceFrameAt80x24And120x40(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 20}} {
+	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 16}} {
 		for mode := range layoutModes(t) {
 			for _, p := range []string{"1", "2", "3"} {
 				for _, overlay := range []string{"none", "model", "help"} {
@@ -147,9 +148,9 @@ func TestTooSmall(t *testing.T) {
 			t.Fatalf("%dx%d: %s", size[0], size[1], v)
 		}
 	}
-	h.resize(60, 20)
+	h.resize(60, 16)
 	if v := h.view(); strings.Contains(v, "terminal too small") {
-		t.Fatalf("60x20 is the minimum and must draw:\n%s", v)
+		t.Fatalf("60x16 is the minimum and must draw:\n%s", v)
 	}
 }
 
@@ -161,12 +162,12 @@ func lastLine(view string) string {
 
 func TestStatusKeysAreWholeAtMinimumWidth(t *testing.T) {
 	deep := loadedWs(t, twoRules)
-	deep.resize(60, 20)
+	deep.resize(60, 16)
 	deep.press("1", "enter")
 	for mode := range layoutModes(t) {
 		for _, p := range []string{"1", "2", "3"} {
 			h := layoutModes(t)[mode]
-			h.resize(60, 20)
+			h.resize(60, 16)
 			h.press(p)
 			assertKeysWhole(t, mode+" pane "+p, h)
 			h.press("esc")
@@ -177,16 +178,16 @@ func TestStatusKeysAreWholeAtMinimumWidth(t *testing.T) {
 
 	// States where a field takes text, so "? help" is not offered, and an overlay.
 	trigger := loadedWs(t, twoRules)
-	trigger.resize(60, 20)
+	trigger.resize(60, 16)
 	trigger.press("1", "enter", "enter")
 	rulesFilter := loadedWs(t, twoRules)
-	rulesFilter.resize(60, 20)
+	rulesFilter.resize(60, 16)
 	rulesFilter.press("1", "/")
 	testsFilter := loadedWs(t, twoRules)
-	testsFilter.resize(60, 20)
+	testsFilter.resize(60, 16)
 	testsFilter.press("3", "/")
 	model := loadedWs(t, twoRules)
-	model.resize(60, 20)
+	model.resize(60, 16)
 	model.cmds = append(model.cmds, model.w.openModelDialog())
 	for label, h := range map[string]*wsHarness{
 		"trigger form": trigger, "rules filter": rulesFilter, "tests filter": testsFilter, "model dialog": model,
@@ -237,7 +238,7 @@ func TestPasteBehindTheHelpIsDropped(t *testing.T) {
 
 func TestHelpHintIsWholeAtMinimumWidth(t *testing.T) {
 	h := loadedWs(t, twoRules)
-	h.resize(60, 20)
+	h.resize(60, 16)
 	h.press("?")
 	v := h.view()
 	if strings.Contains(v, "c…") || !strings.Contains(v, "esc close") {
@@ -500,7 +501,7 @@ func applyStateWs(t *testing.T, mode, state string, width, height int) (h *wsHar
 }
 
 func TestApplyFramesHoldAtEverySize(t *testing.T) {
-	for _, size := range [][2]int{{60, 20}, {80, 24}, {120, 40}} {
+	for _, size := range [][2]int{{60, 16}, {80, 24}, {120, 40}} {
 		for _, st := range applyStates {
 			for _, mode := range st.modes {
 				label := fmt.Sprintf("%dx%d %s %s", size[0], size[1], mode, st.name)
@@ -613,4 +614,34 @@ func TestApplyRowsCannotDriveTheTerminal(t *testing.T) {
 		t.Fatalf("fixture: no planning error: %s", e.applyBody())
 	}
 	check("planning error", e.w.View(), "RAWERR")
+}
+
+// The file and the model are pills on the top bar, row 0, even at the minimum
+// width with a long path and a long model label; neither is cut mid-word, and
+// the short minimum height drops the toolbar rather than the body.
+func TestTopBarShowsTheFileAndModelPillsAtMinimumSize(t *testing.T) {
+	h := loadedWs(t, twoRules)
+	h.w.path = "/home/someone/projects/a-very-long-directory-name/mappings/auth0-organizations.yaml"
+	h.w.model.label = "01KSE09DXMSJPS056SA89RX3GA-long-model-label"
+	for _, size := range [][2]int{{60, 16}, {60, 30}, {120, 40}} {
+		h.resize(size[0], size[1])
+		rows := strings.Split(ansi.Strip(h.view()), "\n")
+		if len(rows) != size[1] {
+			t.Fatalf("%dx%d: frame is %d rows", size[0], size[1], len(rows))
+		}
+		bar := rows[0]
+		if lipgloss.Width(bar) != size[0] {
+			t.Errorf("%dx%d: top bar is %d wide: %q", size[0], size[1], lipgloss.Width(bar), bar)
+		}
+		if !strings.Contains(bar, "auth0-organizations.yaml") {
+			t.Errorf("%dx%d: top bar lost the file name: %q", size[0], size[1], bar)
+		}
+		if !strings.Contains(bar, "…") && size[0] == 60 {
+			t.Errorf("%dx%d: the long model label must be cut with an ellipsis: %q", size[0], size[1], bar)
+		}
+		hasToolbar := strings.Contains(rows[2], "panes")
+		if want := size[1] >= 24; hasToolbar != want {
+			t.Errorf("%dx%d: toolbar shown = %v, want %v: %q", size[0], size[1], hasToolbar, want, rows[2])
+		}
+	}
 }

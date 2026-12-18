@@ -148,7 +148,7 @@ type Model struct {
 
 	// clock drives every animation: the launch entrance ("entrance" spring
 	// 1→0, which slides the sidebar in and ghosts the main pane), the ambient
-	// gradient drift ("drift" loop), and the graph scroll ("graph" spring). A pointer, so Model copies share it.
+	// connected-dot "breathe" loop, and the graph scroll ("graph" spring). A pointer, so Model copies share it.
 	clock *motion.Clock
 
 	// lastInput is when the user last pressed a key, used the mouse or resized
@@ -603,7 +603,6 @@ func (m Model) Init() tea.Cmd {
 	if m.clock.Value("entrance") > 0 {
 		cmds = append(cmds, m.clock.SetTarget("entrance", 0))
 	}
-	cmds = append(cmds, m.clock.StartLoop("drift", driftPeriod))
 	cmds = append(cmds, m.clock.StartLoop("breathe", breathePeriod))
 	if m.storeID != "" {
 		cmds = append(cmds,

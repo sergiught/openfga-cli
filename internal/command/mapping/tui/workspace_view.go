@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	minWidth, minHeight = 60, 20
+	minWidth, minHeight = 60, 16
 	// previewMin is the main width from which the preview sits beside the
 	// Rules stack. Below it the editor needs every column.
 	previewMin    = 100
@@ -30,11 +30,12 @@ var paneNames = [paneCount]string{"Rules", "Check", "Tests", "Apply"}
 func (w *workspace) View() string {
 	if w.width < minWidth || w.height < minHeight {
 		return lipgloss.Place(w.width, w.height, lipgloss.Center, lipgloss.Center,
-			style.Faint.Render("terminal too small — need at least 60×20"))
+			style.Faint.Render("terminal too small — need at least 60×16"))
 	}
-	w.sh.SetSidebar(nil, w.nav(), "")
-	w.sh.SetBrand("", w.opts.Version)
-	w.sh.SetTop(w.topBarContext())
+	w.sh.SetSidebar(w.nav())
+	w.sh.SetBrand(w.opts.Version)
+	w.sh.SetTop("", "", w.toolbarText(), "")
+	w.sh.SetTopBar(w.topBarPills())
 	w.sh.SetMain(w.mainTitle(), w.mainBody())
 	w.sh.SetStatus(w.status())
 	w.setDialog()
@@ -116,14 +117,47 @@ func fitHeight(s string, h int) string {
 	return s
 }
 
-// topBarContext is the file and the model on the top bar: the file after the
-// badge, the model label at the right. The notebook sidebar is only the nav and
-// the status line only keys and a counter, so neither fits anywhere else.
-func (w *workspace) topBarContext() (left, right, toolbar, mainMeta string) {
-	label := style.SanitizeTerminal(w.model.label)
-	// What the badge, its version and the label leave of the width.
-	room := max(w.width-lipgloss.Width(label)-30, 8)
-	return style.Value.Render(pathTail(style.SanitizeTerminal(w.path), room)), style.Faint.Render(label), "", ""
+// topBarPills is the file and the model on the top bar, as pills after the
+// badge. The notebook sidebar is only the nav and the status line only keys and
+// a counter, so neither fits anywhere else. The model gets at most a third of
+// what the badge leaves; the file keeps the rest, its path cut from the left.
+func (w *workspace) topBarPills() shell.TopBar {
+	ic := icons.I()
+	room := w.width - 3 - w.sh.BadgeWidth()
+	chrome := func(icon string) int { return 2 + lipgloss.Width(strings.TrimSpace(icon+" ")) + 1 }
+	label := ansi.Truncate(style.SanitizeTerminal(w.model.label), max(room/3-chrome(ic.Model), 6), "…")
+	modelW := lipgloss.Width(label) + chrome(ic.Model)
+	file := pathTail(style.SanitizeTerminal(w.path), max(room-modelW-1-chrome(ic.Tuple), 8))
+	return shell.TopBar{
+		Profile: shell.TopSeg{Icon: ic.Tuple, Text: file},
+		Model:   shell.TopSeg{Icon: ic.Model, Text: label},
+	}
+}
+
+// toolbarText is the workspace's own keys as the toolbar row: the ones that
+// work whichever pane is open.
+func (w *workspace) toolbarText() string {
+	groups := [][2]string{{"1-4", "panes"}, {"tab", "next pane"}, {"ctrl+s", "save"}, {"ctrl+t", "file/event"}, {"?", "help"}}
+	parts := make([]string, len(groups))
+	for i, g := range groups {
+		parts[i] = lipgloss.NewStyle().Foreground(style.Primary).Render(g[0]) + " " + lipgloss.NewStyle().Foreground(style.Muted).Render(g[1])
+	}
+	return strings.Join(parts, "   ")
+}
+
+// counter is the status line's right-hand count for the open pane.
+func (w *workspace) counter() string {
+	switch w.active {
+	case paneRules:
+		return mapping.Plural(len(w.doc.Rules), "rule")
+	case paneCheck:
+		return mapping.Plural(len(w.findings), "problem")
+	case paneTests:
+		if w.tests.Compiled {
+			return w.testsBadge() + " passed"
+		}
+	}
+	return ""
 }
 
 func (w *workspace) nav() []shell.NavItem {
@@ -161,7 +195,7 @@ func (w *workspace) testsBadge() string {
 }
 
 func (w *workspace) status() shell.Status {
-	st := shell.Status{Left: w.statusLeft(), Keys: w.keys()}
+	st := shell.Status{Mode: strings.ToUpper(paneNames[w.active]), Position: w.counter(), Left: w.statusLeft(), Keys: w.keys()}
 	if w.busy > 0 {
 		st.Spinner = w.spin.View()
 	}

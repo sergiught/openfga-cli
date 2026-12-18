@@ -390,10 +390,10 @@ func (h *startScreen) Update(msg tea.Msg) tea.Cmd {
 func (h *startScreen) View() string {
 	if h.width < minWidth || h.height < minHeight {
 		return lipgloss.Place(h.width, h.height, lipgloss.Center, lipgloss.Center,
-			style.Faint.Render("terminal too small — need at least 60×20"))
+			style.Faint.Render("terminal too small — need at least 60×16"))
 	}
-	h.sh.SetSidebar(nil, nil, "")
-	h.sh.SetBrand("", h.opts.Version)
+	h.sh.SetSidebar(nil)
+	h.sh.SetBrand(h.opts.Version)
 	h.sh.SetMain(strings.Join(h.st.Titles(), " › "), h.body())
 	h.sh.SetStatus(shell.Status{Keys: h.st.Keys()})
 	h.sh.SetDialog("", "")

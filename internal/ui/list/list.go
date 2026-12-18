@@ -90,8 +90,8 @@ func (d *motionDelegate) Update(msg tea.Msg, m *list.Model) tea.Cmd {
 	return d.l.delegate.Update(msg, m)
 }
 
-// Render draws one row. The selected row is laid on a glass tint across the
-// full list width; every other row goes through motion untouched.
+// Render draws one row. The selected row is marked by a bar; every other row
+// goes through motion untouched.
 func (d *motionDelegate) Render(w io.Writer, m list.Model, index int, item list.Item) {
 	if index != m.Index() || style.Active.Name == "mono" {
 		d.render(w, m, index, item)

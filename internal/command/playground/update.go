@@ -22,15 +22,12 @@ import (
 )
 
 // ambientIdle is how long the user may go without a key, mouse or resize
-// before the ambient loops (wordmark drift, connected-dot breathe, edge pulses)
+// before the ambient loops (connected-dot breathe, edge pulses)
 // stop and the screen settles to a static frame.
 const ambientIdle = 6 * time.Second
 
-// Periods of the wordmark drift and connected-dot breathe loops.
-const (
-	driftPeriod   = 10 * time.Second
-	breathePeriod = 2 * time.Second
-)
+// breathePeriod is one pulse of the connected dot.
+const breathePeriod = 2 * time.Second
 
 // cardsRise is the model graph's staggered card reveal; pulsePeriod is one
 // trip of an edge pulse.
@@ -83,7 +80,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // noteInput records user input and, if the ambient loops were paused, restarts
-// the drift and breathe loops (the pulse loop restarts in playTransitions). The
+// the breathe loop (the pulse loop restarts in playTransitions). The
 // returned command must reach the runtime.
 func (m *Model) noteInput() tea.Cmd {
 	m.lastInput = m.clock.Now()
@@ -91,7 +88,7 @@ func (m *Model) noteInput() tea.Cmd {
 		return nil
 	}
 	m.ambientPaused = false
-	return tea.Batch(m.clock.StartLoop("drift", driftPeriod), m.clock.StartLoop("breathe", breathePeriod))
+	return m.clock.StartLoop("breathe", breathePeriod)
 }
 
 // pauseAmbient stops the ambient loops once ambientIdle has passed without
@@ -101,7 +98,6 @@ func (m *Model) pauseAmbient() {
 		return
 	}
 	m.ambientPaused = true
-	m.clock.StopLoop("drift")
 	m.clock.StopLoop("breathe")
 	m.clock.StopLoop("pulse")
 }

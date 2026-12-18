@@ -117,19 +117,19 @@ func TestResizeAfterBootSnapsEntrance(t *testing.T) {
 	}
 }
 
-func TestDriftRunsOnClockLoop(t *testing.T) {
+func TestBreatheRunsOnClockLoop(t *testing.T) {
 	enableMotion(t)
 	m := newBareModel("")
 	m.clock.Jump("entrance", 0) // isolate the ambient loop
 	cmd := m.Init()
 	if len(frameMsgs(cmd)) != 1 {
-		t.Fatal("drift is ambient by design: Init must start the clock chain for it")
+		t.Fatal("breathe is ambient by design: Init must start the clock chain for it")
 	}
 	// Phase is wall-clock driven (not tick-counted): a moment later it has moved.
-	p0 := m.clock.Phase("drift")
+	p0 := m.clock.Phase("breathe")
 	time.Sleep(50 * time.Millisecond)
-	if p1 := m.clock.Phase("drift"); p1 <= p0 || p1 >= 1 {
-		t.Fatalf("drift phase must advance within [0,1): %v -> %v", p0, p1)
+	if p1 := m.clock.Phase("breathe"); p1 <= p0 || p1 >= 1 {
+		t.Fatalf("breathe phase must advance within [0,1): %v -> %v", p0, p1)
 	}
 }
 
@@ -142,8 +142,8 @@ func TestMotionOffBootsSettled(t *testing.T) {
 	if n := len(frameMsgs(m.Init())); n != 0 {
 		t.Fatalf("Init yields %d clock frames with motion off, want none", n)
 	}
-	if m.clock.Phase("drift") != 0 {
-		t.Fatal("drift phase must stay 0 with motion off")
+	if m.clock.Phase("breathe") != 0 {
+		t.Fatal("breathe phase must stay 0 with motion off")
 	}
 }
 
@@ -258,7 +258,7 @@ func TestAmbientPausesAfterIdle(t *testing.T) {
 	*now = now.Add(ambientIdle - time.Second)
 	cur, cmd := tea.Model(m).Update(frames[0])
 	frames = frameMsgs(cmd)
-	if len(frames) == 0 || !cur.(Model).clock.Looping("drift") {
+	if len(frames) == 0 || !cur.(Model).clock.Looping("breathe") {
 		t.Fatal("loops must keep running before the idle threshold")
 	}
 	*now = now.Add(2 * time.Second)
@@ -267,10 +267,10 @@ func TestAmbientPausesAfterIdle(t *testing.T) {
 	if n := len(frameMsgs(cmd)); n != 0 {
 		t.Fatalf("paused ambient must schedule no ticks, got %d", n)
 	}
-	if mod.clock.Animating() || mod.clock.Looping("drift") || mod.clock.Looping("breathe") || mod.clock.Looping("pulse") {
+	if mod.clock.Animating() || mod.clock.Looping("breathe") || mod.clock.Looping("pulse") {
 		t.Fatal("all ambient loops must be stopped")
 	}
-	if mod.clock.Phase("drift") != 0 || mod.clock.Phase("breathe") != 0 {
+	if mod.clock.Phase("breathe") != 0 {
 		t.Fatal("paused phases must be settled at 0")
 	}
 }
@@ -293,8 +293,8 @@ func TestInputResumesAmbient(t *testing.T) {
 				t.Fatal("input must return the tick command that resumes the loops")
 			}
 			mod := cur.(Model)
-			if !mod.clock.Looping("drift") || !mod.clock.Looping("breathe") {
-				t.Fatal("drift and breathe must run again after input")
+			if !mod.clock.Looping("breathe") {
+				t.Fatal("breathe must run again after input")
 			}
 		})
 	}
@@ -307,7 +307,7 @@ func TestAmbientFrameKeepsClampedGraphOffset(t *testing.T) {
 	enableMotion(t)
 	// The drift loop starts the clock's tick chain and keeps it alive after the
 	// graph spring settles, so every later frame is ambient.
-	cmd := m.(Model).clock.StartLoop("drift", 10*time.Second)
+	cmd := m.(Model).clock.StartLoop("breathe", 2*time.Second)
 	m, _ = m.Update(key("end"))
 	for i := 0; i < 600 && m.(Model).clock.Moving("graph"); i++ {
 		frames := frameMsgs(cmd)
@@ -384,7 +384,7 @@ func TestIdleTicksOnlyAmbient(t *testing.T) {
 	enableMotion(t)
 	m := newTestModel()
 	m, cmd := m.Update(key("down"))
-	cmd = tea.Batch(cmd, m.(Model).clock.StartLoop("drift", 10*time.Second))
+	cmd = tea.Batch(cmd, m.(Model).clock.StartLoop("breathe", 2*time.Second))
 	for i := 0; i < 800 && cmd != nil && m.(Model).clock.Animating(); i++ {
 		frames := frameMsgs(cmd)
 		if len(frames) == 0 {
