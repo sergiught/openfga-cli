@@ -201,6 +201,8 @@ func (m Model) mainTitle() string {
 	switch {
 	case m.section == secModel && m.editorOpen:
 		return base + " ▸ Edit DSL"
+	case m.section == secModel && m.opt.view != optNone:
+		return base + " ▸ Optimize"
 	case m.section == secModel && m.modelPicking:
 		return base + " ▸ Switch model"
 	case m.section == secQuery && m.historyPicking:
@@ -1202,8 +1204,26 @@ func (m Model) sectionStatus() string {
 		return plural(len(m.changes), "change")
 	case secAssertions:
 		return plural(len(m.assertions), "assertion")
+	case secQuery:
+		return plural(len(m.history), "recent query")
+	case secAPILogs:
+		if m.recorder == nil {
+			return plural(0, "request")
+		}
+		return plural(m.recorder.Len(), "request")
+	case secTestResults:
+		return plural(m.testCount(), "test")
 	}
 	return ""
+}
+
+// testCount is how many tests the Tests section's files hold.
+func (m Model) testCount() int {
+	n := 0
+	for _, tf := range m.wb.files {
+		n += len(tf.Tests)
+	}
+	return n
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
@@ -1270,6 +1290,15 @@ func (m Model) topBarPills() shell.TopBar {
 // toolbarText lists the current section's main actions as plain text.
 func (m Model) toolbarText() string {
 	var groups [][2]string
+	// A mode that has taken the keyboard lists its own keys, the ones the status
+	// line shows, instead of the section's.
+	if m.modeOwnsKeyboard() {
+		for _, k := range m.statusKeys() {
+			key, label, _ := strings.Cut(k, " ")
+			groups = append(groups, [2]string{key, label})
+		}
+		return toolbarGroups(groups)
+	}
 	switch m.section {
 	case secProfiles:
 		groups = [][2]string{{"↵", "switch"}, {"a", "+ add"}, {"e", "edit"}, {"d", "✕ delete"}, {"/", "filter"}}
@@ -1290,6 +1319,25 @@ func (m Model) toolbarText() string {
 	case secTestResults:
 		groups = [][2]string{{"r", "▶ run"}, {"R", "▶▶ run file"}, {"n", "+ new"}, {"e", "edit"}, {"c", "coverage"}}
 	}
+	return toolbarGroups(groups)
+}
+
+// modeOwnsKeyboard is whether a sub-mode of the section (the DSL editor, the
+// optimizer, the query form, the resolution tree, a picker) is capturing keys,
+// so the toolbar must name its keys and not the section's.
+func (m Model) modeOwnsKeyboard() bool {
+	switch m.section {
+	case secModel:
+		return m.editorOpen || m.opt.view != optNone || m.modelPicking
+	case secQuery:
+		return m.editing || m.showRes || m.historyPicking
+	}
+	return false
+}
+
+// toolbarGroups renders key/label pairs as the toolbar row: a cyan key, a muted
+// label.
+func toolbarGroups(groups [][2]string) string {
 	parts := make([]string, len(groups))
 	for i, g := range groups {
 		parts[i] = lipgloss.NewStyle().Foreground(style.Primary).Render(g[0]) + " " + lipgloss.NewStyle().Foreground(style.Muted).Render(g[1])
@@ -1316,6 +1364,23 @@ func (m Model) positionText() string {
 		return pos(m.changesList, "change", len(m.changes))
 	case secAssertions:
 		return pos(m.assertionsList, "assertion", len(m.assertions))
+	case secQuery:
+		if m.qform == nil {
+			return ""
+		}
+		at, n := m.qform.Position()
+		return fmt.Sprintf("field %d/%d", at, n)
+	case secAPILogs:
+		if m.recorder == nil {
+			return ""
+		}
+		if n := m.recorder.Len(); n > 0 {
+			return fmt.Sprintf("request %d/%d", min(max(m.apiLogSel, 0), n-1)+1, n)
+		}
+	case secTestResults:
+		if nodes := m.wbVisibleNodes(); len(nodes) > 0 {
+			return fmt.Sprintf("row %d/%d", min(max(m.wb.treeSel, 0), len(nodes)-1)+1, len(nodes))
+		}
 	case secModel:
 		for i, t := range m.graph.Types {
 			if t.Name == m.graphSel {

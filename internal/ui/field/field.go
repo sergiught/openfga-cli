@@ -512,6 +512,21 @@ func (f *Form) Visible(i int) bool {
 	return f.visible[i]
 }
 
+// Position is the focused field's place among the visible ones, 1-based, and
+// how many fields are visible.
+func (f *Form) Position() (at, of int) {
+	for i := range f.fields {
+		if !f.Visible(i) {
+			continue
+		}
+		of++
+		if i <= f.focus {
+			at++
+		}
+	}
+	return max(at, 1), of
+}
+
 // SetCursor moves the caret within a field's text.
 func (f *Form) SetCursor(i, pos int) {
 	if i < 0 || i >= len(f.fields) {

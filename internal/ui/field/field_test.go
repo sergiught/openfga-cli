@@ -366,3 +366,16 @@ func TestUpAndDownLeaveAnAreaOnlyFromItsEdges(t *testing.T) {
 		t.Fatalf("focus = %d, want the field after the area", f.FocusedIndex())
 	}
 }
+
+func TestFormPositionCountsVisibleFields(t *testing.T) {
+	f := NewForm(New("A", ""), New("B", ""), New("C", ""))
+	f.Init()
+	if at, of := f.Position(); at != 1 || of != 3 {
+		t.Fatalf("position = %d/%d, want 1/3", at, of)
+	}
+	f.SetVisible(1, false)
+	f.FocusIndex(2)
+	if at, of := f.Position(); at != 2 || of != 2 {
+		t.Fatalf("position with a hidden field = %d/%d, want 2/2", at, of)
+	}
+}

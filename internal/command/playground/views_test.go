@@ -12,9 +12,11 @@ import (
 	"charm.land/log/v2"
 	"github.com/sergiught/go-openfga/openfga"
 
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/dsl"
+	"github.com/sergiught/openfga-cli/internal/modeltest"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
@@ -314,5 +316,80 @@ func TestHelpOverlayIsCappedAndScrolls(t *testing.T) {
 	m, _ = m.Update(key("?"))
 	if got := ansi.Strip(m.(Model).viewString()); strings.Contains(got, "? or esc to close") {
 		t.Errorf("reopening the help should start at the top:\n%s", got)
+	}
+}
+
+// Every section carries a dim counter at the right of its heading and a
+// position at the right of the status line; none of them is left blank.
+func TestEverySectionHasHeadingAndStatusCounters(t *testing.T) {
+	m := newTestModel().(Model)
+	m.recorder = apilog.NewRecorder(10)
+	m.recorder.Add(apilog.Entry{Method: "GET", URL: "http://x/stores", Status: 200})
+	m.recorder.Add(apilog.Entry{Method: "GET", URL: "http://x/models", Status: 200})
+	m.wb.files = []*modeltest.TestFile{{Path: "a.test.yaml", Tests: []modeltest.Test{{Name: "t1"}, {Name: "t2"}, {Name: "t3"}}}}
+	m.history = []histEntry{{mode: "check", vals: [3]string{"user:a", "r", "doc:b"}}}
+	for _, c := range []struct {
+		sec            section
+		heading, state string
+	}{
+		{secTestResults, "3 tests", "row 1/"},
+		{secQuery, "1 recent query", "field 1/"},
+		{secAPILogs, "2 requests", "request 1/2"},
+		{secAssertions, "1 assertion", "assertion 1/1"},
+	} {
+		m.section = c.sec
+		if got := m.sectionStatus(); got != c.heading {
+			t.Errorf("%s heading counter = %q, want %q", sectionNames[c.sec], got, c.heading)
+		}
+		if got := m.positionText(); !strings.Contains(got, c.state) {
+			t.Errorf("%s status counter = %q, want it to contain %q", sectionNames[c.sec], got, c.state)
+		}
+	}
+}
+
+// The toolbar names the keys of the mode that has the keyboard, the same keys
+// the status line lists: the form's while a query is being edited, the
+// optimizer's and the DSL editor's own rather than the Model graph's.
+func TestToolbarFollowsTheModeThatHasTheKeyboard(t *testing.T) {
+	m := newTestModel().(Model)
+	m.storeID = "s1"
+	m.section = secQuery
+	m.focus = shell.FocusPanel
+	if !strings.Contains(ansi.Strip(m.toolbarText()), "i edit") {
+		t.Fatalf("idle query toolbar = %q", ansi.Strip(m.toolbarText()))
+	}
+	m.editing = true
+	if m.focus != shell.FocusPanel {
+		t.Errorf("a focused query form means the panel has focus, got %v", m.focus)
+	}
+	tb := ansi.Strip(m.toolbarText())
+	for _, want := range []string{"field", "next/run", "ctrl+s run"} {
+		if !strings.Contains(tb, want) {
+			t.Errorf("editing toolbar %q lacks %q", tb, want)
+		}
+	}
+	if strings.Contains(tb, "i edit") {
+		t.Errorf("editing toolbar still shows the idle keys: %q", tb)
+	}
+	m.editing = false
+	m.section = secModel
+	m.opt.view = optReview
+	if tb := ansi.Strip(m.toolbarText()); !strings.Contains(tb, "accept") || strings.Contains(tb, "weighted") {
+		t.Errorf("optimizer toolbar = %q", tb)
+	}
+	m.opt.view = optNone
+	m.editorOpen = true
+	if tb := ansi.Strip(m.toolbarText()); !strings.Contains(tb, "apply") || strings.Contains(tb, "weighted") {
+		t.Errorf("DSL editor toolbar = %q", tb)
+	}
+}
+
+// The optimizer's heading names where you are, like the DSL editor's does.
+func TestOptimizerHasABreadcrumb(t *testing.T) {
+	m := newTestModel().(Model)
+	m.section = secModel
+	m.opt.view = optReview
+	if got := m.mainTitle(); got != "Model ▸ Optimize" {
+		t.Errorf("title = %q", got)
 	}
 }
