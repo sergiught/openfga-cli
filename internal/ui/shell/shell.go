@@ -3,8 +3,8 @@
 // one dim divider and the main pane with its heading row, and a bottom status
 // bar, composited flat on a lipgloss canvas with no painted panel
 // backgrounds. The boxed exceptions are the centered modal dialog (over a dim
-// scrim) and the bottom-right toast, which layers on top of everything. Styling is driven by the
-// active theme via the style package.
+// scrim) and the bottom-right toast, which layers on top of everything.
+// Styling is driven by the active theme via the style package.
 package shell
 
 import (

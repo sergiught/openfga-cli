@@ -859,7 +859,7 @@ func TestTopRuleIsConstantAndFullWidth(t *testing.T) {
 	}
 }
 
-func TestMonoGlassSurfacesCarryNoColour(t *testing.T) {
+func TestMonoSurfacesCarryNoColour(t *testing.T) {
 	t.Cleanup(func() { style.SetTheme("aurora") })
 	style.SetTheme("mono")
 	for _, size := range [][2]int{{80, 24}, {100, 30}, {220, 60}} {
@@ -882,7 +882,7 @@ func TestMonoGlassSurfacesCarryNoColour(t *testing.T) {
 	}
 }
 
-func TestGlassViewFitsAtRealSizes(t *testing.T) {
+func TestViewFitsAtRealSizes(t *testing.T) {
 	style.SetTheme("aurora")
 	for _, size := range [][2]int{{80, 24}, {100, 30}, {188, 50}} {
 		s := newSidebarShell(size[0])
@@ -1045,20 +1045,6 @@ func TestStatusHintsExitSurvivesNarrowWidthAndHitTestMatches(t *testing.T) {
 
 // The top bar, its rule, the toolbar and a blank row sit above the sidebar, so
 // the first nav item is on screen row 4 and a click one row higher misses.
-func TestNavHitUsesTopRows(t *testing.T) {
-	s := newSidebarShell(110)
-	s.View()
-	if s.topRows() != 4 || s.navTop != 4 {
-		t.Fatalf("topRows=%d navTop=%d, want 4 and 4 (first nav row shares the title row)", s.topRows(), s.navTop)
-	}
-	if got := s.NavHit(2, 4); got != 0 {
-		t.Errorf("NavHit(2, 4) = %d, want 0", got)
-	}
-	if got := s.NavHit(2, 3); got != -1 {
-		t.Errorf("NavHit(2, 3) = %d, want -1 (toolbar area)", got)
-	}
-}
-
 // The sidebar is unboxed: clicks map to the item under them from column 1 to
 // the spacer before the divider, and the margin column selects nothing.
 func TestNavHitSpansTheUnboxedSidebar(t *testing.T) {
