@@ -22,19 +22,15 @@ import (
 )
 
 // ambientIdle is how long the user may go without a key, mouse or resize
-// before the ambient loops (connected-dot breathe, edge pulses)
+// before the ambient loops (the connected-dot breathe)
 // stop and the screen settles to a static frame.
 const ambientIdle = 6 * time.Second
 
 // breathePeriod is one pulse of the connected dot.
 const breathePeriod = 2 * time.Second
 
-// cardsRise is the model graph's staggered card reveal; pulsePeriod is one
-// trip of an edge pulse.
-const (
-	cardsRise   = 300 * time.Millisecond
-	pulsePeriod = 2200 * time.Millisecond
-)
+// cardsRise is the model graph's staggered card reveal.
+const cardsRise = 300 * time.Millisecond
 
 // Durations of the dialog fade-in, toast slide-in and list selection trail.
 const (
@@ -80,7 +76,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // noteInput records user input and, if the ambient loops were paused, restarts
-// the breathe loop (the pulse loop restarts in playTransitions). The
+// the breathe loop. The
 // returned command must reach the runtime.
 func (m *Model) noteInput() tea.Cmd {
 	m.lastInput = m.clock.Now()
@@ -99,7 +95,6 @@ func (m *Model) pauseAmbient() {
 	}
 	m.ambientPaused = true
 	m.clock.StopLoop("breathe")
-	m.clock.StopLoop("pulse")
 }
 
 // motionSnapshot is the handful of values whose change starts an animation.
@@ -127,20 +122,6 @@ func (m *Model) playTransitions(before motionSnapshot) tea.Cmd {
 	if now.section == secModel && (before.section != secModel || before.modelDSL != now.modelDSL) {
 		cmds = append(cmds, m.clock.Play("cards", cardsRise))
 	}
-	// The pulse loop runs only while the node-link diagram is on screen.
-	// It is skipped when the graph has too many edges to pulse: the frames
-	// would re-render an unchanged diagram forever.
-	if want := !m.ambientPaused && now.section == secModel && now.graphView == 0 && len(m.graph.Types) > 0 && m.graphCache.CanPulse(); want != m.clock.Looping("pulse") {
-		if want {
-			cmds = append(cmds, m.clock.StartLoop("pulse", pulsePeriod))
-		} else {
-			m.clock.StopLoop("pulse")
-			// Never leave a frozen mid-pulse frame behind.
-			if m.graphView == 0 && len(m.graph.Types) > 0 {
-				m.graphVP.SetContent(m.renderGraph())
-			}
-		}
-	}
 	if now.dialogOpen && !before.dialogOpen {
 		cmds = append(cmds, m.clock.Play("dialog", dialogFade))
 	}
@@ -163,7 +144,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.pauseAmbient()
 	}
 	if handled, cmd := m.clock.Update(msg); handled {
-		// Re-render the diagram for this frame of the card rise / edge pulses;
+		// Re-render the diagram for this frame of the card rise;
 		// SetContent keeps the scroll offsets; the settling frame renders once
 		// more so the diagram lands on its static look.
 		if wasAnimating || m.graphAnimating() {

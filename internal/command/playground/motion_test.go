@@ -2,7 +2,6 @@ package playground
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -11,11 +10,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/log/v2"
 	"github.com/charmbracelet/x/ansi"
-
 	"github.com/sergiught/go-openfga/openfga"
+
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
-	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 )
@@ -267,7 +265,7 @@ func TestAmbientPausesAfterIdle(t *testing.T) {
 	if n := len(frameMsgs(cmd)); n != 0 {
 		t.Fatalf("paused ambient must schedule no ticks, got %d", n)
 	}
-	if mod.clock.Animating() || mod.clock.Looping("breathe") || mod.clock.Looping("pulse") {
+	if mod.clock.Animating() || mod.clock.Looping("breathe") {
 		t.Fatal("all ambient loops must be stopped")
 	}
 	if mod.clock.Phase("breathe") != 0 {
@@ -423,19 +421,16 @@ func TestResizeMidGlideKeepsFrameSize(t *testing.T) {
 	}
 }
 
-func TestPulseLoopOnlyOnModelSection(t *testing.T) {
+func TestModelSectionHasNoEdgeAnimationLoop(t *testing.T) {
 	enableMotion(t)
 	m := newTestModel()
-	if m.(Model).clock.Looping("pulse") {
-		t.Fatal("pulse loop running outside the Model section")
-	}
 	m, cmd := m.Update(key("3"))
 	mm := m.(Model)
 	if mm.section != secModel {
 		t.Fatalf("section = %v, want model", mm.section)
 	}
-	if !mm.clock.Looping("pulse") {
-		t.Fatal("pulse loop should run on the Model section")
+	if mm.clock.Looping("pulse") {
+		t.Fatal("the model graph's edges must not animate")
 	}
 	if mm.clock.Linear("cards") >= 1 {
 		t.Fatal("cards should rise on entering the Model section")
@@ -446,58 +441,7 @@ func TestPulseLoopOnlyOnModelSection(t *testing.T) {
 	}
 	// A clock frame re-renders the diagram with the cards mid-rise.
 	m, _ = m.Update(frames[0])
-	m, _ = m.Update(key("enter")) // focus the pane so `v` reaches the graph
-	// The weighted view has no pulses.
-	m, _ = m.Update(key("v"))
 	if m.(Model).clock.Looping("pulse") {
-		t.Fatal("pulse loop must stop in the weighted view")
-	}
-	m, _ = m.Update(key("v"))
-	if !m.(Model).clock.Looping("pulse") {
-		t.Fatal("pulse loop should resume in the node-link view")
-	}
-	m, _ = m.Update(key("1"))
-	if m.(Model).clock.Looping("pulse") {
-		t.Fatal("pulse loop must stop on leaving the Model section")
-	}
-}
-
-// fanGraph has n types each pointing at one hub, so n edges are drawn.
-func fanGraph(n int) fga.Graph {
-	defs := []openfga.TypeDefinition{{Type: "hub"}}
-	for i := 0; i < n; i++ {
-		defs = append(defs, openfga.TypeDefinition{
-			Type:      fmt.Sprintf("t%03d", i),
-			Relations: map[string]openfga.Userset{"r": openfga.This()},
-			Metadata: &openfga.Metadata{Relations: map[string]openfga.RelationMetadata{
-				"r": {DirectlyRelatedUserTypes: []openfga.RelationReference{openfga.DirectType("hub")}},
-			}},
-		})
-	}
-	return fga.ParseModel(&openfga.AuthorizationModel{ID: "fan", SchemaVersion: "1.1", TypeDefinitions: defs})
-}
-
-func pulseLoopAfterEntering(t *testing.T, g fga.Graph) bool {
-	t.Helper()
-	enableMotion(t)
-	m := newTestModel()
-	m, _ = m.Update(modelLoadedMsg{modelID: "fan", graph: g})
-	m, _ = m.Update(key("3"))
-	m, _ = m.Update(key("enter"))
-	if m.(Model).graphFocusEdges { // big models open showing one card's edges
-		m, _ = m.Update(key("a"))
-	}
-	return m.(Model).clock.Looping("pulse")
-}
-
-func TestPulseLoopSkippedAboveEdgeCap(t *testing.T) {
-	if pulseLoopAfterEntering(t, fanGraph(80)) {
-		t.Fatal("pulse loop must not run when the graph has too many edges to pulse")
-	}
-}
-
-func TestPulseLoopRunsBelowEdgeCap(t *testing.T) {
-	if !pulseLoopAfterEntering(t, fanGraph(5)) {
-		t.Fatal("pulse loop should run for a small graph")
+		t.Fatal("a frame must not start an edge loop")
 	}
 }

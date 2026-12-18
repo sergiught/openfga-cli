@@ -1012,8 +1012,8 @@ func TestQueryBodyRendersNonBadgeResultInCard(t *testing.T) {
 // TestGraphSpringScrollSettles drives the spring-scroll animation and verifies
 // the viewport reaches the requested offset and the clock settles.
 func TestGraphSpringScrollSettles(t *testing.T) {
-	// A tall real diagram (the pulse loop re-renders the graph on every frame,
-	// so content swapped in by hand would not survive).
+	// A tall real diagram (so content swapped in by hand would not survive
+	// a re-render, as on every card-rise frame).
 	m := loadedFocused(stressGraph(t))
 
 	enableMotion(t) // after navigating: the section fade's tick is not pumped here
@@ -1438,7 +1438,7 @@ func TestArrowsStayCursorMovementWhileEditing(t *testing.T) {
 // animated, so the change is only observable after pumping graph ticks
 // (see TestGraphSpringScrollSettles for the same pattern).
 func TestShiftArrowsPanModelGraph(t *testing.T) {
-	// A tall real diagram: the pulse loop re-renders the graph on every frame,
+	// A tall real diagram: the graph re-renders on every frame,
 	// so content swapped in by hand would not survive.
 	m := loadedFocused(stressGraph(t))
 

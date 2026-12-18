@@ -821,15 +821,6 @@ func TestCardsKeepThePageBackground(t *testing.T) {
 	}
 }
 
-func TestPulseHeadIsABoldDot(t *testing.T) {
-	g := ParseModel(githubModel())
-	still := ansi.Strip(g.RenderDiagramWith(DiagramOptions{}))
-	pulsed := ansi.Strip(g.RenderDiagramWith(DiagramOptions{Anim: &DiagramAnim{Pulse: 0.5, Pulses: true, Reveal: 1}}))
-	if strings.Count(pulsed, "●") <= strings.Count(still, "●") {
-		t.Error("an active pulse must draw a ● head on at least one edge")
-	}
-}
-
 func TestDiagramHeaderLegendIsOneLine(t *testing.T) {
 	g := ParseModel(githubModel())
 	h := ansi.Strip(g.diagramHeader(true, ""))

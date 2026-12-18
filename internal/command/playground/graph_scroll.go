@@ -29,24 +29,19 @@ func (m *Model) graphAnim() *fga.DiagramAnim {
 	if !motion.Enabled() || m.clock == nil || m.graphView != 0 {
 		return nil
 	}
-	rising := m.clock.Linear("cards") < 1
-	pulsing := m.clock.Looping("pulse") && m.graphCache.CanPulse()
-	if !rising && !pulsing {
+	if m.clock.Linear("cards") >= 1 {
 		return nil
 	}
-	a := &fga.DiagramAnim{Reveal: 1, Pulses: pulsing, Pulse: m.clock.Phase("pulse")}
-	if rising {
-		p := m.clock.Linear("cards")
-		a.Reveal = m.clock.Progress("cards")
-		a.CardReveal = func(k int) float64 { return motion.Stagger(p, k) }
+	p := m.clock.Linear("cards")
+	return &fga.DiagramAnim{
+		Reveal:     m.clock.Progress("cards"),
+		CardReveal: func(k int) float64 { return motion.Stagger(p, k) },
 	}
-	return a
 }
 
 // graphAnimating reports whether a clock frame must re-render the graph.
 func (m *Model) graphAnimating() bool {
-	return m.section == secModel && m.graphView == 0 && len(m.graph.Types) > 0 &&
-		((m.clock.Looping("pulse") && m.graphCache.CanPulse()) || m.clock.Linear("cards") < 1)
+	return m.section == secModel && m.graphView == 0 && len(m.graph.Types) > 0 && m.clock.Linear("cards") < 1
 }
 
 // renderGraph renders the model pane in the active view: the node-link
