@@ -2,7 +2,6 @@ package shell
 
 import (
 	"image/color"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/style/styletest"
-	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/logo"
 )
@@ -711,6 +709,44 @@ func TestTopBarProfilePillNeverTruncated(t *testing.T) {
 	}
 }
 
+func TestTopBarIsABreadcrumb(t *testing.T) {
+	t.Cleanup(func() { style.SetTheme("aurora") })
+	style.SetTheme("aurora")
+	bar := TopBar{
+		Profile: TopSeg{"P", "default"},
+		Store:   TopSeg{"S", "my-store"},
+		Model:   TopSeg{"M", "01ARZ3NDEK"},
+		Conn:    ConnOnline, ConnLabel: "connected",
+	}
+	s := New()
+	s.SetSize(120, 30)
+	s.SetTopBar(bar)
+	right := s.topBarRightFor(topFit{})
+	crumbs := right[:strings.Index(right, "\x1b[1;")] // up to the bold connection pill
+	if got := strings.Count(ansi.Strip(crumbs), "›"); got != 2 {
+		t.Errorf("want 2 separators between 3 segments, got %d: %q", got, ansi.Strip(right))
+	}
+	for _, sgr := range []string{"48;", "\x1b[7m"} {
+		if strings.Contains(crumbs, sgr) {
+			t.Errorf("breadcrumb must have no background (%q): %q", sgr, crumbs)
+		}
+	}
+	// A dropped segment takes its separator with it.
+	for _, f := range []topFit{{noStore: true}, {noProfile: true}, {noModel: true}} {
+		plain := ansi.Strip(s.topBarRightFor(f))
+		if strings.Count(plain, "›") != 1 || strings.HasPrefix(strings.TrimSpace(plain), "›") {
+			t.Errorf("fit %+v: stray separator: %q", f, plain)
+		}
+	}
+	for _, w := range []int{50, 100} {
+		s := New()
+		s.SetSize(w, 30)
+		s.SetTopBar(bar)
+		s.SetMain("Query", "body")
+		assertFrame(t, s, w, 30)
+	}
+}
+
 func lastLine(s string) string {
 	l := strings.Split(s, "\n")
 	return l[len(l)-1]
@@ -947,13 +983,13 @@ func TestModelPillUsesThePaletteOrange(t *testing.T) {
 		s := New()
 		s.SetSize(120, 24)
 		s.SetTopBar(TopBar{Model: TopSeg{"M", "01MA2P4SA6"}, Conn: ConnOnline, ConnLabel: "connected"})
-		return s.renderTopBar(), style.Chip("M 01MA2P4SA6", style.OnAccent, style.Orange)
+		return s.renderTopBar(), lipgloss.NewStyle().Foreground(style.Orange).Render("M 01MA2P4SA6")
 	}
 	var pills []string
 	for _, theme := range []string{"aurora", "dracula"} {
 		got, want := bar(theme)
 		if !strings.Contains(got, want) {
-			t.Errorf("%s: model pill must be a chip on style.Orange: %q", theme, got)
+			t.Errorf("%s: model must be coloured text on style.Orange: %q", theme, got)
 		}
 		pills = append(pills, want)
 	}
@@ -1363,11 +1399,11 @@ func TestTopBarShrinksWithoutCuttingAPill(t *testing.T) {
 				if tc.dot && !strings.Contains(plain, "(latest) ") {
 					t.Fatalf("%s w=%d: model pill lost its closing edge: %q", tc.name, w, plain)
 				}
-				if !tc.dot && !strings.HasSuffix(plain, "  ") {
+				if !tc.dot && !strings.HasSuffix(plain, "AV ") && !strings.HasSuffix(plain, "… ") {
 					t.Fatalf("%s w=%d: model pill lost its closing edge: %q", tc.name, w, plain)
 				}
 			}
-			if strings.Contains(plain, " P ") && !strings.Contains(plain, " P default ") {
+			if strings.Contains(plain, " P ") && !strings.Contains(plain, " P default") {
 				t.Fatalf("%s w=%d: profile pill cut: %q", tc.name, w, plain)
 			}
 			if tc.dot && w >= 120 && !strings.Contains(plain, "connected") {
@@ -1397,7 +1433,7 @@ func TestConnPillColoursPerState(t *testing.T) {
 		label string
 		bg    color.Color
 	}{
-		{ConnOnline, "connected", style.Green},
+		{ConnOnline, "connected", style.Connected},
 		{ConnOffline, "disconnected", style.Red},
 		{ConnLost, "connection lost", style.Red},
 	} {
@@ -1563,27 +1599,5 @@ func TestSidebarFooterFollowsTheLogoProgress(t *testing.T) {
 	s.SetLogoProgress(1)
 	if markRow(sidebarRows(s)) < 0 {
 		t.Error("progress 1 must draw the finished mark")
-	}
-}
-
-func TestConnectedPillIsNotTheProfilePillColour(t *testing.T) {
-	t.Cleanup(func() { style.SetTheme("aurora") })
-	for _, name := range theme.Names() {
-		if name == "mono" {
-			continue
-		}
-		style.SetTheme(name)
-		online := connPill(&TopBar{Conn: ConnOnline, ConnLabel: "connected"}, false)
-		profile := pill(TopSeg{Text: "p"}, style.Secondary)
-		bg := func(s string) string {
-			m := regexp.MustCompile(`48;2;\d+;\d+;\d+`).FindString(s)
-			if m == "" {
-				t.Fatalf("theme %s: no background in %q", name, s)
-			}
-			return m
-		}
-		if bg(online) == bg(profile) {
-			t.Errorf("theme %s: connected and profile pills share %s", name, bg(online))
-		}
 	}
 }

@@ -729,13 +729,14 @@ func connPill(t *TopBar, short bool) string {
 // right text of SetTop.
 func (s *Shell) SetTopBar(t TopBar) { s.topBar = &t }
 
-// pill is a dark-on-colour segment, or plain faint text under mono.
-func pill(seg TopSeg, bg color.Color) string {
+// crumb is a breadcrumb segment: "icon text" in the segment's colour, or plain
+// faint text under mono.
+func crumb(seg TopSeg, fg color.Color) string {
 	text := strings.TrimSpace(seg.Icon + " " + seg.Text)
 	if style.Active.Name == "mono" {
-		return style.Faint.Render(" " + text + " ")
+		return style.Faint.Render(text)
 	}
-	return style.Chip(text, style.OnAccent, bg)
+	return lipgloss.NewStyle().Foreground(fg).Render(text)
 }
 
 // topFit is one step of the top bar's shrink order: how far the right side has
@@ -747,7 +748,7 @@ type topFit struct {
 	noModel            bool
 }
 
-// topBarRightFor renders the pills for one shrink step.
+// topBarRightFor renders the breadcrumb and connection pill for one shrink step.
 func (s *Shell) topBarRightFor(f topFit) string {
 	t := s.topBar
 	cut := func(txt string, n int) string {
@@ -764,15 +765,15 @@ func (s *Shell) topBarRightFor(f topFit) string {
 	// store (the mappings workspace) shows only the pills it has.
 	var segs []string
 	if t.Profile.Text != "" && !f.noProfile {
-		segs = append(segs, pill(t.Profile, style.Secondary))
+		segs = append(segs, crumb(t.Profile, style.Secondary))
 	}
 	if store.Text != "" && !f.noStore {
-		segs = append(segs, pill(store, style.Violet))
+		segs = append(segs, crumb(store, style.Violet))
 	}
 	if t.Model.Text != "" && !f.noModel {
-		segs = append(segs, pill(TopSeg{t.Model.Icon, cut(t.Model.Text, f.modelMax) + t.Suffix}, style.Orange))
+		segs = append(segs, crumb(TopSeg{t.Model.Icon, cut(t.Model.Text, f.modelMax) + t.Suffix}, style.Orange))
 	}
-	right := strings.Join(segs, " ")
+	right := strings.Join(segs, style.Faint.Render(" › "))
 	if t.Conn != ConnNone {
 		if right != "" {
 			right += " "
