@@ -2,6 +2,7 @@ package field
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -382,16 +383,38 @@ func TestFormPositionCountsVisibleFields(t *testing.T) {
 	}
 }
 
+// sgrParamsBefore returns the SGR parameters of the escape sequences that
+// directly precede text in out (the style the text is drawn in).
+func sgrParamsBefore(t *testing.T, out, text string) []string {
+	t.Helper()
+	i := strings.Index(out, text)
+	if i < 0 {
+		t.Fatalf("%q not found in %q", text, out)
+	}
+	run := regexp.MustCompile(`(?:\x1b\[[0-9;]*m)+$`).FindString(out[:i])
+	var params []string
+	for _, seq := range regexp.MustCompile(`\x1b\[([0-9;]*)m`).FindAllStringSubmatch(run, -1) {
+		params = append(params, strings.Split(seq[1], ";")...)
+	}
+	return params
+}
+
+func hasParam(params []string, want string) bool {
+	for _, p := range params {
+		if p == want {
+			return true
+		}
+	}
+	return false
+}
+
 func TestPlaceholderIsItalicAndFaint(t *testing.T) {
 	f := NewForm(New("User", "e.g. user:anne"))
 	f.SetWidth(40)
-	f.Init()
-	out := f.View()
-	if !strings.Contains(ansi.Strip(out), "e.g. user:anne") {
-		t.Fatalf("placeholder missing: %q", out)
-	}
-	if !strings.Contains(out, "\x1b[3") && !strings.Contains(out, ";3m") && !strings.Contains(out, ";3;") {
-		t.Errorf("placeholder is not italic: %q", out)
+	out := f.View() // unfocused: the placeholder is one unbroken run
+	params := sgrParamsBefore(t, out, ".g. user:anne")
+	if !hasParam(params, "3") {
+		t.Errorf("placeholder is not italic (SGR params %v): %q", params, out)
 	}
 }
 
@@ -409,9 +432,12 @@ func TestPlaceholderDistinguishableInMono(t *testing.T) {
 	t.Cleanup(func() { style.Apply(theme.Default()) })
 	f := NewForm(New("User", "e.g. user:anne"))
 	f.SetWidth(40)
-	f.Init()
 	out := f.View()
-	if !strings.Contains(out, "\x1b[") || !strings.Contains(out, "3") {
-		t.Errorf("mono placeholder carries no italic/faint attribute: %q", out)
+	params := sgrParamsBefore(t, out, ".g. user:anne")
+	if !hasParam(params, "2") || !hasParam(params, "3") {
+		t.Errorf("mono placeholder must be faint (2) and italic (3), got SGR params %v: %q", params, out)
+	}
+	if hasParam(params, "38") {
+		t.Errorf("mono placeholder carries a foreground colour: %v", params)
 	}
 }

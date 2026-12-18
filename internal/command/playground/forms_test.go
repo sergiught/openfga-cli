@@ -86,3 +86,21 @@ func TestDialogDropsItsOwnKeyHint(t *testing.T) {
 		t.Errorf("dialog still carries its own key hint:\n%s", v)
 	}
 }
+
+func TestFiveValueDraftReopensInThreeFieldForm(t *testing.T) {
+	configtest.Isolate(t)
+	m := newTestModel().(Model)
+	m.section = secTuples
+	m.tupleDraft = []string{"user:anne", "owner", "document:budget", "cond", "{}"}
+	m.tupleDraftSection = secTuples
+	m.tupleMutating = true
+	nm, _ := m.Update(tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), err: apiErr()})
+	got := nm.(Model)
+	if got.formKind != formWriteTuple {
+		t.Fatalf("formKind = %v, want formWriteTuple", got.formKind)
+	}
+	vals := got.form.Values()
+	if len(vals) != 3 || vals[0] != "user:anne" || vals[1] != "owner" || vals[2] != "document:budget" {
+		t.Fatalf("reopened values = %q", vals)
+	}
+}
