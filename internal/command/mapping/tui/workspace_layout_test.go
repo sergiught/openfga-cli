@@ -47,7 +47,7 @@ func assertFrame(t *testing.T, label string, view string, width, height int, pan
 		}
 	}
 	if !strings.Contains(lines[len(lines)-1], "help") && !strings.Contains(lines[len(lines)-1], "close") &&
-		!strings.Contains(lines[len(lines)-1], "select") {
+		!strings.Contains(lines[len(lines)-1], "select") && !strings.Contains(lines[len(lines)-1], "esc") {
 		t.Errorf("%s: no key hints in the status bar:\n%s", label, plain(view))
 	}
 	for _, name := range panes {
@@ -199,12 +199,12 @@ func TestStatusKeysAreWholeAtMinimumWidth(t *testing.T) {
 	}
 }
 
-// assertKeysWhole checks every hint the footer shows is on screen, whole, and
-// that "? help" survived. The footer shows at most three keycaps (the first
-// two and the last), so the rest are only in the help overlay.
+// assertKeysWhole checks the footer's exit hint and "? help" are on screen,
+// whole. Actions drop whole from the right when the row is tight (the status
+// text and these two outrank them), so they are not required.
 func assertKeysWhole(t *testing.T, label string, h *wsHarness) {
 	t.Helper()
-	keys := shell.StatusHints(h.w.keys())
+	_, keys := shell.SplitKeys(h.w.keys())
 	line := lastLine(h.w.View())
 	for _, k := range keys {
 		if !strings.Contains(line, k) {
@@ -618,7 +618,7 @@ func TestApplyRowsCannotDriveTheTerminal(t *testing.T) {
 
 // The file and the model are pills on the top bar, row 0, even at the minimum
 // width with a long path and a long model label; neither is cut mid-word, and
-// the short minimum height drops the toolbar rather than the body.
+// the short minimum height drops the blank row rather than the body.
 func TestTopBarShowsTheFileAndModelPillsAtMinimumSize(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.w.path = "/home/someone/projects/a-very-long-directory-name/mappings/auth0-organizations.yaml"
@@ -639,9 +639,30 @@ func TestTopBarShowsTheFileAndModelPillsAtMinimumSize(t *testing.T) {
 		if !strings.Contains(bar, "…") && size[0] == 60 {
 			t.Errorf("%dx%d: the long model label must be cut with an ellipsis: %q", size[0], size[1], bar)
 		}
-		hasToolbar := strings.Contains(rows[2], "panes")
-		if want := size[1] >= 24; hasToolbar != want {
-			t.Errorf("%dx%d: toolbar shown = %v, want %v: %q", size[0], size[1], hasToolbar, want, rows[2])
+		// No second hint row: the actions live in the footer, and row 2 is
+		// the blank breathing row on a tall frame (the heading on a short one).
+		if strings.Contains(rows[2], "panes") {
+			t.Errorf("%dx%d: a hint row under the rule: %q", size[0], size[1], rows[2])
 		}
+		if blank := strings.TrimSpace(rows[2]) == ""; blank != (size[1] >= 24) {
+			t.Errorf("%dx%d: row 2 blank = %v, want %v: %q", size[0], size[1], blank, size[1] >= 24, rows[2])
+		}
+	}
+}
+
+// The workspace's own keys live in the footer now, not on a row under the rule.
+func TestWorkspaceFooterCarriesItsActions(t *testing.T) {
+	h := loadedWs(t, twoRules)
+	h.resize(120, 40)
+	h.press("1")
+	rows := strings.Split(plain(h.view()), "\n")
+	foot := rows[len(rows)-1]
+	for _, want := range []string{"a add", "1-4 panes", "tab next pane", "? help"} {
+		if !strings.Contains(foot, want) {
+			t.Errorf("footer %q lacks %q", foot, want)
+		}
+	}
+	if strings.TrimSpace(rows[2]) != "" {
+		t.Errorf("row 2 should be blank, got %q", rows[2])
 	}
 }

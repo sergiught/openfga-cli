@@ -1,5 +1,5 @@
 // Package shell renders the notebook frame: a top bar (badge and pills), a
-// full-width rule and a toolbar row, an unboxed sidebar of nav items beside
+// full-width rule, an unboxed sidebar of nav items beside
 // one dim divider and the main pane with its heading row, and a bottom status
 // bar, composited flat on a lipgloss canvas with no painted panel
 // backgrounds. The boxed exceptions are the centered modal dialog (over a dim
@@ -70,8 +70,8 @@ type Shell struct {
 
 	version string
 
-	topLeft, topRight, toolbar, mainMeta string
-	topBar                               *TopBar
+	topLeft, topRight, mainMeta string
+	topBar                      *TopBar
 
 	focus Focus
 
@@ -107,6 +107,30 @@ type Action struct{ Key, Label string }
 // SetActions sets the actions the footer shows after the mode chip. With none
 // set the footer shows Status.Keys as before.
 func (s *Shell) SetActions(a []Action) { s.actions = a }
+
+// SplitKeys separates status-style hints ("key label") into footer actions and
+// the right-hand tail: the first exit hint, then "? help". The tail keeps only
+// what actions don't already say.
+func SplitKeys(keys []string) (actions []Action, tail []string) {
+	exit, help := "", ""
+	for _, k := range keys {
+		switch {
+		case k == helpHint:
+			help = k
+		case exit == "" && isExitHint(k):
+			exit = k
+		default:
+			key, label, _ := strings.Cut(k, " ")
+			actions = append(actions, Action{Key: key, Label: label})
+		}
+	}
+	for _, t := range []string{exit, help} {
+		if t != "" {
+			tail = append(tail, t)
+		}
+	}
+	return actions, tail
+}
 
 type keySpan struct {
 	start, end int
@@ -173,25 +197,24 @@ func (s *Shell) InDialog(x, y int) bool {
 }
 
 // SetTop sets the pre-styled text beside the badge (left) and at the far right
-// (right) of the plain top bar, the toolbar row and the main heading's
-// right-aligned counter. SetTopBar's pills take precedence over right.
-func (s *Shell) SetTop(left, right, toolbar, mainMeta string) {
-	s.topLeft, s.topRight, s.toolbar, s.mainMeta = left, right, toolbar, mainMeta
+// (right) of the plain top bar and the main heading's right-aligned counter.
+// SetTopBar's pills take precedence over right.
+func (s *Shell) SetTop(left, right, mainMeta string) {
+	s.topLeft, s.topRight, s.mainMeta = left, right, mainMeta
 }
 
-// fullTopRows is the height of the top bar, its rule, the toolbar row and a blank row.
-const fullTopRows = 4
+// fullTopRows is the height of the top bar, its rule and a blank row.
+const fullTopRows = 3
 
-// shortHeight is the terminal height under which the toolbar and its blank
-// row are dropped so the body keeps room on a short terminal.
+// shortHeight is the terminal height under which the blank row is dropped so
+// the body keeps room on a short terminal.
 const shortHeight = 24
 
 // topRows is the number of rows above the body: the top bar and its rule,
-// plus the toolbar and a blank row unless the toolbar is empty or the
-// terminal is short.
+// plus a blank breathing row unless the terminal is short.
 func (s *Shell) topRows() int {
-	if s.toolbar == "" || s.height < shortHeight {
-		return fullTopRows - 2
+	if s.height < shortHeight {
+		return fullTopRows - 1
 	}
 	return fullTopRows
 }
@@ -867,26 +890,18 @@ func (s *Shell) renderTopBarPlain() string {
 	return ansi.Truncate(" "+left+strings.Repeat(" ", gap-1)+right+" ", s.width, "")
 }
 
-// renderRule is a full-width dim hairline between the top bar and the toolbar.
+// renderRule is a full-width dim hairline under the top bar.
 func (s *Shell) renderRule() string {
 	return lipgloss.NewStyle().Foreground(style.Subtle).Render(strings.Repeat("─", s.width))
 }
 
-// renderTop is the top bar, its rule and, when there is room, the toolbar.
+// renderTop is the top bar, its rule and, when there is room, a blank row.
 func (s *Shell) renderTop() string {
 	top := s.renderTopBar() + "\n" + s.renderRule()
 	if s.topRows() == fullTopRows {
-		top += "\n" + s.renderToolbar()
+		top += "\n" + strings.Repeat(" ", s.width)
 	}
 	return top
-}
-
-// renderToolbar is row 2: plain-text actions of the current section.
-func (s *Shell) renderToolbar() string {
-	row := ansi.Truncate(" "+s.toolbar, s.width, "…")
-	// Pad to the full width so every frame row is exactly s.width wide; the
-	// second line is the blank breathing row.
-	return row + strings.Repeat(" ", max(s.width-lipgloss.Width(row), 0)) + "\n" + strings.Repeat(" ", s.width)
 }
 
 func (s *Shell) renderMain(height int) string {

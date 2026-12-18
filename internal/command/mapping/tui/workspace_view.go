@@ -34,10 +34,13 @@ func (w *workspace) View() string {
 	}
 	w.sh.SetSidebar(w.nav())
 	w.sh.SetBrand(w.opts.Version)
-	w.sh.SetTop("", "", w.toolbarText(), "")
+	w.sh.SetTop("", "", "")
 	w.sh.SetTopBar(w.topBarPills())
 	w.sh.SetMain(w.mainTitle(), w.mainBody())
-	w.sh.SetStatus(w.status())
+	keys := w.keys()
+	_, tail := shell.SplitKeys(keys)
+	w.sh.SetActions(w.actions(keys))
+	w.sh.SetStatus(w.status(tail))
 	w.setDialog()
 	w.sh.SetToast(w.toasts.View())
 	w.sh.SetFocus(w.focus)
@@ -134,15 +137,19 @@ func (w *workspace) topBarPills() shell.TopBar {
 	}
 }
 
-// toolbarText is the workspace's own keys as the toolbar row: the ones that
-// work whichever pane is open.
-func (w *workspace) toolbarText() string {
-	groups := [][2]string{{"1-4", "panes"}, {"tab", "next pane"}, {"ctrl+s", "save"}, {"ctrl+t", "file/event"}, {"?", "help"}}
-	parts := make([]string, len(groups))
-	for i, g := range groups {
-		parts[i] = lipgloss.NewStyle().Foreground(style.Primary).Render(g[0]) + " " + lipgloss.NewStyle().Foreground(style.Muted).Render(g[1])
+// actions are the footer's actions: the open pane's own keys and, when no
+// overlay or field has the keys, the workspace's, which work in every pane.
+func (w *workspace) actions(keys []string) []shell.Action {
+	acts, _ := shell.SplitKeys(keys)
+	if w.help || w.overlay != nil || w.focus == shell.FocusSidebar || (!w.paneHidden() && w.loadErr == nil && w.stacks[w.active].Typing()) {
+		return acts
 	}
-	return strings.Join(parts, "   ")
+	for _, g := range []shell.Action{{Key: "1-4", Label: "panes"}, {Key: "tab", Label: "next pane"}, {Key: "ctrl+s", Label: "save"}, {Key: "ctrl+t", Label: "file/event"}} {
+		if !slices.ContainsFunc(acts, func(a shell.Action) bool { return a.Key == g.Key }) {
+			acts = append(acts, g)
+		}
+	}
+	return acts
 }
 
 // counter is the status line's right-hand count for the open pane.
@@ -194,8 +201,8 @@ func (w *workspace) testsBadge() string {
 	return fmt.Sprintf("%d/%d", passed, len(w.tests.Outcomes))
 }
 
-func (w *workspace) status() shell.Status {
-	st := shell.Status{Mode: strings.ToUpper(paneNames[w.active]), Position: w.counter(), Left: w.statusLeft(), Keys: w.keys()}
+func (w *workspace) status(keys []string) shell.Status {
+	st := shell.Status{Mode: strings.ToUpper(paneNames[w.active]), Position: w.counter(), Left: w.statusLeft(), Keys: keys}
 	if w.busy > 0 {
 		st.Spinner = w.spin.View()
 	}

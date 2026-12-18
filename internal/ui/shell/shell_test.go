@@ -411,7 +411,7 @@ func newSidebarShell(w int) *Shell {
 	s := New()
 	s.SetSize(w, 30)
 	s.SetBrand("v0.272.0")
-	s.SetTop("", "", "toolbar", "")
+	s.SetTop("", "", "")
 	nav := make([]NavItem, 8)
 	for i := range nav {
 		nav[i] = NavItem{Label: "Item", Icon: "•"}
@@ -838,7 +838,7 @@ func TestHeadingRowIsTheFirstSidebarItemRow(t *testing.T) {
 
 func TestMainHeadingRowCarriesMetaRightAligned(t *testing.T) {
 	s := newSidebarShell(110)
-	s.SetTop("", "", "", "4 types · 12 relations")
+	s.SetTop("", "", "4 types · 12 relations")
 	s.SetMain("Stores", "body")
 	main := s.renderMain(s.bodyHeight())
 	hdr := strings.Split(main, "\n")[0]
@@ -878,7 +878,7 @@ func TestNavRowSpansSidebarAndHoldsBadge(t *testing.T) {
 }
 
 // The top rule is constant: one dim line across the whole frame, and the first
-// nav item sits straight under the toolbar rows rather than under a sidebar rule.
+// nav item sits straight under the top rows rather than under a sidebar rule.
 func TestTopRuleIsConstantAndFullWidth(t *testing.T) {
 	s := newSidebarShell(110)
 	s.SetFocus(FocusSidebar)
@@ -1080,8 +1080,8 @@ func TestStatusHintsExitSurvivesNarrowWidthAndHitTestMatches(t *testing.T) {
 	}
 }
 
-// The top bar, its rule, the toolbar and a blank row sit above the sidebar, so
-// the first nav item is on screen row 4 and a click one row higher misses.
+// The top bar, its rule and a blank row sit above the sidebar, so
+// the first nav item is on screen row 3 and a click one row higher misses.
 // The sidebar is unboxed: clicks map to the item under them from column 1 to
 // the spacer before the divider, and the margin column selects nothing.
 func TestNavHitSpansTheUnboxedSidebar(t *testing.T) {
@@ -1127,7 +1127,7 @@ func TestTopBarNeverShowsTheVersion(t *testing.T) {
 		s := New()
 		s.SetSize(tc.w, 24)
 		s.SetBrand("v0.271.1")
-		s.SetTop("demo-store-name", "profile · model", "", "")
+		s.SetTop("demo-store-name", "profile · model", "")
 		bar := stripAnsi(s.renderTopBar())
 		if lipgloss.Width(bar) > tc.w {
 			t.Errorf("w=%d: top bar is %d wide: %q", tc.w, lipgloss.Width(bar), bar)
@@ -1188,37 +1188,35 @@ func TestMainBodyOriginMatchesWhereContentStarts(t *testing.T) {
 	}
 }
 
-// Without a toolbar, or on a short terminal, the toolbar row and the blank row
-// under it are dropped so the body keeps the rows and hit-testing follows.
-func TestShortTerminalAndEmptyToolbarDropTheToolbarRows(t *testing.T) {
-	for name, tc := range map[string]struct {
-		h       int
-		toolbar string
-	}{
-		"short":         {16, "toolbar"},
-		"empty toolbar": {30, ""},
-	} {
+// On a short terminal the blank row under the rule is dropped so the body
+// keeps the rows and hit-testing follows; a tall one keeps it and still has no
+// second hint row.
+func TestShortTerminalDropsTheBlankRow(t *testing.T) {
+	for name, tc := range map[string]struct{ h, top int }{"short": {16, 2}, "tall": {30, 3}} {
 		t.Run(name, func(t *testing.T) {
 			s := newSidebarShell(80)
 			s.SetSize(80, tc.h)
-			s.SetTop("", "", tc.toolbar, "")
+			s.SetTop("", "", "")
 			s.SetMain("Model", "BODYCELL")
 			lines := strings.Split(stripAnsi(s.View()), "\n")
 			if len(lines) != tc.h {
 				t.Fatalf("frame is %d rows, want %d", len(lines), tc.h)
 			}
-			if s.topRows() != 2 || s.navTop != 2 {
-				t.Fatalf("topRows=%d navTop=%d, want 2 and 2", s.topRows(), s.navTop)
+			if s.topRows() != tc.top || s.navTop != tc.top {
+				t.Fatalf("topRows=%d navTop=%d, want %d and %d", s.topRows(), s.navTop, tc.top, tc.top)
 			}
-			if !strings.Contains(lines[2], "Model") {
-				t.Errorf("the heading must sit right under the rule: %q", lines[2])
+			if tc.top == 3 && strings.TrimSpace(lines[2]) != "" {
+				t.Errorf("row 2 must be blank, got %q", lines[2])
+			}
+			if !strings.Contains(lines[tc.top], "Model") {
+				t.Errorf("the heading must sit right under the top rows: %q", lines[tc.top])
 			}
 			bx, by := s.MainBodyOrigin()
-			if by != 3 || !strings.HasPrefix(lines[by][len(string([]rune(lines[by])[:bx])):], "BODYCELL") {
+			if by != tc.top+1 || !strings.HasPrefix(lines[by][len(string([]rune(lines[by])[:bx])):], "BODYCELL") {
 				t.Errorf("origin (%d,%d) does not land on the body: %q", bx, by, lines[by])
 			}
-			if got := s.NavHit(2, 2); got != 0 {
-				t.Errorf("NavHit(2, 2) = %d, want 0", got)
+			if got := s.NavHit(2, tc.top); got != 0 {
+				t.Errorf("NavHit(2, %d) = %d, want 0", tc.top, got)
 			}
 			_, mh := s.MainSize()
 			if mh != s.bodyHeight()-1 {
@@ -1264,7 +1262,7 @@ func TestNoNavItemsMeansNoSidebarColumn(t *testing.T) {
 	for _, w := range []int{110, 60} {
 		s := New()
 		s.SetSize(w, 30)
-		s.SetTop("", "", "toolbar", "")
+		s.SetTop("", "", "")
 		s.SetMain("Pick a file", "BODYCELL")
 		lines := strings.Split(stripAnsi(s.View()), "\n")
 		if len(lines) != 30 {
@@ -1706,6 +1704,36 @@ func TestFooterActionsKeyHit(t *testing.T) {
 	}
 	if got := s.KeyHit(x-1, s.statusRow); got == "n new" {
 		t.Errorf("the gap before must not hit n new")
+	}
+}
+
+// A click on an action or on "? help" still lands while status text sits
+// before the actions (the spans shift by the text's width).
+func TestFooterKeyHitWithStatusText(t *testing.T) {
+	s := actionsShell(62, []Action{{"r", "run"}, {"n", "new"}})
+	s.SetStatus(Status{Mode: "CHECK", Position: "4 types", Left: "saving", Keys: []string{"esc back", "? help"}})
+	row := lastLine(stripAnsi(s.View()))
+	if !strings.Contains(row, "saving") || !strings.Contains(row, "n new") {
+		t.Fatalf("footer = %q, want status text and the action", row)
+	}
+	at := func(sub string) int { return lipgloss.Width(row[:strings.Index(row, sub)]) }
+	for _, tc := range []struct{ sub, want string }{{"n new", "n new"}, {"? help", "? help"}} {
+		x := at(tc.sub)
+		for _, dx := range []int{0, 2} {
+			if got := s.KeyHit(x+dx, s.statusRow); got != tc.want {
+				t.Errorf("KeyHit on %q (+%d) = %q, want %q", tc.sub, dx, got, tc.want)
+			}
+		}
+	}
+}
+
+func TestSplitKeysKeepsOnlyExitAndHelpInTheTail(t *testing.T) {
+	acts, tail := SplitKeys([]string{"↑↓ move", "a add", "esc back", "q quit", "? help"})
+	if len(acts) != 3 || acts[0] != (Action{"↑↓", "move"}) || acts[2] != (Action{"q", "quit"}) {
+		t.Errorf("actions = %v", acts)
+	}
+	if len(tail) != 2 || tail[0] != "esc back" || tail[1] != "? help" {
+		t.Errorf("tail = %v", tail)
 	}
 }
 

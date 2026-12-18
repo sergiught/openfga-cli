@@ -347,40 +347,94 @@ func TestEverySectionHasHeadingAndStatusCounters(t *testing.T) {
 	}
 }
 
-// The toolbar names the keys of the mode that has the keyboard, the same keys
+// The footer's actions name the keys of the mode that has the keyboard, the same keys
 // the status line lists: the form's while a query is being edited, the
 // optimizer's and the DSL editor's own rather than the Model graph's.
-func TestToolbarFollowsTheModeThatHasTheKeyboard(t *testing.T) {
+func TestFooterActionsFollowTheModeThatHasTheKeyboard(t *testing.T) {
 	m := newTestModel().(Model)
 	m.storeID = "s1"
 	m.section = secQuery
 	m.focus = shell.FocusPanel
-	if !strings.Contains(ansi.Strip(m.toolbarText()), "i edit") {
-		t.Fatalf("idle query toolbar = %q", ansi.Strip(m.toolbarText()))
+	if !strings.Contains(ansi.Strip(footerText(m)), "i edit") {
+		t.Fatalf("idle query footer = %q", ansi.Strip(footerText(m)))
 	}
 	m.editing = true
 	if m.focus != shell.FocusPanel {
 		t.Errorf("a focused query form means the panel has focus, got %v", m.focus)
 	}
-	tb := ansi.Strip(m.toolbarText())
+	tb := ansi.Strip(footerText(m))
 	for _, want := range []string{"field", "next/run", "ctrl+s run"} {
 		if !strings.Contains(tb, want) {
-			t.Errorf("editing toolbar %q lacks %q", tb, want)
+			t.Errorf("editing footer %q lacks %q", tb, want)
 		}
 	}
 	if strings.Contains(tb, "i edit") {
-		t.Errorf("editing toolbar still shows the idle keys: %q", tb)
+		t.Errorf("editing footer still shows the idle keys: %q", tb)
 	}
 	m.editing = false
 	m.section = secModel
 	m.opt.view = optReview
-	if tb := ansi.Strip(m.toolbarText()); !strings.Contains(tb, "accept") || strings.Contains(tb, "weighted") {
-		t.Errorf("optimizer toolbar = %q", tb)
+	if tb := ansi.Strip(footerText(m)); !strings.Contains(tb, "accept") || strings.Contains(tb, "weighted") {
+		t.Errorf("optimizer footer = %q", tb)
 	}
 	m.opt.view = optNone
 	m.editorOpen = true
-	if tb := ansi.Strip(m.toolbarText()); !strings.Contains(tb, "apply") || strings.Contains(tb, "weighted") {
-		t.Errorf("DSL editor toolbar = %q", tb)
+	if tb := ansi.Strip(footerText(m)); !strings.Contains(tb, "apply") || strings.Contains(tb, "weighted") {
+		t.Errorf("DSL editor footer = %q", tb)
+	}
+}
+
+// Clicking a footer action fires its key: "a add" on Tuples opens the tuple form.
+func TestClickingAFooterActionFiresItsKey(t *testing.T) {
+	m := newTestModel().(Model)
+	m.storeID = "s1"
+	m.section = secTuples
+	m.focus = shell.FocusPanel
+	m.width, m.height = 140, 40
+	m.resize()
+	frame := strings.Split(ansi.Strip(m.viewString()), "\n")
+	row := len(frame) - 1
+	col := lipgloss.Width(frame[row][:strings.Index(frame[row], "a add")])
+	if m.formKind != formNone {
+		t.Fatal("a form is already open")
+	}
+	next, _ := m.Update(tea.MouseClickMsg{X: col + 1, Y: row, Button: tea.MouseLeft})
+	if got := next.(Model).formKind; got == formNone {
+		t.Errorf("clicking \"a add\" in the footer opened no form")
+	}
+}
+
+func footerText(m Model) string {
+	acts, _ := m.footerActions()
+	parts := make([]string, len(acts))
+	for i, a := range acts {
+		parts[i] = a.Key + " " + a.Label
+	}
+	return strings.Join(parts, "  ")
+}
+
+// There is one hint bar: the footer carries the section's actions and the
+// exit/help tail, and no frame has a second hint row under the top rule.
+func TestFooterCarriesTheSectionActionsAndNoToolbarRow(t *testing.T) {
+	m := newTestModel().(Model)
+	m.storeID = "s1"
+	m.section = secTuples
+	m.focus = shell.FocusPanel
+	m.width, m.height = 140, 40
+	frame := strings.Split(ansi.Strip(m.viewString()), "\n")
+	foot := frame[len(frame)-1]
+	for _, want := range []string{"a add", "d delete", "r reload", "esc back", "? help"} {
+		if !strings.Contains(foot, want) {
+			t.Errorf("footer %q lacks %q", foot, want)
+		}
+	}
+	for y := 0; y < 3; y++ {
+		if strings.Contains(frame[y], "a add") {
+			t.Errorf("row %d still carries a hint row: %q", y, frame[y])
+		}
+	}
+	if strings.TrimSpace(frame[2]) != "" {
+		t.Errorf("row 2 must be the blank breathing row: %q", frame[2])
 	}
 }
 

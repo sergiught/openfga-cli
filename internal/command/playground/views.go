@@ -49,7 +49,8 @@ func (m Model) viewString() string {
 	m.sh.SetBrand(m.version)
 	m.sh.SetMain(m.mainTitle(), m.sectionBody())
 	// Always advertise the help overlay so every binding is discoverable.
-	st := shell.Status{Left: m.mutationStatus, Keys: append(m.statusKeys(), "? help")}
+	acts, tail := m.footerActions()
+	st := shell.Status{Left: m.mutationStatus, Keys: tail}
 	st.Mode = strings.ToUpper(sectionNames[m.section])
 	if m.section == secQuery {
 		st.Mode = strings.ToUpper(queryModes[m.qmode])
@@ -58,7 +59,8 @@ func (m Model) viewString() string {
 	if m.loading {
 		st.Spinner = m.spinner.View()
 	}
-	m.sh.SetTop("", "", m.toolbarText(), style.Faint.Render(m.sectionStatus()))
+	m.sh.SetTop("", "", style.Faint.Render(m.sectionStatus()))
+	m.sh.SetActions(acts)
 	m.sh.SetTopBar(m.topBarPills())
 	m.sh.SetStatus(st)
 
@@ -1346,44 +1348,47 @@ func (m Model) topBarPills() shell.TopBar {
 	return t
 }
 
-// toolbarText lists the current section's main actions as plain text.
-func (m Model) toolbarText() string {
-	var groups [][2]string
-	// A mode that has taken the keyboard lists its own keys, the ones the status
-	// line shows, instead of the section's.
-	if m.modeOwnsKeyboard() {
-		for _, k := range m.statusKeys() {
-			key, label, _ := strings.Cut(k, " ")
-			groups = append(groups, [2]string{key, label})
-		}
-		return toolbarGroups(groups)
+// footerActions is the footer's action list and its right-hand tail (the exit
+// hint and "? help"). A mode that has taken the keyboard lists its own keys, the
+// status keys; otherwise the actions are the current section's main ones.
+func (m Model) footerActions() ([]shell.Action, []string) {
+	keys := append(m.statusKeys(), "? help")
+	acts, tail := shell.SplitKeys(keys)
+	if m.modeOwnsKeyboard() || m.formKind != formNone || m.formErr != "" ||
+		(m.section == secTestResults && (m.wb.newPromptOpen || m.wb.running)) {
+		return acts, tail
 	}
+	var groups [][2]string
 	switch m.section {
 	case secProfiles:
-		groups = [][2]string{{"↵", "switch"}, {"a", "+ add"}, {"e", "edit"}, {"d", "✕ delete"}, {"/", "filter"}}
+		groups = [][2]string{{"↵", "switch"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"/", "filter"}}
 	case secStores:
-		groups = [][2]string{{"↵", "open"}, {"a", "+ new"}, {"d", "✕ delete"}, {"/", "filter"}, {"r", "↻ reload"}}
+		groups = [][2]string{{"↵", "open"}, {"a", "new"}, {"d", "delete"}, {"/", "filter"}, {"r", "reload"}}
 	case secModel:
-		groups = [][2]string{{"↵", "◎ expand"}, {"a", "lines"}, {"v", "⇄ weighted"}, {"e", "edit DSL"}, {"o", "optimize"}, {"m", "switch model"}, {"r", "↻ reload"}}
+		groups = [][2]string{{"↵", "expand"}, {"a", "lines"}, {"v", "weighted"}, {"e", "edit DSL"}, {"o", "optimize"}, {"m", "switch model"}, {"r", "reload"}}
 	case secTuples:
-		groups = [][2]string{{"a", "+ add"}, {"d", "✕ delete"}, {"/", "find"}, {"f", "filter"}, {"v", "compact"}, {"r", "↻ reload"}}
+		groups = [][2]string{{"a", "add"}, {"d", "delete"}, {"/", "find"}, {"f", "filter"}, {"v", "compact"}, {"r", "reload"}}
 	case secChanges:
-		groups = [][2]string{{"/", "filter"}, {"v", "compact"}, {"r", "↻ reload"}}
+		groups = [][2]string{{"/", "filter"}, {"v", "compact"}, {"r", "reload"}}
 	case secQuery:
-		groups = [][2]string{{"i", "edit"}, {"tab", "mode"}, {"r", "▶ resolve"}, {"h", "recent"}}
+		groups = [][2]string{{"i", "edit"}, {"tab", "mode"}, {"r", "resolve"}, {"h", "recent"}}
 	case secAssertions:
-		groups = [][2]string{{"↵", "▶ run"}, {"t", "▶▶ run all"}, {"a", "+ add"}, {"e", "edit"}, {"d", "✕ delete"}}
+		groups = [][2]string{{"↵", "run"}, {"t", "run all"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}}
 	case secAPILogs:
-		groups = [][2]string{{"tab", "section"}, {"c", "compact"}, {"x", "✕ clear"}}
+		groups = [][2]string{{"tab", "section"}, {"c", "compact"}, {"x", "clear"}}
 	case secTestResults:
-		groups = [][2]string{{"r", "▶ run"}, {"R", "▶▶ run file"}, {"n", "+ new"}, {"e", "edit"}, {"c", "coverage"}}
+		groups = [][2]string{{"r", "run"}, {"R", "run file"}, {"n", "new"}, {"e", "edit"}, {"c", "coverage"}}
 	}
-	return toolbarGroups(groups)
+	acts = make([]shell.Action, len(groups))
+	for i, g := range groups {
+		acts[i] = shell.Action{Key: g[0], Label: g[1]}
+	}
+	return acts, tail
 }
 
 // modeOwnsKeyboard is whether a sub-mode of the section (the DSL editor, the
 // optimizer, the query form, the resolution tree, a picker) is capturing keys,
-// so the toolbar must name its keys and not the section's.
+// so the footer must name its keys and not the section's.
 func (m Model) modeOwnsKeyboard() bool {
 	switch m.section {
 	case secModel:
@@ -1392,16 +1397,6 @@ func (m Model) modeOwnsKeyboard() bool {
 		return m.editing || m.showRes || m.historyPicking
 	}
 	return false
-}
-
-// toolbarGroups renders key/label pairs as the toolbar row: a cyan key, a muted
-// label.
-func toolbarGroups(groups [][2]string) string {
-	parts := make([]string, len(groups))
-	for i, g := range groups {
-		parts[i] = lipgloss.NewStyle().Foreground(style.Primary).Render(g[0]) + " " + lipgloss.NewStyle().Foreground(style.Muted).Render(g[1])
-	}
-	return strings.Join(parts, "   ")
 }
 
 // positionText is the status line's right-aligned cursor position.
