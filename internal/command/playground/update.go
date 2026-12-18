@@ -918,7 +918,7 @@ func (m Model) sectionList() (*list.List, int) {
 }
 
 // footerKeyToken extracts the single actionable key from a footer hint like
-// "n new" or "↵ run", or "" when the hint isn't a single clickable key
+// "a add" or "↵ run", or "" when the hint isn't a single clickable key
 // (e.g. "↑↓ move", "hjkl pan").
 func footerKeyToken(hint string) string {
 	fields := strings.Fields(hint)
@@ -1277,7 +1277,7 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 		return m2, tea.Batch(cmd, cmd2)
 	}
 	// Any other key the footer advertises for this section (r reload, v compact,
-	// / find, ...) acts on the panel: descend and replay it. Keys with a sidebar
+	// / filter, ...) acts on the panel: descend and replay it. Keys with a sidebar
 	// meaning were claimed above and keep it.
 	if r := []rune(key); len(r) == 1 && m.advertisesKey(key) {
 		return m.enterPanelAndReplay(key)

@@ -571,8 +571,8 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 	// from the server. Name them apart here so they don't read as one key. This
 	// hint shares the same ~21-column budget as the one above — anything longer
 	// wraps, and the overflow drops the status bar entirely.
-	m.tuplesList.SetFilterHint("/ find · f filter")
-	m.tuplesList.SetFilterPrompt("find: ")
+	m.tuplesList.SetFilterHint("/ filter · f server filter")
+	m.tuplesList.SetFilterPrompt("filter: ")
 
 	m.renewReqCtx()
 	m.qmode = 0
@@ -1219,7 +1219,7 @@ func (m *Model) populateTuples() {
 			case !m.tupleContains(id) && m.tupleFilters.applied.Active():
 				m.status = "written — the active filter hides it (press f)"
 			case m.tupleContains(id):
-				m.status = "written — the / find hides it"
+				m.status = "written — the / filter hides it"
 			case m.tuplesCapped:
 				m.status = "written — beyond the " + itoa(tuplesDisplayCap) + " rows shown (press f to narrow)"
 			}

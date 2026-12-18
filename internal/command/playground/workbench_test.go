@@ -1417,7 +1417,7 @@ func TestTestResultsHelpAndFooterAdvertiseKeys(t *testing.T) {
 	}
 	m.focus = shell.FocusPanel
 	footer := strings.Join(m.statusKeys(), " ")
-	for _, want := range []string{"r run", "R run file", "e edit", "n new", "d delete", "c coverage", "esc"} {
+	for _, want := range []string{"r run", "R run file", "e edit", "a new", "d delete", "c coverage", "esc"} {
 		if !strings.Contains(footer, want) {
 			t.Fatalf("footer should advertise %q: %s", want, footer)
 		}

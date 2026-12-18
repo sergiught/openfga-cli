@@ -28,10 +28,10 @@ func queryModelWithHistory() tea.Model {
 func TestHistoryPickerOpensOnH(t *testing.T) {
 	m := queryModelWithHistory()
 
-	m, _ = m.Update(key("h"))
+	m, _ = m.Update(key("H"))
 	mm := m.(Model)
 	if !mm.historyPicking {
-		t.Fatal("h should open the history picker")
+		t.Fatal("H should open the history picker")
 	}
 	title, body := mm.dialogContent()
 	if title != "Recent queries" {
@@ -48,7 +48,7 @@ func TestHistoryPickerEmptyDoesNotOpen(t *testing.T) {
 	mm.focus = shell.FocusPanel
 	var m tea.Model = mm
 
-	m, cmd := m.Update(key("h"))
+	m, cmd := m.Update(key("H"))
 	if m.(Model).historyPicking {
 		t.Fatal("an empty history must not open an empty modal")
 	}
@@ -63,7 +63,7 @@ func TestHistoryPickerEmptyDoesNotOpen(t *testing.T) {
 func TestHistoryPickerEscCloses(t *testing.T) {
 	m := queryModelWithHistory()
 
-	m, _ = m.Update(key("h"))
+	m, _ = m.Update(key("H"))
 	m, _ = m.Update(key("esc"))
 	mm := m.(Model)
 	if mm.historyPicking {
@@ -77,7 +77,7 @@ func TestHistoryPickerEscCloses(t *testing.T) {
 func TestHistoryPickerEnterReruns(t *testing.T) {
 	m := queryModelWithHistory()
 
-	m, _ = m.Update(key("h"))
+	m, _ = m.Update(key("H"))
 	mm := m.(Model)
 	// Move off the default cursor (index 0) so this test can't pass against a
 	// bug that hardcodes rerunHistory(0) regardless of what's selected.
@@ -112,7 +112,7 @@ func TestHistoryPickerEnterReruns(t *testing.T) {
 func TestHistoryPickerFilterNarrows(t *testing.T) {
 	m := queryModelWithHistory()
 
-	m, _ = m.Update(key("h"))
+	m, _ = m.Update(key("H"))
 	mm := m.(Model)
 	if got := len(mm.historyList.Model.VisibleItems()); got != 3 {
 		t.Fatalf("precondition: expected 3 visible rows before filtering, got %d", got)
@@ -141,11 +141,11 @@ func TestHistoryPickerFilterNarrows(t *testing.T) {
 func TestHistoryPickerFooterAndBreadcrumb(t *testing.T) {
 	m := queryModelWithHistory()
 
-	m, _ = m.Update(key("h"))
+	m, _ = m.Update(key("H"))
 	mm := m.(Model)
 
 	keys := strings.Join(mm.statusKeys(), " ")
-	for _, inert := range []string{"i/↵ edit", "tab mode", "h rerun", "r resolve"} {
+	for _, inert := range []string{"i/↵ edit", "tab mode", "w why", "H recent"} {
 		if strings.Contains(keys, inert) {
 			t.Fatalf("footer advertises %q, which does nothing inside the picker: %q", inert, keys)
 		}
@@ -170,7 +170,7 @@ func TestHistoryPickerFooterAndBreadcrumb(t *testing.T) {
 func TestHistoryPickerRerunsTheRowShown(t *testing.T) {
 	m := queryModelWithHistory()
 
-	m, _ = m.Update(key("h"))
+	m, _ = m.Update(key("H"))
 	mm := m.(Model)
 	mm.historyList.SelectIndex(1) // the user:bob row, as displayed
 
@@ -206,7 +206,7 @@ func TestHistoryPickerRerunsTheRowShown(t *testing.T) {
 func TestHistoryPickerReopensUnfiltered(t *testing.T) {
 	tm := queryModelWithHistory()
 
-	tm = pump(t, tm, key("h"))
+	tm = pump(t, tm, key("H"))
 	tm = pump(t, tm, key("/"))
 	for _, r := range "bob" {
 		tm = pump(t, tm, key(string(r)))
@@ -218,7 +218,7 @@ func TestHistoryPickerReopensUnfiltered(t *testing.T) {
 	if tm.(Model).historyPicking {
 		t.Fatal("precondition: esc should have closed the picker")
 	}
-	tm = pump(t, tm, key("h"))
+	tm = pump(t, tm, key("H"))
 
 	mm := tm.(Model)
 	if got := len(mm.historyList.Model.VisibleItems()); got != 3 {

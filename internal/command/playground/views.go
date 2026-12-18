@@ -102,7 +102,6 @@ func (m Model) dialogOpen() bool {
 	return body != ""
 }
 
-// feedListMotion hands the lists the clock's selection-trail progress.
 // feedListFocus dims the section lists' selection while the sidebar owns focus.
 // It runs before the body renders. (The model and history pickers are overlays
 // that always hold focus, so they are not fed.)
@@ -114,6 +113,7 @@ func (m Model) feedListFocus() {
 	}
 }
 
+// feedListMotion hands the lists the clock's selection-trail progress.
 func (m Model) feedListMotion() {
 	for _, l := range []*list.List{m.profilesList, m.storesList, m.tuplesList, m.changesList, m.assertionsList} {
 		if l == nil {
@@ -130,13 +130,13 @@ func (m Model) feedListMotion() {
 func (m Model) helpBody() string {
 	global := [][2]string{
 		{"↑↓ / j k", "move between sections (from the sidebar)"},
-		{"↵ / esc", "enter the panel / return to the sections"},
+		{"↵ l →", "enter the panel (esc returns to the sections)"},
 		{"1–9", "jump to a section"},
 		{"ctrl+k", "command palette"},
 		{"ctrl+l", "redraw the screen"},
 		{"ctrl+g", "cycle glyphs (nerdfont / unicode / off)"},
 		{"?", "toggle this help"},
-		{"q", "quit (from the tab bar)"},
+		{"q", "quit (from the sections)"},
 		{"ctrl+c", "quit"},
 	}
 	var section [][2]string
@@ -150,21 +150,22 @@ func (m Model) helpBody() string {
 	case secTuples:
 		section = [][2]string{
 			{"↑↓", "move"},
-			{"/", "find in the loaded rows"},
-			{"f", "filter on the server"},
+			{"/", "filter the loaded rows"},
+			{"f", "server filter"},
 			{"a", "add"}, {"d", "delete"}, {"r", "reload"}, {"v", "compact view"},
 		}
 	case secChanges:
 		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"r", "reload"}, {"v", "compact view"}}
 	case secQuery:
-		section = [][2]string{{"i / ↵", "edit query"}, {"tab", "cycle mode"}, {"h", "rerun recent"}, {"r", "resolve"}}
+		section = [][2]string{{"i / ↵", "edit query"}, {"tab / shift+tab", "cycle mode"}, {"m", "browse modes"}, {"w", "why: show the check resolution"}, {"H", "recent queries"}}
 	case secAssertions:
-		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "run + resolve"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"t", "run all"}, {"v", "compact view"}}
+		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "run & explain"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"t", "run all"}, {"v", "compact view"}}
 	case secAPILogs:
 		section = [][2]string{
-			{"↑↓", "select request"},
+			{"↑↓ / j k", "select request"},
 			{"tab / shift+tab", "cycle detail section"},
-			{"j / k", "scroll section down / up"},
+			{"J / K", "scroll section down / up"},
+			{"ctrl+d / ctrl+u", "half-page the section"},
 			{"pgup/pgdn b/f/space", "page the section"},
 			{"←→", "scroll the URL"},
 			{"c", "readable / compact bodies"},
@@ -172,7 +173,7 @@ func (m Model) helpBody() string {
 			{"wheel", "scroll list or body"},
 		}
 	case secTestResults:
-		section = [][2]string{{"↑↓ j/k", "move"}, {"↵/space", "expand file / show test explanation"}, {"n", "new test file"}, {"e", "edit test file"}, {"d", "delete test file"}, {"r", "run suite"}, {"R", "run selected file"}, {"c", "toggle coverage"}, {"v", "toggle explanation"}, {"esc", "back to sidebar"}}
+		section = [][2]string{{"↑↓ j/k", "move"}, {"↵/space", "expand file / show test explanation"}, {"a / n", "new test file"}, {"e", "edit test file"}, {"d", "delete test file"}, {"r", "run suite"}, {"R", "run selected file"}, {"c", "toggle coverage"}, {"v", "toggle explanation"}, {"esc", "back to sidebar"}}
 	}
 	render := func(rows [][2]string) string {
 		width := 0
@@ -1121,9 +1122,9 @@ func (m Model) statusKeys() []string {
 	case m.section == secQuery && m.editing:
 		// Enter advances between fields and only runs on the last one; ctrl+s
 		// runs from anywhere. Spell both out so the hint matches reality.
-		return []string{"↑↓ field", "tab mode", "↵ next/run", "ctrl+s run", "ctrl+r resolve", "esc done"}
+		return []string{"↑↓ field", "tab mode", "↵ next/run", "ctrl+s run", "ctrl+r why", "esc done"}
 	case m.section == secQuery && m.showRes:
-		return []string{"↑↓←→ scroll", "p ACL path", "r close", "esc back"}
+		return []string{"↑↓←→ scroll", "p ACL path", "w close", "esc back"}
 	}
 	// Sidebar (tab selection) focus: browse tabs, enter to descend.
 	if m.focus == shell.FocusSidebar {
@@ -1154,17 +1155,17 @@ func (m Model) statusKeys() []string {
 		if m.width < 120 {
 			// The count on the other side of the footer is worth more than the
 			// compact-view hint, which the ? overlay also carries.
-			return []string{"↑↓ move", "/ find", "f filter", "a add", "d del", "r reload", "esc back"}
+			return []string{"↑↓ move", "/ filter", "f server filter", "a add", "d del", "r reload", "esc back"}
 		}
-		return []string{"↑↓ move", "/ find", "f filter", "a add", "d delete", "r reload", m.compactHint(), "esc back"}
+		return []string{"↑↓ move", "/ filter", "f server filter", "a add", "d delete", "r reload", m.compactHint(), "esc back"}
 	case secChanges:
 		return []string{"↑↓ move", "/ filter", "r reload", m.compactHint(), "esc back"}
 	case secQuery:
-		return []string{"i/↵ edit", "tab mode", "h rerun", "r resolve", "esc back"}
+		return []string{"i/↵ edit", "tab mode", "w why", "H recent", "esc back"}
 	case secAssertions:
-		return []string{"↑↓ move", "↵ run", "a add", "e edit", "d delete", "t run all", m.compactHint(), "esc back"}
+		return []string{"↑↓ move", "↵ run & explain", "a add", "e edit", "d delete", "t run all", m.compactHint(), "esc back"}
 	case secAPILogs:
-		return []string{"↑↓ list", "tab section", "j down/k up", "←→ url", "c fmt", "x clear", "esc back"}
+		return []string{"↑↓/jk list", "J/K scroll", "tab detail", "←→ url", "c fmt", "x clear", "esc back"}
 	case secTestResults:
 		return m.testResultsFooterKeys()
 	}
@@ -1194,11 +1195,11 @@ func (m Model) compactHint() string {
 func (m Model) testResultsFooterKeys() []string {
 	switch {
 	case m.width >= 120:
-		return []string{"↑↓ select", "↵ expand", "n new", "e edit", "d delete", "r run", "R run file", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc back"}
+		return []string{"↑↓ select", "↵ expand", "a new", "e edit", "d delete", "r run", "R run file", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc back"}
 	case m.width >= 100:
-		return []string{"↑↓ select", "↵ open", "n new", "e edit", "d del", "r run", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc back"}
+		return []string{"↑↓ select", "↵ open", "a new", "e edit", "d del", "r run", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc back"}
 	case m.width >= 80:
-		return []string{"↑↓ select", "n new", "r run", m.wbCoverageFooterHint(), "esc back"}
+		return []string{"↑↓ select", "a new", "r run", m.wbCoverageFooterHint(), "esc back"}
 	default:
 		return []string{"↑↓ select", "esc back"}
 	}
@@ -1294,7 +1295,7 @@ func tupleHint(storeID string, filtered bool) string {
 	if filtered {
 		// Shorter than it wants to be: at 80 columns the longer phrasing clipped
 		// exactly the half that says what to do about it.
-		return "No matches — press f to edit or clear the filter"
+		return "No matches — press f to edit or clear the server filter"
 	}
 	return "No tuples yet — press a to add one"
 }
@@ -1322,13 +1323,13 @@ func (m Model) changeEmptyBody() string {
 	return m.emptyState(icons.I().Change, "No changes yet", "Changes appear as tuples are written")
 }
 
-// findHidesAllHint explains an empty pane that holds rows: the "/" find is
+// findHidesAllHint explains an empty pane that holds rows: the "/" filter is
 // hiding them. The list names the applied term in its own title bar, but this
 // branch replaces the list entirely, so the pane would otherwise be blank.
 func findHidesAllHint(rows int) string {
 	// Lead with the remedy: at 80 columns the other order clipped exactly the
 	// half that says what to do, which is what shortened the sibling hint above.
-	return "Press / then esc to clear the find hiding " + plural(rows, "row")
+	return "Press / then esc to clear the filter hiding " + plural(rows, "row")
 }
 
 func changeHint(storeID string) string {
@@ -1386,17 +1387,17 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	case secModel:
 		groups = [][2]string{{"↵", "expand"}, {"a", "lines"}, {"v", "weighted"}, {"e", "edit DSL"}, {"o", "optimize"}, {"m", "switch model"}, {"r", "reload"}}
 	case secTuples:
-		groups = [][2]string{{"a", "add"}, {"d", "delete"}, {"/", "find"}, {"f", "filter"}, {"v", "compact"}, {"r", "reload"}}
+		groups = [][2]string{{"a", "add"}, {"d", "delete"}, {"/", "filter"}, {"f", "server filter"}, {"v", "compact"}, {"r", "reload"}}
 	case secChanges:
 		groups = [][2]string{{"/", "filter"}, {"v", "compact"}, {"r", "reload"}}
 	case secQuery:
-		groups = [][2]string{{"i", "edit"}, {"tab", "mode"}, {"r", "resolve"}, {"h", "recent"}}
+		groups = [][2]string{{"i", "edit"}, {"tab", "mode"}, {"w", "why"}, {"H", "recent"}}
 	case secAssertions:
-		groups = [][2]string{{"↵", "run"}, {"t", "run all"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}}
+		groups = [][2]string{{"↵", "run & explain"}, {"t", "run all"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}}
 	case secAPILogs:
-		groups = [][2]string{{"tab", "section"}, {"c", "compact"}, {"x", "clear"}}
+		groups = [][2]string{{"tab", "detail"}, {"J/K", "scroll"}, {"c", "compact"}, {"x", "clear"}}
 	case secTestResults:
-		groups = [][2]string{{"r", "run"}, {"R", "run file"}, {"n", "new"}, {"e", "edit"}, {"c", "coverage"}}
+		groups = [][2]string{{"r", "run"}, {"R", "run file"}, {"a", "new"}, {"e", "edit"}, {"c", "coverage"}}
 	}
 	acts = make([]shell.Action, len(groups))
 	for i, g := range groups {

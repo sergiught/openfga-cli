@@ -326,12 +326,12 @@ func TestAPILogJKScrollDetail(t *testing.T) {
 	if m.apiLogVP.TotalLineCount() <= m.apiLogVP.Height() {
 		t.Skip("content fits; nothing to scroll")
 	}
-	m = pressAPILog(m, "j") // scroll down
+	m = pressAPILog(m, "J") // scroll down
 	off := m.apiLogVP.YOffset()
 	if off == 0 {
 		t.Fatal("j should scroll the detail down")
 	}
-	m = pressAPILog(m, "k") // scroll up
+	m = pressAPILog(m, "K") // scroll up
 	if m.apiLogVP.YOffset() >= off {
 		t.Fatal("k should scroll the detail up")
 	}
@@ -347,7 +347,7 @@ func TestAPILogHelpAndFooterAdvertiseKeys(t *testing.T) {
 	}
 	m.focus = shell.FocusPanel
 	footer := strings.Join(m.statusKeys(), " ")
-	for _, want := range []string{"tab section", "j down/k up", "x clear"} {
+	for _, want := range []string{"tab detail", "J/K scroll", "x clear"} {
 		if !strings.Contains(footer, want) {
 			t.Fatalf("footer should advertise %q: %s", want, footer)
 		}

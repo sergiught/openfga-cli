@@ -484,7 +484,7 @@ func TestWriteHiddenByTheFindBlamesTheFind(t *testing.T) {
 	mm.pendingTupleSelect = fga.FormatTuple(openfga.TupleKey{
 		User: "user:zed", Relation: "viewer", Object: "document:roadmap"})
 	mm.populateTuples()
-	if !strings.Contains(mm.status, "/ find hides it") {
+	if !strings.Contains(mm.status, "/ filter hides it") {
 		t.Fatalf("a row the server returned but the find hides is not the filter's doing, got %q", mm.status)
 	}
 }
@@ -553,14 +553,14 @@ func TestHelpAdvertisesTupleFilterKey(t *testing.T) {
 	m := newTestModel().(Model)
 	m.section = secTuples
 	body := m.helpBody()
-	for _, want := range []string{"f", "filter on the server", "loaded rows"} {
+	for _, want := range []string{"f", "server filter", "loaded rows"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("Tuples help should mention %q, got:\n%s", want, body)
 		}
 	}
-	// "/" must not be described as a filter here, or the two read as one key.
-	if strings.Contains(body, "/ filter") {
-		t.Fatalf("/ should be described as a find, not a filter, got:\n%s", body)
+	// Both keys are filters; "server" is what tells them apart.
+	if strings.Contains(body, "find") {
+		t.Fatalf("/ is a filter everywhere now, got:\n%s", body)
 	}
 }
 
@@ -598,14 +598,14 @@ func TestTuplesFooterTiersOnWidth(t *testing.T) {
 func TestFooterAdvertisesTupleFilterKey(t *testing.T) {
 	m := tuplesPanelModel()
 	keys := strings.Join(m.statusKeys(), " ")
-	if !strings.Contains(keys, "f filter") {
+	if !strings.Contains(keys, "f server filter") {
 		t.Fatalf("Tuples footer should advertise f, got %q", keys)
 	}
-	if !strings.Contains(keys, "/ find") {
-		t.Fatalf("Tuples footer should call / a find, not a filter, got %q", keys)
+	if !strings.Contains(keys, "/ filter") {
+		t.Fatalf("Tuples footer should call / a filter, got %q", keys)
 	}
 	m.width = 140
-	if keys := strings.Join(m.statusKeys(), " "); !strings.Contains(keys, "f filter") {
+	if keys := strings.Join(m.statusKeys(), " "); !strings.Contains(keys, "f server filter") {
 		t.Fatalf("the wide footer must advertise f too, got %q", keys)
 	}
 }
@@ -699,7 +699,7 @@ func TestTuplesPaneFitsAndKeepsAdvertisingF(t *testing.T) {
 		mm := tuplesPanelModel()
 		m, _ := tea.Model(mm).Update(tea.WindowSizeMsg{Width: w, Height: 30})
 		view := ansi.Strip(m.(Model).viewString())
-		if !strings.Contains(view, "f filter") {
+		if !strings.Contains(view, "f server filter") {
 			t.Fatalf("w=%d: the footer must advertise f, got:\n%s", w, view)
 		}
 		// The list's own title bar also says "f filter", so scope the check to
@@ -762,7 +762,7 @@ func TestFindHidingEveryRowExplainsItself(t *testing.T) {
 		t.Fatalf("the stale find should hide every row, got %d visible", got)
 	}
 	body := ansi.Strip(mm.viewString())
-	if !strings.Contains(body, "clear the find hiding 1 row") {
+	if !strings.Contains(body, "clear the filter hiding 1 row") {
 		t.Fatalf("an empty-by-find pane must say so, got:\n%s", body)
 	}
 }
@@ -787,7 +787,7 @@ func TestFindHintStaysOutOfTheWayWhileTyping(t *testing.T) {
 	if strings.Contains(body, "hides") {
 		t.Fatalf("the hint must not replace the input being typed into, got:\n%s", body)
 	}
-	if !strings.Contains(body, "find: zzzz") {
+	if !strings.Contains(body, "filter: zzzz") {
 		t.Fatalf("the find input must stay on screen, got:\n%s", body)
 	}
 }
@@ -973,13 +973,13 @@ func TestFilterDialogFlagsARefusedDraft(t *testing.T) {
 func TestTuplesListFilterChrome(t *testing.T) {
 	m := tuplesPanelModel()
 	idle := ansi.Strip(m.tuplesList.View())
-	if !strings.Contains(idle, "/ find") || !strings.Contains(idle, "f filter") {
+	if !strings.Contains(idle, "/ filter") || !strings.Contains(idle, "f server filter") {
 		t.Fatalf("the list should name both filters, got:\n%s", idle)
 	}
 	nm, _ := tea.Model(m).Update(key("/"))
 	typing := ansi.Strip(nm.(Model).tuplesList.View())
-	if !strings.Contains(typing, "find:") || strings.Contains(typing, "filter:") {
-		t.Fatalf("the / input should prompt with find:, got:\n%s", typing)
+	if !strings.Contains(typing, "filter:") {
+		t.Fatalf("the / input should prompt with filter:, got:\n%s", typing)
 	}
 }
 

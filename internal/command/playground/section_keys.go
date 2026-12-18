@@ -345,7 +345,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 		// While the resolution tree is open it captures navigation.
 		if m.showRes {
 			switch key {
-			case "r":
+			case "w":
 				m.showRes = false
 			case "p":
 				m.setResPathOnly(!m.resPathOnly)
@@ -379,17 +379,17 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 		case "m":
 			// Browse modes without entering the form.
 			m.cycleQueryMode(1)
-		case "r":
-			// Show the Check resolution tree for the last check.
+		case "w":
+			// Show why: the Check resolution tree for the last check.
 			if m.hasResult && m.result.badge {
 				m.beginLoad()
 				m.resGen++
 				return m, expandCmd(m.reqCtx, m.client, m.storeID, m.modelID,
 					m.result.vals[0], m.result.vals[1], m.result.vals[2], m.resGen)
 			}
-			m.status = "run a check first (r shows its resolution)"
+			m.status = "run a check first (w shows why)"
 			return m, m.toasts.Push(toast.Info, m.status)
-		case "h":
+		case "H":
 			if len(m.history) == 0 {
 				m.status = "no recent queries yet"
 				return m, m.toasts.Push(toast.Info, m.status)
@@ -511,7 +511,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 		}
 		entries := m.recorder.Snapshot()
 		switch key {
-		case "up":
+		case "up", "k":
 			if m.apiLogSel > 0 {
 				m.apiLogSel--
 				m.apiLogHScroll = 0
@@ -519,7 +519,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.apiLogVP.GotoTop()
 			}
 			return m, nil
-		case "down":
+		case "down", "j":
 			if m.apiLogSel < len(entries)-1 {
 				m.apiLogSel++
 				m.apiLogHScroll = 0
@@ -527,12 +527,12 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.apiLogVP.GotoTop()
 			}
 			return m, nil
-		case "j":
-			// Scroll the detail section down (arrows drive the list, so the body
-			// gets its own keys).
+		case "J":
+			// Scroll the detail section down (j/k and the arrows drive the list,
+			// so the body gets its own keys).
 			m.apiLogVP.ScrollDown(apiLogScrollStep)
 			return m, nil
-		case "k":
+		case "K":
 			m.apiLogVP.ScrollUp(apiLogScrollStep)
 			return m, nil
 		case "tab":
@@ -566,10 +566,10 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 		case "pgup", "b":
 			m.apiLogVP.PageUp()
 			return m, nil
-		case "d":
+		case "ctrl+d":
 			m.apiLogVP.HalfPageDown()
 			return m, nil
-		case "u":
+		case "ctrl+u":
 			m.apiLogVP.HalfPageUp()
 			return m, nil
 		case "c":
@@ -607,12 +607,12 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 	if m.wb.running {
 		switch key {
-		case "n", "e", "r", "R", "c", "v", "up", "k", "down", "j", "enter", "space", "d":
+		case "a", "n", "e", "r", "R", "c", "v", "up", "k", "down", "j", "enter", "space", "d":
 			return m, m.wbStatus(toast.Info, "tests running…")
 		}
 	}
 	switch key {
-	case "n":
+	case "a", "n":
 		return m.openWorkbenchNewPrompt()
 	case "e":
 		return m.openWorkbenchEditor()
