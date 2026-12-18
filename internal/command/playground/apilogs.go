@@ -148,7 +148,7 @@ const apiLogCardPad = 0
 // apiLogInnerW is the width the detail card's interior has to draw in, for a
 // main pane w columns wide.
 func apiLogInnerW(w int) int {
-	return max(w-apiLogListWidth(w)-1-2*apiLogCardPad, 1)
+	return max(w-apiLogListWidth(w)-detailGutter-2*apiLogCardPad, 1)
 }
 
 // apiLogMinDetailW keeps the detail pane wide enough for the sub-section tab
@@ -402,7 +402,7 @@ func apiLogTabStrip(active, width int) string {
 // entry (which renders no strip), or a layout too narrow to show the detail
 // pane. The strip starts at by+4 — the base-URL header (1), the detail title (1),
 // its rule (1) and the status line (1) precede it — at the detail pane's left edge
-// (list width + the one-column gap from masterDetailW), and continues onto
+// (list width + the detailGutter gap from masterDetailW), and continues onto
 // further rows when the pane is too narrow to hold every label on one line.
 func (m Model) apiLogTabAt(x, y int) (int, bool) {
 	if m.recorder == nil {
@@ -424,7 +424,7 @@ func (m Model) apiLogTabAt(x, y int) (int, bool) {
 	}
 	w, _ := m.contentSize()
 	lw := apiLogListWidth(w)
-	if w-lw-1 < 10 {
+	if w-lw-detailGutter < 10 {
 		return 0, false
 	}
 	bx, by := m.sh.MainBodyOrigin()
@@ -433,7 +433,7 @@ func (m Model) apiLogTabAt(x, y int) (int, bool) {
 	if row < 0 || row >= len(rows) {
 		return 0, false
 	}
-	cur := bx + lw + 1 + apiLogCardPad
+	cur := bx + lw + detailGutter + apiLogCardPad
 	for _, i := range rows[row] {
 		segW := lipgloss.Width(apiLogTabs[i])
 		if x >= cur && x < cur+segW {

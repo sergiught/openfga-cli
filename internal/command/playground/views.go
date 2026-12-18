@@ -488,11 +488,14 @@ func masterDetail(list, title, card string, w, h int) string {
 	return masterDetailW(list, title, card, listPaneWidth(w), w, h)
 }
 
+// detailGutter is the blank columns between a master list and its detail pane.
+const detailGutter = 2
+
 // masterDetailW is masterDetail with an explicit list-pane width lw, letting a
 // section widen the list beyond the default split (the API Logs tab uses it to
 // give long URLs more room).
 func masterDetailW(list, title, card string, lw, w, h int) string {
-	cw := w - lw - 1
+	cw := w - lw - detailGutter
 	if cw < 10 {
 		return list // too narrow: list only
 	}
@@ -502,7 +505,7 @@ func masterDetailW(list, title, card string, lw, w, h int) string {
 		right = style.Card(title, card, cw)
 	}
 	right = lipgloss.NewStyle().Width(cw).Height(h).Render(right)
-	return lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right)
+	return lipgloss.JoinHorizontal(lipgloss.Top, left, strings.Repeat(" ", detailGutter), right)
 }
 
 // keyValueCard renders aligned key/value lines using style.Key/style.Value,
@@ -541,7 +544,7 @@ func keyValueCard(pairs [][2]string, width int) string {
 // main width less the list pane and its gap.
 func (m Model) kvCard(pairs [][2]string) string {
 	w, _ := m.contentSize()
-	return keyValueCard(pairs, w-listPaneWidth(w)-1)
+	return keyValueCard(pairs, w-listPaneWidth(w)-detailGutter)
 }
 
 // profilePreview renders the selected profile's title and details for the

@@ -136,7 +136,7 @@ func clipLines(s string, w, h int) string {
 func (m Model) reviewBody(w, h int) string {
 	o := m.opt
 	lw := w * 3 / 5 // wider than the default split: rows carry text
-	cw := w - lw - 1
+	cw := w - lw - detailGutter
 	cur := max(0, o.cursor)
 
 	var lines []string

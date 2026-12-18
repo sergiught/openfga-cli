@@ -1322,6 +1322,15 @@ func TestMasterDetailSplitsWidth(t *testing.T) {
 	}
 }
 
+// The detail pane starts a two-column gutter after the list pane.
+func TestMasterDetailLeavesAGutter(t *testing.T) {
+	out := ansi.Strip(masterDetailW("LLL", "", "RRR", 20, 60, 3))
+	first := strings.Split(out, "\n")[0]
+	if want := "LLL" + strings.Repeat(" ", 19) + "RRR"; !strings.HasPrefix(first, want) {
+		t.Errorf("row = %q, want prefix %q", first, want)
+	}
+}
+
 // TestMasterDetailRealListContentFits verifies that a real list rendered at
 // the split's list-pane width (splitListWidth) fits the box masterDetail
 // wraps it in. If the list were instead sized to the full section width (as

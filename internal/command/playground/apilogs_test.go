@@ -22,7 +22,7 @@ func TestAPILogTabAtMapsClickToTab(t *testing.T) {
 	m := apiLogModel(sampleEntry())
 	bx, by := m.sh.MainBodyOrigin()
 	w, _ := m.contentSize()
-	rx := bx + apiLogListWidth(w) + 1 + apiLogCardPad
+	rx := bx + apiLogListWidth(w) + detailGutter + apiLogCardPad
 	y := by + 4 // base-URL header + title + rule + status line precede the strip
 
 	if i, ok := m.apiLogTabAt(rx, y); !ok || i != 0 {
@@ -59,7 +59,7 @@ func TestAPILogTabAtMapsClickOnAWrappedRow(t *testing.T) {
 
 	// The first label of the second row.
 	second := rows[1][0]
-	rx := bx + lw + 1 + apiLogCardPad
+	rx := bx + lw + detailGutter + apiLogCardPad
 	if i, ok := m.apiLogTabAt(rx, by+5); !ok || i != second {
 		t.Fatalf("click on the wrapped row = (%d,%v), want (%d,true)", i, ok, second)
 	}
@@ -373,7 +373,7 @@ func TestAPILogWheelScrollsDetailBody(t *testing.T) {
 	}
 	bx, by := m.sh.MainBodyOrigin()
 	w, _ := m.contentSize()
-	x := bx + apiLogListWidth(w) + 3 // into the detail pane
+	x := bx + apiLogListWidth(w) + detailGutter + 2 // into the detail pane
 	nm, _ := m.handleWheel(tea.MouseWheelMsg{X: x, Y: by + 2, Button: tea.MouseWheelDown})
 	m = nm.(Model)
 	if m.apiLogVP.YOffset() == 0 {
