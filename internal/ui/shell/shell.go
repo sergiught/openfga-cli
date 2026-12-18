@@ -634,6 +634,8 @@ type TopBar struct {
 	Suffix                string
 	Busy                  bool
 	Conn                  string
+	// ConnShort is Conn without its words (just the dot), used when width runs short.
+	ConnShort string
 }
 
 // SetTopBar sets the pill-based top bar; it takes precedence over the plain
@@ -649,9 +651,17 @@ func pill(seg TopSeg, bg color.Color) string {
 	return style.Chip(text, style.OnAccent, bg)
 }
 
-// topBarRightFor renders the pills with the model ID and store name capped at
-// the given widths (0 = untruncated).
-func (s *Shell) topBarRightFor(modelMax, storeMax int) string {
+// topFit is one step of the top bar's shrink order: how far the right side has
+// been squeezed. The zero value is the full, untruncated bar.
+type topFit struct {
+	modelMax, storeMax int // 0 = untruncated
+	shortConn          bool
+	noStore, noProfile bool
+	noModel            bool
+}
+
+// topBarRightFor renders the pills for one shrink step.
+func (s *Shell) topBarRightFor(f topFit) string {
 	t := s.topBar
 	cut := func(txt string, n int) string {
 		if n > 0 {
@@ -659,25 +669,32 @@ func (s *Shell) topBarRightFor(modelMax, storeMax int) string {
 		}
 		return txt
 	}
-	store := TopSeg{t.Store.Icon, cut(t.Store.Text, storeMax)}
+	store := TopSeg{t.Store.Icon, cut(t.Store.Text, f.storeMax)}
 	if t.Busy && store.Text != "" {
 		store.Text += " ●"
 	}
 	// A segment with no text is left out, so a caller without a profile or a
 	// store (the mappings workspace) shows only the pills it has.
 	var segs []string
-	if t.Profile.Text != "" {
+	if t.Profile.Text != "" && !f.noProfile {
 		segs = append(segs, pill(t.Profile, style.Secondary))
 	}
-	if store.Text != "" {
+	if store.Text != "" && !f.noStore {
 		segs = append(segs, pill(store, style.Violet))
 	}
-	if t.Model.Text != "" {
-		segs = append(segs, pill(TopSeg{t.Model.Icon, cut(t.Model.Text, modelMax) + t.Suffix}, style.Orange))
+	if t.Model.Text != "" && !f.noModel {
+		segs = append(segs, pill(TopSeg{t.Model.Icon, cut(t.Model.Text, f.modelMax) + t.Suffix}, style.Orange))
 	}
 	right := strings.Join(segs, " ")
-	if t.Conn != "" {
-		right += "  " + t.Conn
+	conn := t.Conn
+	if f.shortConn && t.ConnShort != "" {
+		conn = t.ConnShort
+	}
+	if conn != "" {
+		if right != "" {
+			right += "  "
+		}
+		right += conn
 	}
 	return right
 }
@@ -700,8 +717,10 @@ func (s *Shell) BadgeWidth() int { return lipgloss.Width(s.topBarBadge(false)) }
 
 // renderTopBar is row 0: the app badge (with the version) on the left and the
 // profile, store and model pills plus connection status on the right. When
-// width runs short the version goes first, then the model ID is truncated,
-// then the store name; the bar never wraps.
+// width runs short the bar gives up, in order: the version, the word
+// "connected" (the dot stays), the model ID down to a floor, the store name
+// down to a floor, the store pill, the profile pill and the model pill. A pill
+// is never cut mid-way, and the bar never wraps.
 func (s *Shell) renderTopBar() string {
 	if s.topBar == nil {
 		return s.renderTopBarPlain()
@@ -709,19 +728,37 @@ func (s *Shell) renderTopBar() string {
 	room := s.width - 2 // one margin column each side
 	badgeFull, badgeShort := s.topBarBadge(true), s.topBarBadge(false)
 	fits := func(bd, right string) bool { return lipgloss.Width(bd)+1+lipgloss.Width(right) <= room }
-	bd, right := badgeFull, s.topBarRightFor(0, 0)
-	if !fits(bd, right) {
-		bd = badgeShort
+	bd, right := badgeFull, s.topBarRightFor(topFit{})
+	pick := func(b string, f topFit) bool {
+		bd, right = b, s.topBarRightFor(f)
+		return fits(bd, right)
 	}
-	if !fits(bd, right) {
-		over := lipgloss.Width(bd) + 1 + lipgloss.Width(right) - room
-		idW := lipgloss.Width(s.topBar.Model.Text)
-		modelMax := max(idW-over, 9)
-		right = s.topBarRightFor(modelMax, 0)
-		if over -= idW - min(modelMax, idW); over > 0 {
-			storeW := lipgloss.Width(s.topBar.Store.Text)
-			right = s.topBarRightFor(modelMax, max(storeW-over, 4))
+	modelW := lipgloss.Width(s.topBar.Model.Text)
+	storeW := lipgloss.Width(s.topBar.Store.Text)
+	done := fits(bd, right) || pick(badgeShort, topFit{})
+	f := topFit{shortConn: true}
+	if !done {
+		done = pick(badgeShort, f)
+	}
+	for f.modelMax = modelW - 1; !done && f.modelMax >= 9; f.modelMax-- {
+		done = pick(badgeShort, f)
+	}
+	if !done {
+		f.modelMax = min(modelW, 9)
+	}
+	for f.storeMax = storeW - 1; !done && f.storeMax >= 4; f.storeMax-- {
+		done = pick(badgeShort, f)
+	}
+	for _, drop := range []func(*topFit){
+		func(f *topFit) { f.noStore = true },
+		func(f *topFit) { f.noProfile = true },
+		func(f *topFit) { f.noModel = true },
+	} {
+		if done {
+			break
 		}
+		drop(&f)
+		done = pick(badgeShort, f)
 	}
 	gap := max(room-lipgloss.Width(bd)-lipgloss.Width(right), 1)
 	return ansi.Truncate(" "+bd+strings.Repeat(" ", gap)+right+" ", s.width, "")

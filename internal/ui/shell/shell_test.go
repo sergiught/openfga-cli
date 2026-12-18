@@ -1322,3 +1322,59 @@ func TestStatusKeepsAGapBeforeThePosition(t *testing.T) {
 		t.Errorf("gap before the position = %d, want >= 3: %q", gap, row)
 	}
 }
+
+func TestTopBarShrinksWithoutCuttingAPill(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		bar  TopBar
+		dot  bool
+	}{
+		{"playground", TopBar{
+			Profile:   TopSeg{"P", "default"},
+			Store:     TopSeg{"S", "a-rather-long-store-name"},
+			Model:     TopSeg{"M", "01ARZ3NDEKTSV4RRFFQ69G5FAV"},
+			Suffix:    " (latest)",
+			Conn:      style.Dot(style.DotOnline) + " connected",
+			ConnShort: style.Dot(style.DotOnline),
+		}, true},
+		{"mappings", TopBar{
+			Profile: TopSeg{"F", "internal/mappings/auth0.yaml"},
+			Model:   TopSeg{"M", "01ARZ3NDEKTSV4RRFFQ69G5FAV"},
+		}, false},
+	} {
+		for w := 50; w <= 120; w++ {
+			s := New()
+			s.SetSize(w, 30)
+			s.SetBrand("v1.2.3")
+			s.SetTopBar(tc.bar)
+			s.SetMain("Query", "body")
+			row := strings.Split(s.View(), "\n")[0]
+			if got := lipgloss.Width(row); got != w {
+				t.Fatalf("%s w=%d: top row is %d cells", tc.name, w, got)
+			}
+			plain := ansi.Strip(row)
+			if tc.dot && !strings.Contains(plain, "●") {
+				t.Fatalf("%s w=%d: connection dot missing: %q", tc.name, w, plain)
+			}
+			// Every pill keeps both edges: the icon opens it with a space
+			// before, and what ends it is followed by a space.
+			if strings.Contains(plain, " M ") && !strings.Contains(plain, " M 0") {
+				t.Fatalf("%s w=%d: model pill cut: %q", tc.name, w, plain)
+			}
+			if strings.Contains(plain, " M ") {
+				if tc.dot && !strings.Contains(plain, "(latest) ") {
+					t.Fatalf("%s w=%d: model pill lost its closing edge: %q", tc.name, w, plain)
+				}
+				if !tc.dot && !strings.HasSuffix(plain, "  ") {
+					t.Fatalf("%s w=%d: model pill lost its closing edge: %q", tc.name, w, plain)
+				}
+			}
+			if strings.Contains(plain, " P ") && !strings.Contains(plain, " P default ") {
+				t.Fatalf("%s w=%d: profile pill cut: %q", tc.name, w, plain)
+			}
+			if tc.dot && w >= 120 && !strings.Contains(plain, "connected") {
+				t.Fatalf("w=%d: wide bar should keep the word: %q", w, plain)
+			}
+		}
+	}
+}
