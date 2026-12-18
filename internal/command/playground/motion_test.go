@@ -445,3 +445,43 @@ func TestModelSectionHasNoEdgeAnimationLoop(t *testing.T) {
 		t.Fatal("a frame must not start an edge loop")
 	}
 }
+
+func TestLogoEntrancePlaysOnceAndStops(t *testing.T) {
+	enableMotion(t)
+	m := newBareModel("")
+	now := time.Now()
+	m.clock.SetNow(func() time.Time { return now })
+	if m.clock.Linear("logo") != 1 {
+		t.Fatal("the logo must read finished before Init")
+	}
+	cmd := m.Init()
+	frames := frameMsgs(cmd)
+	if len(frames) != 1 {
+		t.Fatal("Init must still start exactly one tick chain")
+	}
+	if got := m.clock.Linear("logo"); got != 0 {
+		t.Fatalf("logo progress right after Init = %v, want 0", got)
+	}
+	now = now.Add(450 * time.Millisecond)
+	if got := m.clock.Linear("logo"); got <= 0.4 || got >= 0.6 {
+		t.Fatalf("logo progress halfway = %v, want about 0.5", got)
+	}
+	now = now.Add(time.Second)
+	m.clock.Jump("entrance", 0)
+	var cur tea.Model = m
+	cur, _ = cur.Update(frames[0])
+	if got := cur.(Model).clock.Linear("logo"); got != 1 {
+		t.Fatalf("logo must finish, got %v", got)
+	}
+	if cur.(Model).clock.Animating() {
+		t.Fatal("a finished logo must leave nothing animating")
+	}
+}
+
+func TestLogoIsFinishedWhenMotionIsOff(t *testing.T) {
+	m := newBareModel("")
+	m.Init()
+	if got := m.clock.Linear("logo"); got != 1 {
+		t.Fatalf("logo progress with motion off = %v, want 1", got)
+	}
+}

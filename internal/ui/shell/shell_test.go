@@ -1440,79 +1440,96 @@ func logoNav() []NavItem {
 	return []NavItem{{Label: "Profiles", Active: true}, {Label: "Stores"}, {Label: "Model"}}
 }
 
-func sidebarHasLogo(s *Shell) bool {
-	return strings.Contains(stripAnsi(s.renderSidebar(s.bodyHeight())), "▟███▙")
+func footerShell(w, h int, version string) *Shell {
+	s := New()
+	s.SetSize(w, h)
+	s.SetSidebar(logoNav())
+	s.SetBrand(version)
+	s.SetMain("Title", "body")
+	return s
 }
 
-func TestSidebarShowsLogoWhenItFits(t *testing.T) {
-	s := New()
-	s.SetSize(120, 40)
-	s.SetSidebar(logoNav())
-	s.SetMain("Title", "body")
-	rows := strings.Split(stripAnsi(s.renderSidebar(s.bodyHeight())), "\n")
-	first := -1
+func sidebarRows(s *Shell) []string {
+	return strings.Split(stripAnsi(s.renderSidebar(s.bodyHeight())), "\n")
+}
+
+func markRow(rows []string) int {
 	for i, r := range rows {
-		if strings.Contains(r, "▟███▙") {
-			first = i
-			break
+		if strings.Contains(r, "●━●") {
+			return i
 		}
 	}
+	return -1
+}
+
+func TestSidebarFooterShowsMarkNameAndVersionWhenItFits(t *testing.T) {
+	s := footerShell(120, 40, "v1.2.3")
+	rows := sidebarRows(s)
+	first := markRow(rows)
 	if first < len(logoNav())+1 {
-		t.Fatalf("logo must sit under the nav with a blank row between, first row = %d", first)
+		t.Fatalf("mark must sit under the nav with a blank row between, first row = %d", first)
 	}
-	_, lh := logo.WordmarkSize()
 	for _, r := range rows[len(logoNav()):first] {
 		if strings.TrimSpace(r) != "" {
-			t.Fatalf("rows between nav and logo must be blank: %q", r)
+			t.Fatalf("rows between nav and mark must be blank: %q", r)
 		}
 	}
-	if first+lh > len(rows) {
-		t.Fatal("logo clipped at the bottom")
+	if first+logo.MarkHeight >= len(rows) {
+		t.Fatalf("mark must leave a blank row under it, first=%d rows=%d", first, len(rows))
 	}
-	lw, _ := logo.WordmarkSize()
-	inner := s.sidebarWidth() - 2
-	line := rows[first]
-	wantLeft := 1 + (inner-lw)/2
-	if got := len(line) - len(strings.TrimLeft(line, " ")); got != wantLeft {
-		t.Errorf("logo left pad = %d, want %d (centred)", got, wantLeft)
+	if got := strings.Index(rows[first+2], "●"); got != 2 {
+		t.Errorf("mark left pad = %d, want 2 (the nav's text column)", got)
 	}
-	for i, ln := range strings.Split(s.View(), "\n") {
+	if !strings.HasPrefix(rows[first+1], "   ● ●━● ●    OpenFGA") {
+		t.Errorf("row 1 must carry the name: %q", rows[first+1])
+	}
+	if !strings.Contains(rows[first+2], "v1.2.3") {
+		t.Errorf("row 2 must carry the version: %q", rows[first+2])
+	}
+	frame := strings.Split(s.View(), "\n")
+	if len(frame) != 40 {
+		t.Fatalf("frame must stay 40 rows, got %d", len(frame))
+	}
+	for i, ln := range frame {
 		if lipgloss.Width(ln) != 120 {
 			t.Fatalf("row %d is %d wide, want 120", i, lipgloss.Width(ln))
 		}
 	}
-	if len(strings.Split(s.View(), "\n")) != 40 {
-		t.Fatal("frame must stay 40 rows")
+}
+
+func TestSidebarFooterDropsTheLabelBeforeTheMark(t *testing.T) {
+	// The default sidebar is 28 columns wide; a long version overflows it.
+	s := footerShell(120, 40, "v1.2.3-this-version-is-far-too-long-to-fit")
+	rows := sidebarRows(s)
+	first := markRow(rows)
+	if first < 0 {
+		t.Fatal("the mark alone must still show")
+	}
+	if strings.Contains(strings.Join(rows, "\n"), "OpenFGA") {
+		t.Error("the label must be dropped when it does not fit")
 	}
 }
 
-func TestSidebarOmitsLogoWhenItCannotFit(t *testing.T) {
+func TestSidebarFooterOmitsTheMarkWhenItCannotFit(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		w, h int
 	}{
-		{"too short", 120, 16},
-		{"too narrow", 90, 40},
+		{"too short", 120, 9},
 		{"collapsed", 70, 40},
 	} {
-		s := New()
-		s.SetSize(tc.w, tc.h)
-		s.SetSidebar(logoNav())
-		s.SetMain("Title", "body")
-		if sidebarHasLogo(s) {
-			t.Errorf("%s: no logo expected", tc.name)
+		s := footerShell(tc.w, tc.h, "v1")
+		if markRow(sidebarRows(s)) >= 0 {
+			t.Errorf("%s: no mark expected in the sidebar", tc.name)
 		}
-		if strings.Contains(stripAnsi(s.View()), "▟███▙") {
-			t.Errorf("%s: no logo expected in the frame", tc.name)
+		if strings.Contains(stripAnsi(s.View()), "●━●") {
+			t.Errorf("%s: no mark expected in the frame", tc.name)
 		}
 	}
 }
 
-func TestLogoRowsAreNotNavHits(t *testing.T) {
-	s := New()
-	s.SetSize(120, 40)
-	s.SetSidebar(logoNav())
-	s.SetMain("Title", "body")
+func TestSidebarFooterRowsAreNotNavHits(t *testing.T) {
+	s := footerShell(120, 40, "v1")
 	s.View()
 	for y := s.navTop + len(logoNav()); y < 40; y++ {
 		if got := s.NavHit(5, y); got != -1 {
@@ -1521,16 +1538,26 @@ func TestLogoRowsAreNotNavHits(t *testing.T) {
 	}
 }
 
-func TestLogoIsPlainUnderMono(t *testing.T) {
+func TestSidebarFooterIsPlainUnderMono(t *testing.T) {
 	t.Cleanup(func() { style.SetTheme("aurora") })
 	style.SetTheme("mono")
-	s := New()
-	s.SetSize(120, 40)
-	s.SetSidebar(logoNav())
-	s.SetMain("Title", "body")
+	s := footerShell(120, 40, "v1")
 	sb := s.renderSidebar(s.bodyHeight())
-	if !strings.Contains(sb, "▟███▙") || styletest.ColourSGR.MatchString(sb) {
-		t.Errorf("mono logo must be present and uncoloured: %q", sb)
+	if !strings.Contains(stripAnsi(sb), "●━●") || styletest.ColourSGR.MatchString(sb) {
+		t.Errorf("mono mark must be present and uncoloured: %q", sb)
+	}
+}
+
+func TestSidebarFooterFollowsTheLogoProgress(t *testing.T) {
+	s := footerShell(120, 40, "v1")
+	s.SetLogoProgress(0)
+	rows := sidebarRows(s)
+	if markRow(rows) >= 0 || strings.Contains(strings.Join(rows, ""), "●") {
+		t.Error("progress 0 must draw no dots")
+	}
+	s.SetLogoProgress(1)
+	if markRow(sidebarRows(s)) < 0 {
+		t.Error("progress 1 must draw the finished mark")
 	}
 }
 

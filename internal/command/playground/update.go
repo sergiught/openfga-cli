@@ -32,6 +32,9 @@ const breathePeriod = 2 * time.Second
 // cardsRise is the model graph's staggered card reveal.
 const cardsRise = 300 * time.Millisecond
 
+// logoDraw is the sidebar mark's one-shot entrance, played once at launch.
+const logoDraw = 900 * time.Millisecond
+
 // Durations of the dialog fade-in, toast slide-in and list selection trail.
 const (
 	dialogFade = 150 * time.Millisecond

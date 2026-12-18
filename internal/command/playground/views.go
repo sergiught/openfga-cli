@@ -88,6 +88,7 @@ func (m Model) viewString() string {
 	m.feedListMotion()
 	entrance := m.clock.Value("entrance")
 	m.sh.SetEntrance(entrance, entrance > 0.55)
+	m.sh.SetLogoProgress(m.clock.Linear("logo"))
 	m.sh.SetFocus(m.focus)
 	return m.sh.View()
 }

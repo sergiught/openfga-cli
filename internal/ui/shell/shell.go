@@ -88,6 +88,7 @@ type Shell struct {
 	toastIn       float64 // toast slide-in progress, 0..1
 	toastOut      float64 // toast fade-out progress, 0..1
 	entranceFrac  float64
+	logoP         float64 // sidebar mark entrance progress, 0..1
 	entranceGhost bool
 
 	// navTop is the screen row (0-indexed, in the full frame) of the first nav
@@ -188,7 +189,7 @@ func (s *Shell) topRows() int {
 }
 
 // New returns an empty shell.
-func New() *Shell { return &Shell{navGlide: -1, dialogP: 1, toastIn: 1} }
+func New() *Shell { return &Shell{navGlide: -1, dialogP: 1, toastIn: 1, logoP: 1} }
 
 // SetNavGlide sets the selection bar's fractional nav row (-1 = at the active
 // item). Otherwise the bar is drawn on row round(pos), clamped to the nav range;
@@ -575,24 +576,46 @@ func (s *Shell) renderSidebar(height int) string {
 	return strings.Join(rows, "\n")
 }
 
-// paintLogo draws the static OpenFGA wordmark over the blank rows at the
-// bottom of the sidebar, centred in its inner width. It needs one blank row
-// between the last nav item and the logo and is skipped, never clipped, when
-// the sidebar is too narrow or too short for the whole mark.
+// paintLogo draws the OpenFGA mark over the blank rows at the bottom of the
+// sidebar, left-aligned with the nav text, with "OpenFGA" and the CLI version
+// beside it. It needs one blank row between the last nav item and the mark.
+// Nothing is ever clipped: when the label does not fit the mark stands alone,
+// and when the mark does not fit nothing is drawn.
 func (s *Shell) paintLogo(rows []string, w, inner, navRows int) {
-	lw, lh := logo.WordmarkSize()
-	if w == 0 || inner < lw || navRows+1+lh > len(rows) {
+	const left, gap = 2, 3 // the nav's text column; mark-to-label gap
+	avail := inner - (left - 1)
+	if w == 0 || avail < logo.MarkWidth || navRows+1+logo.MarkHeight > len(rows) {
 		return
 	}
-	start := len(rows) - lh
-	if navRows+1+lh < len(rows) {
+	start := len(rows) - logo.MarkHeight
+	if navRows+1+logo.MarkHeight < len(rows) {
 		start-- // keep one blank row under the mark when there is room
 	}
-	left := 1 + (inner-lw)/2
-	for i, ln := range strings.Split(logo.Wordmark(-1), "\n") {
-		rows[start+i] = strings.Repeat(" ", left) + ln + strings.Repeat(" ", max(w-left-lw, 0))
+	name := lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render("OpenFGA")
+	ver := strings.TrimSpace(s.version)
+	labelW := max(lipgloss.Width("OpenFGA"), lipgloss.Width(ver))
+	showLabel := logo.MarkWidth+gap+labelW <= avail
+	for i, ln := range logo.Mark(s.logoP) {
+		used := logo.MarkWidth
+		if showLabel {
+			switch i {
+			case 1:
+				ln += strings.Repeat(" ", gap) + name
+				used += gap + lipgloss.Width("OpenFGA")
+			case 2:
+				if ver != "" {
+					ln += strings.Repeat(" ", gap) + lipgloss.NewStyle().Foreground(style.Faintc).Render(ver)
+					used += gap + lipgloss.Width(ver)
+				}
+			}
+		}
+		rows[start+i] = strings.Repeat(" ", left) + ln + strings.Repeat(" ", max(w-left-used, 0))
 	}
 }
+
+// SetLogoProgress sets the mark's entrance progress; 1 (the default) is the
+// finished, static mark.
+func (s *Shell) SetLogoProgress(p float64) { s.logoP = p }
 
 // markedRow is the nav row carrying the bar: the gliding row when a glide is
 // set, else the active item (-1 when none).

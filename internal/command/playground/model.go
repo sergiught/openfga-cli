@@ -606,7 +606,7 @@ func (m Model) Init() tea.Cmd {
 	if m.clock.Value("entrance") > 0 {
 		cmds = append(cmds, m.clock.SetTarget("entrance", 0))
 	}
-	cmds = append(cmds, m.clock.StartLoop("breathe", breathePeriod))
+	cmds = append(cmds, m.clock.Play("logo", logoDraw), m.clock.StartLoop("breathe", breathePeriod))
 	if m.storeID != "" {
 		cmds = append(cmds,
 			m.startModelCmd(),
