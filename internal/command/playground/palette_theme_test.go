@@ -15,6 +15,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 )
 
@@ -98,6 +99,9 @@ func TestPaletteThemeSwitch(t *testing.T) {
 	if motion.Enabled() {
 		t.Fatal("mono must disable motion")
 	}
+	if sp := got.spinner.View(); strings.Contains(sp, "38;") || strings.Contains(sp, "48;") {
+		t.Fatalf("spinner still carries colour after switching to mono: %q", sp)
+	}
 	for _, c := range got.paletteCommands() {
 		if c.title == "Theme: mono" {
 			t.Fatal("active theme must not be offered")
@@ -107,9 +111,13 @@ func TestPaletteThemeSwitch(t *testing.T) {
 
 func TestPaletteGlyphsCycle(t *testing.T) {
 	m, _ := themedModel(t)
+	prev := icons.Current()
+	icons.Apply(icons.ModeUnicode)
+	t.Cleanup(func() { icons.Apply(prev) })
+	m.cli.Config.Icons = "unicode"
 	got, _ := pickPalette(t, openPaletteOn(t, m), "Glyphs: cycle")
-	if got.cli.Config.Icons == "" {
-		t.Fatal("cycleIcons should have recorded an icons rung")
+	if got.cli.Config.Icons != "off" {
+		t.Fatalf("Icons = %q, want off (unicode advanced one rung)", got.cli.Config.Icons)
 	}
 }
 

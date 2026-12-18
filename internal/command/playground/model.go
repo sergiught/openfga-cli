@@ -1674,6 +1674,8 @@ func (m *Model) setTheme(name string) tea.Cmd {
 		return nil
 	}
 	motion.Auto(name, m.cli.Config.MotionMode())
+	// The spinner caches its colour at construction.
+	m.spinner.Style = lipgloss.NewStyle().Foreground(style.Primary)
 	for _, l := range []*uilist.List{m.profilesList, m.storesList, m.tuplesList, m.modelsList, m.changesList, m.assertionsList, m.paletteList, m.historyList} {
 		if l != nil {
 			l.Restyle()
