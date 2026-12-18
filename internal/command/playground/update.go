@@ -288,6 +288,13 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.modelGen++
 				return m, loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen)
 			}
+			if isNoModels(msg.err) {
+				// A store without a model is a normal state, not a failure.
+				m.connLost = false
+				m.graph = fga.Graph{}
+				m.graphVP.SetContent(m.pinGraphHeader(style.Faint.Render("no model")))
+				return m, nil
+			}
 			cmd := m.toastErr("model", msg.err)
 			if !m.connLost {
 				m.graph = fga.Graph{}
@@ -489,6 +496,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.assertModelID = msg.modelID
 		if msg.err != nil {
+			if isNoModels(msg.err) {
+				m.connLost = false
+				m.assertions = nil
+				return m, nil
+			}
 			cmd := m.toastErr("assertions", msg.err)
 			if !m.connLost {
 				m.assertions = nil
@@ -844,6 +856,12 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// isNoModels reports the go-openfga "store has no authorization model" error
+// (a plain errors.New, so only the message can be matched).
+func isNoModels(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "no authorization models found")
 }
 
 // toastErr surfaces a failed API call as a transient toast (and flags a

@@ -4,6 +4,7 @@
 package toast
 
 import (
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -51,6 +52,14 @@ func New() Model { return Model{} }
 // auto-expires so none linger on screen indefinitely. When the stack is full the
 // oldest toast drops off.
 func (m *Model) Push(l Level, text string) tea.Cmd {
+	// A repeat of a toast already showing moves it to newest and restarts its
+	// dwell; the old timer no-ops because its id is gone.
+	for i, t := range m.items {
+		if t.level == l && t.text == text {
+			m.items = append(m.items[:i], m.items[i+1:]...)
+			break
+		}
+	}
 	m.nextID++
 	id := m.nextID
 	m.items = append(m.items, entry{id: id, text: text, level: l})
@@ -104,7 +113,9 @@ func (m Model) View() string {
 	return lipgloss.JoinVertical(lipgloss.Right, chips...)
 }
 
-// chip renders one toast: a colored icon beside wrapped text in a rounded card bordered in the level colour.
+// chip renders one toast: a level-coloured bar column, the icon, then wrapped
+// text, on a raised background with one column of right padding. Under mono
+// the bar is a plain "│" and there is no fill.
 func chip(t entry) string {
 	ic, c := icons.I().Dot, style.Info
 	switch t.level {
@@ -113,14 +124,21 @@ func chip(t entry) string {
 	case Error:
 		ic, c = icons.I().Cross, style.Red
 	}
-	body := lipgloss.NewStyle().
-		Foreground(style.Fg).
+	mono := style.Active.Name == "mono"
+	bg := lipgloss.NewStyle()
+	bar := "▌"
+	if mono {
+		bar = "│"
+	} else {
+		bg = bg.Background(style.BgRaised)
+	}
+	body := bg.Foreground(style.Fg).
 		Width(wrapWidth).Render(style.SanitizeTerminal(t.text))
-	// The icon block spans the body's full height so a wrapped error keeps its
-	// icon column aligned down the left edge.
-	icon := lipgloss.NewStyle().Foreground(c).
-		Height(lipgloss.Height(body)).Render(ic + " ")
-	return lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).BorderForeground(c).
-		Padding(0, 1).Render(lipgloss.JoinHorizontal(lipgloss.Top, icon, body))
+	h := lipgloss.Height(body)
+	// The bar and icon blocks span the body's full height so a wrapped error
+	// keeps them aligned down the left edge.
+	barCol := bg.Foreground(c).Render(strings.TrimRight(strings.Repeat(bar+"\n", h), "\n"))
+	icon := bg.Foreground(c).Height(h).Render(" " + ic + " ")
+	pad := bg.Height(h).Render(" ")
+	return lipgloss.JoinHorizontal(lipgloss.Top, barCol, icon, body, pad)
 }

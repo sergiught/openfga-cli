@@ -74,23 +74,39 @@ func stripAnsi(s string) string {
 	return b.String()
 }
 
-// A toast is a rounded-bordered card on the plain surface, not a flat tinted
-// rectangle: it carries its own border and paints no background.
-func TestToastIsABorderedCardWithNoBackground(t *testing.T) {
+// A toast is a slim chip: a level-coloured bar, no border, on the raised surface.
+func TestToastIsASlimBarChip(t *testing.T) {
 	m := New()
 	m.Push(Success, "saved")
 	raw := m.View()
 	plain := stripAnsi(raw)
-	if !strings.Contains(plain, "╭") || !strings.Contains(plain, "╰") {
-		t.Fatalf("toast has no rounded border:\n%s", plain)
+	if strings.ContainsAny(plain, "╭╮╰╯") {
+		t.Fatalf("toast has a border:\n%s", plain)
 	}
-	if strings.Contains(raw, "\x1b[48;") || strings.Contains(raw, ";48;") {
-		t.Fatalf("toast paints a background: %q", raw)
+	if !strings.Contains(plain, "▌") {
+		t.Fatalf("toast has no bar:\n%s", plain)
+	}
+	if !strings.Contains(raw, "48;") {
+		t.Fatalf("toast paints no background: %q", raw)
 	}
 	lines := strings.Split(plain, "\n")
 	for _, l := range lines {
 		if lipgloss.Width(l) != lipgloss.Width(lines[0]) {
 			t.Fatalf("toast is ragged:\n%s", plain)
 		}
+	}
+}
+
+func TestPushDedupesSameLevelAndText(t *testing.T) {
+	m := New()
+	m.Push(Error, "boom")
+	m.Push(Error, "boom")
+	if n := len(m.Levels()); n != 1 {
+		t.Fatalf("same toast twice should collapse to 1, got %d", n)
+	}
+	m.Push(Error, "other")
+	m.Push(Info, "boom")
+	if n := len(m.Levels()); n != 3 {
+		t.Fatalf("different text or level must still stack, got %d", n)
 	}
 }
