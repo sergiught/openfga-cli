@@ -766,8 +766,7 @@ func (m Model) resHeader(bx int) (head string, zones resHeaderZones) {
 	} else {
 		full = style.Heading.Render(resToggleFull)
 	}
-	prefix := style.Heading.Render("Resolution") + "  " +
-		style.Faint.Render(safeText(m.result.vals[0])+" "+safeText(m.result.vals[1])+" "+safeText(m.result.vals[2])) +
+	prefix := style.Faint.Render(safeText(m.result.vals[0])+" "+safeText(m.result.vals[1])+" "+safeText(m.result.vals[2])) +
 		"   "
 
 	// Walk the line left-to-right, recording each clickable label's range as we
@@ -804,9 +803,8 @@ func (m Model) queryBody() string {
 
 	// Resolution tree takes over the panel when open.
 	if m.showRes && m.resTree != nil {
-		w, _ := m.contentSize()
 		head, _ := m.resHeader(0)
-		return head + "\n" + style.SectionHeader("", w) + "\n" + m.resVP.View()
+		return head + "\n" + m.resVP.View()
 	}
 
 	// Mode selector: every query mode is shown as a segmented strip with the

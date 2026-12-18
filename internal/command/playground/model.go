@@ -963,8 +963,8 @@ func (m *Model) resize() {
 	if m.editorOpen {
 		m.reflowEditorScroll()
 	}
-	// Resolution viewport: a couple of rows below the query header/hint.
-	rh := h - 2
+	// Resolution viewport: one row below the header line.
+	rh := h - 1
 	if rh < 1 {
 		rh = 1
 	}
@@ -1021,15 +1021,19 @@ func (m *Model) refreshResVP() {
 	}
 	// vals carry the query the resolution ran for: [user, relation, object].
 	user, relation, object := m.result.vals[0], m.result.vals[1], m.result.vals[2]
-	if m.resPathOnly {
+	var body string
+	switch {
+	case !m.resPathOnly:
+		body = fga.RenderResolution(m.resTree, user, object, relation)
+	default:
 		if p := fga.GrantedPath(m.resTree); p != nil {
-			m.resVP.SetContent(fga.RenderResolution(p, user, object, relation))
+			body = fga.RenderResolution(p, user, object, relation)
 		} else {
-			m.resVP.SetContent(style.Faint.Render("no granting path — this relation doesn't resolve to the user"))
+			body = style.Faint.Render("no granting path — this relation doesn't resolve to the user")
 		}
-		return
 	}
-	m.resVP.SetContent(fga.RenderResolution(m.resTree, user, object, relation))
+	m.resVP.SetContent(body)
+	m.resVP.SetXOffset(topRowOffset(body, m.resVP.Width()))
 }
 
 // --- list population ---

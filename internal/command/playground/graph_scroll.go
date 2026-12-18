@@ -354,3 +354,25 @@ func firstVisibleRow(body string, width int) int {
 	}
 	return max(first, 0)
 }
+
+// topRowOffset is the horizontal offset that centres the first non-blank line
+// of body in a viewport width columns wide. A resolution tree centres its root
+// over every branch, so on a wide tree the root sits far right of column 0.
+func topRowOffset(body string, width int) int {
+	for _, line := range strings.Split(ansi.Strip(body), "\n") {
+		r := []rune(line)
+		lo, hi := -1, -1
+		for i, c := range r {
+			if c != ' ' {
+				if lo < 0 {
+					lo = i
+				}
+				hi = i
+			}
+		}
+		if lo >= 0 {
+			return max(0, (lo+hi)/2-width/2)
+		}
+	}
+	return 0
+}

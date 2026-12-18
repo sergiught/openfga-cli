@@ -93,3 +93,50 @@ func TestResolutionHeaderClickActions(t *testing.T) {
 		t.Error("a click off the header row must not change anything")
 	}
 }
+
+// A wide resolution tree centres its root over every branch, so the root sits
+// far right of the viewport's left edge. The tree must open with the root in
+// view, not on the empty canvas beside it.
+func TestResolutionTreeOpensWithItsRootInView(t *testing.T) {
+	var kids []*fga.ResNode
+	for i := 0; i < 8; i++ {
+		kids = append(kids, &fga.ResNode{Name: "document:roadmap#branch" + string(rune('a'+i)), Users: []string{"team:engineering#member"}})
+	}
+	root := &fga.ResNode{Name: "document:roadmap#viewer", Op: fga.ResUnion, Children: kids}
+	m := newTestModel()
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	mm := m.(Model)
+	mm.result.vals = [3]string{"user:anne", "viewer", "document:roadmap"}
+	mm.resTree = root
+	mm.resVP.SetWidth(60)
+	mm.refreshResVP()
+	vp := ansi.Strip(mm.resVP.View())
+	if !strings.Contains(strings.Split(vp, "\n")[0], "╭") {
+		t.Fatalf("the root box is out of view:\n%s", vp)
+	}
+}
+
+// The heading already reads "Tuple Queries ▸ Resolution", so the pane must not
+// repeat the word in a header of its own or draw a rule under it.
+func TestResolutionPaneHasNoDuplicateHeaderOrRule(t *testing.T) {
+	m := newTestModel()
+	mm := m.(Model)
+	mm.section = secQuery
+	mm.showRes = true
+	mm.resTree = &fga.ResNode{Name: "document:roadmap#viewer", Users: []string{"user:anne"}}
+	mm.result.vals = [3]string{"user:anne", "viewer", "document:roadmap"}
+	mm.resize()
+	mm.refreshResVP()
+	body := ansi.Strip(mm.queryBody())
+	if n := strings.Count(body, "Resolution"); n != 0 {
+		t.Errorf("the pane repeats the heading word %d times:\n%s", n, body)
+	}
+	for _, l := range strings.Split(body, "\n") {
+		if rl := strings.TrimSpace(l); strings.HasPrefix(rl, "──") && strings.Trim(rl, "─") == "" {
+			t.Errorf("the pane draws a rule:\n%s", body)
+		}
+	}
+	if got := len(strings.Split(body, "\n")); got > func() int { _, h := mm.contentSize(); return h }() {
+		t.Errorf("the pane is %d rows, taller than the main pane", got)
+	}
+}
