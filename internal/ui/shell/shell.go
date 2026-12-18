@@ -684,7 +684,7 @@ func connPill(t *TopBar, short bool) string {
 	}
 	bg := style.Red
 	if t.Conn == ConnOnline {
-		bg = style.Green
+		bg = style.Connected
 	}
 	base := lipgloss.NewStyle().Bold(true).Foreground(style.OnAccent).Background(bg)
 	dot := base

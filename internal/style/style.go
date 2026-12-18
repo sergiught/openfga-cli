@@ -51,6 +51,7 @@ var (
 	Violet      color.Color // second accent: mode chips, dialog borders/titles
 	Magenta     color.Color // second accent: selection + palette highlights
 	Orange      color.Color // third accent: the model pill
+	Connected   color.Color // the connection pill's green, distinct from Secondary
 	Fg          color.Color
 	Muted       color.Color
 	Faintc      color.Color
@@ -125,6 +126,11 @@ func Apply(t theme.Theme) {
 	Orange = t.Orange
 	if Orange == nil {
 		Orange = t.Warning
+	}
+
+	Connected = t.Connected
+	if Connected == nil {
+		Connected = t.Success
 	}
 
 	Indigo, Pink, Cyan = Secondary, Keyword, Accent

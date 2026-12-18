@@ -2,6 +2,7 @@ package shell
 
 import (
 	"image/color"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/style/styletest"
+	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/logo"
 )
@@ -1529,5 +1531,27 @@ func TestLogoIsPlainUnderMono(t *testing.T) {
 	sb := s.renderSidebar(s.bodyHeight())
 	if !strings.Contains(sb, "▟███▙") || styletest.ColourSGR.MatchString(sb) {
 		t.Errorf("mono logo must be present and uncoloured: %q", sb)
+	}
+}
+
+func TestConnectedPillIsNotTheProfilePillColour(t *testing.T) {
+	t.Cleanup(func() { style.SetTheme("aurora") })
+	for _, name := range theme.Names() {
+		if name == "mono" {
+			continue
+		}
+		style.SetTheme(name)
+		online := connPill(&TopBar{Conn: ConnOnline, ConnLabel: "connected"}, false)
+		profile := pill(TopSeg{Text: "p"}, style.Secondary)
+		bg := func(s string) string {
+			m := regexp.MustCompile(`48;2;\d+;\d+;\d+`).FindString(s)
+			if m == "" {
+				t.Fatalf("theme %s: no background in %q", name, s)
+			}
+			return m
+		}
+		if bg(online) == bg(profile) {
+			t.Errorf("theme %s: connected and profile pills share %s", name, bg(online))
+		}
 	}
 }

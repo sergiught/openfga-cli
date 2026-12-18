@@ -2,6 +2,7 @@ package style
 
 import (
 	"image/color"
+	"math"
 	"strings"
 	"testing"
 
@@ -354,5 +355,39 @@ func TestCardWrapsAtWordBoundaries(t *testing.T) {
 		if !strings.ContainsAny(l[len(l)-1:], "/#@:,") {
 			t.Fatalf("line %d ends mid-word (%q):\n%s", i, l, out)
 		}
+	}
+}
+
+// Connected is the connection pill's green. It must read as a different green
+// from the profile pill (Secondary) in every colour theme, a theme without one
+// falls back to Success, and mono has none.
+func TestConnectedIsClearlyNotSecondary(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()) })
+	rgb := func(c color.Color) (float64, float64, float64) {
+		r, g, b, _ := c.RGBA()
+		return float64(r >> 8), float64(g >> 8), float64(b >> 8)
+	}
+	for _, name := range theme.Names() {
+		if name == "mono" {
+			continue
+		}
+		if !SetTheme(name) {
+			t.Fatalf("theme %s missing", name)
+		}
+		r1, g1, b1 := rgb(Connected)
+		r2, g2, b2 := rgb(Secondary)
+		if d := math.Abs(r1-r2) + math.Abs(g1-g2) + math.Abs(b1-b2); d < 40 {
+			t.Errorf("theme %s: connected %v is too close to secondary %v (distance %v)", name, Connected, Secondary, d)
+		}
+	}
+	th := theme.Default()
+	th.Connected = nil
+	Apply(th)
+	if Connected != Green {
+		t.Fatalf("nil Connected must fall back to Success, got %v", Connected)
+	}
+	SetTheme("mono")
+	if _, isNone := Connected.(lipgloss.NoColor); !isNone {
+		t.Fatalf("mono Connected must be NoColor, got %v", Connected)
 	}
 }
