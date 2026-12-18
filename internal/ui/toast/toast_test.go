@@ -73,3 +73,24 @@ func stripAnsi(s string) string {
 	}
 	return b.String()
 }
+
+// A toast is a rounded-bordered card on the plain surface, not a flat tinted
+// rectangle: it carries its own border and paints no background.
+func TestToastIsABorderedCardWithNoBackground(t *testing.T) {
+	m := New()
+	m.Push(Success, "saved")
+	raw := m.View()
+	plain := stripAnsi(raw)
+	if !strings.Contains(plain, "╭") || !strings.Contains(plain, "╰") {
+		t.Fatalf("toast has no rounded border:\n%s", plain)
+	}
+	if strings.Contains(raw, "\x1b[48;") || strings.Contains(raw, ";48;") {
+		t.Fatalf("toast paints a background: %q", raw)
+	}
+	lines := strings.Split(plain, "\n")
+	for _, l := range lines {
+		if lipgloss.Width(l) != lipgloss.Width(lines[0]) {
+			t.Fatalf("toast is ragged:\n%s", plain)
+		}
+	}
+}

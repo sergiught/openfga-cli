@@ -104,7 +104,7 @@ func (m Model) View() string {
 	return lipgloss.JoinVertical(lipgloss.Right, chips...)
 }
 
-// chip renders one toast: a colored icon beside wrapped text on a raised card.
+// chip renders one toast: a colored icon beside wrapped text in a rounded card bordered in the level colour.
 func chip(t entry) string {
 	ic, c := icons.I().Dot, style.Info
 	switch t.level {
@@ -114,15 +114,13 @@ func chip(t entry) string {
 		ic, c = icons.I().Cross, style.Red
 	}
 	body := lipgloss.NewStyle().
-		Foreground(style.Fg).Background(style.BgRaised).
+		Foreground(style.Fg).
 		Width(wrapWidth).Render(style.SanitizeTerminal(t.text))
-	// The separator space is part of the icon's styled segment (a bare " "
-	// between the two blocks would carry no background and read as a gap), and
-	// the icon block spans the body's full height so a wrapped error keeps the
-	// raised background down its whole left edge.
-	icon := lipgloss.NewStyle().
-		Foreground(c).Background(style.BgRaised).
+	// The icon block spans the body's full height so a wrapped error keeps its
+	// icon column aligned down the left edge.
+	icon := lipgloss.NewStyle().Foreground(c).
 		Height(lipgloss.Height(body)).Render(ic + " ")
-	return lipgloss.NewStyle().Background(style.BgRaised).Padding(0, 1).Render(
-		lipgloss.JoinHorizontal(lipgloss.Top, icon, body))
+	return lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).BorderForeground(c).
+		Padding(0, 1).Render(lipgloss.JoinHorizontal(lipgloss.Top, icon, body))
 }

@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"charm.land/log/v2"
 	"github.com/sergiught/go-openfga/openfga"
@@ -275,5 +276,43 @@ func TestSidebarNavDigitsMatchTheirBinding(t *testing.T) {
 			t.Fatalf("tab %q advertises [%s], but pressing it lands on %q",
 				sectionNames[i], it.Key, sectionNames[got])
 		}
+	}
+}
+
+// At a small terminal the help overlay is taller than the screen: it keeps its
+// border inside the frame and scrolls its content with the arrow keys.
+func TestHelpOverlayIsCappedAndScrolls(t *testing.T) {
+	m := newTestModel()
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 70, Height: 24})
+	m, _ = m.Update(key("3")) // Model has the longest help
+	m, _ = m.Update(key("?"))
+	first := ansi.Strip(m.(Model).viewString())
+	lines := strings.Split(first, "\n")
+	if len(lines) != 24 {
+		t.Fatalf("frame is %d rows, want 24", len(lines))
+	}
+	if !strings.Contains(first, "╭") || !strings.Contains(first, "╰") || !strings.Contains(first, "more") {
+		t.Fatalf("help overlay should be a closed box with a scroll hint:\n%s", first)
+	}
+	if strings.Contains(first, "? or esc to close") {
+		t.Fatalf("the closing hint should start below the fold:\n%s", first)
+	}
+	for i := 0; i < 80; i++ {
+		m, _ = m.Update(key("down"))
+	}
+	last := ansi.Strip(m.(Model).viewString())
+	if !strings.Contains(last, "? or esc to close") {
+		t.Fatalf("scrolling down should reach the end of the help:\n%s", last)
+	}
+	if !strings.Contains(last, "╭") || !strings.Contains(last, "╰") {
+		t.Fatalf("the border moved:\n%s", last)
+	}
+	m, _ = m.Update(key("esc"))
+	if m.(Model).helpOpen {
+		t.Error("esc should still close the help")
+	}
+	m, _ = m.Update(key("?"))
+	if got := ansi.Strip(m.(Model).viewString()); strings.Contains(got, "? or esc to close") {
+		t.Errorf("reopening the help should start at the top:\n%s", got)
 	}
 }

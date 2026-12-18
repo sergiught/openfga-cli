@@ -1008,6 +1008,18 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "?", "esc", "q", "enter":
 			m.helpOpen = false
+		case "up", "k":
+			m.scrollHelp(-1)
+		case "down", "j":
+			m.scrollHelp(1)
+		case "pgup", "b":
+			m.scrollHelp(-m.helpPage())
+		case "pgdown", "f", "space":
+			m.scrollHelp(m.helpPage())
+		case "home", "g":
+			m.helpScroll = 0
+		case "end", "G":
+			m.scrollHelp(1 << 20)
 		}
 		return m, nil
 	}
@@ -1160,6 +1172,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "?":
 		m.helpOpen = true
+		m.helpScroll = 0
 		return m, nil
 	}
 
@@ -1489,4 +1502,15 @@ func (m *Model) reflowEditorScroll() {
 	if m.editorTop < 0 {
 		m.editorTop = 0
 	}
+}
+
+// scrollHelp moves the help overlay by delta lines, clamped to its content.
+func (m *Model) scrollHelp(delta int) {
+	m.helpScroll = min(max(m.helpScroll+delta, 0), m.sh.DialogMaxScroll(m.helpBody()))
+}
+
+// helpPage is how far pgup/pgdn move the help overlay.
+func (m *Model) helpPage() int {
+	_, h := m.sh.DialogSize()
+	return max(h-2, 1)
 }

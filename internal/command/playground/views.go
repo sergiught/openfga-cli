@@ -71,6 +71,10 @@ func (m Model) viewString() string {
 		} else {
 			m.sh.SetDialog(title, body)
 		}
+		m.sh.SetDialogScroll(0)
+		if m.helpOpen {
+			m.sh.SetDialogScroll(m.helpScroll)
+		}
 	} else {
 		m.sh.SetDialog("", "")
 	}

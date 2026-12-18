@@ -383,6 +383,9 @@ type Model struct {
 
 	// helpOpen shows the ? keybinding overlay.
 	helpOpen bool
+	// helpScroll is the lines the help overlay is scrolled by when it is taller
+	// than the terminal.
+	helpScroll int
 
 	// wb holds the Tests-workbench state: the parsed workspace behind a seeded
 	// `model test --playground` run, its file navigator tree, run results,

@@ -8,6 +8,7 @@
 package shell
 
 import (
+	"fmt"
 	"image/color"
 	"math"
 	"strings"
@@ -77,6 +78,7 @@ type Shell struct {
 
 	dialogTitle, dialogBody string
 	dialogAccent            color.Color // border + title tint (defaults to Primary)
+	dialogScroll            int         // body lines scrolled off the top of a tall dialog
 	dialogWide              bool        // the dialog spans the terminal instead of half of it
 	toast                   string
 
@@ -285,6 +287,32 @@ func (s *Shell) SetDialog(title, body string, accent ...color.Color) {
 	}
 }
 
+// SetDialogScroll sets how many body lines the dialog is scrolled by when its
+// content is taller than the terminal. It is clamped when drawn, and applies to
+// the current dialog only until the next SetDialogScroll.
+func (s *Shell) SetDialogScroll(off int) { s.dialogScroll = off }
+
+// dialogBodyRows is the body rows a dialog can show: the terminal height less
+// a margin row above and below, the border (2) and the title with its blank (2).
+func (s *Shell) dialogBodyRows() int { return max(s.height-2-2-2, 1) }
+
+// wrapDialogBody wraps body to the dialog's interior, so scrolling counts the
+// rows the box really draws rather than the source lines.
+func (s *Shell) wrapDialogBody(body string) string {
+	return ansi.Wrap(body, max(s.dialogOuterWidth(s.dialogWide)-6, 1), "")
+}
+
+// DialogMaxScroll is the furthest SetDialogScroll can usefully go for body,
+// zero when it fits.
+func (s *Shell) DialogMaxScroll(body string) int {
+	n := strings.Count(s.wrapDialogBody(body), "\n") + 1
+	rows := s.dialogBodyRows()
+	if n <= rows {
+		return 0
+	}
+	return n - (rows - 1) // one row is the scroll hint
+}
+
 // SetWideDialog is SetDialog for content that needs room: the dialog spans
 // the terminal (width-8) instead of half of it.
 func (s *Shell) SetWideDialog(title, body string, accent ...color.Color) {
@@ -322,7 +350,7 @@ func (s *Shell) SetEntrance(frac float64, ghost bool) {
 }
 
 // View composes the full frame on a canvas: a flat sidebar/main/status base
-// with no painted surface backgrounds, an optional dimmed scrim + shadowed
+// with no painted surface backgrounds, an optional dimmed scrim + bordered
 // dialog centered on top, and a bottom-right toast layered above everything.
 func (s *Shell) View() string {
 	body := s.bodyHeight()
@@ -352,11 +380,6 @@ func (s *Shell) View() string {
 			if dy > 0 {
 				dy-- // rises into place, never above the top
 			}
-		} else {
-			// Shadow: a BgOverlay-filled block offset +1,+1 behind the dialog.
-			shadow := lipgloss.NewStyle().Background(style.BgOverlay).
-				Width(dw).Height(dh).Render("")
-			layers = append(layers, lipgloss.NewLayer(shadow).X(dx+1).Y(dy+1).Z(1))
 		}
 		layers = append(layers, lipgloss.NewLayer(dlg).X(dx).Y(dy).Z(2))
 	} else if s.entranceFrac > 0 && s.sidebarOccupied() > 0 {
@@ -446,8 +469,8 @@ func joinColumns(left string, leftW int, right string) string {
 
 // renderDialog draws the modal box: a rounded, primary-bordered panel with the
 // title bold above the body. The interior is flat (base surface) — the active
-// form field carries the only highlight; the drop shadow and dimmed scrim give
-// the modal its depth.
+// form field carries the only highlight; the dimmed scrim gives the modal its
+// depth.
 func (s *Shell) renderDialog() string {
 	dw := s.dialogOuterWidth(s.dialogWide)
 	accent := s.dialogAccent
@@ -458,10 +481,18 @@ func (s *Shell) renderDialog() string {
 		accent = style.Blend(style.BgBase, accent, max(s.dialogP, 0))
 	}
 	title := lipgloss.NewStyle().Bold(true).Foreground(accent).Render(s.dialogTitle)
+	body := s.dialogBody
+	if maxOff := s.DialogMaxScroll(body); maxOff > 0 {
+		lines := strings.Split(s.wrapDialogBody(body), "\n")
+		rows := s.dialogBodyRows() - 1
+		off := min(max(s.dialogScroll, 0), maxOff)
+		body = strings.Join(lines[off:off+rows], "\n") + "\n" +
+			style.Faint.Render(fmt.Sprintf("↑↓ pgup/pgdn scroll · %d more", len(lines)-off-rows))
+	}
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).BorderForeground(accent).
 		Width(dw).Padding(0, 2).
-		Render(title + "\n\n" + s.dialogBody)
+		Render(title + "\n\n" + body)
 }
 
 // DialogSize returns the interior content budget of the modal dialog:

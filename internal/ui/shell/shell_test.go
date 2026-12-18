@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -1259,5 +1260,61 @@ func TestNoNavItemsMeansNoSidebarColumn(t *testing.T) {
 		if mw, _ := s.MainSize(); mw != w-3 {
 			t.Errorf("w=%d: MainSize width = %d, want %d", w, mw, w-3)
 		}
+	}
+}
+
+// A dialog taller than the terminal keeps its whole border on screen and
+// scrolls its content inside, so the last line stays reachable.
+func TestTallDialogIsCappedAndScrollsInsideItsBorder(t *testing.T) {
+	var body []string
+	for i := 0; i < 60; i++ {
+		body = append(body, "line "+strconv.Itoa(i))
+	}
+	s := New()
+	s.SetSize(100, 20)
+	s.SetSidebar([]NavItem{{Label: "Model", Active: true}})
+	s.SetMain("Title", "body")
+	s.SetDialog("Keys", strings.Join(body, "\n"))
+
+	frame := stripAnsi(s.View())
+	lines := strings.Split(frame, "\n")
+	if len(lines) != 20 {
+		t.Fatalf("frame is %d rows, want 20", len(lines))
+	}
+	if !strings.Contains(frame, "╭") || !strings.Contains(frame, "╰") {
+		t.Fatalf("the dialog lost its top or bottom border:\n%s", frame)
+	}
+	if strings.Contains(frame, "line 59") || !strings.Contains(frame, "line 0") {
+		t.Fatalf("unscrolled, the dialog should open on its first lines:\n%s", frame)
+	}
+
+	maxOff := s.DialogMaxScroll(strings.Join(body, "\n"))
+	if maxOff <= 0 {
+		t.Fatalf("DialogMaxScroll = %d, want a positive range", maxOff)
+	}
+	s.SetDialogScroll(maxOff + 100) // over-scroll is clamped
+	frame = stripAnsi(s.View())
+	if !strings.Contains(frame, "line 59") || strings.Contains(frame, "line 0\n") {
+		t.Fatalf("scrolled to the end, the dialog should show the last line:\n%s", frame)
+	}
+	if !strings.Contains(frame, "╭") || !strings.Contains(frame, "╰") {
+		t.Fatalf("the border moved when scrolling:\n%s", frame)
+	}
+	s.SetDialog("Keys", "short")
+	if strings.Contains(stripAnsi(s.View()), "more") {
+		t.Error("a dialog that fits shows no scroll hint")
+	}
+}
+
+// The dialog has no painted shadow rectangle behind it: the frame carries no
+// background colour at all (depth comes from the dimmed scrim and the border).
+func TestDialogPaintsNoShadowRectangle(t *testing.T) {
+	s := New()
+	s.SetSize(100, 30)
+	s.SetSidebar([]NavItem{{Label: "Model", Active: true}})
+	s.SetMain("Title", "body")
+	s.SetDialog("Pick", "one\ntwo")
+	if raw := s.View(); strings.Contains(raw, "\x1b[48;") || strings.Contains(raw, ";48;") {
+		t.Fatal("the dialog frame paints a background (shadow) block")
 	}
 }
