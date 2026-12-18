@@ -324,8 +324,8 @@ func TestGlassRowsPadsEveryLineToWidth(t *testing.T) {
 			t.Errorf("line %d width = %d, want 20", i, w)
 		}
 	}
-	if !strings.Contains(got, "\x1b[48;2;") {
-		t.Error("glass rows must carry a background tint")
+	if strings.Contains(got, "\x1b[48;") {
+		t.Error("notebook rows are flat: no background tint")
 	}
 	Apply(theme.Mono())
 	t.Cleanup(func() { Apply(theme.Default()) })
@@ -334,25 +334,27 @@ func TestGlassRowsPadsEveryLineToWidth(t *testing.T) {
 	}
 }
 
-func TestCardHasGradientTitleBarAndFilledBody(t *testing.T) {
+func TestCardIsARoundedBoxWithTheTitleInsetInTheTopBorder(t *testing.T) {
 	Apply(theme.Default())
 	got := Card("Store", "id: 1\nname: demo", 24)
 	lines := strings.Split(got, "\n")
-	if len(lines) != 3 {
-		t.Fatalf("lines = %d, want 3", len(lines))
+	if len(lines) != 4 {
+		t.Fatalf("lines = %d, want 4 (top border, 2 body rows, bottom border)", len(lines))
 	}
 	for i, ln := range lines {
 		if w := lipgloss.Width(ln); w != 24 {
 			t.Errorf("line %d width = %d, want 24", i, w)
 		}
 	}
-	if !strings.HasPrefix(stripANSI(lines[0]), " Store") || !strings.Contains(stripANSI(lines[1]), "id: 1") {
+	plain := strings.Split(stripANSI(got), "\n")
+	if !strings.HasPrefix(plain[0], "╭─ Store ") || !strings.HasSuffix(plain[0], "╮") {
+		t.Errorf("title must be inset in the top border: %q", plain[0])
+	}
+	if !strings.Contains(plain[1], "id: 1") || !strings.HasPrefix(plain[3], "╰") || !strings.HasSuffix(plain[3], "╯") {
 		t.Errorf("unexpected card content %q", stripANSI(got))
 	}
-	// Gradient bar: the first and last header cells have different backgrounds.
-	h := CardHeaderStops(24)
-	if h[0] == h[23] {
-		t.Error("header stops must sweep")
+	if strings.Contains(got, "\x1b[48;") {
+		t.Error("the card body is unfilled in the notebook look")
 	}
 }
 
@@ -365,8 +367,12 @@ func TestCardWrapsLongBodyAndMonoIsPlain(t *testing.T) {
 			t.Errorf("line %d width = %d", i, w)
 		}
 	}
-	if joined := strings.ReplaceAll(strings.ReplaceAll(stripANSI(got), "\n", ""), " ", ""); !strings.Contains(joined, long) {
-		t.Error("wrapping must keep every character of the body")
+	var body strings.Builder
+	for _, ln := range strings.Split(stripANSI(got), "\n") {
+		body.WriteString(strings.Trim(ln, "╭╮╰╯─│ T"))
+	}
+	if body.String() != long {
+		t.Errorf("wrapping must keep every character of the body, got %q", body.String())
 	}
 	t.Cleanup(func() { Apply(theme.Default()) })
 	Apply(theme.Mono())
@@ -374,8 +380,8 @@ func TestCardWrapsLongBodyAndMonoIsPlain(t *testing.T) {
 	if styletest.ColourSGR.MatchString(got) || !strings.Contains(got, "T") || !strings.Contains(got, "body") {
 		t.Errorf("mono card = %q", got)
 	}
-	if first := strings.SplitN(got, "\n", 2)[0]; !strings.Contains(first, ";4") && !strings.Contains(first, "[4") {
-		t.Errorf("mono card title must be underlined in place of the header bar: %q", first)
+	if first := strings.SplitN(got, "\n", 2)[0]; !strings.HasPrefix(first, "╭─ T ") {
+		t.Errorf("mono card keeps the inset title in a plain rounded box: %q", first)
 	}
 }
 
@@ -425,5 +431,30 @@ func TestSoftPillTrailMonoKeepsEdgeAndText(t *testing.T) {
 	}
 	if styletest.ColourSGR.MatchString(SoftPillTrail("Model", "3", 20)) {
 		t.Error("mono pill must carry no colour")
+	}
+}
+
+// Orange is the third accent (the model pill): every colour theme defines its
+// own, a theme without one falls back to Warning (Amber), and mono has none.
+func TestOrangeIsPerThemeWithWarningFallback(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()) })
+	if !SetTheme("aurora") || Orange == Amber {
+		t.Fatalf("aurora must define its own orange, got %v (warning %v)", Orange, Amber)
+	}
+	aurora := Orange
+	if !SetTheme("dracula") || Orange == aurora {
+		t.Fatalf("dracula's orange must come from its theme, got %v", Orange)
+	}
+	th := theme.Default()
+	th.Orange = nil
+	Apply(th)
+	if Orange != Amber {
+		t.Fatalf("nil Orange must fall back to Amber, got %v", Orange)
+	}
+	if !SetTheme("mono") {
+		t.Fatal("mono theme missing")
+	}
+	if _, isNone := Orange.(lipgloss.NoColor); !isNone {
+		t.Fatalf("mono Orange must be NoColor, got %v", Orange)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/openfga/language/pkg/go/transformer"
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
@@ -472,7 +473,7 @@ func TestGraphLoadRevealsSelectedCard(t *testing.T) {
 	if b.Y < mm.graphVP.Height() {
 		t.Fatalf("fixture no longer puts the first card (%s, y=%d) below the fold", b.Type, b.Y)
 	}
-	if title := b.Y + 1; title < mm.graphVP.YOffset() || title >= mm.graphVP.YOffset()+mm.graphVP.Height() {
+	if title := b.Y; title < mm.graphVP.YOffset() || title >= mm.graphVP.YOffset()+mm.graphVP.Height() {
 		t.Fatalf("title row %d of %s outside viewport [%d,%d)", title, b.Type, mm.graphVP.YOffset(), mm.graphVP.YOffset()+mm.graphVP.Height())
 	}
 	if b.X < mm.graphVP.XOffset() || b.X >= mm.graphVP.XOffset()+mm.graphVP.Width() {
@@ -704,7 +705,48 @@ func TestGraphWeightedRoundTripRevealsSelectedCard(t *testing.T) {
 	if b.Y < mm.graphVP.Height() {
 		t.Fatalf("fixture no longer puts the first card (%s, y=%d) below the fold", b.Type, b.Y)
 	}
-	if title := b.Y + 1; title < mm.graphVP.YOffset() || title >= mm.graphVP.YOffset()+mm.graphVP.Height() {
+	if title := b.Y; title < mm.graphVP.YOffset() || title >= mm.graphVP.YOffset()+mm.graphVP.Height() {
 		t.Fatalf("title row %d of %s outside viewport [%d,%d)", title, b.Type, mm.graphVP.YOffset(), mm.graphVP.YOffset()+mm.graphVP.Height())
+	}
+}
+
+// The notebook layout moved the main pane's origin (divider column, heading
+// row). Clicks must land through the whole model at that origin: a list row in
+// the Tests tree and a card in the graph, each at the cell the frame draws.
+func TestNotebookOriginClicksReachListRowAndGraphCard(t *testing.T) {
+	configtest.Isolate(t)
+
+	// List row: the click selects the row the frame draws under it.
+	mod := newTestModel().(Model)
+	wbSeedDocuments(&mod)
+	mod.wb.results = failingTestResults()
+	mod.section = secTestResults
+	mod.focus = shell.FocusPanel
+	mod.wb.treeSel = 0
+	var tm tea.Model = mod
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	lm := tm.(Model)
+	bx, by := lm.sh.MainBodyOrigin()
+	frame := strings.Split(ansi.Strip(lm.viewString()), "\n")
+	if row := frame[by+5]; !strings.Contains(row, "bob") {
+		t.Fatalf("frame row %d under MainBodyOrigin should draw bob's test row; got %q", by+5, row)
+	}
+	next, _ := tm.Update(tea.MouseClickMsg{X: bx + 2, Y: by + 5, Button: tea.MouseLeft})
+	if got := next.(Model).wb.treeSel; got != 2 {
+		t.Errorf("click on the drawn bob row selected node %d, want 2", got)
+	}
+
+	// Graph card: the click selects the card drawn at that cell.
+	gm := loadedFocused(largeGraph()).(Model)
+	gx, gy := gm.sh.MainBodyOrigin()
+	b := gm.graphBounds[1]
+	cardRow := strings.Split(ansi.Strip(gm.viewString()), "\n")[gy+gm.graphHeaderHeight()+b.Y]
+	if !strings.ContainsRune(cardRow, '╭') {
+		t.Fatalf("frame row for card %q should draw its top border; got %q", b.Type, cardRow)
+	}
+	var g tea.Model = gm
+	g, _ = g.Update(tea.MouseClickMsg{X: gx + b.X + 1, Y: gy + gm.graphHeaderHeight() + b.Y + 1, Button: tea.MouseLeft})
+	if got := g.(Model).graphSel; got != b.Type {
+		t.Errorf("click on the drawn card selected %q, want %q", got, b.Type)
 	}
 }

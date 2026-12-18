@@ -1,8 +1,7 @@
 schema 1.1   ─ direct   ─ inherited   ● cheap  ● moderate  ● costly  ∞ recursive
 
-                                            ╭────────────────────────────╮
- ╭──────────────────────────────────╮       │  ╭────────────────╮        │
- │ repo                             │       │╭▸┤ organization   │        │ ╭──────╮
- │ ● admin ←user ⇡member from owner ├───────╯│ │ ● member ←user ├────────┴▸┤ user │
- │ ● owner ←organization            ├────────╯ ╰────────────────╯          ╰──────╯
+                                     ╭───────────────────────────────────╮
+ ╭─ repo ───────────────────────────╮│         ╭─ organization ─╮        │ ╭─ user ─╮
+ │ ● admin ←user ⇡member from owner ├╯       ╭▸┤ ● member ←user ├────────┴▸┤        │
+ │ ● owner ←organization            ├────────╯ ╰────────────────╯          ╰────────╯
  ╰──────────────────────────────────╯

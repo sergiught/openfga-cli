@@ -209,7 +209,8 @@ func (m *Model) revealSelectedGraphCard() {
 		return
 	}
 	m.revealGraphColumns(b)
-	if title := b.Y + 1; title < m.graphVP.YOffset() || title >= m.graphVP.YOffset()+m.graphVP.Height() {
+	// The type name sits in the card's top border, so the title row is b.Y.
+	if title := b.Y; title < m.graphVP.YOffset() || title >= m.graphVP.YOffset()+m.graphVP.Height() {
 		m.snapGraphTo(b.Y)
 	}
 }

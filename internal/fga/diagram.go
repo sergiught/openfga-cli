@@ -325,11 +325,11 @@ func (g Graph) buildBoxes(opts DiagramOptions) []*nodeBox {
 		}
 		// Cards fit their widest content; the pannable viewport absorbs the
 		// extra width so nothing is truncated.
-		b.innerW = max(b.innerW, len(b.title))
-		b.w = b.innerW + 4 // borders + one space of padding each side
-		b.h = 3            // top border + title + bottom border
+		b.innerW = max(b.innerW, len(b.title)+2) // room for the inset title and a trailing dash
+		b.w = b.innerW + 4                       // borders + one space of padding each side
+		b.h = 3                                  // top border + one row + bottom border
 		if len(b.rows) > 0 {
-			b.h += perCol // one line per relation row, right under the header
+			b.h = 2 + perCol // one line per relation row under the top border
 		}
 		boxes = append(boxes, b)
 	}
@@ -350,7 +350,7 @@ func fillRowIndex(b *nodeBox) {
 	i := 0
 	for _, col := range b.cols {
 		for j := range col {
-			b.rowY[b.rels[i]] = b.y + 2 + j
+			b.rowY[b.rels[i]] = b.y + 1 + j
 			i++
 		}
 	}
@@ -710,87 +710,60 @@ func paintPulses(c *canvas, paths [][][2]int, phase float64) {
 }
 
 func drawBox(c *canvas, b *nodeBox, selected bool, stops map[int][]color.Color) {
-	bc := style.BgHighlight
+	bc := style.Subtle
 	if selected {
-		bc = style.Accent
+		bc = style.Primary
 	}
 	left, right := b.x, b.x+b.w-1
 	top := b.y
 	innerStart := b.x + 2
+	bottom := b.y + b.h - 1
 
 	c.set(left, top, scell{r: '╭', fg: bc})
 	c.set(right, top, scell{r: '╮', fg: bc})
+	c.set(left, bottom, scell{r: '╰', fg: bc})
+	c.set(right, bottom, scell{r: '╯', fg: bc})
 	for x := left + 1; x < right; x++ {
 		c.set(x, top, scell{r: '─', fg: bc})
+		c.set(x, bottom, scell{r: '─', fg: bc})
+	}
+	for y := top + 1; y < bottom; y++ {
+		c.set(left, y, scell{r: '│', fg: bc})
+		c.set(right, y, scell{r: '│', fg: bc})
+		for x := left + 1; x < right; x++ {
+			c.set(x, y, scell{r: ' '})
+		}
 	}
 
-	// Title row with a filled accent header bar.
-	ty := top + 1
-	c.set(left, ty, scell{r: '│', fg: bc})
-	c.set(right, ty, scell{r: '│', fg: bc})
-	// The bar is a left-to-right brand gradient (flat Primary under mono).
-	n := right - left - 1
-	bar, ok := stops[n]
-	if !ok {
-		bar = style.CardHeaderStops(n)
-		stops[n] = bar
+	// Type name inset in the top border: " name " in bold accent.
+	x := left + 2
+	c.set(x, top, scell{r: ' '})
+	x++
+	for i := 0; i < len(b.title) && x < right-2; i++ {
+		c.set(x, top, scell{r: b.title[i].r, fg: style.Primary, bold: true, ul: style.Active.Name == "mono"})
+		x++
 	}
-	barAt := func(x int) color.Color {
-		if i := x - left - 1; i >= 0 && i < len(bar) {
-			return bar[i]
-		}
-		return style.Primary
-	}
-	for x := left + 1; x < right; x++ {
-		c.set(x, ty, scell{r: ' ', bg: barAt(x)})
-	}
-	for i := 0; i < b.innerW; i++ {
-		s := scell{r: ' ', fg: style.OnAccent, bg: barAt(innerStart + i), bold: true}
-		if i < len(b.title) {
-			s.r = b.title[i].r
-			s.ul = style.Active.Name == "mono"
-		}
-		c.set(innerStart+i, ty, s)
-	}
+	c.set(x, top, scell{r: ' '})
 
 	if len(b.rows) > 0 {
-		for y := ty + 1; y < b.y+b.h-1; y++ {
-			c.set(left, y, scell{r: '│', fg: bc})
-			c.set(right, y, scell{r: '│', fg: bc})
-			for i := 0; i < b.innerW; i++ {
-				c.set(innerStart+i, y, scell{r: ' '})
-			}
-		}
 		off := 0
 		for ci, col := range b.cols {
 			for j, row := range col {
 				for i, s := range row {
-					c.set(innerStart+off+i, ty+1+j, s)
+					c.set(innerStart+off+i, top+1+j, s)
 				}
 			}
 			off += b.colW[ci] + 2
 		}
 	}
 
-	bottom := b.y + b.h - 1
-	c.set(left, bottom, scell{r: '╰', fg: bc})
-	c.set(right, bottom, scell{r: '╯', fg: bc})
-	for x := left + 1; x < right; x++ {
-		c.set(x, bottom, scell{r: '─', fg: bc})
-	}
-
-	// Fill the card body (everything but the header bar and the border) so the
-	// card reads as a raised surface. Border cells keep the page background: a
-	// line glyph only covers the middle of its cell, and the rest must not
-	// look filled.
-	for y := top + 1; y < bottom; y++ {
-		if y == ty {
-			continue
-		}
-		for x := left + 1; x < right; x++ {
-			if cell := c.cells[y][x]; cell.bg == nil {
-				cell.bg = style.BgCard
-				c.cells[y][x] = cell
+	// Focus: a thick accent bar in the gutter left of the selected card.
+	if selected {
+		for y := top; y <= bottom; y++ {
+			if left-1 >= 0 && y < c.h {
+				if cell := c.cells[y][left-1]; cell.r == 0 || cell.r == ' ' {
+					c.set(left-1, y, scell{r: '┃', fg: style.Primary})
+				}
 			}
 		}
 	}

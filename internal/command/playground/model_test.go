@@ -27,6 +27,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
@@ -1467,20 +1468,27 @@ func TestAssertionWriteErrorShowsDialog(t *testing.T) {
 	}
 }
 
-// TestFooterLabelsAndFullModelID verifies the footer shows the selected store's
-// name and the model id in full (no truncation).
-func TestFooterLabelsAndFullModelID(t *testing.T) {
+// topBarRow is the first frame row: the badge and the profile, store and model
+// pills.
+func topBarRow(m tea.Model) string {
+	return strings.SplitN(ansi.Strip(m.(Model).viewString()), "\n", 2)[0]
+}
+
+// TestTopBarShowsTheStoreAndFullModelID verifies the top bar's pills show the
+// selected store's name and the model id in full (no truncation).
+func TestTopBarShowsTheStoreAndFullModelID(t *testing.T) {
 	m := newTestModel()
-	// The footer now leads with a Profile chip; widen the terminal so the full
-	// (untruncated) model id still fits alongside it.
+	// Widen the terminal so the full (untruncated) model id fits beside the
+	// other pills.
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 32})
 	m, _ = m.Update(modelLoadedMsg{modelID: "01HXMODEL00000000000000000", graph: sampleGraph()})
-	out := ansi.Strip(m.(Model).viewString())
-	if !strings.Contains(out, "Model ID: 01HXMODEL00000000000000000") {
-		t.Errorf("footer should show the full labeled model id; got:\n%s", out)
+	bar := topBarRow(m)
+	ic := icons.I()
+	if !strings.Contains(bar, strings.TrimSpace(ic.Model+" 01HXMODEL00000000000000000")) {
+		t.Errorf("top bar should show the full model id in its pill; got:\n%s", bar)
 	}
-	if !strings.Contains(out, "Store: demo") {
-		t.Error("footer should show the selected store name")
+	if !strings.Contains(bar, strings.TrimSpace(ic.Store+" demo")) {
+		t.Errorf("top bar should show the selected store name; got:\n%s", bar)
 	}
 }
 
@@ -1532,38 +1540,38 @@ func TestAssertionAddFormErrorShowsDialog(t *testing.T) {
 	}
 }
 
-// TestFooterStoreNameAndLatestTag verifies the footer shows the store *name*
+// TestTopBarStoreNameAndLatestTag verifies the top bar shows the store *name*
 // (not id) and tags the model "(latest)" only when it is the store's newest.
-func TestFooterStoreNameAndLatestTag(t *testing.T) {
+func TestTopBarStoreNameAndLatestTag(t *testing.T) {
 	m := newTestModel()
-	// Wide enough for the chips to sit alongside the (verbose) key hints.
+	ic := icons.I()
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 32})
 	// A ReadLatest load is tagged latest.
 	m, _ = m.Update(modelLoadedMsg{modelID: "01HXNEW", graph: sampleGraph(), latest: true})
-	out := ansi.Strip(m.(Model).viewString())
-	if !strings.Contains(out, "Store: demo") {
-		t.Error("footer should show the store name, not the id")
+	bar := topBarRow(m)
+	if !strings.Contains(bar, strings.TrimSpace(ic.Store+" demo")) {
+		t.Errorf("top bar should show the store name, not the id; got:\n%s", bar)
 	}
-	if !strings.Contains(out, "Model ID: 01HXNEW (latest)") {
-		t.Errorf("the newest model should be tagged (latest); got:\n%s", out)
+	if !strings.Contains(bar, strings.TrimSpace(ic.Model+" 01HXNEW (latest)")) {
+		t.Errorf("the newest model should be tagged (latest); got:\n%s", bar)
 	}
 
 	// Picking an older model (not models[0]) drops the tag.
 	m, _ = m.Update(modelsListedMsg{models: []openfga.AuthorizationModel{{ID: "01HXNEW"}, {ID: "01HXOLD"}}})
 	m, _ = m.Update(modelLoadedMsg{modelID: "01HXOLD", graph: sampleGraph()})
-	out = ansi.Strip(m.(Model).viewString())
-	if strings.Contains(out, "(latest)") {
-		t.Errorf("a non-newest model must not be tagged (latest); got:\n%s", out)
+	bar = topBarRow(m)
+	if strings.Contains(bar, "(latest)") {
+		t.Errorf("a non-newest model must not be tagged (latest); got:\n%s", bar)
 	}
-	if !strings.Contains(out, "Model ID: 01HXOLD") {
-		t.Error("footer should show the picked model id")
+	if !strings.Contains(bar, strings.TrimSpace(ic.Model+" 01HXOLD")) {
+		t.Errorf("top bar should show the picked model id; got:\n%s", bar)
 	}
 }
 
-// TestFooterStoreNameFromLoadedList verifies the footer labels the active store
+// TestTopBarStoreNameFromLoadedList verifies the top bar labels the active store
 // with the name from the loaded stores list (the config-store startup path,
 // where no selection cached the name yet).
-func TestFooterStoreNameFromLoadedList(t *testing.T) {
+func TestTopBarStoreNameFromLoadedList(t *testing.T) {
 	cl, _ := openfga.NewClient("http://localhost:8080")
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	mdl := newModel(context.Background(), a, cl, "cfg-store", "")
@@ -1573,9 +1581,9 @@ func TestFooterStoreNameFromLoadedList(t *testing.T) {
 		{ID: "other", Name: "staging"},
 		{ID: "cfg-store", Name: "production"},
 	}})
-	out := ansi.Strip(m.(Model).viewString())
-	if !strings.Contains(out, "Store: production") {
-		t.Errorf("footer should label the active store from the loaded list; got:\n%s", out)
+	bar := topBarRow(m)
+	if !strings.Contains(bar, strings.TrimSpace(icons.I().Store+" production")) {
+		t.Errorf("top bar should label the active store from the loaded list; got:\n%s", bar)
 	}
 }
 

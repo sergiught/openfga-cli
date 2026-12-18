@@ -49,26 +49,17 @@ func (m Model) viewString() string {
 	m.sh.SetBrand("", m.version)
 	m.sh.SetMain(m.mainTitle(), m.sectionBody())
 	// Always advertise the help overlay so every binding is discoverable.
-	st := shell.Status{Left: m.sectionStatus(), Keys: append(m.statusKeys(), "? help")}
-	// The active profile leads the footer as the connection identity.
-	st.Profile = "Profile: " + safeText(m.profile)
-	// Show the selected store's name and the full (untruncated) model id, tagged
-	// "(latest)" when it is the store's newest model.
-	if name := m.currentStoreName(); name != "" {
-		st.Store = "Store: " + safeText(name)
-	}
-	if m.modelID != "" {
-		st.Model = "Model ID: " + safeText(m.modelID)
-		if m.modelIsLatest {
-			st.Model += " (latest)"
-		}
-	}
+	st := shell.Status{Left: m.mutationStatus, Keys: append(m.statusKeys(), "? help")}
+	st.Mode = strings.ToUpper(sectionNames[m.section])
 	if m.section == secQuery {
 		st.Mode = strings.ToUpper(queryModes[m.qmode])
 	}
+	st.Position = m.positionText()
 	if m.loading {
 		st.Spinner = m.spinner.View()
 	}
+	m.sh.SetTop("", "", m.toolbarText(), style.Faint.Render(m.sectionStatus()))
+	m.sh.SetTopBar(m.topBarPills())
 	m.sh.SetStatus(st)
 
 	if title, body := m.dialogContent(); body != "" {
@@ -1269,4 +1260,105 @@ func changeHint(storeID string) string {
 		return "Select a store first — press 2"
 	}
 	return "No changes recorded yet"
+}
+
+// topBarPills is the right side of the top bar: profile, store and model
+// pills plus the connection status.
+func (m Model) topBarPills() shell.TopBar {
+	ic := icons.I()
+	store := "no store"
+	if n := m.currentStoreName(); n != "" {
+		store = safeText(n)
+	}
+	t := shell.TopBar{
+		Profile: shell.TopSeg{Icon: ic.Profile, Text: safeText(m.profile)},
+		Store:   shell.TopSeg{Icon: ic.Store, Text: store},
+		Busy:    m.mutationStatus != "" || m.loading,
+	}
+	if m.modelID != "" {
+		t.Model = shell.TopSeg{Icon: ic.Model, Text: safeText(m.modelID)}
+		if m.modelIsLatest {
+			t.Suffix = " (latest)"
+		}
+	}
+	t.Conn = style.Dot(style.DotOnline) + " " + style.Faint.Render("connected")
+	switch {
+	case m.connLost:
+		t.Conn = style.Dot(style.DotError) + " " + style.Faint.Render("connection lost")
+	case m.storeID == "":
+		t.Conn = style.Dot(style.DotOffline) + " " + style.Faint.Render("disconnected")
+	}
+	return t
+}
+
+// toolbarText lists the current section's main actions as plain text.
+func (m Model) toolbarText() string {
+	var groups [][2]string
+	switch m.section {
+	case secProfiles:
+		groups = [][2]string{{"↵", "switch"}, {"a", "+ add"}, {"e", "edit"}, {"d", "✕ delete"}, {"/", "filter"}}
+	case secStores:
+		groups = [][2]string{{"↵", "open"}, {"a", "+ new"}, {"d", "✕ delete"}, {"/", "filter"}, {"r", "↻ reload"}}
+	case secModel:
+		groups = [][2]string{{"↵", "◎ expand"}, {"a", "lines"}, {"v", "⇄ weighted"}, {"e", "edit DSL"}, {"o", "optimize"}, {"m", "switch model"}, {"r", "↻ reload"}}
+	case secTuples:
+		groups = [][2]string{{"a", "+ add"}, {"d", "✕ delete"}, {"/", "find"}, {"f", "filter"}, {"v", "compact"}, {"r", "↻ reload"}}
+	case secChanges:
+		groups = [][2]string{{"/", "filter"}, {"v", "compact"}, {"r", "↻ reload"}}
+	case secQuery:
+		groups = [][2]string{{"i", "edit"}, {"tab", "mode"}, {"r", "▶ resolve"}, {"h", "recent"}}
+	case secAssertions:
+		groups = [][2]string{{"↵", "▶ run"}, {"t", "▶▶ run all"}, {"a", "+ add"}, {"e", "edit"}, {"d", "✕ delete"}}
+	case secAPILogs:
+		groups = [][2]string{{"tab", "section"}, {"c", "compact"}, {"x", "✕ clear"}}
+	case secTestResults:
+		groups = [][2]string{{"r", "▶ run"}, {"R", "▶▶ run file"}, {"n", "+ new"}, {"e", "edit"}, {"c", "coverage"}}
+	}
+	parts := make([]string, len(groups))
+	for i, g := range groups {
+		parts[i] = lipgloss.NewStyle().Foreground(style.Primary).Render(g[0]) + " " + lipgloss.NewStyle().Foreground(style.Muted).Render(g[1])
+	}
+	return strings.Join(parts, "   ")
+}
+
+// positionText is the status line's right-aligned cursor position.
+func (m Model) positionText() string {
+	pos := func(l *list.List, noun string, n int) string {
+		if l == nil || n == 0 {
+			return ""
+		}
+		return fmt.Sprintf("%s %d/%d", noun, l.Model.Index()+1, n)
+	}
+	switch m.section {
+	case secProfiles:
+		return pos(m.profilesList, "profile", len(m.cli.Config.Profiles))
+	case secStores:
+		return pos(m.storesList, "store", len(m.stores))
+	case secTuples:
+		return pos(m.tuplesList, "tuple", len(m.tuples))
+	case secChanges:
+		return pos(m.changesList, "change", len(m.changes))
+	case secAssertions:
+		return pos(m.assertionsList, "assertion", len(m.assertions))
+	case secModel:
+		for i, t := range m.graph.Types {
+			if t.Name == m.graphSel {
+				return fmt.Sprintf("type %d/%d · %s", i+1, len(m.graph.Types), plural(m.relationCount(), "relation"))
+			}
+		}
+		if n := len(m.graph.Types); n > 0 {
+			return plural(n, "type") + " · " + plural(m.relationCount(), "relation")
+		}
+	}
+	return ""
+}
+
+// relationCount is the number of relation definitions across every type of
+// the current model.
+func (m Model) relationCount() int {
+	n := 0
+	for _, t := range m.graph.Types {
+		n += len(t.Relations)
+	}
+	return n
 }

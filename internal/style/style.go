@@ -51,6 +51,7 @@ var (
 	Keyword     color.Color
 	Violet      color.Color // second accent: mode chips, dialog borders/titles
 	Magenta     color.Color // second accent: selection + palette highlights
+	Orange      color.Color // third accent: the model pill
 	Fg          color.Color
 	Muted       color.Color
 	Faintc      color.Color
@@ -122,6 +123,11 @@ func Apply(t theme.Theme) {
 	}
 	if Magenta == nil {
 		Magenta = t.Secondary
+	}
+
+	Orange = t.Orange
+	if Orange == nil {
+		Orange = t.Warning
 	}
 
 	Indigo, Pink, Cyan = Secondary, Keyword, Accent
@@ -635,19 +641,8 @@ func SoftPillTrail(text, trail string, width int) string {
 	return b.String()
 }
 
-// mixRGB is Blend in sRGB, matching how CSS composites an rgba() layer.
-func mixRGB(a, b color.Color, k float64) color.Color {
-	ca, ok1 := colorful.MakeColor(a)
-	cb, ok2 := colorful.MakeColor(b)
-	if !ok1 || !ok2 {
-		return a
-	}
-	return lipgloss.Color(ca.BlendRgb(cb, k).Clamped().Hex())
-}
-
-// GlassRows pads every line of s to width and lays a faint cyan tint (16% over
-// the page) behind it: the selected-row treatment on list screens. Under mono
-// it only pads.
+// GlassRows pads every line of s to width. The notebook look is flat, so it no
+// longer tints: the selected row is marked by the list's accent bar instead.
 func GlassRows(s string, width int) string {
 	lines := strings.Split(s, "\n")
 	for i, ln := range lines {
@@ -655,34 +650,63 @@ func GlassRows(s string, width int) string {
 			lines[i] = ln + strings.Repeat(" ", gap)
 		}
 	}
-	return PaintBg(strings.Join(lines, "\n"), mixRGB(BgBase, Primary, 0.12))
+	return strings.Join(lines, "\n")
 }
 
-// Card renders a titled detail card exactly width cells wide: a gradient
-// header bar with bold OnAccent text over a BgCard body, the same surface the
-// graph cards use. Long body lines wrap to the card width. Under mono it returns the plain title and body.
+// Card renders a titled detail card exactly width cells wide: a thin rounded
+// box with the title inset in the top border. Long body lines wrap to the
+// card width. Narrower than 6 cells it falls back to the plain title and body.
 func Card(title, body string, width int) string {
-	if Active.Name == "mono" || width < 4 {
-		// No colour bar to set the title apart, so underline it.
+	if width < 6 {
 		return lipgloss.NewStyle().Bold(true).Underline(true).Render(title) + "\n" + body
 	}
-	stops := CardHeaderStops(width)
-	var hb strings.Builder
-	cell := 0
-	for _, r := range ansi.Truncate(" "+SanitizeTerminal(title), width, "…") {
-		hb.WriteString(lipgloss.NewStyle().Bold(true).Foreground(OnAccent).Background(stops[min(cell, width-1)]).Render(string(r)))
-		cell += ansi.StringWidth(string(r))
-	}
-	for ; cell < width; cell++ {
-		hb.WriteString(lipgloss.NewStyle().Background(stops[cell]).Render(" "))
-	}
 	// Wrap, never cut: a long ID or URL in a detail card must stay readable.
-	lines := strings.Split(ansi.Wrap(body, width-1, ""), "\n")
-	for i, ln := range lines {
-		ln = ansi.Truncate(" "+ln, width, "")
-		lines[i] = ln + strings.Repeat(" ", max(width-lipgloss.Width(ln), 0))
+	return InsetBox(SanitizeTerminal(title), "", ansi.Wrap(body, width-4, ""), width, false)
+}
+
+// InsetBox draws a thin rounded box exactly outer cells wide with the label
+// inset in the top border (left) and meta inset at its top-right. Focus
+// switches the border and label to the accent (heavy glyphs under mono).
+func InsetBox(label, meta, body string, outer int, focus bool) string {
+	if outer < 6 {
+		return body
 	}
-	return hb.String() + "\n" + PaintBg(strings.Join(lines, "\n"), BgCard)
+	mono := Active.Name == "mono"
+	tl, tr, bl, br, h, v := "╭", "╮", "╰", "╯", "─", "│"
+	if focus && mono {
+		tl, tr, bl, br, h, v = "┏", "┓", "┗", "┛", "━", "┃"
+	}
+	bc, lc := Subtle, Faintc
+	if focus {
+		bc, lc = Primary, Primary
+	}
+	bs := lipgloss.NewStyle().Foreground(bc)
+	ls := lipgloss.NewStyle().Foreground(lc)
+	if focus {
+		ls = ls.Bold(true)
+	}
+	inner := outer - 2
+	l := ""
+	if label != "" {
+		l = " " + ansi.Truncate(label, max(inner-4, 1), "…") + " "
+	}
+	m := ""
+	if meta != "" {
+		m = " " + ansi.Truncate(meta, max(inner-lipgloss.Width(l)-4, 0), "…") + " "
+		if lipgloss.Width(m) <= 2 {
+			m = ""
+		}
+	}
+	fill := max(inner-1-lipgloss.Width(l)-lipgloss.Width(m)-1, 0)
+	top := bs.Render(tl+h) + ls.Render(l) + bs.Render(strings.Repeat(h, fill)) + Faint.Render(m) + bs.Render(h+tr)
+	var b strings.Builder
+	b.WriteString(top)
+	for _, ln := range strings.Split(body, "\n") {
+		ln = ansi.Truncate(ln, inner-2, "")
+		b.WriteString("\n" + bs.Render(v) + " " + ln + strings.Repeat(" ", max(inner-2-lipgloss.Width(ln), 0)) + " " + bs.Render(v))
+	}
+	b.WriteString("\n" + bs.Render(bl+strings.Repeat(h, outer-2)+br))
+	return b.String()
 }
 
 // CardHeaderStops returns n colors for a card's header bar: the mockup's

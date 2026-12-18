@@ -101,21 +101,19 @@ func TestRenderDiagramHeat(t *testing.T) {
 }
 
 // cardLines returns the stripped rows of the card whose title row holds
-// "│ <name>", from the "╭" row through the "╰" row, cropped to the card's own
+// "╭─ <name> ", from the "╭" row through the "╰" row, cropped to the card's own
 // columns so neighbouring cards and edges do not leak in. top is the index of
 // the "╭" row in out.
 func cardLines(t *testing.T, out, name string) (lines []string, top int) {
 	t.Helper()
 	all := strings.Split(out, "\n")
 	for i, l := range all {
-		idx := strings.Index(l, "│ "+name)
-		if p := strings.Index(l, "┤ "+name); idx < 0 && p >= 0 {
-			idx = p
-		}
+		// The type name is inset in the card's top border: "╭─ name ─…╮".
+		idx := strings.Index(l, "╭─ "+strings.TrimSpace(name)+" ")
 		if idx < 0 {
 			continue
 		}
-		top = i - 1
+		top = i
 		x := len([]rune(l[:idx]))
 		topRunes := []rune(all[top])
 		end := x
@@ -161,7 +159,8 @@ func TestSelectedCardBorderUsesAccent(t *testing.T) {
 	if plain == sel {
 		t.Fatal("selecting repo must change the render")
 	}
-	if ansi.Strip(plain) != ansi.Strip(sel) {
+	// Selecting only adds the ┃ marker in the left margin; no other glyph moves.
+	if ansi.Strip(plain) != strings.ReplaceAll(ansi.Strip(sel), "┃", " ") {
 		t.Fatal("selection must only change colors, not glyphs")
 	}
 	// Locate the repo card's top-left corner in the stripped text, then
@@ -215,8 +214,8 @@ func TestCompactCardAtLeastTitleWide(t *testing.T) {
 		}},
 	})
 	card, _ := cardLines(t, ansi.Strip(g.RenderDiagramWith(DiagramOptions{})), "a_very_long_type_name")
-	if w := len([]rune(card[0])); w != len("a_very_long_type_name")+4 {
-		t.Errorf("card width %d, want %d", w, len("a_very_long_type_name")+4)
+	if w := len([]rune(card[0])); w != len("a_very_long_type_name")+6 {
+		t.Errorf("card width %d, want %d", w, len("a_very_long_type_name")+6)
 	}
 }
 
@@ -370,7 +369,7 @@ func BenchmarkRenderDiagramWithLargeModel(b *testing.B) {
 func rowOf(t *testing.T, out, card, relation string) int {
 	t.Helper()
 	lines, top := cardLines(t, out, card)
-	for i := 2; i < len(lines); i++ {
+	for i := 1; i < len(lines); i++ {
 		if strings.Contains(lines[i], relation) && !strings.Contains(lines[i], "╰") {
 			return top + i
 		}
@@ -383,11 +382,7 @@ func rowOf(t *testing.T, out, card, relation string) int {
 func cardLeft(t *testing.T, out, card string) int {
 	t.Helper()
 	for _, l := range strings.Split(out, "\n") {
-		idx := strings.Index(l, "│ "+card)
-		if p := strings.Index(l, "┤ "+card); idx < 0 && p >= 0 {
-			idx = p
-		}
-		if idx >= 0 {
+		if idx := strings.Index(l, "╭─ "+strings.TrimSpace(card)+" "); idx >= 0 {
 			return len([]rune(l[:idx]))
 		}
 	}
@@ -567,7 +562,7 @@ func TestRenderDiagramLayoutBoundsEncloseTitles(t *testing.T) {
 		t.Fatalf("want %d bounds, got %d", len(g.Types), len(bounds))
 	}
 	for _, b := range bounds {
-		title := string([]rune(lines[b.Y+1])[b.X : b.X+b.W])
+		title := string([]rune(lines[b.Y])[b.X : b.X+b.W])
 		if !strings.Contains(title, b.Type) {
 			t.Errorf("bounds for %s do not enclose its title: %q", b.Type, title)
 		}
@@ -789,23 +784,23 @@ func TestCardHeaderSitsDirectlyOnTheFirstRow(t *testing.T) {
 	g := ParseModel(githubModel())
 	out := ansi.Strip(g.RenderDiagramWith(DiagramOptions{}))
 	lines, _ := cardLines(t, out, "repo")
-	// top border, title, then relation rows straight away, bottom border.
-	if len(lines) != 2+2+1 {
-		t.Fatalf("repo card has %d rows, want 5 (no separator, no blank row):\n%s", len(lines), strings.Join(lines, "\n"))
+	// top border (carrying the title), relation rows straight away, bottom border.
+	if len(lines) != 1+2+1 {
+		t.Fatalf("repo card has %d rows, want 4 (no separator, no blank row):\n%s", len(lines), strings.Join(lines, "\n"))
 	}
-	if !strings.Contains(lines[2], "admin") || !strings.Contains(lines[3], "owner") {
+	if !strings.Contains(lines[1], "admin") || !strings.Contains(lines[2], "owner") {
 		t.Errorf("relation rows must follow the header directly:\n%s", strings.Join(lines, "\n"))
 	}
 }
 
-func TestCardBordersKeepThePageBackgroundAndBodyIsFilled(t *testing.T) {
+func TestCardsKeepThePageBackground(t *testing.T) {
 	g := ParseModel(githubModel())
 	out := g.RenderDiagramWith(DiagramOptions{})
 	rows := strings.Split(out, "\n")
 	plain := strings.Split(ansi.Strip(out), "\n")
 	_, top := cardLines(t, ansi.Strip(out), "repo")
-	// A body row: its interior carries the card fill, its border does not.
-	y := top + 2
+	// A body row: neither its interior nor its border is painted with a fill.
+	y := top + 1
 	x0 := strings.IndexRune(plain[y], '│')
 	pos := len([]rune(plain[y][:x0]))
 	// ansi.Cut keeps trailing escapes, so look only at what precedes the glyph.
@@ -814,8 +809,8 @@ func TestCardBordersKeepThePageBackgroundAndBodyIsFilled(t *testing.T) {
 		return cell[:strings.IndexFunc(cell, func(r rune) bool { return r != '\x1b' && r != '[' && r != ';' && r != 'm' && (r < '0' || r > '9') })]
 	}
 	bodyCell, borderCell := sgrBefore(pos+2), sgrBefore(pos)
-	if !strings.Contains(bodyCell, "48;2;") {
-		t.Errorf("card body cell is not filled: %q", bodyCell)
+	if strings.Contains(bodyCell, "48;2;") {
+		t.Errorf("card body cell must stay on the page background: %q", bodyCell)
 	}
 	if strings.Contains(borderCell, "48;2;") {
 		t.Errorf("card border cell must stay on the page background: %q", borderCell)

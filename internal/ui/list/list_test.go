@@ -667,30 +667,33 @@ func TestTrailMarksFromRow(t *testing.T) {
 	}
 }
 
-func TestSelectedRowIsGlassTintedAcrossTheWidth(t *testing.T) {
+func TestSelectedRowIsMarkedByTheAccentBarAcrossTheWidth(t *testing.T) {
 	style.Apply(theme.Default())
 	l := motionList()
 	l.SetSize(40, 12)
 	l.SelectIndex(2)
-	rows := strings.Split(l.View(), "\n")
-	var tinted []string
-	for _, r := range rows {
-		if strings.Contains(r, "\x1b[48;2;") {
-			tinted = append(tinted, r)
+	view := l.View()
+	if strings.Contains(view, "\x1b[48;") {
+		t.Fatal("the notebook look is flat: no row may carry a background")
+	}
+	var marked []string
+	for _, r := range strings.Split(view, "\n") {
+		if strings.Contains(ansi.Strip(r), "┃") {
+			marked = append(marked, r)
 		}
 	}
-	if len(tinted) == 0 {
-		t.Fatal("selected row must carry a background tint")
+	if len(marked) == 0 {
+		t.Fatal("selected row must carry the accent bar")
 	}
-	for _, r := range tinted {
+	for _, r := range marked {
 		if w := lipgloss.Width(r); w != 40 {
-			t.Errorf("tinted row width = %d, want the list width 40: %q", w, ansi.Strip(r))
+			t.Errorf("marked row width = %d, want the list width 40: %q", w, ansi.Strip(r))
 		}
 	}
-	// Unselected rows are untinted.
+	// Moving the selection moves the bar.
 	l.SelectIndex(0)
-	if first := l.View(); strings.Count(first, "\x1b[48;2;") == 0 {
-		t.Fatal("the new selection must be tinted")
+	if first := l.View(); !strings.Contains(ansi.Strip(first), "┃") {
+		t.Fatal("the new selection must carry the bar")
 	}
 }
 

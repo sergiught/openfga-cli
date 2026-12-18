@@ -59,7 +59,7 @@ func TestOpensOnRulesWithTheSidebar(t *testing.T) {
 		t.Fatalf("active = %d, focus = %d; want Rules with the panel focused", h.w.active, h.w.focus)
 	}
 	v := h.view()
-	for _, want := range []string{`\[1\].*Rules\s+2\b`, `\[2\].*Check\s+–`, `\[3\].*Tests\s+–`, "mapping.yaml", "no model", "member-added"} {
+	for _, want := range []string{`Rules\s+2\b`, `Check\s+–`, `Tests\s+–`, "mapping.yaml", "no model", "member-added"} {
 		if !regexp.MustCompile(want).MatchString(v) {
 			t.Fatalf("view lacks %q:\n%s", want, v)
 		}
@@ -344,7 +344,7 @@ func TestPreviewShowsBesideAtWideWidthsOnly(t *testing.T) {
 	if v := h.view(); strings.Contains(v, "preview") {
 		t.Fatalf("a preview at 120 columns, where the main pane is under 100:\n%s", v)
 	}
-	h.resize(100, 16)
+	h.resize(100, 20)
 	for i, line := range strings.Split(h.w.View(), "\n") {
 		if w := len([]rune(plain(line))); w > 100 {
 			t.Fatalf("line %d is %d wide at 100 columns", i, w)
@@ -464,7 +464,7 @@ func TestRebuildStartsEveryPaneAfresh(t *testing.T) {
 // The preview's keys are not text, so a form taking text does not stop them.
 func TestPreviewKeysWorkWhileTyping(t *testing.T) {
 	h := loadedWs(t, twoRules)
-	h.resize(160, 16) // the file is longer than the preview's rows
+	h.resize(160, 20) // the file is longer than the preview's rows
 	openSelectedTuples(h)
 	h.press("enter") // the tuple form
 	if !h.w.typing() || !h.w.previewShown() {
@@ -490,7 +490,9 @@ func TestPreviewKeysWorkWhileTyping(t *testing.T) {
 func TestTheUnsavedDotShowsInTheTitle(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.resize(80, 24)
-	titleRow := func() string { return strings.SplitN(h.view(), "\n", 2)[0] }
+	// The main pane's heading row sits on the first row below the top bar,
+	// rule, toolbar and its blank row.
+	titleRow := func() string { return strings.Split(h.view(), "\n")[4] }
 	h.press("enter", "enter", "end") // the end of the first rule's name
 	h.typeText("x")
 	h.press("esc", "esc")

@@ -23,6 +23,7 @@ type Theme struct {
 	Keyword   color.Color // emphasis (modes, keywords)
 	Violet    color.Color // second accent: mode chips, dialog borders/titles
 	Magenta   color.Color // second accent: selection + palette highlights
+	Orange    color.Color // third accent: the model pill (falls back to Warning)
 
 	// Foreground tiers
 	FgBase   color.Color
@@ -77,6 +78,7 @@ var registry = map[string]Theme{
 		Separator:    col("#39455A"),
 		Success:      col("#8BFF95"),
 		Warning:      col("#FFC24B"),
+		Orange:       col("#FF9A2E"),
 		Error:        col("#FF5C7A"),
 		Info:         col("#56B6FF"),
 		OnAccent:     col("#04161A"),
@@ -97,6 +99,7 @@ var registry = map[string]Theme{
 		Separator: col("#3A3A4E"),
 		Success:   col("#4ADE80"),
 		Warning:   col("#FBBF24"),
+		Orange:    col("#FB923C"),
 		Error:     col("#F87171"),
 		Info:      col("#60A5FA"),
 		OnAccent:  col("#0B0B12"),
@@ -115,6 +118,7 @@ var registry = map[string]Theme{
 		Separator: col("#45475A"),
 		Success:   col("#A6E3A1"),
 		Warning:   col("#F9E2AF"),
+		Orange:    col("#FAB387"),
 		Error:     col("#F38BA8"),
 		Info:      col("#89B4FA"),
 		OnAccent:  col("#1E1E2E"),
@@ -133,6 +137,7 @@ var registry = map[string]Theme{
 		Separator: col("#44475A"),
 		Success:   col("#50FA7B"),
 		Warning:   col("#F1FA8C"),
+		Orange:    col("#FFB86C"),
 		Error:     col("#FF5555"),
 		Info:      col("#8BE9FD"),
 		OnAccent:  col("#282A36"),
@@ -151,6 +156,7 @@ var registry = map[string]Theme{
 		Separator: col("#434C5E"),
 		Success:   col("#A3BE8C"),
 		Warning:   col("#EBCB8B"),
+		Orange:    col("#D08770"),
 		Error:     col("#BF616A"),
 		Info:      col("#81A1C1"),
 		OnAccent:  col("#2E3440"),
@@ -169,6 +175,7 @@ var registry = map[string]Theme{
 		Separator: col("#414868"),
 		Success:   col("#9ECE6A"),
 		Warning:   col("#E0AF68"),
+		Orange:    col("#FF9E64"),
 		Error:     col("#F7768E"),
 		Info:      col("#7AA2F7"),
 		OnAccent:  col("#1A1B26"),
@@ -187,6 +194,7 @@ var registry = map[string]Theme{
 		Separator: col("#504945"),
 		Success:   col("#B8BB26"),
 		Warning:   col("#FABD2F"),
+		Orange:    col("#FE8019"),
 		Error:     col("#FB4934"),
 		Info:      col("#83A598"),
 		OnAccent:  col("#282828"),
@@ -197,7 +205,7 @@ var registry = map[string]Theme{
 func monoTheme() Theme {
 	n := lipgloss.NoColor{}
 	return Theme{
-		Name: "mono", Primary: n, Secondary: n, Accent: n, Keyword: n, Violet: n, Magenta: n,
+		Name: "mono", Primary: n, Secondary: n, Accent: n, Keyword: n, Violet: n, Magenta: n, Orange: n,
 		FgBase: n, FgSubtle: n, FgFaint: n,
 		BgBase: n, BgPanel: n, BgRaised: n, BgHighlight: n, BgOverlay: n, Separator: n,
 		Success: n, Warning: n, Error: n, Info: n, OnAccent: n,

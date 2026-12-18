@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	minWidth, minHeight = 60, 16
+	minWidth, minHeight = 60, 20
 	// previewMin is the main width from which the preview sits beside the
 	// Rules stack. Below it the editor needs every column.
 	previewMin    = 100
@@ -30,10 +30,11 @@ var paneNames = [paneCount]string{"Rules", "Check", "Tests", "Apply"}
 func (w *workspace) View() string {
 	if w.width < minWidth || w.height < minHeight {
 		return lipgloss.Place(w.width, w.height, lipgloss.Center, lipgloss.Center,
-			style.Faint.Render("terminal too small — need at least 60×16"))
+			style.Faint.Render("terminal too small — need at least 60×20"))
 	}
-	w.sh.SetSidebar(w.sidebarContext(), w.nav(), "")
+	w.sh.SetSidebar(nil, w.nav(), "")
 	w.sh.SetBrand("", w.opts.Version)
+	w.sh.SetTop(w.topBarContext())
 	w.sh.SetMain(w.mainTitle(), w.mainBody())
 	w.sh.SetStatus(w.status())
 	w.setDialog()
@@ -44,10 +45,8 @@ func (w *workspace) View() string {
 
 // mainSize is the room the active pane has under its header.
 func (w *workspace) mainSize() (int, int) {
+	// MainSize already leaves room for the collapsed nav strip.
 	mw, mh := w.sh.MainSize()
-	if w.sh.Collapsed() {
-		mh-- // the shell draws its nav strip above the header
-	}
 	return mw, max(mh, 1)
 }
 
@@ -117,14 +116,14 @@ func fitHeight(s string, h int) string {
 	return s
 }
 
-func (w *workspace) sidebarContext() []string {
-	// The sidebar's columns less its padding and the context line's own.
-	mw, _ := w.sh.MainSize()
-	room := max(w.width-mw-2-4, 8)
-	return []string{
-		style.Value.Render(pathTail(style.SanitizeTerminal(w.path), room)),
-		style.Faint.Render(pathTail(style.SanitizeTerminal(w.model.label), room)),
-	}
+// topBarContext is the file and the model on the top bar: the file after the
+// badge, the model label at the right. The notebook sidebar is only the nav and
+// the status line only keys and a counter, so neither fits anywhere else.
+func (w *workspace) topBarContext() (left, right, toolbar, mainMeta string) {
+	label := style.SanitizeTerminal(w.model.label)
+	// What the badge, its version and the label leave of the width.
+	room := max(w.width-lipgloss.Width(label)-30, 8)
+	return style.Value.Render(pathTail(style.SanitizeTerminal(w.path), room)), style.Faint.Render(label), "", ""
 }
 
 func (w *workspace) nav() []shell.NavItem {
@@ -162,7 +161,7 @@ func (w *workspace) testsBadge() string {
 }
 
 func (w *workspace) status() shell.Status {
-	st := shell.Status{Model: style.SanitizeTerminal(w.model.label), Left: w.statusLeft(), Keys: w.keys()}
+	st := shell.Status{Left: w.statusLeft(), Keys: w.keys()}
 	if w.busy > 0 {
 		st.Spinner = w.spin.View()
 	}

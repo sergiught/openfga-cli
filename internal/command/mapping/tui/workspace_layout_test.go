@@ -57,7 +57,7 @@ func assertFrame(t *testing.T, label string, view string, width, height int, pan
 }
 
 func TestWorkspaceFrameAt80x24And120x40(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 16}} {
+	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 20}} {
 		for mode := range layoutModes(t) {
 			for _, p := range []string{"1", "2", "3"} {
 				for _, overlay := range []string{"none", "model", "help"} {
@@ -147,9 +147,9 @@ func TestTooSmall(t *testing.T) {
 			t.Fatalf("%dx%d: %s", size[0], size[1], v)
 		}
 	}
-	h.resize(60, 16)
+	h.resize(60, 20)
 	if v := h.view(); strings.Contains(v, "terminal too small") {
-		t.Fatalf("60x16 is the minimum and must draw:\n%s", v)
+		t.Fatalf("60x20 is the minimum and must draw:\n%s", v)
 	}
 }
 
@@ -161,12 +161,12 @@ func lastLine(view string) string {
 
 func TestStatusKeysAreWholeAtMinimumWidth(t *testing.T) {
 	deep := loadedWs(t, twoRules)
-	deep.resize(60, 16)
+	deep.resize(60, 20)
 	deep.press("1", "enter")
 	for mode := range layoutModes(t) {
 		for _, p := range []string{"1", "2", "3"} {
 			h := layoutModes(t)[mode]
-			h.resize(60, 16)
+			h.resize(60, 20)
 			h.press(p)
 			assertKeysWhole(t, mode+" pane "+p, h)
 			h.press("esc")
@@ -177,16 +177,16 @@ func TestStatusKeysAreWholeAtMinimumWidth(t *testing.T) {
 
 	// States where a field takes text, so "? help" is not offered, and an overlay.
 	trigger := loadedWs(t, twoRules)
-	trigger.resize(60, 16)
+	trigger.resize(60, 20)
 	trigger.press("1", "enter", "enter")
 	rulesFilter := loadedWs(t, twoRules)
-	rulesFilter.resize(60, 16)
+	rulesFilter.resize(60, 20)
 	rulesFilter.press("1", "/")
 	testsFilter := loadedWs(t, twoRules)
-	testsFilter.resize(60, 16)
+	testsFilter.resize(60, 20)
 	testsFilter.press("3", "/")
 	model := loadedWs(t, twoRules)
-	model.resize(60, 16)
+	model.resize(60, 20)
 	model.cmds = append(model.cmds, model.w.openModelDialog())
 	for label, h := range map[string]*wsHarness{
 		"trigger form": trigger, "rules filter": rulesFilter, "tests filter": testsFilter, "model dialog": model,
@@ -237,7 +237,7 @@ func TestPasteBehindTheHelpIsDropped(t *testing.T) {
 
 func TestHelpHintIsWholeAtMinimumWidth(t *testing.T) {
 	h := loadedWs(t, twoRules)
-	h.resize(60, 16)
+	h.resize(60, 20)
 	h.press("?")
 	v := h.view()
 	if strings.Contains(v, "c…") || !strings.Contains(v, "esc close") {
@@ -500,7 +500,7 @@ func applyStateWs(t *testing.T, mode, state string, width, height int) (h *wsHar
 }
 
 func TestApplyFramesHoldAtEverySize(t *testing.T) {
-	for _, size := range [][2]int{{60, 16}, {80, 24}, {120, 40}} {
+	for _, size := range [][2]int{{60, 20}, {80, 24}, {120, 40}} {
 		for _, st := range applyStates {
 			for _, mode := range st.modes {
 				label := fmt.Sprintf("%dx%d %s %s", size[0], size[1], mode, st.name)

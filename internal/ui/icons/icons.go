@@ -24,6 +24,7 @@ const (
 // Set holds every glyph the UI uses.
 type Set struct {
 	Profile, Store, Model, Tuple, Change, Query, Assert, APILog string
+	Brand                                                       string // the app badge's mark
 	Dot, Caret, Check, Cross                                    string
 	CapL, CapR                                                  string // powerline chip caps
 }
@@ -34,10 +35,12 @@ var sets = map[Mode]Set{
 		Change: "\U0000F021", Query: "\U0000F002", Assert: "\U0000F058", APILog: "\U0000F022",
 		Dot: "●", Caret: "❯", Check: "✓", Cross: "✗",
 		CapL: "\U0000E0B6", CapR: "\U0000E0B4",
+		Brand: "◆",
 	},
 	ModeUnicode: {
 		Profile: "◉", Store: "▣", Model: "◈", Tuple: "≡", Change: "⇅", Query: "◆", Assert: "✦", APILog: "⇄",
 		Dot: "●", Caret: "❯", Check: "✓", Cross: "✗",
+		Brand: "◆",
 	},
 	ModeOff: {Check: "✓", Cross: "✗", Dot: "●"},
 }

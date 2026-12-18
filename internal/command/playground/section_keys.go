@@ -234,7 +234,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				delta = -1
 			}
 			b := m.selectGraphCard(delta)
-			if title := b.Y + 1; title >= m.graphVP.YOffset() && title < m.graphVP.YOffset()+m.graphVP.Height() {
+			if title := b.Y; title >= m.graphVP.YOffset() && title < m.graphVP.YOffset()+m.graphVP.Height() {
 				// Stop any scroll still heading for the card just left.
 				m.snapGraphTo(m.graphVP.YOffset())
 				return m, nil

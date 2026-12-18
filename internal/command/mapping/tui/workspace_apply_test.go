@@ -48,7 +48,7 @@ func TestApplyIsTheFourthPane(t *testing.T) {
 	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
 	icons.Apply(icons.ModeUnicode)
 	h := applyWs(t, twoRules, &fakeStore{})
-	if v := h.view(); !regexp.MustCompile(`\[4\].*` + icons.I().Change + ` Apply\s+0\b`).MatchString(v) {
+	if v := h.view(); !regexp.MustCompile(`` + icons.I().Change + ` Apply\s+0\b`).MatchString(v) {
 		t.Fatalf("no Apply in the sidebar:\n%s", v)
 	}
 	h.press("4")
@@ -78,7 +78,7 @@ func TestApplyIsTheFourthPane(t *testing.T) {
 	}
 	// The badge counts what is selected.
 	h.press("enter", "space")
-	if v := h.view(); !regexp.MustCompile(`\[4\].*Apply\s+1\b`).MatchString(v) {
+	if v := h.view(); !regexp.MustCompile(`Apply\s+1\b`).MatchString(v) {
 		t.Fatalf("the badge does not count the selection:\n%s", v)
 	}
 	var help string
@@ -92,7 +92,7 @@ func TestApplyIsTheFourthPane(t *testing.T) {
 
 func TestApplyWithoutAStoreSaysHowToSetOne(t *testing.T) {
 	h := loadedWs(t, twoRules)
-	if v := h.view(); !regexp.MustCompile(`\[4\].*Apply\s+–`).MatchString(v) {
+	if v := h.view(); !regexp.MustCompile(`Apply\s+–`).MatchString(v) {
 		t.Fatalf("the badge is not a dash:\n%s", v)
 	}
 	h.press("4")
@@ -115,7 +115,7 @@ func TestApplyWithAnUnusableStoreSaysWhy(t *testing.T) {
 		Store:    "profile default, store my-store",
 		ApplyErr: "store ID \"my-store\x1b]0;pwned\x07\" (from profile) is not valid: it must be a ULID",
 	})
-	if v := h.view(); !regexp.MustCompile(`\[4\].*Apply\s+–`).MatchString(v) {
+	if v := h.view(); !regexp.MustCompile(`Apply\s+–`).MatchString(v) {
 		t.Fatalf("the badge is not a dash:\n%s", v)
 	}
 	h.press("4")

@@ -390,7 +390,7 @@ func (h *startScreen) Update(msg tea.Msg) tea.Cmd {
 func (h *startScreen) View() string {
 	if h.width < minWidth || h.height < minHeight {
 		return lipgloss.Place(h.width, h.height, lipgloss.Center, lipgloss.Center,
-			style.Faint.Render("terminal too small — need at least 60×16"))
+			style.Faint.Render("terminal too small — need at least 60×20"))
 	}
 	h.sh.SetSidebar(nil, nil, "")
 	h.sh.SetBrand("", h.opts.Version)
@@ -403,10 +403,7 @@ func (h *startScreen) View() string {
 }
 
 func (h *startScreen) body() string {
-	mw, mh := h.sh.MainSize()
-	if h.sh.Collapsed() {
-		mh--
-	}
+	mw, mh := h.sh.MainSize() // already leaves room for the collapsed nav strip
 	mh = max(mh, 1)
 	var head string
 	if _, sub := h.st.Heading(); sub != "" {

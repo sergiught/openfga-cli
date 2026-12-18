@@ -169,10 +169,7 @@ func (l *List) Restyle() {
 	if selWidth < 0 {
 		selWidth = 0
 	}
-	accent := style.Secondary
-	if start, _, ok := style.GradientEnds(); ok {
-		accent = start
-	}
+	accent := style.Primary
 	l.delegate.Styles = list.DefaultItemStyles{
 		NormalTitle: lipgloss.NewStyle().Foreground(style.Fg).Padding(0, 0, 0, 2),
 		NormalDesc:  lipgloss.NewStyle().Foreground(style.Muted).Padding(0, 0, 0, 2),
