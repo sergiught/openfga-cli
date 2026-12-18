@@ -47,3 +47,23 @@ func TestSidebarCountsZeroOnceLoadedNothingBefore(t *testing.T) {
 		}
 	}
 }
+
+func TestSidebarCountsClearOnStoreSwitchAndDelete(t *testing.T) {
+	m := newTestModel().(Model)
+	m.selectStore(m.stores[1])
+	items := m.sidebarNav()
+	for _, label := range []string{"Tuples", "Changes"} {
+		if got, _ := navBadge(items, label); got != "" {
+			t.Errorf("after store switch %s badge = %q, want none", label, got)
+		}
+	}
+
+	m = newTestModel().(Model)
+	tm, _ := m.Update(storeDeletedMsg{id: m.storeID})
+	items = tm.(Model).sidebarNav()
+	for _, label := range []string{"Tuples", "Changes"} {
+		if got, _ := navBadge(items, label); got != "" {
+			t.Errorf("after deleting active store %s badge = %q, want none", label, got)
+		}
+	}
+}

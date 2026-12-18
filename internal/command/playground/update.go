@@ -236,7 +236,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// misread as "this server has no stores" when the real cause is a
 				// missing permission to manage them.
 				m.storesForbidden = true
-				m.stores = nil
+				m.stores, m.storesLoaded = nil, false
 				m.populateStores()
 				m.status = "no permission to manage stores on this server"
 				return m, m.toasts.Push(toast.Info, m.status)
@@ -685,7 +685,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.modelIsLatest = false
 			m.graph = fga.Graph{}
 			m.models, m.tuples, m.changes, m.assertions, m.assertResults = nil, nil, nil, nil, nil
-			m.tuplesCapped = false
+			m.tuplesCapped, m.tuplesLoaded, m.changesLoaded = false, false, false
 			m.tupleFilters.reset()
 			// As on a store switch: a "/" find belongs to the rows it was typed
 			// against, and those are gone.
