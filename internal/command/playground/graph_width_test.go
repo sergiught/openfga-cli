@@ -40,14 +40,13 @@ func TestGraphViewFitsPane(t *testing.T) {
 	}
 	for name, g := range graphs {
 		for w := 60; w <= 160; w += 7 {
-			for _, variant := range []string{"", "pan", "weighted", "panall"} {
+			for _, variant := range []string{"base", "pan", "weighted", "panall"} {
 				m := newTestModel()
 				m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: 45})
 				m, _ = m.Update(modelLoadedMsg{modelID: "m", graph: g})
 				m, _ = m.Update(key("3"))
 				switch variant {
-				case "focus":
-					m, _ = m.Update(key("enter"))
+				case "base":
 				case "pan":
 					m, _ = m.Update(key("enter"))
 					for range 80 {
@@ -62,9 +61,6 @@ func TestGraphViewFitsPane(t *testing.T) {
 					for range 80 {
 						m, _ = m.Update(key("right"))
 					}
-				case "all":
-					m, _ = m.Update(key("enter"))
-					m, _ = m.Update(key("E"))
 				}
 				mm := m.(Model)
 				pw, _ := mm.contentSize()
