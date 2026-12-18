@@ -45,6 +45,7 @@ func (m Model) viewString() string {
 		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
 			style.Faint.Render("terminal too small — need at least 40×10"))
 	}
+	m.feedListFocus()
 	m.sh.SetSidebar(m.sidebarNav())
 	m.sh.SetBrand(m.version)
 	m.sh.SetMain(m.mainTitle(), m.sectionBody())
@@ -102,6 +103,17 @@ func (m Model) dialogOpen() bool {
 }
 
 // feedListMotion hands the lists the clock's selection-trail progress.
+// feedListFocus dims the section lists' selection while the sidebar owns focus.
+// It runs before the body renders. (The model and history pickers are overlays
+// that always hold focus, so they are not fed.)
+func (m Model) feedListFocus() {
+	for _, l := range []*list.List{m.profilesList, m.storesList, m.tuplesList, m.changesList, m.assertionsList} {
+		if l != nil {
+			l.SetFocused(m.focus == shell.FocusPanel)
+		}
+	}
+}
+
 func (m Model) feedListMotion() {
 	for _, l := range []*list.List{m.profilesList, m.storesList, m.tuplesList, m.changesList, m.assertionsList} {
 		if l == nil {
@@ -117,8 +129,8 @@ func (m Model) feedListMotion() {
 // section, formatted as an aligned two-column reference.
 func (m Model) helpBody() string {
 	global := [][2]string{
-		{"tab / ↑↓", "move between tabs (from the tab bar)"},
-		{"↵ / esc", "enter the panel / return to the tabs"},
+		{"↑↓ / j k", "move between sections (from the sidebar)"},
+		{"↵ / esc", "enter the panel / return to the sections"},
 		{"1–9", "jump to a section"},
 		{"ctrl+k", "command palette"},
 		{"ctrl+l", "redraw the screen"},
@@ -1115,7 +1127,7 @@ func (m Model) statusKeys() []string {
 	}
 	// Sidebar (tab selection) focus: browse tabs, enter to descend.
 	if m.focus == shell.FocusSidebar {
-		return []string{"↑↓/tab move", "↵ open", "1-9 jump", "ctrl+k palette", "q quit"}
+		return []string{"↑↓ move", "↵ open", "1-9 jump", "ctrl+k palette", "q quit"}
 	}
 	// Panel focus: section-specific keys, esc back to the tabs.
 	switch m.section {

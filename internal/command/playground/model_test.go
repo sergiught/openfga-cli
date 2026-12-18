@@ -154,9 +154,8 @@ func TestStoresListSelectsCurrentStore(t *testing.T) {
 
 func TestReenteringStoresReselectsCurrentStore(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("2"))     // Stores
-	m, _ = m.Update(key("enter")) // panel focus
-	m, _ = m.Update(key("down"))  // highlight store-2 without selecting it
+	m, _ = m.Update(key("2"))    // Stores
+	m, _ = m.Update(key("down")) // highlight store-2 without selecting it
 	if selected, _ := m.(Model).storesList.Selected(); selected.ID != "store-2" {
 		t.Fatalf("precondition: highlighted store = %q, want %q", selected.ID, "store-2")
 	}
@@ -242,8 +241,8 @@ func TestFocusSidebarMovesTabsPanelDoesNot(t *testing.T) {
 	}
 }
 
-// TestVimKeysMoveSidebarTabs verifies j/k (and h/l) move the highlighted tab in
-// sidebar focus, like ↑↓ (TUI-8).
+// TestVimKeysMoveSidebarTabs verifies j/k move the highlighted tab in sidebar
+// focus, like ↑↓ (TUI-8). h is inert and l enters the panel.
 func TestVimKeysMoveSidebarTabs(t *testing.T) {
 	m := newTestModel() // secProfiles, sidebar focus
 	m, _ = m.Update(key("j"))
@@ -254,13 +253,13 @@ func TestVimKeysMoveSidebarTabs(t *testing.T) {
 	if m.(Model).section != secProfiles {
 		t.Fatal("k in sidebar focus should move to the previous tab")
 	}
-	m, _ = m.Update(key("l"))
-	if m.(Model).section != secStores {
-		t.Fatal("l in sidebar focus should move to the next tab")
-	}
 	m, _ = m.Update(key("h"))
-	if m.(Model).section != secProfiles {
-		t.Fatal("h in sidebar focus should move to the previous tab")
+	if mod := m.(Model); mod.section != secProfiles || mod.focus != shell.FocusSidebar {
+		t.Fatal("h in sidebar focus should do nothing")
+	}
+	m, _ = m.Update(key("l"))
+	if mod := m.(Model); mod.section != secProfiles || mod.focus != shell.FocusPanel {
+		t.Fatal("l in sidebar focus should enter the panel without changing section")
 	}
 }
 
@@ -308,7 +307,6 @@ func TestEscFromQueryEditReturnsToSidebar(t *testing.T) {
 func TestStoresSelectAndModelSwitch(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("2"))     // Stores tab
-	m, _ = m.Update(key("enter")) // descend into the panel
 	m, _ = m.Update(key("down"))  // move to store-2 in the list
 	m, _ = m.Update(key("enter")) // select it
 	if mod := m.(Model); mod.storeID != "store-2" {
@@ -316,10 +314,9 @@ func TestStoresSelectAndModelSwitch(t *testing.T) {
 	}
 	render(t, m, "store selected")
 
-	m, _ = m.Update(key("esc"))   // back to the sidebar
-	m, _ = m.Update(key("3"))     // Model tab
-	m, _ = m.Update(key("enter")) // descend into the panel
-	m, _ = m.Update(key("m"))     // open model picker
+	m, _ = m.Update(key("esc")) // back to the sidebar
+	m, _ = m.Update(key("3"))   // Model tab
+	m, _ = m.Update(key("m"))   // open model picker
 	if !m.(Model).modelPicking {
 		t.Fatal("m should open the model picker in the panel")
 	}
@@ -393,9 +390,8 @@ func TestAssertionsRun(t *testing.T) {
 
 func TestAssertionAddFlow(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("7"))     // Assertions
-	m, _ = m.Update(key("enter")) // descend
-	m, _ = m.Update(key("a"))     // add form
+	m, _ = m.Update(key("7")) // Assertions
+	m, _ = m.Update(key("a")) // add form
 	if mod := m.(Model); mod.formKind != formWriteAssertion || mod.assertEditIdx != -1 {
 		t.Fatalf("a should open the add form; got kind=%d idx=%d", mod.formKind, mod.assertEditIdx)
 	}
@@ -426,7 +422,6 @@ func TestAssertionAddFlow(t *testing.T) {
 func TestAssertionEditPrefill(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("7"))
-	m, _ = m.Update(key("enter"))
 	m, _ = m.Update(key("e")) // edit the selected (only) assertion
 	mod := m.(Model)
 	if mod.formKind != formWriteAssertion || mod.assertEditIdx != 0 {
@@ -444,7 +439,6 @@ func TestAssertionEditPrefill(t *testing.T) {
 func TestAssertionRunOneSetsBadge(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("7"))
-	m, _ = m.Update(key("enter"))
 	m, _ = m.Update(assertOneMsg{idx: 0, result: assertResult{ran: true, expected: true, got: false, pass: false}})
 	mod := m.(Model)
 	if len(mod.assertResults) != 1 || !mod.assertResults[0].ran {
@@ -458,7 +452,6 @@ func TestAssertionRunOneSetsBadge(t *testing.T) {
 func TestAssertionDeleteWrites(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("7"))
-	m, _ = m.Update(key("enter"))
 	m, _ = m.Update(key("d")) // request delete: opens the confirmation modal
 	if m.(Model).confirm == nil {
 		t.Fatal("d should open the delete-confirmation modal")
@@ -640,8 +633,7 @@ func TestQueryFormEnterNavigationRunsCheck(t *testing.T) {
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
 	m, _ = m.Update(storesLoadedMsg{stores: []openfga.Store{{ID: "store-1", Name: "demo"}}})
 
-	m, _ = m.Update(key("6"))     // Query section (default mode: check)
-	m, _ = m.Update(key("enter")) // descend -> editing the first field
+	m, _ = m.Update(key("6")) // Query section (default mode: check)
 	if !m.(Model).editing {
 		t.Fatal("expected the query form to be in editing mode")
 	}
@@ -683,8 +675,7 @@ func TestQueryTabEntersEditOnFirstField(t *testing.T) {
 	var m tea.Model = mdl
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 96, Height: 26})
 	m, _ = m.Update(storesLoadedMsg{stores: []openfga.Store{{ID: "store-1", Name: "demo"}}})
-	m, _ = m.Update(key("6"))     // browse to the tab (sidebar focus)
-	m, _ = m.Update(key("enter")) // descend into the panel
+	m, _ = m.Update(key("6")) // jump to the section and focus its panel
 
 	// Descending starts editing the first field straight away, so typing is
 	// captured without pressing i.
@@ -836,8 +827,7 @@ func TestDigitKeyJumpsSectionInsteadOfRerunning(t *testing.T) {
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
 	m, _ = m.Update(storesLoadedMsg{stores: []openfga.Store{{ID: "store-1", Name: "demo"}}})
 
-	m, _ = m.Update(key("6"))     // Query section
-	m, _ = m.Update(key("enter")) // descend -> editing the first field
+	m, _ = m.Update(key("6")) // Query section
 	for _, r := range "user:anne" {
 		m = pump(t, m, key(string(r)))
 	}
@@ -898,8 +888,7 @@ func TestQueryDigitJumpsSectionWithoutHistory(t *testing.T) {
 // while editing a query field lands as a character, not a section jump.
 func TestDigitTypesIntoQueryFormFieldWhileEditing(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("6"))     // Query section
-	m, _ = m.Update(key("enter")) // descend -> editing the first field
+	m, _ = m.Update(key("6")) // Query section
 	m = pump(t, m, key("2"))
 	mod := m.(Model)
 	if mod.section != secQuery {
@@ -1044,9 +1033,8 @@ func TestGraphSpringScrollSettles(t *testing.T) {
 
 func TestCreateStoreRendersAsOverlay(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("2"))     // Stores
-	m, _ = m.Update(key("enter")) // descend into the panel
-	m, _ = m.Update(key("a"))     // create form -> overlay
+	m, _ = m.Update(key("2")) // Stores
+	m, _ = m.Update(key("a")) // create form -> overlay
 	plain := stripANSIView(m.(Model).viewString())
 	if !strings.Contains(plain, "Create Store") {
 		t.Error("overlay should show the dialog title")
@@ -1115,6 +1103,8 @@ func TestQueryDashboardHeightCapKeepsStatusBarVisible(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 12})
 	m, _ = m.Update(key("6")) // Query
+	m, _ = m.Update(key("esc"))
+	m, _ = m.Update(key("esc")) // back to the sidebar, where "q quit" is advertised
 
 	mod := m.(Model)
 	for i := 0; i < 5; i++ {
@@ -1376,37 +1366,38 @@ func TestEmptyStateIsInline(t *testing.T) {
 	}
 }
 
-// TestArrowKeysSwitchSections verifies that plain left/right arrows cycle
-// sections the same way tab/shift+tab do, wrapping at both ends.
+// TestArrowKeysSwitchSections verifies that up/down in the sidebar cycle
+// sections, wrapping at both ends. Left/right no longer move sections: right
+// enters the panel and left is inert.
 func TestArrowKeysSwitchSections(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("right"))
+	m, _ = m.Update(key("down"))
 	if got := m.(Model).section; got != secStores {
-		t.Fatalf("right arrow: section = %v, want secStores", got)
+		t.Fatalf("down arrow: section = %v, want secStores", got)
 	}
-	m, _ = m.Update(key("left"))
+	m, _ = m.Update(key("up"))
 	if got := m.(Model).section; got != secProfiles {
-		t.Fatalf("left arrow: section = %v, want secProfiles", got)
+		t.Fatalf("up arrow: section = %v, want secProfiles", got)
 	}
 	// wraps backward from the first section (Profiles) to the last
-	m, _ = m.Update(key("1")) // jump to Profiles
-	m, _ = m.Update(key("left"))
+	m, _ = m.Update(key("up"))
 	if got := m.(Model).section; got != secTestResults {
-		t.Fatalf("left arrow wrap: section = %v, want secTestResults", got)
+		t.Fatalf("up arrow wrap: section = %v, want secTestResults", got)
 	}
 }
 
-// TestArrowKeysSwitchSectionsFromModel verifies left/right arrows cycle
-// sections from a section other than the default Profiles tab too.
+// TestArrowKeysSwitchSectionsFromModel verifies down moves on from a section
+// other than the default Profiles tab too.
 func TestArrowKeysSwitchSectionsFromModel(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("3")) // Model
+	m, _ = m.Update(key("down"))
+	m, _ = m.Update(key("down")) // Model
 	if got := m.(Model).section; got != secModel {
-		t.Fatalf("digit 2: section = %v, want secModel", got)
+		t.Fatalf("section = %v, want secModel", got)
 	}
-	m, _ = m.Update(key("right"))
+	m, _ = m.Update(key("down"))
 	if got := m.(Model).section; got != secTuples {
-		t.Fatalf("right arrow from secModel: section = %v, want secTuples", got)
+		t.Fatalf("down arrow from secModel: section = %v, want secTuples", got)
 	}
 }
 
@@ -1416,9 +1407,8 @@ func TestArrowKeysSwitchSectionsFromModel(t *testing.T) {
 // coverage of the query form.
 func TestArrowsDoNotSwitchSectionsDuringTakeoverForm(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("2"))     // Stores
-	m, _ = m.Update(key("enter")) // descend into the panel
-	m, _ = m.Update(key("a"))     // create store form -> takeover
+	m, _ = m.Update(key("2")) // Stores
+	m, _ = m.Update(key("a")) // create store form -> takeover
 	m2, _ := m.Update(key("left"))
 	if m2.(Model).section != secStores {
 		t.Fatal("left arrow while a takeover form is open must not switch sections")
@@ -1730,9 +1720,8 @@ func TestProfilesTabAddClientCredentials(t *testing.T) {
 // TestStoreDeleteConfirmFlow verifies deleting a store requires typing its ID.
 func TestStoreDeleteConfirmFlow(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("2"))     // Stores tab
-	m, _ = m.Update(key("enter")) // descend into the panel
-	m, _ = m.Update(key("d"))     // request delete of the selected store
+	m, _ = m.Update(key("2")) // Stores tab
+	m, _ = m.Update(key("d")) // request delete of the selected store
 	if m.(Model).confirm == nil {
 		t.Fatal("d should open the delete-confirmation modal")
 	}
@@ -2238,7 +2227,6 @@ func TestProfilesTabEditStoreAndModel(t *testing.T) {
 func TestSelectingStoreOpensModelPane(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("2"))     // Stores
-	m, _ = m.Update(key("enter")) // panel focus
 	m, _ = m.Update(key("down"))  // highlight store-2
 	m, _ = m.Update(key("enter")) // select it
 

@@ -73,7 +73,6 @@ func loadedFocused(g fga.Graph) tea.Model {
 	m := newTestModel()
 	m, _ = m.Update(modelLoadedMsg{modelID: "m", graph: g})
 	m, _ = m.Update(key("3"))
-	m, _ = m.Update(key("enter")) // focuses the pane
 	return m
 }
 

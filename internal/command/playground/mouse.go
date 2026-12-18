@@ -215,7 +215,7 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		if m.editorOpen {
 			return m, nil
 		}
-		m.focus = shell.FocusSidebar
+		m.focus = shell.FocusPanel
 		return m.gotoSection(section(idx))
 	}
 	// A footer keycap acts as a button: synthesize its key press.

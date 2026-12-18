@@ -1222,6 +1222,11 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.focus = shell.FocusSidebar
 		return m, nil
 	}
+	// q backs out exactly like esc: a panel is not a place to quit from. (Text
+	// inputs — list filters, forms, the query editor — claimed the key above.)
+	if key == "q" {
+		return m.handleKey(keyMsg("esc"))
+	}
 	// Digit section-jumps are global: the tabs advertise "[1]"–"[9]", so a
 	// digit must mean the same thing from every panel.
 	if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
@@ -1231,20 +1236,24 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 // handleSidebarKey handles keys while the sidebar (tab selection) owns focus:
-// ↑↓ / tab / shift+tab / ←→ move between tabs, digits 1-9 jump, enter descends
-// into the panel, q quits.
+// ↑↓ / jk move between tabs, digits 1-9 jump straight into that panel, enter /
+// → / l descend into the panel, q quits.
 func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 	n := section(len(sectionNames))
 	switch key {
 	case "q":
 		return m, tea.Quit
-	case "down", "tab", "right", "j", "l":
+	case "down", "j":
 		return m.gotoSection((m.section + 1) % n)
-	case "up", "shift+tab", "left", "k", "h":
+	case "up", "k":
 		return m.gotoSection((m.section + n - 1) % n)
+	case "tab", "shift+tab", "left", "h":
+		// tab only cycles inside a panel; it never changes section.
+		return m, nil
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+		m.focus = shell.FocusPanel
 		return m.gotoSection(section(key[0] - '1'))
-	case "enter":
+	case "enter", "right", "l":
 		m.focus = shell.FocusPanel
 		return m.onEnterSection()
 	case "n", "a", "e", "d", "f":

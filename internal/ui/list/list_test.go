@@ -1,6 +1,7 @@
 package list
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -718,5 +719,69 @@ func TestPageDotsOnlyWhenTheListOverflows(t *testing.T) {
 	l.SetSize(40, 8) // too short for 8 rows
 	if v := ansi.Strip(l.View()); !strings.Contains(v, "•") {
 		t.Fatalf("an overflowing list should show page dots:\n%s", v)
+	}
+}
+
+// hasBold reports whether any SGR sequence in s turns on bold (parameter 1).
+func hasBold(s string) bool {
+	for _, m := range regexp.MustCompile(`\x1b\[([0-9;:]*)m`).FindAllStringSubmatch(s, -1) {
+		for _, p := range strings.Split(m[1], ";") {
+			if p == "1" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// selectedLine returns the rendered line carrying the selection bar.
+func selectedLine(t *testing.T, view string) string {
+	t.Helper()
+	for _, ln := range strings.Split(view, "\n") {
+		if strings.Contains(ansi.Strip(ln), "┃") {
+			return ln
+		}
+	}
+	t.Fatalf("no selected row in:\n%s", ansi.Strip(view))
+	return ""
+}
+
+// The pane without focus dims its selection: the bar leaves the accent and the
+// title drops its bold, so only the focused pane reads as "live".
+func TestListUnfocusedSelectionDims(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	style.Apply(theme.Default())
+	l := New()
+	l.SetItems([]Item{{TitleText: "alpha"}, {TitleText: "beta"}})
+	l.SetSize(40, 10)
+
+	focused := selectedLine(t, l.View())
+	if !hasBold(focused) {
+		t.Fatalf("focused selection should be bold: %q", focused)
+	}
+	l.SetFocused(false)
+	dim := selectedLine(t, l.View())
+	if hasBold(dim) {
+		t.Fatalf("unfocused selection must not be bold: %q", dim)
+	}
+	if dim == focused {
+		t.Fatal("unfocused selection must render differently")
+	}
+	l.SetFocused(true)
+	if got := selectedLine(t, l.View()); got != focused {
+		t.Fatalf("refocusing must restore the selection: %q vs %q", got, focused)
+	}
+}
+
+// Mono cannot dim with colour: the bar stays so the selection is still visible.
+func TestListUnfocusedSelectionStaysVisibleInMono(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	style.Apply(theme.Mono())
+	l := New()
+	l.SetItems([]Item{{TitleText: "alpha"}, {TitleText: "beta"}})
+	l.SetSize(40, 10)
+	l.SetFocused(false)
+	if hasBold(selectedLine(t, l.View())) {
+		t.Fatal("unfocused mono selection must not be bold")
 	}
 }

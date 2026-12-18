@@ -46,6 +46,7 @@ type List struct {
 	Model      list.Model
 	delegate   list.DefaultDelegate
 	compact    bool
+	unfocused  bool
 	filterHint string
 
 	// Motion state, fed by the owner each frame (see SetMotion). The defaults
@@ -170,13 +171,22 @@ func (l *List) Restyle() {
 		selWidth = 0
 	}
 	accent := style.Primary
+	selTitleFg, selBold := style.Primary, true
+	if l.unfocused && style.Active.Name != "mono" {
+		// The pane without focus dims its selection: subtle bar, plain title.
+		// Mono has no colour to dim with, so it keeps the bar and only drops bold.
+		accent, selTitleFg = style.Subtle, style.Fg
+	}
+	if l.unfocused {
+		selBold = false
+	}
 	l.delegate.Styles = list.DefaultItemStyles{
 		NormalTitle: lipgloss.NewStyle().Foreground(style.Fg).Padding(0, 0, 0, 2),
 		NormalDesc:  lipgloss.NewStyle().Foreground(style.Muted).Padding(0, 0, 0, 2),
 		SelectedTitle: lipgloss.NewStyle().
 			Border(lipgloss.ThickBorder(), false, false, false, true).
 			BorderForeground(accent).
-			Foreground(style.Primary).Bold(true).
+			Foreground(selTitleFg).Bold(selBold).
 			Padding(0, 0, 0, 1).MaxWidth(selWidth),
 		SelectedDesc: lipgloss.NewStyle().
 			Border(lipgloss.ThickBorder(), false, false, false, true).
@@ -188,6 +198,16 @@ func (l *List) Restyle() {
 		FilterMatch: lipgloss.NewStyle().Underline(true).Foreground(style.Keyword),
 	}
 	l.Model.SetDelegate(l.md)
+}
+
+// SetFocused marks whether the list's pane has keyboard focus. An unfocused
+// list dims its selected row (the default is focused).
+func (l *List) SetFocused(on bool) {
+	if l.unfocused == !on {
+		return
+	}
+	l.unfocused = !on
+	l.Restyle()
 }
 
 // SetItems replaces the list items, re-running an applied "/" filter over them.

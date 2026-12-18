@@ -413,8 +413,7 @@ func TestSelectStoreConcurrentLoadsKeepSpinnerOn(t *testing.T) {
 // the other is still in flight.
 func TestAssertionEnterConcurrentLoadsKeepSpinnerOn(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("7"))     // Assertions section
-	m, _ = m.Update(key("enter")) // descend into the panel
+	m, _ = m.Update(key("7")) // Assertions section
 
 	// Isolate this assertion from newTestModel's own setup.
 	mm := m.(Model)
