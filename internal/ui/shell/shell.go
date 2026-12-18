@@ -626,16 +626,53 @@ func badge(text string, bg color.Color) string {
 // TopSeg is one top-bar pill: an icon and its text.
 type TopSeg struct{ Icon, Text string }
 
+// ConnState is the connection pill's state; the zero value shows no pill.
+type ConnState int
+
+const (
+	ConnNone    ConnState = iota // no connection pill
+	ConnOnline                   // green pill, the dot breathes
+	ConnOffline                  // red pill (disconnected)
+	ConnLost                     // red pill (connection lost)
+)
+
 // TopBar describes the right side of the top bar as pills: profile, store and
-// model, then the pre-styled connection status. Suffix trails the model ID
-// (such as " (latest)") and survives truncation of the ID itself.
+// model, then the connection pill. Suffix trails the model ID (such as
+// " (latest)") and survives truncation of the ID itself.
 type TopBar struct {
 	Profile, Store, Model TopSeg
 	Suffix                string
 	Busy                  bool
-	Conn                  string
-	// ConnShort is Conn without its words (just the dot), used when width runs short.
-	ConnShort string
+	// Conn is the connection state and ConnLabel its words ("connected"); the
+	// words are the first thing the pill gives up when width runs short, the
+	// dot stays. ConnPhase (0..1) drives the online dot's breathing.
+	Conn      ConnState
+	ConnLabel string
+	ConnPhase float64
+}
+
+// connPill is the connection pill: dark text on the theme's green (online) or
+// red, plain faint text under mono. short drops the words, leaving the dot.
+func connPill(t *TopBar, short bool) string {
+	text := " ● " + t.ConnLabel + " "
+	if short || t.ConnLabel == "" {
+		text = " ● "
+	}
+	if style.Active.Name == "mono" {
+		return style.Faint.Render(text)
+	}
+	bg := style.Red
+	if t.Conn == ConnOnline {
+		bg = style.Green
+	}
+	base := lipgloss.NewStyle().Bold(true).Foreground(style.OnAccent).Background(bg)
+	dot := base
+	if t.Conn == ConnOnline {
+		// The dark dot fades toward the pill so the breathing stays visible.
+		k := 0.55 * (0.5 - 0.5*math.Cos(2*math.Pi*t.ConnPhase))
+		dot = dot.Foreground(style.Blend(style.OnAccent, bg, k))
+	}
+	return base.Render(" ") + dot.Render("●") + base.Render(strings.TrimPrefix(text, " ●"))
 }
 
 // SetTopBar sets the pill-based top bar; it takes precedence over the plain
@@ -686,15 +723,11 @@ func (s *Shell) topBarRightFor(f topFit) string {
 		segs = append(segs, pill(TopSeg{t.Model.Icon, cut(t.Model.Text, f.modelMax) + t.Suffix}, style.Orange))
 	}
 	right := strings.Join(segs, " ")
-	conn := t.Conn
-	if f.shortConn && t.ConnShort != "" {
-		conn = t.ConnShort
-	}
-	if conn != "" {
+	if t.Conn != ConnNone {
 		if right != "" {
-			right += "  "
+			right += " "
 		}
-		right += conn
+		right += connPill(t, f.shortConn)
 	}
 	return right
 }

@@ -1312,14 +1312,13 @@ func (m Model) topBarPills() shell.TopBar {
 			t.Suffix = " (latest)"
 		}
 	}
-	dot, word := style.Breathe(style.DotOnline, m.clock.Phase("breathe")), "connected"
+	t.Conn, t.ConnLabel, t.ConnPhase = shell.ConnOnline, "connected", m.clock.Phase("breathe")
 	switch {
 	case m.connLost:
-		dot, word = style.Dot(style.DotError), "connection lost"
+		t.Conn, t.ConnLabel = shell.ConnLost, "connection lost"
 	case m.storeID == "":
-		dot, word = style.Dot(style.DotOffline), "disconnected"
+		t.Conn, t.ConnLabel = shell.ConnOffline, "disconnected"
 	}
-	t.Conn, t.ConnShort = dot+" "+style.Faint.Render(word), dot
 	return t
 }
 

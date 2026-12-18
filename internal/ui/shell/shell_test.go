@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"image/color"
 	"strconv"
 	"strings"
 	"testing"
@@ -699,7 +700,7 @@ func TestTopBarProfilePillNeverTruncated(t *testing.T) {
 		Profile: TopSeg{"P", "production-eu"},
 		Store:   TopSeg{"S", "a-store-with-a-rather-long-name"},
 		Model:   TopSeg{"M", "01MA2P4SA6QC75SHWY988978BH"},
-		Conn:    "● connected",
+		Conn:    ConnOnline, ConnLabel: "connected",
 	})
 	bar := stripAnsi(s.renderTopBar())
 	if !strings.Contains(bar, "production-eu") {
@@ -945,7 +946,7 @@ func TestModelPillUsesThePaletteOrange(t *testing.T) {
 		style.SetTheme(theme)
 		s := New()
 		s.SetSize(120, 24)
-		s.SetTopBar(TopBar{Model: TopSeg{"M", "01MA2P4SA6"}, Conn: "● connected"})
+		s.SetTopBar(TopBar{Model: TopSeg{"M", "01MA2P4SA6"}, Conn: ConnOnline, ConnLabel: "connected"})
 		return s.renderTopBar(), style.Chip("M 01MA2P4SA6", style.OnAccent, style.Orange)
 	}
 	var pills []string
@@ -975,7 +976,7 @@ func TestTopBarShrinksModelBeforeStoreAndKeepsItsSuffix(t *testing.T) {
 		s.SetBrand("v0.271.1")
 		s.SetTopBar(TopBar{
 			Profile: TopSeg{"P", "playground"}, Store: TopSeg{"S", "github"},
-			Model: TopSeg{"M", "01MA2P4SA6QC75SHWY988978BH"}, Suffix: " (latest)", Conn: "● connected",
+			Model: TopSeg{"M", "01MA2P4SA6QC75SHWY988978BH"}, Suffix: " (latest)", Conn: ConnOnline, ConnLabel: "connected",
 		})
 		return stripAnsi(s.renderTopBar())
 	}
@@ -1334,8 +1335,8 @@ func TestTopBarShrinksWithoutCuttingAPill(t *testing.T) {
 			Store:     TopSeg{"S", "a-rather-long-store-name"},
 			Model:     TopSeg{"M", "01ARZ3NDEKTSV4RRFFQ69G5FAV"},
 			Suffix:    " (latest)",
-			Conn:      style.Dot(style.DotOnline) + " connected",
-			ConnShort: style.Dot(style.DotOnline),
+			Conn:      ConnOnline,
+			ConnLabel: "connected",
 		}, true},
 		{"mappings", TopBar{
 			Profile: TopSeg{"F", "internal/mappings/auth0.yaml"},
@@ -1376,5 +1377,58 @@ func TestTopBarShrinksWithoutCuttingAPill(t *testing.T) {
 				t.Fatalf("w=%d: wide bar should keep the word: %q", w, plain)
 			}
 		}
+	}
+}
+
+// The connection status is a pill: dark text on the theme's green when online
+// and on its red when disconnected or lost; mono keeps plain text.
+func TestConnPillColoursPerState(t *testing.T) {
+	t.Cleanup(func() { style.SetTheme("aurora") })
+	style.SetTheme("aurora")
+	bgOf := func(c color.Color) string {
+		sgr := strings.Split(lipgloss.NewStyle().Background(c).Render("x"), "x")[0]
+		return strings.TrimSuffix(strings.TrimPrefix(sgr, "\x1b["), "m")
+	}
+	bar := func(st ConnState, label string) string {
+		s := New()
+		s.SetSize(120, 24)
+		s.SetTopBar(TopBar{Profile: TopSeg{"P", "default"}, Conn: st, ConnLabel: label})
+		return s.renderTopBar()
+	}
+	for _, tc := range []struct {
+		st    ConnState
+		label string
+		bg    color.Color
+	}{
+		{ConnOnline, "connected", style.Green},
+		{ConnOffline, "disconnected", style.Red},
+		{ConnLost, "connection lost", style.Red},
+	} {
+		got := bar(tc.st, tc.label)
+		i := strings.Index(got, "●")
+		if i < 0 || !strings.Contains(got[:i], bgOf(tc.bg)) || !strings.Contains(stripAnsi(got), "● "+tc.label+" ") {
+			t.Errorf("%s: want a pill on %v: %q", tc.label, tc.bg, got)
+		}
+	}
+	style.SetTheme("mono")
+	got := bar(ConnOnline, "connected")
+	if strings.Contains(got, "48;") || styletest.ColourSGR.MatchString(got) || !strings.Contains(stripAnsi(got), "● connected") {
+		t.Errorf("mono connection pill must be plain text: %q", got)
+	}
+}
+
+// The online dot breathes inside the pill but never vanishes into it.
+func TestConnPillDotBreathesAndStaysVisible(t *testing.T) {
+	t.Cleanup(func() { style.SetTheme("aurora") })
+	style.SetTheme("aurora")
+	tb := &TopBar{Conn: ConnOnline, ConnLabel: "connected"}
+	a := connPill(tb, false)
+	tb.ConnPhase = 0.5
+	b := connPill(tb, false)
+	if a == b {
+		t.Error("the dot must change over the breathe phase")
+	}
+	if got := ansi.Strip(connPill(tb, true)); got != " ● " {
+		t.Errorf("short pill = %q", got)
 	}
 }
