@@ -1483,8 +1483,8 @@ func TestSidebarFooterShowsMarkNameAndVersionWhenItFits(t *testing.T) {
 	if got := strings.TrimSpace(label); got != "OpenFGA v1.2.3" {
 		t.Errorf("label row = %q, want the name and version", got)
 	}
-	if got := strings.Index(label, "OpenFGA"); got != 2 {
-		t.Errorf("label must start at the mark's column: column %d, want 2", got)
+	if got, want := strings.Index(label, "OpenFGA"), 2+(logo.MarkWidth-len("OpenFGA v1.2.3"))/2; got != want {
+		t.Errorf("label must be centred under the mark: column %d, want %d", got, want)
 	}
 	assertFrame(t, s, 140, 40)
 }
