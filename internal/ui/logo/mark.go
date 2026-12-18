@@ -10,18 +10,36 @@ import (
 )
 
 // The OpenFGA mark: a ring of 18 dots on a half-step grid, some joined into
-// dumbbells. One terminal column is one half-step, so it is 9 cells wide and
-// 5 rows tall:
+// dumbbells. Each half-step is two and a half terminal columns, rounded, so
+// dots in alternate rows sit half a column off centre; each grid row is two
+// terminal rows. Each dot is a round Nerd Font glyph two cells wide. It is 22
+// cells wide and 9 rows tall (O stands for the two-cell dot):
 //
-//	  ●━● ●
-//	 ● ●━● ●
-//	● ●   ● ●
-//	 ●━●━● ●
-//	  ● ●━●
+//	     O━━━O   O
+//
+//	   O   O━━━O   O
+//
+//	O   O        O   O
+//
+//	   O━━━O━━━O   O
+//
+//	     O   O━━━O
 const (
-	MarkWidth  = 9
-	MarkHeight = 5
+	MarkWidth  = 8*markHalfCols/2 + dotWidth
+	MarkHeight = 4*markRowStep + 1
 )
+
+const (
+	markHalfCols = 5 // half-columns per grid half-step: 2.5 columns
+	markRowStep  = 2 // rows per grid row
+	dotWidth     = 2
+	// markDotGlyph is the powerline left and right half circles, which
+	// together draw one round dot.
+	markDotGlyph = "\ue0b6\ue0b4"
+)
+
+// markCol is the first column of the dot in grid column c.
+func markCol(c int) int { return (c*markHalfCols + 1) / 2 }
 
 type markDot struct {
 	col, row int
@@ -59,7 +77,7 @@ func gradT(col, row float64) float64 {
 func Mark(progress float64) []string {
 	cells := make([][]string, MarkHeight)
 	for r := range cells {
-		cells[r] = []string{" ", " ", " ", " ", " ", " ", " ", " ", " "}
+		cells[r] = strings.Split(strings.Repeat(" ", MarkWidth), "")
 	}
 	mono := style.Active.Name == "mono"
 	paint := func(col, row int, glyph string, t float64, linked bool) {
@@ -76,18 +94,24 @@ func Mark(progress float64) []string {
 
 	d := progress / dotsPhase
 	for _, dot := range markDots {
-		if d >= gradT(float64(dot.col), float64(dot.row))*0.75 && progress > 0 {
-			paint(dot.col, dot.row, "●", gradT(float64(dot.col), float64(dot.row)), dot.linked)
+		t := gradT(float64(dot.col), float64(dot.row))
+		if d >= t*0.75 && progress > 0 {
+			// The whole two-cell glyph goes in the first cell; the second
+			// cell is emptied so the row stays MarkWidth wide.
+			x, y := markCol(dot.col), dot.row*markRowStep
+			paint(x, y, markDotGlyph, t, dot.linked)
+			cells[y][x+1] = ""
 		}
 	}
 	span := (1 - dotsPhase) / float64(len(markLinks))
 	for i, l := range markLinks {
 		f := math.Min(math.Max((progress-dotsPhase-span*float64(i))/span, 0), 1)
-		n := l.to - l.from - 1
+		first := markCol(l.from) + dotWidth
+		n := markCol(l.to) - first
 		t := gradT(float64(l.from+l.to)/2, float64(l.row))
 		for k := 0; k < n; k++ {
 			if f*float64(n) >= float64(k)+0.5 {
-				paint(l.from+1+k, l.row, "━", t, true)
+				paint(first+k, l.row*markRowStep, "━", t, true)
 			}
 		}
 	}

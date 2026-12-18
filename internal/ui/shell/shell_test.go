@@ -178,14 +178,14 @@ func TestFlatMainPaneWithHeadingRow(t *testing.T) {
 	}
 }
 
-func TestTopBarCarriesTheBrandAndVersion(t *testing.T) {
+func TestTopBarCarriesTheBrandButNotTheVersion(t *testing.T) {
 	s := New()
 	s.SetSize(120, 30)
-	s.SetBrand("v1")
+	s.SetBrand("v1.2.3")
 	s.SetMain("Query", "body")
 	plain := stripAnsi(s.View())
-	if !strings.Contains(plain, "v1") {
-		t.Fatal("sidebar must carry version")
+	if top := strings.SplitN(plain, "\n", 2)[0]; strings.Contains(top, "v1.2.3") {
+		t.Fatalf("the top bar must not carry the version: %q", top)
 	}
 	if strings.Contains(plain, "authorization playground") {
 		t.Fatal("sidebar must not carry the tagline")
@@ -251,9 +251,6 @@ func TestBadgeRendersInTheTopBarAtAnyWidth(t *testing.T) {
 	out := stripAnsi(s.View())
 	if !strings.Contains(out, "◆ openfga") || strings.Contains(out, "▟███▙") {
 		t.Fatal("wide sidebar must render the slim wordmark, not the block art")
-	}
-	if !strings.Contains(out, "v1") {
-		t.Fatal("brand line must show version")
 	}
 	if strings.Contains(out, "authorization playground") {
 		t.Fatal("brand line must not show tagline")
@@ -1089,11 +1086,8 @@ func TestMainPaneIsFramelessBesideTheDivider(t *testing.T) {
 	}
 }
 
-func TestTopBarVersionDropsBeforeStoreName(t *testing.T) {
-	for _, tc := range []struct {
-		w       int
-		version bool
-	}{{100, true}, {50, false}} {
+func TestTopBarNeverShowsTheVersion(t *testing.T) {
+	for _, tc := range []struct{ w int }{{100}, {50}} {
 		s := New()
 		s.SetSize(tc.w, 24)
 		s.SetBrand("v0.271.1")
@@ -1102,8 +1096,8 @@ func TestTopBarVersionDropsBeforeStoreName(t *testing.T) {
 		if lipgloss.Width(bar) > tc.w {
 			t.Errorf("w=%d: top bar is %d wide: %q", tc.w, lipgloss.Width(bar), bar)
 		}
-		if got := strings.Contains(bar, "v0.271.1"); got != tc.version {
-			t.Errorf("w=%d: version shown = %v, want %v: %q", tc.w, got, tc.version, bar)
+		if strings.Contains(bar, "v0.271.1") {
+			t.Errorf("w=%d: the version must not be in the top bar: %q", tc.w, bar)
 		}
 		if !strings.Contains(bar, "demo-store-name") {
 			t.Errorf("w=%d: store name missing: %q", tc.w, bar)
@@ -1455,7 +1449,7 @@ func sidebarRows(s *Shell) []string {
 
 func markRow(rows []string) int {
 	for i, r := range rows {
-		if strings.Contains(r, "●━●") {
+		if strings.Contains(r, "\ue0b4━") {
 			return i
 		}
 	}
@@ -1463,7 +1457,7 @@ func markRow(rows []string) int {
 }
 
 func TestSidebarFooterShowsMarkNameAndVersionWhenItFits(t *testing.T) {
-	s := footerShell(120, 40, "v1.2.3")
+	s := footerShell(140, 40, "v1.2.3") // a 34-column sidebar
 	rows := sidebarRows(s)
 	first := markRow(rows)
 	if first < len(logoNav())+1 {
@@ -1477,22 +1471,36 @@ func TestSidebarFooterShowsMarkNameAndVersionWhenItFits(t *testing.T) {
 	if first+logo.MarkHeight >= len(rows) {
 		t.Fatalf("mark must leave a blank row under it, first=%d rows=%d", first, len(rows))
 	}
-	if got := strings.Index(rows[first+2], "●"); got != 2 {
-		t.Errorf("mark left pad = %d, want 2 (the nav's text column)", got)
+	// The sidebar is 34 columns: a one-column margin, 32 inner columns and
+	// a spacer, so the 22-column mark starts at 1+(32-22)/2.
+	markX := 1 + (34-2-logo.MarkWidth)/2
+	if got := strings.Index(rows[first+4], "\ue0b6"); got != markX {
+		t.Errorf("mark left pad = %d, want %d (centred)", got, markX)
 	}
-	if !strings.HasPrefix(rows[first+1], "   ● ●━● ●    OpenFGA") {
-		t.Errorf("row 1 must carry the name: %q", rows[first+1])
+	for _, r := range rows[first : first+logo.MarkHeight+1] {
+		if strings.Contains(r, "OpenFGA") {
+			t.Fatalf("the label must sit under the mark, not beside it: %q", r)
+		}
 	}
-	if !strings.Contains(rows[first+2], "v1.2.3") {
-		t.Errorf("row 2 must carry the version: %q", rows[first+2])
+	label := rows[first+logo.MarkHeight+1]
+	if got := strings.TrimSpace(label); got != "OpenFGA v1.2.3" {
+		t.Errorf("label row = %q, want the name and version", got)
 	}
+	if got, want := strings.Index(label, "OpenFGA"), markX+(logo.MarkWidth-len("OpenFGA v1.2.3"))/2; got != want {
+		t.Errorf("label must be centred under the mark: column %d, want %d", got, want)
+	}
+	assertFrame(t, s, 140, 40)
+}
+
+func assertFrame(t *testing.T, s *Shell, w, h int) {
+	t.Helper()
 	frame := strings.Split(s.View(), "\n")
-	if len(frame) != 40 {
-		t.Fatalf("frame must stay 40 rows, got %d", len(frame))
+	if len(frame) != h {
+		t.Fatalf("frame must stay %d rows, got %d", h, len(frame))
 	}
 	for i, ln := range frame {
-		if lipgloss.Width(ln) != 120 {
-			t.Fatalf("row %d is %d wide, want 120", i, lipgloss.Width(ln))
+		if lipgloss.Width(ln) != w {
+			t.Fatalf("row %d is %d wide, want %d", i, lipgloss.Width(ln), w)
 		}
 	}
 }
@@ -1522,7 +1530,7 @@ func TestSidebarFooterOmitsTheMarkWhenItCannotFit(t *testing.T) {
 		if markRow(sidebarRows(s)) >= 0 {
 			t.Errorf("%s: no mark expected in the sidebar", tc.name)
 		}
-		if strings.Contains(stripAnsi(s.View()), "●━●") {
+		if strings.Contains(stripAnsi(s.View()), "\ue0b6") {
 			t.Errorf("%s: no mark expected in the frame", tc.name)
 		}
 	}
@@ -1543,7 +1551,7 @@ func TestSidebarFooterIsPlainUnderMono(t *testing.T) {
 	style.SetTheme("mono")
 	s := footerShell(120, 40, "v1")
 	sb := s.renderSidebar(s.bodyHeight())
-	if !strings.Contains(stripAnsi(sb), "●━●") || styletest.ColourSGR.MatchString(sb) {
+	if markRow(strings.Split(stripAnsi(sb), "\n")) < 0 || styletest.ColourSGR.MatchString(sb) {
 		t.Errorf("mono mark must be present and uncoloured: %q", sb)
 	}
 }
@@ -1552,7 +1560,7 @@ func TestSidebarFooterFollowsTheLogoProgress(t *testing.T) {
 	s := footerShell(120, 40, "v1")
 	s.SetLogoProgress(0)
 	rows := sidebarRows(s)
-	if markRow(rows) >= 0 || strings.Contains(strings.Join(rows, ""), "●") {
+	if markRow(rows) >= 0 || strings.Contains(strings.Join(rows, ""), "\ue0b6") {
 		t.Error("progress 0 must draw no dots")
 	}
 	s.SetLogoProgress(1)

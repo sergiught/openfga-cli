@@ -577,39 +577,46 @@ func (s *Shell) renderSidebar(height int) string {
 }
 
 // paintLogo draws the OpenFGA mark over the blank rows at the bottom of the
-// sidebar, left-aligned with the nav text, with "OpenFGA" and the CLI version
-// beside it. It needs one blank row between the last nav item and the mark.
-// Nothing is ever clipped: when the label does not fit the mark stands alone,
-// and when the mark does not fit nothing is drawn.
+// sidebar, centred across it, with "OpenFGA" and the CLI version on one line
+// centred under it, one blank row below. It needs one blank row between the
+// last nav item and the footer. Nothing is ever clipped: the label is dropped
+// when it does not fit, and when the mark does not fit nothing is drawn.
 func (s *Shell) paintLogo(rows []string, w, inner, navRows int) {
-	const left, gap = 2, 3 // the nav's text column; mark-to-label gap
-	avail := inner - (left - 1)
-	if w == 0 || avail < logo.MarkWidth || navRows+1+logo.MarkHeight > len(rows) {
+	if w == 0 || inner < logo.MarkWidth || navRows+1+logo.MarkHeight > len(rows) {
 		return
 	}
-	start := len(rows) - logo.MarkHeight
-	if navRows+1+logo.MarkHeight < len(rows) {
-		start-- // keep one blank row under the mark when there is room
+	lines := logo.Mark(s.logoP)
+	widths := make([]int, len(lines))
+	for i := range widths {
+		widths[i] = logo.MarkWidth
 	}
-	name := lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render("OpenFGA")
-	ver := strings.TrimSpace(s.version)
-	labelW := max(lipgloss.Width("OpenFGA"), lipgloss.Width(ver))
-	showLabel := logo.MarkWidth+gap+labelW <= avail
-	for i, ln := range logo.Mark(s.logoP) {
-		used := logo.MarkWidth
-		if showLabel {
-			switch i {
-			case 1:
-				ln += strings.Repeat(" ", gap) + name
-				used += gap + lipgloss.Width("OpenFGA")
-			case 2:
-				if ver != "" {
-					ln += strings.Repeat(" ", gap) + lipgloss.NewStyle().Foreground(style.Faintc).Render(ver)
-					used += gap + lipgloss.Width(ver)
-				}
-			}
+
+	label := lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render("OpenFGA")
+	labelW := lipgloss.Width("OpenFGA")
+	if ver := strings.TrimSpace(s.version); ver != "" {
+		label += " " + lipgloss.NewStyle().Foreground(style.Faintc).Render(ver)
+		labelW += 1 + lipgloss.Width(ver)
+	}
+	if labelW <= inner && navRows+1+len(lines)+2 <= len(rows) {
+		lines = append(lines, "", label)
+		widths = append(widths, 0, labelW)
+	}
+
+	start := len(rows) - len(lines)
+	if navRows+1+len(lines) < len(rows) {
+		start-- // keep one blank row under the footer when there is room
+	}
+	// Centre within the inner columns: after the one-column left margin and
+	// before the spacer next to the divider. The label is centred on the
+	// mark's centre so the two line up.
+	markLead := 1 + (inner-logo.MarkWidth)/2
+	for i, ln := range lines {
+		lead := markLead
+		if widths[i] != logo.MarkWidth && widths[i] > 0 {
+			lead = max(markLead+(logo.MarkWidth-widths[i])/2, 1)
+			lead = min(lead, 1+inner-widths[i])
 		}
-		rows[start+i] = strings.Repeat(" ", left) + ln + strings.Repeat(" ", max(w-left-used, 0))
+		rows[start+i] = strings.Repeat(" ", lead) + ln + strings.Repeat(" ", max(w-lead-widths[i], 0))
 	}
 }
 
@@ -776,26 +783,22 @@ func (s *Shell) topBarRightFor(f topFit) string {
 	return right
 }
 
-// topBarBadge is the app badge, with the CLI version inside it when asked.
-func (s *Shell) topBarBadge(withVersion bool) string {
+// topBarBadge is the app badge. The CLI version is shown under the sidebar
+// mark, not here.
+func (s *Shell) topBarBadge() string {
 	text := "openfga"
 	if mark := icons.I().Brand; mark != "" {
 		text = mark + " " + text
 	}
-	if v := strings.TrimSpace(s.version); withVersion && v != "" {
-		text += " (" + ansi.Truncate(v, 14, "…") + ")"
-	}
 	return badge(text, style.Primary)
 }
 
-// BadgeWidth is the width of the top bar's app badge without its version, which
-// is the first thing the bar gives up when width runs short.
-func (s *Shell) BadgeWidth() int { return lipgloss.Width(s.topBarBadge(false)) }
+// BadgeWidth is the width of the top bar's app badge.
+func (s *Shell) BadgeWidth() int { return lipgloss.Width(s.topBarBadge()) }
 
-// renderTopBar is row 0: the app badge (with the version) on the left and the
-// profile, store and model pills plus connection status on the right. When
-// width runs short the bar gives up, in order: the version, the word
-// "connected" (the dot stays), the model ID down to a floor, the store name
+// renderTopBar is row 0: the app badge on the left and the profile, store and
+// model pills plus connection status on the right. When width runs short the
+// bar gives up, in order: the word "connected" (the dot stays), the model ID down to a floor, the store name
 // down to a floor, the store pill, the profile pill and the model pill. A pill
 // is never cut mid-way, and the bar never wraps.
 func (s *Shell) renderTopBar() string {
@@ -803,28 +806,28 @@ func (s *Shell) renderTopBar() string {
 		return s.renderTopBarPlain()
 	}
 	room := s.width - 2 // one margin column each side
-	badgeFull, badgeShort := s.topBarBadge(true), s.topBarBadge(false)
-	fits := func(bd, right string) bool { return lipgloss.Width(bd)+1+lipgloss.Width(right) <= room }
-	bd, right := badgeFull, s.topBarRightFor(topFit{})
-	pick := func(b string, f topFit) bool {
-		bd, right = b, s.topBarRightFor(f)
-		return fits(bd, right)
+	bd := s.topBarBadge()
+	fits := func(right string) bool { return lipgloss.Width(bd)+1+lipgloss.Width(right) <= room }
+	right := s.topBarRightFor(topFit{})
+	pick := func(f topFit) bool {
+		right = s.topBarRightFor(f)
+		return fits(right)
 	}
 	modelW := lipgloss.Width(s.topBar.Model.Text)
 	storeW := lipgloss.Width(s.topBar.Store.Text)
-	done := fits(bd, right) || pick(badgeShort, topFit{})
+	done := fits(right)
 	f := topFit{shortConn: true}
 	if !done {
-		done = pick(badgeShort, f)
+		done = pick(f)
 	}
 	for f.modelMax = modelW - 1; !done && f.modelMax >= 9; f.modelMax-- {
-		done = pick(badgeShort, f)
+		done = pick(f)
 	}
 	if !done {
 		f.modelMax = min(modelW, 9)
 	}
 	for f.storeMax = storeW - 1; !done && f.storeMax >= 4; f.storeMax-- {
-		done = pick(badgeShort, f)
+		done = pick(f)
 	}
 	for _, drop := range []func(*topFit){
 		func(f *topFit) { f.noStore = true },
@@ -835,7 +838,7 @@ func (s *Shell) renderTopBar() string {
 			break
 		}
 		drop(&f)
-		done = pick(badgeShort, f)
+		done = pick(f)
 	}
 	gap := max(room-lipgloss.Width(bd)-lipgloss.Width(right), 1)
 	return ansi.Truncate(" "+bd+strings.Repeat(" ", gap)+right+" ", s.width, "")
@@ -850,11 +853,7 @@ func (s *Shell) renderTopBarPlain() string {
 	if s.topLeft != "" {
 		rest = " " + s.topLeft
 	}
-	left := s.topBarBadge(false)
-	if wv := s.topBarBadge(true); lipgloss.Width(wv+rest) <= avail {
-		left = wv
-	}
-	left += rest
+	left := s.topBarBadge() + rest
 	left = ansi.Truncate(left, avail, "…")
 	gap := max(s.width-1-lipgloss.Width(left)-rw, 1)
 	return ansi.Truncate(" "+left+strings.Repeat(" ", gap-1)+right+" ", s.width, "")

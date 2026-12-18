@@ -23,30 +23,37 @@ func plainMark(p float64) []string {
 func lit(p float64) int {
 	n := 0
 	for _, r := range plainMark(p) {
-		n += strings.Count(r, "●") + strings.Count(r, "━")
+		n += strings.Count(r, markDotGlyph) + strings.Count(r, "━")
 	}
 	return n
 }
 
 func TestMarkFinishedIsTheLogo(t *testing.T) {
+	// O stands for the two-cell dot glyph; trailing blanks are trimmed.
 	want := []string{
-		"  ●━● ●  ",
-		" ● ●━● ● ",
-		"● ●   ● ●",
-		" ●━●━● ● ",
-		"  ● ●━●  ",
+		"     O━━━O   O",
+		"",
+		"   O   O━━━O   O",
+		"",
+		"O   O        O   O",
+		"",
+		"   O━━━O━━━O   O",
+		"",
+		"     O   O━━━O",
 	}
 	for _, p := range []float64{1, 2} {
 		got := plainMark(p)
 		for i := range want {
-			if got[i] != want[i] {
-				t.Errorf("progress %v row %d = %q, want %q", p, i, got[i], want[i])
+			want := strings.ReplaceAll(want[i], "O", markDotGlyph)
+			got := strings.TrimRight(got[i], " ")
+			if got != want {
+				t.Errorf("progress %v row %d = %q, want %q", p, i, got, want)
 			}
 		}
 	}
 }
 
-func TestMarkRowsAreNineCellsAtEveryProgress(t *testing.T) {
+func TestMarkRowsAreMarkWidthAtEveryProgress(t *testing.T) {
 	for p := -0.5; p <= 1.5; p += 0.01 {
 		rows := Mark(p)
 		if len(rows) != MarkHeight {
@@ -77,20 +84,20 @@ func TestMarkOnlyGrowsAndConnectsAfterTheDots(t *testing.T) {
 		}
 		prev = n
 	}
-	if lit(1) != 18+5 {
-		t.Fatalf("finished lit = %d, want 23", lit(1))
+	if want := 18 + 5*3; lit(1) != want {
+		t.Fatalf("finished lit = %d, want %d", lit(1), want)
 	}
 	// Dots first: at 35% every dot is up and no link is.
 	if got := strings.Count(strings.Join(plainMark(0.35), ""), "━"); got != 0 {
 		t.Errorf("links at 35%% = %d, want 0", got)
 	}
-	if got := strings.Count(strings.Join(plainMark(0.35), ""), "●"); got != 18 {
+	if got := strings.Count(strings.Join(plainMark(0.35), ""), markDotGlyph); got != 18 {
 		t.Errorf("dots at 35%% = %d, want 18", got)
 	}
 	// Links connect one by one in order: the first link (top row) is up
 	// before the last (bottom row).
 	rows := plainMark(0.5)
-	if !strings.Contains(rows[0], "━") || strings.Contains(rows[4], "━") {
+	if !strings.Contains(rows[0], "━") || strings.Contains(rows[MarkHeight-1], "━") {
 		t.Errorf("links must connect in order: %q", rows)
 	}
 }
