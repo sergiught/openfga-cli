@@ -405,7 +405,7 @@ func (m Model) sectionBody() string {
 				// just fail; point at retry (r) instead.
 				body = style.Failure.Render("Can't reach " + safeText(m.activeAPIURL()) + " — press r to retry")
 			default:
-				body = m.emptyState(icons.I().Store, "No stores yet", "[n] create a store")
+				body = m.emptyState(icons.I().Store, "No stores yet", "[a] create a store")
 			}
 		} else {
 			w, h := m.contentSize()
@@ -1383,7 +1383,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	case secProfiles:
 		groups = [][2]string{{"↵", "switch"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"/", "filter"}}
 	case secStores:
-		groups = [][2]string{{"↵", "open"}, {"a", "new"}, {"d", "delete"}, {"/", "filter"}, {"r", "reload"}}
+		groups = [][2]string{{"↵", "open"}, {"a", "add"}, {"d", "delete"}, {"/", "filter"}, {"r", "reload"}}
 	case secModel:
 		groups = [][2]string{{"↵", "expand"}, {"a", "lines"}, {"v", "weighted"}, {"e", "edit DSL"}, {"o", "optimize"}, {"m", "switch model"}, {"r", "reload"}}
 	case secTuples:

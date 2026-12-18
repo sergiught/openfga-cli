@@ -1257,7 +1257,7 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 		m.focus = shell.FocusPanel
 		return m.onEnterSection()
 	case "n", "a", "e", "d", "f":
-		// Empty-state call-to-action keys ("press n to create one") are panel
+		// Empty-state call-to-action keys ("press a to create one") are panel
 		// actions. Descend into the panel and replay the key so a new user's very
 		// first keystroke works, instead of being a silent no-op on the sidebar.
 		//
