@@ -486,6 +486,10 @@ func GlassRows(s string, width int) string {
 // may wrap after, so a long one breaks at a separator and not mid-word.
 const wrapBreaks = "/#@:,"
 
+// WrapID wraps s to width cells, preferring to break an identifier after one of
+// its separators (/ # @ : ,) and never cutting it mid-word unless it must.
+func WrapID(s string, width int) string { return ansi.Wrap(s, width, wrapBreaks) }
+
 // Card renders a titled detail card exactly width cells wide: a thin rounded
 // box with the title inset in the top border. Long body lines wrap to the
 // card width. Narrower than 6 cells it falls back to the plain title and body.

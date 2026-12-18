@@ -500,21 +500,41 @@ func masterDetailW(list, title, card string, lw, w, h int) string {
 
 // keyValueCard renders aligned key/value lines using style.Key/style.Value,
 // mirroring output.KeyValues's alignment but returning a string for use as a
-// masterDetail preview body instead of writing to an io.Writer.
-func keyValueCard(pairs [][2]string) string {
-	width := 0
+// masterDetail preview body instead of writing to an io.Writer. When width is
+// positive, a value too long for the room beside its label wraps onto the
+// following lines, indented to the value column, never back under the label.
+func keyValueCard(pairs [][2]string, width int) string {
+	keyW := 0
 	for _, p := range pairs {
-		if w := lipgloss.Width(p[0]); w > width {
-			width = w
+		if w := lipgloss.Width(p[0]); w > keyW {
+			keyW = w
 		}
 	}
-	lines := make([]string, len(pairs))
-	for i, p := range pairs {
+	valueCol := keyW + 2
+	var lines []string
+	for _, p := range pairs {
 		key, value := safeText(p[0]), safeMultiline(p[1])
-		pad := strings.Repeat(" ", width-lipgloss.Width(key))
-		lines[i] = style.Key.Render(key) + pad + "  " + style.Value.Render(value)
+		if vw := width - valueCol; width > 0 && vw >= 8 {
+			value = style.WrapID(value, vw)
+		}
+		pad := strings.Repeat(" ", keyW-lipgloss.Width(key))
+		indent := strings.Repeat(" ", valueCol)
+		for i, v := range strings.Split(value, "\n") {
+			if i == 0 {
+				lines = append(lines, style.Key.Render(key)+pad+"  "+style.Value.Render(v))
+				continue
+			}
+			lines = append(lines, indent+style.Value.Render(v))
+		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// kvCard is keyValueCard sized to the detail card beside the current list: the
+// main width less the list pane, its gap and the card's border and padding.
+func (m Model) kvCard(pairs [][2]string) string {
+	w, _ := m.contentSize()
+	return keyValueCard(pairs, w-listPaneWidth(w)-1-4)
 }
 
 // profilePreview renders the selected profile's title and details for the
@@ -538,7 +558,7 @@ func (m Model) profilePreview() (string, string) {
 			{"Model", autoField(m.ephemeralModelID)},
 			{"Auth", "ephemeral — seeded test server (not persisted)"},
 		}
-		return title, keyValueCard(rows)
+		return title, m.kvCard(rows)
 	}
 	p, ok := m.cli.Config.Get(it.ID)
 	if !ok {
@@ -554,7 +574,7 @@ func (m Model) profilePreview() (string, string) {
 		{"Model", autoField(p.ModelID)},
 	}
 	rows = append(rows, authPreviewRows(p.ResolvedAuth())...)
-	return title, keyValueCard(rows)
+	return title, m.kvCard(rows)
 }
 
 // authPreviewRows renders a profile's auth for the master-detail preview, with
@@ -622,7 +642,7 @@ func (m Model) storePreview() (string, string) {
 	if title == "" {
 		title = "Store"
 	}
-	return title, keyValueCard([][2]string{
+	return title, m.kvCard([][2]string{
 		{"Name", s.Name},
 		{"ID", s.ID},
 		{"Created", s.CreatedAt.Format("2006-01-02 15:04:05")},
@@ -643,7 +663,7 @@ func (m Model) tuplePreview() (string, string) {
 		{"Object", t.Key.Object},
 		{"Tuple", fga.FormatUserset(t.Key.Object, t.Key.Relation, t.Key.User)},
 	}
-	return "Tuple", keyValueCard(append(rows, fga.ConditionRows(t.Key.Condition)...))
+	return "Tuple", m.kvCard(append(rows, fga.ConditionRows(t.Key.Condition)...))
 }
 
 // changePreview renders the selected change's title and details for the
@@ -663,7 +683,7 @@ func (m Model) changePreview() (string, string) {
 		{"Timestamp", c.Timestamp.Format("2006-01-02 15:04:05")},
 		{"Tuple", fga.FormatUserset(c.TupleKey.Object, c.TupleKey.Relation, c.TupleKey.User)},
 	}
-	return "Change", keyValueCard(append(rows, fga.ConditionRows(c.TupleKey.Condition)...))
+	return "Change", m.kvCard(append(rows, fga.ConditionRows(c.TupleKey.Condition)...))
 }
 
 func (m Model) editorBody() string {
@@ -1036,7 +1056,7 @@ func (m Model) assertionPreview() (string, string) {
 	if ctx := fga.FormatContextJSON(a.Context); ctx != "" {
 		rows = append(rows, [2]string{"Context", ctx})
 	}
-	return "Assertion", keyValueCard(rows)
+	return "Assertion", m.kvCard(rows)
 }
 
 // statusKeys returns the right-aligned keycap hints for the current state.
