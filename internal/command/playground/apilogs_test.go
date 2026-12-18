@@ -21,7 +21,7 @@ func TestAPILogTabAtMapsClickToTab(t *testing.T) {
 	m := apiLogModel(sampleEntry())
 	bx, by := m.sh.MainBodyOrigin()
 	w, _ := m.contentSize()
-	rx := bx + apiLogListWidth(w) + 1
+	rx := bx + apiLogListWidth(w) + 1 + apiLogCardPad
 	y := by + 3 // base-URL header + section title + status line precede the strip
 
 	if i, ok := m.apiLogTabAt(rx, y); !ok || i != 0 {
@@ -51,14 +51,14 @@ func TestAPILogTabAtMapsClickOnAWrappedRow(t *testing.T) {
 	bx, by := m.sh.MainBodyOrigin()
 	w, _ := m.contentSize()
 	lw := apiLogListWidth(w)
-	rows := apiLogTabLayout(w - lw - 2)
+	rows := apiLogTabLayout(apiLogInnerW(w))
 	if len(rows) < 2 {
 		t.Fatalf("expected the strip to wrap at this width, got %d row(s)", len(rows))
 	}
 
 	// The first label of the second row.
 	second := rows[1][0]
-	rx := bx + lw + 1
+	rx := bx + lw + 1 + apiLogCardPad
 	if i, ok := m.apiLogTabAt(rx, by+4); !ok || i != second {
 		t.Fatalf("click on the wrapped row = (%d,%v), want (%d,true)", i, ok, second)
 	}
@@ -474,5 +474,50 @@ func TestAPILogKeysNilRecorderNoPanic(t *testing.T) {
 		if nm == nil {
 			t.Fatalf("handleSectionKey(%q) returned nil model", key)
 		}
+	}
+}
+
+// The detail card is a closed box exactly as tall as the pane, and a list row
+// never wraps its status code onto a second line, at any width.
+func TestAPILogsBodyFitsThePaneAtEveryWidth(t *testing.T) {
+	for _, width := range []int{70, 93, 120} {
+		m := apiLogModel(sampleEntry(), sampleEntry())
+		m.sh.SetSize(width, 30)
+		m.refreshAPILogVP()
+		w, h := m.contentSize()
+		lines := strings.Split(ansi.Strip(m.apiLogsBody()), "\n")
+		if len(lines) != h {
+			t.Errorf("width %d: body is %d rows, pane is %d", width, len(lines), h)
+		}
+		var top, bottom bool
+		for _, l := range lines {
+			if lipgloss.Width(l) > w {
+				t.Errorf("width %d: row is %d wide, pane is %d: %q", width, lipgloss.Width(l), w, l)
+			}
+			top = top || strings.Contains(l, "╭")
+			bottom = bottom || strings.Contains(l, "╰") && strings.Contains(l, "╯")
+		}
+		if !top || !bottom {
+			t.Errorf("width %d: the detail box is open (top=%v bottom=%v):\n%s", width, top, bottom, strings.Join(lines, "\n"))
+		}
+		for _, l := range lines {
+			if strings.Contains(l, "POST") && !strings.Contains(l, "200") {
+				t.Errorf("width %d: the status code wrapped off its row: %q", width, l)
+			}
+		}
+	}
+}
+
+// However narrow the list pane gets, a row stays within its width: the
+// timestamp gives way before the status code wraps onto a second line.
+func TestAPILogRowNeverExceedsItsWidth(t *testing.T) {
+	for width := 12; width <= 40; width++ {
+		row := apiLogRow(sampleEntry(), width, 0)
+		if got := lipgloss.Width(row); got > width {
+			t.Errorf("width %d: row is %d wide: %q", width, got, ansi.Strip(row))
+		}
+	}
+	if row := ansi.Strip(apiLogRow(sampleEntry(), 16, 0)); !strings.Contains(row, "200") {
+		t.Errorf("the status code is lost on a narrow row: %q", row)
 	}
 }

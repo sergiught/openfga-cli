@@ -122,7 +122,7 @@ func (m Model) apiLogsBody() string {
 	title := safeText(e.Method) + " " + safeText(urlPath(e.URL))
 	// The status line and sub-section tab strip sit above the scrollable
 	// section content; the active section (headers/body) lives in the viewport.
-	card := apiLogDetailHeader(e, m.apiLogTab, w-lw-2) + "\n\n" + m.apiLogVP.View()
+	card := apiLogDetailHeader(e, m.apiLogTab, apiLogInnerW(w)) + "\n\n" + m.apiLogVP.View()
 	split := masterDetailW(list, title, card, lw, w, mdH)
 	// m.cli is nil in unit tests that build a Model directly; only production
 	// (via Run) has a resolved API URL to show.
@@ -133,6 +133,19 @@ func (m Model) apiLogsBody() string {
 		urlHeader = "  " + style.Faint.Render("API  ") + style.Bold.Render(safeText(m.apiLogOriginLabel(e)))
 	}
 	return urlHeader + "\n" + split
+}
+
+// apiLogMinPathW is the path columns a row keeps before it drops its timestamp.
+const apiLogMinPathW = 8
+
+// apiLogCardPad is the columns the detail card spends on each side of its
+// body (border plus a space), so its interior is 2*apiLogCardPad narrower.
+const apiLogCardPad = 2
+
+// apiLogInnerW is the width the detail card's interior has to draw in, for a
+// main pane w columns wide.
+func apiLogInnerW(w int) int {
+	return max(w-apiLogListWidth(w)-1-2*apiLogCardPad, 1)
 }
 
 // apiLogMinDetailW keeps the detail pane wide enough for the sub-section tab
@@ -159,7 +172,7 @@ func apiLogListWidth(w int) int {
 var (
 	apiLogRowSelected = lipgloss.NewStyle().
 				Border(lipgloss.ThickBorder(), false, false, false, true).
-				BorderForeground(style.Secondary).
+				BorderForeground(style.Primary).
 				Padding(0, 0, 0, 1)
 	apiLogRowNormal = lipgloss.NewStyle().Padding(0, 0, 0, 2)
 )
@@ -225,6 +238,11 @@ func apiLogRow(e apilog.Entry, width, hscroll int) string {
 		right = style.Faint.Render(fmt.Sprintf("×%d ", e.Attempt)) + right
 	}
 	prefix := style.Faint.Render(e.Time.Format("15:04:05")) + " " + safeText(e.Method) + " "
+	// On a narrow list the timestamp goes first, so the path and the status
+	// keep their room instead of the status wrapping onto a second line.
+	if width-lipgloss.Width(right)-1-lipgloss.Width(prefix) < apiLogMinPathW {
+		prefix = safeText(e.Method) + " "
+	}
 
 	avail := width - lipgloss.Width(right) - 1
 	if avail < 1 {
@@ -377,17 +395,16 @@ func (m Model) apiLogTabAt(x, y int) (int, bool) {
 	}
 	w, _ := m.contentSize()
 	lw := apiLogListWidth(w)
-	cw := w - lw - 1
-	if cw < 10 {
+	if w-lw-1 < 10 {
 		return 0, false
 	}
 	bx, by := m.sh.MainBodyOrigin()
-	rows := apiLogTabLayout(cw)
+	rows := apiLogTabLayout(apiLogInnerW(w))
 	row := y - (by + 3)
 	if row < 0 || row >= len(rows) {
 		return 0, false
 	}
-	cur := bx + lw + 1
+	cur := bx + lw + 1 + apiLogCardPad
 	for _, i := range rows[row] {
 		segW := lipgloss.Width(apiLogTabs[i])
 		if x >= cur && x < cur+segW {
@@ -467,10 +484,7 @@ func renderBody(raw []byte, pretty bool) string {
 // to a second line on a narrow pane).
 func (m *Model) refreshAPILogVP() {
 	w, h := m.contentSize()
-	cw := w - apiLogListWidth(w) - 1
-	if cw < 1 {
-		cw = 1
-	}
+	cw := apiLogInnerW(w)
 
 	// m.recorder is nil in tests that build a Model directly via newModel
 	// instead of through Run (which always wires one up); treat that the same
@@ -497,10 +511,10 @@ func (m *Model) refreshAPILogVP() {
 	if haveEntry {
 		headerLines = lipgloss.Height(lipgloss.NewStyle().Width(cw).Render(apiLogDetailHeader(e, m.apiLogTab, cw)))
 	}
-	// Height budget: the base-URL header (apiLogURLHeaderLines), the
-	// master/detail title (1), the detail header (status + tab strip), and a
-	// blank separator (1) all sit above the viewport.
-	vh := h - apiLogURLHeaderLines - 2 - headerLines
+	// Height budget: the base-URL header (apiLogURLHeaderLines), the card's top
+	// and bottom borders (2), the detail header (status + tab strip), and a
+	// blank separator (1) around the viewport.
+	vh := h - apiLogURLHeaderLines - 2 - 1 - headerLines
 	if vh < 1 {
 		vh = 1
 	}
