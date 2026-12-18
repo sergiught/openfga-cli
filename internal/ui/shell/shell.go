@@ -18,6 +18,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/logo"
 )
 
 const (
@@ -570,7 +571,27 @@ func (s *Shell) renderSidebar(height int) string {
 	for len(rows) < height {
 		rows = append(rows, strings.Repeat(" ", w))
 	}
+	s.paintLogo(rows, w, inner, len(s.nav))
 	return strings.Join(rows, "\n")
+}
+
+// paintLogo draws the static OpenFGA wordmark over the blank rows at the
+// bottom of the sidebar, centred in its inner width. It needs one blank row
+// between the last nav item and the logo and is skipped, never clipped, when
+// the sidebar is too narrow or too short for the whole mark.
+func (s *Shell) paintLogo(rows []string, w, inner, navRows int) {
+	lw, lh := logo.WordmarkSize()
+	if w == 0 || inner < lw || navRows+1+lh > len(rows) {
+		return
+	}
+	start := len(rows) - lh
+	if navRows+1+lh < len(rows) {
+		start-- // keep one blank row under the mark when there is room
+	}
+	left := 1 + (inner-lw)/2
+	for i, ln := range strings.Split(logo.Wordmark(-1), "\n") {
+		rows[start+i] = strings.Repeat(" ", left) + ln + strings.Repeat(" ", max(w-left-lw, 0))
+	}
 }
 
 // markedRow is the nav row carrying the bar: the gliding row when a glide is

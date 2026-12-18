@@ -12,6 +12,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/style/styletest"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/logo"
 )
 
 func TestSizingWideHasSidebar(t *testing.T) {
@@ -1430,5 +1431,103 @@ func TestConnPillDotBreathesAndStaysVisible(t *testing.T) {
 	}
 	if got := ansi.Strip(connPill(tb, true)); got != " ● " {
 		t.Errorf("short pill = %q", got)
+	}
+}
+
+func logoNav() []NavItem {
+	return []NavItem{{Label: "Profiles", Active: true}, {Label: "Stores"}, {Label: "Model"}}
+}
+
+func sidebarHasLogo(s *Shell) bool {
+	return strings.Contains(stripAnsi(s.renderSidebar(s.bodyHeight())), "▟███▙")
+}
+
+func TestSidebarShowsLogoWhenItFits(t *testing.T) {
+	s := New()
+	s.SetSize(120, 40)
+	s.SetSidebar(logoNav())
+	s.SetMain("Title", "body")
+	rows := strings.Split(stripAnsi(s.renderSidebar(s.bodyHeight())), "\n")
+	first := -1
+	for i, r := range rows {
+		if strings.Contains(r, "▟███▙") {
+			first = i
+			break
+		}
+	}
+	if first < len(logoNav())+1 {
+		t.Fatalf("logo must sit under the nav with a blank row between, first row = %d", first)
+	}
+	_, lh := logo.WordmarkSize()
+	for _, r := range rows[len(logoNav()):first] {
+		if strings.TrimSpace(r) != "" {
+			t.Fatalf("rows between nav and logo must be blank: %q", r)
+		}
+	}
+	if first+lh > len(rows) {
+		t.Fatal("logo clipped at the bottom")
+	}
+	lw, _ := logo.WordmarkSize()
+	inner := s.sidebarWidth() - 2
+	line := rows[first]
+	wantLeft := 1 + (inner-lw)/2
+	if got := len(line) - len(strings.TrimLeft(line, " ")); got != wantLeft {
+		t.Errorf("logo left pad = %d, want %d (centred)", got, wantLeft)
+	}
+	for i, ln := range strings.Split(s.View(), "\n") {
+		if lipgloss.Width(ln) != 120 {
+			t.Fatalf("row %d is %d wide, want 120", i, lipgloss.Width(ln))
+		}
+	}
+	if len(strings.Split(s.View(), "\n")) != 40 {
+		t.Fatal("frame must stay 40 rows")
+	}
+}
+
+func TestSidebarOmitsLogoWhenItCannotFit(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		w, h int
+	}{
+		{"too short", 120, 16},
+		{"too narrow", 90, 40},
+		{"collapsed", 70, 40},
+	} {
+		s := New()
+		s.SetSize(tc.w, tc.h)
+		s.SetSidebar(logoNav())
+		s.SetMain("Title", "body")
+		if sidebarHasLogo(s) {
+			t.Errorf("%s: no logo expected", tc.name)
+		}
+		if strings.Contains(stripAnsi(s.View()), "▟███▙") {
+			t.Errorf("%s: no logo expected in the frame", tc.name)
+		}
+	}
+}
+
+func TestLogoRowsAreNotNavHits(t *testing.T) {
+	s := New()
+	s.SetSize(120, 40)
+	s.SetSidebar(logoNav())
+	s.SetMain("Title", "body")
+	s.View()
+	for y := s.navTop + len(logoNav()); y < 40; y++ {
+		if got := s.NavHit(5, y); got != -1 {
+			t.Fatalf("row %d hit nav %d", y, got)
+		}
+	}
+}
+
+func TestLogoIsPlainUnderMono(t *testing.T) {
+	t.Cleanup(func() { style.SetTheme("aurora") })
+	style.SetTheme("mono")
+	s := New()
+	s.SetSize(120, 40)
+	s.SetSidebar(logoNav())
+	s.SetMain("Title", "body")
+	sb := s.renderSidebar(s.bodyHeight())
+	if !strings.Contains(sb, "▟███▙") || styletest.ColourSGR.MatchString(sb) {
+		t.Errorf("mono logo must be present and uncoloured: %q", sb)
 	}
 }
