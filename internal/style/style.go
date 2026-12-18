@@ -482,6 +482,10 @@ func GlassRows(s string, width int) string {
 	return strings.Join(lines, "\n")
 }
 
+// wrapBreaks are the characters an identifier (user:anne, repo:a/b#owner@x)
+// may wrap after, so a long one breaks at a separator and not mid-word.
+const wrapBreaks = "/#@:,"
+
 // Card renders a titled detail card exactly width cells wide: a thin rounded
 // box with the title inset in the top border. Long body lines wrap to the
 // card width. Narrower than 6 cells it falls back to the plain title and body.
@@ -490,7 +494,7 @@ func Card(title, body string, width int) string {
 		return lipgloss.NewStyle().Bold(true).Underline(true).Render(title) + "\n" + body
 	}
 	// Wrap, never cut: a long ID or URL in a detail card must stay readable.
-	return InsetBox(SanitizeTerminal(title), "", ansi.Wrap(body, width-4, ""), width, false)
+	return InsetBox(SanitizeTerminal(title), "", ansi.Wrap(body, width-4, wrapBreaks), width, false)
 }
 
 // InsetBox draws a thin rounded box exactly outer cells wide with the label

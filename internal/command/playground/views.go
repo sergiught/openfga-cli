@@ -450,20 +450,35 @@ func (m Model) sectionBody() string {
 	return body
 }
 
-// splitListWidth returns the width of the list pane in masterDetail's
-// list/card split. It is the single source of truth for that 40% share —
+// splitListWidth returns the 40% base share of the list pane in masterDetail's
+// list/card split; listPaneWidth is the single source of truth for the share
+// actually used —
 // resize() must size the section lists (storesList/tuplesList/changesList)
 // to this same width so the list's rendered content matches the box
 // masterDetail wraps it in; otherwise lipgloss word-wraps the over-wide
 // rows to fit.
 func splitListWidth(w int) int { return w * 2 / 5 }
 
+// narrowMainBelow is the main-pane width under which the list takes the larger
+// share of the split: a row is a long identifier that is cut when the list is
+// narrow, while the card beside it wraps and loses nothing.
+const narrowMainBelow = 90
+
+// listPaneWidth is the list's width in the master/detail split, three fifths of
+// a narrow pane and two fifths of a wide one.
+func listPaneWidth(w int) int {
+	if w < narrowMainBelow {
+		return w * 3 / 5
+	}
+	return splitListWidth(w)
+}
+
 // masterDetail joins a list (40%) and a flat preview pane (60%) into a
 // single row. The preview's title sits under a style.SubLabel
 // instead of a bordered card; the whole split is borderless and
 // background-free, matching the main pane's flat treatment.
 func masterDetail(list, title, card string, w, h int) string {
-	return masterDetailW(list, title, card, splitListWidth(w), w, h)
+	return masterDetailW(list, title, card, listPaneWidth(w), w, h)
 }
 
 // masterDetailW is masterDetail with an explicit list-pane width lw, letting a

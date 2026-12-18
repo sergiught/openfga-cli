@@ -707,3 +707,16 @@ func TestMonoSelectedRowHasNoTint(t *testing.T) {
 		t.Fatal("mono selection must not paint a background")
 	}
 }
+
+// The page dots belong to a list that overflows its height; a list whose rows
+// all fit shows none.
+func TestPageDotsOnlyWhenTheListOverflows(t *testing.T) {
+	l := motionList() // 8 rows in 30 lines: all fit
+	if v := ansi.Strip(l.View()); strings.Contains(v, "•") {
+		t.Fatalf("a list that fits shows page dots:\n%s", v)
+	}
+	l.SetSize(40, 8) // too short for 8 rows
+	if v := ansi.Strip(l.View()); !strings.Contains(v, "•") {
+		t.Fatalf("an overflowing list should show page dots:\n%s", v)
+	}
+}

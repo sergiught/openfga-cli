@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style/styletest"
 	"github.com/sergiught/openfga-cli/internal/theme"
@@ -325,5 +326,19 @@ func TestOrangeIsPerThemeWithWarningFallback(t *testing.T) {
 	}
 	if _, isNone := Orange.(lipgloss.NoColor); !isNone {
 		t.Fatalf("mono Orange must be NoColor, got %v", Orange)
+	}
+}
+
+// A long identifier wraps after a separator (/ # @ :), not in the middle of a
+// word: "organization" must never be cut as "organizat" / "ion".
+func TestCardWrapsAtWordBoundaries(t *testing.T) {
+	out := ansi.Strip(Card("Tuple", "repo:openfga/openfga#owner@organization:openfga", 22))
+	lines := strings.Split(out, "\n")
+	body := lines[1 : len(lines)-1]
+	for i, l := range body[:len(body)-1] {
+		l = strings.TrimSpace(strings.Trim(strings.TrimSpace(l), "│"))
+		if !strings.ContainsAny(l[len(l)-1:], "/#@:,") {
+			t.Fatalf("line %d ends mid-word (%q):\n%s", i, l, out)
+		}
 	}
 }

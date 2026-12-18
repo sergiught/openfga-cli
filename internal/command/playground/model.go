@@ -907,7 +907,7 @@ func (m *Model) resize() {
 	m.sh.SetTop("", "", m.toolbarText(), "")
 	m.sh.SetSize(m.width, m.height)
 	w, h := m.sh.MainSize()
-	lw := splitListWidth(w)
+	lw := listPaneWidth(w)
 	m.profilesList.SetSize(lw, h)
 	m.storesList.SetSize(lw, h)
 	// Tuples/Changes/Assertions collapse to a full-width bare list in compact
