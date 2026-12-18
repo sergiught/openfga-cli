@@ -221,6 +221,18 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	// A footer keycap acts as a button: synthesize its key press.
 	if hint := m.sh.KeyHit(msg.X, msg.Y); hint != "" {
 		if tok := footerKeyToken(hint); tok != "" {
+			// The advertised actions act on the panel, so a click from the sidebar
+			// descends first, as pressing enter there does.
+			if m.focus == shell.FocusSidebar && tok != "ctrl+k" && tok != "?" && tok != "esc" {
+				m.focus = shell.FocusPanel
+				nm, cmd := m.onEnterSection()
+				mm, ok := nm.(Model)
+				if !ok {
+					return nm, cmd
+				}
+				m2, cmd2 := mm.handleKey(keyMsg(tok))
+				return m2, tea.Batch(cmd, cmd2)
+			}
 			return m.handleKey(keyMsg(tok))
 		}
 		return m, nil

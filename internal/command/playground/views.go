@@ -1387,6 +1387,10 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	for i, g := range groups {
 		acts[i] = shell.Action{Key: g[0], Label: g[1]}
 	}
+	// Last, so it is the first to drop at narrow widths.
+	if m.focus == shell.FocusSidebar {
+		acts = append(acts, shell.Action{Key: "ctrl+k", Label: "palette"})
+	}
 	return acts, tail
 }
 

@@ -932,6 +932,8 @@ func footerKeyToken(hint string) string {
 		return "tab"
 	case "ctrl+s":
 		return "ctrl+s"
+	case "ctrl+k":
+		return "ctrl+k"
 	case "↵":
 		return "enter"
 	case "?":
@@ -961,6 +963,8 @@ func keyMsg(s string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyDown}
 	case "ctrl+s":
 		return tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
+	case "ctrl+k":
+		return tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl}
 	default:
 		return tea.KeyPressMsg{Code: []rune(s)[0], Text: s}
 	}
@@ -1263,7 +1267,38 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 		m2, cmd2 := mm.handleSectionKey(key, keyMsg(key))
 		return m2, tea.Batch(cmd, cmd2)
 	}
+	// Any other key the footer advertises for this section (r reload, v compact,
+	// / find, ...) acts on the panel: descend and replay it. Keys with a sidebar
+	// meaning were claimed above and keep it.
+	if r := []rune(key); len(r) == 1 && m.advertisesKey(key) {
+		return m.enterPanelAndReplay(key)
+	}
 	return m, nil
+}
+
+// advertisesKey reports whether the footer lists key as one of the section's
+// actions.
+func (m Model) advertisesKey(key string) bool {
+	acts, _ := m.footerActions()
+	for _, a := range acts {
+		if footerKeyToken(a.Key) == key {
+			return true
+		}
+	}
+	return false
+}
+
+// enterPanelAndReplay moves focus into the panel, as pressing enter on the
+// sidebar does, and replays key there.
+func (m Model) enterPanelAndReplay(key string) (tea.Model, tea.Cmd) {
+	m.focus = shell.FocusPanel
+	nm, cmd := m.onEnterSection()
+	mm, ok := nm.(Model)
+	if !ok {
+		return nm, cmd
+	}
+	m2, cmd2 := mm.handleSectionKey(key, keyMsg(key))
+	return m2, tea.Batch(cmd, cmd2)
 }
 
 // gotoSection moves the highlighted tab (staying in sidebar focus) and lazy-loads the
