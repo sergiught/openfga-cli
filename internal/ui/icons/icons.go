@@ -38,7 +38,7 @@ var sets = map[Mode]Set{
 		Brand: "◆",
 	},
 	ModeUnicode: {
-		Profile: "◉", Store: "▣", Model: "◈", Tuple: "≡", Change: "⇅", Query: "◆", Assert: "✦", APILog: "⇄",
+		Profile: "◉", Store: "⬢", Model: "⬡", Tuple: "⊞", Change: "⇅", Query: "⌕", Assert: "✦", APILog: "⇄",
 		Dot: "●", Caret: "❯", Check: "✓", Cross: "✗",
 		Brand: "◆",
 	},

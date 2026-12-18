@@ -1,6 +1,11 @@
 package icons
 
-import "testing"
+import (
+	"testing"
+
+	"charm.land/lipgloss/v2"
+	"golang.org/x/text/width"
+)
 
 func TestModesSwapGlyphs(t *testing.T) {
 	Apply(ModeNerdFont)
@@ -113,5 +118,38 @@ func TestFallbackGlyphsAreNotQuestionMarks(t *testing.T) {
 	}
 	if s.Query == s.Model {
 		t.Fatal("Query and Model glyphs must be distinguishable")
+	}
+}
+
+// TestSectionIconsAreOneUnambiguousCell: every section icon is exactly one
+// cell, and in unicode mode it is also not East-Asian Ambiguous (those render
+// two cells in some terminals even though lipgloss.Width says 1), so nav
+// labels start in the same column everywhere.
+func TestSectionIconsAreOneUnambiguousCell(t *testing.T) {
+	defer Apply(Current())
+	for _, mode := range []Mode{ModeNerdFont, ModeUnicode, ModeOff} {
+		Apply(mode)
+		s := I()
+		for name, g := range map[string]string{
+			"Profile": s.Profile, "Store": s.Store, "Model": s.Model, "Tuple": s.Tuple,
+			"Change": s.Change, "Query": s.Query, "Assert": s.Assert, "APILog": s.APILog,
+			"Check": s.Check,
+		} {
+			if mode == ModeOff && name != "Check" {
+				if g != "" {
+					t.Errorf("off: %s = %q, want empty", name, g)
+				}
+				continue
+			}
+			if w := lipgloss.Width(g); w != 1 {
+				t.Errorf("mode %d: %s %q width = %d, want 1", mode, name, g, w)
+			}
+			if mode == ModeUnicode {
+				r := []rune(g)[0]
+				if k := width.LookupRune(r).Kind(); k != width.Neutral && k != width.EastAsianNarrow {
+					t.Errorf("unicode: %s %q (%U) is East-Asian %v width", name, g, r, k)
+				}
+			}
+		}
 	}
 }

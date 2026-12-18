@@ -334,19 +334,17 @@ func (m Model) sidebarNav() []shell.NavItem {
 		it := shell.NavItem{Label: name, Icon: sectionIcons[i], Key: itoa(i + 1), Active: section(i) == m.section}
 		switch section(i) {
 		case secProfiles:
-			if n := len(m.cli.Config.Profiles); n > 0 {
-				it.Badge = itoa(n)
-			}
+			it.Badge = itoa(len(m.cli.Config.Profiles))
 		case secStores:
-			if len(m.stores) > 0 {
+			if m.storesLoaded {
 				it.Badge = itoa(len(m.stores))
 			}
 		case secTuples:
-			if len(m.tuples) > 0 {
+			if m.tuplesLoaded {
 				it.Badge = itoa(len(m.tuples))
 			}
 		case secChanges:
-			if len(m.changes) > 0 {
+			if m.changesLoaded {
 				it.Badge = itoa(len(m.changes))
 			}
 		case secAssertions:
@@ -355,9 +353,15 @@ func (m Model) sidebarNav() []shell.NavItem {
 			it.Badge = itoa(len(m.assertions))
 		case secAPILogs:
 			if m.recorder != nil {
-				if n := m.recorder.Len(); n > 0 {
-					it.Badge = itoa(n)
+				it.Badge = itoa(m.recorder.Len())
+			}
+		case secTestResults:
+			if m.wb.workspace != nil {
+				n := 0
+				for _, tf := range m.wb.files {
+					n += len(tf.Tests)
 				}
+				it.Badge = itoa(n)
 			}
 		}
 		items[i] = it

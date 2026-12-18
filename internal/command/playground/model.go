@@ -290,8 +290,12 @@ type Model struct {
 	// selection while the active profile is the sandbox's own.
 	sandboxWorkspaces map[string]*modeltest.Workspace
 
-	stores     []openfga.Store
-	storesList *uilist.List
+	stores []openfga.Store
+	// storesLoaded, tuplesLoaded and changesLoaded record that the list has
+	// landed at least once for this connection/store, so the sidebar count can
+	// tell loaded-and-empty (0) from not-yet-loaded (no count).
+	storesLoaded, tuplesLoaded, changesLoaded bool
+	storesList                                *uilist.List
 	// confirm holds the destructive action awaiting a confirmation modal, or nil
 	// when no modal is open. It is shared by every delete (store, tuple,
 	// assertion, profile) so they all confirm the same way.
@@ -1377,12 +1381,12 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.modelIsLatest = false
 	m.graph = fga.Graph{}
 	m.models = nil // the previous store's models must not linger in the picker
-	m.tuples, m.tuplesCapped = nil, false
+	m.tuples, m.tuplesCapped, m.tuplesLoaded = nil, false, false
 	m.tupleFilters.reset()
 	// A "/" find belongs to the rows it was typed against, the same as the /read
 	// filter cleared beside it.
 	m.tuplesList.ResetFilter()
-	m.changes = nil
+	m.changes, m.changesLoaded = nil, false
 	m.assertions = nil
 	m.assertResults = nil
 	m.history = nil
@@ -1697,15 +1701,15 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.applySandboxWorkspace()
 	m.modelID = r.ModelID
 	m.modelIsLatest = false
-	m.stores = nil
+	m.stores, m.storesLoaded = nil, false
 	m.graph = fga.Graph{}
 	m.models = nil
-	m.tuples, m.tuplesCapped = nil, false
+	m.tuples, m.tuplesCapped, m.tuplesLoaded = nil, false, false
 	m.tupleFilters.reset()
 	// A "/" find belongs to the rows it was typed against, the same as the /read
 	// filter cleared beside it.
 	m.tuplesList.ResetFilter()
-	m.changes = nil
+	m.changes, m.changesLoaded = nil, false
 	m.assertions = nil
 	m.assertResults = nil
 	m.assertSummary = ""

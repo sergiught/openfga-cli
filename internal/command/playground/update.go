@@ -246,7 +246,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.storesForbidden = false
 		m.connLost = false
-		m.stores = msg.stores
+		m.stores, m.storesLoaded = msg.stores, true
 		for _, s := range m.stores {
 			if s.ID == m.storeID {
 				m.storeName = s.Name
@@ -447,7 +447,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case msg.filter.Active() && msg.filter != m.tupleFilters.applied:
 			note = "filtering on " + tupleFilterFields(msg.filter)
 		}
-		m.tuples = msg.tuples
+		m.tuples, m.tuplesLoaded = msg.tuples, true
 		m.tuplesCapped = msg.capped
 		m.tupleFilters.confirm(msg.filter)
 		before := m.status
@@ -474,7 +474,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toastErr("changes", msg.err)
 		}
 		m.connLost = false
-		m.changes = msg.changes
+		m.changes, m.changesLoaded = msg.changes, true
 		m.changesCapped = msg.capped
 		m.changesTotal = msg.total
 		m.populateChanges()
@@ -740,7 +740,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// load) must not land afterward and silently overwrite this
 		// invalidated state with pre-write data — its gen no longer matches,
 		// so the changesLoadedMsg handler's existing staleGen check drops it.
-		m.changes = nil
+		m.changes, m.changesLoaded = nil, false
 		m.changesCapped = false
 		m.changesTotal = 0
 		m.changesStale = true
