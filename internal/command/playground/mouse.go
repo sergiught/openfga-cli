@@ -245,7 +245,7 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 			// descends first, as pressing enter there does.
 			if m.focus == shell.FocusSidebar && tok != "ctrl+k" && tok != "?" && tok != "esc" {
 				m.focus = shell.FocusPanel
-				nm, cmd := m.onEnterSection()
+				nm, cmd := m.descendSection()
 				mm, ok := nm.(Model)
 				if !ok {
 					return nm, cmd

@@ -634,6 +634,7 @@ func TestQueryFormEnterNavigationRunsCheck(t *testing.T) {
 	m, _ = m.Update(storesLoadedMsg{stores: []openfga.Store{{ID: "store-1", Name: "demo"}}})
 
 	m, _ = m.Update(key("6")) // Query section (default mode: check)
+	m, _ = m.Update(key("i")) // a digit jump lands on the panel without editing
 	if !m.(Model).editing {
 		t.Fatal("expected the query form to be in editing mode")
 	}
@@ -676,12 +677,11 @@ func TestQueryTabEntersEditOnFirstField(t *testing.T) {
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 96, Height: 26})
 	m, _ = m.Update(storesLoadedMsg{stores: []openfga.Store{{ID: "store-1", Name: "demo"}}})
 	m, _ = m.Update(key("6")) // jump to the section and focus its panel
+	m, _ = m.Update(key("i")) // a jump does not edit; i starts editing the first field
 
-	// Descending starts editing the first field straight away, so typing is
-	// captured without pressing i.
 	mod := m.(Model)
 	if !mod.editing {
-		t.Fatal("entering the panel should begin editing the first field")
+		t.Fatal("i in the query panel should begin editing the first field")
 	}
 	if queryModes[mod.qmode] != "check" {
 		t.Fatalf("panel should open on the default mode; got %q", queryModes[mod.qmode])
@@ -828,6 +828,7 @@ func TestDigitKeyJumpsSectionInsteadOfRerunning(t *testing.T) {
 	m, _ = m.Update(storesLoadedMsg{stores: []openfga.Store{{ID: "store-1", Name: "demo"}}})
 
 	m, _ = m.Update(key("6")) // Query section
+	m, _ = m.Update(key("i")) // start editing
 	for _, r := range "user:anne" {
 		m = pump(t, m, key(string(r)))
 	}
@@ -889,6 +890,7 @@ func TestQueryDigitJumpsSectionWithoutHistory(t *testing.T) {
 func TestDigitTypesIntoQueryFormFieldWhileEditing(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("6")) // Query section
+	m, _ = m.Update(key("i")) // start editing
 	m = pump(t, m, key("2"))
 	mod := m.(Model)
 	if mod.section != secQuery {
@@ -939,9 +941,6 @@ func TestSelfDigitJumpClosesStaleResolutionTree(t *testing.T) {
 	var tm tea.Model = m
 	tm, _ = tm.Update(key("6")) // secQuery's own digit, the one its tab advertises
 	mod := tm.(Model)
-	if !mod.editing {
-		t.Fatal("precondition: the self-jump re-enters the query form; that is what makes a surviving tree harmful")
-	}
 	if mod.showRes {
 		t.Fatal("pressing the current section's own digit must close its resolution tree, not render it over the form")
 	}

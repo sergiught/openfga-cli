@@ -77,7 +77,7 @@ func TestQueryEditWithoutStoreAppliesStatus(t *testing.T) {
 	}
 }
 
-// onEnterSection's secQuery case runs the same call when descending into the
+// descendSection's secQuery case runs the same call when descending into the
 // panel, so it needs its own guard.
 func TestOnEnterSectionQueryAppliesMutation(t *testing.T) {
 	m := newTestModel().(Model)
@@ -85,9 +85,11 @@ func TestOnEnterSectionQueryAppliesMutation(t *testing.T) {
 	m.focus = shell.FocusPanel
 	var tm tea.Model = m
 
-	// A digit jump lands in the panel, which is what triggers onEnterSection's
-	// secQuery branch.
+	// Descending from the sidebar row is what starts query editing; a digit
+	// jump only focuses the panel.
 	tm, _ = tm.Update(key("6"))
+	tm, _ = tm.Update(key("esc"))
+	tm, _ = tm.Update(key("enter"))
 	got := tm.(Model)
 	if got.section != secQuery {
 		t.Fatalf("section = %v, want secQuery", got.section)

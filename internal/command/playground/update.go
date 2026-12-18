@@ -1279,7 +1279,7 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 		return m.gotoSection(section(key[0] - '1'))
 	case "enter", "right", "l":
 		m.focus = shell.FocusPanel
-		return m.onEnterSection()
+		return m.descendSection()
 	case "n", "a", "e", "d", "f":
 		// Empty-state call-to-action keys ("press a to create one") are panel
 		// actions. Descend into the panel and replay the key so a new user's very
@@ -1292,7 +1292,7 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.focus = shell.FocusPanel
-		nm, cmd := m.onEnterSection()
+		nm, cmd := m.descendSection()
 		mm, ok := nm.(Model)
 		if !ok {
 			return nm, cmd
@@ -1325,7 +1325,7 @@ func (m Model) advertisesKey(key string) bool {
 // sidebar does, and replays key there.
 func (m Model) enterPanelAndReplay(key string) (tea.Model, tea.Cmd) {
 	m.focus = shell.FocusPanel
-	nm, cmd := m.onEnterSection()
+	nm, cmd := m.descendSection()
 	mm, ok := nm.(Model)
 	if !ok {
 		return nm, cmd
@@ -1397,6 +1397,26 @@ func (m Model) handleHistoryPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// descendSection is onEnterSection for an explicit descent from the sidebar
+// (enter, l, →, footer click): Tuple Queries additionally starts in its first
+// field, ready to type. A digit/click/palette jump uses gotoSection instead and
+// lands in the panel without editing, so the next digit still navigates.
+func (m Model) descendSection() (tea.Model, tea.Cmd) {
+	nm, cmd := m.onEnterSection()
+	if m.section != secQuery || m.focus != shell.FocusPanel {
+		return nm, cmd
+	}
+	mm, ok := nm.(Model)
+	if !ok {
+		return nm, cmd
+	}
+	// Hoisted: enterQueryEdit mutates mm through a pointer (editing, and status
+	// on the no-store path), and Go leaves a plain read of mm unordered
+	// against that call — see TUI-F8.
+	editCmd := mm.enterQueryEdit()
+	return mm, tea.Batch(cmd, editCmd)
+}
+
 // onEnterSection lazy-loads data when first visiting a section.
 func (m Model) onEnterSection() (tea.Model, tea.Cmd) {
 	m.modelPicking = false
@@ -1429,17 +1449,6 @@ func (m Model) onEnterSection() (tea.Model, tea.Cmd) {
 			m.beginLoad()
 			m.assertLoadGen++
 			return m, loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen)
-		}
-	case secQuery:
-		// Descending into the panel starts in the first field, ready to type
-		// (same as arriving via tab). Browsing tabs in the sidebar keeps
-		// FocusSidebar, so it must not begin editing.
-		if m.focus == shell.FocusPanel {
-			// Hoisted: enterQueryEdit mutates m through a pointer (editing, and
-			// status on the no-store path), and Go leaves a plain read of m
-			// unordered against that call — see TUI-F8.
-			cmd := m.enterQueryEdit()
-			return m, cmd
 		}
 	case secAPILogs:
 		m.apiLogSel = 0
