@@ -1,0 +1,110 @@
+package logo
+
+import (
+	"strings"
+	"testing"
+
+	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/style/styletest"
+)
+
+func plainMark(p float64) []string {
+	rows := Mark(p)
+	out := make([]string, len(rows))
+	for i, r := range rows {
+		out[i] = ansi.Strip(r)
+	}
+	return out
+}
+
+func lit(p float64) int {
+	n := 0
+	for _, r := range plainMark(p) {
+		n += strings.Count(r, "●") + strings.Count(r, "━")
+	}
+	return n
+}
+
+func TestMarkFinishedIsTheLogo(t *testing.T) {
+	want := []string{
+		"  ●━● ●  ",
+		" ● ●━● ● ",
+		"● ●   ● ●",
+		" ●━●━● ● ",
+		"  ● ●━●  ",
+	}
+	for _, p := range []float64{1, 2} {
+		got := plainMark(p)
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("progress %v row %d = %q, want %q", p, i, got[i], want[i])
+			}
+		}
+	}
+}
+
+func TestMarkRowsAreNineCellsAtEveryProgress(t *testing.T) {
+	for p := -0.5; p <= 1.5; p += 0.01 {
+		rows := Mark(p)
+		if len(rows) != MarkHeight {
+			t.Fatalf("progress %v: %d rows", p, len(rows))
+		}
+		for i, r := range rows {
+			if w := lipgloss.Width(r); w != MarkWidth {
+				t.Fatalf("progress %v row %d is %d wide", p, i, w)
+			}
+		}
+	}
+}
+
+func TestMarkIsBlankAtZero(t *testing.T) {
+	for _, r := range plainMark(0) {
+		if strings.TrimSpace(r) != "" {
+			t.Fatalf("progress 0 must be blank, got %q", r)
+		}
+	}
+}
+
+func TestMarkOnlyGrowsAndConnectsAfterTheDots(t *testing.T) {
+	prev := 0
+	for p := 0.0; p <= 1.0001; p += 0.005 {
+		n := lit(p)
+		if n < prev {
+			t.Fatalf("progress %v lit %d < %d before", p, n, prev)
+		}
+		prev = n
+	}
+	if lit(1) != 18+5 {
+		t.Fatalf("finished lit = %d, want 23", lit(1))
+	}
+	// Dots first: at 35% every dot is up and no link is.
+	if got := strings.Count(strings.Join(plainMark(0.35), ""), "━"); got != 0 {
+		t.Errorf("links at 35%% = %d, want 0", got)
+	}
+	if got := strings.Count(strings.Join(plainMark(0.35), ""), "●"); got != 18 {
+		t.Errorf("dots at 35%% = %d, want 18", got)
+	}
+	// Links connect one by one in order: the first link (top row) is up
+	// before the last (bottom row).
+	rows := plainMark(0.5)
+	if !strings.Contains(rows[0], "━") || strings.Contains(rows[4], "━") {
+		t.Errorf("links must connect in order: %q", rows)
+	}
+}
+
+func TestMarkColours(t *testing.T) {
+	t.Cleanup(func() { style.SetTheme("aurora") })
+	style.SetTheme("aurora")
+	joined := strings.Join(Mark(1), "\n")
+	if !styletest.ColourSGR.MatchString(joined) {
+		t.Fatal("aurora mark must be coloured")
+	}
+	style.SetTheme("mono")
+	joined = strings.Join(Mark(1), "\n")
+	if styletest.ColourSGR.MatchString(joined) {
+		t.Errorf("mono mark must be plain: %q", joined)
+	}
+}
