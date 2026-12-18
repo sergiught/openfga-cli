@@ -31,6 +31,7 @@ The file is intentionally straightforward TOML:
 version = 1
 active_profile = "local"
 theme = "aurora"
+motion = "off"   # optional: turn TUI animations off
 
 [profiles.local]
 api_url = "http://localhost:8080"
@@ -71,12 +72,22 @@ explicit API-token file selects API-token authentication for that process.
 | `OPENFGA_PROFILE` | Profile to use (alias: `FGA_PROFILE`) |
 | `OPENFGA_CONFIG` | Path to the config file (overridden by the `--config` flag) |
 | `OPENFGA_ICONS` | Icon mode: `auto` (default), `nerdfont`, `unicode`, or `off` |
-| `OPENFGA_REDUCED_MOTION` | Suppress TUI animations (alias: `OFGA_REDUCED_MOTION`) |
+| `OPENFGA_REDUCED_MOTION` | Suppress TUI animations (alias: `OFGA_REDUCED_MOTION`). See [TUI motion](#tui-motion) |
 | `NO_COLOR` | Disable colored output |
 | `CLICOLOR_FORCE` | Force colored output even when piped or redirected |
 | `FORCE_COLOR` | Force colored output even when piped or redirected (equivalent to `CLICOLOR_FORCE`) |
 
 `FGA_*` aliases are accepted for compatibility with the official CLI.
+
+### TUI motion
+
+The TUI animates by default. Any one of these turns animation off:
+
+- `OPENFGA_REDUCED_MOTION` (or `OFGA_REDUCED_MOTION`) set to anything, `NO_COLOR` set, or `TERM=dumb`;
+- the `mono` theme;
+- `motion = "off"` in `config.toml`.
+
+There is no way to force motion on over the first two: the environment and the `mono` theme always win, and `motion` can only switch it off. Leave the key out (or empty) for the default. The command palette's `Motion: turn off` / `Motion: turn on` writes this key for you, and `Theme: <name>` writes `theme`.
 
 ### Terminal glyphs
 

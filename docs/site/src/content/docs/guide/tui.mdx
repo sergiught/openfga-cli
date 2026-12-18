@@ -18,7 +18,7 @@ staging` opens staging without changing the saved default. Profile, store, and
 model switches made inside the TUI are reflected immediately in its footer and
 subsequent actions.
 
-**Sections** (switch with `tab`, the number keys `1`–`9`, `ctrl+k` for the command palette, or **click a tab**): Profiles · Stores · Model · Tuples · Changes · Tuple Queries · Assertions · API Logs · Tests. Each tab is labeled with its digit (`[1]` Profiles … `[9]` Tests) as a reminder of the shortcut.
+**Sections** (jump with the number keys `1`–`9`, move through the sidebar with `j`/`k`, open the command palette with `ctrl+k`, or **click a section**): Profiles · Stores · Model · Tuples · Changes · Tuple Queries · Assertions · API Logs · Tests. Each section is labeled with its digit (`1` Profiles … `9` Tests) as a reminder of the shortcut. A digit jumps to the section and focuses its panel. The breadcrumb in the top bar is clickable too: click the profile, store or model to jump to that section. The first time you launch, a short hint toast lists the essentials: `1–9` sections, `ctrl+k` commands, `?` help.
 
 **Highlights**
 
@@ -26,8 +26,8 @@ subsequent actions.
 - 🔎 **Query + resolution tree**: run `check`/`list-objects`/`list-users`/`list-relations` and expand *why* a decision was made.
 - ✍️ **Inline editing**: add/delete tuples, edit assertions, and edit the model DSL, with **inline validation** as you type.
 - 🎯 **Two ways to narrow the tuples**: `/` searches the rows already loaded, while `f` sends a `/read` filter to the server — the way to reach tuples outside the 500 the pane holds at a time.
-- 🖱 **Full mouse support**: wheel-scroll the graph and lists, click tabs and list rows, click the footer keycaps as buttons, and click outside a dialog to dismiss it.
-- 🎭 **Themes**: `aurora`, `catppuccin`, `charm`, `dracula`, `gruvbox`, `nord`, `tokyonight`, and a `mono` (NO_COLOR-friendly) theme.
+- 🖱 **Full mouse support**: wheel-scroll the graph and lists, click sections, breadcrumb segments and list rows, click the footer keycaps as buttons, and click outside a dialog to dismiss it.
+- 🎭 **Themes**: `aurora`, `catppuccin`, `charm`, `dracula`, `gruvbox`, `nord`, `tokyonight`, and a `mono` (NO_COLOR-friendly) theme. Switch theme from the command palette (`Theme: <name>`); the choice is saved to `config.toml`.
 
 **Keys:** press `?` at any time for the full, context-aware keybinding overlay.
 
@@ -70,19 +70,21 @@ A saved playground is left exactly as you kept it. Newer samples shipped by a CL
 
 The `?` overlay renders this same list, filtered to the global keys plus whatever section you're currently in.
 
+A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, `a` adds, `e` edits, `d` deletes, `/` filters the rows already loaded, and `r` reloads (in Tests, `r` runs all). `tab` and `shift+tab` cycle inside the current panel (form fields, query mode, API log detail) and never change section. `esc` or `q` backs out one layer at a time, from a sub-view to the panel to the sidebar, and `q` in the sidebar quits.
+
 | Key | Context | Action |
 | --- | --- | --- |
-| `tab` / `→` `↓` / `j` / `l` | Sidebar (tab bar) | Move to the next tab |
-| `shift+tab` / `←` `↑` / `k` / `h` | Sidebar (tab bar) | Move to the previous tab |
-| `1`–`9` | Sidebar and panels (not in a text field or a dialog) | Jump straight to a section; `9` is Tests. While you're typing — a form, the DSL editor, an active `/` filter — a digit is just a digit, and dialogs keep their own keys |
-| `enter` | Sidebar (tab bar) | Enter the focused panel |
-| `esc` | Panel | Return focus to the sidebar tabs (closes the resolution tree first if it's open; in the Model tab's benchmark and review views it returns to the graph) |
+| `↓` / `j` | Sidebar | Move to the next section |
+| `↑` / `k` | Sidebar | Move to the previous section |
+| `1`–`9` | Sidebar and panels (not in a text field or a dialog) | Jump straight to a section and focus its panel; `9` is Tests. While you're typing — a form, the DSL editor, an active `/` filter — a digit is just a digit, and dialogs keep their own keys |
+| `enter` / `l` / `→` | Sidebar | Enter the focused panel |
+| `esc` / `q` | Panel | Back out one layer, ending at the sidebar (closes the resolution tree first if it's open; in the Model section's benchmark and review views it returns to the graph). In a text field, `q` is just a letter |
 | `ctrl+k` | Global | Open the command palette |
 | `ctrl+l` | Global | Redraw the screen (always active, even inside overlays and forms) |
 | `ctrl+g` | Global | Cycle glyph styles: nerdfont / unicode / off (always active, even inside overlays and forms) |
 | `?` | Global | Toggle the keybinding help overlay |
 | `?` / `esc` / `q` / `enter` | Help overlay | Close the overlay |
-| `q` | Sidebar (tab bar) | Quit |
+| `q` | Sidebar | Quit |
 | `ctrl+c` | Global | Quit immediately (always active, even inside overlays and forms) |
 | `↑` `↓` | Profiles | Move selection |
 | `/` | Profiles | Filter |
@@ -100,11 +102,11 @@ The `?` overlay renders this same list, filtered to the global keys plus whateve
 | `←` `→` / `h` `l` | Model | Pan the graph |
 | `pgup`/`pgdn`, `b`/`f`, `space` | Model | Page the graph |
 | `g`/`home`, `G`/`end` | Model | Jump to top/bottom |
-| `v` | Model | Toggle weighted-graph / diagram view |
+| `v` | Model | Cost view: toggle weighted-graph / diagram view |
 | `tab` / `shift+tab` | Model | Select the next / previous type card |
 | `enter` | Model | Expand or collapse the selected type card |
 | `E` | Model | Expand or collapse every type card |
-| `a` | Model | Draw every line, or only the selected card's (large models start with only the selected card's) |
+| `a` | Model | Show every edge, or only the selected card's (large models start with only the selected card's) |
 | `B` | Model | Benchmark the model on synthesized data |
 | `o` | Model | Review the optimizer's safe rewrites |
 | `e` | Model | Edit the model DSL |
@@ -123,8 +125,8 @@ The `?` overlay renders this same list, filtered to the global keys plus whateve
 | `esc` | Model → Optimize write dialog | Back to the review |
 | `↑` `↓` / `k` `j` | Model → Optimize write dialog | Scroll the diff |
 | `↑` `↓` | Tuples | Move selection |
-| `/` | Tuples | Find within the rows already loaded |
-| `f` | Tuples | Filter on the server (`/read`) by user, relation and object |
+| `/` | Tuples | Filter the rows already loaded |
+| `f` | Tuples | Server filter: query `/read` by user, relation and object |
 | `a` | Tuples | Add a tuple |
 | `d` | Tuples | Delete the selected tuple |
 | `r` | Tuples | Reload |
@@ -135,24 +137,25 @@ The `?` overlay renders this same list, filtered to the global keys plus whateve
 | `i` / `enter` | Tuple Queries | Edit the query |
 | `tab` / `shift+tab` | Tuple Queries | Cycle the query mode forward/back |
 | `m` | Tuple Queries | Browse query modes without entering the form |
-| `h` | Tuple Queries | Rerun a query from recent history |
-| `r` | Tuple Queries | Show the resolution tree for the last check |
+| `H` | Tuple Queries | Recent queries: rerun one from history |
+| `w` | Tuple Queries | Show *why*: the resolution tree for the last check |
 | `ctrl+r` | Tuple Queries (while editing) | Jump straight to the resolution tree without leaving edit mode first |
-| `r` / `esc` | Tuple Queries → resolution tree | Close the resolution tree |
+| `w` / `esc` | Tuple Queries → resolution tree | Close the resolution tree |
 | `p` | Tuple Queries → resolution tree | Toggle full tree / ACL-path-only view |
 | `←` `→` / `h` `l` | Tuple Queries → resolution tree | Scroll horizontally |
 | `↑` `↓` | Tuple Queries → resolution tree | Move within the tree |
 | `↑` `↓` | Assertions | Move selection |
 | `/` | Assertions | Filter |
-| `enter` | Assertions | Run the assertion and open its resolution |
+| `enter` | Assertions | Run & explain: run the assertion and open its resolution |
 | `a` | Assertions | Add an assertion |
 | `e` | Assertions | Edit the selected assertion |
 | `d` | Assertions | Delete the selected assertion |
 | `t` | Assertions | Run all assertions |
 | `r` | Assertions | Reload |
-| `↑` `↓` | API Logs | Select a request |
+| `↑` `↓` / `j` `k` | API Logs | Select a request |
 | `tab` / `shift+tab` | API Logs | Cycle the detail sub-section (Req/Resp headers/body) |
-| `j` `k` | API Logs | Scroll the detail section |
+| `J` `K` | API Logs | Scroll the detail section |
+| `ctrl+d` / `ctrl+u` | API Logs | Half-page the detail section down / up |
 | `pgup`/`pgdn`, `b`/`f`, `space` | API Logs | Page the detail section |
 | `←` `→` | API Logs | Scroll the URL |
 | `c` | API Logs | Toggle readable / compact bodies |
@@ -160,28 +163,28 @@ The `?` overlay renders this same list, filtered to the global keys plus whateve
 | `wheel` | API Logs | Scroll the list or the detail pane |
 | `↑` `↓` / `j` `k` | Tests | Move selection |
 | `enter` / `space` | Tests | Expand a file / show the test explanation |
-| `n` | Tests | New test file |
+| `a` | Tests | New test file |
 | `e` | Tests | Edit the test file |
 | `d` | Tests | Delete the test file |
-| `r` | Tests | Run the suite |
+| `r` | Tests | Run all tests |
 | `R` | Tests | Run the selected file |
 | `c` | Tests | Toggle the coverage report |
 | `v` | Tests | Toggle the explanation panel |
-| `esc` | Tests | Back to the sidebar |
 | `ctrl+s` | Model → Edit DSL | Apply the model, from any mode (`:w` does the same in normal mode) |
 | `esc` | Model → Edit DSL | Insert or visual → normal mode; in normal mode, close (confirms first if the buffer has unsaved edits). The editor uses vim keys — see [Editing the model](#editing-the-model) |
 | `esc` | Add/edit forms (tuple, tuple filter, assertion, profile, store) | Cancel and close the form |
 | click card | Model | Select the type card; click again to expand or collapse it |
 | `wheel` | Model, Tuple Queries → resolution tree, Tests, list sections | Scroll the graph, resolution tree, tree/coverage/detail pane, or move the list selection |
 | sideways `wheel` (touchpad) | Model | Pan the graph left or right |
-| click a tab | Global (sidebar) | Jump to that section |
+| click a section | Global (sidebar) | Jump to that section and focus its panel |
+| click the profile, store or model in the breadcrumb | Global (top bar) | Jump to Profiles, Stores or Model |
 | click a footer keycap | Global | Invoke that key's action, as a button |
 | click a list row | List sections (Profiles, Stores, Tuples, Changes, Assertions) | Select that row |
 | click a query mode chip | Tuple Queries | Switch query mode |
-| click the resolution header | Tuple Queries → resolution tree | Toggle full tree / ACL path, or close the tree (mirrors `p` and `r`/`esc`) |
+| click the resolution header | Tuple Queries → resolution tree | Toggle full tree / ACL path, or close the tree (mirrors `p` and `w`/`esc`) |
 | click a detail tab | API Logs | Switch the Req/Resp headers/body sub-section |
 | click a tree row | Tests | Select that file or test |
-| click outside the dialog | Global (any open dialog) | Dismiss it, same as `esc` |
+| click outside the dialog | Help overlay and command palette | Dismiss it, same as `esc`. Forms and confirmation dialogs ignore outside clicks |
 
 The server-side tuple filter (`f`) always needs an object carrying a type — a
 whole type (`document:`) or one object (`document:roadmap`). A bare type on its
@@ -192,6 +195,15 @@ user field takes any `type:id` reference, including a userset (`team:eng#member`
 or a wildcard (`user:*`). Submitting all three fields blank clears the filter and
 re-reads the store, and switching store or profile clears it for you — the types
 and ids it names belong to the store it was written for.
+
+## Command palette
+
+`ctrl+k` opens the palette. Type to filter, `enter` runs the highlighted command. It covers:
+
+- **Navigation**: `Go to <section>`, `Switch store: <name>`, `Switch model`.
+- **Section actions**: `Add tuple`, `Run a check`, `Edit model DSL`, `Add assertion`, `Run all assertions`, `Run tests`, `New test file`, `Reload` (for the current section) and `Clear API logs`.
+- **Appearance**: `Theme: <name>` switches theme, `Motion: turn off` / `Motion: turn on` toggles animation, and `Glyphs: cycle` is the same as `ctrl+g`. Theme and motion are saved to `config.toml` (the `theme` and `motion` keys; see [Configuration](../configuration/)).
+- **`Help`** and **`Quit`**.
 
 ## Editing the model
 
