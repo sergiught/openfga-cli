@@ -561,3 +561,13 @@ func TestAPILogRowColoursTheMethodByVerb(t *testing.T) {
 		}
 	}
 }
+
+func TestElideULIDsLeavesLongerRunsAlone(t *testing.T) {
+	long := strings.Repeat("A", 30)
+	if got := elideULIDs("/stores/" + long); got != "/stores/"+long {
+		t.Errorf("a 30-char run was partly elided: %q", got)
+	}
+	if got := elideULIDs("/stores/01MA55ABCDEFGHJKMNPQRSGB9Q/check"); got != "/stores/01MA55…GB9Q/check" {
+		t.Errorf("a real ULID was not elided: %q", got)
+	}
+}

@@ -270,7 +270,7 @@ func apiLogRow(e apilog.Entry, width, hscroll int) string {
 }
 
 // ulidRE matches a 26-character ULID (the OpenFGA store and model ID shape).
-var ulidRE = regexp.MustCompile(`[0-9A-HJKMNP-TV-Z]{26}`)
+var ulidRE = regexp.MustCompile(`\b[0-9A-HJKMNP-TV-Z]{26}\b`)
 
 // elideULIDs middle-elides every ULID in a path so rows stay short.
 func elideULIDs(path string) string { return ulidRE.ReplaceAllStringFunc(path, midElide) }
