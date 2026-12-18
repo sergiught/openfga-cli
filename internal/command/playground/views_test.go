@@ -17,6 +17,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/dsl"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
@@ -462,5 +463,18 @@ func TestNarrowMainPaneGivesTheListPriority(t *testing.T) {
 	w, _ := mm.sh.MainSize()
 	if got := mm.tuplesList.Model.Width(); got != listPaneWidth(w) && !mm.compact {
 		t.Errorf("tuples list width = %d, want %d", got, listPaneWidth(w))
+	}
+}
+
+// With glyphs off the nav is plain words: no row is left carrying a bare ✓.
+func TestIconsOffNoCheckmark(t *testing.T) {
+	prev := icons.Current()
+	t.Cleanup(func() { icons.Apply(prev) })
+	icons.Apply(icons.ModeOff)
+	m := newTestModel().(Model)
+	for _, it := range m.sidebarNav() {
+		if strings.Contains(it.Icon+it.Label, "✓") {
+			t.Errorf("nav item %q carries a checkmark: icon %q", it.Label, it.Icon)
+		}
 	}
 }

@@ -186,6 +186,12 @@ func (m Model) apiLogList(entries []apilog.Entry, sel, width, h int) string {
 	if h < 1 {
 		h = 1
 	}
+	// A faint column header takes the first line (when there is room for it);
+	// the rows window into the rest.
+	withHeader := h >= 2
+	if withHeader {
+		h--
+	}
 	n := len(entries)
 	start := 0
 	if n > h {
@@ -208,6 +214,10 @@ func (m Model) apiLogList(entries []apilog.Entry, sel, width, h int) string {
 		cw = 1
 	}
 	var b strings.Builder
+	if withHeader {
+		b.WriteString(apiLogRowNormal.Render(apiLogHeader(cw)))
+		b.WriteByte('\n')
+	}
 	for i := start; i < end; i++ {
 		// Only the selected row scrolls horizontally, so other rows stay
 		// anchored at the start of their path and remain readable.
@@ -224,6 +234,21 @@ func (m Model) apiLogList(entries []apilog.Entry, sel, width, h int) string {
 		b.WriteByte('\n')
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// apiLogHeader is the faint column header over the request rows: the same
+// order as apiLogRow (time, method, path, status), with the time column dropped
+// on a narrow list exactly when the rows drop it.
+func apiLogHeader(width int) string {
+	const statusW = 3 // a status code or "ERR"
+	head := "time     method "
+	if width-statusW-1-lipgloss.Width(head) < apiLogMinPathW {
+		head = "method "
+	}
+	status := "status"
+	left := ansi.Truncate(head+"path", max(width-len(status)-1, 1), "")
+	pad := max(width-lipgloss.Width(left)-len(status), 1)
+	return style.Faint.Render(left + strings.Repeat(" ", pad) + status)
 }
 
 // apiLogRow renders one compact row within width: a faint timestamp and method

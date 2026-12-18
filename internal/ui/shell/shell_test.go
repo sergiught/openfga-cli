@@ -269,7 +269,7 @@ func TestWordmarkFallsBackOnShortTerminal(t *testing.T) {
 	}
 }
 
-func TestNavItemsCarryNoKeyPrefix(t *testing.T) {
+func TestNavItemsCarryNoBracketPrefix(t *testing.T) {
 	s := New()
 	s.SetSize(110, 32)
 	s.SetSidebar([]NavItem{
@@ -281,11 +281,12 @@ func TestNavItemsCarryNoKeyPrefix(t *testing.T) {
 	if strings.Contains(out, "[1]") || strings.Contains(out, "[2]") {
 		t.Fatalf("the notebook sidebar has no [n] numbering:\n%s", out)
 	}
-	// The selected item is marked by the bar glued to its icon.
-	if !strings.Contains(out, "▎▣ Stores") {
-		t.Fatalf("active row should read '▎▣ Stores':\n%s", out)
+	// The selected item is marked by the bar glued to its number, which leads
+	// the icon.
+	if !strings.Contains(out, "▎2 ▣ Stores") {
+		t.Fatalf("active row should read '▎2 ▣ Stores':\n%s", out)
 	}
-	if !strings.Contains(out, "◉ Profiles") || strings.Contains(out, "▎◉") {
+	if !strings.Contains(out, "1 ◉ Profiles") || strings.Contains(out, "▎1") {
 		t.Fatalf("inactive row should carry no bar:\n%s", out)
 	}
 }
@@ -1887,5 +1888,33 @@ func TestDialogHasSolidSurface(t *testing.T) {
 				t.Errorf("p=%v dialog row %d has %d cells without a background: %q", p, y, len(bad), ln)
 			}
 		}
+	}
+}
+
+// A nav row reads "<n> <icon> label" with the count right-aligned, and the two
+// numbers use different styles.
+func TestNavShowsKeyNumberLeft(t *testing.T) {
+	s := New()
+	s.SetSize(110, 24)
+	s.SetSidebar([]NavItem{{Label: "Stores", Icon: "S", Key: "2", Badge: "42"}})
+	row := s.renderNav(s.nav[0], false, 30, 4)
+	plain := ansi.Strip(row)
+	k, ic, lab, bd := strings.Index(plain, "2"), strings.Index(plain, "S"), strings.Index(plain, "Stores"), strings.Index(plain, "42")
+	if k < 0 || k >= ic || ic >= lab || lab >= bd {
+		t.Fatalf("want number, icon, label, count in order: %q", plain)
+	}
+	if !strings.HasSuffix(plain, "42") {
+		t.Errorf("count should be right-aligned: %q", plain)
+	}
+	if lipgloss.Width(row) != 30 {
+		t.Errorf("row width = %d, want 30", lipgloss.Width(row))
+	}
+	faintKey := style.Faint.Render("2")
+	mutedBadge := lipgloss.NewStyle().Foreground(style.Muted).Render("42")
+	if !strings.Contains(row, faintKey) || !strings.Contains(row, mutedBadge) {
+		t.Errorf("number should be faint and count muted: %q", row)
+	}
+	if faintKey[:strings.Index(faintKey, "2")] == mutedBadge[:strings.Index(mutedBadge, "42")] {
+		t.Error("number and count must use different styles")
 	}
 }

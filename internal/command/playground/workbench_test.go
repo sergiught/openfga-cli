@@ -16,6 +16,9 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
+	"github.com/sergiught/openfga-cli/internal/ui/list"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -1475,5 +1478,29 @@ func TestWindowLines(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("selected line 5 must be within window %v", win)
+	}
+}
+
+// The selected Tests tree row carries the same thick bar as list selections, in
+// both focus states, instead of a green "❯".
+func TestTestsCursorMatchesLists(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	style.Apply(theme.Default())
+	for _, focused := range []bool{true, false} {
+		m := seedTreeModel(t)
+		if !focused {
+			m.focus = shell.FocusSidebar
+		}
+		m.wb.treeSel = 1
+		lines, selLine, _ := m.wbTreeRowNodes()
+		row := lines[selLine]
+		bar := list.SelectedStyle(focused).Render("x")
+		barPrefix := bar[:strings.Index(bar, "┃")+len("┃")]
+		if !strings.HasPrefix(row, barPrefix) {
+			t.Errorf("focused=%v: row does not start with the list's selection bar %q: %q", focused, barPrefix, row)
+		}
+		if strings.Contains(row, "❯") {
+			t.Errorf("focused=%v: row still uses the caret: %q", focused, row)
+		}
 	}
 }

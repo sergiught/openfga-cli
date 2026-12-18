@@ -170,24 +170,12 @@ func (l *List) Restyle() {
 	if selWidth < 0 {
 		selWidth = 0
 	}
-	accent := style.Primary
-	selTitleFg, selBold := style.Primary, true
-	if l.unfocused && style.Active.Name != "mono" {
-		// The pane without focus dims its selection: subtle bar, plain title.
-		// Mono has no colour to dim with, so it keeps the bar and only drops bold.
-		accent, selTitleFg = style.Subtle, style.Fg
-	}
-	if l.unfocused {
-		selBold = false
-	}
+	sel := SelectedStyle(!l.unfocused)
+	accent := sel.GetBorderLeftForeground()
 	l.delegate.Styles = list.DefaultItemStyles{
-		NormalTitle: lipgloss.NewStyle().Foreground(style.Fg).Padding(0, 0, 0, 2),
-		NormalDesc:  lipgloss.NewStyle().Foreground(style.Muted).Padding(0, 0, 0, 2),
-		SelectedTitle: lipgloss.NewStyle().
-			Border(lipgloss.ThickBorder(), false, false, false, true).
-			BorderForeground(accent).
-			Foreground(selTitleFg).Bold(selBold).
-			Padding(0, 0, 0, 1).MaxWidth(selWidth),
+		NormalTitle:   lipgloss.NewStyle().Foreground(style.Fg).Padding(0, 0, 0, 2),
+		NormalDesc:    lipgloss.NewStyle().Foreground(style.Muted).Padding(0, 0, 0, 2),
+		SelectedTitle: sel.MaxWidth(selWidth),
 		SelectedDesc: lipgloss.NewStyle().
 			Border(lipgloss.ThickBorder(), false, false, false, true).
 			BorderForeground(accent).
@@ -199,6 +187,26 @@ func (l *List) Restyle() {
 	}
 	l.Model.Styles.Title = style.Faint
 	l.Model.SetDelegate(l.md)
+}
+
+// SelectedStyle is the selected-row style: a thick left bar and one column of
+// padding. Focused it is the primary bar with a bold primary title; unfocused
+// the pane dims it (subtle bar, plain title; mono has no colour to dim with so
+// it keeps the bar and only drops bold). Other selectable rows, such as the
+// Tests tree, use it so every selection looks the same.
+func SelectedStyle(focused bool) lipgloss.Style {
+	accent, fg, bold := style.Primary, style.Primary, true
+	if !focused {
+		if style.Active.Name != "mono" {
+			accent, fg = style.Subtle, style.Fg
+		}
+		bold = false
+	}
+	return lipgloss.NewStyle().
+		Border(lipgloss.ThickBorder(), false, false, false, true).
+		BorderForeground(accent).
+		Foreground(fg).Bold(bold).
+		Padding(0, 0, 0, 1)
 }
 
 // SetFocused marks whether the list's pane has keyboard focus. An unfocused

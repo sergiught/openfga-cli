@@ -12,6 +12,8 @@ import (
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/extedit"
+	"github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
@@ -609,7 +611,7 @@ func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
 			if n.testIdx >= len(tests) {
 				continue
 			}
-			row = wbTreeTestRow(tests[n.testIdx], wbFileStem(m.wb.workspace, tf), selected)
+			row = wbTreeTestRow(tests[n.testIdx], wbFileStem(m.wb.workspace, tf), selected, m.focus == shell.FocusPanel)
 		default:
 			continue
 		}
@@ -739,6 +741,7 @@ func (m Model) wbDetail() (string, string) {
 // wbTreeFileRowIdx renders a file node using a prebuilt results index so the
 // hot tree-render path does not rescan every result for each file.
 func (m Model) wbTreeFileRowIdx(byStem map[string][]modeltest.TestResult, tf *modeltest.TestFile, selected bool) string {
+	focused := m.focus == shell.FocusPanel
 	indicator := "▾"
 	if m.wb.collapsed[tf.Path] {
 		indicator = "▸"
@@ -751,21 +754,24 @@ func (m Model) wbTreeFileRowIdx(byStem map[string][]modeltest.TestResult, tf *mo
 	}
 	status := passStyle(pass, total).Render(frac)
 	if selected {
-		return style.Heading.Render("❯ ") + indicator + " " + style.Heading.Render(safeText(name)) + "  " + status
+		// The same bar as the lists' selected rows, dimmed while the sidebar has focus.
+		return list.SelectedStyle(focused).Render(indicator+" "+safeText(name)) + "  " + status
 	}
 	return "  " + indicator + " " + safeText(name) + "  " + status
 }
 
 // wbTreeTestRow renders a test node nested under its file: a ✓/✗ marker and the
-// bare test name, indented six columns, or prefixed "❯ " when selected.
-func wbTreeTestRow(r modeltest.TestResult, stem string, selected bool) string {
+// bare test name, indented six columns, or marked with the lists' selection bar when selected.
+func wbTreeTestRow(r modeltest.TestResult, stem string, selected, focused bool) string {
 	marker := style.Success.Render(style.IconCheck)
 	if !r.Passed {
 		marker = style.Failure.Render(style.IconCross)
 	}
 	label := wbTestLabel(r.Name, stem)
 	if selected {
-		return style.Heading.Render("❯ ") + "    " + marker + " " + style.Heading.Render(safeText(label))
+		sel := list.SelectedStyle(focused)
+		text := sel.UnsetBorderStyle().UnsetPaddingLeft()
+		return sel.Render("    "+marker+" ") + text.Render(safeText(label))
 	}
 	return "      " + marker + " " + safeText(label)
 }

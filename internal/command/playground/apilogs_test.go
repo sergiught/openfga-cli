@@ -504,7 +504,7 @@ func TestAPILogsBodyFitsThePaneAtEveryWidth(t *testing.T) {
 			t.Errorf("width %d: the detail card has no rule under its title:\n%s", width, strings.Join(lines, "\n"))
 		}
 		for _, l := range lines {
-			if strings.Contains(l, "POST") && !strings.Contains(l, "200") {
+			if strings.Contains(l, "POST") && !strings.Contains(l, "200") && !strings.Contains(l, "status") { // the list header shares a row with the card title
 				t.Errorf("width %d: the status code wrapped off its row: %q", width, l)
 			}
 		}
@@ -577,5 +577,31 @@ func TestAPILogInactiveTabsAreMuted(t *testing.T) {
 	want := lipgloss.NewStyle().Foreground(style.Muted).Render(apiLogTabs[1])
 	if !strings.Contains(strip, want) {
 		t.Errorf("inactive tab %q is not rendered in style.Muted: %q", apiLogTabs[1], strip)
+	}
+}
+
+// The request list opens with a faint header naming the columns in the order
+// the rows use them.
+func TestAPILogsHasColumnHeader(t *testing.T) {
+	m := apiLogModel(sampleEntry())
+	w, h := m.contentSize()
+	entries := m.recorder.Snapshot()
+	out := m.apiLogList(entries, 0, apiLogListWidth(w), h)
+	lines := strings.Split(out, "\n")
+	plain := ansi.Strip(lines[0])
+	last := -1
+	for _, col := range []string{"time", "method", "path", "status"} {
+		i := strings.Index(plain, col)
+		if i <= last {
+			t.Fatalf("header %q does not list %q after position %d", plain, col, last)
+		}
+		last = i
+	}
+	fr := style.Faint.Render("x")
+	if sgr := fr[:strings.Index(fr, "x")]; !strings.Contains(lines[0], sgr) {
+		t.Errorf("header is not faint (want prefix %q): %q", sgr, lines[0])
+	}
+	if !strings.Contains(ansi.Strip(lines[1]), "POST") {
+		t.Errorf("first request row should follow the header: %q", lines[1])
 	}
 }

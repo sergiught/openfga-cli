@@ -43,9 +43,9 @@ type NavItem struct {
 	Label string
 	Icon  string
 	Badge string
-	// Key is the item's accelerator. Neither the expanded sidebar nor the
-	// collapsed strip prints it, except that the strip falls back to "[k]" for
-	// an item with no Icon to show in its place.
+	// Key is the item's accelerator. The expanded sidebar prints it faint, left
+	// of the icon; the collapsed strip does not, except that it falls back to
+	// "[k]" for an item with no Icon to show in its place.
 	Key    string
 	Active bool
 }
@@ -699,16 +699,23 @@ func (s *Shell) renderNav(n NavItem, active bool, width, badgeW int) string {
 		bar = lipgloss.NewStyle().Foreground(barC).Render("▎")
 		fg = style.Primary
 	}
-	labelW := max(rowW-badgeW-1, 0)
+	// The accelerator number sits left of the icon, faint; the count stays
+	// right-aligned in a different (muted) style so the two never blur together.
+	key := " "
+	if n.Key != "" {
+		key = ansi.Truncate(n.Key, 1, "")
+	}
+	keyCell := style.Faint.Render(key) + " "
+	labelW := max(rowW-badgeW-1-lipgloss.Width(keyCell), 0)
 	text := ansi.Truncate(label, labelW, "…")
 	text += strings.Repeat(" ", max(labelW-lipgloss.Width(text), 0))
 	st := lipgloss.NewStyle().Foreground(fg)
 	if active && s.focus == FocusSidebar {
 		st = st.Bold(true)
 	}
-	out := bar + st.Render(text)
+	out := bar + keyCell + st.Render(text)
 	badge := ansi.Truncate(n.Badge, badgeW-1, "")
-	out += strings.Repeat(" ", badgeW-lipgloss.Width(badge)) + lipgloss.NewStyle().Foreground(style.Faintc).Render(badge)
+	out += strings.Repeat(" ", badgeW-lipgloss.Width(badge)) + lipgloss.NewStyle().Foreground(style.Muted).Render(badge)
 	return out
 }
 

@@ -168,10 +168,16 @@ func bucketColor(b costBucket) color.Color {
 }
 
 func bucketGlyph(b costBucket) rune {
-	if b == bucketRecursive {
+	switch b {
+	case bucketRecursive:
 		return '∞'
+	case bucketExpensive:
+		return '●'
+	case bucketModerate:
+		return '◉'
+	default:
+		return '◦'
 	}
-	return '●'
 }
 
 // heatGlyph returns the colored cost marker for a relation.
@@ -184,9 +190,9 @@ func (r Relation) heatGlyph() (rune, color.Color) {
 // the two views describe the same buckets.
 func weightLegend() string {
 	return strings.Join([]string{
-		colorRune('●', style.Green) + " " + style.Faint.Render("cheap"),
-		colorRune('●', style.Amber) + " " + style.Faint.Render("moderate"),
-		colorRune('●', style.Red) + " " + style.Faint.Render("costly"),
+		colorRune(bucketGlyph(bucketCheap), style.Green) + " " + style.Faint.Render("cheap"),
+		colorRune(bucketGlyph(bucketModerate), style.Amber) + " " + style.Faint.Render("moderate"),
+		colorRune(bucketGlyph(bucketExpensive), style.Red) + " " + style.Faint.Render("costly"),
 		colorRune('∞', style.Magenta) + " " + style.Faint.Render("recursive"),
 	}, "  ")
 }

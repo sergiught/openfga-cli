@@ -605,7 +605,7 @@ func TestBothTupleRelationsCarryPorts(t *testing.T) {
 	lines := strings.Split(plain, "\n")
 	rx := cardRight(t, plain, "doc")
 	for _, rel := range []string{"parent", "owner_folder"} {
-		if r := runeAt(lines, rowOf(t, plain, "doc", "● "+rel), rx); r != '├' {
+		if r := runeAt(lines, rowOf(t, plain, "doc", string(bucketGlyph(bucketCheap))+" "+rel), rx); r != '├' {
 			t.Errorf("%s row should carry a source port, got %q", rel, r)
 		}
 	}
