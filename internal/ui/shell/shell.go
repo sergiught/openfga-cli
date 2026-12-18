@@ -1090,3 +1090,66 @@ func (s *Shell) renderStatus() string {
 	gap := max(s.width-1-1-lw-pw, 1)
 	return ansi.Truncate(" "+left+txt+strings.Repeat(" ", gap)+pos+" ", s.width, "")
 }
+
+// EmptyState renders a "nothing here" pane exactly h lines of w cells: a
+// centred block (icon, blank, title, hint) sitting at about 40% of the height.
+// A hint that starts with a "[k]" token shows k as a keycap. Panes too small
+// for the block (h < 5 or w < 24) get the title alone on one faint line.
+func EmptyState(icon, title, hint string, w, h int) string {
+	if w < 1 {
+		w = 1
+	}
+	if h < 1 {
+		h = 1
+	}
+	pad := func(s string) string {
+		s = ansi.Truncate(s, w, "…")
+		return s + strings.Repeat(" ", max(w-lipgloss.Width(s), 0))
+	}
+	center := func(s string) string {
+		s = ansi.Truncate(s, w, "…")
+		gap := max(w-lipgloss.Width(s), 0)
+		l := gap / 2
+		return strings.Repeat(" ", l) + s + strings.Repeat(" ", gap-l)
+	}
+	var block []string
+	if h < 5 || w < 24 {
+		block = []string{pad(style.Faint.Render(title))}
+	} else {
+		if icon != "" {
+			block = append(block, center(lipgloss.NewStyle().Foreground(style.Subtle).Render(icon)), center(""))
+		}
+		block = append(block, center(lipgloss.NewStyle().Bold(true).Foreground(style.Muted).Render(title)))
+		if hint != "" {
+			block = append(block, center(emptyHint(hint)))
+		}
+	}
+	top := 0
+	if len(block) < h {
+		top = max((h*2/5)-len(block)/2, 0)
+		top = min(top, h-len(block))
+	}
+	lines := make([]string, 0, h)
+	for i := 0; i < top; i++ {
+		lines = append(lines, pad(""))
+	}
+	lines = append(lines, block...)
+	for len(lines) < h {
+		lines = append(lines, pad(""))
+	}
+	return strings.Join(lines[:h], "\n")
+}
+
+// emptyHint styles an empty-state hint, turning a leading "[k]" into a keycap.
+func emptyHint(hint string) string {
+	rest, ok := strings.CutPrefix(hint, "[")
+	key, after, found := strings.Cut(rest, "]")
+	if !ok || !found {
+		return style.Faint.Render(hint)
+	}
+	keycap := lipgloss.NewStyle().Bold(true).Foreground(style.Primary).Background(style.BgHighlight).Padding(0, 1)
+	if style.Active.Name == "mono" {
+		keycap = lipgloss.NewStyle().Bold(true).Reverse(true).Padding(0, 1)
+	}
+	return keycap.Render(key) + style.Faint.Render(after)
+}

@@ -2244,3 +2244,18 @@ func TestSelectingStoreOpensModelPane(t *testing.T) {
 		t.Fatal("model pane should be focused after selecting a store")
 	}
 }
+
+func TestTuplesEmptyStateAndQueriesCounter(t *testing.T) {
+	m := newTestModel().(Model)
+	m.storeID = "01HSTORE"
+	m.section = secTuples
+	m.tuples = nil
+	body := ansi.Strip(m.sectionBody())
+	if !strings.Contains(body, "No tuples yet") || !strings.Contains(body, "add a tuple") {
+		t.Errorf("tuples empty state missing:\n%s", body)
+	}
+	m.section = secQuery
+	if got := m.sectionStatus(); got != "0 recent queries" {
+		t.Errorf("queries counter = %q", got)
+	}
+}

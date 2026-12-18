@@ -16,6 +16,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 // apiLogHistory caps how many requests the API Logs view retains per session.
@@ -99,11 +100,11 @@ func (m Model) apiLogsBody() string {
 	// instead of through Run (which always wires one up); treat that the
 	// same as an empty history rather than crashing.
 	if m.recorder == nil {
-		return style.Faint.Render("No API calls yet.")
+		return m.emptyState(icons.I().APILog, "No API calls yet", "Requests appear here as the playground talks to the server")
 	}
 	entries := m.recorder.Snapshot()
 	if len(entries) == 0 {
-		return style.Faint.Render("No API calls yet.")
+		return m.emptyState(icons.I().APILog, "No API calls yet", "Requests appear here as the playground talks to the server")
 	}
 	w, h := m.contentSize()
 	sel := m.apiLogSel

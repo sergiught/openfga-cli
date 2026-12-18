@@ -1601,3 +1601,35 @@ func TestSidebarFooterFollowsTheLogoProgress(t *testing.T) {
 		t.Error("progress 1 must draw the finished mark")
 	}
 }
+
+func TestEmptyStateGeometry(t *testing.T) {
+	for _, sz := range [][2]int{{80, 20}, {40, 8}, {24, 5}, {23, 20}, {80, 4}, {30, 1}} {
+		for _, icon := range []string{"◈", ""} {
+			out := EmptyState(icon, "No tuples yet", "[a] add a tuple", sz[0], sz[1])
+			lines := strings.Split(out, "\n")
+			if len(lines) != sz[1] {
+				t.Fatalf("%v icon=%q: %d lines, want %d", sz, icon, len(lines), sz[1])
+			}
+			for i, l := range lines {
+				if w := lipgloss.Width(l); w != sz[0] {
+					t.Fatalf("%v line %d width %d", sz, i, w)
+				}
+			}
+		}
+	}
+}
+
+func TestEmptyStateContentAndFallback(t *testing.T) {
+	big := stripAnsi(EmptyState("◈", "No tuples yet", "[a] add a tuple", 60, 20))
+	if !strings.Contains(big, "No tuples yet") || !strings.Contains(big, "add a tuple") || !strings.Contains(big, "◈") {
+		t.Errorf("missing content:\n%s", big)
+	}
+	noIcon := stripAnsi(EmptyState("", "No tuples yet", "hint", 60, 20))
+	if strings.Contains(noIcon, "◈") || !strings.Contains(noIcon, "hint") {
+		t.Errorf("icon-off render wrong:\n%s", noIcon)
+	}
+	small := stripAnsi(EmptyState("◈", "No tuples yet", "[a] add a tuple", 20, 20))
+	if !strings.Contains(small, "No tuples yet") || strings.Contains(small, "add a tuple") || strings.Contains(small, "◈") {
+		t.Errorf("small fallback should be title only:\n%s", small)
+	}
+}

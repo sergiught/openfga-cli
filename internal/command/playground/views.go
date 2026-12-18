@@ -386,7 +386,7 @@ func (m Model) sectionBody() string {
 				// just fail; point at retry (r) instead.
 				body = style.Failure.Render("Can't reach " + safeText(m.activeAPIURL()) + " — press r to retry")
 			default:
-				body = style.Faint.Render("No stores yet — press n to create one")
+				body = m.emptyState(icons.I().Store, "No stores yet", "[n] create a store")
 			}
 		} else {
 			w, h := m.contentSize()
@@ -401,7 +401,7 @@ func (m Model) sectionBody() string {
 		} else if m.loading && len(m.graph.Types) == 0 {
 			body = m.spinner.View() + " loading model…"
 		} else if len(m.graph.Types) == 0 {
-			body = style.Faint.Render("No authorization model in this store")
+			body = m.emptyState(icons.I().Model, "No authorization model", "[e] write one in the DSL editor")
 		} else if m.opt.view != optNone {
 			w, h := m.contentSize()
 			body = m.optimizerBody(w, h)
@@ -416,7 +416,7 @@ func (m Model) sectionBody() string {
 		case m.loading && m.storeID != "" && len(m.tuples) == 0:
 			body = m.spinner.View() + " loading tuples…"
 		case len(m.tuples) == 0:
-			body = style.Faint.Render(tupleHint(m.storeID, m.tupleFilters.applied.Active()))
+			body = m.tupleEmptyBody()
 		case len(m.tuplesList.Model.VisibleItems()) == 0 && !m.tuplesList.SettingFilter():
 			body = style.Faint.Render(findHidesAllHint(len(m.tuples)))
 		case m.compact:
@@ -431,7 +431,7 @@ func (m Model) sectionBody() string {
 		case m.loading && m.storeID != "" && len(m.changes) == 0:
 			body = m.spinner.View() + " loading changes…"
 		case len(m.changes) == 0:
-			body = style.Faint.Render(changeHint(m.storeID))
+			body = m.changeEmptyBody()
 		case m.compact:
 			body = m.changesList.View()
 		default:
@@ -990,7 +990,7 @@ func (m Model) assertionsBody() string {
 		return m.spinner.View() + " loading…"
 	}
 	if len(m.assertions) == 0 {
-		return style.Faint.Render("no assertions yet — press a to add one")
+		return m.emptyState(icons.I().Assert, "No assertions yet", "[a] add an assertion")
 	}
 	w, h := m.contentSize()
 	// Key hints live in the status bar like every other panel; here we show only
@@ -1276,6 +1276,29 @@ func tupleHint(storeID string, filtered bool) string {
 		return "No matches — press f to edit or clear the filter"
 	}
 	return "No tuples yet — press a to add one"
+}
+
+// emptyState sizes a shell.EmptyState to the main pane.
+func (m Model) emptyState(icon, title, hint string) string {
+	w, h := m.contentSize()
+	return shell.EmptyState(icon, title, hint, w, h)
+}
+
+// tupleEmptyBody is the Tuples pane when it holds no rows. A filter that
+// matches nothing keeps its single line; a genuinely empty store gets the
+// centred empty state.
+func (m Model) tupleEmptyBody() string {
+	if m.storeID == "" || m.tupleFilters.applied.Active() {
+		return style.Faint.Render(tupleHint(m.storeID, m.tupleFilters.applied.Active()))
+	}
+	return m.emptyState(icons.I().Tuple, "No tuples yet", "[a] add a tuple")
+}
+
+func (m Model) changeEmptyBody() string {
+	if m.storeID == "" {
+		return style.Faint.Render(changeHint(m.storeID))
+	}
+	return m.emptyState(icons.I().Change, "No changes yet", "Changes appear as tuples are written")
 }
 
 // findHidesAllHint explains an empty pane that holds rows: the "/" find is
