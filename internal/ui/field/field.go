@@ -210,7 +210,7 @@ func (f *Field) update(msg tea.Msg) tea.Cmd {
 		// Accepting takes the suggestion whole, so a name typed in another case
 		// ends up spelled as the model has it.
 		if k, ok := msg.(tea.KeyPressMsg); ok && atEnd && binding.Matches(k, f.in.KeyMap.AcceptSuggestion) {
-			if s := f.in.CurrentSuggestion(); len([]rune(s)) > len([]rune(f.in.Value())) {
+			if s := f.in.CurrentSuggestion(); offersCompletion(s, f.in.Value()) {
 				f.in.SetValue(s)
 				f.in.CursorEnd()
 				return nil
@@ -551,7 +551,13 @@ func (f *Form) Update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 	}
-	return f.fields[f.focus].update(msg)
+	fl := f.fields[f.focus]
+	before := fl.value()
+	cmd := fl.update(msg)
+	if fl.err != "" && fl.value() != before {
+		fl.err = "" // an error shows after leaving a field or on submit, never while typing
+	}
+	return cmd
 }
 
 func (f *Form) moveFocus(d int) tea.Cmd {
@@ -630,7 +636,13 @@ func (f *Form) HasCompletion() bool {
 		return false
 	}
 	val := []rune(fl.in.Value())
-	return fl.in.Position() >= len(val) && len([]rune(fl.in.CurrentSuggestion())) > len(val)
+	return fl.in.Position() >= len(val) && offersCompletion(fl.in.CurrentSuggestion(), fl.in.Value())
+}
+
+// offersCompletion reports whether accepting suggestion s changes value: it is
+// longer, or spelled in another case.
+func offersCompletion(s, value string) bool {
+	return len([]rune(s)) > len([]rune(value)) || (len([]rune(s)) == len([]rune(value)) && s != value && s != "")
 }
 
 // FocusedIndex returns the index of the currently focused field. Used to

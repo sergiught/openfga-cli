@@ -67,7 +67,7 @@ func TestWriteTupleHintLine(t *testing.T) {
 	m.section = secTuples
 	nm, _ := m.enterForm(formWriteTuple)
 	view := ansi.Strip(nm.(Model).View().Content)
-	if !strings.Contains(view, "tab move · ctrl+s save · esc cancel") {
+	if !strings.Contains(view, "tab/↑↓ move · enter next · ctrl+s save · esc cancel") {
 		t.Fatalf("Write Tuple hint missing:\n%s", view)
 	}
 }
@@ -81,9 +81,9 @@ func TestFormDialogsSmallKeepLastFieldAndHint(t *testing.T) {
 		label string
 		hint  string
 	}{
-		{"filter", formTupleFilter, secTuples, 2, "Object", "ctrl+s apply"},
+		{"filter", formTupleFilter, secTuples, 2, "Object", "esc cancel"},
 		{"assertion", formWriteAssertion, secAssertions, 3, "Expect", "ctrl+s save"},
-		{"create store", formCreateStore, secStores, 0, "Store name", "↵ create"},
+		{"create store", formCreateStore, secStores, 0, "Store name", "esc cancel"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -113,7 +113,7 @@ func TestFilterTuplesLongReasonKeepsHint(t *testing.T) {
 	m.tupleFilters.answered = true
 	m.tupleFilters.reason = strings.Repeat("the server really dislikes this filter ", 12)
 	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(view, "ctrl+s apply") {
+	if !strings.Contains(view, "esc cancel") {
 		t.Fatalf("hint pushed off-screen:\n%s", view)
 	}
 }

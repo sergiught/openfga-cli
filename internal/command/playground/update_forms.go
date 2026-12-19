@@ -45,7 +45,19 @@ func (m Model) enterForm(kind formKind) (tea.Model, tea.Cmd) {
 		m.form = buildProfileForm(false, m.profileAuthMethod, dw)
 	}
 	m.fitForm()
+	m.refreshFormSuggestions()
 	return m, m.form.Init()
+}
+
+// refreshFormSuggestions gives the focused field of the Write Tuple and Add
+// Assertion forms the completion Tuple Queries has: their user, relation and
+// object fields sit where a check's do.
+func (m *Model) refreshFormSuggestions() {
+	if m.form == nil || (m.formKind != formWriteTuple && m.formKind != formWriteAssertion) {
+		return
+	}
+	i := m.form.FocusedIndex()
+	m.form.SetSuggestions(i, querySuggestions("check", i, m.form.Values(), m.graph))
 }
 
 // profileMethodIndex is the form-field index of the auth-method selector:
@@ -93,7 +105,16 @@ func (m Model) handleTakeoverForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.formKind = formNone
 		return m, nil
 	}
-	return m.advanceTakeoverForm(msg)
+	if msg.String() == "tab" && m.form.HasCompletion() {
+		// tab accepts a visible completion and keeps focus; with none it moves on.
+		msg = tea.KeyPressMsg{Code: tea.KeyRight}
+	}
+	nm, cmd := m.advanceTakeoverForm(msg)
+	if mm, ok := nm.(Model); ok {
+		mm.refreshFormSuggestions()
+		return mm, cmd
+	}
+	return nm, cmd
 }
 
 // advanceTakeoverForm feeds any message to the takeover form and dispatches
@@ -363,6 +384,7 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if msg.String() == "shift+tab" {
 			dir = -1
 		}
+		typed := idx < oldN && m.qform.Values()[idx] != ""
 		m.cycleQueryMode(dir)
 		// The toggle and context fields follow the mode's inputs, so keep them
 		// focused across the n=3 / n=2 boundary (FocusIndex clamps the end). An
@@ -378,7 +400,13 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
-		return m, m.qform.FocusIndex(idx)
+		focus := m.qform.FocusIndex(idx)
+		if typed {
+			// The field keeps its text, so say what the key did.
+			m.status = "mode: " + strings.ReplaceAll(queryModes[m.qmode], "-", " ")
+			return m, tea.Batch(focus, m.toasts.Push(toast.Info, m.status))
+		}
+		return m, focus
 	}
 	return m.advanceQueryForm(msg)
 }

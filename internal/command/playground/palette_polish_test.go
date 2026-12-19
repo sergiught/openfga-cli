@@ -95,7 +95,7 @@ func TestFormHintIsPrecededByABlankLine(t *testing.T) {
 	nm, _ := m.enterForm(formCreateStore)
 	lines := strings.Split(stripANSIView(nm.(Model).viewString()), "\n")
 	for i, ln := range lines {
-		if strings.Contains(ln, "↵ create") && strings.Contains(ln, "esc cancel") {
+		if strings.Contains(ln, "tab/↑↓ move") {
 			if i == 0 {
 				t.Fatal("hint is on the first row")
 			}

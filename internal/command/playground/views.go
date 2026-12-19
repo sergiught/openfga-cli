@@ -1550,17 +1550,12 @@ func (m Model) formDialogActive() bool {
 
 // formFooterHint is the key-hint line a form dialog pins as its last line.
 func formFooterHint(kind formKind) string {
+	const shared = "tab/↑↓ move · enter next · ctrl+s save · esc cancel"
 	switch kind {
-	case formCreateStore:
-		return "↵ create · esc cancel"
-	case formWriteTuple:
-		return "tab move · ctrl+s save · esc cancel"
-	case formTupleFilter:
-		return "tab move · ctrl+s apply · esc cancel"
-	case formWriteAssertion:
-		return "tab move · space toggle · ctrl+s save · esc cancel"
+	case formCreateStore, formWriteTuple, formTupleFilter, formWriteAssertion:
+		return shared
 	case formAddProfile, formEditProfile:
-		return "tab/↑↓ move · ←→ auth method · ctrl+s save · esc cancel"
+		return "tab/↑↓ move · enter next · ←→ auth method · ctrl+s save · esc cancel"
 	}
 	return ""
 }

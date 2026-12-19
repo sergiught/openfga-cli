@@ -559,3 +559,21 @@ func TestFieldWithoutSuggestionsUnchanged(t *testing.T) {
 		t.Fatalf("value %q", got)
 	}
 }
+
+// Accepting takes the suggestion's spelling even when the typed text is the
+// same length, so a name typed in the wrong case is corrected.
+func TestAcceptRecasesEqualLengthMatch(t *testing.T) {
+	f := NewForm(New("Type", ""))
+	f.Init()
+	f.SetSuggestions(0, []string{"Document"})
+	for _, r := range "document" {
+		f.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	if !f.HasCompletion() {
+		t.Fatal("a case-only match must count as a completion")
+	}
+	f.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	if got := f.Values()[0]; got != "Document" {
+		t.Fatalf("value = %q, want Document", got)
+	}
+}
