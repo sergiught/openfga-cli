@@ -126,3 +126,105 @@ func openPaletteOn(t *testing.T, m Model) Model {
 	nm, _ := m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
 	return nm.(Model)
 }
+
+func TestPaletteEnterByID(t *testing.T) {
+	m := newTestModel().(Model)
+	m.width, m.height = 140, 50
+	m.resize()
+	m.storeID = ""
+	nm, _ := m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	tm := nm
+	for _, r := range "Help" {
+		tm, _ = tm.Update(key(string(r)))
+	}
+	// Store-gated rows appear after the list was built, shifting indexes.
+	mm := tm.(Model)
+	mm.storeID = "store-1"
+	nm, _ = mm.Update(key("enter"))
+	got := nm.(Model)
+	if !got.helpOpen {
+		t.Fatal("enter on Help ran some other command")
+	}
+}
+
+func TestPaletteQuitHint(t *testing.T) {
+	m := openPalette(t)
+	for _, c := range m.paletteCommands() {
+		if c.title == "Quit" && c.keyHint != "ctrl+c" {
+			t.Fatalf("Quit hint = %q, want ctrl+c", c.keyHint)
+		}
+	}
+}
+
+func TestPaletteCoverage(t *testing.T) {
+	m := openPalette(t)
+	m.cli.Config.Set("alpha", config.Profile{APIURL: "http://a"})
+	m.cli.Config.Set("beta", config.Profile{APIURL: "http://b"})
+	have := map[string]string{}
+	for _, c := range m.paletteCommands() {
+		if _, dup := have[c.title]; dup {
+			t.Errorf("duplicate title %q", c.title)
+		}
+		have[c.title] = c.keyHint
+	}
+	for _, w := range []string{"Add profile", "Create store", "Switch profile: alpha", "Switch profile: beta",
+		"Server filter", "Cost view", "Recent queries", "Optimize model", "Benchmark model"} {
+		if h, ok := have[w]; !ok || h == "" {
+			t.Errorf("row %q missing or hintless (hint %q)", w, h)
+		}
+	}
+}
+
+func TestPaletteCurrentThemeMarked(t *testing.T) {
+	m, path := themedModel(t)
+	cur := style.Active.Name
+	title := "Theme: " + cur + " " + style.IconCheck + " current"
+	before := m.cli.Config.Theme
+	m = openPaletteOn(t, m)
+	found := false
+	for _, c := range m.paletteCommands() {
+		if c.title == title {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no %q row", title)
+	}
+	got, _ := pickPalette(t, m, "Theme: "+cur)
+	if style.Active.Name != cur {
+		t.Fatalf("theme changed to %q", style.Active.Name)
+	}
+	if got.cli.Config.Theme != before || reloadConfig(t, path).Theme != before {
+		t.Fatal("choosing the current theme changed the config")
+	}
+}
+
+func TestPaletteThemePreviewRestores(t *testing.T) {
+	m, path := themedModel(t)
+	orig := style.Active.Name
+	m = openPaletteOn(t, m)
+	var tm tea.Model = m
+	for _, r := range "Theme: dracula" {
+		tm, _ = tm.Update(key(string(r)))
+	}
+	if style.Active.Name != "dracula" {
+		t.Fatalf("preview did not apply: %q", style.Active.Name)
+	}
+	if reloadConfig(t, path).Theme == "dracula" {
+		t.Fatal("preview was saved")
+	}
+	nm, _ := tm.Update(key("esc"))
+	m = nm.(Model)
+	if style.Active.Name != orig {
+		t.Fatalf("esc left %q, want %q", style.Active.Name, orig)
+	}
+	if reloadConfig(t, path).Theme == "dracula" {
+		t.Fatal("esc saved the theme")
+	}
+
+	// Choosing keeps and saves it.
+	pickPalette(t, openPaletteOn(t, m), "Theme: dracula")
+	if style.Active.Name != "dracula" || reloadConfig(t, path).Theme != "dracula" {
+		t.Fatalf("choose: active %q saved %q", style.Active.Name, reloadConfig(t, path).Theme)
+	}
+}

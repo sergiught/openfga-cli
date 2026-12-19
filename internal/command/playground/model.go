@@ -393,6 +393,9 @@ type Model struct {
 	// paletteQuery is what has been typed since the palette opened; the palette
 	// filters on it directly, with no "/" step.
 	paletteQuery string
+	// paletteThemeOrig is the theme active before the palette began previewing
+	// one ("" when no preview is in effect); closing restores it.
+	paletteThemeOrig string
 
 	historyPicking bool
 	historyList    *uilist.List
@@ -1764,8 +1767,22 @@ func (m *Model) cycleIcons() tea.Cmd {
 // setTheme applies the named theme, restyles the lists (they cache their row
 // styles) and persists it. mono implies no motion, matching motion.Auto.
 func (m *Model) setTheme(name string) tea.Cmd {
-	if !style.SetTheme(name) {
+	if !m.applyTheme(name) {
 		return nil
+	}
+	m.cli.Config.Theme = name
+	m.status = "theme: " + name
+	if err := m.saveConfig(); err != nil {
+		return m.configSaveErrCmd(err)
+	}
+	return m.toasts.Push(toast.Info, m.status+" — saved")
+}
+
+// applyTheme switches the live theme without persisting it (the palette
+// previews with it); it reports whether the theme exists.
+func (m *Model) applyTheme(name string) bool {
+	if !style.SetTheme(name) {
+		return false
 	}
 	motion.Auto(name, m.cli.Config.MotionMode())
 	// The spinner caches its colour at construction.
@@ -1775,12 +1792,7 @@ func (m *Model) setTheme(name string) tea.Cmd {
 			l.Restyle()
 		}
 	}
-	m.cli.Config.Theme = name
-	m.status = "theme: " + name
-	if err := m.saveConfig(); err != nil {
-		return m.configSaveErrCmd(err)
-	}
-	return m.toasts.Push(toast.Info, m.status+" — saved")
+	return true
 }
 
 // toggleMotion flips animation on or off and persists the choice.

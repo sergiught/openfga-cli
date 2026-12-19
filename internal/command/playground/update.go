@@ -1123,13 +1123,21 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "esc", "ctrl+k":
 			m.paletteOpen = false
+			m.restorePaletteTheme()
 			return m, nil
 		case "enter":
 			if it, ok := m.paletteList.Selected(); ok {
 				m.paletteOpen = false
-				if cmds := m.paletteCommands(); it.Index < len(cmds) && cmds[it.Index].title == it.ID {
-					return cmds[it.Index].run(m)
+				// Commands are found by ID: the list's indexes go stale when
+				// rows appear or vanish (a store gets selected) while it's open.
+				cmds := m.paletteCommands()
+				m.restorePaletteTheme()
+				for _, c := range cmds {
+					if c.title == it.ID {
+						return c.run(m)
+					}
 				}
+				return m, nil
 			}
 		}
 		q := m.paletteQuery
@@ -1144,12 +1152,14 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.paletteQuery = q
 			m.populatePalette()
 			m.paletteList.SelectIndex(0)
+			m.previewPaletteTheme()
 			return m, nil
 		}
 		if msg.Key().Text != "" {
 			return m, nil
 		}
 		cmd := m.paletteList.Update(msg)
+		m.previewPaletteTheme()
 		return m, cmd
 	}
 
@@ -1226,6 +1236,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+k":
 		m.paletteOpen = true
 		m.paletteQuery = ""
+		m.paletteThemeOrig = ""
 		m.populatePalette()
 		return m, nil
 	case "?":

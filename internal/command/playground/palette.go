@@ -1,6 +1,9 @@
 package playground
 
 import (
+	"slices"
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/style"
@@ -57,8 +60,22 @@ func (m Model) paletteCommands() []paletteCmd {
 		}})
 		act("Edit model DSL", "e · Model", secModel, "e")
 		act("Switch model", "m · Model", secModel, "m")
+		act("Server filter", "f · Tuples", secTuples, "f")
+		act("Cost view", "v · Model", secModel, "v")
+		act("Optimize model", "o · Model", secModel, "o")
+		act("Benchmark model", "B · Model", secModel, "B")
+		act("Recent queries", "H · Tuple Queries", secQuery, "H")
 		act("Add assertion", "a · Assertions", secAssertions, "a")
 		act("Run all assertions", "t · Assertions", secAssertions, "t")
+	}
+	act("Add profile", "a · Profiles", secProfiles, "a")
+	act("Create store", "a · Stores", secStores, "a")
+	for _, name := range m.cli.Config.ProfileNames() {
+		cmds = append(cmds, paletteCmd{"Switch profile: " + name, "enter · Profiles", func(m Model) (tea.Model, tea.Cmd) {
+			cmd := m.switchProfile(name)
+			nm, navCmd := inSection(m, secProfiles, "")
+			return nm, tea.Batch(cmd, navCmd)
+		}})
 	}
 	act("Run tests", "t · Tests", secTestResults, "t")
 	act("New test file", "a · Tests", secTestResults, "a")
@@ -85,8 +102,12 @@ func (m Model) paletteCommands() []paletteCmd {
 			return m, cmd
 		}},
 	)
+	current := m.currentThemeName()
 	for _, name := range theme.Names() {
-		if name == style.Active.Name {
+		if name == current {
+			cmds = append(cmds, paletteCmd{"Theme: " + name + " " + style.IconCheck + " current", "", func(m Model) (tea.Model, tea.Cmd) {
+				return m, nil
+			}})
 			continue
 		}
 		cmds = append(cmds, paletteCmd{"Theme: " + name, "", func(m Model) (tea.Model, tea.Cmd) {
@@ -100,7 +121,7 @@ func (m Model) paletteCommands() []paletteCmd {
 			m.helpScroll = 0
 			return m, nil
 		}},
-		paletteCmd{"Quit", "q", func(m Model) (tea.Model, tea.Cmd) { return m, tea.Quit }},
+		paletteCmd{"Quit", "ctrl+c", func(m Model) (tea.Model, tea.Cmd) { return m, tea.Quit }},
 	)
 	for i, name := range sectionNames {
 		cmds = append(cmds, paletteCmd{"Go to " + name, "section " + itoa(i+1), func(m Model) (tea.Model, tea.Cmd) {
@@ -115,4 +136,40 @@ func (m Model) paletteCommands() []paletteCmd {
 		}})
 	}
 	return cmds
+}
+
+// currentThemeName is the theme the palette marks "current": the one active
+// before any live preview began.
+func (m Model) currentThemeName() string {
+	if m.paletteThemeOrig != "" {
+		return m.paletteThemeOrig
+	}
+	return style.Active.Name
+}
+
+// previewPaletteTheme applies the theme under the palette cursor without
+// saving it; moving onto any other row puts the original back.
+func (m *Model) previewPaletteTheme() {
+	it, ok := m.paletteList.Selected()
+	if ok && strings.HasPrefix(it.ID, "Theme: ") {
+		name, _, _ := strings.Cut(strings.TrimPrefix(it.ID, "Theme: "), " ")
+		if name != m.currentThemeName() && slices.Contains(theme.Names(), name) {
+			if m.paletteThemeOrig == "" {
+				m.paletteThemeOrig = style.Active.Name
+			}
+			m.applyTheme(name)
+			return
+		}
+	}
+	m.restorePaletteTheme()
+}
+
+// restorePaletteTheme undoes a live theme preview, if one is in effect.
+func (m *Model) restorePaletteTheme() {
+	if m.paletteThemeOrig == "" {
+		return
+	}
+	orig := m.paletteThemeOrig
+	m.paletteThemeOrig = ""
+	m.applyTheme(orig)
 }
