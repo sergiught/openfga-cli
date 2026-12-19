@@ -1283,6 +1283,12 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.closeRes()
 			return m, nil
 		}
+		// An applied "/" filter is layered above the panel: the first esc
+		// clears it, the next leaves.
+		if lst := m.activeList(); lst != nil && lst.FilterApplied() {
+			lst.ResetFilter()
+			return m, nil
+		}
 		m.focus = shell.FocusSidebar
 		return m, nil
 	}

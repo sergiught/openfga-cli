@@ -6,6 +6,7 @@ package list
 import (
 	"bytes"
 	"io"
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/list"
@@ -354,8 +355,28 @@ func (l *List) Selected() (Item, bool) {
 	return Item{}, false
 }
 
+// DropPageKeys stops the given keys from paging the list. bubbles binds d and u
+// to next/previous page; a section where d is a command (delete) must not page
+// on it.
+func (l *List) DropPageKeys(drop ...string) {
+	strip := func(keys []string) []string {
+		var out []string
+		for _, k := range keys {
+			if !slices.Contains(drop, k) {
+				out = append(out, k)
+			}
+		}
+		return out
+	}
+	l.Model.KeyMap.NextPage.SetKeys(strip(l.Model.KeyMap.NextPage.Keys())...)
+	l.Model.KeyMap.PrevPage.SetKeys(strip(l.Model.KeyMap.PrevPage.Keys())...)
+}
+
 // SettingFilter reports whether the user is currently typing a filter.
 func (l *List) SettingFilter() bool { return l.Model.SettingFilter() }
+
+// FilterApplied reports whether an accepted "/" filter is narrowing the rows.
+func (l *List) FilterApplied() bool { return l.Model.FilterState() == list.FilterApplied }
 
 // ResyncFilter recomputes the filtered matches synchronously. bubbles hands the
 // re-run back as a command for a running program to execute; a caller driving

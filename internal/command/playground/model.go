@@ -621,6 +621,11 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 	// wraps, and the overflow drops the status bar entirely.
 	m.tuplesList.SetFilterHint("/ filter · f server filter")
 	m.tuplesList.SetFilterPrompt("filter: ")
+	// d is delete in these sections, so it (and u) must never page the list.
+	// Changes has no d command and keeps them.
+	for _, l := range []*uilist.List{m.profilesList, m.storesList, m.tuplesList, m.assertionsList} {
+		l.DropPageKeys("d", "u")
+	}
 
 	m.renewReqCtx()
 	m.qmode = 0

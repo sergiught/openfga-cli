@@ -595,10 +595,21 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.apiLogHScroll += apiLogHStep
 			}
 			return m, nil
-		case "pgdown", "f", "space":
+		case "pgdown", "pgup", "home", "g", "end", "G":
+			// The request list pages and jumps like every other list; f/b/space
+			// still page the detail below it.
+			_, h := m.contentSize()
+			if sel := listJump(key, m.apiLogSel, len(entries), h); sel != m.apiLogSel {
+				m.apiLogSel = sel
+				m.apiLogHScroll = 0
+				m.refreshAPILogVP()
+				m.apiLogVP.GotoTop()
+			}
+			return m, nil
+		case "f", "space":
 			m.apiLogVP.PageDown()
 			return m, nil
-		case "pgup", "b":
+		case "b":
 			m.apiLogVP.PageUp()
 			return m, nil
 		case "ctrl+d":
@@ -679,6 +690,14 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 		return m, m.wbStatus(toast.Info, "coverage hidden")
 	case "v":
 		return m, m.toggleVerbose()
+	case "pgdown", "pgup", "home", "g", "end", "G":
+		if m.wb.showCoverage && m.wb.coverage != nil {
+			return m, nil
+		}
+		_, h := m.contentSize()
+		m.wb.treeSel = listJump(key, m.wb.treeSel, len(m.wbVisibleNodes()), h)
+		m.wb.detailScroll = 0
+		m.clampWbTreeSel()
 	case "up", "k":
 		// The coverage report isn't a cursor list — while it's shown, up/k
 		// scroll it (mirroring the wheel; see handleWheel) instead of moving
@@ -760,4 +779,21 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m, nil
+}
+
+// listJump is where a cursor on row sel of n rows lands for a paging or jump
+// key in a pane h rows tall; keys that are not one of those leave it alone.
+func listJump(key string, sel, n, h int) int {
+	page := max(h-2, 1)
+	switch key {
+	case "pgdown":
+		sel += page
+	case "pgup":
+		sel -= page
+	case "home", "g":
+		sel = 0
+	case "end", "G":
+		sel = n - 1
+	}
+	return max(min(sel, n-1), 0)
 }

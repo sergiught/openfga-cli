@@ -140,7 +140,7 @@ func (m Model) helpBody() string {
 		{"1–9", "jump to a section"},
 		{"↑↓ / j k", "move between sections"},
 		{"↵ / l", "open the section"},
-		{"esc / q", "back to sections"},
+		{"esc / q", "back to sections; esc clears a filter first"},
 		{"q", "quit (from sections)"},
 		{"ctrl+k", "command palette (ctrl+k or esc closes it)"},
 		{"ctrl+l", "redraw the screen"},
@@ -172,17 +172,18 @@ func (m Model) helpBody() string {
 	case secAPILogs:
 		section = [][2]string{
 			{"↑↓ / j k", "select request"},
+			{"pgup/pgdn g/G home/end", "page / jump the list"},
 			{"tab / shift+tab", "cycle detail section"},
 			{"J / K", "scroll section down / up"},
 			{"ctrl+d / ctrl+u", "half-page the section"},
-			{"pgup/pgdn b/f/space", "page the section"},
+			{"b/f/space", "page the section"},
 			{"←→", "scroll the URL"},
 			{"v", "pretty / raw bodies"},
 			{"x", "clear the log"},
 			{"wheel", "scroll list or body"},
 		}
 	case secTestResults:
-		section = [][2]string{{"↑↓ j/k", "move"}, {"↵/space", "expand file / show test explanation"}, {"a / n", "new test file"}, {"e", "edit test file"}, {"d", "delete test file"}, {"t", "run all tests"}, {"T", "run selected file"}, {"c", "toggle coverage"}, {"v", "toggle explanation"}, {"esc", "back to sidebar"}}
+		section = [][2]string{{"↑↓ j/k", "move"}, {"pgup/pgdn g/G", "page / jump"}, {"↵/space", "expand file / show test explanation"}, {"a / n", "new test file"}, {"e", "edit test file"}, {"d", "delete test file"}, {"t", "run all tests"}, {"T", "run selected file"}, {"c", "toggle coverage"}, {"v", "toggle explanation"}, {"esc", "back to sidebar"}}
 	}
 	render := func(rows [][2]string) string {
 		width := 0
@@ -1411,7 +1412,7 @@ func (m Model) changeEmptyBody() string {
 func findHidesAllHint(rows int) string {
 	// Lead with the remedy: at 80 columns the other order clipped exactly the
 	// half that says what to do, which is what shortened the sibling hint above.
-	return "Press / then esc to clear the filter hiding " + plural(rows, "row")
+	return "esc clear filter (hiding " + plural(rows, "row") + ")"
 }
 
 func changeHint(storeID string) string {

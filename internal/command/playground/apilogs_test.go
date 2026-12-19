@@ -423,9 +423,9 @@ func TestAPILogPageDownScrollsDetail(t *testing.T) {
 	if m.apiLogVP.TotalLineCount() <= m.apiLogVP.Height() {
 		t.Skip("content fits in the viewport; nothing to scroll")
 	}
-	m = pressAPILog(m, "pgdown")
+	m = pressAPILog(m, "f")
 	if m.apiLogVP.YOffset() == 0 {
-		t.Fatal("pgdown should scroll the detail viewport")
+		t.Fatal("f should scroll the detail viewport")
 	}
 }
 
