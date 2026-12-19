@@ -1452,7 +1452,7 @@ func EmptyState(icon, title, hint string, w, h int) string {
 		block = []string{pad(style.Faint.Render(title))}
 	} else {
 		if icon != "" {
-			block = append(block, center(lipgloss.NewStyle().Foreground(style.Subtle).Render(icon)), center(""))
+			block = append(block, center(lipgloss.NewStyle().Foreground(style.Muted).Render(icon)), center(""))
 		}
 		block = append(block, center(lipgloss.NewStyle().Bold(true).Foreground(style.Muted).Render(title)))
 		if hint != "" {

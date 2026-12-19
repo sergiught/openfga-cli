@@ -15,6 +15,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -606,5 +607,16 @@ func TestAPILogsHasColumnHeader(t *testing.T) {
 	}
 	if !strings.Contains(ansi.Strip(lines[1]), "POST") {
 		t.Errorf("first request row should follow the header: %q", lines[1])
+	}
+}
+
+func TestAPILogCursorBarFollowsTheme(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	th, _ := theme.GetVariant("dracula", true)
+	style.Apply(th)
+	want := lipgloss.NewStyle().Foreground(style.Primary).Render("┃")
+	want, _, _ = strings.Cut(want, "┃")
+	if got := apiLogRowSelectedStyle().Render("row"); !strings.Contains(got, want) {
+		t.Errorf("API Logs cursor bar %q lacks the active accent %q", got, want)
 	}
 }

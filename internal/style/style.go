@@ -575,3 +575,13 @@ func Breathe(state DotState, phase float64) string {
 	c := Blend(dotColor(state), Faintc, k)
 	return lipgloss.NewStyle().Foreground(c).Render(IconDot)
 }
+
+// ViewBackground is the colour a full-screen view asks the terminal to paint
+// behind the frame. Mono (NO_COLOR) paints nothing: nil leaves the terminal's
+// own background, so its default foreground stays readable.
+func ViewBackground() color.Color {
+	if Active.Name == "mono" {
+		return nil
+	}
+	return BgBase
+}

@@ -412,3 +412,15 @@ func sameColor(a, b color.Color) bool {
 	br, bg, bb, ba := b.RGBA()
 	return ar == br && ag == bg && ab == bb && aa == ba
 }
+
+func TestViewBackgroundIsNilUnderMono(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()) })
+	Apply(theme.Mono())
+	if c := ViewBackground(); c != nil {
+		t.Errorf("mono ViewBackground = %v, want nil (no painted terminal background)", c)
+	}
+	Apply(theme.Default())
+	if c := ViewBackground(); c == nil {
+		t.Error("coloured theme ViewBackground = nil, want the base background")
+	}
+}

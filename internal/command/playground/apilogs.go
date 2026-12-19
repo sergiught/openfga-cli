@@ -171,14 +171,17 @@ func apiLogListWidth(w int) int {
 
 // apiLogRowSelected marks the current row with a thick left bar (mirroring the
 // list component's selection treatment); apiLogRowNormal indents other rows to
-// match, so the columns stay aligned whether or not a row is selected.
-var (
-	apiLogRowSelected = lipgloss.NewStyle().
-				Border(lipgloss.ThickBorder(), false, false, false, true).
-				BorderForeground(style.Primary).
-				Padding(0, 0, 0, 1)
-	apiLogRowNormal = lipgloss.NewStyle().Padding(0, 0, 0, 2)
-)
+// match, so the columns stay aligned whether or not a row is selected. The
+// selected style is built per render so the bar follows the applied theme
+// rather than the one active at package init.
+func apiLogRowSelectedStyle() lipgloss.Style {
+	return lipgloss.NewStyle().
+		Border(lipgloss.ThickBorder(), false, false, false, true).
+		BorderForeground(style.Primary).
+		Padding(0, 0, 0, 1)
+}
+
+var apiLogRowNormal = lipgloss.NewStyle().Padding(0, 0, 0, 2)
 
 // apiLogList renders compact request rows, newest first, windowed to fit h
 // lines around the current selection. width is the list pane width.
@@ -227,7 +230,7 @@ func (m Model) apiLogList(entries []apilog.Entry, sel, width, h int) string {
 		}
 		row := apiLogRow(entries[n-1-i], cw, hs)
 		if i == sel {
-			b.WriteString(apiLogRowSelected.Render(row))
+			b.WriteString(apiLogRowSelectedStyle().Render(row))
 		} else {
 			b.WriteString(apiLogRowNormal.Render(row))
 		}

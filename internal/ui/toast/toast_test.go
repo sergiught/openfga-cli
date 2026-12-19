@@ -5,6 +5,9 @@ import (
 	"testing"
 
 	lipgloss "charm.land/lipgloss/v2"
+
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
 )
 
 func TestToastLifecycle(t *testing.T) {
@@ -108,5 +111,41 @@ func TestPushDedupesSameLevelAndText(t *testing.T) {
 	m.Push(Info, "boom")
 	if n := len(m.Levels()); n != 3 {
 		t.Fatalf("different text or level must still stack, got %d", n)
+	}
+}
+
+// bgSGR returns the first background SGR parameter run in s.
+func bgSGR(s string) string {
+	for _, p := range strings.Split(s, "\x1b[")[1:] {
+		code, _, _ := strings.Cut(p, "m")
+		if strings.HasPrefix(code, "48;") {
+			return code
+		}
+	}
+	return ""
+}
+
+func TestToastTintFollowsTheme(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	render := func(light bool) string {
+		th, _ := theme.GetVariant("dracula", light)
+		style.Apply(th)
+		m := New()
+		m.Push(Success, "query complete")
+		return m.View()
+	}
+	dark, light := bgSGR(render(false)), bgSGR(render(true))
+	if dark == "" || light == "" {
+		t.Fatalf("toast has no background: dark=%q light=%q", dark, light)
+	}
+	if dark == light {
+		t.Errorf("toast background identical on light and dark (%s); want a theme-derived tint", dark)
+	}
+	// The tint must not be the plain raised surface: on light it is near-white.
+	th, _ := theme.GetVariant("dracula", true)
+	style.Apply(th)
+	plain := lipgloss.NewStyle().Background(style.BgRaised).Render("x")
+	if bgSGR(plain) == light {
+		t.Errorf("toast background %s equals the raised surface; want a tint", light)
 	}
 }

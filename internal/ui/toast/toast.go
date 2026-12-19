@@ -114,7 +114,7 @@ func (m Model) View() string {
 }
 
 // chip renders one toast: a level-coloured bar column, the icon, then wrapped
-// text, on a raised background with one column of right padding. Under mono
+// text, on a background tinted toward the level colour with one column of right padding. Under mono
 // the bar is a plain "│" and there is no fill.
 func chip(t entry) string {
 	ic, c := icons.I().Dot, style.Info
@@ -130,7 +130,7 @@ func chip(t entry) string {
 	if mono {
 		bar = "│"
 	} else {
-		bg = bg.Background(style.BgRaised)
+		bg = bg.Background(style.Blend(style.BgRaised, c, 0.14))
 	}
 	body := bg.Foreground(style.Fg).
 		Width(wrapWidth).Render(style.SanitizeTerminal(t.text))

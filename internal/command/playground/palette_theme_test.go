@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -351,5 +353,35 @@ func TestPaletteNewRowsRunTheirKeys(t *testing.T) {
 				t.Fatalf("%s did not do what its key does (section %v)", c.row, got.section)
 			}
 		})
+	}
+}
+
+// hasBackgroundSGR reports whether s sets a background colour: 48;..., 40-47,
+// or 100-107.
+func hasBackgroundSGR(s string) bool {
+	re := regexp.MustCompile(`\x1b\[([0-9;]*)m`)
+	for _, m := range re.FindAllStringSubmatch(s, -1) {
+		for _, p := range strings.Split(m[1], ";") {
+			n, err := strconv.Atoi(p)
+			if err == nil && (n >= 40 && n <= 47 || n >= 100 && n <= 107) {
+				return true
+			}
+		}
+		if strings.HasPrefix(m[1], "48;") || strings.Contains(m[1], ";48;") {
+			return true
+		}
+	}
+	return false
+}
+
+func TestMonoPaintsNoBackground(t *testing.T) {
+	m, _ := themedModel(t)
+	style.Apply(theme.Mono())
+	v := m.View()
+	if v.BackgroundColor != nil {
+		t.Errorf("mono View.BackgroundColor = %v, want nil", v.BackgroundColor)
+	}
+	if hasBackgroundSGR(v.Content) {
+		t.Errorf("mono frame contains a background SGR:\n%q", v.Content)
 	}
 }

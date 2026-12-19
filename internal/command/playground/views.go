@@ -28,7 +28,7 @@ func (m Model) View() tea.View {
 	// the Ctrl+L handler in update.go). Terminals that don't support focus
 	// reporting simply never send the event; Ctrl+L stays the manual fallback.
 	v.ReportFocus = true
-	v.BackgroundColor = style.BgBase
+	v.BackgroundColor = style.ViewBackground()
 	// Enable wheel events so the scrollable panes (model graph, resolution tree)
 	// respond to the mouse. Note: this captures the mouse, so native terminal
 	// text selection then needs Shift held.

@@ -11,6 +11,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/style/styletest"
+	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/logo"
 )
@@ -2154,5 +2155,16 @@ func TestMonoConnectedPillReverse(t *testing.T) {
 	}
 	if off := connPill(&TopBar{Conn: ConnOffline, ConnLabel: "offline"}, false); has7(off) {
 		t.Errorf("mono offline pill must not be reverse: %q", off)
+	}
+}
+
+func TestEmptyStateIconIsReadableOnLight(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	th, _ := theme.GetVariant("dracula", true)
+	style.Apply(th)
+	out := EmptyState("✦", "Nothing", "", 60, 12)
+	want, _, _ := strings.Cut(lipgloss.NewStyle().Foreground(style.Muted).Render("✦"), "✦")
+	if !strings.Contains(out, want+"✦") {
+		t.Errorf("empty-state icon not drawn in the muted foreground %q:\n%q", want, out)
 	}
 }
