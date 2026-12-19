@@ -71,7 +71,19 @@ A saved playground is left exactly as you kept it. Newer samples shipped by a CL
 
 The `?` overlay renders this same list, filtered to the global keys plus whatever section you're currently in.
 
-A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, `a` adds, `e` edits, `d` deletes, `/` filters the rows already loaded, and `r` reloads (Tests has no reload; `t` runs all). `tab` and `shift+tab` cycle inside the current panel (dialog fields, API log detail; query modes in Tuple Queries) and never change section. `esc` or `q` backs out one layer at a time, from a sub-view to the panel to the sidebar, and `q` in the sidebar quits.
+A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, `a` adds, `e` edits, `d` deletes, `/` filters the rows already loaded, and `r` reloads (Tests has no reload; `t` runs all). `tab` and `shift+tab` cycle inside the current panel (dialog fields, API log detail; query modes in Tuple Queries) and never change section. `esc` or `q` backs out one layer at a time, from a sub-view to the panel to the sidebar, and `q` in the sidebar quits. `n` also adds in Stores and Tests.
+
+**Typing.** `ctrl+k`, `?`, `q` and the digit jumps work anywhere you are not typing. In a form, a filter or the DSL editor they are ordinary characters; only `ctrl+c`, `ctrl+l` and `ctrl+g` are always on.
+
+**Filters.** With a `/` filter applied, the first `esc` clears it and the second leaves the panel.
+
+**Lists.** Every list pages with `pgup`/`pgdn`, `b`/`f`, `u`/`d` and `home`/`end`, `g`/`G`. Where `d` deletes (Profiles, Stores, Tuples, Assertions), it never pages; Changes keeps `d`/`u` paging, and in Tuples `f` is the server filter. Tests and API Logs page with `pgup`/`pgdn` and `home`/`end`, `g`/`G`; in API Logs the other paging keys move the detail.
+
+**Narrow windows.** Below about 110 columns, a list section hides its detail pane. `tab` shows the detail full-width (`enter` does too in Tuples, Changes and API Logs), and `esc` returns to the list.
+
+**Footer.** When the hints do not all fit, the footer ends with `? more`; press `?` for the full list.
+
+**Forms.** In every add/edit form, `tab` / `↓` and `shift+tab` / `↑` move between fields, `enter` moves to the next field (and submits on the last), `ctrl+s` saves and `esc` cancels. Type and relation fields offer completions: `tab`, `→` or `ctrl+n` / `ctrl+p` as in Tuple Queries below.
 
 | Key | Context | Action |
 | --- | --- | --- |
@@ -80,12 +92,13 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `1`–`9` | Sidebar and panels (not in a text field or a dialog) | Jump straight to a section and focus its panel; `8` is Tests and `9` is API Logs. While you're typing — a form, the DSL editor, an active `/` filter — a digit is just a digit, and dialogs keep their own keys |
 | `enter` / `l` / `→` | Sidebar | Enter the focused panel |
 | `esc` / `q` | Panel | Back out one layer, ending at the sidebar (closes the resolution tree first if it's open; in the Model section's benchmark and review views it returns to the graph). In a text field, `q` is just a letter |
-| `ctrl+k` | Global | Open the command palette |
+| `ctrl+k` | Anywhere you are not typing | Open the command palette |
 | `ctrl+l` | Global | Redraw the screen (always active, even inside overlays and forms) |
 | `ctrl+g` | Global | Cycle glyph styles: nerdfont / unicode / off (always active, even inside overlays and forms) |
-| `?` | Global | Toggle the keybinding help overlay |
+| `?` | Anywhere you are not typing | Toggle the keybinding help overlay |
 | `?` / `esc` / `q` / `enter` | Help overlay | Close the overlay |
-| `↑` `↓` / `k` `j`, `pgup` `pgdn` / `b` `f`, `g` `G` | Help overlay | Scroll the overlay |
+| `↑` `↓` / `k` `j`, `pgup` `pgdn` / `b` `f` / `space`, `g` `G` / `home` `end` | Help overlay | Scroll the overlay |
+| `↑` `↓`, `enter`, `esc` / `ctrl+k` | Command palette | Choose, run, close |
 | `q` | Sidebar | Quit |
 | `ctrl+c` | Global | Quit immediately (always active, even inside overlays and forms) |
 | `↑` `↓` | Profiles | Move selection |
@@ -97,7 +110,7 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `↑` `↓` | Stores | Move selection |
 | `/` | Stores | Filter |
 | `enter` | Stores | Select the store and open its model diagram |
-| `a` | Stores | Add a store |
+| `a` / `n` | Stores | Add a store |
 | `d` | Stores | Delete the selected store |
 | `r` | Stores | Reload |
 | `↑` `↓` / `k` `j` | Model | Scroll the graph |
@@ -121,6 +134,7 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `↑` `↓` / `k` `j` | Model → Benchmark | Move through the check rows |
 | `↑` `↓` / `k` `j` | Model → Optimize review | Move through the rewrites and findings |
 | `v` | Model → Benchmark / Optimize review | Leave the view and toggle between the diagram and the cost view |
+| `e` `m` `r` `←` `→` `h` `l` | Model → Benchmark / Optimize review | Do nothing; they would act on the hidden graph |
 | `esc` | Model → Benchmark | Back to the graph |
 | `esc` | Model → Optimize review | Back to the graph (discards ticks) |
 | `y` | Model → Optimize write dialog | Write the optimized model |
@@ -137,11 +151,13 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `/` | Changes | Filter |
 | `r` | Changes | Reload |
 | `i` / `enter` | Tuple Queries | Edit the query |
+| `ctrl+s` | Tuple Queries | Run the query, from normal mode or while editing |
 | `tab` / `shift+tab` | Tuple Queries | Next / previous query mode, wrapping. Works while editing too, staying on the same field. Values carry over to the field with the same label |
 | `↑` `↓` | Tuple Queries (while editing) | Move to the previous / next field (`enter` moves on, and runs on the last field) |
 | `→` / `ctrl+n` / `ctrl+p` | Tuple Queries (while editing) | Fields suggest model's types and relations: faint ghost text after cursor plus matches line under field. `→` at end of text accepts ghost (so does `tab` while a ghost is shown; with no ghost `tab` switches the mode), `ctrl+n` / `ctrl+p` cycle matches. Mid-text `→` still moves cursor. Object ids not suggested |
 | `]` / `[` / `m` | Tuple Queries | Next / previous query mode (`m` is next). Not available while editing, where `[` and `]` type normally |
 | `H` | Tuple Queries | Recent queries: rerun one from history |
+| `/` / `esc` / `q` | Model and history pickers (`m`, `H`) | Filter, close (`q` is a letter while filtering) |
 | `w` | Tuple Queries | Show *why*: the resolution tree for the last check |
 | `ctrl+w` | Tuple Queries (while editing) | Jump straight to the resolution tree without leaving edit mode first (this shadows the text field's word delete; `alt+backspace` still deletes a word) |
 | `w` / `esc` | Tuple Queries → resolution tree | Close the resolution tree |
@@ -158,17 +174,19 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `t` | Assertions | Run all assertions |
 | `r` | Assertions | Reload |
 | `↑` `↓` / `j` `k` | API Logs | Select a request |
+| `pgup` `pgdn`, `g` `G` / `home` `end` | API Logs | Page / jump the list |
 | `tab` / `shift+tab` | API Logs | Cycle the detail sub-section (Req/Resp headers/body); a request opens on Resp Body |
 | `J` `K` | API Logs | Scroll the detail section |
 | `ctrl+d` / `ctrl+u` | API Logs | Half-page the detail section down / up |
-| `pgup`/`pgdn`, `b`/`f`, `space` | API Logs | Page the detail section |
+| `b`/`f`, `space` | API Logs | Page the detail section |
 | `←` `→` | API Logs | Scroll the URL |
 | `v` | API Logs | Toggle pretty / raw bodies |
 | `x` | API Logs | Clear the log |
 | `wheel` | API Logs | Scroll the list or the detail pane |
 | `↑` `↓` / `j` `k` | Tests | Move selection |
+| `pgup` `pgdn`, `g` `G` / `home` `end` | Tests | Page / jump |
 | `enter` / `space` | Tests | Expand a file / show the test explanation |
-| `a` | Tests | New test file |
+| `a` / `n` | Tests | New test file |
 | `e` | Tests | Edit the test file |
 | `d` | Tests | Delete the test file |
 | `t` | Tests | Run all tests |
@@ -177,6 +195,7 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `v` | Tests | Toggle the explanation panel |
 | `ctrl+s` | Model → Edit DSL | Apply the model, from any mode (`:w` does the same in normal mode) |
 | `esc` | Model → Edit DSL | Insert or visual → normal mode; in normal mode, close (confirms first if the buffer has unsaved edits). The editor uses vim keys — see [Editing the model](#editing-the-model) |
+| `tab` `↓` / `shift+tab` `↑`, `enter`, `ctrl+s` | Add/edit forms | Next / previous field, next field (submits on the last), save |
 | `esc` | Add/edit forms (tuple, tuple filter, assertion, profile, store) | Cancel and close the form |
 | click card | Model | Select the type card; click again to expand or collapse it |
 | `wheel` | Model, Tuple Queries → resolution tree, Tests, list sections | Scroll the graph, resolution tree, tree/coverage/detail pane, or move the list selection |
@@ -203,7 +222,7 @@ and ids it names belong to the store it was written for.
 
 ## Command palette
 
-`ctrl+k` opens the palette. Type to filter, `enter` runs the highlighted command, `esc` or `ctrl+k` closes it. A command for another section switches to it first (the row says `(goes to <section>)`). It covers:
+`ctrl+k` opens the palette (not while you are typing). Type to filter, `enter` runs the highlighted command, `esc` or `ctrl+k` closes it; its footer reads `esc/ctrl+k close`. A command for another section switches to it first (the row says `(goes to <section>)`). It covers:
 
 - **Navigation**: `Go to <section>`, `Switch store: <name>`, `Switch profile: <name>`, `Switch model`.
 - **Section actions**: `Add profile`, `Create store`, `Add tuple`, `Server filter`, `Run a check`, `Recent queries`, `Edit model DSL`, `Cost view`, `Optimize model`, `Benchmark model`, `Add assertion`, `Run all assertions`, `Run tests`, `New test file`, `Reload` (for the current section) and `Clear API logs`.

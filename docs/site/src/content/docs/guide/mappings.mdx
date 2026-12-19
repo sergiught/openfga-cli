@@ -781,21 +781,38 @@ drifted, so a scheduled job can fail on it; it needs the profile's store and the
 
 ### Workspace keys
 
-These keys work on every pane:
+These keys work on every pane while you are not typing; in a form or a filter, `1`-`4`, `tab`, `q` and `?` are ordinary characters.
 
 | Key | Action |
 | --- | --- |
 | `1 2 3 4` | show Rules, Check, Tests or Apply |
 | `tab / shift+tab` | next / previous pane |
 | `esc` | back; at the top of a pane, the sidebar |
+| `q` | back, like `esc`; at the sidebar, quit (asks first when there are unsaved edits) |
 | `ctrl+t` | the preview: file or event (when the preview shows) |
 | `pgup / pgdown` | page the preview (when it shows) |
-| `ctrl+s` | save |
-| `?` | this help |
-| `q / ctrl+c` | quit; asks first when there are unsaved edits, and stops an apply first |
+| `ctrl+s` | save the file, even while typing in a form |
+| `?` | this help; scrolls with `↑ ↓` / `j k`, `pgup / pgdown`, `home / end`, and `?`, `esc` or `q` closes it |
+| `ctrl+c` | quit; asks first when there are unsaved edits, and stops an apply first |
 
 Each pane has its own keys, shown in the footer. Press `?` for the focused
-pane's keys and what they do.
+pane's keys and what they do. The Rules list filters with `/`; there is no
+separate save key there, `ctrl+s` saves.
+
+Three things differ from the [playground](../tui/). `tab` here switches panes,
+where the playground's `tab` stays inside a panel. `esc` in a trigger or tuple
+form keeps what you typed ("esc done"); in the playground it discards. And
+`ctrl+s` saves the whole mapping file, not just the form.
+
+Some letters mean something else in the playground:
+
+| Key | Playground | Mappings |
+| --- | --- | --- |
+| `r` | reload | run tests (Tests), resume (Apply) |
+| `t` | run assertions / tests | go to Tests (Rules) |
+| `a` | add | apply the plan (Apply) |
+| `ctrl+d` | half-page the API Logs detail | add (paste) |
+| `ctrl+p` | insert a path (forms) | type a path (file browse) |
 
 ### Further reading
 
