@@ -1380,8 +1380,8 @@ func TestArrowKeysSwitchSections(t *testing.T) {
 	}
 	// wraps backward from the first section (Profiles) to the last
 	m, _ = m.Update(key("up"))
-	if got := m.(Model).section; got != secTestResults {
-		t.Fatalf("up arrow wrap: section = %v, want secTestResults", got)
+	if got := m.(Model).section; got != secAPILogs {
+		t.Fatalf("up arrow wrap: section = %v, want secAPILogs", got)
 	}
 }
 

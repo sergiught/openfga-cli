@@ -1937,3 +1937,78 @@ func TestFooterKeepsSpinnerWhenNarrow(t *testing.T) {
 	}
 	assertFrame(t, s, 70, 24)
 }
+
+func groupedNav() []NavItem {
+	g := func(group string, labels ...string) []NavItem {
+		var out []NavItem
+		for _, l := range labels {
+			out = append(out, NavItem{Label: l, Group: group})
+		}
+		return out
+	}
+	var nav []NavItem
+	nav = append(nav, g("Setup", "A1", "A2", "A3")...)
+	nav = append(nav, g("Data", "B1", "B2")...)
+	nav = append(nav, g("Verify", "C1", "C2", "C3")...)
+	nav = append(nav, g("Logs", "D1")...)
+	nav[0].Active = true
+	return nav
+}
+
+func TestSidebarGroupHeaders(t *testing.T) {
+	s := New()
+	s.SetSize(110, 40)
+	s.SetSidebar(groupedNav())
+	sb := strings.Split(ansi.Strip(s.renderSidebar(s.bodyHeight())), "\n")
+	rowOf := func(want string) int {
+		for i, ln := range sb {
+			if strings.Contains(ln, want) {
+				return i
+			}
+		}
+		return -1
+	}
+	prev := -1
+	for _, h := range []string{"SETUP", "DATA", "VERIFY", "LOGS"} {
+		r := rowOf(h)
+		if r <= prev {
+			t.Fatalf("header %s at row %d, want after %d", h, r, prev)
+		}
+		prev = r
+		if got := s.NavHit(3, s.navTop+r); got != -1 {
+			t.Errorf("header %s row hit item %d, want -1", h, got)
+		}
+	}
+	for i, n := range s.nav {
+		r := rowOf(n.Label)
+		if r < 0 {
+			t.Fatalf("item %s not drawn", n.Label)
+		}
+		if got := s.NavHit(3, s.navTop+r); got != i {
+			t.Errorf("NavHit on %s row = %d, want %d", n.Label, got, i)
+		}
+	}
+	if rowOf("SETUP") != 0 {
+		t.Errorf("first header should take the first sidebar row")
+	}
+}
+
+func TestSidebarGroupHeadersDropWhenShort(t *testing.T) {
+	s := New()
+	s.SetSize(110, 40)
+	s.SetSidebar(groupedNav())
+	h := len(s.nav) + 3 // 4 headers would not fit
+	sb := strings.Split(ansi.Strip(s.renderSidebar(h)), "\n")
+	for _, ln := range sb {
+		for _, hd := range []string{"SETUP", "DATA", "VERIFY", "LOGS"} {
+			if strings.Contains(ln, hd) {
+				t.Fatalf("header %s drawn when it does not fit", hd)
+			}
+		}
+	}
+	for i := range s.nav {
+		if got := s.NavHit(3, s.navTop+i); got != i {
+			t.Errorf("NavHit row %d = %d, want %d", i, got, i)
+		}
+	}
+}

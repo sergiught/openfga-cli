@@ -108,7 +108,9 @@ func TestPanelListDimsWhileSidebarFocused(t *testing.T) {
 	selectedRow := func(m Model) string {
 		for _, ln := range strings.Split(m.viewString(), "\n") {
 			if strings.Contains(ansi.Strip(ln), "demo") && strings.Contains(ansi.Strip(ln), "┃") {
-				return ln
+				// The sidebar's own active row can share this screen row; judge
+				// only the panel side, from the selection bar on.
+				return ln[strings.Index(ln, "┃"):]
 			}
 		}
 		t.Fatalf("no selected store row:\n%s", ansi.Strip(m.viewString()))

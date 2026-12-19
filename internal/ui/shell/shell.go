@@ -48,6 +48,10 @@ type NavItem struct {
 	// "[k]" for an item with no Icon to show in its place.
 	Key    string
 	Active bool
+	// Group labels the sidebar group the item belongs to. The expanded
+	// sidebar draws a faint header row wherever a non-empty Group differs from
+	// the previous item's; the collapsed strip ignores it.
+	Group string
 }
 
 // Status describes the segmented bottom bar.
@@ -94,6 +98,9 @@ type Shell struct {
 	// navTop is the screen row (0-indexed, in the full frame) of the first nav
 	// item, recorded during renderSidebar for mouse hit-testing.
 	navTop int
+	// navRowItem maps each sidebar row (from navTop) to its nav index, or -1
+	// for a group header; recorded during renderSidebar.
+	navRowItem []int
 	// statusRow and keySpans are the footer's row and per-key column spans,
 	// recorded during renderStatus for mouse hit-testing.
 	statusRow int
@@ -159,11 +166,30 @@ func (s *Shell) NavHit(x, y int) int {
 	if s.Collapsed() || x < 1 || x >= s.sidebarOccupied()-1 {
 		return -1
 	}
-	idx := y - s.navTop
-	if idx < 0 || idx >= len(s.nav) {
+	row := y - s.navTop
+	if s.navRowItem != nil {
+		if row < 0 || row >= len(s.navRowItem) {
+			return -1
+		}
+		return s.navRowItem[row]
+	}
+	if row < 0 || row >= len(s.nav) {
 		return -1
 	}
-	return idx
+	return row
+}
+
+// groupHeaders reports whether the sidebar draws group headers in height rows:
+// some item names a group and every item plus every header fits.
+func (s *Shell) groupHeaders(height int) bool {
+	headers, prev := 0, ""
+	for _, n := range s.nav {
+		if n.Group != "" && n.Group != prev {
+			headers++
+		}
+		prev = n.Group
+	}
+	return headers > 0 && len(s.nav)+headers <= height
 }
 
 // InSidebar reports whether screen column x falls in the sidebar (vs the panel).
@@ -610,16 +636,29 @@ func (s *Shell) renderSidebar(height int) string {
 	}
 	rows := make([]string, 0, height)
 	marked := s.markedRow()
+	headers := s.groupHeaders(height)
+	s.navRowItem = s.navRowItem[:0]
+	prev := ""
 	for i, n := range s.nav {
+		if headers && n.Group != "" && n.Group != prev {
+			head := ansi.Truncate(strings.ToUpper(n.Group), max(inner-1, 0), "")
+			head = " " + style.Faint.Render(" "+head) + strings.Repeat(" ", max(inner-1-lipgloss.Width(head), 0)) + " "
+			rows = append(rows, head)
+			s.navRowItem = append(s.navRowItem, -1)
+		}
+		prev = n.Group
 		rows = append(rows, " "+s.renderNav(n, i == marked, inner, badgeW)+" ")
+		s.navRowItem = append(s.navRowItem, i)
 	}
 	if len(rows) > height {
 		rows = rows[:height]
+		s.navRowItem = s.navRowItem[:height]
 	}
+	navRows := len(rows)
 	for len(rows) < height {
 		rows = append(rows, strings.Repeat(" ", w))
 	}
-	s.paintLogo(rows, w, inner, len(s.nav))
+	s.paintLogo(rows, w, inner, navRows)
 	return strings.Join(rows, "\n")
 }
 

@@ -54,11 +54,11 @@ const (
 	secChanges
 	secQuery
 	secAssertions
-	secAPILogs
 	secTestResults
+	secAPILogs
 )
 
-var sectionNames = []string{"Profiles", "Stores", "Model", "Tuples", "Changes", "Tuple Queries", "Assertions", "API Logs", "Tests"}
+var sectionNames = []string{"Profiles", "Stores", "Model", "Tuples", "Changes", "Tuple Queries", "Assertions", "Tests", "API Logs"}
 
 // formKind identifies a full-panel form takeover.
 type formKind int

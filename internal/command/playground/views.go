@@ -348,20 +348,24 @@ const narrowBelow = 110
 
 func (m Model) narrow() bool { return m.width < narrowBelow }
 
+// sectionGroups names the sidebar group each section sits under, indexed by
+// section; the shell draws a header where the group changes.
+var sectionGroups = []string{"Setup", "Setup", "Setup", "Data", "Data", "Verify", "Verify", "Verify", "Logs"}
+
 func (m Model) sidebarNav() []shell.NavItem {
 	ic := icons.I()
-	sectionIcons := []string{ic.Profile, ic.Store, ic.Model, ic.Tuple, ic.Change, ic.Query, ic.Assert, ic.APILog, ic.Check}
+	sectionIcons := []string{ic.Profile, ic.Store, ic.Model, ic.Tuple, ic.Change, ic.Query, ic.Assert, ic.Check, ic.APILog}
 	if icons.Current() == icons.ModeOff {
 		// With glyphs off the Tests row would be left with a lone ✓, which
 		// reads as a status rather than a label. Plain words only.
-		sectionIcons[len(sectionIcons)-1] = ""
+		sectionIcons[secTestResults] = ""
 	}
 	items := make([]shell.NavItem, len(sectionNames))
 	for i, name := range sectionNames {
 		if m.narrow() && section(i) == secQuery {
 			name = "Queries"
 		}
-		it := shell.NavItem{Label: name, Icon: sectionIcons[i], Key: itoa(i + 1), Active: section(i) == m.section}
+		it := shell.NavItem{Label: name, Icon: sectionIcons[i], Key: itoa(i + 1), Active: section(i) == m.section, Group: sectionGroups[i]}
 		switch section(i) {
 		case secProfiles:
 			it.Badge = itoa(len(m.cli.Config.Profiles))

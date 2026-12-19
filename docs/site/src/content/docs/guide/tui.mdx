@@ -18,7 +18,7 @@ staging` opens staging without changing the saved default. Profile, store, and
 model switches made inside the TUI are reflected immediately in its footer and
 subsequent actions.
 
-**Sections** (jump with the number keys `1`–`9`, move through the sidebar with `j`/`k`, open the command palette with `ctrl+k`, or **click a section**): Profiles · Stores · Model · Tuples · Changes · Tuple Queries · Assertions · API Logs · Tests. Each section is labeled with its digit (`1` Profiles … `9` Tests) as a reminder of the shortcut. A digit jumps to the section and focuses its panel. The breadcrumb in the top bar is clickable too: click the profile, store or model to jump to that section. The first time you launch, a short hint toast lists the essentials: `1–9` sections, `ctrl+k` commands, `?` help.
+**Sections** (jump with the number keys `1`–`9`, move through the sidebar with `j`/`k`, open the command palette with `ctrl+k`, or **click a section**): Profiles · Stores · Model · Tuples · Changes · Tuple Queries · Assertions · Tests · API Logs. The sidebar groups them under Setup, Data, Verify and Logs headers (dropped on a very short terminal). Each section is labeled with its digit (`1` Profiles … `9` API Logs) as a reminder of the shortcut. A digit jumps to the section and focuses its panel. The breadcrumb in the top bar is clickable too: click the profile, store or model to jump to that section. The first time you launch, a short hint toast lists the essentials: `1–9` sections, `ctrl+k` commands, `?` help.
 
 **Highlights**
 
@@ -76,7 +76,7 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | --- | --- | --- |
 | `↓` / `j` | Sidebar | Move to the next section |
 | `↑` / `k` | Sidebar | Move to the previous section |
-| `1`–`9` | Sidebar and panels (not in a text field or a dialog) | Jump straight to a section and focus its panel; `9` is Tests. While you're typing — a form, the DSL editor, an active `/` filter — a digit is just a digit, and dialogs keep their own keys |
+| `1`–`9` | Sidebar and panels (not in a text field or a dialog) | Jump straight to a section and focus its panel; `8` is Tests and `9` is API Logs. While you're typing — a form, the DSL editor, an active `/` filter — a digit is just a digit, and dialogs keep their own keys |
 | `enter` / `l` / `→` | Sidebar | Enter the focused panel |
 | `esc` / `q` | Panel | Back out one layer, ending at the sidebar (closes the resolution tree first if it's open; in the Model section's benchmark and review views it returns to the graph). In a text field, `q` is just a letter |
 | `ctrl+k` | Global | Open the command palette |
