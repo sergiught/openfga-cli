@@ -8,7 +8,6 @@ import (
 	"os"
 	"strings"
 
-	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
@@ -431,20 +430,14 @@ func (c *Command) applyEnvironment() error {
 
 // detectLightBackground asks the terminal for its background colour. It is a
 // variable so tests can stub it. It never writes the query unless both stdin
-// and stdout are terminals, and any failure resolves to dark. lipgloss tries
-// stdin and then stdout with a 2s timeout each, so the worst case is about 4s,
-// and only when the terminal answers neither OSC 11 nor DA1.
+// and stdout are terminals, and any failure resolves to dark. The query is
+// OSC 11 followed by DA1, read with a 300ms total timeout, so a terminal that
+// answers neither costs at most about 0.3s.
 var detectLightBackground = func() bool {
 	if !term.IsTerminal(os.Stdin.Fd()) || !term.IsTerminal(os.Stdout.Fd()) {
 		return false
 	}
-	bg, err := lipgloss.BackgroundColor(os.Stdin, os.Stdout)
-	if err != nil || bg == nil {
-		return false
-	}
-	r, g, b, _ := bg.RGBA()
-	lum := 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
-	return lum > 0.5
+	return probeTTY()
 }
 
 // lin linearizes a 16-bit sRGB channel to 0..1.
