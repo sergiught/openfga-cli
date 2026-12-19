@@ -8,6 +8,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
@@ -105,7 +106,7 @@ func (m Model) paletteCommands() []paletteCmd {
 	current := m.currentThemeName()
 	for _, name := range theme.Names() {
 		if name == current {
-			cmds = append(cmds, paletteCmd{"Theme: " + name + " " + style.IconCheck + " current", "", func(m Model) (tea.Model, tea.Cmd) {
+			cmds = append(cmds, paletteCmd{"Theme: " + name + currentMark(), "", func(m Model) (tea.Model, tea.Cmd) {
 				return m, nil
 			}})
 			continue
@@ -172,4 +173,13 @@ func (m *Model) restorePaletteTheme() {
 	orig := m.paletteThemeOrig
 	m.paletteThemeOrig = ""
 	m.applyTheme(orig)
+}
+
+// currentMark flags the active theme's row; the check glyph gives way to
+// plain text when glyphs are off.
+func currentMark() string {
+	if icons.Current() == icons.ModeOff {
+		return " (current)"
+	}
+	return " " + style.IconCheck + " current"
 }

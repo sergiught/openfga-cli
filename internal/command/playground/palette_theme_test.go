@@ -178,7 +178,21 @@ func TestPaletteCoverage(t *testing.T) {
 func TestPaletteCurrentThemeMarked(t *testing.T) {
 	m, path := themedModel(t)
 	cur := style.Active.Name
-	title := "Theme: " + cur + " " + style.IconCheck + " current"
+	prev := icons.Current()
+	t.Cleanup(func() { icons.Apply(prev) })
+	for mode, suffix := range map[icons.Mode]string{icons.ModeUnicode: " ✓ current", icons.ModeOff: " (current)"} {
+		icons.Apply(mode)
+		want := "Theme: " + cur + suffix
+		ok := false
+		for _, c := range m.paletteCommands() {
+			ok = ok || c.title == want
+		}
+		if !ok {
+			t.Errorf("mode %v: no %q row", mode, want)
+		}
+	}
+	icons.Apply(icons.ModeOff)
+	title := "Theme: " + cur + " (current)"
 	before := m.cli.Config.Theme
 	m = openPaletteOn(t, m)
 	found := false
@@ -226,5 +240,116 @@ func TestPaletteThemePreviewRestores(t *testing.T) {
 	pickPalette(t, openPaletteOn(t, m), "Theme: dracula")
 	if style.Active.Name != "dracula" || reloadConfig(t, path).Theme != "dracula" {
 		t.Fatalf("choose: active %q saved %q", style.Active.Name, reloadConfig(t, path).Theme)
+	}
+}
+
+// previewThenClose opens the palette on a Theme: dracula preview, applies
+// close, and checks the original theme is back with nothing saved.
+func previewThenClose(t *testing.T, name string, closeFn func(tm tea.Model) tea.Model) {
+	t.Helper()
+	m, path := themedModel(t)
+	orig := style.Active.Name
+	var tm tea.Model = openPaletteOn(t, m)
+	for _, r := range "Theme: dracula" {
+		tm, _ = tm.Update(key(string(r)))
+	}
+	if style.Active.Name != "dracula" {
+		t.Fatalf("%s: preview did not apply", name)
+	}
+	tm = closeFn(tm)
+	if style.Active.Name != orig {
+		t.Fatalf("%s: theme = %q, want %q", name, style.Active.Name, orig)
+	}
+	if got := tm.(Model).paletteThemeOrig; got != "" {
+		t.Fatalf("%s: preview state left over: %q", name, got)
+	}
+	if reloadConfig(t, path).Theme == "dracula" {
+		t.Fatalf("%s: preview was saved", name)
+	}
+}
+
+func TestPaletteThemePreviewRestoresOnOtherCloses(t *testing.T) {
+	previewThenClose(t, "outside click", func(tm tea.Model) tea.Model {
+		nm, _ := tm.Update(tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseLeft})
+		if nm.(Model).paletteOpen {
+			t.Fatal("outside click left the palette open")
+		}
+		return nm
+	})
+	previewThenClose(t, "ctrl+k", func(tm tea.Model) tea.Model {
+		nm, _ := tm.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+		return nm
+	})
+	previewThenClose(t, "non-theme row", func(tm tea.Model) tea.Model {
+		for range "Theme: dracula" {
+			tm, _ = tm.Update(key("backspace"))
+		}
+		for _, r := range "Help" {
+			tm, _ = tm.Update(key(string(r)))
+		}
+		nm, _ := tm.Update(key("enter"))
+		if !nm.(Model).helpOpen {
+			t.Fatal("Help did not run")
+		}
+		return nm
+	})
+	previewThenClose(t, "cursor off theme row", func(tm tea.Model) tea.Model {
+		for range "Theme: dracula" {
+			tm, _ = tm.Update(key("backspace"))
+		}
+		for _, r := range "Help" {
+			tm, _ = tm.Update(key(string(r)))
+		}
+		nm, _ := tm.Update(key("esc"))
+		return nm
+	})
+}
+
+func TestPaletteMovingOffThemeRowRestores(t *testing.T) {
+	m, path := themedModel(t)
+	orig := style.Active.Name
+	var tm tea.Model = openPaletteOn(t, m)
+	for _, r := range "Theme: dracula" {
+		tm, _ = tm.Update(key(string(r)))
+	}
+	if style.Active.Name != "dracula" {
+		t.Fatal("preview did not apply")
+	}
+	for range "Theme: dracula" {
+		tm, _ = tm.Update(key("backspace"))
+	}
+	for _, r := range "Help" {
+		tm, _ = tm.Update(key(string(r)))
+	}
+	if !tm.(Model).paletteOpen || style.Active.Name != orig {
+		t.Fatalf("moving to a non-theme row: open=%v theme=%q want %q", tm.(Model).paletteOpen, style.Active.Name, orig)
+	}
+	if reloadConfig(t, path).Theme == "dracula" {
+		t.Fatal("preview was saved")
+	}
+}
+
+func TestPaletteNewRowsRunTheirKeys(t *testing.T) {
+	cases := []struct {
+		row   string
+		check func(Model) bool
+	}{
+		{"Server filter", func(m Model) bool { return m.formKind == formTupleFilter }},
+		{"Cost view", func(m Model) bool { return m.section == secModel && m.graphView == 1 }},
+		{"Recent queries", func(m Model) bool { return m.section == secQuery && m.historyPicking }},
+		{"Optimize model", func(m Model) bool { return m.section == secModel && m.opt.view == optReview }},
+		{"Benchmark model", func(m Model) bool { return m.section == secModel && m.opt.view == optBench }},
+	}
+	for _, c := range cases {
+		t.Run(c.row, func(t *testing.T) {
+			m, _ := themedModel(t)
+			nm, _ := m.Update(modelLoadedMsg{modelID: "model-1", graph: sampleGraph(), dsl: "model\n  schema 1.1\n\ntype user\n"})
+			m = nm.(Model)
+			m.history = []histEntry{{}}
+			got, _ := pickPalette(t, openPaletteOn(t, m), c.row)
+			if !c.check(got) {
+				t.Fatalf("%s did not do what its key does (section %v)", c.row, got.section)
+			}
+		})
 	}
 }
