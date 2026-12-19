@@ -84,3 +84,22 @@ func TestProbeLightBackgroundSilence(t *testing.T) {
 		t.Fatalf("silence took %v", d)
 	}
 }
+
+func TestProbeLightBackgroundSplitReply(t *testing.T) {
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = pr.Close() }()
+	defer func() { _ = pw.Close() }()
+	go func() {
+		_, _ = pw.WriteString("\x1b]11;rgb:ffff/ff")
+		time.Sleep(30 * time.Millisecond)
+		_, _ = pw.WriteString("ff/ffff\a\x1b[?62")
+		time.Sleep(30 * time.Millisecond)
+		_, _ = pw.WriteString(";c")
+	}()
+	if !probeLightBackground(pr, &bytes.Buffer{}, time.Second) {
+		t.Fatal("split reply must still parse as light")
+	}
+}
