@@ -119,20 +119,24 @@ func TestBreatheRunsOnClockLoop(t *testing.T) {
 	enableMotion(t)
 	m := newBareModel("")
 	m.clock.Jump("entrance", 0) // isolate the ambient loop
+	now := time.Unix(1000, 0)
+	m.clock.SetNow(func() time.Time { return now })
 	cmd := m.Init()
 	if len(frameMsgs(cmd)) != 1 {
 		t.Fatal("breathe is ambient by design: Init must start the clock chain for it")
 	}
 	// Phase is wall-clock driven (not tick-counted): a moment later it has moved.
 	p0 := m.clock.Phase("breathe")
-	time.Sleep(50 * time.Millisecond)
+	now = now.Add(50 * time.Millisecond)
 	if p1 := m.clock.Phase("breathe"); p1 <= p0 || p1 >= 1 {
 		t.Fatalf("breathe phase must advance within [0,1): %v -> %v", p0, p1)
 	}
 }
 
 func TestMotionOffBootsSettled(t *testing.T) {
-	// Motion is off by default (mono theme, reduced motion): no entrance, no drift, no ticks.
+	// Motion off (mono theme, reduced motion): no entrance, no drift, no ticks.
+	prev := motion.Enable(false)
+	t.Cleanup(func() { motion.Enable(prev) })
 	m := newBareModel("")
 	if m.clock.Value("entrance") != 0 {
 		t.Fatalf("entrance = %v, want 0 when motion is off", m.clock.Value("entrance"))
