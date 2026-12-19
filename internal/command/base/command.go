@@ -459,7 +459,7 @@ func lin(v uint32) float64 {
 // resolveAppearance returns whether to use light theme variants. --appearance
 // wins over the config; an unknown flag value is a usage error while an
 // unknown config value means auto. The terminal is only probed for auto, and
-// never when the effective theme is mono.
+// never when needsAppearanceProbe says there is nothing styled to choose for.
 func resolveAppearance(a *cli.CLI) (bool, error) {
 	mode := a.AppearanceName
 	if mode != "" && mode != "auto" && mode != "dark" && mode != "light" {
@@ -475,14 +475,29 @@ func resolveAppearance(a *cli.CLI) (bool, error) {
 	case "dark":
 		return false, nil
 	}
+	if !needsAppearanceProbe(a) {
+		return false, nil
+	}
+	return detectLightBackground(), nil
+}
+
+// needsAppearanceProbe reports whether auto appearance should ask the terminal.
+// Structured output (json, yaml, jsonl), agent mode and the mono theme have no
+// styled colours to choose, so they skip the terminal round trip. TUI commands
+// and styled text output still probe.
+func needsAppearanceProbe(a *cli.CLI) bool {
 	effective := a.ThemeName
 	if effective == "" {
 		effective = a.Config.Theme
 	}
-	if effective == "mono" {
-		return false, nil
+	if effective == "mono" || a.Agent.Enabled || a.JSON || a.YAML {
+		return false
 	}
-	return detectLightBackground(), nil
+	switch a.Output {
+	case "json", "yaml", "jsonl":
+		return false
+	}
+	return true
 }
 
 // warnConfigLoadErr surfaces a deferred config parse/version error (recorded

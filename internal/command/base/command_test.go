@@ -309,6 +309,36 @@ func TestApplyEnvironmentAppearance(t *testing.T) {
 			t.Fatalf("err=%v calls=%d light=%v", err, *calls, style.IsLight())
 		}
 	})
+	t.Run("auto skips the probe for structured output and agent mode", func(t *testing.T) {
+		for name, mut := range map[string]func(*cli.CLI){
+			"-o json":  func(a *cli.CLI) { a.Output = "json" },
+			"-o yaml":  func(a *cli.CLI) { a.Output = "yaml" },
+			"-o jsonl": func(a *cli.CLI) { a.Output = "jsonl" },
+			"--json":   func(a *cli.CLI) { a.JSON = true },
+			"--yaml":   func(a *cli.CLI) { a.YAML = true },
+			"agent":    func(a *cli.CLI) { a.Agent.Enabled = true },
+		} {
+			if needsAppearanceProbe(newProbeCLI(mut)) {
+				t.Errorf("%s: structured output must not probe the terminal", name)
+			}
+			// Set the mode after New: its flag registration resets the defaults.
+			calls := stubDetector(t, true)
+			a := cli.New(log.New(io.Discard), config.New(), "test")
+			c := New(a)
+			mut(a)
+			if err := c.applyEnvironment(); err != nil || *calls != 0 {
+				t.Errorf("%s: err=%v calls=%d, want no probe", name, err, *calls)
+			}
+		}
+		for name, mut := range map[string]func(*cli.CLI){
+			"table": func(a *cli.CLI) { a.Output = "table" },
+			"text":  func(a *cli.CLI) {},
+		} {
+			if !needsAppearanceProbe(newProbeCLI(mut)) {
+				t.Errorf("%s: styled output should still probe", name)
+			}
+		}
+	})
 	t.Run("bogus flag is a usage error", func(t *testing.T) {
 		_, err := run(t, false, func(a *cli.CLI) { a.AppearanceName = "bogus" })
 		if err == nil || clierr.Code(err) != clierr.CodeUsage {
@@ -376,4 +406,10 @@ func TestApplyEnvironmentNeverProbesWhenUncolored(t *testing.T) {
 			}
 		})
 	}
+}
+
+func newProbeCLI(mut func(*cli.CLI)) *cli.CLI {
+	a := cli.New(log.New(io.Discard), config.New(), "test")
+	mut(a)
+	return a
 }
