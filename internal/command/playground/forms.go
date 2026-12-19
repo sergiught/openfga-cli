@@ -1,6 +1,8 @@
 package playground
 
 import (
+	"slices"
+	"sort"
 	"strings"
 
 	"github.com/sergiught/openfga-cli/internal/config"
@@ -45,6 +47,66 @@ func queryLabels(mode string, g fga.Graph) (labels [3]string, placeholders [3]st
 	}
 }
 
+// querySuggestions returns the completion candidates for field idx of a query
+// mode, drawn from the model's types and relations only. vals are the current
+// form values; the relation field narrows to the relations of the type already
+// typed in the mode's object (or type) field. It returns nil for the toggle and
+// context fields and whenever no model is loaded.
+func querySuggestions(mode string, idx int, vals []string, g fga.Graph) []string {
+	if len(g.Types) == 0 || idx < 0 || idx >= queryFieldCount(mode) {
+		return nil
+	}
+	val := func(i int) string {
+		if i < len(vals) {
+			return vals[i]
+		}
+		return ""
+	}
+	// typeIdx is the field holding the type (or type:id) the relation belongs to.
+	typeIdx, bare := 2, false
+	switch mode {
+	case "list-objects":
+		typeIdx, bare = 0, true
+	case "list-users":
+		typeIdx = 0
+	}
+	var out []string
+	switch {
+	case idx == 1 && mode != "list-relations":
+		typ := val(typeIdx)
+		if !bare {
+			typ, _, _ = strings.Cut(typ, ":")
+		}
+		known := false
+		for _, t := range g.Types {
+			if t.Name == typ {
+				known = true
+				for _, r := range t.Relations {
+					out = append(out, r.Name)
+				}
+			}
+		}
+		if !known {
+			for _, t := range g.Types {
+				for _, r := range t.Relations {
+					out = append(out, r.Name)
+				}
+			}
+		}
+	default:
+		bareType := (mode == "list-objects" && idx == 0) || (mode == "list-users" && idx == 2)
+		for _, t := range g.Types {
+			if bareType {
+				out = append(out, t.Name)
+			} else {
+				out = append(out, t.Name+":")
+			}
+		}
+	}
+	sort.Strings(out)
+	return slices.Compact(out)
+}
+
 // buildQueryForm builds the query form. The ABAC context + contextual-tuples
 // fields are hidden behind a toggle so the common query stays three fields;
 // flipping the toggle reveals them (see advanceQueryForm's rebuild).
@@ -78,6 +140,17 @@ func buildQueryForm(mode string, w int, showContext bool, g fga.Graph) *field.Fo
 	f := field.NewForm(fields...)
 	f.SetWidth(w)
 	return f
+}
+
+// refreshQuerySuggestions sets the model-based suggestions on the focused query
+// field. The relation's candidates depend on the object just typed, so it runs
+// after every key and whenever the form is rebuilt.
+func (m *Model) refreshQuerySuggestions() {
+	if m.qform == nil {
+		return
+	}
+	i := m.qform.FocusedIndex()
+	m.qform.SetSuggestions(i, querySuggestions(queryModes[m.qmode], i, m.qform.Values(), m.graph))
 }
 
 // buildCreateStoreForm builds the create-store form. Read with Values()[0].

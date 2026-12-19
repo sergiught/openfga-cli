@@ -42,8 +42,9 @@ type Field struct {
 	sel      int      // kindSelect index
 	validate func(string) error
 	err      string
-	seed     string // what the last SetValues or Reset gave it
-	set      string // value() right after that
+	suggest  []string // kindText candidates; nil means suggestions are off
+	seed     string   // what the last SetValues or Reset gave it
+	set      string   // value() right after that
 }
 
 // New returns a text field with the given label and placeholder.
@@ -58,6 +59,7 @@ func New(label, placeholder string) *Field {
 	ph := placeholderStyle()
 	st.Focused.Text, st.Focused.Placeholder = text, ph
 	st.Blurred.Text, st.Blurred.Placeholder = text, ph
+	st.Focused.Suggestion, st.Blurred.Suggestion = ph.Italic(false), ph.Italic(false)
 	st.Cursor.Color = style.Primary
 	in.SetStyles(st)
 	return &Field{kind: kindText, label: label, in: in}
@@ -199,9 +201,67 @@ func (f *Field) update(msg tea.Msg) tea.Cmd {
 		f.area, cmd = f.area.Update(msg)
 		return cmd
 	}
+	if f.suggest != nil {
+		// right accepts the shown suggestion only at the end of the text;
+		// mid-text it keeps moving the cursor.
+		f.in.KeyMap.AcceptSuggestion.SetEnabled(f.in.Position() >= len([]rune(f.in.Value())))
+	}
 	var cmd tea.Cmd
 	f.in, cmd = f.in.Update(msg)
 	return cmd
+}
+
+// matchesLine is the faint line of candidates matching the field's value, cut
+// to width with an ellipsis; the ghost candidate is bold. It is empty unless
+// the field is a focused, suggestion-enabled text field with something to show.
+func (f *Field) matchesLine(width int) string {
+	if f.kind != kindText || len(f.suggest) == 0 || !f.in.Focused() || width < 2 {
+		return ""
+	}
+	val := f.in.Value()
+	var matches []string
+	for _, s := range f.suggest {
+		if strings.HasPrefix(strings.ToLower(s), strings.ToLower(val)) {
+			matches = append(matches, s)
+		}
+	}
+	if len(matches) == 0 || (len(matches) == 1 && matches[0] == val) {
+		return ""
+	}
+	cur := -1
+	if val != "" {
+		cur = f.in.CurrentSuggestionIndex()
+	}
+	faint := lipgloss.NewStyle().Foreground(style.Faintc)
+	if style.Active.Name == "mono" {
+		faint = faint.Faint(true)
+	}
+	var b strings.Builder
+	used := 0
+	for i, s := range matches {
+		w := lipgloss.Width(s)
+		sep := 0
+		if i > 0 {
+			sep = 2
+		}
+		if used+sep+w > width {
+			if used+1 > width {
+				break
+			}
+			b.WriteString(faint.Render("…"))
+			return b.String()
+		}
+		if sep > 0 {
+			b.WriteString(faint.Render("  "))
+		}
+		if i == cur {
+			b.WriteString(faint.Bold(true).Render(s))
+		} else {
+			b.WriteString(faint.Render(s))
+		}
+		used += sep + w
+	}
+	return b.String()
 }
 
 // leaves reports whether moving the caret by d lines (±1) leaves the field:
@@ -510,6 +570,33 @@ func (f *Form) FocusIndex(i int) tea.Cmd {
 	return f.fields[i].focus()
 }
 
+// SetSuggestions opts text field i into completion from s: faint ghost text
+// after the cursor and a matches line under the field while it is focused.
+// right at the end of the text accepts the ghost; ctrl+n and ctrl+p cycle the
+// matches. tab, shift+tab, up and down keep moving through the form. It does
+// nothing for other field kinds or an out-of-range i, and a nil or empty s
+// turns suggestions off again.
+func (f *Form) SetSuggestions(i int, s []string) {
+	if i < 0 || i >= len(f.fields) || f.fields[i].kind != kindText {
+		return
+	}
+	fl := f.fields[i]
+	if len(s) == 0 {
+		fl.suggest = nil
+		fl.in.ShowSuggestions = false
+		fl.in.SetSuggestions(nil)
+		return
+	}
+	if fl.suggest == nil {
+		fl.in.ShowSuggestions = true
+		fl.in.KeyMap.AcceptSuggestion = binding.NewBinding(binding.WithKeys("right"))
+		fl.in.KeyMap.NextSuggestion = binding.NewBinding(binding.WithKeys("ctrl+n"))
+		fl.in.KeyMap.PrevSuggestion = binding.NewBinding(binding.WithKeys("ctrl+p"))
+	}
+	fl.suggest = append([]string(nil), s...)
+	fl.in.SetSuggestions(fl.suggest)
+}
+
 // FocusedIndex returns the index of the currently focused field. Used to
 // capture focus before a form rebuild so it can be restored via FocusIndex.
 func (f *Form) FocusedIndex() int { return f.focus }
@@ -711,6 +798,7 @@ func (f *Form) View() string {
 	blocks := make([][]string, len(f.fields))
 	starts := make([]int, len(f.fields))
 	var lines []string
+	prev := -1
 	for i, fl := range f.fields {
 		if !f.Visible(i) {
 			starts[i] = len(lines)
@@ -734,10 +822,16 @@ func (f *Form) View() string {
 		blocks[i] = block
 		starts[i] = len(lines)
 		if len(lines) > 0 {
-			lines = append(lines, "")
+			// The spacer under the focused field carries its matches line.
+			spacer := ""
+			if prev == f.focus && !f.completed {
+				spacer = f.fields[prev].matchesLine(f.width - 3)
+			}
+			lines = append(lines, spacer)
 			starts[i]++
 		}
 		lines = append(lines, block...)
+		prev = i
 	}
 	if f.height > 0 && len(lines) > f.height && blocks[f.focus] != nil {
 		focusBlock := blocks[f.focus]

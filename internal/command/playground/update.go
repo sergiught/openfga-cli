@@ -1211,7 +1211,12 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.handleTakeoverForm(msg)
 	}
 	if m.section == secQuery && m.editing {
-		return m.handleQueryForm(msg)
+		nm, cmd := m.handleQueryForm(msg)
+		if mm, ok := nm.(Model); ok {
+			mm.refreshQuerySuggestions()
+			return mm, cmd
+		}
+		return nm, cmd
 	}
 	// The model-switcher overlay captures its own keys (including Esc, which
 	// closes the overlay rather than the panel) so it must be handled before

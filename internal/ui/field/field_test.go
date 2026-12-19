@@ -461,3 +461,69 @@ func TestFormBlurHidesCursorUntilRefocused(t *testing.T) {
 		t.Fatal("FocusIndex should restore the caret")
 	}
 }
+
+func TestFieldSuggestionAcceptRight(t *testing.T) {
+	right := tea.KeyPressMsg{Code: tea.KeyRight}
+	mk := func() (*Form, *Field) {
+		fl := New("A", "")
+		f := NewForm(fl, New("B", ""))
+		f.SetWidth(40)
+		f.Init()
+		f.SetSuggestions(0, []string{"team:", "tenant:", "user:"})
+		f.Insert(0, "te")
+		return f, fl
+	}
+	f, _ := mk()
+	f.Update(right)
+	if got := f.Values()[0]; got != "team:" {
+		t.Fatalf("right at end: value %q, want team:", got)
+	}
+
+	f, _ = mk()
+	f.SetCursor(0, 1)
+	f.Update(right)
+	if got := f.Values()[0]; got != "te" {
+		t.Fatalf("right mid-text must not accept: %q", got)
+	}
+	if got := f.Cursor(0); got != 2 {
+		t.Fatalf("right mid-text must move the cursor: %d", got)
+	}
+
+	f, _ = mk()
+	f.Update(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
+	f.Update(right)
+	if got := f.Values()[0]; got != "tenant:" {
+		t.Fatalf("ctrl+n then right: %q, want tenant:", got)
+	}
+}
+
+func TestFieldSuggestionKeysNotSwallowed(t *testing.T) {
+	f := NewForm(New("A", ""), New("B", ""))
+	f.SetWidth(40)
+	f.Init()
+	f.SetSuggestions(0, []string{"team:", "user:"})
+	f.Insert(0, "t")
+	f.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	if f.FocusedIndex() != 1 {
+		t.Fatalf("down must move focus, at %d", f.FocusedIndex())
+	}
+	f.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	if f.FocusedIndex() != 0 {
+		t.Fatalf("up must move focus, at %d", f.FocusedIndex())
+	}
+	if got := f.Values()[0]; got != "t" {
+		t.Fatalf("value changed to %q", got)
+	}
+}
+
+func TestFieldWithoutSuggestionsUnchanged(t *testing.T) {
+	f := NewForm(New("A", ""), New("B", ""))
+	f.SetWidth(40)
+	f.Init()
+	f.SetSuggestions(5, []string{"x"}) // out of range: no-op
+	f.Insert(0, "te")
+	f.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	if got := f.Values()[0]; got != "te" {
+		t.Fatalf("value %q", got)
+	}
+}

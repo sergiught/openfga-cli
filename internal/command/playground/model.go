@@ -1430,6 +1430,7 @@ func (m *Model) rebuildQueryForm() {
 	m.qform = buildQueryForm(queryModes[m.qmode], w, m.qShowContext, m.graph)
 	m.qform.SetHeight(h - 2)
 	m.qform.Init()
+	m.refreshQuerySuggestions()
 	if !m.editing {
 		m.qform.Blur()
 	}
@@ -1450,6 +1451,7 @@ func (m *Model) rebuildQueryFormKeeping() {
 	m.qform.SetValues(vals)
 	m.qform.SetCarets(carets)
 	m.qform.FocusIndex(focus)
+	m.refreshQuerySuggestions()
 	if !m.editing {
 		m.qform.Blur()
 	}
