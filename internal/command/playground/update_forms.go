@@ -346,7 +346,7 @@ func preserveProfileSecrets(next *config.Auth, previous config.Auth) {
 func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
-		// First esc drops to the (non-editing) panel layer, where r / h /
+		// First esc drops to the (non-editing) panel layer, where history /
 		// resolution live; a second esc returns to the tab selection.
 		m.editing = false
 		m.qform.Blur()
@@ -448,7 +448,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Stay in editing with a focused form, re-filled with the values just
 		// run, so the core tweak-one-field-and-rerun loop doesn't force the user
 		// to retype user/relation/object each time (esc drops to the panel for
-		// r / history / resolution).
+		// history / resolution).
 		carets := m.qform.Carets()
 		m.rebuildQueryForm()
 		m.qform.SetValues(vals)

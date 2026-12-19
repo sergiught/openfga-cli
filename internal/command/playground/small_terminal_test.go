@@ -24,7 +24,7 @@ func TestPaletteSmallShowsFourRows(t *testing.T) {
 	m.paletteQuery = ""
 	m.populatePalette()
 	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(view, "↑↓ · ⏎ · esc") {
+	if !strings.Contains(view, "↑↓ · ↵ run · esc") {
 		t.Fatalf("small palette hint missing:\n%s", view)
 	}
 	if strings.Contains(view, "Command palette") {

@@ -42,11 +42,11 @@ func inSection(m Model, sec section, key string) (tea.Model, tea.Cmd) {
 func (m Model) paletteCommands() []paletteCmd {
 	var cmds []paletteCmd
 	act := func(title, hint string, sec section, key string) {
-		cmds = append(cmds, paletteCmd{title, hint, func(m Model) (tea.Model, tea.Cmd) { return inSection(m, sec, key) }})
+		cmds = append(cmds, paletteCmd{title, m.sectionHint(hint, sec), func(m Model) (tea.Model, tea.Cmd) { return inSection(m, sec, key) }})
 	}
 	if m.storeID != "" {
 		act("Add tuple", "a · Tuples", secTuples, "a")
-		cmds = append(cmds, paletteCmd{"Run a check", "Tuple Queries", func(m Model) (tea.Model, tea.Cmd) {
+		cmds = append(cmds, paletteCmd{"Run a check", m.sectionHint("", secQuery), func(m Model) (tea.Model, tea.Cmd) {
 			nm, cmd := inSection(m, secQuery, "")
 			mm, ok := nm.(Model)
 			if !ok {
@@ -70,7 +70,7 @@ func (m Model) paletteCommands() []paletteCmd {
 	act("Add profile", "a · Profiles", secProfiles, "a")
 	act("Create store", "a · Stores", secStores, "a")
 	for _, name := range m.cli.Config.ProfileNames() {
-		cmds = append(cmds, paletteCmd{"Switch profile: " + name, "enter · Profiles", func(m Model) (tea.Model, tea.Cmd) {
+		cmds = append(cmds, paletteCmd{"Switch profile: " + name, m.sectionHint("enter", secProfiles), func(m Model) (tea.Model, tea.Cmd) {
 			cmd := m.switchProfile(name)
 			nm, navCmd := inSection(m, secProfiles, "")
 			return nm, tea.Batch(cmd, navCmd)
@@ -128,13 +128,31 @@ func (m Model) paletteCommands() []paletteCmd {
 		}})
 	}
 	for _, s := range m.stores {
-		cmds = append(cmds, paletteCmd{"Switch store: " + s.Name, "enter · Stores", func(m Model) (tea.Model, tea.Cmd) {
+		cmds = append(cmds, paletteCmd{"Switch store: " + s.Name, m.sectionHint("enter", secStores), func(m Model) (tea.Model, tea.Cmd) {
 			cmd := m.selectStore(s)
 			nm, navCmd := inSection(m, secModel, "")
 			return nm, tea.Batch(cmd, navCmd)
 		}})
 	}
 	return cmds
+}
+
+// sectionHint is the right-hand label of a palette row that acts in sec: the
+// key alone when that section is already open, otherwise the key and where the
+// row will take you, since selecting it switches section first.
+func (m Model) sectionHint(hint string, sec section) string {
+	key, _, _ := strings.Cut(hint, " · ")
+	if sec == m.section {
+		if key == "" {
+			return sectionNames[sec]
+		}
+		return key + " · " + sectionNames[sec]
+	}
+	goes := "(goes to " + sectionNames[sec] + ")"
+	if key == "" {
+		return goes
+	}
+	return key + " " + goes
 }
 
 // currentThemeName is the theme the palette marks "current": the one active

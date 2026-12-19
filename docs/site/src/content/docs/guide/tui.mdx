@@ -85,6 +85,7 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `ctrl+g` | Global | Cycle glyph styles: nerdfont / unicode / off (always active, even inside overlays and forms) |
 | `?` | Global | Toggle the keybinding help overlay |
 | `?` / `esc` / `q` / `enter` | Help overlay | Close the overlay |
+| `↑` `↓` / `k` `j`, `pgup` `pgdn` / `b` `f`, `g` `G` | Help overlay | Scroll the overlay |
 | `q` | Sidebar | Quit |
 | `ctrl+c` | Global | Quit immediately (always active, even inside overlays and forms) |
 | `↑` `↓` | Profiles | Move selection |
@@ -202,7 +203,7 @@ and ids it names belong to the store it was written for.
 
 ## Command palette
 
-`ctrl+k` opens the palette. Type to filter, `enter` runs the highlighted command. It covers:
+`ctrl+k` opens the palette. Type to filter, `enter` runs the highlighted command, `esc` or `ctrl+k` closes it. A command for another section switches to it first (the row says `(goes to <section>)`). It covers:
 
 - **Navigation**: `Go to <section>`, `Switch store: <name>`, `Switch profile: <name>`, `Switch model`.
 - **Section actions**: `Add profile`, `Create store`, `Add tuple`, `Server filter`, `Run a check`, `Recent queries`, `Edit model DSL`, `Cost view`, `Optimize model`, `Benchmark model`, `Add assertion`, `Run all assertions`, `Run tests`, `New test file`, `Reload` (for the current section) and `Clear API logs`.

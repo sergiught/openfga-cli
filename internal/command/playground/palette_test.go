@@ -67,7 +67,7 @@ func TestPaletteShowsKeyHintRightAligned(t *testing.T) {
 	m := openPalette(t)
 	for _, ln := range strings.Split(stripANSIView(m.viewString()), "\n") {
 		if strings.Contains(ln, "Add tuple") {
-			if !strings.Contains(ln, "a · Tuples") || strings.Index(ln, "a · Tuples") < strings.Index(ln, "Add tuple")+12 {
+			if !strings.Contains(ln, "(goes to Tuples)") || strings.Index(ln, "(goes to Tuples)") < strings.Index(ln, "Add tuple")+12 {
 				t.Fatalf("hint not right-aligned: %q", ln)
 			}
 			return

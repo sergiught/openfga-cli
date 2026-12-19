@@ -142,7 +142,7 @@ func (m Model) helpBody() string {
 		{"↵ / l", "open the section"},
 		{"esc / q", "back to sections"},
 		{"q", "quit (from sections)"},
-		{"ctrl+k", "command palette"},
+		{"ctrl+k", "command palette (ctrl+k or esc closes it)"},
 		{"ctrl+l", "redraw the screen"},
 		{"ctrl+g", "cycle glyphs (nerdfont / unicode / off)"},
 		{"?", "toggle this help"},
@@ -166,7 +166,7 @@ func (m Model) helpBody() string {
 	case secChanges:
 		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"r", "reload"}, {"v", "compact view"}}
 	case secQuery:
-		section = [][2]string{{"i / ↵", "edit query"}, {"ctrl+s", "run the query without editing"}, {"tab / shift+tab", "next / previous mode (also while editing); tab accepts a shown completion first"}, {"[ ]  m", "previous / next mode (not while editing)"}, {"↑ ↓", "move between fields while editing"}, {"→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"}, {"ctrl+w", "why, while editing"}, {"w", "why: show the check resolution"}, {"H", "recent queries"}}
+		section = [][2]string{{"i / ↵", "edit query"}, {"ctrl+s", "run the query (while editing too)"}, {"esc", "stop editing (again: back to sections)"}, {"tab / shift+tab", "next / previous mode (also while editing); tab accepts a shown completion first"}, {"[ ]  m", "previous / next mode (not while editing)"}, {"↑ ↓", "move between fields while editing"}, {"→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"}, {"ctrl+w", "why, while editing"}, {"w", "why: show the check resolution"}, {"H", "recent queries"}, {"p", "resolution tree: ACL path only"}, {"↑↓←→ pgup/pgdn", "resolution tree: scroll"}}
 	case secAssertions:
 		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "run in place"}, {"w", "why: show the resolution; esc returns"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"t", "run all"}, {"v", "compact view"}}
 	case secAPILogs:
@@ -226,7 +226,7 @@ func (m Model) helpBody() string {
 	return style.Faint.Render("1–9 sections · ctrl+k commands · esc back · ? close") +
 		"\n\n" + style.Faint.Render(strings.ToUpper(sectionNames[m.section])) + "\n" + render(section) + optGroup +
 		"\n\n" + style.Faint.Render("GLOBAL") + "\n" + globalRows +
-		"\n\n" + style.Faint.Render("? or esc to close")
+		"\n\n" + style.Faint.Render("↑↓ pgup/pgdn scroll · ? esc q close")
 }
 
 // mainTitle is the panel header: the section name, with a "▸ sub-mode"
@@ -308,11 +308,14 @@ func (m Model) dialogContent() (string, string) {
 		return "Confirm", body
 	case m.paletteOpen:
 		prompt := lipgloss.NewStyle().Foreground(style.Primary).Render("› ") + safeText(m.paletteQuery) + style.Faint.Render("▏")
+		if m.paletteQuery == "" {
+			prompt += style.Faint.Render("type to search commands")
+		}
 		if m.paletteCompact() {
 			// No title or spacer rows: the list gets the room.
-			return "", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render("↑↓ · ⏎ · esc")
+			return "", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render("↑↓ · ↵ run · esc")
 		}
-		return "Command palette", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render("↑↓ choose · enter go · esc close")
+		return "Command palette", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render("↑↓ choose · ↵ run · esc/ctrl+k close")
 	case m.wb.newPromptOpen:
 		return "New test file", style.Faint.Render("in "+safeText(m.wb.newPromptDir)+"/") +
 			"\n" + style.Value.Render("> "+safeText(m.wb.newPromptInput)) +
@@ -353,10 +356,10 @@ func (m Model) dialogContent() (string, string) {
 		if m.loading && len(m.models) == 0 {
 			inner = m.spinner.View() + " loading models…"
 		}
-		return "Switch model", inner + "\n" + style.Faint.Render("↑↓ choose · enter load · esc cancel")
+		return "Switch model", inner + "\n" + style.Faint.Render("↑↓ choose · / filter · enter load · q/esc cancel")
 	case m.section == secQuery && m.historyPicking:
 		return "Recent queries", m.historyList.View() + "\n" +
-			style.Faint.Render("↑↓ choose · enter rerun · esc cancel")
+			style.Faint.Render("↑↓ choose · / filter · enter rerun · q/esc cancel")
 	}
 	return "", ""
 }

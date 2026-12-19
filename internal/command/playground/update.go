@@ -1420,7 +1420,10 @@ func (m Model) handleModelPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, loadModelByIDCmd(m.reqCtx, m.client, m.storeID, id, m.modelGen)
 		}
 		return m, nil
-	case "esc":
+	case "esc", "q":
+		if msg.String() == "q" && m.modelsList.SettingFilter() {
+			break // typed into the filter
+		}
 		m.modelPicking = false
 		return m, nil
 	}
@@ -1440,7 +1443,10 @@ func (m Model) handleHistoryPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m.rerunHistory(m.historyShown[it.Index])
 		}
 		return m, nil
-	case "esc":
+	case "esc", "q":
+		if msg.String() == "q" && m.historyList.SettingFilter() {
+			break // typed into the filter
+		}
 		m.historyPicking = false
 		return m, nil
 	}

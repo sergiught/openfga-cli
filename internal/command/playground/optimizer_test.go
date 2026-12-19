@@ -842,6 +842,7 @@ func TestOptimizer_WriteSuccessKeepsEditor(t *testing.T) {
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	m, _ = m.Update(key("y"))
 	m = closeDialogDuringWrite(m)
+	m, _ = m.Update(key("esc")) // the review covers the graph and swallows e
 	m, _ = m.Update(key("e"))
 	if !m.(Model).editorOpen {
 		t.Fatal("editor did not open")

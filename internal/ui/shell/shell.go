@@ -466,10 +466,6 @@ func (s *Shell) View() string {
 	// its offset.
 	var layers []*lipgloss.Layer
 	if s.dialogTitle != "" || s.dialogBody != "" {
-		// Dim the base frame into a scrim behind the dialog.
-		dim := lipgloss.NewStyle().Foreground(style.Blend(style.Fg, style.Faintc, s.dialogP)).Render(ansi.Strip(base))
-		layers = append(layers, lipgloss.NewLayer(dim).X(0).Y(0).Z(0))
-
 		dlg := s.renderDialog()
 		dw, dh := lipgloss.Width(dlg), lipgloss.Height(dlg)
 		dx, dy := s.OverlayOrigin(dw, dh)
@@ -478,6 +474,15 @@ func (s *Shell) View() string {
 				dy-- // rises into place, never above the top
 			}
 		}
+		// Dim the base frame into a scrim behind the dialog. The rows the box
+		// spans are blanked: a sliver of the sidebar or pane peeking out
+		// either side of it reads as a rendering fault, not as depth.
+		lines := strings.Split(ansi.Strip(base), "\n")
+		for y := max(dy, 0); y < min(dy+dh, len(lines)); y++ {
+			lines[y] = strings.Repeat(" ", s.width)
+		}
+		dim := lipgloss.NewStyle().Foreground(style.Blend(style.Fg, style.Faintc, s.dialogP)).Render(strings.Join(lines, "\n"))
+		layers = append(layers, lipgloss.NewLayer(dim).X(0).Y(0).Z(0))
 		layers = append(layers, lipgloss.NewLayer(dlg).X(dx).Y(dy).Z(2))
 	} else if s.entranceFrac > 0 && s.sidebarOccupied() > 0 {
 		// Entrance: sidebar slides in from the left as its own layer; the

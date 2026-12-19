@@ -1,0 +1,153 @@
+package playground
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// beside returns, for every screen row the open overlay spans, the text left
+// and right of the box.
+func beside(t *testing.T, m Model) []string {
+	t.Helper()
+	view := ansi.Strip(m.viewString())
+	rows := strings.Split(view, "\n")
+	var out []string
+	for y, row := range rows {
+		x0, x1 := -1, -1
+		for x := 0; x < m.width; x++ {
+			if m.sh.InDialog(x, y) {
+				if x0 < 0 {
+					x0 = x
+				}
+				x1 = x + 1
+			}
+		}
+		if x0 < 0 {
+			continue
+		}
+		out = append(out, ansi.Cut(row, 0, x0), ansi.Cut(row, x1, lipgloss.Width(row)))
+	}
+	if len(out) == 0 {
+		t.Fatal("no overlay rows found")
+	}
+	return out
+}
+
+func TestOverlayLeavesNoBackgroundBesideTheBox(t *testing.T) {
+	for _, sz := range [][2]int{{150, 45}, {80, 24}, {200, 50}} {
+		for _, name := range []string{"help", "palette"} {
+			m := helpModel(sz[0], sz[1], secAPILogs)
+			if name == "help" {
+				m.helpOpen = true
+			} else {
+				nm, _ := m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+				m = nm.(Model)
+			}
+			for _, side := range beside(t, m) {
+				if strings.TrimSpace(side) != "" {
+					t.Errorf("%s at %dx%d shows %q beside the box", name, sz[0], sz[1], side)
+				}
+			}
+		}
+	}
+}
+
+func TestHelpShowsItsScrollKeys(t *testing.T) {
+	m := helpModel(110, 32, secTuples)
+	m.helpOpen = true
+	if b := ansi.Strip(m.helpBody()); !strings.Contains(b, "scroll · ? esc q close") {
+		t.Fatalf("help overlay names no scroll keys:\n%s", b)
+	}
+}
+
+func TestQueryHelpListsRunStopAndTreeKeys(t *testing.T) {
+	help := ansi.Strip(helpModel(110, 32, secQuery).helpBody())
+	for _, w := range []string{"ctrl+s", "esc", "stop editing", "tree"} {
+		if !strings.Contains(help, w) {
+			t.Errorf("Tuple Queries help lacks %q", w)
+		}
+	}
+	if !strings.Contains(help, "p ") {
+		t.Errorf("Tuple Queries help lacks the p key")
+	}
+}
+
+func TestPickersSayFilterAndQCloses(t *testing.T) {
+	m := helpModel(110, 32, secModel)
+	m.modelPicking = true
+	if v := ansi.Strip(m.viewString()); !strings.Contains(v, "/ filter") {
+		t.Errorf("model picker hint lacks / filter:\n%s", v)
+	}
+	nm, _ := m.Update(key("q"))
+	if nm.(Model).modelPicking {
+		t.Error("q should close the model picker")
+	}
+	h := helpModel(110, 32, secQuery)
+	h.historyPicking = true
+	if v := ansi.Strip(h.viewString()); !strings.Contains(v, "/ filter") {
+		t.Errorf("history picker hint lacks / filter:\n%s", v)
+	}
+	nm, _ = h.Update(key("q"))
+	if nm.(Model).historyPicking {
+		t.Error("q should close the history picker")
+	}
+}
+
+func TestOptimizerViewSwallowsModelKeys(t *testing.T) {
+	for _, view := range []optView{optBench, optReview} {
+		for _, k := range []string{"e", "m", "r", "left", "right", "h", "l"} {
+			m := helpModel(110, 32, secModel)
+			m.opt.view = view
+			nm, cmd := m.Update(key(k))
+			mm := nm.(Model)
+			if mm.editorOpen || mm.modelPicking || cmd != nil {
+				t.Errorf("view %v key %q reached the Model section (editor=%v picker=%v cmd=%v)", view, k, mm.editorOpen, mm.modelPicking, cmd != nil)
+			}
+		}
+	}
+}
+
+func TestPaletteSaysSearchAndCloseKeys(t *testing.T) {
+	m := helpModel(110, 32, secAPILogs)
+	nm, _ := m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	v := ansi.Strip(nm.(Model).viewString())
+	for _, w := range []string{"type to search commands", "↵ run", "esc/ctrl+k close", "(goes to Tuples)"} {
+		if !strings.Contains(v, w) {
+			t.Errorf("palette lacks %q:\n%s", w, v)
+		}
+	}
+	if strings.Contains(v, "enter go") {
+		t.Error("palette still says enter go")
+	}
+	if !strings.Contains(ansi.Strip(helpModel(110, 32, secTuples).helpBody()), "ctrl+k or esc closes it") {
+		t.Error("help does not say ctrl+k closes the palette")
+	}
+}
+
+func TestPaletteEntryForAnotherSectionSwitchesFirst(t *testing.T) {
+	m := helpModel(110, 32, secAPILogs)
+	var cur tea.Model = m
+	cur, _ = cur.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	for _, r := range "add tuple" {
+		cur, _ = cur.Update(key(string(r)))
+	}
+	cur, _ = cur.Update(key("enter"))
+	if got := cur.(Model).section; got != secTuples {
+		t.Fatalf("section = %v, want Tuples", got)
+	}
+}
+
+func TestQInPickerFilterIsTyped(t *testing.T) {
+	m := helpModel(110, 32, secModel)
+	m.modelPicking = true
+	var cur tea.Model = m
+	cur, _ = cur.Update(key("/"))
+	cur, _ = cur.Update(key("q"))
+	if !cur.(Model).modelPicking {
+		t.Error("q while typing a filter must not close the picker")
+	}
+}

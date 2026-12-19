@@ -172,6 +172,14 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 		if cmd, ok := m.handleOptKey(key); ok {
 			return m, cmd
 		}
+		if m.opt.view != optNone {
+			// The bench and review views cover the graph: the keys that would
+			// reload, edit, switch or pan it must not act on what is hidden.
+			switch key {
+			case "e", "m", "r", "left", "right", "h", "l":
+				return m, nil
+			}
+		}
 		switch key {
 		case "B":
 			cmd := m.openBench()
