@@ -6,6 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 func queryModeModel(t *testing.T) Model {
@@ -81,6 +83,9 @@ func TestQueryTabSwitchesModeWhileEditing(t *testing.T) {
 		}
 	}
 	step("tab")
+	if m.qform.FocusedIndex() != 0 {
+		t.Fatalf("focus = %d, want 0", m.qform.FocusedIndex())
+	}
 	if queryModes[m.qmode] != "list-objects" {
 		t.Fatalf("mode = %s, want list-objects", queryModes[m.qmode])
 	}
@@ -105,6 +110,14 @@ func TestQueryTabSwitchesModeOutsideEditing(t *testing.T) {
 	got := nm.(Model)
 	if got.editing {
 		t.Fatal("tab must not start editing")
+	}
+	// Same through the full Update path with panel focus.
+	p := queryModeModel(t)
+	p.focus = shell.FocusPanel
+	p.editing = false
+	nm, _ = p.Update(key("tab"))
+	if g := nm.(Model); g.editing || queryModes[g.qmode] != "list-objects" {
+		t.Fatalf("Update tab: editing=%v mode=%s", g.editing, queryModes[g.qmode])
 	}
 	if queryModes[got.qmode] != "list-objects" {
 		t.Fatalf("mode = %s, want list-objects", queryModes[got.qmode])
@@ -135,5 +148,47 @@ func TestQueryCtrlWShowsWhyWhileEditing(t *testing.T) {
 	nm, _ := m.handleQueryForm(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 	if !nm.(Model).editing {
 		t.Fatal("ctrl+r must no longer open the resolution flow")
+	}
+}
+
+// Switching mode across the n=3 / n=2 boundary keeps the toggle and the
+// context fields focused, not whatever lands on the same raw index.
+func TestQueryModeSwitchKeepsFocusedControl(t *testing.T) {
+	m := queryModeModel(t)
+	nm, _ := m.Update(key("enter"))
+	m = nm.(Model)
+	m.setQueryMode(3) // list-relations: toggle at 2
+	m.qform.FocusIndex(2)
+	press := func(k string) {
+		nm, _ := m.Update(key(k))
+		m = nm.(Model)
+	}
+	press("shift+tab") // list-users: toggle at 3
+	press("shift+tab") // list-objects
+	press("shift+tab") // check
+	if got := m.qform.FocusedLabel(); got == "Object" || m.qform.FocusedIndex() != 3 {
+		t.Fatalf("toggle lost: index %d label %q", m.qform.FocusedIndex(), got)
+	}
+	press("tab") // list-objects
+	press("tab") // list-users
+	press("tab") // list-relations
+	if m.qform.FocusedIndex() != 2 {
+		t.Fatalf("toggle in list-relations = %d, want 2", m.qform.FocusedIndex())
+	}
+
+	// With context on, Context JSON stays focused.
+	press(" ") // flip the toggle on (rebuilds, stays on the toggle)
+	if !m.qShowContext || m.qform.FocusedIndex() != 2 {
+		t.Fatalf("context on=%v focus=%d, want on and toggle", m.qShowContext, m.qform.FocusedIndex())
+	}
+	press("down") // Context JSON (index 3 in list-relations)
+	label := m.qform.FocusedLabel()
+	press("shift+tab") // list-users: JSON at 4
+	if m.qform.FocusedLabel() != label || m.qform.FocusedIndex() != 4 {
+		t.Fatalf("context JSON lost: index %d label %q, want %q", m.qform.FocusedIndex(), m.qform.FocusedLabel(), label)
+	}
+	press("tab")
+	if m.qform.FocusedLabel() != label || m.qform.FocusedIndex() != 3 {
+		t.Fatalf("context JSON lost back: index %d label %q", m.qform.FocusedIndex(), m.qform.FocusedLabel())
 	}
 }

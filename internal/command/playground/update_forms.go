@@ -349,11 +349,17 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// tab / shift+tab switch the mode, carrying values; ↑/↓ move fields.
 		// The form stays focused on the same (clamped) field index.
 		idx := m.qform.FocusedIndex()
+		oldN := queryFieldCount(queryModes[m.qmode])
 		dir := 1
 		if msg.String() == "shift+tab" {
 			dir = -1
 		}
 		m.cycleQueryMode(dir)
+		// The toggle and context fields follow the mode's inputs, so keep them
+		// focused across the n=3 / n=2 boundary (FocusIndex clamps the end).
+		if newN := queryFieldCount(queryModes[m.qmode]); idx >= oldN {
+			idx = newN + idx - oldN
+		}
 		return m, m.qform.FocusIndex(idx)
 	}
 	return m.advanceQueryForm(msg)
