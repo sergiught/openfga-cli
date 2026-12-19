@@ -36,7 +36,7 @@ func TestResHeaderZonesMatchRenderedColumns(t *testing.T) {
 		{"full tree", resToggleFull, z.full},
 		{"ACL path", resTogglePath, z.path},
 		{"p toggle", resHintToggle, z.toggle},
-		{"r/esc close", resHintClose, z.close},
+		{"close hint", resHintClose, z.close},
 	} {
 		if got := colOf(vis, tc.label); got != tc.zone[0] {
 			t.Errorf("%s renders at col %d, resHeader reports start %d", tc.name, got, tc.zone[0])
@@ -79,9 +79,9 @@ func TestResolutionHeaderClickActions(t *testing.T) {
 	if m := click(newModel(), z.toggle[0], by); m.resPathOnly {
 		t.Error("clicking 'p toggle' should flip resPathOnly true->false")
 	}
-	// "r/esc close" closes the resolution view.
+	// "w/esc close" closes the resolution view.
 	if m := click(newModel(), z.close[0], by); m.showRes {
-		t.Error("clicking 'r/esc close' should close the resolution view")
+		t.Error("clicking 'w/esc close' should close the resolution view")
 	}
 	// The scroll hint and gaps between labels are inert; the view stays open and
 	// unchanged.
@@ -200,6 +200,27 @@ func TestNoHintKeyIsUnlabeled(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+// Every key the resolution header advertises as closing the tree must close
+// it. The header once kept "r/esc close" after the key became w.
+func TestResHeaderCloseHintKeysClose(t *testing.T) {
+	keys, ok := strings.CutSuffix(resHintClose, " close")
+	if !ok {
+		t.Fatalf("resHintClose = %q, want \"<keys> close\"", resHintClose)
+	}
+	for _, k := range strings.Split(keys, "/") {
+		m := newTestModel()
+		m, _ = m.Update(key("6"))
+		mm := m.(Model)
+		mm.focus = shell.FocusPanel
+		mm.showRes = true
+		mm.resTree = &fga.ResNode{Name: "document:roadmap#viewer", Granted: true}
+		m, _ = mm.Update(key(k))
+		if m.(Model).showRes {
+			t.Errorf("header says %q closes the tree, but it stayed open", k)
 		}
 	}
 }

@@ -178,7 +178,7 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	// Click a label in the resolution header — the "full tree"/"ACL path" toggle
-	// or the "p toggle"/"r/esc close" hints — to act on it, mirroring the query
+	// or the "p toggle"/"w/esc close" hints — to act on it, mirroring the query
 	// mode-chip strip (and the keys themselves).
 	if m.section == secQuery && m.showRes && m.resTree != nil {
 		bx, by := m.sh.MainBodyOrigin()

@@ -829,7 +829,7 @@ const (
 	resTogglePath = "ACL path"
 	resHintToggle = "p toggle"
 	resHintScroll = "↑↓←→ scroll"
-	resHintClose  = "r/esc close"
+	resHintClose  = "w/esc close"
 	resHeaderSep  = " · " // visible separator between labels/hints
 )
 
