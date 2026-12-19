@@ -166,7 +166,7 @@ func (m Model) helpBody() string {
 	case secChanges:
 		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"r", "reload"}, {"v", "compact view"}}
 	case secQuery:
-		section = [][2]string{{"i / ↵", "edit query"}, {"tab / shift+tab", "next / previous mode (also while editing); tab accepts a shown completion first"}, {"[ ]  m", "previous / next mode (not while editing)"}, {"↑ ↓", "move between fields while editing"}, {"→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"}, {"ctrl+w", "why, while editing"}, {"w", "why: show the check resolution"}, {"H", "recent queries"}}
+		section = [][2]string{{"i / ↵", "edit query"}, {"ctrl+s", "run the query without editing"}, {"tab / shift+tab", "next / previous mode (also while editing); tab accepts a shown completion first"}, {"[ ]  m", "previous / next mode (not while editing)"}, {"↑ ↓", "move between fields while editing"}, {"→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"}, {"ctrl+w", "why, while editing"}, {"w", "why: show the check resolution"}, {"H", "recent queries"}}
 	case secAssertions:
 		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "run in place"}, {"w", "why: show the resolution; esc returns"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"t", "run all"}, {"v", "compact view"}}
 	case secAPILogs:
@@ -1221,7 +1221,7 @@ func (m Model) statusKeys() []string {
 	case secChanges:
 		return []string{"↑↓ move", "/ filter", "r reload", m.compactHint(), "esc back"}
 	case secQuery:
-		return []string{"i/↵ edit", "tab mode", "w why", "H recent", "esc back"}
+		return []string{"i/↵ edit", "ctrl+s run", "tab mode", "w why", "H recent", "esc back"}
 	case secAssertions:
 		if len(m.assertions) == 0 {
 			return []string{"a add", "esc back"}
@@ -1242,7 +1242,7 @@ func (m Model) statusKeys() []string {
 // apiLogTabIsBody reports whether the active API Logs detail section is a body,
 // the only kind "v" (raw/pretty) changes; headers render the same either way.
 func (m Model) apiLogTabIsBody() bool {
-	return m.apiLogTab == 1 || m.apiLogTab == 3
+	return m.apiLogTab == apiLogTabReqBody || m.apiLogTab == apiLogTabRespBody
 }
 
 // overlayOpen is whether a modal that swallows every key (help, a confirmation,
@@ -1481,7 +1481,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	case secChanges:
 		groups = [][2]string{{"/", "filter"}, {"v", "compact"}, {"r", "reload"}}
 	case secQuery:
-		groups = [][2]string{{"↵", "edit"}, {"tab", "mode"}, {"w", "why"}, {"H", "recent"}}
+		groups = [][2]string{{"↵", "edit"}, {"ctrl+s", "run"}, {"tab", "mode"}, {"w", "why"}, {"H", "recent"}}
 	case secAssertions:
 		groups = [][2]string{{"↵", "run"}, {"w", "why"}, {"t", "run all"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"/", "filter"}, {"r", "reload"}, {"v", strings.TrimPrefix(m.compactHint(), "v ")}}
 		if len(m.assertions) == 0 {

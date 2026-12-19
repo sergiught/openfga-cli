@@ -352,6 +352,9 @@ var apiLogTabs = []string{"Req Headers", "Req Body", "Resp Headers", "Resp Body"
 // what people come to the log for.
 const apiLogTabRespBody = 3
 
+// apiLogTabReqBody is the request body's tab.
+const apiLogTabReqBody = 1
+
 // apiLogStatusLine renders the bold "Status:" label with the color-coded status
 // text and faint timing / request-id, or the transport error for a failed call.
 func apiLogStatusLine(e apilog.Entry) string {

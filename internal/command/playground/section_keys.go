@@ -367,6 +367,19 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			// unordered against that call — see TUI-F8. Same below.
 			cmd := m.enterQueryEdit()
 			return m, cmd
+		case "ctrl+s":
+			// Run from normal mode: enter the form and submit it through the
+			// form's own path, so empty or invalid fields show the same error.
+			edit := m.enterQueryEdit()
+			if !m.editing {
+				return m, nil
+			}
+			nm, cmd := m.handleQueryForm(msg)
+			if mm, ok := nm.(Model); ok {
+				mm.refreshQuerySuggestions()
+				nm = mm
+			}
+			return nm, tea.Batch(edit, cmd)
 		case "m", "]", "tab":
 			// Browse modes without entering the form.
 			m.cycleQueryMode(1)

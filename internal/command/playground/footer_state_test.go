@@ -61,8 +61,10 @@ func TestFooterFollowsStateAndOverlay(t *testing.T) {
 		{"model cost view", panel(secModel, func(m *Model) { m.graphView = 1 }),
 			[]string{"v diagram", "↑↓←→ pan", "esc back", "? help"}, []string{"↵ expand", "a edges", "v cost view"}},
 		{"query normal mode", panel(secQuery, nil),
-			[]string{"↵ edit"}, []string{"i edit"}},
-		{"api logs on a body", panel(secAPILogs, func(m *Model) { m.apiLogTab = 3 }),
+			[]string{"↵ edit", "ctrl+s run"}, []string{"i edit"}},
+		{"tuples narrow", panel(secTuples, func(m *Model) { m.width = 80 }),
+			[]string{"v compact"}, nil},
+		{"api logs on a body", panel(secAPILogs, func(m *Model) { m.apiLogTab = apiLogTabRespBody }),
 			[]string{"tab section", "v raw/pretty"}, []string{"tab detail"}},
 		{"api logs on headers", panel(secAPILogs, func(m *Model) { m.apiLogTab = 0 }),
 			[]string{"tab section"}, []string{"v raw/pretty"}},
@@ -97,10 +99,35 @@ func TestStatusKeysUseOneVerbPerAction(t *testing.T) {
 		{secAPILogs, "tab section", "tab detail"},
 	} {
 		m := newTestModel().(Model)
-		m.section, m.focus, m.apiLogTab = tc.sec, shell.FocusPanel, 3
+		m.section, m.focus, m.apiLogTab = tc.sec, shell.FocusPanel, apiLogTabRespBody
 		got := strings.Join(m.statusKeys(), " | ")
 		if !strings.Contains(got, tc.want) || (tc.omit != "" && strings.Contains(got, tc.omit)) {
 			t.Errorf("section %v statusKeys = %s, want %q without %q", tc.sec, got, tc.want, tc.omit)
 		}
 	}
+}
+
+// ctrl+s in Tuple Queries normal mode runs the query like submitting the form.
+func TestCtrlSRunsAQueryFromNormalMode(t *testing.T) {
+	newQ := func() Model {
+		m := newTestModel().(Model)
+		m.section, m.focus = secQuery, shell.FocusPanel
+		return m
+	}
+	t.Run("valid fields dispatch the query", func(t *testing.T) {
+		m := newQ()
+		m.qform.SetValues([]string{"user:anne", "viewer", "document:roadmap"})
+		nm, cmd := m.Update(ctrlS())
+		got := nm.(Model)
+		if cmd == nil || !got.loading {
+			t.Fatalf("no query dispatched: cmd=%v loading=%v", cmd != nil, got.loading)
+		}
+	})
+	t.Run("empty fields show the submit error", func(t *testing.T) {
+		nm, _ := newQ().Update(ctrlS())
+		got := nm.(Model)
+		if !got.hasResult || got.result.err == nil || !strings.Contains(got.result.err.Error(), "required") {
+			t.Fatalf("want the required-fields error, got hasResult=%v err=%v", got.hasResult, got.result.err)
+		}
+	})
 }
