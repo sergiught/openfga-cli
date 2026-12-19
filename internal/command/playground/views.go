@@ -169,12 +169,12 @@ func (m Model) helpBody() string {
 			{"ctrl+d / ctrl+u", "half-page the section"},
 			{"pgup/pgdn b/f/space", "page the section"},
 			{"←→", "scroll the URL"},
-			{"c", "readable / compact bodies"},
+			{"v", "pretty / raw bodies"},
 			{"x", "clear the log"},
 			{"wheel", "scroll list or body"},
 		}
 	case secTestResults:
-		section = [][2]string{{"↑↓ j/k", "move"}, {"↵/space", "expand file / show test explanation"}, {"a / n", "new test file"}, {"e", "edit test file"}, {"d", "delete test file"}, {"r", "run suite"}, {"R", "run selected file"}, {"c", "toggle coverage"}, {"v", "toggle explanation"}, {"esc", "back to sidebar"}}
+		section = [][2]string{{"↑↓ j/k", "move"}, {"↵/space", "expand file / show test explanation"}, {"a / n", "new test file"}, {"e", "edit test file"}, {"d", "delete test file"}, {"t", "run suite"}, {"T", "run selected file"}, {"c", "toggle coverage"}, {"v", "toggle explanation"}, {"esc", "back to sidebar"}}
 	}
 	render := func(rows [][2]string) string {
 		width := 0
@@ -1216,11 +1216,11 @@ func (m Model) compactHint() string {
 func (m Model) testResultsFooterKeys() []string {
 	switch {
 	case m.width >= 120:
-		return []string{"↑↓ select", "↵ expand", "a new", "e edit", "d delete", "r run", "R run file", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc back"}
+		return []string{"↑↓ select", "↵ expand", "a new", "e edit", "d delete", "t run", "T run file", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc back"}
 	case m.width >= 100:
-		return []string{"↑↓ select", "↵ open", "a new", "e edit", "d del", "r run", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc back"}
+		return []string{"↑↓ select", "↵ open", "a new", "e edit", "d del", "t run", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc back"}
 	case m.width >= 80:
-		return []string{"↑↓ select", "a new", "r run", m.wbCoverageFooterHint(), "esc back"}
+		return []string{"↑↓ select", "a new", "t run", m.wbCoverageFooterHint(), "esc back"}
 	default:
 		return []string{"↑↓ select", "esc back"}
 	}
@@ -1416,9 +1416,9 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	case secAssertions:
 		groups = [][2]string{{"↵", "run"}, {"w", "why"}, {"t", "run all"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}}
 	case secAPILogs:
-		groups = [][2]string{{"tab", "detail"}, {"J/K", "scroll"}, {"c", "compact"}, {"x", "clear"}}
+		groups = [][2]string{{"tab", "detail"}, {"J/K", "scroll"}, {"v", "raw/pretty"}, {"x", "clear"}}
 	case secTestResults:
-		groups = [][2]string{{"r", "run"}, {"R", "run file"}, {"a", "add"}, {"e", "edit"}, {"c", "coverage"}}
+		groups = [][2]string{{"t", "run"}, {"T", "run file"}, {"a", "add"}, {"e", "edit"}, {"c", "coverage"}}
 	}
 	acts = make([]shell.Action, len(groups))
 	for i, g := range groups {

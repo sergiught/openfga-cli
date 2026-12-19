@@ -94,7 +94,7 @@ func TestWorkbenchFilesEmptyWorkspace(t *testing.T) {
 
 // TestWorkbenchFilesNotRunYet covers a loaded workspace with no results yet
 // (never run this session): the file list should still render, with a
-// "press r to run" hint rather than a bogus 0/0 status.
+// "press t to run" hint rather than a bogus 0/0 status.
 func TestWorkbenchFilesNotRunYet(t *testing.T) {
 	configtest.Isolate(t)
 
@@ -112,7 +112,7 @@ func TestWorkbenchFilesNotRunYet(t *testing.T) {
 	if !strings.Contains(body, "documents") {
 		t.Fatalf("body should still list the file; got:\n%s", body)
 	}
-	if !strings.Contains(body, "press r to run") {
+	if !strings.Contains(body, "press t to run") {
 		t.Fatalf("body should hint that the workspace hasn't been run yet; got:\n%s", body)
 	}
 }
@@ -442,7 +442,7 @@ func TestWorkbenchTreeTestNodeTargetsOwningFile(t *testing.T) {
 	}
 
 	// R: runs a filter scoped to the owning file's stem.
-	rm, cmd := tm.Update(key("R"))
+	rm, cmd := tm.Update(key("T"))
 	if !rm.(Model).wb.running || cmd == nil {
 		t.Fatal("R on a test node should kick off a scoped run of the owning file")
 	}
@@ -455,7 +455,7 @@ func TestWorkbenchTreeTestNodeTargetsOwningFile(t *testing.T) {
 	}
 }
 
-// TestWorkbenchRunPopulatesResults drives the "r" key: it should kick off a
+// TestWorkbenchRunPopulatesResults drives the "t" key: it should kick off a
 // hermetic run against a fresh embedded engine (never the seeded/live
 // server) and, once the resulting command's message is fed back in, populate
 // m.wb.results from it. The docs workspace has 1 file with 2 tests, both
@@ -475,13 +475,13 @@ func TestWorkbenchRunPopulatesResults(t *testing.T) {
 	mod.focus = shell.FocusPanel
 
 	var tm tea.Model = mod
-	tm, cmd := tm.Update(key("r"))
+	tm, cmd := tm.Update(key("t"))
 	m := tm.(Model)
 	if !m.wb.running {
-		t.Fatal("pressing r should set testsRunning before the run completes")
+		t.Fatal("pressing t should set testsRunning before the run completes")
 	}
 	if cmd == nil {
-		t.Fatal("pressing r should dispatch a run command")
+		t.Fatal("pressing t should dispatch a run command")
 	}
 
 	msg := cmd()
@@ -508,7 +508,7 @@ func TestWorkbenchRunPopulatesResults(t *testing.T) {
 	}
 }
 
-// TestWorkbenchRunFileFiltersToSelectedFile drives "R": it should run only
+// TestWorkbenchRunFileFiltersToSelectedFile drives "T": it should run only
 // the currently selected file, via a filter derived from its stem.
 func TestWorkbenchRunFileFiltersToSelectedFile(t *testing.T) {
 	configtest.Isolate(t)
@@ -526,7 +526,7 @@ func TestWorkbenchRunFileFiltersToSelectedFile(t *testing.T) {
 	mod.focus = shell.FocusPanel
 
 	var tm tea.Model = mod
-	tm, cmd := tm.Update(key("R"))
+	tm, cmd := tm.Update(key("T"))
 	m := tm.(Model)
 	if !m.wb.running {
 		t.Fatal("pressing R should set testsRunning before the run completes")
@@ -548,7 +548,7 @@ func TestWorkbenchRunFileFiltersToSelectedFile(t *testing.T) {
 	}
 }
 
-// TestWorkbenchCoverageToggle drives "r" (populating m.wb.coverage via
+// TestWorkbenchCoverageToggle drives "t" (populating m.wb.coverage via
 // testsRanMsg) then "c": the section body should show the coverage report
 // (a type name plus a percent), and pressing "c" again should hide it.
 func TestWorkbenchCoverageToggle(t *testing.T) {
@@ -566,9 +566,9 @@ func TestWorkbenchCoverageToggle(t *testing.T) {
 	mod.focus = shell.FocusPanel
 
 	var tm tea.Model = mod
-	tm, cmd := tm.Update(key("r"))
+	tm, cmd := tm.Update(key("t"))
 	if cmd == nil {
-		t.Fatal("pressing r should dispatch a run command")
+		t.Fatal("pressing t should dispatch a run command")
 	}
 	msg := cmd()
 	ranMsg, ok := msg.(testsRanMsg)
@@ -796,9 +796,9 @@ func TestWorkbenchRunMultiModelSucceedsWithoutCoverage(t *testing.T) {
 	mod.focus = shell.FocusPanel
 
 	var tm tea.Model = mod
-	tm, cmd := tm.Update(key("r"))
+	tm, cmd := tm.Update(key("t"))
 	if cmd == nil {
-		t.Fatal("pressing r should dispatch a run command")
+		t.Fatal("pressing t should dispatch a run command")
 	}
 	msg := cmd()
 	ranMsg, ok := msg.(testsRanMsg)
@@ -860,13 +860,13 @@ func TestWorkbenchRunBareTestFileDoesNotPanic(t *testing.T) {
 	mod.focus = shell.FocusPanel
 
 	var tm tea.Model = mod
-	tm, cmd := tm.Update(key("r"))
+	tm, cmd := tm.Update(key("t"))
 	m := tm.(Model)
 	if !m.wb.running {
-		t.Fatal("pressing r should set testsRunning before the run completes")
+		t.Fatal("pressing t should set testsRunning before the run completes")
 	}
 	if cmd == nil {
-		t.Fatal("pressing r should dispatch a run command")
+		t.Fatal("pressing t should dispatch a run command")
 	}
 
 	msg := cmd()
@@ -1420,7 +1420,7 @@ func TestTestResultsHelpAndFooterAdvertiseKeys(t *testing.T) {
 	}
 	m.focus = shell.FocusPanel
 	footer := strings.Join(m.statusKeys(), " ")
-	for _, want := range []string{"r run", "R run file", "e edit", "a new", "d delete", "c coverage", "esc"} {
+	for _, want := range []string{"t run", "T run file", "e edit", "a new", "d delete", "c coverage", "esc"} {
 		if !strings.Contains(footer, want) {
 			t.Fatalf("footer should advertise %q: %s", want, footer)
 		}

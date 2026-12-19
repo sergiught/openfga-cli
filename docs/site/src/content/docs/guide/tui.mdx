@@ -70,7 +70,7 @@ A saved playground is left exactly as you kept it. Newer samples shipped by a CL
 
 The `?` overlay renders this same list, filtered to the global keys plus whatever section you're currently in.
 
-A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, `a` adds, `e` edits, `d` deletes, `/` filters the rows already loaded, and `r` reloads (in Tests, `r` runs all). `tab` and `shift+tab` cycle inside the current panel (form fields, API log detail) and never change section. `esc` or `q` backs out one layer at a time, from a sub-view to the panel to the sidebar, and `q` in the sidebar quits.
+A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, `a` adds, `e` edits, `d` deletes, `/` filters the rows already loaded, and `r` reloads (Tests has no reload; `t` runs all). `tab` and `shift+tab` cycle inside the current panel (form fields, API log detail) and never change section. `esc` or `q` backs out one layer at a time, from a sub-view to the panel to the sidebar, and `q` in the sidebar quits.
 
 | Key | Context | Action |
 | --- | --- | --- |
@@ -155,12 +155,12 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `t` | Assertions | Run all assertions |
 | `r` | Assertions | Reload |
 | `↑` `↓` / `j` `k` | API Logs | Select a request |
-| `tab` / `shift+tab` | API Logs | Cycle the detail sub-section (Req/Resp headers/body) |
+| `tab` / `shift+tab` | API Logs | Cycle the detail sub-section (Req/Resp headers/body); a request opens on Resp Body |
 | `J` `K` | API Logs | Scroll the detail section |
 | `ctrl+d` / `ctrl+u` | API Logs | Half-page the detail section down / up |
 | `pgup`/`pgdn`, `b`/`f`, `space` | API Logs | Page the detail section |
 | `←` `→` | API Logs | Scroll the URL |
-| `c` | API Logs | Toggle readable / compact bodies |
+| `v` | API Logs | Toggle pretty / raw bodies |
 | `x` | API Logs | Clear the log |
 | `wheel` | API Logs | Scroll the list or the detail pane |
 | `↑` `↓` / `j` `k` | Tests | Move selection |
@@ -168,8 +168,8 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `a` | Tests | New test file |
 | `e` | Tests | Edit the test file |
 | `d` | Tests | Delete the test file |
-| `r` | Tests | Run all tests |
-| `R` | Tests | Run the selected file |
+| `t` | Tests | Run all tests |
+| `T` | Tests | Run the selected file |
 | `c` | Tests | Toggle the coverage report |
 | `v` | Tests | Toggle the explanation panel |
 | `ctrl+s` | Model → Edit DSL | Apply the model, from any mode (`:w` does the same in normal mode) |

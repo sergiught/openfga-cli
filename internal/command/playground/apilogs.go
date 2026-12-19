@@ -345,6 +345,10 @@ func statusStyle(status int) lipgloss.Style {
 // apiLogTabs are the detail sub-sections, cycled with Tab / Shift+Tab.
 var apiLogTabs = []string{"Req Headers", "Req Body", "Resp Headers", "Resp Body"}
 
+// apiLogTabRespBody is the detail tab a request opens on: the response body is
+// what people come to the log for.
+const apiLogTabRespBody = 3
+
 // apiLogStatusLine renders the bold "Status:" label with the color-coded status
 // text and faint timing / request-id, or the transport error for a failed call.
 func apiLogStatusLine(e apilog.Entry) string {

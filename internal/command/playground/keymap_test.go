@@ -9,6 +9,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/openfga-cli/internal/apilog"
+	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
@@ -220,7 +222,7 @@ func TestSectionHintsUseTheRulingKeymap(t *testing.T) {
 // TestNoStaleKeyHints greps the package's non-test sources for hint strings
 // that name keys whose meaning changed.
 func TestNoStaleKeyHints(t *testing.T) {
-	stale := []string{`"h rerun"`, `"r resolve"`, "r shows its resolution", `"n new"`, "/ find ", `/ find"`, "j down/k up", `"r close"`, "[n] create", "press n ", `"h", "rerun`, `"r", "resolve"`, `"h", "recent"`, "ctrl+r resolve", "tab section", "tab bar"}
+	stale := []string{`"h rerun"`, `"r resolve"`, "r shows its resolution", `"n new"`, "/ find ", `/ find"`, "j down/k up", `"r close"`, "[n] create", "press n ", `"h", "rerun`, `"r", "resolve"`, `"h", "recent"`, "ctrl+r resolve", "tab section", "tab bar", `"r run"`, `"R run file"`, "press r to run", "run tests first (r)", `"r", "run"`, `"c", "compact"`, "readable / compact", `act("Run tests", "r ·`}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
@@ -238,5 +240,67 @@ func TestNoStaleKeyHints(t *testing.T) {
 				t.Errorf("%s still contains stale key hint %q", f, s)
 			}
 		}
+	}
+}
+
+func TestTestsRunKeyIsT(t *testing.T) {
+	configtest.Isolate(t)
+	for _, k := range []string{"t", "T"} {
+		mod := seedWorkbenchModel(t, copyDocsWorkspace(t))
+		nm, cmd := mod.handleSectionKey(k, key(k))
+		if !nm.(Model).wb.running || cmd == nil {
+			t.Fatalf("%q should start a run", k)
+		}
+	}
+	for _, k := range []string{"r", "R"} {
+		mod := seedWorkbenchModel(t, copyDocsWorkspace(t))
+		nm, _ := mod.handleSectionKey(k, key(k))
+		if nm.(Model).wb.running {
+			t.Fatalf("%q must no longer start a run in Tests", k)
+		}
+	}
+}
+
+func TestTestsRunningGuardCoversTheNewKeys(t *testing.T) {
+	configtest.Isolate(t)
+	mod := seedWorkbenchModel(t, copyDocsWorkspace(t))
+	mod.wb.running = true
+	for _, k := range []string{"t", "T"} {
+		_, cmd := mod.handleSectionKey(k, key(k))
+		if cmd == nil {
+			t.Fatalf("%q while running should toast", k)
+		}
+	}
+}
+
+func TestAPILogsOpensOnRespBody(t *testing.T) {
+	m := newTestModel().(Model)
+	m.recorder = apilog.NewRecorder(apiLogHistory)
+	m.recorder.Add(sampleEntry())
+	m.recorder.Add(sampleEntry())
+	m.apiLogTab = 0
+	m.section = secAPILogs
+	nm, _ := m.onEnterSection()
+	if got := nm.(Model).apiLogTab; got != apiLogTabRespBody || apiLogTabs[got] != "Resp Body" {
+		t.Fatalf("apiLogTab = %d, want Resp Body", got)
+	}
+	if got := newTestModel().(Model).apiLogTab; apiLogTabs[got] != "Resp Body" {
+		t.Fatalf("fresh model tab = %q, want Resp Body", apiLogTabs[got])
+	}
+}
+
+func TestAPILogsVTogglesBodies(t *testing.T) {
+	m := apiLogModel(sampleEntry())
+	m = pressAPILog(m, "v")
+	if m.apiLogPretty {
+		t.Fatal("v should flip apiLogPretty off")
+	}
+	m = pressAPILog(m, "c")
+	if m.apiLogPretty {
+		t.Fatal("c must do nothing in API Logs")
+	}
+	m = pressAPILog(m, "v")
+	if !m.apiLogPretty {
+		t.Fatal("v should flip it back")
 	}
 }

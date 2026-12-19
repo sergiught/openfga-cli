@@ -49,8 +49,8 @@ func TestFooterClickFromSidebarTabSwitchesLogTab(t *testing.T) {
 	m.recorder.Add(sampleEntry())
 	m.refreshAPILogVP()
 	got, _ := clickFooter(t, m, "tab detail")
-	if got.section != secAPILogs || got.apiLogTab != 1 {
-		t.Errorf("section=%v tab=%d, want API Logs tab 1", got.section, got.apiLogTab)
+	if got.section != secAPILogs || got.apiLogTab != 0 {
+		t.Errorf("section=%v tab=%d, want API Logs tab 0 (opens on Resp Body, tab wraps)", got.section, got.apiLogTab)
 	}
 }
 

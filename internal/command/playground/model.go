@@ -522,6 +522,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		lastInput:    clock.Now(),
 		section:      secProfiles,
 		apiLogPretty: true,
+		apiLogTab:    apiLogTabRespBody,
 		version:      cli.Version,
 		storeID:      storeID,
 		modelID:      modelID,

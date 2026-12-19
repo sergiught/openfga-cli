@@ -60,7 +60,7 @@ func (m Model) paletteCommands() []paletteCmd {
 		act("Add assertion", "a · Assertions", secAssertions, "a")
 		act("Run all assertions", "t · Assertions", secAssertions, "t")
 	}
-	act("Run tests", "r · Tests", secTestResults, "r")
+	act("Run tests", "t · Tests", secTestResults, "t")
 	act("New test file", "a · Tests", secTestResults, "a")
 	switch m.section {
 	case secStores:

@@ -232,11 +232,11 @@ func TestTestResultsFooterDropsLeastEssentialHintsWhenNarrow(t *testing.T) {
 	wideFooter := strings.Join(wide.statusKeys(), " ")
 	narrowFooter := strings.Join(narrow.statusKeys(), " ")
 
-	if !strings.Contains(wideFooter, "R run file") {
-		t.Fatalf("a 120-col footer should still advertise R run file: %s", wideFooter)
+	if !strings.Contains(wideFooter, "T run file") {
+		t.Fatalf("a 120-col footer should still advertise T run file: %s", wideFooter)
 	}
-	if strings.Contains(narrowFooter, "R run file") {
-		t.Fatalf("an 80-col footer should drop the less essential R run file hint to make room: %s", narrowFooter)
+	if strings.Contains(narrowFooter, "T run file") {
+		t.Fatalf("an 80-col footer should drop the less essential T run file hint to make room: %s", narrowFooter)
 	}
 	if !strings.Contains(narrowFooter, "esc") || !strings.Contains(narrowFooter, "select") {
 		t.Fatalf("an 80-col footer must still keep esc and navigation: %s", narrowFooter)
@@ -344,7 +344,7 @@ func TestTestResultsCommandsGiveRunningFeedbackWhileRunning(t *testing.T) {
 	mod.focus = shell.FocusPanel
 	mod.wb.running = true
 
-	for _, k := range []string{"r", "R", "c", "v", "down"} {
+	for _, k := range []string{"t", "T", "c", "v", "down"} {
 		var tm tea.Model = mod
 		tm, cmd := tm.Update(key(k))
 		if cmd == nil {

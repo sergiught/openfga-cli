@@ -577,14 +577,14 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 		case "ctrl+u":
 			m.apiLogVP.HalfPageUp()
 			return m, nil
-		case "c":
+		case "v":
 			m.apiLogPretty = !m.apiLogPretty
 			m.refreshAPILogVP()
 			m.apiLogVP.GotoTop()
 			if m.apiLogPretty {
-				m.status = "readable bodies"
+				m.status = "pretty bodies"
 			} else {
-				m.status = "compact bodies"
+				m.status = "raw bodies"
 			}
 			return m, nil
 		case "x":
@@ -612,7 +612,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 	if m.wb.running {
 		switch key {
-		case "a", "n", "e", "r", "R", "c", "v", "up", "k", "down", "j", "enter", "space", "d":
+		case "a", "n", "e", "t", "T", "c", "v", "up", "k", "down", "j", "enter", "space", "d":
 			return m, m.wbStatus(toast.Info, "tests running…")
 		}
 	}
@@ -621,9 +621,9 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 		return m.openWorkbenchNewPrompt()
 	case "e":
 		return m.openWorkbenchEditor()
-	case "r":
+	case "t":
 		return m.runSuite("")
-	case "R":
+	case "T":
 		tf, _, ok := m.wbSelectedFile()
 		if !ok {
 			return m, nil
@@ -638,7 +638,7 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 			if m.wb.coverageErr != "" {
 				return m, m.wbStatus(toast.Info, "coverage unavailable: "+m.wb.coverageErr)
 			}
-			return m, m.wbStatus(toast.Info, "run tests first (r) to see coverage")
+			return m, m.wbStatus(toast.Info, "run tests first (t) to see coverage")
 		}
 		m.wb.showCoverage = !m.wb.showCoverage
 		if m.wb.showCoverage {

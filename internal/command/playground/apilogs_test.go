@@ -448,11 +448,11 @@ func TestAPILogKeysNavigateSelectToggleClear(t *testing.T) {
 	if m.apiLogSel != 1 {
 		t.Fatalf("down clamp: apiLogSel = %d, want 1", m.apiLogSel)
 	}
-	// c toggles pretty
+	// v toggles pretty
 	before := m.apiLogPretty
-	m = pressAPILog(m, "c")
+	m = pressAPILog(m, "v")
 	if m.apiLogPretty == before {
-		t.Fatal("c should toggle apiLogPretty")
+		t.Fatal("v should toggle apiLogPretty")
 	}
 	// x clears history
 	m = pressAPILog(m, "x")

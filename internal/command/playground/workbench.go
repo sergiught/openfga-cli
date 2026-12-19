@@ -504,7 +504,7 @@ func passStyle(pass, total int) lipgloss.Style {
 // workspace hasn't been run this session.
 func (m Model) wbSummaryLine() string {
 	if len(m.wb.results) == 0 {
-		return style.Faint.Render("No results yet — press r to run.")
+		return style.Faint.Render("No results yet — press t to run.")
 	}
 	pass := 0
 	for _, r := range m.wb.results {
@@ -731,7 +731,7 @@ func (m Model) wbDetail() (string, string) {
 	default: // wbNodeFile
 		pass, total := m.wbFileStatus(tf)
 		if total == 0 {
-			return safeText(filepath.Base(tf.Path)), passStyle(pass, total).Render("Not run yet — press r to run.")
+			return safeText(filepath.Base(tf.Path)), passStyle(pass, total).Render("Not run yet — press t to run.")
 		}
 		line := itoa(pass) + "/" + itoa(total) + " passed"
 		return safeText(filepath.Base(tf.Path)), passStyle(pass, total).Render(line)
