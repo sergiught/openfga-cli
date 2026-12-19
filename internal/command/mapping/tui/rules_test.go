@@ -128,7 +128,7 @@ func TestTheHubsFocusIsTheHighlightedRule(t *testing.T) {
 
 func TestTheHubAsksItsHostForWhatItCannotDo(t *testing.T) {
 	for key, want := range map[string]RulesRequest{
-		"a": RequestAdd, "m": RequestModel, "s": RequestSave, "esc": RequestQuit, "q": RequestQuit,
+		"a": RequestAdd, "m": RequestModel, "esc": RequestQuit,
 	} {
 		h := newHarness(t, freshRule(), nil, openHub)
 		h.press(key)

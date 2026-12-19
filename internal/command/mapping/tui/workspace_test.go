@@ -211,6 +211,7 @@ func TestANoOpEditLeavesNoDot(t *testing.T) {
 func TestQuitWhenCleanQuits(t *testing.T) {
 	for _, k := range []string{"q", "ctrl+c"} {
 		h := loadedWs(t, twoRules)
+		h.w.focus = shell.FocusSidebar // q quits only from the sidebar
 		h.press(k)
 		h.run()
 		if !h.quit || h.w.overlay != nil {
@@ -221,6 +222,7 @@ func TestQuitWhenCleanQuits(t *testing.T) {
 
 func TestQuitWhenDirtyAsks(t *testing.T) {
 	h := freshWs(t, sampleDoc(memberAddedEvent()))
+	h.w.focus = shell.FocusSidebar // q quits only from the sidebar
 	h.press("q")
 	if h.w.overlay == nil || h.quit {
 		t.Fatalf("q on unsaved edits: asked = %v, quit = %v", h.w.overlay != nil, h.quit)
@@ -276,7 +278,7 @@ func TestHelpListsGlobalAndComponentKeys(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.press("?")
 	v := h.view()
-	for _, want := range []string{"Keys", "ctrl+s", "save", "1 2 3", "q / ctrl+c", "RULES", "A rule is one kind of event"} {
+	for _, want := range []string{"Keys", "ctrl+s", "save", "1 2 3", "ctrl+c", "RULES", "A rule is one kind of event"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("the help lacks %q:\n%s", want, v)
 		}
@@ -538,6 +540,7 @@ func TestALoadErrorEditsNothing(t *testing.T) {
 		t.Fatalf("tests = %d, rules = %d, dirty = %v; want nothing changed",
 			len(h.w.doc.Tests), len(h.w.doc.Rules), h.w.dirty)
 	}
+	h.w.focus = shell.FocusSidebar // q quits only from the sidebar
 	h.press("q")
 	h.run()
 	if h.w.overlay != nil || !h.quit {

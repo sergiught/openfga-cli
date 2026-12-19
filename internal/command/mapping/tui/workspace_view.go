@@ -224,7 +224,7 @@ func (w *workspace) statusLeft() string {
 func (w *workspace) keys() []string {
 	switch {
 	case w.help:
-		return []string{"↑↓ scroll", "esc close"}
+		return []string{"↑↓ pgup/pgdn scroll", "esc close"}
 	case w.overlay != nil:
 		return w.fitKeys(slices.Clone(w.overlay.Keys()))
 	case w.focus == shell.FocusSidebar:
@@ -362,7 +362,7 @@ func (w *workspace) helpBody(dw, dh int) string {
 	w.helpOff = min(w.helpOff, max(len(lines)-rows, 0))
 	hint := []string{"? / esc / q / ↵ close"}
 	if len(lines) > rows {
-		hint = append([]string{"↑↓ scroll"}, hint...)
+		hint = append([]string{"↑↓ pgup/pgdn scroll"}, hint...)
 	}
 	if lipgloss.Width(strings.Join(hint, " · ")) > dw {
 		hint[len(hint)-1] = "esc close"

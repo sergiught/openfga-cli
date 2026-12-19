@@ -16,7 +16,8 @@ var globalKeys = [][2]string{
 	{"pgup / pgdown", "page the preview"},
 	{"ctrl+s", "save"},
 	{"?", "this help"},
-	{"q / ctrl+c", "quit; asks first when there are unsaved edits, and stops an apply first"},
+	{"q", "back, like esc; at the sidebar, quit"},
+	{"ctrl+c", "quit; asks first when there are unsaved edits, and stops an apply first"},
 }
 
 // key handles a key press. ctrl+c and ctrl+s work anywhere, and the preview's
@@ -49,7 +50,13 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 	if !typing {
 		switch s {
 		case "q":
-			return w.quit()
+			// At a panel q backs out one layer, as esc does; from the sidebar,
+			// or while an apply runs, it quits.
+			if (w.overlay != nil || w.focus == shell.FocusPanel) && !w.applying {
+				k, s = tea.KeyPressMsg{Code: tea.KeyEscape}, "esc"
+			} else {
+				return w.quit()
+			}
 		case "?":
 			w.help, w.helpOff = true, 0
 			return nil
@@ -141,10 +148,24 @@ func (w *workspace) helpKey(s string) {
 		w.helpOff = max(w.helpOff-1, 0)
 	case "down", "j":
 		w.helpOff++ // the view clamps it to what there is
+	case "pgup", "b":
+		w.helpOff = max(w.helpOff-w.helpPage(), 0)
+	case "pgdown", "f", "space":
+		w.helpOff += w.helpPage()
+	case "home", "g":
+		w.helpOff = 0
+	case "end", "G":
+		w.helpOff = 1 << 20
 	}
 }
 
-// saveKey is ctrl+s, and the hub's s: a save, unless the file cannot take one.
+// helpPage is how far pgup/pgdn move the help.
+func (w *workspace) helpPage() int {
+	_, dh := w.sh.DialogSize()
+	return max(dh-2, 1)
+}
+
+// saveKey is ctrl+s: a save, unless the file cannot take one.
 func (w *workspace) saveKey() tea.Cmd {
 	switch {
 	case w.loadErr != nil:

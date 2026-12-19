@@ -239,7 +239,7 @@ func (c *checkView) Keys() []string {
 	if len(c.findings) > 0 {
 		keys = append([]string{"↵ open", "/ filter"}, keys...)
 	}
-	return keys
+	return append(keys, "esc back")
 }
 
 func (c *checkView) heading() (string, string) {
@@ -251,7 +251,8 @@ func (c *checkView) heading() (string, string) {
 
 func (c *checkView) help() (string, string) {
 	return "Check", "Everything wrong with the mapping as it stands, and the model types it " +
-		"writes that the model lacks. ↵ opens the rule a finding belongs to."
+		"writes that the model lacks. ↵ opens the rule a finding belongs to, / filters the findings, " +
+		"and m chooses the model they are checked against."
 }
 
 func (c *checkView) filtering() bool { return c.list.SettingFilter() }

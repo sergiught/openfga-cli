@@ -331,7 +331,7 @@ func TestSaveInReadOnlyIsRefused(t *testing.T) {
 func TestQuitPromptSaveThenQuits(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.rename(0, "mine")
-	h.press("q", "s")
+	h.press("esc", "q", "s")
 	h.run()
 	if !h.quit || !strings.Contains(readFile(t, h.w.path), "name: mine") {
 		t.Fatalf("quit = %v, or the edit was not saved", h.quit)
@@ -342,7 +342,7 @@ func TestQuitPromptSaveConflictStays(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.rename(0, "mine")
 	writeFile(t, h.w.path, "version: \"1\"\nrules: []\n")
-	h.press("q", "s")
+	h.press("esc", "q", "s")
 	h.run()
 	if h.quit || h.w.overlay == nil {
 		t.Fatalf("quit = %v, overlay = %v; want the conflict dialog and no quit", h.quit, h.w.overlay != nil)
@@ -539,7 +539,7 @@ func TestALayoutLosingSaveFromTheQuitPromptQuitsAfterYes(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.rename(0, "mine")
 	failLayout(t)
-	h.press("q", "s")
+	h.press("esc", "q", "s")
 	h.run()
 	if h.quit || !strings.Contains(plain(h.view()), "Save reformatted") {
 		t.Fatalf("quit = %v, no confirm", h.quit)

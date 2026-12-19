@@ -1133,6 +1133,9 @@ func TestACancelledQuitKeepsThePlanInFlight(t *testing.T) {
 	h.press("p") // its command is queued, not run: the plan is in flight
 	h.rename(0, "renamed")
 	for _, k := range []string{"q", "ctrl+c"} {
+		if k == "q" {
+			h.w.focus = shell.FocusSidebar // q quits only from the sidebar
+		}
 		h.press(k)
 		if _, ok := h.confirmingQuit(); !ok {
 			t.Fatalf("%s with unsaved edits did not ask", k)
@@ -1154,6 +1157,7 @@ func TestACancelledQuitKeepsThePlanInFlight(t *testing.T) {
 	d := teamWs(t, &fakeStore{}, added(1))
 	d.press("p")
 	d.rename(0, "renamed")
+	d.w.focus = shell.FocusSidebar // q quits only from the sidebar
 	d.press("q", "d")
 	if d.w.pending != nil || d.w.applyCancel != nil {
 		t.Fatal("quitting without saving left the plan running")

@@ -162,13 +162,7 @@ func (c *rulesHub) key(k tea.KeyPressMsg) tea.Cmd {
 		c.s.post(doneMsg{result: RequestAdd})
 	case "m":
 		c.s.post(doneMsg{result: RequestModel})
-	case "s":
-		if c.s.ReadOnly {
-			return nil
-		}
-		// ctrl+s is the host's; s is the hub-local spelling of it.
-		c.s.post(doneMsg{result: RequestSave})
-	case "esc", "q":
+	case "esc":
 		c.s.post(doneMsg{result: RequestQuit})
 	case "enter":
 		if it, ok := c.list.Selected(); ok {
@@ -208,9 +202,9 @@ func (c *rulesHub) Keys() []string {
 		return []string{"a add", "m model", "esc quit", "? help"}
 	}
 	if c.s.ReadOnly {
-		return []string{"↵ open", "t tests", "m model", "esc quit", "? help"}
+		return []string{"↵ open", "/ filter", "t tests", "m model", "esc quit", "? help"}
 	}
-	return []string{"a add", "↵ open", "d delete", "t tests", "m model", "esc quit", "? help"}
+	return []string{"a add", "↵ open", "d delete", "/ filter", "t tests", "m model", "esc quit", "? help"}
 }
 
 func (c *rulesHub) heading() (string, string) {
@@ -221,7 +215,7 @@ func (c *rulesHub) help() (string, string) {
 	return "Rules", "A rule is one kind of event and the tuples it produces. " +
 		"Rules are tried in order; every rule whose `when` matches runs.\n\n" +
 		"  when: input.type == \"organization.member.added\"\n\n" +
-		"t shows the tests a save writes, run against the rules as they are, and adds your own."
+		"/ filters the rules by name or event. t shows the tests a save writes, run against the rules as they are, and adds your own."
 }
 
 // focus is the highlighted rule: the preview follows the cursor. A filter that
