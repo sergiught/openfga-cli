@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -359,5 +360,78 @@ func TestModelChangeClearsKeptResults(t *testing.T) {
 	nm, cmd := m.Update(key("ctrl+w"))
 	if nm.(Model).resGen != before || (cmd != nil && nm.(Model).loading) {
 		t.Fatal("ctrl+w must not expand a result from the old model")
+	}
+}
+
+// Assertions w seeds the check mode: the list-objects result the user left
+// behind must come back intact and no check verdict may leak into it.
+func TestAssertWKeepsOtherModeResult(t *testing.T) {
+	var m tea.Model = twoAssertionModel()
+	mm := m.(Model)
+	mm.section = secQuery
+	mm.cycleQueryMode(1)
+	m = mm
+	m, _ = m.Update(queryResultMsg{mode: "list-objects", lines: []string{"document:a"}, vals: [3]string{"document", "viewer", "user:anne"}})
+	m, _ = m.Update(key("7"))
+	m, _ = m.Update(key("enter"))
+	m, _ = m.Update(key("w"))
+	m, _ = m.Update(assertOneMsg{gen: m.(Model).assertGen, idx: 0, result: assertResult{ran: true, expected: true, got: true, pass: true}})
+	m, _ = m.Update(resolutionMsg{gen: m.(Model).resGen})
+	m, _ = m.Update(key("esc"))
+	m, _ = m.Update(key("6"))
+	got := m.(Model)
+	if got.qmode != 0 || !got.hasResult || got.result.mode != "check" {
+		t.Fatalf("want check mode with the check result, got qmode %d has %v %+v", got.qmode, got.hasResult, got.result)
+	}
+	got.cycleQueryMode(1)
+	if !got.hasResult || got.result.mode != "list-objects" || len(got.result.lines) != 1 {
+		t.Fatalf("list-objects result lost: %v %+v", got.hasResult, got.result)
+	}
+	for i, k := range got.modeKept {
+		if k.has && k.res.mode != queryModes[i] {
+			t.Fatalf("modeKept[%d] holds a %q result", i, k.res.mode)
+		}
+	}
+}
+
+// queryBody never draws a result that belongs to another mode.
+func TestQueryBodyIgnoresForeignModeResult(t *testing.T) {
+	m := queryModeModel(t)
+	m.cycleQueryMode(1)
+	m.hasResult = true
+	m.result = queryResultMsg{badge: true, ok: true, mode: "check", vals: [3]string{"a", "b", "c"}}
+	if body := ansi.Strip(m.queryBody()); strings.Contains(body, "ALLOWED") || strings.Contains(body, "Result") {
+		t.Fatalf("foreign check result rendered under list-objects:\n%s", body)
+	}
+}
+
+// A late result for another mode is parked without closing the open tree and
+// its toast names the mode.
+func TestLateOtherModeResultKeepsTree(t *testing.T) {
+	m := queryModeModel(t)
+	nm, _ := m.Update(queryResultMsg{badge: true, ok: true, mode: "check", vals: [3]string{"user:anne", "viewer", "document:r"}})
+	m = nm.(Model)
+	m.cycleQueryMode(1)
+	m.queryGen++
+	slow := m.queryGen
+	m.queryPendingGen = slow
+	m.cycleQueryMode(-1)
+	nm, _ = m.Update(key("enter")) // descend into the panel
+	nm, _ = nm.Update(key("w"))
+	nm, _ = nm.Update(resolutionMsg{gen: nm.(Model).resGen, root: &fga.ResNode{Name: "tree"}})
+	m = nm.(Model)
+	if m.resTree == nil || !m.showRes {
+		t.Fatalf("tree should be open: has %v badge %v mode %q focus-status %q", m.hasResult, m.result.badge, m.result.mode, m.status)
+	}
+	nm, _ = m.Update(queryResultMsg{mode: "list-objects", lines: []string{"document:a"}, gen: slow})
+	m = nm.(Model)
+	if m.resTree == nil || !m.showRes {
+		t.Fatal("a parked result closed the open tree")
+	}
+	if m.status == "query complete" || !strings.Contains(m.status, "list objects") {
+		t.Fatalf("status should name the mode, got %q", m.status)
+	}
+	if !m.modeKept[1].has || m.modeKept[1].res.mode != "list-objects" {
+		t.Fatal("list-objects result should be parked")
 	}
 }

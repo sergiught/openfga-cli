@@ -935,6 +935,8 @@ func (m Model) queryBody() string {
 	switch {
 	case m.queryPendingGen != 0:
 		b.WriteString("\n\n" + m.spinner.View() + " running…")
+	case m.hasResult && m.result.mode != "" && m.result.mode != queryModes[m.qmode]:
+		// A result belonging to another mode never renders under this one.
 	case m.hasResult && m.result.err != nil:
 		// Wrap a long error so it stays fully readable instead of running off
 		// the right edge. On a wide section it sits in the left half; once the

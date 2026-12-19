@@ -513,3 +513,26 @@ func TestSectionSwitchFadesTheBody(t *testing.T) {
 		t.Fatal("reduced/disabled motion must skip the fade")
 	}
 }
+
+// Turning motion on mid-session restarts the ambient breathe loop at once.
+func TestToggleMotionOnStartsBreathe(t *testing.T) {
+	m, _ := themedModel(t)
+	prev := motion.Enable(false)
+	t.Cleanup(func() { motion.Enable(prev) })
+	m.clock.StopLoop("breathe")
+	cmd := m.toggleMotion()
+	if !motion.Enabled() {
+		t.Skip("theme disables motion")
+	}
+	if cmd == nil || len(frameMsgs(cmd)) == 0 {
+		t.Fatal("enabling motion must return the clock start command")
+	}
+	now := time.Unix(2000, 0)
+	m.clock.SetNow(func() time.Time { return now })
+	m.clock.StartLoop("breathe", breathePeriod)
+	p0 := m.clock.Phase("breathe")
+	now = now.Add(50 * time.Millisecond)
+	if p1 := m.clock.Phase("breathe"); p1 <= p0 {
+		t.Fatalf("breathe phase did not advance: %v -> %v", p0, p1)
+	}
+}

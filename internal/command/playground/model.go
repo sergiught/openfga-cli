@@ -1857,6 +1857,7 @@ func (m *Model) applyTheme(name string) bool {
 // toggleMotion flips animation on or off and persists the choice.
 func (m *Model) toggleMotion() tea.Cmd {
 	state := "off"
+	var start tea.Cmd
 	if motion.Enabled() {
 		m.cli.Config.Motion = "off"
 		motion.Enable(false)
@@ -1866,13 +1867,16 @@ func (m *Model) toggleMotion() tea.Cmd {
 		state = "on"
 		if !motion.Enabled() {
 			state = "off (disabled by the theme or environment)"
+		} else {
+			// Restart the ambient loop so the online dot breathes at once.
+			start = m.clock.StartLoop("breathe", breathePeriod)
 		}
 	}
 	m.status = "motion: " + state
 	if err := m.saveConfig(); err != nil {
-		return m.configSaveErrCmd(err)
+		return tea.Batch(m.configSaveErrCmd(err), start)
 	}
-	return m.toasts.Push(toast.Info, m.status+" — saved")
+	return tea.Batch(m.toasts.Push(toast.Info, m.status+" — saved"), start)
 }
 
 // switchProfile makes name the active profile and reconnects to it.

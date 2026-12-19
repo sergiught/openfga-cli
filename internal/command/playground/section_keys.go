@@ -474,6 +474,11 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				// Seed only the query coordinates for the resolution header and
 				// leave hasResult false until the real Check lands (assertOneMsg).
 				m.section = secQuery
+				// Seed the check mode: park whatever mode the user left on so
+				// its result and fields are kept, not overwritten.
+				if m.qmode != 0 {
+					m.setQueryMode(0)
+				}
 				m.resFromAssert = true
 				m.assertExplain = true
 				m.result = queryResultMsg{badge: true, vals: [3]string{u, rel, obj}, mode: "check"}

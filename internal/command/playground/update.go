@@ -786,18 +786,20 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // superseded by a newer query submission or rerun
 		}
 		m.queryPendingGen = 0
+		parked := false
 		if cur := queryModes[m.qmode]; msg.mode != "" && msg.mode != cur {
 			// The user moved to another mode while this ran: keep the result for
 			// its own mode and leave what the current mode shows alone.
 			m.modeKept[queryModeIndex(msg.mode)] = keptResult{res: msg, has: true}
+			parked = true
 		} else {
 			m.hasResult = true
 			m.result = msg
+			// A fresh result invalidates any open resolution tree.
+			m.showRes = false
+			m.resFromAssert = false
+			m.resTree = nil
 		}
-		// A fresh result invalidates any open resolution tree.
-		m.showRes = false
-		m.resFromAssert = false
-		m.resTree = nil
 		if msg.err != nil {
 			m.connLost = isConnErr(msg.err)
 			// The panel body shows the full error persistently (until the next
@@ -807,6 +809,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.connLost = false
 		m.status = "query complete"
+		if parked {
+			m.status = strings.ReplaceAll(msg.mode, "-", " ") + " complete"
+		}
 		cmds := []tea.Cmd{m.toasts.Push(toast.Success, m.status)}
 		// Record every query — check, list-objects and list-users — so all of
 		// them are rerunnable from the h picker. (The Recent strip renders the
