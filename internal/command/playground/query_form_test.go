@@ -80,24 +80,6 @@ func TestModelLoadRebuildsQueryPlaceholders(t *testing.T) {
 	}
 }
 
-func TestQueryTabMovesFields(t *testing.T) {
-	tm := queryModel(t)
-	tm, _ = tm.Update(key("i"))
-	for _, r := range "user:anne" {
-		tm, _ = tm.Update(key(string(r)))
-	}
-	tm, _ = tm.Update(key("tab"))
-	m := tm.(Model)
-	if m.qmode != 0 || m.qform.FocusedIndex() != 1 || m.qform.Values()[0] != "user:anne" {
-		t.Fatalf("tab: qmode=%d focus=%d vals=%q", m.qmode, m.qform.FocusedIndex(), m.qform.Values())
-	}
-	tm, _ = tm.Update(key("shift+tab"))
-	m = tm.(Model)
-	if m.qmode != 0 || m.qform.FocusedIndex() != 0 {
-		t.Fatalf("shift+tab: qmode=%d focus=%d", m.qmode, m.qform.FocusedIndex())
-	}
-}
-
 func TestQueryBracketsTypeWhileEditing(t *testing.T) {
 	tm := queryModel(t)
 	tm, _ = tm.Update(key("i"))
@@ -132,15 +114,6 @@ func TestQueryBracketsCycleModeKeepingValues(t *testing.T) {
 	m = tm.(Model)
 	if queryModes[m.qmode] != "check" || m.qform.Values()[0] != "user:anne" {
 		t.Fatalf("[ must return to check keeping the user: mode=%q vals=%q", queryModes[m.qmode], m.qform.Values())
-	}
-}
-
-func TestQueryTabNotEditingStartsEdit(t *testing.T) {
-	tm := queryModel(t)
-	tm, _ = tm.Update(key("tab"))
-	m := tm.(Model)
-	if !m.editing || m.qmode != 0 {
-		t.Fatalf("tab: editing=%v qmode=%d", m.editing, m.qmode)
 	}
 }
 

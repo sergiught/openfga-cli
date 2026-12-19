@@ -168,12 +168,12 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		if msg.Y == by {
 			x := bx
 			for i, name := range queryModes {
-				w := len(name) + 2 // Padding(0, 1)
+				w := len(name)
 				if msg.X >= x && msg.X < x+w {
 					m.setQueryMode(i)
 					return m, nil
 				}
-				x += w + 1
+				x += w + len(queryModeGap)
 			}
 		}
 	}

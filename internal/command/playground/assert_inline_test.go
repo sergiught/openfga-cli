@@ -94,7 +94,7 @@ func TestQueryTreeStillClosesInQuery(t *testing.T) {
 }
 
 // Regression: a tree opened by Assertions w must not drag the user back to
-// Assertions when a later tree opened from Tuple Queries (ctrl+r) is closed.
+// Assertions when a later tree opened from Tuple Queries (w) is closed.
 func TestAssertTreeFlagClearedOnLeave(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("7"))
@@ -108,7 +108,7 @@ func TestAssertTreeFlagClearedOnLeave(t *testing.T) {
 	mm.result.vals = [3]string{"user:anne", "viewer", "document:roadmap"}
 	m = mm
 	m, _ = m.Update(queryResultMsg{badge: true, ok: true, vals: [3]string{"user:anne", "viewer", "document:roadmap"}, mode: "check"})
-	m, _ = m.Update(key("ctrl+r"))
+	m, _ = m.Update(key("w"))
 	m, _ = m.Update(resolutionMsg{})
 	m, _ = m.Update(key("esc"))
 	if got := m.(Model).section; got != secQuery {

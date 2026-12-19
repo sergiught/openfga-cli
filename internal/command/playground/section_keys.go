@@ -361,16 +361,16 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			return m, nil
 		}
 		switch key {
-		case "i", "enter", "tab", "shift+tab":
+		case "i", "enter":
 			// Hoisted: enterQueryEdit mutates m through a pointer (editing, and
 			// status on the no-store path), and Go leaves a plain read of m
 			// unordered against that call — see TUI-F8. Same below.
 			cmd := m.enterQueryEdit()
 			return m, cmd
-		case "m", "]":
+		case "m", "]", "tab":
 			// Browse modes without entering the form.
 			m.cycleQueryMode(1)
-		case "[":
+		case "[", "shift+tab":
 			m.cycleQueryMode(-1)
 		case "w":
 			// Show why: the Check resolution tree for the last check.

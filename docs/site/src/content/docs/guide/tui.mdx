@@ -135,12 +135,12 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `/` | Changes | Filter |
 | `r` | Changes | Reload |
 | `i` / `enter` | Tuple Queries | Edit the query |
-| `tab` | Tuple Queries | Start editing (same as `i`) |
-| `tab` / `shift+tab` | Tuple Queries (while editing) | Move to the next / previous field, wrapping |
-| `]` / `[` / `m` | Tuple Queries | Next / previous query mode (`m` is next). Values carry over to the field with the same label. Not available while editing, where `[` and `]` type normally |
+| `tab` / `shift+tab` | Tuple Queries | Next / previous query mode, wrapping. Works while editing too, staying on the same field. Values carry over to the field with the same label |
+| `↑` `↓` | Tuple Queries (while editing) | Move to the previous / next field (`enter` moves on, and runs on the last field) |
+| `]` / `[` / `m` | Tuple Queries | Next / previous query mode (`m` is next). Not available while editing, where `[` and `]` type normally |
 | `H` | Tuple Queries | Recent queries: rerun one from history |
 | `w` | Tuple Queries | Show *why*: the resolution tree for the last check |
-| `ctrl+r` | Tuple Queries (while editing) | Jump straight to the resolution tree without leaving edit mode first |
+| `ctrl+w` | Tuple Queries (while editing) | Jump straight to the resolution tree without leaving edit mode first (this shadows the text field's word delete; `alt+backspace` still deletes a word) |
 | `w` / `esc` | Tuple Queries → resolution tree | Close the resolution tree |
 | `p` | Tuple Queries → resolution tree | Toggle full tree / ACL-path-only view |
 | `←` `→` / `h` `l` | Tuple Queries → resolution tree | Scroll horizontally |

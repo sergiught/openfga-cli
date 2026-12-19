@@ -161,7 +161,7 @@ func (m Model) helpBody() string {
 	case secChanges:
 		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"r", "reload"}, {"v", "compact view"}}
 	case secQuery:
-		section = [][2]string{{"i / ↵", "edit query"}, {"tab / shift+tab", "start editing; next/previous field while editing"}, {"[ ]  m", "previous / next mode"}, {"w", "why: show the check resolution"}, {"H", "recent queries"}}
+		section = [][2]string{{"i / ↵", "edit query"}, {"tab / shift+tab", "next / previous mode (also while editing)"}, {"[ ]  m", "previous / next mode (not while editing)"}, {"↑ ↓", "move between fields while editing"}, {"ctrl+w", "why, while editing"}, {"w", "why: show the check resolution"}, {"H", "recent queries"}}
 	case secAssertions:
 		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "run in place"}, {"w", "why: show the resolution; esc returns"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"t", "run all"}, {"v", "compact view"}}
 	case secAPILogs:
@@ -895,6 +895,9 @@ func span(col *int, label string) [2]int {
 	return [2]int{start, *col}
 }
 
+// queryModeGap separates the mode labels; mouse.go hit-tests against it.
+const queryModeGap = "   "
+
 func (m Model) queryBody() string {
 	if m.storeID == "" {
 		return style.Faint.Render("Select a store first — press 2")
@@ -907,20 +910,20 @@ func (m Model) queryBody() string {
 	}
 
 	// Mode selector: every query mode is shown as a strip with the active one a
-	// bold cyan label and the rest faint; `m` cycles between them (the keys
+	// bold cyan label and the rest faint; `tab` cycles between them (the keys
 	// live in the status bar, not here). The fields carry their own focus
 	// accents, so no extra box is drawn around them — the main panel frames the
 	// whole section.
 	segs := make([]string, len(queryModes))
 	for i, name := range queryModes {
 		if i == m.qmode {
-			segs[i] = lipgloss.NewStyle().Padding(0, 1).Bold(true).Foreground(style.Primary).Render(name)
+			segs[i] = lipgloss.NewStyle().Bold(true).Foreground(style.Primary).Render(name)
 			continue
 		}
-		segs[i] = lipgloss.NewStyle().Padding(0, 1).Foreground(style.Faintc).Render(name)
+		segs[i] = lipgloss.NewStyle().Foreground(style.Faintc).Render(name)
 	}
 	var b strings.Builder
-	b.WriteString(strings.Join(segs, " "))
+	b.WriteString(strings.Join(segs, queryModeGap))
 	b.WriteString("\n\n" + m.qform.View())
 
 	w, _ := m.contentSize()
@@ -1157,7 +1160,7 @@ func (m Model) statusKeys() []string {
 	case m.section == secQuery && m.editing:
 		// Enter advances between fields and only runs on the last one; ctrl+s
 		// runs from anywhere. Spell both out so the hint matches reality.
-		return []string{"↑↓ field", "tab next field", "↵ next/run", "ctrl+s run", "ctrl+r why", "esc done"}
+		return []string{"↑↓ field", "tab mode", "↵ next/run", "ctrl+s run", "ctrl+w why", "esc done"}
 	case m.section == secQuery && m.showRes:
 		return []string{"↑↓←→ scroll", "p ACL path", "w close", "esc close"}
 	}
@@ -1196,7 +1199,7 @@ func (m Model) statusKeys() []string {
 	case secChanges:
 		return []string{"↑↓ move", "/ filter", "r reload", m.compactHint(), "esc back"}
 	case secQuery:
-		return []string{"i/↵ edit", "[ ] mode", "w why", "H recent", "esc back"}
+		return []string{"i/↵ edit", "tab mode", "w why", "H recent", "esc back"}
 	case secAssertions:
 		return []string{"↑↓ move", "↵ run", "w why", "a add", "e edit", "d delete", "t run all", m.compactHint(), "esc back"}
 	case secAPILogs:
@@ -1426,7 +1429,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	case secChanges:
 		groups = [][2]string{{"/", "filter"}, {"v", "compact"}, {"r", "reload"}}
 	case secQuery:
-		groups = [][2]string{{"i", "edit"}, {"[ ]", "mode"}, {"w", "why"}, {"H", "recent"}}
+		groups = [][2]string{{"i", "edit"}, {"tab", "mode"}, {"w", "why"}, {"H", "recent"}}
 	case secAssertions:
 		groups = [][2]string{{"↵", "run"}, {"w", "why"}, {"t", "run all"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}}
 	case secAPILogs:

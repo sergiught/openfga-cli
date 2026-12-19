@@ -30,7 +30,7 @@ func queryPanelModel(t *testing.T) tea.Model {
 }
 
 func TestQueryEditKeyAppliesMutation(t *testing.T) {
-	for _, k := range []string{"i", "enter", "tab", "shift+tab"} {
+	for _, k := range []string{"i", "enter"} {
 		t.Run(k, func(t *testing.T) {
 			tm := queryPanelModel(t)
 			tm, _ = tm.Update(key(k))
@@ -38,21 +38,6 @@ func TestQueryEditKeyAppliesMutation(t *testing.T) {
 				t.Fatalf("%q should leave editing observable on the returned model", k)
 			}
 		})
-	}
-}
-
-// tab starts editing, like i, and leaves the mode alone.
-func TestQueryEditTabStartsEditing(t *testing.T) {
-	tm := queryPanelModel(t)
-	before := tm.(Model).qmode
-
-	tm, _ = tm.Update(key("tab"))
-	m := tm.(Model)
-	if !m.editing {
-		t.Fatal("tab should leave editing observable on the returned model")
-	}
-	if m.qmode != before {
-		t.Fatal("tab must not change the query mode")
 	}
 }
 

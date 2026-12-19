@@ -330,9 +330,9 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.editing = false
 		m.qform.Blur()
 		return m, nil
-	case "ctrl+r":
+	case "ctrl+w":
 		// Jump straight to the resolution tree for the last check, without first
-		// dropping to the panel (esc then r). Plain "r" can't do this here — it is
+		// dropping to the panel (esc then w). Plain "w" can't do this here — it is
 		// a literal character for the query fields.
 		if m.hasResult && m.result.badge {
 			m.editing = false
@@ -343,11 +343,19 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, expandCmd(m.reqCtx, m.client, m.storeID, m.modelID,
 				m.result.vals[0], m.result.vals[1], m.result.vals[2], m.resGen)
 		}
-		m.status = "run a check first (ctrl+r shows why)"
+		m.status = "run a check first (ctrl+w shows why)"
 		return m, m.toasts.Push(toast.Info, m.status)
+	case "tab", "shift+tab":
+		// tab / shift+tab switch the mode, carrying values; ↑/↓ move fields.
+		// The form stays focused on the same (clamped) field index.
+		idx := m.qform.FocusedIndex()
+		dir := 1
+		if msg.String() == "shift+tab" {
+			dir = -1
+		}
+		m.cycleQueryMode(dir)
+		return m, m.qform.FocusIndex(idx)
 	}
-	// tab / shift+tab move between fields (the form handles them); the mode
-	// only changes outside editing, with [ and ].
 	return m.advanceQueryForm(msg)
 }
 

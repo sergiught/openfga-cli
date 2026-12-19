@@ -666,10 +666,9 @@ func TestQueryFormEnterNavigationRunsCheck(t *testing.T) {
 	}
 }
 
-// TestQueryTabEntersEditOnFirstField verifies that i starts editing the first
-// field, and that tab / shift+tab then move between fields without changing
-// the mode.
-func TestQueryTabEntersEditOnFirstField(t *testing.T) {
+// TestQueryEntersEditOnFirstField verifies that i starts editing the first
+// field, and that down / up then move between fields without changing the mode.
+func TestQueryEntersEditOnFirstField(t *testing.T) {
 	cl, _ := openfga.NewClient("http://localhost:8080")
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	mdl := newModel(context.Background(), a, cl, "store-1", "")
@@ -693,17 +692,17 @@ func TestQueryTabEntersEditOnFirstField(t *testing.T) {
 		t.Fatalf("first field = %q, want %q (typing not captured on entry)", got, "user:anne")
 	}
 
-	// tab moves to the next field; the mode only changes outside editing.
-	m = pump(t, m, key("tab"))
+	// down moves to the next field; tab switches the mode instead.
+	m = pump(t, m, key("down"))
 	mod = m.(Model)
 	if !mod.editing || queryModes[mod.qmode] != "check" || mod.qform.FocusedIndex() != 1 {
-		t.Fatalf("tab: editing=%v mode=%q focus=%d, want editing check on field 1", mod.editing, queryModes[mod.qmode], mod.qform.FocusedIndex())
+		t.Fatalf("down: editing=%v mode=%q focus=%d, want editing check on field 1", mod.editing, queryModes[mod.qmode], mod.qform.FocusedIndex())
 	}
 
-	// shift+tab reverses the direction.
-	m = pump(t, m, key("shift+tab"))
+	// up reverses the direction.
+	m = pump(t, m, key("up"))
 	if got := m.(Model).qform.FocusedIndex(); got != 0 {
-		t.Fatalf("shift+tab should go back to field 0, got %d", got)
+		t.Fatalf("up should go back to field 0, got %d", got)
 	}
 }
 
