@@ -1282,23 +1282,18 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 		return m.descendSection()
 	case "n", "a", "e", "d", "f":
 		// Empty-state call-to-action keys ("press a to create one") are panel
-		// actions. Descend into the panel and replay the key so a new user's very
-		// first keystroke works, instead of being a silent no-op on the sidebar.
+		// actions. Enter the panel and replay the key so a new user's very first
+		// keystroke works, instead of being a silent no-op on the sidebar.
 		//
-		// f is such a key only in Tuples ("press f to edit or clear it" when a
+		// Only keys that create or open something replay: d, and e outside the
+		// Model panel, would act on a row the user never selected. f is a
+		// call-to-action only in Tuples ("press f to edit or clear it" when a
 		// filter matches nothing); elsewhere it is panel-local paging, which must
 		// not yank focus out of the sidebar.
-		if key == "f" && m.section != secTuples {
+		if !m.sidebarReplays(key) {
 			return m, nil
 		}
-		m.focus = shell.FocusPanel
-		nm, cmd := m.descendSection()
-		mm, ok := nm.(Model)
-		if !ok {
-			return nm, cmd
-		}
-		m2, cmd2 := mm.handleSectionKey(key, keyMsg(key))
-		return m2, tea.Batch(cmd, cmd2)
+		return m.enterPanelAndReplay(key)
 	}
 	// Any other key the footer advertises for this section (r reload, v compact,
 	// / filter, ...) acts on the panel: descend and replay it. Keys with a sidebar
@@ -1307,6 +1302,20 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 		return m.enterPanelAndReplay(key)
 	}
 	return m, nil
+}
+
+// sidebarReplays reports whether key may be replayed into the panel from the
+// sidebar (key press or footer click) without acting on an unselected row.
+func (m Model) sidebarReplays(key string) bool {
+	switch key {
+	case "d":
+		return false
+	case "e":
+		return m.section == secModel
+	case "f":
+		return m.section == secTuples
+	}
+	return true
 }
 
 // advertisesKey reports whether the footer lists key as one of the section's
@@ -1321,11 +1330,12 @@ func (m Model) advertisesKey(key string) bool {
 	return false
 }
 
-// enterPanelAndReplay moves focus into the panel, as pressing enter on the
-// sidebar does, and replays key there.
+// enterPanelAndReplay moves focus into the panel and replays key there. It
+// enters without starting a Tuple Queries edit (like a digit jump): the
+// replayed key decides whether editing starts, so it is never typed as text.
 func (m Model) enterPanelAndReplay(key string) (tea.Model, tea.Cmd) {
 	m.focus = shell.FocusPanel
-	nm, cmd := m.descendSection()
+	nm, cmd := m.onEnterSection()
 	mm, ok := nm.(Model)
 	if !ok {
 		return nm, cmd
@@ -1398,7 +1408,7 @@ func (m Model) handleHistoryPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 // descendSection is onEnterSection for an explicit descent from the sidebar
-// (enter, l, →, footer click): Tuple Queries additionally starts in its first
+// (enter, l, →, the footer "↵ open" click): Tuple Queries additionally starts in its first
 // field, ready to type. A digit/click/palette jump uses gotoSection instead and
 // lands in the panel without editing, so the next digit still navigates.
 func (m Model) descendSection() (tea.Model, tea.Cmd) {

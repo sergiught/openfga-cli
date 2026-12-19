@@ -242,16 +242,18 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	if hint := m.sh.KeyHit(msg.X, msg.Y); hint != "" {
 		if tok := footerKeyToken(hint); tok != "" {
 			// The advertised actions act on the panel, so a click from the sidebar
-			// descends first, as pressing enter there does.
+			// enters it first, as the same key press does there.
 			if m.focus == shell.FocusSidebar && tok != "ctrl+k" && tok != "?" && tok != "esc" {
-				m.focus = shell.FocusPanel
-				nm, cmd := m.descendSection()
-				mm, ok := nm.(Model)
-				if !ok {
-					return nm, cmd
+				switch {
+				case tok == "q":
+					return m, tea.Quit
+				case tok == "enter":
+					m.focus = shell.FocusPanel
+					return m.descendSection()
+				case len(tok) == 1 && !m.sidebarReplays(tok):
+					return m, nil
 				}
-				m2, cmd2 := mm.handleKey(keyMsg(tok))
-				return m2, tea.Batch(cmd, cmd2)
+				return m.enterPanelAndReplay(tok)
 			}
 			return m.handleKey(keyMsg(tok))
 		}
