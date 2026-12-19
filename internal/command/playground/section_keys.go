@@ -346,7 +346,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 		if m.showRes {
 			switch key {
 			case "w":
-				m.showRes = false
+				m.closeRes()
 			case "p":
 				m.setResPathOnly(!m.resPathOnly)
 			case "left", "h":
@@ -377,6 +377,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			if m.hasResult && m.result.badge {
 				m.beginLoad()
 				m.resGen++
+				m.resFromAssert = false
 				return m, expandCmd(m.reqCtx, m.client, m.storeID, m.modelID,
 					m.result.vals[0], m.result.vals[1], m.result.vals[2], m.resGen)
 			}
@@ -454,20 +455,31 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			}
 			return m, nil
 		case "enter":
+			// Run in place: the row and detail show the verdict; Tuple Queries
+			// and its result are untouched.
+			if it, ok := m.assertionsList.Selected(); ok && it.Index < len(m.assertions) {
+				m.beginLoad()
+				m.assertGen++
+				m.assertExplain = false
+				m.status = "running assertion…"
+				return m, runOneAssertionCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, it.Index, m.assertions[it.Index], m.assertGen)
+			}
+			return m, nil
+		case "w":
+			// Why: run the assertion and open its resolution tree in Tuple
+			// Queries; closing the tree returns here, on the same row.
 			if it, ok := m.assertionsList.Selected(); ok && it.Index < len(m.assertions) {
 				a := m.assertions[it.Index]
 				u, rel, obj := a.TupleKey.User, a.TupleKey.Relation, a.TupleKey.Object
-				// Run the assertion (updates its badge) and open its resolution
-				// tree in the Query panel. Seed only the query coordinates for the
-				// resolution header — leave hasResult false so no verdict shows
-				// until the real Check lands (assertOneMsg); pre-populating a
-				// zero-value result would flash a fabricated "✗ DENIED".
+				// Seed only the query coordinates for the resolution header and
+				// leave hasResult false until the real Check lands (assertOneMsg).
 				m.section = secQuery
+				m.resFromAssert = true
+				m.assertExplain = true
 				m.result = queryResultMsg{badge: true, vals: [3]string{u, rel, obj}, mode: "check"}
 				m.hasResult = false
-				// Two concurrent commands fire here (the assertion check and its
-				// resolution tree) — each needs its own begin so the spinner
-				// doesn't stop the moment whichever lands first.
+				// Two concurrent commands (the check and its tree) each need
+				// their own begin so the spinner outlasts whichever lands first.
 				m.beginLoad()
 				m.beginLoad()
 				m.assertGen++

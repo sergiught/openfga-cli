@@ -577,12 +577,15 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.idx < len(m.assertResults) {
 			m.assertResults[msg.idx] = msg.result
 		}
-		// This is the real verdict for the assertion opened via Enter (see the
-		// secAssertions enter handler): fill the Query panel's result now, so the
-		// verdict reflects the actual Check instead of a fabricated denial.
-		m.result.ok = msg.result.got
-		m.result.badge = true
-		m.hasResult = true
+		// Only a `w` run (assertExplain) feeds the Query panel's result, so the
+		// tree header reflects the real Check; an inline enter run must leave the
+		// Tuple Queries result alone.
+		if m.assertExplain {
+			m.assertExplain = false
+			m.result.ok = msg.result.got
+			m.result.badge = true
+			m.hasResult = true
+		}
 		m.populateAssertions()
 		m.resize()
 		m.status = assertResultWord(msg.result)
@@ -1242,7 +1245,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if m.section == secQuery && m.showRes {
-			m.showRes = false
+			m.closeRes()
 			return m, nil
 		}
 		m.focus = shell.FocusSidebar

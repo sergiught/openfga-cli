@@ -48,11 +48,11 @@ func TestAssertionEnterNoFalseDeny(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("7"))     // jump to Assertions
 	m, _ = m.Update(key("enter")) // descend into the panel
-	m, _ = m.Update(key("enter")) // run + resolve the selected assertion
+	m, _ = m.Update(key("w"))     // run + resolve the selected assertion
 
 	mm := m.(Model)
 	if mm.section != secQuery {
-		t.Fatalf("running an assertion should switch to the Query panel, got section %d", mm.section)
+		t.Fatalf("explaining an assertion should switch to the Query panel, got section %d", mm.section)
 	}
 	if mm.hasResult {
 		t.Fatal("no verdict may be shown before the real Check result lands (would be a fabricated DENY)")

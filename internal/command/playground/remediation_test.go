@@ -407,7 +407,7 @@ func TestSelectStoreConcurrentLoadsKeepSpinnerOn(t *testing.T) {
 	}
 }
 
-// The Assertions "enter" handler fires two concurrent commands (the
+// The Assertions "w" handler fires two concurrent commands (the
 // assertion's own Check and its resolution tree) under a single keypress;
 // each needs its own begin so the first landing can't stop the spinner while
 // the other is still in flight.
@@ -420,7 +420,7 @@ func TestAssertionEnterConcurrentLoadsKeepSpinnerOn(t *testing.T) {
 	mm.pendingLoads, mm.loading = 0, false
 	m = mm
 
-	m, _ = m.Update(key("enter")) // run + resolve the selected assertion
+	m, _ = m.Update(key("w")) // run + resolve the selected assertion
 	mm = m.(Model)
 	if mm.pendingLoads != 2 || !mm.loading {
 		t.Fatalf("running+resolving an assertion should begin 2 concurrent loads, got pendingLoads=%d loading=%v", mm.pendingLoads, mm.loading)

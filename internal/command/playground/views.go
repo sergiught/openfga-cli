@@ -160,7 +160,7 @@ func (m Model) helpBody() string {
 	case secQuery:
 		section = [][2]string{{"i / ↵", "edit query"}, {"tab / shift+tab", "start editing; next/previous field while editing"}, {"[ ]  m", "previous / next mode"}, {"w", "why: show the check resolution"}, {"H", "recent queries"}}
 	case secAssertions:
-		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "run & explain"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"t", "run all"}, {"v", "compact view"}}
+		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "run in place"}, {"w", "why: show the resolution; esc returns"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"t", "run all"}, {"v", "compact view"}}
 	case secAPILogs:
 		section = [][2]string{
 			{"↑↓ / j k", "select request"},
@@ -1085,7 +1085,7 @@ func (m Model) assertionPreview() (string, string) {
 		if r.pass {
 			rows = append(rows, [2]string{"Result", style.Success.Render(style.IconCheck + " PASS")})
 		} else {
-			rows = append(rows, [2]string{"Result", style.Failure.Render(style.IconCross+" FAIL") + style.Faint.Render(" · got "+boolWord(r.got))})
+			rows = append(rows, [2]string{"Result", style.Failure.Render(style.IconCross+" FAIL") + style.Faint.Render(" — expected "+boolDenyAllow(r.expected)+", got "+boolDenyAllow(r.got))})
 		}
 	}
 	// Each contextual tuple on its own line; only the first carries the label so
@@ -1184,7 +1184,7 @@ func (m Model) statusKeys() []string {
 	case secQuery:
 		return []string{"i/↵ edit", "[ ] mode", "w why", "H recent", "esc back"}
 	case secAssertions:
-		return []string{"↑↓ move", "↵ run & explain", "a add", "e edit", "d delete", "t run all", m.compactHint(), "esc back"}
+		return []string{"↑↓ move", "↵ run", "w why", "a add", "e edit", "d delete", "t run all", m.compactHint(), "esc back"}
 	case secAPILogs:
 		return []string{"↑↓/jk list", "J/K scroll", "tab detail", "←→ url", "c fmt", "x clear", "esc back"}
 	case secTestResults:
@@ -1414,7 +1414,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	case secQuery:
 		groups = [][2]string{{"i", "edit"}, {"[ ]", "mode"}, {"w", "why"}, {"H", "recent"}}
 	case secAssertions:
-		groups = [][2]string{{"↵", "run & explain"}, {"t", "run all"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}}
+		groups = [][2]string{{"↵", "run"}, {"w", "why"}, {"t", "run all"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}}
 	case secAPILogs:
 		groups = [][2]string{{"tab", "detail"}, {"J/K", "scroll"}, {"c", "compact"}, {"x", "clear"}}
 	case secTestResults:

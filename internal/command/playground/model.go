@@ -373,10 +373,15 @@ type Model struct {
 	flash        bool        // true for one frame right after a badge result lands
 
 	// check resolution tree (Expand), shown over the query result
-	resVP       viewport.Model
-	resTree     *fga.ResNode
-	showRes     bool
-	resPathOnly bool // collapse to just the granting branch (ACL path) vs full tree
+	resVP   viewport.Model
+	resTree *fga.ResNode
+	showRes bool
+	// resFromAssert marks a tree opened by Assertions `w`; closing it returns
+	// to Assertions (the row selection is untouched). assertExplain lets the
+	// matching assertOneMsg write m.result, which an inline run never does.
+	resFromAssert bool
+	assertExplain bool
+	resPathOnly   bool // collapse to just the granting branch (ACL path) vs full tree
 
 	// full-panel form takeover
 	formKind      formKind
@@ -1293,7 +1298,7 @@ func (m *Model) populateAssertions() {
 			if r.pass {
 				desc = style.Success.Render(style.IconCheck+" PASS") + style.Faint.Render(" · "+exp)
 			} else {
-				desc = style.Failure.Render(style.IconCross+" FAIL") + style.Faint.Render(" · got "+boolWord(r.got))
+				desc = style.Failure.Render(style.IconCross+" FAIL") + style.Faint.Render(" — expected "+boolDenyAllow(r.expected)+", got "+boolDenyAllow(r.got))
 			}
 		}
 		if m.compact {
@@ -1319,6 +1324,24 @@ func (m Model) assertHasResults() bool {
 		}
 	}
 	return false
+}
+
+// closeRes closes the resolution tree. A tree opened from Assertions returns
+// there, on the same row; one opened from Tuple Queries stays in Tuple Queries.
+func (m *Model) closeRes() {
+	m.showRes = false
+	if m.resFromAssert {
+		m.resFromAssert = false
+		m.section = secAssertions
+	}
+}
+
+// boolDenyAllow words an assertion expectation or outcome.
+func boolDenyAllow(b bool) string {
+	if b {
+		return "allow"
+	}
+	return "deny"
 }
 
 func assertResultWord(r assertResult) string {

@@ -196,7 +196,7 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 				m.setResPathOnly(!m.resPathOnly)
 				return m, nil
 			case in(z.close):
-				m.showRes = false
+				m.closeRes()
 				return m, nil
 			}
 		}
