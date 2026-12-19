@@ -162,7 +162,7 @@ func (w *workspace) helpKey(s string) {
 // helpPage is how far pgup/pgdn move the help.
 func (w *workspace) helpPage() int {
 	_, dh := w.sh.DialogSize()
-	return max(dh-2, 1)
+	return max(dh-1, 1)
 }
 
 // saveKey is ctrl+s: a save, unless the file cannot take one.

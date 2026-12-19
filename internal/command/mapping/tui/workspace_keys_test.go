@@ -125,3 +125,16 @@ func TestHelpScrollsByPageAndToTheEnds(t *testing.T) {
 		t.Fatal("a scroll key closed the help")
 	}
 }
+
+// One pgdn moves exactly the rows the dialog shows, so no row is skipped.
+func TestHelpPageStepIsTheVisibleRows(t *testing.T) {
+	h := loadedWs(t, twoRules)
+	h.resize(80, 24)
+	h.press("?")
+	h.view()
+	_, dh := h.w.sh.DialogSize()
+	h.press("pgdown")
+	if want := dh - 1; h.w.helpOff != want {
+		t.Fatalf("pgdn moved the help to row %d; want %d (the visible rows)", h.w.helpOff, want)
+	}
+}
