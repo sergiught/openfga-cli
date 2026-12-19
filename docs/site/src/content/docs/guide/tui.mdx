@@ -70,7 +70,7 @@ A saved playground is left exactly as you kept it. Newer samples shipped by a CL
 
 The `?` overlay renders this same list, filtered to the global keys plus whatever section you're currently in.
 
-A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, `a` adds, `e` edits, `d` deletes, `/` filters the rows already loaded, and `r` reloads (in Tests, `r` runs all). `tab` and `shift+tab` cycle inside the current panel (form fields, query mode, API log detail) and never change section. `esc` or `q` backs out one layer at a time, from a sub-view to the panel to the sidebar, and `q` in the sidebar quits.
+A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, `a` adds, `e` edits, `d` deletes, `/` filters the rows already loaded, and `r` reloads (in Tests, `r` runs all). `tab` and `shift+tab` cycle inside the current panel (form fields, API log detail) and never change section. `esc` or `q` backs out one layer at a time, from a sub-view to the panel to the sidebar, and `q` in the sidebar quits.
 
 | Key | Context | Action |
 | --- | --- | --- |
@@ -135,8 +135,9 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `/` | Changes | Filter |
 | `r` | Changes | Reload |
 | `i` / `enter` | Tuple Queries | Edit the query |
-| `tab` / `shift+tab` | Tuple Queries | Cycle the query mode forward/back |
-| `m` | Tuple Queries | Browse query modes without entering the form |
+| `tab` | Tuple Queries | Start editing (same as `i`) |
+| `tab` / `shift+tab` | Tuple Queries (while editing) | Move to the next / previous field, wrapping |
+| `]` / `[` / `m` | Tuple Queries | Next / previous query mode (`m` is next). Values carry over to the field with the same label. Not available while editing, where `[` and `]` type normally |
 | `H` | Tuple Queries | Recent queries: rerun one from history |
 | `w` | Tuple Queries | Show *why*: the resolution tree for the last check |
 | `ctrl+r` | Tuple Queries (while editing) | Jump straight to the resolution tree without leaving edit mode first |

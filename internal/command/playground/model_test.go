@@ -666,9 +666,9 @@ func TestQueryFormEnterNavigationRunsCheck(t *testing.T) {
 	}
 }
 
-// TestQueryTabEntersEditOnFirstField verifies that shifting modes with tab (and
-// shift+tab) drops straight into the new mode's first field, so typing is
-// captured without pressing i — and that tab keeps switching modes mid-edit.
+// TestQueryTabEntersEditOnFirstField verifies that i starts editing the first
+// field, and that tab / shift+tab then move between fields without changing
+// the mode.
 func TestQueryTabEntersEditOnFirstField(t *testing.T) {
 	cl, _ := openfga.NewClient("http://localhost:8080")
 	a := cli.New(log.New(io.Discard), config.New(), "test")
@@ -693,38 +693,17 @@ func TestQueryTabEntersEditOnFirstField(t *testing.T) {
 		t.Fatalf("first field = %q, want %q (typing not captured on entry)", got, "user:anne")
 	}
 
-	// tab: switch to the next mode, still editing its (reset) first field.
+	// tab moves to the next field; the mode only changes outside editing.
 	m = pump(t, m, key("tab"))
 	mod = m.(Model)
-	if !mod.editing {
-		t.Fatal("tab should keep editing so the first field captures typing")
-	}
-	if queryModes[mod.qmode] != "list-objects" {
-		t.Fatalf("tab should switch mode to list-objects, got %q", queryModes[mod.qmode])
-	}
-
-	// Typing lands in the new mode's first field.
-	for _, r := range "document" {
-		m = pump(t, m, key(string(r)))
-	}
-	if got := m.(Model).qform.Values()[0]; got != "document" {
-		t.Fatalf("first field = %q, want %q", got, "document")
-	}
-
-	// tab mid-edit keeps switching modes, staying in edit on a fresh field.
-	m = pump(t, m, key("tab"))
-	mod = m.(Model)
-	if queryModes[mod.qmode] != "list-users" || !mod.editing {
-		t.Fatalf("tab mid-edit: mode=%q editing=%v, want list-users editing", queryModes[mod.qmode], mod.editing)
-	}
-	if got := mod.qform.Values()[0]; got != "" {
-		t.Fatalf("switching mode should reset fields; field0=%q", got)
+	if !mod.editing || queryModes[mod.qmode] != "check" || mod.qform.FocusedIndex() != 1 {
+		t.Fatalf("tab: editing=%v mode=%q focus=%d, want editing check on field 1", mod.editing, queryModes[mod.qmode], mod.qform.FocusedIndex())
 	}
 
 	// shift+tab reverses the direction.
 	m = pump(t, m, key("shift+tab"))
-	if got := queryModes[m.(Model).qmode]; got != "list-objects" {
-		t.Fatalf("shift+tab should go back to list-objects, got %q", got)
+	if got := m.(Model).qform.FocusedIndex(); got != 0 {
+		t.Fatalf("shift+tab should go back to field 0, got %d", got)
 	}
 }
 

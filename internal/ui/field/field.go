@@ -485,6 +485,14 @@ func (f *Form) moveFocus(d int) tea.Cmd {
 	return f.fields[f.focus].focus()
 }
 
+// Blur drops the caret from the focused field without moving focus, so a form
+// that is not being edited draws no cursor. FocusIndex or Init refocuses it.
+func (f *Form) Blur() {
+	if len(f.fields) > 0 {
+		f.fields[f.focus].blur()
+	}
+}
+
 // FocusIndex focuses the field at index i (clamped), blurring the current one.
 // Used to keep the cursor on a control across a form rebuild.
 func (f *Form) FocusIndex(i int) tea.Cmd {

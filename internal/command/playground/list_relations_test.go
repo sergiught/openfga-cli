@@ -126,14 +126,14 @@ func TestListRelationsFormRunsAndRecordsHistory(t *testing.T) {
 	m, _ = m.Update(storesLoadedMsg{stores: []openfga.Store{{ID: "store-1", Name: "demo"}}})
 	m, _ = m.Update(modelLoadedMsg{modelID: "model-1", graph: sampleGraph()}) // document: owner, viewer
 
-	m, _ = m.Update(key("6"))     // Query section (mode: check)
-	m, _ = m.Update(key("enter")) // descend -> editing
-	m, _ = m.Update(key("tab"))   // -> list-objects
-	m, _ = m.Update(key("tab"))   // -> list-users
-	m, _ = m.Update(key("tab"))   // -> list-relations
+	m, _ = m.Update(key("6")) // Query section (mode: check)
+	m, _ = m.Update(key("]")) // -> list-objects
+	m, _ = m.Update(key("]")) // -> list-users
+	m, _ = m.Update(key("]")) // -> list-relations
 	if mode := queryModes[m.(Model).qmode]; mode != "list-relations" {
-		t.Fatalf("expected list-relations mode after three tabs, got %q", mode)
+		t.Fatalf("expected list-relations mode after three ], got %q", mode)
 	}
+	m, _ = m.Update(key("enter")) // start editing
 
 	for _, r := range "user:anne" {
 		m = pump(t, m, key(string(r)))

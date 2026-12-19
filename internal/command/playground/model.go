@@ -1026,13 +1026,7 @@ func (m *Model) resize() {
 		m.rebuildQueryForm()
 		m.qformWidth = w
 	} else if w != m.qformWidth {
-		vals := m.qform.Values()
-		carets := m.qform.Carets()
-		focus := m.qform.FocusedIndex()
-		m.rebuildQueryForm()
-		m.qform.SetValues(vals)
-		m.qform.SetCarets(carets)
-		m.qform.FocusIndex(focus)
+		m.rebuildQueryFormKeeping()
 		m.qformWidth = w
 	}
 }
@@ -1393,15 +1387,63 @@ func (m *Model) rebuildQueryForm() {
 	m.qform = buildQueryForm(queryModes[m.qmode], w, m.qShowContext, m.graph)
 	m.qform.SetHeight(h - 2)
 	m.qform.Init()
+	if !m.editing {
+		m.qform.Blur()
+	}
+}
+
+// rebuildQueryFormKeeping rebuilds the query form for the current mode and
+// model while keeping its values, carets and focused field. Callers must not
+// have changed the mode, so the fields line up one to one.
+func (m *Model) rebuildQueryFormKeeping() {
+	if m.qform == nil {
+		m.rebuildQueryForm()
+		return
+	}
+	vals := m.qform.Values()
+	carets := m.qform.Carets()
+	focus := m.qform.FocusedIndex()
+	m.rebuildQueryForm()
+	m.qform.SetValues(vals)
+	m.qform.SetCarets(carets)
+	m.qform.FocusIndex(focus)
+	if !m.editing {
+		m.qform.Blur()
+	}
 }
 
 // cycleQueryMode advances the active query mode by dir (+1 next, -1 previous),
-// wrapping around, and rebuilds the form for the new mode. Centralizing the
-// wrap keeps the backward direction from underflowing.
+// wrapping around, and rebuilds the form for the new mode. Each value moves to
+// the field with the same label in the new mode (fields with no match start
+// empty), and the context fields follow. Centralizing the wrap keeps the
+// backward direction from underflowing.
 func (m *Model) cycleQueryMode(dir int) {
+	oldMode := queryModes[m.qmode]
+	oldVals, oldCarets := m.qform.Values(), m.qform.Carets()
+	oldLabels, _ := queryLabels(oldMode, m.graph)
 	n := len(queryModes)
 	m.qmode = (m.qmode + dir + n) % n
 	m.rebuildQueryForm()
+	vals, carets := m.qform.Values(), m.qform.Carets()
+	newMode := queryModes[m.qmode]
+	newLabels, _ := queryLabels(newMode, m.graph)
+	for i := 0; i < queryFieldCount(newMode); i++ {
+		if newLabels[i] == "" {
+			continue
+		}
+		for j := 0; j < queryFieldCount(oldMode); j++ {
+			if oldLabels[j] == newLabels[i] {
+				vals[i], carets[i] = oldVals[j], oldCarets[j]
+			}
+		}
+	}
+	// The context toggle and its fields sit after the mode's inputs.
+	oldN, newN := queryFieldCount(oldMode), queryFieldCount(newMode)
+	for k := 0; oldN+k < len(oldVals) && newN+k < len(vals); k++ {
+		vals[newN+k], carets[newN+k] = oldVals[oldN+k], oldCarets[oldN+k]
+	}
+	m.qform.SetValues(vals)
+	m.qform.SetCarets(carets)
 	m.hasResult = false
 }
 

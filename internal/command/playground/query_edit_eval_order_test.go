@@ -41,9 +41,8 @@ func TestQueryEditKeyAppliesMutation(t *testing.T) {
 	}
 }
 
-// tab and shift+tab cycle the mode before entering the form; both mutations
-// have to survive together, since the form is rebuilt from the new mode.
-func TestQueryEditTabCyclesModeAndEdits(t *testing.T) {
+// tab starts editing, like i, and leaves the mode alone.
+func TestQueryEditTabStartsEditing(t *testing.T) {
 	tm := queryPanelModel(t)
 	before := tm.(Model).qmode
 
@@ -52,8 +51,8 @@ func TestQueryEditTabCyclesModeAndEdits(t *testing.T) {
 	if !m.editing {
 		t.Fatal("tab should leave editing observable on the returned model")
 	}
-	if m.qmode == before {
-		t.Fatal("tab should also advance the query mode")
+	if m.qmode != before {
+		t.Fatal("tab must not change the query mode")
 	}
 }
 

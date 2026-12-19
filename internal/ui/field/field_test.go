@@ -441,3 +441,23 @@ func TestPlaceholderDistinguishableInMono(t *testing.T) {
 		t.Errorf("mono placeholder carries a foreground colour: %v", params)
 	}
 }
+
+func TestFormBlurHidesCursorUntilRefocused(t *testing.T) {
+	f := NewForm(New("A", "a"), New("B", "b"))
+	f.SetWidth(20)
+	f.Init()
+	if !strings.Contains(f.View(), "\x1b[7") {
+		t.Fatalf("focused form should draw a caret: %q", f.View())
+	}
+	f.Blur()
+	if strings.Contains(f.View(), "\x1b[7") {
+		t.Fatalf("blurred form must draw no caret: %q", f.View())
+	}
+	if f.FocusedIndex() != 0 {
+		t.Fatal("Blur must not move focus")
+	}
+	f.FocusIndex(0)
+	if !strings.Contains(f.View(), "\x1b[7") {
+		t.Fatal("FocusIndex should restore the caret")
+	}
+}

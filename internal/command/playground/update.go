@@ -322,6 +322,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.graphVP.SetContent(m.renderGraph())
 		m.resetGraphScroll()
 		m.revealSelectedGraphCard()
+		// The query form's placeholders come from the model.
+		m.rebuildQueryFormKeeping()
 		// A failed persist must never be reported as a clean success — see
 		// persistStore's doc comment for why this can't just be overwritten a
 		// moment later.

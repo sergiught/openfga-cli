@@ -158,7 +158,7 @@ func (m Model) helpBody() string {
 	case secChanges:
 		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"r", "reload"}, {"v", "compact view"}}
 	case secQuery:
-		section = [][2]string{{"i / ↵", "edit query"}, {"tab / shift+tab", "cycle mode"}, {"m", "browse modes"}, {"w", "why: show the check resolution"}, {"H", "recent queries"}}
+		section = [][2]string{{"i / ↵", "edit query"}, {"tab / shift+tab", "start editing; next/previous field while editing"}, {"[ ]  m", "previous / next mode"}, {"w", "why: show the check resolution"}, {"H", "recent queries"}}
 	case secAssertions:
 		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "run & explain"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"t", "run all"}, {"v", "compact view"}}
 	case secAPILogs:
@@ -1143,7 +1143,7 @@ func (m Model) statusKeys() []string {
 	case m.section == secQuery && m.editing:
 		// Enter advances between fields and only runs on the last one; ctrl+s
 		// runs from anywhere. Spell both out so the hint matches reality.
-		return []string{"↑↓ field", "tab mode", "↵ next/run", "ctrl+s run", "ctrl+r why", "esc done"}
+		return []string{"↑↓ field", "tab next field", "↵ next/run", "ctrl+s run", "ctrl+r why", "esc done"}
 	case m.section == secQuery && m.showRes:
 		return []string{"↑↓←→ scroll", "p ACL path", "w close", "esc back"}
 	}
@@ -1182,7 +1182,7 @@ func (m Model) statusKeys() []string {
 	case secChanges:
 		return []string{"↑↓ move", "/ filter", "r reload", m.compactHint(), "esc back"}
 	case secQuery:
-		return []string{"i/↵ edit", "tab mode", "w why", "H recent", "esc back"}
+		return []string{"i/↵ edit", "[ ] mode", "w why", "H recent", "esc back"}
 	case secAssertions:
 		return []string{"↑↓ move", "↵ run & explain", "a add", "e edit", "d delete", "t run all", m.compactHint(), "esc back"}
 	case secAPILogs:
@@ -1412,7 +1412,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	case secChanges:
 		groups = [][2]string{{"/", "filter"}, {"v", "compact"}, {"r", "reload"}}
 	case secQuery:
-		groups = [][2]string{{"i", "edit"}, {"tab", "mode"}, {"w", "why"}, {"H", "recent"}}
+		groups = [][2]string{{"i", "edit"}, {"[ ]", "mode"}, {"w", "why"}, {"H", "recent"}}
 	case secAssertions:
 		groups = [][2]string{{"↵", "run & explain"}, {"t", "run all"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}}
 	case secAPILogs:

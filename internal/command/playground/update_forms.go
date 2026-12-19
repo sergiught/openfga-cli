@@ -328,6 +328,7 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// First esc drops to the (non-editing) panel layer, where r / h /
 		// resolution live; a second esc returns to the tab selection.
 		m.editing = false
+		m.qform.Blur()
 		return m, nil
 	case "ctrl+r":
 		// Jump straight to the resolution tree for the last check, without first
@@ -335,6 +336,7 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// a literal character for the query fields.
 		if m.hasResult && m.result.badge {
 			m.editing = false
+			m.qform.Blur()
 			m.beginLoad()
 			m.resGen++
 			return m, expandCmd(m.reqCtx, m.client, m.storeID, m.modelID,
@@ -342,15 +344,9 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.status = "run a check first (ctrl+r shows why)"
 		return m, m.toasts.Push(toast.Info, m.status)
-	case "tab":
-		// tab keeps shifting modes even mid-edit, landing in the new mode's
-		// first field. Field navigation stays on the arrows and enter.
-		m.cycleQueryMode(1)
-		return m, m.qform.Init()
-	case "shift+tab":
-		m.cycleQueryMode(-1)
-		return m, m.qform.Init()
 	}
+	// tab / shift+tab move between fields (the form handles them); the mode
+	// only changes outside editing, with [ and ].
 	return m.advanceQueryForm(msg)
 }
 
@@ -446,6 +442,7 @@ func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 	m.rebuildQueryForm()
 	m.qform.SetValues(h.vals[:queryFieldCount(h.mode)])
 	m.editing = false
+	m.qform.Blur()
 	a, b, c := h.vals[0], h.vals[1], h.vals[2]
 	// Carry the recorded ABAC context + contextual tuples into the rerun so an
 	// ABAC verdict resolves the same way it did originally; dropping them would
