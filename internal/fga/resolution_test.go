@@ -114,7 +114,7 @@ func TestMarkGrantedUnion(t *testing.T) {
 
 func TestBuildDisplayDirectLeaf(t *testing.T) {
 	// owner := [user:alice] as the resolution root should render as the chain
-	// object -> relation -> Direct Users -> user.
+	// object -> relation -> "<relation>: direct users" -> user.
 	root, _ := ParseResolution(map[string]any{"root": leafUsers("document:roadmap#owner", "user:alice")})
 	MarkGranted(root, "user:alice", GrantResolver{})
 
@@ -126,7 +126,7 @@ func TestBuildDisplayDirectLeaf(t *testing.T) {
 	if rel.kind != dispRelation || rel.label != "document:roadmap#owner" || rel.edge != "owner from" {
 		t.Fatalf("expected the owner relation box with an 'owner from' edge, got %+v", rel)
 	}
-	if len(rel.kids) != 1 || rel.kids[0].kind != dispGroup || rel.kids[0].label != "Direct Users" {
+	if len(rel.kids) != 1 || rel.kids[0].kind != dispGroup || rel.kids[0].label != "owner: direct users" {
 		t.Fatalf("relation should carry a Direct Users group, got %+v", rel.kids)
 	}
 	grp := rel.kids[0]
@@ -166,7 +166,7 @@ func TestRenderResolutionRendersChain(t *testing.T) {
 	root, _ := ParseResolution(map[string]any{"root": leafUsers("document:roadmap#owner", "user:alice")})
 	MarkGranted(root, "user:alice", GrantResolver{})
 	out := ansi.Strip(RenderResolution(root, "user:alice", "document:roadmap", "owner"))
-	for _, want := range []string{"document:roadmap", "owner from", "document:roadmap#owner", "Direct Users", "user:alice"} {
+	for _, want := range []string{"document:roadmap", "owner from", "document:roadmap#owner", "owner: direct users", "user:alice"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("rendered resolution missing %q\n%s", want, out)
 		}

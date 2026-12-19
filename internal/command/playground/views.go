@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
@@ -778,7 +779,7 @@ func (m Model) storePreview() (string, string) {
 	return title, m.kvCard([][2]string{
 		{"Name", s.Name},
 		{"ID", s.ID},
-		{"Created", s.CreatedAt.Format("2006-01-02 15:04:05")},
+		{"Created", localStamp(s.CreatedAt)},
 	})
 }
 
@@ -813,7 +814,7 @@ func (m Model) changePreview() (string, string) {
 	}
 	rows := [][2]string{
 		{"Operation", op},
-		{"Timestamp", c.Timestamp.Format("2006-01-02 15:04:05")},
+		{"Timestamp", localStamp(c.Timestamp)},
 		{"Tuple", fga.FormatUserset(c.TupleKey.Object, c.TupleKey.Relation, c.TupleKey.User)},
 	}
 	return "Change", m.kvCard(append(rows, fga.ConditionRows(c.TupleKey.Condition)...))
@@ -1104,19 +1105,20 @@ func (m Model) historyStrip(maxW int) string {
 	return strings.Join(chips, " ")
 }
 
-// histNotation renders a recorded query as object#relation@user shorthand. Only
+// histNotation renders a recorded query as "user relation object", the notation
+// the result line uses, so Recent and the result agree. Only
 // check queries are recorded (see pushHistory), whose fields are ordered
 // [user, relation, object]; the list-mode ordering (object/type first) is
 // handled too so the label stays correct if that ever changes.
 func histNotation(h histEntry) string {
 	switch h.mode {
 	case "check":
-		return h.vals[2] + "#" + h.vals[1] + "@" + h.vals[0]
+		return h.vals[0] + " " + h.vals[1] + " " + h.vals[2]
 	case "list-relations":
 		// No single relation to show — it tests every relation on the object.
 		return h.vals[0] + " " + icons.Arrow() + " " + h.vals[1]
 	}
-	return h.vals[0] + "#" + h.vals[1] + "@" + h.vals[2]
+	return h.vals[2] + " " + h.vals[1] + " " + h.vals[0]
 }
 
 func (m Model) assertionsBody() string {
@@ -1422,7 +1424,7 @@ func (m Model) sectionStatus() string {
 		}
 		return plural(m.recorder.Len(), "request")
 	case secTestResults:
-		return plural(m.testCount(), "test")
+		return plural(m.testCount(), "test") + " in " + plural(len(m.wb.files), "file")
 	}
 	return ""
 }
@@ -1437,6 +1439,11 @@ func (m Model) testCount() int {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// localStamp and localClock are the one way the TUI shows an instant: in local
+// time, so a store's Created, a change's Timestamp and an API log row agree.
+func localStamp(t time.Time) string { return t.Local().Format("2006-01-02 15:04:05") }
+func localClock(t time.Time) string { return t.Local().Format("15:04:05") }
 
 // --- helpers ---
 
@@ -1625,7 +1632,11 @@ func (m Model) positionText() string {
 		// The open resolution tree has no fields; the form's position would
 		// read as a stale "field 1/4" over it.
 		if m.showRes && m.resTree != nil {
-			return plural(resNodeCount(m.resTree), "node")
+			more := ""
+			if m.resVP.HorizontalScrollPercent() < 1 {
+				more = moreCue()
+			}
+			return more + plural(resNodeCount(m.resTree), "node")
 		}
 		if m.qform == nil {
 			return ""
@@ -1647,7 +1658,7 @@ func (m Model) positionText() string {
 		// The graph runs off the right edge: say so, in the glyph the mode allows.
 		more := ""
 		if len(m.graph.Types) > 0 && !m.editorOpen && m.opt.view == optNone && m.graphVP.HorizontalScrollPercent() < 1 {
-			more = icons.Arrow() + " more · "
+			more = moreCue()
 		}
 		for i, t := range m.graph.Types {
 			if t.Name == m.graphSel {
@@ -1660,6 +1671,10 @@ func (m Model) positionText() string {
 	}
 	return ""
 }
+
+// moreCue is the status-bar prefix saying a pane runs off its right edge, in the
+// glyph the icon mode allows.
+func moreCue() string { return icons.Arrow() + " more · " }
 
 // resNodeCount is the number of nodes in a resolution tree.
 func resNodeCount(n *fga.ResNode) int {

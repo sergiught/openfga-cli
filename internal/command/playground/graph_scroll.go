@@ -381,3 +381,23 @@ func centreIfFits(body string, width int) string {
 	}
 	return strings.Join(lines, "\n")
 }
+
+// rootScrollX is the horizontal offset that brings the tree's root box (the
+// top row of the body) into a pane of the given width: 0 when it already shows
+// at the left edge, else the offset centring the root.
+func rootScrollX(body string, width int) int {
+	first := ""
+	for _, l := range strings.Split(body, "\n") {
+		if strings.TrimSpace(ansi.Strip(l)) != "" {
+			first = ansi.Strip(l)
+			break
+		}
+	}
+	lead := len(first) - len(strings.TrimLeft(first, " "))
+	end := len(strings.TrimRight(first, " "))
+	lead, end = ansi.StringWidth(first[:lead]), ansi.StringWidth(first[:end])
+	if end <= width {
+		return 0
+	}
+	return max((lead+end)/2-width/2, 0)
+}

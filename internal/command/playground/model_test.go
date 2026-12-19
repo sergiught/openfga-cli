@@ -1793,10 +1793,10 @@ func TestTUIPSwitchOverridesInitialEnvironmentSelection(t *testing.T) {
 }
 
 // TestHistNotation verifies the Recent strip renders queries in
-// object#relation@user shorthand (check fields are user/relation/object).
+// "user relation object", the notation the query result line already uses.
 func TestHistNotation(t *testing.T) {
 	got := histNotation(histEntry{mode: "check", vals: [3]string{"user:anne", "viewer", "document:roadmap"}})
-	if want := "document:roadmap#viewer@user:anne"; got != want {
+	if want := "user:anne viewer document:roadmap"; got != want {
 		t.Errorf("histNotation = %q, want %q", got, want)
 	}
 }
@@ -1814,7 +1814,7 @@ func TestListQueriesRecordedInHistory(t *testing.T) {
 	if mod.history[0].mode != "list-users" || mod.history[1].mode != "list-objects" {
 		t.Fatalf("history newest-first should be list-users then list-objects; got %q, %q", mod.history[0].mode, mod.history[1].mode)
 	}
-	if strip := stripANSIView(mod.historyStrip(200)); !strings.Contains(strip, "document#viewer@user:anne") {
+	if strip := stripANSIView(mod.historyStrip(200)); !strings.Contains(strip, "user:anne viewer document") {
 		t.Errorf("recent strip should show the list-objects shorthand; got:\n%s", strip)
 	}
 }

@@ -296,7 +296,7 @@ func apiLogRow(e apilog.Entry, width, hscroll int) string {
 	if e.Attempt > 1 {
 		right = style.Faint.Render(fmt.Sprintf("×%d ", e.Attempt)) + right
 	}
-	prefix := style.Faint.Render(e.Time.Format("15:04:05")) + " " + methodLabel(e.Method) + " "
+	prefix := style.Faint.Render(localClock(e.Time)) + " " + methodLabel(e.Method) + " "
 	// On a narrow list the timestamp goes first, so the path and the status
 	// keep their room instead of the status wrapping onto a second line.
 	if width-lipgloss.Width(right)-1-lipgloss.Width(prefix) < apiLogMinPathW {

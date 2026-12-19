@@ -605,7 +605,22 @@ func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
 		var row string
 		switch n.kind {
 		case wbNodeFile:
-			row = m.wbTreeFileRowIdx(byStem, m.wb.files[n.fileIdx], selected)
+			tf := m.wb.files[n.fileIdx]
+			row = m.wbTreeFileRowIdx(byStem, tf, selected)
+			if selected {
+				selLine = len(lines)
+			}
+			lines = append(lines, row)
+			nodeIdx = append(nodeIdx, i)
+			// Before a run a file lists its test names greyed; they are not
+			// selectable until there are results to select.
+			if !m.wb.collapsed[tf.Path] && len(wbFileTestsIdx(byStem, m.wb.workspace, tf)) == 0 {
+				for _, t := range tf.Tests {
+					lines = append(lines, wbPendingTestRow(t.Name))
+					nodeIdx = append(nodeIdx, -1)
+				}
+			}
+			continue
 		case wbNodeTest:
 			tf := m.wb.files[n.fileIdx]
 			tests := wbFileTestsIdx(byStem, m.wb.workspace, tf)
@@ -747,11 +762,14 @@ func (m Model) wbTreeFileRowIdx(byStem map[string][]modeltest.TestResult, tf *mo
 	if icons.Current() == icons.ModeOff {
 		indicator, collapsedMark = "v", ">"
 	}
-	if m.wb.collapsed[tf.Path] {
+	ran := wbFileTestsIdx(byStem, m.wb.workspace, tf)
+	// ▾ means "children shown": a collapsed file, or one with no tests to list,
+	// keeps ▸.
+	if m.wb.collapsed[tf.Path] || (len(ran) == 0 && len(tf.Tests) == 0) {
 		indicator = collapsedMark
 	}
 	name := wbFileLabel(m.wb.workspace, tf)
-	pass, total := wbFileStatusFrom(wbFileTestsIdx(byStem, m.wb.workspace, tf))
+	pass, total := wbFileStatusFrom(ran)
 	frac := "not run"
 	if total > 0 {
 		frac = itoa(pass) + "/" + itoa(total)
@@ -778,6 +796,16 @@ func wbTreeTestRow(r modeltest.TestResult, stem string, selected, focused bool) 
 		return sel.Render("    "+marker+" ") + text.Render(safeText(label))
 	}
 	return "      " + marker + " " + safeText(label)
+}
+
+// wbPendingTestRow renders a test that has not run yet: its name, greyed, under
+// its file.
+func wbPendingTestRow(name string) string {
+	bullet := "·"
+	if icons.Current() == icons.ModeOff {
+		bullet = "-"
+	}
+	return style.Faint.Render("      " + bullet + " " + safeText(name))
 }
 
 // padRight pads s with spaces to display-width w, for aligning the coverage

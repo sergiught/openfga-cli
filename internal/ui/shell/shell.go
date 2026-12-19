@@ -481,7 +481,13 @@ func (s *Shell) View() string {
 		for y := max(dy, 0); y < min(dy+dh, len(lines)); y++ {
 			lines[y] = strings.Repeat(" ", s.width)
 		}
-		dim := lipgloss.NewStyle().Foreground(style.Blend(style.Fg, style.Faintc, s.dialogP)).Render(strings.Join(lines, "\n"))
+		dimStyle := lipgloss.NewStyle().Foreground(style.Blend(style.Fg, style.Faintc, s.dialogP))
+		dim := dimStyle.Render(strings.Join(lines, "\n"))
+		if last := len(lines) - 1; last >= 0 {
+			if row, ok := s.dimStatusBadge(lines[last], dimStyle); ok {
+				dim = dimStyle.Render(strings.Join(lines[:last], "\n")) + "\n" + row
+			}
+		}
 		layers = append(layers, lipgloss.NewLayer(dim).X(0).Y(0).Z(0))
 		layers = append(layers, lipgloss.NewLayer(dlg).X(dx).Y(dy).Z(2))
 	} else if s.entranceFrac > 0 && s.sidebarOccupied() > 0 {
@@ -809,6 +815,25 @@ func (s *Shell) renderNav(n NavItem, active bool, width, badgeW int) string {
 	badge := ansi.Truncate(n.Badge, badgeW-1, "")
 	out += strings.Repeat(" ", badgeW-lipgloss.Width(badge)) + lipgloss.NewStyle().Foreground(style.Muted).Render(badge)
 	return out
+}
+
+// dimStatusBadge re-renders the footer row under a modal scrim with its mode
+// pill still a filled badge, its text and fill both blended toward the
+// background so it reads as dimmed rather than gone. row is the plain text of
+// the status line; ok is false when there is no pill to restore (no mode, the
+// dialog blanked the row, or mono, where the scrim stays as it is).
+func (s *Shell) dimStatusBadge(row string, rest lipgloss.Style) (string, bool) {
+	if s.status.Mode == "" || style.Active.Name == "mono" {
+		return "", false
+	}
+	plain := ansi.Strip(badge(s.status.Mode, style.Primary))
+	at := strings.Index(row, plain)
+	if at < 0 {
+		return "", false
+	}
+	k := 0.55 * s.dialogP
+	pill := style.Chip(s.status.Mode, style.Blend(style.OnAccent, style.BgBase, k), style.Blend(style.Primary, style.BgBase, k))
+	return rest.Render(row[:at]) + pill + rest.Render(row[at+len(plain):]), true
 }
 
 // badge is a reverse-video label: dark text on the accent (reverse under mono).

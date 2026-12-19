@@ -94,34 +94,6 @@ func TestResolutionHeaderClickActions(t *testing.T) {
 	}
 }
 
-// A wide resolution tree opens left-aligned, so its left-most box is not
-// clipped at column 0; the root centred over the branches may be scrolled to.
-func TestResolutionTreeOpensLeftAlignedWhenWide(t *testing.T) {
-	var kids []*fga.ResNode
-	for i := 0; i < 8; i++ {
-		kids = append(kids, &fga.ResNode{Name: "document:roadmap#branch" + string(rune('a'+i)), Users: []string{"team:engineering#member"}})
-	}
-	root := &fga.ResNode{Name: "document:roadmap#viewer", Op: fga.ResUnion, Children: kids}
-	m := newTestModel()
-	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	mm := m.(Model)
-	mm.result.vals = [3]string{"user:anne", "viewer", "document:roadmap"}
-	mm.resTree = root
-	mm.resVP.SetWidth(60)
-	mm.refreshResVP()
-	if mm.resVP.XOffset() != 0 {
-		t.Fatalf("a wide tree must open unscrolled, got x offset %d", mm.resVP.XOffset())
-	}
-	vp := ansi.Strip(mm.resVP.View())
-	boxAtEdge := false
-	for _, l := range strings.Split(vp, "\n") {
-		boxAtEdge = boxAtEdge || strings.HasPrefix(l, "╭")
-	}
-	if !boxAtEdge {
-		t.Fatalf("the left-most box is clipped:\n%s", vp)
-	}
-}
-
 // A tree narrower than the pane is centred in it.
 func TestResolutionTreeIsCentredWhenItFits(t *testing.T) {
 	root := &fga.ResNode{Name: "document:roadmap#viewer", Users: []string{"user:anne"}}

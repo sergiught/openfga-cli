@@ -12,7 +12,7 @@ import (
 
 // This file renders a Check resolution as a top-down node-link diagram styled
 // after the OpenFGA playground: the queried object on top, the userset
-// relations it resolves through in the middle, a "Direct Users" grouping for
+// relations it resolves through in the middle, a "<relation>: direct users" grouping for
 // directly-assigned users, and the granted users at the bottom. Endpoints (the
 // object and the users) are the tinted nodes; the userset / grouping nodes stay
 // muted; connectors and endpoints on the branch that reaches the queried user
@@ -31,7 +31,7 @@ type dispKind int
 const (
 	dispObject   dispKind = iota // the queried object — an endpoint
 	dispRelation                 // an object#relation userset — an intermediate
-	dispGroup                    // a "Direct Users" grouping — an intermediate
+	dispGroup                    // a "<relation>: direct users" grouping — an intermediate
 	dispUser                     // a concrete user / userset — an endpoint
 )
 
@@ -86,12 +86,21 @@ func dispFromRes(n *ResNode, user string) *dispNode {
 		return d
 	default:
 		// A direct-users leaf (possibly empty).
-		g := &dispNode{label: "Direct Users", kind: dispGroup, granted: n.Granted}
+		g := &dispNode{label: directUsersLabel(n.Name), kind: dispGroup, granted: n.Granted}
 		for _, u := range n.Users {
 			g.kids = append(g.kids, &dispNode{label: u, kind: dispUser, granted: u == user})
 		}
 		return g
 	}
+}
+
+// directUsersLabel names a direct-users box after the relation it belongs to
+// ("reader: direct users"), so several boxes on one tree tell apart.
+func directUsersLabel(name string) string {
+	if _, rel, ok := strings.Cut(name, "#"); ok && rel != "" {
+		return rel + ": direct users"
+	}
+	return "direct users"
 }
 
 // asRelation guarantees inner is presented as a relation box named `name`,

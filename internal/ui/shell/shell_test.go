@@ -2222,3 +2222,29 @@ func TestFooterKeycapClicksSurviveOverflowWithGlyphsOff(t *testing.T) {
 		}
 	}
 }
+
+// Under a modal the footer's mode pill keeps its filled badge, dimmed: still a
+// background fill, but not the full-strength accent it has with no dialog.
+func TestDialogKeepsDimmedModePill(t *testing.T) {
+	if style.Active.Name == "mono" {
+		t.Skip("mono keeps the plain scrim")
+	}
+	s := New()
+	s.SetSize(100, 30)
+	s.SetSidebar([]NavItem{{Label: "Model", Active: true}})
+	s.SetMain("Title", "body")
+	s.SetStatus(Status{Mode: "TUPLES", Keys: []string{"ctrl+s save"}})
+	open := strings.Split(s.View(), "\n")
+	s.SetDialog("Pick", "one\ntwo")
+	rows := strings.Split(s.View(), "\n")
+	row := rows[len(rows)-1]
+	if !strings.Contains(ansi.Strip(row), "TUPLES") {
+		t.Fatalf("the footer should still name the mode: %q", ansi.Strip(row))
+	}
+	if !strings.Contains(row, "48;") {
+		t.Errorf("the mode pill lost its fill under the dialog: %q", row)
+	}
+	if row == open[len(open)-1] {
+		t.Error("the pill should be dimmed under the dialog, not drawn at full strength")
+	}
+}

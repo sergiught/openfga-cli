@@ -611,9 +611,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		{m.changesList, tuplePlaceholder},
 		{m.assertionsList, tuplePlaceholder},
 	} {
-		if fl.list != m.storesList {
-			fl.list.SetFilterHint("press / to filter")
-		}
+		fl.list.SetFilterHint("/ filter")
 		fl.list.SetFilterPlaceholder(fl.placeholder)
 	}
 	// Tuples has two filters: "/" narrows the rows already loaded, "f" re-reads
@@ -1115,9 +1113,10 @@ func (m *Model) refreshResVP() {
 	}
 	body = centreIfFits(body, m.resVP.Width())
 	m.resVP.SetContent(body)
-	// Never scroll on open: a tree wider than the pane starts left-aligned so
-	// its left-most box is not clipped, and a narrower one is centred instead.
-	m.resVP.SetXOffset(0)
+	// A tree wider than the pane starts left-aligned (nothing clipped at column
+	// 0) unless that would hide the root, the box the reader looks for first:
+	// then it opens scrolled to the root. A narrower tree is centred instead.
+	m.resVP.SetXOffset(rootScrollX(body, m.resVP.Width()))
 }
 
 // --- list population ---
@@ -1315,7 +1314,7 @@ func (m *Model) populateChanges() {
 		if ch.Operation == "TUPLE_OPERATION_DELETE" {
 			op = minus + " delete"
 		}
-		ts := ch.Timestamp.Format("2006-01-02 15:04:05")
+		ts := localStamp(ch.Timestamp)
 		tuple := safeText(fga.FormatTuple(ch.TupleKey))
 		title := tuple
 		desc := ts + "  " + op

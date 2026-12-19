@@ -127,7 +127,7 @@ func TestHistoryPickerFilterNarrows(t *testing.T) {
 	if !mm.historyList.SettingFilter() {
 		t.Fatal("expected to be mid-typing a filter")
 	}
-	// Only the user:bob entry's filter text ("check doc:plan#owner@user:bob")
+	// Only the user:bob entry's filter text ("check user:bob owner doc:plan")
 	// contains "bob".
 	if got := len(mm.historyList.Model.VisibleItems()); got != 1 {
 		t.Fatalf("filtering \"bob\" should narrow to 1 visible row, got %d", got)
