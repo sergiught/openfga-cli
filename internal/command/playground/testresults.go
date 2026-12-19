@@ -122,7 +122,7 @@ func clampScroll(off int, up bool, body string, h int) int {
 // a passing test, a short confirmation.
 func (m Model) testResultDetail(r modeltest.TestResult) (string, string) {
 	if r.Passed {
-		return safeText(r.Name), style.Success.Render(style.IconCheck + " passed")
+		return safeText(r.Name), style.Success.Render(testPassMark() + " passed")
 	}
 
 	var b strings.Builder
@@ -130,14 +130,14 @@ func (m Model) testResultDetail(r modeltest.TestResult) (string, string) {
 		if a.Passed {
 			continue
 		}
-		b.WriteString(style.Failure.Render(style.IconCross+" "+safeText(a.Subject)) + "\n")
+		b.WriteString(style.Failure.Render(testFailMark()+" "+safeText(a.Subject)) + "\n")
 		var buf bytes.Buffer
 		modeltest.RenderExplain(&buf, a)
 		b.WriteString(safeMultiline(strings.TrimRight(buf.String(), "\n")) + "\n\n")
 	}
 	if b.Len() == 0 {
 		// A failed test with no per-assertion detail (shouldn't normally happen).
-		return safeText(r.Name), style.Failure.Render(style.IconCross + " failed")
+		return safeText(r.Name), style.Failure.Render(testFailMark() + " failed")
 	}
 	return safeText(r.Name), strings.TrimRight(b.String(), "\n")
 }
@@ -149,4 +149,20 @@ func (m Model) testsEmptyIcon() string {
 		return ""
 	}
 	return icons.I().Check
+}
+
+// testPassMark and testFailMark are the Tests section's pass/fail markers;
+// with glyphs off they are plain ASCII.
+func testPassMark() string {
+	if icons.Current() == icons.ModeOff {
+		return "+"
+	}
+	return style.IconCheck
+}
+
+func testFailMark() string {
+	if icons.Current() == icons.ModeOff {
+		return "x"
+	}
+	return style.IconCross
 }

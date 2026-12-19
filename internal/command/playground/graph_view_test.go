@@ -25,7 +25,7 @@ func TestGraphViewToggle(t *testing.T) {
 	m, _ = m.Update(key("enter")) // focus the pane
 
 	diagram := ansi.Strip(m.(Model).viewString())
-	if strings.Contains(diagram, "v for diagram") {
+	if strings.Contains(diagram, "v diagram") {
 		t.Fatalf("expected the node-link diagram first, got the cost view:\n%s", diagram)
 	}
 
@@ -36,7 +36,7 @@ func TestGraphViewToggle(t *testing.T) {
 
 	m, _ = m.Update(key("v"))
 	weighted := ansi.Strip(m.(Model).viewString())
-	if !strings.Contains(weighted, "cost view — v for diagram") {
+	if !strings.Contains(weighted, "cost view") {
 		t.Fatalf("v did not switch to the cost view:\n%s", weighted)
 	}
 	if !strings.Contains(weighted, "v diagram") {
@@ -45,7 +45,7 @@ func TestGraphViewToggle(t *testing.T) {
 
 	m, _ = m.Update(key("v"))
 	back := ansi.Strip(m.(Model).viewString())
-	if strings.Contains(back, "v for diagram") {
+	if strings.Contains(back, "v diagram") {
 		t.Fatalf("v did not switch back to the diagram:\n%s", back)
 	}
 }

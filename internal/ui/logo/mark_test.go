@@ -10,6 +10,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/style/styletest"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 func plainMark(p float64) []string {
@@ -152,5 +153,21 @@ func TestLogoNodesSoftOnLight(t *testing.T) {
 	}
 	if !strings.Contains(joined, sgr(style.Blend(style.Muted, style.BgBase, 0.45))) {
 		t.Error("unjoined nodes should blend the muted tone toward the background")
+	}
+}
+
+func TestMarkGlyphsOffIsASCII(t *testing.T) {
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	for i, row := range Mark(1) {
+		plain := ansi.Strip(row)
+		for _, r := range plain {
+			if r >= 0xE000 && r <= 0xF8FF {
+				t.Errorf("row %d has private-use rune U+%04X with glyphs off: %q", i, r, plain)
+			}
+		}
+		if w := lipgloss.Width(row); w != MarkWidth {
+			t.Errorf("row %d is %d wide, want %d", i, w, MarkWidth)
+		}
 	}
 }

@@ -124,7 +124,7 @@ func TestWeightedGraphEdgeKinds(t *testing.T) {
 func TestWeightedGraphRender(t *testing.T) {
 	out := ansi.Strip(buildWeightedGraph(wgModel()).render())
 	for _, want := range []string{
-		"weighted graph",              // legend
+		"cost view",                   // legend
 		"document#viewer",             // relation node
 		"union",                       // operator node
 		"document#direct:viewer",      // grouping node

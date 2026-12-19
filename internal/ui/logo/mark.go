@@ -7,6 +7,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 // The OpenFGA mark: a ring of 18 dots on a half-step grid, some joined into
@@ -37,6 +38,15 @@ const (
 	// together draw one round dot.
 	markDotGlyph = "\ue0b6\ue0b4"
 )
+
+// dotGlyph is the dot's glyph: the powerline caps, or plain "()" (the same two
+// cells) when glyphs are off.
+func dotGlyph() string {
+	if icons.Current() == icons.ModeOff {
+		return "()"
+	}
+	return markDotGlyph
+}
 
 // markCol is the first column of the dot in grid column c.
 func markCol(c int) int { return (c*markHalfCols + 1) / 2 }
@@ -104,7 +114,7 @@ func Mark(progress float64) []string {
 			// The whole two-cell glyph goes in the first cell; the second
 			// cell is emptied so the row stays MarkWidth wide.
 			x, y := markCol(dot.col), dot.row*markRowStep
-			paint(x, y, markDotGlyph, t, dot.linked)
+			paint(x, y, dotGlyph(), t, dot.linked)
 			cells[y][x+1] = ""
 		}
 	}

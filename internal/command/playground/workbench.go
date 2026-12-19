@@ -12,6 +12,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/extedit"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
@@ -742,9 +743,12 @@ func (m Model) wbDetail() (string, string) {
 // hot tree-render path does not rescan every result for each file.
 func (m Model) wbTreeFileRowIdx(byStem map[string][]modeltest.TestResult, tf *modeltest.TestFile, selected bool) string {
 	focused := m.focus == shell.FocusPanel
-	indicator := "▾"
+	indicator, collapsedMark := "▾", "▸"
+	if icons.Current() == icons.ModeOff {
+		indicator, collapsedMark = "v", ">"
+	}
 	if m.wb.collapsed[tf.Path] {
-		indicator = "▸"
+		indicator = collapsedMark
 	}
 	name := wbFileLabel(m.wb.workspace, tf)
 	pass, total := wbFileStatusFrom(wbFileTestsIdx(byStem, m.wb.workspace, tf))
@@ -763,9 +767,9 @@ func (m Model) wbTreeFileRowIdx(byStem map[string][]modeltest.TestResult, tf *mo
 // wbTreeTestRow renders a test node nested under its file: a ✓/✗ marker and the
 // bare test name, indented six columns, or marked with the lists' selection bar when selected.
 func wbTreeTestRow(r modeltest.TestResult, stem string, selected, focused bool) string {
-	marker := style.Success.Render(style.IconCheck)
+	marker := style.Success.Render(testPassMark())
 	if !r.Passed {
-		marker = style.Failure.Render(style.IconCross)
+		marker = style.Failure.Render(testFailMark())
 	}
 	label := wbTestLabel(r.Name, stem)
 	if selected {

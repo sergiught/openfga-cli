@@ -567,19 +567,44 @@ func TestGlyphsOffNoGlyphs(t *testing.T) {
 	// Box drawing, separators and block elements the off mode keeps on purpose.
 	kept := func(r rune) bool {
 		return (r >= 0x2500 && r <= 0x259F) || r == '·' || r == '…' || r == '—' || r == '–' ||
-			r == '↑' || r == '↓' || r == '←' || r == '→' || r == '↵' || r == '●' || r == '✗' || r == '▎' ||
-			r == '\ue0b6' || r == '\ue0b4' // the OpenFGA logo mark is brand art, drawn regardless of the glyph mode
+			r == '↑' || r == '↓' || r == '←' || r == '→' || r == '↵' || r == '●' || r == '✗' || r == '▎'
+	}
+	check := func(name, view string) {
+		if strings.Contains(view, "✓") {
+			t.Errorf("%s: glyphs off, but a check mark remains:\n%s", name, view)
+		}
+		for _, r := range view {
+			if r > 0x2000 && !kept(r) {
+				t.Errorf("%s: glyphs off, but %q (U+%04X) remains", name, r, r)
+			}
+		}
 	}
 	m := newTestModel().(Model)
 	nm, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
 	nm, _ = nm.Update(key("8"))
-	view := ansi.Strip(nm.(Model).viewString())
-	if strings.Contains(view, "✓") {
-		t.Errorf("glyphs off, but a check mark remains:\n%s", view)
+	check("empty tests", ansi.Strip(nm.(Model).viewString()))
+
+	// With results present: passing and failing badges, tree and detail.
+	rm := seedTreeModel(t)
+	wm, _ := rm.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	rm = wm.(Model)
+	check("tests with results", ansi.Strip(rm.viewString()))
+	for range 2 { // onto the failing test
+		wm, _ = rm.Update(key("down"))
+		rm = wm.(Model)
 	}
-	for _, r := range view {
-		if r > 0x2000 && !kept(r) {
-			t.Errorf("glyphs off, but %q (U+%04X) remains", r, r)
+	check("failing test selected", ansi.Strip(rm.viewString()))
+}
+
+func TestSidebarNoIconGapWhenGlyphsOff(t *testing.T) {
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	m := newTestModel().(Model)
+	nm, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	view := ansi.Strip(nm.(Model).viewString())
+	for _, want := range []string{" 2 Stores", " 3 Model", " 8 Tests", " 9 API Logs"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("sidebar should put the label right after the key column, missing %q:\n%s", want, view)
 		}
 	}
 }
