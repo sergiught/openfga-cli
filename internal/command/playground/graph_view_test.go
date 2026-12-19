@@ -25,8 +25,8 @@ func TestGraphViewToggle(t *testing.T) {
 	m, _ = m.Update(key("enter")) // focus the pane
 
 	diagram := ansi.Strip(m.(Model).viewString())
-	if strings.Contains(diagram, "weighted graph") {
-		t.Fatalf("expected the node-link diagram first, got weighted graph:\n%s", diagram)
+	if strings.Contains(diagram, "v for diagram") {
+		t.Fatalf("expected the node-link diagram first, got the cost view:\n%s", diagram)
 	}
 
 	// The focused pane footer advertises the toggle (the view you'd switch to).
@@ -36,8 +36,8 @@ func TestGraphViewToggle(t *testing.T) {
 
 	m, _ = m.Update(key("v"))
 	weighted := ansi.Strip(m.(Model).viewString())
-	if !strings.Contains(weighted, "weighted graph") {
-		t.Fatalf("v did not switch to the weighted graph:\n%s", weighted)
+	if !strings.Contains(weighted, "cost view — v for diagram") {
+		t.Fatalf("v did not switch to the cost view:\n%s", weighted)
 	}
 	if !strings.Contains(weighted, "v diagram") {
 		t.Errorf("model footer should advertise 'v diagram' on the weighted graph")
@@ -45,7 +45,7 @@ func TestGraphViewToggle(t *testing.T) {
 
 	m, _ = m.Update(key("v"))
 	back := ansi.Strip(m.(Model).viewString())
-	if strings.Contains(back, "weighted graph") {
+	if strings.Contains(back, "v for diagram") {
 		t.Fatalf("v did not switch back to the diagram:\n%s", back)
 	}
 }

@@ -2012,3 +2012,81 @@ func TestSidebarGroupHeadersDropWhenShort(t *testing.T) {
 		}
 	}
 }
+
+// overlayMargins returns the blank columns left and right of the widest row of
+// the dialog box in a rendered frame, found by its border corners.
+func overlayMargins(t *testing.T, view string) (int, int) {
+	t.Helper()
+	for _, ln := range strings.Split(ansi.Strip(view), "\n") {
+		if l := strings.Index(ln, "╭"); l >= 0 {
+			r := strings.LastIndex(ln, "╮")
+			return lipgloss.Width(ln[:l]), lipgloss.Width(ln) - lipgloss.Width(ln[:r+len("╮")])
+		}
+	}
+	t.Fatalf("no dialog border in view:\n%s", ansi.Strip(view))
+	return 0, 0
+}
+
+func TestOverlaysCentredInWindow(t *testing.T) {
+	for _, wide := range []bool{false, true} {
+		s := New()
+		s.SetSize(150, 40)
+		s.SetSidebar([]NavItem{{Label: "Model", Active: true}})
+		s.SetMain("Title", "body")
+		if wide {
+			s.SetWideDialog("Keys", "one\ntwo")
+		} else {
+			s.SetDialog("Pick", "one\ntwo")
+		}
+		l, r := overlayMargins(t, s.View())
+		if d := l - r; d < -1 || d > 1 {
+			t.Errorf("wide=%v: margins %d/%d differ by more than 1", wide, l, r)
+		}
+		x0, _ := s.OverlayOrigin(lipgloss.Width(s.renderDialog()), 5)
+		if x0 < 0 {
+			t.Errorf("negative offset %d", x0)
+		}
+	}
+	s := New()
+	s.SetSize(40, 20)
+	if x, y := s.OverlayOrigin(60, 30); x != 0 || y != 0 {
+		t.Errorf("an overlay larger than the window must sit at the origin, got %d,%d", x, y)
+	}
+}
+
+func TestBreadcrumbSeparatorEvenSpacing(t *testing.T) {
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	for _, mode := range []icons.Mode{icons.ModeNerdFont, icons.ModeUnicode, icons.ModeOff} {
+		icons.Apply(mode)
+		s := New()
+		s.SetSize(140, 30)
+		s.SetTopBar(TopBar{
+			Profile: TopSeg{"P", "default"}, Store: TopSeg{"S", "my-store"}, Model: TopSeg{"M", "01ARZ3NDEK"},
+			Conn: ConnOnline, ConnLabel: "connected",
+		})
+		right, spans := s.topBarRightFor(topFit{})
+		plain := ansi.Strip(right)
+		sep := "›"
+		if mode == icons.ModeOff {
+			sep = ">"
+		}
+		if got := strings.Count(plain, " "+sep+" "); got != 2 {
+			t.Errorf("mode %v: want 2 separators with one space each side, got %d: %q", mode, got, plain)
+		}
+		if got := strings.Count(plain, sep); got != 2 {
+			t.Errorf("mode %v: want exactly 2 %q, got %d: %q", mode, sep, got, plain)
+		}
+		if len(spans) == 3 && spans[1].start != spans[0].end+3 {
+			t.Errorf("mode %v: span offsets disagree with the separator width", mode)
+		}
+	}
+}
+
+func TestSidebarNoIconGapWhenOff(t *testing.T) {
+	s := New()
+	n := NavItem{Label: "Model", Key: "3"}
+	row := ansi.Strip(s.renderNav(n, false, 30, 4))
+	if !strings.HasPrefix(row, " 3 Model") {
+		t.Errorf("with no icon the label should follow the key column directly: %q", row)
+	}
+}

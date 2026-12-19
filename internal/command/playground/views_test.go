@@ -510,3 +510,99 @@ func TestModelFooterLabels(t *testing.T) {
 		}
 	}
 }
+
+// boxMargins returns the blank columns left and right of the rounded box in a
+// frame, from its top border row.
+func boxMargins(t *testing.T, view string) (int, int) {
+	t.Helper()
+	for _, ln := range strings.Split(ansi.Strip(view), "\n") {
+		if l := strings.Index(ln, "╭"); l >= 0 {
+			rs := []rune(ln)
+			lc := len([]rune(ln[:l]))
+			rc := -1
+			for i, r := range rs {
+				if r == '╮' {
+					rc = i
+				}
+			}
+			if rc < 0 {
+				continue
+			}
+			return lc, len(rs) - 1 - rc
+		}
+	}
+	t.Fatalf("no box in view:\n%s", ansi.Strip(view))
+	return 0, 0
+}
+
+func TestOverlaysCentredInWindow(t *testing.T) {
+	open := map[string]func(Model) Model{
+		"palette": func(m Model) Model {
+			nm, _ := m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+			return nm.(Model)
+		},
+		"help": func(m Model) Model {
+			nm, _ := m.Update(key("?"))
+			return nm.(Model)
+		},
+		"dialog": func(m Model) Model {
+			nm, _ := m.Update(key("a")) // add profile form
+			return nm.(Model)
+		},
+	}
+	for name, fn := range open {
+		m := newTestModel().(Model)
+		nm, _ := m.Update(tea.WindowSizeMsg{Width: 150, Height: 40})
+		m = fn(nm.(Model))
+		l, r := boxMargins(t, m.viewString())
+		if d := l - r; d < -1 || d > 1 {
+			t.Errorf("%s: margins %d/%d differ by more than 1", name, l, r)
+		}
+	}
+}
+
+func TestGlyphsOffNoGlyphs(t *testing.T) {
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	// Box drawing, separators and block elements the off mode keeps on purpose.
+	kept := func(r rune) bool {
+		return (r >= 0x2500 && r <= 0x259F) || r == '·' || r == '…' || r == '—' || r == '–' ||
+			r == '↑' || r == '↓' || r == '←' || r == '→' || r == '↵' || r == '●' || r == '✗' || r == '▎' ||
+			r == '\ue0b6' || r == '\ue0b4' // the OpenFGA logo mark is brand art, drawn regardless of the glyph mode
+	}
+	m := newTestModel().(Model)
+	nm, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	nm, _ = nm.Update(key("8"))
+	view := ansi.Strip(nm.(Model).viewString())
+	if strings.Contains(view, "✓") {
+		t.Errorf("glyphs off, but a check mark remains:\n%s", view)
+	}
+	for _, r := range view {
+		if r > 0x2000 && !kept(r) {
+			t.Errorf("glyphs off, but %q (U+%04X) remains", r, r)
+		}
+	}
+}
+
+func TestCostViewNaming(t *testing.T) {
+	m := newTestModel()
+	m, _ = m.Update(key("3"))
+	m, _ = m.Update(key("enter"))
+	m, _ = m.Update(key("v"))
+	view := ansi.Strip(m.(Model).viewString())
+	if !strings.Contains(view, "cost view") || strings.Contains(view, "weighted graph") {
+		t.Errorf("cost screen should be called cost view, never weighted graph:\n%s", view)
+	}
+}
+
+func TestResolutionHintMatchesFooter(t *testing.T) {
+	keys, _ := strings.CutSuffix(resHintClose, " close")
+	q := newTestModel().(Model)
+	q.section, q.focus, q.showRes = secQuery, shell.FocusPanel, true
+	footer := strings.Join(q.statusKeys(), " | ")
+	for _, k := range strings.Split(keys, "/") {
+		if !strings.Contains(footer, k+" close") {
+			t.Errorf("header closes with %q but the footer is %q", k, footer)
+		}
+	}
+}

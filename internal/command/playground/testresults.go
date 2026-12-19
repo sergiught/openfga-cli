@@ -25,7 +25,7 @@ func firstFailedTest(results []modeltest.TestResult) int {
 // workspace's test files with their tests nested under them (wbTreeBody).
 func (m Model) testResultsBody() string {
 	if m.wb.workspace == nil || len(m.wb.files) == 0 {
-		return m.emptyState(icons.I().Check, "No test workspace loaded", "Run `ofga model test --playground` to run a workspace's tests")
+		return m.emptyState(m.testsEmptyIcon(), "No test workspace loaded", "Run `ofga model test --playground` to run a workspace's tests")
 	}
 	if m.wb.running {
 		return m.spinner.View() + " running tests…"
@@ -140,4 +140,13 @@ func (m Model) testResultDetail(r modeltest.TestResult) (string, string) {
 		return safeText(r.Name), style.Failure.Render(style.IconCross + " failed")
 	}
 	return safeText(r.Name), strings.TrimRight(b.String(), "\n")
+}
+
+// testsEmptyIcon is the Tests empty state's glyph: the check mark, or nothing
+// with glyphs off, where it would be the lone symbol on the screen.
+func (m Model) testsEmptyIcon() string {
+	if icons.Current() == icons.ModeOff {
+		return ""
+	}
+	return icons.I().Check
 }

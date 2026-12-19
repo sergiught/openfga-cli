@@ -157,7 +157,7 @@ func TestResolutionTreeCounterAndHints(t *testing.T) {
 			t.Fatalf("hint %q has no label", k)
 		}
 	}
-	if !strings.Contains(strings.Join(mm.statusKeys(), "|"), "esc back") {
+	if !strings.Contains(strings.Join(mm.statusKeys(), "|"), "esc close") {
 		t.Fatalf("tree hints must label esc: %v", mm.statusKeys())
 	}
 }

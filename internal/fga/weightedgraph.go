@@ -385,7 +385,7 @@ func (g weightedGraph) header() string {
 		colorRune('─', style.Violet) + " " + style.Faint.Render("logical"),
 	}, "  ")
 	l1 := style.Subtitle.Render("schema "+style.SanitizeTerminal(g.schema)) + "    " +
-		style.Faint.Render("weighted graph") + "    " + nodes
+		style.Faint.Render("cost view") + "    " + nodes
 	l2 := edges + "    " + style.Faint.Render("v diagram") + "    " + style.Faint.Render("↑↓←→ pan")
 	return l1 + "\n" + l2
 }

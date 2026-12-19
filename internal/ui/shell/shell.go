@@ -218,9 +218,15 @@ func (s *Shell) InDialog(x, y int) bool {
 	}
 	dlg := s.renderDialog()
 	dw, dh := lipgloss.Width(dlg), lipgloss.Height(dlg)
-	dx := (s.width - dw) / 2
-	dy := (s.height - dh) / 2
+	dx, dy := s.OverlayOrigin(dw, dh)
 	return x >= dx && x < dx+dw && y >= dy && y < dy+dh
+}
+
+// OverlayOrigin is the top-left screen cell of a w x h overlay (dialog,
+// palette or help) centred in the whole window. An overlay larger than the
+// window sits at the edge, never at a negative offset.
+func (s *Shell) OverlayOrigin(w, h int) (int, int) {
+	return max((s.width-w)/2, 0), max((s.height-h)/2, 0)
 }
 
 // SetTop sets the pre-styled text beside the badge (left) and at the far right
@@ -461,8 +467,7 @@ func (s *Shell) View() string {
 
 		dlg := s.renderDialog()
 		dw, dh := lipgloss.Width(dlg), lipgloss.Height(dlg)
-		dx := (s.width - dw) / 2
-		dy := (s.height - dh) / 2
+		dx, dy := s.OverlayOrigin(dw, dh)
 		if s.dialogP < 0.5 {
 			if dy > 0 {
 				dy-- // rises into place, never above the top
@@ -915,7 +920,11 @@ func (s *Shell) topBarRightFor(f topFit) (string, []crumbSpan) {
 	if t.Model.Text != "" && !f.noModel {
 		add("model", crumb(TopSeg{t.Model.Icon, cut(t.Model.Text, f.modelMax) + t.Suffix}, style.Orange))
 	}
-	right := strings.Join(segs, style.Faint.Render(" › "))
+	sep := " › "
+	if icons.Current() == icons.ModeOff {
+		sep = " > " // glyphs off: plain ASCII, same width
+	}
+	right := strings.Join(segs, style.Faint.Render(sep))
 	if t.Conn != ConnNone {
 		if right != "" {
 			right += " "

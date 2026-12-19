@@ -222,9 +222,9 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			m.revealSelectedGraphCard()
 			if m.graphView == 1 {
 				m.snapGraphTo(firstVisibleRow(body, m.graphVP.Width()))
-				m.status = "weighted graph — v for diagram"
+				m.status = "cost view — v for diagram"
 			} else {
-				m.status = "model diagram — v for weighted graph"
+				m.status = "model diagram — v for cost view"
 			}
 			return m, nil
 		case "tab", "shift+tab":
