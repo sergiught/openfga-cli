@@ -128,7 +128,7 @@ func (m Model) paletteCommands() []paletteCmd {
 		}})
 	}
 	for _, s := range m.stores {
-		cmds = append(cmds, paletteCmd{"Switch store: " + s.Name, m.sectionHint("enter", secStores), func(m Model) (tea.Model, tea.Cmd) {
+		cmds = append(cmds, paletteCmd{"Switch store: " + s.Name, m.sectionHint("enter", secModel), func(m Model) (tea.Model, tea.Cmd) {
 			cmd := m.selectStore(s)
 			nm, navCmd := inSection(m, secModel, "")
 			return nm, tea.Batch(cmd, navCmd)

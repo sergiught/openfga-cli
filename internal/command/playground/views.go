@@ -1154,7 +1154,7 @@ func (m Model) statusKeys() []string {
 	case m.opt.dialog:
 		return []string{"↑↓ scroll", "y write", "esc cancel"}
 	case m.paletteOpen:
-		return []string{"↑↓ choose", "↵ run", "esc close"}
+		return []string{"↑↓ choose", "↵ run", "esc/ctrl+k close"}
 	case m.formKind == formCreateStore:
 		// Single-field form: Enter submits (ctrl+s also works); match the dialog hint.
 		return []string{"↵ create", "esc cancel"}

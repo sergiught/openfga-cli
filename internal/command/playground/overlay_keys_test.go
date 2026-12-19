@@ -151,3 +151,61 @@ func TestQInPickerFilterIsTyped(t *testing.T) {
 		t.Error("q while typing a filter must not close the picker")
 	}
 }
+
+func TestSwitchStoreRowNamesWhereItLands(t *testing.T) {
+	m := helpModel(110, 32, secAPILogs)
+	var row string
+	for _, c := range m.paletteCommands() {
+		if c.title == "Switch store: other" {
+			row = c.keyHint
+			// Landing section: run it and read the model back.
+			nm, _ := c.run(m)
+			if got := sectionNames[nm.(Model).section]; !strings.Contains(c.keyHint, "(goes to "+got+")") {
+				t.Errorf("row says %q but lands on %s", c.keyHint, got)
+			}
+		}
+	}
+	if row == "" {
+		t.Fatal("no Switch store row")
+	}
+}
+
+func TestPaletteHintsUseFullSectionNames(t *testing.T) {
+	m := helpModel(110, 32, secQuery)
+	for _, c := range m.paletteCommands() {
+		if (c.title == "Run a check" || c.title == "Recent queries") && !strings.Contains(c.keyHint, "Tuple Queries") {
+			t.Errorf("%s hint = %q, want full name Tuple Queries", c.title, c.keyHint)
+		}
+	}
+	m = helpModel(110, 32, secTuples)
+	for _, c := range m.paletteCommands() {
+		if (c.title == "Run a check" || c.title == "Recent queries") && !strings.Contains(c.keyHint, "(goes to Tuple Queries)") {
+			t.Errorf("%s hint = %q", c.title, c.keyHint)
+		}
+	}
+}
+
+func TestPaletteStatusFooterNamesCtrlK(t *testing.T) {
+	m := helpModel(110, 32, secTuples)
+	m.paletteOpen = true
+	if got := strings.Join(m.statusKeys(), "|"); !strings.Contains(got, "esc/ctrl+k close") {
+		t.Errorf("footer = %q", got)
+	}
+}
+
+func TestCtrlKClosesPaletteAndQClosesHelp(t *testing.T) {
+	m := helpModel(110, 32, secTuples)
+	nm, _ := m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	if !nm.(Model).paletteOpen {
+		t.Fatal("palette did not open")
+	}
+	nm, _ = nm.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	if nm.(Model).paletteOpen {
+		t.Error("ctrl+k did not close the palette")
+	}
+	m.helpOpen = true
+	nm, _ = m.Update(key("q"))
+	if nm.(Model).helpOpen {
+		t.Error("q did not close help")
+	}
+}
