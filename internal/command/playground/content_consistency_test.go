@@ -183,3 +183,16 @@ func TestResolutionTreeShowsMoreCue(t *testing.T) {
 		t.Errorf("a tree that fits needs no cue, got %q", got)
 	}
 }
+
+// The Changes card writes its tuple like the result line and history: user
+// relation object, not object#relation@user.
+func TestChangeCardUsesTheResultTupleNotation(t *testing.T) {
+	m := newTestModel().(Model)
+	m.changes = []openfga.TupleChange{{Operation: "TUPLE_OPERATION_WRITE", TupleKey: openfga.TupleKey{User: "user:anne", Relation: "reader", Object: "doc:1"}}}
+	m.populateChanges()
+	_, change := m.changePreview()
+	plain := strings.Join(strings.Fields(stripANSIView(change)), " ") // the card may wrap
+	if !strings.Contains(plain, "user:anne reader doc:1") || strings.Contains(plain, "doc:1#reader@user:anne") {
+		t.Errorf("change card tuple notation:\n%s", plain)
+	}
+}

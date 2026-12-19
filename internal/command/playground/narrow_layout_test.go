@@ -311,3 +311,15 @@ func TestHelpEscRowReadsInGlyphsOff(t *testing.T) {
 		t.Errorf("unicode: want the arrow:\n%s", h)
 	}
 }
+
+// A cut next to an already shortened ID must not leave two ellipses in a row.
+func TestAPILogRowNeverDoublesTheEllipsis(t *testing.T) {
+	path := "/stores/01MA55ABCDEFGHJKMNPQRS18YB/authorization-models"
+	for w := 24; w <= 70; w++ {
+		for _, scroll := range []int{0, 3} {
+			if row := ansi.Strip(apiLogRow(longPathEntry(path), w, scroll)); strings.Contains(row, "……") {
+				t.Errorf("width %d scroll %d: double ellipsis in %q", w, scroll, row)
+			}
+		}
+	}
+}

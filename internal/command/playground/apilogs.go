@@ -318,9 +318,11 @@ func apiLogRow(e apilog.Entry, width, hscroll int) string {
 	if hscroll > 0 {
 		pr = pr[hscroll:]
 	}
-	shown := ansi.Truncate(string(pr), pathW, "…")
+	var shown string
 	if hscroll == 0 {
 		shown = midTruncate(string(pr), pathW)
+	} else {
+		shown = mergeEllipses(ansi.Truncate(string(pr), pathW, "…"))
 	}
 	if pad := pathW - lipgloss.Width(shown); pad > 0 {
 		shown += strings.Repeat(" ", pad)
@@ -339,7 +341,16 @@ func midTruncate(s string, w int) string {
 	}
 	head := (w - 1) / 3
 	tail := w - 1 - head
-	return ansi.Truncate(s, head, "") + "…" + ansi.TruncateLeft(s, lipgloss.Width(s)-tail, "")
+	return mergeEllipses(ansi.Truncate(s, head, "") + "…" + ansi.TruncateLeft(s, lipgloss.Width(s)-tail, ""))
+}
+
+// mergeEllipses collapses a run of "…" into one, so a cut that lands next to an
+// already elided ID never reads "……".
+func mergeEllipses(s string) string {
+	for strings.Contains(s, "……") {
+		s = strings.ReplaceAll(s, "……", "…")
+	}
+	return s
 }
 
 // ulidRE matches a 26-character ULID (the OpenFGA store and model ID shape).

@@ -815,7 +815,7 @@ func (m Model) changePreview() (string, string) {
 	rows := [][2]string{
 		{"Operation", op},
 		{"Timestamp", localStamp(c.Timestamp)},
-		{"Tuple", fga.FormatUserset(c.TupleKey.Object, c.TupleKey.Relation, c.TupleKey.User)},
+		{"Tuple", c.TupleKey.User + " " + c.TupleKey.Relation + " " + c.TupleKey.Object},
 	}
 	return "Change", m.kvCard(append(rows, fga.ConditionRows(c.TupleKey.Condition)...))
 }
