@@ -65,7 +65,18 @@ func (m Model) viewString() string {
 	m.sh.SetTopBar(m.topBarPills())
 	m.sh.SetStatus(st)
 
-	if title, body := m.dialogContent(); body != "" {
+	title, body := m.dialogContent()
+	footer := ""
+	if title == "Write Tuple" {
+		footer = dialogFooter()
+	}
+	if footer != "" {
+		// Leave the pinned footer its rows inside the dialog budget.
+		_, dh := m.sh.DialogSize()
+		m.form.SetHeight(max(dh-(m.sh.DialogFooterRows(footer)-2), 1))
+		title, body = m.dialogContent() // redraw the form at its new height
+	}
+	if body != "" {
 		m.sh.SetDialogProgress(m.clock.Progress("dialog"))
 		if m.formErr != "" || m.confirm != nil {
 			m.sh.SetDialog(title, body, style.Red) // error / destructive: red title + border
@@ -74,6 +85,7 @@ func (m Model) viewString() string {
 		} else {
 			m.sh.SetDialog(title, body)
 		}
+		m.sh.SetDialogFooter(footer)
 		m.sh.SetDialogScroll(0)
 		if m.helpOpen {
 			m.sh.SetDialogScroll(m.helpScroll)
@@ -299,7 +311,12 @@ func (m Model) dialogContent() (string, string) {
 		}
 		return "Confirm", body
 	case m.paletteOpen:
-		return "Command palette", lipgloss.NewStyle().Foreground(style.Primary).Render("› ") + safeText(m.paletteQuery) + style.Faint.Render("▏") + "\n" + m.paletteList.View() + "\n" + style.Faint.Render("↑↓ choose · enter go · esc close")
+		prompt := lipgloss.NewStyle().Foreground(style.Primary).Render("› ") + safeText(m.paletteQuery) + style.Faint.Render("▏")
+		if m.paletteCompact() {
+			// No title or spacer rows: the list gets the room.
+			return "", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render("↑↓ · ⏎ · esc")
+		}
+		return "Command palette", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render("↑↓ choose · enter go · esc close")
 	case m.wb.newPromptOpen:
 		return "New test file", style.Faint.Render("in "+safeText(m.wb.newPromptDir)+"/") +
 			"\n" + style.Value.Render("> "+safeText(m.wb.newPromptInput)) +
@@ -307,7 +324,7 @@ func (m Model) dialogContent() (string, string) {
 	case m.formKind == formCreateStore:
 		return "Create Store", m.form.View() + "\n\n" + style.Faint.Render("↵ create · esc cancel")
 	case m.formKind == formWriteTuple:
-		return "Write Tuple", m.form.View()
+		return "Write Tuple", m.form.View() // hint: dialogFooter
 	case m.formKind == formTupleFilter:
 		subtitle := "Re-reads from the server; needs an object.\nSubmit all blank to clear."
 		if m.tupleFilters.draft != m.tupleFilters.wanted {
@@ -1516,3 +1533,13 @@ func (m Model) relationCount() int {
 	}
 	return n
 }
+
+// dialogFooter is the key-hint block the shell pins as the last lines of the
+// Write Tuple dialog, so a short terminal scrolls the fields, never the hint.
+func dialogFooter() string {
+	return style.Faint.Render("tab move · ctrl+s save · esc cancel")
+}
+
+// paletteCompact reports whether the terminal is short enough that the
+// palette drops its title and spacer rows.
+func (m Model) paletteCompact() bool { return m.height < 20 }

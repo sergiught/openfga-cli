@@ -82,6 +82,7 @@ type Shell struct {
 	status Status
 
 	dialogTitle, dialogBody string
+	dialogFooter            string      // key-hint block pinned as the dialog's last lines
 	dialogAccent            color.Color // border + title tint (defaults to Primary)
 	dialogScroll            int         // body lines scrolled off the top of a tall dialog
 	dialogWide              bool        // the dialog spans the terminal instead of half of it
@@ -340,6 +341,7 @@ func (s *Shell) SetStatus(st Status) { s.status = st }
 // modal dialog.
 func (s *Shell) SetDialog(title, body string, accent ...color.Color) {
 	s.dialogTitle, s.dialogBody, s.dialogAccent = title, body, style.Primary
+	s.dialogFooter = ""
 	s.dialogWide = false
 	if len(accent) > 0 && accent[0] != nil {
 		s.dialogAccent = accent[0]
@@ -351,9 +353,35 @@ func (s *Shell) SetDialog(title, body string, accent ...color.Color) {
 // the current dialog only until the next SetDialogScroll.
 func (s *Shell) SetDialogScroll(off int) { s.dialogScroll = off }
 
+// SetDialogFooter pins footer (a key-hint line) as the last lines inside the
+// current dialog: a body taller than the terminal scrolls above it, never
+// over it. Call it after SetDialog, which clears it.
+func (s *Shell) SetDialogFooter(footer string) { s.dialogFooter = footer }
+
+// footerRows is the rows the pinned footer takes, with its spacer line.
+func (s *Shell) footerRows() int {
+	if s.dialogFooter == "" {
+		return 0
+	}
+	return s.DialogFooterRows(s.dialogFooter)
+}
+
+// DialogFooterRows is the rows a footer takes inside the dialog (its wrapped
+// lines plus the spacer), so a caller can size the content above it.
+func (s *Shell) DialogFooterRows(footer string) int {
+	return strings.Count(s.wrapDialogBody(footer), "\n") + 2
+}
+
 // dialogBodyRows is the body rows a dialog can show: the terminal height less
-// a margin row above and below, the border (2) and the title with its blank (2).
-func (s *Shell) dialogBodyRows() int { return max(s.height-2-2-2, 1) }
+// a margin row above and below, the border (2), the title with its blank (2,
+// none for an untitled dialog) and any pinned footer.
+func (s *Shell) dialogBodyRows() int {
+	rows := s.height - 2 - 2 - s.footerRows()
+	if s.dialogTitle != "" {
+		rows -= 2
+	}
+	return max(rows, 1)
+}
 
 // wrapDialogBody wraps body to the dialog's interior, so scrolling counts the
 // rows the box really draws rather than the source lines.
@@ -547,6 +575,16 @@ func (s *Shell) renderDialog() string {
 		off := min(max(s.dialogScroll, 0), maxOff)
 		body = strings.Join(lines[off:off+rows], "\n") + "\n" +
 			style.Faint.Render(fmt.Sprintf("↑↓ pgup/pgdn scroll · %d more", len(lines)-off-rows))
+	}
+	if s.dialogFooter != "" {
+		body += "\n\n" + s.wrapDialogBody(s.dialogFooter)
+	}
+	if s.dialogTitle == "" {
+		return lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).BorderForeground(accent).
+			BorderBackground(style.BgBase).Background(style.BgBase).
+			Width(dw).Padding(0, 2).
+			Render(solidify(body, style.BgBase))
 	}
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).BorderForeground(accent).

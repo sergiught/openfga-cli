@@ -976,8 +976,13 @@ func (m *Model) resize() {
 	if dh > 12 {
 		dh = 12
 	}
-	// One row goes to the query prompt above the list.
-	m.paletteList.SetSize(dw, max(dh-1, 1))
+	// One row goes to the query prompt above the list. A compact palette has
+	// no title or spacer rows, and always keeps four result rows.
+	palH := dh - 1
+	if m.paletteCompact() {
+		palH += 2
+	}
+	m.paletteList.SetSize(dw, max(palH, 4))
 	m.populatePalette()
 	m.modelsList.SetSize(dw, dh)
 	m.historyList.SetSize(dw, dh)
