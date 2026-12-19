@@ -1085,7 +1085,7 @@ func (m Model) assertionPreview() (string, string) {
 		if r.pass {
 			rows = append(rows, [2]string{"Result", style.Success.Render(style.IconCheck + " PASS")})
 		} else {
-			rows = append(rows, [2]string{"Result", style.Failure.Render(style.IconCross+" FAIL") + style.Faint.Render(" — expected "+boolDenyAllow(r.expected)+", got "+boolDenyAllow(r.got))})
+			rows = append(rows, [2]string{"Result", style.Failure.Render(style.IconCross+" FAIL") + style.Faint.Render(": expected "+boolDenyAllow(r.expected)+", got "+boolDenyAllow(r.got))})
 		}
 	}
 	// Each contextual tuple on its own line; only the first carries the label so

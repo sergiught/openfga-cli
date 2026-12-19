@@ -339,6 +339,7 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.qform.Blur()
 			m.beginLoad()
 			m.resGen++
+			m.resFromAssert = false
 			return m, expandCmd(m.reqCtx, m.client, m.storeID, m.modelID,
 				m.result.vals[0], m.result.vals[1], m.result.vals[2], m.resGen)
 		}

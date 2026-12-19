@@ -1298,7 +1298,7 @@ func (m *Model) populateAssertions() {
 			if r.pass {
 				desc = style.Success.Render(style.IconCheck+" PASS") + style.Faint.Render(" · "+exp)
 			} else {
-				desc = style.Failure.Render(style.IconCross+" FAIL") + style.Faint.Render(" — expected "+boolDenyAllow(r.expected)+", got "+boolDenyAllow(r.got))
+				desc = style.Failure.Render(style.IconCross+" FAIL") + style.Faint.Render(": expected "+boolDenyAllow(r.expected)+", got "+boolDenyAllow(r.got))
 			}
 		}
 		if m.compact {
@@ -1496,6 +1496,7 @@ func (m *Model) setQueryError(msg string) {
 	m.result = queryResultMsg{err: errors.New(msg)}
 	m.hasResult = true
 	m.showRes = false
+	m.resFromAssert = false
 	m.resTree = nil
 	m.status = "query failed"
 }
@@ -1629,6 +1630,7 @@ func (m *Model) clearResourcePending() {
 	m.hasResult = false
 	m.result = queryResultMsg{}
 	m.showRes = false
+	m.resFromAssert = false
 	m.resTree = nil
 }
 
@@ -1921,6 +1923,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.hasResult = false
 	m.result = queryResultMsg{}
 	m.showRes = false
+	m.resFromAssert = false
 	m.resTree = nil
 	m.connLost = false
 	m.storeCreating = false

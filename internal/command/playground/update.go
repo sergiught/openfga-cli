@@ -783,6 +783,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.result = msg
 		// A fresh result invalidates any open resolution tree.
 		m.showRes = false
+		m.resFromAssert = false
 		m.resTree = nil
 		if msg.err != nil {
 			m.connLost = isConnErr(msg.err)
@@ -1360,6 +1361,7 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 	// onEnterSection re-enters the query form either way, so leaving the tree
 	// up would paint it over a focused, invisible form.
 	m.showRes = false
+	m.resFromAssert = false
 	if to != secModel {
 		m.stopOptimizer()
 	}
