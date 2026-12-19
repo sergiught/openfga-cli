@@ -1134,8 +1134,23 @@ func (m Model) assertionPreview() (string, string) {
 func (m Model) statusKeys() []string {
 	// Sub-editors that capture every key advertise only their own bindings.
 	switch {
+	case m.helpOpen:
+		return []string{"↑↓ scroll", "esc close"}
 	case m.formErr != "":
 		return []string{"↵ dismiss", "esc close"}
+	case m.confirm != nil && m.confirm.require != "":
+		return []string{"↵ confirm", "esc cancel"}
+	case m.confirm != nil:
+		return []string{"y yes", "n no", "esc cancel"}
+	case m.opt.dialog && m.modelApplying:
+		// The write is on its way: esc is disabled and y is a no-op.
+		return []string{"↑↓ scroll", "writing…"}
+	case m.opt.dialog && !m.opt.canWrite():
+		return []string{"↑↓ scroll", "esc cancel"}
+	case m.opt.dialog:
+		return []string{"↑↓ scroll", "y write", "esc cancel"}
+	case m.paletteOpen:
+		return []string{"↑↓ choose", "↵ run", "esc close"}
 	case m.formKind == formCreateStore:
 		// Single-field form: Enter submits (ctrl+s also works); match the dialog hint.
 		return []string{"↵ create", "esc cancel"}
@@ -1178,9 +1193,9 @@ func (m Model) statusKeys() []string {
 	// Panel focus: section-specific keys, esc back to the tabs.
 	switch m.section {
 	case secProfiles:
-		return []string{"↑↓ move", "↵ switch", "a add", "e edit", "d delete", "esc back"}
+		return []string{"↑↓ move", "/ filter", "↵ switch", "a add", "e edit", "d delete", "esc back"}
 	case secStores:
-		return []string{"↑↓ move", "/ filter", "↵ select", "a add", "d delete", "r reload", "esc back"}
+		return []string{"↑↓ move", "/ filter", "↵ open", "a add", "d delete", "r reload", "esc back"}
 	case secModel:
 		if m.opt.view == optReview {
 			return []string{"space accept", "a all", "w write new model", "B benchmark selection", "esc back to graph"}
@@ -1208,13 +1223,32 @@ func (m Model) statusKeys() []string {
 	case secQuery:
 		return []string{"i/↵ edit", "tab mode", "w why", "H recent", "esc back"}
 	case secAssertions:
+		if len(m.assertions) == 0 {
+			return []string{"a add", "esc back"}
+		}
 		return []string{"↑↓ move", "↵ run", "w why", "a add", "e edit", "d delete", "t run all", m.compactHint(), "esc back"}
 	case secAPILogs:
-		return []string{"↑↓/jk list", "J/K scroll", "tab detail", "←→ url", "v raw/pretty", "x clear", "esc back"}
+		keys := []string{"↑↓/jk list", "J/K scroll", "tab section", "←→ url"}
+		if m.apiLogTabIsBody() {
+			keys = append(keys, "v raw/pretty")
+		}
+		return append(keys, "x clear", "esc back")
 	case secTestResults:
 		return m.testResultsFooterKeys()
 	}
 	return nil
+}
+
+// apiLogTabIsBody reports whether the active API Logs detail section is a body,
+// the only kind "v" (raw/pretty) changes; headers render the same either way.
+func (m Model) apiLogTabIsBody() bool {
+	return m.apiLogTab == 1 || m.apiLogTab == 3
+}
+
+// overlayOpen is whether a modal that swallows every key (help, a confirmation,
+// the optimizer's write dialog, the palette) is up, so the footer names its keys.
+func (m Model) overlayOpen() bool {
+	return m.helpOpen || m.confirm != nil || m.opt.dialog || m.paletteOpen
 }
 
 // compactHint labels the "v" view toggle for the status bar: it offers the
@@ -1417,6 +1451,10 @@ func (m Model) topBarPills() shell.TopBar {
 // hint and "? help"). A mode that has taken the keyboard lists its own keys, the
 // status keys; otherwise the actions are the current section's main ones.
 func (m Model) footerActions() ([]shell.Action, []string) {
+	if m.overlayOpen() {
+		// "?" does nothing inside these, so no "? help".
+		return shell.SplitKeys(m.statusKeys())
+	}
 	keys := append(m.statusKeys(), "? help")
 	acts, tail := shell.SplitKeys(keys)
 	if m.modeOwnsKeyboard() || m.formKind != formNone || m.formErr != "" ||
@@ -1430,19 +1468,33 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	case secStores:
 		groups = [][2]string{{"↵", "open"}, {"a", "add"}, {"d", "delete"}, {"/", "filter"}, {"r", "reload"}}
 	case secModel:
-		groups = [][2]string{{"↵", "expand"}, {"a", "edges"}, {"v", "cost view"}, {"e", "edit DSL"}, {"o", "optimize"}, {"m", "switch model"}, {"r", "reload"}}
+		enter := "expand"
+		if m.focus == shell.FocusSidebar {
+			enter = "open" // from the tabs enter descends into the panel
+		}
+		groups = [][2]string{{"↵", enter}, {"a", "edges"}, {"v", "cost view"}, {"e", "edit DSL"}, {"o", "optimize"}, {"m", "switch model"}, {"r", "reload"}}
+		if m.graphView == 1 && m.focus == shell.FocusPanel {
+			groups = [][2]string{{"v", "diagram"}, {"↑↓←→", "pan"}}
+		}
 	case secTuples:
 		groups = [][2]string{{"a", "add"}, {"d", "delete"}, {"/", "filter"}, {"f", "server filter"}, {"v", "compact"}, {"r", "reload"}}
 	case secChanges:
 		groups = [][2]string{{"/", "filter"}, {"v", "compact"}, {"r", "reload"}}
 	case secQuery:
-		groups = [][2]string{{"i", "edit"}, {"tab", "mode"}, {"w", "why"}, {"H", "recent"}}
+		groups = [][2]string{{"↵", "edit"}, {"tab", "mode"}, {"w", "why"}, {"H", "recent"}}
 	case secAssertions:
-		groups = [][2]string{{"↵", "run"}, {"w", "why"}, {"t", "run all"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}}
+		groups = [][2]string{{"↵", "run"}, {"w", "why"}, {"t", "run all"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"/", "filter"}, {"r", "reload"}, {"v", strings.TrimPrefix(m.compactHint(), "v ")}}
+		if len(m.assertions) == 0 {
+			groups = [][2]string{{"a", "add"}}
+		}
 	case secAPILogs:
-		groups = [][2]string{{"tab", "detail"}, {"J/K", "scroll"}, {"v", "raw/pretty"}, {"x", "clear"}}
+		groups = [][2]string{{"tab", "section"}, {"J/K", "scroll"}}
+		if m.apiLogTabIsBody() {
+			groups = append(groups, [2]string{"v", "raw/pretty"})
+		}
+		groups = append(groups, [2]string{"x", "clear"})
 	case secTestResults:
-		groups = [][2]string{{"t", "run"}, {"T", "run file"}, {"a", "add"}, {"e", "edit"}, {"c", "coverage"}}
+		groups = [][2]string{{"↵", "expand"}, {"t", "run"}, {"T", "run file"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"v", strings.TrimPrefix(m.wbVerboseFooterHint(), "v ")}, {"c", "coverage"}}
 	}
 	acts = make([]shell.Action, len(groups))
 	for i, g := range groups {

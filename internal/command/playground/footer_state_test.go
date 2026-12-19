@@ -1,0 +1,106 @@
+package playground
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
+)
+
+// footerStateText is the footer's content as the user reads it: the section actions,
+// then the right-hand tail (exit hint and help), each as "key label".
+func footerStateText(m Model) string {
+	acts, tail := m.footerActions()
+	var parts []string
+	for _, a := range acts {
+		parts = append(parts, a.Key+" "+a.Label)
+	}
+	return strings.Join(append(parts, tail...), " | ")
+}
+
+func TestFooterFollowsStateAndOverlay(t *testing.T) {
+	panel := func(sec section, edit func(*Model)) Model {
+		m := newTestModel().(Model)
+		m.section, m.focus = sec, shell.FocusPanel
+		if edit != nil {
+			edit(&m)
+		}
+		return m
+	}
+	tests := []struct {
+		name string
+		m    Model
+		want []string
+		omit []string
+	}{
+		{"help open", panel(secTuples, func(m *Model) { m.helpOpen = true }),
+			[]string{"↑↓ scroll", "esc close"}, []string{"a add", "d delete", "? help"}},
+		{"confirm", panel(secTuples, func(m *Model) { m.confirm = &confirmAction{action: "Delete", subject: "x"} }),
+			[]string{"y yes", "n no"}, []string{"a add", "? help"}},
+		{"confirm needing typed name", panel(secStores, func(m *Model) {
+			m.confirm = &confirmAction{action: "Delete", subject: "x", require: "x"}
+		}), []string{"↵ confirm", "esc cancel"}, []string{"y yes", "a add"}},
+		{"palette", panel(secTuples, func(m *Model) { m.paletteOpen = true }),
+			[]string{"↑↓ choose", "↵ run", "esc close"}, []string{"a add", "? help"}},
+		{"optimizer write dialog", panel(secModel, func(m *Model) { m.opt.dialog, m.opt.writeNoGraph = true, "no graph" }),
+			[]string{"↑↓ scroll", "y write", "esc cancel"}, []string{"e edit DSL", "o optimize"}},
+		{"assertions", panel(secAssertions, nil),
+			[]string{"/ filter", "r reload", "v compact"}, nil},
+		{"assertions empty", panel(secAssertions, func(m *Model) { m.assertions = nil }),
+			[]string{"a add", "esc back", "? help"}, []string{"↵ run", "w why", "t run all", "e edit", "d delete", "/ filter", "r reload", "v compact"}},
+		{"tests", panel(secTestResults, nil),
+			[]string{"↵ expand", "d delete", "v explain"}, nil},
+		{"profiles", panel(secProfiles, nil), []string{"/ filter"}, nil},
+		{"stores", panel(secStores, nil), []string{"↵ open"}, []string{"↵ select"}},
+		{"model sidebar", func() Model {
+			m := panel(secModel, nil)
+			m.focus = shell.FocusSidebar
+			return m
+		}(), []string{"↵ open"}, []string{"↵ expand"}},
+		{"model panel", panel(secModel, nil), []string{"↵ expand"}, nil},
+		{"model cost view", panel(secModel, func(m *Model) { m.graphView = 1 }),
+			[]string{"v diagram", "↑↓←→ pan", "esc back", "? help"}, []string{"↵ expand", "a edges", "v cost view"}},
+		{"query normal mode", panel(secQuery, nil),
+			[]string{"↵ edit"}, []string{"i edit"}},
+		{"api logs on a body", panel(secAPILogs, func(m *Model) { m.apiLogTab = 3 }),
+			[]string{"tab section", "v raw/pretty"}, []string{"tab detail"}},
+		{"api logs on headers", panel(secAPILogs, func(m *Model) { m.apiLogTab = 0 }),
+			[]string{"tab section"}, []string{"v raw/pretty"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := footerStateText(tc.m)
+			for _, w := range tc.want {
+				if !strings.Contains(got, w) {
+					t.Errorf("footer lacks %q: %s", w, got)
+				}
+			}
+			for _, o := range tc.omit {
+				if strings.Contains(got, o) {
+					t.Errorf("footer must not carry %q: %s", o, got)
+				}
+			}
+		})
+	}
+}
+
+// The status-key list (what a mode that owns the keyboard shows) names the same
+// verbs as the actions row.
+func TestStatusKeysUseOneVerbPerAction(t *testing.T) {
+	for _, tc := range []struct {
+		sec  section
+		want string
+		omit string
+	}{
+		{secStores, "↵ open", "↵ select"},
+		{secProfiles, "/ filter", ""},
+		{secAPILogs, "tab section", "tab detail"},
+	} {
+		m := newTestModel().(Model)
+		m.section, m.focus, m.apiLogTab = tc.sec, shell.FocusPanel, 3
+		got := strings.Join(m.statusKeys(), " | ")
+		if !strings.Contains(got, tc.want) || (tc.omit != "" && strings.Contains(got, tc.omit)) {
+			t.Errorf("section %v statusKeys = %s, want %q without %q", tc.sec, got, tc.want, tc.omit)
+		}
+	}
+}

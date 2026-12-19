@@ -222,7 +222,7 @@ func TestSectionHintsUseTheRulingKeymap(t *testing.T) {
 // TestNoStaleKeyHints greps the package's non-test sources for hint strings
 // that name keys whose meaning changed.
 func TestNoStaleKeyHints(t *testing.T) {
-	stale := []string{`"h rerun"`, `"r resolve"`, "r shows its resolution", `"n new"`, "/ find ", `/ find"`, "j down/k up", `"r close"`, "[n] create", "press n ", `"h", "rerun`, `"r", "resolve"`, `"h", "recent"`, "ctrl+r resolve", "tab section", "tab bar", `"r run"`, `"R run file"`, "press r to run", "run tests first (r)", `"r", "run"`, `"c", "compact"`, "readable / compact", `act("Run tests", "r ·`}
+	stale := []string{`"h rerun"`, `"r resolve"`, "r shows its resolution", `"n new"`, "/ find ", `/ find"`, "j down/k up", `"r close"`, "[n] create", "press n ", `"h", "rerun`, `"r", "resolve"`, `"h", "recent"`, "ctrl+r resolve", "tab bar", `"r run"`, `"R run file"`, "press r to run", "run tests first (r)", `"r", "run"`, `"c", "compact"`, "readable / compact", `act("Run tests", "r ·`}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)

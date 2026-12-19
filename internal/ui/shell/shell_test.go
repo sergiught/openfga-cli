@@ -1677,7 +1677,7 @@ func TestFooterActionsDropFromTheRightAndKeepHelp(t *testing.T) {
 		s := actionsShell(w, acts)
 		foot := lastLine(stripAnsi(s.View()))
 		assertFrame(t, s, w, 24)
-		if !strings.Contains(foot, "? help") || !strings.Contains(foot, "esc back") {
+		if !strings.Contains(foot, "esc back") || (!strings.Contains(foot, "? help") && !strings.Contains(foot, "? more")) {
 			t.Fatalf("width %d lost exit/help: %q", w, foot)
 		}
 		n := 0
@@ -1753,7 +1753,7 @@ func TestFooterActionsKeepStatusTextAndDropActionsFirst(t *testing.T) {
 		s.SetStatus(Status{Mode: "CHECK", Position: "4 types", Spinner: "*", Left: "saving", Keys: []string{"esc back", "? help"}})
 		assertFrame(t, s, w, 24)
 		foot := lastLine(stripAnsi(s.View()))
-		if !strings.Contains(foot, "? help") || !strings.Contains(foot, "esc back") {
+		if !strings.Contains(foot, "esc back") || (!strings.Contains(foot, "? help") && !strings.Contains(foot, "? more")) {
 			t.Fatalf("width %d lost exit/help: %q", w, foot)
 		}
 		if strings.Contains(foot, "d delete") && !strings.Contains(foot, "* saving") {
@@ -1928,7 +1928,7 @@ func TestFooterKeepsSpinnerWhenNarrow(t *testing.T) {
 	s.SetStatus(Status{Mode: "MODEL", Spinner: "⠋", Left: "loading model", Position: "4 types", Keys: []string{"esc back", "? help"}})
 	s.SetActions(acts)
 	foot := lastLine(stripAnsi(s.View()))
-	for _, want := range []string{"⠋ loading model", "esc back", "? help"} {
+	for _, want := range []string{"⠋ loading model", "esc back", "? more"} {
 		if !strings.Contains(foot, want) {
 			t.Errorf("footer lost %q at width 70: %q", want, foot)
 		}
@@ -2166,5 +2166,59 @@ func TestEmptyStateIconIsReadableOnLight(t *testing.T) {
 	want, _, _ := strings.Cut(lipgloss.NewStyle().Foreground(style.Muted).Render("✦"), "✦")
 	if !strings.Contains(out, want+"✦") {
 		t.Errorf("empty-state icon not drawn in the muted foreground %q:\n%q", want, out)
+	}
+}
+
+// When the footer cannot fit every action it says so: "? help" reads "? more".
+// With room for all of them it stays "? help".
+func TestFooterSaysMoreWhenActionsAreHidden(t *testing.T) {
+	acts := []Action{{"r", "run"}, {"n", "new"}, {"d", "delete"}, {"x", "export everything"}}
+	wide := lastLine(stripAnsi(actionsShell(140, acts).View()))
+	if !strings.Contains(wide, "? help") || strings.Contains(wide, "? more") {
+		t.Errorf("everything fits, want ? help: %q", wide)
+	}
+	for _, w := range []int{50, 60, 70} {
+		s := actionsShell(w, acts)
+		foot := lastLine(stripAnsi(s.View()))
+		shown := 0
+		for _, a := range acts {
+			if strings.Contains(foot, a.Key+" "+a.Label) {
+				shown++
+			}
+		}
+		if shown == len(acts) {
+			t.Fatalf("width %d: test needs a narrower footer: %q", w, foot)
+		}
+		if !strings.Contains(foot, "? more") || strings.Contains(foot, "? help") {
+			t.Errorf("width %d hides actions but says %q", w, foot)
+			continue
+		}
+		x := lipgloss.Width(foot[:strings.Index(foot, "? more")])
+		if got := s.KeyHit(x+1, s.statusRow); got != "? more" {
+			t.Errorf("width %d: click on ? more = %q", w, got)
+		}
+	}
+}
+
+// Glyphs off folds the keycaps to ASCII; a click on any keycap, including one
+// beside a "? more", still lands on its own key.
+func TestFooterKeycapClicksSurviveOverflowWithGlyphsOff(t *testing.T) {
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeUnicode) })
+	acts := []Action{{"↵", "open"}, {"↑↓", "move"}, {"d", "delete"}, {"x", "export everything"}}
+	s := actionsShell(60, acts)
+	foot := lastLine(stripAnsi(s.View()))
+	if !strings.Contains(foot, "? more") {
+		t.Fatalf("need an overflowing footer: %q", foot)
+	}
+	i := strings.Index(foot, "enter open")
+	if i < 0 {
+		t.Fatalf("folded keycap missing: %q", foot)
+	}
+	x := lipgloss.Width(foot[:i])
+	for _, dx := range []int{0, 3, 9} {
+		if got := s.KeyHit(x+dx, s.statusRow); got != "↵ open" {
+			t.Errorf("KeyHit(+%d) = %q, want the original hint %q", dx, got, "↵ open")
+		}
 	}
 }

@@ -1181,6 +1181,11 @@ const maxStatusHints = 3
 
 const helpHint = "? help"
 
+// moreHint stands in for helpHint when the footer has had to hide hints, so the
+// bar says so instead of dropping them silently. It is the same width, so no
+// span moves, and "?" still opens the help that lists every key.
+const moreHint = "? more"
+
 // isExitHint reports whether a hint is the screen's exit or cancel key (esc, q,
 // "esc/q" or ctrl+c), which the footer must never drop.
 func isExitHint(h string) bool {
@@ -1222,6 +1227,17 @@ func StatusHints(keys []string) []string {
 		out = append(out, keys[exit])
 	}
 	return append(out, keys[tail])
+}
+
+// markMore swaps "? help" for "? more" in a hint list that has lost hints.
+func markMore(hints []string) []string {
+	out := append([]string{}, hints...)
+	for i, h := range out {
+		if h == helpHint {
+			out[i] = moreHint
+		}
+	}
+	return out
 }
 
 // dropLowestHint removes the lowest-priority hint: the earliest one that is
@@ -1271,12 +1287,17 @@ func (s *Shell) renderStatus() string {
 		return strings.Join(parts, sep), starts
 	}
 	txt, starts := render(hints)
+	dropped := false
 	for lipgloss.Width(txt) > avail {
 		next := dropLowestHint(hints)
 		if len(next) == len(hints) {
 			break
 		}
-		hints = next
+		hints, dropped = next, true
+		txt, starts = render(hints)
+	}
+	if dropped {
+		hints = markMore(hints)
 		txt, starts = render(hints)
 	}
 	if s.status.Left != "" || s.status.Spinner != "" {
@@ -1325,27 +1346,30 @@ func (s *Shell) renderStatusActions() string {
 			break
 		}
 	}
-	var rparts []string
-	var rstarts, rends []int
-	rx := 0
-	for i, h := range right {
-		key, desc, _ := strings.Cut(icons.ASCII(h), " ")
-		if desc == "" && key == "esc" {
-			desc = "back"
+	// buildRight lays out the right-hand block and its per-key column offsets.
+	buildRight := func(right []string) (txt string, starts, ends []int) {
+		var parts []string
+		rx := 0
+		for i, h := range right {
+			key, desc, _ := strings.Cut(icons.ASCII(h), " ")
+			if desc == "" && key == "esc" {
+				desc = "back"
+			}
+			seg := lipgloss.NewStyle().Foreground(style.Muted).Render(key)
+			if desc != "" {
+				seg += " " + style.Faint.Render(desc)
+			}
+			if i > 0 {
+				rx += 3
+			}
+			starts = append(starts, rx)
+			rx += lipgloss.Width(seg)
+			ends = append(ends, rx)
+			parts = append(parts, seg)
 		}
-		seg := lipgloss.NewStyle().Foreground(style.Muted).Render(key)
-		if desc != "" {
-			seg += " " + style.Faint.Render(desc)
-		}
-		if i > 0 {
-			rx += 3
-		}
-		rstarts = append(rstarts, rx)
-		rx += lipgloss.Width(seg)
-		rends = append(rends, rx)
-		rparts = append(rparts, seg)
+		return strings.Join(parts, style.Faint.Render(" · ")), starts, ends
 	}
-	rtxt := strings.Join(rparts, style.Faint.Render(" · "))
+	rtxt, rstarts, rends := buildRight(right)
 	rw := lipgloss.Width(rtxt)
 
 	segs := make([]string, len(s.actions))
@@ -1384,6 +1408,11 @@ func (s *Shell) renderStatusActions() string {
 	}
 	if ew > room {
 		extra = ansi.Truncate(extra, max(room, 0), "…")
+	}
+	if n < len(segs) {
+		// Same width as "? help", so rw and every span above stay valid.
+		right = markMore(right)
+		rtxt, rstarts, rends = buildRight(right)
 	}
 	if extra != "" {
 		extra = style.Faint.Render(extra)

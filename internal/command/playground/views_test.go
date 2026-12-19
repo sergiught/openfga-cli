@@ -359,7 +359,7 @@ func TestFooterActionsFollowTheModeThatHasTheKeyboard(t *testing.T) {
 	m.storeID = "s1"
 	m.section = secQuery
 	m.focus = shell.FocusPanel
-	if !strings.Contains(ansi.Strip(footerText(m)), "i edit") {
+	if !strings.Contains(ansi.Strip(footerText(m)), "↵ edit") {
 		t.Fatalf("idle query footer = %q", ansi.Strip(footerText(m)))
 	}
 	m.editing = true

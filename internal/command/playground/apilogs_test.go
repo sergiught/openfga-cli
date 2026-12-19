@@ -347,8 +347,9 @@ func TestAPILogHelpAndFooterAdvertiseKeys(t *testing.T) {
 		}
 	}
 	m.focus = shell.FocusPanel
+	m.apiLogTab = apiLogTabRespBody
 	footer := strings.Join(m.statusKeys(), " ")
-	for _, want := range []string{"tab detail", "J/K scroll", "v raw/pretty", "x clear"} {
+	for _, want := range []string{"tab section", "J/K scroll", "v raw/pretty", "x clear"} {
 		if !strings.Contains(footer, want) {
 			t.Fatalf("footer should advertise %q: %s", want, footer)
 		}

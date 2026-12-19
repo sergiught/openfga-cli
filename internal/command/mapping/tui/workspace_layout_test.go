@@ -46,7 +46,7 @@ func assertFrame(t *testing.T, label string, view string, width, height int, pan
 			t.Errorf("%s: line %d is %d cells, want at most %d: %q", label, i, got, width, line)
 		}
 	}
-	if !strings.Contains(lines[len(lines)-1], "help") && !strings.Contains(lines[len(lines)-1], "close") &&
+	if !strings.Contains(lines[len(lines)-1], "help") && !strings.Contains(lines[len(lines)-1], "more") && !strings.Contains(lines[len(lines)-1], "close") &&
 		!strings.Contains(lines[len(lines)-1], "select") && !strings.Contains(lines[len(lines)-1], "esc") {
 		t.Errorf("%s: no key hints in the status bar:\n%s", label, plain(view))
 	}
@@ -207,12 +207,14 @@ func assertKeysWhole(t *testing.T, label string, h *wsHarness) {
 	_, keys := shell.SplitKeys(h.w.keys())
 	line := lastLine(h.w.View())
 	for _, k := range keys {
-		if !strings.Contains(line, k) {
+		// A row that had to hide actions says "? more" where it would say "? help".
+		if !strings.Contains(line, k) && (k != "? help" || !strings.Contains(line, "? more")) {
 			t.Errorf("%s: hint %q is not whole in the status bar %q (keys %q)", label, k, line, keys)
 		}
 	}
-	// While a field or an overlay has the keys, "? help" is not on offer.
-	if !h.w.typing() && h.w.overlay == nil && !strings.Contains(line, "? help") {
+	// While a field or an overlay has the keys, "? help" is not on offer. When
+	// the row had to hide hints it reads "? more" instead.
+	if !h.w.typing() && h.w.overlay == nil && !strings.Contains(line, "? help") && !strings.Contains(line, "? more") {
 		t.Errorf("%s: no \"? help\" in %q", label, line)
 	}
 }
@@ -657,10 +659,14 @@ func TestWorkspaceFooterCarriesItsActions(t *testing.T) {
 	h.press("1")
 	rows := strings.Split(plain(h.view()), "\n")
 	foot := rows[len(rows)-1]
-	for _, want := range []string{"a add", "1-4 panes", "tab next pane", "? help"} {
+	for _, want := range []string{"a add", "1-4 panes", "tab next pane"} {
 		if !strings.Contains(foot, want) {
 			t.Errorf("footer %q lacks %q", foot, want)
 		}
+	}
+	// Help is "? more" when the row had to hide actions.
+	if !strings.Contains(foot, "? help") && !strings.Contains(foot, "? more") {
+		t.Errorf("footer %q lacks the help key", foot)
 	}
 	if strings.TrimSpace(rows[2]) != "" {
 		t.Errorf("row 2 should be blank, got %q", rows[2])

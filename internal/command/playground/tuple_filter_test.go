@@ -709,7 +709,7 @@ func TestTuplesPaneFitsAndKeepsAdvertisingF(t *testing.T) {
 		// The footer keeps only the exit hint and "? help" alongside the first
 		// keys, so "f filter" lives in the list title bar; the footer check
 		// proves the key row is present and not truncated.
-		if !strings.Contains(footer, "esc") || !strings.Contains(footer, "? help") {
+		if !strings.Contains(footer, "esc") || (!strings.Contains(footer, "? help") && !strings.Contains(footer, "? more")) {
 			t.Fatalf("w=%d: footer must keep its exit hint and help, got %q", w, footer)
 		}
 		for _, line := range strings.Split(view, "\n") {
@@ -1033,7 +1033,7 @@ func TestResizeUnderAnAppliedFindKeepsTheFrame(t *testing.T) {
 				t.Fatalf("w=%d: line overflows the frame by %d columns: %q", w, got-w, line)
 			}
 		}
-		if foot := lastNonEmptyLine(view); !strings.Contains(foot, "esc") || !strings.Contains(foot, "? help") {
+		if foot := lastNonEmptyLine(view); !strings.Contains(foot, "esc") || (!strings.Contains(foot, "? help") && !strings.Contains(foot, "? more")) {
 			t.Fatalf("w=%d: the footer is gone after the resize:\n%s", w, view)
 		}
 	}
