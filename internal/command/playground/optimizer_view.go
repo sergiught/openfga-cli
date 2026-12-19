@@ -12,6 +12,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/optimize/bench"
 	"github.com/sergiught/openfga-cli/internal/optimize/benchfmt"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 // denyRows returns a profile's deny checks, most reads first, then by name.
@@ -68,7 +69,7 @@ func (m Model) profileLines(w, h int) []string {
 
 	foot := []string{style.Faint.Render("in-process, indicative only")}
 	if m.opt.safeN > 0 {
-		foot = append([]string{style.Success.Render("●") + fmt.Sprintf(" %s available — press o to review",
+		foot = append([]string{style.Success.Render(icons.ASCII("●")) + fmt.Sprintf(" %s available — press o to review",
 			benchfmt.Plural(m.opt.safeN, "safe rewrite"))}, foot...)
 	}
 

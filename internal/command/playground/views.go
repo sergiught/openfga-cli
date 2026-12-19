@@ -49,7 +49,7 @@ func (m Model) viewString() string {
 	m.sh.SetSidebar(m.sidebarNav())
 	m.sh.SetBrand(m.version)
 	title := m.mainTitle()
-	m.sh.SetMain(title, m.sectionBody())
+	m.sh.SetMain(icons.ASCII(title), m.sectionBody())
 	m.sh.SetMainSubtitle("")
 	if title == sectionNames[m.section] { // not under a "▸ Edit DSL"-style suffix
 		m.sh.SetMainSubtitle(sectionSubtitles[m.section])
@@ -1044,7 +1044,7 @@ func histNotation(h histEntry) string {
 		return h.vals[2] + "#" + h.vals[1] + "@" + h.vals[0]
 	case "list-relations":
 		// No single relation to show — it tests every relation on the object.
-		return h.vals[0] + " → " + h.vals[1]
+		return h.vals[0] + " " + icons.Arrow() + " " + h.vals[1]
 	}
 	return h.vals[0] + "#" + h.vals[1] + "@" + h.vals[2]
 }

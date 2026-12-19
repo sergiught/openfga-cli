@@ -7,6 +7,9 @@ package icons
 import (
 	"fmt"
 	"os"
+	"strings"
+
+	"charm.land/bubbles/v2/spinner"
 )
 
 // Mode selects a glyph capability rung.
@@ -87,3 +90,39 @@ func Current() Mode { return currentMode }
 
 // I returns the active glyph set.
 func I() Set { return current }
+
+// asciiKeys spells the arrow and enter marks of key hints in plain ASCII.
+// Longer runs come first so "↑↓←→" is not read as four separate keys.
+var asciiKeys = strings.NewReplacer(
+	"↑↓←→", "arrows", "↑ ↓", "up down", "↑↓", "up/down", "←→", "left/right",
+	"↵", "enter", "⏎", "enter", "↑", "up", "↓", "down", "←", "left", "→", "right",
+	"▸", ">", "▾", "v", "▏", "|", "●", "*", "›", ">",
+)
+
+// ASCII rewrites the arrows, enter mark and expand markers in a hint or label
+// to plain ASCII when glyphs are off, and returns s unchanged otherwise. It is
+// for rendering only: callers keep the original string for key matching.
+func ASCII(s string) string {
+	if currentMode != ModeOff {
+		return s
+	}
+	return asciiKeys.Replace(s)
+}
+
+// Spinner is the busy-spinner frame set: braille dots, or a plain ASCII line
+// when glyphs are off.
+func Spinner() spinner.Spinner {
+	if currentMode == ModeOff {
+		return spinner.Line
+	}
+	return spinner.Dot
+}
+
+// Arrow is the "points to" mark between two names: "→", or "->" when glyphs
+// are off.
+func Arrow() string {
+	if currentMode == ModeOff {
+		return "->"
+	}
+	return "→"
+}

@@ -522,7 +522,7 @@ type workbench struct {
 }
 
 func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, modelID string) Model {
-	sp := spinner.New(spinner.WithSpinner(spinner.Dot), spinner.WithStyle(lipgloss.NewStyle().Foreground(style.Primary)))
+	sp := spinner.New(spinner.WithSpinner(icons.Spinner()), spinner.WithStyle(lipgloss.NewStyle().Foreground(style.Primary)))
 
 	clock := motion.NewClock()
 	// A lightly-damped spring gives scrolling momentum without overshoot.
@@ -1244,7 +1244,7 @@ func (m *Model) populateTuples() {
 	for i, t := range m.tuples {
 		user := safeText(t.Key.User)
 		title := user
-		desc := safeText(t.Key.Relation) + " → " + safeText(t.Key.Object)
+		desc := safeText(t.Key.Relation) + " " + icons.Arrow() + " " + safeText(t.Key.Object)
 		if m.compact {
 			pad := strings.Repeat(" ", userW-lipgloss.Width(user))
 			title = user + pad + "  " + desc
@@ -1813,6 +1813,7 @@ func (m *Model) cycleIcons() tea.Cmd {
 		icons.ModeOff:      "off",
 	}
 	icons.Apply(next)
+	m.spinner.Spinner = icons.Spinner()
 	name := names[next]
 
 	m.cli.Config.Icons = name

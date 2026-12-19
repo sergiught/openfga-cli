@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/openfga-cli/internal/optimize/bench"
 
 	"charm.land/log/v2"
 	"github.com/sergiught/go-openfga/openfga"
@@ -568,8 +569,7 @@ func TestGlyphsOffNoGlyphs(t *testing.T) {
 	// Box drawing, block elements, dashes and the arrows and enter mark the off
 	// mode keeps on purpose: they are structure, not glyphs.
 	kept := func(r rune) bool {
-		return (r >= 0x2500 && r <= 0x259F) || r == '·' || r == '…' || r == '—' || r == '–' ||
-			r == '↑' || r == '↓' || r == '←' || r == '→' || r == '↵' || r == '▎'
+		return (r >= 0x2500 && r <= 0x259F) || r == '·' || r == '…' || r == '—' || r == '–'
 	}
 	check := func(name, view string) {
 		t.Helper()
@@ -606,7 +606,7 @@ func TestGlyphsOffNoGlyphs(t *testing.T) {
 			// The Model section draws the authorization graph: its weight dots,
 			// inherited marker and port arrows are diagram notation, not UI
 			// glyphs, and the same drawing is used outside the TUI.
-			view = strings.NewReplacer("◦", "", "◉", "", "●", "", "∞", "", "⇡", "", "▸", "").Replace(view)
+			view = strings.NewReplacer("◦", "", "◉", "", "●", "", "∞", "", "⇡", "", "▸", "", "←", "", "→", "").Replace(view)
 		}
 		check("section "+k, view)
 		if sm.(Model).section == secAssertions && (!strings.Contains(view, "x FAIL") || !strings.Contains(view, "+ PASS")) {
@@ -629,6 +629,51 @@ func TestGlyphsOffNoGlyphs(t *testing.T) {
 		rm = wm.(Model)
 	}
 	check("failing test selected", ansi.Strip(rm.viewString()))
+
+	// Overlays and transient states: busy marker and spinner, palette, help,
+	// the optimizer, the history picker, and every section's footer.
+	om := newTestModel().(Model)
+	om.history = m.history
+	om.loading = true
+	var ot tea.Model = om
+	ot, _ = ot.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	check("loading", ansi.Strip(ot.(Model).viewString()))
+	om = ot.(Model)
+	om.loading = false
+	for name, mut := range map[string]func(*Model){
+		"palette":      func(x *Model) { x.paletteOpen = true },
+		"help":         func(x *Model) { x.helpOpen = true },
+		"optimizer":    func(x *Model) { x.opt.view = optBench; x.opt.safeN = 2; x.opt.profile = &bench.Result{} },
+		"optimizer-ok": func(x *Model) { x.opt.view = optReview },
+	} {
+		x := om
+		mut(&x)
+		check(name, ansi.Strip(x.viewString()))
+	}
+	lm := om
+	lm.recorder = apilog.NewRecorder(apiLogHistory)
+	lm.recorder.Add(sampleEntry())
+	lm.refreshAPILogVP()
+	lt, _ := tea.Model(lm).Update(key("9"))
+	check("api logs with an entry", ansi.Strip(lt.(Model).viewString()))
+	for _, sec := range []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"} {
+		sm, _ := ot.Update(key(sec))
+		for _, k := range []string{"tab", "?", "esc", "H"} {
+			sm2, _ := sm.Update(key(k))
+			if sm2.(Model).section == secModel {
+				continue
+			}
+			check("section "+sec+" after "+k, ansi.Strip(sm2.(Model).viewString()))
+		}
+		for _, k := range []string{"ctrl+k", "?"} {
+			sm2, _ := sm.Update(key(k))
+			v := ansi.Strip(sm2.(Model).viewString())
+			if sm2.(Model).section == secModel {
+				v = strings.NewReplacer("◦", "", "◉", "", "●", "", "∞", "", "⇡", "", "▸", "", "←", "", "→", "").Replace(v)
+			}
+			check("section "+sec+" "+k, v)
+		}
+	}
 }
 
 func TestSidebarNoIconGapWhenGlyphsOff(t *testing.T) {

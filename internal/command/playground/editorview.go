@@ -10,6 +10,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/dsl"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
 
@@ -152,7 +153,7 @@ func renderGutter(lineNum, numW int, hasDiag bool) string {
 		num = strings.Repeat(" ", pad) + num
 	}
 	if hasDiag {
-		return style.Failure.Render("▸" + num)
+		return style.Failure.Render(icons.ASCII("▸") + num)
 	}
 	return " " + lipgloss.NewStyle().Foreground(style.Muted).Render(num)
 }

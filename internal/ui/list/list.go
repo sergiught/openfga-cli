@@ -9,11 +9,13 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/list"
+	"charm.land/bubbles/v2/paginator"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 // Item is a generic list row carrying display text plus an id/index payload.
@@ -427,7 +429,15 @@ func (l *List) SelectID(id string) bool {
 }
 
 // View renders the list.
-func (l *List) View() string { return l.Model.View() }
+func (l *List) View() string {
+	// The page dots are a glyph: number the pages instead when glyphs are off.
+	if icons.Current() == icons.ModeOff {
+		l.Model.Paginator.Type = paginator.Arabic
+	} else {
+		l.Model.Paginator.Type = paginator.Dots
+	}
+	return l.Model.View()
+}
 
 // Update forwards a message to the underlying list model.
 func (l *List) Update(msg tea.Msg) tea.Cmd {

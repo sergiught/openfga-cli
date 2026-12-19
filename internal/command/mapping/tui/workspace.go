@@ -15,6 +15,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
@@ -210,7 +211,7 @@ func newWorkspace(ctx context.Context, opts Options, o opened) *workspace {
 		focus:  shell.FocusPanel,
 		sh:     shell.New(),
 		toasts: toast.New(),
-		spin: spinner.New(spinner.WithSpinner(spinner.Dot),
+		spin: spinner.New(spinner.WithSpinner(icons.Spinner()),
 			spinner.WithStyle(lipgloss.NewStyle().Foreground(style.Primary))),
 	}
 	switch {

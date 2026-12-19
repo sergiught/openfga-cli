@@ -351,7 +351,7 @@ func (s *Shell) SetStatus(st Status) { s.status = st }
 // SetDialog sets (or clears, when both title and body are empty) the centered
 // modal dialog.
 func (s *Shell) SetDialog(title, body string, accent ...color.Color) {
-	s.dialogTitle, s.dialogBody, s.dialogAccent = title, body, style.Primary
+	s.dialogTitle, s.dialogBody, s.dialogAccent = icons.ASCII(title), icons.ASCII(body), style.Primary
 	s.dialogFooter = ""
 	s.dialogWide = false
 	if len(accent) > 0 && accent[0] != nil {
@@ -367,7 +367,7 @@ func (s *Shell) SetDialogScroll(off int) { s.dialogScroll = off }
 // SetDialogFooter pins footer (a key-hint line) as the last lines inside the
 // current dialog: a body taller than the terminal scrolls above it, never
 // over it. Call it after SetDialog, which clears it.
-func (s *Shell) SetDialogFooter(footer string) { s.dialogFooter = footer }
+func (s *Shell) SetDialogFooter(footer string) { s.dialogFooter = icons.ASCII(footer) }
 
 // footerRows is the rows the pinned footer takes, with its spacer line.
 func (s *Shell) footerRows() int {
@@ -584,7 +584,7 @@ func (s *Shell) renderDialog() string {
 		rows := s.dialogBodyRows() - 1
 		off := min(max(s.dialogScroll, 0), maxOff)
 		body = strings.Join(lines[off:off+rows], "\n") + "\n" +
-			style.Faint.Render(fmt.Sprintf("↑↓ pgup/pgdn scroll · %d more", len(lines)-off-rows))
+			style.Faint.Render(icons.ASCII(fmt.Sprintf("↑↓ pgup/pgdn scroll · %d more", len(lines)-off-rows)))
 	}
 	if s.dialogFooter != "" {
 		body += "\n\n" + s.wrapDialogBody(s.dialogFooter)
@@ -913,7 +913,7 @@ func (s *Shell) topBarRightFor(f topFit) (string, []crumbSpan) {
 	}
 	store := TopSeg{t.Store.Icon, cut(t.Store.Text, f.storeMax)}
 	if t.Busy && store.Text != "" {
-		store.Text += " ●"
+		store.Text += " " + icons.ASCII("●")
 	}
 	// A segment with no text is left out, so a caller without a profile or a
 	// store (the mappings workspace) shows only the pills it has.
@@ -1253,7 +1253,7 @@ func (s *Shell) renderStatus() string {
 		x := 0
 		sep := style.Faint.Render(" · ")
 		for i, h := range hs {
-			key, desc, _ := strings.Cut(h, " ")
+			key, desc, _ := strings.Cut(icons.ASCII(h), " ")
 			if desc == "" && key == "esc" {
 				desc = "back"
 			}
@@ -1292,7 +1292,7 @@ func (s *Shell) renderStatus() string {
 	base := 1 + lipgloss.Width(left)
 	for i, h := range hints {
 		start := base + starts[i]
-		end := base + lipgloss.Width(strings.Join(hints[:i+1], " · "))
+		end := base + lipgloss.Width(icons.ASCII(strings.Join(hints[:i+1], " · ")))
 		s.keySpans = append(s.keySpans, keySpan{start: start, end: end, hint: h})
 	}
 	lw := lipgloss.Width(left) + lipgloss.Width(txt)
@@ -1329,7 +1329,7 @@ func (s *Shell) renderStatusActions() string {
 	var rstarts, rends []int
 	rx := 0
 	for i, h := range right {
-		key, desc, _ := strings.Cut(h, " ")
+		key, desc, _ := strings.Cut(icons.ASCII(h), " ")
 		if desc == "" && key == "esc" {
 			desc = "back"
 		}
@@ -1351,9 +1351,10 @@ func (s *Shell) renderStatusActions() string {
 	segs := make([]string, len(s.actions))
 	widths := make([]int, len(s.actions))
 	for i, a := range s.actions {
-		segs[i] = lipgloss.NewStyle().Foreground(style.Primary).Render(a.Key) + " " +
-			lipgloss.NewStyle().Foreground(style.Muted).Render(a.Label)
-		widths[i] = lipgloss.Width(a.Key) + 1 + lipgloss.Width(a.Label)
+		key, label := icons.ASCII(a.Key), icons.ASCII(a.Label)
+		segs[i] = lipgloss.NewStyle().Foreground(style.Primary).Render(key) + " " +
+			lipgloss.NewStyle().Foreground(style.Muted).Render(label)
+		widths[i] = lipgloss.Width(key) + 1 + lipgloss.Width(label)
 	}
 	// 2 margin cells, 2 between actions and the right block, 2 before the position.
 	room := s.width - 2 - lipgloss.Width(left) - rw - 2
