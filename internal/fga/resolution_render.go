@@ -24,7 +24,7 @@ import (
 // a bare union/leaf and computed / tuple-to-userset references are dead-end
 // leaves. For display we transform it into a richer tree that names the object,
 // surfaces every relation as its own box, and groups direct users under an
-// explicit "Direct Users" node.
+// explicit "<rel>: direct users" node.
 
 type dispKind int
 
@@ -58,7 +58,7 @@ func buildDisplay(root *ResNode, user, object, relation string) *dispNode {
 }
 
 // dispFromRes maps one resolution node to a display node. Combinators become
-// relation boxes over their operands; direct-user leaves become a "Direct Users"
+// relation boxes over their operands; direct-user leaves become a "<rel>: direct users"
 // group over the user boxes; expanded computed / tuple-to-userset leaves become
 // the relation they point at, carrying their expansion below.
 func dispFromRes(n *ResNode, user string) *dispNode {
@@ -104,7 +104,7 @@ func directUsersLabel(name string) string {
 }
 
 // asRelation guarantees inner is presented as a relation box named `name`,
-// wrapping it when it isn't already one (e.g. a bare "Direct Users" group), so a
+// wrapping it when it isn't already one (e.g. a bare "<rel>: direct users" group), so a
 // relation always shows its own labeled box above whatever it resolves to.
 func asRelation(inner *dispNode, name string, granted bool) *dispNode {
 	if inner.kind == dispRelation {
