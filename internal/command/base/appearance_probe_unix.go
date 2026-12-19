@@ -36,6 +36,11 @@ func (t *ttyConn) Read(p []byte) (int, error) {
 		if left <= 0 {
 			return 0, os.ErrDeadlineExceeded
 		}
+		// FdSet holds a fixed number of descriptors; a larger fd would index
+		// past it, so fall back (to dark) instead of panicking.
+		if t.fd < 0 || t.fd >= unix.FD_SETSIZE {
+			return 0, os.ErrDeadlineExceeded
+		}
 		var set unix.FdSet
 		set.Set(t.fd)
 		tv := unix.NsecToTimeval(left.Nanoseconds())
