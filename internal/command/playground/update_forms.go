@@ -473,8 +473,8 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 // uses on form completion. It takes the entry rather than an index into
 // m.history because that slice is renumbered by every result that lands.
 func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
-	m.qmode = queryModeIndex(h.mode)
-	m.rebuildQueryForm()
+	m.setQueryMode(queryModeIndex(h.mode))
+	m.rebuildQueryForm() // the entry's own values and context, not the carried ones
 	m.qform.SetValues(h.vals[:queryFieldCount(h.mode)])
 	m.refreshQuerySuggestions()
 	m.editing = false

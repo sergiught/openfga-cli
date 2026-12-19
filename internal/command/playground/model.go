@@ -126,7 +126,10 @@ type keptResult struct {
 }
 
 // resetKeptResults forgets every mode's result, for a store or model change.
-func (m *Model) resetKeptResults() { m.modeKept = [4]keptResult{} }
+func (m *Model) resetKeptResults() {
+	m.modeKept = [4]keptResult{}
+	m.qmem = nil
+}
 
 // confirmAction is a destructive action awaiting confirmation in a modal. The
 // question reads "<action> <subject>?", with subject highlighted so it's clear
@@ -393,9 +396,12 @@ type Model struct {
 	// modeKept holds each query mode's last result while another mode is shown,
 	// indexed like queryModes; result and hasResult are the current mode's.
 	modeKept [4]keptResult
-	result   queryResultMsg
-	history  []histEntry // rerunnable results, newest first, capped at 5
-	flash    bool        // true for one frame right after a badge result lands
+	// qmem remembers the query form's values by field label across mode
+	// switches, so a value whose label the intermediate mode lacks survives.
+	qmem    map[string]string
+	result  queryResultMsg
+	history []histEntry // rerunnable results, newest first, capped at 5
+	flash   bool        // true for one frame right after a badge result lands
 
 	// check resolution tree (Expand), shown over the query result
 	resVP   viewport.Model
@@ -1493,6 +1499,16 @@ func (m *Model) setQueryMode(i int) {
 		oldVals, oldCarets = m.qform.Values(), m.qform.Carets()
 	}
 	oldLabels, _ := queryLabels(oldMode, m.graph)
+	if oldVals != nil {
+		if m.qmem == nil {
+			m.qmem = map[string]string{}
+		}
+		for j := 0; j < queryFieldCount(oldMode); j++ {
+			if oldLabels[j] != "" {
+				m.qmem[oldLabels[j]] = oldVals[j]
+			}
+		}
+	}
 	// Park the shown result with the mode it belongs to and bring back the
 	// target mode's own, so a mode switch never throws a result away.
 	m.modeKept[m.qmode] = keptResult{res: m.result, has: m.hasResult}
@@ -1508,6 +1524,9 @@ func (m *Model) setQueryMode(i int) {
 	for i := 0; i < queryFieldCount(newMode); i++ {
 		if newLabels[i] == "" {
 			continue
+		}
+		if v, ok := m.qmem[newLabels[i]]; ok {
+			vals[i], carets[i] = v, len([]rune(v))
 		}
 		for j := 0; j < queryFieldCount(oldMode); j++ {
 			if oldLabels[j] == newLabels[i] {

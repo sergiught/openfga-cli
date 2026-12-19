@@ -282,3 +282,82 @@ func TestQueryModeSwitchFocusFollowsLabel(t *testing.T) {
 		t.Fatalf("User should stay User in list-objects at 2, got %q at %d", got, m.qform.FocusedIndex())
 	}
 }
+
+// A value whose label the intermediate mode lacks still comes back: check's
+// Object has no twin in list-objects, yet check shows it again.
+func TestQueryModeValuesSurviveRoundTrip(t *testing.T) {
+	m := queryModeModel(t)
+	m.qform.SetValues([]string{"user:anne", "reader", "repo:x"})
+	m.cycleQueryMode(1)
+	m.cycleQueryMode(-1)
+	got := m.qform.Values()
+	for i, want := range []string{"user:anne", "reader", "repo:x"} {
+		if got[i] != want {
+			t.Fatalf("field %d = %q after round trip, want %q (all %v)", i, got[i], want, got)
+		}
+	}
+}
+
+// A history rerun parks the current mode's result and restores the target's,
+// the same as tab does, and its own result lands under its mode only.
+func TestRerunHistorySwapsKeptResults(t *testing.T) {
+	m := queryModeModel(t)
+	nm, _ := m.Update(queryResultMsg{badge: true, ok: true, mode: "check", vals: [3]string{"user:anne", "viewer", "document:r"}})
+	m = nm.(Model)
+	nm, _ = m.rerunHistory(histEntry{mode: "list-objects", vals: [3]string{"document", "viewer", "user:anne"}})
+	m = nm.(Model)
+	if m.hasResult {
+		t.Fatalf("check result must not show under list-objects while pending: %+v", m.result)
+	}
+	nm, _ = m.Update(queryResultMsg{mode: "list-objects", lines: []string{"document:a"}, gen: m.queryGen})
+	m = nm.(Model)
+	if !m.hasResult || m.result.mode != "list-objects" {
+		t.Fatalf("list-objects result should show, got %v %+v", m.hasResult, m.result)
+	}
+	m.cycleQueryMode(-1)
+	if !m.hasResult || m.result.mode != "check" {
+		t.Fatalf("check result should be restored, got %v %+v", m.hasResult, m.result)
+	}
+}
+
+// A rerun that fails validation shows its error in its own mode and leaves the
+// other mode's kept result alone.
+func TestRerunHistoryErrorKeepsOtherResult(t *testing.T) {
+	m := queryModeModel(t)
+	nm, _ := m.Update(queryResultMsg{badge: true, ok: true, mode: "check", vals: [3]string{"a", "b", "c"}})
+	m = nm.(Model)
+	nm, _ = m.rerunHistory(histEntry{mode: "list-relations", vals: [3]string{"user:anne", "not-an-object", ""}})
+	m = nm.(Model)
+	if !m.hasResult || m.result.err == nil {
+		t.Fatalf("list-relations should show the validation error, got %v %+v", m.hasResult, m.result)
+	}
+	m.cycleQueryMode(1) // wraps to check
+	if !m.hasResult || m.result.mode != "check" || m.result.err != nil {
+		t.Fatalf("check result was clobbered: %v %+v", m.hasResult, m.result)
+	}
+}
+
+// A model change drops every mode's result, so ctrl+w can never explain a
+// result computed against the old model.
+func TestModelChangeClearsKeptResults(t *testing.T) {
+	m := queryModeModel(t)
+	m.modelID = "old"
+	nm, _ := m.Update(queryResultMsg{badge: true, ok: true, mode: "check", vals: [3]string{"a", "b", "c"}, modelID: "old"})
+	m = nm.(Model)
+	if !m.hasResult {
+		t.Fatal("setup: the check result should show before the model changes")
+	}
+	nm, _ = m.Update(modelLoadedMsg{storeID: m.storeID, gen: m.modelGen, modelID: "new"})
+	m = nm.(Model)
+	m.cycleQueryMode(1)
+	m.cycleQueryMode(-1)
+	if m.hasResult {
+		t.Fatalf("result survived a model change: %+v", m.result)
+	}
+	m.editing = true
+	before := m.resGen
+	nm, cmd := m.Update(key("ctrl+w"))
+	if nm.(Model).resGen != before || (cmd != nil && nm.(Model).loading) {
+		t.Fatal("ctrl+w must not expand a result from the old model")
+	}
+}
