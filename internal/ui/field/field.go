@@ -14,6 +14,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 type fieldKind int
@@ -436,8 +437,14 @@ func (f *Field) inputView(focused bool) string {
 	}
 	choice := func(sel bool, label string) string {
 		mark, st := "○", base.Foreground(style.Faintc)
+		if icons.Current() == icons.ModeOff {
+			mark = "( )"
+		}
 		if sel {
 			mark = "◉"
+			if icons.Current() == icons.ModeOff {
+				mark = "(*)"
+			}
 			c := style.Fg
 			if focused {
 				c = style.Primary

@@ -15,6 +15,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -434,10 +435,10 @@ func (w *workspace) applyDone(msg applyDoneMsg) tea.Cmd {
 	c.applying, c.running = false, ""
 	c.setPlan(nil)
 	if msg.err == nil {
-		c.outcome = "✓"
+		c.outcome = icons.I().Check
 		return w.toast(mapping.SentLine(p.plan, w.storeLabel()), false)
 	}
-	c.outcome = "✗"
+	c.outcome = icons.I().Cross
 	c.setReport(w.applyReport(p.plan, msg.applied, msg.err))
 	return nil
 }

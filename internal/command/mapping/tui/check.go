@@ -10,6 +10,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
@@ -132,9 +133,9 @@ func (c *checkView) ruleName(i int) string {
 func checkBadge(fs []mapping.Finding, hasModel bool) string {
 	switch {
 	case len(fs) > 0:
-		return fmt.Sprintf("✗ %d", len(fs))
+		return fmt.Sprintf("%s %d", icons.I().Cross, len(fs))
 	case hasModel:
-		return "✓"
+		return icons.I().Check
 	}
 	return "–"
 }

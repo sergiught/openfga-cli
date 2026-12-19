@@ -1280,9 +1280,13 @@ func (m *Model) populateModels() {
 func (m *Model) populateChanges() {
 	items := make([]uilist.Item, len(m.changes))
 	for i, ch := range m.changes {
-		op := "＋ write"
+		plus, minus := "＋", "－"
+		if icons.Current() == icons.ModeOff {
+			plus, minus = "+", "-"
+		}
+		op := plus + " write"
 		if ch.Operation == "TUPLE_OPERATION_DELETE" {
-			op = "－ delete"
+			op = minus + " delete"
 		}
 		ts := ch.Timestamp.Format("2006-01-02 15:04:05")
 		tuple := safeText(fga.FormatTuple(ch.TupleKey))
@@ -1316,9 +1320,9 @@ func (m *Model) populateAssertions() {
 		if i < len(m.assertResults) && m.assertResults[i].ran {
 			r := m.assertResults[i]
 			if r.pass {
-				desc = style.Success.Render(style.IconCheck+" PASS") + style.Faint.Render(" · "+exp)
+				desc = style.Success.Render(icons.I().Check+" PASS") + style.Faint.Render(" · "+exp)
 			} else {
-				desc = style.Failure.Render(style.IconCross+" FAIL") + style.Faint.Render(": expected "+boolDenyAllow(r.expected)+", got "+boolDenyAllow(r.got))
+				desc = style.Failure.Render(icons.I().Cross+" FAIL") + style.Faint.Render(": expected "+boolDenyAllow(r.expected)+", got "+boolDenyAllow(r.got))
 			}
 		}
 		if m.compact {

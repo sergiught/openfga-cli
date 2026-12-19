@@ -42,7 +42,7 @@ var sets = map[Mode]Set{
 		Dot: "●", Caret: "❯", Check: "✓", Cross: "✗",
 		Brand: "◆",
 	},
-	ModeOff: {Check: "✓", Cross: "✗", Dot: "●"},
+	ModeOff: {Check: "+", Cross: "x", Dot: "*"},
 }
 
 var (

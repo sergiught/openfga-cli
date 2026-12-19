@@ -1074,8 +1074,8 @@ func (m Model) assertionsBody() string {
 				fail++
 			}
 		}
-		tally = style.Success.Render(style.IconCheck+" "+itoa(pass)) + "   " +
-			style.Failure.Render(style.IconCross+" "+itoa(fail)) + "\n"
+		tally = style.Success.Render(icons.I().Check+" "+itoa(pass)) + "   " +
+			style.Failure.Render(icons.I().Cross+" "+itoa(fail)) + "\n"
 		h--
 	}
 	if m.compact {
@@ -1105,9 +1105,9 @@ func (m Model) assertionPreview() (string, string) {
 	if it.Index < len(m.assertResults) && m.assertResults[it.Index].ran {
 		r := m.assertResults[it.Index]
 		if r.pass {
-			rows = append(rows, [2]string{"Result", style.Success.Render(style.IconCheck + " PASS")})
+			rows = append(rows, [2]string{"Result", style.Success.Render(icons.I().Check + " PASS")})
 		} else {
-			rows = append(rows, [2]string{"Result", style.Failure.Render(style.IconCross+" FAIL") + style.Faint.Render(": expected "+boolDenyAllow(r.expected)+", got "+boolDenyAllow(r.got))})
+			rows = append(rows, [2]string{"Result", style.Failure.Render(icons.I().Cross+" FAIL") + style.Faint.Render(": expected "+boolDenyAllow(r.expected)+", got "+boolDenyAllow(r.got))})
 		}
 	}
 	// Each contextual tuple on its own line; only the first carries the label so
@@ -1208,7 +1208,7 @@ func (m Model) statusKeys() []string {
 	case secAssertions:
 		return []string{"↑↓ move", "↵ run", "w why", "a add", "e edit", "d delete", "t run all", m.compactHint(), "esc back"}
 	case secAPILogs:
-		return []string{"↑↓/jk list", "J/K scroll", "tab detail", "←→ url", "c fmt", "x clear", "esc back"}
+		return []string{"↑↓/jk list", "J/K scroll", "tab detail", "←→ url", "v raw/pretty", "x clear", "esc back"}
 	case secTestResults:
 		return m.testResultsFooterKeys()
 	}

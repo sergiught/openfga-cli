@@ -1,4 +1,4 @@
-schema 1.1   ─ direct   ─ inherited   ◦ cheap  ◉ moderate  ● costly  ∞ recursive   ← assigned  = implied  ⇡ inherited
+schema 1.1   ─ direct   ─⇡ inherited   ◦ cheap  ◉ moderate  ● costly  ∞ recursive   ← assigned  = implied
 
                                      ╭───────────────────────────────────╮
  ╭─ repo ───────────────────────────╮│         ╭─ organization ─╮        │ ╭─ user ─╮

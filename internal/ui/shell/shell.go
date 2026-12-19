@@ -846,17 +846,13 @@ type TopBar struct {
 // red, plain faint text under mono. short drops the words, leaving the dot.
 func connPill(t *TopBar, short bool) string {
 	collapsed := short || t.ConnLabel == ""
-	mark := "●"
-	if collapsed {
-		// Collapsed to the mark alone, the mark itself says the state.
-		off := t.Conn != ConnOnline
-		switch {
-		case icons.Current() == icons.ModeOff && off:
-			mark = "x"
-		case icons.Current() == icons.ModeOff:
-			mark = "*"
-		case off:
-			mark = "✕"
+	mark := icons.I().Dot
+	if collapsed && t.Conn != ConnOnline {
+		// Collapsed to the mark alone, the mark itself says the state; glyphs
+		// off already gives the dot and the cross their ASCII forms.
+		mark = "✕"
+		if icons.Current() == icons.ModeOff {
+			mark = icons.I().Cross
 		}
 	}
 	rest := " "

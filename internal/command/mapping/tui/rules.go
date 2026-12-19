@@ -9,6 +9,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
@@ -76,7 +77,7 @@ func (c *rulesHub) sync() {
 		if name == "" {
 			name = "(unnamed)"
 		}
-		mark := "✓"
+		mark := icons.I().Check
 		if p, ok := worstProblem(problems, i); ok {
 			mark = ProblemMark(p)
 		}

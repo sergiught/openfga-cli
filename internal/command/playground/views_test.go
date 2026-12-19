@@ -22,6 +22,7 @@ import (
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
 
@@ -564,25 +565,59 @@ func TestOverlaysCentredInWindow(t *testing.T) {
 func TestGlyphsOffNoGlyphs(t *testing.T) {
 	icons.Apply(icons.ModeOff)
 	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
-	// Box drawing, separators and block elements the off mode keeps on purpose.
+	// Box drawing, block elements, dashes and the arrows and enter mark the off
+	// mode keeps on purpose: they are structure, not glyphs.
 	kept := func(r rune) bool {
 		return (r >= 0x2500 && r <= 0x259F) || r == '·' || r == '…' || r == '—' || r == '–' ||
-			r == '↑' || r == '↓' || r == '←' || r == '→' || r == '↵' || r == '●' || r == '✗' || r == '▎'
+			r == '↑' || r == '↓' || r == '←' || r == '→' || r == '↵' || r == '▎'
 	}
 	check := func(name, view string) {
-		if strings.Contains(view, "✓") {
-			t.Errorf("%s: glyphs off, but a check mark remains:\n%s", name, view)
-		}
+		t.Helper()
+		seen := map[rune]bool{}
 		for _, r := range view {
-			if r > 0x2000 && !kept(r) {
+			if r > 0x2000 && !kept(r) && !seen[r] {
+				seen[r] = true
 				t.Errorf("%s: glyphs off, but %q (U+%04X) remains", name, r, r)
 			}
 		}
 	}
 	m := newTestModel().(Model)
-	nm, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
-	nm, _ = nm.Update(key("8"))
-	check("empty tests", ansi.Strip(nm.(Model).viewString()))
+	m.assertions = append(m.assertions, m.assertions[0])
+	m.assertResults = []assertResult{
+		{ran: true, expected: true, got: true, pass: true},
+		{ran: true, expected: false, got: true, pass: false},
+	}
+	m.populateAssertions()
+	m.history = []histEntry{
+		{mode: "check", vals: [3]string{"user:anne", "viewer", "document:roadmap"}, ok: true},
+		{mode: "check", vals: [3]string{"user:bob", "viewer", "document:roadmap"}, ok: false},
+		{mode: "list-objects", vals: [3]string{"user:anne", "viewer", "document"}},
+	}
+	m.result = queryResultMsg{badge: true, ok: true, mode: "check", vals: m.history[0].vals}
+	m.hasResult = true
+	m.toasts.Push(toast.Success, "saved")
+	m.toasts.Push(toast.Error, "failed")
+	var tm tea.Model = m
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	for _, k := range []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"} {
+		sm, _ := tm.Update(key(k))
+		view := ansi.Strip(sm.(Model).viewString())
+		if sm.(Model).section == secModel {
+			// The Model section draws the authorization graph: its weight dots,
+			// inherited marker and port arrows are diagram notation, not UI
+			// glyphs, and the same drawing is used outside the TUI.
+			view = strings.NewReplacer("◦", "", "◉", "", "●", "", "∞", "", "⇡", "", "▸", "").Replace(view)
+		}
+		check("section "+k, view)
+		if sm.(Model).section == secAssertions && (!strings.Contains(view, "x FAIL") || !strings.Contains(view, "+ PASS")) {
+			t.Errorf("assertions should show the ASCII fail mark:\n%s", view)
+		}
+		// Assertions: select a row so the detail pane renders its Result row.
+		if sm.(Model).section == secAssertions {
+			dm, _ := sm.Update(key("tab"))
+			check("assertions detail", ansi.Strip(dm.(Model).viewString()))
+		}
+	}
 
 	// With results present: passing and failing badges, tree and detail.
 	rm := seedTreeModel(t)

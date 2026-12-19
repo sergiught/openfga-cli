@@ -347,10 +347,13 @@ func TestAPILogHelpAndFooterAdvertiseKeys(t *testing.T) {
 	}
 	m.focus = shell.FocusPanel
 	footer := strings.Join(m.statusKeys(), " ")
-	for _, want := range []string{"tab detail", "J/K scroll", "x clear"} {
+	for _, want := range []string{"tab detail", "J/K scroll", "v raw/pretty", "x clear"} {
 		if !strings.Contains(footer, want) {
 			t.Fatalf("footer should advertise %q: %s", want, footer)
 		}
+	}
+	if strings.Contains(footer, "c fmt") {
+		t.Fatalf("footer still advertises the unbound c key: %s", footer)
 	}
 }
 

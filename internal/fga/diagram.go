@@ -213,11 +213,12 @@ func (g Graph) routeDiagram(opts DiagramOptions) *routedDiagram {
 func (g Graph) diagramHeader(allExpanded bool, focus string) string {
 	parts := []string{
 		colorRune('─', style.Accent) + " " + style.Faint.Render("direct"),
-		colorRune('─', style.Amber) + " " + style.Faint.Render("inherited"),
+		// One entry for the inherited (tuple-to-userset) edge kind: the amber line
+		// in the graph and the amber ⇡ marker in a relation row are the same thing.
+		colorRune('─', style.Amber) + colorRune('⇡', style.Amber) + " " + style.Faint.Render("inherited"),
 		weightLegend(),
 		colorRune('←', style.Green) + " " + style.Faint.Render("assigned") + "  " +
-			colorRune('=', style.Cyan) + " " + style.Faint.Render("implied") + "  " +
-			colorRune('⇡', style.Amber) + " " + style.Faint.Render("inherited"),
+			colorRune('=', style.Cyan) + " " + style.Faint.Render("implied"),
 	}
 	if !allExpanded {
 		parts = append(parts, style.Faint.Render("tab/enter expand"))

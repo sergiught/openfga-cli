@@ -3,6 +3,7 @@ package tui
 import (
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
@@ -22,7 +23,7 @@ func ProblemMark(p mapping.Problem) string {
 	if p.Warning {
 		return "!"
 	}
-	return "✗"
+	return icons.I().Cross
 }
 
 // emptyState renders "nothing here yet" plus the one key that fixes it, with

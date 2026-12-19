@@ -841,9 +841,17 @@ func TestModelLegendExplainsNotation(t *testing.T) {
 	if strings.Contains(h, "\n") {
 		t.Errorf("legend must be one line: %q", h)
 	}
-	for _, want := range []string{"← assigned", "= implied", "⇡ inherited"} {
+	for _, want := range []string{"← assigned", "= implied", "─⇡ inherited"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("legend missing %q: %q", want, h)
 		}
+	}
+	if n := strings.Count(h, "inherited"); n != 1 {
+		t.Errorf("the amber line and the ⇡ marker share one legend entry, got %d in %q", n, h)
+	}
+	// The pane is about 108 columns inside a 150-column terminal with the sidebar;
+	// the legend, with the collapsed hint, must not wrap there.
+	if w := ansi.StringWidth(ansi.Strip(g.diagramHeader(true, ""))); w > 108 {
+		t.Errorf("legend is %d columns, want at most 108", w)
 	}
 }
