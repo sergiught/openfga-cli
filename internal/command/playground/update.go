@@ -1275,6 +1275,12 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// is section-specific logic. The query resolution view is a sub-mode, so Esc
 	// closes it first (layered).
 	if key == "esc" {
+		// The full-width detail of a narrow window closes first, back to the list.
+		if m.detailShown() {
+			m.detailFull = false
+			m.refreshAPILogVP()
+			return m, nil
+		}
 		if m.section == secModel && m.opt.view != optNone {
 			m.stopOptimizer()
 			return m, nil
@@ -1406,6 +1412,7 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 		m.stopOptimizer()
 	}
 	m.section = to
+	m.detailFull = false
 	return m.onEnterSection()
 }
 

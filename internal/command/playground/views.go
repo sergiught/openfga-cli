@@ -185,6 +185,9 @@ func (m Model) helpBody() string {
 	case secTestResults:
 		section = [][2]string{{"↑↓ j/k", "move"}, {"pgup/pgdn g/G", "page / jump"}, {"↵/space", "expand file / show test explanation"}, {"a / n", "new test file"}, {"e", "edit test file"}, {"d", "delete test file"}, {"t", "run all tests"}, {"T", "run selected file"}, {"c", "toggle coverage"}, {"v", "toggle explanation"}, {"esc", "back to sidebar"}}
 	}
+	if m.splitNarrow() && m.hasDetail() {
+		section = append([][2]string{{"tab", "show the detail full-width (narrow windows); esc returns"}}, section...)
+	}
 	render := func(rows [][2]string) string {
 		width := 0
 		for _, r := range rows {
@@ -432,7 +435,7 @@ func (m Model) sectionBody() string {
 	case secProfiles:
 		w, h := m.contentSize()
 		pt, pb := m.profilePreview()
-		body = masterDetail(m.profilesList.View(), pt, pb, w, h)
+		body = m.split(m.profilesList.View(), pt, pb, w, h)
 	case secStores:
 		if len(m.stores) == 0 {
 			switch {
@@ -454,7 +457,7 @@ func (m Model) sectionBody() string {
 		} else {
 			w, h := m.contentSize()
 			pt, pb := m.storePreview()
-			body = masterDetail(m.storesList.View(), pt, pb, w, h)
+			body = m.split(m.storesList.View(), pt, pb, w, h)
 		}
 	case secModel:
 		if m.editorOpen {
@@ -487,7 +490,7 @@ func (m Model) sectionBody() string {
 		default:
 			w, h := m.contentSize()
 			pt, pb := m.tuplePreview()
-			body = masterDetail(m.tuplesList.View(), pt, pb, w, h)
+			body = m.split(m.tuplesList.View(), pt, pb, w, h)
 		}
 	case secChanges:
 		switch {
@@ -500,7 +503,7 @@ func (m Model) sectionBody() string {
 		default:
 			w, h := m.contentSize()
 			pt, pb := m.changePreview()
-			body = masterDetail(m.changesList.View(), pt, pb, w, h)
+			body = m.split(m.changesList.View(), pt, pb, w, h)
 		}
 	case secQuery:
 		body = m.queryBody()
@@ -543,6 +546,66 @@ func listPaneWidth(w int) int {
 // background-free, matching the main pane's flat treatment.
 func masterDetail(list, title, card string, w, h int) string {
 	return masterDetailW(list, title, card, listPaneWidth(w), w, h)
+}
+
+// narrowPaneBelow is the main-pane width (a 110-column window) under which a
+// list's detail pane no longer sits beside it: split rows would be cut or
+// wrapped mid-identifier, so the list keeps the whole width and the detail
+// opens full-width on tab.
+const narrowPaneBelow = 80
+
+func narrowPane(w int) bool { return w < narrowPaneBelow }
+
+// splitNarrow reports whether the main pane is too narrow for a list/detail split.
+func (m Model) splitNarrow() bool {
+	if m.sh == nil {
+		return false
+	}
+	w, _ := m.contentSize()
+	return narrowPane(w)
+}
+
+// hasDetail reports whether the current section has a detail pane to show
+// full-width: a list section with a selected row and no compact view.
+func (m Model) hasDetail() bool {
+	switch m.section {
+	case secProfiles:
+		return true
+	case secStores:
+		return len(m.stores) > 0
+	case secTuples:
+		return len(m.tuples) > 0 && !m.compact && len(m.tuplesList.Model.VisibleItems()) > 0
+	case secChanges:
+		return len(m.changes) > 0 && !m.compact
+	case secAssertions:
+		return len(m.assertions) > 0 && !m.compact
+	case secAPILogs:
+		return m.recorder != nil && m.recorder.Len() > 0
+	}
+	return false
+}
+
+// narrowList is whether the section shows a bare list with its detail one tab
+// away (a narrow window, a section with a detail pane).
+func (m Model) narrowList() bool { return m.splitNarrow() && m.hasDetail() && !m.detailFull }
+
+// detailShown is whether the full-width detail has replaced the list.
+func (m Model) detailShown() bool { return m.splitNarrow() && m.hasDetail() && m.detailFull }
+
+// split lays a list and its detail out for the pane: side by side normally; in
+// a narrow pane the list alone, or the detail alone once tab opened it.
+func (m Model) split(list, title, card string, w, h int) string {
+	if !narrowPane(w) {
+		return masterDetail(list, title, card, w, h)
+	}
+	if !m.detailFull {
+		return list
+	}
+	right := card
+	if title != "" {
+		right = style.Card(title, card, w)
+	}
+	return lipgloss.NewStyle().Width(w).Height(h).Render(right)
 }
 
 // detailGutter is the blank columns between a master list and its detail pane.
@@ -601,6 +664,9 @@ func keyValueCard(pairs [][2]string, width int) string {
 // main width less the list pane and its gap.
 func (m Model) kvCard(pairs [][2]string) string {
 	w, _ := m.contentSize()
+	if narrowPane(w) {
+		return keyValueCard(pairs, w) // the detail has the whole pane
+	}
 	return keyValueCard(pairs, w-listPaneWidth(w)-detailGutter)
 }
 
@@ -1088,7 +1154,7 @@ func (m Model) assertionsBody() string {
 		return tally + m.assertionsList.View()
 	}
 	at, ab := m.assertionPreview()
-	return tally + masterDetail(m.assertionsList.View(), at, ab, w, h)
+	return tally + m.split(m.assertionsList.View(), at, ab, w, h)
 }
 
 // assertionPreview renders the selected assertion's title and detail card for
@@ -1195,6 +1261,9 @@ func (m Model) statusKeys() []string {
 		return []string{"↑↓ move", "↵ open", "1–9 jump", "ctrl+k palette", "q quit"}
 	}
 	// Panel focus: section-specific keys, esc back to the tabs.
+	if m.detailShown() {
+		return []string{"↑↓ move", "esc list"}
+	}
 	switch m.section {
 	case secProfiles:
 		return []string{"↑↓ move", "/ filter", "↵ switch", "a add", "e edit", "d delete", "esc back"}
@@ -1500,6 +1569,15 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	case secTestResults:
 		groups = [][2]string{{"↵", "expand"}, {"t", "run"}, {"T", "run file"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"v", strings.TrimPrefix(m.wbVerboseFooterHint(), "v ")}, {"c", "coverage"}}
 	}
+	switch {
+	case m.focus != shell.FocusPanel:
+	case m.detailShown() && m.section != secAPILogs:
+		groups = [][2]string{{"↑↓", "move"}}
+	case m.narrowList() && m.section == secAPILogs:
+		groups = append([][2]string{{"tab", "detail"}}, groups[2:]...) // J/K scroll has nothing to scroll yet
+	case m.narrowList():
+		groups = append([][2]string{{"tab", "detail"}}, groups...)
+	}
 	acts = make([]shell.Action, len(groups))
 	for i, g := range groups {
 		acts[i] = shell.Action{Key: g[0], Label: g[1]}
@@ -1566,13 +1644,18 @@ func (m Model) positionText() string {
 			return fmt.Sprintf("row %d/%d", min(max(m.wb.treeSel, 0), len(nodes)-1)+1, len(nodes))
 		}
 	case secModel:
+		// The graph runs off the right edge: say so, in the glyph the mode allows.
+		more := ""
+		if len(m.graph.Types) > 0 && !m.editorOpen && m.opt.view == optNone && m.graphVP.HorizontalScrollPercent() < 1 {
+			more = icons.Arrow() + " more · "
+		}
 		for i, t := range m.graph.Types {
 			if t.Name == m.graphSel {
-				return fmt.Sprintf("type %d/%d · %s", i+1, len(m.graph.Types), plural(m.relationCount(), "relation"))
+				return more + fmt.Sprintf("type %d/%d · %s", i+1, len(m.graph.Types), plural(m.relationCount(), "relation"))
 			}
 		}
 		if n := len(m.graph.Types); n > 0 {
-			return plural(n, "type") + " · " + plural(m.relationCount(), "relation")
+			return more + plural(n, "type") + " · " + plural(m.relationCount(), "relation")
 		}
 	}
 	return ""

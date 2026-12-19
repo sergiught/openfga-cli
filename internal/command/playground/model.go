@@ -190,11 +190,12 @@ type Model struct {
 	profile       string
 	apiURL        string
 
-	section section
-	focus   shell.Focus // FocusSidebar (tab selection) or FocusPanel (right pane)
-	compact bool        // Tuples/Changes/Assertions render as a dense full-width list (session-only)
-	sh      *shell.Shell
-	version string
+	section    section
+	focus      shell.Focus // FocusSidebar (tab selection) or FocusPanel (right pane)
+	compact    bool        // Tuples/Changes/Assertions render as a dense full-width list (session-only)
+	detailFull bool        // narrow windows: the selected row's detail shown full-width in place of the list (esc returns)
+	sh         *shell.Shell
+	version    string
 
 	spinner spinner.Model
 	loading bool
@@ -981,6 +982,9 @@ func (m *Model) resize() {
 	m.sh.SetSize(m.width, m.height)
 	w, h := m.sh.MainSize()
 	lw := listPaneWidth(w)
+	if narrowPane(w) {
+		lw = w // the detail is a tab away, so the list keeps the whole pane
+	}
 	m.profilesList.SetSize(lw, h)
 	m.storesList.SetSize(lw, h)
 	m.storesList.SetCompact(true)

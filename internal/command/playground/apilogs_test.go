@@ -388,7 +388,7 @@ func TestAPILogWheelScrollsDetailBody(t *testing.T) {
 
 func TestAPILogCompactBodyWraps(t *testing.T) {
 	sh := shell.New()
-	sh.SetSize(80, 12)
+	sh.SetSize(120, 12)
 	rec := apilog.NewRecorder(apiLogHistory)
 	long := `{"a":"` + strings.Repeat("x", 300) + `"}` // one very long line
 	rec.Add(apilog.Entry{
@@ -486,7 +486,7 @@ func TestAPILogKeysNilRecorderNoPanic(t *testing.T) {
 // The detail card is unboxed (title, rule, content) exactly as tall as the pane, and a list row
 // never wraps its status code onto a second line, at any width.
 func TestAPILogsBodyFitsThePaneAtEveryWidth(t *testing.T) {
-	for _, width := range []int{70, 93, 120} {
+	for _, width := range []int{84, 93, 120} {
 		m := apiLogModel(sampleEntry(), sampleEntry())
 		m.sh.SetSize(width, 30)
 		m.refreshAPILogVP()

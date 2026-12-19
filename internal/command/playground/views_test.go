@@ -461,7 +461,7 @@ func TestNarrowMainPaneGivesTheListPriority(t *testing.T) {
 	if got, want := listPaneWidth(150), splitListWidth(150); got != want {
 		t.Errorf("wide list width = %d, want %d", got, want)
 	}
-	nm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: 100, Height: 40}) // main pane ~70
+	nm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: 115, Height: 40}) // main pane ~84: still split, list-first
 	mm := nm.(Model)
 	w, _ := mm.sh.MainSize()
 	if got := mm.tuplesList.Model.Width(); got != listPaneWidth(w) && !mm.compact {

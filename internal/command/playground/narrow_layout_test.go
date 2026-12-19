@@ -1,0 +1,259 @@
+package playground
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/go-openfga/openfga"
+
+	"github.com/sergiught/openfga-cli/internal/apilog"
+	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
+)
+
+func narrowTuplesModel(t *testing.T, width int) Model {
+	t.Helper()
+	configtest.Isolate(t)
+	tm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: width, Height: 30})
+	tm, _ = tm.Update(tuplesLoadedMsg{tuples: []openfga.Tuple{
+		{Key: openfga.TupleKey{User: "organization:openfga", Relation: "owner", Object: "repo:openfga/openfga"}},
+		{Key: openfga.TupleKey{User: "user:anne", Relation: "reader", Object: "repo:openfga/other"}},
+	}})
+	m := tm.(Model)
+	m.section, m.focus = secTuples, shell.FocusPanel
+	return m
+}
+
+// U9: below 110 columns the list keeps the whole width, so identifiers stay on
+// one line; tab shows the detail full-width and esc comes back to the list.
+func TestNarrowTuplesKeepRowsWholeAndTabShowsDetail(t *testing.T) {
+	m := narrowTuplesModel(t, 90)
+	list := ansi.Strip(m.viewString())
+	if !strings.Contains(list, "repo:openfga/openfga") {
+		t.Fatalf("a narrow list row must carry the whole object:\n%s", list)
+	}
+	if strings.Contains(list, "Relation") {
+		t.Errorf("below 110 columns the detail pane is hidden:\n%s", list)
+	}
+
+	tm, _ := m.Update(key("tab"))
+	m = tm.(Model)
+	detail := ansi.Strip(m.viewString())
+	if !strings.Contains(detail, "Relation") || !strings.Contains(detail, "organization:openfga") {
+		t.Fatalf("tab must show the detail:\n%s", detail)
+	}
+	for _, l := range strings.Split(detail, "\n") {
+		if strings.HasSuffix(strings.TrimSpace(l), "repo:") || strings.HasSuffix(strings.TrimSpace(l), "open") {
+			t.Errorf("an identifier wrapped mid-value: %q", l)
+		}
+	}
+
+	tm, _ = m.Update(key("esc"))
+	m = tm.(Model)
+	if m.focus != shell.FocusPanel {
+		t.Fatal("esc from the detail must stay in the panel")
+	}
+	if back := ansi.Strip(m.viewString()); strings.Contains(back, "Relation") {
+		t.Errorf("esc must return to the list:\n%s", back)
+	}
+}
+
+func TestNarrowDetailEscClosesDetailBeforeClearingFilter(t *testing.T) {
+	m := narrowTuplesModel(t, 90)
+	m.tuplesList.Model.SetFilterText("anne")
+	if !m.tuplesList.FilterApplied() {
+		t.Fatal("setup: filter not applied")
+	}
+	tm, _ := m.Update(key("tab"))
+	m = tm.(Model)
+	tm, _ = m.Update(key("esc"))
+	m = tm.(Model)
+	if !m.tuplesList.FilterApplied() {
+		t.Error("the first esc closes the detail and leaves the filter alone")
+	}
+	tm, _ = m.Update(key("esc"))
+	m = tm.(Model)
+	if m.tuplesList.FilterApplied() {
+		t.Error("the next esc clears the filter")
+	}
+}
+
+func TestWideWindowKeepsTheDetailBesideTheList(t *testing.T) {
+	m := narrowTuplesModel(t, 120)
+	if v := ansi.Strip(m.viewString()); !strings.Contains(v, "Relation") {
+		t.Errorf("at 120 columns the detail stays beside the list:\n%s", v)
+	}
+	tm, _ := m.Update(key("tab"))
+	if tm.(Model).detailFull {
+		t.Error("tab must not open a full-width detail when the split fits")
+	}
+}
+
+func TestNarrowFooterOffersTabOnlyWhenNarrow(t *testing.T) {
+	if got := footerStateText(narrowTuplesModel(t, 90)); !strings.Contains(got, "tab detail") {
+		t.Errorf("narrow footer must offer tab: %q", got)
+	}
+	if got := footerStateText(narrowTuplesModel(t, 120)); strings.Contains(got, "tab detail") {
+		t.Errorf("wide footer must not offer tab: %q", got)
+	}
+	m := narrowTuplesModel(t, 90)
+	tm, _ := m.Update(key("tab"))
+	got := footerStateText(tm.(Model))
+	if !strings.Contains(got, "esc list") || strings.Contains(got, "tab detail") {
+		t.Errorf("the open detail footer names esc, not tab: %q", got)
+	}
+}
+
+func longPathEntry(path string) apilog.Entry {
+	e := sampleEntry()
+	e.URL = "https://api.example" + path
+	e.RespHeaders = http.Header{}
+	e.Time = time.Date(2026, 7, 14, 14, 22, 1, 0, time.UTC)
+	return e
+}
+
+// U12: a long path is cut in the middle, so the endpoint kind at its tail stays.
+func TestAPILogRowKeepsTheTailOfALongPath(t *testing.T) {
+	path := "/stores/01MA55ABCDEFGHJKMNPQRSGB9Q/authorization-models/01MA55ABCDEFGHJKMNPQRSGB9Q/assertions/01MA55ABCDEFGHJKMNPQRSGB9Q"
+	row := ansi.Strip(apiLogRow(longPathEntry(path), 64, 0))
+	if !strings.Contains(row, "assertions") || !strings.Contains(row, "/stores/") || !strings.Contains(row, "…") {
+		t.Errorf("row must keep head and tail: %q", row)
+	}
+}
+
+func TestNarrowAPILogsKeepEndpointKindAtWidth90(t *testing.T) {
+	configtest.Isolate(t)
+	tm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+	m := tm.(Model)
+	m.recorder = apilog.NewRecorder(apiLogHistory)
+	m.recorder.Add(longPathEntry("/stores/01MA55ABCDEFGHJKMNPQRSGB9Q/authorization-models/01MA55ABCDEFGHJKMNPQRSGB9Q/assertions/01MA55ABCDEFGHJKMNPQRSGB9Q"))
+	m.section, m.focus = secAPILogs, shell.FocusPanel
+	m.refreshAPILogVP()
+	v := ansi.Strip(m.apiLogsBody())
+	if !strings.Contains(v, "assertions") {
+		t.Errorf("the endpoint kind must stay visible:\n%s", v)
+	}
+	if strings.Contains(v, "Req Headers") {
+		t.Errorf("the detail is hidden until tab or enter:\n%s", v)
+	}
+	m2, _ := m.handleSectionKey("enter", key("enter"))
+	mm := m2.(Model)
+	if !mm.detailFull || !strings.Contains(ansi.Strip(mm.apiLogsBody()), "Req Headers") {
+		t.Errorf("enter must show the detail full-width:\n%s", ansi.Strip(mm.apiLogsBody()))
+	}
+	// tab inside the detail still cycles its sections.
+	before := mm.apiLogTab
+	m3, _ := mm.handleSectionKey("tab", key("tab"))
+	if m3.(Model).apiLogTab == before || !m3.(Model).detailFull {
+		t.Error("tab inside the API Logs detail cycles its sections")
+	}
+	// esc returns to the list.
+	m4, _ := mm.handleKey(key("esc"))
+	if m4.(Model).detailFull {
+		t.Error("esc closes the API Logs detail")
+	}
+}
+
+// Carried from the list-paging fix: API Logs pages by the rows the list shows.
+func TestAPILogPageStepIsTheVisibleListRows(t *testing.T) {
+	configtest.Isolate(t)
+	var entries []apilog.Entry
+	for i := 0; i < 60; i++ {
+		entries = append(entries, sampleEntry())
+	}
+	m := apiLogModel(entries...)
+	m.focus = shell.FocusPanel
+	m.sh.SetSize(140, 30)
+	m.refreshAPILogVP()
+	_, h := m.contentSize()
+	rows := h - apiLogURLHeaderLines - 1 // the column header takes a row too
+	tm, _ := m.handleSectionKey("pgdown", key("pgdown"))
+	if got := tm.(Model).apiLogSel; got != rows {
+		t.Errorf("pgdown moved %d, the list shows %d rows", got, rows)
+	}
+}
+
+// The graph shows a cue when it runs off the right edge, ASCII under glyphs off.
+func TestGraphMoreCueWhenWiderThanPane(t *testing.T) {
+	configtest.Isolate(t)
+	defer icons.Apply(icons.Current())
+	tm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+	tm, _ = tm.Update(modelLoadedMsg{modelID: "m", graph: largeGraph()})
+	m := tm.(Model)
+	m.section, m.focus = secModel, shell.FocusPanel
+	icons.Apply(icons.ModeUnicode)
+	if v := ansi.Strip(m.viewString()); !strings.Contains(v, "→ more") {
+		t.Errorf("a graph wider than the pane needs a more cue:\n%s", v)
+	}
+	icons.Apply(icons.ModeOff)
+	v := ansi.Strip(m.viewString())
+	if !strings.Contains(v, "-> more") || strings.Contains(v, "→ more") {
+		t.Errorf("glyphs off folds the cue to ASCII:\n%s", v)
+	}
+	m.graphVP.SetXOffset(1 << 20)
+	if v := ansi.Strip(m.viewString()); strings.Contains(v, "more") && strings.Contains(v, "-> more") {
+		t.Errorf("no cue once scrolled to the end:\n%s", v)
+	}
+}
+
+// The graph legend at 100 columns wraps whole instead of being clipped.
+func TestGraphLegendWrapsAtWidth100(t *testing.T) {
+	configtest.Isolate(t)
+	tm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	tm, _ = tm.Update(modelLoadedMsg{modelID: "m", graph: largeGraph()})
+	m := tm.(Model)
+	m.section = secModel
+	for _, view := range []int{0, 1} {
+		m.graphView = view
+		m.graphVP.SetContent(m.renderGraph())
+		w, _ := m.contentSize()
+		for _, l := range strings.Split(ansi.Strip(m.graphHeader), "\n") {
+			if len([]rune(l)) > w {
+				t.Errorf("view %d: legend line wider than the pane (%d): %q", view, w, l)
+			}
+		}
+		h := ansi.Strip(m.graphHeader)
+		words := []string{"direct", "inherited", "cheap", "costly", "recursive"}
+		if view == 1 {
+			words = []string{"relation", "direct group", "operator", "logical"}
+		}
+		for _, want := range words {
+			if !strings.Contains(h, want) {
+				t.Errorf("view %d: legend lost %q:\n%s", view, want, h)
+			}
+		}
+		if strings.Contains(h, "…") {
+			t.Errorf("view %d: legend clipped with an ellipsis:\n%s", view, h)
+		}
+	}
+}
+
+func TestHelpNamesTabOnlyWhenNarrow(t *testing.T) {
+	if h := ansi.Strip(narrowTuplesModel(t, 90).helpBody()); !strings.Contains(h, "show the detail full-width") {
+		t.Errorf("narrow help must name tab:\n%s", h)
+	}
+	if h := ansi.Strip(narrowTuplesModel(t, 120).helpBody()); strings.Contains(h, "show the detail full-width") {
+		t.Errorf("wide help must not name tab:\n%s", h)
+	}
+}
+
+// A narrow API Logs list never overruns the pane, whatever the width.
+func TestNarrowAPILogListFitsThePane(t *testing.T) {
+	for _, width := range []int{40, 60, 70} {
+		m := apiLogModel(sampleEntry(), sampleEntry())
+		m.sh.SetSize(width, 30)
+		m.refreshAPILogVP()
+		w, _ := m.contentSize()
+		for _, l := range strings.Split(ansi.Strip(m.apiLogsBody()), "\n") {
+			if lipgloss.Width(l) > w {
+				t.Errorf("width %d: row is %d wide, pane is %d: %q", width, lipgloss.Width(l), w, l)
+			}
+		}
+	}
+}

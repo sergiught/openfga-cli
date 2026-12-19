@@ -118,7 +118,7 @@ func (m Model) handleWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	case m.section == secAPILogs:
 		bx, _ := m.sh.MainBodyOrigin()
 		w, _ := m.contentSize()
-		if msg.X >= bx+apiLogListWidth(w) {
+		if msg.X >= bx+m.apiLogListW(w) {
 			// Over the detail pane: scroll the active section (req/resp body).
 			if up {
 				m.apiLogVP.ScrollUp(apiLogScrollStep)
@@ -274,8 +274,8 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	// Click a list row to select it.
-	if lst, off := m.sectionList(); lst != nil {
+	// Click a list row to select it (not while the full-width detail hides it).
+	if lst, off := m.sectionList(); lst != nil && !m.detailShown() {
 		bx, by := m.sh.MainBodyOrigin()
 		w, h := m.contentSize()
 		if msg.X >= bx && msg.X < bx+w && msg.Y >= by+off && msg.Y < by+h {

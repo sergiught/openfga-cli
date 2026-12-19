@@ -384,8 +384,10 @@ func (g weightedGraph) header() string {
 		colorRune('─', style.Amber) + " " + style.Faint.Render("ttu"),
 		colorRune('─', style.Violet) + " " + style.Faint.Render("logical"),
 	}, "  ")
-	l1 := style.Subtitle.Render("schema "+style.SanitizeTerminal(g.schema)) + "    " +
-		style.Faint.Render("cost view") + "    " + nodes
+	// Three-column gaps keep the first line within a 72-column pane (a
+	// 100-column window), where four clipped the last node label.
+	l1 := style.Subtitle.Render("schema "+style.SanitizeTerminal(g.schema)) + "   " +
+		style.Faint.Render("cost view") + "   " + nodes
 	l2 := edges + "    " + style.Faint.Render("v diagram") + "    " + style.Faint.Render("↑↓←→ pan")
 	return l1 + "\n" + l2
 }

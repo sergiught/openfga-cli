@@ -39,6 +39,21 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			return m, nil
 		}
 	}
+	// Narrow windows hide the detail pane: tab shows it full-width (enter too
+	// where it is otherwise unbound), tab again or esc returns to the list.
+	// API Logs keeps tab for its detail sections once the detail is open.
+	if m.splitNarrow() && m.hasDetail() {
+		open := key == "tab" || (key == "enter" && (m.section == secTuples || m.section == secChanges || m.section == secAPILogs))
+		switch {
+		case open && !m.detailFull:
+			m.detailFull = true
+			m.refreshAPILogVP()
+			return m, nil
+		case key == "tab" && m.detailFull && m.section != secAPILogs:
+			m.detailFull = false
+			return m, nil
+		}
+	}
 	switch m.section {
 	case secProfiles:
 		switch key {

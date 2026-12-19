@@ -116,7 +116,7 @@ func (m Model) apiLogsBody() string {
 	if sel < 0 {
 		sel = 0
 	}
-	lw := apiLogListWidth(w)
+	lw := m.apiLogListW(w)
 	// The base API URL is shown once above the split, so rows and the detail
 	// title only carry the path; that header takes apiLogURLHeaderLines rows.
 	mdH := h - apiLogURLHeaderLines
@@ -125,8 +125,16 @@ func (m Model) apiLogsBody() string {
 	title := safeText(e.Method) + " " + safeText(urlPath(e.URL))
 	// The status line and sub-section tab strip sit above the scrollable
 	// section content; the active section (headers/body) lives in the viewport.
-	card := apiLogDetailHeader(e, m.apiLogTab, apiLogInnerW(w)) + "\n\n" + m.apiLogVP.View()
-	split := masterDetailW(list, title, card, lw, w, mdH)
+	card := apiLogDetailHeader(e, m.apiLogTab, m.apiLogCardW(w)) + "\n\n" + m.apiLogVP.View()
+	var split string
+	switch {
+	case !m.splitNarrow():
+		split = masterDetailW(list, title, card, lw, w, mdH)
+	case m.detailFull:
+		split = lipgloss.NewStyle().Width(w).Height(mdH).Render(style.Card(title, card, w))
+	default:
+		split = list
+	}
 	// m.cli is nil in unit tests that build a Model directly; only production
 	// (via Run) has a resolved API URL to show.
 	urlHeader := ""
@@ -136,6 +144,26 @@ func (m Model) apiLogsBody() string {
 		urlHeader = "  " + style.Faint.Render("API  ") + style.Bold.Render(safeText(m.apiLogOriginLabel(e)))
 	}
 	return urlHeader + "\n" + split
+}
+
+// apiLogListW is the list pane's width: the whole pane in a narrow window (the
+// detail is a tab away), nothing once that detail is open.
+func (m Model) apiLogListW(w int) int {
+	switch {
+	case !narrowPane(w):
+		return apiLogListWidth(w)
+	case m.detailFull:
+		return 0
+	}
+	return w
+}
+
+// apiLogCardW is the width the detail card draws in: the whole pane when narrow.
+func (m Model) apiLogCardW(w int) int {
+	if narrowPane(w) {
+		return w
+	}
+	return apiLogInnerW(w)
 }
 
 // apiLogMinPathW is the path columns a row keeps before it drops its timestamp.
@@ -291,10 +319,27 @@ func apiLogRow(e apilog.Entry, width, hscroll int) string {
 		pr = pr[hscroll:]
 	}
 	shown := ansi.Truncate(string(pr), pathW, "…")
+	if hscroll == 0 {
+		shown = midTruncate(string(pr), pathW)
+	}
 	if pad := pathW - lipgloss.Width(shown); pad > 0 {
 		shown += strings.Repeat(" ", pad)
 	}
 	return prefix + shown + " " + right
+}
+
+// midTruncate cuts s to w columns from the middle, keeping the head and a longer
+// tail: the tail of an API path names the endpoint, so it must survive.
+func midTruncate(s string, w int) string {
+	if lipgloss.Width(s) <= w {
+		return s
+	}
+	if w <= 1 {
+		return ansi.Truncate(s, w, "")
+	}
+	head := (w - 1) / 3
+	tail := w - 1 - head
+	return ansi.Truncate(s, head, "") + "…" + ansi.TruncateLeft(s, lipgloss.Width(s)-tail, "")
 }
 
 // ulidRE matches a 26-character ULID (the OpenFGA store and model ID shape).
@@ -458,17 +503,23 @@ func (m Model) apiLogTabAt(x, y int) (int, bool) {
 		return 0, false
 	}
 	w, _ := m.contentSize()
-	lw := apiLogListWidth(w)
-	if w-lw-detailGutter < 10 {
+	lw, gutter := m.apiLogListW(w), detailGutter
+	if narrowPane(w) {
+		if !m.detailFull {
+			return 0, false // the list owns the pane
+		}
+		gutter = 0
+	}
+	if w-lw-gutter < 10 {
 		return 0, false
 	}
 	bx, by := m.sh.MainBodyOrigin()
-	rows := apiLogTabLayout(apiLogInnerW(w))
+	rows := apiLogTabLayout(m.apiLogCardW(w))
 	row := y - (by + 4)
 	if row < 0 || row >= len(rows) {
 		return 0, false
 	}
-	cur := bx + lw + detailGutter + apiLogCardPad
+	cur := bx + lw + gutter + apiLogCardPad
 	for _, i := range rows[row] {
 		segW := lipgloss.Width(apiLogTabs[i])
 		if x >= cur && x < cur+segW {
@@ -548,7 +599,7 @@ func renderBody(raw []byte, pretty bool) string {
 // to a second line on a narrow pane).
 func (m *Model) refreshAPILogVP() {
 	w, h := m.contentSize()
-	cw := apiLogInnerW(w)
+	cw := m.apiLogCardW(w)
 
 	// m.recorder is nil in tests that build a Model directly via newModel
 	// instead of through Run (which always wires one up); treat that the same
