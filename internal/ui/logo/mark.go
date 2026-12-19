@@ -86,6 +86,11 @@ func Mark(progress float64) []string {
 			return
 		}
 		c := style.Muted
+		if style.IsLight() {
+			// The light muted tone is dark enough for text, which makes
+			// these filled dots heavy; soften them toward the background.
+			c = style.Blend(style.Muted, style.BgBase, 0.45)
+		}
 		if linked {
 			c = style.Blend(style.Primary, style.Secondary, t)
 		}

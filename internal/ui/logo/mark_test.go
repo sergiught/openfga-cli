@@ -1,6 +1,7 @@
 package logo
 
 import (
+	"image/color"
 	"strings"
 	"testing"
 
@@ -132,5 +133,24 @@ func TestLogoNodesNotBrightest(t *testing.T) {
 	mp := lipgloss.NewStyle().Foreground(style.Muted).Render("x")
 	if !strings.Contains(strings.Join(Mark(1), "\n"), mp[:strings.Index(mp, "x")]) {
 		t.Error("unjoined nodes should use the muted tone")
+	}
+}
+
+// On a light terminal the muted text tone is dark enough to read, which makes
+// the unjoined nodes heavy blots; they soften toward the background instead.
+func TestLogoNodesSoftOnLight(t *testing.T) {
+	t.Cleanup(func() { style.SetLight(false); style.SetTheme("aurora") })
+	style.SetLight(true)
+	style.SetTheme("aurora")
+	sgr := func(c color.Color) string {
+		p := lipgloss.NewStyle().Foreground(c).Render("x")
+		return p[:strings.Index(p, "x")]
+	}
+	joined := strings.Join(Mark(1), "\n")
+	if strings.Contains(joined, sgr(style.Muted)) {
+		t.Error("unjoined nodes still use the muted text tone on a light terminal")
+	}
+	if !strings.Contains(joined, sgr(style.Blend(style.Muted, style.BgBase, 0.45))) {
+		t.Error("unjoined nodes should blend the muted tone toward the background")
 	}
 }
