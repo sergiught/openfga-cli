@@ -143,3 +143,35 @@ func TestQueryTabNotEditingStartsEdit(t *testing.T) {
 		t.Fatalf("tab: editing=%v qmode=%d", m.editing, m.qmode)
 	}
 }
+
+func TestQueryModeChipClickKeepsValues(t *testing.T) {
+	tm := queryModel(t)
+	tm, _ = tm.Update(key("i"))
+	for _, r := range "user:anne" {
+		tm, _ = tm.Update(key(string(r)))
+	}
+	tm, _ = tm.Update(key("esc"))
+	m := tm.(Model)
+	bx, by := m.sh.MainBodyOrigin()
+	x := bx + len(queryModes[0]) + 2 + 1 // second chip
+	tm, _ = tm.Update(tea.MouseClickMsg{X: x, Y: by, Button: tea.MouseLeft})
+	m = tm.(Model)
+	if queryModes[m.qmode] != "list-objects" || m.qform.Values()[2] != "user:anne" {
+		t.Fatalf("chip click: mode=%q vals=%q", queryModes[m.qmode], m.qform.Values())
+	}
+}
+
+func TestQueryModeChangeKeepsContextFields(t *testing.T) {
+	tm := queryModel(t)
+	m := tm.(Model)
+	m.qShowContext = true
+	m.rebuildQueryForm()
+	vals := m.qform.Values() // check: 3 inputs, toggle, context, contextual
+	vals[3], vals[4], vals[5] = "true", `{"a":1}`, "user:a member team:b"
+	m.qform.SetValues(vals)
+	m.cycleQueryMode(3) // list-relations: 2 inputs, so the context tail shifts
+	got := m.qform.Values()
+	if queryModes[m.qmode] != "list-relations" || len(got) != 5 || got[2] != "true" || got[3] != `{"a":1}` || got[4] != "user:a member team:b" {
+		t.Fatalf("context fields lost: mode=%q vals=%q", queryModes[m.qmode], got)
+	}
+}

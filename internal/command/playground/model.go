@@ -1418,12 +1418,26 @@ func (m *Model) rebuildQueryFormKeeping() {
 // empty), and the context fields follow. Centralizing the wrap keeps the
 // backward direction from underflowing.
 func (m *Model) cycleQueryMode(dir int) {
-	oldMode := queryModes[m.qmode]
-	oldVals, oldCarets := m.qform.Values(), m.qform.Carets()
-	oldLabels, _ := queryLabels(oldMode, m.graph)
 	n := len(queryModes)
-	m.qmode = (m.qmode + dir + n) % n
+	m.setQueryMode((m.qmode + dir + n) % n)
+}
+
+// setQueryMode switches to query mode i and rebuilds the form, carrying values
+// and carets to the field with the same label and the context fields along.
+func (m *Model) setQueryMode(i int) {
+	oldMode := queryModes[m.qmode]
+	var oldVals []string
+	var oldCarets []int
+	if m.qform != nil {
+		oldVals, oldCarets = m.qform.Values(), m.qform.Carets()
+	}
+	oldLabels, _ := queryLabels(oldMode, m.graph)
+	m.qmode = i
 	m.rebuildQueryForm()
+	m.hasResult = false
+	if oldVals == nil {
+		return
+	}
 	vals, carets := m.qform.Values(), m.qform.Carets()
 	newMode := queryModes[m.qmode]
 	newLabels, _ := queryLabels(newMode, m.graph)
@@ -1444,7 +1458,6 @@ func (m *Model) cycleQueryMode(dir int) {
 	}
 	m.qform.SetValues(vals)
 	m.qform.SetCarets(carets)
-	m.hasResult = false
 }
 
 // setQueryError shows msg as the persistent query error in the panel body
