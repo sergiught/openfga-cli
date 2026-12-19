@@ -54,7 +54,6 @@ func TestFormsCompleteAndValidateOnLeave(t *testing.T) {
 				t.Fatalf("error shown after accepting:\n%s", v)
 			}
 			// With no ghost, tab moves on and the invalid value is flagged.
-			tm = typeSuggest(tm, "") // no-op
 			mm = tm.(Model)
 			mm.form.SetValues(append([]string{"zz"}, mm.form.Values()[1:]...))
 			mm.form.FocusIndex(0)
@@ -115,13 +114,17 @@ func TestQueryTabModeSwitchNamesModeOnlyWithText(t *testing.T) {
 }
 
 func TestFormFooterIsShared(t *testing.T) {
-	const shared = "tab/↑↓ move · enter next · ctrl+s save · esc cancel"
-	for _, k := range []formKind{formCreateStore, formWriteTuple, formTupleFilter, formWriteAssertion} {
-		if got := formFooterHint(k); got != shared {
-			t.Errorf("kind %v hint = %q", k, got)
+	const base = "tab/↑↓ move · enter next · ctrl+s save · esc cancel"
+	for kind, want := range map[formKind]string{
+		formCreateStore:    "enter create · esc cancel",
+		formWriteTuple:     base,
+		formTupleFilter:    "tab/↑↓ move · enter next · ctrl+s apply · esc cancel",
+		formWriteAssertion: base + " · space toggle",
+		formAddProfile:     "tab/↑↓ move · enter next · ←→ auth method · ctrl+s save · esc cancel",
+		formEditProfile:    "tab/↑↓ move · enter next · ←→ auth method · ctrl+s save · esc cancel",
+	} {
+		if got := formFooterHint(kind); got != want {
+			t.Errorf("kind %v hint = %q, want %q", kind, got, want)
 		}
-	}
-	if got := formFooterHint(formAddProfile); got != "tab/↑↓ move · enter next · ←→ auth method · ctrl+s save · esc cancel" {
-		t.Errorf("profile hint = %q", got)
 	}
 }
