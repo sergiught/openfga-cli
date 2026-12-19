@@ -11,6 +11,7 @@ import (
 
 	"charm.land/log/v2"
 
+	"github.com/sergiught/openfga-cli/internal/agentmode"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/config"
@@ -335,9 +336,13 @@ func TestApplyEnvironmentAppearance(t *testing.T) {
 
 func TestApplyEnvironmentNeverProbesWhenUncolored(t *testing.T) {
 	cases := map[string]func(*cli.CLI){
-		"no-color":    func(a *cli.CLI) { a.NoColor = true },
-		"plain":       func(a *cli.CLI) { a.Plain = true },
-		"agent":       func(a *cli.CLI) { a.NoColor = true },
+		"no-color": func(a *cli.CLI) { a.NoColor = true },
+		"plain":    func(a *cli.CLI) { a.Plain = true },
+		"agent": func(a *cli.CLI) {
+			// What resolveAgent sets for agent mode.
+			a.Agent = agentmode.State{Enabled: true, Reason: "--agent"}
+			a.NoColor = true
+		},
 		"mono flag":   func(a *cli.CLI) { a.ThemeName = "mono" },
 		"mono config": func(a *cli.CLI) { a.Config.Theme = "mono" },
 	}

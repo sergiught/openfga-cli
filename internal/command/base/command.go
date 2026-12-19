@@ -404,6 +404,7 @@ func (c *Command) applyEnvironment() error {
 	// SetTheme (flag, config, palette preview) picks the same variant.
 	light, err := resolveAppearance(a)
 	if err != nil {
+		// The appearance is unresolved and the command is failing, so dark is fine.
 		style.Apply(theme.Default())
 		return err
 	}
@@ -430,8 +431,9 @@ func (c *Command) applyEnvironment() error {
 
 // detectLightBackground asks the terminal for its background colour. It is a
 // variable so tests can stub it. It never writes the query unless both stdin
-// and stdout are terminals, and any failure (no answer within lipgloss's
-// timeout, unsupported terminal) resolves to dark.
+// and stdout are terminals, and any failure resolves to dark. lipgloss tries
+// stdin and then stdout with a 2s timeout each, so the worst case is about 4s,
+// and only when the terminal answers neither OSC 11 nor DA1.
 var detectLightBackground = func() bool {
 	if !term.IsTerminal(os.Stdin.Fd()) || !term.IsTerminal(os.Stdout.Fd()) {
 		return false
