@@ -88,29 +88,68 @@ func typeSuggest(tm tea.Model, s string) tea.Model {
 
 func TestQueryMatchesLineOnlyOnFocusedField(t *testing.T) {
 	m := suggestModel(t)
+	m.graph.Types = append(m.graph.Types, fga.TypeNode{Name: "tenant"})
+	m.rebuildQueryForm()
 	empty := m.qform.View()
 	plain := ansi.Strip(empty)
-	if !strings.Contains(plain, "organization:") || !strings.Contains(plain, "team:") || !strings.Contains(plain, "user:") {
-		t.Fatalf("empty User field should list every type:\n%s", plain)
+	for _, want := range []string{"organization:", "team:", "tenant:", "user:"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("empty User field should list %s:\n%s", want, plain)
+		}
 	}
 	if strings.Count(plain, "team:") != 1 {
 		t.Fatalf("matches line must appear only under the focused field:\n%s", plain)
 	}
 	lines := strings.Count(empty, "\n")
 
-	tm := typeSuggest(m, "t")
-	nm := tm.(Model)
+	nm := typeSuggest(m, "t").(Model)
 	narrowed := ansi.Strip(nm.qform.View())
-	if !strings.Contains(narrowed, "team:") || strings.Contains(narrowed, "organization:") || strings.Contains(narrowed, "repo:") {
-		t.Fatalf("typing t should narrow to team:\n%s", narrowed)
+	if !strings.Contains(narrowed, "team:") || !strings.Contains(narrowed, "tenant:") || strings.Contains(narrowed, "organization:") || strings.Contains(narrowed, "repo:") {
+		t.Fatalf("typing t should narrow to team: and tenant:\n%s", narrowed)
 	}
 	if got := strings.Count(nm.qform.View(), "\n"); got != lines {
 		t.Fatalf("form height changed: %d vs %d", got, lines)
 	}
-	// A value nothing matches shows no line, same height.
-	nm = typeSuggest(nm, "zz").(Model)
+	// One match is only the ghost text: no matches line.
+	nm = typeSuggest(nm, "ea").(Model)
+	if v := ansi.Strip(nm.qform.View()); strings.Count(v, "team:") != 1 { // the ghost alone reads "team:" once
+		t.Fatalf("single match must not draw a matches line:\n%s", v)
+	}
 	if got := strings.Count(nm.qform.View(), "\n"); got != lines {
-		t.Fatalf("form height changed with no matches: %d vs %d", got, lines)
+		t.Fatalf("form height changed with one match: %d vs %d", got, lines)
+	}
+}
+
+func TestQuerySuggestCtrlNCyclesThroughUpdate(t *testing.T) {
+	m := suggestModel(t)
+	m.graph.Types = append(m.graph.Types, fga.TypeNode{Name: "tenant"})
+	m.rebuildQueryForm()
+	tm := typeSuggest(m, "te")
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	if got := tm.(Model).qform.Values()[0]; got != "tenant:" {
+		t.Fatalf("User = %q, want tenant:", got)
+	}
+}
+
+func TestQuerySuggestGhostClearsWhenRelationHasNone(t *testing.T) {
+	m := suggestModel(t)
+	var tm tea.Model = m
+	tm = typeSuggest(tm, "") // no-op
+	m2 := tm.(Model)
+	m2.qform.FocusIndex(1)
+	tm = typeSuggest(m2, "me")
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	tm = typeSuggest(tm, "user:x")
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	// Relation is "me" but the object type "user" has no relations: no ghost.
+	// (Object is the focused field's neighbour; going up from Object lands on Relation.)
+	if v := ansi.Strip(tm.(Model).qform.View()); strings.Contains(v, "mber") {
+		t.Fatalf("stale ghost:\n%s", v)
+	}
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	if got := tm.(Model).qform.Values()[1]; got != "me" {
+		t.Fatalf("right accepted a stale ghost: %q", got)
 	}
 }
 

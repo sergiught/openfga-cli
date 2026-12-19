@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	binding "charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -502,17 +503,48 @@ func TestFieldSuggestionKeysNotSwallowed(t *testing.T) {
 	f.SetWidth(40)
 	f.Init()
 	f.SetSuggestions(0, []string{"team:", "user:"})
+	km := f.fields[0].in.KeyMap
+	for name, b := range map[string]binding.Binding{"accept": km.AcceptSuggestion, "next": km.NextSuggestion, "prev": km.PrevSuggestion} {
+		for _, k := range []string{"tab", "shift+tab", "up", "down"} {
+			for _, bk := range b.Keys() {
+				if bk == k {
+					t.Fatalf("%s suggestion binding must not use %q", name, k)
+				}
+			}
+		}
+	}
 	f.Insert(0, "t")
 	f.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if f.FocusedIndex() != 1 {
 		t.Fatalf("down must move focus, at %d", f.FocusedIndex())
 	}
 	f.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	f.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	f.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	if f.FocusedIndex() != 0 {
-		t.Fatalf("up must move focus, at %d", f.FocusedIndex())
+		t.Fatalf("tab then shift+tab must return to 0, at %d", f.FocusedIndex())
 	}
 	if got := f.Values()[0]; got != "t" {
 		t.Fatalf("value changed to %q", got)
+	}
+}
+
+func TestFieldSuggestionsClearedLeaveNoGhost(t *testing.T) {
+	f := NewForm(New("A", ""))
+	f.SetWidth(40)
+	f.Init()
+	f.SetSuggestions(0, []string{"member", "manager"})
+	f.Insert(0, "me")
+	if !strings.Contains(ansi.Strip(f.View()), "mber") {
+		t.Fatalf("ghost expected before clearing:\n%s", ansi.Strip(f.View()))
+	}
+	f.SetSuggestions(0, nil)
+	if v := ansi.Strip(f.View()); strings.Contains(v, "mber") {
+		t.Fatalf("stale ghost after clearing:\n%s", v)
+	}
+	f.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	if got := f.Values()[0]; got != "me" {
+		t.Fatalf("right accepted a cleared suggestion: %q", got)
 	}
 }
 

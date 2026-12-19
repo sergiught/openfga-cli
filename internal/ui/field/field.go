@@ -225,7 +225,7 @@ func (f *Field) matchesLine(width int) string {
 			matches = append(matches, s)
 		}
 	}
-	if len(matches) == 0 || (len(matches) == 1 && matches[0] == val) {
+	if len(matches) < 2 { // one match is already the ghost text
 		return ""
 	}
 	cur := -1
@@ -255,7 +255,12 @@ func (f *Field) matchesLine(width int) string {
 			b.WriteString(faint.Render("  "))
 		}
 		if i == cur {
-			b.WriteString(faint.Bold(true).Render(s))
+			// Mono cannot rely on faint+bold (many terminals cancel it out).
+			if style.Active.Name == "mono" {
+				b.WriteString(faint.Underline(true).Render(s))
+			} else {
+				b.WriteString(faint.Bold(true).Render(s))
+			}
 		} else {
 			b.WriteString(faint.Render(s))
 		}
@@ -582,9 +587,12 @@ func (f *Form) SetSuggestions(i int, s []string) {
 	}
 	fl := f.fields[i]
 	if len(s) == 0 {
+		// Clear the matches while ShowSuggestions is still on: the input skips
+		// its refresh once it is off, which would leave a stale ghost behind.
 		fl.suggest = nil
-		fl.in.ShowSuggestions = false
 		fl.in.SetSuggestions(nil)
+		fl.in.ShowSuggestions = false
+		fl.in.KeyMap.AcceptSuggestion.SetEnabled(false)
 		return
 	}
 	if fl.suggest == nil {

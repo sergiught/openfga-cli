@@ -382,6 +382,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.rebuildQueryForm()
 			m.qform.SetValues(vals[:n])
 			m.qform.SetCarets(carets[:n])
+			m.refreshQuerySuggestions()
 			return m, m.qform.FocusIndex(n)
 		}
 	}
@@ -406,6 +407,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.rebuildQueryForm()
 		m.qform.SetValues(vals)
 		m.qform.SetCarets(carets)
+		m.refreshQuerySuggestions()
 		if cerr != nil {
 			m.setQueryError(cerr.Error())
 			return m, nil
@@ -456,6 +458,7 @@ func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 	m.qmode = queryModeIndex(h.mode)
 	m.rebuildQueryForm()
 	m.qform.SetValues(h.vals[:queryFieldCount(h.mode)])
+	m.refreshQuerySuggestions()
 	m.editing = false
 	m.qform.Blur()
 	a, b, c := h.vals[0], h.vals[1], h.vals[2]

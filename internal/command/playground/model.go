@@ -1503,6 +1503,7 @@ func (m *Model) setQueryMode(i int) {
 	}
 	m.qform.SetValues(vals)
 	m.qform.SetCarets(carets)
+	m.refreshQuerySuggestions()
 }
 
 // setQueryError shows msg as the persistent query error in the panel body
