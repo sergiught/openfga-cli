@@ -474,6 +474,7 @@ type Form struct {
 	width     int    // content width of the labels
 	height    int    // maximum rendered rows; 0 means unconstrained
 	visible   []bool // per-field visibility; nil means every field is visible
+	offers    bool   // some field has offered completions; keeps the gap row steady
 }
 
 // NewForm builds a form; the first field takes focus on Init.
@@ -609,6 +610,9 @@ func (f *Form) SetSuggestions(i int, s []string) {
 		return
 	}
 	fl := f.fields[i]
+	if len(s) > 0 {
+		f.offers = true
+	}
 	if len(s) == 0 {
 		// Clear the matches while ShowSuggestions is still on: the input skips
 		// its refresh once it is off, which would leave a stale ghost behind.
@@ -875,11 +879,11 @@ func (f *Form) View() string {
 			gap := false
 			if prev == f.focus && !f.completed {
 				spacer = f.fields[prev].matchesLine(f.width - 3)
-				// A field that offers completions keeps a blank row under its
-				// candidates line, whether or not it shows one, so the next
-				// label never sits flush against it and the form doesn't jump
-				// as matches come and go while typing.
-				gap = len(f.fields[prev].suggest) > 0
+				// Once the form offers completions, the focused field keeps a
+				// blank row under its candidates line, whether or not it shows
+				// one, so the next label never sits flush against it and the
+				// form keeps its height as matches come and go and focus moves.
+				gap = f.offers
 			}
 			lines = append(lines, spacer)
 			starts[i]++
@@ -890,6 +894,11 @@ func (f *Form) View() string {
 		}
 		lines = append(lines, block...)
 		prev = i
+	}
+	if f.offers && prev >= 0 && prev == f.focus && !f.completed {
+		// The last visible field has no spacer below it; give it one row
+		// for its matches so the form is as tall as with any other focus.
+		lines = append(lines, f.fields[prev].matchesLine(f.width-3))
 	}
 	if f.height > 0 && len(lines) > f.height && blocks[f.focus] != nil {
 		focusBlock := blocks[f.focus]

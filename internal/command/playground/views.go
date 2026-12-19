@@ -795,7 +795,7 @@ func (m Model) tuplePreview() (string, string) {
 		{"User", t.Key.User},
 		{"Relation", t.Key.Relation},
 		{"Object", t.Key.Object},
-		{"Tuple", fga.FormatUserset(t.Key.Object, t.Key.Relation, t.Key.User)},
+		{"Tuple", t.Key.User + " " + t.Key.Relation + " " + t.Key.Object},
 	}
 	return "Tuple", m.kvCard(append(rows, fga.ConditionRows(t.Key.Condition)...))
 }
@@ -1173,7 +1173,7 @@ func (m Model) assertionPreview() (string, string) {
 		exp = "allow"
 	}
 	rows := [][2]string{
-		{"Tuple", fga.FormatUserset(a.TupleKey.Object, a.TupleKey.Relation, a.TupleKey.User)},
+		{"Tuple", a.TupleKey.User + " " + a.TupleKey.Relation + " " + a.TupleKey.Object},
 		{"Expectation", exp},
 	}
 	if it.Index < len(m.assertResults) && m.assertResults[it.Index].ran {
@@ -1191,7 +1191,7 @@ func (m Model) assertionPreview() (string, string) {
 		if i == 0 {
 			label = "Contextual Tuples"
 		}
-		rows = append(rows, [2]string{label, fga.FormatContextualTuple(ct)})
+		rows = append(rows, [2]string{label, fga.FormatTuple(ct)})
 	}
 	if ctx := fga.FormatContextJSON(a.Context); ctx != "" {
 		rows = append(rows, [2]string{"Context", ctx})

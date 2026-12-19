@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
@@ -145,6 +146,23 @@ func TestFormCandidatesLineIsFollowedByABlankRow(t *testing.T) {
 		}
 		if strings.TrimSpace(lines[at+1]) != "" || !strings.Contains(lines[at+2], "Relation") {
 			t.Errorf("kind %v: want a blank row between the candidates and the next label:\n%s", kind, strings.Join(lines, "\n"))
+		}
+	}
+}
+
+// TestFormKeepsItsHeightAsFocusMoves pins that the blank row under the
+// candidates line stays put when focus leaves a suggesting field, so the
+// rows below the form never shift by one.
+func TestFormKeepsItsHeightAsFocusMoves(t *testing.T) {
+	for _, kind := range []formKind{formWriteTuple, formWriteAssertion} {
+		m := formModel(t, kind)
+		want := lipgloss.Height(m.form.View())
+		for i := 0; i < 4; i++ {
+			nm, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+			m = nm.(Model)
+			if got := lipgloss.Height(m.form.View()); got != want {
+				t.Fatalf("kind %v: form height %d after %d focus moves, want %d:\n%s", kind, got, i+1, want, ansi.Strip(m.form.View()))
+			}
 		}
 	}
 }

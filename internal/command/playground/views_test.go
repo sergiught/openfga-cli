@@ -171,7 +171,7 @@ func TestEditorBodyPaneShrinksForTallFooter(t *testing.T) {
 	}
 }
 
-func TestTuplePreviewUsesUsersetAndConditionRows(t *testing.T) {
+func TestTuplePreviewUsesTupleNotationAndConditionRows(t *testing.T) {
 	m := newPaneModel("", 100)
 	m.tuples = []openfga.Tuple{{Key: openfga.TupleKey{
 		User: "user:anne", Relation: "viewer", Object: "document:roadmap",
@@ -183,13 +183,13 @@ func TestTuplePreviewUsesUsersetAndConditionRows(t *testing.T) {
 	m.tuplesList.SelectIndex(0)
 
 	_, card := m.tuplePreview()
-	for _, want := range []string{"document:roadmap#viewer@user:anne", "in_hours", `"tz":"UTC"`} {
+	for _, want := range []string{"user:anne viewer document:roadmap", "in_hours", `"tz":"UTC"`} {
 		if !strings.Contains(card, want) {
 			t.Fatalf("tuple preview missing %q, got:\n%s", want, card)
 		}
 	}
-	if strings.Contains(card, "user:anne viewer document:roadmap") {
-		t.Fatalf("tuple preview should not use the space-separated form, got:\n%s", card)
+	if strings.Contains(card, "document:roadmap#viewer@user:anne") {
+		t.Fatalf("tuple preview should use the user relation object form, got:\n%s", card)
 	}
 }
 
@@ -227,10 +227,10 @@ func TestAssertionPreviewShowsContextualTuplesAndContext(t *testing.T) {
 		t.Fatalf("want title Assertion, got %q", title)
 	}
 	for _, want := range []string{
-		"document:roadmap#viewer@user:anne", // main tuple as userset
+		"user:anne viewer document:roadmap", // main tuple, user relation object
 		"allow",                             // expectation
-		"org:acme#member@user:anne",         // contextual tuple
-		"folder:plans#parent@document:roadmap [in_hours]", // conditioned contextual tuple
+		"user:anne member org:acme",         // contextual tuple
+		"document:roadmap parent folder:plans [in_hours]", // conditioned contextual tuple
 		"Contextual Tuples",
 		`"hour":9`, // context JSON
 	} {
