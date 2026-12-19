@@ -423,10 +423,14 @@ func TestLateOtherModeResultKeepsTree(t *testing.T) {
 	if m.resTree == nil || !m.showRes {
 		t.Fatalf("tree should be open: has %v badge %v mode %q focus-status %q", m.hasResult, m.result.badge, m.result.mode, m.status)
 	}
-	nm, _ = m.Update(queryResultMsg{mode: "list-objects", lines: []string{"document:a"}, gen: slow})
+	m.flash = false
+	nm, _ = m.Update(queryResultMsg{mode: "list-objects", badge: true, lines: []string{"document:a"}, gen: slow})
 	m = nm.(Model)
 	if m.resTree == nil || !m.showRes {
 		t.Fatal("a parked result closed the open tree")
+	}
+	if m.flash {
+		t.Fatal("a parked result flashed the badge of another mode")
 	}
 	if m.status == "query complete" || !strings.Contains(m.status, "list objects") {
 		t.Fatalf("status should name the mode, got %q", m.status)

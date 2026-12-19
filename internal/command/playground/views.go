@@ -186,7 +186,7 @@ func (m Model) helpBody() string {
 	case secTestResults:
 		section = [][2]string{{"↑↓ j/k", "move"}, {"pgup/pgdn g/G", "page / jump"}, {"↵/space", "expand file / show test explanation"}, {"a / n", "new test file"}, {"e", "edit test file"}, {"d", "delete test file"}, {"t", "run all tests"}, {"T", "run selected file"}, {"c", "toggle coverage"}, {"v", "toggle explanation"}, {"esc", "back to sidebar"}}
 	}
-	if m.splitNarrow() && m.hasDetail() {
+	if m.focus == shell.FocusPanel && m.narrowList() {
 		section = append([][2]string{{"tab", "show the detail full-width (narrow windows); esc returns"}}, section...)
 	}
 	render := func(rows [][2]string) string {
@@ -208,7 +208,7 @@ func (m Model) helpBody() string {
 		optGroup = "\n\n" + style.Faint.Render("MODEL · OPTIMIZE") + "\n" + render([][2]string{{"space", "accept a rewrite"}, {"a", "accept / clear all"}, {"w", "write new model"}, {"B", "benchmark selection"}, {"esc", "back to graph"}}) +
 			"\n\n" + style.Faint.Render("MODEL · EDIT DSL (vim keys)") + "\n" + render([][2]string{
 			{"ctrl+s / :w", "apply the model"},
-			{"esc", "insert → normal mode; in normal mode, close"},
+			{"esc", "insert " + icons.Arrow() + " normal mode; in normal mode, close"},
 			{"i a o I A O", "insert"},
 			{"v V", "visual / visual line"},
 			{"hjkl w b e 0 $ gg G %", "move (with counts)"},

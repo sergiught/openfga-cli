@@ -257,3 +257,57 @@ func TestNarrowAPILogListFitsThePane(t *testing.T) {
 		}
 	}
 }
+
+// Narrow, with the full-width detail open, "/" closes the detail and starts the
+// filter on the list, so its prompt is visible.
+func TestNarrowSlashClosesDetailThenFilters(t *testing.T) {
+	m := narrowTuplesModel(t, 90)
+	tm, _ := m.Update(key("tab"))
+	m = tm.(Model)
+	if !m.detailFull {
+		t.Fatal("setup: detail not open")
+	}
+	tm, _ = m.Update(key("/"))
+	m = tm.(Model)
+	if m.detailFull {
+		t.Error("/ must close the full-width detail")
+	}
+	if !m.tuplesList.SettingFilter() {
+		t.Errorf("/ must start the filter; status %q", m.status)
+	}
+}
+
+// The help's narrow "tab" row applies only to the list in the panel: not under
+// sidebar focus, and not over the API Logs detail (where tab cycles sections).
+func TestHelpTabRowOnlyWhereItApplies(t *testing.T) {
+	const row = "show the detail full-width"
+	m := narrowTuplesModel(t, 90)
+	if h := ansi.Strip(m.helpBody()); !strings.Contains(h, row) {
+		t.Errorf("panel focus, list showing: want the tab row:\n%s", h)
+	}
+	m.focus = shell.FocusSidebar
+	if h := ansi.Strip(m.helpBody()); strings.Contains(h, row) {
+		t.Errorf("sidebar focus must not show the tab row:\n%s", h)
+	}
+	m.focus = shell.FocusPanel
+	m.detailFull = true
+	if h := ansi.Strip(m.helpBody()); strings.Contains(h, row) {
+		t.Errorf("detail already open must not show the tab row:\n%s", h)
+	}
+}
+
+// Under glyphs-off the vim help row must not read "insert right normal mode".
+func TestHelpEscRowReadsInGlyphsOff(t *testing.T) {
+	configtest.Isolate(t)
+	defer icons.Apply(icons.Current())
+	m := helpModel(120, 40, secModel)
+	icons.Apply(icons.ModeOff)
+	h := ansi.Strip(m.helpBody())
+	if !strings.Contains(h, "insert -> normal mode") {
+		t.Errorf("glyphs off: want ASCII arrow:\n%s", h)
+	}
+	icons.Apply(icons.ModeUnicode)
+	if h := ansi.Strip(m.helpBody()); !strings.Contains(h, "insert → normal mode") {
+		t.Errorf("unicode: want the arrow:\n%s", h)
+	}
+}

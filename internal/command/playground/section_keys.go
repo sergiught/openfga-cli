@@ -52,6 +52,11 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 		case key == "tab" && m.detailFull && m.section != secAPILogs:
 			m.detailFull = false
 			return m, nil
+		case key == "/" && m.detailFull:
+			// Bring the list back so the filter prompt is visible, then let
+			// the section start the filter.
+			m.detailFull = false
+			m.resize()
 		}
 	}
 	switch m.section {

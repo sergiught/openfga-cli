@@ -818,7 +818,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// same entries, but is informational only.)
 		m.pushHistory(histEntry{mode: msg.mode, vals: msg.vals, ok: msg.ok, ms: msg.ms, qctx: msg.qctx})
 		// Only a check carries an allow/deny verdict, so only it flashes.
-		if msg.badge {
+		if msg.badge && !parked {
 			m.flash = true
 			cmds = append(cmds, flashTick())
 		}
