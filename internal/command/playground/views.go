@@ -66,16 +66,7 @@ func (m Model) viewString() string {
 	m.sh.SetStatus(st)
 
 	title, body := m.dialogContent()
-	footer := ""
-	if title == "Write Tuple" {
-		footer = dialogFooter()
-	}
-	if footer != "" {
-		// Leave the pinned footer its rows inside the dialog budget.
-		_, dh := m.sh.DialogSize()
-		m.form.SetHeight(max(dh-(m.sh.DialogFooterRows(footer)-2), 1))
-		title, body = m.dialogContent() // redraw the form at its new height
-	}
+	footer := m.dialogFooter()
 	if body != "" {
 		m.sh.SetDialogProgress(m.clock.Progress("dialog"))
 		if m.formErr != "" || m.confirm != nil {
@@ -322,9 +313,9 @@ func (m Model) dialogContent() (string, string) {
 			"\n" + style.Value.Render("> "+safeText(m.wb.newPromptInput)) +
 			"\n\n" + style.Faint.Render("enter create · esc cancel")
 	case m.formKind == formCreateStore:
-		return "Create Store", m.form.View() + "\n\n" + style.Faint.Render("↵ create · esc cancel")
+		return "Create Store", m.form.View()
 	case m.formKind == formWriteTuple:
-		return "Write Tuple", m.form.View() // hint: dialogFooter
+		return "Write Tuple", m.form.View()
 	case m.formKind == formTupleFilter:
 		subtitle := "Re-reads from the server; needs an object.\nSubmit all blank to clear."
 		if m.tupleFilters.draft != m.tupleFilters.wanted {
@@ -333,19 +324,25 @@ func (m Model) dialogContent() (string, string) {
 				subtitle = "The last read never reached the server.\nTry again."
 			}
 		}
-		return "Filter Tuples", style.Faint.Render(subtitle) +
-			"\n" + m.form.View() + "\n\n" +
-			style.Faint.Render("tab move · ctrl+s apply · esc cancel")
+		// Clamp the subtitle to the rows fitForm budgets for it, so a long
+		// server reason can't push the pinned footer off-screen.
+		w, _ := m.sh.DialogSize()
+		sub := strings.Split(ansi.Wrap(subtitle, w, ""), "\n")
+		if len(sub) > formHeadRows(formTupleFilter) {
+			sub = sub[:formHeadRows(formTupleFilter)]
+			sub[len(sub)-1] = ansi.Truncate(sub[len(sub)-1], max(w-1, 1), "") + "…"
+		}
+		return "Filter Tuples", style.Faint.Render(strings.Join(sub, "\n")) + "\n" + m.form.View()
 	case m.formKind == formWriteAssertion:
 		title := "Add Assertion"
 		if m.assertEditIdx >= 0 {
 			title = "Edit Assertion"
 		}
-		return title, m.form.View() + "\n\n" + style.Faint.Render("tab move · space toggle · ctrl+s save · esc cancel")
+		return title, m.form.View()
 	case m.formKind == formAddProfile:
-		return "Add Profile", m.form.View() + "\n\n" + style.Faint.Render("tab/↑↓ move · ←→ auth method · ctrl+s save · esc cancel")
+		return "Add Profile", m.form.View()
 	case m.formKind == formEditProfile:
-		return "Edit Profile", m.form.View() + "\n\n" + style.Faint.Render("tab/↑↓ move · ←→ auth method · ctrl+s save · esc cancel")
+		return "Edit Profile", m.form.View()
 	case m.section == secModel && m.modelPicking:
 		inner := m.modelsList.View()
 		if m.loading && len(m.models) == 0 {
@@ -1534,10 +1531,64 @@ func (m Model) relationCount() int {
 	return n
 }
 
+// formDialogActive reports whether the dialog on screen is the open form
+// (none of the overlays that outrank it in dialogContent is showing).
+func (m Model) formDialogActive() bool {
+	return m.form != nil && m.formKind != formNone && !m.helpOpen && m.formErr == "" &&
+		!m.opt.dialog && m.confirm == nil && !m.paletteOpen && !m.wb.newPromptOpen
+}
+
+// formFooterHint is the key-hint line a form dialog pins as its last line.
+func formFooterHint(kind formKind) string {
+	switch kind {
+	case formCreateStore:
+		return "↵ create · esc cancel"
+	case formWriteTuple:
+		return "tab move · ctrl+s save · esc cancel"
+	case formTupleFilter:
+		return "tab move · ctrl+s apply · esc cancel"
+	case formWriteAssertion:
+		return "tab move · space toggle · ctrl+s save · esc cancel"
+	case formAddProfile, formEditProfile:
+		return "tab/↑↓ move · ←→ auth method · ctrl+s save · esc cancel"
+	}
+	return ""
+}
+
+// formHeadRows is the worst-case rows a form dialog draws above its form
+// (the tuple filter's subtitle or server-refusal reason).
+func formHeadRows(kind formKind) int {
+	if kind == formTupleFilter {
+		return 3
+	}
+	return 0
+}
+
 // dialogFooter is the key-hint block the shell pins as the last lines of the
-// Write Tuple dialog, so a short terminal scrolls the fields, never the hint.
-func dialogFooter() string {
-	return style.Faint.Render("tab move · ctrl+s save · esc cancel")
+// open form dialog, so a short terminal scrolls the fields, never the hint.
+func (m Model) dialogFooter() string {
+	if !m.formDialogActive() {
+		return ""
+	}
+	if h := formFooterHint(m.formKind); h != "" {
+		return style.Faint.Render(h)
+	}
+	return ""
+}
+
+// fitForm sizes the open form to the dialog: the budget DialogSize gives,
+// less the rows above the form and any extra footer lines.
+func (m *Model) fitForm() {
+	if m.form == nil {
+		return
+	}
+	w, h := m.sh.DialogSize()
+	m.form.SetWidth(w)
+	extra := 0
+	if hint := formFooterHint(m.formKind); hint != "" {
+		extra = m.sh.DialogFooterRows(hint) - 2
+	}
+	m.form.SetHeight(max(h-formHeadRows(m.formKind)-extra, 1))
 }
 
 // paletteCompact reports whether the terminal is short enough that the

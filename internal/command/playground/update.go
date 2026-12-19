@@ -727,9 +727,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.tupleDraft = nil
 		if msg.err != nil {
 			if draft != nil && !msg.deleted && !isConnErr(msg.err) && m.canReopenTupleForm(draft) {
-				dw, dh := m.sh.DialogSize()
+				dw, _ := m.sh.DialogSize()
 				m.form = buildWriteTupleForm(dw, m.graph)
-				m.form.SetHeight(dh)
+				m.fitForm()
 				m.form.SetValues(draft)
 				m.form.Resume()
 				m.formKind = formWriteTuple

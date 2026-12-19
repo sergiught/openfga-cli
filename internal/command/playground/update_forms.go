@@ -26,7 +26,7 @@ func (m Model) enterForm(kind formKind) (tea.Model, tea.Cmd) {
 		m.status = "assertion write already in progress"
 		return m, nil
 	}
-	dw, dh := m.sh.DialogSize()
+	dw, _ := m.sh.DialogSize()
 	m.formKind = kind
 	switch kind {
 	case formCreateStore:
@@ -44,7 +44,7 @@ func (m Model) enterForm(kind formKind) (tea.Model, tea.Cmd) {
 		// m.profileAuthMethod is set by the caller from the profile being edited.
 		m.form = buildProfileForm(false, m.profileAuthMethod, dw)
 	}
-	m.form.SetHeight(dh)
+	m.fitForm()
 	return m, m.form.Init()
 }
 
@@ -73,9 +73,9 @@ func (m *Model) rebuildProfileForm() tea.Cmd {
 	add := m.formKind == formAddProfile
 	vals := m.form.Values()
 	method := m.profileFormMethod()
-	dw, dh := m.sh.DialogSize()
+	dw, _ := m.sh.DialogSize()
 	m.form = buildProfileForm(add, method, dw)
-	m.form.SetHeight(dh)
+	m.fitForm()
 	var pre []string
 	idx := 0
 	if add {

@@ -987,9 +987,7 @@ func (m *Model) resize() {
 	m.modelsList.SetSize(dw, dh)
 	m.historyList.SetSize(dw, dh)
 	if m.form != nil {
-		formW, formH := m.sh.DialogSize()
-		m.form.SetWidth(formW)
-		m.form.SetHeight(formH)
+		m.fitForm()
 	}
 	if m.graphVP.Width() == 0 {
 		// First time: create the viewport and populate it.

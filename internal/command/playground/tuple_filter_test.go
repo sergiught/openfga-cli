@@ -939,7 +939,7 @@ func TestFilterDialogExplainsItself(t *testing.T) {
 	if title != "Filter Tuples" {
 		t.Fatalf("dialog title = %q", title)
 	}
-	body = ansi.Strip(body)
+	body = ansi.Strip(body + m.dialogFooter())
 	if !strings.Contains(body, "Re-reads from the server") {
 		t.Fatalf("the dialog must say it re-reads from the server, got:\n%s", body)
 	}
