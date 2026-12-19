@@ -631,3 +631,15 @@ func TestResolutionHintMatchesFooter(t *testing.T) {
 		}
 	}
 }
+
+func TestSectionSubtitleShownOnWideTitleRow(t *testing.T) {
+	m := newTestModel()
+	nm, _ := m.Update(tea.WindowSizeMsg{Width: 150, Height: 40})
+	nm, _ = nm.Update(key("2"))
+	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Stores  isolated sets of models and tuples") {
+		t.Errorf("Stores subtitle missing:\n%s", v)
+	}
+	if len(sectionSubtitles) != len(sectionNames) {
+		t.Fatalf("%d subtitles for %d sections", len(sectionSubtitles), len(sectionNames))
+	}
+}

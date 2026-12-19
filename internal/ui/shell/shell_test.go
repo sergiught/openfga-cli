@@ -2090,3 +2090,69 @@ func TestSidebarNoIconGapWhenOff(t *testing.T) {
 		t.Errorf("with no icon the label should follow the key column directly: %q", row)
 	}
 }
+
+func stagedTitleRow(s *Shell) string {
+	for _, ln := range strings.Split(ansi.Strip(s.View()), "\n") {
+		if strings.Contains(ln, "Stores") {
+			return ln
+		}
+	}
+	return ""
+}
+
+func TestSubtitleShownWhenItFits(t *testing.T) {
+	const sub = "isolated sets of models and tuples"
+	s := New()
+	s.SetSize(150, 30)
+	s.SetMain("Stores", "body")
+	s.SetMainSubtitle(sub)
+	if row := stagedTitleRow(s); !strings.Contains(row, "Stores  "+sub) {
+		t.Errorf("wide: subtitle missing after the title: %q", row)
+	}
+	s.SetTop("", "", "0 recent queries")
+	if row := stagedTitleRow(s); !strings.Contains(row, sub) || !strings.Contains(row, "0 recent queries") {
+		t.Errorf("wide with meta: %q", row)
+	}
+	s = New()
+	s.SetSize(44, 30)
+	s.SetMain("Stores", "body")
+	s.SetMainSubtitle(sub)
+	row := stagedTitleRow(s)
+	if !strings.Contains(row, "Stores") || strings.Contains(row, "isolated") {
+		t.Errorf("narrow: title whole, subtitle absent, got %q", row)
+	}
+}
+
+func TestCollapsedPillOfflineGlyph(t *testing.T) {
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	pill := func(st ConnState) string {
+		return ansi.Strip(connPill(&TopBar{Conn: st, ConnLabel: "x"}, true))
+	}
+	if got := pill(ConnOnline); !strings.Contains(got, "●") {
+		t.Errorf("connected collapsed pill: %q", got)
+	}
+	if got := pill(ConnOffline); !strings.Contains(got, "✕") || strings.Contains(got, "●") {
+		t.Errorf("offline collapsed pill: %q", got)
+	}
+	icons.Apply(icons.ModeOff)
+	if got := pill(ConnOnline); !strings.Contains(got, "*") {
+		t.Errorf("glyphs off connected: %q", got)
+	}
+	if got := pill(ConnOffline); !strings.Contains(got, "x") || strings.Contains(got, "✕") {
+		t.Errorf("glyphs off offline: %q", got)
+	}
+}
+
+func TestMonoConnectedPillReverse(t *testing.T) {
+	t.Cleanup(func() { style.SetTheme("aurora") })
+	style.SetTheme("mono")
+	has7 := func(s string) bool {
+		return strings.Contains(s, "\x1b[7m") || strings.Contains(s, ";7m") || strings.Contains(s, "[7;") || strings.Contains(s, ";7;")
+	}
+	if on := connPill(&TopBar{Conn: ConnOnline, ConnLabel: "connected"}, false); !has7(on) {
+		t.Errorf("mono connected pill lacks reverse: %q", on)
+	}
+	if off := connPill(&TopBar{Conn: ConnOffline, ConnLabel: "offline"}, false); has7(off) {
+		t.Errorf("mono offline pill must not be reverse: %q", off)
+	}
+}

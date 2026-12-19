@@ -60,6 +60,19 @@ const (
 
 var sectionNames = []string{"Profiles", "Stores", "Model", "Tuples", "Changes", "Tuple Queries", "Assertions", "Tests", "API Logs"}
 
+// sectionSubtitles is the faint line after each section's title, in sectionNames order.
+var sectionSubtitles = []string{
+	"servers and credentials you connect with",
+	"isolated sets of models and tuples",
+	"the types and relations that define access",
+	"who has which relation to what",
+	"history of tuple writes and deletes",
+	"check, list objects, list users, list relations",
+	"saved checks that must stay allowed or denied",
+	"model test files in this workspace",
+	"requests this session sent to the server",
+}
+
 // formKind identifies a full-panel form takeover.
 type formKind int
 

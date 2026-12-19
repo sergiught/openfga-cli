@@ -215,6 +215,9 @@ func (g Graph) diagramHeader(allExpanded bool, focus string) string {
 		colorRune('─', style.Accent) + " " + style.Faint.Render("direct"),
 		colorRune('─', style.Amber) + " " + style.Faint.Render("inherited"),
 		weightLegend(),
+		colorRune('←', style.Green) + " " + style.Faint.Render("assigned") + "  " +
+			colorRune('=', style.Cyan) + " " + style.Faint.Render("implied") + "  " +
+			colorRune('⇡', style.Amber) + " " + style.Faint.Render("inherited"),
 	}
 	if !allExpanded {
 		parts = append(parts, style.Faint.Render("tab/enter expand"))

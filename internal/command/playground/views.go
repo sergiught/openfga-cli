@@ -48,7 +48,12 @@ func (m Model) viewString() string {
 	m.feedListFocus()
 	m.sh.SetSidebar(m.sidebarNav())
 	m.sh.SetBrand(m.version)
-	m.sh.SetMain(m.mainTitle(), m.sectionBody())
+	title := m.mainTitle()
+	m.sh.SetMain(title, m.sectionBody())
+	m.sh.SetMainSubtitle("")
+	if title == sectionNames[m.section] { // not under a "▸ Edit DSL"-style suffix
+		m.sh.SetMainSubtitle(sectionSubtitles[m.section])
+	}
 	// Always advertise the help overlay so every binding is discoverable.
 	acts, tail := m.footerActions()
 	st := shell.Status{Left: m.mutationStatus, Keys: tail}

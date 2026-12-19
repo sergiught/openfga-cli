@@ -70,6 +70,7 @@ type Shell struct {
 	nav []NavItem
 
 	mainTitle string
+	mainSub   string
 	mainBody  string
 
 	version string
@@ -336,6 +337,10 @@ func (s *Shell) SetSidebar(nav []NavItem) { s.nav = nav }
 
 // SetMain sets the main pane title and body.
 func (s *Shell) SetMain(title, body string) { s.mainTitle, s.mainBody = title, body }
+
+// SetMainSubtitle sets faint text after the main title, dropped whole when it
+// does not fit. The default, "", draws nothing.
+func (s *Shell) SetMainSubtitle(sub string) { s.mainSub = sub }
 
 // SetBrand sets the version shown in the top-bar badge.
 func (s *Shell) SetBrand(version string) { s.version = version }
@@ -840,12 +845,29 @@ type TopBar struct {
 // connPill is the connection pill: dark text on the theme's green (online) or
 // red, plain faint text under mono. short drops the words, leaving the dot.
 func connPill(t *TopBar, short bool) string {
-	text := " ● " + t.ConnLabel + " "
-	if short || t.ConnLabel == "" {
-		text = " ● "
+	collapsed := short || t.ConnLabel == ""
+	mark := "●"
+	if collapsed {
+		// Collapsed to the mark alone, the mark itself says the state.
+		off := t.Conn != ConnOnline
+		switch {
+		case icons.Current() == icons.ModeOff && off:
+			mark = "x"
+		case icons.Current() == icons.ModeOff:
+			mark = "*"
+		case off:
+			mark = "✕"
+		}
+	}
+	rest := " "
+	if !collapsed {
+		rest = " " + t.ConnLabel + " "
 	}
 	if style.Active.Name == "mono" {
-		return style.Faint.Render(text)
+		if t.Conn == ConnOnline {
+			return lipgloss.NewStyle().Reverse(true).Render(" " + mark + rest)
+		}
+		return style.Faint.Render(" " + mark + rest)
 	}
 	bg := style.Red
 	if t.Conn == ConnOnline {
@@ -858,7 +880,7 @@ func connPill(t *TopBar, short bool) string {
 		k := 0.55 * (0.5 - 0.5*math.Cos(2*math.Pi*t.ConnPhase))
 		dot = dot.Foreground(style.Blend(style.OnAccent, bg, k))
 	}
-	return base.Render(" ") + dot.Render("●") + base.Render(strings.TrimPrefix(text, " ●"))
+	return base.Render(" ") + dot.Render(mark) + base.Render(rest)
 }
 
 // SetTopBar sets the pill-based top bar; it takes precedence over the plain
@@ -1092,8 +1114,21 @@ func (s *Shell) renderMain(height int) string {
 	}
 	title := ansi.Truncate(s.mainTitle, max(innerW-lipgloss.Width(meta)-1, 1), "…")
 	head := tstyle.Render(title)
+	used := lipgloss.Width(title)
+	if sub := s.mainSub; sub != "" && s.mainTitle == title {
+		// Dropped whole, never truncated: it needs two spaces on each side,
+		// the second pair separating it from the right-hand meta.
+		need := used + 2 + lipgloss.Width(sub)
+		if meta != "" {
+			need += 2 + lipgloss.Width(meta)
+		}
+		if need <= innerW {
+			head += "  " + style.Faint.Render(sub)
+			used += 2 + lipgloss.Width(sub)
+		}
+	}
 	if meta != "" {
-		head += strings.Repeat(" ", max(innerW-lipgloss.Width(title)-lipgloss.Width(meta), 1)) + style.Faint.Render(meta)
+		head += strings.Repeat(" ", max(innerW-used-lipgloss.Width(meta), 1)) + style.Faint.Render(meta)
 	}
 	lines = append([]string{head}, lines...)
 	// One thin dim vertical line between sidebar and main, full body height.

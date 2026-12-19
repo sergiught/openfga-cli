@@ -833,3 +833,17 @@ func TestDiagramHeaderLegendIsOneLine(t *testing.T) {
 		}
 	}
 }
+
+// Every marker the expanded relation rows use is named on the legend line.
+func TestModelLegendExplainsNotation(t *testing.T) {
+	g := ParseModel(githubModel())
+	h := ansi.Strip(g.diagramHeader(true, ""))
+	if strings.Contains(h, "\n") {
+		t.Errorf("legend must be one line: %q", h)
+	}
+	for _, want := range []string{"← assigned", "= implied", "⇡ inherited"} {
+		if !strings.Contains(h, want) {
+			t.Errorf("legend missing %q: %q", want, h)
+		}
+	}
+}
