@@ -18,11 +18,12 @@ staging` opens staging without changing the saved default. Profile, store, and
 model switches made inside the TUI are reflected immediately in its footer and
 subsequent actions.
 
-**Sections** (jump with the number keys `1`–`9`, move through the sidebar with `j`/`k`, open the command palette with `ctrl+k`, or **click a section**): Profiles · Stores · Model · Tuples · Changes · Tuple Queries · Assertions · Tests · API Logs. The sidebar groups them under Setup, Data, Verify and Logs headers (dropped on a very short terminal). Each section is labeled with its digit (`1` Profiles … `9` API Logs) as a reminder of the shortcut. A digit jumps to the section and focuses its panel. The breadcrumb in the top bar is clickable too: click the profile, store or model to jump to that section. The first time you launch, a short hint toast lists the essentials: `1–9` sections, `ctrl+k` commands, `?` help.
+**Sections** (jump with the number keys `1`–`9`, move through the sidebar with `j`/`k`, open the command palette with `ctrl+k`, or **click a section**): Profiles · Stores · Model · Tuples · Changes · Tuple Queries · Assertions · Tests · API Logs. The sidebar groups them under Setup, Data, Verify and Logs headers (dropped on a very short terminal). On a wide terminal each section's title carries a one-line faint subtitle saying what the section is for. Each section is labeled with its digit (`1` Profiles … `9` API Logs) as a reminder of the shortcut. A digit jumps to the section and focuses its panel. The breadcrumb in the top bar is clickable too: click the profile, store or model to jump to that section. The first time you launch, a short hint toast lists the essentials: `1–9` sections, `ctrl+k` commands, `?` help.
 
 **Highlights**
 
 - 🎨 **Model graph**: the authorization model rendered as a colored tree of types, relations, and inherited (tuple-to-userset) paths.
+  The Model section's header carries a notation legend: `─` is a direct edge, `─⇡` an inherited (tuple-to-userset) edge, and the dots rate each relation's check cost (`◦` cheap, `◉` moderate, `●` costly, `∞` recursive). In a type card's relation rows, `←` marks what is assigned directly, `=` what is implied by another relation, and `⇡` what is inherited from a parent object.
 - 🔎 **Query + resolution tree**: run `check`/`list-objects`/`list-users`/`list-relations` and expand *why* a decision was made.
 - ✍️ **Inline editing**: add/delete tuples, edit assertions, and edit the model DSL, with **inline validation** as you type.
 - 🎯 **Two ways to narrow the tuples**: `/` searches the rows already loaded, while `f` sends a `/read` filter to the server — the way to reach tuples outside the 500 the pane holds at a time.
@@ -137,7 +138,7 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `i` / `enter` | Tuple Queries | Edit the query |
 | `tab` / `shift+tab` | Tuple Queries | Next / previous query mode, wrapping. Works while editing too, staying on the same field. Values carry over to the field with the same label |
 | `↑` `↓` | Tuple Queries (while editing) | Move to the previous / next field (`enter` moves on, and runs on the last field) |
-| `→` / `ctrl+n` / `ctrl+p` | Tuple Queries (while editing) | Fields suggest model's types and relations: faint ghost text after cursor plus matches line under field. `→` at end of text accepts ghost, `ctrl+n` / `ctrl+p` cycle matches. Mid-text `→` still moves cursor. Object ids not suggested |
+| `→` / `ctrl+n` / `ctrl+p` | Tuple Queries (while editing) | Fields suggest model's types and relations: faint ghost text after cursor plus matches line under field. `→` at end of text accepts ghost (so does `tab` while a ghost is shown; with no ghost `tab` switches the mode), `ctrl+n` / `ctrl+p` cycle matches. Mid-text `→` still moves cursor. Object ids not suggested |
 | `]` / `[` / `m` | Tuple Queries | Next / previous query mode (`m` is next). Not available while editing, where `[` and `]` type normally |
 | `H` | Tuple Queries | Recent queries: rerun one from history |
 | `w` | Tuple Queries | Show *why*: the resolution tree for the last check |

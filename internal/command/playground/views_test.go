@@ -674,6 +674,13 @@ func TestSectionSubtitleShownOnWideTitleRow(t *testing.T) {
 	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Stores  isolated sets of models and tuples") {
 		t.Errorf("Stores subtitle missing:\n%s", v)
 	}
+	if got := sectionSubtitles[secQuery]; got != "ask who can access what" {
+		t.Errorf("Tuple Queries subtitle = %q, want the plain-language line, not the mode strip's words", got)
+	}
+	nm, _ = nm.Update(key("6"))
+	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Tuple Queries  ask who can access what") {
+		t.Errorf("Tuple Queries subtitle missing:\n%s", v)
+	}
 	if len(sectionSubtitles) != len(sectionNames) {
 		t.Fatalf("%d subtitles for %d sections", len(sectionSubtitles), len(sectionNames))
 	}

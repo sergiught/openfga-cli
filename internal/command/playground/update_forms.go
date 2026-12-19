@@ -346,19 +346,37 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.status = "run a check first (ctrl+w shows why)"
 		return m, m.toasts.Push(toast.Info, m.status)
 	case "tab", "shift+tab":
+		// tab accepts a visible completion ghost, like right at the end of the
+		// text; with no ghost it switches the mode like shift+tab.
+		if msg.String() == "tab" && m.qform.HasCompletion() {
+			return m.advanceQueryForm(tea.KeyPressMsg{Code: tea.KeyRight})
+		}
 		// tab / shift+tab switch the mode, carrying values; ↑/↓ move fields.
 		// The form stays focused on the same (clamped) field index.
 		idx := m.qform.FocusedIndex()
 		oldN := queryFieldCount(queryModes[m.qmode])
+		label := ""
+		if idx < oldN {
+			label = m.qform.FocusedLabel()
+		}
 		dir := 1
 		if msg.String() == "shift+tab" {
 			dir = -1
 		}
 		m.cycleQueryMode(dir)
 		// The toggle and context fields follow the mode's inputs, so keep them
-		// focused across the n=3 / n=2 boundary (FocusIndex clamps the end).
-		if newN := queryFieldCount(queryModes[m.qmode]); idx >= oldN {
+		// focused across the n=3 / n=2 boundary (FocusIndex clamps the end). An
+		// input keeps its label when the new mode has a field with that label.
+		newN := queryFieldCount(queryModes[m.qmode])
+		if idx >= oldN {
 			idx = newN + idx - oldN
+		} else if labels, _ := queryLabels(queryModes[m.qmode], m.graph); label != "" {
+			for i := 0; i < newN; i++ {
+				if labels[i] == label {
+					idx = i
+					break
+				}
+			}
 		}
 		return m, m.qform.FocusIndex(idx)
 	}

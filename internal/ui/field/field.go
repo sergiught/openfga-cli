@@ -612,6 +612,17 @@ func (f *Form) SetSuggestions(i int, s []string) {
 	fl.in.SetSuggestions(fl.suggest)
 }
 
+// HasCompletion reports whether the focused field is showing a completion
+// ghost that right (at the end of the text) would accept.
+func (f *Form) HasCompletion() bool {
+	fl := f.fields[f.focus]
+	if fl.kind != kindText || fl.suggest == nil || !fl.in.Focused() {
+		return false
+	}
+	val := []rune(fl.in.Value())
+	return fl.in.Position() >= len(val) && len([]rune(fl.in.CurrentSuggestion())) > len(val)
+}
+
 // FocusedIndex returns the index of the currently focused field. Used to
 // capture focus before a form rebuild so it can be restored via FocusIndex.
 func (f *Form) FocusedIndex() int { return f.focus }

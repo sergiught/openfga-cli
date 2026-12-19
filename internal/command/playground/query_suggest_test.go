@@ -134,16 +134,13 @@ func TestQuerySuggestCtrlNCyclesThroughUpdate(t *testing.T) {
 
 func TestQuerySuggestGhostClearsWhenRelationHasNone(t *testing.T) {
 	m := suggestModel(t)
-	var tm tea.Model = m
-	tm = typeSuggest(tm, "") // no-op
-	m2 := tm.(Model)
-	m2.qform.FocusIndex(1)
-	tm = typeSuggest(m2, "me")
+	m.qform.FocusIndex(1)
+	tm := typeSuggest(m, "me") // Relation: ghosts "member" while no object is typed
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	tm = typeSuggest(tm, "user:x")
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyUp})
-	// Relation is "me" but the object type "user" has no relations: no ghost.
-	// (Object is the focused field's neighbour; going up from Object lands on Relation.)
+	// Back on Relation: Object now names the type "user", which has no relations,
+	// so the ghost "mber" that showed a moment ago must be gone.
 	if v := ansi.Strip(tm.(Model).qform.View()); strings.Contains(v, "mber") {
 		t.Fatalf("stale ghost:\n%s", v)
 	}
@@ -170,5 +167,56 @@ func TestQuerySuggestRelationFollowsObject(t *testing.T) {
 	v := ansi.Strip(tm.(Model).qform.View())
 	if !strings.Contains(v, "admin") || !strings.Contains(v, "reader") || strings.Contains(v, "member") {
 		t.Fatalf("relation matches should be repo's relations:\n%s", v)
+	}
+}
+
+func tabMode(tm tea.Model) string { return queryModes[tm.(Model).qmode] }
+
+func TestQueryTabAcceptsShownCompletion(t *testing.T) {
+	m := suggestModel(t)
+	tm := typeSuggest(m, "us")
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if got := tm.(Model).qform.Values()[0]; got != "user:" || tabMode(tm) != "check" {
+		t.Fatalf("User = %q mode %s, want user: and check", got, tabMode(tm))
+	}
+}
+
+func TestQueryTabSwitchesModeWithoutCompletion(t *testing.T) {
+	cases := map[string]string{
+		"empty":       "",
+		"no ghost":    "zzz",
+		"exact match": "user:",
+	}
+	for name, typed := range cases {
+		tm := typeSuggest(suggestModel(t), typed)
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+		if tabMode(tm) != "list-objects" {
+			t.Errorf("%s: tab left mode at %s, want list-objects", name, tabMode(tm))
+		}
+	}
+	// A toggle field never has a ghost.
+	m := suggestModel(t)
+	m.qform.FocusIndex(3)
+	tm, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if tabMode(tm) != "list-objects" {
+		t.Errorf("toggle: tab left mode at %s", tabMode(tm))
+	}
+	// shift+tab stays a mode switch back.
+	tm = typeSuggest(suggestModel(t), "us")
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if tabMode(tm) != "list-relations" {
+		t.Errorf("shift+tab mode = %s, want list-relations", tabMode(tm))
+	}
+}
+
+func TestQueryTabAcceptsCycledCompletion(t *testing.T) {
+	m := suggestModel(t)
+	m.graph.Types = append(m.graph.Types, fga.TypeNode{Name: "tenant"})
+	m.rebuildQueryForm()
+	tm := typeSuggest(m, "te")
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if got := tm.(Model).qform.Values()[0]; got != "tenant:" || tabMode(tm) != "check" {
+		t.Fatalf("User = %q mode %s, want tenant: and check", got, tabMode(tm))
 	}
 }
