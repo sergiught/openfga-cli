@@ -5,6 +5,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/sergiught/go-openfga/openfga"
+
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -31,15 +34,19 @@ func TestSidebarHOpensHistoryWithoutEditing(t *testing.T) {
 
 func TestSidebarWDoesNotLeaveEditing(t *testing.T) {
 	m := queryReplayModel()
-	got, cmd := func() (Model, tea.Cmd) {
-		nm, c := m.Update(key("w"))
-		return nm.(Model), c
-	}()
+	nm, cmd := m.Update(key("w"))
+	got := nm.(Model)
 	if got.editing || cmd == nil {
 		t.Fatalf("w: editing=%v cmd=%v, want not editing and an expand command", got.editing, cmd != nil)
 	}
-	m.showRes = true
-	got = press(t, m, "w")
+	// The expand command needs a server; feed its result back directly.
+	nm, _ = got.Update(resolutionMsg{storeID: got.storeID, modelID: got.modelID, gen: got.resGen, root: &fga.ResNode{Name: "doc:1#reader", Granted: true}})
+	got = nm.(Model)
+	if !got.showRes || got.editing {
+		t.Fatalf("after result: showRes=%v editing=%v, want true/false", got.showRes, got.editing)
+	}
+	got.focus = shell.FocusSidebar
+	got = press(t, got, "w")
 	if got.showRes || got.editing {
 		t.Fatalf("second w: showRes=%v editing=%v, want false/false", got.showRes, got.editing)
 	}
@@ -66,7 +73,11 @@ func TestFooterClickReplaysWithoutTyping(t *testing.T) {
 
 func TestSidebarDDoesNotReplay(t *testing.T) {
 	m := sidebarModel(secStores)
-	m.stores = nil
+	m.stores = []openfga.Store{{ID: "01MA55ABCDEFGHJKMNPQRSGB9Q", Name: "demo"}}
+	m.populateStores()
+	if _, ok := m.storesList.Selected(); !ok {
+		t.Fatal("expected a selected store")
+	}
 	got := press(t, m, "d")
 	if got.confirm != nil || got.focus != shell.FocusSidebar {
 		t.Fatalf("d on Stores: confirm=%v focus=%v, want none/sidebar", got.confirm != nil, got.focus)
@@ -79,20 +90,23 @@ func TestSidebarDDoesNotReplay(t *testing.T) {
 
 func TestSidebarEReplaysOnModel(t *testing.T) {
 	got := press(t, sidebarModel(secModel), "e")
-	if got.focus != shell.FocusPanel {
-		t.Fatalf("e on Model: focus=%v, want panel", got.focus)
+	if got.focus != shell.FocusPanel || !got.editorOpen {
+		t.Fatalf("e on Model: focus=%v editorOpen=%v, want panel/open", got.focus, got.editorOpen)
 	}
 }
 
 func TestSidebarFooterOpenAndQuit(t *testing.T) {
-	got, cmd := clickFooter(t, sidebarModel(secStores), "open")
+	m := sidebarModel(secStores)
+	m.stores = []openfga.Store{{ID: "01MA55ABCDEFGHJKMNPQRSGB9Q", Name: "demo"}}
+	m.populateStores()
+	got, cmd := clickFooter(t, m, "open")
 	if got.focus != shell.FocusPanel {
 		t.Fatalf("open: focus=%v, want panel", got.focus)
 	}
-	if cmd != nil {
-		if _, isQuit := cmd().(tea.QuitMsg); isQuit {
-			t.Fatal("open must not quit")
-		}
+	// Opening only descends: no store is switched to, so the active store and
+	// its model are untouched and no command was issued for it.
+	if got.storeID != "store-1" || cmd != nil {
+		t.Fatalf("open switched stores: storeID=%q cmd=%v", got.storeID, cmd != nil)
 	}
 	_, cmd = clickFooter(t, sidebarModel(secStores), "q quit")
 	if cmd == nil {

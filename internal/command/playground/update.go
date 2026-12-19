@@ -1408,8 +1408,8 @@ func (m Model) handleHistoryPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 // descendSection is onEnterSection for an explicit descent from the sidebar
-// (enter, l, →, the footer "↵ open" click): Tuple Queries additionally starts in its first
-// field, ready to type. A digit/click/palette jump uses gotoSection instead and
+// (enter, l, →, the footer "↵ open" click): Tuple Queries additionally starts
+// in its first field, ready to type. A digit/click/palette jump uses gotoSection instead and
 // lands in the panel without editing, so the next digit still navigates.
 func (m Model) descendSection() (tea.Model, tea.Cmd) {
 	nm, cmd := m.onEnterSection()
