@@ -128,3 +128,23 @@ func TestFormFooterIsShared(t *testing.T) {
 		}
 	}
 }
+
+// The completion candidates line has a blank row under it, in Write Tuple and
+// Add Assertion alike, so the next label is never flush against it.
+func TestFormCandidatesLineIsFollowedByABlankRow(t *testing.T) {
+	for _, kind := range []formKind{formWriteTuple, formWriteAssertion} {
+		lines := strings.Split(ansi.Strip(formModel(t, kind).form.View()), "\n")
+		at := -1
+		for i, l := range lines {
+			if strings.Contains(l, "organization:") && strings.Contains(l, "user:") {
+				at = i
+			}
+		}
+		if at < 0 || at+2 >= len(lines) {
+			t.Fatalf("kind %v: no candidates line:\n%s", kind, strings.Join(lines, "\n"))
+		}
+		if strings.TrimSpace(lines[at+1]) != "" || !strings.Contains(lines[at+2], "Relation") {
+			t.Errorf("kind %v: want a blank row between the candidates and the next label:\n%s", kind, strings.Join(lines, "\n"))
+		}
+	}
+}

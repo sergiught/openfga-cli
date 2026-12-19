@@ -872,11 +872,21 @@ func (f *Form) View() string {
 		if len(lines) > 0 {
 			// The spacer under the focused field carries its matches line.
 			spacer := ""
+			gap := false
 			if prev == f.focus && !f.completed {
 				spacer = f.fields[prev].matchesLine(f.width - 3)
+				// A field that offers completions keeps a blank row under its
+				// candidates line, whether or not it shows one, so the next
+				// label never sits flush against it and the form doesn't jump
+				// as matches come and go while typing.
+				gap = len(f.fields[prev].suggest) > 0
 			}
 			lines = append(lines, spacer)
 			starts[i]++
+			if gap {
+				lines = append(lines, "")
+				starts[i]++
+			}
 		}
 		lines = append(lines, block...)
 		prev = i

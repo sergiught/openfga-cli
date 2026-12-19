@@ -188,16 +188,16 @@ func TestGraphMoreCueWhenWiderThanPane(t *testing.T) {
 	m := tm.(Model)
 	m.section, m.focus = secModel, shell.FocusPanel
 	icons.Apply(icons.ModeUnicode)
-	if v := ansi.Strip(m.viewString()); !strings.Contains(v, "→ more") {
+	if v := ansi.Strip(m.viewString()); !strings.Contains(v, "→ scroll") {
 		t.Errorf("a graph wider than the pane needs a more cue:\n%s", v)
 	}
 	icons.Apply(icons.ModeOff)
 	v := ansi.Strip(m.viewString())
-	if !strings.Contains(v, "-> more") || strings.Contains(v, "→ more") {
+	if !strings.Contains(v, "-> scroll") || strings.Contains(v, "→ scroll") {
 		t.Errorf("glyphs off folds the cue to ASCII:\n%s", v)
 	}
 	m.graphVP.SetXOffset(1 << 20)
-	if v := ansi.Strip(m.viewString()); strings.Contains(v, "more") && strings.Contains(v, "-> more") {
+	if v := ansi.Strip(m.viewString()); strings.Contains(v, "scroll") && strings.Contains(v, "-> scroll") {
 		t.Errorf("no cue once scrolled to the end:\n%s", v)
 	}
 }

@@ -1673,8 +1673,9 @@ func (m Model) positionText() string {
 }
 
 // moreCue is the status-bar prefix saying a pane runs off its right edge, in the
-// glyph the icon mode allows.
-func moreCue() string { return icons.Arrow() + " more · " }
+// glyph the icon mode allows. It names the action ("scroll") so it is not
+// mistaken for the footer's "? more" overflow.
+func moreCue() string { return icons.Arrow() + " scroll · " }
 
 // resNodeCount is the number of nodes in a resolution tree.
 func resNodeCount(n *fga.ResNode) int {

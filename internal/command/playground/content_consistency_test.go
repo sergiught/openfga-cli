@@ -174,12 +174,12 @@ func TestResolutionTreeShowsMoreCue(t *testing.T) {
 	m.showRes = true
 	m.resVP.SetWidth(60)
 	m.refreshResVP()
-	if got := m.positionText(); !strings.Contains(got, icons.Arrow()+" more") {
-		t.Errorf("a wide tree needs the more cue, got %q", got)
+	if got := m.positionText(); !strings.Contains(got, icons.Arrow()+" scroll") {
+		t.Errorf("a wide tree needs the scroll cue, got %q", got)
 	}
 	m.resVP.SetWidth(500)
 	m.refreshResVP()
-	if got := m.positionText(); strings.Contains(got, "more") {
+	if got := m.positionText(); strings.Contains(got, "scroll") {
 		t.Errorf("a tree that fits needs no cue, got %q", got)
 	}
 }
