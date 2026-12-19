@@ -220,3 +220,65 @@ func TestQueryTabAcceptsCycledCompletion(t *testing.T) {
 		t.Fatalf("User = %q mode %s, want tenant: and check", got, tabMode(tm))
 	}
 }
+
+func unsafeGraph() fga.Graph {
+	g := suggestGraph()
+	g.Types = append(g.Types,
+		fga.TypeNode{Name: "ev\x1b]0;PWN\x07il", Relations: []fga.Relation{{Name: "r\x1b]0;REL\x07"}, {Name: "fine"}}},
+		fga.TypeNode{Name: "document", Relations: []fga.Relation{{Name: "viewer"}}},
+	)
+	return g
+}
+
+func TestQuerySuggestionsSkipUnsafeNames(t *testing.T) {
+	m := suggestModel(t)
+	m.graph = unsafeGraph()
+	m.rebuildQueryForm()
+	if v := m.qform.View(); strings.Contains(v, "\x1b]0;") {
+		t.Fatalf("view leaks an OSC from a model name: %q", v)
+	}
+	tm := typeSuggest(m, "e")
+	if v := tm.(Model).qform.View(); strings.Contains(v, "\x1b]0;") {
+		t.Fatalf("view leaks an OSC after typing: %q", v)
+	}
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	for _, v := range tm.(Model).qform.Values() {
+		if strings.Contains(v, "\x1b") {
+			t.Fatalf("field value carries ESC: %q", v)
+		}
+	}
+	for _, r := range querySuggestions("check", 1, []string{"", "", "ev\x1b]0;PWN\x07il:x"}, unsafeGraph()) {
+		if strings.Contains(r, "\x1b") {
+			t.Fatalf("relation suggestion carries ESC: %q", r)
+		}
+	}
+	m2 := suggestModel(t)
+	m2.graph = unsafeGraph()
+	m2.rebuildQueryForm()
+	m2 = typeSuggest(m2, "doc").(Model)
+	tm2, _ := m2.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if got := tm2.(Model).qform.Values()[0]; got != "document:" {
+		t.Fatalf("normal types must still complete, got %q", got)
+	}
+}
+
+func TestQuerySuggestAcceptTakesModelCase(t *testing.T) {
+	m := suggestModel(t)
+	m.graph.Types = append(m.graph.Types, fga.TypeNode{Name: "document"})
+	m.rebuildQueryForm()
+	tm := typeSuggest(m, "DOC")
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if got := tm.(Model).qform.Values()[0]; got != "document:" {
+		t.Fatalf("User = %q, want document:", got)
+	}
+}
+
+func TestQueryClickRefreshesMatches(t *testing.T) {
+	m := suggestModel(t)
+	m.qform.FocusIndex(1) // focus moved without a key press
+	tm, _ := m.Update(tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseLeft})
+	v := ansi.Strip(tm.(Model).qform.View())
+	if !strings.Contains(v, "admin") {
+		t.Fatalf("matches line not refreshed after click:\n%s", v)
+	}
+}

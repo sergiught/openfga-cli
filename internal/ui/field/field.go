@@ -205,7 +205,17 @@ func (f *Field) update(msg tea.Msg) tea.Cmd {
 	if f.suggest != nil {
 		// right accepts the shown suggestion only at the end of the text;
 		// mid-text it keeps moving the cursor.
-		f.in.KeyMap.AcceptSuggestion.SetEnabled(f.in.Position() >= len([]rune(f.in.Value())))
+		atEnd := f.in.Position() >= len([]rune(f.in.Value()))
+		f.in.KeyMap.AcceptSuggestion.SetEnabled(atEnd)
+		// Accepting takes the suggestion whole, so a name typed in another case
+		// ends up spelled as the model has it.
+		if k, ok := msg.(tea.KeyPressMsg); ok && atEnd && binding.Matches(k, f.in.KeyMap.AcceptSuggestion) {
+			if s := f.in.CurrentSuggestion(); len([]rune(s)) > len([]rune(f.in.Value())) {
+				f.in.SetValue(s)
+				f.in.CursorEnd()
+				return nil
+			}
+		}
 	}
 	var cmd tea.Cmd
 	f.in, cmd = f.in.Update(msg)

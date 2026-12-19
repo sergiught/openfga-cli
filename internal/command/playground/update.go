@@ -184,7 +184,13 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseWheelMsg:
 		return m.handleWheel(msg)
 	case tea.MouseClickMsg:
-		return m.handleClick(msg)
+		nm, cmd := m.handleClick(msg)
+		// A click can move focus between query fields without a key press.
+		if mm, ok := nm.(Model); ok && mm.section == secQuery && mm.editing {
+			mm.refreshQuerySuggestions()
+			return mm, cmd
+		}
+		return nm, cmd
 	case tea.WindowSizeMsg:
 		// bubbletea sends the initial size report at startup, before Init()
 		// runs — that message also flips m.ready (which gates all

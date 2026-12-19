@@ -7,6 +7,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
 )
 
@@ -17,13 +18,19 @@ import (
 func modelExamples(g fga.Graph) (user, relation, object string) {
 	for _, t := range g.Types {
 		for _, e := range g.Edges {
-			if e.Kind == "direct" && e.From == t.Name && e.ToRelation == "" && e.Via != "" {
+			if e.Kind == "direct" && e.From == t.Name && e.ToRelation == "" && e.Via != "" &&
+				safeName(t.Name) && safeName(e.To) && safeName(e.Via) {
 				return e.To + ":anne", e.Via, t.Name + ":roadmap"
 			}
 		}
 	}
 	return "user:anne", "viewer", "document:roadmap"
 }
+
+// safeName reports whether a model name can be drawn and typed as is. Names
+// with control or escape bytes (the server allows them) never reach the
+// terminal as suggestions or placeholders.
+func safeName(n string) bool { return style.SanitizeTerminal(n) == n }
 
 // typeOf is the type part of a type:id example.
 func typeOf(ref string) string {
@@ -82,20 +89,27 @@ func querySuggestions(mode string, idx int, vals []string, g fga.Graph) []string
 			if t.Name == typ {
 				known = true
 				for _, r := range t.Relations {
-					out = append(out, r.Name)
+					if safeName(r.Name) {
+						out = append(out, r.Name)
+					}
 				}
 			}
 		}
 		if !known {
 			for _, t := range g.Types {
 				for _, r := range t.Relations {
-					out = append(out, r.Name)
+					if safeName(r.Name) {
+						out = append(out, r.Name)
+					}
 				}
 			}
 		}
 	default:
 		bareType := (mode == "list-objects" && idx == 0) || (mode == "list-users" && idx == 2)
 		for _, t := range g.Types {
+			if !safeName(t.Name) {
+				continue
+			}
 			if bareType {
 				out = append(out, t.Name)
 			} else {
