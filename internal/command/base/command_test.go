@@ -14,6 +14,8 @@ import (
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
 )
 
 func TestPlaygroundSubcommandRegistered(t *testing.T) {
@@ -227,5 +229,146 @@ func TestExampleLinesPreserveRelativeIndentation(t *testing.T) {
 	}
 	if lines[1].text != "  --client-id abc \\" || lines[2].text != "  --token-url https://issuer.example" {
 		t.Fatalf("continuation indentation lost: %#v", lines)
+	}
+}
+
+// stubDetector swaps the background probe and restores it, and the style's
+// light flag and theme, on cleanup. It returns a pointer to the call count.
+func stubDetector(t *testing.T, light bool) *int {
+	t.Helper()
+	calls := 0
+	prev := detectLightBackground
+	detectLightBackground = func() bool { calls++; return light }
+	t.Cleanup(func() {
+		detectLightBackground = prev
+		style.SetLight(false)
+		style.Apply(theme.Default())
+	})
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("FORCE_COLOR", "")
+	return &calls
+}
+
+func isLightBg(t *testing.T, name string) bool {
+	t.Helper()
+	l, _ := theme.GetVariant(name, true)
+	lr, lg, lb, _ := l.BgBase.RGBA()
+	r, g, b, _ := style.BgBase.RGBA()
+	return r == lr && g == lg && b == lb
+}
+
+func TestApplyEnvironmentAppearance(t *testing.T) {
+	run := func(t *testing.T, detector bool, mut func(*cli.CLI)) (*int, error) {
+		t.Helper()
+		calls := stubDetector(t, detector)
+		a := cli.New(log.New(io.Discard), config.New(), "test")
+		mut(a)
+		err := New(a).applyEnvironment()
+		return calls, err
+	}
+
+	t.Run("flag light skips detector", func(t *testing.T) {
+		calls, err := run(t, false, func(a *cli.CLI) { a.AppearanceName = "light"; a.ThemeName = "gruvbox" })
+		if err != nil || *calls != 0 || !style.IsLight() || !isLightBg(t, "gruvbox") {
+			t.Fatalf("err=%v calls=%d light=%v", err, *calls, style.IsLight())
+		}
+	})
+	t.Run("flag dark skips detector", func(t *testing.T) {
+		calls, err := run(t, true, func(a *cli.CLI) { a.AppearanceName = "dark" })
+		if err != nil || *calls != 0 || style.IsLight() {
+			t.Fatalf("err=%v calls=%d light=%v", err, *calls, style.IsLight())
+		}
+	})
+	t.Run("config light", func(t *testing.T) {
+		calls, err := run(t, false, func(a *cli.CLI) { a.Config.Appearance = "light" })
+		if err != nil || *calls != 0 || !style.IsLight() {
+			t.Fatalf("err=%v calls=%d light=%v", err, *calls, style.IsLight())
+		}
+	})
+	t.Run("flag beats config", func(t *testing.T) {
+		_, err := run(t, false, func(a *cli.CLI) { a.Config.Appearance = "light"; a.AppearanceName = "dark" })
+		if err != nil || style.IsLight() {
+			t.Fatalf("err=%v light=%v", err, style.IsLight())
+		}
+	})
+	t.Run("auto detector true", func(t *testing.T) {
+		calls, err := run(t, true, func(a *cli.CLI) {})
+		if err != nil || *calls != 1 || !style.IsLight() {
+			t.Fatalf("err=%v calls=%d light=%v", err, *calls, style.IsLight())
+		}
+		// No theme configured: the default fallback must be the light variant.
+		if !isLightBg(t, "aurora") {
+			t.Fatal("default theme on a light terminal should be aurora-light")
+		}
+	})
+	t.Run("auto detector false", func(t *testing.T) {
+		calls, err := run(t, false, func(a *cli.CLI) { a.AppearanceName = "auto" })
+		if err != nil || *calls != 1 || style.IsLight() {
+			t.Fatalf("err=%v calls=%d light=%v", err, *calls, style.IsLight())
+		}
+	})
+	t.Run("bogus flag is a usage error", func(t *testing.T) {
+		_, err := run(t, false, func(a *cli.CLI) { a.AppearanceName = "bogus" })
+		if err == nil || clierr.Code(err) != clierr.CodeUsage {
+			t.Fatalf("err = %v, want usage error", err)
+		}
+		for _, w := range []string{"auto", "dark", "light"} {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("error %q should name %q", err, w)
+			}
+		}
+	})
+	t.Run("bogus config falls back to auto", func(t *testing.T) {
+		calls, err := run(t, true, func(a *cli.CLI) { a.Config.Appearance = "bogus" })
+		if err != nil || *calls != 1 || !style.IsLight() {
+			t.Fatalf("err=%v calls=%d light=%v", err, *calls, style.IsLight())
+		}
+	})
+	t.Run("unknown theme flag on light terminal still errors", func(t *testing.T) {
+		_, err := run(t, true, func(a *cli.CLI) { a.ThemeName = "nope" })
+		if err == nil || !isLightBg(t, "aurora") {
+			t.Fatalf("err=%v, want error with light default applied", err)
+		}
+	})
+}
+
+func TestApplyEnvironmentNeverProbesWhenUncolored(t *testing.T) {
+	cases := map[string]func(*cli.CLI){
+		"no-color":    func(a *cli.CLI) { a.NoColor = true },
+		"plain":       func(a *cli.CLI) { a.Plain = true },
+		"agent":       func(a *cli.CLI) { a.NoColor = true },
+		"mono flag":   func(a *cli.CLI) { a.ThemeName = "mono" },
+		"mono config": func(a *cli.CLI) { a.Config.Theme = "mono" },
+	}
+	for name, mut := range cases {
+		t.Run(name, func(t *testing.T) {
+			calls := stubDetector(t, true)
+			a := cli.New(log.New(io.Discard), config.New(), "test")
+			mut(a)
+			if err := New(a).applyEnvironment(); err != nil {
+				t.Fatal(err)
+			}
+			if *calls != 0 {
+				t.Fatalf("detector called %d times", *calls)
+			}
+		})
+	}
+	for _, env := range []string{"NO_COLOR", "TERM"} {
+		t.Run(env, func(t *testing.T) {
+			calls := stubDetector(t, true)
+			if env == "NO_COLOR" {
+				t.Setenv("NO_COLOR", "1")
+			} else {
+				t.Setenv("TERM", "dumb")
+			}
+			a := cli.New(log.New(io.Discard), config.New(), "test")
+			if err := New(a).applyEnvironment(); err != nil {
+				t.Fatal(err)
+			}
+			if *calls != 0 {
+				t.Fatalf("detector called %d times", *calls)
+			}
+		})
 	}
 }

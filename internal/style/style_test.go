@@ -385,3 +385,30 @@ func TestConnectedIsClearlyNotSecondary(t *testing.T) {
 		t.Fatalf("mono Connected must be NoColor, got %v", Connected)
 	}
 }
+
+func TestSetThemeUsesAppearance(t *testing.T) {
+	t.Cleanup(func() { SetLight(false); Apply(theme.Default()) })
+	for _, name := range []string{"aurora", "gruvbox"} {
+		dark, _ := theme.GetVariant(name, false)
+		light, _ := theme.GetVariant(name, true)
+		SetLight(true)
+		if !IsLight() {
+			t.Fatal("IsLight should be true after SetLight(true)")
+		}
+		SetTheme(name)
+		if !sameColor(BgBase, light.BgBase) {
+			t.Errorf("%s with light set: BgBase is not the light variant's", name)
+		}
+		SetLight(false)
+		SetTheme(name)
+		if !sameColor(BgBase, dark.BgBase) {
+			t.Errorf("%s with light cleared: BgBase is not the dark variant's", name)
+		}
+	}
+}
+
+func sameColor(a, b color.Color) bool {
+	ar, ag, ab, aa := a.RGBA()
+	br, bg, bb, ba := b.RGBA()
+	return ar == br && ag == bg && ab == bb && aa == ba
+}

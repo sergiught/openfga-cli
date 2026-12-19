@@ -4,9 +4,11 @@ package base
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strings"
 
+	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
@@ -188,6 +190,7 @@ source <(ofga completion bash)`,
 	pf.BoolVar(&cli.NoInput, "no-input", false, "never prompt or launch the interactive TUI")
 	pf.Bool("agent", false, "agent mode: compact JSON, no prompts, no color, no success chatter (also OPENFGA_AGENT_MODE=1)")
 	pf.BoolVar(&cli.NoColor, "no-color", cli.NoColor, "disable colored output")
+	pf.StringVar(&cli.AppearanceName, "appearance", cli.AppearanceName, "light or dark colors: auto, dark, light (default auto)")
 	pf.StringVar(&cli.ThemeName, "theme", cli.ThemeName, "color theme ("+themeList()+")")
 	pf.DurationVar(&cli.RequestTimeout, "timeout", cli.RequestTimeout, "per-request timeout (0 disables)")
 	// Registered so debug flags are known and appear in help; their values are
@@ -397,13 +400,22 @@ func (c *Command) applyEnvironment() error {
 		c.errW.Profile = colorprofile.TrueColor
 	}
 
+	// Resolve light/dark once, before any theme is chosen, so every later
+	// SetTheme (flag, config, palette preview) picks the same variant.
+	light, err := resolveAppearance(a)
+	if err != nil {
+		style.Apply(theme.Default())
+		return err
+	}
+	style.SetLight(light)
+
 	// An explicit --theme with an unknown value is a bad invocation, just like
 	// any other invalid flag value, so it fails the same way the `theme`
 	// subcommand does. A theme coming only from the config file keeps the
 	// silent fallback below, so a stale config never blocks the CLI.
 	if a.ThemeName != "" {
 		if !style.SetTheme(a.ThemeName) {
-			style.Apply(theme.Default())
+			style.SetTheme(theme.Default().Name)
 			return clierr.WithCode(clierr.CodeUsage,
 				fmt.Errorf("unknown theme %q (available: %s)", a.ThemeName, themeList()))
 		}
@@ -411,9 +423,64 @@ func (c *Command) applyEnvironment() error {
 	}
 	name := a.Config.Theme
 	if name == "" || !style.SetTheme(name) {
-		style.Apply(theme.Default())
+		style.SetTheme(theme.Default().Name)
 	}
 	return nil
+}
+
+// detectLightBackground asks the terminal for its background colour. It is a
+// variable so tests can stub it. It never writes the query unless both stdin
+// and stdout are terminals, and any failure (no answer within lipgloss's
+// timeout, unsupported terminal) resolves to dark.
+var detectLightBackground = func() bool {
+	if !term.IsTerminal(os.Stdin.Fd()) || !term.IsTerminal(os.Stdout.Fd()) {
+		return false
+	}
+	bg, err := lipgloss.BackgroundColor(os.Stdin, os.Stdout)
+	if err != nil || bg == nil {
+		return false
+	}
+	r, g, b, _ := bg.RGBA()
+	lum := 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
+	return lum > 0.5
+}
+
+// lin linearizes a 16-bit sRGB channel to 0..1.
+func lin(v uint32) float64 {
+	c := float64(v) / 65535
+	if c <= 0.03928 {
+		return c / 12.92
+	}
+	return math.Pow((c+0.055)/1.055, 2.4)
+}
+
+// resolveAppearance returns whether to use light theme variants. --appearance
+// wins over the config; an unknown flag value is a usage error while an
+// unknown config value means auto. The terminal is only probed for auto, and
+// never when the effective theme is mono.
+func resolveAppearance(a *cli.CLI) (bool, error) {
+	mode := a.AppearanceName
+	if mode != "" && mode != "auto" && mode != "dark" && mode != "light" {
+		return false, clierr.WithCode(clierr.CodeUsage,
+			fmt.Errorf("unknown appearance %q (available: auto, dark, light)", mode))
+	}
+	if mode == "" {
+		mode = a.Config.Appearance
+	}
+	switch mode {
+	case "light":
+		return true, nil
+	case "dark":
+		return false, nil
+	}
+	effective := a.ThemeName
+	if effective == "" {
+		effective = a.Config.Theme
+	}
+	if effective == "mono" {
+		return false, nil
+	}
+	return detectLightBackground(), nil
 }
 
 // warnConfigLoadErr surfaces a deferred config parse/version error (recorded

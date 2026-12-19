@@ -164,6 +164,7 @@ type Config struct {
 	Theme                     string              `toml:"theme,omitempty"`
 	Icons                     string              `toml:"icons,omitempty"`
 	Motion                    string              `toml:"motion,omitempty"`
+	Appearance                string              `toml:"appearance,omitempty"`
 	PendingCredentialCleanups []CredentialCleanup `toml:"pending_credential_cleanup,omitempty" json:"-"`
 	Profiles                  map[string]Profile  `toml:"profiles"`
 

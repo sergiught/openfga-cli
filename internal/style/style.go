@@ -153,9 +153,21 @@ func Apply(t theme.Theme) {
 	ActivePanel = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(Primary).Padding(0, 1)
 }
 
-// SetTheme applies a theme by name; returns false if unknown.
+// light records whether themes resolve to their light variant. It is set once
+// at startup from the appearance setting, so later SetTheme calls (the config
+// theme command, the playground palette preview) keep it.
+var light bool
+
+// SetLight selects light (true) or dark (false) theme variants for SetTheme.
+func SetLight(l bool) { light = l }
+
+// IsLight reports whether SetTheme resolves light variants.
+func IsLight() bool { return light }
+
+// SetTheme applies a theme by name in the current appearance; returns false if
+// unknown.
 func SetTheme(name string) bool {
-	t, ok := theme.Get(name)
+	t, ok := theme.GetVariant(name, light)
 	if !ok {
 		return false
 	}
