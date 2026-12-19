@@ -67,7 +67,7 @@ var sectionSubtitles = []string{
 	"the types and relations that define access",
 	"who has which relation to what",
 	"history of tuple writes and deletes",
-	"check, list objects, list users, list relations",
+	"ask who can access what",
 	"saved checks that must stay allowed or denied",
 	"model test files in this workspace",
 	"requests this session sent to the server",
@@ -118,6 +118,15 @@ type histEntry struct {
 	ms   int64
 	qctx queryCtx // ABAC context + contextual tuples the query ran with, so rerun applies them
 }
+
+// keptResult is a query mode's last result, parked while another mode shows.
+type keptResult struct {
+	res queryResultMsg
+	has bool
+}
+
+// resetKeptResults forgets every mode's result, for a store or model change.
+func (m *Model) resetKeptResults() { m.modeKept = [4]keptResult{} }
 
 // confirmAction is a destructive action awaiting confirmation in a modal. The
 // question reads "<action> <subject>?", with subject highlighted so it's clear
@@ -381,9 +390,12 @@ type Model struct {
 	qShowContext bool // reveal the Context (JSON) + contextual-tuples fields
 	editing      bool // a form (query or takeover) is capturing keys
 	hasResult    bool
-	result       queryResultMsg
-	history      []histEntry // rerunnable results, newest first, capped at 5
-	flash        bool        // true for one frame right after a badge result lands
+	// modeKept holds each query mode's last result while another mode is shown,
+	// indexed like queryModes; result and hasResult are the current mode's.
+	modeKept [4]keptResult
+	result   queryResultMsg
+	history  []histEntry // rerunnable results, newest first, capped at 5
+	flash    bool        // true for one frame right after a badge result lands
 
 	// check resolution tree (Expand), shown over the query result
 	resVP   viewport.Model
@@ -1481,9 +1493,12 @@ func (m *Model) setQueryMode(i int) {
 		oldVals, oldCarets = m.qform.Values(), m.qform.Carets()
 	}
 	oldLabels, _ := queryLabels(oldMode, m.graph)
+	// Park the shown result with the mode it belongs to and bring back the
+	// target mode's own, so a mode switch never throws a result away.
+	m.modeKept[m.qmode] = keptResult{res: m.result, has: m.hasResult}
 	m.qmode = i
+	m.result, m.hasResult = m.modeKept[i].res, m.modeKept[i].has
 	m.rebuildQueryForm()
-	m.hasResult = false
 	if oldVals == nil {
 		return
 	}
@@ -1581,6 +1596,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.history = nil
 	m.hasResult = false
 	m.result = queryResultMsg{}
+	m.resetKeptResults()
 	m.rebuildQueryForm()
 	// A failed persist must never be reported as a clean "loaded store" success
 	// (and must not be silently clobbered by that status a moment later) — see
@@ -1656,6 +1672,7 @@ func (m *Model) clearResourcePending() {
 	m.history = nil
 	m.hasResult = false
 	m.result = queryResultMsg{}
+	m.resetKeptResults()
 	m.showRes = false
 	m.resFromAssert = false
 	m.resTree = nil
@@ -1958,6 +1975,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.history = nil
 	m.hasResult = false
 	m.result = queryResultMsg{}
+	m.resetKeptResults()
 	m.showRes = false
 	m.resFromAssert = false
 	m.resTree = nil

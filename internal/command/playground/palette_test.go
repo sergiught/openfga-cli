@@ -131,3 +131,16 @@ func TestPaletteFilterMatchesWords(t *testing.T) {
 		}
 	}
 }
+
+// "Run a check" changes the mode the way tab does: what was typed carries to
+// the fields with the same label.
+func TestPaletteRunCheckCarriesValues(t *testing.T) {
+	m := openPalette(t)
+	m.setQueryMode(1) // list-objects: Type, Relation, User
+	m.qform.SetValues([]string{"document", "viewer", "user:anne", "false"})
+	got, _ := pickPalette(t, m, "Run a check")
+	vals := got.qform.Values()
+	if queryModes[got.qmode] != "check" || vals[0] != "user:anne" || vals[1] != "viewer" {
+		t.Fatalf("mode %s, values %q: want user:anne and viewer carried into check", queryModes[got.qmode], vals)
+	}
+}

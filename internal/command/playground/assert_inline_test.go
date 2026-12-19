@@ -131,3 +131,21 @@ func TestAssertInlineThenWResultOnlyFromW(t *testing.T) {
 		t.Fatalf("result must reflect the w run only (allowed); hasResult=%v ok=%v", mm.hasResult, mm.result.ok)
 	}
 }
+
+// A query still in flight when the user presses w in Assertions is superseded:
+// its result must not close the tree or overwrite the seeded result.
+func TestAssertWDropsInFlightQueryResult(t *testing.T) {
+	m := newTestModel()
+	m, _ = m.Update(key("7"))
+	m, _ = m.Update(key("enter"))
+	inFlight := m.(Model).queryGen
+	m, _ = m.Update(key("w"))
+	m, _ = m.Update(queryResultMsg{gen: inFlight, mode: "check", badge: true, ok: true, vals: [3]string{"user:x", "r", "o:y"}})
+	mm := m.(Model)
+	if mm.result.vals[0] == "user:x" || mm.status == "query complete" {
+		t.Fatalf("a stale query result overwrote the assertion's result: %+v status %q", mm.result, mm.status)
+	}
+	if !mm.resFromAssert {
+		t.Fatal("the stale query result cleared the way back to Assertions")
+	}
+}

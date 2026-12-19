@@ -53,9 +53,7 @@ func (m Model) paletteCommands() []paletteCmd {
 				return nm, cmd
 			}
 			if mm.qmode != 0 {
-				mm.qmode = 0
-				mm.rebuildQueryForm()
-				mm.hasResult = false
+				mm.setQueryMode(0)
 			}
 			return mm, tea.Batch(cmd, mm.enterQueryEdit())
 		}})

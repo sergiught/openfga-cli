@@ -484,6 +484,10 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.beginLoad()
 				m.assertGen++
 				m.resGen++
+				// A query still in flight is superseded: its result must not close
+				// this tree or overwrite the result seeded above.
+				m.queryGen++
+				m.queryPendingGen = 0
 				m.status = "resolving assertion…"
 				return m, tea.Batch(
 					runOneAssertionCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, it.Index, a, m.assertGen),

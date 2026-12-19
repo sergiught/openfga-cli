@@ -699,6 +699,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// against, and those are gone.
 			m.tuplesList.ResetFilter()
 			m.history, m.hasResult = nil, false
+			m.resetKeptResults()
 			// The store itself is genuinely gone (the delete API call already
 			// succeeded) regardless of whether clearing its id from the saved
 			// profile succeeds, so this failure is additive — a separate error
@@ -779,8 +780,14 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // superseded by a newer query submission or rerun
 		}
 		m.queryPendingGen = 0
-		m.hasResult = true
-		m.result = msg
+		if cur := queryModes[m.qmode]; msg.mode != "" && msg.mode != cur {
+			// The user moved to another mode while this ran: keep the result for
+			// its own mode and leave what the current mode shows alone.
+			m.modeKept[queryModeIndex(msg.mode)] = keptResult{res: msg, has: true}
+		} else {
+			m.hasResult = true
+			m.result = msg
+		}
 		// A fresh result invalidates any open resolution tree.
 		m.showRes = false
 		m.resFromAssert = false

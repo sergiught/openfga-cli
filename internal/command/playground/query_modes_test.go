@@ -83,8 +83,9 @@ func TestQueryTabSwitchesModeWhileEditing(t *testing.T) {
 		}
 	}
 	step("tab")
-	if m.qform.FocusedIndex() != 0 {
-		t.Fatalf("focus = %d, want 0", m.qform.FocusedIndex())
+	// User was focused in check; it is the third field in list-objects.
+	if m.qform.FocusedLabel() != "User" || m.qform.FocusedIndex() != 2 {
+		t.Fatalf("focus = %d (%s), want User at 2", m.qform.FocusedIndex(), m.qform.FocusedLabel())
 	}
 	if queryModes[m.qmode] != "list-objects" {
 		t.Fatalf("mode = %s, want list-objects", queryModes[m.qmode])
@@ -190,5 +191,94 @@ func TestQueryModeSwitchKeepsFocusedControl(t *testing.T) {
 	press("tab")
 	if m.qform.FocusedLabel() != label || m.qform.FocusedIndex() != 3 {
 		t.Fatalf("context JSON lost back: index %d label %q", m.qform.FocusedIndex(), m.qform.FocusedLabel())
+	}
+}
+
+// Each mode keeps its own last result: leaving a mode and coming back shows it
+// again, and ctrl+w / w explain it when it was a check.
+func TestQueryResultKeptPerMode(t *testing.T) {
+	m := queryModeModel(t)
+	vals := [3]string{"user:anne", "viewer", "document:roadmap"}
+	nm, _ := m.Update(queryResultMsg{badge: true, ok: true, mode: "check", vals: vals})
+	m = nm.(Model)
+	if !m.hasResult {
+		t.Fatal("the check result should show")
+	}
+	m.cycleQueryMode(1) // list-objects: nothing run there yet
+	if m.hasResult {
+		t.Fatal("list-objects has no result of its own, so none should show")
+	}
+	nm, _ = m.Update(queryResultMsg{mode: "list-objects", lines: []string{"document:a"}, vals: [3]string{"document", "viewer", "user:anne"}})
+	m = nm.(Model)
+	if !m.hasResult || m.result.mode != "list-objects" {
+		t.Fatalf("list-objects result should show, got hasResult=%v mode=%q", m.hasResult, m.result.mode)
+	}
+	m.cycleQueryMode(-1) // back to check
+	if !m.hasResult || m.result.mode != "check" || m.result.vals != vals {
+		t.Fatalf("the check result should come back, got hasResult=%v %+v", m.hasResult, m.result)
+	}
+	m.editing = true
+	before := m.resGen
+	nm, cmd := m.Update(key("ctrl+w"))
+	if nm.(Model).resGen == before || cmd == nil {
+		t.Fatal("ctrl+w should open the tree for the restored check result")
+	}
+	m.cycleQueryMode(1)
+	m.cycleQueryMode(-1)
+	if m.result.mode != "check" {
+		t.Fatalf("switching away and back lost the check result: %+v", m.result)
+	}
+}
+
+// A result that lands for a mode the user has already left is kept for that
+// mode and does not replace what the current mode shows.
+func TestQueryResultForOtherModeDoesNotReplaceCurrent(t *testing.T) {
+	m := queryModeModel(t)
+	m.cycleQueryMode(1) // list-objects
+	nm, _ := m.Update(queryResultMsg{badge: true, ok: true, mode: "check", vals: [3]string{"u", "r", "o"}})
+	m = nm.(Model)
+	if m.hasResult {
+		t.Fatalf("a check result must not show under list-objects: %+v", m.result)
+	}
+	m.cycleQueryMode(-1)
+	if !m.hasResult || m.result.mode != "check" {
+		t.Fatalf("the check result should be waiting in check mode, got %v %+v", m.hasResult, m.result)
+	}
+}
+
+// The focused input follows its label across a mode switch; the offset
+// remap is only the fallback.
+func TestQueryModeSwitchFocusFollowsLabel(t *testing.T) {
+	m := queryModeModel(t)
+	nm, _ := m.Update(key("enter"))
+	m = nm.(Model)
+	press := func(k string) {
+		nm, _ := m.Update(key(k))
+		m = nm.(Model)
+	}
+	m.qform.FocusIndex(2) // check: Object
+	press("tab")          // list-objects: Type, Relation, User
+	if got := m.qform.FocusedLabel(); got == "User" || got == "Relation" {
+		// Object has no twin here, so the index remap keeps field 2.
+		if m.qform.FocusedIndex() != 2 {
+			t.Fatalf("no twin label: focus = %d, want 2", m.qform.FocusedIndex())
+		}
+	}
+	m.qform.FocusIndex(0) // Type
+	press("tab")          // list-users: Object, Relation, User type
+	m.qform.FocusIndex(0) // Object
+	press("tab")          // list-relations: User, Object
+	if got := m.qform.FocusedLabel(); got != "Object" || m.qform.FocusedIndex() != 1 {
+		t.Fatalf("Object should stay Object in list-relations at 1, got %q at %d", got, m.qform.FocusedIndex())
+	}
+	press("shift+tab") // list-users: Object at 0
+	if got := m.qform.FocusedLabel(); got != "Object" || m.qform.FocusedIndex() != 0 {
+		t.Fatalf("Object should stay Object in list-users at 0, got %q at %d", got, m.qform.FocusedIndex())
+	}
+	m.setQueryMode(0)
+	m.qform.FocusIndex(0) // check: User
+	press("tab")          // list-objects: User is the third field
+	if got := m.qform.FocusedLabel(); got != "User" || m.qform.FocusedIndex() != 2 {
+		t.Fatalf("User should stay User in list-objects at 2, got %q at %d", got, m.qform.FocusedIndex())
 	}
 }
