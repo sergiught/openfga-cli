@@ -15,6 +15,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
@@ -419,7 +420,7 @@ func (h *startScreen) View() string {
 	}
 	h.sh.SetSidebar(nil)
 	h.sh.SetBrand(h.opts.Version)
-	h.sh.SetMain(strings.Join(h.st.Titles(), " › "), h.body())
+	h.sh.SetMain(icons.ASCII(strings.Join(h.st.Titles(), " › ")), h.body())
 	h.sh.SetStatus(shell.Status{Keys: h.st.Keys()})
 	h.sh.SetDialog("", "")
 	h.sh.SetToast(h.toasts.View())

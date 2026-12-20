@@ -126,7 +126,9 @@ func TestHelpScrollsByPageAndToTheEnds(t *testing.T) {
 	}
 }
 
-// One pgdn moves exactly the rows the dialog shows, so no row is skipped.
+// One pgdn moves the rows that show text: the first and last visible rows can
+// be "more" markers that hide a line, so a page of every visible row would skip
+// the line under each marker.
 func TestHelpPageStepIsTheVisibleRows(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.resize(80, 24)
@@ -134,8 +136,8 @@ func TestHelpPageStepIsTheVisibleRows(t *testing.T) {
 	h.view()
 	_, dh := h.w.sh.DialogSize()
 	h.press("pgdown")
-	if want := dh - 1; h.w.helpOff != want {
-		t.Fatalf("pgdn moved the help to row %d; want %d (the visible rows)", h.w.helpOff, want)
+	if want := dh - 3; h.w.helpOff != want {
+		t.Fatalf("pgdn moved the help to row %d; want %d (the rows that show text)", h.w.helpOff, want)
 	}
 }
 

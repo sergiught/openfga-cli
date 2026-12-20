@@ -73,7 +73,7 @@ func (c *checkView) rebuild() {
 func fitRow(rule, field, msg string, width int) string {
 	row := func(r, f string) string {
 		if f != "" {
-			r += " › " + f
+			r += icons.ASCII(" › ") + f
 		}
 		return r + " — " + msg
 	}

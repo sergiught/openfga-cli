@@ -159,10 +159,12 @@ func (w *workspace) helpKey(s string) {
 	}
 }
 
-// helpPage is how far pgup/pgdn move the help.
+// helpPage is how far pgup/pgdn move the help: the rows that show text. The
+// first and last visible rows can be "more" markers (see scrolled), so a page
+// that moved further would skip the lines under them.
 func (w *workspace) helpPage() int {
-	_, dh := w.sh.DialogSize()
-	return max(dh-1, 1)
+	_, dh := w.helpSize()
+	return max(dh-3, 1)
 }
 
 // saveKey is ctrl+s: a save, unless the file cannot take one.

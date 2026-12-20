@@ -43,7 +43,7 @@ func wrapLine(s string, w int) []string {
 		indent, hang, width = "", "", w
 	}
 
-	rows := strings.Split(ansi.Wrap(strings.TrimLeft(s, " "), width, ""), "\n")
+	rows := strings.Split(ansi.Wrap(strings.TrimLeft(s, " "), width, "./"), "\n")
 	for i := range rows {
 		if i == 0 {
 			rows[i] = indent + rows[i]

@@ -77,10 +77,10 @@ func (w *workspace) previewShown() bool {
 func (w *workspace) mainTitle() string {
 	title := paneNames[w.active]
 	if titles := w.stacks[w.active].Titles(); len(titles) > 0 {
-		title = strings.Join(titles, " › ")
+		title = icons.ASCII(strings.Join(titles, " › "))
 	}
 	if w.dirty {
-		title = "● " + title
+		title = icons.ASCII("● " + title)
 	}
 	return title
 }
@@ -230,7 +230,7 @@ func (w *workspace) status(keys []string) shell.Status {
 func (w *workspace) statusLeft() string {
 	var parts []string
 	if w.dirty {
-		parts = append(parts, "● unsaved")
+		parts = append(parts, icons.ASCII("● unsaved"))
 	}
 	// The Check pane's own count sits on the right of the row.
 	if n := len(w.findings); n > 0 && w.active != paneCheck {
@@ -248,7 +248,7 @@ const (
 // playground's, the scroll hint going first and the close hint shortened to
 // "esc close" only when the row is too narrow for it.
 func (w *workspace) helpKeys() []string {
-	dw, dh := w.sh.DialogSize()
+	dw, dh := w.helpSize()
 	options := [][]string{{helpCloseHint}}
 	if len(w.helpLines(dw)) > max(dh-1, 1) { // the scroll keys only when something is out of view
 		options = [][]string{{helpScrollHint, helpCloseHint}, {helpCloseHint}}
@@ -335,11 +335,28 @@ func (w *workspace) fitKeys(keys []string) []string {
 	return keys
 }
 
+// helpWide is whether the help spans the terminal: below this width half of it
+// is too narrow for a key and its words side by side.
+func (w *workspace) helpWide() bool { return w.width < 80 }
+
+// helpSize is the interior of the help dialog.
+func (w *workspace) helpSize() (int, int) {
+	if w.helpWide() {
+		return w.sh.WideDialogSize()
+	}
+	return w.sh.DialogSize()
+}
+
 func (w *workspace) setDialog() {
 	dw, dh := w.sh.DialogSize()
 	switch {
 	case w.help:
-		w.sh.SetDialog("Keys", w.helpBody(dw, dh))
+		hw, hh := w.helpSize()
+		if w.helpWide() {
+			w.sh.SetWideDialog("Keys", w.helpBody(hw, hh))
+		} else {
+			w.sh.SetDialog("Keys", w.helpBody(hw, hh))
+		}
 	case w.overlay != nil:
 		title, _ := w.overlay.Heading()
 		body := w.overlayBody(dw, dh)
@@ -372,8 +389,11 @@ func (w *workspace) overlayBody(dw, dh int) string {
 	if _, sub := st.Heading(); sub != "" {
 		head = style.Subtitle.Width(dw).Render(sub) + "\n\n"
 	}
-	rows := max(dh-lipgloss.Height(head), 1)
-	return head + st.View(dw, rows) + "\n\n" + keysLine(st.Keys(), dw)
+	// A hint that does not fit goes on a second row, not out of the dialog:
+	// esc cancel is the way out. The extra row comes off the component's room.
+	keys := wrapKeys(st.Keys(), dw)
+	rows := max(dh-lipgloss.Height(head)-strings.Count(keys, "\n"), 1)
+	return head + st.View(dw, rows) + "\n\n" + keys
 }
 
 // keysLine is the hints on one line. A hint that does not fit is dropped whole,
@@ -387,6 +407,15 @@ func keysLine(keys []string, width int) string {
 		keys = keys[:len(keys)-1]
 	}
 	return style.Faint.Render(ansi.Truncate(strings.Join(keys, " · "), width, "…"))
+}
+
+// wrapKeys is the hints wrapped between actions to width, none dropped.
+func wrapKeys(keys []string, width int) string {
+	keys = slices.Clone(keys)
+	for i, k := range keys {
+		keys[i] = icons.ASCII(k)
+	}
+	return style.Faint.Render(shell.WrapHint(strings.Join(keys, " · "), width))
 }
 
 // helpBody is the global keys, then what the focused component explains,
@@ -428,12 +457,12 @@ func (w *workspace) helpLines(dw int) []string {
 func scrolled(lines []string, off, h int) string {
 	lines = lines[off:]
 	if off > 0 {
-		lines[0] = style.Faint.Render(fmt.Sprintf("⋯ %d above", off+1))
+		lines[0] = moreMark("↑", off+1)
 	}
 	if len(lines) > h {
 		hidden := len(lines) - h + 1
 		lines = lines[:h]
-		lines[h-1] = style.Faint.Render(fmt.Sprintf("⋯ %d more", hidden))
+		lines[h-1] = moreMark("↓", hidden)
 	}
 	return strings.Join(lines, "\n")
 }

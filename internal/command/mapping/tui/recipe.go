@@ -99,19 +99,19 @@ func (c *recipeView) View(width, height int) string {
 	c.maxOff = max(len(lines)-height, 0)
 	c.off = min(c.off, c.maxOff)
 
-	// ⋯ and its two-column indent are the playground's marker (see capLinesAt),
-	// so that "there is more than fits" looks the same wherever the CLI says it.
-	// The count stays: the user is deciding whether the rest is worth scrolling
-	// or resizing for. The markers replace rows rather than adding them, since
-	// an added row would cost the very room it accounts for.
+	// The markers are the rule list's ("↑ N more", "↓ N more"; see moreMark), so
+	// that "there is more than fits" looks the same on every screen. The count
+	// stays: the user is deciding whether the rest is worth scrolling or
+	// resizing for. The markers replace rows rather than adding them, since an
+	// added row would cost the very room it accounts for.
 	if c.off > 0 {
 		lines = lines[c.off:]
-		lines[0] = style.Faint.Render(fmt.Sprintf("  ⋯ %d above", c.off))
+		lines[0] = moreMark("↑", c.off)
 	}
 	if len(lines) > height {
 		hidden := len(lines) - height + 1
 		lines = lines[:height]
-		lines[height-1] = style.Faint.Render(fmt.Sprintf("  ⋯ %d more", hidden))
+		lines[height-1] = moreMark("↓", hidden)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -241,6 +241,9 @@ func (c *recipeView) recipeMappingBlock(cw int) string {
 	tupleRows := func(templates []mapping.Tuple, values []tupleValue) {
 		mixed := tupleVerb(r, templates) == "writes or deletes"
 		for i, t := range templates {
+			if i > 0 {
+				lines = append(lines, "") // a gap, so two tuples do not read as six rows
+			}
 			user, relation, object := t.User, t.Relation, t.Object
 			if v := values[i].tuple; v != nil {
 				user, relation, object = v.User, v.Relation, v.Object

@@ -125,30 +125,39 @@ func (w *workspace) shownPath() string {
 // wrote is what follows a write: the Apply pane's plan dropped and its events,
 // the recent list, the starting model of an Auth0-built file, and the toasts.
 func (w *workspace) wrote(doc *mapping.Document, first bool) tea.Cmd {
+	// One save is one toast: the starting model's note joins the saved line.
+	text := fmt.Sprintf("saved %s (%s, %s)", w.shownPath(),
+		mapping.Plural(len(doc.Rules), "rule"), mapping.Plural(len(doc.Tests), "test"))
+	var model tea.Cmd
+	if first && w.auth0 {
+		var note string
+		note, model = w.writeStartingModel()
+		if note != "" {
+			text += " · " + note
+		}
+	}
 	cmds := []tea.Cmd{
 		w.dropPlan("the file was saved"),
 		w.syncApply(),
-		w.toast(fmt.Sprintf("saved %s (%s, %s)", w.shownPath(),
-			mapping.Plural(len(doc.Rules), "rule"), mapping.Plural(len(doc.Tests), "test")), false),
+		w.toast(text, false),
+		model,
 	}
 	// A list that cannot be written must not make the save look failed.
 	if err := rememberRecent(w.opts.RecentFile, w.path); err != nil {
 		cmds = append(cmds, w.toast("could not update the recent files: "+err.Error(), true))
-	}
-	if first && w.auth0 {
-		cmds = append(cmds, w.writeStartingModel())
 	}
 	return tea.Batch(cmds...)
 }
 
 // writeStartingModel puts the Auth0 catalog's model beside the mapping so the
 // user has something to edit and push, unless a model is already there. When
-// the session has no model it checks against this one from now on.
-func (w *workspace) writeStartingModel() tea.Cmd {
+// the session has no model it checks against this one from now on. The note is
+// what the save's toast adds; a failure comes back as its own error toast.
+func (w *workspace) writeStartingModel() (string, tea.Cmd) {
 	dir := filepath.Dir(w.path)
 	for _, name := range []string{"model.fga", "model.json"} {
 		if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
-			return nil
+			return "", nil
 		}
 	}
 	data := []byte(auth0.Model())
@@ -166,14 +175,14 @@ func (w *workspace) writeStartingModel() tea.Cmd {
 		}
 	}
 	if err != nil {
-		return w.toast("could not write model.fga beside it: "+err.Error(), true)
+		return "", w.toast("could not write model.fga beside it: "+err.Error(), true)
 	}
-	cmds := []tea.Cmd{w.toast("wrote model.fga beside it: a starting model to edit, then push it with 'ofga model write'", false)}
+	var cmds []tea.Cmd
 	// A store fetch in flight is a choice the user made; the file must not cancel it.
 	if w.sess.Index.Empty() && w.model.cancel == nil {
 		cmds = append(cmds, w.useModel(modelChoice{kind: modelFile, path: target}))
 	}
-	return tea.Batch(cmds...)
+	return "wrote model.fga beside it: a starting model to edit, then push it with 'ofga model write'", tea.Batch(cmds...)
 }
 
 // saveAnswer is what the conflict dialog closes with.

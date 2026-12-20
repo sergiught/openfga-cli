@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
 )
@@ -75,17 +76,30 @@ func (p *Picker) ViewRows(width, rows int) string {
 	var lines []string
 	cursorAt, cursorLen := 0, 1
 	for i, it := range p.items {
+		// A title wider than the row wraps under its own first word, not at
+		// column 0 where it would read as a row of its own.
+		title := []string{it.Title}
+		if width > 2 {
+			title = strings.Split(ansi.Wrap(it.Title, width-2, ""), "\n")
+		}
 		if i == p.cursor {
-			cursorAt = len(lines)
-			lines = append(lines, lipgloss.NewStyle().Foreground(style.Primary).Render("▌ ")+
-				lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render(it.Title))
-		} else {
-			lines = append(lines, "  "+lipgloss.NewStyle().Foreground(style.Muted).Render(it.Title))
+			cursorAt, cursorLen = len(lines), len(title)
+		}
+		for j, t := range title {
+			switch {
+			case i == p.cursor && j == 0:
+				lines = append(lines, lipgloss.NewStyle().Foreground(style.Primary).Render("▌ ")+
+					lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render(t))
+			case i == p.cursor:
+				lines = append(lines, "  "+lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render(t))
+			default:
+				lines = append(lines, "  "+lipgloss.NewStyle().Foreground(style.Muted).Render(t))
+			}
 		}
 		if it.Desc != "" {
 			lines = append(lines, "    "+lipgloss.NewStyle().Foreground(style.Faintc).Render(Clamp(it.Desc, width-4)))
 			if i == p.cursor {
-				cursorLen = 2
+				cursorLen++
 			}
 		}
 	}
