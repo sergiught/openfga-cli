@@ -8,6 +8,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
 
+	"github.com/sergiught/openfga-cli/internal/apilog"
+
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
@@ -191,5 +193,193 @@ func TestCostViewFooters(t *testing.T) {
 	m.graphView = 0
 	if got := row(m); got != "Cost view" {
 		t.Errorf("diagram palette row = %q", got)
+	}
+}
+
+// While a list's "/" filter is being typed the footer shows the filter's own
+// keys: every other hinted key would type a letter, and "?" is typed too.
+func TestFilterTypingFooter(t *testing.T) {
+	for _, sec := range []section{secProfiles, secStores, secTuples, secChanges, secAssertions} {
+		m := newTestModel().(Model)
+		m.section, m.focus = sec, shell.FocusPanel
+		tm, _ := m.Update(key("/"))
+		m = tm.(Model)
+		if lst := m.activeList(); lst == nil || !lst.SettingFilter() {
+			t.Fatalf("%s: filter not open", sectionNames[sec])
+		}
+		got := footerKeys(m)
+		if row := statusRow(m); !strings.Contains(got, "↵ apply") || !strings.Contains(row, "esc cancel") {
+			t.Errorf("%s: footer lacks the filter keys: %s / %s", sectionNames[sec], got, row)
+		}
+		for _, bad := range []string{"? help", "a add", "d delete", "esc back"} {
+			if strings.Contains(got, bad) {
+				t.Errorf("%s: footer offers %q while typing: %s", sectionNames[sec], bad, got)
+			}
+		}
+		if row := statusRow(m); strings.Contains(row, "? help") || strings.Contains(row, "? more") {
+			t.Errorf("%s: status row offers help while typing: %s", sectionNames[sec], row)
+		}
+	}
+}
+
+func TestAssertionsHelpListsReload(t *testing.T) {
+	m := newTestModel().(Model)
+	m.section, m.focus = secAssertions, shell.FocusPanel
+	m.helpOpen = true
+	if got := ansi.Strip(m.viewString()); !strings.Contains(got, "reload") {
+		t.Errorf("assertions help lacks the reload row:\n%s", got)
+	}
+}
+
+func TestTestsFooterCoverageLabelFlips(t *testing.T) {
+	m := testsPanel(t)
+	if got := footerKeys(m); !strings.Contains(got, "c coverage") {
+		t.Errorf("coverage hidden: %s", got)
+	}
+	m.wb.showCoverage = true
+	if got := footerKeys(m); !strings.Contains(got, "c hide cov") || strings.Contains(got, "c coverage") {
+		t.Errorf("coverage shown: %s", got)
+	}
+}
+
+func TestRunningFooterHasEscBack(t *testing.T) {
+	m := testsPanel(t)
+	m.wb.running = true
+	if row := statusRow(m); !strings.Contains(row, "esc back") {
+		t.Errorf("running status row: %s", row)
+	}
+}
+
+func TestTestsExpandHintFlips(t *testing.T) {
+	m := testsPanel(t)
+	if got := footerKeys(m); !strings.Contains(got, "↵ collapse") || strings.Contains(got, "↵ expand") {
+		t.Errorf("expanded file row: %s", got)
+	}
+	tm, _ := m.Update(key("enter"))
+	m = tm.(Model)
+	if got := footerKeys(m); !strings.Contains(got, "↵ expand") || strings.Contains(got, "↵ collapse") {
+		t.Errorf("collapsed file row: %s", got)
+	}
+}
+
+func TestAPILogsRawHintNeedsDetail(t *testing.T) {
+	m := newTestModel().(Model)
+	m.recorder = apilog.NewRecorder(apiLogHistory)
+	m.recorder.Add(sampleEntry())
+	m.section, m.focus = secAPILogs, shell.FocusPanel
+	m.apiLogTab = apiLogTabReqBody
+	tm, _ := m.Update(tea.WindowSizeMsg{Width: 60, Height: 24})
+	m = tm.(Model)
+	if !m.splitNarrow() || m.detailFull {
+		t.Fatalf("setup: want a narrow window on the list (narrow=%v full=%v)", m.splitNarrow(), m.detailFull)
+	}
+	if got := footerKeys(m); strings.Contains(got, "v raw/pretty") {
+		t.Errorf("no detail pane drawn, footer offers raw/pretty: %s", got)
+	}
+	if row := strings.Join(m.statusKeys(), "|"); strings.Contains(row, "v raw/pretty") {
+		t.Errorf("status keys offer raw/pretty: %s", row)
+	}
+	tm, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 30})
+	m = tm.(Model)
+	if got := footerKeys(m); !strings.Contains(got, "v raw/pretty") {
+		t.Errorf("detail drawn, footer lacks raw/pretty: %s", got)
+	}
+}
+
+func TestAddAssertionFieldOrderMatchesQueries(t *testing.T) {
+	order := func(f interface{ View() string }, labels []string) []string {
+		view := ansi.Strip(f.View())
+		var got []string
+		for len(labels) > 0 {
+			best, bi := -1, -1
+			for i, l := range labels {
+				if p := strings.Index(view, "\n"+l); p >= 0 && (best < 0 || p < best) {
+					best, bi = p, i
+				}
+			}
+			if bi < 0 {
+				break
+			}
+			got = append(got, labels[bi])
+			labels = append(labels[:bi], labels[bi+1:]...)
+		}
+		return got
+	}
+	g := sampleGraph()
+	qf := buildQueryForm("check", 100, true, g)
+	af := buildWriteAssertionForm(100, g)
+	q := order(qf, []string{"Context (JSON)", "Contextual Tuples"})
+	a := order(af, []string{"Context (JSON)", "Contextual Tuples"})
+	if strings.Join(q, ",") != strings.Join(a, ",") {
+		t.Errorf("assertion form order %v, queries %v", a, q)
+	}
+}
+
+func TestToggleHintOnlyOnToggleField(t *testing.T) {
+	m := newTestModel().(Model)
+	m.section, m.focus = secAssertions, shell.FocusPanel
+	tm, _ := m.Update(key("a"))
+	m = tm.(Model)
+	if m.formKind != formWriteAssertion {
+		t.Fatalf("form not open: %v", m.formKind)
+	}
+	if got := m.formHint(); strings.Contains(got, "space toggle") {
+		t.Errorf("User field offers the toggle: %s", got)
+	}
+	for m.form.FocusedLabel() != "Expect" {
+		tm, _ = m.Update(key("tab"))
+		m = tm.(Model)
+	}
+	if got := m.formHint(); !strings.Contains(got, "space toggle") {
+		t.Errorf("Expect field lacks the toggle hint: %s", got)
+	}
+	tm, _ = m.Update(key("tab"))
+	m = tm.(Model)
+	if got := m.formHint(); strings.Contains(got, "space toggle") {
+		t.Errorf("%s field offers the toggle: %s", m.form.FocusedLabel(), got)
+	}
+}
+
+func TestSelectStoreFirstWordingIsUniform(t *testing.T) {
+	const want = "Select a store first (press 2)"
+	for sec := range sectionNames {
+		m := newTestModel().(Model)
+		m.storeID = ""
+		m.tuples, m.changes, m.assertions = nil, nil, nil
+		m.section, m.focus = section(sec), shell.FocusPanel
+		v := ansi.Strip(m.viewString())
+		switch section(sec) {
+		case secProfiles, secStores, secModel, secAPILogs, secTestResults:
+			continue // these do not need a store
+		}
+		if !strings.Contains(v, want) {
+			t.Errorf("%s: no %q in:\n%s", sectionNames[sec], want, v)
+		}
+		if strings.Contains(v, "—") {
+			t.Errorf("%s: em dash wording left over", sectionNames[sec])
+		}
+	}
+}
+
+func TestModelTabSelectNotOfferedInOptimizerViews(t *testing.T) {
+	for _, v := range []optView{optReview, optBench} {
+		m := newTestModel().(Model)
+		m.section, m.focus = secModel, shell.FocusPanel
+		m.opt.view = v
+		if got := footerKeys(m); strings.Contains(got, "tab select") {
+			t.Errorf("optimizer view %v offers tab select: %s", v, got)
+		}
+	}
+}
+
+// The cost view says "pan" in the status cue, like its footer.
+func TestCostViewCueSaysPan(t *testing.T) {
+	tm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+	tm, _ = tm.Update(modelLoadedMsg{modelID: "m", graph: largeGraph()})
+	m := tm.(Model)
+	m.section, m.focus, m.graphView = secModel, shell.FocusPanel, 1
+	_ = m.viewString()
+	if got := m.positionText(); strings.Contains(got, "scroll") {
+		t.Errorf("cost view cue: %q", got)
 	}
 }

@@ -125,7 +125,7 @@ func TestPaletteSaysSearchAndCloseKeys(t *testing.T) {
 	m := helpModel(110, 32, secAPILogs)
 	nm, _ := m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
 	v := ansi.Strip(nm.(Model).viewString())
-	for _, w := range []string{"type to search commands", "↵ run", "esc/ctrl+k close", "(goes to Tuples)"} {
+	for _, w := range []string{"type to search commands", "↵ run", "esc close", "(goes to Tuples)"} {
 		if !strings.Contains(v, w) {
 			t.Errorf("palette lacks %q:\n%s", w, v)
 		}
@@ -198,7 +198,7 @@ func TestPaletteHintsUseFullSectionNames(t *testing.T) {
 func TestPaletteStatusFooterNamesCtrlK(t *testing.T) {
 	m := helpModel(110, 32, secTuples)
 	m.paletteOpen = true
-	if got := strings.Join(m.statusKeys(), "|"); !strings.Contains(got, "esc/ctrl+k close") {
+	if got := strings.Join(m.statusKeys(), "|"); !strings.Contains(got, "esc close") {
 		t.Errorf("footer = %q", got)
 	}
 }

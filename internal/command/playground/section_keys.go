@@ -454,16 +454,16 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 					return mm, cmd
 				}
 				a := m.assertions[it.Index]
-				mm.form.SetValues([]string{a.TupleKey.User, a.TupleKey.Relation, a.TupleKey.Object, strconv.FormatBool(a.Expectation), formatContextualTuples(a.ContextualTuples), formatContextJSON(a.Context)})
+				mm.form.SetValues([]string{a.TupleKey.User, a.TupleKey.Relation, a.TupleKey.Object, strconv.FormatBool(a.Expectation), formatContextJSON(a.Context), formatContextualTuples(a.ContextualTuples)})
 				return mm, cmd
 			}
 			return m, nil
 		case "d":
 			if it, ok := m.assertionsList.Selected(); ok && it.Index < len(m.assertions) {
 				a := m.assertions[it.Index]
-				exp := "expect allow"
+				exp := "expect allowed"
 				if !a.Expectation {
-					exp = "expect deny"
+					exp = "expect denied"
 				}
 				label := a.TupleKey.User + " " + a.TupleKey.Relation + " " + a.TupleKey.Object
 				m.confirm = &confirmAction{

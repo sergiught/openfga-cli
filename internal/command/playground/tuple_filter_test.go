@@ -536,7 +536,7 @@ func TestFilterDialogDoesNotCryRefusalMidFlight(t *testing.T) {
 }
 
 func TestTupleHintFilterAware(t *testing.T) {
-	if got := tupleHint("", true); got != "Select a store first — press 2" {
+	if got := tupleHint("", true); got != "Select a store first (press 2)" {
 		t.Fatalf("no-store hint must win, got %q", got)
 	}
 	if got := tupleHint("store-1", false); !strings.Contains(got, "press a to add") {

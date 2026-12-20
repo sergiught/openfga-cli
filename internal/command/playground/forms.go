@@ -244,7 +244,7 @@ func tupleFilterFromForm(vals []string) tupleFilter {
 }
 
 // buildWriteAssertionForm builds the add/edit-assertion form.
-// Values() = [user, relation, object, expect, contextual_tuples, context_json].
+// Values() = [user, relation, object, expect, context_json, contextual_tuples].
 func buildWriteAssertionForm(w int, g fga.Graph) *field.Form {
 	u, r, o := modelExamples(g)
 	f := field.NewForm(
@@ -252,8 +252,8 @@ func buildWriteAssertionForm(w int, g fga.Graph) *field.Form {
 		field.NewExample("Relation", r),
 		field.NewExample("Object", o).WithValidate(vObject(o)),
 		field.NewToggle("Expect", "Allowed", "Denied", true),
-		field.NewExample("Contextual Tuples", "user:anne member team:eng; user:bob viewer doc:1"),
 		field.NewExample("Context (JSON)", `{"current_time":"2023-01-01T00:00:00Z"}`).WithValidate(vJSON),
+		field.NewExample("Contextual Tuples", "user:anne member team:eng; user:bob viewer doc:1"),
 	)
 	f.SetWidth(w)
 	return f

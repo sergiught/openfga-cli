@@ -187,11 +187,11 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if err != nil {
 				return resume(err.Error())
 			}
-			ctxTuples, err := parseContextualTuples(vals[4])
+			ctxTuples, err := parseContextualTuples(vals[5])
 			if err != nil {
 				return resume(err.Error())
 			}
-			ctxMap, err := parseContextJSON(vals[5])
+			ctxMap, err := parseContextJSON(vals[4])
 			if err != nil {
 				return resume(err.Error())
 			}

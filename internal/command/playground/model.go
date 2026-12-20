@@ -1363,9 +1363,9 @@ func (m *Model) populateChanges() {
 func (m *Model) populateAssertions() {
 	items := make([]uilist.Item, len(m.assertions))
 	for i, a := range m.assertions {
-		exp := "expect allow"
+		exp := "expect allowed"
 		if !a.Expectation {
-			exp = "expect deny"
+			exp = "expect denied"
 		}
 		filter := safeText(a.TupleKey.User) + " " + safeText(a.TupleKey.Relation) + " " + safeText(a.TupleKey.Object)
 		title := filter

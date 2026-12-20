@@ -125,7 +125,7 @@ func TestDialogsKeepTheirKeyRowAtTheSmallestSizes(t *testing.T) {
 							t.Fatal("palette has no items")
 						}
 						first, _, _ := strings.Cut(ansi.Strip(x.paletteList.Model.Items()[0].(uilist.Item).TitleText), "  ")
-						for _, w := range []string{first, "ctrl+k", "type to search"} {
+						for _, w := range []string{first, "esc", "type to search"} {
 							if !strings.Contains(view, w) {
 								t.Errorf("palette lacks %q:\n%s", w, view)
 							}
@@ -214,13 +214,14 @@ func TestPickerKeepsLongHintOutsideTheSmallRegime(t *testing.T) {
 	}
 }
 
-// Outside the small regime the assertion form keeps its full footer.
+// Outside the small regime the assertion form keeps its full footer; the
+// toggle key is named only once the Expect field has focus.
 func TestAssertionFooterIsFullOutsideTheSmallRegime(t *testing.T) {
 	m := sizedModel(t, 100, 30)
 	m.section = secAssertions
 	nm, _ := m.enterForm(formWriteAssertion)
 	got := ansi.Strip(nm.(Model).viewString())
-	if !strings.Contains(got, "space toggle") || !strings.Contains(got, "enter next") {
+	if strings.Contains(got, "space toggle") || !strings.Contains(got, "enter next") {
 		t.Errorf("assertion footer shortened at 100x30:\n%s", got)
 	}
 }
@@ -264,7 +265,7 @@ func TestCompactPaletteHintStaysOneRowWithGlyphsOff(t *testing.T) {
 		return strings.Join(box, "\n")
 	}
 	got := open(icons.ModeOff, 40, 10)
-	if !strings.Contains(got, "up/down · enter run · esc") || strings.Contains(got, "esc/ctrl+k") {
+	if !strings.Contains(got, "up/down · enter run · esc") || strings.Contains(got, "ctrl+k") {
 		t.Errorf("want the short one-row hint:\n%s", got)
 	}
 	for _, r := range strings.Split(got, "\n") {
@@ -273,7 +274,7 @@ func TestCompactPaletteHintStaysOneRowWithGlyphsOff(t *testing.T) {
 		}
 	}
 	for _, sz := range [][2]int{{40, 10}, {48, 15}} {
-		if g := open(icons.ModeNerdFont, sz[0], sz[1]); !strings.Contains(g, "esc/ctrl+k") {
+		if g := open(icons.ModeNerdFont, sz[0], sz[1]); !strings.Contains(g, "↵ run · esc") {
 			t.Errorf("glyph mode %dx%d changed the hint:\n%s", sz[0], sz[1], g)
 		}
 	}

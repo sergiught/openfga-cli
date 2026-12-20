@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -41,7 +42,7 @@ func TestFooterFollowsStateAndOverlay(t *testing.T) {
 			m.confirm = &confirmAction{action: "Delete", subject: "x", require: "x"}
 		}), []string{"↵ confirm", "esc cancel"}, []string{"y yes", "a add"}},
 		{"palette", panel(secTuples, func(m *Model) { m.paletteOpen = true }),
-			[]string{"↑↓ choose", "↵ run", "esc/ctrl+k close"}, []string{"a add", "? help"}},
+			[]string{"↑↓ choose", "↵ run", "esc close"}, []string{"a add", "? help"}},
 		{"optimizer write dialog", panel(secModel, func(m *Model) { m.opt.dialog, m.opt.writeNoGraph = true, "no graph" }),
 			[]string{"↑↓ scroll", "y write", "esc cancel"}, []string{"e edit DSL", "o optimize"}},
 		{"assertions", panel(secAssertions, nil),
@@ -64,7 +65,11 @@ func TestFooterFollowsStateAndOverlay(t *testing.T) {
 			[]string{"↵ edit", "ctrl+s run"}, []string{"i edit"}},
 		{"tuples narrow", panel(secTuples, func(m *Model) { m.width = 80 }),
 			[]string{"v compact"}, nil},
-		{"api logs on a body", panel(secAPILogs, func(m *Model) { m.apiLogTab = apiLogTabRespBody }),
+		{"api logs on a body", panel(secAPILogs, func(m *Model) {
+			m.recorder = apilog.NewRecorder(apiLogHistory)
+			m.recorder.Add(sampleEntry())
+			m.apiLogTab = apiLogTabRespBody
+		}),
 			[]string{"tab section", "v raw/pretty"}, []string{"tab detail"}},
 		{"api logs on headers", panel(secAPILogs, func(m *Model) { m.apiLogTab = 0 }),
 			[]string{"tab section"}, []string{"v raw/pretty"}},

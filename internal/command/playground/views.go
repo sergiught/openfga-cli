@@ -257,7 +257,7 @@ func (m Model) helpBody() string {
 	case secQuery:
 		section = [][2]string{{"i / ↵", "edit query"}, {"ctrl+s", "run the query (while editing too)"}, {"esc", "stop editing (again: back to sections)"}, {"tab / shift+tab", "next / previous mode (also while editing); tab accepts a shown completion first"}, {"[ ]  m", "previous / next mode (not while editing)"}, {"↑ ↓", "move between fields while editing"}, {"→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"}, {"ctrl+w", "why, while editing"}, {"w", "why: show the check resolution"}, {"H", "recent queries"}, {"p", "resolution tree: ACL path only"}, {"↑↓←→ pgup/pgdn", "resolution tree: scroll"}}
 	case secAssertions:
-		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "run in place"}, {"w", "why: show the resolution; esc returns"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"t", "run all"}, {"v", "compact view"}}
+		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "run in place"}, {"w", "why: show the resolution; esc returns"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"r", "reload"}, {"t", "run all"}, {"v", "compact view"}}
 	case secAPILogs:
 		section = [][2]string{
 			{"↑↓ / j k", "select request"},
@@ -436,15 +436,11 @@ func (m Model) dialogContent() (string, string) {
 		if m.paletteCompact() {
 			// No title or spacer rows: the list gets the room.
 			w, _ := m.sh.DialogSize()
-			hint := icons.ASCII("↑↓ · ↵ run · esc/ctrl+k")
-			if ansi.StringWidth(hint) > w {
-				hint = icons.ASCII("↑↓ · ↵ run · esc") // wrapping stays the last resort
-			}
-			hint = ansi.Wrap(hint, w, "")
+			hint := ansi.Wrap(icons.ASCII("↑↓ · ↵ run · esc"), w, "")
 			list := clipRows(m.paletteList.View(), m.sh.DialogBodyRows(false)-1-strings.Count(hint, "\n")-1)
 			return "", prompt + "\n" + list + "\n" + style.Faint.Render(hint)
 		}
-		return "Command palette", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render(icons.ASCII("↑↓ choose · ↵ run · esc/ctrl+k close"))
+		return "Command palette", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render(icons.ASCII("↑↓ choose · ↵ run · esc close"))
 	case m.wb.newPromptOpen:
 		return "New test file", style.Faint.Render("in "+safeText(m.wb.newPromptDir)+"/") +
 			"\n" + style.Value.Render("> "+safeText(m.wb.newPromptInput)) +
@@ -489,9 +485,9 @@ func (m Model) dialogContent() (string, string) {
 		if m.loading && len(m.models) == 0 {
 			inner = m.spinner.View() + " loading models…"
 		}
-		return "Switch model", m.pickerBody(inner, "↑↓ choose · / filter · enter load · q/esc cancel", "↑↓ · / · ↵ load · esc")
+		return "Switch model", m.pickerBody(inner, "↑↓ choose · / filter · enter load · esc cancel", "↑↓ · / · ↵ load · esc")
 	case m.section == secQuery && m.historyPicking:
-		return "Recent queries", m.pickerBody(m.historyList.View(), "↑↓ choose · / filter · enter rerun · q/esc cancel", "↑↓ · / · ↵ rerun · esc")
+		return "Recent queries", m.pickerBody(m.historyList.View(), "↑↓ choose · / filter · enter rerun · esc cancel", "↑↓ · / · ↵ rerun · esc")
 	}
 	return "", ""
 }
@@ -591,7 +587,7 @@ func (m Model) sectionBody() string {
 		if m.editorOpen {
 			body = m.editorBody()
 		} else if m.storeID == "" {
-			body = style.Faint.Render("Select a store first — press 2")
+			body = style.Faint.Render("Select a store first (press 2)")
 		} else if m.loading && len(m.graph.Types) == 0 {
 			body = m.spinner.View() + " loading model…"
 		} else if len(m.graph.Types) == 0 {
@@ -1147,7 +1143,7 @@ func (m Model) queryStripNarrow() bool {
 
 func (m Model) queryBody() string {
 	if m.storeID == "" {
-		return style.Faint.Render("Select a store first — press 2")
+		return style.Faint.Render("Select a store first (press 2)")
 	}
 
 	// Resolution tree takes over the panel when open.
@@ -1360,7 +1356,7 @@ func histNotation(h histEntry) string {
 
 func (m Model) assertionsBody() string {
 	if m.storeID == "" {
-		return style.Faint.Render("select a store first (press 2)")
+		return style.Faint.Render("Select a store first (press 2)")
 	}
 	if m.loading && len(m.assertions) == 0 {
 		return m.spinner.View() + " loading…"
@@ -1405,13 +1401,13 @@ func (m Model) assertionPreview() (string, string) {
 		return "", ""
 	}
 	a := m.assertions[it.Index]
-	exp := "deny"
+	exp := "denied"
 	if a.Expectation {
-		exp = "allow"
+		exp = "allowed"
 	}
 	rows := [][2]string{
 		{"Tuple", a.TupleKey.User + " " + a.TupleKey.Relation + " " + a.TupleKey.Object},
-		{"Expectation", exp},
+		{"Expect", exp},
 	}
 	if it.Index < len(m.assertResults) && m.assertResults[it.Index].ran {
 		r := m.assertResults[it.Index]
@@ -1459,7 +1455,7 @@ func (m Model) statusKeys() []string {
 	case m.opt.dialog:
 		return []string{"↑↓ scroll", "y write", "esc cancel"}
 	case m.paletteOpen:
-		return []string{"↑↓ choose", "↵ run", "esc/ctrl+k close"}
+		return []string{"↑↓ choose", "↵ run", "esc close"}
 	case m.formKind == formCreateStore:
 		// Single-field form: Enter submits (ctrl+s also works); match the dialog hint.
 		return []string{"↵ create", "esc cancel"}
@@ -1468,6 +1464,9 @@ func (m Model) statusKeys() []string {
 		return []string{"ctrl+s apply", "esc cancel"}
 	case m.formKind != formNone:
 		return []string{"ctrl+s save", "esc cancel"}
+	case m.filterTyping():
+		// Every other key types a letter, "?" included.
+		return []string{"↵ apply", "esc cancel"}
 	case m.section == secModel && m.editorOpen:
 		switch m.editor.Mode() {
 		case vimedit.Insert:
@@ -1483,7 +1482,7 @@ func (m Model) statusKeys() []string {
 	case m.section == secTestResults && m.wb.running:
 		// The run isn't independently cancellable; make clear ctrl+c exits the
 		// whole playground rather than just the in-flight suite.
-		return []string{"running…", "ctrl+c quit"}
+		return []string{"running…", "esc back", "ctrl+c quit"}
 	case m.section == secModel && m.modelPicking:
 		return []string{"↑↓ choose", "/ filter", "↵ load", "esc cancel"}
 	case m.section == secQuery && m.historyPicking:
@@ -1558,7 +1557,7 @@ func (m Model) statusKeys() []string {
 		return []string{"↑↓ move", "↵ run", "w why", "a add", "e edit", "d delete", "t run all", m.compactHint(), m.escHint()}
 	case secAPILogs:
 		keys := []string{"↑↓/jk list", "J/K scroll", "tab section", "←→ url"}
-		if m.apiLogTabIsBody() {
+		if m.apiLogTabIsBody() && m.apiLogDetailDrawn() {
 			keys = append(keys, "v raw/pretty")
 		}
 		return append(keys, "x clear", "esc back")
@@ -1572,6 +1571,19 @@ func (m Model) statusKeys() []string {
 // the only kind "v" (raw/pretty) changes; headers render the same either way.
 func (m Model) apiLogTabIsBody() bool {
 	return m.apiLogTab == apiLogTabReqBody || m.apiLogTab == apiLogTabRespBody
+}
+
+// apiLogDetailDrawn is whether the API Logs detail pane is on screen: beside
+// the list, or full-width once tab opened it in a narrow window. "v" only
+// changes what that pane shows.
+func (m Model) apiLogDetailDrawn() bool {
+	return m.hasDetail() && (!m.splitNarrow() || m.detailFull)
+}
+
+// filterTyping is whether the active list's "/" filter is taking the keys.
+func (m Model) filterTyping() bool {
+	lst := m.activeList()
+	return lst != nil && lst.SettingFilter()
 }
 
 // overlayOpen is whether a modal that swallows every key (help, a confirmation,
@@ -1615,14 +1627,39 @@ func (m Model) compactHint() string {
 func (m Model) testResultsFooterKeys() []string {
 	switch {
 	case m.width >= 120:
-		return []string{"↑↓ select", "↵ expand", "a new", "e edit", "d delete", "t run", "T run file", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc back"}
+		return []string{"↑↓ select", "↵ " + m.wbEnterLabel(), "a new", "e edit", "d delete", "t run", "T run file", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc back"}
 	case m.width >= 100:
-		return []string{"↑↓ select", "↵ open", "a new", "e edit", "d del", "t run", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc back"}
+		return []string{"↑↓ select", "↵ " + m.wbEnterLabelShort(), "a new", "e edit", "d del", "t run", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc back"}
 	case m.width >= 80:
 		return []string{"↑↓ select", "a new", "t run", m.wbCoverageFooterHint(), "esc back"}
 	default:
 		return []string{"↑↓ select", "esc back"}
 	}
+}
+
+// wbEnterLabel names what enter does on the selected Tests row: a file row
+// folds or unfolds its tests, a test row shows its explanation.
+func (m Model) wbEnterLabel() string {
+	node, ok := m.wbSelectedNode()
+	switch {
+	case ok && node.kind == wbNodeTest:
+		return "explain"
+	case ok && !m.wb.collapsed[m.wb.files[node.fileIdx].Path]:
+		return "collapse"
+	}
+	return "expand"
+}
+
+// wbEnterLabelShort is wbEnterLabel for the 100-column tier, which has no room
+// for the long words.
+func (m Model) wbEnterLabelShort() string {
+	switch m.wbEnterLabel() {
+	case "collapse":
+		return "fold"
+	case "explain":
+		return "show"
+	}
+	return "open"
 }
 
 // wbCoverageFooterHint labels the "c" toggle on the Tests footer: what
@@ -1739,7 +1776,7 @@ func localClock(t time.Time) string { return t.Local().Format("15:04:05") }
 
 func tupleHint(storeID string, filtered bool) string {
 	if storeID == "" {
-		return "Select a store first — press 2"
+		return "Select a store first (press 2)"
 	}
 	if filtered {
 		// Shorter than it wants to be: at 80 columns the longer phrasing clipped
@@ -1783,7 +1820,7 @@ func findHidesAllHint(rows int) string {
 
 func changeHint(storeID string) string {
 	if storeID == "" {
-		return "Select a store first — press 2"
+		return "Select a store first (press 2)"
 	}
 	return "No changes recorded yet"
 }
@@ -1830,7 +1867,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 		keys = append(keys, "? help")
 	}
 	acts, tail := shell.SplitKeys(keys)
-	if m.modeOwnsKeyboard() || m.formKind != formNone || m.formErr != "" ||
+	if m.modeOwnsKeyboard() || m.filterTyping() || m.formKind != formNone || m.formErr != "" ||
 		(m.section == secTestResults && (m.wb.newPromptOpen || m.wb.running)) {
 		return acts, tail
 	}
@@ -1877,7 +1914,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 		}
 	case secAPILogs:
 		groups = [][2]string{{"tab", "section"}, {"J/K", "scroll"}}
-		if m.apiLogTabIsBody() {
+		if m.apiLogTabIsBody() && m.apiLogDetailDrawn() {
 			groups = append(groups, [2]string{"v", "raw/pretty"})
 		}
 		groups = append(groups, [2]string{"x", "clear"})
@@ -1885,7 +1922,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 			groups = [][2]string{{"↵", "open"}, {"x", "clear"}}
 		}
 	case secTestResults:
-		groups = [][2]string{{"↵", "expand"}, {"t", "run"}, {"T", "run file"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"v", strings.TrimPrefix(m.wbVerboseFooterHint(), "v ")}, {"c", "coverage"}}
+		groups = [][2]string{{"↵", m.wbEnterLabel()}, {"t", "run"}, {"T", "run file"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"v", strings.TrimPrefix(m.wbVerboseFooterHint(), "v ")}, {"c", strings.TrimPrefix(m.wbCoverageFooterHint(), "c ")}}
 	}
 	switch {
 	case m.focus != shell.FocusPanel:
@@ -1940,7 +1977,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 // not offer "? help" (nor "? more") there.
 func (m Model) questionIsTyped() bool {
 	return m.formKind != formNone || m.formErr != "" || m.editorOpen ||
-		m.editing || m.modelPicking || m.historyPicking || m.wb.newPromptOpen
+		m.editing || m.modelPicking || m.historyPicking || m.wb.newPromptOpen || m.filterTyping()
 }
 
 // modeOwnsKeyboard is whether a sub-mode of the section (the DSL editor, the
@@ -2008,6 +2045,9 @@ func (m Model) positionText() string {
 		more := ""
 		if len(m.graph.Types) > 0 && !m.editorOpen && m.opt.view == optNone {
 			more = scrollCue(m.graphVP)
+			if m.graphView == 1 { // the cost view is panned, like its footer says
+				more = strings.Replace(more, " scroll", " pan", 1)
+			}
 		}
 		for i, t := range m.graph.Types {
 			if t.Name == m.graphSel {
@@ -2078,7 +2118,7 @@ func formFooterHint(kind formKind) string {
 		// Nothing is persisted here, so "save" would be misleading.
 		return "tab/↑↓ move · enter next · ctrl+s apply · esc cancel"
 	case formWriteAssertion:
-		return base + " · space toggle"
+		return base
 	case formAddProfile, formEditProfile:
 		return "tab/↑↓ move · enter next · ←→ auth method · ctrl+s save · esc cancel"
 	}
@@ -2089,7 +2129,16 @@ func formFooterHint(kind formKind) string {
 // more than two rows gives way to the keys that matter, so the form keeps a
 // row for its input beside an error. The other keys still work.
 func (m Model) formHint() string {
+	return m.formHintFor(m.form != nil && m.formKind == formWriteAssertion && m.form.FocusedLabel() == "Expect")
+}
+
+// formHintFor is formHint with or without the toggle key, which only the
+// Expect field answers to.
+func (m Model) formHintFor(toggle bool) string {
 	hint := formFooterHint(m.formKind)
+	if toggle {
+		hint += " · space toggle"
+	}
 	if hint == "" || m.sh == nil {
 		return hint
 	}
@@ -2146,7 +2195,8 @@ func (m *Model) fitForm() {
 func (m Model) formRows() (head, form int) {
 	_, h := m.sh.DialogSize()
 	extra := 0
-	if hint := m.formHint(); hint != "" {
+	// Sized for the longest hint, so moving onto the toggle never overflows.
+	if hint := m.formHintFor(m.formKind == formWriteAssertion); hint != "" {
 		extra = m.sh.DialogFooterRows(hint) - 2
 	}
 	avail := h - extra

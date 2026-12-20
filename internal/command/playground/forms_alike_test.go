@@ -123,7 +123,7 @@ func TestFormFooterIsShared(t *testing.T) {
 		formCreateStore:    "enter create · esc cancel",
 		formWriteTuple:     base,
 		formTupleFilter:    "tab/↑↓ move · enter next · ctrl+s apply · esc cancel",
-		formWriteAssertion: base + " · space toggle",
+		formWriteAssertion: base,
 		formAddProfile:     "tab/↑↓ move · enter next · ←→ auth method · ctrl+s save · esc cancel",
 		formEditProfile:    "tab/↑↓ move · enter next · ←→ auth method · ctrl+s save · esc cancel",
 	} {

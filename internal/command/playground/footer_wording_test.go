@@ -137,7 +137,7 @@ func TestPickerFooterMatchesDialogVerbs(t *testing.T) {
 				t.Errorf("%s: status row lacks %q: %q", tc.name, want, row)
 			}
 		}
-		if body := strings.Join(boxText(m), " "); !strings.Contains(body, "↑↓ choose · / filter · enter "+tc.verb+" · q/esc cancel") {
+		if body := strings.Join(boxText(m), " "); !strings.Contains(body, "↑↓ choose · / filter · enter "+tc.verb+" · esc cancel") {
 			t.Errorf("%s: dialog hint: %q", tc.name, body)
 		}
 	}
@@ -150,7 +150,7 @@ func TestPaletteCompactHintNamesCtrlK(t *testing.T) {
 	if !mm.paletteCompact() {
 		t.Fatal("fixture: the palette is not compact")
 	}
-	if got := strings.Join(boxText(mm), " "); !strings.Contains(got, "↑↓ · ↵ run · esc/ctrl+k") {
+	if got := strings.Join(boxText(mm), " "); !strings.Contains(got, "↑↓ · ↵ run · esc") {
 		t.Errorf("compact palette hint: %q", got)
 	}
 }

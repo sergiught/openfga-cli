@@ -341,7 +341,7 @@ func TestAPILogJKScrollDetail(t *testing.T) {
 }
 
 func TestAPILogHelpAndFooterAdvertiseKeys(t *testing.T) {
-	m := Model{section: secAPILogs}
+	m := apiLogModel(sampleEntry())
 	help := ansi.Strip(m.helpBody())
 	for _, want := range []string{"cycle detail section", "scroll section", "clear the log"} {
 		if !strings.Contains(help, want) {
