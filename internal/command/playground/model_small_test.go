@@ -64,3 +64,31 @@ func TestModelLegendCutsBeforeTakingGraphRows(t *testing.T) {
 		t.Errorf("100x30 legend changed:\n got %q\nwant %q", m.graphHeader, want)
 	}
 }
+
+// The cost view's legend wraps between items like the diagram's: no line ends
+// on a glyph, none starts on a bare label, and no item is cut with an ellipsis.
+func TestCostLegendWrapsByItem(t *testing.T) {
+	glyphs := map[string]bool{"●": true, "▢": true, "─": true}
+	labels := map[string]bool{"relation": true, "group": true, "type": true, "operator": true,
+		"direct": true, "rewrite": true, "ttu": true, "logical": true}
+	for _, w := range []int{50, 60, 80} {
+		m := modelAt(t, w, 30)
+		m.graphView = 1
+		m.renderGraph()
+		if m.graphHeader == "" {
+			t.Fatalf("w=%d: no legend", w)
+		}
+		for _, l := range strings.Split(ansi.Strip(m.graphHeader), "\n") {
+			if strings.Contains(l, "…") {
+				t.Fatalf("w=%d: legend cut with an ellipsis: %q", w, l)
+			}
+			f := strings.Fields(l)
+			if len(f) == 0 {
+				continue
+			}
+			if glyphs[f[len(f)-1]] || labels[f[0]] && f[0] != "direct" || f[0] == "group" {
+				t.Fatalf("w=%d: item split across lines: %q", w, l)
+			}
+		}
+	}
+}

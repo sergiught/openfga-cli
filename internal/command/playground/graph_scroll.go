@@ -83,17 +83,9 @@ func (m *Model) pinGraphHeader(out string) string {
 		m.graphBounds[i].Y -= removed
 	}
 	w, _ := m.contentSize()
-	if m.graphView == 1 {
-		// The weighted legend is two fixed lines: cut each to the pane rather
-		// than wrap it onto more lines that take the graph's rows.
-		lines := strings.Split(header, "\n")
-		for i, l := range lines {
-			lines[i] = ansi.Truncate(l, w, "…")
-		}
-		m.graphHeader = strings.Join(lines, "\n")
-	} else {
-		m.graphHeader = fga.WrapLegend(header, w)
-	}
+	// Wrapped by legend item, in both views; fitGraphHeader trims what a short
+	// pane cannot spare.
+	m.graphHeader = fga.WrapLegend(header, w)
 	m.fitGraphHeader(w)
 	m.graphVP.SetHeight(m.graphBodyHeight())
 	return body

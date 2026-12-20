@@ -790,9 +790,9 @@ func TestWeightedGraphStartsOnItsFirstBoxes(t *testing.T) {
 	}
 }
 
-// The weighted legend is two lines; on a narrow pane each line is cut to the
-// pane instead of wrapping onto a third and fourth line that eat the graph.
-func TestWeightedLegendStaysTwoLinesWhenNarrow(t *testing.T) {
+// The weighted legend is two lines; on a narrow pane each wraps by item (never
+// cut with an ellipsis), and the graph keeps its minimum rows.
+func TestWeightedLegendWrapsByItemWhenNarrow(t *testing.T) {
 	m := loadedFocused(stressGraph(t))
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 70, Height: 30})
 	m, _ = m.Update(key("v"))
@@ -801,7 +801,10 @@ func TestWeightedLegendStaysTwoLinesWhenNarrow(t *testing.T) {
 	if mm.graphView != 1 {
 		t.Fatal("v should switch to the weighted graph")
 	}
-	if got := strings.Count(mm.graphHeader, "\n") + 1; got != 2 {
-		t.Errorf("weighted legend = %d lines at 70 columns, want 2:\n%s", got, ansi.Strip(mm.graphHeader))
+	if strings.Contains(mm.graphHeader, "…") {
+		t.Errorf("weighted legend cut with an ellipsis:\n%s", ansi.Strip(mm.graphHeader))
+	}
+	if got := mm.graphBodyHeight(); got < graphMinRows {
+		t.Errorf("the graph is left %d rows", got)
 	}
 }
