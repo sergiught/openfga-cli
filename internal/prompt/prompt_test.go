@@ -81,3 +81,32 @@ func TestNeedsForceEnvelope(t *testing.T) {
 		t.Errorf("Code = %d, want 1", clierr.Code(ErrNeedsForce))
 	}
 }
+
+func TestReadSecret(t *testing.T) {
+	for _, tc := range []struct {
+		name, in, want string
+		err            error
+	}{
+		{"enter CR", "abc\r", "abc", nil},
+		{"enter LF", "abc\n", "abc", nil},
+		{"backspace over multibyte rune", "a\u00e9\x7f\r", "a", nil},
+		{"backspace 0x08", "ab\b\r", "a", nil},
+		{"backspace on empty", "\x7f\x7fa\r", "a", nil},
+		{"ctrl+u clears all", "abc def\x15x\r", "x", nil},
+		{"ctrl+w deletes last word", "abc def\x17x\r", "abc x", nil},
+		{"ctrl+w without space clears", "abc\x17x\r", "x", nil},
+		{"arrow key skipped", "ab\x1b[Acd\r", "abcd", nil},
+		{"SS3 arrow skipped", "ab\x1bOBcd\r", "abcd", nil},
+		{"parameterised sequence skipped", "a\x1b[1;5Cb\r", "ab", nil},
+		{"ctrl+c aborts", "ab\x03", "", ErrAborted},
+		{"ctrl+d on empty aborts", "\x04", "", ErrAborted},
+		{"ctrl+d after input ignored", "ab\x04\r", "ab", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := readSecret(strings.NewReader(tc.in))
+			if got != tc.want || !errors.Is(err, tc.err) {
+				t.Fatalf("readSecret(%q) = %q, %v; want %q, %v", tc.in, got, err, tc.want, tc.err)
+			}
+		})
+	}
+}

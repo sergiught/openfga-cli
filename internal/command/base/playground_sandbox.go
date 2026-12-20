@@ -56,14 +56,13 @@ func (c *Command) runSandbox(ctx context.Context, reset bool) error {
 // errCanceled is the whole message of an interrupted playground.
 var errCanceled = errors.New("canceled")
 
-// playgroundCanceled maps a cancelled ctx to one exit error: 128 plus the
-// signal number and the message "canceled", whatever the TUI returned (the
-// library's "program was killed" text, or nil when it quit cleanly).
+// playgroundCanceled maps a cancelled ctx to one exit error: 130 and the message
+// "canceled", whatever the TUI returned (the library's "program was killed" text, or nil when it quit cleanly).
 func playgroundCanceled(ctx context.Context, err error) error {
 	if ctx.Err() == nil {
 		return err
 	}
-	return clierr.WithCode(clierr.CancelCode(ctx), errCanceled)
+	return clierr.WithCode(clierr.CodeCanceled, errCanceled)
 }
 
 // sandboxSession is the part of sandbox.Session the quit step needs.

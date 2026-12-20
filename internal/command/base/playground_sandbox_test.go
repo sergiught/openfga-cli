@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 
 	"charm.land/log/v2"
@@ -220,21 +219,18 @@ func TestPlaygroundQuit_CancelledContextSkipsPrompt(t *testing.T) {
 }
 
 func TestPlaygroundExitCodeBySignal(t *testing.T) {
-	for _, tc := range []struct {
-		sig  syscall.Signal
-		code int
-	}{{syscall.SIGINT, 130}, {syscall.SIGTERM, 143}, {syscall.SIGHUP, 129}} {
-		ctx, cancel := context.WithCancelCause(context.Background())
-		cancel(clierr.SignalCause{Sig: tc.sig})
-		// Whatever the TUI returned (library text, or nil) collapses to one error.
-		for _, in := range []error{nil, errors.New("program was killed: context canceled")} {
-			err := playgroundCanceled(ctx, in)
-			if got := clierr.Code(err); got != tc.code {
-				t.Errorf("%v: code = %d, want %d", tc.sig, got, tc.code)
-			}
-			if err.Error() != "canceled" || strings.Contains(err.Error(), "program was killed") {
-				t.Errorf("%v: message = %q, want %q", tc.sig, err.Error(), "canceled")
-			}
+	// SIGINT, SIGTERM and SIGHUP all cancel the same context, so they share
+	// one exit path: 130 and the message "canceled".
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	// Whatever the TUI returned (library text, or nil) collapses to one error.
+	for _, in := range []error{nil, errors.New("program was killed: context canceled")} {
+		err := playgroundCanceled(ctx, in)
+		if got := clierr.Code(err); got != 130 {
+			t.Errorf("code = %d, want 130", got)
+		}
+		if err.Error() != "canceled" {
+			t.Errorf("message = %q, want %q", err.Error(), "canceled")
 		}
 	}
 	if err := playgroundCanceled(context.Background(), nil); err != nil {

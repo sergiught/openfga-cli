@@ -45,7 +45,7 @@ func ignoreBrokenPipeSignal() {
 func main() {
 	ignoreBrokenPipeSignal()
 
-	ctx, stop := clierr.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
 	// Config loads before cobra parses flags, so --config is read from argv here
@@ -124,7 +124,7 @@ func main() {
 			code := clierr.Code(err)
 			canceled := ctx.Err() != nil
 			if canceled {
-				code = clierr.CancelCode(ctx)
+				code = clierr.CodeCanceled
 			} else if !root.RanCommand() {
 				code = clierr.CodeUsage
 			}
@@ -136,12 +136,12 @@ func main() {
 		}
 		if ctx.Err() != nil {
 			// A signal (Ctrl-C or SIGTERM) cancelled the request context.
-			// clierr.NotifyContext cancels with a SignalCause rather than
+			// signal.NotifyContext cancels with a signalError cause rather than
 			// context.Canceled, so the wrapped request error would otherwise be
 			// misread as a network failure. The context's own Err() is
 			// context.Canceled regardless of cause.
 			reportCanceled(root.ErrWriter(), err)
-			os.Exit(clierr.CancelCode(ctx))
+			os.Exit(clierr.CodeCanceled)
 		}
 		if clierr.IsSilent(err) {
 			// The command already printed its own human summary (e.g. model

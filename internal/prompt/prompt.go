@@ -5,12 +5,14 @@ package prompt
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/term"
 	"github.com/sergiught/openfga-cli/internal/clierr"
@@ -164,22 +166,54 @@ func AskSecret(cmd *cobra.Command, question string) (string, error) {
 func readSecret(r io.Reader) (string, error) {
 	var buf [1]byte
 	var out []byte
-	for {
+	next := func() (byte, error) {
 		n, err := r.Read(buf[:])
 		if n == 0 {
 			if err == nil {
 				err = io.EOF
 			}
+			return 0, err
+		}
+		return buf[0], nil
+	}
+	for {
+		c, err := next()
+		if err != nil {
 			return "", err
 		}
-		switch c := buf[0]; {
+		switch {
 		case c == '\r' || c == '\n':
 			return string(out), nil
 		case c == 3 || (c == 4 && len(out) == 0):
 			return "", ErrAborted
 		case c == 0x7f || c == '\b':
-			if len(out) > 0 {
-				out = out[:len(out)-1]
+			_, size := utf8.DecodeLastRune(out)
+			out = out[:len(out)-size]
+		case c == 0x15: // ctrl+u
+			out = out[:0]
+		case c == 0x17: // ctrl+w
+			out = bytes.TrimRight(out, " ")
+			if i := bytes.LastIndexByte(out, ' '); i >= 0 {
+				out = out[:i+1]
+			} else {
+				out = out[:0]
+			}
+		case c == 0x1b: // escape sequence: skip it whole
+			b, err := next()
+			if err != nil {
+				return "", err
+			}
+			if b != '[' && b != 'O' {
+				continue
+			}
+			for {
+				b, err = next()
+				if err != nil {
+					return "", err
+				}
+				if b >= 0x40 && b <= 0x7e { // final byte
+					break
+				}
 			}
 		case c >= 0x20:
 			out = append(out, c)
