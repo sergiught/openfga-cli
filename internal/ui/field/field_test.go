@@ -16,6 +16,8 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
+func ctrlS() tea.KeyPressMsg { return tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl} }
+
 func key(s string) tea.KeyPressMsg {
 	switch s {
 	case "enter":
@@ -757,7 +759,7 @@ func TestWindowedFormErrorKeepsInputAndMessage(t *testing.T) {
 		f.Init()
 		f.Update(key("z"))
 		f.Update(key("q"))
-		f.Update(key("ctrl+s"))
+		f.Update(ctrlS())
 		rows := strings.Split(ansi.Strip(f.View()), "\n")
 		if len(rows) != h {
 			t.Fatalf("height %d: %d rows:\n%s", h, len(rows), strings.Join(rows, "\n"))
@@ -782,7 +784,7 @@ func TestWindowedFormErrorWithoutWidthIsNotEmpty(t *testing.T) {
 	f.SetHeight(2)
 	f.Init()
 	f.Update(key("z"))
-	f.Update(key("ctrl+s"))
+	f.Update(ctrlS())
 	rows := strings.Split(ansi.Strip(f.View()), "\n")
 	if len(rows) != 2 || !strings.Contains(rows[0], "z") || !strings.Contains(rows[1], "bad") {
 		t.Fatalf("rows = %q, want the input and the error", rows)
@@ -829,7 +831,7 @@ func TestFormFieldIsOneNoteRowTall(t *testing.T) {
 	if !strings.HasPrefix(rows[2], "  alpha:") {
 		t.Fatalf("matches row = %q, want two spaces then the matches", rows[2])
 	}
-	f.Update(key("ctrl+s")) // the error replaces the matches on the same row
+	f.Update(ctrlS()) // the error replaces the matches on the same row
 	check("error")
 	rows = strings.Split(ansi.Strip(f.View()), "\n")
 	if !strings.HasPrefix(rows[2], "  must be type:id") {
@@ -869,5 +871,106 @@ func TestSecretFieldAcceptsALongTokenAndCapsAt16384(t *testing.T) {
 	g.Update(tea.PasteMsg{Content: strings.Repeat("t", 20000)})
 	if n := len(g.Values()[0]); n != 16384 {
 		t.Fatalf("secret kept %d runes, want 16384", n)
+	}
+}
+
+// The last field of a form that offers completions has no field below it and
+// no validator, and still shows its matches.
+func TestLastFieldShowsItsMatches(t *testing.T) {
+	f := NewForm(New("One", ""), New("Two", ""))
+	f.SetWidth(40)
+	f.Init()
+	f.SetSuggestions(1, []string{"alpha", "alto"})
+	f.FocusIndex(1)
+	f.Update(key("a"))
+	v := ansi.Strip(f.View())
+	if !strings.Contains(v, "alpha") || !strings.Contains(v, "alto") {
+		t.Fatalf("the last field lost its matches:\n%s", v)
+	}
+}
+
+// The matches row is cut to the form's width, however many candidates there are.
+func TestMatchesRowFitsTheForm(t *testing.T) {
+	cands := []string{"alpha-one", "alpha-two", "alpha-three", "alpha-four", "alpha-five", "alpha-six"}
+	for _, w := range []int{20, 24, 30} {
+		f := NewForm(New("One", ""), New("Two", ""))
+		f.SetWidth(w)
+		f.Init()
+		f.SetSuggestions(0, cands)
+		f.Update(key("a"))
+		for _, l := range strings.Split(ansi.Strip(f.View()), "\n") {
+			if got := ansi.StringWidth(l); got > w {
+				t.Fatalf("width %d: row is %d columns wide: %q", w, got, l)
+			}
+		}
+	}
+}
+
+func TestHiddenFieldIsNotDrawn(t *testing.T) {
+	f := NewForm(New("One", ""), New("Secret one", ""), New("Three", ""))
+	f.SetWidth(40)
+	f.Init()
+	f.SetVisible(1, false)
+	v := ansi.Strip(f.View())
+	if strings.Contains(v, "Secret one") || !strings.Contains(v, "One") || !strings.Contains(v, "Three") {
+		t.Fatalf("hidden field drawn, or a visible one missing:\n%s", v)
+	}
+}
+
+// A completed form has no focused field: every label is muted.
+func TestCompletedFormHasNoFocusedField(t *testing.T) {
+	f := NewForm(New("One", "a"))
+	f.SetWidth(40)
+	f.Init()
+	f.Update(key("enter"))
+	if !f.Completed() {
+		t.Fatal("the form did not complete")
+	}
+	focused := lipgloss.NewStyle().Bold(true).Foreground(style.Primary).Render("One")
+	if strings.Contains(f.View(), focused) {
+		t.Fatalf("a completed form still draws a focused label:\n%q", f.View())
+	}
+	f.Resume()
+	if !strings.Contains(f.View(), focused) {
+		t.Fatalf("a resumed form should draw its focus again:\n%q", f.View())
+	}
+}
+
+func TestLongLabelNeverWiderThanForm(t *testing.T) {
+	f := NewForm(New(strings.Repeat("long label ", 8), ""), New("Two", ""))
+	f.SetWidth(24)
+	f.Init()
+	for _, l := range strings.Split(ansi.Strip(f.View()), "\n") {
+		if got := ansi.StringWidth(l); got > 24 {
+			t.Fatalf("row is %d columns wide, form is 24: %q", got, l)
+		}
+	}
+}
+
+// At the last field the window is exactly its height, whatever the heights of
+// the blocks above it.
+func TestWindowAtLastFieldIsExactlyItsHeight(t *testing.T) {
+	ok := func(string) error { return nil }
+	for _, validated := range []bool{false, true} {
+		for h := 2; h <= 10; h++ {
+			mk := func(l string) *Field {
+				f := New(l, "")
+				if validated {
+					f = f.WithValidate(ok)
+				}
+				return f
+			}
+			f := NewForm(mk("One"), mk("Two"), mk("Three"), New("Four", ""))
+			f.SetWidth(30)
+			f.SetHeight(h)
+			f.Init()
+			f.SetSuggestions(0, []string{"alpha"})
+			for i := 0; i < 4; i++ {
+				f.FocusIndex(i)
+				if got := lipgloss.Height(f.View()); got != h {
+					t.Fatalf("validated=%v height %d, field %d: window is %d rows:\n%s", validated, h, i, got, ansi.Strip(f.View()))
+				}
+			}
+		}
 	}
 }

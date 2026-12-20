@@ -486,7 +486,7 @@ type Form struct {
 	width     int    // content width of the labels
 	height    int    // maximum rendered rows; 0 means unconstrained
 	visible   []bool // per-field visibility; nil means every field is visible
-	offers    bool   // some field has offered completions; every field then reserves a candidates row
+	offers    bool   // some field has offered completions; every field then gets a note row
 }
 
 // NewForm builds a form; the first field takes focus on Init.
@@ -882,9 +882,8 @@ func (f *Form) hasVisibleAfter(i int) bool {
 }
 
 // View renders fields stacked: label, input, and a note row for an error or
-// the matches. The focused
-// field's whole row (label + input) is filled with the highlight; the others
-// render plain so only the active field is emphasized.
+// the matches. The focused field's label is bold and primary; the others are
+// muted, so only the active field is emphasized.
 func (f *Form) View() string {
 	blocks := make([][]string, len(f.fields))
 	starts := make([]int, len(f.fields))

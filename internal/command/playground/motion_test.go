@@ -19,8 +19,6 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 )
 
-// enableMotion turns the shared clock on for one test; motion is off by
-// default so every other test sees settled frames.
 // allowMotionEnv clears every environment variable that makes motion.Auto turn
 // motion off, so a test that needs motion on never depends on the developer's
 // or CI's environment.
@@ -32,6 +30,8 @@ func allowMotionEnv(t *testing.T) {
 	t.Setenv("TERM", "xterm-256color")
 }
 
+// enableMotion turns the shared clock on for one test; motion is off by
+// default so every other test sees settled frames.
 func enableMotion(t *testing.T) {
 	t.Helper()
 	prev := motion.Enable(true)

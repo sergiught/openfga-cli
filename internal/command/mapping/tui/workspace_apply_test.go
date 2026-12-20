@@ -1230,7 +1230,8 @@ func failedAtThree(t *testing.T, store *fakeStore, events string) *wsHarness {
 // still on offer.
 func (h *wsHarness) keepsTheResumePoint() {
 	h.t.Helper()
-	body := h.applyBody()
+	// A long path wraps the command with " \" continuations, which a shell drops.
+	body := strings.ReplaceAll(h.applyBody(), `\`, "")
 	for _, want := range []string{"applied events 1-2; event 3 failed: the store refused the write",
 		"r resume from event 3", "--from-event 3"} {
 		if !strings.Contains(body, flat(want)) {

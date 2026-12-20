@@ -311,8 +311,8 @@ func (g Graph) buildBoxes(opts DiagramOptions) []*nodeBox {
 		if len(b.cols) > 1 {
 			b.innerW += 2 * (len(b.cols) - 1)
 		}
-		// Cards fit their widest content; the pannable viewport absorbs the
-		// extra width so nothing is truncated.
+		// Cards fit their widest content; rows longer than cardMaxInner were
+		// already cut with an ellipsis above.
 		b.innerW = max(b.innerW, len(b.title)+2) // room for the inset title and a trailing dash
 		b.w = b.innerW + 4                       // borders + one space of padding each side
 		b.h = 3                                  // top border + one row + bottom border

@@ -76,3 +76,18 @@ func TestNameFileRefusalNamesTheTypedFile(t *testing.T) {
 		t.Fatalf("the refusal lost the typed name:\n%s", v)
 	}
 }
+
+// An empty name stands for the default file, and the refusal says which.
+func TestNameExistsMessageNamesTheFile(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "mapping.yaml"), miniMapping)
+	h := newHarness(t, nil, nil, func(s *Session) component { return newNameFile(s, dir) })
+
+	h.press("ctrl+a", "ctrl+k", "enter")
+	if h.closed {
+		t.Fatal("an existing file was accepted")
+	}
+	if v := plain(h.view(60, 10)); !strings.Contains(v, "already exists: mapping.yaml") {
+		t.Fatalf("the refusal does not name the file:\n%s", v)
+	}
+}

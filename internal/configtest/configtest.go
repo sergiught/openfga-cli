@@ -19,6 +19,7 @@ var connectionEnv = []string{
 	"FGA_API_URL", "FGA_STORE_ID", "FGA_MODEL_ID", "FGA_AUTHORIZATION_MODEL_ID",
 	"FGA_PROFILE", "FGA_API_TOKEN", "FGA_CLIENT_ID", "FGA_CLIENT_SECRET",
 	"FGA_TOKEN_URL", "FGA_API_AUDIENCE", "FGA_SCOPES", "FGA_KEY_FILE",
+	"FGA_API_TOKEN_ISSUER", "FGA_API_SCOPES",
 }
 
 // Isolate points the CLI's config at a fresh file under t.TempDir() for the

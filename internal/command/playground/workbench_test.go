@@ -1504,3 +1504,33 @@ func TestTestsCursorMatchesLists(t *testing.T) {
 		}
 	}
 }
+
+// A selected node taller than the window shows from its first row, not its tail.
+func TestTallSelectedNodeShowsFromItsFirstRow(t *testing.T) {
+	// Node 1 spans lines 2-7; the window holds 3 lines.
+	nodeIdx := []int{0, 0, 1, 1, 1, 1, 1, 1, 2}
+	if got := wbTreeTop(nodeIdx, 2, 3); got != 2 {
+		t.Fatalf("top = %d, want 2 (the node's first row)", got)
+	}
+	// A node that fits is shown whole: lines 2-4 in a 4-line window.
+	nodeIdx = []int{0, 0, 1, 1, 1, 2, 2, 2, 2, 2}
+	if got := wbTreeTop(nodeIdx, 2, 4); got+4 < 5 || got > 2 {
+		t.Fatalf("top = %d, want a window that holds lines 2-4", got)
+	}
+}
+
+// A file name that wraps keeps its status on the last name row when it fits
+// there, rather than on a row of its own.
+func TestStatusSitsOnTheLastNameRow(t *testing.T) {
+	m := testsPanel(t)
+	m.wb.files[0].Path = "/w/tests/" + strings.Repeat("a", 44) + "TAIL.test.yaml"
+	row := m.wbTreeFileRowIdx(nil, m.wb.files[0], false, 40)
+	lines := strings.Split(stripANSIView(row), "\n")
+	if len(lines) < 2 {
+		t.Fatalf("the name did not wrap:\n%s", strings.Join(lines, "\n"))
+	}
+	last := lines[len(lines)-1]
+	if !strings.Contains(last, "not run") || strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(last), "not run")) == "" {
+		t.Fatalf("status is not on the last name row: %q (all rows %q)", last, lines)
+	}
+}

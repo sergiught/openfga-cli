@@ -368,3 +368,39 @@ func TestProfilesPositionFollowsTheFilter(t *testing.T) {
 		t.Fatalf("filtered profile position = %q, want profile 1/1", got)
 	}
 }
+
+// After a successful write the order just written is the order shown, even
+// when the server hands the set back in its own order.
+func TestSuccessfulAssertionSaveAdoptsOrder(t *testing.T) {
+	mk := func(u string) openfga.Assertion {
+		return openfga.Assertion{TupleKey: openfga.CheckRequestTupleKey{User: u, Relation: "viewer", Object: "doc:1"}, Expectation: true}
+	}
+	load := func(m tea.Model, as []openfga.Assertion) tea.Model {
+		mod := m.(Model)
+		m, _ = m.Update(assertionsLoadedMsg{storeID: mod.storeID, modelID: "model-1", gen: mod.assertLoadGen, assertions: as})
+		return m
+	}
+	m := newTestModel()
+	m, _ = m.Update(key("7"))
+	m = load(m, []openfga.Assertion{mk("user:c"), mk("user:a"), mk("user:b")})
+	m, _ = m.Update(key("down")) // cursor on user:a
+	m, _ = m.Update(key("e"))
+	m, _ = m.Update(key("x")) // user:a becomes xuser:a
+	for range 5 {
+		m, _ = m.Update(key("tab"))
+	}
+	m, _ = m.Update(key("enter"))
+	mod := m.(Model)
+	if !mod.assertionsWriting {
+		t.Fatal("the write did not start")
+	}
+	m, _ = m.Update(assertionsWrittenMsg{origin: mod.mutationOrigin(mod.storeID, mod.assertModelID, mod.assertionWriteGen), modelID: "model-1"})
+	m = load(m, []openfga.Assertion{mk("xuser:a"), mk("user:b"), mk("user:c")}) // the server's own order
+	var got []string
+	for _, a := range m.(Model).assertions {
+		got = append(got, a.TupleKey.User)
+	}
+	if want := "user:c xuser:a user:b"; strings.Join(got, " ") != want {
+		t.Fatalf("order = %q, want %q", strings.Join(got, " "), want)
+	}
+}
