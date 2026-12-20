@@ -676,7 +676,7 @@ func (m Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{m.spinner.Tick, loadStoresCmd(m.ctx, m.client, m.storesGen)}
 	// Pushed first so the more specific notices below stay on top of it.
 	if m.firstRun {
-		cmds = append(cmds, func() tea.Msg { return bootNoticeMsg{text: firstRunHint} })
+		cmds = append(cmds, func() tea.Msg { return bootNoticeMsg{text: icons.ASCII(firstRunHint)} })
 	}
 	if m.bootNotice != "" {
 		notice := m.bootNotice

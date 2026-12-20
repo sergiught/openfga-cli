@@ -91,12 +91,13 @@ func Current() Mode { return currentMode }
 // I returns the active glyph set.
 func I() Set { return current }
 
-// asciiKeys spells the arrow and enter marks of key hints in plain ASCII.
+// asciiKeys spells the arrow and enter marks, and the en dash of "1–9", of key
+// hints in plain ASCII.
 // Longer runs come first so "↑↓←→" is not read as four separate keys.
 var asciiKeys = strings.NewReplacer(
 	"↑↓←→", "arrows", "↑ ↓", "up down", "↑↓", "up/down", "←→", "left/right",
 	"↵", "enter", "⏎", "enter", "↑", "up", "↓", "down", "←", "left", "→", "right",
-	"▸", ">", "▾", "v", "▏", "|", "●", "*", "›", ">",
+	"▸", ">", "▾", "v", "▏", "|", "●", "*", "›", ">", "–", "-",
 )
 
 // ASCII rewrites the arrows, enter mark and expand markers in a hint or label

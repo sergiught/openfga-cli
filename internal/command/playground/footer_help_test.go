@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -55,5 +57,25 @@ func TestNoHelpHintWhereQuestionMarkIsTyped(t *testing.T) {
 				t.Error("? opened the help")
 			}
 		})
+	}
+}
+
+// With glyphs off the "1–9" hint is spelled "1-9" everywhere it appears.
+func TestGlyphsOffFoldsTheDigitRangeDash(t *testing.T) {
+	prev := icons.Current()
+	t.Cleanup(func() { icons.Apply(prev) })
+	icons.Apply(icons.ModeOff)
+	m := newTestModel().(Model)
+	m.helpOpen = true
+	if got := ansi.Strip(m.viewString()); strings.Contains(got, "–") || !strings.Contains(got, "1-9") {
+		t.Errorf("help body with glyphs off:\n%s", got)
+	}
+	m.helpOpen = false
+	m.focus = shell.FocusSidebar
+	if row := statusRow(m); strings.Contains(row, "–") {
+		t.Errorf("status row with glyphs off keeps an en dash: %s", row)
+	}
+	if got := icons.ASCII(firstRunHint); strings.Contains(got, "–") {
+		t.Errorf("first-run hint with glyphs off keeps an en dash: %s", got)
 	}
 }
