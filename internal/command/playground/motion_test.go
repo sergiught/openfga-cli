@@ -312,6 +312,25 @@ func TestInputResumesAmbient(t *testing.T) {
 	}
 }
 
+func TestAmbientResumesAfterDialogClosesFromPause(t *testing.T) {
+	m, now, cmd := idleModel(t)
+	*now = now.Add(ambientIdle + time.Second)
+	cur, _ := tea.Model(m).Update(frameMsgs(cmd)[0])
+	if !cur.(Model).ambientPaused {
+		t.Fatal("expected a paused clock")
+	}
+	mod := cur.(Model)
+	mod.setFormErr("boom")
+	cur, _ = tea.Model(mod).Update(key("esc"))
+	mod = cur.(Model)
+	if mod.dialogOpen() {
+		t.Fatal("dialog should be closed")
+	}
+	if mod.ambientPaused || !mod.clock.Looping("breathe") {
+		t.Fatalf("breathe must resume: paused=%v looping=%v", mod.ambientPaused, mod.clock.Looping("breathe"))
+	}
+}
+
 // An ambient (drift) frame must not rewrite the graph viewport: the offset can
 // be clamped by a resize without the spring knowing.
 func TestAmbientFrameKeepsClampedGraphOffset(t *testing.T) {

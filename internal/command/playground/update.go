@@ -89,10 +89,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // returned command must reach the runtime.
 func (m *Model) noteInput() tea.Cmd {
 	m.lastInput = m.clock.Now()
-	if !m.ambientPaused || m.dialogOpen() {
+	if !m.ambientPaused {
 		return nil
 	}
+	// Clear the pause even under a dialog: syncAmbient starts the loop when the
+	// dialog closes, but only while the pause flag is down.
 	m.ambientPaused = false
+	if m.dialogOpen() {
+		return nil
+	}
 	return m.clock.StartLoop("breathe", breathePeriod)
 }
 

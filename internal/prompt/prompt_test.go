@@ -82,6 +82,13 @@ func TestNeedsForceEnvelope(t *testing.T) {
 	}
 }
 
+func TestReadSecretCtrlCExits130(t *testing.T) {
+	_, err := readSecret(strings.NewReader("ab\x03"))
+	if clierr.Code(err) != clierr.CodeCanceled || err.Error() != "canceled" {
+		t.Fatalf("err = %v code %d, want canceled/%d", err, clierr.Code(err), clierr.CodeCanceled)
+	}
+}
+
 func TestReadSecret(t *testing.T) {
 	for _, tc := range []struct {
 		name, in, want string
@@ -98,7 +105,8 @@ func TestReadSecret(t *testing.T) {
 		{"arrow key skipped", "ab\x1b[Acd\r", "abcd", nil},
 		{"SS3 arrow skipped", "ab\x1bOBcd\r", "abcd", nil},
 		{"parameterised sequence skipped", "a\x1b[1;5Cb\r", "ab", nil},
-		{"ctrl+c aborts", "ab\x03", "", ErrAborted},
+		{"ctrl+c cancels", "ab\x03", "", errInterrupted},
+		{"lone esc keeps next byte", "a\x1bxb\r", "axb", nil},
 		{"ctrl+d on empty aborts", "\x04", "", ErrAborted},
 		{"ctrl+d after input ignored", "ab\x04\r", "ab", nil},
 	} {

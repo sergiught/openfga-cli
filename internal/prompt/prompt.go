@@ -22,6 +22,10 @@ import (
 // ErrAborted is returned when the user declines a confirmation.
 var ErrAborted = errors.New("aborted")
 
+// errInterrupted is ctrl+c typed at a raw-mode prompt. Raw mode clears ISIG, so
+// no SIGINT arrives; it carries the same exit code as a signal cancel.
+var errInterrupted = clierr.WithCode(clierr.CodeCanceled, errors.New("canceled"))
+
 // ErrNeedsForce is returned when a confirmation cannot be asked (no TTY) and
 // --force was not given.
 var ErrNeedsForce = clierr.WithKind(clierr.KindConfirmationRequired,
@@ -155,6 +159,9 @@ func AskSecret(cmd *cobra.Command, question string) (string, error) {
 	s, err := readCtx(ctxOf(cmd), func() (string, error) { return readSecret(f) })
 	_ = term.Restore(f.Fd(), state)
 	_, _ = fmt.Fprintln(cmd.ErrOrStderr())
+	if errors.Is(err, errInterrupted) {
+		return "", errInterrupted
+	}
 	if err != nil {
 		return "", ErrAborted
 	}
@@ -184,7 +191,9 @@ func readSecret(r io.Reader) (string, error) {
 		switch {
 		case c == '\r' || c == '\n':
 			return string(out), nil
-		case c == 3 || (c == 4 && len(out) == 0):
+		case c == 3:
+			return "", errInterrupted
+		case c == 4 && len(out) == 0:
 			return "", ErrAborted
 		case c == 0x7f || c == '\b':
 			_, size := utf8.DecodeLastRune(out)
@@ -204,6 +213,9 @@ func readSecret(r io.Reader) (string, error) {
 				return "", err
 			}
 			if b != '[' && b != 'O' {
+				if b >= 0x20 {
+					out = append(out, b)
+				}
 				continue
 			}
 			for {
