@@ -224,3 +224,24 @@ func TestAssertionFooterIsFullOutsideTheSmallRegime(t *testing.T) {
 		t.Errorf("assertion footer shortened at 100x30:\n%s", got)
 	}
 }
+
+// The short footer keeps the form's own ctrl+s verb.
+func TestShortFormFooterKeepsItsVerb(t *testing.T) {
+	for _, c := range []struct {
+		kind formKind
+		sec  section
+		want string
+		not  string
+	}{
+		{formTupleFilter, secTuples, "ctrl+s apply", "ctrl+s save"},
+		{formWriteAssertion, secAssertions, "ctrl+s save", "ctrl+s apply"},
+	} {
+		m := sizedModel(t, 40, 10)
+		m.section = c.sec
+		nm, _ := m.enterForm(c.kind)
+		got := ansi.Strip(nm.(Model).viewString())
+		if !strings.Contains(got, c.want) || strings.Contains(got, c.not) {
+			t.Errorf("kind %v: want %q and not %q:\n%s", c.kind, c.want, c.not, got)
+		}
+	}
+}

@@ -1971,7 +1971,11 @@ func (m Model) formHint() string {
 		return hint
 	}
 	if _, h := m.sh.DialogSize(); h <= 3 && m.sh.DialogFooterRows(hint) > 2 {
-		return "ctrl+s save · esc cancel"
+		verb := "save"
+		if strings.Contains(hint, "ctrl+s apply") {
+			verb = "apply" // the filter persists nothing
+		}
+		return "ctrl+s " + verb + " · esc cancel"
 	}
 	return hint
 }
