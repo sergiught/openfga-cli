@@ -7,7 +7,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -40,17 +39,6 @@ func TestFooterClickFromSidebarReloadsStores(t *testing.T) {
 	got, cmd := clickFooter(t, m, "r reload")
 	if cmd == nil || got.focus != shell.FocusPanel {
 		t.Errorf("click did not reload: cmd=%v focus=%v", cmd != nil, got.focus)
-	}
-}
-
-func TestFooterClickFromSidebarTabSwitchesLogTab(t *testing.T) {
-	m := sidebarModel(secAPILogs)
-	m.recorder = apilog.NewRecorder(apiLogHistory)
-	m.recorder.Add(sampleEntry())
-	m.refreshAPILogVP()
-	got, _ := clickFooter(t, m, "tab section")
-	if got.section != secAPILogs || got.apiLogTab != 0 {
-		t.Errorf("section=%v tab=%d, want API Logs tab 0 (opens on Resp Body, tab wraps)", got.section, got.apiLogTab)
 	}
 }
 

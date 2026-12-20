@@ -1841,13 +1841,19 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	case secStores:
 		groups = [][2]string{{"↵", "open"}, {"a", "add"}, {"d", "delete"}, {"/", "filter"}, {"r", "reload"}}
 	case secModel:
-		enter := "expand"
-		if m.focus == shell.FocusSidebar {
-			enter = "open" // from the tabs enter descends into the panel
-		}
-		groups = [][2]string{{"↵", enter}, {"a", "edges"}, {"v", "cost view"}, {"e", "edit DSL"}, {"o", "optimize"}, {"m", "switch model"}, {"r", "reload"}}
-		if m.graphView == 1 && m.focus == shell.FocusPanel {
-			groups = [][2]string{{"v", "diagram"}, {"↑↓←→", "pan"}}
+		tail := [][2]string{{"e", "edit DSL"}, {"o", "optimize"}, {"m", "switch model"}, {"B", "benchmark"}, {"r", "reload"}}
+		switch {
+		case m.graphView == 1 && m.focus == shell.FocusPanel:
+			groups = append([][2]string{{"v", "diagram"}, {"↑↓←→", "pan"}}, tail...)
+		case m.graphView == 1:
+			groups = append([][2]string{{"v", "diagram"}}, tail...)
+		case m.focus == shell.FocusSidebar:
+			groups = append([][2]string{{"↵", "open"}, {"v", "cost view"}}, tail...) // from the tabs enter descends into the panel
+		case m.graphSel == "":
+			// Nothing is selected, so enter and "a" have no card to act on.
+			groups = append([][2]string{{"tab", "select"}, {"v", "cost view"}}, tail...)
+		default:
+			groups = append([][2]string{{"↵", "expand"}, {"a", "edges"}, {"v", "cost view"}}, tail...)
 		}
 	case secTuples:
 		groups = [][2]string{{"a", "add"}, {"d", "delete"}, {"/", "filter"}, {"f", "server filter"}, {"v", "compact"}, {"r", "reload"}}
@@ -1857,6 +1863,12 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 		groups = [][2]string{{"↵", "edit"}, {"ctrl+s", "run"}, {"tab", "mode"}, {"H", "recent"}}
 		if m.queryWhyReady() {
 			groups = [][2]string{{"↵", "edit"}, {"ctrl+s", "run"}, {"tab", "mode"}, {"w", "why"}, {"H", "recent"}}
+		}
+		if m.focus == shell.FocusSidebar { // tab and ctrl+s act in the panel only
+			groups = [][2]string{{"↵", "edit"}, {"H", "recent"}}
+			if m.queryWhyReady() {
+				groups = [][2]string{{"↵", "edit"}, {"w", "why"}, {"H", "recent"}}
+			}
 		}
 	case secAssertions:
 		groups = [][2]string{{"↵", "run"}, {"w", "why"}, {"t", "run all"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"/", "filter"}, {"r", "reload"}, {"v", strings.TrimPrefix(m.compactHint(), "v ")}}
@@ -1869,6 +1881,9 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 			groups = append(groups, [2]string{"v", "raw/pretty"})
 		}
 		groups = append(groups, [2]string{"x", "clear"})
+		if m.focus == shell.FocusSidebar { // tab and J/K act in the panel only
+			groups = [][2]string{{"↵", "open"}, {"x", "clear"}}
+		}
 	case secTestResults:
 		groups = [][2]string{{"↵", "expand"}, {"t", "run"}, {"T", "run file"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"v", strings.TrimPrefix(m.wbVerboseFooterHint(), "v ")}, {"c", "coverage"}}
 	}
@@ -1886,6 +1901,23 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 		groups = append([][2]string{{"tab", "detail"}}, groups[2:]...) // J/K scroll has nothing to scroll yet
 	case m.narrowList():
 		groups = append([][2]string{{"tab", "detail"}}, groups...)
+	}
+	if m.focus == shell.FocusSidebar {
+		// Enter from the tabs descends into the panel; it does not run the
+		// panel's own action, so every section says "open" (Tuple Queries
+		// starts editing).
+		hasEnter := false
+		for i, g := range groups {
+			if g[0] == "↵" {
+				hasEnter = true
+				if m.section != secQuery {
+					groups[i][1] = "open"
+				}
+			}
+		}
+		if !hasEnter {
+			groups = append([][2]string{{"↵", "open"}}, groups...)
+		}
 	}
 	acts = make([]shell.Action, 0, len(groups))
 	for _, g := range groups {

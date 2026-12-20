@@ -1218,7 +1218,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				cmds := m.paletteCommands()
 				m.restorePaletteTheme()
 				for _, c := range cmds {
-					if c.title == it.ID {
+					if c.rowID() == it.ID {
 						return c.run(m)
 					}
 				}

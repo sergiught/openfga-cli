@@ -1443,7 +1443,7 @@ func (m *Model) populatePalette() {
 		if gap := w - lipgloss.Width(title) - lipgloss.Width(c.keyHint); gap >= 2 {
 			title += strings.Repeat(" ", gap) + style.Faint.Render(c.keyHint)
 		}
-		items = append(items, uilist.Item{TitleText: title, Filter: c.title, ID: c.title, Index: i})
+		items = append(items, uilist.Item{TitleText: title, Filter: c.title, ID: c.rowID(), Index: i})
 	}
 	m.paletteList.SetItems(items)
 }

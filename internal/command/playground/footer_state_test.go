@@ -57,7 +57,7 @@ func TestFooterFollowsStateAndOverlay(t *testing.T) {
 			m.focus = shell.FocusSidebar
 			return m
 		}(), []string{"↵ open"}, []string{"↵ expand"}},
-		{"model panel", panel(secModel, nil), []string{"↵ expand"}, nil},
+		{"model panel", panel(secModel, nil), []string{"tab select"}, []string{"↵ expand", "a edges"}},
 		{"model cost view", panel(secModel, func(m *Model) { m.graphView = 1 }),
 			[]string{"v diagram", "↑↓←→ pan", "esc back", "? help"}, []string{"↵ expand", "a edges", "v cost view"}},
 		{"query normal mode", panel(secQuery, nil),

@@ -506,6 +506,7 @@ func TestTopBarElidesModelID(t *testing.T) {
 func TestModelFooterLabels(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("3"))
+	m, _ = m.Update(key("tab")) // edges act on a selected card
 	foot := footerText(m.(Model))
 	for _, want := range []string{"a edges", "v cost view"} {
 		if !strings.Contains(foot, want) {
