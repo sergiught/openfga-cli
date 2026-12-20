@@ -43,6 +43,7 @@ type Field struct {
 	options  []string // kindSelect choices
 	sel      int      // kindSelect index
 	validate func(string) error
+	atSubmit func(string) error // checked on submit only, never on blur
 	err      string
 	suggest  []string // kindText candidates; nil means suggestions are off
 	seed     string   // what the last SetValues or Reset gave it
@@ -144,6 +145,14 @@ func NewSelect(label string, options []string, initial int) *Field {
 // WithValidate attaches a validation function, run on submit.
 func (f *Field) WithValidate(fn func(string) error) *Field {
 	f.validate = fn
+	return f
+}
+
+// WithSubmitCheck attaches a check that runs on submit only, never when
+// leaving the field: for rules an empty value breaks, so that navigating past
+// an empty field never nags.
+func (f *Field) WithSubmitCheck(fn func(string) error) *Field {
+	f.atSubmit = fn
 	return f
 }
 
@@ -782,13 +791,18 @@ func (f *Form) submit() {
 		if !f.Visible(i) {
 			continue
 		}
+		var err error
 		if fl.validate != nil {
-			if err := fl.validate(fl.value()); err != nil {
-				fl.err = err.Error()
-				ok = false
-				if firstInvalid < 0 {
-					firstInvalid = i
-				}
+			err = fl.validate(fl.value())
+		}
+		if err == nil && fl.atSubmit != nil {
+			err = fl.atSubmit(fl.value())
+		}
+		if err != nil {
+			fl.err = err.Error()
+			ok = false
+			if firstInvalid < 0 {
+				firstInvalid = i
 			}
 		}
 	}
@@ -927,7 +941,7 @@ func (f *Form) View() string {
 		// The note row under the input holds the field's error, else the focused
 		// field's matches, else nothing. It is there whenever a message could
 		// appear (and between fields), so labels never move as one comes or goes.
-		if f.hasVisibleAfter(i) || fl.validate != nil || fl.err != "" || f.offers {
+		if f.hasVisibleAfter(i) || fl.validate != nil || fl.atSubmit != nil || fl.err != "" || f.offers {
 			note := f.errRow(fl.err)
 			if fl.err == "" && focused && f.offers {
 				if m := fl.matchesLine(f.width - 2); m != "" {

@@ -317,7 +317,7 @@ type eventFile struct {
 }
 
 func newEventFile(s *Session) *eventFile {
-	return &eventFile{s: s, form: field.NewForm(field.New("Event file", "event.json").WithValidate(func(v string) error {
+	return &eventFile{s: s, form: field.NewForm(field.New("Event file", "event.json").WithSubmitCheck(func(v string) error {
 		if strings.TrimSpace(v) == "" {
 			return errors.New("type the path of an event file")
 		}

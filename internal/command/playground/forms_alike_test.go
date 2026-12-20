@@ -502,3 +502,29 @@ func TestFilterTuplesSentenceHasAGap(t *testing.T) {
 	}
 	t.Fatalf("no User label:\n%s", strings.Join(lines, "\n"))
 }
+
+func TestTabbingPastAnEmptyRequiredFieldDoesNotNag(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		kind formKind
+		vals []string
+	}{
+		{"store name", formCreateStore, []string{""}},
+		{"profile name", formAddProfile, []string{"", "", "", "", "none"}},
+		{"filter object", formTupleFilter, []string{"user:anne", "", ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := formModel(t, tc.kind)
+			m.form.SetValues(tc.vals)
+			last := len(tc.vals) - 1
+			if tc.kind == formTupleFilter {
+				m.form.FocusIndex(last)
+			}
+			// One tab leaves the field; coming back to it would clear its error.
+			tm, _ := m.Update(tabKey())
+			if v := ansi.Strip(tm.(Model).form.View()); strings.Contains(v, "required") || strings.Contains(v, "needs an object") {
+				t.Fatalf("an empty field was flagged on blur:\n%s", v)
+			}
+		})
+	}
+}

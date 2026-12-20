@@ -188,7 +188,7 @@ func (m *Model) refreshQuerySuggestions() {
 
 // buildCreateStoreForm builds the create-store form. Read with Values()[0].
 func buildCreateStoreForm(w int) *field.Form {
-	f := field.NewForm(field.NewExample("Store name", "my-store").WithValidate(vStoreName))
+	f := field.NewForm(field.NewExample("Store name", "my-store").WithValidate(vStoreName).WithSubmitCheck(vRequired("store name required")))
 	f.SetWidth(w)
 	return f
 }
@@ -233,7 +233,7 @@ func buildTupleFilterForm(w int, cur tupleFilter, g fga.Graph) *field.Form {
 		// the two surfaces accept the same values; only the wording differs.
 		field.NewExample("User", u).WithValidate(vReadUser(u)),
 		field.NewExample("Relation", r).WithValidate(vReadRelation(r)),
-		field.NewExample("Object", o).WithValidate(vFilterObject(o, other(0), other(1))),
+		field.NewExample("Object", o).WithValidate(vReadObject(o)).WithSubmitCheck(vFilterObject(o, other(0), other(1))),
 	)
 	f.SetWidth(w)
 	f.SetValues([]string{cur.User, cur.Relation, cur.Object})
@@ -289,7 +289,7 @@ func authMethodIndex(m string) int {
 func buildProfileForm(add bool, method string, w int) *field.Form {
 	var fields []*field.Field
 	if add {
-		fields = append(fields, field.NewExample("Profile name", "staging").WithValidate(vProfileName))
+		fields = append(fields, field.NewExample("Profile name", "staging").WithSubmitCheck(vRequired("profile name required")))
 	}
 	fields = append(fields,
 		field.New("API URL", config.DefaultAPIURL).WithValidate(vURL),
