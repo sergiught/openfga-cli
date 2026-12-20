@@ -368,9 +368,9 @@ func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 	if o.writeErr != "" {
 		wrap(style.Failure.Render("write failed: " + o.writeErr))
 	}
-	foot = style.Faint.Render("esc cancel")
+	foot = style.Faint.Render(icons.ASCII("↑↓ pgup/pgdn scroll · esc cancel"))
 	if o.canWrite() {
-		foot = style.Faint.Render("y write · esc cancel")
+		foot = style.Faint.Render(icons.ASCII("↑↓ pgup/pgdn scroll · y write · esc cancel"))
 	}
 	if m.modelApplying {
 		head = append(head, m.spinner.View()+" writing optimized model…")

@@ -194,9 +194,12 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 		}
 		if m.opt.view != optNone {
 			// The bench and review views cover the graph: the keys that would
-			// reload, edit, switch or pan it must not act on what is hidden.
+			// reload, edit, switch, scroll or pan it must not act on what is
+			// hidden. (space is review's accept key, handled above; in bench
+			// it reaches here.)
 			switch key {
-			case "e", "m", "r", "left", "right", "h", "l":
+			case "e", "m", "r", "left", "right", "h", "l", "b", "f", "space",
+				"shift+left", "shift+right", "shift+up", "shift+down":
 				return m, nil
 			}
 		}

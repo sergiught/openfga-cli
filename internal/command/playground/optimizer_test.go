@@ -1230,3 +1230,44 @@ func TestOptimizer_WriteDialogFoldsTotalsNotData(t *testing.T) {
 		}
 	}
 }
+
+// The bench and review views cover the graph, so the keys that scroll or pan
+// it must not move what is hidden.
+func TestBenchAndReviewSwallowHiddenGraphKeys(t *testing.T) {
+	keys := []string{"b", "f", "space", "shift+left", "shift+right", "shift+up", "shift+down"}
+	open := map[string]func() tea.Model{
+		"bench":  func() tea.Model { m, _ := shiftB(t, optModel(t, referenceDSL(t)), true); return m },
+		"review": func() tea.Model { return review(t, referenceDSL(t)) },
+	}
+	for name, mk := range open {
+		for _, k := range keys {
+			if name == "review" && k == "space" {
+				continue // space keeps its accept meaning in review
+			}
+			mm := mk().(Model)
+			mm.graphVP.SetContent(strings.Repeat(strings.Repeat("x", 400)+"\n", 200))
+			mm.graphVP.SetXOffset(10)
+			mm.graphVP.SetYOffset(10)
+			mm.graphTarget = 10
+			nm, _ := mm.Update(key(k))
+			got := nm.(Model)
+			if got.graphVP.XOffset() != 10 || got.graphVP.YOffset() != 10 || got.graphTarget != 10 {
+				t.Errorf("%s view: %q moved the hidden graph: x=%d y=%d target=%v", name, k, got.graphVP.XOffset(), got.graphVP.YOffset(), got.graphTarget)
+			}
+		}
+	}
+}
+
+func TestReviewFooterListsMove(t *testing.T) {
+	m := review(t, referenceDSL(t)).(Model)
+	if keys := strings.Join(m.statusKeys(), " · "); !strings.Contains(keys, "↑↓ move") {
+		t.Errorf("review footer = %q", keys)
+	}
+}
+
+func TestWriteDialogHintListsPaging(t *testing.T) {
+	m, _ := writeDialog(t, referenceDSL(t), true)
+	if out := view(m); !strings.Contains(out, "↑↓ pgup/pgdn scroll · y write · esc cancel") {
+		t.Errorf("write dialog hint:\n%s", out)
+	}
+}

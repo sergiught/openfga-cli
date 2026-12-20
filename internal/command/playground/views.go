@@ -213,7 +213,7 @@ func (m Model) helpBody() string {
 	}
 	var optGroup string
 	if m.section == secModel {
-		optGroup = "\n\n" + style.Faint.Render("MODEL · OPTIMIZE") + "\n" + render([][2]string{{"↑↓ j/k", "move"}, {"pgup/pgdn g/G home/end", "page / jump"}, {"space", "accept a rewrite"}, {"a", "accept / clear all"}, {"w", "write new model"}, {"B", "benchmark selection"}, {"o", "review optimizations"}, {"v", "switch graph view (closes the optimizer)"}, {"esc", "back to graph"}}) +
+		optGroup = "\n\n" + style.Faint.Render("MODEL · OPTIMIZE") + "\n" + render([][2]string{{"↑↓ j/k", "move"}, {"pgup/pgdn g/G home/end", "page / jump"}, {"space", "review: accept a rewrite"}, {"a", "review: accept / clear all"}, {"w", "review: write new model"}, {"B", "review: benchmark selection; bench: re-run"}, {"o", "review optimizations"}, {"v", "switch graph view (closes the optimizer)"}, {"esc", "back to graph"}}) +
 			"\n\n" + style.Faint.Render("MODEL · EDIT DSL (vim keys)") + "\n" + render([][2]string{
 			{"ctrl+s / :w", "apply the model"},
 			{"esc", "insert " + icons.Arrow() + " normal mode; in normal mode, close"},
@@ -1275,6 +1275,13 @@ func (m Model) statusKeys() []string {
 	}
 	// Panel focus: section-specific keys, esc back to the tabs.
 	if m.detailShown() {
+		// The row actions still act on the hidden list row.
+		switch m.section {
+		case secProfiles:
+			return []string{"↑↓ move", "↵ switch", "a add", "e edit", "d delete", "esc list"}
+		case secStores:
+			return []string{"↑↓ move", "↵ open", "a add", "d delete", "esc list"}
+		}
 		return []string{"↑↓ move", "esc list"}
 	}
 	switch m.section {
@@ -1284,7 +1291,7 @@ func (m Model) statusKeys() []string {
 		return []string{"↑↓ move", "/ filter", "↵ open", "a add", "d delete", "r reload", m.escHint()}
 	case secModel:
 		if m.opt.view == optReview {
-			return []string{"space accept", "a all", "w write new model", "B benchmark selection", "esc back to graph"}
+			return []string{"↑↓ move", "space accept", "a all", "w write new model", "B benchmark selection", "esc back to graph"}
 		}
 		if m.opt.view == optBench {
 			return []string{"o optimize", "B re-run", "↑↓ move", "esc back to graph"}
@@ -1608,7 +1615,13 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	}
 	switch {
 	case m.focus != shell.FocusPanel:
-	case m.detailShown() && m.section != secAPILogs:
+	case m.detailShown() && m.section == secProfiles:
+		groups = [][2]string{{"↑↓", "move"}, {"↵", "switch"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}}
+	case m.detailShown() && m.section == secStores:
+		groups = [][2]string{{"↑↓", "move"}, {"↵", "open"}, {"a", "add"}, {"d", "delete"}}
+	case m.detailShown() && m.section == secAPILogs:
+		groups = append([][2]string{{"↑↓", "entry"}}, groups...)
+	case m.detailShown():
 		groups = [][2]string{{"↑↓", "move"}}
 	case m.narrowList() && m.section == secAPILogs:
 		groups = append([][2]string{{"tab", "detail"}}, groups[2:]...) // J/K scroll has nothing to scroll yet

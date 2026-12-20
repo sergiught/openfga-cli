@@ -2,6 +2,7 @@ package playground
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -320,6 +321,53 @@ func TestAPILogRowNeverDoublesTheEllipsis(t *testing.T) {
 			if row := ansi.Strip(apiLogRow(longPathEntry(path), w, scroll)); strings.Contains(row, "……") {
 				t.Errorf("width %d scroll %d: double ellipsis in %q", w, scroll, row)
 			}
+		}
+	}
+}
+
+// In the narrow full-width detail the row actions still act on the hidden list
+// row, so the footer names them; API Logs adds the entry-moving keys.
+func TestNarrowDetailFooterListsRowActions(t *testing.T) {
+	join := func(m Model) string {
+		acts, _ := m.footerActions()
+		var out []string
+		for _, a := range acts {
+			out = append(out, a.Key+" "+a.Label)
+		}
+		return strings.Join(out, " | ") + " || " + strings.Join(m.statusKeys(), " | ")
+	}
+	configtest.Isolate(t)
+	for sec, want := range map[section][]string{
+		secProfiles: {"↑↓ move", "↵ switch", "a add", "e edit", "d delete", "esc list"},
+		secStores:   {"↑↓ move", "↵ open", "a add", "d delete", "esc list"},
+	} {
+		tm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: 70, Height: 30})
+		m := tm.(Model)
+		m.section, m.focus, m.detailFull = sec, shell.FocusPanel, true
+		if !m.detailShown() {
+			t.Fatalf("section %v: fixture does not show the detail", sec)
+		}
+		got := join(m)
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				t.Errorf("section %v footer lacks %q: %s", sec, w, got)
+			}
+		}
+	}
+	m := apiLogModel(sampleEntry(), sampleEntry())
+	m.focus, m.detailFull = shell.FocusPanel, true
+	m.sh.SetSize(70, 30)
+	if !m.detailShown() {
+		t.Fatal("API Logs fixture does not show the narrow detail")
+	}
+	acts, _ := m.footerActions()
+	var got []string
+	for _, a := range acts {
+		got = append(got, a.Key+" "+a.Label)
+	}
+	for _, w := range []string{"↑↓ entry", "tab section", "x clear"} {
+		if !slices.Contains(got, w) {
+			t.Errorf("API Logs narrow detail footer lacks %q: %v", w, got)
 		}
 	}
 }
