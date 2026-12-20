@@ -263,11 +263,25 @@ func TestCardIsUnboxedWithATitleAndARule(t *testing.T) {
 	if strings.ContainsAny(stripANSI(got), "╭╮╰╯│") {
 		t.Errorf("the card must have no border runes: %q", stripANSI(got))
 	}
-	if !strings.Contains(strings.SplitN(got, "\n", 2)[0], "\x1b[1m") {
+	if first := strings.SplitN(got, "\n", 2)[0]; !strings.HasPrefix(first, "\x1b[1m") && !strings.HasPrefix(first, "\x1b[1;") {
 		t.Error("the title line must be bold")
 	}
 	if strings.Contains(got, "\x1b[48;") {
 		t.Error("the card body is unfilled in the notebook look")
+	}
+}
+
+// The card's title and its rule both carry the theme's primary accent.
+func TestCardTitleAndRuleArePrimary(t *testing.T) {
+	Apply(theme.Default())
+	got := strings.Split(Card("Tuple", "user: anne", 12), "\n")
+	wantRule := lipgloss.NewStyle().Foreground(Primary).Render(strings.Repeat("─", 12))
+	wantHead := lipgloss.NewStyle().Bold(true).Foreground(Primary).Render("Tuple")
+	if got[0] != wantHead {
+		t.Errorf("title = %q, want %q", got[0], wantHead)
+	}
+	if got[1] != wantRule {
+		t.Errorf("rule = %q, want %q", got[1], wantRule)
 	}
 }
 

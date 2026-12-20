@@ -509,15 +509,15 @@ const wrapBreaks = "/#@:,"
 func WrapID(s string, width int) string { return ansi.Wrap(s, width, wrapBreaks) }
 
 // Card renders a titled detail card exactly width cells wide: a bold title
-// line, a thin Subtle rule under it, then the body. There is no box. Long body
+// line and a thin rule under it, both in the Primary accent, then the body. There is no box. Long body
 // lines wrap to the card width. Narrower than 6 cells it falls back to the
 // plain title and body.
 func Card(title, body string, width int) string {
 	if width < 6 {
 		return lipgloss.NewStyle().Bold(true).Underline(true).Render(title) + "\n" + body
 	}
-	head := lipgloss.NewStyle().Bold(true).Render(ansi.Truncate(SanitizeTerminal(title), width, "…"))
-	rule := lipgloss.NewStyle().Foreground(Subtle).Render(strings.Repeat("─", width))
+	head := lipgloss.NewStyle().Bold(true).Foreground(Primary).Render(ansi.Truncate(SanitizeTerminal(title), width, "…"))
+	rule := lipgloss.NewStyle().Foreground(Primary).Render(strings.Repeat("─", width))
 	// Wrap, never cut: a long ID or URL in a detail card must stay readable.
 	return head + "\n" + rule + "\n" + ansi.Wrap(body, width, wrapBreaks)
 }
