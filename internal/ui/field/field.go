@@ -668,6 +668,16 @@ func offersCompletion(s, value string) bool {
 // capture focus before a form rebuild so it can be restored via FocusIndex.
 func (f *Form) FocusedIndex() int { return f.focus }
 
+// FocusedError returns the validation error the focused field shows, or "". A
+// blocked submit moves focus to the first invalid field, so after one this is
+// the message the user needs to act on.
+func (f *Form) FocusedError() string {
+	if len(f.fields) == 0 {
+		return ""
+	}
+	return f.fields[f.focus].err
+}
+
 // FocusedLabel returns the label of the focused field.
 func (f *Form) FocusedLabel() string { return f.fields[f.focus].label }
 

@@ -64,27 +64,28 @@ func TestQueryOutcomeVisibleAtEverySize(t *testing.T) {
 		name string
 		run  func(w, h int) Model
 		want []string
-		// inline: the problem is the form's own field error, which esc (the
-		// form collapsing to its summary) rightly takes away.
-		inline bool
 	}{
 		{"allowed", func(w, h int) Model {
 			m := submitQuery(queryAt(t, w, h, false, full...))
 			tm, _ := m.Update(queryResultMsg{badge: true, ok: true, mode: "check", vals: [3]string{full[0], full[1], full[2]}, ms: 3})
 			return tm.(Model)
-		}, []string{"ALLOWED"}, false},
+		}, []string{"ALLOWED"}},
 		{"error", func(w, h int) Model {
 			m := queryAt(t, w, h, false, full...)
 			tm, _ := m.Update(queryResultMsg{mode: "check", err: fmt.Errorf("boom went the server")})
 			return tm.(Model)
-		}, []string{"error:", "boom"}, false},
+		}, []string{"error:", "boom"}},
 		{"required", func(w, h int) Model {
 			return submitQuery(queryAt(t, w, h, false))
-		}, []string{"required"}, false},
+		}, []string{"required"}},
 		{"contextual parse", func(w, h int) Model {
 			m := queryAt(t, w, h, true, full[0], full[1], full[2], "true", "", "garbage")
 			return submitQuery(m)
-		}, []string{"contextual"}, true},
+		}, []string{"contextual"}},
+		{"context json", func(w, h int) Model {
+			m := queryAt(t, w, h, true, full[0], full[1], full[2], "true", "{bad", "")
+			return submitQuery(m)
+		}, []string{"valid JSON"}},
 	}
 	for _, sz := range outcomeSizes {
 		w, h := sz[0], sz[1]
@@ -92,9 +93,6 @@ func TestQueryOutcomeVisibleAtEverySize(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/%dx%d", c.name, w, h), func(t *testing.T) {
 				m := c.run(w, h)
 				checkFrame(t, m, w, h, c.want...)
-				if c.inline {
-					return
-				}
 				tm, _ := m.Update(key("esc"))
 				checkFrame(t, tm.(Model), w, h, c.want...)
 			})
@@ -118,5 +116,21 @@ func TestQueryFormFollowsHeightOnlyResize(t *testing.T) {
 		tm, _ = tm.Update(tea.WindowSizeMsg{Width: 80, Height: h})
 		mm := tm.(Model)
 		checkFrame(t, mm, 80, h, mm.qform.FocusedLabel())
+	}
+}
+
+func TestBlockedSubmitErrorClearsOnceTheQueryRuns(t *testing.T) {
+	m := queryAt(t, 80, 24, true, "user:anne", "viewer", "document:roadmap", "true", "{bad", "")
+	m = submitQuery(m)
+	if m.result.err == nil {
+		t.Fatal("blocked submit left no error in the result panel")
+	}
+	vals := m.qform.Values()
+	vals[4] = `{"a":1}`
+	m.qform.SetValues(vals)
+	m = submitQuery(m)
+	tm, _ := m.Update(queryResultMsg{badge: true, ok: true, mode: "check", vals: [3]string{"user:anne", "viewer", "document:roadmap"}})
+	if got := tm.(Model); got.result.err != nil || strings.Contains(plainView(got), "valid JSON") {
+		t.Fatalf("stale error after a successful run: %v", got.result.err)
 	}
 }

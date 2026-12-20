@@ -437,6 +437,16 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.qform.FocusIndex(n)
 		}
 	}
+	// A submit the form's own validation blocked leaves its message in the
+	// persistent result panel too, so it outlives the form collapsing on esc.
+	if k, ok := msg.(tea.KeyPressMsg); ok && !m.qform.Completed() {
+		if ks := k.String(); ks == "enter" || ks == "ctrl+s" || ks == "ctrl+enter" {
+			if e := m.qform.FocusedError(); e != "" {
+				m.setQueryError(e)
+				return m, cmd
+			}
+		}
+	}
 	if m.qform.Completed() {
 		vals := m.qform.Values()
 		a := strings.TrimSpace(vals[0])

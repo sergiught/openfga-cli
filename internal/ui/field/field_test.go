@@ -1057,3 +1057,22 @@ func TestTextAreaWithErrorKeepsItsRows(t *testing.T) {
 		}
 	}
 }
+
+func TestFocusedErrorFollowsABlockedSubmit(t *testing.T) {
+	bad := errors.New("nope")
+	f := NewForm(NewExample("A", "a"), NewExample("B", "b").WithValidate(func(s string) error {
+		if s == "x" {
+			return bad
+		}
+		return nil
+	}))
+	f.Init()
+	f.SetValues([]string{"", "x"})
+	if got := f.FocusedError(); got != "" {
+		t.Fatalf("FocusedError before a submit = %q, want empty", got)
+	}
+	f.Update(ctrlS())
+	if f.Completed() || f.FocusedError() != "nope" {
+		t.Fatalf("completed=%v FocusedError=%q, want blocked with %q", f.Completed(), f.FocusedError(), "nope")
+	}
+}
