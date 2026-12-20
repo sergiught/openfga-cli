@@ -88,7 +88,8 @@ func TestFailedTupleWriteConnectionErrorDoesNotReopen(t *testing.T) {
 	}
 }
 
-func TestOutsideClickKeepsForm(t *testing.T) {
+// A click outside any dialog acts exactly like esc; a click inside keeps it.
+func TestOutsideClickActsAsEsc(t *testing.T) {
 	configtest.Isolate(t)
 	click := tea.MouseClickMsg{Button: tea.MouseLeft, X: 0, Y: 0}
 
@@ -96,34 +97,49 @@ func TestOutsideClickKeepsForm(t *testing.T) {
 	nm, _ := m.enterForm(formWriteTuple)
 	m = nm.(Model)
 	m.form.SetValues([]string{"user:anne", "", "", "", ""})
+	_ = m.viewString()
 	if m.sh.InDialog(0, 0) {
 		t.Fatal("test premise: 0,0 must be outside the dialog")
 	}
+	inside := tea.MouseClickMsg{Button: tea.MouseLeft, X: m.width / 2, Y: m.height / 2}
+	if !m.sh.InDialog(inside.X, inside.Y) {
+		t.Fatal("test premise: the screen centre must be inside the dialog")
+	}
+	nm, _ = m.handleClick(inside)
+	if got := nm.(Model); got.formKind != formWriteTuple || got.form.Values()[0] != "user:anne" {
+		t.Fatalf("inside click disturbed the form: kind=%v vals=%q", got.formKind, got.form.Values())
+	}
 	nm, _ = m.handleClick(click)
-	got := nm.(Model)
-	if got.formKind != formWriteTuple || got.form.Values()[0] != "user:anne" {
-		t.Fatalf("outside click disturbed the form: kind=%v vals=%q", got.formKind, got.form.Values())
+	if got := nm.(Model); got.formKind != formNone {
+		t.Fatalf("outside click left the form open: kind=%v", got.formKind)
 	}
 
 	m = newTestModel().(Model)
 	m.confirm = &confirmAction{action: "delete", subject: "x"}
 	nm, _ = m.handleClick(click)
-	if nm.(Model).confirm == nil {
-		t.Fatal("outside click dismissed the confirm dialog")
+	if nm.(Model).confirm != nil {
+		t.Fatal("outside click left the confirm dialog open")
+	}
+
+	m = newTestModel().(Model)
+	m.formErr = "boom"
+	nm, _ = m.handleClick(click)
+	if nm.(Model).formErr != "" {
+		t.Fatal("outside click left the error dialog open")
 	}
 
 	m = newTestModel().(Model)
 	m.helpOpen = true
 	nm, _ = m.handleClick(click)
 	if nm.(Model).helpOpen {
-		t.Fatal("outside click must still close help")
+		t.Fatal("outside click must close help")
 	}
 
 	m = newTestModel().(Model)
 	m.paletteOpen = true
 	nm, _ = m.handleClick(click)
 	if nm.(Model).paletteOpen {
-		t.Fatal("outside click must still close the palette")
+		t.Fatal("outside click must close the palette")
 	}
 }
 

@@ -49,7 +49,9 @@ func TestBreadcrumbClicks(t *testing.T) {
 	}
 }
 
-func TestBreadcrumbClickIgnoredUnderDialog(t *testing.T) {
+// A breadcrumb click under a dialog only closes the dialog, like esc; it does
+// not also jump to the segment's section.
+func TestBreadcrumbClickUnderDialogOnlyCloses(t *testing.T) {
 	m := newTestModel().(Model)
 	m.width, m.height = 140, 40
 	m.resize()
@@ -62,8 +64,8 @@ func TestBreadcrumbClickIgnoredUnderDialog(t *testing.T) {
 		t.Fatal("store segment not drawn")
 	}
 	nm, _ = m.Update(tea.MouseClickMsg{X: x, Y: 0, Button: tea.MouseLeft})
-	if got := nm.(Model); got.section != secTuples || got.formKind != formWriteTuple {
-		t.Fatalf("breadcrumb click navigated away from an open form: section %v form %v", got.section, got.formKind)
+	if got := nm.(Model); got.section != secTuples || got.formKind != formNone {
+		t.Fatalf("breadcrumb click under a form: section %v form %v, want tuples and the form closed", got.section, got.formKind)
 	}
 }
 

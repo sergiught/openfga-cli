@@ -151,12 +151,10 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	if msg.Button != tea.MouseLeft {
 		return m, nil
 	}
-	// A dialog is open: clicking outside the help overlay or palette closes it
-	// like esc. Forms and confirm dialogs hold the user's input, so a stray
-	// click outside must not discard it. A click inside is consumed since
-	// dialogs are driven by their own keys.
+	// A dialog is open: clicking outside it acts exactly like esc. A click
+	// inside is consumed since dialogs are driven by their own keys.
 	if _, body := m.dialogContent(); body != "" {
-		if !m.sh.InDialog(msg.X, msg.Y) && (m.helpOpen || m.paletteOpen) {
+		if !m.sh.InDialog(msg.X, msg.Y) {
 			return m.handleKey(keyMsg("esc"))
 		}
 		return m, nil
