@@ -307,7 +307,7 @@ func TestWizardCardFitsShortTerminals(t *testing.T) {
 		if h := lipgloss.Height(out); h != size[1] {
 			t.Errorf("%dx%d: frame is %d rows\n%s", size[0], size[1], h, out)
 		}
-		if !strings.Contains(out, "╰") || !strings.Contains(out, "enter begin") {
+		if !strings.Contains(out, "╰") || !strings.Contains(out, "↵ begin") {
 			t.Errorf("%dx%d: card clipped\n%s", size[0], size[1], out)
 		}
 	}

@@ -134,7 +134,7 @@ func (m *wizardModel) stepBody(cw int) string {
 	case stepAuthDetails:
 		return m.authForm.View()
 	case stepProbe:
-		return m.probeBody()
+		return m.probeBody(cw)
 	case stepStore:
 		return m.storeBody(cw)
 	case stepModel:
@@ -145,14 +145,14 @@ func (m *wizardModel) stepBody(cw int) string {
 	return ""
 }
 
-func (m *wizardModel) probeBody() string {
+func (m *wizardModel) probeBody(cw int) string {
 	host := m.values.apiURL
 	if !m.probed {
 		return m.spin.View() + " " + style.Value.Render("Connecting to "+host+" …")
 	}
 	if m.connErr != nil {
 		return style.Failure.Render("✗ Couldn't connect") + "\n" +
-			lipgloss.NewStyle().Foreground(style.Muted).Render(picker.Clamp(m.connErr.Error(), 60)) + "\n\n" +
+			lipgloss.NewStyle().Foreground(style.Muted).Render(ansi.Wrap(m.connErr.Error(), max(cw, 1), "")) + "\n\n" +
 			style.Warn.Render("That's OK — you can finish setup and fix the connection later.")
 	}
 	n := len(m.stores)
@@ -230,17 +230,18 @@ func (m *wizardModel) footer(info stepInfo) string {
 
 func (m *wizardModel) dots(active int) string {
 	if active < 0 {
-		return lipgloss.NewStyle().Foreground(style.Faintc).Render("press enter to begin")
+		return ""
 	}
 	var parts []string
+	on, off := icons.ASCII("●"), icons.ASCII("○")
 	for i := range tourPhases {
 		switch {
 		case i == active:
-			parts = append(parts, lipgloss.NewStyle().Foreground(style.Primary).Render("●"))
+			parts = append(parts, lipgloss.NewStyle().Foreground(style.Primary).Render(on))
 		case i < active:
-			parts = append(parts, lipgloss.NewStyle().Foreground(style.Muted).Render("●"))
+			parts = append(parts, lipgloss.NewStyle().Foreground(style.Muted).Render(on))
 		default:
-			parts = append(parts, lipgloss.NewStyle().Foreground(style.Faintc).Render("○"))
+			parts = append(parts, lipgloss.NewStyle().Foreground(style.Faintc).Render(off))
 		}
 	}
 	label := lipgloss.NewStyle().Foreground(style.Faintc).Render(
@@ -250,31 +251,36 @@ func (m *wizardModel) dots(active int) string {
 
 func (m *wizardModel) keys() string {
 	kc := func(s string) string {
-		return lipgloss.NewStyle().Foreground(style.Muted).Render(s)
+		return lipgloss.NewStyle().Foreground(style.Muted).Render(icons.ASCII(s))
 	}
 	switch m.step {
 	case stepWelcome:
-		return kc("enter") + " begin  " + kc("esc") + " cancel"
+		return kc("↵") + " begin  " + kc("esc") + " cancel"
 	case stepAuthMethod, stepStore, stepModel:
 		if (m.step == stepStore && m.storeManual) || (m.step == stepModel && m.modelManual) {
-			return kc("enter") + " next  " + kc("esc") + " back"
+			return kc("↵") + " next  " + kc("esc") + " back"
 		}
 		if m.step == stepModel && m.modelLoading {
 			return kc("esc") + " back"
 		}
-		return kc("↑↓") + " move  " + kc("enter") + " select  " + kc("esc") + " back"
+		return kc("↑↓") + " move  " + kc("↵") + " select  " + kc("esc") + " back"
 	case stepProbe:
 		if !m.probed {
-			return kc("esc") + " cancel"
+			return kc("esc") + " back"
 		}
-		return kc("enter") + " continue  " + kc("esc") + " back"
+		return kc("↵") + " continue  " + kc("esc") + " back"
 	case stepReview:
 		if m.seed.overwrite {
-			return kc("enter") + " overwrite  " + kc("esc") + " back"
+			return kc("↵") + " overwrite  " + kc("esc") + " back"
 		}
-		return kc("enter") + " save  " + kc("esc") + " back"
+		return kc("↵") + " save  " + kc("esc") + " back"
 	default:
-		return kc("enter") + " next  " + kc("esc") + " back"
+		if f := m.activeForm(); f != nil {
+			if _, of := f.Position(); of > 1 {
+				return kc("tab") + " next  " + kc("↵") + " continue  " + kc("esc") + " back"
+			}
+		}
+		return kc("↵") + " next  " + kc("esc") + " back"
 	}
 }
 

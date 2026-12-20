@@ -97,7 +97,7 @@ func I() Set { return current }
 var asciiKeys = strings.NewReplacer(
 	"↑↓←→", "arrows", "↑ ↓", "up down", "↑↓", "up/down", "←→", "left/right",
 	"↵", "enter", "⏎", "enter", "↑", "up", "↓", "down", "←", "left", "→", "right",
-	"▸", ">", "▾", "v", "▏", "|", "●", "*", "›", ">", "–", "-",
+	"▸", ">", "▾", "v", "▏", "|", "●", "*", "○", ".", "›", ">", "–", "-",
 )
 
 // ASCII rewrites the arrows, enter mark and expand markers in a hint or label
