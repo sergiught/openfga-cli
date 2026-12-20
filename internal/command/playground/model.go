@@ -1524,6 +1524,24 @@ func (m *Model) cycleQueryMode(dir int) {
 	m.setQueryMode((m.qmode + dir + n) % n)
 }
 
+// showParkedTree opens the resolution tree that landed while the form had
+// focus, another mode or another section was on screen. It never opens over a
+// focused form: the tree waits until the user is off it.
+func (m *Model) showParkedTree() {
+	if m.section != secQuery || m.editing || m.qmode != 0 {
+		return
+	}
+	tree := m.modeKept[0].tree
+	if tree == nil {
+		return
+	}
+	m.modeKept[0].tree = nil
+	m.resTree = tree
+	m.showRes = true
+	m.refreshResVP()
+	m.resVP.SetYOffset(0)
+}
+
 // setQueryMode switches to query mode i and rebuilds the form, carrying values
 // and carets to the field with the same label and the context fields along.
 func (m *Model) setQueryMode(i int) {
@@ -1549,13 +1567,7 @@ func (m *Model) setQueryMode(i int) {
 	m.modeKept[m.qmode].res, m.modeKept[m.qmode].has = m.result, m.hasResult
 	m.qmode = i
 	m.result, m.hasResult = m.modeKept[i].res, m.modeKept[i].has
-	if tree := m.modeKept[i].tree; tree != nil {
-		m.modeKept[i].tree = nil
-		m.resTree = tree
-		m.showRes = true
-		m.refreshResVP()
-		m.resVP.SetYOffset(0)
-	}
+	m.showParkedTree()
 	m.rebuildQueryForm()
 	if oldVals == nil {
 		return
@@ -1601,6 +1613,9 @@ func (m *Model) setQueryError(msg string) {
 	m.showRes = false
 	m.resFromAssert = false
 	m.resTree = nil
+	if m.qmode == 0 {
+		m.modeKept[0].tree = nil
+	}
 	m.status = "query failed"
 }
 

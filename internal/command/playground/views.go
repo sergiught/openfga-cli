@@ -69,6 +69,9 @@ func (m Model) viewString() string {
 	st.Mode = strings.ToUpper(sectionNames[m.section])
 	if m.section == secQuery {
 		st.Mode = strings.ToUpper(queryModes[m.qmode])
+		if m.queryStripNarrow() && !m.showRes {
+			st.Mode = "" // the strip already names the mode; the row needs the room
+		}
 	}
 	dlgTitle, dlgBody := m.dialogContent()
 	if dlgBody == "" {
@@ -1130,6 +1133,18 @@ func span(col *int, label string) [2]int {
 // queryModeGap separates the mode labels; mouse.go hit-tests against it.
 const queryModeGap = "   "
 
+// queryStripNarrow is whether the pane is too narrow for every mode tab, so
+// the strip shows only the active mode between two cues.
+func (m Model) queryStripNarrow() bool {
+	n := len(queryModes) - 1
+	total := n * len(queryModeGap)
+	for _, name := range queryModes {
+		total += len(name)
+	}
+	w, _ := m.contentSize()
+	return total > w
+}
+
 func (m Model) queryBody() string {
 	if m.storeID == "" {
 		return style.Faint.Render("Select a store first — press 2")
@@ -1157,6 +1172,12 @@ func (m Model) queryBody() string {
 	strip := strings.Join(segs, queryModeGap)
 
 	w, h := m.contentSize()
+	if m.queryStripNarrow() {
+		// Too narrow for every tab: the active one whole, with cues that more
+		// modes sit either side (tab / shift+tab, or a click on a cue).
+		cue := style.Faint
+		strip = cue.Render(icons.ASCII("‹ ")) + segs[m.qmode] + cue.Render(icons.ASCII(" ›"))
+	}
 	// The outcome (running spinner, error, or result) is laid out first so a
 	// short pane gives the form what is left rather than cutting the verdict.
 	var core, full []string
@@ -1470,7 +1491,13 @@ func (m Model) statusKeys() []string {
 	case m.section == secQuery && m.editing:
 		// Enter advances between fields and only runs on the last one; ctrl+s
 		// runs from anywhere. Spell both out so the hint matches reality.
-		return []string{"↑↓ field", "tab complete/mode", "↵ next/run", "ctrl+s run", "ctrl+w why", "esc done"}
+		// The run keys lead: at the narrowest widths only the first action
+		// survives, and "how do I run it" outranks "how do I move".
+		keys := []string{"↵ next/run", "ctrl+s run", "↑↓ field", "tab complete/mode"}
+		if m.queryWhyReady() {
+			keys = append(keys, "ctrl+w why")
+		}
+		return append(keys, "esc done")
 	case m.section == secQuery && m.showRes:
 		return []string{"↑↓←→ scroll", "p ACL path", "w close", "esc close"}
 	}

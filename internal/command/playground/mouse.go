@@ -166,6 +166,18 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	if m.section == secQuery && !m.showRes && m.storeID != "" {
 		bx, by := m.sh.MainBodyOrigin()
 		if msg.Y == by {
+			if m.queryStripNarrow() {
+				// Only the active mode shows, between two cues.
+				if msg.X < bx+2 {
+					m.cycleQueryMode(-1)
+					return m, nil
+				}
+				if w, _ := m.contentSize(); msg.X >= bx+len(queryModes[m.qmode])+2 && msg.X < bx+w {
+					m.cycleQueryMode(1)
+					return m, nil
+				}
+				return m, nil
+			}
 			x := bx
 			for i, name := range queryModes {
 				w := len(name)

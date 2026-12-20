@@ -676,9 +676,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toastErr("resolution", msg.err)
 		}
 		m.connLost = false
-		if m.qmode != 0 {
-			// The user left check mode before the tree landed: keep it for
-			// check mode rather than opening it over the mode on screen.
+		if m.qmode != 0 || m.section != secQuery || m.editing {
+			// The user left check mode, the section or went back to typing
+			// before the tree landed: keep it for check mode rather than
+			// opening it over what is on screen. It opens when they return
+			// to the panel (showParkedTree).
 			m.modeKept[0].tree = msg.root
 			m.status = "resolution tree"
 			return m, nil
@@ -845,6 +847,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.showRes = false
 			m.resFromAssert = false
 			m.resTree = nil
+			if m.qmode == 0 {
+				m.modeKept[0].tree = nil
+			}
 		}
 		if msg.err != nil {
 			m.connLost = isConnErr(msg.err)
@@ -1475,7 +1480,12 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 	}
 	m.section = to
 	m.detailFull = false
-	return m.onEnterSection()
+	nm, cmd := m.onEnterSection()
+	if mm, ok := nm.(Model); ok && mm.focus == shell.FocusPanel {
+		mm.showParkedTree() // not while the sidebar merely passes over the section
+		return mm, cmd
+	}
+	return nm, cmd
 }
 
 // handleModelPicker handles keys while the Model section's model-switcher

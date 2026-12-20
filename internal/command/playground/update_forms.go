@@ -343,6 +343,7 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// resolution live; a second esc returns to the tab selection.
 		m.editing = false
 		m.qform.Blur()
+		m.showParkedTree()
 		return m, nil
 	case "ctrl+w":
 		// Jump straight to the resolution tree for the last check, without first
@@ -407,6 +408,18 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // advanceQueryForm feeds any message to the query form and runs the selected
 // query once the form completes.
 func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Whether this key tries to submit, read before the form moves focus: enter
+	// only submits on the last visible field, otherwise it just advances.
+	submitting := false
+	if k, ok := msg.(tea.KeyPressMsg); ok {
+		at, of := m.qform.Position()
+		switch k.String() {
+		case "ctrl+s", "ctrl+enter":
+			submitting = true
+		case "enter":
+			submitting = at == of
+		}
+	}
 	cmd := m.qform.Update(msg)
 	mode := queryModes[m.qmode]
 	// The context toggle sits right after the mode's input fields (index n);
@@ -439,12 +452,10 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	// A submit the form's own validation blocked leaves its message in the
 	// persistent result panel too, so it outlives the form collapsing on esc.
-	if k, ok := msg.(tea.KeyPressMsg); ok && !m.qform.Completed() {
-		if ks := k.String(); ks == "enter" || ks == "ctrl+s" || ks == "ctrl+enter" {
-			if e := m.qform.FocusedError(); e != "" {
-				m.setQueryError(e)
-				return m, cmd
-			}
+	if submitting && !m.qform.Completed() {
+		if e := m.qform.FocusedError(); e != "" {
+			m.setQueryError(e)
+			return m, cmd
 		}
 	}
 	if m.qform.Completed() {

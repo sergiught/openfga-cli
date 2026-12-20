@@ -416,7 +416,8 @@ func TestLateOtherModeResultKeepsTree(t *testing.T) {
 	slow := m.queryGen
 	m.queryPendingGen = slow
 	m.cycleQueryMode(-1)
-	nm, _ = m.Update(key("enter")) // descend into the panel
+	nm, _ = m.Update(key("enter")) // descend into the panel, editing
+	nm, _ = nm.Update(key("esc"))  // the tree only opens off the form
 	nm, _ = nm.Update(key("w"))
 	nm, _ = nm.Update(resolutionMsg{gen: nm.(Model).resGen, root: &fga.ResNode{Name: "tree"}})
 	m = nm.(Model)
