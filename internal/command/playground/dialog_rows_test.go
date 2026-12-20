@@ -245,3 +245,36 @@ func TestShortFormFooterKeepsItsVerb(t *testing.T) {
 		}
 	}
 }
+
+// With glyphs off the compact palette hint stays on one row at 40 columns.
+func TestCompactPaletteHintStaysOneRowWithGlyphsOff(t *testing.T) {
+	open := func(mode icons.Mode, w, h int) string {
+		prev := icons.Current()
+		icons.Apply(mode)
+		t.Cleanup(func() { icons.Apply(prev) })
+		m := sizedModel(t, w, h)
+		m.paletteOpen = true
+		m.populatePalette()
+		var box []string
+		for _, r := range strings.Split(ansi.Strip(m.viewString()), "\n") {
+			if strings.Contains(r, "│") {
+				box = append(box, r)
+			}
+		}
+		return strings.Join(box, "\n")
+	}
+	got := open(icons.ModeOff, 40, 10)
+	if !strings.Contains(got, "up/down · enter run · esc") || strings.Contains(got, "esc/ctrl+k") {
+		t.Errorf("want the short one-row hint:\n%s", got)
+	}
+	for _, r := range strings.Split(got, "\n") {
+		if strings.HasSuffix(strings.TrimRight(strings.TrimSuffix(strings.TrimSpace(r), "│"), " "), "·") {
+			t.Errorf("a row ends in a separator: %q", r)
+		}
+	}
+	for _, sz := range [][2]int{{40, 10}, {48, 15}} {
+		if g := open(icons.ModeNerdFont, sz[0], sz[1]); !strings.Contains(g, "esc/ctrl+k") {
+			t.Errorf("glyph mode %dx%d changed the hint:\n%s", sz[0], sz[1], g)
+		}
+	}
+}

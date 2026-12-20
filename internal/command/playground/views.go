@@ -433,7 +433,11 @@ func (m Model) dialogContent() (string, string) {
 		if m.paletteCompact() {
 			// No title or spacer rows: the list gets the room.
 			w, _ := m.sh.DialogSize()
-			hint := ansi.Wrap(icons.ASCII("↑↓ · ↵ run · esc/ctrl+k"), w, "")
+			hint := icons.ASCII("↑↓ · ↵ run · esc/ctrl+k")
+			if ansi.StringWidth(hint) > w {
+				hint = icons.ASCII("↑↓ · ↵ run · esc") // wrapping stays the last resort
+			}
+			hint = ansi.Wrap(hint, w, "")
 			list := clipRows(m.paletteList.View(), m.sh.DialogBodyRows(false)-1-strings.Count(hint, "\n")-1)
 			return "", prompt + "\n" + list + "\n" + style.Faint.Render(hint)
 		}
