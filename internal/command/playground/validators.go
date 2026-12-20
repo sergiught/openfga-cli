@@ -116,3 +116,43 @@ func vReadObject(example string) func(string) error {
 		return errors.New(shapeMsg(example))
 	}
 }
+
+// vStoreName is the Create Store rule: required, and the 3 to 64 characters
+// the server's name pattern allows. The pattern also limits which characters
+// may appear; the server remains the judge of those.
+func vStoreName(s string) error {
+	n := len([]rune(strings.TrimSpace(s)))
+	switch {
+	case n == 0:
+		return errors.New("store name required")
+	case n < 3 || n > 64:
+		return errors.New("3 to 64 characters")
+	}
+	return nil
+}
+
+func vProfileName(s string) error {
+	if strings.TrimSpace(s) == "" {
+		return errors.New("profile name required")
+	}
+	return nil
+}
+
+// vFilterObject adds the filter's cross-field rule to the object field's own,
+// worded short enough for the dialog. user and relation read the other two
+// fields' current values.
+func vFilterObject(example string, user, relation func() string) func(string) error {
+	own := vReadObject(example)
+	return func(s string) error {
+		if err := own(s); err != nil {
+			return err
+		}
+		switch fga.NewReadFilter(user(), relation(), s).Validate() {
+		case nil:
+			return nil
+		case fga.ErrReadFilterBareType:
+			return errors.New("add an object id or a user")
+		}
+		return errors.New("needs an object, e.g. " + typeOf(example) + ":")
+	}
+}

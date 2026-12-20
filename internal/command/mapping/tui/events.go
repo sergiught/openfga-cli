@@ -317,7 +317,12 @@ type eventFile struct {
 }
 
 func newEventFile(s *Session) *eventFile {
-	return &eventFile{s: s, form: field.NewForm(field.New("Event file", "event.json"))}
+	return &eventFile{s: s, form: field.NewForm(field.New("Event file", "event.json").WithValidate(func(v string) error {
+		if strings.TrimSpace(v) == "" {
+			return errors.New("type the path of an event file")
+		}
+		return nil
+	}))}
 }
 
 func (c *eventFile) Init() tea.Cmd { return c.form.Init() }
@@ -331,8 +336,8 @@ func (c *eventFile) Update(msg tea.Msg) (component, tea.Cmd) {
 		case "enter":
 			path := strings.TrimSpace(c.form.Values()[0])
 			if path == "" {
-				c.s.post(toastMsg{text: "type the path of an event file", err: true})
-				return c, nil
+				// The form's own validation puts the message in the field's note row.
+				return c, c.form.Update(msg)
 			}
 			raw, err := readEventFile(path)
 			if err != nil {

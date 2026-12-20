@@ -271,8 +271,9 @@ func TestTupleFilterInvalidSubmitResumes(t *testing.T) {
 	mm.form.SetValues([]string{"user:anne", "", ""}) // user alone: server would reject
 	m, _ = tea.Model(mm).Update(ctrlS())
 	mm = m.(Model)
-	if mm.formKind != formTupleFilter || mm.formErr == "" {
-		t.Fatalf("invalid combination should resume the form with an error, kind=%d err=%q", mm.formKind, mm.formErr)
+	if mm.formKind != formTupleFilter || mm.formErr != "" || mm.form.FocusedError() == "" {
+		t.Fatalf("invalid combination should keep the form open with the error in its note row, kind=%d err=%q field=%q",
+			mm.formKind, mm.formErr, mm.form.FocusedError())
 	}
 	if mm.tupleFilters.applied.Active() {
 		t.Fatalf("invalid submit must not set the filter, got %+v", mm.tupleFilters.applied)

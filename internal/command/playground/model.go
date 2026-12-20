@@ -539,6 +539,7 @@ type workbench struct {
 	// alongside the input and used to build the target path on submit.
 	newPromptOpen  bool
 	newPromptInput string
+	newPromptErr   string // inline message under the input; cleared by the next edit
 	newPromptDir   string
 }
 

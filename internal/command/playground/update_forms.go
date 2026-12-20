@@ -49,11 +49,11 @@ func (m Model) enterForm(kind formKind) (tea.Model, tea.Cmd) {
 	return m, m.form.Init()
 }
 
-// refreshFormSuggestions gives the focused field of the Write Tuple and Add
-// Assertion forms the completion Tuple Queries has: their user, relation and
+// refreshFormSuggestions gives the focused field of the Write Tuple, Add
+// Assertion and Filter Tuples forms the completion Tuple Queries has: their user, relation and
 // object fields sit where a check's do.
 func (m *Model) refreshFormSuggestions() {
-	if m.form == nil || (m.formKind != formWriteTuple && m.formKind != formWriteAssertion) {
+	if m.form == nil || (m.formKind != formWriteTuple && m.formKind != formWriteAssertion && m.formKind != formTupleFilter) {
 		return
 	}
 	i := m.form.FocusedIndex()

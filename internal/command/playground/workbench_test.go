@@ -637,28 +637,24 @@ func TestWorkbenchCoverageBeforeRunHint(t *testing.T) {
 	}
 }
 
-// TestWorkbenchNewEmptyNameToast covers the new-file prompt's "name required"
-// dead-end: submitting a blank name must surface a visible toast (not merely set
-// m.status, which the Tests section's footer never renders), so the user sees
-// why the prompt didn't advance.
-func TestWorkbenchNewEmptyNameToast(t *testing.T) {
+// TestWorkbenchNewEmptyNameIsInline covers the new-file prompt's "name
+// required" dead-end: submitting a blank name keeps the prompt open and says
+// why in its own note row, with no toast.
+func TestWorkbenchNewEmptyNameIsInline(t *testing.T) {
 	t.Setenv("EDITOR", "true")
 
 	mod := seedWorkbenchModel(t, copyDocsWorkspace(t))
 
 	var tm tea.Model = mod
 	tm, _ = tm.Update(key("n")) // open the prompt
-	tm, cmd := tm.Update(key("enter"))
+	tm, _ = tm.Update(key("enter"))
 	m := tm.(Model)
 
-	if cmd == nil {
-		t.Fatal("submitting a blank name should return a toast command, not nil")
+	if !m.wb.newPromptOpen || m.toasts.Active() {
+		t.Fatalf("prompt open %v, toast %v", m.wb.newPromptOpen, m.toasts.Active())
 	}
-	if !m.toasts.Active() {
-		t.Fatal("a blank filename should raise a visible toast, not just set m.status")
-	}
-	if view := stripANSIView(m.toasts.View()); !strings.Contains(view, "filename cannot be empty") {
-		t.Fatalf("toast should explain the empty name; got:\n%s", view)
+	if _, body := m.dialogContent(); !strings.Contains(stripANSIView(body), "filename required") {
+		t.Fatalf("the note row should explain the empty name; got:\n%s", stripANSIView(body))
 	}
 }
 

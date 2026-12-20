@@ -472,15 +472,28 @@ func (m Model) dialogContent() (string, string) {
 		}
 		return "Command palette", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render(icons.ASCII("↑↓ choose · ↵ run · esc close"))
 	case m.wb.newPromptOpen:
+		// The note row: the error, else the path the name will become.
+		dw, _ := m.sh.DialogSize()
+		note := ""
+		if strings.TrimSpace(m.wb.newPromptInput) != "" {
+			note = style.Faint.Render(ansi.Truncate(safeText(wbNewRelPath(m.wb.newPromptDir, m.wb.newPromptInput)), dw, "…"))
+		}
+		if m.wb.newPromptErr != "" {
+			mark := "✗ "
+			if icons.Current() == icons.ModeOff {
+				mark = "x "
+			}
+			note = lipgloss.NewStyle().Foreground(style.Red).Render(mark + m.wb.newPromptErr)
+		}
 		return "New test file", style.Faint.Render("in "+safeText(m.wb.newPromptDir)+"/") +
 			"\n" + style.Value.Render("> "+safeText(m.wb.newPromptInput)) +
-			"\n\n" + style.Faint.Render(icons.ASCII("enter create · esc cancel"))
+			"\n" + note + "\n" + style.Faint.Render(icons.ASCII("enter create · esc cancel"))
 	case m.formKind == formCreateStore:
 		return "Create Store", m.form.View()
 	case m.formKind == formWriteTuple:
 		return "Write Tuple", m.form.View()
 	case m.formKind == formTupleFilter:
-		subtitle := "Re-reads from the server; needs an object.\nSubmit all blank to clear."
+		subtitle := "Re-reads from the server.\nNeeds an object; blank clears."
 		if m.tupleFilters.draft != m.tupleFilters.wanted {
 			subtitle = "The server refused this filter:\n" + safeText(m.tupleFilters.reason)
 			if !m.tupleFilters.answered {
@@ -495,11 +508,17 @@ func (m Model) dialogContent() (string, string) {
 		if head == 0 { // no room above the form at this size
 			return "Filter Tuples", m.form.View()
 		}
+		gap := "\n\n" // a blank row keeps the sentence off the first label
+		if head < 2 {
+			gap = "\n"
+		} else {
+			head--
+		}
 		if len(sub) > head {
 			sub = sub[:head]
 			sub[len(sub)-1] = ansi.Truncate(sub[len(sub)-1], max(w-1, 1), "") + "…"
 		}
-		return "Filter Tuples", style.Faint.Render(strings.Join(sub, "\n")) + "\n" + m.form.View()
+		return "Filter Tuples", style.Faint.Render(strings.Join(sub, "\n")) + gap + m.form.View()
 	case m.formKind == formWriteAssertion:
 		title := "Add Assertion"
 		if m.assertEditIdx >= 0 {
@@ -2217,7 +2236,7 @@ func (m Model) formHintFor(toggle bool) string {
 // (the tuple filter's subtitle or server-refusal reason).
 func formHeadRows(kind formKind) int {
 	if kind == formTupleFilter {
-		return 3
+		return 4
 	}
 	return 0
 }

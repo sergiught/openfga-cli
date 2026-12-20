@@ -407,3 +407,98 @@ func TestQueryContextFormAt80x24ShowsLabels(t *testing.T) {
 		tm, _ = tm.Update(key("tab"))
 	}
 }
+
+// submitForm presses ctrl+s on the open takeover form.
+func submitForm(m Model) Model {
+	tm, _ := m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	return tm.(Model)
+}
+
+func TestBadInputStaysInTheForm(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		kind formKind
+		vals []string
+		want string
+	}{
+		{"empty store name", formCreateStore, []string{""}, "store name required"},
+		{"short store name", formCreateStore, []string{"ab"}, "3 to 64 characters"},
+		{"long store name", formCreateStore, []string{strings.Repeat("x", 65)}, "3 to 64 characters"},
+		{"empty profile name", formAddProfile, []string{"", "", "", "", "none"}, "profile name required"},
+		{"filter without an object", formTupleFilter, []string{"user:anne", "", ""}, "needs an object"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := formModel(t, tc.kind)
+			m.form.SetValues(tc.vals)
+			m = submitForm(m)
+			if m.formKind != tc.kind {
+				t.Fatalf("the form closed (kind %v)", m.formKind)
+			}
+			if m.formErr != "" {
+				t.Fatalf("an error dialog opened: %q", m.formErr)
+			}
+			if m.toasts.Active() {
+				t.Fatal("a toast was raised")
+			}
+			if v := ansi.Strip(m.form.View()); !strings.Contains(v, tc.want) {
+				t.Fatalf("note row lacks %q:\n%s", tc.want, v)
+			}
+		})
+	}
+}
+
+func TestNewTestFileEmptyNameStaysInThePrompt(t *testing.T) {
+	m := newTestModel().(Model)
+	m.section = secTestResults
+	m.wb.newPromptOpen, m.wb.newPromptDir = true, "tests"
+	tm, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = tm.(Model)
+	if !m.wb.newPromptOpen || m.toasts.Active() {
+		t.Fatalf("open %v, toast %v", m.wb.newPromptOpen, m.toasts.Active())
+	}
+	if _, body := m.dialogContent(); !strings.Contains(ansi.Strip(body), "filename required") {
+		t.Fatalf("no inline message:\n%s", ansi.Strip(body))
+	}
+}
+
+func TestNewTestFileShowsFinalPath(t *testing.T) {
+	m := newTestModel().(Model)
+	m.section = secTestResults
+	m.wb.newPromptOpen, m.wb.newPromptDir = true, "tests"
+	m.wb.newPromptInput = "bad name/../x"
+	_, body := m.dialogContent()
+	if !strings.Contains(ansi.Strip(body), "tests/x.test.yaml") {
+		t.Fatalf("final path missing:\n%s", ansi.Strip(body))
+	}
+}
+
+func TestFilterTuplesOffersSuggestions(t *testing.T) {
+	m := formModel(t, formTupleFilter)
+	tm := typeSuggest(m, "te")
+	v := ansi.Strip(tm.(Model).form.View())
+	if !strings.Contains(v, "team:") {
+		t.Fatalf("no type suggestion:\n%s", v)
+	}
+	tm, _ = tm.Update(tabKey())
+	if got := tm.(Model).form.Values()[0]; got != "team:" {
+		t.Fatalf("tab accepted %q, want team:", got)
+	}
+}
+
+func TestFilterTuplesSentenceHasAGap(t *testing.T) {
+	m := formModel(t, formTupleFilter)
+	m.height = 24
+	m.sh.SetSize(80, 24)
+	m.fitForm()
+	_, body := m.dialogContent()
+	lines := strings.Split(ansi.Strip(body), "\n")
+	for i, l := range lines {
+		if strings.TrimSpace(l) == "User" {
+			if i == 0 || strings.TrimSpace(lines[i-1]) != "" {
+				t.Fatalf("the sentence touches the first label:\n%s", strings.Join(lines, "\n"))
+			}
+			return
+		}
+	}
+	t.Fatalf("no User label:\n%s", strings.Join(lines, "\n"))
+}

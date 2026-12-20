@@ -328,14 +328,17 @@ func openFile(t *testing.T, h *harness) {
 	topAs[*eventFile](t, h)
 }
 
-func TestAnEmptyPathAsksForOne(t *testing.T) {
+func TestLoadEventEmptyPathIsInline(t *testing.T) {
 	h := newHarness(t, freshRule(), nil, openTrigger)
 	openFile(t, h)
 	h.typeText("   ")
 	h.press("enter")
 	topAs[*eventFile](t, h)
-	if toast := h.lastToast(); !toast.Err || toast.Text != "type the path of an event file" {
-		t.Fatalf("toast = %+v", toast)
+	if v := plain(h.view(100, 30)); !strings.Contains(v, "type the path of an event file") {
+		t.Fatalf("the note row lacks the message:\n%s", v)
+	}
+	if len(h.toasts) != 0 {
+		t.Fatalf("a toast was raised: %+v", h.toasts)
 	}
 }
 

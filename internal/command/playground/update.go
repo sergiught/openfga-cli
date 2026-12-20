@@ -1279,17 +1279,19 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "esc":
 			m.wb.newPromptOpen = false
-			m.wb.newPromptInput = ""
+			m.wb.newPromptInput, m.wb.newPromptErr = "", ""
 			return m, nil
 		case "enter":
 			return m.submitWorkbenchNewPrompt()
 		case "backspace":
+			m.wb.newPromptErr = ""
 			runes := []rune(m.wb.newPromptInput)
 			if len(runes) > 0 {
 				m.wb.newPromptInput = string(runes[:len(runes)-1])
 			}
 		default:
 			if text := msg.Key().Text; text != "" {
+				m.wb.newPromptErr = ""
 				m.wb.newPromptInput += text
 			}
 		}

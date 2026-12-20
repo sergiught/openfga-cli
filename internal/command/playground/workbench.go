@@ -434,7 +434,7 @@ func (m Model) openWorkbenchNewPrompt() (tea.Model, tea.Cmd) {
 		return m, m.wbStatus(toast.Info, "no workspace to create a test file in")
 	}
 	m.wb.newPromptOpen = true
-	m.wb.newPromptInput = ""
+	m.wb.newPromptInput, m.wb.newPromptErr = "", ""
 	m.wb.newPromptDir = wbTestsDir(m.wb.workspace)
 	return m, nil
 }
@@ -448,6 +448,12 @@ func wbNewFileName(name string) string {
 	return name + ".test.yaml"
 }
 
+// wbNewRelPath is the path a typed name ends up at, relative to the workspace
+// root. The prompt previews it and submit writes it, so they cannot disagree.
+func wbNewRelPath(dir, name string) string {
+	return filepath.Join(dir, wbNewFileName(strings.TrimSpace(name)))
+}
+
 // submitWorkbenchNewPrompt resolves and validates the typed filename against
 // the workspace root, writes the wbNewTemplate scaffold to disk (so the real
 // editor has a valid file to open), then launches the user's editor on it via
@@ -458,9 +464,10 @@ func wbNewFileName(name string) string {
 func (m Model) submitWorkbenchNewPrompt() (tea.Model, tea.Cmd) {
 	name := strings.TrimSpace(m.wb.newPromptInput)
 	if name == "" {
-		return m, m.wbStatus(toast.Info, "filename cannot be empty")
+		m.wb.newPromptErr = "filename required"
+		return m, nil
 	}
-	path := filepath.Join(m.wb.workspace.Root, m.wb.newPromptDir, wbNewFileName(name))
+	path := filepath.Join(m.wb.workspace.Root, wbNewRelPath(m.wb.newPromptDir, name))
 	if !withinRoot(m.wb.workspace.Root, path) {
 		return m, m.wbStatus(toast.Error, "refusing to create a file outside the workspace")
 	}
