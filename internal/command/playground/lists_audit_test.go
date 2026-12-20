@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
 
+	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
@@ -311,5 +312,59 @@ func TestFailedAssertionWriteKeepsOrder(t *testing.T) {
 				t.Errorf("cursor on %+v, want row %d", it, sel.Index)
 			}
 		})
+	}
+}
+
+func TestCappedHeadersFollowTheFilter(t *testing.T) {
+	cases := []struct {
+		sec            section
+		plain, matched string
+		cap            func(m *Model)
+		filter         func(m *Model)
+		clear          func(m *Model)
+	}{
+		{secTuples, "first 7 tuples (more exist)", "1 of first 7 tuples",
+			func(m *Model) { m.tuplesCapped = true },
+			func(m *Model) { m.tuplesList.Model.SetFilterText("qqq") },
+			func(m *Model) { m.tuplesList.Model.SetFilterText("") }},
+		{secChanges, "latest 7 of 250 changes", "1 of latest 7 changes",
+			func(m *Model) { m.changesCapped, m.changesTotal = true, 250 },
+			func(m *Model) { m.changesList.Model.SetFilterText("qqq") },
+			func(m *Model) { m.changesList.Model.SetFilterText("") }},
+	}
+	for _, c := range cases {
+		t.Run(sectionNames[c.sec], func(t *testing.T) {
+			m := sevenRowsModel()
+			m.section = c.sec
+			c.cap(&m)
+			if got := m.sectionStatus(); got != c.plain {
+				t.Fatalf("unfiltered header = %q, want %q", got, c.plain)
+			}
+			c.filter(&m)
+			if got := m.sectionStatus(); got != c.matched {
+				t.Errorf("filtered header = %q, want %q", got, c.matched)
+			}
+			c.clear(&m)
+			if got := m.sectionStatus(); got != c.plain {
+				t.Errorf("cleared header = %q, want %q", got, c.plain)
+			}
+		})
+	}
+}
+
+func TestProfilesPositionFollowsTheFilter(t *testing.T) {
+	m := sevenRowsModel()
+	m.section = secProfiles
+	m.cli.Config.Profiles = map[string]config.Profile{}
+	for _, n := range []string{"alpha", "beta", "qqq"} {
+		m.cli.Config.Profiles[n] = config.Profile{}
+	}
+	m.profilesList.SetItems(manyItems(3))
+	if got := m.positionText(); got != "profile 1/3" {
+		t.Fatalf("unfiltered profile position = %q, want profile 1/3", got)
+	}
+	m.profilesList.Model.SetFilterText("02")
+	if got := m.positionText(); got != "profile 1/1" {
+		t.Fatalf("filtered profile position = %q, want profile 1/1", got)
 	}
 }

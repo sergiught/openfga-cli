@@ -1519,11 +1519,17 @@ func (m Model) sectionStatus() string {
 			noun = "matching tuple"
 		}
 		if m.tuplesCapped {
+			if shown, ok := filteredRows(m.tuplesList); ok {
+				return fmt.Sprintf("%d of first %d %ss", shown, len(m.tuples), noun)
+			}
 			return fmt.Sprintf("first %d %ss (more exist)", len(m.tuples), noun)
 		}
 		return countRows(m.tuplesList, len(m.tuples), noun)
 	case secChanges:
 		if m.changesCapped {
+			if shown, ok := filteredRows(m.changesList); ok {
+				return fmt.Sprintf("%d of latest %d changes", shown, len(m.changes))
+			}
 			return fmt.Sprintf("latest %d of %d changes", len(m.changes), m.changesTotal)
 		}
 		return countRows(m.changesList, len(m.changes), "change")
