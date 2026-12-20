@@ -1448,8 +1448,15 @@ func (m *Model) populatePalette() {
 			continue
 		}
 		title := c.title
-		if gap := w - lipgloss.Width(title) - lipgloss.Width(c.keyHint); gap >= 2 {
-			title += strings.Repeat(" ", gap) + style.Faint.Render(c.keyHint)
+		// A hint too wide for its row shrinks to the bare key before it is
+		// dropped, so a narrow palette loses hints one row at a time.
+		short, _, _ := strings.Cut(c.keyHint, " (goes to")
+		short, _, _ = strings.Cut(short, " · ")
+		for _, hint := range []string{c.keyHint, short} {
+			if gap := w - lipgloss.Width(title) - lipgloss.Width(hint); hint != "" && gap >= 2 {
+				title += strings.Repeat(" ", gap) + style.Faint.Render(hint)
+				break
+			}
 		}
 		items = append(items, uilist.Item{TitleText: title, Filter: c.title, ID: c.rowID(), Index: i})
 	}

@@ -214,3 +214,74 @@ func TestWriteTupleAt41x10ShowsFieldCounter(t *testing.T) {
 		t.Fatalf("no field counter at 41x10:\n%s", view)
 	}
 }
+
+func TestHistoryFilterShowsSelection(t *testing.T) {
+	tm := queryModelWithHistory()
+	tm, _ = tm.Update(key("H"))
+	tm, _ = tm.Update(key("/"))
+	tm, _ = tm.Update(key("a"))
+	m := tm.(Model)
+	if !m.historyList.SettingFilter() {
+		t.Fatal("setup: the picker is not filtering")
+	}
+	raw := m.View().Content
+	found := false
+	for _, ln := range strings.Split(ansi.Strip(raw), "\n") {
+		if strings.Contains(ln, "┃") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no selected-row bar while filtering:\n%s", ansi.Strip(raw))
+	}
+}
+
+func TestAPILogsEmptySentenceFitsAt80(t *testing.T) {
+	m := press(t, sizedModel(t, 80, 24), "9")
+	view := ansi.Strip(m.View().Content)
+	if strings.Contains(view, "…") && strings.Contains(view, "Requests appear") {
+		t.Fatalf("the API Logs empty sentence is cut at 80x24:\n%s", view)
+	}
+	if !strings.Contains(view, "Requests appear here as they happen") {
+		t.Fatalf("empty sentence missing:\n%s", view)
+	}
+}
+
+func TestEmptyModelPickerSaysNoMatch(t *testing.T) {
+	m := press(t, sizedModel(t, 110, 32), "3")
+	m = press(t, m, "m")
+	if !m.modelPicking {
+		t.Fatal("setup: model picker did not open")
+	}
+	var tm tea.Model = m
+	for _, k := range []string{"/", "z", "z", "z", "z"} {
+		var cmd tea.Cmd
+		tm, cmd = tm.Update(key(k))
+		for _, msg := range collectMsgs(cmd) {
+			tm, _ = tm.Update(msg)
+		}
+	}
+	view := ansi.Strip(m.View().Content)
+	if !strings.Contains(view, "No items.") {
+		t.Fatalf("empty picker is blank:\n%s", view)
+	}
+}
+
+func TestPaletteDropsRowHintsOneAtATime(t *testing.T) {
+	m := sizedModel(t, 80, 24)
+	m.paletteOpen = true
+	m.paletteQuery = ""
+	m.populatePalette()
+	view := ansi.Strip(m.View().Content)
+	// "Edit model DSL" cannot fit "e (goes to Model)" at 80 columns, but its
+	// key still fits; it must not lose the whole hint.
+	for _, ln := range strings.Split(view, "\n") {
+		if strings.Contains(ln, "Edit model DSL") {
+			if !strings.Contains(ln, " e ") {
+				t.Fatalf("the row dropped its whole hint: %q", ln)
+			}
+			return
+		}
+	}
+	t.Fatalf("row missing:\n%s", view)
+}

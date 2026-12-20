@@ -97,6 +97,12 @@ func (d *motionDelegate) Update(msg tea.Msg, m *list.Model) tea.Cmd {
 // Render draws one row. The selected row is marked by a bar; every other row
 // goes through motion untouched.
 func (d *motionDelegate) Render(w io.Writer, m list.Model, index int, item list.Item) {
+	// While the filter is being typed bubbles draws every row unselected, so
+	// the user sees no row that Enter would pick. Draw the selection as it is
+	// once the filter is applied (an empty filter stays dimmed on purpose).
+	if m.FilterState() == list.Filtering && m.FilterValue() != "" {
+		m.SetFilterState(list.FilterApplied)
+	}
 	if index != m.Index() || style.Active.Name == "mono" {
 		d.render(w, m, index, item)
 		return
@@ -457,7 +463,20 @@ func (l *List) View() string {
 	} else {
 		l.Model.Paginator.Type = paginator.Dots
 	}
-	return l.Model.View()
+	v := l.Model.View()
+	// bubbles leaves the body blank while a filter is being typed and matches
+	// nothing; say so, as it does once the filter is applied.
+	if l.Model.FilterState() == list.Filtering && len(l.Model.VisibleItems()) == 0 && len(l.Model.Items()) > 0 {
+		rows := strings.Split(v, "\n")
+		for i := 1; i < len(rows); i++ {
+			if strings.TrimSpace(ansi.Strip(rows[i])) == "" {
+				rows[i] = l.Model.Styles.NoItems.Render("No items.")
+				break
+			}
+		}
+		v = strings.Join(rows, "\n")
+	}
+	return v
 }
 
 // Update forwards a message to the underlying list model.

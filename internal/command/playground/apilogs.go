@@ -102,11 +102,11 @@ func (m Model) apiLogsBody() string {
 	// instead of through Run (which always wires one up); treat that the
 	// same as an empty history rather than crashing.
 	if m.recorder == nil {
-		return m.emptyState(icons.I().APILog, "No API calls yet", "Requests appear here as the playground talks to the server")
+		return m.emptyState(icons.I().APILog, "No API calls yet", "Requests appear here as they happen")
 	}
 	entries := m.recorder.Snapshot()
 	if len(entries) == 0 {
-		return m.emptyState(icons.I().APILog, "No API calls yet", "Requests appear here as the playground talks to the server")
+		return m.emptyState(icons.I().APILog, "No API calls yet", "Requests appear here as they happen")
 	}
 	w, h := m.contentSize()
 	sel := m.apiLogSel
