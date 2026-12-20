@@ -85,7 +85,7 @@ func TestValidatorsCheckShapeAndStayQuietOnEmpty(t *testing.T) {
 func TestBlankFilterObjectIsFlaggedOnSubmit(t *testing.T) {
 	if err := vFilterObject("organization"); err == nil {
 		t.Fatal("a bare type with no colon should be rejected")
-	} else if !strings.Contains(err.Error(), "type prefix") {
+	} else if !strings.Contains(err.Error(), "a type like organization:") {
 		t.Fatalf("message should name the type prefix, got %q", err)
 	}
 }
@@ -146,6 +146,24 @@ func TestValidatorMessagesFitAnEightyColumnDialog(t *testing.T) {
 		}
 		if w := lipgloss.Width(err.Error()); w > budget {
 			t.Errorf("%s: message is %d cells, want at most %d: %q", name, w, budget, err)
+		}
+	}
+}
+
+// vIdent names the rule that was broken, plain and inside a context pair.
+func TestIdentMessagesNameTheRule(t *testing.T) {
+	for _, tc := range []struct {
+		check    func(string) error
+		in, want string
+	}{
+		{vIdent, "1a", "can't start with a digit"},
+		{vIdent, "a b", "letters, digits and _ only"},
+		{vIdent, "a.b", "letters, digits and _ only"},
+		{vContextPairs, "1a=x", "key: can't start with a digit"},
+		{vContextPairs, "a.b=x", "key: letters, digits and _ only"},
+	} {
+		if err := tc.check(tc.in); err == nil || err.Error() != tc.want {
+			t.Errorf("%q: got %v, want %q", tc.in, err, tc.want)
 		}
 	}
 }

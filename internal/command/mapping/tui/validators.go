@@ -130,7 +130,7 @@ func vFilterObject(s string) error {
 	if wholeTemplate(s) {
 		return nil
 	}
-	return errors.New("needs a type prefix like user:")
+	return errors.New("needs a type like organization:")
 }
 
 // vIdent validates a name the mapping refers to elsewhere by hand — a variable,
@@ -145,7 +145,10 @@ func vIdent(s string) error {
 		if r == '_' || unicode.IsLetter(r) || (i > 0 && unicode.IsDigit(r)) {
 			continue
 		}
-		return errors.New("a-z, 0-9, _, no 1st digit")
+		if i == 0 && unicode.IsDigit(r) {
+			return errors.New("can't start with a digit")
+		}
+		return errors.New("letters, digits and _ only")
 	}
 	return nil
 }
