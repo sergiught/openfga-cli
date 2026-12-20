@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
@@ -619,6 +620,7 @@ func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
 	// keeps this loop O(files+tests) instead of O((files+tests)*results); see
 	// wbResultsByStem.
 	byStem := m.wbResultsByStem()
+	paneW, _ := m.contentSize()
 	for i, n := range m.wbVisibleNodesIdx(byStem) {
 		selected := i == m.wb.treeSel
 		var row string
@@ -635,8 +637,10 @@ func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
 			// selectable until there are results to select.
 			if !m.wb.collapsed[tf.Path] && len(wbFileTestsIdx(byStem, m.wb.workspace, tf)) == 0 {
 				for _, t := range tf.Tests {
-					lines = append(lines, wbPendingTestRow(t.Name))
-					nodeIdx = append(nodeIdx, -1)
+					for _, l := range strings.Split(wbPendingTestRow(t.Name, paneW), "\n") {
+						lines = append(lines, l)
+						nodeIdx = append(nodeIdx, -1)
+					}
 				}
 			}
 			continue
@@ -646,15 +650,18 @@ func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
 			if n.testIdx >= len(tests) {
 				continue
 			}
-			row = wbTreeTestRow(tests[n.testIdx], wbFileStem(m.wb.workspace, tf), selected, m.focus == shell.FocusPanel)
+			row = wbTreeTestRow(tests[n.testIdx], wbFileStem(m.wb.workspace, tf), selected, m.focus == shell.FocusPanel, paneW)
 		default:
 			continue
 		}
 		if selected {
 			selLine = len(lines)
 		}
-		lines = append(lines, row)
-		nodeIdx = append(nodeIdx, i)
+		// A test name too long for the pane wraps onto rows of the same node.
+		for _, l := range strings.Split(row, "\n") {
+			lines = append(lines, l)
+			nodeIdx = append(nodeIdx, i)
+		}
 	}
 	return lines, selLine, nodeIdx
 }
@@ -803,7 +810,9 @@ func (m Model) wbTreeFileRowIdx(byStem map[string][]modeltest.TestResult, tf *mo
 
 // wbTreeTestRow renders a test node nested under its file: a ✓/✗ marker and the
 // bare test name, indented six columns, or marked with the lists' selection bar when selected.
-func wbTreeTestRow(r modeltest.TestResult, stem string, selected, focused bool) string {
+// A name wider than the pane w wraps onto further rows (joined by "\n") that
+// start under the name's first character.
+func wbTreeTestRow(r modeltest.TestResult, stem string, selected, focused bool, w int) string {
 	marker := style.Success.Render(testPassMark())
 	if !r.Passed {
 		marker = style.Failure.Render(testFailMark())
@@ -812,19 +821,48 @@ func wbTreeTestRow(r modeltest.TestResult, stem string, selected, focused bool) 
 	if selected {
 		sel := list.SelectedStyle(focused)
 		text := sel.UnsetBorderStyle().UnsetPaddingLeft()
-		return sel.Render("    "+marker+" ") + text.Render(safeText(label))
+		lead := "    " + marker + " "
+		prefix := sel.Render(lead)
+		pieces := wbWrapName(safeText(label), w-lipgloss.Width(prefix))
+		pad := sel.Render(strings.Repeat(" ", lipgloss.Width(lead)))
+		rows := make([]string, len(pieces))
+		for i, p := range pieces {
+			rows[i] = pad + text.Render(p)
+		}
+		rows[0] = prefix + text.Render(pieces[0])
+		return strings.Join(rows, "\n")
 	}
-	return "      " + marker + " " + safeText(label)
+	lead := "      " + marker + " "
+	return wbJoinWrapped(lead, safeText(label), w, func(s string) string { return s })
 }
 
 // wbPendingTestRow renders a test that has not run yet: its name, greyed, under
-// its file.
-func wbPendingTestRow(name string) string {
+// its file, wrapped like wbTreeTestRow's.
+func wbPendingTestRow(name string, w int) string {
 	bullet := "·"
 	if icons.Current() == icons.ModeOff {
 		bullet = "-"
 	}
-	return style.Faint.Render("      " + bullet + " " + safeText(name))
+	return wbJoinWrapped("      "+bullet+" ", safeText(name), w, func(s string) string { return style.Faint.Render(s) })
+}
+
+// wbWrapName wraps a test name to w columns (at least one).
+func wbWrapName(name string, w int) []string {
+	return strings.Split(ansi.Wrap(name, max(w, 1), ""), "\n")
+}
+
+// wbJoinWrapped is lead followed by name wrapped to the pane width w, every
+// continuation row indented to start under the name's first character; paint
+// styles each row.
+func wbJoinWrapped(lead, name string, w int, paint func(string) string) string {
+	lw := lipgloss.Width(lead)
+	pieces := wbWrapName(name, w-lw)
+	rows := make([]string, len(pieces))
+	for i, p := range pieces {
+		rows[i] = paint(strings.Repeat(" ", lw) + p)
+	}
+	rows[0] = paint(lead + pieces[0])
+	return strings.Join(rows, "\n")
 }
 
 // padRight pads s with spaces to display-width w, for aligning the coverage

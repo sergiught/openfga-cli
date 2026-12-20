@@ -5,6 +5,9 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
+
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/fga"
@@ -299,4 +302,57 @@ func TestRootScrollXAlignsOrFits(t *testing.T) {
 	if got := rootScrollX("  "+strings.Repeat("x", 6)+"\n", 30); got != 0 {
 		t.Errorf("a tree that fits at the left stays at 0: got %d", got)
 	}
+}
+
+// A test name too long for the pane wraps onto rows that start under the
+// name's first character, not at column 0, and stays one clickable node.
+func TestLongTestNameWrapsUnderItsFirstCharacter(t *testing.T) {
+	long := "owner-of-a-document-can-always-view-it-through-the-parent-folder-chain"
+	check := func(t *testing.T, rows []string, nodeIdx []int, firstCol int, selectable bool) {
+		t.Helper()
+		var rowsWithName []int
+		for i, r := range rows {
+			if strings.Contains(stripANSIView(r), "owner") || (len(rowsWithName) > 0 && i == rowsWithName[len(rowsWithName)-1]+1 && strings.TrimSpace(stripANSIView(r)) != "") {
+				rowsWithName = append(rowsWithName, i)
+			}
+		}
+		if len(rowsWithName) < 2 {
+			t.Fatalf("the name did not wrap:\n%s", stripANSIView(strings.Join(rows, "\n")))
+		}
+		for _, i := range rowsWithName[1:] {
+			plain := stripANSIView(rows[i])
+			if got := len(plain) - len(strings.TrimLeft(plain, " ")); got != firstCol {
+				t.Errorf("continuation row %q starts at column %d, want %d", plain, got, firstCol)
+			}
+			if selectable && nodeIdx[i] != nodeIdx[rowsWithName[0]] {
+				t.Errorf("continuation row %d belongs to node %d, want %d", i, nodeIdx[i], nodeIdx[rowsWithName[0]])
+			}
+		}
+	}
+	base := sizedModel(t, 60, 24)
+	w, _ := base.contentSize()
+	t.Run("before a run", func(t *testing.T) {
+		m := testsPanel(t)
+		m = resizedTo(m, 60, 24)
+		m.wb.files[0].Tests = []modeltest.Test{{Name: long}}
+		lines, _, nodeIdx := m.wbTreeRowNodes()
+		check(t, lines, nodeIdx, 8, false)
+		for _, l := range lines {
+			if lipgloss.Width(l) > w {
+				t.Errorf("row wider than the %d-column pane: %q", w, stripANSIView(l))
+			}
+		}
+	})
+	t.Run("after a run", func(t *testing.T) {
+		m := seedTreeModel(t)
+		m = resizedTo(m, 60, 24)
+		m.wb.results = []modeltest.TestResult{{Name: "documents/" + long, Passed: true}}
+		lines, _, nodeIdx := m.wbTreeRowNodes()
+		check(t, lines, nodeIdx, 8, true)
+	})
+}
+
+func resizedTo(m Model, w, h int) Model {
+	nm, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	return nm.(Model)
 }
