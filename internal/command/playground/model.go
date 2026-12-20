@@ -2258,6 +2258,24 @@ func errStr(err error) string {
 	return safeMultiline(err.Error())
 }
 
+// tupleWriteErrStr is errStr for a failed tuple write. When the server says the
+// tuple already exists it leads with that in the TUI's tuple notation, built
+// from what the user submitted, and keeps the server's text below as detail.
+// The match is on the message because a server that reports the failure as an
+// internal error sends no error code to match on.
+func tupleWriteErrStr(err error, draft []string) string {
+	raw := errStr(err)
+	var apiErr *openfga.ErrorResponse
+	if !errors.As(err, &apiErr) || !strings.Contains(apiErr.Message, "cannot write a tuple which already exists") || len(draft) < 3 {
+		return raw
+	}
+	key, perr := fga.ParseTuple(draft[0], draft[1], draft[2])
+	if perr != nil {
+		return raw
+	}
+	return "tuple " + fga.FormatTuple(key) + " already exists\n\n" + raw
+}
+
 func safeText(s string) string {
 	return style.SanitizeTerminal(s)
 }

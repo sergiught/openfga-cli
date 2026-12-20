@@ -125,3 +125,34 @@ func TestOutsideClickKeepsForm(t *testing.T) {
 		t.Fatal("outside click must still close the palette")
 	}
 }
+
+// dupTupleErr is the embedded server's reply to writing a tuple that already
+// exists, captured from a real double write.
+func dupTupleErr() error {
+	return &openfga.InternalError{ErrorResponse: &openfga.ErrorResponse{
+		Message: "cannot write a tuple which already exists: user: 'user:anne', relation: 'viewer', object: 'document:budget': tuple to be written already existed or the tuple to be deleted did not exist",
+	}}
+}
+
+func TestDuplicateTupleErrorUsesTupleNotation(t *testing.T) {
+	configtest.Isolate(t)
+	m := submitTupleForm(t)
+	nm, _ := m.Update(tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), err: dupTupleErr()})
+	got := nm.(Model)
+	first, rest, _ := strings.Cut(got.formErr, "\n")
+	if first != "tuple user:anne viewer document:budget already exists" {
+		t.Fatalf("first line = %q", first)
+	}
+	if !strings.Contains(rest, "user: 'user:anne', relation: 'viewer'") {
+		t.Fatalf("raw server text missing below: %q", rest)
+	}
+}
+
+func TestOtherTupleWriteErrorStaysRaw(t *testing.T) {
+	configtest.Isolate(t)
+	m := submitTupleForm(t)
+	nm, _ := m.Update(tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), err: apiErr()})
+	if got := nm.(Model).formErr; got != "type 'document' not found" {
+		t.Fatalf("formErr = %q", got)
+	}
+}

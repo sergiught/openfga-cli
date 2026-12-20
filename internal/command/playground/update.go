@@ -754,7 +754,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.form.SetValues(draft)
 				m.form.Resume()
 				m.formKind = formWriteTuple
-				m.formErr = errStr(msg.err)
+				m.formErr = tupleWriteErrStr(msg.err, draft)
 				m.status = ""
 				return m, m.form.Init()
 			}
