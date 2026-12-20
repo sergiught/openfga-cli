@@ -11,6 +11,7 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/fga"
 )
 
 func apiErr() error {
@@ -154,5 +155,18 @@ func TestOtherTupleWriteErrorStaysRaw(t *testing.T) {
 	nm, _ := m.Update(tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), err: apiErr()})
 	if got := nm.(Model).formErr; got != "type 'document' not found" {
 		t.Fatalf("formErr = %q", got)
+	}
+}
+
+func TestDuplicateTupleErrorKeepsCondition(t *testing.T) {
+	configtest.Isolate(t)
+	m := submitTupleForm(t)
+	m.tupleDraft = []string{"user:anne", "viewer", "document:budget", "non_expired_grant", `{"grant_duration":"10m"}`}
+	want := fga.FormatTuple(openfga.TupleKey{User: "user:anne", Relation: "viewer", Object: "document:budget",
+		Condition: &openfga.RelationshipCondition{Name: "non_expired_grant"}})
+	nm, _ := m.Update(tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), err: dupTupleErr()})
+	first, _, _ := strings.Cut(nm.(Model).formErr, "\n")
+	if first != "tuple "+want+" already exists" || !strings.Contains(first, "[non_expired_grant]") {
+		t.Fatalf("first line = %q, want tuple %q", first, want)
 	}
 }

@@ -2269,11 +2269,29 @@ func tupleWriteErrStr(err error, draft []string) string {
 	if !errors.As(err, &apiErr) || !strings.Contains(apiErr.Message, "cannot write a tuple which already exists") || len(draft) < 3 {
 		return raw
 	}
-	key, perr := fga.ParseTuple(draft[0], draft[1], draft[2])
+	key, perr := tupleKeyFromDraft(draft)
 	if perr != nil {
 		return raw
 	}
 	return "tuple " + fga.FormatTuple(key) + " already exists\n\n" + raw
+}
+
+// tupleKeyFromDraft builds the tuple a Write Tuple form submission stands for,
+// condition included, so the write and any message about it share one key.
+func tupleKeyFromDraft(vals []string) (openfga.TupleKey, error) {
+	key, err := fga.ParseTuple(vals[0], vals[1], vals[2])
+	if err != nil {
+		return key, err
+	}
+	// The condition fields exist only for models with conditions.
+	if len(vals) >= 5 {
+		cond, err := parseCondition(vals[3], vals[4])
+		if err != nil {
+			return key, err
+		}
+		key.Condition = cond
+	}
+	return key, nil
 }
 
 func safeText(s string) string {

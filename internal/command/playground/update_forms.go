@@ -151,17 +151,9 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = m.mutationStatus
 			return m, createStoreCmd(m.ctx, m.client, m.mutationOrigin("", "", m.storeCreateGen), name)
 		case formWriteTuple:
-			key, err := fga.ParseTuple(vals[0], vals[1], vals[2])
+			key, err := tupleKeyFromDraft(vals)
 			if err != nil {
 				return resume(err.Error())
-			}
-			// The condition fields exist only for models with conditions.
-			if len(vals) >= 5 {
-				cond, err := parseCondition(vals[3], vals[4])
-				if err != nil {
-					return resume(err.Error())
-				}
-				key.Condition = cond
 			}
 			m.tupleDraft, m.tupleDraftSection = vals, m.section
 			m.beginLoad()
