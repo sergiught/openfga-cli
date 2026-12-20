@@ -323,11 +323,22 @@ func (m Model) reviewCard(cur int) (string, string) {
 	return title, strings.Join(b, "\n")
 }
 
+// writeDialogSize is the dialog's interior. In the small regime the shell
+// gives the box every row its gaps would take, so the dialog spends them on
+// content instead of leaving them blank under the box.
+func (m Model) writeDialogSize() (int, int) {
+	w, h := m.sh.WideDialogSize()
+	if h <= 3 {
+		h = max(h, m.sh.DialogBodyRows(true))
+	}
+	return w, h
+}
+
 // writeDialogLayout builds the write dialog's fixed lines above the diff and
 // its footer, plus how many diff lines fit between them.
 func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 	o := m.opt
-	w, h := m.sh.WideDialogSize()
+	w, h := m.writeDialogSize()
 	store := m.currentStoreName()
 	if store == "" {
 		store = m.storeID
@@ -434,7 +445,7 @@ func (m Model) wrappedDialogBody() []string {
 
 // writeDialogBody renders the write dialog.
 func (m Model) writeDialogBody() string {
-	w, h := m.sh.WideDialogSize()
+	w, h := m.writeDialogSize()
 	head, foot, diffH := m.writeDialogLayout()
 	lines := append([]string{}, head...)
 	lines = append(lines, "")

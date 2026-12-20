@@ -337,7 +337,10 @@ func (m Model) helpFooterText() string {
 	if m.sh == nil {
 		return helpFooter
 	}
-	w, _ := m.sh.WideDialogSize()
+	w, h := m.sh.WideDialogSize()
+	if h > 3 { // only the small regime trades words for a row
+		return helpFooter
+	}
 	const more = len(" · 999 more")
 	for _, f := range append([]string{helpFooter}, helpFooterShorter...) {
 		if ansi.StringWidth(icons.ASCII(f))+more <= w {
@@ -2014,9 +2017,9 @@ func (m Model) formRows() (head, form int) {
 // long one would wrap, and the list cut to the rows the box has left, so the
 // first item stays on screen at the smallest sizes.
 func (m Model) pickerBody(list, long, short string) string {
-	w, _ := m.sh.DialogSize()
+	w, h := m.sh.DialogSize()
 	hint := icons.ASCII(long)
-	if ansi.StringWidth(hint) > w {
+	if h <= 3 && ansi.StringWidth(hint) > w { // only the small regime swaps in the short hint
 		hint = icons.ASCII(short)
 	}
 	hint = ansi.Wrap(hint, w, "")

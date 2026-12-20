@@ -150,3 +150,63 @@ func TestDialogsKeepTheirKeyRowAtTheSmallestSizes(t *testing.T) {
 		}
 	}
 }
+
+// A validation error at the smallest sizes keeps the typed input and the start
+// of the message on screen, without the scrolling layout taking over.
+func TestFormErrorKeepsInputAndMessageAtSmallestSizes(t *testing.T) {
+	for _, kind := range []formKind{formWriteTuple, formTupleFilter} {
+		for _, sz := range [][2]int{{40, 10}, {40, 11}} {
+			m := sizedModel(t, sz[0], sz[1])
+			m.section = secTuples
+			nm, _ := m.enterForm(kind)
+			tm := nm
+			tm, _ = tm.Update(key("z"))
+			tm, _ = tm.Update(key("q"))
+			tm, _ = tm.Update(key("ctrl+s"))
+			got := ansi.Strip(tm.(Model).viewString())
+			if !strings.Contains(got, "zq") || strings.Contains(got, " more") || strings.Contains(got, "pgup/pgdn scroll") {
+				t.Errorf("kind %v %dx%d: want the input and no scroll cue:\n%s", kind, sz[0], sz[1], got)
+			}
+			if sz[1] == 10 && !strings.Contains(got, "must") && !strings.Contains(got, "valid") && !strings.Contains(got, "type") && !strings.Contains(got, "expected") {
+				t.Errorf("kind %v %dx%d: no error text:\n%s", kind, sz[0], sz[1], got)
+			}
+		}
+	}
+}
+
+// The write dialog spends every row its box can have on content: no blank row
+// sits between the box and the status row while content is still hidden.
+func TestWriteDialogLeavesNoBlankRowsUnderItsBox(t *testing.T) {
+	for _, sz := range [][2]int{{40, 10}, {40, 11}, {44, 12}} {
+		m := sizedModel(t, sz[0], sz[1])
+		m.section = secModel
+		m.opt.subset = &optimize.RewriteResult{}
+		m.opt.dialog, m.opt.writeNoGraph = true, "no graph"
+		m.opt.dialogDiff = []string{"- old line", "+ new line", "+ more", "+ more2", "+ more3"}
+		rows := strings.Split(ansi.Strip(m.viewString()), "\n")
+		for y, r := range rows {
+			if strings.Contains(r, "╰") {
+				if y+1 >= len(rows) || !strings.Contains(rows[y+1], "MODEL") {
+					t.Errorf("%dx%d: blank rows between the box and the status row:\n%s", sz[0], sz[1], strings.Join(rows, "\n"))
+				}
+			}
+		}
+	}
+}
+
+// The model picker keeps its full hint wherever the base had room to wrap it,
+// and swaps in the short one only in the small regime.
+func TestPickerKeepsLongHintOutsideTheSmallRegime(t *testing.T) {
+	for _, sz := range [][2]int{{100, 30}, {80, 24}, {40, 10}} {
+		m := sizedModel(t, sz[0], sz[1])
+		m.section, m.modelPicking = secModel, true
+		got := ansi.Strip(m.viewString())
+		small := sz[1] == 10
+		if has := strings.Contains(got, "enter load"); has == small {
+			t.Errorf("%dx%d: long hint shown = %v:\n%s", sz[0], sz[1], has, got)
+		}
+		if small && (!strings.Contains(got, "↵ load · esc") || !strings.Contains(got, "model-1")) {
+			t.Errorf("%dx%d: want the short hint and an item:\n%s", sz[0], sz[1], got)
+		}
+	}
+}

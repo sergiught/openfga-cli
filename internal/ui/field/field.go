@@ -919,12 +919,14 @@ func (f *Form) View() string {
 	if f.height > 0 && len(lines) > f.height && blocks[f.focus] != nil {
 		focusBlock := blocks[f.focus]
 		if f.fields[f.focus].err != "" && len(focusBlock) > f.height {
+			// The message wins over the label. Rows are cut, never wrapped, so
+			// the window keeps its height inside a narrow box.
+			errRow := ansi.Truncate(focusBlock[len(focusBlock)-1], f.width, "…")
 			if f.height == 1 {
-				return focusBlock[len(focusBlock)-1]
+				return errRow
 			}
-			compact := append([]string(nil), focusBlock[:f.height]...)
-			compact[f.height-1] += "  " + focusBlock[len(focusBlock)-1]
-			return strings.Join(compact, "\n")
+			input := ansi.Truncate(focusBlock[len(focusBlock)-2], f.width, "…")
+			return input + "\n" + errRow
 		}
 		start := starts[f.focus]
 		end := start + len(blocks[f.focus])

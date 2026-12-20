@@ -230,7 +230,7 @@ func TestFormViewportFollowsFocusAndValidationError(t *testing.T) {
 	f.Update(key("enter")) // advance
 	f.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	view = ansi.Strip(f.View())
-	if len(strings.Split(view, "\n")) > 2 || !strings.Contains(view, "Three") || !strings.Contains(view, "three is invalid") {
+	if len(strings.Split(view, "\n")) > 2 || !strings.Contains(view, "three is invalid") {
 		t.Fatalf("validation should focus and reveal the first error:\n%s", view)
 	}
 }
@@ -744,6 +744,35 @@ func TestWindowedFormOneRowShowsTheInput(t *testing.T) {
 		}
 		if has := strings.Contains(v, "Two"); has != (h == 2) {
 			t.Fatalf("height %d: label shown = %v:\n%s", h, has, v)
+		}
+	}
+}
+
+func TestWindowedFormErrorKeepsInputAndMessage(t *testing.T) {
+	long := "x is not a valid user, expected type:id such as user:anne"
+	for _, h := range []int{1, 2} {
+		f := NewForm(New("One", "").WithValidate(func(string) error { return errors.New(long) }), New("Two", ""))
+		f.SetWidth(26)
+		f.SetHeight(h)
+		f.Init()
+		f.Update(key("z"))
+		f.Update(key("q"))
+		f.Update(key("ctrl+s"))
+		rows := strings.Split(ansi.Strip(f.View()), "\n")
+		if len(rows) != h {
+			t.Fatalf("height %d: %d rows:\n%s", h, len(rows), strings.Join(rows, "\n"))
+		}
+		for _, r := range rows {
+			if ansi.StringWidth(r) > 26 {
+				t.Fatalf("height %d: row wider than the form: %q", h, r)
+			}
+		}
+		last := rows[h-1]
+		if !strings.Contains(last, "x is not") || !strings.HasSuffix(strings.TrimSpace(last), "…") {
+			t.Fatalf("height %d: error row = %q, want its start cut with an ellipsis", h, last)
+		}
+		if h == 2 && !strings.Contains(rows[0], "zq") {
+			t.Fatalf("height 2: input row = %q, want the typed text", rows[0])
 		}
 	}
 }

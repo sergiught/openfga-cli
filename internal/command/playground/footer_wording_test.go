@@ -52,11 +52,7 @@ func TestHelpFooterSingleLineNoZeroMore(t *testing.T) {
 				t.Fatalf("width %d offset %d: box is %d rows, want %d", w, off, len(rows), height)
 			}
 			flat := strings.Join(rows, " ")
-			hint := "↑↓ pgup/pgdn scroll"
-			if w == 40 { // too narrow for the long footer plus " · N more"
-				hint = "↑↓ scroll · esc"
-			}
-			if strings.Count(flat, hint) != 1 {
+			if strings.Count(flat, "↑↓ pgup/pgdn scroll") != 1 {
 				t.Fatalf("width %d offset %d: want one scroll hint:\n%s", w, off, strings.Join(rows, "\n"))
 			}
 			if regexp.MustCompile(`(^|\D)0 more`).MatchString(flat) {
