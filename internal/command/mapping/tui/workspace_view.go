@@ -27,10 +27,20 @@ const (
 
 var paneNames = [paneCount]string{"Rules", "Check", "Tests", "Apply"}
 
+// tooSmallView is the notice shown under the minimum size, wrapped on word
+// boundaries so a narrow terminal still reads the size it asks for.
+func tooSmallView(width, height int) string {
+	msg := "terminal too small — need at least 60×16"
+	if icons.Current() == icons.ModeOff {
+		msg = "terminal too small - need at least 60x16"
+	}
+	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center,
+		style.Faint.Render(ansi.Wrap(msg, max(width, 1), "")))
+}
+
 func (w *workspace) View() string {
 	if w.width < minWidth || w.height < minHeight {
-		return lipgloss.Place(w.width, w.height, lipgloss.Center, lipgloss.Center,
-			style.Faint.Render("terminal too small — need at least 60×16"))
+		return tooSmallView(w.width, w.height)
 	}
 	w.sh.SetSidebar(w.nav())
 	w.sh.SetBrand(w.opts.Version)

@@ -45,8 +45,13 @@ func (m Model) viewString() string {
 		return "\n  " + m.spinner.View() + " starting ofga…"
 	}
 	if m.width < 40 || m.height < 10 {
+		msg := "terminal too small — need at least 40×10"
+		if icons.Current() == icons.ModeOff {
+			msg = "terminal too small - need at least 40x10"
+		}
+		// Wrapped on word boundaries, so a narrow terminal still reads the size.
 		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
-			style.Faint.Render("terminal too small — need at least 40×10"))
+			style.Faint.Render(ansi.Wrap(msg, max(m.width, 1), "")))
 	}
 	m.feedListFocus()
 	m.sh.SetSidebar(m.sidebarNav())

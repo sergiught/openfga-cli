@@ -404,8 +404,7 @@ func (h *startScreen) Update(msg tea.Msg) tea.Cmd {
 
 func (h *startScreen) View() string {
 	if h.width < minWidth || h.height < minHeight {
-		return lipgloss.Place(h.width, h.height, lipgloss.Center, lipgloss.Center,
-			style.Faint.Render("terminal too small — need at least 60×16"))
+		return tooSmallView(h.width, h.height)
 	}
 	h.sh.SetSidebar(nil)
 	h.sh.SetBrand(h.opts.Version)

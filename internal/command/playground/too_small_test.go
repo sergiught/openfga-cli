@@ -1,0 +1,41 @@
+package playground
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+)
+
+var spaces = regexp.MustCompile(`\s+`)
+
+// Under the minimum size the notice wraps on word boundaries, so the size it
+// asks for stays whole down to 20 columns; with glyphs off it is plain ASCII.
+func TestTooSmallNoticeWrapsAndKeepsItsSize(t *testing.T) {
+	for _, mode := range []icons.Mode{icons.ModeUnicode, icons.ModeOff} {
+		prev := icons.Current()
+		icons.Apply(mode)
+		t.Cleanup(func() { icons.Apply(prev) })
+		for _, w := range []int{30, 20} {
+			m := sizedModel(t, w, 8)
+			view := stripANSIView(m.viewString())
+			flat := spaces.ReplaceAllString(strings.ReplaceAll(view, "\n", " "), " ")
+			want := "40×10"
+			if mode == icons.ModeOff {
+				want = "40x10"
+			}
+			if !strings.Contains(flat, want) {
+				t.Errorf("mode %v width %d: size %q cut:\n%s", mode, w, want, view)
+			}
+			if mode == icons.ModeOff {
+				for i := 0; i < len(view); i++ {
+					if view[i] >= 0x80 {
+						t.Errorf("width %d: non-ASCII byte in glyphs-off notice:\n%s", w, view)
+						break
+					}
+				}
+			}
+		}
+	}
+}

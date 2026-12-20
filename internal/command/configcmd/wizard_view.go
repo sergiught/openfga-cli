@@ -6,9 +6,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/logo"
 	"github.com/sergiught/openfga-cli/internal/ui/picker"
 )
@@ -71,9 +73,14 @@ const wordmarkMinHeight = 30
 
 func (m *wizardModel) viewString() string {
 	if m.width < 44 || m.height < 16 {
+		msg := "terminal too small — need at least 44×16"
+		if icons.Current() == icons.ModeOff {
+			msg = "terminal too small - need at least 44x16"
+		}
+		// Wrapped on word boundaries, so a narrow terminal still reads the size.
 		return lipgloss.Place(max(m.width, 1), max(m.height, 1),
 			lipgloss.Center, lipgloss.Center,
-			style.Faint.Render("terminal too small — need at least 44×16"))
+			style.Faint.Render(ansi.Wrap(msg, max(m.width, 1), "")))
 	}
 
 	info := m.info()
