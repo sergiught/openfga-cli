@@ -297,6 +297,26 @@ func (m Model) helpBody() string {
 // " · N more" while the overlay still has lines below.
 const helpFooter = "↑↓ pgup/pgdn scroll · ? / esc / q / ↵ close"
 
+// helpFooterShorter are the footers tried in turn when the long one would
+// wrap and cost the overlay a body row at the smallest widths.
+var helpFooterShorter = []string{"↑↓ scroll · esc close", "↑↓ scroll · esc", "↑↓ · esc"}
+
+// helpFooterText is the longest footer that stays on one row inside the
+// overlay with the shell's " · 999 more" after it.
+func (m Model) helpFooterText() string {
+	if m.sh == nil {
+		return helpFooter
+	}
+	w, _ := m.sh.WideDialogSize()
+	const more = len(" · 999 more")
+	for _, f := range append([]string{helpFooter}, helpFooterShorter...) {
+		if ansi.StringWidth(icons.ASCII(f))+more <= w {
+			return f
+		}
+	}
+	return helpFooterShorter[len(helpFooterShorter)-1]
+}
+
 // mainTitle is the panel header: the section name, with a "▸ sub-mode"
 // breadcrumb appended when a layered sub-mode (DSL editor, model picker,
 // resolution tree) is active, so it's clear where you are.
@@ -1919,7 +1939,7 @@ func formHeadRows(kind formKind) int {
 // open form dialog, so a short terminal scrolls the fields, never the hint.
 func (m Model) dialogFooter() string {
 	if m.helpOpen {
-		return style.Faint.Render(helpFooter)
+		return style.Faint.Render(m.helpFooterText())
 	}
 	if !m.formDialogActive() {
 		return ""

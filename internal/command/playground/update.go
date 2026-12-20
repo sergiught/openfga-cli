@@ -10,6 +10,7 @@ import (
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/dsl"
@@ -1705,8 +1706,32 @@ func (m *Model) reflowEditorScroll() {
 }
 
 // scrollHelp moves the help overlay by delta lines, clamped to its content.
+// A window that would show only blank rows (the spacer between groups) moves
+// on, in the direction of the scroll, to the next row with text.
 func (m *Model) scrollHelp(delta int) {
-	m.helpScroll = min(max(m.helpScroll+delta, 0), m.sh.DialogMaxScroll(m.helpBody()))
+	body := m.helpBody()
+	maxOff := m.sh.DialogMaxScroll(body)
+	m.helpScroll = min(max(m.helpScroll+delta, 0), maxOff)
+	if maxOff == 0 {
+		return
+	}
+	lines := m.sh.DialogBodyLines(body)
+	rows := len(lines) - maxOff
+	blank := func(off int) bool {
+		for _, l := range lines[off : off+rows] {
+			if strings.TrimSpace(ansi.Strip(l)) != "" {
+				return false
+			}
+		}
+		return true
+	}
+	step := 1
+	if delta < 0 {
+		step = -1
+	}
+	for blank(m.helpScroll) && m.helpScroll+step >= 0 && m.helpScroll+step <= maxOff {
+		m.helpScroll += step
+	}
 }
 
 // scrollMessageDialog scrolls the open error or confirm dialog for a scroll key,

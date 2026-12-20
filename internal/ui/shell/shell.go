@@ -482,6 +482,12 @@ func (s *Shell) DialogMaxScroll(body string) int {
 	return strings.Count(s.wrapDialogBody(body), "\n") + 1 - l.bodyRows
 }
 
+// DialogBodyLines is body wrapped the way the dialog draws it, one entry per
+// row, so a caller can inspect what a scroll offset would show.
+func (s *Shell) DialogBodyLines(body string) []string {
+	return strings.Split(s.wrapDialogBody(body), "\n")
+}
+
 // SetWideDialog is SetDialog for content that needs room: the dialog spans
 // the terminal (width-8) instead of half of it.
 func (s *Shell) SetWideDialog(title, body string, accent ...color.Color) {

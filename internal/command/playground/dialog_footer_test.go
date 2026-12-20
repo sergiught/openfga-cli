@@ -1,0 +1,71 @@
+package playground
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/sergiught/openfga-cli/internal/optimize"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+)
+
+// At the smallest widths the help overlay's footer, with the shell's " · N
+// more", stays on one row, and paging never lands on a window of blank rows.
+func TestHelpOverlayKeepsOneFooterRowAndNoBlankWindow(t *testing.T) {
+	for _, off := range []bool{false, true} {
+		for _, sz := range [][2]int{{40, 10}, {40, 11}, {44, 12}} {
+			prev := icons.Current()
+			if off {
+				icons.Apply(icons.ModeOff)
+			}
+			m := sizedModel(t, sz[0], sz[1])
+			m.helpOpen = true
+			for step := 0; step < 200; step++ {
+				rows := strings.Split(ansi.Strip(m.viewString()), "\n")
+				title, bottom := -1, -1
+				for y, r := range rows {
+					switch {
+					case strings.Contains(r, "Keybindings"):
+						title = y
+					case strings.Contains(r, "╰"):
+						bottom = y
+					}
+				}
+				foot := bottom - 1
+				if title < 0 || bottom < 0 || !strings.HasPrefix(strings.TrimSpace(strings.Trim(rows[foot], "│ ")), map[bool]string{false: "↑↓", true: "up/down"}[off]) {
+					t.Fatalf("%dx%d off=%v step %d: footer is not one last row:\n%s", sz[0], sz[1], off, step, strings.Join(rows, "\n"))
+				}
+				blank := true
+				for _, r := range rows[title+1 : foot] {
+					blank = blank && strings.TrimSpace(strings.Trim(r, "│ ")) == ""
+				}
+				if blank {
+					t.Fatalf("%dx%d off=%v step %d: the body window is all blank:\n%s", sz[0], sz[1], off, step, strings.Join(rows, "\n"))
+				}
+				before := m.helpScroll
+				nm, _ := m.Update(key("pgdown"))
+				m = nm.(Model)
+				if m.helpScroll == before {
+					break
+				}
+			}
+			icons.Apply(prev)
+		}
+	}
+}
+
+// The write dialog wraps its own footer like a shell footer, so `esc cancel`
+// is readable at 40 to 44 columns instead of cut off.
+func TestWriteDialogFooterWrapsInsteadOfTruncating(t *testing.T) {
+	for _, sz := range [][2]int{{40, 11}, {44, 12}} {
+		m := sizedModel(t, sz[0], sz[1])
+		m.section = secModel
+		m.opt.subset = &optimize.RewriteResult{}
+		m.opt.dialog, m.opt.writeNoGraph = true, "no graph"
+		view := ansi.Strip(m.viewString())
+		if !strings.Contains(view, "esc cancel") || strings.Contains(view, "write…") {
+			t.Errorf("%dx%d: footer cut off:\n%s", sz[0], sz[1], view)
+		}
+	}
+}
