@@ -133,6 +133,7 @@ func TestTestsAOpensTheNewTestPromptAndNStillDoes(t *testing.T) {
 func TestSidebarHReplayOpensHistory(t *testing.T) {
 	m := sidebarModel(secQuery)
 	m.history = []histEntry{{mode: "check", vals: [3]string{"user:anne", "reader", "doc:1"}, ok: true}}
+	m.hasResult, m.result.badge = true, true // w why is advertised once there is a result
 	if !m.advertisesKey("H") || !m.advertisesKey("w") {
 		t.Fatal("the Query footer must advertise w and H")
 	}
@@ -186,6 +187,7 @@ func TestSectionHintsUseTheRulingKeymap(t *testing.T) {
 
 	q := newTestModel().(Model)
 	q.section, q.focus = secQuery, shell.FocusPanel
+	q.hasResult, q.result.badge = true, true
 	if k := join(q); !strings.Contains(k, "w why") || !strings.Contains(k, "H recent") {
 		t.Fatalf("Query footer = %q", k)
 	}

@@ -301,15 +301,15 @@ func TestHelpOverlayIsCappedAndScrolls(t *testing.T) {
 	if !strings.Contains(first, "╭") || !strings.Contains(first, "╰") || !strings.Contains(first, "more") {
 		t.Fatalf("help overlay should be a closed box with a scroll hint:\n%s", first)
 	}
-	if strings.Contains(first, "? esc q close") {
-		t.Fatalf("the closing hint should start below the fold:\n%s", first)
+	if strings.Contains(first, "ctrl+c") {
+		t.Fatalf("the last help row should start below the fold:\n%s", first)
 	}
 	for i := 0; i < 80; i++ {
 		m, _ = m.Update(key("down"))
 	}
 	last := ansi.Strip(m.(Model).viewString())
-	if !strings.Contains(last, "? esc q close") {
-		t.Fatalf("scrolling down should reach the end of the help:\n%s", last)
+	if !strings.Contains(last, "ctrl+c") || strings.Contains(last, " more") || !strings.Contains(last, "↑↓ pgup/pgdn scroll · ? / esc / q / ↵ close") {
+		t.Fatalf("scrolling down should reach the end of the help, footer kept, no more cue:\n%s", last)
 	}
 	if !strings.Contains(last, "╭") || !strings.Contains(last, "╰") {
 		t.Fatalf("the border moved:\n%s", last)
@@ -319,7 +319,7 @@ func TestHelpOverlayIsCappedAndScrolls(t *testing.T) {
 		t.Error("esc should still close the help")
 	}
 	m, _ = m.Update(key("?"))
-	if got := ansi.Strip(m.(Model).viewString()); strings.Contains(got, "? esc q close") {
+	if got := ansi.Strip(m.(Model).viewString()); strings.Contains(got, "ctrl+c") {
 		t.Errorf("reopening the help should start at the top:\n%s", got)
 	}
 }

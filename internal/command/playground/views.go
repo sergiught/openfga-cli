@@ -63,7 +63,10 @@ func (m Model) viewString() string {
 	if m.section == secQuery {
 		st.Mode = strings.ToUpper(queryModes[m.qmode])
 	}
-	st.Position = m.positionText()
+	dlgTitle, dlgBody := m.dialogContent()
+	if dlgBody == "" {
+		st.Position = m.positionText() // a dialog's own hints stand alone on the row
+	}
 	if m.loading {
 		st.Spinner = m.spinner.View()
 	}
@@ -72,16 +75,15 @@ func (m Model) viewString() string {
 	m.sh.SetTopBar(m.topBarPills())
 	m.sh.SetStatus(st)
 
-	title, body := m.dialogContent()
 	footer := m.dialogFooter()
-	if body != "" {
+	if dlgBody != "" {
 		m.sh.SetDialogProgress(m.clock.Progress("dialog"))
 		if m.formErr != "" || m.confirm != nil {
-			m.sh.SetDialog(title, body, style.Red) // error / destructive: red title + border
+			m.sh.SetDialog(dlgTitle, dlgBody, style.Red) // error / destructive: red title + border
 		} else if m.opt.dialog || m.helpOpen {
-			m.sh.SetWideDialog(title, body)
+			m.sh.SetWideDialog(dlgTitle, dlgBody)
 		} else {
-			m.sh.SetDialog(title, body)
+			m.sh.SetDialog(dlgTitle, dlgBody)
 		}
 		m.sh.SetDialogFooter(footer)
 		m.sh.SetDialogScroll(0)
@@ -141,8 +143,8 @@ func (m Model) helpBody() string {
 	global := [][2]string{
 		{"1–9", "jump to a section"},
 		{"↑↓ / j k", "move between sections"},
-		{"↵ / l", "open the section"},
-		{"esc / q", "back to sections; esc clears a filter first"},
+		{"↵ / l / →", "open the section"},
+		{"esc / q", "back to sections; clears a filter first"},
 		{"q", "quit (from sections)"},
 		{"ctrl+k", "command palette (ctrl+k or esc closes it)"},
 		{"ctrl+l", "redraw the screen"},
@@ -155,7 +157,7 @@ func (m Model) helpBody() string {
 	case secProfiles:
 		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "switch to profile"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}}
 	case secStores:
-		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "open store"}, {"a", "add"}, {"d", "delete"}, {"r", "reload"}}
+		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "open store"}, {"a / n", "add"}, {"d", "delete"}, {"r", "reload"}}
 	case secModel:
 		section = [][2]string{{"↑↓ k/j", "scroll"}, {"←→ h/l", "pan"}, {"pgup/pgdn b/f/space", "page"}, {"g/G home/end", "top/bottom"}, {"v", "cost view"}, {"tab/shift+tab", "select type"}, {"↵", "expand/collapse"}, {"E", "expand/collapse all"}, {"a", "edges: selected/all lines"}, {"B", "benchmark the model"}, {"o", "review optimizations"}, {"e", "edit DSL"}, {"m", "switch model"}, {"r", "reload"}}
 	case secTuples:
@@ -211,7 +213,7 @@ func (m Model) helpBody() string {
 	}
 	var optGroup string
 	if m.section == secModel {
-		optGroup = "\n\n" + style.Faint.Render("MODEL · OPTIMIZE") + "\n" + render([][2]string{{"space", "accept a rewrite"}, {"a", "accept / clear all"}, {"w", "write new model"}, {"B", "benchmark selection"}, {"esc", "back to graph"}}) +
+		optGroup = "\n\n" + style.Faint.Render("MODEL · OPTIMIZE") + "\n" + render([][2]string{{"↑↓ j/k", "move"}, {"pgup/pgdn g/G home/end", "page / jump"}, {"space", "accept a rewrite"}, {"a", "accept / clear all"}, {"w", "write new model"}, {"B", "benchmark selection"}, {"o", "review optimizations"}, {"v", "switch graph view (closes the optimizer)"}, {"esc", "back to graph"}}) +
 			"\n\n" + style.Faint.Render("MODEL · EDIT DSL (vim keys)") + "\n" + render([][2]string{
 			{"ctrl+s / :w", "apply the model"},
 			{"esc", "insert " + icons.Arrow() + " normal mode; in normal mode, close"},
@@ -236,9 +238,12 @@ func (m Model) helpBody() string {
 	}
 	return style.Faint.Render(icons.ASCII("1–9 sections · ctrl+k commands · esc back · ? close")) +
 		"\n\n" + style.Faint.Render(strings.ToUpper(sectionNames[m.section])) + "\n" + render(section) + optGroup +
-		"\n\n" + style.Faint.Render("GLOBAL") + "\n" + globalRows +
-		"\n\n" + style.Faint.Render(icons.ASCII("↑↓ pgup/pgdn scroll · ? esc q close"))
+		"\n\n" + style.Faint.Render("GLOBAL") + "\n" + globalRows
 }
+
+// helpFooter is the help overlay's pinned hint line; the shell adds its
+// " · N more" while the overlay still has lines below.
+const helpFooter = "↑↓ pgup/pgdn scroll · ? / esc / q / ↵ close"
 
 // mainTitle is the panel header: the section name, with a "▸ sub-mode"
 // breadcrumb appended when a layered sub-mode (DSL editor, model picker,
@@ -324,7 +329,7 @@ func (m Model) dialogContent() (string, string) {
 		}
 		if m.paletteCompact() {
 			// No title or spacer rows: the list gets the room.
-			return "", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render(icons.ASCII("↑↓ · ↵ run · esc"))
+			return "", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render(icons.ASCII("↑↓ · ↵ run · esc/ctrl+k"))
 		}
 		return "Command palette", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render(icons.ASCII("↑↓ choose · ↵ run · esc/ctrl+k close"))
 	case m.wb.newPromptOpen:
@@ -1213,13 +1218,13 @@ func (m Model) statusKeys() []string {
 	// Sub-editors that capture every key advertise only their own bindings.
 	switch {
 	case m.helpOpen:
-		return []string{"↑↓ scroll", "esc close"}
+		return []string{"↑↓ scroll", "? close"}
 	case m.formErr != "":
 		return []string{"↵ dismiss", "esc close"}
 	case m.confirm != nil && m.confirm.require != "":
 		return []string{"↵ confirm", "esc cancel"}
 	case m.confirm != nil:
-		return []string{"y yes", "n no", "esc cancel"}
+		return []string{"y confirm", "n cancel"}
 	case m.opt.dialog && m.modelApplying:
 		// The write is on its way: esc is disabled and y is a no-op.
 		return []string{"↑↓ scroll", "writing…"}
@@ -1254,9 +1259,9 @@ func (m Model) statusKeys() []string {
 		// whole playground rather than just the in-flight suite.
 		return []string{"running…", "ctrl+c quit"}
 	case m.section == secModel && m.modelPicking:
-		return []string{"↑↓ browse", "↵ select", "esc cancel"}
+		return []string{"↑↓ choose", "/ filter", "↵ load", "esc cancel"}
 	case m.section == secQuery && m.historyPicking:
-		return []string{"↑↓ browse", "↵ rerun", "esc cancel"}
+		return []string{"↑↓ choose", "/ filter", "↵ rerun", "esc cancel"}
 	case m.section == secQuery && m.editing:
 		// Enter advances between fields and only runs on the last one; ctrl+s
 		// runs from anywhere. Spell both out so the hint matches reality.
@@ -1274,9 +1279,9 @@ func (m Model) statusKeys() []string {
 	}
 	switch m.section {
 	case secProfiles:
-		return []string{"↑↓ move", "/ filter", "↵ switch", "a add", "e edit", "d delete", "esc back"}
+		return []string{"↑↓ move", "/ filter", "↵ switch", "a add", "e edit", "d delete", m.escHint()}
 	case secStores:
-		return []string{"↑↓ move", "/ filter", "↵ open", "a add", "d delete", "r reload", "esc back"}
+		return []string{"↑↓ move", "/ filter", "↵ open", "a add", "d delete", "r reload", m.escHint()}
 	case secModel:
 		if m.opt.view == optReview {
 			return []string{"space accept", "a all", "w write new model", "B benchmark selection", "esc back to graph"}
@@ -1284,7 +1289,7 @@ func (m Model) statusKeys() []string {
 		if m.opt.view == optBench {
 			return []string{"o optimize", "B re-run", "↑↓ move", "esc back to graph"}
 		}
-		hints := []string{"↑↓/hjkl pan", m.graphViewHint()}
+		hints := []string{"↑↓ scroll", "←→ pan", m.graphViewHint()}
 		if m.graphView == 0 && len(m.graph.Types) > 0 {
 			hints = append(hints, "tab select", "↵ expand")
 			if m.graphSel != "" {
@@ -1296,18 +1301,22 @@ func (m Model) statusKeys() []string {
 		if m.width < 120 {
 			// The count on the other side of the footer is worth more than the
 			// compact-view hint, which the ? overlay also carries.
-			return []string{"↑↓ move", "/ filter", "f server filter", "a add", "d del", "r reload", "esc back"}
+			return []string{"↑↓ move", "/ filter", "f server filter", "a add", "d del", "r reload", m.escHint()}
 		}
-		return []string{"↑↓ move", "/ filter", "f server filter", "a add", "d delete", "r reload", m.compactHint(), "esc back"}
+		return []string{"↑↓ move", "/ filter", "f server filter", "a add", "d delete", "r reload", m.compactHint(), m.escHint()}
 	case secChanges:
-		return []string{"↑↓ move", "/ filter", "r reload", m.compactHint(), "esc back"}
+		return []string{"↑↓ move", "/ filter", "r reload", m.compactHint(), m.escHint()}
 	case secQuery:
-		return []string{"i/↵ edit", "ctrl+s run", "tab mode", "w why", "H recent", "esc back"}
+		keys := []string{"i/↵ edit", "ctrl+s run", "tab mode"}
+		if m.queryWhyReady() {
+			keys = append(keys, "w why")
+		}
+		return append(keys, "H recent", "esc back")
 	case secAssertions:
 		if len(m.assertions) == 0 {
 			return []string{"a add", "esc back"}
 		}
-		return []string{"↑↓ move", "↵ run", "w why", "a add", "e edit", "d delete", "t run all", m.compactHint(), "esc back"}
+		return []string{"↑↓ move", "↵ run", "w why", "a add", "e edit", "d delete", "t run all", m.compactHint(), m.escHint()}
 	case secAPILogs:
 		keys := []string{"↑↓/jk list", "J/K scroll", "tab section", "←→ url"}
 		if m.apiLogTabIsBody() {
@@ -1331,6 +1340,18 @@ func (m Model) apiLogTabIsBody() bool {
 func (m Model) overlayOpen() bool {
 	return m.helpOpen || m.confirm != nil || m.opt.dialog || m.paletteOpen
 }
+
+// escHint is the footer's way-out hint for a list section: while an applied
+// "/" filter narrows the rows, the first esc clears it instead of leaving.
+func (m Model) escHint() string {
+	if lst := m.activeList(); lst != nil && lst.FilterApplied() {
+		return "esc clear filter"
+	}
+	return "esc back"
+}
+
+// queryWhyReady is whether Tuple Queries has a check result "w" can explain.
+func (m Model) queryWhyReady() bool { return m.hasResult && m.result.badge }
 
 // compactHint labels the "v" view toggle for the status bar: it offers the
 // mode you would switch to, not the one you are in.
@@ -1567,7 +1588,10 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	case secChanges:
 		groups = [][2]string{{"/", "filter"}, {"v", "compact"}, {"r", "reload"}}
 	case secQuery:
-		groups = [][2]string{{"↵", "edit"}, {"ctrl+s", "run"}, {"tab", "mode"}, {"w", "why"}, {"H", "recent"}}
+		groups = [][2]string{{"↵", "edit"}, {"ctrl+s", "run"}, {"tab", "mode"}, {"H", "recent"}}
+		if m.queryWhyReady() {
+			groups = [][2]string{{"↵", "edit"}, {"ctrl+s", "run"}, {"tab", "mode"}, {"w", "why"}, {"H", "recent"}}
+		}
 	case secAssertions:
 		groups = [][2]string{{"↵", "run"}, {"w", "why"}, {"t", "run all"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"/", "filter"}, {"r", "reload"}, {"v", strings.TrimPrefix(m.compactHint(), "v ")}}
 		if len(m.assertions) == 0 {
@@ -1591,9 +1615,14 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	case m.narrowList():
 		groups = append([][2]string{{"tab", "detail"}}, groups...)
 	}
-	acts = make([]shell.Action, len(groups))
-	for i, g := range groups {
-		acts[i] = shell.Action{Key: g[0], Label: g[1]}
+	acts = make([]shell.Action, 0, len(groups))
+	for _, g := range groups {
+		// From the sidebar a key that would act on an unselected row does
+		// nothing, so it is not advertised there.
+		if tok := footerKeyToken(g[0]); m.focus == shell.FocusSidebar && len(tok) == 1 && !m.sidebarReplays(tok) {
+			continue
+		}
+		acts = append(acts, shell.Action{Key: g[0], Label: g[1]})
 	}
 	// Last, so it is the first to drop at narrow widths.
 	if m.focus == shell.FocusSidebar {
@@ -1741,6 +1770,9 @@ func formHeadRows(kind formKind) int {
 // dialogFooter is the key-hint block the shell pins as the last lines of the
 // open form dialog, so a short terminal scrolls the fields, never the hint.
 func (m Model) dialogFooter() string {
+	if m.helpOpen {
+		return style.Faint.Render(helpFooter)
+	}
 	if !m.formDialogActive() {
 		return ""
 	}

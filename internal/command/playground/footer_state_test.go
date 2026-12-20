@@ -34,9 +34,9 @@ func TestFooterFollowsStateAndOverlay(t *testing.T) {
 		omit []string
 	}{
 		{"help open", panel(secTuples, func(m *Model) { m.helpOpen = true }),
-			[]string{"↑↓ scroll", "esc close"}, []string{"a add", "d delete", "? help"}},
+			[]string{"↑↓ scroll", "? close"}, []string{"a add", "d delete", "? help"}},
 		{"confirm", panel(secTuples, func(m *Model) { m.confirm = &confirmAction{action: "Delete", subject: "x"} }),
-			[]string{"y yes", "n no"}, []string{"a add", "? help"}},
+			[]string{"y confirm", "n cancel"}, []string{"a add", "? help"}},
 		{"confirm needing typed name", panel(secStores, func(m *Model) {
 			m.confirm = &confirmAction{action: "Delete", subject: "x", require: "x"}
 		}), []string{"↵ confirm", "esc cancel"}, []string{"y yes", "a add"}},

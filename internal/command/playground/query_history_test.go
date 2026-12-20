@@ -152,7 +152,7 @@ func TestHistoryPickerFooterAndBreadcrumb(t *testing.T) {
 	}
 	// "↵ rerun" rather than the model picker's "↵ select": the footer has to
 	// agree with the modal's own "enter rerun" hint.
-	for _, want := range []string{"↑↓ browse", "↵ rerun", "esc"} {
+	for _, want := range []string{"↑↓ choose", "↵ rerun", "esc"} {
 		if !strings.Contains(keys, want) {
 			t.Fatalf("footer missing the picker's own key %q: %q", want, keys)
 		}

@@ -2,6 +2,7 @@ package shell
 
 import (
 	"image/color"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -2483,6 +2484,94 @@ func TestDialogFitsBodyAtMinimumSize(t *testing.T) {
 			if !strings.Contains(rows[0], "topbartext") || !strings.Contains(rows[len(rows)-1], "TUPLES") {
 				t.Errorf("top bar or status row lost:\n%s", strings.Join(rows, "\n"))
 			}
+			if tc.name == "scrolling body" {
+				// The scroll cue rides on the footer line, so the one body row
+				// the box has left shows content.
+				found := false
+				for _, r := range rows[top : bottom+1] {
+					found = found || (strings.Contains(r, "│") && strings.Contains(r, "line"))
+				}
+				if !found {
+					t.Errorf("the one-row body shows no content:\n%s", strings.Join(rows, "\n"))
+				}
+			}
 		})
+	}
+}
+
+// A scrolling dialog shows one hint line: its footer, then " · N more" only
+// while lines remain below. The box keeps its height at every offset and every
+// width, and the last offset DialogMaxScroll allows shows the last body line.
+var zeroMore = regexp.MustCompile(`(^|\D)0 more`)
+
+func TestScrollingDialogFooterIsOneLine(t *testing.T) {
+	var lines []string
+	for i := range 40 {
+		lines = append(lines, "row "+strconv.Itoa(i))
+	}
+	body := strings.Join(lines, "\n")
+	boxRows := func(frame string) int {
+		n, in := 0, false
+		for _, r := range strings.Split(frame, "\n") {
+			if strings.Contains(r, "╭") {
+				in = true
+			}
+			if in {
+				n++
+			}
+			if strings.Contains(r, "╰") {
+				break
+			}
+		}
+		return n
+	}
+	for _, tc := range []struct {
+		name, footer, want string
+	}{
+		{"with footer", "↑↓ pgup/pgdn scroll · ? / esc / q / ↵ close", "↑↓ pgup/pgdn scroll · ? / esc / q / ↵ close"},
+		{"without footer", "", "↑↓ pgup/pgdn scroll"},
+	} {
+		for _, w := range []int{40, 60, 100} {
+			t.Run(tc.name+"/"+strconv.Itoa(w), func(t *testing.T) {
+				s := New()
+				s.SetSize(w, 20)
+				s.SetStatus(Status{Mode: "M"})
+				s.SetDialog("Keys", body)
+				if tc.footer != "" {
+					s.SetDialogFooter(tc.footer)
+				}
+				maxOff := s.DialogMaxScroll(body)
+				if maxOff <= 0 {
+					t.Fatalf("DialogMaxScroll = %d, want a positive range", maxOff)
+				}
+				height := -1
+				for off := 0; off <= maxOff+2; off++ {
+					s.SetDialogScroll(off)
+					frame := stripAnsi(s.View())
+					if h := boxRows(frame); height < 0 {
+						height = h
+					} else if h != height {
+						t.Fatalf("offset %d: box is %d rows, want %d:\n%s", off, h, height, frame)
+					}
+					flat := strings.Join(strings.Fields(frame), " ")
+					if zeroMore.MatchString(flat) {
+						t.Fatalf("offset %d shows \"0 more\":\n%s", off, frame)
+					}
+					if n := strings.Count(flat, "pgup/pgdn"); tc.footer != "" && n != 1 || n > 1 {
+						t.Fatalf("offset %d: %d scroll hints, want one:\n%s", off, n, frame)
+					}
+					more := strings.Contains(flat, " more")
+					if off < maxOff != more {
+						t.Fatalf("offset %d of %d: more cue = %v:\n%s", off, maxOff, more, frame)
+					}
+					if off >= maxOff && !strings.Contains(flat, "row 39") {
+						t.Fatalf("offset %d: last row not shown:\n%s", off, frame)
+					}
+					if off == 0 && !strings.Contains(flat, tc.want) && w >= 100 {
+						t.Fatalf("offset 0 lacks %q:\n%s", tc.want, frame)
+					}
+				}
+			})
+		}
 	}
 }
