@@ -855,3 +855,30 @@ func TestModelLegendExplainsNotation(t *testing.T) {
 		t.Errorf("legend is %d columns, want at most 108", w)
 	}
 }
+
+// A wrapped legend breaks between items, never between a glyph and its label.
+func TestLegendWrapsByItem(t *testing.T) {
+	g := ParseModel(githubModel())
+	header := g.diagramHeader(false, "")
+	glyphs := map[string]bool{"◦": true, "◉": true, "●": true, "∞": true, "←": true, "=": true, "─": true, "─⇡": true}
+	labels := map[string]bool{"cheap": true, "moderate": true, "costly": true, "recursive": true,
+		"assigned": true, "implied": true, "direct": true, "inherited": true}
+	for w := 40; w <= 100; w++ {
+		out := WrapLegend(header, w)
+		if strings.ContainsRune(out, '\u00a0') {
+			t.Fatalf("w=%d: a non-breaking space leaked", w)
+		}
+		for _, l := range strings.Split(ansi.Strip(out), "\n") {
+			f := strings.Fields(l)
+			if len(f) == 0 {
+				continue
+			}
+			if glyphs[f[len(f)-1]] {
+				t.Fatalf("w=%d: line ends with a glyph, label on the next: %q", w, l)
+			}
+			if labels[f[0]] {
+				t.Fatalf("w=%d: line starts with a label, glyph on the previous: %q", w, l)
+			}
+		}
+	}
+}

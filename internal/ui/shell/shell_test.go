@@ -2709,3 +2709,65 @@ func TestScrollCueStaysOneRowWithGlyphsOff(t *testing.T) {
 		}
 	}
 }
+
+func TestDialogHintNeverSplitsKeyFromVerb(t *testing.T) {
+	hint := "←→ auth method · ctrl+s save · esc cancel · tab next field"
+	actions := strings.Split(hint, " · ")
+	for w := 30; w <= 80; w++ {
+		out := WrapHint(hint, w)
+		if strings.ContainsRune(out, '\u00a0') {
+			t.Fatalf("w=%d: a non-breaking space leaked into the output: %q", w, out)
+		}
+		lines := strings.Split(out, "\n")
+		for _, a := range actions {
+			if ansi.StringWidth(a) > w {
+				continue
+			}
+			found := false
+			for _, l := range lines {
+				if strings.Contains(l, a) {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("w=%d: action %q split across lines:\n%s", w, a, out)
+			}
+		}
+		for _, l := range lines {
+			if ansi.StringWidth(l) > w {
+				t.Fatalf("w=%d: line %q too wide", w, l)
+			}
+		}
+	}
+}
+
+func TestDialogErrorWrapsAtWords(t *testing.T) {
+	s := New()
+	s.SetSize(80, 24)
+	body := "✗ relation not found: 'repo:openfga/openfga#nosuchrel@user:anne'"
+	for w := 60; w <= 100; w++ {
+		s.SetSize(w, 24)
+		for _, l := range s.DialogBodyLines(body) {
+			if strings.HasSuffix(l, "user:") || strings.HasSuffix(l, "user") || strings.HasPrefix(l, ":anne") {
+				t.Fatalf("w=%d: break inside user:anne: %q", w, s.DialogBodyLines(body))
+			}
+		}
+	}
+}
+
+func TestTopBarModelIDHasOneEllipsis(t *testing.T) {
+	for w := 40; w <= 60; w++ {
+		s := New()
+		s.SetSize(w, 24)
+		s.SetTopBar(TopBar{
+			Profile: TopSeg{Text: "p"}, Store: TopSeg{Text: "s"},
+			Model: TopSeg{Text: "01MAA1…0123"}, Suffix: " (latest)",
+		})
+		line, _, _ := s.layoutTopBar()
+		for _, f := range strings.Fields(ansi.Strip(line)) {
+			if strings.Count(f, "…") > 1 {
+				t.Fatalf("w=%d: two ellipses in %q (%q)", w, f, ansi.Strip(line))
+			}
+		}
+	}
+}

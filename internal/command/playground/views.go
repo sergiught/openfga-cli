@@ -321,8 +321,13 @@ func (m Model) helpBody() string {
 			globalRows = lipgloss.JoinHorizontal(lipgloss.Top, left, "    ", right)
 		}
 	}
-	return style.Faint.Render(icons.ASCII("1–9 sections · ctrl+k commands · esc back · ? close")) +
-		"\n\n" + style.Faint.Render(strings.ToUpper(sectionNames[m.section])) + "\n" + render(section) + optGroup +
+	preamble := style.Faint.Render(icons.ASCII("1–9 sections · ctrl+k commands · esc back · ? close")) + "\n\n"
+	if m.sh != nil {
+		if _, h := m.sh.WideDialogSize(); h <= 3 {
+			preamble = "" // the small layout spends its few rows on the bindings
+		}
+	}
+	return preamble + style.Faint.Render(strings.ToUpper(sectionNames[m.section])) + "\n" + render(section) + optGroup +
 		"\n\n" + style.Faint.Render("GLOBAL") + "\n" + globalRows
 }
 
@@ -334,23 +339,40 @@ const helpFooter = "↑↓ pgup/pgdn scroll · ? / esc / q / ↵ close"
 // wrap and cost the overlay a body row at the smallest widths.
 var helpFooterShorter = []string{"↑↓ scroll · esc close", "↑↓ scroll · esc", "↑↓ · esc"}
 
+// helpCloseOnly is the footer of a help that fits without scrolling: no
+// scroll keys, since they would do nothing.
+const helpCloseOnly = "? / esc / q / ↵ close"
+
+var helpCloseOnlyShorter = []string{"esc close"}
+
+// helpOverflows reports whether the help has more lines than the overlay shows.
+func (m Model) helpOverflows() bool {
+	_, h := m.sh.WideDialogSize()
+	return len(m.sh.DialogBodyLines(m.helpBody())) > h
+}
+
 // helpFooterText is the longest footer that stays on one row inside the
-// overlay with the shell's " · 999 more" after it.
+// overlay with the shell's " · 999 more" after it. The scroll keys appear only
+// when the help overflows.
 func (m Model) helpFooterText() string {
+	long, shorter := helpFooter, helpFooterShorter
+	if m.sh != nil && !m.helpOverflows() {
+		long, shorter = helpCloseOnly, helpCloseOnlyShorter
+	}
 	if m.sh == nil {
-		return helpFooter
+		return long
 	}
 	w, h := m.sh.WideDialogSize()
 	if h > 3 { // only the small regime trades words for a row
-		return helpFooter
+		return long
 	}
 	const more = len(" · 999 more")
-	for _, f := range append([]string{helpFooter}, helpFooterShorter...) {
+	for _, f := range append([]string{long}, shorter...) {
 		if ansi.StringWidth(icons.ASCII(f))+more <= w {
 			return f
 		}
 	}
-	return helpFooterShorter[len(helpFooterShorter)-1]
+	return shorter[len(shorter)-1]
 }
 
 // mainTitle is the panel header: the section name, with a "▸ sub-mode"
@@ -436,7 +458,7 @@ func (m Model) dialogContent() (string, string) {
 		if m.paletteCompact() {
 			// No title or spacer rows: the list gets the room.
 			w, _ := m.sh.DialogSize()
-			hint := ansi.Wrap(icons.ASCII("↑↓ · ↵ run · esc"), w, "")
+			hint := shell.WrapHint(icons.ASCII("↑↓ · ↵ run · esc"), w)
 			list := clipRows(m.paletteList.View(), m.sh.DialogBodyRows(false)-1-strings.Count(hint, "\n")-1)
 			return "", prompt + "\n" + list + "\n" + style.Faint.Render(hint)
 		}
@@ -2213,7 +2235,7 @@ func (m Model) pickerBody(list, long, short string) string {
 	if h <= 3 && ansi.StringWidth(hint) > w { // only the small regime swaps in the short hint
 		hint = icons.ASCII(short)
 	}
-	hint = ansi.Wrap(hint, w, "")
+	hint = shell.WrapHint(hint, w)
 	return clipRows(list, m.sh.DialogBodyRows(true)-strings.Count(hint, "\n")-1) + "\n" + style.Faint.Render(hint)
 }
 

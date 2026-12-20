@@ -92,7 +92,7 @@ func (m *Model) pinGraphHeader(out string) string {
 		}
 		m.graphHeader = strings.Join(lines, "\n")
 	} else {
-		m.graphHeader = ansi.Wrap(header, w, "")
+		m.graphHeader = fga.WrapLegend(header, w)
 	}
 	m.fitGraphHeader(w)
 	m.graphVP.SetHeight(m.graphBodyHeight())

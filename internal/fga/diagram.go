@@ -9,6 +9,8 @@ import (
 
 	lipgloss "charm.land/lipgloss/v2"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/sergiught/openfga-cli/internal/style"
 )
 
@@ -1390,3 +1392,20 @@ func colorRune(r rune, fg color.Color) string {
 }
 
 func oob(c *canvas, x, y int) bool { return x < 0 || y < 0 || x >= c.w || y >= c.h }
+
+// WrapLegend wraps a legend line to w columns between items only. Items are
+// separated by two or more spaces; a single space joins a glyph to its label,
+// so it does not break while wrapping.
+func WrapLegend(s string, w int) string {
+	const nbsp = "\u00a0"
+	b := []byte(s)
+	var out strings.Builder
+	for i := 0; i < len(b); i++ {
+		if b[i] == ' ' && i > 0 && i < len(b)-1 && b[i-1] != ' ' && b[i+1] != ' ' {
+			out.WriteString(nbsp)
+			continue
+		}
+		out.WriteByte(b[i])
+	}
+	return strings.ReplaceAll(ansi.Wrap(out.String(), w, ""), nbsp, " ")
+}

@@ -383,3 +383,67 @@ func TestCostViewCueSaysPan(t *testing.T) {
 		t.Errorf("cost view cue: %q", got)
 	}
 }
+
+func TestDeletedAssertionDropsResultToast(t *testing.T) {
+	m := newTestModel()
+	m, _ = m.Update(key("7"))
+	m, _ = m.Update(assertTestMsg{
+		results: []assertResult{{ran: true, pass: true}, {ran: true}},
+		passed:  1, total: 2,
+	})
+	if v := stripANSIView(m.(Model).toasts.View()); !strings.Contains(v, "1/2 passed") {
+		t.Fatalf("setup: the result toast is missing:\n%s", v)
+	}
+	mod := m.(Model)
+	m, _ = m.Update(assertionsWrittenMsg{origin: mod.mutationOrigin(mod.storeID, mod.assertModelID, mod.assertionWriteGen), modelID: "model-1"})
+	if v := stripANSIView(m.(Model).toasts.View()); strings.Contains(v, "1/2 passed") {
+		t.Fatalf("the result toast outlived the edit it described:\n%s", v)
+	}
+	// A second run replaces, not stacks.
+	m, _ = m.Update(assertTestMsg{results: []assertResult{{ran: true}}, passed: 0, total: 1})
+	m, _ = m.Update(assertTestMsg{results: []assertResult{{ran: true, pass: true}}, passed: 1, total: 1})
+	if v := stripANSIView(m.(Model).toasts.View()); strings.Contains(v, "0/1 passed") {
+		t.Fatalf("a rerun must replace the previous result:\n%s", v)
+	}
+}
+
+func TestHelpAt41x10ShowsBindingsAndPagesByScreen(t *testing.T) {
+	m := helpModel(41, 10, secTuples)
+	m.helpOpen = true
+	view := ansi.Strip(m.viewString())
+	if !strings.Contains(view, "│  ") || strings.Contains(view, "1–9 sections") {
+		t.Fatalf("the small help drops the preamble:\n%s", view)
+	}
+	hasBinding := false
+	for _, l := range strings.Split(view, "\n") {
+		if strings.Contains(l, "move") || strings.Contains(l, "filter") || strings.Contains(l, "write") {
+			hasBinding = true
+		}
+	}
+	if !hasBinding {
+		t.Fatalf("first screen shows no key binding row:\n%s", view)
+	}
+	_, body := m.dialogContent()
+	rows := len(m.sh.DialogBodyLines(body)) - m.sh.DialogMaxScroll(body)
+	if rows < 2 {
+		t.Fatalf("setup: %d visible rows", rows)
+	}
+	if got := m.helpPage(); got != rows {
+		t.Fatalf("helpPage = %d, want the %d visible rows", got, rows)
+	}
+}
+
+func TestHelpFooterHidesScrollWhenItFits(t *testing.T) {
+	m := helpModel(148, 39, secProfiles)
+	m.helpOpen = true
+	_ = m.viewString()
+	if got := m.helpFooterText(); strings.Contains(got, "scroll") {
+		t.Fatalf("help fits at 148x39 but the footer offers scrolling: %q", got)
+	}
+	m = helpModel(41, 10, secTuples)
+	m.helpOpen = true
+	_ = m.viewString()
+	if got := m.helpFooterText(); !strings.Contains(got, "scroll") {
+		t.Fatalf("help overflows at 41x10 but the footer lacks the scroll keys: %q", got)
+	}
+}

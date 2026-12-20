@@ -710,9 +710,9 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 		if m.wb.showCoverage {
 			m.wb.verbose = false
 			m.wb.covScroll = 0
-			return m, m.wbStatus(toast.Info, "coverage — c to hide")
+			return m, m.wbToggle("coverage — c to hide")
 		}
-		return m, m.wbStatus(toast.Info, "coverage hidden")
+		return m, m.wbToggle("coverage hidden")
 	case "v":
 		return m, m.toggleVerbose()
 	case "pgdown", "pgup", "home", "g", "end", "G":

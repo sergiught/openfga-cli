@@ -279,6 +279,7 @@ func (w *workspace) update(msg tea.Msg) tea.Cmd {
 	case tea.WindowSizeMsg:
 		w.width, w.height = msg.Width, msg.Height
 		w.sh.SetSize(msg.Width, msg.Height)
+		w.toasts.SetWidth(msg.Width)
 		return nil
 	case tea.KeyPressMsg:
 		return w.key(msg)

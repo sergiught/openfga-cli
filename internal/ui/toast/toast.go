@@ -4,6 +4,7 @@
 package toast
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -24,10 +25,11 @@ const (
 )
 
 const (
-	maxToasts  = 4  // stack cap; oldest drop off
-	wrapWidth  = 40 // text wrap width (content columns)
-	infoDwell  = 3 * time.Second
-	errorDwell = 12 * time.Second // errors linger longer so they can be read, then clear
+	maxToasts   = 4  // stack cap; oldest drop off
+	wrapWidth   = 40 // text wrap width (content columns)
+	chromeWidth = 5  // bar, icon block and right padding around the text
+	infoDwell   = 3 * time.Second
+	errorDwell  = 12 * time.Second // errors linger longer so they can be read, then clear
 )
 
 type expireMsg struct{ id int }
@@ -36,12 +38,14 @@ type entry struct {
 	id    int
 	text  string
 	level Level
+	key   string // a keyed toast replaces the live one with the same key
 }
 
 // Model holds a stack of active toasts (newest at the bottom).
 type Model struct {
 	nextID int
 	items  []entry
+	width  int // terminal width the chips must fit; 0 = unconstrained
 }
 
 // New returns an empty toast model.
@@ -51,7 +55,25 @@ func New() Model { return Model{} }
 // longer than info/success so a failure can be read, but every toast eventually
 // auto-expires so none linger on screen indefinitely. When the stack is full the
 // oldest toast drops off.
-func (m *Model) Push(l Level, text string) tea.Cmd {
+func (m *Model) Push(l Level, text string) tea.Cmd { return m.push("", l, text) }
+
+// PushKeyed is Push for a toast that replaces the live toast with the same key
+// instead of stacking beside it.
+func (m *Model) PushKeyed(key string, l Level, text string) tea.Cmd { return m.push(key, l, text) }
+
+// Drop removes the live toast with key, if any.
+func (m *Model) Drop(key string) {
+	if key == "" {
+		return
+	}
+	m.items = slices.DeleteFunc(m.items, func(t entry) bool { return t.key == key })
+}
+
+// SetWidth sets the terminal width the chips must fit in.
+func (m *Model) SetWidth(w int) { m.width = w }
+
+func (m *Model) push(key string, l Level, text string) tea.Cmd {
+	m.Drop(key)
 	// A repeat of a toast already showing moves it to newest and restarts its
 	// dwell; the old timer no-ops because its id is gone.
 	for i, t := range m.items {
@@ -62,7 +84,7 @@ func (m *Model) Push(l Level, text string) tea.Cmd {
 	}
 	m.nextID++
 	id := m.nextID
-	m.items = append(m.items, entry{id: id, text: text, level: l})
+	m.items = append(m.items, entry{id: id, text: text, level: l, key: key})
 	if len(m.items) > maxToasts {
 		m.items = m.items[len(m.items)-maxToasts:]
 	}
@@ -108,15 +130,24 @@ func (m Model) View() string {
 		if i > 0 {
 			chips = append(chips, "") // 1-row gap between chips
 		}
-		chips = append(chips, chip(t))
+		chips = append(chips, chip(t, m.textWidth()))
 	}
 	return lipgloss.JoinVertical(lipgloss.Right, chips...)
+}
+
+// textWidth is the chip's text column: wrapWidth, narrowed so the bar, icon and
+// padding around it (5 columns) still fit the terminal.
+func (m Model) textWidth() int {
+	if m.width <= 0 {
+		return wrapWidth
+	}
+	return min(wrapWidth, max(m.width-chromeWidth, 1))
 }
 
 // chip renders one toast: a level-coloured bar column, the icon, then wrapped
 // text, on a background tinted toward the level colour with one column of right padding. Under mono
 // the bar is a plain "│" and there is no fill.
-func chip(t entry) string {
+func chip(t entry, textW int) string {
 	ic, c := icons.I().Dot, style.Info
 	switch t.level {
 	case Success:
@@ -133,7 +164,7 @@ func chip(t entry) string {
 		bg = bg.Background(style.Blend(style.BgRaised, c, 0.14))
 	}
 	body := bg.Foreground(style.Fg).
-		Width(wrapWidth).Render(style.SanitizeTerminal(t.text))
+		Width(textW).Render(style.SanitizeTerminal(t.text))
 	h := lipgloss.Height(body)
 	// The bar and icon blocks span the body's full height so a wrapped error
 	// keeps them aligned down the left edge.

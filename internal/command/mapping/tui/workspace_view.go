@@ -239,7 +239,12 @@ const (
 // playground's, the scroll hint going first and the close hint shortened to
 // "esc close" only when the row is too narrow for it.
 func (w *workspace) helpKeys() []string {
-	for _, keys := range [][]string{{helpScrollHint, helpCloseHint}, {helpCloseHint}} {
+	dw, dh := w.sh.DialogSize()
+	options := [][]string{{helpCloseHint}}
+	if len(w.helpLines(dw)) > max(dh-1, 1) { // the scroll keys only when something is out of view
+		options = [][]string{{helpScrollHint, helpCloseHint}, {helpCloseHint}}
+	}
+	for _, keys := range options {
 		if len(w.fitKeys(slices.Clone(keys))) == len(keys) {
 			return keys
 		}
@@ -378,17 +383,7 @@ func keysLine(keys []string, width int) string {
 // helpBody is the global keys, then what the focused component explains,
 // scrolled to helpOff.
 func (w *workspace) helpBody(dw, dh int) string {
-	body := style.Faint.Render("GLOBAL") + "\n" + keyTable(globalKeys, dw)
-	st := w.stacks[w.active]
-	if w.overlay != nil {
-		st = w.overlay
-	}
-	if title, text, ok := st.Help(); ok {
-		body += "\n\n" + style.Faint.Render(strings.ToUpper(title)) + "\n" + icons.ASCII(text)
-	}
-	// Measured as the dialog will wrap it, or the scroll would count rows that
-	// are not the ones on screen.
-	lines := strings.Split(lipgloss.NewStyle().Width(dw).Render(body), "\n")
+	lines := w.helpLines(dw)
 	rows := max(dh-1, 1)
 	w.helpOff = min(w.helpOff, max(len(lines)-rows, 0))
 	hint := []string{helpCloseHint}
@@ -402,6 +397,21 @@ func (w *workspace) helpBody(dw, dh int) string {
 		hint = []string{"esc close"}
 	}
 	return scrolled(lines, w.helpOff, rows) + "\n\n" + keysLine(hint, dw)
+}
+
+// helpLines is the help text wrapped to the dialog's interior.
+func (w *workspace) helpLines(dw int) []string {
+	body := style.Faint.Render("GLOBAL") + "\n" + keyTable(globalKeys, dw)
+	st := w.stacks[w.active]
+	if w.overlay != nil {
+		st = w.overlay
+	}
+	if title, text, ok := st.Help(); ok {
+		body += "\n\n" + style.Faint.Render(strings.ToUpper(title)) + "\n" + icons.ASCII(text)
+	}
+	// Measured as the dialog will wrap it, or the scroll would count rows that
+	// are not the ones on screen.
+	return strings.Split(lipgloss.NewStyle().Width(dw).Render(body), "\n")
 }
 
 // scrolled is h lines of lines from off, a marker replacing the first or last

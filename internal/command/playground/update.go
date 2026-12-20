@@ -230,6 +230,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.clock.Jump("entrance", 0)
 		}
 		m.width, m.height = msg.Width, msg.Height
+		m.toasts.SetWidth(msg.Width)
 		m.resize()
 		m.ready = true
 		return m, nil
@@ -590,9 +591,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.passed < msg.total {
 			// Some assertions failed — surface it as an error toast, not a green
 			// success, mirroring the CLI's non-zero exit on assertion failure.
-			return m, m.toasts.Push(toast.Error, m.status)
+			return m, m.toasts.PushKeyed("assertions-result", toast.Error, m.status)
 		}
-		return m, m.toasts.Push(toast.Success, m.status)
+		return m, m.toasts.PushKeyed("assertions-result", toast.Success, m.status)
 
 	case assertOneMsg:
 		// Same rationale as assertTestMsg: check both assertModelID and the
@@ -642,6 +643,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.assertionsWriting = false
 		m.mutationStatus = ""
+		if msg.err == nil {
+			m.toasts.Drop("assertions-result") // the result described the set before this edit
+		}
 		if msg.err != nil {
 			// Surface the API error as a centered modal (dismissed with
 			// enter/esc), not in the footer.
@@ -894,8 +898,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// reset its scroll so a failure doesn't keep rendering an old report.
 			m.wb.showCoverage = false
 			m.wb.covScroll = 0
-			return m, m.toasts.Push(toast.Error, m.status)
+			return m, m.toasts.PushKeyed("tests-result", toast.Error, m.status)
 		}
+		m.toasts.Drop("tests-result") // a finished run supersedes the last failure
 		m.wb.results = msg.results.Tests
 		m.wb.coverage = msg.results.Coverage
 		m.wb.coverageErr = msg.results.CoverageError
@@ -1810,10 +1815,10 @@ func (m *Model) scrollMessageDialog(k string) {
 	m.confirm.scroll, m.confirm.scrolled = next, true
 }
 
-// helpPage is how far pgup/pgdn move the help overlay.
+// helpPage is how far pgup/pgdn move an overlay: the body rows it shows.
 func (m *Model) helpPage() int {
-	_, h := m.sh.DialogSize()
-	return max(h-2, 1)
+	_, body := m.dialogContent()
+	return max(len(m.sh.DialogBodyLines(body))-m.sh.DialogMaxScroll(body), 1)
 }
 
 // inWrittenOrder returns got arranged as order had it: the assertions order

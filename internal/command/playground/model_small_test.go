@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/openfga-cli/internal/fga"
 )
 
 func modelAt(t *testing.T, w, h int) Model {
@@ -59,7 +60,7 @@ func TestModelLegendCutsBeforeTakingGraphRows(t *testing.T) {
 	w, _ := m.contentSize()
 	out, _ := m.graph.RenderDiagramCached(m.graphCache, m.graphOpts())
 	header, _, _ := strings.Cut(out, "\n\n")
-	if want := ansi.Wrap(header, w, ""); m.graphHeader != want {
+	if want := fga.WrapLegend(header, w); m.graphHeader != want {
 		t.Errorf("100x30 legend changed:\n got %q\nwant %q", m.graphHeader, want)
 	}
 }

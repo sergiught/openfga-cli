@@ -149,3 +149,39 @@ func TestToastTintFollowsTheme(t *testing.T) {
 		t.Errorf("toast background %s equals the raised surface; want a tint", light)
 	}
 }
+
+func TestToastClampedToWidth(t *testing.T) {
+	m := New()
+	m.SetWidth(40)
+	m.Push(Error, strings.Repeat("long error text ", 13))
+	for i, l := range strings.Split(m.View(), "\n") {
+		if w := lipgloss.Width(l); w > 40 {
+			t.Fatalf("chip line %d is %d columns, want at most 40", i, w)
+		}
+	}
+	m.SetWidth(3) // never narrower than a usable chip, never wider than the screen
+	for _, l := range strings.Split(m.View(), "\n") {
+		if w := lipgloss.Width(l); w > 6 {
+			t.Fatalf("tiny width: line is %d columns", w)
+		}
+	}
+}
+
+func TestKeyedToastReplaces(t *testing.T) {
+	m := New()
+	m.PushKeyed("tests-result", Info, "1/2 passed")
+	m.PushKeyed("toggle", Info, "coverage hidden")
+	m.PushKeyed("tests-result", Error, "2/2 passed")
+	v := stripAnsi(m.View())
+	if strings.Contains(v, "1/2 passed") || !strings.Contains(v, "2/2 passed") || !strings.Contains(v, "coverage hidden") {
+		t.Fatalf("keyed push must replace its own toast only:\n%s", v)
+	}
+	if n := len(m.Levels()); n != 2 {
+		t.Fatalf("%d toasts, want 2", n)
+	}
+	m.Drop("tests-result")
+	if strings.Contains(stripAnsi(m.View()), "2/2 passed") || len(m.Levels()) != 1 {
+		t.Fatal("Drop must remove the keyed toast")
+	}
+	m.Drop("absent") // no-op
+}

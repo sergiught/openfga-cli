@@ -456,7 +456,7 @@ func (s *Shell) scrollFooter(more, total int) string {
 }
 
 func (s *Shell) wrappedRows(text string) int {
-	return strings.Count(s.wrapDialogBody(text), "\n") + 1
+	return strings.Count(s.wrapDialogFooter(text), "\n") + 1
 }
 
 // footerLines is the wrapped rows of the pinned footer, 0 without one.
@@ -470,13 +470,33 @@ func (s *Shell) footerLines() int {
 // DialogFooterRows is the rows a footer takes inside the dialog (its wrapped
 // lines plus the spacer), so a caller can size the content above it.
 func (s *Shell) DialogFooterRows(footer string) int {
-	return strings.Count(s.wrapDialogBody(icons.ASCII(footer)), "\n") + 2
+	return strings.Count(s.wrapDialogFooter(icons.ASCII(footer)), "\n") + 2
+}
+
+// wrapDialogFooter wraps a key-hint footer between actions only.
+func (s *Shell) wrapDialogFooter(footer string) string {
+	return WrapHint(footer, max(s.dialogOuterWidth(s.dialogWide)-6, 1))
 }
 
 // wrapDialogBody wraps body to the dialog's interior, so scrolling counts the
 // rows the box really draws rather than the source lines.
 func (s *Shell) wrapDialogBody(body string) string {
-	return ansi.Wrap(body, max(s.dialogOuterWidth(s.dialogWide)-6, 1), "")
+	w := max(s.dialogOuterWidth(s.dialogWide)-6, 1)
+	lines := strings.Split(body, "\n")
+	for i, l := range lines {
+		// A word wider than the dialog (an object#relation@user tuple in a
+		// server error) may break after a separator; a plain wrap would cut it
+		// at the first column that runs out, inside a name.
+		bp := ""
+		for _, f := range strings.Fields(l) {
+			if ansi.StringWidth(f) > w {
+				bp = "/#@"
+				break
+			}
+		}
+		lines[i] = ansi.Wrap(l, w, bp)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // DialogMaxScroll is the furthest SetDialogScroll can usefully go for body,
@@ -684,7 +704,7 @@ func (s *Shell) renderDialog() string {
 		footer = s.scrollFooter(len(lines)-off-l.bodyRows, len(lines))
 	}
 	if footer != "" {
-		wrapped := s.wrapDialogBody(footer)
+		wrapped := s.wrapDialogFooter(footer)
 		// Padded to the widest footer, so the box keeps its height at every offset.
 		pad := strings.Repeat("\n", max(l.footerRows-(strings.Count(wrapped, "\n")+1), 0))
 		body += strings.Repeat("\n", 1+l.footerGap) + wrapped + pad
@@ -1074,7 +1094,7 @@ func (s *Shell) topBarRightFor(f topFit) (string, []crumbSpan) {
 		add("store", crumb(store, style.Violet))
 	}
 	if t.Model.Text != "" && !f.noModel {
-		add("model", crumb(TopSeg{t.Model.Icon, cut(t.Model.Text, f.modelMax) + t.Suffix}, style.Orange))
+		add("model", crumb(TopSeg{t.Model.Icon, cutModelID(t.Model.Text, f.modelMax) + t.Suffix}, style.Orange))
 	}
 	sep := " › "
 	if icons.Current() == icons.ModeOff {
@@ -1671,4 +1691,36 @@ func emptyHint(hint string) string {
 		keycap = lipgloss.NewStyle().Bold(true).Reverse(true).Padding(0, 1)
 	}
 	return keycap.Render(key) + style.Faint.Render(after)
+}
+
+// WrapHint wraps a key-hint line to w columns, breaking only between actions
+// (at " · "): the spaces inside an action are non-breaking while wrapping and
+// restored afterwards, and a "·" leads the action it introduces.
+func WrapHint(hint string, w int) string {
+	const nbsp = "\u00a0"
+	parts := strings.Split(hint, " · ")
+	for i, p := range parts {
+		parts[i] = strings.ReplaceAll(p, " ", nbsp)
+	}
+	glued := strings.Join(parts, " ·"+nbsp)
+	return strings.ReplaceAll(ansi.Wrap(glued, w, ""), nbsp, " ")
+}
+
+// cutModelID shortens a model ID to n columns once. An ID the caller already
+// elided in the middle ("01MAA1…0123") keeps its head and gives up tail
+// characters first, so the result never holds a second ellipsis.
+func cutModelID(txt string, n int) string {
+	head, tail, ok := strings.Cut(txt, "…")
+	if n <= 0 || !ok || ansi.StringWidth(txt) <= n {
+		if n > 0 && !ok {
+			return ansi.Truncate(txt, n, "…")
+		}
+		return txt
+	}
+	room := n - 1
+	h, t := []rune(head), []rune(tail)
+	k := min(len(t), max(room-len(h), 1))
+	t = t[len(t)-k:]
+	h = h[:min(len(h), max(room-len(t), 0))]
+	return string(h) + "…" + string(t)
 }

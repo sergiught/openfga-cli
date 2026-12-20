@@ -266,6 +266,13 @@ func (m *Model) runSuite(filter string) (tea.Model, tea.Cmd) {
 	return *m, runSuiteCmd(m.ctx, m.wb.workspace, filter, m.wb.runGen)
 }
 
+// wbToggle is wbStatus for a view toggle: each one replaces the last instead of
+// stacking beside it.
+func (m *Model) wbToggle(text string) tea.Cmd {
+	m.status = text
+	return m.toasts.PushKeyed("toggle", toast.Info, text)
+}
+
 // wbStatus sets the status line and raises a matching toast. The Tests section's
 // footer renders no status text (sectionStatus returns "" there), so a dead-end
 // path that only set m.status would leave the user with no visible feedback —
@@ -289,11 +296,11 @@ func (m *Model) toggleVerbose() tea.Cmd {
 	if m.wb.verbose {
 		if m.wb.showCoverage {
 			m.wb.showCoverage = false
-			return m.wbStatus(toast.Info, "explanation shown (left coverage) — v to hide")
+			return m.wbToggle("explanation shown (left coverage) — v to hide")
 		}
-		return m.wbStatus(toast.Info, "explanation shown — v to hide")
+		return m.wbToggle("explanation shown — v to hide")
 	}
-	return m.wbStatus(toast.Info, "explanation hidden")
+	return m.wbToggle("explanation hidden")
 }
 
 // handleTestFileEdited resumes after the external editor exits: it surfaces any

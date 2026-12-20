@@ -369,6 +369,7 @@ func (h *startScreen) Update(msg tea.Msg) tea.Cmd {
 	case tea.WindowSizeMsg:
 		h.width, h.height = m.Width, m.Height
 		h.sh.SetSize(m.Width, m.Height)
+		h.toasts.SetWidth(m.Width)
 		return toastCmd
 	case tea.KeyPressMsg:
 		// ctrl+c quits from anywhere, whatever child has the keys.
