@@ -864,7 +864,13 @@ func (f *Form) errRow(err string) string {
 	if err == "" {
 		return ""
 	}
-	msg := "  " + err
+	// The marker says "error" without colour: the matches row sits in the same
+	// slot with the same indent.
+	mark := "✗ "
+	if icons.Current() == icons.ModeOff {
+		mark = "x "
+	}
+	msg := "  " + mark + err
 	if f.width > 0 {
 		msg = ansi.Truncate(msg, f.width, "…")
 	}
@@ -935,14 +941,46 @@ func (f *Form) View() string {
 				}
 				return ansi.Truncate(s, f.width, "…")
 			}
-			errRow := cut(focusBlock[len(focusBlock)-1])
 			if f.height == 1 {
-				return errRow
+				return cut(focusBlock[len(focusBlock)-1])
 			}
-			return cut(focusBlock[len(focusBlock)-2]) + "\n" + errRow
+			// The block's last rows: the input's tail and the message.
+			rows := focusBlock[len(focusBlock)-f.height:]
+			for i := range rows {
+				rows[i] = cut(rows[i])
+			}
+			return strings.Join(rows, "\n")
 		}
 		start := starts[f.focus]
 		end := start + len(blocks[f.focus])
+		if f.height >= 3 && end-start <= f.height {
+			// Scroll by whole fields: the window opens on a field's label row.
+			var begins []int
+			for i := range blocks {
+				if blocks[i] != nil {
+					begins = append(begins, starts[i])
+				}
+			}
+			ideal := start - (f.height-(end-start))/2
+			best, fits := -1, false
+			for _, b := range begins {
+				if b > start || b+f.height < end {
+					continue
+				}
+				whole := b+f.height <= len(lines)
+				if whole != fits && fits {
+					continue
+				}
+				if best < 0 || (whole && !fits) || (whole == fits && abs(b-ideal) < abs(best-ideal)) {
+					best, fits = b, whole
+				}
+			}
+			win := lines[best:min(best+f.height, len(lines))]
+			for len(win) < f.height {
+				win = append(win[:len(win):len(win)], "")
+			}
+			return strings.Join(win, "\n")
+		}
 		if f.height == 1 && f.fields[f.focus].err == "" {
 			// One row: the input, where the user types, over its label.
 			return lines[start+labelRows[f.focus]]
@@ -970,4 +1008,11 @@ func (f *Form) View() string {
 		lines = lines[start:end]
 	}
 	return strings.Join(lines, "\n")
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
 }

@@ -376,3 +376,34 @@ func TestReopenedWriteTupleFormMatchesFreshForm(t *testing.T) {
 		}
 	}
 }
+
+// Tuple Queries with Context on at 80x24: stepping through every field never
+// shows the user:anne value without its User label.
+func TestQueryContextFormAt80x24ShowsLabels(t *testing.T) {
+	configtest.Isolate(t)
+	tm := newTestModel()
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	tm, _ = tm.Update(modelLoadedMsg{modelID: "model-1", graph: githubSampleGraph(t)})
+	tm, _ = tm.Update(key("6"))
+	m := tm.(Model)
+	m.qShowContext = true
+	m.rebuildQueryForm()
+	tm = m
+	tm, _ = tm.Update(key("enter")) // edit mode
+	m = tm.(Model)
+	if !m.editing {
+		t.Fatal("the form is not in edit mode")
+	}
+	vals := m.qform.Values()
+	vals[0] = "user:anne"
+	m.qform.SetValues(vals)
+	tm = m
+	n := len(m.qform.Values())
+	for i := 0; i < n; i++ {
+		v := ansi.Strip(tm.View().Content)
+		if strings.Contains(v, "user:anne") && !strings.Contains(v, "User") {
+			t.Fatalf("field %d: user:anne shown without its User label:\n%s", i, v)
+		}
+		tm, _ = tm.Update(key("tab"))
+	}
+}

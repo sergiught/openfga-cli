@@ -834,7 +834,7 @@ func TestFormFieldIsOneNoteRowTall(t *testing.T) {
 	f.Update(ctrlS()) // the error replaces the matches on the same row
 	check("error")
 	rows = strings.Split(ansi.Strip(f.View()), "\n")
-	if !strings.HasPrefix(rows[2], "  must be type:id") {
+	if !strings.HasPrefix(rows[2], "  ✗ must be type:id") {
 		t.Fatalf("note row = %q, want the error", rows[2])
 	}
 }
@@ -971,6 +971,89 @@ func TestWindowAtLastFieldIsExactlyItsHeight(t *testing.T) {
 					t.Fatalf("validated=%v height %d, field %d: window is %d rows:\n%s", validated, h, i, got, ansi.Strip(f.View()))
 				}
 			}
+		}
+	}
+}
+
+func TestFieldErrorHasAMarker(t *testing.T) {
+	for _, tc := range []struct {
+		mode icons.Mode
+		want string
+	}{{icons.ModeNerdFont, "  ✗ bad"}, {icons.ModeOff, "  x bad"}} {
+		t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+		icons.Apply(tc.mode)
+		f := NewForm(New("One", ""))
+		f.SetWidth(40)
+		if got := ansi.Strip(f.errRow("bad")); got != tc.want {
+			t.Errorf("mode %v: error row = %q, want %q", tc.mode, got, tc.want)
+		}
+	}
+}
+
+// The window scrolls by whole fields: an input row is never visible without
+// its label row.
+func TestWindowNeverShowsAnInputWithoutItsLabel(t *testing.T) {
+	ok := func(string) error { return nil }
+	names := []string{"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"}
+	for n := 4; n <= 6; n++ {
+		for h := 3; h <= 12; h++ {
+			fs := make([]*Field, n)
+			for i := range fs {
+				fs[i] = New(names[i], "v-"+names[i]).WithValidate(ok)
+			}
+			f := NewForm(fs...)
+			f.SetWidth(30)
+			f.SetHeight(h)
+			f.Init()
+			for i := 0; i < n; i++ {
+				f.FocusIndex(i)
+				v := ansi.Strip(f.View())
+				if got := lipgloss.Height(f.View()); got != h {
+					t.Fatalf("n=%d h=%d focus=%d: %d rows", n, h, i, got)
+				}
+				rows := strings.Split(v, "\n")
+				for r, row := range rows {
+					for _, nm := range names[:n] {
+						if strings.Contains(row, "v-"+nm) && (r == 0 || !strings.HasPrefix(rows[r-1], nm)) {
+							t.Fatalf("n=%d h=%d focus=%d: input of %s without its label:\n%s", n, h, i, nm, v)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// At the end of a form the window does not open on the blank note row of the
+// field above.
+func TestWindowAtFormEndDoesNotOpenOnBlankNote(t *testing.T) {
+	ok := func(string) error { return nil }
+	for h := 3; h <= 8; h++ {
+		f := NewForm(New("One", "").WithValidate(ok), New("Two", "").WithValidate(ok), New("Three", "").WithValidate(ok), New("Four", "").WithValidate(ok))
+		f.SetWidth(30)
+		f.SetHeight(h)
+		f.Init()
+		f.FocusIndex(3)
+		rows := strings.Split(ansi.Strip(f.View()), "\n")
+		if len(rows) != h || strings.TrimSpace(rows[0]) == "" {
+			t.Errorf("h=%d: %d rows, opens on a blank row:\n%q", h, len(rows), rows)
+		}
+	}
+}
+
+// A text area with an error keeps the rows the window has, not two.
+func TestTextAreaWithErrorKeepsItsRows(t *testing.T) {
+	bad := func(string) error { return errors.New("bad json") }
+	for _, h := range []int{3, 4, 5} {
+		f := NewForm(NewArea("Body", "").WithValidate(bad), New("Two", ""))
+		f.SetWidth(30)
+		f.SetHeight(h)
+		f.Init()
+		f.Update(key("z"))
+		f.Update(ctrlS())
+		v := ansi.Strip(f.View())
+		if got := lipgloss.Height(f.View()); got != h || !strings.Contains(v, "bad json") {
+			t.Errorf("h=%d: %d rows, want %d with the error:\n%s", h, got, h, v)
 		}
 	}
 }
