@@ -629,12 +629,15 @@ func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
 		switch n.kind {
 		case wbNodeFile:
 			tf := m.wb.files[n.fileIdx]
-			row = m.wbTreeFileRowIdx(byStem, tf, selected)
+			row = m.wbTreeFileRowIdx(byStem, tf, selected, paneW)
 			if selected {
 				selLine = len(lines)
 			}
-			lines = append(lines, row)
-			nodeIdx = append(nodeIdx, i)
+			// A file name too long for the pane wraps onto rows of the same node.
+			for _, l := range strings.Split(row, "\n") {
+				lines = append(lines, l)
+				nodeIdx = append(nodeIdx, i)
+			}
 			// Before a run a file lists its test names greyed; they are not
 			// selectable until there are results to select.
 			if !m.wb.collapsed[tf.Path] && len(wbFileTestsIdx(byStem, m.wb.workspace, tf)) == 0 {
@@ -807,8 +810,11 @@ func (m Model) wbDetail() (string, string) {
 }
 
 // wbTreeFileRowIdx renders a file node using a prebuilt results index so the
-// hot tree-render path does not rescan every result for each file.
-func (m Model) wbTreeFileRowIdx(byStem map[string][]modeltest.TestResult, tf *modeltest.TestFile, selected bool) string {
+// hot tree-render path does not rescan every result for each file. A name too
+// wide for the pane w wraps onto further rows (joined by "\n") that start
+// under the name's first character; the status follows the last name row, or
+// takes a row of its own when it does not fit there.
+func (m Model) wbTreeFileRowIdx(byStem map[string][]modeltest.TestResult, tf *modeltest.TestFile, selected bool, w int) string {
 	focused := m.focus == shell.FocusPanel
 	indicator, collapsedMark := "▾", "▸"
 	if icons.Current() == icons.ModeOff {
@@ -820,18 +826,48 @@ func (m Model) wbTreeFileRowIdx(byStem map[string][]modeltest.TestResult, tf *mo
 	if m.wb.collapsed[tf.Path] || (len(ran) == 0 && len(tf.Tests) == 0) {
 		indicator = collapsedMark
 	}
-	name := wbFileLabel(m.wb.workspace, tf)
+	name := safeText(wbFileLabel(m.wb.workspace, tf))
 	pass, total := wbFileStatusFrom(ran)
 	frac := "not run"
 	if total > 0 {
 		frac = itoa(pass) + "/" + itoa(total)
 	}
 	status := passStyle(pass, total).Render(frac)
+	const gap = "  "
+	// The same bar as the lists' selected rows, dimmed while the sidebar has focus.
+	sel := list.SelectedStyle(focused)
+	var one string
 	if selected {
-		// The same bar as the lists' selected rows, dimmed while the sidebar has focus.
-		return list.SelectedStyle(focused).Render(indicator+" "+safeText(name)) + "  " + status
+		one = sel.Render(indicator+" "+name) + gap + status
+	} else {
+		one = "  " + indicator + " " + name + gap + status
 	}
-	return "  " + indicator + " " + safeText(name) + "  " + status
+	if w <= 0 || lipgloss.Width(one) <= w {
+		return one
+	}
+
+	lead := "  " + indicator + " "
+	pad := strings.Repeat(" ", lipgloss.Width(lead))
+	text := func(s string) string { return s }
+	if selected {
+		bar := sel.UnsetBorderStyle().UnsetPaddingLeft()
+		text = func(s string) string { return bar.Render(s) }
+		lead, pad = sel.Render(indicator+" "), sel.Render(strings.Repeat(" ", lipgloss.Width(indicator)+1))
+	}
+	lw := lipgloss.Width(lead)
+	pieces := wbWrapName(name, w-lw)
+	rows := make([]string, len(pieces))
+	for i, p := range pieces {
+		rows[i] = pad + text(p)
+	}
+	rows[0] = lead + text(pieces[0])
+	last := len(rows) - 1
+	if lw+lipgloss.Width(pieces[last])+len(gap)+lipgloss.Width(status) <= w {
+		rows[last] += gap + status
+	} else {
+		rows = append(rows, pad+status)
+	}
+	return strings.Join(rows, "\n")
 }
 
 // wbTreeTestRow renders a test node nested under its file: a ✓/✗ marker and the

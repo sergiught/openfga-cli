@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/lipgloss/v2"
+
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 )
 
@@ -48,5 +50,59 @@ func TestWorkbenchTreeKeepsWrappedSelectionInView(t *testing.T) {
 	m.wb.treeSel = len(names)
 	if body := strings.Join(treeBodyRows(m), "\n"); !strings.Contains(body, tail) {
 		t.Fatalf("selected wrapped test lost its continuation row:\n%s", body)
+	}
+}
+
+// A long file name wraps under the name, every row maps to the file's node, and
+// the body never outgrows the tree height.
+func TestWorkbenchTreeWrapsLongFileName(t *testing.T) {
+	file := "/w/tests/" + strings.Repeat("longfilename-", 6) + "x.test.yaml"
+	m := wrapTreeModel(t, file, "t1", "t2")
+	w, h := m.contentSize()
+	treeH, _ := m.wbLayout(h)
+	lines, _, nodeIdx := m.wbTreeRowNodes()
+
+	first := -1
+	for i, l := range lines {
+		if strings.Contains(stripANSIView(l), "longfilename-") {
+			first = i
+			break
+		}
+	}
+	if first < 0 || first+1 >= len(lines) || nodeIdx[first+1] != nodeIdx[first] {
+		t.Fatalf("file name did not wrap onto a second row of the same node:\n%s", stripANSIView(strings.Join(lines, "\n")))
+	}
+	p0, p1 := stripANSIView(lines[first]), stripANSIView(lines[first+1])
+	col0 := lipgloss.Width(p0[:strings.Index(p0, "longfilename-")])
+	col1 := lipgloss.Width(p1[:strings.Index(p1, "longfilename-")])
+	if col1 != col0 {
+		t.Errorf("continuation starts at column %d, want %d (under the name):\n%s\n%s", col1, col0, p0, p1)
+	}
+	for _, l := range lines {
+		if lipgloss.Width(l) > w {
+			t.Errorf("row wider than the %d-column pane: %q", w, stripANSIView(l))
+		}
+	}
+
+	// The row below the wrapped file is the first test, and a click there selects it.
+	rowsOfFile := 0
+	for _, n := range nodeIdx {
+		if n == 0 {
+			rowsOfFile++
+		}
+	}
+	below := first + rowsOfFile
+	if below >= treeH {
+		t.Fatalf("test setup: row %d is below the %d-row tree", below, treeH)
+	}
+	got, ok := m.wbNodeAt(below)
+	if !ok || got != 1 {
+		t.Errorf("wbNodeAt(%d) = %d, %v; want node 1 (the first test)", below, got, ok)
+	}
+	if rows := treeBodyRows(m); len(rows) > treeH {
+		t.Errorf("tree body has %d rows, taller than treeH %d", len(rows), treeH)
+	}
+	if body := m.wbTreeBody(w, h); strings.Count(body, "\n")+1 > h {
+		t.Errorf("tree body %d rows exceeds pane height %d", strings.Count(body, "\n")+1, h)
 	}
 }
