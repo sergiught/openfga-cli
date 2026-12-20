@@ -165,8 +165,12 @@ to paste events, then:
 | --- | --- |
 | `space` | select or deselect an event |
 | `p` | plan the selected events; nothing is written yet |
-| `a` | apply the plan on screen; `y` confirms |
-| `ctrl+c` or `q` | stop while events are being sent, between requests |
+| `o` | load an events file; its events come in selected |
+| `v` | paste events |
+| `d` | remove a pasted or loaded event (the file's own can only be deselected) |
+| `/` | filter the events |
+| `a` | apply the plan on screen; `y` confirms. With nothing to change it says so instead |
+| `q` or `ctrl+c` | stop while events are being sent, between requests |
 | `r` | after a failure or a stop, plan again from the event that did not finish |
 
 Apply uses the saved file: save your edits with `ctrl+s` before planning.

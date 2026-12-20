@@ -30,7 +30,7 @@ subsequent actions.
 - 🖱 **Full mouse support**: wheel-scroll the graph and lists, click sections, breadcrumb segments and list rows, click the footer keycaps as buttons, and click outside a dialog to dismiss it.
 - 🎭 **Themes**: `aurora`, `catppuccin`, `charm`, `dracula`, `gruvbox`, `nord`, `tokyonight`, and a `mono` (NO_COLOR-friendly) theme. Switch theme from the command palette (`Theme: <name>`); the choice is saved to `config.toml`.
 
-**Keys:** press `?` at any time for the full, context-aware keybinding overlay.
+**Keys:** press `?` anywhere you are not typing for the full, context-aware keybinding overlay.
 
 > The TUI only launches on an interactive terminal. In a pipe or CI, bare `ofga` prints help instead of hanging.
 
@@ -71,7 +71,7 @@ A saved playground is left exactly as you kept it. Newer samples shipped by a CL
 
 The `?` overlay renders this same list, filtered to the global keys plus whatever section you're currently in.
 
-A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, `a` adds, `e` edits, `d` deletes, `/` filters the rows already loaded, and `r` reloads (Tests has no reload; `t` runs all). `tab` and `shift+tab` cycle inside the current panel (dialog fields, API log detail; query modes in Tuple Queries) and never change section. `esc` or `q` backs out one layer at a time, from a sub-view to the panel to the sidebar, and `q` in the sidebar quits. `n` also adds in Stores and Tests.
+A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, `a` adds, `e` edits, `d` deletes, `/` filters the rows already loaded, and `r` reloads (Tests and API Logs have no reload: `t` runs all tests, `x` clears the API log). `tab` and `shift+tab` cycle inside the current panel (dialog fields, API log detail; query modes in Tuple Queries) and never change section. `esc` or `q` backs out one layer at a time, from a sub-view to the panel to the sidebar, and `q` in the sidebar quits. `n` also adds in Stores and Tests.
 
 **Typing.** `ctrl+k`, `?`, `q` and the digit jumps work anywhere you are not typing. In a form, a filter or the DSL editor they are ordinary characters; only `ctrl+c`, `ctrl+l` and `ctrl+g` are always on.
 
@@ -81,9 +81,11 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 
 **Narrow windows.** Below about 110 columns, a list section hides its detail pane. `tab` shows the detail full-width (`enter` does too in Tuples, Changes and API Logs), and `esc` returns to the list.
 
-**Footer.** When the hints do not all fit, the footer ends with `? more`; press `?` for the full list.
+**Footer.** When the hints do not all fit, the footer ends with `? more`; press `?` for the full list. In the Model graph and the resolution tree, the status row also shows `← scroll`, `→ scroll` or `← → scroll` when content is hidden on that side. While a dialog is open, the status row shows only that dialog's keys. With glyphs off (`ctrl+g`), key hints are spelled in plain ASCII: `up/down`, `enter`, `<-`, `->`.
 
-**Forms.** In every add/edit form, `tab` / `↓` and `shift+tab` / `↑` move between fields, `enter` moves to the next field (and submits on the last), `ctrl+s` saves and `esc` cancels. In Write Tuple and Add Assertion, the type and relation fields offer completions: `tab`, `→` or `ctrl+n` / `ctrl+p` as in Tuple Queries below.
+**Tuples.** A row in the Tuples list shows the user on its first line and `relation → object` on its second. Cards, toasts and results write a tuple as `user relation object`.
+
+**Forms.** In every add/edit form, `tab` / `↓` and `shift+tab` / `↑` move between fields, `enter` moves to the next field (and submits on the last), `ctrl+s` saves and `esc` cancels. `←` / `→` also change a toggle or select field. A field's validation message appears after you leave it or when you submit, never while you are typing in it. In Write Tuple and Add Assertion, the type and relation fields offer completions: `tab`, `→` or `ctrl+n` / `ctrl+p` as in Tuple Queries below.
 
 | Key | Context | Action |
 | --- | --- | --- |
@@ -96,6 +98,10 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `ctrl+l` | Global | Redraw the screen (always active, even inside overlays and forms) |
 | `ctrl+g` | Global | Cycle glyph styles: nerdfont / unicode / off (always active, even inside overlays and forms) |
 | `?` | Anywhere you are not typing | Toggle the keybinding help overlay |
+| `y` | Confirmation dialog | Confirm |
+| `n` / `esc` / `enter` | Confirmation dialog | Cancel (`enter` cancels, so a reflex cannot delete anything) |
+| the ID, then `enter` | Confirmation that asks you to type a store ID | Confirm; `esc` cancels |
+| `enter` / `esc` | Prompts (new test file) and error dialogs | Accept or dismiss |
 | `?` / `esc` / `q` / `enter` | Help overlay | Close the overlay |
 | `↑` `↓` / `k` `j`, `pgup` `pgdn` / `b` `f` / `space`, `g` `G` / `home` `end` | Help overlay | Scroll the overlay |
 | `↑` `↓`, `enter`, `esc` / `ctrl+k` | Command palette | Choose, run, close |
@@ -117,7 +123,7 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `←` `→` / `h` `l` | Model | Pan the graph |
 | `pgup`/`pgdn`, `b`/`f`, `space` | Model | Page the graph |
 | `g`/`home`, `G`/`end` | Model | Jump to top/bottom |
-| `v` | Model | Cost view: toggle between the diagram and the cost view |
+| `v` | Model | Cost view: toggle between the diagram and the cost view. Its legend explains `∞` as unbounded when one is on screen |
 | `tab` / `shift+tab` | Model | Select the next / previous type card |
 | `enter` | Model | Expand or collapse the selected type card |
 | `E` | Model | Expand or collapse every type card |
@@ -135,11 +141,14 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `↑` `↓` / `k` `j` | Model → Optimize review | Move through the rewrites and findings |
 | `v` | Model → Benchmark / Optimize review | Leave the view and toggle between the diagram and the cost view |
 | `e` `m` `r` `←` `→` `h` `l` | Model → Benchmark / Optimize review | Do nothing; they would act on the hidden graph |
+| `o` | Model → Benchmark | Open the optimize review |
+| `B` | Model → Benchmark | Run the benchmark again |
+| `pgup` `pgdn`, `g` `G` / `home` `end` | Model → Benchmark / Optimize review | Page / jump the rows |
 | `esc` | Model → Benchmark | Back to the graph |
 | `esc` | Model → Optimize review | Back to the graph (discards ticks) |
 | `y` | Model → Optimize write dialog | Write the optimized model |
 | `esc` | Model → Optimize write dialog | Back to the review |
-| `↑` `↓` / `k` `j` | Model → Optimize write dialog | Scroll the diff |
+| `↑` `↓` / `k` `j`, `pgup` `pgdn`, `g` `G` / `home` `end` | Model → Optimize write dialog | Scroll the diff |
 | `↑` `↓` | Tuples | Move selection |
 | `/` | Tuples | Filter the rows already loaded |
 | `f` | Tuples | Server filter: query `/read` by user, relation and object |
@@ -157,7 +166,10 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `→` / `ctrl+n` / `ctrl+p` | Tuple Queries (while editing) | Fields suggest model's types and relations: faint ghost text after cursor plus matches line under field. `→` at end of text accepts ghost (so does `tab` while a ghost is shown; with no ghost `tab` switches the mode), `ctrl+n` / `ctrl+p` cycle matches. Mid-text `→` still moves cursor. Object ids not suggested |
 | `]` / `[` / `m` | Tuple Queries | Next / previous query mode (`m` is next). Not available while editing, where `[` and `]` type normally |
 | `H` | Tuple Queries | Recent queries: rerun one from history |
-| `/` / `esc` / `q` | Model and history pickers (`m`, `H`) | Filter, close (`q` is a letter while filtering) |
+| `↑` `↓` | Model and history pickers (`m`, `H`) | Choose |
+| `/` | Model and history pickers (`m`, `H`) | Filter |
+| `enter` | Model and history pickers (`m`, `H`) | Load the model, or rerun the query |
+| `esc` / `q` | Model and history pickers (`m`, `H`) | Cancel (`q` is a letter while filtering) |
 | `w` | Tuple Queries | Show *why*: the resolution tree for the last check |
 | `ctrl+w` | Tuple Queries (while editing) | Jump straight to the resolution tree without leaving edit mode first (this shadows the text field's word delete; `alt+backspace` still deletes a word) |
 | `w` / `esc` | Tuple Queries → resolution tree | Close the resolution tree |
@@ -179,8 +191,8 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `J` `K` | API Logs | Scroll the detail section |
 | `ctrl+d` / `ctrl+u` | API Logs | Half-page the detail section down / up |
 | `b`/`f`, `space` | API Logs | Page the detail section |
-| `←` `→` | API Logs | Scroll the URL |
-| `v` | API Logs | Toggle pretty / raw bodies |
+| `←` `→` | API Logs | Scroll the URL. Long request paths show IDs in a short fixed form and keep the end of the path |
+| `v` | API Logs | Toggle pretty / raw bodies (offered on the body sections) |
 | `x` | API Logs | Clear the log |
 | `wheel` | API Logs | Scroll the list or the detail pane |
 | `↑` `↓` / `j` `k` | Tests | Move selection |
@@ -266,7 +278,7 @@ The Model tab can run the same analysis as [`ofga model optimize`](../model-opti
 - If the model is blocked, the review shows the reason instead of the checklist, and `w` does nothing.
 - `B` in the review benchmarks the selection, and needs at least one applied rewrite.
 
-**Write (`w`).** Opens a dialog with the diff of the applied rewrites. Write stays disabled until the answer check finishes. Any changed answer blocks the write, while unstable answers only add a note. If the weighted graph can't be built, the dialog shows a warning that the rewrites are proven safe by the rules but not double-checked against answers, and Write is allowed right away. If you are viewing an older model version, the dialog warns that writing makes the optimized copy the latest and drops changes made in newer versions. `y` writes, `esc` goes back to the review, and `↑` `↓` / `j` `k` scroll the diff.
+**Write (`w`).** Opens a dialog with the diff of the applied rewrites. Write stays disabled until the answer check finishes. Any changed answer blocks the write, while unstable answers only add a note. If the weighted graph can't be built, the dialog shows a warning that the rewrites are proven safe by the rules but not double-checked against answers, and Write is allowed right away. If you are viewing an older model version, the dialog warns that writing makes the optimized copy the latest and drops changes made in newer versions. `y` writes, `esc` goes back to the review, and `↑` `↓` / `j` `k`, `pgup` `pgdn` and `g` `G` / `home` `end` scroll the diff.
 
 The write creates a new model version. Older versions stay selectable with `m`.
 
