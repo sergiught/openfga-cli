@@ -382,10 +382,10 @@ func centreIfFits(body string, width int) string {
 	return strings.Join(lines, "\n")
 }
 
-// rootScrollX is the horizontal offset that brings the tree's root box (the
-// top row of the body) into a pane of the given width: 0 when it already shows
-// at the left edge, else the smallest offset showing it whole (or, for a root
-// wider than the pane, the one aligning its left edge with the pane's).
+// rootScrollX is the horizontal offset that opens the tree on its root box (the
+// top row of the body) and the edge label under it: centred in a pane of the
+// given width while both fit whole (never past the left edge), or, for an
+// extent wider than the pane, with its left edge aligned to the pane's.
 func rootScrollX(body string, width int) int {
 	var rows []string
 	for _, l := range strings.Split(body, "\n") {
@@ -411,8 +411,8 @@ func rootScrollX(body string, width int) int {
 		ll, le := extent(l)
 		lead, end = min(lead, ll), max(end, le)
 	}
-	if end <= width {
-		return 0
+	if end-lead > width {
+		return lead
 	}
-	return min(lead, end-width)
+	return max(min((lead+end)/2-width/2, lead), max(0, end-width))
 }

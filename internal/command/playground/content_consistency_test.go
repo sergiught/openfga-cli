@@ -279,17 +279,24 @@ func TestWhyTreeEdgeLabelComplete(t *testing.T) {
 }
 
 // A root box wider than the pane aligns its left edge with the pane's; one that
-// fits is brought fully into view.
+// fits is centred in it.
 func TestRootScrollXAlignsOrFits(t *testing.T) {
 	body := "  " + strings.Repeat("x", 30) + "\n"
 	if got := rootScrollX(body, 20); got != 2 {
 		t.Errorf("a root wider than the pane aligns its left edge: got %d, want 2", got)
 	}
-	if got := rootScrollX(body, 32); got != 0 {
-		t.Errorf("a root that fits needs no offset: got %d", got)
+	if got := rootScrollX(body, 32); got != 1 {
+		t.Errorf("a root that fits is centred: got %d, want 1", got)
 	}
 	body = strings.Repeat(" ", 40) + strings.Repeat("x", 10) + "\n"
-	if got := rootScrollX(body, 30); got != 20 {
-		t.Errorf("a root past the pane edge scrolls just enough: got %d, want 20", got)
+	got := rootScrollX(body, 30)
+	if got != 30 {
+		t.Errorf("a root past the pane edge opens centred: got %d, want 30", got)
+	}
+	if mid := 45 - got; mid < 14 || mid > 16 {
+		t.Errorf("the root's centre sits at column %d of a 30-column pane, want within one cell of 15", mid)
+	}
+	if got := rootScrollX("  "+strings.Repeat("x", 6)+"\n", 30); got != 0 {
+		t.Errorf("a tree that fits at the left stays at 0: got %d", got)
 	}
 }
