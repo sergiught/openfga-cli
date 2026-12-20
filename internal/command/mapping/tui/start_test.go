@@ -500,3 +500,28 @@ func TestStartFooterFollowsTheFilter(t *testing.T) {
 		t.Fatalf("after esc the footer is %q, want %q", got, normal)
 	}
 }
+
+// With a filter applied the first esc clears it and a second one quits, as in
+// the playground; the footer says which one esc does.
+func TestStartEscClearsAnAppliedFilterBeforeQuitting(t *testing.T) {
+	h := newStartHarness(t, nil)
+	normal := strings.Join(h.s.st.Keys(), "|")
+	h.press("/")
+	h.typeText("Auth0")
+	h.press("enter")
+	keys := strings.Join(h.s.st.Keys(), "|")
+	if !strings.Contains(keys, "esc clear filter") || strings.Contains(keys, "esc quit") {
+		t.Fatalf("applied-filter footer = %q", keys)
+	}
+	h.press("esc")
+	if h.s.quit {
+		t.Fatal("esc quit with a filter applied, want it to clear the filter")
+	}
+	if got := strings.Join(h.s.st.Keys(), "|"); got != normal {
+		t.Fatalf("after clearing, footer = %q, want %q", got, normal)
+	}
+	h.press("esc")
+	if !h.s.quit {
+		t.Fatal("a second esc did not quit")
+	}
+}

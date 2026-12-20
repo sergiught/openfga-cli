@@ -213,7 +213,15 @@ func (c *start) key(k tea.KeyPressMsg) tea.Cmd {
 		return cmd
 	}
 	switch k.String() {
-	case "esc", "q", "ctrl+c":
+	case "esc":
+		if c.list.FilterApplied() { // the first esc clears the filter, as in the playground
+			c.list.ResetFilter()
+			c.skipHeading(1)
+			return nil
+		}
+		c.s.post(doneMsg{})
+		return nil
+	case "q", "ctrl+c":
 		c.s.post(doneMsg{})
 		return nil
 	case "o":
@@ -319,6 +327,9 @@ func (c *start) Keys() []string {
 	if c.filtering() {
 		// o types a letter here, enter keeps the filter and esc clears it.
 		return []string{"↵ accept filter", "esc clear filter"}
+	}
+	if c.list.FilterApplied() {
+		return []string{"↑↓ move", "↵ open", "o browse", "/ filter", "esc clear filter"}
 	}
 	return []string{"↑↓ move", "↵ open", "o browse", "/ filter", "esc quit"}
 }
