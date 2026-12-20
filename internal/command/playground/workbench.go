@@ -581,10 +581,12 @@ func wbDetailHeight(card string, h int) int {
 // wbLayout caps that split so the three pieces together never exceed h, even
 // for an extremely short pane.
 func (m Model) wbTreeBody(w, h int) string {
-	lines, selLine, _ := m.wbTreeRowNodes()
+	lines, selLine, nodeIdx := m.wbTreeRowNodes()
 
 	render := func(height int) string {
-		body := strings.Join(windowLines(lines, selLine, height), "\n")
+		top := wbTreeTop(nodeIdx, selLine, height)
+		end := min(top+height, len(lines))
+		body := strings.Join(lines[top:end], "\n")
 		return lipgloss.NewStyle().Width(w).Height(height).Render(body)
 	}
 
@@ -711,13 +713,37 @@ func (m Model) wbNodeAt(y int) (int, bool) {
 	if y < 0 || y >= treeH {
 		return 0, false
 	}
-	lines, selLine, nodeIdx := m.wbTreeRowNodes()
-	top := windowTop(len(lines), selLine, treeH)
+	_, selLine, nodeIdx := m.wbTreeRowNodes()
+	top := wbTreeTop(nodeIdx, selLine, treeH)
 	i := top + y
 	if i < 0 || i >= len(nodeIdx) || nodeIdx[i] < 0 {
 		return 0, false
 	}
 	return nodeIdx[i], true
+}
+
+// wbTreeTop is the first-line offset of the h-row window wbTreeBody draws from
+// the tree's lines. It keeps the whole selected node in view — selLine through
+// the last row sharing its nodeIdx — when the node is no taller than the
+// window, and shows a taller node from its first row.
+func wbTreeTop(nodeIdx []int, selLine, h int) int {
+	last := selLine
+	if selLine < len(nodeIdx) && nodeIdx[selLine] >= 0 {
+		for last+1 < len(nodeIdx) && nodeIdx[last+1] == nodeIdx[selLine] {
+			last++
+		}
+	}
+	if h <= 0 || len(nodeIdx) <= h {
+		return 0
+	}
+	top := last - h + 1
+	if top > selLine {
+		top = selLine
+	}
+	if top+h > len(nodeIdx) {
+		top = len(nodeIdx) - h
+	}
+	return max(top, 0)
 }
 
 // windowTop picks the first-line offset windowLines uses to show a window of
