@@ -83,7 +83,7 @@ Enter Sleep 300ms
 Type "repo:acme/vhs-demo" Sleep 300ms
 Enter Sleep 300ms
 Enter Sleep 1800ms
-Ctrl+R Sleep 2500ms
+Ctrl+W Sleep 2500ms
 Escape Sleep 600ms
 Escape Sleep 1s
 
