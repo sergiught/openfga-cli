@@ -34,7 +34,13 @@ func newNameFile(s *Session, dir string) *nameFile {
 		// Lstat, so a dangling symlink also counts: saving through it would
 		// write somewhere the user did not name.
 		if _, err := os.Lstat(p); err == nil {
-			return fmt.Errorf("already exists: %s", style.SanitizeTerminal(p)) // the fact first: a long path is what gets cut
+			// The name as typed, not the absolute path: the error row cuts from the
+			// right, and the path's tail is the file name the user needs to see.
+			typed := strings.TrimSpace(v)
+			if typed == "" {
+				typed = mapping.DefaultFile
+			}
+			return fmt.Errorf("already exists: %s", style.SanitizeTerminal(typed))
 		}
 		return nil
 	})

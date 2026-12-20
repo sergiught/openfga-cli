@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -53,5 +54,25 @@ func TestNameFileCursorAtEnd(t *testing.T) {
 	keys := strings.Join(newNameFile(h.s, dir).Keys(), "|")
 	if !strings.Contains(keys, "↵ create") || !strings.Contains(keys, "esc back") {
 		t.Fatalf("keys = %q, want the confirm and back keys", keys)
+	}
+}
+
+// In a deep directory the refusal still names the file the user typed, in full.
+func TestNameFileRefusalNamesTheTypedFile(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), strings.Repeat("deeply-nested-", 6), "dir")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "existing-mapping.yaml"), miniMapping)
+	h := newHarness(t, nil, nil, func(s *Session) component { return newNameFile(s, dir) })
+
+	h.press("ctrl+a", "ctrl+k")
+	h.typeText("existing-mapping.yaml")
+	h.press("enter")
+	if h.closed {
+		t.Fatal("an existing file was accepted")
+	}
+	if v := plain(h.view(60, 10)); !strings.Contains(v, "already exists: existing-mapping.yaml") {
+		t.Fatalf("the refusal lost the typed name:\n%s", v)
 	}
 }
