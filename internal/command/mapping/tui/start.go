@@ -316,7 +316,7 @@ func (c *start) View(width, height int) string {
 }
 
 func (c *start) Keys() []string {
-	return []string{"↵ open", "o browse", "/ filter", "esc quit"}
+	return []string{"↑↓ move", "↵ open", "o browse", "/ filter", "esc quit"}
 }
 
 func (c *start) heading() (string, string) {

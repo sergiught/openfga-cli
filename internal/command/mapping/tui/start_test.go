@@ -475,3 +475,13 @@ func TestAppKeepsStartToastsForTheWorkspace(t *testing.T) {
 		t.Fatal("the start screen's toast was dropped with it")
 	}
 }
+
+func TestStartFooterListsItsKeys(t *testing.T) {
+	h := newStartHarness(t, nil)
+	keys := strings.Join(h.s.st.Keys(), "|")
+	for _, want := range []string{"↑↓ move", "↵ open", "o browse", "/ filter", "esc quit"} {
+		if !strings.Contains(keys, want) {
+			t.Errorf("footer %q lacks %q", keys, want)
+		}
+	}
+}

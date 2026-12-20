@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 
@@ -246,7 +247,7 @@ func TestHelpHintIsWholeAtMinimumWidth(t *testing.T) {
 	h.resize(60, 16)
 	h.press("?")
 	v := h.view()
-	if strings.Contains(v, "c…") || !strings.Contains(v, "esc close") {
+	if strings.Contains(v, "c…") || !strings.Contains(v, "↵ close") {
 		t.Fatalf("the help hint is cut:\n%s", v)
 	}
 }
@@ -696,4 +697,24 @@ func TestMappingHelpAndDialogsFoldChromeWithGlyphsOff(t *testing.T) {
 	h.w.overlay = nil
 	h.w.help = true
 	check("help over a component", plain(h.w.helpBody(dw, dh)))
+}
+
+func TestFitKeysMeasuresWhatIsRendered(t *testing.T) {
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	h := loadedWs(t, twoRules)
+	var keys []string
+	for range 12 {
+		keys = append(keys, "↵ open", "↑↓ move")
+	}
+	keys = append(keys, "? help")
+	room := h.w.width - min(lipgloss.Width(h.w.model.label), maxChipRoom) - chipChrome
+	got := h.w.fitKeys(keys)
+	n := 0
+	for _, k := range got {
+		n += lipgloss.Width(style.Keycap(icons.ASCII(k))) + 1
+	}
+	if n > room {
+		t.Fatalf("the hints render %d cells with glyphs off, room is %d: %v", n, room, got)
+	}
 }

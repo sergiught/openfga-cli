@@ -41,3 +41,17 @@ func TestNameFileDefaultsAndEsc(t *testing.T) {
 		t.Fatalf("closed = %v, result = %#v", h.closed, h.result)
 	}
 }
+
+func TestNameFileCursorAtEnd(t *testing.T) {
+	dir := t.TempDir()
+	h := newHarness(t, nil, nil, func(s *Session) component { return newNameFile(s, dir) })
+	h.typeText("x")
+	h.press("enter")
+	if !h.closed || h.result != filepath.Join(dir, "mapping.yamlx") {
+		t.Fatalf("closed = %v, result = %#v; want typing to extend the default name", h.closed, h.result)
+	}
+	keys := strings.Join(newNameFile(h.s, dir).Keys(), "|")
+	if !strings.Contains(keys, "↵ create") || !strings.Contains(keys, "esc back") {
+		t.Fatalf("keys = %q, want the confirm and back keys", keys)
+	}
+}

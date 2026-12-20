@@ -451,7 +451,7 @@ func (c *applyView) Keys() []string {
 	case len(c.events) == 0:
 		return []string{"v paste", "o load", "esc back", "? help"}
 	case c.applying:
-		return []string{"ctrl+c stop", "? help"}
+		return []string{"ctrl+c/q stop", "? help"}
 	case c.running != "":
 		return []string{"esc cancel", "space select", "p plan", "? help"}
 	case c.plan != nil:

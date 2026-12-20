@@ -220,11 +220,28 @@ func (w *workspace) statusLeft() string {
 	return strings.Join(parts, " · ")
 }
 
+const (
+	helpScrollHint = "↑↓ pgup/pgdn scroll"
+	helpCloseHint  = "? / esc / q / ↵ close"
+)
+
+// helpKeys are the status hints while the help is open: the same words as the
+// playground's, the scroll hint going first and the close hint shortened to
+// "esc close" only when the row is too narrow for it.
+func (w *workspace) helpKeys() []string {
+	for _, keys := range [][]string{{helpScrollHint, helpCloseHint}, {helpCloseHint}} {
+		if len(w.fitKeys(slices.Clone(keys))) == len(keys) {
+			return keys
+		}
+	}
+	return []string{"esc close"}
+}
+
 // keys are the hints for what has the keys now.
 func (w *workspace) keys() []string {
 	switch {
 	case w.help:
-		return []string{"↑↓ pgup/pgdn scroll", "esc close"}
+		return w.helpKeys()
 	case w.overlay != nil:
 		return w.fitKeys(slices.Clone(w.overlay.Keys()))
 	case w.focus == shell.FocusSidebar:
@@ -276,7 +293,7 @@ func (w *workspace) fitKeys(keys []string) []string {
 	width := func() int {
 		n := 0
 		for _, k := range keys {
-			n += lipgloss.Width(style.Keycap(k)) + 1
+			n += lipgloss.Width(style.Keycap(icons.ASCII(k))) + 1
 		}
 		return n
 	}
@@ -364,12 +381,15 @@ func (w *workspace) helpBody(dw, dh int) string {
 	lines := strings.Split(lipgloss.NewStyle().Width(dw).Render(body), "\n")
 	rows := max(dh-1, 1)
 	w.helpOff = min(w.helpOff, max(len(lines)-rows, 0))
-	hint := []string{icons.ASCII("? / esc / q / ↵ close")}
+	hint := []string{helpCloseHint}
 	if len(lines) > rows {
-		hint = append([]string{icons.ASCII("↑↓ pgup/pgdn scroll")}, hint...)
+		hint = []string{helpScrollHint, helpCloseHint}
 	}
-	if lipgloss.Width(strings.Join(hint, " · ")) > dw {
-		hint[len(hint)-1] = "esc close"
+	if lipgloss.Width(icons.ASCII(strings.Join(hint, " · "))) > dw {
+		hint = hint[len(hint)-1:] // the scroll hint goes before the way out
+	}
+	if lipgloss.Width(icons.ASCII(hint[0])) > dw {
+		hint = []string{"esc close"}
 	}
 	return scrolled(lines, w.helpOff, rows) + "\n\n" + keysLine(hint, dw)
 }

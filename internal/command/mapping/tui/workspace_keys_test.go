@@ -138,3 +138,15 @@ func TestHelpPageStepIsTheVisibleRows(t *testing.T) {
 		t.Fatalf("pgdn moved the help to row %d; want %d (the visible rows)", h.w.helpOff, want)
 	}
 }
+
+func TestHelpCloseHintSameAsPlayground(t *testing.T) {
+	const want = "? / esc / q / ↵ close"
+	h := loadedWs(t, twoRules)
+	if got := plain(h.w.helpBody(100, 200)); !strings.Contains(got, want) {
+		t.Errorf("help footer lacks %q:\n%s", want, got)
+	}
+	h.w.help = true
+	if keys := strings.Join(h.w.keys(), "|"); !strings.Contains(keys, want) {
+		t.Errorf("status hint %q lacks %q", keys, want)
+	}
+}
