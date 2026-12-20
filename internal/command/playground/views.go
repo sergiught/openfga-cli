@@ -1499,7 +1499,7 @@ func (m Model) sectionStatus() string {
 // filteredRows is how many rows the list's "/" filter leaves, and whether a
 // filter is in force at all.
 func filteredRows(l *list.List) (int, bool) {
-	if l == nil || !(l.FilterApplied() || l.SettingFilter()) || l.Model.FilterValue() == "" {
+	if l == nil || (!l.FilterApplied() && !l.SettingFilter()) || l.Model.FilterValue() == "" {
 		return 0, false
 	}
 	return len(l.Model.VisibleItems()), true

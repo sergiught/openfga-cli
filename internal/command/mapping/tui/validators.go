@@ -130,7 +130,7 @@ func vFilterObject(s string) error {
 	if wholeTemplate(s) {
 		return nil
 	}
-	return errors.New("needs a type like organization:")
+	return errors.New("needs a type like organization:x")
 }
 
 // vIdent validates a name the mapping refers to elsewhere by hand — a variable,

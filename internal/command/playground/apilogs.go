@@ -330,20 +330,6 @@ func apiLogRow(e apilog.Entry, width, hscroll int) string {
 	return prefix + shown + " " + right
 }
 
-// midTruncate cuts s to w columns from the middle, keeping the head and a longer
-// tail: the tail of an API path names the endpoint, so it must survive.
-func midTruncate(s string, w int) string {
-	if lipgloss.Width(s) <= w {
-		return s
-	}
-	if w <= 1 {
-		return ansi.Truncate(s, w, "")
-	}
-	head := (w - 1) / 3
-	tail := w - 1 - head
-	return mergeEllipses(ansi.Truncate(s, head, "") + "…" + ansi.TruncateLeft(s, lipgloss.Width(s)-tail, ""))
-}
-
 // shortIDRE matches an ID already shortened by midElide.
 var shortIDRE = regexp.MustCompile(`[0-9A-Z]{6}…[0-9A-Z]{4}`)
 

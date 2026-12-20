@@ -291,7 +291,7 @@ func TestFailedAssertionWriteKeepsOrder(t *testing.T) {
 	}
 	for name, act := range cases {
 		t.Run(name, func(t *testing.T) {
-			var m tea.Model = newTestModel()
+			m := newTestModel()
 			m, _ = m.Update(key("7"))
 			m = load(m, server)
 			m, _ = m.Update(key("down")) // cursor on user:a

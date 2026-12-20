@@ -29,8 +29,8 @@ func TestInForegroundFalseOnNonTTY(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
-	defer w.Close()
+	defer func() { _ = r.Close() }()
+	defer func() { _ = w.Close() }()
 	if inForeground(int(r.Fd())) {
 		t.Error("inForeground on a pipe = true, want false")
 	}
@@ -41,7 +41,7 @@ func TestProbeFDSkipsWhenNotForeground(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 	old := foregroundCheck
 	foregroundCheck = func(int) bool { return false }
 	defer func() { foregroundCheck = old }()
@@ -62,7 +62,7 @@ func newPipeConn(t *testing.T) (*ttyConn, *os.File) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { r.Close(); w.Close() })
+	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
 	return &ttyConn{fd: int(r.Fd())}, w
 }
 

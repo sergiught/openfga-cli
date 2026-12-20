@@ -705,8 +705,6 @@ func TestAPILogPathElisionProperties(t *testing.T) {
 			}
 			stripped := shortRE.ReplaceAllString(got, "")
 			for _, id := range ids {
-				short := midElide(id)
-				_ = short
 				for n := 4; n <= len(id); n++ {
 					for i := 0; i+n <= len(id); i++ {
 						if strings.Contains(stripped, id[i:i+n]) && n >= 6 {
