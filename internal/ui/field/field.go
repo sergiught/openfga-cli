@@ -867,7 +867,8 @@ func (f *Form) hasVisibleAfter(i int) bool {
 	return false
 }
 
-// View renders fields stacked: label, input, optional error. The focused
+// View renders fields stacked: label, input, and a note row for an error or
+// the matches. The focused
 // field's whole row (label + input) is filled with the highlight; the others
 // render plain so only the active field is emphasized.
 func (f *Form) View() string {
@@ -894,27 +895,21 @@ func (f *Form) View() string {
 		labelRows[i] = strings.Count(label, "\n") + 1
 		b.WriteString(label + "\n" + fl.inputView(focused))
 		block := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
-		// A validated field always owns one row for its message, blank while
-		// the value is fine, so an error appearing never moves what is below.
-		if fl.validate != nil || fl.err != "" {
-			block = append(block, f.errRow(fl.err))
+		// The note row under the input holds the field's error, else the focused
+		// field's matches, else nothing. It is there whenever a message could
+		// appear (and between fields), so labels never move as one comes or goes.
+		if f.hasVisibleAfter(i) || fl.validate != nil || fl.err != "" || f.offers {
+			note := f.errRow(fl.err)
+			if fl.err == "" && focused && f.offers {
+				if m := fl.matchesLine(f.width - 2); m != "" {
+					note = "  " + m
+				}
+			}
+			block = append(block, note)
 		}
 		blocks[i] = block
 		starts[i] = len(lines)
 		lines = append(lines, block...)
-		if f.offers {
-			// Every field of a form that offers completions owns a candidates
-			// row, filled only while the field has focus, so the labels below
-			// stay put as focus moves and matches come and go.
-			row := ""
-			if focused {
-				row = fl.matchesLine(f.width - 3)
-			}
-			lines = append(lines, row)
-		}
-		if f.hasVisibleAfter(i) {
-			lines = append(lines, "")
-		}
 	}
 	if f.height > 0 && len(lines) > f.height && blocks[f.focus] != nil {
 		focusBlock := blocks[f.focus]
@@ -935,28 +930,12 @@ func (f *Form) View() string {
 		}
 		start := starts[f.focus]
 		end := start + len(blocks[f.focus])
-		if f.height == 1 && f.fields[f.focus].err == "" && labelRows[f.focus] < len(blocks[f.focus]) {
+		if f.height == 1 && f.fields[f.focus].err == "" {
 			// One row: the input, where the user types, over its label.
 			return lines[start+labelRows[f.focus]]
 		}
-		if fl := f.fields[f.focus]; fl.err == "" {
-			if f.offers {
-				end++ // the candidates row follows the block and belongs to the focused field
-			}
-			if end-start > f.height && fl.validate != nil {
-				// No room for everything: the blank validation row is the one
-				// that carries nothing, so the candidates keep the space.
-				at := start + len(blocks[f.focus]) - 1
-				lines = append(lines[:at], lines[at+1:]...)
-				end--
-			}
-		}
 		if end-start >= f.height {
-			if f.fields[f.focus].err != "" {
-				start = end - f.height
-			} else {
-				end = start + f.height
-			}
+			end = start + f.height
 		} else {
 			padding := (f.height - (end - start)) / 2
 			start -= padding
@@ -969,7 +948,7 @@ func (f *Form) View() string {
 				start = end - f.height
 			}
 		}
-		// Blank rows (the field above's validation, candidates and spacer) are
+		// Blank rows (the field above's note) are
 		// not worth opening on: slide past them while rows remain below.
 		for end < len(lines) && strings.TrimSpace(ansi.Strip(lines[start])) == "" {
 			start++

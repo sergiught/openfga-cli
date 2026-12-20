@@ -788,3 +788,51 @@ func TestWindowedFormErrorWithoutWidthIsNotEmpty(t *testing.T) {
 		t.Fatalf("rows = %q, want the input and the error", rows)
 	}
 }
+
+// Every field of a validated, completing form is three rows: label, input and
+// one note row that holds the error, else the matches, else nothing.
+func TestFormFieldIsOneNoteRowTall(t *testing.T) {
+	bad := func(string) error { return errors.New("must be type:id") }
+	build := func() *Form {
+		f := NewForm(New("One", "").WithValidate(bad), New("Two", "").WithValidate(bad), New("Three", "").WithValidate(bad))
+		f.SetWidth(40)
+		f.Init()
+		for i := 0; i < 3; i++ {
+			f.SetSuggestions(i, []string{"alpha:", "alto:"})
+		}
+		return f
+	}
+	labels := []string{"One", "Two", "Three"}
+	f := build()
+	want := labelRows(f.View(), labels...)
+	if want["One"] != 0 || want["Two"] != 3 || want["Three"] != 6 {
+		t.Fatalf("label rows = %v, want 0, 3, 6", want)
+	}
+	check := func(state string) {
+		t.Helper()
+		v := f.View()
+		if h := lipgloss.Height(v); h != 9 {
+			t.Fatalf("%s: height %d, want 9:\n%s", state, h, ansi.Strip(v))
+		}
+		for l, r := range labelRows(v, labels...) {
+			if r != want[l] {
+				t.Fatalf("%s: %s on row %d, want %d", state, l, r, want[l])
+			}
+		}
+	}
+	check("unfocused")
+	f.FocusIndex(0)
+	check("focused")
+	f.Update(key("a"))
+	check("matches")
+	rows := strings.Split(ansi.Strip(f.View()), "\n")
+	if !strings.HasPrefix(rows[2], "  alpha:") {
+		t.Fatalf("matches row = %q, want two spaces then the matches", rows[2])
+	}
+	f.Update(key("ctrl+s")) // the error replaces the matches on the same row
+	check("error")
+	rows = strings.Split(ansi.Strip(f.View()), "\n")
+	if !strings.HasPrefix(rows[2], "  must be type:id") {
+		t.Fatalf("note row = %q, want the error", rows[2])
+	}
+}

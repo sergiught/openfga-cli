@@ -133,9 +133,10 @@ func TestFormFooterIsShared(t *testing.T) {
 	}
 }
 
-// The completion candidates line has a blank row under it, in Write Tuple and
-// Add Assertion alike, so the next label is never flush against it.
-func TestFormCandidatesLineIsFollowedByABlankRow(t *testing.T) {
+// The completion candidates line is the field's note row: indented under the
+// input, with the next label right below it, in Write Tuple and Add Assertion
+// alike.
+func TestFormCandidatesLineIsIndentedAboveTheNextLabel(t *testing.T) {
 	for _, kind := range []formKind{formWriteTuple, formWriteAssertion} {
 		lines := strings.Split(ansi.Strip(formModel(t, kind).form.View()), "\n")
 		at := -1
@@ -144,11 +145,11 @@ func TestFormCandidatesLineIsFollowedByABlankRow(t *testing.T) {
 				at = i
 			}
 		}
-		if at < 0 || at+2 >= len(lines) {
+		if at < 0 || at+1 >= len(lines) {
 			t.Fatalf("kind %v: no candidates line:\n%s", kind, strings.Join(lines, "\n"))
 		}
-		if strings.TrimSpace(lines[at+1]) != "" || !strings.Contains(lines[at+2], "Relation") {
-			t.Errorf("kind %v: want a blank row between the candidates and the next label:\n%s", kind, strings.Join(lines, "\n"))
+		if !strings.HasPrefix(lines[at], "  ") || !strings.Contains(lines[at+1], "Relation") {
+			t.Errorf("kind %v: want an indented candidates line right above the next label:\n%s", kind, strings.Join(lines, "\n"))
 		}
 	}
 }
@@ -309,5 +310,40 @@ func TestExamplesUseARealTypeWithoutADirectEdge(t *testing.T) {
 	u, r, o = modelExamples(g)
 	if u != "person:anne" || r != "owner" || o != "folder:roadmap" {
 		t.Fatalf("examples = %q %q %q, want person:anne owner folder:roadmap", u, r, o)
+	}
+}
+
+// At 80x24 the check form in edit mode shows every field, including the
+// context row, without falling back to the "enlarge the window" cue.
+func TestQueryCheckFormFitsEightyByTwentyFour(t *testing.T) {
+	configtest.Isolate(t)
+	m := newTestModel()
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m, _ = m.Update(modelLoadedMsg{modelID: "model-1", graph: githubSampleGraph(t)})
+	m, _ = m.Update(key("6"))
+	m, _ = m.Update(key("enter")) // edit mode
+	if !m.(Model).editing {
+		t.Fatal("the form is not in edit mode")
+	}
+	v := ansi.Strip(m.View().Content)
+	for _, want := range []string{"User", "Relation", "Object", "Context"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("no %s row at 80x24:\n%s", want, v)
+		}
+	}
+	if strings.Contains(v, "enlarge the window") {
+		t.Errorf("the form is cut off at 80x24:\n%s", v)
+	}
+	// Each field is its label, its input and one note row: no stretched gaps.
+	rows := map[string]int{}
+	for i, l := range strings.Split(v, "\n") {
+		for _, name := range []string{"User", "Relation", "Object", "Context + Contextual Tuples"} {
+			if strings.Contains(l, "│ "+name) {
+				rows[name] = i
+			}
+		}
+	}
+	if rows["Relation"]-rows["User"] != 3 || rows["Object"]-rows["Relation"] != 3 || rows["Context + Contextual Tuples"]-rows["Object"] != 3 {
+		t.Errorf("fields are not three rows apart (%v):\n%s", rows, v)
 	}
 }
