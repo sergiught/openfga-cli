@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -173,6 +174,24 @@ func (m Model) wbResultsByStem() map[string][]modeltest.TestResult {
 			stem = wbStemOfResultName(r.Name, stems)
 		}
 		byStem[stem] = append(byStem[stem], r)
+	}
+	// A run reports in its own order; the rows keep the file's, so they do not
+	// jump under the cursor when the results arrive.
+	for _, tf := range m.wb.files {
+		stem := wbFileStem(m.wb.workspace, tf)
+		pos := make(map[string]int, len(tf.Tests))
+		for i, t := range tf.Tests {
+			if _, dup := pos[stem+"/"+t.Name]; !dup {
+				pos[stem+"/"+t.Name] = i
+			}
+		}
+		rank := func(r modeltest.TestResult) int {
+			if i, ok := pos[r.Name]; ok {
+				return i
+			}
+			return len(pos) // unknown names (stale results) after the file's own
+		}
+		slices.SortStableFunc(byStem[stem], func(a, b modeltest.TestResult) int { return rank(a) - rank(b) })
 	}
 	return byStem
 }

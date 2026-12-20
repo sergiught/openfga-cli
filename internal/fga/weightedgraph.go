@@ -371,6 +371,19 @@ func (g weightedGraph) render() string {
 	return g.header() + "\n\n" + c.String()
 }
 
+// hasUnbounded reports whether any node carries an unbounded (∞) weight, the
+// case the legend has to explain.
+func (g weightedGraph) hasUnbounded() bool {
+	for _, n := range g.nodes {
+		for _, w := range n.weights {
+			if w == weightRecursive {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (g weightedGraph) header() string {
 	nodes := strings.Join([]string{
 		colorRune('●', style.Primary) + " " + style.Faint.Render("relation"),
@@ -388,6 +401,9 @@ func (g weightedGraph) header() string {
 	// 100-column window), where four clipped the last node label.
 	l1 := style.Subtitle.Render("schema "+style.SanitizeTerminal(g.schema)) + "   " +
 		style.Faint.Render("cost view") + "   " + nodes
+	if g.hasUnbounded() {
+		edges += "  " + colorRune('∞', style.Amber) + " " + style.Faint.Render("unbounded")
+	}
 	l2 := edges + "    " + style.Faint.Render("v diagram") + "    " + style.Faint.Render("↑↓←→ pan")
 	return l1 + "\n" + l2
 }

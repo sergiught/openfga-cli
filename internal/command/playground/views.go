@@ -552,6 +552,38 @@ func listPaneWidth(w int) int {
 	return splitListWidth(w)
 }
 
+// listWidth is the list pane's width for the current section: the usual split,
+// except Changes, whose rows are one long tuple each.
+func (m Model) listWidth(w int) int {
+	if m.section == secChanges {
+		return m.changesListWidth(w)
+	}
+	return listPaneWidth(w)
+}
+
+// changesRowChrome is the columns a Changes row spends beside its title: the
+// selection bar, its space and one spare column.
+const changesRowChrome = 3
+
+// changesMaxShare caps the Changes list at three fifths of the pane, so the
+// detail keeps at least two fifths.
+const changesMaxShare = 6
+
+// changesListWidth widens the Changes list from the usual split to fit its
+// longest title, up to changesMaxShare tenths of the pane. A narrow pane
+// keeps its own layout.
+func (m Model) changesListWidth(w int) int {
+	base := listPaneWidth(w)
+	if narrowPane(w) || m.compact {
+		return base
+	}
+	need := 0
+	for _, ch := range m.changes {
+		need = max(need, lipgloss.Width(safeText(fga.FormatTuple(ch.TupleKey))))
+	}
+	return min(max(base, need+changesRowChrome), w*changesMaxShare/10)
+}
+
 // masterDetail joins a list (40%) and a flat preview pane (60%) into a
 // single row. The preview's title sits under a style.SubLabel
 // instead of a bordered card; the whole split is borderless and
@@ -608,7 +640,7 @@ func (m Model) detailShown() bool { return m.splitNarrow() && m.hasDetail() && m
 // a narrow pane the list alone, or the detail alone once tab opened it.
 func (m Model) split(list, title, card string, w, h int) string {
 	if !narrowPane(w) {
-		return masterDetail(list, title, card, w, h)
+		return masterDetailW(list, title, card, m.listWidth(w), w, h)
 	}
 	if !m.detailFull {
 		return list
@@ -679,7 +711,7 @@ func (m Model) kvCard(pairs [][2]string) string {
 	if narrowPane(w) {
 		return keyValueCard(pairs, w) // the detail has the whole pane
 	}
-	return keyValueCard(pairs, w-listPaneWidth(w)-detailGutter)
+	return keyValueCard(pairs, w-m.listWidth(w)-detailGutter)
 }
 
 // profilePreview renders the selected profile's title and details for the
@@ -1433,7 +1465,7 @@ func (m Model) sectionStatus() string {
 	}
 	switch m.section {
 	case secStores:
-		return plural(len(m.stores), "store")
+		return countRows(m.storesList, len(m.stores), "store")
 	case secTuples:
 		noun := "tuple"
 		if m.tupleFilters.applied.Active() {
@@ -1442,14 +1474,14 @@ func (m Model) sectionStatus() string {
 		if m.tuplesCapped {
 			return fmt.Sprintf("first %d %ss (more exist)", len(m.tuples), noun)
 		}
-		return plural(len(m.tuples), noun)
+		return countRows(m.tuplesList, len(m.tuples), noun)
 	case secChanges:
 		if m.changesCapped {
 			return fmt.Sprintf("latest %d of %d changes", len(m.changes), m.changesTotal)
 		}
-		return plural(len(m.changes), "change")
+		return countRows(m.changesList, len(m.changes), "change")
 	case secAssertions:
-		return plural(len(m.assertions), "assertion")
+		return countRows(m.assertionsList, len(m.assertions), "assertion")
 	case secQuery:
 		return plural(len(m.history), "recent query")
 	case secAPILogs:
@@ -1461,6 +1493,24 @@ func (m Model) sectionStatus() string {
 		return plural(m.testCount(), "test") + " in " + plural(len(m.wb.files), "file")
 	}
 	return ""
+}
+
+// filteredRows is how many rows the list's "/" filter leaves, and whether a
+// filter is in force at all.
+func filteredRows(l *list.List) (int, bool) {
+	if l == nil || !(l.FilterApplied() || l.SettingFilter()) || l.Model.FilterValue() == "" {
+		return 0, false
+	}
+	return len(l.Model.VisibleItems()), true
+}
+
+// countRows is a section's "7 stores", or "1 of 7 stores" while a filter hides
+// some.
+func countRows(l *list.List, total int, noun string) string {
+	if shown, ok := filteredRows(l); ok {
+		return fmt.Sprintf("%d of %s", shown, plural(total, noun))
+	}
+	return plural(total, noun)
 }
 
 // testCount is how many tests the Tests section's files hold.
@@ -1662,6 +1712,12 @@ func (m Model) positionText() string {
 	pos := func(l *list.List, noun string, n int) string {
 		if l == nil || n == 0 {
 			return ""
+		}
+		if shown, ok := filteredRows(l); ok {
+			if shown == 0 {
+				return ""
+			}
+			n = shown
 		}
 		return fmt.Sprintf("%s %d/%d", noun, l.Model.Index()+1, n)
 	}

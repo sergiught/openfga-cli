@@ -3,6 +3,7 @@ package playground
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/dsl"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/optimize/benchfmt"
@@ -489,6 +491,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.changesCapped = msg.capped
 		m.changesTotal = msg.total
 		m.populateChanges()
+		m.resize() // the list is as wide as its longest title
 		m.status = plural(len(msg.changes), "change")
 		return m, nil
 
@@ -519,7 +522,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 		m.connLost = false
-		m.assertions = msg.assertions
+		m.assertions = inWrittenOrder(msg.assertions, m.assertOrder)
+		m.assertOrder = m.assertions
 		m.assertResults = nil
 		m.assertSummary = ""
 		m.populateAssertions()
@@ -1701,4 +1705,25 @@ func (m *Model) scrollHelp(delta int) {
 func (m *Model) helpPage() int {
 	_, h := m.sh.DialogSize()
 	return max(h-2, 1)
+}
+
+// inWrittenOrder returns got arranged as order had it: the assertions order
+// names come first, in its sequence, then any others in the order given. The server
+// does not keep the order a set was written in.
+func inWrittenOrder(got, order []openfga.Assertion) []openfga.Assertion {
+	if len(order) == 0 {
+		return got
+	}
+	rest := append([]openfga.Assertion(nil), got...)
+	out := make([]openfga.Assertion, 0, len(got))
+	for _, o := range order {
+		if i := slices.IndexFunc(rest, func(a openfga.Assertion) bool {
+			return a.TupleKey.User == o.TupleKey.User && a.TupleKey.Relation == o.TupleKey.Relation &&
+				a.TupleKey.Object == o.TupleKey.Object && a.Expectation == o.Expectation
+		}); i >= 0 {
+			out = append(out, rest[i])
+			rest = slices.Delete(rest, i, i+1)
+		}
+	}
+	return append(out, rest...)
 }

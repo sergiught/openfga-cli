@@ -210,6 +210,7 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.beginLoad()
 			m.assertionsWriting = true
 			m.assertionWriteGen++
+			m.assertOrder = list
 			m.pendingAssertionSelect = a.TupleKey.User + " " + a.TupleKey.Relation + " " + a.TupleKey.Object
 			m.mutationStatus = "writing assertions…"
 			m.status = m.mutationStatus

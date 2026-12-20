@@ -388,7 +388,11 @@ type Model struct {
 	assertResults  []assertResult
 	assertSummary  string
 	assertModelID  string
-	formErr        string // form-validation / write error, shown in a modal for every form
+	// assertOrder is the assertion set as last written. The server hands the set
+	// back in its own order; the list keeps this one, so a new assertion stays at
+	// the end where it was added.
+	assertOrder []openfga.Assertion
+	formErr     string // form-validation / write error, shown in a modal for every form
 
 	// query
 	qmode        int
@@ -998,7 +1002,11 @@ func (m *Model) resize() {
 		tw = w
 	}
 	m.tuplesList.SetSize(tw, h)
-	m.changesList.SetSize(tw, h)
+	cw := tw
+	if !m.compact && !narrowPane(w) {
+		cw = m.changesListWidth(w)
+	}
+	m.changesList.SetSize(cw, h)
 	// The assertions panel reserves one line for the pass/fail tally, but only
 	// once a run has produced one. Like the other sections it is a list/detail
 	// split, so the list is sized to the split's list width.
@@ -1628,7 +1636,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	// filter cleared beside it.
 	m.tuplesList.ResetFilter()
 	m.changes, m.changesLoaded = nil, false
-	m.assertions = nil
+	m.assertions, m.assertOrder = nil, nil
 	m.assertResults = nil
 	m.history = nil
 	m.hasResult = false
@@ -1701,7 +1709,7 @@ func (m *Model) clearResourcePending() {
 	if !m.storeCreating && !m.storeDeleting {
 		m.mutationStatus = ""
 	}
-	m.assertions = nil
+	m.assertions, m.assertOrder = nil, nil
 	m.assertResults = nil
 	m.assertSummary = ""
 	m.assertModelID = ""
@@ -2011,7 +2019,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	// filter cleared beside it.
 	m.tuplesList.ResetFilter()
 	m.changes, m.changesLoaded = nil, false
-	m.assertions = nil
+	m.assertions, m.assertOrder = nil, nil
 	m.assertResults = nil
 	m.assertSummary = ""
 	m.history = nil
