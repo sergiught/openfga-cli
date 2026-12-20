@@ -94,8 +94,31 @@ func (m *Model) pinGraphHeader(out string) string {
 	} else {
 		m.graphHeader = ansi.Wrap(header, w, "")
 	}
+	m.fitGraphHeader(w)
 	m.graphVP.SetHeight(m.graphBodyHeight())
 	return body
+}
+
+// graphMinRows is the fewest rows the graph is left when the legend is
+// pinned above it; a pane too short for that cuts the legend down instead.
+const graphMinRows = 3
+
+// fitGraphHeader keeps the pinned legend from taking the graph's rows in a
+// short pane: when the full legend would leave the graph under graphMinRows,
+// the legend is cut to one row ending in "…"; when even that leaves the graph
+// too few rows, the legend is dropped.
+func (m *Model) fitGraphHeader(w int) {
+	_, h := m.contentSize()
+	if h-m.graphHeaderHeight() >= graphMinRows {
+		return
+	}
+	// One legend row costs the row itself and the blank line under it.
+	if h-3 < graphMinRows {
+		m.graphHeader = ""
+		return
+	}
+	flat := strings.Join(strings.Fields(strings.ReplaceAll(m.graphHeader, "\n", " ")), " ")
+	m.graphHeader = ansi.Truncate(flat, w, "…")
 }
 
 // graphHeaderHeight is the lines the pinned legend takes, its blank

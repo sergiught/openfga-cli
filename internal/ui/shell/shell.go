@@ -1452,6 +1452,20 @@ func (s *Shell) renderStatus() string {
 	return ansi.Truncate(" "+left+txt+strings.Repeat(" ", gap)+pos+" ", s.width, "")
 }
 
+// fitPosition shortens a footer position text of " · "-separated segments to
+// at most max cells by dropping whole segments from the right; it is empty
+// when not even the first segment fits.
+func fitPosition(pos string, max int) string {
+	for lipgloss.Width(pos) > max {
+		i := strings.LastIndex(pos, " · ")
+		if i < 0 {
+			return ""
+		}
+		pos = pos[:i]
+	}
+	return pos
+}
+
 // renderStatusActions draws the footer when actions are set: mode chip, the
 // actions, then the exit hint and "? help" from Status.Keys on the right, then
 // the position. Actions drop from the right, whole pairs, before the exit hint
@@ -1461,9 +1475,6 @@ func (s *Shell) renderStatusActions() string {
 	if s.status.Mode != "" {
 		left = badge(s.status.Mode, style.Primary) + " "
 	}
-	pos := style.Faint.Render(s.status.Position)
-	pw := lipgloss.Width(pos)
-
 	var right []string
 	for _, k := range s.status.Keys {
 		if isExitHint(k) {
@@ -1502,6 +1513,12 @@ func (s *Shell) renderStatusActions() string {
 	}
 	rtxt, rstarts, rends := buildRight(right)
 	rw := lipgloss.Width(rtxt)
+	// The position is dropped whole, segment by segment from the right, rather
+	// than left to be cut mid-word by the final truncation: the narrowest line
+	// is the margins, the left chip, one gap, the right block, the two cells
+	// before the position and the position itself.
+	pos := style.Faint.Render(fitPosition(s.status.Position, s.width-lipgloss.Width(left)-rw-5))
+	pw := lipgloss.Width(pos)
 
 	segs := make([]string, len(s.actions))
 	widths := make([]int, len(s.actions))
