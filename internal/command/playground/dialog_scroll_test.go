@@ -16,7 +16,7 @@ func pgKey(name string) tea.KeyPressMsg {
 }
 
 func TestTypedConfirmOpensOnItsPrompt(t *testing.T) {
-	for _, h := range []int{10, 14} {
+	for _, h := range []int{14} { // at 10 rows the input row alone shows, see the next test
 		m := sizedModel(t, 70, h)
 		m.confirm = &confirmAction{action: "Delete store", subject: "demo", detail: "All its tuples go too.", require: "store-1"}
 		if got := ansi.Strip(m.viewString()); !strings.Contains(got, "Type store-1 to confirm:") {
@@ -84,5 +84,27 @@ func TestDialogThatFitsShowsNoScrollCue(t *testing.T) {
 	m.confirm = &confirmAction{action: "Delete store", subject: "demo", require: "store-1"}
 	if got := ansi.Strip(m.viewString()); strings.Contains(got, "scroll") {
 		t.Errorf("a confirm that fits shows a scroll cue:\n%s", got)
+	}
+}
+
+func TestTypedConfirmShowsItsInputAtTheSmallestSize(t *testing.T) {
+	for _, sz := range [][2]int{{70, 10}, {40, 10}, {70, 14}} {
+		m := sizedModel(t, sz[0], sz[1])
+		m.confirm = &confirmAction{action: "Delete store", subject: "demo", require: "store-1"}
+		got := ansi.Strip(m.viewString())
+		if !strings.Contains(got, "> store-1") {
+			t.Errorf("%dx%d: no input row with the required ID on open:\n%s", sz[0], sz[1], got)
+		}
+		if sz[1] == 14 && !strings.Contains(got, "Type store-1 to confirm:") {
+			t.Errorf("%dx%d: prompt not visible with the input:\n%s", sz[0], sz[1], got)
+		}
+		m.confirm.input = "sto"
+		if got := ansi.Strip(m.viewString()); !strings.Contains(got, "> store-1") {
+			t.Errorf("%dx%d: typed text plus the rest not shown:\n%s", sz[0], sz[1], got)
+		}
+		m.confirm.input = "xyz"
+		if got := ansi.Strip(m.viewString()); strings.Contains(got, "store-1") && sz[1] == 10 {
+			t.Errorf("%dx%d: ghost shown for a non-prefix:\n%s", sz[0], sz[1], got)
+		}
 	}
 }

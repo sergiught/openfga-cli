@@ -125,6 +125,15 @@ func (m Model) confirmLead(c *confirmAction) string {
 	return body
 }
 
+// confirmGhost is the rest of the required text, faint, while what is typed so
+// far is an exact prefix of it.
+func confirmGhost(c *confirmAction) string {
+	if !strings.HasPrefix(c.require, c.input) || c.input == c.require {
+		return ""
+	}
+	return style.Faint.Render(safeText(strings.TrimPrefix(c.require, c.input)))
+}
+
 // dialogScrollOffset is how far the open error or confirm dialog is scrolled.
 // A typed-ID confirm that has not been scrolled yet opens on its prompt, so
 // what to type and where is on screen even when the box has a single body row.
@@ -137,8 +146,14 @@ func (m Model) dialogScrollOffset() int {
 	case m.confirm != nil:
 		c := m.confirm
 		if c.require != "" && !c.scrolled {
+			// Open with the input row last in view: with room for two rows the
+			// prompt shows above it, with one the input alone shows progress.
 			w, _ := m.sh.DialogSize()
-			return strings.Count(ansi.Wrap(m.confirmLead(c)+"x", w, ""), "\n")
+			_, body := m.dialogContent()
+			total := strings.Count(ansi.Wrap(body, w, ""), "\n") + 1
+			bodyRows := total - m.sh.DialogMaxScroll(body)
+			input := strings.Count(ansi.Wrap(m.confirmLead(c)+"Type "+safeText(c.require)+" to confirm:\n> x", w, ""), "\n")
+			return max(0, input-(bodyRows-1))
 		}
 		return c.scroll
 	}
@@ -348,7 +363,7 @@ func (m Model) dialogContent() (string, string) {
 		body := m.confirmLead(c)
 		if c.require != "" {
 			body += style.Faint.Render("Type "+safeText(c.require)+" to confirm:") +
-				"\n" + style.Value.Render("> "+safeText(c.input)) +
+				"\n" + style.Value.Render("> "+safeText(c.input)) + confirmGhost(c) +
 				"\n\n" + style.Faint.Render(icons.ASCII("enter confirm · esc cancel"))
 		} else {
 			body += "\n\n" + style.Faint.Render(icons.ASCII("y confirm · n / esc / enter cancel"))
