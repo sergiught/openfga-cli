@@ -20,11 +20,7 @@ import (
 // One instant renders as the same wall-clock time in the store card, the change
 // card, the change row and the API log row, in local time.
 func TestOneInstantRendersTheSameInEveryView(t *testing.T) {
-	// Not parallel: it pins the process-wide time.Local.
-	prev := time.Local
-	time.Local = time.FixedZone("CET", 3600)
-	t.Cleanup(func() { time.Local = prev })
-
+	// time.Local is pinned to CET (UTC+1) in TestMain.
 	at := time.Date(2026, 12, 19, 12, 18, 19, 0, time.UTC) // 13:18:19 local
 	const want = "13:18:19"
 
