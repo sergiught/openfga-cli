@@ -619,21 +619,21 @@ func buildAuthForm(method string) *field.Form {
 	switch method {
 	case config.AuthAPIToken:
 		return field.NewForm(
-			field.New("API token", "required").Secret().WithValidate(required("an API token")),
+			field.New("API token", "required").Secret().WithSubmitCheck(required("an API token")),
 		)
 	case config.AuthClientCredentials:
 		return field.NewForm(
-			field.New("Client ID", "required").WithValidate(required("a client id")),
-			field.New("Client secret", "required").Secret().WithValidate(required("a client secret")),
-			field.New("Token URL", "https://issuer/oauth/token").WithValidate(validateURL),
+			field.New("Client ID", "required").WithSubmitCheck(required("a client id")),
+			field.New("Client secret", "required").Secret().WithSubmitCheck(required("a client secret")),
+			field.New("Token URL", "https://issuer/oauth/token").WithValidate(optionalURL).WithSubmitCheck(validateURL),
 			field.New("API audience", "optional"),
 			field.New("Scopes", "optional, space-separated"),
 		)
 	case config.AuthPrivateKeyJWT:
 		return field.NewForm(
-			field.New("Client ID", "required").WithValidate(required("a client id")),
-			field.New("Token URL", "https://issuer/oauth/token").WithValidate(validateURL),
-			field.New("Key file", "path to a PEM signing key").WithValidate(required("a key file path")),
+			field.New("Client ID", "required").WithSubmitCheck(required("a client id")),
+			field.New("Token URL", "https://issuer/oauth/token").WithValidate(optionalURL).WithSubmitCheck(validateURL),
+			field.New("Key file", "path to a PEM signing key").WithSubmitCheck(required("a key file path")),
 			field.New("API audience", "optional"),
 		)
 	}
@@ -690,6 +690,15 @@ func required(what string) func(string) error {
 		}
 		return nil
 	}
+}
+
+// optionalURL checks a URL only once something is typed, so tabbing past an
+// empty field never nags; validateURL still requires it on submit.
+func optionalURL(s string) error {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	return validateURL(s)
 }
 
 func validateURL(s string) error {

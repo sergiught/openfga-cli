@@ -170,3 +170,29 @@ func TestDuplicateTupleErrorKeepsCondition(t *testing.T) {
 		t.Fatalf("first line = %q, want tuple %q", first, want)
 	}
 }
+
+// An empty user, relation or object is flagged on the field itself, with focus
+// on the first one missing, not in a modal error dialog.
+func TestWriteFormsFlagEmptyPartsInline(t *testing.T) {
+	for name, kind := range map[string]formKind{"tuple": formWriteTuple, "assertion": formWriteAssertion} {
+		for idx, want := range []string{"user required", "relation required", "object required"} {
+			t.Run(name+"/"+want, func(t *testing.T) {
+				m := newTestModel().(Model)
+				nm, _ := m.enterForm(kind)
+				m = nm.(Model)
+				vals := m.form.Values()
+				vals[0], vals[1], vals[2] = "user:anne", "viewer", "document:budget"
+				vals[idx] = ""
+				m.form.SetValues(vals)
+				nm, _ = m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+				m = nm.(Model)
+				if m.formErr != "" || m.formKind != kind {
+					t.Fatalf("want the form still open with no modal, got formKind=%v formErr=%q", m.formKind, m.formErr)
+				}
+				if m.form.FocusedIndex() != idx || m.form.FocusedError() != want {
+					t.Fatalf("focus=%d err=%q, want %d %q", m.form.FocusedIndex(), m.form.FocusedError(), idx, want)
+				}
+			})
+		}
+	}
+}

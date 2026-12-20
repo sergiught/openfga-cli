@@ -462,3 +462,23 @@ func TestWizardDownKeepsTheTokenError(t *testing.T) {
 		t.Fatalf("down cleared the error:\n%s", m.viewString())
 	}
 }
+
+func TestAuthFormRequiredChecksRunOnSubmitNotOnTab(t *testing.T) {
+	for _, method := range []string{config.AuthAPIToken, config.AuthClientCredentials, config.AuthPrivateKeyJWT} {
+		t.Run(method, func(t *testing.T) {
+			f := buildAuthForm(method)
+			f.Init()
+			f.Update(key("tab"))
+			if e := f.View(); strings.Contains(e, "enter a") || strings.Contains(e, "enter an") {
+				t.Fatalf("tabbing past an empty field nagged:\n%s", e)
+			}
+			f.FocusIndex(0)
+			for i := 0; i < 6 && !strings.Contains(f.FocusedError(), "enter a"); i++ {
+				f.Update(key("enter"))
+			}
+			if !strings.Contains(f.FocusedError(), "enter a") {
+				t.Fatalf("submit must flag the empty required field, got %q", f.FocusedError())
+			}
+		})
+	}
+}

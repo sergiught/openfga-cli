@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"reflect"
 	"slices"
 	"strings"
@@ -836,5 +837,22 @@ func TestReadOnlyRefusesEdits(t *testing.T) {
 					h.changes, h.toasts, h.closed, depth, h.st.Depth())
 			}
 		})
+	}
+}
+
+func TestExpectFormRequiredChecksRunOnSubmitNotOnTab(t *testing.T) {
+	s := NewSession(context.Background(), longTestDoc(t), nil)
+	c := newExpectForm(s, Focus{}, 0)
+	c.Init()
+	c.Update(key("tab"))
+	if v := c.View(80, 24); strings.Contains(v, "required") {
+		t.Fatalf("tabbing past an empty object nagged:\n%s", v)
+	}
+	c.form.FocusIndex(0)
+	for i := 0; i < 8 && c.form.FocusedError() == ""; i++ {
+		c.Update(key("enter"))
+	}
+	if c.form.FocusedError() != "required" {
+		t.Fatalf("submit must flag the empty part, got %q", c.form.FocusedError())
 	}
 }

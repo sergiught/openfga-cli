@@ -201,9 +201,9 @@ func buildCreateStoreForm(w int) *field.Form {
 func buildWriteTupleForm(w int, g fga.Graph) *field.Form {
 	u, r, o := modelExamples(g)
 	fields := []*field.Field{
-		field.NewExample("User", u).WithValidate(vUser(u)),
-		field.NewExample("Relation", r),
-		field.NewExample("Object", o).WithValidate(vObject(o)),
+		field.NewExample("User", u).WithValidate(vUser(u)).WithSubmitCheck(vRequired("user required")),
+		field.NewExample("Relation", r).WithSubmitCheck(vRequired("relation required")),
+		field.NewExample("Object", o).WithValidate(vObject(o)).WithSubmitCheck(vRequired("object required")),
 	}
 	if g.HasConditions() {
 		fields = append(fields,
@@ -252,9 +252,9 @@ func tupleFilterFromForm(vals []string) tupleFilter {
 func buildWriteAssertionForm(w int, g fga.Graph) *field.Form {
 	u, r, o := modelExamples(g)
 	f := field.NewForm(
-		field.NewExample("User", u).WithValidate(vUser(u)),
-		field.NewExample("Relation", r),
-		field.NewExample("Object", o).WithValidate(vObject(o)),
+		field.NewExample("User", u).WithValidate(vUser(u)).WithSubmitCheck(vRequired("user required")),
+		field.NewExample("Relation", r).WithSubmitCheck(vRequired("relation required")),
+		field.NewExample("Object", o).WithValidate(vObject(o)).WithSubmitCheck(vRequired("object required")),
 		field.NewToggle("Expect", "Allowed", "Denied", true),
 		field.NewExample("Context (JSON)", `{"current_time":"2023-01-01T00:00:00Z"}`).WithValidate(vJSON),
 		field.NewExample("Contextual Tuples", "user:anne member team:eng; user:bob viewer doc:1"),

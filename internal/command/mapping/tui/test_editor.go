@@ -366,9 +366,9 @@ type expectForm struct {
 
 func newExpectForm(s *Session, at Focus, i int) *expectForm {
 	c := &expectForm{s: s, at: at, idx: i, form: field.NewForm(
-		field.New("Object", "organization:acme").WithValidate(vRequiredTuplePart(vLiteral(vObjectRef))),
-		field.New("Relation", "member").WithValidate(vRequiredTuplePart(vLiteral(nil))),
-		field.New("User", "user:alice").WithValidate(vRequiredTuplePart(vLiteral(vUserRef))),
+		field.New("Object", "organization:acme").WithValidate(vLiteral(vObjectRef)).WithSubmitCheck(vRequiredTuplePart(nil)),
+		field.New("Relation", "member").WithValidate(vLiteral(nil)).WithSubmitCheck(vRequiredTuplePart(nil)),
+		field.New("User", "user:alice").WithValidate(vLiteral(vUserRef)).WithSubmitCheck(vRequiredTuplePart(nil)),
 		field.NewSelect("Action", tupleActions, 0),
 		field.New("Condition (optional)", "in_region").WithValidate(vLiteral(vIdent)),
 		field.New("Context (key=value, comma separated)", "region=eu").WithValidate(vExpectedContext),
