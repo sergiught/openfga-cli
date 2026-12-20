@@ -38,11 +38,11 @@ func Enable(on bool) (prev bool) { return enabled.Swap(on) }
 // Enabled reports whether motion is on.
 func Enabled() bool { return enabled.Load() }
 
-// Reduced reports whether ambient animation should be suppressed: an explicit
+// reduced reports whether ambient animation should be suppressed: an explicit
 // opt-out, or an environment that makes constant repaints costly or ugly
 // (dumb terminal, NO_COLOR). This lets users on SSH or battery stop the
 // perpetual repaint that animation would otherwise cause.
-func Reduced() bool {
+func reduced() bool {
 	// Accept both the canonical OPENFGA_-prefixed name and the legacy OFGA_ one
 	// (kept for compatibility) so the opt-out matches every other env var.
 	return os.Getenv("OPENFGA_REDUCED_MOTION") != "" ||
@@ -54,7 +54,7 @@ func Reduced() bool {
 // Auto enables motion unless the environment asks for reduced motion, the
 // theme is "mono", or the config's motion setting (configured) is "off".
 func Auto(themeName, configured string) {
-	Enable(!Reduced() && themeName != "mono" && configured != "off")
+	Enable(!reduced() && themeName != "mono" && configured != "off")
 }
 
 // FrameMsg is the clock's tick. Frames carry the id of the clock that

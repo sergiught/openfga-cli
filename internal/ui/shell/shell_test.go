@@ -557,21 +557,21 @@ func TestViewSizeStableMidAnimation(t *testing.T) {
 		w, h := sz[0], sz[1]
 		for _, dp := range ps {
 			for _, ti := range ps {
-				for _, to := range ps {
+				{
 					for _, g := range ps {
 						s := motionShell(w, h)
 						s.SetDialog("Pick", "one\ntwo")
 						s.SetToast(" saved ok ")
 						s.SetDialogProgress(dp)
-						s.SetToastMotion(ti, to)
+						s.SetToastMotion(ti)
 						s.SetNavGlide(g * 6)
 						lines := strings.Split(s.View(), "\n")
 						if len(lines) != h {
-							t.Fatalf("%dx%d dp=%v in=%v out=%v g=%v: %d lines", w, h, dp, ti, to, g, len(lines))
+							t.Fatalf("%dx%d dp=%v in=%v g=%v: %d lines", w, h, dp, ti, g, len(lines))
 						}
 						for i, ln := range lines {
 							if lw := lipgloss.Width(ln); lw != w {
-								t.Fatalf("%dx%d dp=%v in=%v out=%v g=%v: line %d width %d", w, h, dp, ti, to, g, i, lw)
+								t.Fatalf("%dx%d dp=%v in=%v g=%v: line %d width %d", w, h, dp, ti, g, i, lw)
 							}
 						}
 					}
@@ -584,33 +584,13 @@ func TestViewSizeStableMidAnimation(t *testing.T) {
 func TestToastSlideStartsOffscreen(t *testing.T) {
 	s := motionShell(110, 32)
 	s.SetToast(" saved ok ")
-	s.SetToastMotion(0, 0)
+	s.SetToastMotion(0)
 	if strings.Contains(stripAnsi(s.View()), "saved ok") {
 		t.Error("toast at in=0 should be off-screen")
 	}
-	s.SetToastMotion(1, 0)
+	s.SetToastMotion(1)
 	if !strings.Contains(stripAnsi(s.View()), "saved ok") {
 		t.Error("toast at in=1 should be visible")
-	}
-}
-
-func TestToastFadeOutKeepsPosition(t *testing.T) {
-	s := motionShell(110, 32)
-	s.SetToast(" saved ok ")
-	col := func() (int, int) {
-		for y, ln := range strings.Split(s.View(), "\n") {
-			p := ansi.Strip(ln)
-			if i := strings.Index(p, "saved ok"); i >= 0 {
-				return y, lipgloss.Width(p[:i])
-			}
-		}
-		return -1, -1
-	}
-	y0, x0 := col()
-	s.SetToastMotion(1, 0.5)
-	y1, x1 := col()
-	if x0 < 0 || x0 != x1 || y0 != y1 {
-		t.Errorf("toast moved: (%d,%d) -> (%d,%d)", x0, y0, x1, y1)
 	}
 }
 

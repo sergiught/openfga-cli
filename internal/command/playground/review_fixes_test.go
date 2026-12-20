@@ -126,7 +126,7 @@ func TestPersistStoreWithoutOverride(t *testing.T) {
 	}
 }
 
-// CFG-19: motion.Reduced honors both the canonical OPENFGA_ and legacy OFGA_ env
+// CFG-19: motion.Auto honors both the canonical OPENFGA_ and legacy OFGA_ env
 // var names.
 func TestReducedMotionEnvVars(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
@@ -134,18 +134,22 @@ func TestReducedMotionEnvVars(t *testing.T) {
 
 	t.Setenv("OFGA_REDUCED_MOTION", "")
 	t.Setenv("OPENFGA_REDUCED_MOTION", "")
-	if motion.Reduced() {
-		t.Fatal("motion.Reduced should be false with neither env var set")
+	defer motion.Enable(motion.Enable(false))
+	motion.Auto("aurora", "")
+	if !motion.Enabled() {
+		t.Fatal("motion should stay enabled with neither env var set")
 	}
 
 	t.Setenv("OPENFGA_REDUCED_MOTION", "1")
-	if !motion.Reduced() {
+	motion.Auto("aurora", "")
+	if motion.Enabled() {
 		t.Fatal("OPENFGA_REDUCED_MOTION should enable reduced motion")
 	}
 
 	t.Setenv("OPENFGA_REDUCED_MOTION", "")
 	t.Setenv("OFGA_REDUCED_MOTION", "1")
-	if !motion.Reduced() {
+	motion.Auto("aurora", "")
+	if motion.Enabled() {
 		t.Fatal("legacy OFGA_REDUCED_MOTION should still enable reduced motion")
 	}
 }

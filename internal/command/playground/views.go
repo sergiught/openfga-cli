@@ -112,7 +112,7 @@ func (m Model) viewString() string {
 		m.sh.SetDialog("", "")
 	}
 	m.sh.SetToast(m.toasts.View())
-	m.sh.SetToastMotion(m.clock.Progress("toast"), 0)
+	m.sh.SetToastMotion(m.clock.Progress("toast"))
 	if m.clock.Moving("nav") {
 		m.sh.SetNavGlide(m.clock.Value("nav"))
 	} else {

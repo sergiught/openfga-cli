@@ -92,7 +92,6 @@ type Shell struct {
 	navGlide      float64 // fractional bar row; -1 = at the active item
 	dialogP       float64 // dialog open progress, 0..1
 	toastIn       float64 // toast slide-in progress, 0..1
-	toastOut      float64 // toast fade-out progress, 0..1
 	entranceFrac  float64
 	logoP         float64 // sidebar mark entrance progress, 0..1
 	entranceGhost bool
@@ -275,9 +274,8 @@ func (s *Shell) SetNavGlide(pos float64) { s.navGlide = pos }
 // changes colours and a one-row rise; the dialog's box never moves for hit-testing.
 func (s *Shell) SetDialogProgress(p float64) { s.dialogP = p }
 
-// SetToastMotion sets the toast's slide-in (1 = settled) and fade-out
-// (0 = fully visible) progress.
-func (s *Shell) SetToastMotion(in, out float64) { s.toastIn, s.toastOut = in, out }
+// SetToastMotion sets the toast's slide-in progress (1 = settled).
+func (s *Shell) SetToastMotion(in float64) { s.toastIn = in }
 
 // SetSize records the available terminal size.
 func (s *Shell) SetSize(w, h int) { s.width, s.height = w, h }
@@ -627,19 +625,10 @@ func (s *Shell) View() string {
 		if ty < 0 {
 			ty = 0
 		}
-		toast := s.toast
-		if s.toastOut > 0 {
-			fade := lipgloss.NewStyle().Foreground(style.Blend(style.Fg, style.BgBase, s.toastOut))
-			lines := strings.Split(ansi.Strip(toast), "\n")
-			for i, ln := range lines {
-				lines[i] = fade.Render(ln)
-			}
-			toast = strings.Join(lines, "\n")
-		}
 		if s.toastIn < 1 {
 			tx += int((1 - max(s.toastIn, 0)) * float64(lipgloss.Width(s.toast)+2))
 		}
-		layers = append(layers, lipgloss.NewLayer(toast).X(tx).Y(ty).Z(3))
+		layers = append(layers, lipgloss.NewLayer(s.toast).X(tx).Y(ty).Z(3))
 	}
 
 	cv := lipgloss.NewCanvas(s.width, s.height)
@@ -1031,8 +1020,7 @@ func connPill(t *TopBar, short bool) string {
 	dot := base
 	if t.Conn == ConnOnline {
 		// The dark dot fades toward the pill so the breathing stays visible.
-		k := 0.55 * (0.5 - 0.5*math.Cos(2*math.Pi*t.ConnPhase))
-		dot = dot.Foreground(style.Blend(style.OnAccent, bg, k))
+		dot = dot.Foreground(style.Blend(style.OnAccent, bg, style.BreatheMix(t.ConnPhase)))
 	}
 	return base.Render(" ") + dot.Render(mark) + base.Render(rest)
 }

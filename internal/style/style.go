@@ -522,57 +522,14 @@ func Card(title, body string, width int) string {
 	return head + "\n" + rule + "\n" + ansi.Wrap(body, width, wrapBreaks)
 }
 
-// InsetBox draws a thin rounded box exactly outer cells wide with the label
-// inset in the top border (left) and meta inset at its top-right. Focus
-// switches the border and label to the accent (heavy glyphs under mono).
-func InsetBox(label, meta, body string, outer int, focus bool) string {
-	if outer < 6 {
-		return body
-	}
-	mono := Active.Name == "mono"
-	tl, tr, bl, br, h, v := "╭", "╮", "╰", "╯", "─", "│"
-	if focus && mono {
-		tl, tr, bl, br, h, v = "┏", "┓", "┗", "┛", "━", "┃"
-	}
-	bc, lc := Subtle, Faintc
-	if focus {
-		bc, lc = Primary, Primary
-	}
-	bs := lipgloss.NewStyle().Foreground(bc)
-	ls := lipgloss.NewStyle().Foreground(lc)
-	if focus || mono {
-		// Mono has no accent colour, so the title is bold to stand apart from the border.
-		ls = ls.Bold(true)
-	}
-	inner := outer - 2
-	l := ""
-	if label != "" {
-		l = " " + ansi.Truncate(label, max(inner-4, 1), "…") + " "
-	}
-	m := ""
-	if meta != "" {
-		m = " " + ansi.Truncate(meta, max(inner-lipgloss.Width(l)-4, 0), "…") + " "
-		if lipgloss.Width(m) <= 2 {
-			m = ""
-		}
-	}
-	fill := max(inner-1-lipgloss.Width(l)-lipgloss.Width(m)-1, 0)
-	top := bs.Render(tl+h) + ls.Render(l) + bs.Render(strings.Repeat(h, fill)) + Faint.Render(m) + bs.Render(h+tr)
-	var b strings.Builder
-	b.WriteString(top)
-	for _, ln := range strings.Split(body, "\n") {
-		ln = ansi.Truncate(ln, inner-2, "")
-		b.WriteString("\n" + bs.Render(v) + " " + ln + strings.Repeat(" ", max(inner-2-lipgloss.Width(ln), 0)) + " " + bs.Render(v))
-	}
-	b.WriteString("\n" + bs.Render(bl+strings.Repeat(h, outer-2)+br))
-	return b.String()
-}
+// BreatheMix is how far a breathing dot has faded at phase 0..1: 0 at phase 0,
+// peaking at 0.55 halfway round.
+func BreatheMix(phase float64) float64 { return 0.55 * (0.5 - 0.5*math.Cos(2*math.Pi*phase)) }
 
 // Breathe returns the status dot with its color pulsing toward Faintc as
 // phase loops 0..1. Phase 0 is identical to Dot(state).
 func Breathe(state DotState, phase float64) string {
-	k := 0.55 * (0.5 - 0.5*math.Cos(2*math.Pi*phase))
-	c := Blend(dotColor(state), Faintc, k)
+	c := Blend(dotColor(state), Faintc, BreatheMix(phase))
 	return lipgloss.NewStyle().Foreground(c).Render(IconDot)
 }
 
