@@ -180,7 +180,7 @@ func (s *Shell) BreadcrumbHit(x, y int) string {
 // topBarBadge is the app badge. The CLI version is shown under the sidebar
 // mark, not here.
 func (s *Shell) topBarBadge() string {
-	text := "openfga"
+	text := "OpenFGA"
 	if mark := icons.I().Brand; mark != "" {
 		text = mark + " " + text
 	}

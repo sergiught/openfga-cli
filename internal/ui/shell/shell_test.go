@@ -190,7 +190,7 @@ func TestTopBarCarriesTheBrandButNotTheVersion(t *testing.T) {
 	if strings.Contains(plain, "authorization playground") {
 		t.Fatal("sidebar must not carry the tagline")
 	}
-	if !strings.Contains(plain, "◆ openfga") || strings.Contains(plain, "╱╱╱") {
+	if !strings.Contains(plain, "◆ OpenFGA") || strings.Contains(plain, "╱╱╱") {
 		t.Fatal("sidebar must carry the slim wordmark and no hatch bands")
 	}
 }
@@ -249,7 +249,7 @@ func TestBadgeRendersInTheTopBarAtAnyWidth(t *testing.T) {
 	s.SetBrand("v1")
 	s.SetMain("Query", "body")
 	out := stripAnsi(s.View())
-	if !strings.Contains(out, "◆ openfga") || strings.Contains(out, "▟███▙") {
+	if !strings.Contains(out, "◆ OpenFGA") || strings.Contains(out, "▟███▙") {
 		t.Fatal("wide sidebar must render the slim wordmark, not the block art")
 	}
 	if strings.Contains(out, "authorization playground") {
@@ -266,7 +266,7 @@ func TestWordmarkFallsBackOnShortTerminal(t *testing.T) {
 	if strings.Contains(out, "▟███▙") {
 		t.Fatal("short terminal must fall back to the text wordmark")
 	}
-	if !strings.Contains(out, "◆ openfga") {
+	if !strings.Contains(out, "◆ OpenFGA") {
 		t.Fatal("short terminal must still render the slim wordmark")
 	}
 }
