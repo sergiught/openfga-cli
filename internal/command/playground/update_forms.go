@@ -135,7 +135,7 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		resume := func(message string) (tea.Model, tea.Cmd) {
 			m.formKind = kind
 			m.form.Resume()
-			m.formErr = message
+			m.setFormErr(message)
 			return m, nil
 		}
 		switch kind {
@@ -242,7 +242,7 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cli.Config.Active = previousActive
 				m.formKind = kind
 				m.form.Resume()
-				m.formErr = err.Error()
+				m.setFormErr(err.Error())
 				return m, m.configSaveErrCmd(err)
 			}
 			m.populateProfiles()
@@ -305,7 +305,7 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cli.Config.Set(name, prev)
 				m.formKind = kind
 				m.form.Resume()
-				m.formErr = err.Error()
+				m.setFormErr(err.Error())
 				return m, m.configSaveErrCmd(err)
 			}
 			m.populateProfiles()

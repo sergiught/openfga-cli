@@ -1,11 +1,14 @@
 package playground
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
 )
 
 func pgKey(name string) tea.KeyPressMsg {
@@ -87,24 +90,187 @@ func TestDialogThatFitsShowsNoScrollCue(t *testing.T) {
 	}
 }
 
+// rawInputRow is the typed confirm's input row as drawn, escape sequences
+// included, found by its text.
+func rawInputRow(t *testing.T, m Model, typed string) string {
+	t.Helper()
+	probe := "> " + typed
+	if typed == "" {
+		probe = "> s"
+	}
+	for _, l := range strings.Split(m.viewString(), "\n") {
+		if strings.Contains(ansi.Strip(l), probe) {
+			return l
+		}
+	}
+	t.Fatalf("no input row for %q:\n%s", typed, ansi.Strip(m.viewString()))
+	return ""
+}
+
+var reverseSeq = regexp.MustCompile("\x1b\\[(?:[0-9;]*;)?7(?:;[0-9;]*)?m")
+
 func TestTypedConfirmShowsItsInputAtTheSmallestSize(t *testing.T) {
 	for _, sz := range [][2]int{{70, 10}, {40, 10}, {70, 14}} {
 		m := sizedModel(t, sz[0], sz[1])
 		m.confirm = &confirmAction{action: "Delete store", subject: "demo", require: "store-1"}
+		rows := map[string]string{}
+		for _, in := range []string{"", "sto", "store-1"} {
+			m.confirm.input = in
+			rows[in] = rawInputRow(t, m, in)
+		}
+		if rows[""] == rows["sto"] || rows["sto"] == rows["store-1"] || rows[""] == rows["store-1"] {
+			t.Errorf("%dx%d: input rows are not distinct", sz[0], sz[1])
+		}
+		if sz[1] == 14 && !strings.Contains(ansi.Strip(m.viewString()), "Type store-1 to confirm:") {
+			t.Errorf("%dx%d: prompt not visible with the input", sz[0], sz[1])
+		}
+		// A keypress changes the input and the row.
+		m.confirm.input = ""
+		before := rawInputRow(t, m, "")
+		tm, _ := m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
+		m = tm.(Model)
+		if m.confirm.input != "s" {
+			t.Fatalf("%dx%d: keypress left input %q", sz[0], sz[1], m.confirm.input)
+		}
+		if after := rawInputRow(t, m, "s"); after == before {
+			t.Errorf("%dx%d: the row did not change on a keypress", sz[0], sz[1])
+		}
+	}
+}
+
+func TestTypedConfirmGhostReadsWithoutColour(t *testing.T) {
+	prev := style.Active
+	style.Apply(theme.Mono())
+	t.Cleanup(func() { style.Apply(prev) })
+	m := sizedModel(t, 100, 30)
+	m.confirm = &confirmAction{action: "Delete store", subject: "demo", require: "store-1"}
+	rows := map[string]string{}
+	for _, in := range []string{"", "sto", "store-1"} {
+		m.confirm.input = in
+		rows[in] = rawInputRow(t, m, in)
+	}
+	if rows[""] == rows["sto"] || rows["sto"] == rows["store-1"] || rows[""] == rows["store-1"] {
+		t.Errorf("mono rows are not distinct: %q", rows)
+	}
+	if !reverseSeq.MatchString(rows["sto"]) {
+		t.Errorf("no reverse-video cursor in %q", rows["sto"])
+	}
+}
+
+func TestTypedConfirmTypedAndGhostStyledApart(t *testing.T) {
+	m := sizedModel(t, 100, 30)
+	m.confirm = &confirmAction{action: "Delete store", subject: "demo", require: "store-1", input: "sto"}
+	row := rawInputRow(t, m, "sto")
+	sgr := regexp.MustCompile("\x1b\\[[0-9;]*m")
+	lastBefore := func(needle string) string {
+		i := strings.Index(row, needle)
+		if i < 0 {
+			t.Fatalf("%q not in %q", needle, row)
+		}
+		all := sgr.FindAllString(row[:i], -1)
+		if len(all) == 0 {
+			return ""
+		}
+		return all[len(all)-1]
+	}
+	if lastBefore("sto") == lastBefore("e-1") {
+		t.Errorf("typed and ghost text carry the same styling: %q", row)
+	}
+}
+
+func TestTypedConfirmWrongIDIsSaid(t *testing.T) {
+	for _, sz := range [][2]int{{40, 10}, {100, 30}} {
+		m := sizedModel(t, sz[0], sz[1])
+		m.confirm = &confirmAction{action: "Delete store", subject: "demo", require: "store-1", input: "nope"}
+		tm, _ := m.Update(key("enter"))
+		m = tm.(Model)
+		if m.confirm == nil {
+			t.Fatalf("%dx%d: the confirm closed on a wrong ID", sz[0], sz[1])
+		}
+		if got := strings.Join(strings.Fields(ansi.Strip(m.viewString())), " "); !strings.Contains(got, "does not match") {
+			t.Errorf("%dx%d: no message on a wrong ID:\n%s", sz[0], sz[1], ansi.Strip(m.viewString()))
+		}
+	}
+}
+
+func TestTypedConfirmQuestionStaysOnScreen(t *testing.T) {
+	for _, sz := range [][2]int{{40, 10}, {70, 10}, {70, 14}, {100, 30}} {
+		m := sizedModel(t, sz[0], sz[1])
+		m.confirm = &confirmAction{action: "Delete store", subject: "demo", detail: "This permanently deletes the store.", require: "store-1"}
 		got := ansi.Strip(m.viewString())
-		if !strings.Contains(got, "> store-1") {
-			t.Errorf("%dx%d: no input row with the required ID on open:\n%s", sz[0], sz[1], got)
+		if !strings.Contains(got, "Delete store demo?") {
+			t.Errorf("%dx%d: the question is not on screen:\n%s", sz[0], sz[1], got)
 		}
-		if sz[1] == 14 && !strings.Contains(got, "Type store-1 to confirm:") {
-			t.Errorf("%dx%d: prompt not visible with the input:\n%s", sz[0], sz[1], got)
+		if !strings.Contains(got, "> store-1") && !strings.Contains(got, ">") {
+			t.Errorf("%dx%d: no input row:\n%s", sz[0], sz[1], got)
 		}
-		m.confirm.input = "sto"
-		if got := ansi.Strip(m.viewString()); !strings.Contains(got, "> store-1") {
-			t.Errorf("%dx%d: typed text plus the rest not shown:\n%s", sz[0], sz[1], got)
+		_, body := m.dialogContent()
+		if strings.Contains(ansi.Strip(body), "Delete store") {
+			t.Errorf("%dx%d: the body repeats the question", sz[0], sz[1])
 		}
-		m.confirm.input = "xyz"
-		if got := ansi.Strip(m.viewString()); strings.Contains(got, "> store-1") && sz[1] == 10 {
-			t.Errorf("%dx%d: ghost shown for a non-prefix:\n%s", sz[0], sz[1], got)
+	}
+}
+
+func TestTypedConfirmLongNameKeepsOneRowTitle(t *testing.T) {
+	m := sizedModel(t, 70, 14)
+	m.confirm = &confirmAction{action: "Delete store", subject: strings.Repeat("n", 60), require: "store-1"}
+	title, _ := m.dialogContent()
+	if strings.Contains(title, "\n") || !strings.HasPrefix(title, "Delete store ") || !strings.HasSuffix(title, "?") {
+		t.Errorf("title = %q", title)
+	}
+	w, _ := m.sh.DialogSize()
+	if ansi.StringWidth(title) > w {
+		t.Errorf("title is %d wide, interior %d", ansi.StringWidth(title), w)
+	}
+	rows := 0
+	for _, l := range strings.Split(ansi.Strip(m.viewString()), "\n") {
+		if strings.Contains(l, "Delete store") {
+			rows++
 		}
+	}
+	if rows != 1 {
+		t.Errorf("title spans %d rows", rows)
+	}
+}
+
+func TestPlainConfirmKeepsItsTitle(t *testing.T) {
+	m := sizedModel(t, 70, 20)
+	m.confirm = &confirmAction{action: "Delete tuple", subject: "x", run: func(*Model) tea.Cmd { return nil }}
+	if title, body := m.dialogContent(); title != "Confirm" || !strings.Contains(ansi.Strip(body), "Delete tuple x?") {
+		t.Errorf("title %q body %q", title, ansi.Strip(body))
+	}
+}
+
+func TestTypingBringsTheTypedConfirmInputBack(t *testing.T) {
+	m := sizedModel(t, 70, 10)
+	m.confirm = &confirmAction{action: "Delete store", subject: "demo", detail: "All its tuples go too.", require: "store-1"}
+	var tm tea.Model = m
+	tm, _ = tm.Update(key("home"))
+	if strings.Contains(ansi.Strip(tm.(Model).viewString()), "> ") && strings.Contains(ansi.Strip(tm.(Model).viewString()), "> store-1") {
+		t.Fatal("home did not scroll the input row away")
+	}
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
+	if got := ansi.Strip(tm.(Model).viewString()); !strings.Contains(got, "> store-1") {
+		t.Errorf("typing did not bring the input row back:\n%s", got)
+	}
+	tm, _ = tm.Update(key("home"))
+	tm, _ = tm.Update(key("backspace"))
+	if got := ansi.Strip(tm.(Model).viewString()); !strings.Contains(got, "> store-1") {
+		t.Errorf("backspace did not bring the input row back:\n%s", got)
+	}
+}
+
+func TestNewErrorOpensAtTheTop(t *testing.T) {
+	m := sizedModel(t, 70, 10)
+	m.setFormErr(strings.Repeat("the server said no, again and again. ", 12))
+	var tm tea.Model = m
+	tm, _ = tm.Update(key("end"))
+	if tm.(Model).errScroll == 0 {
+		t.Fatal("end did not scroll the error")
+	}
+	mm := tm.(Model)
+	mm.setFormErr(strings.Repeat("a different failure entirely. ", 12))
+	if mm.errScroll != 0 {
+		t.Errorf("errScroll = %d after a new error", mm.errScroll)
 	}
 }

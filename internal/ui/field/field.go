@@ -58,7 +58,7 @@ func New(label, placeholder string) *Field {
 	// leak a 256-color placeholder gray and a white reverse-video cursor.
 	st := in.Styles()
 	text := lipgloss.NewStyle().Foreground(style.Fg)
-	ph := placeholderStyle()
+	ph := PlaceholderStyle()
 	st.Focused.Text, st.Focused.Placeholder = text, ph
 	st.Blurred.Text, st.Blurred.Placeholder = text, ph
 	st.Focused.Suggestion, st.Blurred.Suggestion = ph.Italic(false), ph.Italic(false)
@@ -73,9 +73,9 @@ func NewExample(label, example string) *Field {
 	return New(label, "e.g. "+example)
 }
 
-// placeholderStyle renders placeholders faint and italic, so they stay
+// PlaceholderStyle renders placeholders faint and italic, so they stay
 // distinguishable from typed text without colour (the mono theme).
-func placeholderStyle() lipgloss.Style {
+func PlaceholderStyle() lipgloss.Style {
 	st := lipgloss.NewStyle().Foreground(style.Faintc).Italic(true)
 	if style.Active.Name == "mono" {
 		st = st.Faint(true)
@@ -106,7 +106,7 @@ func NewArea(label, placeholder string) *Field {
 // styleArea themes an area like New themes a text input.
 func (f *Field) styleArea() {
 	text := lipgloss.NewStyle().Foreground(style.Fg)
-	placeholder := placeholderStyle()
+	placeholder := PlaceholderStyle()
 	focused := lipgloss.NewStyle()
 	st := f.area.Styles()
 	st.Focused = textarea.StyleState{Base: focused, Text: text, CursorLine: text, Placeholder: placeholder, EndOfBuffer: focused}

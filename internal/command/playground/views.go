@@ -15,6 +15,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/list"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
@@ -116,27 +117,51 @@ func (m Model) viewString() string {
 
 // confirmLead is a confirm dialog's body down to the typed-ID prompt: the
 // question and its detail, ending in the blank line before "Type ... to
-// confirm:" when the dialog asks for one.
+// confirm:" when the dialog asks for one. A typed-ID confirm carries its
+// question in the dialog title (confirmTitle), so its body starts at the detail.
 func (m Model) confirmLead(c *confirmAction) string {
-	body := style.Value.Render(safeText(c.action)+" ") +
-		style.Warn.Render(safeText(c.subject)) +
-		style.Value.Render("?")
-	if c.detail != "" {
-		body += "\n\n" + style.Faint.Render(safeMultiline(c.detail))
+	if c.require == "" {
+		body := style.Value.Render(safeText(c.action)+" ") +
+			style.Warn.Render(safeText(c.subject)) +
+			style.Value.Render("?")
+		if c.detail != "" {
+			body += "\n\n" + style.Faint.Render(safeMultiline(c.detail))
+		}
+		return body
 	}
-	if c.require != "" {
-		body += "\n\n"
-	}
-	return body
-}
-
-// confirmGhost is the rest of the required text, faint, while what is typed so
-// far is an exact prefix of it.
-func confirmGhost(c *confirmAction) string {
-	if !strings.HasPrefix(c.require, c.input) || c.input == c.require {
+	if c.detail == "" {
 		return ""
 	}
-	return style.Faint.Render(safeText(strings.TrimPrefix(c.require, c.input)))
+	return style.Faint.Render(safeMultiline(c.detail)) + "\n\n"
+}
+
+// confirmTitle is a typed-ID confirm's dialog title: the question itself, on
+// one row. A subject too long for the dialog is elided in the middle.
+func (m Model) confirmTitle(c *confirmAction) string {
+	w, _ := m.sh.DialogSize()
+	title := safeText(c.action) + " " + safeText(c.subject) + "?"
+	if ansi.StringWidth(title) > w {
+		title = safeText(c.action) + " " + midElide(safeText(c.subject)) + "?"
+	}
+	return ansi.Truncate(title, w, "…")
+}
+
+// confirmCursor is the typed-ID input's block cursor and the rest of the
+// required text after it. The cursor is one reverse-video cell holding the next
+// character to type (a space once nothing more is expected), so how much is
+// left reads without colour; the rest is styled as a placeholder while what is
+// typed so far is an exact prefix of the ID.
+func confirmCursor(c *confirmAction) string {
+	cursor, rest := " ", ""
+	if strings.HasPrefix(c.require, c.input) && c.input != c.require {
+		r := []rune(safeText(strings.TrimPrefix(c.require, c.input)))
+		cursor, rest = string(r[:1]), string(r[1:])
+	}
+	out := lipgloss.NewStyle().Reverse(true).Render(cursor)
+	if rest != "" {
+		out += field.PlaceholderStyle().Render(rest)
+	}
+	return out
 }
 
 // dialogScrollOffset is how far the open error or confirm dialog is scrolled.
@@ -388,10 +413,13 @@ func (m Model) dialogContent() (string, string) {
 		body := m.confirmLead(c)
 		if c.require != "" {
 			body += style.Faint.Render("Type "+safeText(c.require)+" to confirm:") +
-				"\n" + style.Value.Render("> "+safeText(c.input)) + confirmGhost(c) +
+				"\n" + style.Value.Render("> "+safeText(c.input)) + confirmCursor(c) +
 				"\n\n" + style.Faint.Render(icons.ASCII("enter confirm · esc cancel"))
 		} else {
 			body += "\n\n" + style.Faint.Render(icons.ASCII("y confirm · n / esc / enter cancel"))
+		}
+		if c.require != "" {
+			return m.confirmTitle(c), body
 		}
 		return "Confirm", body
 	case m.paletteOpen:

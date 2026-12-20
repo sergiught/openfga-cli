@@ -621,7 +621,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// enter/esc), not in the footer.
 			m.connLost = isConnErr(msg.err)
 			m.status = ""
-			m.formErr = errStr(msg.err)
+			m.setFormErr(errStr(msg.err))
 			return m, nil
 		}
 		m.connLost = false
@@ -760,7 +760,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.form.SetValues(draft)
 				m.form.Resume()
 				m.formKind = formWriteTuple
-				m.formErr = tupleWriteErrStr(msg.err, draft)
+				m.setFormErr(tupleWriteErrStr(msg.err, draft))
 				m.status = ""
 				return m, m.form.Init()
 			}
@@ -1129,17 +1129,19 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					cmd := run(&m)
 					return m, cmd
 				}
-				m.status = "confirmation did not match"
+				return m, m.toasts.Push(toast.Error, "the ID does not match")
 			case "backspace":
 				runes := []rune(m.confirm.input)
 				if len(runes) > 0 {
 					m.confirm.input = string(runes[:len(runes)-1])
+					m.confirm.scrolled = false
 				}
 			case "up", "down", "pgup", "pgdown", "home", "end":
 				m.scrollMessageDialog(msg.String())
 			default:
 				if text := msg.Key().Text; text != "" {
 					m.confirm.input += text
+					m.confirm.scrolled = false
 				}
 			}
 			return m, nil
@@ -1790,4 +1792,13 @@ func inWrittenOrder(got, order []openfga.Assertion) []openfga.Assertion {
 		}
 	}
 	return append(out, rest...)
+}
+
+// setFormErr shows text as the error dialog. A different message opens at the
+// top, not where the last one was scrolled to.
+func (m *Model) setFormErr(text string) {
+	if text != m.formErr {
+		m.errScroll = 0
+	}
+	m.formErr = text
 }
