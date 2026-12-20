@@ -67,23 +67,34 @@ func (p *Picker) Cursor() int { return p.cursor }
 func (p *Picker) Len() int { return len(p.items) }
 
 // View renders the rows stacked, the selected one marked and bolded.
-func (p *Picker) View(width int) string {
-	var b strings.Builder
+func (p *Picker) View(width int) string { return p.ViewRows(width, 0) }
+
+// ViewRows renders the rows in at most rows lines (0 means no limit). When
+// they do not all fit it windows them around the selected row.
+func (p *Picker) ViewRows(width, rows int) string {
+	var lines []string
+	cursorAt, cursorLen := 0, 1
 	for i, it := range p.items {
-		if i > 0 {
-			b.WriteString("\n")
-		}
 		if i == p.cursor {
-			b.WriteString(lipgloss.NewStyle().Foreground(style.Primary).Render("▌ "))
-			b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render(it.Title))
+			cursorAt = len(lines)
+			lines = append(lines, lipgloss.NewStyle().Foreground(style.Primary).Render("▌ ")+
+				lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render(it.Title))
 		} else {
-			b.WriteString("  " + lipgloss.NewStyle().Foreground(style.Muted).Render(it.Title))
+			lines = append(lines, "  "+lipgloss.NewStyle().Foreground(style.Muted).Render(it.Title))
 		}
 		if it.Desc != "" {
-			b.WriteString("\n    " + lipgloss.NewStyle().Foreground(style.Faintc).Render(Clamp(it.Desc, width-4)))
+			lines = append(lines, "    "+lipgloss.NewStyle().Foreground(style.Faintc).Render(Clamp(it.Desc, width-4)))
+			if i == p.cursor {
+				cursorLen = 2
+			}
 		}
 	}
-	return b.String()
+	if rows > 0 && len(lines) > rows {
+		start := cursorAt - (rows-cursorLen)/2
+		start = max(min(start, len(lines)-rows), 0)
+		lines = lines[start : start+rows]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Clamp truncates s to w display cells, marking the cut with an ellipsis. A

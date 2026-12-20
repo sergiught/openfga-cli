@@ -540,7 +540,7 @@ func (m *wizardModel) contentWidth() int {
 
 // applyWidth sizes every active form to the card's content width.
 func (m *wizardModel) applyWidth() {
-	w := m.contentWidth()
+	w := m.contentWidth() - 2 // the card's interior
 	for _, f := range []*field.Form{m.connForm, m.authForm, m.storeForm, m.modelForm} {
 		if f != nil {
 			f.SetWidth(w)

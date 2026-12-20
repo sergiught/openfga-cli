@@ -98,3 +98,16 @@ func TestClampTruncatesWithEllipsis(t *testing.T) {
 		t.Fatalf("expected truncation with an ellipsis, got %q", got)
 	}
 }
+
+func TestViewRowsWindowsAroundCursor(t *testing.T) {
+	items := []Item{{Title: "a", Desc: "da"}, {Title: "b", Desc: "db"}, {Title: "c", Desc: "dc"}, {Title: "d", Desc: "dd"}}
+	p := New(items)
+	p.SetCursor(3)
+	out := strings.Split(ansi.Strip(p.ViewRows(20, 3)), "\n")
+	if len(out) != 3 || !strings.Contains(strings.Join(out, "\n"), "▌ d") {
+		t.Fatalf("window = %q", out)
+	}
+	if all := strings.Count(p.ViewRows(20, 0), "\n") + 1; all != 8 {
+		t.Fatalf("unbounded view has %d rows, want 8", all)
+	}
+}
