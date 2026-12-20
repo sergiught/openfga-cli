@@ -447,3 +447,46 @@ func TestHelpFooterHidesScrollWhenItFits(t *testing.T) {
 		t.Fatalf("help overflows at 41x10 but the footer lacks the scroll keys: %q", got)
 	}
 }
+
+// A key that only answers "select a store first" is not advertised until a
+// store is selected.
+func TestFooterHidesStoreKeysWithoutAStore(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		section section
+		hints   []string
+	}{
+		{"model", secModel, []string{"e edit DSL", "m switch model", "B benchmark", "r reload"}},
+		{"tuples", secTuples, []string{"a add", "f server filter"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := sizedModel(t, 160, 40)
+			m.section, m.focus = tc.section, shell.FocusPanel
+			if got := footerKeys(m); !hasAll(got, tc.hints) {
+				t.Fatalf("with a store, footer %q must carry %q", got, tc.hints)
+			}
+			m.storeID = ""
+			got := footerKeys(m)
+			for _, h := range tc.hints {
+				if strings.Contains(got, h) {
+					t.Errorf("no store: footer %q still advertises %q", got, h)
+				}
+			}
+			keys := strings.Join(m.statusKeys(), " | ")
+			for _, h := range []string{"e edit DSL", "m switch", "f server filter", "a add"} {
+				if strings.Contains(keys, h) {
+					t.Errorf("no store: status keys %q still advertise %q", keys, h)
+				}
+			}
+		})
+	}
+}
+
+func hasAll(s string, parts []string) bool {
+	for _, p := range parts {
+		if !strings.Contains(s, p) {
+			return false
+		}
+	}
+	return true
+}

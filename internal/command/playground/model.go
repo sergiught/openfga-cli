@@ -1658,6 +1658,13 @@ func (m *Model) pushHistory(h histEntry) {
 
 // --- store selection ---
 
+// dropResultToasts takes down the assertion and test run results: they describe
+// the store and model they ran against, so they must not outlive either.
+func (m *Model) dropResultToasts() {
+	m.toasts.Drop("assertions-result")
+	m.toasts.Drop("tests-result")
+}
+
 func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	// Every store-scoped read generation is bumped and all four loads
 	// re-dispatched below, so no store-scoped request in flight survives this
@@ -1667,6 +1674,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.renewReqCtx()
 	m.stopOptimizer()
 	m.clearResourcePending()
+	m.dropResultToasts()
 	m.storeID = s.ID
 	m.storeName = s.Name
 	if m.sandboxWorkspaces != nil && m.profile == m.ephemeralProfile {
@@ -2076,6 +2084,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.apiURL = r.APIURL
 
 	// Reset every per-connection field, then adopt the profile's store/model.
+	m.dropResultToasts()
 	m.storeID = r.StoreID
 	m.storeName = ""
 	m.applySandboxWorkspace()

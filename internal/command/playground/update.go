@@ -349,6 +349,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.connLost = false
 		if m.modelID != "" && msg.modelID != m.modelID {
 			m.clearResourcePending()
+			m.dropResultToasts()
 		}
 		if msg.modelID != m.modelID || msg.dsl != m.modelDSL {
 			m.stopOptimizer()
@@ -752,6 +753,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// If the active store was deleted, clear it (a reload then auto-selects
 		// the first remaining store, or leaves the playground store-less).
 		if msg.id == m.storeID {
+			m.dropResultToasts()
 			m.storeID, m.storeName, m.modelID = "", "", ""
 			m.modelIsLatest = false
 			m.graph = fga.Graph{}

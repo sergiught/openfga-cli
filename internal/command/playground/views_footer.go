@@ -111,8 +111,14 @@ func (m Model) statusKeys() []string {
 				hints = append(hints, "a edges")
 			}
 		}
+		if m.storeID == "" {
+			return append(hints, "o optimize", "esc back") // the other keys answer "select a store first"
+		}
 		return append(hints, "B benchmark · o optimize", "e edit DSL", "m switch", "r reload", "esc back")
 	case secTuples:
+		if m.storeID == "" {
+			return []string{"↑↓ move", "/ filter", m.escHint()}
+		}
 		if m.width < 120 {
 			// The count on the other side of the footer is worth more than the
 			// compact-view hint, which the ? overlay also carries.
@@ -340,6 +346,9 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 		groups = [][2]string{{"↵", "open"}, {"a", "add"}, {"d", "delete"}, {"/", "filter"}, {"r", "reload"}}
 	case secModel:
 		tail := [][2]string{{"e", "edit DSL"}, {"o", "optimize"}, {"m", "switch model"}, {"B", "benchmark"}, {"r", "reload"}}
+		if m.storeID == "" {
+			tail = [][2]string{{"o", "optimize"}} // the rest answer "select a store first"
+		}
 		switch {
 		case m.graphView == 1 && m.focus == shell.FocusPanel:
 			groups = append([][2]string{{"v", "diagram"}, {"↑↓←→", "pan"}}, tail...)
@@ -355,6 +364,9 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 		}
 	case secTuples:
 		groups = [][2]string{{"a", "add"}, {"d", "delete"}, {"/", "filter"}, {"f", "server filter"}, {"v", "compact"}, {"r", "reload"}}
+		if m.storeID == "" {
+			groups = [][2]string{{"d", "delete"}, {"/", "filter"}, {"v", "compact"}, {"r", "reload"}}
+		}
 	case secChanges:
 		groups = [][2]string{{"/", "filter"}, {"v", "compact"}, {"r", "reload"}}
 	case secQuery:

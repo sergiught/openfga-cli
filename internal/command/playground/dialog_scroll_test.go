@@ -36,7 +36,7 @@ func TestErrorDialogScrollsToItsDismissHint(t *testing.T) {
 		m.formErr = long
 		tm = m
 		first := ansi.Strip(tm.(Model).viewString())
-		if strings.Contains(first, "to dismiss") {
+		if strings.Contains(first, "enter dismiss") {
 			t.Fatalf("height %d: the dismiss hint is visible before scrolling:\n%s", h, first)
 		}
 		if !strings.Contains(first, "pgup/pgdn scroll") {
@@ -47,7 +47,7 @@ func TestErrorDialogScrollsToItsDismissHint(t *testing.T) {
 			t.Errorf("height %d: pgdn changed nothing", h)
 		}
 		tm, _ = tm.Update(key("end"))
-		if got := ansi.Strip(tm.(Model).viewString()); !strings.Contains(got, "to dismiss") {
+		if got := ansi.Strip(tm.(Model).viewString()); !strings.Contains(got, "enter dismiss") {
 			t.Errorf("height %d: end does not reach the dismiss hint:\n%s", h, got)
 		}
 		tm, _ = tm.Update(pgKey("pgup"))

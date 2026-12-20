@@ -249,7 +249,7 @@ func (m Model) dialogContent() (string, string) {
 	case m.formErr != "":
 		w, _ := m.sh.DialogSize()
 		return "Error", style.Failure.Width(w).Render(safeMultiline(m.formErr)) +
-			"\n\n" + style.Faint.Render(icons.ASCII("enter or esc to dismiss"))
+			"\n\n" + style.Faint.Render(icons.ASCII("enter dismiss · esc close"))
 	case m.opt.dialog:
 		return "Write optimized model?", m.writeDialogBody()
 	case m.confirm != nil:
