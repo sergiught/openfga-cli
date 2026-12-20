@@ -146,7 +146,7 @@ func (c *triggerForm) View(width, height int) string {
 }
 
 func (c *triggerForm) Keys() []string {
-	return []string{"tab next", "ctrl+e pick event", "ctrl+p insert path", "alt+↵ new line", "esc done"}
+	return newLineKeys(c.form, []string{"tab next", "ctrl+e pick event", "ctrl+p insert path", "esc done"})
 }
 
 func (c *triggerForm) heading() (string, string) {

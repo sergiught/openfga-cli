@@ -12,7 +12,7 @@ var globalKeys = [][2]string{
 	{"1 2 3 4", "show Rules, Check, Tests or Apply"},
 	{"tab / shift+tab", "next / previous pane"},
 	{"esc", "back; at the top of a pane, the sidebar"},
-	{"ctrl+t", "the preview: file or event"},
+	{"ctrl+t", "the preview: file or event (when it shows)"},
 	{"pgup / pgdown", "page the preview"},
 	{"ctrl+s", "save"},
 	{"?", "this help"},
@@ -88,7 +88,7 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 		w.cancelPlanning()
 		return nil
 	}
-	if !typing && s == "esc" && w.stacks[w.active].Depth() == 1 {
+	if !typing && s == "esc" && w.stacks[w.active].Depth() == 1 && !w.stacks[w.active].FilterApplied() {
 		w.focus = shell.FocusSidebar
 		return nil
 	}

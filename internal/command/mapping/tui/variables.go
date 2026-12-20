@@ -85,6 +85,9 @@ func (c *varList) key(k tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return nil
+		}
 		c.s.post(doneMsg{})
 		return nil
 	}
@@ -103,7 +106,10 @@ func (c *varList) View(width, height int) string {
 }
 
 func (c *varList) Keys() []string {
-	return []string{"a add", "↵ edit", "d delete", "esc back", "? help"}
+	if len(c.list.Model.Items()) == 0 {
+		return []string{"a add", "esc back", "? help"}
+	}
+	return listKeys(c.list, []string{"a add", "↵ edit", "d delete", "esc back", "? help"})
 }
 
 func (c *varList) heading() (string, string) {
@@ -120,6 +126,8 @@ func (c *varList) help() (string, string) {
 
 func (c *varList) focus() Focus    { return c.at }
 func (c *varList) filtering() bool { return c.list.SettingFilter() }
+
+func (c *varList) filterApplied() bool { return c.list.FilterApplied() }
 
 // buildVarForm builds the two-field variable form.
 func buildVarForm() *field.Form {
@@ -217,7 +225,7 @@ func (c *varForm) View(width, height int) string {
 }
 
 func (c *varForm) Keys() []string {
-	return []string{"tab next", "ctrl+p insert path", "alt+↵ new line", "esc done"}
+	return newLineKeys(c.form, []string{"tab next", "ctrl+p insert path", "esc done"})
 }
 
 func (c *varForm) heading() (string, string) {

@@ -111,6 +111,9 @@ func (c *tupleList) key(k tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return nil
+		}
 		c.s.post(doneMsg{})
 		return nil
 	}
@@ -132,7 +135,10 @@ func (c *tupleList) View(width, height int) string {
 }
 
 func (c *tupleList) Keys() []string {
-	return []string{"a add", "↵ edit", "d delete", "esc back", "? help"}
+	if len(c.list.Model.Items()) == 0 {
+		return []string{"a add", "esc back", "? help"}
+	}
+	return listKeys(c.list, []string{"a add", "↵ edit", "d delete", "esc back", "? help"})
 }
 
 // heading tells the rule's own tuples from the iterator's: the two lists are
@@ -150,6 +156,8 @@ func (c *tupleList) heading() (string, string) {
 
 func (c *tupleList) focus() Focus    { return c.at }
 func (c *tupleList) filtering() bool { return c.list.SettingFilter() }
+
+func (c *tupleList) filterApplied() bool { return c.list.FilterApplied() }
 
 func (c *tupleList) help() (string, string) {
 	return "Tuples", "A tuple is one relationship: a user, a relation and an object. " +

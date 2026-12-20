@@ -269,9 +269,9 @@ func (c *tupleForm) View(width, height int) string {
 // reads as the one affordance that is broken.
 func (c *tupleForm) Keys() []string {
 	if c.s.Index.Empty() {
-		return []string{"tab next", "ctrl+p insert path", "alt+↵ new line", "esc done"}
+		return newLineKeys(c.form, []string{"tab next", "ctrl+p insert path", "esc done"})
 	}
-	return []string{"tab next", "ctrl+o pick from model", "ctrl+p insert path", "alt+↵ new line", "esc done"}
+	return newLineKeys(c.form, []string{"tab next", "ctrl+o pick from model", "ctrl+p insert path", "esc done"})
 }
 
 func (c *tupleForm) heading() (string, string) {

@@ -207,6 +207,13 @@ func (st *Stack) Filtering() bool {
 	return ok && f.filtering()
 }
 
+// FilterApplied reports whether the top component is a list with a filter kept,
+// where esc clears the filter before it goes back.
+func (st *Stack) FilterApplied() bool {
+	f, ok := st.top().(filterApplied)
+	return ok && f.filterApplied()
+}
+
 // Typing reports whether the top component takes text: a form, a paste box, a
 // typed path, or a list whose filter is being set. The host's single-key
 // bindings must reach it instead.

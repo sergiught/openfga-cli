@@ -687,6 +687,12 @@ func (f *Form) FocusedError() string {
 	return f.fields[f.focus].err
 }
 
+// FocusedMultiLine reports whether the focused field is a text area, the only
+// kind where alt+enter starts a new line.
+func (f *Form) FocusedMultiLine() bool {
+	return len(f.fields) > 0 && f.fields[f.focus].kind == kindArea
+}
+
 // FocusedLabel returns the label of the focused field.
 func (f *Form) FocusedLabel() string { return f.fields[f.focus].label }
 

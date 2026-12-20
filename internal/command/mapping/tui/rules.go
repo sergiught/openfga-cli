@@ -163,6 +163,9 @@ func (c *rulesHub) key(k tea.KeyPressMsg) tea.Cmd {
 	case "m":
 		c.s.post(doneMsg{result: RequestModel})
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return nil
+		}
 		c.s.post(doneMsg{result: RequestQuit})
 	case "enter":
 		if it, ok := c.list.Selected(); ok {
@@ -194,7 +197,9 @@ func (c *rulesHub) View(width, height int) string {
 // Keys leaves out what an empty hub has nothing to act on: offering open,
 // delete or save there sends the user to a dialog whose only content is that
 // there was nothing to do. Loading a model is still worth offering.
-func (c *rulesHub) Keys() []string {
+func (c *rulesHub) Keys() []string { return listKeys(c.list, c.baseKeys()) }
+
+func (c *rulesHub) baseKeys() []string {
 	if len(c.s.Doc.Rules) == 0 {
 		if c.s.ReadOnly {
 			return []string{"m model", "esc quit", "? help"}
@@ -229,6 +234,8 @@ func (c *rulesHub) focus() Focus {
 }
 
 func (c *rulesHub) filtering() bool { return c.list.SettingFilter() }
+
+func (c *rulesHub) filterApplied() bool { return c.list.FilterApplied() }
 
 // confirmDelete asks before a rule is deleted. There is no undo.
 type confirmDelete struct {

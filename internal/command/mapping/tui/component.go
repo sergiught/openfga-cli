@@ -32,6 +32,9 @@ type (
 	// filterable components host a list whose filter box may be taking input,
 	// where ? and single-letter keys are text, not commands.
 	filterable interface{ filtering() bool }
+	// filterApplied components host a list with a filter kept: the first esc
+	// clears it rather than leaving the list.
+	filterApplied interface{ filterApplied() bool }
 	// typer components are taking text, so the host's single-key bindings
 	// (1-4, tab, q, ?) must reach them instead.
 	typer interface{ typing() bool }

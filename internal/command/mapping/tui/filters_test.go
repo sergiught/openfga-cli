@@ -196,7 +196,7 @@ func TestTwoFiltersAreToldApartByTheirObject(t *testing.T) {
 // A screen with more keys than the footer shows must still advertise its way
 // out: the shell caps the hints but keeps the exit hint.
 func TestFilterListFooterKeepsItsExitHint(t *testing.T) {
-	h := newHarness(t, filtersDoc(false), nil, openFilters)
+	h := newHarness(t, filtersDoc(false, mapping.TupleFilter{Object: "organization:o"}), nil, openFilters)
 	keys := h.top().Keys()
 	if len(keys) <= 4 {
 		t.Fatalf("fixture needs more keys than the footer shows, got %q", keys)

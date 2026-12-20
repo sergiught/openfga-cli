@@ -137,6 +137,9 @@ func (c *filterList) key(k tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return nil
+		}
 		c.s.post(doneMsg{})
 		return nil
 	}
@@ -155,7 +158,10 @@ func (c *filterList) View(width, height int) string {
 }
 
 func (c *filterList) Keys() []string {
-	return []string{"a add", "↵ edit", "d delete", "esc back", "? help"}
+	if len(c.list.Model.Items()) == 0 {
+		return []string{"a add", "esc back", "? help"}
+	}
+	return listKeys(c.list, []string{"a add", "↵ edit", "d delete", "esc back", "? help"})
 }
 
 // heading counts the filters against the cap. Three per rule is mapper's
@@ -193,6 +199,8 @@ func (c *filterList) help() (string, string) {
 
 func (c *filterList) focus() Focus    { return c.at }
 func (c *filterList) filtering() bool { return c.list.SettingFilter() }
+
+func (c *filterList) filterApplied() bool { return c.list.FilterApplied() }
 
 // filterActions are the action select's choices. patch is mapper's default, so
 // it also stands for an unset action (see keepDefault).

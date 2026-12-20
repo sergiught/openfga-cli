@@ -154,7 +154,15 @@ func (w *workspace) actions(keys []string) []shell.Action {
 	if w.help || w.overlay != nil || w.focus == shell.FocusSidebar || (!w.paneHidden() && w.loadErr == nil && w.stacks[w.active].Typing()) {
 		return acts
 	}
-	for _, g := range []shell.Action{{Key: "1-4", Label: "panes"}, {Key: "tab", Label: "next pane"}, {Key: "ctrl+s", Label: "save"}, {Key: "ctrl+t", Label: "file/event"}} {
+	globals := []shell.Action{{Key: "1-4", Label: "panes"}, {Key: "tab", Label: "next pane"}, {Key: "ctrl+s", Label: "save"}}
+	// ctrl+t is the preview's: only where the preview shows and has a section
+	// to switch to (see key).
+	if w.overlay == nil && w.focus == shell.FocusPanel && w.active == paneRules && w.previewShown() {
+		if _, ok := w.preview.Switch(); ok {
+			globals = append(globals, shell.Action{Key: "ctrl+t", Label: "file/event"})
+		}
+	}
+	for _, g := range globals {
 		if !slices.ContainsFunc(acts, func(a shell.Action) bool { return a.Key == g.Key }) {
 			acts = append(acts, g)
 		}
@@ -281,7 +289,7 @@ func (w *workspace) keys() []string {
 	// (the rules hub says quit), except while Apply plans: then it cancels.
 	if st.Depth() == 1 && !w.planningShown() {
 		for i, k := range keys {
-			if strings.HasPrefix(k, "esc ") {
+			if strings.HasPrefix(k, "esc ") && k != "esc clear filter" {
 				keys[i] = "esc sidebar"
 			}
 		}

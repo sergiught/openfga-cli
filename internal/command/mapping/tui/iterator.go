@@ -252,7 +252,7 @@ func (c *iterForm) View(width, height int) string {
 }
 
 func (c *iterForm) Keys() []string {
-	return []string{"tab next", "ctrl+p insert path", "alt+↵ new line", "esc done"}
+	return newLineKeys(c.form, []string{"tab next", "ctrl+p insert path", "esc done"})
 }
 
 func (c *iterForm) heading() (string, string) {

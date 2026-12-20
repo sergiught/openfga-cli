@@ -344,6 +344,9 @@ func (c *testList) key(k tea.KeyPressMsg) tea.Cmd {
 			c.jumpToRule(it.Index)
 		}
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return nil
+		}
 		c.s.post(doneMsg{})
 	default:
 		return c.list.Update(k)
@@ -404,7 +407,9 @@ func (c *testList) View(width, height int) string {
 	return listOrEmpty(c.list, c.s.ReadOnly, "No tests yet.", "a", "add one")
 }
 
-func (c *testList) Keys() []string {
+func (c *testList) Keys() []string { return listKeys(c.list, c.baseKeys()) }
+
+func (c *testList) baseKeys() []string {
 	if c.s.ReadOnly {
 		if len(c.saved) == 0 {
 			return []string{"esc back", "? help"}
@@ -482,6 +487,8 @@ func (c *testList) help() (string, string) {
 
 func (c *testList) focus() Focus    { return c.at }
 func (c *testList) filtering() bool { return c.list.SettingFilter() }
+
+func (c *testList) filterApplied() bool { return c.list.FilterApplied() }
 
 // confirmTestDelete asks before one of the user's own tests is deleted. There
 // is no undo.
