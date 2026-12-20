@@ -117,7 +117,7 @@ func (d *motionDelegate) render(w io.Writer, m list.Model, index int, item list.
 	out := buf.String()
 	if index == l.trailFrom && index != m.Index() {
 		first, rest, _ := strings.Cut(out, "\n")
-		mark := lipgloss.NewStyle().Foreground(style.Blend(style.Secondary, style.BgBase, l.trail)).Render("▏")
+		mark := lipgloss.NewStyle().Foreground(style.Blend(style.Secondary, style.BgBase, l.trail)).Render(icons.ASCII("▏"))
 		out = mark + ansi.TruncateLeft(first, 1, "")
 		if rest != "" || strings.Contains(buf.String(), "\n") {
 			out += "\n" + rest

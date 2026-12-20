@@ -349,9 +349,11 @@ func (s *Shell) SetBrand(version string) { s.version = version }
 func (s *Shell) SetStatus(st Status) { s.status = st }
 
 // SetDialog sets (or clears, when both title and body are empty) the centered
-// modal dialog.
+// modal dialog. The title is chrome and is folded to ASCII with glyphs off; the
+// body is not, since it carries server data. Callers fold their own chrome
+// with icons.ASCII where they build the body.
 func (s *Shell) SetDialog(title, body string, accent ...color.Color) {
-	s.dialogTitle, s.dialogBody, s.dialogAccent = icons.ASCII(title), icons.ASCII(body), style.Primary
+	s.dialogTitle, s.dialogBody, s.dialogAccent = icons.ASCII(title), body, style.Primary
 	s.dialogFooter = ""
 	s.dialogWide = false
 	if len(accent) > 0 && accent[0] != nil {
@@ -380,7 +382,7 @@ func (s *Shell) footerRows() int {
 // DialogFooterRows is the rows a footer takes inside the dialog (its wrapped
 // lines plus the spacer), so a caller can size the content above it.
 func (s *Shell) DialogFooterRows(footer string) int {
-	return strings.Count(s.wrapDialogBody(footer), "\n") + 2
+	return strings.Count(s.wrapDialogBody(icons.ASCII(footer)), "\n") + 2
 }
 
 // dialogBodyRows is the body rows a dialog can show: the terminal height less

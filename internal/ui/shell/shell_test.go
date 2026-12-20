@@ -2248,3 +2248,94 @@ func TestDialogKeepsDimmedModePill(t *testing.T) {
 		t.Error("the pill should be dimmed under the dialog, not drawn at full strength")
 	}
 }
+
+// With glyphs off a dialog's body is the caller's: the shell folds its own
+// chrome (title, footer, scroll cue) but never rewrites server data inside it.
+func TestDialogBodyKeepsServerGlyphsWithGlyphsOff(t *testing.T) {
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeUnicode) })
+	s := New()
+	s.SetSize(100, 30)
+	s.SetDialog("Delete", "store a→b")
+	if got := stripAnsi(s.View()); !strings.Contains(got, "a→b") {
+		t.Errorf("server glyphs in the body were rewritten:\n%s", got)
+	}
+}
+
+// Every shell-built surface folds its chrome when glyphs are off.
+func TestShellChromeFoldsWithGlyphsOff(t *testing.T) {
+	const folded = "↑↓←→↵⏎●▸▾▏›"
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeUnicode) })
+	tall := strings.TrimRight(strings.Repeat("row\n", 60), "\n")
+	cases := []struct {
+		name  string
+		setup func(s *Shell)
+		want  string
+	}{
+		{"dialog title", func(s *Shell) { s.SetDialog("Pick ↑↓ ↵", "body") }, "Pick up/down enter"},
+		{"dialog footer", func(s *Shell) { s.SetDialog("T", "body"); s.SetDialogFooter("↑↓ move · ↵ pick") }, "up/down move"},
+		{"dialog scroll cue", func(s *Shell) { s.SetDialog("T", tall) }, "up/down pgup/pgdn scroll"},
+		{"store busy marker", func(s *Shell) {
+			s.SetTopBar(TopBar{Store: TopSeg{"S", "my-store"}, Conn: ConnOnline, ConnLabel: "connected", Busy: true})
+		}, "my-store *"},
+		{"status hints", func(s *Shell) { s.SetStatus(Status{Mode: "M", Keys: []string{"↑↓ move", "↵ open"}}) }, "up/down move"},
+		{"action keycaps", func(s *Shell) {
+			s.SetActions([]Action{{"↵", "open"}, {"↑↓", "move"}})
+			s.SetStatus(Status{Mode: "M", Keys: []string{"? help"}})
+		}, "enter open"},
+		{"action right block", func(s *Shell) {
+			s.SetActions([]Action{{"d", "delete"}})
+			s.SetStatus(Status{Mode: "M", Keys: []string{"esc/↵ back", "? help"}})
+		}, "esc/enter back"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := New()
+			s.SetSize(100, 30)
+			s.SetTopBar(TopBar{Store: TopSeg{"S", "st"}, Conn: ConnOnline, ConnLabel: "connected"})
+			tc.setup(s)
+			got := stripAnsi(s.View())
+			if i := strings.IndexAny(got, folded); i >= 0 {
+				t.Errorf("chrome glyph %q survived:\n%s", got[i:i+3], got)
+			}
+			if !strings.Contains(got, tc.want) {
+				t.Errorf("want %q in:\n%s", tc.want, got)
+			}
+		})
+	}
+}
+
+// The footer's width budget is measured on the folded hints, which are wider
+// than their glyphs: the row never outgrows the shell.
+func TestStatusFooterFitsFoldedHintWidth(t *testing.T) {
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeUnicode) })
+	s := New()
+	s.SetSize(50, 20)
+	s.SetStatus(Status{Mode: "TUPLES", Keys: []string{"↑↓ move", "↵ open", "←→ pan", "d delete", "? help"}})
+	for _, l := range strings.Split(stripAnsi(s.View()), "\n") {
+		if w := lipgloss.Width(l); w > 50 {
+			t.Errorf("row is %d wide, shell is 50: %q", w, l)
+		}
+	}
+}
+
+// A click on the last cell of a folded hint still lands on it: the hit spans
+// are measured on the folded text.
+func TestStatusHintSpanCoversFoldedWidth(t *testing.T) {
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeUnicode) })
+	s := New()
+	s.SetSize(100, 20)
+	s.SetStatus(Status{Mode: "M", Keys: []string{"↑↓ move", "↵ open"}})
+	foot := lastLine(stripAnsi(s.View()))
+	i := strings.Index(foot, "enter open")
+	if i < 0 {
+		t.Fatalf("folded hint missing: %q", foot)
+	}
+	x := lipgloss.Width(foot[:i]) + len("enter open") - 1
+	if got := s.KeyHit(x, s.statusRow); got != "↵ open" {
+		t.Errorf("KeyHit on the last cell = %q, want %q", got, "↵ open")
+	}
+}

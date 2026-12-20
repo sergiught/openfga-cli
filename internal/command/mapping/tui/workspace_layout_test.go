@@ -675,3 +675,25 @@ func TestWorkspaceFooterCarriesItsActions(t *testing.T) {
 		t.Errorf("row 2 should be blank, got %q", rows[2])
 	}
 }
+
+// Glyphs off: the keys the help and the dialogs print are folded to ASCII where
+// the body is built, since the shell no longer folds a dialog's body.
+func TestMappingHelpAndDialogsFoldChromeWithGlyphsOff(t *testing.T) {
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	icons.Apply(icons.ModeOff)
+	h := loadedWs(t, twoRules)
+	dw, dh := h.w.sh.DialogSize()
+	check := func(name, body string) {
+		t.Helper()
+		if i := strings.IndexAny(body, "↑↓←→↵⏎●▸▾▏›"); i >= 0 {
+			t.Errorf("%s keeps a chrome glyph %q:\n%s", name, body[i:i+3], body)
+		}
+	}
+	h.w.helpOff = 0
+	check("help", plain(h.w.helpBody(dw, dh)))
+	h.w.openOverlay(newStack(h.w.sess, newConfirm(h.w.sess, "Discard", "Discard the text?", "discard")), nil)
+	check("confirm", plain(h.w.overlayBody(dw, dh)))
+	h.w.overlay = nil
+	h.w.help = true
+	check("help over a component", plain(h.w.helpBody(dw, dh)))
+}

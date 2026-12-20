@@ -338,6 +338,10 @@ func (w *workspace) overlayBody(dw, dh int) string {
 // keysLine is the hints on one line. A hint that does not fit is dropped whole,
 // last first, rather than cut mid-word; the first is cut only when alone.
 func keysLine(keys []string, width int) string {
+	keys = slices.Clone(keys)
+	for i, k := range keys {
+		keys[i] = icons.ASCII(k)
+	}
 	for len(keys) > 1 && lipgloss.Width(strings.Join(keys, " · ")) > width {
 		keys = keys[:len(keys)-1]
 	}
@@ -353,16 +357,16 @@ func (w *workspace) helpBody(dw, dh int) string {
 		st = w.overlay
 	}
 	if title, text, ok := st.Help(); ok {
-		body += "\n\n" + style.Faint.Render(strings.ToUpper(title)) + "\n" + text
+		body += "\n\n" + style.Faint.Render(strings.ToUpper(title)) + "\n" + icons.ASCII(text)
 	}
 	// Measured as the dialog will wrap it, or the scroll would count rows that
 	// are not the ones on screen.
 	lines := strings.Split(lipgloss.NewStyle().Width(dw).Render(body), "\n")
 	rows := max(dh-1, 1)
 	w.helpOff = min(w.helpOff, max(len(lines)-rows, 0))
-	hint := []string{"? / esc / q / ↵ close"}
+	hint := []string{icons.ASCII("? / esc / q / ↵ close")}
 	if len(lines) > rows {
-		hint = append([]string{"↑↓ pgup/pgdn scroll"}, hint...)
+		hint = append([]string{icons.ASCII("↑↓ pgup/pgdn scroll")}, hint...)
 	}
 	if lipgloss.Width(strings.Join(hint, " · ")) > dw {
 		hint[len(hint)-1] = "esc close"
@@ -388,6 +392,10 @@ func scrolled(lines []string, off, h int) string {
 // keyTable is rows of key and what it does, the keys in a column and each
 // description wrapped beside its key.
 func keyTable(rows [][2]string, width int) string {
+	rows = slices.Clone(rows)
+	for i, r := range rows {
+		rows[i] = [2]string{icons.ASCII(r[0]), icons.ASCII(r[1])}
+	}
 	kw := 0
 	for _, r := range rows {
 		kw = max(kw, lipgloss.Width(r[0]))

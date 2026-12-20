@@ -352,7 +352,9 @@ func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 		}
 		head = append(head, style.Faint.Render("please report this as a bug"))
 	case o.writeBench != nil:
-		head = append(head, benchfmt.Totals(o.writeBench)...)
+		for _, l := range benchfmt.Totals(o.writeBench) {
+			head = append(head, icons.ASCII(l))
+		}
 		for _, l := range benchfmt.Unexercised(o.writeBench) {
 			wrap(l)
 		}

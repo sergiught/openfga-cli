@@ -2,6 +2,7 @@ package playground
 
 import (
 	"io"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -728,5 +729,63 @@ func TestSectionSubtitleShownOnWideTitleRow(t *testing.T) {
 	}
 	if len(sectionSubtitles) != len(sectionNames) {
 		t.Fatalf("%d subtitles for %d sections", len(sectionSubtitles), len(sectionNames))
+	}
+}
+
+var tuplesHelpRow = regexp.MustCompile(`│\s+(?:up/down|/|f)\s{2,}(move|filter the loaded rows|server filter)\s*│`)
+
+const foldedChromeRunes = "↑↓←→↵⏎●▸▾▏›"
+
+// Glyphs off folds the dialog's chrome, never the store name the user sees in
+// it: the name is server data.
+func TestDeleteConfirmKeepsDataGlyphsWithGlyphsOff(t *testing.T) {
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	m := newTestModel().(Model)
+	m.confirm = &confirmAction{action: "Delete store", subject: "a→b · c", require: "a→b · c", run: func(*Model) tea.Cmd { return nil }}
+	got := ansi.Strip(m.viewString())
+	if !strings.Contains(got, "a→b · c") {
+		t.Errorf("the store name was rewritten:\n%s", got)
+	}
+	_, body := m.dialogContent()
+	hint := ansi.Strip(body)
+	hint = hint[strings.LastIndex(hint, "\n")+1:]
+	if i := strings.IndexAny(hint, foldedChromeRunes); i >= 0 {
+		t.Errorf("hint line %q keeps chrome glyph %q", hint, hint[i:i+3])
+	}
+}
+
+// With glyphs off the help overlay is laid out on the folded key names, so
+// every description in a block starts in the same column and no line outgrows
+// the terminal.
+func TestHelpOverlayAlignedWithGlyphsOff(t *testing.T) {
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	m := newTestModel()
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m, _ = m.Update(key("4"))
+	mm := m.(Model)
+	mm.helpOpen = true
+	lines := strings.Split(ansi.Strip(mm.viewString()), "\n")
+	col := -1
+	for _, l := range lines {
+		if w := lipgloss.Width(l); w > 120 {
+			t.Errorf("line %d wide, terminal is 120: %q", w, l)
+		}
+		if sm := tuplesHelpRow.FindStringSubmatchIndex(l); sm != nil {
+			if c := lipgloss.Width(l[:sm[2]]); col < 0 {
+				col = c
+			} else if c != col {
+				t.Errorf("description starts at column %d, want %d: %q", c, col, l)
+			}
+		}
+	}
+	if col < 0 {
+		t.Fatal("no help rows found")
+	}
+	for _, l := range lines {
+		if i := strings.IndexAny(l, foldedChromeRunes); i >= 0 {
+			t.Errorf("help overlay keeps chrome glyph %q: %q", l[i:i+3], l)
+		}
 	}
 }

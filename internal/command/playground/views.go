@@ -2,6 +2,7 @@ package playground
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -190,6 +191,11 @@ func (m Model) helpBody() string {
 		section = append([][2]string{{"tab", "show the detail full-width (narrow windows); esc returns"}}, section...)
 	}
 	render := func(rows [][2]string) string {
+		// Folded first: the column is measured on what is drawn.
+		rows = slices.Clone(rows)
+		for i, r := range rows {
+			rows[i] = [2]string{icons.ASCII(r[0]), icons.ASCII(r[1])}
+		}
 		width := 0
 		for _, r := range rows {
 			if w := lipgloss.Width(r[0]); w > width {
@@ -228,10 +234,10 @@ func (m Model) helpBody() string {
 			globalRows = lipgloss.JoinHorizontal(lipgloss.Top, left, "    ", right)
 		}
 	}
-	return style.Faint.Render("1–9 sections · ctrl+k commands · esc back · ? close") +
+	return style.Faint.Render(icons.ASCII("1–9 sections · ctrl+k commands · esc back · ? close")) +
 		"\n\n" + style.Faint.Render(strings.ToUpper(sectionNames[m.section])) + "\n" + render(section) + optGroup +
 		"\n\n" + style.Faint.Render("GLOBAL") + "\n" + globalRows +
-		"\n\n" + style.Faint.Render("↑↓ pgup/pgdn scroll · ? esc q close")
+		"\n\n" + style.Faint.Render(icons.ASCII("↑↓ pgup/pgdn scroll · ? esc q close"))
 }
 
 // mainTitle is the panel header: the section name, with a "▸ sub-mode"
@@ -292,7 +298,7 @@ func (m Model) dialogContent() (string, string) {
 	case m.formErr != "":
 		w, _ := m.sh.DialogSize()
 		return "Error", style.Failure.Width(w).Render(safeMultiline(m.formErr)) +
-			"\n\n" + style.Faint.Render("enter or esc to dismiss")
+			"\n\n" + style.Faint.Render(icons.ASCII("enter or esc to dismiss"))
 	case m.opt.dialog:
 		return "Write optimized model?", m.writeDialogBody()
 	case m.confirm != nil:
@@ -306,25 +312,25 @@ func (m Model) dialogContent() (string, string) {
 		if c.require != "" {
 			body += "\n\n" + style.Faint.Render("Type "+safeText(c.require)+" to confirm:") +
 				"\n" + style.Value.Render("> "+safeText(c.input)) +
-				"\n\n" + style.Faint.Render("enter confirm · esc cancel")
+				"\n\n" + style.Faint.Render(icons.ASCII("enter confirm · esc cancel"))
 		} else {
-			body += "\n\n" + style.Faint.Render("y confirm · n / esc / enter cancel")
+			body += "\n\n" + style.Faint.Render(icons.ASCII("y confirm · n / esc / enter cancel"))
 		}
 		return "Confirm", body
 	case m.paletteOpen:
-		prompt := lipgloss.NewStyle().Foreground(style.Primary).Render("› ") + safeText(m.paletteQuery) + style.Faint.Render("▏")
+		prompt := lipgloss.NewStyle().Foreground(style.Primary).Render(icons.ASCII("› ")) + safeText(m.paletteQuery) + style.Faint.Render(icons.ASCII("▏"))
 		if m.paletteQuery == "" {
 			prompt += style.Faint.Render("type to search commands")
 		}
 		if m.paletteCompact() {
 			// No title or spacer rows: the list gets the room.
-			return "", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render("↑↓ · ↵ run · esc")
+			return "", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render(icons.ASCII("↑↓ · ↵ run · esc"))
 		}
-		return "Command palette", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render("↑↓ choose · ↵ run · esc/ctrl+k close")
+		return "Command palette", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render(icons.ASCII("↑↓ choose · ↵ run · esc/ctrl+k close"))
 	case m.wb.newPromptOpen:
 		return "New test file", style.Faint.Render("in "+safeText(m.wb.newPromptDir)+"/") +
 			"\n" + style.Value.Render("> "+safeText(m.wb.newPromptInput)) +
-			"\n\n" + style.Faint.Render("enter create · esc cancel")
+			"\n\n" + style.Faint.Render(icons.ASCII("enter create · esc cancel"))
 	case m.formKind == formCreateStore:
 		return "Create Store", m.form.View()
 	case m.formKind == formWriteTuple:
@@ -361,10 +367,10 @@ func (m Model) dialogContent() (string, string) {
 		if m.loading && len(m.models) == 0 {
 			inner = m.spinner.View() + " loading models…"
 		}
-		return "Switch model", inner + "\n" + style.Faint.Render("↑↓ choose · / filter · enter load · q/esc cancel")
+		return "Switch model", inner + "\n" + style.Faint.Render(icons.ASCII("↑↓ choose · / filter · enter load · q/esc cancel"))
 	case m.section == secQuery && m.historyPicking:
 		return "Recent queries", m.historyList.View() + "\n" +
-			style.Faint.Render("↑↓ choose · / filter · enter rerun · q/esc cancel")
+			style.Faint.Render(icons.ASCII("↑↓ choose · / filter · enter rerun · q/esc cancel"))
 	}
 	return "", ""
 }

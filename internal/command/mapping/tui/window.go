@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/picker"
 )
 
@@ -52,7 +53,7 @@ func windowAround(lines []string, cursor, h int) string {
 }
 
 func moreMark(arrow string, n int) string {
-	return lipgloss.NewStyle().Foreground(style.Faintc).Render(fmt.Sprintf("%s %d more", arrow, n))
+	return lipgloss.NewStyle().Foreground(style.Faintc).Render(icons.ASCII(fmt.Sprintf("%s %d more", arrow, n)))
 }
 
 // pickerWindow draws p within height rows around its cursor. It finds the
