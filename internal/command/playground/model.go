@@ -407,8 +407,11 @@ type Model struct {
 	qform        *field.Form
 	qformWidth   int  // content width the query form was last built for (see resize)
 	qShowContext bool // reveal the Context (JSON) + contextual-tuples fields
-	editing      bool // a form (query or takeover) is capturing keys
-	hasResult    bool
+	// The two context fields' text, kept while the toggle is off so turning it
+	// back on restores what was typed.
+	qCtxJSON, qCtxTuples string
+	editing              bool // a form (query or takeover) is capturing keys
+	hasResult            bool
 	// modeKept holds each query mode's last result while another mode is shown,
 	// indexed like queryModes; result and hasResult are the current mode's.
 	modeKept [4]keptResult

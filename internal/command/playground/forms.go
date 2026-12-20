@@ -167,7 +167,7 @@ func buildQueryForm(mode string, w int, showContext bool, g fga.Graph) *field.Fo
 	if showContext {
 		fields = append(fields,
 			field.NewExample("Context (JSON)", `{"current_time":"2023-01-01T00:00:00Z"}`).WithValidate(vJSON),
-			field.NewExample("Contextual Tuples", "user:anne member team:eng; user:bob viewer doc:1"),
+			field.NewExample("Contextual Tuples", "user:anne member team:eng; user:bob viewer doc:1").WithValidate(vContextualTuples),
 		)
 	}
 	f := field.NewForm(fields...)

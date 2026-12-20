@@ -1191,6 +1191,9 @@ func (m Model) queryBody() string {
 	// The form's natural height, to tell whether everything fits at once.
 	m.qform.SetHeight(1 << 20)
 	nat := strings.Count(m.qform.View(), "\n") + 1
+	// The form is shared state: leave it at the height this frame uses, not the
+	// measuring height. The roomy layout shows it whole; the tight one resets it.
+	m.qform.SetHeight(nat)
 	rem := h - 1 // the mode strip takes one row
 	history := ""
 	if len(m.history) > 0 {

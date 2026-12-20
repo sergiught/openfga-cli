@@ -415,13 +415,25 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	n := queryFieldCount(mode)
 	if !m.qform.Completed() {
 		if show := m.qform.Values()[n] == "true"; show != m.qShowContext {
-			m.qShowContext = show
 			vals := m.qform.Values()
 			carets := m.qform.Carets()
+			if m.qShowContext && len(vals) >= n+3 {
+				m.qCtxJSON, m.qCtxTuples = vals[n+1], vals[n+2]
+			}
+			m.qShowContext = show
 			m.rebuildQueryForm()
-			m.qform.SetValues(vals[:n])
+			keep := append(vals[:n:n], vals[n])
+			if show {
+				keep = append(keep, m.qCtxJSON, m.qCtxTuples)
+			}
+			m.qform.SetValues(keep)
 			m.qform.SetCarets(carets[:n])
 			m.refreshQuerySuggestions()
+			// Walking focus over the fields re-checks each one on blur, so an
+			// error a field was showing survives the rebuild.
+			for i := 0; i < len(keep); i++ {
+				m.qform.FocusIndex(i)
+			}
 			return m, m.qform.FocusIndex(n)
 		}
 	}
@@ -452,11 +464,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if a == "" || b == "" || (n == 3 && c == "") {
-			required := "user, relation and object are required"
-			if n == 2 {
-				required = "user and object are required"
-			}
-			m.setQueryError(required)
+			m.setQueryError(requiredQueryFields(mode, m.graph))
 			return m, nil
 		}
 		// list-relations tests every relation on the object's type; resolve them
@@ -495,8 +503,15 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 // m.history because that slice is renumbered by every result that lands.
 func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 	m.setQueryMode(queryModeIndex(h.mode))
-	m.rebuildQueryForm() // the entry's own values and context, not the carried ones
-	m.qform.SetValues(h.vals[:queryFieldCount(h.mode)])
+	// The form shows what was run: the entry's own context, on when it had any.
+	m.qCtxJSON, m.qCtxTuples = formatContextJSON(h.qctx.context), formatContextualTuples(h.qctx.contextual)
+	m.qShowContext = m.qCtxJSON != "" || m.qCtxTuples != ""
+	m.rebuildQueryForm()
+	vals := append([]string{}, h.vals[:queryFieldCount(h.mode)]...)
+	if m.qShowContext {
+		vals = append(vals, "true", m.qCtxJSON, m.qCtxTuples)
+	}
+	m.qform.SetValues(vals)
 	m.refreshQuerySuggestions()
 	m.editing = false
 	m.qform.Blur()
@@ -530,4 +545,17 @@ func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 		return m, listRelationsCmd(m.reqCtx, m.client, m.storeID, m.modelID, a, b, rels, qctx, gen)
 	}
 	return m, nil
+}
+
+// requiredQueryFields is the message for a submit with a mode's required
+// fields empty. It names the mode's own field labels, so list objects asks for
+// type, relation and user, not an object it has no field for.
+func requiredQueryFields(mode string, g fga.Graph) string {
+	labels, _ := queryLabels(mode, g)
+	names := make([]string, 0, 3)
+	for _, l := range labels[:queryFieldCount(mode)] {
+		names = append(names, strings.ToLower(l))
+	}
+	last := len(names) - 1
+	return strings.Join(names[:last], ", ") + " and " + names[last] + " are required"
 }

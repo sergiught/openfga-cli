@@ -58,6 +58,13 @@ func vJSON(s string) error {
 	return nil
 }
 
+// vContextualTuples flags a contextual-tuples list the query would refuse, with
+// the parser's own message.
+func vContextualTuples(s string) error {
+	_, err := parseContextualTuples(s)
+	return err
+}
+
 func vURL(s string) error {
 	if s = strings.TrimSpace(s); s == "" {
 		return nil

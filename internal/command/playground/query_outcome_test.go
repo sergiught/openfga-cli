@@ -64,24 +64,27 @@ func TestQueryOutcomeVisibleAtEverySize(t *testing.T) {
 		name string
 		run  func(w, h int) Model
 		want []string
+		// inline: the problem is the form's own field error, which esc (the
+		// form collapsing to its summary) rightly takes away.
+		inline bool
 	}{
 		{"allowed", func(w, h int) Model {
 			m := submitQuery(queryAt(t, w, h, false, full...))
 			tm, _ := m.Update(queryResultMsg{badge: true, ok: true, mode: "check", vals: [3]string{full[0], full[1], full[2]}, ms: 3})
 			return tm.(Model)
-		}, []string{"ALLOWED"}},
+		}, []string{"ALLOWED"}, false},
 		{"error", func(w, h int) Model {
 			m := queryAt(t, w, h, false, full...)
 			tm, _ := m.Update(queryResultMsg{mode: "check", err: fmt.Errorf("boom went the server")})
 			return tm.(Model)
-		}, []string{"error:", "boom"}},
+		}, []string{"error:", "boom"}, false},
 		{"required", func(w, h int) Model {
 			return submitQuery(queryAt(t, w, h, false))
-		}, []string{"required"}},
+		}, []string{"required"}, false},
 		{"contextual parse", func(w, h int) Model {
 			m := queryAt(t, w, h, true, full[0], full[1], full[2], "true", "", "garbage")
 			return submitQuery(m)
-		}, []string{"contextual"}},
+		}, []string{"contextual"}, true},
 	}
 	for _, sz := range outcomeSizes {
 		w, h := sz[0], sz[1]
@@ -89,6 +92,9 @@ func TestQueryOutcomeVisibleAtEverySize(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/%dx%d", c.name, w, h), func(t *testing.T) {
 				m := c.run(w, h)
 				checkFrame(t, m, w, h, c.want...)
+				if c.inline {
+					return
+				}
 				tm, _ := m.Update(key("esc"))
 				checkFrame(t, tm.(Model), w, h, c.want...)
 			})
