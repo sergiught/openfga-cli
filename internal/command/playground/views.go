@@ -1620,7 +1620,10 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 		// "?" does nothing inside these, so no "? help".
 		return shell.SplitKeys(m.statusKeys())
 	}
-	keys := append(m.statusKeys(), "? help")
+	keys := m.statusKeys()
+	if !m.questionIsTyped() {
+		keys = append(keys, "? help")
+	}
 	acts, tail := shell.SplitKeys(keys)
 	if m.modeOwnsKeyboard() || m.formKind != formNone || m.formErr != "" ||
 		(m.section == secTestResults && (m.wb.newPromptOpen || m.wb.running)) {
@@ -1693,6 +1696,14 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 		acts = append(acts, shell.Action{Key: "ctrl+k", Label: "palette"})
 	}
 	return acts, tail
+}
+
+// questionIsTyped is whether "?" never reaches the help handler because the
+// open form, dialog, editor or picker types or swallows it, so the footer must
+// not offer "? help" (nor "? more") there.
+func (m Model) questionIsTyped() bool {
+	return m.formKind != formNone || m.formErr != "" || m.editorOpen ||
+		m.editing || m.modelPicking || m.historyPicking || m.wb.newPromptOpen
 }
 
 // modeOwnsKeyboard is whether a sub-mode of the section (the DSL editor, the
