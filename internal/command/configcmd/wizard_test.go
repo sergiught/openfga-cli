@@ -324,3 +324,32 @@ func TestWizardWelcomeCopyWrapsOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestWizardEscFromManualStoreGoesBackToProbe(t *testing.T) {
+	for name, msg := range map[string]storesMsg{
+		"zero stores": {},
+		"error":       {err: errors.New("connection refused")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestWizard(&fakeProber{})
+			send(m, key("enter")) // welcome -> connection
+			send(m, key("enter")) // -> auth method
+			send(m, key("down"))
+			send(m, key("down"))
+			send(m, key("down"))
+			send(m, key("enter")) // None -> probe
+			send(m, msg)
+			send(m, key("enter")) // -> store step
+			if m.step != stepStore || !m.storeManual {
+				t.Fatalf("setup: step=%d manual=%v", m.step, m.storeManual)
+			}
+			send(m, key("esc"))
+			if m.step != stepProbe {
+				t.Fatalf("step = %d, want stepProbe", m.step)
+			}
+			if m.viewString() == "" {
+				t.Fatal("empty view")
+			}
+		})
+	}
+}

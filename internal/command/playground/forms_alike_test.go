@@ -347,3 +347,32 @@ func TestQueryCheckFormFitsEightyByTwentyFour(t *testing.T) {
 		t.Errorf("fields are not three rows apart (%v):\n%s", rows, v)
 	}
 }
+
+func TestReopenedWriteTupleFormMatchesFreshForm(t *testing.T) {
+	configtest.Isolate(t)
+	for _, size := range [][2]int{{44, 13}, {60, 16}} {
+		tm := newTestModel()
+		tm, _ = tm.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		tm, _ = tm.Update(key("4"))
+		tm, _ = tm.Update(key("a"))
+		m := tm.(Model)
+		if m.formKind != formWriteTuple {
+			t.Fatalf("%v: no write form", size)
+		}
+		m.form.SetValues([]string{"user:anne", "viewer", "document:budget", "", ""})
+		fresh := ansi.Strip(m.View().Content)
+		tm, _ = m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+		m = tm.(Model)
+		tm, _ = m.Update(tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), err: apiErr()})
+		tm, _ = tm.Update(key("enter")) // close the error dialog
+		got := ansi.Strip(tm.(Model).View().Content)
+		gl, fl := strings.Split(got, "\n"), strings.Split(fresh, "\n")
+		if len(gl) != len(fl) {
+			t.Errorf("%v: reopened has %d rows, fresh %d", size, len(gl), len(fl))
+			continue
+		}
+		if got != fresh {
+			t.Errorf("%v: reopened form differs from fresh\n--- reopened ---\n%s\n--- fresh ---\n%s", size, got, fresh)
+		}
+	}
+}

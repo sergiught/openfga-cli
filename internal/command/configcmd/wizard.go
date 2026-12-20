@@ -379,7 +379,7 @@ func (m *wizardModel) back() tea.Cmd {
 			return m.enter(stepAuthDetails)
 		}
 	case stepStore:
-		if m.storeManual {
+		if m.storeManual && m.storePick != nil {
 			m.storeManual = false // back out of manual entry into the picker
 			return nil
 		}

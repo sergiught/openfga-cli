@@ -450,6 +450,9 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.assertEditIdx = it.Index
 				nm, cmd := m.enterForm(formWriteAssertion)
 				mm := nm.(Model)
+				if mm.form == nil { // a write is in flight; enterForm set the status
+					return mm, cmd
+				}
 				a := m.assertions[it.Index]
 				mm.form.SetValues([]string{a.TupleKey.User, a.TupleKey.Relation, a.TupleKey.Object, strconv.FormatBool(a.Expectation), formatContextualTuples(a.ContextualTuples), formatContextJSON(a.Context)})
 				return mm, cmd

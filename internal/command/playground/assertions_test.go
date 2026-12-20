@@ -1,0 +1,26 @@
+package playground
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+func TestAssertionEditWhileWriteInFlightDoesNothing(t *testing.T) {
+	tm := newTestModel()
+	for _, k := range []string{"7", "d", "y"} { // delete; the reply has not landed
+		tm, _ = tm.Update(key(k))
+	}
+	if !tm.(Model).assertionsWriting {
+		t.Fatal("setup: no write in flight")
+	}
+	tm, _ = tm.Update(key("e"))
+	m := tm.(Model)
+	if m.form != nil {
+		t.Fatal("e opened a form while a write was in flight")
+	}
+	if !strings.Contains(m.status, "in progress") {
+		t.Fatalf("status = %q, want it to say in progress", m.status)
+	}
+}
