@@ -294,7 +294,7 @@ func apiLogRow(e apilog.Entry, width, hscroll int) string {
 	// right-aligned down the list regardless of whether a row retried.
 	right := statusLabel(e)
 	if e.Attempt > 1 {
-		right = style.Faint.Render(fmt.Sprintf("×%d ", e.Attempt)) + right
+		right = style.Faint.Render(fmt.Sprintf("%s%d ", retryMark(), e.Attempt)) + right
 	}
 	prefix := style.Faint.Render(localClock(e.Time)) + " " + methodLabel(e.Method) + " "
 	// On a narrow list the timestamp goes first, so the path and the status
@@ -713,4 +713,13 @@ func (m *Model) refreshAPILogVP() {
 	// request captured while reading, or a terminal resize) doesn't snap the
 	// detail back to the top. Callers that change the selected entry reset it
 	// to the top explicitly via GotoTop.
+}
+
+// retryMark prefixes the attempt count on a retried API log row: "×", or "x"
+// with glyphs off.
+func retryMark() string {
+	if icons.Current() == icons.ModeOff {
+		return "x"
+	}
+	return "×"
 }

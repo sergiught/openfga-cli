@@ -937,7 +937,7 @@ func (s *Shell) renderNav(n NavItem, active bool, width, badgeW int) string {
 		st = st.Bold(true)
 	}
 	if active && style.Active.Name == "mono" {
-		st = st.Bold(true).Underline(true) // no colour to show the active item
+		st = st.Underline(true) // no colour to show the active item; bold stays for focus
 	}
 	out := bar + keyCell + st.Render(text)
 	badge := ansi.Truncate(n.Badge, badgeW-1, "")
@@ -1261,6 +1261,10 @@ func (s *Shell) renderMain(height int) string {
 	tstyle := lipgloss.NewStyle().Bold(true).Foreground(style.Fg)
 	if focused {
 		tstyle = tstyle.Foreground(style.Primary)
+	} else if style.Active.Name == "mono" {
+		// No colour to show which region has focus: only the focused title
+		// stays bold.
+		tstyle = tstyle.Bold(false)
 	}
 	meta := ""
 	if s.mainMeta != "" {

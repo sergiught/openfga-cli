@@ -825,7 +825,7 @@ func (m Model) wbTreeFileRowIdx(byStem map[string][]modeltest.TestResult, tf *mo
 	focused := m.focus == shell.FocusPanel
 	indicator, collapsedMark := "▾", "▸"
 	if icons.Current() == icons.ModeOff {
-		indicator, collapsedMark = "v", ">"
+		indicator, collapsedMark = "-", "+"
 	}
 	ran := wbFileTestsIdx(byStem, m.wb.workspace, tf)
 	// ▾ means "children shown": a collapsed file, or one with no tests to list,
@@ -955,6 +955,21 @@ func capCoverageWidth(s string, w int) string {
 	return lipgloss.NewStyle().Width(w).Render(s)
 }
 
+// capCoverageHanging is capCoverageWidth for a line whose continuation rows
+// hang indent columns under its start, so a wrapped relation or unreachable
+// list does not fall back to column 0.
+func capCoverageHanging(s string, w, indent int) string {
+	if w <= 0 || w <= indent+1 {
+		return capCoverageWidth(s, w)
+	}
+	rows := strings.Split(capCoverageWidth(s, w-indent), "\n")
+	for i := 1; i < len(rows); i++ {
+		rows[i] = strings.Repeat(" ", indent) + rows[i]
+	}
+	// The first row may use the full width; it is already within w-indent.
+	return strings.Join(rows, "\n")
+}
+
 // renderWorkbenchCoverage renders cov as a plain-text block for the Tests
 // section pane (toggled with "c"): a per-type covered/total/percent table,
 // a bold total row, and — for every relation with a miss — a line naming the
@@ -1001,11 +1016,11 @@ func renderWorkbenchCoverage(cov *modeltest.Coverage, w int) string {
 			if len(rc.Missed) > 0 {
 				line += "  " + style.Warn.Render("MISSED: "+strings.Join(rc.Missed, ", "))
 			}
-			b.WriteString(capCoverageWidth(line, w) + "\n")
+			b.WriteString(capCoverageHanging(line, w, 4) + "\n")
 		}
 	}
 	if len(cov.Unreachable) > 0 {
-		b.WriteString(capCoverageWidth(style.Faint.Render("unreachable: "+strings.Join(cov.Unreachable, ", ")), w) + "\n")
+		b.WriteString(capCoverageHanging(style.Faint.Render("unreachable: "+strings.Join(cov.Unreachable, ", ")), w, 2) + "\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

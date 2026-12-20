@@ -74,6 +74,14 @@ func (m Model) viewString() string {
 		}
 	}
 	dlgTitle, dlgBody := m.dialogContent()
+	if m.formDialogActive() {
+		// A short dialog scrolls its fields, so its title says how many there are.
+		if _, h := m.sh.DialogSize(); h <= 3 {
+			if at, n := m.form.Position(); n > 1 {
+				dlgTitle += fmt.Sprintf(" · field %d/%d", at, n)
+			}
+		}
+	}
 	if dlgBody == "" {
 		st.Position = m.positionText() // a dialog's own hints stand alone on the row
 	}
@@ -540,7 +548,7 @@ func (m Model) sidebarNav() []shell.NavItem {
 		it := shell.NavItem{Label: name, Icon: sectionIcons[i], Key: itoa(i + 1), Active: section(i) == m.section, Group: sectionGroups[i]}
 		switch section(i) {
 		case secProfiles:
-			it.Badge = itoa(len(m.cli.Config.Profiles))
+			it.Badge = itoa(len(m.profilesList.Model.Items()))
 		case secStores:
 			if m.storesLoaded {
 				it.Badge = itoa(len(m.stores))
@@ -841,11 +849,35 @@ func keyValueCard(pairs [][2]string, width int) string {
 // kvCard is keyValueCard sized to the detail card beside the current list: the
 // main width less the list pane and its gap.
 func (m Model) kvCard(pairs [][2]string) string {
+	return keyValueCard(pairs, m.kvWidth())
+}
+
+// kvWidth is the width kvCard lays out in.
+func (m Model) kvWidth() int {
 	w, _ := m.contentSize()
 	if narrowPane(w) {
-		return keyValueCard(pairs, w) // the detail has the whole pane
+		return w // the detail has the whole pane
 	}
-	return keyValueCard(pairs, w-m.listWidth(w)-detailGutter)
+	return w - m.listWidth(w) - detailGutter
+}
+
+// wrapTuplePartsAt lays out "user relation object" so a value too wide for w
+// breaks between the three parts, never inside one.
+func wrapTuplePartsAt(w int, parts ...string) string {
+	var lines []string
+	cur := ""
+	for _, p := range parts {
+		switch {
+		case cur == "":
+			cur = p
+		case lipgloss.Width(cur)+1+lipgloss.Width(p) <= w:
+			cur += " " + p
+		default:
+			lines = append(lines, cur)
+			cur = p
+		}
+	}
+	return strings.Join(append(lines, cur), "\n")
 }
 
 // profilePreview renders the selected profile's title and details for the
@@ -859,7 +891,7 @@ func (m Model) profilePreview() (string, string) {
 	// The ephemeral (seeded) profile isn't in cli.Config; render it from the
 	// Model's seeded-connection fields instead.
 	if it.ID == m.ephemeralProfile {
-		title := style.IconSpark + " " + safeText(m.ephemeralProfile)
+		title := sparkBadge() + " " + safeText(m.ephemeralProfile)
 		if it.ID == m.profile {
 			title += "  · active"
 		}
@@ -989,10 +1021,11 @@ func (m Model) changePreview() (string, string) {
 	if c.Operation == "TUPLE_OPERATION_DELETE" {
 		op = "delete"
 	}
+	tuple := wrapTuplePartsAt(m.kvWidth()-lipgloss.Width("Timestamp")-2, c.TupleKey.User, c.TupleKey.Relation, c.TupleKey.Object)
 	rows := [][2]string{
 		{"Operation", op},
 		{"Timestamp", localStamp(c.Timestamp)},
-		{"Tuple", c.TupleKey.User + " " + c.TupleKey.Relation + " " + c.TupleKey.Object},
+		{"Tuple", tuple},
 	}
 	return "Change", m.kvCard(append(rows, fga.ConditionRows(c.TupleKey.Condition)...))
 }
@@ -1001,7 +1034,13 @@ func (m Model) editorBody() string {
 	w, h := m.contentSize()
 	footer := m.cappedFooter(w, h)
 	rows := m.editorViewportRows()
-	return m.editorPane(w, rows) + "\n" + strings.Join(footer, "\n")
+	pane := m.editorPane(w, rows)
+	// A short buffer is padded to the viewport so the mode line stays on the
+	// bottom row whether or not a diagnostic is showing above it.
+	if n := strings.Count(pane, "\n") + 1; n < rows {
+		pane += strings.Repeat("\n", rows-n)
+	}
+	return pane + "\n" + strings.Join(footer, "\n")
 }
 
 // editorFooterLines builds the footer: a wrapped error (a live diagnostic, or
@@ -2031,7 +2070,7 @@ func (m Model) positionText() string {
 	}
 	switch m.section {
 	case secProfiles:
-		return pos(m.profilesList, "profile", len(m.cli.Config.Profiles))
+		return pos(m.profilesList, "profile", len(m.profilesList.Model.Items()))
 	case secStores:
 		return pos(m.storesList, "store", len(m.stores))
 	case secTuples:

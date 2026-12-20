@@ -1148,6 +1148,14 @@ func (m *Model) refreshResVP() {
 
 // --- list population ---
 
+// sparkBadge marks the seeded profile: the spark glyph, or "*" with glyphs off.
+func sparkBadge() string {
+	if icons.Current() == icons.ModeOff {
+		return "*"
+	}
+	return style.IconSpark
+}
+
 func (m *Model) populateProfiles() {
 	names := m.cli.Config.ProfileNames()
 	var items []uilist.Item
@@ -1161,7 +1169,7 @@ func (m *Model) populateProfiles() {
 			desc = "active · " + desc
 		}
 		items = append(items, uilist.Item{
-			TitleText: style.IconSpark + " " + safeText(m.ephemeralProfile),
+			TitleText: sparkBadge() + " " + safeText(m.ephemeralProfile),
 			DescText:  desc,
 			Filter:    safeText(m.ephemeralProfile),
 			ID:        m.ephemeralProfile,
@@ -1871,6 +1879,13 @@ func (m *Model) cycleIcons() tea.Cmd {
 	}
 	icons.Apply(next)
 	m.spinner.Spinner = icons.Spinner()
+	if m.ephemeralProfile != "" { // the seeded profile's badge follows the glyph set
+		sel, had := m.profilesList.Selected()
+		m.populateProfiles()
+		if had {
+			m.profilesList.SelectID(sel.ID)
+		}
+	}
 	name := names[next]
 
 	m.cli.Config.Icons = name

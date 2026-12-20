@@ -1721,8 +1721,8 @@ func (m Model) closeEditor(force bool) (tea.Model, tea.Cmd) {
 	}
 	if !force && m.editor.Value() != baseline {
 		m.confirm = &confirmAction{
-			action:  "Discard model edits",
-			subject: "unsaved changes to the model DSL",
+			action:  "Discard",
+			subject: "unsaved model edits",
 			run: func(m *Model) tea.Cmd {
 				m.editorOpen = false
 				m.editorErr = ""
