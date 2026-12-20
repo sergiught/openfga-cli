@@ -197,9 +197,28 @@ func TestGraphMoreCueWhenWiderThanPane(t *testing.T) {
 	if !strings.Contains(v, "-> scroll") || strings.Contains(v, "→ scroll") {
 		t.Errorf("glyphs off folds the cue to ASCII:\n%s", v)
 	}
+	icons.Apply(icons.ModeUnicode)
 	m.graphVP.SetXOffset(1 << 20)
-	if v := ansi.Strip(m.viewString()); strings.Contains(v, "-> scroll") {
-		t.Errorf("no cue once scrolled to the end:\n%s", v)
+	if v := ansi.Strip(m.viewString()); !strings.Contains(v, "← scroll") || strings.Contains(v, "→ scroll") {
+		t.Errorf("scrolled to the right end the content hides on the left only:\n%s", v)
+	}
+	m.graphVP.SetXOffset(1)
+	if v := ansi.Strip(m.viewString()); !strings.Contains(v, "← → scroll") {
+		t.Errorf("mid-scroll hides content on both sides:\n%s", v)
+	}
+	icons.Apply(icons.ModeOff)
+	if v := ansi.Strip(m.viewString()); !strings.Contains(v, "<- -> scroll") {
+		t.Errorf("glyphs off must still name both sides:\n%s", v)
+	}
+	m.graphVP.SetXOffset(1 << 20)
+	if v := ansi.Strip(m.viewString()); !strings.Contains(v, "<- scroll") || strings.Contains(v, "-> scroll") {
+		t.Errorf("glyphs off, right end: left cue only:\n%s", v)
+	}
+	icons.Apply(icons.ModeUnicode)
+	m.graphVP.SetWidth(1000)
+	m.graphVP.SetXOffset(0)
+	if v := ansi.Strip(m.viewString()); strings.Contains(v, "scroll ·") {
+		t.Errorf("a graph that fits the pane needs no cue:\n%s", v)
 	}
 }
 

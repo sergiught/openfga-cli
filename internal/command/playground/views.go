@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 
@@ -1736,11 +1737,7 @@ func (m Model) positionText() string {
 		// The open resolution tree has no fields; the form's position would
 		// read as a stale "field 1/4" over it.
 		if m.showRes && m.resTree != nil {
-			more := ""
-			if m.resVP.HorizontalScrollPercent() < 1 {
-				more = moreCue()
-			}
-			return more + plural(resNodeCount(m.resTree), "node")
+			return scrollCue(m.resVP) + plural(resNodeCount(m.resTree), "node")
 		}
 		if m.qform == nil {
 			return ""
@@ -1761,8 +1758,8 @@ func (m Model) positionText() string {
 	case secModel:
 		// The graph runs off the right edge: say so, in the glyph the mode allows.
 		more := ""
-		if len(m.graph.Types) > 0 && !m.editorOpen && m.opt.view == optNone && m.graphVP.HorizontalScrollPercent() < 1 {
-			more = moreCue()
+		if len(m.graph.Types) > 0 && !m.editorOpen && m.opt.view == optNone {
+			more = scrollCue(m.graphVP)
 		}
 		for i, t := range m.graph.Types {
 			if t.Name == m.graphSel {
@@ -1776,10 +1773,23 @@ func (m Model) positionText() string {
 	return ""
 }
 
-// moreCue is the status-bar prefix saying a pane runs off its right edge, in the
-// glyph the icon mode allows. It names the action ("scroll") so it is not
-// mistaken for the footer's "? more" overflow.
-func moreCue() string { return icons.Arrow() + " scroll · " }
+// scrollCue is the status-bar prefix naming the side(s) of a viewport that hide
+// content: "← scroll", "→ scroll" or "← → scroll", in the glyphs the icon mode
+// allows, and "" when everything fits. It names the action ("scroll") so it is
+// not mistaken for the footer's "? more" overflow.
+func scrollCue(vp viewport.Model) string {
+	left := vp.XOffset() > 0
+	right := vp.HorizontalScrollPercent() < 1
+	switch {
+	case left && right:
+		return icons.ArrowLeft() + " " + icons.Arrow() + " scroll · "
+	case left:
+		return icons.ArrowLeft() + " scroll · "
+	case right:
+		return icons.Arrow() + " scroll · "
+	}
+	return ""
+}
 
 // resNodeCount is the number of nodes in a resolution tree.
 func resNodeCount(n *fga.ResNode) int {

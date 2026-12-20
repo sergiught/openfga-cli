@@ -118,6 +118,15 @@ func Spinner() spinner.Spinner {
 	return spinner.Dot
 }
 
+// ArrowLeft is the leftward counterpart of Arrow: "←", or "<-" when glyphs are
+// off.
+func ArrowLeft() string {
+	if currentMode == ModeOff {
+		return "<-"
+	}
+	return "←"
+}
+
 // Arrow is the "points to" mark between two names: "→", or "->" when glyphs
 // are off.
 func Arrow() string {

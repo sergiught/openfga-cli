@@ -184,6 +184,66 @@ func TestResolutionTreeShowsMoreCue(t *testing.T) {
 	}
 }
 
+// The tree cue names the side with hidden content, like the model graph's.
+func TestWhyTreeScrollCueNamesBothSides(t *testing.T) {
+	var kids []*fga.ResNode
+	for i := 0; i < 8; i++ {
+		kids = append(kids, &fga.ResNode{Name: "document:roadmap#branch" + string(rune('a'+i)), Users: []string{"team:engineering#member"}})
+	}
+	m := newTestModel().(Model)
+	m.section = secQuery
+	m.storeID = "s"
+	m.result.vals = [3]string{"user:anne", "viewer", "document:roadmap"}
+	m.resTree = &fga.ResNode{Name: "document:roadmap#viewer", Op: fga.ResUnion, Children: kids}
+	m.showRes = true
+	m.resVP.SetWidth(60)
+	m.refreshResVP()
+	m.resVP.SetXOffset(0)
+	if got := m.positionText(); !strings.HasPrefix(got, "→ scroll") {
+		t.Errorf("hidden on the right only: %q", got)
+	}
+	m.resVP.SetXOffset(5)
+	if got := m.positionText(); !strings.HasPrefix(got, "← → scroll") {
+		t.Errorf("hidden on both sides: %q", got)
+	}
+	m.resVP.SetXOffset(1 << 20)
+	if got := m.positionText(); !strings.HasPrefix(got, "← scroll") {
+		t.Errorf("hidden on the left only: %q", got)
+	}
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	m.resVP.SetXOffset(5)
+	if got := m.positionText(); !strings.HasPrefix(got, "<- -> scroll") {
+		t.Errorf("glyphs off: %q", got)
+	}
+}
+
+// A tree wider than the pane opens with its whole root box in view.
+func TestWhyTreeOpensWithRootVisible(t *testing.T) {
+	var kids []*fga.ResNode
+	for i := 0; i < 8; i++ {
+		kids = append(kids, &fga.ResNode{Name: "document:roadmap#branch" + string(rune('a'+i)), Users: []string{"team:engineering#member"}})
+	}
+	m := newTestModel().(Model)
+	m.section = secQuery
+	m.storeID = "s"
+	m.result.vals = [3]string{"user:anne", "viewer", "document:roadmap"}
+	m.resTree = &fga.ResNode{Name: "document:roadmap#viewer", Op: fga.ResUnion, Children: kids}
+	m.showRes = true
+	m.resVP.SetWidth(60)
+	m.refreshResVP()
+	first := ""
+	for _, l := range strings.Split(stripANSIView(m.resVP.View()), "\n") {
+		if strings.TrimSpace(l) != "" {
+			first = l
+			break
+		}
+	}
+	if !strings.Contains(first, "╭") || !strings.Contains(first, "╮") {
+		t.Errorf("the root box should be whole in the opening view: %q", first)
+	}
+}
+
 // The Changes card writes its tuple like the result line and history: user
 // relation object, not object#relation@user.
 func TestChangeCardUsesTheResultTupleNotation(t *testing.T) {
@@ -194,5 +254,21 @@ func TestChangeCardUsesTheResultTupleNotation(t *testing.T) {
 	plain := strings.Join(strings.Fields(stripANSIView(change)), " ") // the card may wrap
 	if !strings.Contains(plain, "user:anne reader doc:1") || strings.Contains(plain, "doc:1#reader@user:anne") {
 		t.Errorf("change card tuple notation:\n%s", plain)
+	}
+}
+
+// A root box wider than the pane aligns its left edge with the pane's; one that
+// fits is brought fully into view.
+func TestRootScrollXAlignsOrFits(t *testing.T) {
+	body := "  " + strings.Repeat("x", 30) + "\n"
+	if got := rootScrollX(body, 20); got != 2 {
+		t.Errorf("a root wider than the pane aligns its left edge: got %d, want 2", got)
+	}
+	if got := rootScrollX(body, 32); got != 0 {
+		t.Errorf("a root that fits needs no offset: got %d", got)
+	}
+	body = strings.Repeat(" ", 40) + strings.Repeat("x", 10) + "\n"
+	if got := rootScrollX(body, 30); got != 20 {
+		t.Errorf("a root past the pane edge scrolls just enough: got %d, want 20", got)
 	}
 }
