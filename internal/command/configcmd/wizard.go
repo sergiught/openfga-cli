@@ -139,6 +139,8 @@ func newWizard(ctx context.Context, timeout time.Duration, seed wizardSeed) *wiz
 		field.New("API URL", config.DefaultAPIURL).WithValidate(validateURL),
 	)
 	connForm.SetValues([]string{apiURL})
+	// The URL is a default to extend or replace, so typing lands after it.
+	connForm.SetCursor(0, len([]rune(apiURL)))
 
 	sp := spinner.New(
 		spinner.WithSpinner(spinner.Dot),
@@ -188,8 +190,33 @@ func (m *wizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		return m.onKey(msg)
+
+	case tea.PasteMsg:
+		if f := m.activeForm(); f != nil {
+			return m, f.Update(msg)
+		}
 	}
 	return m, nil
+}
+
+// activeForm is the form taking text on the current step, or nil when the step
+// shows a picker or no input.
+func (m *wizardModel) activeForm() *field.Form {
+	switch m.step {
+	case stepConnection:
+		return m.connForm
+	case stepAuthDetails:
+		return m.authForm
+	case stepStore:
+		if m.storeManual {
+			return m.storeForm
+		}
+	case stepModel:
+		if m.modelManual && !m.modelLoading {
+			return m.modelForm
+		}
+	}
+	return nil
 }
 
 func (m *wizardModel) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -319,6 +346,7 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 	m.step = s
 	switch s {
 	case stepConnection:
+		m.connForm.Resume() // a form submitted on the way forward ignores keys until reopened
 		return m.connForm.Init()
 
 	case stepAuthDetails:
@@ -407,7 +435,7 @@ func (m *wizardModel) pickerKey(p *picker.Picker, k tea.KeyPressMsg) (tea.Cmd, b
 		p.Move(-1)
 	case "down", "j":
 		p.Move(1)
-	case "enter", " ":
+	case "enter", "space":
 		return nil, true
 	}
 	return nil, false

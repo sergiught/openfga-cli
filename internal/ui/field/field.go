@@ -563,7 +563,6 @@ func (f *Form) Update(msg tea.Msg) tea.Cmd {
 }
 
 func (f *Form) moveFocus(d int) tea.Cmd {
-	f.fields[f.focus].blur()
 	next := f.focus
 	for i := 0; i < len(f.fields); i++ {
 		next = (next + d + len(f.fields)) % len(f.fields)
@@ -571,6 +570,10 @@ func (f *Form) moveFocus(d int) tea.Cmd {
 			break
 		}
 	}
+	if next == f.focus {
+		return nil // nowhere to go: leave the field, and any error it shows, alone
+	}
+	f.fields[f.focus].blur()
 	f.focus = next
 	return f.fields[f.focus].focus()
 }

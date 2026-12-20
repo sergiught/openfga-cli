@@ -229,3 +229,17 @@ func TestActionPickOnTheSameValuePostsNothing(t *testing.T) {
 		t.Fatalf("changes = %d, action = %q, want one change to delete", h.changes, d.Rules[0].Action)
 	}
 }
+
+// The space bar arrives as "space" (bubbletea v2), so a " " case never matched.
+func TestMappingPickerSpaceSelects(t *testing.T) {
+	pick := func(k string) (string, int, bool) {
+		d := freshRule()
+		h := newHarness(t, d, nil, func(s *Session) component { return newActionPick(s, Focus{}) })
+		h.press("down", k)
+		return d.Rules[0].Action, h.changes, h.closed
+	}
+	wantA, wantC, wantX := pick("enter")
+	if gotA, gotC, gotX := pick("space"); gotA != wantA || gotC != wantC || gotX != wantX || !wantX {
+		t.Fatalf("space = (%q, %d, %v), enter = (%q, %d, %v)", gotA, gotC, gotX, wantA, wantC, wantX)
+	}
+}

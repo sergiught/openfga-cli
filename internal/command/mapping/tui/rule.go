@@ -153,7 +153,7 @@ func (c *ruleSpoke) key(k tea.KeyPressMsg) {
 			r.New = false
 		}
 		c.s.post(doneMsg{})
-	case "enter", " ":
+	case "enter", "space":
 		if c.s.ReadOnly {
 			return
 		}
@@ -265,7 +265,7 @@ func (c *actionPick) Update(msg tea.Msg) (component, tea.Cmd) {
 		c.pick.Move(1)
 	case "esc":
 		c.s.post(doneMsg{})
-	case "enter", " ":
+	case "enter", "space":
 		// Choosing what is already set changes nothing, so it must not mark
 		// the document edited.
 		if r := c.s.rule(c.at.Rule); r != nil && r.Action != c.pick.Selected().Value {

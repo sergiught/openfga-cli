@@ -77,7 +77,7 @@ func (c *iterHub) key(k tea.KeyPressMsg) {
 		c.hub.Move(1)
 	case "esc":
 		c.s.post(doneMsg{})
-	case "enter", " ":
+	case "enter", "space":
 		switch c.hub.Selected().Value {
 		case "source":
 			c.openForm(0)

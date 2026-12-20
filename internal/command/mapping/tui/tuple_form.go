@@ -237,7 +237,7 @@ func (c *tupleForm) keyPick(k tea.KeyPressMsg) {
 		c.pick.Move(1)
 	case "esc":
 		c.pick = nil
-	case "enter", " ":
+	case "enter", "space":
 		if v := c.pick.Selected().Value; v != "" {
 			c.applyPick(c.pickField, v)
 		}

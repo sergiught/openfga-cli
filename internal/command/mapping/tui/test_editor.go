@@ -150,7 +150,7 @@ func (c *testEditor) key(k tea.KeyPressMsg) {
 		c.hub.Move(1)
 	case "esc":
 		c.s.post(doneMsg{})
-	case "enter", " ":
+	case "enter", "space":
 		switch row.kind {
 		case "name":
 			c.s.post(openMsg{c: newTestNameForm(c.s, c.at, c.idx)})

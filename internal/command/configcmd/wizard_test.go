@@ -353,3 +353,112 @@ func TestWizardEscFromManualStoreGoesBackToProbe(t *testing.T) {
 		})
 	}
 }
+
+// toAuthDetails walks to the API token step (welcome, server, auth method).
+func toAuthDetails(m *wizardModel) {
+	send(m, key("enter"))
+	send(m, key("enter"))
+	send(m, key("enter")) // first method: API token
+}
+
+func TestWizardBackToServerKeepsTheURLEditable(t *testing.T) {
+	m := newTestWizard(&fakeProber{})
+	send(m, key("enter"))
+	send(m, key("enter"))
+	send(m, key("esc"))
+	send(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if m.step != stepConnection {
+		t.Fatalf("step = %d, want stepConnection", m.step)
+	}
+	if got, want := m.connForm.Values()[0], config.DefaultAPIURL[:len(config.DefaultAPIURL)-1]; got != want {
+		t.Fatalf("url = %q, want %q", got, want)
+	}
+}
+
+func TestWizardBackToEveryFormStepIsEditable(t *testing.T) {
+	typed := func(f func() []string) string { v := f(); return v[len(v)-1] }
+	t.Run("auth details", func(t *testing.T) {
+		m := newTestWizard(&fakeProber{})
+		toAuthDetails(m)
+		send(m, key("t"))
+		send(m, key("enter")) // token -> probe
+		send(m, key("esc"))   // back to auth details
+		send(m, key("x"))
+		if m.step != stepAuthDetails || !strings.HasSuffix(typed(m.authForm.Values), "x") {
+			t.Fatalf("step = %d, values = %q", m.step, m.authForm.Values())
+		}
+	})
+	t.Run("store manual", func(t *testing.T) {
+		m := newTestWizard(&fakeProber{})
+		send(m, key("enter"))
+		send(m, key("enter"))
+		send(m, key("down"))
+		send(m, key("down"))
+		send(m, key("down"))
+		send(m, key("enter")) // None -> probe
+		send(m, storesMsg{})
+		send(m, key("enter")) // -> manual store step
+		send(m, key("a"))
+		send(m, key("enter")) // -> model step (offline: manual model)
+		send(m, key("esc"))   // back to store
+		send(m, key("x"))
+		if m.step != stepStore || !strings.HasSuffix(typed(m.storeForm.Values), "x") {
+			t.Fatalf("step = %d, values = %q", m.step, m.storeForm.Values())
+		}
+	})
+	t.Run("model manual", func(t *testing.T) {
+		m := newTestWizard(&fakeProber{})
+		send(m, key("enter"))
+		send(m, key("enter"))
+		send(m, key("down"))
+		send(m, key("down"))
+		send(m, key("down"))
+		send(m, key("enter"))
+		send(m, storesMsg{err: errors.New("down")})
+		send(m, key("enter"))
+		send(m, key("a"))
+		send(m, key("enter")) // -> manual model
+		send(m, key("b"))
+		send(m, key("enter")) // -> review
+		send(m, key("esc"))   // back to model
+		send(m, key("x"))
+		if m.step != stepModel || !strings.HasSuffix(typed(m.modelForm.Values), "x") {
+			t.Fatalf("step = %d, values = %q", m.step, m.modelForm.Values())
+		}
+	})
+}
+
+func TestWizardAcceptsPaste(t *testing.T) {
+	m := newTestWizard(&fakeProber{})
+	send(m, key("enter"))
+	m.connForm.SetValues([]string{""})
+	send(m, tea.PasteMsg{Content: "https://pasted.example"})
+	if got := m.connForm.Values()[0]; !strings.Contains(got, "https://pasted.example") {
+		t.Fatalf("url = %q", got)
+	}
+}
+
+func TestWizardTypingAfterTheDefaultURLAppends(t *testing.T) {
+	m := newTestWizard(&fakeProber{})
+	send(m, key("enter"))
+	for _, c := range "abc" {
+		send(m, key(string(c)))
+	}
+	if got, want := m.connForm.Values()[0], config.DefaultAPIURL+"abc"; got != want {
+		t.Fatalf("url = %q, want %q", got, want)
+	}
+}
+
+func TestWizardDownKeepsTheTokenError(t *testing.T) {
+	m := newTestWizard(&fakeProber{})
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
+	toAuthDetails(m)
+	send(m, key("enter")) // empty token -> inline error
+	if !strings.Contains(m.viewString(), "enter an API token") {
+		t.Fatalf("setup: no error shown:\n%s", m.viewString())
+	}
+	send(m, key("down"))
+	if !strings.Contains(m.viewString(), "enter an API token") {
+		t.Fatalf("down cleared the error:\n%s", m.viewString())
+	}
+}
