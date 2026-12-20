@@ -52,6 +52,10 @@ type Field struct {
 // maxTextRunes caps single-line fields; text areas are not capped.
 const maxTextRunes = 1024
 
+// maxSecretRunes caps masked fields higher: a JWT bearer token runs 1-2 KB
+// and a truncated credential would be saved and fail later with a 401.
+const maxSecretRunes = 16384
+
 // New returns a text field with the given label and placeholder.
 func New(label, placeholder string) *Field {
 	in := textinput.New()
@@ -150,6 +154,7 @@ func (f *Field) Secret() *Field {
 	if f.kind == kindText {
 		f.in.EchoMode = textinput.EchoPassword
 		f.in.EchoCharacter = '•'
+		f.in.CharLimit = maxSecretRunes
 	}
 	return f
 }

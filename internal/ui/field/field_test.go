@@ -856,3 +856,18 @@ func TestTextFieldCapsAt1024Runes(t *testing.T) {
 		t.Fatalf("area kept %d runes, want 5000", n)
 	}
 }
+
+func TestSecretFieldAcceptsALongTokenAndCapsAt16384(t *testing.T) {
+	f := NewForm(New("Token", "").Secret())
+	f.Init()
+	f.Update(tea.PasteMsg{Content: strings.Repeat("t", 4000)})
+	if n := len(f.Values()[0]); n != 4000 {
+		t.Fatalf("secret kept %d runes, want 4000", n)
+	}
+	g := NewForm(New("Token", "").Secret())
+	g.Init()
+	g.Update(tea.PasteMsg{Content: strings.Repeat("t", 20000)})
+	if n := len(g.Values()[0]); n != 16384 {
+		t.Fatalf("secret kept %d runes, want 16384", n)
+	}
+}
