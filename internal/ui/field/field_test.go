@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 func key(s string) tea.KeyPressMsg {
@@ -575,5 +576,16 @@ func TestAcceptRecasesEqualLengthMatch(t *testing.T) {
 	f.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	if got := f.Values()[0]; got != "Document" {
 		t.Fatalf("value = %q, want Document", got)
+	}
+}
+
+// Glyphs off: a select's caps are ASCII.
+func TestSelectCapsFoldWithGlyphsOff(t *testing.T) {
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	icons.Apply(icons.ModeOff)
+	f := NewSelect("Auth", []string{"none", "token"}, 0)
+	got := ansi.Strip(f.inputView(true))
+	if !strings.Contains(got, "none >") || strings.Contains(got, "›") {
+		t.Errorf("select caps: %q", got)
 	}
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/optimize/bench"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 const noGraphDSL = "model\n  schema 1.1\n\ntype user\n\ntype kt\n  relations\n" +
@@ -1194,5 +1195,33 @@ func TestOptimizer_CardTextIsWrappedOnce(t *testing.T) {
 	}
 	if checked == 0 {
 		t.Fatalf("no wrapped card text found:\n%s", out)
+	}
+}
+
+// Glyphs off folds the write dialog's benchmark totals (chrome, with the
+// arrow between before and after) but not the store name beside them, which
+// is data.
+func TestOptimizer_WriteDialogFoldsTotalsNotData(t *testing.T) {
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	icons.Apply(icons.ModeOff)
+	m, msgs := writeDialog(t, referenceDSL(t), false)
+	mm := m.(Model)
+	mm.storeName = "a→b"
+	m = mm
+	var cr bench.CheckResult
+	cr.After = &bench.Metrics{}
+	msgs[0].result = &bench.Result{Checks: []bench.CheckResult{cr}}
+	m, _ = m.Update(msgs[0])
+	out := view(m)
+	if !strings.Contains(out, "Deny reads") || !strings.Contains(out, " right ") {
+		t.Errorf("totals not folded to ASCII:\n%s", out)
+	}
+	if !strings.Contains(out, "new model version on a→b") {
+		t.Errorf("store name was rewritten:\n%s", out)
+	}
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "Deny reads") && strings.Contains(l, "→") {
+			t.Errorf("totals keep the arrow glyph: %q", l)
+		}
 	}
 }

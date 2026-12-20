@@ -13,6 +13,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 // TUI-14: a bare quit key (q/esc) from a list-backed section must not hard-quit
@@ -783,5 +784,20 @@ func TestListUnfocusedSelectionStaysVisibleInMono(t *testing.T) {
 	l.SetFocused(false)
 	if hasBold(selectedLine(t, l.View())) {
 		t.Fatal("unfocused mono selection must not be bold")
+	}
+}
+
+// Glyphs off: the fading selection trail's mark is ASCII.
+func TestTrailMarkFoldsWithGlyphsOff(t *testing.T) {
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	icons.Apply(icons.ModeOff)
+	l := New()
+	l.SetItems([]Item{{TitleText: "alpha"}, {TitleText: "beta"}, {TitleText: "gamma"}})
+	l.SetSize(40, 10)
+	l.SetMotion(0.5, 0)
+	l.Model.Select(1)
+	got := ansi.Strip(l.View())
+	if strings.Contains(got, "▏") || !strings.Contains(got, "| alpha") {
+		t.Errorf("trail mark not folded to |:\n%s", got)
 	}
 }
