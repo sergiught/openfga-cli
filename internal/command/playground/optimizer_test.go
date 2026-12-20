@@ -608,8 +608,13 @@ func TestOptimizer_DialogGatesOnBenchmark(t *testing.T) {
 	if !strings.Contains(out, "Answers          all ") || !strings.Contains(out, " unchanged") {
 		t.Errorf("totals missing:\n%s", out)
 	}
-	if !strings.Contains(out, "+++ model (optimized)") || !strings.Contains(out, "│  - ") || !strings.Contains(out, "│  + ") {
+	if !strings.Contains(out, "│  - ") || !strings.Contains(out, "│  + ") {
 		t.Errorf("diff missing:\n%s", out)
+	}
+	// The unified diff sits below the rewrite list; the dialog's window keeps
+	// clear of the top bar and status row, so it is one page down.
+	if paged, _ := m.Update(key("pgdown")); !strings.Contains(view(paged), "+++ model (optimized)") {
+		t.Errorf("unified diff missing after paging:\n%s", view(paged))
 	}
 	if !strings.Contains(out, "y write · esc cancel") {
 		t.Errorf("footer missing:\n%s", out)

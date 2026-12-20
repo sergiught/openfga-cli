@@ -633,8 +633,8 @@ func TestDialogRiseNeverAboveTop(t *testing.T) {
 	if titleRow(v, "RiseTitle") < 0 {
 		t.Error("dialog title clipped off the top")
 	}
-	if !strings.Contains(ansi.Strip(strings.Split(v, "\n")[0]), "╭") {
-		t.Error("dialog top border clipped off the top")
+	if row := ansi.Strip(strings.Split(v, "\n")[s.topRows()]); !strings.Contains(row, "╭") {
+		t.Errorf("dialog top border not on the first body row: %q", row)
 	}
 }
 
@@ -2226,9 +2226,9 @@ func TestFooterKeycapClicksSurviveOverflowWithGlyphsOff(t *testing.T) {
 // Under a modal the footer's mode pill keeps its filled badge, dimmed: still a
 // background fill, but not the full-strength accent it has with no dialog.
 func TestDialogKeepsDimmedModePill(t *testing.T) {
-	if style.Active.Name == "mono" {
-		t.Skip("mono keeps the plain scrim")
-	}
+	prev := style.Active.Name
+	t.Cleanup(func() { style.SetTheme(prev) })
+	style.SetTheme("aurora")
 	s := New()
 	s.SetSize(100, 30)
 	s.SetSidebar([]NavItem{{Label: "Model", Active: true}})
@@ -2337,5 +2337,112 @@ func TestStatusHintSpanCoversFoldedWidth(t *testing.T) {
 	x := lipgloss.Width(foot[:i]) + len("enter open") - 1
 	if got := s.KeyHit(x, s.statusRow); got != "↵ open" {
 		t.Errorf("KeyHit on the last cell = %q, want %q", got, "↵ open")
+	}
+}
+
+// Under a dialog the whole body area is blank: the sidebar and the pane never
+// peek out around the box.
+func TestDialogBlanksWholeBody(t *testing.T) {
+	s := New()
+	s.SetSize(100, 30)
+	s.SetTop("top", "", "")
+	s.SetSidebar([]NavItem{{Label: "Sidebarlabel", Active: true}, {Label: "Other"}})
+	s.SetMain("Title", strings.TrimRight(strings.Repeat(strings.Repeat("X", 60)+"\n", 30), "\n"))
+	s.SetStatus(Status{Mode: "M", Keys: []string{"q quit"}})
+	s.SetDialog("Pick", "small")
+	rows := strings.Split(ansi.Strip(s.View()), "\n")
+	if len(rows) != 30 {
+		t.Fatalf("view has %d rows, want 30", len(rows))
+	}
+	dlg := s.renderDialog()
+	dw, dh := lipgloss.Width(dlg), lipgloss.Height(dlg)
+	dx, dy := s.dialogOrigin(dw, dh)
+	for y := s.topRows(); y < s.height-statusHeight; y++ {
+		row := rows[y]
+		if y >= dy && y < dy+dh {
+			row = strings.TrimSpace(ansi.Cut(row, 0, dx) + ansi.Cut(row, dx+dw, 100))
+		}
+		if strings.TrimSpace(row) != "" {
+			t.Errorf("body row %d is not blank outside the box: %q", y, row)
+		}
+	}
+	if !strings.Contains(rows[0], "top") || !strings.Contains(rows[29], "q quit") {
+		t.Errorf("top bar and status row must stay:\n%q\n%q", rows[0], rows[29])
+	}
+}
+
+// On a short terminal a tall dialog stays between the top bar and the status
+// row and leaves no clipped remainder under it.
+func TestDialogNeverCoversTopBarAtShortHeight(t *testing.T) {
+	s := New()
+	s.SetSize(70, 20)
+	s.SetTop("topbartext", "", "")
+	s.SetSidebar([]NavItem{{Label: "Nav", Active: true}})
+	s.SetMain("Title", "body")
+	s.SetStatus(Status{Mode: "M", Keys: []string{"q quit"}})
+	tall := strings.TrimRight(strings.Repeat("line\n", 60), "\n")
+	s.SetDialog("Tall", tall)
+	rows := strings.Split(ansi.Strip(s.View()), "\n")
+	if len(rows) != 20 {
+		t.Fatalf("view has %d rows, want 20", len(rows))
+	}
+	if !strings.Contains(rows[0], "topbartext") {
+		t.Errorf("row 0 lost the top bar: %q", rows[0])
+	}
+	top, bottom := -1, -1
+	for y, r := range rows {
+		if strings.Contains(r, "╭") && top < 0 {
+			top = y
+		}
+		if strings.Contains(r, "╰") {
+			bottom = y
+		}
+	}
+	if top < s.topRows() {
+		t.Errorf("dialog top border on row %d, want >= %d", top, s.topRows())
+	}
+	if bottom < 0 || bottom >= len(rows)-statusHeight {
+		t.Errorf("dialog bottom border on row %d, want above the status row %d", bottom, len(rows)-statusHeight)
+	}
+	for y := bottom + 1; y < len(rows)-statusHeight; y++ {
+		if strings.Contains(rows[y], "...") || strings.Contains(rows[y], "…") {
+			t.Errorf("row %d below the box is a clipped remainder: %q", y, rows[y])
+		}
+	}
+}
+
+// Mono has no colour, so the active nav label carries bold and underline
+// whichever region has focus; inactive labels carry neither.
+func TestMonoActiveSidebarItemIsBoldUnderlined(t *testing.T) {
+	prev := style.Active.Name
+	t.Cleanup(func() { style.SetTheme(prev) })
+	style.SetTheme("mono")
+	s := New()
+	s.SetSize(100, 30)
+	s.SetSidebar([]NavItem{{Label: "Activelabel", Active: true}, {Label: "Idlelabel"}})
+	s.SetMain("T", "body")
+	s.SetStatus(Status{Keys: []string{"q"}})
+	s.SetFocus(FocusPanel)
+	// The label is styled rune by rune, so look at the sidebar cells of its row.
+	cells := func(label string) string {
+		for _, ln := range strings.Split(s.View(), "\n") {
+			if strings.Contains(ansi.Strip(ln), label) {
+				return ansi.Cut(ln, 0, 24)
+			}
+		}
+		t.Fatalf("label %q not drawn", label)
+		return ""
+	}
+	has := func(row, code string) bool {
+		return strings.Contains(row, "\x1b["+code+"m") || strings.Contains(row, ";"+code+"m") ||
+			strings.Contains(row, "["+code+";") || strings.Contains(row, ";"+code+";")
+	}
+	act := cells("Activelabel")
+	if !has(act, "1") || !has(act, "4") {
+		t.Errorf("active label lacks bold/underline: %q", act)
+	}
+	idle := cells("Idlelabel")
+	if has(idle, "1") || has(idle, "4") {
+		t.Errorf("inactive label carries bold/underline: %q", idle)
 	}
 }

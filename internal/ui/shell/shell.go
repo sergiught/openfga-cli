@@ -219,7 +219,7 @@ func (s *Shell) InDialog(x, y int) bool {
 	}
 	dlg := s.renderDialog()
 	dw, dh := lipgloss.Width(dlg), lipgloss.Height(dlg)
-	dx, dy := s.OverlayOrigin(dw, dh)
+	dx, dy := s.dialogOrigin(dw, dh)
 	return x >= dx && x < dx+dw && y >= dy && y < dy+dh
 }
 
@@ -228,6 +228,15 @@ func (s *Shell) InDialog(x, y int) bool {
 // window sits at the edge, never at a negative offset.
 func (s *Shell) OverlayOrigin(w, h int) (int, int) {
 	return max((s.width-w)/2, 0), max((s.height-h)/2, 0)
+}
+
+// dialogOrigin is the top-left screen cell of the dialog box: centred, but
+// never above the first body row (the top bar stays visible) and never so low
+// that it runs into the status row.
+func (s *Shell) dialogOrigin(w, h int) (int, int) {
+	x, y := s.OverlayOrigin(w, h)
+	y = min(y, s.height-statusHeight-h)
+	return x, max(y, s.topRows())
 }
 
 // SetTop sets the pre-styled text beside the badge (left) and at the far right
@@ -385,11 +394,11 @@ func (s *Shell) DialogFooterRows(footer string) int {
 	return strings.Count(s.wrapDialogBody(icons.ASCII(footer)), "\n") + 2
 }
 
-// dialogBodyRows is the body rows a dialog can show: the terminal height less
-// a margin row above and below, the border (2), the title with its blank (2,
-// none for an untitled dialog) and any pinned footer.
+// dialogBodyRows is the body rows a dialog can show: the body area (between
+// the top bar and the status row) less the border (2), the title with its
+// blank (2, none for an untitled dialog) and any pinned footer.
 func (s *Shell) dialogBodyRows() int {
-	rows := s.height - 2 - 2 - s.footerRows()
+	rows := s.bodyHeight() - 2 - s.footerRows()
 	if s.dialogTitle != "" {
 		rows -= 2
 	}
@@ -470,17 +479,18 @@ func (s *Shell) View() string {
 	if s.dialogTitle != "" || s.dialogBody != "" {
 		dlg := s.renderDialog()
 		dw, dh := lipgloss.Width(dlg), lipgloss.Height(dlg)
-		dx, dy := s.OverlayOrigin(dw, dh)
+		dx, dy := s.dialogOrigin(dw, dh)
 		if s.dialogP < 0.5 {
-			if dy > 0 {
-				dy-- // rises into place, never above the top
+			if dy > s.topRows() {
+				dy-- // rises into place, never above the body area
 			}
 		}
-		// Dim the base frame into a scrim behind the dialog. The rows the box
-		// spans are blanked: a sliver of the sidebar or pane peeking out
-		// either side of it reads as a rendering fault, not as depth.
+		// Dim the base frame into a scrim behind the dialog. The whole body
+		// area is blanked: a sliver of the sidebar or pane peeking out around
+		// the box reads as a rendering fault, not as depth. The top bar and
+		// the status row stay, dimmed.
 		lines := strings.Split(ansi.Strip(base), "\n")
-		for y := max(dy, 0); y < min(dy+dh, len(lines)); y++ {
+		for y := s.topRows(); y < min(s.topRows()+s.bodyHeight(), len(lines)); y++ {
 			lines[y] = strings.Repeat(" ", s.width)
 		}
 		dimStyle := lipgloss.NewStyle().Foreground(style.Blend(style.Fg, style.Faintc, s.dialogP))
@@ -642,7 +652,7 @@ func (s *Shell) dialogSize(wide bool) (int, int) {
 	if w < 1 {
 		w = 1
 	}
-	h := s.height - 8 // border(2), title+blank(2), hint(1), margins(3)
+	h := s.bodyHeight() - 6 // border(2), title+blank(2), footer spacer(2)
 	if h < 1 {
 		h = 1
 	}
@@ -812,6 +822,9 @@ func (s *Shell) renderNav(n NavItem, active bool, width, badgeW int) string {
 	st := lipgloss.NewStyle().Foreground(fg)
 	if active && s.focus == FocusSidebar {
 		st = st.Bold(true)
+	}
+	if active && style.Active.Name == "mono" {
+		st = st.Bold(true).Underline(true) // no colour to show the active item
 	}
 	out := bar + keyCell + st.Render(text)
 	badge := ansi.Truncate(n.Badge, badgeW-1, "")

@@ -197,7 +197,7 @@ func TestGraphMoreCueWhenWiderThanPane(t *testing.T) {
 		t.Errorf("glyphs off folds the cue to ASCII:\n%s", v)
 	}
 	m.graphVP.SetXOffset(1 << 20)
-	if v := ansi.Strip(m.viewString()); strings.Contains(v, "scroll") && strings.Contains(v, "-> scroll") {
+	if v := ansi.Strip(m.viewString()); strings.Contains(v, "-> scroll") {
 		t.Errorf("no cue once scrolled to the end:\n%s", v)
 	}
 }
