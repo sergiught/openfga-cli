@@ -400,8 +400,8 @@ func TestSIGTERMCancelsGracefully(t *testing.T) {
 	} else if waitErr != nil {
 		t.Fatalf("wait ofga: %v", waitErr)
 	}
-	if code != 130 {
-		t.Errorf("exit code = %d, want 130; stderr=%q", code, stderr.String())
+	if code != 143 { // 128 + SIGTERM
+		t.Errorf("exit code = %d, want 143; stderr=%q", code, stderr.String())
 	}
 	if !strings.Contains(stderr.String(), "canceled") {
 		t.Errorf("stderr should report cancellation: %q", stderr.String())

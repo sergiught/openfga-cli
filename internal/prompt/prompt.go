@@ -5,8 +5,10 @@ package prompt
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -75,39 +77,112 @@ func readLine(cmd *cobra.Command) string {
 	return strings.ToLower(strings.TrimSpace(line))
 }
 
+// readCtx runs read in a goroutine and returns its result, or ErrAborted as
+// soon as ctx is cancelled (ctrl+c, SIGINT, SIGTERM, SIGHUP). The read
+// goroutine is left behind on cancel, which is fine: the process is exiting.
+func readCtx(ctx context.Context, read func() (string, error)) (string, error) {
+	type result struct {
+		s   string
+		err error
+	}
+	res := make(chan result, 1)
+	go func() {
+		s, err := read()
+		res <- result{s, err}
+	}()
+	select {
+	case r := <-res:
+		return r.s, r.err
+	case <-ctx.Done():
+		return "", ErrAborted
+	}
+}
+
+// ctxOf returns cmd's context, never nil.
+func ctxOf(cmd *cobra.Command) context.Context {
+	if ctx := cmd.Context(); ctx != nil {
+		return ctx
+	}
+	return context.Background()
+}
+
 // Ask prompts on a TTY for a line of text, showing def as the default. It
 // returns def when the user presses enter on an empty line, or immediately (no
 // prompt) when stdin is not a terminal — so non-interactive runs use defaults.
-func Ask(cmd *cobra.Command, question, def string) string {
+// It returns ErrAborted when cmd's context is cancelled or input ends (ctrl+d)
+// before a line is read, so the caller stops instead of taking the default.
+func Ask(cmd *cobra.Command, question, def string) (string, error) {
 	if !interactive(cmd) {
-		return def
+		return def, nil
 	}
 	if def != "" {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s [%s]: ", question, def)
 	} else {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s: ", question)
 	}
-	line, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-	if v := strings.TrimSpace(line); v != "" {
-		return v
+	in := bufio.NewReader(cmd.InOrStdin())
+	line, err := readCtx(ctxOf(cmd), func() (string, error) { return in.ReadString('\n') })
+	if err != nil && line == "" {
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr())
+		return "", ErrAborted
 	}
-	return def
+	if v := strings.TrimSpace(line); v != "" {
+		return v, nil
+	}
+	return def, nil
 }
 
 // AskSecret prompts on a TTY for a secret without echoing it (via
-// term.ReadPassword), so tokens never appear on screen or in scrollback. It
+// raw-mode read), so tokens never appear on screen or in scrollback. It
 // returns "" when stdin is not a terminal or under --no-input — non-interactive
-// runs should supply secrets via flags or stdin, not this prompt.
-func AskSecret(cmd *cobra.Command, question string) string {
+// runs should supply secrets via flags or stdin, not this prompt. It returns
+// ErrAborted when cmd's context is cancelled or the read fails (ctrl+c, ctrl+d).
+func AskSecret(cmd *cobra.Command, question string) (string, error) {
 	if !interactive(cmd) {
-		return ""
+		return "", nil
 	}
 	f := cmd.InOrStdin().(*os.File)
 	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s: ", question)
-	b, err := term.ReadPassword(f.Fd())
+	// term.ReadPassword spins forever on ctrl+d and cannot be interrupted, so
+	// read in raw mode (no echo) ourselves and restore the terminal state here,
+	// even when the read goroutine is abandoned on cancel.
+	state, err := term.MakeRaw(f.Fd())
+	if err != nil {
+		return "", ErrAborted
+	}
+	s, err := readCtx(ctxOf(cmd), func() (string, error) { return readSecret(f) })
+	_ = term.Restore(f.Fd(), state)
 	_, _ = fmt.Fprintln(cmd.ErrOrStderr())
 	if err != nil {
-		return ""
+		return "", ErrAborted
 	}
-	return strings.TrimSpace(string(b))
+	return strings.TrimSpace(s), nil
+}
+
+// readSecret reads a line from r (a raw-mode terminal) without echo. Ctrl+c
+// and ctrl+d on an empty line, or any read failure, end it with an error.
+func readSecret(r io.Reader) (string, error) {
+	var buf [1]byte
+	var out []byte
+	for {
+		n, err := r.Read(buf[:])
+		if n == 0 {
+			if err == nil {
+				err = io.EOF
+			}
+			return "", err
+		}
+		switch c := buf[0]; {
+		case c == '\r' || c == '\n':
+			return string(out), nil
+		case c == 3 || (c == 4 && len(out) == 0):
+			return "", ErrAborted
+		case c == 0x7f || c == '\b':
+			if len(out) > 0 {
+				out = out[:len(out)-1]
+			}
+		case c >= 0x20:
+			out = append(out, c)
+		}
+	}
 }

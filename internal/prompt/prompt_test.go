@@ -64,8 +64,8 @@ func TestNoInputDisablesPrompts(t *testing.T) {
 	if interactive(cmd) {
 		t.Fatal("--no-input must disable prompting")
 	}
-	if got := Ask(cmd, "value", "default"); got != "default" {
-		t.Fatalf("Ask() = %q, want default under --no-input", got)
+	if got, err := Ask(cmd, "value", "default"); got != "default" || err != nil {
+		t.Fatalf("Ask() = %q, %v, want default under --no-input", got, err)
 	}
 }
 

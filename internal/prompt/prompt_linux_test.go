@@ -1,10 +1,14 @@
 package prompt
 
 import (
+	"context"
+	"errors"
 	"os"
 	"strconv"
 	"testing"
+	"time"
 
+	"github.com/spf13/cobra"
 	"golang.org/x/sys/unix"
 )
 
@@ -45,10 +49,79 @@ func TestNoInputDisablesSecretPromptOnTerminal(t *testing.T) {
 	if err := cmd.Flags().Set("no-input", "true"); err != nil {
 		t.Fatal(err)
 	}
-	if got := AskSecret(cmd, "API token"); got != "" {
-		t.Fatalf("AskSecret() = %q, want no prompt under --no-input", got)
+	if got, err := AskSecret(cmd, "API token"); got != "" || err != nil {
+		t.Fatalf("AskSecret() = %q, %v, want no prompt under --no-input", got, err)
 	}
 	if errBuf.Len() != 0 {
 		t.Fatalf("prompted under --no-input: %q", errBuf.String())
+	}
+}
+
+func ttyCmd(t *testing.T, ctx context.Context) (*cobra.Command, *os.File) {
+	t.Helper()
+	master, tty := openPTY(t)
+	cmd, _ := newCmd("")
+	cmd.SetIn(tty)
+	cmd.SetContext(ctx)
+	return cmd, master
+}
+
+func TestAskReturnsAbortedOnEOF(t *testing.T) {
+	cmd, master := ttyCmd(t, context.Background())
+	if _, err := master.WriteString("\x04"); err != nil { // ctrl+d on an empty line
+		t.Fatal(err)
+	}
+	got, err := Ask(cmd, "Store ID", "default")
+	if !errors.Is(err, ErrAborted) || got != "" {
+		t.Fatalf("Ask() = %q, %v; want \"\", ErrAborted (not the default)", got, err)
+	}
+}
+
+func TestAskReturnsAbortedOnCancelledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cmd, _ := ttyCmd(t, ctx) // nothing is ever typed: the read stays open
+	time.AfterFunc(50*time.Millisecond, cancel)
+	start := time.Now()
+	_, err := Ask(cmd, "Store ID", "default")
+	if !errors.Is(err, ErrAborted) {
+		t.Fatalf("err = %v, want ErrAborted", err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("Ask took %v after cancel, want under 1s", d)
+	}
+}
+
+func TestAskSecretReturnsAbortedOnCancelledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cmd, _ := ttyCmd(t, ctx)
+	time.AfterFunc(50*time.Millisecond, cancel)
+	start := time.Now()
+	_, err := AskSecret(cmd, "API token")
+	if !errors.Is(err, ErrAborted) {
+		t.Fatalf("err = %v, want ErrAborted", err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("AskSecret took %v after cancel, want under 1s", d)
+	}
+}
+
+func TestAskSecretReadsLineAndAbortsOnCtrlD(t *testing.T) {
+	cmd, master := ttyCmd(t, context.Background())
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		_, _ = master.WriteString("s3cret\r")
+	}()
+	got, err := AskSecret(cmd, "API token")
+	if err != nil || got != "s3cret" {
+		t.Fatalf("AskSecret() = %q, %v; want s3cret", got, err)
+	}
+
+	cmd, master = ttyCmd(t, context.Background())
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		_, _ = master.WriteString("\x04")
+	}()
+	if _, err := AskSecret(cmd, "API token"); !errors.Is(err, ErrAborted) {
+		t.Fatalf("ctrl+d: err = %v, want ErrAborted", err)
 	}
 }

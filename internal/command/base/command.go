@@ -3,6 +3,7 @@
 package base
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -689,8 +690,11 @@ func (c *Command) runPlayground(cmd *cobra.Command, _ []string) error {
 	// "the TUI never ran" for success.
 	if c.cli.NoInput || !term.IsTerminal(os.Stdin.Fd()) || !term.IsTerminal(os.Stdout.Fd()) {
 		if cmd.Name() == "playground" {
-			return clierr.WithCode(clierr.CodeUsage,
-				fmt.Errorf("playground requires an interactive terminal and cannot be used with --no-input"))
+			msg := "playground requires an interactive terminal"
+			if c.cli.NoInput {
+				msg += " and cannot be used with --no-input"
+			}
+			return clierr.WithCode(clierr.CodeUsage, errors.New(msg))
 		}
 		return c.conciseHelp(cmd)
 	}

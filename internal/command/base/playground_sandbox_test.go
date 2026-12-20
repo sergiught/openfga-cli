@@ -4,15 +4,20 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
+	"charm.land/log/v2"
 	"github.com/spf13/cobra"
 
 	"github.com/sergiught/openfga-cli/internal/cli"
+	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/command/playground"
+	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 )
 
@@ -211,5 +216,52 @@ func TestPlaygroundQuit_CancelledContextSkipsPrompt(t *testing.T) {
 	}
 	if f.saved != 0 || f.closed != 1 {
 		t.Fatalf("saved=%d closed=%d, want 0/1", f.saved, f.closed)
+	}
+}
+
+func TestPlaygroundExitCodeBySignal(t *testing.T) {
+	for _, tc := range []struct {
+		sig  syscall.Signal
+		code int
+	}{{syscall.SIGINT, 130}, {syscall.SIGTERM, 143}, {syscall.SIGHUP, 129}} {
+		ctx, cancel := context.WithCancelCause(context.Background())
+		cancel(clierr.SignalCause{Sig: tc.sig})
+		// Whatever the TUI returned (library text, or nil) collapses to one error.
+		for _, in := range []error{nil, errors.New("program was killed: context canceled")} {
+			err := playgroundCanceled(ctx, in)
+			if got := clierr.Code(err); got != tc.code {
+				t.Errorf("%v: code = %d, want %d", tc.sig, got, tc.code)
+			}
+			if err.Error() != "canceled" || strings.Contains(err.Error(), "program was killed") {
+				t.Errorf("%v: message = %q, want %q", tc.sig, err.Error(), "canceled")
+			}
+		}
+	}
+	if err := playgroundCanceled(context.Background(), nil); err != nil {
+		t.Errorf("uncancelled ctx: err = %v, want nil", err)
+	}
+}
+
+func TestPlaygroundNonTTYMessageOmitsUnusedFlag(t *testing.T) {
+	t.Setenv("CLAUDECODE", "")
+	t.Setenv("OPENFGA_AGENT_MODE", "0")
+	run := func(args ...string) string {
+		t.Helper()
+		root := New(cli.New(log.New(io.Discard), config.New(), "test")).Command()
+		root.SetArgs(append([]string{"playground"}, args...))
+		root.SetIn(strings.NewReader(""))
+		root.SetOut(io.Discard)
+		root.SetErr(io.Discard)
+		err := root.Execute()
+		if err == nil {
+			t.Fatal("playground ran without a terminal")
+		}
+		return err.Error()
+	}
+	if msg := run(); strings.Contains(msg, "--no-input") {
+		t.Errorf("message names an unused flag: %q", msg)
+	}
+	if msg := run("--no-input"); !strings.Contains(msg, "--no-input") {
+		t.Errorf("message omits the passed flag: %q", msg)
 	}
 }
