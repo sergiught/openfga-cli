@@ -1,12 +1,12 @@
 package playground
 
 import (
-	"os"
 	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
@@ -204,19 +204,8 @@ func currentMark() string {
 	return " " + style.IconCheck + " current"
 }
 
-// colourOff reports whether colour is disabled for this session: the flag, or
-// NO_COLOR / TERM=dumb unless FORCE_COLOR forces it back on. The same rule the
-// command layer uses to swap in the mono theme.
+// colourOff reports whether colour is disabled for this session: the flags, or
+// the environment (NO_COLOR, TERM=dumb, FORCE_COLOR) as the command layer reads it.
 func (m Model) colourOff() bool {
-	if m.cli.NoColor || m.cli.Plain {
-		return true
-	}
-	if v := os.Getenv("FORCE_COLOR"); v != "" {
-		switch strings.ToLower(v) {
-		case "0", "false", "no", "off":
-			return true
-		}
-		return false
-	}
-	return os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb"
+	return m.cli.NoColor || m.cli.Plain || cli.ColorDisabledByEnv()
 }

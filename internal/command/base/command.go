@@ -141,8 +141,7 @@ source <(ofga completion bash)`,
 	// rather than at Render time as lipgloss v1 did. This covers all cobra
 	// output — help, usage, and the banner baked into Long above.
 	noColorAtConstruction := cli.NoColor || cli.Plain || cli.ThemeName == "mono" || cli.Config.Theme == "mono" ||
-		((os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb") && !ForceColor()) ||
-		ForceMono()
+		colorDisabledByEnv()
 	if noColorAtConstruction {
 		c.outW = &colorprofile.Writer{Forward: os.Stdout, Profile: colorprofile.NoTTY}
 		c.errW = &colorprofile.Writer{Forward: os.Stderr, Profile: colorprofile.NoTTY}
@@ -380,10 +379,7 @@ func (c *Command) applyEnvironment() error {
 		return nil
 	}
 
-	noColor := os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" || ForceMono()
-	force := ForceColor()
-
-	if a.NoColor || (noColor && !force) {
+	if a.NoColor || colorDisabledByEnv() {
 		style.Apply(theme.Mono())
 		// colorprofile's own NO_COLOR handling only strips color params,
 		// leaving attribute codes (bold, etc.) intact on a TTY. Force the
@@ -393,7 +389,7 @@ func (c *Command) applyEnvironment() error {
 		c.errW.Profile = colorprofile.NoTTY
 		return nil
 	}
-	if force {
+	if ForceColor() {
 		// Force full-color output even when writing to a pipe (colorprofile
 		// would otherwise downgrade a non-TTY to NoTTY).
 		c.outW.Profile = colorprofile.TrueColor
@@ -546,25 +542,13 @@ func (c *Command) applySecretFiles() error {
 // widely-adopted convention (npm/chalk/supports-color), FORCE_COLOR=0/false/no/off
 // disables color and any other non-empty value forces it on; unset is no opinion.
 // ForceColor reports whether color is explicitly forced on.
-func ForceColor() bool { f := colorForce(); return f != nil && *f }
+func ForceColor() bool { return cli.ForceColor() }
 
 // ForceMono reports whether color is explicitly forced off.
-func ForceMono() bool { f := colorForce(); return f != nil && !*f }
+func ForceMono() bool { return cli.ForceMono() }
 
-// colorForce returns the FORCE_COLOR intent: nil when unset/empty, else a pointer
-// to true (force on) or false (force off).
-func colorForce() *bool {
-	v, ok := os.LookupEnv("FORCE_COLOR")
-	if !ok || v == "" {
-		return nil
-	}
-	on := true
-	switch strings.ToLower(v) {
-	case "0", "false", "no", "off":
-		on = false
-	}
-	return &on
-}
+// colorDisabledByEnv exists because New's cli parameter shadows the package.
+func colorDisabledByEnv() bool { return cli.ColorDisabledByEnv() }
 
 // Command returns the root cobra command.
 func (c *Command) Command() *cobra.Command { return c.cmd }
