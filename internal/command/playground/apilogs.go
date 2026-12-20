@@ -345,32 +345,50 @@ func midTruncate(s string, w int) string {
 }
 
 // shortIDRE matches an ID already shortened by midElide.
-var shortIDRE = regexp.MustCompile(`^[0-9A-Z]{6}…[0-9A-Z]{4}$`)
+var shortIDRE = regexp.MustCompile(`[0-9A-Z]{6}…[0-9A-Z]{4}`)
 
-// apiLogElidePath fits a request path into w columns. IDs are shortened the
-// same way on every row; when the path is still too wide, one further "…"
-// replaces the middle, so the last segment (the endpoint, or the ID it ends
-// on, with the segment naming it) is never cut. A last segment too wide on its own falls back to midTruncate.
+// apiLogElidePath fits a request path into w display cells. An ID is always
+// the fixed short form or dropped whole, never partly cut. When the path is
+// still too wide, a query string is cut from its right end (down to "?…"), then
+// the head is replaced by one leading "…" keeping the longest suffix that fits,
+// moved right past any short ID the cut would land inside. Only a last segment
+// wider than w-1 on its own is cut, from its left.
 func apiLogElidePath(path string, w int) string {
+	if w <= 0 {
+		return ""
+	}
 	path = elideULIDs(path)
 	if lipgloss.Width(path) <= w {
 		return path
 	}
-	i := strings.LastIndex(path, "/")
-	if i <= 0 {
-		return midTruncate(path, w)
+	if q := strings.IndexByte(path, '?'); q >= 0 {
+		base := path[:q]
+		if keep := w - lipgloss.Width(base) - 2; keep >= 0 {
+			return base + "?" + ansi.Truncate(path[q+1:], keep, "") + "…"
+		}
+		path = base + "?…"
+		if lipgloss.Width(path) <= w {
+			return path
+		}
 	}
-	// An ID alone does not name the endpoint, so the segment before it stays too.
-	if j := strings.LastIndex(path[:i], "/"); j > 0 && shortIDRE.MatchString(path[i+1:]) &&
-		w-1-lipgloss.Width(path[j:]) >= 1 {
-		i = j
+	if w == 1 {
+		return "…"
 	}
-	last := path[i:]
-	room := w - 1 - lipgloss.Width(last)
-	if room < 1 {
-		return midTruncate(path, w)
+	// Longest suffix that fits in w-1 cells.
+	full := []rune(path)
+	start := 0
+	for lipgloss.Width(string(full[start:])) > w-1 && start < len(full) {
+		start++
 	}
-	return mergeEllipses(ansi.Truncate(path[:i], room, "") + "…" + last)
+	// Do not start inside a short ID.
+	for _, loc := range shortIDRE.FindAllStringIndex(string(full), -1) {
+		rs := len([]rune(string(full)[:loc[0]]))
+		re := len([]rune(string(full)[:loc[1]]))
+		if start > rs && start < re {
+			start = re
+		}
+	}
+	return "…" + string(full[start:])
 }
 
 // mergeEllipses collapses a run of "…" into one, so a cut that lands next to an

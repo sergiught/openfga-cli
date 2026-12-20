@@ -123,8 +123,8 @@ func longPathEntry(path string) apilog.Entry {
 func TestAPILogRowKeepsTheTailOfALongPath(t *testing.T) {
 	path := "/stores/01MA55ABCDEFGHJKMNPQRSGB9Q/authorization-models/01MA55ABCDEFGHJKMNPQRSGB9Q/assertions/01MA55ABCDEFGHJKMNPQRSGB9Q"
 	row := ansi.Strip(apiLogRow(longPathEntry(path), 64, 0))
-	if !strings.Contains(row, "assertions") || !strings.Contains(row, "/stores/") || !strings.Contains(row, "…") {
-		t.Errorf("row must keep head and tail: %q", row)
+	if !strings.Contains(row, "assertions") || !strings.Contains(row, "01MA55…GB9Q") || !strings.Contains(row, "…") {
+		t.Errorf("row must keep the endpoint kind and a whole short ID: %q", row)
 	}
 }
 

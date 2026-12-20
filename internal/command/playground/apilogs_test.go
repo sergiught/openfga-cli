@@ -3,6 +3,7 @@ package playground
 import (
 	"image/color"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -622,39 +623,110 @@ func TestAPILogCursorBarFollowsTheme(t *testing.T) {
 	}
 }
 
+const (
+	elideStore = "01MA55ABCDEFGHJKMNPQRSGB9Q"
+	elideObj   = "01MA8AABCDEFGHJKMNPQRS4EDA"
+)
+
+var elideEndpoints = []string{
+	"/stores/" + elideStore + "/check",
+	"/stores/" + elideStore + "/read",
+	"/stores/" + elideStore + "/list-objects",
+	"/stores/" + elideStore + "/authorization-models",
+	"/stores/" + elideStore + "/authorization-models/" + elideObj,
+	"/stores/" + elideStore + "/assertions/" + elideObj,
+	"/stores/" + elideStore + "/changes?type=document&page_size=50",
+}
+
 func TestAPILogPathElision(t *testing.T) {
-	store := "01MA55ABCDEFGHJKMNPQRSGB9Q"
-	obj := "01MA8A0123456789ABCDEFG4EDA"[:26]
-	short := func(id string) string { return midElide(id) }
-	tests := []struct {
-		name  string
+	type row struct {
 		path  string
 		width int
 		want  string
-	}{
-		{"fits", "/stores/" + store + "/check", 60, "/stores/" + short(store) + "/check"},
-		{"last segment kept", "/stores/" + store + "/authorization-models", 36, "/stores/01MA55…/authorization-models"},
-		{"last id kept", "/stores/" + store + "/assertions/" + obj, 36, "/stores/01MA…/assertions/" + short(obj)},
-		{"id after models", "/stores/" + store + "/authorization-models/" + obj, 60, "/stores/" + short(store) + "/authorization-models/" + short(obj)},
 	}
-	for _, tc := range tests {
-		got := apiLogElidePath(tc.path, tc.width)
-		if got != tc.want {
-			t.Errorf("%s: got %q want %q", tc.name, got, tc.want)
+	var rows []row
+	add := func(i, w int, want string) { rows = append(rows, row{elideEndpoints[i], w, want}) }
+	add(0, 80, "/stores/01MA55…GB9Q/check")
+	add(0, 20, "…s/01MA55…GB9Q/check")
+	add(0, 28, "/stores/01MA55…GB9Q/check")
+	add(1, 20, "…es/01MA55…GB9Q/read")
+	add(2, 20, "…/list-objects")
+	add(3, 80, "/stores/01MA55…GB9Q/authorization-models")
+	add(3, 48, "/stores/01MA55…GB9Q/authorization-models")
+	add(3, 36, "…es/01MA55…GB9Q/authorization-models")
+	add(3, 28, "…/authorization-models")
+	add(3, 20, "…uthorization-models")
+	add(4, 80, "/stores/01MA55…GB9Q/authorization-models/01MA8A…4EDA")
+	add(4, 48, "…es/01MA55…GB9Q/authorization-models/01MA8A…4EDA")
+	add(4, 36, "…/authorization-models/01MA8A…4EDA")
+	add(4, 28, "…rization-models/01MA8A…4EDA")
+	add(4, 20, "…-models/01MA8A…4EDA")
+	add(5, 80, "/stores/01MA55…GB9Q/assertions/01MA8A…4EDA")
+	add(5, 36, "…/01MA55…GB9Q/assertions/01MA8A…4EDA")
+	add(5, 28, "…/assertions/01MA8A…4EDA")
+	add(5, 20, "…ertions/01MA8A…4EDA")
+	add(6, 80, "/stores/01MA55…GB9Q/changes?type=document&page_size=50")
+	add(6, 48, "/stores/01MA55…GB9Q/changes?type=document&page_…")
+	add(6, 36, "/stores/01MA55…GB9Q/changes?type=do…")
+	add(6, 28, "…tores/01MA55…GB9Q/changes?…")
+	add(6, 20, "…/changes?…")
+	for _, r := range rows {
+		got := apiLogElidePath(r.path, r.width)
+		if got != r.want {
+			t.Errorf("%q at %d: got %q want %q", r.path, r.width, got, r.want)
 		}
-		if w := lipgloss.Width(got); w > tc.width {
-			t.Errorf("%s: width %d exceeds %d: %q", tc.name, w, tc.width, got)
-		}
-		// Besides the ID elisions, at most one extra ellipsis, and never in the last segment.
-		last := got[strings.LastIndex(got, "/")+1:]
-		if strings.Count(last, "…") > 1 || (strings.Count(last, "…") == 1 && len([]rune(last)) != 11) {
-			t.Errorf("%s: last segment cut: %q", tc.name, got)
+		if lipgloss.Width(got) > r.width {
+			t.Errorf("%q at %d: %d cells: %q", r.path, r.width, lipgloss.Width(got), got)
 		}
 	}
-	a := apiLogElidePath("/stores/"+store+"/authorization-models", 36)
-	b := apiLogElidePath("/stores/"+store+"/assertions/"+obj, 36)
-	if a == b {
-		t.Errorf("distinct endpoints render identically: %q", a)
+	if got := apiLogElidePath("/stores/"+elideStore+"/日本語日本語日本語", 14); lipgloss.Width(got) > 14 {
+		t.Errorf("wide characters overshoot: %q is %d cells", got, lipgloss.Width(got))
+	}
+	if got := apiLogElidePath("/x", 0); got != "" {
+		t.Errorf("width 0: %q", got)
+	}
+}
+
+// Every path column the row can be given at the smallest terminal (40 columns:
+// list 37, rows 35, status 3+1, timestamp kept only while the path keeps
+// apiLogMinPathW) is at least apiLogMinPathW, so the property holds from there.
+func TestAPILogPathElisionProperties(t *testing.T) {
+	shortRE := regexp.MustCompile(`[0-9A-Z]{6}…[0-9A-Z]{4}`)
+	ids := []string{elideStore, elideObj}
+	for w := apiLogMinPathW; w <= 80; w++ {
+		seen := map[string]string{}
+		for _, p := range elideEndpoints {
+			got := apiLogElidePath(p, w)
+			if lipgloss.Width(got) > w {
+				t.Errorf("w=%d %q: %d cells", w, got, lipgloss.Width(got))
+			}
+			if strings.Contains(got, "……") {
+				t.Errorf("w=%d %q: adjacent ellipses", w, got)
+			}
+			stripped := shortRE.ReplaceAllString(got, "")
+			for _, id := range ids {
+				short := midElide(id)
+				_ = short
+				for n := 4; n <= len(id); n++ {
+					for i := 0; i+n <= len(id); i++ {
+						if strings.Contains(stripped, id[i:i+n]) && n >= 6 {
+							t.Errorf("w=%d %q: fragment %q of an ID", w, got, id[i:i+n])
+						}
+					}
+				}
+			}
+			// only a short-ID ellipsis, a leading one and a cut query's trailing one
+			if n := strings.Count(stripped, "…"); n > 2 {
+				t.Errorf("w=%d %q: %d stray ellipses", w, got, n)
+			}
+			// uniqueness is only demanded where the tail can tell kinds apart
+			if w >= 20 {
+				if prev, dup := seen[got]; dup {
+					t.Errorf("w=%d: %q and %q both give %q", w, prev, p, got)
+				}
+				seen[got] = p
+			}
+		}
 	}
 }
 
