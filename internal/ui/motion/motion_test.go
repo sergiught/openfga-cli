@@ -319,3 +319,19 @@ func TestAutoRespectsConfigOff(t *testing.T) {
 		t.Fatal("empty config should leave motion on")
 	}
 }
+
+func TestClockRequestsNoFramesWhenDisabled(t *testing.T) {
+	prev := Enable(true)
+	t.Cleanup(func() { Enable(prev) })
+	c := NewClock()
+	if c.StartLoop("breathe", time.Second) == nil {
+		t.Fatal("setup: an enabled loop must start the clock")
+	}
+	Enable(false)
+	if handled, cmd := c.Update(FrameMsg{clock: c.id}); !handled || cmd != nil {
+		t.Fatalf("disabled clock must stop: handled=%v cmd=%v", handled, cmd != nil)
+	}
+	if c.start() != nil {
+		t.Fatal("a disabled clock with nothing unsettled must not tick")
+	}
+}

@@ -180,6 +180,10 @@ func (c *Clock) Linear(id string) float64 {
 	return clamp01(float64(c.now().Sub(t.start)) / float64(t.d))
 }
 
+// Playing reports whether the tween exists: it was played and the clock has
+// not yet retired it, even if its time is already up.
+func (c *Clock) Playing(id string) bool { return c.tweens[id] != nil }
+
 // Progress is the ease-out-cubic of Linear.
 func (c *Clock) Progress(id string) float64 { return easeOutCubic(c.Linear(id)) }
 
@@ -247,12 +251,13 @@ func (c *Clock) Update(msg tea.Msg) (handled bool, cmd tea.Cmd) {
 }
 
 // tickInterval is the delay before the next frame, or 0 when the clock
-// should stop.
+// should stop: nothing is unsettled and no ambient loop may run (motion off
+// leaves any loop defined but silent).
 func (c *Clock) tickInterval() time.Duration {
 	switch {
 	case c.Animating():
 		return animTick
-	case len(c.loops) > 0:
+	case len(c.loops) > 0 && Enabled():
 		return ambientTick
 	}
 	return 0

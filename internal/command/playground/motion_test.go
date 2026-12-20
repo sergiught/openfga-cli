@@ -15,6 +15,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 )
 
@@ -277,7 +278,7 @@ func TestAmbientPausesAfterIdle(t *testing.T) {
 
 func TestInputResumesAmbient(t *testing.T) {
 	for name, msg := range map[string]tea.Msg{
-		"key":    key("?"),
+		"key":    key("down"),
 		"mouse":  tea.MouseWheelMsg{},
 		"resize": tea.WindowSizeMsg{Width: 100, Height: 30},
 	} {
@@ -534,5 +535,193 @@ func TestToggleMotionOnStartsBreathe(t *testing.T) {
 	now = now.Add(50 * time.Millisecond)
 	if p1 := m.clock.Phase("breathe"); p1 <= p0 {
 		t.Fatalf("breathe phase did not advance: %v -> %v", p0, p1)
+	}
+}
+
+// settleFrames moves the fake clock past every tween and feeds the first frame
+// found in cmds, so the clock lands its settling frame.
+func settleFrames(t *testing.T, m tea.Model, now *time.Time, cmd tea.Cmd) tea.Model {
+	t.Helper()
+	frames := frameMsgs(cmd)
+	if len(frames) == 0 {
+		t.Fatal("expected a pending clock frame")
+	}
+	*now = now.Add(time.Second)
+	m, _ = m.Update(frames[0])
+	return m
+}
+
+// Turning motion off leaves no loop behind: the frame already in flight ends
+// the chain instead of asking for another.
+func TestToggleMotionOffRequestsNoMoreFrames(t *testing.T) {
+	m, _ := themedModel(t)
+	frames := frameMsgs(m.clock.StartLoop("breathe", breathePeriod))
+	if len(frames) != 1 {
+		t.Fatal("setup: the loop must start a chain")
+	}
+	m.toggleMotion()
+	if motion.Enabled() {
+		t.Fatal("setup: toggle should turn motion off")
+	}
+	if _, cmd := m.clock.Update(frames[0]); cmd != nil {
+		t.Fatal("a clock with motion off must not request another frame")
+	}
+}
+
+// Mono to a colour theme with motion allowed restarts the breathe loop.
+func TestMotionOnFromMonoStartsBreathe(t *testing.T) {
+	m, _ := themedModel(t)
+	mono, _ := pickPalette(t, openPaletteOn(t, m), "Theme: mono")
+	if motion.Enabled() || mono.clock.Looping("breathe") {
+		t.Fatalf("mono must stop motion and breathe (enabled=%v looping=%v)", motion.Enabled(), mono.clock.Looping("breathe"))
+	}
+	got, _ := pickPalette(t, openPaletteOn(t, mono), "Theme: "+theme.Default().Name)
+	if !motion.Enabled() {
+		t.Skip("environment disables motion")
+	}
+	if !got.clock.Looping("breathe") {
+		t.Fatal("switching from mono to a colour theme must start the breathe loop")
+	}
+}
+
+// Previewing several themes in a row must not start more than one tick chain.
+func TestRapidThemeSwitchesStartOneChain(t *testing.T) {
+	m, _ := themedModel(t)
+	var cur tea.Model = m
+	cur, _ = cur.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
+	mm := cur.(Model)
+	mm.applyTheme("mono")
+	cur, _ = tea.Model(mm).Update(key("x"))
+	mm = cur.(Model)
+	if !motion.Enabled() && theme.Default().Name == "mono" {
+		t.Skip()
+	}
+	total := 0
+	for _, name := range []string{"dracula", "mono", "catppuccin", "dracula"} {
+		mm.applyTheme(name)
+		var cmd tea.Cmd
+		cur, cmd = tea.Model(mm).Update(key("x"))
+		mm = cur.(Model)
+		total += len(frameMsgs(cmd))
+	}
+	if total > 1 {
+		t.Fatalf("rapid theme switches started %d tick chains, want at most 1", total)
+	}
+}
+
+// A dialog covers the breathe dot: no frame is requested while it is open, and
+// closing it brings the loop back.
+func TestBreatheStopsWhenADialogCovers(t *testing.T) {
+	m, now, idle := idleModel(t)
+	inflight := frameMsgs(idle) // the frame already in flight when help opens
+	if len(inflight) == 0 {
+		t.Fatal("setup: breathe should tick before the dialog")
+	}
+	cur, _ := tea.Model(m).Update(key("?"))
+	*now = now.Add(100 * time.Millisecond)
+	cur, cmd := cur.Update(inflight[0])
+	mod := cur.(Model)
+	if !mod.helpOpen {
+		t.Fatal("setup: ? should open help")
+	}
+	// Let the dialog fade-in settle, then the chain must end.
+	var frames []motion.FrameMsg
+	for i := 0; i < 20; i++ {
+		frames = frameMsgs(cmd)
+		if len(frames) == 0 {
+			break
+		}
+		*now = now.Add(100 * time.Millisecond)
+		cur, cmd = cur.Update(frames[0])
+	}
+	mod = cur.(Model)
+	if len(frames) != 0 || mod.clock.Animating() {
+		t.Fatal("the chain must end while help covers the screen")
+	}
+	if mod.clock.Looping("breathe") {
+		t.Fatal("breathe must not run behind the help overlay")
+	}
+	cur, cmd = cur.Update(key("esc"))
+	mod = cur.(Model)
+	if mod.helpOpen {
+		t.Fatal("setup: esc should close help")
+	}
+	if !mod.clock.Looping("breathe") {
+		t.Fatal("breathe must resume when the overlay closes")
+	}
+	if len(frameMsgs(cmd)) == 0 {
+		t.Fatal("the resumed loop's tick must reach the runtime")
+	}
+}
+
+// With motion off a list move leaves no trail mark: the frame matches the
+// settled frame motion would land on.
+func TestNoTrailWithMotionOff(t *testing.T) {
+	build := func(on bool) (Model, *time.Time, tea.Cmd) {
+		prev := motion.Enable(on)
+		t.Cleanup(func() { motion.Enable(prev) })
+		now := time.Unix(1000, 0)
+		m := newTestModel().(Model)
+		m.clock.SetNow(func() time.Time { return now })
+		m.clock.Jump("entrance", 0)
+		var cur tea.Model = m
+		cur, _ = cur.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
+		cur, _ = cur.Update(key("4"))
+		cur, cmd := cur.Update(key("down"))
+		return cur.(Model), &now, cmd
+	}
+	off, _, _ := build(false)
+	if v := ansi.Strip(off.View().Content); strings.Contains(v, "▏") {
+		t.Fatalf("motion off drew a selection trail mark:\n%s", v)
+	}
+	on, now, cmd := build(true)
+	var settled tea.Model = on
+	if len(frameMsgs(cmd)) > 0 {
+		settled = settleFrames(t, on, now, cmd)
+	}
+	// The sidebar's nav marker glides separately; the body is what the trail touches.
+	body := func(v string) string {
+		lines := strings.Split(ansi.Strip(v), "\n")
+		for i, l := range lines {
+			if _, rest, ok := strings.Cut(l, "│"); ok {
+				lines[i] = rest
+			}
+		}
+		return strings.Join(lines, "\n")
+	}
+	if got, want := body(off.View().Content), body(settled.(Model).View().Content); got != want {
+		t.Fatalf("motion-off frame differs from the settled motion-on frame:\n%s\n---\n%s", got, want)
+	}
+}
+
+// Selecting a far-right card while the rise is still running ends on the same
+// horizontal offset as with motion off.
+func TestSelectDuringCardRiseEndsLikeMotionOff(t *testing.T) {
+	run := func(on bool) Model {
+		prev := motion.Enable(on)
+		t.Cleanup(func() { motion.Enable(prev) })
+		now := time.Unix(1000, 0)
+		m := newTestModel().(Model)
+		m.clock.SetNow(func() time.Time { return now })
+		m.clock.Jump("entrance", 0)
+		var cur tea.Model = m
+		cur, _ = cur.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
+		cur, _ = cur.Update(modelLoadedMsg{modelID: "m", graph: largeGraph()})
+		cur, cmd := cur.Update(key("3"))
+		cur, cmd2 := cur.Update(key("shift+tab"))
+		if on {
+			cur = settleFrames(t, cur, &now, tea.Batch(cmd, cmd2))
+		}
+		return cur.(Model)
+	}
+	off, on := run(false), run(true)
+	if off.graphVP.XOffset() == 0 {
+		t.Fatal("setup: the motion-off run should pan right to the last card")
+	}
+	if got, want := on.graphVP.XOffset(), off.graphVP.XOffset(); got != want {
+		t.Errorf("X offset after the rise = %d, want %d (motion off)", got, want)
+	}
+	if got, want := on.graphVP.YOffset(), off.graphVP.YOffset(); got != want {
+		t.Errorf("Y offset after the rise = %d, want %d (motion off)", got, want)
 	}
 }

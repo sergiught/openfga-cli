@@ -69,6 +69,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.update(msg)
 	}
 	before := m.motionSnapshot()
+	wasEnabled := motion.Enabled()
 	var resume tea.Cmd
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseMsg, tea.WindowSizeMsg:
@@ -80,7 +81,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return nm, cmd
 	}
 	tc := m2.playTransitions(before)
-	return m2, tea.Batch(cmd, tc, resume)
+	return m2, tea.Batch(cmd, tc, resume, m2.syncAmbient(before.dialogOpen, wasEnabled))
 }
 
 // noteInput records user input and, if the ambient loops were paused, restarts
@@ -88,11 +89,30 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // returned command must reach the runtime.
 func (m *Model) noteInput() tea.Cmd {
 	m.lastInput = m.clock.Now()
-	if !m.ambientPaused {
+	if !m.ambientPaused || m.dialogOpen() {
 		return nil
 	}
 	m.ambientPaused = false
 	return m.clock.StartLoop("breathe", breathePeriod)
+}
+
+// syncAmbient keeps the breathe loop in step with the motion setting and with
+// what is on screen: it is stopped while motion is off or a dialog covers the
+// screen, so the clock goes fully idle there, and it is started when motion
+// comes on (a switch from mono to a colour theme) or the covering dialog
+// closes. Starting only on those transitions, and never while the loop already
+// runs, means repeated theme previews cannot start a second tick chain. It
+// returns the loop's tick command when it starts the loop.
+func (m *Model) syncAmbient(wasCovered, wasEnabled bool) tea.Cmd {
+	covered := m.dialogOpen()
+	if !motion.Enabled() || covered {
+		m.clock.StopLoop("breathe")
+		return nil
+	}
+	if (wasCovered || !wasEnabled) && !m.ambientPaused && !m.clock.Looping("breathe") {
+		return m.clock.StartLoop("breathe", breathePeriod)
+	}
+	return nil
 }
 
 // pauseAmbient stops the ambient loops once ambientIdle has passed without
@@ -138,7 +158,7 @@ func (m *Model) playTransitions(before motionSnapshot) tea.Cmd {
 		cmds = append(cmds, m.clock.Play("toast", toastSlide))
 	}
 	if l, _ := m.sectionList(); l != nil {
-		if from, ok := l.TakeMove(); ok {
+		if from, ok := l.TakeMove(); ok && motion.Enabled() {
 			l.SetMotion(0, from)
 			cmds = append(cmds, m.clock.Play("trail", trailFade))
 		}
@@ -149,6 +169,7 @@ func (m *Model) playTransitions(before motionSnapshot) tea.Cmd {
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	wasMoving := m.clock.Moving("graph")
 	wasAnimating := m.graphAnimating()
+	wasRising := m.clock.Playing("cards") && m.section == secModel && m.graphView == 0 && len(m.graph.Types) > 0
 	if _, frame := msg.(motion.FrameMsg); frame {
 		m.pauseAmbient()
 	}
@@ -156,7 +177,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Re-render the diagram for this frame of the card rise;
 		// SetContent keeps the scroll offsets; the settling frame renders once
 		// more so the diagram lands on its static look.
-		if wasAnimating || m.graphAnimating() {
+		if wasAnimating || wasRising || m.graphAnimating() {
 			m.graphVP.SetContent(m.renderGraph())
 		}
 		// The clock's own frame: advance the animations. Only a moving graph
@@ -165,6 +186,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// code clamped or set without touching the spring.
 		if wasMoving {
 			m.graphVP.SetYOffset(int(math.Round(m.clock.Value("graph"))))
+		}
+		// A card selected mid-rise was placed against the rising frame's
+		// geometry; once the rise settles, bring it fully into view again.
+		if wasRising && !m.clock.Playing("cards") && m.graphSel != "" {
+			m.revealSelectedGraphCard()
 		}
 		return m, cmd
 	}
