@@ -3,8 +3,6 @@ package playground
 import (
 	"strings"
 	"testing"
-
-	tea "charm.land/bubbletea/v2"
 )
 
 func TestAssertionEditWhileWriteInFlightDoesNothing(t *testing.T) {
