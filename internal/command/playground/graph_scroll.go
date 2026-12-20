@@ -229,7 +229,7 @@ func (m *Model) revealGraphColumns(b fga.CardBounds) {
 }
 
 // revealSelectedGraphCard moves the viewport, without animation, to the
-// selected card when its title is off screen. A large model opens on its
+// selected card when its title is off screen or the card is cut off. A large model opens on its
 // first card, which can sit far below or right of the canvas origin.
 func (m *Model) revealSelectedGraphCard() {
 	b, ok := m.cardBounds(m.graphSel)
@@ -238,7 +238,10 @@ func (m *Model) revealSelectedGraphCard() {
 	}
 	m.revealGraphColumns(b)
 	// The type name sits in the card's top border, so the title row is b.Y.
-	if title := b.Y; title < m.graphVP.YOffset() || title >= m.graphVP.YOffset()+m.graphVP.Height() {
+	// A card cut off at the bottom moves up too, unless its title already is
+	// the first row; one that fits in view leaves the viewport alone.
+	top, rows := m.graphVP.YOffset(), m.graphVP.Height()
+	if title := b.Y; title < top || title >= top+rows || (b.Y+b.H > top+rows && title != top) {
 		m.snapGraphTo(b.Y)
 	}
 }
