@@ -81,6 +81,8 @@ type DiagramCache struct {
 	expanded map[string]bool
 	height   int
 	focus    string // Selected when the routing drew only its edges, else ""
+	theme    string // active theme name and variant: the drawn edges carry its colours
+	light    bool
 	routed   *routedDiagram
 }
 
@@ -106,7 +108,7 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 	} else {
 		r = g.routeDiagram(opts)
 		if cache != nil {
-			*cache = DiagramCache{types: g.Types, expanded: maps.Clone(opts.Expanded), height: opts.ViewportHeight, focus: focusOf(opts), routed: r}
+			*cache = DiagramCache{types: g.Types, expanded: maps.Clone(opts.Expanded), height: opts.ViewportHeight, focus: focusOf(opts), theme: style.Active.Name, light: style.IsLight(), routed: r}
 		}
 	}
 
@@ -145,7 +147,7 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 }
 
 func (dc *DiagramCache) matches(g Graph, opts DiagramOptions) bool {
-	if dc.routed == nil || len(dc.types) != len(g.Types) || &dc.types[0] != &g.Types[0] || dc.height != opts.ViewportHeight || dc.focus != focusOf(opts) {
+	if dc.routed == nil || len(dc.types) != len(g.Types) || &dc.types[0] != &g.Types[0] || dc.height != opts.ViewportHeight || dc.focus != focusOf(opts) || dc.theme != style.Active.Name || dc.light != style.IsLight() {
 		return false
 	}
 	for _, t := range g.Types {

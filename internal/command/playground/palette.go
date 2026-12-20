@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"os"
 	"slices"
 	"strings"
 
@@ -103,6 +104,9 @@ func (m Model) paletteCommands() []paletteCmd {
 	)
 	current := m.currentThemeName()
 	for _, name := range theme.Names() {
+		if name != "mono" && m.colourOff() {
+			continue
+		}
 		if name == current {
 			cmds = append(cmds, paletteCmd{"Theme: " + name + currentMark(), "", func(m Model) (tea.Model, tea.Cmd) {
 				return m, nil
@@ -198,4 +202,21 @@ func currentMark() string {
 		return " (current)"
 	}
 	return " " + style.IconCheck + " current"
+}
+
+// colourOff reports whether colour is disabled for this session: the flag, or
+// NO_COLOR / TERM=dumb unless FORCE_COLOR forces it back on. The same rule the
+// command layer uses to swap in the mono theme.
+func (m Model) colourOff() bool {
+	if m.cli.NoColor || m.cli.Plain {
+		return true
+	}
+	if v := os.Getenv("FORCE_COLOR"); v != "" {
+		switch strings.ToLower(v) {
+		case "0", "false", "no", "off":
+			return true
+		}
+		return false
+	}
+	return os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb"
 }

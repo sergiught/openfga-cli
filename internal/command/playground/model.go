@@ -1888,6 +1888,23 @@ func (m *Model) applyTheme(name string) bool {
 			l.Restyle()
 		}
 	}
+	// Everything below caches styled text, so it is drawn again: the stores
+	// rows pre-style their ID, the graph and the query form are built from the
+	// theme's colours, and the open resolution tree is rendered once.
+	if m.storesList != nil {
+		sel, _ := m.storesList.Selected()
+		m.storesList.SetItems(m.storeItems())
+		m.storesList.SelectID(sel.ID)
+	}
+	if m.graphVP.Width() != 0 && len(m.graph.Types) > 0 {
+		m.graphVP.SetContent(m.renderGraph())
+	}
+	if m.qform != nil {
+		m.rebuildQueryFormKeeping()
+	}
+	if m.showRes {
+		m.refreshResVP()
+	}
 	return true
 }
 
