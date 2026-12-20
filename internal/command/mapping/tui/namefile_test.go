@@ -46,9 +46,9 @@ func TestNameFileDefaultsAndEsc(t *testing.T) {
 func TestNameFileCursorAtEnd(t *testing.T) {
 	dir := t.TempDir()
 	h := newHarness(t, nil, nil, func(s *Session) component { return newNameFile(s, dir) })
-	h.typeText("x")
+	h.typeText(".yml")
 	h.press("enter")
-	if !h.closed || h.result != filepath.Join(dir, "mapping.yamlx") {
+	if !h.closed || h.result != filepath.Join(dir, "mapping.yaml.yml") {
 		t.Fatalf("closed = %v, result = %#v; want typing to extend the default name", h.closed, h.result)
 	}
 	keys := strings.Join(newNameFile(h.s, dir).Keys(), "|")

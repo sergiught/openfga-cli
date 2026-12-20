@@ -232,7 +232,8 @@ func (w *workspace) statusLeft() string {
 	if w.dirty {
 		parts = append(parts, "● unsaved")
 	}
-	if n := len(w.findings); n > 0 {
+	// The Check pane's own count sits on the right of the row.
+	if n := len(w.findings); n > 0 && w.active != paneCheck {
 		parts = append(parts, mapping.Plural(n, "problem"))
 	}
 	return strings.Join(parts, " · ")

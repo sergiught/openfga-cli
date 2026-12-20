@@ -104,6 +104,9 @@ type Session struct {
 	// ReadOnly makes the components refuse the keys that edit the document and
 	// drop them from Keys.
 	ReadOnly bool
+	// Quiet holds the problem marks back on a blank mapping the user has not
+	// touched yet. The first edit or a visit to the Check pane clears it.
+	Quiet bool
 
 	posted []tea.Msg
 }

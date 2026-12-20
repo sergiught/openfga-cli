@@ -49,6 +49,9 @@ type start struct {
 	dir  string
 	list *uilist.List
 	step startStep
+	// fork is the Auth0 rule fork in progress, kept so that esc on the file
+	// name returns to the preview it came from.
+	fork *ruleFork
 	// recent is what the list was built from, so a missing file can be dropped
 	// from the screen without re-reading the list.
 	recent []string
@@ -236,7 +239,8 @@ func (c *start) key(k tea.KeyPressMsg) tea.Cmd {
 		switch it.ID {
 		case newEventsID:
 			c.step = stepFork
-			c.s.post(openMsg{c: newRuleFork(c.s, false)})
+			c.fork = newRuleFork(c.s, false)
+			c.s.post(openMsg{c: c.fork})
 		case newBlankID:
 			c.step = stepNameBlank
 			c.s.post(openMsg{c: newNameFile(c.s, c.dir)})
@@ -305,6 +309,12 @@ func (c *start) childClosed(result any) {
 		// Backed out of the fork or of the name: whatever the fork added goes
 		// with it.
 		*c.s.Doc = mapping.Document{}
+		if step == stepNameAuth0 && c.fork != nil && c.fork.recipe != nil {
+			// One step back from the name is the preview that was accepted.
+			c.step = stepFork
+			c.fork.resume = true
+			c.s.post(openMsg{c: c.fork})
+		}
 	}
 }
 

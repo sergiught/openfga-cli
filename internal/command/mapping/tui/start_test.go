@@ -293,7 +293,8 @@ func TestStartEscInTheForkEmptiesTheDocument(t *testing.T) {
 	h.choose("New from Auth0 events")
 	h.press("enter", "/")
 	h.typeText("user.created")
-	h.press("enter", "enter", "enter", "esc")
+	// esc on the name goes back one step, to the preview (TestNameFileEscReturnsToPreview).
+	h.press("enter", "enter", "enter", "esc", "esc", "esc")
 	if h.s.st.Depth() != 1 || len(c.s.Doc.Rules) != 0 {
 		t.Fatalf("depth = %d, rules = %d", h.s.st.Depth(), len(c.s.Doc.Rules))
 	}

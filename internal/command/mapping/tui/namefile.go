@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -31,6 +32,9 @@ func newNameFile(s *Session, dir string) *nameFile {
 	c := &nameFile{s: s, dir: dir}
 	f := field.New("File name", mapping.DefaultFile).WithValidate(func(v string) error {
 		p := c.resolve(v)
+		if ext := strings.ToLower(filepath.Ext(p)); ext != ".yaml" && ext != ".yml" {
+			return errors.New("name must end in .yaml or .yml")
+		}
 		// Lstat, so a dangling symlink also counts: saving through it would
 		// write somewhere the user did not name.
 		if _, err := os.Lstat(p); err == nil {

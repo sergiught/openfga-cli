@@ -68,7 +68,10 @@ func ShowRule(st *Stack, i int) {
 // sample's check together, so a rule whose sample makes no test is marked here
 // and not only when the user tries to save.
 func (c *rulesHub) sync() {
-	problems := append(mapping.Lint(c.s.Doc, c.s.Index), mapping.CheckSamples(c.s.Ctx, c.s.Doc)...)
+	var problems []mapping.Problem
+	if !c.s.Quiet {
+		problems = append(mapping.Lint(c.s.Doc, c.s.Index), mapping.CheckSamples(c.s.Ctx, c.s.Doc)...)
+	}
 	items := make([]uilist.Item, 0, len(c.s.Doc.Rules))
 	for i, r := range c.s.Doc.Rules {
 		// Both halves of a row can be auto-filled from the user's own event

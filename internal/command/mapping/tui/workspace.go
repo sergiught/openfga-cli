@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"time"
 
 	"charm.land/bubbles/v2/spinner"
@@ -227,6 +228,7 @@ func newWorkspace(ctx context.Context, opts Options, o opened) *workspace {
 	w.model.label = noModel
 	w.sess = NewSession(ctx, &w.doc, nil)
 	w.sess.ReadOnly = o.file != nil && !o.file.Editable
+	w.sess.Quiet = w.fresh && !o.auth0 && len(w.doc.Rules) == 1 && reflect.DeepEqual(w.doc.Rules[0], mapping.Rule{})
 	w.build()
 	if o.loadErr != nil {
 		w.enterLoadError(o.loadErr)
@@ -509,6 +511,10 @@ func (w *workspace) show(p pane) tea.Cmd {
 // switchTo is show without taking focus from the sidebar.
 func (w *workspace) switchTo(p pane) tea.Cmd {
 	w.active = p
+	if p == paneCheck && w.sess.Quiet {
+		w.sess.Quiet = false
+		w.runCheck()
+	}
 	var shown tea.Cmd
 	if p == paneApply {
 		shown = w.applyShown()
@@ -532,6 +538,7 @@ func (w *workspace) closeOverlay() { w.overlay, w.onOverlay = nil, nil }
 
 // changed is what every edit leads to: dirty, preview refresh, debounce.
 func (w *workspace) changed() tea.Cmd {
+	w.sess.Quiet = false
 	w.dirty = true
 	w.preview.Refresh(w.focusRule())
 	w.gen++
@@ -656,6 +663,8 @@ func (w *workspace) checkRendered(r rendered) {
 	switch {
 	case w.loadErr != nil:
 		w.findings = w.loadErr
+	case w.sess.Quiet:
+		w.findings = nil
 	case r.err != nil:
 		w.findings = []mapping.Finding{{Rule: -1, Message: r.err.Error()}}
 	default:
