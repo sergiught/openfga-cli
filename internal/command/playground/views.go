@@ -1154,14 +1154,16 @@ func (m Model) queryBody() string {
 		}
 		segs[i] = lipgloss.NewStyle().Foreground(style.Faintc).Render(name)
 	}
-	var b strings.Builder
-	b.WriteString(strings.Join(segs, queryModeGap))
-	b.WriteString("\n\n" + m.qform.View())
+	strip := strings.Join(segs, queryModeGap)
 
-	w, _ := m.contentSize()
+	w, h := m.contentSize()
+	// The outcome (running spinner, error, or result) is laid out first so a
+	// short pane gives the form what is left rather than cutting the verdict.
+	var core, full []string
 	switch {
 	case m.queryPendingGen != 0:
-		b.WriteString("\n\n" + m.spinner.View() + " running…")
+		core = []string{m.spinner.View() + " running…"}
+		full = core
 	case m.hasResult && m.result.mode != "" && m.result.mode != queryModes[m.qmode]:
 		// A result belonging to another mode never renders under this one.
 	case m.hasResult && m.result.err != nil:
@@ -1172,7 +1174,8 @@ func (m Model) queryBody() string {
 		if w >= 135 {
 			ew = w / 2
 		}
-		b.WriteString("\n\n" + style.Failure.Width(ew).Render("error: "+safeMultiline(m.result.err.Error())))
+		core = strings.Split(style.Failure.Width(ew).Render("error: "+safeMultiline(m.result.err.Error())), "\n")
+		full = core
 	case m.hasResult:
 		tint := style.Faintc
 		if r := m.result; m.flash && r.badge {
@@ -1181,20 +1184,74 @@ func (m Model) queryBody() string {
 				tint = style.Red
 			}
 		}
-		b.WriteString("\n\n" + style.SubLabel("Result", w, tint) + "\n" + m.renderResult())
+		core = strings.Split(m.renderResult(), "\n")
+		full = append([]string{style.SubLabel("Result", w, tint)}, core...)
 	}
 
+	// The form's natural height, to tell whether everything fits at once.
+	m.qform.SetHeight(1 << 20)
+	nat := strings.Count(m.qform.View(), "\n") + 1
+	rem := h - 1 // the mode strip takes one row
+	history := ""
 	if len(m.history) > 0 {
-		b.WriteString("\n\n" + style.SubLabel("Recent", w, style.Faintc) + "\n" + m.historyStrip(w))
+		history = style.SubLabel("Recent", w, style.Faintc) + "\n" + m.historyStrip(w)
+	}
+	spaced := nat + 1
+	if len(full) > 0 {
+		spaced += 1 + len(full)
+	}
+	if rem >= spaced {
+		// Everything fits: the roomy layout, history last when it has room.
+		var b strings.Builder
+		b.WriteString(strip + "\n\n" + m.qform.View())
+		if len(full) > 0 {
+			b.WriteString("\n\n" + strings.Join(full, "\n"))
+		}
+		if history != "" && rem >= spaced+3 {
+			b.WriteString("\n\n" + history)
+		}
+		return capLines(b.String(), h)
 	}
 
-	// Chip + form + result + history can add up to more rows than short
-	// terminals have available; renderMain doesn't cap its content height, so
-	// an over-tall body pushes the status bar off the bottom of the frame.
-	// Trim to what actually fits, and flag that content was cut rather than
-	// dropping the bottom-most rows silently.
-	_, h := m.contentSize()
-	return capLines(b.String(), h)
+	// Tight: no spacer rows. The outcome keeps its first rows, and the form
+	// gets the rest, or collapses to a one-line summary when blurred.
+	out := full
+	if rem-len(out) < min(nat, 5) {
+		out = core
+		if limit := max(1, rem-2); len(out) > limit {
+			out = out[:limit]
+		}
+	}
+	formRows := rem - len(out)
+	var formView string
+	if !m.editing && formRows < nat {
+		formView = m.queryFormSummary(w)
+		if keep := rem - 1; len(out) > keep {
+			if len(core) <= keep {
+				out = core
+			} else {
+				out = core[:max(keep, 0)]
+			}
+		}
+	} else {
+		m.qform.SetHeight(max(formRows, 1))
+		formView = m.qform.View()
+	}
+	rows := []string{strip, formView}
+	rows = append(rows, out...)
+	return capLines(strings.Join(rows, "\n"), h)
+}
+
+// queryFormSummary is the blurred form as one line ("check user:anne viewer
+// document:roadmap"), shown when the pane is too short for the fields.
+func (m Model) queryFormSummary(w int) string {
+	parts := []string{queryModes[m.qmode]}
+	for _, v := range m.qform.Values()[:queryFieldCount(queryModes[m.qmode])] {
+		if v = strings.TrimSpace(v); v != "" {
+			parts = append(parts, safeText(v))
+		}
+	}
+	return style.Faint.Render(ansi.Truncate(strings.Join(parts, " "), max(w, 1), "…"))
 }
 
 // renderResult renders the current query result inline, with no box. Badge

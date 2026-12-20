@@ -858,7 +858,14 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if parked {
 			m.status = strings.ReplaceAll(msg.mode, "-", " ") + " complete"
 		}
-		cmds := []tea.Cmd{m.toasts.Push(toast.Success, m.status)}
+		toastText := m.status
+		if msg.badge && !parked {
+			toastText += ": DENIED"
+			if msg.ok {
+				toastText = m.status + ": ALLOWED"
+			}
+		}
+		cmds := []tea.Cmd{m.toasts.Push(toast.Success, toastText)}
 		// Record every query — check, list-objects and list-users — so all of
 		// them are rerunnable from the h picker. (The Recent strip renders the
 		// same entries, but is informational only.)

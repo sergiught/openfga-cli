@@ -1100,6 +1100,9 @@ func (m *Model) resize() {
 		m.rebuildQueryFormKeeping()
 		m.qformWidth = w
 	}
+	// A height-only resize leaves the width alone, so the form is not rebuilt;
+	// it still needs the new height.
+	m.qform.SetHeight(h - 2)
 }
 
 func (m *Model) contentSize() (int, int) { return m.sh.MainSize() }
