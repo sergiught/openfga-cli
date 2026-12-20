@@ -621,3 +621,86 @@ func TestAPILogCursorBarFollowsTheme(t *testing.T) {
 		t.Errorf("API Logs cursor bar %q lacks the active accent %q", got, want)
 	}
 }
+
+func TestAPILogPathElision(t *testing.T) {
+	store := "01MA55ABCDEFGHJKMNPQRSGB9Q"
+	obj := "01MA8A0123456789ABCDEFG4EDA"[:26]
+	short := func(id string) string { return midElide(id) }
+	tests := []struct {
+		name  string
+		path  string
+		width int
+		want  string
+	}{
+		{"fits", "/stores/" + store + "/check", 60, "/stores/" + short(store) + "/check"},
+		{"last segment kept", "/stores/" + store + "/authorization-models", 36, "/stores/01MA55…/authorization-models"},
+		{"last id kept", "/stores/" + store + "/assertions/" + obj, 36, "/stores/01MA…/assertions/" + short(obj)},
+		{"id after models", "/stores/" + store + "/authorization-models/" + obj, 60, "/stores/" + short(store) + "/authorization-models/" + short(obj)},
+	}
+	for _, tc := range tests {
+		got := apiLogElidePath(tc.path, tc.width)
+		if got != tc.want {
+			t.Errorf("%s: got %q want %q", tc.name, got, tc.want)
+		}
+		if w := lipgloss.Width(got); w > tc.width {
+			t.Errorf("%s: width %d exceeds %d: %q", tc.name, w, tc.width, got)
+		}
+		// Besides the ID elisions, at most one extra ellipsis, and never in the last segment.
+		last := got[strings.LastIndex(got, "/")+1:]
+		if strings.Count(last, "…") > 1 || (strings.Count(last, "…") == 1 && len([]rune(last)) != 11) {
+			t.Errorf("%s: last segment cut: %q", tc.name, got)
+		}
+	}
+	a := apiLogElidePath("/stores/"+store+"/authorization-models", 36)
+	b := apiLogElidePath("/stores/"+store+"/assertions/"+obj, 36)
+	if a == b {
+		t.Errorf("distinct endpoints render identically: %q", a)
+	}
+}
+
+func TestAPILogBodyWrapKeepsIndent(t *testing.T) {
+	long := `{"continuation_token":"` + strings.Repeat("abcdefghij", 20) + `"}`
+	m := apiLogModel(apilog.Entry{
+		Method: "POST", URL: "https://api.example/read", Status: 200, StatusText: "200 OK",
+		RespBody: []byte(long),
+	})
+	m.sh.SetSize(80, 30)
+	m.apiLogTab = apiLogTabRespBody
+	m.refreshAPILogVP()
+	lines := strings.Split(ansi.Strip(m.apiLogVP.View()), "\n")
+	cont := 0
+	for _, l := range lines {
+		if strings.Contains(l, "abcdefghij") && !strings.Contains(l, "continuation_token") {
+			cont++
+			if !strings.HasPrefix(l, "  ") {
+				t.Errorf("continuation row starts at column 0: %q", l)
+			}
+		}
+	}
+	if cont == 0 {
+		t.Fatalf("expected wrapped continuation rows:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+func TestAPILogRawPrettyHintOnlyOnBodies(t *testing.T) {
+	const hint = "v raw/pretty"
+	for _, tc := range []struct {
+		tab  int
+		want bool
+	}{{0, false}, {apiLogTabReqBody, true}, {2, false}, {apiLogTabRespBody, true}} {
+		wide := apiLogModel(sampleEntry())
+		wide.focus, wide.apiLogTab = shell.FocusPanel, tc.tab
+		if got := strings.Contains(strings.Join(wide.statusKeys(), " | "), hint); got != tc.want {
+			t.Errorf("wide footer tab %d: hint present=%v want %v", tc.tab, got, tc.want)
+		}
+		narrow := apiLogModel(sampleEntry())
+		narrow.focus, narrow.detailFull, narrow.apiLogTab = shell.FocusPanel, true, tc.tab
+		narrow.sh.SetSize(70, 30)
+		if !narrow.detailShown() {
+			t.Fatal("fixture does not show the narrow detail")
+		}
+		if got := strings.Contains(footerStateText(narrow), hint); got != tc.want {
+			t.Errorf("narrow footer tab %d: hint present=%v want %v", tc.tab, got, tc.want)
+		}
+	}
+}

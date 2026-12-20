@@ -320,7 +320,7 @@ func apiLogRow(e apilog.Entry, width, hscroll int) string {
 	}
 	var shown string
 	if hscroll == 0 {
-		shown = midTruncate(string(pr), pathW)
+		shown = apiLogElidePath(string(pr), pathW)
 	} else {
 		shown = mergeEllipses(ansi.Truncate(string(pr), pathW, "…"))
 	}
@@ -342,6 +342,35 @@ func midTruncate(s string, w int) string {
 	head := (w - 1) / 3
 	tail := w - 1 - head
 	return mergeEllipses(ansi.Truncate(s, head, "") + "…" + ansi.TruncateLeft(s, lipgloss.Width(s)-tail, ""))
+}
+
+// shortIDRE matches an ID already shortened by midElide.
+var shortIDRE = regexp.MustCompile(`^[0-9A-Z]{6}…[0-9A-Z]{4}$`)
+
+// apiLogElidePath fits a request path into w columns. IDs are shortened the
+// same way on every row; when the path is still too wide, one further "…"
+// replaces the middle, so the last segment (the endpoint, or the ID it ends
+// on, with the segment naming it) is never cut. A last segment too wide on its own falls back to midTruncate.
+func apiLogElidePath(path string, w int) string {
+	path = elideULIDs(path)
+	if lipgloss.Width(path) <= w {
+		return path
+	}
+	i := strings.LastIndex(path, "/")
+	if i <= 0 {
+		return midTruncate(path, w)
+	}
+	// An ID alone does not name the endpoint, so the segment before it stays too.
+	if j := strings.LastIndex(path[:i], "/"); j > 0 && shortIDRE.MatchString(path[i+1:]) &&
+		w-1-lipgloss.Width(path[j:]) >= 1 {
+		i = j
+	}
+	last := path[i:]
+	room := w - 1 - lipgloss.Width(last)
+	if room < 1 {
+		return midTruncate(path, w)
+	}
+	return mergeEllipses(ansi.Truncate(path[:i], room, "") + "…" + last)
 }
 
 // mergeEllipses collapses a run of "…" into one, so a cut that lands next to an
@@ -604,6 +633,22 @@ func renderBody(raw []byte, pretty bool) string {
 	return safeMultiline(string(raw))
 }
 
+// wrapKeepIndent wraps each line of s to w columns, starting every continuation
+// row at the line's own leading indent so a long JSON value stays under its key.
+func wrapKeepIndent(s string, w int) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		rest := strings.TrimLeft(l, " \t")
+		indent := l[:len(l)-len(rest)]
+		if lipgloss.Width(l) <= w || lipgloss.Width(indent) > w/2 {
+			continue
+		}
+		wrapped := strings.Split(ansi.Hardwrap(rest, w-lipgloss.Width(indent), true), "\n")
+		lines[i] = indent + strings.Join(wrapped, "\n"+indent)
+	}
+	return strings.Join(lines, "\n")
+}
+
 // refreshAPILogVP rebuilds the detail viewport for the current selection. It
 // lazily creates the viewport, clamps the selection into range, and sizes the
 // viewport to the space left below the fixed header (whose tab strip may wrap
@@ -659,7 +704,7 @@ func (m *Model) refreshAPILogVP() {
 		m.apiLogVP.SetContent("")
 		return
 	}
-	m.apiLogVP.SetContent(apiLogSection(e, m.apiLogPretty, m.apiLogTab))
+	m.apiLogVP.SetContent(wrapKeepIndent(apiLogSection(e, m.apiLogPretty, m.apiLogTab), cw))
 	// Scroll position is preserved here so an incidental re-render (a new
 	// request captured while reading, or a terminal resize) doesn't snap the
 	// detail back to the top. Callers that change the selected entry reset it
