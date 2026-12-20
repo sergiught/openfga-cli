@@ -328,9 +328,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.graph = msg.graph
 		m.modelDSL = msg.dsl
 		m.initGraphState()
-		m.graphVP.SetContent(m.renderGraph())
-		m.resetGraphScroll()
-		m.revealSelectedGraphCard()
+		body := m.renderGraph()
+		m.graphVP.SetContent(body)
+		m.openGraph(body)
 		// The query form's placeholders come from the model.
 		m.rebuildQueryFormKeeping()
 		// A failed persist must never be reported as a clean success — see

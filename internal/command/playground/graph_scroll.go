@@ -218,6 +218,20 @@ func (m *Model) selectGraphCard(delta int) fga.CardBounds {
 	return b
 }
 
+// openGraph puts a freshly rendered graph (body, already set as the viewport's
+// content) at its starting position: on the selected card when there is one,
+// else on the first row that draws something within the viewport's width,
+// since the layout can leave the top-left of the canvas blank for a whole
+// screenful. snapGraphTo clamps, so a graph that fits does not move.
+func (m *Model) openGraph(body string) {
+	m.resetGraphScroll()
+	if m.graphSel == "" {
+		m.snapGraphTo(firstVisibleRow(body, m.graphVP.Width()))
+		return
+	}
+	m.revealSelectedGraphCard()
+}
+
 // revealGraphColumns pans the viewport horizontally just enough to show b,
 // keeping its left edge (and so its title) in view when b is wider than it.
 func (m *Model) revealGraphColumns(b fga.CardBounds) {

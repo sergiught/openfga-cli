@@ -249,10 +249,8 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			m.initGraphState()
 			body := m.renderGraph()
 			m.graphVP.SetContent(body)
-			m.resetGraphScroll()
-			m.revealSelectedGraphCard()
+			m.openGraph(body)
 			if m.graphView == 1 {
-				m.snapGraphTo(firstVisibleRow(body, m.graphVP.Width()))
 				m.status = "cost view — v for diagram"
 			} else {
 				m.status = "model diagram — v for cost view"
