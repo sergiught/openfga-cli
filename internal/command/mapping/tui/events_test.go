@@ -415,3 +415,25 @@ func TestCancellingTheDiscardKeepsTheText(t *testing.T) {
 		}
 	}
 }
+
+func TestEventPasteRefusesOver256KB(t *testing.T) {
+	h := newHarness(t, freshRule(), nil, openTrigger)
+	p := openPaste(t, h)
+	h.send(tea.PasteMsg{Content: "{}"})
+	h.send(tea.PasteMsg{Content: strings.Repeat("a", 300<<10)})
+	if got := p.area.Value(); got != "{}" {
+		t.Fatalf("value changed to %d bytes", len(got))
+	}
+	if toast := h.lastToast(); !strings.Contains(toast.Text, "256 KB") {
+		t.Fatalf("toast = %+v", toast)
+	}
+}
+
+func TestEventPasteStopsBlinkingOver16KiB(t *testing.T) {
+	h := newHarness(t, freshRule(), nil, openTrigger)
+	p := openPaste(t, h)
+	h.send(tea.PasteMsg{Content: strings.Repeat("a", 20<<10)})
+	if p.area.Styles().Cursor.Blink {
+		t.Fatal("cursor still blinks over 16 KiB")
+	}
+}

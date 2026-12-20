@@ -836,3 +836,23 @@ func TestFormFieldIsOneNoteRowTall(t *testing.T) {
 		t.Fatalf("note row = %q, want the error", rows[2])
 	}
 }
+
+func TestTextFieldCapsAt1024Runes(t *testing.T) {
+	big := strings.Repeat("é", 5000)
+	f := NewForm(New("Name", ""))
+	f.Insert(0, big)
+	if n := len([]rune(f.Values()[0])); n != 1024 {
+		t.Fatalf("insert kept %d runes, want 1024", n)
+	}
+	g := NewForm(New("Name", ""))
+	g.Init()
+	g.Update(tea.PasteMsg{Content: big})
+	if n := len([]rune(g.Values()[0])); n != 1024 {
+		t.Fatalf("paste kept %d runes, want 1024", n)
+	}
+	a := NewForm(NewArea("Expr", ""))
+	a.Insert(0, big)
+	if n := len([]rune(a.Values()[0])); n != 5000 {
+		t.Fatalf("area kept %d runes, want 5000", n)
+	}
+}

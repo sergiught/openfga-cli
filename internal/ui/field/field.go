@@ -49,11 +49,17 @@ type Field struct {
 	set      string   // value() right after that
 }
 
+// maxTextRunes caps single-line fields; text areas are not capped.
+const maxTextRunes = 1024
+
 // New returns a text field with the given label and placeholder.
 func New(label, placeholder string) *Field {
 	in := textinput.New()
 	in.Placeholder = placeholder
 	in.Prompt = ""
+	// A single-line value is a name, id or path; a megabyte of keys or paste
+	// would make every redraw re-window it.
+	in.CharLimit = maxTextRunes
 	// Theme the input so it matches the rest of the UI: the library defaults
 	// leak a 256-color placeholder gray and a white reverse-video cursor.
 	st := in.Styles()

@@ -227,6 +227,11 @@ func (c *eventPick) help() (string, string) {
 
 func (c *eventPick) filtering() bool { return c.list.SettingFilter() }
 
+const (
+	maxEventPaste    = 256 << 10
+	quietCursorAbove = 16 << 10
+)
+
 // eventPaste takes one event payload pasted as JSON.
 type eventPaste struct {
 	s    *Session
@@ -270,9 +275,25 @@ func (c *eventPaste) Update(msg tea.Msg) (component, tea.Cmd) {
 			return c, nil
 		}
 	}
+	if p, ok := msg.(tea.PasteMsg); ok && len(p.Content) > maxEventPaste {
+		c.s.post(toastMsg{text: "paste is larger than 256 KB; load it from a file instead", err: true})
+		return c, nil
+	}
 	var cmd tea.Cmd
 	c.area, cmd = c.area.Update(msg)
+	c.setBlink()
 	return c, cmd
+}
+
+// setBlink holds the cursor still while the value is over 16 KiB: every blink
+// repaints the whole area.
+func (c *eventPaste) setBlink() {
+	blink := len(c.area.Value()) <= quietCursorAbove
+	st := c.area.Styles()
+	if st.Cursor.Blink != blink {
+		st.Cursor.Blink = blink
+		c.area.SetStyles(st)
+	}
 }
 
 func (c *eventPaste) View(width, height int) string {
