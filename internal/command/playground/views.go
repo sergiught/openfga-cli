@@ -376,7 +376,10 @@ func (m Model) dialogContent() (string, string) {
 		}
 		if m.paletteCompact() {
 			// No title or spacer rows: the list gets the room.
-			return "", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render(icons.ASCII("↑↓ · ↵ run · esc/ctrl+k"))
+			w, _ := m.sh.DialogSize()
+			hint := ansi.Wrap(icons.ASCII("↑↓ · ↵ run · esc/ctrl+k"), w, "")
+			list := clipRows(m.paletteList.View(), m.sh.DialogBodyRows(false)-1-strings.Count(hint, "\n")-1)
+			return "", prompt + "\n" + list + "\n" + style.Faint.Render(hint)
 		}
 		return "Command palette", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render(icons.ASCII("↑↓ choose · ↵ run · esc/ctrl+k close"))
 	case m.wb.newPromptOpen:
@@ -399,8 +402,12 @@ func (m Model) dialogContent() (string, string) {
 		// server reason can't push the pinned footer off-screen.
 		w, _ := m.sh.DialogSize()
 		sub := strings.Split(ansi.Wrap(subtitle, w, ""), "\n")
-		if len(sub) > formHeadRows(formTupleFilter) {
-			sub = sub[:formHeadRows(formTupleFilter)]
+		head, _ := m.formRows()
+		if head == 0 { // no room above the form at this size
+			return "Filter Tuples", m.form.View()
+		}
+		if len(sub) > head {
+			sub = sub[:head]
 			sub[len(sub)-1] = ansi.Truncate(sub[len(sub)-1], max(w-1, 1), "") + "…"
 		}
 		return "Filter Tuples", style.Faint.Render(strings.Join(sub, "\n")) + "\n" + m.form.View()
@@ -419,10 +426,9 @@ func (m Model) dialogContent() (string, string) {
 		if m.loading && len(m.models) == 0 {
 			inner = m.spinner.View() + " loading models…"
 		}
-		return "Switch model", inner + "\n" + style.Faint.Render(icons.ASCII("↑↓ choose · / filter · enter load · q/esc cancel"))
+		return "Switch model", m.pickerBody(inner, "↑↓ choose · / filter · enter load · q/esc cancel", "↑↓ · / · ↵ load · esc")
 	case m.section == secQuery && m.historyPicking:
-		return "Recent queries", m.historyList.View() + "\n" +
-			style.Faint.Render(icons.ASCII("↑↓ choose · / filter · enter rerun · q/esc cancel"))
+		return "Recent queries", m.pickerBody(m.historyList.View(), "↑↓ choose · / filter · enter rerun · q/esc cancel", "↑↓ · / · ↵ rerun · esc")
 	}
 	return "", ""
 }
@@ -1930,13 +1936,47 @@ func (m *Model) fitForm() {
 	if m.form == nil {
 		return
 	}
-	w, h := m.sh.DialogSize()
+	w, _ := m.sh.DialogSize()
 	m.form.SetWidth(w)
+	_, rows := m.formRows()
+	m.form.SetHeight(rows)
+}
+
+// formRows splits the rows the open form dialog has for content (the budget
+// DialogSize gives, less extra footer lines) into the rows above the form and
+// the form's own. The form comes first: it keeps two rows (label and input)
+// before anything above it does.
+func (m Model) formRows() (head, form int) {
+	_, h := m.sh.DialogSize()
 	extra := 0
 	if hint := formFooterHint(m.formKind); hint != "" {
 		extra = m.sh.DialogFooterRows(hint) - 2
 	}
-	m.form.SetHeight(max(h-formHeadRows(m.formKind)-extra, 1))
+	avail := h - extra
+	head = min(formHeadRows(m.formKind), max(avail-2, 0))
+	return head, max(avail-head, 1)
+}
+
+// pickerBody is a picker's list over its one-row hint: the short hint when the
+// long one would wrap, and the list cut to the rows the box has left, so the
+// first item stays on screen at the smallest sizes.
+func (m Model) pickerBody(list, long, short string) string {
+	w, _ := m.sh.DialogSize()
+	hint := icons.ASCII(long)
+	if ansi.StringWidth(hint) > w {
+		hint = icons.ASCII(short)
+	}
+	hint = ansi.Wrap(hint, w, "")
+	return clipRows(list, m.sh.DialogBodyRows(true)-strings.Count(hint, "\n")-1) + "\n" + style.Faint.Render(hint)
+}
+
+// clipRows keeps the first rows lines of s.
+func clipRows(s string, rows int) string {
+	lines := strings.Split(s, "\n")
+	if len(lines) <= rows {
+		return s
+	}
+	return strings.Join(lines[:max(rows, 1)], "\n")
 }
 
 // paletteCompact reports whether the terminal is short enough that the

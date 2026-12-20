@@ -2575,3 +2575,50 @@ func TestScrollingDialogFooterIsOneLine(t *testing.T) {
 		}
 	}
 }
+
+// A body that fits only once the gaps are given up is drawn without them and
+// without a scroll cue; one that fits with the gaps keeps them.
+func TestDialogGivesUpItsGapsBeforeScrolling(t *testing.T) {
+	const footer = "enter ok"
+	rowsOf := func(h int, body string) []string {
+		s := New()
+		s.SetSize(40, h)
+		s.SetTop("top", "", "")
+		s.SetMain("Title", "body")
+		s.SetDialog("Dlg", body)
+		s.SetDialogFooter(footer)
+		return strings.Split(ansi.Strip(s.View()), "\n")
+	}
+	index := func(rows []string, sub string) int {
+		for y, r := range rows {
+			if strings.Contains(r, sub) {
+				return y
+			}
+		}
+		return -1
+	}
+	// 40x10: body area 7 rows = border 2 + title 1 + footer 1 + 3 left.
+	rows := rowsOf(10, "aa\nbb\ncc")
+	v := strings.Join(rows, "\n")
+	if strings.Contains(v, "more") || strings.Contains(v, "pgup") {
+		t.Fatalf("a body that fits without the gaps scrolls:\n%s", v)
+	}
+	if index(rows, "Dlg")+1 != index(rows, "aa") || index(rows, "cc")+1 != index(rows, "enter ok") {
+		t.Fatalf("the gaps should be given up:\n%s", v)
+	}
+	// 40x16: the same body fits with both gaps, and keeps them.
+	rows = rowsOf(16, "aa\nbb\ncc")
+	if index(rows, "aa")-index(rows, "Dlg") != 2 || index(rows, "enter ok")-index(rows, "cc") != 2 {
+		t.Fatalf("a body that fits with the gaps lost them:\n%s", strings.Join(rows, "\n"))
+	}
+}
+
+func TestDialogSizeUsesTheGapRowsAtTheSmallestSizes(t *testing.T) {
+	for h, want := range map[int]int{10: 3, 11: 3, 12: 3, 13: 4, 14: 5, 24: 14} {
+		s := New()
+		s.SetSize(40, h)
+		if _, got := s.DialogSize(); got != want {
+			t.Errorf("height %d: DialogSize rows = %d, want %d", h, got, want)
+		}
+	}
+}

@@ -873,6 +873,7 @@ func (f *Form) hasVisibleAfter(i int) bool {
 func (f *Form) View() string {
 	blocks := make([][]string, len(f.fields))
 	starts := make([]int, len(f.fields))
+	labelRows := make([]int, len(f.fields))
 	var lines []string
 	for i, fl := range f.fields {
 		if !f.Visible(i) {
@@ -889,7 +890,9 @@ func (f *Form) View() string {
 		if focused {
 			labelSt = labelSt.Bold(true).Foreground(style.Primary)
 		}
-		b.WriteString(labelSt.Render(fl.label) + "\n" + fl.inputView(focused))
+		label := labelSt.Render(fl.label)
+		labelRows[i] = strings.Count(label, "\n") + 1
+		b.WriteString(label + "\n" + fl.inputView(focused))
 		block := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
 		// A validated field always owns one row for its message, blank while
 		// the value is fine, so an error appearing never moves what is below.
@@ -925,6 +928,10 @@ func (f *Form) View() string {
 		}
 		start := starts[f.focus]
 		end := start + len(blocks[f.focus])
+		if f.height == 1 && f.fields[f.focus].err == "" && labelRows[f.focus] < len(blocks[f.focus]) {
+			// One row: the input, where the user types, over its label.
+			return lines[start+labelRows[f.focus]]
+		}
 		if fl := f.fields[f.focus]; fl.err == "" {
 			if f.offers {
 				end++ // the candidates row follows the block and belongs to the focused field

@@ -376,7 +376,10 @@ func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 		head = append(head, m.spinner.View()+" writing optimized model…")
 		foot = style.Faint.Render("writing… (esc disabled)")
 	}
-	return head, foot, max(0, h-len(head)-2)
+	// The footer wraps like a shell footer, so `esc cancel` stays readable at
+	// 40 columns, and the rows under the diff are budgeted for it.
+	foot = ansi.Wrap(foot, max(1, w), "")
+	return head, foot, max(0, h-len(head)-1-strings.Count(foot, "\n")-1)
 }
 
 // newerVersions describes how many model versions are newer than the one
@@ -438,10 +441,11 @@ func (m Model) writeDialogBody() string {
 	d := m.wrappedDialogBody()
 	start := max(0, min(m.opt.dialogScroll, len(d)-diffH))
 	lines = append(lines, d[start:min(len(d), start+diffH)]...)
-	if len(lines) > h-1 {
-		lines = lines[:max(0, h-1)]
+	// At least one content row stays above the footer however tall it wraps.
+	if keep := max(h-(strings.Count(foot, "\n")+1), 1); len(lines) > keep {
+		lines = lines[:keep]
 	}
-	lines = append(lines, foot)
+	lines = append(lines, strings.Split(foot, "\n")...)
 	for i, l := range lines {
 		lines[i] = ansi.Truncate(l, w, "…")
 	}

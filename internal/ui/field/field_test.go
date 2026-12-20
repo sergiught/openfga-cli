@@ -726,3 +726,24 @@ func TestWindowedFormDoesNotOpenOnBlankRows(t *testing.T) {
 		}
 	}
 }
+
+// A one-row window shows the focused input, where the user types; two rows
+// show its label as well.
+func TestWindowedFormOneRowShowsTheInput(t *testing.T) {
+	for _, h := range []int{1, 2} {
+		f := NewForm(New("One", ""), New("Two", ""), New("Three", ""))
+		f.SetWidth(40)
+		f.SetHeight(h)
+		f.Init()
+		f.FocusIndex(1)
+		f.Update(key("z"))
+		f.Update(key("q"))
+		v := ansi.Strip(f.View())
+		if lipgloss.Height(f.View()) != h || !strings.Contains(v, "zq") {
+			t.Fatalf("height %d: want %d rows with the typed text:\n%s", h, h, v)
+		}
+		if has := strings.Contains(v, "Two"); has != (h == 2) {
+			t.Fatalf("height %d: label shown = %v:\n%s", h, has, v)
+		}
+	}
+}

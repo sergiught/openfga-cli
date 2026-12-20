@@ -393,10 +393,11 @@ type dialogLayout struct {
 }
 
 // layoutFor lays the box out with footerLines footer rows (none when footer is
-// empty). The blank under the title and the blank above the footer are the
-// first rows given up when the box would not fit the body area with at least
-// one body row.
-func (s *Shell) layoutFor(footer string, footerLines int) dialogLayout {
+// empty). The blank above the footer and the blank under the title are the
+// first rows given up (in that order) when the box would not fit the body
+// area with at least need body rows.
+func (s *Shell) layoutFor(footer string, footerLines, need int) dialogLayout {
+	need = max(need, 1)
 	l := dialogLayout{titleGap: 1, footerGap: 1, footerRows: footerLines}
 	fixed := 2 // border
 	if s.dialogTitle == "" {
@@ -409,10 +410,10 @@ func (s *Shell) layoutFor(footer string, footerLines int) dialogLayout {
 	} else {
 		fixed += footerLines
 	}
-	if s.bodyHeight()-fixed-l.titleGap-l.footerGap < 1 {
+	if s.bodyHeight()-fixed-l.titleGap-l.footerGap < need {
 		l.footerGap = 0
 	}
-	if s.bodyHeight()-fixed-l.titleGap-l.footerGap < 1 {
+	if s.bodyHeight()-fixed-l.titleGap-l.footerGap < need {
 		l.titleGap = 0
 	}
 	l.bodyRows = max(s.bodyHeight()-fixed-l.titleGap-l.footerGap, 1)
@@ -425,12 +426,12 @@ func (s *Shell) layoutFor(footer string, footerLines int) dialogLayout {
 // for its widest form, with " · N more" at the largest N, so the box does not
 // change height while scrolling.
 func (s *Shell) layout(body string) dialogLayout {
-	l := s.layoutFor(s.dialogFooter, s.footerLines())
 	n := strings.Count(s.wrapDialogBody(body), "\n") + 1
+	l := s.layoutFor(s.dialogFooter, s.footerLines(), n)
 	if n <= l.bodyRows {
 		return l
 	}
-	l = s.layoutFor(scrollCue, s.wrappedRows(s.scrollFooter(n)))
+	l = s.layoutFor(scrollCue, s.wrappedRows(s.scrollFooter(n)), 1)
 	l.scrolling = true
 	return l
 }
@@ -715,11 +716,27 @@ func (s *Shell) dialogSize(wide bool) (int, int) {
 	if w < 1 {
 		w = 1
 	}
-	h := s.bodyHeight() - 6 // border(2), title+blank(2), footer spacer(2)
+	// With both gap rows (border 2, title+blank 2, footer spacer 2) the budget
+	// is bodyHeight-6. layout gives the gaps up before it scrolls, so a short
+	// terminal may spend them on up to 3 content rows. A caller whose title or
+	// footer takes more than one row each subtracts the extra (DialogFooterRows).
+	h := max(s.bodyHeight()-6, min(s.bodyHeight()-4, 3))
 	if h < 1 {
 		h = 1
 	}
 	return w, h
+}
+
+// DialogBodyRows is the most body rows a dialog can show once it has given up
+// its gap rows and has no pinned footer: the room a self-windowing dialog
+// (a picker, the palette) may fill without the shell scrolling it. titled
+// says whether the dialog has a title row.
+func (s *Shell) DialogBodyRows(titled bool) int {
+	fixed := 2
+	if titled {
+		fixed++
+	}
+	return max(s.bodyHeight()-fixed, 1)
 }
 
 // WideDialogSize is DialogSize for a dialog set with SetWideDialog: the same
