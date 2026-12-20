@@ -86,3 +86,58 @@ func TestSmallModelOpensOnItsFirstDrawnRow(t *testing.T) {
 		}
 	}
 }
+
+// The card rise draws cards a few at a time; a model that loads while it runs
+// must open where the settled diagram says, and keep that offset through every
+// frame until the rise settles.
+func TestModelOpenedDuringTheCardRiseKeepsItsOffset(t *testing.T) {
+	enableMotion(t)
+	for _, c := range []struct {
+		name string
+		g    fga.Graph
+		h    int
+	}{{"github (no selection)", githubSampleGraph(t), 10}, {"large (selected card)", largeGraph(), 11}} {
+		m := newTestModel()
+		m, _ = m.Update(tea.WindowSizeMsg{Width: 41, Height: c.h})
+		var enter, load tea.Cmd
+		m, enter = m.Update(key("3"))
+		m, load = m.Update(modelLoadedMsg{modelID: "m", graph: c.g})
+		cmd := tea.Batch(enter, load)
+		want := func(mm Model) int {
+			if mm.graphSel == "" {
+				return min(firstVisibleRow(mm.graphVP.GetContent(), mm.graphVP.Width()), mm.graphMaxOffset())
+			}
+			b, _ := mm.cardBounds(mm.graphSel)
+			return min(b.Y, mm.graphMaxOffset())
+		}
+		om := m.(Model)
+		first := om.graphVP.YOffset()
+		t.Logf("%s: opened at %d, %d lines", c.name, first, om.graphVP.TotalLineCount())
+		for i := 0; i < 80 && cmd != nil; i++ {
+			frames := frameMsgs(cmd)
+			if len(frames) == 0 {
+				break
+			}
+			m, cmd = m.Update(frames[0])
+			fm := m.(Model)
+			if got := fm.graphVP.YOffset(); got != first {
+				t.Errorf("%s: frame %d moved the offset from %d to %d", c.name, i, first, got)
+			}
+			if !fm.graphAnimating() {
+				break
+			}
+		}
+		mm := m.(Model)
+		if mm.graphAnimating() {
+			t.Fatalf("%s: the rise never settled", c.name)
+		}
+		if got := mm.graphVP.YOffset(); got != want(mm) {
+			t.Errorf("%s: settled at %d, want %d", c.name, got, want(mm))
+		}
+		if c.g.Types != nil && mm.graphSel == "" {
+			if row := strings.Split(ansi.Strip(mm.graphVP.View()), "\n")[0]; strings.TrimSpace(row) == "" {
+				t.Errorf("%s: first viewport row is blank", c.name)
+			}
+		}
+	}
+}

@@ -226,6 +226,18 @@ func (m *Model) selectGraphCard(delta int) fga.CardBounds {
 func (m *Model) openGraph(body string) {
 	m.resetGraphScroll()
 	if m.graphSel == "" {
+		// The card rise draws cards a few at a time, so the first drawn row
+		// of an in-flight frame is not where the settled diagram starts.
+		if m.graphAnimating() && m.graphView == 0 {
+			opts := m.graphOpts()
+			opts.Anim = nil
+			out, _ := m.graph.RenderDiagramCached(m.graphCache, opts)
+			if _, rest, ok := strings.Cut(out, "\n\n"); ok {
+				body = rest
+			} else {
+				body = out
+			}
+		}
 		m.snapGraphTo(firstVisibleRow(body, m.graphVP.Width()))
 		return
 	}
@@ -243,8 +255,9 @@ func (m *Model) revealGraphColumns(b fga.CardBounds) {
 }
 
 // revealSelectedGraphCard moves the viewport, without animation, to the
-// selected card when its title is off screen or the card is cut off. A large model opens on its
-// first card, which can sit far below or right of the canvas origin.
+// selected card when its title is off screen or the card is cut off. A large
+// model opens on its first card, which can sit far below or right of the
+// canvas origin.
 func (m *Model) revealSelectedGraphCard() {
 	b, ok := m.cardBounds(m.graphSel)
 	if !ok {
