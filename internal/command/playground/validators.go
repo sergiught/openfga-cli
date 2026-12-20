@@ -13,28 +13,34 @@ import (
 // on an empty value — required-ness is enforced at submit — so navigating an
 // empty field never nags; only a non-empty, malformed value is flagged.
 
-func vUser(s string) error {
-	if s = strings.TrimSpace(s); s == "" {
+// vUser and vObject take the example their field's placeholder shows, so the
+// message and the placeholder always quote the same value.
+func vUser(example string) func(string) error {
+	return func(s string) error {
+		if s = strings.TrimSpace(s); s == "" {
+			return nil
+		}
+		if !strings.Contains(s, ":") {
+			return errors.New("must be type:id (e.g. " + example + ")")
+		}
 		return nil
 	}
-	if !strings.Contains(s, ":") {
-		return errors.New("must be type:id (e.g. user:anne)")
-	}
-	return nil
 }
 
-func vObject(s string) error {
-	if s = strings.TrimSpace(s); s == "" {
+func vObject(example string) func(string) error {
+	return func(s string) error {
+		if s = strings.TrimSpace(s); s == "" {
+			return nil
+		}
+		typ, id := fga.SplitObject(s)
+		if typ == "" || id == "" {
+			return errors.New("must be type:id (e.g. " + example + ")")
+		}
+		if id == "*" || strings.Contains(s, "#") {
+			return errors.New("must be a concrete type:id")
+		}
 		return nil
 	}
-	typ, id := fga.SplitObject(s)
-	if typ == "" || id == "" {
-		return errors.New("must be type:id (e.g. document:roadmap)")
-	}
-	if id == "*" || strings.Contains(s, "#") {
-		return errors.New("must be a concrete type:id")
-	}
-	return nil
 }
 
 func vJSON(s string) error {

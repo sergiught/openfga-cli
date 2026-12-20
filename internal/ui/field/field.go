@@ -12,6 +12,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
@@ -474,7 +475,7 @@ type Form struct {
 	width     int    // content width of the labels
 	height    int    // maximum rendered rows; 0 means unconstrained
 	visible   []bool // per-field visibility; nil means every field is visible
-	offers    bool   // some field has offered completions; keeps the gap row steady
+	offers    bool   // some field has offered completions; every field then reserves a candidates row
 }
 
 // NewForm builds a form; the first field takes focus on Init.
@@ -843,6 +844,29 @@ func (f *Form) Reset() {
 	}
 }
 
+// errRow is the validation row: err in red, cut to one row with an ellipsis
+// when it is wider than the form, or blank when there is no error.
+func (f *Form) errRow(err string) string {
+	if err == "" {
+		return ""
+	}
+	msg := "  " + err
+	if f.width > 0 {
+		msg = ansi.Truncate(msg, f.width, "…")
+	}
+	return lipgloss.NewStyle().Foreground(style.Red).Render(msg)
+}
+
+// hasVisibleAfter reports whether a visible field follows field i.
+func (f *Form) hasVisibleAfter(i int) bool {
+	for j := i + 1; j < len(f.fields); j++ {
+		if f.Visible(j) {
+			return true
+		}
+	}
+	return false
+}
+
 // View renders fields stacked: label, input, optional error. The focused
 // field's whole row (label + input) is filled with the highlight; the others
 // render plain so only the active field is emphasized.
@@ -850,7 +874,6 @@ func (f *Form) View() string {
 	blocks := make([][]string, len(f.fields))
 	starts := make([]int, len(f.fields))
 	var lines []string
-	prev := -1
 	for i, fl := range f.fields {
 		if !f.Visible(i) {
 			starts[i] = len(lines)
@@ -867,38 +890,28 @@ func (f *Form) View() string {
 			labelSt = labelSt.Bold(true).Foreground(style.Primary)
 		}
 		b.WriteString(labelSt.Render(fl.label) + "\n" + fl.inputView(focused))
-		if fl.err != "" {
-			b.WriteString("\n" + lipgloss.NewStyle().Foreground(style.Red).Render("  "+fl.err))
-		}
 		block := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
+		// A validated field always owns one row for its message, blank while
+		// the value is fine, so an error appearing never moves what is below.
+		if fl.validate != nil || fl.err != "" {
+			block = append(block, f.errRow(fl.err))
+		}
 		blocks[i] = block
 		starts[i] = len(lines)
-		if len(lines) > 0 {
-			// The spacer under the focused field carries its matches line.
-			spacer := ""
-			gap := false
-			if prev == f.focus && !f.completed {
-				spacer = f.fields[prev].matchesLine(f.width - 3)
-				// Once the form offers completions, the focused field keeps a
-				// blank row under its candidates line, whether or not it shows
-				// one, so the next label never sits flush against it and the
-				// form keeps its height as matches come and go and focus moves.
-				gap = f.offers
-			}
-			lines = append(lines, spacer)
-			starts[i]++
-			if gap {
-				lines = append(lines, "")
-				starts[i]++
-			}
-		}
 		lines = append(lines, block...)
-		prev = i
-	}
-	if f.offers && prev >= 0 && prev == f.focus && !f.completed {
-		// The last visible field has no spacer below it; give it one row
-		// for its matches so the form is as tall as with any other focus.
-		lines = append(lines, f.fields[prev].matchesLine(f.width-3))
+		if f.offers {
+			// Every field of a form that offers completions owns a candidates
+			// row, filled only while the field has focus, so the labels below
+			// stay put as focus moves and matches come and go.
+			row := ""
+			if focused {
+				row = fl.matchesLine(f.width - 3)
+			}
+			lines = append(lines, row)
+		}
+		if f.hasVisibleAfter(i) {
+			lines = append(lines, "")
+		}
 	}
 	if f.height > 0 && len(lines) > f.height && blocks[f.focus] != nil {
 		focusBlock := blocks[f.focus]

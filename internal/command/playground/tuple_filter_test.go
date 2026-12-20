@@ -816,6 +816,7 @@ func TestTupleFilterFormValidatesUser(t *testing.T) {
 	m := openTupleFilter(t)
 	mm := m.(Model)
 	mm.form.SetValues([]string{"anne", "", "document:roadmap"}) // user with no colon
+	mm.form.SetWidth(120)                                       // wide enough that the message is not cut to one row
 	m, _ = tea.Model(mm).Update(ctrlS())
 	if m.(Model).formKind != formTupleFilter {
 		t.Fatal("a malformed user must keep the form open")

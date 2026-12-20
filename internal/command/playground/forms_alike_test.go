@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -9,6 +10,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
 )
 
 func formModel(t *testing.T, kind formKind) Model {
@@ -150,18 +153,107 @@ func TestFormCandidatesLineIsFollowedByABlankRow(t *testing.T) {
 	}
 }
 
-// TestFormKeepsItsHeightAsFocusMoves pins that the blank row under the
-// candidates line stays put when focus leaves a suggesting field, so the
-// rows below the form never shift by one.
+// TestFormKeepsItsHeightAsFocusMoves pins that neither the height nor any
+// label's row changes as focus moves, matches come and go, or the Object
+// validation message appears.
 func TestFormKeepsItsHeightAsFocusMoves(t *testing.T) {
 	for _, kind := range []formKind{formWriteTuple, formWriteAssertion} {
 		m := formModel(t, kind)
+		// Tall enough that the whole form is on screen, so a scrolling window
+		// cannot pass for a label that moved.
+		nm, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 60})
+		m = nm.(Model)
 		want := lipgloss.Height(m.form.View())
-		for i := 0; i < 4; i++ {
-			nm, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		rows := formLabelRows(m.form.View())
+		for _, label := range []string{"User", "Relation", "Object"} {
+			if _, ok := rows[label]; !ok {
+				t.Fatalf("kind %v: no %s label:\n%s", kind, label, ansi.Strip(m.form.View()))
+			}
+		}
+		step := func(msg tea.Msg, what string) {
+			t.Helper()
+			nm, _ := m.Update(msg)
 			m = nm.(Model)
 			if got := lipgloss.Height(m.form.View()); got != want {
-				t.Fatalf("kind %v: form height %d after %d focus moves, want %d:\n%s", kind, got, i+1, want, ansi.Strip(m.form.View()))
+				t.Fatalf("kind %v: form height %d after %s, want %d:\n%s", kind, got, what, want, ansi.Strip(m.form.View()))
+			}
+			for l, r := range formLabelRows(m.form.View()) {
+				if rows[l] != r {
+					t.Fatalf("kind %v: label %s moved to row %d from %d after %s:\n%s", kind, l, r, rows[l], what, ansi.Strip(m.form.View()))
+				}
+			}
+		}
+		for i := 0; i < 4; i++ {
+			step(tea.KeyPressMsg{Code: tea.KeyDown}, "a focus move")
+		}
+		// Type a malformed object, then leave it: its message appears.
+		m.form.FocusIndex(2)
+		step(tea.KeyPressMsg{Code: 'x', Text: "x"}, "typing")
+		step(tea.KeyPressMsg{Code: tea.KeyUp}, "leaving Object")
+		if !strings.Contains(ansi.Strip(m.form.View()), "must be type:id") {
+			t.Fatalf("kind %v: no Object message:\n%s", kind, ansi.Strip(m.form.View()))
+		}
+	}
+}
+
+func formLabelRows(view string) map[string]int {
+	rows := map[string]int{}
+	for i, l := range strings.Split(ansi.Strip(view), "\n") {
+		switch s := strings.TrimSpace(l); s {
+		case "User", "Relation", "Object":
+			rows[s] = i
+		}
+	}
+	return rows
+}
+
+var exampleInMessage = regexp.MustCompile(`\(e\.g\. ([^)]+)\)`)
+
+// TestValidationExampleMatchesPlaceholder pins that a field's validation message
+// quotes the same example its placeholder shows, with and without a model.
+func TestValidationExampleMatchesPlaceholder(t *testing.T) {
+	edged := suggestGraph()
+	edged.Edges = []fga.DiagramEdge{{Kind: "direct", From: "team", To: "user", Via: "member"}}
+	graphs := map[string]fga.Graph{"no model": {}, "model": suggestGraph(), "model with a direct edge": edged}
+	for name, g := range graphs {
+		forms := map[string]*field.Form{
+			"write tuple": buildWriteTupleForm(60, g),
+			"assertion":   buildWriteAssertionForm(60, g),
+		}
+		for _, mode := range queryModes {
+			forms["query "+mode] = buildQueryForm(mode, 60, false, g)
+		}
+		for fname, f := range forms {
+			checked := 0
+			// Each label's placeholder, read before anything is typed.
+			holders := map[string]string{}
+			pristine := strings.Split(ansi.Strip(f.View()), "\n")
+			for i := 0; i+1 < len(pristine); i++ {
+				if _, ex, ok := strings.Cut(pristine[i+1], "e.g. "); ok {
+					holders[strings.TrimSpace(pristine[i])] = strings.TrimSpace(ex)
+				}
+			}
+			for i := 0; i < len(f.Values()); i++ {
+				f.FocusIndex(i)
+				f.Update(tea.KeyPressMsg{Code: 'z', Text: "z"})
+				f.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+			}
+			f.FocusIndex(len(f.Values()) - 1) // focusing a field hides its own message
+			view := ansi.Strip(f.View())
+			lines := strings.Split(view, "\n")
+			for i, l := range lines {
+				m := exampleInMessage.FindStringSubmatch(l)
+				if m == nil || i < 2 {
+					continue
+				}
+				checked++
+				label := strings.TrimSpace(lines[i-2])
+				if holders[label] != m[1] {
+					t.Errorf("%s/%s: %s message example %q, placeholder %q:\n%s", name, fname, label, m[1], holders[label], view)
+				}
+			}
+			if checked == 0 {
+				t.Errorf("%s/%s: no validation message shown:\n%s", name, fname, view)
 			}
 		}
 	}

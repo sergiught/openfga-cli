@@ -14,7 +14,8 @@ import (
 // modelExamples picks the example user, relation and object the forms show as
 // placeholders: the first relation of the loaded model that takes a plain
 // (non-userset) user type directly. Without such a relation (no model loaded
-// yet) it falls back to the generic document example.
+// yet) it falls back to the generic document example. The validation messages
+// quote these same examples.
 func modelExamples(g fga.Graph) (user, relation, object string) {
 	for _, t := range g.Types {
 		for _, e := range g.Edges {
@@ -135,15 +136,15 @@ func buildQueryForm(mode string, w int, showContext bool, g fga.Graph) *field.Fo
 	// The user/object fields sit at different positions per mode.
 	switch mode {
 	case "check":
-		fields[0].WithValidate(vUser)
-		fields[2].WithValidate(vObject)
+		fields[0].WithValidate(vUser(ph[0]))
+		fields[2].WithValidate(vObject(ph[2]))
 	case "list-objects":
-		fields[2].WithValidate(vUser)
+		fields[2].WithValidate(vUser(ph[2]))
 	case "list-users":
-		fields[0].WithValidate(vObject)
+		fields[0].WithValidate(vObject(ph[0]))
 	case "list-relations":
-		fields[0].WithValidate(vUser)
-		fields[1].WithValidate(vObject)
+		fields[0].WithValidate(vUser(ph[0]))
+		fields[1].WithValidate(vObject(ph[1]))
 	}
 	if showContext {
 		fields = append(fields,
@@ -182,9 +183,9 @@ func buildCreateStoreForm(w int) *field.Form {
 func buildWriteTupleForm(w int, g fga.Graph) *field.Form {
 	u, r, o := modelExamples(g)
 	fields := []*field.Field{
-		field.NewExample("User", u).WithValidate(vUser),
+		field.NewExample("User", u).WithValidate(vUser(u)),
 		field.NewExample("Relation", r),
-		field.NewExample("Object", o).WithValidate(vObject),
+		field.NewExample("Object", o).WithValidate(vObject(o)),
 	}
 	if g.HasConditions() {
 		fields = append(fields,
@@ -229,9 +230,9 @@ func tupleFilterFromForm(vals []string) tupleFilter {
 func buildWriteAssertionForm(w int, g fga.Graph) *field.Form {
 	u, r, o := modelExamples(g)
 	f := field.NewForm(
-		field.NewExample("User", u).WithValidate(vUser),
+		field.NewExample("User", u).WithValidate(vUser(u)),
 		field.NewExample("Relation", r),
-		field.NewExample("Object", o).WithValidate(vObject),
+		field.NewExample("Object", o).WithValidate(vObject(o)),
 		field.NewToggle("Expect", "Allowed", "Denied", true),
 		field.NewExample("Contextual Tuples", "user:anne member team:eng; user:bob viewer doc:1"),
 		field.NewExample("Context (JSON)", `{"current_time":"2023-01-01T00:00:00Z"}`).WithValidate(vJSON),

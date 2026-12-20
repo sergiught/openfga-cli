@@ -3,6 +3,7 @@ package field
 import (
 	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -587,5 +588,105 @@ func TestSelectCapsFoldWithGlyphsOff(t *testing.T) {
 	got := ansi.Strip(f.inputView(true))
 	if !strings.Contains(got, "none >") || strings.Contains(got, "›") {
 		t.Errorf("select caps: %q", got)
+	}
+}
+
+// labelRows maps each label to the row it is drawn on.
+func labelRows(view string, labels ...string) map[string]int {
+	rows := map[string]int{}
+	for i, l := range strings.Split(ansi.Strip(view), "\n") {
+		for _, lb := range labels {
+			if strings.TrimSpace(l) == lb {
+				rows[lb] = i
+			}
+		}
+	}
+	return rows
+}
+
+// A form that offers completions or validates never moves a label: every
+// field reserves its candidates row and its validation row whether or not it
+// has focus, shows candidates or shows an error.
+func TestFormLabelsNeverMove(t *testing.T) {
+	bad := func(string) error { return errors.New("must be type:id (e.g. user:anne)") }
+	f := NewForm(
+		New("One", "").WithValidate(bad),
+		New("Two", "").WithValidate(bad),
+		New("Three", ""),
+	)
+	f.SetWidth(40)
+	f.Init()
+	f.SetSuggestions(0, []string{"alpha:", "alto:"})
+	f.SetSuggestions(2, []string{"gamma", "gem"})
+	labels := []string{"One", "Two", "Three"}
+	var want map[string]int
+	wantH := -1
+	check := func(state string) {
+		t.Helper()
+		v := f.View()
+		got := labelRows(v, labels...)
+		if len(got) != 3 {
+			t.Fatalf("%s: labels missing:\n%s", state, ansi.Strip(v))
+		}
+		if want == nil {
+			want, wantH = got, lipgloss.Height(v)
+		}
+		for _, l := range labels {
+			if got[l] != want[l] {
+				t.Fatalf("%s: label %s on row %d, want %d:\n%s", state, l, got[l], want[l], ansi.Strip(v))
+			}
+		}
+		if h := lipgloss.Height(v); h != wantH {
+			t.Fatalf("%s: height %d, want %d:\n%s", state, h, wantH, ansi.Strip(v))
+		}
+	}
+	for i := 0; i < 3; i++ {
+		f.FocusIndex(i)
+		check("focus " + strconv.Itoa(i))
+		f.Update(key("a")) // candidates appear
+		check("typing " + strconv.Itoa(i))
+	}
+	// Leaving a validated field with a value raises its error on blur.
+	f.FocusIndex(1)
+	f.Update(key("x"))
+	f.FocusIndex(2)
+	if !strings.Contains(ansi.Strip(f.View()), "must be type:id") {
+		t.Fatalf("expected a validation message:\n%s", ansi.Strip(f.View()))
+	}
+	check("error on field 1")
+	f.FocusIndex(1)
+	check("error field focused")
+}
+
+func TestFormWithoutSuggestionsStaysCompact(t *testing.T) {
+	f := NewForm(New("One", ""), New("Two", ""), New("Three", ""))
+	f.SetWidth(40)
+	f.Init()
+	// label+input per field, one blank row between fields.
+	if h := lipgloss.Height(f.View()); h != 3*2+2 {
+		t.Fatalf("height = %d, want 8:\n%s", h, ansi.Strip(f.View()))
+	}
+}
+
+func TestLongValidationMessageTruncatesToOneRow(t *testing.T) {
+	long := strings.Repeat("very long message ", 10)
+	f := NewForm(New("One", "").WithValidate(func(string) error { return errors.New(long) }), New("Two", ""))
+	f.SetWidth(30)
+	f.Init()
+	f.Update(key("a"))
+	f.Update(key("tab"))
+	for _, l := range strings.Split(ansi.Strip(f.View()), "\n") {
+		if lipgloss.Width(l) > 30 {
+			t.Fatalf("line wider than the form: %q", l)
+		}
+	}
+	if !strings.Contains(ansi.Strip(f.View()), "…") {
+		t.Fatalf("want an ellipsis:\n%s", ansi.Strip(f.View()))
+	}
+	want := lipgloss.Height(f.View())
+	f.FocusIndex(1)
+	f.Update(key("tab"))
+	if h := lipgloss.Height(f.View()); h != want {
+		t.Fatalf("height changed %d -> %d", want, h)
 	}
 }

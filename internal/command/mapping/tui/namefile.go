@@ -33,7 +33,7 @@ func newNameFile(s *Session, dir string) *nameFile {
 		// Lstat, so a dangling symlink also counts: saving through it would
 		// write somewhere the user did not name.
 		if _, err := os.Lstat(p); err == nil {
-			return fmt.Errorf("%s already exists", style.SanitizeTerminal(p))
+			return fmt.Errorf("already exists: %s", style.SanitizeTerminal(p)) // the fact first: a long path is what gets cut
 		}
 		return nil
 	})
