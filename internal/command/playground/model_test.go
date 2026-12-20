@@ -1207,9 +1207,9 @@ func TestVerdictFlashGatedOnBadge(t *testing.T) {
 // recreating the viewport.
 func TestGraphViewportScrollOffsetsPreservedOnResize(t *testing.T) {
 	m := newTestModel()
-	// One type with many relations: its 80 rows wrap into 3 columns in the
-	// 29-row viewport, but the header and margins still leave a few lines to
-	// scroll.
+	// One type with many relations. The graph lays its card out in columns that
+	// fit the viewport height, so the canvas is wider than the pane and the
+	// offset to preserve is the horizontal one.
 	rels := map[string]openfga.Userset{}
 	meta := map[string]openfga.RelationMetadata{}
 	for i := 0; i < 80; i++ {
@@ -1221,28 +1221,31 @@ func TestGraphViewportScrollOffsetsPreservedOnResize(t *testing.T) {
 		{Type: "user"},
 		{Type: "doc", Relations: rels, Metadata: &openfga.Metadata{Relations: meta}},
 	}})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 16})
 	m, _ = m.Update(modelLoadedMsg{modelID: "tall", graph: tall})
-	m, _ = m.Update(key("3")) // Model section (graph view)
+	m, _ = m.Update(key("3"))     // Model section (graph view)
+	m, _ = m.Update(key("enter")) // focus the pane
+	m, _ = m.Update(key("enter")) // expand the card; collapsed it fits the pane
 
 	mod := m.(Model)
 
 	// Scroll to a nonzero offset.
-	mod.graphVP.ScrollDown(2)
-	originalOffset := mod.graphVP.YOffset()
+	mod.graphVP.ScrollRight(2)
+	originalOffset := mod.graphVP.XOffset()
 	if originalOffset == 0 {
-		t.Skipf("viewport height >= total lines, cannot test offset preservation")
+		t.Fatal("canvas not wider than the viewport, cannot test offset preservation")
 	}
 
 	// Resize the terminal. The resize should use SetWidth/SetHeight to preserve
 	// the scroll offset, not recreate the viewport.
 	var m2 tea.Model = mod
-	m2, _ = m2.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
+	m2, _ = m2.Update(tea.WindowSizeMsg{Width: 100, Height: 16})
 
 	// Verify the scroll offset is preserved.
 	resized := m2.(Model)
-	if resized.graphVP.YOffset() != originalOffset {
-		t.Errorf("YOffset after resize = %d, want %d (width check should have taken SetWidth/SetHeight path)",
-			resized.graphVP.YOffset(), originalOffset)
+	if resized.graphVP.XOffset() != originalOffset {
+		t.Errorf("XOffset after resize = %d, want %d (width check should have taken SetWidth/SetHeight path)",
+			resized.graphVP.XOffset(), originalOffset)
 	}
 }
 
@@ -1751,6 +1754,7 @@ func TestPreserveProfileSecretsIncludesManagedPrivateKey(t *testing.T) {
 }
 
 func TestResolvedProfileOwnsTUIPersistence(t *testing.T) {
+	configtest.Isolate(t)
 	t.Setenv("OPENFGA_PROFILE", "staging")
 	cfg := config.New()
 	cfg.Set("staging", config.Profile{APIURL: "https://staging.example"})

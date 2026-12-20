@@ -21,6 +21,17 @@ import (
 
 // enableMotion turns the shared clock on for one test; motion is off by
 // default so every other test sees settled frames.
+// allowMotionEnv clears every environment variable that makes motion.Auto turn
+// motion off, so a test that needs motion on never depends on the developer's
+// or CI's environment.
+func allowMotionEnv(t *testing.T) {
+	t.Helper()
+	for _, k := range []string{"OPENFGA_REDUCED_MOTION", "OFGA_REDUCED_MOTION", "NO_COLOR"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("TERM", "xterm-256color")
+}
+
 func enableMotion(t *testing.T) {
 	t.Helper()
 	prev := motion.Enable(true)
@@ -517,13 +528,14 @@ func TestSectionSwitchFadesTheBody(t *testing.T) {
 
 // Turning motion on mid-session restarts the ambient breathe loop at once.
 func TestToggleMotionOnStartsBreathe(t *testing.T) {
+	allowMotionEnv(t)
 	m, _ := themedModel(t)
 	prev := motion.Enable(false)
 	t.Cleanup(func() { motion.Enable(prev) })
 	m.clock.StopLoop("breathe")
 	cmd := m.toggleMotion()
 	if !motion.Enabled() {
-		t.Skip("theme disables motion")
+		t.Fatal("toggleMotion must turn motion on")
 	}
 	if cmd == nil || len(frameMsgs(cmd)) == 0 {
 		t.Fatal("enabling motion must return the clock start command")
@@ -570,6 +582,7 @@ func TestToggleMotionOffRequestsNoMoreFrames(t *testing.T) {
 
 // Mono to a colour theme with motion allowed restarts the breathe loop.
 func TestMotionOnFromMonoStartsBreathe(t *testing.T) {
+	allowMotionEnv(t)
 	m, _ := themedModel(t)
 	mono, _ := pickPalette(t, openPaletteOn(t, m), "Theme: mono")
 	if motion.Enabled() || mono.clock.Looping("breathe") {
@@ -577,35 +590,68 @@ func TestMotionOnFromMonoStartsBreathe(t *testing.T) {
 	}
 	got, _ := pickPalette(t, openPaletteOn(t, mono), "Theme: "+theme.Default().Name)
 	if !motion.Enabled() {
-		t.Skip("environment disables motion")
+		t.Fatal("switching to a colour theme must turn motion back on")
 	}
 	if !got.clock.Looping("breathe") {
 		t.Fatal("switching from mono to a colour theme must start the breathe loop")
 	}
 }
 
-// Previewing several themes in a row must not start more than one tick chain.
+// Previewing several colour themes in a row after mono keeps exactly one tick
+// chain in flight: the first switch restarts the breathe loop, the rest find it
+// running. Frames are only delivered at the points marked, as the runtime would.
 func TestRapidThemeSwitchesStartOneChain(t *testing.T) {
+	allowMotionEnv(t)
 	m, _ := themedModel(t)
-	var cur tea.Model = m
-	cur, _ = cur.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
-	mm := cur.(Model)
-	mm.applyTheme("mono")
-	cur, _ = tea.Model(mm).Update(key("x"))
-	mm = cur.(Model)
-	if !motion.Enabled() && theme.Default().Name == "mono" {
-		t.Skip()
-	}
-	total := 0
-	for _, name := range []string{"dracula", "mono", "catppuccin", "dracula"} {
-		mm.applyTheme(name)
+	var tm tea.Model = m
+	var pending []motion.FrameMsg
+	send := func(msg tea.Msg) {
+		t.Helper()
 		var cmd tea.Cmd
-		cur, cmd = tea.Model(mm).Update(key("x"))
-		mm = cur.(Model)
-		total += len(frameMsgs(cmd))
+		tm, cmd = tm.Update(msg)
+		pending = append(pending, frameMsgs(cmd)...)
+		if len(pending) > 1 {
+			t.Fatalf("%d tick chains in flight after %v, want at most 1", len(pending), msg)
+		}
 	}
-	if total > 1 {
-		t.Fatalf("rapid theme switches started %d tick chains, want at most 1", total)
+	deliver := func() {
+		t.Helper()
+		f := pending[0]
+		pending = nil
+		send(f)
+	}
+	pick := func(title string) {
+		t.Helper()
+		send(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+		for _, r := range title {
+			send(key(string(r)))
+		}
+		send(key("enter"))
+	}
+
+	pick("Theme: mono")
+	for len(pending) > 0 { // let the dialog fade settle; with motion off the chain ends
+		deliver()
+	}
+	if motion.Enabled() || tm.(Model).clock.Looping("breathe") {
+		t.Fatal("setup: mono must stop motion and breathe")
+	}
+
+	for _, name := range []string{"dracula", "catppuccin", "dracula", "catppuccin"} {
+		pick("Theme: " + name)
+		if !motion.Enabled() {
+			t.Fatalf("theme %s: motion should be on", name)
+		}
+	}
+	if len(pending) != 1 {
+		t.Fatalf("%d tick chains in flight after the previews, want exactly 1", len(pending))
+	}
+	if !tm.(Model).clock.Looping("breathe") {
+		t.Fatal("the breathe loop must be running on a colour theme")
+	}
+	deliver()
+	if len(pending) != 1 {
+		t.Fatalf("the chain must continue with exactly one frame, got %d", len(pending))
 	}
 }
 

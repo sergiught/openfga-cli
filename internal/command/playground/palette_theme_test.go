@@ -25,6 +25,14 @@ import (
 // global theme/motion state restored when the test ends.
 func themedModel(t *testing.T) (Model, string) {
 	t.Helper()
+	m, path, _ := themedModelPending(t)
+	return m, path
+}
+
+// themedModelPending is themedModel that also returns the commands the setup
+// produced, so a test can deliver the clock frame the setup left in flight.
+func themedModelPending(t *testing.T) (Model, string, tea.Cmd) {
+	t.Helper()
 	path := configtest.Isolate(t)
 	prevTheme := style.Active
 	prevMotion := motion.Enable(true)
@@ -40,11 +48,15 @@ func themedModel(t *testing.T) (Model, string) {
 	cl, _ := openfga.NewClient("http://localhost:8080")
 	a := cli.New(log.New(io.Discard), cfg, "test")
 	var tm tea.Model = newModel(context.Background(), a, cl, "store-1", "")
-	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 140, Height: 50})
-	tm, _ = tm.Update(tuplesLoadedMsg{tuples: []openfga.Tuple{
+	var cmds []tea.Cmd
+	var cmd tea.Cmd
+	tm, cmd = tm.Update(tea.WindowSizeMsg{Width: 140, Height: 50})
+	cmds = append(cmds, cmd)
+	tm, cmd = tm.Update(tuplesLoadedMsg{tuples: []openfga.Tuple{
 		{Key: openfga.TupleKey{User: "user:anne", Relation: "owner", Object: "document:roadmap"}},
 	}})
-	return tm.(Model), path
+	cmds = append(cmds, cmd)
+	return tm.(Model), path, tea.Batch(cmds...)
 }
 
 func reloadConfig(t *testing.T, path string) *config.Config {

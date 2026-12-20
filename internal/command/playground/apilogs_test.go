@@ -324,9 +324,10 @@ func TestAPILogJKScrollDetail(t *testing.T) {
 	m.refreshAPILogVP()
 	m = pressAPILog(m, "tab")
 	m = pressAPILog(m, "tab")
+	m = pressAPILog(m, "tab")
 	m = pressAPILog(m, "tab") // Resp Body (overflows)
 	if m.apiLogVP.TotalLineCount() <= m.apiLogVP.Height() {
-		t.Skip("content fits; nothing to scroll")
+		t.Fatal("content fits; nothing to scroll")
 	}
 	m = pressAPILog(m, "J") // scroll down
 	off := m.apiLogVP.YOffset()
@@ -421,8 +422,9 @@ func TestAPILogPageDownScrollsDetail(t *testing.T) {
 	m = pressAPILog(m, "tab")
 	m = pressAPILog(m, "tab")
 	m = pressAPILog(m, "tab")
+	m = pressAPILog(m, "tab")
 	if m.apiLogVP.TotalLineCount() <= m.apiLogVP.Height() {
-		t.Skip("content fits in the viewport; nothing to scroll")
+		t.Fatal("content fits in the viewport; nothing to scroll")
 	}
 	m = pressAPILog(m, "f")
 	if m.apiLogVP.YOffset() == 0 {

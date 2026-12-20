@@ -583,6 +583,8 @@ func TestGraphExpandAllKeepsSelectedCardInColumns(t *testing.T) {
 // toward the card it left.
 func TestGraphTabBackToVisibleCardCancelsScroll(t *testing.T) {
 	m := loadedFocused(stressGraph(t))
+	// Wide enough that a card to the right of the one a tab lands on is on screen.
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 300, Height: 32})
 	enableMotion(t)
 	for i := 0; i < 40 && !m.(Model).clock.Animating(); i++ {
 		m, _ = m.Update(key("tab"))
@@ -662,6 +664,8 @@ func TestGraphToggleCardKeepsTitleRowWhenLegendChanges(t *testing.T) {
 // tab scroll is still running must stop the scroll toward the card left.
 func TestGraphClickVisibleCardCancelsScroll(t *testing.T) {
 	m := loadedFocused(stressGraph(t))
+	// Wide enough that a card to the right of the one a tab lands on is on screen.
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 300, Height: 32})
 	enableMotion(t)
 	for i := 0; i < 40 && !m.(Model).clock.Animating(); i++ {
 		m, _ = m.Update(key("tab"))
@@ -687,7 +691,7 @@ func TestGraphClickVisibleCardCancelsScroll(t *testing.T) {
 		}
 		return
 	}
-	t.Skip("no other card visible")
+	t.Fatal("no other card visible")
 }
 
 // TestGraphWeightedRoundTripRevealsSelectedCard: back from the weighted view,

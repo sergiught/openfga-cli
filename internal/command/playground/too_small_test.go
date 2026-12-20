@@ -5,22 +5,29 @@ import (
 	"strings"
 	"testing"
 
+	lipgloss "charm.land/lipgloss/v2"
+
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 var spaces = regexp.MustCompile(`\s+`)
 
 // Under the minimum size the notice wraps on word boundaries, so the size it
-// asks for stays whole down to 20 columns; with glyphs off it is plain ASCII.
+// asks for stays whole down to 12 columns; with glyphs off it is plain ASCII.
 func TestTooSmallNoticeWrapsAndKeepsItsSize(t *testing.T) {
 	for _, mode := range []icons.Mode{icons.ModeUnicode, icons.ModeOff} {
 		prev := icons.Current()
 		icons.Apply(mode)
 		t.Cleanup(func() { icons.Apply(prev) })
-		for _, w := range []int{30, 20} {
+		for _, w := range []int{30, 20, 12} {
 			m := sizedModel(t, w, 8)
 			view := stripANSIView(m.viewString())
 			flat := spaces.ReplaceAllString(strings.ReplaceAll(view, "\n", " "), " ")
+			for _, line := range strings.Split(view, "\n") {
+				if lw := lipgloss.Width(line); lw > w {
+					t.Errorf("width %d: line is %d columns wide: %q", w, lw, line)
+				}
+			}
 			want := "40×10"
 			if mode == icons.ModeOff {
 				want = "40x10"

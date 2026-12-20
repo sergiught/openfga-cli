@@ -75,7 +75,14 @@ func TestGlyphsOffFoldsTheDigitRangeDash(t *testing.T) {
 	if row := statusRow(m); strings.Contains(row, "–") {
 		t.Errorf("status row with glyphs off keeps an en dash: %s", row)
 	}
-	if got := icons.ASCII(firstRunHint); strings.Contains(got, "–") {
-		t.Errorf("first-run hint with glyphs off keeps an en dash: %s", got)
+	m.firstRun = true
+	texts := bootNoticeTexts(m.Init())
+	if len(texts) == 0 {
+		t.Fatal("Init emitted no first-run notice")
+	}
+	for _, tx := range texts {
+		if strings.Contains(tx, "–") {
+			t.Errorf("first-run notice with glyphs off keeps an en dash: %s", tx)
+		}
 	}
 }
