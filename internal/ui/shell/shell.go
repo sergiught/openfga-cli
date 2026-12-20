@@ -365,14 +365,9 @@ func (s *Shell) View() string {
 				dy-- // rises into place, never above the body area
 			}
 		}
-		// Dim the base frame into a scrim behind the dialog. The whole body
-		// area is blanked: a sliver of the sidebar or pane peeking out around
-		// the box reads as a rendering fault, not as depth. The top bar and
-		// the status row stay, dimmed.
+		// Dim the base frame into a scrim behind the dialog, so the screen
+		// under it stays visible but recedes.
 		lines := strings.Split(ansi.Strip(base), "\n")
-		for y := s.topRows(); y < min(s.topRows()+s.bodyHeight(), len(lines)); y++ {
-			lines[y] = strings.Repeat(" ", s.width)
-		}
 		dimStyle := lipgloss.NewStyle().Foreground(style.Blend(style.Fg, style.Faintc, s.dialogP))
 		dim := dimStyle.Render(strings.Join(lines, "\n"))
 		if last := len(lines) - 1; last >= 0 {

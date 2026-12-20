@@ -20,19 +20,12 @@ func statusRow(m Model) string {
 // boxText is the text inside the dialog box, one string per row, with the
 // border and padding trimmed.
 func boxText(m Model) []string {
+	view := strings.Split(ansi.Strip(m.viewString()), "\n")
+	x0, x1, y0, y1 := boxRect(m)
 	var rows []string
-	in := false
-	for _, l := range strings.Split(ansi.Strip(m.viewString()), "\n") {
-		if strings.Contains(l, "╭") {
-			in = true
-		}
-		if in {
-			l = strings.TrimSpace(l)
-			rows = append(rows, strings.TrimSpace(strings.Trim(l, "╭╮╰╯│─")))
-		}
-		if strings.Contains(l, "╰") {
-			break
-		}
+	for y := max(y0, 0); x0 >= 0 && y < y1 && y < len(view); y++ {
+		l := strings.TrimSpace(ansi.Cut(view[y], x0, x1))
+		rows = append(rows, strings.TrimSpace(strings.Trim(l, "╭╮╰╯│─")))
 	}
 	return rows
 }

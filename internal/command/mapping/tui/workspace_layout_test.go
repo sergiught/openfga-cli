@@ -79,7 +79,7 @@ func TestWorkspaceFrameAt80x24And120x40(t *testing.T) {
 						panes = []string{paneNames[h.w.active]}
 					}
 					if overlay != "none" {
-						panes = nil // an overlay blanks the rows it spans, sidebar included
+						panes = nil // an overlay covers part of the panes
 					}
 					assertFrame(t, label, h.w.View(), size[0], size[1], panes)
 				}

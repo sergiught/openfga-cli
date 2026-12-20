@@ -9,17 +9,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// beside returns, for every screen row the open overlay spans, the text left
-// and right of the box.
-func beside(t *testing.T, m Model) []string {
-	t.Helper()
-	view := ansi.Strip(m.viewString())
-	rows := strings.Split(view, "\n")
-	// The box is one centred rectangle, and every InDialog call re-renders
-	// it, so probe the middle column for its rows and one of its rows for
-	// its columns instead of testing every cell.
-	y0, y1 := -1, -1
-	for y := range rows {
+// boxRect is the open overlay's screen rectangle, [x0,x1) by [y0,y1), found
+// through the shell's own hit test. The box is one centred rectangle, and
+// every InDialog call re-renders it, so it probes the middle column for the
+// box's rows and one of its rows for its columns instead of testing every cell.
+func boxRect(m Model) (x0, x1, y0, y1 int) {
+	x0, x1, y0, y1 = -1, -1, -1, -1
+	for y := range m.height {
 		if m.sh.InDialog(m.width/2, y) {
 			if y0 < 0 {
 				y0 = y
@@ -27,7 +23,6 @@ func beside(t *testing.T, m Model) []string {
 			y1 = y + 1
 		}
 	}
-	x0, x1 := -1, -1
 	for x := 0; y0 >= 0 && x < m.width; x++ {
 		if m.sh.InDialog(x, y0) {
 			if x0 < 0 {
@@ -36,6 +31,15 @@ func beside(t *testing.T, m Model) []string {
 			x1 = x + 1
 		}
 	}
+	return x0, x1, y0, y1
+}
+
+// beside returns, for every screen row the open overlay spans, the text left
+// and right of the box.
+func beside(t *testing.T, m Model) []string {
+	t.Helper()
+	rows := strings.Split(ansi.Strip(m.viewString()), "\n")
+	x0, x1, y0, y1 := boxRect(m)
 	var out []string
 	for y := max(y0, 0); x0 >= 0 && y < y1; y++ {
 		row := rows[y]
@@ -47,7 +51,8 @@ func beside(t *testing.T, m Model) []string {
 	return out
 }
 
-func TestOverlayLeavesNoBackgroundBesideTheBox(t *testing.T) {
+// The screen under an overlay stays visible, dimmed, beside the box.
+func TestOverlayKeepsTheScreenVisibleBesideTheBox(t *testing.T) {
 	for _, sz := range [][2]int{{150, 45}, {80, 24}, {200, 50}} {
 		for _, name := range []string{"help", "palette"} {
 			m := helpModel(sz[0], sz[1], secAPILogs)
@@ -57,10 +62,14 @@ func TestOverlayLeavesNoBackgroundBesideTheBox(t *testing.T) {
 				nm, _ := m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
 				m = nm.(Model)
 			}
+			shown := false
 			for _, side := range beside(t, m) {
 				if strings.TrimSpace(side) != "" {
-					t.Errorf("%s at %dx%d shows %q beside the box", name, sz[0], sz[1], side)
+					shown = true
 				}
+			}
+			if !shown {
+				t.Errorf("%s at %dx%d blanks the screen beside the box", name, sz[0], sz[1])
 			}
 		}
 	}

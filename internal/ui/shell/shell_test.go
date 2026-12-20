@@ -2321,9 +2321,8 @@ func TestStatusHintSpanCoversFoldedWidth(t *testing.T) {
 	}
 }
 
-// Under a dialog the whole body area is blank: the sidebar and the pane never
-// peek out around the box.
-func TestDialogBlanksWholeBody(t *testing.T) {
+// Under a dialog the sidebar and the pane stay visible, dimmed, around the box.
+func TestDialogDimsTheScreenBehindIt(t *testing.T) {
 	s := New()
 	s.SetSize(100, 30)
 	s.SetTop("top", "", "")
@@ -2338,14 +2337,16 @@ func TestDialogBlanksWholeBody(t *testing.T) {
 	dlg := s.renderDialog()
 	dw, dh := lipgloss.Width(dlg), lipgloss.Height(dlg)
 	dx, dy := s.dialogOrigin(dw, dh)
+	behind := ""
 	for y := s.topRows(); y < s.height-statusHeight; y++ {
 		row := rows[y]
 		if y >= dy && y < dy+dh {
-			row = strings.TrimSpace(ansi.Cut(row, 0, dx) + ansi.Cut(row, dx+dw, 100))
+			row = ansi.Cut(row, 0, dx) + ansi.Cut(row, dx+dw, 100)
 		}
-		if strings.TrimSpace(row) != "" {
-			t.Errorf("body row %d is not blank outside the box: %q", y, row)
-		}
+		behind += row + "\n"
+	}
+	if !strings.Contains(behind, "Sidebarlabel") || !strings.Contains(behind, "XXXX") {
+		t.Errorf("the sidebar and the pane should show around the box:\n%s", behind)
 	}
 	if !strings.Contains(rows[0], "top") || !strings.Contains(rows[29], "q quit") {
 		t.Errorf("top bar and status row must stay:\n%q\n%q", rows[0], rows[29])

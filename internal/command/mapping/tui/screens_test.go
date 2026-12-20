@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
@@ -107,8 +108,25 @@ func TestMappingHelpPagesByScreenAndIsWideWhenSmall(t *testing.T) {
 		t.Fatalf("the dialog is too narrow for a key and its words:\n%s", v)
 	}
 	seen := map[string]bool{}
+	// The screen stays visible, dimmed, around the box, so read each row
+	// only between the box's edges.
 	collect := func() {
-		for _, row := range strings.Split(h.view(), "\n") {
+		rows := strings.Split(h.view(), "\n")
+		x0, x1 := -1, -1
+		for y := 0; y < len(rows) && x0 < 0; y++ {
+			for x := 0; x < 60; x++ {
+				if h.w.sh.InDialog(x, y) {
+					if x0 < 0 {
+						x0 = x
+					}
+					x1 = x + 1
+				}
+			}
+		}
+		for y, row := range rows {
+			if x0 >= 0 && h.w.sh.InDialog(x0, y) {
+				row = ansi.Cut(row, x0, x1)
+			}
 			seen[strings.TrimSpace(strings.Trim(strings.TrimSpace(row), "│┃"))] = true
 		}
 	}
