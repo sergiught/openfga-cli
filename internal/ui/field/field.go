@@ -955,6 +955,12 @@ func (f *Form) View() string {
 				start = end - f.height
 			}
 		}
+		// Blank rows (the field above's validation, candidates and spacer) are
+		// not worth opening on: slide past them while rows remain below.
+		for end < len(lines) && strings.TrimSpace(ansi.Strip(lines[start])) == "" {
+			start++
+			end++
+		}
 		lines = lines[start:end]
 	}
 	return strings.Join(lines, "\n")

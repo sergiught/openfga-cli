@@ -708,3 +708,21 @@ func TestWindowedFormKeepsCandidatesRowOfAValidatedField(t *testing.T) {
 		}
 	}
 }
+
+// A windowed form does not open on the blank rows left under the field above
+// (its validation row, candidates row and spacer) while fields wait below.
+func TestWindowedFormDoesNotOpenOnBlankRows(t *testing.T) {
+	ok := func(string) error { return nil }
+	for _, h := range []int{3, 4, 5, 6} {
+		f := NewForm(New("One", "").WithValidate(ok), New("Two", "").WithValidate(ok), New("Three", "").WithValidate(ok), New("Four", ""))
+		f.SetWidth(40)
+		f.SetHeight(h)
+		f.Init()
+		f.SetSuggestions(0, []string{"alpha:"})
+		f.FocusIndex(1)
+		lines := strings.Split(ansi.Strip(f.View()), "\n")
+		if strings.TrimSpace(lines[0]) == "" || !strings.Contains(strings.Join(lines, "\n"), "Two") {
+			t.Errorf("height %d: the window opens on a blank row or loses the focus:\n%s", h, strings.Join(lines, "\n"))
+		}
+	}
+}
