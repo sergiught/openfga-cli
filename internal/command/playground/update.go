@@ -588,9 +588,16 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Tuple Queries result alone.
 		if m.assertExplain {
 			m.assertExplain = false
-			m.result.ok = msg.result.got
-			m.result.badge = true
-			m.hasResult = true
+			if m.qmode != 0 {
+				// The user left check mode before the verdict landed: it
+				// belongs to check mode's slot, not the mode on screen.
+				k := &m.modeKept[0]
+				k.res.ok, k.res.badge, k.has = msg.result.got, true, true
+			} else {
+				m.result.ok = msg.result.got
+				m.result.badge = true
+				m.hasResult = true
+			}
 		}
 		m.populateAssertions()
 		m.resize()
@@ -637,6 +644,13 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toastErr("resolution", msg.err)
 		}
 		m.connLost = false
+		if m.qmode != 0 {
+			// The user left check mode before the tree landed: keep it for
+			// check mode rather than opening it over the mode on screen.
+			m.modeKept[0].tree = msg.root
+			m.status = "resolution tree"
+			return m, nil
+		}
 		m.resTree = msg.root
 		m.showRes = true
 		m.refreshResVP()

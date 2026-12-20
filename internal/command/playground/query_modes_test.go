@@ -439,3 +439,68 @@ func TestLateOtherModeResultKeepsTree(t *testing.T) {
 		t.Fatal("list-objects result should be parked")
 	}
 }
+
+// A check verdict that lands after the user moved to another mode shows in
+// that mode's slot only: list-objects stays clean and check has it on return.
+func TestLateCheckVerdictLandsInCheckMode(t *testing.T) {
+	m := queryModeModel(t)
+	m.queryGen++
+	slow := m.queryGen
+	m.queryPendingGen = slow
+	m.cycleQueryMode(1)
+	nm, _ := m.Update(queryResultMsg{badge: true, ok: true, mode: "check", vals: [3]string{"user:anne", "viewer", "document:r"}, gen: slow})
+	m = nm.(Model)
+	if m.hasResult || strings.Contains(ansi.Strip(m.queryBody()), "ALLOWED") {
+		t.Fatalf("list-objects shows a check verdict: %v %+v", m.hasResult, m.result)
+	}
+	m.cycleQueryMode(-1)
+	if !m.hasResult || !m.result.badge || !m.result.ok || m.result.mode != "check" {
+		t.Fatalf("check mode lost its verdict: %v %+v", m.hasResult, m.result)
+	}
+}
+
+// The same through Assertions w: the verdict from assertOneMsg belongs to
+// check mode even when the user cycled away before it landed.
+func TestLateAssertionVerdictLandsInCheckMode(t *testing.T) {
+	var m tea.Model = twoAssertionModel()
+	m, _ = m.Update(key("7"))
+	m, _ = m.Update(key("enter"))
+	m, _ = m.Update(key("w"))
+	mm := m.(Model)
+	mm.cycleQueryMode(1)
+	m = mm
+	m, _ = m.Update(assertOneMsg{gen: m.(Model).assertGen, idx: 0, result: assertResult{ran: true, expected: true, got: true, pass: true}})
+	got := m.(Model)
+	if got.qmode != 1 || got.hasResult || strings.Contains(ansi.Strip(got.queryBody()), "ALLOWED") {
+		t.Fatalf("list-objects shows the check verdict: qmode %d has %v %+v", got.qmode, got.hasResult, got.result)
+	}
+	got.cycleQueryMode(-1)
+	if !got.hasResult || !got.result.badge || !got.result.ok || got.result.mode != "check" ||
+		got.result.vals != [3]string{"user:anne", "viewer", "document:roadmap"} {
+		t.Fatalf("check mode lost its verdict: %v %+v", got.hasResult, got.result)
+	}
+}
+
+// A resolution tree that lands after a mode switch must not open over the
+// other mode; it is waiting in check mode on return.
+func TestLateResolutionTreeLandsInCheckMode(t *testing.T) {
+	m := queryModeModel(t)
+	nm, _ := m.Update(queryResultMsg{badge: true, ok: true, mode: "check", vals: [3]string{"user:anne", "viewer", "document:r"}})
+	nm, _ = nm.Update(key("enter")) // descend into the panel
+	nm, _ = nm.Update(key("esc"))   // leave the form, back to browsing
+	nm, _ = nm.Update(key("w"))
+	m = nm.(Model)
+	if m.resGen == 0 || !m.loading {
+		t.Fatalf("setup: w should have requested a tree (loading %v)", m.loading)
+	}
+	m.cycleQueryMode(1)
+	nm, _ = m.Update(resolutionMsg{gen: m.resGen, root: &fga.ResNode{Name: "tree"}})
+	m = nm.(Model)
+	if m.showRes || m.resTree != nil {
+		t.Fatal("the tree opened over list-objects")
+	}
+	m.cycleQueryMode(-1)
+	if !m.hasResult || m.result.mode != "check" || m.resTree == nil || !m.showRes {
+		t.Fatalf("check mode lost its tree: has %v mode %q tree %v show %v", m.hasResult, m.result.mode, m.resTree != nil, m.showRes)
+	}
+}

@@ -123,6 +123,9 @@ type histEntry struct {
 type keptResult struct {
 	res queryResultMsg
 	has bool
+	// tree is a resolution tree that landed while another mode was shown; it
+	// opens when its mode comes back.
+	tree *fga.ResNode
 }
 
 // resetKeptResults forgets every mode's result, for a store or model change.
@@ -1519,9 +1522,16 @@ func (m *Model) setQueryMode(i int) {
 	}
 	// Park the shown result with the mode it belongs to and bring back the
 	// target mode's own, so a mode switch never throws a result away.
-	m.modeKept[m.qmode] = keptResult{res: m.result, has: m.hasResult}
+	m.modeKept[m.qmode].res, m.modeKept[m.qmode].has = m.result, m.hasResult
 	m.qmode = i
 	m.result, m.hasResult = m.modeKept[i].res, m.modeKept[i].has
+	if tree := m.modeKept[i].tree; tree != nil {
+		m.modeKept[i].tree = nil
+		m.resTree = tree
+		m.showRes = true
+		m.refreshResVP()
+		m.resVP.SetYOffset(0)
+	}
 	m.rebuildQueryForm()
 	if oldVals == nil {
 		return
