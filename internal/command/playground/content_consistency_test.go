@@ -257,6 +257,27 @@ func TestChangeCardUsesTheResultTupleNotation(t *testing.T) {
 	}
 }
 
+// The "<relation> from" label under the root is wider than the root box; the
+// opening view must show it whole, not cut by the pane edge.
+func TestWhyTreeEdgeLabelComplete(t *testing.T) {
+	var kids []*fga.ResNode
+	for i := 0; i < 6; i++ {
+		kids = append(kids, &fga.ResNode{Name: "repo:x#branch" + string(rune('a'+i)), Users: []string{"team:engineering#member"}})
+	}
+	m := newTestModel().(Model)
+	m.section = secQuery
+	m.storeID = "s"
+	m.result.vals = [3]string{"user:anne", "reader", "repo:x"}
+	m.resTree = &fga.ResNode{Name: "repo:x#reader", Op: fga.ResUnion, Children: kids}
+	m.showRes = true
+	m.resVP.SetWidth(60)
+	m.resVP.SetHeight(20)
+	m.refreshResVP()
+	if v := stripANSIView(m.resVP.View()); !strings.Contains(v, "reader from") {
+		t.Errorf("the edge label should be whole in the opening view:\n%s", v)
+	}
+}
+
 // A root box wider than the pane aligns its left edge with the pane's; one that
 // fits is brought fully into view.
 func TestRootScrollXAlignsOrFits(t *testing.T) {

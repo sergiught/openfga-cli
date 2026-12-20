@@ -387,16 +387,30 @@ func centreIfFits(body string, width int) string {
 // at the left edge, else the smallest offset showing it whole (or, for a root
 // wider than the pane, the one aligning its left edge with the pane's).
 func rootScrollX(body string, width int) int {
-	first := ""
+	var rows []string
 	for _, l := range strings.Split(body, "\n") {
-		if strings.TrimSpace(ansi.Strip(l)) != "" {
-			first = ansi.Strip(l)
-			break
+		if l = ansi.Strip(l); strings.TrimSpace(l) != "" {
+			rows = append(rows, l)
 		}
 	}
-	lead := len(first) - len(strings.TrimLeft(first, " "))
-	end := len(strings.TrimRight(first, " "))
-	lead, end = ansi.StringWidth(first[:lead]), ansi.StringWidth(first[:end])
+	if len(rows) == 0 {
+		return 0
+	}
+	extent := func(l string) (int, int) {
+		lead := len(l) - len(strings.TrimLeft(l, " "))
+		return ansi.StringWidth(l[:lead]), ansi.StringWidth(l[:len(strings.TrimRight(l, " "))])
+	}
+	lead, end := extent(rows[0])
+	// The edge label under the root ("reader from") is often wider than the box
+	// and must stay whole too: widen by the plain rows just below it. Rows with
+	// box or bus runes belong to the next level, not the root.
+	for _, l := range rows[min(3, len(rows)):min(6, len(rows))] {
+		if strings.ContainsAny(l, "╭╮╰╯┬┴─") {
+			continue
+		}
+		ll, le := extent(l)
+		lead, end = min(lead, ll), max(end, le)
+	}
 	if end <= width {
 		return 0
 	}
