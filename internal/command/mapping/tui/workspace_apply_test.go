@@ -1428,3 +1428,32 @@ func TestAPlanFromPClearsTheResumePoint(t *testing.T) {
 	}
 	h.applyBadgeIs("4")
 }
+
+// The a key does what the footer says: with writes or deletes it opens the
+// question; with nothing to change it is refused in a toast and the hint is
+// not offered.
+func TestApplyKeyMatchesHintInTheWorkspace(t *testing.T) {
+	h := teamWs(t, &fakeStore{}, `{"type": "other"}`)
+	h.planned()
+	if slices.Contains(h.w.apply.Keys(), "a apply") {
+		t.Fatalf("a plan with nothing to change offers a: %v", h.w.apply.Keys())
+	}
+	h.press("a")
+	h.run()
+	if h.confirming() != nil || !strings.Contains(h.toastText(), "nothingtochange") {
+		t.Fatalf("a with nothing to change: question %v, toast %q", h.confirming() != nil, h.toastText())
+	}
+
+	h = teamWs(t, &fakeStore{}, added(1))
+	if p := h.planned(); p.Writes+p.Deletes == 0 {
+		t.Fatal("the plan has nothing to write, so the test proves nothing")
+	}
+	if !slices.Contains(h.w.apply.Keys(), "a apply") {
+		t.Fatalf("a plan with writes lacks the a hint: %v", h.w.apply.Keys())
+	}
+	h.press("a")
+	h.run()
+	if h.confirming() == nil {
+		t.Fatalf("a with writes did not open the question: %s", h.toastText())
+	}
+}

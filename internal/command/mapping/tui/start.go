@@ -316,6 +316,10 @@ func (c *start) View(width, height int) string {
 }
 
 func (c *start) Keys() []string {
+	if c.filtering() {
+		// o types a letter here, enter keeps the filter and esc clears it.
+		return []string{"↵ accept filter", "esc clear filter"}
+	}
 	return []string{"↑↓ move", "↵ open", "o browse", "/ filter", "esc quit"}
 }
 

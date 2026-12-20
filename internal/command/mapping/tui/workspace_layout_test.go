@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -243,12 +244,28 @@ func TestPasteBehindTheHelpIsDropped(t *testing.T) {
 }
 
 func TestHelpHintIsWholeAtMinimumWidth(t *testing.T) {
-	h := loadedWs(t, twoRules)
-	h.resize(60, 16)
-	h.press("?")
-	v := h.view()
-	if strings.Contains(v, "c…") || !strings.Contains(v, "↵ close") {
-		t.Fatalf("the help hint is cut:\n%s", v)
+	// The status row's room is the width less the model chip, up to 14 cells of
+	// it, so a short label and a long one leave different room.
+	for _, label := range []string{"no model", "store model 01ARZ3NDEKTSV4RRFFQ69G5FAV (3 types)"} {
+		h := loadedWs(t, twoRules)
+		h.resize(60, 16)
+		h.w.model.label = label
+		h.press("?")
+		keys := h.w.keys()
+		want := [][]string{{helpScrollHint, helpCloseHint}, {helpCloseHint}, {"esc close"}}
+		ok := false
+		for _, w := range want {
+			ok = ok || slices.Equal(keys, w)
+		}
+		if !ok {
+			t.Fatalf("%q: the status hints are %q, want a whole close hint", label, keys)
+		}
+		line := lastLine(h.w.View())
+		for _, k := range keys {
+			if !strings.Contains(line, k) {
+				t.Errorf("%q: hint %q is not whole in the status row %q", label, k, line)
+			}
+		}
 	}
 }
 
