@@ -490,7 +490,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 						m.beginLoad()
 						m.assertionsWriting = true
 						m.assertionWriteGen++
-						m.assertOrder = list
+						m.assertOrderNext = list
 						m.mutationStatus = "deleting assertion…"
 						m.status = m.mutationStatus
 						return writeAssertionsCmd(m.ctx, m.client,

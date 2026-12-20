@@ -624,6 +624,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.connLost = false
+		m.assertOrder = m.assertOrderNext
 		m.status = "assertions saved"
 		// Reload to confirm the write and reset the per-row badges.
 		m.beginLoad()

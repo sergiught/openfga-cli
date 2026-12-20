@@ -392,7 +392,10 @@ type Model struct {
 	// back in its own order; the list keeps this one, so a new assertion stays at
 	// the end where it was added.
 	assertOrder []openfga.Assertion
-	formErr     string // form-validation / write error, shown in a modal for every form
+	// assertOrderNext is the set an in-flight write carries; it becomes assertOrder
+	// only once the write succeeds, so a failed write leaves the order alone.
+	assertOrderNext []openfga.Assertion
+	formErr         string // form-validation / write error, shown in a modal for every form
 
 	// query
 	qmode        int

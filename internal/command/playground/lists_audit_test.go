@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -232,5 +233,83 @@ func TestEmptyStateGlyphReadableOnLight(t *testing.T) {
 	}
 	if !strings.Contains(out, muted) || strings.Contains(out, faint) {
 		t.Errorf("the empty-state glyph is not drawn in the muted colour:\n%q", out)
+	}
+}
+
+func TestFailedAssertionWriteKeepsOrder(t *testing.T) {
+	mk := func(u string) openfga.Assertion {
+		return openfga.Assertion{TupleKey: openfga.CheckRequestTupleKey{User: u, Relation: "viewer", Object: "doc:1"}, Expectation: true}
+	}
+	server := []openfga.Assertion{mk("user:c"), mk("user:a"), mk("user:b")} // the server's own order
+	users := func(m Model) string {
+		var s []string
+		for _, a := range m.assertions {
+			s = append(s, a.TupleKey.User)
+		}
+		return strings.Join(s, " ")
+	}
+	load := func(m tea.Model, as []openfga.Assertion) Model {
+		mod := m.(Model)
+		nm, _ := m.Update(assertionsLoadedMsg{storeID: mod.storeID, modelID: "model-1", gen: mod.assertLoadGen, assertions: as})
+		return nm.(Model)
+	}
+	fill := func(m tea.Model, vals ...string) tea.Model {
+		for i, v := range vals {
+			if i > 0 {
+				m, _ = m.Update(key("tab"))
+			}
+			for _, r := range v {
+				m, _ = m.Update(key(string(r)))
+			}
+		}
+		return m
+	}
+	cases := map[string]func(tea.Model) tea.Model{
+		"delete": func(m tea.Model) tea.Model {
+			m, _ = m.Update(key("d"))
+			m, _ = m.Update(key("y"))
+			return m
+		},
+		"edit": func(m tea.Model) tea.Model {
+			m, _ = m.Update(key("e"))
+			m = fill(m, "x") // appended to the first field
+			for range 5 {
+				m, _ = m.Update(key("tab"))
+			}
+			m, _ = m.Update(key("enter"))
+			return m
+		},
+		"add": func(m tea.Model) tea.Model {
+			m, _ = m.Update(key("a"))
+			m = fill(m, "user:new", "viewer", "doc:1")
+			for range 3 {
+				m, _ = m.Update(key("tab"))
+			}
+			m, _ = m.Update(key("enter"))
+			return m
+		},
+	}
+	for name, act := range cases {
+		t.Run(name, func(t *testing.T) {
+			var m tea.Model = newTestModel()
+			m, _ = m.Update(key("7"))
+			m = load(m, server)
+			m, _ = m.Update(key("down")) // cursor on user:a
+			before := users(m.(Model))
+			sel, _ := m.(Model).assertionsList.Selected()
+			m = act(m)
+			mod := m.(Model)
+			if !mod.assertionsWriting {
+				t.Fatal("the write did not start")
+			}
+			m, _ = m.Update(assertionsWrittenMsg{origin: mod.mutationOrigin(mod.storeID, mod.assertModelID, mod.assertionWriteGen), err: errors.New("boom")})
+			mod = load(m, server)
+			if got := users(mod); got != before {
+				t.Errorf("order after a failed %s = %q, want %q", name, got, before)
+			}
+			if it, ok := mod.assertionsList.Selected(); !ok || it.Index != sel.Index {
+				t.Errorf("cursor on %+v, want row %d", it, sel.Index)
+			}
+		})
 	}
 }
