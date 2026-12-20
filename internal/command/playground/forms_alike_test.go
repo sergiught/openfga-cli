@@ -66,7 +66,7 @@ func TestFormsCompleteAndValidateOnLeave(t *testing.T) {
 			if mm.form.FocusedIndex() != 1 {
 				t.Fatalf("tab with no ghost: focus = %d, want 1", mm.form.FocusedIndex())
 			}
-			if v := ansi.Strip(mm.form.View()); !strings.Contains(v, "must be type:id") {
+			if v := ansi.Strip(mm.form.View()); !strings.Contains(v, "type:id, e.g. ") {
 				t.Fatalf("error missing after leaving the field:\n%s", v)
 			}
 		})
@@ -78,11 +78,11 @@ func TestFormSubmitErrorClearsWhileTyping(t *testing.T) {
 	m.form.SetValues([]string{"zz", "viewer", "document:1"})
 	tm, _ := m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	mm := tm.(Model)
-	if v := ansi.Strip(mm.form.View()); !strings.Contains(v, "must be type:id") {
+	if v := ansi.Strip(mm.form.View()); !strings.Contains(v, "type:id, e.g. ") {
 		t.Fatalf("submit did not flag the field:\n%s", v)
 	}
 	tm = typeSuggest(tm, "x")
-	if v := ansi.Strip(tm.(Model).form.View()); strings.Contains(v, "must be type:id") {
+	if v := ansi.Strip(tm.(Model).form.View()); strings.Contains(v, "type:id, e.g. ") {
 		t.Fatalf("error still shown while typing:\n%s", v)
 	}
 }
@@ -190,7 +190,7 @@ func TestFormKeepsItsHeightAsFocusMoves(t *testing.T) {
 		m.form.FocusIndex(2)
 		step(tea.KeyPressMsg{Code: 'x', Text: "x"}, "typing")
 		step(tea.KeyPressMsg{Code: tea.KeyUp}, "leaving Object")
-		if !strings.Contains(ansi.Strip(m.form.View()), "must be type:id") {
+		if !strings.Contains(ansi.Strip(m.form.View()), "type:id, e.g. ") {
 			t.Fatalf("kind %v: no Object message:\n%s", kind, ansi.Strip(m.form.View()))
 		}
 	}
@@ -207,7 +207,7 @@ func formLabelRows(view string) map[string]int {
 	return rows
 }
 
-var exampleInMessage = regexp.MustCompile(`\(e\.g\. ([^)]+)\)`)
+var exampleInMessage = regexp.MustCompile(`e\.g\. (\S+)\s*$`)
 
 // TestValidationExampleMatchesPlaceholder pins that a field's validation message
 // quotes the same example its placeholder shows, with and without a model.
@@ -219,6 +219,7 @@ func TestValidationExampleMatchesPlaceholder(t *testing.T) {
 		forms := map[string]*field.Form{
 			"write tuple": buildWriteTupleForm(60, g),
 			"assertion":   buildWriteAssertionForm(60, g),
+			"filter":      buildTupleFilterForm(60, tupleFilter{}, g),
 		}
 		for _, mode := range queryModes {
 			forms["query "+mode] = buildQueryForm(mode, 60, false, g)
@@ -256,5 +257,57 @@ func TestValidationExampleMatchesPlaceholder(t *testing.T) {
 				t.Errorf("%s/%s: no validation message shown:\n%s", name, fname, view)
 			}
 		}
+	}
+}
+
+// formsForWidth builds every playground form that validates, at width w.
+func formsForWidth(w int, g fga.Graph) map[string]*field.Form {
+	forms := map[string]*field.Form{
+		"write tuple": buildWriteTupleForm(w, g),
+		"assertion":   buildWriteAssertionForm(w, g),
+		"filter":      buildTupleFilterForm(w, tupleFilter{}, g),
+	}
+	for _, mode := range queryModes {
+		forms["query "+mode] = buildQueryForm(mode, w, false, g)
+	}
+	return forms
+}
+
+// At an 80-column terminal the dialog content is 34 cells wide, and a message
+// is drawn with a 2-cell indent. Every validation message, with the default
+// examples, must render whole there so what the user has to do is never cut.
+func TestValidationMessagesFitAnEightyColumnDialog(t *testing.T) {
+	m := sizedModel(t, 80, 24)
+	w, _ := m.sh.DialogSize()
+	if w != 34 {
+		t.Fatalf("dialog content width = %d, want 34 at 80 columns", w)
+	}
+	for name, f := range formsForWidth(w, fga.Graph{}) {
+		for i := 0; i < len(f.Values()); i++ {
+			for _, v := range []string{"z", "a b", "z:*", "z#x:y", "z:", strings.Repeat("r", 51), "{"} {
+				f.FocusIndex(i)
+				f.Insert(i, v)
+				f.FocusIndex((i + 1) % len(f.Values()))
+				for _, l := range strings.Split(ansi.Strip(f.View()), "\n") {
+					if strings.HasPrefix(l, "  ") && strings.Contains(l, "…") && !strings.Contains(l, "rrrr") {
+						t.Errorf("%s: field %d value %q: message cut: %q", name, i, v, strings.TrimRight(l, " "))
+					}
+				}
+				f.Reset()
+			}
+		}
+	}
+}
+
+// With types but no plain direct edge the examples come from the model.
+func TestExamplesUseARealTypeWithoutADirectEdge(t *testing.T) {
+	u, r, o := modelExamples(suggestGraph()) // team is the first type with relations
+	if o != "team:roadmap" || r != "member" || u != "user:anne" {
+		t.Fatalf("examples = %q %q %q, want user:anne member team:roadmap", u, r, o)
+	}
+	g := fga.Graph{Types: []fga.TypeNode{{Name: "folder", Relations: []fga.Relation{{Name: "owner"}}}, {Name: "person"}}}
+	u, r, o = modelExamples(g)
+	if u != "person:anne" || r != "owner" || o != "folder:roadmap" {
+		t.Fatalf("examples = %q %q %q, want person:anne owner folder:roadmap", u, r, o)
 	}
 }

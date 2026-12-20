@@ -3,6 +3,8 @@ package tui
 import (
 	"strings"
 	"testing"
+
+	lipgloss "charm.land/lipgloss/v2"
 )
 
 func TestValidatorsCheckShapeAndStayQuietOnEmpty(t *testing.T) {
@@ -96,10 +98,10 @@ func TestExpectationValidatorsTakeLiteralsOnly(t *testing.T) {
 		in   string
 		want string
 	}{
-		"object template":  {vLiteral(vObjectRef), "organization:{{ input.id }}", "an expectation is a literal value, not a template"},
-		"user template":    {vLiteral(vUserRef), "{{ input.user }}", "an expectation is a literal value, not a template"},
-		"context template": {vExpectedContext, "region={{ input.r }}", "an expectation is a literal value, not a template"},
-		"context no value": {vExpectedContext, "region", "must be key=value, comma separated"},
+		"object template":  {vLiteral(vObjectRef), "organization:{{ input.id }}", "must be literal, not a template"},
+		"user template":    {vLiteral(vUserRef), "{{ input.user }}", "must be literal, not a template"},
+		"context template": {vExpectedContext, "region={{ input.r }}", "must be literal, not a template"},
+		"context no value": {vExpectedContext, "region", "need key=value, key=value"},
 		"object shape":     {vLiteral(vObjectRef), "organization", "must be type:id"},
 		"required":         {vRequiredTuplePart(vLiteral(nil)), " ", "required"},
 	} {
@@ -110,6 +112,40 @@ func TestExpectationValidatorsTakeLiteralsOnly(t *testing.T) {
 	for _, ok := range []string{"", "region=eu", "region=eu, tier=gold"} {
 		if err := vExpectedContext(ok); err != nil {
 			t.Errorf("%q rejected: %v", ok, err)
+		}
+	}
+}
+
+// Overlay forms get the dialog's content width, 34 cells at an 80-column
+// terminal, and an error row carries a 2-cell indent, so a message has to fit
+// in 32 cells or the form cuts off what the user has to do.
+func TestValidatorMessagesFitAnEightyColumnDialog(t *testing.T) {
+	const budget = 32
+	for name, tc := range map[string]struct {
+		check func(string) error
+		in    string
+	}{
+		"template unclosed":    {vTemplate, "user:{{ input.id"},
+		"template stray close": {vTemplate, "user:}}"},
+		"object shape":         {vObjectRef, "organization"},
+		"object wildcard":      {vObjectRef, "user:*"},
+		"user shape":           {vUserRef, "user"},
+		"filter object":        {vFilterObject, "organization"},
+		"ident":                {vIdent, "1a"},
+		"context pairs":        {vContextPairs, "region"},
+		"context key":          {vContextPairs, "1a=x"},
+		"expected context":     {vExpectedContext, "region"},
+		"expected context key": {vExpectedContext, "1a=x"},
+		"expected template":    {vLiteral(vObjectRef), "organization:{{ input.id }}"},
+		"required expected":    {vRequiredTuplePart(nil), ""},
+	} {
+		err := tc.check(tc.in)
+		if err == nil {
+			t.Errorf("%s: %q should be refused", name, tc.in)
+			continue
+		}
+		if w := lipgloss.Width(err.Error()); w > budget {
+			t.Errorf("%s: message is %d cells, want at most %d: %q", name, w, budget, err)
 		}
 	}
 }

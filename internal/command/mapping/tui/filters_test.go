@@ -147,7 +147,7 @@ func TestAFilterObjectIsValidatedInline(t *testing.T) {
 	h.press("tab", "tab")
 	h.typeText("organization")
 	h.press("tab")
-	if !strings.Contains(plain(h.view(72, 20)), "needs a type prefix like organization: before the id") {
+	if !strings.Contains(plain(h.view(72, 20)), "needs a type prefix like user:") {
 		t.Fatalf("no inline error for an object without a type:\n%s", plain(h.view(72, 20)))
 	}
 }

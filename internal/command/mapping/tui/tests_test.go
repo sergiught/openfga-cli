@@ -772,7 +772,7 @@ func TestAnExpectedTupleTakesNoTemplates(t *testing.T) {
 	h.typeText("user:bob")
 	h.press("ctrl+s")
 	topAs[*expectForm](t, h)
-	if v := plain(h.view(120, 30)); !strings.Contains(v, "an expectation is a literal value, not a template") {
+	if v := plain(h.view(120, 30)); !strings.Contains(v, "must be literal, not a template") {
 		t.Fatalf("the form does not say why:\n%s", v)
 	}
 
@@ -792,7 +792,7 @@ func TestAnExpectedTupleTakesNoTemplates(t *testing.T) {
 	if n := len(h.s.Doc.Tests[0].ExpectTuples); n != 1 || h.changes != 0 {
 		t.Fatalf("tuples = %d, changes = %d", n, h.changes)
 	}
-	if v := plain(h.view(120, 30)); !strings.Contains(v, "an expectation is a literal value, not a template") {
+	if v := plain(h.view(120, 30)); !strings.Contains(v, "must be literal, not a template") {
 		t.Fatalf("the form does not say why:\n%s", v)
 	}
 }

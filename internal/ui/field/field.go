@@ -925,6 +925,18 @@ func (f *Form) View() string {
 		}
 		start := starts[f.focus]
 		end := start + len(blocks[f.focus])
+		if fl := f.fields[f.focus]; fl.err == "" {
+			if f.offers {
+				end++ // the candidates row follows the block and belongs to the focused field
+			}
+			if end-start > f.height && fl.validate != nil {
+				// No room for everything: the blank validation row is the one
+				// that carries nothing, so the candidates keep the space.
+				at := start + len(blocks[f.focus]) - 1
+				lines = append(lines[:at], lines[at+1:]...)
+				end--
+			}
+		}
 		if end-start >= f.height {
 			if f.fields[f.focus].err != "" {
 				start = end - f.height

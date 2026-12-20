@@ -690,3 +690,21 @@ func TestLongValidationMessageTruncatesToOneRow(t *testing.T) {
 		t.Fatalf("height changed %d -> %d", want, h)
 	}
 }
+
+// A windowed form that offers completions keeps the focused field's candidates
+// row in view as long as the window can hold it.
+func TestWindowedFormKeepsCandidatesRowOfAValidatedField(t *testing.T) {
+	ok := func(string) error { return nil }
+	for _, h := range []int{3, 4, 5} { // 2 holds only the label and the input
+		f := NewForm(New("One", "").WithValidate(ok), New("Two", "").WithValidate(ok), New("Three", ""))
+		f.SetWidth(40)
+		f.SetHeight(h)
+		f.Init()
+		f.SetSuggestions(0, []string{"alpha:", "alto:"})
+		f.Update(key("a"))
+		v := ansi.Strip(f.View())
+		if lipgloss.Height(f.View()) > h || !strings.Contains(v, "alpha:  alto:") || !strings.Contains(v, "One") {
+			t.Fatalf("height %d: want the label and the candidates in the window:\n%s", h, v)
+		}
+	}
+}

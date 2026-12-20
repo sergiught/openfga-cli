@@ -88,7 +88,7 @@ func TestAVariableNameIsValidatedInline(t *testing.T) {
 	h := newHarness(t, varsDoc(mapping.Variable{}), nil, func(s *Session) component { return newVarForm(s, Focus{}, 0) })
 	h.typeText("1org")
 	h.press("tab")
-	if !strings.Contains(plain(h.view(72, 12)), "must be letters, digits and _, not starting with a digit") {
+	if !strings.Contains(plain(h.view(72, 12)), "a-z, 0-9, _, no 1st digit") {
 		t.Fatalf("no inline error for a bad name:\n%s", plain(h.view(72, 12)))
 	}
 }

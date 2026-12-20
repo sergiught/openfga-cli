@@ -25,7 +25,25 @@ func modelExamples(g fga.Graph) (user, relation, object string) {
 			}
 		}
 	}
-	return "user:anne", "viewer", "document:roadmap"
+	// No plain direct edge (a model of only usersets, say): borrow real names so
+	// the examples still exist in the model. The rule is deterministic: the first
+	// type, in model order, that has relations and a drawable name supplies the
+	// object type and its first relation; the user type is the first drawable
+	// type with no relations (the usual actor), else the default.
+	user, relation, object = "user:anne", "viewer", "document:roadmap"
+	for _, t := range g.Types {
+		if len(t.Relations) > 0 && safeName(t.Name) && safeName(t.Relations[0].Name) {
+			relation, object = t.Relations[0].Name, t.Name+":roadmap"
+			break
+		}
+	}
+	for _, t := range g.Types {
+		if len(t.Relations) == 0 && safeName(t.Name) {
+			user = t.Name + ":anne"
+			break
+		}
+	}
+	return user, relation, object
 }
 
 // safeName reports whether a model name can be drawn and typed as is. Names
@@ -207,11 +225,11 @@ func buildWriteTupleForm(w int, g fga.Graph) *field.Form {
 func buildTupleFilterForm(w int, cur tupleFilter, g fga.Graph) *field.Form {
 	u, r, o := modelExamples(g)
 	f := field.NewForm(
-		// The same checks the --user and --object flags apply, so the two
-		// surfaces say the same thing about the same value.
-		field.NewExample("User", u).WithValidate(fga.ValidateReadUser),
-		field.NewExample("Relation", r).WithValidate(fga.ValidateReadRelation),
-		field.NewExample("Object", o).WithValidate(fga.ValidateReadObject),
+		// The same decisions the --user, --relation and --object flags make, so
+		// the two surfaces accept the same values; only the wording differs.
+		field.NewExample("User", u).WithValidate(vReadUser(u)),
+		field.NewExample("Relation", r).WithValidate(vReadRelation(r)),
+		field.NewExample("Object", o).WithValidate(vReadObject(o)),
 	)
 	f.SetWidth(w)
 	f.SetValues([]string{cur.User, cur.Relation, cur.Object})

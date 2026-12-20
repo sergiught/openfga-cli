@@ -13,6 +13,11 @@ import (
 // on an empty value — required-ness is enforced at submit — so navigating an
 // empty field never nags; only a non-empty, malformed value is flagged.
 
+// shapeMsg is the validation message for a value that is not type:id: what is
+// needed first, then the form's own example. Dialogs are as narrow as 34
+// cells and a message wider than its row is cut, so it is kept short.
+func shapeMsg(example string) string { return "type:id, e.g. " + example }
+
 // vUser and vObject take the example their field's placeholder shows, so the
 // message and the placeholder always quote the same value.
 func vUser(example string) func(string) error {
@@ -21,7 +26,7 @@ func vUser(example string) func(string) error {
 			return nil
 		}
 		if !strings.Contains(s, ":") {
-			return errors.New("must be type:id (e.g. " + example + ")")
+			return errors.New(shapeMsg(example))
 		}
 		return nil
 	}
@@ -34,7 +39,7 @@ func vObject(example string) func(string) error {
 		}
 		typ, id := fga.SplitObject(s)
 		if typ == "" || id == "" {
-			return errors.New("must be type:id (e.g. " + example + ")")
+			return errors.New(shapeMsg(example))
 		}
 		if id == "*" || strings.Contains(s, "#") {
 			return errors.New("must be a concrete type:id")
@@ -62,4 +67,45 @@ func vURL(s string) error {
 		return errors.New("must be an http(s) URL")
 	}
 	return nil
+}
+
+// The Filter Tuples validators let fga decide, as the --user, --relation and
+// --object flags do, but say it in a message short enough for the dialog and
+// quoting the form's own example; the flags keep their longer wording.
+
+func vReadUser(example string) func(string) error {
+	return func(s string) error {
+		if fga.ValidateReadUser(s) == nil {
+			return nil
+		}
+		return errors.New(shapeMsg(example))
+	}
+}
+
+func vReadRelation(example string) func(string) error {
+	return func(s string) error {
+		if fga.ValidateReadRelation(s) == nil {
+			return nil
+		}
+		if len([]rune(strings.TrimSpace(s))) > 50 {
+			return errors.New("max 50 characters")
+		}
+		return errors.New("bare name, e.g. " + example)
+	}
+}
+
+func vReadObject(example string) func(string) error {
+	return func(s string) error {
+		if fga.ValidateReadObject(s) == nil {
+			return nil
+		}
+		s = strings.TrimSpace(s)
+		switch _, id, _ := strings.Cut(s, ":"); {
+		case strings.Contains(s, "#"):
+			return errors.New("an object, not a userset")
+		case id == "*":
+			return errors.New("no wildcard; use type: for all")
+		}
+		return errors.New(shapeMsg(example))
+	}
 }

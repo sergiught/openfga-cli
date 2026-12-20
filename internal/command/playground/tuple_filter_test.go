@@ -816,16 +816,18 @@ func TestTupleFilterFormValidatesUser(t *testing.T) {
 	m := openTupleFilter(t)
 	mm := m.(Model)
 	mm.form.SetValues([]string{"anne", "", "document:roadmap"}) // user with no colon
-	mm.form.SetWidth(120)                                       // wide enough that the message is not cut to one row
 	m, _ = tea.Model(mm).Update(ctrlS())
 	if m.(Model).formKind != formTupleFilter {
 		t.Fatal("a malformed user must keep the form open")
 	}
-	// The same message the --user flag gives for the same value: both go through
-	// fga.ValidateReadUser.
-	want := fga.ValidateReadUser("anne").Error()
-	if got := ansi.Strip(m.(Model).form.View()); !strings.Contains(got, want) {
-		t.Fatalf("the form should give the shared user message %q, got:\n%s", want, got)
+	// The same decision the --user flag makes (fga.ValidateReadUser), said in a
+	// message that fits the dialog's real width and quotes the form's example.
+	if fga.ValidateReadUser("anne") == nil {
+		t.Fatal("the shared check should refuse a user with no type")
+	}
+	got := ansi.Strip(m.(Model).form.View())
+	if !strings.Contains(got, "type:id, e.g. user:anne") || strings.Contains(got, "…") {
+		t.Fatalf("the form should say, whole, what the user needs:\n%s", got)
 	}
 }
 

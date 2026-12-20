@@ -97,7 +97,9 @@ func TestQueryMatchesLineOnlyOnFocusedField(t *testing.T) {
 			t.Fatalf("empty User field should list %s:\n%s", want, plain)
 		}
 	}
-	if strings.Count(plain, "team:") != 1 {
+	// The placeholders now quote the model's first type with relations (team),
+	// so only the lines that are not placeholders count as matches lines.
+	if countOutsidePlaceholders(plain, "team:") != 1 {
 		t.Fatalf("matches line must appear only under the focused field:\n%s", plain)
 	}
 	lines := strings.Count(empty, "\n")
@@ -112,7 +114,7 @@ func TestQueryMatchesLineOnlyOnFocusedField(t *testing.T) {
 	}
 	// One match is only the ghost text: no matches line.
 	nm = typeSuggest(nm, "ea").(Model)
-	if v := ansi.Strip(nm.qform.View()); strings.Count(v, "team:") != 1 { // the ghost alone reads "team:" once
+	if v := ansi.Strip(nm.qform.View()); countOutsidePlaceholders(v, "team:") != 1 { // the ghost alone reads "team:" once
 		t.Fatalf("single match must not draw a matches line:\n%s", v)
 	}
 	if got := strings.Count(nm.qform.View(), "\n"); got != lines {
@@ -163,8 +165,8 @@ func TestQuerySuggestRelationFollowsObject(t *testing.T) {
 	m := suggestModel(t)
 	m.qform.FocusIndex(2)
 	tm := typeSuggest(m, "repo:x")
-	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyUp}) // to Relation
-	v := ansi.Strip(tm.(Model).qform.View())
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyUp})           // to Relation
+	v := withoutPlaceholders(ansi.Strip(tm.(Model).qform.View())) // the Relation placeholder is e.g. member
 	if !strings.Contains(v, "admin") || !strings.Contains(v, "reader") || strings.Contains(v, "member") {
 		t.Fatalf("relation matches should be repo's relations:\n%s", v)
 	}
@@ -281,4 +283,19 @@ func TestQueryClickRefreshesMatches(t *testing.T) {
 	if !strings.Contains(v, "admin") {
 		t.Fatalf("matches line not refreshed after click:\n%s", v)
 	}
+}
+
+// withoutPlaceholders drops the "e.g. ..." placeholder rows of a form view.
+func withoutPlaceholders(view string) string {
+	var keep []string
+	for _, l := range strings.Split(view, "\n") {
+		if !strings.Contains(l, "e.g. ") {
+			keep = append(keep, l)
+		}
+	}
+	return strings.Join(keep, "\n")
+}
+
+func countOutsidePlaceholders(view, sub string) int {
+	return strings.Count(withoutPlaceholders(view), sub)
 }
