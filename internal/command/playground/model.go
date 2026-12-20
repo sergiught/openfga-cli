@@ -145,6 +145,11 @@ type confirmAction struct {
 	require string
 	input   string
 	run     func(m *Model) tea.Cmd
+	// scroll is how far the dialog is scrolled when it is taller than its
+	// box; scrolled is whether the user has scrolled it, which ends a typed-ID
+	// confirm's opening on its prompt.
+	scroll   int
+	scrolled bool
 }
 
 // Model is the task-pilot-style playground model.
@@ -452,6 +457,8 @@ type Model struct {
 	// helpScroll is the lines the help overlay is scrolled by when it is taller
 	// than the terminal.
 	helpScroll int
+	// errScroll is the same for the error dialog.
+	errScroll int
 
 	// wb holds the Tests-workbench state: the parsed workspace behind a seeded
 	// `model test --playground` run, its file navigator tree, run results,

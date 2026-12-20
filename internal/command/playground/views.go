@@ -87,7 +87,7 @@ func (m Model) viewString() string {
 			m.sh.SetDialog(dlgTitle, dlgBody)
 		}
 		m.sh.SetDialogFooter(footer)
-		m.sh.SetDialogScroll(0)
+		m.sh.SetDialogScroll(m.dialogScrollOffset())
 		if m.helpOpen {
 			m.sh.SetDialogScroll(m.helpScroll)
 		}
@@ -107,6 +107,42 @@ func (m Model) viewString() string {
 	m.sh.SetLogoProgress(m.clock.Linear("logo"))
 	m.sh.SetFocus(m.focus)
 	return m.sh.View()
+}
+
+// confirmLead is a confirm dialog's body down to the typed-ID prompt: the
+// question and its detail, ending in the blank line before "Type ... to
+// confirm:" when the dialog asks for one.
+func (m Model) confirmLead(c *confirmAction) string {
+	body := style.Value.Render(safeText(c.action)+" ") +
+		style.Warn.Render(safeText(c.subject)) +
+		style.Value.Render("?")
+	if c.detail != "" {
+		body += "\n\n" + style.Faint.Render(safeMultiline(c.detail))
+	}
+	if c.require != "" {
+		body += "\n\n"
+	}
+	return body
+}
+
+// dialogScrollOffset is how far the open error or confirm dialog is scrolled.
+// A typed-ID confirm that has not been scrolled yet opens on its prompt, so
+// what to type and where is on screen even when the box has a single body row.
+func (m Model) dialogScrollOffset() int {
+	switch {
+	case m.formErr != "":
+		return m.errScroll
+	case m.opt.dialog:
+		return 0
+	case m.confirm != nil:
+		c := m.confirm
+		if c.require != "" && !c.scrolled {
+			w, _ := m.sh.DialogSize()
+			return strings.Count(ansi.Wrap(m.confirmLead(c)+"x", w, ""), "\n")
+		}
+		return c.scroll
+	}
+	return 0
 }
 
 // dialogOpen reports whether a modal dialog is showing.
@@ -309,14 +345,9 @@ func (m Model) dialogContent() (string, string) {
 		return "Write optimized model?", m.writeDialogBody()
 	case m.confirm != nil:
 		c := m.confirm
-		body := style.Value.Render(safeText(c.action)+" ") +
-			style.Warn.Render(safeText(c.subject)) +
-			style.Value.Render("?")
-		if c.detail != "" {
-			body += "\n\n" + style.Faint.Render(safeMultiline(c.detail))
-		}
+		body := m.confirmLead(c)
 		if c.require != "" {
-			body += "\n\n" + style.Faint.Render("Type "+safeText(c.require)+" to confirm:") +
+			body += style.Faint.Render("Type "+safeText(c.require)+" to confirm:") +
 				"\n" + style.Value.Render("> "+safeText(c.input)) +
 				"\n\n" + style.Faint.Render(icons.ASCII("enter confirm · esc cancel"))
 		} else {

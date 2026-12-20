@@ -1107,6 +1107,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "esc", "enter":
 			m.formErr = ""
+			m.errScroll = 0
+		default:
+			m.scrollMessageDialog(msg.String())
 		}
 		return m, nil
 	}
@@ -1131,6 +1134,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				if len(runes) > 0 {
 					m.confirm.input = string(runes[:len(runes)-1])
 				}
+			case "up", "down", "pgup", "pgdown", "home", "end":
+				m.scrollMessageDialog(msg.String())
 			default:
 				if text := msg.Key().Text; text != "" {
 					m.confirm.input += text
@@ -1139,6 +1144,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		switch msg.String() {
+		case "up", "down", "pgup", "pgdown", "home", "end":
+			m.scrollMessageDialog(msg.String())
 		case "y":
 			run := m.confirm.run
 			m.confirm = nil
@@ -1700,6 +1707,37 @@ func (m *Model) reflowEditorScroll() {
 // scrollHelp moves the help overlay by delta lines, clamped to its content.
 func (m *Model) scrollHelp(delta int) {
 	m.helpScroll = min(max(m.helpScroll+delta, 0), m.sh.DialogMaxScroll(m.helpBody()))
+}
+
+// scrollMessageDialog scrolls the open error or confirm dialog for a scroll key,
+// clamped to its content; any other key does nothing.
+func (m *Model) scrollMessageDialog(k string) {
+	_, body := m.dialogContent()
+	page := m.helpPage()
+	cur := min(m.dialogScrollOffset(), m.sh.DialogMaxScroll(body))
+	var delta int
+	switch k {
+	case "up":
+		delta = -1
+	case "down":
+		delta = 1
+	case "pgup":
+		delta = -page
+	case "pgdown":
+		delta = page
+	case "home":
+		delta = -(1 << 20)
+	case "end":
+		delta = 1 << 20
+	default:
+		return
+	}
+	next := min(max(cur+delta, 0), m.sh.DialogMaxScroll(body))
+	if m.formErr != "" {
+		m.errScroll = next
+		return
+	}
+	m.confirm.scroll, m.confirm.scrolled = next, true
 }
 
 // helpPage is how far pgup/pgdn move the help overlay.
