@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -30,9 +31,20 @@ func buildOfgaBinary(t *testing.T) string {
 // stripping everything unconditionally.
 func TestClassicCLIByteParity(t *testing.T) {
 	bin := buildOfgaBinary(t)
+	// The ambient NO_COLOR/TERM would change what the "no env overrides" and
+	// forced-color cases measure, so start from a known terminal type.
+	var baseEnv []string
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "NO_COLOR=") && !strings.HasPrefix(e, "TERM=") {
+			baseEnv = append(baseEnv, e)
+		}
+	}
+	baseEnv = append(baseEnv, "TERM=xterm-256color")
 
 	t.Run("piped stdout, no env overrides", func(t *testing.T) {
-		out, err := exec.Command(bin, "--help").Output()
+		cmd := exec.Command(bin, "--help")
+		cmd.Env = baseEnv
+		out, err := cmd.Output()
 		if err != nil {
 			t.Fatalf("ofga --help: %v", err)
 		}
@@ -43,7 +55,7 @@ func TestClassicCLIByteParity(t *testing.T) {
 
 	t.Run("NO_COLOR=1", func(t *testing.T) {
 		cmd := exec.Command(bin, "--help")
-		cmd.Env = append(os.Environ(), "NO_COLOR=1")
+		cmd.Env = append(baseEnv[:len(baseEnv):len(baseEnv)], "NO_COLOR=1")
 		out, err := cmd.Output()
 		if err != nil {
 			t.Fatalf("ofga --help: %v", err)
@@ -57,7 +69,7 @@ func TestClassicCLIByteParity(t *testing.T) {
 		cmd := exec.Command(bin, "--help")
 		// Agent mode turns color off, and the inherited env may carry an agent
 		// marker (CLAUDECODE, ...), so opt out of it explicitly.
-		cmd.Env = append(os.Environ(), "CLICOLOR_FORCE=1", "COLORTERM=truecolor", "OPENFGA_AGENT_MODE=0")
+		cmd.Env = append(baseEnv[:len(baseEnv):len(baseEnv)], "CLICOLOR_FORCE=1", "COLORTERM=truecolor", "OPENFGA_AGENT_MODE=0")
 		out, err := cmd.Output()
 		if err != nil {
 			t.Fatalf("ofga --help: %v", err)
@@ -69,7 +81,7 @@ func TestClassicCLIByteParity(t *testing.T) {
 
 	t.Run("--no-color overrides forced color", func(t *testing.T) {
 		cmd := exec.Command(bin, "--no-color", "--help")
-		cmd.Env = append(os.Environ(), "FORCE_COLOR=1", "COLORTERM=truecolor")
+		cmd.Env = append(baseEnv[:len(baseEnv):len(baseEnv)], "FORCE_COLOR=1", "COLORTERM=truecolor")
 		out, err := cmd.Output()
 		if err != nil {
 			t.Fatalf("ofga --no-color --help: %v", err)

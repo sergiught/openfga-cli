@@ -3,6 +3,7 @@
 package base
 
 import (
+	"io"
 	"os"
 	"time"
 
@@ -58,6 +59,11 @@ func (t *ttyConn) Read(p []byte) (int, error) {
 		if err == unix.EINTR || err == unix.EAGAIN {
 			continue
 		}
+		if n == 0 && err == nil {
+			// select reports a hung-up descriptor as readable forever; end
+			// the read instead of spinning until the deadline.
+			return 0, io.EOF
+		}
 		return n, err
 	}
 }
@@ -72,6 +78,27 @@ func probeTTY() bool {
 		return false
 	}
 	defer func() { _ = unix.Close(fd) }()
+	return probeFD(fd)
+}
+
+// foregroundCheck is a variable so tests can force the background decision.
+var foregroundCheck = inForeground
+
+// inForeground reports whether this process is in the foreground process
+// group of the terminal on fd. A background job that switches the terminal to
+// raw mode is stopped by SIGTTOU, so the probe must not touch it then.
+func inForeground(fd int) bool {
+	pgrp, err := unix.IoctlGetInt(fd, unix.TIOCGPGRP)
+	return err == nil && pgrp == unix.Getpgrp()
+}
+
+// probeFD runs the probe on the terminal descriptor fd. It reports dark
+// without writing anything or changing the terminal mode when this process is
+// not the terminal's foreground job.
+func probeFD(fd int) bool {
+	if !foregroundCheck(fd) {
+		return false
+	}
 	old, err := term.MakeRaw(uintptr(fd))
 	if err != nil {
 		return false

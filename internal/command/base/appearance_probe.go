@@ -9,7 +9,9 @@ import (
 	"time"
 )
 
-// probeTimeout is the total time a silent terminal can cost.
+// probeTimeout is the total time a silent terminal can cost. A reply arriving
+// after this timeout plus the 100ms drain grace is left in the terminal input,
+// which can happen on slow SSH links.
 const probeTimeout = 300 * time.Millisecond
 
 // osc11Query asks for the background colour (OSC 11, BEL terminated), then
