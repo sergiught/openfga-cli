@@ -103,7 +103,7 @@ func TestTypedConfirmShowsItsInputAtTheSmallestSize(t *testing.T) {
 			t.Errorf("%dx%d: typed text plus the rest not shown:\n%s", sz[0], sz[1], got)
 		}
 		m.confirm.input = "xyz"
-		if got := ansi.Strip(m.viewString()); strings.Contains(got, "store-1") && sz[1] == 10 {
+		if got := ansi.Strip(m.viewString()); strings.Contains(got, "> store-1") && sz[1] == 10 {
 			t.Errorf("%dx%d: ghost shown for a non-prefix:\n%s", sz[0], sz[1], got)
 		}
 	}

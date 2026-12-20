@@ -2622,3 +2622,46 @@ func TestDialogSizeUsesTheGapRowsAtTheSmallestSizes(t *testing.T) {
 		}
 	}
 }
+
+// A scrolling dialog gives up its gap rows until it shows 3 body rows; where
+// it already has 3 or more with the gaps, they stay.
+func TestScrollingDialogGivesUpGapsToShowThreeRows(t *testing.T) {
+	var body []string
+	for i := 0; i < 40; i++ {
+		body = append(body, "line"+strconv.Itoa(i))
+	}
+	rowsOf := func(h int) []string {
+		s := New()
+		s.SetSize(40, h)
+		s.SetTop("top", "", "")
+		s.SetMain("Title", "body")
+		s.SetDialog("Dlg", strings.Join(body, "\n"))
+		return strings.Split(ansi.Strip(s.View()), "\n")
+	}
+	index := func(rows []string, sub string) int {
+		for y, r := range rows {
+			if strings.Contains(r, sub) {
+				return y
+			}
+		}
+		return -1
+	}
+	rows := rowsOf(10) // bodyHeight 7
+	v := strings.Join(rows, "\n")
+	if index(rows, "line0")-index(rows, "Dlg") != 1 || index(rows, "line2") < 0 || index(rows, "scroll")-index(rows, "line2") != 1 {
+		t.Fatalf("want 3 body rows with no gap rows:\n%s", v)
+	}
+	rows = rowsOf(16) // plenty: both gaps stay
+	if index(rows, "line0")-index(rows, "Dlg") != 2 || index(rows, "scroll")-index(rows, "line"+strconv.Itoa(0))-1 < 3 {
+		t.Fatalf("a dialog with 3+ rows lost its gaps:\n%s", strings.Join(rows, "\n"))
+	}
+	last := -1
+	for y, r := range rows {
+		if strings.Contains(r, "line") {
+			last = y
+		}
+	}
+	if index(rows, "scroll")-last != 2 {
+		t.Fatalf("footer gap lost:\n%s", strings.Join(rows, "\n"))
+	}
+}

@@ -69,3 +69,22 @@ func TestWriteDialogFooterWrapsInsteadOfTruncating(t *testing.T) {
 		}
 	}
 }
+
+// At the smallest size the help overlay shows more than one body row.
+func TestHelpOverlayShowsSeveralRowsAt40x10(t *testing.T) {
+	m := sizedModel(t, 40, 10)
+	m.helpOpen = true
+	rows := strings.Split(ansi.Strip(m.viewString()), "\n")
+	title, bottom := -1, -1
+	for y, r := range rows {
+		if strings.Contains(r, "Keybindings") {
+			title = y
+		}
+		if strings.Contains(r, "╰") {
+			bottom = y
+		}
+	}
+	if body := bottom - 1 - (title + 1); body < 3 {
+		t.Fatalf("help shows %d rows between title and footer, want >= 3:\n%s", body, strings.Join(rows, "\n"))
+	}
+}

@@ -431,7 +431,7 @@ func (s *Shell) layout(body string) dialogLayout {
 	if n <= l.bodyRows {
 		return l
 	}
-	l = s.layoutFor(scrollCue, s.wrappedRows(s.scrollFooter(n)), 1)
+	l = s.layoutFor(scrollCue, s.wrappedRows(s.scrollFooter(n)), 3)
 	l.scrolling = true
 	return l
 }
