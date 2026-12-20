@@ -193,6 +193,18 @@ func TestTypedConfirmWrongIDIsSaid(t *testing.T) {
 	}
 }
 
+// inputRowShown reports whether a row of the stripped view, inside the dialog
+// box, is the typed confirm's input row: "> " then want (typed text, cursor
+// cell and ghost together).
+func inputRowShown(view, want string) bool {
+	for _, l := range strings.Split(view, "\n") {
+		if _, in, ok := strings.Cut(l, "│"); ok && strings.HasPrefix(strings.TrimSpace(in), "> "+want) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestTypedConfirmQuestionStaysOnScreen(t *testing.T) {
 	for _, sz := range [][2]int{{40, 10}, {70, 10}, {70, 14}, {100, 30}} {
 		m := sizedModel(t, sz[0], sz[1])
@@ -201,7 +213,7 @@ func TestTypedConfirmQuestionStaysOnScreen(t *testing.T) {
 		if !strings.Contains(got, "Delete store demo?") {
 			t.Errorf("%dx%d: the question is not on screen:\n%s", sz[0], sz[1], got)
 		}
-		if !strings.Contains(got, "> store-1") && !strings.Contains(got, ">") {
+		if !inputRowShown(got, "store-1") {
 			t.Errorf("%dx%d: no input row:\n%s", sz[0], sz[1], got)
 		}
 		_, body := m.dialogContent()
@@ -246,16 +258,16 @@ func TestTypingBringsTheTypedConfirmInputBack(t *testing.T) {
 	m.confirm = &confirmAction{action: "Delete store", subject: "demo", detail: "All its tuples go too.", require: "store-1"}
 	var tm tea.Model = m
 	tm, _ = tm.Update(key("home"))
-	if strings.Contains(ansi.Strip(tm.(Model).viewString()), "> ") && strings.Contains(ansi.Strip(tm.(Model).viewString()), "> store-1") {
-		t.Fatal("home did not scroll the input row away")
+	if inputRowShown(ansi.Strip(tm.(Model).viewString()), "store-1") {
+		t.Fatal("the input row is still visible after home, so this test proves nothing")
 	}
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
-	if got := ansi.Strip(tm.(Model).viewString()); !strings.Contains(got, "> store-1") {
+	if got := ansi.Strip(tm.(Model).viewString()); !inputRowShown(got, "store-1") {
 		t.Errorf("typing did not bring the input row back:\n%s", got)
 	}
 	tm, _ = tm.Update(key("home"))
 	tm, _ = tm.Update(key("backspace"))
-	if got := ansi.Strip(tm.(Model).viewString()); !strings.Contains(got, "> store-1") {
+	if got := ansi.Strip(tm.(Model).viewString()); !inputRowShown(got, "store-1") {
 		t.Errorf("backspace did not bring the input row back:\n%s", got)
 	}
 }
