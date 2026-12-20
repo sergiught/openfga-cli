@@ -2446,3 +2446,43 @@ func TestMonoActiveSidebarItemIsBoldUnderlined(t *testing.T) {
 		t.Errorf("inactive label carries bold/underline: %q", idle)
 	}
 }
+
+// At the smallest supported size a titled dialog with a two-line footer still
+// sits between the top bar block and the status row, both borders drawn.
+func TestDialogFitsBodyAtMinimumSize(t *testing.T) {
+	const footer = "tab/↑↓ move · enter next · ctrl+s save · esc cancel"
+	long := strings.TrimRight(strings.Repeat("line\n", 40), "\n")
+	for _, tc := range []struct{ name, body string }{{"short body", "one\ntwo"}, {"scrolling body", long}} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := New()
+			s.SetSize(40, 10)
+			s.SetTop("topbartext", "", "")
+			s.SetMain("Title", "body")
+			s.SetStatus(Status{Mode: "TUPLES", Keys: []string{"q quit"}})
+			s.SetDialog("Write Tuple", tc.body)
+			s.SetDialogFooter(footer)
+			rows := strings.Split(ansi.Strip(s.View()), "\n")
+			if len(rows) != 10 {
+				t.Fatalf("view has %d rows, want 10", len(rows))
+			}
+			top, bottom := -1, -1
+			for y, r := range rows {
+				if strings.Contains(r, "╭") && top < 0 {
+					top = y
+				}
+				if strings.Contains(r, "╰") {
+					bottom = y
+				}
+			}
+			if top < s.topRows() {
+				t.Errorf("top border on row %d, want >= %d", top, s.topRows())
+			}
+			if bottom < 0 || bottom >= len(rows)-statusHeight {
+				t.Errorf("bottom border on row %d, want above the status row %d", bottom, len(rows)-statusHeight)
+			}
+			if !strings.Contains(rows[0], "topbartext") || !strings.Contains(rows[len(rows)-1], "TUPLES") {
+				t.Errorf("top bar or status row lost:\n%s", strings.Join(rows, "\n"))
+			}
+		})
+	}
+}

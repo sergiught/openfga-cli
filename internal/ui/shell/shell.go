@@ -394,13 +394,42 @@ func (s *Shell) DialogFooterRows(footer string) int {
 	return strings.Count(s.wrapDialogBody(icons.ASCII(footer)), "\n") + 2
 }
 
+// dialogGaps reports whether the blank row under the title and the blank row
+// above the footer are drawn. They are the first rows given up when the box
+// would not fit the body area with at least one body row.
+func (s *Shell) dialogGaps() (titleGap, footerGap int) {
+	titleGap, footerGap = 1, 1
+	fixed := 2 // border
+	if s.dialogTitle == "" {
+		titleGap = 0
+	} else {
+		fixed++
+	}
+	if s.dialogFooter == "" {
+		footerGap = 0
+	} else {
+		fixed += s.footerRows() - 1
+	}
+	if s.bodyHeight()-fixed-titleGap-footerGap < 1 {
+		footerGap = 0
+	}
+	if s.bodyHeight()-fixed-titleGap-footerGap < 1 {
+		titleGap = 0
+	}
+	return titleGap, footerGap
+}
+
 // dialogBodyRows is the body rows a dialog can show: the body area (between
-// the top bar and the status row) less the border (2), the title with its
-// blank (2, none for an untitled dialog) and any pinned footer.
+// the top bar and the status row) less the border (2), the title and its
+// blank, and the pinned footer with its spacer.
 func (s *Shell) dialogBodyRows() int {
-	rows := s.bodyHeight() - 2 - s.footerRows()
+	titleGap, footerGap := s.dialogGaps()
+	rows := s.bodyHeight() - 2 - titleGap - footerGap
 	if s.dialogTitle != "" {
-		rows -= 2
+		rows--
+	}
+	if s.dialogFooter != "" {
+		rows -= s.footerRows() - 1
 	}
 	return max(rows, 1)
 }
@@ -606,11 +635,15 @@ func (s *Shell) renderDialog() string {
 		lines := strings.Split(s.wrapDialogBody(body), "\n")
 		rows := s.dialogBodyRows() - 1
 		off := min(max(s.dialogScroll, 0), maxOff)
-		body = strings.Join(lines[off:off+rows], "\n") + "\n" +
-			style.Faint.Render(icons.ASCII(fmt.Sprintf("↑↓ pgup/pgdn scroll · %d more", len(lines)-off-rows)))
+		cue := style.Faint.Render(icons.ASCII(fmt.Sprintf("↑↓ pgup/pgdn scroll · %d more", len(lines)-off-rows)))
+		body = cue
+		if rows > 0 {
+			body = strings.Join(lines[off:off+rows], "\n") + "\n" + cue
+		}
 	}
 	if s.dialogFooter != "" {
-		body += "\n\n" + s.wrapDialogBody(s.dialogFooter)
+		_, footerGap := s.dialogGaps()
+		body += strings.Repeat("\n", 1+footerGap) + s.wrapDialogBody(s.dialogFooter)
 	}
 	if s.dialogTitle == "" {
 		return lipgloss.NewStyle().
@@ -619,11 +652,12 @@ func (s *Shell) renderDialog() string {
 			Width(dw).Padding(0, 2).
 			Render(solidify(body, style.BgBase))
 	}
+	titleGap, _ := s.dialogGaps()
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).BorderForeground(accent).
 		BorderBackground(style.BgBase).Background(style.BgBase).
 		Width(dw).Padding(0, 2).
-		Render(solidify(title+"\n\n"+body, style.BgBase))
+		Render(solidify(title+strings.Repeat("\n", 1+titleGap)+body, style.BgBase))
 }
 
 // solidify keeps bg active across the resets that pre-styled segments emit, so

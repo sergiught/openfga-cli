@@ -117,3 +117,23 @@ func TestFilterTuplesLongReasonKeepsHint(t *testing.T) {
 		t.Fatalf("hint pushed off-screen:\n%s", view)
 	}
 }
+
+// At 40x10 the Write Tuple and Filter Tuples dialogs keep both borders and
+// leave the status row alone.
+func TestTupleDialogsFitAtMinimumSize(t *testing.T) {
+	for _, kind := range []formKind{formWriteTuple, formTupleFilter} {
+		m := sizedModel(t, 40, 10)
+		m.section = secTuples
+		nm, _ := m.enterForm(kind)
+		rows := strings.Split(ansi.Strip(nm.(Model).View().Content), "\n")
+		if len(rows) != 10 {
+			t.Fatalf("kind %v: view is %d rows, want 10", kind, len(rows))
+		}
+		if v := strings.Join(rows, "\n"); !strings.Contains(v, "╭") || !strings.Contains(v, "╰") {
+			t.Errorf("kind %v: a dialog border is missing:\n%s", kind, v)
+		}
+		if last := strings.TrimSpace(rows[len(rows)-1]); !strings.HasPrefix(last, "TUPLES") {
+			t.Errorf("kind %v: status row overdrawn: %q", kind, last)
+		}
+	}
+}
