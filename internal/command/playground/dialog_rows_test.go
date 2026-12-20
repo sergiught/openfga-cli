@@ -154,10 +154,13 @@ func TestDialogsKeepTheirKeyRowAtTheSmallestSizes(t *testing.T) {
 // A validation error at the smallest sizes keeps the typed input and the start
 // of the message on screen, without the scrolling layout taking over.
 func TestFormErrorKeepsInputAndMessageAtSmallestSizes(t *testing.T) {
-	for _, kind := range []formKind{formWriteTuple, formTupleFilter} {
+	for _, kind := range []formKind{formWriteTuple, formTupleFilter, formWriteAssertion} {
 		for _, sz := range [][2]int{{40, 10}, {40, 11}} {
 			m := sizedModel(t, sz[0], sz[1])
 			m.section = secTuples
+			if kind == formWriteAssertion {
+				m.section = secAssertions
+			}
 			nm, _ := m.enterForm(kind)
 			tm := nm
 			tm, _ = tm.Update(key("z"))
@@ -167,7 +170,7 @@ func TestFormErrorKeepsInputAndMessageAtSmallestSizes(t *testing.T) {
 			if !strings.Contains(got, "zq") || strings.Contains(got, " more") || strings.Contains(got, "pgup/pgdn scroll") {
 				t.Errorf("kind %v %dx%d: want the input and no scroll cue:\n%s", kind, sz[0], sz[1], got)
 			}
-			if sz[1] == 10 && !strings.Contains(got, "must") && !strings.Contains(got, "valid") && !strings.Contains(got, "type") && !strings.Contains(got, "expected") {
+			if sz[1] == 10 && !strings.Contains(got, "must") && !strings.Contains(got, "valid") && !strings.Contains(got, "type") && !strings.Contains(got, "expected") && !strings.Contains(got, "type:id") {
 				t.Errorf("kind %v %dx%d: no error text:\n%s", kind, sz[0], sz[1], got)
 			}
 		}
@@ -208,5 +211,16 @@ func TestPickerKeepsLongHintOutsideTheSmallRegime(t *testing.T) {
 		if small && (!strings.Contains(got, "↵ load · esc") || !strings.Contains(got, "model-1")) {
 			t.Errorf("%dx%d: want the short hint and an item:\n%s", sz[0], sz[1], got)
 		}
+	}
+}
+
+// Outside the small regime the assertion form keeps its full footer.
+func TestAssertionFooterIsFullOutsideTheSmallRegime(t *testing.T) {
+	m := sizedModel(t, 100, 30)
+	m.section = secAssertions
+	nm, _ := m.enterForm(formWriteAssertion)
+	got := ansi.Strip(nm.(Model).viewString())
+	if !strings.Contains(got, "space toggle") || !strings.Contains(got, "enter next") {
+		t.Errorf("assertion footer shortened at 100x30:\n%s", got)
 	}
 }

@@ -776,3 +776,15 @@ func TestWindowedFormErrorKeepsInputAndMessage(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowedFormErrorWithoutWidthIsNotEmpty(t *testing.T) {
+	f := NewForm(New("One", "").WithValidate(func(string) error { return errors.New("bad") }), New("Two", ""))
+	f.SetHeight(2)
+	f.Init()
+	f.Update(key("z"))
+	f.Update(key("ctrl+s"))
+	rows := strings.Split(ansi.Strip(f.View()), "\n")
+	if len(rows) != 2 || !strings.Contains(rows[0], "z") || !strings.Contains(rows[1], "bad") {
+		t.Fatalf("rows = %q, want the input and the error", rows)
+	}
+}

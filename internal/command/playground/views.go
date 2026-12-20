@@ -1962,6 +1962,20 @@ func formFooterHint(kind formKind) string {
 	return ""
 }
 
+// formHint is formFooterHint, except that in the small regime a hint taking
+// more than two rows gives way to the keys that matter, so the form keeps a
+// row for its input beside an error. The other keys still work.
+func (m Model) formHint() string {
+	hint := formFooterHint(m.formKind)
+	if hint == "" || m.sh == nil {
+		return hint
+	}
+	if _, h := m.sh.DialogSize(); h <= 3 && m.sh.DialogFooterRows(hint) > 2 {
+		return "ctrl+s save · esc cancel"
+	}
+	return hint
+}
+
 // formHeadRows is the worst-case rows a form dialog draws above its form
 // (the tuple filter's subtitle or server-refusal reason).
 func formHeadRows(kind formKind) int {
@@ -1980,7 +1994,7 @@ func (m Model) dialogFooter() string {
 	if !m.formDialogActive() {
 		return ""
 	}
-	if h := formFooterHint(m.formKind); h != "" {
+	if h := m.formHint(); h != "" {
 		return style.Faint.Render(h)
 	}
 	return ""
@@ -2005,7 +2019,7 @@ func (m *Model) fitForm() {
 func (m Model) formRows() (head, form int) {
 	_, h := m.sh.DialogSize()
 	extra := 0
-	if hint := formFooterHint(m.formKind); hint != "" {
+	if hint := m.formHint(); hint != "" {
 		extra = m.sh.DialogFooterRows(hint) - 2
 	}
 	avail := h - extra
