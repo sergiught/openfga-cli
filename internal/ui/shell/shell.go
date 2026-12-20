@@ -431,16 +431,23 @@ func (s *Shell) layout(body string) dialogLayout {
 	if n <= l.bodyRows {
 		return l
 	}
-	l = s.layoutFor(scrollCue, s.wrappedRows(s.scrollFooter(n)), 3)
+	l = s.layoutFor(scrollCue, s.wrappedRows(s.scrollFooter(n, n)), 3)
 	l.scrolling = true
 	return l
 }
 
-// scrollFooter is the footer line of a scrolling dialog with more lines below.
-func (s *Shell) scrollFooter(more int) string {
+// scrollFooter is the footer line of a scrolling dialog of total body lines
+// with more lines below. With no footer of its own, the cue shortens to
+// "↑↓ scroll" when the full cue and the largest " · N more" would wrap.
+func (s *Shell) scrollFooter(more, total int) string {
 	footer := s.dialogFooter
 	if footer == "" {
-		footer = style.Faint.Render(icons.ASCII(scrollCue))
+		cue := scrollCue
+		widest := icons.ASCII(cue) + " · " + strconv.Itoa(total) + " more"
+		if ansi.StringWidth(widest) > max(s.dialogOuterWidth(s.dialogWide)-6, 1) {
+			cue = "↑↓ scroll"
+		}
+		footer = style.Faint.Render(icons.ASCII(cue))
 	}
 	if more <= 0 {
 		return footer
@@ -674,7 +681,7 @@ func (s *Shell) renderDialog() string {
 		lines := strings.Split(s.wrapDialogBody(body), "\n")
 		off := min(max(s.dialogScroll, 0), len(lines)-l.bodyRows)
 		body = strings.Join(lines[off:off+l.bodyRows], "\n")
-		footer = s.scrollFooter(len(lines) - off - l.bodyRows)
+		footer = s.scrollFooter(len(lines)-off-l.bodyRows, len(lines))
 	}
 	if footer != "" {
 		wrapped := s.wrapDialogBody(footer)

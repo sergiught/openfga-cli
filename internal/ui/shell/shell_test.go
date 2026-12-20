@@ -2665,3 +2665,47 @@ func TestScrollingDialogGivesUpGapsToShowThreeRows(t *testing.T) {
 		t.Fatalf("footer gap lost:\n%s", strings.Join(rows, "\n"))
 	}
 }
+
+// With glyphs off a scrolling dialog's cue shortens at 40 columns so it stays
+// on one row; glyph mode and wider terminals keep the full cue.
+func TestScrollCueStaysOneRowWithGlyphsOff(t *testing.T) {
+	var lines []string
+	for i := range 40 {
+		lines = append(lines, "row "+strconv.Itoa(i))
+	}
+	body := strings.Join(lines, "\n")
+	view := func(mode icons.Mode, w, h int) []string {
+		icons.Apply(mode)
+		t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+		s := New()
+		s.SetSize(w, h)
+		s.SetMain("Main", "main")
+		s.SetDialog("Dlg", body)
+		return strings.Split(ansi.Strip(s.View()), "\n")
+	}
+	rows := view(icons.ModeOff, 40, 10)
+	first, last, cue := -1, -1, -1
+	for y, r := range rows {
+		switch {
+		case strings.Contains(r, "row 0"):
+			first = y
+		case strings.Contains(r, "scroll"):
+			cue = y
+		}
+		if strings.Contains(r, "row ") {
+			last = y
+		}
+	}
+	if cue < 0 || !strings.Contains(rows[cue], "up/down scroll") || !strings.Contains(rows[cue], " more") ||
+		last-first != 2 || cue-last != 1 || !strings.Contains(rows[cue+1], "╰") {
+		t.Fatalf("want a one-row short cue under 3 body rows:\n%s", strings.Join(rows, "\n"))
+	}
+	for _, c := range []struct {
+		mode icons.Mode
+		w, h int
+	}{{icons.ModeNerdFont, 40, 10}, {icons.ModeNerdFont, 80, 24}, {icons.ModeOff, 80, 24}} {
+		if got := strings.Join(view(c.mode, c.w, c.h), "\n"); !strings.Contains(got, "pgup/pgdn") {
+			t.Errorf("mode %v %dx%d lost the full cue:\n%s", c.mode, c.w, c.h, got)
+		}
+	}
+}
