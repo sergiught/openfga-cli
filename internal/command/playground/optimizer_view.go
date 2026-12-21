@@ -13,6 +13,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/optimize/benchfmt"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // denyRows returns a profile's deny checks, most reads first, then by name.
@@ -217,7 +218,7 @@ func (m Model) reviewBody(w, h int) string {
 	title, card := m.reviewCard(cur)
 	title = ansi.Truncate(title, max(1, cw), "…")
 	// Wrap once, to the card's width; its title and rule take 2 rows.
-	return masterDetailW(strings.Join(lines, "\n"), title, clipLines(card, cw, h-2), lw, w, h)
+	return masterDetailW(strings.Join(lines, "\n"), title, clipLines(card, cw, h-2), lw, w, h, m.focus == shell.FocusPanel)
 }
 
 // selBar is the accent bar that marks the selected row, the same thick bar the

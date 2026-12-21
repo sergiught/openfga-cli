@@ -19,6 +19,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // apiLogHistory caps how many requests the API Logs view retains per session.
@@ -129,9 +130,9 @@ func (m Model) apiLogsBody() string {
 	var split string
 	switch {
 	case !m.splitNarrow():
-		split = masterDetailW(list, title, card, lw, w, mdH)
+		split = masterDetailW(list, title, card, lw, w, mdH, m.focus == shell.FocusPanel)
 	case m.detailFull:
-		split = lipgloss.NewStyle().Width(w).Height(mdH).Render(style.Card(title, card, w))
+		split = lipgloss.NewStyle().Width(w).Height(mdH).Render(detailCard(title, card, w, m.focus == shell.FocusPanel))
 	default:
 		split = list
 	}

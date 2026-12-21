@@ -1297,7 +1297,7 @@ func TestMasterDetailSplitsWidth(t *testing.T) {
 
 // The detail pane starts a two-column gutter after the list pane.
 func TestMasterDetailLeavesAGutter(t *testing.T) {
-	out := ansi.Strip(masterDetailW("LLL", "", "RRR", 20, 60, 3))
+	out := ansi.Strip(masterDetailW("LLL", "", "RRR", 20, 60, 3, false))
 	first := strings.Split(out, "\n")[0]
 	if want := "LLL" + strings.Repeat(" ", 19) + "RRR"; !strings.HasPrefix(first, want) {
 		t.Errorf("row = %q, want prefix %q", first, want)

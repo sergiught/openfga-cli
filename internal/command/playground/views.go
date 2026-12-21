@@ -410,7 +410,7 @@ func (m Model) changesListWidth(w int) int {
 // instead of a bordered card; the whole split is borderless and
 // background-free, matching the main pane's flat treatment.
 func masterDetail(list, title, card string, w, h int) string {
-	return masterDetailW(list, title, card, listPaneWidth(w), w, h)
+	return masterDetailW(list, title, card, listPaneWidth(w), w, h, false)
 }
 
 // narrowPaneBelow is the main-pane width (a 110-column window) under which a
@@ -461,14 +461,14 @@ func (m Model) detailShown() bool { return m.splitNarrow() && m.hasDetail() && m
 // a narrow pane the list alone, or the detail alone once tab opened it.
 func (m Model) split(list, title, card string, w, h int) string {
 	if !narrowPane(w) {
-		return masterDetailW(list, title, card, m.listWidth(w), w, h)
+		return masterDetailW(list, title, card, m.listWidth(w), w, h, m.focus == shell.FocusPanel)
 	}
 	if !m.detailFull {
 		return list
 	}
 	right := card
 	if title != "" {
-		right = style.Card(title, card, w)
+		right = detailCard(title, card, w, m.focus == shell.FocusPanel)
 	}
 	return lipgloss.NewStyle().Width(w).Height(h).Render(right)
 }
@@ -476,10 +476,19 @@ func (m Model) split(list, title, card string, w, h int) string {
 // detailGutter is the blank columns between a master list and its detail pane.
 const detailGutter = 2
 
+// detailCard renders a titled detail card, its title and rule in the accent
+// only while focus is in the right pane.
+func detailCard(title, body string, w int, focused bool) string {
+	if focused {
+		return style.CardFocused(title, body, w)
+	}
+	return style.Card(title, body, w)
+}
+
 // masterDetailW is masterDetail with an explicit list-pane width lw, letting a
 // section widen the list beyond the default split (the API Logs tab uses it to
-// give long URLs more room).
-func masterDetailW(list, title, card string, lw, w, h int) string {
+// give long URLs more room). focused is whether the right pane has focus.
+func masterDetailW(list, title, card string, lw, w, h int, focused bool) string {
 	cw := w - lw - detailGutter
 	if cw < 10 {
 		return list // too narrow: list only
@@ -487,7 +496,7 @@ func masterDetailW(list, title, card string, lw, w, h int) string {
 	left := lipgloss.NewStyle().Width(lw).Height(h).Render(list)
 	right := card
 	if title != "" {
-		right = style.Card(title, card, cw)
+		right = detailCard(title, card, cw, focused)
 	}
 	right = lipgloss.NewStyle().Width(cw).Height(h).Render(right)
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, strings.Repeat(" ", detailGutter), right)

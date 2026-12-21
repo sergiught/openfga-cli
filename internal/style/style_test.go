@@ -271,17 +271,28 @@ func TestCardIsUnboxedWithATitleAndARule(t *testing.T) {
 	}
 }
 
-// The card's title and its rule both carry the theme's primary accent.
-func TestCardTitleAndRuleArePrimary(t *testing.T) {
+// A focused card's title and rule carry the primary accent; an unfocused one
+// keeps a plain title over a Subtle rule.
+func TestCardFocusedIsPrimaryAndCardIsGrey(t *testing.T) {
 	Apply(theme.Default())
-	got := strings.Split(Card("Tuple", "user: anne", 12), "\n")
-	wantRule := lipgloss.NewStyle().Foreground(Primary).Render(strings.Repeat("─", 12))
-	wantHead := lipgloss.NewStyle().Bold(true).Foreground(Primary).Render("Tuple")
-	if got[0] != wantHead {
-		t.Errorf("title = %q, want %q", got[0], wantHead)
+	got := strings.Split(CardFocused("Tuple", "user: anne", 12), "\n")
+	if want := lipgloss.NewStyle().Bold(true).Foreground(Primary).Render("Tuple"); got[0] != want {
+		t.Errorf("focused title = %q, want %q", got[0], want)
 	}
-	if got[1] != wantRule {
-		t.Errorf("rule = %q, want %q", got[1], wantRule)
+	if want := lipgloss.NewStyle().Foreground(Primary).Render(strings.Repeat("─", 12)); got[1] != want {
+		t.Errorf("focused rule = %q, want %q", got[1], want)
+	}
+	got = strings.Split(Card("Tuple", "user: anne", 12), "\n")
+	if want := lipgloss.NewStyle().Bold(true).Render("Tuple"); got[0] != want {
+		t.Errorf("unfocused title = %q, want %q", got[0], want)
+	}
+	if want := lipgloss.NewStyle().Foreground(Subtle).Render(strings.Repeat("─", 12)); got[1] != want {
+		t.Errorf("unfocused rule = %q, want %q", got[1], want)
+	}
+	t.Cleanup(func() { Apply(theme.Default()) })
+	Apply(theme.Mono())
+	if c := CardFocused("T", "body", 12); styletest.ColourSGR.MatchString(c) {
+		t.Errorf("mono focused card must not colour: %q", c)
 	}
 }
 
