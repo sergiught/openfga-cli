@@ -133,10 +133,10 @@ func TestFormFooterIsShared(t *testing.T) {
 	}
 }
 
-// The completion candidates line is the field's note row: indented under the
-// input, with the next label right below it, in Write Tuple and Add Assertion
+// The completion candidates line is the field's note row: in the input's
+// column, with the next label right below it, in Write Tuple and Add Assertion
 // alike.
-func TestFormCandidatesLineIsIndentedAboveTheNextLabel(t *testing.T) {
+func TestFormCandidatesLineAlignsWithTheInputAboveTheNextLabel(t *testing.T) {
 	for _, kind := range []formKind{formWriteTuple, formWriteAssertion} {
 		lines := strings.Split(ansi.Strip(formModel(t, kind).form.View()), "\n")
 		at := -1
@@ -148,8 +148,8 @@ func TestFormCandidatesLineIsIndentedAboveTheNextLabel(t *testing.T) {
 		if at < 0 || at+1 >= len(lines) {
 			t.Fatalf("kind %v: no candidates line:\n%s", kind, strings.Join(lines, "\n"))
 		}
-		if !strings.HasPrefix(lines[at], "  ") || !strings.Contains(lines[at+1], "Relation") {
-			t.Errorf("kind %v: want an indented candidates line right above the next label:\n%s", kind, strings.Join(lines, "\n"))
+		if !strings.HasPrefix(lines[at], "organization:") || !strings.Contains(lines[at+1], "Relation") {
+			t.Errorf("kind %v: want the candidates line in the input's column, right above the next label:\n%s", kind, strings.Join(lines, "\n"))
 		}
 	}
 }

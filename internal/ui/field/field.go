@@ -894,8 +894,8 @@ func (f *Form) errRow(err string) string {
 	if err == "" {
 		return ""
 	}
-	// The marker says "error" without colour: the matches row sits in the same
-	// slot with the same indent.
+	// The marker says "error" without colour. The matches row sits in the
+	// same slot.
 	mark := "✗ "
 	if icons.Current() == icons.ModeOff {
 		mark = "x "
@@ -950,8 +950,9 @@ func (f *Form) View() string {
 		if f.hasVisibleAfter(i) || fl.validate != nil || fl.atSubmit != nil || fl.err != "" || f.offers {
 			note := f.errRow(fl.err)
 			if fl.err == "" && focused && f.offers {
-				if m := fl.matchesLine(f.width - 2); m != "" {
-					note = "  " + m
+				// Flush left, in the column the typed text starts in.
+				if m := fl.matchesLine(f.width); m != "" {
+					note = m
 				}
 			}
 			block = append(block, note)

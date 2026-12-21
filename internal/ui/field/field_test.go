@@ -828,8 +828,8 @@ func TestFormFieldIsOneNoteRowTall(t *testing.T) {
 	f.Update(key("a"))
 	check("matches")
 	rows := strings.Split(ansi.Strip(f.View()), "\n")
-	if !strings.HasPrefix(rows[2], "  alpha:") {
-		t.Fatalf("matches row = %q, want two spaces then the matches", rows[2])
+	if !strings.HasPrefix(rows[2], "alpha:") {
+		t.Fatalf("matches row = %q, want the matches in the input's column", rows[2])
 	}
 	f.Update(ctrlS()) // the error replaces the matches on the same row
 	check("error")
@@ -903,6 +903,27 @@ func TestMatchesRowFitsTheForm(t *testing.T) {
 				t.Fatalf("width %d: row is %d columns wide: %q", w, got, l)
 			}
 		}
+	}
+}
+
+// The matches row starts in the same column as the text typed above it.
+func TestMatchesRowAlignsWithTheInput(t *testing.T) {
+	f := NewForm(New("User", "e.g. user:anne"))
+	f.SetWidth(40)
+	f.Init()
+	f.SetSuggestions(0, []string{"organization:", "repo:", "team:", "user:"})
+	v := ansi.Strip(f.View())
+	var row string
+	for _, l := range strings.Split(v, "\n") {
+		if strings.Contains(l, "organization:") {
+			row = l
+		}
+	}
+	if row == "" {
+		t.Fatalf("no matches row:\n%s", v)
+	}
+	if !strings.HasPrefix(row, "organization:") {
+		t.Errorf("matches row = %q, want it to start at the input's column", row)
 	}
 }
 
