@@ -372,6 +372,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.modelID != m.modelID || msg.dsl != m.modelDSL {
 			m.stopOptimizer()
 		}
+		if msg.modelID != m.modelID {
+			m.dropPath()
+		}
 		m.modelID = msg.modelID
 		// ReadLatest flags it directly; a picked model is latest only if it is
 		// the newest in the (already loaded) models list.
@@ -789,6 +792,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// against, and those are gone.
 			m.tuplesList.ResetFilter()
 			m.history, m.hasResult = nil, false
+			m.cancelPath()
 			m.resetKeptResults()
 			// The store itself is genuinely gone (the delete API call already
 			// succeeded) regardless of whether clearing its id from the saved
@@ -872,6 +876,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // superseded by a newer query submission or rerun
 		}
 		m.queryPendingGen = 0
+		// Before the result is stored, so it is stored as being searched.
+		pathCmd := m.startPath(&msg)
 		parked := false
 		if cur := queryModes[m.qmode]; msg.mode != "" && msg.mode != cur {
 			// The user moved to another mode while this ran: keep the result for
@@ -908,7 +914,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				toastText = m.status + ": ALLOWED"
 			}
 		}
-		cmds := []tea.Cmd{m.toasts.Push(toast.Success, toastText)}
+		cmds := []tea.Cmd{m.toasts.Push(toast.Success, toastText), pathCmd}
 		// Record every query — check, list-objects and list-users — so all of
 		// them are rerunnable from the h picker. (The Recent strip renders the
 		// same entries, but is informational only.)
@@ -919,6 +925,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, flashTick())
 		}
 		return m, tea.Batch(cmds...)
+
+	case pathFoundMsg:
+		return m, m.receivePath(msg)
 
 	case testsRanMsg:
 		m.endLoad()

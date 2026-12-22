@@ -540,6 +540,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				// A query still in flight is superseded: its result must not close
 				// this tree or overwrite the result seeded above.
 				m.queryGen++
+				m.cancelPath()
 				m.queryPendingGen = 0
 				m.status = "resolving assertion…"
 				return m, tea.Batch(

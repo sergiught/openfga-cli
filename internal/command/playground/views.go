@@ -817,30 +817,18 @@ func (m Model) queryFormSummary(w int) string {
 	return style.Faint.Render(ansi.Truncate(strings.Join(parts, " "), max(w, 1), "…"))
 }
 
-// renderResult renders the current query result inline, with no box. Badge
-// results (check) show the ALLOWED/DENIED chip plus latency on one line,
-// then the raw detail lines in a faint tone; list-objects/list-users
-// results show the title+bullets layout instead. The verdict/flash tint
-// that used to color this card's border now colors the "Result" section
-// header in queryBody.
+// renderResult renders the current query result inline, with no box. A check
+// draws its card (see checkCard); list-objects/list-users results show the
+// title+bullets layout instead. The verdict/flash tint that used to color this
+// card's border now colors the "Result" section header in queryBody.
 func (m Model) renderResult() string {
 	msg := m.result
-	var body string
 	if msg.badge {
-		verdict := style.Chip(" "+icons.I().Cross+" DENIED ", style.OnAccent, style.Red)
-		if msg.ok {
-			verdict = style.Chip(" "+icons.I().Check+" ALLOWED ", style.OnAccent, style.Green)
-		}
-		meta := style.Faint.Render(itoa(int(msg.ms)) + "ms")
-		body = verdict + "  " + meta
-		for _, l := range msg.lines {
-			body += "\n" + style.Faint.Render(safeText(l))
-		}
-	} else {
-		body = lipgloss.NewStyle().Bold(true).Foreground(style.Muted).Render(safeText(msg.title))
-		for _, l := range msg.lines {
-			body += "\n" + style.Bullet() + " " + style.Value.Render(safeText(l))
-		}
+		return m.checkCard()
+	}
+	body := lipgloss.NewStyle().Bold(true).Foreground(style.Muted).Render(safeText(msg.title))
+	for _, l := range msg.lines {
+		body += "\n" + style.Bullet() + " " + style.Value.Render(safeText(l))
 	}
 	return body
 }

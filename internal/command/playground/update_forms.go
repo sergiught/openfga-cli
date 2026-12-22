@@ -501,6 +501,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.beginLoad()
 		m.queryGen++
+		m.cancelPath()
 		gen := m.queryGen
 		m.queryPendingGen = gen
 		m.status = "running " + mode + "…"
@@ -543,6 +544,7 @@ func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 	qctx := h.qctx
 	m.beginLoad()
 	m.queryGen++
+	m.cancelPath()
 	gen := m.queryGen
 	m.queryPendingGen = gen
 	m.status = "running " + queryModes[m.qmode] + "…"

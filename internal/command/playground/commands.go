@@ -209,6 +209,9 @@ type queryResultMsg struct {
 	vals  [3]string // the three field values the query ran with, in form order
 	mode  string    // mode the query ran under (from queryModes)
 	qctx  queryCtx  // ABAC context + contextual tuples the query ran with (for history rerun)
+	// What grants an allowed check, kept with its verdict.
+	path    *accessPath
+	finding bool // the search for it is running
 }
 
 // --- command builders ---

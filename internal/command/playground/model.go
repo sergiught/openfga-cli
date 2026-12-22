@@ -440,10 +440,13 @@ type Model struct {
 	modeKept [4]keptResult
 	// qmem remembers the query form's values by field label across mode
 	// switches, so a value whose label the intermediate mode lacks survives.
-	qmem    map[string]string
-	result  queryResultMsg
-	history []histEntry // rerunnable results, newest first, capped at 5
-	flash   bool        // true for one frame right after a badge result lands
+	qmem   map[string]string
+	result queryResultMsg
+	// The one running search for a check's path; pathGen drops late answers.
+	pathCancel context.CancelFunc
+	pathGen    int
+	history    []histEntry // rerunnable results, newest first, capped at 5
+	flash      bool        // true for one frame right after a badge result lands
 
 	// check resolution tree (Expand), shown over the query result
 	resVP   viewport.Model
@@ -1650,6 +1653,7 @@ func (m *Model) setQueryMode(i int) {
 // load. Callers that do begin a load before validating (rerunHistory) must
 // call endLoad themselves alongside this.
 func (m *Model) setQueryError(msg string) {
+	m.cancelPath()
 	m.result = queryResultMsg{err: errors.New(msg)}
 	m.hasResult = true
 	m.showRes = false
@@ -2308,6 +2312,7 @@ func (m *Model) renewReqCtx() {
 		m.reqCancel()
 	}
 	m.reqCtx, m.reqCancel = context.WithCancel(m.ctx)
+	m.cancelPath()
 }
 
 // beginLoad registers one more in-flight async load, keeping the spinner
