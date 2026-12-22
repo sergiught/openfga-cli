@@ -341,7 +341,7 @@ func overviewBarRows(ov *storeOverview, grown float64, w int) []string {
 	}
 	out := []string{viz.Fg(style.Muted, heading), ""}
 	switch {
-	case ov.tuplesErr:
+	case ov.tuplesErr, ov.capped && ov.changesErr: // capped bars count changes
 		return append(out, style.Faint.Render(unreadable), "")
 	case len(ov.byType) == 0:
 		return nil

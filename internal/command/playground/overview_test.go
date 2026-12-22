@@ -326,6 +326,38 @@ func TestLateOverviewStaysWithItsStore(t *testing.T) {
 	}
 }
 
+// messagesWithin runs cmd, and the commands it batches, and returns what they
+// send within d.
+func messagesWithin(cmd tea.Cmd, d time.Duration) []tea.Msg {
+	sent := make(chan tea.Msg, 64)
+	var run func(tea.Cmd)
+	run = func(c tea.Cmd) {
+		if c == nil {
+			return
+		}
+		go func() {
+			msg := c()
+			if batch, ok := msg.(tea.BatchMsg); ok {
+				for _, c := range batch {
+					run(c)
+				}
+				return
+			}
+			sent <- msg
+		}()
+	}
+	run(cmd)
+	var msgs []tea.Msg
+	for end := time.After(d); ; {
+		select {
+		case msg := <-sent:
+			msgs = append(msgs, msg)
+		case <-end:
+			return msgs
+		}
+	}
+}
+
 func TestOverviewIsCachedUntilTheStoreChanges(t *testing.T) {
 	s := &overviewStub{tuples: 3, changes: 3}
 	m := overviewModel(t, s, 2)
@@ -333,9 +365,12 @@ func TestOverviewIsCachedUntilTheStoreChanges(t *testing.T) {
 	m = pumpUntil(t, m, "s1", hasOverview("s1"), key("down")).(Model)
 	before := len(s.requests())
 	nm, cmd := m.Update(key("up"))
-	m = pump(t, nm, key("x")).(Model)
-	startCmds(cmd)
-	time.Sleep(2 * overviewPause)
+	m = nm.(Model)
+	for _, msg := range messagesWithin(cmd, 2*overviewPause) {
+		if _, ok := msg.(overviewDueMsg); ok {
+			t.Error("reselecting a cached store should start no pause")
+		}
+	}
 	if got := len(s.requests()); got != before {
 		t.Fatalf("reselecting a cached store sent %d requests", got-before)
 	}
@@ -373,6 +408,16 @@ func TestOverviewFailuresAreFaintLines(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The bars of a big store count its changes, so a failed change read takes them
+// too, and they say so.
+func TestCappedOverviewSaysItsBarsCouldNotBeRead(t *testing.T) {
+	m := loaded(t, overviewModel(t, &overviewStub{tuples: 1000, forbid: "/changes"}, 1))
+	body := overviewText(m)
+	if !strings.Contains(body, "Latest changes by object type") || strings.Count(body, unreadable) != 2 {
+		t.Errorf("want the bars heading, and both parts unreadable:\n%s", body)
 	}
 }
 
