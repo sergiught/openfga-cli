@@ -790,6 +790,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.tuplesList.ResetFilter()
 			m.history, m.hasResult = nil, false
 			m.cancelPath()
+			m.cancelWhy()
 			m.resetKeptResults()
 			// The store itself is genuinely gone (the delete API call already
 			// succeeded) regardless of whether clearing its id from the saved

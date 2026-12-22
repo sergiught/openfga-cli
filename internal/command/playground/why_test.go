@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -614,5 +615,122 @@ func TestWhySkipsAPublicEntryThatFails(t *testing.T) {
 	msg := s.why(t, queryCtx{})
 	if msg.root.Via != "team:eng#member" || msg.cut {
 		t.Fatalf("via=%q cut=%v, want the group", msg.root.Via, msg.cut)
+	}
+}
+
+// heldWhy presses w on a result and leaves that Why waiting on its first
+// check: its reply arrives on the returned channel once it stops sending.
+func heldWhy(t *testing.T) (*whyStub, Model, <-chan resolutionMsg) {
+	t.Helper()
+	held, release := make(chan struct{}), make(chan struct{})
+	s := &whyStub{
+		trees: map[string]map[string]any{whyRoot: usersNode(whyRoot, "team:eng#member")},
+		allow: []string{whyQuestion, whyUser + " member team:eng", whyLink},
+		on: func(n int) {
+			if n == 1 {
+				close(held)
+				<-release
+			}
+		},
+	}
+	m := whyModel(t)
+	m.client = s.client(t)
+	t.Cleanup(func() { close(release) }) // before the server closes
+	m, _ = send(t, m, key("esc"))
+	m, cmd := send(t, m, key("w"))
+	reply := make(chan resolutionMsg, 1)
+	go func() {
+		msg, _ := resolutionOf(cmd)
+		reply <- msg
+	}()
+	<-held
+	return s, m, reply
+}
+
+// stopped requires the held Why to have given up without another request.
+func stopped(t *testing.T, s *whyStub, reply <-chan resolutionMsg) resolutionMsg {
+	t.Helper()
+	select {
+	case msg := <-reply:
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if !staleCancel(msg.err) || len(s.asked) != 1 {
+			t.Fatalf("err=%v asked %q, want it cancelled after one check", msg.err, s.asked)
+		}
+		return msg
+	case <-time.After(5 * time.Second):
+		t.Fatal("the replaced Why is still running")
+		return resolutionMsg{}
+	}
+}
+
+func TestAnotherWhyStopsTheRunningOne(t *testing.T) {
+	s, m, reply := heldWhy(t)
+	before := m.pendingLoads - 1
+	m, cmd := send(t, m, key("w"))
+	first := stopped(t, s, reply)
+	second, ok := resolutionOf(cmd)
+	if !ok || second.err != nil {
+		t.Fatalf("second Why: ok=%v err=%v", ok, second.err)
+	}
+	m, _ = send(t, m, first)
+	if m.showRes {
+		t.Fatal("the replaced tree opened")
+	}
+	m, _ = send(t, m, second)
+	if !m.showRes || m.resTree != second.root || m.pendingLoads != before {
+		t.Fatalf("showRes=%v pending=%d, want the second tree and %d loads", m.showRes, m.pendingLoads, before)
+	}
+}
+
+func TestANewCheckStopsTheRunningWhy(t *testing.T) {
+	for name, run := range map[string]func(*testing.T, Model) Model{
+		"from the history": func(_ *testing.T, m Model) Model {
+			tm, _ := m.rerunHistory(histEntry{mode: "check", vals: [3]string{"user:bob", "viewer", "document:roadmap"}})
+			return tm.(Model)
+		},
+		"from the form": func(t *testing.T, m Model) Model {
+			gen := m.queryGen
+			for range 8 {
+				if m.queryGen != gen {
+					return m
+				}
+				m, _ = send(t, m, key("enter"))
+			}
+			t.Fatal("the form sent no check")
+			return m
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, m, reply := heldWhy(t)
+			m = run(t, m)
+			m, _ = send(t, m, stopped(t, s, reply))
+			// Even a tree that had already landed is stale by now.
+			late := resolutionMsg{storeID: m.storeID, modelID: m.modelID, gen: m.resGen - 1, root: &fga.ResNode{Name: whyRoot}}
+			m, _ = send(t, m, late)
+			if m.showRes || m.resTree != nil || m.modeKept[0].tree != nil {
+				t.Fatalf("showRes=%v tree=%v kept=%v, want the replaced tree dropped", m.showRes, m.resTree, m.modeKept[0].tree)
+			}
+		})
+	}
+}
+
+func TestAQueryInAnotherModeKeepsTheRunningWhy(t *testing.T) {
+	s := &whyStub{
+		trees: map[string]map[string]any{whyRoot: usersNode(whyRoot, whyUser)},
+		allow: []string{whyQuestion},
+	}
+	m := whyModel(t)
+	m.client = s.client(t)
+	m, _ = send(t, m, key("esc"))
+	m, cmd := send(t, m, key("w"))
+	tm, _ := m.rerunHistory(histEntry{mode: "list-objects", vals: [3]string{whyUser, "viewer", "document"}})
+	msg, ok := resolutionOf(cmd)
+	if !ok || msg.err != nil {
+		t.Fatalf("ok=%v err=%v, want the tree to land", ok, msg.err)
+	}
+	m, _ = send(t, tm.(Model), msg)
+	if m.modeKept[0].tree != msg.root {
+		t.Fatal("the tree was not kept for check mode")
 	}
 }

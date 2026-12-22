@@ -353,10 +353,9 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.editing = false
 			m.qform.Blur()
 			m.beginLoad()
-			m.resGen++
 			m.resFromAssert = false
-			return m, expandCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.graphFor(m.modelID),
-				m.result.vals[0], m.result.vals[1], m.result.vals[2], m.result.qctx, m.resGen)
+			why := m.startWhy(m.modelID, m.result.vals[0], m.result.vals[1], m.result.vals[2], m.result.qctx)
+			return m, why
 		}
 		m.status = "run a check first (ctrl+w shows why)"
 		return m, m.toasts.Push(toast.Info, m.status)
@@ -502,6 +501,9 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.beginLoad()
 		m.queryGen++
 		m.cancelPath()
+		if mode == "check" {
+			m.cancelWhy()
+		}
 		gen := m.queryGen
 		m.queryPendingGen = gen
 		m.status = "running " + mode + "…"
@@ -545,6 +547,9 @@ func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 	m.beginLoad()
 	m.queryGen++
 	m.cancelPath()
+	if queryModes[m.qmode] == "check" {
+		m.cancelWhy()
+	}
 	gen := m.queryGen
 	m.queryPendingGen = gen
 	m.status = "running " + queryModes[m.qmode] + "…"

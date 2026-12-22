@@ -420,10 +420,9 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			// Show why: the Check resolution tree for the last check.
 			if m.hasResult && m.result.badge {
 				m.beginLoad()
-				m.resGen++
 				m.resFromAssert = false
-				return m, expandCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.graphFor(m.modelID),
-					m.result.vals[0], m.result.vals[1], m.result.vals[2], m.result.qctx, m.resGen)
+				why := m.startWhy(m.modelID, m.result.vals[0], m.result.vals[1], m.result.vals[2], m.result.qctx)
+				return m, why
 			}
 			m.status = "run a check first (w shows why)"
 			return m, m.toasts.Push(toast.Info, m.status)
@@ -537,16 +536,16 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.beginLoad()
 				m.beginLoad()
 				m.assertGen++
-				m.resGen++
 				// A query still in flight is superseded: its result must not close
 				// this tree or overwrite the result seeded above.
 				m.queryGen++
 				m.cancelPath()
 				m.queryPendingGen = 0
 				m.status = "resolving assertion…"
+				why := m.startWhy(m.assertModelID, u, rel, obj, qc)
 				return m, tea.Batch(
 					runOneAssertionCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, it.Index, a, m.assertGen),
-					expandCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, m.graphFor(m.assertModelID), u, rel, obj, qc, m.resGen),
+					why,
 				)
 			}
 			return m, nil

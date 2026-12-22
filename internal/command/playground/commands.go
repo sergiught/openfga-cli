@@ -588,6 +588,24 @@ const (
 // whyCheckCap is how many Checks one tree may send, the question included.
 const whyCheckCap = 32
 
+// startWhy stops the running Why and begins one for the question asked of
+// modelID, with a context of its own.
+func (m *Model) startWhy(modelID, user, relation, object string, qc queryCtx) tea.Cmd {
+	m.cancelWhy()
+	ctx, cancel := context.WithCancel(m.reqCtx)
+	m.whyCancel = cancel
+	return expandCmd(ctx, m.client, m.storeID, modelID, m.graphFor(modelID), user, relation, object, qc, m.resGen)
+}
+
+// cancelWhy stops the running Why and disowns its answer.
+func (m *Model) cancelWhy() {
+	if m.whyCancel != nil {
+		m.whyCancel()
+		m.whyCancel = nil
+	}
+	m.resGen++
+}
+
 // expandCmd fetches the Expand (userset) tree for object#relation, parses it,
 // and marks the branch that grants `user` (resolving each branch with a live
 // Check) so the tree can highlight the resolution path. qc is the question's

@@ -446,8 +446,10 @@ type Model struct {
 	// The one running search for a check's path; pathGen drops late answers.
 	pathCancel context.CancelFunc
 	pathGen    int
-	history    []histEntry // rerunnable results, newest first, capped at 5
-	flash      bool        // true for one frame right after a badge result lands
+	// The one running Why; resGen drops late answers.
+	whyCancel context.CancelFunc
+	history   []histEntry // rerunnable results, newest first, capped at 5
+	flash     bool        // true for one frame right after a badge result lands
 
 	// check resolution tree (Expand), shown over the query result
 	resVP   viewport.Model
@@ -1669,6 +1671,9 @@ func (m *Model) setQueryMode(i int) {
 // call endLoad themselves alongside this.
 func (m *Model) setQueryError(msg string) {
 	m.cancelPath()
+	if m.qmode == 0 {
+		m.cancelWhy()
+	}
 	m.result = queryResultMsg{err: errors.New(msg)}
 	m.hasResult = true
 	m.showRes = false
@@ -1768,7 +1773,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.changesGen++
 	m.assertLoadGen++
 	m.queryGen++
-	m.resGen++
+	m.cancelWhy()
 	m.assertGen++
 	// Four concurrent loads start together here; begin each so the spinner
 	// stays on until all four have landed, not just the first.
@@ -2194,7 +2199,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.assertLoadGen++
 	m.modelsGen++
 	m.queryGen++
-	m.resGen++
+	m.cancelWhy()
 	m.assertGen++
 	cmds := []tea.Cmd{loadStoresCmd(m.ctx, m.client, m.storesGen)}
 	if m.storeID != "" {
