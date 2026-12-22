@@ -259,25 +259,25 @@ func (m Model) wbHidden() map[string]bool {
 	return hidden
 }
 
-// wbFileStatusFrom reports how many of tests passed vs. how many are shown,
+// wbFileStatusFrom reports how many of tests passed and how many are shown,
 // given an already-resolved test slice (e.g. from wbFileTestsIdx) so a caller
 // walking every file in a loop doesn't rebuild the results index per file.
-func wbFileStatusFrom(tests []modeltest.TestResult, hidden map[string]bool) (pass, total int) {
+func wbFileStatusFrom(tests []modeltest.TestResult, hidden map[string]bool) (pass, shown int) {
 	for _, r := range tests {
 		if hidden[wbResultKey(r)] {
 			continue
 		}
-		total++
+		shown++
 		if r.Passed {
 			pass++
 		}
 	}
-	return pass, total
+	return pass, shown
 }
 
-// wbFileStatus reports how many of tf's tests passed vs. how many are shown of
+// wbFileStatus reports how many of tf's tests passed and how many are shown of
 // the last run. Both are 0 when the file hasn't been run yet.
-func (m Model) wbFileStatus(tf *modeltest.TestFile) (pass, total int) {
+func (m Model) wbFileStatus(tf *modeltest.TestFile) (pass, shown int) {
 	return wbFileStatusFrom(m.wbFileTests(tf), m.wbHidden())
 }
 
@@ -555,14 +555,14 @@ func withinRoot(root, path string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// passStyle picks the style for a pass/total tally: faint when nothing ran
-// (total == 0), green when everything passed, red otherwise. Shared by every
+// passStyle picks the style for a tally of pass among the shown results: faint
+// when there are none, green when all of them passed, red otherwise. Shared by every
 // place that colours a test tally (summary line, file rows, detail pane).
-func passStyle(pass, total int) lipgloss.Style {
+func passStyle(pass, shown int) lipgloss.Style {
 	switch {
-	case total == 0:
+	case shown == 0:
 		return style.Faint
-	case pass == total:
+	case pass == shown:
 		return style.Success
 	default:
 		return style.Failure
@@ -588,14 +588,14 @@ func (m Model) wbSummaryLine() string {
 	return passMeter(pass, shown, total, w)
 }
 
-// passMeter is a meter filled to pass of total, then "pass/shown passed": green,
+// passMeter is a meter filled to pass of total, then "pass/total passed": green,
 // or red once a shown result failed. It is at most w columns wide.
 func passMeter(pass, shown, total, w int) string {
 	c := style.Green
 	if pass < shown {
 		c = style.Red
 	}
-	tally := itoa(pass) + "/" + itoa(shown)
+	tally := itoa(pass) + "/" + itoa(total)
 	line := viz.Bold(c, tally) + viz.Fg(style.Muted, " passed")
 	if mw := min(w-len(tally+" passed")-2, passMeterMax); mw > 0 {
 		line = viz.Meter(float64(pass)/float64(max(total, 1)), mw, c) + "  " + line
@@ -879,16 +879,16 @@ func (m Model) wbDetail() (string, string) {
 		}
 		return m.testResultDetail(tests[node.testIdx])
 	default: // wbNodeFile
-		pass, total := m.wbFileStatus(tf)
-		if total == 0 {
-			text := "Not run yet — press t to run."
-			if len(m.wbFileTests(tf)) > 0 {
-				text = "…" // ran, but none of its results is shown yet
-			}
-			return safeText(filepath.Base(tf.Path)), passStyle(pass, total).Render(text)
-		}
+		pass, shown := m.wbFileStatus(tf)
+		total := len(m.wbFileTests(tf))
 		line := itoa(pass) + "/" + itoa(total) + " passed"
-		return safeText(filepath.Base(tf.Path)), passStyle(pass, total).Render(line)
+		switch {
+		case total == 0:
+			line = "Not run yet — press t to run."
+		case shown == 0:
+			line = "…" // ran, but none of its results is shown yet
+		}
+		return safeText(filepath.Base(tf.Path)), passStyle(pass, shown).Render(line)
 	}
 }
 
@@ -910,15 +910,15 @@ func (m Model) wbTreeFileRowIdx(byStem map[string][]modeltest.TestResult, tf *mo
 		indicator = collapsedMark
 	}
 	name := safeText(wbFileLabel(m.wb.workspace, tf))
-	pass, total := wbFileStatusFrom(ran, m.wbHidden())
-	frac := "not run"
-	if len(ran) > 0 {
+	pass, shown := wbFileStatusFrom(ran, m.wbHidden())
+	frac := itoa(pass) + "/" + itoa(len(ran))
+	switch {
+	case len(ran) == 0:
+		frac = "not run"
+	case shown == 0:
 		frac = "…"
 	}
-	if total > 0 {
-		frac = itoa(pass) + "/" + itoa(total)
-	}
-	status := passStyle(pass, total).Render(frac)
+	status := passStyle(pass, shown).Render(frac)
 	const gap = "  "
 	// The same bar as the lists' selected rows, dimmed while the sidebar has focus.
 	sel := list.SelectedStyle(focused)

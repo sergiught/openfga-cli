@@ -22,17 +22,17 @@ func TestPassMeterColours(t *testing.T) {
 	style.Apply(theme.Default())
 
 	got := passMeter(2, 2, 4, 60)
-	if !strings.Contains(stripANSIView(got), "2/2 passed") || !strings.HasPrefix(got, strings.TrimSuffix(viz.Fg(style.Green, "━"), "━\x1b[m")) {
-		t.Errorf("all shown passed: want a green 2/2, got %q", got)
+	if !strings.Contains(stripANSIView(got), "2/4 passed") || !strings.HasPrefix(got, strings.TrimSuffix(viz.Fg(style.Green, "━"), "━\x1b[m")) {
+		t.Errorf("all shown passed: want a green 2/4, got %q", got)
 	}
-	if !strings.Contains(got, viz.Bold(style.Green, "2/2")) {
+	if !strings.Contains(got, viz.Bold(style.Green, "2/4")) {
 		t.Errorf("tally not green: %q", got)
 	}
-	if got := passMeter(1, 2, 4, 60); !strings.Contains(got, viz.Bold(style.Red, "1/2")) {
+	if got := passMeter(1, 2, 4, 60); !strings.Contains(got, viz.Bold(style.Red, "1/4")) {
 		t.Errorf("a shown failure turns it red: %q", got)
 	}
 	// Half of the four pass so far, so half the meter is filled.
-	w := len([]rune(stripANSIView(passMeter(2, 2, 4, 30)))) - len("  2/2 passed")
+	w := len([]rune(stripANSIView(passMeter(2, 2, 4, 30)))) - len("  2/4 passed")
 	if want := viz.Meter(0.5, w, style.Green); !strings.HasPrefix(passMeter(2, 2, 4, 30), want) {
 		t.Errorf("meter should fill to pass/total")
 	}
@@ -85,7 +85,7 @@ func TestResultsAppearOneAfterAnother(t *testing.T) {
 	}
 	pass, fail := testPassMark()+" owner", testFailMark()+" stranger"
 
-	wantAll("start", screen(m), []string{"0/0 passed", "documents.test.yaml  …", "· owner-is-viewer"},
+	wantAll("start", screen(m), []string{"0/2 passed", "documents.test.yaml  …", "· owner-is-viewer"},
 		[]string{pass, fail, testFailMark(), "1/2"})
 	if m.wbVisibleNodes()[m.wb.treeSel].kind != wbNodeTest {
 		t.Error("hidden rows stay selectable")
@@ -97,16 +97,26 @@ func TestResultsAppearOneAfterAnother(t *testing.T) {
 	}
 
 	*now = now.Add(testReveal)
-	wantAll("half", screen(m), []string{"1/1 passed", "documents.test.yaml  1/1", pass, "· stranger-denied"},
-		[]string{fail, testFailMark(), "1/2"})
+	wantAll("half", screen(m), []string{"1/2 passed", "documents.test.yaml  1/2", pass, "· stranger-denied"},
+		[]string{fail, testFailMark()})
+	lines, _, _ = m.wbTreeRowNodes()
+	if !strings.Contains(lines[3], style.Success.Render("1/2")) {
+		t.Errorf("half: no shown failure, so the file is green: %q", lines[3])
+	}
 	m.wb.treeSel = 0
-	wantAll("half, file detail", screen(m), []string{"---\n1/1 passed"}, []string{"1/2"})
+	wantAll("half, file detail", screen(m), []string{"---\n1/2 passed"}, nil)
+	if _, card := m.wbDetail(); card != style.Success.Render("1/2 passed") {
+		t.Errorf("half: the file detail is green: %q", card)
+	}
 	m.wb.collapsed = map[string]bool{m.wb.files[0].Path: true}
-	wantAll("half, collapsed", screen(m), []string{"documents.test.yaml  1/1"}, []string{"1/2"})
+	wantAll("half, collapsed", screen(m), []string{"documents.test.yaml  1/2"}, nil)
 	m.wb.collapsed = nil
 
 	*now = now.Add(testReveal)
 	wantAll("end", screen(m), []string{"1/2 passed", "documents.test.yaml  1/2", pass, fail}, []string{"· stranger"})
+	if _, card := m.wbDetail(); card != style.Failure.Render("1/2 passed") {
+		t.Errorf("end: a failed file is red: %q", card)
+	}
 }
 
 func TestResultsAppearAtOnceWithMotionOff(t *testing.T) {
