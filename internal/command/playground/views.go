@@ -901,7 +901,7 @@ func (m Model) assertionsBody() string {
 	}
 	if len(m.assertions) == 0 {
 		return m.emptyState(icons.I().Assert, "No assertions yet",
-			"An assertion is a check saved with the answer you expect.\n[a] add an assertion")
+			"An assertion is a check with an expected answer.\n[a] add an assertion")
 	}
 	w, h := m.contentSize()
 	// Key hints live in the status bar like every other panel; here we show only

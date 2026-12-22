@@ -46,26 +46,21 @@ func TestAssertionsMeterCountsOnlyTheOnesThatRan(t *testing.T) {
 func TestAssertionsEmptyStateExplains(t *testing.T) {
 	configtest.Isolate(t)
 
-	// At 80 columns the pane is narrower than the sentence, which is cut; the key
-	// hint under it stays whole.
-	for _, tc := range []struct {
-		w, h     int
-		sentence string
-	}{
-		{80, 24, "An assertion is a check saved with the answer"},
-		{120, 30, "An assertion is a check saved with the answer you expect."},
-	} {
-		m := sizedModel(t, tc.w, tc.h)
+	for _, size := range [][2]int{{80, 24}, {120, 30}} {
+		m := sizedModel(t, size[0], size[1])
 		m.section, m.storeID, m.assertions, m.loading = secAssertions, "s", nil, false
 
 		got := stripANSIView(m.assertionsBody())
-		for _, want := range []string{"No assertions yet", tc.sentence, "add an assertion"} {
+		for _, want := range []string{"No assertions yet", "An assertion is a check with an expected answer.", "a  add an assertion"} {
 			if !strings.Contains(got, want) {
-				t.Errorf("%dx%d: missing %q:\n%s", tc.w, tc.h, want, got)
+				t.Errorf("%v: missing %q:\n%s", size, want, got)
 			}
 		}
+		if strings.Contains(got, "…") {
+			t.Errorf("%v: a line is cut:\n%s", size, got)
+		}
 		if w, _ := m.contentSize(); lipgloss.Width(got) > w {
-			t.Errorf("%dx%d: %d columns wide, pane is %d", tc.w, tc.h, lipgloss.Width(got), w)
+			t.Errorf("%v: %d columns wide, pane is %d", size, lipgloss.Width(got), w)
 		}
 	}
 }
