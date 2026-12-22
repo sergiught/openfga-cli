@@ -816,8 +816,10 @@ func (s *Shell) navStrip(width int) string {
 
 // EmptyState renders a "nothing here" pane exactly h lines of w cells: a
 // centred block (icon, blank, title, hint) sitting at about 40% of the height.
-// A hint that starts with a "[k]" token shows k as a keycap. Panes too small
-// for the block (h < 5 or w < 24) get the title alone on one faint line.
+// The hint may hold several lines split on "\n", each centred and cut on its
+// own; one that starts with a "[k]" token shows k as a keycap. Panes too small
+// for the block (h < 5, w < 24 or fewer rows than it has) get the title alone on
+// one faint line.
 func EmptyState(icon, title, hint string, w, h int) string {
 	if w < 1 {
 		w = 1
@@ -836,16 +838,19 @@ func EmptyState(icon, title, hint string, w, h int) string {
 		return strings.Repeat(" ", l) + s + strings.Repeat(" ", gap-l)
 	}
 	var block []string
-	if h < 5 || w < 24 {
-		block = []string{pad(style.Faint.Render(title))}
-	} else {
+	if h >= 5 && w >= 24 {
 		if icon != "" {
 			block = append(block, center(lipgloss.NewStyle().Foreground(style.Muted).Render(icon)), center(""))
 		}
 		block = append(block, center(lipgloss.NewStyle().Bold(true).Foreground(style.Muted).Render(title)))
 		if hint != "" {
-			block = append(block, center(emptyHint(hint)))
+			for _, line := range strings.Split(hint, "\n") {
+				block = append(block, center(emptyHint(line)))
+			}
 		}
+	}
+	if len(block) == 0 || len(block) > h {
+		block = []string{pad(style.Faint.Render(title))}
 	}
 	top := 0
 	if len(block) < h {

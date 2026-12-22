@@ -1622,6 +1622,32 @@ func TestEmptyStateContentAndFallback(t *testing.T) {
 	}
 }
 
+func TestEmptyStateCentresEachHintLine(t *testing.T) {
+	const hint = "A much longer line that explains\n[a] add one"
+	lines := strings.Split(stripAnsi(EmptyState("◈", "Nothing", hint, 40, 5)), "\n")
+	for i, want := range []string{"◈", "", "Nothing", "A much longer line that explains", "a  add one"} {
+		if got := strings.TrimSpace(lines[i]); got != want {
+			t.Errorf("line %d = %q, want %q", i, got, want)
+		}
+		left := len([]rune(lines[i])) - len([]rune(strings.TrimLeft(lines[i], " ")))
+		right := len([]rune(lines[i])) - len([]rune(strings.TrimRight(lines[i], " ")))
+		if want != "" && right-left > 2 { // a keycap carries its own padding
+			t.Errorf("line %d not centred: %q", i, lines[i])
+		}
+	}
+
+	cut := strings.Split(stripAnsi(EmptyState("", "Nothing", hint, 24, 5)), "\n")
+	if got := strings.Join(cut, "\n"); !strings.Contains(got, "…") || !strings.Contains(got, "add one") {
+		t.Errorf("each line is cut on its own:\n%s", got)
+	}
+
+	// Too many lines for the pane: the title alone, still exactly h rows.
+	tall := strings.Split(stripAnsi(EmptyState("◈", "Nothing", "one\ntwo\nthree", 40, 5)), "\n")
+	if got := strings.Join(tall, "\n"); len(tall) != 5 || !strings.Contains(got, "Nothing") || strings.Contains(got, "one") {
+		t.Errorf("want the title alone on 5 rows:\n%s", got)
+	}
+}
+
 func actionsShell(w int, acts []Action) *Shell {
 	s := New()
 	s.SetSize(w, 24)

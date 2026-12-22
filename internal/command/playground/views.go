@@ -900,7 +900,8 @@ func (m Model) assertionsBody() string {
 		return m.spinner.View() + " loading…"
 	}
 	if len(m.assertions) == 0 {
-		return m.emptyState(icons.I().Assert, "No assertions yet", "[a] add an assertion")
+		return m.emptyState(icons.I().Assert, "No assertions yet",
+			"An assertion is a check saved with the answer you expect.\n[a] add an assertion")
 	}
 	w, h := m.contentSize()
 	// Key hints live in the status bar like every other panel; here we show only
@@ -908,19 +909,7 @@ func (m Model) assertionsBody() string {
 	// produced one (the list is sized one line shorter to make room — see resize).
 	var tally string
 	if m.assertHasResults() {
-		pass, fail := 0, 0
-		for _, r := range m.assertResults {
-			if !r.ran {
-				continue
-			}
-			if r.pass {
-				pass++
-			} else {
-				fail++
-			}
-		}
-		tally = style.Success.Render(icons.I().Check+" "+itoa(pass)) + "   " +
-			style.Failure.Render(icons.I().Cross+" "+itoa(fail)) + "\n"
+		tally = m.assertTally(w) + "\n"
 		h--
 	}
 	if m.compact {
@@ -928,6 +917,26 @@ func (m Model) assertionsBody() string {
 	}
 	at, ab := m.assertionPreview()
 	return tally + m.split(m.assertionsList.View(), at, ab, w, h)
+}
+
+// assertTally is the Tests pass meter over the assertions that ran, followed by
+// how many did not, on one row of at most w columns.
+func (m Model) assertTally(w int) string {
+	pass, ran := 0, 0
+	for _, r := range m.assertResults {
+		if !r.ran {
+			continue
+		}
+		ran++
+		if r.pass {
+			pass++
+		}
+	}
+	var rest string
+	if n := len(m.assertions) - ran; n > 0 {
+		rest = style.Faint.Render(" · " + itoa(n) + " not run")
+	}
+	return ansi.Truncate(passMeter(pass, ran, ran, w-lipgloss.Width(rest))+rest, max(w, 0), "…")
 }
 
 // filteredRows is how many rows the list's "/" filter leaves, and whether a
