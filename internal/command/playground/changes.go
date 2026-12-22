@@ -83,12 +83,12 @@ func readLatestChanges(ctx context.Context, read changesReader, now time.Time, k
 		return changeFeed{changes: newestFirst(first, keep), kind: kind}, nil
 	}
 	oldest := changeFeed{changes: newestFirst(first[:min(keep, len(first))], keep), kind: feedOldest}
-	if len(first) == 0 {
-		return oldest, nil
+	if len(first) <= keep {
+		return oldest, nil // the budget ran out before there was anything to narrow
 	}
 
-	// Too many changes follow lo, and nothing is known to follow hi.
-	lo, hi := first[len(first)-1].Timestamp, now
+	// At least keep changes follow lo, and nothing is known to follow hi.
+	lo, hi := first[len(first)-1-keep].Timestamp, now
 	windows := []time.Duration{time.Hour, 24 * time.Hour, 7 * 24 * time.Hour, 30 * 24 * time.Hour, 365 * 24 * time.Hour}
 	var best, recent []openfga.TupleChange
 	for requests < budget && hi.Sub(lo) >= time.Millisecond {
@@ -102,8 +102,9 @@ func readLatestChanges(ctx context.Context, read changesReader, now time.Time, k
 			}
 		}
 		// A window with more than a page is only worth finishing while the
-		// pages so far have covered at least half of it.
-		half := now.Sub(t) / 2
+		// pages so far have covered at least half of the way to hi, past which
+		// too little is known to follow to matter.
+		half := hi.Sub(t) / 2
 		rows, drained, err := walk(t, func(rows []openfga.TupleChange) bool {
 			return len(rows) > keep || rows[len(rows)-1].Timestamp.Sub(t) < half
 		})
@@ -125,10 +126,7 @@ func readLatestChanges(ctx context.Context, read changesReader, now time.Time, k
 				best = newestFirst(rows, keep)
 			}
 		case len(rows) > 0:
-			lo = rows[len(rows)-1].Timestamp
-			if t.After(lo) {
-				lo = t
-			}
+			lo = t // too many changes follow it
 			recent = newestFirst(rows, min(keep, changesPageSize))
 		}
 		if err != nil || (drained && len(rows) >= keep/2) {

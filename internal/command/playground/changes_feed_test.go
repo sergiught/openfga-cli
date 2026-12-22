@@ -3,6 +3,7 @@ package playground
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -132,6 +133,35 @@ func TestSteadyFeedReturnsItsLatestChanges(t *testing.T) {
 		t.Fatalf("%d rows, want 100 to 200", n)
 	}
 	wantRows(t, feed, f.times[len(f.times)-len(feed.changes):])
+}
+
+func TestAFeedJustPastTheStartReadShowsAFullList(t *testing.T) {
+	// The smaller list shows only a few rows, so a third of it is enough.
+	for _, limits := range []struct{ keep, budget, atLeast int }{
+		{changesDisplayCap, changesRequestCap, changesDisplayCap / 2},
+		{100, 10, 100 / 3},
+	} {
+		for _, n := range []int{201, 250, 300, 301, 320, 400, 500} {
+			t.Run(fmt.Sprintf("keep %d of %d", limits.keep, n), func(t *testing.T) {
+				f := &fakeFeed{times: spread(n, feedNow.Add(-240*time.Hour-time.Duration(n-1)*time.Hour), time.Hour)}
+				feed, err := readLatestChanges(context.Background(), f.read, feedNow, limits.keep, limits.budget)
+				if err != nil {
+					t.Fatalf("readLatestChanges: %v", err)
+				}
+				t.Logf("%d requests, %d rows, kind %d", f.requests, len(feed.changes), feed.kind)
+				if f.requests > limits.budget {
+					t.Fatalf("%d requests, want at most %d", f.requests, limits.budget)
+				}
+				if feed.kind != feedLatest {
+					t.Fatalf("kind %d, want latest", feed.kind)
+				}
+				if rows := len(feed.changes); rows < limits.atLeast || rows > limits.keep {
+					t.Fatalf("%d rows, want %d to %d", rows, limits.atLeast, limits.keep)
+				}
+				wantRows(t, feed, f.times[n-len(feed.changes):])
+			})
+		}
+	}
 }
 
 // anImport is a million changes written in two minutes, three days ago.
