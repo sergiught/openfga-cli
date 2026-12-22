@@ -374,6 +374,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.modelID != m.modelID {
 			m.dropPath()
+			m.cancelWhy()
 		}
 		m.modelID = msg.modelID
 		// ReadLatest flags it directly; a picked model is latest only if it is
@@ -882,6 +883,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// its own mode and leave what the current mode shows alone.
 			m.modeKept[queryModeIndex(msg.mode)] = keptResult{res: msg, has: true}
 			parked = true
+			if msg.mode == "check" {
+				m.cancelWhy() // it asks about the answer just replaced
+			}
 		} else {
 			m.hasResult = true
 			m.result = msg
@@ -890,6 +894,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.resFromAssert = false
 			m.resTree, m.resCut = nil, false
 			if m.qmode == 0 {
+				m.cancelWhy() // it asks about the answer just replaced
 				m.modeKept[0].tree, m.modeKept[0].cut = nil, false
 			}
 		}

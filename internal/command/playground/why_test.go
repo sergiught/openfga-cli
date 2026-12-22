@@ -3,6 +3,7 @@ package playground
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -618,9 +619,10 @@ func TestWhySkipsAPublicEntryThatFails(t *testing.T) {
 	}
 }
 
-// heldWhy presses w on a result and leaves that Why waiting on its first
-// check: its reply arrives on the returned channel once it stops sending.
-func heldWhy(t *testing.T) (*whyStub, Model, <-chan resolutionMsg) {
+// heldWhy presses w on a result, after before if given, and leaves that Why
+// waiting on its first check: its reply arrives on the returned channel once it
+// stops sending.
+func heldWhy(t *testing.T, before ...func(Model) Model) (*whyStub, Model, <-chan resolutionMsg) {
 	t.Helper()
 	held, release := make(chan struct{}), make(chan struct{})
 	s := &whyStub{
@@ -637,6 +639,9 @@ func heldWhy(t *testing.T) (*whyStub, Model, <-chan resolutionMsg) {
 	m.client = s.client(t)
 	t.Cleanup(func() { close(release) }) // before the server closes
 	m, _ = send(t, m, key("esc"))
+	for _, f := range before {
+		m = f(m)
+	}
 	m, cmd := send(t, m, key("w"))
 	reply := make(chan resolutionMsg, 1)
 	go func() {
@@ -725,12 +730,49 @@ func TestAQueryInAnotherModeKeepsTheRunningWhy(t *testing.T) {
 	m, _ = send(t, m, key("esc"))
 	m, cmd := send(t, m, key("w"))
 	tm, _ := m.rerunHistory(histEntry{mode: "list-objects", vals: [3]string{whyUser, "viewer", "document"}})
+	m = tm.(Model)
+	m, _ = send(t, m, queryResultMsg{storeID: m.storeID, modelID: m.modelID, gen: m.queryGen, mode: "list-objects"})
 	msg, ok := resolutionOf(cmd)
 	if !ok || msg.err != nil {
 		t.Fatalf("ok=%v err=%v, want the tree to land", ok, msg.err)
 	}
-	m, _ = send(t, tm.(Model), msg)
+	m, _ = send(t, m, msg)
 	if m.modeKept[0].tree != msg.root {
 		t.Fatal("the tree was not kept for check mode")
 	}
+}
+
+// w pressed while a check runs asks about the previous answer.
+func TestAChecksAnswerStopsTheWhyBegunWhileItRan(t *testing.T) {
+	running := func(m Model) Model {
+		tm, _ := m.rerunHistory(histEntry{mode: "check", vals: [3]string{"user:bob", "viewer", "document:roadmap"}})
+		return tm.(Model)
+	}
+	answer := queryResultMsg{badge: true, mode: "check", vals: [3]string{"user:bob", "viewer", "document:roadmap"}}
+	for name, tc := range map[string]struct {
+		mode  int // the query mode on screen when the answer lands
+		reply queryResultMsg
+	}{
+		"on screen": {0, answer},
+		"parked":    {1, answer},
+		"a failure": {0, queryResultMsg{err: errors.New("boom")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, m, reply := heldWhy(t, running)
+			m.setQueryMode(tc.mode)
+			r := tc.reply
+			r.storeID, r.modelID, r.gen = m.storeID, m.modelID, m.queryGen
+			m, _ = send(t, m, r)
+			m, _ = send(t, m, stopped(t, s, reply))
+			if m.showRes || m.resTree != nil || m.modeKept[0].tree != nil {
+				t.Fatalf("showRes=%v tree=%v kept=%v, want the old tree dropped", m.showRes, m.resTree, m.modeKept[0].tree)
+			}
+		})
+	}
+}
+
+func TestAnotherModelStopsTheRunningWhy(t *testing.T) {
+	s, m, reply := heldWhy(t)
+	m, _ = send(t, m, modelLoadedMsg{storeID: m.storeID, gen: m.modelGen, modelID: "another"})
+	stopped(t, s, reply)
 }
