@@ -1996,12 +1996,13 @@ func TestSidebarGroupHeadersDropWhenShort(t *testing.T) {
 }
 
 func TestSidebarGroupsGetARowOfAirWhenThereIsRoom(t *testing.T) {
-	items := len(groupedNav()) // 9 items under 4 headers
+	items := len(groupedNav())      // 9 items under 4 headers
+	foot := 1 + logo.MarkHeight + 2 // a blank row, the mark, a blank row and the name
 	for _, tc := range []struct {
 		name   string
 		height int
 		air    int
-	}{{"room for the air", items + 7, 3}, {"one row short of it", items + 6, 0}, {"tight", items + 4, 0}} {
+	}{{"room for the air", items + 7 + foot, 3}, {"one row short of it", items + 6 + foot, 0}, {"tight", items + 4, 0}} {
 		s := New()
 		s.SetSize(110, 40)
 		s.SetSidebar(groupedNav())
@@ -2030,6 +2031,33 @@ func TestSidebarGroupsGetARowOfAirWhenThereIsRoom(t *testing.T) {
 		if air != tc.air {
 			t.Errorf("%s: blank rows = %d, want %d", tc.name, air, tc.air)
 		}
+	}
+}
+
+func TestSidebarAirNeverCostsTheLogo(t *testing.T) {
+	items, headers := len(groupedNav()), 4
+	air := false
+	for h := 1; h <= 70; h++ {
+		s := New()
+		s.SetSize(110, 40)
+		s.SetSidebar(groupedNav())
+		rendered := ansi.Strip(s.renderSidebar(h))
+		rows := strings.Split(rendered, "\n")
+		// What the layout without blank rows leaves room for.
+		nav := items
+		if items+headers <= h {
+			nav += headers
+		}
+		if fits := nav+1+logo.MarkHeight <= h; fits != (markRow(rows) >= 0) {
+			t.Errorf("height %d: mark drawn = %v, want %v", h, !fits, fits)
+		}
+		if fits := nav+1+logo.MarkHeight+2 <= h; fits != strings.Contains(rendered, "OpenFGA") {
+			t.Errorf("height %d: name drawn = %v, want %v", h, !fits, fits)
+		}
+		air = air || len(rows) > 4 && strings.TrimSpace(rows[4]) == "" // the gap above DATA
+	}
+	if !air {
+		t.Error("no height drew the blank rows")
 	}
 }
 

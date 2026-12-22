@@ -180,7 +180,8 @@ func (s *Shell) NavHit(x, y int) int {
 
 // groupHeaders reports whether the sidebar draws group headers in height rows
 // (some item names a group and every item plus every header fits), and whether
-// there is also room for a blank row above each header but a topmost one.
+// there is also room for a blank row above each header but a topmost one. The
+// blank rows come after the logo and its name: they never push either out.
 func (s *Shell) groupHeaders(height int) (headers, air bool) {
 	count, blanks, prev := 0, 0, ""
 	for i, n := range s.nav {
@@ -193,7 +194,7 @@ func (s *Shell) groupHeaders(height int) (headers, air bool) {
 		prev = n.Group
 	}
 	headers = count > 0 && len(s.nav)+count <= height
-	return headers, headers && len(s.nav)+count+blanks <= height
+	return headers, headers && len(s.nav)+count+blanks+s.logoRows() <= height
 }
 
 // InSidebar reports whether screen column x falls in the sidebar (vs the panel).
@@ -560,12 +561,7 @@ func (s *Shell) paintLogo(rows []string, w, inner, navRows int) {
 		widths[i] = logo.MarkWidth
 	}
 
-	label := lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render("OpenFGA")
-	labelW := lipgloss.Width("OpenFGA")
-	if ver := strings.TrimSpace(s.version); ver != "" {
-		label += " " + lipgloss.NewStyle().Foreground(style.Faintc).Render(ver)
-		labelW += 1 + lipgloss.Width(ver)
-	}
+	label, labelW := s.logoLabel()
 	if labelW <= inner && navRows+1+len(lines)+2 <= len(rows) {
 		lines = append(lines, "", label)
 		widths = append(widths, 0, labelW)
@@ -586,6 +582,33 @@ func (s *Shell) paintLogo(rows []string, w, inner, navRows int) {
 		}
 		rows[start+i] = strings.Repeat(" ", lead) + ln + strings.Repeat(" ", max(w-lead-widths[i], 0))
 	}
+}
+
+// logoLabel is the name and version under the mark, and its width.
+func (s *Shell) logoLabel() (string, int) {
+	label := lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render("OpenFGA")
+	labelW := lipgloss.Width("OpenFGA")
+	if ver := strings.TrimSpace(s.version); ver != "" {
+		label += " " + lipgloss.NewStyle().Foreground(style.Faintc).Render(ver)
+		labelW += 1 + lipgloss.Width(ver)
+	}
+	return label, labelW
+}
+
+// logoRows is how many rows under the nav the whole logo takes: a blank one,
+// the mark and, when the sidebar is wide enough for it, a blank row and the
+// name. It is 0 when the sidebar is too narrow for the mark.
+func (s *Shell) logoRows() int {
+	w := s.sidebarWidth()
+	inner := max(w-2, 1)
+	if w == 0 || inner < logo.MarkWidth {
+		return 0
+	}
+	rows := 1 + logo.MarkHeight
+	if _, labelW := s.logoLabel(); labelW <= inner {
+		rows += 2
+	}
+	return rows
 }
 
 // SetLogoProgress sets the mark's entrance progress; 1 (the default) is the
