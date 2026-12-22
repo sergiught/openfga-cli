@@ -31,6 +31,7 @@ import (
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 const modelTemplate = "model\n  schema 1.1\n\ntype user\n\ntype document\n  relations\n    define owner: [user]\n    define viewer: [user] or owner\n"
@@ -396,8 +397,19 @@ type Model struct {
 	overviewFor    string
 	overviewSeq    int
 	overviewCancel context.CancelFunc
-	changes        []openfga.TupleChange
-	changesList    *uilist.List
+	// objects caches the tuples read on each object of the open store.
+	// objectFor is the object on screen, and objectGen tells its pause and load
+	// from older ones.
+	objects      map[string]*objectTuples
+	objectFor    string
+	objectGen    int
+	objectCancel context.CancelFunc
+	// changesDrawn is when the Changes rows, which spell out each change's age,
+	// were last built; changeAgesTicking is whether a timer will rebuild them.
+	changesDrawn      time.Time
+	changeAgesTicking bool
+	changes           []openfga.TupleChange
+	changesList       *uilist.List
 
 	assertions     []openfga.Assertion
 	assertionsList *uilist.List
@@ -1358,22 +1370,18 @@ func (m *Model) populateModels() {
 }
 
 func (m *Model) populateChanges() {
+	m.changesDrawn = m.clock.Now()
+	now := m.changesDrawn
 	items := make([]uilist.Item, len(m.changes))
 	for i, ch := range m.changes {
-		plus, minus := "＋", "－"
-		if icons.Current() == icons.ModeOff {
-			plus, minus = "+", "-"
-		}
-		op := plus + " write"
-		if ch.Operation == "TUPLE_OPERATION_DELETE" {
-			op = minus + " delete"
-		}
+		mark, word, opColor := changeOp(ch.Operation)
 		ts := localStamp(ch.Timestamp)
 		tuple := safeText(fga.FormatTuple(ch.TupleKey))
 		title := tuple
-		desc := ts + "  " + op
+		desc := viz.Bold(opColor, mark) + viz.Fg(style.Muted, " "+word) + style.Faint.Render("  "+ago(now, ch.Timestamp))
 		if m.compact {
-			title = ts + "  " + op + "   " + tuple
+			// Plain: the "/" match highlight would tear colour codes apart.
+			title = ts + "  " + mark + " " + word + "   " + tuple
 			desc = ""
 		}
 		items[i] = uilist.Item{
@@ -1692,6 +1700,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.renewReqCtx()
 	m.stopOptimizer()
 	m.clearResourcePending()
+	m.dropObjectTuples()
 	m.dropResultToasts()
 	m.storeID = s.ID
 	m.storeName = s.Name
@@ -1956,6 +1965,9 @@ func (m *Model) applyTheme(name string) bool {
 			l.Restyle()
 		}
 	}
+	if m.changesList != nil {
+		m.populateChanges()
+	}
 	// Everything below caches styled text, so it is drawn again: the stores
 	// rows pre-style their ID, the graph and the query form are built from the
 	// theme's colours, and the open resolution tree is rendered once.
@@ -2108,6 +2120,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.modelIsLatest = false
 	m.stores, m.storesLoaded = nil, false
 	m.dropOverviews()
+	m.dropObjectTuples()
 	m.graph = fga.Graph{}
 	m.models = nil
 	m.tuples, m.tuplesCapped, m.tuplesLoaded = nil, false, false

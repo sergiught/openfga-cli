@@ -46,10 +46,16 @@ func TestOneInstantRendersTheSameInEveryView(t *testing.T) {
 			t.Errorf("%s shows UTC, got:\n%s", name, plain)
 		}
 	}
+	// The two-line rows give an age; the one-line rows spell the time out.
 	if items := m.changesList.Model.Items(); len(items) == 0 {
-		t.Error("no change rows")
-	} else if it := items[0].(uilist.Item); !strings.Contains(it.TitleText+it.DescText, want) {
-		t.Errorf("change row should show local %s: %+v", want, it)
+		t.Fatal("no change rows")
+	} else if it := items[0].(uilist.Item); !strings.Contains(stripANSIView(it.DescText), "2h ago") {
+		t.Errorf("change row should show the age: %+v", it)
+	}
+	m.compact = true
+	m.populateChanges()
+	if it := m.changesList.Model.Items()[0].(uilist.Item); !strings.Contains(it.TitleText, want) {
+		t.Errorf("compact change row should show local %s: %+v", want, it)
 	}
 }
 
@@ -247,15 +253,16 @@ func TestWhyTreeOpensWithRootVisible(t *testing.T) {
 	}
 }
 
-// The Changes card writes its tuple like the result line and history: user
-// relation object, not object#relation@user.
+// The Changes card draws its tuple in the order of the result line and history:
+// user, relation, object, not object#relation@user.
 func TestChangeCardUsesTheResultTupleNotation(t *testing.T) {
 	m := newTestModel().(Model)
 	m.changes = []openfga.TupleChange{{Operation: "TUPLE_OPERATION_WRITE", TupleKey: openfga.TupleKey{User: "user:anne", Relation: "reader", Object: "doc:1"}}}
 	m.populateChanges()
 	_, change := m.changePreview()
 	plain := strings.Join(strings.Fields(stripANSIView(change)), " ") // the card may wrap
-	if !strings.Contains(plain, "user:anne reader doc:1") || strings.Contains(plain, "doc:1#reader@user:anne") {
+	user, rel, object := strings.Index(plain, "anne"), strings.Index(plain, "reader"), strings.Index(plain, "▶")
+	if user < 0 || rel < user || object < rel || strings.Contains(plain, "doc:1#reader@user:anne") {
 		t.Errorf("change card tuple notation:\n%s", plain)
 	}
 }

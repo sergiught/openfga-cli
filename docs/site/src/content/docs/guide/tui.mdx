@@ -81,13 +81,15 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 
 **Lists.** Every list pages with `pgup`/`pgdn`, `b`/`f`, `u`/`d` and `home`/`end`, `g`/`G`. Where `d` deletes (Profiles, Stores, Tuples, Assertions), it never pages; Changes keeps `d`/`u` paging, and in Tuples `f` is the server filter. Tests and API Logs page with `pgup`/`pgdn` and `home`/`end`, `g`/`G`; in API Logs the other paging keys move the detail.
 
-**Changes.** The pane shows the latest changes (up to 200) without reading the whole history: it takes at most 20 requests. When there are more, the sidebar reads `200+` (Tuples reads `500+`), and the status row says if newer ones may exist, or if these are only the first ones.
+**Changes.** The pane shows the latest changes (up to 200) without reading the whole history: it takes at most 20 requests. When there are more, the sidebar reads `200+` (Tuples reads `500+`), and the status row says if newer ones may exist, or if these are only the first ones. Each row says `written` or `deleted` and how long ago; the detail draws the tuple in green or red, with the full time. In compact view (`v`) a row shows the full time instead of the age.
 
 **Narrow windows.** Below about 110 columns, a list section hides its detail pane. `tab` shows the detail full-width (`enter` does too in Tuples, Changes and API Logs), and `esc` returns to the list.
 
 **Footer.** When the hints do not all fit, the footer ends with `? more`; press `?` for the full list. In the Model graph and the resolution tree, the status row also shows `← scroll`, `→ scroll` or `← → scroll` when content is hidden on that side. In the Model cost view the same cue reads `← pan`, `→ pan` or `← → pan`. While a dialog is open, the status row shows only that dialog's keys. With glyphs off (`ctrl+g`), key hints are spelled in plain ASCII: `up/down`, `left/right`, `enter`. Only the scroll cue and `relation -> object` use `<-` and `->`.
 
 **Tuples.** A row in the Tuples list shows the user on its first line and `relation → object` on its second. Cards, toasts and results write a tuple as `user relation object`.
+
+Beside the list, the selected tuple is drawn as a diagram from user to object, with the relations computed from its relation (`Feeds into`), when it was written, its condition, and the other tuples on the same object. Those are read with one request per object, once the selection has rested on it and only while the detail pane is shown, and kept until you write a tuple, switch store or press `r`. It shows up to 50 of them, as many as fit; `and more` means the server has further ones. If the read fails it says `could not be read`.
 
 **Forms.** In every add/edit form, `tab` / `↓` and `shift+tab` / `↑` move between fields, `enter` moves to the next field (and submits on the last), `ctrl+s` saves and `esc` cancels. `←` / `→` also change a toggle or select field. A field's validation message appears after you leave it or when you submit, never while you are typing in it. In Write Tuple and Add Assertion, the type and relation fields offer completions: `tab`, `→` or `ctrl+n` / `ctrl+p` as in Tuple Queries below.
 

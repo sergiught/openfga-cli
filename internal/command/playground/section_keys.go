@@ -352,6 +352,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			if m.storeID != "" {
 				m.beginLoad()
 				m.tuplesGen++
+				m.dropObjectTuples()
 				return m, m.tuplesReloadCmd()
 			}
 		}

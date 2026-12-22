@@ -2144,7 +2144,7 @@ func TestCompactToggleInTuples(t *testing.T) {
 		t.Fatal("v should set a status message")
 	}
 	body := stripANSIView(mod.sectionBody())
-	if strings.Contains(body, "Relation") {
+	if strings.Contains(body, objectHeading) {
 		t.Fatalf("compact tuples body should not render the detail card, got:\n%s", body)
 	}
 	if !strings.Contains(body, "user:anne") {
@@ -2159,7 +2159,7 @@ func TestCompactToggleInTuples(t *testing.T) {
 	if mod.status == "" {
 		t.Fatal("v should set a status message when reverting too")
 	}
-	if !strings.Contains(stripANSIView(mod.sectionBody()), "Relation") {
+	if !strings.Contains(stripANSIView(mod.sectionBody()), objectHeading) {
 		t.Fatal("detail card should return when compact is off")
 	}
 }

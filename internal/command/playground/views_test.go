@@ -184,13 +184,14 @@ func TestTuplePreviewUsesTupleNotationAndConditionRows(t *testing.T) {
 	m.tuplesList.SelectIndex(0)
 
 	_, card := m.tuplePreview()
-	for _, want := range []string{"user:anne viewer document:roadmap", "in_hours", `"tz":"UTC"`} {
+	card = ansi.Strip(card)
+	for _, want := range []string{"anne", "── viewer ──", "roadmap", "in_hours", `"tz":"UTC"`} {
 		if !strings.Contains(card, want) {
 			t.Fatalf("tuple preview missing %q, got:\n%s", want, card)
 		}
 	}
 	if strings.Contains(card, "document:roadmap#viewer@user:anne") {
-		t.Fatalf("tuple preview should use the user relation object form, got:\n%s", card)
+		t.Fatalf("tuple preview should draw user, relation, object, got:\n%s", card)
 	}
 }
 

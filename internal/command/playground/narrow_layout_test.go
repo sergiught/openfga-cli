@@ -39,14 +39,14 @@ func TestNarrowTuplesKeepRowsWholeAndTabShowsDetail(t *testing.T) {
 	if !strings.Contains(list, "repo:openfga/openfga") {
 		t.Fatalf("a narrow list row must carry the whole object:\n%s", list)
 	}
-	if strings.Contains(list, "Relation") {
+	if strings.Contains(list, objectHeading) {
 		t.Errorf("below 110 columns the detail pane is hidden:\n%s", list)
 	}
 
 	tm, _ := m.Update(key("tab"))
 	m = tm.(Model)
 	detail := ansi.Strip(m.viewString())
-	if !strings.Contains(detail, "Relation") || !strings.Contains(detail, "organization:openfga") {
+	if !strings.Contains(detail, objectHeading) || !strings.Contains(detail, "organization") {
 		t.Fatalf("tab must show the detail:\n%s", detail)
 	}
 	for _, l := range strings.Split(detail, "\n") {
@@ -60,7 +60,7 @@ func TestNarrowTuplesKeepRowsWholeAndTabShowsDetail(t *testing.T) {
 	if m.focus != shell.FocusPanel {
 		t.Fatal("esc from the detail must stay in the panel")
 	}
-	if back := ansi.Strip(m.viewString()); strings.Contains(back, "Relation") {
+	if back := ansi.Strip(m.viewString()); strings.Contains(back, objectHeading) {
 		t.Errorf("esc must return to the list:\n%s", back)
 	}
 }
@@ -87,7 +87,7 @@ func TestNarrowDetailEscClosesDetailBeforeClearingFilter(t *testing.T) {
 
 func TestWideWindowKeepsTheDetailBesideTheList(t *testing.T) {
 	m := narrowTuplesModel(t, 120)
-	if v := ansi.Strip(m.viewString()); !strings.Contains(v, "Relation") {
+	if v := ansi.Strip(m.viewString()); !strings.Contains(v, objectHeading) {
 		t.Errorf("at 120 columns the detail stays beside the list:\n%s", v)
 	}
 	tm, _ := m.Update(key("tab"))

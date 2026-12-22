@@ -57,25 +57,6 @@ func (m Model) kvWidth() int {
 	return w - m.listWidth(w) - detailGutter
 }
 
-// wrapTuplePartsAt lays out "user relation object" so a value too wide for w
-// breaks between the three parts, never inside one.
-func wrapTuplePartsAt(w int, parts ...string) string {
-	var lines []string
-	cur := ""
-	for _, p := range parts {
-		switch {
-		case cur == "":
-			cur = p
-		case lipgloss.Width(cur)+1+lipgloss.Width(p) <= w:
-			cur += " " + p
-		default:
-			lines = append(lines, cur)
-			cur = p
-		}
-	}
-	return strings.Join(append(lines, cur), "\n")
-}
-
 // profilePreview renders the selected profile's title and details for the
 // profiles master-detail split, or ("", "") when nothing is selected. Store and
 // model are tagged auto (they are managed for you); the token is masked.
@@ -192,13 +173,7 @@ func (m Model) tuplePreview() (string, string) {
 		return "", ""
 	}
 	t := m.tuples[it.Index]
-	rows := [][2]string{
-		{"User", t.Key.User},
-		{"Relation", t.Key.Relation},
-		{"Object", t.Key.Object},
-		{"Tuple", t.Key.User + " " + t.Key.Relation + " " + t.Key.Object},
-	}
-	return "Tuple", m.kvCard(append(rows, fga.ConditionRows(t.Key.Condition)...))
+	return "Tuple", m.tupleBody(t)
 }
 
 // changePreview renders the selected change's title and details for the
@@ -208,18 +183,7 @@ func (m Model) changePreview() (string, string) {
 	if !ok || it.Index < 0 || it.Index >= len(m.changes) {
 		return "", ""
 	}
-	c := m.changes[it.Index]
-	op := "write"
-	if c.Operation == "TUPLE_OPERATION_DELETE" {
-		op = "delete"
-	}
-	tuple := wrapTuplePartsAt(m.kvWidth()-lipgloss.Width("Timestamp")-2, c.TupleKey.User, c.TupleKey.Relation, c.TupleKey.Object)
-	rows := [][2]string{
-		{"Operation", op},
-		{"Timestamp", localStamp(c.Timestamp)},
-		{"Tuple", tuple},
-	}
-	return "Change", m.kvCard(append(rows, fga.ConditionRows(c.TupleKey.Condition)...))
+	return "Change", m.changeBody(m.changes[it.Index])
 }
 
 // assertionPreview renders the selected assertion's title and detail card for

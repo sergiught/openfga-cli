@@ -168,7 +168,7 @@ func (m *Model) playTransitions(before motionSnapshot) tea.Cmd {
 			cmds = append(cmds, m.clock.Play("trail", trailFade))
 		}
 	}
-	cmds = append(cmds, m.syncOverview())
+	cmds = append(cmds, m.syncOverview(), m.syncObjectTuples(), m.syncChangeAges())
 	return tea.Batch(cmds...)
 }
 
@@ -263,6 +263,17 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case overviewLoadedMsg:
 		return m, m.receiveOverview(msg)
+
+	case objectTuplesDueMsg:
+		return m, m.startObjectTuplesLoad(msg)
+
+	case objectTuplesLoadedMsg:
+		m.receiveObjectTuples(msg)
+		return m, nil
+
+	case changeAgesDueMsg:
+		m.changeAgesTicking = false // playTransitions rebuilds and re-arms
+		return m, nil
 
 	case bootNoticeMsg:
 		return m, m.toasts.Push(toast.Info, msg.text)
@@ -823,6 +834,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toastErr("tuple", msg.err)
 		}
 		m.connLost = false
+		m.dropObjectTuples()
 		verb := "wrote"
 		if msg.deleted {
 			verb = "deleted"

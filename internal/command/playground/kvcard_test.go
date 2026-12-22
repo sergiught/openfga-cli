@@ -61,14 +61,15 @@ func TestTupleDetailCardWrapsAtNarrowWidths(t *testing.T) {
 		mm.tuples = []openfga.Tuple{{Key: openfga.TupleKey{User: "organization:openfga", Relation: "owner", Object: "repo:openfga/openfga"}}}
 		mm.populateTuples()
 		_, card := mm.tuplePreview()
-		if !strings.Contains(card, "User") {
-			t.Fatalf("width %d: no tuple card rendered: %q", w, card)
+		card = ansi.Strip(card)
+		for _, want := range []string{"organization", "openfga", "owner", "repo", "openfga/openfga"} {
+			if !strings.Contains(card, want) {
+				t.Errorf("width %d: %q is not whole:\n%s", w, want, card)
+			}
 		}
-		for _, l := range strings.Split(ansi.Strip(card), "\n") {
-			for _, label := range []string{"User", "Relation", "Object", "Tuple"} {
-				if strings.TrimSpace(l) == label {
-					t.Errorf("width %d: label %q is alone on its line:\n%s", w, label, ansi.Strip(card))
-				}
+		for _, l := range strings.Split(card, "\n") {
+			if got := ansi.StringWidth(l); got > mm.kvWidth() {
+				t.Errorf("width %d: line %d wide in %d: %q", w, got, mm.kvWidth(), l)
 			}
 		}
 	}

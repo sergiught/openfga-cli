@@ -186,19 +186,16 @@ func TestChangesDetailWrapsBetweenParts(t *testing.T) {
 	}}
 	m.populateChanges()
 	_, body := m.changePreview()
-	lines := strings.Split(ansi.Strip(body), "\n")
-	var tuple []string
-	for i, ln := range lines {
-		if strings.HasPrefix(ln, "Tuple") {
-			tuple = lines[i:]
-			break
+	plain := ansi.Strip(body)
+	for _, part := range []string{"user", "anne", "viewer", "document", "quarterly-roadmap"} {
+		if !strings.Contains(plain, part) {
+			t.Errorf("%q is split or cut:\n%s", part, plain)
 		}
 	}
-	if len(tuple) < 2 {
-		t.Fatalf("setup: tuple did not wrap at this width:\n%s", body)
-	}
-	if !strings.Contains(tuple[0], "user:anne") || !strings.Contains(strings.Join(tuple, " "), "document:quarterly-roadmap") {
-		t.Fatalf("tuple is split inside a part:\n%s", strings.Join(tuple, "\n"))
+	for _, ln := range strings.Split(plain, "\n") {
+		if w := ansi.StringWidth(ln); w > m.kvWidth() {
+			t.Errorf("line %d wide in %d: %q", w, m.kvWidth(), ln)
+		}
 	}
 }
 
