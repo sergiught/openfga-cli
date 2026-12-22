@@ -1995,6 +1995,56 @@ func TestSidebarGroupHeadersDropWhenShort(t *testing.T) {
 	}
 }
 
+func TestSidebarGroupsGetARowOfAirWhenThereIsRoom(t *testing.T) {
+	items := len(groupedNav()) // 9 items under 4 headers
+	for _, tc := range []struct {
+		name   string
+		height int
+		air    int
+	}{{"room for the air", items + 7, 3}, {"one row short of it", items + 6, 0}, {"tight", items + 4, 0}} {
+		s := New()
+		s.SetSize(110, 40)
+		s.SetSidebar(groupedNav())
+		sb := strings.Split(ansi.Strip(s.renderSidebar(tc.height)), "\n")
+		row, air := 0, 0
+		for _, group := range []string{"SETUP", "DATA", "VERIFY", "LOGS"} {
+			if tc.air > 0 && group != "SETUP" {
+				if strings.TrimSpace(sb[row]) != "" || s.NavHit(3, s.navTop+row) != -1 {
+					t.Errorf("%s: row %d above %s should be empty and hit nothing: %q", tc.name, row, group, sb[row])
+				}
+				row, air = row+1, air+1
+			}
+			if !strings.Contains(sb[row], group) || s.NavHit(3, s.navTop+row) != -1 {
+				t.Fatalf("%s: row %d = %q, want the %s header", tc.name, row, sb[row], group)
+			}
+			row++
+			for i, n := range s.nav {
+				if n.Group != "" && strings.ToUpper(n.Group) == group {
+					if !strings.Contains(sb[row], n.Label) || s.NavHit(3, s.navTop+row) != i {
+						t.Fatalf("%s: row %d = %q hits %d, want item %d", tc.name, row, sb[row], s.NavHit(3, s.navTop+row), i)
+					}
+					row++
+				}
+			}
+		}
+		if air != tc.air {
+			t.Errorf("%s: blank rows = %d, want %d", tc.name, air, tc.air)
+		}
+	}
+}
+
+func TestDialogScrimRecedesPastTheFaintColour(t *testing.T) {
+	s := New()
+	s.SetSize(100, 30)
+	s.SetMain("Title", "underneath")
+	s.SetDialog("Dialog", "body")
+	dim := lipgloss.NewStyle().Foreground(style.Blend(style.Faintc, style.BgBase, 0.55)).Render("x")
+	pre, _, _ := strings.Cut(dim, "x")
+	if !strings.Contains(s.View(), pre) {
+		t.Error("the screen behind a dialog should be drawn darker than faint text")
+	}
+}
+
 // overlayMargins returns the blank columns left and right of the widest row of
 // the dialog box in a rendered frame, found by its border corners.
 func overlayMargins(t *testing.T, view string) (int, int) {

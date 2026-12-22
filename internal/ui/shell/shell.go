@@ -98,7 +98,7 @@ type Shell struct {
 	// item, recorded during renderSidebar for mouse hit-testing.
 	navTop int
 	// navRowItem maps each sidebar row (from navTop) to its nav index, or -1
-	// for a group header; recorded during renderSidebar.
+	// for a group header or the blank row above it; recorded during renderSidebar.
 	navRowItem []int
 	// statusRow and keySpans are the footer's row and per-key column spans,
 	// recorded during renderStatus for mouse hit-testing.
@@ -178,17 +178,22 @@ func (s *Shell) NavHit(x, y int) int {
 	return row
 }
 
-// groupHeaders reports whether the sidebar draws group headers in height rows:
-// some item names a group and every item plus every header fits.
-func (s *Shell) groupHeaders(height int) bool {
-	headers, prev := 0, ""
-	for _, n := range s.nav {
+// groupHeaders reports whether the sidebar draws group headers in height rows
+// (some item names a group and every item plus every header fits), and whether
+// there is also room for a blank row above each header but a topmost one.
+func (s *Shell) groupHeaders(height int) (headers, air bool) {
+	count, blanks, prev := 0, 0, ""
+	for i, n := range s.nav {
 		if n.Group != "" && n.Group != prev {
-			headers++
+			count++
+			if i > 0 {
+				blanks++
+			}
 		}
 		prev = n.Group
 	}
-	return headers > 0 && len(s.nav)+headers <= height
+	headers = count > 0 && len(s.nav)+count <= height
+	return headers, headers && len(s.nav)+count+blanks <= height
 }
 
 // InSidebar reports whether screen column x falls in the sidebar (vs the panel).
@@ -368,7 +373,7 @@ func (s *Shell) View() string {
 		// Dim the base frame into a scrim behind the dialog, so the screen
 		// under it stays visible but recedes.
 		lines := strings.Split(ansi.Strip(base), "\n")
-		dimStyle := lipgloss.NewStyle().Foreground(style.Blend(style.Fg, style.Faintc, s.dialogP))
+		dimStyle := lipgloss.NewStyle().Foreground(style.Blend(style.Fg, style.Blend(style.Faintc, style.BgBase, 0.55), s.dialogP))
 		dim := dimStyle.Render(strings.Join(lines, "\n"))
 		if last := len(lines) - 1; last >= 0 {
 			if row, ok := s.dimStatusBadge(lines[last], dimStyle); ok {
@@ -510,11 +515,15 @@ func (s *Shell) renderSidebar(height int) string {
 	}
 	rows := make([]string, 0, height)
 	marked := s.markedRow()
-	headers := s.groupHeaders(height)
+	headers, air := s.groupHeaders(height)
 	s.navRowItem = s.navRowItem[:0]
 	prev := ""
 	for i, n := range s.nav {
 		if headers && n.Group != "" && n.Group != prev {
+			if air && len(rows) > 0 {
+				rows = append(rows, strings.Repeat(" ", w))
+				s.navRowItem = append(s.navRowItem, -1)
+			}
 			head := ansi.Truncate(strings.ToUpper(n.Group), max(inner-1, 0), "")
 			head = " " + style.Faint.Render(" "+head) + strings.Repeat(" ", max(inner-1-lipgloss.Width(head), 0)) + " "
 			rows = append(rows, head)

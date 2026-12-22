@@ -675,13 +675,16 @@ func TestSelectedRowIsMarkedByTheAccentBarAcrossTheWidth(t *testing.T) {
 	l.SetSize(40, 12)
 	l.SelectIndex(2)
 	view := l.View()
-	if strings.Contains(view, "\x1b[48;") {
-		t.Fatal("the notebook look is flat: no row may carry a background")
-	}
+	// Only the selected rows carry the tint.
+	tint, _, _ := strings.Cut(lipgloss.NewStyle().Background(style.SelectionTint(true)).Render("x"), "x")
 	var marked []string
 	for _, r := range strings.Split(view, "\n") {
-		if strings.Contains(ansi.Strip(r), "┃") {
+		bar := strings.Contains(ansi.Strip(r), "┃")
+		if bar {
 			marked = append(marked, r)
+		}
+		if bar != strings.HasPrefix(r, tint) || (!bar && strings.Contains(r, "\x1b[48;")) {
+			t.Errorf("the tint belongs to the selected rows alone: %q", r)
 		}
 	}
 	if len(marked) == 0 {

@@ -247,6 +247,49 @@ func TestGlassRowsPadsEveryLineToWidth(t *testing.T) {
 	}
 }
 
+func TestTintRowsFillsEveryCellAndSurvivesResets(t *testing.T) {
+	Apply(theme.Default())
+	bg := SelectionTint(true)
+	red := lipgloss.NewStyle().Foreground(Red).Render("ab")
+	got := TintRows(red+" cd\n"+red, 8, bg)
+	lines := strings.Split(got, "\n")
+	cv := lipgloss.NewCanvas(8, len(lines))
+	cv.Compose(lipgloss.NewLayer(got))
+	wr, wg, wb, _ := bg.RGBA()
+	for y := range lines {
+		if w := lipgloss.Width(lines[y]); w != 8 {
+			t.Errorf("line %d width = %d, want 8", y, w)
+		}
+		for x := range 8 {
+			c := cv.CellAt(x, y).Style.Bg
+			if c == nil {
+				t.Fatalf("cell %d,%d has no fill: %q", x, y, lines[y])
+			}
+			if r, g, b, _ := c.RGBA(); r != wr || g != wg || b != wb {
+				t.Fatalf("cell %d,%d has another fill: %q", x, y, lines[y])
+			}
+		}
+	}
+	if fg := cv.CellAt(0, 0).Style.Fg; fg == nil {
+		t.Error("the row lost its own colour")
+	}
+	if got := TintRows("one", 8, nil); got != "one     " {
+		t.Errorf("a nil fill only pads, got %q", got)
+	}
+}
+
+func TestSelectionTintIsNilUnderMono(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()) })
+	Apply(theme.Default())
+	if SelectionTint(true) == nil || SelectionTint(false) == nil {
+		t.Fatal("colour themes tint the selected row")
+	}
+	Apply(theme.Mono())
+	if SelectionTint(true) != nil || SelectionTint(false) != nil {
+		t.Error("mono has no tint")
+	}
+}
+
 func TestCardIsUnboxedWithATitleAndARule(t *testing.T) {
 	Apply(theme.Default())
 	got := Card("Store", "id: 1\nname: demo", 24)

@@ -94,8 +94,8 @@ func (d *motionDelegate) Update(msg tea.Msg, m *list.Model) tea.Cmd {
 	return d.l.delegate.Update(msg, m)
 }
 
-// Render draws one row. The selected row is marked by a bar; every other row
-// goes through motion untouched.
+// Render draws one row. The selected row is marked by a bar and a soft tint;
+// every other row goes through motion untouched.
 func (d *motionDelegate) Render(w io.Writer, m list.Model, index int, item list.Item) {
 	// While the filter is being typed bubbles draws every row unselected, so
 	// the user sees no row that Enter would pick. Draw the selection as it is
@@ -109,7 +109,7 @@ func (d *motionDelegate) Render(w io.Writer, m list.Model, index int, item list.
 	}
 	var buf bytes.Buffer
 	d.render(&buf, m, index, item)
-	_, _ = io.WriteString(w, style.GlassRows(buf.String(), m.Width()))
+	_, _ = io.WriteString(w, style.TintRows(buf.String(), m.Width(), style.SelectionTint(!d.l.unfocused)))
 }
 
 func (d *motionDelegate) render(w io.Writer, m list.Model, index int, item list.Item) {

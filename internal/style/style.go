@@ -488,14 +488,43 @@ func GradientEnds() (start, end color.Color, ok bool) {
 	return lipgloss.Color(c1.Hex()), lipgloss.Color(c2.Hex()), true
 }
 
-// GlassRows pads every line of s to width. The notebook look is flat, so it no
-// longer tints: the selected row is marked by the list's accent bar instead.
+// GlassRows pads every line of s to width, without any fill.
 func GlassRows(s string, width int) string {
 	lines := strings.Split(s, "\n")
 	for i, ln := range lines {
 		if gap := width - lipgloss.Width(ln); gap > 0 {
 			lines[i] = ln + strings.Repeat(" ", gap)
 		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// SelectionTint is the soft fill behind a selected row, fainter when its pane
+// has no focus. It is nil under mono.
+func SelectionTint(focused bool) color.Color {
+	if Active.Name == "mono" {
+		return nil
+	}
+	if focused {
+		return Blend(BgBase, Primary, 0.13)
+	}
+	return Blend(BgBase, Subtle, 0.28)
+}
+
+// TintRows pads every line of s to width and fills it with bg, keeping the fill
+// across the resets styled segments emit. A nil bg only pads.
+func TintRows(s string, width int, bg color.Color) string {
+	s = GlassRows(s, width)
+	if bg == nil {
+		return s
+	}
+	pre, _, _ := strings.Cut(lipgloss.NewStyle().Background(bg).Render("x"), "x")
+	lines := strings.Split(s, "\n")
+	for i, ln := range lines {
+		for _, reset := range []string{"\x1b[m", "\x1b[0m"} {
+			ln = strings.ReplaceAll(ln, reset, reset+pre)
+		}
+		lines[i] = pre + ln + "\x1b[m"
 	}
 	return strings.Join(lines, "\n")
 }
