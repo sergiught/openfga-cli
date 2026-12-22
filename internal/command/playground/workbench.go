@@ -18,6 +18,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/extedit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
@@ -238,25 +239,30 @@ const (
 	testRevealID  = "tests"
 )
 
-// testsShown is how many of the total results, taken in m.wb.results order, are
-// shown.
-func (m Model) testsShown(total int) int {
-	return int(math.Ceil(m.clock.Linear(testRevealID) * float64(total)))
-}
-
 func wbResultKey(r modeltest.TestResult) string { return r.File + "\x00" + r.Name }
 
-// wbHidden holds the wbResultKey of every result not yet shown.
-func (m Model) wbHidden() map[string]bool {
-	rest := m.wb.results[m.testsShown(len(m.wb.results)):]
-	if len(rest) == 0 {
-		return nil
+// snapReveal takes what the reveal has reached, for everything drawn until the
+// next call: the clock moves while a frame is drawn, so it is read only here.
+func (m *Model) snapReveal() {
+	total := len(m.wb.results)
+	shown := int(math.Ceil(m.clock.Linear(testRevealID) * float64(total)))
+	m.wb.unshown, m.wb.hidden = total-shown, nil
+	if shown == total {
+		return
 	}
-	hidden := make(map[string]bool, len(rest))
-	for _, r := range rest {
-		hidden[wbResultKey(r)] = true
+	m.wb.hidden = make(map[string]bool, total-shown)
+	for _, r := range m.wb.results[shown:] {
+		m.wb.hidden[wbResultKey(r)] = true
 	}
-	return hidden
+}
+
+// wbUnshown is how many results at the end of m.wb.results are not shown yet,
+// and their wbResultKeys. With motion off there are none.
+func (m Model) wbUnshown() (int, map[string]bool) {
+	if !motion.Enabled() {
+		return 0, nil
+	}
+	return m.wb.unshown, m.wb.hidden
 }
 
 // wbFileStatusFrom reports how many of tests passed and how many are shown,
@@ -278,7 +284,8 @@ func wbFileStatusFrom(tests []modeltest.TestResult, hidden map[string]bool) (pas
 // wbFileStatus reports how many of tf's tests passed and how many are shown of
 // the last run. Both are 0 when the file hasn't been run yet.
 func (m Model) wbFileStatus(tf *modeltest.TestFile) (pass, shown int) {
-	return wbFileStatusFrom(m.wbFileTests(tf), m.wbHidden())
+	_, hidden := m.wbUnshown()
+	return wbFileStatusFrom(m.wbFileTests(tf), hidden)
 }
 
 // runSuite starts a hermetic run — a fresh embedded engine each time, never
@@ -577,7 +584,8 @@ func (m Model) wbSummaryLine() string {
 	if total == 0 {
 		return style.Faint.Render("No results yet — press t to run.")
 	}
-	shown := m.testsShown(total)
+	unshown, _ := m.wbUnshown()
+	shown := total - unshown
 	pass := 0
 	for _, r := range m.wb.results[:shown] {
 		if r.Passed {
@@ -694,7 +702,7 @@ func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
 	// wbResultsByStem.
 	byStem := m.wbResultsByStem()
 	paneW, _ := m.contentSize()
-	hidden := m.wbHidden()
+	_, hidden := m.wbUnshown()
 	tint := style.SelectionTint(m.focus == shell.FocusPanel)
 	for i, n := range m.wbVisibleNodesIdx(byStem) {
 		selected := i == m.wb.treeSel
@@ -874,7 +882,8 @@ func (m Model) wbDetail() (string, string) {
 		if node.testIdx < 0 || node.testIdx >= len(tests) {
 			return "", ""
 		}
-		if r := tests[node.testIdx]; m.wbHidden()[wbResultKey(r)] {
+		_, hidden := m.wbUnshown()
+		if r := tests[node.testIdx]; hidden[wbResultKey(r)] {
 			return safeText(r.Name), style.Faint.Render("…")
 		}
 		return m.testResultDetail(tests[node.testIdx])
@@ -910,7 +919,8 @@ func (m Model) wbTreeFileRowIdx(byStem map[string][]modeltest.TestResult, tf *mo
 		indicator = collapsedMark
 	}
 	name := safeText(wbFileLabel(m.wb.workspace, tf))
-	pass, shown := wbFileStatusFrom(ran, m.wbHidden())
+	_, hidden := m.wbUnshown()
+	pass, shown := wbFileStatusFrom(ran, hidden)
 	frac := itoa(pass) + "/" + itoa(len(ran))
 	switch {
 	case len(ran) == 0:

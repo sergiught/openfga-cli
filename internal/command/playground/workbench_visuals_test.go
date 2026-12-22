@@ -43,19 +43,29 @@ func TestPassMeterColours(t *testing.T) {
 	}
 }
 
+// tick moves the clock's time on and delivers its frame.
+type tick func(time.Duration, Model) Model
+
 // revealModel is a Tests screen that has just received a run of one pass and
 // one failure, on a clock the test moves.
-func revealModel(t *testing.T) (Model, *time.Time) {
+func revealModel(t *testing.T) (Model, tick) {
 	t.Helper()
 	m := seedTreeModel(t)
 	m.wb.results = nil
 	now := time.Unix(1000, 0)
 	m.clock.SetNow(func() time.Time { return now })
-	m, _ = send(t, m, testsRanMsg{gen: m.wb.runGen, results: &modeltest.Results{Tests: []modeltest.TestResult{
+	m, cmd := send(t, m, testsRanMsg{gen: m.wb.runGen, results: &modeltest.Results{Tests: []modeltest.TestResult{
 		{Name: "documents/owner-is-viewer", Passed: true},
 		{Name: "documents/stranger-denied", Passed: false},
 	}}})
-	return m, &now
+	frames := frameMsgs(cmd)
+	return m, func(d time.Duration, m Model) Model {
+		now = now.Add(d)
+		if len(frames) > 0 { // none with motion off
+			m, _ = send(t, m, frames[0])
+		}
+		return m
+	}
 }
 
 // screen is the tree plus the selected node's detail pane, without colour.
@@ -67,7 +77,7 @@ func screen(m Model) string {
 
 func TestResultsAppearOneAfterAnother(t *testing.T) {
 	defer motion.Enable(motion.Enable(true))
-	m, now := revealModel(t)
+	m, after := revealModel(t)
 	m.wb.treeSel = 2 // the failing test
 
 	wantAll := func(when string, got string, want, not []string) {
@@ -96,7 +106,7 @@ func TestResultsAppearOneAfterAnother(t *testing.T) {
 		t.Errorf("a selected hidden row keeps the cursor: %q", lines[sel])
 	}
 
-	*now = now.Add(testReveal)
+	m = after(testReveal, m)
 	wantAll("half", screen(m), []string{"1/2 passed", "documents.test.yaml  1/2", pass, "· stranger-denied"},
 		[]string{fail, testFailMark()})
 	lines, _, _ = m.wbTreeRowNodes()
@@ -112,10 +122,54 @@ func TestResultsAppearOneAfterAnother(t *testing.T) {
 	wantAll("half, collapsed", screen(m), []string{"documents.test.yaml  1/2"}, nil)
 	m.wb.collapsed = nil
 
-	*now = now.Add(testReveal)
+	m = after(testReveal, m)
 	wantAll("end", screen(m), []string{"1/2 passed", "documents.test.yaml  1/2", pass, fail}, []string{"· stranger"})
 	if _, card := m.wbDetail(); card != style.Failure.Render("1/2 passed") {
 		t.Errorf("end: a failed file is red: %q", card)
+	}
+}
+
+// Time passes while a frame is drawn; the summary, the file and the rows must
+// still agree on how many results are shown.
+func TestOneFrameAgreesOnWhatIsShown(t *testing.T) {
+	defer motion.Enable(motion.Enable(true))
+	m := seedTreeModel(t)
+	now := time.Unix(1000, 0)
+	m.clock.SetNow(func() time.Time { return now })
+	results := &modeltest.Results{}
+	for i := range 8 {
+		results.Tests = append(results.Tests, modeltest.TestResult{Name: "documents/t" + itoa(i), Passed: true})
+	}
+	m, cmd := send(t, m, testsRanMsg{gen: m.wb.runGen, results: results})
+	frames := frameMsgs(cmd)
+	if len(frames) != 1 {
+		t.Fatalf("frames: %d", len(frames))
+	}
+	now = now.Add(testReveal)
+	m.clock.SetNow(func() time.Time { now = now.Add(testReveal); return now })
+	m, _ = send(t, m, frames[0])
+	m.wb.treeSel = 0 // the file, for its detail pane
+
+	got := screen(m)
+	shown := strings.Count(got, testPassMark()+" t")
+	if shown == 0 || shown == 8 {
+		t.Fatalf("want a frame part way through, %d shown:\n%s", shown, got)
+	}
+	tally := itoa(shown) + "/8"
+	for _, want := range []string{tally + " passed\n", "documents.test.yaml  " + tally, "---\n" + tally + " passed"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%d rows shown, missing %q:\n%s", shown, want, got)
+		}
+	}
+}
+
+// Turning motion off during a reveal shows everything at once.
+func TestMotionOffEndsTheReveal(t *testing.T) {
+	defer motion.Enable(motion.Enable(true))
+	m, _ := revealModel(t)
+	motion.Enable(false)
+	if got := screen(m); !strings.Contains(got, "1/2 passed") || !strings.Contains(got, testFailMark()+" stranger") {
+		t.Errorf("want the final state:\n%s", got)
 	}
 }
 
@@ -224,7 +278,7 @@ func TestTestsVisualsFitThePane(t *testing.T) {
 		}
 	}
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {220, 60}} {
-		m, now := revealModel(t)
+		m, after := revealModel(t)
 		m, _ = send(t, m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		m.wb.verbose = true
 		for range 3 {
@@ -236,7 +290,7 @@ func TestTestsVisualsFitThePane(t *testing.T) {
 					t.Errorf("%v sel=%d: %dx%d in %dx%d", size, sel, lipgloss.Width(body), lipgloss.Height(body), w, h)
 				}
 			}
-			*now = now.Add(testReveal)
+			m = after(testReveal, m)
 		}
 	}
 }

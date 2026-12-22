@@ -557,6 +557,11 @@ type workbench struct {
 	covScroll    int
 	detailScroll int
 
+	// unshown and hidden are the results the reveal has not reached, as of the
+	// last snapReveal; zero means all are shown.
+	unshown int
+	hidden  map[string]bool
+
 	// verbose toggles ("v") whether the Tests section stacks the selected
 	// node's explanation below the navigator tree. Off by default, so the tree
 	// renders full-width.
@@ -1009,6 +1014,7 @@ func (m *Model) applySandboxWorkspace() {
 	// Results, coverage and any in-flight run belong to the old workspace.
 	m.wb.results = nil
 	m.clock.Play(testRevealID, 0)
+	m.snapReveal()
 	m.wb.treeSel = 0
 	m.wb.coverage, m.wb.showCoverage, m.wb.coverageErr = nil, false, ""
 	m.wb.covScroll, m.wb.detailScroll = 0, 0
