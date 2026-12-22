@@ -79,6 +79,8 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 
 **Lists.** Every list pages with `pgup`/`pgdn`, `b`/`f`, `u`/`d` and `home`/`end`, `g`/`G`. Where `d` deletes (Profiles, Stores, Tuples, Assertions), it never pages; Changes keeps `d`/`u` paging, and in Tuples `f` is the server filter. Tests and API Logs page with `pgup`/`pgdn` and `home`/`end`, `g`/`G`; in API Logs the other paging keys move the detail.
 
+**Changes.** The pane shows the latest changes (up to 200) without reading the whole history: it takes at most 20 requests. When there are more, the sidebar reads `200+` (Tuples reads `500+`), and the status row says if newer ones may exist, or if these are only the first ones.
+
 **Narrow windows.** Below about 110 columns, a list section hides its detail pane. `tab` shows the detail full-width (`enter` does too in Tuples, Changes and API Logs), and `esc` returns to the list.
 
 **Footer.** When the hints do not all fit, the footer ends with `? more`; press `?` for the full list. In the Model graph and the resolution tree, the status row also shows `← scroll`, `→ scroll` or `← → scroll` when content is hidden on that side. In the Model cost view the same cue reads `← pan`, `→ pan` or `← → pan`. While a dialog is open, the status row shows only that dialog's keys. With glyphs off (`ctrl+g`), key hints are spelled in plain ASCII: `up/down`, `left/right`, `enter`. Only the scroll cue and `relation -> object` use `<-` and `->`.

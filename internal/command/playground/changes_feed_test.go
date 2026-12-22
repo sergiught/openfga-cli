@@ -1,0 +1,276 @@
+package playground
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/sergiught/go-openfga/openfga"
+)
+
+var feedNow = time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+
+// fakeFeed answers ReadChanges over timestamps in ascending order.
+type fakeFeed struct {
+	times       []time.Time
+	ignoreStart bool
+	rejectPast  time.Time // a start time after this is a 400, as when our clock is ahead
+	failAt      int       // the request that fails, counting from 1
+	requests    int
+}
+
+func (f *fakeFeed) read(ctx context.Context, opts *openfga.ReadChangesOptions) (*openfga.ReadChangesResponse, error) {
+	f.requests++
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if f.requests == f.failAt {
+		return nil, errors.New("boom")
+	}
+	from := 0
+	if opts.ContinuationToken != "" {
+		from, _ = strconv.Atoi(opts.ContinuationToken)
+	} else if opts.StartTime != "" {
+		start, err := time.Parse(time.RFC3339Nano, opts.StartTime)
+		if err != nil {
+			return nil, err
+		}
+		if !f.rejectPast.IsZero() && start.After(f.rejectPast) {
+			return nil, &openfga.ValidationError{ErrorResponse: &openfga.ErrorResponse{Response: &http.Response{StatusCode: http.StatusBadRequest}}}
+		}
+		if !f.ignoreStart {
+			from, _ = slices.BinarySearchFunc(f.times, start, time.Time.Compare)
+		}
+	}
+	page := &openfga.ReadChangesResponse{}
+	to := min(from+opts.PageSize, len(f.times))
+	for _, at := range f.times[from:to] {
+		page.Changes = append(page.Changes, openfga.TupleChange{Timestamp: at})
+	}
+	if to > from {
+		page.ContinuationToken = strconv.Itoa(to)
+	}
+	return page, nil
+}
+
+// spread is n timestamps, step apart, from start.
+func spread(n int, start time.Time, step time.Duration) []time.Time {
+	times := make([]time.Time, n)
+	for i := range times {
+		times[i] = start.Add(time.Duration(i) * step)
+	}
+	return times
+}
+
+// endingAt is n timestamps a minute apart, the last at end.
+func endingAt(n int, end time.Time) []time.Time {
+	return spread(n, end.Add(-time.Duration(n-1)*time.Minute), time.Minute)
+}
+
+func readFeed(t *testing.T, f *fakeFeed) changeFeed {
+	t.Helper()
+	feed, err := readLatestChanges(context.Background(), f.read, feedNow, changesDisplayCap, changesRequestCap)
+	if err != nil {
+		t.Fatalf("readLatestChanges: %v", err)
+	}
+	if f.requests > changesRequestCap {
+		t.Fatalf("%d requests, want at most %d", f.requests, changesRequestCap)
+	}
+	t.Logf("%d requests, %d rows, kind %d", f.requests, len(feed.changes), feed.kind)
+	if !slices.IsSortedFunc(feed.changes, func(a, b openfga.TupleChange) int { return b.Timestamp.Compare(a.Timestamp) }) {
+		t.Fatal("changes are not newest first")
+	}
+	return feed
+}
+
+// wantRows checks that the feed's rows are exactly these timestamps, newest first.
+func wantRows(t *testing.T, feed changeFeed, ascending []time.Time) {
+	t.Helper()
+	if len(feed.changes) != len(ascending) {
+		t.Fatalf("%d rows, want %d", len(feed.changes), len(ascending))
+	}
+	for i, ch := range feed.changes {
+		if want := ascending[len(ascending)-1-i]; !ch.Timestamp.Equal(want) {
+			t.Fatalf("row %d at %v, want %v", i, ch.Timestamp, want)
+		}
+	}
+}
+
+func TestSmallFeedIsReadWholeAndExact(t *testing.T) {
+	for _, n := range []int{0, 1, 100, 200} {
+		t.Run(strconv.Itoa(n), func(t *testing.T) {
+			f := &fakeFeed{times: endingAt(n, feedNow.Add(-time.Hour))}
+			feed := readFeed(t, f)
+			if feed.kind != feedExact || f.requests > 4 {
+				t.Fatalf("kind %d after %d requests, want exact within 4", feed.kind, f.requests)
+			}
+			wantRows(t, feed, f.times)
+		})
+	}
+}
+
+func TestFeedJustOverTheCapReturnsItsLatestChanges(t *testing.T) {
+	f := &fakeFeed{times: endingAt(201, feedNow.Add(-48*time.Hour))}
+	feed := readFeed(t, f)
+	if feed.kind != feedLatest {
+		t.Fatalf("kind %d, want latest", feed.kind)
+	}
+	wantRows(t, feed, f.times[1:])
+}
+
+func TestSteadyFeedReturnsItsLatestChanges(t *testing.T) {
+	f := &fakeFeed{times: endingAt(50_000, feedNow.Add(-time.Second))}
+	feed := readFeed(t, f)
+	if feed.kind != feedLatest {
+		t.Fatalf("kind %d, want latest", feed.kind)
+	}
+	if n := len(feed.changes); n < 100 || n > 200 {
+		t.Fatalf("%d rows, want 100 to 200", n)
+	}
+	wantRows(t, feed, f.times[len(f.times)-len(feed.changes):])
+}
+
+// anImport is a million changes written in two minutes, three days ago.
+func anImport() []time.Time {
+	return spread(1_000_000, feedNow.Add(-72*time.Hour), 120*time.Microsecond)
+}
+
+func TestImportThenQuietStaysWithinTheBudget(t *testing.T) {
+	f := &fakeFeed{times: anImport()}
+	feed := readFeed(t, f)
+	if len(feed.changes) == 0 {
+		t.Fatal("no rows")
+	}
+	last := f.times[len(f.times)-1]
+	newest := feed.changes[0].Timestamp
+	switch feed.kind {
+	case feedLatest:
+		if !newest.Equal(last) {
+			t.Fatalf("labelled latest but the first row is at %v, want %v", newest, last)
+		}
+	case feedRecent:
+		if oldest := feed.changes[len(feed.changes)-1].Timestamp; last.Sub(oldest) > time.Minute {
+			t.Fatalf("recent rows reach back to %v, want the last minute before %v", oldest, last)
+		}
+	default:
+		t.Fatalf("kind %d, want latest or recent", feed.kind)
+	}
+}
+
+func TestImportThenAFewChangesShowsThoseFew(t *testing.T) {
+	few := spread(3, feedNow.Add(-30*time.Minute), time.Minute)
+	f := &fakeFeed{times: append(anImport(), few...)}
+	feed := readFeed(t, f)
+	if feed.kind != feedLatest || len(feed.changes) < 3 {
+		t.Fatalf("kind %d with %d rows, want latest with at least 3", feed.kind, len(feed.changes))
+	}
+	wantRows(t, changeFeed{changes: feed.changes[:3]}, few)
+}
+
+func TestServerIgnoringStartTimeIsLabelledOldest(t *testing.T) {
+	f := &fakeFeed{times: endingAt(50_000, feedNow), ignoreStart: true}
+	feed := readFeed(t, f)
+	if feed.kind != feedOldest {
+		t.Fatalf("kind %d, want oldest", feed.kind)
+	}
+	wantRows(t, feed, f.times[:changesDisplayCap])
+}
+
+func TestClockAheadOfTheServerIsNotAnError(t *testing.T) {
+	serverNow := feedNow.Add(-2 * time.Hour)
+	f := &fakeFeed{times: endingAt(50_000, serverNow), rejectPast: serverNow}
+	feed := readFeed(t, f)
+	if feed.kind != feedLatest {
+		t.Fatalf("kind %d, want latest", feed.kind)
+	}
+	wantRows(t, feed, f.times[len(f.times)-len(feed.changes):])
+}
+
+func TestAnErrorAfterTheStartKeepsWhatWasFound(t *testing.T) {
+	// Nothing found yet: the first changes are all there is to show.
+	f := &fakeFeed{times: endingAt(50_000, feedNow), failAt: 4}
+	feed := readFeed(t, f)
+	if feed.kind != feedOldest || f.requests != 4 {
+		t.Fatalf("kind %d after %d requests, want oldest after 4", feed.kind, f.requests)
+	}
+	wantRows(t, feed, f.times[:changesDisplayCap])
+
+	// The last hour was read whole before the failure.
+	f = &fakeFeed{times: endingAt(50_000, feedNow), failAt: 6}
+	feed = readFeed(t, f)
+	if feed.kind != feedLatest {
+		t.Fatalf("kind %d, want latest", feed.kind)
+	}
+	wantRows(t, feed, f.times[len(f.times)-len(feed.changes):])
+}
+
+func TestAnErrorReadingTheStartIsReturnedByTheFeed(t *testing.T) {
+	f := &fakeFeed{times: endingAt(50_000, feedNow), failAt: 2}
+	if _, err := readLatestChanges(context.Background(), f.read, feedNow, changesDisplayCap, changesRequestCap); err == nil {
+		t.Fatal("want an error")
+	}
+}
+
+func TestACancelledReadReturnsItsError(t *testing.T) {
+	f := &fakeFeed{times: endingAt(50_000, feedNow)}
+	ctx, cancel := context.WithCancel(context.Background())
+	read := func(c context.Context, opts *openfga.ReadChangesOptions) (*openfga.ReadChangesResponse, error) {
+		if f.requests == 4 { // well into the search
+			cancel()
+		}
+		return f.read(c, opts)
+	}
+	if _, err := readLatestChanges(ctx, read, feedNow, changesDisplayCap, changesRequestCap); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+}
+
+func TestChangesCountWording(t *testing.T) {
+	cases := []struct {
+		kind           feedKind
+		rows           int
+		plain, matched string
+	}{
+		{feedExact, 7, "7 changes", "1 of 7 changes"},
+		{feedLatest, 7, "latest 7 of 200+ changes", "1 of latest 7 changes"},
+		{feedRecent, 7, "7 recent changes of 200+ (newer ones may exist)", "1 of 7 recent changes"},
+		{feedRecent, 1, "1 recent change of 200+ (newer ones may exist)", "1 of 1 recent change"},
+		{feedOldest, 7, "first 7 changes (more exist)", "1 of first 7 changes"},
+	}
+	for _, c := range cases {
+		m := sevenRowsModel()
+		m.section = secChanges
+		m.changes, m.changesKind = m.changes[:c.rows], c.kind
+		m.populateChanges()
+		if got := m.sectionStatus(); got != c.plain {
+			t.Errorf("status = %q, want %q", got, c.plain)
+		}
+		m.changesList.Model.SetFilterText("n0")
+		if got := m.sectionStatus(); got != c.matched {
+			t.Errorf("filtered status = %q, want %q", got, c.matched)
+		}
+
+		wantBadge := itoa(c.rows)
+		if c.kind != feedExact {
+			wantBadge = "200+"
+		}
+		m.changesLoaded = true
+		if got := m.sidebarNav()[secChanges].Badge; got != wantBadge {
+			t.Errorf("changes badge = %q, want %q", got, wantBadge)
+		}
+	}
+
+	m := sevenRowsModel()
+	m.tuplesLoaded = true
+	if got := m.sidebarNav()[secTuples].Badge; got != "7" {
+		t.Errorf("tuples badge = %q, want 7", got)
+	}
+	m.tuplesCapped = true
+	if got := m.sidebarNav()[secTuples].Badge; got != "500+" {
+		t.Errorf("capped tuples badge = %q, want 500+", got)
+	}
+}

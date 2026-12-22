@@ -100,9 +100,9 @@ func newTestModel() tea.Model {
 	m, _ = m.Update(tuplesLoadedMsg{tuples: []openfga.Tuple{
 		{Key: openfga.TupleKey{User: "user:anne", Relation: "owner", Object: "document:roadmap"}},
 	}})
-	m, _ = m.Update(changesLoadedMsg{changes: []openfga.TupleChange{
+	m, _ = m.Update(changesLoadedMsg{feed: changeFeed{changes: []openfga.TupleChange{
 		{TupleKey: openfga.TupleKey{User: "user:anne", Relation: "owner", Object: "document:roadmap"}, Operation: "TUPLE_OPERATION_WRITE"},
-	}})
+	}}})
 	m, _ = m.Update(assertionsLoadedMsg{modelID: "model-1", assertions: []openfga.Assertion{
 		{TupleKey: openfga.CheckRequestTupleKey{User: "user:anne", Relation: "viewer", Object: "document:roadmap"}, Expectation: true},
 	}})

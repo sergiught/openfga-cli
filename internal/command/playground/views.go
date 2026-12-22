@@ -235,10 +235,16 @@ func (m Model) sidebarNav() []shell.NavItem {
 		case secTuples:
 			if m.tuplesLoaded {
 				it.Badge = itoa(len(m.tuples))
+				if m.tuplesCapped {
+					it.Badge = itoa(tuplesDisplayCap) + "+"
+				}
 			}
 		case secChanges:
 			if m.changesLoaded {
 				it.Badge = itoa(len(m.changes))
+				if m.changesKind != feedExact {
+					it.Badge = itoa(changesDisplayCap) + "+"
+				}
 			}
 		case secAssertions:
 			// Always shown (including 0) — assertions are loaded up front, so 0

@@ -500,7 +500,7 @@ func TestOnEnterSectionChangesLazyLoadUsesBeginLoad(t *testing.T) {
 	// The lazy load's own response lands first: the spinner must stay on
 	// because the unrelated load is still pending.
 	var tm tea.Model = mm
-	tm, _ = tm.Update(changesLoadedMsg{storeID: "store-1", gen: mm.changesGen, changes: []openfga.TupleChange{}})
+	tm, _ = tm.Update(changesLoadedMsg{storeID: "store-1", gen: mm.changesGen, feed: changeFeed{changes: []openfga.TupleChange{}}})
 	if !tm.(Model).loading {
 		t.Fatal("spinner must stay on: the unrelated load begun before entering Changes is still pending")
 	}
@@ -726,14 +726,14 @@ func TestStaleChangesReloadDropped(t *testing.T) {
 	newGen := m.changesGen
 
 	newChanges := []openfga.TupleChange{{TupleKey: openfga.TupleKey{User: "user:new", Relation: "owner", Object: "document:z"}, Operation: "TUPLE_OPERATION_WRITE"}}
-	tm, _ := m.Update(changesLoadedMsg{storeID: "store-1", gen: newGen, changes: newChanges})
+	tm, _ := m.Update(changesLoadedMsg{storeID: "store-1", gen: newGen, feed: changeFeed{changes: newChanges}})
 	mm := tm.(Model)
 	if len(mm.changes) != 1 || mm.changes[0].TupleKey.User != "user:new" {
 		t.Fatalf("the newer changes response should have applied, got %+v", mm.changes)
 	}
 
 	oldChanges := []openfga.TupleChange{{TupleKey: openfga.TupleKey{User: "user:old", Relation: "owner", Object: "document:z"}, Operation: "TUPLE_OPERATION_WRITE"}}
-	tm2, _ := mm.Update(changesLoadedMsg{storeID: "store-1", gen: oldGen, changes: oldChanges})
+	tm2, _ := mm.Update(changesLoadedMsg{storeID: "store-1", gen: oldGen, feed: changeFeed{changes: oldChanges}})
 	mm2 := tm2.(Model)
 	if len(mm2.changes) != 1 || mm2.changes[0].TupleKey.User != "user:new" {
 		t.Fatalf("a stale changes response (gen %d) must not overwrite the newer one, got %+v", oldGen, mm2.changes)

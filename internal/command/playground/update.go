@@ -521,12 +521,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toastErr("changes", msg.err)
 		}
 		m.connLost = false
-		m.changes, m.changesLoaded = msg.changes, true
-		m.changesCapped = msg.capped
-		m.changesTotal = msg.total
+		m.changes, m.changesLoaded = msg.feed.changes, true
+		m.changesKind = msg.feed.kind
 		m.populateChanges()
 		m.resize() // the list is as wide as its longest title
-		m.status = plural(len(msg.changes), "change")
+		m.status = plural(len(m.changes), "change")
 		return m, nil
 
 	case assertionsLoadedMsg:
@@ -814,10 +813,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.beginLoad()
 		m.tuplesGen++
 		// A write/delete also changes the store's change log, so the Changes
-		// pane must not keep showing pre-write data. Changes has no
-		// reverse/tail fetch (ChangesAll always drains the entire lifetime
-		// feed), so an eager reload here would turn every tuple mutation into
-		// a full-history scan even when the user never looks at Changes.
+		// pane must not keep showing pre-write data. An eager reload would
+		// cost requests after every mutation for a screen nobody has open.
 		// Invalidate instead: clear the stale data and set changesStale so
 		// onEnterSection's lazy load re-fires next time the tab is actually
 		// opened, whether or not the store's own count of changes is zero.
@@ -828,8 +825,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// invalidated state with pre-write data — its gen no longer matches,
 		// so the changesLoadedMsg handler's existing staleGen check drops it.
 		m.changes, m.changesLoaded = nil, false
-		m.changesCapped = false
-		m.changesTotal = 0
+		m.changesKind = feedExact
 		m.changesStale = true
 		m.changesGen++
 		return m, tea.Batch(
@@ -1593,7 +1589,7 @@ func (m Model) onEnterSection() (tea.Model, tea.Cmd) {
 			// whichever landed later.
 			m.changesGen++
 			m.changesStale = false
-			return m, loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen)
+			return m, loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen, m.clock.Now())
 		}
 	case secAssertions:
 		// Assertions are stored per authorization model, so reload them when the

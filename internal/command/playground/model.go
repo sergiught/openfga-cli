@@ -378,8 +378,7 @@ type Model struct {
 	// animated (fractional) scroll offset and eases toward graphTarget.
 	graphTarget float64
 
-	changesCapped bool // more changes exist than are shown (hit the display cap)
-	changesTotal  int  // the feed's true size as of the last load, for an honest capped status
+	changesKind feedKind // how the loaded changes relate to the whole history
 	// changesStale is set after a tuple mutation invalidates the changes data
 	// so onEnterSection's lazy load re-fires next time the tab is opened, even
 	// when len(changes) == 0 would otherwise be ambiguous (never loaded vs.
@@ -701,7 +700,7 @@ func (m Model) Init() tea.Cmd {
 		cmds = append(cmds,
 			m.startModelCmd(),
 			m.tuplesReloadCmd(),
-			loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen),
+			loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen, m.clock.Now()),
 			loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen),
 		)
 	}
@@ -1690,7 +1689,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	// A "/" find belongs to the rows it was typed against, the same as the /read
 	// filter cleared beside it.
 	m.tuplesList.ResetFilter()
-	m.changes, m.changesLoaded = nil, false
+	m.changes, m.changesLoaded, m.changesKind = nil, false, feedExact
 	m.assertions, m.assertOrder = nil, nil
 	m.assertResults = nil
 	m.history = nil
@@ -1736,7 +1735,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	return tea.Batch(extra,
 		loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen),
 		m.tuplesReloadCmd(),
-		loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen),
+		loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen, m.clock.Now()),
 		loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen),
 	)
 }
@@ -2098,7 +2097,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	// A "/" find belongs to the rows it was typed against, the same as the /read
 	// filter cleared beside it.
 	m.tuplesList.ResetFilter()
-	m.changes, m.changesLoaded = nil, false
+	m.changes, m.changesLoaded, m.changesKind = nil, false, feedExact
 	m.assertions, m.assertOrder = nil, nil
 	m.assertResults = nil
 	m.assertSummary = ""
@@ -2159,7 +2158,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 		cmds = append(cmds,
 			m.startModelCmd(),
 			m.tuplesReloadCmd(),
-			loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen),
+			loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen, m.clock.Now()),
 			loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen),
 		)
 	}

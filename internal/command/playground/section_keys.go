@@ -364,7 +364,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.beginLoad()
 				m.changesGen++
 				m.changesStale = false
-				return m, loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen)
+				return m, loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen, m.clock.Now())
 			}
 		}
 		cmd := m.changesList.Update(msg)

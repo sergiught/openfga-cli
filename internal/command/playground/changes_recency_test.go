@@ -34,8 +34,7 @@ func changesFeed(n int) []openfga.TupleChange {
 }
 
 // changesFeedServer serves the entire feed in a single page (empty
-// continuation token), which is enough to exercise ChangesAll's drain loop
-// without needing multi-page pagination logic in the test.
+// continuation token), so tests need no pagination logic.
 func changesFeedServer(t *testing.T, changes []openfga.TupleChange) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +55,7 @@ func TestLoadChangesCmdOverCapKeepsLastChangesNewestFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	msg := loadChangesCmd(context.Background(), cl, "store-1", 1)()
+	msg := loadChangesCmd(context.Background(), cl, "store-1", 1, time.Now())()
 	got, ok := msg.(changesLoadedMsg)
 	if !ok {
 		t.Fatalf("loadChangesCmd result = %#v, want changesLoadedMsg", msg)
@@ -64,26 +63,23 @@ func TestLoadChangesCmdOverCapKeepsLastChangesNewestFirst(t *testing.T) {
 	if got.err != nil {
 		t.Fatalf("unexpected error: %v", got.err)
 	}
-	if !got.capped {
-		t.Fatal("250 changes over a 200 cap should report capped=true")
+	if got.feed.kind != feedLatest {
+		t.Fatalf("kind = %d, want latest for 250 changes over a 200 cap", got.feed.kind)
 	}
-	if got.total != 250 {
-		t.Fatalf("total = %d, want 250 (the full feed size, known because the feed is fully drained)", got.total)
-	}
-	if len(got.changes) != changesDisplayCap {
-		t.Fatalf("len(changes) = %d, want the %d cap", len(got.changes), changesDisplayCap)
+	if len(got.feed.changes) != changesDisplayCap {
+		t.Fatalf("len(changes) = %d, want the %d cap", len(got.feed.changes), changesDisplayCap)
 	}
 	// The LAST 200 of the 250 are users 050..249. Newest-first means index 0
 	// is user:249 (the very last write) and index 199 is user:050 (the oldest
 	// surviving entry once the oldest 50 are dropped).
-	if got.changes[0].TupleKey.User != "user:249" {
-		t.Fatalf("changes[0].User = %q, want %q (newest first)", got.changes[0].TupleKey.User, "user:249")
+	if got.feed.changes[0].TupleKey.User != "user:249" {
+		t.Fatalf("changes[0].User = %q, want %q (newest first)", got.feed.changes[0].TupleKey.User, "user:249")
 	}
-	if got.changes[199].TupleKey.User != "user:050" {
-		t.Fatalf("changes[199].User = %q, want %q (oldest of the retained window)", got.changes[199].TupleKey.User, "user:050")
+	if got.feed.changes[199].TupleKey.User != "user:050" {
+		t.Fatalf("changes[199].User = %q, want %q (oldest of the retained window)", got.feed.changes[199].TupleKey.User, "user:050")
 	}
 	// None of the dropped oldest 50 changes (user:000..user:049) should survive.
-	for _, ch := range got.changes {
+	for _, ch := range got.feed.changes {
 		if ch.TupleKey.User < "user:050" {
 			t.Fatalf("found dropped-oldest entry %q still present in the retained window", ch.TupleKey.User)
 		}
@@ -98,33 +94,29 @@ func TestLoadChangesCmdUnderCapKeepsAllNewestFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	msg := loadChangesCmd(context.Background(), cl, "store-1", 1)()
+	msg := loadChangesCmd(context.Background(), cl, "store-1", 1, time.Now())()
 	got, ok := msg.(changesLoadedMsg)
 	if !ok {
 		t.Fatalf("loadChangesCmd result = %#v, want changesLoadedMsg", msg)
 	}
-	if got.capped {
-		t.Fatal("50 changes under a 200 cap should not be capped")
+	if got.feed.kind != feedExact {
+		t.Fatalf("kind = %d, want exact for 50 changes under a 200 cap", got.feed.kind)
 	}
-	if got.total != 50 {
-		t.Fatalf("total = %d, want 50", got.total)
+	if len(got.feed.changes) != 50 {
+		t.Fatalf("len(changes) = %d, want all 50", len(got.feed.changes))
 	}
-	if len(got.changes) != 50 {
-		t.Fatalf("len(changes) = %d, want all 50", len(got.changes))
-	}
-	if got.changes[0].TupleKey.User != "user:049" || got.changes[49].TupleKey.User != "user:000" {
-		t.Fatalf("changes not newest-first: first=%q last=%q", got.changes[0].TupleKey.User, got.changes[49].TupleKey.User)
+	if got.feed.changes[0].TupleKey.User != "user:049" || got.feed.changes[49].TupleKey.User != "user:000" {
+		t.Fatalf("changes not newest-first: first=%q last=%q", got.feed.changes[0].TupleKey.User, got.feed.changes[49].TupleKey.User)
 	}
 }
 
 // --- (b) the status text must be honest: no "first", and it should say
-// "latest" alongside the true total once the feed exceeds the display cap.
+// "latest" and that there are more once the feed exceeds the display cap.
 
 func TestChangesSectionStatusHonestWhenCapped(t *testing.T) {
 	m := Model{section: secChanges}
 	m.changes = changesFeed(changesDisplayCap) // 200 retained
-	m.changesCapped = true
-	m.changesTotal = 250
+	m.changesKind = feedLatest
 
 	got := m.sectionStatus()
 	if strings.Contains(got, "first") {
@@ -133,15 +125,15 @@ func TestChangesSectionStatusHonestWhenCapped(t *testing.T) {
 	if !strings.Contains(got, "latest") {
 		t.Fatalf("status %q should say 'latest' when the pane is capped", got)
 	}
-	if !strings.Contains(got, "250") {
-		t.Fatalf("status %q should mention the true total (250)", got)
+	if !strings.Contains(got, "200+") {
+		t.Fatalf("status %q should say there are more than 200", got)
 	}
 }
 
 func TestChangesSectionStatusUncappedStaysPlain(t *testing.T) {
 	m := Model{section: secChanges}
 	m.changes = changesFeed(5)
-	m.changesCapped = false
+	m.changesKind = feedExact
 
 	got := m.sectionStatus()
 	if got != "5 changes" {
@@ -150,10 +142,8 @@ func TestChangesSectionStatusUncappedStaysPlain(t *testing.T) {
 }
 
 // --- (c) a successful tuple write/delete must not leave the Changes pane
-// showing stale data — but since ChangesAll has no reverse/tail fetch (it
-// always drains the store's ENTIRE lifetime change feed), an eager reload on
-// every mutation would turn every tuple write into a potentially expensive
-// full-history scan, even when the user never looks at Changes. So the fix is
+// showing stale data — but an eager reload on every mutation would cost
+// requests even when the user never looks at Changes. So the fix is
 // lazy invalidation, not an eager reload: clear the stale data and mark it
 // stale so onEnterSection's existing lazy load re-fires next time the tab is
 // actually opened, going through the same begin/end load + gen accounting as
@@ -175,11 +165,10 @@ func TestTupleWrittenInvalidatesChangesWithoutEagerReload(t *testing.T) {
 
 	m := newTestModel().(Model)
 	m.client = cl
-	// Seed stale changes data (list + counters) distinct from an invalidated
+	// Seed stale changes data (list + kind) distinct from an invalidated
 	// state, so invalidation is observable.
 	m.changes = []openfga.TupleChange{{TupleKey: openfga.TupleKey{User: "user:stale", Relation: "viewer", Object: "doc:1"}}}
-	m.changesCapped = true
-	m.changesTotal = 250
+	m.changesKind = feedLatest
 	staleGenBefore := m.changesGen
 	pendingBefore := m.pendingLoads
 
@@ -191,8 +180,8 @@ func TestTupleWrittenInvalidatesChangesWithoutEagerReload(t *testing.T) {
 	if got.changes != nil {
 		t.Fatalf("changes = %+v, want cleared (invalidated) immediately, not left stale", got.changes)
 	}
-	if got.changesCapped || got.changesTotal != 0 {
-		t.Fatalf("stale capped/total counters must be reset alongside the invalidation: capped=%v total=%d", got.changesCapped, got.changesTotal)
+	if got.changesKind != feedExact {
+		t.Fatalf("the stale feed kind must be reset alongside the invalidation: kind=%d", got.changesKind)
 	}
 	if !got.changesStale {
 		t.Fatal("a successful tuple write should mark changes stale so onEnterSection's lazy load re-fires")

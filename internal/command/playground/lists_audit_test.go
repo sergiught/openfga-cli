@@ -327,8 +327,8 @@ func TestCappedHeadersFollowTheFilter(t *testing.T) {
 			func(m *Model) { m.tuplesCapped = true },
 			func(m *Model) { m.tuplesList.Model.SetFilterText("qqq") },
 			func(m *Model) { m.tuplesList.Model.SetFilterText("") }},
-		{secChanges, "latest 7 of 250 changes", "1 of latest 7 changes",
-			func(m *Model) { m.changesCapped, m.changesTotal = true, 250 },
+		{secChanges, "latest 7 of 200+ changes", "1 of latest 7 changes",
+			func(m *Model) { m.changesKind = feedLatest },
 			func(m *Model) { m.changesList.Model.SetFilterText("qqq") },
 			func(m *Model) { m.changesList.Model.SetFilterText("") }},
 	}

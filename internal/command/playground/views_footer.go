@@ -299,11 +299,24 @@ func (m Model) sectionStatus() string {
 		}
 		return countRows(m.tuplesList, len(m.tuples), noun)
 	case secChanges:
-		if m.changesCapped {
-			if shown, ok := filteredRows(m.changesList); ok {
-				return fmt.Sprintf("%d of latest %d changes", shown, len(m.changes))
+		n := len(m.changes)
+		shown, filtered := filteredRows(m.changesList)
+		switch m.changesKind {
+		case feedLatest:
+			if filtered {
+				return fmt.Sprintf("%d of latest %s", shown, plural(n, "change"))
 			}
-			return fmt.Sprintf("latest %d of %d changes", len(m.changes), m.changesTotal)
+			return fmt.Sprintf("latest %d of %d+ changes", n, changesDisplayCap)
+		case feedRecent:
+			if filtered {
+				return fmt.Sprintf("%d of %s", shown, plural(n, "recent change"))
+			}
+			return fmt.Sprintf("%s of %d+ (newer ones may exist)", plural(n, "recent change"), changesDisplayCap)
+		case feedOldest:
+			if filtered {
+				return fmt.Sprintf("%d of first %s", shown, plural(n, "change"))
+			}
+			return fmt.Sprintf("first %s (more exist)", plural(n, "change"))
 		}
 		return countRows(m.changesList, len(m.changes), "change")
 	case secAssertions:
