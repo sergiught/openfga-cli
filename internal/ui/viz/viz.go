@@ -49,14 +49,21 @@ func cellsFor(frac float64, w int) int {
 	return max(min(n, w), 0)
 }
 
+// mono reports whether the theme has no colour.
+func mono() bool { return style.Active.Name == "mono" }
+
 // Meter is a w-cell line filled in c up to frac. A share short of the whole
-// never looks complete.
+// never looks complete. Without colour the rest is a thinner line.
 func Meter(frac float64, w int, c color.Color) string {
 	on := cellsFor(frac, w)
 	if frac < 1 && on == w && w > 1 {
 		on--
 	}
-	return Fg(c, strings.Repeat("━", on)) + Fg(style.Subtle, strings.Repeat("━", max(w-on, 0)))
+	rest := "━"
+	if mono() {
+		rest = "─"
+	}
+	return Fg(c, strings.Repeat("━", on)) + Fg(style.Subtle, strings.Repeat(rest, max(w-on, 0)))
 }
 
 // Bar is a bar of frac of w cells coloured along the brand gradient.

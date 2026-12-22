@@ -103,9 +103,9 @@ func TupleLine(t TupleRef, w int, tint color.Color) string {
 	return ansi.Truncate(line, max(w, 0), "…")
 }
 
-// tintAt colours a diagram along its length.
+// tintAt colours a diagram along its length. Under mono a tint is dropped.
 func tintAt(tint color.Color) func(float64) color.Color {
-	if tint == nil {
+	if tint == nil || mono() {
 		return GradAt
 	}
 	return func(float64) color.Color { return tint }
