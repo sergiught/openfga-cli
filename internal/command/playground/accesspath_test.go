@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/openfga/language/pkg/go/transformer"
 	openfga "github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/config"
@@ -33,7 +35,37 @@ type fakeGraph struct {
 	allowed map[string]bool
 	failAt  int // the call that fails, counting from 1
 	calls   []string
+	model   *fga.Graph // nil: unknown
 }
+
+// dslGraph parses a model written in the DSL.
+func dslGraph(t *testing.T, dsl string) *fga.Graph {
+	t.Helper()
+	js, err := transformer.TransformDSLToJSON("model\n  schema 1.1\ntype user\n" + dsl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var am openfga.AuthorizationModel
+	if err := json.Unmarshal([]byte(js), &am); err != nil {
+		t.Fatal(err)
+	}
+	am.ID = "m1"
+	g := fga.ParseModel(&am)
+	return &g
+}
+
+const groupModel = `type team
+  relations
+    define member: [user, user:*, team#member]
+type folder
+  relations
+    define owner: [user]
+    define viewer: owner
+type document
+  relations
+    define parent: [folder]
+    define viewer: [user, user:*, team#member] or viewer from parent
+`
 
 func (g *fakeGraph) call(s string) error {
 	g.calls = append(g.calls, s)
@@ -45,6 +77,7 @@ func (g *fakeGraph) call(s string) error {
 
 func (g *fakeGraph) client() pathClient {
 	return pathClient{
+		model: g.model,
 		direct: func(user, rel, obj string) (bool, bool, error) {
 			err := g.call("read " + user + " " + rel + " " + obj)
 			conditioned, ok := g.tuples[user+" "+rel+" "+obj]
@@ -86,7 +119,7 @@ func wantPath(t *testing.T, got, want accessPath) {
 }
 
 func TestPathForADirectTupleNeedsNoExpand(t *testing.T) {
-	g := &fakeGraph{tuples: map[string]bool{"user:anne viewer document:1": false}}
+	g := &fakeGraph{model: dslGraph(t, groupModel), tuples: map[string]bool{"user:anne viewer document:1": false}}
 	wantPath(t, find(g, "viewer", "document:1"), nodes(at("user:anne"), at("document:1", "viewer")))
 	if len(g.calls) != 1 {
 		t.Errorf("calls = %q, want the one read", g.calls)
@@ -95,16 +128,21 @@ func TestPathForADirectTupleNeedsNoExpand(t *testing.T) {
 
 func TestPathThroughAGroup(t *testing.T) {
 	g := &fakeGraph{
+		model:   dslGraph(t, groupModel),
 		tuples:  map[string]bool{"user:anne member team:eng": false},
 		trees:   map[string]*fga.ResNode{"document:1#viewer": users("team:eng#member")},
 		allowed: map[string]bool{"user:anne member team:eng": true},
 	}
 	wantPath(t, find(g, "viewer", "document:1"),
 		nodes(at("user:anne"), at("team:eng", "member"), at("document:1", "viewer")))
+	if len(g.calls) != 4 {
+		t.Errorf("calls = %q, want read, expand, check, read", g.calls)
+	}
 }
 
 func TestPathThroughAParentFolder(t *testing.T) {
 	g := &fakeGraph{
+		model:  dslGraph(t, groupModel),
 		tuples: map[string]bool{"user:anne owner folder:a": false},
 		trees: map[string]*fga.ResNode{
 			"document:1#viewer": node(fga.ResUnion, users(), &fga.ResNode{TTUFrom: "document:1#parent", TTUTo: []string{"folder:a#viewer"}}),
@@ -118,6 +156,7 @@ func TestPathThroughAParentFolder(t *testing.T) {
 
 func TestPathThroughNestedGroupsWithACycleEnds(t *testing.T) {
 	g := &fakeGraph{
+		model: dslGraph(t, groupModel),
 		trees: map[string]*fga.ResNode{
 			"team:a#member": users("team:b#member"),
 			"team:b#member": users("team:a#member"),
@@ -149,12 +188,15 @@ func TestPathWithHundredsOfGroupsStopsAtTheCap(t *testing.T) {
 func TestPathPrefersAnUnconditionedRoute(t *testing.T) {
 	g := &fakeGraph{
 		tuples: map[string]bool{
-			"user:anne member team:a": true,
-			"user:anne member team:b": false,
+			"user:anne member team:a":         true,
+			"user:anne member team:b":         false,
+			"team:a#member viewer document:1": true,
+			"team:b#member viewer document:1": false,
 		},
 		trees: map[string]*fga.ResNode{
 			"document:1#viewer": users("team:a#member", "team:b#member"),
 			"team:a#member":     users("user:anne"),
+			"team:b#member":     users("user:anne"),
 		},
 		allowed: map[string]bool{"user:anne member team:a": true, "user:anne member team:b": true},
 	}
@@ -202,6 +244,167 @@ func TestPathStopsAtTheFirstFailure(t *testing.T) {
 		wantPath(t, find(g, "viewer", "document:1"), accessPath{failed: true})
 		if len(g.calls) != failAt {
 			t.Errorf("fail at %d: %q, asked again after a refusal", failAt, g.calls)
+		}
+	}
+}
+
+func computed(rel string) *fga.ResNode { return &fga.ResNode{Computed: "document:1#" + rel} }
+
+func fromParent(rel string, folders ...string) *fga.ResNode {
+	n := &fga.ResNode{TTUFrom: "document:1#parent"}
+	for _, f := range folders {
+		n.TTUTo = append(n.TTUTo, f+"#"+rel)
+	}
+	return n
+}
+
+func union(kids ...*fga.ResNode) *fga.ResNode { return node(fga.ResUnion, kids...) }
+func both(kids ...*fga.ResNode) *fga.ResNode  { return node(fga.ResIntersection, kids...) }
+func butNot(a, b *fga.ResNode) *fga.ResNode   { return node(fga.ResExclusion, a, b) }
+
+// Expand judges neither conditions nor operators, so only a route that must
+// grant is drawn. Keys in links are "user rel object", true when conditioned.
+func TestPathDrawsOnlyWhatGrants(t *testing.T) {
+	const eng, ops = "team:eng#member", "team:ops#member"
+	inEng := "member team:eng"
+	inOps := "member team:ops"
+	abc := []string{"a document:1", "b document:1", "c document:1"}
+	a, b, c := abc[0], abc[1], abc[2]
+	viaA := nodes(at("user:anne"), at("document:1", "a", "viewer"))
+	viaC := nodes(at("user:anne"), at("document:1", "c", "viewer"))
+	viewer := nodes(at("user:anne"), at("document:1", "viewer"))
+	viaEng := nodes(at("user:anne"), at("team:eng", "member"), at("document:1", "viewer"))
+	viaOps := nodes(at("user:anne"), at("team:ops", "member"), at("document:1", "viewer"))
+	viaFolder := func(f string) accessPath {
+		return nodes(at("user:anne"), at(f, "viewer"), at("document:1", "viewer"))
+	}
+	eng2 := map[string]bool{eng + " viewer document:1": true, ops + " viewer document:1": false}
+	for name, tc := range map[string]struct {
+		tree  *fga.ResNode
+		links map[string]bool
+		holds []string // "rel object" the check allows
+		want  accessPath
+	}{
+		"nested intersection":             {union(both(computed("a"), computed("b")), computed("c")), nil, []string{a, c}, viaC},
+		"nested intersection that grants": {union(both(computed("a"), computed("b")), computed("c")), nil, []string{a, b}, viaA},
+		"nested exclusion":                {union(butNot(computed("a"), computed("b")), computed("c")), nil, abc, viaC},
+		"nested exclusion that grants":    {union(butNot(computed("a"), computed("b")), computed("c")), nil, []string{a}, viaA},
+		"direct tuple under an intersection": {
+			union(both(users("user:anne"), computed("b")), computed("c")),
+			map[string]bool{"user:anne viewer document:1": false}, []string{c}, viaC,
+		},
+		"direct tuple under an intersection that grants": {
+			union(both(users("user:anne"), computed("b")), computed("c")),
+			map[string]bool{"user:anne viewer document:1": false}, []string{b}, viewer,
+		},
+		"conditioned userset link":             {users(eng, ops), eng2, []string{inEng, inOps}, viaOps},
+		"conditioned userset link that grants": {users(eng, ops), eng2, []string{inEng}, viaEng},
+		"conditioned parent link": {
+			fromParent("viewer", "folder:a", "folder:b"),
+			map[string]bool{"folder:a parent document:1": true, "folder:b parent document:1": false},
+			[]string{"viewer folder:a", "viewer folder:b"}, viaFolder("folder:b"),
+		},
+		"conditioned parent link that grants": {
+			fromParent("viewer", "folder:a", "folder:b"),
+			map[string]bool{"folder:a parent document:1": true, "folder:b parent document:1": false},
+			[]string{"viewer folder:a"}, viaFolder("folder:a"),
+		},
+		"conditioned wildcard": {
+			users("user:*", eng),
+			map[string]bool{"user:* viewer document:1": true, eng + " viewer document:1": false},
+			[]string{inEng}, viaEng,
+		},
+		"conditioned wildcard that grants": {
+			users("user:*", eng),
+			map[string]bool{"user:* viewer document:1": true, eng + " viewer document:1": false},
+			nil, viewer,
+		},
+		"two conditioned candidates": {
+			users(eng, ops),
+			map[string]bool{eng + " viewer document:1": true, ops + " viewer document:1": true},
+			[]string{inEng, inOps}, accessPath{},
+		},
+		"the one conditioned candidate left": {
+			users(eng, ops),
+			map[string]bool{eng + " viewer document:1": true, ops + " viewer document:1": true},
+			[]string{inOps}, viaOps,
+		},
+		"a link no longer there does not win": {
+			users(eng, ops), map[string]bool{ops + " viewer document:1": false},
+			[]string{inEng, inOps}, viaOps,
+		},
+		"a link no longer there, alone": {users(eng), nil, []string{inEng}, viaEng},
+		"exclusion hanging on a condition": {
+			union(butNot(computed("a"), fromParent("banned", "folder:a")), users(eng)),
+			map[string]bool{"folder:a parent document:1": true, eng + " viewer document:1": true},
+			[]string{a, "banned folder:a", inEng}, accessPath{},
+		},
+		"exclusion hanging on a condition, alone": {
+			union(butNot(computed("a"), fromParent("banned", "folder:a")), users(eng)),
+			map[string]bool{"folder:a parent document:1": true, eng + " viewer document:1": true},
+			[]string{a, "banned folder:a"}, viaA,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := &fakeGraph{
+				tuples:  map[string]bool{},
+				allowed: map[string]bool{},
+				trees:   map[string]*fga.ResNode{"document:1#viewer": tc.tree},
+			}
+			for k, v := range tc.links {
+				g.tuples[k] = v
+			}
+			// Whatever is asked about further down, anne is directly in it.
+			for _, on := range []string{a, b, c, inEng, inOps, "viewer folder:a", "viewer folder:b", "banned folder:a"} {
+				rel, obj, _ := strings.Cut(on, " ")
+				g.trees[obj+"#"+rel] = users("user:anne")
+				g.tuples["user:anne "+rel+" "+obj] = false
+			}
+			for _, on := range tc.holds {
+				g.allowed["user:anne "+on] = true
+			}
+			wantPath(t, find(g, "viewer", "document:1"), tc.want)
+		})
+	}
+}
+
+// A userset met over a conditioned link and then over a plain one is drawn over
+// the plain one, and asked about once.
+func TestPathAsksAboutAUsersetOnce(t *testing.T) {
+	g := &fakeGraph{
+		tuples: map[string]bool{
+			"team:eng#member viewer document:1": true,
+			"team:eng#member editor document:1": false,
+			"user:anne member team:eng":         false,
+		},
+		trees: map[string]*fga.ResNode{
+			"document:1#viewer": union(users("team:eng#member"), computed("editor")),
+			"document:1#editor": users("team:eng#member"),
+			"team:eng#member":   users("user:anne"),
+		},
+		allowed: map[string]bool{"user:anne member team:eng": true, "user:anne editor document:1": true},
+	}
+	wantPath(t, find(g, "viewer", "document:1"),
+		nodes(at("user:anne"), at("team:eng", "member"), at("document:1", "editor", "viewer")))
+	for _, once := range []string{"check user:anne member team:eng", "expand team:eng#member"} {
+		if n := len(slices.DeleteFunc(slices.Clone(g.calls), func(s string) bool { return s != once })); n != 1 {
+			t.Errorf("%q asked %d times: %q", once, n, g.calls)
+		}
+	}
+}
+
+// Only the model the check ran with says whether a direct tuple is enough.
+func TestPathTrustsOnlyTheModelOfItsCheck(t *testing.T) {
+	for id, wantRequests := range map[string]bool{"m1": false, "older": true} {
+		s := &pathStub{}
+		m := pathModel(t, s, 150, 45)
+		m.graph = *dslGraph(t, groupModel)
+		m.modelID = id
+		msg := checkResult(m, true)
+		msg.qctx.contextual = []openfga.TupleKey{{User: msg.vals[0], Relation: msg.vals[1], Object: msg.vals[2]}}
+		m.startPath(&msg)()
+		if got := len(s.bodies) > 0; got != wantRequests {
+			t.Errorf("model %s: requests %q", id, s.bodies)
 		}
 	}
 }
@@ -258,14 +461,15 @@ func TestPathUsesAContextualTuple(t *testing.T) {
 		context:    map[string]any{"ip": "10.0.0.1"},
 		contextual: []openfga.TupleKey{{User: "user:anne", Relation: "viewer", Object: "document:1"}},
 	}
-	msg := findPathCmd(t.Context(), cl, "s", "m", q, qc, 7)().(pathFoundMsg)
+	model := dslGraph(t, groupModel)
+	msg := findPathCmd(t.Context(), cl, "s", "m", model, q, qc, 7)().(pathFoundMsg)
 	wantPath(t, msg.path, nodes(at("user:anne"), at("document:1", "viewer")))
 	if len(s.bodies) != 0 || msg.gen != 7 || msg.storeID != "s" || msg.modelID != "m" {
 		t.Errorf("requests %q, msg %+v", s.bodies, msg)
 	}
 
 	qc.contextual = []openfga.TupleKey{{User: "user:anne", Relation: "member", Object: "team:eng"}}
-	msg = findPathCmd(t.Context(), cl, "s", "m", q, qc, 8)().(pathFoundMsg)
+	msg = findPathCmd(t.Context(), cl, "s", "m", model, q, qc, 8)().(pathFoundMsg)
 	wantPath(t, msg.path, nodes(at("user:anne"), at("team:eng", "member"), at("document:1", "viewer")))
 	for _, b := range s.bodies {
 		if !strings.Contains(b, "/read ") && !strings.Contains(b, "contextual_tuples") {

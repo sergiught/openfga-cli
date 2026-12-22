@@ -43,6 +43,7 @@ type pathClient struct {
 	direct func(user, rel, obj string) (found, conditioned bool, err error)
 	expand func(rel, obj string) (*fga.ResNode, error)
 	check  func(user, rel, obj string) (bool, error)
+	model  *fga.Graph // the model the check ran with, nil when unknown
 }
 
 type pathFoundMsg struct {
@@ -53,37 +54,62 @@ type pathFoundMsg struct {
 
 type pathHop struct{ obj, rel string }
 
-// pathRoute is the way down to the user, the queried end first.
-type pathRoute struct {
-	hops        []pathHop
-	conditioned bool // it ends on a tuple with a condition
+// pathTruth is what is known of one part of an answer. The order matters.
+type pathTruth int
+
+const (
+	pathNo    pathTruth = iota
+	pathMaybe           // it hangs on a condition
+	pathYes
+)
+
+// pathVerdict judges one part, with the way down to the user when drawn, the
+// queried end first.
+type pathVerdict struct {
+	truth pathTruth
+	drawn bool
+	hops  []pathHop
 }
+
+type pathTuple struct{ found, conditioned bool }
 
 type pathSearch struct {
 	pathClient
 	user, wildcard string
 	left           int
-	seen           map[string]bool
+	conditions     bool // links may have one, so they are read
 	tooBig, failed bool
+
+	// What was asked once already, by userset or by tuple.
+	visited map[string]pathVerdict
+	checked map[string]bool
+	tuples  map[[3]string]pathTuple
 }
 
-// findPath looks for one chain that grants user the relation on object, asking
-// the cheapest question first at every step.
+// findPath looks for one chain that grants user the relation on object, which a
+// check has allowed. Expand judges neither conditions nor what an operator
+// needs, so a chain is returned only when it is known to grant.
 func findPath(c pathClient, user, relation, object string, budget int) accessPath {
-	s := &pathSearch{pathClient: c, user: user, left: budget, seen: map[string]bool{}}
+	s := &pathSearch{
+		pathClient: c, user: user, left: budget,
+		conditions: c.model == nil || c.model.HasConditions(),
+		visited:    map[string]pathVerdict{},
+		checked:    map[string]bool{},
+		tuples:     map[[3]string]pathTuple{},
+	}
 	// A wildcard stands for plain users only, not for usersets of the type.
 	if typ, _, ok := strings.Cut(user, ":"); ok && !strings.Contains(user, "#") {
 		s.wildcard = typ + ":*"
 	}
-	r, ok := s.visit(object, relation)
+	v := s.visit(object, relation)
 	switch {
 	case s.tooBig || s.failed:
 		return accessPath{tooBig: s.tooBig, failed: s.failed}
-	case !ok:
+	case !v.drawn:
 		return accessPath{}
 	}
 	p := accessPath{nodes: []pathNode{{ref: user}}}
-	for _, h := range slices.Backward(r.hops) {
+	for _, h := range slices.Backward(v.hops) {
 		if last := &p.nodes[len(p.nodes)-1]; last.ref == h.obj {
 			last.rels = append(last.rels, h.rel)
 			continue
@@ -107,98 +133,231 @@ func (s *pathSearch) spend() bool {
 	return true
 }
 
-// visit finds the user under object#relation. A conditioned tuple is kept
-// aside and used only when nothing else grants.
-func (s *pathSearch) visit(obj, rel string) (pathRoute, bool) {
-	if obj+"#"+rel == s.user {
-		return pathRoute{}, true
+// tuple reads one tuple, once.
+func (s *pathSearch) tuple(user, rel, obj string) pathTuple {
+	key := [3]string{user, rel, obj}
+	t, ok := s.tuples[key]
+	if ok || !s.spend() {
+		return t
 	}
-	s.seen[obj+"#"+rel] = true
-	if !s.spend() {
-		return pathRoute{}, false
-	}
-	found, conditioned, err := s.direct(s.user, rel, obj)
-	if s.failed = err != nil; s.failed {
-		return pathRoute{}, false
-	}
-	here := pathRoute{hops: []pathHop{{obj, rel}}, conditioned: conditioned}
-	if found && !conditioned {
-		return here, true
-	}
-	if !s.spend() {
-		return pathRoute{}, false
-	}
-	tree, err := s.expand(rel, obj)
-	if s.failed = err != nil; s.failed {
-		return pathRoute{}, false
-	}
-	below, ok := s.walk(tree, conditioned)
-	if ok && (!below.conditioned || !found) {
-		return pathRoute{hops: append(here.hops, below.hops...), conditioned: below.conditioned}, true
-	}
-	return here, found
+	found, conditioned, err := s.direct(user, rel, obj)
+	s.failed = err != nil
+	t = pathTuple{found, conditioned}
+	s.tuples[key] = t
+	return t
 }
 
-// walk follows one Expand node. ownConditioned says the user's own tuple here
-// has a condition, so being listed is not enough to end on.
-func (s *pathSearch) walk(n *fga.ResNode, ownConditioned bool) (best pathRoute, found bool) {
-	for _, u := range n.Users {
-		if u == s.wildcard || (u == s.user && !ownConditioned) {
-			return pathRoute{}, true
-		}
+// link judges the tuple that joins a userset, parent or wildcard to obj. One
+// that is no longer there to read may have had a condition.
+func (s *pathSearch) link(user, rel, obj string) pathTruth {
+	if !s.conditions {
+		return pathYes
 	}
-	// try keeps the first conditioned route and says when an unconditioned one
-	// ends the looking.
-	try := func(r pathRoute, ok bool) bool {
-		if ok && (!found || !r.conditioned) {
-			best, found = r, true
-		}
-		return s.stopped() || (ok && !r.conditioned)
+	if t := s.tuple(user, rel, obj); !t.found || t.conditioned {
+		return pathMaybe
 	}
-	refs := slices.Concat(n.Users, []string{n.Computed}, n.TTUTo)
-	for _, ref := range refs {
-		if try(s.follow(ref)) {
-			return best, found
-		}
-	}
-	kids := n.Children
-	if n.Op == fga.ResExclusion && len(kids) > 0 {
-		kids = kids[:1] // what is subtracted grants nothing
-	}
-	for _, k := range kids {
-		if try(s.walk(k, ownConditioned)) {
-			break
-		}
-	}
-	return best, found
+	return pathYes
 }
 
-// follow goes into a userset the user turns out to be in.
-func (s *pathSearch) follow(ref string) (pathRoute, bool) {
-	obj, rel, ok := strings.Cut(ref, "#")
-	if !ok || s.seen[ref] {
-		return pathRoute{}, false
+// holds asks whether the user is in the userset ref, once.
+func (s *pathSearch) holds(ref, obj, rel string) bool {
+	// One already visited, or being visited, is known to hold.
+	if _, ok := s.visited[ref]; ok {
+		return true
 	}
-	if ref == s.user {
-		return pathRoute{}, true
-	}
-	s.seen[ref] = true
-	if !s.spend() {
-		return pathRoute{}, false
+	allowed, ok := s.checked[ref]
+	if ok || !s.spend() {
+		return allowed
 	}
 	allowed, err := s.check(s.user, rel, obj)
-	if s.failed = err != nil; s.failed || !allowed {
-		return pathRoute{}, false
+	s.failed = err != nil
+	s.checked[ref] = allowed
+	return allowed
+}
+
+// visit finds the way to the user under object#relation, which is known to
+// hold.
+func (s *pathSearch) visit(obj, rel string) pathVerdict {
+	ref := obj + "#" + rel
+	if ref == s.user {
+		return pathVerdict{truth: pathYes, drawn: true}
 	}
-	return s.visit(obj, rel)
+	if v, ok := s.visited[ref]; ok {
+		return v
+	}
+	// While it is being searched it holds, with nothing to draw.
+	s.visited[ref] = pathVerdict{truth: pathYes}
+	v := pathVerdict{truth: pathYes}
+	own := s.tuple(s.user, rel, obj)
+	typ, _, _ := strings.Cut(obj, ":")
+	switch {
+	case s.stopped():
+		return v
+	case own.found && !own.conditioned && s.model != nil && s.model.GrantsDirectly(typ, rel):
+		v.drawn = true
+	default:
+		if !s.spend() {
+			return v
+		}
+		tree, err := s.expand(rel, obj)
+		if s.failed = err != nil; s.failed {
+			return v
+		}
+		v = s.judge(tree, obj, rel, true, true)
+	}
+	if v.drawn {
+		v.hops = append([]pathHop{{obj, rel}}, v.hops...)
+	}
+	s.visited[ref] = v
+	return v
+}
+
+// judge says what one Expand node of obj#rel is worth. known says the node is
+// known to hold; walk asks for a route and not only the yes or no.
+func (s *pathSearch) judge(n *fga.ResNode, obj, rel string, known, walk bool) pathVerdict {
+	var v pathVerdict
+	switch {
+	case n.Op == fga.ResIntersection && len(n.Children) > 0:
+		v = s.judgeAll(n.Children, obj, rel, known, walk)
+	case n.Op == fga.ResExclusion && len(n.Children) == 2:
+		v = s.judgeButNot(n.Children[0], n.Children[1], obj, rel, known, walk)
+	default:
+		v = s.judgeAny(n, obj, rel, known, walk)
+	}
+	if known {
+		v.truth = pathYes // the check said so
+	}
+	return v
+}
+
+func (s *pathSearch) judgeAll(kids []*fga.ResNode, obj, rel string, known, walk bool) pathVerdict {
+	if known {
+		// They all hold: the first with a route to draw will do.
+		for _, k := range kids {
+			if v := s.judge(k, obj, rel, true, walk); v.drawn || s.stopped() {
+				return v
+			}
+		}
+		return pathVerdict{truth: pathYes}
+	}
+	v := s.judge(kids[0], obj, rel, false, walk)
+	for _, k := range kids[1:] {
+		if v.truth == pathNo || s.stopped() {
+			break
+		}
+		v.truth = min(v.truth, s.judge(k, obj, rel, false, false).truth)
+	}
+	if v.truth == pathNo {
+		return pathVerdict{}
+	}
+	return v
+}
+
+func (s *pathSearch) judgeButNot(base, subtract *fga.ResNode, obj, rel string, known, walk bool) pathVerdict {
+	v := s.judge(base, obj, rel, known, walk)
+	if known || v.truth == pathNo || s.stopped() {
+		return v
+	}
+	switch s.judge(subtract, obj, rel, false, false).truth {
+	case pathYes:
+		return pathVerdict{}
+	case pathMaybe:
+		v.truth = pathMaybe
+	}
+	return v
+}
+
+// judgeAny takes a union, or a leaf with its entries: the first that is certain
+// and has a route, else the only one that could be it.
+func (s *pathSearch) judgeAny(n *fga.ResNode, obj, rel string, known, walk bool) pathVerdict {
+	var only pathVerdict
+	candidates := 0
+	// try says when there is no need to look further.
+	try := func(v pathVerdict) bool {
+		if v.truth == pathYes && (v.drawn || !walk) {
+			only, candidates = v, 1
+			return true
+		}
+		if v.truth != pathNo {
+			candidates++
+			only = pathVerdict{truth: max(only.truth, v.truth), drawn: v.drawn, hops: v.hops}
+		}
+		return s.stopped()
+	}
+	leaf := func() bool {
+		// The tuples naming the user come first: they ask the least.
+		for _, u := range n.Users {
+			switch u {
+			case s.user:
+				truth := pathYes
+				if s.tuple(u, rel, obj).conditioned {
+					truth = pathMaybe
+				}
+				if try(pathVerdict{truth: truth, drawn: walk}) {
+					return true
+				}
+			case s.wildcard:
+				if try(pathVerdict{truth: s.link(u, rel, obj), drawn: walk}) {
+					return true
+				}
+			}
+		}
+		for _, u := range n.Users {
+			if u != s.user && try(s.follow(u, u, rel, obj, walk)) {
+				return true
+			}
+		}
+		if try(s.follow(n.Computed, "", "", "", walk)) {
+			return true
+		}
+		_, tupleset, _ := strings.Cut(n.TTUFrom, "#")
+		for _, to := range n.TTUTo {
+			parent, _, _ := strings.Cut(to, "#")
+			if try(s.follow(to, parent, tupleset, obj, walk)) {
+				return true
+			}
+		}
+		return false
+	}
+	if !leaf() {
+		for _, k := range n.Children {
+			if try(s.judge(k, obj, rel, false, walk)) {
+				break
+			}
+		}
+	}
+	if candidates > 1 {
+		only.drawn, only.hops = false, nil
+	}
+	return only
+}
+
+// follow goes into a userset the user may be in. link and the two after it name
+// the tuple that joins it to the object; a computed relation has none.
+func (s *pathSearch) follow(ref, link, linkRel, linkObj string, walk bool) pathVerdict {
+	obj, rel, ok := strings.Cut(ref, "#")
+	if !ok || s.stopped() || (ref != s.user && !s.holds(ref, obj, rel)) {
+		return pathVerdict{}
+	}
+	truth := pathYes
+	if link != "" {
+		truth = s.link(link, linkRel, linkObj)
+	}
+	v := pathVerdict{}
+	if walk {
+		v = s.visit(obj, rel)
+	}
+	v.truth = truth
+	return v
 }
 
 // findPathCmd searches for what grants q (user, relation, object), against the
 // store and model the check was made with.
-func findPathCmd(ctx context.Context, cl *openfga.Client, storeID, modelID string, q [3]string, qc queryCtx, gen int) tea.Cmd {
+func findPathCmd(ctx context.Context, cl *openfga.Client, storeID, modelID string, model *fga.Graph, q [3]string, qc queryCtx, gen int) tea.Cmd {
 	return func() tea.Msg {
 		opts := []openfga.RequestOption{openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID)}
 		c := pathClient{
+			model: model,
 			direct: func(user, rel, obj string) (bool, bool, error) {
 				for _, t := range qc.contextual {
 					if t.User == user && t.Relation == rel && t.Object == obj {
@@ -255,7 +414,12 @@ func (m *Model) startPath(msg *queryResultMsg) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.reqCtx)
 	m.pathCancel = cancel
 	msg.finding = true
-	return findPathCmd(ctx, m.client, msg.storeID, msg.modelID, msg.vals, msg.qctx, m.pathGen)
+	// Only the model the check ran with says anything about its tuples.
+	var model *fga.Graph
+	if g := m.graph; g.ModelID() != "" && g.ModelID() == msg.modelID {
+		model = &g
+	}
+	return findPathCmd(ctx, m.client, msg.storeID, msg.modelID, model, msg.vals, msg.qctx, m.pathGen)
 }
 
 // cancelPath stops the running search and disowns its answer. A path already

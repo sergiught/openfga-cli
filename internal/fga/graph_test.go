@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"encoding/json"
+	"github.com/openfga/language/pkg/go/transformer"
 	"github.com/sergiught/go-openfga/openfga"
 )
 
@@ -134,5 +136,47 @@ func TestParseModelKeepsTTUEdgesPerVia(t *testing.T) {
 	}
 	if direct != 1 {
 		t.Errorf("want exactly one direct doc->folder edge, got %d", direct)
+	}
+}
+
+func TestGrantsDirectly(t *testing.T) {
+	js, err := transformer.TransformDSLToJSON(`model
+  schema 1.1
+type user
+type document
+  relations
+    define a: [user]
+    define b: [user]
+    define plain: [user]
+    define union: [user] or a
+    define both: [user] and b
+    define both_in_union: ([user] and b) or a
+    define union_in_both: ([user] or a) and b
+    define except: [user] but not b
+    define except_in_union: ([user] but not b) or a
+    define computed: a
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var am openfga.AuthorizationModel
+	if err := json.Unmarshal([]byte(js), &am); err != nil {
+		t.Fatal(err)
+	}
+	am.ID = "m1"
+	g := ParseModel(&am)
+	for rel, want := range map[string]bool{
+		"plain": true, "union": true, "both": true, "union_in_both": true, "except": true,
+		"both_in_union": false, "except_in_union": false, "computed": false, "missing": false,
+	} {
+		if got := g.GrantsDirectly("document", rel); got != want {
+			t.Errorf("GrantsDirectly(document, %s) = %v, want %v", rel, got, want)
+		}
+	}
+	if g.GrantsDirectly("folder", "plain") || (Graph{}).GrantsDirectly("document", "plain") {
+		t.Error("an unknown type or model grants nothing directly")
+	}
+	if g.ModelID() != "m1" || (Graph{}).ModelID() != "" {
+		t.Errorf("ModelID = %q", g.ModelID())
 	}
 }

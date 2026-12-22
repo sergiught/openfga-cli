@@ -2,6 +2,7 @@ package fga
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -62,6 +63,49 @@ type Graph struct {
 // HasConditions reports whether the model defines any ABAC conditions.
 func (g Graph) HasConditions() bool {
 	return g.src != nil && len(g.src.Conditions) > 0
+}
+
+// ModelID is the id of the model the graph was parsed from, "" when unknown.
+func (g Graph) ModelID() string {
+	if g.src == nil {
+		return ""
+	}
+	return g.src.ID
+}
+
+// GrantsDirectly reports whether a tuple naming the user on typ#relation grants
+// the relation by itself, given that the relation is known to hold.
+func (g Graph) GrantsDirectly(typ, relation string) bool {
+	if g.src == nil {
+		return false
+	}
+	for _, td := range g.src.TypeDefinitions {
+		if td.Type == typ {
+			rule, ok := td.Relations[relation]
+			return ok && directAlone(rule, true)
+		}
+	}
+	return false
+}
+
+// directAlone looks for a this that is enough on its own. known says the rule
+// itself is known to hold, which carries to the children of an intersection
+// and the base of an exclusion, not to the children of a union.
+func directAlone(rule openfga.Userset, known bool) bool {
+	alone := func(known bool) func(openfga.Userset) bool {
+		return func(u openfga.Userset) bool { return directAlone(u, known) }
+	}
+	switch {
+	case rule.This != nil:
+		return true
+	case rule.Union != nil:
+		return slices.ContainsFunc(rule.Union.Child, alone(false))
+	case rule.Intersection != nil:
+		return known && slices.ContainsFunc(rule.Intersection.Child, alone(true))
+	case rule.Difference != nil:
+		return known && directAlone(rule.Difference.Base, true)
+	}
+	return false
 }
 
 // RelationsForObject returns every relation defined on the type of object (the
