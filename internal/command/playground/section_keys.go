@@ -422,7 +422,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.beginLoad()
 				m.resGen++
 				m.resFromAssert = false
-				return m, expandCmd(m.reqCtx, m.client, m.storeID, m.modelID,
+				return m, expandCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.graphFor(m.modelID),
 					m.result.vals[0], m.result.vals[1], m.result.vals[2], m.result.qctx, m.resGen)
 			}
 			m.status = "run a check first (w shows why)"
@@ -546,7 +546,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.status = "resolving assertion…"
 				return m, tea.Batch(
 					runOneAssertionCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, it.Index, a, m.assertGen),
-					expandCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, u, rel, obj, qc, m.resGen),
+					expandCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, m.graphFor(m.assertModelID), u, rel, obj, qc, m.resGen),
 				)
 			}
 			return m, nil

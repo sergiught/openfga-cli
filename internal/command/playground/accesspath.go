@@ -414,12 +414,7 @@ func (m *Model) startPath(msg *queryResultMsg) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.reqCtx)
 	m.pathCancel = cancel
 	msg.finding = true
-	// Only the model the check ran with says anything about its tuples.
-	var model *fga.Graph
-	if g := m.graph; g.ModelID() != "" && g.ModelID() == msg.modelID {
-		model = &g
-	}
-	return findPathCmd(ctx, m.client, msg.storeID, msg.modelID, model, msg.vals, msg.qctx, m.pathGen)
+	return findPathCmd(ctx, m.client, msg.storeID, msg.modelID, m.graphFor(msg.modelID), msg.vals, msg.qctx, m.pathGen)
 }
 
 // cancelPath stops the running search and disowns its answer. A path already

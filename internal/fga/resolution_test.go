@@ -1,6 +1,7 @@
 package fga
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -474,5 +475,78 @@ func TestRenderResolutionSanitizesTerminalControls(t *testing.T) {
 	plain := ansi.Strip(got)
 	if strings.Contains(got, attack) || strings.ContainsAny(plain, "\x1b\x07") {
 		t.Fatalf("resolution retained terminal controls: %q", got)
+	}
+}
+
+func TestEachParentExpandsOnce(t *testing.T) {
+	// Expand names both parents, and the tupleset read lists them again.
+	for name, tupleset := range map[string]func(string, string) []string{
+		"with a read": func(string, string) []string { return []string{"folder:x", "folder:y"} },
+		"without one": nil,
+	} {
+		root, _ := ParseResolution(map[string]any{"root": leafTTU("document:1#viewer", "document:1#parent", "folder:x#viewer", "folder:y#viewer")})
+		var expanded []string
+		expand := func(obj, rel string) *ResNode {
+			expanded = append(expanded, obj+"#"+rel)
+			return &ResNode{Name: obj + "#" + rel, Users: []string{"user:anne"}}
+		}
+		ExpandTree(root, "document:1#viewer", expand, tupleset, 8, 64)
+		if want := []string{"folder:x#viewer", "folder:y#viewer"}; !slices.Equal(expanded, want) || len(root.Children) != 2 {
+			t.Errorf("%s: expanded %v into %d branches, want %v", name, expanded, len(root.Children), want)
+		}
+	}
+}
+
+func TestLinksAreTrustedByDefault(t *testing.T) {
+	root, _ := ParseResolution(map[string]any{"root": map[string]any{
+		"name": "document:1#viewer",
+		"intersection": map[string]any{"nodes": []any{
+			leafUsers("document:1#viewer", "team:eng#member"),
+			leafTTU("document:1#viewer", "document:1#parent", "folder:x#viewer"),
+		}},
+	}})
+	var asked []string
+	granted := MarkGranted(root, "user:anne", GrantResolver{CheckDirectLeaves: true, Check: func(u, rel, obj string) bool {
+		asked = append(asked, u+" "+rel+" "+obj)
+		return u == "user:anne"
+	}})
+	if want := []string{"user:anne member team:eng", "user:anne viewer folder:x"}; !granted || !slices.Equal(asked, want) {
+		t.Fatalf("granted=%v asked %v, want %v", granted, asked, want)
+	}
+}
+
+func TestViaNamesTheGrantingEntry(t *testing.T) {
+	for name, tc := range map[string]struct {
+		users []string
+		want  string
+	}{
+		"user":     {[]string{"user:bob", "user:anne", "user:*"}, "user:anne"},
+		"wildcard": {[]string{"user:bob", "user:*"}, "user:*"},
+		"group":    {[]string{"team:a#member", "team:b#member"}, "team:b#member"},
+		"none":     {[]string{"user:bob", "team:a#member"}, ""},
+	} {
+		n := &ResNode{Name: "document:1#viewer", Users: tc.users, Via: "stale"}
+		MarkGranted(n, "user:anne", GrantResolver{CheckDirectLeaves: true, Check: func(_, rel, obj string) bool {
+			return rel == "viewer" && tc.want != "" || obj == "team:b"
+		}})
+		if n.Via != tc.want {
+			t.Errorf("%s: via = %q, want %q", name, n.Via, tc.want)
+		}
+	}
+}
+
+func TestGrantedPathKeepsTheGrantingEntry(t *testing.T) {
+	root := &ResNode{Name: "document:1#viewer", Users: []string{"team:a#member", "team:b#member", "team:c#member"}}
+	MarkGranted(root, "user:anne", GrantResolver{CheckDirectLeaves: true, Check: func(_, _, obj string) bool {
+		return obj == "team:b"
+	}})
+	path := GrantedPath(root)
+	if path == nil || !slices.Equal(path.Users, []string{"team:b#member"}) || len(root.Users) != 3 {
+		t.Fatalf("path = %+v root users = %v, want only team:b in the path", path, root.Users)
+	}
+	for _, g := range buildDisplay(root, "user:anne", "document:1", "viewer").kids[0].kids[0].kids {
+		if g.granted != (g.label == "team:b#member") {
+			t.Errorf("%s granted = %v", g.label, g.granted)
+		}
 	}
 }

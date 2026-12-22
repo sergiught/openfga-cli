@@ -24,6 +24,7 @@ const (
 	whyUser = "user:anne"
 	whyRoot = "document:roadmap#viewer"
 	whyNote = "not every branch was checked"
+	whyLink = "team:eng#member viewer document:roadmap"
 )
 
 // whyStub answers Expand from trees, keyed object#relation, and a Check as
@@ -31,7 +32,9 @@ const (
 type whyStub struct {
 	trees map[string]map[string]any
 	allow []string
-	fail  string      // a check answered with an error
+	fail  string // a check answered with an error
+	lost  string // an object#relation whose Expand fails
+	reads int
 	need  string      // when set, a check is allowed only if its body has it
 	on    func(n int) // called with each check's number
 	mu    sync.Mutex
@@ -54,6 +57,10 @@ func (s *whyStub) client(t *testing.T) *openfga.Client {
 			s.mu.Lock()
 			s.sent = append(s.sent, string(body))
 			s.mu.Unlock()
+			if k.Object+"#"+k.Relation == s.lost {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
 			out = map[string]any{"tree": map[string]any{"root": s.trees[k.Object+"#"+k.Relation]}}
 		case strings.HasSuffix(r.URL.Path, "/check"):
 			q := k.User + " " + k.Relation + " " + k.Object
@@ -71,6 +78,11 @@ func (s *whyStub) client(t *testing.T) *openfga.Client {
 			}
 			out = map[string]any{"allowed": slices.Contains(s.allow, q) && strings.Contains(string(body), s.need)}
 		}
+		if strings.HasSuffix(r.URL.Path, "/read") {
+			s.mu.Lock()
+			s.reads++
+			s.mu.Unlock()
+		}
 		_ = json.NewEncoder(w).Encode(out)
 	}))
 	t.Cleanup(srv.Close)
@@ -83,7 +95,7 @@ func (s *whyStub) client(t *testing.T) *openfga.Client {
 
 func (s *whyStub) why(t *testing.T, qc queryCtx) resolutionMsg {
 	t.Helper()
-	msg := expandCmd(t.Context(), s.client(t), "s", "m", whyUser, "viewer", "document:roadmap", qc, 1)().(resolutionMsg)
+	msg := expandCmd(t.Context(), s.client(t), "s", "m", nil, whyUser, "viewer", "document:roadmap", qc, 1)().(resolutionMsg)
 	if msg.err != nil {
 		t.Fatal(msg.err)
 	}
@@ -107,7 +119,7 @@ const whyQuestion = whyUser + " viewer document:roadmap"
 func TestWhyMarksAccessThroughAGroup(t *testing.T) {
 	s := &whyStub{
 		trees: map[string]map[string]any{whyRoot: usersNode(whyRoot, "team:eng#member")},
-		allow: []string{whyQuestion, whyUser + " member team:eng"},
+		allow: []string{whyQuestion, whyUser + " member team:eng", whyLink},
 	}
 	msg := s.why(t, queryCtx{})
 	if !msg.root.Granted || msg.cut {
@@ -248,10 +260,10 @@ func TestWhyAsksEachCheckOnce(t *testing.T) {
 		trees: map[string]map[string]any{whyRoot: {"name": whyRoot, "union": map[string]any{
 			"nodes": []any{leaf, leaf, usersNode(whyRoot, whyUser)},
 		}}},
-		allow: []string{whyQuestion},
+		allow: []string{whyQuestion, whyUser + " member team:eng", whyLink},
 	}
 	msg := s.why(t, queryCtx{})
-	want := []string{whyQuestion, whyUser + " member team:eng"}
+	want := []string{whyQuestion, whyUser + " member team:eng", whyLink}
 	if !slices.Equal(s.asked, want) || msg.cut || !msg.root.Granted {
 		t.Fatalf("asked %q cut=%v granted=%v, want %q", s.asked, msg.cut, msg.root.Granted, want)
 	}
@@ -261,7 +273,7 @@ func TestWhyFailedCheckIsNotAnAnswer(t *testing.T) {
 	for name, fail := range map[string]string{"a branch": whyUser + " member team:eng", "the question": whyQuestion} {
 		s := &whyStub{
 			trees: map[string]map[string]any{whyRoot: usersNode(whyRoot, "team:eng#member")},
-			allow: []string{whyQuestion, whyUser + " member team:eng"},
+			allow: []string{whyQuestion, whyUser + " member team:eng", whyLink},
 			fail:  fail,
 		}
 		if msg := s.why(t, queryCtx{}); !msg.cut || msg.root.Granted {
@@ -300,7 +312,7 @@ func TestWhyACancelledRequestStaysCancelled(t *testing.T) {
 			}
 		},
 	}
-	msg := expandCmd(ctx, s.client(t), "s", "m", whyUser, "viewer", "document:roadmap", queryCtx{}, 1)().(resolutionMsg)
+	msg := expandCmd(ctx, s.client(t), "s", "m", nil, whyUser, "viewer", "document:roadmap", queryCtx{}, 1)().(resolutionMsg)
 	if !staleCancel(msg.err) || msg.root != nil || len(s.asked) > 3 {
 		t.Fatalf("err=%v root=%v checks=%d, want a cancelled reply", msg.err, msg.root, len(s.asked))
 	}
@@ -363,6 +375,158 @@ func TestWhyHeaderZonesWithTheNote(t *testing.T) {
 	} {
 		if got := colOf(vis, label); got != zone[0] {
 			t.Errorf("%s renders at col %d, zone starts at %d", label, got, zone[0])
+		}
+	}
+}
+
+func computedNode(name, userset string) map[string]any {
+	return map[string]any{"name": name, "leaf": map[string]any{"computed": map[string]any{"userset": userset}}}
+}
+
+func ttuNode(name, tupleset string, parents ...string) map[string]any {
+	computed := make([]any, len(parents))
+	for i, p := range parents {
+		computed[i] = map[string]any{"userset": p}
+	}
+	return map[string]any{"name": name, "leaf": map[string]any{
+		"tupleToUserset": map[string]any{"tupleset": tupleset, "computed": computed},
+	}}
+}
+
+const whyParent = "document:roadmap#parent"
+
+func TestWhySkipsAGroupWhoseLinkFails(t *testing.T) {
+	s := &whyStub{
+		trees: map[string]map[string]any{whyRoot: usersNode(whyRoot, "team:a#member", "team:b#member")},
+		allow: []string{
+			whyQuestion, whyUser + " member team:a", whyUser + " member team:b",
+			"team:b#member viewer document:roadmap",
+		},
+	}
+	root := s.why(t, queryCtx{}).root
+	path := fga.GrantedPath(root)
+	if root.Via != "team:b#member" || path == nil || !slices.Equal(path.Users, []string{"team:b#member"}) {
+		t.Fatalf("via=%q path=%+v, want only the second group", root.Via, path)
+	}
+}
+
+func TestWhySkipsAParentWhoseLinkFails(t *testing.T) {
+	s := &whyStub{
+		trees: map[string]map[string]any{
+			whyRoot:           ttuNode(whyRoot, whyParent, "folder:x#viewer", "folder:y#viewer"),
+			"folder:x#viewer": usersNode("folder:x#viewer", whyUser),
+			"folder:y#viewer": usersNode("folder:y#viewer", whyUser),
+		},
+		allow: []string{
+			whyQuestion, whyUser + " viewer folder:x", whyUser + " viewer folder:y",
+			"folder:y parent document:roadmap",
+		},
+	}
+	path := fga.GrantedPath(s.why(t, queryCtx{}).root)
+	if path == nil || len(path.Children) != 1 || path.Children[0].Name != "folder:y#viewer" {
+		t.Fatalf("path = %+v, want folder:y alone", path)
+	}
+}
+
+// (a but not banned from parent) or c, where the parent link and the group
+// link on c both fail: only a grants.
+func TestWhyBannedThroughAFailedLinkIsNotBanned(t *testing.T) {
+	const a, c, banned = "document:roadmap#a", "document:roadmap#c", "folder:x#banned"
+	s := &whyStub{
+		trees: map[string]map[string]any{
+			whyRoot: {"name": whyRoot, "union": map[string]any{"nodes": []any{
+				map[string]any{"name": whyRoot, "difference": map[string]any{
+					"base":     computedNode(whyRoot, a),
+					"subtract": ttuNode(whyRoot, whyParent, banned),
+				}},
+				computedNode(whyRoot, c),
+			}}},
+			a:      usersNode(a, whyUser),
+			c:      usersNode(c, "team:eng#member"),
+			banned: usersNode(banned, whyUser),
+		},
+		allow: []string{
+			whyQuestion, whyUser + " a document:roadmap",
+			whyUser + " member team:eng", whyUser + " banned folder:x",
+		},
+	}
+	path := fga.GrantedPath(s.why(t, queryCtx{}).root)
+	if path == nil || len(path.Children) != 1 {
+		t.Fatalf("path = %+v, want the but-not branch alone", path)
+	}
+	not := path.Children[0]
+	if not.Op != fga.ResExclusion || len(not.Children) != 1 || not.Children[0].Computed != a {
+		t.Fatalf("exclusion = %+v, want its base a alone", not)
+	}
+}
+
+func TestWhyWithoutConditionsAsksNoLinks(t *testing.T) {
+	s := &whyStub{
+		trees: map[string]map[string]any{
+			whyRoot: {"name": whyRoot, "union": map[string]any{"nodes": []any{
+				usersNode(whyRoot, "team:eng#member"),
+				ttuNode(whyRoot, whyParent, "folder:x#viewer"),
+			}}},
+			"folder:x#viewer": usersNode("folder:x#viewer", whyUser),
+		},
+		allow: []string{whyQuestion, whyUser + " member team:eng", whyUser + " viewer folder:x"},
+	}
+	want := []string{whyQuestion, whyUser + " member team:eng", whyUser + " viewer folder:x"}
+	m := queryAt(t, 80, 24, false, whyUser, "viewer", "document:roadmap")
+	m.client = s.client(t)
+	m.editing = false
+	m.qform.Blur()
+	m.graph = *dslGraph(t, groupModel)
+	m.result = queryResultMsg{badge: true, ok: true, mode: "check", vals: [3]string{whyUser, "viewer", "document:roadmap"}}
+	m.hasResult = true
+	for id, links := range map[string]int{"m1": 0, "another": 2} {
+		m.modelID, s.asked = id, nil
+		_, cmd := send(t, m, key("w"))
+		if _, ok := resolutionOf(cmd); !ok {
+			t.Fatal("w sent no resolution request")
+		}
+		if len(s.asked) != len(want)+links {
+			t.Errorf("model %s asked %q, want %d link checks", id, s.asked, links)
+		}
+	}
+}
+
+// Expand is sent the contextual tuples and names their parents, so nothing is
+// read.
+func TestWhyShowsAContextualParent(t *testing.T) {
+	s := &whyStub{
+		trees: map[string]map[string]any{
+			whyRoot:           ttuNode(whyRoot, whyParent, "folder:x#viewer"),
+			"folder:x#viewer": usersNode("folder:x#viewer", whyUser),
+		},
+		allow: []string{whyQuestion, whyUser + " viewer folder:x", "folder:x parent document:roadmap"},
+	}
+	qc := queryCtx{contextual: []openfga.TupleKey{{User: "folder:x", Relation: "parent", Object: "document:roadmap"}}}
+	path := fga.GrantedPath(s.why(t, qc).root)
+	if path == nil || len(path.Children) != 1 || s.reads != 0 {
+		t.Fatalf("path = %+v reads = %d, want the contextual parent and no Read", path, s.reads)
+	}
+}
+
+func TestWhyFailedExpandSetsTheNote(t *testing.T) {
+	const editor = "document:roadmap#editor"
+	lost := &whyStub{
+		trees: map[string]map[string]any{whyRoot: computedNode(whyRoot, editor)},
+		allow: []string{whyQuestion, whyUser + " editor document:roadmap"},
+		lost:  editor,
+	}
+	// A chain of relations longer than the tree may recurse.
+	deep := &whyStub{
+		trees: map[string]map[string]any{whyRoot: computedNode(whyRoot, "document:roadmap#r0")},
+		allow: []string{whyQuestion},
+	}
+	for i := range resolveMaxDepth + 2 {
+		name := fmt.Sprintf("document:roadmap#r%d", i)
+		deep.trees[name] = computedNode(name, fmt.Sprintf("document:roadmap#r%d", i+1))
+	}
+	for name, s := range map[string]*whyStub{"a failed Expand": lost, "a truncated tree": deep} {
+		if !s.why(t, queryCtx{}).cut {
+			t.Errorf("%s did not set cut", name)
 		}
 	}
 }

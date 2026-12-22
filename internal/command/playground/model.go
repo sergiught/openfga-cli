@@ -1586,6 +1586,15 @@ func (m *Model) showParkedTree() {
 	m.openRes(tree, cut)
 }
 
+// graphFor is the loaded graph when it is modelID's, and nil otherwise: only
+// the model a check ran with says anything about its tuples.
+func (m *Model) graphFor(modelID string) *fga.Graph {
+	if g := m.graph; g.ModelID() != "" && g.ModelID() == modelID {
+		return &g
+	}
+	return nil
+}
+
 // openRes shows a resolution tree, on the granting path when there is one.
 func (m *Model) openRes(tree *fga.ResNode, cut bool) {
 	m.resTree, m.resCut = tree, cut

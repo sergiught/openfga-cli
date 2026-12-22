@@ -46,8 +46,8 @@ type dispNode struct {
 // buildDisplay wraps a resolution tree (rooted at object#relation) in the object
 // node and labels the object→relation edge with "<relation> from", matching the
 // playground layout.
-func buildDisplay(root *ResNode, user, object, relation string) *dispNode {
-	rel := asRelation(dispFromRes(root, user), object+"#"+relation, root.Granted)
+func buildDisplay(root *ResNode, _, object, relation string) *dispNode {
+	rel := asRelation(dispFromRes(root), object+"#"+relation, root.Granted)
 	rel.edge = relation + " from"
 	return &dispNode{
 		label:   object,
@@ -61,12 +61,12 @@ func buildDisplay(root *ResNode, user, object, relation string) *dispNode {
 // relation boxes over their operands; direct-user leaves become a "<rel>: direct users"
 // group over the user boxes; expanded computed / tuple-to-userset leaves become
 // the relation they point at, carrying their expansion below.
-func dispFromRes(n *ResNode, user string) *dispNode {
+func dispFromRes(n *ResNode) *dispNode {
 	switch n.Op {
 	case ResUnion, ResIntersection, ResExclusion:
 		d := &dispNode{label: n.Name, kind: dispRelation, granted: n.Granted}
 		for _, c := range n.Children {
-			d.kids = append(d.kids, dispFromRes(c, user))
+			d.kids = append(d.kids, dispFromRes(c))
 		}
 		return d
 	}
@@ -75,20 +75,20 @@ func dispFromRes(n *ResNode, user string) *dispNode {
 		if len(n.Children) > 0 {
 			// Expanded: fold into the relation it points at so the reference box
 			// and its expansion don't render as two identical stacked boxes.
-			return asRelation(dispFromRes(n.Children[0], user), n.Computed, n.Granted)
+			return asRelation(dispFromRes(n.Children[0]), n.Computed, n.Granted)
 		}
 		return &dispNode{label: n.Computed, kind: dispRelation, granted: n.Granted}
 	case n.TTUFrom != "":
 		d := &dispNode{label: ttuLabel(n), kind: dispRelation, granted: n.Granted}
 		for _, c := range n.Children {
-			d.kids = append(d.kids, asRelation(dispFromRes(c, user), c.Name, c.Granted))
+			d.kids = append(d.kids, asRelation(dispFromRes(c), c.Name, c.Granted))
 		}
 		return d
 	default:
 		// A direct-users leaf (possibly empty).
 		g := &dispNode{label: directUsersLabel(n.Name), kind: dispGroup, granted: n.Granted}
 		for _, u := range n.Users {
-			g.kids = append(g.kids, &dispNode{label: u, kind: dispUser, granted: u == user})
+			g.kids = append(g.kids, &dispNode{label: u, kind: dispUser, granted: n.Via != "" && u == n.Via})
 		}
 		return g
 	}
@@ -203,8 +203,8 @@ func dboxHeight(b *dbox) int {
 }
 
 // RenderResolution draws the resolution rooted at object#relation as the
-// playground-style node-link diagram. user is the queried user (its box is
-// highlighted); nodes and connectors on the granting branch are tinted.
+// playground-style node-link diagram. Nodes and connectors on the granting
+// branch, as MarkGranted left them, are tinted; user is the queried user.
 func RenderResolution(root *ResNode, user, object, relation string) string {
 	if root == nil {
 		return ""

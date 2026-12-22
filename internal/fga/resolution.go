@@ -35,12 +35,15 @@ type ResNode struct {
 	TTUTo    []string // the computed usersets reached through that tupleset
 
 	Granted bool // set by MarkGranted: this node reaches the queried user
+	// Via is set by MarkGranted on a granted direct-users leaf: the entry of
+	// Users that grants.
+	Via string
 }
 
 // GrantResolver supplies the live lookups MarkGranted needs. Check reports
 // whether `user` has `relation` on `object`. Tupleset returns the objects
 // related to `object` via `relation` — the "user" side of matching tuples —
-// and may be nil to skip tuple-to-userset resolution.
+// and may be nil to resolve only the parents the Expand tree names.
 type GrantResolver struct {
 	Check    func(user, relation, object string) bool
 	Tupleset func(object, relation string) []string
@@ -52,12 +55,16 @@ type GrantResolver struct {
 	// cheap, context-free behavior a caller with no context wants, avoiding a
 	// remote Check per direct leaf.
 	CheckDirectLeaves bool
+	// CheckLinks, when true, also asks Check whether the tuple that links a
+	// listed userset or a parent to the object holds, so a link with a failing
+	// condition grants nothing. Off by default, which trusts the link.
+	CheckLinks bool
 }
 
 // MarkGranted annotates each node with whether it grants `user`. Direct-user
 // leaves match the user string exactly, computed usersets resolve via a Check,
-// and tuple-to-userset leaves read the tupleset then Check the computed
-// relation on each related object. It returns the root's grant status.
+// and tuple-to-userset leaves Check the computed relation on each parent. It
+// returns the root's grant status.
 func MarkGranted(root *ResNode, user string, r GrantResolver) bool {
 	if root == nil {
 		return false
@@ -69,9 +76,14 @@ func MarkGranted(root *ResNode, user string, r GrantResolver) bool {
 			// ExpandTree): it grants when any reference it expands into grants.
 			root.Granted = false
 			for _, c := range root.Children {
-				if MarkGranted(c, user, r) {
-					root.Granted = true
+				if !MarkGranted(c, user, r) {
+					continue
 				}
+				if obj, _, ok := splitUserset(c.Name); ok && root.TTUFrom != "" && !linkHolds(r, obj, root.TTUFrom) {
+					unmark(c)
+					continue
+				}
+				root.Granted = true
 			}
 		} else {
 			root.Granted = leafGrants(root, user, r)
@@ -103,8 +115,27 @@ func MarkGranted(root *ResNode, user string, r GrantResolver) bool {
 	return root.Granted
 }
 
+// linkHolds reports whether subject is linked to target ("object#relation"),
+// asking Check only when the resolver wants links judged.
+func linkHolds(r GrantResolver, subject, target string) bool {
+	if !r.CheckLinks || r.Check == nil {
+		return true
+	}
+	obj, rel, ok := splitUserset(target)
+	return !ok || r.Check(subject, rel, obj)
+}
+
+// unmark clears a subtree that turned out to hang off a link that does not hold.
+func unmark(n *ResNode) {
+	n.Granted, n.Via = false, ""
+	for _, c := range n.Children {
+		unmark(c)
+	}
+}
+
 // GrantedPath returns a pruned copy of the tree keeping only the branch(es)
-// that reach the user — the ACL resolution path. It returns nil when nothing
+// that reach the user — the ACL resolution path — and, in a direct-users leaf,
+// only the entry that grants. It returns nil when nothing
 // grants (e.g. a denied check). Call MarkGranted first.
 func GrantedPath(n *ResNode) *ResNode {
 	if n == nil || !n.Granted {
@@ -112,6 +143,9 @@ func GrantedPath(n *ResNode) *ResNode {
 	}
 	c := *n
 	c.Children = nil
+	if c.Via != "" {
+		c.Users = []string{c.Via}
+	}
 	for _, k := range n.Children {
 		if g := GrantedPath(k); g != nil {
 			c.Children = append(c.Children, g)
@@ -164,7 +198,7 @@ func expandNode(n *ResNode, expand Expander, tupleset func(string, string) []str
 	}
 	// Only an unexpanded leaf gets expanded, and only while depth remains. If
 	// depth ran out on a leaf that COULD have expanded, the tree is truncated.
-	expandable := n.Computed != "" || (n.TTUFrom != "" && len(n.TTUTo) > 0 && tupleset != nil)
+	expandable := n.Computed != "" || (n.TTUFrom != "" && len(n.TTUTo) > 0)
 	if depth <= 0 {
 		if expandable {
 			*truncated = true
@@ -174,21 +208,40 @@ func expandNode(n *ResNode, expand Expander, tupleset func(string, string) []str
 	switch {
 	case n.Computed != "":
 		attachExpansion(n, n.Computed, expand, tupleset, depth, path, budget, truncated)
-	case n.TTUFrom != "" && len(n.TTUTo) > 0 && tupleset != nil:
-		tObj, tRel, ok := splitUserset(n.TTUFrom)
-		if !ok {
-			return
+	case n.TTUFrom != "" && len(n.TTUTo) > 0:
+		for _, ref := range parentUsersets(n, tupleset) {
+			attachExpansion(n, ref, expand, tupleset, depth, path, budget, truncated)
 		}
-		for _, x := range tupleset(tObj, tRel) {
-			for _, cu := range n.TTUTo {
-				rel := cu
-				if _, r2, ok := splitUserset(cu); ok {
-					rel = r2
-				}
-				attachExpansion(n, x+"#"+rel, expand, tupleset, depth, path, budget, truncated)
+	}
+}
+
+// parentUsersets lists the usersets a tuple-to-userset leaf points at, each
+// once: the ones Expand names in full ("folder:x#viewer"), then the same
+// relations on whatever tupleset (which may be nil) adds.
+func parentUsersets(n *ResNode, tupleset func(object, relation string) []string) []string {
+	var refs, rels []string
+	add := func(ref string) {
+		if !slices.Contains(refs, ref) {
+			refs = append(refs, ref)
+		}
+	}
+	for _, cu := range n.TTUTo {
+		obj, rel, ok := splitUserset(cu)
+		if !ok {
+			rel = cu
+		} else if strings.Contains(obj, ":") {
+			add(cu)
+		}
+		rels = append(rels, rel)
+	}
+	if obj, rel, ok := splitUserset(n.TTUFrom); ok && tupleset != nil {
+		for _, x := range tupleset(obj, rel) {
+			for _, to := range rels {
+				add(x + "#" + to)
 			}
 		}
 	}
+	return refs
 }
 
 // attachExpansion expands the object#relation `ref` and, on success, appends its
@@ -222,9 +275,14 @@ func attachExpansion(parent *ResNode, ref string, expand Expander, tupleset func
 }
 
 func leafGrants(n *ResNode, user string, r GrantResolver) bool {
+	n.Via = ""
 	switch {
 	case len(n.Users) > 0:
-		if slices.Contains(n.Users, user) || slices.Contains(n.Users, publicWildcard(user)) {
+		entry := user
+		if !slices.Contains(n.Users, entry) {
+			entry = publicWildcard(user)
+		}
+		if slices.Contains(n.Users, entry) {
 			// The user is directly assigned here — either listed literally or
 			// admitted by the typed public wildcard for its type (e.g. "user:*"
 			// admits "user:anne"), mirroring the engine's direct-membership
@@ -239,10 +297,11 @@ func leafGrants(n *ResNode, user string, r GrantResolver) bool {
 			// membership from the Expand tree and skips the extra Check, keeping
 			// the cheap, context-free behavior.
 			if r.CheckDirectLeaves && r.Check != nil {
-				if obj, rel, ok := splitUserset(n.Name); ok {
-					return r.Check(user, rel, obj)
+				if obj, rel, ok := splitUserset(n.Name); ok && !r.Check(user, rel, obj) {
+					return false
 				}
 			}
+			n.Via = entry
 			return true
 		}
 		// The user isn't listed literally, but a userset value here
@@ -259,7 +318,9 @@ func leafGrants(n *ResNode, user string, r GrantResolver) bool {
 				if !ok || rel == "" {
 					continue // a literal user or public wildcard, not a userset
 				}
-				if r.Check(user, rel, obj) {
+				// Membership first: the link is asked only for a group that holds.
+				if r.Check(user, rel, obj) && linkHolds(r, u, n.Name) {
+					n.Via = u
 					return true
 				}
 			}
@@ -274,24 +335,14 @@ func leafGrants(n *ResNode, user string, r GrantResolver) bool {
 		if obj, rel, ok := splitUserset(n.Computed); ok {
 			return r.Check(user, rel, obj)
 		}
-	case n.TTUFrom != "" && r.Tupleset != nil && r.Check != nil:
+	case n.TTUFrom != "" && r.Check != nil:
 		// The object relates to some X via the tupleset; the user is granted if
 		// they hold one of the computed relations on any such X. Needs a live
 		// Check to resolve the computed relation, so a nil Check skips it (not
 		// granted) instead of panicking.
-		tObj, tRel, ok := splitUserset(n.TTUFrom)
-		if !ok {
-			return false
-		}
-		for _, x := range r.Tupleset(tObj, tRel) {
-			for _, cu := range n.TTUTo {
-				rel := cu
-				if _, r2, ok := splitUserset(cu); ok {
-					rel = r2
-				}
-				if r.Check(user, rel, x) {
-					return true
-				}
+		for _, ref := range parentUsersets(n, r.Tupleset) {
+			if obj, rel, ok := splitUserset(ref); ok && r.Check(user, rel, obj) && linkHolds(r, obj, n.TTUFrom) {
+				return true
 			}
 		}
 	}
