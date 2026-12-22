@@ -157,6 +157,7 @@ type resolutionMsg struct {
 	gen     int    // request generation, to drop a response superseded by a
 	// newer resolution request against the same store/model
 	root *fga.ResNode
+	cut  bool // some branch was not checked
 	err  error
 }
 
@@ -576,9 +577,6 @@ func writeTupleCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigi
 	}
 }
 
-// expandCmd fetches the Expand (userset) tree for object#relation, parses it,
-// and marks the branch that grants `user` (resolving computed usersets with
-// live Checks) so the tree can highlight the resolution path.
 // Recursive resolution safety bounds: how deep ExpandTree recurses and how many
 // extra Expand calls it may make in total, so a deep or cyclic model can't fan
 // the tree (and the API traffic) out without limit.
@@ -587,7 +585,14 @@ const (
 	resolveMaxNodes = 64
 )
 
-func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, user, relation, object string, gen int) tea.Cmd {
+// whyCheckCap is how many Checks one tree may send, the question included.
+const whyCheckCap = 32
+
+// expandCmd fetches the Expand (userset) tree for object#relation, parses it,
+// and marks the branch that grants `user` (resolving each branch with a live
+// Check) so the tree can highlight the resolution path. qc is the question's
+// context and contextual tuples, so conditions are judged as the engine did.
+func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, user, relation, object string, qc queryCtx, gen int) tea.Cmd {
 	return func() tea.Msg {
 		// tupleset lists the objects related to `object` via `relation` — the
 		// "user" side of matching tuples — used both to expand tuple-to-userset
@@ -613,7 +618,9 @@ func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, user, 
 		// ExpandTree can splice nested branches in place of dead-end leaves.
 		expand := func(obj, rel string) *fga.ResNode {
 			er, eerr := cl.Relationships.Expand(ctx, &openfga.ExpandRequest{
-				TupleKey: openfga.CheckRequestTupleKey{Relation: rel, Object: obj},
+				TupleKey:         openfga.CheckRequestTupleKey{Relation: rel, Object: obj},
+				ContextualTuples: contextualTupleKeys(qc.contextual),
+				Context:          qc.context,
 			}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
 			if eerr != nil {
 				return nil
@@ -633,16 +640,38 @@ func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, user, 
 		// tree shows nested branches, not one-level dead ends.
 		fga.ExpandTree(root, object+"#"+relation, expand, tupleset, resolveMaxDepth, resolveMaxNodes)
 
-		fga.MarkGranted(root, user, fga.GrantResolver{
-			Check: func(u, rel, obj string) bool {
-				cr, cerr := cl.Relationships.Check(ctx, &openfga.CheckRequest{
-					TupleKey: openfga.CheckRequestTupleKey{User: u, Relation: rel, Object: obj},
-				}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
-				return cerr == nil && cr.Allowed
-			},
-			Tupleset: tupleset,
-		})
-		return resolutionMsg{storeID: storeID, modelID: modelID, gen: gen, root: root}
+		// A branch whose check is over the cap or fails reads as not granting,
+		// and cut says it was not checked.
+		cut := false
+		answers := map[openfga.CheckRequestTupleKey]bool{}
+		check := func(u, rel, obj string) bool {
+			key := openfga.CheckRequestTupleKey{User: u, Relation: rel, Object: obj}
+			if allowed, ok := answers[key]; ok {
+				return allowed
+			}
+			if len(answers) == whyCheckCap {
+				cut = true
+				return false
+			}
+			cr, cerr := cl.Relationships.Check(ctx, &openfga.CheckRequest{
+				TupleKey:         key,
+				ContextualTuples: contextualTupleKeys(qc.contextual),
+				Context:          qc.context,
+			}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
+			cut = cut || cerr != nil
+			answers[key] = cerr == nil && cr.Allowed
+			return answers[key]
+		}
+		// The question goes first: a skipped "but not" branch must not draw a
+		// path for a check that is denied.
+		allowed := check(user, relation, object)
+		fga.MarkGranted(root, user, fga.GrantResolver{Check: check, Tupleset: tupleset, CheckDirectLeaves: true})
+		root.Granted = root.Granted && allowed
+		// A cancelled request leaves a half-checked tree nobody asked to see.
+		if err := ctx.Err(); err != nil {
+			return resolutionMsg{storeID: storeID, modelID: modelID, gen: gen, err: err}
+		}
+		return resolutionMsg{storeID: storeID, modelID: modelID, gen: gen, root: root, cut: cut}
 	}
 }
 

@@ -49,8 +49,8 @@ type GrantResolver struct {
 	// context (Context/ContextualTuples) so an ABAC-conditioned direct tuple is
 	// evaluated against the same context the engine used. When false (the
 	// default) direct membership from the Expand tree is trusted as-is — the
-	// cheap, context-free behavior a caller with no context (e.g. the
-	// playground) wants, avoiding a remote Check per direct leaf.
+	// cheap, context-free behavior a caller with no context wants, avoiding a
+	// remote Check per direct leaf.
 	CheckDirectLeaves bool
 }
 
@@ -235,10 +235,9 @@ func leafGrants(n *ResNode, user string, r GrantResolver) bool {
 			// opts into CheckDirectLeaves (and forwards the request context)
 			// defers to Check so a conditioned direct tuple only grants when the
 			// condition holds against the same context the engine used. A
-			// resolver that does not opt in — the default, e.g. the playground's
-			// context-free callback — trusts the direct membership from the
-			// Expand tree and skips the extra Check, keeping the cheap,
-			// context-free behavior.
+			// resolver that does not opt in — the default — trusts the direct
+			// membership from the Expand tree and skips the extra Check, keeping
+			// the cheap, context-free behavior.
 			if r.CheckDirectLeaves && r.Check != nil {
 				if obj, rel, ok := splitUserset(n.Name); ok {
 					return r.Check(user, rel, obj)
@@ -252,8 +251,8 @@ func leafGrants(n *ResNode, user string, r GrantResolver) bool {
 		// needs a live Check, so — like the conditioned direct-leaf deferral
 		// above — it's gated behind CheckDirectLeaves: context-aware callers
 		// (the runner) resolve the arm so intermediate nodes match the engine,
-		// while the context-free default (the playground) keeps its cheap
-		// literal-only matching and never issues a per-leaf Check.
+		// while the context-free default keeps its cheap literal-only matching
+		// and never issues a per-leaf Check.
 		if r.CheckDirectLeaves && r.Check != nil {
 			for _, u := range n.Users {
 				obj, rel, ok := splitUserset(u)

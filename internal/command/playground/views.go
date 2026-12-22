@@ -639,8 +639,15 @@ func (m Model) resHeader(bx int) (head string, zones resHeaderZones) {
 	} else {
 		full = style.Heading.Render(resToggleFull)
 	}
-	prefix := style.Faint.Render(safeText(m.result.vals[0])+" "+safeText(m.result.vals[1])+" "+safeText(m.result.vals[2])) +
-		"   "
+	checked := safeText(m.result.vals[0]) + " " + safeText(m.result.vals[1]) + " " + safeText(m.result.vals[2])
+	// The note sits by the tuple, which gives way to it in a narrow pane.
+	if m.resCut {
+		const note = " · not every branch was checked"
+		w, _ := m.contentSize()
+		// One cell is left for the pane's own cut of the rest of the line.
+		checked = ansi.Truncate(checked, max(0, w-lipgloss.Width(note)-1), "…") + note
+	}
+	prefix := style.Faint.Render(checked) + "   "
 
 	// Walk the line left-to-right, recording each clickable label's range as we
 	// advance the column cursor past every rendered segment.

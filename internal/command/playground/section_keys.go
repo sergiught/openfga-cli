@@ -423,7 +423,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.resGen++
 				m.resFromAssert = false
 				return m, expandCmd(m.reqCtx, m.client, m.storeID, m.modelID,
-					m.result.vals[0], m.result.vals[1], m.result.vals[2], m.resGen)
+					m.result.vals[0], m.result.vals[1], m.result.vals[2], m.result.qctx, m.resGen)
 			}
 			m.status = "run a check first (w shows why)"
 			return m, m.toasts.Push(toast.Info, m.status)
@@ -529,7 +529,8 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				}
 				m.resFromAssert = true
 				m.assertExplain = true
-				m.result = queryResultMsg{badge: true, vals: [3]string{u, rel, obj}, mode: "check"}
+				qc := queryCtx{context: a.Context, contextual: a.ContextualTuples}
+				m.result = queryResultMsg{badge: true, vals: [3]string{u, rel, obj}, mode: "check", qctx: qc}
 				m.hasResult = false
 				// Two concurrent commands (the check and its tree) each need
 				// their own begin so the spinner outlasts whichever lands first.
@@ -545,7 +546,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.status = "resolving assertion…"
 				return m, tea.Batch(
 					runOneAssertionCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, it.Index, a, m.assertGen),
-					expandCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, u, rel, obj, m.resGen),
+					expandCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, u, rel, obj, qc, m.resGen),
 				)
 			}
 			return m, nil

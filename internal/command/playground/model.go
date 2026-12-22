@@ -127,6 +127,7 @@ type keptResult struct {
 	// tree is a resolution tree that landed while another mode was shown; it
 	// opens when its mode comes back.
 	tree *fga.ResNode
+	cut  bool // tree's: not every branch was checked
 }
 
 // resetKeptResults forgets every mode's result, for a store or model change.
@@ -458,6 +459,7 @@ type Model struct {
 	resFromAssert bool
 	assertExplain bool
 	resPathOnly   bool // collapse to just the granting branch (ACL path) vs full tree
+	resCut        bool // not every branch of resTree was checked
 
 	// full-panel form takeover
 	formKind      formKind
@@ -1576,15 +1578,19 @@ func (m *Model) showParkedTree() {
 	if m.section != secQuery || m.editing || m.qmode != 0 {
 		return
 	}
-	tree := m.modeKept[0].tree
+	tree, cut := m.modeKept[0].tree, m.modeKept[0].cut
 	if tree == nil {
 		return
 	}
-	m.modeKept[0].tree = nil
-	m.resTree = tree
+	m.modeKept[0].tree, m.modeKept[0].cut = nil, false
+	m.openRes(tree, cut)
+}
+
+// openRes shows a resolution tree, on the granting path when there is one.
+func (m *Model) openRes(tree *fga.ResNode, cut bool) {
+	m.resTree, m.resCut = tree, cut
 	m.showRes = true
-	m.refreshResVP()
-	m.resVP.SetYOffset(0)
+	m.setResPathOnly(fga.GrantedPath(tree) != nil)
 }
 
 // setQueryMode switches to query mode i and rebuilds the form, carrying values
@@ -1658,9 +1664,9 @@ func (m *Model) setQueryError(msg string) {
 	m.hasResult = true
 	m.showRes = false
 	m.resFromAssert = false
-	m.resTree = nil
+	m.resTree, m.resCut = nil, false
 	if m.qmode == 0 {
-		m.modeKept[0].tree = nil
+		m.modeKept[0].tree, m.modeKept[0].cut = nil, false
 	}
 	m.status = "query failed"
 }
@@ -1804,7 +1810,7 @@ func (m *Model) clearResourcePending() {
 	m.resetKeptResults()
 	m.showRes = false
 	m.resFromAssert = false
-	m.resTree = nil
+	m.resTree, m.resCut = nil, false
 }
 
 // persistStore records the selected store on the active profile and saves,
@@ -2142,7 +2148,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.resetKeptResults()
 	m.showRes = false
 	m.resFromAssert = false
-	m.resTree = nil
+	m.resTree, m.resCut = nil, false
 	m.connLost = false
 	m.storeCreating = false
 	m.storeDeleting = false

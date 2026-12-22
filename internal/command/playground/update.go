@@ -718,14 +718,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// before the tree landed: keep it for check mode rather than
 			// opening it over what is on screen. It opens when they return
 			// to the panel (showParkedTree).
-			m.modeKept[0].tree = msg.root
+			m.modeKept[0].tree, m.modeKept[0].cut = msg.root, msg.cut
 			m.status = "resolution tree"
 			return m, nil
 		}
-		m.resTree = msg.root
-		m.showRes = true
-		m.refreshResVP()
-		m.resVP.SetYOffset(0)
+		m.openRes(msg.root, msg.cut)
 		m.status = "resolution tree"
 		return m, nil
 
@@ -890,9 +887,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// A fresh result invalidates any open resolution tree.
 			m.showRes = false
 			m.resFromAssert = false
-			m.resTree = nil
+			m.resTree, m.resCut = nil, false
 			if m.qmode == 0 {
-				m.modeKept[0].tree = nil
+				m.modeKept[0].tree, m.modeKept[0].cut = nil, false
 			}
 		}
 		if msg.err != nil {

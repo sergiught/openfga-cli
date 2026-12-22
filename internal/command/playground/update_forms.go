@@ -356,7 +356,7 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.resGen++
 			m.resFromAssert = false
 			return m, expandCmd(m.reqCtx, m.client, m.storeID, m.modelID,
-				m.result.vals[0], m.result.vals[1], m.result.vals[2], m.resGen)
+				m.result.vals[0], m.result.vals[1], m.result.vals[2], m.result.qctx, m.resGen)
 		}
 		m.status = "run a check first (ctrl+w shows why)"
 		return m, m.toasts.Push(toast.Info, m.status)
