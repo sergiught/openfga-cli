@@ -405,6 +405,31 @@ func loadChangesCmd(ctx context.Context, cl *openfga.Client, storeID string, gen
 	}
 }
 
+// startChangesLoad cancels any running changes search and marks one in flight
+// for the current generation. It also settles a pending invalidation.
+func (m *Model) startChangesLoad() {
+	m.cancelChangesLoad()
+	m.changesCtx, m.changesCancel = context.WithCancel(m.reqCtx)
+	m.changesLoading = m.changesGen
+	m.changesStale = false
+}
+
+func (m Model) changesCmd() tea.Cmd {
+	return loadChangesCmd(m.changesCtx, m.client, m.storeID, m.changesGen, m.clock.Now())
+}
+
+// loadChanges is startChangesLoad and its command, for Update.
+func (m *Model) loadChanges() tea.Cmd {
+	m.startChangesLoad()
+	return m.changesCmd()
+}
+
+func (m *Model) cancelChangesLoad() {
+	if m.changesCancel != nil {
+		m.changesCancel()
+	}
+}
+
 func loadAssertionsCmd(ctx context.Context, cl *openfga.Client, storeID, modelID string, gen int) tea.Cmd {
 	return func() tea.Msg {
 		id := modelID

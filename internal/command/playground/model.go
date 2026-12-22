@@ -384,8 +384,14 @@ type Model struct {
 	// when len(changes) == 0 would otherwise be ambiguous (never loaded vs.
 	// loaded-and-genuinely-empty).
 	changesStale bool
-	changes      []openfga.TupleChange
-	changesList  *uilist.List
+	// changesLoading is the generation of the changes search in flight, 0 for
+	// none: bumping changesGen leaves it behind. changesCtx is that search's
+	// own context, so replacing it stops it spending requests.
+	changesLoading int
+	changesCtx     context.Context
+	changesCancel  context.CancelFunc
+	changes        []openfga.TupleChange
+	changesList    *uilist.List
 
 	assertions     []openfga.Assertion
 	assertionsList *uilist.List
@@ -647,6 +653,9 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 	}
 
 	m.renewReqCtx()
+	if storeID != "" {
+		m.startChangesLoad() // for Init, which cannot mark it itself
+	}
 	m.qmode = 0
 	m.populatePalette()
 	m.populateProfiles()
@@ -700,7 +709,7 @@ func (m Model) Init() tea.Cmd {
 		cmds = append(cmds,
 			m.startModelCmd(),
 			m.tuplesReloadCmd(),
-			loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen, m.clock.Now()),
+			m.changesCmd(),
 			loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen),
 		)
 	}
@@ -1723,19 +1732,17 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.queryGen++
 	m.resGen++
 	m.assertGen++
-	// This dispatches a fresh changes load unconditionally, so any pending
-	// invalidation from a mutation on the previous store selection is moot.
-	m.changesStale = false
 	// Four concurrent loads start together here; begin each so the spinner
 	// stays on until all four have landed, not just the first.
 	m.beginLoad()
 	m.beginLoad()
 	m.beginLoad()
 	m.beginLoad()
+	changes := m.loadChanges()
 	return tea.Batch(extra,
 		loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen),
 		m.tuplesReloadCmd(),
-		loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen, m.clock.Now()),
+		changes,
 		loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen),
 	)
 }
@@ -2152,13 +2159,11 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 		m.beginLoad()
 		m.beginLoad()
 		m.beginLoad()
-		// This dispatches a fresh changes load unconditionally, so any pending
-		// invalidation from a mutation before the reconnect is moot.
-		m.changesStale = false
+		changes := m.loadChanges()
 		cmds = append(cmds,
 			m.startModelCmd(),
 			m.tuplesReloadCmd(),
-			loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen, m.clock.Now()),
+			changes,
 			loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen),
 		)
 	}

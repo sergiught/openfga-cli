@@ -514,6 +514,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case changesLoadedMsg:
 		stale := staleStore(msg.storeID, m.storeID) || staleGen(msg.gen, m.changesGen) || staleCancel(msg.err)
 		m.endLoad()
+		// Ahead of the stale check: a cancelled search is over too.
+		if msg.gen == m.changesGen {
+			m.changesLoading = 0
+		}
 		if stale {
 			return m, nil // a load from a store we've since switched away from, or superseded by a newer reload
 		}
@@ -758,6 +762,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.graph = fga.Graph{}
 			m.models, m.tuples, m.changes, m.assertions, m.assertResults = nil, nil, nil, nil, nil
 			m.tuplesCapped, m.tuplesLoaded, m.changesLoaded = false, false, false
+			m.cancelChangesLoad()
 			m.tupleFilters.reset()
 			// As on a store switch: a "/" find belongs to the rows it was typed
 			// against, and those are gone.
@@ -828,6 +833,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.changesKind = feedExact
 		m.changesStale = true
 		m.changesGen++
+		m.cancelChangesLoad()
 		return m, tea.Batch(
 			m.toasts.Push(toast.Success, m.status),
 			m.tuplesReloadCmd(),
@@ -1581,15 +1587,13 @@ func (m Model) onEnterSection() (tea.Model, tea.Cmd) {
 		// data (see the tupleWrittenMsg handler), even if the store legitimately
 		// has zero changes and len(m.changes) == 0 would otherwise be
 		// ambiguous between "never loaded" and "loaded, genuinely empty".
-		if m.storeID != "" && (len(m.changes) == 0 || m.changesStale) {
+		// A search already in flight is waited for: a second one would cost the
+		// same requests again.
+		if m.storeID != "" && m.changesLoading != m.changesGen && (len(m.changes) == 0 || m.changesStale) {
 			m.beginLoad()
-			// A slow first load racing a second lazy trigger (e.g. leaving and
-			// re-entering the tab before the first response lands — len(changes)
-			// stays 0 either way) must not let the older response overwrite
-			// whichever landed later.
 			m.changesGen++
-			m.changesStale = false
-			return m, loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen, m.clock.Now())
+			cmd := m.loadChanges()
+			return m, cmd
 		}
 	case secAssertions:
 		// Assertions are stored per authorization model, so reload them when the
