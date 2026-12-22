@@ -55,10 +55,12 @@ type GrantResolver struct {
 	// cheap, context-free behavior a caller with no context wants, avoiding a
 	// remote Check per direct leaf.
 	CheckDirectLeaves bool
-	// CheckLinks, when true, also asks Check whether the tuple that links a
-	// listed userset or a parent to the object holds, so a link with a failing
-	// condition grants nothing. Off by default, which trusts the link.
-	CheckLinks bool
+	// Link reports whether the tuple that links subject (a listed userset, a
+	// public wildcard or a parent) to object holds, so a link with a failing
+	// condition grants nothing. part says the entry is only part of the
+	// relation's rule, under an "and" or on the subtracted side of a "but not".
+	// Nil trusts every link.
+	Link func(subject, relation, object string, part bool) bool
 }
 
 // MarkGranted annotates each node with whether it grants `user`. Direct-user
@@ -66,6 +68,12 @@ type GrantResolver struct {
 // and tuple-to-userset leaves Check the computed relation on each parent. It
 // returns the root's grant status.
 func MarkGranted(root *ResNode, user string, r GrantResolver) bool {
+	return markGranted(root, user, r, false)
+}
+
+// markGranted is MarkGranted for a node that is, when part is set, only part of
+// its relation's rule.
+func markGranted(root *ResNode, user string, r GrantResolver, part bool) bool {
 	if root == nil {
 		return false
 	}
@@ -76,39 +84,41 @@ func MarkGranted(root *ResNode, user string, r GrantResolver) bool {
 			// ExpandTree): it grants when any reference it expands into grants.
 			root.Granted = false
 			for _, c := range root.Children {
-				if !MarkGranted(c, user, r) {
+				// An expanded subtree resolves another relation, so part
+				// starts again.
+				if !markGranted(c, user, r, false) {
 					continue
 				}
-				if obj, _, ok := splitUserset(c.Name); ok && root.TTUFrom != "" && !linkHolds(r, obj, root.TTUFrom) {
+				if obj, _, ok := splitUserset(c.Name); ok && root.TTUFrom != "" && !linkHolds(r, obj, root.TTUFrom, false) {
 					unmark(c)
 					continue
 				}
 				root.Granted = true
 			}
 		} else {
-			root.Granted = leafGrants(root, user, r)
+			root.Granted = leafGrants(root, user, r, part)
 		}
 	case ResUnion:
 		root.Granted = false
 		for _, c := range root.Children {
-			if MarkGranted(c, user, r) {
+			if markGranted(c, user, r, part) {
 				root.Granted = true
 			}
 		}
 	case ResIntersection:
 		root.Granted = len(root.Children) > 0
 		for _, c := range root.Children {
-			if !MarkGranted(c, user, r) {
+			if !markGranted(c, user, r, true) {
 				root.Granted = false
 			}
 		}
 	case ResExclusion:
 		base, sub := false, false
 		if len(root.Children) > 0 {
-			base = MarkGranted(root.Children[0], user, r)
+			base = markGranted(root.Children[0], user, r, part)
 		}
 		if len(root.Children) > 1 {
-			sub = MarkGranted(root.Children[1], user, r)
+			sub = markGranted(root.Children[1], user, r, true)
 		}
 		root.Granted = base && !sub
 	}
@@ -116,13 +126,13 @@ func MarkGranted(root *ResNode, user string, r GrantResolver) bool {
 }
 
 // linkHolds reports whether subject is linked to target ("object#relation"),
-// asking Check only when the resolver wants links judged.
-func linkHolds(r GrantResolver, subject, target string) bool {
-	if !r.CheckLinks || r.Check == nil {
+// trusting it when the resolver judges no links.
+func linkHolds(r GrantResolver, subject, target string, part bool) bool {
+	if r.Link == nil {
 		return true
 	}
 	obj, rel, ok := splitUserset(target)
-	return !ok || r.Check(subject, rel, obj)
+	return !ok || r.Link(subject, rel, obj, part)
 }
 
 // unmark clears a subtree that turned out to hang off a link that does not hold.
@@ -274,7 +284,7 @@ func attachExpansion(parent *ResNode, ref string, expand Expander, tupleset func
 	parent.Children = append(parent.Children, sub)
 }
 
-func leafGrants(n *ResNode, user string, r GrantResolver) bool {
+func leafGrants(n *ResNode, user string, r GrantResolver, part bool) bool {
 	n.Via = ""
 	switch {
 	case len(n.Users) > 0:
@@ -301,8 +311,12 @@ func leafGrants(n *ResNode, user string, r GrantResolver) bool {
 					return false
 				}
 			}
-			n.Via = entry
-			return true
+			// A public entry also needs its own tuple to hold; when it does
+			// not, a group listed beside it may still grant.
+			if entry == user || linkHolds(r, entry, n.Name, part) {
+				n.Via = entry
+				return true
+			}
 		}
 		// The user isn't listed literally, but a userset value here
 		// (type:id#relation, e.g. "organization:acme#member") admits every user
@@ -319,7 +333,7 @@ func leafGrants(n *ResNode, user string, r GrantResolver) bool {
 					continue // a literal user or public wildcard, not a userset
 				}
 				// Membership first: the link is asked only for a group that holds.
-				if r.Check(user, rel, obj) && linkHolds(r, u, n.Name) {
+				if r.Check(user, rel, obj) && linkHolds(r, u, n.Name, part) {
 					n.Via = u
 					return true
 				}
@@ -341,7 +355,7 @@ func leafGrants(n *ResNode, user string, r GrantResolver) bool {
 		// Check to resolve the computed relation, so a nil Check skips it (not
 		// granted) instead of panicking.
 		for _, ref := range parentUsersets(n, r.Tupleset) {
-			if obj, rel, ok := splitUserset(ref); ok && r.Check(user, rel, obj) && linkHolds(r, obj, n.TTUFrom) {
+			if obj, rel, ok := splitUserset(ref); ok && r.Check(user, rel, obj) && linkHolds(r, obj, n.TTUFrom, false) {
 				return true
 			}
 		}

@@ -550,3 +550,42 @@ func TestGrantedPathKeepsTheGrantingEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkIsPartOfTheRule(t *testing.T) {
+	const doc = "document:1#viewer"
+	group := func() *ResNode { return &ResNode{Name: doc, Users: []string{"team:a#member"}} }
+	other := func() *ResNode { return &ResNode{Name: doc, Users: []string{"user:anne"}} }
+	op := func(o ResOp, children ...*ResNode) *ResNode {
+		return &ResNode{Name: doc, Op: o, Children: children}
+	}
+	parent := &ResNode{Name: doc, TTUFrom: "document:1#parent", TTUTo: []string{"folder:x#viewer"}}
+	expanded := &ResNode{Name: doc, TTUFrom: "document:1#parent", Children: []*ResNode{{Name: "folder:x#viewer", Users: []string{"user:anne"}}}}
+	for name, tc := range map[string]struct {
+		root *ResNode
+		want bool
+	}{
+		"alone":                 {group(), false},
+		"union":                 {op(ResUnion, group(), other()), false},
+		"and":                   {op(ResIntersection, group(), other()), true},
+		"union inside an and":   {op(ResIntersection, op(ResUnion, group()), other()), true},
+		"base of a but not":     {op(ResExclusion, group(), other()), false},
+		"subtracted side":       {op(ResExclusion, other(), group()), true},
+		"base inside an and":    {op(ResIntersection, op(ResExclusion, group(), op(ResUnion))), true},
+		"expanded under an and": {op(ResIntersection, &ResNode{Name: doc, Computed: "document:1#editor", Children: []*ResNode{group()}}), false},
+		"parent":                {op(ResIntersection, parent), false},
+		"expanded parent":       {op(ResIntersection, expanded), false},
+	} {
+		var got []bool
+		MarkGranted(tc.root, "user:anne", GrantResolver{
+			Check:             func(string, string, string) bool { return true },
+			CheckDirectLeaves: true,
+			Link: func(_, _, _ string, part bool) bool {
+				got = append(got, part)
+				return true
+			},
+		})
+		if !slices.Equal(got, []bool{tc.want}) {
+			t.Errorf("%s: part = %v, want [%v]", name, got, tc.want)
+		}
+	}
+}

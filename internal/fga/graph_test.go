@@ -180,3 +180,55 @@ type document
 		t.Errorf("ModelID = %q", g.ModelID())
 	}
 }
+
+func TestPlainLink(t *testing.T) {
+	js, err := transformer.TransformDSLToJSON(`model
+  schema 1.1
+type user
+type team
+  relations
+    define member: [user]
+type folder
+type document
+  relations
+    define group: [team#member]
+    define conditioned: [team#member with before]
+    define both: [team#member, team#member with before]
+    define public: [user:*]
+    define parent: [folder]
+
+condition before(x: int) {
+  x < 1
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var am openfga.AuthorizationModel
+	if err := json.Unmarshal([]byte(js), &am); err != nil {
+		t.Fatal(err)
+	}
+	g := ParseModel(&am)
+	for name, tc := range map[string]struct {
+		subject, relation, object string
+		want                      bool
+	}{
+		"plain group":              {"team:eng#member", "group", "document:1", true},
+		"conditioned group":        {"team:eng#member", "conditioned", "document:1", false},
+		"group accepted both ways": {"team:eng#member", "both", "document:1", false},
+		"public entry":             {"user:*", "public", "document:1", true},
+		"plain parent":             {"folder:x", "parent", "document:1", true},
+		"one user, public only":    {"user:anne", "public", "document:1", false},
+		"public, plain only":       {"user:*", "group", "document:1", false},
+		"a type, not its group":    {"team:eng", "group", "document:1", false},
+		"unknown type":             {"folder:x", "parent", "nope:1", false},
+		"unknown relation":         {"folder:x", "nope", "document:1", false},
+	} {
+		if got := g.PlainLink(tc.subject, tc.relation, tc.object); got != tc.want {
+			t.Errorf("%s: PlainLink = %v, want %v", name, got, tc.want)
+		}
+	}
+	if (Graph{}).PlainLink("folder:x", "parent", "document:1") {
+		t.Error("a graph with no source vouches for no link")
+	}
+}

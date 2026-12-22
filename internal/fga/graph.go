@@ -65,6 +65,34 @@ func (g Graph) HasConditions() bool {
 	return g.src != nil && len(g.src.Conditions) > 0
 }
 
+// PlainLink reports whether the model accepts subject's shape ("team:x#member",
+// "user:*", "folder:x") on relation of object's type, and never with a
+// condition, so a tuple of that shape always holds.
+func (g Graph) PlainLink(subject, relation, object string) bool {
+	if g.src == nil {
+		return false
+	}
+	typ, _, _ := strings.Cut(object, ":")
+	name, member, _ := strings.Cut(subject, "#")
+	subjectType, id, _ := strings.Cut(name, ":")
+	accepted := false
+	for _, td := range g.src.TypeDefinitions {
+		if td.Type != typ || td.Metadata == nil {
+			continue
+		}
+		for _, ref := range td.Metadata.Relations[relation].DirectlyRelatedUserTypes {
+			if ref.Type != subjectType || ref.Relation != member || (ref.Wildcard != nil) != (id == "*") {
+				continue
+			}
+			if ref.Condition != "" {
+				return false
+			}
+			accepted = true
+		}
+	}
+	return accepted
+}
+
 // ModelID is the id of the model the graph was parsed from, "" when unknown.
 func (g Graph) ModelID() string {
 	if g.src == nil {

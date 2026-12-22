@@ -35,6 +35,7 @@ type whyStub struct {
 	fail  string // a check answered with an error
 	lost  string // an object#relation whose Expand fails
 	reads int
+	model *fga.Graph  // the checked model, nil when unknown
 	need  string      // when set, a check is allowed only if its body has it
 	on    func(n int) // called with each check's number
 	mu    sync.Mutex
@@ -95,7 +96,7 @@ func (s *whyStub) client(t *testing.T) *openfga.Client {
 
 func (s *whyStub) why(t *testing.T, qc queryCtx) resolutionMsg {
 	t.Helper()
-	msg := expandCmd(t.Context(), s.client(t), "s", "m", nil, whyUser, "viewer", "document:roadmap", qc, 1)().(resolutionMsg)
+	msg := expandCmd(t.Context(), s.client(t), "s", "m", s.model, whyUser, "viewer", "document:roadmap", qc, 1)().(resolutionMsg)
 	if msg.err != nil {
 		t.Fatal(msg.err)
 	}
@@ -528,5 +529,90 @@ func TestWhyFailedExpandSetsTheNote(t *testing.T) {
 		if !s.why(t, queryCtx{}).cut {
 			t.Errorf("%s did not set cut", name)
 		}
+	}
+}
+
+const beforeCondition = `
+condition before(x: int) {
+  x < 1
+}
+`
+
+// The model has a condition elsewhere. A check on the group says no, because
+// the group has no b, but the model accepts it without a condition.
+func TestWhyDrawsAGroupInsideAnAnd(t *testing.T) {
+	const b = "document:roadmap#b"
+	s := &whyStub{
+		model: dslGraph(t, `type team
+  relations
+    define member: [user]
+type document
+  relations
+    define other: [user with before]
+    define b: [user]
+    define viewer: [user, team#member] and b
+`+beforeCondition),
+		trees: map[string]map[string]any{
+			whyRoot: {"name": whyRoot, "intersection": map[string]any{"nodes": []any{
+				usersNode(whyRoot, "team:eng#member"),
+				computedNode(whyRoot, b),
+			}}},
+			b: usersNode(b, whyUser),
+		},
+		allow: []string{whyQuestion, whyUser + " member team:eng", whyUser + " b document:roadmap"},
+	}
+	msg := s.why(t, queryCtx{})
+	path := fga.GrantedPath(msg.root)
+	if path == nil || len(path.Children) != 2 || !slices.Equal(path.Children[0].Users, []string{"team:eng#member"}) {
+		t.Fatalf("path = %+v, want the group and b", path)
+	}
+	if msg.cut || slices.Contains(s.asked, whyLink) {
+		t.Fatalf("cut=%v asked %q, want the model to vouch for the link", msg.cut, s.asked)
+	}
+}
+
+func TestWhyConditionedLinkInsideAnAndSetsTheNote(t *testing.T) {
+	const b, c = "document:roadmap#b", "document:roadmap#c"
+	s := &whyStub{
+		model: dslGraph(t, `type team
+  relations
+    define member: [user]
+type document
+  relations
+    define b: [user]
+    define c: [user]
+    define viewer: ([team#member with before] and b) or c
+`+beforeCondition),
+		trees: map[string]map[string]any{
+			whyRoot: {"name": whyRoot, "union": map[string]any{"nodes": []any{
+				map[string]any{"name": whyRoot, "intersection": map[string]any{"nodes": []any{
+					usersNode(whyRoot, "team:eng#member"),
+					computedNode(whyRoot, b),
+				}}},
+				computedNode(whyRoot, c),
+			}}},
+			b: usersNode(b, whyUser),
+			c: usersNode(c, whyUser),
+		},
+		allow: []string{
+			whyQuestion, whyUser + " member team:eng",
+			whyUser + " b document:roadmap", whyUser + " c document:roadmap",
+		},
+	}
+	msg := s.why(t, queryCtx{})
+	path := fga.GrantedPath(msg.root)
+	if path == nil || len(path.Children) != 1 || path.Children[0].Computed != c || !msg.cut {
+		t.Fatalf("path = %+v cut=%v, want c alone and the note", path, msg.cut)
+	}
+}
+
+func TestWhySkipsAPublicEntryThatFails(t *testing.T) {
+	s := &whyStub{
+		trees: map[string]map[string]any{whyRoot: usersNode(whyRoot, "user:*", "team:eng#member")},
+		allow: []string{whyQuestion, whyUser + " member team:eng", whyLink},
+	}
+	msg := s.why(t, queryCtx{})
+	if msg.root.Via != "team:eng#member" || msg.cut {
+		t.Fatalf("via=%q cut=%v, want the group", msg.root.Via, msg.cut)
 	}
 }

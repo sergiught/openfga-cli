@@ -652,9 +652,17 @@ func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID string,
 		// The question goes first: a skipped "but not" branch must not draw a
 		// path for a check that is denied.
 		allowed := check(user, relation, object)
-		// Only a model known to have no conditions makes every link hold.
-		links := model == nil || model.HasConditions()
-		fga.MarkGranted(root, user, fga.GrantResolver{Check: check, CheckDirectLeaves: true, CheckLinks: links})
+		// A link the model never conditions holds. Any other is asked about,
+		// and as a check covers the whole relation, a no for an entry that is
+		// only part of the rule leaves that branch unjudged.
+		link := func(subject, rel, obj string, part bool) bool {
+			if model != nil && model.PlainLink(subject, rel, obj) || check(subject, rel, obj) {
+				return true
+			}
+			cut = cut || part
+			return false
+		}
+		fga.MarkGranted(root, user, fga.GrantResolver{Check: check, CheckDirectLeaves: true, Link: link})
 		root.Granted = root.Granted && allowed
 		// A cancelled request leaves a half-checked tree nobody asked to see.
 		if err := ctx.Err(); err != nil {
