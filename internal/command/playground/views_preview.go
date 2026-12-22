@@ -169,7 +169,7 @@ func maskToken(tok string) string {
 	return "••••••••"
 }
 
-// storePreview renders the selected store's title and details for the
+// storePreview renders the selected store's title and overview for the
 // stores master-detail split, or ("", "") when nothing is selected.
 func (m Model) storePreview() (string, string) {
 	it, ok := m.storesList.Selected()
@@ -181,11 +181,7 @@ func (m Model) storePreview() (string, string) {
 	if title == "" {
 		title = "Store"
 	}
-	return title, m.kvCard([][2]string{
-		{"Name", s.Name},
-		{"ID", s.ID},
-		{"Created", localStamp(s.CreatedAt)},
-	})
+	return title, m.storeOverviewBody(s)
 }
 
 // tuplePreview renders the selected tuple's title and details for the

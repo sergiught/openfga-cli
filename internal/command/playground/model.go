@@ -390,6 +390,12 @@ type Model struct {
 	changesLoading int
 	changesCtx     context.Context
 	changesCancel  context.CancelFunc
+	// overviews caches what was read about each store. overviewFor is the store
+	// being shown, and overviewSeq tells its pause from an older one.
+	overviews      map[string]*storeOverview
+	overviewFor    string
+	overviewSeq    int
+	overviewCancel context.CancelFunc
 	changes        []openfga.TupleChange
 	changesList    *uilist.List
 
@@ -2097,6 +2103,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.modelID = r.ModelID
 	m.modelIsLatest = false
 	m.stores, m.storesLoaded = nil, false
+	m.dropOverviews()
 	m.graph = fga.Graph{}
 	m.models = nil
 	m.tuples, m.tuplesCapped, m.tuplesLoaded = nil, false, false

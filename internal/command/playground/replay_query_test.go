@@ -99,6 +99,7 @@ func TestSidebarFooterOpenAndQuit(t *testing.T) {
 	m := sidebarModel(secStores)
 	m.stores = []openfga.Store{{ID: "01MA55ABCDEFGHJKMNPQRSGB9Q", Name: "demo"}}
 	m.populateStores()
+	m.overviewFor = m.stores[0].ID // its overview's pause is already running
 	got, cmd := clickFooter(t, m, "open")
 	if got.focus != shell.FocusPanel {
 		t.Fatalf("open: focus=%v, want panel", got.focus)

@@ -168,6 +168,7 @@ func (m *Model) playTransitions(before motionSnapshot) tea.Cmd {
 			cmds = append(cmds, m.clock.Play("trail", trailFade))
 		}
 	}
+	cmds = append(cmds, m.syncOverview())
 	return tea.Batch(cmds...)
 }
 
@@ -256,6 +257,12 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)
 		return m, cmd
+
+	case overviewDueMsg:
+		return m, m.startOverviewLoad(msg)
+
+	case overviewLoadedMsg:
+		return m, m.receiveOverview(msg)
 
 	case bootNoticeMsg:
 		return m, m.toasts.Push(toast.Info, msg.text)
@@ -410,6 +417,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case modelAppliedMsg:
 		m.endLoad()
+		if msg.err == nil {
+			m.dropOverview(msg.origin.storeID)
+		}
 		if m.staleMutation(msg.origin, m.modelApplyGen) {
 			return m, nil
 		}
@@ -788,6 +798,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tupleWrittenMsg:
 		m.endLoad()
+		if msg.err == nil {
+			m.dropOverview(msg.origin.storeID)
+		}
 		if m.staleMutation(msg.origin, m.tupleMutationGen) {
 			return m, nil
 		}

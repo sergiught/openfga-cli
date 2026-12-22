@@ -20,6 +20,8 @@ subsequent actions.
 
 **Sections** (jump with the number keys `1`–`9`, move through the sidebar with `j`/`k`, open the command palette with `ctrl+k`, or **click a section**): Profiles · Stores · Model · Tuples · Changes · Tuple Queries · Assertions · Tests · API Logs. The sidebar groups them under Setup, Data, Verify and Logs headers, with a blank row between groups when there is room (the headers are dropped on a very short terminal). On a wide terminal each section's title carries a one-line faint subtitle saying what the section is for. Each section is labeled with its digit (`1` Profiles … `9` API Logs) as a reminder of the shortcut. A digit jumps to the section and focuses its panel. The breadcrumb in the top bar is clickable too: click the profile, store or model to jump to that section. The first time you launch, a short hint toast lists the essentials: `1–9` sections, `ctrl+k` commands, `?` help.
 
+**Store overview.** Beside the store list, the Stores screen shows the selected store's ID and age, how many types, relations and tuples it has, bars by object type, and its recent changes. It reads a store once the selection has rested on it, in at most 17 requests, and keeps the result until you write a tuple or a model to that store or press `r`. Past 500 tuples the count shows `500+` and the bars count changes by object type instead of tuples. A part that fails to load says `could not be read`. On a narrow terminal, `tab` shows the overview.
+
 **Highlights**
 
 - 🎨 **Model graph**: the authorization model rendered as a colored tree of types, relations, and inherited (tuple-to-userset) paths.
@@ -120,7 +122,7 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 | `enter` | Stores | Select the store and open its model diagram |
 | `a` / `n` | Stores | Add a store |
 | `d` | Stores | Delete the selected store |
-| `r` | Stores | Reload |
+| `r` | Stores | Reload the list and re-read the overviews |
 | `↑` `↓` / `k` `j` | Model | Scroll the graph |
 | `←` `→` / `h` `l` | Model | Pan the graph |
 | `pgup`/`pgdn`, `b`/`f`, `space` | Model | Page the graph |

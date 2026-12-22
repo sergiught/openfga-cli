@@ -17,7 +17,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
-// One instant renders as the same wall-clock time in the store card, the change
+// One instant renders as the same wall-clock time in the change
 // card, the change row and the API log row, in local time.
 func TestOneInstantRendersTheSameInEveryView(t *testing.T) {
 	// time.Local is pinned to CET (UTC+1) in TestMain.
@@ -25,15 +25,19 @@ func TestOneInstantRendersTheSameInEveryView(t *testing.T) {
 	const want = "13:18:19"
 
 	m := newTestModel().(Model)
+	// The store overview gives an age, which no zone can shift.
 	m.stores = []openfga.Store{{ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", Name: "demo", CreatedAt: at}}
 	m.populateStores()
+	m.clock.SetNow(func() time.Time { return at.Add(2 * time.Hour) })
+	if _, store := m.storePreview(); !strings.Contains(stripANSIView(store), "created 2h ago") {
+		t.Errorf("store card should show the age, got:\n%s", stripANSIView(store))
+	}
 	m.changes = []openfga.TupleChange{{Operation: "TUPLE_OPERATION_WRITE", Timestamp: at, TupleKey: openfga.TupleKey{User: "user:anne", Relation: "reader", Object: "doc:1"}}}
 	m.populateChanges()
 
-	_, store := m.storePreview()
 	_, change := m.changePreview()
 	row := apiLogRow(apilog.Entry{Time: at, Method: "GET", URL: "http://x/stores", Status: 200}, 80, 0)
-	for name, got := range map[string]string{"store card": store, "change card": change, "log row": row} {
+	for name, got := range map[string]string{"change card": change, "log row": row} {
 		plain := stripANSIView(got)
 		if !strings.Contains(plain, want) {
 			t.Errorf("%s should show local %s, got:\n%s", name, want, plain)

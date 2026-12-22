@@ -31,6 +31,9 @@ func sidebarModel(sec section) Model {
 	m.focus = shell.FocusSidebar
 	m.width, m.height = 140, 40
 	m.resize()
+	// As after launch: the selection's overview is already being followed, so
+	// an input starts no read of its own.
+	m.overviewFor = m.selectedForOverview()
 	return m
 }
 
