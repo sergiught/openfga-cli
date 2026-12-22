@@ -22,6 +22,8 @@ subsequent actions.
 
 **Store overview.** Beside the store list, the Stores screen shows the selected store's ID and age, how many types, relations and tuples it has, bars by object type, and its recent changes. It reads a store once the selection has rested on it, in at most 17 requests, and keeps the result until you write a tuple or a model to that store or press `r`. Past 500 tuples the count shows `500+` and the bars count changes by object type instead of tuples. A part that fails to load says `could not be read`. On a narrow terminal only the list shows and nothing is read for the overview until `tab` opens it.
 
+**API Logs.** At the right of the `API` line, a chart shows the latest calls' response times, with their median and max.
+
 **Highlights**
 
 - 🎨 **Model graph**: the authorization model rendered as a colored tree of types, relations, and inherited (tuple-to-userset) paths.

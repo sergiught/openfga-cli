@@ -2016,6 +2016,9 @@ func (m *Model) applyTheme(name string) bool {
 	if m.showRes {
 		m.refreshResVP()
 	}
+	if m.apiLogVPInit {
+		m.refreshAPILogVP()
+	}
 	return true
 }
 

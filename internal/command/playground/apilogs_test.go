@@ -155,11 +155,11 @@ func TestAPILogsBodyShowsRowAndDetail(t *testing.T) {
 
 func TestAPILogSectionBodyToggleCompact(t *testing.T) {
 	e := sampleEntry()
-	pretty := apiLogSection(e, true, 3) // Resp Body tab
+	pretty := ansi.Strip(apiLogSection(e, true, 3)) // Resp Body tab
 	if !strings.Contains(pretty, "{\n") {
 		t.Fatalf("pretty output should contain indented JSON:\n%s", pretty)
 	}
-	raw := apiLogSection(e, false, 3)
+	raw := ansi.Strip(apiLogSection(e, false, 3))
 	if !strings.Contains(raw, `{"allowed":true}`) {
 		t.Fatalf("raw output should keep compact JSON:\n%s", raw)
 	}

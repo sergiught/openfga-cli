@@ -106,7 +106,7 @@ func (m Model) statusKeys() []string {
 		}
 		hints := []string{"↑↓ scroll", "←→ pan", m.graphViewHint()}
 		if m.graphView == 0 && len(m.graph.Types) > 0 {
-			hints = append(hints, "tab select", "↵ expand")
+			hints = append(hints, "tab select", "↵ "+m.graphEnterLabel())
 			if m.graphSel != "" {
 				hints = append(hints, "a edges")
 			}
@@ -266,6 +266,14 @@ func (m Model) wbVerboseFooterHint() string {
 	return "v explain"
 }
 
+// graphEnterLabel says what enter does to the selected card.
+func (m Model) graphEnterLabel() string {
+	if m.graphExpanded[m.graphSel] {
+		return "collapse"
+	}
+	return "expand"
+}
+
 // graphViewHint labels the "v" toggle on the model pane, offering the view you
 // would switch to (the weighted graph, or back to the node-link diagram).
 func (m Model) graphViewHint() string {
@@ -373,7 +381,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 			// Nothing is selected, so enter and "a" have no card to act on.
 			groups = append([][2]string{{"tab", "select"}, {"v", "cost view"}}, tail...)
 		default:
-			groups = append([][2]string{{"↵", "expand"}, {"a", "edges"}, {"v", "cost view"}}, tail...)
+			groups = append([][2]string{{"↵", m.graphEnterLabel()}, {"a", "edges"}, {"v", "cost view"}}, tail...)
 		}
 	case secTuples:
 		groups = [][2]string{{"a", "add"}, {"d", "delete"}, {"/", "filter"}, {"f", "server filter"}, {"v", "compact"}, {"r", "reload"}}

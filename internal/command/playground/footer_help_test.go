@@ -106,12 +106,12 @@ func TestModelFooterWithoutSelectionLeadsWithTab(t *testing.T) {
 		t.Fatalf("setup: a card is already selected: %q", m.graphSel)
 	}
 	got := footerKeys(m)
-	if !strings.HasPrefix(got, "tab select") || strings.Contains(got, "↵ expand") || strings.Contains(got, "a edges") {
+	if !strings.HasPrefix(got, "tab select") || strings.Contains(got, "↵ ") || strings.Contains(got, "a edges") {
 		t.Errorf("no selection: %s", got)
 	}
 	tm, _ := m.Update(key("tab"))
 	m = tm.(Model)
-	if got := footerKeys(m); !strings.Contains(got, "↵ expand") || !strings.Contains(got, "a edges") {
+	if got := footerKeys(m); !strings.Contains(got, "↵ collapse") || !strings.Contains(got, "a edges") {
 		t.Errorf("after tab (sel %q): %s", m.graphSel, got)
 	}
 }

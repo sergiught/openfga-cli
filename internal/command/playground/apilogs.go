@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image/color"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -20,6 +21,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // apiLogHistory caps how many requests the API Logs view retains per session.
@@ -143,6 +145,9 @@ func (m Model) apiLogsBody() string {
 		// Indent by 2 so "API" lines up with the list rows' timestamp column
 		// (rows reserve 2 columns for the selection bar / padding).
 		urlHeader = "  " + style.Faint.Render("API  ") + style.Bold.Render(safeText(m.apiLogOriginLabel(e)))
+		if spark := latencySpark(entries, w-lipgloss.Width(urlHeader)-2); spark != "" {
+			urlHeader = viz.Spread(urlHeader, spark, w)
+		}
 	}
 	return urlHeader + "\n" + split
 }
@@ -259,7 +264,8 @@ func (m Model) apiLogList(entries []apilog.Entry, sel, width, h int) string {
 		}
 		row := apiLogRow(entries[n-1-i], cw, hs)
 		if i == sel {
-			b.WriteString(apiLogRowSelectedStyle().Render(row))
+			tint := style.SelectionTint(m.focus == shell.FocusPanel)
+			b.WriteString(style.TintRows(apiLogRowSelectedStyle().Render(row), width, tint))
 		} else {
 			b.WriteString(apiLogRowNormal.Render(row))
 		}
@@ -632,10 +638,19 @@ func renderBody(raw []byte, pretty bool) string {
 	if pretty {
 		var buf bytes.Buffer
 		if err := json.Indent(&buf, raw, "", "  "); err == nil {
-			return safeMultiline(buf.String())
+			return colorBody(safeMultiline(buf.String()))
 		}
 	}
-	return safeMultiline(string(raw))
+	return colorBody(safeMultiline(string(raw)))
+}
+
+// colorBody colours a body that looks like a JSON object. Anything else, and
+// a body too large to colour on every redraw, stays plain.
+func colorBody(s string) string {
+	if len(s) > maxColorJSON || !strings.HasPrefix(s, "{") {
+		return s
+	}
+	return colorJSON(s)
 }
 
 // wrapKeepIndent wraps each line of s to w columns, starting every continuation
@@ -645,13 +660,32 @@ func wrapKeepIndent(s string, w int) string {
 	for i, l := range lines {
 		rest := strings.TrimLeft(l, " \t")
 		indent := l[:len(l)-len(rest)]
-		if lipgloss.Width(l) <= w || lipgloss.Width(indent) > w/2 {
+		if lipgloss.Width(l) <= w {
 			continue
 		}
-		wrapped := strings.Split(ansi.Hardwrap(rest, w-lipgloss.Width(indent), true), "\n")
+		if lipgloss.Width(indent) > w/2 {
+			// The viewport wraps a plain line itself, but would not carry
+			// a colour over to the next row.
+			if !strings.Contains(l, "\x1b") {
+				continue
+			}
+			indent, rest = "", l
+		}
+		wrapped := strings.Split(closeRows(ansi.Hardwrap(rest, w-lipgloss.Width(indent), true)), "\n")
 		lines[i] = indent + strings.Join(wrapped, "\n"+indent)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// closeRows ends each row's colour and starts it again on the next, so it
+// stays off the list beside the detail.
+func closeRows(s string) string {
+	var b strings.Builder
+	w := lipgloss.NewWrapWriter(&b)
+	// Writing to a strings.Builder cannot fail.
+	_, _ = io.WriteString(w, s)
+	_ = w.Close()
+	return b.String()
 }
 
 // refreshAPILogVP rebuilds the detail viewport for the current selection. It
