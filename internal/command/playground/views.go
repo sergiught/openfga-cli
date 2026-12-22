@@ -380,10 +380,14 @@ func listPaneWidth(w int) int {
 }
 
 // listWidth is the list pane's width for the current section: the usual split,
-// except Changes, whose rows are one long tuple each.
+// except Changes, whose rows are one long tuple each, and Stores, whose
+// overview needs the room.
 func (m Model) listWidth(w int) int {
-	if m.section == secChanges {
+	switch m.section {
+	case secChanges:
 		return m.changesListWidth(w)
+	case secStores:
+		return splitListWidth(w)
 	}
 	return listPaneWidth(w)
 }

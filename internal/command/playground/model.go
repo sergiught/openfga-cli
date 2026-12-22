@@ -1019,7 +1019,11 @@ func (m *Model) resize() {
 		lw = w // the detail is a tab away, so the list keeps the whole pane
 	}
 	m.profilesList.SetSize(lw, h)
-	m.storesList.SetSize(lw, h)
+	sw := lw
+	if !narrowPane(w) {
+		sw = splitListWidth(w) // as listWidth gives it beside its overview
+	}
+	m.storesList.SetSize(sw, h)
 	m.storesList.SetCompact(true)
 	m.refreshStoreRows()
 	// Tuples/Changes/Assertions collapse to a full-width bare list in compact

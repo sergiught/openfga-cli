@@ -160,7 +160,7 @@ func objectType(object string) string {
 
 // selectedForOverview is the store whose overview is on screen, if any.
 func (m Model) selectedForOverview() string {
-	if m.section != secStores || m.client == nil {
+	if m.section != secStores || m.client == nil || m.narrowList() {
 		return ""
 	}
 	it, ok := m.storesList.Selected()
@@ -371,7 +371,11 @@ func overviewBarRows(ov *storeOverview, grown float64, w int) []string {
 
 // overviewChangeRows are the newest changes, as many as fit in room lines.
 func (m Model) overviewChangeRows(ov *storeOverview, w, room int) []string {
-	out := []string{viz.Fg(style.Muted, "Recent changes"), ""}
+	heading := "Recent changes"
+	if ov.feed.kind == feedOldest {
+		heading = "First changes"
+	}
+	out := []string{viz.Fg(style.Muted, heading), ""}
 	switch {
 	case ov.changesErr:
 		return append(out, style.Faint.Render(unreadable))

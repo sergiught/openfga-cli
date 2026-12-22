@@ -2297,7 +2297,7 @@ func TestStoreFilterByIDSuffixLeavesNoEscapeDebris(t *testing.T) {
 	m := newTestModel().(Model)
 	m.stores = []openfga.Store{{ID: "01MA55ABCDEFGHJKMNPQRSGB9Q", Name: "a-much-longer-store-name"}}
 	m.section = secStores
-	m.width, m.height = 120, 30
+	m.width, m.height = 160, 30 // room for the ID beside the name
 	m.resize()
 	m.populateStores()
 	m.storesList.Model.SetFilterText("GB9Q")

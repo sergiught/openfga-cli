@@ -39,6 +39,8 @@ type overviewStub struct {
 	forbid          string   // a request path suffix answered with 403
 	hang            bool     // hold every request until its caller gives up
 	page            int      // tuples a read returns; 100 when unset
+	ignoreStart     bool     // send changes from the first, whatever start_time says
+	long            bool     // every row has a long user and object
 
 	mu    sync.Mutex
 	paths []string
@@ -51,6 +53,9 @@ func (s *overviewStub) requests() []string {
 }
 
 func (s *overviewStub) key(i int) openfga.TupleKey {
+	if s.long {
+		return openfga.TupleKey{User: "user:u999999", Relation: "viewer", Object: "document:d142857"}
+	}
 	return openfga.TupleKey{User: "user:anne", Relation: "viewer", Object: s.types[i%len(s.types)] + ":" + strconv.Itoa(i)}
 }
 
@@ -99,7 +104,7 @@ func (s *overviewStub) client(t *testing.T) *openfga.Client {
 			_ = json.NewEncoder(w).Encode(out)
 		case strings.HasSuffix(r.URL.Path, "/changes"):
 			from, err := strconv.Atoi(r.URL.Query().Get("continuation_token"))
-			if start, serr := time.Parse(time.RFC3339Nano, r.URL.Query().Get("start_time")); err != nil && serr == nil {
+			if start, serr := time.Parse(time.RFC3339Nano, r.URL.Query().Get("start_time")); err != nil && serr == nil && !s.ignoreStart {
 				from = max(int(start.Sub(overviewEpoch)/time.Second), 0)
 			}
 			var out openfga.ReadChangesResponse
@@ -413,6 +418,128 @@ func TestOverviewFitsThePane(t *testing.T) {
 				t.Errorf("%v %v: motion off should draw the final state at once", mode, size)
 			}
 		}
+	}
+}
+
+// A server that ignores the start time shows only where its history begins.
+func TestOldestChangesAreNotCalledRecent(t *testing.T) {
+	s := &overviewStub{tuples: 1_000_000, changes: 1_000_000, ignoreStart: true}
+	m := loaded(t, overviewModel(t, s, 1))
+	if ov := m.overviews["s0"]; ov.feed.kind != feedOldest {
+		t.Fatalf("feed kind = %v, want the oldest changes", ov.feed.kind)
+	}
+	body := overviewText(m)
+	if !strings.Contains(body, "First changes") || strings.Contains(body, "Recent changes") {
+		t.Errorf("want the rows under First changes:\n%s", body)
+	}
+	if strings.Contains(body, "by object type") {
+		t.Errorf("want no bars:\n%s", body)
+	}
+}
+
+// A narrow window shows the list alone, so nothing is read until tab opens the
+// overview, and going back gives the load up.
+func TestNarrowListReadsNothing(t *testing.T) {
+	for name, hide := range map[string]tea.Msg{
+		"tab back": key("tab"),
+		"esc":      key("esc"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &overviewStub{hang: true}
+			m := overviewModel(t, s, 3)
+			send := func(msg tea.Msg) tea.Cmd {
+				nm, cmd := m.Update(msg)
+				m = nm.(Model)
+				return cmd
+			}
+			send(tea.WindowSizeMsg{Width: 80, Height: 24})
+			for _, k := range []string{"down", "down", "up"} {
+				send(key(k))
+				if send(overviewDueMsg{storeID: "s1", seq: m.overviewSeq}) != nil {
+					t.Error("a pause ending under the list alone should send nothing")
+				}
+			}
+			if m.overviewFor != "" {
+				t.Fatalf("overviewFor = %q while only the list shows", m.overviewFor)
+			}
+
+			send(key("tab"))
+			load := send(overviewDueMsg{storeID: "s1", seq: m.overviewSeq})
+			if load == nil {
+				t.Fatal("tab should start the pause and then the load")
+			}
+			done := make(chan tea.Msg, 1)
+			go func() { done <- load() }()
+			waitFor(t, "the request", func() bool { return len(s.requests()) == 1 })
+			send(hide)
+			select {
+			case msg := <-done:
+				if got, ok := msg.(overviewLoadedMsg); !ok || !errors.Is(got.err, context.Canceled) {
+					t.Fatalf("msg = %#v, want a cancelled load", msg)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("going back to the list did not cancel the load")
+			}
+		})
+	}
+}
+
+func TestNarrowTabLoadsOnce(t *testing.T) {
+	s := &overviewStub{tuples: 3, changes: 3}
+	m := overviewModel(t, s, 3)
+	nm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	pumpUntil(t, nm, "s0", hasOverview("s0"), key("tab"))
+	models := 0
+	for _, p := range s.requests() {
+		if strings.HasSuffix(p, "/authorization-models") {
+			models++
+		}
+	}
+	if models != 1 {
+		t.Errorf("requests = %v, want one load", s.requests())
+	}
+}
+
+// Shrinking the window until only the list shows gives the load up too.
+func TestShrinkingToTheListCancelsTheLoad(t *testing.T) {
+	m := overviewModel(t, &overviewStub{hang: true}, 1)
+	nm, _ := m.Update(key("x"))
+	nm, load := nm.Update(overviewDueMsg{storeID: "s0", seq: nm.(Model).overviewSeq})
+	if load == nil {
+		t.Fatal("the pause ending should start a load")
+	}
+	done := make(chan tea.Msg, 1)
+	go func() { done <- load() }()
+	nm.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	select {
+	case msg := <-done:
+		if got, ok := msg.(overviewLoadedMsg); !ok || !errors.Is(got.err, context.Canceled) {
+			t.Fatalf("msg = %#v, want a cancelled load", msg)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("shrinking the window did not cancel the load")
+	}
+}
+
+func TestOverviewHasRoomAtOneHundredTwentyColumns(t *testing.T) {
+	s := &overviewStub{tuples: 1_000_000, changes: 1_000_000, long: true}
+	m := overviewModel(t, s, 1)
+	nm, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+	m = nm.(Model)
+	now := overviewEpoch.Add(1_000_000 * time.Second)
+	m.clock.SetNow(func() time.Time { return now })
+	m = loaded(t, m)
+	body := overviewText(m)
+	if plus := ansi.Strip(viz.BigNumber("500+", style.Fg)[1]); !strings.Contains(body, plus) {
+		t.Errorf("want big numbers:\n%s", body)
+	}
+	row := "user:u999999 viewer document:d142857"
+	i := strings.Index(body, row)
+	if i < 0 {
+		t.Fatalf("want the whole row %q:\n%s", row, body)
+	}
+	if rest, _, _ := strings.Cut(body[i+len(row):], "\n"); !strings.HasSuffix(strings.TrimSpace(rest), "ago") && strings.TrimSpace(rest) != "just now" {
+		t.Errorf("row ends %q, want its age", rest)
 	}
 }
 
