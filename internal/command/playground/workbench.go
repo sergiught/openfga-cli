@@ -1,11 +1,13 @@
 package playground
 
 import (
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
@@ -18,6 +20,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // wbNodeKind distinguishes the two selectable row kinds in the Tests
@@ -227,11 +230,43 @@ func (m Model) wbFileTests(tf *modeltest.TestFile) []modeltest.TestResult {
 	return wbFileTestsIdx(m.wbResultsByStem(), m.wb.workspace, tf)
 }
 
-// wbFileStatusFrom reports how many of tests passed vs. how many ran, given
-// an already-resolved test slice (e.g. from wbFileTestsIdx) so a caller
+// After a run the results appear one at a time, testReveal apart, and all of
+// them within testRevealMax. A result not yet shown counts nowhere.
+const (
+	testReveal    = 160 * time.Millisecond
+	testRevealMax = 2 * time.Second
+	testRevealID  = "tests"
+)
+
+// testsShown is how many of the total results, taken in m.wb.results order, are
+// shown.
+func (m Model) testsShown(total int) int {
+	return int(math.Ceil(m.clock.Linear(testRevealID) * float64(total)))
+}
+
+func wbResultKey(r modeltest.TestResult) string { return r.File + "\x00" + r.Name }
+
+// wbHidden holds the wbResultKey of every result not yet shown.
+func (m Model) wbHidden() map[string]bool {
+	rest := m.wb.results[m.testsShown(len(m.wb.results)):]
+	if len(rest) == 0 {
+		return nil
+	}
+	hidden := make(map[string]bool, len(rest))
+	for _, r := range rest {
+		hidden[wbResultKey(r)] = true
+	}
+	return hidden
+}
+
+// wbFileStatusFrom reports how many of tests passed vs. how many are shown,
+// given an already-resolved test slice (e.g. from wbFileTestsIdx) so a caller
 // walking every file in a loop doesn't rebuild the results index per file.
-func wbFileStatusFrom(tests []modeltest.TestResult) (pass, total int) {
+func wbFileStatusFrom(tests []modeltest.TestResult, hidden map[string]bool) (pass, total int) {
 	for _, r := range tests {
+		if hidden[wbResultKey(r)] {
+			continue
+		}
 		total++
 		if r.Passed {
 			pass++
@@ -240,10 +275,10 @@ func wbFileStatusFrom(tests []modeltest.TestResult) (pass, total int) {
 	return pass, total
 }
 
-// wbFileStatus reports how many of tf's tests passed vs. how many ran in the
-// last run, from m.wb.results. Both are 0 when the file hasn't been run yet.
+// wbFileStatus reports how many of tf's tests passed vs. how many are shown of
+// the last run. Both are 0 when the file hasn't been run yet.
 func (m Model) wbFileStatus(tf *modeltest.TestFile) (pass, total int) {
-	return wbFileStatusFrom(m.wbFileTests(tf))
+	return wbFileStatusFrom(m.wbFileTests(tf), m.wbHidden())
 }
 
 // runSuite starts a hermetic run — a fresh embedded engine each time, never
@@ -534,22 +569,38 @@ func passStyle(pass, total int) lipgloss.Style {
 	}
 }
 
-// wbSummaryLine renders the file list's top line: the overall pass tally
-// across every result in m.wb.results, or a "not run yet" hint when the
-// workspace hasn't been run this session.
+// wbSummaryLine renders the file list's top line: the pass meter over
+// m.wb.results, or a "not run yet" hint when the workspace hasn't been run
+// this session.
 func (m Model) wbSummaryLine() string {
-	if len(m.wb.results) == 0 {
+	total := len(m.wb.results)
+	if total == 0 {
 		return style.Faint.Render("No results yet — press t to run.")
 	}
+	shown := m.testsShown(total)
 	pass := 0
-	for _, r := range m.wb.results {
+	for _, r := range m.wb.results[:shown] {
 		if r.Passed {
 			pass++
 		}
 	}
-	total := len(m.wb.results)
-	line := itoa(pass) + "/" + itoa(total) + " tests passed"
-	return passStyle(pass, total).Render(line)
+	w, _ := m.contentSize()
+	return passMeter(pass, shown, total, w)
+}
+
+// passMeter is a meter filled to pass of total, then "pass/shown passed": green,
+// or red once a shown result failed. It is at most w columns wide.
+func passMeter(pass, shown, total, w int) string {
+	c := style.Green
+	if pass < shown {
+		c = style.Red
+	}
+	tally := itoa(pass) + "/" + itoa(shown)
+	line := viz.Bold(c, tally) + viz.Fg(style.Muted, " passed")
+	if mw := min(w-len(tally+" passed")-2, passMeterMax); mw > 0 {
+		line = viz.Meter(float64(pass)/float64(max(total, 1)), mw, c) + "  " + line
+	}
+	return ansi.Truncate(line, max(w, 0), "…")
 }
 
 // wbTestLabel is a test's display name within the navigator — the bare test
@@ -561,6 +612,12 @@ func wbTestLabel(name, stem string) string {
 
 // wbDetailShareNum/wbDetailShareDen cap the verbose detail pane at 2/5 (40%) of
 // the pane height, so the navigator tree above always keeps the majority.
+// passMeterMax and coverageMeterMax bound the meters on a wide pane.
+const (
+	passMeterMax     = 48
+	coverageMeterMax = 40
+)
+
 const (
 	wbDetailShareNum = 2
 	wbDetailShareDen = 5
@@ -637,6 +694,8 @@ func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
 	// wbResultsByStem.
 	byStem := m.wbResultsByStem()
 	paneW, _ := m.contentSize()
+	hidden := m.wbHidden()
+	tint := style.SelectionTint(m.focus == shell.FocusPanel)
 	for i, n := range m.wbVisibleNodesIdx(byStem) {
 		selected := i == m.wb.treeSel
 		var row string
@@ -646,6 +705,7 @@ func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
 			row = m.wbTreeFileRowIdx(byStem, tf, selected, paneW)
 			if selected {
 				selLine = len(lines)
+				row = style.TintRows(row, paneW, tint)
 			}
 			// A file name too long for the pane wraps onto rows of the same node.
 			for _, l := range strings.Split(row, "\n") {
@@ -669,12 +729,14 @@ func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
 			if n.testIdx >= len(tests) {
 				continue
 			}
-			row = wbTreeTestRow(tests[n.testIdx], wbFileStem(m.wb.workspace, tf), selected, m.focus == shell.FocusPanel, paneW)
+			r := tests[n.testIdx]
+			row = wbTreeTestRow(r, wbFileStem(m.wb.workspace, tf), !hidden[wbResultKey(r)], selected, m.focus == shell.FocusPanel, paneW)
 		default:
 			continue
 		}
 		if selected {
 			selLine = len(lines)
+			row = style.TintRows(row, paneW, tint)
 		}
 		// A test name too long for the pane wraps onto rows of the same node.
 		for _, l := range strings.Split(row, "\n") {
@@ -812,11 +874,18 @@ func (m Model) wbDetail() (string, string) {
 		if node.testIdx < 0 || node.testIdx >= len(tests) {
 			return "", ""
 		}
+		if r := tests[node.testIdx]; m.wbHidden()[wbResultKey(r)] {
+			return safeText(r.Name), style.Faint.Render("…")
+		}
 		return m.testResultDetail(tests[node.testIdx])
 	default: // wbNodeFile
 		pass, total := m.wbFileStatus(tf)
 		if total == 0 {
-			return safeText(filepath.Base(tf.Path)), passStyle(pass, total).Render("Not run yet — press t to run.")
+			text := "Not run yet — press t to run."
+			if len(m.wbFileTests(tf)) > 0 {
+				text = "…" // ran, but none of its results is shown yet
+			}
+			return safeText(filepath.Base(tf.Path)), passStyle(pass, total).Render(text)
 		}
 		line := itoa(pass) + "/" + itoa(total) + " passed"
 		return safeText(filepath.Base(tf.Path)), passStyle(pass, total).Render(line)
@@ -841,8 +910,11 @@ func (m Model) wbTreeFileRowIdx(byStem map[string][]modeltest.TestResult, tf *mo
 		indicator = collapsedMark
 	}
 	name := safeText(wbFileLabel(m.wb.workspace, tf))
-	pass, total := wbFileStatusFrom(ran)
+	pass, total := wbFileStatusFrom(ran, m.wbHidden())
 	frac := "not run"
+	if len(ran) > 0 {
+		frac = "…"
+	}
 	if total > 0 {
 		frac = itoa(pass) + "/" + itoa(total)
 	}
@@ -887,13 +959,20 @@ func (m Model) wbTreeFileRowIdx(byStem map[string][]modeltest.TestResult, tf *mo
 // wbTreeTestRow renders a test node nested under its file: a ✓/✗ marker and the
 // bare test name, indented six columns, or marked with the lists' selection bar when selected.
 // A name wider than the pane w wraps onto further rows (joined by "\n") that
-// start under the name's first character.
-func wbTreeTestRow(r modeltest.TestResult, stem string, selected, focused bool, w int) string {
+// start under the name's first character. A result not yet shown reads as a
+// pending test, keeping the bar when selected.
+func wbTreeTestRow(r modeltest.TestResult, stem string, shown, selected, focused bool, w int) string {
+	label := wbTestLabel(r.Name, stem)
+	if !shown && !selected {
+		return wbPendingTestRow(label, w)
+	}
 	marker := style.Success.Render(testPassMark())
 	if !r.Passed {
 		marker = style.Failure.Render(testFailMark())
 	}
-	label := wbTestLabel(r.Name, stem)
+	if !shown {
+		marker = style.Faint.Render(wbPendingMark())
+	}
 	if selected {
 		sel := list.SelectedStyle(focused)
 		text := sel.UnsetBorderStyle().UnsetPaddingLeft()
@@ -915,11 +994,14 @@ func wbTreeTestRow(r modeltest.TestResult, stem string, selected, focused bool, 
 // wbPendingTestRow renders a test that has not run yet: its name, greyed, under
 // its file, wrapped like wbTreeTestRow's.
 func wbPendingTestRow(name string, w int) string {
-	bullet := "·"
+	return wbJoinWrapped("      "+wbPendingMark()+" ", safeText(name), w, func(s string) string { return style.Faint.Render(s) })
+}
+
+func wbPendingMark() string {
 	if icons.Current() == icons.ModeOff {
-		bullet = "-"
+		return "-"
 	}
-	return wbJoinWrapped("      "+bullet+" ", safeText(name), w, func(s string) string { return style.Faint.Render(s) })
+	return "·"
 }
 
 // wbWrapName wraps a test name to w columns (at least one).
@@ -950,6 +1032,22 @@ func padRight(s string, w int) string {
 	return s
 }
 
+// coverageMeter is green when all is covered, amber when part is and red (an
+// empty line) when none is.
+func coverageMeter(covered, total, w int) string {
+	var frac float64
+	c := style.Red
+	switch {
+	case total == 0:
+		c = style.Subtle
+	case covered == total:
+		frac, c = 1, style.Green
+	case covered > 0:
+		frac, c = float64(covered)/float64(total), style.Amber
+	}
+	return viz.Meter(frac, w, c)
+}
+
 // capCoverageWidth bounds a single coverage-report line to display-width w,
 // so every line — the heading, the header row, each type/total row and each
 // relation/unreachable line — is capped the same way instead of only the
@@ -978,8 +1076,8 @@ func capCoverageHanging(s string, w, indent int) string {
 }
 
 // renderWorkbenchCoverage renders cov as a plain-text block for the Tests
-// section pane (toggled with "c"): a per-type covered/total/percent table,
-// a bold total row, and — for every relation with a miss — a line naming the
+// section pane (toggled with "c"): a meter per type with its covered/total and
+// percent, a bold total row, and — for every relation with a miss — a line naming the
 // uncovered branches. w bounds every line (via capCoverageWidth) so a long
 // type/relation/MISSED name wraps within the pane instead of one line running
 // off it while the rest stay capped — a consistent width cap, not just the
@@ -996,29 +1094,38 @@ func renderWorkbenchCoverage(cov *modeltest.Coverage, w int) string {
 			typeW = tw
 		}
 	}
-	header := padRight("TYPE", typeW) + "  " + padRight("COVERED", 7) + "  " + padRight("TOTAL", 5) + "  PERCENT"
-	b.WriteString(capCoverageWidth(style.Faint.Render(header), w) + "\n")
+	// What the row holds besides the meter: the name, two-column gaps, a tally
+	// of up to 7 and a percentage of up to 6.
+	meterW := min(max(w-typeW-19, 6), coverageMeterMax)
+	row := func(name string, covered, total int, pct string) string {
+		return padRight(name, typeW) + "  " + coverageMeter(covered, total, meterW) + "  " +
+			padRight(itoa(covered)+"/"+itoa(total), 7) + "  " + pct
+	}
 	for _, tc := range cov.Types {
 		pct := modeltest.Percent(tc.Covered, tc.Total)
-		row := padRight(safeText(tc.Type), typeW) + "  " +
-			padRight(itoa(tc.Covered), 7) + "  " +
-			padRight(itoa(tc.Total), 5) + "  " +
-			style.PercentColor(pct).Render(modeltest.FormatPercent(pct))
-		b.WriteString(capCoverageWidth(row, w) + "\n")
+		line := row(safeText(tc.Type), tc.Covered, tc.Total, style.PercentColor(pct).Render(modeltest.FormatPercent(pct)))
+		b.WriteString(capCoverageWidth(line, w) + "\n")
 	}
-	total := padRight("total", typeW) + "  " +
-		padRight(itoa(cov.Covered), 7) + "  " +
-		padRight(itoa(cov.Total), 5) + "  " +
-		modeltest.FormatPercent(cov.Percent)
+	total := row("total", cov.Covered, cov.Total, modeltest.FormatPercent(cov.Percent))
 	b.WriteString(capCoverageWidth(style.Bold.Render(total), w) + "\n\n")
 
+	relW := 0
+	for _, tc := range cov.Types {
+		for _, rc := range tc.Relations {
+			relW = max(relW, lipgloss.Width(safeText(tc.Type)+"."+safeText(rc.Relation)))
+		}
+	}
+	relW = min(relW, max(w-12, 0)) // a very long name does not push the others off
 	for _, tc := range cov.Types {
 		for _, rc := range tc.Relations {
 			fracStyle := style.Success
-			if rc.Covered < rc.Total {
+			switch {
+			case rc.Covered == 0 && rc.Total > 0:
 				fracStyle = style.Failure
+			case rc.Covered < rc.Total:
+				fracStyle = style.Warn
 			}
-			line := "  " + safeText(tc.Type) + "." + safeText(rc.Relation) + "  " +
+			line := "  " + padRight(safeText(tc.Type)+"."+safeText(rc.Relation), relW) + "  " +
 				fracStyle.Render(itoa(rc.Covered)+"/"+itoa(rc.Total))
 			if len(rc.Missed) > 0 {
 				line += "  " + style.Warn.Render("MISSED: "+strings.Join(rc.Missed, ", "))

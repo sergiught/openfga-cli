@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
 	"charm.land/log/v2"
 
 	"github.com/sergiught/go-openfga/openfga"
@@ -1492,7 +1493,13 @@ func TestTestsCursorMatchesLists(t *testing.T) {
 		row := lines[selLine]
 		bar := list.SelectedStyle(focused).Render("x")
 		barPrefix := bar[:strings.Index(bar, "┃")+len("┃")]
-		if !strings.HasPrefix(row, barPrefix) {
+		// The bar sits on the selection tint, which fills the pane.
+		tint := style.SelectionTint(focused)
+		pre, _, _ := strings.Cut(lipgloss.NewStyle().Background(tint).Render("x"), "x")
+		if w, _ := m.contentSize(); !strings.HasPrefix(row, pre) || lipgloss.Width(row) != w {
+			t.Errorf("focused=%v: row is not tinted across the pane: %q", focused, row)
+		}
+		if !strings.HasPrefix(strings.TrimPrefix(row, pre), barPrefix) {
 			t.Errorf("focused=%v: row does not start with the list's selection bar %q: %q", focused, barPrefix, row)
 		}
 		if strings.Contains(row, "❯") {

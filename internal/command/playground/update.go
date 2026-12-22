@@ -944,6 +944,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// reset its scroll so a failure doesn't keep rendering an old report.
 			m.wb.showCoverage = false
 			m.wb.covScroll = 0
+			m.clock.Play(testRevealID, 0) // ends a reveal still running
 			return m, m.toasts.PushKeyed("tests-result", toast.Error, m.status)
 		}
 		m.toasts.Drop("tests-result") // a finished run supersedes the last failure
@@ -952,7 +953,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.wb.coverageErr = msg.results.CoverageError
 		m.clampWbTreeSel()
 		m.status = strconv.Itoa(msg.results.Summary.Passed) + "/" + strconv.Itoa(msg.results.Summary.Total) + " passed"
-		return m, nil
+		return m, m.clock.Play(testRevealID, min(time.Duration(len(m.wb.results))*testReveal, testRevealMax))
 
 	case testFileEditedMsg:
 		return m.handleTestFileEdited(msg)

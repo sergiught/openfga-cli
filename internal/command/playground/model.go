@@ -1008,6 +1008,7 @@ func (m *Model) applySandboxWorkspace() {
 	}
 	// Results, coverage and any in-flight run belong to the old workspace.
 	m.wb.results = nil
+	m.clock.Play(testRevealID, 0)
 	m.wb.treeSel = 0
 	m.wb.coverage, m.wb.showCoverage, m.wb.coverageErr = nil, false, ""
 	m.wb.covScroll, m.wb.detailScroll = 0, 0
