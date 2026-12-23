@@ -3,6 +3,7 @@ package playground
 import (
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/sergiught/openfga-cli/internal/ui/list"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -136,6 +137,9 @@ func (m Model) handleWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	}
 	// List sections: move the selection, which pages the list at its boundaries.
 	if lst, _ := m.sectionList(); lst != nil {
+		if m.besideList(lst, msg.X) {
+			return m, nil
+		}
 		dir := "down"
 		if up {
 			dir = "up"
@@ -143,6 +147,13 @@ func (m Model) handleWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 		return m, lst.Update(keyMsg(dir))
 	}
 	return m, nil
+}
+
+// besideList reports whether screen column x is right of lst, over the detail
+// drawn beside it.
+func (m Model) besideList(lst *list.List, x int) bool {
+	bx, _ := m.sh.MainBodyOrigin()
+	return x >= bx+lst.Model.Width()
 }
 
 // handleClick routes a left mouse click: dismiss an info overlay, jump to a
@@ -287,8 +298,8 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	// Click a list row to select it (not while the full-width detail hides it).
 	if lst, off := m.sectionList(); lst != nil && !m.detailShown() {
 		bx, by := m.sh.MainBodyOrigin()
-		w, h := m.contentSize()
-		if msg.X >= bx && msg.X < bx+w && msg.Y >= by+off && msg.Y < by+h {
+		_, h := m.contentSize()
+		if msg.X >= bx && !m.besideList(lst, msg.X) && msg.Y >= by+off && msg.Y < by+h {
 			if idx := lst.IndexAt(msg.Y - by - off); idx >= 0 {
 				lst.SelectIndex(idx)
 				m.focus = shell.FocusPanel
