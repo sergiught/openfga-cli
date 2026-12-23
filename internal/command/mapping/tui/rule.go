@@ -38,7 +38,7 @@ func (c *ruleSpoke) rows() []picker.Item {
 	if r == nil {
 		return nil
 	}
-	problems := mapping.Lint(c.s.Doc, c.s.Index)
+	problems := c.s.withFindings(mapping.Lint(c.s.Doc, c.s.Index))
 	rows := []struct{ title, section, desc string }{
 		{"Trigger", "trigger", triggerSummary(r)},
 		{"Action", "action", actionSummary(r)},

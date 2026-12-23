@@ -59,6 +59,8 @@ func (c *checkView) rebuild() {
 		rule, field := "document", ""
 		if f.Rule < 0 && f.Field != "" {
 			rule = style.SanitizeTerminal(f.Field)
+		} else if f.Rule < 0 && f.Line > 0 {
+			rule = fmt.Sprintf("line %d:%d", f.Line, f.Column)
 		}
 		if f.Rule >= 0 {
 			// The field names the subject of mapper's own messages; the

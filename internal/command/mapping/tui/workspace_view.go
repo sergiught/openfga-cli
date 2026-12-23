@@ -176,7 +176,10 @@ func (w *workspace) actions(keys []string) []shell.Action {
 	if w.help || w.overlay != nil || w.focus == shell.FocusSidebar || (!w.paneHidden() && w.loadErr == nil && w.stacks[w.active].Typing()) {
 		return acts
 	}
-	globals := []shell.Action{{Key: "1-4", Label: "panes"}, {Key: "tab", Label: "next pane"}, {Key: "ctrl+s", Label: "save"}}
+	globals := []shell.Action{{Key: "1-4", Label: "panes"}, {Key: "tab", Label: "next pane"}}
+	if w.loadErr == nil {
+		globals = append(globals, shell.Action{Key: "ctrl+s", Label: "save"})
+	}
 	// ctrl+t is the preview's: only where the preview shows and has a section
 	// to switch to (see key).
 	if w.overlay == nil && w.focus == shell.FocusPanel && w.active == paneRules && w.previewShown() {

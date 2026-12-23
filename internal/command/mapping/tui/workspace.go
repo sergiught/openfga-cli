@@ -676,6 +676,15 @@ func (w *workspace) checkRendered(r rendered) {
 	default:
 		w.findings = mapping.Check(r.file, w.sess.Index)
 	}
+	w.sess.Findings = w.findings
+	for _, c := range w.stacks[paneRules].items {
+		switch c := c.(type) {
+		case *rulesHub:
+			c.sync()
+		case *ruleSpoke:
+			c.sync()
+		}
+	}
 	var missing []string
 	var uses []mapping.RelationUse
 	var unknown int

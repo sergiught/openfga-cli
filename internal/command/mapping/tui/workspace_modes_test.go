@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 const anchored = "version: \"1\"\nrules:\n  - name: r\n    tuples:\n      - &t {user: \"user:1\", relation: m, object: \"team:1\"}\n"
@@ -260,5 +262,43 @@ func TestLoadErrorPanesGetNoKeysButTheWorkspaces(t *testing.T) {
 	h.press("2")
 	if !slices.Contains(h.w.keys(), "/ filter") {
 		t.Fatalf("Check lost / filter: %q", h.w.keys())
+	}
+}
+
+// The line and column are what the user needs in the editor the pane sends
+// them to; `mappings validate` prints them too.
+func TestABrokenFileSaysWhere(t *testing.T) {
+	h := loadedWs(t, "version: \"1\"\nrules:\n  - name: a\n   when: x\n")
+	v := plain(h.view())
+	if !strings.Contains(v, "line 4:4") {
+		t.Errorf("no position:\n%s", v)
+	}
+	if strings.Contains(v, "ctrl+s") {
+		t.Errorf("a file that did not load offers a save:\n%s", v)
+	}
+}
+
+// The rules list and the Check pane must not disagree about a rule.
+func TestARuleWithAFindingIsNotTicked(t *testing.T) {
+	h := loadedWs(t, `version: "1"
+rules:
+  - name: broken
+    when: input.type == "user.created"
+    tuples:
+      - user: "user:{{ input.user"
+        relation: member
+        object: group:all
+  - name: fine
+    when: input.type == "user.created"
+    tuples:
+      - user: "user:{{ input.id }}"
+        relation: member
+        object: group:all
+`)
+	v := plain(h.view())
+	for row, want := range map[string]string{"broken": icons.I().Cross, "fine": icons.I().Check} {
+		if !strings.Contains(v, want+" "+row) {
+			t.Errorf("want %q before %q in:\n%s", want, row, v)
+		}
 	}
 }

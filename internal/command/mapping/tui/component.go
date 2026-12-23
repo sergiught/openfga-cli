@@ -5,6 +5,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -110,6 +111,8 @@ type Session struct {
 	// Quiet holds the problem marks back on a blank mapping the user has not
 	// touched yet. The first edit or a visit to the Check pane clears it.
 	Quiet bool
+	// Findings is what Check last found, for the rule marks.
+	Findings []mapping.Finding
 
 	posted []tea.Msg
 }
@@ -117,6 +120,20 @@ type Session struct {
 // NewSession starts the state the components on one host share.
 func NewSession(ctx context.Context, doc *mapping.Document, ix *mapping.ModelIndex) *Session {
 	return &Session{Ctx: ctx, Doc: doc, Index: ix}
+}
+
+// withFindings adds to lint's problems what only Check finds, such as a template
+// that does not compile. Check repeats some of lint's in its own words, so a part
+// of a rule lint already speaks for is left to it.
+func (s *Session) withFindings(ps []mapping.Problem) []mapping.Problem {
+	out := slices.Clone(ps)
+	for _, f := range s.Findings {
+		told := slices.ContainsFunc(ps, func(p mapping.Problem) bool { return p.Rule == f.Rule && p.Section == f.Section })
+		if f.Rule >= 0 && !told {
+			out = append(out, mapping.Problem{Rule: f.Rule, Section: f.Section, Message: f.Message})
+		}
+	}
+	return out
 }
 
 // post queues msg for the stack, which settles it before its Update returns.

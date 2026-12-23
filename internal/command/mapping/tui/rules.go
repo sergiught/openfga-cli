@@ -66,13 +66,13 @@ func ShowRule(st *Stack, i int) {
 	st.items = append(st.items, newRuleSpoke(st.s, Focus{Rule: i}))
 }
 
-// sync rebuilds the rows from the document. The marks read lint and every
+// sync rebuilds the rows from the document. The marks read lint, Check and every
 // sample's check together, so a rule whose sample makes no test is marked here
 // and not only when the user tries to save.
 func (c *rulesHub) sync() {
 	var problems []mapping.Problem
 	if !c.s.Quiet {
-		problems = append(mapping.Lint(c.s.Doc, c.s.Index), mapping.CheckSamples(c.s.Ctx, c.s.Doc)...)
+		problems = append(c.s.withFindings(mapping.Lint(c.s.Doc, c.s.Index)), mapping.CheckSamples(c.s.Ctx, c.s.Doc)...)
 	}
 	items := make([]uilist.Item, 0, len(c.s.Doc.Rules))
 	for i, r := range c.s.Doc.Rules {
