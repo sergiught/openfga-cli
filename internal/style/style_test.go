@@ -201,18 +201,6 @@ func TestGradientEndsMono(t *testing.T) {
 	}
 }
 
-func TestBreathePhaseZeroMatchesDot(t *testing.T) {
-	Apply(theme.Default())
-	for _, st := range []DotState{DotOnline, DotBusy, DotError, DotOffline} {
-		if Breathe(st, 0) != Dot(st) {
-			t.Errorf("state %d: Breathe(0) != Dot", st)
-		}
-	}
-	if Breathe(DotOnline, 0.5) == Dot(DotOnline) {
-		t.Error("phase 0.5 must differ")
-	}
-}
-
 func TestExistingHelpersUnchanged(t *testing.T) {
 	Apply(theme.Default())
 	if got, want := Chip("a", OnAccent, Primary), "\x1b[48;2;0;250;255m \x1b[m\x1b[1;38;2;4;22;26;48;2;0;250;255ma\x1b[m\x1b[48;2;0;250;255m \x1b[m"; got != want {

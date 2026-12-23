@@ -1445,42 +1445,6 @@ func TestHandleWheelNoopsWhileNewPromptOpen(t *testing.T) {
 	}
 }
 
-func TestWindowLines(t *testing.T) {
-	lines := []string{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}
-
-	// Fits entirely: returned unchanged.
-	if got := windowLines(lines[:3], 2, 5); len(got) != 3 {
-		t.Errorf("small slice should be returned whole, got %v", got)
-	}
-
-	// Selection near the end must be visible in the window.
-	win := windowLines(lines, 9, 4)
-	if len(win) != 4 {
-		t.Fatalf("want 4 lines, got %d", len(win))
-	}
-	if win[len(win)-1] != "9" {
-		t.Errorf("selected last line must be visible, window = %v", win)
-	}
-
-	// Selection at the top keeps the header (line 0) visible.
-	win = windowLines(lines, 0, 4)
-	if win[0] != "0" {
-		t.Errorf("top selection should keep first line, window = %v", win)
-	}
-
-	// Selection in the middle stays within the returned window.
-	win = windowLines(lines, 5, 4)
-	found := false
-	for _, l := range win {
-		if l == "5" {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("selected line 5 must be within window %v", win)
-	}
-}
-
 // The selected Tests tree row carries the same thick bar as list selections, in
 // both focus states, instead of a green "❯".
 func TestTestsCursorMatchesLists(t *testing.T) {

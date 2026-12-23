@@ -557,7 +557,6 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.changes, m.changesLoaded = msg.feed.changes, true
 		m.changesKind = msg.feed.kind
 		m.populateChanges()
-		m.resize() // the list is as wide as its longest title
 		m.status = plural(len(m.changes), "change")
 		return m, nil
 

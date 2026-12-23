@@ -31,17 +31,10 @@ type deadlineReader interface {
 	SetReadDeadline(time.Time) error
 }
 
-// probeLightBackground writes the OSC 11 + DA1 query to w and reads replies
-// from r until the DA1 reply arrives or timeout passes. It reports light only
-// when the terminal returned a bright background; a missing, malformed or
-// DA1-only answer means dark.
-func probeLightBackground(r deadlineReader, w io.Writer, timeout time.Duration) bool {
-	light, _ := probeReply(r, w, timeout)
-	return light
-}
-
-// probeReply is probeLightBackground that also reports whether the DA1 reply
-// was seen, which tells the caller whether late bytes may still be coming.
+// probeReply writes the OSC 11 + DA1 query to w and reads replies from r until
+// the DA1 reply arrives or timeout passes. It reports light only when the
+// terminal returned a bright background; a missing, malformed or DA1-only
+// answer means dark. sawDA1 tells whether late bytes may still be coming.
 func probeReply(r deadlineReader, w io.Writer, timeout time.Duration) (light, sawDA1 bool) {
 	if err := r.SetReadDeadline(time.Now().Add(timeout)); err != nil {
 		return false, false

@@ -689,7 +689,7 @@ func (m Model) wbTreeBody(w, h int) string {
 // selection falls on) and nodeIdx, a parallel slice giving each line's
 // wbVisibleNodes index (-1 for the non-selectable summary/blank/header
 // lines). Splitting this out of wbTreeBody lets wbNodeAt window nodeIdx
-// exactly the way wbTreeBody windows lines (see windowLines/windowTop), so a
+// exactly the way wbTreeBody windows lines, so a
 // mouse click always resolves to whatever file/test row is actually drawn —
 // the same rows up/k and down/j move between.
 func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
@@ -831,39 +831,6 @@ func wbTreeTop(nodeIdx []int, selLine, h int) int {
 		top = len(nodeIdx) - h
 	}
 	return max(top, 0)
-}
-
-// windowTop picks the first-line offset windowLines uses to show a window of
-// h lines out of total, keeping index sel visible. Split out of windowLines so
-// wbNodeAt can window its parallel nodeIdx slice by the exact same offset
-// windowLines uses for the display lines, rather than re-deriving it (and
-// risking the two disagreeing).
-func windowTop(total, sel, h int) int {
-	if h <= 0 || total <= h {
-		return 0
-	}
-	top := sel - h + 1 // scrolling down: keep sel on the last visible row
-	if top > sel {
-		top = sel
-	}
-	if top+h > total {
-		top = total - h
-	}
-	if top < 0 {
-		top = 0
-	}
-	return top
-}
-
-// windowLines returns at most h lines from lines, scrolled so index sel stays
-// visible — the viewport windowing the Tests tree and coverage view need so a
-// cursor (or content) past the fold isn't clipped out of reach.
-func windowLines(lines []string, sel, h int) []string {
-	if h <= 0 || len(lines) <= h {
-		return lines
-	}
-	top := windowTop(len(lines), sel, h)
-	return lines[top : top+h]
 }
 
 // wbDetail renders the detail pane for the selected node (shown below the

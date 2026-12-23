@@ -417,30 +417,6 @@ func SectionHeaderTinted(title string, width int, tint color.Color) string {
 	return sectionHeader(title, width, Muted, tint)
 }
 
-// SectionHeaderNoted is SectionHeader with a note set into the right-hand end
-// of the rule, the way a scrollbar's readout rides its own track: the title
-// says what the section is, the note says which part of it you are looking at.
-//
-// Notes are offered longest first and the first that fits is the one set, so a
-// caller with more to say than a narrow rule can hold says the shortest true
-// version of it rather than nothing. A note is dropped rather than crushed when
-// the rule has no room to hold it with a cell of daylight on either side,
-// without which it reads as a ragged end to the title rather than as a marker
-// on the rule.
-func SectionHeaderNoted(title string, width int, notes ...string) string {
-	rule := lipgloss.NewStyle().Foreground(Faintc)
-	for _, note := range notes {
-		rem := width - lipgloss.Width(title) - lipgloss.Width(note) - 4
-		if note == "" || rem < 1 {
-			continue
-		}
-		return lipgloss.NewStyle().Bold(true).Foreground(Muted).Render(title) +
-			" " + rule.Render(strings.Repeat("─", rem)) +
-			" " + rule.Render(note) + " " + rule.Render("─")
-	}
-	return SectionHeader(title, width)
-}
-
 // SubLabel is a plain dim label for a block inside a pane ("Result", "Recent"):
 // the notebook look rules only the pane's own heading, so inner blocks carry no
 // rule. tint colours it (Faintc for the ordinary label), width cuts it.
@@ -460,12 +436,6 @@ func SubLabelNoted(title string, width int, notes ...string) string {
 			lipgloss.NewStyle().Foreground(Faintc).Render(note)
 	}
 	return lipgloss.NewStyle().Foreground(Muted).Render(ansi.Truncate(title, max(width, 1), "…"))
-}
-
-// SectionHeaderFocused renders the header with both the title and rule in the
-// Primary accent, marking the main panel as the focused region.
-func SectionHeaderFocused(title string, width int) string {
-	return sectionHeader(title, width, Primary, Primary)
 }
 
 // sectionHeader is the shared body: a bold titleColor title followed by a
@@ -550,13 +520,6 @@ func WrapID(s string, width int) string { return ansi.Wrap(s, width, wrapBreaks)
 // BreatheMix is how far a breathing dot has faded at phase 0..1: 0 at phase 0,
 // peaking at 0.55 halfway round.
 func BreatheMix(phase float64) float64 { return 0.55 * (0.5 - 0.5*math.Cos(2*math.Pi*phase)) }
-
-// Breathe returns the status dot with its color pulsing toward Faintc as
-// phase loops 0..1. Phase 0 is identical to Dot(state).
-func Breathe(state DotState, phase float64) string {
-	c := Blend(dotColor(state), Faintc, BreatheMix(phase))
-	return lipgloss.NewStyle().Foreground(c).Render(IconDot)
-}
 
 // ViewBackground is the colour a full-screen view asks the terminal to paint
 // behind the frame. Mono (NO_COLOR) paints nothing: nil leaves the terminal's

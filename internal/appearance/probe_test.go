@@ -20,10 +20,11 @@ func probeWith(t *testing.T, reply string, timeout time.Duration) (bool, string)
 		}
 	}
 	var out bytes.Buffer
-	return probeLightBackground(pr, &out, timeout), out.String()
+	light, _ := probeReply(pr, &out, timeout)
+	return light, out.String()
 }
 
-func TestProbeLightBackground(t *testing.T) {
+func TestProbeReply(t *testing.T) {
 	const da1 = "\x1b[?62;c"
 	cases := []struct {
 		name  string
@@ -61,7 +62,7 @@ func TestProbeLightBackgroundStopsAtDA1(t *testing.T) {
 	defer func() { _ = pw.Close() }()
 	_, _ = pw.WriteString("\x1b]11;rgb:ffff/ffff/ffff\a\x1b[?1;c")
 	start := time.Now()
-	if !probeLightBackground(pr, &bytes.Buffer{}, 2*time.Second) {
+	if light, _ := probeReply(pr, &bytes.Buffer{}, 2*time.Second); !light {
 		t.Fatal("want light")
 	}
 	if d := time.Since(start); d > 400*time.Millisecond {
@@ -77,7 +78,7 @@ func TestProbeLightBackgroundSilence(t *testing.T) {
 	defer func() { _ = pr.Close() }()
 	defer func() { _ = pw.Close() }()
 	start := time.Now()
-	if probeLightBackground(pr, &bytes.Buffer{}, probeTimeout) {
+	if light, _ := probeReply(pr, &bytes.Buffer{}, probeTimeout); light {
 		t.Fatal("silence must be dark")
 	}
 	if d := time.Since(start); d > 400*time.Millisecond {
@@ -99,7 +100,7 @@ func TestProbeLightBackgroundSplitReply(t *testing.T) {
 		time.Sleep(30 * time.Millisecond)
 		_, _ = pw.WriteString(";c")
 	}()
-	if !probeLightBackground(pr, &bytes.Buffer{}, time.Second) {
+	if light, _ := probeReply(pr, &bytes.Buffer{}, time.Second); !light {
 		t.Fatal("split reply must still parse as light")
 	}
 }
