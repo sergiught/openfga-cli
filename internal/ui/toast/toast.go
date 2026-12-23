@@ -1,6 +1,6 @@
 // Package toast renders transient bottom-right status chips that auto-expire.
-// Multiple toasts stack; errors linger longer; long text wraps rather than
-// being truncated.
+// Multiple toasts stack; errors linger longer. Long text wraps: an error is
+// always shown whole, anything else stops after maxRows rows.
 package toast
 
 import (
@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
@@ -26,6 +27,7 @@ const (
 
 const (
 	maxToasts   = 4  // stack cap; oldest drop off
+	maxRows     = 3  // rows of text in a chip that isn't an error
 	wrapWidth   = 40 // text wrap width (content columns)
 	chromeWidth = 5  // bar, icon block and right padding around the text
 	infoDwell   = 3 * time.Second
@@ -163,8 +165,13 @@ func chip(t entry, textW int) string {
 	} else {
 		bg = bg.Background(style.Blend(style.BgRaised, c, 0.14))
 	}
-	body := bg.Foreground(style.Fg).
-		Width(textW).Render(style.SanitizeTerminal(t.text))
+	text := style.SanitizeTerminal(t.text)
+	if rows := strings.Split(ansi.Wrap(text, textW, ""), "\n"); t.level != Error && len(rows) > maxRows {
+		last := strings.TrimRight(rows[maxRows-1], " ")
+		rows[maxRows-1] = ansi.Truncate(last, textW-1, "") + "…"
+		text = strings.Join(rows[:maxRows], "\n")
+	}
+	body := bg.Foreground(style.Fg).Width(textW).Render(text)
 	h := lipgloss.Height(body)
 	// The bar and icon blocks span the body's full height so a wrapped error
 	// keeps them aligned down the left edge.
