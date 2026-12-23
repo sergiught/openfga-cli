@@ -87,7 +87,9 @@ func typeSuggest(tm tea.Model, s string) tea.Model {
 }
 
 func TestQueryMatchesLineOnlyOnFocusedField(t *testing.T) {
-	m := suggestModel(t)
+	// Stacked, where the matches line has room for every type.
+	sm, _ := suggestModel(t).Update(stackedSize)
+	m := sm.(Model)
 	m.graph.Types = append(m.graph.Types, fga.TypeNode{Name: "tenant"})
 	m.rebuildQueryForm()
 	empty := m.qform.View()

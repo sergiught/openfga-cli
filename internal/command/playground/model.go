@@ -491,7 +491,7 @@ type Model struct {
 	// query
 	qmode        int
 	qform        *field.Form
-	qformWidth   int  // content width the query form was last built for (see resize)
+	qformWidth   int  // width the query form was last built for (see resize)
 	qShowContext bool // reveal the Context (JSON) + contextual-tuples fields
 	// The two context fields' text, kept while the toggle is off so turning it
 	// back on restores what was typed.
@@ -1200,21 +1200,22 @@ func (m *Model) resize() {
 		m.refreshAPILogVP()
 	}
 	// Async loads (assertions, etc.) call resize() too, at the same terminal
-	// width — only a genuine width change requires rebuilding the query form.
+	// size — only a change of the form's width (the terminal's, or between one
+	// column and two) requires rebuilding the query form.
 	// Rebuilding unconditionally would call qform.Init(), which refocuses field
 	// 0 and drops the cursor blink, yanking focus away from whatever field the
 	// user is mid-typing in. When a rebuild IS needed, the mode/context is
 	// unchanged here, so the fields line up 1:1 and the focused index carries
 	// over via FocusIndex.
-	if m.qform == nil {
+	if fw := m.queryFormWidth(); m.qform == nil {
 		m.rebuildQueryForm()
-		m.qformWidth = w
-	} else if w != m.qformWidth {
+		m.qformWidth = fw
+	} else if fw != m.qformWidth {
 		m.rebuildQueryFormKeeping()
-		m.qformWidth = w
+		m.qformWidth = fw
 	}
-	// A height-only resize leaves the width alone, so the form is not rebuilt;
-	// it still needs the new height.
+	// A resize that leaves the form's width alone does not rebuild it; it
+	// still needs the new height.
 	m.qform.SetHeight(h - 2)
 }
 
@@ -1579,14 +1580,8 @@ func (m *Model) historyItems() []uilist.Item {
 }
 
 func (m *Model) rebuildQueryForm() {
-	w, h := m.contentSize()
-	// Leave a small margin for the fields' own focus accent so they don't
-	// touch the panel edge or get clipped.
-	w -= 2
-	if w < 1 {
-		w = 1
-	}
-	m.qform = buildQueryForm(queryModes[m.qmode], w, m.qShowContext, m.graph)
+	_, h := m.contentSize()
+	m.qform = buildQueryForm(queryModes[m.qmode], m.queryFormWidth(), m.qShowContext, m.graph)
 	m.qform.SetHeight(h - 2)
 	m.qform.Init()
 	m.refreshQuerySuggestions()

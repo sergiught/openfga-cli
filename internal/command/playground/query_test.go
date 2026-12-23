@@ -71,7 +71,8 @@ func TestContextToggleKeepsFieldErrors(t *testing.T) {
 }
 
 func TestContextualTuplesValidatedInline(t *testing.T) {
-	m := queryAt(t, 110, 32, true)
+	// Stacked, where the whole message fits under the field.
+	m := queryAt(t, 109, 32, true)
 	m.qform.FocusIndex(5)
 	var tm tea.Model = m
 	tm, _ = tm.Update(key("x"))

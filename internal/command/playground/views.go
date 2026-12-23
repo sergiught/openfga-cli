@@ -691,6 +691,9 @@ func (m Model) queryBody() string {
 	strip := strings.Join(segs, queryModeGap)
 
 	w, h := m.contentSize()
+	if m.wideQuery() {
+		return strip + "\n\n" + m.queryColumns(h-2)
+	}
 	if m.queryStripNarrow() {
 		// Too narrow for every tab: the active one whole, with cues that more
 		// modes sit either side (tab / shift+tab, or a click on a cue).
@@ -837,19 +840,26 @@ func emptyAnswer(msg queryResultMsg) string {
 }
 
 // renderResult renders the current query result inline, with no box. A check
-// draws its card (see checkCard); a list result shows its chip and time, the
-// title, and what was found or a sentence saying nothing was. The
-// verdict/flash tint that used to color this card's border now colors the
-// "Result" section header in queryBody.
+// draws its card (see checkCard); a list result is a listAnswer under its
+// title. The verdict/flash tint that used to color this card's border now
+// colors the "Result" section header in queryBody.
 func (m Model) renderResult() string {
-	msg := m.result
-	if msg.badge {
-		return m.checkCard()
+	w, h := m.contentSize()
+	if m.result.badge {
+		// Short of the mode strip, the form's summary and the Result label.
+		return m.checkCard(w, h-3, true)
 	}
-	w, _ := m.contentSize()
+	return listAnswer(m.result, w, true)
+}
+
+// listAnswer is a list result: its chip and time, its title if titled, and what
+// was found or a sentence saying nothing was.
+func listAnswer(msg queryResultMsg, w int, titled bool) string {
 	meta := style.Faint.Render(itoa(int(msg.ms)) + "ms")
-	body := viz.Spread(answerChip(msg), meta, w) + "\n" +
-		lipgloss.NewStyle().Bold(true).Foreground(style.Muted).Render(safeText(msg.title))
+	body := viz.Spread(answerChip(msg), meta, w)
+	if titled {
+		body += "\n" + lipgloss.NewStyle().Bold(true).Foreground(style.Muted).Render(safeText(msg.title))
+	}
 	if none := emptyAnswer(msg); none != "" {
 		return body + "\n" + ansi.Wrap(none, max(w, 1), "")
 	}

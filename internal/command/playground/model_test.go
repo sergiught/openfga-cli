@@ -967,6 +967,7 @@ func TestQueryBodyRendersNonBadgeResultInCard(t *testing.T) {
 	m, _ = m.Update(key("6"))     // Query
 	m, _ = m.Update(key("enter")) // descend into the panel
 	m, _ = m.Update(key("m"))     // cycle to list-objects
+	m, _ = m.Update(stackedSize)  // the two-column screen draws no title
 	m, _ = m.Update(queryResultMsg{title: "objects", lines: []string{"document:roadmap"}})
 	plain := stripANSIView(m.(Model).viewString())
 	if !strings.Contains(plain, "objects") || !strings.Contains(plain, "document:roadmap") {
@@ -1122,13 +1123,17 @@ func TestQueryBodyShowsModeChipAndResult(t *testing.T) {
 	}
 }
 
-// TestQueryBodyUsesSubLabels verifies the query body's result and history
+// stackedSize is a terminal one column short of Tuple Queries' two-column screen.
+var stackedSize = tea.WindowSizeMsg{Width: 109, Height: 32}
+
+// TestQueryBodyUsesSubLabels verifies the stacked query body's result and history
 // blocks sit under plain dim "Result"/"Recent" sub-labels (no rule, no box),
 // and that nothing in the body paints a background: the mode pill, the form and
 // the history chips are all foreground-only.
 func TestQueryBodyUsesSubLabels(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("6")) // Query
+	m, _ = m.Update(stackedSize)
 	m, _ = m.Update(queryResultMsg{title: "Check", lines: []string{"user:anne viewer document:roadmap"}, ok: true, badge: true})
 	mm := m.(Model)
 	mm.history = []histEntry{{mode: "check", vals: [3]string{"user:anne", "viewer", "document:roadmap"}, ok: true}}
@@ -1167,6 +1172,7 @@ func TestQueryBodyUsesSubLabels(t *testing.T) {
 func TestVerdictFlashGatedOnBadge(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("6")) // Query
+	m, _ = m.Update(stackedSize)
 	mod := m.(Model)
 
 	// Case 1: non-badge result with flash on/off must render identically.

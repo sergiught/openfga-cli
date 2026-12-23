@@ -1,0 +1,181 @@
+package playground
+
+import (
+	"strings"
+
+	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
+)
+
+// queryGutter is the blank cells between Tuple Queries' two columns.
+const queryGutter = 4
+
+// wideQuery reports whether Tuple Queries has room for two columns: the fields
+// on the left and the question they ask on the right.
+func (m Model) wideQuery() bool {
+	w, h := m.contentSize()
+	return !narrowPane(w) && h >= 11
+}
+
+// queryLeftWidth is the fields' column in a pane w cells wide.
+func queryLeftWidth(w int) int { return min(max(w*2/5, 32), 44) }
+
+// queryFormWidth is the width the query form is built for. It leaves a small
+// margin for the fields' own focus accent so they don't touch the edge of
+// their column or get clipped.
+func (m Model) queryFormWidth() int {
+	w, _ := m.contentSize()
+	if m.wideQuery() {
+		w = queryLeftWidth(w)
+	}
+	return max(w-2, 1)
+}
+
+// queryColumns is the two columns under the mode strip, at most rows high.
+func (m Model) queryColumns(rows int) string {
+	w, _ := m.contentSize()
+	lw := queryLeftWidth(w)
+	rw := w - lw - queryGutter
+	left := m.queryFields(lw, rows)
+	drawn := m.questionView(rw)
+	right := append(strings.Split(drawn, "\n"), "")
+	right = append(right, strings.Split(m.answerView(rw, rows-len(right)), "\n")...)
+
+	out := make([]string, min(max(len(left), len(right)), rows))
+	for i := range out {
+		var l, r string
+		if i < len(left) {
+			l = left[i]
+		}
+		if i < len(right) {
+			r = right[i]
+		}
+		if r != "" {
+			l += strings.Repeat(" ", lw-lipgloss.Width(l)+queryGutter) + r
+		}
+		out[i] = l
+	}
+	return strings.Join(out, "\n")
+}
+
+// queryFields is the left column: the form, then the recent questions in the
+// rows it leaves.
+func (m Model) queryFields(w, rows int) []string {
+	m.qform.SetHeight(rows)
+	out := strings.Split(m.qform.View(), "\n")
+	// A blank row, the label and at least one question.
+	if room := rows - len(out); len(m.history) > 0 && room >= 3 {
+		out = append(out, "", style.SubLabel("Recent", w, style.Faintc))
+		shown := m.history[:min(len(m.history), room-2)]
+		markW := 0
+		for _, h := range shown {
+			markW = max(markW, lipgloss.Width(h.mark()))
+		}
+		for _, h := range shown {
+			mark := h.mark()
+			out = append(out, strings.Repeat(" ", markW-lipgloss.Width(mark))+mark+" "+
+				lipgloss.NewStyle().Foreground(style.Muted).Render(safeText(histNotation(h))))
+		}
+	}
+	for i := range out {
+		out[i] = ansi.Truncate(out[i], w, "…")
+	}
+	return out
+}
+
+// askedParts is what the fields hold, as the user, relation and object of a
+// question.
+func (m Model) askedParts() (user, relation, object string) {
+	vals := m.qform.Values()
+	user, relation, object = queryParts(queryModes[m.qmode], [3]string(vals[:3]))
+	return strings.TrimSpace(user), strings.TrimSpace(relation), strings.TrimSpace(object)
+}
+
+// drawnParts is the question as it is drawn. A part is open while it is empty
+// or half typed; the part a list query asks for shows "?".
+func (m Model) drawnParts() (user, relation, object viz.Part) {
+	mode := queryModes[m.qmode]
+	u, r, o := m.askedParts()
+	word := func(s, empty string) viz.Part {
+		if s == "" {
+			return viz.Part{Text: empty, Open: true}
+		}
+		return viz.Part{Text: s}
+	}
+	id := func(s, empty string) viz.Part {
+		p := word(s, empty)
+		_, name, _ := strings.Cut(s, ":")
+		p.Open = name == ""
+		return p
+	}
+	// A bare type is all there is to say of the part asked for.
+	asked := func(s, empty string) viz.Part {
+		if s == "" || strings.Contains(s, ":") {
+			return id(s, empty)
+		}
+		typ, rel, userset := strings.Cut(s, "#")
+		if userset {
+			return viz.Part{Text: typ + ":?#" + rel}
+		}
+		return viz.Part{Text: typ + ":?"}
+	}
+	user, relation, object = id(u, "who"), word(r, "can what"), id(o, "on what")
+	switch mode {
+	case "list-objects":
+		object = asked(o, "on what")
+	case "list-users":
+		user = asked(u, "who")
+	case "list-relations":
+		relation = viz.Part{Text: "?"}
+	}
+	return user, relation, object
+}
+
+// questionView draws the question the fields ask, w cells wide.
+func (m Model) questionView(w int) string {
+	user, relation, object := m.drawnParts()
+	return viz.Question(user, relation, object, viz.Unanswered, w)
+}
+
+// questionSentence is the question in words, or "" while a part of it is open.
+func (m Model) questionSentence() string {
+	if u, r, o := m.drawnParts(); u.Open || r.Open || o.Open {
+		return ""
+	}
+	user, relation, object := m.askedParts()
+	user = viz.Bold(style.TupleUser, safeText(user))
+	relation = viz.Bold(style.TupleRelation, safeText(relation))
+	object = viz.Bold(style.TupleObject, safeText(object))
+	say := func(s string) string { return viz.Fg(style.Muted, s) }
+	switch queryModes[m.qmode] {
+	case "list-objects":
+		return say("On which ") + object + say(" does ") + user + say(" have ") + relation + say("?")
+	case "list-users":
+		return say("Which ") + user + say(" has ") + relation + say(" on ") + object + say("?")
+	case "list-relations":
+		return say("Which relations does ") + user + say(" have on ") + object + say("?")
+	}
+	return say("Does ") + user + say(" have ") + relation + say(" on ") + object + say("?")
+}
+
+// answerView is what stands under the drawing, at most w by rows: the query's
+// progress, its error or answer, or else the question in words.
+func (m Model) answerView(w, rows int) string {
+	var s string
+	switch r := m.result; {
+	case m.queryPendingGen != 0:
+		s = m.spinner.View() + " asking…"
+	case !m.hasResult || r.mode != "" && r.mode != queryModes[m.qmode]:
+		s = ansi.Wrap(m.questionSentence(), w, "")
+	case r.err != nil:
+		s = style.Failure.Width(w).Render("error: " + safeMultiline(r.err.Error()))
+	case r.badge:
+		s = m.checkCard(w, rows, false)
+	default:
+		s = listAnswer(r, w, false)
+	}
+	return clip(strings.Split(s, "\n"), w, rows)
+}

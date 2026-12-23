@@ -464,12 +464,11 @@ func (p accessPath) hops() int {
 	return n
 }
 
-// checkCard is a check's verdict with what grants or withholds it, no wider
-// than the pane and short enough to leave the query mode and summary above it.
-func (m Model) checkCard() string {
+// checkCard is a check's verdict with what grants or withholds it, at most w by
+// rows. said puts the answer in words beside the chip; without it the question
+// is already on screen.
+func (m Model) checkCard(w, rows int, said bool) string {
 	msg := m.result
-	w, h := m.contentSize()
-	rows := h - 3 // the mode strip, the form's summary and the Result label
 	user, rel, obj := safeText(msg.vals[0]), safeText(msg.vals[1]), safeText(msg.vals[2])
 
 	verdict := answerChip(msg)
@@ -477,14 +476,17 @@ func (m Model) checkCard() string {
 	if msg.ok {
 		link = " has "
 	}
-	said := viz.Bold(style.TupleUser, user) + viz.Fg(style.Muted, link) + viz.Bold(style.TupleRelation, rel) +
+	words := viz.Bold(style.TupleUser, user) + viz.Fg(style.Muted, link) + viz.Bold(style.TupleRelation, rel) +
 		viz.Fg(style.Muted, " on ") + viz.Bold(style.TupleObject, obj)
 	meta := style.Faint.Render(itoa(int(msg.ms)) + "ms")
 	var out []string
-	if head := verdict + "  " + said; lipgloss.Width(head)+1+lipgloss.Width(meta) <= w {
+	switch head := verdict + "  " + words; {
+	case !said:
+		out = []string{viz.Spread(verdict, meta, w)}
+	case lipgloss.Width(head)+1+lipgloss.Width(meta) <= w:
 		out = []string{viz.Spread(head, meta, w)}
-	} else {
-		out = []string{viz.Spread(verdict, meta, w), said}
+	default:
+		out = []string{viz.Spread(verdict, meta, w), words}
 	}
 	if len(msg.lines) > 1 { // the first repeats the question
 		for _, l := range msg.lines[1:] {
