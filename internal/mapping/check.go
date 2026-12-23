@@ -142,7 +142,28 @@ func (f *File) attribute(fd Finding) (rule int, section string) {
 			}
 		}
 	}
-	return rule, sectionOf(rest)
+	if section = sectionOf(rest); section == "" && rest != "" {
+		section = f.itemSectionAt(rule, fd.Line)
+	}
+	return rule, section
+}
+
+// itemSectionAt is the section of the rule's tuple or filter that line is in:
+// a template error names only the field (`user`, `object`), which both have.
+func (f *File) itemSectionAt(rule, line int) (section string) {
+	r, last := seqItem(mappingValue(f.root, "rules"), rule), 0
+	for _, s := range []string{"tuple", "filters"} {
+		for i := 0; ; i++ {
+			item := sectionItem(r, s, i)
+			if item == nil {
+				break
+			}
+			if item.Line <= line && item.Line > last {
+				last, section = item.Line, s
+			}
+		}
+	}
+	return section
 }
 
 // testsKeyLine is the 1-based line of the top-level `tests:` key, or 0.
