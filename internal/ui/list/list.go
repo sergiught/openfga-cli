@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/paginator"
@@ -173,27 +174,19 @@ func (l *List) Restyle() {
 		l.delegate.SetSpacing(1)
 	}
 	width := l.Model.Width()
-	// Selected rows carry a thick left border (1 col, outside Width in lipgloss
-	// v1), so cap the rendered row at width-1 to keep it within the list width.
-	// Use MaxWidth (truncate) rather than Width (which forces a wrap): a title the
-	// `/` filter has styled with FilterMatch is ANSI-laden, and wrapping it splits
-	// the highlighted row across several lines and tears the viewport. MaxWidth
-	// keeps the row on one line while preserving the selection border and padding.
-	selWidth := width - 1
-	if selWidth < 0 {
-		selWidth = 0
-	}
+	// The delegate cuts a row to the width before styling it. MaxWidth only keeps
+	// it there in a pane too narrow for the selection bar; Width would wrap it.
 	sel := SelectedStyle(!l.unfocused)
 	accent := sel.GetBorderLeftForeground()
 	l.delegate.Styles = list.DefaultItemStyles{
 		NormalTitle:   lipgloss.NewStyle().Foreground(style.Fg).Padding(0, 0, 0, 2),
 		NormalDesc:    lipgloss.NewStyle().Foreground(style.Muted).Padding(0, 0, 0, 2),
-		SelectedTitle: sel.MaxWidth(selWidth),
+		SelectedTitle: sel.MaxWidth(width),
 		SelectedDesc: lipgloss.NewStyle().
 			Border(lipgloss.ThickBorder(), false, false, false, true).
 			BorderForeground(accent).
 			Foreground(style.Muted).
-			Padding(0, 0, 0, 1).MaxWidth(selWidth),
+			Padding(0, 0, 0, 1).MaxWidth(width),
 		DimmedTitle: lipgloss.NewStyle().Foreground(style.Muted).Padding(0, 0, 0, 2),
 		DimmedDesc:  lipgloss.NewStyle().Foreground(style.Faintc).Padding(0, 0, 0, 2),
 		FilterMatch: lipgloss.NewStyle().Underline(true).Foreground(style.Keyword),
@@ -232,6 +225,42 @@ func (l *List) SetFocused(on bool) {
 	l.Restyle()
 }
 
+// filterMarkingTitles is the library's filter with its matches marked on the
+// items' titles, the text a row draws, instead of on their filter text.
+func filterMarkingTitles(items []Item) list.FilterFunc {
+	return func(term string, targets []string) []list.Rank {
+		ranks := list.DefaultFilter(term, targets)
+		for i, r := range ranks {
+			ranks[i].MatchedIndexes = titleMatches(items[r.Index].TitleText, targets[r.Index], r.MatchedIndexes)
+		}
+		return ranks
+	}
+}
+
+// titleMatches moves match positions from a row's filter text to its title,
+// word by word. Positions in a word the title does not show are dropped.
+func titleMatches(title, filter string, at []int) []int {
+	if title == filter {
+		return at
+	}
+	var moved []int
+	from, start := 0, 0 // byte offset in title, rune offset in filter
+	for _, word := range strings.Split(filter, " ") {
+		n := utf8.RuneCountInString(word)
+		if i := strings.Index(title[from:], word); i >= 0 && n > 0 {
+			shift := utf8.RuneCountInString(title[:from+i]) - start
+			for _, p := range at {
+				if p >= start && p < start+n {
+					moved = append(moved, p+shift)
+				}
+			}
+			from += i + len(word)
+		}
+		start += n + 1
+	}
+	return moved
+}
+
 // SetItems replaces the list items, re-running an applied "/" filter over them.
 //
 // bubbles hands that re-run back as a command carrying a FilterMatchesMsg, but
@@ -246,6 +275,7 @@ func (l *List) SetItems(items []Item) {
 	for i, it := range items {
 		rows[i] = it
 	}
+	l.Model.Filter = filterMarkingTitles(items)
 	if cmd := l.Model.SetItems(rows); cmd != nil {
 		// Update early-returns on a FilterMatchesMsg, so the command it hands back
 		// is always nil.

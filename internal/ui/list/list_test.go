@@ -907,3 +907,71 @@ func TestFilterViewKeepsTheCursorInSight(t *testing.T) {
 		t.Errorf("60 cells: %q, want the whole term", got)
 	}
 }
+
+// The filter reads a row's Filter text but marks its title, and the two often
+// differ: the marks must sit on the letters that matched, or nowhere.
+func TestFilterMarksTheMatchInTheTitle(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		item        Item
+		term, marks string
+	}{
+		{"same text", Item{TitleText: "user:anne"}, "anne", "anne"},
+		{"a mark before the name", Item{TitleText: "✓ organization.member.added", Filter: "organization.member.added member added"}, "member", "member"},
+		{"columns", Item{TitleText: "user:anne    reader → repo:cli", Filter: "user:anne reader repo:cli"}, "repo:cli", "repo:cli"},
+		{"text the title leaves out", Item{TitleText: "user:anne", Filter: "check user:anne"}, "check", ""},
+		{"wide letters", Item{TitleText: "→ zoë é", Filter: "zoë é"}, "é", "é"},
+		{"across two words", Item{TitleText: "user:anne    reader", Filter: "user:anne reader"}, "anne reader", "annereader"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := New()
+			l.SetItems([]Item{tc.item})
+			l.SetSize(60, 10)
+			l.Model.SetFilterText(tc.term)
+			if got := underlined(l.View()); got != tc.marks {
+				t.Errorf("underlined %q, want %q", got, tc.marks)
+			}
+		})
+	}
+}
+
+// underlined returns the letters of a rendered view drawn underlined, without
+// spaces.
+func underlined(view string) string {
+	var b strings.Builder
+	on := false
+	for _, part := range regexp.MustCompile(`\x1b\[[0-9;:]*m|[^\x1b]+`).FindAllString(view, -1) {
+		if codes, ok := strings.CutPrefix(part, "\x1b["); ok {
+			codes = strings.TrimSuffix(codes, "m")
+			on = codes != "" && codes != "0" && (on || slices.Contains(strings.Split(codes, ";"), "4"))
+			continue
+		}
+		if on {
+			b.WriteString(strings.Join(strings.Fields(part), ""))
+		}
+	}
+	return b.String()
+}
+
+// A cut row says so with an ellipsis, the selected one like the others.
+func TestCutRowsEndInAnEllipsis(t *testing.T) {
+	long := strings.Repeat("abcdefghij", 6)
+	for _, width := range []int{12, 30} {
+		l := New()
+		l.SetItems([]Item{{TitleText: long, DescText: long}, {TitleText: long, DescText: long}})
+		l.SetSize(width, 12)
+		rows := 0
+		for _, row := range strings.Split(ansi.Strip(l.View()), "\n") {
+			if !strings.Contains(row, "abc") {
+				continue
+			}
+			rows++
+			if w := lipgloss.Width(row); !strings.HasSuffix(row, "…") || w != width {
+				t.Errorf("width %d: row %q is %d wide, want an ellipsis in the last column", width, row, w)
+			}
+		}
+		if rows != 4 {
+			t.Errorf("width %d: %d rows show the text, want 4", width, rows)
+		}
+	}
+}
