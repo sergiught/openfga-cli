@@ -613,13 +613,6 @@ func TestLatePathIsDropped(t *testing.T) {
 			nm, _ := m.rerunHistory(histEntry{mode: "check", vals: [3]string{"user:bob", "viewer", "document:1"}})
 			return nm.(Model)
 		},
-		"another mode's query": func(t *testing.T, m Model) Model {
-			m.setQueryMode(1)
-			nm, _ := m.rerunHistory(histEntry{mode: "list-objects", vals: [3]string{"document", "viewer", "user:bob"}})
-			m = nm.(Model)
-			m.setQueryMode(0)
-			return m
-		},
 		"store switch": func(t *testing.T, m Model) Model {
 			m.selectStore(openfga.Store{ID: "s2"})
 			return m
@@ -657,6 +650,45 @@ func TestLatePathIsDropped(t *testing.T) {
 			m, _ = send(t, m, late)
 			if m.result.path != nil || m.result.finding || m.modeKept[0].res.finding || m.modeKept[0].res.path != nil {
 				t.Errorf("late path kept: %+v", m.result)
+			}
+		})
+	}
+}
+
+// A query in another mode leaves the check's search alone: the path still
+// arrives for the check it belongs to.
+func TestPathSurvivesAQueryInAnotherMode(t *testing.T) {
+	for name, run := range map[string]func(Model) Model{
+		"a query": func(m Model) Model {
+			nm, _ := m.rerunHistory(histEntry{mode: "list-objects", vals: [3]string{"document", "viewer", "user:bob"}})
+			return nm.(Model)
+		},
+		"the form": func(m Model) Model {
+			m.setQueryMode(1)
+			m.editing = true
+			m.qform.SetValues([]string{"document", "viewer", "user:bob"})
+			nm, _ := m.advanceQueryForm(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+			return nm.(Model)
+		},
+		"a refused query": func(m Model) Model {
+			m.setQueryMode(1)
+			m.setQueryError("bad input")
+			return m
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := pathModel(t, &pathStub{}, 150, 45)
+			m, _ = send(t, m, checkResult(m, true))
+			msg := checkResult(m, true)
+			m.startPath(&msg)
+			m.result, m.hasResult = msg, true
+			found := answer(m, nodes(at("user:anne"), at("team:eng", "member")))
+
+			m = run(m)
+			m.setQueryMode(0)
+			m, _ = send(t, m, found)
+			if !strings.Contains(card(m), "team:eng") {
+				t.Errorf("path lost:\n%s", card(m))
 			}
 		})
 	}

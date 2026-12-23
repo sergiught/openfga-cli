@@ -500,8 +500,8 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.beginLoad()
 		m.queryGen++
-		m.cancelPath()
 		if mode == "check" {
+			m.cancelPath()
 			m.cancelWhy()
 		}
 		gen := m.queryGen
@@ -546,8 +546,8 @@ func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 	qctx := h.qctx
 	m.beginLoad()
 	m.queryGen++
-	m.cancelPath()
 	if queryModes[m.qmode] == "check" {
+		m.cancelPath()
 		m.cancelWhy()
 	}
 	gen := m.queryGen

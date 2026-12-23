@@ -1677,8 +1677,8 @@ func (m *Model) setQueryMode(i int) {
 // load. Callers that do begin a load before validating (rerunHistory) must
 // call endLoad themselves alongside this.
 func (m *Model) setQueryError(msg string) {
-	m.cancelPath()
 	if m.qmode == 0 {
+		m.cancelPath()
 		m.cancelWhy()
 	}
 	m.result = queryResultMsg{err: errors.New(msg)}
