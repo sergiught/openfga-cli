@@ -2097,7 +2097,7 @@ func TestPopulateTuplesCompactIsSingleLine(t *testing.T) {
 }
 
 // TestPopulateAssertionsCompactFilterIsClean guards that compact mode keeps the
-// assertion's fuzzy-filter value free of the styled PASS/FAIL badge (which
+// assertion's "/" filter value free of the styled PASS/FAIL badge (which
 // carries ANSI escapes) that compact folds into the visible title.
 func TestPopulateAssertionsCompactFilterIsClean(t *testing.T) {
 	cl, _ := openfga.NewClient("http://localhost:8080")

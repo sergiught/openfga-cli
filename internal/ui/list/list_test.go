@@ -837,8 +837,8 @@ func TestHiddenTitleBarGivesItsRowToTheItems(t *testing.T) {
 	check("filtering, nothing typed")
 	typeInto(l, "row1")
 	check("filtering")
-	if got := len(l.Model.VisibleItems()); got != 12 { // 1, 10-19 and, fuzzily, 21
-		t.Errorf("%d rows match, want 12", got)
+	if got := len(l.Model.VisibleItems()); got != 11 { // 1 and 10-19, not 21
+		t.Errorf("%d rows match, want 11", got)
 	}
 	l.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !l.FilterApplied() {
@@ -971,5 +971,74 @@ func TestCutRowsEndInAnEllipsis(t *testing.T) {
 		if rows != 4 {
 			t.Errorf("width %d: %d rows show the text, want 4", width, rows)
 		}
+	}
+}
+
+func TestMatchWords(t *testing.T) {
+	rows := []string{"user:anne reader repo:one", "team:planning owner repo:two", "user:ANNE admin repo:one"}
+	for _, c := range []struct {
+		term string
+		want []int // rows, in list order
+	}{
+		{"ann", []int{0, 1, 2}},   // pl-ann-ing contains it
+		{"anne", []int{0, 2}},     // not the letters scattered over a row
+		{"one anne", []int{0, 2}}, // every word, any order
+		{"anne two", nil},
+		{"  ", []int{0, 1, 2}}, // blanks alone filter nothing
+	} {
+		var got []int
+		for _, r := range matchWords(c.term, rows) {
+			got = append(got, r.Index)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("matchWords(%q) rows = %v, want %v", c.term, got, c.want)
+		}
+	}
+}
+
+// Matched indexes are rune positions in the row's own text, sorted and unique.
+func TestMatchWordsMarks(t *testing.T) {
+	for _, c := range []struct {
+		term, row string
+		want      []int
+	}{
+		{"anne", "user:anne reader repo:one", []int{5, 6, 7, 8}},
+		{"an ann", "user:anne reader repo:one", []int{5, 6, 7}},
+		// Lower-casing changes the byte length of İ, not the rune positions.
+		{"str", "İstanbul straße", []int{9, 10, 11}},
+		{"ist", "İstanbul straße", []int{0, 1, 2}},
+		{"STRASSE straße", "İstanbul straße", nil},
+	} {
+		ranks := matchWords(c.term, []string{c.row})
+		if c.want == nil {
+			if len(ranks) != 0 {
+				t.Errorf("matchWords(%q, %q) = %v, want no match", c.term, c.row, ranks)
+			}
+			continue
+		}
+		if len(ranks) != 1 || !slices.Equal(ranks[0].MatchedIndexes, c.want) {
+			t.Errorf("matchWords(%q, %q) = %v, want marks %v", c.term, c.row, ranks, c.want)
+		}
+	}
+}
+
+// Typing a filter hides the rows that only hold the letters apart, and leaves
+// the rest in their original order.
+func TestFilterKeepsRowOrder(t *testing.T) {
+	l := New()
+	l.SetSize(60, 20)
+	l.SetItems([]Item{
+		{TitleText: "team reads all"},
+		{TitleText: "r-e-a-d-e-r"},
+		{TitleText: "repo:cli viewer and admin"},
+		{TitleText: "reader"},
+	})
+	typeInto(l, "/read")
+	var got []string
+	for _, it := range l.Model.VisibleItems() {
+		got = append(got, it.(Item).TitleText)
+	}
+	if want := []string{"team reads all", "reader"}; !slices.Equal(got, want) {
+		t.Fatalf("visible = %q, want %q", got, want)
 	}
 }

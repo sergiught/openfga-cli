@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"charm.land/bubbles/v2/list"
@@ -225,11 +226,38 @@ func (l *List) SetFocused(on bool) {
 	l.Restyle()
 }
 
-// filterMarkingTitles is the library's filter with its matches marked on the
-// items' titles, the text a row draws, instead of on their filter text.
+// matchWords is the "/" filter: it keeps the rows that contain every word of
+// term, in any order and ignoring case, and leaves them in list order. Each
+// word's first occurrence is marked, in rune positions of the row as written
+// (lower-casing rune by rune keeps them, though not the byte offsets).
+func matchWords(term string, targets []string) []list.Rank {
+	words := strings.Fields(strings.Map(unicode.ToLower, term))
+	ranks := []list.Rank{}
+rows:
+	for i, target := range targets {
+		row := strings.Map(unicode.ToLower, target)
+		var marks []int
+		for _, word := range words {
+			at := strings.Index(row, word)
+			if at < 0 {
+				continue rows
+			}
+			from := utf8.RuneCountInString(row[:at])
+			for p := range utf8.RuneCountInString(word) {
+				marks = append(marks, from+p)
+			}
+		}
+		slices.Sort(marks)
+		ranks = append(ranks, list.Rank{Index: i, MatchedIndexes: slices.Compact(marks)})
+	}
+	return ranks
+}
+
+// filterMarkingTitles is matchWords with its matches marked on the items'
+// titles, the text a row draws, instead of on their filter text.
 func filterMarkingTitles(items []Item) list.FilterFunc {
 	return func(term string, targets []string) []list.Rank {
-		ranks := list.DefaultFilter(term, targets)
+		ranks := matchWords(term, targets)
 		for i, r := range ranks {
 			ranks[i].MatchedIndexes = titleMatches(items[r.Index].TitleText, targets[r.Index], r.MatchedIndexes)
 		}
@@ -267,7 +295,7 @@ func titleMatches(title, filter string, at []int) []int {
 // that message is applied by whichever list receives it — so a caller that
 // routes messages by "the section on screen" can hand one list's matches to
 // another, or drop it entirely and leave a filtered list rendering nothing. It
-// is pure fuzzy matching over the items just set, with nothing to wait on, so
+// is pure text matching over the items just set, with nothing to wait on, so
 // it runs inline here instead and never escapes. (bubbles does the same in its
 // own Model.SetFilterText.)
 func (l *List) SetItems(items []Item) {
