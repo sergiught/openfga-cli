@@ -457,7 +457,8 @@ func TestFooterHidesStoreKeysWithoutAStore(t *testing.T) {
 		hints   []string
 	}{
 		{"model", secModel, []string{"e edit DSL", "m switch model", "B benchmark", "r reload"}},
-		{"tuples", secTuples, []string{"a add", "f server filter"}},
+		{"tuples", secTuples, []string{"a add", "f server filter", "d delete", "v compact", "r reload"}},
+		{"changes", secChanges, []string{"v compact", "r reload"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := sizedModel(t, 160, 40)
@@ -473,7 +474,7 @@ func TestFooterHidesStoreKeysWithoutAStore(t *testing.T) {
 				}
 			}
 			keys := strings.Join(m.statusKeys(), " | ")
-			for _, h := range []string{"e edit DSL", "m switch", "f server filter", "a add"} {
+			for _, h := range []string{"e edit DSL", "m switch", "f server filter", "a add", "r reload"} {
 				if strings.Contains(keys, h) {
 					t.Errorf("no store: status keys %q still advertise %q", keys, h)
 				}

@@ -129,6 +129,9 @@ func (m Model) statusKeys() []string {
 		}
 		return []string{"↑↓ move", "/ filter", "f server filter", "a add", "d delete", "r reload", m.compactHint(), m.escHint()}
 	case secChanges:
+		if m.storeID == "" {
+			return []string{"↑↓ move", "/ filter", m.escHint()}
+		}
 		return []string{"↑↓ move", "/ filter", "r reload", m.compactHint(), m.escHint()}
 	case secQuery:
 		keys := []string{"i/↵ edit", "ctrl+s run", "tab mode"}
@@ -422,10 +425,13 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	case secTuples:
 		groups = [][2]string{{"a", "add"}, {"d", "delete"}, {"/", "filter"}, {"f", "server filter"}, {"v", "compact"}, {"r", "reload"}}
 		if m.storeID == "" {
-			groups = [][2]string{{"d", "delete"}, {"/", "filter"}, {"v", "compact"}, {"r", "reload"}}
+			groups = [][2]string{{"/", "filter"}} // nothing to act on until a store is selected
 		}
 	case secChanges:
 		groups = [][2]string{{"/", "filter"}, {"v", "compact"}, {"r", "reload"}}
+		if m.storeID == "" {
+			groups = [][2]string{{"/", "filter"}}
+		}
 	case secQuery:
 		groups = [][2]string{{"↵", "edit"}, {"ctrl+s", "run"}, {"tab", "mode"}, {"H", "recent"}}
 		if m.queryWhyReady() {
