@@ -193,7 +193,8 @@ func (s *pathSearch) visit(obj, rel string) pathVerdict {
 	switch {
 	case s.stopped():
 		return v
-	case own.found && !own.conditioned && s.model != nil && s.model.GrantsDirectly(typ, rel):
+	case own.found && !own.conditioned && s.model != nil && s.model.GrantsDirectly(typ, rel) &&
+		s.model.AcceptsUnconditioned(s.user, rel, obj):
 		v.drawn = true
 	default:
 		if !s.spend() {

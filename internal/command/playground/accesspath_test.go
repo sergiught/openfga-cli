@@ -126,6 +126,40 @@ func TestPathForADirectTupleNeedsNoExpand(t *testing.T) {
 	}
 }
 
+// A Read also returns tuples written for an older model, so a direct one ends
+// the search only when the model still accepts it.
+func TestPathDrawsNoTupleTheModelNoLongerAccepts(t *testing.T) {
+	g := &fakeGraph{
+		model: dslGraph(t, `type team
+  relations
+    define member: [user]
+type document
+  relations
+    define viewer: [team#member]
+`),
+		tuples:  map[string]bool{"user:anne viewer document:1": false, "user:anne member team:eng": false},
+		trees:   map[string]*fga.ResNode{"document:1#viewer": users("team:eng#member")},
+		allowed: map[string]bool{"user:anne member team:eng": true},
+	}
+	wantPath(t, find(g, "viewer", "document:1"),
+		nodes(at("user:anne"), at("team:eng", "member"), at("document:1", "viewer")))
+}
+
+func TestPathStopsAtADirectTupleTheModelAlsoAcceptsConditioned(t *testing.T) {
+	g := &fakeGraph{model: dslGraph(t, `type document
+  relations
+    define viewer: [user, user with soon]
+
+condition soon(x: int) {
+  x < 1
+}
+`), tuples: map[string]bool{"user:anne viewer document:1": false}}
+	wantPath(t, find(g, "viewer", "document:1"), nodes(at("user:anne"), at("document:1", "viewer")))
+	if len(g.calls) != 1 {
+		t.Errorf("calls = %q, want the one read", g.calls)
+	}
+}
+
 func TestPathThroughAGroup(t *testing.T) {
 	g := &fakeGraph{
 		model:   dslGraph(t, groupModel),

@@ -69,13 +69,26 @@ func (g Graph) HasConditions() bool {
 // "user:*", "folder:x") on relation of object's type, and never with a
 // condition, so a tuple of that shape always holds.
 func (g Graph) PlainLink(subject, relation, object string) bool {
+	plain, conditioned := g.linkRefs(subject, relation, object)
+	return plain && !conditioned
+}
+
+// AcceptsUnconditioned reports whether the model accepts a tuple of subject's
+// shape on relation of object's type with no condition on it.
+func (g Graph) AcceptsUnconditioned(subject, relation, object string) bool {
+	plain, _ := g.linkRefs(subject, relation, object)
+	return plain
+}
+
+// linkRefs says whether subject's shape is accepted on relation of object's
+// type without a condition, and whether it is with one.
+func (g Graph) linkRefs(subject, relation, object string) (plain, conditioned bool) {
 	if g.src == nil {
-		return false
+		return false, false
 	}
 	typ, _, _ := strings.Cut(object, ":")
 	name, member, _ := strings.Cut(subject, "#")
 	subjectType, id, _ := strings.Cut(name, ":")
-	accepted := false
 	for _, td := range g.src.TypeDefinitions {
 		if td.Type != typ || td.Metadata == nil {
 			continue
@@ -85,12 +98,13 @@ func (g Graph) PlainLink(subject, relation, object string) bool {
 				continue
 			}
 			if ref.Condition != "" {
-				return false
+				conditioned = true
+			} else {
+				plain = true
 			}
-			accepted = true
 		}
 	}
-	return accepted
+	return plain, conditioned
 }
 
 // ModelID is the id of the model the graph was parsed from, "" when unknown.
