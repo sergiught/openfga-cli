@@ -194,6 +194,28 @@ func TestOtherTuplesComeFromTheServer(t *testing.T) {
 	}
 }
 
+func TestOtherTuplesHeadingNamesTheObject(t *testing.T) {
+	long := "document:" + strings.Repeat("x", 200)
+	for _, tc := range []struct {
+		w            int
+		object, want string
+	}{
+		{150, "document:roadmap", objectHeading + " (document:roadmap)\n"},
+		{110, "document:roadmap", objectHeading + "\n(document:roadmap)\n"}, // the narrowest split
+		{150, long, "x…)\n"},
+		{110, long, "x…)\n"},
+	} {
+		m := tuplesModel(t, &objectStub{}, tc.w, 45, tupleOn("user:anne", tc.object))
+		body := detailText(m)
+		if !strings.Contains(body, tc.want) {
+			t.Errorf("at %d columns want %q:\n%s", tc.w, tc.want, body)
+		}
+		if got := lipgloss.Width(body); got > m.kvWidth() {
+			t.Errorf("at %d columns the detail is %d wide in %d", tc.w, got, m.kvWidth())
+		}
+	}
+}
+
 func TestOtherTuplesStates(t *testing.T) {
 	many := []string{"user:anne"}
 	for i := range 40 {

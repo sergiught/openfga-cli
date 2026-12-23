@@ -195,7 +195,14 @@ func (m Model) stampLines(head string, t time.Time, indent, w int) []string {
 // otherTupleRows lists the other tuples on key's object in room lines, or
 // nothing when not even one row fits under the heading.
 func (m Model) otherTupleRows(key openfga.TupleKey, w, room int) []string {
-	out := []string{"", viz.Fg(style.Muted, objectHeading), ""}
+	out := []string{"", viz.Fg(style.Muted, objectHeading)}
+	object := viz.Fg(style.Muted, "(") + viz.Fg(style.Fg, ansi.Truncate(safeText(key.Object), max(w-2, 1), "…")) + viz.Fg(style.Muted, ")")
+	if len(objectHeading)+1+lipgloss.Width(object) <= w {
+		out[1] += " " + object
+	} else {
+		out = append(out, object)
+	}
+	out = append(out, "")
 	room -= len(out)
 	if room < 1 {
 		return nil
