@@ -617,6 +617,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // superseded by a newer assertion run against the same store
 		}
 		if msg.err != nil {
+			// The run ended without verdicts, so the earlier ones are out of date.
+			m.assertResults, m.assertSummary = nil, ""
+			m.populateAssertions()
+			m.resize()
 			return m, m.toastErr("assertion test", msg.err)
 		}
 		m.connLost = false
@@ -643,6 +647,12 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // superseded by a newer assertion run against the same store
 		}
 		if msg.err != nil {
+			// Its earlier verdict is out of date; the others still stand.
+			if msg.idx < len(m.assertResults) {
+				m.assertResults[msg.idx] = assertResult{}
+				m.populateAssertions()
+				m.resize()
+			}
 			return m, m.toastErr("assertion", msg.err)
 		}
 		m.connLost = false
