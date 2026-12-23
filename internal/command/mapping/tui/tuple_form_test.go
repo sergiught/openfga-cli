@@ -480,3 +480,17 @@ func TestTabbingThroughAMultilineTupleWhenChangesNothing(t *testing.T) {
 		})
 	}, openForm)
 }
+
+// Opening a tuple and leaving it must not shorten the fields nobody touched.
+func TestALongTemplateSurvivesEditingAnotherField(t *testing.T) {
+	user := "user:{{ input." + strings.Repeat("a", 1982) + " }}"
+	h, f := formOn(t, tuplesDoc(mapping.Tuple{User: user, Relation: "member", Object: "organization:acme"}), nil)
+	f.form.FocusIndex(int(fieldObject))
+	h.press("end")
+	h.typeText("x")
+	h.press("esc")
+	got := h.s.Doc.Rules[0].Tuples[0]
+	if got.User != user {
+		t.Fatalf("user has %d runes, want %d", len(got.User), len(user))
+	}
+}

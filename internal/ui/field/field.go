@@ -6,6 +6,7 @@ package field
 import (
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	binding "charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textarea"
@@ -50,12 +51,10 @@ type Field struct {
 	set      string   // value() right after that
 }
 
-// maxTextRunes caps single-line fields; text areas are not capped.
-const maxTextRunes = 1024
-
-// maxSecretRunes caps masked fields higher: a JWT bearer token runs 1-2 KB
-// and a truncated credential would be saved and fail later with a 401.
-const maxSecretRunes = 16384
+// maxTextRunes caps what can be typed or pasted into a single-line field,
+// masked or not; text areas are not capped. It is far above any real value,
+// because a field cuts without a word and forms write their values back.
+const maxTextRunes = 256 << 10
 
 // New returns a text field with the given label and placeholder.
 func New(label, placeholder string) *Field {
@@ -163,7 +162,6 @@ func (f *Field) Secret() *Field {
 	if f.kind == kindText {
 		f.in.EchoMode = textinput.EchoPassword
 		f.in.EchoCharacter = '•'
-		f.in.CharLimit = maxSecretRunes
 	}
 	return f
 }
@@ -357,7 +355,10 @@ func (f *Field) setValue(s string) {
 		f.area.MoveToBegin() // as below: start where reading starts
 		return
 	}
-	f.in.SetValue(style.SanitizeTerminal(s))
+	clean := style.SanitizeTerminal(s)
+	// A loaded value is never cut, whatever its length.
+	f.in.CharLimit = max(maxTextRunes, utf8.RuneCountInString(clean))
+	f.in.SetValue(clean)
 	// SetValue leaves the caret at the end, which scrolls a value wider than the
 	// field so only its tail is on screen — and the input marks no ellipsis, so
 	// "organization:{{ input.data.object.organization.id }}" is drawn as

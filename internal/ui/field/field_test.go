@@ -839,38 +839,48 @@ func TestFormFieldIsOneNoteRowTall(t *testing.T) {
 	}
 }
 
-func TestTextFieldCapsAt1024Runes(t *testing.T) {
-	big := strings.Repeat("é", 5000)
+func TestTextFieldCapsTypingAtTheLimit(t *testing.T) {
+	big := strings.Repeat("é", 1<<19)
 	f := NewForm(New("Name", ""))
 	f.Insert(0, big)
-	if n := len([]rune(f.Values()[0])); n != 1024 {
-		t.Fatalf("insert kept %d runes, want 1024", n)
+	if n := len([]rune(f.Values()[0])); n != 256<<10 {
+		t.Fatalf("insert kept %d runes, want %d", n, 256<<10)
 	}
 	g := NewForm(New("Name", ""))
 	g.Init()
 	g.Update(tea.PasteMsg{Content: big})
-	if n := len([]rune(g.Values()[0])); n != 1024 {
-		t.Fatalf("paste kept %d runes, want 1024", n)
+	if n := len([]rune(g.Values()[0])); n != 256<<10 {
+		t.Fatalf("paste kept %d runes, want %d", n, 256<<10)
 	}
 	a := NewForm(NewArea("Expr", ""))
-	a.Insert(0, big)
+	a.Insert(0, strings.Repeat("é", 5000))
 	if n := len([]rune(a.Values()[0])); n != 5000 {
 		t.Fatalf("area kept %d runes, want 5000", n)
 	}
 }
 
-func TestSecretFieldAcceptsALongTokenAndCapsAt16384(t *testing.T) {
+func TestSecretFieldCapsAtTheSameLimit(t *testing.T) {
 	f := NewForm(New("Token", "").Secret())
 	f.Init()
-	f.Update(tea.PasteMsg{Content: strings.Repeat("t", 4000)})
-	if n := len(f.Values()[0]); n != 4000 {
-		t.Fatalf("secret kept %d runes, want 4000", n)
+	f.Update(tea.PasteMsg{Content: strings.Repeat("t", 20000)})
+	if n := len(f.Values()[0]); n != 20000 {
+		t.Fatalf("secret kept %d runes, want 20000", n)
 	}
-	g := NewForm(New("Token", "").Secret())
-	g.Init()
-	g.Update(tea.PasteMsg{Content: strings.Repeat("t", 20000)})
-	if n := len(g.Values()[0]); n != 16384 {
-		t.Fatalf("secret kept %d runes, want 16384", n)
+	f.Update(tea.PasteMsg{Content: strings.Repeat("t", 1<<19)})
+	if n := len(f.Values()[0]); n != 256<<10 {
+		t.Fatalf("secret kept %d runes, want %d", n, 256<<10)
+	}
+}
+
+// What a form is filled with is never cut: a form writes its fields back.
+func TestALoadedValueLongerThanTheLimitComesBackWhole(t *testing.T) {
+	long := strings.Repeat("a", 300_000)
+	for _, fl := range []*Field{New("Name", ""), New("Token", "").Secret()} {
+		f := NewForm(fl)
+		f.SetValues([]string{long})
+		if got := f.Values()[0]; got != long {
+			t.Fatalf("loaded value came back with %d runes, want %d", len(got), len(long))
+		}
 	}
 }
 
