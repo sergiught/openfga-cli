@@ -1591,8 +1591,8 @@ func (m Model) sidebarReplays(key string) bool {
 		return m.section == secModel
 	case "f":
 		return m.section == secTuples
-	case "a":
-		return m.section != secQuery // it saves the answer, which is the panel's
+	case "a", "y":
+		return m.section != secQuery // they act on the answer, which is the panel's
 	}
 	return true
 }
@@ -1669,6 +1669,11 @@ func (m Model) handleModelPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, loadModelByIDCmd(m.reqCtx, m.client, m.storeID, id, m.modelGen)
 		}
 		return m, nil
+	case "y":
+		if m.modelsList.SettingFilter() {
+			break // typed into the filter
+		}
+		return m.copySelected()
 	case "esc", "q":
 		if msg.String() == "q" && m.modelsList.SettingFilter() {
 			break // typed into the filter

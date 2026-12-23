@@ -118,9 +118,10 @@ func TestPickerFooterMatchesDialogVerbs(t *testing.T) {
 		name  string
 		setup func(m *Model)
 		verb  string
+		extra string // the dialog's own keys, before esc
 	}{
-		{"models", func(m *Model) { m.section = secModel; m.modelPicking = true }, "load"},
-		{"history", func(m *Model) { m.section = secQuery; m.historyPicking = true }, "rerun"},
+		{"models", func(m *Model) { m.section = secModel; m.modelPicking = true }, "load", "y copy · "},
+		{"history", func(m *Model) { m.section = secQuery; m.historyPicking = true }, "rerun", ""},
 	} {
 		m := helpModel(140, 32, secModel)
 		tc.setup(&m)
@@ -130,7 +131,7 @@ func TestPickerFooterMatchesDialogVerbs(t *testing.T) {
 				t.Errorf("%s: status row lacks %q: %q", tc.name, want, row)
 			}
 		}
-		if body := strings.Join(boxText(m), " "); !strings.Contains(body, "↑↓ choose · / filter · enter "+tc.verb+" · esc cancel") {
+		if body := strings.Join(boxText(m), " "); !strings.Contains(body, "↑↓ choose · / filter · enter "+tc.verb+" · "+tc.extra+"esc cancel") {
 			t.Errorf("%s: dialog hint: %q", tc.name, body)
 		}
 	}

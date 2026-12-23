@@ -789,7 +789,7 @@ func (m Model) queryBody() string {
 	}
 	// A list cut short is laid out again, so that it says how many it left out.
 	if len(out) > 0 && len(out) < len(core) && m.answerShown() && !m.result.badge {
-		out = strings.Split(listAnswer(m.result, w, len(out), true), "\n")
+		out = strings.Split(listAnswer(m.result, w, len(out), true, m.queryCopies()), "\n")
 	}
 	rows := []string{strip, formView}
 	rows = append(rows, out...)
@@ -864,14 +864,15 @@ func (m Model) renderResult() string {
 		// Short of the mode strip, the form's summary and the Result label.
 		return m.checkCard(w, h-3, true)
 	}
-	return listAnswer(m.result, w, 0, true)
+	return listAnswer(m.result, w, 0, true, false)
 }
 
 // listAnswer is a list result: its chip and time, and what was found or a
 // sentence saying nothing was. In one column it has a title; in two the drawing
 // above asks the question, and a blank row stands for it. rows above 0 is how
-// many lines there are for it: a longer list ends saying how many it left out.
-func listAnswer(msg queryResultMsg, w, rows int, stacked bool) string {
+// many lines there are for it: a longer list ends saying how many it left out,
+// and, where copies, that y copies those too.
+func listAnswer(msg queryResultMsg, w, rows int, stacked, copies bool) string {
 	meta := style.Faint.Render(itoa(int(msg.ms)) + "ms")
 	head := []string{answerChip(msg) + "  " + meta, ""}
 	if stacked {
@@ -908,7 +909,11 @@ func listAnswer(msg queryResultMsg, w, rows int, stacked bool) string {
 			used -= lipgloss.Height(found[len(found)-1])
 			found = found[:len(found)-1]
 		}
-		found = append(found, style.Faint.Render(icons.ASCII("⋯ ")+itoa(len(msg.lines)-len(found))+" more"))
+		more := icons.ASCII("⋯ ") + itoa(len(msg.lines)-len(found)) + " more"
+		if all := more + " · y copies all"; copies && lipgloss.Width(all) <= w {
+			more = all
+		}
+		found = append(found, style.Faint.Render(more))
 	}
 	return strings.Join(append(head, found...), "\n")
 }

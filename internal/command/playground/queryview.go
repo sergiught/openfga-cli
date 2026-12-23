@@ -245,7 +245,7 @@ func (m Model) answerView(w, rows int) string {
 	case r.badge:
 		s = m.checkCard(w, rows, false)
 	default:
-		s = listAnswer(r, w, rows, false)
+		s = listAnswer(r, w, rows, false, m.queryCopies())
 	}
 	return clip(strings.Split(s, "\n"), w, rows)
 }

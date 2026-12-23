@@ -1,0 +1,77 @@
+package playground
+
+import (
+	"fmt"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
+)
+
+// copyText is what y copies in the current section and how the toast names it.
+// text is "" when there is nothing.
+func (m Model) copyText() (text, what string) {
+	switch m.section {
+	case secStores:
+		if it, ok := m.storesList.Selected(); ok && it.Index < len(m.stores) {
+			id := m.stores[it.Index].ID
+			return id, "store ID " + id
+		}
+	case secModel:
+		id := m.modelID
+		if m.modelPicking {
+			id = ""
+			if it, ok := m.modelsList.Selected(); ok && it.Index < len(m.models) {
+				id = m.models[it.Index].ID
+			}
+		}
+		if id != "" {
+			return id, "model ID " + id
+		}
+	case secTuples:
+		if it, ok := m.tuplesList.Selected(); ok && it.Index < len(m.tuples) {
+			k := m.tuples[it.Index].Key
+			s := k.User + " " + k.Relation + " " + k.Object
+			return s, s
+		}
+	case secQuery:
+		if !m.answerShown() {
+			break
+		}
+		r := m.result
+		if r.badge {
+			user, relation, object := queryParts(r.mode, r.vals)
+			s := user + " " + relation + " " + object
+			return s, s
+		}
+		if n := len(r.lines); n > 0 {
+			noun := strings.TrimSuffix(strings.TrimPrefix(r.mode, "list-"), "s")
+			what = plural(n, noun)
+			if n >= 1000 {
+				what = fmt.Sprintf("%d,%03d %ss", n/1000, n%1000, noun)
+			}
+			return strings.Join(r.lines, "\n"), what
+		}
+	}
+	return "", ""
+}
+
+// copySelected sends what y copies to the terminal's clipboard. The terminal
+// does not say whether it took it.
+func (m Model) copySelected() (tea.Model, tea.Cmd) {
+	text, what := m.copyText()
+	if text == "" {
+		m.status = "nothing to copy yet"
+		return m, m.toasts.Push(toast.Info, m.status)
+	}
+	m.status = "copied " + safeText(what)
+	return m, tea.Batch(tea.SetClipboard(text), m.toasts.Push(toast.Info, m.status))
+}
+
+// queryCopies is whether y, pressed now, reaches Tuple Queries' answer: no
+// field, sidebar, tree, picker or dialog has the keyboard.
+func (m Model) queryCopies() bool {
+	return m.focus == shell.FocusPanel && !m.modeOwnsKeyboard() && !m.overlayOpen() && m.formKind == formNone
+}

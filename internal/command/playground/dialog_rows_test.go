@@ -208,7 +208,7 @@ func TestPickerKeepsLongHintOutsideTheSmallRegime(t *testing.T) {
 		if has := strings.Contains(got, "enter load"); has == small {
 			t.Errorf("%dx%d: long hint shown = %v:\n%s", sz[0], sz[1], has, got)
 		}
-		if small && (!strings.Contains(got, "↵ load · esc") || !strings.Contains(got, "model-1")) {
+		if small && (!strings.Contains(got, "↵ load · y · esc") || !strings.Contains(got, "model-1")) {
 			t.Errorf("%dx%d: want the short hint and an item:\n%s", sz[0], sz[1], got)
 		}
 	}

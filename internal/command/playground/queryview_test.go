@@ -807,16 +807,16 @@ func TestLongListSaysHowManyItLeftOut(t *testing.T) {
 
 	// A list that just fits is shown whole.
 	msg := queryResultMsg{mode: "list-objects", lines: lines(5)}
-	if got := ansi.Strip(listAnswer(msg, 40, 7, false)); strings.Contains(got, "more") || !strings.Contains(got, "repo:r4") {
+	if got := ansi.Strip(listAnswer(msg, 40, 7, false, false)); strings.Contains(got, "more") || !strings.Contains(got, "repo:r4") {
 		t.Errorf("five rows in five:\n%s", got)
 	}
-	if got := ansi.Strip(listAnswer(msg, 40, 6, false)); !strings.Contains(got, "⋯ 2 more") {
+	if got := ansi.Strip(listAnswer(msg, 40, 6, false, false)); !strings.Contains(got, "⋯ 2 more") {
 		t.Errorf("five rows in four:\n%s", got)
 	}
 
 	defer icons.Apply(icons.Current())
 	icons.Apply(icons.ModeOff)
-	if got := ansi.Strip(listAnswer(msg, 40, 6, false)); !strings.Contains(got, "… 2 more") || strings.Contains(got, "⋯") {
+	if got := ansi.Strip(listAnswer(msg, 40, 6, false, false)); !strings.Contains(got, "… 2 more") || strings.Contains(got, "⋯") {
 		t.Errorf("with glyphs off:\n%s", got)
 	}
 }

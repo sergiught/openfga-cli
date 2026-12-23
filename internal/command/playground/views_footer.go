@@ -61,7 +61,11 @@ func (m Model) statusKeys() []string {
 		// whole playground rather than just the in-flight suite.
 		return []string{"running…", "esc back", "ctrl+c quit"}
 	case m.section == secModel && m.modelPicking:
-		return []string{"↑↓ choose", "/ filter", "↵ load", "esc cancel"}
+		keys := []string{"↑↓ choose", "/ filter", "↵ load"}
+		if text, _ := m.copyText(); text != "" {
+			keys = append(keys, "y copy")
+		}
+		return append(keys, "esc cancel")
 	case m.section == secQuery && m.historyPicking:
 		return []string{"↑↓ choose", "/ filter", "↵ rerun", "esc cancel"}
 	case m.section == secQuery && m.editing:
@@ -535,6 +539,10 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	// Last, so it is the first to drop at narrow widths.
 	if m.focus == shell.FocusSidebar {
 		acts = append(acts, shell.Action{Key: "ctrl+k", Label: "palette"})
+	}
+	// After all of them, so that it never pushes another one out.
+	if text, _ := m.copyText(); text != "" && (m.section != secQuery || m.focus == shell.FocusPanel) {
+		acts = append(acts, shell.Action{Key: "y", Label: "copy"})
 	}
 	return acts, tail
 }

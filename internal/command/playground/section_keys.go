@@ -138,6 +138,8 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 
 	case secStores:
 		switch key {
+		case "y":
+			return m.copySelected()
 		case "enter":
 			if it, ok := m.storesList.Selected(); ok && it.Index < len(m.stores) {
 				// Hoisted: selectStore mutates m through a pointer (renewing
@@ -205,6 +207,8 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			}
 		}
 		switch key {
+		case "y":
+			return m.copySelected()
 		case "B":
 			cmd := m.openBench()
 			return m, cmd
@@ -320,6 +324,8 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 
 	case secTuples:
 		switch key {
+		case "y":
+			return m.copySelected()
 		case "a":
 			if m.storeID == "" {
 				m.status = "select a store first"
@@ -438,6 +444,8 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			return m, m.toasts.Push(toast.Info, m.status)
 		case "a":
 			return m.saveAsAssertion()
+		case "y":
+			return m.copySelected()
 		case "H":
 			if len(m.history) == 0 {
 				m.status = "no recent queries yet"

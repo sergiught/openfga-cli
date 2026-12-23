@@ -62,8 +62,9 @@ func TestSidebarKeyRunsAdvertisedPanelAction(t *testing.T) {
 func TestSidebarFooterOffersThePalette(t *testing.T) {
 	m := sidebarModel(secStores)
 	acts, _ := m.footerActions()
-	if last := acts[len(acts)-1]; last.Key != "ctrl+k" {
-		t.Fatalf("last action = %+v, want ctrl+k palette", last)
+	// Only copying comes after it.
+	if before := acts[len(acts)-2]; before.Key != "ctrl+k" || acts[len(acts)-1].Key != "y" {
+		t.Fatalf("actions = %+v, want ctrl+k palette and then y copy last", acts)
 	}
 	got, _ := clickFooter(t, m, "ctrl+k palette")
 	if !got.paletteOpen {

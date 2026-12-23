@@ -430,7 +430,7 @@ func TestFooterCarriesTheSectionActionsAndNoToolbarRow(t *testing.T) {
 	m.width, m.height = 140, 40
 	frame := strings.Split(ansi.Strip(m.viewString()), "\n")
 	foot := frame[len(frame)-1]
-	for _, want := range []string{"a add", "d delete", "r reload", "esc back", "? help"} {
+	for _, want := range []string{"a add", "d delete", "r reload", "esc back", "? more"} { // "y copy" is the one left out
 		if !strings.Contains(foot, want) {
 			t.Errorf("footer %q lacks %q", foot, want)
 		}
