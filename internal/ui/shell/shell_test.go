@@ -191,7 +191,7 @@ func TestTopBarCarriesTheBrandButNotTheVersion(t *testing.T) {
 		t.Fatal("sidebar must not carry the tagline")
 	}
 	if !strings.Contains(plain, "◆ OpenFGA") || strings.Contains(plain, "╱╱╱") {
-		t.Fatal("sidebar must carry the slim wordmark and no hatch bands")
+		t.Fatal("sidebar must carry the slim logo and no hatch bands")
 	}
 }
 
@@ -250,7 +250,7 @@ func TestBadgeRendersInTheTopBarAtAnyWidth(t *testing.T) {
 	s.SetMain("Query", "body")
 	out := stripAnsi(s.View())
 	if !strings.Contains(out, "◆ OpenFGA") || strings.Contains(out, "▟███▙") {
-		t.Fatal("wide sidebar must render the slim wordmark, not the block art")
+		t.Fatal("wide sidebar must render the slim logo, not the block art")
 	}
 	if strings.Contains(out, "authorization playground") {
 		t.Fatal("brand line must not show tagline")

@@ -618,14 +618,14 @@ func wbTestLabel(name, stem string) string {
 	return strings.TrimPrefix(name, stem+"/")
 }
 
-// wbDetailShareNum/wbDetailShareDen cap the verbose detail pane at 2/5 (40%) of
-// the pane height, so the navigator tree above always keeps the majority.
 // passMeterMax and coverageMeterMax bound the meters on a wide pane.
 const (
 	passMeterMax     = 48
 	coverageMeterMax = 40
 )
 
+// wbDetailShareNum/wbDetailShareDen cap the verbose detail pane at 2/5 (40%) of
+// the pane height, so the navigator tree above always keeps the majority.
 const (
 	wbDetailShareNum = 2
 	wbDetailShareDen = 5
