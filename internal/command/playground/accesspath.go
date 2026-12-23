@@ -478,8 +478,8 @@ func (m Model) checkCard() string {
 		verdict = style.Chip(" "+icons.I().Check+" ALLOWED ", style.OnAccent, style.Green)
 		link = " has "
 	}
-	said := viz.Bold(style.Fg, user) + viz.Fg(style.Muted, link) + viz.Bold(style.Fg, rel) +
-		viz.Fg(style.Muted, " on ") + viz.Bold(style.Fg, obj)
+	said := viz.Bold(style.TupleUser, user) + viz.Fg(style.Muted, link) + viz.Bold(style.TupleRelation, rel) +
+		viz.Fg(style.Muted, " on ") + viz.Bold(style.TupleObject, obj)
 	meta := style.Faint.Render(itoa(int(msg.ms)) + "ms")
 	var out []string
 	if head := verdict + "  " + said; lipgloss.Width(head)+1+lipgloss.Width(meta) <= w {
@@ -532,11 +532,11 @@ func deniedRows(user, rel, obj string) []string {
 	lit, unlit, refused := stepMarks()
 	gap := viz.Fg(style.Blend(style.BgBase, style.Red, 0.8), "╎")
 	return []string{
-		viz.Fg(style.Fg, lit+" "+user),
+		viz.Fg(style.Fg, lit+" ") + viz.Fg(style.TupleUser, user),
 		gap,
 		viz.Fg(style.Red, refused+" no path"),
 		gap,
-		viz.Fg(style.Faintc, unlit+" ") + viz.Fg(style.Muted, obj+"  "+rel),
+		viz.Fg(style.Faintc, unlit+" ") + viz.Fg(style.TupleObject, obj) + viz.Fg(style.Muted, "  "+rel),
 	}
 }
 
@@ -587,7 +587,14 @@ func (m Model) pathRows(p accessPath, w, room int) []string {
 		lit, unlit, _ := stepMarks()
 		dot, name := unlit, viz.Fg(style.Muted, padRight(ansi.Truncate(safeText(nd.ref), refW, "…"), refW))
 		if on {
-			dot, name = lit, viz.Bold(style.Fg, padRight(ansi.Truncate(safeText(nd.ref), refW, "…"), refW))
+			part := style.Fg // the ends are the user and the object asked about
+			switch i {
+			case 0:
+				part = style.TupleUser
+			case n - 1:
+				part = style.TupleObject
+			}
+			dot, name = lit, viz.Bold(part, padRight(ansi.Truncate(safeText(nd.ref), refW, "…"), refW))
 		}
 		line := viz.Fg(c, dot) + "  " + name
 		if last := len(nd.rels) - 1; last >= 0 {

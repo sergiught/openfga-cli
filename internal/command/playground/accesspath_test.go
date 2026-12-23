@@ -25,6 +25,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // fakeGraph is a store as the search sees it. Keys are "user rel object" for
@@ -796,5 +797,32 @@ func TestPathIsFinishedWithMotionOff(t *testing.T) {
 	style.SetTheme("mono")
 	if got := m.renderResult(); strings.Contains(got, "38;") || strings.Contains(got, "48;") {
 		t.Errorf("colour under mono: %q", got)
+	}
+}
+
+// The user, the relation and the object look here as they do in Tuples.
+func TestCheckCardColoursTheTuplesParts(t *testing.T) {
+	defer motion.Enable(motion.Enable(false))
+	m := pathModel(t, &pathStub{}, 150, 45)
+	user, rel, obj := viz.Bold(style.TupleUser, "user:anne"), viz.Bold(style.TupleRelation, "viewer"), viz.Bold(style.TupleObject, "document:roadmap")
+	m, _ = send(t, m, checkResult(m, true))
+	m, _ = send(t, m, answer(m, nodes(at("user:anne"), at("team:eng", "member"), at("document:roadmap", "viewer"))))
+	said, path, _ := strings.Cut(m.renderResult(), "\n\n")
+	for _, want := range []string{user, rel, obj} {
+		if !strings.Contains(said, want) {
+			t.Errorf("the sentence misses %q:\n%q", want, said)
+		}
+	}
+	for _, want := range []string{user, viz.Bold(style.Fg, "team:eng"), obj} {
+		if !strings.Contains(path, strings.TrimSuffix(want, "\x1b[m")) {
+			t.Errorf("the path misses %q:\n%q", want, path)
+		}
+	}
+	m, _ = send(t, m, checkResult(m, false))
+	_, denied, _ := strings.Cut(m.renderResult(), "\n\n")
+	for _, want := range []string{viz.Fg(style.TupleUser, "user:anne"), viz.Fg(style.TupleObject, "document:roadmap")} {
+		if !strings.Contains(denied, want) {
+			t.Errorf("the refusal misses %q:\n%q", want, denied)
+		}
 	}
 }
