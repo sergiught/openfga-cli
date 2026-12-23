@@ -191,14 +191,69 @@ func TestQuestionStaysInsideItsWidth(t *testing.T) {
 	}
 }
 
-// The longer id gives all it can before the shorter one is cut.
-func TestQuestionCutsTheLongerIDFirst(t *testing.T) {
-	long := "document:" + strings.Repeat("a", 200)
-	for w := 36; w <= 120; w++ {
-		for _, q := range [][2]string{{"user:anne", long}, {long, "user:anne"}} {
-			row := questionRows(t, done(q[0]), done("reader"), done(q[1]), Unanswered, w)[2]
-			if !strings.Contains(row, "user:anne") || !strings.Contains(row, "reader") || strings.Count(row, "…") != 1 {
-				t.Fatalf("at %d columns: %q", w, row)
+// shownParts is what a finished, unanswered question's middle row says of the
+// user, the relation and the object.
+func shownParts(row string) [3]string {
+	f := strings.Split(row, "│")
+	_, rel, _ := strings.Cut(f[2], "─── ")
+	rel, _, _ = strings.Cut(rel, " ──▶")
+	return [3]string{strings.TrimSpace(f[1]), rel, strings.TrimSpace(f[3])}
+}
+
+// What is cut is always the widest part, so parts are cut alike.
+func TestQuestionCutsTheWidestPart(t *testing.T) {
+	long := strings.Repeat("a", 200)
+	for _, q := range [][3]string{
+		{"user:anne", "reader", "document:" + long},
+		{"document:" + long, "reader", "user:anne"},
+		{"user:anne", long, "repo:x"},
+		{"user:" + long[:40], "reader", "repo:" + long[:41]},
+		{"user:" + long, "reader", "document:" + long},
+		{"user:anne", "reader", "repo:日本語日本語日本語"},
+		{"repo:日本語日本語日本語", long, "document:" + long},
+	} {
+		slack := 1
+		if strings.Contains(q[0]+q[2], "日") {
+			slack = 2 // a wide rune may leave a cell unused
+		}
+		for w := 27; w <= 120; w++ {
+			shown := shownParts(questionRows(t, done(q[0]), done(q[1]), done(q[2]), Unanswered, w)[2])
+			for i, cut := range shown {
+				if !strings.HasSuffix(cut, "…") {
+					if cut != q[i] {
+						t.Fatalf("part %d is cut without … at %d columns: %q", i, w, shown)
+					}
+					continue
+				}
+				for _, other := range shown {
+					if lipgloss.Width(other)-lipgloss.Width(cut) > slack {
+						t.Fatalf("at %d columns %q is cut next to the wider %q", w, cut, other)
+					}
+				}
+			}
+		}
+	}
+}
+
+// A 200-character part is cut down to the width of a short one before that is
+// touched.
+func TestQuestionKeepsShortIDsWhole(t *testing.T) {
+	long := strings.Repeat("a", 200)
+	for _, tc := range []struct {
+		parts [3]string
+		from  int // the width at which the long part is as wide as the widest short one
+	}{
+		{[3]string{"user:anne", "reader", long}, 18 + 9 + 6 + 9},
+		{[3]string{long, "reader", "user:anne"}, 18 + 9 + 6 + 9},
+		{[3]string{"user:anne", long, "user:anne"}, 18 + 9 + 9 + 9},
+	} {
+		for w := tc.from; w <= 120; w++ {
+			q := tc.parts
+			shown := shownParts(questionRows(t, done(q[0]), done(q[1]), done(q[2]), Unanswered, w)[2])
+			for i, part := range q {
+				if part != long && shown[i] != part {
+					t.Fatalf("part %d is cut at %d columns: %q", i, w, shown)
+				}
 			}
 		}
 	}

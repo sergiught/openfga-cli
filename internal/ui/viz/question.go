@@ -46,24 +46,29 @@ func Question(user, relation, object Part, v Verdict, w int) string {
 	li, ri := padded(ul), padded(ol)
 
 	over := li + rw + ri + 2*cardEdges + arrowRest - w
-	give := func(n *int, floor, most int) {
-		d := max(min(most, *n-floor), 0)
-		*n -= d
+	// Padding goes first, two cells at a time so that a text stays centred.
+	for _, card := range []struct {
+		inner *int
+		text  int
+	}{{&li, ul}, {&ri, ol}} {
+		d := max(min(over+over%2, *card.inner-max(card.text, leastPart)), 0)
+		*card.inner -= d
 		over -= d
 	}
-	longer, other := &li, &ri
-	longW, otherW := ul, ol
-	if ol > ul {
-		longer, other = other, longer
-		longW, otherW = otherW, longW
+	// Then text, a cell at a time from the widest part; a card before the
+	// relation when they are as wide.
+	for ; over > 0; over-- {
+		widest := &li
+		for _, n := range []*int{&ri, &rw} {
+			if *n > *widest {
+				widest = n
+			}
+		}
+		if *widest <= leastPart {
+			break
+		}
+		*widest--
 	}
-	// Padding goes first, two cells at a time so that a text stays centred.
-	give(longer, max(longW, leastPart), over+over%2)
-	give(other, max(otherW, leastPart), over+over%2)
-	// Then text: the longer id, the other, the relation.
-	give(longer, leastPart, over)
-	give(other, leastPart, over)
-	give(&rw, min(rw, leastPart), over)
 
 	rel := ansi.Truncate(relation.Text, rw, "…")
 	rw = lipgloss.Width(rel) // a wide rune may leave a cell unused
