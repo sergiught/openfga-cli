@@ -99,6 +99,9 @@ func (m Model) statusKeys() []string {
 		return []string{"↑↓ move", "/ filter", "↵ open", "a add", "d delete", "r reload", m.escHint()}
 	case secModel:
 		if m.opt.view == optReview {
+			if len(m.opt.keys) == 0 {
+				return []string{"↑↓ move", "esc back to graph"} // no rewrite to accept or write
+			}
 			return []string{"↑↓ move", "space accept", "a all", "w write new model", "B benchmark selection", "esc back to graph"}
 		}
 		if m.opt.view == optBench {
@@ -151,6 +154,13 @@ func (m Model) statusKeys() []string {
 		return m.testResultsFooterKeys()
 	}
 	return nil
+}
+
+// profileIsFixed is whether the selected profile is the one made for this
+// session from flags, which cannot be edited or deleted.
+func (m Model) profileIsFixed() bool {
+	it, ok := m.profilesList.Selected()
+	return ok && m.ephemeralProfile != "" && it.ID == m.ephemeralProfile
 }
 
 // apiLogTabIsBody reports whether the active API Logs detail section is a body,
@@ -211,6 +221,12 @@ func (m Model) compactHint() string {
 // accessibility outright — every binding not shown here still lives in the
 // "? help" overlay, always appended by the caller.
 func (m Model) testResultsFooterKeys() []string {
+	if len(m.wb.files) == 0 {
+		if m.wb.workspace == nil {
+			return []string{"esc back"}
+		}
+		return []string{"a new", "esc back"}
+	}
 	switch {
 	case m.width >= 120:
 		return []string{"↑↓ select", "↵ " + m.wbEnterLabel(), "a new", "e edit", "d delete", "t run", "T run file", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc back"}
@@ -440,6 +456,12 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 		}
 	case secTestResults:
 		groups = [][2]string{{"↵", m.wbEnterLabel()}, {"t", "run"}, {"T", "run file"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"v", strings.TrimPrefix(m.wbVerboseFooterHint(), "v ")}, {"c", strings.TrimPrefix(m.wbCoverageFooterHint(), "c ")}}
+		if len(m.wb.files) == 0 {
+			groups = nil
+			if m.wb.workspace != nil {
+				groups = [][2]string{{"a", "add"}}
+			}
+		}
 	}
 	switch {
 	case m.focus != shell.FocusPanel:
@@ -473,8 +495,12 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 			groups = append([][2]string{{"↵", "open"}}, groups...)
 		}
 	}
+	fixed := m.section == secProfiles && m.profileIsFixed()
 	acts = make([]shell.Action, 0, len(groups))
 	for _, g := range groups {
+		if fixed && (g[0] == "e" || g[0] == "d") {
+			continue
+		}
 		// From the sidebar a key that would act on an unselected row does
 		// nothing, so it is not advertised there.
 		if tok := footerKeyToken(g[0]); m.focus == shell.FocusSidebar && len(tok) == 1 && !m.sidebarReplays(tok) {

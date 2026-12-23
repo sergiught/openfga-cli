@@ -204,6 +204,7 @@ func TestTestResultsWheelIgnoredWhileRunning(t *testing.T) {
 func TestTestResultsFooterKeepsEscAndNavAcrossWidths(t *testing.T) {
 	for _, w := range []int{80, 100, 120} {
 		m := Model{section: secTestResults, focus: shell.FocusPanel, width: w}
+		wbSeedDocuments(&m)
 		keys := append(append([]string{}, m.statusKeys()...), "? help")
 		joined := strings.Join(keys, " ")
 		if !strings.Contains(joined, "esc") {
@@ -229,6 +230,8 @@ func TestTestResultsFooterKeepsEscAndNavAcrossWidths(t *testing.T) {
 func TestTestResultsFooterDropsLeastEssentialHintsWhenNarrow(t *testing.T) {
 	wide := Model{section: secTestResults, focus: shell.FocusPanel, width: 120}
 	narrow := Model{section: secTestResults, focus: shell.FocusPanel, width: 80}
+	wbSeedDocuments(&wide)
+	wbSeedDocuments(&narrow)
 	wideFooter := strings.Join(wide.statusKeys(), " ")
 	narrowFooter := strings.Join(narrow.statusKeys(), " ")
 

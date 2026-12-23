@@ -136,6 +136,7 @@ func TestQueryViewIsStableAcrossCalls(t *testing.T) {
 func TestQueryFinishedToastNamesTheVerdict(t *testing.T) {
 	for _, ok := range []bool{true, false} {
 		m := queryAt(t, 110, 32, false)
+		m.section = secTuples // in Tuple Queries the answer itself is on screen
 		want := "query complete: DENIED"
 		if ok {
 			want = "query complete: ALLOWED"

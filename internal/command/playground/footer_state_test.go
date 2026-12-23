@@ -49,8 +49,8 @@ func TestFooterFollowsStateAndOverlay(t *testing.T) {
 			[]string{"/ filter", "r reload", "v compact"}, nil},
 		{"assertions empty", panel(secAssertions, func(m *Model) { m.assertions = nil }),
 			[]string{"a add", "esc back", "? help"}, []string{"↵ run", "w why", "t run all", "e edit", "d delete", "/ filter", "r reload", "v compact"}},
-		{"tests", panel(secTestResults, nil),
-			[]string{"↵ expand", "d delete", "v explain"}, nil},
+		{"tests", panel(secTestResults, wbSeedDocuments),
+			[]string{"↵ collapse", "d delete", "v explain"}, nil},
 		{"profiles", panel(secProfiles, nil), []string{"/ filter"}, nil},
 		{"stores", panel(secStores, nil), []string{"↵ open"}, []string{"↵ select"}},
 		{"model sidebar", func() Model {

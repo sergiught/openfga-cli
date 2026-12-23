@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/openfga-cli/internal/optimize"
 	"github.com/sergiught/openfga-cli/internal/optimize/bench"
 
 	"charm.land/log/v2"
@@ -379,7 +380,7 @@ func TestFooterActionsFollowTheModeThatHasTheKeyboard(t *testing.T) {
 	}
 	m.editing = false
 	m.section = secModel
-	m.opt.view = optReview
+	m.opt.view, m.opt.keys = optReview, make([]optimize.FindingKey, 1)
 	if tb := ansi.Strip(footerText(m)); !strings.Contains(tb, "accept") || strings.Contains(tb, "weighted") {
 		t.Errorf("optimizer footer = %q", tb)
 	}

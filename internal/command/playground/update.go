@@ -468,7 +468,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.optimized == 0 && m.editor.Revision() == m.editorApplyRev {
 			m.editorOpen = false // else something was typed since, and was not sent
 		}
-		m.status = "model applied"
+		m.status = "wrote model " + short(msg.modelID)
 		if msg.optimized > 0 {
 			m.stopOptimizer()
 			m.status = fmt.Sprintf("wrote model %s · %s", short(msg.modelID), benchfmt.Plural(msg.optimized, "rewrite"))
@@ -691,6 +691,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.assertionsWriting = false
 		m.mutationStatus = ""
+		draft := m.assertDraft
+		m.assertDraft = nil
 		if msg.err == nil {
 			m.toasts.Drop("assertions-result") // the result described the set before this edit
 		}
@@ -699,6 +701,17 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// enter/esc), not in the footer.
 			m.connLost = isConnErr(msg.err)
 			m.status = ""
+			if !m.connLost && m.canReopenForm(secAssertions, draft) {
+				dw, _ := m.sh.DialogSize()
+				m.form = buildWriteAssertionForm(dw, m.graph)
+				m.formKind = formWriteAssertion
+				m.assertEditing = m.assertDraftOf
+				m.fitForm()
+				m.form.SetValues(draft)
+				m.form.Resume()
+				m.setFormErr(errStr(msg.err))
+				return m, m.form.Init()
+			}
 			m.setFormErr(errStr(msg.err))
 			return m, nil
 		}
@@ -841,7 +854,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		draft := m.tupleDraft
 		m.tupleDraft = nil
 		if msg.err != nil {
-			if draft != nil && !msg.deleted && !isConnErr(msg.err) && m.canReopenTupleForm(draft) {
+			if draft != nil && !msg.deleted && !isConnErr(msg.err) && m.canReopenForm(m.tupleDraftSection, draft) {
 				dw, _ := m.sh.DialogSize()
 				m.form = buildWriteTupleForm(dw, m.graph)
 				m.formKind = formWriteTuple
@@ -928,14 +941,17 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if parked {
 			m.status = strings.ReplaceAll(msg.mode, "-", " ") + " complete"
 		}
-		toastText := m.status
-		if msg.badge && !parked {
-			toastText += ": DENIED"
-			if msg.ok {
-				toastText = m.status + ": ALLOWED"
+		cmds := []tea.Cmd{pathCmd}
+		if parked || m.section != secQuery { // else the answer is on screen
+			toastText := m.status
+			if msg.badge && !parked {
+				toastText += ": DENIED"
+				if msg.ok {
+					toastText = m.status + ": ALLOWED"
+				}
 			}
+			cmds = append(cmds, m.toasts.Push(toast.Success, toastText))
 		}
-		cmds := []tea.Cmd{m.toasts.Push(toast.Success, toastText), pathCmd}
 		// Record every query — check, list-objects and list-users — so all of
 		// them are rerunnable from the h picker. (The Recent strip renders the
 		// same entries, but is informational only.)
@@ -1035,11 +1051,11 @@ func isNoModels(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "no authorization models found")
 }
 
-// canReopenTupleForm reports whether a failed tuple write may bring the form
-// back: only while the user is still where they submitted it, with nothing
+// canReopenForm reports whether a failed write may bring its form back: only
+// while the user is still in the section they submitted it from, with nothing
 // else open over it.
-func (m Model) canReopenTupleForm(draft []string) bool {
-	if m.section != m.tupleDraftSection || m.formKind != formNone || m.formErr != "" {
+func (m Model) canReopenForm(from section, draft []string) bool {
+	if m.section != from || m.formKind != formNone || m.formErr != "" {
 		return false
 	}
 	if m.helpOpen || m.paletteOpen || m.confirm != nil || m.opt.dialog || m.wb.newPromptOpen {
@@ -1117,8 +1133,8 @@ func footerKeyToken(hint string) string {
 		return "ctrl+k"
 	case "↵":
 		return "enter"
-	case "?":
-		return "?"
+	case "?", "/":
+		return fields[0]
 	}
 	if r := []rune(fields[0]); len(r) == 1 {
 		c := r[0]
@@ -1155,11 +1171,17 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// Ctrl+C is the universal quit. Honor it before any overlay, form, editor,
 	// or list-filter branch below can swallow the key (in raw mode Ctrl+C
 	// arrives as a key press, not a signal), so the user is never trapped.
-	// Note: this is a deliberate, unconfirmed hard exit — unlike Esc in the DSL
-	// editor (which prompts before discarding unsaved edits, see below), Ctrl+C
-	// quits immediately and discards any unsaved editor buffer. That is the
-	// intended "get me out now" escape hatch.
+	// Only unsaved model edits make it ask first, since ctrl+c is also how vim
+	// leaves insert mode; pressed again over that question, it quits.
 	if msg.String() == "ctrl+c" {
+		if m.confirm == nil && m.modelEdited() {
+			m.confirm = &confirmAction{
+				action:  "Quit and discard",
+				subject: "unsaved model edits",
+				run:     func(*Model) tea.Cmd { return tea.Quit },
+			}
+			return m, nil
+		}
 		return m, tea.Quit
 	}
 
@@ -1429,6 +1451,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		if m.section == secQuery && m.showRes {
 			m.closeRes()
+			return m, nil
+		}
+		if m.section == secTestResults && m.wb.showCoverage && !m.wb.running {
+			m.wb.showCoverage = false
 			return m, nil
 		}
 		// An applied "/" filter is layered above the panel: the first esc
@@ -1774,6 +1800,13 @@ func (m Model) applyEditor() (tea.Model, tea.Cmd) {
 		m.status = "model apply already in progress"
 		return m, nil
 	}
+	// Models are never overwritten, only added, so the newest one as it was read
+	// would only become a second copy of itself. An older one still goes through:
+	// that is how it is made the newest again.
+	if m.modelDSL != "" && m.modelIsLatest && !m.modelEdited() {
+		m.editorOpen, m.editorErr = false, ""
+		return m, m.toasts.Push(toast.Info, "no changes to write")
+	}
 	m.editorErr = ""
 	m.beginLoad()
 	m.modelApplying = true
@@ -1785,14 +1818,19 @@ func (m Model) applyEditor() (tea.Model, tea.Cmd) {
 		m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), m.editor.Value())
 }
 
-// closeEditor closes the editor. Unless force is set it confirms first when
-// the buffer differs from what was loaded, so a stray key never discards edits.
-func (m Model) closeEditor(force bool) (tea.Model, tea.Cmd) {
+// modelEdited reports whether the open editor differs from what was loaded.
+func (m Model) modelEdited() bool {
 	baseline := m.modelDSL
 	if baseline == "" {
 		baseline = modelTemplate
 	}
-	if !force && m.editor.Value() != baseline {
+	return m.editorOpen && m.editor.Value() != baseline
+}
+
+// closeEditor closes the editor. Unless force is set it confirms first when
+// the buffer differs from what was loaded, so a stray key never discards edits.
+func (m Model) closeEditor(force bool) (tea.Model, tea.Cmd) {
+	if !force && m.modelEdited() {
 		m.confirm = &confirmAction{
 			action:  "Discard",
 			subject: "unsaved model edits",

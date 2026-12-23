@@ -1412,6 +1412,7 @@ func TestWorkbenchDeleteSurfacesSuccessToast(t *testing.T) {
 
 func TestTestResultsHelpAndFooterAdvertiseKeys(t *testing.T) {
 	m := Model{section: secTestResults, width: 120}
+	wbSeedDocuments(&m)
 	help := stripANSIView(m.helpBody())
 	for _, want := range []string{"run all tests", "run selected file", "edit test", "new test", "delete test", "toggle coverage"} {
 		if !strings.Contains(help, want) {
