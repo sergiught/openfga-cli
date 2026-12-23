@@ -203,6 +203,7 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			list := append([]openfga.Assertion{}, m.assertions...)
 			if m.assertEditIdx >= 0 && m.assertEditIdx < len(list) {
+				keepConditions(ctxTuples, list[m.assertEditIdx].ContextualTuples)
 				list[m.assertEditIdx] = a
 			} else {
 				list = append(list, a)

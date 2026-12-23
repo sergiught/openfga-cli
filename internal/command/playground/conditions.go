@@ -87,6 +87,19 @@ func formatContextualTuples(tuples []openfga.TupleKey) string {
 	return strings.Join(parts, "; ")
 }
 
+// keepConditions gives each tuple in edited the condition the same tuple had in
+// before: the text formatContextualTuples makes for the form leaves it out.
+func keepConditions(edited, before []openfga.TupleKey) {
+	for i, e := range edited {
+		for _, b := range before {
+			if b.User == e.User && b.Relation == e.Relation && b.Object == e.Object {
+				edited[i].Condition = b.Condition
+				break
+			}
+		}
+	}
+}
+
 // formatContextJSON renders a context map back to compact JSON for editing.
 func formatContextJSON(m map[string]any) string {
 	if len(m) == 0 {
