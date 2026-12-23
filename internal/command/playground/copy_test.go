@@ -292,3 +292,26 @@ func TestHelpNamesCopy(t *testing.T) {
 		}
 	}
 }
+
+// y must not push the switcher's own hint onto a second row.
+func TestTheSwitcherHintDoesNotWrapForCopy(t *testing.T) {
+	for _, c := range []struct {
+		w     int
+		named bool
+	}{{100, false}, {110, false}, {130, true}, {160, true}} {
+		m := sizedModel(t, c.w, 30)
+		m.section, m.modelPicking = secModel, true
+		_, body := m.dialogContent()
+		hint := ansi.Strip(body[strings.Index(body, "↑↓ choose"):])
+		if got := strings.Contains(hint, "y copy"); got != c.named {
+			t.Errorf("%d columns: y copy in the hint = %v:\n%s", c.w, got, hint)
+		}
+		// At 100 columns the hint is too long for one row even without y.
+		if c.w > 100 && strings.Contains(hint, "\n") {
+			t.Errorf("%d columns: the hint wraps:\n%s", c.w, hint)
+		}
+		if !strings.Contains(footer(m), "y copy") {
+			t.Errorf("%d columns: footer = %s", c.w, footer(m))
+		}
+	}
+}

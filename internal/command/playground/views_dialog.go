@@ -330,9 +330,14 @@ func (m Model) dialogContent() (string, string) {
 		if m.loading && len(m.models) == 0 {
 			inner = m.spinner.View() + " loading models…"
 		}
-		long, short := "↑↓ choose · / filter · enter load · y copy · esc cancel", "↑↓ · / · ↵ load · y · esc"
-		if text, _ := m.copyText(); text == "" || m.modelsList.SettingFilter() {
-			long, short = "↑↓ choose · / filter · enter load · esc cancel", "↑↓ · / · ↵ load · esc"
+		long, short := "↑↓ choose · / filter · enter load · esc cancel", "↑↓ · / · ↵ load · esc"
+		if text, _ := m.copyText(); text != "" && !m.modelsList.SettingFilter() {
+			short = "↑↓ · / · ↵ load · y · esc"
+			// The status row names it too, so it is not worth a second row here.
+			all := "↑↓ choose · / filter · enter load · y copy · esc cancel"
+			if w, _ := m.sh.DialogSize(); ansi.StringWidth(icons.ASCII(all)) <= w {
+				long = all
+			}
 		}
 		return "Switch model", m.pickerBody(inner, long, short)
 	case m.section == secQuery && m.historyPicking:
