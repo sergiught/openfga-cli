@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -150,6 +151,19 @@ type assertionsWrittenMsg struct {
 	origin  mutationOrigin
 	modelID string
 	err     error
+}
+
+// assertionSavedMsg reports the outcome of saving a check's answer as an
+// assertion.
+type assertionSavedMsg struct {
+	origin  mutationOrigin
+	modelID string
+	asked   openfga.Assertion // what was to be saved
+	// same and opposite say the question was asserted already, so nothing was
+	// written: with that expectation, or with the other one.
+	same, opposite bool
+	assertions     []openfga.Assertion // the set written, asked last
+	err            error
 }
 
 // resolutionMsg carries the parsed Expand (userset) tree for a check.
@@ -546,6 +560,66 @@ func writeAssertionsCmd(ctx context.Context, cl *openfga.Client, origin mutation
 		}
 		return assertionsWrittenMsg{origin: origin, modelID: id}
 	}
+}
+
+// saveAssertionCmd adds a to the assertions of origin's model, unless one asks
+// the same question already. A write replaces the whole set, so it is read
+// first.
+func saveAssertionCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigin, a openfga.Assertion) tea.Cmd {
+	return func() tea.Msg {
+		out := assertionSavedMsg{origin: origin, modelID: origin.modelID, asked: a}
+		if out.modelID == "" {
+			m, err := cl.AuthorizationModels.ReadLatest(ctx, openfga.WithStore(origin.storeID))
+			if err != nil {
+				out.err = err
+				return out
+			}
+			out.modelID = m.ID
+		}
+		res, err := cl.Assertions.Read(ctx, out.modelID, openfga.WithStore(origin.storeID))
+		if err != nil {
+			out.err = err
+			return out
+		}
+		asked, opposite := assertionQuestion(a), false
+		for _, have := range res.Assertions {
+			if assertionQuestion(have) != asked {
+				continue
+			}
+			if have.Expectation == a.Expectation {
+				out.same = true
+				return out
+			}
+			opposite = true
+		}
+		if opposite {
+			out.opposite = true
+			return out
+		}
+		set := append(res.Assertions, a)
+		req := &openfga.WriteAssertionsRequest{Assertions: set}
+		if out.err = cl.Assertions.Write(ctx, out.modelID, req, openfga.WithStore(origin.storeID)); out.err == nil {
+			out.assertions = set
+		}
+		return out
+	}
+}
+
+// assertionQuestion is what a asks, as one comparable string: its tuple, its
+// context and its contextual tuples in any order. An empty one is none.
+func assertionQuestion(a openfga.Assertion) string {
+	// Marshalling cannot fail: every value here was decoded from JSON.
+	tuples := make([]string, len(a.ContextualTuples))
+	for i, t := range a.ContextualTuples {
+		b, _ := json.Marshal(t)
+		tuples[i] = string(b)
+	}
+	slices.Sort(tuples)
+	if len(a.Context) == 0 {
+		a.Context = nil
+	}
+	b, _ := json.Marshal([]any{a.TupleKey, a.Context, tuples})
+	return string(b)
 }
 
 func createStoreCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigin, name string) tea.Cmd {

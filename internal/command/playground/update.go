@@ -733,6 +733,55 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.toasts.Push(toast.Success, m.status),
 			loadAssertionsCmd(m.reqCtx, m.client, m.storeID, msg.modelID, m.assertLoadGen))
 
+	case assertionSavedMsg:
+		m.endLoad()
+		if m.staleMutation(msg.origin, m.assertionWriteGen) {
+			return m, nil
+		}
+		m.assertionsWriting = false
+		m.mutationStatus = ""
+		if msg.err != nil {
+			return m, m.toastErr("save assertion", msg.err)
+		}
+		m.connLost = false
+		if msg.same {
+			m.status = "already saved as an assertion"
+			return m, m.toasts.Push(toast.Info, m.status)
+		}
+		expects := func(allowed bool) string {
+			if allowed {
+				return "allowed"
+			}
+			return "denied"
+		}
+		level := toast.Success
+		m.status = "saved as an assertion: expects " + expects(msg.asked.Expectation)
+		if msg.opposite {
+			level = toast.Error
+			m.status = "an assertion for this check expects " + expects(!msg.asked.Expectation) + "; change it in Assertions"
+		}
+		cmd := m.toasts.Push(level, m.status)
+		// An answer without a model was saved to the latest, which may not be
+		// the one whose assertions are on screen.
+		if m.modelID != "" && msg.modelID != m.modelID {
+			return m, cmd
+		}
+		k := msg.asked.TupleKey
+		m.pendingAssertionSelect = safeText(k.User) + " " + safeText(k.Relation) + " " + safeText(k.Object)
+		if !msg.opposite {
+			m.toasts.Drop("assertions-result") // the result described the set before this one
+			// What was written is the list from here on, as after any write.
+			last := len(msg.assertions) - 1
+			m.assertions = append(inWrittenOrder(msg.assertions[:last], m.assertOrder), msg.assertions[last])
+			m.assertOrder, m.assertModelID, m.assertionsLoaded = m.assertions, msg.modelID, true
+			m.assertResults, m.assertSummary = nil, ""
+			m.populateAssertions()
+		}
+		// Reload, so that Assertions has the row.
+		m.beginLoad()
+		m.assertLoadGen++
+		return m, tea.Batch(cmd, loadAssertionsCmd(m.reqCtx, m.client, m.storeID, msg.modelID, m.assertLoadGen))
+
 	case resolutionMsg:
 		// resolutionMsg is dispatched with either m.modelID (Tuple
 		// Queries) or m.assertModelID (Assertions), so its own
@@ -1542,6 +1591,8 @@ func (m Model) sidebarReplays(key string) bool {
 		return m.section == secModel
 	case "f":
 		return m.section == secTuples
+	case "a":
+		return m.section != secQuery // it saves the answer, which is the panel's
 	}
 	return true
 }

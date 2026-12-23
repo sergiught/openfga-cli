@@ -436,6 +436,8 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			}
 			m.status = m.whyRefusal("w")
 			return m, m.toasts.Push(toast.Info, m.status)
+		case "a":
+			return m.saveAsAssertion()
 		case "H":
 			if len(m.history) == 0 {
 				m.status = "no recent queries yet"
@@ -550,7 +552,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.resFromAssert = true
 				m.assertExplain = true
 				qc := queryCtx{context: a.Context, contextual: a.ContextualTuples}
-				m.result = queryResultMsg{badge: true, vals: [3]string{u, rel, obj}, mode: "check", qctx: qc}
+				m.result = queryResultMsg{modelID: m.assertModelID, badge: true, vals: [3]string{u, rel, obj}, mode: "check", qctx: qc}
 				m.hasResult = false
 				// Two concurrent commands (the check and its tree) each need
 				// their own begin so the spinner outlasts whichever lands first.
@@ -844,4 +846,37 @@ func listJump(key string, sel, n, h int) int {
 		sel = n - 1
 	}
 	return max(min(sel, n-1), 0)
+}
+
+// saveAsAssertion saves the check on screen as an assertion of the model it ran
+// with, expecting the answer it was just given.
+func (m Model) saveAsAssertion() (tea.Model, tea.Cmd) {
+	var refusal string
+	switch {
+	case m.qmode != 0:
+		refusal = "only a check can be saved as an assertion"
+	case m.queryPendingGen != 0:
+		refusal = "the query is still running"
+	case !m.queryWhyReady():
+		refusal = "run a check first"
+	case m.assertionsWriting:
+		refusal = "assertion write already in progress"
+	}
+	if refusal != "" {
+		m.status = refusal
+		return m, m.toasts.Push(toast.Info, m.status)
+	}
+	r := m.result
+	a := openfga.Assertion{
+		TupleKey:         openfga.CheckRequestTupleKey{User: r.vals[0], Relation: r.vals[1], Object: r.vals[2]},
+		Expectation:      r.ok,
+		ContextualTuples: r.qctx.contextual,
+		Context:          r.qctx.context,
+	}
+	m.beginLoad()
+	m.assertionsWriting = true
+	m.assertionWriteGen++
+	m.mutationStatus = "saving assertion…"
+	m.status = m.mutationStatus
+	return m, saveAssertionCmd(m.ctx, m.client, m.mutationOrigin(m.storeID, r.modelID, m.assertionWriteGen), a)
 }
