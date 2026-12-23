@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -736,11 +737,17 @@ func listObjectsCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, t
 
 func listUsersCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, object, relation, userType string, qc queryCtx, gen int) tea.Cmd {
 	start := time.Now()
+	// "team#member" asks for a userset. A "#" with no relation after it stays in
+	// the type, so the server refuses it rather than answer for the bare type.
+	filter := openfga.UserTypeFilter{Type: userType}
+	if typ, rel, _ := strings.Cut(userType, "#"); rel != "" {
+		filter = openfga.UserTypeFilter{Type: typ, Relation: rel}
+	}
 	return func() tea.Msg {
 		res, err := cl.Relationships.ListUsers(ctx, &openfga.ListUsersRequest{
 			Object:           openfga.FGAObjectRelation{Object: object},
 			Relation:         relation,
-			UserFilters:      []openfga.UserTypeFilter{{Type: userType}},
+			UserFilters:      []openfga.UserTypeFilter{filter},
 			ContextualTuples: contextualTupleKeys(qc.contextual),
 			Context:          qc.context,
 		}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))

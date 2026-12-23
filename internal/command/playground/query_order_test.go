@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -85,6 +86,8 @@ func TestListQueriesSendValuesInPlace(t *testing.T) {
 			[]string{`"user":"user:anne"`, `"relation":"reader"`, `"type":"repo"`}},
 		{"list-users", [3]string{"user", "reader", "repo:x"},
 			[]string{`"object":{"id":"x","type":"repo"}`, `"relation":"reader"`, `"user_filters":[{"type":"user"}]`}},
+		{"list-users", [3]string{"team#member", "reader", "repo:x"},
+			[]string{`"user_filters":[{"relation":"member","type":"team"}]`}},
 	} {
 		check := func(via string) {
 			t.Helper()
@@ -154,5 +157,28 @@ func TestQueryTypeCarriedFromID(t *testing.T) {
 	m.setQueryMode(listObjects)
 	if got := m.qform.Values()[2]; got != "folder" {
 		t.Fatalf("object type = %q, want the typed folder", got)
+	}
+}
+
+// A user type that stops at the "#" is sent as typed, for the server to refuse,
+// and is not answered as the bare type.
+func TestListUsersHalfTypedUserset(t *testing.T) {
+	var sent openfga.ListUsersRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"code":"validation_error","message":"invalid user filter"}`))
+	}))
+	defer srv.Close()
+	cl, err := openfga.NewClient(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := listUsersCmd(context.Background(), cl, "store-1", "model-1", "repo:x", "reader", "team#", queryCtx{}, 1)().(queryResultMsg)
+	if want := []openfga.UserTypeFilter{{Type: "team#"}}; !reflect.DeepEqual(sent.UserFilters, want) {
+		t.Errorf("user filters = %+v, want %+v", sent.UserFilters, want)
+	}
+	if msg.err == nil {
+		t.Error("want the server's refusal as the result's error")
 	}
 }
