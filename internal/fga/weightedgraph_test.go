@@ -128,7 +128,7 @@ func TestWeightedGraphEdgeKinds(t *testing.T) {
 func TestWeightedGraphRender(t *testing.T) {
 	out := ansi.Strip(buildWeightedGraph(wgModel()).render())
 	for _, want := range []string{
-		"cost view",                   // legend
+		"cost   ● relation",           // legend
 		"document#viewer",             // relation node
 		"union",                       // operator node
 		"document#direct:viewer",      // grouping node
@@ -255,7 +255,12 @@ func TestCostLegendIsOneLine(t *testing.T) {
 		plain := ansi.Strip(header)
 		want := "cost view   ● relation  ● direct group  ● type  ▢ operator   ─ direct  ─ rewrite  ─ ttu  ─ logical"
 		if g.hasUnbounded() {
-			want += "   ∞ unbounded"
+			// The longer legend drops "view" to stay on one line in the
+			// 108 columns a 140-column terminal gives the pane.
+			want = strings.Replace(want, "cost view", "cost", 1) + "   ∞ unbounded"
+			if strings.Contains(WrapLegend(header, 108), "\n") {
+				t.Errorf("%s: legend wraps at 108 columns: %q", model, ansi.Strip(header))
+			}
 		} else {
 			bounded++
 		}

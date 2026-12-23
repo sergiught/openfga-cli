@@ -398,11 +398,11 @@ func (g weightedGraph) header() string {
 		item('─', style.Amber, "ttu"),
 		item('─', style.Violet, "logical"),
 	}, "  ")
-	line := style.Faint.Render("cost view") + "   " + nodes + "   " + edges
-	if g.hasUnbounded() {
-		line += "   " + item('∞', style.Amber, "unbounded")
+	if !g.hasUnbounded() {
+		return style.Faint.Render("cost view") + "   " + nodes + "   " + edges
 	}
-	return line
+	// The ∞ entry needs the room "view" takes, to stay on one line.
+	return style.Faint.Render("cost") + "   " + nodes + "   " + edges + "   " + item('∞', style.Amber, "unbounded")
 }
 
 // wgBoxStyle is how a node kind colors its card's name; the border is the same
