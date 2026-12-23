@@ -256,7 +256,7 @@ func TestCostLegendIsOneLine(t *testing.T) {
 		want := "cost view   ● relation  ● direct group  ● type  ▢ operator   ─ direct  ─ rewrite  ─ ttu  ─ logical"
 		if g.hasUnbounded() {
 			// The longer legend drops "view" to stay on one line in the
-			// 108 columns a 140-column terminal gives the pane.
+			// 108-column pane of a 145-column terminal.
 			want = strings.Replace(want, "cost view", "cost", 1) + "   ∞ unbounded"
 			if strings.Contains(WrapLegend(header, 108), "\n") {
 				t.Errorf("%s: legend wraps at 108 columns: %q", model, ansi.Strip(header))

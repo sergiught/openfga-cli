@@ -480,7 +480,8 @@ const apiLogTabSep = "  "
 
 // apiLogTabLayout packs the tab labels into rows no wider than width, returning
 // the label indices on each row. The full strip is 46 columns, so a detail pane
-// narrower than that (a terminal around 93 columns) needs more than one row.
+// narrower than that (beside the list, in a terminal of 110 to 128 columns) needs
+// more than one row.
 //
 // Rendering and hit-testing both go through this, which is what keeps a wrapped
 // strip clickable: laying the rows out here rather than letting the pane word-

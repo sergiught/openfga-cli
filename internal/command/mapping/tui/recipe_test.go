@@ -546,8 +546,8 @@ func TestAnExplainOnlyRecipeKeepsItsText(t *testing.T) {
 }
 
 // The recipe is a wide table of values and paths; a half-width card would wrap
-// it. The shell keeps its sidebar (30 columns), so 140 columns leave 108 and the
-// body takes at least 100 of them.
+// it. The host gives it 137 of 140 columns, and the body takes at least 100 of
+// them.
 func TestTheRecipeUsesTheWidth(t *testing.T) {
 	h := newWsHarness(t, opened{path: filepath.Join(t.TempDir(), "mapping.yaml"), doc: &mapping.Document{}}, Options{})
 	h.resize(140, 40)
