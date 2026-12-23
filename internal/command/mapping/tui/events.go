@@ -176,6 +176,9 @@ func (c *eventPick) key(k tea.KeyPressMsg) tea.Cmd {
 	}
 	switch k.String() {
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return nil
+		}
 		c.s.post(doneMsg{})
 		return nil
 	case "enter":
@@ -213,7 +216,9 @@ func (c *eventPick) View(width, height int) string {
 	return c.list.View()
 }
 
-func (c *eventPick) Keys() []string { return []string{"/ filter", "↵ select", "esc back", "? help"} }
+func (c *eventPick) Keys() []string {
+	return listKeys(c.list, []string{"/ filter", "↵ select", "esc back", "? help"})
+}
 
 func (c *eventPick) heading() (string, string) {
 	return "Pick an event", "Choose a sample payload to build the rule against."

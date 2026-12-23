@@ -284,7 +284,7 @@ func TestStartEscInTheForkEmptiesTheDocument(t *testing.T) {
 	h.press("/")
 	h.typeText("user.created")
 	h.press("enter", "enter")
-	h.press("esc", "esc") // recipe back to the pick, then out of the fork
+	h.press("esc", "esc", "esc") // recipe back to the pick, its filter, then out of the fork
 	c := h.s.st.items[0].(*start)
 	if h.s.st.Depth() != 1 || h.s.quit || h.s.chosen != nil || len(c.s.Doc.Rules) != 0 {
 		t.Fatalf("depth = %d, quit = %v, rules = %d", h.s.st.Depth(), h.s.quit, len(c.s.Doc.Rules))
@@ -294,7 +294,7 @@ func TestStartEscInTheForkEmptiesTheDocument(t *testing.T) {
 	h.press("enter", "/")
 	h.typeText("user.created")
 	// esc on the name goes back one step, to the preview (TestNameFileEscReturnsToPreview).
-	h.press("enter", "enter", "enter", "esc", "esc", "esc")
+	h.press("enter", "enter", "enter", "esc", "esc", "esc", "esc")
 	if h.s.st.Depth() != 1 || len(c.s.Doc.Rules) != 0 {
 		t.Fatalf("depth = %d, rules = %d", h.s.st.Depth(), len(c.s.Doc.Rules))
 	}

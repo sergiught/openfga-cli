@@ -136,6 +136,9 @@ func (c *fileBrowse) Update(msg tea.Msg) (component, tea.Cmd) {
 	}
 	switch k.String() {
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return c, nil
+		}
 		c.s.post(doneMsg{})
 		return c, nil
 	case "ctrl+p":
@@ -207,7 +210,7 @@ func (c *fileBrowse) Keys() []string {
 	if c.typingPath {
 		return []string{"↵ open", "esc back to list"}
 	}
-	return []string{"/ filter", "↵ open", "ctrl+p type a path", "esc cancel"}
+	return listKeys(c.list, []string{"/ filter", "↵ open", "ctrl+p type a path", "esc cancel"})
 }
 
 func (c *fileBrowse) heading() (string, string) { return c.title, "" }

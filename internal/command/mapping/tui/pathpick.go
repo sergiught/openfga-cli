@@ -103,6 +103,9 @@ func (c *pathPicker) Update(msg tea.Msg) (component, tea.Cmd) {
 	}
 	switch k.String() {
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return c, nil
+		}
 		c.s.post(doneMsg{})
 		return c, nil
 	case "enter":
@@ -121,7 +124,9 @@ func (c *pathPicker) View(width, height int) string {
 	return c.list.View()
 }
 
-func (c *pathPicker) Keys() []string { return []string{"/ filter", "↵ insert", "esc cancel"} }
+func (c *pathPicker) Keys() []string {
+	return listKeys(c.list, []string{"/ filter", "↵ insert", "esc cancel"})
+}
 
 func (c *pathPicker) heading() (string, string) {
 	return "Insert a path", "Pick a value from the sample event."
