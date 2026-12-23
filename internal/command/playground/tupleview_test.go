@@ -166,8 +166,10 @@ func TestFeedsIntoFollowsComputedRelations(t *testing.T) {
 	if got := m.feedsInto("document", "owner"); !slices.Equal(got, []string{"editor", "viewer"}) {
 		t.Errorf("feedsInto = %v, want editor then viewer", got)
 	}
-	if body := detailText(m); !strings.Contains(body, "editor "+icons.Arrow()+" viewer") {
-		t.Errorf("detail misses the trail:\n%s", body)
+	// A list, not a trail: one relation can feed several that have nothing to
+	// do with each other.
+	if body := detailText(m); !strings.Contains(body, "Feeds into  editor, viewer\n") {
+		t.Errorf("detail misses the relations:\n%s", body)
 	}
 }
 

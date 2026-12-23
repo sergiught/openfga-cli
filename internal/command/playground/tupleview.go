@@ -136,7 +136,7 @@ func (m Model) tupleBody(t openfga.Tuple) string {
 	field := func(k string) string { return viz.Fg(style.Muted, k+strings.Repeat(" ", max(12-len(k), 1))) }
 	typ, _, _ := strings.Cut(t.Key.Object, ":")
 	if into := m.feedsInto(typ, t.Key.Relation); len(into) > 0 {
-		out = append(out, field("Feeds into")+relTrail(into, func(int) color.Color { return style.Accent }))
+		out = append(out, field("Feeds into")+viz.Fg(style.Accent, safeText(strings.Join(into, ", "))))
 	}
 	if !t.Timestamp.IsZero() {
 		out = append(out, m.stampLines(field("Written")+viz.Fg(style.Fg, ago(m.clock.Now(), t.Timestamp)), t.Timestamp, 12, w)...)
