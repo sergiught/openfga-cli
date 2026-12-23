@@ -320,7 +320,7 @@ func drawBus(c *canvas, b *dbox) {
 	for x := minC; x <= maxC; x++ {
 		up := x == px
 		down := slices.Contains(centers, x)
-		fg := color.Color(style.Subtle)
+		fg := style.Subtle
 		if b.node.granted && slices.ContainsFunc(b.kids, func(k *dbox) bool {
 			return k.node.granted && x >= min(px, k.cx) && x <= max(px, k.cx)
 		}) {
