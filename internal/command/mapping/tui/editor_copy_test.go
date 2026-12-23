@@ -141,7 +141,6 @@ func TestEveryDialogNamesItsCancel(t *testing.T) {
 		{"quitPrompt", "esc cancel", newQuitPrompt(s, "mapping.yaml")},
 		{"confirm", "n / esc / enter cancel", newConfirm(s, "t", "q", "go")},
 		{"confirmDelete", "n / esc / enter cancel", newConfirmDelete(s, 0)},
-		{"confirmTestDelete", "n / esc / enter cancel", newConfirmTestDelete(s, 0)},
 		{"saveConflict", "esc cancel", newSaveConflict(s, "mapping.yaml", false)},
 		{"recipeView", "esc back", newRecipeView(s, recipeFor(t, "organization.member.added"))},
 	}

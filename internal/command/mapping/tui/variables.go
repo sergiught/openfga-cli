@@ -17,6 +17,8 @@ type varList struct {
 	s    *Session
 	at   Focus
 	list *uilist.List
+
+	added bool // the form over the list holds a new variable
 }
 
 func newVarList(s *Session, at Focus) *varList {
@@ -49,6 +51,10 @@ func (c *varList) sync() {
 func (c *varList) Update(msg tea.Msg) (component, tea.Cmd) {
 	switch msg := msg.(type) {
 	case closedMsg:
+		if r := c.s.rule(c.at.Rule); c.added && r != nil {
+			dropUntouched(c.s, &r.Variables, mapping.Variable{})
+		}
+		c.added = false
 		c.sync()
 		return c, nil
 	case tea.KeyPressMsg:
@@ -70,6 +76,7 @@ func (c *varList) key(k tea.KeyPressMsg) tea.Cmd {
 			r.Variables = append(r.Variables, mapping.Variable{})
 			c.sync()
 			c.s.post(docChangedMsg{})
+			c.added = true
 			c.open(len(r.Variables) - 1)
 		}
 		return nil
@@ -80,9 +87,11 @@ func (c *varList) key(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "d":
 		if it, ok := c.list.Selected(); ok && r != nil && it.Index < len(r.Variables) {
-			r.Variables = append(r.Variables[:it.Index], r.Variables[it.Index+1:]...)
-			c.sync()
-			c.s.post(docChangedMsg{})
+			c.s.post(openMsg{c: &confirmDelete{
+				s: c.s, kind: "variable",
+				ask:  fmt.Sprintf("Delete variable %q?", r.Variables[it.Index].Name),
+				drop: func() { dropAt(&r.Variables, it.Index) },
+			}})
 		}
 		return nil
 	case "esc":

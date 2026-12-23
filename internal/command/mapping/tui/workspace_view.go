@@ -100,7 +100,7 @@ func (w *workspace) subtitle() (beside, below string) {
 	_, sub := w.stacks[w.active].Heading()
 	mw, _ := w.mainSize()
 	first, rest, _ := strings.Cut(sub, "\n\n")
-	if lipgloss.Width(w.mainTitle())+2+lipgloss.Width(first) > mw {
+	if strings.Contains(first, "\n") || lipgloss.Width(w.mainTitle())+2+lipgloss.Width(first) > mw {
 		return "", sub
 	}
 	return first, rest

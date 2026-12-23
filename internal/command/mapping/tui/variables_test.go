@@ -43,6 +43,8 @@ func TestVariablesAddEditDelete(t *testing.T) {
 		t.Fatalf("the list does not show the variable:\n%s", plain(h.view(60, 12)))
 	}
 	h.press("d")
+	topAs[*confirmDelete](t, h)
+	h.press("y")
 	if n := len(h.s.Doc.Rules[0].Variables); n != 0 {
 		t.Fatalf("variables = %d after delete", n)
 	}
@@ -58,7 +60,7 @@ func TestAFilteredVariableDeleteRemovesTheRowShown(t *testing.T) {
 	), nil, openVars)
 	h.press("/")
 	h.typeText("conn")
-	h.press("enter", "d")
+	h.press("enter", "d", "y")
 	if got := varNames(h.s.Doc); got != "org,user" {
 		t.Fatalf("variables = %s, want conn deleted", got)
 	}

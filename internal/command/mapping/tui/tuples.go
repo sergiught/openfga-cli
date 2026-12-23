@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"reflect"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -32,6 +33,8 @@ type tupleList struct {
 	s    *Session
 	at   Focus
 	list *uilist.List
+
+	added bool // the form over the list holds a new tuple
 }
 
 func newTupleList(s *Session, at Focus) *tupleList {
@@ -81,12 +84,25 @@ func (c *tupleList) sync() {
 func (c *tupleList) Update(msg tea.Msg) (component, tea.Cmd) {
 	switch msg := msg.(type) {
 	case closedMsg:
+		if ts := tuplesAt(c.s, c.at); c.added && ts != nil {
+			dropUntouched(c.s, ts, mapping.Tuple{})
+		}
+		c.added = false
 		c.sync()
 		return c, nil
 	case tea.KeyPressMsg:
 		return c, c.key(msg)
 	}
 	return c, c.list.Update(msg)
+}
+
+// dropUntouched takes back the last of items when it is still as it was added:
+// the user opened a new one and left without typing.
+func dropUntouched[T any](s *Session, items *[]T, blank T) {
+	if n := len(*items); n > 0 && reflect.DeepEqual((*items)[n-1], blank) {
+		*items = (*items)[:n-1]
+		s.post(docChangedMsg{})
+	}
 }
 
 func (c *tupleList) key(k tea.KeyPressMsg) tea.Cmd {
@@ -102,6 +118,7 @@ func (c *tupleList) key(k tea.KeyPressMsg) tea.Cmd {
 			*ts = append(*ts, mapping.Tuple{})
 			c.sync()
 			c.s.post(docChangedMsg{})
+			c.added = true
 			c.open(len(*ts) - 1)
 		}
 		return nil
@@ -112,9 +129,12 @@ func (c *tupleList) key(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "d":
 		if it, ok := c.list.Selected(); ok && ts != nil && it.Index < len(*ts) {
-			*ts = append((*ts)[:it.Index], (*ts)[it.Index+1:]...)
-			c.sync()
-			c.s.post(docChangedMsg{})
+			t := (*ts)[it.Index]
+			c.s.post(openMsg{c: &confirmDelete{
+				s: c.s, kind: "tuple",
+				ask:  "Delete this tuple?\n\n" + t.User + "\n" + t.Relation + " " + icons.Arrow() + " " + t.Object,
+				drop: func() { dropAt(ts, it.Index) },
+			}})
 		}
 		return nil
 	case "esc":

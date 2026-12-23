@@ -218,7 +218,7 @@ func TestDeletingAnOwnTestAsksFirst(t *testing.T) {
 	h := newHarness(t, d, nil, openTests)
 	selectTest(t, h, "other org")
 	h.press("d")
-	topAs[*confirmTestDelete](t, h)
+	topAs[*confirmDelete](t, h)
 	h.press("enter", "n")
 	if len(h.s.Doc.Tests) != 1 || h.changes != 0 {
 		t.Fatalf("cancelling changed the tests: %+v", h.s.Doc.Tests)

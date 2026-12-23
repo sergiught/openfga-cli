@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -248,13 +249,31 @@ func (c *rulesHub) filterView(w int) string { return c.list.FilterView(w) }
 
 func (c *rulesHub) filterApplied() bool { return c.list.FilterApplied() }
 
-// confirmDelete asks before a rule is deleted. There is no undo.
+// confirmDelete asks before something the user wrote is deleted. There is no
+// undo.
 type confirmDelete struct {
-	s    *Session
-	rule int
+	s         *Session
+	kind, ask string
+	drop      func()
 }
 
-func newConfirmDelete(s *Session, i int) *confirmDelete { return &confirmDelete{s: s, rule: i} }
+// newConfirmDelete asks before rule i is deleted.
+func newConfirmDelete(s *Session, i int) *confirmDelete {
+	name := ""
+	if r := s.rule(i); r != nil {
+		name = r.Name
+	}
+	return &confirmDelete{s: s, kind: "rule", ask: fmt.Sprintf("Delete rule %q?", name), drop: func() {
+		dropAt(&s.Doc.Rules, i)
+	}}
+}
+
+// dropAt removes item i, if there is one.
+func dropAt[T any](items *[]T, i int) {
+	if i >= 0 && i < len(*items) {
+		*items = slices.Delete(*items, i, i+1)
+	}
+}
 
 func (c *confirmDelete) Update(msg tea.Msg) (component, tea.Cmd) {
 	k, ok := msg.(tea.KeyPressMsg)
@@ -263,10 +282,8 @@ func (c *confirmDelete) Update(msg tea.Msg) (component, tea.Cmd) {
 	}
 	switch k.String() {
 	case "y":
-		if c.rule >= 0 && c.rule < len(c.s.Doc.Rules) {
-			c.s.Doc.Rules = append(c.s.Doc.Rules[:c.rule], c.s.Doc.Rules[c.rule+1:]...)
-			c.s.post(docChangedMsg{})
-		}
+		c.drop()
+		c.s.post(docChangedMsg{})
 		c.s.post(doneMsg{})
 	case "n", "esc", "enter":
 		// enter cancels: every other screen trains it as "proceed", so going on
@@ -277,17 +294,17 @@ func (c *confirmDelete) Update(msg tea.Msg) (component, tea.Cmd) {
 }
 
 func (c *confirmDelete) View(width, height int) string {
-	name := ""
-	if r := c.s.rule(c.rule); r != nil {
-		name = style.SanitizeTerminal(r.Name)
+	lines := strings.Split(c.ask, "\n")
+	for i, l := range lines {
+		lines[i] = style.SanitizeTerminal(l)
 	}
 	return windowAround(strings.Split(
-		lipgloss.NewStyle().Width(width).Render(fmt.Sprintf("Delete rule %q?", name)), "\n"), 0, height)
+		lipgloss.NewStyle().Width(width).Render(strings.Join(lines, "\n")), "\n"), 0, height)
 }
 
 func (c *confirmDelete) Keys() []string { return []string{"y delete", "n / esc / enter cancel"} }
 
-func (c *confirmDelete) heading() (string, string) { return "Delete rule", "" }
+func (c *confirmDelete) heading() (string, string) { return "Delete " + c.kind, "" }
 
 func (c *confirmDelete) isDialog() {}
 

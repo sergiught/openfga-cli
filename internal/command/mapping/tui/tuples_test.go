@@ -41,6 +41,15 @@ func TestTuplesListEmptyStateAndAdd(t *testing.T) {
 func TestDeleteTuple(t *testing.T) {
 	h := newHarness(t, abcTuples(), nil, openTuples)
 	h.press("d")
+	topAs[*confirmDelete](t, h)
+	if v := plain(h.view(60, 12)); !strings.Contains(v, "user:alpha") || !strings.Contains(v, "member → organization:a") {
+		t.Fatalf("the question does not name the tuple:\n%s", v)
+	}
+	h.press("enter")
+	if got := users(h.s.Doc); got != "user:alpha,user:bravo,user:charlie" {
+		t.Fatalf("tuples = %s, want enter to keep them all", got)
+	}
+	h.press("d", "y")
 	if got := users(h.s.Doc); got != "user:bravo,user:charlie" {
 		t.Fatalf("tuples = %s", got)
 	}
@@ -52,7 +61,7 @@ func TestAFilteredDeleteRemovesTheRowShown(t *testing.T) {
 	h := newHarness(t, abcTuples(), nil, openTuples)
 	h.press("/")
 	h.typeText("charlie")
-	h.press("enter", "d")
+	h.press("enter", "d", "y")
 	if got := users(h.s.Doc); got != "user:alpha,user:bravo" {
 		t.Fatalf("tuples = %s, want charlie deleted", got)
 	}
@@ -192,6 +201,37 @@ func TestTuplesOfOneUserCanBeToldApart(t *testing.T) {
 	for _, want := range []string{"member → organization:", "holder → membership:"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("no %q in the list:\n%s", want, view)
+		}
+	}
+}
+
+// A new item closed with nothing typed is not kept: the file would hold an
+// empty one the user never meant to write.
+func TestAnUntouchedNewItemIsNotKept(t *testing.T) {
+	doc := func() *mapping.Document {
+		d := tuplesDoc(mapping.Tuple{User: "user:a", Relation: "member", Object: "organization:a"})
+		d.Rules[0].Variables = []mapping.Variable{{Name: "org", Expr: "input.a"}}
+		d.Rules[0].Filters = []mapping.TupleFilter{{Object: "organization:a", Action: "delete"}}
+		return d
+	}
+	for name, tc := range map[string]struct {
+		open  func(*Session) component
+		count func(mapping.Rule) int
+	}{
+		"tuple":    {openTuples, func(r mapping.Rule) int { return len(r.Tuples) }},
+		"variable": {openVars, func(r mapping.Rule) int { return len(r.Variables) }},
+		"filter":   {openFilters, func(r mapping.Rule) int { return len(r.Filters) }},
+	} {
+		h := newHarness(t, doc(), nil, tc.open)
+		h.press("a", "esc")
+		if n := tc.count(h.s.Doc.Rules[0]); n != 1 {
+			t.Errorf("%s: %d after an untouched add, want 1", name, n)
+		}
+		h.press("a")
+		h.typeText("x")
+		h.press("esc")
+		if n := tc.count(h.s.Doc.Rules[0]); n != 2 {
+			t.Errorf("%s: %d after typing in a new one, want 2", name, n)
 		}
 	}
 }

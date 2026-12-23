@@ -395,7 +395,7 @@ func TestCheckFollowsTheScreenNotTheDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	openSelectedTuples(h)
-	h.press("d") // the rule's only tuple: a rule needs tuples or filters
+	h.press("d", "y") // the rule's only tuple: a rule needs tuples or filters
 	h.settleDebounce()
 	if len(h.w.findings) == 0 {
 		t.Fatal("Check did not see the unsaved edit")

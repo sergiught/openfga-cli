@@ -45,6 +45,8 @@ type filterList struct {
 	s    *Session
 	at   Focus
 	list *uilist.List
+
+	added *mapping.TupleFilter // as it was when the form over the list opened on a new one
 }
 
 func newFilterList(s *Session, at Focus) *filterList {
@@ -83,6 +85,10 @@ func (c *filterList) sync() {
 func (c *filterList) Update(msg tea.Msg) (component, tea.Cmd) {
 	switch msg := msg.(type) {
 	case closedMsg:
+		if r := c.s.rule(c.at.Rule); c.added != nil && r != nil {
+			dropUntouched(c.s, &r.Filters, *c.added)
+		}
+		c.added = nil
 		c.sync()
 		return c, nil
 	case tea.KeyPressMsg:
@@ -120,7 +126,8 @@ func (c *filterList) key(k tea.KeyPressMsg) tea.Cmd {
 		if !r.WritesTuples() {
 			action = "delete"
 		}
-		r.Filters = append(r.Filters, mapping.TupleFilter{Action: action})
+		c.added = &mapping.TupleFilter{Action: action}
+		r.Filters = append(r.Filters, *c.added)
 		c.sync()
 		c.s.post(docChangedMsg{})
 		c.open(len(r.Filters) - 1)
@@ -132,9 +139,11 @@ func (c *filterList) key(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "d":
 		if it, ok := c.list.Selected(); ok && it.Index < len(r.Filters) {
-			r.Filters = append(r.Filters[:it.Index], r.Filters[it.Index+1:]...)
-			c.sync()
-			c.s.post(docChangedMsg{})
+			c.s.post(openMsg{c: &confirmDelete{
+				s: c.s, kind: "filter",
+				ask:  "Delete this filter?\n\n" + filterTitle(r.Filters[it.Index]),
+				drop: func() { dropAt(&r.Filters, it.Index) },
+			}})
 		}
 		return nil
 	case "esc":

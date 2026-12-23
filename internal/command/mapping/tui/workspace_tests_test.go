@@ -349,3 +349,22 @@ func TestRestoredSamplesReachTheRulesHub(t *testing.T) {
 		t.Fatalf("the open hub does not show the restored sample %q:\n%s", h.w.doc.Rules[0].Sample.Label, h.view())
 	}
 }
+
+// A verdict of several lines goes under the heading: beside the title its
+// later lines would start in the sidebar.
+func TestAVerdictOfSeveralLinesGoesUnderTheHeading(t *testing.T) {
+	d := testsDoc()
+	d.Tests = []mapping.TestCase{ownTest(t, d, "added", memberAddedEvent())}
+	h := freshWs(t, d)
+	c := newTestEditor(h.w.sess, Focus{}, 0)
+	c.res = TestResults{Compiled: true, Outcomes: map[string]mapping.TestOutcome{"added": {
+		Name:    "added",
+		Missing: []language.Tuple{{User: "user:u1", Relation: "member", Object: "organization:o1"}},
+		Fired:   []string{"member-added"},
+	}}}
+	h.w.switchTo(paneTests)
+	h.w.stacks[paneTests].items = append(h.w.stacks[paneTests].items, c)
+	if beside, _ := h.w.subtitle(); strings.Contains(beside, "\n") {
+		t.Fatalf("the heading's one row has %q", beside)
+	}
+}

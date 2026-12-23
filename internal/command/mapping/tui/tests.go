@@ -8,7 +8,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/openfga/mapper/language"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
@@ -493,47 +492,13 @@ func (c *testList) filterView(w int) string { return c.list.FilterView(w) }
 
 func (c *testList) filterApplied() bool { return c.list.FilterApplied() }
 
-// confirmTestDelete asks before one of the user's own tests is deleted. There
-// is no undo.
-type confirmTestDelete struct {
-	s    *Session
-	test int
-}
-
-func newConfirmTestDelete(s *Session, i int) *confirmTestDelete {
-	return &confirmTestDelete{s: s, test: i}
-}
-
-func (c *confirmTestDelete) Update(msg tea.Msg) (component, tea.Cmd) {
-	k, ok := msg.(tea.KeyPressMsg)
-	if !ok {
-		return c, nil
-	}
-	switch k.String() {
-	case "y":
-		if c.test >= 0 && c.test < len(c.s.Doc.Tests) {
-			c.s.Doc.Tests = slices.Delete(c.s.Doc.Tests, c.test, c.test+1)
-			c.s.post(docChangedMsg{})
-		}
-		c.s.post(doneMsg{})
-	case "n", "esc", "enter":
-		// enter cancels, for the reason confirmDelete gives. Only y deletes.
-		c.s.post(doneMsg{})
-	}
-	return c, nil
-}
-
-func (c *confirmTestDelete) View(width, height int) string {
+// newConfirmTestDelete asks before one of the user's own tests is deleted.
+func newConfirmTestDelete(s *Session, i int) *confirmDelete {
 	name := ""
-	if c.test >= 0 && c.test < len(c.s.Doc.Tests) {
-		name = c.s.Doc.Tests[c.test].Name
+	if i >= 0 && i < len(s.Doc.Tests) {
+		name = s.Doc.Tests[i].Name
 	}
-	return windowAround(strings.Split(lipgloss.NewStyle().Width(width).Render(
-		style.SanitizeTerminal(fmt.Sprintf("Delete test %q?", name))), "\n"), 0, height)
+	return &confirmDelete{s: s, kind: "test", ask: fmt.Sprintf("Delete test %q?", name), drop: func() {
+		dropAt(&s.Doc.Tests, i)
+	}}
 }
-
-func (c *confirmTestDelete) Keys() []string { return []string{"y delete", "n / esc / enter cancel"} }
-
-func (c *confirmTestDelete) heading() (string, string) { return "Delete test", "" }
-
-func (c *confirmTestDelete) isDialog() {}

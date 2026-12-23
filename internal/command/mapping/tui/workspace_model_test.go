@@ -144,15 +144,15 @@ func TestAStaleModelFetchIsDropped(t *testing.T) {
 	}
 }
 
-func TestAFailedModelFetchFallsBackToNone(t *testing.T) {
+func TestAFailedModelFetchKeepsTheModelInUse(t *testing.T) {
 	h := modelWs(t, twoTypeModel, storeOpts(func(context.Context) (*openfga.AuthorizationModel, error) {
 		return nil, errors.New("boom")
 	}))
-	h.press("enter") // the file first, so there is a model to lose
+	h.press("enter") // the file first, so there is a model to keep
 	h.w.openModelDialog()
 	h.press("down", "enter")
 	h.run()
-	if h.w.sess.Index != nil || h.w.model.label != noModel || h.w.busy != 0 {
+	if h.w.sess.Index == nil || h.w.model.label != "model ./model.fga (2 types)" || h.w.busy != 0 {
 		t.Fatalf("model = %+v, busy = %d", h.w.model, h.w.busy)
 	}
 	if !strings.Contains(h.toastText(), flat("could not read the store model: boom")) {
@@ -280,5 +280,22 @@ func TestAModelChosenWhileBrokenIsNotAskedAgain(t *testing.T) {
 	h.run()
 	if h.w.loadErr != nil || h.w.overlay != nil {
 		t.Fatalf("loadErr = %v, overlay = %v: the dialog opened again after the fix", h.w.loadErr, h.w.overlay != nil)
+	}
+}
+
+// A choice that cannot be read leaves the model in use as it was.
+func TestABadModelChoiceKeepsTheModelInUse(t *testing.T) {
+	h := modelWs(t, twoTypeModel, Options{})
+	h.press("enter")
+	index, model := h.w.sess.Index, h.w.model.label
+	if index == nil {
+		t.Fatal("no model to keep")
+	}
+	h.w.useModel(modelChoice{kind: modelFile, path: filepath.Join(t.TempDir(), "nope.fga")})
+	if h.w.sess.Index != index || h.w.model.label != model {
+		t.Fatalf("model = %q, want %q kept", h.w.model.label, model)
+	}
+	if got := h.toastText(); !strings.Contains(got, flat("could not read the model")) || !strings.Contains(got, flat("still checking against "+model)) {
+		t.Fatalf("toast = %q", got)
 	}
 }
