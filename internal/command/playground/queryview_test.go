@@ -849,7 +849,7 @@ func TestWideUsersetIsNotTheTupleItself(t *testing.T) {
 // text in the query fields.
 func explaining(t *testing.T, s *whyStub, a openfga.Assertion) (Model, tea.Cmd) {
 	t.Helper()
-	m := inMode(t, 140, 34, "check", "user:typed", "editor", "document:other")
+	m := inMode(t, 140, 34, "check", "user:typed", "owner", "document:other")
 	m.client = s.client(t)
 	m, _ = send(t, m, assertionsLoadedMsg{modelID: "model-1", gen: m.assertGen, assertions: []openfga.Assertion{a}})
 	m.section, m.focus = secAssertions, shell.FocusPanel
@@ -891,7 +891,7 @@ func TestWideAssertionShowsItsOwnQuestion(t *testing.T) {
 	m, _ = send(t, m, verdictOf(m))
 	onScreen(t, "verdict", m, true)
 	draws(t, "verdict", m, "7ms", "user:typed")
-	if got := m.qform.Values()[:3]; !slices.Equal(got, []string{"user:typed", "editor", "document:other"}) {
+	if got := m.qform.Values()[:3]; !slices.Equal(got, []string{"user:typed", "owner", "document:other"}) {
 		t.Errorf("fields = %q", got)
 	}
 }
@@ -953,7 +953,7 @@ func TestWideFieldsDecideOnceTheAssertionIsLeft(t *testing.T) {
 // A check the user sends while an assertion is explained takes over the result:
 // the late verdict is for the assertion's row alone.
 func TestALateVerdictLeavesTheUsersCheckAlone(t *testing.T) {
-	typed := [3]string{"user:typed", "editor", "document:other"}
+	typed := [3]string{"user:typed", "owner", "document:other"}
 	sends := map[string]func(*testing.T, Model) Model{
 		"from the fields": func(t *testing.T, m Model) Model {
 			m, _ = send(t, m, key("ctrl+s"))

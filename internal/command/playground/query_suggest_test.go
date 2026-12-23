@@ -1,13 +1,16 @@
 package playground
 
 import (
+	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
 )
@@ -54,6 +57,15 @@ func TestQuerySuggestionsPerField(t *testing.T) {
 		{"list-users object", "list-users", 2, []string{"", "", ""}, g, typesColon},
 		{"list-relations user", "list-relations", 0, []string{"", ""}, g, typesColon},
 		{"list-relations object", "list-relations", 1, []string{"", ""}, g, typesColon},
+		{"check object follows relation", "check", 2, []string{"", "member", ""}, g, []string{"organization:", "team:"}},
+		{"check object trims relation", "check", 2, []string{"", " member ", ""}, g, []string{"organization:", "team:"}},
+		{"check object half a relation", "check", 2, []string{"", "mem", ""}, g, typesColon},
+		{"check object keeps its narrowing with an id typed", "check", 2, []string{"", "admin", "team:core"}, g, []string{"repo:"}},
+		{"check user ignores relation", "check", 0, []string{"", "admin", ""}, g, typesColon},
+		{"list-objects type follows relation", "list-objects", 2, []string{"", "admin", ""}, g, []string{"repo"}},
+		{"list-users object follows relation", "list-users", 2, []string{"", "admin", ""}, g, []string{"repo:"}},
+		{"list-users user type ignores relation", "list-users", 0, []string{"", "admin", ""}, g, types},
+		{"list-relations object has no relation to follow", "list-relations", 1, []string{"member", ""}, g, typesColon},
 		{"toggle", "check", 3, []string{"", "", "", "false"}, g, nil},
 		{"context", "check", 4, []string{"", "", "", "true", ""}, g, nil},
 		{"empty graph", "check", 0, []string{"", "", ""}, fga.Graph{}, nil},
@@ -171,6 +183,17 @@ func TestQuerySuggestRelationFollowsObject(t *testing.T) {
 	v := withoutPlaceholders(ansi.Strip(tm.(Model).qform.View())) // the Relation placeholder is e.g. member
 	if !strings.Contains(v, "admin") || !strings.Contains(v, "reader") || strings.Contains(v, "member") {
 		t.Fatalf("relation matches should be repo's relations:\n%s", v)
+	}
+}
+
+func TestQuerySuggestObjectFollowsRelation(t *testing.T) {
+	m := suggestModel(t)
+	m.qform.FocusIndex(1)
+	tm := typeSuggest(m, "member")
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown}) // to Object
+	v := withoutPlaceholders(ansi.Strip(tm.(Model).qform.View()))
+	if !strings.Contains(v, "organization:") || !strings.Contains(v, "team:") || strings.Contains(v, "repo:") || strings.Contains(v, "user:") {
+		t.Fatalf("object matches should be the types with member:\n%s", v)
 	}
 }
 
@@ -321,4 +344,88 @@ func withoutPlaceholders(view string) string {
 
 func countOutsidePlaceholders(view, sub string) int {
 	return strings.Count(withoutPlaceholders(view), sub)
+}
+
+func TestQueryRefusesWhatTheModelCannotAnswer(t *testing.T) {
+	tests := []struct {
+		mode  string
+		vals  []string
+		msg   string
+		field int
+	}{
+		{"check", []string{"user:anne", "admin", "team:core"}, "team has no relation admin, it has: member", 1},
+		{"check", []string{"user:anne", "owner", "repo:api"}, "repo has no relation owner, it has: admin, reader", 1},
+		{"list-objects", []string{"user:anne", "admin", "team"}, "team has no relation admin, it has: member", 1},
+		{"list-users", []string{"user", "admin", "team:core"}, "team has no relation admin, it has: member", 1},
+		{"check", []string{"user:anne", "member", "nope:1"}, `type "nope" is not defined in the model`, 2},
+		{"check", []string{"user:anne", "member", "user:bob"}, `type "user" has no relations to test`, 2},
+	}
+	for _, tc := range tests {
+		t.Run(tc.mode+" "+strings.Join(tc.vals, " "), func(t *testing.T) {
+			m := runSuggestQuery(t, suggestGraph(), tc.mode, tc.vals)
+			if m.result.err == nil || m.result.err.Error() != tc.msg {
+				t.Fatalf("error = %v, want %q", m.result.err, tc.msg)
+			}
+			if m.queryPendingGen != 0 || !m.editing || m.qform.FocusedIndex() != tc.field {
+				t.Fatalf("pending %d editing %v field %d, want nothing sent and field %d", m.queryPendingGen, m.editing, m.qform.FocusedIndex(), tc.field)
+			}
+			if got := m.qform.Values()[:3]; !reflect.DeepEqual(got, tc.vals) {
+				t.Fatalf("values = %v, want %v", got, tc.vals)
+			}
+		})
+	}
+}
+
+func TestQuerySendsWhatTheModelCanAnswer(t *testing.T) {
+	m := runSuggestQuery(t, suggestGraph(), "check", []string{"user:anne", "admin", "repo:api"})
+	if m.queryPendingGen == 0 {
+		t.Fatalf("not sent: %v", m.result.err)
+	}
+}
+
+func TestQueryWithoutAModelRefusesNoRelation(t *testing.T) {
+	m := runSuggestQuery(t, fga.Graph{}, "check", []string{"user:anne", "admin", "team:core"})
+	if m.queryPendingGen == 0 {
+		t.Fatalf("not sent: %v", m.result.err)
+	}
+}
+
+// runSuggestQuery fills mode's form with vals and submits it with ctrl+s.
+func runSuggestQuery(t *testing.T, g fga.Graph, mode string, vals []string) Model {
+	t.Helper()
+	m := suggestModel(t)
+	m.graph = g
+	m.setQueryMode(slices.Index(queryModes, mode))
+	m.editing = true
+	m.rebuildQueryForm()
+	m.qform.SetValues(vals)
+	tm, _ := m.Update(key("ctrl+s"))
+	return tm.(Model)
+}
+
+func TestQueryErrorShowsOnlyTheServersMessage(t *testing.T) {
+	req, err := http.NewRequest(http.MethodPost, "http://x/stores/1/check", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiErr := &openfga.ErrorResponse{
+		Response: &http.Response{StatusCode: http.StatusBadRequest, Request: req},
+		Code:     "validation_error",
+		Message:  "invalid relation: relation 'team#owner' not found",
+	}
+	for name, size := range map[string]tea.WindowSizeMsg{"beside": {Width: 200, Height: 50}, "stacked": stackedSize} {
+		t.Run(name, func(t *testing.T) {
+			sm, _ := suggestModel(t).Update(size)
+			m := sm.(Model)
+			m.editing = false
+			m.qform.SetValues([]string{"user:anne", "owner", "team:core"})
+			m.hasResult = true
+			m.result = queryResultMsg{mode: "check", err: apiErr}
+			m.result.vals = [3]string{"user:anne", "owner", "team:core"}
+			v := strings.Join(strings.Fields(ansi.Strip(m.View().Content)), " ")
+			if !strings.Contains(v, "error: invalid relation:") || strings.Contains(v, "POST") || strings.Contains(v, "http://x") {
+				t.Fatalf("want only the server's message:\n%s", ansi.Strip(m.View().Content))
+			}
+		})
+	}
 }

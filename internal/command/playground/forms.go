@@ -103,7 +103,8 @@ func typeFromID(label, id string) string {
 // querySuggestions returns the completion candidates for field idx of a query
 // mode, drawn from the model's types and relations only. vals are the current
 // form values; the relation field narrows to the relations of the type already
-// typed in the mode's object (or object type) field. It returns nil for the
+// typed in the mode's object (or object type) field, and that field to the
+// types that have the relation already typed. It returns nil for the
 // toggle and context fields and whenever no model is loaded.
 func querySuggestions(mode string, idx int, vals []string, g fga.Graph) []string {
 	if len(g.Types) == 0 || idx < 0 || idx >= queryFieldCount(mode) {
@@ -142,8 +143,14 @@ func querySuggestions(mode string, idx int, vals []string, g fga.Graph) []string
 		}
 	default:
 		bareType := (mode == "list-objects" && idx == 2) || (mode == "list-users" && idx == 0)
+		// A relation no type has, such as a half-typed one, narrows nothing.
+		rel := strings.TrimSpace(val(1))
+		hasRel := func(t fga.TypeNode) bool {
+			return slices.ContainsFunc(t.Relations, func(r fga.Relation) bool { return r.Name == rel })
+		}
+		narrow := idx == 2 && slices.ContainsFunc(g.Types, hasRel)
 		for _, t := range g.Types {
-			if !safeName(t.Name) {
+			if !safeName(t.Name) || narrow && !hasRel(t) {
 				continue
 			}
 			if bareType {

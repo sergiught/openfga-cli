@@ -97,6 +97,19 @@ func TestFormRelationSuggestsFromObjectType(t *testing.T) {
 	}
 }
 
+func TestFormObjectSuggestsFromRelation(t *testing.T) {
+	for _, kind := range []formKind{formWriteTuple, formTupleFilter} {
+		m := formModel(t, kind)
+		m.form.SetValues([]string{"user:a", "member", ""})
+		tm, _ := m.Update(tabKey())
+		tm, _ = tm.Update(tabKey()) // to Object
+		v := withoutPlaceholders(ansi.Strip(tm.(Model).form.View()))
+		if !strings.Contains(v, "organization:") || !strings.Contains(v, "team:") || strings.Contains(v, "repo:") {
+			t.Fatalf("form %v: object matches should be the types with member:\n%s", kind, v)
+		}
+	}
+}
+
 // tab moves to the next field, which the focus shows, so it says nothing.
 func TestQueryTabAnnouncesNothing(t *testing.T) {
 	m := suggestModel(t)

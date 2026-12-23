@@ -718,7 +718,7 @@ func (m Model) queryBody() string {
 		if w >= 135 {
 			ew = w / 2
 		}
-		core = strings.Split(style.Failure.Width(ew).Render("error: "+safeMultiline(m.result.err.Error())), "\n")
+		core = strings.Split(style.Failure.Width(ew).Render("error: "+errStr(m.result.err)), "\n")
 		full = core
 	case m.hasResult:
 		tint := style.Faintc

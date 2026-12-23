@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -480,6 +481,19 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if i := slices.IndexFunc(vals[:n], func(v string) bool { return strings.TrimSpace(v) == "" }); i >= 0 {
 			return refuse(i, requiredQueryFields(mode, m.graph))
+		}
+		// A relation the object's type lacks could only come back as an error.
+		// With no model loaded there is nothing to judge it by.
+		if mode != "list-relations" && len(m.graph.Types) > 0 {
+			// list-objects asks for a bare type.
+			typ, _, _ := strings.Cut(c, ":")
+			has, err := m.graph.RelationsForObject(typ + ":")
+			if err != nil {
+				return refuse(2, err.Error())
+			}
+			if !slices.Contains(has, b) {
+				return refuse(1, fmt.Sprintf("%s has no relation %s, it has: %s", typ, b, strings.Join(has, ", ")))
+			}
 		}
 		// list-relations tests every relation on the object's type; resolve them
 		// from the model up front so a missing or relationless type surfaces as a

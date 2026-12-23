@@ -241,7 +241,7 @@ func (m Model) answerView(w, rows int) string {
 	case !m.resultShown():
 		s = ansi.Wrap(m.questionSentence(), w, "")
 	case r.err != nil:
-		s = style.Failure.Width(w).Render("error: " + safeMultiline(r.err.Error()))
+		s = style.Failure.Width(w).Render("error: " + errStr(r.err))
 	case r.badge:
 		s = m.checkCard(w, rows, false)
 	default:

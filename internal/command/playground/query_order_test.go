@@ -74,7 +74,7 @@ func TestListQueriesSendValuesInPlace(t *testing.T) {
 	var tm tea.Model = newModel(context.Background(), cli.New(log.New(io.Discard), config.New(), "test"), cl, "store-1", "")
 	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
 	tm, _ = tm.Update(storesLoadedMsg{stores: []openfga.Store{{ID: "store-1", Name: "demo"}}})
-	tm, _ = tm.Update(modelLoadedMsg{modelID: "model-1", graph: sampleGraph()})
+	tm, _ = tm.Update(modelLoadedMsg{modelID: "model-1", graph: suggestGraph()})
 	tm, _ = tm.Update(key("6"))
 
 	for _, c := range []struct {
