@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -95,6 +96,22 @@ func TestVersionsAreReachableAtEverySize(t *testing.T) {
 		}
 		if help := strings.Join(help, "\n"); !strings.HasSuffix(help, "VERSIONS\n"+cli+"\n"+server) {
 			t.Errorf("%v: the help must end with both versions:\n%s", size, help)
+		}
+	}
+}
+
+// In a narrow window a long description goes on in its own column.
+func TestHelpDescriptionsWrapInTheirColumn(t *testing.T) {
+	m := helpModel(64, 32, secQuery)
+	w, _ := m.sh.WideDialogSize()
+	_, keys, _ := strings.Cut(ansi.Strip(m.helpBody()), "\n\n") // past the summary line
+	lines := strings.Split(keys, "\n")
+	for i, l := range lines {
+		if lipgloss.Width(l) > w {
+			t.Errorf("line %q is wider than the %d-column dialog, which would wrap it under its key", l, w)
+		}
+		if strings.HasPrefix(l, "tab / shift+tab") && !strings.HasPrefix(lines[i+1], strings.Repeat(" ", 10)) {
+			t.Errorf("the description of %q goes on as %q, want it in its column", l, lines[i+1])
 		}
 	}
 }

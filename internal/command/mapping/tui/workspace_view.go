@@ -461,7 +461,7 @@ func (w *workspace) helpBody(dw, dh int) string {
 
 // helpLines is the help text wrapped to the dialog's interior.
 func (w *workspace) helpLines(dw int) []string {
-	body := style.Faint.Render("GLOBAL") + "\n" + keyTable(globalKeys, dw)
+	body := style.Faint.Render("GLOBAL") + "\n" + shell.KeyTable(globalKeys, dw)
 	st := w.stacks[w.active]
 	if w.overlay != nil {
 		st = w.overlay
@@ -488,30 +488,4 @@ func scrolled(lines []string, off, h int) string {
 		lines[h-1] = moreMark("↓", hidden)
 	}
 	return strings.Join(lines, "\n")
-}
-
-// keyTable is rows of key and what it does, the keys in a column and each
-// description wrapped beside its key.
-func keyTable(rows [][2]string, width int) string {
-	rows = slices.Clone(rows)
-	for i, r := range rows {
-		rows[i] = [2]string{icons.ASCII(r[0]), icons.ASCII(r[1])}
-	}
-	kw := 0
-	for _, r := range rows {
-		kw = max(kw, lipgloss.Width(r[0]))
-	}
-	indent := strings.Repeat(" ", kw+2)
-	wrap := lipgloss.NewStyle().Width(max(width-kw-2, 8))
-	var out []string
-	for _, r := range rows {
-		for i, line := range strings.Split(wrap.Render(r[1]), "\n") {
-			lead := indent
-			if i == 0 {
-				lead = style.Key.Render(r[0]) + strings.Repeat(" ", kw-lipgloss.Width(r[0])+2)
-			}
-			out = append(out, lead+style.Subtitle.Render(line))
-		}
-	}
-	return strings.Join(out, "\n")
 }

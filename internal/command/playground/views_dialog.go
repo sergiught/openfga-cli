@@ -1,7 +1,6 @@
 package playground
 
 import (
-	"slices"
 	"strings"
 
 	lipgloss "charm.land/lipgloss/v2"
@@ -144,25 +143,11 @@ func (m Model) helpBody() string {
 	if m.focus == shell.FocusPanel && m.narrowList() {
 		section = append([][2]string{{"tab", "show the detail full-width (narrow windows); esc returns"}}, section...)
 	}
-	render := func(rows [][2]string) string {
-		// Folded first: the column is measured on what is drawn.
-		rows = slices.Clone(rows)
-		for i, r := range rows {
-			rows[i] = [2]string{icons.ASCII(r[0]), icons.ASCII(r[1])}
-		}
-		width := 0
-		for _, r := range rows {
-			if w := lipgloss.Width(r[0]); w > width {
-				width = w
-			}
-		}
-		var b strings.Builder
-		for _, r := range rows {
-			gap := strings.Repeat(" ", width-lipgloss.Width(r[0])+2)
-			b.WriteString(style.Key.Render(r[0]) + gap + style.Subtitle.Render(r[1]) + "\n")
-		}
-		return strings.TrimRight(b.String(), "\n")
+	width := 0 // not laid out yet
+	if m.sh != nil {
+		width, _ = m.sh.WideDialogSize()
 	}
+	render := func(rows [][2]string) string { return shell.KeyTable(rows, width) }
 	var optGroup string
 	if m.section == secModel {
 		optGroup = "\n\n" + style.Faint.Render("MODEL · OPTIMIZE") + "\n" + render([][2]string{{"↑↓ j/k", "move"}, {"pgup/pgdn g/G home/end", "page / jump"}, {"space", "review: accept a rewrite"}, {"a", "review: accept / clear all"}, {"w", "review: write new model"}, {"B", "review: benchmark selection; bench: re-run"}, {"o", "review optimizations"}, {"v", "switch graph view (closes the optimizer)"}, {"esc", "back to graph"}}) +
@@ -181,10 +166,9 @@ func (m Model) helpBody() string {
 	globalRows := render(global)
 	if m.sh != nil {
 		// Two columns when both halves fit the (wide) overlay with a 4-cell gap.
-		w, _ := m.sh.WideDialogSize()
 		half := (len(global) + 1) / 2
 		left, right := render(global[:half]), render(global[half:])
-		if lipgloss.Width(left)+4+lipgloss.Width(right) <= w {
+		if lipgloss.Width(left)+4+lipgloss.Width(right) <= width {
 			globalRows = lipgloss.JoinHorizontal(lipgloss.Top, left, "    ", right)
 		}
 	}
