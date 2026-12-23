@@ -676,8 +676,8 @@ func (m Model) queryBody() string {
 	}
 
 	// Mode selector: every query mode is shown as a strip with the active one a
-	// bold cyan label and the rest faint; `tab` cycles between them (the keys
-	// live in the status bar, not here). The fields carry their own focus
+	// bold cyan label and the rest faint; `tab` cycles between them while no
+	// field has the keyboard (the keys live in the status bar, not here). The fields carry their own focus
 	// accents, so no extra box is drawn around them — the main panel frames the
 	// whole section.
 	segs := make([]string, len(queryModes))
@@ -696,7 +696,8 @@ func (m Model) queryBody() string {
 	}
 	if m.queryStripNarrow() {
 		// Too narrow for every tab: the active one whole, with cues that more
-		// modes sit either side (tab / shift+tab, or a click on a cue).
+		// modes sit either side (tab / shift+tab outside the fields, or a click
+		// on a cue).
 		cue := style.Faint
 		strip = cue.Render(icons.ASCII("‹ ")) + segs[m.qmode] + cue.Render(icons.ASCII(" ›"))
 	}

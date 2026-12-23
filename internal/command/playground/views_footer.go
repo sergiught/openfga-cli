@@ -536,7 +536,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 		}
 		acts = append(acts, shell.Action{Key: g[0], Label: g[1]})
 	}
-	// Last, so it is the first to drop at narrow widths.
+	// After the section's own keys, so it drops before them at narrow widths.
 	if m.focus == shell.FocusSidebar {
 		acts = append(acts, shell.Action{Key: "ctrl+k", Label: "palette"})
 	}

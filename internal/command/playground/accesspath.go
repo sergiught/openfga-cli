@@ -37,8 +37,9 @@ type pathNode struct {
 
 type accessPath struct {
 	nodes []pathNode // user first; none when no path was found
-	// borrowed marks a path of one step that a wildcard's tuple may have made,
-	// not the asked one: the two draw the same.
+	// borrowed marks a path of one step that is not, or may not be, the asked
+	// tuple's own: a wildcard's tuple or a userset's definition grants it too,
+	// and the two draw the same.
 	borrowed       bool
 	tooBig, failed bool
 }

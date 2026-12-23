@@ -601,8 +601,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 }
 
 // TestQueryFormEnterNavigationRunsCheck types into all three check fields,
-// advancing with enter (tab is reserved for switching modes), and asserts the
-// form completed and dispatched a check carrying every typed value.
+// advancing with enter, and asserts the form completed and dispatched a check carrying every typed value.
 func TestQueryFormEnterNavigationRunsCheck(t *testing.T) {
 	var got struct{ user, relation, object string }
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -691,7 +690,7 @@ func TestQueryEntersEditOnFirstField(t *testing.T) {
 		t.Fatalf("first field = %q, want %q (typing not captured on entry)", got, "user:anne")
 	}
 
-	// down moves to the next field; tab switches the mode instead.
+	// down moves to the next field, as tab does, and leaves the mode alone.
 	m = pump(t, m, key("down"))
 	mod = m.(Model)
 	if !mod.editing || queryModes[mod.qmode] != "check" || mod.qform.FocusedIndex() != 1 {
