@@ -164,6 +164,42 @@ func querySuggestions(mode string, idx int, vals []string, g fga.Graph) []string
 	return slices.Compact(out)
 }
 
+// relationNotes names, for each relation querySuggestions offers in field idx,
+// the types that have it. It returns nil for every other field, and once the
+// object (or object type) field names a type of the model.
+func relationNotes(mode string, idx int, vals []string, g fga.Graph) map[string]string {
+	if idx != 1 || mode == "list-relations" {
+		return nil
+	}
+	object := ""
+	if len(vals) > 2 {
+		object = strings.TrimSpace(typeOf(vals[2]))
+	}
+	types := map[string][]string{}
+	for _, t := range g.Types {
+		if t.Name == object {
+			return nil
+		}
+		if !safeName(t.Name) {
+			continue
+		}
+		for _, r := range t.Relations {
+			if safeName(r.Name) {
+				types[r.Name] = append(types[r.Name], t.Name)
+			}
+		}
+	}
+	if len(types) == 0 {
+		return nil
+	}
+	notes := make(map[string]string, len(types))
+	for rel, names := range types {
+		sort.Strings(names)
+		notes[rel] = strings.Join(names, ", ")
+	}
+	return notes
+}
+
 // contextToggle labels the switch that shows a form's context fields.
 const contextToggle = "Context + Contextual Tuples"
 
@@ -218,7 +254,9 @@ func (m *Model) refreshQuerySuggestions() {
 		return
 	}
 	i := m.qform.FocusedIndex()
-	m.qform.SetSuggestions(i, querySuggestions(queryModes[m.qmode], i, m.qform.Values(), m.graph))
+	mode, vals := queryModes[m.qmode], m.qform.Values()
+	m.qform.SetSuggestions(i, querySuggestions(mode, i, vals, m.graph))
+	m.qform.SetSuggestionNotes(i, relationNotes(mode, i, vals, m.graph))
 }
 
 // buildCreateStoreForm builds the create-store form. Read with Values()[0].

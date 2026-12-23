@@ -47,10 +47,11 @@ type Field struct {
 	validate func(string) error
 	atSubmit func(string) error // checked on submit only, never on blur
 	err      string
-	suggest  []string // kindText candidates; nil means suggestions are off
-	seed     string   // what the last SetValues or Reset gave it
-	set      string   // value() right after that
-	entered  bool     // the caret is placed for editing, not at the start for reading
+	suggest  []string          // kindText candidates; nil means suggestions are off
+	notes    map[string]string // what the matches line says after a highlighted candidate
+	seed     string            // what the last SetValues or Reset gave it
+	set      string            // value() right after that
+	entered  bool              // the caret is placed for editing, not at the start for reading
 }
 
 // maxTextRunes caps what can be typed or pasted into a single-line field,
@@ -289,8 +290,10 @@ func (f *Field) update(msg tea.Msg) tea.Cmd {
 }
 
 // matchesLine is the faint line of candidates matching the field's value, cut
-// to width with an ellipsis; the ghost candidate is bold. It is empty unless
-// the field is a focused, suggestion-enabled text field with something to show.
+// to width with an ellipsis; the ghost candidate is bold and followed by its
+// note, and leading candidates are dropped to keep it in sight. It is empty
+// unless the field is a focused, suggestion-enabled text field with something
+// to show.
 func (f *Field) matchesLine(width int) string {
 	if f.kind != kindText || len(f.suggest) == 0 || !f.in.Focused() || width < 2 {
 		return ""
@@ -302,23 +305,46 @@ func (f *Field) matchesLine(width int) string {
 			matches = append(matches, s)
 		}
 	}
-	if len(matches) < 2 { // one match is already the ghost text
-		return ""
-	}
 	cur := -1
 	if val != "" {
 		cur = f.in.CurrentSuggestionIndex()
+	}
+	note := ""
+	if cur >= 0 && cur < len(matches) && f.notes[matches[cur]] != "" {
+		note = " · " + f.notes[matches[cur]]
+	}
+	if len(matches) == 0 || len(matches) == 1 && note == "" { // one match is already the ghost text
+		return ""
 	}
 	faint := lipgloss.NewStyle().Foreground(style.Faintc)
 	if style.Active.Name == "mono" {
 		faint = faint.Faint(true)
 	}
+	const skipped = "…  "
+	// The first candidate shown: the first of all, unless the highlighted one
+	// and its note would then end past the width.
+	start := 0
+	if cur > 0 && cur < len(matches) && width >= lipgloss.Width(skipped) {
+		end := lipgloss.Width(strings.Join(matches[:cur+1], "  ") + note)
+		for end > width && start < cur {
+			end -= lipgloss.Width(matches[start] + "  ")
+			if start == 0 {
+				end += lipgloss.Width(skipped)
+			}
+			start++
+		}
+	}
 	var b strings.Builder
 	used := 0
-	for i, s := range matches {
+	if start > 0 {
+		b.WriteString(faint.Render(skipped))
+		used = lipgloss.Width(skipped)
+	}
+	for i := start; i < len(matches); i++ {
+		s := matches[i]
 		w := lipgloss.Width(s)
 		sep := 0
-		if i > 0 {
+		if i > start {
 			sep = 2
 		}
 		if used+sep+w > width {
@@ -342,6 +368,14 @@ func (f *Field) matchesLine(width int) string {
 			b.WriteString(faint.Render(s))
 		}
 		used += sep + w
+		if i == cur && note != "" && used < width {
+			cut := ansi.Truncate(note, width-used, "…")
+			b.WriteString(faint.Render(cut))
+			used += lipgloss.Width(cut)
+			if cut != note {
+				break
+			}
+		}
 	}
 	return b.String()
 }
@@ -705,7 +739,7 @@ func (f *Form) SetSuggestions(i int, s []string) {
 	if len(s) == 0 {
 		// Clear the matches while ShowSuggestions is still on: the input skips
 		// its refresh once it is off, which would leave a stale ghost behind.
-		fl.suggest = nil
+		fl.suggest, fl.notes = nil, nil
 		fl.in.SetSuggestions(nil)
 		fl.in.ShowSuggestions = false
 		fl.in.KeyMap.AcceptSuggestion.SetEnabled(false)
@@ -719,6 +753,16 @@ func (f *Form) SetSuggestions(i int, s []string) {
 	}
 	fl.suggest = append([]string(nil), s...)
 	fl.in.SetSuggestions(fl.suggest)
+}
+
+// SetSuggestionNotes gives the candidates of text field i a note each, shown
+// after the one that is highlighted on the matches line. Like SetSuggestions it
+// does nothing for other field kinds or an out-of-range i; nil takes them away.
+func (f *Form) SetSuggestionNotes(i int, notes map[string]string) {
+	if i < 0 || i >= len(f.fields) || f.fields[i].kind != kindText {
+		return
+	}
+	f.fields[i].notes = notes
 }
 
 // HasCompletion reports whether the focused field is showing a completion

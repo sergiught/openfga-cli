@@ -60,7 +60,9 @@ func (m *Model) refreshFormSuggestions() {
 		return
 	}
 	i := m.form.FocusedIndex()
-	m.form.SetSuggestions(i, querySuggestions("check", i, m.form.Values(), m.graph))
+	vals := m.form.Values()
+	m.form.SetSuggestions(i, querySuggestions("check", i, vals, m.graph))
+	m.form.SetSuggestionNotes(i, relationNotes("check", i, vals, m.graph))
 }
 
 // profileMethodIndex is the form-field index of the auth-method selector:

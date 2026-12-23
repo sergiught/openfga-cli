@@ -429,3 +429,78 @@ func TestQueryErrorShowsOnlyTheServersMessage(t *testing.T) {
 		})
 	}
 }
+
+func TestRelationNotes(t *testing.T) {
+	g := suggestGraph()
+	all := map[string]string{"member": "organization, team", "admin": "repo", "reader": "repo"}
+	tests := []struct {
+		name string
+		mode string
+		idx  int
+		vals []string
+		g    fga.Graph
+		want map[string]string
+	}{
+		{"no object", "check", 1, []string{"", "", ""}, g, all},
+		{"unknown type", "check", 1, []string{"", "", "nope:x"}, g, all},
+		{"known object", "check", 1, []string{"", "", "repo:x"}, g, nil},
+		{"known object without an id", "check", 1, []string{"", "", "repo:"}, g, nil},
+		{"list-objects known type", "list-objects", 1, []string{"", "", "repo"}, g, nil},
+		{"user field", "check", 0, []string{"", "", ""}, g, nil},
+		{"object field", "check", 2, []string{"", "", ""}, g, nil},
+		{"list-relations", "list-relations", 1, []string{"", ""}, g, nil},
+		{"empty graph", "check", 1, []string{"", "", ""}, fga.Graph{}, nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := relationNotes(tc.mode, tc.idx, tc.vals, tc.g)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+	for rel, types := range relationNotes("check", 1, []string{"", "", ""}, unsafeGraph()) {
+		if strings.Contains(rel+types, "\x1b") {
+			t.Fatalf("note carries ESC: %q: %q", rel, types)
+		}
+	}
+}
+
+func TestSuggestedRelationSaysItsTypes(t *testing.T) {
+	queryForm := func(t *testing.T) Model {
+		sm, _ := suggestModel(t).Update(stackedSize)
+		m := sm.(Model)
+		m.qform.FocusIndex(1)
+		return m
+	}
+	writeForm := func(t *testing.T) Model {
+		sm, _ := suggestModel(t).Update(stackedSize)
+		m := sm.(Model)
+		m.editing = false
+		tm, _ := m.enterForm(formWriteTuple)
+		m = tm.(Model)
+		m.form.FocusIndex(1)
+		return m
+	}
+	for name, open := range map[string]func(*testing.T) Model{"query": queryForm, "write tuple": writeForm} {
+		t.Run(name, func(t *testing.T) {
+			view := func(tm tea.Model) string {
+				m := tm.(Model)
+				if m.form != nil {
+					return ansi.Strip(m.form.View())
+				}
+				return ansi.Strip(m.qform.View())
+			}
+			tm := typeSuggest(open(t), "mem")
+			if v := view(tm); !strings.Contains(v, "member · organization, team") {
+				t.Fatalf("the relation should name its types:\n%s", v)
+			}
+			tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown}) // to Object
+			tm = typeSuggest(tm, "team:x")
+			tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+			if v := view(tm); strings.Contains(v, " · ") {
+				t.Fatalf("the object's type is known:\n%s", v)
+			}
+		})
+	}
+}

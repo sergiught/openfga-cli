@@ -1232,3 +1232,114 @@ func TestSetTint(t *testing.T) {
 		}
 	}
 }
+
+// matchesOf is the plain matches line of f's first field, trailing spaces cut.
+func matchesOf(f *Form) string {
+	return strings.TrimRight(ansi.Strip(f.fields[0].matchesLine(f.width)), " ")
+}
+
+// notedForm is a form of the given width whose first field suggests cands, with
+// notes, and has typed in it.
+func notedForm(width int, cands []string, notes map[string]string, typed string) *Form {
+	f := NewForm(New("One", ""), New("Two", ""))
+	f.SetWidth(width)
+	f.Init()
+	f.SetSuggestions(0, cands)
+	f.SetSuggestionNotes(0, notes)
+	for _, r := range typed {
+		f.Update(key(string(r)))
+	}
+	return f
+}
+
+func TestMatchesRowNotesTheHighlighted(t *testing.T) {
+	owner := map[string]string{"owner": "organization, repo"}
+	both := map[string]string{"repo_admin": "organization", "repo_reader": "organization"}
+	roles := []string{"member", "owner"}
+	repos := []string{"repo_admin", "repo_reader"}
+	tests := []struct {
+		name  string
+		cands []string
+		notes map[string]string
+		typed string
+		next  bool
+		want  string
+	}{
+		{"one match", roles, owner, "ow", false, "owner · organization, repo"},
+		{"typed in full", roles, owner, "owner", false, "owner · organization, repo"},
+		{"nothing typed", roles, owner, "", false, "member  owner"},
+		{"first of two", repos, both, "repo", false, "repo_admin · organization  repo_reader"},
+		{"second of two", repos, both, "repo", true, "repo_admin  repo_reader · organization"},
+		{"one match without a note", roles, nil, "ow", false, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := notedForm(60, tc.cands, tc.notes, tc.typed)
+			if tc.next {
+				f.Update(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
+			}
+			if got := matchesOf(f); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestMatchesRowKeepsTheHighlightedInSight(t *testing.T) {
+	cands := []string{"alpha-one", "alpha-two", "alpha-three", "alpha-four", "alpha-five", "alpha-six"}
+	notes := map[string]string{}
+	for _, c := range cands {
+		notes[c] = "organization, repository, team, 組織"
+	}
+	for w := 2; w <= 60; w++ {
+		f := notedForm(w, cands, notes, "alpha")
+		for i, name := range cands {
+			if i > 0 {
+				f.Update(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
+			}
+			got := matchesOf(f)
+			if lipgloss.Width(got) > w {
+				t.Fatalf("width %d, %s: line is too wide: %q", w, name, got)
+			}
+			if 3+len(name) <= w && !strings.Contains(got, name) {
+				t.Fatalf("width %d: %s is not on the line: %q", w, name, got)
+			}
+			if got != "…" && !strings.HasPrefix(got, cands[0]) && !strings.HasPrefix(got, "…  ") {
+				t.Fatalf("width %d, %s: a line past the first match must say so: %q", w, name, got)
+			}
+		}
+	}
+}
+
+func TestMatchesRowCutsALongNote(t *testing.T) {
+	f := notedForm(20, []string{"owner"}, map[string]string{"owner": "organization, repo"}, "ow")
+	if got, want := matchesOf(f), "owner · organizatio…"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestSuggestionNotesAreTakenAway(t *testing.T) {
+	notes := map[string]string{"owner": "repo"}
+	for name, drop := range map[string]func(*Form){
+		"no notes": func(f *Form) { f.SetSuggestionNotes(0, nil) },
+		"no suggestions": func(f *Form) {
+			f.SetSuggestions(0, nil)
+			f.SetSuggestions(0, []string{"owner"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := notedForm(40, []string{"owner"}, notes, "ow")
+			height := strings.Count(f.View(), "\n")
+			drop(f)
+			if got := matchesOf(f); got != "" {
+				t.Fatalf("note stayed: %q", got)
+			}
+			if got := strings.Count(f.View(), "\n"); got != height {
+				t.Fatalf("form height changed: %d vs %d", got, height)
+			}
+		})
+	}
+	f := notedForm(40, []string{"owner"}, nil, "ow")
+	f.SetSuggestionNotes(-1, notes)
+	f.SetSuggestionNotes(9, notes)
+}
