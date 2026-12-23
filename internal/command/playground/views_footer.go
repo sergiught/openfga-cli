@@ -144,7 +144,7 @@ func (m Model) statusKeys() []string {
 	case secQuery:
 		keys := []string{"i/↵ edit", "ctrl+s run", "tab mode"}
 		if m.queryWhyReady() {
-			keys = append(keys, "w why", "a save as assertion")
+			keys = append(keys, "w why", "a assert")
 		}
 		return append(keys, "H recent", "esc back")
 	case secAssertions:
@@ -453,7 +453,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 	case secQuery:
 		groups = [][2]string{{"↵", "edit"}, {"ctrl+s", "run"}, {"tab", "mode"}, {"H", "recent"}}
 		if m.queryWhyReady() {
-			groups = [][2]string{{"↵", "edit"}, {"ctrl+s", "run"}, {"tab", "mode"}, {"w", "why"}, {"a", "save as assertion"}, {"H", "recent"}}
+			groups = [][2]string{{"↵", "edit"}, {"ctrl+s", "run"}, {"tab", "mode"}, {"w", "why"}, {"a", "assert"}, {"H", "recent"}}
 		}
 		if m.focus == shell.FocusSidebar { // tab and ctrl+s act in the panel only
 			groups = [][2]string{{"↵", "edit"}, {"H", "recent"}}

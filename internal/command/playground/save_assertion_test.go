@@ -468,9 +468,9 @@ func TestSaveHintOnlyWithACheckAnswer(t *testing.T) {
 		acts, _ := m.footerActions()
 		var clickable bool
 		for _, a := range acts {
-			clickable = clickable || a.Key == "a" && a.Label == "save as assertion"
+			clickable = clickable || a.Key == "a" && a.Label == "assert"
 		}
-		return slices.Contains(m.statusKeys(), "a save as assertion"), clickable
+		return slices.Contains(m.statusKeys(), "a assert"), clickable
 	}
 	if keys, acts := hinted(m); keys || acts {
 		t.Fatal("hinted before there is an answer")
@@ -487,5 +487,19 @@ func TestSaveHintOnlyWithACheckAnswer(t *testing.T) {
 	m.editing = true
 	if keys, acts := hinted(m); keys || acts {
 		t.Fatal("hinted while typing")
+	}
+}
+
+// The hint is short enough to leave the one after it on the footer.
+func TestSaveHintFitsTheFooter(t *testing.T) {
+	s := newSaveServer(t)
+	m := answeredCheck(t, s.screen(t))
+	tm, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 32})
+	lines := strings.Split(plainView(tm.(Model)), "\n")
+	footer := lines[len(lines)-1]
+	for _, want := range []string{"a assert", "H recent"} {
+		if !strings.Contains(footer, want) {
+			t.Errorf("footer lacks %q: %q", want, footer)
+		}
 	}
 }
