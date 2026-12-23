@@ -103,11 +103,11 @@ func TestQueryBracketsCycleModeKeepingValues(t *testing.T) {
 	if queryModes[m.qmode] != "list-objects" {
 		t.Fatalf("] mode = %q", queryModes[m.qmode])
 	}
-	// list-objects fields: Type, Relation, User
-	if got := m.qform.Values()[2]; got != "user:anne" {
+	// list-objects fields: User, Relation, Object type
+	if got := m.qform.Values()[0]; got != "user:anne" {
 		t.Fatalf("User value must follow its label: %q", m.qform.Values())
 	}
-	if m.qform.Values()[0] != "" || hasCursor(m.qform.View()) {
+	if m.qform.Values()[2] != "" || hasCursor(m.qform.View()) {
 		t.Fatalf("unmatched fields start empty and no cursor: %q", m.qform.Values())
 	}
 	tm, _ = tm.Update(key("["))
@@ -129,7 +129,7 @@ func TestQueryModeChipClickKeepsValues(t *testing.T) {
 	x := bx + len(queryModes[0]) + 2 + 1 // second chip
 	tm, _ = tm.Update(tea.MouseClickMsg{X: x, Y: by, Button: tea.MouseLeft})
 	m = tm.(Model)
-	if queryModes[m.qmode] != "list-objects" || m.qform.Values()[2] != "user:anne" {
+	if queryModes[m.qmode] != "list-objects" || m.qform.Values()[0] != "user:anne" {
 		t.Fatalf("chip click: mode=%q vals=%q", queryModes[m.qmode], m.qform.Values())
 	}
 }

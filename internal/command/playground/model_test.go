@@ -1810,8 +1810,8 @@ func TestHistNotation(t *testing.T) {
 // (not just checks) land in the Recent strip and render in shorthand.
 func TestListQueriesRecordedInHistory(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(queryResultMsg{lines: []string{"document:roadmap"}, vals: [3]string{"document", "viewer", "user:anne"}, mode: "list-objects"})
-	m, _ = m.Update(queryResultMsg{lines: []string{"user:anne"}, vals: [3]string{"document:roadmap", "viewer", "user"}, mode: "list-users"})
+	m, _ = m.Update(queryResultMsg{lines: []string{"document:roadmap"}, vals: [3]string{"user:anne", "viewer", "document"}, mode: "list-objects"})
+	m, _ = m.Update(queryResultMsg{lines: []string{"user:anne"}, vals: [3]string{"user", "viewer", "document:roadmap"}, mode: "list-users"})
 	mod := m.(Model)
 	if len(mod.history) != 2 {
 		t.Fatalf("both list queries should be recorded; history len = %d, want 2", len(mod.history))

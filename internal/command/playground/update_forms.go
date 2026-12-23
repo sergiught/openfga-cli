@@ -513,6 +513,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 		}
+		run := [3]string{a, b, c}
 		m.beginLoad()
 		m.queryGen++
 		if mode == "check" {
@@ -522,16 +523,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		gen := m.queryGen
 		m.queryPendingGen = gen
 		m.status = "running " + mode + "…"
-		switch mode {
-		case "check":
-			return m, checkCmd(m.reqCtx, m.client, m.storeID, m.modelID, a, b, c, qctx, gen)
-		case "list-objects":
-			return m, listObjectsCmd(m.reqCtx, m.client, m.storeID, m.modelID, a, b, c, qctx, gen)
-		case "list-users":
-			return m, listUsersCmd(m.reqCtx, m.client, m.storeID, m.modelID, a, b, c, qctx, gen)
-		case "list-relations":
-			return m, listRelationsCmd(m.reqCtx, m.client, m.storeID, m.modelID, a, b, rels, qctx, gen)
-		}
+		return m, m.queryCmd(mode, run, rels, qctx, gen)
 	}
 	return m, cmd
 }
@@ -554,7 +546,6 @@ func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 	m.refreshQuerySuggestions()
 	m.editing = false
 	m.qform.Blur()
-	a, b, c := h.vals[0], h.vals[1], h.vals[2]
 	// Carry the recorded ABAC context + contextual tuples into the rerun so an
 	// ABAC verdict resolves the same way it did originally; dropping them would
 	// silently flip an ALLOWED result to DENIED.
@@ -568,16 +559,12 @@ func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 	gen := m.queryGen
 	m.queryPendingGen = gen
 	m.status = "running " + queryModes[m.qmode] + "…"
-	switch queryModes[m.qmode] {
-	case "check":
-		return m, checkCmd(m.reqCtx, m.client, m.storeID, m.modelID, a, b, c, qctx, gen)
-	case "list-objects":
-		return m, listObjectsCmd(m.reqCtx, m.client, m.storeID, m.modelID, a, b, c, qctx, gen)
-	case "list-users":
-		return m, listUsersCmd(m.reqCtx, m.client, m.storeID, m.modelID, a, b, c, qctx, gen)
-	case "list-relations":
-		rels, err := m.graph.RelationsForObject(b)
-		if err != nil {
+	mode := queryModes[m.qmode]
+	var rels []string
+	if mode == "list-relations" {
+		_, _, object := queryParts(mode, h.vals)
+		var err error
+		if rels, err = m.graph.RelationsForObject(object); err != nil {
 			// The load begun above never actually dispatched a request — free
 			// its slot immediately instead of leaving the spinner stuck on it.
 			m.endLoad()
@@ -585,14 +572,30 @@ func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 			m.setQueryError(err.Error())
 			return m, nil
 		}
-		return m, listRelationsCmd(m.reqCtx, m.client, m.storeID, m.modelID, a, b, rels, qctx, gen)
 	}
-	return m, nil
+	return m, m.queryCmd(mode, h.vals, rels, qctx, gen)
+}
+
+// queryCmd runs mode's query with vals, which are in the form's order.
+// relations are the ones list-relations tests.
+func (m Model) queryCmd(mode string, vals [3]string, relations []string, qctx queryCtx, gen int) tea.Cmd {
+	user, relation, object := queryParts(mode, vals)
+	switch mode {
+	case "check":
+		return checkCmd(m.reqCtx, m.client, m.storeID, m.modelID, user, relation, object, qctx, gen)
+	case "list-objects":
+		return listObjectsCmd(m.reqCtx, m.client, m.storeID, m.modelID, object, relation, user, qctx, gen)
+	case "list-users":
+		return listUsersCmd(m.reqCtx, m.client, m.storeID, m.modelID, object, relation, user, qctx, gen)
+	case "list-relations":
+		return listRelationsCmd(m.reqCtx, m.client, m.storeID, m.modelID, user, object, relations, qctx, gen)
+	}
+	return nil
 }
 
 // requiredQueryFields is the message for a submit with a mode's required
 // fields empty. It names the mode's own field labels, so list objects asks for
-// type, relation and user, not an object it has no field for.
+// an object type, not an object it has no field for.
 func requiredQueryFields(mode string, g fga.Graph) string {
 	labels, _ := queryLabels(mode, g)
 	names := make([]string, 0, 3)

@@ -726,7 +726,7 @@ func listObjectsCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, t
 			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms}
 		}
 		title := user + " can " + relation + " these " + typ + " objects:"
-		vals := [3]string{typ, relation, user}
+		vals := [3]string{user, relation, typ}
 		if len(res.Objects) == 0 {
 			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, title: title, lines: []string{"(none)"}, ms: ms, vals: vals, mode: "list-objects", qctx: qc}
 		}
@@ -749,7 +749,7 @@ func listUsersCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, obj
 			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms}
 		}
 		title := "users with " + relation + " on " + object + ":"
-		vals := [3]string{object, relation, userType}
+		vals := [3]string{userType, relation, object}
 		if len(res.Users) == 0 {
 			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, title: title, lines: []string{"(none)"}, ms: ms, vals: vals, mode: "list-users", qctx: qc}
 		}

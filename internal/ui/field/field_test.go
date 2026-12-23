@@ -1183,3 +1183,25 @@ func TestRefocusingAFieldKeepsItsCaret(t *testing.T) {
 		t.Fatalf("value = %q, want the insert at the caret", got)
 	}
 }
+
+// SetTint colours what was typed, focused or not, and leaves the placeholder.
+func TestSetTint(t *testing.T) {
+	ph := New("User", "someone")
+	before := ph.inputView(false)
+	ph.SetTint(style.Green)
+	if got := ph.inputView(false); got != before {
+		t.Errorf("placeholder = %q, want %q", got, before)
+	}
+	f := New("User", "someone")
+	f.setValue("anne")
+	open, _, _ := strings.Cut(lipgloss.NewStyle().Foreground(style.Green).Render("x"), "x")
+	f.SetTint(style.Green)
+	for _, focused := range []bool{false, true} {
+		if focused {
+			f.focus()
+		}
+		if got := f.inputView(focused); !strings.Contains(got, open) {
+			t.Errorf("focused=%v: %q is not tinted", focused, got)
+		}
+	}
+}

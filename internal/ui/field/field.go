@@ -4,6 +4,7 @@
 package field
 
 import (
+	"image/color"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -165,6 +166,18 @@ func (f *Field) Secret() *Field {
 		f.in.EchoCharacter = '•'
 	}
 	return f
+}
+
+// SetTint colours a text field's typed text, focused or not; the placeholder
+// and the suggestion keep theirs. No-op on other fields.
+func (f *Field) SetTint(c color.Color) {
+	if f.kind != kindText {
+		return
+	}
+	st := f.in.Styles()
+	st.Focused.Text = st.Focused.Text.Foreground(c)
+	st.Blurred.Text = st.Blurred.Text.Foreground(c)
+	f.in.SetStyles(st)
 }
 
 // --- per-field behavior, dispatched on kind ---

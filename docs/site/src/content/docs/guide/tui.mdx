@@ -171,7 +171,7 @@ Beside the list, the selected tuple is drawn as a diagram from user to object, w
 | `r` | Changes | Reload |
 | `i` / `enter` | Tuple Queries | Edit the query |
 | `ctrl+s` | Tuple Queries | Run the query, from normal mode or while editing |
-| `tab` / `shift+tab` | Tuple Queries | Next / previous query mode, wrapping. Works while editing too, staying on the same field. Values carry over to the field with the same label |
+| `tab` / `shift+tab` | Tuple Queries | Next / previous query mode, wrapping. Works while editing too, staying on the same field. Every mode asks for user, relation and object in that order (list-users asks for a user type, list-objects for an object type; list-relations has no relation). Values carry over to the field with the same label, and a type field with nothing typed in it takes the type of the user or object |
 | `↑` `↓` | Tuple Queries (while editing) | Move to the previous / next field (`enter` moves on, and runs on the last field) |
 | `→` / `ctrl+n` / `ctrl+p` | Tuple Queries (while editing) | Fields suggest model's types and relations: faint ghost text after cursor plus matches line under field. `→` at end of text accepts ghost (so does `tab` while a ghost is shown; with no ghost `tab` switches the mode), `ctrl+n` / `ctrl+p` cycle matches. Mid-text `→` still moves cursor. Object ids not suggested |
 | `]` / `[` / `m` | Tuple Queries | Next / previous query mode (`m` is next). Not available while editing, where `[` and `]` type normally |

@@ -849,19 +849,14 @@ func (m Model) historyStrip(maxW int) string {
 }
 
 // histNotation renders a recorded query as "user relation object", the notation
-// the result line uses, so Recent and the result agree. Only
-// check queries are recorded (see pushHistory), whose fields are ordered
-// [user, relation, object]; the list-mode ordering (object/type first) is
-// handled too so the label stays correct if that ever changes.
+// the result line uses, so Recent and the result agree.
 func histNotation(h histEntry) string {
-	switch h.mode {
-	case "check":
-		return h.vals[0] + " " + h.vals[1] + " " + h.vals[2]
-	case "list-relations":
+	user, relation, object := queryParts(h.mode, h.vals)
+	if h.mode == "list-relations" {
 		// No single relation to show — it tests every relation on the object.
-		return h.vals[0] + " " + icons.Arrow() + " " + h.vals[1]
+		return user + " " + icons.Arrow() + " " + object
 	}
-	return h.vals[2] + " " + h.vals[1] + " " + h.vals[0]
+	return user + " " + relation + " " + object
 }
 
 func (m Model) assertionsBody() string {

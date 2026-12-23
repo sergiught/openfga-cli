@@ -84,15 +84,15 @@ func TestQueryTabSwitchesModeWhileEditing(t *testing.T) {
 		}
 	}
 	step("tab")
-	// User was focused in check; it is the third field in list-objects.
-	if m.qform.FocusedLabel() != "User" || m.qform.FocusedIndex() != 2 {
-		t.Fatalf("focus = %d (%s), want User at 2", m.qform.FocusedIndex(), m.qform.FocusedLabel())
+	// User was focused in check; it is the first field in list-objects too.
+	if m.qform.FocusedLabel() != "User" || m.qform.FocusedIndex() != 0 {
+		t.Fatalf("focus = %d (%s), want User at 0", m.qform.FocusedIndex(), m.qform.FocusedLabel())
 	}
 	if queryModes[m.qmode] != "list-objects" {
 		t.Fatalf("mode = %s, want list-objects", queryModes[m.qmode])
 	}
-	if got := m.qform.Values(); got[2] != "user:anne" {
-		t.Fatalf("User (field 2 in list-objects) = %q, want user:anne", got)
+	if got := m.qform.Values(); got[0] != "user:anne" {
+		t.Fatalf("User (field 0 in list-objects) = %q, want user:anne", got)
 	}
 	step("shift+tab")
 	if queryModes[m.qmode] != "check" {
@@ -209,7 +209,7 @@ func TestQueryResultKeptPerMode(t *testing.T) {
 	if m.hasResult {
 		t.Fatal("list-objects has no result of its own, so none should show")
 	}
-	nm, _ = m.Update(queryResultMsg{mode: "list-objects", lines: []string{"document:a"}, vals: [3]string{"document", "viewer", "user:anne"}})
+	nm, _ = m.Update(queryResultMsg{mode: "list-objects", lines: []string{"document:a"}, vals: [3]string{"user:anne", "viewer", "document"}})
 	m = nm.(Model)
 	if !m.hasResult || m.result.mode != "list-objects" {
 		t.Fatalf("list-objects result should show, got hasResult=%v mode=%q", m.hasResult, m.result.mode)
@@ -258,29 +258,20 @@ func TestQueryModeSwitchFocusFollowsLabel(t *testing.T) {
 		m = nm.(Model)
 	}
 	m.qform.FocusIndex(2) // check: Object
-	press("tab")          // list-objects: Type, Relation, User
-	if got := m.qform.FocusedLabel(); got == "User" || got == "Relation" {
-		// Object has no twin here, so the index remap keeps field 2.
-		if m.qform.FocusedIndex() != 2 {
-			t.Fatalf("no twin label: focus = %d, want 2", m.qform.FocusedIndex())
-		}
+	press("tab")          // list-objects: User, Relation, Object type
+	// Object has no twin here, so the index remap keeps field 2.
+	if got := m.qform.FocusedLabel(); got != "Object type" || m.qform.FocusedIndex() != 2 {
+		t.Fatalf("no twin label: focus = %d (%s), want Object type at 2", m.qform.FocusedIndex(), got)
 	}
-	m.qform.FocusIndex(0) // Type
-	press("tab")          // list-users: Object, Relation, User type
-	m.qform.FocusIndex(0) // Object
+	press("tab")          // list-users: User type, Relation, Object
+	m.qform.FocusIndex(2) // Object
 	press("tab")          // list-relations: User, Object
 	if got := m.qform.FocusedLabel(); got != "Object" || m.qform.FocusedIndex() != 1 {
 		t.Fatalf("Object should stay Object in list-relations at 1, got %q at %d", got, m.qform.FocusedIndex())
 	}
-	press("shift+tab") // list-users: Object at 0
-	if got := m.qform.FocusedLabel(); got != "Object" || m.qform.FocusedIndex() != 0 {
-		t.Fatalf("Object should stay Object in list-users at 0, got %q at %d", got, m.qform.FocusedIndex())
-	}
-	m.setQueryMode(0)
-	m.qform.FocusIndex(0) // check: User
-	press("tab")          // list-objects: User is the third field
-	if got := m.qform.FocusedLabel(); got != "User" || m.qform.FocusedIndex() != 2 {
-		t.Fatalf("User should stay User in list-objects at 2, got %q at %d", got, m.qform.FocusedIndex())
+	press("shift+tab") // list-users: Object at 2
+	if got := m.qform.FocusedLabel(); got != "Object" || m.qform.FocusedIndex() != 2 {
+		t.Fatalf("Object should stay Object in list-users at 2, got %q at %d", got, m.qform.FocusedIndex())
 	}
 }
 
@@ -305,7 +296,7 @@ func TestRerunHistorySwapsKeptResults(t *testing.T) {
 	m := queryModeModel(t)
 	nm, _ := m.Update(queryResultMsg{badge: true, ok: true, mode: "check", vals: [3]string{"user:anne", "viewer", "document:r"}})
 	m = nm.(Model)
-	nm, _ = m.rerunHistory(histEntry{mode: "list-objects", vals: [3]string{"document", "viewer", "user:anne"}})
+	nm, _ = m.rerunHistory(histEntry{mode: "list-objects", vals: [3]string{"user:anne", "viewer", "document"}})
 	m = nm.(Model)
 	if m.hasResult {
 		t.Fatalf("check result must not show under list-objects while pending: %+v", m.result)
@@ -371,7 +362,7 @@ func TestAssertWKeepsOtherModeResult(t *testing.T) {
 	mm.section = secQuery
 	mm.cycleQueryMode(1)
 	m = mm
-	m, _ = m.Update(queryResultMsg{mode: "list-objects", lines: []string{"document:a"}, vals: [3]string{"document", "viewer", "user:anne"}})
+	m, _ = m.Update(queryResultMsg{mode: "list-objects", lines: []string{"document:a"}, vals: [3]string{"user:anne", "viewer", "document"}})
 	m, _ = m.Update(key("7"))
 	m, _ = m.Update(key("enter"))
 	m, _ = m.Update(key("w"))

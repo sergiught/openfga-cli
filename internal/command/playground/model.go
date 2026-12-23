@@ -1568,8 +1568,9 @@ func (m *Model) rebuildQueryFormKeeping() {
 
 // cycleQueryMode advances the active query mode by dir (+1 next, -1 previous),
 // wrapping around, and rebuilds the form for the new mode. Each value moves to
-// the field with the same label in the new mode (fields with no match start
-// empty), and the context fields follow. Centralizing the wrap keeps the
+// the field with the same label in the new mode (a type field with no value of
+// its own takes its id's type, other fields with no match start empty), and the
+// context fields follow. Centralizing the wrap keeps the
 // backward direction from underflowing.
 func (m *Model) cycleQueryMode(dir int) {
 	n := len(queryModes)
@@ -1625,6 +1626,10 @@ func (m *Model) setQueryMode(i int) {
 			if oldLabels[j] != "" {
 				m.qmem[oldLabels[j]] = oldVals[j]
 			}
+			// A type the id already says is not remembered, so it follows the id.
+			if src, ok := typeSources[oldLabels[j]]; ok && (oldVals[j] == "" || oldVals[j] == typeFromID(oldLabels[j], m.qmem[src])) {
+				delete(m.qmem, oldLabels[j])
+			}
 		}
 	}
 	// Park the shown result with the mode it belongs to and bring back the
@@ -1644,7 +1649,12 @@ func (m *Model) setQueryMode(i int) {
 		if newLabels[i] == "" {
 			continue
 		}
-		if v, ok := m.qmem[newLabels[i]]; ok {
+		v, ok := m.qmem[newLabels[i]]
+		if src, isType := typeSources[newLabels[i]]; isType && !ok {
+			v = typeFromID(newLabels[i], m.qmem[src])
+			ok = v != ""
+		}
+		if ok {
 			vals[i], carets[i] = v, -1
 		}
 		for j := 0; j < queryFieldCount(oldMode); j++ {

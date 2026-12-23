@@ -89,8 +89,8 @@ func TestRequiredMessageNamesTheModeFields(t *testing.T) {
 		not  []string
 	}{
 		{"check", []string{"user", "relation", "object"}, nil},
-		{"list-objects", []string{"type", "relation", "user"}, []string{"object"}},
-		{"list-users", []string{"object", "relation", "user type"}, nil},
+		{"list-objects", []string{"user", "relation", "object type"}, nil},
+		{"list-users", []string{"user type", "relation", "object"}, nil},
 		{"list-relations", []string{"user", "object"}, []string{"relation"}},
 	} {
 		m := queryAt(t, 110, 32, false)

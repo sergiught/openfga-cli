@@ -136,8 +136,8 @@ func TestPaletteFilterMatchesWords(t *testing.T) {
 // the fields with the same label.
 func TestPaletteRunCheckCarriesValues(t *testing.T) {
 	m := openPalette(t)
-	m.setQueryMode(1) // list-objects: Type, Relation, User
-	m.qform.SetValues([]string{"document", "viewer", "user:anne", "false"})
+	m.setQueryMode(1) // list-objects: User, Relation, Object type
+	m.qform.SetValues([]string{"user:anne", "viewer", "document", "false"})
 	got, _ := pickPalette(t, m, "Run a check")
 	vals := got.qform.Values()
 	if queryModes[got.qmode] != "check" || vals[0] != "user:anne" || vals[1] != "viewer" {

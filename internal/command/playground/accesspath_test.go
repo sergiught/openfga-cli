@@ -661,13 +661,13 @@ func TestLatePathIsDropped(t *testing.T) {
 func TestPathSurvivesAQueryInAnotherMode(t *testing.T) {
 	for name, run := range map[string]func(Model) Model{
 		"a query": func(m Model) Model {
-			nm, _ := m.rerunHistory(histEntry{mode: "list-objects", vals: [3]string{"document", "viewer", "user:bob"}})
+			nm, _ := m.rerunHistory(histEntry{mode: "list-objects", vals: [3]string{"user:bob", "viewer", "document"}})
 			return nm.(Model)
 		},
 		"the form": func(m Model) Model {
 			m.setQueryMode(1)
 			m.editing = true
-			m.qform.SetValues([]string{"document", "viewer", "user:bob"})
+			m.qform.SetValues([]string{"user:bob", "viewer", "document"})
 			nm, _ := m.advanceQueryForm(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 			return nm.(Model)
 		},

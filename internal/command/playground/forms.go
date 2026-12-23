@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"image/color"
 	"slices"
 	"sort"
 	"strings"
@@ -63,9 +64,9 @@ func queryLabels(mode string, g fga.Graph) (labels [3]string, placeholders [3]st
 	u, r, o := modelExamples(g)
 	switch mode {
 	case "list-objects":
-		return [3]string{"Type", "Relation", "User"}, [3]string{typeOf(o), r, u}
+		return [3]string{"User", "Relation", "Object type"}, [3]string{u, r, typeOf(o)}
 	case "list-users":
-		return [3]string{"Object", "Relation", "User type"}, [3]string{o, r, typeOf(u)}
+		return [3]string{"User type", "Relation", "Object"}, [3]string{typeOf(u), r, o}
 	case "list-relations":
 		return [3]string{"User", "Object", ""}, [3]string{u, o, ""}
 	default: // check
@@ -73,11 +74,37 @@ func queryLabels(mode string, g fga.Graph) (labels [3]string, placeholders [3]st
 	}
 }
 
+// queryParts picks the user, relation and object out of a mode's values, which
+// are in the form's order. list-relations asks for no relation; the user of
+// list-users and the object of list-objects are bare types.
+func queryParts(mode string, vals [3]string) (user, relation, object string) {
+	if mode == "list-relations" {
+		return vals[0], "", vals[1]
+	}
+	return vals[0], vals[1], vals[2]
+}
+
+// typeSources names, for each type field, the id field it is filled from.
+var typeSources = map[string]string{"User type": "User", "Object type": "Object"}
+
+// typeFromID is what the type field label takes from id: its type, and for a
+// user type the userset's relation too. An id without a ":" has no type yet.
+func typeFromID(label, id string) string {
+	t, rest, ok := strings.Cut(id, ":")
+	if !ok {
+		return ""
+	}
+	if _, rel, userset := strings.Cut(rest, "#"); userset && label == "User type" {
+		return t + "#" + rel
+	}
+	return t
+}
+
 // querySuggestions returns the completion candidates for field idx of a query
 // mode, drawn from the model's types and relations only. vals are the current
 // form values; the relation field narrows to the relations of the type already
-// typed in the mode's object (or type) field. It returns nil for the toggle and
-// context fields and whenever no model is loaded.
+// typed in the mode's object (or object type) field. It returns nil for the
+// toggle and context fields and whenever no model is loaded.
 func querySuggestions(mode string, idx int, vals []string, g fga.Graph) []string {
 	if len(g.Types) == 0 || idx < 0 || idx >= queryFieldCount(mode) {
 		return nil
@@ -88,21 +115,11 @@ func querySuggestions(mode string, idx int, vals []string, g fga.Graph) []string
 		}
 		return ""
 	}
-	// typeIdx is the field holding the type (or type:id) the relation belongs to.
-	typeIdx, bare := 2, false
-	switch mode {
-	case "list-objects":
-		typeIdx, bare = 0, true
-	case "list-users":
-		typeIdx = 0
-	}
 	var out []string
 	switch {
 	case idx == 1 && mode != "list-relations":
-		typ := val(typeIdx)
-		if !bare {
-			typ, _, _ = strings.Cut(typ, ":")
-		}
+		// The third field is the object, or its bare type in list-objects.
+		typ, _, _ := strings.Cut(val(2), ":")
 		known := false
 		for _, t := range g.Types {
 			if t.Name == typ {
@@ -124,7 +141,7 @@ func querySuggestions(mode string, idx int, vals []string, g fga.Graph) []string
 			}
 		}
 	default:
-		bareType := (mode == "list-objects" && idx == 0) || (mode == "list-users" && idx == 2)
+		bareType := (mode == "list-objects" && idx == 2) || (mode == "list-users" && idx == 0)
 		for _, t := range g.Types {
 			if !safeName(t.Name) {
 				continue
@@ -154,15 +171,23 @@ func buildQueryForm(mode string, w int, showContext bool, g fga.Graph) *field.Fo
 		fields = append(fields, field.NewExample(labels[i], ph[i]))
 	}
 	fields = append(fields, field.NewToggle(contextToggle, "on", "off", showContext))
-	// The user/object fields sit at different positions per mode.
+	// Each part of the question keeps its colour; list-relations asks for two.
+	tints := []color.Color{style.TupleUser, style.TupleRelation, style.TupleObject}
+	if mode == "list-relations" {
+		tints = []color.Color{style.TupleUser, style.TupleObject}
+	}
+	for i, c := range tints {
+		fields[i].SetTint(c)
+	}
+	// Only ids are checked; a bare type has no id to get wrong.
 	switch mode {
 	case "check":
 		fields[0].WithValidate(vUser(ph[0]))
 		fields[2].WithValidate(vObject(ph[2]))
 	case "list-objects":
-		fields[2].WithValidate(vUser(ph[2]))
+		fields[0].WithValidate(vUser(ph[0]))
 	case "list-users":
-		fields[0].WithValidate(vObject(ph[0]))
+		fields[2].WithValidate(vObject(ph[2]))
 	case "list-relations":
 		fields[0].WithValidate(vUser(ph[0]))
 		fields[1].WithValidate(vObject(ph[1]))
