@@ -114,6 +114,9 @@ func asRelation(inner *dispNode, name string, granted bool) *dispNode {
 }
 
 func ttuLabel(n *ResNode) string {
+	if len(n.TTUTo) == 0 {
+		return "from " + n.TTUFrom
+	}
 	return strings.Join(n.TTUTo, ", ") + " from " + n.TTUFrom
 }
 
@@ -301,7 +304,8 @@ func drawVEdge(c *canvas, parent, kid *dbox) {
 }
 
 // drawBus connects a parent to several children through a horizontal bus, one
-// row below the parent, dropping into each child's top border.
+// row below the parent, dropping into each child's top border. Only the stretch
+// between the parent and a granting child is tinted.
 func drawBus(c *canvas, b *dbox) {
 	px := b.cx
 	busY := b.y + dbBoxH
@@ -316,7 +320,13 @@ func drawBus(c *canvas, b *dbox) {
 	for x := minC; x <= maxC; x++ {
 		up := x == px
 		down := slices.Contains(centers, x)
-		c.set(x, busY, scell{r: busRune(up, down, x > minC, x < maxC), fg: pcol})
+		fg := color.Color(style.Subtle)
+		if b.node.granted && slices.ContainsFunc(b.kids, func(k *dbox) bool {
+			return k.node.granted && x >= min(px, k.cx) && x <= max(px, k.cx)
+		}) {
+			fg = style.Green
+		}
+		c.set(x, busY, scell{r: busRune(up, down, x > minC, x < maxC), fg: fg})
 	}
 	for i, k := range b.kids {
 		c.set(centers[i], k.y, scell{r: '┴', fg: connColor(k.node)})
