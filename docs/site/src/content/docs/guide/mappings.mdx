@@ -58,9 +58,16 @@ ofga mappings
    and, under it, the tuples the rule produces for its sample event:
 
    ```
-   ✓ write  user:auth0|507f1f77bcf86cd799439020  member  organization:org_1234567890abcdef
-   ✓ write  user:auth0|507f1f77bcf86cd799439020  holder  membership:org_1234567890abcdef|auth0|507f1f77bcf86cd799439020
+   ✓ write  user:auth0|507f1f77bcf86cd799439020
+     member  organization:org_1234567890abcdef
+   ✓ write  user:auth0|507f1f77bcf86cd799439020
+     holder
+     membership:org_1234567890abcdef|auth0|507f1f77bc
+     f86cd799439020
+   2 of 40 tuples per event (mapper's default limit)
    ```
+
+   When there is room, each tuple is drawn as a small diagram instead.
 
    Edit any part of the rule and the preview follows. `a` on the Rules pane
    adds another rule the same way.
