@@ -392,8 +392,8 @@ func TestAssertionAddFlow(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("7")) // Assertions
 	m, _ = m.Update(key("a")) // add form
-	if mod := m.(Model); mod.formKind != formWriteAssertion || mod.assertEditIdx != -1 {
-		t.Fatalf("a should open the add form; got kind=%d idx=%d", mod.formKind, mod.assertEditIdx)
+	if mod := m.(Model); mod.formKind != formWriteAssertion || mod.assertEditing != nil {
+		t.Fatalf("a should open the add form; got kind=%d editing=%v", mod.formKind, mod.assertEditing)
 	}
 	for _, r := range "user:zed" {
 		m, _ = m.Update(key(string(r)))
@@ -424,8 +424,8 @@ func TestAssertionEditPrefill(t *testing.T) {
 	m, _ = m.Update(key("7"))
 	m, _ = m.Update(key("e")) // edit the selected (only) assertion
 	mod := m.(Model)
-	if mod.formKind != formWriteAssertion || mod.assertEditIdx != 0 {
-		t.Fatalf("e should open the edit form for idx 0; got kind=%d idx=%d", mod.formKind, mod.assertEditIdx)
+	if mod.formKind != formWriteAssertion || mod.assertEditing == nil {
+		t.Fatalf("e should open the edit form; got kind=%d editing=%v", mod.formKind, mod.assertEditing)
 	}
 	got := mod.form.Values()
 	want := []string{"user:anne", "viewer", "document:roadmap", "true"}

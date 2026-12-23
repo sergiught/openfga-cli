@@ -338,11 +338,13 @@ type Model struct {
 	sandboxWorkspaces map[string]*modeltest.Workspace
 
 	stores []openfga.Store
-	// storesLoaded, tuplesLoaded and changesLoaded record that the list has
-	// landed at least once for this connection/store, so the sidebar count can
-	// tell loaded-and-empty (0) from not-yet-loaded (no count).
-	storesLoaded, tuplesLoaded, changesLoaded bool
-	storesList                                *uilist.List
+	// These record that the list, or the model, has landed at least once for
+	// this connection/store. They tell loaded-and-empty from not loaded: a
+	// sidebar count of 0 from none, and a set or a model that may be written
+	// from one that would replace what was never read.
+	storesLoaded, tuplesLoaded, changesLoaded, assertionsLoaded, modelLoaded bool
+
+	storesList *uilist.List
 	// confirm holds the destructive action awaiting a confirmation modal, or nil
 	// when no modal is open. It is shared by every delete (store, tuple,
 	// assertion, profile) so they all confirm the same way.
@@ -468,7 +470,7 @@ type Model struct {
 	// full-panel form takeover
 	formKind      formKind
 	form          *field.Form
-	assertEditIdx int // index being edited in the assertion form; -1 = adding
+	assertEditing *openfga.Assertion // the one the assertion form edits, as it was; nil = adding
 
 	paletteOpen bool
 	paletteList *uilist.List
@@ -501,16 +503,17 @@ type Model struct {
 	wb workbench
 
 	// DSL model editor
-	editorOpen    bool
-	editor        vimedit.Editor
-	editorCells   *editorCellCache // highlighted lines, recomputed once per buffer revision
-	editorTop     int              // first visible logical line, managed by reflowEditorScroll
-	editorErr     string
-	editorDiags   []dsl.Diagnostic
-	lastEditorDSL string // last DSL value diagnostics were computed for
-	editorDiagRev uint64 // editor revision diagnostics were last refreshed at
-	modelDSL      string // DSL of the currently-loaded model, for edit pre-fill
-	opt           optimizer
+	editorOpen     bool
+	editor         vimedit.Editor
+	editorCells    *editorCellCache // highlighted lines, recomputed once per buffer revision
+	editorTop      int              // first visible logical line, managed by reflowEditorScroll
+	editorErr      string
+	editorDiags    []dsl.Diagnostic
+	lastEditorDSL  string // last DSL value diagnostics were computed for
+	editorDiagRev  uint64 // editor revision diagnostics were last refreshed at
+	editorApplyRev uint64 // editor revision last sent to the server
+	modelDSL       string // DSL of the currently-loaded model, for edit pre-fill
+	opt            optimizer
 }
 
 // workbench is the Tests-section state for a seeded `model test --playground`
@@ -1717,7 +1720,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.applySandboxWorkspace()
 	m.modelID = ""
 	m.modelIsLatest = false
-	m.graph = fga.Graph{}
+	m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", false
 	m.models = nil // the previous store's models must not linger in the picker
 	m.tuples, m.tuplesCapped, m.tuplesLoaded = nil, false, false
 	m.tupleFilters.reset()
@@ -1725,7 +1728,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	// filter cleared beside it.
 	m.tuplesList.ResetFilter()
 	m.changes, m.changesLoaded, m.changesKind = nil, false, feedExact
-	m.assertions, m.assertOrder = nil, nil
+	m.assertions, m.assertOrder, m.assertionsLoaded = nil, nil, false
 	m.assertResults = nil
 	m.history = nil
 	m.hasResult = false
@@ -1796,7 +1799,7 @@ func (m *Model) clearResourcePending() {
 	if !m.storeCreating && !m.storeDeleting {
 		m.mutationStatus = ""
 	}
-	m.assertions, m.assertOrder = nil, nil
+	m.assertions, m.assertOrder, m.assertionsLoaded = nil, nil, false
 	m.assertResults = nil
 	m.assertSummary = ""
 	m.assertModelID = ""
@@ -2155,7 +2158,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.stores, m.storesLoaded = nil, false
 	m.dropOverviews()
 	m.dropObjectTuples()
-	m.graph = fga.Graph{}
+	m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", false
 	m.models = nil
 	m.tuples, m.tuplesCapped, m.tuplesLoaded = nil, false, false
 	m.tupleFilters.reset()
@@ -2163,7 +2166,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	// filter cleared beside it.
 	m.tuplesList.ResetFilter()
 	m.changes, m.changesLoaded, m.changesKind = nil, false, feedExact
-	m.assertions, m.assertOrder = nil, nil
+	m.assertions, m.assertOrder, m.assertionsLoaded = nil, nil, false
 	m.assertResults = nil
 	m.assertSummary = ""
 	m.history = nil

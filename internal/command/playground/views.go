@@ -263,9 +263,9 @@ func (m Model) sidebarNav() []shell.NavItem {
 				}
 			}
 		case secAssertions:
-			// Always shown (including 0) — assertions are loaded up front, so 0
-			// genuinely means none rather than "not loaded yet".
-			it.Badge = itoa(len(m.assertions))
+			if m.assertionsLoaded {
+				it.Badge = itoa(len(m.assertions))
+			}
 		case secAPILogs:
 			if m.recorder != nil {
 				it.Badge = itoa(m.recorder.Len())
@@ -867,6 +867,9 @@ func (m Model) assertionsBody() string {
 	}
 	if m.loading && len(m.assertions) == 0 {
 		return m.spinner.View() + " loading…"
+	}
+	if !m.assertionsLoaded {
+		return m.emptyState(icons.I().Assert, "The assertions could not be read", "[r] try again")
 	}
 	if len(m.assertions) == 0 {
 		return m.emptyState(icons.I().Assert, "No assertions yet",

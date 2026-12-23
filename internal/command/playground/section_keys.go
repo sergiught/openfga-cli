@@ -213,6 +213,15 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.status = "select a store first"
 				return m, nil
 			}
+			if !m.modelLoaded {
+				// The template would read as the store's model, one ctrl+s from
+				// replacing it.
+				m.status = "the model could not be read; r tries again"
+				if m.loading {
+					m.status = "the model is still loading"
+				}
+				return m, nil
+			}
 			m.editorOpen = true
 			m.editorErr = ""
 			if m.modelDSL != "" {
@@ -444,17 +453,25 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.status = "select a store first"
 				return m, nil
 			}
-			m.assertEditIdx = -1
+			if !m.assertionsLoaded {
+				// A write replaces the whole set, including what was never read.
+				m.status = "the assertions could not be read; r tries again"
+				if m.loading {
+					m.status = "the assertions are still loading"
+				}
+				return m, nil
+			}
+			m.assertEditing = nil
 			return m.enterForm(formWriteAssertion)
 		case "e":
 			if it, ok := m.assertionsList.Selected(); ok && it.Index < len(m.assertions) {
-				m.assertEditIdx = it.Index
+				a := m.assertions[it.Index]
+				m.assertEditing = &a
 				nm, cmd := m.enterForm(formWriteAssertion)
 				mm := nm.(Model)
 				if mm.form == nil { // a write is in flight; enterForm set the status
 					return mm, cmd
 				}
-				a := m.assertions[it.Index]
 				mm.form.SetValues([]string{a.TupleKey.User, a.TupleKey.Relation, a.TupleKey.Object, strconv.FormatBool(a.Expectation), formatContextJSON(a.Context), formatContextualTuples(a.ContextualTuples)})
 				return mm, cmd
 			}

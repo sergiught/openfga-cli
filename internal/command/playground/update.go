@@ -356,13 +356,13 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if isNoModels(msg.err) {
 				// A store without a model is a normal state, not a failure.
 				m.connLost = false
-				m.graph = fga.Graph{}
+				m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", true
 				m.graphVP.SetContent(m.pinGraphHeader(style.Faint.Render("no model")))
 				return m, nil
 			}
 			cmd := m.toastErr("model", msg.err)
 			if !m.connLost {
-				m.graph = fga.Graph{}
+				m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", false
 				m.graphVP.SetContent(m.pinGraphHeader(style.Faint.Render("no model: " + errStr(msg.err))))
 			}
 			return m, cmd
@@ -385,6 +385,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.modelIsLatest = msg.latest || (len(m.models) > 0 && msg.modelID == m.models[0].ID)
 		m.graph = msg.graph
 		m.modelDSL = msg.dsl
+		m.modelLoaded = true
 		m.initGraphState()
 		body := m.renderGraph()
 		m.graphVP.SetContent(body)
@@ -464,8 +465,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toasts.Push(toast.Error, "apply model: "+m.editorErr)
 		}
 		m.connLost = false
-		if msg.optimized == 0 {
-			m.editorOpen = false
+		if msg.optimized == 0 && m.editor.Revision() == m.editorApplyRev {
+			m.editorOpen = false // else something was typed since, and was not sent
 		}
 		m.status = "model applied"
 		if msg.optimized > 0 {
@@ -577,16 +578,17 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			if isNoModels(msg.err) {
 				m.connLost = false
-				m.assertions = nil
+				m.assertions, m.assertionsLoaded = nil, true
 				return m, nil
 			}
 			cmd := m.toastErr("assertions", msg.err)
 			if !m.connLost {
-				m.assertions = nil
+				m.assertions, m.assertionsLoaded = nil, false
 			}
 			return m, cmd
 		}
 		m.connLost = false
+		m.assertionsLoaded = true
 		m.assertions = inWrittenOrder(msg.assertions, m.assertOrder)
 		m.assertOrder = m.assertions
 		m.assertResults = nil
@@ -702,7 +704,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.connLost = false
-		m.assertOrder = m.assertOrderNext
+		// What was written is the list from here on: another edit made before the
+		// reload lands builds on it, and would otherwise undo this one.
+		m.assertions, m.assertOrder = m.assertOrderNext, m.assertOrderNext
+		m.assertResults, m.assertSummary = nil, ""
+		m.populateAssertions()
 		m.status = "assertions saved"
 		// Reload to confirm the write and reset the per-row badges.
 		m.beginLoad()
@@ -794,9 +800,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.dropResultToasts()
 			m.storeID, m.storeName, m.modelID = "", "", ""
 			m.modelIsLatest = false
-			m.graph = fga.Graph{}
+			m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", false
 			m.models, m.tuples, m.changes, m.assertions, m.assertResults = nil, nil, nil, nil, nil
-			m.tuplesCapped, m.tuplesLoaded, m.changesLoaded = false, false, false
+			m.tuplesCapped, m.tuplesLoaded, m.changesLoaded, m.assertionsLoaded = false, false, false, false
 			m.cancelChangesLoad()
 			m.tupleFilters.reset()
 			// As on a store switch: a "/" find belongs to the rows it was typed
@@ -1772,6 +1778,7 @@ func (m Model) applyEditor() (tea.Model, tea.Cmd) {
 	m.editorErr = ""
 	m.beginLoad()
 	m.modelApplying = true
+	m.editorApplyRev = m.editor.Revision()
 	m.modelApplyGen++
 	m.mutationStatus = "applying model…"
 	m.status = m.mutationStatus

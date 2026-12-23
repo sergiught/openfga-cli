@@ -134,6 +134,9 @@ func (m Model) statusKeys() []string {
 		}
 		return append(keys, "H recent", "esc back")
 	case secAssertions:
+		if !m.assertionsLoaded {
+			return []string{"r reload", "esc back"}
+		}
 		if len(m.assertions) == 0 {
 			return []string{"a add", "esc back"}
 		}
@@ -422,6 +425,9 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 		groups = [][2]string{{"↵", "run"}, {"w", "why"}, {"t", "run all"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"/", "filter"}, {"r", "reload"}, {"v", strings.TrimPrefix(m.compactHint(), "v ")}}
 		if len(m.assertions) == 0 {
 			groups = [][2]string{{"a", "add"}}
+			if !m.assertionsLoaded {
+				groups = [][2]string{{"r", "reload"}}
+			}
 		}
 	case secAPILogs:
 		groups = [][2]string{{"tab", "section"}, {"J/K", "scroll"}}

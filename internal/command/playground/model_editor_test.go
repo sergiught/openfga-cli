@@ -149,8 +149,9 @@ func TestModelEditorApplySuccessClosesEditor(t *testing.T) {
 	m, _ = m.Update(key("3"))
 	m, _ = m.Update(key("enter")) // descend into the panel
 	m, _ = m.Update(key("e"))
-	// Simulate a successful apply
-	m, _ = m.Update(modelAppliedMsg{err: nil, modelID: "new-model-id"})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	mod := m.(Model)
+	m, _ = m.Update(modelAppliedMsg{origin: mod.mutationOrigin(mod.storeID, mod.modelID, mod.modelApplyGen), modelID: "new-model-id"})
 	if m.(Model).editorOpen {
 		t.Error("editor should close on success")
 	}

@@ -1,6 +1,8 @@
 package playground
 
 import (
+	"reflect"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -202,9 +204,13 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				Context:          ctxMap,
 			}
 			list := append([]openfga.Assertion{}, m.assertions...)
-			if m.assertEditIdx >= 0 && m.assertEditIdx < len(list) {
-				keepConditions(ctxTuples, list[m.assertEditIdx].ContextualTuples)
-				list[m.assertEditIdx] = a
+			if was := m.assertEditing; was != nil {
+				i := slices.IndexFunc(list, func(a openfga.Assertion) bool { return reflect.DeepEqual(a, *was) })
+				if i < 0 {
+					return resume("this assertion was changed or deleted on the server; nothing saved")
+				}
+				keepConditions(ctxTuples, was.ContextualTuples)
+				list[i] = a
 			} else {
 				list = append(list, a)
 			}
