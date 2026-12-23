@@ -135,8 +135,8 @@ func (m Model) tupleBody(t openfga.Tuple) string {
 
 	field := func(k string) string { return viz.Fg(style.Muted, k+strings.Repeat(" ", max(12-len(k), 1))) }
 	typ, _, _ := strings.Cut(t.Key.Object, ":")
-	if into := m.feedsInto(typ, t.Key.Relation); len(into) > 0 {
-		out = append(out, field("Feeds into")+viz.Fg(style.Accent, safeText(strings.Join(into, ", "))))
+	if into := m.usedBy(typ, t.Key.Relation); len(into) > 0 {
+		out = append(out, field("Used by")+viz.Fg(style.Accent, safeText(strings.Join(into, ", "))))
 	}
 	if !t.Timestamp.IsZero() {
 		out = append(out, m.stampLines(field("Written")+viz.Fg(style.Fg, ago(m.clock.Now(), t.Timestamp)), t.Timestamp, 12, w)...)
@@ -248,9 +248,9 @@ func (m Model) otherTupleRows(key openfga.TupleKey, w, room int) []string {
 	return out
 }
 
-// feedsInto lists the relations of typ that are computed from rel, nearest
+// usedBy lists the relations of typ that are computed from rel, nearest
 // first.
-func (m Model) feedsInto(typ, rel string) []string {
+func (m Model) usedBy(typ, rel string) []string {
 	var rels []fga.Relation
 	for _, t := range m.graph.Types {
 		if t.Name == typ {

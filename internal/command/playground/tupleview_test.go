@@ -152,7 +152,7 @@ func TestTupleDetailShowsItsCondition(t *testing.T) {
 	}
 }
 
-func TestFeedsIntoFollowsComputedRelations(t *testing.T) {
+func TestUsedByFollowsComputedRelations(t *testing.T) {
 	computed := func(name, from string) fga.Relation {
 		return fga.Relation{Name: name, Edges: []fga.RelationEdge{{Kind: "computed", Label: from}}}
 	}
@@ -163,12 +163,12 @@ func TestFeedsIntoFollowsComputedRelations(t *testing.T) {
 		computed("viewer", "editor"),
 		{Name: "blocked", Edges: []fga.RelationEdge{{Kind: "computed", Label: "not owner"}}},
 	}}}}
-	if got := m.feedsInto("document", "owner"); !slices.Equal(got, []string{"editor", "viewer"}) {
-		t.Errorf("feedsInto = %v, want editor then viewer", got)
+	if got := m.usedBy("document", "owner"); !slices.Equal(got, []string{"editor", "viewer"}) {
+		t.Errorf("usedBy = %v, want editor then viewer", got)
 	}
-	// A list, not a trail: one relation can feed several that have nothing to
+	// A list, not a trail: one relation can be used by several that have nothing to
 	// do with each other.
-	if body := detailText(m); !strings.Contains(body, "Feeds into  editor, viewer\n") {
+	if body := detailText(m); !strings.Contains(body, "Used by     editor, viewer\n") {
 		t.Errorf("detail misses the relations:\n%s", body)
 	}
 }
