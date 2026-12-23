@@ -66,10 +66,14 @@ func (m Model) statusKeys() []string {
 		return []string{"↑↓ choose", "/ filter", "↵ rerun", "esc cancel"}
 	case m.section == secQuery && m.editing:
 		// Enter advances between fields and only runs on the last one; ctrl+s
-		// runs from anywhere. Spell both out so the hint matches reality.
-		// The run keys lead: at the narrowest widths only the first action
-		// survives, and "how do I run it" outranks "how do I move".
-		keys := []string{"↵ next/run", "ctrl+s run", "↑↓ field", "tab complete/mode"}
+		// runs from anywhere. The key that runs leads: at the narrowest widths
+		// only the first action survives, and "how do I run it" outranks "how
+		// do I move".
+		keys := []string{"ctrl+s run", "↵ next"}
+		if m.enterRuns() {
+			keys = []string{"↵ run", "ctrl+s run"}
+		}
+		keys = append(keys, "↑↓ field", "tab complete/mode")
 		if m.queryWhyReady() {
 			keys = append(keys, "ctrl+w why")
 		}
@@ -200,8 +204,19 @@ func (m Model) escHint() string {
 	return "esc back"
 }
 
-// queryWhyReady is whether Tuple Queries has a check result "w" can explain.
-func (m Model) queryWhyReady() bool { return m.hasResult && m.result.badge }
+// queryWhyReady is whether Tuple Queries shows a check result "w" can explain.
+// While a query runs the panel shows no result.
+func (m Model) queryWhyReady() bool {
+	return m.queryPendingGen == 0 && m.hasResult && m.result.badge
+}
+
+// whyRefusal says why the why key did nothing.
+func (m Model) whyRefusal(key string) string {
+	if m.queryPendingGen != 0 {
+		return "the query is still running"
+	}
+	return "run a check first (" + key + " shows why)"
+}
 
 // compactHint labels the "v" view toggle for the status bar: it offers the
 // mode you would switch to, not the one you are in.

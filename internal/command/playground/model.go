@@ -1659,13 +1659,16 @@ func (m *Model) openRes(tree *fga.ResNode, cut bool) {
 }
 
 // setQueryMode switches to query mode i and rebuilds the form, carrying values
-// and carets to the field with the same label and the context fields along.
+// and carets to the field with the same label and the context fields along. The
+// focus goes with its label too.
 func (m *Model) setQueryMode(i int) {
 	oldMode := queryModes[m.qmode]
 	var oldVals []string
 	var oldCarets []int
+	focus := 0
 	if m.qform != nil {
 		oldVals, oldCarets = m.qform.Values(), m.qform.Carets()
+		focus = m.qform.FocusedIndex()
 	}
 	oldLabels, _ := queryLabels(oldMode, m.graph)
 	if oldVals != nil {
@@ -1719,7 +1722,21 @@ func (m *Model) setQueryMode(i int) {
 		vals[newN+k], carets[newN+k] = oldVals[oldN+k], oldCarets[oldN+k]
 	}
 	m.qform.SetValues(vals)
+	// The toggle and context fields follow the mode's inputs, so they stay
+	// focused across the n=3 / n=2 boundary (FocusIndex clamps the end). An
+	// input keeps its label when the new mode has a field with that label.
+	if focus >= oldN {
+		focus += newN - oldN
+	} else if oldLabels[focus] != "" {
+		if i := slices.Index(newLabels[:newN], oldLabels[focus]); i >= 0 {
+			focus = i
+		}
+	}
+	m.qform.FocusIndex(focus)
 	m.qform.SetCarets(carets)
+	if !m.editing {
+		m.qform.Blur()
+	}
 	m.refreshQuerySuggestions()
 }
 
@@ -1748,7 +1765,7 @@ func (m *Model) setQueryError(msg string) {
 	m.status = "query failed"
 }
 
-// enterQueryEdit focuses the query form so the first field captures typing,
+// enterQueryEdit focuses the query form so the field last used captures typing,
 // guarding on a selected store. It returns the field's cursor-blink command
 // (nil when there is no store yet).
 func (m *Model) enterQueryEdit() tea.Cmd {
@@ -1757,7 +1774,9 @@ func (m *Model) enterQueryEdit() tea.Cmd {
 		return nil
 	}
 	m.editing = true
-	return m.qform.Init()
+	cmd := m.qform.FocusIndex(m.qform.FocusedIndex()) // the field last used
+	m.refreshQuerySuggestions()
+	return cmd
 }
 
 // pushHistory records a query result at the front of the history, newest

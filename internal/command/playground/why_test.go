@@ -742,11 +742,14 @@ func TestAQueryInAnotherModeKeepsTheRunningWhy(t *testing.T) {
 	}
 }
 
-// w pressed while a check runs asks about the previous answer.
+// A check's answer stops any Why begun while it ran. The keys no longer begin
+// one then, so the test clears the pending mark to get one going.
 func TestAChecksAnswerStopsTheWhyBegunWhileItRan(t *testing.T) {
 	running := func(m Model) Model {
 		tm, _ := m.rerunHistory(histEntry{mode: "check", vals: [3]string{"user:bob", "viewer", "document:roadmap"}})
-		return tm.(Model)
+		m = tm.(Model)
+		m.queryPendingGen = 0
+		return m
 	}
 	answer := queryResultMsg{badge: true, mode: "check", vals: [3]string{"user:bob", "viewer", "document:roadmap"}}
 	for name, tc := range map[string]struct {

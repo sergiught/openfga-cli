@@ -364,7 +364,7 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// Jump straight to the resolution tree for the last check, without first
 		// dropping to the panel (esc then w). Plain "w" can't do this here — it is
 		// a literal character for the query fields.
-		if m.hasResult && m.result.badge {
+		if m.queryWhyReady() {
 			m.editing = false
 			m.qform.Blur()
 			m.beginLoad()
@@ -372,7 +372,7 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			why := m.startWhy(m.modelID, m.result.vals[0], m.result.vals[1], m.result.vals[2], m.result.qctx)
 			return m, why
 		}
-		m.status = "run a check first (ctrl+w shows why)"
+		m.status = m.whyRefusal("ctrl+w")
 		return m, m.toasts.Push(toast.Info, m.status)
 	case "tab", "shift+tab":
 		// tab accepts a visible completion ghost, like right at the end of the
@@ -381,34 +381,14 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m.advanceQueryForm(tea.KeyPressMsg{Code: tea.KeyRight})
 		}
 		// tab / shift+tab switch the mode, carrying values; ↑/↓ move fields.
-		// The form stays focused on the same (clamped) field index.
 		idx := m.qform.FocusedIndex()
-		oldN := queryFieldCount(queryModes[m.qmode])
-		label := ""
-		if idx < oldN {
-			label = m.qform.FocusedLabel()
-		}
+		typed := idx < queryFieldCount(queryModes[m.qmode]) && m.qform.Values()[idx] != ""
 		dir := 1
 		if msg.String() == "shift+tab" {
 			dir = -1
 		}
-		typed := idx < oldN && m.qform.Values()[idx] != ""
 		m.cycleQueryMode(dir)
-		// The toggle and context fields follow the mode's inputs, so keep them
-		// focused across the n=3 / n=2 boundary (FocusIndex clamps the end). An
-		// input keeps its label when the new mode has a field with that label.
-		newN := queryFieldCount(queryModes[m.qmode])
-		if idx >= oldN {
-			idx = newN + idx - oldN
-		} else if labels, _ := queryLabels(queryModes[m.qmode], m.graph); label != "" {
-			for i := 0; i < newN; i++ {
-				if labels[i] == label {
-					idx = i
-					break
-				}
-			}
-		}
-		focus := m.qform.FocusIndex(idx)
+		focus := m.qform.FocusIndex(m.qform.FocusedIndex()) // for the cursor's blink
 		if typed {
 			// The field keeps its text, so say what the key did.
 			m.status = "mode: " + strings.ReplaceAll(queryModes[m.qmode], "-", " ")
@@ -419,20 +399,30 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m.advanceQueryForm(msg)
 }
 
+// enterRuns reports whether enter runs the query from the focused field: on the
+// last part or the context switch while the switch is off, else on the last
+// context field.
+func (m Model) enterRuns() bool {
+	n, i := queryFieldCount(queryModes[m.qmode]), m.qform.FocusedIndex()
+	if m.qShowContext {
+		return i == n+2
+	}
+	return i >= n-1
+}
+
 // advanceQueryForm feeds any message to the query form and runs the selected
 // query once the form completes.
 func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
-	// Whether this key tries to submit, read before the form moves focus: enter
-	// only submits on the last visible field, otherwise it just advances.
+	// Whether this key tries to submit, read before the form moves focus. The
+	// context switch follows the last part, so the form is told to submit where
+	// enter would only move on to it.
 	submitting := false
 	if k, ok := msg.(tea.KeyPressMsg); ok {
-		at, of := m.qform.Position()
-		switch k.String() {
-		case "ctrl+s", "ctrl+enter":
-			submitting = true
-		case "enter":
-			submitting = at == of
+		if k.String() == "enter" && m.enterRuns() {
+			k = tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
+			msg = k
 		}
+		submitting = k.String() == "ctrl+s" || k.String() == "ctrl+enter"
 	}
 	cmd := m.qform.Update(msg)
 	mode := queryModes[m.qmode]
@@ -485,22 +475,30 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.qShowContext && len(vals) >= n+3 {
 			qctx, cerr = parseQueryCtx(vals[n+1], vals[n+2])
 		}
-		// Stay in editing with a focused form, re-filled with the values just
-		// run, so the core tweak-one-field-and-rerun loop doesn't force the user
-		// to retype user/relation/object each time (esc drops to the panel for
-		// history / resolution).
+		// The form is re-filled with the values just asked, so changing one part
+		// and running again doesn't mean retyping the others.
 		carets := m.qform.Carets()
+		focus := m.qform.FocusedIndex()
 		m.rebuildQueryForm()
 		m.qform.SetValues(vals)
-		m.qform.SetCarets(carets)
-		m.refreshQuerySuggestions()
-		if cerr != nil {
-			m.setQueryError(cerr.Error())
-			return m, nil
+		// refuse shows why nothing was sent and leaves the keyboard on the field
+		// at fault.
+		refuse := func(at int, msg string) (tea.Model, tea.Cmd) {
+			cmd := m.qform.FocusIndex(at)
+			m.qform.SetCarets(carets)
+			m.refreshQuerySuggestions()
+			m.setQueryError(msg)
+			return m, cmd
 		}
-		if a == "" || b == "" || (n == 3 && c == "") {
-			m.setQueryError(requiredQueryFields(mode, m.graph))
-			return m, nil
+		if cerr != nil {
+			at := n + 2
+			if _, err := parseContextJSON(vals[n+1]); err != nil {
+				at = n + 1
+			}
+			return refuse(at, cerr.Error())
+		}
+		if i := slices.IndexFunc(vals[:n], func(v string) bool { return strings.TrimSpace(v) == "" }); i >= 0 {
+			return refuse(i, requiredQueryFields(mode, m.graph))
 		}
 		// list-relations tests every relation on the object's type; resolve them
 		// from the model up front so a missing or relationless type surfaces as a
@@ -509,23 +507,34 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if mode == "list-relations" {
 			var rerr error
 			if rels, rerr = m.graph.RelationsForObject(b); rerr != nil {
-				m.setQueryError(rerr.Error())
-				return m, nil
+				return refuse(1, rerr.Error())
 			}
 		}
-		run := [3]string{a, b, c}
-		m.beginLoad()
-		m.queryGen++
-		if mode == "check" {
-			m.cancelPath()
-			m.cancelWhy()
-		}
-		gen := m.queryGen
-		m.queryPendingGen = gen
-		m.status = "running " + mode + "…"
-		return m, m.queryCmd(mode, run, rels, qctx, gen)
+		// The focus is kept for when the user comes back to the fields.
+		m.qform.FocusIndex(focus)
+		m.qform.SetCarets(carets)
+		m.refreshQuerySuggestions()
+		send := m.sendQuery(mode, [3]string{a, b, c}, rels, qctx)
+		return m, send
 	}
 	return m, cmd
+}
+
+// sendQuery starts mode's query and lets go of the fields, so single keys act
+// on the answer. They let go now, not when it arrives: the answer must not take
+// the keyboard from a user who has gone back to typing.
+func (m *Model) sendQuery(mode string, vals [3]string, relations []string, qctx queryCtx) tea.Cmd {
+	m.editing = false
+	m.qform.Blur()
+	m.beginLoad()
+	m.queryGen++
+	if mode == "check" {
+		m.cancelPath()
+		m.cancelWhy()
+	}
+	m.queryPendingGen = m.queryGen
+	m.status = "running " + mode + "…"
+	return m.queryCmd(mode, vals, relations, qctx, m.queryGen)
 }
 
 // rerunHistory replays a recorded query: switches to its mode, refills the
@@ -534,6 +543,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 // m.history because that slice is renumbered by every result that lands.
 func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 	m.setQueryMode(queryModeIndex(h.mode))
+	focus := m.qform.FocusedIndex()
 	// The form shows what was run: the entry's own context, on when it had any.
 	m.qCtxJSON, m.qCtxTuples = formatContextJSON(h.qctx.context), formatContextualTuples(h.qctx.contextual)
 	m.qShowContext = m.qCtxJSON != "" || m.qCtxTuples != ""
@@ -543,37 +553,26 @@ func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 		vals = append(vals, "true", m.qCtxJSON, m.qCtxTuples)
 	}
 	m.qform.SetValues(vals)
-	m.refreshQuerySuggestions()
-	m.editing = false
+	m.qform.FocusIndex(focus)
 	m.qform.Blur()
-	// Carry the recorded ABAC context + contextual tuples into the rerun so an
-	// ABAC verdict resolves the same way it did originally; dropping them would
-	// silently flip an ALLOWED result to DENIED.
-	qctx := h.qctx
-	m.beginLoad()
-	m.queryGen++
-	if queryModes[m.qmode] == "check" {
-		m.cancelPath()
-		m.cancelWhy()
-	}
-	gen := m.queryGen
-	m.queryPendingGen = gen
-	m.status = "running " + queryModes[m.qmode] + "…"
+	m.refreshQuerySuggestions()
 	mode := queryModes[m.qmode]
 	var rels []string
 	if mode == "list-relations" {
 		_, _, object := queryParts(mode, h.vals)
 		var err error
 		if rels, err = m.graph.RelationsForObject(object); err != nil {
-			// The load begun above never actually dispatched a request — free
-			// its slot immediately instead of leaving the spinner stuck on it.
-			m.endLoad()
+			m.queryGen++ // an earlier run's answer must not replace the error
 			m.queryPendingGen = 0
 			m.setQueryError(err.Error())
 			return m, nil
 		}
 	}
-	return m, m.queryCmd(mode, h.vals, rels, qctx, gen)
+	// Carry the recorded ABAC context + contextual tuples into the rerun so an
+	// ABAC verdict resolves the same way it did originally; dropping them would
+	// silently flip an ALLOWED result to DENIED.
+	send := m.sendQuery(mode, h.vals, rels, h.qctx)
+	return m, send
 }
 
 // queryCmd runs mode's query with vals, which are in the form's order.

@@ -370,7 +370,7 @@ func TestFooterActionsFollowTheModeThatHasTheKeyboard(t *testing.T) {
 		t.Errorf("a focused query form means the panel has focus, got %v", m.focus)
 	}
 	tb := ansi.Strip(footerText(m))
-	for _, want := range []string{"field", "next/run", "ctrl+s run"} {
+	for _, want := range []string{"field", "↵ next", "ctrl+s run"} {
 		if !strings.Contains(tb, want) {
 			t.Errorf("editing footer %q lacks %q", tb, want)
 		}

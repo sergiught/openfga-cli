@@ -472,6 +472,33 @@ func TestFormBlurHidesCursorUntilRefocused(t *testing.T) {
 	}
 }
 
+// A blurred form keeps its focus index but draws no label as focused, until
+// something focuses it again.
+func TestBlurredFormDrawsNoFocusedLabel(t *testing.T) {
+	plain := func(f *Form) string {
+		f.Blur()
+		return f.View()
+	}
+	f := NewForm(New("A", "a"), New("B", "b"))
+	f.SetWidth(20)
+	f.Init()
+	label := lipgloss.NewStyle().Foreground(style.Primary).Bold(true).Width(20).Render("A")
+	muted := lipgloss.NewStyle().Foreground(style.Muted).Width(20).Render("A")
+	for name, focus := range map[string]func(){
+		"FocusIndex": func() { f.FocusIndex(0) },
+		"Init":       func() { f.Init() },
+		"Resume":     func() { f.Resume() },
+	} {
+		if got := plain(f); strings.Contains(got, label) || !strings.Contains(got, muted) {
+			t.Fatalf("%s: blurred form draws a focused label: %q", name, got)
+		}
+		focus()
+		if got := f.View(); !strings.Contains(got, label) {
+			t.Fatalf("%s did not bring the focused label back: %q", name, got)
+		}
+	}
+}
+
 func TestFieldSuggestionAcceptRight(t *testing.T) {
 	right := tea.KeyPressMsg{Code: tea.KeyRight}
 	mk := func() (*Form, *Field) {

@@ -550,6 +550,7 @@ type Form struct {
 	fields    []*Field
 	focus     int
 	completed bool
+	blurred   bool   // no field has the keyboard, so none draws as focused
 	width     int    // content width of the labels
 	height    int    // maximum rendered rows; 0 means unconstrained
 	visible   []bool // per-field visibility; nil means every field is visible
@@ -585,7 +586,7 @@ func (f *Form) Init() tea.Cmd {
 	if len(f.fields) == 0 {
 		return nil
 	}
-	f.focus = 0
+	f.focus, f.blurred = 0, false
 	return f.fields[0].enter()
 }
 
@@ -652,15 +653,17 @@ func (f *Form) moveFocus(d int) tea.Cmd {
 		return nil // nowhere to go: leave the field, and any error it shows, alone
 	}
 	f.fields[f.focus].leave()
-	f.focus = next
+	f.focus, f.blurred = next, false
 	return f.fields[f.focus].enter()
 }
 
-// Blur drops the caret from the focused field without moving focus, so a form
-// that is not being edited draws no cursor. FocusIndex or Init refocuses it.
+// Blur drops the caret and the focused label from the focused field without
+// moving focus, so a form that is not being edited shows none. FocusIndex, Init
+// or Resume refocuses it.
 func (f *Form) Blur() {
 	if len(f.fields) > 0 {
 		f.fields[f.focus].blur()
+		f.blurred = true
 	}
 }
 
@@ -681,7 +684,7 @@ func (f *Form) FocusIndex(i int) tea.Cmd {
 	} else {
 		f.fields[f.focus].leave()
 	}
-	f.focus = i
+	f.focus, f.blurred = i, false
 	return f.fields[i].enter()
 }
 
@@ -893,7 +896,7 @@ func (f *Form) Completed() bool { return f.completed }
 // Resume reopens a completed form without discarding its values, allowing
 // application-level validation errors to be corrected in place.
 func (f *Form) Resume() {
-	f.completed = false
+	f.completed, f.blurred = false, false
 	if len(f.fields) > 0 {
 		f.fields[f.focus].focus()
 	}
@@ -943,7 +946,7 @@ func (f *Form) Reset() {
 		fl.err = ""
 		fl.leave()
 	}
-	f.completed = false
+	f.completed, f.blurred = false, false
 	f.focus = 0
 	if len(f.fields) > 0 {
 		f.fields[0].enter()
@@ -992,7 +995,7 @@ func (f *Form) View() string {
 			starts[i] = len(lines)
 			continue
 		}
-		focused := i == f.focus && !f.completed
+		focused := i == f.focus && !f.completed && !f.blurred
 		var b strings.Builder
 		// The focused field is a bold primary label; the others are muted.
 		// Width: a label longer than the form's width otherwise renders at its

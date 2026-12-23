@@ -68,8 +68,10 @@ func TestTypingContinuesInPlaceAfterARun(t *testing.T) {
 	tm = typeInto(tm, "viewer")
 	tm, _ = tm.Update(key("down"))
 	tm = typeInto(tm, "document:roadmap")
-	tm, _ = tm.Update(key("enter")) // on to the context toggle
 	tm, _ = tm.Update(key("enter")) // run: the form is rebuilt and refilled
+	tm, _ = tm.Update(key("enter")) // back to the fields, on Object
+	tm, _ = tm.Update(key("up"))
+	tm, _ = tm.Update(key("up"))
 	tm = typeInto(tm, "2")
 	if got := tm.(Model).qform.Values()[0]; got != "user:anne2" {
 		t.Fatalf("user = %q, want %q", got, "user:anne2")

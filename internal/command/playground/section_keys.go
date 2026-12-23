@@ -427,13 +427,13 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			m.cycleQueryMode(-1)
 		case "w":
 			// Show why: the Check resolution tree for the last check.
-			if m.hasResult && m.result.badge {
+			if m.queryWhyReady() {
 				m.beginLoad()
 				m.resFromAssert = false
 				why := m.startWhy(m.modelID, m.result.vals[0], m.result.vals[1], m.result.vals[2], m.result.qctx)
 				return m, why
 			}
-			m.status = "run a check first (w shows why)"
+			m.status = m.whyRefusal("w")
 			return m, m.toasts.Push(toast.Info, m.status)
 		case "H":
 			if len(m.history) == 0 {
