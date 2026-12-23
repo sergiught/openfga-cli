@@ -214,6 +214,10 @@ func TestWhySendsTheAssertionsContext(t *testing.T) {
 	m, _ = send(t, m, reply)
 	m.resFromAssert = false
 	m, _ = send(t, m, key("w")) // close
+	// In two columns the answer stands only beside fields that ask it.
+	m.qShowContext = true
+	m.rebuildQueryForm()
+	m.qform.SetValues([]string{whyUser, "viewer", "document:roadmap", "true", `{"ip":"10.0.0.1"}`, whyUser + " member team:eng"})
 	for name, press := range map[string]func() tea.Cmd{
 		"w": func() tea.Cmd { _, c := send(t, m, key("w")); return c },
 		"ctrl+w": func() tea.Cmd {

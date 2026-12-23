@@ -939,6 +939,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// The panel body shows the full error persistently (until the next
 			// query); no transient toast, so every query error looks the same.
 			m.status = "query failed"
+			if parked {
+				m.status = strings.ReplaceAll(msg.mode, "-", " ") + " failed"
+			}
 			return m, nil
 		}
 		m.connLost = false

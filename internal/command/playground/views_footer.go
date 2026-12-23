@@ -209,9 +209,8 @@ func (m Model) escHint() string {
 }
 
 // queryWhyReady is whether Tuple Queries shows a check result "w" can explain.
-// While a query runs the panel shows no result.
 func (m Model) queryWhyReady() bool {
-	return m.queryPendingGen == 0 && m.hasResult && m.result.badge
+	return m.answerShown() && m.result.badge
 }
 
 // whyRefusal says why the why key did nothing.

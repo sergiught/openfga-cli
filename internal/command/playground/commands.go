@@ -704,7 +704,7 @@ func checkCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, user, r
 		}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
 		ms := time.Since(start).Milliseconds()
 		if err != nil {
-			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms}
+			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms, vals: [3]string{user, relation, object}, mode: "check", qctx: qc}
 		}
 		lines := []string{user + " " + relation + " " + object}
 		if res.Resolution != "" {
@@ -724,7 +724,7 @@ func listObjectsCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, t
 		}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
 		ms := time.Since(start).Milliseconds()
 		if err != nil {
-			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms}
+			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms, vals: [3]string{user, relation, typ}, mode: "list-objects", qctx: qc}
 		}
 		title := user + " can " + relation + " these " + typ + " objects:"
 		vals := [3]string{user, relation, typ}
@@ -750,7 +750,7 @@ func listUsersCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, obj
 		}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
 		ms := time.Since(start).Milliseconds()
 		if err != nil {
-			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms}
+			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms, vals: [3]string{userType, relation, object}, mode: "list-users", qctx: qc}
 		}
 		title := "users with " + relation + " on " + object + ":"
 		vals := [3]string{userType, relation, object}
@@ -775,7 +775,7 @@ func listRelationsCmd(ctx context.Context, cl *openfga.Client, storeID, modelID,
 		}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
 		ms := time.Since(start).Milliseconds()
 		if err != nil {
-			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms}
+			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms, vals: [3]string{user, object, ""}, mode: "list-relations", qctx: qc}
 		}
 		title := user + " has these relations on " + object + ":"
 		vals := [3]string{user, object, ""}

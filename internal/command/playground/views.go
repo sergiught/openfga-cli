@@ -787,6 +787,10 @@ func (m Model) queryBody() string {
 		m.qform.SetHeight(max(formRows, 1))
 		formView = m.qform.View()
 	}
+	// A list cut short is laid out again, so that it says how many it left out.
+	if len(out) > 0 && len(out) < len(core) && m.answerShown() && !m.result.badge {
+		out = strings.Split(listAnswer(m.result, w, len(out), true), "\n")
+	}
 	rows := []string{strip, formView}
 	rows = append(rows, out...)
 	return capLines(strings.Join(rows, "\n"), h)
@@ -804,15 +808,22 @@ func (m Model) queryFormSummary(w int) string {
 	return style.Faint.Render(ansi.Truncate(strings.Join(parts, " "), max(w, 1), "…"))
 }
 
+// answeredYes reports whether a check was allowed, or a list found something.
+func answeredYes(msg queryResultMsg) bool {
+	if msg.badge {
+		return msg.ok
+	}
+	return foundIn(msg) != 0
+}
+
 // answerChip is the filled label that leads a query's answer.
 func answerChip(msg queryResultMsg) string {
-	ok, words := msg.ok, "denied"
-	if ok {
+	ok, words := answeredYes(msg), "denied"
+	switch {
+	case !msg.badge:
+		words = answerWords(msg.mode, foundIn(msg))
+	case ok:
 		words = "allowed"
-	}
-	if !msg.badge {
-		found := foundIn(msg)
-		ok, words = found != 0, answerWords(msg.mode, found)
 	}
 	icon, bg := icons.I().Cross, style.Red
 	if ok {
@@ -853,29 +864,53 @@ func (m Model) renderResult() string {
 		// Short of the mode strip, the form's summary and the Result label.
 		return m.checkCard(w, h-3, true)
 	}
-	return listAnswer(m.result, w, true)
+	return listAnswer(m.result, w, 0, true)
 }
 
-// listAnswer is a list result: its chip and time, its title if titled, and what
-// was found or a sentence saying nothing was.
-func listAnswer(msg queryResultMsg, w int, titled bool) string {
+// listAnswer is a list result: its chip and time, and what was found or a
+// sentence saying nothing was. In one column it has a title; in two the drawing
+// above asks the question, and a blank row stands for it. rows above 0 is how
+// many lines there are for it: a longer list ends saying how many it left out.
+func listAnswer(msg queryResultMsg, w, rows int, stacked bool) string {
 	meta := style.Faint.Render(itoa(int(msg.ms)) + "ms")
-	body := viz.Spread(answerChip(msg), meta, w)
-	if titled {
-		body += "\n" + lipgloss.NewStyle().Bold(true).Foreground(style.Muted).Render(safeText(msg.title))
+	head := []string{answerChip(msg) + "  " + meta, ""}
+	if stacked {
+		head = []string{viz.Spread(answerChip(msg), meta, w)}
+		if rows != 2 { // the second is better spent on the count
+			head = append(head, lipgloss.NewStyle().Bold(true).Foreground(style.Muted).Render(safeText(msg.title)))
+		}
 	}
 	if none := emptyAnswer(msg); none != "" {
-		return body + "\n" + ansi.Wrap(none, max(w, 1), "")
+		return strings.Join(append(head, ansi.Wrap(none, max(w, 1), "")), "\n")
 	}
+	part := style.TupleObject
+	switch msg.mode {
+	case "list-users":
+		part = style.TupleUser
+	case "list-relations":
+		part = style.TupleRelation
+	}
+	room, used := rows-len(head), 0
+	var found []string
 	for _, l := range msg.lines {
-		row := style.Bullet() + " " + style.Value.Render(safeText(l))
+		row := style.Bullet() + " " + viz.Fg(part, safeText(l))
 		if typ, public := strings.CutSuffix(l, ":*"); public {
 			note := style.Faint.Render("any " + safeText(typ) + ", unless the model excludes them")
 			row = ansi.Wrap(row+"  "+note, max(w, 1), "")
 		}
-		body += "\n" + row
+		found = append(found, row)
+		if used += lipgloss.Height(row); rows > 0 && used > room {
+			break
+		}
 	}
-	return body
+	if rows > 0 && used > room {
+		for len(found) > 0 && used > room-1 {
+			used -= lipgloss.Height(found[len(found)-1])
+			found = found[:len(found)-1]
+		}
+		found = append(found, style.Faint.Render(icons.ASCII("⋯ ")+itoa(len(msg.lines)-len(found))+" more"))
+	}
+	return strings.Join(append(head, found...), "\n")
 }
 
 // historyStrip renders up to 5 chips for recent query results, newest

@@ -254,7 +254,9 @@ func TestPathIgnoresTheSubtractedBranch(t *testing.T) {
 	// An intersection follows its first granting child.
 	g.trees["document:1#viewer"] = node(fga.ResIntersection,
 		&fga.ResNode{Computed: "document:1#editor"}, users("user:*"))
-	wantPath(t, find(g, "viewer", "document:1"), nodes(at("user:anne"), at("document:1", "viewer")))
+	byWildcard := nodes(at("user:anne"), at("document:1", "viewer"))
+	byWildcard.borrowed = true
+	wantPath(t, find(g, "viewer", "document:1"), byWildcard)
 }
 
 func TestPathForAUsersetOrWildcardUser(t *testing.T) {
@@ -352,7 +354,7 @@ func TestPathDrawsOnlyWhatGrants(t *testing.T) {
 		"conditioned wildcard that grants": {
 			users("user:*", eng),
 			map[string]bool{"user:* viewer document:1": true, eng + " viewer document:1": false},
-			nil, viewer,
+			nil, accessPath{nodes: viewer.nodes, borrowed: true},
 		},
 		"two conditioned candidates": {
 			users(eng, ops),

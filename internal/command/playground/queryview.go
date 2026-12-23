@@ -153,10 +153,49 @@ func (m Model) drawnParts() (user, relation, object viz.Part) {
 	return user, relation, object
 }
 
-// questionView draws the question the fields ask, w cells wide.
+// questionView draws the question the fields ask, w cells wide, with its
+// answer on the arrow.
 func (m Model) questionView(w int) string {
 	user, relation, object := m.drawnParts()
-	return viz.Question(user, relation, object, viz.Unanswered, w)
+	verdict := viz.Unanswered
+	if m.answerShown() {
+		verdict = viz.No
+		if answeredYes(m.result) {
+			verdict = viz.Yes
+		}
+	}
+	return viz.Question(user, relation, object, verdict, w)
+}
+
+// answerShown reports whether the screen shows a finished answer, not an error,
+// of the current mode.
+func (m Model) answerShown() bool { return m.resultShown() && m.result.err == nil }
+
+// resultShown reports whether the screen shows the stored answer or error. In
+// two columns the fields stand beside it, so they must still hold the question
+// it answers.
+func (m Model) resultShown() bool {
+	switch r := m.result; {
+	case !m.hasResult || m.queryPendingGen != 0:
+		return false
+	case r.mode == "": // why nothing was sent: there is no question to compare
+		return true
+	default:
+		return r.mode == queryModes[m.qmode] && (!m.wideQuery() || m.fieldsAsk(r))
+	}
+}
+
+// fieldsAsk reports whether running the fields as they are would ask r's
+// question again.
+func (m Model) fieldsAsk(r queryResultMsg) bool {
+	vals, n := m.qform.Values(), queryFieldCount(r.mode)
+	for i := range n {
+		if strings.TrimSpace(vals[i]) != r.vals[i] {
+			return false
+		}
+	}
+	qctx, err := m.formContext(vals, n)
+	return err == nil && sameContext(qctx, r.qctx)
 }
 
 // questionSentence is the question in words, or "" while a part of it is open.
@@ -187,14 +226,14 @@ func (m Model) answerView(w, rows int) string {
 	switch r := m.result; {
 	case m.queryPendingGen != 0:
 		s = m.spinner.View() + " asking…"
-	case !m.hasResult || r.mode != "" && r.mode != queryModes[m.qmode]:
+	case !m.resultShown():
 		s = ansi.Wrap(m.questionSentence(), w, "")
 	case r.err != nil:
 		s = style.Failure.Width(w).Render("error: " + safeMultiline(r.err.Error()))
 	case r.badge:
 		s = m.checkCard(w, rows, false)
 	default:
-		s = listAnswer(r, w, false)
+		s = listAnswer(r, w, rows, false)
 	}
 	return clip(strings.Split(s, "\n"), w, rows)
 }

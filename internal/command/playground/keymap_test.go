@@ -78,6 +78,7 @@ func queryPanelWithCheck() Model {
 	m.hasResult = true
 	m.result = queryResultMsg{badge: true, vals: [3]string{"user:anne", "reader", "doc:1"}, mode: "check"}
 	m.history = []histEntry{{mode: "check", vals: [3]string{"user:anne", "reader", "doc:1"}, ok: true}}
+	m.qform.SetValues(m.result.vals[:]) // the fields still hold what was asked
 	return m
 }
 

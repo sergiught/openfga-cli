@@ -16,6 +16,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
@@ -35,7 +36,10 @@ type pathNode struct {
 }
 
 type accessPath struct {
-	nodes          []pathNode // user first; none when no path was found
+	nodes []pathNode // user first; none when no path was found
+	// borrowed marks a path of one step that a wildcard's tuple may have made,
+	// not the asked one: the two draw the same.
+	borrowed       bool
 	tooBig, failed bool
 }
 
@@ -84,6 +88,8 @@ type pathSearch struct {
 	visited map[string]pathVerdict
 	checked map[string]bool
 	tuples  map[[3]string]pathTuple
+	// wildcarded holds the usersets that list the user's wildcard.
+	wildcarded map[string]bool
 }
 
 // findPath looks for one chain that grants user the relation on object, which a
@@ -96,6 +102,7 @@ func findPath(c pathClient, user, relation, object string, budget int) accessPat
 		visited:    map[string]pathVerdict{},
 		checked:    map[string]bool{},
 		tuples:     map[[3]string]pathTuple{},
+		wildcarded: map[string]bool{},
 	}
 	// A wildcard stands for plain users only, not for usersets of the type.
 	if typ, _, ok := strings.Cut(user, ":"); ok && !strings.Contains(user, "#") {
@@ -115,6 +122,10 @@ func findPath(c pathClient, user, relation, object string, budget int) accessPat
 			continue
 		}
 		p.nodes = append(p.nodes, pathNode{ref: h.obj, rels: []string{h.rel}})
+	}
+	if len(p.nodes) == 2 && len(p.nodes[1].rels) == 1 {
+		own := s.tuples[[3]string{user, relation, object}]
+		p.borrowed = s.wildcarded[object+"#"+relation] && (!own.found || own.conditioned)
 	}
 	return p
 }
@@ -298,6 +309,7 @@ func (s *pathSearch) judgeAny(n *fga.ResNode, obj, rel string, known, walk bool)
 					return true
 				}
 			case s.wildcard:
+				s.wildcarded[obj+"#"+rel] = true
 				if try(pathVerdict{truth: s.link(u, rel, obj), drawn: walk}) {
 					return true
 				}
@@ -464,9 +476,31 @@ func (p accessPath) hops() int {
 	return n
 }
 
+// isTuple reports whether the path is nothing but the tuple of the question q
+// (user, relation, object).
+func (p accessPath) isTuple(q [3]string) bool {
+	return !p.borrowed && len(p.nodes) == 2 && p.nodes[1].ref == q[2] && slices.Equal(p.nodes[1].rels, q[1:2])
+}
+
+// deniedWords says in two columns that nothing grants a check, and names the
+// key that shows why, when one does.
+func (m Model) deniedWords(user, rel string, w int) []string {
+	say := func(s string) string { return viz.Fg(style.Muted, s) }
+	lines := []string{say("Nothing gives ") + viz.Fg(style.TupleUser, user) + " " +
+		viz.Fg(style.TupleRelation, rel) + say(" on this object.")}
+	if m.focus != shell.FocusSidebar {
+		k := "w"
+		if m.editing {
+			k = "ctrl+w"
+		}
+		lines = append(lines, say("Press ")+style.Key.Render(k)+say(" to see where it stops."))
+	}
+	return strings.Split(ansi.Wrap(strings.Join(lines, "\n"), max(w, 1), ""), "\n")
+}
+
 // checkCard is a check's verdict with what grants or withholds it, at most w by
-// rows. said puts the answer in words beside the chip; without it the question
-// is already on screen.
+// rows. said puts the answer in words beside the chip, for one column; without
+// it the drawing above asks the question.
 func (m Model) checkCard(w, rows int, said bool) string {
 	msg := m.result
 	user, rel, obj := safeText(msg.vals[0]), safeText(msg.vals[1]), safeText(msg.vals[2])
@@ -482,7 +516,7 @@ func (m Model) checkCard(w, rows int, said bool) string {
 	var out []string
 	switch head := verdict + "  " + words; {
 	case !said:
-		out = []string{viz.Spread(verdict, meta, w)}
+		out = []string{verdict + "  " + meta}
 	case lipgloss.Width(head)+1+lipgloss.Width(meta) <= w:
 		out = []string{viz.Spread(head, meta, w)}
 	default:
@@ -501,6 +535,9 @@ func (m Model) checkCard(w, rows int, said bool) string {
 		}
 	}
 	switch p := msg.path; {
+	case !msg.ok && !said:
+		out = append(out, "")
+		out = append(out, m.deniedWords(user, rel, w)...)
 	case !msg.ok:
 		out = append(out, "")
 		out = append(out, deniedRows(user, rel, obj)...)
@@ -513,6 +550,8 @@ func (m Model) checkCard(w, rows int, said bool) string {
 		note("the path could not be read")
 	case len(p.nodes) == 0:
 		note("no path to draw: the answer depends on context or contextual tuples")
+	case !said && p.isTuple(msg.vals):
+		note("Granted by this exact tuple.")
 	default:
 		out = append(out, "")
 		out = append(out, m.pathRows(*p, w, rows-len(out))...)

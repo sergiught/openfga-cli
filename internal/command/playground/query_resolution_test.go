@@ -16,6 +16,7 @@ func TestQueryEditCtrlWOpensResolution(t *testing.T) {
 	m.editing = true
 	m.hasResult = true
 	m.result = queryResultMsg{badge: true, mode: "check", vals: [3]string{"user:vhs", "reader", "repo:acme/vhs-demo"}}
+	m.qform.SetValues(m.result.vals[:])
 
 	got, cmd := m.handleQueryForm(tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
 	mm := got.(Model)

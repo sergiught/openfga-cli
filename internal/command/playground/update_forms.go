@@ -455,11 +455,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if n == 3 {
 			c = strings.TrimSpace(vals[2])
 		}
-		var qctx queryCtx
-		var cerr error
-		if m.qShowContext && len(vals) >= n+3 {
-			qctx, cerr = parseQueryCtx(vals[n+1], vals[n+2])
-		}
+		qctx, cerr := m.formContext(vals, n)
 		// The form is re-filled with the values just asked, so changing one part
 		// and running again doesn't mean retyping the others.
 		carets := m.qform.Carets()

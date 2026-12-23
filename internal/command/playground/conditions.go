@@ -3,6 +3,7 @@ package playground
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/sergiught/go-openfga/openfga"
@@ -64,6 +65,22 @@ func parseQueryCtx(contextJSON, contextual string) (queryCtx, error) {
 		return queryCtx{}, err
 	}
 	return queryCtx{context: cm, contextual: ct}, nil
+}
+
+// formContext is the context a run sends with the query form holding vals, of
+// which the first n are the question: none while the context switch is off.
+func (m Model) formContext(vals []string, n int) (queryCtx, error) {
+	if !m.qShowContext || len(vals) < n+3 {
+		return queryCtx{}, nil
+	}
+	return parseQueryCtx(vals[n+1], vals[n+2])
+}
+
+// sameContext reports whether two queries send the same context: an empty one
+// is none.
+func sameContext(a, b queryCtx) bool {
+	return (len(a.context) == 0 && len(b.context) == 0 || reflect.DeepEqual(a.context, b.context)) &&
+		(len(a.contextual) == 0 && len(b.contextual) == 0 || reflect.DeepEqual(a.contextual, b.contextual))
 }
 
 // contextualTupleKeys wraps contextual tuples for a request, or nil when empty.

@@ -16,6 +16,7 @@ func queryReplayModel() Model {
 	m.hasResult = true
 	m.result = queryResultMsg{badge: true, vals: [3]string{"user:anne", "reader", "doc:1"}, mode: "check"}
 	m.history = []histEntry{{mode: "check", vals: [3]string{"user:anne", "reader", "doc:1"}, ok: true}}
+	m.qform.SetValues(m.result.vals[:]) // the fields still hold what was asked
 	return m
 }
 
@@ -26,8 +27,8 @@ func TestSidebarHOpensHistoryWithoutEditing(t *testing.T) {
 	}
 	got = press(t, got, "j")
 	for i, v := range got.qform.Values()[:3] {
-		if v != "" {
-			t.Fatalf("field %d = %q after j in the picker, want empty", i, v)
+		if v != queryReplayModel().qform.Values()[i] {
+			t.Fatalf("field %d = %q after j in the picker, want it unchanged", i, v)
 		}
 	}
 }
@@ -60,8 +61,8 @@ func TestFooterClickReplaysWithoutTyping(t *testing.T) {
 		t.Run(tc.action, func(t *testing.T) {
 			got, _ := clickFooter(t, queryReplayModel(), tc.action)
 			for i, v := range got.qform.Values()[:3] {
-				if v != "" {
-					t.Fatalf("field %d = %q, want empty", i, v)
+				if v != queryReplayModel().qform.Values()[i] {
+					t.Fatalf("field %d = %q, want it unchanged", i, v)
 				}
 			}
 			if got.editing != tc.editing {

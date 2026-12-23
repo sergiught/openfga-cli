@@ -2,6 +2,10 @@ package playground
 
 import (
 	"errors"
+	"image/color"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -10,10 +14,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	openfga "github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
@@ -135,7 +141,10 @@ func TestWideQueryProgressAndError(t *testing.T) {
 		t.Errorf("a sent query should say asking… alone:\n%s", right)
 	}
 	m.queryPendingGen = 0
-	m = withAnswer(m, queryResultMsg{err: errors.New(strings.Repeat("the store said no ", 12) + "at the end")})
+	m = withAnswer(m, queryResultMsg{
+		vals: [3]string{"user:anne", "admin", "repo:x"},
+		err:  errors.New(strings.Repeat("the store said no ", 12) + "at the end"),
+	})
 	right = rightColumn(m)
 	for _, want := range []string{"error: the store said no", "at the end"} {
 		if !strings.Contains(strings.Join(strings.Fields(right), " "), want) {
@@ -155,7 +164,7 @@ func TestWideCheckAnswer(t *testing.T) {
 		msg   queryResultMsg
 		wants []string
 	}{
-		{queryResultMsg{ms: 7}, []string{"DENIED", "7ms", "no path"}},
+		{queryResultMsg{ms: 7}, []string{"DENIED 7ms", "Nothing gives"}},
 		{queryResultMsg{ok: true, path: &accessPath{tooBig: true}}, []string{"ALLOWED", "the path is too big to draw"}},
 		{queryResultMsg{ok: true, path: &accessPath{failed: true}}, []string{"the path could not be read"}},
 		{queryResultMsg{ok: true, path: &accessPath{}}, []string{"depends on context or contextual tuples"}},
@@ -196,9 +205,9 @@ func TestWideListAnswer(t *testing.T) {
 		t.Errorf("list repeats the question as a title:\n%s", right)
 	}
 
-	// Another mode's answer never shows here.
+	// Another mode's answer never shows here, however it got there.
 	other := withAnswer(m, msg)
-	other.setQueryMode(0)
+	other.result.mode = "list-users"
 	if right := rightColumn(other); strings.Contains(right, "repo:one") {
 		t.Errorf("another mode's answer shows:\n%s", right)
 	}
@@ -311,18 +320,32 @@ func TestQueryBodyFitsEverySize(t *testing.T) {
 	for tw := 76; tw <= 160; tw += 7 {
 		for th := 10; th <= 40; th += 5 {
 			sm, _ := base.Update(tea.WindowSizeMsg{Width: tw, Height: th})
-			for _, mode := range queryModes {
+			for i, mode := range slices.Concat(queryModes, queryModes) {
 				m := sm.(Model)
 				m.setQueryMode(slices.Index(queryModes, mode))
 				vals := [3]string{"user:anne", "admin", "repo:x"}
+				if mode == "list-relations" {
+					vals = [3]string{"user:anne", "repo:x"}
+				}
+				// The second round has Recent filled and the context fields open.
+				if i >= len(queryModes) {
+					m.history = slices.Repeat([]histEntry{{mode: mode, vals: vals}}, 5)
+					m.qShowContext = true
+					m.rebuildQueryForm()
+				}
 				m.qform.SetValues(vals[:queryFieldCount(mode)])
+				if m.qShowContext {
+					m.qform.SetValues(append(vals[:queryFieldCount(mode):queryFieldCount(mode)], "true", "", ""))
+				}
 				cases := map[string]Model{
 					"unanswered": m,
 					"allowed":    withAnswer(m, queryResultMsg{vals: vals, ok: true, lines: []string{"repo:x"}}),
-					"denied":     withAnswer(m, queryResultMsg{vals: vals}),
-					"empty":      withAnswer(m, queryResultMsg{vals: vals}),
-					"rows":       withAnswer(m, queryResultMsg{vals: vals, ok: true, lines: rows}),
-					"error":      withAnswer(m, queryResultMsg{err: errors.New(strings.Repeat("no ", 300))}),
+					"no":         withAnswer(m, queryResultMsg{vals: vals}), // denied, or an empty list
+					"granted": withAnswer(m, queryResultMsg{vals: vals, ok: true, path: &accessPath{
+						nodes: []pathNode{{ref: "user:anne"}, {ref: "repo:x", rels: []string{"admin"}}},
+					}}),
+					"rows":  withAnswer(m, queryResultMsg{vals: vals, ok: true, lines: rows}),
+					"error": withAnswer(m, queryResultMsg{vals: vals, err: errors.New(strings.Repeat("no ", 300))}),
 				}
 				for name, c := range cases {
 					body := c.queryBody()
@@ -498,5 +521,302 @@ func TestRecentRowIsTheNotationInColour(t *testing.T) {
 				t.Errorf("%s: %d wide: Recent does not draw the row", mode, w)
 			}
 		}
+	}
+}
+
+// arrowRow is the row of the drawing that the arrow is on.
+func arrowRow(m Model) string { return strings.Split(rightColumn(m), "\n")[2] }
+
+var annes = [3]string{"user:anne", "admin", "repo:x"}
+
+func TestArrowFollowsTheAnswer(t *testing.T) {
+	check := inMode(t, 140, 34, "check", annes[:]...)
+	list := inMode(t, 140, 34, "list-objects", "user:anne", "admin", "repo")
+	listed := [3]string{"user:anne", "admin", "repo"}
+	for _, c := range []struct {
+		name      string
+		m         Model
+		line, tip string
+	}{
+		{"unanswered", check, "─", "▶"},
+		{"allowed", withAnswer(check, queryResultMsg{vals: annes, ok: true}), "━", "▶"},
+		{"denied", withAnswer(check, queryResultMsg{vals: annes}), "╌", "✗"},
+		{"found", withAnswer(list, queryResultMsg{vals: listed, lines: []string{"repo:one"}}), "━", "▶"},
+		{"found none", withAnswer(list, queryResultMsg{vals: listed}), "╌", "✗"},
+		{"error", withAnswer(check, queryResultMsg{vals: annes, err: errors.New("no")}), "─", "▶"},
+	} {
+		if got := arrowRow(c.m); !strings.Contains(got, strings.Repeat(c.line, 3)+" ") || !strings.Contains(got, c.line+c.tip) {
+			t.Errorf("%s: arrow = %q, want %s…%s", c.name, got, c.line, c.tip)
+		}
+	}
+}
+
+func TestWideListAnswerRows(t *testing.T) {
+	for _, c := range []struct {
+		mode string
+		vals [3]string
+		line string
+		part color.Color
+	}{
+		{"list-objects", [3]string{"user:anne", "admin", "repo"}, "repo:one", style.TupleObject},
+		{"list-users", [3]string{"user", "admin", "repo:x"}, "user:anne", style.TupleUser},
+		{"list-relations", [3]string{"user:anne", "repo:x", ""}, "reader", style.TupleRelation},
+	} {
+		m := inMode(t, 140, 34, c.mode, c.vals[:queryFieldCount(c.mode)]...)
+		m = withAnswer(m, queryResultMsg{vals: c.vals, lines: []string{c.line}, title: "a title", ms: 4})
+		rows := strings.Split(rightColumn(m), "\n")
+		at := slices.IndexFunc(rows, func(r string) bool { return strings.HasSuffix(r, "  4ms") })
+		if at < 0 || len(rows) < at+3 || rows[at+1] != "" || !strings.HasSuffix(rows[at+2], " "+c.line) {
+			t.Errorf("%s: want chip and time, a blank row, then the row:\n%s", c.mode, strings.Join(rows, "\n"))
+		}
+		if !strings.Contains(rows[max(at, 0)], "  4ms") || lipgloss.Width(rows[max(at, 0)]) > 30 {
+			t.Errorf("%s: the time should follow the chip: %q", c.mode, rows[max(at, 0)])
+		}
+		if !strings.Contains(m.queryBody(), viz.Fg(c.part, c.line)) {
+			t.Errorf("%s: row is not in its part's colour", c.mode)
+		}
+	}
+
+	m := inMode(t, 140, 34, "list-objects", "user:anne", "admin", "repo")
+	m = withAnswer(m, queryResultMsg{vals: [3]string{"user:anne", "admin", "repo"}, ms: 4})
+	if right := rightColumn(m); !strings.Contains(right, "4ms\n\nuser:anne doesn't have") {
+		t.Errorf("want a blank row before the empty sentence:\n%s", right)
+	}
+}
+
+func TestWideCheckGrantedByTheTupleItself(t *testing.T) {
+	const granted = "Granted by this exact tuple."
+	one := nodes(at("user:anne"), at("repo:x", "admin"))
+	borrowed := one
+	borrowed.borrowed = true
+	for _, c := range []struct {
+		name  string
+		path  accessPath
+		exact bool
+	}{
+		{"direct", one, true},
+		{"wildcard", borrowed, false},
+		{"group", nodes(at("user:anne"), at("team:eng", "member"), at("repo:x", "admin")), false},
+		{"another relation", nodes(at("user:anne"), at("repo:x", "owner", "admin")), false},
+	} {
+		m := inMode(t, 140, 34, "check", annes[:]...)
+		m = withAnswer(m, queryResultMsg{vals: annes, ok: true, path: &c.path})
+		right := rightColumn(m)
+		if got := strings.Contains(right, granted); got != c.exact {
+			t.Errorf("%s: says granted = %v, want %v:\n%s", c.name, got, c.exact, right)
+		}
+		// The path's rows name the user a second time under the drawing.
+		if got := strings.Count(right, "user:anne") > 1; got == c.exact {
+			t.Errorf("%s: path drawn = %v:\n%s", c.name, got, right)
+		}
+		// In one column there is no drawing to stand in for the path.
+		sm, _ := m.Update(tea.WindowSizeMsg{Width: 109, Height: 34})
+		if body := ansi.Strip(sm.(Model).queryBody()); strings.Contains(body, granted) {
+			t.Errorf("%s: stacked says granted:\n%s", c.name, body)
+		}
+	}
+}
+
+func TestFindPathTellsAWildcardFromTheTupleItself(t *testing.T) {
+	for tuple, want := range map[string]bool{"user:anne member team:eng": false, "user:* member team:eng": true} {
+		g := &fakeGraph{
+			model:  dslGraph(t, groupModel),
+			tuples: map[string]bool{tuple: false},
+			trees:  map[string]*fga.ResNode{"team:eng#member": {Users: []string{strings.Fields(tuple)[0]}}},
+		}
+		if got := find(g, "member", "team:eng"); len(got.nodes) != 2 || got.borrowed != want {
+			t.Errorf("%s: path = %+v, want borrowed %v", tuple, got, want)
+		}
+	}
+}
+
+func TestWideDeniedSaysSo(t *testing.T) {
+	m := inMode(t, 140, 34, "check", annes[:]...)
+	m = withAnswer(m, queryResultMsg{vals: annes})
+	said := func(m Model) string { return strings.Join(strings.Fields(rightColumn(m)), " ") }
+	for _, c := range []struct {
+		name  string
+		setup func(*Model)
+		want  string
+	}{
+		{"panel", func(*Model) {}, "Press w to see where it stops."},
+		{"typing", func(m *Model) { m.editing = true }, "Press ctrl+w to see where it stops."},
+		{"sidebar", func(m *Model) { m.focus = shell.FocusSidebar }, ""},
+	} {
+		mm := m
+		c.setup(&mm)
+		got := said(mm)
+		if !strings.Contains(got, "Nothing gives user:anne admin on this object.") || strings.Contains(got, "no path") {
+			t.Errorf("%s: denied = %q", c.name, got)
+		}
+		if c.want == "" && strings.Contains(got, "Press") || !strings.Contains(got, c.want) {
+			t.Errorf("%s: denied = %q, want %q", c.name, got, c.want)
+		}
+	}
+	for _, part := range []string{viz.Fg(style.TupleUser, "user:anne"), viz.Fg(style.TupleRelation, "admin")} {
+		if !strings.Contains(m.queryBody(), part) {
+			t.Errorf("%q is not in its colour", ansi.Strip(part))
+		}
+	}
+}
+
+// onScreen checks that the screen shows m's answer, or else no trace of one.
+func onScreen(t *testing.T, step string, m Model, want bool) {
+	t.Helper()
+	right := rightColumn(m)
+	got := strings.Contains(right, "ALLOWED") || strings.Contains(right, "error:")
+	if got != want {
+		t.Errorf("%s: answer shown = %v, want %v:\n%s", step, got, want, right)
+	}
+	ok := want && m.result.err == nil
+	if got := strings.Contains(arrowRow(m), "━"); got != ok {
+		t.Errorf("%s: arrow coloured = %v, want %v", step, got, ok)
+	}
+	if got := m.queryWhyReady(); got != ok {
+		t.Errorf("%s: w ready = %v, want %v", step, got, ok)
+	}
+	acts, _ := m.footerActions()
+	if got := slices.ContainsFunc(acts, func(a shell.Action) bool { return a.Label == "why" }); got != ok {
+		t.Errorf("%s: w why hinted = %v, want %v: %v", step, got, ok, acts)
+	}
+}
+
+func TestWideAnswerGoesWithItsQuestion(t *testing.T) {
+	for name, msg := range map[string]queryResultMsg{
+		"answer": {vals: annes, ok: true},
+		"error":  {vals: annes, err: errors.New("the store said no")},
+	} {
+		m := withAnswer(inMode(t, 140, 34, "check", annes[:]...), msg)
+		onScreen(t, name, m, true)
+
+		m.qform.SetValues([]string{"user:anne", "reader", "repo:x"})
+		onScreen(t, name+", another relation", m, false)
+		nm, _ := m.Update(key("w"))
+		if got := nm.(Model).status; got != "run a check first (w shows why)" {
+			t.Errorf("%s: w says %q", name, got)
+		}
+		m.qform.SetValues([]string{" user:anne ", "admin", "repo:x"})
+		onScreen(t, name+", typed back", m, true)
+
+		m.qShowContext = true
+		m.rebuildQueryForm()
+		for _, c := range []struct {
+			context, tuples string
+			shown           bool
+		}{
+			{"", "", true},
+			{`{"a":1}`, "", false},
+			{`{"a":`, "", false},
+			{"", "user:anne admin repo:x", false},
+			{"", "", true},
+		} {
+			m.qform.SetValues(append(annes[:], "true", c.context, c.tuples))
+			onScreen(t, name+", context "+c.context+c.tuples, m, c.shown)
+		}
+	}
+}
+
+// An answer to a question with context is shown only with that context.
+func TestAnswerBroughtBackShowsWithItsFields(t *testing.T) {
+	qc := queryCtx{
+		context:    map[string]any{"a": float64(1)},
+		contextual: []openfga.TupleKey{{User: "user:anne", Relation: "admin", Object: "repo:x"}},
+	}
+	m := inMode(t, 140, 34, "check")
+	nm, _ := m.rerunHistory(histEntry{mode: "check", vals: annes, qctx: qc})
+	m = nm.(Model)
+	nm, _ = m.Update(queryResultMsg{gen: m.queryGen, mode: "check", badge: true, ok: true, vals: annes, qctx: qc})
+	m = nm.(Model)
+	onScreen(t, "picked in Recent", m, true)
+
+	m.setQueryMode(1)
+	m.setQueryMode(0)
+	onScreen(t, "there and back", m, true)
+}
+
+func TestQueryErrorsStayWithTheirMode(t *testing.T) {
+	m := inMode(t, 140, 34, "check", annes[:]...)
+	nm, _ := m.Update(queryResultMsg{
+		mode: "list-objects", vals: [3]string{"user:anne", "admin", "repo"}, err: errors.New("the store said no"),
+	})
+	m = nm.(Model)
+	if right := rightColumn(m); m.status != "list objects failed" || strings.Contains(right, "error:") {
+		t.Errorf("status %q, column:\n%s", m.status, right)
+	}
+	m.setQueryMode(1)
+	m.qform.SetValues([]string{"user:anne", "admin", "repo"})
+	if right := rightColumn(m); !strings.Contains(right, "error: the store said no") {
+		t.Errorf("the error should wait in its own mode:\n%s", right)
+	}
+}
+
+func TestQueryCommandErrorsCarryTheirQuestion(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	t.Cleanup(srv.Close)
+	cl, err := openfga.NewClient(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := atSize(t, 140, 34)
+	m.client, m.storeID, m.modelID = cl, "s", "m"
+	qc := queryCtx{context: map[string]any{"a": "b"}}
+	for _, mode := range queryModes {
+		vals := [3]string{"a", "b", "c"}
+		if mode == "list-relations" {
+			vals[2] = "" // it has two fields
+		}
+		msg := m.queryCmd(mode, vals, []string{"r"}, qc, 3)().(queryResultMsg)
+		if msg.err == nil || msg.mode != mode || msg.vals != vals || !reflect.DeepEqual(msg.qctx, qc) {
+			t.Errorf("%s: error = %v, mode %q, vals %q, qctx %v", mode, msg.err, msg.mode, msg.vals, msg.qctx)
+		}
+	}
+}
+
+func TestLongListSaysHowManyItLeftOut(t *testing.T) {
+	more := regexp.MustCompile(`⋯ (\d+) more`)
+	lines := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = "repo:r" + itoa(i)
+		}
+		return out
+	}
+	for _, c := range []struct{ w, h, n int }{{140, 24, 1000}, {100, 35, 41}, {100, 20, 41}, {109, 14, 41}} {
+		m := inMode(t, c.w, c.h, "list-objects", "user:anne", "admin", "repo")
+		m = withAnswer(m, queryResultMsg{vals: [3]string{"user:anne", "admin", "repo"}, lines: lines(c.n)})
+		body := ansi.Strip(m.queryBody())
+		got := more.FindStringSubmatch(body)
+		if got == nil {
+			t.Errorf("%dx%d: nothing says the list is cut:\n%s", c.w, c.h, body)
+			continue
+		}
+		shown := strings.Count(body, "repo:r")
+		if want := itoa(c.n - shown); got[1] != want {
+			t.Errorf("%dx%d: ⋯ %s more, with %d of %d shown", c.w, c.h, got[1], shown, c.n)
+		}
+		if m.wideQuery() {
+			rows := strings.Split(rightColumn(m), "\n")
+			_, h := m.contentSize()
+			if len(rows) != h-2 || !more.MatchString(rows[len(rows)-1]) {
+				t.Errorf("%dx%d: want the count on the last row:\n%s", c.w, c.h, body)
+			}
+		}
+	}
+
+	// A list that just fits is shown whole.
+	msg := queryResultMsg{mode: "list-objects", lines: lines(5)}
+	if got := ansi.Strip(listAnswer(msg, 40, 7, false)); strings.Contains(got, "more") || !strings.Contains(got, "repo:r4") {
+		t.Errorf("five rows in five:\n%s", got)
+	}
+	if got := ansi.Strip(listAnswer(msg, 40, 6, false)); !strings.Contains(got, "⋯ 2 more") {
+		t.Errorf("five rows in four:\n%s", got)
+	}
+
+	defer icons.Apply(icons.Current())
+	icons.Apply(icons.ModeOff)
+	if got := ansi.Strip(listAnswer(msg, 40, 6, false)); !strings.Contains(got, "… 2 more") || strings.Contains(got, "⋯") {
+		t.Errorf("with glyphs off:\n%s", got)
 	}
 }

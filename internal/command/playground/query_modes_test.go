@@ -206,6 +206,7 @@ func TestQueryModeSwitchKeepsFocusedControl(t *testing.T) {
 func TestQueryResultKeptPerMode(t *testing.T) {
 	m := queryModeModel(t)
 	vals := [3]string{"user:anne", "viewer", "document:roadmap"}
+	m.qform.SetValues(vals[:])
 	nm, _ := m.Update(queryResultMsg{badge: true, ok: true, mode: "check", vals: vals})
 	m = nm.(Model)
 	if !m.hasResult {
@@ -480,7 +481,9 @@ func TestLateAssertionVerdictLandsInCheckMode(t *testing.T) {
 // other mode; it is waiting in check mode on return.
 func TestLateResolutionTreeLandsInCheckMode(t *testing.T) {
 	m := queryModeModel(t)
-	nm, _ := m.Update(queryResultMsg{badge: true, ok: true, mode: "check", vals: [3]string{"user:anne", "viewer", "document:r"}})
+	vals := [3]string{"user:anne", "viewer", "document:r"}
+	m.qform.SetValues(vals[:])
+	nm, _ := m.Update(queryResultMsg{badge: true, ok: true, mode: "check", vals: vals})
 	nm, _ = nm.Update(key("enter")) // descend into the panel
 	nm, _ = nm.Update(key("esc"))   // leave the form, back to browsing
 	nm, _ = nm.Update(key("w"))
