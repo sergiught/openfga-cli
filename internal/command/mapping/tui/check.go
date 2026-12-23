@@ -268,9 +268,15 @@ func (c *checkView) coverage(width, room int) []string {
 		}
 	}
 	room -= len(out)
+	names := make([]string, len(types))
+	nameW := 0
+	for i, typ := range types {
+		names[i] = ansi.Truncate(style.SanitizeTerminal(typ), max(width/2-2, 1), "…")
+		nameW = max(nameW, lipgloss.Width(names[i]))
+	}
 	rows := make([][]string, len(types))
 	for i, typ := range types {
-		rows[i] = typeRow(typ, byType[typ], width)
+		rows[i] = typeRow(names[i], nameW, byType[typ], width)
 	}
 	// The count of tuples gives way before the first type does.
 	if first := len(rows[0]) + min(len(rows)-1, 1); room-len(last) < first {
@@ -301,16 +307,17 @@ func (c *checkView) coverage(width, room int) []string {
 }
 
 // typeRow is a type and its relations, the written ones ticked, wrapped
-// between relations under the first one.
-func typeRow(typ string, uses []mapping.RelationUse, width int) []string {
-	head := ansi.Truncate(style.SanitizeTerminal(typ), max(width/2-2, 1), "…") + "  "
+// between relations under the first one. name is padded to nameW, so the
+// relations of every type start in one column.
+func typeRow(name string, nameW int, uses []mapping.RelationUse, width int) []string {
+	head := name + strings.Repeat(" ", nameW-lipgloss.Width(name)+2)
 	indent := strings.Repeat(" ", lipgloss.Width(head))
 	var rows []string
 	row := head
 	for i, u := range uses {
 		mark := "·"
 		if u.Written {
-			mark = icons.I().Check
+			mark = viz.Fg(style.Green, icons.I().Check)
 		}
 		item := ansi.Truncate(mark+" "+style.SanitizeTerminal(u.Relation), max(width-len(indent), 1), "…")
 		if !u.Written {
@@ -371,7 +378,8 @@ func (c *checkView) heading() (string, string) {
 
 func (c *checkView) help() (string, string) {
 	return "Check", "Everything wrong with the mapping as it stands, and the model types it " +
-		"writes that the model lacks. ↵ opens the rule a finding belongs to, / filters the findings, " +
+		"writes that the model lacks. With no findings, it also lists the model's relations and ticks " +
+		"the ones the mapping writes. ↵ opens the rule a finding belongs to, / filters the findings, " +
 		"and m chooses the model they are checked against."
 }
 

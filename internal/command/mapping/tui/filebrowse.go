@@ -221,7 +221,8 @@ func (c *fileBrowse) typing() bool { return c.typingPath }
 // more than 40 columns of it.
 func shortPath(p, wd, home string, width int) string {
 	short := p
-	if rel, ok := relInside(wd, p); ok {
+	// Every path is inside the root, so from there it would only look relative.
+	if rel, ok := relInside(wd, p); ok && wd != string(filepath.Separator) {
 		short = rel
 	} else if rel, ok := relInside(home, p); ok {
 		short = "~" + string(filepath.Separator) + rel

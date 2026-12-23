@@ -91,17 +91,21 @@ func TestCheckPaneShowsWhatIsWritten(t *testing.T) {
 	// The written type leads; the rest follow by name, written ones ticked.
 	wantRows := []string{
 		"organization  · admin  " + ok + " member",
-		"alpha  · owner",
-		"project  · billing_administrator  · external_collaborator  · read_only_auditor",
-		"team  · member",
+		"alpha         · owner",
+		"project       · billing_administrator  · external_collaborator  · read_only_auditor",
+		"team          · member",
 	}
 	if strings.Join(rows[1:], "\n") != strings.Join(wantRows, "\n") {
 		t.Fatalf("rows:\n%s", strings.Join(rows[1:], "\n"))
 	}
 
+	if raw := h.w.check.View(100, 30); !inColour(raw, style.Green, ok) {
+		t.Errorf("the tick is not green: %q", raw)
+	}
+
 	// A long row wraps between relations, under the first one.
 	narrow := h.checkPane(44, 30)
-	if !strings.Contains(narrow, "project  · billing_administrator\n         · external_collaborator\n         · read_only_auditor") {
+	if !strings.Contains(narrow, "project       · billing_administrator\n              · external_collaborator\n              · read_only_auditor") {
 		t.Fatalf("narrow:\n%s", narrow)
 	}
 
@@ -186,6 +190,9 @@ func TestApplyStepsMarkTheNextOne(t *testing.T) {
 			}
 			if len(at) != 4 {
 				t.Fatalf("steps:\n%s", plain(strings.Join(raw, "\n")))
+			}
+			if at[0] == 0 || strings.TrimSpace(plain(raw[at[0]-1])) != "" {
+				t.Errorf("no blank line between the title and the steps:\n%s", plain(strings.Join(raw, "\n")))
 			}
 			for i, row := range at {
 				mark := "○"

@@ -142,6 +142,8 @@ func TestShortPath(t *testing.T) {
 		{"inside wd", "/home/sam/p/maps/a.yaml", "/home/sam/p", "/home/sam", 80, "maps/a.yaml"},
 		{"inside home", "/home/sam/maps/a.yaml", "/srv", "/home/sam", 80, "~/maps/a.yaml"},
 		{"outside both", "/etc/x.yaml", "/srv", "/home/sam", 80, "/etc/x.yaml"},
+		{"wd is the root", "/etc/x.yaml", "/", "/home/sam", 80, "/etc/x.yaml"},
+		{"root wd, inside home", "/home/sam/a.yaml", "/", "/home/sam", 80, "~/a.yaml"},
 		{"wd is home", "/home/sam/a.yaml", "/home/sam", "/home/sam", 80, "a.yaml"},
 		{"a sibling of home", "/home/samuel/x", "/srv", "/home/sam", 80, "/home/samuel/x"},
 		{"no wd or home", "/home/sam/a.yaml", "", "", 80, "/home/sam/a.yaml"},
