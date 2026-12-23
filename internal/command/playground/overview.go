@@ -386,8 +386,8 @@ func (m Model) overviewChangeRows(ov *storeOverview, w, room int) []string {
 	for _, ch := range ov.feed.changes[:max(min(len(ov.feed.changes), overviewMaxRows, room-len(out)), 0)] {
 		mark, _, c := changeOp(ch.Operation)
 		when := ago(now, ch.Timestamp)
-		line := viz.Bold(c, mark) + " " + viz.Fg(style.Fg, safeText(ch.TupleKey.User)) + " " +
-			viz.Fg(style.Accent, safeText(ch.TupleKey.Relation)) + " " + viz.Fg(style.Muted, safeText(ch.TupleKey.Object))
+		line := viz.Bold(c, mark) + " " + viz.Fg(style.TupleUser, safeText(ch.TupleKey.User)) + " " +
+			viz.Fg(style.TupleRelation, safeText(ch.TupleKey.Relation)) + " " + viz.Fg(style.TupleObject, safeText(ch.TupleKey.Object))
 		out = append(out, viz.Spread(ansi.Truncate(line, max(w-len(when)-1, 0), "…"), style.Faint.Render(when), w))
 	}
 	return out

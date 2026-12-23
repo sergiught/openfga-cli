@@ -652,6 +652,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		editorCells:    &editorCellCache{},
 		toasts:         toast.New(),
 	}
+	m.changesList.SetRowLines(3) // who, what on, and what happened to it
 	// Advertise the "/" filter on every section list and hint at what each one
 	// matches on. Filtering is gated behind "/" (single letters are section
 	// actions like n/e/d/r), so the hint is the main way users discover it.
@@ -1064,11 +1065,7 @@ func (m *Model) resize() {
 		tw = w
 	}
 	m.tuplesList.SetSize(tw, h)
-	cw := tw
-	if !m.compact && !narrowPane(w) {
-		cw = m.changesListWidth(w)
-	}
-	m.changesList.SetSize(cw, h)
+	m.changesList.SetSize(tw, h)
 	// The assertions panel reserves one line for the pass/fail tally, but only
 	// once a run has produced one. Like the other sections it is a list/detail
 	// split, so the list is sized to the split's list width.
@@ -1395,8 +1392,10 @@ func (m *Model) populateChanges() {
 		mark, word, opColor := changeOp(ch.Operation)
 		ts := localStamp(ch.Timestamp)
 		tuple := safeText(fga.FormatTuple(ch.TupleKey))
-		title := tuple
-		desc := viz.Bold(opColor, mark) + viz.Fg(style.Muted, " "+word) + style.Faint.Render("  "+ago(now, ch.Timestamp))
+		// The tuple as a Tuples row has it, then what happened to it.
+		title := safeText(ch.TupleKey.User)
+		desc := safeText(ch.TupleKey.Relation) + " " + icons.Arrow() + " " + safeText(ch.TupleKey.Object) + "\n" +
+			viz.Bold(opColor, mark+" "+word) + style.Faint.Render("  "+ago(now, ch.Timestamp))
 		if m.compact {
 			// Plain: the "/" match highlight would tear colour codes apart.
 			title = ts + "  " + mark + " " + word + "   " + tuple

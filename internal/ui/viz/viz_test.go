@@ -1,7 +1,6 @@
 package viz
 
 import (
-	"image/color"
 	"regexp"
 	"strings"
 	"testing"
@@ -48,13 +47,10 @@ func TestMeterShowsItsShareWithoutColour(t *testing.T) {
 
 func TestNothingIsColouredUnderMono(t *testing.T) {
 	useMono(t)
-	tint := lipgloss.Color("#ff0000")
 	out := []string{
 		Fg(style.Green, "x"), Bold(style.Fg, "x"), Spread("a", "b", 10), Fg(GradAt(0.5), "x"),
 		Meter(0.5, 10, style.Green), Bar(0.5, 10), strings.Join(BigNumber("12+", style.Primary), "\n"),
-	}
-	for _, c := range []color.Color{nil, tint} {
-		out = append(out, Tuple(anne, 80, c), Tuple(anne, 24, c), TupleLine(anne, 80, c))
+		Tuple(anne, 80), Tuple(anne, 24), TupleLine(anne, 80),
 	}
 	// An SGR parameter list naming a foreground or background colour.
 	colour := regexp.MustCompile(`\x1b\[(?:[0-9]*;)*(?:3[0-9]|4[0-9]|9[0-7]|10[0-7])[;m]`)

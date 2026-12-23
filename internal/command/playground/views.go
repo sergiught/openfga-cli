@@ -380,39 +380,12 @@ func listPaneWidth(w int) int {
 }
 
 // listWidth is the list pane's width for the current section: the usual split,
-// except Changes, whose rows are one long tuple each, and Stores, whose
-// overview needs the room.
+// except Stores, whose overview needs the room.
 func (m Model) listWidth(w int) int {
-	switch m.section {
-	case secChanges:
-		return m.changesListWidth(w)
-	case secStores:
+	if m.section == secStores {
 		return splitListWidth(w)
 	}
 	return listPaneWidth(w)
-}
-
-// changesRowChrome is the columns a Changes row spends beside its title: the
-// selection bar, its space and one spare column.
-const changesRowChrome = 3
-
-// changesMaxShare caps the Changes list at three fifths of the pane, so the
-// detail keeps at least two fifths.
-const changesMaxShare = 6
-
-// changesListWidth widens the Changes list from the usual split to fit its
-// longest title, up to changesMaxShare tenths of the pane. A narrow pane
-// keeps its own layout.
-func (m Model) changesListWidth(w int) int {
-	base := listPaneWidth(w)
-	if narrowPane(w) || m.compact {
-		return base
-	}
-	need := 0
-	for _, ch := range m.changes {
-		need = max(need, lipgloss.Width(safeText(fga.FormatTuple(ch.TupleKey))))
-	}
-	return min(max(base, need+changesRowChrome), w*changesMaxShare/10)
 }
 
 // masterDetail joins a list (40%) and a flat preview pane (60%) into a

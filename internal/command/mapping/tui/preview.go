@@ -3,7 +3,6 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
-	"image/color"
 	"math"
 	"path/filepath"
 	"slices"
@@ -357,18 +356,20 @@ func withCondition(s string, t language.Tuple) string {
 	return s
 }
 
-// tupleRef is t as viz draws it, in the colour of what happens to it.
-func tupleRef(t language.Tuple) (viz.TupleRef, color.Color) {
-	tint := style.Green
+func tupleRef(t language.Tuple) viz.TupleRef {
+	return viz.TupleRef{User: t.User, Relation: t.Relation, Object: t.Object}
+}
+
+// actionStyle is green for a write and red for a delete.
+func actionStyle(t language.Tuple) lipgloss.Style {
 	if t.Action == language.ActionDelete {
-		tint = style.Red
+		return style.Failure
 	}
-	return viz.TupleRef{User: t.User, Relation: t.Relation, Object: t.Object}, tint
+	return style.Success
 }
 
 func drawnTuple(t language.Tuple, w int) (string, bool) {
-	ref, tint := tupleRef(t)
-	card := viz.Tuple(ref, w, tint)
+	card := viz.Tuple(tupleRef(t), w)
 	// viz cuts what does not fit. An id may carry a … of its own, so a cut is
 	// one more of them than the ids have, or a part of an id gone missing.
 	shown, ids := ansi.Strip(card), style.SanitizeTerminal(t.User+t.Relation+t.Object)
@@ -381,22 +382,21 @@ func drawnTuple(t language.Tuple, w int) (string, bool) {
 		}
 	}
 	head := withCondition(Glyph(icons.I().Check, actionOf(t)), t)
-	return style.Success.Render(wrapText(style.SanitizeTerminal(head), w)) + "\n" + card, true
+	return actionStyle(t).Render(wrapText(style.SanitizeTerminal(head), w)) + "\n" + card, true
 }
 
 func listedTuple(t language.Tuple, w int) (string, bool) {
-	ref, tint := tupleRef(t)
-	line := style.Success.Render(Glyph(icons.I().Check, fmt.Sprintf("%-6s ", actionOf(t)))) +
-		viz.TupleLine(ref, math.MaxInt32, tint)
+	line := actionStyle(t).Render(Glyph(icons.I().Check, fmt.Sprintf("%-6s ", actionOf(t)))) +
+		viz.TupleLine(tupleRef(t), math.MaxInt32)
 	if cond := withCondition("", t); cond != "" {
-		line += style.Success.Render(cond)
+		line += actionStyle(t).Render(cond)
 	}
 	return line, lipgloss.Width(line) <= w
 }
 
 func textTuple(t language.Tuple, w int) (string, bool) {
 	text := withCondition(Glyph(icons.I().Check, tupleLineText(t)), t)
-	return style.Success.Render(wrapText(style.SanitizeTerminal(text), w)), true
+	return actionStyle(t).Render(wrapText(style.SanitizeTerminal(text), w)), true
 }
 
 // isGuidedDiagnostic reports whether d is mapper's "must contain at least one

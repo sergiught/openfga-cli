@@ -261,7 +261,7 @@ func TestChangeCardUsesTheResultTupleNotation(t *testing.T) {
 	m.populateChanges()
 	_, change := m.changePreview()
 	plain := strings.Join(strings.Fields(stripANSIView(change)), " ") // the card may wrap
-	user, rel, object := strings.Index(plain, "anne"), strings.Index(plain, "reader"), strings.Index(plain, "▶")
+	user, rel, object := strings.Index(plain, "user:anne"), strings.Index(plain, "reader"), strings.Index(plain, "doc:1")
 	if user < 0 || rel < user || object < rel || strings.Contains(plain, "doc:1#reader@user:anne") {
 		t.Errorf("change card tuple notation:\n%s", plain)
 	}

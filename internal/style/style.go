@@ -44,14 +44,18 @@ var Active = theme.Default()
 
 // Colors (reassigned by Apply).
 var (
-	Primary     color.Color
-	Secondary   color.Color
-	Accent      color.Color
-	Keyword     color.Color
-	Violet      color.Color // second accent: mode chips, dialog borders/titles
-	Magenta     color.Color // second accent: selection + palette highlights
-	Orange      color.Color // third accent: the model pill
-	Connected   color.Color // the connection pill's green, distinct from Secondary
+	Primary   color.Color
+	Secondary color.Color
+	Accent    color.Color
+	Keyword   color.Color
+	Violet    color.Color // second accent: mode chips, dialog borders/titles
+	Magenta   color.Color // second accent: selection + palette highlights
+	Orange    color.Color // third accent: the model pill
+	Connected color.Color // the connection pill's green, distinct from Secondary
+
+	// The three parts of a tuple, wherever one is drawn.
+	TupleUser, TupleRelation, TupleObject color.Color
+
 	Fg          color.Color
 	Muted       color.Color
 	Faintc      color.Color
@@ -121,6 +125,12 @@ func Apply(t theme.Theme) {
 	}
 	if Magenta == nil {
 		Magenta = t.Secondary
+	}
+
+	// Some light themes use one colour for both Primary and Violet.
+	TupleUser, TupleRelation, TupleObject = Primary, Fg, Violet
+	if TupleObject == TupleUser {
+		TupleObject = Keyword
 	}
 
 	Orange = t.Orange

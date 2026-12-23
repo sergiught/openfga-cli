@@ -8,6 +8,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/style"
 )
 
 // evalOf is the evaluation section of a pane whose sample yields tuples.
@@ -82,6 +83,26 @@ func TestPreviewShowsDeletesAndConditions(t *testing.T) {
 	}
 	if got := evalOf(90, 12, tup, gone); !listed(got) {
 		t.Fatalf("not one line:\n%s", got)
+	}
+}
+
+// The tuple's parts keep their colours, so the line with the action tells a
+// delete from a write, in each of the three forms.
+func TestPreviewColoursTheAction(t *testing.T) {
+	doc := sampleDoc(map[string]any{"type": "a"})
+	gone := memberOf("user:anne", "organization:acme")
+	gone.Action = "delete"
+	doc.Rules[0].Tuples = []mapping.Tuple{gone}
+	red, _, _ := strings.Cut(style.Failure.Render("x"), "x")
+	for _, size := range [][2]int{{90, 40}, {90, 8}, {30, 8}} {
+		got := previewOn(doc, Focus{}).evaluationLines(size[0], size[1])
+		if !strings.Contains(got, red+"✓ delete") {
+			t.Errorf("%v: the delete is not red:\n%q", size, got)
+		}
+	}
+	doc.Rules[0].Tuples[0].Action = ""
+	if got := previewOn(doc, Focus{}).evaluationLines(90, 40); strings.Contains(got, red) {
+		t.Errorf("a write is red:\n%q", got)
 	}
 }
 

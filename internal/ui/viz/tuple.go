@@ -11,8 +11,12 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
-// minCardText is the least text a card is cut to before the diagram stacks.
-const minCardText = 12
+// The names of a tuple's parts, as its drawing heads them.
+const (
+	userName     = "User"
+	relationName = "Relation"
+	objectName   = "Object"
+)
 
 // TupleRef is a relationship tuple as the diagrams draw it.
 type TupleRef struct{ User, Relation, Object string }
@@ -27,88 +31,61 @@ func (t TupleRef) clean() TupleRef {
 	}
 }
 
-// Tuple draws user ─ relation ─▶ object as two cards, side by side when they
-// fit in w and stacked when they do not. A nil tint uses the brand gradient.
-func Tuple(t TupleRef, w int, tint color.Color) string {
+// Tuple draws user ─ relation ─▶ object under the names of the three: side by
+// side when both ids fit in w whole, else stacked.
+func Tuple(t TupleRef, w int) string {
 	t = t.clean()
-	at := tintAt(tint)
 	user, object := cardText(t.User), cardText(t.Object)
-	li, ri := textWidth(user), textWidth(object)
-	rel := t.Relation
-	relW := lipgloss.Width(rel)
+	li, ri := textWidth(user, userName), textWidth(object, objectName)
+	relW := lipgloss.Width(t.Relation)
+	name := func(s string) string { return Fg(style.Muted, s) }
+	line := func(s string) string { return Fg(style.Faintc, s) }
+	rel := Bold(style.TupleRelation, t.Relation)
 
-	// Two borders and paddings per card, and the shortest arrow that holds the
-	// relation, leave this much for the two cards' text.
-	room := w - 8 - (relW + 7)
-	if min(li, minCardText)+min(ri, minCardText) > room {
+	// Two borders and paddings per card leave this much for the arrow, which
+	// needs a blank and a stub on both sides of the relation or its name.
+	relMin := max(relW, len(relationName))
+	arrowW := min(w-li-ri-8, relMin+17)
+	if arrowW < relMin+8 {
 		inner := max(min(max(li, ri), w-4), 1)
-		out := card(user, at(0), inner)
+		out := append([]string{"  " + name(userName)}, card(user, style.TupleUser, inner)...)
 		out = append(out,
-			ansi.Truncate("  "+Fg(at(0.3), "│"), w, ""),
-			ansi.Truncate("  "+Fg(at(0.5), "│ ")+Bold(style.Fg, rel), w, "…"),
-			ansi.Truncate("  "+Fg(at(0.8), head("▼")), w, ""))
-		return strings.Join(append(out, card(object, at(1), inner)...), "\n")
-	}
-	if li+ri > room {
-		switch half := room / 2; {
-		case li <= half:
-			ri = room - li
-		case ri <= half:
-			li = room - ri
-		default:
-			li, ri = half, room-half
-		}
+			ansi.Truncate("  "+line("│ ")+name(relationName), w, "…"),
+			ansi.Truncate("  "+line(head("▼")+" ")+rel, w, "…"),
+			"  "+name(objectName))
+		return strings.Join(append(out, card(object, style.TupleObject, inner)...), "\n")
 	}
 
-	arrowW := min(w-li-ri-8, relW+16)
-	lead := (arrowW - relW - 2) / 2
-	var line strings.Builder
-	for i := range arrowW {
-		c := at(float64(i) / float64(arrowW-1))
-		switch {
-		case i == lead:
-			line.WriteString(" " + Bold(style.Fg, rel) + " ")
-		case i > lead && i < lead+relW+2: // under the relation
-		case i == arrowW-1:
-			line.WriteString(Fg(c, head("▶")))
-		default:
-			line.WriteString(Fg(c, "─"))
-		}
-	}
+	dashes := arrowW - relW - 4 // the arrow less a blank at its ends and around the relation
+	lead := dashes / 2
+	arrow := " " + line(strings.Repeat("─", lead)) + " " + rel + " " +
+		line(strings.Repeat("─", dashes-lead-1)+head("▶")) + " "
 
-	left, right := card(user, at(0), li), card(object, at(1), ri)
-	rows := make([]string, max(len(left), len(right)))
-	for i := range rows {
+	left, right := card(user, style.TupleUser, li), card(object, style.TupleObject, ri)
+	rows := []string{"  " + name(userName) + strings.Repeat(" ", li+4+lead-len(userName)) + name(relationName) +
+		strings.Repeat(" ", arrowW-lead-len(relationName)) + name(objectName)}
+	for i := range max(len(left), len(right)) {
 		l, mid, r := strings.Repeat(" ", li+4), strings.Repeat(" ", arrowW), ""
 		if i < len(left) {
 			l = left[i]
 		}
-		if i == 2 { // the id row of both cards
-			mid = line.String()
+		if i == 1 { // the id row of both cards
+			mid = arrow
 		}
 		if i < len(right) {
 			r = right[i]
 		}
-		rows[i] = l + mid + r
+		rows = append(rows, l+mid+r)
 	}
 	return strings.Join(rows, "\n")
 }
 
 // TupleLine is the one-row form of Tuple, cut with … to w.
-func TupleLine(t TupleRef, w int, tint color.Color) string {
+func TupleLine(t TupleRef, w int) string {
 	t = t.clean()
-	at := tintAt(tint)
-	line := Fg(style.Fg, t.User) + " " + Fg(at(0.3), "─") + " " + Fg(style.Accent, t.Relation) + " " +
-		Fg(at(0.8), "─"+head("▶")) + " " + Fg(style.Fg, t.Object)
+	line := Fg(style.TupleUser, t.User) + " " + Fg(style.Faintc, "─") + " " + Fg(style.TupleRelation, t.Relation) + " " +
+		Fg(style.Faintc, "─"+head("▶")) + " " + Fg(style.TupleObject, t.Object)
 	return ansi.Truncate(line, max(w, 0), "…")
-}
-
-// tintAt colours a diagram along its length. Under mono a tint is dropped.
-func tintAt(tint color.Color) func(float64) color.Color {
-	if tint == nil || mono() {
-		return GradAt
-	}
-	return func(float64) color.Color { return tint }
 }
 
 // head is the arrow head, plain when glyphs are off.
@@ -119,40 +96,37 @@ func head(glyph string) string {
 	return glyph
 }
 
-// cardText is what one end's card says: its type, its id and, for a userset,
-// which of its members are meant.
+// cardText is what one end's card says: its id and, for a userset, which of
+// its members are meant.
 func cardText(ref string) []string {
-	typ, id, _ := strings.Cut(ref, ":")
-	id, rel, _ := strings.Cut(id, "#")
-	if rel != "" {
-		return []string{typ, id, "every " + rel}
+	if _, rel, ok := strings.Cut(ref, "#"); ok {
+		return []string{ref, "every " + rel}
 	}
-	return []string{typ, id}
+	return []string{ref}
 }
 
-func textWidth(rows []string) int {
-	n := 0
+// textWidth is the width of rows, and at least that of the name above them.
+func textWidth(rows []string, name string) int {
+	n := len(name)
 	for _, r := range rows {
 		n = max(n, lipgloss.Width(r))
 	}
 	return n
 }
 
-// card boxes text in inner cells a row, cutting what is longer.
-func card(text []string, border color.Color, inner int) []string {
-	out := []string{Fg(border, "╭"+strings.Repeat("─", inner+2)+"╮")}
+// card boxes an id and what follows it in inner cells a row, cutting what is
+// longer.
+func card(text []string, c color.Color, inner int) []string {
+	out := []string{Fg(c, "╭"+strings.Repeat("─", inner+2)+"╮")}
 	for i, s := range text {
 		s = ansi.Truncate(s, inner, "…")
-		s += strings.Repeat(" ", max(inner-lipgloss.Width(s), 0))
-		switch i {
-		case 0:
-			s = Fg(border, s)
-		case 1:
-			s = Bold(style.Fg, s)
-		default:
+		pad := strings.Repeat(" ", max(inner-lipgloss.Width(s), 0))
+		if i == 0 {
+			s = Bold(c, s)
+		} else {
 			s = Fg(style.Muted, s)
 		}
-		out = append(out, Fg(border, "│")+" "+s+" "+Fg(border, "│"))
+		out = append(out, Fg(c, "│")+" "+s+pad+" "+Fg(c, "│"))
 	}
-	return append(out, Fg(border, "╰"+strings.Repeat("─", inner+2)+"╯"))
+	return append(out, Fg(c, "╰"+strings.Repeat("─", inner+2)+"╯"))
 }

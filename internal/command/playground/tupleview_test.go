@@ -2,6 +2,7 @@ package playground
 
 import (
 	"encoding/json"
+	"image/color"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
@@ -133,7 +135,7 @@ func TestTupleDetailDrawsTheTuple(t *testing.T) {
 	m := tuplesModel(t, &objectStub{}, 150, 45, tupleOn("user:anne", "document:roadmap"))
 	m.tuples[0].Timestamp = time.Now().Add(-3 * time.Hour)
 	body := detailText(m)
-	want := ansi.Strip(viz.Tuple(tupleRef(m.tuples[0].Key), m.kvWidth(), nil))
+	want := ansi.Strip(viz.Tuple(tupleRef(m.tuples[0].Key), m.kvWidth()))
 	for _, w := range []string{want, "Written", "3h ago", localStamp(m.tuples[0].Timestamp)} {
 		if !strings.Contains(body, w) {
 			t.Errorf("detail misses %q:\n%s", w, body)
@@ -188,8 +190,17 @@ func TestOtherTuplesComeFromTheServer(t *testing.T) {
 		t.Errorf("request = %s, want only the object, 50 at most", got[0])
 	}
 	_, rows, _ := strings.Cut(detailText(m), objectHeading)
-	if !strings.Contains(rows, "viewer  user:zed") {
+	// In the drawing's order, under the drawing's names.
+	if !strings.Contains(rows, "User       Relation\nuser:zed   viewer") {
 		t.Errorf("a tuple outside the loaded ones is missing:\n%s", rows)
+	}
+	_, body := m.tuplePreview()
+	for _, want := range []string{
+		viz.Bold(style.TupleObject, "document:roadmap"), viz.Fg(style.TupleUser, "user:zed"), viz.Fg(style.TupleRelation, "viewer"),
+	} {
+		if _, body, _ := strings.Cut(body, objectHeading); !strings.Contains(body, want) {
+			t.Errorf("the list misses %q:\n%q", want, body)
+		}
 	}
 	if strings.Contains(rows, "user:anne") {
 		t.Errorf("the selected tuple is listed again:\n%s", rows)
@@ -202,10 +213,10 @@ func TestOtherTuplesHeadingNamesTheObject(t *testing.T) {
 		w            int
 		object, want string
 	}{
-		{150, "document:roadmap", objectHeading + " (document:roadmap)\n"},
-		{110, "document:roadmap", objectHeading + "\n(document:roadmap)\n"}, // the narrowest split
-		{150, long, "x…)\n"},
-		{110, long, "x…)\n"},
+		{150, "document:roadmap", objectHeading + " document:roadmap\n"},
+		{110, "document:roadmap", objectHeading + "\ndocument:roadmap\n"}, // the narrowest split
+		{150, long, objectHeading + "\ndocument:xxx"},
+		{110, long, "x…\n"},
 	} {
 		m := tuplesModel(t, &objectStub{}, tc.w, 45, tupleOn("user:anne", tc.object))
 		body := detailText(m)
@@ -246,7 +257,7 @@ func TestOtherTuplesStates(t *testing.T) {
 				t.Errorf("want %q and no %q:\n%s", tc.want, tc.not, body)
 			}
 			if name == "full pane" {
-				fit := strings.Count(rows, "viewer  user:")
+				fit := strings.Count(rows, "\nuser:")
 				if want := "and " + strconv.Itoa(40-fit) + " more"; fit == 0 || !strings.Contains(rows, want) {
 					t.Errorf("want %q under %d rows:\n%s", want, fit, body)
 				}
@@ -261,6 +272,22 @@ func TestOtherTuplesStates(t *testing.T) {
 	m := tuplesModel(t, &objectStub{}, 150, 45, tupleOn("user:anne", "document:roadmap"))
 	if got := m.otherTupleRows(m.tuples[0].Key, 40, 3); got != nil {
 		t.Errorf("rows in three lines = %q, want none", got)
+	}
+	// Nor names without a row under them.
+	m = readObject(t, tuplesModel(t, &objectStub{users: []string{"user:zed"}}, 150, 45, tupleOn("user:anne", "document:roadmap")))
+	for room, want := range map[int]int{4: 0, 5: 5} {
+		if got := m.otherTupleRows(m.tuples[0].Key, 40, room); len(got) != want {
+			t.Errorf("rows in %d lines = %q, want %d", room, got, want)
+		}
+	}
+}
+
+// Long users give way, so the relation is always read whole.
+func TestOtherTuplesKeepTheRelation(t *testing.T) {
+	m := readObject(t, tuplesModel(t, &objectStub{users: []string{"user:" + strings.Repeat("x", 200)}}, 110, 45, tupleOn("user:anne", "document:roadmap")))
+	_, rows, _ := strings.Cut(detailText(m), objectHeading)
+	if !strings.Contains(rows, "x…   viewer") {
+		t.Errorf("rows:\n%s", rows)
 	}
 }
 
@@ -384,18 +411,26 @@ func rowTexts(m Model) string {
 	return strings.Join(rows, "\n")
 }
 
-func TestChangeDetailIsGreenOrRed(t *testing.T) {
+// Green and red say what happened; the tuple's parts look as they do in Tuples.
+func TestChangeDetailColoursOnlyTheOperation(t *testing.T) {
 	m := agedChangesModel(t, time.Now())
-	for i, want := range []struct{ head, border string }{
-		{viz.Bold(style.Green, "＋ written"), viz.Fg(style.Green, "╭")},
-		{viz.Bold(style.Red, "－ deleted"), viz.Fg(style.Red, "╭")},
+	for i, want := range []struct {
+		head, user string
+		op         color.Color
+	}{
+		{viz.Bold(style.Green, "＋ written"), "user:anne", style.Green},
+		{viz.Bold(style.Red, "－ deleted"), "user:bob", style.Red},
 	} {
 		m.changesList.SelectIndex(i)
 		_, body := m.changePreview()
-		for _, w := range []string{want.head, strings.TrimSuffix(want.border, "\x1b[m"), "just now", localStamp(m.changes[i].Timestamp)} {
+		for _, w := range []string{want.head, viz.Bold(style.TupleUser, want.user), "just now", localStamp(m.changes[i].Timestamp)} {
 			if !strings.Contains(body, w) {
 				t.Errorf("change %d misses %q:\n%q", i, w, body)
 			}
+		}
+		_, drawing, _ := strings.Cut(body, "\n")
+		if code, _, _ := strings.Cut(viz.Fg(want.op, "x"), "x"); strings.Contains(drawing, strings.TrimSuffix(strings.TrimPrefix(code, "\x1b["), "m")) {
+			t.Errorf("change %d: the tuple is in the operation's colour:\n%q", i, drawing)
 		}
 		if strings.Contains(body, objectHeading) {
 			t.Error("the Changes detail lists no other tuples")
@@ -404,6 +439,29 @@ func TestChangeDetailIsGreenOrRed(t *testing.T) {
 	for _, want := range []string{"written  just now", "deleted  just now"} {
 		if rows := ansi.Strip(rowTexts(m)); !strings.Contains(rows, want) {
 			t.Errorf("rows miss %q:\n%s", want, rows)
+		}
+	}
+}
+
+// A change reads like the tuple it is about, with what happened to it below.
+func TestChangeRowsReadLikeTupleRows(t *testing.T) {
+	m := agedChangesModel(t, time.Now())
+	m.tuples = nil
+	for _, ch := range m.changes {
+		m.tuples = append(m.tuples, openfga.Tuple{Key: ch.TupleKey})
+	}
+	m.populateTuples()
+	for i, op := range []string{"＋ written  just now", "－ deleted  just now"} {
+		tu, ch := m.tuplesList.Model.Items()[i].(uilist.Item), m.changesList.Model.Items()[i].(uilist.Item)
+		about, what, _ := strings.Cut(ansi.Strip(ch.DescText), "\n")
+		if ch.TitleText != tu.TitleText || about != tu.DescText || what != op {
+			t.Errorf("change %d = %q, %q, %q; want the tuple's %q, %q and %q", i, ch.TitleText, about, what, tu.TitleText, tu.DescText, op)
+		}
+	}
+	shown := ansi.Strip(m.View().Content)
+	for _, want := range []string{"user:bob", "viewer → document:b", "－ deleted  just now"} {
+		if !strings.Contains(shown, want) {
+			t.Errorf("no %q on screen:\n%s", want, shown)
 		}
 	}
 }

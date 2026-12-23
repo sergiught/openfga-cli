@@ -12,7 +12,6 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/config"
-	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
@@ -173,34 +172,16 @@ func TestNewAssertionAppendsAtEnd(t *testing.T) {
 	}
 }
 
-func TestChangesListWidensToFitTitles(t *testing.T) {
-	build := func(user string) Model {
-		m := newTestModel().(Model)
-		m.changes = []openfga.TupleChange{{
-			TupleKey:  openfga.TupleKey{User: user, Relation: "viewer", Object: "doc:1"},
-			Operation: "TUPLE_OPERATION_WRITE",
-		}}
-		m.section = secChanges
-		m.focus = shell.FocusPanel
-		tm, _ := m.Update(tea.WindowSizeMsg{Width: 150, Height: 32})
-		m = tm.(Model)
-		m.populateChanges()
-		m.resize()
-		return m
-	}
-	m := build("user:" + strings.Repeat("x", 38))
-	rows := ansi.Strip(m.changesList.View())
-	full := fga.FormatTuple(m.changes[0].TupleKey)
-	if !strings.Contains(rows, full) {
-		t.Fatalf("the list row is cut; want %q in:\n%s", full, rows)
-	}
+// Both list tuples two lines each, so going from one to the other moves nothing.
+func TestChangesAndTuplesShareTheirSplit(t *testing.T) {
+	m := sizedModel(t, 150, 32)
+	m.changes = []openfga.TupleChange{{TupleKey: openfga.TupleKey{User: "user:" + strings.Repeat("x", 38), Relation: "viewer", Object: "doc:1"}}}
 	w, _ := m.contentSize()
-	if lw := m.listWidth(w); lw > w*6/10 {
-		t.Errorf("list width %d is more than 60%% of the %d-column pane", lw, w)
-	}
-	short := build("user:a")
-	if lw := short.listWidth(w); lw != listPaneWidth(w) {
-		t.Errorf("short titles: list width %d, want the usual split %d", lw, listPaneWidth(w))
+	m.section = secTuples
+	tuples := m.listWidth(w)
+	m.section = secChanges
+	if got := m.listWidth(w); got != tuples {
+		t.Errorf("the Changes list is %d wide, the Tuples list %d", got, tuples)
 	}
 }
 

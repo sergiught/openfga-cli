@@ -2,6 +2,7 @@ package list
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -802,5 +803,31 @@ func TestTrailMarkFoldsWithGlyphsOff(t *testing.T) {
 	got := ansi.Strip(l.View())
 	if strings.Contains(got, "▏") || !strings.Contains(got, "| alpha") {
 		t.Errorf("trail mark not folded to |:\n%s", got)
+	}
+}
+
+// Rows can carry more than one description line; a click still lands on the
+// row under it, and compact rows stay one line.
+func TestRowLines(t *testing.T) {
+	l := New()
+	l.SetRowLines(3)
+	l.SetSize(40, 20)
+	l.SetItems([]Item{{TitleText: "a", DescText: "a1\na2"}, {TitleText: "b", DescText: "b1\nb2"}})
+	lines := strings.Split(ansi.Strip(l.View()), "\n")
+	var got []string
+	for _, ln := range lines {
+		got = append(got, strings.Trim(ln, " ┃"))
+	}
+	if want := []string{"a", "a1", "a2", "", "b", "b1", "b2"}; !slices.Equal(got[1:8], want) {
+		t.Errorf("rows = %q, want %q", got[1:8], want)
+	}
+	for row, want := range map[int]int{1: 0, 3: 0, 5: 1, 7: 1} {
+		if at := l.IndexAt(row); at != want {
+			t.Errorf("IndexAt(%d) = %d, want %d", row, at, want)
+		}
+	}
+	l.SetCompact(true)
+	if got := l.IndexAt(2); got != 1 {
+		t.Errorf("compact IndexAt(2) = %d, want 1", got)
 	}
 }

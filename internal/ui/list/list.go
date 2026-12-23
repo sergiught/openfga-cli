@@ -132,6 +132,13 @@ func (d *motionDelegate) render(w io.Writer, m list.Model, index int, item list.
 	_, _ = io.WriteString(w, out)
 }
 
+// SetRowLines sets how many lines a row takes: its title and n-1 lines of
+// description. Compact rows are one line whatever this is.
+func (l *List) SetRowLines(n int) {
+	l.delegate.SetHeight(n)
+	l.Model.SetDelegate(l.md)
+}
+
 // New creates a list with the themed delegate.
 func New() *List {
 	d := list.NewDefaultDelegate()
