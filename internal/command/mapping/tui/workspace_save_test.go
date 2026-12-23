@@ -68,7 +68,7 @@ func TestSaveWritesKeepsCommentsAndToasts(t *testing.T) {
 			t.Fatalf("the saved file lacks %q:\n%s", want, got)
 		}
 	}
-	if want := flat("saved " + h.w.path + " (2 rules, 1 test)"); !strings.Contains(h.toastText(), want) {
+	if want := flat("mapping.yaml (2 rules, 1 test)"); !strings.Contains(h.toastText(), want) {
 		t.Fatalf("toast = %q, want it to contain %q", h.toastText(), want)
 	}
 	h.settleDebounce()
@@ -529,7 +529,7 @@ func TestALayoutLosingSaveAsks(t *testing.T) {
 	if !strings.Contains(got, "name: mine") || strings.Contains(got, "# Org membership sync.") || h.w.dirty {
 		t.Fatalf("dirty = %v, file:\n%s", h.w.dirty, got)
 	}
-	if !strings.Contains(h.toastText(), flat("saved "+h.w.path)) {
+	if !strings.Contains(h.toastText(), flat("mapping.yaml (2 rules, 1 test)")) {
 		t.Fatalf("toast = %q", h.toastText())
 	}
 }

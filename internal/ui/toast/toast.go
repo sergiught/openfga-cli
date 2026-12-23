@@ -1,9 +1,10 @@
 // Package toast renders transient bottom-right status chips that auto-expire.
-// Multiple toasts stack; errors linger longer. Long text wraps: an error is
-// always shown whole, anything else stops after maxRows rows.
+// Multiple toasts stack; errors linger longer. Long text wraps, and outside an
+// error a word longer than a row, such as an ID, is cut in the middle.
 package toast
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -27,12 +28,13 @@ const (
 
 const (
 	maxToasts   = 4  // stack cap; oldest drop off
-	maxRows     = 3  // rows of text in a chip that isn't an error
 	wrapWidth   = 40 // text wrap width (content columns)
 	chromeWidth = 5  // bar, icon block and right padding around the text
 	infoDwell   = 3 * time.Second
 	errorDwell  = 12 * time.Second // errors linger longer so they can be read, then clear
 )
+
+var word = regexp.MustCompile(`\S+`)
 
 type expireMsg struct{ id int }
 
@@ -166,10 +168,15 @@ func chip(t entry, textW int) string {
 		bg = bg.Background(style.Blend(style.BgRaised, c, 0.14))
 	}
 	text := style.SanitizeTerminal(t.text)
-	if rows := strings.Split(ansi.Wrap(text, textW, ""), "\n"); t.level != Error && len(rows) > maxRows {
-		last := strings.TrimRight(rows[maxRows-1], " ")
-		rows[maxRows-1] = ansi.Truncate(last, textW-1, "") + "…"
-		text = strings.Join(rows[:maxRows], "\n")
+	if t.level != Error {
+		text = word.ReplaceAllStringFunc(text, func(w string) string {
+			n := lipgloss.Width(w)
+			if n <= textW {
+				return w
+			}
+			head := (textW - 1) / 2
+			return ansi.Truncate(w, head, "") + "…" + ansi.TruncateLeft(w, n-(textW-1-head), "")
+		})
 	}
 	body := bg.Foreground(style.Fg).Width(textW).Render(text)
 	h := lipgloss.Height(body)

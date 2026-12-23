@@ -186,21 +186,28 @@ func TestKeyedToastReplaces(t *testing.T) {
 	m.Drop("absent") // no-op
 }
 
-// A result toast names what was written, and an ID in it can be long; it must
-// not grow over the screen. An error stays whole: its end says what to fix.
-func TestALongResultIsCutAndAnErrorIsNot(t *testing.T) {
-	long := strings.Repeat("document:quarterly-planning ", 12) + "end"
-	for level, want := range map[Level]int{Success: 3, Info: 3} {
+// A result toast names what was written, and one long ID in it must not make the
+// chip grow over the screen. The sentence around it stays whole, and so does an
+// error: its end says what to fix.
+func TestALongIDInAResultIsCutInTheMiddle(t *testing.T) {
+	id := "document:" + strings.Repeat("quarterly-", 20) + "planning"
+	text := "wrote " + id + " and said what to do next"
+	for _, level := range []Level{Success, Info} {
 		m := New()
-		m.Push(level, long)
-		got := stripAnsi(m.View())
-		if h := lipgloss.Height(got); h != want || !strings.Contains(got, "…") {
-			t.Errorf("level %d: %d rows, want %d and an ellipsis:\n%s", level, h, want, got)
+		m.Push(level, text)
+		got := strings.Join(strings.Fields(stripAnsi(m.View())), " ")
+		if h := lipgloss.Height(m.View()); h > 3 {
+			t.Errorf("level %d: %d rows:\n%s", level, h, got)
+		}
+		for _, want := range []string{"document:quarterly", "…", "planning", "next"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("level %d lost %q:\n%s", level, want, got)
+			}
 		}
 	}
 	m := New()
-	m.Push(Error, long)
-	if got := stripAnsi(m.View()); !strings.Contains(got, "end") {
-		t.Errorf("the error lost its end:\n%s", got)
+	m.Push(Error, text)
+	if got := stripAnsi(m.View()); strings.Contains(got, "…") {
+		t.Errorf("the error was cut:\n%s", got)
 	}
 }
