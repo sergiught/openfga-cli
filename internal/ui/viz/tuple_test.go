@@ -93,36 +93,81 @@ func TestTupleStaysInsideItsWidth(t *testing.T) {
 	}
 }
 
-// Each part is named right above where it starts.
-func TestTupleNamesItsParts(t *testing.T) {
+// Each part's name stands over the middle of the part, and an id in the middle
+// of its card: as near as whole cells allow, which is half a cell off.
+func TestTupleNamesItsPartsCentred(t *testing.T) {
 	for _, ref := range []TupleRef{
 		anne,
+		{User: "user:beth", Relation: "writer", Object: "repo:openfga/openfga"},
 		{User: "u:a", Relation: "r", Object: "d:1"},
 		{User: "user:anne", Relation: "can_administer_billing", Object: "repo:openfga/openfga"},
+		{User: "u:a", Relation: "can_administer", Object: "d:1"},
 		{User: "team:eng#member", Relation: "viewer", Object: "document:roadmap"},
 	} {
-		for _, w := range []int{80, 24} {
+		for _, w := range []int{80, 79, 30, 29} {
 			lines := strings.Split(ansi.Strip(Tuple(ref, w)), "\n")
-			column := func(text string) (row, col int) {
+			// middle is twice the column of the middle of text, to stay whole.
+			middle := func(text string) (row, mid int) {
 				t.Helper()
 				for i, ln := range lines {
-					if at := strings.Index(ln+" ", text); at >= 0 {
-						return i, lipgloss.Width(ln[:at])
+					if at := strings.Index(" "+ln+" ", " "+text+" "); at >= 0 {
+						return i, 2*lipgloss.Width((" " + ln)[:at]) + lipgloss.Width(text)
 					}
 				}
 				t.Fatalf("no %q at %d columns:\n%s", text, w, strings.Join(lines, "\n"))
 				return 0, 0
 			}
-			for name, part := range map[string]string{"User": ref.User, "Relation": ref.Relation, "Object": ref.Object} {
-				if w == 24 && lipgloss.Width(part) > 20 {
-					continue // cut
+			near := func(what string, a, b int) {
+				t.Helper()
+				if a-b > 1 || b-a > 1 {
+					t.Errorf("%s: middles at %d and %d half cells:\n%s", what, a, b, strings.Join(lines, "\n"))
 				}
-				nameRow, nameCol := column(name)
-				if row, col := column(" " + part + " "); col+1 != nameCol || row <= nameRow || row > nameRow+2 {
-					t.Errorf("%s is at %d,%d and %q at %d,%d:\n%s", name, nameRow, nameCol, part, row, col+1, strings.Join(lines, "\n"))
+			}
+			for name, part := range map[string]string{"User": ref.User, "Relation": ref.Relation, "Object": ref.Object} {
+				nameRow, nameMid := middle(name)
+				row, mid := middle(part)
+				if row <= nameRow || row > nameRow+2 {
+					t.Errorf("%s is on row %d, %q on row %d", name, nameRow, part, row)
+				}
+				near(name+" and "+part, nameMid, mid)
+				if name == "Relation" {
+					continue
+				}
+				// The card is the one whose top edge spans the name's middle.
+				edge, found := []rune(lines[nameRow+1]), false
+				for l := 0; l < len(edge); l++ {
+					if edge[l] != '╭' {
+						continue
+					}
+					r := l
+					for edge[r] != '╮' {
+						r++
+					}
+					if 2*l <= nameMid && nameMid <= 2*(r+1) {
+						near(name+" and its card", nameMid, l+r+1)
+						found = true
+					}
+				}
+				if strings.Contains(strings.Join(lines, "\n"), "▼") {
+					arrow, mid := middle("▼")
+					near("arrow and "+name, mid, nameMid)
+					if name == "Object" && arrow != nameRow-1 {
+						t.Errorf("arrow on row %d, Object on row %d", arrow, nameRow)
+					}
+				}
+				if !found {
+					t.Errorf("no card under %s:\n%s", name, strings.Join(lines, "\n"))
 				}
 			}
 		}
+	}
+}
+
+// A relation too long for the pane is cut, and its name stays in sight.
+func TestTupleKeepsTheNameOfALongRelation(t *testing.T) {
+	out := ansi.Strip(Tuple(TupleRef{User: "u:a", Relation: strings.Repeat("r", 60), Object: "d:1"}, 24))
+	if !strings.Contains(out, "Relation") || !strings.Contains(out, "r…") {
+		t.Errorf("long relation:\n%s", out)
 	}
 }
 
@@ -177,7 +222,7 @@ func TestTupleStacksRatherThanCut(t *testing.T) {
 		}
 		switch n := len(strings.Split(out, "\n")); n {
 		case 4:
-		case 10:
+		case 11:
 			stacked++
 		default:
 			t.Fatalf("%d rows at %d columns:\n%s", n, w, out)
@@ -196,10 +241,14 @@ func TestTupleArrowHeadWithIconsOff(t *testing.T) {
 	prev := icons.Current()
 	t.Cleanup(func() { icons.Apply(prev) })
 	icons.Apply(icons.ModeOff)
-	for _, out := range []string{Tuple(anne, 80), Tuple(anne, 24), TupleLine(anne, 80)} {
+	for out, want := range map[string]string{
+		Tuple(anne, 80):     ">",
+		Tuple(anne, 24):     "\n         v          \n", // alone on its row, pointing down
+		TupleLine(anne, 80): ">",
+	} {
 		plain := ansi.Strip(out)
-		if !strings.Contains(plain, ">") || strings.ContainsAny(plain, "▶▼") {
-			t.Errorf("want a > head only:\n%s", plain)
+		if !strings.Contains(plain, want) || strings.ContainsAny(plain, "▶▼") {
+			t.Errorf("want the plain head %q:\n%s", want, plain)
 		}
 	}
 }

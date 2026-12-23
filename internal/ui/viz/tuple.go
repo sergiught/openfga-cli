@@ -31,7 +31,7 @@ func (t TupleRef) clean() TupleRef {
 	}
 }
 
-// Tuple draws user ─ relation ─▶ object under the names of the three: side by
+// Tuple draws user ─ relation ─▶ object, each centred under its name: side by
 // side when both ids fit in w whole, else stacked.
 func Tuple(t TupleRef, w int) string {
 	t = t.clean()
@@ -47,23 +47,23 @@ func Tuple(t TupleRef, w int) string {
 	relMin := max(relW, len(relationName))
 	arrowW := min(w-li-ri-8, relMin+17)
 	if arrowW < relMin+8 {
-		inner := max(min(max(li, ri), w-4), 1)
-		out := append([]string{"  " + name(userName)}, card(user, style.TupleUser, inner)...)
-		out = append(out,
-			ansi.Truncate("  "+line("│ ")+name(relationName), w, "…"),
-			ansi.Truncate("  "+line(head("▼")+" ")+rel, w, "…"),
-			"  "+name(objectName))
+		inner := max(min(max(li, ri, relW-4), w-4), 1) // both cards are as wide as the widest part
+		out := append([]string{centred(name(userName), inner+4)}, card(user, style.TupleUser, inner)...)
+		for _, row := range []string{name(relationName), ansi.Truncate(rel, inner+4, "…"), line(head("▼", "v")), name(objectName)} {
+			out = append(out, centred(row, inner+4))
+		}
 		return strings.Join(append(out, card(object, style.TupleObject, inner)...), "\n")
 	}
 
 	dashes := arrowW - relW - 4 // the arrow less a blank at its ends and around the relation
 	lead := dashes / 2
 	arrow := " " + line(strings.Repeat("─", lead)) + " " + rel + " " +
-		line(strings.Repeat("─", dashes-lead-1)+head("▶")) + " "
+		line(strings.Repeat("─", dashes-lead-1)+head("▶", ">")) + " "
 
 	left, right := card(user, style.TupleUser, li), card(object, style.TupleObject, ri)
-	rows := []string{"  " + name(userName) + strings.Repeat(" ", li+4+lead-len(userName)) + name(relationName) +
-		strings.Repeat(" ", arrowW-lead-len(relationName)) + name(objectName)}
+	before := lead + 2 + (relW-len(relationName))/2 // from the user's card to the relation's name
+	rows := []string{centred(name(userName), li+4) + strings.Repeat(" ", before) + name(relationName) +
+		strings.Repeat(" ", arrowW-before-len(relationName)) + centred(name(objectName), ri+4)}
 	for i := range max(len(left), len(right)) {
 		l, mid, r := strings.Repeat(" ", li+4), strings.Repeat(" ", arrowW), ""
 		if i < len(left) {
@@ -84,14 +84,14 @@ func Tuple(t TupleRef, w int) string {
 func TupleLine(t TupleRef, w int) string {
 	t = t.clean()
 	line := Fg(style.TupleUser, t.User) + " " + Fg(style.Faintc, "─") + " " + Fg(style.TupleRelation, t.Relation) + " " +
-		Fg(style.Faintc, "─"+head("▶")) + " " + Fg(style.TupleObject, t.Object)
+		Fg(style.Faintc, "─"+head("▶", ">")) + " " + Fg(style.TupleObject, t.Object)
 	return ansi.Truncate(line, max(w, 0), "…")
 }
 
-// head is the arrow head, plain when glyphs are off.
-func head(glyph string) string {
+// head is the arrow head, or plain when glyphs are off.
+func head(glyph, plain string) string {
 	if icons.Current() == icons.ModeOff {
-		return ">"
+		return plain
 	}
 	return glyph
 }
@@ -114,19 +114,21 @@ func textWidth(rows []string, name string) int {
 	return n
 }
 
-// card boxes an id and what follows it in inner cells a row, cutting what is
-// longer.
+// centred pads s on both sides to w cells.
+func centred(s string, w int) string { return lipgloss.PlaceHorizontal(w, lipgloss.Center, s) }
+
+// card boxes an id and what follows it, centred in inner cells a row, cutting
+// what is longer.
 func card(text []string, c color.Color, inner int) []string {
 	out := []string{Fg(c, "╭"+strings.Repeat("─", inner+2)+"╮")}
 	for i, s := range text {
 		s = ansi.Truncate(s, inner, "…")
-		pad := strings.Repeat(" ", max(inner-lipgloss.Width(s), 0))
 		if i == 0 {
 			s = Bold(c, s)
 		} else {
 			s = Fg(style.Muted, s)
 		}
-		out = append(out, Fg(c, "│")+" "+s+pad+" "+Fg(c, "│"))
+		out = append(out, Fg(c, "│")+" "+centred(s, inner)+" "+Fg(c, "│"))
 	}
 	return append(out, Fg(c, "╰"+strings.Repeat("─", inner+2)+"╯"))
 }
