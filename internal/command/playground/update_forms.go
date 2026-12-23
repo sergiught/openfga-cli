@@ -509,6 +509,7 @@ func (m *Model) sendQuery(mode string, vals [3]string, relations []string, qctx 
 	m.qform.Blur()
 	m.beginLoad()
 	m.queryGen++
+	m.resFromAssert = false
 	if mode == "check" {
 		m.cancelPath()
 		m.cancelWhy()

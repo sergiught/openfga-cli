@@ -261,6 +261,7 @@ func TestPathIgnoresTheSubtractedBranch(t *testing.T) {
 
 func TestPathForAUsersetOrWildcardUser(t *testing.T) {
 	g := &fakeGraph{
+		tuples:  map[string]bool{"team:eng#member viewer document:1": false},
 		trees:   map[string]*fga.ResNode{"document:1#viewer": users("team:eng#member")},
 		allowed: map[string]bool{"team:eng#member member team:eng": true},
 	}

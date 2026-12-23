@@ -169,6 +169,7 @@ type assertResult struct {
 	got      bool
 	pass     bool
 	label    string
+	ms       int64
 }
 
 type storeCreatedMsg struct {
@@ -495,7 +496,9 @@ func runAssertionsCmd(ctx context.Context, cl *openfga.Client, storeID, modelID 
 // runOneAssertionCmd runs a single assertion by index and reports its result.
 func runOneAssertionCmd(ctx context.Context, cl *openfga.Client, storeID, modelID string, idx int, a openfga.Assertion, gen int) tea.Cmd {
 	return func() tea.Msg {
+		start := time.Now()
 		r, err := checkAssertion(ctx, cl, storeID, modelID, a)
+		r.ms = time.Since(start).Milliseconds()
 		if err != nil {
 			return assertOneMsg{storeID: storeID, modelID: modelID, gen: gen, idx: idx, err: err}
 		}

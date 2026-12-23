@@ -429,7 +429,8 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			// Show why: the Check resolution tree for the last check.
 			if m.queryWhyReady() {
 				m.beginLoad()
-				m.resFromAssert = false
+				// Asking again about an assertion keeps it on screen.
+				m.resFromAssert = m.explaining()
 				why := m.startWhy(m.modelID, m.result.vals[0], m.result.vals[1], m.result.vals[2], m.result.qctx)
 				return m, why
 			}

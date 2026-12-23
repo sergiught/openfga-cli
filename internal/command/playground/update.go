@@ -676,9 +676,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// The user left check mode before the verdict landed: it
 				// belongs to check mode's slot, not the mode on screen.
 				k := &m.modeKept[0]
-				k.res.ok, k.res.badge, k.has = msg.result.got, true, true
+				k.res.ok, k.res.ms, k.res.badge, k.has = msg.result.got, msg.result.ms, true, true
 			} else {
-				m.result.ok = msg.result.got
+				m.result.ok, m.result.ms = msg.result.got, msg.result.ms
 				m.result.badge = true
 				m.hasResult = true
 			}

@@ -109,11 +109,23 @@ func askedType(s string) (string, bool) {
 	return typ + ":?", true
 }
 
-// askedParts is what the fields hold, as the user, relation and object of a
-// question.
+// explaining reports whether the right column is about the assertion `w` came
+// from and not about the fields, which hold what the user typed: in two columns,
+// from `w` until its tree opens.
+func (m Model) explaining() bool {
+	return m.resFromAssert && !m.showRes && m.wideQuery() && m.qmode == 0
+}
+
+// askedParts is the user, relation and object of the question on screen: what
+// the fields hold, or the assertion's own while it is explained.
 func (m Model) askedParts() (user, relation, object string) {
-	vals := m.qform.Values()
-	user, relation, object = queryParts(queryModes[m.qmode], [3]string(vals[:3]))
+	var vals [3]string
+	if m.explaining() {
+		vals = m.result.vals
+	} else {
+		copy(vals[:], m.qform.Values())
+	}
+	user, relation, object = queryParts(queryModes[m.qmode], vals)
 	return strings.TrimSpace(user), strings.TrimSpace(relation), strings.TrimSpace(object)
 }
 
@@ -153,7 +165,7 @@ func (m Model) drawnParts() (user, relation, object viz.Part) {
 	return user, relation, object
 }
 
-// questionView draws the question the fields ask, w cells wide, with its
+// questionView draws the question on screen, w cells wide, with its
 // answer on the arrow.
 func (m Model) questionView(w int) string {
 	user, relation, object := m.drawnParts()
@@ -173,7 +185,7 @@ func (m Model) answerShown() bool { return m.resultShown() && m.result.err == ni
 
 // resultShown reports whether the screen shows the stored answer or error. In
 // two columns the fields stand beside it, so they must still hold the question
-// it answers.
+// it answers, unless that is an assertion being explained.
 func (m Model) resultShown() bool {
 	switch r := m.result; {
 	case !m.hasResult || m.queryPendingGen != 0:
@@ -181,7 +193,7 @@ func (m Model) resultShown() bool {
 	case r.mode == "": // why nothing was sent: there is no question to compare
 		return true
 	default:
-		return r.mode == queryModes[m.qmode] && (!m.wideQuery() || m.fieldsAsk(r))
+		return r.mode == queryModes[m.qmode] && (!m.wideQuery() || m.explaining() || m.fieldsAsk(r))
 	}
 }
 

@@ -1769,6 +1769,9 @@ func (m *Model) enterQueryEdit() tea.Cmd {
 		return nil
 	}
 	m.editing = true
+	if m.wideQuery() {
+		m.resFromAssert = false // beside the drawing, the fields now decide it
+	}
 	cmd := m.qform.FocusIndex(m.qform.FocusedIndex()) // the field last used
 	m.refreshQuerySuggestions()
 	return cmd

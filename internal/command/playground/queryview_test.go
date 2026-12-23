@@ -820,3 +820,131 @@ func TestLongListSaysHowManyItLeftOut(t *testing.T) {
 		t.Errorf("with glyphs off:\n%s", got)
 	}
 }
+
+func TestWideUsersetIsNotTheTupleItself(t *testing.T) {
+	for _, c := range []struct {
+		name, user, model string
+		tree              *fga.ResNode
+	}{
+		{"computed", "document:1#editor", "type document\n  relations\n    define editor: [user]\n    define viewer: editor\n", computed("editor")},
+		{"tupleset", "folder:a#viewer", groupModel, fromParent("viewer", "folder:a")},
+	} {
+		g := &fakeGraph{model: dslGraph(t, c.model), trees: map[string]*fga.ResNode{"document:1#viewer": c.tree}}
+		p := findPath(g.client(), c.user, "viewer", "document:1", pathRequestCap)
+		if !p.borrowed {
+			t.Errorf("%s: path = %+v, want borrowed", c.name, p)
+		}
+		vals := [3]string{c.user, "viewer", "document:1"}
+		m := withAnswer(inMode(t, 140, 34, "check", vals[:]...), queryResultMsg{vals: vals, ok: true, path: &p})
+		right := rightColumn(m)
+		// The path's rows name the user a second time under the drawing.
+		if strings.Contains(right, "exact tuple") || strings.Count(right, c.user) < 2 {
+			t.Errorf("%s: want the path drawn and no exact tuple:\n%s", c.name, right)
+		}
+	}
+}
+
+// explaining is a two-column model just after Assertions `w` on a, with other
+// text in the query fields.
+func explaining(t *testing.T, s *whyStub, a openfga.Assertion) (Model, tea.Cmd) {
+	t.Helper()
+	m := inMode(t, 140, 34, "check", "user:typed", "editor", "document:other")
+	m.client = s.client(t)
+	m, _ = send(t, m, assertionsLoadedMsg{modelID: "model-1", gen: m.assertGen, assertions: []openfga.Assertion{a}})
+	m.section, m.focus = secAssertions, shell.FocusPanel
+	return send(t, m, key("w"))
+}
+
+func explained() (*whyStub, openfga.Assertion) {
+	s := &whyStub{trees: map[string]map[string]any{whyRoot: usersNode(whyRoot, whyUser)}, allow: []string{whyQuestion}}
+	return s, openfga.Assertion{
+		TupleKey:    openfga.CheckRequestTupleKey{User: whyUser, Relation: "viewer", Object: "document:roadmap"},
+		Expectation: true,
+	}
+}
+
+func verdictOf(m Model) assertOneMsg {
+	return assertOneMsg{storeID: m.storeID, modelID: m.assertModelID, gen: m.assertGen, result: assertResult{ran: true, got: true, ms: 7}}
+}
+
+// draws checks that the right column is about want and not other.
+func draws(t *testing.T, step string, m Model, want, other string) {
+	t.Helper()
+	if right := rightColumn(m); !strings.Contains(right, want) || strings.Contains(right, other) {
+		t.Errorf("%s: want %q and not %q:\n%s", step, want, other, right)
+	}
+}
+
+func TestWideAssertionShowsItsOwnQuestion(t *testing.T) {
+	s, a := explained()
+	m, _ := explaining(t, s, a)
+
+	draws(t, "asked", m, whyUser, "user:typed")
+	if words := strings.Join(strings.Fields(rightColumn(m)), " "); !strings.Contains(words, "Does "+whyUser) {
+		t.Errorf("no sentence of the assertion:\n%s", words)
+	}
+	if strings.Contains(rightColumn(m), "ALLOWED") || strings.Contains(arrowRow(m), "━") {
+		t.Errorf("answered before the check landed:\n%s", rightColumn(m))
+	}
+
+	m, _ = send(t, m, verdictOf(m))
+	onScreen(t, "verdict", m, true)
+	draws(t, "verdict", m, "7ms", "user:typed")
+	if got := m.qform.Values()[:3]; !slices.Equal(got, []string{"user:typed", "editor", "document:other"}) {
+		t.Errorf("fields = %q", got)
+	}
+}
+
+func TestWideAssertionAsksWhyAgainAfterAFailure(t *testing.T) {
+	s, a := explained()
+	s.lost = whyRoot
+	m, cmd := explaining(t, s, a)
+	m, _ = send(t, m, verdictOf(m))
+	reply, ok := resolutionOf(cmd)
+	if !ok || reply.err == nil {
+		t.Fatalf("want a failed resolution, got %+v", reply)
+	}
+	m, _ = send(t, m, reply)
+	onScreen(t, "failed", m, true)
+
+	s.lost = ""
+	m, cmd = send(t, m, key("w"))
+	reply, ok = resolutionOf(cmd)
+	if !ok {
+		t.Fatalf("w sent no resolution request: %q", m.status)
+	}
+	onScreen(t, "asking again", m, true)
+	draws(t, "asking again", m, whyUser, "user:typed")
+	m, _ = send(t, m, reply)
+	if !m.showRes {
+		t.Fatal("tree not open")
+	}
+	if m, _ = send(t, m, key("w")); m.section != secAssertions {
+		t.Errorf("closing the tree went to section %v", m.section)
+	}
+}
+
+func TestWideAssertionWithAConditionalTupleShowsItsVerdict(t *testing.T) {
+	s, a := explained()
+	a.ContextualTuples = []openfga.TupleKey{{
+		User: whyUser, Relation: "viewer", Object: "document:roadmap",
+		Condition: &openfga.RelationshipCondition{Name: "in_office"},
+	}}
+	m, _ := explaining(t, s, a)
+	m, _ = send(t, m, verdictOf(m))
+	onScreen(t, "verdict", m, true)
+}
+
+func TestWideFieldsDecideOnceTheAssertionIsLeft(t *testing.T) {
+	s, a := explained()
+	m, _ := explaining(t, s, a)
+	m, _ = send(t, m, verdictOf(m))
+
+	edit := m
+	edit.enterQueryEdit()
+	onScreen(t, "typing", edit, false)
+	draws(t, "typing", edit, "user:typed", whyUser)
+
+	nm, _ := m.rerunHistory(histEntry{mode: "check", vals: annes})
+	draws(t, "another run", nm.(Model), "repo:x", "document:roadmap")
+}

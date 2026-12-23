@@ -125,7 +125,7 @@ func findPath(c pathClient, user, relation, object string, budget int) accessPat
 	}
 	if len(p.nodes) == 2 && len(p.nodes[1].rels) == 1 {
 		own := s.tuples[[3]string{user, relation, object}]
-		p.borrowed = s.wildcarded[object+"#"+relation] && (!own.found || own.conditioned)
+		p.borrowed = !own.found || (own.conditioned && s.wildcarded[object+"#"+relation])
 	}
 	return p
 }
