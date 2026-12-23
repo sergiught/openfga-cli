@@ -662,13 +662,12 @@ func TestTopBarShowsTheFileAndModelPillsAtMinimumSize(t *testing.T) {
 		if !strings.Contains(bar, "…") && size[0] == 60 {
 			t.Errorf("%dx%d: the long model label must be cut with an ellipsis: %q", size[0], size[1], bar)
 		}
-		// No second hint row: the actions live in the footer, and row 2 is
-		// the blank breathing row on a tall frame (the heading on a short one).
+		// No second hint row and no blank one: the actions live in the footer.
 		if strings.Contains(rows[2], "panes") {
 			t.Errorf("%dx%d: a hint row under the rule: %q", size[0], size[1], rows[2])
 		}
-		if blank := strings.TrimSpace(rows[2]) == ""; blank != (size[1] >= 24) {
-			t.Errorf("%dx%d: row 2 blank = %v, want %v: %q", size[0], size[1], blank, size[1] >= 24, rows[2])
+		if strings.TrimSpace(rows[2]) == "" {
+			t.Errorf("%dx%d: a blank row under the rule", size[0], size[1])
 		}
 	}
 }
@@ -689,8 +688,8 @@ func TestWorkspaceFooterCarriesItsActions(t *testing.T) {
 	if !strings.Contains(foot, "? help") && !strings.Contains(foot, "? more") {
 		t.Errorf("footer %q lacks the help key", foot)
 	}
-	if strings.TrimSpace(rows[2]) != "" {
-		t.Errorf("row 2 should be blank, got %q", rows[2])
+	if !strings.Contains(rows[2], "Rules") {
+		t.Errorf("the heading should follow the rule, got %q", rows[2])
 	}
 }
 

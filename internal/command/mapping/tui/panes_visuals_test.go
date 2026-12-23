@@ -191,8 +191,9 @@ func TestApplyStepsMarkTheNextOne(t *testing.T) {
 			if len(at) != 4 {
 				t.Fatalf("steps:\n%s", plain(strings.Join(raw, "\n")))
 			}
-			if at[0] == 0 || strings.TrimSpace(plain(raw[at[0]-1])) != "" {
-				t.Errorf("no blank line between the title and the steps:\n%s", plain(strings.Join(raw, "\n")))
+			// Right under the title's rule, or a blank line below the store's.
+			if above := plain(strings.Join(raw[:at[0]], "\n")); at[0] != 0 && (at[0] != 2 || !strings.HasPrefix(above, "store ") || strings.TrimSpace(plain(raw[1])) != "") {
+				t.Errorf("above the steps: %q", above)
 			}
 			for i, row := range at {
 				mark := "○"

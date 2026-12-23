@@ -71,28 +71,6 @@ func TestHistoryUsesTheResultTupleNotation(t *testing.T) {
 	}
 }
 
-// Every filterable list names its filter the same way.
-func TestFilterHintReadsTheSameInEveryList(t *testing.T) {
-	m := newTestModel().(Model)
-	for name, l := range map[string]string{
-		"profiles":   stripANSIView(m.profilesList.View()),
-		"stores":     stripANSIView(m.storesList.View()),
-		"changes":    stripANSIView(m.changesList.View()),
-		"assertions": stripANSIView(m.assertionsList.View()),
-		"tuples":     stripANSIView(m.tuplesList.View()),
-	} {
-		if !strings.Contains(l, "/ filter") {
-			t.Errorf("%s list lacks the \"/ filter\" hint:\n%s", name, l)
-		}
-		if strings.Contains(l, "press / to filter") {
-			t.Errorf("%s list still uses the old wording:\n%s", name, l)
-		}
-	}
-	if !strings.Contains(stripANSIView(m.tuplesList.View()), "f server filter") {
-		t.Error("tuples should also name the server filter")
-	}
-}
-
 func testsPanel(t *testing.T) Model {
 	t.Helper()
 	m := newTestModel().(Model)

@@ -25,7 +25,7 @@ func TestAPILogTabAtMapsClickToTab(t *testing.T) {
 	bx, by := m.sh.MainBodyOrigin()
 	w, _ := m.contentSize()
 	rx := bx + apiLogListWidth(w) + detailGutter + apiLogCardPad
-	y := by + 4 // base-URL header + title + rule + status line precede the strip
+	y := by + 1 // the status line precedes the strip
 
 	if i, ok := m.apiLogTabAt(rx, y); !ok || i != 0 {
 		t.Fatalf("click on first tab = (%d,%v), want (0,true)", i, ok)
@@ -62,11 +62,11 @@ func TestAPILogTabAtMapsClickOnAWrappedRow(t *testing.T) {
 	// The first label of the second row.
 	second := rows[1][0]
 	rx := bx + lw + detailGutter + apiLogCardPad
-	if i, ok := m.apiLogTabAt(rx, by+5); !ok || i != second {
+	if i, ok := m.apiLogTabAt(rx, by+2); !ok || i != second {
 		t.Fatalf("click on the wrapped row = (%d,%v), want (%d,true)", i, ok, second)
 	}
 	// A row past the end of the strip still misses.
-	if _, ok := m.apiLogTabAt(rx, by+4+len(rows)); ok {
+	if _, ok := m.apiLogTabAt(rx, by+1+len(rows)); ok {
 		t.Error("a click below the last strip row must not hit a tab")
 	}
 }
@@ -486,7 +486,7 @@ func TestAPILogKeysNilRecorderNoPanic(t *testing.T) {
 	}
 }
 
-// The detail card is unboxed (title, rule, content) exactly as tall as the pane, and a list row
+// The detail is unboxed and exactly as tall as the pane, and a list row
 // never wraps its status code onto a second line, at any width.
 func TestAPILogsBodyFitsThePaneAtEveryWidth(t *testing.T) {
 	for _, width := range []int{84, 93, 120} {
@@ -498,18 +498,13 @@ func TestAPILogsBodyFitsThePaneAtEveryWidth(t *testing.T) {
 		if len(lines) != h {
 			t.Errorf("width %d: body is %d rows, pane is %d", width, len(lines), h)
 		}
-		var rule bool
 		for _, l := range lines {
 			if lipgloss.Width(l) > w {
 				t.Errorf("width %d: row is %d wide, pane is %d: %q", width, lipgloss.Width(l), w, l)
 			}
-			rule = rule || strings.Contains(l, "────")
 			if strings.ContainsAny(l, "╭╮╰╯") {
 				t.Errorf("width %d: the detail card must not be boxed: %q", width, l)
 			}
-		}
-		if !rule {
-			t.Errorf("width %d: the detail card has no rule under its title:\n%s", width, strings.Join(lines, "\n"))
 		}
 		for _, l := range lines {
 			if strings.Contains(l, "POST") && !strings.Contains(l, "200") && !strings.Contains(l, "status") { // the list header shares a row with the card title

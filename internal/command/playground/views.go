@@ -55,10 +55,20 @@ func (m Model) viewString() string {
 	m.sh.SetSidebar(m.sidebarNav())
 	m.sh.SetBrand(m.version)
 	title := m.mainTitle()
+	m.sh.SetMainDetail("", 0) // split names the detail while it draws the body
 	m.sh.SetMain(icons.ASCII(title), m.sectionBody())
 	m.sh.SetMainSubtitle("")
-	if title == sectionNames[m.section] { // not under a "▸ Edit DSL"-style suffix
+	if title == sectionNames[m.section] && !m.detailShown() { // not under a "▸ Edit DSL"-style suffix
 		m.sh.SetMainSubtitle(sectionSubtitles[m.section])
+	}
+	m.sh.SetMainMetaOptional(m.plainCount())
+	m.sh.SetMainFilter(nil)
+	m.sh.SetMainHints()
+	if lst, _ := m.sectionList(); lst != nil && !m.detailShown() {
+		m.sh.SetMainFilter(lst.FilterView)
+		if len(lst.Model.Items()) > 0 {
+			m.sh.SetMainHints("/", "f")
+		}
 	}
 	// Always advertise the help overlay so every binding is discoverable.
 	acts, tail := m.footerActions()
@@ -156,6 +166,8 @@ func (m Model) feedListMotion() {
 func (m Model) mainTitle() string {
 	base := sectionNames[m.section]
 	switch {
+	case m.detailShown():
+		return base // the heading names the detail after it
 	case m.section == secModel && m.editorOpen:
 		return base + " ▸ Edit DSL"
 	case m.section == secModel && m.opt.view != optNone:
@@ -178,7 +190,11 @@ func (m Model) mainTitle() string {
 		// "/" can only search what was loaded, so at the cap it cannot reach the
 		// rows the user is missing — point at the filter that reads a different
 		// slice of the store rather than a bigger one.
-		return base + " ▸ first " + itoa(tuplesDisplayCap) + " — press f to narrow"
+		label := base + " ▸ first " + itoa(tuplesDisplayCap)
+		if m.tuplesList.SettingFilter() || m.tuplesList.FilterApplied() {
+			return label // the filter shares the row
+		}
+		return label + " — press f to narrow"
 	}
 	return base
 }
@@ -388,14 +404,6 @@ func (m Model) listWidth(w int) int {
 	return listPaneWidth(w)
 }
 
-// masterDetail joins a list (40%) and a flat preview pane (60%) into a
-// single row. The preview's title sits under a style.SubLabel
-// instead of a bordered card; the whole split is borderless and
-// background-free, matching the main pane's flat treatment.
-func masterDetail(list, title, card string, w, h int) string {
-	return masterDetailW(list, title, card, listPaneWidth(w), w, h, false)
-}
-
 // narrowPaneBelow is the main-pane width (a 110-column window) under which a
 // list's detail pane no longer sits beside it: split rows would be cut or
 // wrapped mid-identifier, so the list keeps the whole width and the detail
@@ -441,47 +449,35 @@ func (m Model) narrowList() bool { return m.splitNarrow() && m.hasDetail() && !m
 func (m Model) detailShown() bool { return m.splitNarrow() && m.hasDetail() && m.detailFull }
 
 // split lays a list and its detail out for the pane: side by side normally; in
-// a narrow pane the list alone, or the detail alone once tab opened it.
+// a narrow pane the list alone, or the detail alone once tab opened it. The
+// detail's title goes in the heading, beside the section's.
 func (m Model) split(list, title, card string, w, h int) string {
+	return m.splitAt(list, title, card, m.listWidth(w), w, h)
+}
+
+// splitAt is split with an explicit list-pane width lw, for a section that
+// gives its list another share.
+func (m Model) splitAt(list, title, card string, lw, w, h int) string {
 	if !narrowPane(w) {
-		return masterDetailW(list, title, card, m.listWidth(w), w, h, m.focus == shell.FocusPanel)
+		m.sh.SetMainDetail(title, lw)
+		return masterDetail(list, card, lw, w, h)
 	}
 	if !m.detailFull {
 		return list
 	}
-	right := card
-	if title != "" {
-		right = detailCard(title, card, w, m.focus == shell.FocusPanel)
-	}
-	return lipgloss.NewStyle().Width(w).Height(h).Render(right)
+	m.sh.SetMainDetail(title, 0)
+	return lipgloss.NewStyle().Width(w).Height(h).Render(style.WrapID(card, w))
 }
 
 // detailGutter is the blank columns between a master list and its detail pane.
-const detailGutter = 2
+const detailGutter = shell.DetailGutter
 
-// detailCard renders a titled detail card, its title and rule in the accent
-// only while focus is in the right pane.
-func detailCard(title, body string, w int, focused bool) string {
-	if focused {
-		return style.CardFocused(title, body, w)
-	}
-	return style.Card(title, body, w)
-}
-
-// masterDetailW is masterDetail with an explicit list-pane width lw, letting a
-// section widen the list beyond the default split (the API Logs tab uses it to
-// give long URLs more room). focused is whether the right pane has focus.
-func masterDetailW(list, title, card string, lw, w, h int, focused bool) string {
+// masterDetail joins a list lw columns wide and the flat detail beside it into
+// one block. The detail wraps rather than cuts: a long id or URL stays readable.
+func masterDetail(list, card string, lw, w, h int) string {
 	cw := w - lw - detailGutter
-	if cw < 10 {
-		return list // too narrow: list only
-	}
 	left := lipgloss.NewStyle().Width(lw).Height(h).Render(list)
-	right := card
-	if title != "" {
-		right = detailCard(title, card, cw, focused)
-	}
-	right = lipgloss.NewStyle().Width(cw).Height(h).Render(right)
+	right := lipgloss.NewStyle().Width(cw).Height(h).Render(style.WrapID(card, cw))
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, strings.Repeat(" ", detailGutter), right)
 }
 
@@ -877,19 +873,20 @@ func (m Model) assertionsBody() string {
 			"An assertion is a check with an expected answer.\n[a] add an assertion")
 	}
 	w, h := m.contentSize()
-	// Key hints live in the status bar like every other panel; here we show only
-	// the pass/fail tally above the list/detail split, and only once a run has
+	at, ab := m.assertionPreview()
+	list, tw := m.assertionsList.View(), w
+	if !m.compact && !narrowPane(w) {
+		tw = m.listWidth(w)
+	}
+	// The pass/fail tally sits on top of the list, and only once a run has
 	// produced one (the list is sized one line shorter to make room — see resize).
-	var tally string
 	if m.assertHasResults() {
-		tally = m.assertTally(w) + "\n"
-		h--
+		list = m.assertTally(tw) + "\n" + list
 	}
 	if m.compact {
-		return tally + m.assertionsList.View()
+		return list
 	}
-	at, ab := m.assertionPreview()
-	return tally + m.split(m.assertionsList.View(), at, ab, w, h)
+	return m.split(list, at, ab, w, h)
 }
 
 // assertTally is the Tests pass meter over the assertions that ran, followed by

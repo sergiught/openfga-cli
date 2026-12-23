@@ -530,8 +530,8 @@ func TestTupleAndChangeViewsFitTheWindow(t *testing.T) {
 				}
 				_, h := v.contentSize()
 				lines := strings.Split(body, "\n")
-				if len(lines) > h-2 {
-					t.Errorf("%v %v %s: %d lines in %d", mode, size, screen, len(lines), h-2)
+				if len(lines) > h {
+					t.Errorf("%v %v %s: %d lines in %d", mode, size, screen, len(lines), h)
 				}
 				for _, l := range lines {
 					if got := lipgloss.Width(l); got > v.kvWidth() {

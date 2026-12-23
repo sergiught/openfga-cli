@@ -225,8 +225,8 @@ func TestAssertionPreviewShowsContextualTuplesAndContext(t *testing.T) {
 	m.assertionsList.SelectIndex(0)
 
 	title, card := m.assertionPreview()
-	if title != "Assertion" {
-		t.Fatalf("want title Assertion, got %q", title)
+	if title != "Selected assertion" {
+		t.Fatalf("want title Selected assertion, got %q", title)
 	}
 	for _, want := range []string{
 		"user:anne viewer document:roadmap", // main tuple, user relation object
@@ -439,8 +439,8 @@ func TestFooterCarriesTheSectionActionsAndNoToolbarRow(t *testing.T) {
 			t.Errorf("row %d still carries a hint row: %q", y, frame[y])
 		}
 	}
-	if strings.TrimSpace(frame[2]) != "" {
-		t.Errorf("row 2 must be the blank breathing row: %q", frame[2])
+	if !strings.Contains(frame[2], "Tuples") {
+		t.Errorf("the heading must follow the rule: %q", frame[2])
 	}
 }
 

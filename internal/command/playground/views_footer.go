@@ -342,6 +342,23 @@ func (m Model) sectionStatus() string {
 	return ""
 }
 
+// plainCount reports whether sectionStatus only repeats the count the sidebar
+// and the footer already show.
+func (m Model) plainCount() bool {
+	if m.mutationStatus != "" {
+		return false
+	}
+	switch m.section {
+	case secStores, secAssertions, secAPILogs:
+		return true
+	case secTuples:
+		return m.tuplesCapped || !m.tupleFilters.applied.Active() // at the cap the title says so
+	case secChanges:
+		return m.changesKind == feedExact
+	}
+	return false
+}
+
 // footerActions is the footer's action list and its right-hand tail (the exit
 // hint and "? help"). A mode that has taken the keyboard lists its own keys, the
 // status keys; otherwise the actions are the current section's main ones.

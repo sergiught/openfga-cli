@@ -547,36 +547,6 @@ const wrapBreaks = "/#@:,"
 // its separators (/ # @ : ,) and never cutting it mid-word unless it must.
 func WrapID(s string, width int) string { return ansi.Wrap(s, width, wrapBreaks) }
 
-// Card renders a titled detail card exactly width cells wide: a bold title
-// line, a thin Subtle rule under it, then the body. There is no box. Long body
-// lines wrap to the card width. Narrower than 6 cells it falls back to the
-// plain title and body.
-func Card(title, body string, width int) string {
-	return card(title, body, width, nil, Subtle)
-}
-
-// CardFocused is Card with the title and rule in the Primary accent, marking
-// the detail pane as the focused region.
-func CardFocused(title, body string, width int) string {
-	return card(title, body, width, Primary, Primary)
-}
-
-// card is the shared body of Card and CardFocused; a nil titleColor keeps the
-// terminal's own foreground.
-func card(title, body string, width int, titleColor, ruleColor color.Color) string {
-	if width < 6 {
-		return lipgloss.NewStyle().Bold(true).Underline(true).Render(title) + "\n" + body
-	}
-	hs := lipgloss.NewStyle().Bold(true)
-	if titleColor != nil {
-		hs = hs.Foreground(titleColor)
-	}
-	head := hs.Render(ansi.Truncate(SanitizeTerminal(title), width, "…"))
-	rule := lipgloss.NewStyle().Foreground(ruleColor).Render(strings.Repeat("─", width))
-	// Wrap, never cut: a long ID or URL in a detail card must stay readable.
-	return head + "\n" + rule + "\n" + ansi.Wrap(body, width, wrapBreaks)
-}
-
 // BreatheMix is how far a breathing dot has faded at phase 0..1: 0 at phase 0,
 // peaking at 0.55 halfway round.
 func BreatheMix(phase float64) float64 { return 0.55 * (0.5 - 0.5*math.Cos(2*math.Pi*phase)) }

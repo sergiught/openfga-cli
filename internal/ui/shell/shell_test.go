@@ -347,7 +347,7 @@ func TestNavStripKeyFallback(t *testing.T) {
 	s.SetMain("Stores", "body")
 	out := ansi.Strip(s.View())
 
-	if !strings.Contains(out, "▎▣ ") || strings.Contains(strings.Split(out, "\n")[s.topRows()], "▣ Stores") {
+	if !strings.Contains(out, "▎▣ ") || strings.Contains(strings.Split(out, "\n")[topRows], "▣ Stores") {
 		t.Fatalf("collapsed strip should mark the active icon with a bar and leave the name to the heading row:\n%s", out)
 	}
 	if strings.Contains(out, "[2]") {
@@ -614,7 +614,7 @@ func TestDialogRiseNeverAboveTop(t *testing.T) {
 	if titleRow(v, "RiseTitle") < 0 {
 		t.Error("dialog title clipped off the top")
 	}
-	if row := ansi.Strip(strings.Split(v, "\n")[s.topRows()]); !strings.Contains(row, "╭") {
+	if row := ansi.Strip(strings.Split(v, "\n")[topRows]); !strings.Contains(row, "╭") {
 		t.Errorf("dialog top border not on the first body row: %q", row)
 	}
 }
@@ -739,7 +739,7 @@ func lastLine(s string) string {
 // bodyRows are the frame rows between the chrome above and the status line.
 func bodyRows(s *Shell) []string {
 	lines := strings.Split(s.View(), "\n")
-	return lines[s.topRows() : s.topRows()+s.bodyHeight()]
+	return lines[topRows : topRows+s.bodyHeight()]
 }
 
 func TestDividerIsOneDimLineOnEveryBodyRow(t *testing.T) {
@@ -789,7 +789,7 @@ func TestDividerGapIsOneColumnEitherSide(t *testing.T) {
 	if got := []rune(stripAnsi(rows[2]))[col-2]; got != '2' { // the active "12" badge
 		t.Errorf("the count must end exactly one blank before the divider, got %q at col %d", got, col-2)
 	}
-	if got := []rune(stripAnsi(rows[1]))[col+2]; got != 'b' { // "body" starts one blank after
+	if got := []rune(stripAnsi(rows[s.headRows()]))[col+2]; got != 'b' { // "body" starts one blank after
 		t.Errorf("main content must start one blank after the divider, got %q", got)
 	}
 }
@@ -861,7 +861,8 @@ func TestNavRowSpansSidebarAndHoldsBadge(t *testing.T) {
 	}
 }
 
-// The top rule is constant: one dim line across the whole frame, and the first
+// The top rule is constant: one dim line across the whole frame, joined by the
+// sidebar's (TestTheSidebarLineMeetsTheTopRule), and the first
 // nav item sits straight under the top rows rather than under a sidebar rule.
 func TestTopRuleIsConstantAndFullWidth(t *testing.T) {
 	s := newSidebarShell(110)
@@ -872,7 +873,7 @@ func TestTopRuleIsConstantAndFullWidth(t *testing.T) {
 	if a != b {
 		t.Error("the rule under the top bar must not depend on focus")
 	}
-	if rule := ansi.Strip(a); rule != strings.Repeat("─", 110) {
+	if rule := ansi.Strip(a); strings.Trim(rule, "─") != "┬" || lipgloss.Width(rule) != 110 {
 		t.Errorf("row 1 should be the full-width rule, got %q", rule)
 	}
 	if strings.TrimSpace(ansi.Strip(s.renderSidebar(s.bodyHeight()))) == "" {
@@ -1064,8 +1065,8 @@ func TestStatusHintsExitSurvivesNarrowWidthAndHitTestMatches(t *testing.T) {
 	}
 }
 
-// The top bar, its rule and a blank row sit above the sidebar, so
-// the first nav item is on screen row 3 and a click one row higher misses.
+// The top bar and its rule sit above the sidebar, so the first nav item is on
+// screen row 2 and a click one row higher misses.
 // The sidebar is unboxed: clicks map to the item under them from column 1 to
 // the spacer before the divider, and the margin column selects nothing.
 func TestNavHitSpansTheUnboxedSidebar(t *testing.T) {
@@ -1082,13 +1083,13 @@ func TestNavHitSpansTheUnboxedSidebar(t *testing.T) {
 			t.Errorf("NavHit(%d, navTop) = %d, want -1 (margin/spacer/divider column)", x, got)
 		}
 	}
-	if got := s.NavHit(3, s.topRows()-1); got != -1 {
+	if got := s.NavHit(3, topRows-1); got != -1 {
 		t.Errorf("row above the sidebar hit %d, want -1", got)
 	}
 }
 
 // The main pane has no frame: the title heading sits on the first body row,
-// content starts on the next, one column after the divider and its spacer.
+// content starts under its rule, one column after the divider and its spacer.
 // (MainBodyOrigin itself is pinned by TestMainBodyOriginMatchesWhereContentStarts.)
 func TestMainPaneIsFramelessBesideTheDivider(t *testing.T) {
 	s := newSidebarShell(110)
@@ -1098,8 +1099,8 @@ func TestMainPaneIsFramelessBesideTheDivider(t *testing.T) {
 	if !strings.HasPrefix(rows[0], "│ Model") {
 		t.Errorf("heading row = %q, want divider then title", rows[0])
 	}
-	if !strings.HasPrefix(rows[1][len("│"):], " BODYCELL") {
-		t.Errorf("body row = %q, want content right after the divider and a spacer", rows[1])
+	if row := rows[s.headRows()]; !strings.HasPrefix(row[len("│"):], " BODYCELL") {
+		t.Errorf("body row = %q, want content right after the divider and a spacer", row)
 	}
 	if got := strings.Count(strings.Join(rows, ""), "│"); got != len(rows) {
 		t.Errorf("divider on %d of %d rows, want every body row", got, len(rows))
@@ -1172,11 +1173,11 @@ func TestMainBodyOriginMatchesWhereContentStarts(t *testing.T) {
 	}
 }
 
-// On a short terminal the blank row under the rule is dropped so the body
-// keeps the rows and hit-testing follows; a tall one keeps it and still has no
-// second hint row.
-func TestShortTerminalDropsTheBlankRow(t *testing.T) {
-	for name, tc := range map[string]struct{ h, top int }{"short": {16, 2}, "tall": {30, 3}} {
+// On a short terminal the rule under the heading is dropped so the body keeps
+// the rows and hit-testing follows; either way the heading and the first nav
+// item sit right under the top rows.
+func TestShortTerminalDropsTheHeadingRule(t *testing.T) {
+	for name, tc := range map[string]struct{ h, head int }{"short": {16, 1}, "tall": {30, 2}} {
 		t.Run(name, func(t *testing.T) {
 			s := newSidebarShell(80)
 			s.SetSize(80, tc.h)
@@ -1186,25 +1187,22 @@ func TestShortTerminalDropsTheBlankRow(t *testing.T) {
 			if len(lines) != tc.h {
 				t.Fatalf("frame is %d rows, want %d", len(lines), tc.h)
 			}
-			if s.topRows() != tc.top || s.navTop != tc.top {
-				t.Fatalf("topRows=%d navTop=%d, want %d and %d", s.topRows(), s.navTop, tc.top, tc.top)
+			if s.navTop != topRows {
+				t.Fatalf("navTop=%d, want %d", s.navTop, topRows)
 			}
-			if tc.top == 3 && strings.TrimSpace(lines[2]) != "" {
-				t.Errorf("row 2 must be blank, got %q", lines[2])
-			}
-			if !strings.Contains(lines[tc.top], "Model") {
-				t.Errorf("the heading must sit right under the top rows: %q", lines[tc.top])
+			if !strings.Contains(lines[topRows], "Model") {
+				t.Errorf("the heading must sit right under the top rows: %q", lines[topRows])
 			}
 			bx, by := s.MainBodyOrigin()
-			if by != tc.top+1 || !strings.HasPrefix(lines[by][len(string([]rune(lines[by])[:bx])):], "BODYCELL") {
+			if by != topRows+tc.head || !strings.HasPrefix(lines[by][len(string([]rune(lines[by])[:bx])):], "BODYCELL") {
 				t.Errorf("origin (%d,%d) does not land on the body: %q", bx, by, lines[by])
 			}
-			if got := s.NavHit(2, tc.top); got != 0 {
-				t.Errorf("NavHit(2, %d) = %d, want 0", tc.top, got)
+			if got := s.NavHit(2, topRows); got != 0 {
+				t.Errorf("NavHit(2, %d) = %d, want 0", topRows, got)
 			}
 			_, mh := s.MainSize()
-			if mh != s.bodyHeight()-1 {
-				t.Errorf("MainSize height %d, want %d", mh, s.bodyHeight()-1)
+			if mh != s.bodyHeight()-tc.head {
+				t.Errorf("MainSize height %d, want %d", mh, s.bodyHeight()-tc.head)
 			}
 		})
 	}
@@ -1219,7 +1217,7 @@ func TestEntranceKeepsDividerAndHeadingStill(t *testing.T) {
 	s.SetEntrance(0.5, false)
 	moving := strings.Split(stripAnsi(s.View()), "\n")
 	dx := s.sidebarOccupied()
-	top := s.topRows()
+	top := topRows
 	for y := top; y < top+s.bodyHeight(); y++ {
 		sr, mr := []rune(settled[y]), []rune(moving[y])
 		if sr[dx] != mr[dx] {
@@ -1252,7 +1250,7 @@ func TestNoNavItemsMeansNoSidebarColumn(t *testing.T) {
 		if len(lines) != 30 {
 			t.Fatalf("w=%d: %d rows", w, len(lines))
 		}
-		if strings.Contains(strings.Join(lines[s.topRows():29], "\n"), "│") {
+		if strings.Contains(strings.Join(lines[topRows:29], "\n"), "│") {
 			t.Errorf("w=%d: a divider is drawn with no sidebar", w)
 		}
 		bx, by := s.MainBodyOrigin()
@@ -2442,7 +2440,7 @@ func TestDialogDimsTheScreenBehindIt(t *testing.T) {
 	dw, dh := lipgloss.Width(dlg), lipgloss.Height(dlg)
 	dx, dy := s.dialogOrigin(dw, dh)
 	behind := ""
-	for y := s.topRows(); y < s.height-statusHeight; y++ {
+	for y := topRows; y < s.height-statusHeight; y++ {
 		row := rows[y]
 		if y >= dy && y < dy+dh {
 			row = ansi.Cut(row, 0, dx) + ansi.Cut(row, dx+dw, 100)
@@ -2484,8 +2482,8 @@ func TestDialogNeverCoversTopBarAtShortHeight(t *testing.T) {
 			bottom = y
 		}
 	}
-	if top < s.topRows() {
-		t.Errorf("dialog top border on row %d, want >= %d", top, s.topRows())
+	if top < topRows {
+		t.Errorf("dialog top border on row %d, want >= %d", top, topRows)
 	}
 	if bottom < 0 || bottom >= len(rows)-statusHeight {
 		t.Errorf("dialog bottom border on row %d, want above the status row %d", bottom, len(rows)-statusHeight)
@@ -2560,8 +2558,8 @@ func TestDialogFitsBodyAtMinimumSize(t *testing.T) {
 					bottom = y
 				}
 			}
-			if top < s.topRows() {
-				t.Errorf("top border on row %d, want >= %d", top, s.topRows())
+			if top < topRows {
+				t.Errorf("top border on row %d, want >= %d", top, topRows)
 			}
 			if bottom < 0 || bottom >= len(rows)-statusHeight {
 				t.Errorf("bottom border on row %d, want above the status row %d", bottom, len(rows)-statusHeight)
@@ -2699,7 +2697,7 @@ func TestDialogGivesUpItsGapsBeforeScrolling(t *testing.T) {
 }
 
 func TestDialogSizeUsesTheGapRowsAtTheSmallestSizes(t *testing.T) {
-	for h, want := range map[int]int{10: 3, 11: 3, 12: 3, 13: 4, 14: 5, 24: 14} {
+	for h, want := range map[int]int{10: 3, 11: 3, 12: 3, 13: 4, 14: 5, 24: 15} {
 		s := New()
 		s.SetSize(40, h)
 		if _, got := s.DialogSize(); got != want {

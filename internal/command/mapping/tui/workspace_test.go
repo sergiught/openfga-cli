@@ -492,9 +492,8 @@ func TestPreviewKeysWorkWhileTyping(t *testing.T) {
 func TestTheUnsavedDotShowsInTheTitle(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.resize(80, 24)
-	// The main pane's heading row sits on the first row below the top bar,
-	// rule and its blank row.
-	titleRow := func() string { return strings.Split(h.view(), "\n")[3] }
+	// The main pane's heading row sits right below the top bar and its rule.
+	titleRow := func() string { return strings.Split(h.view(), "\n")[2] }
 	h.press("enter", "enter", "end") // the end of the first rule's name
 	h.typeText("x")
 	h.press("esc", "esc")

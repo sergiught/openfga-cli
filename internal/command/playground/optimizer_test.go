@@ -1168,9 +1168,9 @@ func TestOptimizer_CardTextIsWrappedOnce(t *testing.T) {
 	col := -1
 	for _, l := range strings.Split(out, "\n") {
 		if col < 0 {
-			// The card's rule is the first run of "─" that follows the sidebar's "│".
-			if i, j := strings.Index(l, "│"), strings.Index(l, "────"); i >= 0 && j > i {
-				col = ansi.StringWidth(l[:j])
+			// The card's rule is the last run of "─" on the row under the headings.
+			if i, j := strings.Index(l, "│"), strings.LastIndex(l, " ─"); i >= 0 && j > i {
+				col = ansi.StringWidth(l[:j+1])
 			}
 			continue
 		}

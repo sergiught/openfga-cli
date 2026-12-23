@@ -88,6 +88,7 @@ func (s *Shell) renderStatus() string {
 	if len(s.actions) > 0 {
 		return s.renderStatusActions()
 	}
+	s.setHeadHints(0)
 	left := ""
 	if s.status.Mode != "" {
 		left = badge(s.status.Mode, style.Primary) + " "
@@ -242,7 +243,7 @@ func (s *Shell) renderStatusActions() string {
 	}
 	// Actions drop first (whole pairs, from the right); then the status text
 	// is truncated.
-	need := func(n int) int {
+	need := func(n, ew int) int {
 		w := ew
 		for i := 0; i < n; i++ {
 			if i > 0 || ew > 0 {
@@ -252,10 +253,16 @@ func (s *Shell) renderStatusActions() string {
 		}
 		return w
 	}
-	n := len(segs)
-	for n > 0 && need(n) > room {
-		n--
+	fit := func(ew int) int {
+		n := len(segs)
+		for n > 0 && need(n, ew) > room {
+			n--
+		}
+		return n
 	}
+	n := fit(ew)
+	// Status text comes and goes; what it pushes out for a moment is not dropped.
+	s.setHeadHints(fit(0))
 	if ew > room {
 		extra = ansi.Truncate(extra, max(room, 0), "…")
 	}

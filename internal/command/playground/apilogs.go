@@ -120,24 +120,14 @@ func (m Model) apiLogsBody() string {
 		sel = 0
 	}
 	lw := m.apiLogListW(w)
-	// The base API URL is shown once above the split, so rows and the detail
+	// The base API URL is shown once above the list, so rows and the detail
 	// title only carry the path; that header takes apiLogURLHeaderLines rows.
-	mdH := h - apiLogURLHeaderLines
-	list := m.apiLogList(entries, sel, lw, mdH)
+	list := m.apiLogList(entries, sel, lw, h-apiLogURLHeaderLines)
 	e := entries[len(entries)-1-sel]
 	title := safeText(e.Method) + " " + safeText(urlPath(e.URL))
 	// The status line and sub-section tab strip sit above the scrollable
 	// section content; the active section (headers/body) lives in the viewport.
 	card := apiLogDetailHeader(e, m.apiLogTab, m.apiLogCardW(w)) + "\n\n" + m.apiLogVP.View()
-	var split string
-	switch {
-	case !m.splitNarrow():
-		split = masterDetailW(list, title, card, lw, w, mdH, m.focus == shell.FocusPanel)
-	case m.detailFull:
-		split = lipgloss.NewStyle().Width(w).Height(mdH).Render(detailCard(title, card, w, m.focus == shell.FocusPanel))
-	default:
-		split = list
-	}
 	// m.cli is nil in unit tests that build a Model directly; only production
 	// (via Run) has a resolved API URL to show.
 	urlHeader := ""
@@ -145,11 +135,11 @@ func (m Model) apiLogsBody() string {
 		// Indent by 2 so "API" lines up with the list rows' timestamp column
 		// (rows reserve 2 columns for the selection bar / padding).
 		urlHeader = "  " + style.Faint.Render("API  ") + style.Bold.Render(safeText(m.apiLogOriginLabel(e)))
-		if spark := latencySpark(entries, w-lipgloss.Width(urlHeader)-2); spark != "" {
-			urlHeader = viz.Spread(urlHeader, spark, w)
+		if spark := latencySpark(entries, lw-lipgloss.Width(urlHeader)-2); spark != "" {
+			urlHeader = viz.Spread(urlHeader, spark, lw)
 		}
 	}
-	return urlHeader + "\n" + split
+	return m.splitAt(ansi.Truncate(urlHeader, lw, "…")+"\n"+list, title, card, lw, w, h)
 }
 
 // apiLogListW is the list pane's width: the whole pane in a narrow window (the
@@ -532,9 +522,8 @@ func apiLogTabStrip(active, width int) string {
 // apiLogTabAt maps a click position to a detail sub-section tab index. It
 // returns false when the click is not on the tab strip: the wrong row, an error
 // entry (which renders no strip), or a layout too narrow to show the detail
-// pane. The strip starts at by+4 — the base-URL header (1), the detail title (1),
-// its rule (1) and the status line (1) precede it — at the detail pane's left edge
-// (list width + the detailGutter gap from masterDetailW), and continues onto
+// pane. The strip starts at by+1, under the status line, at the detail pane's left
+// edge (list width + the detailGutter gap from masterDetail), and continues onto
 // further rows when the pane is too narrow to hold every label on one line.
 func (m Model) apiLogTabAt(x, y int) (int, bool) {
 	if m.recorder == nil {
@@ -567,7 +556,7 @@ func (m Model) apiLogTabAt(x, y int) (int, bool) {
 	}
 	bx, by := m.sh.MainBodyOrigin()
 	rows := apiLogTabLayout(m.apiLogCardW(w))
-	row := y - (by + 4)
+	row := y - (by + 1)
 	if row < 0 || row >= len(rows) {
 		return 0, false
 	}
@@ -716,16 +705,13 @@ func (m *Model) refreshAPILogVP() {
 		}
 	}
 
-	// Reserve the master/detail title (1), the header (status line + tab strip,
-	// which may wrap), and a blank separator (1) above the viewport.
+	// The header above the viewport: the status line and the tab strip, which
+	// may wrap.
 	headerLines := 2
 	if haveEntry {
 		headerLines = lipgloss.Height(lipgloss.NewStyle().Width(cw).Render(apiLogDetailHeader(e, m.apiLogTab, cw)))
 	}
-	// Height budget: the base-URL header (apiLogURLHeaderLines), the card's top
-	// and bottom borders (2), the detail header (status + tab strip), and a
-	// blank separator (1) around the viewport.
-	vh := h - apiLogURLHeaderLines - 2 - 1 - headerLines
+	vh := h - headerLines - 1 // and a blank separator
 	if vh < 1 {
 		vh = 1
 	}

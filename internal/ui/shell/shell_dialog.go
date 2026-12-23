@@ -29,7 +29,7 @@ func (s *Shell) InDialog(x, y int) bool {
 func (s *Shell) dialogOrigin(w, h int) (int, int) {
 	x, y := s.OverlayOrigin(w, h)
 	y = min(y, s.height-statusHeight-h)
-	return x, max(y, s.topRows())
+	return x, max(y, topRows)
 }
 
 // SetDialog sets (or clears, when both title and body are empty) the centered

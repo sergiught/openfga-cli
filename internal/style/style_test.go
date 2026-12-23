@@ -7,9 +7,7 @@ import (
 	"testing"
 
 	lipgloss "charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
-	"github.com/sergiught/openfga-cli/internal/style/styletest"
 	"github.com/sergiught/openfga-cli/internal/theme"
 )
 
@@ -290,82 +288,6 @@ func TestSelectionTintIsNilUnderMono(t *testing.T) {
 	}
 }
 
-func TestCardIsUnboxedWithATitleAndARule(t *testing.T) {
-	Apply(theme.Default())
-	got := Card("Store", "id: 1\nname: demo", 24)
-	lines := strings.Split(stripANSI(got), "\n")
-	if len(lines) != 4 {
-		t.Fatalf("lines = %d, want 4 (title, rule, 2 body rows)", len(lines))
-	}
-	if lines[0] != "Store" || lines[1] != strings.Repeat("─", 24) {
-		t.Errorf("want a title line then a 24-cell rule, got %q / %q", lines[0], lines[1])
-	}
-	if lines[2] != "id: 1" || lines[3] != "name: demo" {
-		t.Errorf("unexpected body %q", lines[2:])
-	}
-	if strings.ContainsAny(stripANSI(got), "╭╮╰╯│") {
-		t.Errorf("the card must have no border runes: %q", stripANSI(got))
-	}
-	if first := strings.SplitN(got, "\n", 2)[0]; !strings.HasPrefix(first, "\x1b[1m") && !strings.HasPrefix(first, "\x1b[1;") {
-		t.Error("the title line must be bold")
-	}
-	if strings.Contains(got, "\x1b[48;") {
-		t.Error("the card body is unfilled in the notebook look")
-	}
-}
-
-// A focused card's title and rule carry the primary accent; an unfocused one
-// keeps a plain title over a Subtle rule.
-func TestCardFocusedIsPrimaryAndCardIsGrey(t *testing.T) {
-	Apply(theme.Default())
-	got := strings.Split(CardFocused("Tuple", "user: anne", 12), "\n")
-	if want := lipgloss.NewStyle().Bold(true).Foreground(Primary).Render("Tuple"); got[0] != want {
-		t.Errorf("focused title = %q, want %q", got[0], want)
-	}
-	if want := lipgloss.NewStyle().Foreground(Primary).Render(strings.Repeat("─", 12)); got[1] != want {
-		t.Errorf("focused rule = %q, want %q", got[1], want)
-	}
-	got = strings.Split(Card("Tuple", "user: anne", 12), "\n")
-	if want := lipgloss.NewStyle().Bold(true).Render("Tuple"); got[0] != want {
-		t.Errorf("unfocused title = %q, want %q", got[0], want)
-	}
-	if want := lipgloss.NewStyle().Foreground(Subtle).Render(strings.Repeat("─", 12)); got[1] != want {
-		t.Errorf("unfocused rule = %q, want %q", got[1], want)
-	}
-	t.Cleanup(func() { Apply(theme.Default()) })
-	Apply(theme.Mono())
-	if c := CardFocused("T", "body", 12); styletest.ColourSGR.MatchString(c) {
-		t.Errorf("mono focused card must not colour: %q", c)
-	}
-}
-
-func TestCardWrapsLongBodyAndMonoIsPlain(t *testing.T) {
-	Apply(theme.Default())
-	long := strings.Repeat("x", 60)
-	got := Card("T", long, 20)
-	var body strings.Builder
-	lines := strings.Split(stripANSI(got), "\n")
-	for i, ln := range lines[2:] {
-		if w := lipgloss.Width(ln); w > 20 {
-			t.Errorf("body line %d width = %d", i, w)
-		}
-		body.WriteString(ln)
-	}
-	if body.String() != long {
-		t.Errorf("wrapping must keep every character of the body, got %q", body.String())
-	}
-	t.Cleanup(func() { Apply(theme.Default()) })
-	Apply(theme.Mono())
-	got = Card("T", "body", 20)
-	if styletest.ColourSGR.MatchString(got) || !strings.Contains(got, "T") || !strings.Contains(got, "body") {
-		t.Errorf("mono card = %q", got)
-	}
-	first := strings.SplitN(got, "\n", 2)[0]
-	if !strings.Contains(first, "\x1b[1m") {
-		t.Errorf("mono card title should be bold: %q", first)
-	}
-}
-
 func TestAuroraSurfaces(t *testing.T) {
 	Apply(theme.Default())
 	if BgBase != lipgloss.Color("#0B0F14") || BgPanel != lipgloss.Color("#070A0E") || OnAccent != lipgloss.Color("#04161A") {
@@ -408,15 +330,18 @@ func TestOrangeIsPerThemeWithWarningFallback(t *testing.T) {
 
 // A long identifier wraps after a separator (/ # @ :), not in the middle of a
 // word: "organization" must never be cut as "organizat" / "ion".
-func TestCardWrapsAtWordBoundaries(t *testing.T) {
-	out := ansi.Strip(Card("Tuple", "repo:openfga/openfga#owner@organization:openfga", 22))
+func TestWrapIDWrapsAtWordBoundaries(t *testing.T) {
+	out := WrapID("repo:openfga/openfga#owner@organization:openfga", 22)
 	lines := strings.Split(out, "\n")
-	body := lines[2:]
-	for i, l := range body[:len(body)-1] {
+	for i, l := range lines[:len(lines)-1] {
 		l = strings.TrimSpace(l)
 		if !strings.ContainsAny(l[len(l)-1:], "/#@:,") {
 			t.Fatalf("line %d ends mid-word (%q):\n%s", i, l, out)
 		}
+	}
+	long := strings.Repeat("x", 60)
+	if got := WrapID(long, 20); lipgloss.Width(got) > 20 || strings.ReplaceAll(got, "\n", "") != long {
+		t.Errorf("a word with no separator must wrap and keep every character: %q", got)
 	}
 }
 

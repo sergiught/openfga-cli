@@ -442,8 +442,8 @@ func TestOverviewFitsThePane(t *testing.T) {
 				now = start.Add(p)
 				_, h := m.contentSize()
 				lines := strings.Split(m.storeOverviewBody(m.stores[0]), "\n")
-				if len(lines) > h-2 {
-					t.Errorf("%v %v: %d lines in %d", mode, size, len(lines), h-2)
+				if len(lines) > h {
+					t.Errorf("%v %v: %d lines in %d", mode, size, len(lines), h)
 				}
 				for _, l := range lines {
 					if got := lipgloss.Width(l); got > m.kvWidth() {

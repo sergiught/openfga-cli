@@ -46,11 +46,10 @@ var _ list.DefaultItem = Item{}
 
 // List wraps a bubbles list.Model.
 type List struct {
-	Model      list.Model
-	delegate   list.DefaultDelegate
-	compact    bool
-	unfocused  bool
-	filterHint string
+	Model     list.Model
+	delegate  list.DefaultDelegate
+	compact   bool
+	unfocused bool
 
 	// Motion state, fed by the owner each frame (see SetMotion). The defaults
 	// (trail 1, from -1) render exactly the static list.
@@ -149,9 +148,7 @@ func New() *List {
 	model.SetShowStatusBar(false)
 	// The title bar line is already reserved whenever filtering is enabled (the
 	// "/" filter input is drawn there). Turn the title on so that reserved line
-	// carries a faint "press / to filter" hint when the user isn't filtering —
-	// no extra height, just discoverability. The filter input replaces it the
-	// moment "/" is pressed.
+	// names an applied filter, at no extra height. HideTitleBar gives it up.
 	model.SetShowTitle(true)
 	model.Styles.TitleBar = lipgloss.NewStyle().Padding(0, 0, 0, 2)
 	model.Styles.Title = style.Faint
@@ -274,23 +271,15 @@ func (l *List) SetItems(items []Item) {
 	if n := len(l.Model.VisibleItems()); n > 0 && l.Model.Index() >= n {
 		l.Model.Select(n - 1)
 	}
-	l.applyFilterHint()
+	l.nameFilter()
 }
 
 // ResetFilter clears an applied "/" filter and puts the title bar back to its
-// key hint. Callers must not reach through to Model.ResetFilter, which leaves
+// rest. Callers must not reach through to Model.ResetFilter, which leaves
 // the title naming a filter that is no longer applied.
 func (l *List) ResetFilter() {
 	l.Model.ResetFilter()
-	l.applyFilterHint()
-}
-
-// SetFilterHint sets the faint helper text shown in place of the title while
-// the user is not actively filtering, advertising the "/" filter. It is only
-// shown when the list has items; an empty list shows nothing.
-func (l *List) SetFilterHint(hint string) {
-	l.filterHint = hint
-	l.applyFilterHint()
+	l.nameFilter()
 }
 
 // SetFilterPlaceholder sets the example text shown inside the "/" filter input
@@ -305,35 +294,61 @@ func (l *List) SetFilterPrompt(p string) {
 	l.Model.FilterInput.Prompt = p
 }
 
-// applyFilterHint fills the title bar: the term of an applied "/" filter if
-// there is one, otherwise the hint advertising the key — and nothing at all
-// when there are no rows to filter.
+// nameFilter fills the title bar with the term of an applied "/" filter, and
+// with nothing otherwise.
 //
 // Naming the applied term matters because bubbles hides the input once the
 // filter is accepted, so an applied filter is otherwise invisible: the rows are
 // narrowed and nothing on screen says by what.
-func (l *List) applyFilterHint() {
-	switch {
-	case l.Model.FilterState() == list.FilterApplied:
-		l.Model.Title = truncateHint(l.Model.FilterInput.Prompt+l.Model.FilterValue(), l.hintWidth())
-	case len(l.Model.Items()) == 0:
-		l.Model.Title = ""
-	default:
-		l.Model.Title = truncateHint(l.filterHint, l.hintWidth())
+func (l *List) nameFilter() {
+	l.Model.Title = ""
+	if l.FilterApplied() {
+		l.Model.Title = truncateTitle(l.Model.FilterInput.Prompt+l.Model.FilterValue(), l.titleWidth())
 	}
 }
 
-// hintWidth is the room the title bar has. Measured, not derived: bubbles
+// HideTitleBar gives the title bar's row to the items, for a caller that shows
+// the filter itself (see FilterView).
+func (l *List) HideTitleBar() {
+	l.Model.SetShowTitle(false)
+	l.Model.SetShowFilter(false)
+}
+
+// FilterView is the "/" filter in at most w cells, for a caller that hid the
+// title bar: the input while it is being typed, the term once it is applied,
+// and "" with no filter.
+func (l *List) FilterView(w int) string {
+	in := l.Model.FilterInput
+	switch l.Model.FilterState() {
+	case list.Filtering:
+		// Only as wide as its text, so what follows it stays close. One cell is
+		// the cursor's, and the text scrolls to keep it in sight.
+		text := in.Value()
+		if text == "" {
+			text = in.Placeholder
+		}
+		in.SetWidth(max(min(lipgloss.Width(text), w-lipgloss.Width(in.Prompt)-1), 1))
+		at := in.Position()
+		in.SetCursor(0)
+		in.SetCursor(at)
+		return ansi.Truncate(in.View(), w, "…")
+	case list.FilterApplied:
+		return ansi.Truncate(style.Faint.Render(in.Prompt)+in.Value(), w, "…")
+	}
+	return ""
+}
+
+// titleWidth is the room the title bar has. Measured, not derived: bubbles
 // truncates the title against the pane width but renders it inside a padded
 // bar, so the last few columns overflow — a title of Width()-1 already puts the
 // line one column over, and an overflowing title wraps, which costs the app a
 // row and pushes its footer off screen. TestTitleBarBudget and
 // TestTitleBarBudgetIsTight pin it from above and below.
-func (l *List) hintWidth() int { return l.Model.Width() - 2 }
+func (l *List) titleWidth() int { return l.Model.Width() - 2 }
 
-// truncateHint keeps the title bar inside its pane: overflowing it wraps, and
+// truncateTitle keeps the title bar inside its pane: overflowing it wraps, and
 // the extra line pushes the app's own footer off screen.
-func truncateHint(s string, w int) string {
+func truncateTitle(s string, w int) string {
 	if lipgloss.Width(s) <= w {
 		return s
 	}
@@ -348,7 +363,7 @@ func (l *List) SetSize(width, height int) {
 	// recomputed — otherwise a title sized for the old width overflows, wraps,
 	// and costs the app the row its footer sits on until some message happens to
 	// reach this list again.
-	l.applyFilterHint()
+	l.nameFilter()
 	l.Restyle()
 }
 
@@ -404,16 +419,16 @@ func (l *List) ResyncFilter() {
 	l.Model.SetFilterText(l.Model.FilterValue())
 	l.Model.SetFilterState(list.Filtering)
 	l.Model.FilterInput.SetCursor(caret)
-	l.applyFilterHint()
+	l.nameFilter()
 }
 
 // IndexAt maps a 0-based visible row (from the top of the rendered list) to the
 // absolute item index, or -1 if the row is past the last visible item. It
 // accounts for the delegate's item height + spacing and the current page.
 func (l *List) IndexAt(row int) int {
-	// The title/filter bar is always rendered above the item viewport. Mouse
-	// rows are relative to the whole list, so remove that persistent row before
-	// mapping into the delegate's compact or regular item stride.
+	// The title/filter bar is rendered above the item viewport unless it is
+	// hidden. Mouse rows are relative to the whole list, so remove that row
+	// before mapping into the delegate's compact or regular item stride.
 	if l.Model.ShowTitle() {
 		row--
 	}
@@ -475,7 +490,11 @@ func (l *List) View() string {
 	// nothing; say so, as it does once the filter is applied.
 	if l.Model.FilterState() == list.Filtering && len(l.Model.VisibleItems()) == 0 && len(l.Model.Items()) > 0 {
 		rows := strings.Split(v, "\n")
-		for i := 1; i < len(rows); i++ {
+		first := 0
+		if l.Model.ShowTitle() {
+			first = 1
+		}
+		for i := first; i < len(rows); i++ {
 			if strings.TrimSpace(ansi.Strip(rows[i])) == "" {
 				rows[i] = l.Model.Styles.NoItems.Render("No items.")
 				break
@@ -495,6 +514,6 @@ func (l *List) Update(msg tea.Msg) tea.Cmd {
 	// This is where the filter is applied and cleared, so it is where the title
 	// bar has to be recomputed — driving it from SetItems alone left the title a
 	// reload behind the state it describes, in both directions.
-	l.applyFilterHint()
+	l.nameFilter()
 	return cmd
 }

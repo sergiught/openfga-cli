@@ -238,9 +238,7 @@ func (m *Model) receiveOverview(msg overviewLoadedMsg) tea.Cmd {
 // storeOverviewBody lays the selected store's overview out in the detail card,
 // cut to the card's width and height.
 func (m Model) storeOverviewBody(s openfga.Store) string {
-	w := m.kvWidth()
-	_, h := m.contentSize()
-	h -= 2 // the card's title and rule
+	w, h := m.detailSize()
 
 	out := []string{style.Faint.Render(safeText(s.ID))}
 	if !s.CreatedAt.IsZero() {

@@ -972,21 +972,6 @@ func TestFilterDialogFlagsARefusedDraft(t *testing.T) {
 	}
 }
 
-// The tuples list carries its own filter chrome: the two keys named apart in
-// the title bar, and a prompt that does not repeat the word "filter".
-func TestTuplesListFilterChrome(t *testing.T) {
-	m := tuplesPanelModel()
-	idle := ansi.Strip(m.tuplesList.View())
-	if !strings.Contains(idle, "/ filter") || !strings.Contains(idle, "f server filter") {
-		t.Fatalf("the list should name both filters, got:\n%s", idle)
-	}
-	nm, _ := tea.Model(m).Update(key("/"))
-	typing := ansi.Strip(nm.(Model).tuplesList.View())
-	if !strings.Contains(typing, "filter:") {
-		t.Fatalf("the / input should prompt with filter:, got:\n%s", typing)
-	}
-}
-
 // The object field's validator must be wired, not merely correct.
 func TestTupleFilterFormValidatesObject(t *testing.T) {
 	m := openTupleFilter(t)

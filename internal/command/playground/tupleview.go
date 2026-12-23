@@ -130,8 +130,7 @@ func (m *Model) receiveObjectTuples(msg objectTuplesLoadedMsg) {
 // the other tuples on its object, cut to the card.
 func (m Model) tupleBody(t openfga.Tuple) string {
 	w, h := m.detailSize()
-	out := append([]string{""}, strings.Split(viz.Tuple(tupleRef(t.Key), w), "\n")...)
-	out = append(out, "")
+	out := append(strings.Split(viz.Tuple(tupleRef(t.Key), w), "\n"), "")
 
 	field := func(k string) string { return viz.Fg(style.Muted, k+strings.Repeat(" ", max(12-len(k), 1))) }
 	typ, _, _ := strings.Cut(t.Key.Object, ":")
@@ -167,10 +166,10 @@ func tupleRef(k openfga.TupleKey) viz.TupleRef {
 	return viz.TupleRef{User: k.User, Relation: k.Relation, Object: k.Object}
 }
 
-// detailSize is the room under the detail card's title and rule.
+// detailSize is the room a section's detail has.
 func (m Model) detailSize() (w, h int) {
 	_, h = m.contentSize()
-	return m.kvWidth(), h - 2
+	return m.kvWidth(), h
 }
 
 func clip(lines []string, w, h int) string {

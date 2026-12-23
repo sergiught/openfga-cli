@@ -71,6 +71,12 @@ type Shell struct {
 	mainSub   string
 	mainBody  string
 
+	detailTitle  string // the detail's name, "" with none
+	detailListW  int    // width of the list it stands beside, 0 when it is alone
+	mainFilter   func(w int) string
+	mainHints    []string // action keys the heading shows when the footer cannot
+	metaOptional bool
+
 	version string
 
 	topLeft, topRight, mainMeta string
@@ -105,6 +111,9 @@ type Shell struct {
 	statusRow int
 	keySpans  []keySpan
 	actions   []Action
+	// headHints are the actions the heading names because the footer had to drop
+	// one of them, recorded during renderStatus.
+	headHints []Action
 }
 
 // Action is one section-level footer action: a key and what it does.
@@ -207,7 +216,7 @@ func (s *Shell) InSidebar(x int) bool {
 // sits after the divider and a one-column spacer; collapsed, the tab strip adds
 // a row above the heading.
 func (s *Shell) MainBodyOrigin() (int, int) {
-	y := s.topRows() + 1 // the title heading sits on row topRows()
+	y := topRows + s.headRows()
 	if s.hasStrip() {
 		y++ // the collapsed tab strip adds one row above the heading
 	}
@@ -221,21 +230,12 @@ func (s *Shell) OverlayOrigin(w, h int) (int, int) {
 	return max((s.width-w)/2, 0), max((s.height-h)/2, 0)
 }
 
-// fullTopRows is the height of the top bar, its rule and a blank row.
-const fullTopRows = 3
+// topRows is the number of rows above the body: the top bar and its rule.
+const topRows = 2
 
-// shortHeight is the terminal height under which the blank row is dropped so
-// the body keeps room on a short terminal.
+// shortHeight is the terminal height under which the rule under the main
+// pane's heading is dropped so the body keeps room on a short terminal.
 const shortHeight = 24
-
-// topRows is the number of rows above the body: the top bar and its rule,
-// plus a blank breathing row unless the terminal is short.
-func (s *Shell) topRows() int {
-	if s.height < shortHeight {
-		return fullTopRows - 1
-	}
-	return fullTopRows
-}
 
 // New returns an empty shell.
 func New() *Shell { return &Shell{navGlide: -1, dialogP: 1, toastIn: 1, logoP: 1} }
@@ -291,7 +291,7 @@ func (s *Shell) sidebarOccupied() int {
 }
 
 func (s *Shell) bodyHeight() int {
-	h := s.height - statusHeight - s.topRows()
+	h := s.height - statusHeight - topRows
 	if h < 1 {
 		h = 1
 	}
@@ -299,13 +299,13 @@ func (s *Shell) bodyHeight() int {
 }
 
 // MainSize returns the drawable interior for main-pane content: the pane is
-// flat (1-col margins, header + blank row) — no border rows or columns.
+// flat (1-col margins under a heading) — no border rows or columns.
 func (s *Shell) MainSize() (int, int) {
 	w := s.width - s.sidebarOccupied() - 3 // divider, padding, right margin
 	if w < 1 {
 		w = 1
 	}
-	h := s.bodyHeight() - 1 // title heading row
+	h := s.bodyHeight() - s.headRows()
 	if s.hasStrip() {
 		h-- // tab strip
 	}
@@ -317,13 +317,6 @@ func (s *Shell) MainSize() (int, int) {
 
 // SetSidebar sets the sidebar's nav items.
 func (s *Shell) SetSidebar(nav []NavItem) { s.nav = nav }
-
-// SetMain sets the main pane title and body.
-func (s *Shell) SetMain(title, body string) { s.mainTitle, s.mainBody = title, body }
-
-// SetMainSubtitle sets faint text after the main title, dropped whole when it
-// does not fit. The default, "", draws nothing.
-func (s *Shell) SetMainSubtitle(sub string) { s.mainSub = sub }
 
 // SetBrand sets the version shown in the top-bar badge.
 func (s *Shell) SetBrand(version string) { s.version = version }
@@ -349,10 +342,12 @@ func (s *Shell) SetEntrance(frac float64, ghost bool) {
 // dialog centered on top, and a bottom-right toast layered above everything.
 func (s *Shell) View() string {
 	body := s.bodyHeight()
+	// First: the heading shows what the footer has no room for.
+	status := s.renderStatus()
 	// Safety net: never emit more than height rows or wider than width. Any
 	// residual overflow would scroll the terminal and corrupt the layout.
 	base := clampFrame(
-		s.renderTop()+"\n"+s.composeTop(body)+"\n"+s.renderStatus(),
+		s.renderTop()+"\n"+s.composeTop(body)+"\n"+status,
 		s.width, s.height,
 	)
 
@@ -367,7 +362,7 @@ func (s *Shell) View() string {
 		dw, dh := lipgloss.Width(dlg), lipgloss.Height(dlg)
 		dx, dy := s.dialogOrigin(dw, dh)
 		if s.dialogP < 0.5 {
-			if dy > s.topRows() {
+			if dy > topRows {
 				dy-- // rises into place, never above the body area
 			}
 		}
@@ -391,12 +386,12 @@ func (s *Shell) View() string {
 			s.renderTop(),
 			lipgloss.JoinHorizontal(lipgloss.Top,
 				strings.Repeat(" ", s.sidebarOccupied()), s.renderMain(body)),
-			s.renderStatus(),
+			status,
 		)
 		rest = clampFrame(rest, s.width, s.height)
 		layers = append(layers,
 			lipgloss.NewLayer(rest).X(0).Y(0).Z(0),
-			lipgloss.NewLayer(s.renderSidebar(body)).X(-off).Y(s.topRows()).Z(1),
+			lipgloss.NewLayer(s.renderSidebar(body)).X(-off).Y(topRows).Z(1),
 		)
 	} else if s.toast == "" {
 		// Nothing layered on top: the base frame is the frame. Drawing it
@@ -506,9 +501,9 @@ func clampFrame(s string, w, h int) string {
 
 func (s *Shell) renderSidebar(height int) string {
 	w := s.sidebarWidth()
-	inner := max(w-2, 1)   // one margin column left, one spacer before the divider
-	s.navTop = s.topRows() // first nav row shares the main pane's title row
-	badgeW := 4            // fixed, so every badge ends in the same column on every screen
+	inner := max(w-2, 1) // one margin column left, one spacer before the divider
+	s.navTop = topRows   // first nav row shares the main pane's title row
+	badgeW := 4          // fixed, so every badge ends in the same column on every screen
 	for _, n := range s.nav {
 		if n.Badge != "" {
 			badgeW = max(badgeW, lipgloss.Width(n.Badge)+1)
@@ -694,19 +689,18 @@ func badge(text string, bg color.Color) string {
 	return style.Chip(text, style.OnAccent, bg)
 }
 
-// renderRule is a full-width dim hairline under the top bar.
+// renderRule is a full-width dim hairline under the top bar. The line beside
+// the sidebar hangs from it.
 func (s *Shell) renderRule() string {
-	return lipgloss.NewStyle().Foreground(style.Subtle).Render(strings.Repeat("─", s.width))
+	line := strings.Repeat("─", s.width)
+	if at := s.sidebarOccupied(); at > 0 && at < s.width {
+		line = strings.Repeat("─", at) + "┬" + strings.Repeat("─", s.width-at-1)
+	}
+	return lipgloss.NewStyle().Foreground(style.Subtle).Render(line)
 }
 
-// renderTop is the top bar, its rule and, when there is room, a blank row.
-func (s *Shell) renderTop() string {
-	top := s.renderTopBar() + "\n" + s.renderRule()
-	if s.topRows() == fullTopRows {
-		top += "\n" + strings.Repeat(" ", s.width)
-	}
-	return top
-}
+// renderTop is the top bar and its rule.
+func (s *Shell) renderTop() string { return s.renderTopBar() + "\n" + s.renderRule() }
 
 func (s *Shell) renderMain(height int) string {
 	mainTotal := s.width - s.sidebarOccupied()
@@ -714,7 +708,7 @@ func (s *Shell) renderMain(height int) string {
 		mainTotal = 8
 	}
 	innerW := mainTotal - 3 // divider column, left pad, right margin
-	boxH := height - 1      // title heading row
+	boxH := height - s.headRows()
 	strip := ""
 	if s.hasStrip() {
 		boxH--
@@ -732,39 +726,7 @@ func (s *Shell) renderMain(height int) string {
 	for len(lines) < boxH {
 		lines = append(lines, "")
 	}
-	focused := s.focus == FocusPanel
-	// Heading: bold title (cyan when focused), dim counter right-aligned.
-	tstyle := lipgloss.NewStyle().Bold(true).Foreground(style.Fg)
-	if focused {
-		tstyle = tstyle.Foreground(style.Primary)
-	} else if style.Active.Name == "mono" {
-		// No colour to show which region has focus: only the focused title
-		// stays bold.
-		tstyle = tstyle.Bold(false)
-	}
-	meta := ""
-	if s.mainMeta != "" {
-		meta = ansi.Truncate(s.mainMeta, max(innerW/2, 1), "…")
-	}
-	title := ansi.Truncate(s.mainTitle, max(innerW-lipgloss.Width(meta)-1, 1), "…")
-	head := tstyle.Render(title)
-	used := lipgloss.Width(title)
-	if sub := s.mainSub; sub != "" && s.mainTitle == title {
-		// Dropped whole, never truncated: it needs two spaces on each side,
-		// the second pair separating it from the right-hand meta.
-		need := used + 2 + lipgloss.Width(sub)
-		if meta != "" {
-			need += 2 + lipgloss.Width(meta)
-		}
-		if need <= innerW {
-			head += "  " + style.Faint.Render(sub)
-			used += 2 + lipgloss.Width(sub)
-		}
-	}
-	if meta != "" {
-		head += strings.Repeat(" ", max(innerW-used-lipgloss.Width(meta), 1)) + style.Faint.Render(meta)
-	}
-	lines = append([]string{head}, lines...)
+	lines = append(s.renderHeading(innerW), lines...)
 	// One thin dim vertical line between sidebar and main, full body height.
 	div := " "
 	if s.sidebarOccupied() > 0 {

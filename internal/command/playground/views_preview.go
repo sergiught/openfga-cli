@@ -173,7 +173,7 @@ func (m Model) tuplePreview() (string, string) {
 		return "", ""
 	}
 	t := m.tuples[it.Index]
-	return "Tuple", m.tupleBody(t)
+	return "Selected tuple", m.tupleBody(t)
 }
 
 // changePreview renders the selected change's title and details for the
@@ -183,7 +183,7 @@ func (m Model) changePreview() (string, string) {
 	if !ok || it.Index < 0 || it.Index >= len(m.changes) {
 		return "", ""
 	}
-	return "Change", m.changeBody(m.changes[it.Index])
+	return "Selected change", m.changeBody(m.changes[it.Index])
 }
 
 // assertionPreview renders the selected assertion's title and detail card for
@@ -223,5 +223,5 @@ func (m Model) assertionPreview() (string, string) {
 	if ctx := fga.FormatContextJSON(a.Context); ctx != "" {
 		rows = append(rows, [2]string{"Context", ctx})
 	}
-	return "Assertion", m.kvCard(rows)
+	return "Selected assertion", m.kvCard(rows)
 }

@@ -64,13 +64,13 @@ var sectionNames = []string{"Profiles", "Stores", "Model", "Tuples", "Changes", 
 
 // sectionSubtitles is the faint line after each section's title, in sectionNames order.
 var sectionSubtitles = []string{
-	"servers and credentials you connect with",
+	"servers and their credentials",
 	"isolated sets of models and tuples",
 	"the types and relations that define access",
 	"who has which relation to what",
 	"history of tuple writes and deletes",
 	"ask who can access what",
-	"saved checks that must stay allowed or denied",
+	"checks with an expected answer",
 	"model test files in this workspace",
 	"requests this session sent to the server",
 }
@@ -653,11 +653,9 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		toasts:         toast.New(),
 	}
 	m.changesList.SetRowLines(3) // who, what on, and what happened to it
-	// Advertise the "/" filter on every section list and hint at what each one
-	// matches on. Filtering is gated behind "/" (single letters are section
-	// actions like n/e/d/r), so the hint is the main way users discover it.
-	// Placeholders stay short: the section lists render in a ~40%-width master
-	// pane, so anything much longer than the "match any field" hint truncates.
+	// The heading shows a section list's filter, so the lists need no row of
+	// their own for it. Each input hints at what it matches on, in few words: it
+	// shares the row with the section's name and the count.
 	tuplePlaceholder := "match any field"
 	for _, fl := range []struct {
 		list        *uilist.List
@@ -669,14 +667,11 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		{m.changesList, tuplePlaceholder},
 		{m.assertionsList, tuplePlaceholder},
 	} {
-		fl.list.SetFilterHint("/ filter")
+		fl.list.HideTitleBar()
 		fl.list.SetFilterPlaceholder(fl.placeholder)
 	}
 	// Tuples has two filters: "/" narrows the rows already loaded, "f" re-reads
-	// from the server. Name them apart here so they don't read as one key. This
-	// hint shares the same ~21-column budget as the one above — anything longer
-	// wraps, and the overflow drops the status bar entirely.
-	m.tuplesList.SetFilterHint("/ filter · f server filter")
+	// from the server. Name them apart here so they don't read as one key.
 	m.tuplesList.SetFilterPrompt("filter: ")
 	// d is delete in these sections, so it (and u) must never page the list.
 	// Changes has no d command and keeps them.

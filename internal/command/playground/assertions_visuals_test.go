@@ -7,10 +7,18 @@ import (
 	"testing"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
 )
+
+// tallyLine is the row over the assertions list, without the detail beside it.
+func tallyLine(m Model) string {
+	line, _, _ := strings.Cut(stripANSIView(m.assertionsBody()), "\n")
+	w, _ := m.contentSize()
+	return strings.TrimRight(ansi.Truncate(line, m.listWidth(w), ""), " ")
+}
 
 func TestAssertionsMeterCountsOnlyTheOnesThatRan(t *testing.T) {
 	configtest.Isolate(t)
@@ -31,7 +39,7 @@ func TestAssertionsMeterCountsOnlyTheOnesThatRan(t *testing.T) {
 			m.assertions = make([]openfga.Assertion, len(tc.results))
 			m.assertResults = tc.results
 
-			line, _, _ := strings.Cut(stripANSIView(m.assertionsBody()), "\n")
+			line := tallyLine(m)
 			if !strings.HasPrefix(line, "━") || !strings.HasSuffix(line, tc.tally+tc.notRun) {
 				t.Errorf("tally line = %q, want a meter and %q", line, tc.tally+tc.notRun)
 			}
@@ -94,7 +102,7 @@ func TestAssertionSingleRunErrorDropsItsVerdict(t *testing.T) {
 	next, _ := m.Update(assertOneMsg{storeID: "s", modelID: "m", idx: 0, err: errors.New("boom")})
 	m = next.(Model)
 
-	line, _, _ := strings.Cut(stripANSIView(m.assertionsBody()), "\n")
+	line := tallyLine(m)
 	if !strings.HasSuffix(line, "1/1 passed · 1 not run") {
 		t.Errorf("tally line = %q, want the errored one as not run", line)
 	}
