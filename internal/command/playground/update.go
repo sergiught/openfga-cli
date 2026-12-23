@@ -733,8 +733,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			loadAssertionsCmd(m.reqCtx, m.client, m.storeID, msg.modelID, m.assertLoadGen))
 
 	case resolutionMsg:
-		// resolutionMsg is dispatched with either m.modelID (Query section's
-		// "r") or m.assertModelID (Assertions section's "enter"), so its own
+		// resolutionMsg is dispatched with either m.modelID (Tuple
+		// Queries) or m.assertModelID (Assertions), so its own
 		// modelID field is the primary comparator via staleGen's per-store/gen
 		// scoping; staleModelKnown additionally rejects it if the *active*
 		// model has since changed to something else, catching a race where the

@@ -231,8 +231,10 @@ func (rt *roundTripper) nextAttempt(url string, failed bool) int {
 	return rt.attempt
 }
 
-// retryable reports whether a call failed in a way the SDK retries: no answer,
-// a rate limit or a server error. A call its caller cancelled did not fail.
+// retryable reports whether a call failed in a way that may be retried: no
+// answer, a rate limit or a server error. Not every such call is (a write is not
+// repeated on a 5xx), so the same call made again by hand counts as an attempt
+// too. A call its caller cancelled did not fail.
 func retryable(req *http.Request, resp *http.Response, err error) bool {
 	if err != nil {
 		return !errors.Is(req.Context().Err(), context.Canceled)

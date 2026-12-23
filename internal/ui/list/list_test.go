@@ -810,9 +810,7 @@ func headless(w, h, n int) *List {
 
 func typeInto(l *List, s string) {
 	for _, r := range s {
-		if cmd := l.Update(tea.KeyPressMsg{Code: r, Text: string(r)}); cmd != nil {
-			_ = cmd
-		}
+		l.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 		l.ResyncFilter()
 	}
 }

@@ -86,8 +86,6 @@ func (m Model) dialogScrollOffset() int {
 	return 0
 }
 
-// dialogContent returns the title and body for the current modal state, or
-// ("", "") when no dialog is open. The shell draws the box.
 // helpBody renders the ? overlay: global keys plus the keys for the current
 // section, formatted as an aligned two-column reference.
 func (m Model) helpBody() string {
@@ -230,6 +228,8 @@ func (m Model) helpFooterText() string {
 	return shorter[len(shorter)-1]
 }
 
+// dialogContent returns the title and body for the current modal state, or
+// ("", "") when no dialog is open. The shell draws the box.
 func (m Model) dialogContent() (string, string) {
 	switch {
 	case m.helpOpen:

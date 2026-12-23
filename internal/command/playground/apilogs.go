@@ -462,9 +462,6 @@ func apiLogStatusLine(e apilog.Entry) string {
 		statusStyle(e.Status).Render(statusText) + "  " + style.Faint.Render(timing)
 }
 
-// apiLogTabStrip renders the sub-section labels with the active one bold and
-// accented and the rest faint. It stays compact (no chip padding) so it fits
-// the detail pane, wrapping to a second line only on a very narrow terminal.
 // apiLogTabSep is the gap between two tab labels on the same row.
 const apiLogTabSep = "  "
 
@@ -502,6 +499,9 @@ func apiLogTabLayout(width int) [][]int {
 	return rows
 }
 
+// apiLogTabStrip renders the sub-section labels with the active one bold and
+// accented and the rest faint. It stays compact (no chip padding) so it fits
+// the detail pane, wrapping to a second line only on a very narrow terminal.
 func apiLogTabStrip(active, width int) string {
 	rows := apiLogTabLayout(width)
 	lines := make([]string, len(rows))

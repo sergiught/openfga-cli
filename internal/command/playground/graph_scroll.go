@@ -23,8 +23,8 @@ func (m *Model) graphOpts() fga.DiagramOptions {
 	return fga.DiagramOptions{Expanded: m.graphExpanded, Selected: m.graphSel, ViewportHeight: m.graphBodyHeight(), FocusEdges: m.graphFocusEdges, Anim: m.graphAnim()}
 }
 
-// graphAnim is the diagram's current motion frame, or nil (today's static
-// render) when nothing is in flight.
+// graphAnim is the diagram's current motion frame, or nil when nothing
+// is in flight.
 func (m *Model) graphAnim() *fga.DiagramAnim {
 	if !motion.Enabled() || m.clock == nil || m.graphView != 0 {
 		return nil
@@ -220,7 +220,7 @@ func (m *Model) openGraph(body string) {
 	if m.graphSel == "" {
 		// The card rise draws cards a few at a time, so the first drawn row
 		// of an in-flight frame is not where the settled diagram starts.
-		if m.graphAnimating() && m.graphView == 0 {
+		if m.graphAnimating() {
 			opts := m.graphOpts()
 			opts.Anim = nil
 			out, _ := m.graph.RenderDiagramCached(m.graphCache, opts)
