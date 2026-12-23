@@ -42,6 +42,7 @@ type fakeSession struct {
 	dirtyOnStop            bool
 	stopped, saved, closed int
 	path                   string
+	closeErr               error
 }
 
 func (f *fakeSession) Stop() error {
@@ -54,7 +55,7 @@ func (f *fakeSession) Save() error {
 	f.saved++
 	return os.WriteFile(f.path, []byte("new"), 0o600)
 }
-func (f *fakeSession) Close() error { f.closed++; return nil }
+func (f *fakeSession) Close() error { f.closed++; return f.closeErr }
 
 func TestPlaygroundQuit_NoPromptWhenClean(t *testing.T) {
 	configtest.Isolate(t)
@@ -207,8 +208,8 @@ func TestPlaygroundQuit_CancelledContextSkipsPrompt(t *testing.T) {
 	f := &fakeSession{dirty: true, path: filepath.Join(t.TempDir(), "p.db")}
 	var out bytes.Buffer
 	// The reader would answer yes; a cancelled context must not read it.
-	if err := finishSandbox(ctx, f, strings.NewReader("y\n"), &out, nil); err != nil {
-		t.Fatal(err)
+	if err := finishSandbox(ctx, f, strings.NewReader("y\n"), &out, nil); clierr.Code(err) != 130 || err.Error() != "canceled" {
+		t.Fatalf("err = %v, want canceled (130)", err)
 	}
 	if out.Len() != 0 {
 		t.Fatalf("prompted after cancellation: %q", out.String())
@@ -259,5 +260,17 @@ func TestPlaygroundNonTTYMessageOmitsUnusedFlag(t *testing.T) {
 	}
 	if msg := run("--no-input"); !strings.Contains(msg, "--no-input") {
 		t.Errorf("message omits the passed flag: %q", msg)
+	}
+}
+
+func TestAnInterruptedPlaygroundStillReportsAFailedStop(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := finishSandbox(ctx, &fakeSession{closeErr: errors.New("disk full")}, strings.NewReader(""), &bytes.Buffer{}, errors.New("program was killed"))
+	if got := clierr.Code(err); got != 130 {
+		t.Errorf("code = %d, want 130", got)
+	}
+	if err == nil || !strings.Contains(err.Error(), "canceled") || !strings.Contains(err.Error(), "disk full") {
+		t.Errorf("err = %v, want both the interruption and the failure", err)
 	}
 }

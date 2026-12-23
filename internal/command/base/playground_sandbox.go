@@ -50,7 +50,7 @@ func (c *Command) runSandbox(ctx context.Context, reset bool) error {
 		Endpoint:   sess.Endpoint(),
 		Workspaces: sess.Workspaces(),
 	})
-	return playgroundCanceled(ctx, finishSandbox(ctx, sess, os.Stdin, os.Stderr, runErr))
+	return finishSandbox(ctx, sess, os.Stdin, os.Stderr, runErr)
 }
 
 // errCanceled is the whole message of an interrupted playground.
@@ -92,7 +92,7 @@ func finishSandbox(ctx context.Context, s sandboxSession, in io.Reader, out io.W
 			saveErr = s.Save()
 		}
 	}
-	return errors.Join(runErr, stopErr, saveErr, s.Close())
+	return errors.Join(playgroundCanceled(ctx, runErr), stopErr, saveErr, s.Close())
 }
 
 // askKeepCtx is askKeep that gives up (answering no) when ctx is cancelled.
