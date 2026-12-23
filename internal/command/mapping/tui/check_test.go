@@ -12,7 +12,7 @@ import (
 func openCheck(fs []mapping.Finding, model, modelPath string, missing []string) func(*Session) component {
 	return func(s *Session) component {
 		c := newCheckView(s)
-		c.set(fs, model, modelPath, missing)
+		c.set(fs, model, modelPath, missing, nil, 0)
 		return c
 	}
 }
@@ -128,12 +128,12 @@ func TestCheckKeepsItsSelectionAcrossSet(t *testing.T) {
 	h.view(80, 14)
 	h.press("down", "down")
 	c := topAs[*checkView](t, h)
-	c.set(fs, "", "", nil)
+	c.set(fs, "", "", nil, nil, 0)
 	h.view(80, 14)
 	if it, _ := c.list.Selected(); it.Index != 2 {
 		t.Fatalf("after set the selection is row %d, want 2", it.Index)
 	}
-	c.set(fs[:2], "", "", nil)
+	c.set(fs[:2], "", "", nil, nil, 0)
 	if it, _ := c.list.Selected(); it.Index != 1 {
 		t.Fatalf("after fewer rows the selection is row %d, want the last, 1", it.Index)
 	}
@@ -177,7 +177,7 @@ func TestANarrowCheckRowKeepsItsMessage(t *testing.T) {
 	msg := "this message is long enough to be cut"
 	s := &Session{Doc: &mapping.Document{Rules: []mapping.Rule{{Name: name}}}}
 	c := newCheckView(s)
-	c.set([]mapping.Finding{{Rule: 0, Field: field, Message: msg}}, "", "", nil)
+	c.set([]mapping.Finding{{Rule: 0, Field: field, Message: msg}}, "", "", nil, nil, 0)
 	rowAt := func(width int) string {
 		for _, l := range strings.Split(plain(c.View(width, 8)), "\n") {
 			if strings.Contains(l, "rrrr") {

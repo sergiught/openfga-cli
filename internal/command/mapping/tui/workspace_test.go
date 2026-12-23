@@ -254,7 +254,7 @@ func TestAFilterResultReachesItsPaneAfterSwitching(t *testing.T) {
 	h.w.check.set([]mapping.Finding{
 		{Rule: -1, Message: "first finding"},
 		{Rule: -1, Message: "second finding"},
-	}, "", "", nil)
+	}, "", "", nil, nil, 0)
 	h.press("2", "/")
 	h.typeText("first")
 	h.press("enter")
@@ -306,7 +306,7 @@ func TestJumpOpensTheSection(t *testing.T) {
 		"":          "*tui.ruleSpoke",
 	} {
 		h := freshWs(t, d)
-		h.w.check.set([]mapping.Finding{{Rule: 1, Section: section, Message: "x"}}, "", "", nil)
+		h.w.check.set([]mapping.Finding{{Rule: 1, Section: section, Message: "x"}}, "", "", nil, nil, 0)
 		h.press("2", "enter")
 		top := h.topOf(paneRules)
 		if h.w.active != paneRules || fmt.Sprintf("%T", top) != want {
@@ -324,7 +324,7 @@ func TestJumpOpensTheSection(t *testing.T) {
 		t.Fatalf("fixture: err = %v, editable = %v", err, f != nil && f.Editable)
 	}
 	h := newWsHarness(t, opened{path: "ro.yaml", file: f}, Options{})
-	h.w.check.set([]mapping.Finding{{Rule: 0, Section: "tuple", Message: "x"}}, "", "", nil)
+	h.w.check.set([]mapping.Finding{{Rule: 0, Section: "tuple", Message: "x"}}, "", "", nil, nil, 0)
 	h.press("2", "enter")
 	if _, ok := h.topOf(paneRules).(*ruleSpoke); !ok {
 		t.Fatalf("read-only jump: top is %T, want the rule's spoke", h.topOf(paneRules))

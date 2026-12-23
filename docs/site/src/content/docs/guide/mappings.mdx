@@ -88,6 +88,11 @@ The **Check** pane (`2`) lists everything wrong with the mapping, and the model
 types and relations it writes that the model lacks. `enter` on a finding opens
 the rule it belongs to.
 
+When there are no findings, the pane also shows which relations the mapping
+writes: a meter over the model's directly assignable relations, then each type
+with the written ones ticked. Tuples that choose their type or relation from the
+event are counted separately, and a short window leaves types out.
+
 From the CLI, check a file against a model file, offline:
 
 ```bash
@@ -172,6 +177,11 @@ to paste events, then:
 | `a` | apply the plan on screen; `y` confirms. With nothing to change it says so instead |
 | `q` or `ctrl+c` | stop while events are being sent, between requests |
 | `r` | after a failure or a stop, plan again from the event that did not finish |
+
+While it cannot list events, or has none, the pane shows the steps left (file
+loads, store set, file saved, events chosen) and how to take the next one. A
+plan's writes are green and its deletes red, and a meter follows the events as
+they are planned or applied.
 
 Apply uses the saved file: save your edits with `ctrl+s` before planning.
 

@@ -44,6 +44,16 @@ func (h *wsHarness) applyBody() string {
 // eventLabels is every row the Apply pane lists.
 func (h *wsHarness) eventLabels() []string { return h.w.apply.labels() }
 
+// saysOnly is whether body holds the blocked message want and no other.
+func saysOnly(body, want string) bool {
+	for _, m := range []string{applyMustLoad, applyNoStore, "The store cannot be used", applyMustSave} {
+		if m = flat(m); strings.Contains(body, m) != strings.HasPrefix(want, m) {
+			return false
+		}
+	}
+	return strings.Contains(body, want)
+}
+
 func TestApplyIsTheFourthPane(t *testing.T) {
 	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
 	icons.Apply(icons.ModeUnicode)
@@ -98,7 +108,7 @@ func TestApplyWithoutAStoreSaysHowToSetOne(t *testing.T) {
 	h.press("4")
 	want := "No store is set. Apply writes to the active profile's store: set one with ofga profiles " +
 		"set store_id <id>, or start ofga mappings with --store-id."
-	if got := h.applyBody(); got != flat(want) {
+	if got := h.applyBody(); !saysOnly(got, flat(want)) {
 		t.Fatalf("body = %q, want %q", got, flat(want))
 	}
 	h.press("v", "o")
@@ -120,7 +130,7 @@ func TestApplyWithAnUnusableStoreSaysWhy(t *testing.T) {
 	}
 	h.press("4")
 	want := `The store cannot be used: store ID "my-store" (from profile) is not valid: it must be a ULID`
-	if got := h.applyBody(); got != flat(want) {
+	if got := h.applyBody(); !saysOnly(got, flat(want)) {
 		t.Fatalf("body = %q, want %q", got, flat(want))
 	}
 	if v := h.w.View(); strings.Contains(v, "\x1b]") || strings.Contains(v, "\x07") {
@@ -134,7 +144,7 @@ func TestApplyWithAnUnusableStoreSaysWhy(t *testing.T) {
 	b := brokenWs(t)
 	b.w.opts.ApplyErr = "store ID \"my-store\" is not valid"
 	b.press("4")
-	if got := b.applyBody(); got != flat(applyMustLoad) {
+	if got := b.applyBody(); !saysOnly(got, flat(applyMustLoad)) {
 		t.Fatalf("body = %q, want %q", got, flat(applyMustLoad))
 	}
 }
@@ -144,7 +154,7 @@ func TestApplyNeedsASavedFile(t *testing.T) {
 	h := newWsHarness(t, opened{path: path, doc: recipeDoc(t, "organization.member.added")},
 		Options{Apply: applyTarget(&fakeStore{})})
 	h.press("4")
-	if got, want := h.applyBody(), flat("Apply uses the saved file. Save it first with ctrl+s."); got != want {
+	if got, want := h.applyBody(), flat("Apply uses the saved file. Save it first with ctrl+s."); !saysOnly(got, want) {
 		t.Fatalf("body = %q, want %q", got, want)
 	}
 	h.press("v")
@@ -191,7 +201,7 @@ func TestApplyOnABrokenFileSaysItMustLoad(t *testing.T) {
 	if h.w.active != paneApply {
 		t.Fatalf("4 on a broken file: active = %d", h.w.active)
 	}
-	if got, want := h.applyBody(), flat("Apply needs the file to load first. e opens it in your editor."); got != want {
+	if got, want := h.applyBody(), flat("Apply needs the file to load first. e opens it in your editor."); !saysOnly(got, want) {
 		t.Fatalf("body = %q, want %q", got, want)
 	}
 	h.press("v", "/")

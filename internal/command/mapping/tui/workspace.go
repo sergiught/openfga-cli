@@ -671,10 +671,13 @@ func (w *workspace) checkRendered(r rendered) {
 		w.findings = mapping.Check(r.file, w.sess.Index)
 	}
 	var missing []string
+	var uses []mapping.RelationUse
+	var unknown int
 	if w.loadErr == nil && w.sess.Index != nil {
 		missing = mapping.MissingTypes(&w.doc, w.sess.Index)
+		uses, unknown = mapping.RelationUses(&w.doc, w.sess.Index)
 	}
-	w.check.set(w.findings, w.modelName(), w.model.path, missing)
+	w.check.set(w.findings, w.modelName(), w.model.path, missing, uses, unknown)
 }
 
 // epochOf is the current generation of pane p's stack, or of the overlay.

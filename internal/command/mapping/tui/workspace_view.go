@@ -100,7 +100,7 @@ func (w *workspace) mainBody() string {
 func (w *workspace) paneBody(p pane, width, height int) string {
 	if p == paneApply {
 		if why := w.applyBlocked(); why != "" {
-			return style.Subtitle.Width(width).Render(why)
+			return w.blockedSteps(width, why)
 		}
 	} else if w.loadErr != nil && p != paneCheck {
 		return style.Subtitle.Width(width).Render(mustLoad)

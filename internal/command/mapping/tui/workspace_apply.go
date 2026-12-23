@@ -72,6 +72,17 @@ func (w *workspace) applyBlocked() string {
 	return ""
 }
 
+// blockedSteps is applySteps for why, applyBlocked's reason.
+func (w *workspace) blockedSteps(width int, why string) string {
+	switch why {
+	case applyMustLoad:
+		return applySteps(width, 0, style.Subtitle.Render(why), "")
+	case applyMustSave:
+		return applySteps(width, 2, style.Subtitle.Render(why), style.SanitizeTerminal(w.storeLabel()))
+	}
+	return applySteps(width, 1, style.Subtitle.Render(why), "")
+}
+
 // applyShown is what showing the Apply pane does: the events of the file as it
 // is now, and the first time, the store's name, looked up in the background.
 func (w *workspace) applyShown() tea.Cmd {
@@ -228,7 +239,7 @@ func (w *workspace) startPlan(from int, confirm bool) tea.Cmd {
 	w.pending = &applyPlan{key: w.planKey(), from: from}
 	w.confirmNext = confirm
 	w.busy++
-	c.running = fmt.Sprintf("planning event 1 of %d", len(events)+1-from)
+	c.progress("planning", 0, len(events)+1-from)
 	run := func() tea.Msg {
 		defer close(feed)
 		p, err := mapping.PlanEvents(ctx, m, events, from, reader, func(done, total int) {
@@ -244,7 +255,7 @@ func (w *workspace) planProgress(msg planProgressMsg) tea.Cmd {
 	if msg.gen != w.applyGen || w.pending == nil {
 		return nil
 	}
-	w.apply.running = fmt.Sprintf("planning event %d of %d", min(msg.done+1, msg.total), msg.total)
+	w.apply.progress("planning", msg.done, msg.total)
 	return readFeed(w.applyFeed)
 }
 
@@ -259,7 +270,7 @@ func (w *workspace) planDone(msg planDoneMsg) tea.Cmd {
 	p, confirm := w.pending, w.confirmNext
 	w.endRun()
 	c := w.apply
-	c.running = ""
+	c.idle()
 	if msg.err != nil {
 		c.planErr = sanitizedLines(msg.err.Error())
 		return nil
@@ -298,7 +309,7 @@ func (w *workspace) cancelPlanning() bool {
 	}
 	w.endRun()
 	w.applyGen++
-	w.apply.running = ""
+	w.apply.idle()
 	return true
 }
 
@@ -398,7 +409,8 @@ func (w *workspace) startApply(p *applyPlan) tea.Cmd {
 	c := w.apply
 	c.clearResume()
 	c.planErr = nil
-	c.applying, c.running = true, fmt.Sprintf("applying event 1 of %d", len(plan.Events))
+	c.applying = true
+	c.progress("applying", 0, len(plan.Events))
 	// A stop cancels ctx, which Execute checks before each request. The
 	// request in flight runs on the workspace's context instead, so it
 	// finishes rather than being cut off halfway.
@@ -418,7 +430,7 @@ func (w *workspace) applyProgress(msg applyProgressMsg) tea.Cmd {
 	if msg.gen != w.applyGen || !w.applying {
 		return nil
 	}
-	w.apply.running = fmt.Sprintf("applying event %d of %d", min(msg.done+1, msg.total), msg.total)
+	w.apply.progress("applying", msg.done, msg.total)
 	return readFeed(w.applyFeed)
 }
 
@@ -432,7 +444,8 @@ func (w *workspace) applyDone(msg applyDoneMsg) tea.Cmd {
 	w.endRun()
 	c := w.apply
 	p := c.plan
-	c.applying, c.running = false, ""
+	c.applying = false
+	c.idle()
 	c.setPlan(nil)
 	if msg.err == nil {
 		c.outcome = icons.I().Check

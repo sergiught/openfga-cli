@@ -126,7 +126,7 @@ func TestWorkspaceFrameCannotBeDrivenByTheFile(t *testing.T) {
 	h := newWsHarness(t, o, Options{})
 	h.run()
 	h.w.findings = []mapping.Finding{{Rule: 0, Message: "bad\x1b]0;pwned\x07 \u009b31m \u202e finding"}}
-	h.w.check.set(h.w.findings, "", "", nil)
+	h.w.check.set(h.w.findings, "", "", nil, nil, 0)
 	// What each pane shows of the hostile text once it is sanitized.
 	for p, shown := range map[string]string{"1": "r31m", "2": "finding", "3": "t"} {
 		h.press(p)

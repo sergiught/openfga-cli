@@ -3,6 +3,7 @@ package tui
 import (
 	"bytes"
 	"fmt"
+	"image/color"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -11,10 +12,13 @@ import (
 
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // applyEvent is one row: an event and where it came from.
@@ -80,8 +84,10 @@ type applyView struct {
 	resumeAt  int      // the event r plans again from; 0 when r is not offered
 	resumeHow []string // the CLI command that resumes, then what it needs, sanitized
 	running   string   // "planning event 2 of 5" or "applying event 1 of 3"; "" when idle
-	applying  bool     // events are being sent: the keys that would change them are refused
-	outcome   string   // ✓ or ✗ after an apply, until the next plan
+	done      int      // the events behind the running line, of total
+	total     int
+	applying  bool   // events are being sent: the keys that would change them are refused
+	outcome   string // ✓ or ✗ after an apply, until the next plan
 }
 
 func newApplyView(s *Session, dir string) *applyView {
@@ -208,6 +214,16 @@ func (c *applyView) clearResume() {
 	c.outcome = ""
 }
 
+// progress words the running line: verb ("planning" or "applying") an event,
+// done of total behind it.
+func (c *applyView) progress(verb string, done, total int) {
+	c.done, c.total = done, total
+	c.running = fmt.Sprintf("%s event %d of %d", verb, min(done+1, total), total)
+}
+
+// idle clears the running line.
+func (c *applyView) idle() { c.running, c.done, c.total = "", 0, 0 }
+
 // below is what shows under the count, past the progress line, wrapped at
 // width (0 leaves it as it is): the plan, or else why planning failed above
 // the last report. The resume command wraps as a command, so a copy of only
@@ -220,7 +236,16 @@ func (c *applyView) below(width int) []string {
 		}
 	}
 	if c.plan != nil {
-		add(c.planText...)
+		// Coloured after wrapping, so the text and the scrolling stay put.
+		for _, l := range c.planText {
+			wrapped := wrapLine(l, width)
+			if fg := planColour(l); fg != nil {
+				for i, r := range wrapped {
+					wrapped[i] = viz.Fg(fg, r)
+				}
+			}
+			rows = append(rows, wrapped...)
+		}
 		return rows
 	}
 	add(c.planErr...)
@@ -233,6 +258,48 @@ func (c *applyView) below(width int) []string {
 		add(c.resumeHow[1:]...)
 	}
 	return rows
+}
+
+// planColour is what a line of the plan is drawn in, nil for as it is: green
+// for a write, red for a delete, faint for an event's header.
+func planColour(line string) color.Color {
+	switch {
+	case strings.HasPrefix(line, "  + "):
+		return style.Green
+	case strings.HasPrefix(line, "  - "):
+		return style.Red
+	case strings.HasPrefix(line, "event "):
+		return style.Faintc
+	}
+	return nil
+}
+
+// applySteps is the pane when it cannot list events, or has none: what has to
+// be done, in the order applyBlocked checks it. next is the one needed now and
+// why is shown under it; store names the store once that step is done, "" when
+// the subtitle does already.
+func applySteps(width, next int, why, store string) string {
+	var out []string
+	for i, name := range []string{"File loads", "Store set", "File saved", "Events chosen"} {
+		if i == 1 && i < next && store != "" {
+			name += ": " + store
+		}
+		switch {
+		case i < next:
+			name = viz.Fg(style.Green, icons.I().Check) + " " + name
+		case i == next:
+			name = viz.Fg(style.Red, icons.I().Cross) + " " + name
+		default:
+			name = style.Faint.Render(icons.ASCII("○") + " " + name)
+		}
+		out = append(out, wrapLine(name, width)...)
+		if i == next {
+			for _, l := range strings.Split(lipgloss.NewStyle().Width(max(width-2, 1)).Render(why), "\n") {
+				out = append(out, "  "+l)
+			}
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // dropped asks the host to drop the plan, because of why.
@@ -399,7 +466,13 @@ func (c *applyView) key(k tea.KeyPressMsg) tea.Cmd {
 
 func (c *applyView) View(width, height int) string {
 	if len(c.events) == 0 {
-		return emptyState("No events yet: the file has no tests or samples.", "v", "paste some, or o to load a file")
+		why := emptyState("No events yet: the file has no tests or samples.", "v", "paste some, or o to load a file")
+		steps := applySteps(width, 3, why, "")
+		if lipgloss.Height(steps) > height {
+			// A short pane gives up the blank line so the keys stay in view.
+			steps = applySteps(width, 3, strings.Replace(why, "\n\n", "\n", 1), "")
+		}
+		return steps
 	}
 	count := style.Subtitle.Render(fmt.Sprintf("%d of %s selected", c.selected(), mapping.Plural(len(c.events), "event")))
 	below := c.below(width)
@@ -415,6 +488,12 @@ func (c *applyView) View(width, height int) string {
 	if c.running != "" {
 		room--
 		head += style.Subtitle.Render(c.running) + "\n"
+		// The meter takes a row only when the list and the plan keep theirs
+		// without it.
+		if c.total > 0 && room-1 >= listMin+min(belowMin, len(below)) {
+			room--
+			head += viz.Meter(float64(c.done)/float64(c.total), min(width, 40), style.Primary) + "\n"
+		}
 	}
 	floor := listMin
 	if len(below) > 0 {
