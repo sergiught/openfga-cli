@@ -210,8 +210,13 @@ func TestGlyphSwitchMatchesAFreshModel(t *testing.T) {
 // Redrawing the rows leaves the cursor and the "/" find where they were.
 func TestGlyphSwitchKeepsSelectionAndFilter(t *testing.T) {
 	configtest.Isolate(t)
-	prevIcons := icons.Current()
-	t.Cleanup(func() { icons.Apply(prevIcons) })
+	// applyTheme decides whether things move, so motion is put back too.
+	prevIcons, prevTheme, prevMotion := icons.Current(), style.Active, motion.Enable(false)
+	t.Cleanup(func() {
+		icons.Apply(prevIcons)
+		style.Apply(prevTheme)
+		motion.Enable(prevMotion)
+	})
 
 	m := newTestModel().(Model)
 	var tuples []openfga.Tuple
@@ -225,7 +230,6 @@ func TestGlyphSwitchKeepsSelectionAndFilter(t *testing.T) {
 	page := m.tuplesList.Model.Paginator.Page
 	m.cycleIcons()
 	m.applyTheme("dracula")
-	t.Cleanup(func() { style.SetTheme("catppuccin") })
 
 	if got := m.tuplesList.Model.Index(); got != 41 {
 		t.Errorf("cursor = %d, want 41", got)
