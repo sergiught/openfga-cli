@@ -1,14 +1,19 @@
 package playground
 
 import (
+	"errors"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 func quits(cmd tea.Cmd) bool {
@@ -185,4 +190,66 @@ func TestFooterLeavesOutKeysThatDoNothing(t *testing.T) {
 	m.width, m.section, m.focus = 150, secModel, shell.FocusPanel
 	m.opt.view = optReview
 	lacks("nothing to optimize", m, "accept", "a all", "write", "benchmark selection")
+}
+
+// Flags and the environment can point a session somewhere else than its profile
+// does; Profiles must show the server in use.
+func TestProfilesShowTheAddressInUse(t *testing.T) {
+	configtest.Isolate(t)
+	m := newTestModel().(Model)
+	m.section, m.focus = secProfiles, shell.FocusPanel
+	m.apiURL = "http://fga.internal:9000"
+	m.populateProfiles()
+	got := plainView(m)
+	for _, want := range []string{"active · http://fga.internal:9000", "API URL", "In profile"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in:\n%s", want, got)
+		}
+	}
+	m.apiURL = ""
+	m.populateProfiles()
+	if got := plainView(m); strings.Contains(got, "In profile") {
+		t.Errorf("a profile used as saved says so twice:\n%s", got)
+	}
+}
+
+// With no store open, the reason is what the user has to act on.
+func TestNoStoreSaysWhy(t *testing.T) {
+	configtest.Isolate(t)
+	refused := func(code int) error {
+		return &openfga.AuthenticationError{ErrorResponse: &openfga.ErrorResponse{Response: &http.Response{StatusCode: code}}}
+	}
+	for _, tc := range []struct {
+		name         string
+		err          error
+		conn, stores string
+		tuples       string
+	}{
+		{"no stores", nil, "connected", "No stores yet", "Select a store first (press 2)"},
+		{"server down", &url.Error{Op: "Post", URL: "http://localhost:8080", Err: errors.New("connection refused")},
+			"connection lost", "Can't reach", "Can't reach"},
+		{"bad credentials", refused(http.StatusUnauthorized), "access refused", "did not accept your credentials", "Select a store first (press 2)"},
+		{"no permission", refused(http.StatusForbidden), "access refused", "No permission to manage stores", "Select a store first (press 2)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := newTestModel().(Model)
+			base.storeID, base.storesLoaded = "", false
+			msg := storesLoadedMsg{err: tc.err}
+			base.stores, base.tuples, base.changes = nil, nil, nil
+			tm, _ := base.Update(msg)
+			m := tm.(Model)
+			m.toasts = toast.New()
+			m.section, m.focus = secStores, shell.FocusPanel
+			got := plainView(m)
+			if !strings.Contains(got, tc.conn) || strings.Contains(got, "disconnected") || !strings.Contains(got, tc.stores) {
+				t.Errorf("want %q and %q in:\n%s", tc.conn, tc.stores, got)
+			}
+			for _, sec := range []section{secModel, secTuples, secChanges, secQuery, secAssertions} {
+				m.section = sec
+				if got := plainView(m); !strings.Contains(got, tc.tuples) {
+					t.Errorf("section %d: want %q in:\n%s", sec, tc.tuples, got)
+				}
+			}
+		})
+	}
 }

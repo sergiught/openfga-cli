@@ -300,10 +300,14 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// empty "no stores" list plus a red error toast, which together
 				// misread as "this server has no stores" when the real cause is a
 				// missing permission to manage them.
-				m.storesForbidden = true
+				m.storesForbidden, m.badCredentials = true, isCredentialsErr(msg.err)
+				m.connLost = false // it answered
 				m.stores, m.storesLoaded = nil, false
 				m.populateStores()
 				m.status = "no permission to manage stores on this server"
+				if m.badCredentials {
+					m.status = "the server did not accept your credentials"
+				}
 				return m, m.toasts.Push(toast.Info, m.status)
 			}
 			m.storesForbidden = false

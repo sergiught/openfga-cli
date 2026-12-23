@@ -88,11 +88,14 @@ func (m Model) profilePreview() (string, string) {
 	if it.ID == m.profile {
 		title += "  · active"
 	}
-	rows := [][2]string{
-		{"API URL", p.APIURL},
+	rows := [][2]string{{"API URL", p.APIURL}}
+	if u := m.addressInUse(it.ID); u != "" {
+		rows = [][2]string{{"API URL", u}, {"In profile", p.APIURL}}
+	}
+	rows = append(rows, [][2]string{
 		{"Store", autoField(p.StoreID)},
 		{"Model", autoField(p.ModelID)},
-	}
+	}...)
 	rows = append(rows, authPreviewRows(p.ResolvedAuth())...)
 	return title, m.kvCard(rows)
 }

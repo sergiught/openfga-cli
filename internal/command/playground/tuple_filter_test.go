@@ -537,14 +537,17 @@ func TestFilterDialogDoesNotCryRefusalMidFlight(t *testing.T) {
 }
 
 func TestTupleHintFilterAware(t *testing.T) {
-	if got := tupleHint("", true); got != "Select a store first (press 2)" {
-		t.Fatalf("no-store hint must win, got %q", got)
-	}
-	if got := tupleHint("store-1", false); !strings.Contains(got, "press a to add") {
+	m := newTestModel().(Model)
+	if got := ansi.Strip(m.tupleEmptyBody()); !strings.Contains(got, "add a tuple") {
 		t.Fatalf("unfiltered empty hint should suggest adding, got %q", got)
 	}
-	if got := tupleHint("store-1", true); !strings.Contains(got, "press f") {
+	m.tupleFilters.applied = tupleFilter{User: "user:anne"}
+	if got := ansi.Strip(m.tupleEmptyBody()); !strings.Contains(got, "press f") {
 		t.Fatalf("filtered empty hint should point at f, got %q", got)
+	}
+	m.storeID = ""
+	if got := ansi.Strip(m.tupleEmptyBody()); got != "Select a store first (press 2)" {
+		t.Fatalf("no-store hint must win, got %q", got)
 	}
 }
 

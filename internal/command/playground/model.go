@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -285,6 +286,9 @@ type Model struct {
 	// lack of permission (401/403). The Stores panel then shows a "no permission
 	// to manage stores" notice instead of an empty "no stores" state.
 	storesForbidden bool
+	// badCredentials narrows storesForbidden to a 401: the server did not
+	// accept who is asking, so no permission would help.
+	badCredentials bool
 
 	storeCreating     bool
 	storeDeleting     bool
@@ -779,6 +783,12 @@ func isPermissionErr(err error) bool {
 	return errors.As(err, &authErr)
 }
 
+// isCredentialsErr is isPermissionErr for a 401 only.
+func isCredentialsErr(err error) bool {
+	var authErr *openfga.AuthenticationError
+	return errors.As(err, &authErr) && authErr.StatusCode() == http.StatusUnauthorized
+}
+
 // Run launches the playground.
 func Run(ctx context.Context, cli *cli.CLI) error {
 	appearance.Detect(cli)
@@ -1230,6 +1240,9 @@ func (m *Model) populateProfiles() {
 		p, _ := m.cli.Config.Get(name)
 		safeName := safeText(name)
 		desc := safeText(p.APIURL)
+		if u := m.addressInUse(name); u != "" {
+			desc = safeText(u)
+		}
 		if name == m.profile {
 			desc = "active · " + desc
 		}
@@ -2180,7 +2193,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.showRes = false
 	m.resFromAssert = false
 	m.resTree, m.resCut = nil, false
-	m.connLost = false
+	m.connLost, m.storesForbidden = false, false
 	m.storeCreating = false
 	m.storeDeleting = false
 	m.modelApplying = false
@@ -2372,6 +2385,17 @@ func (m *Model) endLoad() {
 		m.pendingLoads--
 	}
 	m.loading = m.pendingLoads > 0
+}
+
+// addressInUse is the server this session talks to when a flag or the
+// environment points the active profile somewhere else than it was saved with,
+// and "" for any other profile.
+func (m Model) addressInUse(profile string) string {
+	p, _ := m.cli.Config.Get(profile)
+	if profile != m.profile || m.apiURL == "" || p.APIURL == "" || p.APIURL == m.apiURL {
+		return ""
+	}
+	return m.apiURL
 }
 
 // activeAPIURL is the API URL the current connection targets: a one-shot flag

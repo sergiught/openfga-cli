@@ -296,6 +296,9 @@ func (m Model) sectionBody() string {
 			switch {
 			case m.loading:
 				body = m.spinner.View() + " loading stores…"
+			case m.storesForbidden && m.badCredentials:
+				body = style.Warn.Render("The server did not accept your credentials.") + "\n" +
+					style.Faint.Render("Edit the profile's auth (press 1, then e), or switch to another one.")
 			case m.storesForbidden:
 				// Listing stores was rejected for lack of permission — don't imply
 				// the server is simply empty or invite a create that will be denied.
@@ -318,7 +321,7 @@ func (m Model) sectionBody() string {
 		if m.editorOpen {
 			body = m.editorBody()
 		} else if m.storeID == "" {
-			body = style.Faint.Render("Select a store first (press 2)")
+			body = m.noStoreBody()
 		} else if m.loading && len(m.graph.Types) == 0 {
 			body = m.spinner.View() + " loading model…"
 		} else if len(m.graph.Types) == 0 {
@@ -662,7 +665,7 @@ func (m Model) queryStripNarrow() bool {
 
 func (m Model) queryBody() string {
 	if m.storeID == "" {
-		return style.Faint.Render("Select a store first (press 2)")
+		return m.noStoreBody()
 	}
 
 	// Resolution tree takes over the panel when open.
@@ -863,7 +866,7 @@ func histNotation(h histEntry) string {
 
 func (m Model) assertionsBody() string {
 	if m.storeID == "" {
-		return style.Faint.Render("Select a store first (press 2)")
+		return m.noStoreBody()
 	}
 	if m.loading && len(m.assertions) == 0 {
 		return m.spinner.View() + " loading…"
@@ -948,16 +951,13 @@ func localClock(t time.Time) string { return t.Local().Format("15:04:05") }
 
 // --- helpers ---
 
-func tupleHint(storeID string, filtered bool) string {
-	if storeID == "" {
-		return "Select a store first (press 2)"
+// noStoreBody is what a section that needs a store shows without one. A server
+// that can't be reached is the reason there is none to select.
+func (m Model) noStoreBody() string {
+	if m.connLost {
+		return style.Failure.Render("Can't reach " + safeText(m.activeAPIURL()) + " — press 2, then r to retry")
 	}
-	if filtered {
-		// Shorter than it wants to be: at 80 columns the longer phrasing clipped
-		// exactly the half that says what to do about it.
-		return "No matches — press f to edit or clear the server filter"
-	}
-	return "No tuples yet — press a to add one"
+	return style.Faint.Render("Select a store first (press 2)")
 }
 
 // emptyState sizes a shell.EmptyState to the main pane.
@@ -970,15 +970,20 @@ func (m Model) emptyState(icon, title, hint string) string {
 // matches nothing keeps its single line; a genuinely empty store gets the
 // centred empty state.
 func (m Model) tupleEmptyBody() string {
-	if m.storeID == "" || m.tupleFilters.applied.Active() {
-		return style.Faint.Render(tupleHint(m.storeID, m.tupleFilters.applied.Active()))
+	if m.storeID == "" {
+		return m.noStoreBody()
+	}
+	if m.tupleFilters.applied.Active() {
+		// Shorter than it wants to be: at 80 columns the longer phrasing clipped
+		// exactly the half that says what to do about it.
+		return style.Faint.Render("No matches — press f to edit or clear the server filter")
 	}
 	return m.emptyState(icons.I().Tuple, "No tuples yet", "[a] add a tuple")
 }
 
 func (m Model) changeEmptyBody() string {
 	if m.storeID == "" {
-		return style.Faint.Render(changeHint(m.storeID))
+		return m.noStoreBody()
 	}
 	return m.emptyState(icons.I().Change, "No changes yet", "Changes appear as tuples are written")
 }
@@ -990,13 +995,6 @@ func findHidesAllHint(rows int) string {
 	// Lead with the remedy: at 80 columns the other order clipped exactly the
 	// half that says what to do, which is what shortened the sibling hint above.
 	return "esc clear filter (hiding " + plural(rows, "row") + ")"
-}
-
-func changeHint(storeID string) string {
-	if storeID == "" {
-		return "Select a store first (press 2)"
-	}
-	return "No changes recorded yet"
 }
 
 // topBarPills is the right side of the top bar: profile, store and model
@@ -1022,7 +1020,9 @@ func (m Model) topBarPills() shell.TopBar {
 	switch {
 	case m.connLost:
 		t.Conn, t.ConnLabel = shell.ConnLost, "connection lost"
-	case m.storeID == "":
+	case m.storesForbidden && m.storeID == "":
+		t.Conn, t.ConnLabel = shell.ConnOffline, "access refused"
+	case m.storeID == "" && !m.storesLoaded:
 		t.Conn, t.ConnLabel = shell.ConnOffline, "disconnected"
 	}
 	return t
