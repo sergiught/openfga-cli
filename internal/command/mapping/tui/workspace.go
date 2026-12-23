@@ -122,6 +122,8 @@ type workspace struct {
 	ctx  context.Context
 	opts Options
 	path string
+	// wd and home shorten path on the top bar.
+	wd, home string
 
 	// file is what was loaded or last saved; nil while the file does not exist
 	// yet (fresh) or did not load (loadErr).
@@ -215,6 +217,9 @@ func newWorkspace(ctx context.Context, opts Options, o opened) *workspace {
 		spin: spinner.New(spinner.WithSpinner(icons.Spinner()),
 			spinner.WithStyle(lipgloss.NewStyle().Foreground(style.Primary))),
 	}
+	// For the top bar's short path. Either one unknown leaves the path as it is.
+	w.wd, _ = os.Getwd()
+	w.home, _ = os.UserHomeDir()
 	switch {
 	case o.file != nil:
 		w.doc = *o.file.Doc

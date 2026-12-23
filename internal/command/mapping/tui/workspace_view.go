@@ -140,7 +140,7 @@ func (w *workspace) topBarPills() shell.TopBar {
 	chrome := func(icon string) int { return 2 + lipgloss.Width(strings.TrimSpace(icon+" ")) + 1 }
 	label := ansi.Truncate(style.SanitizeTerminal(w.model.label), max(room/3-chrome(ic.Model), 6), "…")
 	modelW := lipgloss.Width(label) + chrome(ic.Model)
-	file := pathTail(style.SanitizeTerminal(w.path), max(room-modelW-1-chrome(ic.Tuple), 8))
+	file := shortPath(style.SanitizeTerminal(w.path), w.wd, w.home, max(room-modelW-1-chrome(ic.Tuple), 8))
 	return shell.TopBar{
 		Profile: shell.TopSeg{Icon: ic.Tuple, Text: file},
 		Model:   shell.TopSeg{Icon: ic.Model, Text: label},

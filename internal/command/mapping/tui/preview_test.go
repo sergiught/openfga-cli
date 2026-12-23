@@ -478,8 +478,9 @@ func TestPreviewPrintsUserRelationObject(t *testing.T) {
 		Sample: &mapping.Sample{Label: "a", Event: map[string]any{"type": "a"}},
 		Tuples: []mapping.Tuple{{User: "user:1", Relation: "member", Object: "organization:1"}},
 	}}}
-	view := plain(previewOn(doc, Focus{}).View(80, 40))
-	if !strings.Contains(view, "user:1  member  organization:1") {
+	// A pane too short for cards says the tuple on one line.
+	view := plain(previewOn(doc, Focus{}).View(80, 12))
+	if !strings.Contains(view, "user:1 ─ member ─▶ organization:1") {
 		t.Fatalf("the preview does not read user, relation, object:\n%s", view)
 	}
 }

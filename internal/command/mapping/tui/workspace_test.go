@@ -659,7 +659,7 @@ func TestTypingInAFormReachesThePreviewAndCheck(t *testing.T) {
 	}
 	h.press("tab", "tab") // user, relation, then the object
 	h.typeText("x")
-	if pane := plain(h.w.preview.View(100, 40)); !strings.Contains(pane, "xorganization:org_1234567890abcdef") {
+	if pane := plain(h.w.preview.View(100, 40)); !strings.Contains(pane, "│ xorganization") {
 		t.Fatalf("the preview did not follow the keystroke:\n%s", pane)
 	}
 	h.settleDebounce()

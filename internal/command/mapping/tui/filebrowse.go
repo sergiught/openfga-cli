@@ -216,6 +216,29 @@ func (c *fileBrowse) filtering() bool { return !c.typingPath && c.list.SettingFi
 
 func (c *fileBrowse) typing() bool { return c.typingPath }
 
+// shortPath is a file's path as the top bar says it: from the working
+// directory when the file is inside it, from ~ when inside home, and never
+// more than 40 columns of it.
+func shortPath(p, wd, home string, width int) string {
+	short := p
+	if rel, ok := relInside(wd, p); ok {
+		short = rel
+	} else if rel, ok := relInside(home, p); ok {
+		short = "~" + string(filepath.Separator) + rel
+	}
+	return pathTail(short, min(width, 40))
+}
+
+// relInside is p as named from dir, when p is under it. An empty dir or a
+// relative p has no such name.
+func relInside(dir, p string) (string, bool) {
+	if !filepath.IsAbs(p) {
+		return "", false
+	}
+	rel, err := filepath.Rel(dir, p)
+	return rel, err == nil && filepath.IsLocal(rel)
+}
+
 // pathTail shortens a directory path to fit, dropping whole segments from the
 // front. The last segments are the ones that say where you are; the first ones
 // are the part you could have guessed, which is why the generic truncation that

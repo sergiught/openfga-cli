@@ -3,17 +3,22 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
+	"image/color"
+	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/openfga/mapper"
 	"github.com/openfga/mapper/language"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // previewMode is which of the pane's two long sections is on show. They take
@@ -130,7 +135,7 @@ func (c *Preview) View(w, rows int) string {
 	if w < 20 {
 		return ""
 	}
-	eval := c.evaluationLines(w)
+	eval := c.evaluationLines(w, rows)
 	// A different payload starts at the top: an offset carried across would
 	// open the next rule's event somewhere in its middle.
 	if c.payload != c.payloadShown {
@@ -240,7 +245,9 @@ func diagLocation(d mapper.Diagnostic) string {
 	return fmt.Sprintf("line %d: ", d.Position.StartLine)
 }
 
-func (c *Preview) evaluationLines(w int) string {
+// evaluationLines is what the sample evaluates to, in w columns. rows is the
+// whole pane's height, which decides whether the tuples can be drawn.
+func (c *Preview) evaluationLines(w, rows int) string {
 	// An empty document's only diagnostic is that it has no rules yet, which
 	// is the thing the screen beside it is inviting the user to fix.
 	if len(c.s.Doc.Rules) == 0 {
@@ -266,23 +273,7 @@ func (c *Preview) evaluationLines(w int) string {
 		out = append(out, style.Failure.Render(
 			wrapText(sanitizeKeepingLines(Glyph(icons.I().Cross, c.p.EvalErr.Error())), w)))
 	}
-	for _, t := range c.p.Tuples {
-		action := string(t.Action)
-		if action == "" {
-			action = "write"
-		}
-		// An evaluated tuple is built from the user's own event payload.
-		text := fmt.Sprintf("%-6s %s  %s  %s", action, t.User, t.Relation, t.Object)
-		// A tuple FGA would refuse is not a good one, however cleanly it
-		// evaluated.
-		if err := mapping.CheckTuple(t); err != nil {
-			out = append(out, style.Failure.Render(wrapText(style.SanitizeTerminal(
-				Glyph(icons.I().Cross, text+" — "+err.Error())), w)))
-			continue
-		}
-		out = append(out, style.Success.Render(
-			wrapText(style.SanitizeTerminal(Glyph(icons.I().Check, text)), w)))
-	}
+	head := len(out)
 	for _, op := range c.p.Filters {
 		for _, f := range op.Filters {
 			out = append(out, lipgloss.NewStyle().Foreground(style.Primary).Render(
@@ -303,10 +294,109 @@ func (c *Preview) evaluationLines(w int) string {
 	if c.p.Evaluated && (c.p.OK() || c.p.OverBudget) {
 		out = append(out, budgetLine(c.p, w))
 	}
-	if len(out) == 0 {
+	with := func(tuples []string) string {
+		return strings.Join(slices.Concat(out[:head], tuples, out[head:]), "\n")
+	}
+	if len(out)+len(c.p.Tuples) == 0 {
 		return style.Faint.Render("no sample event yet")
 	}
-	return strings.Join(out, "\n")
+	// The drawings take at most half the pane, counting the section's header,
+	// so the file above them stays readable.
+	if tuples, ok := c.tupleRows(w, drawnTuple); ok && lipgloss.Height(with(tuples))+1 <= rows/2 {
+		return with(tuples)
+	}
+	tuples, ok := c.tupleRows(w, listedTuple)
+	if !ok {
+		tuples, _ = c.tupleRows(w, textTuple)
+	}
+	return with(tuples)
+}
+
+// goodForm is one way to show a good tuple in w columns, and whether it could
+// without cutting anything.
+type goodForm func(t language.Tuple, w int) (string, bool)
+
+// tupleRows is the sample's tuples in one form, in their order. It is false
+// when a tuple does not fit that form, so that they never mix.
+func (c *Preview) tupleRows(w int, form goodForm) ([]string, bool) {
+	var out []string
+	for _, t := range c.p.Tuples {
+		// A tuple FGA would refuse is not a good one, however cleanly it
+		// evaluated, and reads as text with its reason in every form.
+		if err := mapping.CheckTuple(t); err != nil {
+			out = append(out, style.Failure.Render(wrapText(style.SanitizeTerminal(
+				Glyph(icons.I().Cross, tupleLineText(t)+" — "+err.Error())), w)))
+			continue
+		}
+		s, ok := form(t, w)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, s)
+	}
+	return out, true
+}
+
+func actionOf(t language.Tuple) string {
+	if t.Action == "" {
+		return "write"
+	}
+	return string(t.Action)
+}
+
+func tupleLineText(t language.Tuple) string {
+	// An evaluated tuple is built from the user's own event payload.
+	return fmt.Sprintf("%-6s %s  %s  %s", actionOf(t), t.User, t.Relation, t.Object)
+}
+
+// withCondition is s followed by t's condition, when it has one.
+func withCondition(s string, t language.Tuple) string {
+	if cond := mapping.ConditionText(t, style.SanitizeTerminal); cond != "" {
+		return s + "  " + cond
+	}
+	return s
+}
+
+// tupleRef is t as viz draws it, in the colour of what happens to it.
+func tupleRef(t language.Tuple) (viz.TupleRef, color.Color) {
+	tint := style.Green
+	if t.Action == language.ActionDelete {
+		tint = style.Red
+	}
+	return viz.TupleRef{User: t.User, Relation: t.Relation, Object: t.Object}, tint
+}
+
+func drawnTuple(t language.Tuple, w int) (string, bool) {
+	ref, tint := tupleRef(t)
+	card := viz.Tuple(ref, w, tint)
+	// viz cuts what does not fit. An id may carry a … of its own, so a cut is
+	// one more of them than the ids have, or a part of an id gone missing.
+	shown, ids := ansi.Strip(card), style.SanitizeTerminal(t.User+t.Relation+t.Object)
+	if strings.Count(shown, "…") > strings.Count(ids, "…") {
+		return "", false
+	}
+	for _, part := range strings.FieldsFunc(t.User+":"+t.Object, func(r rune) bool { return r == ':' || r == '#' }) {
+		if !strings.Contains(shown, style.SanitizeTerminal(part)) {
+			return "", false
+		}
+	}
+	head := withCondition(Glyph(icons.I().Check, actionOf(t)), t)
+	return style.Success.Render(wrapText(style.SanitizeTerminal(head), w)) + "\n" + card, true
+}
+
+func listedTuple(t language.Tuple, w int) (string, bool) {
+	ref, tint := tupleRef(t)
+	line := style.Success.Render(Glyph(icons.I().Check, fmt.Sprintf("%-6s ", actionOf(t)))) +
+		viz.TupleLine(ref, math.MaxInt32, tint)
+	if cond := withCondition("", t); cond != "" {
+		line += style.Success.Render(cond)
+	}
+	return line, lipgloss.Width(line) <= w
+}
+
+func textTuple(t language.Tuple, w int) (string, bool) {
+	text := withCondition(Glyph(icons.I().Check, tupleLineText(t)), t)
+	return style.Success.Render(wrapText(style.SanitizeTerminal(text), w)), true
 }
 
 // isGuidedDiagnostic reports whether d is mapper's "must contain at least one
