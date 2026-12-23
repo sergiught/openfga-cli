@@ -94,12 +94,16 @@ func (m *wizardModel) viewString() string {
 
 	// Rows around the body: card border and padding (4) and the footer (1).
 	const chrome = 5
-	// Header tiers, richest first: the block wordmark, the one-line wordmark,
-	// then none. The richest one whose card holds the whole body wins; when
-	// none does, the body is windowed into what the tightest tier leaves.
+	// Header tiers, richest first: the logo beside the name, the name on one
+	// line, then neither. The richest one that fits the card's width and whose
+	// card holds the whole body wins; when none does, the body is windowed into
+	// what the tightest tier leaves.
+	name := style.Gradient("OpenFGA")
+	mark := lipgloss.JoinHorizontal(lipgloss.Center, strings.Join(logo.Mark(1), "\n"), "   ",
+		name+"\n"+style.Faint.Render("set up the ofga CLI"))
 	tiers := []string{
-		logo.Wordmark(-1) + "\n\n" + head + "\n\n",
-		style.Gradient("OPENFGA") + "\n\n" + head + "\n\n",
+		mark + "\n\n" + head + "\n\n",
+		name + "\n\n" + head + "\n\n",
 		head + "\n\n",
 		head + "\n",
 		titleLine + "\n", // last: the subtitle repeats what the body says
@@ -108,7 +112,7 @@ func (m *wizardModel) viewString() string {
 	header, rows := tiers[len(tiers)-1], 0
 	for i, t := range tiers {
 		r := m.height - chrome - strings.Count(t, "\n")
-		if natural <= r || i == len(tiers)-1 {
+		if (natural <= r && lipgloss.Width(t) <= inner) || i == len(tiers)-1 {
 			header, rows = t, r
 			break
 		}

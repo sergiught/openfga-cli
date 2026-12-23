@@ -297,8 +297,8 @@ func TestValidateURL(t *testing.T) {
 	}
 }
 
-// The card must fit the terminal: below 30 rows the five-row block wordmark
-// collapses to one line so the card (and its footer) is not clipped.
+// The card must fit the terminal: on a short one the logo gives way to a
+// one-line name, so the card (and its footer) is not clipped.
 func TestWizardCardFitsShortTerminals(t *testing.T) {
 	for _, size := range [][2]int{{70, 20}, {70, 24}, {70, 29}, {90, 30}, {90, 40}} {
 		m := newTestWizard(&fakeProber{})

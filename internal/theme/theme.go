@@ -48,7 +48,7 @@ type Theme struct {
 	// OnAccent is the text color placed on top of Primary backgrounds.
 	OnAccent color.Color
 
-	// GradStartHex/GradEndHex define the wordmark gradient endpoints as hex
+	// GradStartHex/GradEndHex define the brand gradient endpoints as hex
 	// strings (blended per-rune by style.Gradient). Empty = solid Primary.
 	GradStartHex string
 	GradEndHex   string
