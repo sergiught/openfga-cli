@@ -35,10 +35,12 @@ const addedTwice = twoRules + `  - name: added again
 // strayEvent is one no rule matches, so a sample of it makes no test.
 func strayEvent() map[string]any { return map[string]any{"type": "organization.updated"} }
 
-// applyBody is the Apply pane as it is drawn, with its wrapping undone.
+// applyBody is the Apply pane as it is drawn, with its wrapping undone: the
+// subtitle beside its title, then its body.
 func (h *wsHarness) applyBody() string {
 	mw, mh := h.w.mainSize()
-	return flat(plain(h.w.paneBody(paneApply, mw, mh)))
+	beside, _ := h.w.subtitle()
+	return flat(beside + plain(h.w.paneBody(paneApply, mw, mh)))
 }
 
 // eventLabels is every row the Apply pane lists.

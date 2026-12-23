@@ -208,6 +208,7 @@ func OpenTests(s *Session, at Focus) *Stack { return newStack(s, newTestList(s, 
 
 func newTestList(s *Session, at Focus) *testList {
 	c := &testList{s: s, at: at, list: uilist.New()}
+	c.list.HideTitleBar()
 	c.sync()
 	return c
 }
@@ -487,6 +488,8 @@ func (c *testList) help() (string, string) {
 
 func (c *testList) focus() Focus    { return c.at }
 func (c *testList) filtering() bool { return c.list.SettingFilter() }
+
+func (c *testList) filterView(w int) string { return c.list.FilterView(w) }
 
 func (c *testList) filterApplied() bool { return c.list.FilterApplied() }
 

@@ -49,6 +49,7 @@ type filterList struct {
 
 func newFilterList(s *Session, at Focus) *filterList {
 	c := &filterList{s: s, at: at, list: uilist.New()}
+	c.list.HideTitleBar()
 	c.sync()
 	return c
 }
@@ -199,6 +200,8 @@ func (c *filterList) help() (string, string) {
 
 func (c *filterList) focus() Focus    { return c.at }
 func (c *filterList) filtering() bool { return c.list.SettingFilter() }
+
+func (c *filterList) filterView(w int) string { return c.list.FilterView(w) }
 
 func (c *filterList) filterApplied() bool { return c.list.FilterApplied() }
 

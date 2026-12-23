@@ -32,6 +32,7 @@ func newPathPicker(s *Session, at Focus) (*pathPicker, string) {
 		return nil, noPathsMessage(s, at)
 	}
 	l := uilist.New()
+	l.HideTitleBar()
 	l.SetFilterPlaceholder("filter paths")
 	l.SetItems(items)
 	return &pathPicker{s: s, at: at, list: l}, ""
@@ -128,6 +129,8 @@ func (c *pathPicker) heading() (string, string) {
 
 func (c *pathPicker) focus() Focus    { return c.at }
 func (c *pathPicker) filtering() bool { return c.list.SettingFilter() }
+
+func (c *pathPicker) filterView(w int) string { return c.list.FilterView(w) }
 
 // insertPath splices expr into field idx of f at its caret: wrapped in `{{ }}`
 // when the field holds a template and the caret is not already inside one,

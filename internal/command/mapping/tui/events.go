@@ -118,6 +118,7 @@ type eventPick struct {
 
 func newEventPick(s *Session, at Focus, fork bool) *eventPick {
 	l := uilist.New()
+	l.HideTitleBar()
 	l.SetFilterPlaceholder("filter events")
 	// Compact: the catalog plus the two escapes do not fit on one page at
 	// title+description height, which would hide the escapes below the fold.
@@ -226,6 +227,8 @@ func (c *eventPick) help() (string, string) {
 }
 
 func (c *eventPick) filtering() bool { return c.list.SettingFilter() }
+
+func (c *eventPick) filterView(w int) string { return c.list.FilterView(w) }
 
 const (
 	maxEventPaste    = 256 << 10

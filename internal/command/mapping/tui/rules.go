@@ -42,6 +42,7 @@ type rulesHub struct {
 
 func newRulesHub(s *Session) *rulesHub {
 	c := &rulesHub{s: s, list: uilist.New()}
+	c.list.HideTitleBar()
 	c.sync()
 	return c
 }
@@ -237,6 +238,8 @@ func (c *rulesHub) focus() Focus {
 }
 
 func (c *rulesHub) filtering() bool { return c.list.SettingFilter() }
+
+func (c *rulesHub) filterView(w int) string { return c.list.FilterView(w) }
 
 func (c *rulesHub) filterApplied() bool { return c.list.FilterApplied() }
 

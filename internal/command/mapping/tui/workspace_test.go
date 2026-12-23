@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
@@ -952,5 +953,72 @@ func TestReplacedOverlayDropsMessagesIssuedBefore(t *testing.T) {
 	h.w.Update(after())
 	if rec.probes() != 1 {
 		t.Fatalf("a message for the current overlay was delivered %d times, want 1", rec.probes())
+	}
+}
+
+// A list starts under the heading's rule. Only what of its subtitle does not
+// fit beside the title comes between them, with one blank row after it. A
+// filter shows beside the title and moves nothing.
+func TestPaneListsStartUnderTheHeading(t *testing.T) {
+	findings := []mapping.Finding{{Rule: -1, Message: "first finding"}, {Rule: -1, Message: "second finding"}}
+	for _, tc := range []struct {
+		title, typed string
+		open         func(h *wsHarness)
+	}{
+		{"Rules", "member-a", func(*wsHarness) {}},
+		{"Tests", "added", func(h *wsHarness) { h.press("3") }},
+		{"Tuples", "organ", openSelectedTuples},
+		{"Check", "first", func(h *wsHarness) {
+			h.w.check.set(findings, "", "", nil, nil, 0)
+			h.press("2")
+		}},
+	} {
+		for _, size := range [][2]int{{160, 40}, {100, 30}, {80, 24}, {60, 20}} {
+			t.Run(fmt.Sprintf("%s/%dx%d", tc.title, size[0], size[1]), func(t *testing.T) {
+				h := loadedWs(t, twoRules)
+				h.resize(size[0], size[1])
+				tc.open(h)
+				// above is the main pane's rows from the heading to the list's
+				// first item, the selected one.
+				above := func() []string {
+					rows := strings.Split(h.view(), "\n")[1:] // not the top bar
+					if !h.w.sh.Collapsed() {
+						for i, r := range rows {
+							_, rows[i], _ = strings.Cut(r, "│")
+						}
+					} else {
+						rows = rows[2:] // nor the line under it and the tabs
+					}
+					from := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, tc.title) })
+					n := slices.IndexFunc(rows[max(from, 0):], func(r string) bool { return strings.HasPrefix(strings.TrimSpace(r), "┃") })
+					if from < 0 || n < 0 {
+						t.Fatalf("no heading, or no selected item under it:\n%s", h.view())
+					}
+					return rows[from : from+n]
+				}
+				_, sub := h.w.stacks[h.w.active].Heading()
+				before, want := above(), 2 // the title and its rule
+				if size[1] < 24 {
+					want = 1 // a short terminal has no rule
+				}
+				first, below, _ := strings.Cut(sub, "\n\n")
+				if !strings.Contains(before[0], first) {
+					below = sub
+				}
+				if below != "" {
+					w, _ := h.w.mainSize()
+					want += len(strings.Split(ansi.Wrap(below, w, ""), "\n")) + 1
+				}
+				if len(before) != want {
+					t.Errorf("the list starts %d rows under the title, want %d:\n%s", len(before), want, h.view())
+				}
+				h.press("/")
+				h.typeText(tc.typed)
+				h.run()
+				if got := above(); len(got) != len(before) || !strings.Contains(got[0], "filter: "+tc.typed) {
+					t.Errorf("filtering moved the list from row %d to %d, or does not show beside the title:\n%s", len(before), len(got), h.view())
+				}
+			})
+		}
 	}
 }

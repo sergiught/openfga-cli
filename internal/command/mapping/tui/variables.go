@@ -21,6 +21,7 @@ type varList struct {
 
 func newVarList(s *Session, at Focus) *varList {
 	c := &varList{s: s, at: at, list: uilist.New()}
+	c.list.HideTitleBar()
 	c.sync()
 	return c
 }
@@ -126,6 +127,8 @@ func (c *varList) help() (string, string) {
 
 func (c *varList) focus() Focus    { return c.at }
 func (c *varList) filtering() bool { return c.list.SettingFilter() }
+
+func (c *varList) filterView(w int) string { return c.list.FilterView(w) }
 
 func (c *varList) filterApplied() bool { return c.list.FilterApplied() }
 

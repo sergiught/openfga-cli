@@ -47,6 +47,12 @@ func (w *workspace) View() string {
 	w.sh.SetTop("", "", "")
 	w.sh.SetTopBar(w.topBarPills())
 	w.sh.SetMain(w.mainTitle(), w.mainBody())
+	beside, _ := w.subtitle()
+	w.sh.SetMainSubtitle(beside)
+	w.sh.SetMainFilter(nil)
+	if !w.paneHidden() {
+		w.sh.SetMainFilter(w.stacks[w.active].FilterView)
+	}
 	keys := w.keys()
 	_, tail := shell.SplitKeys(keys)
 	w.sh.SetActions(w.actions(keys))
@@ -85,6 +91,21 @@ func (w *workspace) mainTitle() string {
 	return title
 }
 
+// subtitle is the active pane's subtitle: its first paragraph beside the title
+// when it fits there, and what is left for the body.
+func (w *workspace) subtitle() (beside, below string) {
+	if w.paneHidden() {
+		return "", ""
+	}
+	_, sub := w.stacks[w.active].Heading()
+	mw, _ := w.mainSize()
+	first, rest, _ := strings.Cut(sub, "\n\n")
+	if lipgloss.Width(w.mainTitle())+2+lipgloss.Width(first) > mw {
+		return "", sub
+	}
+	return first, rest
+}
+
 func (w *workspace) mainBody() string {
 	mw, mh := w.mainSize()
 	if w.active == paneRules && w.previewShown() {
@@ -96,7 +117,8 @@ func (w *workspace) mainBody() string {
 	return fitHeight(w.paneBody(w.active, mw, mh), mh)
 }
 
-// paneBody is pane p's top component under its subtitle.
+// paneBody is pane p's top component, under what of its subtitle does not fit
+// beside the title.
 func (w *workspace) paneBody(p pane, width, height int) string {
 	if p == paneApply {
 		if why := w.applyBlocked(); why != "" {
@@ -110,8 +132,8 @@ func (w *workspace) paneBody(p pane, width, height int) string {
 	if banner := w.readOnlyBanner(width); banner != "" {
 		head = banner + "\n\n"
 	}
-	if _, sub := st.Heading(); sub != "" {
-		head += style.Subtitle.Width(width).Render(sub) + "\n\n"
+	if _, below := w.subtitle(); below != "" {
+		head += style.Subtitle.Width(width).Render(below) + "\n\n"
 	}
 	if p == paneApply && w.dirty {
 		head += style.Warn.Width(width).Render(applyUnsaved) + "\n\n"

@@ -35,6 +35,9 @@ type (
 	// filterApplied components host a list with a filter kept: the first esc
 	// clears it rather than leaving the list.
 	filterApplied interface{ filterApplied() bool }
+	// filterViewer components are a list whose filter the host's heading shows (see
+	// uilist.List.HideTitleBar).
+	filterViewer interface{ filterView(w int) string }
 	// typer components are taking text, so the host's single-key bindings
 	// (1-4, tab, q, ?) must reach them instead.
 	typer interface{ typing() bool }

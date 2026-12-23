@@ -35,6 +35,7 @@ type tupleList struct {
 
 func newTupleList(s *Session, at Focus) *tupleList {
 	c := &tupleList{s: s, at: at, list: uilist.New()}
+	c.list.HideTitleBar()
 	c.sync()
 	return c
 }
@@ -156,6 +157,8 @@ func (c *tupleList) heading() (string, string) {
 
 func (c *tupleList) focus() Focus    { return c.at }
 func (c *tupleList) filtering() bool { return c.list.SettingFilter() }
+
+func (c *tupleList) filterView(w int) string { return c.list.FilterView(w) }
 
 func (c *tupleList) filterApplied() bool { return c.list.FilterApplied() }
 

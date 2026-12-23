@@ -32,6 +32,7 @@ type checkView struct {
 
 func newCheckView(s *Session) *checkView {
 	l := uilist.New()
+	l.HideTitleBar()
 	l.SetCompact(true)
 	return &checkView{s: s, list: l}
 }
@@ -384,3 +385,5 @@ func (c *checkView) help() (string, string) {
 }
 
 func (c *checkView) filtering() bool { return c.list.SettingFilter() }
+
+func (c *checkView) filterView(w int) string { return c.list.FilterView(w) }

@@ -304,13 +304,13 @@ func TestApplyShowsProgress(t *testing.T) {
 		t.Fatalf("after one event: %d of %d, filled %q", c.done, c.total, filled())
 	}
 	// A short pane has no room for it, and is as it was.
-	if meterRow(8) != "" {
-		t.Fatalf("meter in a short pane:\n%s", plain(c.View(80, 8)))
+	if meterRow(7) != "" {
+		t.Fatalf("meter in a short pane:\n%s", plain(c.View(80, 7)))
 	}
-	short := c.View(80, 8)
+	short := c.View(80, 7)
 	total := c.total
 	c.total = 0
-	if c.View(80, 8) != short {
+	if c.View(80, 7) != short {
 		t.Fatalf("the short pane changed:\n%s", plain(short))
 	}
 	c.total = total

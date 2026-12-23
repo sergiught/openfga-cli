@@ -92,6 +92,7 @@ type applyView struct {
 
 func newApplyView(s *Session, dir string) *applyView {
 	l := uilist.New()
+	l.HideTitleBar()
 	l.SetCompact(true)
 	return &applyView{s: s, dir: dir, list: l}
 }
@@ -510,17 +511,17 @@ func (c *applyView) View(width, height int) string {
 	}
 	shown := c.list.View()
 	if listH < listMin {
-		shown = fitHeight(shown, listH) // the list draws four rows at the fewest
+		shown = fitHeight(shown, listH) // the list draws three rows at the fewest
 	}
 	return shown + "\n\n" + head + rest
 }
 
 const (
 	// listChrome is the rows a list needs besides its items to show them all:
-	// the filter line, and the blank and the page dots it keeps room for.
-	listChrome = 3
+	// the blank and the page dots it keeps room for.
+	listChrome = 2
 	// listMin is the fewest rows a list draws, however few it is given.
-	listMin = 4
+	listMin = 3
 	// belowMin is the fewest rows the plan or report gets, unless it has fewer lines.
 	belowMin = 3
 )
@@ -566,6 +567,8 @@ func (c *applyView) help() (string, string) {
 }
 
 func (c *applyView) filtering() bool { return c.list.SettingFilter() }
+
+func (c *applyView) filterView(w int) string { return c.list.FilterView(w) }
 
 // applyPaste takes events pasted as JSON: one object, an array, or JSONL. It
 // closes with the events, or with nothing.
