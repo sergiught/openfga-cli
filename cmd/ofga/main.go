@@ -42,10 +42,20 @@ func ignoreBrokenPipeSignal() {
 	}
 }
 
+// shutdownSignals is what cancels a run. SIGHUP is left out when it arrives
+// ignored, as under nohup: handling it would override that.
+func shutdownSignals(hupIgnored bool) []os.Signal {
+	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !hupIgnored {
+		sigs = append(sigs, syscall.SIGHUP)
+	}
+	return sigs
+}
+
 func main() {
 	ignoreBrokenPipeSignal()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop := signal.NotifyContext(context.Background(), shutdownSignals(signal.Ignored(syscall.SIGHUP))...)
 	defer stop()
 
 	// Config loads before cobra parses flags, so --config is read from argv here
