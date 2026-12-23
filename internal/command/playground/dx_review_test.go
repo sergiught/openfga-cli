@@ -12,6 +12,7 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
@@ -251,5 +252,22 @@ func TestNoStoreSaysWhy(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Results of a run that started before a test file was saved are not the saved
+// file's: the save starts a run of its own.
+func TestSavingATestFileDuringARunRunsItAgain(t *testing.T) {
+	m := seedWorkbenchModel(t, copyDocsWorkspace(t))
+	_, _ = m.runSuite("")
+	before := m.wb.runGen
+	tm, cmd := tea.Model(m).Update(testFileEditedMsg{path: m.wb.files[0].Path})
+	m = tm.(Model)
+	if cmd == nil || m.wb.runGen == before || !m.wb.running {
+		t.Fatalf("no new run: generation %d → %d, running %v", before, m.wb.runGen, m.wb.running)
+	}
+	tm, _ = m.Update(testsRanMsg{gen: before, results: &modeltest.Results{Tests: failingTestResults()}})
+	if m = tm.(Model); len(m.wb.results) != 0 || !m.wb.running {
+		t.Fatal("the superseded run's results were shown")
 	}
 }

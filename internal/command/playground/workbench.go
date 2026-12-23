@@ -308,6 +308,14 @@ func (m *Model) runSuite(filter string) (tea.Model, tea.Cmd) {
 	return *m, runSuiteCmd(m.ctx, m.wb.workspace, filter, m.wb.runGen)
 }
 
+// rerunSuite runs the whole suite after its files changed. A run in flight read
+// the old files, so it is superseded rather than waited for.
+func (m *Model) rerunSuite() tea.Cmd {
+	m.wb.running = false
+	_, cmd := m.runSuite("")
+	return cmd
+}
+
 // wbToggle is wbStatus for a view toggle: each one replaces the last instead of
 // stacking beside it.
 func (m *Model) wbToggle(text string) tea.Cmd {
@@ -378,7 +386,7 @@ func (m *Model) handleTestFileEdited(msg testFileEditedMsg) (tea.Model, tea.Cmd)
 	}
 	// Re-run so the tree/results/coverage reflect the edit. runSuite overwrites
 	// m.status with a "running…" line, so restore our save status after it.
-	_, cmd := m.runSuite("")
+	cmd := m.rerunSuite()
 	m.status = status
 	// A bad save also raises a durable toast: the async re-run's completion status
 	// ("N/N passed") would otherwise bury the transient status line, and an

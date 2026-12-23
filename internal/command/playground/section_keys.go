@@ -818,8 +818,7 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 				}
 				// Re-run the suite so results/coverage no longer reflect the
 				// deleted file.
-				_, cmd := m.runSuite("")
-				return tea.Batch(done, cmd)
+				return tea.Batch(done, m.rerunSuite())
 			},
 		}
 		return m, nil
