@@ -670,36 +670,11 @@ func drawBox(c *canvas, b *nodeBox, selected bool) {
 	if selected {
 		bc = style.Primary
 	}
-	left, right := b.x, b.x+b.w-1
+	left := b.x
 	top := b.y
 	innerStart := b.x + 2
 	bottom := b.y + b.h - 1
-
-	c.set(left, top, scell{r: '╭', fg: bc})
-	c.set(right, top, scell{r: '╮', fg: bc})
-	c.set(left, bottom, scell{r: '╰', fg: bc})
-	c.set(right, bottom, scell{r: '╯', fg: bc})
-	for x := left + 1; x < right; x++ {
-		c.set(x, top, scell{r: '─', fg: bc})
-		c.set(x, bottom, scell{r: '─', fg: bc})
-	}
-	for y := top + 1; y < bottom; y++ {
-		c.set(left, y, scell{r: '│', fg: bc})
-		c.set(right, y, scell{r: '│', fg: bc})
-		for x := left + 1; x < right; x++ {
-			c.set(x, y, scell{r: ' '})
-		}
-	}
-
-	// Type name inset in the top border: " name " in bold accent.
-	x := left + 2
-	c.set(x, top, scell{r: ' '})
-	x++
-	for i := 0; i < len(b.title) && x < right-2; i++ {
-		c.set(x, top, scell{r: b.title[i].r, fg: style.Primary, bold: true, ul: style.Active.Name == "mono"})
-		x++
-	}
-	c.set(x, top, scell{r: ' '})
+	drawFrame(c, b, bc, style.Primary, true)
 
 	if len(b.rows) > 0 {
 		off := 0
@@ -723,6 +698,39 @@ func drawBox(c *canvas, b *nodeBox, selected bool) {
 			}
 		}
 	}
+}
+
+// drawFrame draws a card's rounded border, clears its inside of any line that
+// runs behind it, and insets the name in the top border as " name ".
+func drawFrame(c *canvas, b *nodeBox, border, name color.Color, bold bool) {
+	left, right := b.x, b.x+b.w-1
+	top := b.y
+	bottom := b.y + b.h - 1
+
+	c.set(left, top, scell{r: '╭', fg: border})
+	c.set(right, top, scell{r: '╮', fg: border})
+	c.set(left, bottom, scell{r: '╰', fg: border})
+	c.set(right, bottom, scell{r: '╯', fg: border})
+	for x := left + 1; x < right; x++ {
+		c.set(x, top, scell{r: '─', fg: border})
+		c.set(x, bottom, scell{r: '─', fg: border})
+	}
+	for y := top + 1; y < bottom; y++ {
+		c.set(left, y, scell{r: '│', fg: border})
+		c.set(right, y, scell{r: '│', fg: border})
+		for x := left + 1; x < right; x++ {
+			c.set(x, y, scell{r: ' '})
+		}
+	}
+
+	x := left + 2
+	c.set(x, top, scell{r: ' '})
+	x++
+	for i := 0; i < len(b.title) && x < right-2; i++ {
+		c.set(x, top, scell{r: b.title[i].r, fg: name, bold: bold, ul: style.Active.Name == "mono"})
+		x++
+	}
+	c.set(x, top, scell{r: ' '})
 }
 
 // drawPorts marks the box borders where edges connect, so connection points are
