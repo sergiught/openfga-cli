@@ -7,6 +7,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
@@ -36,6 +37,7 @@ type tupleList struct {
 func newTupleList(s *Session, at Focus) *tupleList {
 	c := &tupleList{s: s, at: at, list: uilist.New()}
 	c.list.HideTitleBar()
+	c.list.SetRowLines(3) // who, what on, and what the rule does with it
 	c.sync()
 	return c
 }
@@ -60,11 +62,15 @@ func (c *tupleList) sync() {
 			action = inherited
 		}
 		// Templates come from the file or the user's event payloads.
-		title := style.SanitizeTerminal(fmt.Sprintf("%s %s %s", t.User, t.Relation, t.Object))
+		clean := style.SanitizeTerminal
+		title := clean(t.User)
+		if title == "" {
+			title = "(no user)"
+		}
 		items = append(items, uilist.Item{
 			TitleText: title,
-			DescText:  style.SanitizeTerminal(action),
-			Filter:    title,
+			DescText:  clean(t.Relation) + " " + icons.Arrow() + " " + clean(t.Object) + "\n" + clean(action),
+			Filter:    clean(fmt.Sprintf("%s %s %s", t.User, t.Relation, t.Object)),
 			ID:        fmt.Sprintf("tuple-%d", i),
 			Index:     i,
 		})

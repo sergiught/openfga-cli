@@ -48,6 +48,7 @@ type Preview struct {
 	maxOff       int // how far the section on show scrolls, measured by View
 	page         int // the rows that section had at the last View
 	payloadShown string
+	ruleShown    int // the rule docOff was last moved to
 }
 
 // NewPreview builds the pane. title heads the file section.
@@ -140,6 +141,9 @@ func (c *Preview) View(w, rows int) string {
 	if c.payload != c.payloadShown {
 		c.payloadShown, c.payloadOff = c.payload, 0
 	}
+	if c.at.Rule != c.ruleShown {
+		c.ruleShown, c.docOff = c.at.Rule, ruleRow(string(c.p.YAML), c.at.Rule, w)
+	}
 	body := yamlRows(string(c.p.YAML), w)
 	if c.showsPayload() {
 		body = jsonRows(c.payload, w)
@@ -162,6 +166,26 @@ func (c *Preview) View(w, rows int) string {
 	b.WriteString("\n")
 	b.WriteString(eval)
 	return b.String()
+}
+
+// ruleRow is the row rule i starts on in the file drawn w columns wide. The
+// first rule's is the top of the file.
+func ruleRow(file string, i, w int) int {
+	if i == 0 {
+		return 0
+	}
+	row := 0
+	for _, line := range strings.Split(file, "\n") {
+		// Every rule leads with its name, and anything inside one is deeper.
+		if strings.HasPrefix(line, "  - name:") {
+			if i == 0 {
+				return row
+			}
+			i--
+		}
+		row += len(wrapLine(style.SanitizeTerminal(line), w))
+	}
+	return 0
 }
 
 // pathTitle is the file's path fitted to the header beside its notes. A long

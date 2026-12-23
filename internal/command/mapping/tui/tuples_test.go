@@ -118,7 +118,8 @@ func TestATupleWithoutAnActionShowsTheRules(t *testing.T) {
 	for _, at := range []Focus{{}, {InIter: true}} {
 		var got []string
 		for _, it := range newTupleList(s, at).list.Model.Items() {
-			got = append(got, it.(uilist.Item).DescText)
+			_, action, _ := strings.Cut(it.(uilist.Item).DescText, "\n")
+			got = append(got, action)
 		}
 		want := "delete"
 		if !at.InIter {
@@ -141,7 +142,7 @@ func TestTheListShowsTheTupleTheFormWrote(t *testing.T) {
 	}))
 	h.press("esc")
 	topAs[*tupleList](t, h)
-	if v := plain(h.view(60, 12)); !strings.Contains(v, "user:1 member organization:x") {
+	if v := plain(h.view(60, 12)); !strings.Contains(v, "user:1") || !strings.Contains(v, "member → organization:x") {
 		t.Fatalf("the list does not show the edited tuple:\n%s", v)
 	}
 }
@@ -175,6 +176,22 @@ func TestEachTupleListAddsToItsOwnList(t *testing.T) {
 		}
 		if got := list[len(list)-1].Object; got != "organization:acme" {
 			t.Fatalf("at %+v: the new tuple's object is %q", at, got)
+		}
+	}
+}
+
+// Two tuples about the same user differ in their relation and object, which a
+// long user template must not push off the row.
+func TestTuplesOfOneUserCanBeToldApart(t *testing.T) {
+	user := "user:{{ fga_escape(input.data.object.user.user_id) }}"
+	doc := &mapping.Document{Rules: []mapping.Rule{{Name: "r", Tuples: []mapping.Tuple{
+		{User: user, Relation: "member", Object: "organization:{{ input.data.object.organization.id }}"},
+		{User: user, Relation: "holder", Object: "membership:{{ input.data.object.organization.id }}"},
+	}}}}
+	view := plain(newTupleList(NewSession(t.Context(), doc, nil), Focus{}).View(50, 20))
+	for _, want := range []string{"member → organization:", "holder → membership:"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("no %q in the list:\n%s", want, view)
 		}
 	}
 }

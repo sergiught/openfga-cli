@@ -77,10 +77,7 @@ func (c *rulesHub) sync() {
 	for i, r := range c.s.Doc.Rules {
 		// Both halves of a row can be auto-filled from the user's own event
 		// payload, so both are sanitized before they reach the screen.
-		name := style.SanitizeTerminal(r.Name)
-		if name == "" {
-			name = "(unnamed)"
-		}
+		name := ruleName(r)
 		mark := icons.I().Check
 		if p, ok := worstProblem(problems, i); ok {
 			mark = ProblemMark(p)
@@ -99,6 +96,14 @@ func (c *rulesHub) sync() {
 		})
 	}
 	c.list.SetItems(items)
+}
+
+// ruleName is a rule's name as the screen shows it.
+func ruleName(r mapping.Rule) string {
+	if name := style.SanitizeTerminal(r.Name); name != "" {
+		return name
+	}
+	return "(unnamed)"
 }
 
 // ruleRowDesc is a hub row's second line. A rule auto-named after its event would

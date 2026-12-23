@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
@@ -187,7 +188,14 @@ func (c *ruleSpoke) Keys() []string {
 	return []string{"↑↓ move", "↵ open", "esc back", "? help"}
 }
 
-func (c *ruleSpoke) heading() (string, string) { return "Rule", "Pick a part of this rule to edit." }
+func (c *ruleSpoke) heading() (string, string) {
+	title := "Rule"
+	if r := c.s.rule(c.at.Rule); r != nil {
+		// Cut, so a long name leaves room for the hops after it.
+		title = ansi.Truncate(ruleName(*r), 32, "…")
+	}
+	return title, "Pick a part of this rule to edit."
+}
 
 func (c *ruleSpoke) help() (string, string) {
 	return "Rule", "A rule reads: when this event arrives, write or delete these relationships.\n\n" +

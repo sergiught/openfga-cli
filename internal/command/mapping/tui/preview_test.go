@@ -484,3 +484,37 @@ func TestPreviewPrintsUserRelationObject(t *testing.T) {
 		t.Fatalf("the preview does not read user, relation, object:\n%s", view)
 	}
 }
+
+// Moving to another rule scrolls the file to it, wrapped rows counted, and the
+// user can page away from there.
+func TestTheFileFollowsTheRule(t *testing.T) {
+	doc := &mapping.Document{}
+	for i := range 12 {
+		doc.Rules = append(doc.Rules, mapping.Rule{
+			Name: fmt.Sprintf("rule-%d", i),
+			When: "input.type == '" + strings.Repeat("long ", 20) + "'",
+			Tuples: []mapping.Tuple{
+				{User: "user:1", Relation: "member", Object: "organization:1"},
+			},
+		})
+	}
+	const w, rows = 40, 24
+	p := previewOn(doc, Focus{})
+	if view := plain(p.View(w, rows)); !strings.Contains(strings.Split(view, "\n")[1], "version:") {
+		t.Fatalf("the first rule should open the file at its top:\n%s", view)
+	}
+	for _, rule := range []int{5, 2, 11} {
+		p.Refresh(Focus{Rule: rule})
+		if view := plain(p.View(w, rows)); !strings.Contains(view, fmt.Sprintf("- name: rule-%d\n", rule)) &&
+			!strings.Contains(view, fmt.Sprintf("- name: rule-%d ", rule)) {
+			t.Errorf("rule %d is not in the file view:\n%s", rule, view)
+		}
+	}
+	p.Update(key("pgup"))
+	paged := p.docOff
+	p.Refresh(Focus{Rule: 11, InIter: true})
+	p.View(w, rows)
+	if p.docOff != paged {
+		t.Errorf("the same rule moved the file from %d to %d", paged, p.docOff)
+	}
+}
