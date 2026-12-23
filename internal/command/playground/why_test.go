@@ -776,3 +776,11 @@ func TestAnotherModelStopsTheRunningWhy(t *testing.T) {
 	m, _ = send(t, m, modelLoadedMsg{storeID: m.storeID, gen: m.modelGen, modelID: "another"})
 	stopped(t, s, reply)
 }
+
+func TestWhySaysWhyItsFirstRequestFailed(t *testing.T) {
+	s := &whyStub{lost: whyRoot}
+	msg := expandCmd(t.Context(), s.client(t), "s", "m", nil, whyUser, "viewer", "document:roadmap", queryCtx{}, 1)().(resolutionMsg)
+	if msg.err == nil || !strings.Contains(msg.err.Error(), "400") {
+		t.Fatalf("err = %v, want the server's answer", msg.err)
+	}
+}

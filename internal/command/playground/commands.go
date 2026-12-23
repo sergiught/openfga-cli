@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -615,6 +616,7 @@ func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID string,
 	return func() tea.Msg {
 		// cut says some branch was not checked, or parents may be missing.
 		cut := false
+		var firstErr error
 		// expand fetches one level of resolution for object#relation, so
 		// ExpandTree can splice nested branches in place of dead-end leaves.
 		expand := func(obj, rel string) *fga.ResNode {
@@ -624,6 +626,7 @@ func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID string,
 				Context:          qc.context,
 			}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
 			if eerr != nil {
+				firstErr = cmp.Or(firstErr, eerr)
 				cut = true
 				return nil
 			}
@@ -637,7 +640,7 @@ func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID string,
 
 		root := expand(object, relation)
 		if root == nil {
-			return resolutionMsg{storeID: storeID, modelID: modelID, gen: gen, err: errors.New("empty resolution tree")}
+			return resolutionMsg{storeID: storeID, modelID: modelID, gen: gen, err: cmp.Or(firstErr, errors.New("empty resolution tree"))}
 		}
 		// Recursively resolve computed-userset and tuple-to-userset leaves so the
 		// tree shows nested branches, not one-level dead ends.
