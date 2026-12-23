@@ -13,6 +13,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/optimize/benchfmt"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // denyRows returns a profile's deny checks, most reads first, then by name.
@@ -115,6 +116,9 @@ func (m Model) profileLines(w, h int) []string {
 		if bar := int(float64(barW) * float64(c.Before.Reads) / float64(maxReads)); bar > 0 {
 			l += "  " + style.Faint.Render(strings.Repeat("█", bar))
 		}
+		if i == cur {
+			l = m.selFill(l, w)
+		}
 		lines = append(lines, l)
 	}
 	if below := len(rows) - end; below > 0 {
@@ -141,7 +145,7 @@ func (m Model) reviewBody(w, h int) string {
 	cur := max(0, o.cursor)
 
 	var lines []string
-	curLine := 0
+	curLine := -1 // no row to select
 	applied := o.appliedKeys()
 	switch {
 	case len(o.rows) > 0:
@@ -209,9 +213,13 @@ func (m Model) reviewBody(w, h int) string {
 	} else if len(lines) > h {
 		start := max(0, min(curLine-h/2, len(lines)-h))
 		lines = lines[start : start+h]
+		curLine -= start
 	}
 	for i, l := range lines {
 		lines[i] = ansi.Truncate(l, lw, "…")
+		if i == curLine {
+			lines[i] = m.selFill(l, lw)
+		}
 	}
 
 	title, card := m.reviewCard(cur)
@@ -223,6 +231,12 @@ func (m Model) reviewBody(w, h int) string {
 // shared list and the API Logs rows use.
 func selBar() string {
 	return lipgloss.NewStyle().Foreground(style.Primary).Render("┃")
+}
+
+// selFill cuts the selected row to w columns and fills them with the tint a
+// selected row has in every list.
+func (m Model) selFill(row string, w int) string {
+	return style.TintRows(ansi.Truncate(row, w, "…"), w, style.SelectionTint(m.focus == shell.FocusPanel))
 }
 
 // reviewRow draws one review line behind a two-column gutter that carries the

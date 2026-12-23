@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/openfga/language/pkg/go/transformer"
 	"github.com/sergiught/go-openfga/openfga"
@@ -21,7 +22,9 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/optimize/bench"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 const noGraphDSL = "model\n  schema 1.1\n\ntype user\n\ntype kt\n  relations\n" +
@@ -1269,5 +1272,28 @@ func TestWriteDialogHintListsPaging(t *testing.T) {
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	if out := view(m); !strings.Contains(out, "↑↓ pgup/pgdn scroll · y write · esc cancel") {
 		t.Errorf("write dialog hint:\n%s", out)
+	}
+}
+
+// The selected row is filled across its pane, like a row of any other list.
+func TestOptimizer_SelectedRowIsTinted(t *testing.T) {
+	reviewed := review(t, referenceDSL(t))
+	m := optModel(t, referenceDSL(t))
+	profiled, _ := shiftB(t, m, true)
+	for name, m := range map[string]Model{"review": reviewed.(Model), "benchmark": profiled.(Model)} {
+		fill, _, _ := strings.Cut(lipgloss.NewStyle().Background(style.SelectionTint(true)).Render("x"), "x")
+		rows := 0
+		m.focus = shell.FocusPanel
+		for _, l := range strings.Split(m.optimizerBody(120, 30), "\n") {
+			if strings.Contains(l, "┃") {
+				rows++
+				if !strings.HasPrefix(l, fill) {
+					t.Errorf("%s: the selected row has no fill: %q", name, l)
+				}
+			}
+		}
+		if rows != 1 {
+			t.Errorf("%s: %d rows marked as selected, want 1", name, rows)
+		}
 	}
 }

@@ -1096,7 +1096,7 @@ func capCoverageHanging(s string, w, indent int) string {
 // since the pane isn't a real terminal.
 func renderWorkbenchCoverage(cov *modeltest.Coverage, w int) string {
 	var b strings.Builder
-	b.WriteString(capCoverageWidth(style.Heading.Render("coverage:"), w) + "\n\n")
+	b.WriteString(capCoverageWidth(style.Heading.Render("Coverage"), w) + "\n\n")
 
 	typeW := lipgloss.Width("total")
 	for _, tc := range cov.Types {
