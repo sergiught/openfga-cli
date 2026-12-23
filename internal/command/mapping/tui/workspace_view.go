@@ -43,7 +43,7 @@ func (w *workspace) View() string {
 		return tooSmallView(w.width, w.height)
 	}
 	w.sh.SetSidebar(w.nav())
-	w.sh.SetBrand(w.opts.Version)
+	w.sh.SetBrand(w.opts.Version, w.opts.Server)
 	w.sh.SetTop("", "", "")
 	w.sh.SetTopBar(w.topBarPills())
 	w.sh.SetMain(w.mainTitle(), w.mainBody())
@@ -447,6 +447,7 @@ func (w *workspace) helpLines(dw int) []string {
 	if title, text, ok := st.Help(); ok {
 		body += "\n\n" + style.Faint.Render(strings.ToUpper(title)) + "\n" + icons.ASCII(text)
 	}
+	body += "\n\n" + w.sh.VersionsHelp()
 	// Measured as the dialog will wrap it, or the scroll would count rows that
 	// are not the ones on screen.
 	return strings.Split(lipgloss.NewStyle().Width(dw).Render(body), "\n")

@@ -1019,7 +1019,7 @@ func TestCreateStoreRendersAsOverlay(t *testing.T) {
 	if !strings.Contains(plain, "Stores") {
 		t.Error("the sidebar nav should stay visible, dimmed, behind the dialog")
 	}
-	if !strings.Contains(plain, "OpenFGA") {
+	if !strings.Contains(plain, "◆ ofga") {
 		t.Error("the top bar should still be visible behind the dialog")
 	}
 }

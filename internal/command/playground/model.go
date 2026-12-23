@@ -33,6 +33,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
+	"github.com/sergiught/openfga-cli/internal/version"
 )
 
 const modelTemplate = "model\n  schema 1.1\n\ntype user\n\ntype document\n  relations\n    define owner: [user]\n    define viewer: [user] or owner\n"
@@ -207,6 +208,7 @@ type Model struct {
 	detailFull bool        // narrow windows: the selected row's detail shown full-width in place of the list (esc returns)
 	sh         *shell.Shell
 	version    string
+	server     string // the embedded OpenFGA server's version
 
 	spinner spinner.Model
 	loading bool
@@ -616,6 +618,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		apiLogPretty: true,
 		apiLogTab:    apiLogTabRespBody,
 		version:      cli.Version,
+		server:       version.Server(),
 		storeID:      storeID,
 		modelID:      modelID,
 		profile:      profile,

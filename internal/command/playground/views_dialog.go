@@ -194,8 +194,12 @@ func (m Model) helpBody() string {
 			preamble = "" // the small layout spends its few rows on the bindings
 		}
 	}
-	return preamble + style.Faint.Render(strings.ToUpper(sectionNames[m.section])) + "\n" + render(section) + optGroup +
+	body := preamble + style.Faint.Render(strings.ToUpper(sectionNames[m.section])) + "\n" + render(section) + optGroup +
 		"\n\n" + style.Faint.Render("GLOBAL") + "\n" + globalRows
+	if m.sh != nil {
+		body += "\n\n" + m.sh.VersionsHelp()
+	}
+	return body
 }
 
 // helpFooter is the help overlay's pinned hint line; the shell adds its

@@ -293,6 +293,20 @@ func TestHelpListsGlobalAndComponentKeys(t *testing.T) {
 	}
 }
 
+func TestHelpEndsWithTheVersions(t *testing.T) {
+	h := loadedWs(t, twoRules)
+	h.w.opts.Version, h.w.opts.Server = "v1.2.3", "v1.23.1"
+	h.view()
+	got := strings.TrimSpace(plain(strings.Join(h.w.helpLines(60), "\n")))
+	var rows []string
+	for _, r := range strings.Split(got, "\n") {
+		rows = append(rows, strings.TrimSpace(r))
+	}
+	if !strings.HasSuffix(strings.Join(rows, "\n"), "VERSIONS\nofga v1.2.3\nembedded OpenFGA server v1.23.1") {
+		t.Errorf("help must end with both versions:\n%s", got)
+	}
+}
+
 func TestJumpOpensTheSection(t *testing.T) {
 	d := sampleDoc(memberAddedEvent())
 	d.Rules = append(d.Rules, mapping.Rule{Name: "second", When: "true"})

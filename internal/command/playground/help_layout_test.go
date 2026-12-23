@@ -74,3 +74,27 @@ func TestHelpWheelScrolls(t *testing.T) {
 		t.Fatalf("helpScroll = %d (open=%v), want > 0", gm.helpScroll, gm.helpOpen)
 	}
 }
+
+// The versions are in the sidebar while there is one, and in the help at every
+// size.
+func TestVersionsAreReachableAtEverySize(t *testing.T) {
+	const cli, server = "ofga v1.2.3", "embedded OpenFGA server v1.23.1"
+	for _, size := range [][2]int{{160, 45}, {110, 32}, {80, 24}, {76, 20}, {60, 24}, {40, 10}} {
+		m := helpModel(size[0], size[1], secTuples)
+		if m.server == "" {
+			t.Fatal("the model does not know its embedded server's version")
+		}
+		m.version, m.server = "v1.2.3", "v1.23.1"
+		screen := ansi.Strip(m.viewString())
+		if sidebar := size[0] >= 76; sidebar != (strings.Contains(screen, cli) && strings.Contains(screen, "v1.23.1")) {
+			t.Errorf("%v: versions in the sidebar = %v, want %v:\n%s", size, !sidebar, sidebar, screen)
+		}
+		help := strings.Split(ansi.Strip(m.helpBody()), "\n")
+		for i, ln := range help {
+			help[i] = strings.TrimRight(ln, " ")
+		}
+		if help := strings.Join(help, "\n"); !strings.HasSuffix(help, "VERSIONS\n"+cli+"\n"+server) {
+			t.Errorf("%v: the help must end with both versions:\n%s", size, help)
+		}
+	}
+}

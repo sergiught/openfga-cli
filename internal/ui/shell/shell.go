@@ -10,6 +10,7 @@ package shell
 import (
 	"image/color"
 	"math"
+	"slices"
 	"strings"
 
 	lipgloss "charm.land/lipgloss/v2"
@@ -78,6 +79,7 @@ type Shell struct {
 	metaOptional bool
 
 	version string
+	server  string
 
 	topLeft, topRight, mainMeta string
 	topBar                      *TopBar
@@ -188,9 +190,9 @@ func (s *Shell) NavHit(x, y int) int {
 }
 
 // groupHeaders reports whether the sidebar draws group headers in height rows
-// (some item names a group and every item plus every header fits), and whether
-// there is also room for a blank row above each header but a topmost one. The
-// blank rows come after the logo and its name: they never push either out.
+// (some item names a group, and every item, every header and the versions
+// fit), and whether there is also room for a blank row above each header but a
+// topmost one. The blank rows come after the mark: they never push it out.
 func (s *Shell) groupHeaders(height int) (headers, air bool) {
 	count, blanks, prev := 0, 0, ""
 	for i, n := range s.nav {
@@ -202,8 +204,9 @@ func (s *Shell) groupHeaders(height int) (headers, air bool) {
 		}
 		prev = n.Group
 	}
-	headers = count > 0 && len(s.nav)+count <= height
-	return headers, headers && len(s.nav)+count+blanks+s.logoRows() <= height
+	foot := s.footerRows()
+	headers = count > 0 && len(s.nav)+count+foot-logo.MarkHeight-1 <= height
+	return headers, headers && len(s.nav)+count+blanks+foot <= height
 }
 
 // InSidebar reports whether screen column x falls in the sidebar (vs the panel).
@@ -318,8 +321,9 @@ func (s *Shell) MainSize() (int, int) {
 // SetSidebar sets the sidebar's nav items.
 func (s *Shell) SetSidebar(nav []NavItem) { s.nav = nav }
 
-// SetBrand sets the version shown in the top-bar badge.
-func (s *Shell) SetBrand(version string) { s.version = version }
+// SetBrand sets the versions of the CLI and of the OpenFGA server embedded in
+// it ("" when there is none to name).
+func (s *Shell) SetBrand(version, server string) { s.version, s.server = version, server }
 
 // SetStatus sets the bottom status bar's segments.
 func (s *Shell) SetStatus(st Status) { s.status = st }
@@ -537,73 +541,59 @@ func (s *Shell) renderSidebar(height int) string {
 	for len(rows) < height {
 		rows = append(rows, strings.Repeat(" ", w))
 	}
-	s.paintLogo(rows, w, inner, navRows)
+	s.paintFooter(rows, w, inner, navRows)
 	return strings.Join(rows, "\n")
 }
 
-// paintLogo draws the OpenFGA mark over the blank rows at the bottom of the
-// sidebar, left-aligned with the nav text, with "OpenFGA" and the CLI version
-// on one line centred under it, one blank row below. It needs one blank row between the
-// last nav item and the footer. Nothing is ever clipped: the label is dropped
-// when it does not fit, and when the mark does not fit nothing is drawn.
-func (s *Shell) paintLogo(rows []string, w, inner, navRows int) {
-	if w == 0 || inner < logo.MarkWidth || navRows+1+logo.MarkHeight > len(rows) {
+// paintFooter centres the CLI's version and the embedded server's over the
+// blank rows at the bottom of the sidebar, under the OpenFGA mark when there
+// is room for all of it. A blank row stays above them, and one below when
+// there is room.
+func (s *Shell) paintFooter(rows []string, w, inner, navRows int) {
+	foot := s.versionRows(inner)
+	if w == 0 || navRows+1+len(foot) > len(rows) {
 		return
 	}
-	lines := logo.Mark(s.logoP)
-	widths := make([]int, len(lines))
-	for i := range widths {
-		widths[i] = logo.MarkWidth
+	if navRows+s.footerRows() <= len(rows) {
+		foot = slices.Concat(logo.Mark(s.logoP), []string{""}, foot)
 	}
-
-	label, labelW := s.logoLabel()
-	if labelW <= inner && navRows+1+len(lines)+2 <= len(rows) {
-		lines = append(lines, "", label)
-		widths = append(widths, 0, labelW)
+	start := len(rows) - len(foot)
+	if navRows+1+len(foot) < len(rows) {
+		start--
 	}
-
-	start := len(rows) - len(lines)
-	if navRows+1+len(lines) < len(rows) {
-		start-- // keep one blank row under the footer when there is room
-	}
-	// Start at the nav's text column (2), or at the margin (1) when the
-	// sidebar is too narrow for that.
-	// The label is centred on the mark.
-	markLead := min(2, 1+inner-logo.MarkWidth)
-	for i, ln := range lines {
-		lead := markLead
-		if widths[i] > 0 && widths[i] < logo.MarkWidth {
-			lead += (logo.MarkWidth - widths[i]) / 2
-		}
-		rows[start+i] = strings.Repeat(" ", lead) + ln + strings.Repeat(" ", max(w-lead-widths[i], 0))
+	for i, ln := range foot {
+		rows[start+i] = lipgloss.PlaceHorizontal(w, lipgloss.Center, ln)
 	}
 }
 
-// logoLabel is the name and version under the mark, and its width.
-func (s *Shell) logoLabel() (string, int) {
-	label := lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render("OpenFGA")
-	labelW := lipgloss.Width("OpenFGA")
-	if ver := strings.TrimSpace(s.version); ver != "" {
-		label += " " + lipgloss.NewStyle().Foreground(style.Faintc).Render(ver)
-		labelW += 1 + lipgloss.Width(ver)
+// versionLines names the CLI and the OpenFGA server built into it, with their
+// versions, which are drawn brighter than the names.
+func (s *Shell) versionLines() []string {
+	line := func(name, version string) string {
+		return style.Faint.Render(name) + " " + style.Subtitle.Render(version)
 	}
-	return label, labelW
+	lines := []string{line(cliName, s.version)}
+	if s.server != "" {
+		lines = append(lines, line("embedded OpenFGA server", s.server))
+	}
+	return lines
 }
 
-// logoRows is how many rows under the nav the whole logo takes: a blank one,
-// the mark and, when the sidebar is wide enough for it, a blank row and the
-// name. It is 0 when the sidebar is too narrow for the mark.
-func (s *Shell) logoRows() int {
-	w := s.sidebarWidth()
-	inner := max(w-2, 1)
-	if w == 0 || inner < logo.MarkWidth {
-		return 0
-	}
-	rows := 1 + logo.MarkHeight
-	if _, labelW := s.logoLabel(); labelW <= inner {
-		rows += 2
-	}
-	return rows
+// VersionsHelp is versionLines as the last group of a help overlay, the one
+// place that shows them when the window is too small for the sidebar.
+func (s *Shell) VersionsHelp() string {
+	return style.Faint.Render("VERSIONS") + "\n" + strings.Join(s.versionLines(), "\n")
+}
+
+// versionRows is versionLines wrapped to inner cells.
+func (s *Shell) versionRows(inner int) []string {
+	return strings.Split(lipgloss.Wrap(strings.Join(s.versionLines(), "\n"), inner, ""), "\n")
+}
+
+// footerRows is how many rows under the nav the mark and the versions take,
+// with the blank rows above and between them.
+func (s *Shell) footerRows() int {
+	return 1 + logo.MarkHeight + 1 + len(s.versionRows(max(s.sidebarWidth()-2, 1)))
 }
 
 // SetLogoProgress sets the mark's entrance progress; 1 (the default) is the

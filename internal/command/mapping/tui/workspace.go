@@ -36,8 +36,9 @@ type Options struct {
 	// LoadStoreModel reads the store's model: --model-id or the profile's
 	// model when set, else the latest. Nil when Store is "".
 	LoadStoreModel func(ctx context.Context) (*openfga.AuthorizationModel, error)
-	// Version is shown in the sidebar's brand line.
-	Version string
+	// Version and Server are the CLI's version and its embedded OpenFGA
+	// server's, shown at the bottom of the sidebar and in the help.
+	Version, Server string
 	// Apply is the store the Apply pane writes to; nil when no store is set,
 	// or when one is set but cannot be used.
 	Apply *ApplyTarget

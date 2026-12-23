@@ -181,7 +181,7 @@ func TestFlatMainPaneWithHeadingRow(t *testing.T) {
 func TestTopBarCarriesTheBrandButNotTheVersion(t *testing.T) {
 	s := New()
 	s.SetSize(120, 30)
-	s.SetBrand("v1.2.3")
+	s.SetBrand("v1.2.3", "v1.23.1")
 	s.SetMain("Query", "body")
 	plain := stripAnsi(s.View())
 	if top := strings.SplitN(plain, "\n", 2)[0]; strings.Contains(top, "v1.2.3") {
@@ -190,7 +190,7 @@ func TestTopBarCarriesTheBrandButNotTheVersion(t *testing.T) {
 	if strings.Contains(plain, "authorization playground") {
 		t.Fatal("sidebar must not carry the tagline")
 	}
-	if !strings.Contains(plain, "◆ OpenFGA") || strings.Contains(plain, "╱╱╱") {
+	if !strings.Contains(plain, "◆ ofga") || strings.Contains(plain, "╱╱╱") {
 		t.Fatal("sidebar must carry the slim logo and no hatch bands")
 	}
 }
@@ -201,7 +201,7 @@ func TestFocusOnlyRecoloursTheMainHeading(t *testing.T) {
 	s := New()
 	s.SetSize(120, 32)
 	s.SetMain("Stores", "body")
-	s.SetBrand("v1")
+	s.SetBrand("v1", "v1.23.1")
 
 	s.SetFocus(FocusSidebar)
 	sbSidebar := s.renderSidebar(s.bodyHeight())
@@ -246,10 +246,10 @@ func TestEntranceSlidesAndSettles(t *testing.T) {
 func TestBadgeRendersInTheTopBarAtAnyWidth(t *testing.T) {
 	s := New()
 	s.SetSize(120, 35)
-	s.SetBrand("v1")
+	s.SetBrand("v1", "v1.23.1")
 	s.SetMain("Query", "body")
 	out := stripAnsi(s.View())
-	if !strings.Contains(out, "◆ OpenFGA") || strings.Contains(out, "▟███▙") {
+	if !strings.Contains(out, "◆ ofga") || strings.Contains(out, "▟███▙") {
 		t.Fatal("wide sidebar must render the slim logo, not the block art")
 	}
 	if strings.Contains(out, "authorization playground") {
@@ -260,13 +260,13 @@ func TestBadgeRendersInTheTopBarAtAnyWidth(t *testing.T) {
 func TestWordmarkFallsBackOnShortTerminal(t *testing.T) {
 	s := New()
 	s.SetSize(120, 20) // bodyHeight 19 < 26
-	s.SetBrand("v1")
+	s.SetBrand("v1", "v1.23.1")
 	s.SetMain("Query", "body")
 	out := stripAnsi(s.View())
 	if strings.Contains(out, "▟███▙") {
 		t.Fatal("short terminal must fall back to the text wordmark")
 	}
-	if !strings.Contains(out, "◆ OpenFGA") {
+	if !strings.Contains(out, "◆ ofga") {
 		t.Fatal("short terminal must still render the slim wordmark")
 	}
 }
@@ -413,7 +413,7 @@ func TestShell_SetDialogResetsWide(t *testing.T) {
 func newSidebarShell(w int) *Shell {
 	s := New()
 	s.SetSize(w, 30)
-	s.SetBrand("v0.272.0")
+	s.SetBrand("v0.272.0", "v1.23.1")
 	s.SetTop("", "", "")
 	nav := make([]NavItem, 8)
 	for i := range nav {
@@ -676,7 +676,7 @@ func TestStatusFewHintsAreKept(t *testing.T) {
 func TestTopBarProfilePillNeverTruncated(t *testing.T) {
 	s := New()
 	s.SetSize(60, 24)
-	s.SetBrand("v0.271.1")
+	s.SetBrand("v0.271.1", "v1.23.1")
 	s.SetTopBar(TopBar{
 		Profile: TopSeg{"P", "production-eu"},
 		Store:   TopSeg{"S", "a-store-with-a-rather-long-name"},
@@ -889,7 +889,7 @@ func TestMonoSurfacesCarryNoColour(t *testing.T) {
 		s.SetSize(size[0], size[1])
 		nav := []NavItem{{Label: "Stores", Icon: "•", Key: "2", Badge: "3", Active: true}, {Label: "Model", Key: "3", Badge: "1"}}
 		s.SetSidebar(nav)
-		s.SetBrand("v1.2.3-rc.1")
+		s.SetBrand("v1.2.3-rc.1", "v1.23.1")
 		s.SetMain("Stores", "body")
 		s.SetStatus(Status{Keys: []string{"a", "b", "c", "? help"}})
 		view := s.View()
@@ -994,7 +994,7 @@ func TestTopBarShrinksModelBeforeStoreAndKeepsItsSuffix(t *testing.T) {
 	bar := func(w int) string {
 		s := New()
 		s.SetSize(w, 24)
-		s.SetBrand("v0.271.1")
+		s.SetBrand("v0.271.1", "v1.23.1")
 		s.SetTopBar(TopBar{
 			Profile: TopSeg{"P", "playground"}, Store: TopSeg{"S", "github"},
 			Model: TopSeg{"M", "01MA2P4SA6QC75SHWY988978BH"}, Suffix: " (latest)", Conn: ConnOnline, ConnLabel: "connected",
@@ -1004,12 +1004,12 @@ func TestTopBarShrinksModelBeforeStoreAndKeepsItsSuffix(t *testing.T) {
 	if got := bar(200); !strings.Contains(got, "01MA2P4SA6QC75SHWY988978BH (latest)") {
 		t.Errorf("model pill should show whole when there is room: %q", got)
 	}
-	got := bar(80)
+	got := bar(77)
 	if strings.Contains(got, "01MA2P4SA6QC75SHWY988978BH") || !strings.Contains(got, "(latest)") || !strings.Contains(got, "github") {
 		t.Errorf("tight bar must truncate the model ID, keep its suffix and the store: %q", got)
 	}
-	if lipgloss.Width(got) != 80 {
-		t.Errorf("top bar width = %d, want 80", lipgloss.Width(got))
+	if lipgloss.Width(got) != 77 {
+		t.Errorf("top bar width = %d, want 77", lipgloss.Width(got))
 	}
 }
 
@@ -1111,7 +1111,7 @@ func TestTopBarNeverShowsTheVersion(t *testing.T) {
 	for _, tc := range []struct{ w int }{{100}, {50}} {
 		s := New()
 		s.SetSize(tc.w, 24)
-		s.SetBrand("v0.271.1")
+		s.SetBrand("v0.271.1", "v1.23.1")
 		s.SetTop("demo-store-name", "profile · model", "")
 		bar := stripAnsi(s.renderTopBar())
 		if lipgloss.Width(bar) > tc.w {
@@ -1365,7 +1365,7 @@ func TestTopBarShrinksWithoutCuttingAPill(t *testing.T) {
 		for w := 50; w <= 120; w++ {
 			s := New()
 			s.SetSize(w, 30)
-			s.SetBrand("v1.2.3")
+			s.SetBrand("v1.2.3", "v1.23.1")
 			s.SetTopBar(tc.bar)
 			s.SetMain("Query", "body")
 			row := strings.Split(s.View(), "\n")[0]
@@ -1460,7 +1460,7 @@ func footerShell(w, h int, version string) *Shell {
 	s := New()
 	s.SetSize(w, h)
 	s.SetSidebar(logoNav())
-	s.SetBrand(version)
+	s.SetBrand(version, "v1.23.1")
 	s.SetMain("Title", "body")
 	return s
 }
@@ -1478,37 +1478,45 @@ func markRow(rows []string) int {
 	return -1
 }
 
-func TestSidebarFooterShowsMarkNameAndVersionWhenItFits(t *testing.T) {
-	s := footerShell(140, 40, "v1.2.3") // a 34-column sidebar
-	rows := sidebarRows(s)
-	first := markRow(rows)
-	if first < len(logoNav())+1 {
-		t.Fatalf("mark must sit under the nav with a blank row between, first row = %d", first)
-	}
-	for _, r := range rows[len(logoNav()):first] {
-		if strings.TrimSpace(r) != "" {
-			t.Fatalf("rows between nav and mark must be blank: %q", r)
+// leftPad is how many blank cells row starts with.
+func leftPad(row string) int { return lipgloss.Width(row) - lipgloss.Width(strings.TrimLeft(row, " ")) }
+
+func TestSidebarFooterCentresTheMarkOverBothVersions(t *testing.T) {
+	for _, w := range []int{140, 120, 100, 80} {
+		s := footerShell(w, 40, "v1.2.3")
+		rows := sidebarRows(s)
+		first := markRow(rows)
+		if first < len(logoNav())+1 {
+			t.Fatalf("%d columns: mark must sit under the nav with a blank row between, first row = %d", w, first)
 		}
-	}
-	if first+logo.MarkHeight >= len(rows) {
-		t.Fatalf("mark must leave a blank row under it, first=%d rows=%d", first, len(rows))
-	}
-	if got := strings.Index(rows[first+4], "\ue0b6"); got != 2 {
-		t.Errorf("mark left pad = %d, want 2 (the nav's text column)", got)
-	}
-	for _, r := range rows[first : first+logo.MarkHeight+1] {
-		if strings.Contains(r, "OpenFGA") {
-			t.Fatalf("the label must sit under the mark, not beside it: %q", r)
+		for _, r := range rows[len(logoNav()):first] {
+			if strings.TrimSpace(r) != "" {
+				t.Fatalf("%d columns: rows between nav and mark must be blank: %q", w, r)
+			}
 		}
+		side := s.sidebarWidth()
+		if got, want := leftPad(rows[first+4]), (side-logo.MarkWidth)/2; got != want && got != want+1 {
+			t.Errorf("%d columns: mark left pad = %d, want %d of a %d-column sidebar", w, got, want, side)
+		}
+		if r := rows[first+logo.MarkHeight]; strings.TrimSpace(r) != "" {
+			t.Errorf("%d columns: want a blank row under the mark: %q", w, r)
+		}
+		label := rows[first+logo.MarkHeight+1 : len(rows)-1]
+		for _, r := range label {
+			left := leftPad(r)
+			right := side - left - lipgloss.Width(strings.TrimSpace(r))
+			if left-right > 1 || right-left > 1 || left < 1 || right < 1 {
+				t.Errorf("%d columns: %q has %d cells to its left and %d to its right", w, r, left, right)
+			}
+		}
+		if got := strings.Join(strings.Fields(strings.Join(label, " ")), " "); got != "ofga v1.2.3 embedded OpenFGA server v1.23.1" {
+			t.Errorf("%d columns: versions = %q", w, got)
+		}
+		if strings.TrimSpace(rows[len(rows)-1]) != "" {
+			t.Errorf("%d columns: want a blank row at the bottom", w)
+		}
+		assertFrame(t, s, w, 40)
 	}
-	label := rows[first+logo.MarkHeight+1]
-	if got := strings.TrimSpace(label); got != "OpenFGA v1.2.3" {
-		t.Errorf("label row = %q, want the name and version", got)
-	}
-	if got, want := strings.Index(label, "OpenFGA"), 2+(logo.MarkWidth-len("OpenFGA v1.2.3"))/2; got != want {
-		t.Errorf("label must be centred under the mark: column %d, want %d", got, want)
-	}
-	assertFrame(t, s, 140, 40)
 }
 
 func assertFrame(t *testing.T, s *Shell, w, h int) {
@@ -1524,17 +1532,13 @@ func assertFrame(t *testing.T, s *Shell, w, h int) {
 	}
 }
 
-func TestSidebarFooterDropsTheLabelBeforeTheMark(t *testing.T) {
-	// The default sidebar is 28 columns wide; a long version overflows it.
-	s := footerShell(120, 40, "v1.2.3-this-version-is-far-too-long-to-fit")
-	rows := sidebarRows(s)
-	first := markRow(rows)
-	if first < 0 {
-		t.Fatal("the mark alone must still show")
+func TestSidebarFooterWrapsALongVersion(t *testing.T) {
+	s := footerShell(80, 40, "v1.2.3-41-gdeef5e81-dirty")
+	got := strings.Join(strings.Fields(strings.Join(sidebarRows(s), "")), "")
+	if !strings.Contains(got, "ofgav1.2.3-41-gdeef5e81-dirtyembeddedOpenFGAserverv1.23.1") {
+		t.Errorf("a long version must wrap whole, not be cut or dropped:\n%s", strings.Join(sidebarRows(s), "\n"))
 	}
-	if strings.Contains(strings.Join(rows, "\n"), "OpenFGA") {
-		t.Error("the label must be dropped when it does not fit")
-	}
+	assertFrame(t, s, 80, 40)
 }
 
 func TestSidebarFooterOmitsTheMarkWhenItCannotFit(t *testing.T) {
@@ -2021,12 +2025,12 @@ func TestSidebarGroupHeadersDropWhenShort(t *testing.T) {
 
 func TestSidebarGroupsGetARowOfAirWhenThereIsRoom(t *testing.T) {
 	items := len(groupedNav())      // 9 items under 4 headers
-	foot := 1 + logo.MarkHeight + 2 // a blank row, the mark, a blank row and the name
+	foot := 1 + logo.MarkHeight + 2 // a blank row, the mark, a blank row and the CLI's name
 	for _, tc := range []struct {
 		name   string
 		height int
 		air    int
-	}{{"room for the air", items + 7 + foot, 3}, {"one row short of it", items + 6 + foot, 0}, {"tight", items + 4, 0}} {
+	}{{"room for the air", items + 7 + foot, 3}, {"one row short of it", items + 6 + foot, 0}, {"tight", items + 4 + 2, 0}} {
 		s := New()
 		s.SetSize(110, 40)
 		s.SetSidebar(groupedNav())
@@ -2058,27 +2062,34 @@ func TestSidebarGroupsGetARowOfAirWhenThereIsRoom(t *testing.T) {
 	}
 }
 
-func TestSidebarAirNeverCostsTheLogo(t *testing.T) {
+// As the sidebar gets shorter it gives up the blank rows, then the mark, then
+// the group headers, and only then the versions.
+func TestSidebarGivesUpTheVersionsLast(t *testing.T) {
 	items, headers := len(groupedNav()), 4
+	const versions = 3 // "embedded OpenFGA server v1.23.1" takes two rows here
 	air := false
 	for h := 1; h <= 70; h++ {
 		s := New()
 		s.SetSize(110, 40)
 		s.SetSidebar(groupedNav())
+		s.SetBrand("v1.2.3", "v1.23.1")
 		rendered := ansi.Strip(s.renderSidebar(h))
 		rows := strings.Split(rendered, "\n")
-		// What the layout without blank rows leaves room for.
-		nav := items
-		if items+headers <= h {
-			nav += headers
+		if fits := items+1+versions <= h; fits != strings.Contains(rendered, "ofga v1.2.3") || fits != strings.Contains(rendered, "v1.23.1") {
+			t.Errorf("height %d: versions drawn = %v, want %v", h, !fits, fits)
 		}
-		if fits := nav+1+logo.MarkHeight <= h; fits != (markRow(rows) >= 0) {
+		if fits := items+headers+1+versions <= h; fits != strings.Contains(rendered, "DATA") {
+			t.Errorf("height %d: headers drawn = %v, want %v", h, !fits, fits)
+		}
+		if fits := items+headers+1+logo.MarkHeight+1+versions <= h; fits != (markRow(rows) >= 0) {
 			t.Errorf("height %d: mark drawn = %v, want %v", h, !fits, fits)
 		}
-		if fits := nav+1+logo.MarkHeight+2 <= h; fits != strings.Contains(rendered, "OpenFGA") {
-			t.Errorf("height %d: name drawn = %v, want %v", h, !fits, fits)
+		if len(rows) > 4 && strings.TrimSpace(rows[4]) == "" && strings.Contains(rendered, "DATA") { // the gap above DATA
+			air = true
+			if markRow(rows) < 0 {
+				t.Errorf("height %d: blank rows cost the mark", h)
+			}
 		}
-		air = air || len(rows) > 4 && strings.TrimSpace(rows[4]) == "" // the gap above DATA
 	}
 	if !air {
 		t.Error("no height drew the blank rows")

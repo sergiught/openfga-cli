@@ -17,6 +17,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/command/mapping/tui"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/version"
 )
 
 // runWorkspace is bare `ofga mappings [file]`: the full-screen workspace, opened
@@ -59,7 +60,7 @@ func (c *Command) looksLikeTypo(arg string) bool {
 
 // workspaceOptions gathers what the tui needs from the CLI's configuration.
 func (c *Command) workspaceOptions(cmd *cobra.Command, args []string) tui.Options {
-	opts := tui.Options{Dir: ".", Version: c.cli.Version}
+	opts := tui.Options{Dir: ".", Version: c.cli.Version, Server: version.Server()}
 	if len(args) == 1 {
 		opts.Path = args[0]
 	}

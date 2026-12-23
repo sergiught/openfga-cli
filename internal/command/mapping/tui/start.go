@@ -419,7 +419,7 @@ func (h *startScreen) View() string {
 		return tooSmallView(h.width, h.height)
 	}
 	h.sh.SetSidebar(nil)
-	h.sh.SetBrand(h.opts.Version)
+	h.sh.SetBrand(h.opts.Version, h.opts.Server)
 	h.sh.SetMain(icons.ASCII(strings.Join(h.st.Titles(), " › ")), h.body())
 	h.sh.SetStatus(shell.Status{Keys: h.st.Keys()})
 	h.sh.SetDialog("", "")

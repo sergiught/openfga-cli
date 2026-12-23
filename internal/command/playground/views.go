@@ -53,7 +53,7 @@ func (m Model) viewString() string {
 	}
 	m.feedListFocus()
 	m.sh.SetSidebar(m.sidebarNav())
-	m.sh.SetBrand(m.version)
+	m.sh.SetBrand(m.version, m.server)
 	title := m.mainTitle()
 	m.sh.SetMainDetail("", 0) // split names the detail while it draws the body
 	m.sh.SetMain(icons.ASCII(title), m.sectionBody())
