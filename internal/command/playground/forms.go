@@ -140,6 +140,9 @@ func querySuggestions(mode string, idx int, vals []string, g fga.Graph) []string
 	return slices.Compact(out)
 }
 
+// contextToggle labels the switch that shows a form's context fields.
+const contextToggle = "Context + Contextual Tuples"
+
 // buildQueryForm builds the query form. The ABAC context + contextual-tuples
 // fields are hidden behind a toggle so the common query stays three fields;
 // flipping the toggle reveals them (see advanceQueryForm's rebuild).
@@ -150,7 +153,7 @@ func buildQueryForm(mode string, w int, showContext bool, g fga.Graph) *field.Fo
 	for i := 0; i < queryFieldCount(mode); i++ {
 		fields = append(fields, field.NewExample(labels[i], ph[i]))
 	}
-	fields = append(fields, field.NewToggle("Context + Contextual Tuples", "on", "off", showContext))
+	fields = append(fields, field.NewToggle(contextToggle, "on", "off", showContext))
 	// The user/object fields sit at different positions per mode.
 	switch mode {
 	case "check":
@@ -247,8 +250,9 @@ func tupleFilterFromForm(vals []string) tupleFilter {
 	return fga.NewReadFilter(vals[0], vals[1], vals[2])
 }
 
-// buildWriteAssertionForm builds the add/edit-assertion form.
-// Values() = [user, relation, object, expect, context_json, contextual_tuples].
+// buildWriteAssertionForm builds the add/edit-assertion form. The context
+// fields stay hidden until their switch is on, as in the query form.
+// Values() = [user, relation, object, expect, show_context, context_json, contextual_tuples].
 func buildWriteAssertionForm(w int, g fga.Graph) *field.Form {
 	u, r, o := modelExamples(g)
 	f := field.NewForm(
@@ -256,11 +260,21 @@ func buildWriteAssertionForm(w int, g fga.Graph) *field.Form {
 		field.NewExample("Relation", r).WithSubmitCheck(vRequired("relation required")),
 		field.NewExample("Object", o).WithValidate(vObject(o)).WithSubmitCheck(vRequired("object required")),
 		field.NewToggle("Expect", "Allowed", "Denied", true),
+		field.NewToggle(contextToggle, "on", "off", false),
 		field.NewExample("Context (JSON)", `{"current_time":"2023-01-01T00:00:00Z"}`).WithValidate(vJSON),
 		field.NewExample("Contextual Tuples", "user:anne member team:eng; user:bob viewer doc:1"),
 	)
 	f.SetWidth(w)
+	syncAssertionContext(f)
 	return f
+}
+
+// syncAssertionContext shows the assertion form's context fields while their
+// switch is on. Call it whenever the form's values may have changed.
+func syncAssertionContext(f *field.Form) {
+	on := f.Values()[4] == "true"
+	f.SetVisible(5, on)
+	f.SetVisible(6, on)
 }
 
 // authMethods is the ordered set of auth methods the profile form cycles

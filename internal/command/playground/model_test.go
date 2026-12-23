@@ -408,8 +408,7 @@ func TestAssertionAddFlow(t *testing.T) {
 	}
 	m, _ = m.Update(key("tab")) // Expect toggle (starts Allowed)
 	m, _ = m.Update(key(" "))   // flip to Denied
-	m, _ = m.Update(key("tab")) // -> Contextual tuples (leave empty)
-	m, _ = m.Update(key("tab")) // -> Context JSON (leave empty)
+	m, _ = m.Update(key("tab")) // -> context switch (leave off)
 	m, cmd := m.Update(key("enter"))
 	if mod := m.(Model); mod.formKind != formNone {
 		t.Fatal("submitting the form should close it")
@@ -1526,8 +1525,7 @@ func TestAssertionAddFormErrorShowsDialog(t *testing.T) {
 		m = pump(t, m, key(string(r)))
 	}
 	m = pump(t, m, key("enter")) // -> toggle field
-	m = pump(t, m, key("enter")) // -> contextual tuples (empty)
-	m = pump(t, m, key("enter")) // -> context JSON (empty)
+	m = pump(t, m, key("enter")) // -> context switch (off)
 	// submit -> write -> 400
 	m = pumpUntil(t, m, "the failed write to populate the error modal", func(m Model) bool { return m.formErr != "" }, key("enter"))
 

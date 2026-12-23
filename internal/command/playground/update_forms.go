@@ -130,6 +130,9 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.rebuildProfileForm()
 		}
 	}
+	if m.formKind == formWriteAssertion {
+		syncAssertionContext(m.form)
+	}
 	if m.form.Completed() {
 		vals := m.form.Values()
 		kind := m.formKind
@@ -189,11 +192,15 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if err != nil {
 				return resume(err.Error())
 			}
-			ctxTuples, err := parseContextualTuples(vals[5])
+			ctxJSON, ctxText := vals[5], vals[6]
+			if vals[4] != "true" {
+				ctxJSON, ctxText = "", "" // hidden, so not part of what is saved
+			}
+			ctxTuples, err := parseContextualTuples(ctxText)
 			if err != nil {
 				return resume(err.Error())
 			}
-			ctxMap, err := parseContextJSON(vals[4])
+			ctxMap, err := parseContextJSON(ctxJSON)
 			if err != nil {
 				return resume(err.Error())
 			}

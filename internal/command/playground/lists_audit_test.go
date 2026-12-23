@@ -146,7 +146,7 @@ func TestNewAssertionAppendsAtEnd(t *testing.T) {
 	for _, r := range "repo:x" {
 		m, _ = m.Update(key(string(r)))
 	}
-	for range 3 { // Expect, contextual tuples, context: leave them as they are
+	for range 2 { // Expect and the context switch: leave them as they are
 		m, _ = m.Update(key("tab"))
 	}
 	m, _ = m.Update(key("enter"))
@@ -255,7 +255,7 @@ func TestFailedAssertionWriteKeepsOrder(t *testing.T) {
 		"edit": func(m tea.Model) tea.Model {
 			m, _ = m.Update(key("e"))
 			m = fill(m, "x") // appended to the first field
-			for range 5 {
+			for range 4 {
 				m, _ = m.Update(key("tab"))
 			}
 			m, _ = m.Update(key("enter"))
@@ -264,7 +264,7 @@ func TestFailedAssertionWriteKeepsOrder(t *testing.T) {
 		"add": func(m tea.Model) tea.Model {
 			m, _ = m.Update(key("a"))
 			m = fill(m, "user:new", "viewer", "doc:1")
-			for range 3 {
+			for range 2 {
 				m, _ = m.Update(key("tab"))
 			}
 			m, _ = m.Update(key("enter"))
@@ -367,7 +367,7 @@ func TestSuccessfulAssertionSaveAdoptsOrder(t *testing.T) {
 	m, _ = m.Update(key("down")) // cursor on user:a
 	m, _ = m.Update(key("e"))
 	m, _ = m.Update(key("x")) // user:a becomes user:ax
-	for range 5 {
+	for range 4 {
 		m, _ = m.Update(key("tab"))
 	}
 	m, _ = m.Update(key("enter"))

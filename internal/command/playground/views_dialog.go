@@ -368,11 +368,12 @@ func formFooterHint(kind formKind) string {
 // more than two rows gives way to the keys that matter, so the form keeps a
 // row for its input beside an error. The other keys still work.
 func (m Model) formHint() string {
-	return m.formHintFor(m.form != nil && m.formKind == formWriteAssertion && m.form.FocusedLabel() == "Expect")
+	return m.formHintFor(m.form != nil && m.formKind == formWriteAssertion &&
+		(m.form.FocusedLabel() == "Expect" || m.form.FocusedLabel() == contextToggle))
 }
 
 // formHintFor is formHint with or without the toggle key, which only the
-// Expect field answers to.
+// Expect field and the context switch answer to.
 func (m Model) formHintFor(toggle bool) string {
 	hint := formFooterHint(m.formKind)
 	if toggle {

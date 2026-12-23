@@ -472,7 +472,9 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				if mm.form == nil { // a write is in flight; enterForm set the status
 					return mm, cmd
 				}
-				mm.form.SetValues([]string{a.TupleKey.User, a.TupleKey.Relation, a.TupleKey.Object, strconv.FormatBool(a.Expectation), formatContextJSON(a.Context), formatContextualTuples(a.ContextualTuples)})
+				hasContext := len(a.Context) > 0 || len(a.ContextualTuples) > 0
+				mm.form.SetValues([]string{a.TupleKey.User, a.TupleKey.Relation, a.TupleKey.Object, strconv.FormatBool(a.Expectation), strconv.FormatBool(hasContext), formatContextJSON(a.Context), formatContextualTuples(a.ContextualTuples)})
+				syncAssertionContext(mm.form)
 				return mm, cmd
 			}
 			return m, nil

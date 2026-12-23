@@ -90,7 +90,7 @@ func TestEditedContextualTuplesOnlyKeepTheirOwnCondition(t *testing.T) {
 		{User: "user:anne", Relation: "member", Object: "team:eng", Condition: cond("eu")},
 		{User: "user:bob", Relation: "member", Object: "team:eng", Condition: cond("us")},
 	}, func(m tea.Model) tea.Model {
-		m.(Model).form.SetValues([]string{"user:anne", "viewer", "document:roadmap", "true", "",
+		m.(Model).form.SetValues([]string{"user:anne", "viewer", "document:roadmap", "true", "true", "",
 			"user:bob member team:eng; user:anne member team:ops"})
 		return m
 	})

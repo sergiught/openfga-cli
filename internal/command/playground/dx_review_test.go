@@ -88,7 +88,7 @@ func TestApplyingAModelNamesTheNewVersion(t *testing.T) {
 // back with everything that was typed.
 func TestFailedAssertionWriteReopensForm(t *testing.T) {
 	configtest.Isolate(t)
-	vals := []string{"user:bob", "viwer", "document:budget", "false", `{"a":1}`, "user:bob member team:eng"}
+	vals := []string{"user:bob", "viwer", "document:budget", "false", "true", `{"a":1}`, "user:bob member team:eng"}
 	for _, open := range []string{"a", "e"} {
 		t.Run(open, func(t *testing.T) {
 			tm := newTestModel()

@@ -712,6 +712,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.assertEditing = m.assertDraftOf
 				m.fitForm()
 				m.form.SetValues(draft)
+				syncAssertionContext(m.form)
 				m.form.Resume()
 				m.setFormErr(errStr(msg.err))
 				return m, m.form.Init()

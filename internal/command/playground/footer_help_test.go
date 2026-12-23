@@ -308,6 +308,8 @@ func TestAddAssertionFieldOrderMatchesQueries(t *testing.T) {
 	g := sampleGraph()
 	qf := buildQueryForm("check", 100, true, g)
 	af := buildWriteAssertionForm(100, g)
+	af.SetValues([]string{"", "", "", "true", "true"})
+	syncAssertionContext(af)
 	q := order(qf, []string{"Context (JSON)", "Contextual Tuples"})
 	a := order(af, []string{"Context (JSON)", "Contextual Tuples"})
 	if strings.Join(q, ",") != strings.Join(a, ",") {
@@ -333,8 +335,10 @@ func TestToggleHintOnlyOnToggleField(t *testing.T) {
 	if got := m.formHint(); !strings.Contains(got, "space toggle") {
 		t.Errorf("Expect field lacks the toggle hint: %s", got)
 	}
-	tm, _ = m.Update(key("tab"))
-	m = tm.(Model)
+	for range 2 { // past the context switch, back to User
+		tm, _ = m.Update(key("tab"))
+		m = tm.(Model)
+	}
 	if got := m.formHint(); strings.Contains(got, "space toggle") {
 		t.Errorf("%s field offers the toggle: %s", m.form.FocusedLabel(), got)
 	}
