@@ -742,19 +742,23 @@ func (m Model) queryBody() string {
 	if len(m.history) > 0 {
 		history = style.SubLabel("Recent", w, style.Faintc) + "\n" + m.historyStrip(w)
 	}
+	// One blank row parts the form from what follows it, and one the result
+	// from Recent.
+	gap := m.queryFormGap()
 	spaced := nat + 1
 	if len(full) > 0 {
-		spaced += 1 + len(full)
+		spaced += gap + len(full)
 	}
 	if rem >= spaced {
 		// Everything fits: the roomy layout, history last when it has room.
 		var b strings.Builder
 		b.WriteString(strip + "\n\n" + m.qform.View())
 		if len(full) > 0 {
-			b.WriteString("\n\n" + strings.Join(full, "\n"))
+			b.WriteString(strings.Repeat("\n", 1+gap) + strings.Join(full, "\n"))
+			gap = 1
 		}
-		if history != "" && rem >= spaced+3 {
-			b.WriteString("\n\n" + history)
+		if history != "" && rem >= spaced+gap+2 {
+			b.WriteString(strings.Repeat("\n", 1+gap) + history)
 		}
 		return capLines(b.String(), h)
 	}
@@ -884,8 +888,7 @@ func (m Model) historyStrip(maxW int) string {
 	var chips []string
 	used := 0
 	for _, h := range m.history {
-		chip := h.mark() + " " +
-			lipgloss.NewStyle().Foreground(style.Muted).Render(safeText(histNotation(h)))
+		chip := h.mark() + " " + histRow(h)
 		// Keep only the (newest-first) chips that fit on the one-line strip;
 		// otherwise the panel's fitLines hard-truncates it with a stray ellipsis.
 		sep := 0
@@ -901,15 +904,37 @@ func (m Model) historyStrip(maxW int) string {
 	return strings.Join(chips, " ")
 }
 
-// histNotation renders a recorded query as "user relation object", the notation
-// the result line uses, so Recent and the result agree.
-func histNotation(h histEntry) string {
-	user, relation, object := queryParts(h.mode, h.vals)
-	if h.mode == "list-relations" {
-		// No single relation to show — it tests every relation on the object.
-		return user + " " + icons.Arrow() + " " + object
+// histParts is a recorded query as the user, relation and object of a
+// question, with "?" where a list query asked.
+func histParts(h histEntry) (user, relation, object string) {
+	user, relation, object = queryParts(h.mode, h.vals)
+	switch h.mode {
+	case "list-objects":
+		if t, ok := askedType(object); ok {
+			object = t
+		}
+	case "list-users":
+		if t, ok := askedType(user); ok {
+			user = t
+		}
+	case "list-relations":
+		relation = "?"
 	}
+	return user, relation, object
+}
+
+// histNotation renders a recorded query as "user relation object" in plain text.
+func histNotation(h histEntry) string {
+	user, relation, object := histParts(h)
 	return user + " " + relation + " " + object
+}
+
+// histRow is histNotation as Recent draws it, each part in its colour.
+func histRow(h histEntry) string {
+	user, relation, object := histParts(h)
+	return viz.Fg(style.TupleUser, safeText(user)) + " " +
+		viz.Fg(style.TupleRelation, safeText(relation)) + " " +
+		viz.Fg(style.TupleObject, safeText(object))
 }
 
 func (m Model) assertionsBody() string {

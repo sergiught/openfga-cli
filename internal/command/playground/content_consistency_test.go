@@ -66,7 +66,7 @@ func TestHistoryUsesTheResultTupleNotation(t *testing.T) {
 	if got, want := histNotation(h), "user:anne reader repo:openfga/openfga"; got != want {
 		t.Errorf("histNotation = %q, want %q", got, want)
 	}
-	if got := histNotation(histEntry{mode: "list-objects", vals: [3]string{"user:anne", "reader", "repo"}}); got != "user:anne reader repo" {
+	if got := histNotation(histEntry{mode: "list-objects", vals: [3]string{"user:anne", "reader", "repo"}}); got != "user:anne reader repo:?" {
 		t.Errorf("list-objects notation = %q", got)
 	}
 }

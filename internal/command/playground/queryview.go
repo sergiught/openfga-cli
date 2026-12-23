@@ -66,24 +66,47 @@ func (m Model) queryColumns(rows int) string {
 func (m Model) queryFields(w, rows int) []string {
 	m.qform.SetHeight(rows)
 	out := strings.Split(m.qform.View(), "\n")
-	// A blank row, the label and at least one question.
-	if room := rows - len(out); len(m.history) > 0 && room >= 3 {
-		out = append(out, "", style.SubLabel("Recent", w, style.Faintc))
-		shown := m.history[:min(len(m.history), room-2)]
+	// The blank row the form may lack, then the label and at least one question.
+	gap := m.queryFormGap()
+	if room := rows - len(out) - gap; len(m.history) > 0 && room >= 2 {
+		out = append(out, make([]string, gap)...)
+		out = append(out, style.SubLabel("Recent", w, style.Faintc))
+		shown := m.history[:min(len(m.history), room-1)]
 		markW := 0
 		for _, h := range shown {
 			markW = max(markW, lipgloss.Width(h.mark()))
 		}
 		for _, h := range shown {
 			mark := h.mark()
-			out = append(out, strings.Repeat(" ", markW-lipgloss.Width(mark))+mark+" "+
-				lipgloss.NewStyle().Foreground(style.Muted).Render(safeText(histNotation(h))))
+			out = append(out, strings.Repeat(" ", markW-lipgloss.Width(mark))+mark+" "+histRow(h))
 		}
 	}
 	for i := range out {
 		out[i] = ansi.Truncate(out[i], w, "…")
 	}
 	return out
+}
+
+// queryFormGap is the blank rows to add under the form so that one stands
+// between its last input and what follows.
+func (m Model) queryFormGap() int {
+	if m.qform.EndsWithNoteRow() {
+		return 0
+	}
+	return 1
+}
+
+// askedType writes the bare type a list query asks for as the ids it looks for:
+// "repo:?", or "team:?#member" for a userset. ok is false for anything else.
+func askedType(s string) (string, bool) {
+	if s == "" || strings.Contains(s, ":") {
+		return "", false
+	}
+	typ, rel, userset := strings.Cut(s, "#")
+	if userset {
+		return typ + ":?#" + rel, true
+	}
+	return typ + ":?", true
 }
 
 // askedParts is what the fields hold, as the user, relation and object of a
@@ -113,14 +136,10 @@ func (m Model) drawnParts() (user, relation, object viz.Part) {
 	}
 	// A bare type is all there is to say of the part asked for.
 	asked := func(s, empty string) viz.Part {
-		if s == "" || strings.Contains(s, ":") {
-			return id(s, empty)
+		if text, ok := askedType(s); ok {
+			return viz.Part{Text: text}
 		}
-		typ, rel, userset := strings.Cut(s, "#")
-		if userset {
-			return viz.Part{Text: typ + ":?#" + rel}
-		}
-		return viz.Part{Text: typ + ":?"}
+		return id(s, empty)
 	}
 	user, relation, object = id(u, "who"), word(r, "can what"), id(o, "on what")
 	switch mode {

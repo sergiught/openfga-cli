@@ -11,7 +11,10 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // atSize is a model on Tuple Queries in a w×h terminal.
@@ -225,7 +228,7 @@ func TestWideRecent(t *testing.T) {
 	}
 	want := []string{
 		" " + icons.I().Check + " user:anne reader doc:new",
-		"12 user:anne reader doc",
+		"12 user:anne reader doc:?",
 		" " + icons.I().Cross + " user:bob owner doc:old",
 	}
 	if got := left[at+1 : at+4]; !slices.Equal(got, want) {
@@ -344,5 +347,156 @@ func TestClickOnModeNameInWideLayout(t *testing.T) {
 			t.Errorf("click on %s selected %s", name, queryModes[got])
 		}
 		x += len(name) + len(queryModeGap)
+	}
+}
+
+// underLastField is the body's rows from the one under the last field's input,
+// which starts with last.
+func underLastField(t *testing.T, m Model, label, last string) []string {
+	t.Helper()
+	rows := leftColumn(m)
+	if !m.wideQuery() {
+		rows = strings.Split(ansi.Strip(m.queryBody()), "\n")
+	}
+	at := slices.IndexFunc(rows, func(r string) bool { return strings.TrimSpace(r) == label })
+	if at < 0 || at+3 >= len(rows) || !strings.Contains(rows[at+1], last) {
+		t.Fatalf("no %q field with %q in it:\n%s", label, last, strings.Join(rows, "\n"))
+	}
+	return rows[at+2:]
+}
+
+func TestOneRowUnderTheQueryFields(t *testing.T) {
+	entry := histEntry{mode: "check", vals: [3]string{"user:anne", "reader", "doc:new"}}
+	for _, c := range []struct {
+		name  string
+		w     int
+		next  string // the label that follows the fields
+		setup func(Model) Model
+	}{
+		{"wide", 140, "Recent", func(m Model) Model { return m }},
+		{"stacked", 109, "Recent", func(m Model) Model { return m }},
+		{"stacked answer", 109, "Result", func(m Model) Model {
+			return withAnswer(m, queryResultMsg{ok: true, vals: entry.vals})
+		}},
+	} {
+		// The form reserves a note row under its last field only with a model
+		// to suggest from.
+		for _, noted := range []bool{true, false} {
+			m := inMode(t, c.w, 40, "check")
+			if !noted {
+				m.graph = fga.Graph{}
+				m.rebuildQueryForm()
+			}
+			m.history = []histEntry{entry}
+			m = c.setup(m)
+			under := underLastField(t, m, contextToggle, "◉ off")
+			if under[0] != "" || strings.TrimSpace(under[1]) != c.next {
+				t.Errorf("%s, note row %v: want one blank row then %s, got %q", c.name, noted, c.next, under[:2])
+			}
+		}
+
+		// With the context fields open the last one's error takes the row.
+		var tm tea.Model = inMode(t, c.w, 40, "check")
+		m := tm.(Model)
+		m.qShowContext = true
+		m.rebuildQueryForm()
+		m.editing = true
+		m.qform.FocusIndex(5)
+		tm = m
+		for _, k := range []string{"x", "up"} {
+			tm, _ = tm.Update(key(k))
+		}
+		m = tm.(Model)
+		m.history = []histEntry{entry}
+		m = c.setup(m)
+		under := underLastField(t, m, "Contextual Tuples", "x")
+		if !strings.Contains(under[0], "✗") || strings.TrimSpace(under[1]) != c.next {
+			t.Errorf("%s: want the error then %s, got %q", c.name, c.next, under[:2])
+		}
+	}
+}
+
+func TestQueryFieldsUseTheFreedRow(t *testing.T) {
+	entry := histEntry{mode: "check", vals: [3]string{"user:anne", "reader", "doc:new"}}
+	// at is a model whose pane has extra rows over the form's own.
+	at := func(w, extra int) Model {
+		m := inMode(t, w, 30, "check")
+		m.qform.SetHeight(1 << 20)
+		want := lipgloss.Height(m.qform.View()) + extra
+		for th := 10; th <= 50; th++ {
+			sm, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: th})
+			sized := sm.(Model)
+			if _, h := sized.contentSize(); h == want {
+				return sized
+			}
+		}
+		t.Fatalf("no terminal height gives a pane of %d rows", want)
+		return m
+	}
+	// The strip and its blank row, the form, the label and one question.
+	for _, w := range []int{140, 109} {
+		m := at(w, 4)
+		m.history = []histEntry{entry}
+		if body := ansi.Strip(m.queryBody()); !strings.Contains(body, "Recent") || !strings.Contains(body, "doc:new") {
+			t.Errorf("%d wide: Recent should fit:\n%s", w, body)
+		}
+	}
+	// Stacked: the strip and its blank row, the form, then Result.
+	m := withAnswer(at(109, 2), queryResultMsg{ok: true, vals: entry.vals})
+	m = at(109, 2+1+len(strings.Split(m.renderResult(), "\n")))
+	m = withAnswer(m, queryResultMsg{ok: true, vals: entry.vals})
+	rows := strings.Split(ansi.Strip(m.queryBody()), "\n")
+	if rows[1] != "" || !slices.ContainsFunc(rows, func(r string) bool { return strings.TrimSpace(r) == "Result" }) {
+		t.Errorf("the roomy layout should just fit:\n%s", strings.Join(rows, "\n"))
+	}
+}
+
+func TestHistNotationShowsThePartAskedFor(t *testing.T) {
+	for _, c := range []struct {
+		mode string
+		vals [3]string
+		want string
+	}{
+		{"list-objects", [3]string{"user:diane", "reader", "repo"}, "user:diane reader repo:?"},
+		{"list-users", [3]string{"user", "reader", "repo:x"}, "user:? reader repo:x"},
+		{"list-users", [3]string{"team#member", "reader", "repo:x"}, "team:?#member reader repo:x"},
+		{"list-objects", [3]string{"user:diane", "reader", ""}, "user:diane reader "},
+	} {
+		if got := histNotation(histEntry{mode: c.mode, vals: c.vals}); got != c.want {
+			t.Errorf("histNotation(%s %q) = %q, want %q", c.mode, c.vals, got, c.want)
+		}
+	}
+}
+
+func TestRecentRowIsTheNotationInColour(t *testing.T) {
+	for _, mode := range queryModes {
+		h := histEntry{mode: mode, vals: [3]string{"user:anne", "reader", "doc:new"}}
+		user, relation, object := "user:anne", "reader", "doc:new"
+		switch mode {
+		case "list-objects":
+			h.vals[2], object = "doc", "doc:?"
+		case "list-users":
+			h.vals[0], user = "user", "user:?"
+		case "list-relations":
+			h.vals, relation = [3]string{"user:anne", "doc:new", ""}, "?"
+		}
+		row := histRow(h)
+		if got, want := ansi.Strip(row), histNotation(h); got != want {
+			t.Errorf("%s: row = %q, want %q", mode, got, want)
+		}
+		for _, part := range []string{
+			viz.Fg(style.TupleUser, user), viz.Fg(style.TupleRelation, relation), viz.Fg(style.TupleObject, object),
+		} {
+			if !strings.Contains(row, part) {
+				t.Errorf("%s: %q is not in its colour: %q", mode, ansi.Strip(part), row)
+			}
+		}
+		for _, w := range []int{140, 109} {
+			m := atSize(t, w, 40)
+			m.history = []histEntry{h}
+			if !strings.Contains(m.queryBody(), row) {
+				t.Errorf("%s: %d wide: Recent does not draw the row", mode, w)
+			}
+		}
 	}
 }

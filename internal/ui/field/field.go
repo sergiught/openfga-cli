@@ -982,6 +982,25 @@ func (f *Form) errRow(err string) string {
 	return lipgloss.NewStyle().Foreground(style.Red).Render(msg)
 }
 
+// hasNoteRow reports whether field i keeps a row under its input. It is there
+// whenever a message could appear (and between fields), so labels never move as
+// one comes or goes.
+func (f *Form) hasNoteRow(i int) bool {
+	fl := f.fields[i]
+	return f.hasVisibleAfter(i) || fl.validate != nil || fl.atSubmit != nil || fl.err != "" || f.offers
+}
+
+// EndsWithNoteRow reports whether the whole form's last row is a note row,
+// which already parts the last input from whatever follows.
+func (f *Form) EndsWithNoteRow() bool {
+	for i := len(f.fields) - 1; i >= 0; i-- {
+		if f.Visible(i) {
+			return f.hasNoteRow(i)
+		}
+	}
+	return false
+}
+
 // hasVisibleAfter reports whether a visible field follows field i.
 func (f *Form) hasVisibleAfter(i int) bool {
 	for j := i + 1; j < len(f.fields); j++ {
@@ -1020,9 +1039,8 @@ func (f *Form) View() string {
 		b.WriteString(label + "\n" + fl.inputView(focused))
 		block := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
 		// The note row under the input holds the field's error, else the focused
-		// field's matches, else nothing. It is there whenever a message could
-		// appear (and between fields), so labels never move as one comes or goes.
-		if f.hasVisibleAfter(i) || fl.validate != nil || fl.atSubmit != nil || fl.err != "" || f.offers {
+		// field's matches, else nothing.
+		if f.hasNoteRow(i) {
 			note := f.errRow(fl.err)
 			if fl.err == "" && focused && f.offers {
 				// Flush left, in the column the typed text starts in.

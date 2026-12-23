@@ -249,7 +249,7 @@ func TestHistoryStripHasNoDigitPrefix(t *testing.T) {
 	// sections. A list chip leads with how many it found, so pin the whole
 	// strip: nothing else may stand before a chip.
 	want := icons.I().Check + " user:anne reader doc:budget " +
-		icons.I().Cross + " user:bob owner doc:plan 0 user:anne reader doc"
+		icons.I().Cross + " user:bob owner doc:plan 0 user:anne reader doc:?"
 	if out != want {
 		t.Fatalf("history strip = %q, want %q", out, want)
 	}
@@ -300,7 +300,7 @@ func TestRecentMarks(t *testing.T) {
 		}
 	}
 	strip := ansi.Strip(mod.historyStrip(300))
-	for _, chip := range []string{"* user r doc:1", "12 user:d r doc", "0 user:c r doc"} {
+	for _, chip := range []string{"* user:? r doc:1", "12 user:d r doc:?", "0 user:c r doc:?"} {
 		if !strings.Contains(strip, chip) {
 			t.Errorf("strip lacks %q: %q", chip, strip)
 		}

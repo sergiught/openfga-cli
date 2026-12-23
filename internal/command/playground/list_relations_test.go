@@ -82,7 +82,7 @@ func TestBuildQueryFormListRelationsHasTwoFields(t *testing.T) {
 // mode, which has a user and object but no single relation.
 func TestHistNotationListRelations(t *testing.T) {
 	got := histNotation(histEntry{mode: "list-relations", vals: [3]string{"user:anne", "document:roadmap", ""}})
-	if want := "user:anne → document:roadmap"; got != want {
+	if want := "user:anne ? document:roadmap"; got != want {
 		t.Errorf("histNotation(list-relations) = %q, want %q", got, want)
 	}
 }
@@ -161,7 +161,7 @@ func TestListRelationsFormRunsAndRecordsHistory(t *testing.T) {
 	if len(mod.history) != 1 || mod.history[0].mode != "list-relations" {
 		t.Fatalf("list-relations query should be recorded once; history=%v", mod.history)
 	}
-	if strip := stripANSIView(mod.historyStrip(200)); !strings.Contains(strip, "user:anne → document:roadmap") {
+	if strip := stripANSIView(mod.historyStrip(200)); !strings.Contains(strip, "user:anne ? document:roadmap") {
 		t.Errorf("recent strip should show the list-relations shorthand; got:\n%s", strip)
 	}
 }
