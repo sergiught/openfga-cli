@@ -728,9 +728,6 @@ func listObjectsCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, t
 		}
 		title := user + " can " + relation + " these " + typ + " objects:"
 		vals := [3]string{user, relation, typ}
-		if len(res.Objects) == 0 {
-			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, title: title, lines: []string{"(none)"}, ms: ms, vals: vals, mode: "list-objects", qctx: qc}
-		}
 		return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, title: title, lines: res.Objects, ms: ms, vals: vals, mode: "list-objects", qctx: qc}
 	}
 }
@@ -757,9 +754,6 @@ func listUsersCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, obj
 		}
 		title := "users with " + relation + " on " + object + ":"
 		vals := [3]string{userType, relation, object}
-		if len(res.Users) == 0 {
-			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, title: title, lines: []string{"(none)"}, ms: ms, vals: vals, mode: "list-users", qctx: qc}
-		}
 		lines := make([]string, 0, len(res.Users))
 		for _, u := range res.Users {
 			lines = append(lines, formatUserEntry(u))
@@ -785,9 +779,6 @@ func listRelationsCmd(ctx context.Context, cl *openfga.Client, storeID, modelID,
 		}
 		title := user + " has these relations on " + object + ":"
 		vals := [3]string{user, object, ""}
-		if len(res) == 0 {
-			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, title: title, lines: []string{"(none)"}, ms: ms, vals: vals, mode: "list-relations", qctx: qc}
-		}
 		return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, title: title, lines: res, ms: ms, vals: vals, mode: "list-relations", qctx: qc}
 	}
 }

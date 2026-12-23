@@ -472,10 +472,9 @@ func (m Model) checkCard() string {
 	rows := h - 3 // the mode strip, the form's summary and the Result label
 	user, rel, obj := safeText(msg.vals[0]), safeText(msg.vals[1]), safeText(msg.vals[2])
 
-	verdict := style.Chip(" "+icons.I().Cross+" DENIED ", style.OnAccent, style.Red)
+	verdict := answerChip(msg)
 	link := " does not have "
 	if msg.ok {
-		verdict = style.Chip(" "+icons.I().Check+" ALLOWED ", style.OnAccent, style.Green)
 		link = " has "
 	}
 	said := viz.Bold(style.TupleUser, user) + viz.Fg(style.Muted, link) + viz.Bold(style.TupleRelation, rel) +

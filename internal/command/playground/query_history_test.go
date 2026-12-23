@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
@@ -244,13 +245,84 @@ func TestHistoryStripHasNoDigitPrefix(t *testing.T) {
 	if out == "" {
 		t.Fatal("historyStrip returned nothing for seeded history")
 	}
-	// The leading digit advertised the old binding; left in place it would tell
-	// users to press a key that now jumps sections. Assert on any digit rather
-	// than the one removed formatting ("1 "), so reintroducing the accelerator
-	// as "1.", "1)" or "[1]" fails too. The fixture's tuple values are
-	// deliberately digit-free so nothing incidental can trip this — keep them
-	// that way.
-	if i := strings.IndexAny(out, "0123456789"); i >= 0 {
-		t.Fatalf("history chips must not advertise digit shortcuts (found %q at %d):\n%s", out[i], i, out)
+	// A leading digit advertised the old binding, to a key that now jumps
+	// sections. A list chip leads with how many it found, so pin the whole
+	// strip: nothing else may stand before a chip.
+	want := icons.I().Check + " user:anne reader doc:budget " +
+		icons.I().Cross + " user:bob owner doc:plan 0 user:anne reader doc"
+	if out != want {
+		t.Fatalf("history strip = %q, want %q", out, want)
+	}
+}
+
+// answered delivers the answer of a query to the model.
+func answered(m tea.Model, mode string, vals [3]string, qc queryCtx, lines ...string) tea.Model {
+	m, _ = m.Update(queryResultMsg{mode: mode, vals: vals, qctx: qc, lines: lines})
+	return m
+}
+
+func TestRecentAsksOnce(t *testing.T) {
+	objects := [3]string{"user:anne", "viewer", "doc"}
+	ctx := func(ip string) queryCtx { return queryCtx{context: map[string]any{"ip": ip}} }
+
+	m := answered(newTestModel(), "list-objects", objects, ctx("a"))
+	m = answered(m, "list-users", objects, ctx("a"))
+	m = answered(m, "list-objects", objects, ctx("a"), "doc:1", "doc:2")
+
+	h := m.(Model).history
+	if len(h) != 2 || h[0].mode != "list-objects" || h[0].found != 2 || h[1].mode != "list-users" {
+		t.Fatalf("asking again should move the entry first with the new answer, got %+v", h)
+	}
+
+	m = answered(m, "list-objects", objects, ctx("b"))
+	if h := m.(Model).history; len(h) != 3 {
+		t.Fatalf("another context is another question, got %+v", h)
+	}
+}
+
+func TestRecentMarks(t *testing.T) {
+	m := newTestModel()
+	many := make([]string, 12)
+	for i := range many {
+		many[i] = "doc:" + itoa(i)
+	}
+	m = answered(m, "check", [3]string{"user:a", "r", "doc:1"}, queryCtx{})
+	m, _ = m.Update(queryResultMsg{mode: "check", badge: true, ok: true, vals: [3]string{"user:b", "r", "doc:1"}})
+	m = answered(m, "list-objects", [3]string{"user:c", "r", "doc"}, queryCtx{})
+	m = answered(m, "list-objects", [3]string{"user:d", "r", "doc"}, queryCtx{}, many...)
+	m = answered(m, "list-users", [3]string{"user", "r", "doc:1"}, queryCtx{}, "user:*")
+	mod := m.(Model)
+
+	want := []string{"*", "12", "0", icons.I().Check, icons.I().Cross}
+	for i, h := range mod.history {
+		if got := ansi.Strip(h.mark()); got != want[i] {
+			t.Errorf("history[%d].mark() = %q, want %q", i, got, want[i])
+		}
+	}
+	strip := ansi.Strip(mod.historyStrip(300))
+	for _, chip := range []string{"* user r doc:1", "12 user:d r doc", "0 user:c r doc"} {
+		if !strings.Contains(strip, chip) {
+			t.Errorf("strip lacks %q: %q", chip, strip)
+		}
+	}
+	if strings.Contains(strip, icons.I().Dot) {
+		t.Errorf("the strip still has the dot: %q", strip)
+	}
+}
+
+func TestHistoryPickerSaysWhatAListFound(t *testing.T) {
+	m := newTestModel().(Model)
+	m.history = []histEntry{
+		{mode: "list-objects", found: 3},
+		{mode: "list-users", found: 1},
+		{mode: "list-relations"},
+		{mode: "list-users", found: foundPublic},
+	}
+	m.populateHistory()
+	want := []string{"3 objects", "1 user", "no relations", "public access"}
+	for i, it := range m.historyItems() {
+		if desc := it.DescText; !strings.HasSuffix(desc, " · "+want[i]) {
+			t.Errorf("row %d description = %q, want it to end in %q", i, desc, want[i])
+		}
 	}
 }

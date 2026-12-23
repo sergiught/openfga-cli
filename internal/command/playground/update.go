@@ -960,7 +960,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Record every query — check, list-objects and list-users — so all of
 		// them are rerunnable from the h picker. (The Recent strip renders the
 		// same entries, but is informational only.)
-		m.pushHistory(histEntry{mode: msg.mode, vals: msg.vals, ok: msg.ok, ms: msg.ms, qctx: msg.qctx})
+		m.pushHistory(histEntry{mode: msg.mode, vals: msg.vals, ok: msg.ok, found: foundIn(msg), ms: msg.ms, qctx: msg.qctx})
 		// Only a check carries an allow/deny verdict, so only it flashes.
 		if msg.badge && !parked {
 			m.flash = true

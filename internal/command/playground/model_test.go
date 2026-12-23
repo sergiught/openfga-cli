@@ -712,7 +712,7 @@ func TestQueryEntersEditOnFirstField(t *testing.T) {
 func TestHistoryCapsAtFive(t *testing.T) {
 	mod := newTestModel().(Model)
 	for i := 0; i < 7; i++ {
-		mod.pushHistory(histEntry{mode: "check", ok: i%2 == 0, ms: int64(i)})
+		mod.pushHistory(histEntry{mode: "check", vals: [3]string{"user:" + itoa(i)}, ok: i%2 == 0, ms: int64(i)})
 	}
 	if len(mod.history) != 5 {
 		t.Fatalf("history len = %d, want 5", len(mod.history))
@@ -1087,7 +1087,7 @@ func TestQueryDashboardHeightCapKeepsStatusBarVisible(t *testing.T) {
 
 	mod := m.(Model)
 	for i := 0; i < 5; i++ {
-		mod.pushHistory(histEntry{mode: "check", vals: [3]string{"user:anne", "viewer", "document:roadmap"}, ok: true, ms: int64(i)})
+		mod.pushHistory(histEntry{mode: "check", vals: [3]string{"user:anne", "viewer", "document:" + itoa(i)}, ok: true, ms: int64(i)})
 	}
 	mod.hasResult = true
 	mod.result = queryResultMsg{title: "Check", lines: []string{"user:anne viewer document:roadmap"}, ok: true, badge: true, ms: 12}

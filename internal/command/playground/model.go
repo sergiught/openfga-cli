@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"reflect"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -115,11 +118,58 @@ func queryFieldCount(mode string) int {
 // histEntry is one rerunnable query-history record. Model.history holds up
 // to 5, newest first (see pushHistory).
 type histEntry struct {
-	mode string
-	vals [3]string
-	ok   bool
-	ms   int64
-	qctx queryCtx // ABAC context + contextual tuples the query ran with, so rerun applies them
+	mode  string
+	vals  [3]string
+	ok    bool
+	found int // how many a list query found, or foundPublic
+	ms    int64
+	qctx  queryCtx // ABAC context + contextual tuples the query ran with, so rerun applies them
+}
+
+// foundPublic stands for the count of a list-users answer that includes
+// "<type>:*": everyone of the type, so there is nothing to count.
+const foundPublic = -1
+
+// foundIn is how many a list query's answer found, or foundPublic. A check
+// finds nothing to count.
+func foundIn(msg queryResultMsg) int {
+	if msg.mode == "check" {
+		return 0
+	}
+	if slices.ContainsFunc(msg.lines, func(l string) bool { return strings.HasSuffix(l, ":*") }) {
+		return foundPublic
+	}
+	return len(msg.lines)
+}
+
+// answerWords says what a list mode's query found: "3 objects", "no users",
+// "public access".
+func answerWords(mode string, found int) string {
+	noun := strings.TrimSuffix(strings.TrimPrefix(mode, "list-"), "s")
+	switch found {
+	case foundPublic:
+		return "public access"
+	case 0:
+		return "no " + noun + "s"
+	}
+	return plural(found, noun)
+}
+
+// mark is the entry's answer at a glance: ✓ or ✗ for a check, and for a list
+// how many it found, or * for public access.
+func (h histEntry) mark() string {
+	text, c := strconv.Itoa(h.found), style.Green
+	switch {
+	case h.mode == "check" && h.ok:
+		text = icons.I().Check
+	case h.mode == "check":
+		text, c = icons.I().Cross, style.Red
+	case h.found == foundPublic:
+		text = "*"
+	case h.found == 0:
+		c = style.Red
+	}
+	return lipgloss.NewStyle().Foreground(c).Render(text)
 }
 
 // keptResult is a query mode's last result, parked while another mode shows.
@@ -1510,7 +1560,7 @@ func (m *Model) populateHistory() {
 func (m *Model) historyItems() []uilist.Item {
 	items := make([]uilist.Item, len(m.historyShown))
 	for i, h := range m.historyShown {
-		verdict := ""
+		verdict := " · " + answerWords(h.mode, h.found)
 		if h.mode == "check" {
 			verdict = " · denied"
 			if h.ok {
@@ -1711,9 +1761,16 @@ func (m *Model) enterQueryEdit() tea.Cmd {
 }
 
 // pushHistory records a query result at the front of the history, newest
-// first, capped at 5 entries.
+// first, capped at 5 entries. A query asked again moves to the front with its
+// new answer.
 func (m *Model) pushHistory(h histEntry) {
-	m.history = append([]histEntry{h}, m.history...)
+	kept := []histEntry{h}
+	for _, e := range m.history {
+		if e.mode != h.mode || e.vals != h.vals || !reflect.DeepEqual(e.qctx, h.qctx) {
+			kept = append(kept, e)
+		}
+	}
+	m.history = kept
 	if len(m.history) > 5 {
 		m.history = m.history[:5]
 	}

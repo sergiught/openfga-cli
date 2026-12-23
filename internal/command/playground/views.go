@@ -17,6 +17,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/list"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // View implements tea.Model in v2, owning terminal background and alt-screen
@@ -796,25 +797,76 @@ func (m Model) queryFormSummary(w int) string {
 	return style.Faint.Render(ansi.Truncate(strings.Join(parts, " "), max(w, 1), "…"))
 }
 
+// answerChip is the filled label that leads a query's answer.
+func answerChip(msg queryResultMsg) string {
+	ok, words := msg.ok, "denied"
+	if ok {
+		words = "allowed"
+	}
+	if !msg.badge {
+		found := foundIn(msg)
+		ok, words = found != 0, answerWords(msg.mode, found)
+	}
+	icon, bg := icons.I().Cross, style.Red
+	if ok {
+		icon, bg = icons.I().Check, style.Green
+	}
+	return style.Chip(" "+icon+" "+strings.ToUpper(words)+" ", style.OnAccent, bg)
+}
+
+// emptyAnswer says in words that a list query found nothing, as one unwrapped
+// line. It is "" when something was found.
+func emptyAnswer(msg queryResultMsg) string {
+	if msg.badge || len(msg.lines) > 0 {
+		return ""
+	}
+	user, relation, object := queryParts(msg.mode, msg.vals)
+	user = viz.Fg(style.TupleUser, safeText(user))
+	relation = viz.Fg(style.TupleRelation, safeText(relation))
+	object = viz.Fg(style.TupleObject, safeText(object))
+	say := func(s string) string { return viz.Fg(style.Muted, s) }
+	switch msg.mode {
+	case "list-objects":
+		return user + say(" doesn't have ") + relation + say(" on any ") + object + say(".")
+	case "list-users":
+		return say("No ") + user + say(" has ") + relation + say(" on ") + object + say(".")
+	case "list-relations":
+		return user + say(" has no relation on ") + object + say(".")
+	}
+	return ""
+}
+
 // renderResult renders the current query result inline, with no box. A check
-// draws its card (see checkCard); list-objects/list-users results show the
-// title+bullets layout instead. The verdict/flash tint that used to color this
-// card's border now colors the "Result" section header in queryBody.
+// draws its card (see checkCard); a list result shows its chip and time, the
+// title, and what was found or a sentence saying nothing was. The
+// verdict/flash tint that used to color this card's border now colors the
+// "Result" section header in queryBody.
 func (m Model) renderResult() string {
 	msg := m.result
 	if msg.badge {
 		return m.checkCard()
 	}
-	body := lipgloss.NewStyle().Bold(true).Foreground(style.Muted).Render(safeText(msg.title))
+	w, _ := m.contentSize()
+	meta := style.Faint.Render(itoa(int(msg.ms)) + "ms")
+	body := viz.Spread(answerChip(msg), meta, w) + "\n" +
+		lipgloss.NewStyle().Bold(true).Foreground(style.Muted).Render(safeText(msg.title))
+	if none := emptyAnswer(msg); none != "" {
+		return body + "\n" + ansi.Wrap(none, max(w, 1), "")
+	}
 	for _, l := range msg.lines {
-		body += "\n" + style.Bullet() + " " + style.Value.Render(safeText(l))
+		row := style.Bullet() + " " + style.Value.Render(safeText(l))
+		if typ, public := strings.CutSuffix(l, ":*"); public {
+			note := style.Faint.Render("any " + safeText(typ) + ", unless the model excludes them")
+			row = ansi.Wrap(row+"  "+note, max(w, 1), "")
+		}
+		body += "\n" + row
 	}
 	return body
 }
 
 // historyStrip renders up to 5 chips for recent query results, newest
-// first: a colored check/cross plus the first field value. Returns "" when
-// there is no history yet.
+// first: the answer's mark plus the query. Returns "" when there is no
+// history yet.
 func (m Model) historyStrip(maxW int) string {
 	if len(m.history) == 0 {
 		return ""
@@ -822,16 +874,7 @@ func (m Model) historyStrip(maxW int) string {
 	var chips []string
 	used := 0
 	for _, h := range m.history {
-		// Checks carry an allow/deny verdict (green ✓ / red ✗); list-objects and
-		// list-users have no verdict, so they get a neutral marker.
-		ic, c := icons.I().Dot, style.Muted
-		if h.mode == "check" {
-			ic, c = icons.I().Cross, style.Red
-			if h.ok {
-				ic, c = icons.I().Check, style.Green
-			}
-		}
-		chip := lipgloss.NewStyle().Foreground(c).Render(ic) + " " +
+		chip := h.mark() + " " +
 			lipgloss.NewStyle().Foreground(style.Muted).Render(safeText(histNotation(h)))
 		// Keep only the (newest-first) chips that fit on the one-line strip;
 		// otherwise the panel's fitLines hard-truncates it with a stray ellipsis.
