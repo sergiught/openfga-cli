@@ -161,6 +161,25 @@ func TestCopyFromTheSidebar(t *testing.T) {
 	}
 }
 
+func TestYDoesNotCopyAHiddenModel(t *testing.T) {
+	for _, view := range []optView{optReview, optBench} {
+		m := inPanel(t, secModel, 160)
+		m.opt.view = view
+		for _, focus := range []shell.Focus{shell.FocusPanel, shell.FocusSidebar} {
+			m.focus = focus
+			if offersCopy(m) {
+				t.Fatalf("view %d, focus %v: y copy offered", view, focus)
+			}
+			after, got := pressY(t, m)
+			if len(got) != 0 || len(after.toasts.Levels()) != 0 {
+				t.Fatalf("view %d, focus %v: copied %q, status %q", view, focus, got, after.status)
+			}
+		}
+		m.opt.view, m.focus = optNone, shell.FocusPanel
+		wantCopied(t, m, "model-1", "copied model ID model-1")
+	}
+}
+
 // answeredList is Tuple Queries showing the answer of a list query.
 func answeredList(m Model, mode string, lines ...string) Model {
 	for queryModes[m.qmode] != mode {
@@ -195,7 +214,9 @@ func TestCopyWhatAQueryFound(t *testing.T) {
 	}
 	objects := answeredList(m, "list-objects", many...)
 	wantCopied(t, objects, strings.Join(many, "\n"), "copied 1,000 objects")
-	wantCopied(t, answeredList(m, "list-users", "user:*"), "user:*", "copied 1 user")
+	wantCopied(t, answeredList(m, "list-users", "user:*"), "user:*", "copied user:*")
+	wantCopied(t, answeredList(m, "list-users", "user:anne"), "user:anne", "copied 1 user")
+	wantCopied(t, answeredList(m, "list-users", "user:*", "user:bob"), "user:*\nuser:bob", "copied 2 users")
 	wantCopied(t, answeredList(m, "list-relations", "reader", "writer"), "reader\nwriter", "copied 2 relations")
 
 	wantNothingCopied(t, answeredList(m, "list-objects"))

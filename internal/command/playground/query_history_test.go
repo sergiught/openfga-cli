@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
@@ -324,5 +325,17 @@ func TestHistoryPickerSaysWhatAListFound(t *testing.T) {
 		if desc := it.DescText; !strings.HasSuffix(desc, " · "+want[i]) {
 			t.Errorf("row %d description = %q, want it to end in %q", i, desc, want[i])
 		}
+	}
+}
+
+// An empty context is no context.
+func TestRecentTakesAnEmptyContextForNone(t *testing.T) {
+	vals := [3]string{"user:anne", "viewer", "doc"}
+	m := answered(newTestModel(), "list-objects", vals, queryCtx{})
+	m = answered(m, "list-users", vals, queryCtx{})
+	m = answered(m, "list-objects", vals, queryCtx{context: map[string]any{}, contextual: []openfga.TupleKey{}}, "doc:1")
+	h := m.(Model).history
+	if len(h) != 2 || h[0].mode != "list-objects" || h[0].found != 1 {
+		t.Fatalf("history = %+v", h)
 	}
 }

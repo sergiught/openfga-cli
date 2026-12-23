@@ -2,6 +2,7 @@ package playground
 
 import (
 	"errors"
+	"fmt"
 	"image/color"
 	"net/http"
 	"net/http/httptest"
@@ -947,4 +948,69 @@ func TestWideFieldsDecideOnceTheAssertionIsLeft(t *testing.T) {
 
 	nm, _ := m.rerunHistory(histEntry{mode: "check", vals: annes})
 	draws(t, "another run", nm.(Model), "repo:x", "document:roadmap")
+}
+
+// A check the user sends while an assertion is explained takes over the result:
+// the late verdict is for the assertion's row alone.
+func TestALateVerdictLeavesTheUsersCheckAlone(t *testing.T) {
+	typed := [3]string{"user:typed", "editor", "document:other"}
+	sends := map[string]func(*testing.T, Model) Model{
+		"from the fields": func(t *testing.T, m Model) Model {
+			m, _ = send(t, m, key("ctrl+s"))
+			return m
+		},
+		"from Recent": func(_ *testing.T, m Model) Model {
+			tm, _ := m.rerunHistory(histEntry{mode: "check", vals: typed})
+			return tm.(Model)
+		},
+	}
+	for name, run := range sends {
+		for _, verdictFirst := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, verdict first %v", name, verdictFirst), func(t *testing.T) {
+				s, a := explained()
+				m, wcmd := explaining(t, s, a)
+				m = run(t, m)
+				if m.queryPendingGen == 0 {
+					t.Fatalf("the check was not sent: %q", m.status)
+				}
+				verdict := tea.Msg(verdictOf(m))
+				answer := tea.Msg(queryResultMsg{gen: m.queryGen, mode: "check", badge: true, vals: typed, ms: 3})
+				msgs := []tea.Msg{answer, verdict}
+				if verdictFirst {
+					msgs = []tea.Msg{verdict, answer}
+				}
+				// What else w started: its tree, cancelled by now.
+				for _, msg := range collectMsgs(wcmd) {
+					if _, ok := msg.(assertOneMsg); !ok {
+						msgs = append(msgs, msg)
+					}
+				}
+				for _, msg := range msgs {
+					m, _ = send(t, m, msg)
+				}
+				if m.result.vals != typed || m.result.ok || m.result.ms != 3 {
+					t.Errorf("result = %q ok=%v ms=%d, want the fields' question, denied, 3ms", m.result.vals, m.result.ok, m.result.ms)
+				}
+				if len(m.assertResults) != 1 || !m.assertResults[0].got || m.assertResults[0].ms != 7 {
+					t.Errorf("assertion rows = %+v", m.assertResults)
+				}
+				if m.loading || m.queryPendingGen != 0 {
+					t.Errorf("left loading: %d pending, gen %d", m.pendingLoads, m.queryPendingGen)
+				}
+			})
+		}
+	}
+}
+
+// A field that has the keyboard decides the drawing, in either layout.
+func TestTypingEndsTheExplaining(t *testing.T) {
+	s, a := explained()
+	m, _ := explaining(t, s, a)
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 100, Height: 34})
+	m, _ = send(t, m, key("i"))
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 140, Height: 34})
+	if !m.editing || !m.wideQuery() {
+		t.Fatalf("editing=%v wide=%v", m.editing, m.wideQuery())
+	}
+	draws(t, "widened while typing", m, "user:typed", whyUser)
 }

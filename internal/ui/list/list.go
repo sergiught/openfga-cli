@@ -253,6 +253,12 @@ rows:
 	return ranks
 }
 
+// Matches reports whether the "/" filter keeps row for term, for a list that
+// filters its own rows.
+func Matches(term, row string) bool {
+	return len(matchWords(term, []string{row})) == 1
+}
+
 // filterMarkingTitles is matchWords with its matches marked on the items'
 // titles, the text a row draws, instead of on their filter text.
 func filterMarkingTitles(items []Item) list.FilterFunc {

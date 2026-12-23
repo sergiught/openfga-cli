@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -1524,10 +1523,9 @@ func assertResultWord(r assertResult) string {
 // typed query.
 func (m *Model) populatePalette() {
 	w := max(m.paletteList.Model.Width()-3, 1) // selection bar + padding
-	q := strings.ToLower(m.paletteQuery)
 	var items []uilist.Item
 	for i, c := range m.paletteCommands() {
-		if q != "" && !strings.Contains(strings.ToLower(c.title), q) {
+		if !uilist.Matches(m.paletteQuery, c.title) {
 			continue
 		}
 		title := c.title
@@ -1745,6 +1743,8 @@ func (m *Model) setQueryMode(i int) {
 // load. Callers that do begin a load before validating (rerunHistory) must
 // call endLoad themselves alongside this.
 func (m *Model) setQueryError(msg string) {
+	m.queryGen++ // an earlier run's answer must not replace the error
+	m.queryPendingGen = 0
 	if m.qmode == 0 {
 		m.cancelPath()
 		m.cancelWhy()
@@ -1783,7 +1783,7 @@ func (m *Model) enterQueryEdit() tea.Cmd {
 func (m *Model) pushHistory(h histEntry) {
 	kept := []histEntry{h}
 	for _, e := range m.history {
-		if e.mode != h.mode || e.vals != h.vals || !reflect.DeepEqual(e.qctx, h.qctx) {
+		if e.mode != h.mode || e.vals != h.vals || !sameContext(e.qctx, h.qctx) {
 			kept = append(kept, e)
 		}
 	}

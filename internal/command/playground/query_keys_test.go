@@ -274,3 +274,42 @@ func TestTabMovesBetweenFieldsWhileTyping(t *testing.T) {
 		press("shift+tab", 0)
 	}
 }
+
+// A refusal is shown at once: the answer of the run still on its way must not
+// take its place.
+func TestARefusalOutlastsTheEarlierAnswer(t *testing.T) {
+	cases := []struct {
+		name, mode, refusal string
+		vals                []string
+	}{
+		{"a field emptied", "check", "required", []string{"user:anne", "", "document:roadmap"}},
+		{"refused after the form", "list-relations", "nosuchtype", []string{"user:anne", "nosuchtype:x"}},
+	}
+	for _, c := range cases {
+		for _, w := range []int{140, 100} {
+			m := inMode(t, w, 34, c.mode, "user:anne", "document:roadmap")
+			if c.mode == "check" {
+				m.qform.SetValues([]string{"user:anne", "viewer", "document:roadmap"})
+			}
+			m, _ = pressCmd(m, "ctrl+s")
+			if !sent(m) {
+				t.Fatalf("%s: not sent: %q", c.name, m.status)
+			}
+			late := queryResultMsg{gen: m.queryGen, mode: c.mode, badge: c.mode == "check", ok: true}
+			m, _ = pressCmd(m, "i")
+			m.qform.SetValues(c.vals)
+			m, _ = pressCmd(m, "ctrl+s")
+			check := func(step string) {
+				if v := plainView(m); m.result.err == nil || !strings.Contains(v, c.refusal) || strings.Contains(v, "asking") || strings.Contains(v, "running…") {
+					t.Errorf("%s, %d columns, %s: err=%v\n%s", c.name, w, step, m.result.err, v)
+				}
+			}
+			check("at once")
+			m, _ = send(t, m, late)
+			check("after the late answer")
+			if m.loading || m.queryPendingGen != 0 {
+				t.Errorf("%s, %d columns: left loading: %d pending", c.name, w, m.pendingLoads)
+			}
+		}
+	}
+}

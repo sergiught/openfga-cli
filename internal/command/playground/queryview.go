@@ -111,9 +111,9 @@ func askedType(s string) (string, bool) {
 
 // explaining reports whether the right column is about the assertion `w` came
 // from and not about the fields, which hold what the user typed: in two columns,
-// from `w` until its tree opens.
+// from `w` until its tree opens, while no field has the keyboard.
 func (m Model) explaining() bool {
-	return m.resFromAssert && !m.showRes && m.wideQuery() && m.qmode == 0
+	return m.resFromAssert && !m.editing && !m.showRes && m.wideQuery() && m.qmode == 0
 }
 
 // askedParts is the user, relation and object of the question on screen: what

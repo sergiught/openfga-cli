@@ -397,6 +397,30 @@ func TestSaveFailureChangesNothing(t *testing.T) {
 	}
 }
 
+// A write replaces the whole set, so nothing is written when it cannot be read.
+func TestSaveWritesNothingWhenTheReadFails(t *testing.T) {
+	s := newSaveServer(t)
+	s.write(t, assertionOf("user:a"))
+	m := answeredCheck(t, s.screen(t))
+	s.failing("GET /stores/" + s.store + "/assertions/")
+	m = pressSave(t, m)
+
+	if n := s.puts(); n != 1 { // the seeding above
+		t.Fatalf("writes = %d, want only the seeding one", n)
+	}
+	wantToast(t, m, toast.Error, "refused here")
+
+	s.failing("")
+	if got := assertionUsers(s.stored(t, s.older)); got != "user:a" {
+		t.Fatalf("stored = %q", got)
+	}
+	m = pressSave(t, m)
+	wantToast(t, m, toast.Success, "saved as an assertion: expects denied")
+	if got := assertionUsers(s.stored(t, s.older)); got != "user:a user:anne" {
+		t.Fatalf("stored = %q", got)
+	}
+}
+
 func TestLeavingTheStoreDropsTheSaveReply(t *testing.T) {
 	s := newSaveServer(t)
 	m := answeredCheck(t, s.screen(t))

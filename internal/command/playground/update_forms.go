@@ -511,6 +511,7 @@ func (m *Model) sendQuery(mode string, vals [3]string, relations []string, qctx 
 	m.queryGen++
 	m.resFromAssert = false
 	if mode == "check" {
+		m.assertExplain = false // this question takes over the result
 		m.cancelPath()
 		m.cancelWhy()
 	}
@@ -544,8 +545,6 @@ func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 		_, _, object := queryParts(mode, h.vals)
 		var err error
 		if rels, err = m.graph.RelationsForObject(object); err != nil {
-			m.queryGen++ // an earlier run's answer must not replace the error
-			m.queryPendingGen = 0
 			m.setQueryError(err.Error())
 			return m, nil
 		}

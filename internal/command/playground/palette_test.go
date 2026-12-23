@@ -1,6 +1,8 @@
 package playground
 
 import (
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"slices"
 	"strings"
 	"testing"
 
@@ -128,6 +130,25 @@ func TestPaletteFilterMatchesWords(t *testing.T) {
 	for _, w := range []string{"Add tuple", "Go to Tuples"} {
 		if !strings.Contains(plain, w) {
 			t.Errorf("%q should match %q:\n%s", "tup", w, plain)
+		}
+	}
+	// Every word, in any order: a row that holds only one of them is gone.
+	for query, want := range map[string][]string{
+		"tuple add":  {"Add tuple"},
+		"add  tuple": {"Add tuple"},
+		"go tuples":  {"Go to Tuples"},
+	} {
+		m := openPalette(t)
+		for _, r := range query {
+			nm, _ := m.Update(key(string(r)))
+			m = nm.(Model)
+		}
+		var got []string
+		for _, it := range m.paletteList.Model.Items() {
+			got = append(got, it.(uilist.Item).Filter)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q rows = %q, want %q", query, got, want)
 		}
 	}
 }

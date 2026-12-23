@@ -52,6 +52,9 @@ func (m Model) copyText() (text, what string) {
 			if n >= 1000 {
 				what = fmt.Sprintf("%d,%03d %ss", n/1000, n%1000, noun)
 			}
+			if n == 1 && strings.HasSuffix(r.lines[0], ":*") {
+				what = r.lines[0] // public access, not one user
+			}
 			return strings.Join(r.lines, "\n"), what
 		}
 	}
