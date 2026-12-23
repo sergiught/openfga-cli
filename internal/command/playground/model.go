@@ -1512,6 +1512,11 @@ func (m *Model) populateHistory() {
 	// so without this the next open reappears silently narrowed.
 	m.historyList.ResetFilter()
 	m.historyShown = append([]histEntry(nil), m.history...)
+	m.historyList.SetItems(m.historyItems())
+}
+
+// historyItems is the picker's rows for the entries it was opened on.
+func (m *Model) historyItems() []uilist.Item {
 	items := make([]uilist.Item, len(m.historyShown))
 	for i, h := range m.historyShown {
 		verdict := ""
@@ -1529,7 +1534,7 @@ func (m *Model) populateHistory() {
 			Index:     i,
 		}
 	}
-	m.historyList.SetItems(items)
+	return items
 }
 
 func (m *Model) rebuildQueryForm() {
@@ -1951,13 +1956,7 @@ func (m *Model) cycleIcons() tea.Cmd {
 	}
 	icons.Apply(next)
 	m.spinner.Spinner = icons.Spinner()
-	if m.ephemeralProfile != "" { // the seeded profile's badge follows the glyph set
-		sel, had := m.profilesList.Selected()
-		m.populateProfiles()
-		if had {
-			m.profilesList.SelectID(sel.ID)
-		}
-	}
+	m.redraw()
 	name := names[next]
 
 	m.cli.Config.Icons = name
@@ -1968,8 +1967,8 @@ func (m *Model) cycleIcons() tea.Cmd {
 	return m.toasts.Push(toast.Info, m.status+" — saved")
 }
 
-// setTheme applies the named theme, restyles the lists (they cache their row
-// styles) and persists it. mono implies no motion, matching motion.Auto.
+// setTheme applies the named theme, redraws what caches its colours and
+// persists it. mono implies no motion, matching motion.Auto.
 func (m *Model) setTheme(name string) tea.Cmd {
 	if !m.applyTheme(name) {
 		return nil
@@ -1991,22 +1990,53 @@ func (m *Model) applyTheme(name string) bool {
 	motion.Auto(name, m.cli.Config.MotionMode())
 	// The spinner caches its colour at construction.
 	m.spinner.Style = lipgloss.NewStyle().Foreground(style.Primary)
-	for _, l := range []*uilist.List{m.profilesList, m.storesList, m.tuplesList, m.modelsList, m.changesList, m.assertionsList, m.paletteList, m.historyList} {
+	m.redraw()
+	return true
+}
+
+// redraw draws again everything that caches styled text or glyphs, after the
+// theme or the glyph set changes. Each list keeps its cursor, page and find.
+func (m *Model) redraw() {
+	lists := []*uilist.List{m.profilesList, m.storesList, m.tuplesList, m.modelsList, m.changesList, m.assertionsList, m.paletteList, m.historyList}
+	at := make([]int, len(lists))
+	for i, l := range lists {
 		if l != nil {
+			at[i] = l.Model.Index()
 			l.Restyle()
 		}
+	}
+	// A row waiting to be selected after a reload is left for that reload.
+	tupleSelect, assertionSelect := m.pendingTupleSelect, m.pendingAssertionSelect
+	m.pendingTupleSelect, m.pendingAssertionSelect = "", ""
+	if m.profilesList != nil {
+		m.populateProfiles()
+	}
+	if m.storesList != nil {
+		m.storesList.SetItems(m.storeItems())
+	}
+	if m.tuplesList != nil {
+		m.populateTuples()
 	}
 	if m.changesList != nil {
 		m.populateChanges()
 	}
-	// Everything below caches styled text, so it is drawn again: the stores
-	// rows pre-style their ID, the graph and the query form are built from the
-	// theme's colours, and the open resolution tree is rendered once.
-	if m.storesList != nil {
-		sel, _ := m.storesList.Selected()
-		m.storesList.SetItems(m.storeItems())
-		m.storesList.SelectID(sel.ID)
+	if m.assertionsList != nil {
+		m.populateAssertions()
 	}
+	if m.paletteList != nil {
+		m.populatePalette()
+	}
+	if m.historyList != nil {
+		m.historyList.SetItems(m.historyItems())
+	}
+	m.pendingTupleSelect, m.pendingAssertionSelect = tupleSelect, assertionSelect
+	for i, l := range lists {
+		if l != nil {
+			l.Model.Select(at[i])
+		}
+	}
+	// The graph, the query form, the open resolution tree and the API log
+	// detail are rendered once, too.
 	if m.graphVP.Width() != 0 && len(m.graph.Types) > 0 {
 		m.graphVP.SetContent(m.renderGraph())
 	}
@@ -2019,7 +2049,6 @@ func (m *Model) applyTheme(name string) bool {
 	if m.apiLogVPInit {
 		m.refreshAPILogVP()
 	}
-	return true
 }
 
 // toggleMotion flips animation on or off and persists the choice.

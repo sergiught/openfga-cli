@@ -6,11 +6,13 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 )
 
@@ -31,6 +33,28 @@ func themeStates() []themeState {
 		}})
 	}
 	states = append(states,
+		themeState{"assertions that have run", func(t *testing.T) Model {
+			m, _ := newTestModel().Update(key("7"))
+			mm := m.(Model)
+			if mm.section != secAssertions {
+				t.Fatal("setup: not on Assertions")
+			}
+			mm.assertResults = []assertResult{{ran: true, expected: true, got: true, pass: true}}
+			mm.populateAssertions()
+			return mm
+		}},
+		themeState{"a failed assertion", func(t *testing.T) Model {
+			m, _ := newTestModel().Update(key("7"))
+			mm := m.(Model)
+			mm.assertResults = []assertResult{{ran: true, expected: true}}
+			mm.populateAssertions()
+			return mm
+		}},
+		themeState{"cost view", func(t *testing.T) Model {
+			m, _ := newTestModel().Update(key("3"))
+			m, _ = m.Update(key("v"))
+			return m.(Model)
+		}},
 		themeState{"why tree", func(t *testing.T) Model {
 			var m tea.Model
 			m, _ = newTestModel().Update(key("6"))
@@ -150,4 +174,66 @@ func TestPaletteHidesColourThemesWithoutColour(t *testing.T) {
 			t.Errorf("rows = %v", themeRows(m))
 		}
 	})
+}
+
+// A glyph change redraws every row and drawing that spells a glyph out.
+func TestGlyphSwitchMatchesAFreshModel(t *testing.T) {
+	configtest.Isolate(t)
+	prevMotion := motion.Enable(false)
+	prevIcons := icons.Current()
+	t.Cleanup(func() {
+		icons.Apply(prevIcons)
+		motion.Enable(prevMotion)
+	})
+	states := append(themeStates(), themeState{"history strip", func(t *testing.T) Model {
+		m, _ := newTestModel().Update(key("6"))
+		m, _ = m.Update(queryResultMsg{ok: true, vals: [3]string{"user:anne", "viewer", "document:roadmap"}, mode: "check"})
+		return m.(Model)
+	}})
+	for _, st := range states {
+		for _, from := range []icons.Mode{icons.ModeNerdFont, icons.ModeUnicode, icons.ModeOff} {
+			t.Run(fmt.Sprintf("%s from %v", st.name, from), func(t *testing.T) {
+				icons.Apply(from)
+				m := st.build(t)
+				m.cycleIcons()
+				got := m.sectionBody()
+
+				want := st.build(t).sectionBody()
+				if got != want {
+					t.Errorf("after a glyph change the body differs from a fresh model\n got: %q\nwant: %q", got, want)
+				}
+			})
+		}
+	}
+}
+
+// Redrawing the rows leaves the cursor and the "/" find where they were.
+func TestGlyphSwitchKeepsSelectionAndFilter(t *testing.T) {
+	configtest.Isolate(t)
+	prevIcons := icons.Current()
+	t.Cleanup(func() { icons.Apply(prevIcons) })
+
+	m := newTestModel().(Model)
+	var tuples []openfga.Tuple
+	for i := range 60 {
+		tuples = append(tuples, openfga.Tuple{Key: openfga.TupleKey{User: fmt.Sprintf("user:%02d", i), Relation: "owner", Object: "document:roadmap"}})
+	}
+	m.tuples = tuples
+	m.populateTuples()
+	m.tuplesList.Model.SetFilterText("user:")
+	m.tuplesList.Model.Select(41)
+	page := m.tuplesList.Model.Paginator.Page
+	m.cycleIcons()
+	m.applyTheme("dracula")
+	t.Cleanup(func() { style.SetTheme("catppuccin") })
+
+	if got := m.tuplesList.Model.Index(); got != 41 {
+		t.Errorf("cursor = %d, want 41", got)
+	}
+	if got := m.tuplesList.Model.Paginator.Page; got != page {
+		t.Errorf("page = %d, want %d", got, page)
+	}
+	if got := m.tuplesList.Model.FilterValue(); got != "user:" {
+		t.Errorf("filter = %q, want %q", got, "user:")
+	}
 }
