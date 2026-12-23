@@ -1568,6 +1568,10 @@ func (m Model) handleModelPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			id := m.models[it.Index].ID
 			m.status = "loading model " + short(id) + "…"
 			m.clearResourcePending()
+			// Their answers are for the model being left, however long the new
+			// one takes to load.
+			m.dropPath()
+			m.cancelWhy()
 			// A rapid re-pick before the previous one lands must not let the
 			// stale response overwrite the newer pick's graph/DSL.
 			m.beginLoad()

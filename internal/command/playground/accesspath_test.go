@@ -624,6 +624,11 @@ func TestLatePathIsDropped(t *testing.T) {
 			m.selectStore(openfga.Store{ID: "s2"})
 			return m
 		},
+		"picking a model": func(t *testing.T, m Model) Model {
+			m.section, m.modelPicking = secModel, true
+			m, _ = send(t, m, key("enter")) // the load is never run: it is slow
+			return m
+		},
 		"model switch": func(t *testing.T, m Model) Model {
 			m, _ = send(t, m, modelLoadedMsg{storeID: m.storeID, gen: m.modelGen, modelID: "m2"})
 			return m
@@ -654,6 +659,22 @@ func TestLatePathIsDropped(t *testing.T) {
 				t.Errorf("late path kept: %+v", m.result)
 			}
 		})
+	}
+}
+
+// Picking a model stops Why too, without waiting for the model to load.
+func TestPickingAModelStopsWhy(t *testing.T) {
+	m := pathModel(t, &pathStub{hang: true}, 150, 45)
+	why := m.startWhy("m1", "user:anne", "viewer", "document:1", queryCtx{})
+	done := make(chan tea.Msg)
+	go func() { done <- why() }()
+
+	m.section, m.modelPicking = secModel, true
+	send(t, m, key("enter"))
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Why is still running")
 	}
 }
 
