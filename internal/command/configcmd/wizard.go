@@ -139,8 +139,6 @@ func newWizard(ctx context.Context, timeout time.Duration, seed wizardSeed) *wiz
 		field.New("API URL", config.DefaultAPIURL).WithValidate(validateURL),
 	)
 	connForm.SetValues([]string{apiURL})
-	// The URL is a default to extend or replace, so typing lands after it.
-	connForm.SetCursor(0, len([]rune(apiURL)))
 
 	sp := spinner.New(
 		spinner.WithSpinner(spinner.Dot),

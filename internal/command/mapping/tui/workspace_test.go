@@ -139,7 +139,7 @@ func TestCtrlCAsksEvenWhileTyping(t *testing.T) {
 	if h.w.overlay != nil {
 		t.Fatal("esc did not cancel the prompt")
 	}
-	if f, ok := h.topOf(paneRules).(*triggerForm); !ok || f.form.Values()[0] != "xmember-added" {
+	if f, ok := h.topOf(paneRules).(*triggerForm); !ok || f.form.Values()[0] != "member-addedx" {
 		t.Fatalf("after cancel the form is %T %v, want the trigger form as it was", h.topOf(paneRules), f)
 	}
 }
@@ -671,7 +671,7 @@ func TestTypingInAFormReachesThePreviewAndCheck(t *testing.T) {
 	if _, ok := h.topOf(paneRules).(*tupleForm); !ok {
 		t.Fatalf("top is %T, want the tuple form", h.topOf(paneRules))
 	}
-	h.press("tab", "tab") // user, relation, then the object
+	h.press("tab", "tab", "home") // user, relation, then the start of the object
 	h.typeText("x")
 	if pane := plain(h.w.preview.View(100, 40)); !strings.Contains(pane, "│ xorganization") {
 		t.Fatalf("the preview did not follow the keystroke:\n%s", pane)

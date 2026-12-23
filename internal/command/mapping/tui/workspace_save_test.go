@@ -465,15 +465,15 @@ func TestCtrlSInAFormSavesAndTheFormKeepsTakingKeys(t *testing.T) {
 	}
 	h.typeText("x")
 	h.press("ctrl+s")
-	if got := readFile(t, h.w.path); !strings.Contains(got, "name: xmember-added") {
+	if got := readFile(t, h.w.path); !strings.Contains(got, "name: member-addedx") {
 		t.Fatalf("ctrl+s in the form did not save the edit:\n%s", got)
 	}
 	if _, ok := h.topOf(paneRules).(*triggerForm); !ok {
 		t.Fatalf("after the save the top is %T, want the trigger form", h.topOf(paneRules))
 	}
 	h.typeText("y")
-	if got := h.w.doc.Rules[0].Name; got != "xymember-added" {
-		t.Fatalf("typing after the save reached the name as %q, want xymember-added", got)
+	if got := h.w.doc.Rules[0].Name; got != "member-addedxy" {
+		t.Fatalf("typing after the save reached the name as %q, want member-addedxy", got)
 	}
 }
 

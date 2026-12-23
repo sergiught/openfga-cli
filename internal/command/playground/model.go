@@ -1628,7 +1628,7 @@ func (m *Model) setQueryMode(i int) {
 			continue
 		}
 		if v, ok := m.qmem[newLabels[i]]; ok {
-			vals[i], carets[i] = v, len([]rune(v))
+			vals[i], carets[i] = v, -1
 		}
 		for j := 0; j < queryFieldCount(oldMode); j++ {
 			if oldLabels[j] == newLabels[i] {

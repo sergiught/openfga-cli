@@ -49,6 +49,7 @@ type Field struct {
 	suggest  []string // kindText candidates; nil means suggestions are off
 	seed     string   // what the last SetValues or Reset gave it
 	set      string   // value() right after that
+	entered  bool     // the caret is placed for editing, not at the start for reading
 }
 
 // maxTextRunes caps what can be typed or pasted into a single-line field,
@@ -177,6 +178,39 @@ func (f *Field) focus() tea.Cmd {
 		return f.area.Focus()
 	}
 	return nil
+}
+
+// enter focuses the field. The first time, its caret goes after the value, so
+// typing adds to it; a caret already placed stays where it is.
+func (f *Field) enter() tea.Cmd {
+	if !f.entered {
+		f.entered = true
+		f.caretToEdge()
+	}
+	return f.focus()
+}
+
+// leave blurs the field and shows its value from the start again.
+func (f *Field) leave() {
+	f.blur()
+	f.entered = false
+	f.caretToEdge()
+}
+
+// caretToEdge puts the caret after the value while the field is edited and
+// before it otherwise, which scrolls a value wider than the field to the edge
+// that matters.
+func (f *Field) caretToEdge() {
+	switch {
+	case f.kind == kindArea && f.entered:
+		f.area.MoveToEnd()
+	case f.kind == kindArea:
+		f.area.MoveToBegin()
+	case f.kind == kindText && f.entered:
+		f.in.CursorEnd()
+	case f.kind == kindText:
+		f.in.SetCursor(0)
+	}
 }
 
 func (f *Field) blur() {
@@ -352,20 +386,14 @@ func (f *Field) setValue(s string) {
 		return
 	case kindArea:
 		f.area.SetValue(sanitizeLines(s))
-		f.area.MoveToBegin() // as below: start where reading starts
+		f.caretToEdge()
 		return
 	}
 	clean := style.SanitizeTerminal(s)
 	// A loaded value is never cut, whatever its length.
 	f.in.CharLimit = max(maxTextRunes, utf8.RuneCountInString(clean))
 	f.in.SetValue(clean)
-	// SetValue leaves the caret at the end, which scrolls a value wider than the
-	// field so only its tail is on screen — and the input marks no ellipsis, so
-	// "organization:{{ input.data.object.organization.id }}" is drawn as
-	// "ization:{{ input.data.object.organization.id }}" and reads as a corrupted
-	// value rather than a scrolled one. Every caller sets a value to show the
-	// user what is already there, so start where reading starts.
-	f.in.SetCursor(0)
+	f.caretToEdge()
 }
 
 // setWidth resizes the input and re-windows its value. textinput works out
@@ -390,6 +418,7 @@ func (f *Field) setWidth(w int) {
 
 // setCursor moves the caret within the field's text. No-op on non-text fields.
 func (f *Field) setCursor(pos int) {
+	f.entered = true
 	switch f.kind {
 	case kindText:
 		f.in.SetCursor(pos)
@@ -446,11 +475,26 @@ func (f *Field) insert(text string) {
 	f.in.SetCursor(pos + len(clean))
 }
 
+// textView is the input's window on its value, with an ellipsis over the first
+// cell when the start is scrolled out of sight: "ization:{{ … }}" on its own
+// reads as a corrupted value. The caret is never covered.
+func (f *Field) textView() string {
+	view, val := f.in.View(), f.in.Value()
+	if f.in.EchoMode != textinput.EchoNormal || lipgloss.Width(val) <= f.in.Width() {
+		return view
+	}
+	shown := strings.TrimRight(ansi.Strip(view), " ")
+	if strings.HasPrefix(val, shown) || strings.HasPrefix(string([]rune(val)[f.in.Position():]), shown) {
+		return view
+	}
+	return ansi.TruncateLeft(view, 1, lipgloss.NewStyle().Foreground(style.Faintc).Render("…"))
+}
+
 // inputView renders the field's input line (no label), honoring focus.
 func (f *Field) inputView(focused bool) string {
 	switch f.kind {
 	case kindText:
-		return f.in.View()
+		return f.textView()
 	case kindArea:
 		return f.area.View()
 	}
@@ -529,7 +573,7 @@ func (f *Form) Init() tea.Cmd {
 		return nil
 	}
 	f.focus = 0
-	return f.fields[0].focus()
+	return f.fields[0].enter()
 }
 
 // Update routes keys: tab/down and shift+tab/up cycle, enter submits,
@@ -594,9 +638,9 @@ func (f *Form) moveFocus(d int) tea.Cmd {
 	if next == f.focus {
 		return nil // nowhere to go: leave the field, and any error it shows, alone
 	}
-	f.fields[f.focus].blur()
+	f.fields[f.focus].leave()
 	f.focus = next
-	return f.fields[f.focus].focus()
+	return f.fields[f.focus].enter()
 }
 
 // Blur drops the caret from the focused field without moving focus, so a form
@@ -619,9 +663,13 @@ func (f *Form) FocusIndex(i int) tea.Cmd {
 	if i >= len(f.fields) {
 		i = len(f.fields) - 1
 	}
-	f.fields[f.focus].blur()
+	if i == f.focus {
+		f.fields[i].blur()
+	} else {
+		f.fields[f.focus].leave()
+	}
 	f.focus = i
-	return f.fields[i].focus()
+	return f.fields[i].enter()
 }
 
 // SetSuggestions opts text field i into completion from s: faint ghost text
@@ -756,23 +804,25 @@ func (f *Form) Insert(i int, text string) {
 	f.fields[i].insert(text)
 }
 
-// Carets reports every field's caret, in field order; non-text fields have no
-// caret and report 0. Pair it with SetCarets to carry carets across a rebuild:
-// a form built from scratch starts every caret at 0.
+// Carets reports every field's caret, in field order: -1 for a field that is
+// not being edited, 0 for one without a caret. Pair it with SetCarets to carry
+// the caret across a rebuild.
 func (f *Form) Carets() []int {
 	out := make([]int, len(f.fields))
 	for i, fl := range f.fields {
-		out[i] = fl.cursor()
+		if out[i] = -1; fl.entered {
+			out[i] = fl.cursor()
+		}
 	}
 	return out
 }
 
 // SetCarets restores carets saved by Carets, in field order. Each one is
-// clamped to its field's current value; extra entries are ignored and missing
-// ones leave the field's caret where it is.
+// clamped to its field's current value; extra entries are ignored, and missing
+// or negative ones leave the field's caret where it is.
 func (f *Form) SetCarets(carets []int) {
 	for i, fl := range f.fields {
-		if i < len(carets) {
+		if i < len(carets) && carets[i] >= 0 {
 			fl.setCursor(carets[i])
 		}
 	}
@@ -815,14 +865,12 @@ func (f *Form) submit() {
 	}
 	f.completed = ok
 	if !ok && firstInvalid >= 0 && firstInvalid != f.focus {
-		f.fields[f.focus].blur()
+		f.fields[f.focus].leave()
 		f.focus = firstInvalid
-		switch f.fields[f.focus].kind {
-		case kindText:
-			f.fields[f.focus].in.Focus()
-		case kindArea:
-			f.fields[f.focus].area.Focus()
-		}
+		fl := f.fields[f.focus]
+		err := fl.err // focusing clears it, and it is what the user has to read
+		fl.enter()
+		fl.err = err
 	}
 }
 
@@ -880,12 +928,12 @@ func (f *Form) Reset() {
 		fl.setValue("")
 		fl.seed, fl.set = "", fl.value()
 		fl.err = ""
-		fl.blur()
+		fl.leave()
 	}
 	f.completed = false
 	f.focus = 0
 	if len(f.fields) > 0 {
-		f.fields[0].focus()
+		f.fields[0].enter()
 	}
 }
 

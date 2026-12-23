@@ -366,7 +366,7 @@ func TestSuccessfulAssertionSaveAdoptsOrder(t *testing.T) {
 	m = load(m, []openfga.Assertion{mk("user:c"), mk("user:a"), mk("user:b")})
 	m, _ = m.Update(key("down")) // cursor on user:a
 	m, _ = m.Update(key("e"))
-	m, _ = m.Update(key("x")) // user:a becomes xuser:a
+	m, _ = m.Update(key("x")) // user:a becomes user:ax
 	for range 5 {
 		m, _ = m.Update(key("tab"))
 	}
@@ -376,12 +376,12 @@ func TestSuccessfulAssertionSaveAdoptsOrder(t *testing.T) {
 		t.Fatal("the write did not start")
 	}
 	m, _ = m.Update(assertionsWrittenMsg{origin: mod.mutationOrigin(mod.storeID, mod.assertModelID, mod.assertionWriteGen), modelID: "model-1"})
-	m = load(m, []openfga.Assertion{mk("xuser:a"), mk("user:b"), mk("user:c")}) // the server's own order
+	m = load(m, []openfga.Assertion{mk("user:ax"), mk("user:b"), mk("user:c")}) // the server's own order
 	var got []string
 	for _, a := range m.(Model).assertions {
 		got = append(got, a.TupleKey.User)
 	}
-	if want := "user:c xuser:a user:b"; strings.Join(got, " ") != want {
+	if want := "user:c user:ax user:b"; strings.Join(got, " ") != want {
 		t.Fatalf("order = %q, want %q", strings.Join(got, " "), want)
 	}
 }

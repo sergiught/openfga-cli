@@ -315,6 +315,7 @@ func TestAnAreaShowsATabAsASpaceAndGivesBackItsSource(t *testing.T) {
 	if f.Source(0) != when || f.Source(1) != "r\x1b[2J" {
 		t.Fatalf("source = %q, %q; want the values as set", f.Source(0), f.Source(1))
 	}
+	f.SetCursor(0, 0)
 	f.Insert(0, "x")
 	if got := f.Source(0); got != "xinput.enabled and input.admin" {
 		t.Fatalf("source = %q, want the edit", got)
@@ -364,6 +365,10 @@ func TestUpAndDownLeaveAnAreaOnlyFromItsEdges(t *testing.T) {
 	f.Update(key("down"))
 	if f.FocusedIndex() != 1 {
 		t.Fatalf("focus = %d, want the area", f.FocusedIndex())
+	}
+	f.Update(key("up"))
+	if f.FocusedIndex() != 1 || f.Cursor(1) > len("one") {
+		t.Fatalf("focus = %d, cursor = %d; want the area's first line", f.FocusedIndex(), f.Cursor(1))
 	}
 	f.Update(key("down"))
 	if f.FocusedIndex() != 1 || f.Cursor(1) < len("one\n") {
@@ -1105,5 +1110,76 @@ func TestFocusedErrorFollowsABlockedSubmit(t *testing.T) {
 	f.Update(ctrlS())
 	if f.Completed() || f.FocusedError() != "nope" {
 		t.Fatalf("completed=%v FocusedError=%q, want blocked with %q", f.Completed(), f.FocusedError(), "nope")
+	}
+}
+
+// Typing in a field that already holds a value goes on after it, in whatever
+// order the form was filled and focused.
+func TestTypingInAFilledFieldGoesAfterItsValue(t *testing.T) {
+	filled := func() *Form {
+		f := NewForm(New("User", ""), New("Relation", ""), NewArea("When", ""))
+		f.SetWidth(40)
+		return f
+	}
+	vals := []string{"user:anne", "viewer", "a\nb"}
+	for name, open := range map[string]func(f *Form){
+		"filled, then focused": func(f *Form) { f.SetValues(vals); f.Init() },
+		"focused, then filled": func(f *Form) { f.Init(); f.SetValues(vals) },
+		"focused by index":     func(f *Form) { f.SetValues(vals); f.FocusIndex(0) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := filled()
+			open(f)
+			f.Update(key("x"))
+			f.Update(key("tab"))
+			f.Update(key("y"))
+			f.Update(key("tab"))
+			f.Update(key("z"))
+			if got := f.Values(); got[0] != "user:annex" || got[1] != "viewery" || got[2] != "a\nbz" {
+				t.Fatalf("values = %q", got)
+			}
+		})
+	}
+}
+
+// A value wider than its field shows its end while it is edited, with a mark
+// where its start is cut, and its start again once the field is left.
+func TestAScrolledValueIsMarkedAndUnscrolledWhenLeft(t *testing.T) {
+	f := NewForm(New("Object", ""), New("Relation", ""), New("Token", "").Secret())
+	f.SetWidth(30)
+	long := "organization:{{ input.data.object.organization.id }}"
+	f.SetValues([]string{long, "", strings.Repeat("s", 60)})
+	f.Init()
+	if v := ansi.Strip(f.View()); !strings.Contains(v, "…") || !strings.Contains(v, "organization.id }}") || strings.Contains(v, "organization:{{") {
+		t.Fatalf("focused:\n%s", v)
+	}
+	f.Update(key("home"))
+	if v := ansi.Strip(f.View()); !strings.Contains(v, "organization:{{") || strings.Contains(v, "…") {
+		t.Fatalf("at its start:\n%s", v)
+	}
+	f.Update(key("end"))
+	for i, line := range strings.Split(f.View(), "\n") {
+		if w := lipgloss.Width(line); w > 30 {
+			t.Fatalf("line %d is %d cells wide at width 30", i, w)
+		}
+	}
+	f.Update(key("tab"))
+	if v := ansi.Strip(f.View()); !strings.Contains(v, "organization:{{") || strings.Contains(v, "…") {
+		t.Fatalf("left:\n%s", v)
+	}
+}
+
+// Blurring a form for a dialog and focusing the same field again leaves the
+// caret where it was: what the dialog picked is inserted there.
+func TestRefocusingAFieldKeepsItsCaret(t *testing.T) {
+	f := NewForm(New("Object", ""))
+	f.SetValues([]string{"document:"})
+	f.Init()
+	f.Update(key("home"))
+	f.Blur()
+	f.FocusIndex(0)
+	f.Insert(0, "x")
+	if got := f.Values()[0]; got != "xdocument:" {
+		t.Fatalf("value = %q, want the insert at the caret", got)
 	}
 }

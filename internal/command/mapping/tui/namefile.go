@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -50,7 +49,6 @@ func newNameFile(s *Session, dir string) *nameFile {
 	})
 	c.form = field.NewForm(f)
 	c.form.SetValues([]string{mapping.DefaultFile})
-	c.form.SetCursor(0, utf8.RuneCountInString(mapping.DefaultFile)) // typing extends the name
 	return c
 }
 

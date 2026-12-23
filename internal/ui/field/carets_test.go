@@ -20,15 +20,16 @@ func TestCaretsSurviveARebuild(t *testing.T) {
 	}
 	old.Update(tea.KeyPressMsg{Code: tea.KeyLeft}) // caret between "a" and "e"
 	carets := old.Carets()
-	if want := []int{6, 0, 0}; !reflect.DeepEqual(carets, want) {
+	if want := []int{6, -1, -1}; !reflect.DeepEqual(carets, want) {
 		t.Fatalf("Carets() = %v, want %v", carets, want)
 	}
 	old.Update(key("tab"))
 	for _, r := range "viewer" {
 		old.Update(key(string(r)))
 	}
+	old.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
 	carets = old.Carets()
-	if want := []int{6, 6, 0}; !reflect.DeepEqual(carets, want) {
+	if want := []int{-1, 5, -1}; !reflect.DeepEqual(carets, want) {
 		t.Fatalf("Carets() = %v, want %v", carets, want)
 	}
 
@@ -36,10 +37,10 @@ func TestCaretsSurviveARebuild(t *testing.T) {
 	fresh.Init()
 	fresh.SetValues(old.Values())
 	fresh.SetCarets(carets)
-	fresh.FocusIndex(0)
+	fresh.FocusIndex(1)
 	fresh.Update(key("n"))
-	if got := fresh.Values()[0]; got != "user:ane" {
-		t.Fatalf("typing after rebuild gave %q, want %q", got, "user:ane")
+	if got := fresh.Values()[1]; got != "viewenr" {
+		t.Fatalf("typing after rebuild gave %q, want %q", got, "viewenr")
 	}
 }
 
