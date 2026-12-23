@@ -715,3 +715,28 @@ func TestSaveOverADeletedLinkTargetRecreatesIt(t *testing.T) {
 		t.Fatalf("Create on a link: %v", err)
 	}
 }
+
+// The rename behind a save needs only a writable directory, so a file the user
+// made read-only has to be looked for.
+func TestSaveRefusesAReadOnlyFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes read-only files")
+	}
+	f, p := loadCopy(t)
+	before, _ := os.ReadFile(p)
+	if err := os.Chmod(p, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	f.Doc.Rules[0].Tuples[0].Relation = "admin"
+	for name, save := range map[string]func(*Document) (bool, error){
+		"Save": f.Save, "SaveReformatted": f.SaveReformatted, "Overwrite": f.Overwrite,
+	} {
+		wrote, err := save(f.Doc)
+		if wrote || !errors.Is(err, os.ErrPermission) {
+			t.Errorf("%s: wrote=%v err=%v, want it refused", name, wrote, err)
+		}
+	}
+	if got, _ := os.ReadFile(p); !bytes.Equal(got, before) {
+		t.Fatalf("disk:\n%s", got)
+	}
+}
