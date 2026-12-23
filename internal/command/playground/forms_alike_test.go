@@ -97,23 +97,15 @@ func TestFormRelationSuggestsFromObjectType(t *testing.T) {
 	}
 }
 
-func TestQueryTabModeSwitchNamesModeOnlyWithText(t *testing.T) {
+// tab moves to the next field, which the focus shows, so it says nothing.
+func TestQueryTabAnnouncesNothing(t *testing.T) {
 	m := suggestModel(t)
 	m.qform.FocusIndex(1)
 	tm := typeSuggest(m, "us") // no relation starts with "us"
+	before := tm.(Model).status
 	tm, _ = tm.Update(tabKey())
-	mm := tm.(Model)
-	if !strings.Contains(mm.status, "list objects") {
-		t.Fatalf("status = %q, want it to name the new mode", mm.status)
-	}
-	if !mm.toasts.Active() {
-		t.Fatalf("no toast naming the mode")
-	}
-
-	e := suggestModel(t)
-	tm, _ = e.Update(tabKey())
-	if em := tm.(Model); em.toasts.Active() || em.status != e.status {
-		t.Fatalf("empty field must not announce the mode: status=%q", em.status)
+	if mm := tm.(Model); mm.toasts.Active() || mm.status != before {
+		t.Fatalf("tab announced something: status=%q", mm.status)
 	}
 }
 

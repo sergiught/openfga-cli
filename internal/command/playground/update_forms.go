@@ -374,27 +374,12 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.status = m.whyRefusal("ctrl+w")
 		return m, m.toasts.Push(toast.Info, m.status)
-	case "tab", "shift+tab":
-		// tab accepts a visible completion ghost, like right at the end of the
-		// text; with no ghost it switches the mode like shift+tab.
-		if msg.String() == "tab" && m.qform.HasCompletion() {
-			return m.advanceQueryForm(tea.KeyPressMsg{Code: tea.KeyRight})
+	case "tab":
+		// tab takes a completion drawn after the cursor, like right at the end
+		// of the text; otherwise the form moves on to the next field.
+		if m.qform.HasGhost() {
+			msg = tea.KeyPressMsg{Code: tea.KeyRight}
 		}
-		// tab / shift+tab switch the mode, carrying values; ↑/↓ move fields.
-		idx := m.qform.FocusedIndex()
-		typed := idx < queryFieldCount(queryModes[m.qmode]) && m.qform.Values()[idx] != ""
-		dir := 1
-		if msg.String() == "shift+tab" {
-			dir = -1
-		}
-		m.cycleQueryMode(dir)
-		focus := m.qform.FocusIndex(m.qform.FocusedIndex()) // for the cursor's blink
-		if typed {
-			// The field keeps its text, so say what the key did.
-			m.status = "mode: " + strings.ReplaceAll(queryModes[m.qmode], "-", " ")
-			return m, tea.Batch(focus, m.toasts.Push(toast.Info, m.status))
-		}
-		return m, focus
 	}
 	return m.advanceQueryForm(msg)
 }

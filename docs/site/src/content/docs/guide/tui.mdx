@@ -75,7 +75,7 @@ A saved playground is left exactly as you kept it. Newer samples shipped by a CL
 
 The `?` overlay renders this same list, filtered to the global keys plus whatever section you're currently in.
 
-A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, `a` adds, `e` edits, `d` deletes, `/` filters the rows already loaded, and `r` reloads (Tests and API Logs have no reload: `t` runs all tests, `x` clears the API log). `tab` and `shift+tab` cycle inside the current panel (dialog fields, API log detail; query modes in Tuple Queries) and never change section. `esc` or `q` backs out one layer at a time, from a sub-view to the panel to the sidebar, and `q` in the sidebar quits. `n` also adds in Stores and Tests.
+A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, `a` adds, `e` edits, `d` deletes, `/` filters the rows already loaded, and `r` reloads (Tests and API Logs have no reload: `t` runs all tests, `x` clears the API log). `tab` and `shift+tab` cycle inside the current panel (dialog fields, API log detail; query modes in Tuple Queries, or its fields while you are typing) and never change section. `esc` or `q` backs out one layer at a time, from a sub-view to the panel to the sidebar, and `q` in the sidebar quits. `n` also adds in Stores and Tests.
 
 **Typing.** `ctrl+k`, `?`, `q` and the digit jumps work anywhere you are not typing. In a form, a filter or the DSL editor they are ordinary characters; only `ctrl+c`, `ctrl+l` and `ctrl+g` are always on.
 
@@ -97,7 +97,7 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 
 Beside the list, the selected tuple is drawn as a diagram from user to object, with each part named: `User`, `Relation`, `Object`. Each part keeps its colour wherever a tuple is drawn. When the ids are too long to sit side by side, the diagram runs from top to bottom instead. Under it come the relations computed from its relation (`Used by`), when it was written, its condition, and the other tuples on the same object, which the heading names, as a list of `User` and `Relation`. Those are read with one request per object, once the selection has rested on it and only while the detail pane is shown, and kept until you write a tuple, switch store or press `r`. It shows up to 50 of them, as many as fit; `and more` means the server has further ones. If the read fails it says `could not be read`.
 
-**Forms.** In every add/edit form, `tab` / `↓` and `shift+tab` / `↑` move between fields, `enter` moves to the next field (and submits on the last), `ctrl+s` saves and `esc` cancels. `←` / `→` also change a toggle or select field. A field's validation message appears after you leave it or when you submit, never while you are typing in it. In Write Tuple and Add Assertion, the type and relation fields offer completions: `tab`, `→` or `ctrl+n` / `ctrl+p` as in Tuple Queries below. The assertion form hides its context fields until you turn on **Context + Contextual Tuples**; editing an assertion that has either opens with it on.
+**Forms.** In every add/edit form, `tab` / `↓` and `shift+tab` / `↑` move between fields, `enter` moves to the next field (and submits on the last), `ctrl+s` saves and `esc` cancels. In Tuple Queries `tab` / `↓` and `shift+tab` / `↑` move between fields the same way. `←` / `→` also change a toggle or select field. A field's validation message appears after you leave it or when you submit, never while you are typing in it. In Write Tuple and Add Assertion, the type and relation fields offer completions: `tab`, `→` or `ctrl+n` / `ctrl+p` as in Tuple Queries below. The assertion form hides its context fields until you turn on **Context + Contextual Tuples**; editing an assertion that has either opens with it on.
 
 | Key | Context | Action |
 | --- | --- | --- |
@@ -172,11 +172,12 @@ Beside the list, the selected tuple is drawn as a diagram from user to object, w
 | `/` | Changes | Filter |
 | `r` | Changes | Reload |
 | `i` / `enter` | Tuple Queries | Edit the query |
-| `ctrl+s` | Tuple Queries | Run the query, from normal mode or while editing |
-| `tab` / `shift+tab` | Tuple Queries | Next / previous query mode, wrapping. Works while editing too, staying on the same field. Every mode asks for user, relation and object in that order (list-users asks for a user type, list-objects for an object type; list-relations has no relation). Values carry over to the field with the same label, and a type field with nothing typed in it takes the type of the user or object |
+| `ctrl+s` | Tuple Queries | Run the query, from normal mode or while editing. Like `enter` on the last field, it leaves the fields, so keys such as `w` then act on the answer |
+| `tab` / `shift+tab` | Tuple Queries | Next / previous query mode, wrapping, when you are not editing. Every mode asks for user, relation and object in that order (list-users asks for a user type, list-objects for an object type; list-relations has no relation). Values carry over to the field with the same label, and a type field with nothing typed in it takes the type of the user or object |
+| `tab` / `shift+tab` | Tuple Queries (while editing) | Move to the next / previous field, wrapping. `tab` takes a shown completion first |
 | `↑` `↓` | Tuple Queries (while editing) | Move to the previous / next field |
-| `enter` | Tuple Queries (while editing) | Move to the next field. On the last one it runs the query and leaves the fields, so keys such as `w` work at once. With the context switch off, the last one is `Object` (or `Object type`) and `↓` reaches the switch |
-| `→` / `ctrl+n` / `ctrl+p` | Tuple Queries (while editing) | Fields suggest model's types and relations: faint ghost text after cursor plus matches line under field. `→` at end of text accepts ghost (so does `tab` while a ghost is shown; with no ghost `tab` switches the mode), `ctrl+n` / `ctrl+p` cycle matches. Mid-text `→` still moves cursor. Object ids not suggested |
+| `enter` | Tuple Queries (while editing) | Move to the next field. On the last one it runs the query and leaves the fields, so keys such as `w` then act on the answer. With the context switch off, the last one is `Object` (or `Object type`) and `↓` reaches the switch |
+| `→` / `ctrl+n` / `ctrl+p` | Tuple Queries (while editing) | Fields suggest model's types and relations: faint ghost text after cursor plus matches line under field. `→` at end of text accepts ghost (so does `tab` while a ghost is shown; with no ghost `tab` moves to the next field), `ctrl+n` / `ctrl+p` cycle matches. Mid-text `→` still moves cursor. Object ids not suggested |
 | `]` / `[` / `m` | Tuple Queries | Next / previous query mode (`m` is next). Not available while editing, where `[` and `]` type normally |
 | `H` | Tuple Queries | Recent queries: rerun one from history |
 | `↑` `↓` | Model and history pickers (`m`, `H`) | Choose |

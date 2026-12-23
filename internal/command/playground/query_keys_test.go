@@ -245,3 +245,32 @@ func TestEnterReturnsToTheFieldLastUsed(t *testing.T) {
 		t.Fatalf("after a rerun: field = %q, want Object", got)
 	}
 }
+
+func TestTabMovesBetweenFieldsWhileTyping(t *testing.T) {
+	for _, tc := range []struct {
+		ctx  bool
+		want []int
+	}{
+		{false, []int{1, 2, 3, 0}},
+		{true, []int{1, 2, 3, 4, 5, 0}},
+	} {
+		m := queryAt(t, 100, 40, tc.ctx, fullQuery...)
+		press := func(k string, want int) {
+			if h := footer(m); !strings.Contains(h, "tab next field") || strings.Contains(h, "tab mode") {
+				t.Fatalf("ctx=%v: footer = %s", tc.ctx, h)
+			}
+			m, _ = pressCmd(m, k)
+			if m.qform.FocusedIndex() != want || !m.editing || m.qmode != 0 || sent(m) {
+				t.Fatalf("ctx=%v %s: field %d, want %d (editing=%v mode=%d)", tc.ctx, k, m.qform.FocusedIndex(), want, m.editing, m.qmode)
+			}
+		}
+		for _, want := range tc.want {
+			press("tab", want)
+		}
+		// shift+tab goes the same way round backwards, from the first field.
+		for i := len(tc.want) - 2; i >= 0; i-- {
+			press("shift+tab", tc.want[i])
+		}
+		press("shift+tab", 0)
+	}
+}

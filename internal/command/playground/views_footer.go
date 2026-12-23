@@ -73,7 +73,11 @@ func (m Model) statusKeys() []string {
 		if m.enterRuns() {
 			keys = []string{"↵ run", "ctrl+s run"}
 		}
-		keys = append(keys, "↑↓ field", "tab complete/mode")
+		tab := "tab next field"
+		if m.qform.HasGhost() {
+			tab = "tab complete"
+		}
+		keys = append(keys, "↑↓ field", tab)
 		if m.queryWhyReady() {
 			keys = append(keys, "ctrl+w why")
 		}

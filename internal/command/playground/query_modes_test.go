@@ -68,41 +68,46 @@ func TestQueryModeChipClickMatchesStrip(t *testing.T) {
 	}
 }
 
-func TestQueryTabSwitchesModeWhileEditing(t *testing.T) {
+func TestTabSwitchesModeOnceTheFieldsLetGo(t *testing.T) {
 	m := queryModeModel(t)
-	nm0, _ := m.Update(key("enter"))
-	m = nm0.(Model)
-	for _, r := range "user:anne" {
-		nm, _ := m.Update(key(string(r)))
-		m = nm.(Model)
-	}
-	step := func(k string) {
+	press := func(k string) {
 		nm, _ := m.Update(key(k))
 		m = nm.(Model)
-		if !m.editing {
-			t.Fatalf("%s left editing", k)
-		}
 	}
-	step("tab")
+	press("enter")
+	for _, r := range "user:anne" {
+		press(string(r))
+	}
+	press("esc")
+	press("tab")
+	if m.editing || queryModes[m.qmode] != "list-objects" {
+		t.Fatalf("tab: editing=%v mode=%s", m.editing, queryModes[m.qmode])
+	}
 	// User was focused in check; it is the first field in list-objects too.
 	if m.qform.FocusedLabel() != "User" || m.qform.FocusedIndex() != 0 {
 		t.Fatalf("focus = %d (%s), want User at 0", m.qform.FocusedIndex(), m.qform.FocusedLabel())
 	}
-	if queryModes[m.qmode] != "list-objects" {
-		t.Fatalf("mode = %s, want list-objects", queryModes[m.qmode])
-	}
 	if got := m.qform.Values(); got[0] != "user:anne" {
 		t.Fatalf("User (field 0 in list-objects) = %q, want user:anne", got)
 	}
-	step("shift+tab")
+	press("shift+tab")
 	if queryModes[m.qmode] != "check" {
 		t.Fatalf("mode = %s, want check", queryModes[m.qmode])
 	}
 	m.setQueryMode(len(queryModes) - 1)
-	step("tab")
+	press("tab")
 	if queryModes[m.qmode] != "check" {
 		t.Fatalf("tab from last mode = %s, want wrap to check", queryModes[m.qmode])
 	}
+}
+
+// browseKey is m after k, pressed with the fields let go, then back in them.
+func browseKey(m Model, k string) Model {
+	for _, k := range []string{"esc", k, "enter"} {
+		nm, _ := m.Update(key(k))
+		m = nm.(Model)
+	}
+	return m
 }
 
 func TestQueryTabSwitchesModeOutsideEditing(t *testing.T) {
@@ -165,15 +170,16 @@ func TestQueryModeSwitchKeepsFocusedControl(t *testing.T) {
 		nm, _ := m.Update(key(k))
 		m = nm.(Model)
 	}
-	press("shift+tab") // list-users: toggle at 3
-	press("shift+tab") // list-objects
-	press("shift+tab") // check
+	mode := func(k string) { m = browseKey(m, k) }
+	mode("shift+tab") // list-users: toggle at 3
+	mode("shift+tab") // list-objects
+	mode("shift+tab") // check
 	if got := m.qform.FocusedLabel(); got == "Object" || m.qform.FocusedIndex() != 3 {
 		t.Fatalf("toggle lost: index %d label %q", m.qform.FocusedIndex(), got)
 	}
-	press("tab") // list-objects
-	press("tab") // list-users
-	press("tab") // list-relations
+	mode("tab") // list-objects
+	mode("tab") // list-users
+	mode("tab") // list-relations
 	if m.qform.FocusedIndex() != 2 {
 		t.Fatalf("toggle in list-relations = %d, want 2", m.qform.FocusedIndex())
 	}
@@ -185,11 +191,11 @@ func TestQueryModeSwitchKeepsFocusedControl(t *testing.T) {
 	}
 	press("down") // Context JSON (index 3 in list-relations)
 	label := m.qform.FocusedLabel()
-	press("shift+tab") // list-users: JSON at 4
+	mode("shift+tab") // list-users: JSON at 4
 	if m.qform.FocusedLabel() != label || m.qform.FocusedIndex() != 4 {
 		t.Fatalf("context JSON lost: index %d label %q, want %q", m.qform.FocusedIndex(), m.qform.FocusedLabel(), label)
 	}
-	press("tab")
+	mode("tab")
 	if m.qform.FocusedLabel() != label || m.qform.FocusedIndex() != 3 {
 		t.Fatalf("context JSON lost back: index %d label %q", m.qform.FocusedIndex(), m.qform.FocusedLabel())
 	}
@@ -253,23 +259,20 @@ func TestQueryModeSwitchFocusFollowsLabel(t *testing.T) {
 	m := queryModeModel(t)
 	nm, _ := m.Update(key("enter"))
 	m = nm.(Model)
-	press := func(k string) {
-		nm, _ := m.Update(key(k))
-		m = nm.(Model)
-	}
+	mode := func(k string) { m = browseKey(m, k) }
 	m.qform.FocusIndex(2) // check: Object
-	press("tab")          // list-objects: User, Relation, Object type
+	mode("tab")           // list-objects: User, Relation, Object type
 	// Object has no twin here, so the index remap keeps field 2.
 	if got := m.qform.FocusedLabel(); got != "Object type" || m.qform.FocusedIndex() != 2 {
 		t.Fatalf("no twin label: focus = %d (%s), want Object type at 2", m.qform.FocusedIndex(), got)
 	}
-	press("tab")          // list-users: User type, Relation, Object
+	mode("tab")           // list-users: User type, Relation, Object
 	m.qform.FocusIndex(2) // Object
-	press("tab")          // list-relations: User, Object
+	mode("tab")           // list-relations: User, Object
 	if got := m.qform.FocusedLabel(); got != "Object" || m.qform.FocusedIndex() != 1 {
 		t.Fatalf("Object should stay Object in list-relations at 1, got %q at %d", got, m.qform.FocusedIndex())
 	}
-	press("shift+tab") // list-users: Object at 2
+	mode("shift+tab") // list-users: Object at 2
 	if got := m.qform.FocusedLabel(); got != "Object" || m.qform.FocusedIndex() != 2 {
 		t.Fatalf("Object should stay Object in list-users at 2, got %q at %d", got, m.qform.FocusedIndex())
 	}

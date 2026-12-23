@@ -183,31 +183,52 @@ func TestQueryTabAcceptsShownCompletion(t *testing.T) {
 	}
 }
 
-func TestQueryTabSwitchesModeWithoutCompletion(t *testing.T) {
-	cases := map[string]string{
-		"empty":       "",
-		"no ghost":    "zzz",
-		"exact match": "user:",
+func TestTabTakesAShownCompletion(t *testing.T) {
+	tm := typeSuggest(suggestModel(t), "us")
+	if h := footer(tm.(Model)); !strings.Contains(h, "tab complete") || strings.Contains(h, "tab next field") {
+		t.Fatalf("with a ghost: footer = %s", h)
 	}
-	for name, typed := range cases {
+	tm, _ = tm.Update(key("tab"))
+	m := tm.(Model)
+	if m.qform.Values()[0] != "user:" || m.qform.FocusedIndex() != 0 || !m.editing {
+		t.Fatalf("User = %q field %d editing %v", m.qform.Values()[0], m.qform.FocusedIndex(), m.editing)
+	}
+	if h := footer(m); !strings.Contains(h, "tab next field") || strings.Contains(h, "tab complete") {
+		t.Fatalf("ghost taken: footer = %s", h)
+	}
+	tm, _ = tm.Update(key("tab"))
+	if got := tm.(Model).qform.FocusedIndex(); got != 1 || tabMode(tm) != "check" {
+		t.Fatalf("second tab: field %d mode %s", got, tabMode(tm))
+	}
+}
+
+func TestTabWithoutAShownCompletionMovesOn(t *testing.T) {
+	// "USER:" matches "user:" in another case: right would respell it, but no
+	// ghost is drawn.
+	for _, typed := range []string{"", "zzz", "user:", "USER:"} {
 		tm := typeSuggest(suggestModel(t), typed)
-		tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-		if tabMode(tm) != "list-objects" {
-			t.Errorf("%s: tab left mode at %s, want list-objects", name, tabMode(tm))
+		if h := footer(tm.(Model)); !strings.Contains(h, "tab next field") {
+			t.Errorf("%q: footer = %s", typed, h)
+		}
+		tm, _ = tm.Update(key("tab"))
+		m := tm.(Model)
+		if m.qform.FocusedIndex() != 1 || m.qform.Values()[0] != typed || tabMode(tm) != "check" {
+			t.Errorf("%q: field %d value %q mode %s", typed, m.qform.FocusedIndex(), m.qform.Values()[0], tabMode(tm))
 		}
 	}
-	// A toggle field never has a ghost.
+}
+
+func TestShiftTabGoesBackPastACompletion(t *testing.T) {
 	m := suggestModel(t)
-	m.qform.FocusIndex(3)
-	tm, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-	if tabMode(tm) != "list-objects" {
-		t.Errorf("toggle: tab left mode at %s", tabMode(tm))
+	m.qform.FocusIndex(2)
+	tm := typeSuggest(m, "us")
+	if h := footer(tm.(Model)); !strings.Contains(h, "tab complete") {
+		t.Fatalf("Object should show a ghost: footer = %s", h)
 	}
-	// shift+tab stays a mode switch back.
-	tm = typeSuggest(suggestModel(t), "us")
-	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	if tabMode(tm) != "list-relations" {
-		t.Errorf("shift+tab mode = %s, want list-relations", tabMode(tm))
+	tm, _ = tm.Update(key("shift+tab"))
+	got := tm.(Model)
+	if got.qform.FocusedIndex() != 1 || got.qform.Values()[2] != "us" || tabMode(tm) != "check" {
+		t.Fatalf("field %d Object %q mode %s", got.qform.FocusedIndex(), got.qform.Values()[2], tabMode(tm))
 	}
 }
 

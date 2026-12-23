@@ -732,6 +732,16 @@ func (f *Form) HasCompletion() bool {
 	return fl.in.Position() >= len(val) && offersCompletion(fl.in.CurrentSuggestion(), fl.in.Value())
 }
 
+// HasGhost reports whether the focused field draws completion text after the
+// cursor. A completion that only changes the case draws none.
+func (f *Form) HasGhost() bool {
+	if !f.HasCompletion() {
+		return false
+	}
+	in := f.fields[f.focus].in
+	return len([]rune(in.CurrentSuggestion())) > len([]rune(in.Value()))
+}
+
 // offersCompletion reports whether accepting suggestion s changes value: it is
 // longer, or spelled in another case.
 func offersCompletion(s, value string) bool {
