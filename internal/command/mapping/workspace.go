@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
+	"github.com/sergiught/openfga-cli/internal/appearance"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/command/mapping/tui"
@@ -35,6 +36,7 @@ func (c *Command) runWorkspace(cmd *cobra.Command, args []string) error {
 				"in scripts use 'ofga mappings validate', 'test' or 'apply'"))
 	}
 
+	appearance.Detect(c.cli)
 	icons.Apply(icons.Parse(c.cli.Config.IconsMode()))
 
 	opts := c.workspaceOptions(cmd, args)

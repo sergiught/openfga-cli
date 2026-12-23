@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
+	"github.com/sergiught/openfga-cli/internal/appearance"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/cmdmeta"
 	"github.com/sergiught/openfga-cli/internal/config"
@@ -204,6 +205,7 @@ func wizardEligible(cmd *cobra.Command, c *cli.CLI, tokenStdin bool) bool {
 // runInitWizard launches the tour and returns the collected values, or nil if
 // the user cancelled (esc/ctrl+c) without reaching the final save.
 func runInitWizard(cmd *cobra.Command, c *cli.CLI, seed wizardSeed) (*wizardValues, error) {
+	appearance.Detect(c)
 	m := newWizard(cmd.Context(), c.RequestTimeout, seed)
 	final, err := tea.NewProgram(m, tea.WithContext(cmd.Context())).Run()
 	if err != nil {

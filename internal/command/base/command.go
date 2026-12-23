@@ -5,7 +5,6 @@ package base
 import (
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"strings"
 
@@ -425,31 +424,10 @@ func (c *Command) applyEnvironment() error {
 	return nil
 }
 
-// detectLightBackground asks the terminal for its background colour. It is a
-// variable so tests can stub it. It never writes the query unless both stdin
-// and stdout are terminals, and any failure resolves to dark. The query is
-// OSC 11 followed by DA1, read with a 300ms total timeout, so a terminal that
-// answers neither costs at most about 0.3s.
-var detectLightBackground = func() bool {
-	if !term.IsTerminal(os.Stdin.Fd()) || !term.IsTerminal(os.Stdout.Fd()) {
-		return false
-	}
-	return probeTTY()
-}
-
-// lin linearizes a 16-bit sRGB channel to 0..1.
-func lin(v uint32) float64 {
-	c := float64(v) / 65535
-	if c <= 0.03928 {
-		return c / 12.92
-	}
-	return math.Pow((c+0.055)/1.055, 2.4)
-}
-
 // resolveAppearance returns whether to use light theme variants. --appearance
 // wins over the config; an unknown flag value is a usage error while an
-// unknown config value means auto. The terminal is only probed for auto, and
-// never when needsAppearanceProbe says there is nothing styled to choose for.
+// unknown config value means auto. Auto is dark here: only the interactive
+// apps may ask the terminal (see appearance.Detect).
 func resolveAppearance(a *cli.CLI) (bool, error) {
 	mode := a.AppearanceName
 	if mode != "" && mode != "auto" && mode != "dark" && mode != "light" {
@@ -459,35 +437,7 @@ func resolveAppearance(a *cli.CLI) (bool, error) {
 	if mode == "" {
 		mode = a.Config.Appearance
 	}
-	switch mode {
-	case "light":
-		return true, nil
-	case "dark":
-		return false, nil
-	}
-	if !needsAppearanceProbe(a) {
-		return false, nil
-	}
-	return detectLightBackground(), nil
-}
-
-// needsAppearanceProbe reports whether auto appearance should ask the terminal.
-// Structured output (json, yaml, jsonl), agent mode and the mono theme have no
-// styled colours to choose, so they skip the terminal round trip. TUI commands
-// and styled text output still probe.
-func needsAppearanceProbe(a *cli.CLI) bool {
-	effective := a.ThemeName
-	if effective == "" {
-		effective = a.Config.Theme
-	}
-	if effective == "mono" || a.Agent.Enabled || a.JSON || a.YAML {
-		return false
-	}
-	switch a.Output {
-	case "json", "yaml", "jsonl":
-		return false
-	}
-	return true
+	return mode == "light", nil
 }
 
 // warnConfigLoadErr surfaces a deferred config parse/version error (recorded

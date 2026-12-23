@@ -1,4 +1,4 @@
-package base
+package appearance
 
 import (
 	"bytes"
