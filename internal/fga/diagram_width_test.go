@@ -13,6 +13,19 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 )
 
+func parseDSL(t *testing.T, dsl string) Graph {
+	t.Helper()
+	js, err := transformer.TransformDSLToJSON(dsl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m openfga.AuthorizationModel
+	if err := json.Unmarshal([]byte(js), &m); err != nil {
+		t.Fatal(err)
+	}
+	return ParseModel(&m)
+}
+
 // sampleGraphs parses every sample workspace's model, by directory name.
 func sampleGraphs(t *testing.T) map[string]Graph {
 	t.Helper()
@@ -30,15 +43,7 @@ func sampleGraphs(t *testing.T) map[string]Graph {
 		if err != nil {
 			t.Fatal(err)
 		}
-		js, err := transformer.TransformDSLToJSON(string(dsl))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var m openfga.AuthorizationModel
-		if err := json.Unmarshal([]byte(js), &m); err != nil {
-			t.Fatal(err)
-		}
-		graphs[e.Name()] = ParseModel(&m)
+		graphs[e.Name()] = parseDSL(t, string(dsl))
 	}
 	if len(graphs) != 7 {
 		t.Fatalf("want the seven samples, got %d", len(graphs))
@@ -46,10 +51,12 @@ func sampleGraphs(t *testing.T) map[string]Graph {
 	return graphs
 }
 
-func rightmost(bounds []CardBounds) int {
+// widestLine is the widest drawn line of a render, the legend above it aside.
+func widestLine(out string) int {
+	_, body, _ := strings.Cut(ansi.Strip(out), "\n\n")
 	w := 0
-	for _, b := range bounds {
-		w = max(w, b.X+b.W)
+	for _, l := range strings.Split(body, "\n") {
+		w = max(w, ansi.StringWidth(l))
 	}
 	return w
 }
@@ -81,13 +88,28 @@ func TestDiagramGapShrinksToFit(t *testing.T) {
 }
 
 func TestDiagramWidthMatchesRender(t *testing.T) {
-	for name, g := range sampleGraphs(t) {
+	graphs := sampleGraphs(t)
+	// A type cycle makes a line detour through the margin column, right of the
+	// last card.
+	graphs["cycle"] = parseDSL(t, `model
+  schema 1.1
+type root
+  relations
+    define r: [a]
+type a
+  relations
+    define r: [b]
+type b
+  relations
+    define r: [a]
+`)
+	for name, g := range graphs {
 		for _, expanded := range []map[string]bool{nil, ExpandAll(g)} {
 			for _, width := range []int{0, 60, 118} {
 				opts := DiagramOptions{Expanded: expanded, ViewportHeight: 34, Width: width}
-				_, bounds := g.RenderDiagramLayout(opts)
-				if got, want := g.DiagramWidth(opts), rightmost(bounds); got != want {
-					t.Errorf("%s expanded=%v width=%d: DiagramWidth %d, render %d", name, expanded != nil, width, got, want)
+				got, drawn := g.DiagramWidth(opts), widestLine(g.RenderDiagramWith(opts))
+				if drawn > got || name == "cycle" && drawn != got {
+					t.Errorf("%s expanded=%v width=%d: DiagramWidth %d, widest line %d", name, expanded != nil, width, got, drawn)
 				}
 			}
 		}

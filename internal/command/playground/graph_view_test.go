@@ -253,10 +253,15 @@ func TestGraphFooterAndHelpAdvertiseExpand(t *testing.T) {
 	}
 }
 
-func TestGraphFooterNoExpandHintOnEmptyModel(t *testing.T) {
+// An empty model has no cards, so the footer must not offer the keys that act
+// on a selected one.
+func TestGraphFooterNoCardKeysOnEmptyModel(t *testing.T) {
 	m := loadedFocused(fga.Graph{})
-	if out := ansi.Strip(m.(Model).viewString()); strings.Contains(out, "tab/enter expand") {
-		t.Errorf("empty model should show no expand hint:\n%s", out)
+	out := ansi.Strip(m.(Model).viewString())
+	for _, hint := range []string{"↵ expand", "↵ collapse", "a edges"} {
+		if strings.Contains(out, hint) {
+			t.Errorf("empty model offers %q:\n%s", hint, out)
+		}
 	}
 }
 

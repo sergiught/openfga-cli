@@ -225,20 +225,21 @@ func (g Graph) diagramHeader(focus string) string {
 	return style.Subtitle.Render("schema "+style.SanitizeTerminal(g.SchemaVersion)) + "   " + legend
 }
 
-// DiagramWidth is how many cells wide the cards of a diagram drawn with opts
-// are (its Expanded, ViewportHeight and Width), found from the layout alone,
-// without routing any edge.
+// DiagramWidth is how many cells wide the canvas of a diagram drawn with opts
+// is (its Expanded, ViewportHeight and Width), found from the layout alone,
+// without routing any edge. No drawn line is wider.
 func (g Graph) DiagramWidth(opts DiagramOptions) int {
-	return rightEdge(g.placeBoxes(opts, g.diagramEdges()))
+	w, _ := canvasBounds(g.placeBoxes(opts, g.diagramEdges()))
+	return w
 }
 
-// placeBoxes builds the cards and places them with the widest column gap that
-// fits opts.Width, or the narrowest gap when none does.
+// placeBoxes builds the cards and places them with the widest column gap whose
+// canvas fits opts.Width, or the narrowest gap when none does.
 func (g Graph) placeBoxes(opts DiagramOptions, edges []DiagramEdge) []*nodeBox {
 	boxes := g.buildBoxes(opts)
 	for _, gap := range diagramGaps {
 		layoutBoxes(boxes, edges, gap)
-		if opts.Width == 0 || rightEdge(boxes) <= opts.Width {
+		if w, _ := canvasBounds(boxes); opts.Width == 0 || w <= opts.Width {
 			break
 		}
 	}
@@ -571,14 +572,11 @@ func rightEdge(boxes []*nodeBox) int {
 
 func canvasBounds(boxes []*nodeBox) (w, h int) {
 	for _, b := range boxes {
-		if r := b.x + b.w; r > w {
-			w = r
-		}
 		if bottom := b.y + b.h; bottom > h {
 			h = bottom
 		}
 	}
-	return w + margin, h + margin
+	return rightEdge(boxes) + margin, h + margin
 }
 
 // --- canvas ---
@@ -809,8 +807,9 @@ func routeEdges(c *canvas, boxes []*nodeBox, edges []DiagramEdge) {
 	// The two gutter columns left of every card are reserved: the arrow column
 	// (x-1) holds nothing but arrowheads, and the trunk lane (x-2) only carries
 	// edges bound for that card. Through traffic to other cards routes further
-	// out (even the narrowest gap leaves three free columns), so a card's bundle reads as one
-	// trunk with arrows branching off and never crosses another bundle.
+	// out (even the narrowest gap leaves three free columns), so a card's
+	// bundle reads as one trunk with arrows branching off and never crosses
+	// another bundle.
 	for _, b := range boxes {
 		for y := b.y; y < b.y+b.h && y < c.h; y++ {
 			if b.x-1 >= 0 {
