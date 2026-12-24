@@ -34,7 +34,7 @@ func TestModelSectionKeepsGraphRowsAtSmallestSize(t *testing.T) {
 	if regexp.MustCompile(`\d+ (t|ty|typ|type|r|re|rel)\s*$`).MatchString(last) {
 		t.Errorf("the footer count is cut mid-word: %q", last)
 	}
-	if wide := stripANSIView(modelAt(t, 60, 12).viewString()); !strings.Contains(wide, "type 2/2 · 2 relations") {
+	if wide := stripANSIView(modelAt(t, 60, 12).viewString()); !strings.Contains(wide, "type 1/2 · 2 relations") {
 		t.Errorf("the whole count should show when it fits:\n%s", wide)
 	}
 }

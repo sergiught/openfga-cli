@@ -292,6 +292,22 @@ func (m *Model) revealSelectedGraphCard() {
 	}
 }
 
+// keepGraphInView fixes up the scroll after a resize. The viewport clamps only
+// the vertical offset when its content changes, so a diagram that now fits
+// would stay cut off on the left. moved says the diagram was laid out anew, so
+// the selected card may be off screen.
+func (m *Model) keepGraphInView(moved bool) {
+	m.graphVP.SetXOffset(m.graphVP.XOffset())
+	b, ok := m.cardBounds(m.graphSel)
+	if !moved || !ok {
+		return
+	}
+	m.revealGraphColumns(b)
+	if top := m.graphVP.YOffset(); b.Y < top || b.Y >= top+m.graphVP.Height() {
+		m.snapGraphTo(b.Y)
+	}
+}
+
 // hasRelations reports whether typ has relations to expand; leaf types
 // render the same compact and expanded.
 func (m *Model) hasRelations(typ string) bool {

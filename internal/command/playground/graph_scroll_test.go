@@ -71,7 +71,7 @@ func TestModelOpenedDuringTheCardRiseKeepsItsOffset(t *testing.T) {
 		name string
 		g    fga.Graph
 		h    int
-	}{{"github (small)", githubSampleGraph(t), 10}, {"large (selected card)", largeGraph(), 11}} {
+	}{{"github (small)", githubSampleGraph(t), 10}, {"large (selected card)", largeGraph(), 11}, {"no relations (no selection)", fga.Graph{Types: []fga.TypeNode{{Name: "user"}, {Name: "bot"}}}, 10}} {
 		m := newTestModel()
 		m, _ = m.Update(tea.WindowSizeMsg{Width: 41, Height: c.h})
 		var enter, load tea.Cmd

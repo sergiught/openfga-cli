@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"regexp"
@@ -1172,11 +1173,14 @@ func (m *Model) resize() {
 			m.graphVP.SetContent(m.renderGraph())
 		}
 	} else {
-		// Resize: just update dimensions to preserve scroll offset.
+		// Resize: update dimensions, preserving the scroll offset where the
+		// diagram is laid out as before.
+		oldW, oldExpanded := m.graphVP.Width(), maps.Clone(m.graphExpanded)
 		m.graphVP.SetWidth(w)
 		m.graphVP.SetHeight(m.graphBodyHeight())
 		if len(m.graph.Types) > 0 {
 			m.graphVP.SetContent(m.renderGraph())
+			m.keepGraphInView(oldW != w || !maps.Equal(oldExpanded, m.graphExpanded))
 		}
 	}
 	// A resize can shrink the editor height enough to push the cursor's line

@@ -231,6 +231,115 @@ func TestResizeRefitsUntilTheUserChooses(t *testing.T) {
 	}
 }
 
+// selectedCardInView fails unless the whole width of the selected card and its
+// title row are on screen.
+func selectedCardInView(t *testing.T, m Model) {
+	t.Helper()
+	b, ok := m.cardBounds(m.graphSel)
+	if !ok {
+		t.Fatalf("no bounds for %q", m.graphSel)
+	}
+	x, y := m.graphVP.XOffset(), m.graphVP.YOffset()
+	if b.X < x || b.X+b.W > x+m.graphVP.Width() {
+		t.Errorf("%s at columns %d..%d, viewport shows %d..%d", m.graphSel, b.X, b.X+b.W, x, x+m.graphVP.Width())
+	}
+	if b.Y < y || b.Y >= y+m.graphVP.Height() {
+		t.Errorf("%s title row %d, viewport shows %d..%d", m.graphSel, b.Y, y, y+m.graphVP.Height())
+	}
+}
+
+func TestResizeKeepsTheSelectedCardInView(t *testing.T) {
+	for _, name := range []string{"github", "multitenant-rbac"} {
+		t.Run("grow/"+name, func(t *testing.T) {
+			m := openSample(t, name, 80, 30)
+			m, _ = m.Update(key("tab"))
+			m, _ = m.Update(key("tab"))
+			for range 20 {
+				m, _ = m.Update(key("right"))
+			}
+			if mm := m.(Model); mm.graphVP.XOffset() == 0 {
+				t.Fatal("setup: nothing was panned")
+			}
+			m, _ = m.Update(tea.WindowSizeMsg{Width: 200, Height: 30})
+			mm := m.(Model)
+			if pw, _ := mm.contentSize(); diagramWidth(mm) <= pw && mm.graphVP.XOffset() != 0 {
+				t.Errorf("a diagram that fits is cut off on the left by %d", mm.graphVP.XOffset())
+			}
+			selectedCardInView(t, mm)
+		})
+	}
+	for _, name := range []string{"slack", "gdrive", "custom-roles", "multitenant-rbac"} {
+		t.Run("shrink/"+name, func(t *testing.T) {
+			m := openSample(t, name, 200, 30)
+			for range len(m.(Model).graph.Types) {
+				if m.(Model).graphSel == "user" {
+					break
+				}
+				m, _ = m.Update(key("tab"))
+			}
+			if got := m.(Model).graphSel; got != "user" {
+				t.Fatalf("setup: selected %q", got)
+			}
+			m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
+			selectedCardInView(t, m.(Model))
+		})
+	}
+}
+
+// A resize that changes neither the pane's width nor the expansion leaves the
+// user where they scrolled to.
+func TestHeightOnlyResizeKeepsTheScroll(t *testing.T) {
+	m := openSample(t, "multitenant-rbac", 80, 30)
+	for range 20 {
+		m, _ = m.Update(key("right"))
+	}
+	before := m.(Model)
+	x := before.graphVP.XOffset()
+	if b, _ := before.cardBounds(before.graphSel); x <= b.X {
+		t.Fatalf("setup: offset %d has not panned past the selected card at %d", x, b.X)
+	}
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 34})
+	after := m.(Model)
+	if got := after.graphVP.XOffset(); got != x {
+		t.Errorf("x offset %d -> %d", x, got)
+	}
+}
+
+// Expanding or collapsing everything is a choice too.
+func TestResizeKeepsExpandAllAndCollapseAll(t *testing.T) {
+	m := openSample(t, "github", 160, 45)
+	all := len(m.(Model).graph.Types)
+	step := func(msg tea.Msg) int {
+		m, _ = m.Update(msg)
+		return expandedCount(m.(Model))
+	}
+	if got := step(key("E")); got != 0 {
+		t.Fatalf("collapse all left %d expanded", got)
+	}
+	step(tea.WindowSizeMsg{Width: 100, Height: 45})
+	if got := step(tea.WindowSizeMsg{Width: 200, Height: 45}); got != 0 {
+		t.Errorf("growing undid collapse all: %d expanded", got)
+	}
+	if got := step(key("E")); got != all {
+		t.Fatalf("expand all left %d expanded", got)
+	}
+	if got := step(tea.WindowSizeMsg{Width: 100, Height: 45}); got != all {
+		t.Errorf("shrinking undid expand all: %d expanded", got)
+	}
+}
+
+func TestFreshSampleCountsFromOne(t *testing.T) {
+	m := openSample(t, "github", 160, 45)
+	n := len(m.(Model).graph.Types)
+	for i := 1; i <= 2; i++ {
+		want := fmt.Sprintf("type %d/%d", i, n)
+		if got := ansi.Strip(m.(Model).viewString()); !strings.Contains(got, want) {
+			t.Errorf("want %q in:\n%s", want, got)
+		}
+		m, _ = m.Update(key("tab"))
+	}
+}
+
 func TestSmallModelOpensWithACardSelected(t *testing.T) {
 	for _, name := range []string{"github", "gdrive"} {
 		m := openSample(t, name, 160, 45).(Model)

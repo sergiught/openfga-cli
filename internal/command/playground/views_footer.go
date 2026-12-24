@@ -2,8 +2,10 @@ package playground
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/list"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
@@ -308,6 +310,16 @@ func (m Model) wbVerboseFooterHint() string {
 		return "v hide"
 	}
 	return "v explain"
+}
+
+// selectedTypeIndex is the selected card's place in the order tab walks, the
+// cards as drawn, or in the model's order before anything is drawn. It is -1
+// when nothing is selected.
+func (m Model) selectedTypeIndex() int {
+	if len(m.graphBounds) > 0 {
+		return slices.IndexFunc(m.graphBounds, func(b fga.CardBounds) bool { return b.Type == m.graphSel })
+	}
+	return slices.IndexFunc(m.graph.Types, func(t fga.TypeNode) bool { return t.Name == m.graphSel })
 }
 
 // graphEnterLabel says what enter does to the selected card.
@@ -626,10 +638,8 @@ func (m Model) positionText() string {
 				more = strings.Replace(more, " scroll", " pan", 1)
 			}
 		}
-		for i, t := range m.graph.Types {
-			if t.Name == m.graphSel {
-				return more + fmt.Sprintf("type %d/%d · %s", i+1, len(m.graph.Types), plural(m.relationCount(), "relation"))
-			}
+		if i := m.selectedTypeIndex(); i >= 0 {
+			return more + fmt.Sprintf("type %d/%d · %s", i+1, len(m.graph.Types), plural(m.relationCount(), "relation"))
 		}
 		if n := len(m.graph.Types); n > 0 {
 			return more + plural(n, "type") + " · " + plural(m.relationCount(), "relation")

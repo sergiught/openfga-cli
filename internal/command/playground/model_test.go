@@ -1241,9 +1241,10 @@ func TestGraphViewportScrollOffsetsPreservedOnResize(t *testing.T) {
 	}
 
 	// Resize the terminal. The resize should use SetWidth/SetHeight to preserve
-	// the scroll offset, not recreate the viewport.
+	// the scroll offset, not recreate the viewport. Only the height changes: a
+	// new width brings the selected card back into view.
 	var m2 tea.Model = mod
-	m2, _ = m2.Update(tea.WindowSizeMsg{Width: 100, Height: 16})
+	m2, _ = m2.Update(tea.WindowSizeMsg{Width: 110, Height: 17})
 
 	// Verify the scroll offset is preserved.
 	resized := m2.(Model)
