@@ -279,6 +279,9 @@ func TestHelpListsGlobalAndComponentKeys(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.press("?")
 	v := h.view()
+	// The global keys come after the pane's own, so page down to them.
+	h.press("end")
+	v += h.view()
 	for _, want := range []string{"Keys", "ctrl+s", "save", "1 2 3", "ctrl+c", "RULES", "A rule is one kind of event"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("the help lacks %q:\n%s", want, v)

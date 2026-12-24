@@ -1,0 +1,137 @@
+package tui
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// helpSections is the help's rows with the columns closed up: the first block,
+// which is the heading and keys of what is in front, and the whole of it.
+func helpSections(h *wsHarness) (first []string, all string) {
+	h.t.Helper()
+	var rows []string
+	for _, l := range h.w.helpLines(100) {
+		rows = append(rows, strings.Join(strings.Fields(plain(l)), " "))
+	}
+	end := slices.Index(rows, "")
+	if end < 0 {
+		end = len(rows)
+	}
+	return rows[:end], strings.Join(rows, "\n")
+}
+
+// wantHelp checks the help starts with name and exactly rows, with GLOBAL after.
+func wantHelp(t *testing.T, h *wsHarness, name string, rows ...string) {
+	t.Helper()
+	first, all := helpSections(h)
+	if want := append([]string{name}, rows...); !slices.Equal(first, want) {
+		t.Errorf("the help starts with %q, want %q:\n%s", first, want, all)
+	}
+	if !strings.Contains(all, "\n\nGLOBAL\n") {
+		t.Errorf("GLOBAL does not follow %s:\n%s", name, all)
+	}
+}
+
+func TestHelpStartsWithTheKeysInFront(t *testing.T) {
+	at := Focus{Rule: 0}
+	push := func(p pane, c func(*Session) component) func(*wsHarness) {
+		return func(h *wsHarness) {
+			h.w.show(p)
+			h.w.stacks[p].push(c(h.w.sess))
+		}
+	}
+	over := func(c func(*wsHarness) component) func(*wsHarness) {
+		return func(h *wsHarness) { h.w.openOverlay(newStack(h.w.sess, c(h)), nil) }
+	}
+	for _, tc := range []struct {
+		name string
+		open func(*wsHarness)
+		rows []string
+	}{
+		{"RULES", func(*wsHarness) {}, []string{"a add", "↵ open", "d delete", "/ filter", "t tests", "m model"}},
+		{"CHECK", func(h *wsHarness) { h.press("2") }, []string{"m model"}},
+		{"TESTS", func(h *wsHarness) { h.press("3") }, []string{"a add", "↵ open", "d delete", "r run", "e rule", "/ filter"}},
+		{"RULE", push(paneRules, func(s *Session) component { return newRuleSpoke(s, at) }), []string{"↑↓ move", "↵ open"}},
+		{"ACTION", push(paneRules, func(s *Session) component { return newActionPick(s, at) }), []string{"↑↓ move", "↵ select"}},
+		{"TUPLES", push(paneRules, func(s *Session) component { return newTupleList(s, at) }), []string{"a add", "↵ edit", "d delete"}},
+		{"TUPLE FILTERS", push(paneRules, func(s *Session) component { return newFilterList(s, at) }), []string{"a add"}},
+		{"VARIABLES", push(paneRules, func(s *Session) component { return newVarList(s, at) }), []string{"a add"}},
+		{"ITERATOR", push(paneRules, func(s *Session) component { return newIterHub(s, at) }), []string{"↑↓ move", "↵ select"}},
+		{"TEST", push(paneTests, func(s *Session) component { return newTestEditor(s, at, 0) }), []string{"↵ edit", "a add tuple", "r reset", "n expect nothing"}},
+		// The keys part of a hint can hold several words.
+		{"DISCARD", over(func(h *wsHarness) component { return newConfirm(h.w.sess, "Discard", "Discard?", "discard") }), []string{"y discard", "n / esc / enter cancel"}},
+		{"DELETE RULE", push(paneRules, func(s *Session) component { return newConfirmDelete(s, 0) }), []string{"y delete", "n / esc / enter cancel"}},
+		{"UNSAVED EDITS", over(func(h *wsHarness) component { return newQuitPrompt(h.w.sess, h.w.path) }), []string{"s save", "d discard", "esc cancel"}},
+		{"CHECK AGAINST A MODEL", func(h *wsHarness) { h.press("m") }, []string{"↑↓ choose", "↵ select", "esc keep current"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := loadedWs(t, twoRules)
+			tc.open(h)
+			h.press("?")
+			if !h.w.help {
+				t.Fatal("? did not open the help")
+			}
+			wantHelp(t, h, tc.name, tc.rows...)
+		})
+	}
+}
+
+func TestHelpKeepsKeysTheFooterDrops(t *testing.T) {
+	h := loadedWs(t, twoRules)
+	h.resize(60, 16)
+	if footer := strings.Join(h.w.keys(), "|"); strings.Contains(footer, "m model") {
+		t.Fatalf("the footer drops nothing, so this proves nothing: %s", footer)
+	}
+	h.press("?")
+	if _, all := helpSections(h); !strings.Contains(all, "\nm model\n") {
+		t.Errorf("the help lacks a key the footer drops:\n%s", all)
+	}
+	if h.w.helpOff != 0 {
+		t.Errorf("the help opens at row %d, want the top", h.w.helpOff)
+	}
+}
+
+// From the sidebar the help still says what the pane beside it takes.
+func TestHelpFromTheSidebarListsThePaneKeys(t *testing.T) {
+	h := loadedWs(t, twoRules)
+	h.press("esc", "?")
+	wantHelp(t, h, "RULES", "a add", "↵ open", "d delete", "/ filter", "t tests", "m model")
+}
+
+// A kept filter changes what esc does, so it is no longer GLOBAL's esc.
+func TestHelpListsEscWhenItClearsTheFilter(t *testing.T) {
+	h := loadedWs(t, twoRules)
+	h.press("/")
+	h.typeText("member")
+	h.press("enter")
+	h.run()
+	h.press("?")
+	wantHelp(t, h, "RULES", "a add", "↵ open", "d delete", "/ filter", "t tests", "m model", "esc clear filter")
+}
+
+// A file that does not load leaves only what still works.
+func TestHelpListsOnlyLiveKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mapping.yaml")
+	if err := os.WriteFile(path, []byte("rules: ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o, err := openPath(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newWsHarness(t, o, Options{})
+	h.press("1", "?")
+	wantHelp(t, h, "RULES", "e editor")
+
+	// Apply with no store shows a message and takes no keys of its own.
+	h = loadedWs(t, twoRules)
+	h.press("4", "?")
+	first, all := helpSections(h)
+	if len(first) < 2 || first[0] != "APPLY" || !strings.HasPrefix(first[1], "Apply runs") {
+		t.Errorf("a blocked Apply must list no keys:\n%s", all)
+	}
+}

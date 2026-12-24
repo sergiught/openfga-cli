@@ -328,21 +328,29 @@ func (w *workspace) keys() []string {
 		return w.fitKeys(slices.Clone(w.overlay.Keys()))
 	case w.focus == shell.FocusSidebar:
 		return []string{"↑↓ move", "↵ open", "q quit", "? help"}
+	case w.loadErr != nil || w.paneHidden():
+		return w.paneKeys()
 	}
-	if w.loadErr != nil {
+	return w.fitKeys(w.paneKeys())
+}
+
+// paneKeys are every hint the active pane has in the state it is in, the ones
+// a narrow footer drops included.
+func (w *workspace) paneKeys() []string {
+	switch {
+	case w.loadErr != nil:
 		if w.active == paneCheck {
 			return []string{"e editor", "/ filter", "? help"}
 		}
 		return []string{"e editor", "? help"}
-	}
-	if w.paneHidden() {
+	case w.paneHidden():
 		return []string{"? help"}
 	}
 	st := w.stacks[w.active]
 	keys := slices.Clone(st.Keys())
 	// While a field takes text, esc and ? are the field's.
 	if st.Typing() {
-		return w.fitKeys(keys)
+		return keys
 	}
 	// esc at the top of a pane is the workspace's, whatever the root calls it
 	// (the rules hub says quit), except while Apply plans: then it cancels.
@@ -356,7 +364,7 @@ func (w *workspace) keys() []string {
 	if !slices.Contains(keys, "? help") {
 		keys = append(keys, "? help")
 	}
-	return w.fitKeys(keys)
+	return keys
 }
 
 const (
@@ -476,8 +484,8 @@ func wrapKeys(keys []string, width int) string {
 	return style.Faint.Render(shell.WrapHint(strings.Join(keys, " · "), width))
 }
 
-// helpBody is the global keys, then what the focused component explains,
-// scrolled to helpOff.
+// helpBody is what is in front (its keys and what it explains), then the global
+// keys, scrolled to helpOff.
 func (w *workspace) helpBody(dw, dh int) string {
 	lines := w.helpLines(dw)
 	rows := max(dh-1, 1)
@@ -497,18 +505,60 @@ func (w *workspace) helpBody(dw, dh int) string {
 
 // helpLines is the help text wrapped to the dialog's interior.
 func (w *workspace) helpLines(dw int) []string {
-	body := style.Faint.Render("GLOBAL") + "\n" + shell.KeyTable(globalKeys, dw)
-	st := w.stacks[w.active]
-	if w.overlay != nil {
-		st = w.overlay
+	body := style.Faint.Render("GLOBAL") + "\n" + shell.KeyTable(globalKeys, dw) + "\n\n" + w.sh.VersionsHelp()
+	if front := w.helpFront(dw); front != "" {
+		body = front + "\n\n" + body
 	}
-	if title, text, ok := st.Help(); ok {
-		body += "\n\n" + style.Faint.Render(strings.ToUpper(title)) + "\n" + icons.ASCII(text)
-	}
-	body += "\n\n" + w.sh.VersionsHelp()
 	// Measured as the dialog will wrap it, or the scroll would count rows that
 	// are not the ones on screen.
 	return strings.Split(lipgloss.NewStyle().Width(dw).Render(body), "\n")
+}
+
+// helpFront is the help's first section, for the overlay or else the pane: its
+// name, the keys it takes now and what it explains.
+func (w *workspace) helpFront(dw int) string {
+	st, name := w.stacks[w.active], paneNames[w.active]
+	var keys []string
+	if w.overlay != nil {
+		st = w.overlay
+		keys = st.Keys()
+	} else {
+		keys = w.paneKeys()
+	}
+	title, text, explained := st.Help()
+	if !explained {
+		title, _ = st.Heading()
+	}
+	if title != "" {
+		name = title
+	}
+	var rows [][2]string
+	for _, k := range keys {
+		// Keys GLOBAL already lists with the same meaning.
+		if k == "? help" || k == "esc back" || k == "esc sidebar" {
+			continue
+		}
+		key, label, _ := strings.Cut(k, " ")
+		// A key part can name several keys: "n / esc / enter cancel".
+		for strings.HasPrefix(label, "/ ") {
+			next, rest, _ := strings.Cut(label[2:], " ")
+			key, label = key+" / "+next, rest
+		}
+		if label != "" {
+			rows = append(rows, [2]string{key, label})
+		}
+	}
+	var parts []string
+	if len(rows) > 0 {
+		parts = append(parts, shell.KeyTable(rows, dw))
+	}
+	if explained {
+		parts = append(parts, icons.ASCII(text))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return style.Faint.Render(strings.ToUpper(name)) + "\n" + strings.Join(parts, "\n\n")
 }
 
 // scrolled is h lines of lines from off, a marker replacing the first or last

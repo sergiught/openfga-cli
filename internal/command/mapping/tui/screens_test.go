@@ -104,7 +104,7 @@ func TestMappingHelpPagesByScreenAndIsWideWhenSmall(t *testing.T) {
 	h := loadedWs(t, miniMapping)
 	h.resize(60, 16)
 	h.press("?")
-	if v := h.view(); !strings.Contains(v, "next / previous pane") {
+	if v := h.view(); !regexp.MustCompile(`a +add`).MatchString(v) {
 		t.Fatalf("the dialog is too narrow for a key and its words:\n%s", v)
 	}
 	seen := map[string]bool{}
