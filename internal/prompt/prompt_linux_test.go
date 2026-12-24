@@ -5,11 +5,14 @@ import (
 	"errors"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/sys/unix"
+
+	"github.com/sergiught/openfga-cli/internal/clierr"
 )
 
 // openPTY returns a pseudo-terminal pair so a test can give a command a real
@@ -77,32 +80,81 @@ func TestAskReturnsAbortedOnEOF(t *testing.T) {
 	}
 }
 
-func TestAskReturnsAbortedOnCancelledContext(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cmd, _ := ttyCmd(t, ctx) // nothing is ever typed: the read stays open
-	time.AfterFunc(50*time.Millisecond, cancel)
-	start := time.Now()
-	_, err := Ask(cmd, "Store ID", "default")
-	if !errors.Is(err, ErrAborted) {
-		t.Fatalf("err = %v, want ErrAborted", err)
-	}
-	if d := time.Since(start); d > time.Second {
-		t.Fatalf("Ask took %v after cancel, want under 1s", d)
-	}
+// cancelled prompts stop at once with the interrupted code, and an answer typed
+// afterwards, or together with the cancel, does not count.
+func TestConfirmStopsWhenCancelled(t *testing.T) {
+	assertStopsWhenCancelled(t, "y\n", func(cmd *cobra.Command) error {
+		return Confirm(cmd, "delete tuple?", false)
+	})
 }
 
-func TestAskSecretReturnsAbortedOnCancelledContext(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cmd, _ := ttyCmd(t, ctx)
-	time.AfterFunc(50*time.Millisecond, cancel)
-	start := time.Now()
-	_, err := AskSecret(cmd, "API token")
-	if !errors.Is(err, ErrAborted) {
-		t.Fatalf("err = %v, want ErrAborted", err)
+func TestConfirmNameStopsWhenCancelled(t *testing.T) {
+	assertStopsWhenCancelled(t, "prod\n", func(cmd *cobra.Command) error {
+		return ConfirmName(cmd, "delete store prod", "prod", false)
+	})
+}
+
+func TestAskStopsWhenCancelled(t *testing.T) {
+	assertStopsWhenCancelled(t, "y\n", func(cmd *cobra.Command) error {
+		got, err := Ask(cmd, "Store ID", "default")
+		if got != "" {
+			t.Errorf("Ask() = %q, want no value", got)
+		}
+		return err
+	})
+}
+
+func TestAskSecretStopsWhenCancelled(t *testing.T) {
+	assertStopsWhenCancelled(t, "y\r", func(cmd *cobra.Command) error {
+		_, err := AskSecret(cmd, "API token")
+		return err
+	})
+}
+
+func assertStopsWhenCancelled(t *testing.T, answer string, ask func(*cobra.Command) error) {
+	t.Helper()
+	check := func(t *testing.T, err error, errOut string) {
+		t.Helper()
+		if clierr.Code(err) != clierr.CodeCanceled {
+			t.Errorf("err = %v (code %d), want code %d", err, clierr.Code(err), clierr.CodeCanceled)
+		}
+		if !strings.HasSuffix(errOut, "\n") {
+			t.Errorf("stderr = %q, want it to end on a new line", errOut)
+		}
 	}
-	if d := time.Since(start); d > time.Second {
-		t.Fatalf("AskSecret took %v after cancel, want under 1s", d)
+	run := func(t *testing.T, ctx context.Context, typed string) {
+		t.Helper()
+		master, tty := openPTY(t)
+		cmd, errBuf := newCmd("")
+		cmd.SetIn(tty)
+		cmd.SetContext(ctx)
+		if _, err := master.WriteString(typed); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- ask(cmd) }()
+		select {
+		case err := <-done:
+			check(t, err, errBuf.String())
+		case <-time.After(time.Second):
+			_, _ = master.WriteString(answer) // let the read end
+			t.Fatalf("still waiting a second after the cancel; then returned %v", <-done)
+		}
+		if _, err := master.WriteString(answer); err != nil {
+			t.Fatal(err)
+		}
 	}
+	t.Run("while waiting", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		time.AfterFunc(50*time.Millisecond, cancel)
+		run(t, ctx, "")
+	})
+	t.Run("answer already typed", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		run(t, ctx, answer)
+	})
 }
 
 func TestAskSecretReadsLineAndAbortsOnCtrlD(t *testing.T) {

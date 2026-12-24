@@ -22,8 +22,8 @@ import (
 // ErrAborted is returned when the user declines a confirmation.
 var ErrAborted = errors.New("aborted")
 
-// errInterrupted is ctrl+c typed at a raw-mode prompt. Raw mode clears ISIG, so
-// no SIGINT arrives; it carries the same exit code as a signal cancel.
+// errInterrupted is a prompt stopped by a cancel: a signal, or ctrl+c typed at
+// a raw-mode prompt, where ISIG is clear and no SIGINT arrives.
 var errInterrupted = clierr.WithCode(clierr.CodeCanceled, errors.New("canceled"))
 
 // ErrNeedsForce is returned when a confirmation cannot be asked (no TTY) and
@@ -43,7 +43,9 @@ func interactive(cmd *cobra.Command) bool {
 
 // Confirm gates a destructive action with a y/N question. force (from --force)
 // approves it unconditionally. Otherwise it prompts on a TTY (defaulting to
-// no); with no TTY and no --force it refuses so piped/CI runs fail safe.
+// no); with no TTY and no --force it refuses so piped/CI runs fail safe. A
+// cancel while it waits is not a "no": it returns an error with
+// clierr.CodeCanceled.
 func Confirm(cmd *cobra.Command, question string, force bool) error {
 	if force {
 		return nil
@@ -52,7 +54,11 @@ func Confirm(cmd *cobra.Command, question string, force bool) error {
 		return ErrNeedsForce
 	}
 	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s [y/N]: ", question)
-	switch readLine(cmd) {
+	line, err := readLine(cmd)
+	if err != nil {
+		return err
+	}
+	switch strings.ToLower(line) {
 	case "y", "yes":
 		return nil
 	default:
@@ -71,19 +77,33 @@ func ConfirmName(cmd *cobra.Command, action, expected string, force bool) error 
 		return ErrNeedsForce
 	}
 	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s\n  type %q to confirm: ", action, expected)
-	line, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-	if strings.TrimSpace(line) == expected {
+	line, err := readLine(cmd)
+	if err != nil {
+		return err
+	}
+	if line == expected {
 		return nil
 	}
 	return ErrAborted
 }
 
-func readLine(cmd *cobra.Command) string {
-	line, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-	return strings.ToLower(strings.TrimSpace(line))
+// readLine reads the answer to a yes/no question. Only a cancel is an error:
+// input that ends early leaves whatever was typed, for the caller to judge.
+func readLine(cmd *cobra.Command) (string, error) {
+	in := bufio.NewReader(cmd.InOrStdin())
+	line, err := readCtx(ctxOf(cmd), func() (string, error) {
+		s, _ := in.ReadString('\n')
+		return s, nil
+	})
+	if err != nil {
+		// The shell prompt starts on its own line, not after the question.
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr())
+		return "", err
+	}
+	return strings.TrimSpace(line), nil
 }
 
-// readCtx runs read in a goroutine and returns its result, or ErrAborted as
+// readCtx runs read in a goroutine and returns its result, or errInterrupted as
 // soon as ctx is cancelled (ctrl+c, SIGINT, SIGTERM, SIGHUP). The read
 // goroutine is left behind on cancel, which is fine: the process is exiting.
 func readCtx(ctx context.Context, read func() (string, error)) (string, error) {
@@ -98,10 +118,13 @@ func readCtx(ctx context.Context, read func() (string, error)) (string, error) {
 	}()
 	select {
 	case r := <-res:
-		return r.s, r.err
+		// Both can be ready at once, and an answer must not beat a cancel.
+		if ctx.Err() == nil {
+			return r.s, r.err
+		}
 	case <-ctx.Done():
-		return "", ErrAborted
 	}
+	return "", errInterrupted
 }
 
 // ctxOf returns cmd's context, never nil.
@@ -115,8 +138,9 @@ func ctxOf(cmd *cobra.Command) context.Context {
 // Ask prompts on a TTY for a line of text, showing def as the default. It
 // returns def when the user presses enter on an empty line, or immediately (no
 // prompt) when stdin is not a terminal — so non-interactive runs use defaults.
-// It returns ErrAborted when cmd's context is cancelled or input ends (ctrl+d)
-// before a line is read, so the caller stops instead of taking the default.
+// It returns ErrAborted when input ends (ctrl+d) before a line is read, and an
+// error with clierr.CodeCanceled when cmd's context is cancelled, so the caller
+// stops instead of taking the default.
 func Ask(cmd *cobra.Command, question, def string) (string, error) {
 	if !interactive(cmd) {
 		return def, nil
@@ -130,7 +154,10 @@ func Ask(cmd *cobra.Command, question, def string) (string, error) {
 	line, err := readCtx(ctxOf(cmd), func() (string, error) { return in.ReadString('\n') })
 	if err != nil && line == "" {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr())
-		return "", ErrAborted
+		if !errors.Is(err, errInterrupted) {
+			err = ErrAborted
+		}
+		return "", err
 	}
 	if v := strings.TrimSpace(line); v != "" {
 		return v, nil
@@ -142,7 +169,8 @@ func Ask(cmd *cobra.Command, question, def string) (string, error) {
 // raw-mode read), so tokens never appear on screen or in scrollback. It
 // returns "" when stdin is not a terminal or under --no-input — non-interactive
 // runs should supply secrets via flags or stdin, not this prompt. It returns
-// ErrAborted when cmd's context is cancelled or the read fails (ctrl+c, ctrl+d).
+// an error with clierr.CodeCanceled on ctrl+c or when cmd's context is
+// cancelled, and ErrAborted when the read fails (ctrl+d).
 func AskSecret(cmd *cobra.Command, question string) (string, error) {
 	if !interactive(cmd) {
 		return "", nil
