@@ -2,16 +2,20 @@ package configcmd
 
 import (
 	"errors"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/log/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
 
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/configtest"
 )
 
 // openRow moves the Review cursor to row and presses Enter.
@@ -437,5 +441,85 @@ func TestWizardReviewFitsShortTerminals(t *testing.T) {
 				send(m, key("down"))
 			}
 		})
+	}
+}
+
+// commandsSignIn is what a command run on the saved prod profile signs in with.
+func commandsSignIn(t *testing.T) config.Auth {
+	t.Helper()
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := cfg.Resolve(config.Overrides{Profile: "prod"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r.Auth
+}
+
+// The test must sign in as the commands will: the environment's key file and
+// its whole OAuth grant win over the profile's, and neither is saved.
+func TestWizardProbesAsTheCommandsWould(t *testing.T) {
+	grant := map[string]string{
+		"FGA_CLIENT_ID": "env-id", "FGA_CLIENT_SECRET": "env-secret",
+		"FGA_TOKEN_URL": "https://env.example/token",
+	}
+	for name, tc := range map[string]struct {
+		auth string
+		env  map[string]string
+	}{
+		"key file":                    {"key file", map[string]string{"FGA_KEY_FILE": "/env/key.pem"}},
+		"grant":                       {"client credentials", grant},
+		"grant with its own audience": {"client credentials", map[string]string{"FGA_CLIENT_ID": "env-id", "FGA_CLIENT_SECRET": "env-secret", "FGA_TOKEN_URL": "https://env.example/token", "FGA_API_AUDIENCE": "env-aud", "FGA_SCOPES": "env-scope"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := profileCLI(t, oldProfile(signIns()[tc.auth]))
+			before := saved(t)
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			m, seen, fake := existingWizard(t, c)
+			openRow(t, m, rowURL)
+			enterToReview(t, m, fake)
+			want := commandsSignIn(t)
+			if got := (*seen)[0].auth; !reflect.DeepEqual(got, want) {
+				t.Errorf("probed with %+v, commands use %+v", got, want)
+			}
+			if !reflect.DeepEqual(m.values.auth, before.Auth) {
+				t.Errorf("would save %+v, want %+v", m.values.auth, before.Auth)
+			}
+		})
+	}
+}
+
+// On a new server the environment's grant still replaces what is typed, as it
+// will for every command, so its secret never goes to the typed token URL.
+func TestWizardProbesANewSignInWithTheEnvironmentGrant(t *testing.T) {
+	configtest.Isolate(t)
+	t.Setenv("FGA_CLIENT_ID", "env-id")
+	t.Setenv("FGA_CLIENT_SECRET", "env-secret")
+	t.Setenv("FGA_TOKEN_URL", "https://env.example/token")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newWizard(t.Context(), 0, seedFor(cli.New(log.New(io.Discard), cfg, "test"), "prod", "", "", ""))
+	var got config.Auth
+	m.newProber = func(_ string, auth config.Auth, _ []string, _ time.Duration) prober {
+		got = auth
+		return &fakeProber{}
+	}
+	m.values.auth = config.Auth{
+		Method: config.AuthClientCredentials, ClientID: "typed-id", ClientSecret: "typed-secret",
+		TokenURL: "https://typed.example/token", Audience: "typed-aud",
+	}
+	m.prober()
+	want := config.Auth{
+		Method: config.AuthClientCredentials, ClientID: "env-id", ClientSecret: "env-secret",
+		TokenURL: "https://env.example/token", Audience: "typed-aud",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("probed with %+v", got)
 	}
 }

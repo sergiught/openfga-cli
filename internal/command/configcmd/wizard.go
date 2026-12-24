@@ -91,8 +91,8 @@ type wizardSeed struct {
 	// liveErr says why they could not be read.
 	live    config.Auth
 	liveErr error
-	// envAuth says the environment brings a sign-in of its own.
-	envAuth bool
+	// env is the sign-in the environment brings of its own.
+	env config.Auth
 }
 
 // prober performs the wizard's live probes against a candidate connection.
@@ -855,7 +855,7 @@ func (m *wizardModel) presetAuthPick() {
 		method = cmp.Or(t.auth.Method, config.AuthNone)
 	} else if m.sameServer() {
 		method = cmp.Or(m.seed.auth.Method, config.AuthNone)
-	} else if !m.seed.envAuth && localServer(url) {
+	} else if cmp.Or(m.seed.env.Method, config.AuthNone) == config.AuthNone && localServer(url) {
 		method = config.AuthNone
 	}
 	m.authPick.SetCursor(max(slices.IndexFunc(authItems(), func(it picker.Item) bool { return it.Value == method }), 0))
@@ -937,7 +937,8 @@ func localServer(apiURL string) bool {
 }
 
 // prober connects to the server as it stands now. Only on the profile's own
-// server are its headers sent and its untouched secrets read.
+// server are its headers sent and its untouched secrets read. What the commands
+// take from the environment over a profile is taken here too.
 func (m *wizardModel) prober() prober {
 	auth, headers := m.values.auth, m.seed.extraHeaders
 	if m.sameServer() {
@@ -957,8 +958,17 @@ func (m *wizardModel) prober() prober {
 			auth.ClientSecret = live.ClientSecret
 		}
 		if auth.PrivateKey == kept.PrivateKey && auth.KeyFile == kept.KeyFile {
-			auth.PrivateKey = live.PrivateKey
+			auth.PrivateKey, auth.KeyFile = live.PrivateKey, live.KeyFile
 		}
+	}
+	// A whole OAuth grant in the environment replaces a profile's, token URL
+	// included, so its secret is never sent to the profile's token URL.
+	if env := m.seed.env; auth.Method == config.AuthClientCredentials && env.Method == auth.Method {
+		env.Audience = cmp.Or(env.Audience, auth.Audience)
+		if len(env.Scopes) == 0 {
+			env.Scopes = auth.Scopes
+		}
+		auth = env
 	}
 	return m.newProber(m.values.apiURL, auth, headers, m.timeout)
 }
