@@ -312,7 +312,8 @@ func (m *wizardModel) reviewBody(cw int) string {
 	}
 	var b strings.Builder
 	for i, r := range rows {
-		b.WriteString(line(i, r[0], r[1]) + "\n")
+		// Values come from the config file and the server.
+		b.WriteString(line(i, r[0], style.SanitizeTerminal(r[1])) + "\n")
 	}
 	// Headers are kept or dropped with the server; there is no step to open.
 	if n := len(m.seed.headers); n > 0 && m.sameServer() {

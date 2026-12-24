@@ -523,3 +523,20 @@ func TestWizardProbesANewSignInWithTheEnvironmentGrant(t *testing.T) {
 		t.Fatalf("probed with %+v", got)
 	}
 }
+
+// An ID from the config file must not reach the terminal as it stands.
+func TestWizardReviewCleansIDs(t *testing.T) {
+	p := oldProfile(config.Auth{})
+	p.StoreID, p.ModelID = "01S\x1b]0;x\a\u202eZ", "01M\x1b[2J\u202eZ"
+	m, _, _ := existingWizard(t, profileCLI(t, p))
+	m.Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+	view := m.viewString()
+	for _, bad := range []string{"\x1b]0;", "\x1b[2J", "\u202e"} {
+		if strings.Contains(view, bad) {
+			t.Errorf("%q drawn", bad)
+		}
+	}
+	if m.values.storeID != p.StoreID || m.values.modelID != p.ModelID {
+		t.Errorf("values changed: %+v", m.values)
+	}
+}
