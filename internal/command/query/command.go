@@ -500,10 +500,8 @@ func (c *Command) listRelationsCmd() *cobra.Command {
 			if res == nil || (callErr != nil && len(res.Result) == 0) {
 				return callErr
 			}
-			var allowed, undecided, reasons []string
-			if len(candidates) > 0 {
-				allowed = make([]string, 0, len(candidates)) // [] rather than null in JSON
-			}
+			allowed := make([]string, 0, len(candidates)) // [] rather than null in JSON
+			var undecided, reasons []string
 			for i, rel := range candidates {
 				switch o := resolveBatchOutcome(res, items[i].CorrelationID); {
 				case o.isError:
