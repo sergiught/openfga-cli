@@ -631,7 +631,12 @@ func (m Model) positionText() string {
 		}
 	case secTestResults:
 		if nodes := m.wbVisibleNodes(); len(nodes) > 0 {
-			return fmt.Sprintf("row %d/%d", min(max(m.wb.treeSel, 0), len(nodes)-1)+1, len(nodes))
+			// Before a run the tree lists files alone.
+			noun := "file"
+			if slices.ContainsFunc(nodes, func(n wbNode) bool { return n.kind == wbNodeTest }) {
+				noun = "row"
+			}
+			return fmt.Sprintf("%s %d/%d", noun, min(max(m.wb.treeSel, 0), len(nodes)-1)+1, len(nodes))
 		}
 	case secModel:
 		// The graph runs off the right edge: say so, in the glyph the mode allows.

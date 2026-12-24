@@ -203,6 +203,14 @@ func relationNotes(mode string, idx int, vals []string, g fga.Graph) map[string]
 // contextToggle labels the switch that shows a form's context fields.
 const contextToggle = "Context + Contextual Tuples"
 
+// tintParts gives the leading fields, which ask for the parts of a tuple, the
+// colour each part has elsewhere on screen.
+func tintParts(fields []*field.Field, colors ...color.Color) {
+	for i := range min(len(fields), len(colors)) {
+		fields[i].SetTint(colors[i])
+	}
+}
+
 // buildQueryForm builds the query form. The ABAC context + contextual-tuples
 // fields are hidden behind a toggle so the common query stays three fields;
 // flipping the toggle reveals them (see advanceQueryForm's rebuild).
@@ -214,13 +222,11 @@ func buildQueryForm(mode string, w int, showContext bool, g fga.Graph) *field.Fo
 		fields = append(fields, field.NewExample(labels[i], ph[i]))
 	}
 	fields = append(fields, field.NewToggle(contextToggle, "on", "off", showContext))
-	// Each part of the question keeps its colour; list-relations asks for two.
-	tints := []color.Color{style.TupleUser, style.TupleRelation, style.TupleObject}
+	// list-relations asks for two parts of the question.
 	if mode == "list-relations" {
-		tints = []color.Color{style.TupleUser, style.TupleObject}
-	}
-	for i, c := range tints {
-		fields[i].SetTint(c)
+		tintParts(fields, style.TupleUser, style.TupleObject)
+	} else {
+		tintParts(fields, style.TupleUser, style.TupleRelation, style.TupleObject)
 	}
 	// An id field wants type:id, a type field a type alone.
 	switch mode {
@@ -280,6 +286,7 @@ func buildWriteTupleForm(w int, g fga.Graph) *field.Form {
 		field.NewExample("Relation", r).WithSubmitCheck(vRequired("relation required")),
 		field.NewExample("Object", o).WithValidate(vObject(o)).WithSubmitCheck(vRequired("object required")),
 	}
+	tintParts(fields, style.TupleUser, style.TupleRelation, style.TupleObject)
 	if g.HasConditions() {
 		fields = append(fields,
 			field.NewExample("Condition", "non_expired_grant"),
@@ -303,13 +310,15 @@ func buildTupleFilterForm(w int, cur tupleFilter, g fga.Graph) *field.Form {
 	other := func(i int) func() string {
 		return func() string { return f.Values()[i] }
 	}
-	f = field.NewForm(
-		// The same decisions the --user, --relation and --object flags make, so
-		// the two surfaces accept the same values; only the wording differs.
+	// The same decisions the --user, --relation and --object flags make, so
+	// the two surfaces accept the same values; only the wording differs.
+	fields := []*field.Field{
 		field.NewExample("User", u).WithValidate(vReadUser(u)),
 		field.NewExample("Relation", r).WithValidate(vReadRelation(r)),
 		field.NewExample("Object", o).WithValidate(vReadObject(o)).WithSubmitCheck(vFilterObject(o, other(0), other(1))),
-	)
+	}
+	tintParts(fields, style.TupleUser, style.TupleRelation, style.TupleObject)
+	f = field.NewForm(fields...)
 	f.SetWidth(w)
 	f.SetValues([]string{cur.User, cur.Relation, cur.Object})
 	return f
@@ -327,7 +336,7 @@ func tupleFilterFromForm(vals []string) tupleFilter {
 // Values() = [user, relation, object, expect, show_context, context_json, contextual_tuples].
 func buildWriteAssertionForm(w int, g fga.Graph) *field.Form {
 	u, r, o := modelExamples(g)
-	f := field.NewForm(
+	fields := []*field.Field{
 		field.NewExample("User", u).WithValidate(vUser(u)).WithSubmitCheck(vRequired("user required")),
 		field.NewExample("Relation", r).WithSubmitCheck(vRequired("relation required")),
 		field.NewExample("Object", o).WithValidate(vObject(o)).WithSubmitCheck(vRequired("object required")),
@@ -335,7 +344,9 @@ func buildWriteAssertionForm(w int, g fga.Graph) *field.Form {
 		field.NewToggle(contextToggle, "on", "off", false),
 		field.NewExample("Context (JSON)", `{"current_time":"2023-01-01T00:00:00Z"}`).WithValidate(vJSON),
 		field.NewExample("Contextual Tuples", "user:anne member team:eng; user:bob viewer doc:1"),
-	)
+	}
+	tintParts(fields, style.TupleUser, style.TupleRelation, style.TupleObject)
+	f := field.NewForm(fields...)
 	f.SetWidth(w)
 	syncAssertionContext(f)
 	return f

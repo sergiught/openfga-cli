@@ -17,8 +17,12 @@ import (
 // question in the dialog title (confirmTitle), so its body starts at the detail.
 func (m Model) confirmLead(c *confirmAction) string {
 	if c.require == "" {
+		subject := c.styled
+		if subject == "" {
+			subject = style.Warn.Render(safeText(c.subject))
+		}
 		body := style.Value.Render(safeText(c.action)+" ") +
-			style.Warn.Render(safeText(c.subject)) +
+			subject +
 			style.Value.Render("?")
 		if c.detail != "" {
 			body += "\n\n" + style.Faint.Render(safeMultiline(c.detail))

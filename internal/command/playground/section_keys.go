@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
@@ -344,9 +346,15 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 		case "d":
 			if it, ok := m.tuplesList.Selected(); ok && it.Index < len(m.tuples) {
 				k := m.tuples[it.Index].Key
+				styled := tupleParts(k.User, k.Relation, k.Object)
+				// Whatever the plain form adds after the tuple, such as its condition.
+				if rest := strings.TrimPrefix(fga.FormatTuple(k), k.User+" "+k.Relation+" "+k.Object); rest != "" {
+					styled += style.Faint.Render(safeText(rest))
+				}
 				m.confirm = &confirmAction{
 					action:  "Delete tuple",
 					subject: fga.FormatTuple(k),
+					styled:  styled,
 					run: func(m *Model) tea.Cmd {
 						if m.tupleMutating {
 							m.status = "tuple mutation already in progress"
@@ -500,6 +508,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.confirm = &confirmAction{
 					action:  "Delete assertion",
 					subject: label,
+					styled:  tupleParts(a.TupleKey.User, a.TupleKey.Relation, a.TupleKey.Object),
 					detail:  exp,
 					run: func(m *Model) tea.Cmd {
 						if m.assertionsWriting {

@@ -339,7 +339,7 @@ func TestEverySectionHasHeadingAndStatusCounters(t *testing.T) {
 		sec            section
 		heading, state string
 	}{
-		{secTestResults, "3 tests in 1 file", "row 1/"},
+		{secTestResults, "3 tests in 1 file", "file 1/1"},
 		{secQuery, "1 recent query", "field 1/"},
 		{secAPILogs, "2 requests", "request 1/2"},
 		{secAssertions, "1 assertion", "assertion 1/1"},

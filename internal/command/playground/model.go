@@ -196,6 +196,7 @@ type confirmAction struct {
 	action  string
 	subject string
 	detail  string
+	styled  string // subject drawn in its own colours; "" uses the warning colour
 	require string
 	input   string
 	run     func(m *Model) tea.Cmd

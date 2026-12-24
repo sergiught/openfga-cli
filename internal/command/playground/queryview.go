@@ -231,6 +231,18 @@ func (m Model) questionSentence() string {
 	return say("Does ") + user + say(" have ") + relation + say(" on ") + object + say("?")
 }
 
+// errorOnField reports whether the form being edited already says, whole, the
+// error the answer would show: a field cuts a message wider than its row.
+func (m Model) errorOnField() bool {
+	r := m.result
+	if !m.editing || !m.hasResult || r.mode != "" || r.err == nil || m.qform == nil {
+		return false
+	}
+	msg := r.err.Error()
+	// The field's row puts an indent and a mark, four cells, before it.
+	return m.qform.FocusedError() == msg && ansi.StringWidth(msg)+4 <= m.queryFormWidth()
+}
+
 // answerView is what stands under the drawing, at most w by rows: the query's
 // progress, its error or answer, or else the question in words.
 func (m Model) answerView(w, rows int) string {
@@ -238,7 +250,7 @@ func (m Model) answerView(w, rows int) string {
 	switch r := m.result; {
 	case m.queryPendingGen != 0:
 		s = m.spinner.View() + " asking…"
-	case !m.resultShown():
+	case !m.resultShown() || m.errorOnField():
 		s = ansi.Wrap(m.questionSentence(), w, "")
 	case r.err != nil:
 		s = style.Failure.Width(w).Render("error: " + errStr(r.err))
