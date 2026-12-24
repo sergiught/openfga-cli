@@ -2,7 +2,9 @@ package tui
 
 import (
 	lipgloss "charm.land/lipgloss/v2"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -104,9 +106,6 @@ func TestMappingHelpPagesByScreenAndIsWideWhenSmall(t *testing.T) {
 	h := loadedWs(t, miniMapping)
 	h.resize(60, 16)
 	h.press("?")
-	if v := h.view(); !regexp.MustCompile(`a +add`).MatchString(v) {
-		t.Fatalf("the dialog is too narrow for a key and its words:\n%s", v)
-	}
 	seen := map[string]bool{}
 	// The screen stays visible, dimmed, around the box, so read each row
 	// only between the box's edges.
@@ -134,6 +133,11 @@ func TestMappingHelpPagesByScreenAndIsWideWhenSmall(t *testing.T) {
 	for range 40 {
 		h.press("pgdown")
 		collect()
+	}
+	// Only a wide dialog keeps these words on the row of the longest key.
+	beside := regexp.MustCompile(`tab / shift\+tab +next / previous pane`)
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(seen)), beside.MatchString) {
+		t.Errorf("the dialog is too narrow for a key and its words:\n%s", h.view())
 	}
 	dw, _ := h.w.helpSize()
 	for _, l := range h.w.helpLines(dw) {

@@ -47,6 +47,15 @@ func TestHelpStartsWithTheKeysInFront(t *testing.T) {
 	over := func(c func(*wsHarness) component) func(*wsHarness) {
 		return func(h *wsHarness) { h.w.openOverlay(newStack(h.w.sess, c(h)), nil) }
 	}
+	check := func(h *wsHarness) {
+		h.w.doc.Rules[0].Name = ""
+		h.w.runCheck()
+		h.press("2")
+	}
+	applying := func(h *wsHarness) {
+		h.press("4")
+		h.w.stacks[paneApply].items[0].(*applyView).applying = true
+	}
 	for _, tc := range []struct {
 		name string
 		open func(*wsHarness)
@@ -54,6 +63,9 @@ func TestHelpStartsWithTheKeysInFront(t *testing.T) {
 	}{
 		{"RULES", func(*wsHarness) {}, []string{"a add", "↵ open", "d delete", "/ filter", "t tests", "m model"}},
 		{"CHECK", func(h *wsHarness) { h.press("2") }, []string{"m model"}},
+		{"CHECK", check, []string{"↵ open", "/ filter", "m model"}},
+		{"APPLY", func(h *wsHarness) { h.press("4") }, []string{"space select", "v paste", "o load", "d remove", "p plan", "/ filter"}},
+		{"APPLY", applying, []string{"ctrl+c/q stop"}},
 		{"TESTS", func(h *wsHarness) { h.press("3") }, []string{"a add", "↵ open", "d delete", "r run", "e rule", "/ filter"}},
 		{"RULE", push(paneRules, func(s *Session) component { return newRuleSpoke(s, at) }), []string{"↑↓ move", "↵ open"}},
 		{"ACTION", push(paneRules, func(s *Session) component { return newActionPick(s, at) }), []string{"↑↓ move", "↵ select"}},
@@ -69,7 +81,8 @@ func TestHelpStartsWithTheKeysInFront(t *testing.T) {
 		{"CHECK AGAINST A MODEL", func(h *wsHarness) { h.press("m") }, []string{"↑↓ choose", "↵ select", "esc keep current"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := loadedWs(t, twoRules)
+			// With a store, so Apply is not blocked.
+			h := applyWs(t, twoRules, &fakeStore{})
 			tc.open(h)
 			h.press("?")
 			if !h.w.help {
