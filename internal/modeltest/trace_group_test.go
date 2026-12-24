@@ -3,6 +3,7 @@ package modeltest
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -485,5 +486,72 @@ func TestTraceBoundsTheChecksOfTheSearch(t *testing.T) {
 	}
 	if extra := calls(true) - calls(false); extra > traceSearchBudget {
 		t.Errorf("the search made %d checks, want at most %d", extra, traceSearchBudget)
+	}
+}
+
+// anne is banned in every case below, and gets in as an owner: a search that
+// ran short may name that way or none, never the one past "but not".
+func neverPastTheBan(t *testing.T, got []string) {
+	t.Helper()
+	owner := []string{"group:eng#member", "group:eng#owner", "user:anne"}
+	if got != nil && !slices.Equal(got, owner) {
+		t.Errorf("below the leaf = %q, want %q or nothing", got, owner)
+	}
+}
+
+// bannedInLastParent gives group:eng n parents and bans anne in the last.
+func bannedInLastParent(n int) (string, []*openfgav1.TupleKey) {
+	model := modelHead + "type group\n  relations\n    define parent: [group]\n    define owner: [user]\n    define banned: [user]\n" +
+		"    define member: ([user] but not banned from parent) or owner\n" + plainDoc
+	tuples := []*openfgav1.TupleKey{viaEngCopy(), tk("user:anne", "member", "group:eng"), tk("user:anne", "owner", "group:eng")}
+	for i := range n {
+		tuples = append(tuples, tk(fmt.Sprintf("group:p%03d", i), "parent", "group:eng"))
+	}
+	return model, append(tuples, tk("user:anne", "banned", fmt.Sprintf("group:p%03d", n-1)))
+}
+
+func TestTraceWithMoreParentsThanTheBudget(t *testing.T) {
+	model, tuples := bannedInLastParent(traceSearchBudget + 2)
+	exp, _, _, _, _ := traceModel(t, model, inOfficeHours(), tuples...)
+	neverPastTheBan(t, below(exp.Tree))
+}
+
+type brokenExpand struct {
+	Engine
+	object string
+}
+
+func (b brokenExpand) Expand(ctx context.Context, sc Scope, object, relation string) (*openfgav1.UsersetTree, error) {
+	if object == b.object {
+		return nil, errors.New("broken")
+	}
+	return b.Engine.Expand(ctx, sc, object, relation)
+}
+
+func TestTraceWithAParentThatCannotBeExpanded(t *testing.T) {
+	model, tuples := bannedInLastParent(3)
+	_, lm, eng, sc, req := traceModel(t, model, inOfficeHours(), tuples...)
+	exp, err := traceWithVerdict(t.Context(), lm, brokenExpand{eng, "group:p002"}, sc, req, true, true, newTraceCache())
+	if err != nil {
+		t.Fatal(err)
+	}
+	neverPastTheBan(t, below(exp.Tree))
+}
+
+func TestTraceWhateverTheBudget(t *testing.T) {
+	model := modelHead + "type group\n  relations\n    define member: ([user] but not banned) or owner\n    define owner: [user]\n" +
+		"    define banned: [group#member with in_hours]\n" + plainDoc + inHoursIs
+	_, lm, eng, sc, req := traceModel(t, model, inOfficeHours(), viaEngCopy(), tk("user:anne", "member", "group:eng"),
+		tk("user:anne", "owner", "group:eng"), inHours(tk("group:bad#member", "banned", "group:eng")), tk("user:anne", "member", "group:bad"))
+	defer func(budget int) { traceSearchBudget = budget }(traceSearchBudget)
+	for budget := 1; budget <= 24; budget++ {
+		traceSearchBudget = budget
+		t.Run(fmt.Sprint(budget), func(t *testing.T) {
+			exp, err := traceWithVerdict(t.Context(), lm, eng, sc, req, true, true, newTraceCache())
+			if err != nil {
+				t.Fatal(err)
+			}
+			neverPastTheBan(t, below(exp.Tree))
+		})
 	}
 }

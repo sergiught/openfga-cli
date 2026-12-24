@@ -18,11 +18,13 @@ import (
 const (
 	traceMaxDepth = 8
 	traceMaxNodes = 64
-	// Checks and expansions for the search below a granting userset: enough for
-	// some hundred groups side by side, few enough that a clique of groups costs
-	// tens of milliseconds.
-	traceSearchBudget = 128
 )
+
+// Checks and expansions for the search below a granting userset: enough for
+// some hundred groups side by side, few enough that a clique of groups costs
+// tens of milliseconds.
+// A test lowers it.
+var traceSearchBudget = 128
 
 type traceCache struct {
 	expands    map[string]*openfgav1.UsersetTree
@@ -73,17 +75,23 @@ func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Sco
 	}
 	// tupleset lists the "user" side of tuples for object#relation, used to
 	// expand and resolve tuple-to-userset branches.
-	tupleset := func(object, relation string) []string {
+	read := func(object, relation string) ([]string, error) {
 		key := object + "#" + relation
 		if xs, ok := cache.reads[key]; ok {
-			return xs
+			return xs, nil
 		}
-		xs, terr := eng.Read(ctx, sc, object, relation)
-		if terr != nil {
-			recordErr(fmt.Errorf("read %s: %w", key, terr))
+		xs, err := eng.Read(ctx, sc, object, relation)
+		if err == nil {
+			cache.reads[key] = xs
+		}
+		return xs, err
+	}
+	tupleset := func(object, relation string) []string {
+		xs, err := read(object, relation)
+		if err != nil {
+			recordErr(fmt.Errorf("read %s#%s: %w", object, relation, err))
 			return nil
 		}
-		cache.reads[key] = xs
 		return xs
 	}
 
@@ -190,7 +198,7 @@ func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Sco
 	// The search below only adds to what is shown: a lookup that fails there
 	// ends a path early and must not cost the explanation or the coverage.
 	failed := traceErr
-	followUsersets(root, verdict && follow, newUsersetSearch(r, resolver, expand, ask, conditions))
+	followUsersets(root, verdict && follow, newUsersetSearch(r, resolver, expand, ask, read, conditions))
 	traceErr = failed
 	tree := toExplainNode(root, r.User, condFor)
 	if traceErr != nil {
@@ -217,9 +225,14 @@ type usersetSearch struct {
 	conditions func(object, relation string) (map[string][]string, error)
 	contextual []*openfgav1.TupleKey
 	answers    map[[3]string]bool
-	budget     int // checks and expansions left, shared by the whole explanation
+	rules      map[string]*fga.ResNode // unexpanded, for certain
+	budget     int                     // checks and expansions left, shared by the whole explanation
+	// short is set, for good, once a lookup is refused for want of budget or
+	// fails. From then on no chain goes through a "but not": whatever was not
+	// seen there may be what shuts the user out.
+	short bool
 	// unsure is set when the resolver reads something as not granting only for
-	// want of a sure answer (see undecided).
+	// want of a sure answer (see judge).
 	unsure bool
 }
 
@@ -228,11 +241,13 @@ func newUsersetSearch(
 	resolver fga.GrantResolver,
 	expand fga.Expander,
 	ask func(user, relation, object string) (bool, error),
+	read func(object, relation string) ([]string, error),
 	conditions func(object, relation string) (map[string][]string, error),
 ) *usersetSearch {
 	s := &usersetSearch{
 		user: r.User, resolver: resolver, expand: expand, ask: ask, conditions: conditions,
-		contextual: r.ContextualTuples, answers: map[[3]string]bool{}, budget: traceSearchBudget,
+		contextual: r.ContextualTuples, answers: map[[3]string]bool{}, rules: map[string]*fga.ResNode{},
+		budget: traceSearchBudget,
 	}
 	s.resolver.Check = func(user, relation, object string) bool {
 		ok, known := s.check(user, relation, object)
@@ -243,6 +258,11 @@ func newUsersetSearch(
 		holds, known := s.certain(subject, relation, object)
 		s.unsure = s.unsure || !known
 		return holds
+	}
+	s.resolver.Tupleset = func(object, relation string) []string {
+		xs, err := read(object, relation)
+		s.short = s.short || err != nil
+		return xs
 	}
 	return s
 }
@@ -255,11 +275,13 @@ func (s *usersetSearch) check(user, relation, object string) (ok, known bool) {
 		return ok, true
 	}
 	if s.budget <= 0 {
+		s.short = true
 		return false, false
 	}
 	s.budget--
 	ok, err := s.ask(user, relation, object)
 	if err != nil {
+		s.short = true
 		return false, false
 	}
 	s.answers[key] = ok
@@ -269,10 +291,13 @@ func (s *usersetSearch) check(user, relation, object string) (ok, known bool) {
 // expandWithin is expand within the budget.
 func (s *usersetSearch) expandWithin(object, relation string) *fga.ResNode {
 	if s.budget <= 0 {
+		s.short = true
 		return nil
 	}
 	s.budget--
-	return s.expand(object, relation)
+	n := s.expand(object, relation)
+	s.short = s.short || n == nil
+	return n
 }
 
 // certain judges the tuple subject -> object#relation: it holds, it does not, or
@@ -283,6 +308,7 @@ func (s *usersetSearch) expandWithin(object, relation string) *fga.ResNode {
 func (s *usersetSearch) certain(subject, relation, object string) (holds, known bool) {
 	byUser, err := s.conditions(object, relation)
 	if err != nil {
+		s.short = true
 		return false, false
 	}
 	conditioned := len(byUser[subject]) > 0
@@ -301,9 +327,12 @@ func (s *usersetSearch) certain(subject, relation, object string) (holds, known 
 	if !conditioned {
 		return true, true
 	}
-	rule := s.expandWithin(object, relation)
+	rule := s.rules[object+"#"+relation]
 	if rule == nil {
-		return false, false
+		if rule = s.expandWithin(object, relation); rule == nil {
+			return false, false
+		}
+		s.rules[object+"#"+relation] = rule
 	}
 	ok, known := s.check(subject, relation, object)
 	if !known {
@@ -420,14 +449,15 @@ func (s *usersetSearch) members(userset string, depth int, seen map[string]bool)
 	if root == nil {
 		return nil
 	}
-	fga.ExpandTree(root, userset, s.expandWithin, s.resolver.Tupleset, traceMaxDepth-depth, s.budget)
-	skip := map[*fga.ResNode]bool{}
-	s.undecided(root, skip)
+	// A cut tree may lack part of what a "but not" takes away.
+	cut := fga.ExpandTree(root, userset, s.expandWithin, s.resolver.Tupleset, traceMaxDepth-depth, s.budget)
+	closed := map[*fga.ResNode]bool{}
+	s.judge(root, closed)
 	fga.MarkGranted(root, s.user, s.resolver)
 
 	var find func(n *fga.ResNode) []string
 	find = func(n *fga.ResNode) []string {
-		if !n.Granted || skip[n] {
+		if !n.Granted || n.Op == fga.ResExclusion && (cut || s.short || closed[n]) {
 			return nil
 		}
 		if n.Via != "" {
@@ -450,18 +480,20 @@ func (s *usersetSearch) members(userset string, depth int, seen map[string]bool)
 	return find(root)
 }
 
-// undecided collects the "but not"s under n whose subtracted side could not be
-// judged. There a "no" means the user gets through, so no chain may rest on it.
-// The sides are asked about one by one: an expanded computed userset is no
-// longer marked as part of a rule, so Link's part would not tell them apart.
-func (s *usersetSearch) undecided(n *fga.ResNode, found map[*fga.ResNode]bool) {
+// judge takes the verdict on each "but not" under n, once. It closes those whose
+// subtracted side grants, or could not be judged: a "no" there lets the user
+// through, so no chain may rest on a doubtful one, and marking the tree again
+// must not reopen it. The sides are asked about one by one: an expanded computed
+// userset is no longer marked as part of a rule, so Link's part would not tell
+// them apart.
+func (s *usersetSearch) judge(n *fga.ResNode, closed map[*fga.ResNode]bool) {
 	if n.Op == fga.ResExclusion && len(n.Children) > 1 {
 		s.unsure = false
-		fga.MarkGranted(n.Children[1], s.user, s.resolver)
-		found[n] = s.unsure
+		granted := fga.MarkGranted(n.Children[1], s.user, s.resolver)
+		closed[n] = granted || s.unsure
 	}
 	for _, c := range n.Children {
-		s.undecided(c, found)
+		s.judge(c, closed)
 	}
 }
 
