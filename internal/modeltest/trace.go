@@ -240,9 +240,9 @@ func newUsersetSearch(
 		return known && ok
 	}
 	s.resolver.Link = func(subject, relation, object string, _ bool) bool {
-		ok := s.certain(subject, relation, object)
-		s.unsure = s.unsure || !ok
-		return ok
+		holds, known := s.certain(subject, relation, object)
+		s.unsure = s.unsure || !known
+		return holds
 	}
 	return s
 }
@@ -275,13 +275,15 @@ func (s *usersetSearch) expandWithin(object, relation string) *fga.ResNode {
 	return s.expand(object, relation)
 }
 
-// certain reports whether the tuple subject -> object#relation surely holds. An
-// unconditioned tuple does. Check answers for a whole relation, so it speaks for
-// a conditioned one only when nothing else could have admitted the subject.
-func (s *usersetSearch) certain(subject, relation, object string) bool {
+// certain judges the tuple subject -> object#relation: it holds, it does not, or
+// (known false) there is no telling. An unconditioned tuple holds. Check answers
+// for a whole relation: its yes speaks for a conditioned tuple only when nothing
+// else could have admitted the subject, its no only when nothing in the rule
+// could have shut the subject out.
+func (s *usersetSearch) certain(subject, relation, object string) (holds, known bool) {
 	byUser, err := s.conditions(object, relation)
 	if err != nil {
-		return false
+		return false, false
 	}
 	conditioned := len(byUser[subject]) > 0
 	var others []string
@@ -297,26 +299,47 @@ func (s *usersetSearch) certain(subject, relation, object string) bool {
 		}
 	}
 	if !conditioned {
-		return true
+		return true, true
 	}
 	rule := s.expandWithin(object, relation)
-	if rule == nil || rule.Op != fga.ResLeaf || rule.Computed != "" || rule.TTUFrom != "" {
-		return false
+	if rule == nil {
+		return false, false
 	}
-	if ok, known := s.check(subject, relation, object); !known || !ok {
-		return false
+	ok, known := s.check(subject, relation, object)
+	if !known {
+		return false, false
+	}
+	if !ok {
+		return false, onlyAdds(rule)
+	}
+	if rule.Op != fga.ResLeaf || rule.Computed != "" || rule.TTUFrom != "" {
+		return false, false
 	}
 	for _, other := range append(others, rule.Users...) {
 		if other == subject {
 			continue
 		}
 		if !strings.Contains(subject, "#") && other == idType(subject)+":*" {
-			return false
+			return false, false
 		}
 		if memberOf, rel, ok := strings.Cut(other, "#"); ok {
 			if in, known := s.check(subject, rel, memberOf); !known || in {
-				return false
+				return false, false
 			}
+		}
+	}
+	return true, true
+}
+
+// onlyAdds reports whether rule has no "and" or "but not", so every tuple that
+// holds is let through.
+func onlyAdds(rule *fga.ResNode) bool {
+	if rule.Op == fga.ResIntersection || rule.Op == fga.ResExclusion {
+		return false
+	}
+	for _, c := range rule.Children {
+		if !onlyAdds(c) {
+			return false
 		}
 	}
 	return true
@@ -341,7 +364,7 @@ func followUsersets(n *fga.ResNode, onPath bool, s *usersetSearch) {
 		if follow && c.Granted && n.TTUFrom != "" {
 			parent, _, _ := strings.Cut(c.Name, "#")
 			object, relation, _ := strings.Cut(n.TTUFrom, "#")
-			follow = s.certain(parent, relation, object)
+			follow, _ = s.certain(parent, relation, object)
 		}
 		followUsersets(c, follow, s)
 	}
@@ -360,7 +383,7 @@ func (s *usersetSearch) below(leaf *fga.ResNode, depth int, seen map[string]bool
 		}
 		memberOf, rel, ok := strings.Cut(entry, "#")
 		if entry == s.user || (!strings.Contains(s.user, "#") && entry == idType(s.user)+":*") {
-			if s.certain(entry, relation, object) {
+			if holds, _ := s.certain(entry, relation, object); holds {
 				return []string{entry}
 			}
 			continue
@@ -370,7 +393,10 @@ func (s *usersetSearch) below(leaf *fga.ResNode, depth int, seen map[string]bool
 		}
 		// Both halves of the step: the user is in the userset, and the userset
 		// is in this one.
-		if in, known := s.check(s.user, rel, memberOf); !known || !in || !s.certain(entry, relation, object) {
+		if in, known := s.check(s.user, rel, memberOf); !known || !in {
+			continue
+		}
+		if holds, _ := s.certain(entry, relation, object); !holds {
 			continue
 		}
 		seen[entry] = true

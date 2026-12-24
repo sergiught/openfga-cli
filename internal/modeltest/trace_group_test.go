@@ -261,6 +261,12 @@ func pathCases() []pathCase {
 	bans := "    define owner: [user]\n    define suspended: [user]\n" +
 		"    define banned: [group#member, group#member with in_hours] or suspended\n" +
 		"    define member: ([user] but not banned) or owner\n"
+	lapsing := "    define owner: [user]\n" +
+		"    define banned: [user, user with in_hours, group#member with in_hours]\n" +
+		"    define member: ([user] but not banned) or owner\n"
+	pardons := "    define owner: [user]\n    define pardoned: [user, group#member]\n" +
+		"    define banned: [group#member with in_hours] but not pardoned\n" +
+		"    define member: ([user] but not banned) or owner\n"
 	parents := "    define parent: [group, group with in_hours]\n    define member: [user] or member from parent\n"
 	viaTwo := []string{"group:eng#member", "group:web#member", "user:anne"}
 	direct := []string{"group:eng#member", "user:anne"}
@@ -321,6 +327,22 @@ func pathCases() []pathCase {
 		{name: "an uncertain ban", model: group(bans), hour: 9,
 			tuples: []*openfgav1.TupleKey{viaEng, tk("user:anne", "member", "group:eng"), tk("user:anne", "owner", "group:eng"),
 				inHours(tk("group:bad#member", "banned", "group:eng")), tk("user:anne", "member", "group:bad")},
+			want: []string{"group:eng#member", "group:eng#owner", "user:anne"}},
+		// The server says the ban's condition fails: nothing is undecided.
+		{name: "a ban that surely does not hold", model: group(lapsing), hour: 20,
+			tuples: []*openfgav1.TupleKey{viaEng, tk("user:anne", "member", "group:eng"),
+				inHours(tk("group:bad#member", "banned", "group:eng")), tk("user:anne", "owner", "group:bad")},
+			want: direct},
+		{name: "a ban that holds", model: group(lapsing), hour: 9,
+			tuples: []*openfgav1.TupleKey{viaEng, tk("user:anne", "member", "group:eng"), tk("user:anne", "owner", "group:eng"),
+				inHours(tk("group:bad#member", "banned", "group:eng")), tk("user:anne", "owner", "group:bad")},
+			want: []string{"group:eng#member", "group:eng#owner", "user:anne"}},
+		// "banned" is itself an exclusion, so a no for the group does not say
+		// that its tuple fails: it is the group that is pardoned, not anne.
+		{name: "a ban a no cannot clear", model: group(pardons), hour: 9,
+			tuples: []*openfgav1.TupleKey{viaEng, tk("user:anne", "member", "group:eng"), tk("user:anne", "owner", "group:eng"),
+				inHours(tk("group:bad#member", "banned", "group:eng")), tk("user:anne", "owner", "group:bad"),
+				tk("group:bad#member", "pardoned", "group:eng")},
 			want: []string{"group:eng#member", "group:eng#owner", "user:anne"}},
 		{name: "a ban the budget cannot reach", model: group(bans),
 			tuples: append(subgroups("banned", "group:eng", traceSearchBudget+10),
