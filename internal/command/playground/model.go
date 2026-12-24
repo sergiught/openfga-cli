@@ -1409,7 +1409,7 @@ func (m *Model) populateStores() {
 // storeItems builds the one-line Stores rows: the name on the left and the
 // middle-elided ID right-aligned and faint, filterable on the full ID.
 func (m *Model) storeItems() []uilist.Item {
-	w := max(m.storesList.Model.Width()-3, 1) // selection bar + padding
+	w := max(m.storesList.Model.Width()-4, 1) // selection bar, padding, gap before a scrollbar
 	items := make([]uilist.Item, len(m.stores))
 	for i, s := range m.stores {
 		name, id := safeText(s.Name), safeText(s.ID)

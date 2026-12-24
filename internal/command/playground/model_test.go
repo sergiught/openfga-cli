@@ -2267,6 +2267,22 @@ func TestStoreRowsAreOneLineWithTheElidedID(t *testing.T) {
 	}
 }
 
+// The scrollbar of a long list must not cut the IDs off.
+func TestStoreIDsStayWholeBesideTheScrollbar(t *testing.T) {
+	m := newTestModel().(Model)
+	m.section = secStores
+	m.width, m.height = 120, 30
+	for i := range 60 {
+		m.stores = append(m.stores, openfga.Store{ID: fmt.Sprintf("01MA55ABCDEFGHJKMNPQRS%04d", i), Name: fmt.Sprintf("store-%02d", i)})
+	}
+	m.resize()
+	m.populateStores()
+	frame := ansi.Strip(m.viewString())
+	if !strings.Contains(frame, "01MA55…0003") {
+		t.Errorf("the ID of the fourth store is cut:\n%s", frame)
+	}
+}
+
 // Stores rows are one line each, so a click must select the row drawn under it.
 func TestClickingAOneLineStoreRowSelectsIt(t *testing.T) {
 	m := newTestModel().(Model)
