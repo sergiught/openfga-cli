@@ -48,6 +48,17 @@ func vObject(example string) func(string) error {
 	}
 }
 
+// vType is for the fields that ask for a type alone, where a ":" would be
+// refused by the server. A userset type such as team#member passes.
+func vType(example string) func(string) error {
+	return func(s string) error {
+		if strings.Contains(strings.TrimSpace(s), ":") {
+			return errors.New("type only, e.g. " + example)
+		}
+		return nil
+	}
+}
+
 func vJSON(s string) error {
 	if s = strings.TrimSpace(s); s == "" {
 		return nil

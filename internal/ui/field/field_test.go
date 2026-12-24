@@ -1271,6 +1271,7 @@ func TestMatchesRowNotesTheHighlighted(t *testing.T) {
 		{"first of two", repos, both, "repo", false, "repo_admin · organization  repo_reader"},
 		{"second of two", repos, both, "repo", true, "repo_admin  repo_reader · organization"},
 		{"one match without a note", roles, nil, "ow", false, ""},
+		{"one match, nothing typed", []string{"repo:"}, nil, "", false, "repo:"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1315,6 +1316,21 @@ func TestMatchesRowCutsALongNote(t *testing.T) {
 	f := notedForm(20, []string{"owner"}, map[string]string{"owner": "organization, repo"}, "ow")
 	if got, want := matchesOf(f), "owner · organizatio…"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestMatchesRowMarksMoreAfterACompleteNote(t *testing.T) {
+	cands := []string{"alpha", "alphabetical"}
+	notes := map[string]string{"alpha": "repo"}
+	for width, want := range map[int]string{
+		20: "alpha · repo  …",
+		15: "alpha · repo  …",
+		14: "alpha · repo",
+		12: "alpha · repo",
+	} {
+		if got := matchesOf(notedForm(width, cands, notes, "alpha")); got != want {
+			t.Errorf("width %d: got %q, want %q", width, got, want)
+		}
 	}
 }
 

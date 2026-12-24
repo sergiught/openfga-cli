@@ -47,6 +47,7 @@ func TestQuerySuggestionsPerField(t *testing.T) {
 		{"check user", "check", 0, []string{"", "", ""}, g, typesColon},
 		{"check object", "check", 2, []string{"", "", ""}, g, typesColon},
 		{"check relation known object", "check", 1, []string{"", "", "repo:x"}, g, []string{"admin", "reader"}},
+		{"check relation padded object", "check", 1, []string{"", "", " repo:x"}, g, []string{"admin", "reader"}},
 		{"check relation empty object", "check", 1, []string{"", "", ""}, g, all},
 		{"check relation unknown type", "check", 1, []string{"", "", "nope:x"}, g, all},
 		{"list-objects user", "list-objects", 0, []string{"", "", ""}, g, typesColon},
@@ -359,6 +360,8 @@ func TestQueryRefusesWhatTheModelCannotAnswer(t *testing.T) {
 		{"list-users", []string{"user", "admin", "team:core"}, "team has no relation admin, it has: member", 1},
 		{"check", []string{"user:anne", "member", "nope:1"}, `type "nope" is not defined in the model`, 2},
 		{"check", []string{"user:anne", "member", "user:bob"}, `type "user" has no relations to test`, 2},
+		{"list-objects", []string{"user:anne", "admin", "repo:"}, "type only, e.g. team", 2},
+		{"list-objects", []string{"user:anne", "admin", "repo:api"}, "type only, e.g. team", 2},
 	}
 	for _, tc := range tests {
 		t.Run(tc.mode+" "+strings.Join(tc.vals, " "), func(t *testing.T) {
@@ -500,6 +503,14 @@ func TestSuggestedRelationSaysItsTypes(t *testing.T) {
 			tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 			if v := view(tm); strings.Contains(v, " · ") {
 				t.Fatalf("the object's type is known:\n%s", v)
+			}
+
+			// reader is on one type only: the empty object still names it.
+			tm = typeSuggest(open(t), "reader")
+			tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+			lines := strings.Split(view(tm), "\n")
+			if !slices.ContainsFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "repo:" }) {
+				t.Fatalf("the empty object should show repo:\n%s", strings.Join(lines, "\n"))
 			}
 		})
 	}

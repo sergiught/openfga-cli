@@ -313,7 +313,8 @@ func (f *Field) matchesLine(width int) string {
 	if cur >= 0 && cur < len(matches) && f.notes[matches[cur]] != "" {
 		note = " · " + f.notes[matches[cur]]
 	}
-	if len(matches) == 0 || len(matches) == 1 && note == "" { // one match is already the ghost text
+	// With something typed, one match is already the ghost text.
+	if len(matches) == 0 || len(matches) == 1 && note == "" && val != "" {
 		return ""
 	}
 	faint := lipgloss.NewStyle().Foreground(style.Faintc)
@@ -348,6 +349,14 @@ func (f *Field) matchesLine(width int) string {
 			sep = 2
 		}
 		if used+sep+w > width {
+			// Straight after a complete note the mark would read as part of
+			// it, so it is set apart, or left out.
+			if i == cur+1 && note != "" {
+				if used+lipgloss.Width("  …") <= width {
+					b.WriteString(faint.Render("  …"))
+				}
+				return b.String()
+			}
 			if used+1 > width {
 				break
 			}

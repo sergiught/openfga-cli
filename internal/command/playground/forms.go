@@ -120,7 +120,7 @@ func querySuggestions(mode string, idx int, vals []string, g fga.Graph) []string
 	switch {
 	case idx == 1 && mode != "list-relations":
 		// The third field is the object, or its bare type in list-objects.
-		typ, _, _ := strings.Cut(val(2), ":")
+		typ := strings.TrimSpace(typeOf(val(2)))
 		known := false
 		for _, t := range g.Types {
 			if t.Name == typ {
@@ -222,14 +222,16 @@ func buildQueryForm(mode string, w int, showContext bool, g fga.Graph) *field.Fo
 	for i, c := range tints {
 		fields[i].SetTint(c)
 	}
-	// Only ids are checked; a bare type has no id to get wrong.
+	// An id field wants type:id, a type field a type alone.
 	switch mode {
 	case "check":
 		fields[0].WithValidate(vUser(ph[0]))
 		fields[2].WithValidate(vObject(ph[2]))
 	case "list-objects":
 		fields[0].WithValidate(vUser(ph[0]))
+		fields[2].WithValidate(vType(ph[2]))
 	case "list-users":
+		fields[0].WithValidate(vType(ph[0]))
 		fields[2].WithValidate(vObject(ph[2]))
 	case "list-relations":
 		fields[0].WithValidate(vUser(ph[0]))
