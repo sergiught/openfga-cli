@@ -664,6 +664,10 @@ func span(col *int, label string) [2]int {
 // (queryModeWidth); mouse.go hit-tests against both.
 const queryModeGap = " "
 
+// queryModeIndent puts the first mode's name over the fields' labels, which
+// start past the bar that marks the focused field.
+const queryModeIndent = " "
+
 // queryModeWidth is the width of a mode's label: its name and the fill's one
 // space either side, which the labels that aren't filled keep.
 func queryModeWidth(name string) int { return len(name) + 2 }
@@ -672,7 +676,7 @@ func queryModeWidth(name string) int { return len(name) + 2 }
 // the strip shows only the active mode between two cues.
 func (m Model) queryStripNarrow() bool {
 	n := len(queryModes) - 1
-	total := n * len(queryModeGap)
+	total := len(queryModeIndent) + n*len(queryModeGap)
 	for _, name := range queryModes {
 		total += queryModeWidth(name)
 	}
@@ -712,7 +716,7 @@ func (m Model) queryLayout() (body string, formTop int) {
 		}
 		segs[i] = lipgloss.NewStyle().Padding(0, 1).Foreground(style.Faintc).Render(name)
 	}
-	strip := strings.Join(segs, queryModeGap)
+	strip := queryModeIndent + strings.Join(segs, queryModeGap)
 
 	w, h := m.contentSize()
 	if m.wideQuery() {

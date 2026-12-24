@@ -361,7 +361,7 @@ func TestQueryBodyFitsEverySize(t *testing.T) {
 }
 
 func TestClickOnModeNameInWideLayout(t *testing.T) {
-	x := 0
+	x := len(queryModeIndent)
 	for i, name := range queryModes {
 		m := atSize(t, 140, 34)
 		m.setQueryMode((i + 1) % len(queryModes))

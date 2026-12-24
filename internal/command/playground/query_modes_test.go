@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
@@ -42,24 +43,32 @@ func TestQueryModeInUseIsFilled(t *testing.T) {
 	}
 }
 
-// The mode strip must start in the same column as the fields below it: the
-// fill does, over the bar of the field at rest, with the labels beside the bar.
+// The first mode drawn must start in the same column as the fields below it:
+// its name over their labels and what is typed in them.
 func TestQueryModeStripAlignedWithFields(t *testing.T) {
-	m := queryModeModel(t)
-	lines := strings.Split(ansi.Strip(m.queryBody()), "\n")
-	strip := lines[0]
-	var userLine string
-	for _, l := range lines[1:] {
-		if strings.Contains(l, "User") {
-			userLine = l
-			break
+	column := func(row, text string) int {
+		before, _, found := strings.Cut(row, text)
+		if !found {
+			return -1
 		}
+		return lipgloss.Width(before)
 	}
-	if userLine == "" {
-		t.Fatalf("no User field label in:\n%s", strings.Join(lines, "\n"))
-	}
-	if a := strings.Index(strip, " check "); a != 0 || !strings.HasPrefix(userLine, "┃ User") {
-		t.Fatalf("mode strip starts at col %d, User's row is %q\n%s", a, userLine, strings.Join(lines, "\n"))
+	for _, size := range [][2]int{{140, 34}, {109, 34}, {80, 24}, {76, 24}} {
+		for i, mode := range queryModes {
+			m := atSize(t, size[0], size[1])
+			m.setQueryMode(i)
+			m.qform.SetValues([]string{"user:anne"})
+			body, top := m.queryLayout()
+			rows := strings.Split(ansi.Strip(body), "\n")
+			first := queryModes[0]
+			if m.queryStripNarrow() {
+				first = mode
+			}
+			name, label, input := column(rows[0], first), column(rows[top], "User"), column(rows[top+1], "user:anne")
+			if name < 0 || name != label || name != input {
+				t.Errorf("%dx%d %s: name at %d, label at %d, input at %d", size[0], size[1], mode, name, label, input)
+			}
+		}
 	}
 }
 
