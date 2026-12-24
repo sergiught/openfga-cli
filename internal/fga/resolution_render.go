@@ -48,7 +48,7 @@ type dispNode struct {
 // node and labels the object→relation edge with "<relation> from", matching the
 // playground layout.
 func buildDisplay(root *ResNode, _, object, relation string) *dispNode {
-	rel := asRelation(dispFromRes(root), object+"#"+relation, root.Granted)
+	rel := asRelation(dispFromRes(root, true), object+"#"+relation, root.Granted)
 	rel.edge = relation + " from"
 	return &dispNode{
 		label:   object,
@@ -61,13 +61,16 @@ func buildDisplay(root *ResNode, _, object, relation string) *dispNode {
 // dispFromRes maps one resolution node to a display node. Combinators become
 // relation boxes over their operands; direct-user leaves become a "<rel>: direct users"
 // group over the user boxes; expanded computed / tuple-to-userset leaves become
-// the relation they point at, carrying their expansion below.
-func dispFromRes(n *ResNode) *dispNode {
+// the relation they point at, carrying their expansion below. onPath says every
+// node above grants, so a userset that grants here goes on to the user.
+func dispFromRes(n *ResNode, onPath bool) *dispNode {
+	onPath = onPath && n.Granted
 	switch n.Op {
 	case ResUnion, ResIntersection, ResExclusion:
 		d := &dispNode{label: n.Name, kind: dispRelation, granted: n.Granted}
-		for _, c := range n.Children {
-			d.kids = append(d.kids, dispFromRes(c))
+		for i, c := range n.Children {
+			// The subtracted side of a "but not" grants nothing.
+			d.kids = append(d.kids, dispFromRes(c, onPath && (n.Op != ResExclusion || i == 0)))
 		}
 		return d
 	}
@@ -76,20 +79,29 @@ func dispFromRes(n *ResNode) *dispNode {
 		if len(n.Children) > 0 {
 			// Expanded: fold into the relation it points at so the reference box
 			// and its expansion don't render as two identical stacked boxes.
-			return asRelation(dispFromRes(n.Children[0]), n.Computed, n.Granted)
+			return asRelation(dispFromRes(n.Children[0], onPath), n.Computed, n.Granted)
 		}
 		return &dispNode{label: n.Computed, kind: dispRelation, granted: n.Granted}
 	case n.TTUFrom != "":
 		d := &dispNode{label: ttuLabel(n), kind: dispRelation, granted: n.Granted}
 		for _, c := range n.Children {
-			d.kids = append(d.kids, asRelation(dispFromRes(c), c.Name, c.Granted))
+			d.kids = append(d.kids, asRelation(dispFromRes(c, onPath), c.Name, c.Granted))
 		}
 		return d
 	default:
 		// A direct-users leaf (possibly empty).
 		g := &dispNode{label: directUsersLabel(n.Name), kind: dispGroup, granted: n.Granted}
 		for _, u := range n.Users {
-			g.kids = append(g.kids, &dispNode{label: u, kind: dispUser, granted: n.Via != "" && u == n.Via})
+			entry := &dispNode{label: u, kind: dispUser, granted: n.Via != "" && u == n.Via}
+			g.kids = append(g.kids, entry)
+			if !onPath || u != n.Via {
+				continue
+			}
+			for _, step := range n.Steps {
+				next := &dispNode{label: step, kind: dispUser, granted: true}
+				entry.kids = []*dispNode{next}
+				entry = next
+			}
 		}
 		return g
 	}

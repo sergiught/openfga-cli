@@ -38,6 +38,9 @@ type ResNode struct {
 	// Via is set by MarkGranted on a granted direct-users leaf: the entry of
 	// Users that grants.
 	Via string
+	// Steps is set with a userset Via: what is drawn below that entry, the
+	// usersets known to lie between it and the queried user, then the user.
+	Steps []string
 }
 
 // GrantResolver supplies the live lookups MarkGranted needs. Check reports
@@ -68,7 +71,73 @@ type GrantResolver struct {
 // and tuple-to-userset leaves Check the computed relation on each parent. It
 // returns the root's grant status.
 func MarkGranted(root *ResNode, user string, r GrantResolver) bool {
-	return markGranted(root, user, r, false)
+	granted := markGranted(root, user, r, false)
+	// The tree itself may list a group within a group, when the outer one's own
+	// rule was expanded elsewhere on the way.
+	below := map[string]string{}
+	walkGranted(root, func(n *ResNode) {
+		if len(n.Steps) > 0 {
+			below[n.Name] = n.Via
+		}
+	})
+	addSteps(root, below)
+	return granted
+}
+
+// AddChain adds the usersets that lie between a granting userset and the queried
+// user, from a chain the caller already found: the user first, then each
+// userset on the way up. It reports whether the tree changed. Call MarkGranted
+// first.
+func AddChain(root *ResNode, chain []string) bool {
+	below := map[string]string{}
+	for i := 1; i < len(chain); i++ {
+		below[chain[i]] = chain[i-1]
+	}
+	return addSteps(root, below)
+}
+
+// addSteps follows each granting userset down through below, which maps a
+// userset to the one inside it.
+func addSteps(root *ResNode, below map[string]string) bool {
+	changed := false
+	walkGranted(root, func(n *ResNode) {
+		if len(n.Steps) == 0 {
+			return
+		}
+		user := n.Steps[len(n.Steps)-1]
+		var steps []string
+		seen := map[string]bool{n.Via: true}
+		for at := n.Via; ; {
+			next, ok := below[at]
+			if !ok || next == user || seen[next] {
+				break
+			}
+			steps = append(steps, next)
+			seen[next], at = true, next
+		}
+		if len(steps) == 0 {
+			return
+		}
+		if steps = append(steps, user); !slices.Equal(steps, n.Steps) {
+			n.Steps, changed = steps, true
+		}
+	})
+	return changed
+}
+
+// walkGranted visits the nodes that grant, leaving out the subtracted side of a
+// "but not".
+func walkGranted(n *ResNode, visit func(*ResNode)) {
+	if n == nil || !n.Granted {
+		return
+	}
+	visit(n)
+	for i, c := range n.Children {
+		if n.Op == ResExclusion && i > 0 {
+			break
+		}
+		walkGranted(c, visit)
+	}
 }
 
 // markGranted is MarkGranted for a node that is, when part is set, only part of
@@ -137,7 +206,7 @@ func linkHolds(r GrantResolver, subject, target string, part bool) bool {
 
 // unmark clears a subtree that turned out to hang off a link that does not hold.
 func unmark(n *ResNode) {
-	n.Granted, n.Via = false, ""
+	n.Granted, n.Via, n.Steps = false, "", nil
 	for _, c := range n.Children {
 		unmark(c)
 	}
@@ -285,7 +354,7 @@ func attachExpansion(parent *ResNode, ref string, expand Expander, tupleset func
 }
 
 func leafGrants(n *ResNode, user string, r GrantResolver, part bool) bool {
-	n.Via = ""
+	n.Via, n.Steps = "", nil
 	switch {
 	case len(n.Users) > 0:
 		entry := user
@@ -334,7 +403,7 @@ func leafGrants(n *ResNode, user string, r GrantResolver, part bool) bool {
 				}
 				// Membership first: the link is asked only for a group that holds.
 				if r.Check(user, rel, obj) && linkHolds(r, u, n.Name, part) {
-					n.Via = u
+					n.Via, n.Steps = u, []string{user}
 					return true
 				}
 			}

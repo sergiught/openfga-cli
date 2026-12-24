@@ -589,3 +589,161 @@ func TestLinkIsPartOfTheRule(t *testing.T) {
 		}
 	}
 }
+
+// trails lists, for each box named label, the boxes above it up to the nearest
+// direct-users group, top first, with "*" on a granted box.
+func trails(n *ResNode, label string) []string {
+	var out []string
+	var walk func(d *dispNode, above []string)
+	walk = func(d *dispNode, above []string) {
+		l := d.label
+		if d.granted {
+			l += "*"
+		}
+		if d.kind == dispGroup {
+			above = nil
+		}
+		above = append(slices.Clip(above), l)
+		if d.label == label {
+			out = append(out, strings.Join(above, " > "))
+		}
+		for _, k := range d.kids {
+			walk(k, above)
+		}
+	}
+	if n != nil {
+		walk(buildDisplay(n, "", "doc:2021-roadmap", "can_read"), nil)
+	}
+	return out
+}
+
+// memberOf marks tree for user:charles, who holds every userset in holds.
+func memberOf(t *testing.T, tree map[string]any, holds ...string) *ResNode {
+	t.Helper()
+	root, ok := ParseResolution(map[string]any{"root": tree})
+	if !ok {
+		t.Fatal("no root")
+	}
+	MarkGranted(root, "user:charles", GrantResolver{CheckDirectLeaves: true, Check: func(_, rel, obj string) bool {
+		return slices.Contains(holds, obj+"#"+rel)
+	}})
+	return root
+}
+
+func unionOf(name string, nodes ...any) map[string]any {
+	return map[string]any{"name": name, "union": map[string]any{"nodes": nodes}}
+}
+
+func TestGrantThroughAUsersetEndsAtTheUser(t *testing.T) {
+	// The gdrive sample: charles reads the roadmap through a group that views
+	// the folder above it.
+	root := memberOf(t, unionOf("doc:2021-roadmap#can_read",
+		leafUsers("doc:2021-roadmap#viewer"),
+		leafUsers("folder:product-2021#viewer", "group:contoso#member", "group:fabrikam#member"),
+	), "group:fabrikam#member")
+	want := []string{"viewer: direct users* > group:fabrikam#member* > user:charles*"}
+	for name, n := range map[string]*ResNode{"full": root, "path": GrantedPath(root)} {
+		if got := trails(n, "user:charles"); !slices.Equal(got, want) {
+			t.Errorf("%s tree: %q, want %q", name, got, want)
+		}
+	}
+	// The object, can_read, the direct users, the group and now the user.
+	if got := ResolutionNodes(GrantedPath(root)); got != 5 {
+		t.Errorf("path nodes = %d, want 5", got)
+	}
+	if out := ansi.Strip(RenderResolution(GrantedPath(root), "user:charles", "doc:2021-roadmap", "can_read")); !strings.Contains(out, "user:charles") {
+		t.Errorf("user not drawn:\n%s", out)
+	}
+}
+
+func TestDirectGrantUnchanged(t *testing.T) {
+	root := memberOf(t, leafUsers("doc:1#viewer", "user:charles", "group:a#member"), "doc:1#viewer", "group:a#member")
+	want := []string{"viewer: direct users* > user:charles*"}
+	if got := trails(root, "user:charles"); !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+	if got := ResolutionNodes(root); got != 5 {
+		t.Errorf("nodes = %d, want 5", got)
+	}
+}
+
+func TestNestedUsersets(t *testing.T) {
+	// The tree lists both groups: outer's own rule is expanded beside the grant.
+	tree := unionOf("doc:1#viewer",
+		leafUsers("doc:1#viewer", "group:outer#member"),
+		leafUsers("group:outer#member", "group:inner#member"),
+	)
+	root := memberOf(t, tree, "group:outer#member", "group:inner#member")
+	want := "viewer: direct users* > group:outer#member* > group:inner#member* > user:charles*"
+	if got := trails(GrantedPath(root), "user:charles"); !slices.Contains(got, want) {
+		t.Errorf("from the tree: %q, want %q among them", got, want)
+	}
+
+	// The tree stops at outer: the user follows it until a chain says more.
+	root = memberOf(t, leafUsers("doc:1#viewer", "group:outer#member"), "group:outer#member")
+	short := []string{"viewer: direct users* > group:outer#member* > user:charles*"}
+	if got := trails(root, "user:charles"); !slices.Equal(got, short) {
+		t.Errorf("unknown steps: %q, want %q", got, short)
+	}
+	chain := []string{"user:charles", "group:deep#member", "group:inner#member", "group:outer#member", "doc:1#viewer"}
+	if !AddChain(root, chain) {
+		t.Error("the chain changed nothing")
+	}
+	full := []string{"viewer: direct users* > group:outer#member* > group:inner#member* > group:deep#member* > user:charles*"}
+	for name, n := range map[string]*ResNode{"full": root, "path": GrantedPath(root)} {
+		if got := trails(n, "user:charles"); !slices.Equal(got, full) {
+			t.Errorf("%s tree with the chain: %q, want %q", name, got, full)
+		}
+	}
+	if AddChain(root, chain) {
+		t.Error("the same chain changed the tree again")
+	}
+	// A chain by another group says nothing about this one.
+	if AddChain(root, []string{"user:charles", "group:other#member", "doc:1#viewer"}) {
+		t.Error("another chain changed the tree")
+	}
+}
+
+func TestWildcardGrant(t *testing.T) {
+	root := memberOf(t, leafUsers("doc:1#viewer", "user:*"), "doc:1#viewer")
+	if got := trails(root, "user:charles"); len(got) != 0 {
+		t.Errorf("asked user added under a wildcard: %q", got)
+	}
+	if got := ResolutionNodes(GrantedPath(root)); got != 4 {
+		t.Errorf("nodes = %d, want 4", got)
+	}
+}
+
+func TestNoUserUnderAGroupThatDidNotGrant(t *testing.T) {
+	const doc = "doc:1#viewer"
+	butNot := map[string]any{"name": doc, "difference": map[string]any{
+		"base":     leafUsers(doc, "group:a#member"),
+		"subtract": leafUsers("doc:1#blocked", "group:b#member"),
+	}}
+	// Denied: in both groups, so the "but not" wins.
+	root := memberOf(t, butNot, "group:a#member", "group:b#member")
+	if got := trails(root, "user:charles"); len(got) != 0 {
+		t.Errorf("denied check draws the user: %q", got)
+	}
+	// Allowed: the subtracted group gets nothing.
+	root = memberOf(t, butNot, "group:a#member")
+	if got := trails(root, "user:charles"); len(got) != 1 {
+		t.Errorf("allowed check: %q, want the user under group:a only", got)
+	}
+	// The caller knows the check is denied, as when a branch was not checked.
+	root = memberOf(t, butNot, "group:a#member")
+	root.Granted = false
+	if got := trails(root, "user:charles"); len(got) != 0 {
+		t.Errorf("denied root draws the user: %q", got)
+	}
+	// A link whose condition fails grants nothing.
+	n := &ResNode{Name: doc, Users: []string{"group:a#member"}}
+	MarkGranted(n, "user:charles", GrantResolver{
+		CheckDirectLeaves: true,
+		Check:             func(_, _, _ string) bool { return true },
+		Link:              func(_, _, _ string, _ bool) bool { return false },
+	})
+	if got := trails(n, "user:charles"); len(got) != 0 {
+		t.Errorf("failed link draws the user: %q", got)
+	}
+}

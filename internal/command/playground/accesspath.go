@@ -462,10 +462,31 @@ func (m *Model) receivePath(msg pathFoundMsg) tea.Cmd {
 	}
 	m.cancelPath()
 	res.path = &msg.path
+	// A tree that landed first gains the chain's steps, where it was scrolled to.
+	if res == &m.result && fga.AddChain(m.resTree, msg.path.chain()) {
+		x, y := m.resVP.XOffset(), m.resVP.YOffset()
+		m.refreshResVP()
+		m.resVP.SetXOffset(x)
+		m.resVP.SetYOffset(y)
+	}
 	if len(msg.path.nodes) == 0 {
 		return nil
 	}
 	return m.clock.Play("path", min(time.Duration(msg.path.hops())*pathHopDraw, pathDraw))
+}
+
+// chain is the path as usersets, the user first.
+func (p accessPath) chain() []string {
+	var out []string
+	for i, nd := range p.nodes {
+		if i == 0 {
+			out = append(out, nd.ref)
+		}
+		for _, rel := range nd.rels {
+			out = append(out, nd.ref+"#"+rel)
+		}
+	}
+	return out
 }
 
 // hops counts the steps that light up one after another.
