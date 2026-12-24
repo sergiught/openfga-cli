@@ -198,7 +198,8 @@ func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Sco
 	// The search below only adds to what is shown: a lookup that fails there
 	// ends a path early and must not cost the explanation or the coverage.
 	failed := traceErr
-	followUsersets(root, verdict && follow, newUsersetSearch(r, resolver, expand, ask, read, conditions))
+	search := newUsersetSearch(r, resolver, expand, ask, read, conditions)
+	followUsersets(root, verdict && follow, bounded || search.short, search)
 	traceErr = failed
 	tree := toExplainNode(root, r.User, condFor)
 	if traceErr != nil {
@@ -227,8 +228,9 @@ type usersetSearch struct {
 	answers    map[[3]string]bool
 	budget     int // checks and expansions left, shared by the whole explanation
 	// short is set, for good, once a lookup is refused for want of budget or
-	// fails. From then on no chain goes through a "but not": whatever was not
-	// seen there may be what shuts the user out.
+	// fails, and from the start when tuples came with the request, which no
+	// expansion holds. From then on no chain goes through a "but not": whatever
+	// was not seen there may be what shuts the user out.
 	short bool
 	// unsure is set when the resolver reads something as not granting only for
 	// want of a sure answer (see judge).
@@ -246,7 +248,7 @@ func newUsersetSearch(
 	s := &usersetSearch{
 		user: r.User, resolver: resolver, expand: expand, ask: ask, conditions: conditions,
 		contextual: r.ContextualTuples, answers: map[[3]string]bool{},
-		budget: traceSearchBudget,
+		budget: traceSearchBudget, short: len(r.ContextualTuples) > 0,
 	}
 	s.resolver.Check = func(user, relation, object string) bool {
 		ok, known := s.check(user, relation, object)
@@ -373,8 +375,9 @@ func onlyAdds(rule *fga.ResNode) bool {
 // followUsersets sets Via and Steps on each direct-users leaf of the granting
 // path that grants through a userset, when the whole way down to the user was
 // found. Every other node loses the Steps MarkGranted guessed, so nothing
-// unproven is drawn.
-func followUsersets(n *fga.ResNode, onPath bool, s *usersetSearch) {
+// unproven is drawn. partial says the tree may lack part of what a "but not"
+// takes away, so nothing is added under one.
+func followUsersets(n *fga.ResNode, onPath, partial bool, s *usersetSearch) {
 	onPath = onPath && n.Granted
 	n.Steps = nil
 	if onPath && n.Via != s.user && strings.Contains(n.Via, "#") {
@@ -384,14 +387,14 @@ func followUsersets(n *fga.ResNode, onPath bool, s *usersetSearch) {
 	}
 	for i, c := range n.Children {
 		// The subtracted side of a "but not" grants nothing.
-		follow := onPath && (n.Op != fga.ResExclusion || i == 0)
+		follow := onPath && (n.Op != fga.ResExclusion || i == 0 && !partial)
 		// Nothing is added under a parent that may not be one.
 		if follow && c.Granted && n.TTUFrom != "" {
 			parent, _, _ := strings.Cut(c.Name, "#")
 			object, relation, _ := strings.Cut(n.TTUFrom, "#")
 			follow, _ = s.certain(parent, relation, object)
 		}
-		followUsersets(c, follow, s)
+		followUsersets(c, follow, partial, s)
 	}
 }
 

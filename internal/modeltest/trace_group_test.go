@@ -555,3 +555,55 @@ func TestTraceWhateverTheBudget(t *testing.T) {
 		})
 	}
 }
+
+// A ban sent with the request is in no expansion, so it is not seen there.
+func TestTraceWithABanSentWithTheRequest(t *testing.T) {
+	inGroup := modelHead + "type group\n  relations\n    define owner: [user]\n    define banned: [user, group#member]\n" +
+		"    define member: ([user] but not banned) or owner\n" + plainDoc
+	onDocument := modelHead + nestGroup + "type document\n  relations\n    define owner: [user]\n    define banned: [user]\n" +
+		"    define viewer: ([group#member] but not banned) or owner\n"
+	for _, tc := range []struct {
+		name, model string
+		tuples, ban []*openfgav1.TupleKey
+	}{
+		{"on the group", inGroup,
+			[]*openfgav1.TupleKey{viaEngCopy(), tk("user:anne", "member", "group:eng"), tk("user:anne", "owner", "group:eng")},
+			[]*openfgav1.TupleKey{tk("user:anne", "banned", "group:eng")}},
+		{"through a banned group", inGroup,
+			[]*openfgav1.TupleKey{viaEngCopy(), tk("user:anne", "member", "group:eng"), tk("user:anne", "owner", "group:eng"), tk("user:anne", "owner", "group:bad")},
+			[]*openfgav1.TupleKey{tk("group:bad#member", "banned", "group:eng")}},
+		{"on the document", onDocument,
+			[]*openfgav1.TupleKey{viaEngCopy(), tk("user:anne", "member", "group:eng"), tk("user:anne", "owner", "document:1")},
+			[]*openfgav1.TupleKey{tk("user:anne", "banned", "document:1")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := inOfficeHours()
+			req.ContextualTuples = tc.ban
+			exp, _, _, _, _ := traceModel(t, tc.model, req, tc.tuples...)
+			if !exp.Verdict {
+				t.Fatal("want a granted check")
+			}
+			neverPastTheBan(t, below(exp.Tree))
+		})
+	}
+}
+
+// The document's own tree is cut too, and may lack the parent that bans.
+func TestTraceWithACutTreeAboveTheGroup(t *testing.T) {
+	model := modelHead + nestGroup + "type folder\n  relations\n    define banned: [user]\n" +
+		"type document\n  relations\n    define parent: [folder]\n    define owner: [user]\n" +
+		"    define viewer: ([group#member] but not banned from parent) or owner\n"
+	for _, n := range []int{3, traceMaxNodes + 6} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			tuples := []*openfgav1.TupleKey{viaEngCopy(), tk("user:anne", "member", "group:eng"), tk("user:anne", "owner", "document:1"),
+				tk("user:anne", "banned", fmt.Sprintf("folder:p%03d", n-1))}
+			for i := range n {
+				tuples = append(tuples, tk(fmt.Sprintf("folder:p%03d", i), "parent", "document:1"))
+			}
+			exp, _, _, _, _ := traceModel(t, model, inOfficeHours(), tuples...)
+			if got := below(exp.Tree); !exp.Verdict || exp.Bounded != (n > traceMaxNodes) || got != nil {
+				t.Errorf("verdict %v, cut %v, below the leaf = %q, want nothing", exp.Verdict, exp.Bounded, got)
+			}
+		})
+	}
+}
