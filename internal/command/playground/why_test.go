@@ -25,7 +25,7 @@ import (
 const (
 	whyUser = "user:anne"
 	whyRoot = "document:roadmap#viewer"
-	whyNote = "not every branch was checked"
+	whyNote = "partly checked"
 	whyLink = "team:eng#member viewer document:roadmap"
 )
 
@@ -253,10 +253,10 @@ func TestWhyAsksAtMostThirtyTwoChecks(t *testing.T) {
 	m.hasResult = true
 	msg.storeID, msg.modelID, msg.gen = m.storeID, m.modelID, m.resGen
 	m, _ = send(t, m, msg)
-	// At 80 columns the switch stays whole: the tuple gives way, then the end
-	// of the note.
-	if v := plainView(m); !strings.Contains(v, "… · not every branch was ch") || !strings.Contains(v, "…   full tree · ACL path") {
-		t.Fatalf("header should cut the note, not the switch:\n%s", v)
+	// At 80 columns the note and the switch are whole, and the tuple keeps
+	// what room is left.
+	if v := plainView(m); !strings.Contains(v, whyUser) || !strings.Contains(v, "… · "+whyNote+"   full tree · ACL path") {
+		t.Fatalf("header lacks the note:\n%s", v)
 	}
 }
 

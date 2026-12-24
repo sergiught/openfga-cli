@@ -633,7 +633,7 @@ func (m Model) resHeader(bx int) (head string, zones resHeaderZones) {
 	room := max(0, w-lipgloss.Width(gap+views))
 	checked, note := tupleParts(m.result.vals[0], m.result.vals[1], m.result.vals[2]), ""
 	if m.resCut {
-		note = style.Faint.Render(" · not every branch was checked")
+		note = style.Faint.Render(" · partly checked")
 	}
 	checked = ansi.Truncate(checked, max(1, room-lipgloss.Width(note)), "…")
 	prefix := ansi.Truncate(checked+note, room, "…") + gap
