@@ -1,5 +1,6 @@
 // Package list wraps bubbles/list with a task-pilot-style delegate: a thick
-// left-border selection accent, title+description rows, and built-in filtering.
+// left-border selection accent, title+description rows or a table, and built-in
+// filtering. It draws the rows itself, so it can scroll them one at a time.
 // Styling is driven by the active theme and can be refreshed via Restyle.
 package list
 
@@ -8,18 +9,20 @@ import (
 	"image/color"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"charm.land/bubbles/v2/list"
-	"charm.land/bubbles/v2/paginator"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 // Item is a generic list row carrying display text plus an id/index payload.
@@ -32,6 +35,7 @@ type Item struct {
 	Filter     string
 	ID         string
 	Index      int
+	Cells      []string // a table's row, one per column
 }
 
 // Title implements list.DefaultItem.
@@ -64,6 +68,20 @@ type List struct {
 	trailFrom int
 	moved     bool
 	moveFrom  int
+
+	name    string
+	height  int // as given to SetSize, the table's header included
+	cols    []Column
+	twoLine bool
+	layout  []placed // the columns of the view being drawn
+
+	offset  int  // the first row drawn
+	follow  bool // the next view brings the selection into it
+	seenIdx int
+	seenFit int
+
+	drawn   []Item // the rows of the last view, and the index of the first
+	drawnAt int
 }
 
 // SetMotion sets how far the selection trail has run and the row it fades
@@ -93,8 +111,19 @@ func (l *List) noteMove(before int) {
 // the trail settled it is a pure pass-through.
 type motionDelegate struct{ l *List }
 
-func (d *motionDelegate) Height() int  { return d.l.delegate.Height() }
-func (d *motionDelegate) Spacing() int { return d.l.delegate.Spacing() }
+func (d *motionDelegate) Height() int {
+	if d.l.table() {
+		return 1
+	}
+	return d.l.delegate.Height()
+}
+
+func (d *motionDelegate) Spacing() int {
+	if d.l.table() {
+		return 0
+	}
+	return d.l.delegate.Spacing()
+}
 func (d *motionDelegate) Update(msg tea.Msg, m *list.Model) tea.Cmd {
 	return d.l.delegate.Update(msg, m)
 }
@@ -119,6 +148,10 @@ func (d *motionDelegate) Render(w io.Writer, m list.Model, index int, item list.
 
 func (d *motionDelegate) render(w io.Writer, m list.Model, index int, item list.Item) {
 	l := d.l
+	if it, ok := item.(Item); ok && l.table() {
+		_, _ = io.WriteString(w, l.tableRow(m, index, it))
+		return
+	}
 	if it, ok := item.(Item); ok && it.TitleColor != nil {
 		plain := l.delegate.Styles
 		defer func() { l.delegate.Styles = plain }()
@@ -158,6 +191,7 @@ func New() *List {
 	model := list.New(nil, l.md, 0, 0)
 	model.SetShowHelp(false)
 	model.SetShowStatusBar(false)
+	model.SetShowPagination(false) // the rows scroll; there are no pages to number
 	// The title bar line is already reserved whenever filtering is enabled (the
 	// "/" filter input is drawn there). Turn the title on so that reserved line
 	// names an applied filter, at no extra height. HideTitleBar gives it up.
@@ -327,15 +361,9 @@ func (l *List) SetItems(items []Item) {
 			l.Model, _ = l.Model.Update(msg)
 		}
 	}
-	// SetItems paginates from the rows it is replacing, not the ones it just set:
-	// with a filter applied the matches do not exist yet, and either way the row
-	// budget and the page count are computed from each other — the first pass
-	// sizes the rows while the pager still reads the old count, and only then sets
-	// the new one. A multi-page pager is a line taller than a single-page one in
-	// compact view, so a stale count leaves the list a line too tall, which pushes
-	// the app's footer off screen. Two passes reach the fixed point; SetSize is
-	// the exported way to reach the same repagination SetFilterText does.
-	l.Model.SetSize(l.Model.Width(), l.Model.Height())
+	// SetItems counts its pages from the rows it is replacing: with a filter
+	// applied the new matches do not exist yet. SetSize counts them again, so
+	// pgup and pgdn land where they should.
 	l.Model.SetSize(l.Model.Width(), l.Model.Height())
 	// A reload can leave fewer rows than the cursor was sitting on. bubbles
 	// rebuilds the paginator but not the cursor within the page, so on a partly
@@ -353,6 +381,7 @@ func (l *List) SetItems(items []Item) {
 // the title naming a filter that is no longer applied.
 func (l *List) ResetFilter() {
 	l.Model.ResetFilter()
+	l.follow = true
 	l.nameFilter()
 }
 
@@ -431,6 +460,10 @@ func truncateTitle(s string, w int) string {
 
 // SetSize sets the list dimensions.
 func (l *List) SetSize(width, height int) {
+	l.height = height
+	if l.table() {
+		height = max(height-1, 0)
+	}
 	l.Model.SetWidth(width)
 	l.Model.SetHeight(height)
 	// The title is truncated against the pane, so a narrower pane needs it
@@ -496,38 +529,115 @@ func (l *List) ResyncFilter() {
 	l.nameFilter()
 }
 
+// SetName names the list's regions: "list:<name>" over all of it,
+// "row:<name>:<n>" over the n-th row drawn and "scrollbar:<name>".
+func (l *List) SetName(name string) { l.name = name }
+
+// hasTitleBar reports whether a line above the rows is kept for the filter.
+func (l *List) hasTitleBar() bool {
+	return l.Model.ShowTitle() || l.Model.ShowFilter() && l.Model.FilteringEnabled()
+}
+
+// rows is the lines the rows have, and how many whole rows go in them.
+func (l *List) rows() (lines, fit int) {
+	lines = l.Model.Height()
+	if l.hasTitleBar() {
+		lines--
+	}
+	lines = max(lines, 0)
+	gap := l.md.Spacing()
+	return lines, max((lines+gap)/max(l.md.Height()+gap, 1), 1)
+}
+
+// scrollTo moves the view to start at row, as far as n rows allow, and leaves
+// the selection where it is.
+func (l *List) scrollTo(row, n, fit int) {
+	l.offset = max(min(row, n-fit), 0)
+	l.follow, l.seenIdx, l.seenFit = false, l.Model.Index(), fit
+}
+
+// Wheel scrolls the view by rows. The selection stays where it is.
+func (l *List) Wheel(rows int) {
+	_, fit := l.rows()
+	l.scrollTo(l.offset+rows, len(l.Model.VisibleItems()), fit)
+}
+
+// ScrollTo answers a press or a drag on row y of the scrollbar.
+func (l *List) ScrollTo(y int) {
+	lines, fit := l.rows()
+	n := len(l.Model.VisibleItems())
+	l.scrollTo(widget.ScrollAt(y, lines, lines+n-fit), n, fit)
+}
+
+// Pressed is what a press did.
+type Pressed int
+
+const (
+	// PressNone is a press on no row of this list.
+	PressNone Pressed = iota
+	// PressMoved is a press that selected its row.
+	PressMoved
+	// PressAgain is a press on the selected row: the caller opens it.
+	PressAgain
+)
+
+// Press selects the row that was drawn where h landed, wherever that item is
+// now.
+func (l *List) Press(h hit.Hit) Pressed {
+	digits, ok := strings.CutPrefix(h.ID, "row:"+l.name+":")
+	n, err := strconv.Atoi(digits)
+	if !ok || err != nil || n < 0 || n >= len(l.drawn) {
+		return PressNone
+	}
+	// Of rows that look alike, the one nearest to where it was.
+	was, at := l.drawnAt+n, -1
+	for i, row := range l.Model.VisibleItems() {
+		if it, ok := row.(Item); ok && sameItem(it, l.drawn[n]) && (at < 0 || max(i-was, was-i) < max(at-was, was-at)) {
+			at = i
+		}
+	}
+	switch {
+	case at < 0:
+		return PressNone
+	case at != l.Model.Index():
+		l.SelectIndex(at)
+		return PressMoved
+	case l.SettingFilter():
+		return PressMoved // enter would accept the filter, not open the row
+	}
+	return PressAgain
+}
+
+func sameItem(a, b Item) bool {
+	if a.ID != "" || b.ID != "" {
+		return a.ID == b.ID
+	}
+	return a.TitleText == b.TitleText && a.DescText == b.DescText && a.Filter == b.Filter && slices.Equal(a.Cells, b.Cells)
+}
+
+// Counts is how many rows the filter leaves, and how many there are.
+func (l *List) Counts() (shown, total int) {
+	return len(l.Model.VisibleItems()), len(l.Model.Items())
+}
+
 // IndexAt maps a 0-based visible row (from the top of the rendered list) to the
-// absolute item index, or -1 if the row is past the last visible item. It
-// accounts for the delegate's item height + spacing and the current page.
+// item index among the visible ones, or -1 where no item is drawn.
 func (l *List) IndexAt(row int) int {
-	// The title/filter bar is rendered above the item viewport unless it is
-	// hidden. Mouse rows are relative to the whole list, so remove that row
-	// before mapping into the delegate's compact or regular item stride.
-	if l.Model.ShowTitle() {
+	if l.hasTitleBar() {
+		row--
+	}
+	if l.table() {
 		row--
 	}
 	if row < 0 {
 		return -1
 	}
-	stride := l.delegate.Height() + l.delegate.Spacing()
-	if stride < 1 {
-		stride = 1
-	}
-	itemInPage := row / stride
-	p := l.Model.Paginator
-	if p.PerPage > 0 && itemInPage >= p.PerPage {
+	_, fit := l.rows()
+	k := row / max(l.md.Height()+l.md.Spacing(), 1)
+	if k >= fit || l.offset+k >= len(l.Model.VisibleItems()) {
 		return -1
 	}
-	abs := p.Page*p.PerPage + itemInPage
-	// Bound against the visible rows, not the full item set: the index returned
-	// here is fed to SelectIndex, which (like SelectID) addresses filtered
-	// items. Measuring against every item let a click on blank space below a
-	// filtered list select a row that is not rendered, leaving the pane with
-	// nothing highlighted until an arrow key nudged it back.
-	if abs < 0 || abs >= len(l.Model.VisibleItems()) {
-		return -1
-	}
-	return abs
+	return l.offset + k
 }
 
 // SelectIndex highlights the item at the given absolute index.
@@ -551,38 +661,120 @@ func (l *List) SelectID(id string) bool {
 	return false
 }
 
+// titleBar is the line bubbles keeps over the rows: the filter's input while it
+// is typed, else the title that names an applied one.
+func (l *List) titleBar() string {
+	m := &l.Model
+	v := ""
+	switch {
+	case m.ShowFilter() && m.FilterState() == list.Filtering:
+		v = m.FilterInput.View()
+	case m.ShowTitle():
+		v = ansi.Truncate(m.Styles.Title.Render(m.Title), m.Width(), "…")
+	}
+	if v == "" {
+		return ""
+	}
+	return m.Styles.TitleBar.Render(v)
+}
+
 // View renders the list.
 func (l *List) View() string {
-	// The page dots are a glyph: number the pages instead when glyphs are off.
-	if icons.Current() == icons.ModeOff {
-		l.Model.Paginator.Type = paginator.Arabic
-	} else {
-		l.Model.Paginator.Type = paginator.Dots
+	width := l.Model.Width()
+	items := l.Model.VisibleItems()
+	lines, fit := l.rows()
+	if i := l.Model.Index(); l.follow || i != l.seenIdx || fit != l.seenFit {
+		l.offset = max(min(l.offset, i), i-fit+1)
+		l.follow, l.seenIdx, l.seenFit = false, i, fit
 	}
-	v := l.Model.View()
-	// bubbles leaves the body blank while a filter is being typed and matches
-	// nothing; say so, as it does once the filter is applied.
-	if l.Model.FilterState() == list.Filtering && len(l.Model.VisibleItems()) == 0 && len(l.Model.Items()) > 0 {
-		rows := strings.Split(v, "\n")
-		first := 0
-		if l.Model.ShowTitle() {
-			first = 1
-		}
-		for i := first; i < len(rows); i++ {
-			if strings.TrimSpace(ansi.Strip(rows[i])) == "" {
-				rows[i] = l.Model.Styles.NoItems.Render("No items.")
-				break
+	l.offset = max(min(l.offset, len(items)-fit), 0)
+
+	rowWidth := width
+	var bar []string
+	if len(items) > fit && lines > 0 {
+		rowWidth = max(width-1, 0)
+		bar = strings.Split(widget.Scrollbar(lines, lines+len(items)-fit, l.offset), "\n")
+	}
+
+	// Every line goes in already as wide as its place.
+	out := make([]string, 0, lines+2)
+	if l.hasTitleBar() {
+		out = append(out, style.GlassRows(l.titleBar(), width))
+	}
+	if l.table() {
+		l.layout = place(l.cols, rowWidth-gutter)
+		out = append(out, sized(l.header(), width))
+	}
+	body := len(out)
+
+	// The delegate cuts its rows to the model's width.
+	m := l.Model
+	if rowWidth != width {
+		m.SetWidth(rowWidth)
+	}
+	blank := strings.Repeat(" ", max(rowWidth, 0))
+	l.drawn, l.drawnAt = l.drawn[:0], l.offset
+	var buf bytes.Buffer
+	for n := 0; n < fit && l.offset+n < len(items); n++ {
+		if n > 0 {
+			for range l.md.Spacing() {
+				out = append(out, blank)
 			}
 		}
-		v = strings.Join(rows, "\n")
+		buf.Reset()
+		l.md.Render(&buf, m, l.offset+n, items[l.offset+n])
+		rows := strings.Split(buf.String(), "\n")
+		for i := range rows {
+			rows[i] = sized(rows[i], rowWidth)
+		}
+		if it, ok := items[l.offset+n].(Item); ok {
+			l.drawn = append(l.drawn, it)
+		}
+		if l.name != "" {
+			rows = strings.Split(hit.Mark("row:"+l.name+":"+strconv.Itoa(n), strings.Join(rows, "\n")), "\n")
+		}
+		out = append(out, rows...)
+	}
+	// bubbles leaves the body blank while a filter is typed over no items.
+	if len(items) == 0 && (l.Model.FilterState() != list.Filtering || len(l.Model.Items()) > 0) {
+		out = append(out, sized(l.Model.Styles.NoItems.Render("No items."), width))
+	}
+	for len(out) < body+lines {
+		out = append(out, blank)
+	}
+	out = out[:min(body+lines, len(out))]
+	for i := range bar {
+		cell := bar[i]
+		if l.name != "" {
+			cell = hit.Area("scrollbar:"+l.name, cell)
+		}
+		out[body+i] += cell
+	}
+	v := strings.Join(out, "\n")
+	if l.name != "" {
+		v = hit.Area("list:"+l.name, v)
 	}
 	return v
+}
+
+// sized cuts or pads one line to width cells.
+func sized(line string, width int) string {
+	switch w := lipgloss.Width(line); {
+	case w > width:
+		return ansi.Truncate(line, width, "")
+	case w < width:
+		return line + strings.Repeat(" ", width-w)
+	}
+	return line
 }
 
 // Update forwards a message to the underlying list model.
 func (l *List) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	before := l.Model.Index()
+	if _, ok := msg.(tea.KeyPressMsg); ok {
+		l.follow = true // even a key that cannot move it shows the selection
+	}
 	l.Model, cmd = l.Model.Update(msg)
 	l.noteMove(before)
 	// This is where the filter is applied and cleared, so it is where the title

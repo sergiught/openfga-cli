@@ -674,16 +674,16 @@ func TestMonoSelectedRowHasNoTint(t *testing.T) {
 	}
 }
 
-// The page dots belong to a list that overflows its height; a list whose rows
+// The scrollbar belongs to a list that overflows its height; a list whose rows
 // all fit shows none.
-func TestPageDotsOnlyWhenTheListOverflows(t *testing.T) {
+func TestScrollbarOnlyWhenTheListOverflows(t *testing.T) {
 	l := motionList() // 8 rows in 30 lines: all fit
-	if v := ansi.Strip(l.View()); strings.Contains(v, "•") {
-		t.Fatalf("a list that fits shows page dots:\n%s", v)
+	if v := ansi.Strip(l.View()); strings.Contains(v, "▐") {
+		t.Fatalf("a list that fits shows a scrollbar:\n%s", v)
 	}
 	l.SetSize(40, 8) // too short for 8 rows
-	if v := ansi.Strip(l.View()); !strings.Contains(v, "•") {
-		t.Fatalf("an overflowing list should show page dots:\n%s", v)
+	if v := ansi.Strip(l.View()); !strings.Contains(v, "▐") {
+		t.Fatalf("an overflowing list should show a scrollbar:\n%s", v)
 	}
 }
 
