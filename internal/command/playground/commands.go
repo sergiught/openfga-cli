@@ -150,7 +150,9 @@ type mutationOrigin struct {
 type assertionsWrittenMsg struct {
 	origin  mutationOrigin
 	modelID string
-	err     error
+	// added is the set an add wrote, the new one last. Only the command knows it.
+	added []openfga.Assertion
+	err   error
 }
 
 // assertionSavedMsg reports the outcome of saving a check's answer as an
@@ -563,6 +565,32 @@ func writeAssertionsCmd(ctx context.Context, cl *openfga.Client, origin mutation
 			return assertionsWrittenMsg{origin: origin, modelID: id, err: err}
 		}
 		return assertionsWrittenMsg{origin: origin, modelID: id}
+	}
+}
+
+// addAssertionCmd is the form's add: a goes after the assertions origin's model
+// holds now. A write replaces the whole set, and the list on screen may be
+// empty or old, so the set is read first.
+func addAssertionCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigin, a openfga.Assertion) tea.Cmd {
+	return func() tea.Msg {
+		id := origin.modelID
+		if id == "" {
+			m, err := cl.AuthorizationModels.ReadLatest(ctx, openfga.WithStore(origin.storeID))
+			if err != nil {
+				return assertionsWrittenMsg{origin: origin, err: err}
+			}
+			id = m.ID
+		}
+		res, err := cl.Assertions.Read(ctx, id, openfga.WithStore(origin.storeID))
+		if err != nil {
+			return assertionsWrittenMsg{origin: origin, modelID: id, err: err}
+		}
+		set := append(res.Assertions, a)
+		req := &openfga.WriteAssertionsRequest{Assertions: set}
+		if err := cl.Assertions.Write(ctx, id, req, openfga.WithStore(origin.storeID)); err != nil {
+			return assertionsWrittenMsg{origin: origin, modelID: id, err: err}
+		}
+		return assertionsWrittenMsg{origin: origin, modelID: id, added: set}
 	}
 }
 

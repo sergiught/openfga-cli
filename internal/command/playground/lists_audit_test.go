@@ -155,7 +155,11 @@ func TestNewAssertionAppendsAtEnd(t *testing.T) {
 		t.Fatal("submitting should close the form")
 	}
 	origin := mod.mutationOrigin(mod.storeID, mod.assertModelID, mod.assertionWriteGen)
-	m, _ = m.Update(assertionsWrittenMsg{origin: origin, modelID: "model-1"})
+	// An add's reply carries the set it wrote, the new one last.
+	m, _ = m.Update(assertionsWrittenMsg{origin: origin, modelID: "model-1", added: []openfga.Assertion{
+		{TupleKey: openfga.CheckRequestTupleKey{User: "user:anne", Relation: "viewer", Object: "document:roadmap"}, Expectation: true},
+		{TupleKey: openfga.CheckRequestTupleKey{User: "user:zed", Relation: "admin", Object: "repo:x"}, Expectation: true},
+	}})
 	mod = m.(Model)
 	// The server hands the set back in its own order, new one first.
 	m, _ = m.Update(assertionsLoadedMsg{storeID: mod.storeID, modelID: "model-1", gen: mod.assertLoadGen, assertions: []openfga.Assertion{

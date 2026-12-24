@@ -2,6 +2,7 @@ package playground
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -151,5 +152,124 @@ func TestTypingDuringAnApplyKeepsTheEditor(t *testing.T) {
 	m, _ = m.Update(modelAppliedMsg{origin: mod.mutationOrigin(mod.storeID, mod.modelID, mod.modelApplyGen), modelID: "model-2"})
 	if mod = m.(Model); !mod.editorOpen || mod.editor.Value() != typed || mod.modelApplying {
 		t.Fatalf("open = %v, applying = %v", mod.editorOpen, mod.modelApplying)
+	}
+}
+
+// addingAssertion is the Assertions section with the add form filled in for
+// user:zed, the older model holding three assertions.
+func addingAssertion(t *testing.T) (*saveServer, Model) {
+	t.Helper()
+	s := newSaveServer(t)
+	s.write(t, assertionOf("user:a"), assertionOf("user:b"), assertionOf("user:c"))
+	var m tea.Model = s.screen(t)
+	for _, k := range []string{"esc", "7", "a"} {
+		m, _ = m.Update(key(k))
+	}
+	for _, v := range []string{"user:zed", "viewer", "document:roadmap"} {
+		for _, r := range v {
+			m, _ = m.Update(key(string(r)))
+		}
+		m, _ = m.Update(key("tab"))
+	}
+	mod := m.(Model)
+	if mod.section != secAssertions || mod.formKind != formWriteAssertion {
+		t.Fatalf("section = %v, form = %v", mod.section, mod.formKind)
+	}
+	return s, mod
+}
+
+func submitAssertion(t *testing.T, m Model) Model {
+	t.Helper()
+	return pumpUntil(t, m, "the save", func(m Model) bool { return !m.assertionsWriting && !m.loading },
+		tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}).(Model)
+}
+
+func wantAssertions(t *testing.T, s *saveServer, m Model, model string) {
+	t.Helper()
+	const want = "user:a user:b user:c user:zed"
+	if got := assertionUsers(s.stored(t, model)); got != want {
+		t.Fatalf("stored = %q, want %q", got, want)
+	}
+	if got := assertionUsers(m.assertions); got != want {
+		t.Fatalf("on screen = %q, want %q", got, want)
+	}
+	if got := assertionUsers(m.assertOrder); got != want {
+		t.Fatalf("order = %q, want %q", got, want)
+	}
+}
+
+func TestAddAssertionKeepsTheOthersAfterAFailedReload(t *testing.T) {
+	s, m := addingAssertion(t)
+	tm, _ := m.Update(assertionsLoadedMsg{
+		storeID: m.storeID, modelID: s.older, gen: m.assertLoadGen, err: errors.New("rate limited"),
+	})
+	m = submitAssertion(t, tm.(Model))
+	wantAssertions(t, s, m, s.older)
+}
+
+func TestAddAssertionKeepsTheOthersAfterAModelSwitch(t *testing.T) {
+	s, m := addingAssertion(t)
+	err := s.cl.Assertions.Write(t.Context(), s.newer, &openfga.WriteAssertionsRequest{Assertions: []openfga.Assertion{
+		assertionOf("user:a"), assertionOf("user:b"), assertionOf("user:c"),
+	}}, openfga.WithStore(s.store))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The reload the switch starts is left unanswered: the add must not need it.
+	tm, _ := m.Update(modelLoadedMsg{storeID: m.storeID, modelID: s.newer, graph: sampleGraph(), gen: m.modelGen})
+	m = tm.(Model)
+	m.loading, m.pendingLoads = false, 0
+	m = submitAssertion(t, m)
+	wantAssertions(t, s, m, s.newer)
+	if got := assertionUsers(s.stored(t, s.older)); got != "user:a user:b user:c" {
+		t.Fatalf("older model = %q", got)
+	}
+}
+
+func TestModelSwitchReloadsOpenAssertions(t *testing.T) {
+	for _, k := range []string{"7", "4"} {
+		s := newSaveServer(t)
+		m := s.screen(t)
+		m.assertions = []openfga.Assertion{assertionOf("user:a")}
+		tm, _ := m.Update(key("esc"))
+		tm, _ = tm.Update(key(k))
+		m = tm.(Model)
+		gen := m.assertLoadGen
+		tm, cmd := m.Update(modelLoadedMsg{storeID: m.storeID, modelID: s.newer, graph: sampleGraph(), gen: m.modelGen})
+		m = tm.(Model)
+		if k != "7" {
+			if m.assertLoadGen != gen {
+				t.Fatalf("a load was started with another section open")
+			}
+			continue
+		}
+		unread := func(m Model) {
+			t.Helper()
+			if v := plainView(m); strings.Contains(v, "could not be read") {
+				t.Fatalf("nothing failed:\n%s", v)
+			}
+		}
+		unread(m)
+		m = drive(t, m, nil, cmd, "the reload", func(m Model) bool { return m.assertionsLoaded }).(Model)
+		unread(m)
+		if len(s.sent("/assertions/"+s.newer)) != 1 || m.assertModelID != s.newer {
+			t.Fatalf("sent = %v, model = %q", s.sent("/assertions/"), m.assertModelID)
+		}
+	}
+}
+
+func TestAddAssertionReadFailureWritesNothing(t *testing.T) {
+	s, m := addingAssertion(t)
+	writes, draft := s.puts(), m.form.Values()
+	s.failing("GET /stores/")
+	m = submitAssertion(t, m)
+	if s.puts() != writes {
+		t.Fatal("an assertion was written")
+	}
+	if m.formKind != formWriteAssertion || !strings.Contains(m.formErr, "refused here") {
+		t.Fatalf("form = %v, err = %q", m.formKind, m.formErr)
+	}
+	if got := m.form.Values(); !slices.Equal(got, draft) {
+		t.Fatalf("draft = %q, want %q", got, draft)
 	}
 }

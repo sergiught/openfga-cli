@@ -372,9 +372,17 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 		m.connLost = false
+		var reload tea.Cmd
 		if m.modelID != "" && msg.modelID != m.modelID {
 			m.clearResourcePending()
 			m.dropResultToasts()
+			// The list just dropped is the one on screen, and entering the
+			// section is what would otherwise load it.
+			if m.section == secAssertions {
+				m.beginLoad()
+				m.assertLoadGen++
+				reload = loadAssertionsCmd(m.reqCtx, m.client, m.storeID, msg.modelID, m.assertLoadGen)
+			}
 		}
 		if msg.modelID != m.modelID || msg.dsl != m.modelDSL {
 			m.stopOptimizer()
@@ -400,10 +408,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// persistStore's doc comment for why this can't just be overwritten a
 		// moment later.
 		if err := m.persistModel(); err != nil {
-			return m, m.configSaveErrCmd(err)
+			return m, tea.Batch(reload, m.configSaveErrCmd(err))
 		}
 		m.status = "model " + short(msg.modelID) + " · " + m.graph.Summary()
-		return m, nil
+		return m, reload
 
 	case optBenchMsg:
 		m.handleOptBench(msg)
@@ -723,6 +731,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.connLost = false
 		// What was written is the list from here on: another edit made before the
 		// reload lands builds on it, and would otherwise undo this one.
+		if msg.added != nil {
+			m.assertOrderNext = addedInOrder(msg.added, m.assertOrder)
+			m.assertModelID, m.assertionsLoaded = msg.modelID, true
+		}
 		m.assertions, m.assertOrder = m.assertOrderNext, m.assertOrderNext
 		m.assertResults, m.assertSummary = nil, ""
 		m.populateAssertions()
@@ -771,8 +783,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !msg.opposite {
 			m.toasts.Drop("assertions-result") // the result described the set before this one
 			// What was written is the list from here on, as after any write.
-			last := len(msg.assertions) - 1
-			m.assertions = append(inWrittenOrder(msg.assertions[:last], m.assertOrder), msg.assertions[last])
+			m.assertions = addedInOrder(msg.assertions, m.assertOrder)
 			m.assertOrder, m.assertModelID, m.assertionsLoaded = m.assertions, msg.modelID, true
 			m.assertResults, m.assertSummary = nil, ""
 			m.populateAssertions()
@@ -2015,6 +2026,13 @@ func inWrittenOrder(got, order []openfga.Assertion) []openfga.Assertion {
 		}
 	}
 	return append(out, rest...)
+}
+
+// addedInOrder is inWrittenOrder for a set just written with a new assertion at
+// its end: that one stays last.
+func addedInOrder(set, order []openfga.Assertion) []openfga.Assertion {
+	last := len(set) - 1
+	return append(inWrittenOrder(set[:last], order), set[last])
 }
 
 // setFormErr shows text as the error dialog. A different message opens at the

@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"cmp"
 	"fmt"
 	"reflect"
 	"slices"
@@ -213,16 +214,15 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				ContextualTuples: ctxTuples,
 				Context:          ctxMap,
 			}
-			list := append([]openfga.Assertion{}, m.assertions...)
+			var list []openfga.Assertion
 			if was := m.assertEditing; was != nil {
+				list = slices.Clone(m.assertions)
 				i := slices.IndexFunc(list, func(a openfga.Assertion) bool { return reflect.DeepEqual(a, *was) })
 				if i < 0 {
 					return resume("this assertion was changed or deleted on the server; nothing saved")
 				}
 				keepConditions(ctxTuples, was.ContextualTuples)
 				list[i] = a
-			} else {
-				list = append(list, a)
 			}
 			m.beginLoad()
 			m.assertionsWriting = true
@@ -232,6 +232,11 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.pendingAssertionSelect = a.TupleKey.User + " " + a.TupleKey.Relation + " " + a.TupleKey.Object
 			m.mutationStatus = "writing assertions…"
 			m.status = m.mutationStatus
+			if m.assertEditing == nil {
+				// To the model in the header, not the one the list was read from.
+				return m, addAssertionCmd(m.ctx, m.client,
+					m.mutationOrigin(m.storeID, cmp.Or(m.modelID, m.assertModelID), m.assertionWriteGen), a)
+			}
 			return m, writeAssertionsCmd(m.ctx, m.client,
 				m.mutationOrigin(m.storeID, m.assertModelID, m.assertionWriteGen), list)
 		case formAddProfile:
