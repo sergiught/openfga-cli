@@ -21,10 +21,13 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/modeltest"
+	"github.com/sergiught/openfga-cli/internal/optimize"
 	"github.com/sergiught/openfga-cli/internal/optimize/bench"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 const noGraphDSL = "model\n  schema 1.1\n\ntype user\n\ntype kt\n  relations\n" +
@@ -96,7 +99,7 @@ func TestOptimizer_ShiftBShowsProfile(t *testing.T) {
 	}
 	out := view(m)
 	for _, want := range []string{
-		"Benchmark · synthesis ·", "Deny reads", "Most expensive deny checks",
+		"Model ▸ Benchmark", "synthesis · ", "Deny reads", "Most expensive deny checks",
 		"safe rewrites available — press o to review", "in-process, indicative only",
 	} {
 		if !strings.Contains(out, want) {
@@ -138,7 +141,7 @@ func TestOptimizer_EscReturnsToGraph(t *testing.T) {
 	if !called || o.running || o.view != optNone {
 		t.Errorf("esc: cancelled=%v running=%v view=%v", called, o.running, o.view)
 	}
-	if strings.Contains(view(m), "Benchmark ·") {
+	if strings.Contains(view(m), "Most expensive deny checks") {
 		t.Error("benchmark view still showing after esc")
 	}
 }
@@ -1143,7 +1146,7 @@ func TestOptimizer_CursorRowIsAnAccentBar(t *testing.T) {
 			if !strings.Contains(ansi.Strip(l), "┃ r01") && !strings.Contains(ansi.Strip(l), "┃r01") {
 				t.Errorf("the bar is on the wrong row: %q", ansi.Strip(l))
 			}
-			if !strings.Contains(l, "█") {
+			if !strings.Contains(l, "▆") {
 				t.Errorf("cursor row lost its reads bar: %q", l)
 			}
 		}
@@ -1296,4 +1299,106 @@ func TestOptimizer_SelectedRowIsTinted(t *testing.T) {
 			t.Errorf("%s: %d rows marked as selected, want 1", name, rows)
 		}
 	}
+}
+
+func TestModelTitleNamesTheOpenView(t *testing.T) {
+	m, _ := shiftB(t, optModel(t, referenceDSL(t)), false)
+	if got := m.(Model).mainTitle(); got != "Model ▸ Benchmark" {
+		t.Errorf("benchmark title = %q", got)
+	}
+	if got := review(t, referenceDSL(t)).(Model).mainTitle(); got != "Model ▸ Optimize" {
+		t.Errorf("review title = %q", got)
+	}
+}
+
+func TestBenchmarkBarsUseTheBrandGradient(t *testing.T) {
+	var checks []bench.CheckResult
+	for i, reads := range []int64{10, 5, 0} {
+		var c bench.CheckResult
+		c.Name = fmt.Sprintf("deny r%02d", i)
+		c.Before.Reads = reads
+		checks = append(checks, c)
+	}
+	mm := newTestModel().(Model)
+	mm.opt.profile = &bench.Result{Checks: checks}
+	row := func(lines []string, name string) string {
+		for _, l := range lines {
+			if strings.Contains(ansi.Strip(l), name) {
+				return l
+			}
+		}
+		t.Fatalf("no row %s", name)
+		return ""
+	}
+	for _, w := range []int{40, 60, 100, 160} {
+		mm.opt.cursor = 2 // the measured rows carry no tint
+		lines := mm.profileLines(w, 30)
+		top := row(lines, "r00")
+		barW := strings.Count(top, "▆")
+		if barW == 0 || lipgloss.Width(top) != w || !strings.Contains(top, viz.Bar(1, barW)) {
+			t.Errorf("w=%d: the top row should end in a full gradient bar: %q", w, top)
+		}
+		if half := strings.Count(row(lines, "r01"), "▆"); half < barW/2 || half > (barW+1)/2 {
+			t.Errorf("w=%d: half the reads drew %d of %d cells", w, half, barW)
+		}
+		if zero := row(lines, "r02"); strings.Contains(zero, "▆") {
+			t.Errorf("w=%d: zero reads drew a bar: %q", w, zero)
+		}
+		for _, l := range lines {
+			if strings.Contains(l, "█") {
+				t.Errorf("w=%d: solid block left: %q", w, l)
+			}
+		}
+		for _, name := range []string{"r00", "r01", "r02"} {
+			if got := lipgloss.Width(row(lines, name)); got > w {
+				t.Errorf("w=%d: row %s is %d wide", w, name, got)
+			}
+		}
+
+		// The selected row's tint keeps each cell's own colour.
+		mm.opt.cursor = 0
+		sel := row(mm.profileLines(w, 30), "r00")
+		for _, at := range []float64{0, 1} {
+			if cell := viz.Fg(viz.GradAt(at), "▆"); !strings.Contains(sel, cell) {
+				t.Errorf("w=%d: selected row lost the gradient at %v: %q", w, at, sel)
+			}
+		}
+	}
+}
+
+func TestPaneHeadingsShareOneStyle(t *testing.T) {
+	mm := newTestModel().(Model)
+	drawn := func(where, body string, headings ...string) {
+		t.Helper()
+		for _, h := range headings {
+			if !strings.Contains(body, paneHeading(h)) {
+				t.Errorf("%s: %q is not drawn as a pane heading:\n%q", where, h, body)
+			}
+		}
+	}
+
+	ov := &storeOverview{byType: []typeCount{{"document", 1}}}
+	drawn("overview", strings.Join(overviewBarRows(ov, 1, 60), "\n"), "Tuples by object type")
+	drawn("changes", strings.Join(mm.overviewChangeRows(ov, 60, 10), "\n"), "Recent changes")
+	drawn("tuple", strings.Join(mm.otherTupleRows(openfga.TupleKey{Object: "document:1"}, 60, 10), "\n"), objectHeading)
+	drawn("coverage", renderWorkbenchCoverage(&modeltest.Coverage{}, 60), "Coverage")
+
+	mm.opt.profile = &bench.Result{Source: "synthesis", TupleCount: 2}
+	drawn("benchmark", strings.Join(mm.profileLines(100, 30), "\n"),
+		"synthesis · 2 tuples · 0 checks", "Most expensive deny checks")
+	mm.opt.profile.Source = ""
+	drawn("benchmark without a source", mm.profileLines(100, 30)[0], "2 tuples · 0 checks")
+
+	mm.opt.view = optReview
+	mm.opt.report = &optimize.Report{}
+	mm.opt.rows = []optimize.Finding{{ID: "S1", Proof: "proof"}}
+	mm.opt.keys = optimize.Keys(mm.opt.rows)
+	mm.opt.gated = []optimize.GatedFinding{{}}
+	mm.opt.advice = []optimize.Finding{{ID: "T1", Weights: map[string]int{"user": 1}}}
+	drawn("review", mm.reviewBody(160, 30),
+		"Safe rewrites · 0 of 1 accepted", "Derived, not applied · 1", "Worth a look · 1", "why it's safe")
+	mm.opt.cursor = 2
+	drawn("advice card", mm.reviewBody(160, 30), "cost per user type (inf = grows with your data)")
+	mm.opt.selBench = &bench.Result{Source: "synthesis"}
+	drawn("selection benchmark", mm.reviewBody(160, 30), "Benchmark · synthesis · 0 tuples · 0 checks")
 }

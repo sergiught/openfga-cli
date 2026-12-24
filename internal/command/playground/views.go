@@ -161,6 +161,9 @@ func (m Model) feedListMotion() {
 	}
 }
 
+// paneHeading is the one look of a heading inside a pane.
+func paneHeading(s string) string { return viz.Bold(style.Fg, s) }
+
 // mainTitle is the panel header: the section name, with a "▸ sub-mode"
 // breadcrumb appended when a layered sub-mode (DSL editor, model picker,
 // resolution tree) is active, so it's clear where you are.
@@ -171,6 +174,8 @@ func (m Model) mainTitle() string {
 		return base // the heading names the detail after it
 	case m.section == secModel && m.editorOpen:
 		return base + " ▸ Edit DSL"
+	case m.section == secModel && m.opt.view == optBench:
+		return base + " ▸ Benchmark"
 	case m.section == secModel && m.opt.view != optNone:
 		return base + " ▸ Optimize"
 	case m.section == secModel && m.modelPicking:

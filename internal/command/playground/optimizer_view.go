@@ -14,6 +14,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // denyRows returns a profile's deny checks, most reads first, then by name.
@@ -60,13 +61,16 @@ func (m Model) optimizerBody(w, h int) string {
 
 func (m Model) profileLines(w, h int) []string {
 	r := m.opt.profile
-	head := []string{"Benchmark", r.Source, benchfmt.Plural(r.TupleCount, "tuple"), benchfmt.Plural(len(r.Checks), "check")}
+	head := []string{benchfmt.Plural(r.TupleCount, "tuple"), benchfmt.Plural(len(r.Checks), "check")}
+	if r.Source != "" {
+		head = append([]string{r.Source}, head...)
+	}
 	if r.Iterations > 0 {
 		head = append(head, benchfmt.Plural(r.Iterations, "run"))
 	}
-	lines := []string{style.Heading.Render(strings.Join(head, " · ")), ""}
+	lines := []string{paneHeading(strings.Join(head, " · ")), ""}
 	lines = append(lines, benchfmt.Totals(r)...)
-	lines = append(lines, "", style.Heading.Render("Most expensive deny checks"))
+	lines = append(lines, "", paneHeading("Most expensive deny checks"))
 
 	foot := []string{style.Faint.Render("in-process, indicative only")}
 	if m.opt.safeN > 0 {
@@ -113,8 +117,8 @@ func (m Model) profileLines(w, h int) []string {
 		if i == cur {
 			l = selBar() + strings.TrimPrefix(l, " ")
 		}
-		if bar := int(float64(barW) * float64(c.Before.Reads) / float64(maxReads)); bar > 0 {
-			l += "  " + style.Faint.Render(strings.Repeat("█", bar))
+		if bar := viz.Bar(float64(c.Before.Reads)/float64(maxReads), barW); bar != "" {
+			l += "  " + bar
 		}
 		if i == cur {
 			l = m.selFill(l, w)
@@ -153,7 +157,7 @@ func (m Model) reviewBody(w, h int) string {
 		if n := len(applied); n != len(o.accepted) {
 			head += fmt.Sprintf(" (%d apply)", n)
 		}
-		lines = append(lines, style.Heading.Render(head))
+		lines = append(lines, paneHeading(head))
 		for i, f := range o.rows {
 			f := displayFinding(f)
 			box := "[ ]"
@@ -182,7 +186,7 @@ func (m Model) reviewBody(w, h int) string {
 		if len(lines) > 0 {
 			lines = append(lines, "")
 		}
-		lines = append(lines, style.Heading.Render(fmt.Sprintf("Derived, not applied · %d", len(o.gated))))
+		lines = append(lines, paneHeading(fmt.Sprintf("Derived, not applied · %d", len(o.gated))))
 		for i, g := range o.gated {
 			g := displayFinding(g.Finding)
 			sel := len(o.rows)+i == cur
@@ -197,7 +201,7 @@ func (m Model) reviewBody(w, h int) string {
 		if len(lines) > 0 {
 			lines = append(lines, "")
 		}
-		lines = append(lines, style.Heading.Render(fmt.Sprintf("Worth a look · %d", len(o.advice))))
+		lines = append(lines, paneHeading(fmt.Sprintf("Worth a look · %d", len(o.advice))))
 		lines = append(lines, wrapLines(style.Faint.Render("can't be rewritten safely — select one for details"), lw)...)
 		for i, f := range o.advice {
 			f := displayFinding(f)
@@ -275,7 +279,10 @@ func (m Model) reviewCard(cur int) (string, string) {
 	case o.err != "":
 		return "", style.Failure.Render(o.err)
 	case o.selBench != nil:
-		return "Selection benchmark", strings.Join(benchfmt.Summary(o.selBench), "\n")
+		lines := benchfmt.Summary(o.selBench)
+		// benchfmt styles its heading for the plain CLI; a pane has its own.
+		lines[0] = paneHeading(ansi.Strip(lines[0]))
+		return "Selection benchmark", strings.Join(lines, "\n")
 	}
 	var f optimize.Finding
 	adv := len(o.rows) + len(o.gated)
@@ -313,7 +320,7 @@ func (m Model) reviewCard(cur int) (string, string) {
 		for _, l := range strings.Split(f.After, "\n") {
 			b = append(b, style.Success.Render("+ "+l))
 		}
-		b = append(b, "", f.Reason, "", style.Heading.Render("why it's safe"), f.Proof)
+		b = append(b, "", f.Reason, "", paneHeading("why it's safe"), f.Proof)
 		return title, strings.Join(b, "\n")
 	}
 	b = append(b, f.Reason)
@@ -331,7 +338,7 @@ func (m Model) reviewCard(cur int) (string, string) {
 			}
 			parts[i] = k + ": " + v
 		}
-		b = append(b, "", style.Heading.Render("cost per user type (inf = grows with your data)"), strings.Join(parts, ", "))
+		b = append(b, "", paneHeading("cost per user type (inf = grows with your data)"), strings.Join(parts, ", "))
 	}
 	return title, strings.Join(b, "\n")
 }

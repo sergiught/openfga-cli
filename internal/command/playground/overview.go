@@ -337,7 +337,7 @@ func overviewBarRows(ov *storeOverview, grown float64, w int) []string {
 			heading = "Recent changes by object type"
 		}
 	}
-	out := []string{viz.Fg(style.Muted, heading), ""}
+	out := []string{paneHeading(heading), ""}
 	switch {
 	case ov.tuplesErr, ov.capped && ov.changesErr: // capped bars count changes
 		return append(out, style.Faint.Render(unreadable), "")
@@ -373,7 +373,7 @@ func (m Model) overviewChangeRows(ov *storeOverview, w, room int) []string {
 	if ov.feed.kind == feedOldest {
 		heading = "First changes"
 	}
-	out := []string{viz.Fg(style.Muted, heading), ""}
+	out := []string{paneHeading(heading), ""}
 	switch {
 	case ov.changesErr:
 		return append(out, style.Faint.Render(unreadable))
