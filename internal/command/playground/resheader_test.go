@@ -375,26 +375,48 @@ func resizeTo(m Model, width int) Model {
 	return next.(Model)
 }
 
+// wideResolution is a tree of n arms, wider than any pane.
+func wideResolution(n int) *fga.ResNode {
+	root := &fga.ResNode{Name: "document:roadmap#viewer", Op: fga.ResUnion}
+	for i := range n {
+		root.Children = append(root.Children, &fga.ResNode{Name: root.Name, Users: []string{fmt.Sprintf("user:someone-with-a-long-name-%d", i)}})
+	}
+	return root
+}
+
 // The tree is laid out for its pane's width, so a resize lays it out again:
 // it ends up where opening it at that size would have put it.
 func TestResolutionTreeIsCentredAgainOnResize(t *testing.T) {
 	small := &fga.ResNode{Name: "document:roadmap#viewer", Users: []string{"user:anne"}, Granted: true, Via: "user:anne"}
-	for _, width := range []int{200, 90, 60} {
-		got, want := resizeTo(resolutionAt(t, 120, small, false), width), resolutionAt(t, width, small, false)
-		if g, w := ansi.Strip(got.resVP.View()), ansi.Strip(want.resVP.View()); g != w {
-			t.Errorf("resized from 120 to %d columns:\n%s\nopened at %d:\n%s", width, g, width, w)
+	for name, root := range map[string]*fga.ResNode{"small": small, "wide": wideResolution(5)} {
+		for _, width := range []int{200, 90, 60, 40} {
+			got, want := resizeTo(resolutionAt(t, 120, root, false), width), resolutionAt(t, width, root, false)
+			if g, w := ansi.Strip(got.resVP.View()), ansi.Strip(want.resVP.View()); g != w {
+				t.Errorf("%s tree resized from 120 to %d columns:\n%s\nopened at %d:\n%s", name, width, g, width, w)
+			}
 		}
 	}
 }
 
-// A tree wider than its pane keeps the reader's place while the window is
-// dragged: its layout is the same at both sizes.
-func TestResizeKeepsAWideResolutionTreesPlace(t *testing.T) {
-	wide := &fga.ResNode{Name: "document:roadmap#viewer", Op: fga.ResUnion}
-	for i := range 12 {
-		wide.Children = append(wide.Children, &fga.ResNode{Name: "document:roadmap#viewer", Users: []string{fmt.Sprintf("user:someone-with-a-long-name-%d", i)}})
+// A window made taller shows more of a tree scrolled to its end, not blank
+// rows under it.
+func TestTallerWindowKeepsTheResolutionTreeInThePane(t *testing.T) {
+	m := resolutionAt(t, 120, wideResolution(5), false)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 14})
+	m = next.(Model)
+	m.resVP.GotoBottom()
+	if m.resVP.YOffset() == 0 {
+		t.Fatal("the tree fits the short window, so there is nothing to scroll")
 	}
-	m := resolutionAt(t, 120, wide, false)
+	if m = resizeTo(m, 120); m.resVP.YOffset() != 0 {
+		t.Errorf("the whole tree fits, yet it is scrolled down %d rows:\n%s", m.resVP.YOffset(), ansi.Strip(m.resVP.View()))
+	}
+}
+
+// A tree wider than its pane keeps the place of a reader who panned it while
+// the window is dragged: its layout is the same at both sizes.
+func TestResizeKeepsAWideResolutionTreesPlace(t *testing.T) {
+	m := resolutionAt(t, 120, wideResolution(12), false)
 	before := m.resVP.Width()
 	m.resVP.SetXOffset(7)
 	m = resizeTo(m, 126)

@@ -1203,15 +1203,17 @@ func (m *Model) resize() {
 	if m.resVP.Width() == 0 {
 		m.resVP = viewport.New(viewport.WithWidth(w), viewport.WithHeight(rh))
 	} else {
-		oldW := m.resVP.Width()
+		before := m.resVP
 		m.resVP.SetWidth(w)
 		m.resVP.SetHeight(rh)
-		if m.showRes && oldW != w {
-			// A tree too wide for both sizes is laid out as before and keeps
-			// the reader's place.
-			body, x := m.resVP.GetContent(), m.resVP.XOffset()
+		m.resVP.SetYOffset(m.resVP.YOffset()) // back in range of a taller pane
+		if m.showRes && before.Width() != w {
 			m.refreshResVP()
-			if m.resVP.GetContent() == body {
+			// A tree too wide for both sizes is laid out as before: a reader who
+			// panned it away from its root keeps their place.
+			x := before.XOffset()
+			before.SetXOffset(rootScrollX(before.GetContent(), before.Width()))
+			if x != before.XOffset() && m.resVP.GetContent() == before.GetContent() {
 				m.resVP.SetXOffset(x)
 			}
 		}
