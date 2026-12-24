@@ -524,9 +524,12 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 		return m.connForm.Init()
 
 	case stepAuthDetails:
-		// Rebuilding would put the starting values back over typed ones.
+		// Rebuilding would put the starting values back over typed ones. A new
+		// profile's form goes with the sign-in it stands for: after None there is
+		// nothing left that a blank field could keep.
 		built := m.method + " " + trimURL(m.values.apiURL)
-		if m.authForm != nil && m.authFormFor == built {
+		holds := m.seed.existing || m.trip != nil || m.values.auth.Method == m.method
+		if m.authForm != nil && m.authFormFor == built && holds {
 			m.authForm.Resume()
 		} else {
 			m.authForm, m.authFormFor = m.newAuthForm(), built
@@ -574,10 +577,6 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 				t.modelID = ""
 			}
 			m.values.modelID = t.modelID
-		}
-		// A trip that never showed the sign-in leaves the form as it found it.
-		if m.trip != nil && m.authForm == nil {
-			m.authForm, m.authFormFor = m.trip.authForm, m.trip.authFormFor
 		}
 		m.trip, m.row = nil, rowSave
 	}

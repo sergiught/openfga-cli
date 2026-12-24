@@ -308,6 +308,39 @@ func TestWizardKeepsTheTypedSignInOnTheWayBack(t *testing.T) {
 		blank(t, m)
 	})
 
+	// None leaves nothing that a blank field could keep.
+	t.Run("None on the way back", func(t *testing.T) {
+		m := toReview(t)
+		openRow(t, m, rowSignIn) // leaves a form that may stay blank
+		enterToReview(t, m, fake)
+		escTo(t, m, stepAuthMethod)
+		m.authPick.SetCursor(3)
+		send(m, key("enter"))
+		if m.values.auth.Method != "" {
+			t.Fatalf("method = %q", m.values.auth.Method)
+		}
+		escTo(t, m, stepAuthMethod)
+		m.authPick.SetCursor(0)
+		send(m, key("enter"))
+		blank(t, m)
+	})
+	t.Run("None on the sign-in row", func(t *testing.T) {
+		m := toReview(t)
+		openRow(t, m, rowSignIn)
+		send(m, key("enter"))
+		escTo(t, m, stepAuthMethod)
+		m.authPick.SetCursor(3)
+		send(m, key("enter"))
+		enterToReview(t, m, fake)
+		if m.values.auth.Method != "" {
+			t.Fatalf("method = %q", m.values.auth.Method)
+		}
+		escTo(t, m, stepAuthMethod)
+		m.authPick.SetCursor(0)
+		send(m, key("enter"))
+		blank(t, m)
+	})
+
 	t.Run("an existing profile keeps a new token", func(t *testing.T) {
 		p := oldProfile(config.Auth{Method: config.AuthAPIToken, Token: "stored"})
 		m, _, existing := existingWizard(t, profileCLI(t, p))
