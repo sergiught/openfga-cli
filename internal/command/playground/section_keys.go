@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
@@ -37,6 +39,26 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.status = "detail view"
 			}
 			return m, nil
+		}
+	}
+	// Narrow windows hide the detail pane: tab shows it full-width (enter too
+	// where it is otherwise unbound), tab again or esc returns to the list.
+	// API Logs keeps tab for its detail sections once the detail is open.
+	if m.splitNarrow() && m.hasDetail() {
+		open := key == "tab" || (key == "enter" && (m.section == secTuples || m.section == secChanges || m.section == secAPILogs))
+		switch {
+		case open && !m.detailFull:
+			m.detailFull = true
+			m.refreshAPILogVP()
+			return m, nil
+		case key == "tab" && m.detailFull && m.section != secAPILogs:
+			m.detailFull = false
+			return m, nil
+		case key == "/" && m.detailFull:
+			// Bring the list back so the filter prompt is visible, then let
+			// the section start the filter.
+			m.detailFull = false
+			m.resize()
 		}
 	}
 	switch m.section {
@@ -118,6 +140,8 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 
 	case secStores:
 		switch key {
+		case "y":
+			return m.copySelected()
 		case "enter":
 			if it, ok := m.storesList.Selected(); ok && it.Index < len(m.stores) {
 				// Hoisted: selectStore mutates m through a pointer (renewing
@@ -158,11 +182,16 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			}
 			return m, nil
 		case "r":
+			if m.sectionLoading(secStores) {
+				return m, nil
+			}
 			m.beginLoad()
 			// A manual reload racing the refresh a create/delete already
 			// triggers (or another manual reload) must not let the older of
 			// the two overwrite the newer list.
 			m.storesGen++
+			m.markLoading(secStores)
+			m.dropOverviews()
 			return m, loadStoresCmd(m.ctx, m.client, m.storesGen)
 		}
 		cmd := m.storesList.Update(msg)
@@ -172,13 +201,35 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 		if cmd, ok := m.handleOptKey(key); ok {
 			return m, cmd
 		}
+		if m.opt.view != optNone {
+			// The bench and review views cover the graph: the keys that would
+			// reload, edit, switch, copy, scroll or pan it must not act on
+			// what is hidden. (space is review's accept key, handled above; in bench
+			// it reaches here.)
+			switch key {
+			case "e", "m", "r", "y", "left", "right", "h", "l", "b", "f", "space",
+				"shift+left", "shift+right", "shift+up", "shift+down":
+				return m, nil
+			}
+		}
 		switch key {
+		case "y":
+			return m.copySelected()
 		case "B":
 			cmd := m.openBench()
 			return m, cmd
 		case "e":
 			if m.storeID == "" {
 				m.status = "select a store first"
+				return m, nil
+			}
+			if !m.modelLoaded {
+				// The template would read as the store's model, one ctrl+s from
+				// replacing it.
+				m.status = "the model could not be read; r tries again"
+				if m.loading {
+					m.status = "the model is still loading"
+				}
 				return m, nil
 			}
 			m.editorOpen = true
@@ -204,9 +255,13 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			m.modelsGen++
 			return m, loadModelsCmd(m.reqCtx, m.client, m.storeID, m.modelsGen)
 		case "r":
+			if m.sectionLoading(secModel) {
+				return m, nil
+			}
 			if m.storeID != "" {
 				m.beginLoad()
 				m.modelGen++
+				m.markLoading(secModel)
 				return m, loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen)
 			}
 		case "v":
@@ -216,13 +271,13 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			m.stopOptimizer()
 			m.graphView = 1 - m.graphView
 			m.initGraphState()
-			m.graphVP.SetContent(m.renderGraph())
-			m.resetGraphScroll()
-			m.revealSelectedGraphCard()
+			body := m.renderGraph()
+			m.graphVP.SetContent(body)
+			m.openGraph(body)
 			if m.graphView == 1 {
-				m.status = "weighted graph — v for diagram"
+				m.status = "cost view — v for diagram"
 			} else {
-				m.status = "model diagram — v for weighted graph"
+				m.status = "model diagram — v for cost view"
 			}
 			return m, nil
 		case "tab", "shift+tab":
@@ -234,7 +289,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				delta = -1
 			}
 			b := m.selectGraphCard(delta)
-			if title := b.Y + 1; title >= m.graphVP.YOffset() && title < m.graphVP.YOffset()+m.graphVP.Height() {
+			if title := b.Y; title >= m.graphVP.YOffset() && title < m.graphVP.YOffset()+m.graphVP.Height() {
 				// Stop any scroll still heading for the card just left.
 				m.snapGraphTo(m.graphVP.YOffset())
 				return m, nil
@@ -279,6 +334,8 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 
 	case secTuples:
 		switch key {
+		case "y":
+			return m.copySelected()
 		case "a":
 			if m.storeID == "" {
 				m.status = "select a store first"
@@ -294,12 +351,26 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				return m, nil
 			}
 			return m.enterForm(formTupleFilter)
+		case "c":
+			if m.storeID == "" {
+				m.status = "select a store first"
+				return m, nil
+			}
+			if k, ok := m.selectedTuple(); ok {
+				return m.checkTuple(k)
+			}
+			return m, nil
 		case "d":
-			if it, ok := m.tuplesList.Selected(); ok && it.Index < len(m.tuples) {
-				k := m.tuples[it.Index].Key
+			if k, ok := m.selectedTuple(); ok {
+				styled := tupleParts(k.User, k.Relation, k.Object)
+				// Whatever the plain form adds after the tuple, such as its condition.
+				if rest := strings.TrimPrefix(fga.FormatTuple(k), k.User+" "+k.Relation+" "+k.Object); rest != "" {
+					styled += style.Faint.Render(safeText(rest))
+				}
 				m.confirm = &confirmAction{
 					action:  "Delete tuple",
 					subject: fga.FormatTuple(k),
+					styled:  styled,
 					run: func(m *Model) tea.Cmd {
 						if m.tupleMutating {
 							m.status = "tuple mutation already in progress"
@@ -317,9 +388,14 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			}
 			return m, nil
 		case "r":
+			if m.sectionLoading(secTuples) {
+				return m, nil
+			}
 			if m.storeID != "" {
 				m.beginLoad()
 				m.tuplesGen++
+				m.markLoading(secTuples)
+				m.dropObjectTuples()
 				return m, m.tuplesReloadCmd()
 			}
 		}
@@ -329,11 +405,14 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 	case secChanges:
 		switch key {
 		case "r":
+			if m.sectionLoading(secChanges) {
+				return m, nil
+			}
 			if m.storeID != "" {
 				m.beginLoad()
 				m.changesGen++
-				m.changesStale = false
-				return m, loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen)
+				cmd := m.loadChanges()
+				return m, cmd
 			}
 		}
 		cmd := m.changesList.Update(msg)
@@ -343,8 +422,8 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 		// While the resolution tree is open it captures navigation.
 		if m.showRes {
 			switch key {
-			case "r":
-				m.showRes = false
+			case "w":
+				m.closeRes()
 			case "p":
 				m.setResPathOnly(!m.resPathOnly)
 			case "left", "h":
@@ -365,29 +444,40 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			// unordered against that call — see TUI-F8. Same below.
 			cmd := m.enterQueryEdit()
 			return m, cmd
-		case "tab":
-			// Switch to the next mode and land in its first field, ready to type.
-			m.cycleQueryMode(1)
-			cmd := m.enterQueryEdit()
-			return m, cmd
-		case "shift+tab":
-			m.cycleQueryMode(-1)
-			cmd := m.enterQueryEdit()
-			return m, cmd
-		case "m":
+		case "ctrl+s":
+			// Run from normal mode: enter the form and submit it through the
+			// form's own path, so empty or invalid fields show the same error.
+			edit := m.enterQueryEdit()
+			if !m.editing {
+				return m, nil
+			}
+			nm, cmd := m.handleQueryForm(msg)
+			if mm, ok := nm.(Model); ok {
+				mm.refreshQuerySuggestions()
+				nm = mm
+			}
+			return nm, tea.Batch(edit, cmd)
+		case "m", "]", "tab":
 			// Browse modes without entering the form.
 			m.cycleQueryMode(1)
-		case "r":
-			// Show the Check resolution tree for the last check.
-			if m.hasResult && m.result.badge {
+		case "[", "shift+tab":
+			m.cycleQueryMode(-1)
+		case "w":
+			// Show why: the Check resolution tree for the last check.
+			if m.queryWhyReady() {
 				m.beginLoad()
-				m.resGen++
-				return m, expandCmd(m.reqCtx, m.client, m.storeID, m.modelID,
-					m.result.vals[0], m.result.vals[1], m.result.vals[2], m.resGen)
+				// Asking again about an assertion keeps it on screen.
+				m.resFromAssert = m.explaining()
+				why := m.startWhy(m.modelID, m.result.vals[0], m.result.vals[1], m.result.vals[2], m.result.qctx)
+				return m, why
 			}
-			m.status = "run a check first (r shows its resolution)"
+			m.status = m.whyRefusal("w")
 			return m, m.toasts.Push(toast.Info, m.status)
-		case "h":
+		case "a":
+			return m.saveAsAssertion()
+		case "y":
+			return m.copySelected()
+		case "H":
 			if len(m.history) == 0 {
 				m.status = "no recent queries yet"
 				return m, m.toasts.Push(toast.Info, m.status)
@@ -405,29 +495,43 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.status = "select a store first"
 				return m, nil
 			}
-			m.assertEditIdx = -1
+			if !m.assertionsLoaded {
+				// A write replaces the whole set, including what was never read.
+				m.status = "the assertions could not be read; r tries again"
+				if m.loading {
+					m.status = "the assertions are still loading"
+				}
+				return m, nil
+			}
+			m.assertEditing = nil
 			return m.enterForm(formWriteAssertion)
 		case "e":
 			if it, ok := m.assertionsList.Selected(); ok && it.Index < len(m.assertions) {
-				m.assertEditIdx = it.Index
+				a := m.assertions[it.Index]
+				m.assertEditing = &a
 				nm, cmd := m.enterForm(formWriteAssertion)
 				mm := nm.(Model)
-				a := m.assertions[it.Index]
-				mm.form.SetValues([]string{a.TupleKey.User, a.TupleKey.Relation, a.TupleKey.Object, strconv.FormatBool(a.Expectation), formatContextualTuples(a.ContextualTuples), formatContextJSON(a.Context)})
+				if mm.form == nil { // a write is in flight; enterForm set the status
+					return mm, cmd
+				}
+				hasContext := len(a.Context) > 0 || len(a.ContextualTuples) > 0
+				mm.form.SetValues([]string{a.TupleKey.User, a.TupleKey.Relation, a.TupleKey.Object, strconv.FormatBool(a.Expectation), strconv.FormatBool(hasContext), formatContextJSON(a.Context), formatContextualTuples(a.ContextualTuples)})
+				syncAssertionContext(mm.form)
 				return mm, cmd
 			}
 			return m, nil
 		case "d":
 			if it, ok := m.assertionsList.Selected(); ok && it.Index < len(m.assertions) {
 				a := m.assertions[it.Index]
-				exp := "expect allow"
+				exp := "expect allowed"
 				if !a.Expectation {
-					exp = "expect deny"
+					exp = "expect denied"
 				}
 				label := a.TupleKey.User + " " + a.TupleKey.Relation + " " + a.TupleKey.Object
 				m.confirm = &confirmAction{
 					action:  "Delete assertion",
 					subject: label,
+					styled:  tupleParts(a.TupleKey.User, a.TupleKey.Relation, a.TupleKey.Object),
 					detail:  exp,
 					run: func(m *Model) tea.Cmd {
 						if m.assertionsWriting {
@@ -450,6 +554,8 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 						m.beginLoad()
 						m.assertionsWriting = true
 						m.assertionWriteGen++
+						m.assertOrderNext = list
+						m.assertDraft = nil
 						m.mutationStatus = "deleting assertion…"
 						m.status = m.mutationStatus
 						return writeAssertionsCmd(m.ctx, m.client,
@@ -459,28 +565,51 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			}
 			return m, nil
 		case "enter":
+			// Run in place: the row and detail show the verdict; Tuple Queries
+			// and its result are untouched.
+			if it, ok := m.assertionsList.Selected(); ok && it.Index < len(m.assertions) {
+				m.beginLoad()
+				m.assertGen++
+				m.assertExplain = false
+				m.status = "running assertion…"
+				return m, runOneAssertionCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, it.Index, m.assertions[it.Index], m.assertGen)
+			}
+			return m, nil
+		case "w":
+			// Why: run the assertion and open its resolution tree in Tuple
+			// Queries; closing the tree returns here, on the same row.
 			if it, ok := m.assertionsList.Selected(); ok && it.Index < len(m.assertions) {
 				a := m.assertions[it.Index]
 				u, rel, obj := a.TupleKey.User, a.TupleKey.Relation, a.TupleKey.Object
-				// Run the assertion (updates its badge) and open its resolution
-				// tree in the Query panel. Seed only the query coordinates for the
-				// resolution header — leave hasResult false so no verdict shows
-				// until the real Check lands (assertOneMsg); pre-populating a
-				// zero-value result would flash a fabricated "✗ DENIED".
+				// Seed only the query coordinates for the resolution header and
+				// leave hasResult false until the real Check lands (assertOneMsg).
 				m.section = secQuery
-				m.result = queryResultMsg{badge: true, vals: [3]string{u, rel, obj}, mode: "check"}
+				// Seed the check mode: park whatever mode the user left on so
+				// its result and fields are kept, not overwritten.
+				if m.qmode != 0 {
+					m.setQueryMode(0)
+				}
+				m.resFromAssert = true
+				m.assertExplain = true
+				qc := queryCtx{context: a.Context, contextual: a.ContextualTuples}
+				m.result = queryResultMsg{modelID: m.assertModelID, badge: true, vals: [3]string{u, rel, obj}, mode: "check", qctx: qc}
 				m.hasResult = false
-				// Two concurrent commands fire here (the assertion check and its
-				// resolution tree) — each needs its own begin so the spinner
-				// doesn't stop the moment whichever lands first.
+				m.answersDropped = false // the note is about another question
+				// Two concurrent commands (the check and its tree) each need
+				// their own begin so the spinner outlasts whichever lands first.
 				m.beginLoad()
 				m.beginLoad()
 				m.assertGen++
-				m.resGen++
+				// A query still in flight is superseded: its result must not close
+				// this tree or overwrite the result seeded above.
+				m.queryGen++
+				m.cancelPath()
+				m.queryPendingGen = 0
 				m.status = "resolving assertion…"
+				why := m.startWhy(m.assertModelID, u, rel, obj, qc)
 				return m, tea.Batch(
 					runOneAssertionCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, it.Index, a, m.assertGen),
-					expandCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, u, rel, obj, m.resGen),
+					why,
 				)
 			}
 			return m, nil
@@ -494,10 +623,14 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			m.status = "running assertions…"
 			return m, runAssertionsCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, m.assertions, m.assertGen)
 		case "r":
+			if m.sectionLoading(secAssertions) {
+				return m, nil
+			}
 			if m.storeID != "" {
 				m.beginLoad()
 				m.assertLoadGen++
-				return m, loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen)
+				cmd := m.loadAssertions(m.modelID)
+				return m, cmd
 			}
 		}
 		cmd := m.assertionsList.Update(msg)
@@ -509,7 +642,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 		}
 		entries := m.recorder.Snapshot()
 		switch key {
-		case "up":
+		case "up", "k":
 			if m.apiLogSel > 0 {
 				m.apiLogSel--
 				m.apiLogHScroll = 0
@@ -517,7 +650,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.apiLogVP.GotoTop()
 			}
 			return m, nil
-		case "down":
+		case "down", "j":
 			if m.apiLogSel < len(entries)-1 {
 				m.apiLogSel++
 				m.apiLogHScroll = 0
@@ -525,12 +658,12 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.apiLogVP.GotoTop()
 			}
 			return m, nil
-		case "j":
-			// Scroll the detail section down (arrows drive the list, so the body
-			// gets its own keys).
+		case "J":
+			// Scroll the detail section down (j/k and the arrows drive the list,
+			// so the body gets its own keys).
 			m.apiLogVP.ScrollDown(apiLogScrollStep)
 			return m, nil
-		case "k":
+		case "K":
 			m.apiLogVP.ScrollUp(apiLogScrollStep)
 			return m, nil
 		case "tab":
@@ -558,26 +691,37 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				m.apiLogHScroll += apiLogHStep
 			}
 			return m, nil
-		case "pgdown", "f", "space":
+		case "pgdown", "pgup", "home", "g", "end", "G":
+			// The request list pages and jumps like every other list; f/b/space
+			// still page the detail below it.
+			_, h := m.contentSize()
+			if sel := listJump(key, m.apiLogSel, len(entries), h); sel != m.apiLogSel {
+				m.apiLogSel = sel
+				m.apiLogHScroll = 0
+				m.refreshAPILogVP()
+				m.apiLogVP.GotoTop()
+			}
+			return m, nil
+		case "f", "space":
 			m.apiLogVP.PageDown()
 			return m, nil
-		case "pgup", "b":
+		case "b":
 			m.apiLogVP.PageUp()
 			return m, nil
-		case "d":
+		case "ctrl+d":
 			m.apiLogVP.HalfPageDown()
 			return m, nil
-		case "u":
+		case "ctrl+u":
 			m.apiLogVP.HalfPageUp()
 			return m, nil
-		case "c":
+		case "v":
 			m.apiLogPretty = !m.apiLogPretty
 			m.refreshAPILogVP()
 			m.apiLogVP.GotoTop()
 			if m.apiLogPretty {
-				m.status = "readable bodies"
+				m.status = "pretty bodies"
 			} else {
-				m.status = "compact bodies"
+				m.status = "raw bodies"
 			}
 			return m, nil
 		case "x":
@@ -605,18 +749,18 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 	if m.wb.running {
 		switch key {
-		case "n", "e", "r", "R", "c", "v", "up", "k", "down", "j", "enter", "space", "d":
+		case "a", "n", "e", "t", "T", "c", "v", "up", "k", "down", "j", "enter", "space", "d":
 			return m, m.wbStatus(toast.Info, "tests running…")
 		}
 	}
 	switch key {
-	case "n":
+	case "a", "n":
 		return m.openWorkbenchNewPrompt()
 	case "e":
 		return m.openWorkbenchEditor()
-	case "r":
+	case "t":
 		return m.runSuite("")
-	case "R":
+	case "T":
 		tf, _, ok := m.wbSelectedFile()
 		if !ok {
 			return m, nil
@@ -631,17 +775,25 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 			if m.wb.coverageErr != "" {
 				return m, m.wbStatus(toast.Info, "coverage unavailable: "+m.wb.coverageErr)
 			}
-			return m, m.wbStatus(toast.Info, "run tests first (r) to see coverage")
+			return m, m.wbStatus(toast.Info, "run tests first (t) to see coverage")
 		}
 		m.wb.showCoverage = !m.wb.showCoverage
 		if m.wb.showCoverage {
 			m.wb.verbose = false
 			m.wb.covScroll = 0
-			return m, m.wbStatus(toast.Info, "coverage — c to hide")
+			return m, m.wbToggle("coverage — c to hide")
 		}
-		return m, m.wbStatus(toast.Info, "coverage hidden")
+		return m, m.wbToggle("coverage hidden")
 	case "v":
 		return m, m.toggleVerbose()
+	case "pgdown", "pgup", "home", "g", "end", "G":
+		if m.wb.showCoverage && m.wb.coverage != nil {
+			return m, nil
+		}
+		_, h := m.contentSize()
+		m.wb.treeSel = listJump(key, m.wb.treeSel, len(m.wbVisibleNodes()), h)
+		m.wb.detailScroll = 0
+		m.clampWbTreeSel()
 	case "up", "k":
 		// The coverage report isn't a cursor list — while it's shown, up/k
 		// scroll it (mirroring the wheel; see handleWheel) instead of moving
@@ -716,11 +868,71 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 				}
 				// Re-run the suite so results/coverage no longer reflect the
 				// deleted file.
-				_, cmd := m.runSuite("")
-				return tea.Batch(done, cmd)
+				return tea.Batch(done, m.rerunSuite())
 			},
 		}
 		return m, nil
 	}
 	return m, nil
+}
+
+// listJump is where a cursor on row sel of n rows lands for a paging or jump
+// key in a pane h rows tall; keys that are not one of those leave it alone.
+func listJump(key string, sel, n, h int) int {
+	page := max(h-2, 1)
+	switch key {
+	case "pgdown":
+		sel += page
+	case "pgup":
+		sel -= page
+	case "home", "g":
+		sel = 0
+	case "end", "G":
+		sel = n - 1
+	}
+	return max(min(sel, n-1), 0)
+}
+
+// saveAsAssertion saves the check on screen as an assertion of the model it ran
+// with, expecting the answer it was just given.
+func (m Model) saveAsAssertion() (tea.Model, tea.Cmd) {
+	var refusal string
+	switch {
+	case m.qmode != 0:
+		refusal = "only a check can be saved as an assertion"
+	case m.queryPendingGen != 0:
+		refusal = "the query is still running"
+	case !m.queryWhyReady():
+		refusal = "run a check first"
+	case m.assertionsWriting:
+		refusal = "assertion write already in progress"
+	}
+	if refusal != "" {
+		m.status = refusal
+		return m, m.toasts.Push(toast.Info, m.status)
+	}
+	r := m.result
+	a := openfga.Assertion{
+		TupleKey:         openfga.CheckRequestTupleKey{User: r.vals[0], Relation: r.vals[1], Object: r.vals[2]},
+		Expectation:      r.ok,
+		ContextualTuples: r.qctx.contextual,
+		Context:          r.qctx.context,
+	}
+	m.beginLoad()
+	m.assertionsWriting = true
+	m.assertionWriteGen++
+	m.mutationStatus = "saving assertion…"
+	m.status = m.mutationStatus
+	return m, saveAssertionCmd(m.ctx, m.client, m.mutationOrigin(m.storeID, r.modelID, m.assertionWriteGen), a)
+}
+
+// selectedTuple is the highlighted row of the Tuples list, if there is one.
+func (m Model) selectedTuple() (openfga.TupleKey, bool) {
+	if m.tuplesList == nil {
+		return openfga.TupleKey{}, false
+	}
+	if it, ok := m.tuplesList.Selected(); ok && it.Index < len(m.tuples) {
+		return m.tuples[it.Index].Key, true
+	}
+	return openfga.TupleKey{}, false
 }

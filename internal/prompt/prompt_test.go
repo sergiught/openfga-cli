@@ -64,8 +64,8 @@ func TestNoInputDisablesPrompts(t *testing.T) {
 	if interactive(cmd) {
 		t.Fatal("--no-input must disable prompting")
 	}
-	if got := Ask(cmd, "value", "default"); got != "default" {
-		t.Fatalf("Ask() = %q, want default under --no-input", got)
+	if got, err := Ask(cmd, "value", "default"); got != "default" || err != nil {
+		t.Fatalf("Ask() = %q, %v, want default under --no-input", got, err)
 	}
 }
 
@@ -79,5 +79,42 @@ func TestNeedsForceEnvelope(t *testing.T) {
 	}
 	if clierr.Code(ErrNeedsForce) != 1 {
 		t.Errorf("Code = %d, want 1", clierr.Code(ErrNeedsForce))
+	}
+}
+
+func TestReadSecretCtrlCExits130(t *testing.T) {
+	_, err := readSecret(strings.NewReader("ab\x03"))
+	if clierr.Code(err) != clierr.CodeCanceled || err.Error() != "canceled" {
+		t.Fatalf("err = %v code %d, want canceled/%d", err, clierr.Code(err), clierr.CodeCanceled)
+	}
+}
+
+func TestReadSecret(t *testing.T) {
+	for _, tc := range []struct {
+		name, in, want string
+		err            error
+	}{
+		{"enter CR", "abc\r", "abc", nil},
+		{"enter LF", "abc\n", "abc", nil},
+		{"backspace over multibyte rune", "a\u00e9\x7f\r", "a", nil},
+		{"backspace 0x08", "ab\b\r", "a", nil},
+		{"backspace on empty", "\x7f\x7fa\r", "a", nil},
+		{"ctrl+u clears all", "abc def\x15x\r", "x", nil},
+		{"ctrl+w deletes last word", "abc def\x17x\r", "abc x", nil},
+		{"ctrl+w without space clears", "abc\x17x\r", "x", nil},
+		{"arrow key skipped", "ab\x1b[Acd\r", "abcd", nil},
+		{"SS3 arrow skipped", "ab\x1bOBcd\r", "abcd", nil},
+		{"parameterised sequence skipped", "a\x1b[1;5Cb\r", "ab", nil},
+		{"ctrl+c cancels", "ab\x03", "", errInterrupted},
+		{"lone esc keeps next byte", "a\x1bxb\r", "axb", nil},
+		{"ctrl+d on empty aborts", "\x04", "", ErrAborted},
+		{"ctrl+d after input ignored", "ab\x04\r", "ab", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := readSecret(strings.NewReader(tc.in))
+			if got != tc.want || !errors.Is(err, tc.err) {
+				t.Fatalf("readSecret(%q) = %q, %v; want %q, %v", tc.in, got, err, tc.want, tc.err)
+			}
+		})
 	}
 }

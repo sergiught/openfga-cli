@@ -328,14 +328,17 @@ func openFile(t *testing.T, h *harness) {
 	topAs[*eventFile](t, h)
 }
 
-func TestAnEmptyPathAsksForOne(t *testing.T) {
+func TestLoadEventEmptyPathIsInline(t *testing.T) {
 	h := newHarness(t, freshRule(), nil, openTrigger)
 	openFile(t, h)
 	h.typeText("   ")
 	h.press("enter")
 	topAs[*eventFile](t, h)
-	if toast := h.lastToast(); !toast.Err || toast.Text != "type the path of an event file" {
-		t.Fatalf("toast = %+v", toast)
+	if v := plain(h.view(100, 30)); !strings.Contains(v, "type the path of an event file") {
+		t.Fatalf("the note row lacks the message:\n%s", v)
+	}
+	if len(h.toasts) != 0 {
+		t.Fatalf("a toast was raised: %+v", h.toasts)
 	}
 }
 
@@ -413,5 +416,27 @@ func TestCancellingTheDiscardKeepsTheText(t *testing.T) {
 		if got := topAs[*eventPaste](t, h); got != p || got.area.Value() != `{"type"` {
 			t.Fatalf("after %q: same=%v value=%q", k, got == p, got.area.Value())
 		}
+	}
+}
+
+func TestEventPasteRefusesOver256KB(t *testing.T) {
+	h := newHarness(t, freshRule(), nil, openTrigger)
+	p := openPaste(t, h)
+	h.send(tea.PasteMsg{Content: "{}"})
+	h.send(tea.PasteMsg{Content: strings.Repeat("a", 300<<10)})
+	if got := p.area.Value(); got != "{}" {
+		t.Fatalf("value changed to %d bytes", len(got))
+	}
+	if toast := h.lastToast(); !strings.Contains(toast.Text, "256 KB") {
+		t.Fatalf("toast = %+v", toast)
+	}
+}
+
+func TestEventPasteStopsBlinkingOver16KiB(t *testing.T) {
+	h := newHarness(t, freshRule(), nil, openTrigger)
+	p := openPaste(t, h)
+	h.send(tea.PasteMsg{Content: strings.Repeat("a", 20<<10)})
+	if p.area.Styles().Cursor.Blink {
+		t.Fatal("cursor still blinks over 16 KiB")
 	}
 }

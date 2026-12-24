@@ -204,6 +204,7 @@ func TestTestResultsWheelIgnoredWhileRunning(t *testing.T) {
 func TestTestResultsFooterKeepsEscAndNavAcrossWidths(t *testing.T) {
 	for _, w := range []int{80, 100, 120} {
 		m := Model{section: secTestResults, focus: shell.FocusPanel, width: w}
+		wbSeedDocuments(&m)
 		keys := append(append([]string{}, m.statusKeys()...), "? help")
 		joined := strings.Join(keys, " ")
 		if !strings.Contains(joined, "esc") {
@@ -229,14 +230,16 @@ func TestTestResultsFooterKeepsEscAndNavAcrossWidths(t *testing.T) {
 func TestTestResultsFooterDropsLeastEssentialHintsWhenNarrow(t *testing.T) {
 	wide := Model{section: secTestResults, focus: shell.FocusPanel, width: 120}
 	narrow := Model{section: secTestResults, focus: shell.FocusPanel, width: 80}
+	wbSeedDocuments(&wide)
+	wbSeedDocuments(&narrow)
 	wideFooter := strings.Join(wide.statusKeys(), " ")
 	narrowFooter := strings.Join(narrow.statusKeys(), " ")
 
-	if !strings.Contains(wideFooter, "R run file") {
-		t.Fatalf("a 120-col footer should still advertise R run file: %s", wideFooter)
+	if !strings.Contains(wideFooter, "T run file") {
+		t.Fatalf("a 120-col footer should still advertise T run file: %s", wideFooter)
 	}
-	if strings.Contains(narrowFooter, "R run file") {
-		t.Fatalf("an 80-col footer should drop the less essential R run file hint to make room: %s", narrowFooter)
+	if strings.Contains(narrowFooter, "T run file") {
+		t.Fatalf("an 80-col footer should drop the less essential T run file hint to make room: %s", narrowFooter)
 	}
 	if !strings.Contains(narrowFooter, "esc") || !strings.Contains(narrowFooter, "select") {
 		t.Fatalf("an 80-col footer must still keep esc and navigation: %s", narrowFooter)
@@ -344,7 +347,7 @@ func TestTestResultsCommandsGiveRunningFeedbackWhileRunning(t *testing.T) {
 	mod.focus = shell.FocusPanel
 	mod.wb.running = true
 
-	for _, k := range []string{"r", "R", "c", "v", "down"} {
+	for _, k := range []string{"t", "T", "c", "v", "down"} {
 		var tm tea.Model = mod
 		tm, cmd := tm.Update(key(k))
 		if cmd == nil {
@@ -415,7 +418,7 @@ func TestToggleVerboseWhileCoverageShownLeavesCoverageAndShowsExplanation(t *tes
 	}
 
 	body := stripANSIView(m.sectionBody())
-	if strings.Contains(body, "coverage:") {
+	if strings.Contains(body, "Coverage") {
 		t.Fatalf("after leaving coverage for the explanation, coverage should no longer render; got:\n%s", body)
 	}
 	if !strings.Contains(body, "anne-cannot-view") {

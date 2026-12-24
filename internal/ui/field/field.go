@@ -7,14 +7,17 @@ import (
 	"image/color"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	binding "charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 type fieldKind int
@@ -42,26 +45,67 @@ type Field struct {
 	options  []string // kindSelect choices
 	sel      int      // kindSelect index
 	validate func(string) error
+	atSubmit func(string) error // checked on submit only, never on blur
 	err      string
-	seed     string // what the last SetValues or Reset gave it
-	set      string // value() right after that
+	suggest  []string          // kindText candidates; nil means suggestions are off
+	notes    map[string]string // what the matches line says after a highlighted candidate
+	seed     string            // what the last SetValues or Reset gave it
+	set      string            // value() right after that
+	entered  bool              // the caret is placed for editing, not at the start for reading
+	oneHint  bool              // kindText: an empty input shows its candidates (see NewSuggested)
+	inline   bool              // kindToggle: drawn beside its label (see NewSwitch)
 }
+
+// maxTextRunes caps what can be typed or pasted into a single-line field,
+// masked or not; text areas are not capped. It is far above any real value,
+// because a field cuts without a word and forms write their values back.
+const maxTextRunes = 256 << 10
 
 // New returns a text field with the given label and placeholder.
 func New(label, placeholder string) *Field {
 	in := textinput.New()
 	in.Placeholder = placeholder
 	in.Prompt = ""
+	// A single-line value is a name, id or path; a megabyte of keys or paste
+	// would make every redraw re-window it.
+	in.CharLimit = maxTextRunes
 	// Theme the input so it matches the rest of the UI: the library defaults
 	// leak a 256-color placeholder gray and a white reverse-video cursor.
 	st := in.Styles()
 	text := lipgloss.NewStyle().Foreground(style.Fg)
-	placeholderStyle := lipgloss.NewStyle().Foreground(style.Faintc)
-	st.Focused.Text, st.Focused.Placeholder = text, placeholderStyle
-	st.Blurred.Text, st.Blurred.Placeholder = text, placeholderStyle
+	ph := PlaceholderStyle()
+	st.Focused.Text, st.Focused.Placeholder = text, ph
+	st.Blurred.Text, st.Blurred.Placeholder = text, ph
+	st.Focused.Suggestion, st.Blurred.Suggestion = ph.Italic(false), ph.Italic(false)
 	st.Cursor.Color = style.Primary
 	in.SetStyles(st)
 	return &Field{kind: kindText, label: label, in: in}
+}
+
+// NewExample is New for a placeholder that is an example value: it reads
+// "e.g. <example>" so it can't be mistaken for typed text.
+func NewExample(label, example string) *Field {
+	return New(label, "e.g. "+example)
+}
+
+// NewSuggested is NewExample for a field given candidates by SetSuggestions. It
+// shows one hint at a time: while it is empty and focused, the candidates in the
+// input itself, or the example when it has none. Empty and not focused, it is
+// blank.
+func NewSuggested(label, example string) *Field {
+	f := NewExample(label, example)
+	f.oneHint = true
+	return f
+}
+
+// PlaceholderStyle renders placeholders faint and italic, so they stay
+// distinguishable from typed text without colour (the mono theme).
+func PlaceholderStyle() lipgloss.Style {
+	st := lipgloss.NewStyle().Foreground(style.Faintc).Italic(true)
+	if style.Active.Name == "mono" {
+		st = st.Faint(true)
+	}
+	return st
 }
 
 // NewArea returns a multi-line text field, for values such as expressions whose
@@ -80,24 +124,19 @@ func NewArea(label, placeholder string) *Field {
 	a.MaxContentHeight = 10000
 	a.KeyMap.InsertNewline = binding.NewBinding(binding.WithKeys("alt+enter", "shift+enter", "ctrl+j"))
 	f := &Field{kind: kindArea, label: label, area: a}
-	f.styleArea(nil)
+	f.styleArea()
 	return f
 }
 
-// styleArea themes an area like New themes a text input, with bg behind the
-// focused text when it is set.
-func (f *Field) styleArea(bg color.Color) {
+// styleArea themes an area like New themes a text input.
+func (f *Field) styleArea() {
 	text := lipgloss.NewStyle().Foreground(style.Fg)
-	placeholder := lipgloss.NewStyle().Foreground(style.Faintc)
+	placeholder := PlaceholderStyle()
 	focused := lipgloss.NewStyle()
-	if bg != nil {
-		text, placeholder, focused = text.Background(bg), placeholder.Background(bg), focused.Background(bg)
-	}
 	st := f.area.Styles()
 	st.Focused = textarea.StyleState{Base: focused, Text: text, CursorLine: text, Placeholder: placeholder, EndOfBuffer: focused}
 	plain := lipgloss.NewStyle().Foreground(style.Fg)
-	faint := lipgloss.NewStyle().Foreground(style.Faintc)
-	st.Blurred = textarea.StyleState{Text: plain, CursorLine: plain, Placeholder: faint}
+	st.Blurred = textarea.StyleState{Text: plain, CursorLine: plain, Placeholder: placeholder}
 	st.Cursor.Color = style.Primary
 	f.area.SetStyles(st)
 }
@@ -106,6 +145,14 @@ func (f *Field) styleArea(bg color.Color) {
 // the choice; its value is "true"/"false".
 func NewToggle(label, onLabel, offLabel string, on bool) *Field {
 	return &Field{kind: kindToggle, label: label, onLabel: onLabel, offLabel: offLabel, on: on}
+}
+
+// NewSwitch is an on/off toggle that shows only its current value, on the label's
+// row when both fit there.
+func NewSwitch(label string, on bool) *Field {
+	f := NewToggle(label, "on", "off", on)
+	f.inline = true
+	return f
 }
 
 // NewSelect returns a field that cycles through options with ←→ or space; its
@@ -123,6 +170,14 @@ func (f *Field) WithValidate(fn func(string) error) *Field {
 	return f
 }
 
+// WithSubmitCheck attaches a check that runs on submit only, never when
+// leaving the field: for rules an empty value breaks, so that navigating past
+// an empty field never nags.
+func (f *Field) WithSubmitCheck(fn func(string) error) *Field {
+	f.atSubmit = fn
+	return f
+}
+
 // Secret marks a text field as sensitive: its value is echoed as a dot mask
 // while typing so API tokens and client secrets are never shown in cleartext.
 // No-op on non-text fields.
@@ -132,6 +187,18 @@ func (f *Field) Secret() *Field {
 		f.in.EchoCharacter = '•'
 	}
 	return f
+}
+
+// SetTint colours a text field's typed text, focused or not; the placeholder
+// and the suggestion keep theirs. No-op on other fields.
+func (f *Field) SetTint(c color.Color) {
+	if f.kind != kindText {
+		return
+	}
+	st := f.in.Styles()
+	st.Focused.Text = st.Focused.Text.Foreground(c)
+	st.Blurred.Text = st.Blurred.Text.Foreground(c)
+	f.in.SetStyles(st)
 }
 
 // --- per-field behavior, dispatched on kind ---
@@ -145,6 +212,39 @@ func (f *Field) focus() tea.Cmd {
 		return f.area.Focus()
 	}
 	return nil
+}
+
+// enter focuses the field. The first time, its caret goes after the value, so
+// typing adds to it; a caret already placed stays where it is.
+func (f *Field) enter() tea.Cmd {
+	if !f.entered {
+		f.entered = true
+		f.caretToEdge()
+	}
+	return f.focus()
+}
+
+// leave blurs the field and shows its value from the start again.
+func (f *Field) leave() {
+	f.blur()
+	f.entered = false
+	f.caretToEdge()
+}
+
+// caretToEdge puts the caret after the value while the field is edited and
+// before it otherwise, which scrolls a value wider than the field to the edge
+// that matters.
+func (f *Field) caretToEdge() {
+	switch {
+	case f.kind == kindArea && f.entered:
+		f.area.MoveToEnd()
+	case f.kind == kindArea:
+		f.area.MoveToBegin()
+	case f.kind == kindText && f.entered:
+		f.in.CursorEnd()
+	case f.kind == kindText:
+		f.in.SetCursor(0)
+	}
 }
 
 func (f *Field) blur() {
@@ -189,9 +289,127 @@ func (f *Field) update(msg tea.Msg) tea.Cmd {
 		f.area, cmd = f.area.Update(msg)
 		return cmd
 	}
+	if f.suggest != nil {
+		// right accepts the shown suggestion only at the end of the text;
+		// mid-text it keeps moving the cursor.
+		atEnd := f.in.Position() >= len([]rune(f.in.Value()))
+		f.in.KeyMap.AcceptSuggestion.SetEnabled(atEnd)
+		// Accepting takes the suggestion whole, so a name typed in another case
+		// ends up spelled as the model has it.
+		if k, ok := msg.(tea.KeyPressMsg); ok && atEnd && binding.Matches(k, f.in.KeyMap.AcceptSuggestion) {
+			if s := f.in.CurrentSuggestion(); offersCompletion(s, f.in.Value()) {
+				f.in.SetValue(s)
+				f.in.CursorEnd()
+				return nil
+			}
+		}
+	}
 	var cmd tea.Cmd
 	f.in, cmd = f.in.Update(msg)
 	return cmd
+}
+
+// matchesLine is the faint line of candidates matching the field's value, cut
+// to width with an ellipsis; the ghost candidate is bold and followed by its
+// note, and leading candidates are dropped to keep it in sight. It is empty
+// unless the field is a focused, suggestion-enabled text field with something
+// to show.
+func (f *Field) matchesLine(width int) string {
+	if f.kind != kindText || len(f.suggest) == 0 || !f.in.Focused() || width < 2 {
+		return ""
+	}
+	val := f.in.Value()
+	if val == "" && f.oneHint {
+		return "" // the input itself lists them
+	}
+	var matches []string
+	for _, s := range f.suggest {
+		if strings.HasPrefix(strings.ToLower(s), strings.ToLower(val)) {
+			matches = append(matches, s)
+		}
+	}
+	cur := -1
+	if val != "" {
+		cur = f.in.CurrentSuggestionIndex()
+	}
+	note := ""
+	if cur >= 0 && cur < len(matches) && f.notes[matches[cur]] != "" {
+		note = " · " + f.notes[matches[cur]]
+	}
+	// With something typed, one match is already the ghost text.
+	if len(matches) == 0 || len(matches) == 1 && note == "" && val != "" {
+		return ""
+	}
+	faint := lipgloss.NewStyle().Foreground(style.Faintc)
+	if style.Active.Name == "mono" {
+		faint = faint.Faint(true)
+	}
+	const skipped = "…  "
+	// The first candidate shown: the first of all, unless the highlighted one
+	// and its note would then end past the width.
+	start := 0
+	if cur > 0 && cur < len(matches) && width >= lipgloss.Width(skipped) {
+		end := lipgloss.Width(strings.Join(matches[:cur+1], "  ") + note)
+		for end > width && start < cur {
+			end -= lipgloss.Width(matches[start] + "  ")
+			if start == 0 {
+				end += lipgloss.Width(skipped)
+			}
+			start++
+		}
+	}
+	var b strings.Builder
+	used := 0
+	if start > 0 {
+		b.WriteString(faint.Render(skipped))
+		used = lipgloss.Width(skipped)
+	}
+	for i := start; i < len(matches); i++ {
+		s := matches[i]
+		w := lipgloss.Width(s)
+		sep := 0
+		if i > start {
+			sep = 2
+		}
+		if used+sep+w > width {
+			// Straight after a complete note the mark would read as part of
+			// it, so it is set apart, or left out.
+			if i == cur+1 && note != "" {
+				if used+lipgloss.Width("  …") <= width {
+					b.WriteString(faint.Render("  …"))
+				}
+				return b.String()
+			}
+			if used+1 > width {
+				break
+			}
+			b.WriteString(faint.Render("…"))
+			return b.String()
+		}
+		if sep > 0 {
+			b.WriteString(faint.Render("  "))
+		}
+		if i == cur {
+			// Mono cannot rely on faint+bold (many terminals cancel it out).
+			if style.Active.Name == "mono" {
+				b.WriteString(faint.Underline(true).Render(s))
+			} else {
+				b.WriteString(faint.Bold(true).Render(s))
+			}
+		} else {
+			b.WriteString(faint.Render(s))
+		}
+		used += sep + w
+		if i == cur && note != "" && used < width {
+			cut := ansi.Truncate(note, width-used, "…")
+			b.WriteString(faint.Render(cut))
+			used += lipgloss.Width(cut)
+			if cut != note {
+				break
+			}
+		}
+	}
+	return b.String()
 }
 
 // leaves reports whether moving the caret by d lines (±1) leaves the field:
@@ -247,17 +465,14 @@ func (f *Field) setValue(s string) {
 		return
 	case kindArea:
 		f.area.SetValue(sanitizeLines(s))
-		f.area.MoveToBegin() // as below: start where reading starts
+		f.caretToEdge()
 		return
 	}
-	f.in.SetValue(style.SanitizeTerminal(s))
-	// SetValue leaves the caret at the end, which scrolls a value wider than the
-	// field so only its tail is on screen — and the input marks no ellipsis, so
-	// "organization:{{ input.data.object.organization.id }}" is drawn as
-	// "ization:{{ input.data.object.organization.id }}" and reads as a corrupted
-	// value rather than a scrolled one. Every caller sets a value to show the
-	// user what is already there, so start where reading starts.
-	f.in.SetCursor(0)
+	clean := style.SanitizeTerminal(s)
+	// A loaded value is never cut, whatever its length.
+	f.in.CharLimit = max(maxTextRunes, utf8.RuneCountInString(clean))
+	f.in.SetValue(clean)
+	f.caretToEdge()
 }
 
 // setWidth resizes the input and re-windows its value. textinput works out
@@ -282,6 +497,7 @@ func (f *Field) setWidth(w int) {
 
 // setCursor moves the caret within the field's text. No-op on non-text fields.
 func (f *Field) setCursor(pos int) {
+	f.entered = true
 	switch f.kind {
 	case kindText:
 		f.in.SetCursor(pos)
@@ -338,22 +554,67 @@ func (f *Field) insert(text string) {
 	f.in.SetCursor(pos + len(clean))
 }
 
-// inputView renders the field's input line (no label), honoring focus and the
-// optional highlight background.
-func (f *Field) inputView(focused bool, hl color.Color) string {
+// textView is the input's window on its value, with an ellipsis over the first
+// cell when the start is scrolled out of sight: "ization:{{ … }}" on its own
+// reads as a corrupted value. The caret is never covered.
+func (f *Field) textView() string {
+	in := f.in
+	// The input draws its completion with or without the focus, so the copy
+	// drawn here is given none to match.
+	if !in.Focused() && in.ShowSuggestions {
+		in.SetSuggestions(nil)
+	}
+	view, val := in.View(), in.Value()
+	if f.in.EchoMode != textinput.EchoNormal || lipgloss.Width(val) <= f.in.Width() {
+		return view
+	}
+	shown := strings.TrimRight(ansi.Strip(view), " ")
+	if strings.HasPrefix(val, shown) || strings.HasPrefix(string([]rune(val)[f.in.Position():]), shown) {
+		return view
+	}
+	return ansi.TruncateLeft(view, 1, lipgloss.NewStyle().Foreground(style.Faintc).Render("…"))
+}
+
+// hintView is the input of an empty NewSuggested field: its candidates, cut to
+// the row with an ellipsis and with the caret on the first cell, or its example,
+// or nothing.
+func (f *Field) hintView(focused bool) string {
+	in := f.in
+	if !focused || !in.Focused() {
+		in.Placeholder = ""
+		return in.View()
+	}
+	if len(f.suggest) == 0 {
+		return in.View()
+	}
+	hint := []rune(ansi.Truncate(strings.Join(f.suggest, "  "), max(in.Width(), 0)+1, "…"))
+	// The input counts a placeholder in runes, which wide names overrun, so it
+	// draws only the caret's cell.
+	in.Placeholder = string(hint[:1])
+	in.SetWidth(0)
+	return in.View() + PlaceholderStyle().Render(string(hint[1:]))
+}
+
+// inputView renders the field's input line (no label), honoring focus.
+func (f *Field) inputView(focused bool) string {
 	switch f.kind {
 	case kindText:
-		return f.in.View()
+		if f.oneHint && f.in.Value() == "" {
+			return f.hintView(focused)
+		}
+		return f.textView()
 	case kindArea:
 		return f.area.View()
 	}
 	base := lipgloss.NewStyle()
-	if hl != nil && focused {
-		base = base.Background(hl)
-	}
-	if f.kind == kindSelect {
+	if f.kind == kindSelect || f.inline {
 		cur := ""
-		if len(f.options) > 0 {
+		switch {
+		case f.inline && f.on:
+			cur = f.onLabel
+		case f.inline:
+			cur = f.offLabel
+		case len(f.options) > 0:
 			cur = f.options[f.sel]
 		}
 		c := style.Fg
@@ -361,12 +622,18 @@ func (f *Field) inputView(focused bool, hl color.Color) string {
 			c = style.Primary
 		}
 		capSt := base.Foreground(style.Faintc)
-		return capSt.Render("‹ ") + base.Bold(true).Foreground(c).Render(cur) + capSt.Render(" ›")
+		return capSt.Render(icons.ASCII("‹ ")) + base.Bold(true).Foreground(c).Render(cur) + capSt.Render(icons.ASCII(" ›"))
 	}
 	choice := func(sel bool, label string) string {
 		mark, st := "○", base.Foreground(style.Faintc)
+		if icons.Current() == icons.ModeOff {
+			mark = "( )"
+		}
 		if sel {
 			mark = "◉"
+			if icons.Current() == icons.ModeOff {
+				mark = "(*)"
+			}
 			c := style.Fg
 			if focused {
 				c = style.Primary
@@ -383,37 +650,17 @@ type Form struct {
 	fields    []*Field
 	focus     int
 	completed bool
-	width     int         // content width, for the focused row's full-width highlight
-	height    int         // maximum rendered rows; 0 means unconstrained
-	highlight color.Color // focused-row background; nil disables highlighting
-	visible   []bool      // per-field visibility; nil means every field is visible
+	blurred   bool   // no field has the keyboard, so none draws as focused
+	width     int    // content width of the labels
+	height    int    // maximum rendered rows; 0 means unconstrained
+	visible   []bool // per-field visibility; nil means every field is visible
+	offers    bool   // some field has offered completions; every field then gets a note row
+	resting   string // the hint on a blurred form's focused field; "" means no mark
+	drawn     []int  // the field on each row of the last View, -1 for none
 }
 
 // NewForm builds a form; the first field takes focus on Init.
 func NewForm(fields ...*Field) *Form { return &Form{fields: fields} }
-
-// SetHighlight sets the background that marks the focused field's row (label +
-// input). Unfocused fields render with no background so only the active field
-// is emphasized. The focused input carries the same background so its row fills
-// cleanly; blurred inputs stay transparent.
-func (f *Form) SetHighlight(c color.Color) {
-	f.highlight = c
-	for _, fl := range f.fields {
-		if fl.kind == kindArea {
-			fl.styleArea(c)
-			continue
-		}
-		if fl.kind != kindText {
-			continue // toggles carry the highlight via inputView
-		}
-		st := fl.in.Styles()
-		st.Focused.Text = lipgloss.NewStyle().Foreground(style.Fg).Background(c)
-		st.Focused.Placeholder = lipgloss.NewStyle().Foreground(style.Faintc).Background(c)
-		st.Blurred.Text = lipgloss.NewStyle().Foreground(style.Fg)
-		st.Blurred.Placeholder = lipgloss.NewStyle().Foreground(style.Faintc)
-		fl.in.SetStyles(st)
-	}
-}
 
 // SetWidth sizes every input to the available content width.
 func (f *Form) SetWidth(w int) {
@@ -441,8 +688,8 @@ func (f *Form) Init() tea.Cmd {
 	if len(f.fields) == 0 {
 		return nil
 	}
-	f.focus = 0
-	return f.fields[0].focus()
+	f.focus, f.blurred = 0, false
+	return f.fields[0].enter()
 }
 
 // Update routes keys: tab/down and shift+tab/up cycle, enter submits,
@@ -487,11 +734,16 @@ func (f *Form) Update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 	}
-	return f.fields[f.focus].update(msg)
+	fl := f.fields[f.focus]
+	before := fl.value()
+	cmd := fl.update(msg)
+	if fl.err != "" && fl.value() != before {
+		fl.err = "" // an error shows after leaving a field or on submit, never while typing
+	}
+	return cmd
 }
 
 func (f *Form) moveFocus(d int) tea.Cmd {
-	f.fields[f.focus].blur()
 	next := f.focus
 	for i := 0; i < len(f.fields); i++ {
 		next = (next + d + len(f.fields)) % len(f.fields)
@@ -499,8 +751,22 @@ func (f *Form) moveFocus(d int) tea.Cmd {
 			break
 		}
 	}
-	f.focus = next
-	return f.fields[f.focus].focus()
+	if next == f.focus {
+		return nil // nowhere to go: leave the field, and any error it shows, alone
+	}
+	f.fields[f.focus].leave()
+	f.focus, f.blurred = next, false
+	return f.fields[f.focus].enter()
+}
+
+// Blur drops the caret and the focused label from the focused field without
+// moving focus, so a form that is not being edited shows none. FocusIndex, Init
+// or Resume refocuses it.
+func (f *Form) Blur() {
+	if len(f.fields) > 0 {
+		f.fields[f.focus].blur()
+		f.blurred = true
+	}
 }
 
 // FocusIndex focuses the field at index i (clamped), blurring the current one.
@@ -515,14 +781,127 @@ func (f *Form) FocusIndex(i int) tea.Cmd {
 	if i >= len(f.fields) {
 		i = len(f.fields) - 1
 	}
-	f.fields[f.focus].blur()
-	f.focus = i
-	return f.fields[i].focus()
+	if i == f.focus {
+		f.fields[i].blur()
+	} else {
+		f.fields[f.focus].leave()
+	}
+	f.focus, f.blurred = i, false
+	return f.fields[i].enter()
+}
+
+// SetResting marks the focused field while the form is blurred: a muted bar
+// beside it, and hint at the right end of its label row, dropped when it does
+// not fit. Every field then keeps a two-column margin for the bar, focused or
+// not, so nothing moves when the form takes or lets go of the keyboard.
+func (f *Form) SetResting(hint string) { f.resting = hint }
+
+// FieldAt is the index of the field drawn on the given row of the last View, or
+// -1 when the row shows none: a blank row between fields, or one outside it.
+func (f *Form) FieldAt(row int) int {
+	if row < 0 || row >= len(f.drawn) {
+		return -1
+	}
+	return f.drawn[row]
+}
+
+// restMargin is the columns kept left of the fields for the resting bar.
+func (f *Form) restMargin() int {
+	if f.resting == "" {
+		return 0
+	}
+	return 2
+}
+
+// SetSuggestions opts text field i into completion from s: faint ghost text
+// after the cursor and a matches line under the field while it is focused.
+// right at the end of the text accepts the ghost; ctrl+n and ctrl+p cycle the
+// matches. tab, shift+tab, up and down keep moving through the form. It does
+// nothing for other field kinds or an out-of-range i, and a nil or empty s
+// turns suggestions off again.
+func (f *Form) SetSuggestions(i int, s []string) {
+	if i < 0 || i >= len(f.fields) || f.fields[i].kind != kindText {
+		return
+	}
+	fl := f.fields[i]
+	if len(s) > 0 {
+		f.offers = true
+	}
+	if len(s) == 0 {
+		// Clear the matches while ShowSuggestions is still on: the input skips
+		// its refresh once it is off, which would leave a stale ghost behind.
+		fl.suggest, fl.notes = nil, nil
+		fl.in.SetSuggestions(nil)
+		fl.in.ShowSuggestions = false
+		fl.in.KeyMap.AcceptSuggestion.SetEnabled(false)
+		return
+	}
+	if fl.suggest == nil {
+		fl.in.ShowSuggestions = true
+		fl.in.KeyMap.AcceptSuggestion = binding.NewBinding(binding.WithKeys("right"))
+		fl.in.KeyMap.NextSuggestion = binding.NewBinding(binding.WithKeys("ctrl+n"))
+		fl.in.KeyMap.PrevSuggestion = binding.NewBinding(binding.WithKeys("ctrl+p"))
+	}
+	fl.suggest = append([]string(nil), s...)
+	fl.in.SetSuggestions(fl.suggest)
+}
+
+// SetSuggestionNotes gives the candidates of text field i a note each, shown
+// after the one that is highlighted on the matches line. Like SetSuggestions it
+// does nothing for other field kinds or an out-of-range i; nil takes them away.
+func (f *Form) SetSuggestionNotes(i int, notes map[string]string) {
+	if i < 0 || i >= len(f.fields) || f.fields[i].kind != kindText {
+		return
+	}
+	f.fields[i].notes = notes
+}
+
+// HasCompletion reports whether the focused field is showing a completion
+// ghost that right (at the end of the text) would accept.
+func (f *Form) HasCompletion() bool {
+	fl := f.fields[f.focus]
+	if fl.kind != kindText || fl.suggest == nil || !fl.in.Focused() {
+		return false
+	}
+	val := []rune(fl.in.Value())
+	return fl.in.Position() >= len(val) && offersCompletion(fl.in.CurrentSuggestion(), fl.in.Value())
+}
+
+// HasGhost reports whether the focused field draws completion text after the
+// cursor. A completion that only changes the case draws none.
+func (f *Form) HasGhost() bool {
+	if !f.HasCompletion() {
+		return false
+	}
+	in := f.fields[f.focus].in
+	return len([]rune(in.CurrentSuggestion())) > len([]rune(in.Value()))
+}
+
+// offersCompletion reports whether accepting suggestion s changes value: it is
+// longer, or spelled in another case.
+func offersCompletion(s, value string) bool {
+	return len([]rune(s)) > len([]rune(value)) || (len([]rune(s)) == len([]rune(value)) && s != value && s != "")
 }
 
 // FocusedIndex returns the index of the currently focused field. Used to
 // capture focus before a form rebuild so it can be restored via FocusIndex.
 func (f *Form) FocusedIndex() int { return f.focus }
+
+// FocusedError returns the validation error the focused field shows, or "". A
+// blocked submit moves focus to the first invalid field, so after one this is
+// the message the user needs to act on.
+func (f *Form) FocusedError() string {
+	if len(f.fields) == 0 {
+		return ""
+	}
+	return f.fields[f.focus].err
+}
+
+// FocusedMultiLine reports whether the focused field is a text area, the only
+// kind where alt+enter starts a new line.
+func (f *Form) FocusedMultiLine() bool {
+	return len(f.fields) > 0 && f.fields[f.focus].kind == kindArea
+}
 
 // FocusedLabel returns the label of the focused field.
 func (f *Form) FocusedLabel() string { return f.fields[f.focus].label }
@@ -543,6 +922,21 @@ func (f *Form) Visible(i int) bool {
 		return i >= 0 && i < len(f.fields)
 	}
 	return f.visible[i]
+}
+
+// Position is the focused field's place among the visible ones, 1-based, and
+// how many fields are visible.
+func (f *Form) Position() (at, of int) {
+	for i := range f.fields {
+		if !f.Visible(i) {
+			continue
+		}
+		of++
+		if i <= f.focus {
+			at++
+		}
+	}
+	return max(at, 1), of
 }
 
 // SetCursor moves the caret within a field's text.
@@ -571,23 +965,25 @@ func (f *Form) Insert(i int, text string) {
 	f.fields[i].insert(text)
 }
 
-// Carets reports every field's caret, in field order; non-text fields have no
-// caret and report 0. Pair it with SetCarets to carry carets across a rebuild:
-// a form built from scratch starts every caret at 0.
+// Carets reports every field's caret, in field order: -1 for a field that is
+// not being edited, 0 for one without a caret. Pair it with SetCarets to carry
+// the caret across a rebuild.
 func (f *Form) Carets() []int {
 	out := make([]int, len(f.fields))
 	for i, fl := range f.fields {
-		out[i] = fl.cursor()
+		if out[i] = -1; fl.entered {
+			out[i] = fl.cursor()
+		}
 	}
 	return out
 }
 
 // SetCarets restores carets saved by Carets, in field order. Each one is
-// clamped to its field's current value; extra entries are ignored and missing
-// ones leave the field's caret where it is.
+// clamped to its field's current value; extra entries are ignored, and missing
+// or negative ones leave the field's caret where it is.
 func (f *Form) SetCarets(carets []int) {
 	for i, fl := range f.fields {
-		if i < len(carets) {
+		if i < len(carets) && carets[i] >= 0 {
 			fl.setCursor(carets[i])
 		}
 	}
@@ -613,26 +1009,29 @@ func (f *Form) submit() {
 		if !f.Visible(i) {
 			continue
 		}
+		var err error
 		if fl.validate != nil {
-			if err := fl.validate(fl.value()); err != nil {
-				fl.err = err.Error()
-				ok = false
-				if firstInvalid < 0 {
-					firstInvalid = i
-				}
+			err = fl.validate(fl.value())
+		}
+		if err == nil && fl.atSubmit != nil {
+			err = fl.atSubmit(fl.value())
+		}
+		if err != nil {
+			fl.err = err.Error()
+			ok = false
+			if firstInvalid < 0 {
+				firstInvalid = i
 			}
 		}
 	}
 	f.completed = ok
 	if !ok && firstInvalid >= 0 && firstInvalid != f.focus {
-		f.fields[f.focus].blur()
+		f.fields[f.focus].leave()
 		f.focus = firstInvalid
-		switch f.fields[f.focus].kind {
-		case kindText:
-			f.fields[f.focus].in.Focus()
-		case kindArea:
-			f.fields[f.focus].area.Focus()
-		}
+		fl := f.fields[f.focus]
+		err := fl.err // focusing clears it, and it is what the user has to read
+		fl.enter()
+		fl.err = err
 	}
 }
 
@@ -642,7 +1041,7 @@ func (f *Form) Completed() bool { return f.completed }
 // Resume reopens a completed form without discarding its values, allowing
 // application-level validation errors to be corrected in place.
 func (f *Form) Resume() {
-	f.completed = false
+	f.completed, f.blurred = false, false
 	if len(f.fields) > 0 {
 		f.fields[f.focus].focus()
 	}
@@ -690,71 +1089,250 @@ func (f *Form) Reset() {
 		fl.setValue("")
 		fl.seed, fl.set = "", fl.value()
 		fl.err = ""
-		fl.blur()
+		fl.leave()
 	}
-	f.completed = false
+	f.completed, f.blurred = false, false
 	f.focus = 0
 	if len(f.fields) > 0 {
-		f.fields[0].focus()
+		f.fields[0].enter()
 	}
 }
 
-// View renders fields stacked: label, input, optional error. The focused
-// field's whole row (label + input) is filled with the highlight; the others
-// render plain so only the active field is emphasized.
-func (f *Form) View() string {
+// errRow is the validation row: err in red, cut to one row with an ellipsis
+// when it is wider than the form, or blank when there is no error.
+func (f *Form) errRow(err string) string {
+	if err == "" {
+		return ""
+	}
+	// The marker says "error" without colour. The matches row sits in the
+	// same slot.
+	mark := "✗ "
+	if icons.Current() == icons.ModeOff {
+		mark = "x "
+	}
+	// A form with a margin is indented by it already, which puts the message
+	// under the typed text.
+	msg := mark + err
+	if f.restMargin() == 0 {
+		msg = "  " + msg
+	}
+	if f.width > 0 {
+		msg = ansi.Truncate(msg, max(f.width-f.restMargin(), 1), "…")
+	}
+	return lipgloss.NewStyle().Foreground(style.Red).Render(msg)
+}
+
+// hasNoteRow reports whether field i keeps a row under its input. It is there
+// whenever a message could appear (and between fields), so labels never move as
+// one comes or goes.
+func (f *Form) hasNoteRow(i int) bool {
+	fl := f.fields[i]
+	return f.hasVisibleAfter(i) || fl.validate != nil || fl.atSubmit != nil || fl.err != "" || f.offers
+}
+
+// EndsWithNoteRow reports whether the whole form's last row is a note row,
+// which already parts the last input from whatever follows.
+func (f *Form) EndsWithNoteRow() bool {
+	for i := len(f.fields) - 1; i >= 0; i-- {
+		if f.Visible(i) {
+			return f.hasNoteRow(i)
+		}
+	}
+	return false
+}
+
+// hasVisibleAfter reports whether a visible field follows field i.
+func (f *Form) hasVisibleAfter(i int) bool {
+	for j := i + 1; j < len(f.fields); j++ {
+		if f.Visible(j) {
+			return true
+		}
+	}
+	return false
+}
+
+// stacked is every visible field's rows before SetHeight's window: the rows,
+// the field each belongs to, and where each field and its input start.
+type stacked struct {
+	blocks            [][]string
+	starts, labelRows []int
+	inputEnds         []int // the row after each field's input, within its block
+	lines             []string
+	owners            []int // the field each of lines belongs to, -1 for none
+}
+
+// FullHeight is the rows View would draw with no height limit.
+func (f *Form) FullHeight() int { return len(f.stack().lines) }
+
+// FitHeight is the most rows, up to h, at which a form too tall for h ends on
+// an input rather than on a blank row or a label left without one. It keeps
+// room for one field's label, input and message, and gives h when no such
+// height does.
+func (f *Form) FitHeight(h int) int {
+	s := f.stack()
+	if len(s.lines) <= h {
+		return h
+	}
+	for n := h; n >= 3; n-- {
+		for i := range s.blocks {
+			if row := n - 1 - s.starts[i]; s.blocks[i] != nil && row >= s.labelRows[i] && row < s.inputEnds[i] {
+				return n
+			}
+		}
+	}
+	return h
+}
+
+func (f *Form) stack() stacked {
 	blocks := make([][]string, len(f.fields))
 	starts := make([]int, len(f.fields))
+	labelRows := make([]int, len(f.fields))
+	inputEnds := make([]int, len(f.fields))
 	var lines []string
+	var owners []int
+	margin := f.restMargin()
+	width := f.width
+	if width > 0 {
+		width = max(width-margin, 1)
+	}
 	for i, fl := range f.fields {
 		if !f.Visible(i) {
 			starts[i] = len(lines)
 			continue
 		}
-		focused := i == f.focus && !f.completed
+		focused := i == f.focus && !f.completed && !f.blurred
+		marked := margin > 0 && i == f.focus && !f.completed && f.blurred
 		var b strings.Builder
-		if focused && f.highlight != nil {
-			hl := lipgloss.NewStyle().Background(f.highlight)
-			label := hl.Bold(true).Foreground(style.Primary).Width(f.width).Render(fl.label)
-			b.WriteString(label + "\n" + hl.Width(f.width).Render(fl.inputView(true, f.highlight)))
-		} else {
-			// Width, like the focused branch above: a label longer than the form's
-			// width otherwise renders at its natural size and pushes whatever the
-			// caller draws around the form — a frame, a neighbouring pane — wider
-			// than the space the form was given.
-			label := lipgloss.NewStyle().Foreground(style.Muted).Width(f.width).Render(fl.label)
-			b.WriteString(label + "\n" + fl.inputView(false, nil))
+		// The focused field is a bold primary label; the others are muted.
+		// Width: a label longer than the form's width otherwise renders at its
+		// natural size and pushes whatever the caller draws around the form (a
+		// frame, a neighbouring pane) wider than the space the form was given.
+		labelSt := lipgloss.NewStyle().Foreground(style.Muted).Width(width)
+		if focused {
+			labelSt = labelSt.Bold(true).Foreground(style.Primary)
 		}
-		if fl.err != "" {
-			b.WriteString("\n" + lipgloss.NewStyle().Foreground(style.Red).Render("  "+fl.err))
+		label := labelSt.Render(fl.label)
+		if marked {
+			if gap := width - lipgloss.Width(fl.label) - lipgloss.Width(f.resting); gap >= 1 {
+				label = labelSt.UnsetWidth().Render(fl.label) + strings.Repeat(" ", gap) +
+					lipgloss.NewStyle().Foreground(style.Muted).Render(f.resting)
+			}
 		}
+		labelRows[i] = strings.Count(label, "\n") + 1
+		sep, value := "\n", fl.inputView(focused)
+		if fl.inline && (width <= 0 || lipgloss.Width(fl.label)+2+lipgloss.Width(value) <= width) {
+			label, labelRows[i], sep = labelSt.UnsetWidth().Render(fl.label), 0, "  "
+		}
+		b.WriteString(label + sep + value)
 		block := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
+		// The note row under the input holds the field's error, else the focused
+		// field's matches, else nothing.
+		input := len(block)
+		inputEnds[i] = input
+		note := ""
+		if f.hasNoteRow(i) {
+			note = f.errRow(fl.err)
+			if fl.err == "" && focused && f.offers {
+				// Flush left, in the column the typed text starts in.
+				if m := fl.matchesLine(width); m != "" {
+					note = m
+				}
+			}
+			block = append(block, note)
+		}
+		for j := range block {
+			// A blank note row only parts the fields: it is nobody's.
+			owner := i
+			if j >= input && note == "" {
+				owner = -1
+			}
+			owners = append(owners, owner)
+			switch {
+			case margin == 0 || owner < 0:
+			case marked:
+				block[j] = lipgloss.NewStyle().Foreground(style.Muted).Render(restBar()) + " " + block[j]
+			default:
+				block[j] = "  " + block[j]
+			}
+		}
 		blocks[i] = block
 		starts[i] = len(lines)
-		if len(lines) > 0 {
-			lines = append(lines, "")
-			starts[i]++
-		}
 		lines = append(lines, block...)
 	}
+	return stacked{blocks, starts, labelRows, inputEnds, lines, owners}
+}
+
+// View renders fields stacked: label, input, and a note row for an error or
+// the matches. The focused field's label is bold and primary; the others are
+// muted, so only the active field is emphasized.
+func (f *Form) View() string {
+	s := f.stack()
+	blocks, starts, labelRows, lines, owners := s.blocks, s.starts, s.labelRows, s.lines, s.owners
+	f.drawn = owners
 	if f.height > 0 && len(lines) > f.height && blocks[f.focus] != nil {
 		focusBlock := blocks[f.focus]
 		if f.fields[f.focus].err != "" && len(focusBlock) > f.height {
-			if f.height == 1 {
-				return focusBlock[len(focusBlock)-1]
+			// The message wins over the label. Rows are cut, never wrapped, so
+			// the window keeps its height inside a narrow box.
+			cut := func(s string) string {
+				if f.width <= 0 {
+					return s
+				}
+				return ansi.Truncate(s, f.width, "…")
 			}
-			compact := append([]string(nil), focusBlock[:f.height]...)
-			compact[f.height-1] += "  " + focusBlock[len(focusBlock)-1]
-			return strings.Join(compact, "\n")
+			end := starts[f.focus] + len(focusBlock)
+			f.drawn = owners[end-f.height : end]
+			if f.height == 1 {
+				return cut(focusBlock[len(focusBlock)-1])
+			}
+			// The block's last rows: the input's tail and the message.
+			rows := focusBlock[len(focusBlock)-f.height:]
+			for i := range rows {
+				rows[i] = cut(rows[i])
+			}
+			return strings.Join(rows, "\n")
 		}
 		start := starts[f.focus]
 		end := start + len(blocks[f.focus])
-		if end-start >= f.height {
-			if f.fields[f.focus].err != "" {
-				start = end - f.height
-			} else {
-				end = start + f.height
+		if f.height >= 3 && end-start <= f.height {
+			// Scroll by whole fields: the window opens on a field's label row.
+			var begins []int
+			for i := range blocks {
+				if blocks[i] != nil {
+					begins = append(begins, starts[i])
+				}
 			}
+			ideal := start - (f.height-(end-start))/2
+			best, fits := -1, false
+			for _, b := range begins {
+				if b > start || b+f.height < end {
+					continue
+				}
+				whole := b+f.height <= len(lines)
+				if whole != fits && fits {
+					continue
+				}
+				if best < 0 || (whole && !fits) || (whole == fits && abs(b-ideal) < abs(best-ideal)) {
+					best, fits = b, whole
+				}
+			}
+			end = min(best+f.height, len(lines))
+			win := f.window(s, best, end)
+			for len(win) < f.height {
+				win = append(win, "")
+				f.drawn = append(f.drawn, -1)
+			}
+			return strings.Join(win, "\n")
+		}
+		if f.height <= labelRows[f.focus] && f.fields[f.focus].err == "" {
+			// No room for the whole label and the input: the input, where the
+			// user types, under as much of the label as fits.
+			end := start + labelRows[f.focus] + 1
+			f.drawn = owners[end-f.height : end]
+			return strings.Join(lines[end-f.height:end], "\n")
+		}
+		if end-start >= f.height {
+			end = start + f.height
 		} else {
 			padding := (f.height - (end - start)) / 2
 			start -= padding
@@ -767,7 +1345,46 @@ func (f *Form) View() string {
 				start = end - f.height
 			}
 		}
-		lines = lines[start:end]
+		// Blank rows (the field above's note) are
+		// not worth opening on: slide past them while rows remain below.
+		for end < len(lines) && strings.TrimSpace(ansi.Strip(lines[start])) == "" {
+			start++
+			end++
+		}
+		lines = f.window(s, start, end)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// window is a copy of rows start to end, with f.drawn in step. A label whose
+// input is below the window is left blank: alone it reads as a field with no
+// value.
+func (f *Form) window(s stacked, start, end int) []string {
+	win := append([]string(nil), s.lines[start:end]...)
+	f.drawn = append([]int(nil), s.owners[start:end]...)
+	for i := range s.blocks {
+		if s.blocks[i] == nil || s.starts[i]+s.labelRows[i] < end {
+			continue
+		}
+		for r := max(s.starts[i], start); r < end; r++ {
+			win[r-start], f.drawn[r-start] = "", -1
+		}
+	}
+	return win
+}
+
+// restBar is the bar beside a resting form's focused field, the one that marks
+// a selected row elsewhere.
+func restBar() string {
+	if icons.Current() == icons.ModeOff {
+		return "|"
+	}
+	return "┃"
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
 }

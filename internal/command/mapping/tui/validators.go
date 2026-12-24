@@ -99,7 +99,7 @@ func vObjectRef(s string) error {
 		return err
 	}
 	if strings.Contains(id, "*") || strings.Contains(id, "#") {
-		return errors.New("must be a single object: no * or #")
+		return errors.New("must be one object: no * or #")
 	}
 	return nil
 }
@@ -130,7 +130,7 @@ func vFilterObject(s string) error {
 	if wholeTemplate(s) {
 		return nil
 	}
-	return errors.New("needs a type prefix like organization: before the id")
+	return errors.New("needs a type like organization:x")
 }
 
 // vIdent validates a name the mapping refers to elsewhere by hand — a variable,
@@ -145,7 +145,10 @@ func vIdent(s string) error {
 		if r == '_' || unicode.IsLetter(r) || (i > 0 && unicode.IsDigit(r)) {
 			continue
 		}
-		return errors.New("must be letters, digits and _, not starting with a digit")
+		if i == 0 && unicode.IsDigit(r) {
+			return errors.New("can't start with a digit")
+		}
+		return errors.New("letters, digits and _ only")
 	}
 	return nil
 }
@@ -169,10 +172,10 @@ func contextPairs(s, shape string) error {
 		}
 		k, v, ok := strings.Cut(part, "=")
 		if !ok || strings.TrimSpace(k) == "" || strings.TrimSpace(v) == "" {
-			return errors.New("must be " + shape + ", comma separated")
+			return errors.New("need " + shape + ", " + shape)
 		}
 		if err := vIdent(k); err != nil {
-			return errors.New("each key " + err.Error())
+			return errors.New("key: " + err.Error())
 		}
 	}
 	return nil
@@ -184,7 +187,7 @@ func contextPairs(s, shape string) error {
 // errTemplateInExpectation is why an expected tuple takes no `{{`: mapper
 // compares it as it is, so a template there is literal text no evaluated
 // tuple carries, and the test could never pass.
-var errTemplateInExpectation = errors.New("an expectation is a literal value, not a template")
+var errTemplateInExpectation = errors.New("must be literal, not a template")
 
 // vLiteral fails a value holding a template, then defers to check.
 func vLiteral(check func(string) error) func(string) error {

@@ -1,0 +1,426 @@
+package playground
+
+import (
+	"cmp"
+	"context"
+	"image/color"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/go-openfga/openfga"
+
+	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
+)
+
+const (
+	// overviewPause is how long a store stays selected before it is read, so
+	// scrolling through the list costs no requests.
+	overviewPause = 200 * time.Millisecond
+	overviewBars  = 450 * time.Millisecond
+
+	// With the one model read these bound an overview to 17 requests.
+	overviewTuplePages    = tuplesDisplayCap/tuplesPageSize + 1
+	overviewChangesKeep   = 100
+	overviewChangesBudget = 10
+
+	overviewMaxBars = 8
+	overviewMaxRows = 10
+	unreadable      = "could not be read"
+)
+
+type typeCount struct {
+	name string
+	n    int
+}
+
+// storeOverview is what the Stores screen shows about a store. A part that
+// could not be read is flagged and the rest still shows.
+type storeOverview struct {
+	types, relations int
+	modelErr         bool
+	tuples           int  // at most tuplesDisplayCap
+	capped           bool // more than tuplesDisplayCap exist
+	tuplesErr        bool
+	byType           []typeCount // of tuples, or of changes when capped; most first, then by name
+	feed             changeFeed
+	changesErr       bool
+}
+
+type overviewDueMsg struct {
+	storeID string
+	seq     int
+}
+
+type overviewLoadedMsg struct {
+	storeID string
+	ov      *storeOverview
+	err     error           // set only when the load was cancelled
+	ctx     context.Context // the load's, to drop a result cancelled after it was sent
+}
+
+// loadOverviewCmd reads a store's latest model, its first tuples and its latest
+// changes, one request at a time.
+func loadOverviewCmd(ctx context.Context, cl *openfga.Client, storeID string, now time.Time) tea.Cmd {
+	return func() tea.Msg {
+		ov := &storeOverview{}
+		counts := map[string]int{}
+
+		// Listing one model, unlike ReadLatest, tells no model from a failure.
+		var graph fga.Graph
+		models, err := cl.AuthorizationModels.List(ctx, &openfga.ListModelsOptions{PageSize: 1}, openfga.WithStore(storeID))
+		switch {
+		case err != nil:
+			ov.modelErr = true
+		case len(models.AuthorizationModels) > 0:
+			graph = fga.ParseModel(&models.AuthorizationModels[0])
+		}
+		ov.types = len(graph.Types)
+		for _, t := range graph.Types {
+			ov.relations += len(t.Relations)
+		}
+
+		if ctx.Err() == nil {
+			readOverviewTuples(ctx, cl, storeID, ov, counts)
+		}
+		if ctx.Err() == nil {
+			ov.feed, err = readLatestChanges(ctx, storeChangesReader(cl, storeID), now, overviewChangesKeep, overviewChangesBudget)
+			ov.changesErr = err != nil
+		}
+		if err := ctx.Err(); err != nil {
+			return overviewLoadedMsg{storeID: storeID, err: err}
+		}
+
+		switch {
+		case ov.tuplesErr:
+			clear(counts)
+		case ov.capped:
+			// A share of the first tuples would mislead; count what changed.
+			clear(counts)
+			if ov.feed.kind != feedOldest {
+				for _, ch := range ov.feed.changes {
+					counts[objectType(ch.TupleKey.Object)]++
+				}
+			}
+		default:
+			// A type that could hold tuples and holds none is worth seeing.
+			for _, t := range graph.Types {
+				if len(t.Relations) > 0 {
+					counts[t.Name] += 0
+				}
+			}
+		}
+		for name, n := range counts {
+			ov.byType = append(ov.byType, typeCount{name, n})
+		}
+		slices.SortFunc(ov.byType, func(a, b typeCount) int {
+			return cmp.Or(cmp.Compare(b.n, a.n), cmp.Compare(a.name, b.name))
+		})
+		return overviewLoadedMsg{storeID: storeID, ov: ov, ctx: ctx}
+	}
+}
+
+// readOverviewTuples counts up to tuplesDisplayCap tuples. It pages by hand so
+// that a server sending short pages cannot raise the number of requests.
+func readOverviewTuples(ctx context.Context, cl *openfga.Client, storeID string, ov *storeOverview, counts map[string]int) {
+	req := &openfga.ReadRequest{PageSize: tuplesPageSize}
+	for range overviewTuplePages {
+		page, err := cl.Tuples.Read(ctx, req, openfga.WithStore(storeID))
+		if err != nil {
+			ov.tuplesErr = true
+			return
+		}
+		for _, t := range page.Tuples {
+			if ov.tuples == tuplesDisplayCap {
+				ov.capped = true
+				return
+			}
+			ov.tuples++
+			counts[objectType(t.Key.Object)]++
+		}
+		if page.ContinuationToken == "" {
+			return
+		}
+		req.ContinuationToken = page.ContinuationToken
+	}
+	ov.capped = true // more pages than we are willing to read
+}
+
+func objectType(object string) string {
+	typ, _, _ := strings.Cut(object, ":")
+	return typ
+}
+
+// selectedForOverview is the store whose overview is on screen, if any.
+func (m Model) selectedForOverview() string {
+	if m.section != secStores || m.client == nil || m.narrowList() {
+		return ""
+	}
+	it, ok := m.storesList.Selected()
+	if !ok || it.Index < 0 || it.Index >= len(m.stores) {
+		return ""
+	}
+	return m.stores[it.Index].ID
+}
+
+// syncOverview follows the selection: it cancels the load of a store left
+// behind and starts the pause before reading the one now shown.
+func (m *Model) syncOverview() tea.Cmd {
+	id := m.selectedForOverview()
+	if id == m.overviewFor {
+		return nil
+	}
+	m.cancelOverview()
+	m.overviewFor = id
+	switch {
+	case id == "":
+		return nil
+	case m.overviews[id] != nil:
+		return m.clock.Play("bars", overviewBars)
+	}
+	seq := m.overviewSeq
+	return tea.Tick(overviewPause, func(time.Time) tea.Msg { return overviewDueMsg{id, seq} })
+}
+
+// cancelOverview stops the running load and disowns any pause still counting.
+func (m *Model) cancelOverview() {
+	if m.overviewCancel != nil {
+		m.overviewCancel()
+		m.overviewCancel = nil
+	}
+	m.overviewFor = ""
+	m.overviewSeq++
+}
+
+// dropOverview forgets what was read about a store, so it is read again.
+func (m *Model) dropOverview(storeID string) {
+	delete(m.overviews, storeID)
+	if m.overviewFor == storeID {
+		m.cancelOverview()
+	}
+}
+
+func (m *Model) dropOverviews() {
+	m.overviews = nil
+	m.cancelOverview()
+}
+
+func (m *Model) startOverviewLoad(msg overviewDueMsg) tea.Cmd {
+	if msg.seq != m.overviewSeq || msg.storeID != m.selectedForOverview() {
+		return nil // the selection moved on during the pause
+	}
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.overviewCancel = cancel
+	return loadOverviewCmd(ctx, m.client, msg.storeID, m.clock.Now())
+}
+
+func (m *Model) receiveOverview(msg overviewLoadedMsg) tea.Cmd {
+	if msg.err != nil || (msg.ctx != nil && msg.ctx.Err() != nil) {
+		return nil
+	}
+	if m.overviews == nil {
+		m.overviews = map[string]*storeOverview{}
+	}
+	m.overviews[msg.storeID] = msg.ov
+	if msg.storeID != m.overviewFor {
+		return nil
+	}
+	return m.clock.Play("bars", overviewBars)
+}
+
+// storeOverviewBody lays the selected store's overview out in the detail card,
+// cut to the card's width and height.
+func (m Model) storeOverviewBody(s openfga.Store) string {
+	w, h := m.detailSize()
+
+	out := []string{style.Faint.Render(safeText(s.ID))}
+	if !s.CreatedAt.IsZero() {
+		created := style.Faint.Render("created " + ago(m.clock.Now(), s.CreatedAt))
+		if lipgloss.Width(out[0])+lipgloss.Width(created) < w {
+			out[0] = viz.Spread(out[0], created, w)
+		} else {
+			out = append(out, created)
+		}
+	}
+	out = append(out, "")
+
+	if ov := m.overviews[s.ID]; ov == nil {
+		out = append(out, style.Faint.Render("reading store…"))
+	} else {
+		grown := m.clock.Progress("bars")
+		out = append(out, overviewTiles(ov, grown, w)...)
+		out = append(out, overviewBarRows(ov, grown, w)...)
+		out = append(out, m.overviewChangeRows(ov, w, h-len(out))...)
+	}
+
+	out = out[:max(min(len(out), h), 0)]
+	for i := range out {
+		out[i] = ansi.Truncate(out[i], w, "…")
+	}
+	return strings.Join(out, "\n")
+}
+
+// overviewTiles are the three big numbers, or one line each when the card is
+// too narrow for them.
+func overviewTiles(ov *storeOverview, grown float64, w int) []string {
+	grow := func(n int) string { return itoa(int(math.Round(grown * float64(n)))) }
+	plus := ""
+	if ov.capped {
+		plus = "+"
+	}
+	tiles := []struct {
+		now, final, label string
+		failed            bool
+	}{
+		{grow(ov.types), itoa(ov.types), "types", ov.modelErr},
+		{grow(ov.relations), itoa(ov.relations), "relations", ov.modelErr},
+		{grow(ov.tuples) + plus, itoa(ov.tuples) + plus, "tuples", ov.tuplesErr},
+	}
+
+	// Judged on the final numbers, so the layout holds still while they grow.
+	tileW := w / 3
+	big := tileW > len("relations")
+	for _, t := range tiles {
+		if !t.failed && lipgloss.Width(viz.BigNumber(t.final, style.Fg)[0]) >= tileW {
+			big = false
+		}
+	}
+
+	rows := make([]string, 4)
+	if !big {
+		rows = rows[:0]
+		for _, t := range tiles {
+			value := viz.Bold(style.Fg, t.now)
+			if t.failed {
+				value = style.Faint.Render(unreadable)
+			}
+			rows = append(rows, viz.Fg(style.Muted, t.label)+" "+value)
+		}
+		return append(rows, "")
+	}
+	for i, t := range tiles {
+		var cell []string
+		if t.failed {
+			faint := strings.Split(ansi.Wrap(unreadable, tileW-1, ""), "\n")
+			for j := range 3 {
+				line := ""
+				if j < len(faint) {
+					line = style.Faint.Render(faint[j])
+				}
+				cell = append(cell, line)
+			}
+		} else {
+			cell = viz.BigNumber(t.now, viz.GradAt(float64(i)/2))
+		}
+		cell = append(cell, viz.Fg(style.Muted, t.label))
+		for j := range rows {
+			rows[j] += cell[j] + strings.Repeat(" ", max(tileW-lipgloss.Width(cell[j]), 0))
+		}
+	}
+	return append(rows, "")
+}
+
+// overviewBarRows are the bars by object type, under a heading that says what
+// they count.
+func overviewBarRows(ov *storeOverview, grown float64, w int) []string {
+	heading := "Tuples by object type"
+	if ov.capped {
+		heading = "Latest changes by object type"
+		if ov.feed.kind == feedRecent {
+			heading = "Recent changes by object type"
+		}
+	}
+	out := []string{paneHeading(heading), ""}
+	switch {
+	case ov.tuplesErr, ov.capped && ov.changesErr: // capped bars count changes
+		return append(out, style.Faint.Render(unreadable), "")
+	case len(ov.byType) == 0:
+		return nil
+	}
+
+	nameW, top := 0, 1
+	for _, t := range ov.byType {
+		nameW, top = max(nameW, lipgloss.Width(safeText(t.name))), max(top, t.n)
+	}
+	nameW = min(nameW, w/2)
+	barW := max(w-nameW-len(itoa(top))-3, 1)
+	for i, t := range ov.byType {
+		if i == overviewMaxBars {
+			out = append(out, style.Faint.Render("and "+itoa(len(ov.byType)-i)+" more"))
+			break
+		}
+		name := ansi.Truncate(safeText(t.name), nameW, "…")
+		name += strings.Repeat(" ", max(nameW-lipgloss.Width(name), 0))
+		bar := viz.Bar(grown*float64(t.n)/float64(top), barW)
+		if t.n == 0 {
+			bar = viz.Fg(style.Subtle, "▏")
+		}
+		out = append(out, viz.Fg(style.Fg, name)+"  "+bar+" "+viz.Fg(style.Muted, itoa(t.n)))
+	}
+	return append(out, "")
+}
+
+// overviewChangeRows are the newest changes, as many as fit in room lines.
+func (m Model) overviewChangeRows(ov *storeOverview, w, room int) []string {
+	heading := "Recent changes"
+	if ov.feed.kind == feedOldest {
+		heading = "First changes"
+	}
+	out := []string{paneHeading(heading), ""}
+	switch {
+	case ov.changesErr:
+		return append(out, style.Faint.Render(unreadable))
+	case len(ov.feed.changes) == 0:
+		return append(out, style.Faint.Render("none yet"))
+	}
+	now := m.clock.Now()
+	for _, ch := range ov.feed.changes[:max(min(len(ov.feed.changes), overviewMaxRows, room-len(out)), 0)] {
+		mark, _, c := changeOp(ch.Operation)
+		when := ago(now, ch.Timestamp)
+		line := viz.Bold(c, mark) + " " + viz.Fg(style.TupleUser, safeText(ch.TupleKey.User)) + " " +
+			viz.Fg(style.TupleRelation, safeText(ch.TupleKey.Relation)) + " " + viz.Fg(style.TupleObject, safeText(ch.TupleKey.Object))
+		out = append(out, viz.Spread(ansi.Truncate(line, max(w-len(when)-1, 0), "…"), style.Faint.Render(when), w))
+	}
+	return out
+}
+
+// ago is how long before now t was, in the largest whole unit.
+func ago(now, t time.Time) string {
+	const day = 24 * time.Hour
+	switch d := now.Sub(t); {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return itoa(int(d/time.Minute)) + "m ago"
+	case d < day:
+		return itoa(int(d/time.Hour)) + "h ago"
+	case d < 30*day:
+		return itoa(int(d/day)) + "d ago"
+	case d < 365*day:
+		return itoa(min(int(d/(30*day)), 11)) + "mo ago"
+	default:
+		return itoa(int(d/(365*day))) + "y ago"
+	}
+}
+
+// changeOp is how a change's operation is marked, worded and coloured.
+func changeOp(op string) (mark, word string, c color.Color) {
+	mark, word, c = "＋", "written", style.Green
+	if op == "TUPLE_OPERATION_DELETE" {
+		mark, word, c = "－", "deleted", style.Red
+	}
+	if icons.Current() == icons.ModeOff {
+		mark = "+"
+		if word == "deleted" {
+			mark = "-"
+		}
+	}
+	return mark, word, c
+}

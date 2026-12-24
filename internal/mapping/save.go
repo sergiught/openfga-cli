@@ -143,6 +143,12 @@ func (f *File) save(doc *Document, force, reformat bool) (bool, error) {
 	mode := os.FileMode(0o644)
 	if st, err := os.Stat(target); err == nil { //nolint:gosec // a link's target, as the user wrote it
 		mode = st.Mode().Perm()
+		// The rename would replace a file the user may not write.
+		w, err := os.OpenFile(target, os.O_WRONLY, 0) //nolint:gosec // as above
+		if err != nil {
+			return false, err
+		}
+		_ = w.Close()
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil { //nolint:gosec // a link's target, as the user wrote it
 		return false, err

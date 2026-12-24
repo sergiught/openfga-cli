@@ -6,6 +6,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 // firstFailedTest returns the index of the first failed test result, or 0 when
@@ -24,7 +25,7 @@ func firstFailedTest(results []modeltest.TestResult) int {
 // workspace's test files with their tests nested under them (wbTreeBody).
 func (m Model) testResultsBody() string {
 	if m.wb.workspace == nil || len(m.wb.files) == 0 {
-		return style.Faint.Render("No test workspace loaded. Run `ofga model test --playground` to run a\nworkspace's tests and explore its files here.")
+		return m.emptyState(m.testsEmptyIcon(), "No test workspace loaded", "Run `ofga model test --playground` to run a workspace's tests")
 	}
 	if m.wb.running {
 		return m.spinner.View() + " running tests…"
@@ -121,7 +122,7 @@ func clampScroll(off int, up bool, body string, h int) int {
 // a passing test, a short confirmation.
 func (m Model) testResultDetail(r modeltest.TestResult) (string, string) {
 	if r.Passed {
-		return safeText(r.Name), style.Success.Render(style.IconCheck + " passed")
+		return safeText(r.Name), style.Success.Render(testPassMark() + " passed")
 	}
 
 	var b strings.Builder
@@ -129,14 +130,39 @@ func (m Model) testResultDetail(r modeltest.TestResult) (string, string) {
 		if a.Passed {
 			continue
 		}
-		b.WriteString(style.Failure.Render(style.IconCross+" "+safeText(a.Subject)) + "\n")
+		b.WriteString(style.Failure.Render(testFailMark()+" "+safeText(a.Subject)) + "\n")
 		var buf bytes.Buffer
 		modeltest.RenderExplain(&buf, a)
 		b.WriteString(safeMultiline(strings.TrimRight(buf.String(), "\n")) + "\n\n")
 	}
 	if b.Len() == 0 {
 		// A failed test with no per-assertion detail (shouldn't normally happen).
-		return safeText(r.Name), style.Failure.Render(style.IconCross + " failed")
+		return safeText(r.Name), style.Failure.Render(testFailMark() + " failed")
 	}
 	return safeText(r.Name), strings.TrimRight(b.String(), "\n")
+}
+
+// testsEmptyIcon is the Tests empty state's glyph: the check mark, or nothing
+// with glyphs off, where it would be the lone symbol on the screen.
+func (m Model) testsEmptyIcon() string {
+	if icons.Current() == icons.ModeOff {
+		return ""
+	}
+	return icons.I().Check
+}
+
+// testPassMark and testFailMark are the Tests section's pass/fail markers;
+// with glyphs off they are plain ASCII.
+func testPassMark() string {
+	if icons.Current() == icons.ModeOff {
+		return "+"
+	}
+	return style.IconCheck
+}
+
+func testFailMark() string {
+	if icons.Current() == icons.ModeOff {
+		return "x"
+	}
+	return style.IconCross
 }

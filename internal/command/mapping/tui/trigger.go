@@ -139,6 +139,8 @@ func (c *triggerForm) commit() {
 	c.s.post(docChangedMsg{})
 }
 
+func (c *triggerForm) click(_, y int) (ClickResult, tea.Cmd) { return clickForm(c.form, y) }
+
 func (c *triggerForm) View(width, height int) string {
 	c.form.SetWidth(width)
 	c.form.SetHeight(height)
@@ -146,11 +148,11 @@ func (c *triggerForm) View(width, height int) string {
 }
 
 func (c *triggerForm) Keys() []string {
-	return []string{"tab next", "ctrl+e pick event", "ctrl+p insert path", "alt+↵ new line", "esc done"}
+	return newLineKeys(c.form, []string{"tab next", "ctrl+e pick event", "ctrl+p insert path", "esc done"})
 }
 
 func (c *triggerForm) heading() (string, string) {
-	return "Trigger", "Name the rule, and say which events it matches."
+	return "Trigger", "Name the rule, and say which events it matches"
 }
 
 func (c *triggerForm) typing() bool { return true }

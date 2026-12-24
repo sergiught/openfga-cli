@@ -112,8 +112,11 @@ func (w *workspace) storeModelArrived(msg storeModelMsg) tea.Cmd {
 	return w.modelChanged(ix, fmt.Sprintf("%s (%s)", label, mapping.Plural(len(ix.Types), "type")), "")
 }
 
-// modelFailed leaves no model, and says why.
+// modelFailed says why the choice cannot be used. The model in use stays.
 func (w *workspace) modelFailed(text string) tea.Cmd {
+	if w.sess.Index != nil {
+		return w.toast(text+"; still checking against "+w.model.label, true)
+	}
 	return tea.Batch(w.toast(text, true), w.modelChanged(nil, noModel, ""))
 }
 

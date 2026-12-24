@@ -1,4 +1,3 @@
-// Package logo renders the OPENFGA block wordmark, in the spirit of
-// charmbracelet/crush's stylized title. See wordmark.go for the glyph art and
-// the brand-gradient renderer.
+// Package logo renders the OpenFGA mark, a ring of dots, either finished or
+// part way through its entrance.
 package logo

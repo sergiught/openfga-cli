@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -10,7 +11,9 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // checkView lists the findings for the document on screen. The host feeds it;
@@ -22,20 +25,27 @@ type checkView struct {
 	model     string
 	modelPath string
 	missing   []string
+	uses      []mapping.RelationUse
+	unknown   int // tuples whose type or relation is only known when they run
 	width     int // the width the rows were last cut for; 0 before the first View
+	rows      int // the rows the findings list had at the last View
 }
 
 func newCheckView(s *Session) *checkView {
 	l := uilist.New()
+	l.HideTitleBar()
 	l.SetCompact(true)
 	return &checkView{s: s, list: l}
 }
 
 // set replaces the rows. model is the model's label ("" when there is none),
 // modelPath the model file in use ("" for a store), missing the types the
-// mapping writes that the model lacks.
-func (c *checkView) set(fs []mapping.Finding, model, modelPath string, missing []string) {
+// mapping writes that the model lacks, uses and unknown what
+// mapping.RelationUses says of the model.
+func (c *checkView) set(fs []mapping.Finding, model, modelPath string, missing []string,
+	uses []mapping.RelationUse, unknown int) {
 	c.findings, c.model, c.modelPath, c.missing = fs, model, modelPath, missing
+	c.uses, c.unknown = uses, unknown
 	c.rebuild()
 }
 
@@ -50,6 +60,8 @@ func (c *checkView) rebuild() {
 		rule, field := "document", ""
 		if f.Rule < 0 && f.Field != "" {
 			rule = style.SanitizeTerminal(f.Field)
+		} else if f.Rule < 0 && f.Line > 0 {
+			rule = fmt.Sprintf("line %d:%d", f.Line, f.Column)
 		}
 		if f.Rule >= 0 {
 			// The field names the subject of mapper's own messages; the
@@ -72,7 +84,7 @@ func (c *checkView) rebuild() {
 func fitRow(rule, field, msg string, width int) string {
 	row := func(r, f string) string {
 		if f != "" {
-			r += " › " + f
+			r += icons.ASCII(" › ") + f
 		}
 		return r + " — " + msg
 	}
@@ -132,9 +144,9 @@ func (c *checkView) ruleName(i int) string {
 func checkBadge(fs []mapping.Finding, hasModel bool) string {
 	switch {
 	case len(fs) > 0:
-		return fmt.Sprintf("✗ %d", len(fs))
+		return fmt.Sprintf("%s %d", icons.I().Cross, len(fs))
 	case hasModel:
-		return "✓"
+		return icons.I().Check
 	}
 	return "–"
 }
@@ -164,6 +176,15 @@ func (c *checkView) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, nil
 }
 
+// The list may be cut to make room for the types under it, and a click on
+// those is not one on a finding.
+func (c *checkView) click(_, y int) (ClickResult, tea.Cmd) {
+	if y >= c.rows {
+		return ClickNothing, nil
+	}
+	return clickList(c.list, y), nil
+}
+
 func (c *checkView) View(width, height int) string {
 	if width != c.width {
 		c.width = width
@@ -190,9 +211,16 @@ func (c *checkView) View(width, height int) string {
 	}
 	var top string
 	if len(c.findings) == 0 {
-		top = windowAround(strings.Split(c.empty(), "\n"), 0, max(body, 1))
+		verdict := c.empty()
+		if lipgloss.Width(verdict) > width {
+			verdict = lipgloss.NewStyle().Width(width).Render(verdict) // so its rows are counted
+		}
+		lines := strings.Split(verdict, "\n")
+		lines = append(lines, c.coverage(width, body-len(lines))...)
+		top = windowAround(lines, 0, max(body, 1))
 	} else {
 		c.list.SetSize(width, max(body, 1))
+		c.rows = body
 		top = c.list.View()
 	}
 	if len(block) == 0 {
@@ -206,6 +234,120 @@ func (c *checkView) View(width, height int) string {
 		lines = append(lines, "")
 	}
 	return strings.Join(append(append(lines, ""), block...), "\n")
+}
+
+// coverage is the rows under the verdict showing which relations the mapping
+// writes, at most room of them: whole types only, and none unless the heading,
+// the meter and a type fit.
+func (c *checkView) coverage(width, room int) []string {
+	if c.model == "" || len(c.uses) == 0 {
+		return nil
+	}
+	written := 0
+	var types []string
+	byType := map[string][]mapping.RelationUse{}
+	ticked := map[string]bool{}
+	for _, u := range c.uses { // by type, then name
+		if byType[u.Type] == nil {
+			types = append(types, u.Type)
+		}
+		byType[u.Type] = append(byType[u.Type], u)
+		if u.Written {
+			written++
+			ticked[u.Type] = true
+		}
+	}
+	// The types the mapping writes come first.
+	slices.SortStableFunc(types, func(a, b string) int {
+		switch {
+		case ticked[a] == ticked[b]:
+			return 0
+		case ticked[a]:
+			return -1
+		}
+		return 1
+	})
+
+	tail := fmt.Sprintf(" %d of %d", written, len(c.uses))
+	meter := viz.Meter(float64(written)/float64(len(c.uses)), max(min(width-len(tail), 24), 1), style.Green) + tail
+	out := []string{"", style.Subtitle.Render(ansi.Truncate("Relations this mapping writes", width, "…")), meter}
+	var last []string
+	if c.unknown > 0 {
+		text := fmt.Sprintf("%d tuples choose their type or relation when they run", c.unknown)
+		if c.unknown == 1 {
+			text = "1 tuple chooses its type or relation when it runs"
+		}
+		for _, l := range wrapLine(text, width) {
+			last = append(last, style.Faint.Render(l))
+		}
+	}
+	room -= len(out)
+	names := make([]string, len(types))
+	nameW := 0
+	for i, typ := range types {
+		names[i] = ansi.Truncate(style.SanitizeTerminal(typ), max(width/2-2, 1), "…")
+		nameW = max(nameW, lipgloss.Width(names[i]))
+	}
+	rows := make([][]string, len(types))
+	for i, typ := range types {
+		rows[i] = typeRow(names[i], nameW, byType[typ], width)
+	}
+	// The count of tuples gives way before the first type does.
+	if first := len(rows[0]) + min(len(rows)-1, 1); room-len(last) < first {
+		last = nil
+	}
+	room -= len(last)
+	shown := 0
+	for used := 0; shown < len(rows); shown++ {
+		used += len(rows[shown])
+		more := 0
+		if shown+1 < len(rows) {
+			more = 1
+		}
+		if used+more > room {
+			break
+		}
+	}
+	if shown == 0 {
+		return nil
+	}
+	for _, r := range rows[:shown] {
+		out = append(out, r...)
+	}
+	if more := len(rows) - shown; more > 0 {
+		out = append(out, style.Faint.Render(fmt.Sprintf("… %s", mapping.Plural(more, "more type"))))
+	}
+	return append(out, last...)
+}
+
+// typeRow is a type and its relations, the written ones ticked, wrapped
+// between relations under the first one. name is padded to nameW, so the
+// relations of every type start in one column.
+func typeRow(name string, nameW int, uses []mapping.RelationUse, width int) []string {
+	head := name + strings.Repeat(" ", nameW-lipgloss.Width(name)+2)
+	indent := strings.Repeat(" ", lipgloss.Width(head))
+	var rows []string
+	row := head
+	for i, u := range uses {
+		mark := "·"
+		if u.Written {
+			mark = viz.Fg(style.Green, icons.I().Check)
+		}
+		item := ansi.Truncate(mark+" "+style.SanitizeTerminal(u.Relation), max(width-len(indent), 1), "…")
+		if !u.Written {
+			item = style.Faint.Render(item)
+		}
+		switch {
+		case i == 0:
+			row += item
+		case lipgloss.Width(row)+2+lipgloss.Width(item) <= width:
+			row += "  " + item
+		default:
+			rows = append(rows, row)
+			row = indent + item
+		}
+	}
+	return append(rows, row)
 }
 
 // lacks words the missing-types block, naming the first shown types.
@@ -238,7 +380,7 @@ func (c *checkView) Keys() []string {
 	if len(c.findings) > 0 {
 		keys = append([]string{"↵ open", "/ filter"}, keys...)
 	}
-	return keys
+	return append(keys, "esc back")
 }
 
 func (c *checkView) heading() (string, string) {
@@ -250,7 +392,11 @@ func (c *checkView) heading() (string, string) {
 
 func (c *checkView) help() (string, string) {
 	return "Check", "Everything wrong with the mapping as it stands, and the model types it " +
-		"writes that the model lacks. ↵ opens the rule a finding belongs to."
+		"writes that the model lacks. With no findings, it also lists the model's relations and ticks " +
+		"the ones the mapping writes. ↵ opens the rule a finding belongs to, / filters the findings, " +
+		"and m chooses the model they are checked against."
 }
 
 func (c *checkView) filtering() bool { return c.list.SettingFilter() }
+
+func (c *checkView) filterView(w int) string { return c.list.FilterView(w) }

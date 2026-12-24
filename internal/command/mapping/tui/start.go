@@ -15,6 +15,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
@@ -49,6 +50,9 @@ type start struct {
 	dir  string
 	list *uilist.List
 	step startStep
+	// fork is the Auth0 rule fork in progress, kept so that esc on the file
+	// name returns to the preview it came from.
+	fork *ruleFork
 	// recent is what the list was built from, so a missing file can be dropped
 	// from the screen without re-reading the list.
 	recent []string
@@ -213,7 +217,15 @@ func (c *start) key(k tea.KeyPressMsg) tea.Cmd {
 		return cmd
 	}
 	switch k.String() {
-	case "esc", "q", "ctrl+c":
+	case "esc":
+		if c.list.FilterApplied() { // the first esc clears the filter, as in the playground
+			c.list.ResetFilter()
+			c.skipHeading(1)
+			return nil
+		}
+		c.s.post(doneMsg{})
+		return nil
+	case "q", "ctrl+c":
 		c.s.post(doneMsg{})
 		return nil
 	case "o":
@@ -228,7 +240,8 @@ func (c *start) key(k tea.KeyPressMsg) tea.Cmd {
 		switch it.ID {
 		case newEventsID:
 			c.step = stepFork
-			c.s.post(openMsg{c: newRuleFork(c.s, false)})
+			c.fork = newRuleFork(c.s, false)
+			c.s.post(openMsg{c: c.fork})
 		case newBlankID:
 			c.step = stepNameBlank
 			c.s.post(openMsg{c: newNameFile(c.s, c.dir)})
@@ -297,6 +310,12 @@ func (c *start) childClosed(result any) {
 		// Backed out of the fork or of the name: whatever the fork added goes
 		// with it.
 		*c.s.Doc = mapping.Document{}
+		if step == stepNameAuth0 && c.fork != nil && c.fork.recipe != nil {
+			// One step back from the name is the preview that was accepted.
+			c.step = stepFork
+			c.fork.resume = true
+			c.s.post(openMsg{c: c.fork})
+		}
 	}
 }
 
@@ -315,12 +334,29 @@ func (c *start) View(width, height int) string {
 	return fitHeight(c.list.View(), max(height, 1))
 }
 
+// A heading row is not a choice.
+func (c *start) click(_, y int) (ClickResult, tea.Cmd) {
+	if i := c.list.IndexAt(y); i >= 0 {
+		if it, ok := c.list.Model.VisibleItems()[i].(uilist.Item); ok && it.Filter == headingFilter {
+			return ClickNothing, nil
+		}
+	}
+	return clickList(c.list, y), nil
+}
+
 func (c *start) Keys() []string {
-	return []string{"↵ open", "o browse", "/ filter", "esc quit"}
+	if c.filtering() {
+		// o types a letter here, enter keeps the filter and esc clears it.
+		return []string{"↵ accept filter", "esc clear filter"}
+	}
+	if c.list.FilterApplied() {
+		return []string{"↑↓ move", "↵ open", "o browse", "/ filter", "esc clear filter"}
+	}
+	return []string{"↑↓ move", "↵ open", "o browse", "/ filter", "esc quit"}
 }
 
 func (c *start) heading() (string, string) {
-	return "Mappings", "Open a mapping file, or start a new one."
+	return "Mappings", "Open a mapping file, or start a new one"
 }
 
 func (c *start) filtering() bool { return c.list.SettingFilter() }
@@ -354,6 +390,7 @@ func (h *startScreen) Update(msg tea.Msg) tea.Cmd {
 	case tea.WindowSizeMsg:
 		h.width, h.height = m.Width, m.Height
 		h.sh.SetSize(m.Width, m.Height)
+		h.toasts.SetWidth(m.Width)
 		return toastCmd
 	case tea.KeyPressMsg:
 		// ctrl+c quits from anywhere, whatever child has the keys.
@@ -361,9 +398,20 @@ func (h *startScreen) Update(msg tea.Msg) tea.Cmd {
 			h.quit = true
 			return tea.Quit
 		}
+	case tea.MouseClickMsg:
+		return tea.Batch(toastCmd, h.click(m))
+	case tea.MouseWheelMsg:
+		return tea.Batch(toastCmd, h.wheel(m))
+	case tea.MouseMsg:
+		return toastCmd
 	}
 	cmd, out := h.st.Update(msg)
-	cmds := []tea.Cmd{toastCmd, cmd}
+	return tea.Batch(toastCmd, h.finish(cmd, out))
+}
+
+// finish acts on what the stack settled and returned.
+func (h *startScreen) finish(cmd tea.Cmd, out Outcome) tea.Cmd {
+	cmds := []tea.Cmd{cmd}
 	for _, t := range out.Toasts {
 		lvl := toast.Info
 		if t.Err {
@@ -389,12 +437,11 @@ func (h *startScreen) Update(msg tea.Msg) tea.Cmd {
 
 func (h *startScreen) View() string {
 	if h.width < minWidth || h.height < minHeight {
-		return lipgloss.Place(h.width, h.height, lipgloss.Center, lipgloss.Center,
-			style.Faint.Render("terminal too small — need at least 60×16"))
+		return tooSmallView(h.width, h.height)
 	}
-	h.sh.SetSidebar(nil, nil, "")
-	h.sh.SetBrand("", h.opts.Version)
-	h.sh.SetMain(strings.Join(h.st.Titles(), " › "), h.body())
+	h.sh.SetSidebar(nil)
+	h.sh.SetBrand(h.opts.Version, h.opts.Server)
+	h.sh.SetMain(icons.ASCII(strings.Join(h.st.Titles(), " › ")), h.body())
 	h.sh.SetStatus(shell.Status{Keys: h.st.Keys()})
 	h.sh.SetDialog("", "")
 	h.sh.SetToast(h.toasts.View())
@@ -403,15 +450,17 @@ func (h *startScreen) View() string {
 }
 
 func (h *startScreen) body() string {
-	mw, mh := h.sh.MainSize()
-	if h.sh.Collapsed() {
-		mh--
-	}
+	mw, mh := h.sh.MainSize() // already leaves room for the collapsed nav strip
 	mh = max(mh, 1)
-	var head string
-	if _, sub := h.st.Heading(); sub != "" {
-		head = style.Subtitle.Width(mw).Render(sub) + "\n\n"
-	}
-	rows := max(mh-lipgloss.Height(head)+1, 1)
+	head := h.head(mw)
+	rows := max(mh-rowsAbove(head), 1)
 	return fitHeight(head+h.st.View(mw, rows), mh)
+}
+
+// head is what stands above the component: its subtitle.
+func (h *startScreen) head(mw int) string {
+	if _, sub := h.st.Heading(); sub != "" {
+		return style.Subtitle.Width(mw).Render(sub) + "\n\n"
+	}
+	return ""
 }

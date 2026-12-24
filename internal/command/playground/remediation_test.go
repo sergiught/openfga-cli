@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/log/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/cli"
@@ -406,21 +407,20 @@ func TestSelectStoreConcurrentLoadsKeepSpinnerOn(t *testing.T) {
 	}
 }
 
-// The Assertions "enter" handler fires two concurrent commands (the
+// The Assertions "w" handler fires two concurrent commands (the
 // assertion's own Check and its resolution tree) under a single keypress;
 // each needs its own begin so the first landing can't stop the spinner while
 // the other is still in flight.
 func TestAssertionEnterConcurrentLoadsKeepSpinnerOn(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("7"))     // Assertions section
-	m, _ = m.Update(key("enter")) // descend into the panel
+	m, _ = m.Update(key("7")) // Assertions section
 
 	// Isolate this assertion from newTestModel's own setup.
 	mm := m.(Model)
 	mm.pendingLoads, mm.loading = 0, false
 	m = mm
 
-	m, _ = m.Update(key("enter")) // run + resolve the selected assertion
+	m, _ = m.Update(key("w")) // run + resolve the selected assertion
 	mm = m.(Model)
 	if mm.pendingLoads != 2 || !mm.loading {
 		t.Fatalf("running+resolving an assertion should begin 2 concurrent loads, got pendingLoads=%d loading=%v", mm.pendingLoads, mm.loading)
@@ -437,24 +437,6 @@ func TestAssertionEnterConcurrentLoadsKeepSpinnerOn(t *testing.T) {
 }
 
 // --- Item 3: reduced motion disables the entrance animation too ---
-
-func TestReducedMotionDisablesEntranceAnimation(t *testing.T) {
-	t.Setenv("NO_COLOR", "")
-	t.Setenv("TERM", "xterm-256color")
-	t.Setenv("OFGA_REDUCED_MOTION", "")
-	t.Setenv("OPENFGA_REDUCED_MOTION", "1")
-
-	cl, _ := openfga.NewClient("http://localhost:8080")
-	a := cli.New(log.New(io.Discard), config.New(), "test")
-	m := newModel(context.Background(), a, cl, "", "")
-
-	if m.entering {
-		t.Fatal("reduced motion must disable the entrance animation, not just ambient drift")
-	}
-	if m.entranceFrac != 0 {
-		t.Fatalf("entranceFrac = %v, want 0 when reduced motion skips the entrance animation", m.entranceFrac)
-	}
-}
 
 // --- Item 4: Stores empty-state CTA (advertises n, handler only took a) ---
 
@@ -518,7 +500,7 @@ func TestOnEnterSectionChangesLazyLoadUsesBeginLoad(t *testing.T) {
 	// The lazy load's own response lands first: the spinner must stay on
 	// because the unrelated load is still pending.
 	var tm tea.Model = mm
-	tm, _ = tm.Update(changesLoadedMsg{storeID: "store-1", gen: mm.changesGen, changes: []openfga.TupleChange{}})
+	tm, _ = tm.Update(changesLoadedMsg{storeID: "store-1", gen: mm.changesGen, feed: changeFeed{changes: []openfga.TupleChange{}}})
 	if !tm.(Model).loading {
 		t.Fatal("spinner must stay on: the unrelated load begun before entering Changes is still pending")
 	}
@@ -744,14 +726,14 @@ func TestStaleChangesReloadDropped(t *testing.T) {
 	newGen := m.changesGen
 
 	newChanges := []openfga.TupleChange{{TupleKey: openfga.TupleKey{User: "user:new", Relation: "owner", Object: "document:z"}, Operation: "TUPLE_OPERATION_WRITE"}}
-	tm, _ := m.Update(changesLoadedMsg{storeID: "store-1", gen: newGen, changes: newChanges})
+	tm, _ := m.Update(changesLoadedMsg{storeID: "store-1", gen: newGen, feed: changeFeed{changes: newChanges}})
 	mm := tm.(Model)
 	if len(mm.changes) != 1 || mm.changes[0].TupleKey.User != "user:new" {
 		t.Fatalf("the newer changes response should have applied, got %+v", mm.changes)
 	}
 
 	oldChanges := []openfga.TupleChange{{TupleKey: openfga.TupleKey{User: "user:old", Relation: "owner", Object: "document:z"}, Operation: "TUPLE_OPERATION_WRITE"}}
-	tm2, _ := mm.Update(changesLoadedMsg{storeID: "store-1", gen: oldGen, changes: oldChanges})
+	tm2, _ := mm.Update(changesLoadedMsg{storeID: "store-1", gen: oldGen, feed: changeFeed{changes: oldChanges}})
 	mm2 := tm2.(Model)
 	if len(mm2.changes) != 1 || mm2.changes[0].TupleKey.User != "user:new" {
 		t.Fatalf("a stale changes response (gen %d) must not overwrite the newer one, got %+v", oldGen, mm2.changes)
@@ -954,7 +936,7 @@ func TestStoreListSanitizesTerminalControls(t *testing.T) {
 	if !ok {
 		t.Fatal("expected a selected store")
 	}
-	if strings.Contains(item.TitleText, attack) || strings.ContainsAny(item.TitleText, "\x1b\x07") {
+	if plain := ansi.Strip(item.TitleText); strings.Contains(plain, attack) || strings.ContainsAny(plain, "\x1b\x07") {
 		t.Fatalf("store title retained terminal controls: %q", item.TitleText)
 	}
 	if item.ID != "store-1" {

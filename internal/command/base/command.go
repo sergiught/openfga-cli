@@ -3,6 +3,7 @@
 package base
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -139,8 +140,7 @@ source <(ofga completion bash)`,
 	// rather than at Render time as lipgloss v1 did. This covers all cobra
 	// output — help, usage, and the banner baked into Long above.
 	noColorAtConstruction := cli.NoColor || cli.Plain || cli.ThemeName == "mono" || cli.Config.Theme == "mono" ||
-		((os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb") && !ForceColor()) ||
-		ForceMono()
+		colorDisabledByEnv()
 	if noColorAtConstruction {
 		c.outW = &colorprofile.Writer{Forward: os.Stdout, Profile: colorprofile.NoTTY}
 		c.errW = &colorprofile.Writer{Forward: os.Stderr, Profile: colorprofile.NoTTY}
@@ -188,6 +188,7 @@ source <(ofga completion bash)`,
 	pf.BoolVar(&cli.NoInput, "no-input", false, "never prompt or launch the interactive TUI")
 	pf.Bool("agent", false, "agent mode: compact JSON, no prompts, no color, no success chatter (also OPENFGA_AGENT_MODE=1)")
 	pf.BoolVar(&cli.NoColor, "no-color", cli.NoColor, "disable colored output")
+	pf.StringVar(&cli.AppearanceName, "appearance", cli.AppearanceName, "light or dark colors: auto, dark, light (default auto)")
 	pf.StringVar(&cli.ThemeName, "theme", cli.ThemeName, "color theme ("+themeList()+")")
 	pf.DurationVar(&cli.RequestTimeout, "timeout", cli.RequestTimeout, "per-request timeout (0 disables)")
 	// Registered so debug flags are known and appear in help; their values are
@@ -377,10 +378,7 @@ func (c *Command) applyEnvironment() error {
 		return nil
 	}
 
-	noColor := os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" || ForceMono()
-	force := ForceColor()
-
-	if a.NoColor || (noColor && !force) {
+	if a.NoColor || colorDisabledByEnv() {
 		style.Apply(theme.Mono())
 		// colorprofile's own NO_COLOR handling only strips color params,
 		// leaving attribute codes (bold, etc.) intact on a TTY. Force the
@@ -390,12 +388,22 @@ func (c *Command) applyEnvironment() error {
 		c.errW.Profile = colorprofile.NoTTY
 		return nil
 	}
-	if force {
+	if ForceColor() {
 		// Force full-color output even when writing to a pipe (colorprofile
 		// would otherwise downgrade a non-TTY to NoTTY).
 		c.outW.Profile = colorprofile.TrueColor
 		c.errW.Profile = colorprofile.TrueColor
 	}
+
+	// Resolve light/dark once, before any theme is chosen, so every later
+	// SetTheme (flag, config, palette preview) picks the same variant.
+	light, err := resolveAppearance(a)
+	if err != nil {
+		// The appearance is unresolved and the command is failing, so dark is fine.
+		style.Apply(theme.Default())
+		return err
+	}
+	style.SetLight(light)
 
 	// An explicit --theme with an unknown value is a bad invocation, just like
 	// any other invalid flag value, so it fails the same way the `theme`
@@ -403,7 +411,7 @@ func (c *Command) applyEnvironment() error {
 	// silent fallback below, so a stale config never blocks the CLI.
 	if a.ThemeName != "" {
 		if !style.SetTheme(a.ThemeName) {
-			style.Apply(theme.Default())
+			style.SetTheme(theme.Default().Name)
 			return clierr.WithCode(clierr.CodeUsage,
 				fmt.Errorf("unknown theme %q (available: %s)", a.ThemeName, themeList()))
 		}
@@ -411,9 +419,25 @@ func (c *Command) applyEnvironment() error {
 	}
 	name := a.Config.Theme
 	if name == "" || !style.SetTheme(name) {
-		style.Apply(theme.Default())
+		style.SetTheme(theme.Default().Name)
 	}
 	return nil
+}
+
+// resolveAppearance returns whether to use light theme variants. --appearance
+// wins over the config; an unknown flag value is a usage error while an
+// unknown config value means auto. Auto is dark here: only the interactive
+// apps may ask the terminal (see appearance.Detect).
+func resolveAppearance(a *cli.CLI) (bool, error) {
+	mode := a.AppearanceName
+	if mode != "" && mode != "auto" && mode != "dark" && mode != "light" {
+		return false, clierr.WithCode(clierr.CodeUsage,
+			fmt.Errorf("unknown appearance %q (available: auto, dark, light)", mode))
+	}
+	if mode == "" {
+		mode = a.Config.Appearance
+	}
+	return mode == "light", nil
 }
 
 // warnConfigLoadErr surfaces a deferred config parse/version error (recorded
@@ -468,25 +492,13 @@ func (c *Command) applySecretFiles() error {
 // widely-adopted convention (npm/chalk/supports-color), FORCE_COLOR=0/false/no/off
 // disables color and any other non-empty value forces it on; unset is no opinion.
 // ForceColor reports whether color is explicitly forced on.
-func ForceColor() bool { f := colorForce(); return f != nil && *f }
+func ForceColor() bool { return cli.ForceColor() }
 
 // ForceMono reports whether color is explicitly forced off.
-func ForceMono() bool { f := colorForce(); return f != nil && !*f }
+func ForceMono() bool { return cli.ForceMono() }
 
-// colorForce returns the FORCE_COLOR intent: nil when unset/empty, else a pointer
-// to true (force on) or false (force off).
-func colorForce() *bool {
-	v, ok := os.LookupEnv("FORCE_COLOR")
-	if !ok || v == "" {
-		return nil
-	}
-	on := true
-	switch strings.ToLower(v) {
-	case "0", "false", "no", "off":
-		on = false
-	}
-	return &on
-}
+// colorDisabledByEnv exists because New's cli parameter shadows the package.
+func colorDisabledByEnv() bool { return cli.ColorDisabledByEnv() }
 
 // Command returns the root cobra command.
 func (c *Command) Command() *cobra.Command { return c.cmd }
@@ -612,8 +624,11 @@ func (c *Command) runPlayground(cmd *cobra.Command, _ []string) error {
 	// "the TUI never ran" for success.
 	if c.cli.NoInput || !term.IsTerminal(os.Stdin.Fd()) || !term.IsTerminal(os.Stdout.Fd()) {
 		if cmd.Name() == "playground" {
-			return clierr.WithCode(clierr.CodeUsage,
-				fmt.Errorf("playground requires an interactive terminal and cannot be used with --no-input"))
+			msg := "playground requires an interactive terminal"
+			if c.cli.NoInput {
+				msg += " and cannot be used with --no-input"
+			}
+			return clierr.WithCode(clierr.CodeUsage, errors.New(msg))
 		}
 		return c.conciseHelp(cmd)
 	}

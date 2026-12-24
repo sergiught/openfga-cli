@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"reflect"
 	"slices"
 	"strings"
@@ -10,7 +11,9 @@ import (
 	"github.com/openfga/mapper/language"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/style"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // testsDoc is one member-added rule whose sample generates a test.
@@ -71,7 +74,7 @@ func selectEditorRow(t *testing.T, h *harness, prefix string) {
 	c := topAs[*testEditor](t, h)
 	for i := 0; i < c.hub.Len(); i++ {
 		c.hub.SetCursor(i)
-		if strings.HasPrefix(c.hub.Selected().Title, prefix) {
+		if strings.HasPrefix(plain(c.hub.Selected().Title), prefix) {
 			return
 		}
 	}
@@ -80,7 +83,7 @@ func selectEditorRow(t *testing.T, h *harness, prefix string) {
 
 func subtitle(h *harness) string {
 	_, sub := h.st.Heading()
-	return sub
+	return plain(sub)
 }
 
 // verdictLine is the first line of the subtitle: the first reason a test
@@ -122,7 +125,7 @@ func TestTestsOfAMappingThatDoesNotCompileAreNotRun(t *testing.T) {
 	}
 	// The generated test is gone from the list, since a sample makes one only
 	// once it evaluates; the subtitle says it comes back.
-	if sub := subtitle(h); !strings.Contains(sub, "must compile") || !strings.Contains(sub, "Generated tests return once it compiles.") {
+	if sub := subtitle(h); !strings.Contains(sub, "must compile") || !strings.Contains(sub, "generated tests return") {
 		t.Fatalf("subtitle = %q, want it to say the mapping must compile first, and the generated tests return", sub)
 	}
 	// Without a sample there is no generated test to promise.
@@ -149,7 +152,7 @@ func TestAddingATestFromTheCatalogCreatesAPassingOwnTest(t *testing.T) {
 	if len(h.s.Doc.Tests[0].ExpectTuples) != 1 || h.changes == 0 {
 		t.Fatalf("test = %+v, changes = %d", h.s.Doc.Tests[0], h.changes)
 	}
-	if sub := subtitle(h); sub != "Passes." {
+	if sub := subtitle(h); sub != "Passes" {
 		t.Fatalf("subtitle = %q", sub)
 	}
 	h.press("esc")
@@ -217,7 +220,7 @@ func TestDeletingAnOwnTestAsksFirst(t *testing.T) {
 	h := newHarness(t, d, nil, openTests)
 	selectTest(t, h, "other org")
 	h.press("d")
-	topAs[*confirmTestDelete](t, h)
+	topAs[*confirmDelete](t, h)
 	h.press("enter", "n")
 	if len(h.s.Doc.Tests) != 1 || h.changes != 0 {
 		t.Fatalf("cancelling changed the tests: %+v", h.s.Doc.Tests)
@@ -382,7 +385,7 @@ func TestExpectingNothingMakesANegativeTest(t *testing.T) {
 	if got := h.s.Doc.Tests[0].Input["type"]; got != "user.deleted" {
 		t.Fatalf("input type = %v", got)
 	}
-	if sub := subtitle(h); sub != "Passes." {
+	if sub := subtitle(h); sub != "Passes" {
 		t.Fatalf("on an event no rule matches, subtitle = %q", sub)
 	}
 	// Expecting nothing of a test that already expects nothing is no edit.
@@ -401,7 +404,7 @@ func TestResetExpectsWhatTheMappingProducesNow(t *testing.T) {
 	if tc.Name != "member added" || len(tc.ExpectTuples) != 1 {
 		t.Fatalf("test = %+v", tc)
 	}
-	if sub := subtitle(h); sub != "Passes." {
+	if sub := subtitle(h); sub != "Passes" {
 		t.Fatalf("subtitle = %q", sub)
 	}
 	before := h.changes
@@ -772,7 +775,7 @@ func TestAnExpectedTupleTakesNoTemplates(t *testing.T) {
 	h.typeText("user:bob")
 	h.press("ctrl+s")
 	topAs[*expectForm](t, h)
-	if v := plain(h.view(120, 30)); !strings.Contains(v, "an expectation is a literal value, not a template") {
+	if v := plain(h.view(120, 30)); !strings.Contains(v, "must be literal, not a template") {
 		t.Fatalf("the form does not say why:\n%s", v)
 	}
 
@@ -792,7 +795,7 @@ func TestAnExpectedTupleTakesNoTemplates(t *testing.T) {
 	if n := len(h.s.Doc.Tests[0].ExpectTuples); n != 1 || h.changes != 0 {
 		t.Fatalf("tuples = %d, changes = %d", n, h.changes)
 	}
-	if v := plain(h.view(120, 30)); !strings.Contains(v, "an expectation is a literal value, not a template") {
+	if v := plain(h.view(120, 30)); !strings.Contains(v, "must be literal, not a template") {
 		t.Fatalf("the form does not say why:\n%s", v)
 	}
 }
@@ -837,4 +840,69 @@ func TestReadOnlyRefusesEdits(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestExpectFormRequiredChecksRunOnSubmitNotOnTab(t *testing.T) {
+	s := NewSession(context.Background(), longTestDoc(t), nil)
+	c := newExpectForm(s, Focus{}, 0)
+	c.Init()
+	c.Update(key("tab"))
+	if v := c.View(80, 24); strings.Contains(v, "required") {
+		t.Fatalf("tabbing past an empty object nagged:\n%s", v)
+	}
+	c.form.FocusIndex(0)
+	for i := 0; i < 8 && c.form.FocusedError() == ""; i++ {
+		c.Update(key("enter"))
+	}
+	if c.form.FocusedError() != "required" {
+		t.Fatalf("submit must flag the empty part, got %q", c.form.FocusedError())
+	}
+}
+
+func TestAReasonPaintsTheWholeTupleItNames(t *testing.T) {
+	short := language.Tuple{User: "user:a", Relation: "viewer", Object: "doc:1"}
+	long := language.Tuple{User: "user:a", Relation: "viewer", Object: "doc:12"}
+	got := paintReason("unexpected: user:a viewer doc:12", mapping.TestOutcome{
+		Missing: []language.Tuple{short}, Unexpected: []language.Tuple{long},
+	})
+	if !strings.Contains(got, viz.Fg(style.TupleObject, "doc:12")) {
+		t.Fatalf("the object is not painted whole: %q", got)
+	}
+}
+
+// The painted parts end in a reset, so what follows them is greyed again.
+func TestAReasonKeepsItsGreyAfterTheTuple(t *testing.T) {
+	tup := language.Tuple{User: "user:a", Relation: "viewer", Object: "doc:1", Action: language.ActionDelete}
+	got := paintReason("missing: user:a viewer doc:1 (delete)", mapping.TestOutcome{Missing: []language.Tuple{tup}})
+	if !strings.HasSuffix(got, viz.Fg(style.Muted, " (delete)")) {
+		t.Fatalf("the text after the tuple has no grey: %q", got)
+	}
+}
+
+func TestASelectedExpectedTupleStaysBold(t *testing.T) {
+	d := testsDoc()
+	d.Tests = []mapping.TestCase{ownTest(t, d, "own", orgEvent("org_q"))}
+	h := newHarness(t, d, nil, openTestEditor)
+	selectEditorRow(t, h, "user:")
+	view := h.view(100, 30)
+	for _, line := range strings.Split(view, "\n") {
+		if !strings.Contains(plain(line), "▌ user:") {
+			continue
+		}
+		for _, part := range []string{"member", "organization:org_q"} {
+			before := line[:strings.Index(line, part)]
+			// What is in force at the part: all since the last reset before its
+			// own colour.
+			before = before[:strings.LastIndex(before, "\x1b[")]
+			if on := before[strings.LastIndex(before, "\x1b[m"):]; !strings.Contains(on, "\x1b[1") {
+				t.Errorf("%q is not bold: %q", part, line)
+			}
+		}
+		// Bold stops with the row.
+		if !strings.HasSuffix(strings.TrimRight(line, " "), "\x1b[m") {
+			t.Errorf("the row leaves a style open: %q", line)
+		}
+		return
+	}
+	t.Fatalf("no selected tuple row:\n%s", plain(view))
 }

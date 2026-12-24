@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
@@ -41,6 +43,7 @@ type rulesHub struct {
 
 func newRulesHub(s *Session) *rulesHub {
 	c := &rulesHub{s: s, list: uilist.New()}
+	c.list.HideTitleBar()
 	c.sync()
 	return c
 }
@@ -63,20 +66,20 @@ func ShowRule(st *Stack, i int) {
 	st.items = append(st.items, newRuleSpoke(st.s, Focus{Rule: i}))
 }
 
-// sync rebuilds the rows from the document. The marks read lint and every
+// sync rebuilds the rows from the document. The marks read lint, Check and every
 // sample's check together, so a rule whose sample makes no test is marked here
 // and not only when the user tries to save.
 func (c *rulesHub) sync() {
-	problems := append(mapping.Lint(c.s.Doc, c.s.Index), mapping.CheckSamples(c.s.Ctx, c.s.Doc)...)
+	var problems []mapping.Problem
+	if !c.s.Quiet {
+		problems = append(c.s.withFindings(mapping.Lint(c.s.Doc, c.s.Index)), mapping.CheckSamples(c.s.Ctx, c.s.Doc)...)
+	}
 	items := make([]uilist.Item, 0, len(c.s.Doc.Rules))
 	for i, r := range c.s.Doc.Rules {
 		// Both halves of a row can be auto-filled from the user's own event
 		// payload, so both are sanitized before they reach the screen.
-		name := style.SanitizeTerminal(r.Name)
-		if name == "" {
-			name = "(unnamed)"
-		}
-		mark := "✓"
+		name := ruleName(r)
+		mark := icons.I().Check
 		if p, ok := worstProblem(problems, i); ok {
 			mark = ProblemMark(p)
 		}
@@ -94,6 +97,14 @@ func (c *rulesHub) sync() {
 		})
 	}
 	c.list.SetItems(items)
+}
+
+// ruleName is a rule's name as the screen shows it.
+func ruleName(r mapping.Rule) string {
+	if name := style.SanitizeTerminal(r.Name); name != "" {
+		return name
+	}
+	return "(unnamed)"
 }
 
 // ruleRowDesc is a hub row's second line. A rule auto-named after its event would
@@ -161,13 +172,10 @@ func (c *rulesHub) key(k tea.KeyPressMsg) tea.Cmd {
 		c.s.post(doneMsg{result: RequestAdd})
 	case "m":
 		c.s.post(doneMsg{result: RequestModel})
-	case "s":
-		if c.s.ReadOnly {
+	case "esc":
+		if clearAppliedFilter(c.list) {
 			return nil
 		}
-		// ctrl+s is the host's; s is the hub-local spelling of it.
-		c.s.post(doneMsg{result: RequestSave})
-	case "esc", "q":
 		c.s.post(doneMsg{result: RequestQuit})
 	case "enter":
 		if it, ok := c.list.Selected(); ok {
@@ -191,6 +199,8 @@ func (c *rulesHub) key(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+func (c *rulesHub) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+
 func (c *rulesHub) View(width, height int) string {
 	c.list.SetSize(width, height)
 	return listOrEmpty(c.list, c.s.ReadOnly, "No rules yet.", "a", "add the first one")
@@ -199,7 +209,9 @@ func (c *rulesHub) View(width, height int) string {
 // Keys leaves out what an empty hub has nothing to act on: offering open,
 // delete or save there sends the user to a dialog whose only content is that
 // there was nothing to do. Loading a model is still worth offering.
-func (c *rulesHub) Keys() []string {
+func (c *rulesHub) Keys() []string { return listKeys(c.list, c.baseKeys()) }
+
+func (c *rulesHub) baseKeys() []string {
 	if len(c.s.Doc.Rules) == 0 {
 		if c.s.ReadOnly {
 			return []string{"m model", "esc quit", "? help"}
@@ -207,20 +219,20 @@ func (c *rulesHub) Keys() []string {
 		return []string{"a add", "m model", "esc quit", "? help"}
 	}
 	if c.s.ReadOnly {
-		return []string{"↵ open", "t tests", "m model", "esc quit", "? help"}
+		return []string{"↵ open", "/ filter", "t tests", "m model", "esc quit", "? help"}
 	}
-	return []string{"a add", "↵ open", "d delete", "t tests", "m model", "esc quit", "? help"}
+	return []string{"a add", "↵ open", "d delete", "/ filter", "t tests", "m model", "esc quit", "? help"}
 }
 
 func (c *rulesHub) heading() (string, string) {
-	return "Rules", "Each rule turns one kind of event into tuples."
+	return "Rules", "Each rule turns one kind of event into tuples"
 }
 
 func (c *rulesHub) help() (string, string) {
 	return "Rules", "A rule is one kind of event and the tuples it produces. " +
 		"Rules are tried in order; every rule whose `when` matches runs.\n\n" +
 		"  when: input.type == \"organization.member.added\"\n\n" +
-		"t shows the tests a save writes, run against the rules as they are, and adds your own."
+		"/ filters the rules by name or event. t shows the tests a save writes, run against the rules as they are, and adds your own."
 }
 
 // focus is the highlighted rule: the preview follows the cursor. A filter that
@@ -235,13 +247,41 @@ func (c *rulesHub) focus() Focus {
 
 func (c *rulesHub) filtering() bool { return c.list.SettingFilter() }
 
-// confirmDelete asks before a rule is deleted. There is no undo.
+func (c *rulesHub) filterView(w int) string { return c.list.FilterView(w) }
+
+func (c *rulesHub) filterApplied() bool { return c.list.FilterApplied() }
+
+// confirmDelete asks before something the user wrote is deleted.
 type confirmDelete struct {
-	s    *Session
-	rule int
+	s         *Session
+	kind, ask string
+	name      string         // a rule's or a test's
+	at        Focus          // the rule or iterator a tuple, filter or variable is in
+	index     int            // the item's place in its list
+	tuple     *mapping.Tuple // a tuple delete only: its parts take their colours
+	drop      func() func()  // removes the item and returns what puts it back
 }
 
-func newConfirmDelete(s *Session, i int) *confirmDelete { return &confirmDelete{s: s, rule: i} }
+// newConfirmDelete asks before rule i is deleted.
+func newConfirmDelete(s *Session, i int) *confirmDelete {
+	name := ""
+	if r := s.rule(i); r != nil {
+		name = r.Name
+	}
+	return &confirmDelete{s: s, kind: "rule", name: name, index: i, ask: fmt.Sprintf("Delete rule %q?", name),
+		drop: func() func() { return dropAt(&s.Doc.Rules, i) }}
+}
+
+// dropAt removes item i, if there is one, and returns what puts it back. It
+// keeps a copy of the item: slices.Delete writes into the list's own array.
+func dropAt[T any](items *[]T, i int) func() {
+	if i < 0 || i >= len(*items) {
+		return nil
+	}
+	item := (*items)[i]
+	*items = slices.Delete(*items, i, i+1)
+	return func() { *items = slices.Insert(*items, i, item) }
+}
 
 func (c *confirmDelete) Update(msg tea.Msg) (component, tea.Cmd) {
 	k, ok := msg.(tea.KeyPressMsg)
@@ -250,31 +290,36 @@ func (c *confirmDelete) Update(msg tea.Msg) (component, tea.Cmd) {
 	}
 	switch k.String() {
 	case "y":
-		if c.rule >= 0 && c.rule < len(c.s.Doc.Rules) {
-			c.s.Doc.Rules = append(c.s.Doc.Rules[:c.rule], c.s.Doc.Rules[c.rule+1:]...)
-			c.s.post(docChangedMsg{})
+		if put := c.drop(); put != nil {
+			d := &deletion{kind: c.kind, name: c.name, at: c.at, index: c.index, put: put}
+			c.s.post(deletedMsg{d})
+			c.s.post(toastMsg{text: d.deletedToast()})
 		}
 		c.s.post(doneMsg{})
 	case "n", "esc", "enter":
 		// enter cancels: every other screen trains it as "proceed", so going on
-		// out of habit would destroy a rule with no undo. Only y deletes.
+		// out of habit would destroy what the user wrote. Only y deletes.
 		c.s.post(doneMsg{})
 	}
 	return c, nil
 }
 
 func (c *confirmDelete) View(width, height int) string {
-	name := ""
-	if r := c.s.rule(c.rule); r != nil {
-		name = style.SanitizeTerminal(r.Name)
+	lines := strings.Split(c.ask, "\n")
+	for i, l := range lines {
+		lines[i] = style.SanitizeTerminal(l)
+	}
+	if t := c.tuple; t != nil {
+		// Built from the tuple, not from ask: a template may hold newlines.
+		lines = append(lines, "", paintPart(style.TupleUser, t.User), paintArrow(t.Relation, t.Object))
 	}
 	return windowAround(strings.Split(
-		lipgloss.NewStyle().Width(width).Render(fmt.Sprintf("Delete rule %q?", name)), "\n"), 0, height)
+		lipgloss.NewStyle().Width(width).Render(strings.Join(lines, "\n")), "\n"), 0, height)
 }
 
 func (c *confirmDelete) Keys() []string { return []string{"y delete", "n / esc / enter cancel"} }
 
-func (c *confirmDelete) heading() (string, string) { return "Delete rule", "" }
+func (c *confirmDelete) heading() (string, string) { return "Delete " + c.kind, "" }
 
 func (c *confirmDelete) isDialog() {}
 

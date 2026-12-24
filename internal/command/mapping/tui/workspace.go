@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"time"
 
 	"charm.land/bubbles/v2/spinner"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
@@ -34,8 +36,9 @@ type Options struct {
 	// LoadStoreModel reads the store's model: --model-id or the profile's
 	// model when set, else the latest. Nil when Store is "".
 	LoadStoreModel func(ctx context.Context) (*openfga.AuthorizationModel, error)
-	// Version is shown in the sidebar's brand line.
-	Version string
+	// Version and Server are the CLI's version and its embedded OpenFGA
+	// server's, shown at the bottom of the sidebar and in the help.
+	Version, Server string
 	// Apply is the store the Apply pane writes to; nil when no store is set,
 	// or when one is set but cannot be used.
 	Apply *ApplyTarget
@@ -120,6 +123,8 @@ type workspace struct {
 	ctx  context.Context
 	opts Options
 	path string
+	// wd and home shorten path on the top bar.
+	wd, home string
 
 	// file is what was loaded or last saved; nil while the file does not exist
 	// yet (fresh) or did not load (loadErr).
@@ -210,9 +215,12 @@ func newWorkspace(ctx context.Context, opts Options, o opened) *workspace {
 		focus:  shell.FocusPanel,
 		sh:     shell.New(),
 		toasts: toast.New(),
-		spin: spinner.New(spinner.WithSpinner(spinner.Dot),
+		spin: spinner.New(spinner.WithSpinner(icons.Spinner()),
 			spinner.WithStyle(lipgloss.NewStyle().Foreground(style.Primary))),
 	}
+	// For the top bar's short path. Either one unknown leaves the path as it is.
+	w.wd, _ = os.Getwd()
+	w.home, _ = os.UserHomeDir()
 	switch {
 	case o.file != nil:
 		w.doc = *o.file.Doc
@@ -226,6 +234,7 @@ func newWorkspace(ctx context.Context, opts Options, o opened) *workspace {
 	w.model.label = noModel
 	w.sess = NewSession(ctx, &w.doc, nil)
 	w.sess.ReadOnly = o.file != nil && !o.file.Editable
+	w.sess.Quiet = w.fresh && !o.auth0 && len(w.doc.Rules) == 1 && reflect.DeepEqual(w.doc.Rules[0], mapping.Rule{})
 	w.build()
 	if o.loadErr != nil {
 		w.enterLoadError(o.loadErr)
@@ -278,9 +287,16 @@ func (w *workspace) update(msg tea.Msg) tea.Cmd {
 	case tea.WindowSizeMsg:
 		w.width, w.height = msg.Width, msg.Height
 		w.sh.SetSize(msg.Width, msg.Height)
+		w.toasts.SetWidth(msg.Width)
 		return nil
 	case tea.KeyPressMsg:
 		return w.key(msg)
+	case tea.MouseClickMsg:
+		return w.click(msg)
+	case tea.MouseWheelMsg:
+		return w.wheel(msg)
+	case tea.MouseMsg:
+		return nil // releases and drags are nobody's
 	case paneMsg:
 		if msg.epoch != w.epochOf(msg.p) {
 			// Meant for a stack that was rebuilt or an overlay that was
@@ -343,6 +359,11 @@ func (w *workspace) route(p pane, msg tea.Msg) tea.Cmd {
 		return nil // the overlay it was for has closed
 	}
 	cmd, out := st.Update(msg)
+	return w.finish(p, cmd, out)
+}
+
+// finish acts on what p's stack settled and returned.
+func (w *workspace) finish(p pane, cmd tea.Cmd, out Outcome) tea.Cmd {
 	// Tagged first: settling may replace the overlay, and cmd belongs to the
 	// one that issued it.
 	issued := w.tag(p, cmd)
@@ -356,9 +377,16 @@ func (w *workspace) route(p pane, msg tea.Msg) tea.Cmd {
 func (w *workspace) settle(p pane, out Outcome) tea.Cmd {
 	var cmds []tea.Cmd
 	for _, t := range out.Toasts {
+		if d := w.sess.undo; d != nil && t.Text == d.deletedToast() {
+			cmds = append(cmds, w.toasts.PushKeyed(undoKey, toast.Info, t.Text))
+			continue
+		}
 		cmds = append(cmds, w.toast(t.Text, t.Err))
 	}
 	if out.Changed {
+		if w.sess.undo == nil {
+			w.toasts.Drop(undoKey)
+		}
 		cmds = append(cmds, w.changed())
 	}
 	for _, r := range out.Requests {
@@ -507,6 +535,10 @@ func (w *workspace) show(p pane) tea.Cmd {
 // switchTo is show without taking focus from the sidebar.
 func (w *workspace) switchTo(p pane) tea.Cmd {
 	w.active = p
+	if p == paneCheck && w.sess.Quiet {
+		w.sess.Quiet = false
+		w.runCheck()
+	}
 	var shown tea.Cmd
 	if p == paneApply {
 		shown = w.applyShown()
@@ -530,6 +562,7 @@ func (w *workspace) closeOverlay() { w.overlay, w.onOverlay = nil, nil }
 
 // changed is what every edit leads to: dirty, preview refresh, debounce.
 func (w *workspace) changed() tea.Cmd {
+	w.sess.Quiet = false
 	w.dirty = true
 	w.preview.Refresh(w.focusRule())
 	w.gen++
@@ -654,16 +687,30 @@ func (w *workspace) checkRendered(r rendered) {
 	switch {
 	case w.loadErr != nil:
 		w.findings = w.loadErr
+	case w.sess.Quiet:
+		w.findings = nil
 	case r.err != nil:
 		w.findings = []mapping.Finding{{Rule: -1, Message: r.err.Error()}}
 	default:
 		w.findings = mapping.Check(r.file, w.sess.Index)
 	}
+	w.sess.Findings = w.findings
+	for _, c := range w.stacks[paneRules].items {
+		switch c := c.(type) {
+		case *rulesHub:
+			c.sync()
+		case *ruleSpoke:
+			c.sync()
+		}
+	}
 	var missing []string
+	var uses []mapping.RelationUse
+	var unknown int
 	if w.loadErr == nil && w.sess.Index != nil {
 		missing = mapping.MissingTypes(&w.doc, w.sess.Index)
+		uses, unknown = mapping.RelationUses(&w.doc, w.sess.Index)
 	}
-	w.check.set(w.findings, w.modelName(), w.model.path, missing)
+	w.check.set(w.findings, w.modelName(), w.model.path, missing, uses, unknown)
 }
 
 // epochOf is the current generation of pane p's stack, or of the overlay.

@@ -45,10 +45,13 @@ type filterList struct {
 	s    *Session
 	at   Focus
 	list *uilist.List
+
+	added *mapping.TupleFilter // as it was when the form over the list opened on a new one
 }
 
 func newFilterList(s *Session, at Focus) *filterList {
 	c := &filterList{s: s, at: at, list: uilist.New()}
+	c.list.HideTitleBar()
 	c.sync()
 	return c
 }
@@ -82,6 +85,10 @@ func (c *filterList) sync() {
 func (c *filterList) Update(msg tea.Msg) (component, tea.Cmd) {
 	switch msg := msg.(type) {
 	case closedMsg:
+		if r := c.s.rule(c.at.Rule); c.added != nil && r != nil {
+			dropUntouched(c.s, &r.Filters, *c.added)
+		}
+		c.added = nil
 		c.sync()
 		return c, nil
 	case tea.KeyPressMsg:
@@ -119,7 +126,8 @@ func (c *filterList) key(k tea.KeyPressMsg) tea.Cmd {
 		if !r.WritesTuples() {
 			action = "delete"
 		}
-		r.Filters = append(r.Filters, mapping.TupleFilter{Action: action})
+		c.added = &mapping.TupleFilter{Action: action}
+		r.Filters = append(r.Filters, *c.added)
 		c.sync()
 		c.s.post(docChangedMsg{})
 		c.open(len(r.Filters) - 1)
@@ -131,12 +139,17 @@ func (c *filterList) key(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "d":
 		if it, ok := c.list.Selected(); ok && it.Index < len(r.Filters) {
-			r.Filters = append(r.Filters[:it.Index], r.Filters[it.Index+1:]...)
-			c.sync()
-			c.s.post(docChangedMsg{})
+			c.s.post(openMsg{c: &confirmDelete{
+				s: c.s, kind: "filter", at: c.at, index: it.Index,
+				ask:  "Delete this filter?\n\n" + filterTitle(r.Filters[it.Index]),
+				drop: func() func() { return dropAt(&r.Filters, it.Index) },
+			}})
 		}
 		return nil
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return nil
+		}
 		c.s.post(doneMsg{})
 		return nil
 	}
@@ -149,13 +162,18 @@ func (c *filterList) open(i int) {
 	}
 }
 
+func (c *filterList) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+
 func (c *filterList) View(width, height int) string {
 	c.list.SetSize(width, height)
 	return listOrEmpty(c.list, c.s.ReadOnly, "No tuple filters yet.", "a", "add one")
 }
 
 func (c *filterList) Keys() []string {
-	return []string{"a add", "↵ edit", "d delete", "esc back", "? help"}
+	if len(c.list.Model.Items()) == 0 {
+		return []string{"a add", "esc back", "? help"}
+	}
+	return listKeys(c.list, []string{"a add", "↵ edit", "d delete", "esc back", "? help"})
 }
 
 // heading counts the filters against the cap. Three per rule is mapper's
@@ -163,9 +181,9 @@ func (c *filterList) Keys() []string {
 // exists, because on an empty list it is a budget for something the user has
 // not started spending, and the empty state already has a sentence to say.
 func (c *filterList) heading() (string, string) {
-	sub := "Reconcile what this rule writes, or delete outright."
+	sub := "Reconcile what this rule writes, or delete outright"
 	if r := c.s.rule(c.at.Rule); r != nil && len(r.Filters) > 0 {
-		sub = fmt.Sprintf("%d of %d used. %s", len(r.Filters), maxFilters, sub)
+		sub = fmt.Sprintf("%d of %d used · reconcile what this rule writes, or delete outright", len(r.Filters), maxFilters)
 	}
 	return "Tuple filters", sub
 }
@@ -193,6 +211,10 @@ func (c *filterList) help() (string, string) {
 
 func (c *filterList) focus() Focus    { return c.at }
 func (c *filterList) filtering() bool { return c.list.SettingFilter() }
+
+func (c *filterList) filterView(w int) string { return c.list.FilterView(w) }
+
+func (c *filterList) filterApplied() bool { return c.list.FilterApplied() }
 
 // filterActions are the action select's choices. patch is mapper's default, so
 // it also stands for an unset action (see keepDefault).
@@ -294,6 +316,8 @@ func (c *filterForm) commit() {
 	c.s.post(docChangedMsg{})
 }
 
+func (c *filterForm) click(_, y int) (ClickResult, tea.Cmd) { return clickForm(c.form, y) }
+
 func (c *filterForm) View(width, height int) string {
 	c.form.SetWidth(width)
 	c.form.SetHeight(height)
@@ -303,7 +327,7 @@ func (c *filterForm) View(width, height int) string {
 func (c *filterForm) Keys() []string { return []string{"tab next", "ctrl+p insert path", "esc done"} }
 
 func (c *filterForm) heading() (string, string) {
-	return "Tuple filter", "Blank user or relation matches anything; object needs a type."
+	return "Tuple filter", "Blank user or relation matches anything; object needs a type"
 }
 
 func (c *filterForm) typing() bool { return true }

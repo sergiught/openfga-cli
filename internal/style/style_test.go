@@ -2,6 +2,7 @@ package style
 
 import (
 	"image/color"
+	"math"
 	"strings"
 	"testing"
 
@@ -113,9 +114,6 @@ func TestChipKeycapPillRender(t *testing.T) {
 	if w := lipgloss.Width(Keycap("q")); w != 3 {
 		t.Fatalf("Keycap width = %d, want 3", w)
 	}
-	if w := lipgloss.Width(GradientPill("ofga")); w != 6 {
-		t.Fatalf("GradientPill width = %d, want 6", w)
-	}
 }
 
 // stripANSI removes CSI sequences for assertion purposes.
@@ -153,19 +151,6 @@ func TestVioletMagentaFallbacks(t *testing.T) {
 	}
 }
 
-func TestGradientPhaseHelpers(t *testing.T) {
-	if got := GradientBlockPhase("AB\nCD", 0); got != GradientBlock("AB\nCD") {
-		t.Fatal("phase 0 must equal GradientBlock")
-	}
-	moved := GradientBlockPhase("AB\nCD", 0.25)
-	if stripAnsiStr(moved) != "AB\nCD" {
-		t.Fatal("phase must not alter content")
-	}
-	if moved == GradientBlockPhase("AB\nCD", 0) {
-		t.Fatal("nonzero phase must change colors under aurora")
-	}
-}
-
 func TestSectionHeader(t *testing.T) {
 	h := SectionHeader("Result", 30)
 	if w := lipgloss.Width(h); w != 30 {
@@ -183,5 +168,240 @@ func TestSectionHeader(t *testing.T) {
 	}
 	if SectionHeaderTinted("Result", 30, Green) == h {
 		t.Fatal("tinted rule must differ from the default")
+	}
+}
+
+func TestGradientEndsFallsBackToPrimarySecondary(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()) })
+	if !SetTheme("charm") {
+		t.Fatal("charm theme missing")
+	}
+	s, e, ok := GradientEnds()
+	if !ok || s != Primary || e != Secondary {
+		t.Fatalf("GradientEnds = %v %v %v, want Primary Secondary true", s, e, ok)
+	}
+}
+
+func TestGradientEndsAurora(t *testing.T) {
+	Apply(theme.Default())
+	s, e, ok := GradientEnds()
+	if !ok {
+		t.Fatal("aurora must have gradient ends")
+	}
+	if s != lipgloss.Color(Active.GradStartHex) || e != lipgloss.Color(Active.GradEndHex) {
+		t.Fatalf("ends = %v %v, want %s %s", s, e, Active.GradStartHex, Active.GradEndHex)
+	}
+}
+
+func TestGradientEndsMono(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()) })
+	Apply(theme.Mono())
+	if _, _, ok := GradientEnds(); ok {
+		t.Fatal("mono must report ok=false")
+	}
+}
+
+func TestExistingHelpersUnchanged(t *testing.T) {
+	Apply(theme.Default())
+	if got, want := Chip("a", OnAccent, Primary), "\x1b[48;2;0;250;255m \x1b[m\x1b[1;38;2;4;22;26;48;2;0;250;255ma\x1b[m\x1b[48;2;0;250;255m \x1b[m"; got != want {
+		t.Errorf("Chip = %q", got)
+	}
+	if got, want := Keycap("q"), "\x1b[48;2;30;38;51m \x1b[m\x1b[38;2;136;147;160;48;2;30;38;51mq\x1b[m\x1b[48;2;30;38;51m \x1b[m"; got != want {
+		t.Errorf("Keycap = %q", got)
+	}
+	want := "\x1b[1;38;2;0;250;255mO\x1b[m\x1b[1;38;2;68;251;238mp\x1b[m\x1b[1;38;2;93;251;220me\x1b[m\x1b[1;38;2;110;252;203mn\x1b[m\x1b[1;38;2;122;253;185mF\x1b[m\x1b[1;38;2;132;254;167mG\x1b[m\x1b[1;38;2;139;255;149mA\x1b[m"
+	if got := Gradient("OpenFGA"); got != want {
+		t.Errorf("Gradient = %q", got)
+	}
+}
+
+func TestGlassRowsPadsEveryLineToWidth(t *testing.T) {
+	Apply(theme.Default())
+	got := GlassRows("one\ntwo-long", 20)
+	for i, ln := range strings.Split(got, "\n") {
+		if w := lipgloss.Width(ln); w != 20 {
+			t.Errorf("line %d width = %d, want 20", i, w)
+		}
+	}
+	if strings.Contains(got, "\x1b[48;") {
+		t.Error("notebook rows are flat: no background tint")
+	}
+	Apply(theme.Mono())
+	t.Cleanup(func() { Apply(theme.Default()) })
+	if strings.Contains(GlassRows("one", 8), "\x1b[") {
+		t.Error("mono glass rows must not emit colour")
+	}
+}
+
+func TestTintRowsFillsEveryCellAndSurvivesResets(t *testing.T) {
+	Apply(theme.Default())
+	bg := SelectionTint(true)
+	red := lipgloss.NewStyle().Foreground(Red).Render("ab")
+	got := TintRows(red+" cd\n"+red, 8, bg)
+	lines := strings.Split(got, "\n")
+	cv := lipgloss.NewCanvas(8, len(lines))
+	cv.Compose(lipgloss.NewLayer(got))
+	wr, wg, wb, _ := bg.RGBA()
+	for y := range lines {
+		if w := lipgloss.Width(lines[y]); w != 8 {
+			t.Errorf("line %d width = %d, want 8", y, w)
+		}
+		for x := range 8 {
+			c := cv.CellAt(x, y).Style.Bg
+			if c == nil {
+				t.Fatalf("cell %d,%d has no fill: %q", x, y, lines[y])
+			}
+			if r, g, b, _ := c.RGBA(); r != wr || g != wg || b != wb {
+				t.Fatalf("cell %d,%d has another fill: %q", x, y, lines[y])
+			}
+		}
+	}
+	if fg := cv.CellAt(0, 0).Style.Fg; fg == nil {
+		t.Error("the row lost its own colour")
+	}
+	if got := TintRows("one", 8, nil); got != "one     " {
+		t.Errorf("a nil fill only pads, got %q", got)
+	}
+}
+
+func TestSelectionTintIsNilUnderMono(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()) })
+	Apply(theme.Default())
+	if SelectionTint(true) == nil || SelectionTint(false) == nil {
+		t.Fatal("colour themes tint the selected row")
+	}
+	Apply(theme.Mono())
+	if SelectionTint(true) != nil || SelectionTint(false) != nil {
+		t.Error("mono has no tint")
+	}
+}
+
+func TestAuroraSurfaces(t *testing.T) {
+	Apply(theme.Default())
+	if BgBase != lipgloss.Color("#0B0F14") || BgPanel != lipgloss.Color("#070A0E") || OnAccent != lipgloss.Color("#04161A") {
+		t.Errorf("aurora surfaces = %v %v %v", BgBase, BgPanel, OnAccent)
+	}
+}
+
+// Orange is the third accent (the model pill): every colour theme defines its
+// own, a theme without one falls back to Warning (Amber), and mono has none.
+func TestOrangeIsPerThemeWithWarningFallback(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()) })
+	if !SetTheme("aurora") || Orange == Amber {
+		t.Fatalf("aurora must define its own orange, got %v (warning %v)", Orange, Amber)
+	}
+	aurora := Orange
+	if !SetTheme("dracula") || Orange == aurora {
+		t.Fatalf("dracula's orange must come from its theme, got %v", Orange)
+	}
+	for _, name := range theme.Names() {
+		if name == "mono" {
+			continue
+		}
+		if !SetTheme(name) || Orange == Amber {
+			t.Errorf("theme %s must define its own orange, got %v (warning %v)", name, Orange, Amber)
+		}
+	}
+	th := theme.Default()
+	th.Orange = nil
+	Apply(th)
+	if Orange != Amber {
+		t.Fatalf("nil Orange must fall back to Amber, got %v", Orange)
+	}
+	if !SetTheme("mono") {
+		t.Fatal("mono theme missing")
+	}
+	if _, isNone := Orange.(lipgloss.NoColor); !isNone {
+		t.Fatalf("mono Orange must be NoColor, got %v", Orange)
+	}
+}
+
+// A long identifier wraps after a separator (/ # @ :), not in the middle of a
+// word: "organization" must never be cut as "organizat" / "ion".
+func TestWrapIDWrapsAtWordBoundaries(t *testing.T) {
+	out := WrapID("repo:openfga/openfga#owner@organization:openfga", 22)
+	lines := strings.Split(out, "\n")
+	for i, l := range lines[:len(lines)-1] {
+		l = strings.TrimSpace(l)
+		if !strings.ContainsAny(l[len(l)-1:], "/#@:,") {
+			t.Fatalf("line %d ends mid-word (%q):\n%s", i, l, out)
+		}
+	}
+	long := strings.Repeat("x", 60)
+	if got := WrapID(long, 20); lipgloss.Width(got) > 20 || strings.ReplaceAll(got, "\n", "") != long {
+		t.Errorf("a word with no separator must wrap and keep every character: %q", got)
+	}
+}
+
+// Connected is the connection pill's green. It must read as a different green
+// from the profile pill (Secondary) in every colour theme, a theme without one
+// falls back to Success, and mono has none.
+func TestConnectedIsClearlyNotSecondary(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()) })
+	rgb := func(c color.Color) (float64, float64, float64) {
+		r, g, b, _ := c.RGBA()
+		return float64(r >> 8), float64(g >> 8), float64(b >> 8)
+	}
+	for _, name := range theme.Names() {
+		if name == "mono" {
+			continue
+		}
+		if !SetTheme(name) {
+			t.Fatalf("theme %s missing", name)
+		}
+		r1, g1, b1 := rgb(Connected)
+		r2, g2, b2 := rgb(Secondary)
+		if d := math.Abs(r1-r2) + math.Abs(g1-g2) + math.Abs(b1-b2); d < 40 {
+			t.Errorf("theme %s: connected %v is too close to secondary %v (distance %v)", name, Connected, Secondary, d)
+		}
+	}
+	th := theme.Default()
+	th.Connected = nil
+	Apply(th)
+	if Connected != Green {
+		t.Fatalf("nil Connected must fall back to Success, got %v", Connected)
+	}
+	SetTheme("mono")
+	if _, isNone := Connected.(lipgloss.NoColor); !isNone {
+		t.Fatalf("mono Connected must be NoColor, got %v", Connected)
+	}
+}
+
+func TestSetThemeUsesAppearance(t *testing.T) {
+	t.Cleanup(func() { SetLight(false); Apply(theme.Default()) })
+	for _, name := range []string{"aurora", "gruvbox"} {
+		dark, _ := theme.GetVariant(name, false)
+		light, _ := theme.GetVariant(name, true)
+		SetLight(true)
+		if !IsLight() {
+			t.Fatal("IsLight should be true after SetLight(true)")
+		}
+		SetTheme(name)
+		if !sameColor(BgBase, light.BgBase) {
+			t.Errorf("%s with light set: BgBase is not the light variant's", name)
+		}
+		SetLight(false)
+		SetTheme(name)
+		if !sameColor(BgBase, dark.BgBase) {
+			t.Errorf("%s with light cleared: BgBase is not the dark variant's", name)
+		}
+	}
+}
+
+func sameColor(a, b color.Color) bool {
+	ar, ag, ab, aa := a.RGBA()
+	br, bg, bb, ba := b.RGBA()
+	return ar == br && ag == bg && ab == bb && aa == ba
+}
+
+func TestViewBackgroundIsNilUnderMono(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()) })
+	Apply(theme.Mono())
+	if c := ViewBackground(); c != nil {
+		t.Errorf("mono ViewBackground = %v, want nil (no painted terminal background)", c)
+	}
+	Apply(theme.Default())
+	if c := ViewBackground(); c == nil {
+		t.Error("coloured theme ViewBackground = nil, want the base background")
 	}
 }

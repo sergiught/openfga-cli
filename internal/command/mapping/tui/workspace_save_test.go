@@ -38,8 +38,12 @@ func (h *wsHarness) rename(i int, name string) {
 	h.cmds = append(h.cmds, h.w.changed())
 }
 
-// toastText is what the toasts say, with the box's padding and wrapping gone.
-func (h *wsHarness) toastText() string { return flat(plain(h.w.toasts.View())) }
+// toastText is the toast's words with its accent bar (and any border) taken
+// off, so a message the toast wrapped reads as one run.
+func (h *wsHarness) toastText() string {
+	return flat(strings.NewReplacer("▌", " ", "╭", " ", "╮", " ", "╰", " ", "╯", " ", "─", " ", "│", " ").
+		Replace(plain(h.w.toasts.View())))
+}
 
 func flat(s string) string { return strings.Join(strings.Fields(s), "") }
 
@@ -64,7 +68,7 @@ func TestSaveWritesKeepsCommentsAndToasts(t *testing.T) {
 			t.Fatalf("the saved file lacks %q:\n%s", want, got)
 		}
 	}
-	if want := flat("saved " + h.w.path + " (2 rules, 1 test)"); !strings.Contains(h.toastText(), want) {
+	if want := flat("mapping.yaml (2 rules, 1 test)"); !strings.Contains(h.toastText(), want) {
 		t.Fatalf("toast = %q, want it to contain %q", h.toastText(), want)
 	}
 	h.settleDebounce()
@@ -327,7 +331,7 @@ func TestSaveInReadOnlyIsRefused(t *testing.T) {
 func TestQuitPromptSaveThenQuits(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.rename(0, "mine")
-	h.press("q", "s")
+	h.press("esc", "q", "s")
 	h.run()
 	if !h.quit || !strings.Contains(readFile(t, h.w.path), "name: mine") {
 		t.Fatalf("quit = %v, or the edit was not saved", h.quit)
@@ -338,7 +342,7 @@ func TestQuitPromptSaveConflictStays(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.rename(0, "mine")
 	writeFile(t, h.w.path, "version: \"1\"\nrules: []\n")
-	h.press("q", "s")
+	h.press("esc", "q", "s")
 	h.run()
 	if h.quit || h.w.overlay == nil {
 		t.Fatalf("quit = %v, overlay = %v; want the conflict dialog and no quit", h.quit, h.w.overlay != nil)
@@ -461,15 +465,15 @@ func TestCtrlSInAFormSavesAndTheFormKeepsTakingKeys(t *testing.T) {
 	}
 	h.typeText("x")
 	h.press("ctrl+s")
-	if got := readFile(t, h.w.path); !strings.Contains(got, "name: xmember-added") {
+	if got := readFile(t, h.w.path); !strings.Contains(got, "name: member-addedx") {
 		t.Fatalf("ctrl+s in the form did not save the edit:\n%s", got)
 	}
 	if _, ok := h.topOf(paneRules).(*triggerForm); !ok {
 		t.Fatalf("after the save the top is %T, want the trigger form", h.topOf(paneRules))
 	}
 	h.typeText("y")
-	if got := h.w.doc.Rules[0].Name; got != "xymember-added" {
-		t.Fatalf("typing after the save reached the name as %q, want xymember-added", got)
+	if got := h.w.doc.Rules[0].Name; got != "member-addedxy" {
+		t.Fatalf("typing after the save reached the name as %q, want member-addedxy", got)
 	}
 }
 
@@ -525,7 +529,7 @@ func TestALayoutLosingSaveAsks(t *testing.T) {
 	if !strings.Contains(got, "name: mine") || strings.Contains(got, "# Org membership sync.") || h.w.dirty {
 		t.Fatalf("dirty = %v, file:\n%s", h.w.dirty, got)
 	}
-	if !strings.Contains(h.toastText(), flat("saved "+h.w.path)) {
+	if !strings.Contains(h.toastText(), flat("mapping.yaml (2 rules, 1 test)")) {
 		t.Fatalf("toast = %q", h.toastText())
 	}
 }
@@ -535,7 +539,7 @@ func TestALayoutLosingSaveFromTheQuitPromptQuitsAfterYes(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.rename(0, "mine")
 	failLayout(t)
-	h.press("q", "s")
+	h.press("esc", "q", "s")
 	h.run()
 	if h.quit || !strings.Contains(plain(h.view()), "Save reformatted") {
 		t.Fatalf("quit = %v, no confirm", h.quit)

@@ -44,12 +44,18 @@ var Active = theme.Default()
 
 // Colors (reassigned by Apply).
 var (
-	Primary     color.Color
-	Secondary   color.Color
-	Accent      color.Color
-	Keyword     color.Color
-	Violet      color.Color // second accent: mode chips, dialog borders/titles
-	Magenta     color.Color // second accent: selection + palette highlights
+	Primary   color.Color
+	Secondary color.Color
+	Accent    color.Color
+	Keyword   color.Color
+	Violet    color.Color // second accent: mode chips, dialog borders/titles
+	Magenta   color.Color // second accent: selection + palette highlights
+	Orange    color.Color // third accent: the model pill
+	Connected color.Color // the connection pill's green, distinct from Secondary
+
+	// The three parts of a tuple, wherever one is drawn.
+	TupleUser, TupleRelation, TupleObject color.Color
+
 	Fg          color.Color
 	Muted       color.Color
 	Faintc      color.Color
@@ -121,6 +127,22 @@ func Apply(t theme.Theme) {
 		Magenta = t.Secondary
 	}
 
+	// Some light themes use one colour for both Primary and Violet.
+	TupleUser, TupleRelation, TupleObject = Primary, Fg, Violet
+	if TupleObject == TupleUser {
+		TupleObject = Keyword
+	}
+
+	Orange = t.Orange
+	if Orange == nil {
+		Orange = t.Warning
+	}
+
+	Connected = t.Connected
+	if Connected == nil {
+		Connected = t.Success
+	}
+
 	Indigo, Pink, Cyan = Secondary, Keyword, Accent
 
 	Title = lipgloss.NewStyle().Bold(true).Foreground(Primary)
@@ -141,9 +163,21 @@ func Apply(t theme.Theme) {
 	ActivePanel = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(Primary).Padding(0, 1)
 }
 
-// SetTheme applies a theme by name; returns false if unknown.
+// light records whether themes resolve to their light variant. It is set once
+// at startup from the appearance setting, so later SetTheme calls (the config
+// theme command, the playground palette preview) keep it.
+var light bool
+
+// SetLight selects light (true) or dark (false) theme variants for SetTheme.
+func SetLight(l bool) { light = l }
+
+// IsLight reports whether SetTheme resolves light variants.
+func IsLight() bool { return light }
+
+// SetTheme applies a theme by name in the current appearance; returns false if
+// unknown.
 func SetTheme(name string) bool {
-	t, ok := theme.Get(name)
+	t, ok := theme.GetVariant(name, light)
 	if !ok {
 		return false
 	}
@@ -299,23 +333,19 @@ const (
 
 // Dot returns a colored ● for the given state.
 func Dot(state DotState) string {
-	c := Faintc
-	switch state {
-	case DotOnline:
-		c = Green
-	case DotBusy:
-		c = Amber
-	case DotError:
-		c = Red
-	}
-	return lipgloss.NewStyle().Foreground(c).Render(IconDot)
+	return lipgloss.NewStyle().Foreground(dotColor(state)).Render(IconDot)
 }
 
-// FieldHighlight is the background that marks the focused form field's row:
-// the base surface lifted toward the primary accent so the active field reads
-// as "here" without falling back on a neutral gray.
-func FieldHighlight() color.Color {
-	return Blend(BgBase, Primary, 0.2)
+func dotColor(state DotState) color.Color {
+	switch state {
+	case DotOnline:
+		return Green
+	case DotBusy:
+		return Amber
+	case DotError:
+		return Red
+	}
+	return Faintc
 }
 
 // Blend returns the color k of the way (in Lab space) from a to b. k=0 is a,
@@ -363,111 +393,22 @@ func Gradient(s string) string {
 	return b.String()
 }
 
-// GradientBlock applies the brand gradient diagonally across multi-line block
-// art (e.g. a wordmark): color advances with column + row so it flows from the
-// top-left start color to the bottom-right end color. Mono/no-gradient themes
-// fall back to solid bold Primary.
-func GradientBlock(s string) string {
-	return GradientBlockPhase(s, 0)
-}
-
-// phaseOffset converts a looping drift phase into a smooth ping-pong ramp
-// offset, so the gradient breathes back and forth with no wrap seam.
-func phaseOffset(phase float64) float64 { return 0.25 * math.Sin(2*math.Pi*phase) }
-
-func clamp01(v float64) float64 {
-	if v < 0 {
-		return 0
-	}
-	if v > 1 {
-		return 1
-	}
-	return v
-}
-
-// GradientBlockPhase renders block art like GradientBlock with the ramp
-// position shifted by a drift phase. Phase 0 is byte-identical to
-// GradientBlock. Mono/no-gradient themes fall back identically.
-func GradientBlockPhase(s string, phase float64) string {
-	if Active.Name == "mono" || Active.GradStartHex == "" || Active.GradEndHex == "" {
-		return lipgloss.NewStyle().Bold(true).Foreground(Primary).Render(s)
-	}
-	c1, err1 := colorful.Hex(Active.GradStartHex)
-	c2, err2 := colorful.Hex(Active.GradEndHex)
-	if err1 != nil || err2 != nil {
-		return lipgloss.NewStyle().Bold(true).Foreground(Primary).Render(s)
-	}
-	off := phaseOffset(phase)
-	lines := strings.Split(s, "\n")
-	maxW := 0
-	for _, ln := range lines {
-		if w := len([]rune(ln)); w > maxW {
-			maxW = w
-		}
-	}
-	denom := float64(maxW + len(lines) - 2)
-	if denom < 1 {
-		denom = 1
-	}
-	var b strings.Builder
-	for r, ln := range lines {
-		for i, ch := range ln {
-			t := clamp01(float64(i+r)/denom + off)
-			c := c1.BlendLab(c2, t).Clamped()
-			b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(c.Hex())).Render(string(ch)))
-		}
-		if r < len(lines)-1 {
-			b.WriteString("\n")
-		}
-	}
-	return b.String()
-}
-
-// GradientPillPhase is GradientPill with a drift phase; phase 0 matches
-// GradientPill exactly.
-func GradientPillPhase(text string, phase float64) string {
-	if Active.Name == "mono" || Active.GradStartHex == "" || Active.GradEndHex == "" {
-		return Chip(text, OnAccent, Primary)
-	}
-	c1, err1 := colorful.Hex(Active.GradStartHex)
-	c2, err2 := colorful.Hex(Active.GradEndHex)
-	if err1 != nil || err2 != nil {
-		return Chip(text, OnAccent, Primary)
-	}
-	off := phaseOffset(phase)
-	padded := " " + text + " "
-	runes := []rune(padded)
-	n := len(runes)
-	var b strings.Builder
-	for i, r := range runes {
-		t := 0.0
-		if n > 1 {
-			t = float64(i) / float64(n-1)
-		}
-		t = clamp01(t + off)
-		c := c1.BlendLab(c2, t).Clamped()
-		b.WriteString(lipgloss.NewStyle().Bold(true).
-			Foreground(OnAccent).Background(lipgloss.Color(c.Hex())).
-			Render(string(r)))
-	}
-	return b.String()
-}
-
 // Chip renders a small filled label: bold fg on bg with 1-col padding.
 func Chip(text string, fg, bg color.Color) string {
 	return lipgloss.NewStyle().Bold(true).Foreground(fg).Background(bg).Padding(0, 1).Render(text)
 }
 
+// Badge is a reverse-video label: dark text on the accent (reverse under mono).
+func Badge(text string, bg color.Color) string {
+	if Active.Name == "mono" {
+		return lipgloss.NewStyle().Bold(true).Reverse(true).Render(" " + text + " ")
+	}
+	return Chip(text, OnAccent, bg)
+}
+
 // Keycap renders a dim key hint pill (e.g. "q", "↵") on the raised surface.
 func Keycap(k string) string {
 	return lipgloss.NewStyle().Foreground(Muted).Background(BgRaised).Padding(0, 1).Render(k)
-}
-
-// GradientPill renders text on a per-rune brand-gradient background with
-// OnAccent foreground — the active-nav treatment. Mono themes fall back to a
-// plain Primary chip.
-func GradientPill(text string) string {
-	return GradientPillPhase(text, 0)
 }
 
 // SectionHeader renders a crush-style section header: a mid-tone bold title
@@ -484,34 +425,25 @@ func SectionHeaderTinted(title string, width int, tint color.Color) string {
 	return sectionHeader(title, width, Muted, tint)
 }
 
-// SectionHeaderNoted is SectionHeader with a note set into the right-hand end
-// of the rule, the way a scrollbar's readout rides its own track: the title
-// says what the section is, the note says which part of it you are looking at.
-//
-// Notes are offered longest first and the first that fits is the one set, so a
-// caller with more to say than a narrow rule can hold says the shortest true
-// version of it rather than nothing. A note is dropped rather than crushed when
-// the rule has no room to hold it with a cell of daylight on either side,
-// without which it reads as a ragged end to the title rather than as a marker
-// on the rule.
-func SectionHeaderNoted(title string, width int, notes ...string) string {
-	rule := lipgloss.NewStyle().Foreground(Faintc)
-	for _, note := range notes {
-		rem := width - lipgloss.Width(title) - lipgloss.Width(note) - 4
-		if note == "" || rem < 1 {
-			continue
-		}
-		return lipgloss.NewStyle().Bold(true).Foreground(Muted).Render(title) +
-			" " + rule.Render(strings.Repeat("─", rem)) +
-			" " + rule.Render(note) + " " + rule.Render("─")
-	}
-	return SectionHeader(title, width)
+// SubLabel is a plain dim label for a block inside a pane ("Result", "Recent"):
+// the notebook look rules only the pane's own heading, so inner blocks carry no
+// rule. tint colours it (Faintc for the ordinary label), width cuts it.
+func SubLabel(text string, width int, tint color.Color) string {
+	return lipgloss.NewStyle().Foreground(tint).Render(ansi.Truncate(text, max(width, 1), "…"))
 }
 
-// SectionHeaderFocused renders the header with both the title and rule in the
-// Primary accent, marking the main panel as the focused region.
-func SectionHeaderFocused(title string, width int) string {
-	return sectionHeader(title, width, Primary, Primary)
+// SubLabelNoted is SubLabel with the first of notes that fits set against the
+// right-hand edge, a cell of daylight (two when it can) between the two.
+func SubLabelNoted(title string, width int, notes ...string) string {
+	for _, note := range notes {
+		gap := width - lipgloss.Width(title) - lipgloss.Width(note)
+		if note == "" || gap < 2 {
+			continue
+		}
+		return lipgloss.NewStyle().Foreground(Muted).Render(title) + strings.Repeat(" ", gap) +
+			lipgloss.NewStyle().Foreground(Faintc).Render(note)
+	}
+	return lipgloss.NewStyle().Foreground(Muted).Render(ansi.Truncate(title, max(width, 1), "…"))
 }
 
 // sectionHeader is the shared body: a bold titleColor title followed by a
@@ -527,4 +459,82 @@ func sectionHeader(title string, width int, titleColor, ruleColor color.Color) s
 		return t
 	}
 	return t + " " + lipgloss.NewStyle().Foreground(ruleColor).Render(strings.Repeat("─", rem))
+}
+
+// GradientEnds returns the brand gradient's end colors: the theme's
+// GradStartHex/GradEndHex when both parse, else Primary and Secondary. ok is
+// false under the mono theme, which has no gradients.
+func GradientEnds() (start, end color.Color, ok bool) {
+	if Active.Name == "mono" {
+		return Primary, Secondary, false
+	}
+	c1, err1 := colorful.Hex(Active.GradStartHex)
+	c2, err2 := colorful.Hex(Active.GradEndHex)
+	if err1 != nil || err2 != nil {
+		return Primary, Secondary, true
+	}
+	return lipgloss.Color(c1.Hex()), lipgloss.Color(c2.Hex()), true
+}
+
+// GlassRows pads every line of s to width, without any fill.
+func GlassRows(s string, width int) string {
+	lines := strings.Split(s, "\n")
+	for i, ln := range lines {
+		if gap := width - lipgloss.Width(ln); gap > 0 {
+			lines[i] = ln + strings.Repeat(" ", gap)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// SelectionTint is the soft fill behind a selected row, fainter when its pane
+// has no focus. It is nil under mono.
+func SelectionTint(focused bool) color.Color {
+	if Active.Name == "mono" {
+		return nil
+	}
+	if focused {
+		return Blend(BgBase, Primary, 0.13)
+	}
+	return Blend(BgBase, Subtle, 0.28)
+}
+
+// TintRows pads every line of s to width and fills it with bg, keeping the fill
+// across the resets styled segments emit. A nil bg only pads.
+func TintRows(s string, width int, bg color.Color) string {
+	s = GlassRows(s, width)
+	if bg == nil {
+		return s
+	}
+	pre, _, _ := strings.Cut(lipgloss.NewStyle().Background(bg).Render("x"), "x")
+	lines := strings.Split(s, "\n")
+	for i, ln := range lines {
+		for _, reset := range []string{"\x1b[m", "\x1b[0m"} {
+			ln = strings.ReplaceAll(ln, reset, reset+pre)
+		}
+		lines[i] = pre + ln + "\x1b[m"
+	}
+	return strings.Join(lines, "\n")
+}
+
+// wrapBreaks are the characters an identifier (user:anne, repo:a/b#owner@x)
+// may wrap after, so a long one breaks at a separator and not mid-word.
+const wrapBreaks = "/#@:,"
+
+// WrapID wraps s to width cells, preferring to break an identifier after one of
+// its separators (/ # @ : ,) and never cutting it mid-word unless it must.
+func WrapID(s string, width int) string { return ansi.Wrap(s, width, wrapBreaks) }
+
+// BreatheMix is how far a breathing dot has faded at phase 0..1: 0 at phase 0,
+// peaking at 0.55 halfway round.
+func BreatheMix(phase float64) float64 { return 0.55 * (0.5 - 0.5*math.Cos(2*math.Pi*phase)) }
+
+// ViewBackground is the colour a full-screen view asks the terminal to paint
+// behind the frame. Mono (NO_COLOR) paints nothing: nil leaves the terminal's
+// own background, so its default foreground stays readable.
+func ViewBackground() color.Color {
+	if Active.Name == "mono" {
+		return nil
+	}
+	return BgBase
 }

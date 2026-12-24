@@ -28,10 +28,10 @@ Type "ofga model test examples/model-tests --playground" Sleep 400ms Enter
 Sleep 5s
 
 # Explore the Tests tab: move through the test tree and drill into a result,
-# then run the suite in the TUI (r) and show the coverage report (c).
+# then run the suite in the TUI (t) and show the coverage report (c).
 Enter Sleep 1400ms
 Down Sleep 900ms
 Down Sleep 900ms
 Enter Sleep 1800ms
-Type "r" Sleep 3500ms
+Type "t" Sleep 3500ms
 Type "c" Sleep 4000ms

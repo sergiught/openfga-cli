@@ -48,6 +48,9 @@ type CLI struct {
 	NoColor bool
 	// ThemeName, when set via --theme, overrides the configured theme.
 	ThemeName string
+	// AppearanceName, when set via --appearance, overrides the configured
+	// appearance (auto, dark or light).
+	AppearanceName string
 	// RequestTimeout bounds each HTTP exchange; zero disables the deadline.
 	RequestTimeout time.Duration
 	// TraceWriter receives the --debug request trace. Nil means os.Stderr; it

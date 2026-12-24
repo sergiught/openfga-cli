@@ -2,72 +2,54 @@ package playground
 
 import (
 	"fmt"
-	"os"
+	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/dsl"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/optimize/benchfmt"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
 
-// reducedMotion reports whether ambient animation (the gradient drift) should be
-// suppressed: an explicit opt-out, or an environment that makes constant
-// repaints costly or ugly (dumb terminal, NO_COLOR). This lets users on SSH or
-// battery stop the perpetual repaint the drift would otherwise cause.
-func reducedMotion() bool {
-	// Accept both the canonical OPENFGA_-prefixed name and the legacy OFGA_ one
-	// (kept for compatibility) so the opt-out matches every other env var.
-	return os.Getenv("OPENFGA_REDUCED_MOTION") != "" ||
-		os.Getenv("OFGA_REDUCED_MOTION") != "" ||
-		os.Getenv("NO_COLOR") != "" ||
-		os.Getenv("TERM") == "dumb"
-}
+// ambientIdle is how long the user may go without a key, mouse or resize
+// before the ambient loops (the connected-dot breathe)
+// stop and the screen settles to a static frame.
+const ambientIdle = 6 * time.Second
+
+// breathePeriod is one pulse of the connected dot.
+const breathePeriod = 2 * time.Second
+
+// cardsRise is the model graph's staggered card reveal.
+const cardsRise = 300 * time.Millisecond
+
+// logoDraw is the sidebar mark's one-shot entrance, played once at launch.
+const logoDraw = 900 * time.Millisecond
+
+// Durations of the dialog fade-in, toast slide-in and list selection trail.
+const (
+	dialogFade = 150 * time.Millisecond
+	toastSlide = 150 * time.Millisecond
+	trailFade  = 140 * time.Millisecond
+	// sectionFade ghosts the main body briefly after a section switch.
+	sectionFade = 120 * time.Millisecond
+)
 
 type pendingAction struct{ runAssertions bool }
 
 var pending pendingAction
-
-// entranceTickMsg drives the launch animation: the sidebar springs in from
-// the left while the main pane materializes. Stops when settled.
-type entranceTickMsg struct{}
-
-func entranceTick() tea.Cmd {
-	return tea.Tick(time.Millisecond*33, func(time.Time) tea.Msg {
-		return entranceTickMsg{}
-	})
-}
-
-// driftTickMsg advances the ambient gradient drift on the wordmark and the
-// active nav pill. It re-arms continuously (the drift is ambience by design) on
-// capable, motion-friendly terminals; it never starts on the mono rung and
-// stops when reducedMotion() is set, so SSH/battery users can opt out.
-type driftTickMsg struct{}
-
-func driftTick() tea.Cmd {
-	return tea.Tick(time.Millisecond*200, func(time.Time) tea.Msg {
-		return driftTickMsg{}
-	})
-}
-
-// fadeMsg fires after a section change to materialize the incoming frame from
-// its ghost preview. Does not re-arm — fires exactly once per section switch.
-type fadeMsg struct{}
-
-func fadeTick() tea.Cmd {
-	return tea.Tick(70*time.Millisecond, func(time.Time) tea.Msg {
-		return fadeMsg{}
-	})
-}
 
 // flashMsg ends the one-frame verdict-color flash on the Result
 // section-header rule. Does not re-arm — fires exactly once per badge result.
@@ -83,6 +65,144 @@ func flashTick() tea.Cmd {
 // model first (so its expiry timer advances regardless of which branch below
 // handles the message), then dispatches as before.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if _, frame := msg.(motion.FrameMsg); frame {
+		return m.update(msg)
+	}
+	before := m.motionSnapshot()
+	wasEnabled := motion.Enabled()
+	var resume tea.Cmd
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.MouseMsg, tea.WindowSizeMsg:
+		resume = m.noteInput()
+	}
+	nm, cmd := m.update(msg)
+	m2, ok := nm.(Model)
+	if !ok {
+		return nm, cmd
+	}
+	tc := m2.playTransitions(before)
+	return m2, tea.Batch(cmd, tc, resume, m2.syncAmbient(before.dialogOpen, wasEnabled))
+}
+
+// noteInput records user input and, if the ambient loops were paused, restarts
+// the breathe loop. The
+// returned command must reach the runtime.
+func (m *Model) noteInput() tea.Cmd {
+	m.lastInput = m.clock.Now()
+	if !m.ambientPaused {
+		return nil
+	}
+	// Clear the pause even under a dialog: syncAmbient starts the loop when the
+	// dialog closes, but only while the pause flag is down.
+	m.ambientPaused = false
+	if m.dialogOpen() {
+		return nil
+	}
+	return m.clock.StartLoop("breathe", breathePeriod)
+}
+
+// syncAmbient keeps the breathe loop in step with the motion setting and with
+// what is on screen: it is stopped while motion is off or a dialog covers the
+// screen, so the clock goes fully idle there, and it is started when motion
+// comes on (a switch from mono to a colour theme) or the covering dialog
+// closes. Starting only on those transitions, and never while the loop already
+// runs, means repeated theme previews cannot start a second tick chain. It
+// returns the loop's tick command when it starts the loop.
+func (m *Model) syncAmbient(wasCovered, wasEnabled bool) tea.Cmd {
+	covered := m.dialogOpen()
+	if !motion.Enabled() || covered {
+		m.clock.StopLoop("breathe")
+		return nil
+	}
+	if (wasCovered || !wasEnabled) && !m.ambientPaused && !m.clock.Looping("breathe") {
+		return m.clock.StartLoop("breathe", breathePeriod)
+	}
+	return nil
+}
+
+// pauseAmbient stops the ambient loops once ambientIdle has passed without
+// input, so the clock schedules no more ticks and the frame is static.
+func (m *Model) pauseAmbient() {
+	if m.ambientPaused || m.clock.Now().Sub(m.lastInput) < ambientIdle {
+		return
+	}
+	m.ambientPaused = true
+	m.clock.StopLoop("breathe")
+}
+
+// motionSnapshot is the handful of values whose change starts an animation.
+type motionSnapshot struct {
+	section    section
+	dialogOpen bool
+	toasts     int
+	modelDSL   string
+	graphView  int
+}
+
+func (m Model) motionSnapshot() motionSnapshot {
+	return motionSnapshot{m.section, m.dialogOpen(), len(m.toasts.Levels()), m.modelDSL, m.graphView}
+}
+
+// playTransitions starts the animations for whatever changed since before.
+// Keys never wait on them: the state has already changed, this only decorates.
+// Every returned command must reach the runtime (the clock runs one tick chain).
+func (m *Model) playTransitions(before motionSnapshot) tea.Cmd {
+	var cmds []tea.Cmd
+	now := m.motionSnapshot()
+	if now.section != before.section {
+		cmds = append(cmds, m.clock.SetTarget("nav", float64(now.section)))
+		cmds = append(cmds, m.clock.Play("section", sectionFade))
+	}
+	if now.section == secModel && (before.section != secModel || before.modelDSL != now.modelDSL) {
+		cmds = append(cmds, m.clock.Play("cards", cardsRise))
+	}
+	if now.dialogOpen && !before.dialogOpen {
+		cmds = append(cmds, m.clock.Play("dialog", dialogFade))
+	}
+	if now.toasts > before.toasts {
+		cmds = append(cmds, m.clock.Play("toast", toastSlide))
+	}
+	if l, _ := m.sectionList(); l != nil {
+		if from, ok := l.TakeMove(); ok && motion.Enabled() {
+			l.SetMotion(0, from)
+			cmds = append(cmds, m.clock.Play("trail", trailFade))
+		}
+	}
+	cmds = append(cmds, m.syncOverview(), m.syncObjectTuples(), m.syncChangeAges())
+	return tea.Batch(cmds...)
+}
+
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	wasMoving := m.clock.Moving("graph")
+	wasAnimating := m.graphAnimating()
+	wasRising := m.clock.Playing("cards") && m.section == secModel && m.graphView == 0 && len(m.graph.Types) > 0
+	if _, frame := msg.(motion.FrameMsg); frame {
+		m.pauseAmbient()
+	}
+	if handled, cmd := m.clock.Update(msg); handled {
+		if m.wb.unshown > 0 {
+			m.snapReveal()
+		}
+		// Re-render the diagram for this frame of the card rise;
+		// SetContent keeps the scroll offsets; the settling frame renders once
+		// more so the diagram lands on its static look.
+		if wasAnimating || wasRising || m.graphAnimating() {
+			m.graphVP.SetContent(m.renderGraph())
+		}
+		// The clock's own frame: advance the animations. Only a moving graph
+		// spring writes the viewport (the settling frame still lands on the
+		// target); settled or ambient frames must not undo offsets that other
+		// code clamped or set without touching the spring.
+		if wasMoving {
+			m.graphVP.SetYOffset(int(math.Round(m.clock.Value("graph"))))
+		}
+		// A card selected mid-rise was placed against the rising frame's
+		// geometry; once the rise settles, bring it fully into view again.
+		if wasRising && !m.clock.Playing("cards") && m.graphSel != "" {
+			m.revealSelectedGraphCard()
+		}
+		return m, cmd
+	}
 	toastCmd := m.toasts.Update(msg)
 	wasLoading := m.loading
 	nm, cmd := m.dispatch(msg)
@@ -102,7 +222,13 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseWheelMsg:
 		return m.handleWheel(msg)
 	case tea.MouseClickMsg:
-		return m.handleClick(msg)
+		nm, cmd := m.handleClick(msg)
+		// A click can move focus between query fields without a key press.
+		if mm, ok := nm.(Model); ok && mm.section == secQuery && mm.editing {
+			mm.refreshQuerySuggestions()
+			return mm, cmd
+		}
+		return nm, cmd
 	case tea.WindowSizeMsg:
 		// bubbletea sends the initial size report at startup, before Init()
 		// runs — that message also flips m.ready (which gates all
@@ -110,10 +236,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// kill it before the first renderable frame. Only a genuine
 		// mid-flight resize (m.ready already true) snaps it.
 		if m.ready {
-			m.entering = false
-			m.entranceFrac = 0
+			m.clock.Jump("entrance", 0)
 		}
 		m.width, m.height = msg.Width, msg.Height
+		m.toasts.SetWidth(msg.Width)
 		m.resize()
 		m.ready = true
 		return m, nil
@@ -135,6 +261,23 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spinner, cmd = m.spinner.Update(msg)
 		return m, cmd
 
+	case overviewDueMsg:
+		return m, m.startOverviewLoad(msg)
+
+	case overviewLoadedMsg:
+		return m, m.receiveOverview(msg)
+
+	case objectTuplesDueMsg:
+		return m, m.startObjectTuplesLoad(msg)
+
+	case objectTuplesLoadedMsg:
+		m.receiveObjectTuples(msg)
+		return m, nil
+
+	case changeAgesDueMsg:
+		m.changeAgesTicking = false // playTransitions rebuilds and re-arms
+		return m, nil
+
 	case bootNoticeMsg:
 		return m, m.toasts.Push(toast.Info, msg.text)
 
@@ -147,28 +290,34 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// even auto-select a store id that doesn't exist there.
 		stale := staleGen(msg.gen, m.storesGen) || staleCancel(msg.err)
 		m.endLoad()
+		m.loadLanded(secStores, msg.gen)
 		if stale {
 			return m, nil
 		}
+		m.loadErr[secStores] = msg.err
 		if msg.err != nil {
 			if isPermissionErr(msg.err) {
 				// The server rejected listing stores for lack of permission
-				// (401/403). Show a dedicated Stores-panel notice instead of an
-				// empty "no stores" list plus a red error toast, which together
-				// misread as "this server has no stores" when the real cause is a
-				// missing permission to manage them.
-				m.storesForbidden = true
-				m.stores = nil
+				// (401/403). The panel says so, and the toast is no red error:
+				// the profile may well work with the store it names.
+				//
+				// A profile may use one store and have no right to list them, so with a
+				// store chosen that refusal says nothing about the connection.
+				if !isForbiddenErr(msg.err) || m.storeID == "" {
+					m.heard(msg.err)
+				}
+				m.stores, m.storesLoaded = nil, false
 				m.populateStores()
 				m.status = "no permission to manage stores on this server"
+				if isCredentialsErr(msg.err) {
+					m.status = "the server did not accept your credentials"
+				}
 				return m, m.toasts.Push(toast.Info, m.status)
 			}
-			m.storesForbidden = false
 			return m, m.toastErr("", msg.err)
 		}
-		m.storesForbidden = false
-		m.connLost = false
-		m.stores = msg.stores
+		m.heard(nil)
+		m.stores, m.storesLoaded = msg.stores, true
 		for _, s := range m.stores {
 			if s.ID == m.storeID {
 				m.storeName = s.Name
@@ -195,6 +344,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// dropped.
 		stale := staleStore(msg.storeID, m.storeID) || staleGen(msg.gen, m.modelGen) || staleCancel(msg.err)
 		m.endLoad()
+		m.loadLanded(secModel, msg.gen)
 		if stale {
 			return m, nil
 		}
@@ -208,21 +358,47 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.modelID = ""
 				m.beginLoad()
 				m.modelGen++
+				m.markLoading(secModel)
 				return m, loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen)
 			}
+			if isNoModels(msg.err) {
+				// A store without a model is a normal state, not a failure.
+				m.heard(nil)
+				m.loadErr[secModel] = nil
+				m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", true
+				m.graphVP.SetContent(m.pinGraphHeader(style.Faint.Render("no model")))
+				return m, nil
+			}
+			m.loadErr[secModel] = msg.err
 			cmd := m.toastErr("model", msg.err)
 			if !m.connLost {
-				m.graph = fga.Graph{}
+				m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", false
 				m.graphVP.SetContent(m.pinGraphHeader(style.Faint.Render("no model: " + errStr(msg.err))))
 			}
 			return m, cmd
 		}
-		m.connLost = false
-		if m.modelID != "" && msg.modelID != m.modelID {
+		m.heard(nil)
+		m.loadErr[secModel] = nil
+		var reload tea.Cmd
+		// A model picked before the first one landed is a switch too: the
+		// assertions in flight may be for another.
+		if msg.modelID != m.modelID && (m.modelID != "" || !msg.latest) {
 			m.clearResourcePending()
+			m.dropResultToasts()
+			// The list just dropped is the one on screen, and entering the
+			// section is what would otherwise load it.
+			if m.section == secAssertions {
+				m.beginLoad()
+				m.assertLoadGen++
+				reload = m.loadAssertions(msg.modelID)
+			}
 		}
 		if msg.modelID != m.modelID || msg.dsl != m.modelDSL {
 			m.stopOptimizer()
+		}
+		if msg.modelID != m.modelID {
+			m.dropPath()
+			m.cancelWhy()
 		}
 		m.modelID = msg.modelID
 		// ReadLatest flags it directly; a picked model is latest only if it is
@@ -230,18 +406,21 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.modelIsLatest = msg.latest || (len(m.models) > 0 && msg.modelID == m.models[0].ID)
 		m.graph = msg.graph
 		m.modelDSL = msg.dsl
+		m.modelLoaded = true
 		m.initGraphState()
-		m.graphVP.SetContent(m.renderGraph())
-		m.resetGraphScroll()
-		m.revealSelectedGraphCard()
+		body := m.renderGraph()
+		m.graphVP.SetContent(body)
+		m.openGraph(body)
+		// The query form's placeholders come from the model.
+		m.rebuildQueryFormKeeping()
 		// A failed persist must never be reported as a clean success — see
 		// persistStore's doc comment for why this can't just be overwritten a
 		// moment later.
 		if err := m.persistModel(); err != nil {
-			return m, m.configSaveErrCmd(err)
+			return m, tea.Batch(reload, m.configSaveErrCmd(err))
 		}
 		m.status = "model " + short(msg.modelID) + " · " + m.graph.Summary()
-		return m, nil
+		return m, reload
 
 	case optBenchMsg:
 		m.handleOptBench(msg)
@@ -278,6 +457,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case modelAppliedMsg:
 		m.endLoad()
+		if msg.err == nil {
+			m.dropOverview(msg.origin.storeID)
+		}
 		if m.staleMutation(msg.origin, m.modelApplyGen) {
 			return m, nil
 		}
@@ -285,7 +467,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.mutationStatus = ""
 		if msg.err != nil && msg.optimized > 0 {
 			// An optimizer write: report in its dialog, leaving the DSL editor alone.
-			m.connLost = isConnErr(msg.err)
+			m.heard(msg.err)
 			m.opt.writeErr = errStr(msg.err)
 			if m.opt.dialog {
 				return m, nil
@@ -293,7 +475,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toasts.Push(toast.Error, "write optimized model: "+m.opt.writeErr)
 		}
 		if msg.err != nil {
-			m.connLost = isConnErr(msg.err)
+			m.heard(msg.err)
 			m.editorErr = errStr(msg.err)
 			// While the editor is open the footer already shows this error; a
 			// toast would duplicate it. Toast only when the error would otherwise
@@ -303,11 +485,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, m.toasts.Push(toast.Error, "apply model: "+m.editorErr)
 		}
-		m.connLost = false
-		if msg.optimized == 0 {
-			m.editorOpen = false
+		m.heard(nil)
+		if msg.optimized == 0 && m.editor.Revision() == m.editorApplyRev {
+			m.editorOpen = false // else something was typed since, and was not sent
 		}
-		m.status = "model applied"
+		m.status = "wrote model " + short(msg.modelID)
 		if msg.optimized > 0 {
 			m.stopOptimizer()
 			m.status = fmt.Sprintf("wrote model %s · %s", short(msg.modelID), benchfmt.Plural(msg.optimized, "rewrite"))
@@ -317,6 +499,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// can't clobber it.
 		m.beginLoad()
 		m.modelGen++
+		m.markLoading(secModel)
 		return m, tea.Batch(m.toasts.Push(toast.Success, m.status), loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen))
 
 	case modelsListedMsg:
@@ -331,7 +514,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			return m, m.toastErr("models", msg.err)
 		}
-		m.connLost = false
+		m.heard(nil)
 		m.models = msg.models
 		m.populateModels()
 		return m, nil
@@ -339,9 +522,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tuplesLoadedMsg:
 		stale := staleStore(msg.storeID, m.storeID) || staleGen(msg.gen, m.tuplesGen) || staleCancel(msg.err)
 		m.endLoad()
+		m.loadLanded(secTuples, msg.gen)
 		if stale {
 			return m, nil // a load from a store we've since switched away from, or superseded by a newer reload
 		}
+		m.loadErr[secTuples] = msg.err
 		if msg.err != nil {
 			// The applied filter stays put: it describes the rows still on screen,
 			// which this failed load did not replace, so adopting a rejected filter
@@ -352,7 +537,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.tupleFilters.reject(!isConnErr(msg.err), errStr(msg.err))
 			return m, m.toastErr("tuples", msg.err)
 		}
-		m.connLost = false
+		m.heard(nil)
 		// The header breadcrumb and the count noun are the only other signs, and
 		// the header truncates on a narrow pane — so say it out loud, both ways.
 		var note string
@@ -362,7 +547,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case msg.filter.Active() && msg.filter != m.tupleFilters.applied:
 			note = "filtering on " + tupleFilterFields(msg.filter)
 		}
-		m.tuples = msg.tuples
+		m.tuples, m.tuplesLoaded = msg.tuples, true
 		m.tuplesCapped = msg.capped
 		m.tupleFilters.confirm(msg.filter)
 		before := m.status
@@ -382,18 +567,22 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case changesLoadedMsg:
 		stale := staleStore(msg.storeID, m.storeID) || staleGen(msg.gen, m.changesGen) || staleCancel(msg.err)
 		m.endLoad()
+		// Ahead of the stale check: a cancelled search is over too.
+		if msg.gen == m.changesGen {
+			m.changesLoading = 0
+		}
 		if stale {
 			return m, nil // a load from a store we've since switched away from, or superseded by a newer reload
 		}
+		m.loadErr[secChanges] = msg.err
 		if msg.err != nil {
 			return m, m.toastErr("changes", msg.err)
 		}
-		m.connLost = false
-		m.changes = msg.changes
-		m.changesCapped = msg.capped
-		m.changesTotal = msg.total
+		m.heard(nil)
+		m.changes, m.changesLoaded = msg.feed.changes, true
+		m.changesKind = msg.feed.kind
 		m.populateChanges()
-		m.status = plural(len(msg.changes), "change")
+		m.status = plural(len(m.changes), "change")
 		return m, nil
 
 	case assertionsLoadedMsg:
@@ -406,19 +595,30 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		stale := staleStore(msg.storeID, m.storeID) || staleGen(msg.gen, m.assertLoadGen) ||
 			staleModelKnown(msg.modelID, m.modelID) || staleCancel(msg.err)
 		m.endLoad()
+		m.loadLanded(secAssertions, msg.gen)
 		if stale {
 			return m, nil // a load from a store/model we've since switched away from, or superseded by a newer reload
 		}
 		m.assertModelID = msg.modelID
 		if msg.err != nil {
+			if isNoModels(msg.err) {
+				m.heard(nil)
+				m.loadErr[secAssertions] = nil
+				m.assertions, m.assertionsLoaded = nil, true
+				return m, nil
+			}
+			m.loadErr[secAssertions] = msg.err
 			cmd := m.toastErr("assertions", msg.err)
 			if !m.connLost {
-				m.assertions = nil
+				m.assertions, m.assertionsLoaded = nil, false
 			}
 			return m, cmd
 		}
-		m.connLost = false
-		m.assertions = msg.assertions
+		m.heard(nil)
+		m.loadErr[secAssertions] = nil
+		m.assertionsLoaded = true
+		m.assertions = inWrittenOrder(msg.assertions, m.assertOrder)
+		m.assertOrder = m.assertions
 		m.assertResults = nil
 		m.assertSummary = ""
 		m.populateAssertions()
@@ -447,9 +647,13 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // superseded by a newer assertion run against the same store
 		}
 		if msg.err != nil {
+			// The run ended without verdicts, so the earlier ones are out of date.
+			m.assertResults, m.assertSummary = nil, ""
+			m.populateAssertions()
+			m.resize()
 			return m, m.toastErr("assertion test", msg.err)
 		}
-		m.connLost = false
+		m.heard(nil)
 		m.assertResults = msg.results
 		m.assertSummary = strconv.Itoa(msg.passed) + "/" + strconv.Itoa(msg.total) + " passed"
 		m.populateAssertions()
@@ -458,9 +662,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.passed < msg.total {
 			// Some assertions failed — surface it as an error toast, not a green
 			// success, mirroring the CLI's non-zero exit on assertion failure.
-			return m, m.toasts.Push(toast.Error, m.status)
+			return m, m.toasts.PushKeyed("assertions-result", toast.Error, m.status)
 		}
-		return m, m.toasts.Push(toast.Success, m.status)
+		return m, m.toasts.PushKeyed("assertions-result", toast.Success, m.status)
 
 	case assertOneMsg:
 		// Same rationale as assertTestMsg: check both assertModelID and the
@@ -473,21 +677,38 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // superseded by a newer assertion run against the same store
 		}
 		if msg.err != nil {
+			// Its earlier verdict is out of date; the others still stand.
+			if msg.idx < len(m.assertResults) {
+				m.assertResults[msg.idx] = assertResult{}
+				m.populateAssertions()
+				m.resize()
+			}
 			return m, m.toastErr("assertion", msg.err)
 		}
-		m.connLost = false
+		m.heard(nil)
 		if len(m.assertResults) != len(m.assertions) {
 			m.assertResults = make([]assertResult, len(m.assertions))
 		}
 		if msg.idx < len(m.assertResults) {
 			m.assertResults[msg.idx] = msg.result
 		}
-		// This is the real verdict for the assertion opened via Enter (see the
-		// secAssertions enter handler): fill the Query panel's result now, so the
-		// verdict reflects the actual Check instead of a fabricated denial.
-		m.result.ok = msg.result.got
-		m.result.badge = true
-		m.hasResult = true
+		// Only a `w` run (assertExplain) feeds the Query panel's result, so the
+		// tree header reflects the real Check; an inline enter run must leave the
+		// Tuple Queries result alone.
+		if m.assertExplain {
+			m.assertExplain = false
+			m.answersDropped = false
+			if m.qmode != 0 {
+				// The user left check mode before the verdict landed: it
+				// belongs to check mode's slot, not the mode on screen.
+				k := &m.modeKept[0]
+				k.res.ok, k.res.ms, k.res.badge, k.has = msg.result.got, msg.result.ms, true, true
+			} else {
+				m.result.ok, m.result.ms = msg.result.got, msg.result.ms
+				m.result.badge = true
+				m.hasResult = true
+			}
+		}
 		m.populateAssertions()
 		m.resize()
 		m.status = assertResultWord(msg.result)
@@ -500,25 +721,101 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.assertionsWriting = false
 		m.mutationStatus = ""
+		draft := m.assertDraft
+		m.assertDraft = nil
+		if msg.err == nil {
+			m.toasts.Drop("assertions-result") // the result described the set before this edit
+		}
 		if msg.err != nil {
 			// Surface the API error as a centered modal (dismissed with
 			// enter/esc), not in the footer.
-			m.connLost = isConnErr(msg.err)
+			m.heard(msg.err)
 			m.status = ""
-			m.formErr = errStr(msg.err)
+			if !m.connLost && m.canReopenForm(secAssertions, draft) {
+				dw, _ := m.sh.DialogSize()
+				m.form = buildWriteAssertionForm(dw, m.graph)
+				m.formKind = formWriteAssertion
+				m.assertEditing = m.assertDraftOf
+				m.fitForm()
+				m.form.SetValues(draft)
+				syncAssertionContext(m.form)
+				m.form.Resume()
+				m.setFormErr(errStr(msg.err))
+				return m, m.form.Init()
+			}
+			m.setFormErr(errStr(msg.err))
 			return m, nil
 		}
-		m.connLost = false
+		m.heard(nil)
+		// What was written is the list from here on: another edit made before the
+		// reload lands builds on it, and would otherwise undo this one.
+		if msg.added != nil {
+			m.assertOrderNext = addedInOrder(msg.added, m.assertOrder)
+			m.assertModelID, m.assertionsLoaded = msg.modelID, true
+			m.loadErr[secAssertions] = nil
+		}
+		m.assertions, m.assertOrder = m.assertOrderNext, m.assertOrderNext
+		m.assertResults, m.assertSummary = nil, ""
+		m.populateAssertions()
 		m.status = "assertions saved"
 		// Reload to confirm the write and reset the per-row badges.
 		m.beginLoad()
 		m.assertLoadGen++
-		return m, tea.Batch(m.toasts.Push(toast.Success, m.status),
-			loadAssertionsCmd(m.reqCtx, m.client, m.storeID, msg.modelID, m.assertLoadGen))
+		reload := m.loadAssertions(msg.modelID)
+		return m, tea.Batch(m.toasts.Push(toast.Success, m.status), reload)
+
+	case assertionSavedMsg:
+		m.endLoad()
+		if m.staleMutation(msg.origin, m.assertionWriteGen) {
+			return m, nil
+		}
+		m.assertionsWriting = false
+		m.mutationStatus = ""
+		if msg.err != nil {
+			return m, m.toastErr("save assertion", msg.err)
+		}
+		m.heard(nil)
+		if msg.same {
+			m.status = "already saved as an assertion"
+			return m, m.toasts.Push(toast.Info, m.status)
+		}
+		expects := func(allowed bool) string {
+			if allowed {
+				return "allowed"
+			}
+			return "denied"
+		}
+		level := toast.Success
+		m.status = "saved as an assertion: expects " + expects(msg.asked.Expectation)
+		if msg.opposite {
+			level = toast.Error
+			m.status = "an assertion for this check expects " + expects(!msg.asked.Expectation) + "; change it in Assertions"
+		}
+		cmd := m.toasts.Push(level, m.status)
+		// An answer without a model was saved to the latest, which may not be
+		// the one whose assertions are on screen.
+		if m.modelID != "" && msg.modelID != m.modelID {
+			return m, cmd
+		}
+		k := msg.asked.TupleKey
+		m.pendingAssertionSelect = safeText(k.User) + " " + safeText(k.Relation) + " " + safeText(k.Object)
+		if !msg.opposite {
+			m.toasts.Drop("assertions-result") // the result described the set before this one
+			// What was written is the list from here on, as after any write.
+			m.assertions = addedInOrder(msg.assertions, m.assertOrder)
+			m.assertOrder, m.assertModelID, m.assertionsLoaded = m.assertions, msg.modelID, true
+			m.assertResults, m.assertSummary = nil, ""
+			m.populateAssertions()
+		}
+		// Reload, so that Assertions has the row.
+		m.beginLoad()
+		m.assertLoadGen++
+		reload := m.loadAssertions(msg.modelID)
+		return m, tea.Batch(cmd, reload)
 
 	case resolutionMsg:
-		// resolutionMsg is dispatched with either m.modelID (Query section's
-		// "r") or m.assertModelID (Assertions section's "enter"), so its own
+		// resolutionMsg is dispatched with either m.modelID (Tuple
+		// Queries) or m.assertModelID (Assertions), so its own
 		// modelID field is the primary comparator via staleGen's per-store/gen
 		// scoping; staleModelKnown additionally rejects it if the *active*
 		// model has since changed to something else, catching a race where the
@@ -532,11 +829,17 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			return m, m.toastErr("resolution", msg.err)
 		}
-		m.connLost = false
-		m.resTree = msg.root
-		m.showRes = true
-		m.refreshResVP()
-		m.resVP.SetYOffset(0)
+		m.heard(nil)
+		if m.qmode != 0 || m.section != secQuery || m.editing {
+			// The user left check mode, the section or went back to typing
+			// before the tree landed: keep it for check mode rather than
+			// opening it over what is on screen. It opens when they return
+			// to the panel (showParkedTree).
+			m.modeKept[0].tree, m.modeKept[0].cut = msg.root, msg.cut
+			m.status = "resolution tree"
+			return m, nil
+		}
+		m.openRes(msg.root, msg.cut)
 		m.status = "resolution tree"
 		return m, nil
 
@@ -550,7 +853,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			return m, m.toastErr("create store", msg.err)
 		}
-		m.connLost = false
+		m.heard(nil)
 		m.status = "created store " + msg.store.Name
 		// selectStore begins its own 4 loads; the stores-list refresh below is a
 		// fifth, independent load and needs its own begin. Bump storesGen too:
@@ -559,6 +862,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// the older of the two must not be allowed to win.
 		m.beginLoad()
 		m.storesGen++
+		m.markLoading(secStores)
 		// Sequenced explicitly: selectStore mutates m through a pointer (renewing
 		// reqCtx among other things), and Go orders only the function calls in an
 		// expression, not the plain read of m among them. Statements make the
@@ -585,22 +889,29 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			return m, m.toastErr("delete store", msg.err)
 		}
-		m.connLost = false
+		m.heard(nil)
 		m.status = "store deleted"
 		cmds := []tea.Cmd{m.toasts.Push(toast.Success, m.status)}
 		// If the active store was deleted, clear it (a reload then auto-selects
 		// the first remaining store, or leaves the playground store-less).
 		if msg.id == m.storeID {
+			m.dropResultToasts()
 			m.storeID, m.storeName, m.modelID = "", "", ""
 			m.modelIsLatest = false
-			m.graph = fga.Graph{}
+			m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", false
 			m.models, m.tuples, m.changes, m.assertions, m.assertResults = nil, nil, nil, nil, nil
-			m.tuplesCapped = false
+			m.tuplesCapped, m.tuplesLoaded, m.changesLoaded, m.assertionsLoaded = false, false, false, false
+			m.cancelChangesLoad()
+			m.forgetFailures()
 			m.tupleFilters.reset()
 			// As on a store switch: a "/" find belongs to the rows it was typed
 			// against, and those are gone.
 			m.tuplesList.ResetFilter()
 			m.history, m.hasResult = nil, false
+			m.answersDropped = false
+			m.cancelPath()
+			m.cancelWhy()
+			m.resetKeptResults()
 			// The store itself is genuinely gone (the delete API call already
 			// succeeded) regardless of whether clearing its id from the saved
 			// profile succeeds, so this failure is additive — a separate error
@@ -615,20 +926,44 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Bump storesGen: this refresh must not lose a race to (or win one
 		// against) another in-flight stores dispatch out of order.
 		m.storesGen++
+		m.markLoading(secStores)
 		cmds = append(cmds, loadStoresCmd(m.ctx, m.client, m.storesGen))
 		return m, tea.Batch(cmds...)
 
 	case tupleWrittenMsg:
 		m.endLoad()
+		if msg.err == nil {
+			m.dropOverview(msg.origin.storeID)
+			// The tuples changed even when the reply is otherwise out of date, as
+			// after a model switch.
+			if msg.origin.storeID == m.storeID {
+				m.dropAnswers()
+			}
+		}
 		if m.staleMutation(msg.origin, m.tupleMutationGen) {
 			return m, nil
 		}
 		m.tupleMutating = false
 		m.mutationStatus = ""
+		draft := m.tupleDraft
+		m.tupleDraft = nil
 		if msg.err != nil {
+			if draft != nil && !msg.deleted && !isConnErr(msg.err) && m.canReopenForm(m.tupleDraftSection, draft) {
+				dw, _ := m.sh.DialogSize()
+				m.form = buildWriteTupleForm(dw, m.graph)
+				m.formKind = formWriteTuple
+				m.heard(msg.err)
+				m.fitForm()
+				m.form.SetValues(draft)
+				m.form.Resume()
+				m.setFormErr(tupleWriteErrStr(msg.err, draft))
+				m.status = ""
+				return m, m.form.Init()
+			}
 			return m, m.toastErr("tuple", msg.err)
 		}
-		m.connLost = false
+		m.heard(nil)
+		m.dropObjectTuples()
 		verb := "wrote"
 		if msg.deleted {
 			verb = "deleted"
@@ -636,11 +971,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = verb + " " + msg.label
 		m.beginLoad()
 		m.tuplesGen++
+		m.markLoading(secTuples)
 		// A write/delete also changes the store's change log, so the Changes
-		// pane must not keep showing pre-write data. Changes has no
-		// reverse/tail fetch (ChangesAll always drains the entire lifetime
-		// feed), so an eager reload here would turn every tuple mutation into
-		// a full-history scan even when the user never looks at Changes.
+		// pane must not keep showing pre-write data. An eager reload would
+		// cost requests after every mutation for a screen nobody has open.
 		// Invalidate instead: clear the stale data and set changesStale so
 		// onEnterSection's lazy load re-fires next time the tab is actually
 		// opened, whether or not the store's own count of changes is zero.
@@ -650,11 +984,12 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// load) must not land afterward and silently overwrite this
 		// invalidated state with pre-write data — its gen no longer matches,
 		// so the changesLoadedMsg handler's existing staleGen check drops it.
-		m.changes = nil
-		m.changesCapped = false
-		m.changesTotal = 0
+		m.changes, m.changesLoaded = nil, false
+		m.loadErr[secChanges] = nil
+		m.changesKind = feedExact
 		m.changesStale = true
 		m.changesGen++
+		m.cancelChangesLoad()
 		return m, tea.Batch(
 			m.toasts.Push(toast.Success, m.status),
 			m.tuplesReloadCmd(),
@@ -668,31 +1003,75 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // superseded by a newer query submission or rerun
 		}
 		m.queryPendingGen = 0
-		m.hasResult = true
-		m.result = msg
-		// A fresh result invalidates any open resolution tree.
-		m.showRes = false
-		m.resTree = nil
+		m.answersDropped = false
+		// Before the result is stored, so it is stored as being searched.
+		pathCmd := m.startPath(&msg)
+		parked := false
+		if cur := queryModes[m.qmode]; msg.mode != "" && msg.mode != cur {
+			// The user moved to another mode while this ran: keep the result for
+			// its own mode and leave what the current mode shows alone.
+			m.modeKept[queryModeIndex(msg.mode)] = keptResult{res: msg, has: true}
+			parked = true
+			if msg.mode == "check" {
+				m.cancelWhy() // it asks about the answer just replaced
+			}
+		} else {
+			m.hasResult = true
+			m.result = msg
+			// A fresh result invalidates any open resolution tree.
+			m.showRes = false
+			m.resFromAssert = false
+			m.resTree, m.resCut = nil, false
+			if m.qmode == 0 {
+				m.cancelWhy() // it asks about the answer just replaced
+				m.modeKept[0].tree, m.modeKept[0].cut = nil, false
+			}
+		}
 		if msg.err != nil {
-			m.connLost = isConnErr(msg.err)
+			// An error inside a reply that came back fine says nothing against
+			// the server.
+			if len(msg.unchecked) > 0 {
+				m.heard(nil)
+			} else {
+				m.heard(msg.err)
+			}
 			// The panel body shows the full error persistently (until the next
 			// query); no transient toast, so every query error looks the same.
 			m.status = "query failed"
+			if parked {
+				m.status = strings.ReplaceAll(msg.mode, "-", " ") + " failed"
+			}
 			return m, nil
 		}
-		m.connLost = false
+		m.heard(nil)
 		m.status = "query complete"
-		cmds := []tea.Cmd{m.toasts.Push(toast.Success, m.status)}
+		if parked {
+			m.status = strings.ReplaceAll(msg.mode, "-", " ") + " complete"
+		}
+		cmds := []tea.Cmd{pathCmd}
+		if parked || m.section != secQuery { // else the answer is on screen
+			toastText := m.status
+			if msg.badge && !parked {
+				toastText += ": DENIED"
+				if msg.ok {
+					toastText = m.status + ": ALLOWED"
+				}
+			}
+			cmds = append(cmds, m.toasts.Push(toast.Success, toastText))
+		}
 		// Record every query — check, list-objects and list-users — so all of
 		// them are rerunnable from the h picker. (The Recent strip renders the
 		// same entries, but is informational only.)
-		m.pushHistory(histEntry{mode: msg.mode, vals: msg.vals, ok: msg.ok, ms: msg.ms, qctx: msg.qctx})
+		m.pushHistory(histEntry{mode: msg.mode, vals: msg.vals, ok: msg.ok, found: foundIn(msg), ms: msg.ms, qctx: msg.qctx})
 		// Only a check carries an allow/deny verdict, so only it flashes.
-		if msg.badge {
+		if msg.badge && !parked {
 			m.flash = true
 			cmds = append(cmds, flashTick())
 		}
 		return m, tea.Batch(cmds...)
+
+	case pathFoundMsg:
+		return m, m.receivePath(msg)
 
 	case testsRanMsg:
 		m.endLoad()
@@ -706,14 +1085,19 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// reset its scroll so a failure doesn't keep rendering an old report.
 			m.wb.showCoverage = false
 			m.wb.covScroll = 0
-			return m, m.toasts.Push(toast.Error, m.status)
+			m.clock.Play(testRevealID, 0) // ends a reveal still running
+			m.snapReveal()
+			return m, m.toasts.PushKeyed("tests-result", toast.Error, m.status)
 		}
+		m.toasts.Drop("tests-result") // a finished run supersedes the last failure
 		m.wb.results = msg.results.Tests
 		m.wb.coverage = msg.results.Coverage
 		m.wb.coverageErr = msg.results.CoverageError
 		m.clampWbTreeSel()
 		m.status = strconv.Itoa(msg.results.Summary.Passed) + "/" + strconv.Itoa(msg.results.Summary.Total) + " passed"
-		return m, nil
+		cmd := m.clock.Play(testRevealID, min(time.Duration(len(m.wb.results))*testReveal, testRevealMax))
+		m.snapReveal()
+		return m, cmd
 
 	case testFileEditedMsg:
 		return m.handleTestFileEdited(msg)
@@ -721,47 +1105,31 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 
-	case graphTickMsg:
-		return m.advanceGraphScroll()
-
-	case entranceTickMsg:
-		if !m.entering {
-			return m, nil
-		}
-		m.entranceFrac, m.entranceVel = m.entranceSpring.Update(m.entranceFrac, m.entranceVel, 0)
-		if m.entranceFrac < 0.01 {
-			m.entranceFrac = 0
-			m.entering = false
-			return m, nil
-		}
-		return m, entranceTick()
-
-	case driftTickMsg:
-		m.drift += 0.02
-		if m.drift >= 1 {
-			m.drift -= 1
-		}
-		if reducedMotion() {
-			return m, nil
-		}
-		return m, driftTick()
-
-	case fadeMsg:
-		m.fading = false
-		return m, nil
-
 	case flashMsg:
 		m.flash = false
 		return m, nil
 
+	case rateTickMsg:
+		if m.rateLeft() > 0 {
+			return m, rateTick()
+		}
+		m.rateTicking = false
+		return m, nil
+
 	case apiLogMsg:
+		tick := m.noteRateLimit()
+		added := 0
+		if m.recorder != nil {
+			_, total := m.recorder.Since(m.apiLogTotal)
+			added, m.apiLogTotal = total-m.apiLogTotal, total
+		}
 		if m.section == secAPILogs {
 			if m.apiLogSel > 0 {
-				m.apiLogSel++ // keep the pinned entry selected as newer ones arrive
+				m.apiLogSel += added // keep the pinned entry selected as newer ones arrive
 			}
 			m.refreshAPILogVP()
 		}
-		return m, nil
+		return m, tick
 
 	default:
 		// Field cursors blink via their own (non-key) messages. An active form
@@ -797,6 +1165,25 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// isNoModels reports the go-openfga "store has no authorization model" error
+// (a plain errors.New, so only the message can be matched).
+func isNoModels(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "no authorization models found")
+}
+
+// canReopenForm reports whether a failed write may bring its form back: only
+// while the user is still in the section they submitted it from, with nothing
+// else open over it.
+func (m Model) canReopenForm(from section, draft []string) bool {
+	if m.section != from || m.formKind != formNone || m.formErr != "" {
+		return false
+	}
+	if m.helpOpen || m.paletteOpen || m.confirm != nil || m.opt.dialog || m.wb.newPromptOpen {
+		return false
+	}
+	return len(draft) > 0
+}
+
 // toastErr surfaces a failed API call as a transient toast (and flags a
 // possible connection loss). A normal API error stays out of the footer status
 // line, but a connection failure is persisted there — a toast expires after a
@@ -806,14 +1193,18 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 // once) into one, so the stack isn't flooded with the same outage.
 func (m *Model) toastErr(label string, err error) tea.Cmd {
 	wasConnLost := m.connLost
-	m.connLost = isConnErr(err)
+	m.heard(err)
 	m.status = ""
-	detail := errStr(err)
+	detail := m.failReason(err)
 	if label != "" {
 		detail = label + ": " + detail
 	}
 	if m.connLost {
-		m.status = "connection failed: " + errStr(err)
+		why := errStr(err)
+		if _, token := tokenServer(err); token {
+			why = m.failReason(err) // Go's own text quotes the token URL and its query
+		}
+		m.status = "connection failed: " + why
 		if wasConnLost {
 			// Already in a connection-lost state (a concurrent failed load) —
 			// the status line already carries it; don't stack another toast.
@@ -848,7 +1239,7 @@ func (m Model) sectionList() (*list.List, int) {
 }
 
 // footerKeyToken extracts the single actionable key from a footer hint like
-// "n new" or "↵ run", or "" when the hint isn't a single clickable key
+// "a add" or "↵ run", or "" when the hint isn't a single clickable key
 // (e.g. "↑↓ move", "hjkl pan").
 func footerKeyToken(hint string) string {
 	fields := strings.Fields(hint)
@@ -862,10 +1253,12 @@ func footerKeyToken(hint string) string {
 		return "tab"
 	case "ctrl+s":
 		return "ctrl+s"
+	case "ctrl+k":
+		return "ctrl+k"
 	case "↵":
 		return "enter"
-	case "?":
-		return "?"
+	case "?", "/":
+		return fields[0]
 	}
 	if r := []rune(fields[0]); len(r) == 1 {
 		c := r[0]
@@ -891,6 +1284,8 @@ func keyMsg(s string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyDown}
 	case "ctrl+s":
 		return tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
+	case "ctrl+k":
+		return tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl}
 	default:
 		return tea.KeyPressMsg{Code: []rune(s)[0], Text: s}
 	}
@@ -900,11 +1295,17 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// Ctrl+C is the universal quit. Honor it before any overlay, form, editor,
 	// or list-filter branch below can swallow the key (in raw mode Ctrl+C
 	// arrives as a key press, not a signal), so the user is never trapped.
-	// Note: this is a deliberate, unconfirmed hard exit — unlike Esc in the DSL
-	// editor (which prompts before discarding unsaved edits, see below), Ctrl+C
-	// quits immediately and discards any unsaved editor buffer. That is the
-	// intended "get me out now" escape hatch.
+	// Only unsaved model edits make it ask first, since ctrl+c is also how vim
+	// leaves insert mode; pressed again over that question, it quits.
 	if msg.String() == "ctrl+c" {
+		if m.confirm == nil && m.modelEdited() {
+			m.confirm = &confirmAction{
+				action:  "Quit and discard",
+				subject: "unsaved model edits",
+				run:     func(*Model) tea.Cmd { return tea.Quit },
+			}
+			return m, nil
+		}
 		return m, tea.Quit
 	}
 
@@ -943,6 +1344,18 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "?", "esc", "q", "enter":
 			m.helpOpen = false
+		case "up", "k":
+			m.scrollHelp(-1)
+		case "down", "j":
+			m.scrollHelp(1)
+		case "pgup", "b":
+			m.scrollHelp(-m.helpPage())
+		case "pgdown", "f", "space":
+			m.scrollHelp(m.helpPage())
+		case "home", "g":
+			m.helpScroll = 0
+		case "end", "G":
+			m.scrollHelp(1 << 20)
 		}
 		return m, nil
 	}
@@ -952,6 +1365,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "esc", "enter":
 			m.formErr = ""
+			m.errScroll = 0
+		default:
+			m.scrollMessageDialog(msg.String())
 		}
 		return m, nil
 	}
@@ -970,20 +1386,26 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					cmd := run(&m)
 					return m, cmd
 				}
-				m.status = "confirmation did not match"
+				return m, m.toasts.Push(toast.Error, "the ID does not match")
 			case "backspace":
 				runes := []rune(m.confirm.input)
 				if len(runes) > 0 {
 					m.confirm.input = string(runes[:len(runes)-1])
+					m.confirm.scrolled = false
 				}
+			case "up", "down", "pgup", "pgdown", "home", "end":
+				m.scrollMessageDialog(msg.String())
 			default:
 				if text := msg.Key().Text; text != "" {
 					m.confirm.input += text
+					m.confirm.scrolled = false
 				}
 			}
 			return m, nil
 		}
 		switch msg.String() {
+		case "up", "down", "pgup", "pgdown", "home", "end":
+			m.scrollMessageDialog(msg.String())
 		case "y":
 			run := m.confirm.run
 			m.confirm = nil
@@ -1005,18 +1427,43 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "esc", "ctrl+k":
 			m.paletteOpen = false
+			m.restorePaletteTheme()
 			return m, nil
 		case "enter":
 			if it, ok := m.paletteList.Selected(); ok {
 				m.paletteOpen = false
-				m.focus = shell.FocusSidebar
-				// Delegate to gotoSection rather than re-inlining its
-				// bookkeeping — a second copy is how the showRes leak (see
-				// gotoSection's comment) went unnoticed here in the first place.
-				return m.gotoSection(section(it.Index))
+				// Commands are found by ID: the list's indexes go stale when
+				// rows appear or vanish (a store gets selected) while it's open.
+				cmds := m.paletteCommands()
+				m.restorePaletteTheme()
+				for _, c := range cmds {
+					if c.rowID() == it.ID {
+						return c.run(m)
+					}
+				}
+				return m, nil
 			}
 		}
+		q := m.paletteQuery
+		if msg.String() == "backspace" {
+			if r := []rune(q); len(r) > 0 {
+				q = string(r[:len(r)-1])
+			}
+		} else if text := msg.Key().Text; text != "" {
+			q += text
+		}
+		if q != m.paletteQuery {
+			m.paletteQuery = q
+			m.populatePalette()
+			m.paletteList.SelectIndex(0)
+			m.previewPaletteTheme()
+			return m, nil
+		}
+		if msg.Key().Text != "" {
+			return m, nil
+		}
 		cmd := m.paletteList.Update(msg)
+		m.previewPaletteTheme()
 		return m, cmd
 	}
 
@@ -1046,17 +1493,19 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "esc":
 			m.wb.newPromptOpen = false
-			m.wb.newPromptInput = ""
+			m.wb.newPromptInput, m.wb.newPromptErr = "", ""
 			return m, nil
 		case "enter":
 			return m.submitWorkbenchNewPrompt()
 		case "backspace":
+			m.wb.newPromptErr = ""
 			runes := []rune(m.wb.newPromptInput)
 			if len(runes) > 0 {
 				m.wb.newPromptInput = string(runes[:len(runes)-1])
 			}
 		default:
 			if text := msg.Key().Text; text != "" {
+				m.wb.newPromptErr = ""
 				m.wb.newPromptInput += text
 			}
 		}
@@ -1068,7 +1517,12 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.handleTakeoverForm(msg)
 	}
 	if m.section == secQuery && m.editing {
-		return m.handleQueryForm(msg)
+		nm, cmd := m.handleQueryForm(msg)
+		if mm, ok := nm.(Model); ok {
+			mm.refreshQuerySuggestions()
+			return mm, cmd
+		}
+		return nm, cmd
 	}
 	// The model-switcher overlay captures its own keys (including Esc, which
 	// closes the overlay rather than the panel) so it must be handled before
@@ -1092,9 +1546,13 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch key {
 	case "ctrl+k":
 		m.paletteOpen = true
+		m.paletteQuery = ""
+		m.paletteThemeOrig = ""
+		m.populatePalette()
 		return m, nil
 	case "?":
 		m.helpOpen = true
+		m.helpScroll = 0
 		return m, nil
 	}
 
@@ -1105,16 +1563,37 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// is section-specific logic. The query resolution view is a sub-mode, so Esc
 	// closes it first (layered).
 	if key == "esc" {
+		// The full-width detail of a narrow window closes first, back to the list.
+		if m.detailShown() {
+			m.detailFull = false
+			m.refreshAPILogVP()
+			return m, nil
+		}
 		if m.section == secModel && m.opt.view != optNone {
 			m.stopOptimizer()
 			return m, nil
 		}
 		if m.section == secQuery && m.showRes {
-			m.showRes = false
+			m.closeRes()
+			return m, nil
+		}
+		if m.section == secTestResults && m.wb.showCoverage && !m.wb.running {
+			m.wb.showCoverage = false
+			return m, nil
+		}
+		// An applied "/" filter is layered above the panel: the first esc
+		// clears it, the next leaves.
+		if lst := m.activeList(); lst != nil && lst.FilterApplied() {
+			lst.ResetFilter()
 			return m, nil
 		}
 		m.focus = shell.FocusSidebar
 		return m, nil
+	}
+	// q backs out exactly like esc: a panel is not a place to quit from. (Text
+	// inputs — list filters, forms, the query editor — claimed the key above.)
+	if key == "q" {
+		return m.handleKey(keyMsg("esc"))
 	}
 	// Digit section-jumps are global: the tabs advertise "[1]"–"[9]", so a
 	// digit must mean the same thing from every panel.
@@ -1125,49 +1604,94 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 // handleSidebarKey handles keys while the sidebar (tab selection) owns focus:
-// ↑↓ / tab / shift+tab / ←→ move between tabs, digits 1-9 jump, enter descends
-// into the panel, q quits.
+// ↑↓ / jk move between tabs, digits 1-9 jump straight into that panel, enter /
+// → / l descend into the panel, q quits.
 func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 	n := section(len(sectionNames))
 	switch key {
 	case "q":
 		return m, tea.Quit
-	case "down", "tab", "right", "j", "l":
+	case "down", "j":
 		return m.gotoSection((m.section + 1) % n)
-	case "up", "shift+tab", "left", "k", "h":
+	case "up", "k":
 		return m.gotoSection((m.section + n - 1) % n)
+	case "tab", "shift+tab", "left", "h":
+		// tab only cycles inside a panel; it never changes section.
+		return m, nil
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
-		return m.gotoSection(section(key[0] - '1'))
-	case "enter":
 		m.focus = shell.FocusPanel
-		m.fading = true
-		nm, cmd := m.onEnterSection()
-		return nm, tea.Batch(cmd, fadeTick())
+		return m.gotoSection(section(key[0] - '1'))
+	case "enter", "right", "l":
+		m.focus = shell.FocusPanel
+		return m.descendSection()
 	case "n", "a", "e", "d", "f":
-		// Empty-state call-to-action keys ("press n to create one") are panel
-		// actions. Descend into the panel and replay the key so a new user's very
-		// first keystroke works, instead of being a silent no-op on the sidebar.
+		// Empty-state call-to-action keys ("press a to create one") are panel
+		// actions. Enter the panel and replay the key so a new user's very first
+		// keystroke works, instead of being a silent no-op on the sidebar.
 		//
-		// f is such a key only in Tuples ("press f to edit or clear it" when a
+		// Only keys that create or open something replay: d, and e outside the
+		// Model panel, would act on a row the user never selected. f is a
+		// call-to-action only in Tuples ("press f to edit or clear it" when a
 		// filter matches nothing); elsewhere it is panel-local paging, which must
 		// not yank focus out of the sidebar.
-		if key == "f" && m.section != secTuples {
+		if !m.sidebarReplays(key) {
 			return m, nil
 		}
-		m.focus = shell.FocusPanel
-		nm, cmd := m.onEnterSection()
-		mm, ok := nm.(Model)
-		if !ok {
-			return nm, cmd
-		}
-		m2, cmd2 := mm.handleSectionKey(key, keyMsg(key))
-		return m2, tea.Batch(cmd, cmd2)
+		return m.enterPanelAndReplay(key)
+	}
+	// Any other key the footer advertises for this section (r reload, v compact,
+	// / filter, ...) acts on the panel: descend and replay it. Keys with a sidebar
+	// meaning were claimed above and keep it.
+	if r := []rune(key); len(r) == 1 && m.advertisesKey(key) {
+		return m.enterPanelAndReplay(key)
 	}
 	return m, nil
 }
 
-// gotoSection moves the highlighted tab (staying in sidebar focus) and plays
-// the section-change fade, lazy-loading the target section's data.
+// sidebarReplays reports whether key may be replayed into the panel from the
+// sidebar (key press or footer click) without acting on an unselected row.
+func (m Model) sidebarReplays(key string) bool {
+	switch key {
+	case "d":
+		return false
+	case "e":
+		return m.section == secModel
+	case "f":
+		return m.section == secTuples
+	case "a", "y":
+		return m.section != secQuery // they act on the answer, which is the panel's
+	}
+	return true
+}
+
+// advertisesKey reports whether the footer lists key as one of the section's
+// actions.
+func (m Model) advertisesKey(key string) bool {
+	acts, _ := m.footerActions()
+	for _, a := range acts {
+		if footerKeyToken(a.Key) == key {
+			return true
+		}
+	}
+	return false
+}
+
+// enterPanelAndReplay moves focus into the panel and replays key there. It
+// enters without starting a Tuple Queries edit (like a digit jump): the
+// replayed key decides whether editing starts, so it is never typed as text.
+func (m Model) enterPanelAndReplay(key string) (tea.Model, tea.Cmd) {
+	m.focus = shell.FocusPanel
+	nm, cmd := m.onEnterSection()
+	mm, ok := nm.(Model)
+	if !ok {
+		return nm, cmd
+	}
+	m2, cmd2 := mm.handleSectionKey(key, keyMsg(key))
+	return m2, tea.Batch(cmd, cmd2)
+}
+
+// gotoSection moves the highlighted tab (staying in sidebar focus) and lazy-loads the
+// target section's data.
 func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 	// The resolution tree is a secQuery sub-mode with its own layered esc
 	// handling (see handleKey). Leaving the section any other way — mouse,
@@ -1177,13 +1701,18 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 	// onEnterSection re-enters the query form either way, so leaving the tree
 	// up would paint it over a focused, invisible form.
 	m.showRes = false
+	m.resFromAssert = false
 	if to != secModel {
 		m.stopOptimizer()
 	}
 	m.section = to
-	m.fading = true
+	m.detailFull = false
 	nm, cmd := m.onEnterSection()
-	return nm, tea.Batch(cmd, fadeTick())
+	if mm, ok := nm.(Model); ok && mm.focus == shell.FocusPanel {
+		mm.showParkedTree() // not while the sidebar merely passes over the section
+		return mm, cmd
+	}
+	return nm, cmd
 }
 
 // handleModelPicker handles keys while the Model section's model-switcher
@@ -1196,14 +1725,27 @@ func (m Model) handleModelPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			id := m.models[it.Index].ID
 			m.status = "loading model " + short(id) + "…"
 			m.clearResourcePending()
+			// Their answers are for the model being left, however long the new
+			// one takes to load.
+			m.dropPath()
+			m.cancelWhy()
 			// A rapid re-pick before the previous one lands must not let the
 			// stale response overwrite the newer pick's graph/DSL.
 			m.beginLoad()
 			m.modelGen++
+			m.markLoading(secModel)
 			return m, loadModelByIDCmd(m.reqCtx, m.client, m.storeID, id, m.modelGen)
 		}
 		return m, nil
-	case "esc":
+	case "y":
+		if m.modelsList.SettingFilter() {
+			break // typed into the filter
+		}
+		return m.copySelected()
+	case "esc", "q":
+		if msg.String() == "q" && m.modelsList.SettingFilter() {
+			break // typed into the filter
+		}
 		m.modelPicking = false
 		return m, nil
 	}
@@ -1223,12 +1765,35 @@ func (m Model) handleHistoryPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m.rerunHistory(m.historyShown[it.Index])
 		}
 		return m, nil
-	case "esc":
+	case "esc", "q":
+		if msg.String() == "q" && m.historyList.SettingFilter() {
+			break // typed into the filter
+		}
 		m.historyPicking = false
 		return m, nil
 	}
 	cmd := m.historyList.Update(msg)
 	return m, cmd
+}
+
+// descendSection is onEnterSection for an explicit descent from the sidebar
+// (enter, l, →, the footer "↵ open" click): Tuple Queries additionally starts
+// in its first field, ready to type. A digit/click/palette jump uses gotoSection instead and
+// lands in the panel without editing, so the next digit still navigates.
+func (m Model) descendSection() (tea.Model, tea.Cmd) {
+	nm, cmd := m.onEnterSection()
+	if m.section != secQuery || m.focus != shell.FocusPanel {
+		return nm, cmd
+	}
+	mm, ok := nm.(Model)
+	if !ok {
+		return nm, cmd
+	}
+	// Hoisted: enterQueryEdit mutates mm through a pointer (editing, and status
+	// on the no-store path), and Go leaves a plain read of mm unordered
+	// against that call — see TUI-F8.
+	editCmd := mm.enterQueryEdit()
+	return mm, tea.Batch(cmd, editCmd)
 }
 
 // onEnterSection lazy-loads data when first visiting a section.
@@ -1243,15 +1808,13 @@ func (m Model) onEnterSection() (tea.Model, tea.Cmd) {
 		// data (see the tupleWrittenMsg handler), even if the store legitimately
 		// has zero changes and len(m.changes) == 0 would otherwise be
 		// ambiguous between "never loaded" and "loaded, genuinely empty".
-		if m.storeID != "" && (len(m.changes) == 0 || m.changesStale) {
+		// A search already in flight is waited for: a second one would cost the
+		// same requests again.
+		if m.storeID != "" && m.changesLoading != m.changesGen && (len(m.changes) == 0 || m.changesStale) {
 			m.beginLoad()
-			// A slow first load racing a second lazy trigger (e.g. leaving and
-			// re-entering the tab before the first response lands — len(changes)
-			// stays 0 either way) must not let the older response overwrite
-			// whichever landed later.
 			m.changesGen++
-			m.changesStale = false
-			return m, loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen)
+			cmd := m.loadChanges()
+			return m, cmd
 		}
 	case secAssertions:
 		// Assertions are stored per authorization model, so reload them when the
@@ -1262,23 +1825,13 @@ func (m Model) onEnterSection() (tea.Model, tea.Cmd) {
 		if m.storeID != "" && (m.assertions == nil || (m.modelID != "" && m.assertModelID != m.modelID)) {
 			m.beginLoad()
 			m.assertLoadGen++
-			return m, loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen)
-		}
-	case secQuery:
-		// Descending into the panel starts in the first field, ready to type
-		// (same as arriving via tab). Browsing tabs in the sidebar keeps
-		// FocusSidebar, so it must not begin editing.
-		if m.focus == shell.FocusPanel {
-			// Hoisted: enterQueryEdit mutates m through a pointer (editing, and
-			// status on the no-store path), and Go leaves a plain read of m
-			// unordered against that call — see TUI-F8.
-			cmd := m.enterQueryEdit()
+			cmd := m.loadAssertions(m.modelID)
 			return m, cmd
 		}
 	case secAPILogs:
 		m.apiLogSel = 0
 		m.apiLogHScroll = 0
-		m.apiLogTab = 0
+		m.apiLogTab = apiLogTabRespBody
 		m.refreshAPILogVP()
 		m.apiLogVP.GotoTop()
 		return m, nil
@@ -1316,6 +1869,9 @@ func (m *Model) activeList() *list.List {
 func plural(n int, noun string) string {
 	if n == 1 {
 		return "1 " + noun
+	}
+	if strings.HasSuffix(noun, "y") {
+		return strconv.Itoa(n) + " " + strings.TrimSuffix(noun, "y") + "ies"
 	}
 	return strconv.Itoa(n) + " " + noun + "s"
 }
@@ -1377,9 +1933,17 @@ func (m Model) applyEditor() (tea.Model, tea.Cmd) {
 		m.status = "model apply already in progress"
 		return m, nil
 	}
+	// Models are never overwritten, only added, so the newest one as it was read
+	// would only become a second copy of itself. An older one still goes through:
+	// that is how it is made the newest again.
+	if m.modelDSL != "" && m.modelIsLatest && !m.modelEdited() {
+		m.editorOpen, m.editorErr = false, ""
+		return m, m.toasts.Push(toast.Info, "no changes to write")
+	}
 	m.editorErr = ""
 	m.beginLoad()
 	m.modelApplying = true
+	m.editorApplyRev = m.editor.Revision()
 	m.modelApplyGen++
 	m.mutationStatus = "applying model…"
 	m.status = m.mutationStatus
@@ -1387,17 +1951,22 @@ func (m Model) applyEditor() (tea.Model, tea.Cmd) {
 		m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), m.editor.Value())
 }
 
-// closeEditor closes the editor. Unless force is set it confirms first when
-// the buffer differs from what was loaded, so a stray key never discards edits.
-func (m Model) closeEditor(force bool) (tea.Model, tea.Cmd) {
+// modelEdited reports whether the open editor differs from what was loaded.
+func (m Model) modelEdited() bool {
 	baseline := m.modelDSL
 	if baseline == "" {
 		baseline = modelTemplate
 	}
-	if !force && m.editor.Value() != baseline {
+	return m.editorOpen && m.editor.Value() != baseline
+}
+
+// closeEditor closes the editor. Unless force is set it confirms first when
+// the buffer differs from what was loaded, so a stray key never discards edits.
+func (m Model) closeEditor(force bool) (tea.Model, tea.Cmd) {
+	if !force && m.modelEdited() {
 		m.confirm = &confirmAction{
-			action:  "Discard model edits",
-			subject: "unsaved changes to the model DSL",
+			action:  "Discard",
+			subject: "unsaved model edits",
 			run: func(m *Model) tea.Cmd {
 				m.editorOpen = false
 				m.editorErr = ""
@@ -1428,4 +1997,107 @@ func (m *Model) reflowEditorScroll() {
 	if m.editorTop < 0 {
 		m.editorTop = 0
 	}
+}
+
+// scrollHelp moves the help overlay by delta lines, clamped to its content.
+// A window that would show only blank rows (the spacer between groups) moves
+// on, in the direction of the scroll, to the next row with text.
+func (m *Model) scrollHelp(delta int) {
+	body := m.helpBody()
+	maxOff := m.sh.DialogMaxScroll(body)
+	m.helpScroll = min(max(m.helpScroll+delta, 0), maxOff)
+	if maxOff == 0 {
+		return
+	}
+	lines := m.sh.DialogBodyLines(body)
+	rows := len(lines) - maxOff
+	blank := func(off int) bool {
+		for _, l := range lines[off : off+rows] {
+			if strings.TrimSpace(ansi.Strip(l)) != "" {
+				return false
+			}
+		}
+		return true
+	}
+	step := 1
+	if delta < 0 {
+		step = -1
+	}
+	for blank(m.helpScroll) && m.helpScroll+step >= 0 && m.helpScroll+step <= maxOff {
+		m.helpScroll += step
+	}
+}
+
+// scrollMessageDialog scrolls the open error or confirm dialog for a scroll key,
+// clamped to its content; any other key does nothing.
+func (m *Model) scrollMessageDialog(k string) {
+	_, body := m.dialogContent()
+	page := m.helpPage()
+	cur := min(m.dialogScrollOffset(), m.sh.DialogMaxScroll(body))
+	var delta int
+	switch k {
+	case "up":
+		delta = -1
+	case "down":
+		delta = 1
+	case "pgup":
+		delta = -page
+	case "pgdown":
+		delta = page
+	case "home":
+		delta = -(1 << 20)
+	case "end":
+		delta = 1 << 20
+	default:
+		return
+	}
+	next := min(max(cur+delta, 0), m.sh.DialogMaxScroll(body))
+	if m.formErr != "" {
+		m.errScroll = next
+		return
+	}
+	m.confirm.scroll, m.confirm.scrolled = next, true
+}
+
+// helpPage is how far pgup/pgdn move an overlay: the body rows it shows.
+func (m *Model) helpPage() int {
+	_, body := m.dialogContent()
+	return max(len(m.sh.DialogBodyLines(body))-m.sh.DialogMaxScroll(body), 1)
+}
+
+// inWrittenOrder returns got arranged as order had it: the assertions order
+// names come first, in its sequence, then any others in the order given. The server
+// does not keep the order a set was written in.
+func inWrittenOrder(got, order []openfga.Assertion) []openfga.Assertion {
+	if len(order) == 0 {
+		return got
+	}
+	rest := append([]openfga.Assertion(nil), got...)
+	out := make([]openfga.Assertion, 0, len(got))
+	for _, o := range order {
+		if i := slices.IndexFunc(rest, func(a openfga.Assertion) bool {
+			return a.TupleKey.User == o.TupleKey.User && a.TupleKey.Relation == o.TupleKey.Relation &&
+				a.TupleKey.Object == o.TupleKey.Object && a.Expectation == o.Expectation
+		}); i >= 0 {
+			out = append(out, rest[i])
+			rest = slices.Delete(rest, i, i+1)
+		}
+	}
+	return append(out, rest...)
+}
+
+// addedInOrder is inWrittenOrder for a set just written with a new assertion at
+// its end: that one stays last.
+func addedInOrder(set, order []openfga.Assertion) []openfga.Assertion {
+	last := len(set) - 1
+	return append(inWrittenOrder(set[:last], order), set[last])
+}
+
+// setFormErr shows text as the error dialog. A different message opens at the
+// top, not where the last one was scrolled to.
+func (m *Model) setFormErr(text string) {
+	if text != m.formErr {
+		m.errScroll = 0
+	}
+	m.formErr = text
 }

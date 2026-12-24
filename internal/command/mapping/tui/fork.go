@@ -4,6 +4,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/mapping/auth0"
 )
 
 // ruleFork asks for an event and appends a rule for it. A catalog event shows
@@ -20,6 +21,10 @@ type ruleFork struct {
 	// with its cursor and filter where they were.
 	pick     component
 	inRecipe bool
+	// recipe is the catalog event last previewed, so that going back from the
+	// next step can land on its preview again (see resume).
+	recipe *auth0.Event
+	resume bool
 }
 
 func newRuleFork(s *Session, paste bool) *ruleFork {
@@ -29,6 +34,12 @@ func newRuleFork(s *Session, paste bool) *ruleFork {
 // Init opens the first question over the fork, which only ever holds the
 // answers.
 func (c *ruleFork) Init() tea.Cmd {
+	if c.resume && c.recipe != nil {
+		c.resume = false
+		c.inRecipe = true
+		c.s.post(openMsg{c: newRecipeView(c.s, *c.recipe)})
+		return nil
+	}
 	if c.paste {
 		c.s.post(openMsg{c: newEventPaste(c.s)})
 		return nil
@@ -47,6 +58,7 @@ func (c *ruleFork) Update(msg tea.Msg) (component, tea.Cmd) {
 	case Picked:
 		if r.Catalog != nil {
 			c.inRecipe = true
+			c.recipe = r.Catalog
 			c.s.post(openMsg{c: newRecipeView(c.s, *r.Catalog)})
 			return c, nil
 		}

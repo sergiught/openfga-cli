@@ -65,7 +65,7 @@ func TestWheelRoutedToModelPickerList(t *testing.T) {
 
 	got, _ := m.handleWheel(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
 	gm := got.(Model)
-	if gm.graphAnimating || gm.graphTarget != 0 {
+	if gm.clock.Animating() || gm.graphTarget != 0 {
 		t.Fatal("wheel while the model picker is open must not scroll the graph behind it")
 	}
 	after, ok := gm.modelsList.Selected()

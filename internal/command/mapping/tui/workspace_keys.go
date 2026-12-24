@@ -12,11 +12,12 @@ var globalKeys = [][2]string{
 	{"1 2 3 4", "show Rules, Check, Tests or Apply"},
 	{"tab / shift+tab", "next / previous pane"},
 	{"esc", "back; at the top of a pane, the sidebar"},
-	{"ctrl+t", "the preview: file or event"},
+	{"ctrl+t", "the preview: file or event (when it shows)"},
 	{"pgup / pgdown", "page the preview"},
 	{"ctrl+s", "save"},
 	{"?", "this help"},
-	{"q / ctrl+c", "quit; asks first when there are unsaved edits, and stops an apply first"},
+	{"q", "back, like esc; at the sidebar, quit"},
+	{"ctrl+c", "quit; asks first when there are unsaved edits, and stops an apply first"},
 }
 
 // key handles a key press. ctrl+c and ctrl+s work anywhere, and the preview's
@@ -49,7 +50,13 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 	if !typing {
 		switch s {
 		case "q":
-			return w.quit()
+			// At a panel q backs out one layer, as esc does; from the sidebar,
+			// or while an apply runs, it quits.
+			if (w.overlay != nil || w.focus == shell.FocusPanel) && !w.applying {
+				k, s = tea.KeyPressMsg{Code: tea.KeyEscape}, "esc"
+			} else {
+				return w.quit()
+			}
 		case "?":
 			w.help, w.helpOff = true, 0
 			return nil
@@ -58,6 +65,10 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 	// An overlay is modal: the panes under it keep still.
 	if w.overlay != nil {
 		return w.route(overlayPane, k)
+	}
+	// Ahead of the panes, where u is also a list's page up.
+	if s == "u" && w.undoable() {
+		return w.undo()
 	}
 	// In load-error mode the panes hold only a message, so e belongs to the
 	// workspace on every one of them, the Tests list's jump included.
@@ -81,7 +92,7 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 		w.cancelPlanning()
 		return nil
 	}
-	if !typing && s == "esc" && w.stacks[w.active].Depth() == 1 {
+	if !typing && s == "esc" && w.stacks[w.active].Depth() == 1 && !w.stacks[w.active].FilterApplied() {
 		w.focus = shell.FocusSidebar
 		return nil
 	}
@@ -141,10 +152,26 @@ func (w *workspace) helpKey(s string) {
 		w.helpOff = max(w.helpOff-1, 0)
 	case "down", "j":
 		w.helpOff++ // the view clamps it to what there is
+	case "pgup", "b":
+		w.helpOff = max(w.helpOff-w.helpPage(), 0)
+	case "pgdown", "f", "space":
+		w.helpOff += w.helpPage()
+	case "home", "g":
+		w.helpOff = 0
+	case "end", "G":
+		w.helpOff = 1 << 20
 	}
 }
 
-// saveKey is ctrl+s, and the hub's s: a save, unless the file cannot take one.
+// helpPage is how far pgup/pgdn move the help: the rows that show text. The
+// first and last visible rows can be "more" markers (see scrolled), so a page
+// that moved further would skip the lines under them.
+func (w *workspace) helpPage() int {
+	_, dh := w.helpSize()
+	return max(dh-3, 1)
+}
+
+// saveKey is ctrl+s: a save, unless the file cannot take one.
 func (w *workspace) saveKey() tea.Cmd {
 	switch {
 	case w.loadErr != nil:

@@ -17,10 +17,13 @@ type varList struct {
 	s    *Session
 	at   Focus
 	list *uilist.List
+
+	added bool // the form over the list holds a new variable
 }
 
 func newVarList(s *Session, at Focus) *varList {
 	c := &varList{s: s, at: at, list: uilist.New()}
+	c.list.HideTitleBar()
 	c.sync()
 	return c
 }
@@ -48,6 +51,10 @@ func (c *varList) sync() {
 func (c *varList) Update(msg tea.Msg) (component, tea.Cmd) {
 	switch msg := msg.(type) {
 	case closedMsg:
+		if r := c.s.rule(c.at.Rule); c.added && r != nil {
+			dropUntouched(c.s, &r.Variables, mapping.Variable{})
+		}
+		c.added = false
 		c.sync()
 		return c, nil
 	case tea.KeyPressMsg:
@@ -69,6 +76,7 @@ func (c *varList) key(k tea.KeyPressMsg) tea.Cmd {
 			r.Variables = append(r.Variables, mapping.Variable{})
 			c.sync()
 			c.s.post(docChangedMsg{})
+			c.added = true
 			c.open(len(r.Variables) - 1)
 		}
 		return nil
@@ -79,12 +87,17 @@ func (c *varList) key(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "d":
 		if it, ok := c.list.Selected(); ok && r != nil && it.Index < len(r.Variables) {
-			r.Variables = append(r.Variables[:it.Index], r.Variables[it.Index+1:]...)
-			c.sync()
-			c.s.post(docChangedMsg{})
+			c.s.post(openMsg{c: &confirmDelete{
+				s: c.s, kind: "variable", at: c.at, index: it.Index,
+				ask:  fmt.Sprintf("Delete variable %q?", r.Variables[it.Index].Name),
+				drop: func() func() { return dropAt(&r.Variables, it.Index) },
+			}})
 		}
 		return nil
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return nil
+		}
 		c.s.post(doneMsg{})
 		return nil
 	}
@@ -97,17 +110,22 @@ func (c *varList) open(i int) {
 	}
 }
 
+func (c *varList) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+
 func (c *varList) View(width, height int) string {
 	c.list.SetSize(width, height)
 	return listOrEmpty(c.list, c.s.ReadOnly, "No variables yet.", "a", "add one")
 }
 
 func (c *varList) Keys() []string {
-	return []string{"a add", "↵ edit", "d delete", "esc back", "? help"}
+	if len(c.list.Model.Items()) == 0 {
+		return []string{"a add", "esc back", "? help"}
+	}
+	return listKeys(c.list, []string{"a add", "↵ edit", "d delete", "esc back", "? help"})
 }
 
 func (c *varList) heading() (string, string) {
-	return "Variables", "Name an expression once, then reuse it in tuples."
+	return "Variables", "Name an expression once, then reuse it in tuples"
 }
 
 func (c *varList) help() (string, string) {
@@ -120,6 +138,10 @@ func (c *varList) help() (string, string) {
 
 func (c *varList) focus() Focus    { return c.at }
 func (c *varList) filtering() bool { return c.list.SettingFilter() }
+
+func (c *varList) filterView(w int) string { return c.list.FilterView(w) }
+
+func (c *varList) filterApplied() bool { return c.list.FilterApplied() }
 
 // buildVarForm builds the two-field variable form.
 func buildVarForm() *field.Form {
@@ -210,6 +232,8 @@ func (c *varForm) commit() {
 	c.s.post(docChangedMsg{})
 }
 
+func (c *varForm) click(_, y int) (ClickResult, tea.Cmd) { return clickForm(c.form, y) }
+
 func (c *varForm) View(width, height int) string {
 	c.form.SetWidth(width)
 	c.form.SetHeight(height)
@@ -217,11 +241,11 @@ func (c *varForm) View(width, height int) string {
 }
 
 func (c *varForm) Keys() []string {
-	return []string{"tab next", "ctrl+p insert path", "alt+↵ new line", "esc done"}
+	return newLineKeys(c.form, []string{"tab next", "ctrl+p insert path", "esc done"})
 }
 
 func (c *varForm) heading() (string, string) {
-	return "Variable", "A name, and the expression it stands for."
+	return "Variable", "A name, and the expression it stands for"
 }
 
 func (c *varForm) typing() bool { return true }

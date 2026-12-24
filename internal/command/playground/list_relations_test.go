@@ -16,6 +16,7 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/fga"
 )
 
 // TestQueryFieldCount verifies list-relations uses two input fields (User,
@@ -60,7 +61,7 @@ func TestRelationsForTypeErrors(t *testing.T) {
 
 // TestQueryLabelsListRelations verifies the two-field labels for the new mode.
 func TestQueryLabelsListRelations(t *testing.T) {
-	labels, _ := queryLabels("list-relations")
+	labels, _ := queryLabels("list-relations", fga.Graph{})
 	if labels[0] != "User" || labels[1] != "Object" {
 		t.Errorf("queryLabels(list-relations) labels = %v, want [User Object …]", labels)
 	}
@@ -69,10 +70,10 @@ func TestQueryLabelsListRelations(t *testing.T) {
 // TestBuildQueryFormListRelationsHasTwoFields verifies the form carries two
 // input fields plus the context toggle (three values), one fewer than check.
 func TestBuildQueryFormListRelationsHasTwoFields(t *testing.T) {
-	if n := len(buildQueryForm("list-relations", 80, false).Values()); n != 3 {
+	if n := len(buildQueryForm("list-relations", 80, false, fga.Graph{}).Values()); n != 3 {
 		t.Errorf("list-relations form has %d values, want 3 (User, Object, toggle)", n)
 	}
-	if n := len(buildQueryForm("check", 80, false).Values()); n != 4 {
+	if n := len(buildQueryForm("check", 80, false, fga.Graph{}).Values()); n != 4 {
 		t.Errorf("check form has %d values, want 4 (User, Relation, Object, toggle)", n)
 	}
 }
@@ -81,7 +82,7 @@ func TestBuildQueryFormListRelationsHasTwoFields(t *testing.T) {
 // mode, which has a user and object but no single relation.
 func TestHistNotationListRelations(t *testing.T) {
 	got := histNotation(histEntry{mode: "list-relations", vals: [3]string{"user:anne", "document:roadmap", ""}})
-	if want := "user:anne → document:roadmap"; got != want {
+	if want := "user:anne ? document:roadmap"; got != want {
 		t.Errorf("histNotation(list-relations) = %q, want %q", got, want)
 	}
 }
@@ -125,14 +126,14 @@ func TestListRelationsFormRunsAndRecordsHistory(t *testing.T) {
 	m, _ = m.Update(storesLoadedMsg{stores: []openfga.Store{{ID: "store-1", Name: "demo"}}})
 	m, _ = m.Update(modelLoadedMsg{modelID: "model-1", graph: sampleGraph()}) // document: owner, viewer
 
-	m, _ = m.Update(key("6"))     // Query section (mode: check)
-	m, _ = m.Update(key("enter")) // descend -> editing
-	m, _ = m.Update(key("tab"))   // -> list-objects
-	m, _ = m.Update(key("tab"))   // -> list-users
-	m, _ = m.Update(key("tab"))   // -> list-relations
+	m, _ = m.Update(key("6")) // Query section (mode: check)
+	m, _ = m.Update(key("]")) // -> list-objects
+	m, _ = m.Update(key("]")) // -> list-users
+	m, _ = m.Update(key("]")) // -> list-relations
 	if mode := queryModes[m.(Model).qmode]; mode != "list-relations" {
-		t.Fatalf("expected list-relations mode after three tabs, got %q", mode)
+		t.Fatalf("expected list-relations mode after three ], got %q", mode)
 	}
+	m, _ = m.Update(key("enter")) // start editing
 
 	for _, r := range "user:anne" {
 		m = pump(t, m, key(string(r)))
@@ -160,7 +161,7 @@ func TestListRelationsFormRunsAndRecordsHistory(t *testing.T) {
 	if len(mod.history) != 1 || mod.history[0].mode != "list-relations" {
 		t.Fatalf("list-relations query should be recorded once; history=%v", mod.history)
 	}
-	if strip := stripANSIView(mod.historyStrip(200)); !strings.Contains(strip, "user:anne → document:roadmap") {
+	if strip := stripANSIView(mod.historyStrip(200)); !strings.Contains(strip, "user:anne ? document:roadmap") {
 		t.Errorf("recent strip should show the list-relations shorthand; got:\n%s", strip)
 	}
 }

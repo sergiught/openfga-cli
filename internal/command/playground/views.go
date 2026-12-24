@@ -4,17 +4,19 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/sergiught/openfga-cli/internal/config"
-	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/list"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // View implements tea.Model in v2, owning terminal background and alt-screen
@@ -27,7 +29,7 @@ func (m Model) View() tea.View {
 	// the Ctrl+L handler in update.go). Terminals that don't support focus
 	// reporting simply never send the event; Ctrl+L stays the manual fallback.
 	v.ReportFocus = true
-	v.BackgroundColor = style.BgBase
+	v.BackgroundColor = style.ViewBackground()
 	// Enable wheel events so the scrollable panes (model graph, resolution tree)
 	// respond to the mouse. Note: this captures the mouse, so native terminal
 	// text selection then needs Shift held.
@@ -35,143 +37,137 @@ func (m Model) View() tea.View {
 	return v
 }
 
+// tooSmall is whether the window shows only the "terminal too small" note.
+func (m Model) tooSmall() bool { return m.width < 40 || m.height < 10 }
+
 // viewString renders the whole screen via the shell frame.
 func (m Model) viewString() string {
 	if !m.ready {
 		return "\n  " + m.spinner.View() + " starting ofga…"
 	}
-	if m.width < 40 || m.height < 10 {
+	if m.tooSmall() {
+		msg := "terminal too small — need at least 40×10"
+		if icons.Current() == icons.ModeOff {
+			msg = "terminal too small - need at least 40x10"
+		}
+		// Wrapped on word boundaries, so a narrow terminal still reads the size.
 		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
-			style.Faint.Render("terminal too small — need at least 40×10"))
+			style.Faint.Render(ansi.Wrap(msg, max(m.width, 1), "")))
 	}
-	m.sh.SetSidebar(m.sidebarContext(), m.sidebarNav(), m.sidebarFooter())
-	m.sh.SetBrand("", m.version)
-	m.sh.SetMain(m.mainTitle(), m.sectionBody())
-	// Always advertise the help overlay so every binding is discoverable.
-	st := shell.Status{Left: m.sectionStatus(), Keys: append(m.statusKeys(), "? help")}
-	// The active profile leads the footer as the connection identity.
-	st.Profile = "Profile: " + safeText(m.profile)
-	// Show the selected store's name and the full (untruncated) model id, tagged
-	// "(latest)" when it is the store's newest model.
-	if name := m.currentStoreName(); name != "" {
-		st.Store = "Store: " + safeText(name)
+	m.feedListFocus()
+	m.sh.SetSidebar(m.sidebarNav())
+	m.sh.SetBrand(m.version, m.server)
+	title := m.mainTitle()
+	m.sh.SetMainDetail("", 0) // split names the detail while it draws the body
+	m.sh.SetMain(icons.ASCII(title), m.sectionBody())
+	m.sh.SetMainSubtitle("")
+	if title == sectionNames[m.section] && !m.detailShown() { // not under a "▸ Edit DSL"-style suffix
+		m.sh.SetMainSubtitle(sectionSubtitles[m.section])
 	}
-	if m.modelID != "" {
-		st.Model = "Model ID: " + safeText(m.modelID)
-		if m.modelIsLatest {
-			st.Model += " (latest)"
+	m.sh.SetMainMetaOptional(m.plainCount())
+	m.sh.SetMainFilter(nil)
+	m.sh.SetMainHints()
+	if lst, _ := m.sectionList(); lst != nil && !m.detailShown() {
+		m.sh.SetMainFilter(lst.FilterView)
+		if len(lst.Model.Items()) > 0 {
+			m.sh.SetMainHints("/", "f")
 		}
 	}
+	// Always advertise the help overlay so every binding is discoverable.
+	acts, tail := m.footerActions()
+	st := shell.Status{Left: m.mutationStatus, Keys: tail}
+	st.Mode = strings.ToUpper(sectionNames[m.section])
 	if m.section == secQuery {
 		st.Mode = strings.ToUpper(queryModes[m.qmode])
+		if m.queryStripNarrow() && !m.showRes {
+			st.Mode = "" // the strip already names the mode; the row needs the room
+		}
+	}
+	dlgTitle, dlgBody := m.dialogContent()
+	if m.formDialogActive() {
+		// A short dialog scrolls its fields, so its title says how many there are.
+		if _, h := m.sh.DialogSize(); h <= 3 {
+			if at, n := m.form.Position(); n > 1 {
+				dlgTitle += fmt.Sprintf(" · field %d/%d", at, n)
+			}
+		}
+	}
+	if dlgBody == "" {
+		st.Position = m.positionText() // a dialog's own hints stand alone on the row
 	}
 	if m.loading {
 		st.Spinner = m.spinner.View()
+		if st.Left != "" && !m.rateLimitedUntil.IsZero() {
+			st.Left = m.rateWords()
+		}
 	}
+	m.sh.SetTop("", "", style.Faint.Render(m.sectionStatus()))
+	m.sh.SetActions(acts)
+	m.sh.SetTopBar(m.topBarPills())
 	m.sh.SetStatus(st)
 
-	if title, body := m.dialogContent(); body != "" {
+	footer := m.dialogFooter()
+	if dlgBody != "" {
+		m.sh.SetDialogProgress(m.clock.Progress("dialog"))
 		if m.formErr != "" || m.confirm != nil {
-			m.sh.SetDialog(title, body, style.Red) // error / destructive: red title + border
-		} else if m.opt.dialog {
-			m.sh.SetWideDialog(title, body)
+			m.sh.SetDialog(dlgTitle, dlgBody, style.Red) // error / destructive: red title + border
+		} else if m.opt.dialog || m.helpOpen {
+			m.sh.SetWideDialog(dlgTitle, dlgBody)
 		} else {
-			m.sh.SetDialog(title, body)
+			m.sh.SetDialog(dlgTitle, dlgBody)
+		}
+		m.sh.SetDialogFooter(footer)
+		m.sh.SetDialogScroll(m.dialogScrollOffset())
+		if m.helpOpen {
+			m.sh.SetDialogScroll(m.helpScroll)
 		}
 	} else {
 		m.sh.SetDialog("", "")
 	}
 	m.sh.SetToast(m.toasts.View())
-	m.sh.SetEntrance(m.entranceFrac, m.entering && m.entranceFrac > 0.55)
-	m.sh.SetDrift(m.drift)
+	m.sh.SetToastMotion(m.clock.Progress("toast"))
+	if m.clock.Moving("nav") {
+		m.sh.SetNavGlide(m.clock.Value("nav"))
+	} else {
+		m.sh.SetNavGlide(-1)
+	}
+	m.feedListMotion()
+	entrance := m.clock.Value("entrance")
+	m.sh.SetEntrance(entrance, entrance > 0.55 || m.clock.Linear("section") < 1)
+	m.sh.SetLogoProgress(m.clock.Linear("logo"))
 	m.sh.SetFocus(m.focus)
 	return m.sh.View()
 }
 
-// dialogContent returns the title and body for the current modal state, or
-// ("", "") when no dialog is open. The shell draws the box.
-// helpBody renders the ? overlay: global keys plus the keys for the current
-// section, formatted as an aligned two-column reference.
-func (m Model) helpBody() string {
-	global := [][2]string{
-		{"tab / ↑↓", "move between tabs (from the tab bar)"},
-		{"↵ / esc", "enter the panel / return to the tabs"},
-		{"1–9", "jump to a section"},
-		{"ctrl+k", "command palette"},
-		{"ctrl+l", "redraw the screen"},
-		{"ctrl+g", "cycle glyphs (nerdfont / unicode / off)"},
-		{"?", "toggle this help"},
-		{"q", "quit (from the tab bar)"},
-		{"ctrl+c", "quit"},
-	}
-	var section [][2]string
-	switch m.section {
-	case secProfiles:
-		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "switch to profile"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}}
-	case secStores:
-		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "open store"}, {"a", "add"}, {"d", "delete"}, {"r", "reload"}}
-	case secModel:
-		section = [][2]string{{"↑↓ k/j", "scroll"}, {"←→ h/l", "pan"}, {"pgup/pgdn b/f/space", "page"}, {"g/G home/end", "top/bottom"}, {"v", "weighted graph"}, {"tab/shift+tab", "select type"}, {"↵", "expand/collapse"}, {"E", "expand/collapse all"}, {"a", "selected/all lines"}, {"B", "benchmark the model"}, {"o", "review optimizations"}, {"e", "edit DSL"}, {"m", "switch model"}, {"r", "reload"}}
-	case secTuples:
-		section = [][2]string{
-			{"↑↓", "move"},
-			{"/", "find in the loaded rows"},
-			{"f", "filter on the server"},
-			{"a", "add"}, {"d", "delete"}, {"r", "reload"}, {"v", "compact view"},
-		}
-	case secChanges:
-		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"r", "reload"}, {"v", "compact view"}}
-	case secQuery:
-		section = [][2]string{{"i / ↵", "edit query"}, {"tab", "cycle mode"}, {"h", "rerun recent"}, {"r", "resolve"}}
-	case secAssertions:
-		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "run + resolve"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"t", "run all"}, {"v", "compact view"}}
-	case secAPILogs:
-		section = [][2]string{
-			{"↑↓", "select request"},
-			{"tab / shift+tab", "cycle detail section"},
-			{"j / k", "scroll section down / up"},
-			{"pgup/pgdn b/f/space", "page the section"},
-			{"←→", "scroll the URL"},
-			{"c", "readable / compact bodies"},
-			{"x", "clear the log"},
-			{"wheel", "scroll list or body"},
-		}
-	case secTestResults:
-		section = [][2]string{{"↑↓ j/k", "move"}, {"↵/space", "expand file / show test explanation"}, {"n", "new test file"}, {"e", "edit test file"}, {"d", "delete test file"}, {"r", "run suite"}, {"R", "run selected file"}, {"c", "toggle coverage"}, {"v", "toggle explanation"}, {"esc", "back to sidebar"}}
-	}
-	render := func(rows [][2]string) string {
-		width := 0
-		for _, r := range rows {
-			if w := lipgloss.Width(r[0]); w > width {
-				width = w
-			}
-		}
-		var b strings.Builder
-		for _, r := range rows {
-			gap := strings.Repeat(" ", width-lipgloss.Width(r[0])+2)
-			b.WriteString(style.Key.Render(r[0]) + gap + style.Subtitle.Render(r[1]) + "\n")
-		}
-		return strings.TrimRight(b.String(), "\n")
-	}
-	var optGroup string
-	if m.section == secModel {
-		optGroup = "\n\n" + style.Faint.Render("MODEL · OPTIMIZE") + "\n" + render([][2]string{{"space", "accept a rewrite"}, {"a", "accept / clear all"}, {"w", "write new model"}, {"B", "benchmark selection"}, {"esc", "back to graph"}}) +
-			"\n\n" + style.Faint.Render("MODEL · EDIT DSL (vim keys)") + "\n" + render([][2]string{
-			{"ctrl+s / :w", "apply the model"},
-			{"esc", "insert → normal mode; in normal mode, close"},
-			{"i a o I A O", "insert"},
-			{"v V", "visual / visual line"},
-			{"hjkl w b e 0 $ gg G %", "move (with counts)"},
-			{"d c y > < + motion", "delete, change, yank, indent"},
-			{"dd yy p u ctrl+r .", "line ops, put, undo, redo, repeat"},
-			{"/ ? n N * #", "search"},
-			{":%s/a/b/g  :q  :q!", "substitute, close, discard"},
-		})
-	}
-	return style.Faint.Render("GLOBAL") + "\n" + render(global) +
-		"\n\n" + style.Faint.Render(strings.ToUpper(sectionNames[m.section])) + "\n" + render(section) + optGroup +
-		"\n\n" + style.Faint.Render("? or esc to close")
+// dialogOpen reports whether a modal dialog is showing.
+func (m Model) dialogOpen() bool {
+	_, body := m.dialogContent()
+	return body != ""
 }
+
+// feedListFocus dims the section lists' selection while the sidebar owns focus.
+// It runs before the body renders. (The model and history pickers are overlays
+// that always hold focus, so they are not fed.)
+func (m Model) feedListFocus() {
+	for _, l := range []*list.List{m.profilesList, m.storesList, m.tuplesList, m.changesList, m.assertionsList} {
+		if l != nil {
+			l.SetFocused(m.focus == shell.FocusPanel)
+		}
+	}
+}
+
+// feedListMotion hands the lists the clock's selection-trail progress.
+func (m Model) feedListMotion() {
+	for _, l := range []*list.List{m.profilesList, m.storesList, m.tuplesList, m.changesList, m.assertionsList} {
+		if l == nil {
+			continue
+		}
+		l.SetMotion(m.clock.Linear("trail"), l.TrailFrom())
+	}
+}
+
+// paneHeading is the one look of a heading inside a pane.
+func paneHeading(s string) string { return viz.Bold(style.Fg, s) }
 
 // mainTitle is the panel header: the section name, with a "▸ sub-mode"
 // breadcrumb appended when a layered sub-mode (DSL editor, model picker,
@@ -179,8 +175,14 @@ func (m Model) helpBody() string {
 func (m Model) mainTitle() string {
 	base := sectionNames[m.section]
 	switch {
+	case m.detailShown():
+		return base // the heading names the detail after it
 	case m.section == secModel && m.editorOpen:
 		return base + " ▸ Edit DSL"
+	case m.section == secModel && m.opt.view == optBench:
+		return base + " ▸ Benchmark"
+	case m.section == secModel && m.opt.view != optNone:
+		return base + " ▸ Optimize"
 	case m.section == secModel && m.modelPicking:
 		return base + " ▸ Switch model"
 	case m.section == secQuery && m.historyPicking:
@@ -199,7 +201,11 @@ func (m Model) mainTitle() string {
 		// "/" can only search what was loaded, so at the cap it cannot reach the
 		// rows the user is missing — point at the filter that reads a different
 		// slice of the store rather than a bigger one.
-		return base + " ▸ first " + itoa(tuplesDisplayCap) + " — press f to narrow"
+		label := base + " ▸ first " + itoa(tuplesDisplayCap)
+		if m.tuplesList.SettingFilter() || m.tuplesList.FilterApplied() {
+			return label // the filter shares the row
+		}
+		return label + " — press f to narrow"
 	}
 	return base
 }
@@ -222,125 +228,66 @@ func tupleFilterFields(f tupleFilter) string {
 	return strings.Join(parts, " ")
 }
 
-func (m Model) dialogContent() (string, string) {
-	switch {
-	case m.helpOpen:
-		return "Keybindings", m.helpBody()
-	case m.formErr != "":
-		w, _ := m.sh.DialogSize()
-		return "Error", style.Failure.Width(w).Render(safeMultiline(m.formErr)) +
-			"\n\n" + style.Faint.Render("enter or esc to dismiss")
-	case m.opt.dialog:
-		return "Write optimized model?", m.writeDialogBody()
-	case m.confirm != nil:
-		c := m.confirm
-		body := style.Value.Render(safeText(c.action)+" ") +
-			style.Warn.Render(safeText(c.subject)) +
-			style.Value.Render("?")
-		if c.detail != "" {
-			body += "\n\n" + style.Faint.Render(safeMultiline(c.detail))
-		}
-		if c.require != "" {
-			body += "\n\n" + style.Faint.Render("Type "+safeText(c.require)+" to confirm:") +
-				"\n" + style.Value.Render("> "+safeText(c.input)) +
-				"\n\n" + style.Faint.Render("enter confirm · esc cancel")
-		} else {
-			body += "\n\n" + style.Faint.Render("y confirm · n / esc / enter cancel")
-		}
-		return "Confirm", body
-	case m.paletteOpen:
-		return "Command palette", m.paletteList.View() + "\n" + style.Faint.Render("↑↓ choose · enter go · esc close")
-	case m.wb.newPromptOpen:
-		return "New test file", style.Faint.Render("in "+safeText(m.wb.newPromptDir)+"/") +
-			"\n" + style.Value.Render("> "+safeText(m.wb.newPromptInput)) +
-			"\n\n" + style.Faint.Render("enter create · esc cancel")
-	case m.formKind == formCreateStore:
-		return "Create Store", m.form.View() + "\n" + style.Faint.Render("↵ create · esc cancel")
-	case m.formKind == formWriteTuple:
-		return "Write Tuple", m.form.View() + "\n" + style.Faint.Render("tab move · ctrl+s submit · esc cancel")
-	case m.formKind == formTupleFilter:
-		subtitle := "Re-reads from the server; needs an object.\nSubmit all blank to clear."
-		if m.tupleFilters.draft != m.tupleFilters.wanted {
-			subtitle = "The server refused this filter:\n" + safeText(m.tupleFilters.reason)
-			if !m.tupleFilters.answered {
-				subtitle = "The last read never reached the server.\nTry again."
-			}
-		}
-		return "Filter Tuples", style.Faint.Render(subtitle) +
-			"\n" + m.form.View() + "\n" +
-			style.Faint.Render("tab move · ctrl+s apply · esc cancel")
-	case m.formKind == formWriteAssertion:
-		title := "Add Assertion"
-		if m.assertEditIdx >= 0 {
-			title = "Edit Assertion"
-		}
-		return title, m.form.View() + "\n\n" + style.Faint.Render("tab move · space toggle · ctrl+s save · esc cancel")
-	case m.formKind == formAddProfile:
-		return "Add Profile", m.form.View() + "\n" + style.Faint.Render("tab/↑↓ move · ←→ auth method · ctrl+s save · esc cancel")
-	case m.formKind == formEditProfile:
-		return "Edit Profile", m.form.View() + "\n" + style.Faint.Render("tab/↑↓ move · ←→ auth method · ctrl+s save · esc cancel")
-	case m.section == secModel && m.modelPicking:
-		inner := m.modelsList.View()
-		if m.loading && len(m.models) == 0 {
-			inner = m.spinner.View() + " loading models…"
-		}
-		return "Switch model", inner + "\n" + style.Faint.Render("↑↓ choose · enter load · esc cancel")
-	case m.section == secQuery && m.historyPicking:
-		return "Recent queries", m.historyList.View() + "\n" +
-			style.Faint.Render("↑↓ choose · enter rerun · esc cancel")
-	}
-	return "", ""
-}
+// narrowBelow is the terminal width under which the sidebar's labels shorten
+// to fit its fixed column.
+const narrowBelow = 110
 
-// sidebarContext shows the connection status above the nav. The active store
-// and model already appear in the bottom status bar, so they aren't repeated
-// here.
-func (m Model) sidebarContext() []string {
-	// A connection failure takes precedence over the store state: it must be
-	// visible even when no store is selected (e.g. the server was unreachable on
-	// the very first stores load, so nothing could be selected).
-	if m.connLost {
-		return []string{style.Dot(style.DotError) + " " + style.Failure.Render("connection lost")}
-	}
-	if m.storeID == "" {
-		return []string{style.Dot(style.DotOffline) + " " + style.Faint.Render("disconnected")}
-	}
-	dot := lipgloss.NewStyle().Foreground(style.Green).Render(style.IconDot)
-	return []string{dot + " " + style.Faint.Render("connected")}
-}
+func (m Model) narrow() bool { return m.width < narrowBelow }
+
+// sectionGroups names the sidebar group each section sits under, indexed by
+// section; the shell draws a header where the group changes.
+var sectionGroups = []string{"Setup", "Setup", "Setup", "Data", "Data", "Verify", "Verify", "Verify", "Logs"}
 
 func (m Model) sidebarNav() []shell.NavItem {
 	ic := icons.I()
-	sectionIcons := []string{ic.Profile, ic.Store, ic.Model, ic.Tuple, ic.Change, ic.Query, ic.Assert, ic.APILog, ic.Check}
+	sectionIcons := []string{ic.Profile, ic.Store, ic.Model, ic.Tuple, ic.Change, ic.Query, ic.Assert, ic.Check, ic.APILog}
+	if icons.Current() == icons.ModeOff {
+		// With glyphs off the Tests row would be left with a lone ✓, which
+		// reads as a status rather than a label. Plain words only.
+		sectionIcons[secTestResults] = ""
+	}
 	items := make([]shell.NavItem, len(sectionNames))
 	for i, name := range sectionNames {
-		it := shell.NavItem{Label: name, Icon: sectionIcons[i], Key: itoa(i + 1), Active: section(i) == m.section}
+		if m.narrow() && section(i) == secQuery {
+			name = "Queries"
+		}
+		it := shell.NavItem{Label: name, Icon: sectionIcons[i], Key: itoa(i + 1), Active: section(i) == m.section, Group: sectionGroups[i]}
 		switch section(i) {
 		case secProfiles:
-			if n := len(m.cli.Config.Profiles); n > 0 {
-				it.Badge = itoa(n)
-			}
+			it.Badge = itoa(len(m.profilesList.Model.Items()))
 		case secStores:
-			if len(m.stores) > 0 {
+			if m.storesLoaded {
 				it.Badge = itoa(len(m.stores))
 			}
 		case secTuples:
-			if len(m.tuples) > 0 {
+			if m.tuplesLoaded {
 				it.Badge = itoa(len(m.tuples))
+				if m.tuplesCapped {
+					it.Badge = itoa(tuplesDisplayCap) + "+"
+				}
 			}
 		case secChanges:
-			if len(m.changes) > 0 {
+			if m.changesLoaded {
 				it.Badge = itoa(len(m.changes))
+				if m.changesKind != feedExact {
+					it.Badge = itoa(changesDisplayCap) + "+"
+				}
 			}
 		case secAssertions:
-			// Always shown (including 0) — assertions are loaded up front, so 0
-			// genuinely means none rather than "not loaded yet".
-			it.Badge = itoa(len(m.assertions))
+			if m.assertionsLoaded {
+				it.Badge = itoa(len(m.assertions))
+			}
 		case secAPILogs:
 			if m.recorder != nil {
-				if n := m.recorder.Len(); n > 0 {
-					it.Badge = itoa(n)
+				it.Badge = itoa(m.recorder.Len())
+			}
+		case secTestResults:
+			if m.wb.workspace != nil {
+				n := 0
+				for _, tf := range m.wb.files {
+					n += len(tf.Tests)
 				}
+				it.Badge = itoa(n)
 			}
 		}
 		items[i] = it
@@ -348,49 +295,45 @@ func (m Model) sidebarNav() []shell.NavItem {
 	return items
 }
 
-// sidebarFooter is intentionally empty: the connection status now sits above
-// the nav (sidebarContext) and store/model live in the bottom status bar.
-func (m Model) sidebarFooter() string { return "" }
-
 func (m Model) sectionBody() string {
 	var body string
 	switch m.section {
 	case secProfiles:
 		w, h := m.contentSize()
 		pt, pb := m.profilePreview()
-		body = masterDetail(m.profilesList.View(), pt, pb, w, h)
+		body = m.split(m.profilesList.View(), pt, pb, w, h)
 	case secStores:
 		if len(m.stores) == 0 {
 			switch {
 			case m.loading:
-				body = m.spinner.View() + " loading stores…"
-			case m.storesForbidden:
-				// Listing stores was rejected for lack of permission — don't imply
-				// the server is simply empty or invite a create that will be denied.
-				body = style.Warn.Render("No permission to manage stores on this server.") + "\n" +
-					style.Faint.Render("Your credentials can't list or create stores — check the profile's\n"+
-						"auth method, or connect with one that has store access.")
+				w, _ := m.contentSize()
+				body = m.loadingLine("loading stores…", w)
+			case m.loadErr[secStores] != nil:
+				body, _ = m.loadFailed(secStores, "stores")
 			case m.connLost:
 				// The server is unreachable — don't invite a create that will
 				// just fail; point at retry (r) instead.
-				body = style.Failure.Render("Can't reach " + safeText(m.activeAPIURL()) + " — press r to retry")
+				body = style.Failure.Render("Can't reach " + safeURL(m.activeAPIURL()) + " — press r to retry")
 			default:
-				body = style.Faint.Render("No stores yet — press n to create one")
+				body = m.emptyState(icons.I().Store, "No stores yet", "[a] create a store")
 			}
 		} else {
 			w, h := m.contentSize()
 			pt, pb := m.storePreview()
-			body = masterDetail(m.storesList.View(), pt, pb, w, h)
+			body = m.split(m.storesList.View(), pt, pb, w, h)
 		}
 	case secModel:
 		if m.editorOpen {
 			body = m.editorBody()
 		} else if m.storeID == "" {
-			body = style.Faint.Render("Select a store first — press 2")
+			body = m.noStoreBody()
 		} else if m.loading && len(m.graph.Types) == 0 {
-			body = m.spinner.View() + " loading model…"
+			w, _ := m.contentSize()
+			body = m.loadingLine("loading model…", w)
+		} else if failed, ok := m.loadFailed(secModel, "model"); ok && len(m.graph.Types) == 0 {
+			body = failed
 		} else if len(m.graph.Types) == 0 {
-			body = style.Faint.Render("No authorization model in this store")
+			body = m.emptyState(icons.I().Model, "No authorization model", "[e] write one in the DSL editor")
 		} else if m.opt.view != optNone {
 			w, h := m.contentSize()
 			body = m.optimizerBody(w, h)
@@ -399,13 +342,17 @@ func (m Model) sectionBody() string {
 			if m.graphHeader != "" {
 				body = m.graphHeader + "\n\n" + body
 			}
+			if m.graphDetailView != "" {
+				body += "\n\n" + m.graphDetailView
+			}
 		}
 	case secTuples:
 		switch {
 		case m.loading && m.storeID != "" && len(m.tuples) == 0:
-			body = m.spinner.View() + " loading tuples…"
+			w, _ := m.contentSize()
+			body = m.loadingLine("loading tuples…", w)
 		case len(m.tuples) == 0:
-			body = style.Faint.Render(tupleHint(m.storeID, m.tupleFilters.applied.Active()))
+			body = m.tupleEmptyBody()
 		case len(m.tuplesList.Model.VisibleItems()) == 0 && !m.tuplesList.SettingFilter():
 			body = style.Faint.Render(findHidesAllHint(len(m.tuples)))
 		case m.compact:
@@ -413,20 +360,21 @@ func (m Model) sectionBody() string {
 		default:
 			w, h := m.contentSize()
 			pt, pb := m.tuplePreview()
-			body = masterDetail(m.tuplesList.View(), pt, pb, w, h)
+			body = m.split(m.tuplesList.View(), pt, pb, w, h)
 		}
 	case secChanges:
 		switch {
 		case m.loading && m.storeID != "" && len(m.changes) == 0:
-			body = m.spinner.View() + " loading changes…"
+			w, _ := m.contentSize()
+			body = m.loadingLine("loading changes…", w)
 		case len(m.changes) == 0:
-			body = style.Faint.Render(changeHint(m.storeID))
+			body = m.changeEmptyBody()
 		case m.compact:
 			body = m.changesList.View()
 		default:
 			w, h := m.contentSize()
 			pt, pb := m.changePreview()
-			body = masterDetail(m.changesList.View(), pt, pb, w, h)
+			body = m.split(m.changesList.View(), pt, pb, w, h)
 		}
 	case secQuery:
 		body = m.queryBody()
@@ -437,218 +385,129 @@ func (m Model) sectionBody() string {
 	case secTestResults:
 		body = m.testResultsBody()
 	}
-	if m.fading {
-		return style.Faint.Render(ansi.Strip(body))
-	}
 	return body
 }
 
-// splitListWidth returns the width of the list pane in masterDetail's
-// list/card split. It is the single source of truth for that 40% share —
+// splitListWidth returns the 40% base share of the list pane in masterDetail's
+// list/card split; listPaneWidth is the single source of truth for the share
+// actually used —
 // resize() must size the section lists (storesList/tuplesList/changesList)
 // to this same width so the list's rendered content matches the box
 // masterDetail wraps it in; otherwise lipgloss word-wraps the over-wide
 // rows to fit.
 func splitListWidth(w int) int { return w * 2 / 5 }
 
-// masterDetail joins a list (40%) and a flat preview pane (60%) into a
-// single row. The preview's title sits under a style.SectionHeader rule
-// instead of a bordered card; the whole split is borderless and
-// background-free, matching the main pane's flat treatment.
-func masterDetail(list, title, card string, w, h int) string {
-	return masterDetailW(list, title, card, splitListWidth(w), w, h)
+// narrowMainBelow is the main-pane width under which the list takes the larger
+// share of the split: a row is a long identifier that is cut when the list is
+// narrow, while the card beside it wraps and loses nothing.
+const narrowMainBelow = 90
+
+// listPaneWidth is the list's width in the master/detail split, three fifths of
+// a narrow pane and two fifths of a wide one.
+func listPaneWidth(w int) int {
+	if w < narrowMainBelow {
+		return w * 3 / 5
+	}
+	return splitListWidth(w)
 }
 
-// masterDetailW is masterDetail with an explicit list-pane width lw, letting a
-// section widen the list beyond the default split (the API Logs tab uses it to
-// give long URLs more room).
-func masterDetailW(list, title, card string, lw, w, h int) string {
-	cw := w - lw - 2
-	if cw < 10 {
-		return list // too narrow: list only
+// listWidth is the list pane's width for the current section: the usual split,
+// except Stores, whose overview needs the room.
+func (m Model) listWidth(w int) int {
+	if m.section == secStores {
+		return splitListWidth(w)
 	}
+	return listPaneWidth(w)
+}
+
+// narrowPaneBelow is the main-pane width (a 110-column window) under which a
+// list's detail pane no longer sits beside it: split rows would be cut or
+// wrapped mid-identifier, so the list keeps the whole width and the detail
+// opens full-width on tab.
+const narrowPaneBelow = 80
+
+func narrowPane(w int) bool { return w < narrowPaneBelow }
+
+// splitNarrow reports whether the main pane is too narrow for a list/detail split.
+func (m Model) splitNarrow() bool {
+	if m.sh == nil {
+		return false
+	}
+	w, _ := m.contentSize()
+	return narrowPane(w)
+}
+
+// hasDetail reports whether the current section has a detail pane to show
+// full-width: a list section with a selected row and no compact view.
+func (m Model) hasDetail() bool {
+	switch m.section {
+	case secProfiles:
+		return true
+	case secStores:
+		return len(m.stores) > 0
+	case secTuples:
+		return len(m.tuples) > 0 && !m.compact && len(m.tuplesList.Model.VisibleItems()) > 0
+	case secChanges:
+		return len(m.changes) > 0 && !m.compact
+	case secAssertions:
+		return len(m.assertions) > 0 && !m.compact
+	case secAPILogs:
+		return m.recorder != nil && m.recorder.Len() > 0
+	}
+	return false
+}
+
+// narrowList is whether the section shows a bare list with its detail one tab
+// away (a narrow window, a section with a detail pane).
+func (m Model) narrowList() bool { return m.splitNarrow() && m.hasDetail() && !m.detailFull }
+
+// detailShown is whether the full-width detail has replaced the list.
+func (m Model) detailShown() bool { return m.splitNarrow() && m.hasDetail() && m.detailFull }
+
+// split lays a list and its detail out for the pane: side by side normally; in
+// a narrow pane the list alone, or the detail alone once tab opened it. The
+// detail's title goes in the heading, beside the section's.
+func (m Model) split(list, title, card string, w, h int) string {
+	return m.splitAt(list, title, card, m.listWidth(w), w, h)
+}
+
+// splitAt is split with an explicit list-pane width lw, for a section that
+// gives its list another share.
+func (m Model) splitAt(list, title, card string, lw, w, h int) string {
+	if !narrowPane(w) {
+		m.sh.SetMainDetail(title, lw)
+		return masterDetail(list, card, lw, w, h)
+	}
+	if !m.detailFull {
+		return list
+	}
+	m.sh.SetMainDetail(title, 0)
+	return lipgloss.NewStyle().Width(w).Height(h).Render(style.WrapID(card, w))
+}
+
+// detailGutter is the blank columns between a master list and its detail pane.
+const detailGutter = shell.DetailGutter
+
+// masterDetail joins a list lw columns wide and the flat detail beside it into
+// one block. The detail wraps rather than cuts: a long id or URL stays readable.
+func masterDetail(list, card string, lw, w, h int) string {
+	cw := w - lw - detailGutter
 	left := lipgloss.NewStyle().Width(lw).Height(h).Render(list)
-	right := card
-	if title != "" {
-		right = style.SectionHeader(title, cw) + "\n" + card
-	}
-	right = lipgloss.NewStyle().Width(cw).Height(h).Render(right)
-	return lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right)
-}
-
-// keyValueCard renders aligned key/value lines using style.Key/style.Value,
-// mirroring output.KeyValues's alignment but returning a string for use as a
-// masterDetail preview body instead of writing to an io.Writer.
-func keyValueCard(pairs [][2]string) string {
-	width := 0
-	for _, p := range pairs {
-		if w := lipgloss.Width(p[0]); w > width {
-			width = w
-		}
-	}
-	lines := make([]string, len(pairs))
-	for i, p := range pairs {
-		key, value := safeText(p[0]), safeMultiline(p[1])
-		pad := strings.Repeat(" ", width-lipgloss.Width(key))
-		lines[i] = style.Key.Render(key) + pad + "  " + style.Value.Render(value)
-	}
-	return strings.Join(lines, "\n")
-}
-
-// profilePreview renders the selected profile's title and details for the
-// profiles master-detail split, or ("", "") when nothing is selected. Store and
-// model are tagged auto (they are managed for you); the token is masked.
-func (m Model) profilePreview() (string, string) {
-	it, ok := m.profilesList.Selected()
-	if !ok {
-		return "", ""
-	}
-	// The ephemeral (seeded) profile isn't in cli.Config; render it from the
-	// Model's seeded-connection fields instead.
-	if it.ID == m.ephemeralProfile {
-		title := style.IconSpark + " " + safeText(m.ephemeralProfile)
-		if it.ID == m.profile {
-			title += "  · active"
-		}
-		rows := [][2]string{
-			{"API URL", m.ephemeralEndpoint},
-			{"Store", autoField(m.ephemeralStoreID)},
-			{"Model", autoField(m.ephemeralModelID)},
-			{"Auth", "ephemeral — seeded test server (not persisted)"},
-		}
-		return title, keyValueCard(rows)
-	}
-	p, ok := m.cli.Config.Get(it.ID)
-	if !ok {
-		return "", ""
-	}
-	title := safeText(it.ID)
-	if it.ID == m.profile {
-		title += "  · active"
-	}
-	rows := [][2]string{
-		{"API URL", p.APIURL},
-		{"Store", autoField(p.StoreID)},
-		{"Model", autoField(p.ModelID)},
-	}
-	rows = append(rows, authPreviewRows(p.ResolvedAuth())...)
-	return title, keyValueCard(rows)
-}
-
-// authPreviewRows renders a profile's auth for the master-detail preview, with
-// secrets masked.
-func authPreviewRows(a config.Auth) [][2]string {
-	method := a.Method
-	if method == "" {
-		method = config.AuthNone
-	}
-	rows := [][2]string{{"Auth", method}}
-	switch a.Method {
-	case config.AuthAPIToken:
-		rows = append(rows, [2]string{"Token", maskToken(a.Token)})
-	case config.AuthClientCredentials:
-		rows = append(rows,
-			[2]string{"Client ID", orDash(a.ClientID)},
-			[2]string{"Secret", maskToken(a.ClientSecret)},
-			[2]string{"Token URL", orDash(a.TokenURL)},
-		)
-	case config.AuthPrivateKeyJWT:
-		rows = append(rows,
-			[2]string{"Client ID", orDash(a.ClientID)},
-			[2]string{"Key file", orDash(a.KeyFile)},
-			[2]string{"Signing", orDash(a.SigningMethod)},
-		)
-	}
-	return rows
-}
-
-// orDash renders a value or an em dash when empty.
-func orDash(s string) string {
-	if s == "" {
-		return "—"
-	}
-	return s
-}
-
-// autoField renders an auto-managed profile value (store/model id): the value
-// tagged "auto", or a dash when unset.
-func autoField(s string) string {
-	if s == "" {
-		return "— (auto)"
-	}
-	return s + " (auto)"
-}
-
-// maskToken renders a secret as a fixed dot mask (never a plaintext fragment,
-// matching the CLI's mask policy), or a dash when unset.
-func maskToken(tok string) string {
-	if tok == "" {
-		return "—"
-	}
-	return "••••••••"
-}
-
-// storePreview renders the selected store's title and details for the
-// stores master-detail split, or ("", "") when nothing is selected.
-func (m Model) storePreview() (string, string) {
-	it, ok := m.storesList.Selected()
-	if !ok || it.Index < 0 || it.Index >= len(m.stores) {
-		return "", ""
-	}
-	s := m.stores[it.Index]
-	title := safeText(s.Name)
-	if title == "" {
-		title = "Store"
-	}
-	return title, keyValueCard([][2]string{
-		{"Name", s.Name},
-		{"ID", s.ID},
-		{"Created", s.CreatedAt.Format("2006-01-02 15:04:05")},
-	})
-}
-
-// tuplePreview renders the selected tuple's title and details for the
-// tuples master-detail split, or ("", "") when nothing is selected.
-func (m Model) tuplePreview() (string, string) {
-	it, ok := m.tuplesList.Selected()
-	if !ok || it.Index < 0 || it.Index >= len(m.tuples) {
-		return "", ""
-	}
-	t := m.tuples[it.Index]
-	rows := [][2]string{
-		{"User", t.Key.User},
-		{"Relation", t.Key.Relation},
-		{"Object", t.Key.Object},
-		{"Tuple", fga.FormatUserset(t.Key.Object, t.Key.Relation, t.Key.User)},
-	}
-	return "Tuple", keyValueCard(append(rows, fga.ConditionRows(t.Key.Condition)...))
-}
-
-// changePreview renders the selected change's title and details for the
-// changes master-detail split, or ("", "") when nothing is selected.
-func (m Model) changePreview() (string, string) {
-	it, ok := m.changesList.Selected()
-	if !ok || it.Index < 0 || it.Index >= len(m.changes) {
-		return "", ""
-	}
-	c := m.changes[it.Index]
-	op := "write"
-	if c.Operation == "TUPLE_OPERATION_DELETE" {
-		op = "delete"
-	}
-	rows := [][2]string{
-		{"Operation", op},
-		{"Timestamp", c.Timestamp.Format("2006-01-02 15:04:05")},
-		{"Tuple", fga.FormatUserset(c.TupleKey.Object, c.TupleKey.Relation, c.TupleKey.User)},
-	}
-	return "Change", keyValueCard(append(rows, fga.ConditionRows(c.TupleKey.Condition)...))
+	right := lipgloss.NewStyle().Width(cw).Height(h).Render(style.WrapID(card, cw))
+	return lipgloss.JoinHorizontal(lipgloss.Top, left, strings.Repeat(" ", detailGutter), right)
 }
 
 func (m Model) editorBody() string {
 	w, h := m.contentSize()
 	footer := m.cappedFooter(w, h)
 	rows := m.editorViewportRows()
-	return m.editorPane(w, rows) + "\n" + strings.Join(footer, "\n")
+	pane := m.editorPane(w, rows)
+	// A short buffer is padded to the viewport so the mode line stays on the
+	// bottom row whether or not a diagnostic is showing above it.
+	if n := strings.Count(pane, "\n") + 1; n < rows {
+		pane += strings.Repeat("\n", rows-n)
+	}
+	return pane + "\n" + strings.Join(footer, "\n")
 }
 
 // editorFooterLines builds the footer: a wrapped error (a live diagnostic, or
@@ -688,7 +547,7 @@ func (m Model) editorStatusLine(w int) string {
 	case vimedit.Command:
 		bg = style.Amber
 	}
-	left := style.Chip(mode.String(), style.OnAccent, bg) + " "
+	left := lipgloss.NewStyle().Bold(true).Foreground(bg).Render(mode.String()) + " "
 	cur := m.editor.Cursor()
 	right := style.Faint.Render(fmt.Sprintf("%d:%d", cur.Row+1, cur.Col+1))
 	switch {
@@ -736,28 +595,33 @@ func (m Model) editorViewportRows() int {
 }
 
 // Resolution-view header labels, shared by the header renderer and the click
-// hit-test (resHeader) so their rendered widths can never drift apart. The
-// scroll hint is informational (no click action); the rest are clickable.
+// hit-test (resHeader) so their rendered widths can never drift apart.
 const (
 	resToggleFull = "full tree"
 	resTogglePath = "ACL path"
-	resHintToggle = "p toggle"
-	resHintScroll = "↑↓←→ scroll"
-	resHintClose  = "r/esc close"
-	resHeaderSep  = " · " // visible separator between labels/hints
+	resHeaderSep  = " · " // visible separator between the labels
 )
 
 // resHeaderZones holds the absolute column ranges [start,end) of the clickable
 // segments in the resolution header, for handleClick's hit-testing.
 type resHeaderZones struct {
-	full, path, toggle, close [2]int
+	full, path [2]int
 }
 
-// resHeader builds the resolution-view header line — the title, the checked
-// tuple, the "full tree · ACL path" toggle and the key hints — and returns the
-// clickable segments' absolute column ranges given the main body's left column
-// bx. The head string is independent of bx (only the zones consume it), so the
-// renderer can pass bx=0 and ignore the zones.
+// resGap is the number of blank rows between the header and the tree in a pane
+// of h rows: one, unless that would leave the tree fewer than three.
+func resGap(h int) int {
+	if h-2 >= 3 {
+		return 1
+	}
+	return 0
+}
+
+// resHeader builds the resolution-view header line — the checked tuple and the
+// "full tree · ACL path" toggle — and returns the clickable segments' absolute
+// column ranges given the main body's left column bx. The head string is
+// independent of bx (only the zones consume it), so the renderer can pass bx=0
+// and ignore the zones.
 func (m Model) resHeader(bx int) (head string, zones resHeaderZones) {
 	full, path := style.Faint.Render(resToggleFull), style.Faint.Render(resTogglePath)
 	if m.resPathOnly {
@@ -765,9 +629,19 @@ func (m Model) resHeader(bx int) (head string, zones resHeaderZones) {
 	} else {
 		full = style.Heading.Render(resToggleFull)
 	}
-	prefix := style.Heading.Render("Resolution") + "  " +
-		style.Faint.Render(safeText(m.result.vals[0])+" "+safeText(m.result.vals[1])+" "+safeText(m.result.vals[2])) +
-		"   "
+	views := full + " " + style.Faint.Render("·") + " " + path
+	const gap = "   "
+	// The switch is always shown whole, so it can be clicked at any width: the
+	// tuple gives way to it and to the note, and then the note to it.
+	w, _ := m.contentSize()
+	room := max(0, w-lipgloss.Width(gap+views))
+	checked, note := tupleParts(m.result.vals[0], m.result.vals[1], m.result.vals[2]), ""
+	if m.resCut {
+		note = style.Faint.Render(" · partly checked")
+	}
+	checked = ansi.Truncate(checked, max(1, room-lipgloss.Width(note)), "…")
+	prefix := ansi.Truncate(checked+note, room, "…") + gap
+	head = prefix + views
 
 	// Walk the line left-to-right, recording each clickable label's range as we
 	// advance the column cursor past every rendered segment.
@@ -775,16 +649,6 @@ func (m Model) resHeader(bx int) (head string, zones resHeaderZones) {
 	zones.full = span(&col, resToggleFull)
 	col += lipgloss.Width(resHeaderSep)
 	zones.path = span(&col, resTogglePath)
-	col += lipgloss.Width("   ") // gap before the hint group
-	zones.toggle = span(&col, resHintToggle)
-	col += lipgloss.Width(resHeaderSep)
-	col += lipgloss.Width(resHintScroll) // scroll hint isn't clickable
-	col += lipgloss.Width(resHeaderSep)
-	zones.close = span(&col, resHintClose)
-
-	head = prefix +
-		full + " " + style.Faint.Render("·") + " " + path +
-		"   " + style.Faint.Render(resHintToggle+resHeaderSep+resHintScroll+resHeaderSep+resHintClose)
 	return head, zones
 }
 
@@ -796,39 +660,95 @@ func span(col *int, label string) [2]int {
 	return [2]int{start, *col}
 }
 
+// queryModeGap separates the mode labels, each as wide as its fill
+// (queryModeWidth); mouse.go hit-tests against both.
+const queryModeGap = " "
+
+// queryModeIndent puts the first mode's name over the fields' labels, which
+// start past the bar that marks the focused field.
+const queryModeIndent = " "
+
+// queryModeWidth is the width of a mode's label: its name and the fill's one
+// space either side, which the labels that aren't filled keep.
+func queryModeWidth(name string) int { return len(name) + 2 }
+
+// queryStripNarrow is whether the pane is too narrow for every mode tab, so
+// the strip shows only the active mode between two cues.
+func (m Model) queryStripNarrow() bool {
+	n := len(queryModes) - 1
+	total := len(queryModeIndent) + n*len(queryModeGap)
+	for _, name := range queryModes {
+		total += queryModeWidth(name)
+	}
+	w, _ := m.contentSize()
+	return total > w
+}
+
 func (m Model) queryBody() string {
+	body, _ := m.queryLayout()
+	return body
+}
+
+// queryLayout draws Tuple Queries, and names the body row its form starts on,
+// or -1 when no field is drawn. Clicks are matched against it.
+func (m Model) queryLayout() (body string, formTop int) {
 	if m.storeID == "" {
-		return style.Faint.Render("Select a store first — press 2")
+		return m.noStoreBody(), -1
 	}
 
 	// Resolution tree takes over the panel when open.
 	if m.showRes && m.resTree != nil {
-		w, _ := m.contentSize()
 		head, _ := m.resHeader(0)
-		return head + "\n" + style.SectionHeader("", w) + "\n" + m.resVP.View()
+		_, h := m.contentSize()
+		return head + "\n" + strings.Repeat("\n", resGap(h)) + m.resVP.View(), -1
 	}
 
-	// Mode selector: every query mode is shown as a segmented strip with the
-	// active one filled and the rest faint; `m` cycles between them (the keys
-	// live in the status bar, not here). The fields carry their own focus
+	// Mode selector: every query mode is shown as a strip with the active one
+	// filled and the rest faint; `tab` cycles between them while no
+	// field has the keyboard (the keys live in the status bar, not here). The fields carry their own focus
 	// accents, so no extra box is drawn around them — the main panel frames the
 	// whole section.
 	segs := make([]string, len(queryModes))
 	for i, name := range queryModes {
 		if i == m.qmode {
-			segs[i] = style.Chip(name, style.Secondary, style.BgRaised)
+			segs[i] = style.Badge(name, style.Primary)
 			continue
 		}
 		segs[i] = lipgloss.NewStyle().Padding(0, 1).Foreground(style.Faintc).Render(name)
 	}
-	var b strings.Builder
-	b.WriteString(strings.Join(segs, " "))
-	b.WriteString("\n\n" + m.qform.View())
+	strip := queryModeIndent + strings.Join(segs, queryModeGap)
 
-	w, _ := m.contentSize()
+	w, h := m.contentSize()
+	if m.wideQuery() {
+		return strip + "\n\n" + m.queryColumns(h-2), 2
+	}
+	if m.queryStripNarrow() {
+		// Too narrow for every tab: the active one whole, with cues that more
+		// modes sit either side (tab / shift+tab outside the fields, or a click
+		// on a cue).
+		cue := style.Faint
+		strip = cue.Render(icons.ASCII("‹")) + segs[m.qmode] + cue.Render(icons.ASCII("›"))
+	}
+	// The form's natural height, to tell whether everything fits at once.
+	m.qform.SetHeight(1 << 20)
+	nat := strings.Count(m.qform.View(), "\n") + 1
+	// The form is shared state: leave it at the height this frame uses, not the
+	// measuring height. The roomy layout shows it whole; the tight one resets it.
+	m.qform.SetHeight(nat)
+	rem := h - 1 // the mode strip takes one row
+	// The outcome (running spinner, error, or result) is laid out first so a
+	// short pane gives the form what is left rather than cutting the verdict.
+	var core, full []string
 	switch {
 	case m.queryPendingGen != 0:
-		b.WriteString("\n\n" + m.spinner.View() + " running…")
+		core = strings.Split(m.loadingLine("running…", w), "\n")
+		full = core
+	case m.answersDropped && !m.hasResult:
+		core = strings.Split(droppedAnswerNote(w), "\n")
+		full = core
+	case m.hasResult && m.result.mode != "" && m.result.mode != queryModes[m.qmode]:
+		// A result belonging to another mode never renders under this one.
+	case m.hasResult && m.result.ofField && m.fieldErrorOn(m.narrowForm(nat, rem)):
 	case m.hasResult && m.result.err != nil:
 		// Wrap a long error so it stays fully readable instead of running off
 		// the right edge. On a wide section it sits in the left half; once the
@@ -837,7 +757,8 @@ func (m Model) queryBody() string {
 		if w >= 135 {
 			ew = w / 2
 		}
-		b.WriteString("\n\n" + style.Failure.Width(ew).Render("error: "+safeMultiline(m.result.err.Error())))
+		core = strings.Split(style.Failure.Width(ew).Render(m.answerError(m.result)), "\n")
+		full = core
 	case m.hasResult:
 		tint := style.Faintc
 		if r := m.result; m.flash && r.badge {
@@ -846,53 +767,253 @@ func (m Model) queryBody() string {
 				tint = style.Red
 			}
 		}
-		b.WriteString("\n\n" + style.SectionHeaderTinted("Result", w, tint) + "\n" + m.renderResult())
+		core = strings.Split(m.renderResult(), "\n")
+		full = append([]string{style.SubLabel("Result", w, tint)}, core...)
 	}
 
+	history := ""
 	if len(m.history) > 0 {
-		b.WriteString("\n\n" + style.SectionHeader("Recent", w) + "\n" + m.historyStrip(w))
+		history = style.SubLabel("Recent", w, style.Faintc) + "\n" + m.historyStrip(w)
+	}
+	// One blank row parts the form from what follows it, and one the result
+	// from Recent.
+	gap := m.queryFormGap()
+	spaced := nat + 1
+	if len(full) > 0 {
+		spaced += gap + len(full)
+	}
+	if rem >= spaced {
+		// Everything fits: the roomy layout, history last when it has room.
+		var b strings.Builder
+		b.WriteString(strip + "\n\n" + m.qform.View())
+		if len(full) > 0 {
+			b.WriteString(strings.Repeat("\n", 1+gap) + strings.Join(full, "\n"))
+			gap = 1
+		}
+		if history != "" && rem >= spaced+gap+2 {
+			b.WriteString(strings.Repeat("\n", 1+gap) + history)
+		}
+		return capLines(b.String(), h), 2
 	}
 
-	// Chip + form + result + history can add up to more rows than short
-	// terminals have available; renderMain doesn't cap its content height, so
-	// an over-tall body pushes the status bar off the bottom of the frame.
-	// Trim to what actually fits, and flag that content was cut rather than
-	// dropping the bottom-most rows silently.
-	_, h := m.contentSize()
-	return capLines(b.String(), h)
-}
-
-// renderResult renders the current query result inline, with no box. Badge
-// results (check) show the ALLOWED/DENIED chip plus latency on one line,
-// then the raw detail lines in a faint tone; list-objects/list-users
-// results show the title+bullets layout instead. The verdict/flash tint
-// that used to color this card's border now colors the "Result" section
-// header in queryBody.
-func (m Model) renderResult() string {
-	msg := m.result
-	var body string
-	if msg.badge {
-		verdict := style.Chip(" "+icons.I().Cross+" DENIED ", style.OnAccent, style.Red)
-		if msg.ok {
-			verdict = style.Chip(" "+icons.I().Check+" ALLOWED ", style.OnAccent, style.Green)
+	// Tight: no spacer rows. The outcome keeps its first rows, and the form
+	// gets the rest, or collapses to a one-line summary when blurred.
+	out := full
+	if rem-len(out) < min(nat, 5) {
+		out = core
+		if limit := max(1, rem-2); len(out) > limit {
+			out = out[:limit]
 		}
-		meta := style.Faint.Render(itoa(int(msg.ms)) + "ms")
-		body = verdict + "  " + meta
-		for _, l := range msg.lines {
-			body += "\n" + style.Faint.Render(safeText(l))
+	}
+	formRows := rem - len(out)
+	var formView string
+	formTop = 1
+	if !m.editing && formRows < nat {
+		formView, formTop = m.queryFormSummary(w), -1
+		if keep := rem - 1; len(out) > keep {
+			if len(core) <= keep {
+				out = core
+			} else {
+				out = core[:max(keep, 0)]
+			}
 		}
 	} else {
-		body = lipgloss.NewStyle().Bold(true).Foreground(style.Muted).Render(safeText(msg.title))
-		for _, l := range msg.lines {
-			body += "\n" + style.Bullet() + " " + style.Value.Render(safeText(l))
+		m.qform.SetHeight(max(formRows, 1))
+		formView = m.qform.View()
+	}
+	// A list cut short is laid out again, so that it says how many it left out.
+	if len(out) > 0 && len(out) < len(core) && m.answerShown() && !m.result.badge {
+		out = strings.Split(listAnswer(m.worded(m.result), w, len(out), true, m.queryCopies()), "\n")
+	}
+	rows := []string{strip, formView}
+	rows = append(rows, out...)
+	return capLines(strings.Join(rows, "\n"), h), formTop
+}
+
+// narrowForm is the single column's fields as they stand with no outcome under
+// them, or "" where only their summary would show.
+func (m Model) narrowForm(nat, rem int) string {
+	if !m.editing && rem < nat {
+		return ""
+	}
+	m.qform.SetHeight(max(rem, 1))
+	form := m.qform.View()
+	m.qform.SetHeight(nat)
+	return form
+}
+
+// queryFormSummary is the blurred form as one line ("check user:anne viewer
+// document:roadmap"), shown when the pane is too short for the fields.
+func (m Model) queryFormSummary(w int) string {
+	parts := []string{queryModes[m.qmode]}
+	for _, v := range m.qform.Values()[:queryFieldCount(queryModes[m.qmode])] {
+		if v = strings.TrimSpace(v); v != "" {
+			parts = append(parts, safeText(v))
 		}
 	}
-	return body
+	return style.Faint.Render(ansi.Truncate(strings.Join(parts, " "), max(w, 1), "…"))
+}
+
+// answeredYes reports whether a check was allowed, or a list found something.
+func answeredYes(msg queryResultMsg) bool {
+	if msg.badge {
+		return msg.ok
+	}
+	return foundIn(msg) != 0
+}
+
+// answerChip is the filled label that leads a query's answer.
+func answerChip(msg queryResultMsg) string {
+	ok, words := answeredYes(msg), "denied"
+	switch {
+	case !msg.badge:
+		words = answerWords(msg.mode, foundIn(msg))
+	case ok:
+		words = "allowed"
+	}
+	icon, bg := icons.I().Cross, style.Red
+	if ok {
+		icon, bg = icons.I().Check, style.Green
+	}
+	return style.Chip(" "+icon+" "+strings.ToUpper(words)+" ", style.OnAccent, bg)
+}
+
+// emptyAnswer says in words that a list query found nothing, as one unwrapped
+// line. It is "" when something was found.
+func emptyAnswer(msg queryResultMsg) string {
+	if msg.badge || len(msg.lines) > 0 {
+		return ""
+	}
+	user, relation, object := queryParts(msg.mode, msg.vals)
+	user = viz.Fg(style.TupleUser, safeText(user))
+	relation = viz.Fg(style.TupleRelation, safeText(relation))
+	object = viz.Fg(style.TupleObject, safeText(object))
+	say := func(s string) string { return viz.Fg(style.Muted, s) }
+	switch msg.mode {
+	case "list-objects":
+		return user + say(" doesn't have ") + relation + say(" on any ") + object + say(".")
+	case "list-users":
+		return say("No ") + user + say(" has ") + relation + say(" on ") + object + say(".")
+	case "list-relations":
+		return user + say(" has no relation on ") + object + say(".")
+	}
+	return ""
+}
+
+// renderResult renders the current query result inline, with no box. A check
+// draws its card (see checkCard); a list result is a listAnswer under its
+// title. The verdict/flash tint that used to color this card's border now
+// colors the "Result" section header in queryBody.
+func (m Model) renderResult() string {
+	w, h := m.contentSize()
+	if m.result.badge {
+		// Short of the mode strip, the form's summary and the Result label.
+		return m.checkCard(w, h-3, true)
+	}
+	return listAnswer(m.worded(m.result), w, 0, true, false)
+}
+
+// listAnswer is a list result: its chip and time, and what was found or a
+// sentence saying nothing was. In one column it has a title; in two the drawing
+// above asks the question, and a blank row stands for it. rows above 0 is how
+// many lines there are for it: a longer list ends saying how many it left out,
+// and, where copies, that y copies those too. Under the list stand the
+// relations that could not be checked, and why.
+func listAnswer(msg queryResultMsg, w, rows int, stacked, copies bool) string {
+	meta := style.Faint.Render(itoa(int(msg.ms)) + "ms")
+	head := []string{answerChip(msg) + "  " + meta, ""}
+	if stacked {
+		head = []string{viz.Spread(answerChip(msg), meta, w)}
+		if rows != 2 { // the second is better spent on the count
+			head = append(head, lipgloss.NewStyle().Bold(true).Foreground(style.Muted).Render(safeText(msg.title)))
+		}
+	}
+	if none := emptyAnswer(msg); none != "" {
+		return strings.Join(append(head, ansi.Wrap(none, max(w, 1), "")), "\n")
+	}
+	var tail []string
+	if rows != 1 { // one row is the chip's
+		// Long reasons give way to the first relations that hold.
+		room := rows - 1
+		if keep := min(len(msg.lines), 2); keep > 0 {
+			room = rows - len(head) - keep
+		}
+		if rows > 0 {
+			room = max(room, 1)
+		}
+		tail = uncheckedRows(msg, w, room)
+	}
+	// Where the rows are short the line under the chip goes before the list does.
+	if len(tail) > 0 && rows > 0 && rows-1-len(tail) < 2 {
+		head = head[:1]
+	}
+	part := style.TupleObject
+	switch msg.mode {
+	case "list-users":
+		part = style.TupleUser
+	case "list-relations":
+		part = style.TupleRelation
+	}
+	room, used := rows-len(head)-len(tail), 0
+	var found []string
+	for _, l := range msg.lines {
+		row := style.Bullet() + " " + viz.Fg(part, safeText(l))
+		if typ, public := strings.CutSuffix(l, ":*"); public {
+			note := style.Faint.Render("any " + safeText(typ) + ", unless the model excludes them")
+			row = ansi.Wrap(row+"  "+note, max(w, 1), "")
+		}
+		found = append(found, row)
+		if used += lipgloss.Height(row); rows > 0 && used > room {
+			break
+		}
+	}
+	switch {
+	case rows > 0 && len(tail) > 0 && room < 1:
+		found = nil // the chip has the count
+	case rows > 0 && used > room:
+		for len(found) > 0 && used > room-1 {
+			used -= lipgloss.Height(found[len(found)-1])
+			found = found[:len(found)-1]
+		}
+		more := icons.ASCII("⋯ ") + itoa(len(msg.lines)-len(found)) + " more"
+		if all := more + " · y copies all"; copies && lipgloss.Width(all) <= w {
+			more = all
+		}
+		found = append(found, style.Faint.Render(more))
+	}
+	return strings.Join(append(append(head, found...), tail...), "\n")
+}
+
+// uncheckedRows are the lines under a list that name what could not be checked
+// and say why, at most rows of them when rows is above 0. The reason stays when
+// there is not room for both.
+func uncheckedRows(msg queryResultMsg, w, rows int) []string {
+	if len(msg.unchecked) == 0 {
+		return nil
+	}
+	names := make([]string, len(msg.unchecked))
+	for i, n := range msg.unchecked {
+		names[i] = viz.Fg(style.TupleRelation, safeText(n))
+	}
+	wrap := func(s string) []string { return strings.Split(ansi.Wrap(s, max(w, 1), ""), "\n") }
+	named := wrap("Not checked: " + strings.Join(names, ", "))
+	why := wrap(msg.note)
+	for i := range why {
+		why[i] = style.Warn.Render(why[i])
+	}
+	switch {
+	case rows <= 0 || len(named)+len(why) <= rows:
+		return append(named, why...)
+	case len(why) > rows:
+		why = why[:rows]
+		why[rows-1] = ansi.Truncate(why[rows-1], max(w-1, 0), "") + style.Warn.Render(icons.ASCII("…"))
+	}
+	return why
 }
 
 // historyStrip renders up to 5 chips for recent query results, newest
-// first: a colored check/cross plus the first field value. Returns "" when
-// there is no history yet.
+// first: the answer's mark plus the query. Returns "" when there is no
+// history yet.
 func (m Model) historyStrip(maxW int) string {
 	if len(m.history) == 0 {
 		return ""
@@ -900,17 +1021,7 @@ func (m Model) historyStrip(maxW int) string {
 	var chips []string
 	used := 0
 	for _, h := range m.history {
-		// Checks carry an allow/deny verdict (green ✓ / red ✗); list-objects and
-		// list-users have no verdict, so they get a neutral marker.
-		ic, c := icons.I().Dot, style.Muted
-		if h.mode == "check" {
-			ic, c = icons.I().Cross, style.Red
-			if h.ok {
-				ic, c = icons.I().Check, style.Green
-			}
-		}
-		label := lipgloss.NewStyle().Foreground(c).Background(style.BgHighlight).Render(ic)
-		chip := style.Chip(label+" "+safeText(histNotation(h)), style.Muted, style.BgHighlight)
+		chip := h.mark() + " " + histRow(h)
 		// Keep only the (newest-first) chips that fit on the one-line strip;
 		// otherwise the panel's fitLines hard-truncates it with a stray ellipsis.
 		sep := 0
@@ -926,311 +1037,264 @@ func (m Model) historyStrip(maxW int) string {
 	return strings.Join(chips, " ")
 }
 
-// histNotation renders a recorded query as object#relation@user shorthand. Only
-// check queries are recorded (see pushHistory), whose fields are ordered
-// [user, relation, object]; the list-mode ordering (object/type first) is
-// handled too so the label stays correct if that ever changes.
-func histNotation(h histEntry) string {
+// histParts is a recorded query as the user, relation and object of a
+// question, with "?" where a list query asked.
+func histParts(h histEntry) (user, relation, object string) {
+	user, relation, object = queryParts(h.mode, h.vals)
 	switch h.mode {
-	case "check":
-		return h.vals[2] + "#" + h.vals[1] + "@" + h.vals[0]
+	case "list-objects":
+		if t, ok := askedType(object); ok {
+			object = t
+		}
+	case "list-users":
+		if t, ok := askedType(user); ok {
+			user = t
+		}
 	case "list-relations":
-		// No single relation to show — it tests every relation on the object.
-		return h.vals[0] + " → " + h.vals[1]
+		relation = "?"
 	}
-	return h.vals[0] + "#" + h.vals[1] + "@" + h.vals[2]
+	return user, relation, object
+}
+
+// histNotation renders a recorded query as "user relation object" in plain text.
+func histNotation(h histEntry) string {
+	user, relation, object := histParts(h)
+	return user + " " + relation + " " + object
+}
+
+// histRow is histNotation as Recent draws it, each part in its colour.
+func histRow(h histEntry) string {
+	return tupleParts(histParts(h))
+}
+
+// tupleParts renders "user relation object", each part in its colour.
+func tupleParts(user, relation, object string) string {
+	return viz.Fg(style.TupleUser, safeText(user)) + " " +
+		viz.Fg(style.TupleRelation, safeText(relation)) + " " +
+		viz.Fg(style.TupleObject, safeText(object))
 }
 
 func (m Model) assertionsBody() string {
 	if m.storeID == "" {
-		return style.Faint.Render("select a store first (press 2)")
+		return m.noStoreBody()
 	}
 	if m.loading && len(m.assertions) == 0 {
-		return m.spinner.View() + " loading…"
+		w, _ := m.contentSize()
+		return m.loadingLine("loading…", w)
+	}
+	if body, ok := m.loadFailed(secAssertions, "assertions"); ok && len(m.assertions) == 0 {
+		return body
+	}
+	if len(m.assertions) == 0 && !m.assertionsLoaded {
+		// A reply for a model since left is dropped, so nothing is known.
+		return m.emptyState(icons.I().Assert, "Assertions not read", "[r] read them")
 	}
 	if len(m.assertions) == 0 {
-		return style.Faint.Render("no assertions yet — press a to add one")
+		return m.emptyState(icons.I().Assert, "No assertions yet",
+			"An assertion is a check with an expected answer.\n[a] add an assertion")
 	}
 	w, h := m.contentSize()
-	// Key hints live in the status bar like every other panel; here we show only
-	// the pass/fail tally above the list/detail split, and only once a run has
-	// produced one (the list is sized one line shorter to make room — see resize).
-	var tally string
-	if m.assertHasResults() {
-		pass, fail := 0, 0
-		for _, r := range m.assertResults {
-			if !r.ran {
-				continue
-			}
-			if r.pass {
-				pass++
-			} else {
-				fail++
-			}
-		}
-		tally = style.Success.Render(style.IconCheck+" "+itoa(pass)) + "   " +
-			style.Failure.Render(style.IconCross+" "+itoa(fail)) + "\n"
-		h--
-	}
-	if m.compact {
-		return tally + m.assertionsList.View()
-	}
 	at, ab := m.assertionPreview()
-	return tally + masterDetail(m.assertionsList.View(), at, ab, w, h)
-}
-
-// assertionPreview renders the selected assertion's title and detail card for
-// the assertions master-detail split, or ("", "") when nothing is selected. The
-// contextual tuples and context are surfaced here — they appear nowhere else.
-func (m Model) assertionPreview() (string, string) {
-	it, ok := m.assertionsList.Selected()
-	if !ok || it.Index < 0 || it.Index >= len(m.assertions) {
-		return "", ""
+	list, tw := m.assertionsList.View(), w
+	if !m.compact && !narrowPane(w) {
+		tw = m.listWidth(w)
 	}
-	a := m.assertions[it.Index]
-	exp := "deny"
-	if a.Expectation {
-		exp = "allow"
+	// The pass/fail tally sits on top of the list, and only once a run has
+	// produced one (the list is sized one line shorter to make room — see resize).
+	if m.assertHasResults() {
+		list = m.assertTally(tw) + "\n" + list
 	}
-	rows := [][2]string{
-		{"Tuple", fga.FormatUserset(a.TupleKey.Object, a.TupleKey.Relation, a.TupleKey.User)},
-		{"Expectation", exp},
-	}
-	if it.Index < len(m.assertResults) && m.assertResults[it.Index].ran {
-		r := m.assertResults[it.Index]
-		if r.pass {
-			rows = append(rows, [2]string{"Result", style.Success.Render(style.IconCheck + " PASS")})
-		} else {
-			rows = append(rows, [2]string{"Result", style.Failure.Render(style.IconCross+" FAIL") + style.Faint.Render(" · got "+boolWord(r.got))})
-		}
-	}
-	// Each contextual tuple on its own line; only the first carries the label so
-	// the rest align beneath it.
-	for i, ct := range a.ContextualTuples {
-		label := ""
-		if i == 0 {
-			label = "Contextual Tuples"
-		}
-		rows = append(rows, [2]string{label, fga.FormatContextualTuple(ct)})
-	}
-	if ctx := fga.FormatContextJSON(a.Context); ctx != "" {
-		rows = append(rows, [2]string{"Context", ctx})
-	}
-	return "Assertion", keyValueCard(rows)
-}
-
-// statusKeys returns the right-aligned keycap hints for the current state.
-// Quit ("q") and section-switch ("tab") are only listed where those keys
-// actually work: takeover forms, the model editor, and the query form all
-// capture every keypress, so those states omit them.
-func (m Model) statusKeys() []string {
-	// Sub-editors that capture every key advertise only their own bindings.
-	switch {
-	case m.formErr != "":
-		return []string{"↵ dismiss", "esc"}
-	case m.formKind == formCreateStore:
-		// Single-field form: Enter submits (ctrl+s also works); match the dialog hint.
-		return []string{"↵ create", "esc cancel"}
-	case m.formKind == formTupleFilter:
-		// Nothing is persisted here, so "save" would be misleading.
-		return []string{"ctrl+s apply", "esc cancel"}
-	case m.formKind != formNone:
-		return []string{"ctrl+s save", "esc cancel"}
-	case m.section == secModel && m.editorOpen:
-		switch m.editor.Mode() {
-		case vimedit.Insert:
-			return []string{"ctrl+s apply", "esc normal mode"}
-		case vimedit.Command:
-			return []string{"↵ run", "esc cancel"}
-		case vimedit.Visual, vimedit.VisualLine:
-			return []string{"d delete", "y yank", "c change", "esc normal mode"}
-		}
-		return []string{"ctrl+s apply", "i insert", "u undo", ": command", "esc close"}
-	case m.section == secTestResults && m.wb.newPromptOpen:
-		return []string{"↵ create", "esc cancel"}
-	case m.section == secTestResults && m.wb.running:
-		// The run isn't independently cancellable; make clear ctrl+c exits the
-		// whole playground rather than just the in-flight suite.
-		return []string{"running…", "ctrl+c quit"}
-	case m.section == secModel && m.modelPicking:
-		return []string{"↑↓ browse", "↵ select", "esc"}
-	case m.section == secQuery && m.historyPicking:
-		return []string{"↑↓ browse", "↵ rerun", "esc"}
-	case m.section == secQuery && m.editing:
-		// Enter advances between fields and only runs on the last one; ctrl+s
-		// runs from anywhere. Spell both out so the hint matches reality.
-		return []string{"↑↓ field", "tab mode", "↵ next/run", "ctrl+s run", "ctrl+r resolve", "esc"}
-	case m.section == secQuery && m.showRes:
-		return []string{"↑↓←→ scroll", "p ACL path", "r close", "esc"}
-	}
-	// Sidebar (tab selection) focus: browse tabs, enter to descend.
-	if m.focus == shell.FocusSidebar {
-		return []string{"↑↓/tab", "↵ open", "1-9 jump", "ctrl+k palette", "q quit"}
-	}
-	// Panel focus: section-specific keys, esc back to the tabs.
-	switch m.section {
-	case secProfiles:
-		return []string{"↑↓", "↵ switch", "a add", "e edit", "d delete", "esc"}
-	case secStores:
-		return []string{"↑↓", "/ filter", "↵ select", "a add", "d delete", "r reload", "esc"}
-	case secModel:
-		if m.opt.view == optReview {
-			return []string{"space accept", "a all", "w write new model", "B benchmark selection", "esc back to graph"}
-		}
-		if m.opt.view == optBench {
-			return []string{"o optimize", "B re-run", "↑↓ move", "esc back to graph"}
-		}
-		hints := []string{"↑↓/hjkl pan", m.graphViewHint()}
-		if m.graphView == 0 && len(m.graph.Types) > 0 {
-			hints = append(hints, "tab select", "↵ expand")
-			if m.graphSel != "" {
-				hints = append(hints, "a all lines")
-			}
-		}
-		return append(hints, "B benchmark · o optimize", "e edit DSL", "m switch", "r reload", "esc")
-	case secTuples:
-		if m.width < 120 {
-			// The count on the other side of the footer is worth more than the
-			// compact-view hint, which the ? overlay also carries.
-			return []string{"↑↓", "/ find", "f filter", "a add", "d del", "r reload", "esc"}
-		}
-		return []string{"↑↓", "/ find", "f filter", "a add", "d delete", "r reload", m.compactHint(), "esc"}
-	case secChanges:
-		return []string{"↑↓", "/ filter", "r reload", m.compactHint(), "esc"}
-	case secQuery:
-		return []string{"i/↵ edit", "tab mode", "h rerun", "r resolve", "esc"}
-	case secAssertions:
-		return []string{"↑↓", "↵ run", "a add", "e edit", "d delete", "t run all", m.compactHint(), "esc"}
-	case secAPILogs:
-		return []string{"↑↓ list", "tab section", "j down/k up", "←→ url", "c fmt", "x clear", "esc"}
-	case secTestResults:
-		return m.testResultsFooterKeys()
-	}
-	return nil
-}
-
-// compactHint labels the "v" view toggle for the status bar: it offers the
-// mode you would switch to, not the one you are in.
-func (m Model) compactHint() string {
 	if m.compact {
-		return "v detail"
+		return list
 	}
-	return "v compact"
+	return m.split(list, at, ab, w, h)
 }
 
-// testResultsFooterKeys returns the Tests section's footer keycap hints,
-// tiered by terminal width (m.width) so the essential navigation ("↑↓
-// select") and way-out ("esc") hints always survive. Without tiering, the
-// full hint list renders wider than even a 120-column terminal — and
-// shell.Shell.renderStatus truncates the *whole* joined key row from its
-// right-hand end when the row overflows, which cuts off the trailing hints
-// (esc among them) instead of dropping the least essential ones first. Each
-// tier keeps the run/new/coverage actions and a compact, still-accurate label
-// for whichever of coverage/verbose is togglable, rather than dropping
-// accessibility outright — every binding not shown here still lives in the
-// "? help" overlay, always appended by the caller.
-func (m Model) testResultsFooterKeys() []string {
-	switch {
-	case m.width >= 120:
-		return []string{"↑↓ select", "↵/space expand", "n new", "e edit", "d delete", "r run", "R run file", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc"}
-	case m.width >= 100:
-		return []string{"↑↓ select", "↵ expand", "n new", "e edit", "d del", "r run", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc"}
-	case m.width >= 80:
-		return []string{"↑↓ select", "n new", "r run", m.wbCoverageFooterHint(), "esc"}
-	default:
-		return []string{"↑↓ select", "esc"}
-	}
-}
-
-// wbCoverageFooterHint labels the "c" toggle on the Tests footer: what
-// pressing it does depends on whether coverage is currently shown. Kept short
-// (no "run first"/"unavailable" qualifier — that detail rides on the toast
-// handleTestResultsKey raises when "c" can't do anything yet) so it fits the
-// responsive footer's narrower tiers too.
-func (m Model) wbCoverageFooterHint() string {
-	if m.wb.showCoverage {
-		return "c hide cov"
-	}
-	return "c coverage"
-}
-
-// wbVerboseFooterHint labels the "v" toggle on the Tests footer: the mode you
-// would switch to, not the one you are in.
-func (m Model) wbVerboseFooterHint() string {
-	if m.wb.verbose {
-		return "v hide"
-	}
-	return "v explain"
-}
-
-// graphViewHint labels the "v" toggle on the model pane, offering the view you
-// would switch to (the weighted graph, or back to the node-link diagram).
-func (m Model) graphViewHint() string {
-	if m.graphView == 1 {
-		return "v diagram"
-	}
-	return "v weighted"
-}
-
-// sectionStatus is the footer's left-hand message: a count of the current
-// section's items. Profiles, Model and Tuple Queries have nothing to count and
-// show no message. Transient feedback (errors, successes) rides on toasts, and
-// the spinner marks in-flight loads.
-func (m Model) sectionStatus() string {
-	if m.mutationStatus != "" {
-		return m.mutationStatus
-	}
-	switch m.section {
-	case secStores:
-		return plural(len(m.stores), "store")
-	case secTuples:
-		noun := "tuple"
-		if m.tupleFilters.applied.Active() {
-			noun = "matching tuple"
+// assertTally is the Tests pass meter over the assertions that ran, followed by
+// how many did not, on one row of at most w columns.
+func (m Model) assertTally(w int) string {
+	pass, ran := 0, 0
+	for _, r := range m.assertResults {
+		if !r.ran {
+			continue
 		}
-		if m.tuplesCapped {
-			return fmt.Sprintf("first %d %ss (more exist)", len(m.tuples), noun)
+		ran++
+		if r.pass {
+			pass++
 		}
-		return plural(len(m.tuples), noun)
-	case secChanges:
-		if m.changesCapped {
-			return fmt.Sprintf("latest %d of %d changes", len(m.changes), m.changesTotal)
-		}
-		return plural(len(m.changes), "change")
-	case secAssertions:
-		return plural(len(m.assertions), "assertion")
 	}
-	return ""
+	var rest string
+	if n := len(m.assertions) - ran; n > 0 {
+		rest = style.Faint.Render(" · " + itoa(n) + " not run")
+	}
+	return ansi.Truncate(passMeter(pass, ran, ran, w-lipgloss.Width(rest))+rest, max(w, 0), "…")
+}
+
+// filteredRows is how many rows the list's "/" filter leaves, and whether a
+// filter is in force at all.
+func filteredRows(l *list.List) (int, bool) {
+	if l == nil || (!l.FilterApplied() && !l.SettingFilter()) || l.Model.FilterValue() == "" {
+		return 0, false
+	}
+	return len(l.Model.VisibleItems()), true
+}
+
+// countRows is a section's "7 stores", or "1 of 7 stores" while a filter hides
+// some.
+func countRows(l *list.List, total int, noun string) string {
+	if shown, ok := filteredRows(l); ok {
+		return fmt.Sprintf("%d of %s", shown, plural(total, noun))
+	}
+	return plural(total, noun)
+}
+
+// testCount is how many tests the Tests section's files hold.
+func (m Model) testCount() int {
+	n := 0
+	for _, tf := range m.wb.files {
+		n += len(tf.Tests)
+	}
+	return n
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
 
+// localStamp and localClock are the one way the TUI shows an instant: in local
+// time, so a store's Created, a change's Timestamp and an API log row agree.
+func localStamp(t time.Time) string { return t.Local().Format("2006-01-02 15:04:05") }
+func localClock(t time.Time) string { return t.Local().Format("15:04:05") }
+
 // --- helpers ---
 
-func tupleHint(storeID string, filtered bool) string {
-	if storeID == "" {
-		return "Select a store first — press 2"
+// noStoreBody is what a section that needs a store shows without one. A server
+// that can't be reached is the reason there is none to select.
+func (m Model) noStoreBody() string {
+	if m.connLost {
+		return style.Failure.Render("Can't reach " + safeURL(m.activeAPIURL()) + " — press 2, then r to retry")
 	}
-	if filtered {
-		// Shorter than it wants to be: at 80 columns the longer phrasing clipped
-		// exactly the half that says what to do about it.
-		return "No matches — press f to edit or clear the filter"
-	}
-	return "No tuples yet — press a to add one"
+	return style.Faint.Render("Select a store first (press 2)")
 }
 
-// findHidesAllHint explains an empty pane that holds rows: the "/" find is
+// emptyState sizes a shell.EmptyState to the main pane.
+func (m Model) emptyState(icon, title, hint string) string {
+	w, h := m.contentSize()
+	return shell.EmptyState(icon, title, hint, w, h)
+}
+
+// tupleEmptyBody is the Tuples pane when it holds no rows. A filter that
+// matches nothing keeps its single line; a genuinely empty store gets the
+// centred empty state.
+func (m Model) tupleEmptyBody() string {
+	if m.storeID == "" {
+		return m.noStoreBody()
+	}
+	if body, ok := m.loadFailed(secTuples, "tuples"); ok {
+		return body
+	}
+	if m.tupleFilters.applied.Active() {
+		// Shorter than it wants to be: at 80 columns the longer phrasing clipped
+		// exactly the half that says what to do about it.
+		return style.Faint.Render("No matches — press f to edit or clear the server filter")
+	}
+	return m.emptyState(icons.I().Tuple, "No tuples yet", "[a] add a tuple")
+}
+
+func (m Model) changeEmptyBody() string {
+	if m.storeID == "" {
+		return m.noStoreBody()
+	}
+	if body, ok := m.loadFailed(secChanges, "changes"); ok {
+		return body
+	}
+	return m.emptyState(icons.I().Change, "No changes yet", "Changes appear as tuples are written")
+}
+
+// findHidesAllHint explains an empty pane that holds rows: the "/" filter is
 // hiding them. The list names the applied term in its own title bar, but this
 // branch replaces the list entirely, so the pane would otherwise be blank.
 func findHidesAllHint(rows int) string {
 	// Lead with the remedy: at 80 columns the other order clipped exactly the
 	// half that says what to do, which is what shortened the sibling hint above.
-	return "Press / then esc to clear the find hiding " + plural(rows, "row")
+	return "esc clear filter (hiding " + plural(rows, "row") + ")"
 }
 
-func changeHint(storeID string) string {
-	if storeID == "" {
-		return "Select a store first — press 2"
+// topBarPills is the right side of the top bar: profile, store and model
+// pills plus the connection status.
+func (m Model) topBarPills() shell.TopBar {
+	ic := icons.I()
+	store := "no store"
+	if n := m.currentStoreName(); n != "" {
+		store = safeText(n)
+	} else if m.storeID != "" {
+		// A profile that may not list stores never learns the name.
+		store = midElide(safeText(m.storeID))
 	}
-	return "No changes recorded yet"
+	t := shell.TopBar{
+		Profile: shell.TopSeg{Icon: ic.Profile, Text: safeText(m.profile)},
+		Store:   shell.TopSeg{Icon: ic.Store, Text: store},
+		Busy:    m.mutationStatus != "" || m.loading,
+	}
+	if m.modelID != "" {
+		t.Model = shell.TopSeg{Icon: ic.Model, Text: midElide(safeText(m.modelID))}
+		if m.modelIsLatest {
+			t.Suffix = " (latest)"
+		}
+	}
+	t.Conn, t.ConnLabel = m.connState()
+	t.ConnPhase = m.clock.Phase("breathe")
+	return t
 }
+
+// scrollCue is the status-bar prefix naming the side(s) of a viewport that hide
+// content: "← scroll", "→ scroll" or "← → scroll", in the glyphs the icon mode
+// allows, and "" when everything fits. It names the action ("scroll") so it is
+// not mistaken for the footer's "? more" overflow.
+func scrollCue(vp viewport.Model) string {
+	left := vp.XOffset() > 0
+	right := vp.HorizontalScrollPercent() < 1
+	switch {
+	case left && right:
+		return icons.ArrowLeft() + " " + icons.Arrow() + " scroll · "
+	case left:
+		return icons.ArrowLeft() + " scroll · "
+	case right:
+		return icons.Arrow() + " scroll · "
+	}
+	return ""
+}
+
+// relationCount is the number of relation definitions across every type of
+// the current model.
+func (m Model) relationCount() int {
+	n := 0
+	for _, t := range m.graph.Types {
+		n += len(t.Relations)
+	}
+	return n
+}
+
+// pickerBody is a picker's list over its one-row hint: the short hint when the
+// long one would wrap, and the list cut to the rows the box has left, so the
+// first item stays on screen at the smallest sizes.
+func (m Model) pickerBody(list, long, short string) string {
+	w, h := m.sh.DialogSize()
+	hint := icons.ASCII(long)
+	if h <= 3 && ansi.StringWidth(hint) > w { // only the small regime swaps in the short hint
+		hint = icons.ASCII(short)
+	}
+	hint = shell.WrapHint(hint, w)
+	return clipRows(list, m.sh.DialogBodyRows(true)-strings.Count(hint, "\n")-1) + "\n" + style.Faint.Render(hint)
+}
+
+// clipRows keeps the first rows lines of s.
+func clipRows(s string, rows int) string {
+	lines := strings.Split(s, "\n")
+	if len(lines) <= rows {
+		return s
+	}
+	return strings.Join(lines[:max(rows, 1)], "\n")
+}
+
+// paletteCompact reports whether the terminal is short enough that the
+// palette drops its title and spacer rows.
+func (m Model) paletteCompact() bool { return m.height < 20 }

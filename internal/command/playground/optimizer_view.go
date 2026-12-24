@@ -12,6 +12,9 @@ import (
 	"github.com/sergiught/openfga-cli/internal/optimize/bench"
 	"github.com/sergiught/openfga-cli/internal/optimize/benchfmt"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // denyRows returns a profile's deny checks, most reads first, then by name.
@@ -58,17 +61,20 @@ func (m Model) optimizerBody(w, h int) string {
 
 func (m Model) profileLines(w, h int) []string {
 	r := m.opt.profile
-	head := []string{"Benchmark", r.Source, benchfmt.Plural(r.TupleCount, "tuple"), benchfmt.Plural(len(r.Checks), "check")}
+	head := []string{benchfmt.Plural(r.TupleCount, "tuple"), benchfmt.Plural(len(r.Checks), "check")}
+	if r.Source != "" {
+		head = append([]string{r.Source}, head...)
+	}
 	if r.Iterations > 0 {
 		head = append(head, benchfmt.Plural(r.Iterations, "run"))
 	}
-	lines := []string{style.Heading.Render(strings.Join(head, " · ")), ""}
+	lines := []string{paneHeading(strings.Join(head, " · ")), ""}
 	lines = append(lines, benchfmt.Totals(r)...)
-	lines = append(lines, "", style.Heading.Render("Most expensive deny checks"))
+	lines = append(lines, "", paneHeading("Most expensive deny checks"))
 
 	foot := []string{style.Faint.Render("in-process, indicative only")}
 	if m.opt.safeN > 0 {
-		foot = append([]string{style.Success.Render("●") + fmt.Sprintf(" %s available — press o to review",
+		foot = append([]string{style.Success.Render(icons.ASCII("●")) + fmt.Sprintf(" %s available — press o to review",
 			benchfmt.Plural(m.opt.safeN, "safe rewrite"))}, foot...)
 	}
 
@@ -109,10 +115,13 @@ func (m Model) profileLines(w, h int) []string {
 		c := rows[i]
 		l := cell(names[i], fmt.Sprint(c.Before.Reads), benchfmt.Dispatch(c.Before.Dispatches), fmt.Sprintf("%.2f", c.Before.P50Ms))
 		if i == cur {
-			l = lipgloss.NewStyle().Reverse(true).Render(ansi.Strip(l))
+			l = selBar() + strings.TrimPrefix(l, " ")
 		}
-		if bar := int(float64(barW) * float64(c.Before.Reads) / float64(maxReads)); bar > 0 {
-			l += "  " + style.Faint.Render(strings.Repeat("█", bar))
+		if bar := viz.Bar(float64(c.Before.Reads)/float64(maxReads), barW); bar != "" {
+			l += "  " + bar
+		}
+		if i == cur {
+			l = m.selFill(l, w)
 		}
 		lines = append(lines, l)
 	}
@@ -124,7 +133,7 @@ func (m Model) profileLines(w, h int) []string {
 
 // clipLines fits s into at most h lines of at most w cells each.
 func clipLines(s string, w, h int) string {
-	lines := strings.Split(ansi.Hardwrap(s, max(1, w), true), "\n")
+	lines := strings.Split(ansi.Wrap(s, max(1, w), ""), "\n")
 	if len(lines) > h {
 		lines = lines[:max(0, h)]
 	}
@@ -136,11 +145,11 @@ func clipLines(s string, w, h int) string {
 func (m Model) reviewBody(w, h int) string {
 	o := m.opt
 	lw := w * 3 / 5 // wider than the default split: rows carry text
-	cw := w - lw - 2
+	cw := w - lw - detailGutter
 	cur := max(0, o.cursor)
 
 	var lines []string
-	curLine := 0
+	curLine := -1 // no row to select
 	applied := o.appliedKeys()
 	switch {
 	case len(o.rows) > 0:
@@ -148,7 +157,7 @@ func (m Model) reviewBody(w, h int) string {
 		if n := len(applied); n != len(o.accepted) {
 			head += fmt.Sprintf(" (%d apply)", n)
 		}
-		lines = append(lines, style.Heading.Render(head))
+		lines = append(lines, paneHeading(head))
 		for i, f := range o.rows {
 			f := displayFinding(f)
 			box := "[ ]"
@@ -177,7 +186,7 @@ func (m Model) reviewBody(w, h int) string {
 		if len(lines) > 0 {
 			lines = append(lines, "")
 		}
-		lines = append(lines, style.Heading.Render(fmt.Sprintf("Derived, not applied · %d", len(o.gated))))
+		lines = append(lines, paneHeading(fmt.Sprintf("Derived, not applied · %d", len(o.gated))))
 		for i, g := range o.gated {
 			g := displayFinding(g.Finding)
 			sel := len(o.rows)+i == cur
@@ -192,7 +201,7 @@ func (m Model) reviewBody(w, h int) string {
 		if len(lines) > 0 {
 			lines = append(lines, "")
 		}
-		lines = append(lines, style.Heading.Render(fmt.Sprintf("Worth a look · %d", len(o.advice))))
+		lines = append(lines, paneHeading(fmt.Sprintf("Worth a look · %d", len(o.advice))))
 		lines = append(lines, wrapLines(style.Faint.Render("can't be rewritten safely — select one for details"), lw)...)
 		for i, f := range o.advice {
 			f := displayFinding(f)
@@ -208,26 +217,42 @@ func (m Model) reviewBody(w, h int) string {
 	} else if len(lines) > h {
 		start := max(0, min(curLine-h/2, len(lines)-h))
 		lines = lines[start : start+h]
+		curLine -= start
 	}
 	for i, l := range lines {
 		lines[i] = ansi.Truncate(l, lw, "…")
+		if i == curLine {
+			lines[i] = m.selFill(l, lw)
+		}
 	}
 
 	title, card := m.reviewCard(cur)
-	title = ansi.Truncate(title, max(1, cw), "…")
-	return masterDetailW(strings.Join(lines, "\n"), title, clipLines(card, cw, h-1), lw, w, h)
+	m.sh.SetMainDetail(title, lw)
+	return masterDetail(strings.Join(lines, "\n"), clipLines(card, cw, h), lw, w, h)
 }
 
+// selBar is the accent bar that marks the selected row, the same thick bar the
+// shared list and the API Logs rows use.
+func selBar() string {
+	return lipgloss.NewStyle().Foreground(style.Primary).Render("┃")
+}
+
+// selFill cuts the selected row to w columns and fills them with the tint a
+// selected row has in every list.
+func (m Model) selFill(row string, w int) string {
+	return style.TintRows(ansi.Truncate(row, w, "…"), w, style.SelectionTint(m.focus == shell.FocusPanel))
+}
+
+// reviewRow draws one review line behind a two-column gutter that carries the
+// selection bar, so the text does not shift when the cursor moves.
 func (o optimizer) reviewRow(s string, selected, dim bool) string {
-	switch {
-	case selected && dim:
-		return lipgloss.NewStyle().Reverse(true).Faint(true).Render(s)
-	case selected:
-		return lipgloss.NewStyle().Reverse(true).Render(s)
-	case dim:
-		return style.Faint.Render(s)
+	if dim {
+		s = style.Faint.Render(s)
 	}
-	return s
+	if selected {
+		return selBar() + " " + s
+	}
+	return "  " + s
 }
 
 // wrapLines wraps s to width w and splits it into lines.
@@ -254,7 +279,10 @@ func (m Model) reviewCard(cur int) (string, string) {
 	case o.err != "":
 		return "", style.Failure.Render(o.err)
 	case o.selBench != nil:
-		return "Selection benchmark", strings.Join(benchfmt.Summary(o.selBench), "\n")
+		lines := benchfmt.Summary(o.selBench)
+		// benchfmt styles its heading for the plain CLI; a pane has its own.
+		lines[0] = paneHeading(ansi.Strip(lines[0]))
+		return "Selection benchmark", strings.Join(lines, "\n")
 	}
 	var f optimize.Finding
 	adv := len(o.rows) + len(o.gated)
@@ -292,7 +320,7 @@ func (m Model) reviewCard(cur int) (string, string) {
 		for _, l := range strings.Split(f.After, "\n") {
 			b = append(b, style.Success.Render("+ "+l))
 		}
-		b = append(b, "", f.Reason, "", style.Heading.Render("why it's safe"), f.Proof)
+		b = append(b, "", f.Reason, "", paneHeading("why it's safe"), f.Proof)
 		return title, strings.Join(b, "\n")
 	}
 	b = append(b, f.Reason)
@@ -306,20 +334,31 @@ func (m Model) reviewCard(cur int) (string, string) {
 		for i, k := range keys {
 			v := fmt.Sprint(f.Weights[k])
 			if f.Weights[k] == -1 {
-				v = "inf"
+				v = "∞"
 			}
 			parts[i] = k + ": " + v
 		}
-		b = append(b, "", style.Heading.Render("cost per user type (inf = grows with your data)"), strings.Join(parts, ", "))
+		b = append(b, "", paneHeading("cost per user type (∞ = grows with your data)"), strings.Join(parts, ", "))
 	}
 	return title, strings.Join(b, "\n")
+}
+
+// writeDialogSize is the dialog's interior. In the small regime the shell
+// gives the box every row its gaps would take, so the dialog spends them on
+// content instead of leaving them blank under the box.
+func (m Model) writeDialogSize() (int, int) {
+	w, h := m.sh.WideDialogSize()
+	if h <= 3 {
+		h = max(h, m.sh.DialogBodyRows(true))
+	}
+	return w, h
 }
 
 // writeDialogLayout builds the write dialog's fixed lines above the diff and
 // its footer, plus how many diff lines fit between them.
 func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 	o := m.opt
-	w, h := m.sh.WideDialogSize()
+	w, h := m.writeDialogSize()
 	store := m.currentStoreName()
 	if store == "" {
 		store = m.storeID
@@ -344,7 +383,9 @@ func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 		}
 		head = append(head, style.Faint.Render("please report this as a bug"))
 	case o.writeBench != nil:
-		head = append(head, benchfmt.Totals(o.writeBench)...)
+		for _, l := range benchfmt.Totals(o.writeBench) {
+			head = append(head, icons.ASCII(l))
+		}
 		for _, l := range benchfmt.Unexercised(o.writeBench) {
 			wrap(l)
 		}
@@ -358,15 +399,18 @@ func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 	if o.writeErr != "" {
 		wrap(style.Failure.Render("write failed: " + o.writeErr))
 	}
-	foot = style.Faint.Render("esc cancel")
+	foot = style.Faint.Render(icons.ASCII("↑↓ pgup/pgdn scroll · esc cancel"))
 	if o.canWrite() {
-		foot = style.Faint.Render("y write · esc cancel")
+		foot = style.Faint.Render(icons.ASCII("↑↓ pgup/pgdn scroll · y write · esc cancel"))
 	}
 	if m.modelApplying {
 		head = append(head, m.spinner.View()+" writing optimized model…")
 		foot = style.Faint.Render("writing… (esc disabled)")
 	}
-	return head, foot, max(0, h-len(head)-2)
+	// The footer wraps like a shell footer, so `esc cancel` stays readable at
+	// 40 columns, and the rows under the diff are budgeted for it.
+	foot = ansi.Wrap(foot, max(1, w), "")
+	return head, foot, max(0, h-len(head)-1-strings.Count(foot, "\n")-1)
 }
 
 // newerVersions describes how many model versions are newer than the one
@@ -421,17 +465,18 @@ func (m Model) wrappedDialogBody() []string {
 
 // writeDialogBody renders the write dialog.
 func (m Model) writeDialogBody() string {
-	w, h := m.sh.WideDialogSize()
+	w, h := m.writeDialogSize()
 	head, foot, diffH := m.writeDialogLayout()
 	lines := append([]string{}, head...)
 	lines = append(lines, "")
 	d := m.wrappedDialogBody()
 	start := max(0, min(m.opt.dialogScroll, len(d)-diffH))
 	lines = append(lines, d[start:min(len(d), start+diffH)]...)
-	if len(lines) > h-1 {
-		lines = lines[:max(0, h-1)]
+	// At least one content row stays above the footer however tall it wraps.
+	if keep := max(h-(strings.Count(foot, "\n")+1), 1); len(lines) > keep {
+		lines = lines[:keep]
 	}
-	lines = append(lines, foot)
+	lines = append(lines, strings.Split(foot, "\n")...)
 	for i, l := range lines {
 		lines[i] = ansi.Truncate(l, w, "…")
 	}

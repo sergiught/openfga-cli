@@ -14,13 +14,20 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/openfga/language/pkg/go/transformer"
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/modeltest"
+	"github.com/sergiught/openfga-cli/internal/optimize"
 	"github.com/sergiught/openfga-cli/internal/optimize/bench"
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 const noGraphDSL = "model\n  schema 1.1\n\ntype user\n\ntype kt\n  relations\n" +
@@ -92,7 +99,7 @@ func TestOptimizer_ShiftBShowsProfile(t *testing.T) {
 	}
 	out := view(m)
 	for _, want := range []string{
-		"Benchmark · synthesis ·", "Deny reads", "Most expensive deny checks",
+		"Model ▸ Benchmark", "synthesis · ", "Deny reads", "Most expensive deny checks",
 		"safe rewrites available — press o to review", "in-process, indicative only",
 	} {
 		if !strings.Contains(out, want) {
@@ -134,7 +141,7 @@ func TestOptimizer_EscReturnsToGraph(t *testing.T) {
 	if !called || o.running || o.view != optNone {
 		t.Errorf("esc: cancelled=%v running=%v view=%v", called, o.running, o.view)
 	}
-	if strings.Contains(view(m), "Benchmark ·") {
+	if strings.Contains(view(m), "Most expensive deny checks") {
 		t.Error("benchmark view still showing after esc")
 	}
 }
@@ -404,7 +411,7 @@ func TestOptimizer_ProfileWindowCentresAndLabels(t *testing.T) {
 		lines := mm.profileLines(80, h)
 		var rows []string
 		for _, l := range lines {
-			if f := strings.Fields(ansi.Strip(l)); len(f) > 0 && len(f[0]) == 3 && f[0][0] == 'r' {
+			if f := strings.Fields(strings.TrimPrefix(ansi.Strip(l), "┃")); len(f) > 0 && len(f[0]) == 3 && f[0][0] == 'r' {
 				rows = append(rows, f[0])
 			}
 		}
@@ -444,8 +451,11 @@ func TestOptimizer_GatedRowShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := review(t, string(b))
+	// Wide enough that the card text stays on one row: the settled frame has
+	// the sidebar beside it, which would otherwise interleave with wrapped rows.
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 220, Height: 40})
 	out := view(m)
-	// The card is narrow and hard-wraps, so compare without whitespace.
+	// The card hard-wraps, so compare without whitespace.
 	flat := strings.Join(strings.Fields(out), "")
 	for _, want := range []string{"doc#viewer S4 (not applied)", "changes whether OpenFGA can build the weighted graph"} {
 		if !strings.Contains(flat, strings.Join(strings.Fields(want), "")) {
@@ -604,8 +614,13 @@ func TestOptimizer_DialogGatesOnBenchmark(t *testing.T) {
 	if !strings.Contains(out, "Answers          all ") || !strings.Contains(out, " unchanged") {
 		t.Errorf("totals missing:\n%s", out)
 	}
-	if !strings.Contains(out, "+++ model (optimized)") || !strings.Contains(out, "│  - ") || !strings.Contains(out, "│  + ") {
+	if !strings.Contains(out, "│  - ") || !strings.Contains(out, "│  + ") {
 		t.Errorf("diff missing:\n%s", out)
+	}
+	// The unified diff sits below the rewrite list; the dialog's window keeps
+	// clear of the top bar and status row, so it is one page down.
+	if paged, _ := m.Update(key("pgdown")); !strings.Contains(view(paged), "+++ model (optimized)") {
+		t.Errorf("unified diff missing after paging:\n%s", view(paged))
 	}
 	if !strings.Contains(out, "y write · esc cancel") {
 		t.Errorf("footer missing:\n%s", out)
@@ -839,6 +854,7 @@ func TestOptimizer_WriteSuccessKeepsEditor(t *testing.T) {
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	m, _ = m.Update(key("y"))
 	m = closeDialogDuringWrite(m)
+	m, _ = m.Update(key("esc")) // the review covers the graph and swallows e
 	m, _ = m.Update(key("e"))
 	if !m.(Model).editorOpen {
 		t.Fatal("editor did not open")
@@ -883,9 +899,11 @@ func TestOptimizer_AdviceOnly(t *testing.T) {
 		t.Errorf("unexpected Nothing to optimize:\n%s", out)
 	}
 	m, _ = m.Update(key("down"))
+	// At the width the product really renders the inset card title is cut
+	// ("doc#allowed · C2 · exclu…"), so assert the part that always survives.
 	out = view(m)
 	flat = strings.Join(strings.Fields(out), " ")
-	for _, want := range []string{"doc#allowed · C2 · exclusion", "cost per user type (inf = grows"} {
+	for _, want := range []string{"doc#allowed", "cost per user type"} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}
@@ -1105,7 +1123,9 @@ func TestOptimizer_WriteDialogWarnsWhenNotLatest(t *testing.T) {
 	}
 }
 
-func TestOptimizer_BenchCursorRowKeepsBar(t *testing.T) {
+// The optimizer marks its cursor row with the shared accent bar, not a
+// reverse-video (painted) row, in the benchmark table and the review list.
+func TestOptimizer_CursorRowIsAnAccentBar(t *testing.T) {
 	var checks []bench.CheckResult
 	for i := 0; i < 3; i++ {
 		var c bench.CheckResult
@@ -1116,19 +1136,269 @@ func TestOptimizer_BenchCursorRowKeepsBar(t *testing.T) {
 	mm := newTestModel().(Model)
 	mm.opt.profile = &bench.Result{Checks: checks}
 	mm.opt.cursor = 1
+	bars := 0
 	for _, l := range mm.profileLines(100, 30) {
-		if !strings.Contains(ansi.Strip(l), "r01") {
+		if strings.Contains(l, "\x1b[7m") {
+			t.Errorf("reverse-video row: %q", l)
+		}
+		if strings.Contains(ansi.Strip(l), "┃") {
+			bars++
+			if !strings.Contains(ansi.Strip(l), "┃ r01") && !strings.Contains(ansi.Strip(l), "┃r01") {
+				t.Errorf("the bar is on the wrong row: %q", ansi.Strip(l))
+			}
+			if !strings.Contains(l, "▆") {
+				t.Errorf("cursor row lost its reads bar: %q", l)
+			}
+		}
+	}
+	if bars != 1 {
+		t.Fatalf("want exactly one bar row, got %d", bars)
+	}
+	o := optimizer{}
+	if got := o.reviewRow("x", true, false); strings.Contains(got, "\x1b[7m") || !strings.Contains(ansi.Strip(got), "┃") {
+		t.Errorf("review row selected = %q", got)
+	}
+	if got := ansi.Strip(o.reviewRow("x", false, true)); strings.Contains(got, "┃") {
+		t.Errorf("review row unselected = %q", got)
+	}
+}
+
+// The detail card's text is wrapped once, to the card's inner width: a line is
+// only short when the next word would not fit, never because it was wrapped
+// first at a wider width and then again by the card.
+func TestOptimizer_CardTextIsWrappedOnce(t *testing.T) {
+	m := review(t, adviceOnlyDSL)
+	m, _ = m.Update(key("down"))
+	out := ansi.Strip(view(m))
+	var body []string
+	col := -1
+	for _, l := range strings.Split(out, "\n") {
+		if col < 0 {
+			// The card's rule is the last run of "─" on the row under the headings.
+			if i, j := strings.Index(l, "│"), strings.LastIndex(l, " ─"); i >= 0 && j > i {
+				col = ansi.StringWidth(l[:j+1])
+			}
 			continue
 		}
-		pre, _, ok := strings.Cut(l, "█")
-		if !ok {
-			t.Fatalf("cursor row lost its bar: %q", l)
+		if ansi.StringWidth(l) <= col {
+			continue
 		}
-		rev := strings.LastIndex(pre, "\x1b[7m")
-		if rev < 0 || !strings.Contains(pre[rev:], "\x1b[m") && !strings.Contains(pre[rev:], "\x1b[0m") {
-			t.Errorf("bar is inside the reverse span: %q", l)
-		}
-		return
+		body = append(body, strings.TrimSpace(ansi.Cut(l, col, ansi.StringWidth(l))))
 	}
-	t.Fatal("cursor row not found")
+	inner := 0
+	for _, l := range body {
+		inner = max(inner, ansi.StringWidth(l))
+	}
+	checked := 0
+	for i := 0; i+1 < len(body); i++ {
+		a, b := body[i], body[i+1]
+		if a == "" || b == "" {
+			continue
+		}
+		first, _, _ := strings.Cut(b, " ")
+		if strings.HasSuffix(first, ":") {
+			continue // a "key: value" row starts a new line on purpose
+		}
+		if ansi.StringWidth(a)+1+ansi.StringWidth(first) <= inner {
+			t.Errorf("line %q was cut short though %q fits (inner %d):\n%s", a, first, inner, out)
+		}
+		checked++
+	}
+	if checked == 0 {
+		t.Fatalf("no wrapped card text found:\n%s", out)
+	}
+}
+
+// Glyphs off folds the write dialog's benchmark totals (chrome, with the
+// arrow between before and after) but not the store name beside them, which
+// is data.
+func TestOptimizer_WriteDialogFoldsTotalsNotData(t *testing.T) {
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	icons.Apply(icons.ModeOff)
+	m, msgs := writeDialog(t, referenceDSL(t), false)
+	mm := m.(Model)
+	mm.storeName = "a→b"
+	m = mm
+	var cr bench.CheckResult
+	cr.After = &bench.Metrics{}
+	msgs[0].result = &bench.Result{Checks: []bench.CheckResult{cr}}
+	m, _ = m.Update(msgs[0])
+	out := view(m)
+	if !strings.Contains(out, "Deny reads") || !strings.Contains(out, " right ") {
+		t.Errorf("totals not folded to ASCII:\n%s", out)
+	}
+	if !strings.Contains(out, "new model version on a→b") {
+		t.Errorf("store name was rewritten:\n%s", out)
+	}
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "Deny reads") && strings.Contains(l, "→") {
+			t.Errorf("totals keep the arrow glyph: %q", l)
+		}
+	}
+}
+
+// The bench and review views cover the graph, so the keys that scroll or pan
+// it must not move what is hidden.
+func TestBenchAndReviewSwallowHiddenGraphKeys(t *testing.T) {
+	keys := []string{"b", "f", "space", "shift+left", "shift+right", "shift+up", "shift+down"}
+	open := map[string]func() tea.Model{
+		"bench":  func() tea.Model { m, _ := shiftB(t, optModel(t, referenceDSL(t)), true); return m },
+		"review": func() tea.Model { return review(t, referenceDSL(t)) },
+	}
+	for name, mk := range open {
+		for _, k := range keys {
+			if name == "review" && k == "space" {
+				continue // space keeps its accept meaning in review
+			}
+			mm := mk().(Model)
+			mm.graphVP.SetContent(strings.Repeat(strings.Repeat("x", 400)+"\n", 200))
+			mm.graphVP.SetXOffset(10)
+			mm.graphVP.SetYOffset(10)
+			mm.graphTarget = 10
+			nm, _ := mm.Update(key(k))
+			got := nm.(Model)
+			if got.graphVP.XOffset() != 10 || got.graphVP.YOffset() != 10 || got.graphTarget != 10 {
+				t.Errorf("%s view: %q moved the hidden graph: x=%d y=%d target=%v", name, k, got.graphVP.XOffset(), got.graphVP.YOffset(), got.graphTarget)
+			}
+		}
+	}
+}
+
+func TestReviewFooterListsMove(t *testing.T) {
+	m := review(t, referenceDSL(t)).(Model)
+	if keys := strings.Join(m.statusKeys(), " · "); !strings.Contains(keys, "↑↓ move") {
+		t.Errorf("review footer = %q", keys)
+	}
+}
+
+func TestWriteDialogHintListsPaging(t *testing.T) {
+	m, _ := writeDialog(t, referenceDSL(t), true)
+	if out := view(m); !strings.Contains(out, "↑↓ pgup/pgdn scroll · y write · esc cancel") {
+		t.Errorf("write dialog hint:\n%s", out)
+	}
+}
+
+// The selected row is filled across its pane, like a row of any other list.
+func TestOptimizer_SelectedRowIsTinted(t *testing.T) {
+	reviewed := review(t, referenceDSL(t))
+	m := optModel(t, referenceDSL(t))
+	profiled, _ := shiftB(t, m, true)
+	for name, m := range map[string]Model{"review": reviewed.(Model), "benchmark": profiled.(Model)} {
+		fill, _, _ := strings.Cut(lipgloss.NewStyle().Background(style.SelectionTint(true)).Render("x"), "x")
+		rows := 0
+		m.focus = shell.FocusPanel
+		for _, l := range strings.Split(m.optimizerBody(120, 30), "\n") {
+			if strings.Contains(l, "┃") {
+				rows++
+				if !strings.HasPrefix(l, fill) {
+					t.Errorf("%s: the selected row has no fill: %q", name, l)
+				}
+			}
+		}
+		if rows != 1 {
+			t.Errorf("%s: %d rows marked as selected, want 1", name, rows)
+		}
+	}
+}
+
+func TestModelTitleNamesTheOpenView(t *testing.T) {
+	m, _ := shiftB(t, optModel(t, referenceDSL(t)), false)
+	if got := m.(Model).mainTitle(); got != "Model ▸ Benchmark" {
+		t.Errorf("benchmark title = %q", got)
+	}
+	if got := review(t, referenceDSL(t)).(Model).mainTitle(); got != "Model ▸ Optimize" {
+		t.Errorf("review title = %q", got)
+	}
+}
+
+func TestBenchmarkBarsUseTheBrandGradient(t *testing.T) {
+	var checks []bench.CheckResult
+	for i, reads := range []int64{10, 5, 0} {
+		var c bench.CheckResult
+		c.Name = fmt.Sprintf("deny r%02d", i)
+		c.Before.Reads = reads
+		checks = append(checks, c)
+	}
+	mm := newTestModel().(Model)
+	mm.opt.profile = &bench.Result{Checks: checks}
+	row := func(lines []string, name string) string {
+		for _, l := range lines {
+			if strings.Contains(ansi.Strip(l), name) {
+				return l
+			}
+		}
+		t.Fatalf("no row %s", name)
+		return ""
+	}
+	for _, w := range []int{40, 60, 100, 160} {
+		mm.opt.cursor = 2 // the measured rows carry no tint
+		lines := mm.profileLines(w, 30)
+		top := row(lines, "r00")
+		barW := strings.Count(top, "▆")
+		if barW == 0 || lipgloss.Width(top) != w || !strings.Contains(top, viz.Bar(1, barW)) {
+			t.Errorf("w=%d: the top row should end in a full gradient bar: %q", w, top)
+		}
+		if half := strings.Count(row(lines, "r01"), "▆"); half < barW/2 || half > (barW+1)/2 {
+			t.Errorf("w=%d: half the reads drew %d of %d cells", w, half, barW)
+		}
+		if zero := row(lines, "r02"); strings.Contains(zero, "▆") {
+			t.Errorf("w=%d: zero reads drew a bar: %q", w, zero)
+		}
+		for _, l := range lines {
+			if strings.Contains(l, "█") {
+				t.Errorf("w=%d: solid block left: %q", w, l)
+			}
+		}
+		for _, name := range []string{"r00", "r01", "r02"} {
+			if got := lipgloss.Width(row(lines, name)); got > w {
+				t.Errorf("w=%d: row %s is %d wide", w, name, got)
+			}
+		}
+
+		// The selected row's tint keeps each cell's own colour.
+		mm.opt.cursor = 0
+		sel := row(mm.profileLines(w, 30), "r00")
+		for _, at := range []float64{0, 1} {
+			if cell := viz.Fg(viz.GradAt(at), "▆"); !strings.Contains(sel, cell) {
+				t.Errorf("w=%d: selected row lost the gradient at %v: %q", w, at, sel)
+			}
+		}
+	}
+}
+
+func TestPaneHeadingsShareOneStyle(t *testing.T) {
+	mm := newTestModel().(Model)
+	drawn := func(where, body string, headings ...string) {
+		t.Helper()
+		for _, h := range headings {
+			if !strings.Contains(body, paneHeading(h)) {
+				t.Errorf("%s: %q is not drawn as a pane heading:\n%q", where, h, body)
+			}
+		}
+	}
+
+	ov := &storeOverview{byType: []typeCount{{"document", 1}}}
+	drawn("overview", strings.Join(overviewBarRows(ov, 1, 60), "\n"), "Tuples by object type")
+	drawn("changes", strings.Join(mm.overviewChangeRows(ov, 60, 10), "\n"), "Recent changes")
+	drawn("tuple", strings.Join(mm.otherTupleRows(openfga.TupleKey{Object: "document:1"}, 60, 10), "\n"), objectHeading)
+	drawn("coverage", renderWorkbenchCoverage(&modeltest.Coverage{}, 60), "Coverage")
+
+	mm.opt.profile = &bench.Result{Source: "synthesis", TupleCount: 2}
+	drawn("benchmark", strings.Join(mm.profileLines(100, 30), "\n"),
+		"synthesis · 2 tuples · 0 checks", "Most expensive deny checks")
+	mm.opt.profile.Source = ""
+	drawn("benchmark without a source", mm.profileLines(100, 30)[0], "2 tuples · 0 checks")
+
+	mm.opt.view = optReview
+	mm.opt.report = &optimize.Report{}
+	mm.opt.rows = []optimize.Finding{{ID: "S1", Proof: "proof"}}
+	mm.opt.keys = optimize.Keys(mm.opt.rows)
+	mm.opt.gated = []optimize.GatedFinding{{}}
+	mm.opt.advice = []optimize.Finding{{ID: "T1", Weights: map[string]int{"user": 1}}}
+	drawn("review", mm.reviewBody(160, 30),
+		"Safe rewrites · 0 of 1 accepted", "Derived, not applied · 1", "Worth a look · 1", "why it's safe")
+	mm.opt.cursor = 2
+	drawn("advice card", mm.reviewBody(160, 30), "cost per user type (∞ = grows with your data)")
+	mm.opt.selBench = &bench.Result{Source: "synthesis"}
+	drawn("selection benchmark", mm.reviewBody(160, 30), "Benchmark · synthesis · 0 tuples · 0 checks")
 }

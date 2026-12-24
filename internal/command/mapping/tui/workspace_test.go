@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
@@ -59,7 +60,7 @@ func TestOpensOnRulesWithTheSidebar(t *testing.T) {
 		t.Fatalf("active = %d, focus = %d; want Rules with the panel focused", h.w.active, h.w.focus)
 	}
 	v := h.view()
-	for _, want := range []string{`\[1\].*Rules\s+2\b`, `\[2\].*Check\s+–`, `\[3\].*Tests\s+–`, "mapping.yaml", "no model", "member-added"} {
+	for _, want := range []string{`Rules\s+2\b`, `Check\s+–`, `Tests\s+–`, "mapping.yaml", "no model", "member-added"} {
 		if !regexp.MustCompile(want).MatchString(v) {
 			t.Fatalf("view lacks %q:\n%s", want, v)
 		}
@@ -138,7 +139,7 @@ func TestCtrlCAsksEvenWhileTyping(t *testing.T) {
 	if h.w.overlay != nil {
 		t.Fatal("esc did not cancel the prompt")
 	}
-	if f, ok := h.topOf(paneRules).(*triggerForm); !ok || f.form.Values()[0] != "xmember-added" {
+	if f, ok := h.topOf(paneRules).(*triggerForm); !ok || f.form.Values()[0] != "member-addedx" {
 		t.Fatalf("after cancel the form is %T %v, want the trigger form as it was", h.topOf(paneRules), f)
 	}
 }
@@ -211,6 +212,7 @@ func TestANoOpEditLeavesNoDot(t *testing.T) {
 func TestQuitWhenCleanQuits(t *testing.T) {
 	for _, k := range []string{"q", "ctrl+c"} {
 		h := loadedWs(t, twoRules)
+		h.w.focus = shell.FocusSidebar // q quits only from the sidebar
 		h.press(k)
 		h.run()
 		if !h.quit || h.w.overlay != nil {
@@ -221,6 +223,7 @@ func TestQuitWhenCleanQuits(t *testing.T) {
 
 func TestQuitWhenDirtyAsks(t *testing.T) {
 	h := freshWs(t, sampleDoc(memberAddedEvent()))
+	h.w.focus = shell.FocusSidebar // q quits only from the sidebar
 	h.press("q")
 	if h.w.overlay == nil || h.quit {
 		t.Fatalf("q on unsaved edits: asked = %v, quit = %v", h.w.overlay != nil, h.quit)
@@ -252,7 +255,7 @@ func TestAFilterResultReachesItsPaneAfterSwitching(t *testing.T) {
 	h.w.check.set([]mapping.Finding{
 		{Rule: -1, Message: "first finding"},
 		{Rule: -1, Message: "second finding"},
-	}, "", "", nil)
+	}, "", "", nil, nil, 0)
 	h.press("2", "/")
 	h.typeText("first")
 	h.press("enter")
@@ -276,7 +279,10 @@ func TestHelpListsGlobalAndComponentKeys(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.press("?")
 	v := h.view()
-	for _, want := range []string{"Keys", "ctrl+s", "save", "1 2 3", "q / ctrl+c", "RULES", "A rule is one kind of event"} {
+	// The global keys come after the pane's own, so page down to them.
+	h.press("end")
+	v += h.view()
+	for _, want := range []string{"Keys", "ctrl+s", "save", "1 2 3", "ctrl+c", "RULES", "A rule is one kind of event"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("the help lacks %q:\n%s", want, v)
 		}
@@ -288,6 +294,20 @@ func TestHelpListsGlobalAndComponentKeys(t *testing.T) {
 		if h.w.help || h.quit {
 			t.Fatalf("%s: help = %v, quit = %v; want the help closed", k, h.w.help, h.quit)
 		}
+	}
+}
+
+func TestHelpEndsWithTheVersions(t *testing.T) {
+	h := loadedWs(t, twoRules)
+	h.w.opts.Version, h.w.opts.Server = "v1.2.3", "v1.23.1"
+	h.view()
+	got := strings.TrimSpace(plain(strings.Join(h.w.helpLines(60), "\n")))
+	var rows []string
+	for _, r := range strings.Split(got, "\n") {
+		rows = append(rows, strings.TrimSpace(r))
+	}
+	if !strings.HasSuffix(strings.Join(rows, "\n"), "VERSIONS\nofga v1.2.3\nembedded OpenFGA server v1.23.1") {
+		t.Errorf("help must end with both versions:\n%s", got)
 	}
 }
 
@@ -304,7 +324,7 @@ func TestJumpOpensTheSection(t *testing.T) {
 		"":          "*tui.ruleSpoke",
 	} {
 		h := freshWs(t, d)
-		h.w.check.set([]mapping.Finding{{Rule: 1, Section: section, Message: "x"}}, "", "", nil)
+		h.w.check.set([]mapping.Finding{{Rule: 1, Section: section, Message: "x"}}, "", "", nil, nil, 0)
 		h.press("2", "enter")
 		top := h.topOf(paneRules)
 		if h.w.active != paneRules || fmt.Sprintf("%T", top) != want {
@@ -322,7 +342,7 @@ func TestJumpOpensTheSection(t *testing.T) {
 		t.Fatalf("fixture: err = %v, editable = %v", err, f != nil && f.Editable)
 	}
 	h := newWsHarness(t, opened{path: "ro.yaml", file: f}, Options{})
-	h.w.check.set([]mapping.Finding{{Rule: 0, Section: "tuple", Message: "x"}}, "", "", nil)
+	h.w.check.set([]mapping.Finding{{Rule: 0, Section: "tuple", Message: "x"}}, "", "", nil, nil, 0)
 	h.press("2", "enter")
 	if _, ok := h.topOf(paneRules).(*ruleSpoke); !ok {
 		t.Fatalf("read-only jump: top is %T, want the rule's spoke", h.topOf(paneRules))
@@ -378,7 +398,7 @@ func TestCheckFollowsTheScreenNotTheDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	openSelectedTuples(h)
-	h.press("d") // the rule's only tuple: a rule needs tuples or filters
+	h.press("d", "y") // the rule's only tuple: a rule needs tuples or filters
 	h.settleDebounce()
 	if len(h.w.findings) == 0 {
 		t.Fatal("Check did not see the unsaved edit")
@@ -490,7 +510,8 @@ func TestPreviewKeysWorkWhileTyping(t *testing.T) {
 func TestTheUnsavedDotShowsInTheTitle(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.resize(80, 24)
-	titleRow := func() string { return strings.SplitN(h.view(), "\n", 2)[0] }
+	// The main pane's heading row sits right below the top bar and its rule.
+	titleRow := func() string { return strings.Split(h.view(), "\n")[2] }
 	h.press("enter", "enter", "end") // the end of the first rule's name
 	h.typeText("x")
 	h.press("esc", "esc")
@@ -536,6 +557,7 @@ func TestALoadErrorEditsNothing(t *testing.T) {
 		t.Fatalf("tests = %d, rules = %d, dirty = %v; want nothing changed",
 			len(h.w.doc.Tests), len(h.w.doc.Rules), h.w.dirty)
 	}
+	h.w.focus = shell.FocusSidebar // q quits only from the sidebar
 	h.press("q")
 	h.run()
 	if h.w.overlay != nil || !h.quit {
@@ -652,9 +674,9 @@ func TestTypingInAFormReachesThePreviewAndCheck(t *testing.T) {
 	if _, ok := h.topOf(paneRules).(*tupleForm); !ok {
 		t.Fatalf("top is %T, want the tuple form", h.topOf(paneRules))
 	}
-	h.press("tab", "tab") // user, relation, then the object
+	h.press("tab", "tab", "home") // user, relation, then the start of the object
 	h.typeText("x")
-	if pane := plain(h.w.preview.View(100, 40)); !strings.Contains(pane, "xorganization:org_1234567890abcdef") {
+	if pane := plain(h.w.preview.View(100, 40)); !strings.Contains(pane, "│ xorganization") {
 		t.Fatalf("the preview did not follow the keystroke:\n%s", pane)
 	}
 	h.settleDebounce()
@@ -934,5 +956,76 @@ func TestReplacedOverlayDropsMessagesIssuedBefore(t *testing.T) {
 	h.w.Update(after())
 	if rec.probes() != 1 {
 		t.Fatalf("a message for the current overlay was delivered %d times, want 1", rec.probes())
+	}
+}
+
+// A list starts under the heading's rule. Only what of its subtitle does not
+// fit beside the title comes between them, with one blank row after it. A
+// filter shows beside the title and moves nothing.
+func TestPaneListsStartUnderTheHeading(t *testing.T) {
+	findings := []mapping.Finding{{Rule: -1, Message: "first finding"}, {Rule: -1, Message: "second finding"}}
+	for _, tc := range []struct {
+		title, typed string
+		open         func(h *wsHarness)
+	}{
+		{"Rules", "member-a", func(*wsHarness) {}},
+		{"Tests", "added", func(h *wsHarness) { h.press("3") }},
+		{"Tuples", "organ", openSelectedTuples},
+		{"Check", "first", func(h *wsHarness) {
+			h.w.check.set(findings, "", "", nil, nil, 0)
+			h.press("2")
+		}},
+	} {
+		for _, size := range [][2]int{{160, 40}, {100, 30}, {80, 24}, {60, 20}} {
+			t.Run(fmt.Sprintf("%s/%dx%d", tc.title, size[0], size[1]), func(t *testing.T) {
+				h := loadedWs(t, twoRules)
+				h.resize(size[0], size[1])
+				tc.open(h)
+				// above is the main pane's rows from the heading to the list's
+				// first item, the selected one.
+				above := func() []string {
+					rows := strings.Split(h.view(), "\n")[1:] // not the top bar
+					if !h.w.sh.Collapsed() {
+						for i, r := range rows {
+							_, rows[i], _ = strings.Cut(r, "│")
+						}
+					} else {
+						rows = rows[2:] // nor the line under it and the tabs
+					}
+					from := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, tc.title) })
+					n := slices.IndexFunc(rows[max(from, 0):], func(r string) bool { return strings.HasPrefix(strings.TrimSpace(r), "┃") })
+					if from < 0 || n < 0 {
+						t.Fatalf("no heading, or no selected item under it:\n%s", h.view())
+					}
+					return rows[from : from+n]
+				}
+				_, sub := h.w.stacks[h.w.active].Heading()
+				before, want := above(), 2 // the title and its rule
+				if size[1] < 24 {
+					want = 1 // a short terminal has no rule
+				}
+				first, below, _ := strings.Cut(sub, "\n\n")
+				if !strings.Contains(before[0], first) {
+					below = sub
+					// Beside the preview a line that does not fit is dropped.
+					if h.w.active == paneRules && h.w.previewShown() {
+						below = ""
+					}
+				}
+				if below != "" {
+					w, _ := h.w.mainSize()
+					want += len(strings.Split(ansi.Wrap(below, w, ""), "\n")) + 1
+				}
+				if len(before) != want {
+					t.Errorf("the list starts %d rows under the title, want %d:\n%s", len(before), want, h.view())
+				}
+				h.press("/")
+				h.typeText(tc.typed)
+				h.run()
+				if got := above(); len(got) != len(before) || !strings.Contains(got[0], "filter: "+tc.typed) {
+					t.Errorf("filtering moved the list from row %d to %d, or does not show beside the title:\n%s", len(before), len(got), h.view())
+				}
+			})
+		}
 	}
 }

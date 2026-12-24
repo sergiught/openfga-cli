@@ -30,7 +30,7 @@ func queryPanelModel(t *testing.T) tea.Model {
 }
 
 func TestQueryEditKeyAppliesMutation(t *testing.T) {
-	for _, k := range []string{"i", "enter", "tab", "shift+tab"} {
+	for _, k := range []string{"i", "enter"} {
 		t.Run(k, func(t *testing.T) {
 			tm := queryPanelModel(t)
 			tm, _ = tm.Update(key(k))
@@ -38,22 +38,6 @@ func TestQueryEditKeyAppliesMutation(t *testing.T) {
 				t.Fatalf("%q should leave editing observable on the returned model", k)
 			}
 		})
-	}
-}
-
-// tab and shift+tab cycle the mode before entering the form; both mutations
-// have to survive together, since the form is rebuilt from the new mode.
-func TestQueryEditTabCyclesModeAndEdits(t *testing.T) {
-	tm := queryPanelModel(t)
-	before := tm.(Model).qmode
-
-	tm, _ = tm.Update(key("tab"))
-	m := tm.(Model)
-	if !m.editing {
-		t.Fatal("tab should leave editing observable on the returned model")
-	}
-	if m.qmode == before {
-		t.Fatal("tab should also advance the query mode")
 	}
 }
 
@@ -77,7 +61,7 @@ func TestQueryEditWithoutStoreAppliesStatus(t *testing.T) {
 	}
 }
 
-// onEnterSection's secQuery case runs the same call when descending into the
+// descendSection's secQuery case runs the same call when descending into the
 // panel, so it needs its own guard.
 func TestOnEnterSectionQueryAppliesMutation(t *testing.T) {
 	m := newTestModel().(Model)
@@ -85,9 +69,11 @@ func TestOnEnterSectionQueryAppliesMutation(t *testing.T) {
 	m.focus = shell.FocusPanel
 	var tm tea.Model = m
 
-	// A digit jump lands in the panel, which is what triggers onEnterSection's
-	// secQuery branch.
+	// Descending from the sidebar row is what starts query editing; a digit
+	// jump only focuses the panel.
 	tm, _ = tm.Update(key("6"))
+	tm, _ = tm.Update(key("esc"))
+	tm, _ = tm.Update(key("enter"))
 	got := tm.(Model)
 	if got.section != secQuery {
 		t.Fatalf("section = %v, want secQuery", got.section)

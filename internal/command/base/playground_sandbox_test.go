@@ -4,15 +4,19 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"charm.land/log/v2"
 	"github.com/spf13/cobra"
 
 	"github.com/sergiught/openfga-cli/internal/cli"
+	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/command/playground"
+	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 )
 
@@ -38,6 +42,7 @@ type fakeSession struct {
 	dirtyOnStop            bool
 	stopped, saved, closed int
 	path                   string
+	closeErr               error
 }
 
 func (f *fakeSession) Stop() error {
@@ -50,7 +55,7 @@ func (f *fakeSession) Save() error {
 	f.saved++
 	return os.WriteFile(f.path, []byte("new"), 0o600)
 }
-func (f *fakeSession) Close() error { f.closed++; return nil }
+func (f *fakeSession) Close() error { f.closed++; return f.closeErr }
 
 func TestPlaygroundQuit_NoPromptWhenClean(t *testing.T) {
 	configtest.Isolate(t)
@@ -203,13 +208,69 @@ func TestPlaygroundQuit_CancelledContextSkipsPrompt(t *testing.T) {
 	f := &fakeSession{dirty: true, path: filepath.Join(t.TempDir(), "p.db")}
 	var out bytes.Buffer
 	// The reader would answer yes; a cancelled context must not read it.
-	if err := finishSandbox(ctx, f, strings.NewReader("y\n"), &out, nil); err != nil {
-		t.Fatal(err)
+	if err := finishSandbox(ctx, f, strings.NewReader("y\n"), &out, nil); clierr.Code(err) != 130 || err.Error() != "canceled" {
+		t.Fatalf("err = %v, want canceled (130)", err)
 	}
 	if out.Len() != 0 {
 		t.Fatalf("prompted after cancellation: %q", out.String())
 	}
 	if f.saved != 0 || f.closed != 1 {
 		t.Fatalf("saved=%d closed=%d, want 0/1", f.saved, f.closed)
+	}
+}
+
+func TestPlaygroundExitCodeBySignal(t *testing.T) {
+	// SIGINT, SIGTERM and SIGHUP all cancel the same context, so they share
+	// one exit path: 130 and the message "canceled".
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	// Whatever the TUI returned (library text, or nil) collapses to one error.
+	for _, in := range []error{nil, errors.New("program was killed: context canceled")} {
+		err := playgroundCanceled(ctx, in)
+		if got := clierr.Code(err); got != 130 {
+			t.Errorf("code = %d, want 130", got)
+		}
+		if err.Error() != "canceled" {
+			t.Errorf("message = %q, want %q", err.Error(), "canceled")
+		}
+	}
+	if err := playgroundCanceled(context.Background(), nil); err != nil {
+		t.Errorf("uncancelled ctx: err = %v, want nil", err)
+	}
+}
+
+func TestPlaygroundNonTTYMessageOmitsUnusedFlag(t *testing.T) {
+	t.Setenv("CLAUDECODE", "")
+	t.Setenv("OPENFGA_AGENT_MODE", "0")
+	run := func(args ...string) string {
+		t.Helper()
+		root := New(cli.New(log.New(io.Discard), config.New(), "test")).Command()
+		root.SetArgs(append([]string{"playground"}, args...))
+		root.SetIn(strings.NewReader(""))
+		root.SetOut(io.Discard)
+		root.SetErr(io.Discard)
+		err := root.Execute()
+		if err == nil {
+			t.Fatal("playground ran without a terminal")
+		}
+		return err.Error()
+	}
+	if msg := run(); strings.Contains(msg, "--no-input") {
+		t.Errorf("message names an unused flag: %q", msg)
+	}
+	if msg := run("--no-input"); !strings.Contains(msg, "--no-input") {
+		t.Errorf("message omits the passed flag: %q", msg)
+	}
+}
+
+func TestAnInterruptedPlaygroundStillReportsAFailedStop(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := finishSandbox(ctx, &fakeSession{closeErr: errors.New("disk full")}, strings.NewReader(""), &bytes.Buffer{}, errors.New("program was killed"))
+	if got := clierr.Code(err); got != 130 {
+		t.Errorf("code = %d, want 130", got)
+	}
+	if err == nil || !strings.Contains(err.Error(), "canceled") || !strings.Contains(err.Error(), "disk full") {
+		t.Errorf("err = %v, want both the interruption and the failure", err)
 	}
 }

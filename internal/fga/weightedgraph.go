@@ -53,11 +53,10 @@ type wgEdge struct {
 
 // weightedGraph is the expanded, weight-annotated view of an authorization model.
 type weightedGraph struct {
-	schema string
-	nodes  []*wgNode
-	edges  []wgEdge
-	index  map[string]*wgNode
-	opSeq  int
+	nodes []*wgNode
+	edges []wgEdge
+	index map[string]*wgNode
+	opSeq int
 }
 
 // buildWeightedGraph expands a model into its weighted graph.
@@ -71,7 +70,7 @@ func buildWeightedGraph(m *openfga.AuthorizationModel) weightedGraph {
 
 	wc := &weightCalc{rules: rules, directs: directs, state: map[string]int{}, memo: map[string]map[string]int{}}
 
-	g := weightedGraph{schema: m.SchemaVersion, index: map[string]*wgNode{}}
+	g := weightedGraph{index: map[string]*wgNode{}}
 
 	for _, td := range m.TypeDefinitions {
 		if len(td.Relations) == 0 {
@@ -347,9 +346,8 @@ func operatorParts(rule openfga.Userset) (name string, children []openfga.Userse
 
 // --- rendering ---
 //
-// Reuses diagram.go's low-level canvas, layout, A* pathfinder and glyph helpers,
-// but draws boxes and routes edges with per-node-kind and per-edge-kind colors
-// (the primary diagram's drawBox/routeEdges hardcode a single palette).
+// Reuses diagram.go's low-level canvas, card frame and glyph helpers, but colors
+// names per node kind and lays out and routes its own edges.
 
 func (g weightedGraph) render() string {
 	if len(g.nodes) == 0 {
@@ -371,44 +369,59 @@ func (g weightedGraph) render() string {
 	return g.header() + "\n\n" + c.String()
 }
 
-func (g weightedGraph) header() string {
-	nodes := strings.Join([]string{
-		colorRune('●', style.Primary) + " " + style.Faint.Render("relation"),
-		colorRune('●', style.Violet) + " " + style.Faint.Render("direct group"),
-		colorRune('●', style.Green) + " " + style.Faint.Render("type"),
-		colorRune('▢', style.Muted) + " " + style.Faint.Render("operator"),
-	}, "  ")
-	edges := strings.Join([]string{
-		colorRune('─', style.Green) + " " + style.Faint.Render("direct"),
-		colorRune('─', style.Cyan) + " " + style.Faint.Render("rewrite"),
-		colorRune('─', style.Amber) + " " + style.Faint.Render("ttu"),
-		colorRune('─', style.Violet) + " " + style.Faint.Render("logical"),
-	}, "  ")
-	l1 := style.Subtitle.Render("schema "+style.SanitizeTerminal(g.schema)) + "    " +
-		style.Faint.Render("weighted graph") + "    " + nodes
-	l2 := edges + "    " + style.Faint.Render("v diagram") + "    " + style.Faint.Render("↑↓←→ pan")
-	return l1 + "\n" + l2
+// hasUnbounded reports whether any node carries an unbounded (∞) weight, the
+// case the legend has to explain.
+func (g weightedGraph) hasUnbounded() bool {
+	for _, n := range g.nodes {
+		for _, w := range n.weights {
+			if w == weightRecursive {
+				return true
+			}
+		}
+	}
+	return false
 }
 
-// wgBoxStyle is the per-node-kind box palette. A nil head means an unfilled
-// header (plain label), used to de-emphasize operator nodes.
+func (g weightedGraph) header() string {
+	item := func(r rune, fg color.Color, label string) string {
+		return colorRune(r, fg) + " " + style.Faint.Render(label)
+	}
+	nodes := strings.Join([]string{
+		item('●', style.Primary, "relation"),
+		item('●', style.Violet, "direct group"),
+		item('●', style.Green, "type"),
+		item('▢', style.Muted, "operator"),
+	}, "  ")
+	edges := strings.Join([]string{
+		item('─', style.Green, "direct"),
+		item('─', style.Cyan, "rewrite"),
+		item('─', style.Amber, "ttu"),
+		item('─', style.Violet, "logical"),
+	}, "  ")
+	if !g.hasUnbounded() {
+		return style.Faint.Render("cost view") + "   " + nodes + "   " + edges
+	}
+	// The ∞ entry needs the room "view" takes, to stay on one line.
+	return style.Faint.Render("cost") + "   " + nodes + "   " + edges + "   " + item('∞', style.Amber, "unbounded")
+}
+
+// wgBoxStyle is how a node kind colors its card's name; the border is the same
+// for all, since the ports stamped on it take the line's color.
 type wgBoxStyle struct {
-	border color.Color
-	headBG color.Color
-	headFG color.Color
-	bold   bool
+	name color.Color
+	bold bool
 }
 
 func styleFor(kind wgKind) wgBoxStyle {
 	switch kind {
 	case wgOperator:
-		return wgBoxStyle{border: style.Subtle, headFG: style.Muted}
+		return wgBoxStyle{name: style.Muted}
 	case wgGrouping:
-		return wgBoxStyle{border: style.Subtle, headBG: style.Violet, headFG: style.OnAccent, bold: true}
+		return wgBoxStyle{name: style.Violet, bold: true}
 	case wgType:
-		return wgBoxStyle{border: style.Subtle, headBG: style.Green, headFG: style.OnAccent, bold: true}
+		return wgBoxStyle{name: style.Green, bold: true}
 	default: // wgRelation
-		return wgBoxStyle{border: style.Subtle, headBG: style.Primary, headFG: style.OnAccent, bold: true}
+		return wgBoxStyle{name: style.Primary, bold: true}
 	}
 }
 
@@ -430,23 +443,18 @@ func (g weightedGraph) toBoxes() ([]*nodeBox, map[string]wgBoxStyle, []DiagramEd
 	styles := make(map[string]wgBoxStyle, len(g.nodes))
 	for _, n := range g.nodes {
 		b := &nodeBox{typ: n.id}
-		b.title = styledRunes(n.display, style.Fg) // fg overridden by drawWeightedBox
+		b.title = styledRunes(n.display, nil) // colored by drawWeightedBox
 		// The label + color carry the node kind, so the verbose type line is
 		// dropped; only the weights remain in the body (terminals have none).
 		if wtext := formatWeights(n.weights); wtext != "" {
 			b.rows = append(b.rows, weightRow(wtext, n.weights))
 		}
-		b.innerW = len(b.title)
+		b.innerW = len(b.title) + 2 // room for the inset name and a trailing dash
 		for _, row := range b.rows {
-			if len(row) > b.innerW {
-				b.innerW = len(row)
-			}
+			b.innerW = max(b.innerW, len(row))
 		}
 		b.w = b.innerW + 4
-		b.h = 3
-		if len(b.rows) > 0 {
-			b.h += 1 + len(b.rows)
-		}
+		b.h = 3 // a card with no weights keeps one empty row for its ports
 		boxes = append(boxes, b)
 		styles[n.id] = styleFor(n.kind)
 	}
@@ -470,63 +478,14 @@ func (k wgEdgeKind) routeKind() string {
 	}
 }
 
-// drawWeightedBox mirrors diagram.go's drawBox but takes a per-kind palette and
-// supports an unfilled (plain-label) header for operator nodes.
+// drawWeightedBox draws a card like the model diagram's, its name colored by
+// kind and the weights directly under it.
 func drawWeightedBox(c *canvas, b *nodeBox, st wgBoxStyle) {
-	bc := st.border
-	left, right := b.x, b.x+b.w-1
-	top := b.y
-	innerStart := b.x + 2
-
-	c.set(left, top, scell{r: '╭', fg: bc})
-	c.set(right, top, scell{r: '╮', fg: bc})
-	for x := left + 1; x < right; x++ {
-		c.set(x, top, scell{r: '─', fg: bc})
-	}
-
-	ty := top + 1
-	c.set(left, ty, scell{r: '│', fg: bc})
-	c.set(right, ty, scell{r: '│', fg: bc})
-	if st.headBG != nil {
-		for x := left + 1; x < right; x++ {
-			c.set(x, ty, scell{r: ' ', bg: st.headBG})
+	drawFrame(c, b, style.Subtle, st.name, st.bold)
+	for j, row := range b.rows {
+		for i, s := range row {
+			c.set(b.x+2+i, b.y+1+j, s)
 		}
-	}
-	for i := 0; i < b.innerW; i++ {
-		s := scell{r: ' ', fg: st.headFG, bg: st.headBG, bold: st.bold}
-		if i < len(b.title) {
-			s.r = b.title[i].r
-		}
-		c.set(innerStart+i, ty, s)
-	}
-
-	rowY := ty + 1
-	if len(b.rows) > 0 {
-		c.set(left, rowY, scell{r: '├', fg: bc})
-		c.set(right, rowY, scell{r: '┤', fg: bc})
-		for x := left + 1; x < right; x++ {
-			c.set(x, rowY, scell{r: '─', fg: bc})
-		}
-		rowY++
-		for _, row := range b.rows {
-			c.set(left, rowY, scell{r: '│', fg: bc})
-			c.set(right, rowY, scell{r: '│', fg: bc})
-			for i := 0; i < b.innerW; i++ {
-				s := scell{r: ' '}
-				if i < len(row) {
-					s = row[i]
-				}
-				c.set(innerStart+i, rowY, s)
-			}
-			rowY++
-		}
-	}
-
-	bottom := b.y + b.h - 1
-	c.set(left, bottom, scell{r: '╰', fg: bc})
-	c.set(right, bottom, scell{r: '╯', fg: bc})
-	for x := left + 1; x < right; x++ {
-		c.set(x, bottom, scell{r: '─', fg: bc})
 	}
 }
 
@@ -621,6 +580,12 @@ func newLayered(boxes []*nodeBox, edges []DiagramEdge) *layered {
 			continue
 		}
 		r := eroute{kind: e.Kind, nodes: []*lnode{a}}
+		if a.col > b.col {
+			// A line going back leaves where this card's lines arrive and
+			// arrives where they leave, so both ends need a second row.
+			a.h, a.box.h = 4, 4
+			b.h, b.box.h = 4, 4
+		}
 		if a.col != b.col {
 			step := 1
 			if b.col < a.col {
@@ -748,55 +713,21 @@ func (l *layered) position() (int, int) {
 
 // route paints every edge as a clean orthogonal polyline through its virtual
 // nodes and returns the border marks (source ports + one arrowhead per target).
+// Lines enter a card on its first inner row and leave from its last.
 func (l *layered) route(c *canvas) []portMark {
-	// Assign each real source's outgoing edges a distinct exit row; bundle each
-	// target's incoming edges to its title row.
-	outBy := map[*lnode][]*eroute{}
-	for i := range l.routes {
-		r := &l.routes[i]
-		src := r.nodes[0]
-		outBy[src] = append(outBy[src], r)
-	}
-	exitRow := map[*eroute]int{}
-	for src, rs := range outBy {
-		if src.box == nil {
-			for _, r := range rs {
-				exitRow[r] = src.y
-			}
-			continue
-		}
-		// Exit on the body rows (below the title + separator); terminals with no
-		// body exit from their single title row.
-		lo, hi := src.y+3, src.y+src.h-2
-		if src.h <= 3 {
-			lo, hi = src.y+1, src.y+1
-		}
-		if hi < lo {
-			hi = lo
-		}
-		sort.SliceStable(rs, func(i, j int) bool { return last(*rs[i]).order < last(*rs[j]).order })
-		for i, r := range rs {
-			if len(rs) == 1 {
-				exitRow[r] = (lo + hi) / 2
-			} else {
-				exitRow[r] = lo + (i+1)*(hi-lo)/(len(rs)+1)
-			}
-		}
-	}
-
 	var marks []portMark
 	seenArrow := map[*lnode]int{} // bitmask: 1 = right entry drawn, 2 = left entry drawn
 	for i := range l.routes {
 		r := &l.routes[i]
 		col := wgEdgeColor(r.kind)
 		src, dst := r.nodes[0], last(*r)
-		entryRow := dst.y + 1
+		entryRow, exitRow := dst.y+1, src.y+src.h-2
 
-		pts := l.polyline(r, exitRow[r], entryRow)
+		pts := l.polyline(r, exitRow, entryRow)
 		paintPolyline(c, pts, col)
 
 		if dst.col >= src.col { // rightward: exit right, enter left
-			marks = append(marks, portMark{src.x + src.w - 1, exitRow[r], '├', col})
+			marks = append(marks, portMark{src.x + src.w - 1, exitRow, '├', col})
 			if seenArrow[dst]&1 == 0 {
 				seenArrow[dst] |= 1
 				marks = append(marks,
@@ -805,7 +736,7 @@ func (l *layered) route(c *canvas) []portMark {
 				)
 			}
 		} else { // leftward back-edge: exit left, enter right
-			marks = append(marks, portMark{src.x, exitRow[r], '┤', col})
+			marks = append(marks, portMark{src.x, exitRow, '┤', col})
 			if seenArrow[dst]&2 == 0 {
 				seenArrow[dst] |= 2
 				marks = append(marks,

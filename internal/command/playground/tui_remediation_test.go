@@ -178,7 +178,7 @@ func TestUnrelatedLoadingDoesNotHideQueryResult(t *testing.T) {
 	m.hasResult = true
 	m.result = queryResultMsg{title: "completed result", lines: []string{"document:1"}}
 	body := m.queryBody()
-	if !strings.Contains(body, "completed result") || strings.Contains(body, "running…") {
+	if !strings.Contains(body, "document:1") || strings.Contains(body, "asking…") {
 		t.Fatalf("unrelated load hid the completed query result:\n%s", body)
 	}
 }

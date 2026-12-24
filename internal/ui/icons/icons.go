@@ -7,6 +7,9 @@ package icons
 import (
 	"fmt"
 	"os"
+	"strings"
+
+	"charm.land/bubbles/v2/spinner"
 )
 
 // Mode selects a glyph capability rung.
@@ -24,6 +27,7 @@ const (
 // Set holds every glyph the UI uses.
 type Set struct {
 	Profile, Store, Model, Tuple, Change, Query, Assert, APILog string
+	Brand                                                       string // the app badge's mark
 	Dot, Caret, Check, Cross                                    string
 	CapL, CapR                                                  string // powerline chip caps
 }
@@ -34,12 +38,14 @@ var sets = map[Mode]Set{
 		Change: "\U0000F021", Query: "\U0000F002", Assert: "\U0000F058", APILog: "\U0000F022",
 		Dot: "●", Caret: "❯", Check: "✓", Cross: "✗",
 		CapL: "\U0000E0B6", CapR: "\U0000E0B4",
+		Brand: "◆",
 	},
 	ModeUnicode: {
-		Profile: "◉", Store: "▣", Model: "◈", Tuple: "≡", Change: "⇅", Query: "◆", Assert: "✦", APILog: "⇄",
+		Profile: "◉", Store: "⬢", Model: "⬡", Tuple: "⊞", Change: "⇅", Query: "⌕", Assert: "✦", APILog: "⇄",
 		Dot: "●", Caret: "❯", Check: "✓", Cross: "✗",
+		Brand: "◆",
 	},
-	ModeOff: {Check: "✓", Cross: "✗", Dot: "●"},
+	ModeOff: {Check: "+", Cross: "x", Dot: "*"},
 }
 
 var (
@@ -84,3 +90,49 @@ func Current() Mode { return currentMode }
 
 // I returns the active glyph set.
 func I() Set { return current }
+
+// asciiKeys spells the arrow and enter marks, and the en dash of "1–9", of key
+// hints in plain ASCII, and the mark of a cut list as an ellipsis.
+// Longer runs come first so "↑↓←→" is not read as four separate keys.
+var asciiKeys = strings.NewReplacer(
+	"↑↓←→", "arrows", "↑ ↓", "up down", "↑↓", "up/down", "←→", "left/right",
+	"↵", "enter", "⏎", "enter", "↑", "up", "↓", "down", "←", "left", "→", "right",
+	"⋯", "…", "▸", ">", "▾", "v", "▏", "|", "●", "*", "○", ".", "›", ">", "‹", "<", "–", "-",
+)
+
+// ASCII rewrites the arrows, enter mark and expand markers in a hint or label
+// to plain ASCII when glyphs are off, and returns s unchanged otherwise. It is
+// for rendering only: callers keep the original string for key matching.
+func ASCII(s string) string {
+	if currentMode != ModeOff {
+		return s
+	}
+	return asciiKeys.Replace(s)
+}
+
+// Spinner is the busy-spinner frame set: braille dots, or a plain ASCII line
+// when glyphs are off.
+func Spinner() spinner.Spinner {
+	if currentMode == ModeOff {
+		return spinner.Line
+	}
+	return spinner.Dot
+}
+
+// ArrowLeft is the leftward counterpart of Arrow: "←", or "<-" when glyphs are
+// off.
+func ArrowLeft() string {
+	if currentMode == ModeOff {
+		return "<-"
+	}
+	return "←"
+}
+
+// Arrow is the "points to" mark between two names: "→", or "->" when glyphs
+// are off.
+func Arrow() string {
+	if currentMode == ModeOff {
+		return "->"
+	}
+	return "→"
+}

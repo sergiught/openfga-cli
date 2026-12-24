@@ -1,6 +1,9 @@
 package mapping_test
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -510,5 +513,157 @@ func TestMissingTypesSkipsTemplates(t *testing.T) {
 	}
 	if got := mapping.MissingTypes(d, nil); got != nil {
 		t.Fatalf("no model: missing = %v, want none", got)
+	}
+}
+
+func TestLintLiteralWithoutType(t *testing.T) {
+	const (
+		tuple = "tuple"
+		iter  = "iterator tuple"
+		filt  = "filter"
+	)
+	// lint is the blocking problems on field of a rule holding value there.
+	lint := func(where, field, value string) []mapping.Problem {
+		user, object := "user:1", "doc:1"
+		if field == "user" {
+			user = value
+		} else {
+			object = value
+		}
+		tup := mapping.Tuple{User: user, Relation: "member", Object: object}
+		r := mapping.Rule{Name: "r"}
+		switch where {
+		case tuple:
+			r.Tuples = []mapping.Tuple{tup}
+		case iter:
+			r.Iterator = &mapping.Iterator{Source: "input.ids", As: "id", Tuples: []mapping.Tuple{tup}}
+		case filt:
+			r.Filters = []mapping.TupleFilter{{User: user, Object: object, Action: "delete"}}
+		}
+		var out []mapping.Problem
+		for _, p := range mapping.Blocking(mapping.Lint(&mapping.Document{Rules: []mapping.Rule{r}}, nil)) {
+			if p.Field == field {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	all := []string{tuple, iter, filt}
+	tuples := []string{tuple, iter}
+	for _, tc := range []struct {
+		where        []string
+		field, value string
+		want         string // "" for no problem
+	}{
+		{tuples, "object", "nope", `object "nope" is not type:id`},
+		{tuples, "object", "doc:", `object "doc:" is not type:id`},
+		{tuples, "object", ":x", `object ":x" is not type:id`},
+		{tuples, "object", "{{ t }}:", `object "{{ t }}:" is not type:id`},
+		{tuples, "object", ":{{ x }}", `object ":{{ x }}" is not type:id`},
+		{tuples, "user", "anne", `user "anne" is not type:id`},
+		{tuples, "user", "user:", `user "user:" is not type:id`},
+		{tuples, "user", "group:eng#", `user "group:eng#" is not type:id#relation`},
+		{tuples, "user", "group:#member", `user "group:#member" is not type:id#relation`},
+		{[]string{filt}, "object", "nope", `the filter object "nope" needs a type: use "nope:" for every nope, or "nope:<id>"`},
+		{[]string{filt}, "object", ":x", `the filter object ":x" needs a type before the colon, as in "team:" or "team:<id>"`},
+		{[]string{filt}, "object", "doc:", ""},
+		{[]string{filt}, "object", "{{ t }}:", ""},
+		{[]string{filt}, "user", "anne", `user "anne" is not type:id`},
+		{[]string{filt}, "user", ":x", `user ":x" is not type:id`},
+		{[]string{filt}, "user", "group:eng#", `user "group:eng#" is not type:id#relation`},
+		// A filter may name every user, or userset, of a type.
+		{[]string{filt}, "user", "user:", ""},
+		{[]string{filt}, "user", "group:#member", ""},
+		{all, "object", "doc:1", ""},
+		{all, "object", "{{ x }}", ""},
+		{all, "object", "doc:{{ x }}", ""},
+		{all, "object", "{{ t }}:1", ""},
+		{all, "object", "doc-{{ x }}", ""},
+		{all, "object", `{{ t + ":" }}`, ""},
+		{all, "user", "user:*", ""},
+		{all, "user", "group:eng#member", ""},
+		{all, "user", "group:{{ g }}#member", ""},
+		{all, "user", `user:{{ a + "#" }}`, ""},
+		{all, "user", "{{ x }}", ""},
+	} {
+		for _, where := range tc.where {
+			got := lint(where, tc.field, tc.value)
+			switch {
+			case tc.want == "" && len(got) != 0:
+				t.Errorf("%s %s %q: %+v, want none", where, tc.field, tc.value, got)
+			case tc.want != "" && (len(got) != 1 || got[0].Message != tc.want || got[0].Item != 1):
+				t.Errorf("%s %s %q: %+v, want one %q", where, tc.field, tc.value, got, tc.want)
+			}
+		}
+	}
+	// A field not yet filled in has its own finding, and only that one.
+	for _, where := range all {
+		if got := lint(where, "object", " "); len(got) != 1 || strings.Contains(got[0].Message, "type:id") {
+			t.Errorf("%s with no object: %+v", where, got)
+		}
+	}
+}
+
+// A blank value is not a filled-in one: validate must report it, and Lint,
+// which asks for a missing field itself, must say so only once.
+func TestABlankUserOrObjectIsReportedOnce(t *testing.T) {
+	const tupleRule = `version: "1"
+rules:
+  - name: r
+    when: input.type == "added"
+    tuples:
+      - user: %q
+        relation: member
+        object: %q
+`
+	const filterRule = `version: "1"
+rules:
+  - name: r
+    when: input.type == "removed"
+    tuple_filters:
+      - user: %q
+        object: %q
+        action: delete
+`
+	for name, tc := range map[string]struct{ src, field string }{
+		"tuple user":    {fmt.Sprintf(tupleRule, "  ", "doc:1"), "user"},
+		"tuple object":  {fmt.Sprintf(tupleRule, "user:1", "  "), "object"},
+		"filter user":   {fmt.Sprintf(filterRule, "  ", "doc:1"), "user"},
+		"filter object": {fmt.Sprintf(filterRule, "user:1", "  "), "object"},
+	} {
+		path := filepath.Join(t.TempDir(), "mapping.yaml")
+		if err := os.WriteFile(path, []byte(tc.src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := mapping.LoadDraft(path)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := mapping.Check(f, nil); len(got) != 1 {
+			t.Errorf("%s: Check = %+v, want one finding", name, got)
+		}
+		var n int
+		for _, p := range mapping.Lint(f.Doc, nil) {
+			if p.Field == tc.field {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("%s: Lint = %+v, want one on %s", name, mapping.Lint(f.Doc, nil), tc.field)
+		}
+	}
+}
+
+func TestLintReportsAUsersetWithNoRelationOnce(t *testing.T) {
+	ix := mapping.IndexModel(testModel())
+	d := &mapping.Document{Rules: []mapping.Rule{{
+		Name:    "r",
+		Tuples:  []mapping.Tuple{{User: "group:eng#", Relation: "member", Object: "organization:1"}},
+		Filters: []mapping.TupleFilter{{User: "group:eng#", Relation: "member", Object: "organization:"}},
+	}}}
+	ps := mapping.Lint(d, ix)
+	want := `user "group:eng#" is not type:id#relation`
+	if len(ps) != 2 || ps[0].Message != want || ps[1].Message != want || ps[0].Section == ps[1].Section {
+		t.Fatalf("problems = %+v", ps)
 	}
 }

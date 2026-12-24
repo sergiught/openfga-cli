@@ -4,7 +4,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
+
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
 )
 
 // weightModel exercises every cost path: a direct terminal (cheap), a computed
@@ -91,9 +95,9 @@ func TestCostBuckets(t *testing.T) {
 		want      costBucket
 		glyph     rune
 	}{
-		{1, false, bucketCheap, '●'},
-		{2, false, bucketModerate, '●'},
-		{3, false, bucketModerate, '●'},
+		{1, false, bucketCheap, '◦'},
+		{2, false, bucketModerate, '◉'},
+		{3, false, bucketModerate, '◉'},
 		{4, false, bucketExpensive, '●'},
 		{10, false, bucketExpensive, '●'},
 		{-1, true, bucketRecursive, '∞'},
@@ -114,6 +118,24 @@ func TestWeightLegend(t *testing.T) {
 	for _, want := range []string{"cheap", "moderate", "costly", "recursive"} {
 		if !strings.Contains(l, want) {
 			t.Errorf("weightLegend() missing %q: %s", want, l)
+		}
+	}
+}
+
+// Each cost tier has its own glyph, so the tiers stay apart without colour
+// (mono) in the legend and on the graph rows that use the same markers.
+func TestCostLegendDistinctInMono(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	style.Apply(theme.Mono())
+	seen := map[rune]string{}
+	for name, b := range map[string]costBucket{"cheap": bucketCheap, "moderate": bucketModerate, "costly": bucketExpensive, "recursive": bucketRecursive} {
+		g := bucketGlyph(b)
+		if prev, dup := seen[g]; dup {
+			t.Errorf("%s and %s share glyph %q", prev, name, g)
+		}
+		seen[g] = name
+		if !strings.Contains(ansi.Strip(weightLegend()), string(g)+" "+name) {
+			t.Errorf("legend does not pair %q with %q: %s", g, name, ansi.Strip(weightLegend()))
 		}
 	}
 }

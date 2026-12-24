@@ -1,6 +1,8 @@
 package apilog
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -91,9 +93,10 @@ type roundTripper struct {
 	apiHost           string
 	configuredHeaders []string
 
-	mu      sync.Mutex
-	lastURL string
-	attempt int
+	mu         sync.Mutex
+	lastURL    string
+	lastFailed bool
+	attempt    int
 }
 
 func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -116,7 +119,7 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	start := time.Now()
 	resp, err := rt.base.RoundTrip(req)
 	e.Elapsed = time.Since(start)
-	e.Attempt = rt.nextAttempt(e.URL)
+	e.Attempt = rt.nextAttempt(e.URL, retryable(req, resp, err))
 	if reqCapture != nil {
 		e.ReqBody = reqCapture.body()
 	}
@@ -212,18 +215,31 @@ func (r *recordingBody) Close() error {
 	return err
 }
 
-// nextAttempt returns 1 for a fresh URL and increments for consecutive
-// RoundTrips of the same URL, so back-to-back SDK retries roll up as attempts.
-func (rt *roundTripper) nextAttempt(url string) int {
+// nextAttempt returns 1 for a new request and counts up while consecutive
+// RoundTrips of one URL follow a failed call, so back-to-back SDK retries roll
+// up as attempts. failed says whether this call is one worth retrying.
+func (rt *roundTripper) nextAttempt(url string, failed bool) int {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	if url == rt.lastURL {
+	if url == rt.lastURL && rt.lastFailed {
 		rt.attempt++
 	} else {
 		rt.lastURL = url
 		rt.attempt = 1
 	}
+	rt.lastFailed = failed
 	return rt.attempt
+}
+
+// retryable reports whether a call failed in a way that may be retried: no
+// answer, a rate limit or a server error. Not every such call is (a write is not
+// repeated on a 5xx), so the same call made again by hand counts as an attempt
+// too. A call its caller cancelled did not fail.
+func retryable(req *http.Request, resp *http.Response, err error) bool {
+	if err != nil {
+		return !errors.Is(req.Context().Err(), context.Canceled)
+	}
+	return resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= http.StatusInternalServerError
 }
 
 // redactHeaders clones h and masks credentials and session material commonly

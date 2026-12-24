@@ -284,7 +284,7 @@ func TestStartEscInTheForkEmptiesTheDocument(t *testing.T) {
 	h.press("/")
 	h.typeText("user.created")
 	h.press("enter", "enter")
-	h.press("esc", "esc") // recipe back to the pick, then out of the fork
+	h.press("esc", "esc", "esc") // recipe back to the pick, its filter, then out of the fork
 	c := h.s.st.items[0].(*start)
 	if h.s.st.Depth() != 1 || h.s.quit || h.s.chosen != nil || len(c.s.Doc.Rules) != 0 {
 		t.Fatalf("depth = %d, quit = %v, rules = %d", h.s.st.Depth(), h.s.quit, len(c.s.Doc.Rules))
@@ -293,7 +293,8 @@ func TestStartEscInTheForkEmptiesTheDocument(t *testing.T) {
 	h.choose("New from Auth0 events")
 	h.press("enter", "/")
 	h.typeText("user.created")
-	h.press("enter", "enter", "enter", "esc")
+	// esc on the name goes back one step, to the preview (TestNameFileEscReturnsToPreview).
+	h.press("enter", "enter", "enter", "esc", "esc", "esc", "esc")
 	if h.s.st.Depth() != 1 || len(c.s.Doc.Rules) != 0 {
 		t.Fatalf("depth = %d, rules = %d", h.s.st.Depth(), len(c.s.Doc.Rules))
 	}
@@ -473,5 +474,55 @@ func TestAppKeepsStartToastsForTheWorkspace(t *testing.T) {
 	a.Update(wsKey("enter"))
 	if !a.ws.toasts.Active() {
 		t.Fatal("the start screen's toast was dropped with it")
+	}
+}
+
+func TestStartFooterListsItsKeys(t *testing.T) {
+	h := newStartHarness(t, nil)
+	keys := strings.Join(h.s.st.Keys(), "|")
+	for _, want := range []string{"↑↓ move", "↵ open", "o browse", "/ filter", "esc quit"} {
+		if !strings.Contains(keys, want) {
+			t.Errorf("footer %q lacks %q", keys, want)
+		}
+	}
+}
+
+func TestStartFooterFollowsTheFilter(t *testing.T) {
+	h := newStartHarness(t, nil)
+	normal := strings.Join(h.s.st.Keys(), "|")
+	h.press("/")
+	keys := strings.Join(h.s.st.Keys(), "|")
+	if strings.Contains(keys, "o browse") || strings.Contains(keys, "esc quit") ||
+		!strings.Contains(keys, "↵ accept filter") || !strings.Contains(keys, "esc clear filter") {
+		t.Fatalf("filter footer = %q", keys)
+	}
+	h.press("esc")
+	if got := strings.Join(h.s.st.Keys(), "|"); got != normal {
+		t.Fatalf("after esc the footer is %q, want %q", got, normal)
+	}
+}
+
+// With a filter applied the first esc clears it and a second one quits, as in
+// the playground; the footer says which one esc does.
+func TestStartEscClearsAnAppliedFilterBeforeQuitting(t *testing.T) {
+	h := newStartHarness(t, nil)
+	normal := strings.Join(h.s.st.Keys(), "|")
+	h.press("/")
+	h.typeText("Auth0")
+	h.press("enter")
+	keys := strings.Join(h.s.st.Keys(), "|")
+	if !strings.Contains(keys, "esc clear filter") || strings.Contains(keys, "esc quit") {
+		t.Fatalf("applied-filter footer = %q", keys)
+	}
+	h.press("esc")
+	if h.s.quit {
+		t.Fatal("esc quit with a filter applied, want it to clear the filter")
+	}
+	if got := strings.Join(h.s.st.Keys(), "|"); got != normal {
+		t.Fatalf("after clearing, footer = %q, want %q", got, normal)
+	}
+	h.press("esc")
+	if !h.s.quit {
+		t.Fatal("a second esc did not quit")
 	}
 }

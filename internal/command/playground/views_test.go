@@ -1,17 +1,31 @@
 package playground
 
 import (
+	"io"
+	"regexp"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/openfga-cli/internal/optimize"
+	"github.com/sergiught/openfga-cli/internal/optimize/bench"
 
+	"charm.land/log/v2"
 	"github.com/sergiught/go-openfga/openfga"
 
+	"github.com/sergiught/openfga-cli/internal/apilog"
+	"github.com/sergiught/openfga-cli/internal/cli"
+	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/dsl"
+	"github.com/sergiught/openfga-cli/internal/modeltest"
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
 
@@ -21,7 +35,7 @@ func newPaneModel(value string, totalW int) Model {
 	sh.SetSize(totalW, 30)
 	ed := vimedit.New()
 	ed.SetValue(value)
-	return Model{sh: sh, editor: ed}
+	return Model{sh: sh, editor: ed, clock: motion.NewClock(), cli: cli.New(log.New(io.Discard), config.New(), "test")}
 }
 
 func TestEditorBodyShowsFooterOnError(t *testing.T) {
@@ -99,6 +113,7 @@ func TestResizeReflowsEditorScrollAfterShrink(t *testing.T) {
 	m.historyList = uilist.New()
 	m.editorOpen = true
 	m.ready = true
+	m.clock = motion.NewClock()
 
 	// A generous size first: the editor is tall enough that the whole buffer
 	// fits, so editorTop stays 0.
@@ -158,7 +173,7 @@ func TestEditorBodyPaneShrinksForTallFooter(t *testing.T) {
 	}
 }
 
-func TestTuplePreviewUsesUsersetAndConditionRows(t *testing.T) {
+func TestTuplePreviewUsesTupleNotationAndConditionRows(t *testing.T) {
 	m := newPaneModel("", 100)
 	m.tuples = []openfga.Tuple{{Key: openfga.TupleKey{
 		User: "user:anne", Relation: "viewer", Object: "document:roadmap",
@@ -170,13 +185,14 @@ func TestTuplePreviewUsesUsersetAndConditionRows(t *testing.T) {
 	m.tuplesList.SelectIndex(0)
 
 	_, card := m.tuplePreview()
-	for _, want := range []string{"document:roadmap#viewer@user:anne", "in_hours", `"tz":"UTC"`} {
+	card = ansi.Strip(card)
+	for _, want := range []string{"anne", "── viewer ──", "roadmap", "in_hours", `"tz":"UTC"`} {
 		if !strings.Contains(card, want) {
 			t.Fatalf("tuple preview missing %q, got:\n%s", want, card)
 		}
 	}
-	if strings.Contains(card, "user:anne viewer document:roadmap") {
-		t.Fatalf("tuple preview should not use the space-separated form, got:\n%s", card)
+	if strings.Contains(card, "document:roadmap#viewer@user:anne") {
+		t.Fatalf("tuple preview should draw user, relation, object, got:\n%s", card)
 	}
 }
 
@@ -210,14 +226,14 @@ func TestAssertionPreviewShowsContextualTuplesAndContext(t *testing.T) {
 	m.assertionsList.SelectIndex(0)
 
 	title, card := m.assertionPreview()
-	if title != "Assertion" {
-		t.Fatalf("want title Assertion, got %q", title)
+	if title != "Selected assertion" {
+		t.Fatalf("want title Selected assertion, got %q", title)
 	}
 	for _, want := range []string{
-		"document:roadmap#viewer@user:anne", // main tuple as userset
+		"user:anne viewer document:roadmap", // main tuple, user relation object
 		"allow",                             // expectation
-		"org:acme#member@user:anne",         // contextual tuple
-		"folder:plans#parent@document:roadmap [in_hours]", // conditioned contextual tuple
+		"user:anne member org:acme",         // contextual tuple
+		"document:roadmap parent folder:plans [in_hours]", // conditioned contextual tuple
 		"Contextual Tuples",
 		`"hour":9`, // context JSON
 	} {
@@ -268,6 +284,511 @@ func TestSidebarNavDigitsMatchTheirBinding(t *testing.T) {
 		if got := tm.(Model).section; got != section(i) {
 			t.Fatalf("tab %q advertises [%s], but pressing it lands on %q",
 				sectionNames[i], it.Key, sectionNames[got])
+		}
+	}
+}
+
+// At a small terminal the help overlay is taller than the screen: it keeps its
+// border inside the frame and scrolls its content with the arrow keys.
+func TestHelpOverlayIsCappedAndScrolls(t *testing.T) {
+	m := newTestModel()
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 70, Height: 24})
+	m, _ = m.Update(key("3")) // Model has the longest help
+	m, _ = m.Update(key("?"))
+	first := ansi.Strip(m.(Model).viewString())
+	lines := strings.Split(first, "\n")
+	if len(lines) != 24 {
+		t.Fatalf("frame is %d rows, want 24", len(lines))
+	}
+	if !strings.Contains(first, "╭") || !strings.Contains(first, "╰") || !strings.Contains(first, "more") {
+		t.Fatalf("help overlay should be a closed box with a scroll hint:\n%s", first)
+	}
+	if strings.Contains(first, "ctrl+c") {
+		t.Fatalf("the last help row should start below the fold:\n%s", first)
+	}
+	for i := 0; i < 80; i++ {
+		m, _ = m.Update(key("down"))
+	}
+	last := ansi.Strip(m.(Model).viewString())
+	if !strings.Contains(last, "ctrl+c") || strings.Contains(last, " more") || !strings.Contains(last, "↑↓ pgup/pgdn scroll · ? / esc / q / ↵ close") {
+		t.Fatalf("scrolling down should reach the end of the help, footer kept, no more cue:\n%s", last)
+	}
+	if !strings.Contains(last, "╭") || !strings.Contains(last, "╰") {
+		t.Fatalf("the border moved:\n%s", last)
+	}
+	m, _ = m.Update(key("esc"))
+	if m.(Model).helpOpen {
+		t.Error("esc should still close the help")
+	}
+	m, _ = m.Update(key("?"))
+	if got := ansi.Strip(m.(Model).viewString()); strings.Contains(got, "ctrl+c") {
+		t.Errorf("reopening the help should start at the top:\n%s", got)
+	}
+}
+
+// Every section carries a dim counter at the right of its heading and a
+// position at the right of the status line; none of them is left blank.
+func TestEverySectionHasHeadingAndStatusCounters(t *testing.T) {
+	m := newTestModel().(Model)
+	m.recorder = apilog.NewRecorder(10)
+	m.recorder.Add(apilog.Entry{Method: "GET", URL: "http://x/stores", Status: 200})
+	m.recorder.Add(apilog.Entry{Method: "GET", URL: "http://x/models", Status: 200})
+	m.wb.files = []*modeltest.TestFile{{Path: "a.test.yaml", Tests: []modeltest.Test{{Name: "t1"}, {Name: "t2"}, {Name: "t3"}}}}
+	m.history = []histEntry{{mode: "check", vals: [3]string{"user:a", "r", "doc:b"}}}
+	for _, c := range []struct {
+		sec            section
+		heading, state string
+	}{
+		{secTestResults, "3 tests in 1 file", "file 1/1"},
+		{secQuery, "1 recent query", "field 1/"},
+		{secAPILogs, "2 requests", "request 1/2"},
+		{secAssertions, "1 assertion", "assertion 1/1"},
+	} {
+		m.section = c.sec
+		if got := m.sectionStatus(); got != c.heading {
+			t.Errorf("%s heading counter = %q, want %q", sectionNames[c.sec], got, c.heading)
+		}
+		if got := m.positionText(); !strings.Contains(got, c.state) {
+			t.Errorf("%s status counter = %q, want it to contain %q", sectionNames[c.sec], got, c.state)
+		}
+	}
+}
+
+// The footer's actions name the keys of the mode that has the keyboard, the same keys
+// the status line lists: the form's while a query is being edited, the
+// optimizer's and the DSL editor's own rather than the Model graph's.
+func TestFooterActionsFollowTheModeThatHasTheKeyboard(t *testing.T) {
+	m := newTestModel().(Model)
+	m.storeID = "s1"
+	m.section = secQuery
+	m.focus = shell.FocusPanel
+	if !strings.Contains(ansi.Strip(footerText(m)), "↵ edit") {
+		t.Fatalf("idle query footer = %q", ansi.Strip(footerText(m)))
+	}
+	m.editing = true
+	if m.focus != shell.FocusPanel {
+		t.Errorf("a focused query form means the panel has focus, got %v", m.focus)
+	}
+	tb := ansi.Strip(footerText(m))
+	for _, want := range []string{"field", "↵ next", "ctrl+s run"} {
+		if !strings.Contains(tb, want) {
+			t.Errorf("editing footer %q lacks %q", tb, want)
+		}
+	}
+	if strings.Contains(tb, "i edit") {
+		t.Errorf("editing footer still shows the idle keys: %q", tb)
+	}
+	m.editing = false
+	m.section = secModel
+	m.opt.view, m.opt.keys = optReview, make([]optimize.FindingKey, 1)
+	if tb := ansi.Strip(footerText(m)); !strings.Contains(tb, "accept") || strings.Contains(tb, "weighted") {
+		t.Errorf("optimizer footer = %q", tb)
+	}
+	m.opt.view = optNone
+	m.editorOpen = true
+	if tb := ansi.Strip(footerText(m)); !strings.Contains(tb, "apply") || strings.Contains(tb, "weighted") {
+		t.Errorf("DSL editor footer = %q", tb)
+	}
+}
+
+// Clicking a footer action fires its key: "a add" on Tuples opens the tuple form.
+func TestClickingAFooterActionFiresItsKey(t *testing.T) {
+	m := newTestModel().(Model)
+	m.storeID = "s1"
+	m.section = secTuples
+	m.focus = shell.FocusPanel
+	m.width, m.height = 140, 40
+	m.resize()
+	frame := strings.Split(ansi.Strip(m.viewString()), "\n")
+	row := len(frame) - 1
+	col := lipgloss.Width(frame[row][:strings.Index(frame[row], "a add")])
+	if m.formKind != formNone {
+		t.Fatal("a form is already open")
+	}
+	next, _ := m.Update(tea.MouseClickMsg{X: col + 1, Y: row, Button: tea.MouseLeft})
+	if got := next.(Model).formKind; got == formNone {
+		t.Errorf("clicking \"a add\" in the footer opened no form")
+	}
+}
+
+func footerText(m Model) string {
+	acts, _ := m.footerActions()
+	parts := make([]string, len(acts))
+	for i, a := range acts {
+		parts[i] = a.Key + " " + a.Label
+	}
+	return strings.Join(parts, "  ")
+}
+
+// There is one hint bar: the footer carries the section's actions and the
+// exit/help tail, and no frame has a second hint row under the top rule.
+func TestFooterCarriesTheSectionActionsAndNoToolbarRow(t *testing.T) {
+	m := newTestModel().(Model)
+	m.storeID = "s1"
+	m.section = secTuples
+	m.focus = shell.FocusPanel
+	m.width, m.height = 140, 40
+	frame := strings.Split(ansi.Strip(m.viewString()), "\n")
+	foot := frame[len(frame)-1]
+	for _, want := range []string{"a add", "d delete", "r reload", "esc back", "? more"} { // "y copy" is the one left out
+		if !strings.Contains(foot, want) {
+			t.Errorf("footer %q lacks %q", foot, want)
+		}
+	}
+	for y := 0; y < 3; y++ {
+		if strings.Contains(frame[y], "a add") {
+			t.Errorf("row %d still carries a hint row: %q", y, frame[y])
+		}
+	}
+	if !strings.Contains(frame[2], "Tuples") {
+		t.Errorf("the heading must follow the rule: %q", frame[2])
+	}
+}
+
+// The optimizer's heading names where you are, like the DSL editor's does.
+func TestOptimizerHasABreadcrumb(t *testing.T) {
+	m := newTestModel().(Model)
+	m.section = secModel
+	m.opt.view = optReview
+	if got := m.mainTitle(); got != "Model ▸ Optimize" {
+		t.Errorf("title = %q", got)
+	}
+}
+
+// A narrow main pane gives the list the larger share, because a row is a long
+// identifier that is cut where the card beside it only wraps.
+func TestNarrowMainPaneGivesTheListPriority(t *testing.T) {
+	if lw := listPaneWidth(70); lw*2 <= 70 {
+		t.Errorf("narrow list share = %d of 70, want more than half", lw)
+	}
+	if got, want := listPaneWidth(150), splitListWidth(150); got != want {
+		t.Errorf("wide list width = %d, want %d", got, want)
+	}
+	nm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: 115, Height: 40}) // main pane ~84: still split, list-first
+	mm := nm.(Model)
+	w, _ := mm.sh.MainSize()
+	if got := mm.tuplesList.Model.Width(); got != listPaneWidth(w) && !mm.compact {
+		t.Errorf("tuples list width = %d, want %d", got, listPaneWidth(w))
+	}
+}
+
+// With glyphs off the nav is plain words: no row is left carrying a bare ✓.
+func TestIconsOffNoCheckmark(t *testing.T) {
+	prev := icons.Current()
+	t.Cleanup(func() { icons.Apply(prev) })
+	icons.Apply(icons.ModeOff)
+	m := newTestModel().(Model)
+	for _, it := range m.sidebarNav() {
+		if strings.Contains(it.Icon+it.Label, "✓") {
+			t.Errorf("nav item %q carries a checkmark: icon %q", it.Label, it.Icon)
+		}
+	}
+}
+
+func TestTopBarElidesModelID(t *testing.T) {
+	const id = "01HZXABCDEFGHJKMNPQRSTVWXY" // 26 characters
+	m := newTestModel()
+	m, _ = m.Update(modelLoadedMsg{modelID: id, graph: sampleGraph()})
+	mm := m.(Model)
+	want := midElide(id)
+	if got := mm.topBarPills().Model.Text; got != want {
+		t.Fatalf("top bar model text = %q, want %q", got, want)
+	}
+	top := strings.SplitN(mm.viewString(), "\n", 2)[0]
+	if !strings.Contains(ansi.Strip(top), want) || strings.Contains(ansi.Strip(top), id) {
+		t.Fatalf("top bar should show the elided id %q: %q", want, ansi.Strip(top))
+	}
+	probe := lipgloss.NewStyle().Foreground(style.Orange).Render("x")
+	orange := probe[:strings.Index(probe, "x")]
+	if !strings.Contains(top, orange) {
+		t.Errorf("model id should stay orange: %q", top)
+	}
+}
+
+func TestModelFooterLabels(t *testing.T) {
+	m := newTestModel()
+	m, _ = m.Update(key("3"))
+	m, _ = m.Update(key("tab")) // edges act on a selected card
+	foot := footerText(m.(Model))
+	for _, want := range []string{"a edges", "v cost view"} {
+		if !strings.Contains(foot, want) {
+			t.Errorf("model footer missing %q: %q", want, foot)
+		}
+	}
+}
+
+// boxMargins returns the blank columns left and right of the rounded box in a
+// frame, from its top border row.
+func boxMargins(t *testing.T, view string) (int, int) {
+	t.Helper()
+	for _, ln := range strings.Split(ansi.Strip(view), "\n") {
+		if l := strings.Index(ln, "╭"); l >= 0 {
+			rs := []rune(ln)
+			lc := len([]rune(ln[:l]))
+			rc := -1
+			for i, r := range rs {
+				if r == '╮' {
+					rc = i
+				}
+			}
+			if rc < 0 {
+				continue
+			}
+			return lc, len(rs) - 1 - rc
+		}
+	}
+	t.Fatalf("no box in view:\n%s", ansi.Strip(view))
+	return 0, 0
+}
+
+func TestOverlaysCentredInWindow(t *testing.T) {
+	open := map[string]func(Model) Model{
+		"palette": func(m Model) Model {
+			nm, _ := m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+			return nm.(Model)
+		},
+		"help": func(m Model) Model {
+			nm, _ := m.Update(key("?"))
+			return nm.(Model)
+		},
+		"dialog": func(m Model) Model {
+			nm, _ := m.Update(key("a")) // add profile form
+			return nm.(Model)
+		},
+	}
+	for name, fn := range open {
+		m := newTestModel().(Model)
+		nm, _ := m.Update(tea.WindowSizeMsg{Width: 150, Height: 40})
+		m = fn(nm.(Model))
+		l, r := boxMargins(t, m.viewString())
+		if d := l - r; d < -1 || d > 1 {
+			t.Errorf("%s: margins %d/%d differ by more than 1", name, l, r)
+		}
+	}
+}
+
+func TestGlyphsOffNoGlyphs(t *testing.T) {
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	// Box drawing, block elements, dashes and the arrows and enter mark the off
+	// mode keeps on purpose: they are structure, not glyphs.
+	kept := func(r rune) bool {
+		return (r >= 0x2500 && r <= 0x259F) || r == '·' || r == '…' || r == '—' || r == '–'
+	}
+	check := func(name, view string) {
+		t.Helper()
+		seen := map[rune]bool{}
+		for _, r := range view {
+			if r > 0x2000 && !kept(r) && !seen[r] {
+				seen[r] = true
+				t.Errorf("%s: glyphs off, but %q (U+%04X) remains", name, r, r)
+			}
+		}
+	}
+	m := newTestModel().(Model)
+	m.assertions = append(m.assertions, m.assertions[0])
+	m.assertResults = []assertResult{
+		{ran: true, expected: true, got: true, pass: true},
+		{ran: true, expected: false, got: true, pass: false},
+	}
+	m.populateAssertions()
+	m.history = []histEntry{
+		{mode: "check", vals: [3]string{"user:anne", "viewer", "document:roadmap"}, ok: true},
+		{mode: "check", vals: [3]string{"user:bob", "viewer", "document:roadmap"}, ok: false},
+		{mode: "list-objects", vals: [3]string{"user:anne", "viewer", "document"}},
+	}
+	m.result = queryResultMsg{badge: true, ok: true, mode: "check", vals: m.history[0].vals}
+	m.hasResult = true
+	m.toasts.Push(toast.Success, "saved")
+	m.toasts.Push(toast.Error, "failed")
+	var tm tea.Model = m
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	for _, k := range []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"} {
+		sm, _ := tm.Update(key(k))
+		view := ansi.Strip(sm.(Model).viewString())
+		if sm.(Model).section == secModel {
+			// The Model section draws the authorization graph: its weight dots,
+			// inherited marker and port arrows are diagram notation, not UI
+			// glyphs, and the same drawing is used outside the TUI.
+			view = strings.NewReplacer("◦", "", "◉", "", "●", "", "∞", "", "⇡", "", "▸", "", "←", "", "→", "").Replace(view)
+		}
+		check("section "+k, view)
+		if sm.(Model).section == secAssertions && (!strings.Contains(view, "x FAIL") || !strings.Contains(view, "+ PASS")) {
+			t.Errorf("assertions should show the ASCII fail mark:\n%s", view)
+		}
+		// Assertions: select a row so the detail pane renders its Result row.
+		if sm.(Model).section == secAssertions {
+			dm, _ := sm.Update(key("tab"))
+			check("assertions detail", ansi.Strip(dm.(Model).viewString()))
+		}
+	}
+
+	// With results present: passing and failing badges, tree and detail.
+	rm := seedTreeModel(t)
+	wm, _ := rm.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	rm = wm.(Model)
+	check("tests with results", ansi.Strip(rm.viewString()))
+	for range 2 { // onto the failing test
+		wm, _ = rm.Update(key("down"))
+		rm = wm.(Model)
+	}
+	check("failing test selected", ansi.Strip(rm.viewString()))
+
+	// Overlays and transient states: busy marker and spinner, palette, help,
+	// the optimizer, the history picker, and every section's footer.
+	om := newTestModel().(Model)
+	om.history = m.history
+	om.loading = true
+	var ot tea.Model = om
+	ot, _ = ot.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	check("loading", ansi.Strip(ot.(Model).viewString()))
+	om = ot.(Model)
+	om.loading = false
+	for name, mut := range map[string]func(*Model){
+		"palette":      func(x *Model) { x.paletteOpen = true },
+		"help":         func(x *Model) { x.helpOpen = true },
+		"optimizer":    func(x *Model) { x.opt.view = optBench; x.opt.safeN = 2; x.opt.profile = &bench.Result{} },
+		"optimizer-ok": func(x *Model) { x.opt.view = optReview },
+	} {
+		x := om
+		mut(&x)
+		check(name, ansi.Strip(x.viewString()))
+	}
+	lm := om
+	lm.recorder = apilog.NewRecorder(apiLogHistory)
+	lm.recorder.Add(sampleEntry())
+	lm.refreshAPILogVP()
+	lt, _ := tea.Model(lm).Update(key("9"))
+	check("api logs with an entry", ansi.Strip(lt.(Model).viewString()))
+	for _, sec := range []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"} {
+		sm, _ := ot.Update(key(sec))
+		for _, k := range []string{"tab", "?", "esc", "H"} {
+			sm2, _ := sm.Update(key(k))
+			if sm2.(Model).section == secModel {
+				continue
+			}
+			check("section "+sec+" after "+k, ansi.Strip(sm2.(Model).viewString()))
+		}
+		for _, k := range []string{"ctrl+k", "?"} {
+			sm2, _ := sm.Update(key(k))
+			v := ansi.Strip(sm2.(Model).viewString())
+			if sm2.(Model).section == secModel {
+				v = strings.NewReplacer("◦", "", "◉", "", "●", "", "∞", "", "⇡", "", "▸", "", "←", "", "→", "").Replace(v)
+			}
+			check("section "+sec+" "+k, v)
+		}
+	}
+}
+
+func TestSidebarNoIconGapWhenGlyphsOff(t *testing.T) {
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	m := newTestModel().(Model)
+	nm, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	view := ansi.Strip(nm.(Model).viewString())
+	for _, want := range []string{" 2 Stores", " 3 Model", " 8 Tests", " 9 API Logs"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("sidebar should put the label right after the key column, missing %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestCostViewNaming(t *testing.T) {
+	m := newTestModel()
+	m, _ = m.Update(key("3"))
+	m, _ = m.Update(key("enter"))
+	m, _ = m.Update(key("v"))
+	view := ansi.Strip(m.(Model).viewString())
+	if !strings.Contains(view, "cost view") || strings.Contains(view, "weighted graph") {
+		t.Errorf("cost screen should be called cost view, never weighted graph:\n%s", view)
+	}
+}
+
+// The tree's header names no keys, so the footer must name both that close it.
+func TestResolutionFooterNamesTheCloseKeys(t *testing.T) {
+	q := newTestModel().(Model)
+	q.section, q.focus, q.showRes = secQuery, shell.FocusPanel, true
+	footer := strings.Join(q.statusKeys(), " | ")
+	for _, want := range []string{"w close", "esc close"} {
+		if !strings.Contains(footer, want) {
+			t.Errorf("footer = %q, want %q", footer, want)
+		}
+	}
+}
+
+func TestSectionSubtitleShownOnWideTitleRow(t *testing.T) {
+	m := newTestModel()
+	nm, _ := m.Update(tea.WindowSizeMsg{Width: 150, Height: 40})
+	nm, _ = nm.Update(key("2"))
+	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Stores  isolated sets of models and tuples") {
+		t.Errorf("Stores subtitle missing:\n%s", v)
+	}
+	if got := sectionSubtitles[secQuery]; got != "ask who can access what" {
+		t.Errorf("Tuple Queries subtitle = %q, want the plain-language line, not the mode strip's words", got)
+	}
+	nm, _ = nm.Update(key("6"))
+	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Tuple Queries  ask who can access what") {
+		t.Errorf("Tuple Queries subtitle missing:\n%s", v)
+	}
+	if len(sectionSubtitles) != len(sectionNames) {
+		t.Fatalf("%d subtitles for %d sections", len(sectionSubtitles), len(sectionNames))
+	}
+}
+
+var tuplesHelpRow = regexp.MustCompile(`│\s+(?:up/down|/|f)\s{2,}(move|filter the loaded rows|server filter)\s*│`)
+
+const foldedChromeRunes = "↑↓←→↵⏎●▸▾▏›"
+
+// Glyphs off folds the dialog's chrome, never the store name the user sees in
+// it: the name is server data.
+func TestDeleteConfirmKeepsDataGlyphsWithGlyphsOff(t *testing.T) {
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	m := newTestModel().(Model)
+	m.confirm = &confirmAction{action: "Delete store", subject: "a→b · c", require: "a→b · c", run: func(*Model) tea.Cmd { return nil }}
+	got := ansi.Strip(m.viewString())
+	if !strings.Contains(got, "a→b · c") {
+		t.Errorf("the store name was rewritten:\n%s", got)
+	}
+	_, body := m.dialogContent()
+	hint := ansi.Strip(body)
+	hint = hint[strings.LastIndex(hint, "\n")+1:]
+	if i := strings.IndexAny(hint, foldedChromeRunes); i >= 0 {
+		t.Errorf("hint line %q keeps chrome glyph %q", hint, hint[i:i+3])
+	}
+}
+
+// With glyphs off the help overlay is laid out on the folded key names, so
+// every description in a block starts in the same column and no line outgrows
+// the terminal.
+func TestHelpOverlayAlignedWithGlyphsOff(t *testing.T) {
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	m := newTestModel()
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m, _ = m.Update(key("4"))
+	mm := m.(Model)
+	mm.helpOpen = true
+	lines := strings.Split(ansi.Strip(mm.viewString()), "\n")
+	col := -1
+	for _, l := range lines {
+		if w := lipgloss.Width(l); w > 120 {
+			t.Errorf("line %d wide, terminal is 120: %q", w, l)
+		}
+		if sm := tuplesHelpRow.FindStringSubmatchIndex(l); sm != nil {
+			if c := lipgloss.Width(l[:sm[2]]); col < 0 {
+				col = c
+			} else if c != col {
+				t.Errorf("description starts at column %d, want %d: %q", c, col, l)
+			}
+		}
+	}
+	if col < 0 {
+		t.Fatal("no help rows found")
+	}
+	for _, l := range lines {
+		if i := strings.IndexAny(l, foldedChromeRunes); i >= 0 {
+			t.Errorf("help overlay keeps chrome glyph %q: %q", l[i:i+3], l)
 		}
 	}
 }

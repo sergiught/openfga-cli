@@ -754,3 +754,180 @@ func TestExplicitUnspecifiedConsistencyIsSent(t *testing.T) {
 		t.Fatalf("request body = %s, want the explicit UNSPECIFIED to survive the client default", got)
 	}
 }
+
+// newUndecidedServer answers batch-check with the given result per relation; a
+// relation with no entry is left out of the response.
+func newUndecidedServer(t *testing.T, results map[string]map[string]any) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req openfga.BatchCheckRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		// One chunk can be made to fail as a whole.
+		for _, c := range req.Checks {
+			if c.TupleKey.Relation == "boom" {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"code":"validation_error","message":"chunk refused"}`))
+				return
+			}
+		}
+		result := map[string]any{}
+		for _, c := range req.Checks {
+			if res, ok := results[c.TupleKey.Relation]; ok {
+				result[c.CorrelationID] = res
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"result": result})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func runListRelations(t *testing.T, apiURL string, asJSON bool, relations ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	output.Plain = true
+	t.Cleanup(func() { output.Plain = false })
+	a := newQueryCLI(t, apiURL)
+	a.JSON = asJSON
+	cmd := New(a).listRelationsCmd()
+	var out, errOut bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	args := []string{"user:anne", "document:roadmap"}
+	for _, r := range relations {
+		args = append(args, "--relation", r)
+	}
+	cmd.SetArgs(args)
+	err = cmd.Execute()
+	return out.String(), errOut.String(), err
+}
+
+var (
+	relationHolds = map[string]any{"allowed": true}
+	needsContext  = map[string]any{"error": map[string]any{"message": "missing context parameter 'hour'"}}
+)
+
+func TestListRelationsUndecidedAmongAllowedFails(t *testing.T) {
+	srv := newUndecidedServer(t, map[string]map[string]any{
+		"viewer": relationHolds, "editor": needsContext, "owner": relationHolds, "admin": needsContext,
+	})
+	out, _, err := runListRelations(t, srv.URL, false, "viewer", "editor", "owner", "admin")
+	if out != "viewer\nowner\n" {
+		t.Errorf("stdout = %q, want the relations that hold", out)
+	}
+	want := "2 of 4 relation(s) could not be checked (editor, admin): missing context parameter 'hour'"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+	if got := clierr.Code(err); got != clierr.CodeError {
+		t.Errorf("exit code = %d, want %d", got, clierr.CodeError)
+	}
+}
+
+func TestListRelationsOnlyUndecidedDoesNotSayNoRelations(t *testing.T) {
+	srv := newUndecidedServer(t, map[string]map[string]any{"viewer": needsContext})
+	out, errOut, err := runListRelations(t, srv.URL, false, "viewer")
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if out != "" || strings.Contains(errOut, "no relations") {
+		t.Errorf("stdout = %q, stderr = %q, want neither a relation nor \"no relations\"", out, errOut)
+	}
+}
+
+func TestListRelationsUndecidedKeepsJSONArray(t *testing.T) {
+	srv := newUndecidedServer(t, map[string]map[string]any{"viewer": relationHolds, "editor": needsContext})
+	out, _, err := runListRelations(t, srv.URL, true, "viewer", "editor")
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	var got []string
+	if jerr := json.Unmarshal([]byte(out), &got); jerr != nil || len(got) != 1 || got[0] != "viewer" {
+		t.Fatalf("stdout = %q, want the array [viewer] (%v)", out, jerr)
+	}
+}
+
+func TestListRelationsMissingAnswerIsUndecided(t *testing.T) {
+	srv := newUndecidedServer(t, map[string]map[string]any{"viewer": relationHolds})
+	out, _, err := runListRelations(t, srv.URL, false, "viewer", "editor")
+	if out != "viewer\n" {
+		t.Errorf("stdout = %q", out)
+	}
+	if err == nil || !strings.Contains(err.Error(), "(editor): no result returned") {
+		t.Fatalf("err = %v, want editor reported as unanswered", err)
+	}
+}
+
+func TestListRelationsSanitizesServerReason(t *testing.T) {
+	srv := newUndecidedServer(t, map[string]map[string]any{
+		"viewer": {"error": map[string]any{"message": "bad \x1b[31mcontext\x1b]0;pwn\a"}},
+	})
+	_, _, err := runListRelations(t, srv.URL, false, "viewer")
+	if err == nil || strings.ContainsAny(err.Error(), "\x1b\a") || !strings.Contains(err.Error(), "context") {
+		t.Fatalf("err = %q, want the reason without control characters", err)
+	}
+}
+
+func TestListRelationsFailedChunkKeepsWhatIsKnown(t *testing.T) {
+	results := map[string]map[string]any{}
+	var relations []string
+	for i := range 50 {
+		rel := fmt.Sprintf("r%d", i)
+		relations = append(relations, rel)
+		results[rel] = map[string]any{"allowed": i == 0}
+	}
+	relations = append(relations, "boom") // the second chunk
+	srv := newUndecidedServer(t, results)
+	out, _, err := runListRelations(t, srv.URL, false, relations...)
+	if out != "r0\n" {
+		t.Errorf("stdout = %q, want what the first chunk answered", out)
+	}
+	if err == nil || !strings.Contains(err.Error(), "1 of 51 relation(s) could not be checked (boom)") ||
+		!strings.Contains(err.Error(), "chunk refused") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestListRelationsTransportErrorIsUnchanged(t *testing.T) {
+	srv := newUndecidedServer(t, nil)
+	out, _, err := runListRelations(t, srv.URL, true, "boom")
+	if out != "" {
+		t.Errorf("stdout = %q, want empty", out)
+	}
+	if err == nil || !strings.Contains(err.Error(), "chunk refused") || strings.Contains(err.Error(), "could not be checked") {
+		t.Fatalf("err = %v, want the transport error alone", err)
+	}
+}
+
+func TestListRelationsWithoutCandidatesAsksNothing(t *testing.T) {
+	srv := newListRelationsServer(t, nil)
+	cmd := New(newQueryCLI(t, srv.srv.URL)).listRelationsCmd()
+	var out, errOut bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	// The model's user type declares no relations.
+	cmd.SetArgs([]string{"user:anne", "user:bob"})
+	err := cmd.Execute()
+	if got := clierr.Code(err); got != clierr.CodeUsage {
+		t.Fatalf("exit code = %d, want usage; err=%v", got, err)
+	}
+	if out.Len() != 0 || srv.batchBody != "" {
+		t.Errorf("stdout %q, batch check %q; want neither", out.String(), srv.batchBody)
+	}
+}
+
+func TestListRelationsUndecidedKeepsYAMLList(t *testing.T) {
+	srv := newUndecidedServer(t, map[string]map[string]any{"viewer": relationHolds, "editor": needsContext})
+	a := newQueryCLI(t, srv.URL)
+	a.YAML = true
+	cmd := New(a).listRelationsCmd()
+	var out, errOut bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	cmd.SetArgs([]string{"user:anne", "document:roadmap", "--relation", "viewer", "--relation", "editor"})
+	if err := cmd.Execute(); err == nil {
+		t.Fatal("want an error for the undecided relation")
+	}
+	if out.String() != "- viewer\n" {
+		t.Errorf("stdout = %q, want a list of names", out.String())
+	}
+}

@@ -1,11 +1,15 @@
 package fga
 
 import (
+	"image/color"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/style"
 )
 
 // wgModel is the model-visualizer default model: nested (recursive) groups, a
@@ -124,7 +128,7 @@ func TestWeightedGraphEdgeKinds(t *testing.T) {
 func TestWeightedGraphRender(t *testing.T) {
 	out := ansi.Strip(buildWeightedGraph(wgModel()).render())
 	for _, want := range []string{
-		"weighted graph",              // legend
+		"cost   ● relation",           // legend
 		"document#viewer",             // relation node
 		"union",                       // operator node
 		"document#direct:viewer",      // grouping node
@@ -161,6 +165,148 @@ func TestWeightedGraphNoBoxCollision(t *testing.T) {
 				if r := c.at(x, y); r != ' ' && r != 0 {
 					t.Fatalf("edge glyph %q painted inside box %s at (%d,%d)", string(r), n.id, x, y)
 				}
+			}
+		}
+	}
+}
+
+// costGraphs is wgModel plus every sample model, weighted.
+func costGraphs(t *testing.T) map[string]weightedGraph {
+	t.Helper()
+	files, err := filepath.Glob("../sandbox/samples/*/model.fga")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no sample models: %v", err)
+	}
+	out := map[string]weightedGraph{"wg": buildWeightedGraph(wgModel())}
+	for _, f := range files {
+		dsl, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[filepath.Base(filepath.Dir(f))] = buildWeightedGraph(dslModel(t, string(dsl)))
+	}
+	return out
+}
+
+// costLayout places g's cards as render does, up to the routing.
+func costLayout(g weightedGraph) (*layered, *canvas) {
+	boxes, _, edges := g.toBoxes()
+	l := newLayered(boxes, edges)
+	l.order()
+	w, h := l.position()
+	return l, newCanvas(w, h)
+}
+
+func TestCostCardsMatchTheModelCards(t *testing.T) {
+	names := map[wgKind]color.Color{wgRelation: style.Primary, wgGrouping: style.Violet, wgType: style.Green, wgOperator: style.Muted}
+	for model, g := range costGraphs(t) {
+		t.Run(model, func(t *testing.T) {
+			out := g.render()
+			if strings.Contains(out, "48;2;") {
+				t.Error("cost view paints a background colour")
+			}
+			_, body, _ := strings.Cut(ansi.Strip(out), "\n\n")
+			var rows [][]rune
+			for _, line := range strings.Split(body, "\n") {
+				rows = append(rows, []rune(line))
+			}
+			l, c := costLayout(g)
+			_, styles, _ := g.toBoxes()
+			for id, n := range l.real {
+				node := g.index[id]
+				top := string(rows[n.y][n.x : n.x+n.w])
+				if want := "╭─ " + node.display + " ─"; !strings.HasPrefix(top, want) || !strings.HasSuffix(top, "╮") {
+					t.Errorf("%s: top border %q, want the name inset", id, top)
+				}
+				weights := formatWeights(node.weights)
+				if weights != "" {
+					weights = string(weightIcon) + " " + weights
+				}
+				// The inside is cleared, whatever line runs behind the card.
+				for y := n.y + 1; y < n.y+n.h-1; y++ {
+					want := ""
+					if y == n.y+1 {
+						want = weights
+					}
+					if got := strings.TrimSpace(string(rows[y][n.x+1 : n.x+n.w-1])); got != want {
+						t.Errorf("%s: row %d = %q, want %q", id, y-n.y, got, want)
+					}
+				}
+				drawWeightedBox(c, n.box, styles[id])
+				name := c.cells[n.y][n.x+3]
+				if name.fg != names[node.kind] || name.bold != (node.kind != wgOperator) {
+					t.Errorf("%s: name fg=%v bold=%v", id, name.fg, name.bold)
+				}
+				if corner := c.cells[n.y][n.x]; corner.fg != style.Subtle {
+					t.Errorf("%s: border fg=%v, want subtle", id, corner.fg)
+				}
+			}
+		})
+	}
+}
+
+func TestCostLegendIsOneLine(t *testing.T) {
+	bounded := 0
+	for model, g := range costGraphs(t) {
+		header := g.header()
+		if strings.Contains(WrapLegend(header, 120), "\n") {
+			t.Errorf("%s: legend wraps at 120 columns: %q", model, ansi.Strip(header))
+		}
+		plain := ansi.Strip(header)
+		want := "cost view   ● relation  ● direct group  ● type  ▢ operator   ─ direct  ─ rewrite  ─ ttu  ─ logical"
+		if g.hasUnbounded() {
+			// The longer legend drops "view" to stay on one line in the
+			// 108-column pane of a 145-column terminal.
+			want = strings.Replace(want, "cost view", "cost", 1) + "   ∞ unbounded"
+			if strings.Contains(WrapLegend(header, 108), "\n") {
+				t.Errorf("%s: legend wraps at 108 columns: %q", model, ansi.Strip(header))
+			}
+		} else {
+			bounded++
+		}
+		if plain != want {
+			t.Errorf("%s: legend = %q, want %q", model, plain, want)
+		}
+	}
+	if bounded == 0 {
+		t.Error("no model without an unbounded weight was checked")
+	}
+}
+
+func TestCostPortsKeepOffTheName(t *testing.T) {
+	for model, g := range costGraphs(t) {
+		l, c := costLayout(g)
+		for _, mk := range l.route(c) {
+			for id, n := range l.real {
+				if mk.x >= n.x && mk.x < n.x+n.w && (mk.y == n.y || mk.y == n.y+n.h-1) {
+					t.Errorf("%s: mark %q on the border of %s at row %d", model, mk.r, id, mk.y-n.y)
+				}
+			}
+		}
+	}
+}
+
+func TestCostLinesInAndOutNeverShareARow(t *testing.T) {
+	for model, g := range costGraphs(t) {
+		l, c := costLayout(g)
+		// An exit is one port mark on a card's side; an entry is a port mark
+		// plus an arrowhead beside it. More ports than arrowheads on a row with
+		// an arrowhead means a line leaves where another arrives.
+		marks := map[[2]int]int{}
+		arrows := map[[2]int]int{}
+		for _, mk := range l.route(c) {
+			switch mk.r {
+			case '▸':
+				arrows[[2]int{mk.x + 1, mk.y}]++
+			case '◂':
+				arrows[[2]int{mk.x - 1, mk.y}]++
+			default:
+				marks[[2]int{mk.x, mk.y}]++
+			}
+		}
+		for at, in := range arrows {
+			if marks[at] > in {
+				t.Errorf("%s: a line leaves and another enters at %v", model, at)
 			}
 		}
 	}

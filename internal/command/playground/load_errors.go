@@ -1,0 +1,322 @@
+package playground
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"mime"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/go-openfga/openfga"
+	"golang.org/x/oauth2"
+
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
+)
+
+// serverAnswer is how the server last answered, for the connection pill. A
+// server that could not be reached is connLost instead.
+type serverAnswer int
+
+const (
+	answerNone serverAnswer = iota
+	answerOK
+	answerRefused // 401 or 403
+	answerFailed
+)
+
+// heard notes how a request ended. An error that never reached a server says
+// nothing about it.
+func (m *Model) heard(err error) {
+	m.connLost = isConnErr(err)
+	if m.connLost {
+		m.rateLimitedUntil = time.Time{} // newer news than the 429 before it
+	}
+	switch {
+	case err == nil, isCallersMistake(err):
+		m.answer = answerOK
+	case isPermissionErr(err):
+		m.answer = answerRefused
+	case reachedServer(err):
+		m.answer = answerFailed
+	}
+}
+
+// forgetFailures drops what went wrong with the store or profile being left.
+func (m *Model) forgetFailures() {
+	m.loadErr = [len(m.loadErr)]error{}
+	m.rateLimitedUntil = time.Time{}
+	if m.recorder != nil {
+		_, m.apiSeen = m.recorder.Since(m.apiSeen) // the old answers are not read again
+	}
+	if m.connLost || m.answer != answerOK {
+		m.connLost, m.answer = false, answerNone
+	}
+}
+
+// connState is the connection pill's look and words.
+func (m Model) connState() (shell.ConnState, string) {
+	switch {
+	case !m.rateLimitedUntil.IsZero():
+		return shell.ConnOffline, "rate limited"
+	case m.connLost:
+		return shell.ConnLost, "connection lost"
+	case m.answer == answerRefused:
+		return shell.ConnOffline, "access refused"
+	case m.answer == answerFailed:
+		return shell.ConnOffline, "server error"
+	case m.answer == answerNone:
+		return shell.ConnPending, icons.ASCII("connecting…")
+	case m.storeID == "" && !m.storesLoaded:
+		return shell.ConnOffline, "disconnected"
+	}
+	return shell.ConnOnline, "connected"
+}
+
+// isCallersMistake reports an error the server explained as the request's
+// fault, or one with advice to give, which the server answers as a 500: the
+// connection that carried it works.
+func isCallersMistake(err error) bool {
+	var apiErr *openfga.ErrorResponse
+	if !errors.As(err, &apiErr) || notJSON(err) || (apiErr.Code == "" && apiErr.Message == "") {
+		return false
+	}
+	if queryAdvice(err) != "" {
+		return true
+	}
+	s := apiErr.StatusCode()
+	return s >= 400 && s < 500 && s != http.StatusUnauthorized && s != http.StatusForbidden &&
+		s != http.StatusTooManyRequests
+}
+
+func reachedServer(err error) bool {
+	var apiErr *openfga.ErrorResponse
+	if _, _, ok := tokenAnswer(err); ok {
+		return true
+	}
+	return errors.As(err, &apiErr) || notJSON(err)
+}
+
+// tokenAnswer is what a token server that was reached said instead of giving a
+// token: its status, and its error code and description if it sent any. The
+// rest of its reply is never shown, as it may hold secrets.
+func tokenAnswer(err error) (status int, said string, ok bool) {
+	var code, desc string
+	var re *oauth2.RetrieveError
+	switch {
+	case errors.As(err, &re):
+		if re.Response != nil {
+			status = re.Response.StatusCode
+		}
+		code, desc = re.ErrorCode, re.ErrorDescription
+	case err != nil && !errors.As(err, new(*openfga.ErrorResponse)):
+		// The private key JWT sign-in only has a message:
+		// "openfga: token endpoint returned 401: <reply>".
+		_, rest, found := strings.Cut(err.Error(), "token endpoint returned ")
+		if !found {
+			return 0, "", false
+		}
+		num, reply, _ := strings.Cut(rest, ": ")
+		n, numErr := strconv.Atoi(num)
+		if numErr != nil {
+			return 0, "", false
+		}
+		status = n
+		var body struct {
+			Code string `json:"error"`
+			Desc string `json:"error_description"`
+		}
+		if json.Unmarshal([]byte(reply), &body) == nil {
+			code, desc = body.Code, body.Desc
+		}
+	default:
+		return 0, "", false
+	}
+	said = code
+	if desc != "" {
+		said = strings.TrimPrefix(code+": "+desc, ": ")
+	}
+	return status, safeText(said), true
+}
+
+// tokenRefused reports a sign-in the token server turned down. Its own
+// failures, and its asking to slow down, say nothing about the credentials.
+func tokenRefused(err error) bool {
+	status, _, ok := tokenAnswer(err)
+	return ok && status < 500 && status != http.StatusTooManyRequests
+}
+
+// tokenReason is the failure of a token request, or "" for any other error.
+func tokenReason(err error) string {
+	status, said, ok := tokenAnswer(err)
+	if !ok {
+		return ""
+	}
+	if said == "" {
+		said = fmt.Sprintf("%d %s", status, http.StatusText(status))
+	}
+	if tokenRefused(err) {
+		return "The token server refused the sign-in: " + said
+	}
+	return "The token server answered " + said
+}
+
+// notJSON reports a reply that was not the API's, as a wrong API URL gets: a
+// body that would not decode, or an error page that says it is something else.
+func notJSON(err error) bool {
+	var syntax *json.SyntaxError
+	if errors.As(err, &syntax) {
+		return true
+	}
+	var apiErr *openfga.ErrorResponse
+	if !errors.As(err, &apiErr) || apiErr.Response == nil {
+		return false
+	}
+	kind, _, _ := mime.ParseMediaType(apiErr.Response.Header.Get("Content-Type"))
+	return kind != "" && !strings.HasSuffix(kind, "/json") && !strings.HasSuffix(kind, "+json")
+}
+
+// fromProxy reports a plain-text refusal that a proxy in front of the right
+// server sends: it says nothing about the URL.
+func fromProxy(err error) bool {
+	var apiErr *openfga.ErrorResponse
+	if !errors.As(err, &apiErr) || apiErr.Response == nil {
+		return false
+	}
+	kind, _, _ := mime.ParseMediaType(apiErr.Response.Header.Get("Content-Type"))
+	switch apiErr.StatusCode() {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable:
+		return kind == "text/plain"
+	}
+	return false
+}
+
+// tokenServer reports that the request which never got through was the one for
+// a token, and that server's host when the error names it. The sign-in posts
+// for its token from inside the API request, so its error is nested in that one.
+func tokenServer(err error) (host string, ok bool) {
+	var outer *url.Error
+	if !errors.As(err, &outer) {
+		return "", false
+	}
+	var inner *url.Error
+	if errors.As(outer.Err, &inner) && strings.EqualFold(inner.Op, "Post") {
+		if u, parseErr := url.Parse(inner.URL); parseErr == nil {
+			host = u.Host
+		}
+		return host, true
+	}
+	return "", strings.Contains(outer.Err.Error(), "cannot fetch token")
+}
+
+// failReason is why a load failed, without the request line or Go's decoder
+// wording where they say nothing the user can act on.
+func (m Model) failReason(err error) string {
+	var apiErr *openfga.ErrorResponse
+	var syntax *json.SyntaxError
+	switch {
+	case isConnErr(err):
+		if host, token := tokenServer(err); token {
+			if host == "" {
+				return "Can't reach the token server"
+			}
+			return "Can't reach the token server at " + safeText(host)
+		}
+		return "Can't reach " + safeURL(m.activeAPIURL())
+	case errors.As(err, &apiErr) && apiErr.Message == "" && apiErr.Code == "" && apiErr.Response != nil:
+		return fmt.Sprintf("The server answered %d %s", apiErr.StatusCode(), http.StatusText(apiErr.StatusCode()))
+	case errors.As(err, &syntax):
+		return "The reply is not JSON"
+	}
+	return errStr(err)
+}
+
+// failAdvice is what to do about it, or "". The playground's own server has no
+// profile to edit.
+func (m Model) failAdvice(sec section, err error) string {
+	switch {
+	case m.ephemeralProfile != "" && m.profile == m.ephemeralProfile:
+		return ""
+	case sec == secStores && isForbiddenErr(err):
+		return "This profile may not list stores. It can still use its own: press 1, then e"
+	case isPermissionErr(err):
+		return "Check this profile's sign-in: press 1, then e"
+	case notJSON(err) && !fromProxy(err):
+		return "Is the API URL right? Press 1, then e"
+	}
+	return ""
+}
+
+// loadFailed is the body of a section whose last load failed; what names the
+// section in its heading. Where the pane is short of rows the reason gives them
+// up first and then the advice, so that the way to retry stays.
+func (m Model) loadFailed(sec section, what string) (string, bool) {
+	err := m.loadErr[sec]
+	if err == nil {
+		return "", false
+	}
+	w, h := m.contentSize()
+	wrap := func(s string) []string {
+		if s == "" {
+			return nil
+		}
+		return strings.Split(ansi.Wrap(s, max(w, 1), ""), "\n")
+	}
+	title := "The " + what + " could not be read"
+	head, reason, advice := wrap(title), wrap(m.failReason(err)), wrap(m.failAdvice(sec, err))
+	// shell.EmptyState shows nothing but the title in a smaller pane than this.
+	centred := h >= 5 && w >= max(24, lipgloss.Width(title))
+	rows := h - 1 // the retry line
+	if centred {
+		rows-- // the title, on one row
+	} else {
+		rows -= len(head)
+	}
+	if keep := max(rows-len(advice), 1); len(reason) > keep {
+		reason = reason[:keep]
+		reason[keep-1] = ansi.Truncate(reason[keep-1], max(w-1, 0), "") + icons.ASCII("…")
+	}
+	if keep := max(rows-len(reason), 0); len(advice) > keep {
+		advice = advice[:keep]
+		if keep > 0 {
+			advice[keep-1] = ansi.Truncate(advice[keep-1], max(w-1, 0), "") + icons.ASCII("…")
+		}
+	}
+	lines := append(append(reason, advice...), "[r] try again")
+	if centred {
+		icon := sectionIcon(sec)
+		if len(lines)+3 > h {
+			icon = ""
+		}
+		return shell.EmptyState(icon, title, strings.Join(lines, "\n"), w, h), true
+	}
+	lines = append(head, lines...)
+	// Too short even so: the heading gives way, not the way to retry.
+	lines = lines[max(len(lines)-h, 0):]
+	for i := range lines {
+		lines[i] = ansi.Truncate(style.Faint.Render(lines[i]), max(w, 0), icons.ASCII("…"))
+	}
+	return strings.Join(lines, "\n"), true
+}
+
+func sectionIcon(sec section) string {
+	ic := icons.I()
+	switch sec {
+	case secStores:
+		return ic.Store
+	case secModel:
+		return ic.Model
+	case secTuples:
+		return ic.Tuple
+	case secChanges:
+		return ic.Change
+	}
+	return ic.Assert
+}

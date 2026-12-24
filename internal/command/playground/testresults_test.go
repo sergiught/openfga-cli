@@ -78,19 +78,19 @@ func TestTestResultsEmptyState(t *testing.T) {
 	}
 }
 
-func TestDigit9JumpsToTestResults(t *testing.T) {
+func TestDigit8JumpsToTestResults(t *testing.T) {
 	configtest.Isolate(t)
 	mod := newTestModel().(Model)
 	wbSeedDocuments(&mod)
 	mod.wb.results = failingTestResults()
 	mod.wb.treeSel = mod.wbNodeForTest("documents/anne-cannot-view")
 
-	// From the sidebar (default focus), digit '9' must reach the 9th section.
+	// From the sidebar (default focus), digit 8 must reach the 8th section.
 	var tm tea.Model = mod
-	tm, _ = tm.Update(key("9"))
+	tm, _ = tm.Update(key("8"))
 	m := tm.(Model)
 	if m.section != secTestResults {
-		t.Fatalf("digit 9 should jump to Test Results (section %d); got section %d", secTestResults, m.section)
+		t.Fatalf("digit 8 should jump to Test Results (section %d); got section %d", secTestResults, m.section)
 	}
 
 	body := stripANSIView(m.sectionBody())
@@ -99,16 +99,16 @@ func TestDigit9JumpsToTestResults(t *testing.T) {
 	}
 }
 
-func TestDigit9JumpsToTestResultsFromPanel(t *testing.T) {
+func TestDigit8JumpsToTestResultsFromPanel(t *testing.T) {
 	configtest.Isolate(t)
 	mod := newTestModel().(Model)
 	mod.wb.results = failingTestResults()
 	mod.focus = shell.FocusPanel
 
 	var tm tea.Model = mod
-	tm, _ = tm.Update(key("9"))
+	tm, _ = tm.Update(key("8"))
 	if got := tm.(Model).section; got != secTestResults {
-		t.Fatalf("digit 9 with the panel focused should jump to Test Results (section %d); got %d", secTestResults, got)
+		t.Fatalf("digit 8 with the panel focused should jump to Test Results (section %d); got %d", secTestResults, got)
 	}
 }
 
@@ -149,5 +149,24 @@ func TestTestResultsSelectionMovesDown(t *testing.T) {
 	tm, _ = tm.Update(key("up"))
 	if got := tm.(Model).wb.treeSel; got != 0 {
 		t.Fatalf("up at the top should stay at 0; got %d", got)
+	}
+}
+
+func TestDigitEightIsTestsNineIsAPILogs(t *testing.T) {
+	configtest.Isolate(t)
+	var tm tea.Model = newTestModel().(Model)
+	tm, _ = tm.Update(key("8"))
+	if got := tm.(Model).section; got != secTestResults {
+		t.Fatalf("digit 8: section = %d, want secTestResults", got)
+	}
+	tm, _ = tm.Update(key("9"))
+	if got := tm.(Model).section; got != secAPILogs {
+		t.Fatalf("digit 9: section = %d, want secAPILogs", got)
+	}
+	want := []string{"Profiles", "Stores", "Model", "Tuples", "Changes", "Tuple Queries", "Assertions", "Tests", "API Logs"}
+	for i, it := range tm.(Model).sidebarNav() {
+		if it.Label != want[i] {
+			t.Fatalf("nav %d label = %q, want %q", i, it.Label, want[i])
+		}
 	}
 }

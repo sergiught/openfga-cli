@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -464,5 +465,111 @@ func TestCanceledResolutionDoesNotSurfaceAsError(t *testing.T) {
 	}
 	if cmd != nil {
 		t.Fatal("a cancelled resolution must not push an error toast")
+	}
+}
+
+// --- one changes search at a time: opening Changes must not start a second
+// one, and a replaced one must stop spending requests. ---
+
+// changesModel is a model on the Changes section with a store selected, and a
+// count of the requests its changes searches make.
+func changesModel(t *testing.T) (Model, *atomic.Int32) {
+	t.Helper()
+	configtest.Isolate(t)
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	cl, err := openfga.NewClient(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(context.Background(), cli.New(log.New(io.Discard), config.New(), "test"), cl, "store-a", "")
+	m.section = secChanges
+	return m, &requests
+}
+
+// enterChanges opens the Changes section.
+func enterChanges(m Model) (Model, tea.Cmd) {
+	nm, cmd := m.onEnterSection()
+	return nm.(Model), cmd
+}
+
+func wantNoSecondSearch(t *testing.T, m Model) {
+	t.Helper()
+	got, cmd := enterChanges(m)
+	if cmd != nil {
+		t.Fatal("entering Changes while a search is running must dispatch nothing")
+	}
+	if got.changesGen != m.changesGen || got.pendingLoads != m.pendingLoads {
+		t.Fatalf("gen %d pending %d, want them unchanged at %d and %d", got.changesGen, got.pendingLoads, m.changesGen, m.pendingLoads)
+	}
+}
+
+// wantCancelled runs a superseded search and checks it gives up unasked.
+func wantCancelled(t *testing.T, cmd tea.Cmd, requests *atomic.Int32) {
+	t.Helper()
+	msg, ok := cmd().(changesLoadedMsg)
+	if !ok || !errors.Is(msg.err, context.Canceled) {
+		t.Fatalf("superseded search returned %#v, want context.Canceled", msg)
+	}
+	if n := requests.Load(); n != 0 {
+		t.Fatalf("superseded search made %d requests, want none", n)
+	}
+}
+
+func TestEnteringChangesDuringTheStartupLoadDoesNotSearchAgain(t *testing.T) {
+	m, _ := changesModel(t)
+	wantNoSecondSearch(t, m)
+}
+
+func TestEnteringChangesDuringTheStoreOpenLoadDoesNotSearchAgain(t *testing.T) {
+	m, _ := changesModel(t)
+	m.selectStore(openfga.Store{ID: "store-b", Name: "B"})
+	wantNoSecondSearch(t, m)
+}
+
+func TestEnteringChangesAfterAFailedLoadSearchesAgain(t *testing.T) {
+	for _, err := range []error{errors.New("boom"), context.Canceled} {
+		m, _ := changesModel(t)
+		nm, _ := m.Update(changesLoadedMsg{storeID: m.storeID, gen: m.changesGen, err: err})
+		if _, cmd := enterChanges(nm.(Model)); cmd == nil {
+			t.Fatalf("entering Changes after %v should load again", err)
+		}
+	}
+}
+
+func TestAWriteDuringALoadCancelsItAndEnteringLoadsOnce(t *testing.T) {
+	m, requests := changesModel(t)
+	nm, _ := m.Update(changesLoadedMsg{storeID: m.storeID, gen: m.changesGen, err: errors.New("boom")})
+	m, first := enterChanges(nm.(Model))
+
+	nm, _ = m.Update(tupleWrittenMsg{label: "user:anne#viewer@doc:1"})
+	wantCancelled(t, first, requests)
+
+	m, second := enterChanges(nm.(Model))
+	if second == nil {
+		t.Fatal("entering Changes after a write should load again")
+	}
+	wantNoSecondSearch(t, m)
+}
+
+func TestReloadingChangesWaitsForTheRunningSearch(t *testing.T) {
+	m, requests := changesModel(t)
+	reload := func(m Model) (Model, tea.Cmd) {
+		nm, cmd := m.handleSectionKey("r", tea.KeyPressMsg{Code: 'r', Text: "r"})
+		return nm.(Model), cmd
+	}
+	nm, _ := m.Update(changesLoadedMsg{storeID: m.storeID, gen: m.changesGen, err: errors.New("boom")})
+	m, first := reload(nm.(Model))
+	m, second := reload(m)
+	if second != nil {
+		t.Fatal("r during a search must start no second one")
+	}
+	wantNoSecondSearch(t, m)
+	if msg := first().(changesLoadedMsg); errors.Is(msg.err, context.Canceled) || requests.Load() == 0 {
+		t.Fatalf("the running search was given up: %v", msg.err)
 	}
 }

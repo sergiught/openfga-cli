@@ -3,17 +3,22 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
+	"image/color"
+	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/openfga/mapper"
 	"github.com/openfga/mapper/language"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // previewMode is which of the pane's two long sections is on show. They take
@@ -38,12 +43,17 @@ type Preview struct {
 	// out once per Refresh: inside an iterator that means asking mapper.
 	label, payload string
 
-	mode         previewMode
-	docOff       int
-	payloadOff   int
-	maxOff       int // how far the section on show scrolls, measured by View
-	page         int // the rows that section had at the last View
+	mode       previewMode
+	docOff     int
+	payloadOff int
+	maxOff     int // how far the section on show scrolls, measured by View
+	page       int // the rows that section had at the last View
+	// head and notes are the section's name and what may stand beside it, from
+	// the last View; the host draws them on its heading row.
+	head         string
+	notes        []string
 	payloadShown string
+	ruleShown    int // the rule docOff was last moved to
 }
 
 // NewPreview builds the pane. title heads the file section.
@@ -86,10 +96,15 @@ func (c *Preview) Update(msg tea.Msg) (component, tea.Cmd) {
 		}
 		// A page is one row short of the window, so the line the eye stopped
 		// on is still there after the jump.
-		off := c.offset()
-		*off = min(max(*off+n*max(c.page-1, 1), 0), c.maxOff)
+		c.scroll(n * max(c.page-1, 1))
 	}
 	return c, nil
+}
+
+// scroll moves the section on show by n lines.
+func (c *Preview) scroll(n int) {
+	off := c.offset()
+	*off = min(max(*off+n, 0), c.maxOff)
 }
 
 // Keys offers the switch, when there is a section to switch to.
@@ -125,62 +140,68 @@ func (c *Preview) offset() *int {
 	return &c.docOff
 }
 
-// View draws one long section, then the evaluation pinned under it.
+// Heading is the name of the section the last View drew, and the notes on it,
+// longest first.
+func (c *Preview) Heading() (string, []string) { return c.head, c.notes }
+
+// View draws one long section, then the evaluation pinned under it. The
+// section's name is not part of it: see Heading.
 func (c *Preview) View(w, rows int) string {
 	if w < 20 {
 		return ""
 	}
-	eval := c.evaluationLines(w)
+	eval := c.evaluationLines(w, rows)
 	// A different payload starts at the top: an offset carried across would
 	// open the next rule's event somewhere in its middle.
 	if c.payload != c.payloadShown {
 		c.payloadShown, c.payloadOff = c.payload, 0
+	}
+	if c.at.Rule != c.ruleShown {
+		c.ruleShown, c.docOff = c.at.Rule, ruleRow(string(c.p.YAML), c.at.Rule, w)
 	}
 	body := yamlRows(string(c.p.YAML), w)
 	if c.showsPayload() {
 		body = jsonRows(c.payload, w)
 	}
 	other, _ := c.Switch()
-	window, notes := c.window(body, rows-lipgloss.Height(eval)-3, other)
-	title := c.label
-	if !c.showsPayload() {
-		title = c.pathTitle(w, other, notes)
+	window, notes := c.window(body, rows-lipgloss.Height(eval)-2, other)
+	c.head, c.notes = filepath.Base(c.title), notes
+	if c.showsPayload() {
+		c.head = c.label
+	}
+	if window == "" {
+		c.head = "" // no row of it is drawn, so its name would head the evaluation
 	}
 
 	var b strings.Builder
 	if window != "" {
-		b.WriteString(style.SectionHeaderNoted(title, w, notes...))
-		b.WriteString("\n")
 		b.WriteString(window)
 		b.WriteString("\n\n")
 	}
-	b.WriteString(style.SectionHeader("preview", w))
+	b.WriteString(style.SubLabel("preview", w, style.Faintc))
 	b.WriteString("\n")
 	b.WriteString(eval)
 	return b.String()
 }
 
-// pathTitle is the file's path fitted to the header beside its notes. A long
-// path gives way from the front, keeping the file's name, to the room the
-// switch leaves (or the shortest note, with no switch to keep); when even the
-// name does not fit there, the name wins and the header drops the note.
-func (c *Preview) pathTitle(w int, other string, notes []string) string {
-	keep := ""
-	if other != "" {
-		keep = "ctrl+t " + other
-	} else if len(notes) > 0 {
-		keep = notes[len(notes)-1]
+// ruleRow is the row rule i starts on in the file drawn w columns wide. The
+// first rule's is the top of the file.
+func ruleRow(file string, i, w int) int {
+	if i == 0 {
+		return 0
 	}
-	room := w
-	if keep != "" {
-		// The rule between the title and the note, and the cells around it.
-		room = w - lipgloss.Width(keep) - 5
+	row := 0
+	for _, line := range strings.Split(file, "\n") {
+		// Every rule leads with its name, and anything inside one is deeper.
+		if strings.HasPrefix(line, "  - name:") {
+			if i == 0 {
+				return row
+			}
+			i--
+		}
+		row += len(wrapLine(style.SanitizeTerminal(line), w))
 	}
-	name := "…/" + filepath.Base(c.title)
-	if lipgloss.Width(c.title) > room && lipgloss.Width(name) > room {
-		room = w
-	}
-	return pathTail(c.title, room)
+	return 0
 }
 
 // window is the slice of the section scrolled to, and the notes its header may
@@ -240,7 +261,9 @@ func diagLocation(d mapper.Diagnostic) string {
 	return fmt.Sprintf("line %d: ", d.Position.StartLine)
 }
 
-func (c *Preview) evaluationLines(w int) string {
+// evaluationLines is what the sample evaluates to, in w columns. rows is the
+// whole pane's height, which decides whether the tuples can be drawn.
+func (c *Preview) evaluationLines(w, rows int) string {
 	// An empty document's only diagnostic is that it has no rules yet, which
 	// is the thing the screen beside it is inviting the user to fix.
 	if len(c.s.Doc.Rules) == 0 {
@@ -266,23 +289,7 @@ func (c *Preview) evaluationLines(w int) string {
 		out = append(out, style.Failure.Render(
 			wrapText(sanitizeKeepingLines(Glyph(icons.I().Cross, c.p.EvalErr.Error())), w)))
 	}
-	for _, t := range c.p.Tuples {
-		action := string(t.Action)
-		if action == "" {
-			action = "write"
-		}
-		// An evaluated tuple is built from the user's own event payload.
-		text := fmt.Sprintf("%-6s %s  %s  %s", action, t.User, t.Relation, t.Object)
-		// A tuple FGA would refuse is not a good one, however cleanly it
-		// evaluated.
-		if err := mapping.CheckTuple(t); err != nil {
-			out = append(out, style.Failure.Render(wrapText(style.SanitizeTerminal(
-				Glyph(icons.I().Cross, text+" — "+err.Error())), w)))
-			continue
-		}
-		out = append(out, style.Success.Render(
-			wrapText(style.SanitizeTerminal(Glyph(icons.I().Check, text)), w)))
-	}
+	head := len(out)
 	for _, op := range c.p.Filters {
 		for _, f := range op.Filters {
 			out = append(out, lipgloss.NewStyle().Foreground(style.Primary).Render(
@@ -290,11 +297,8 @@ func (c *Preview) evaluationLines(w int) string {
 					fmt.Sprintf("%-6s %s", f.Action, filterSummary(f)))), w)))
 		}
 	}
-	for _, r := range c.p.Rules {
-		if r.Status == "skipped" {
-			out = append(out, style.Faint.Render(
-				wrapText(style.SanitizeTerminal(fmt.Sprintf("– %s: skipped", r.Name)), w)))
-		}
+	if line := c.unmatchedLine(w); line != "" {
+		out = append(out, style.Faint.Render(line))
 	}
 	// Gated on the sample having run cleanly: "0 of 40" over a compile error
 	// would read as a measurement rather than as the absence of one, and a
@@ -303,10 +307,164 @@ func (c *Preview) evaluationLines(w int) string {
 	if c.p.Evaluated && (c.p.OK() || c.p.OverBudget) {
 		out = append(out, budgetLine(c.p, w))
 	}
-	if len(out) == 0 {
+	with := func(tuples []string) string {
+		return strings.Join(slices.Concat(out[:head], tuples, out[head:]), "\n")
+	}
+	if len(out)+len(c.p.Tuples) == 0 {
 		return style.Faint.Render("no sample event yet")
 	}
-	return strings.Join(out, "\n")
+	// The drawings take at most half the pane, counting the section's header,
+	// so the file above them stays readable.
+	if tuples, ok := c.tupleRows(w, drawnTuple); ok && lipgloss.Height(with(tuples))+1 <= rows/2 {
+		return with(tuples)
+	}
+	tuples, ok := c.tupleRows(w, listedTuple)
+	if !ok {
+		tuples, _ = c.tupleRows(w, textTuple)
+	}
+	return with(tuples)
+}
+
+// unmatchedLine counts the rules whose when left the sample out, on one row
+// with as many of their names as fit, or is "" when every rule matched.
+func (c *Preview) unmatchedLine(w int) string {
+	var names []string
+	for _, r := range c.p.Rules {
+		if r.Status == "skipped" {
+			names = append(names, style.SanitizeTerminal(r.Name))
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	count := icons.ASCII("– ") + mapping.Plural(len(names), "rule") + " did not match"
+	for n := len(names); n > 0; n-- {
+		line := count + ": " + strings.Join(names[:n], ", ")
+		if n < len(names) {
+			line += icons.ASCII(", …")
+		}
+		if lipgloss.Width(line) <= w {
+			return line
+		}
+	}
+	return ansi.Truncate(count, w, icons.ASCII("…"))
+}
+
+// goodForm is one way to show a good tuple in w columns, and whether it could
+// without cutting anything.
+type goodForm func(t language.Tuple, w int) (string, bool)
+
+// tupleRows is the sample's tuples in one form, in their order. It is false
+// when a tuple does not fit that form, so that they never mix.
+func (c *Preview) tupleRows(w int, form goodForm) ([]string, bool) {
+	var out []string
+	for _, t := range c.p.Tuples {
+		// A tuple FGA would refuse is not a good one, however cleanly it
+		// evaluated, and reads as text with its reason in every form.
+		if err := mapping.CheckTuple(t); err != nil {
+			out = append(out, style.Failure.Render(wrapText(style.SanitizeTerminal(
+				Glyph(icons.I().Cross, tupleLineText(t)+" — "+err.Error())), w)))
+			continue
+		}
+		s, ok := form(t, w)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, s)
+	}
+	return out, true
+}
+
+func actionOf(t language.Tuple) string {
+	if t.Action == "" {
+		return "write"
+	}
+	return string(t.Action)
+}
+
+func tupleLineText(t language.Tuple) string {
+	// An evaluated tuple is built from the user's own event payload.
+	return fmt.Sprintf("%-6s %s  %s  %s", actionOf(t), t.User, t.Relation, t.Object)
+}
+
+// withCondition is s followed by t's condition, when it has one.
+func withCondition(s string, t language.Tuple) string {
+	if cond := mapping.ConditionText(t, style.SanitizeTerminal); cond != "" {
+		return s + "  " + cond
+	}
+	return s
+}
+
+func tupleRef(t language.Tuple) viz.TupleRef {
+	return viz.TupleRef{User: t.User, Relation: t.Relation, Object: t.Object}
+}
+
+// actionStyle is green for a write and red for a delete.
+func actionStyle(t language.Tuple) lipgloss.Style {
+	if t.Action == language.ActionDelete {
+		return style.Failure
+	}
+	return style.Success
+}
+
+func drawnTuple(t language.Tuple, w int) (string, bool) {
+	card := viz.Tuple(tupleRef(t), w)
+	// viz cuts what does not fit. An id may carry a … of its own, so a cut is
+	// one more of them than the ids have, or a part of an id gone missing.
+	shown, ids := ansi.Strip(card), style.SanitizeTerminal(t.User+t.Relation+t.Object)
+	if strings.Count(shown, "…") > strings.Count(ids, "…") {
+		return "", false
+	}
+	for _, part := range strings.FieldsFunc(t.User+":"+t.Object, func(r rune) bool { return r == ':' || r == '#' }) {
+		if !strings.Contains(shown, style.SanitizeTerminal(part)) {
+			return "", false
+		}
+	}
+	head := withCondition(Glyph(icons.I().Check, actionOf(t)), t)
+	return actionStyle(t).Render(wrapText(style.SanitizeTerminal(head), w)) + "\n" + card, true
+}
+
+func listedTuple(t language.Tuple, w int) (string, bool) {
+	line := actionStyle(t).Render(Glyph(icons.I().Check, fmt.Sprintf("%-6s ", actionOf(t)))) +
+		viz.TupleLine(tupleRef(t), math.MaxInt32)
+	if cond := withCondition("", t); cond != "" {
+		line += actionStyle(t).Render(cond)
+	}
+	return line, lipgloss.Width(line) <= w
+}
+
+func textTuple(t language.Tuple, w int) (string, bool) {
+	line := actionStyle(t).Render(Glyph(icons.I().Check, fmt.Sprintf("%-6s", actionOf(t)))) +
+		" " + paintPart(style.TupleUser, t.User) + "  " + paintPart(style.TupleRelation, t.Relation) +
+		"  " + paintPart(style.TupleObject, t.Object)
+	if cond := withCondition("", t); cond != "" {
+		line += actionStyle(t).Render(cond)
+	}
+	return wrapText(line, w), true
+}
+
+// paintPart draws one part of a tuple in that part's colour.
+func paintPart(c color.Color, s string) string { return viz.Fg(c, style.SanitizeTerminal(s)) }
+
+// paintTuple colours the parts of t where line spells them out, "user relation
+// object" and already sanitized. What surrounds them is drawn in around, when
+// it is not nil.
+func paintTuple(line string, t language.Tuple, around color.Color) string {
+	clean := style.SanitizeTerminal
+	before, after, ok := strings.Cut(line, clean(t.User)+" "+clean(t.Relation)+" "+clean(t.Object))
+	paint := func(s string) string {
+		if around == nil || s == "" {
+			return s
+		}
+		return viz.Fg(around, s)
+	}
+	if !ok {
+		return paint(line)
+	}
+	// The indent stays bare: wrapLine hangs a long line under it.
+	text := strings.TrimLeft(before, " ")
+	return before[:len(before)-len(text)] + paint(text) + paintPart(style.TupleUser, t.User) + " " +
+		paintPart(style.TupleRelation, t.Relation) + " " + paintPart(style.TupleObject, t.Object) + paint(after)
 }
 
 // isGuidedDiagnostic reports whether d is mapper's "must contain at least one

@@ -32,6 +32,7 @@ func newPathPicker(s *Session, at Focus) (*pathPicker, string) {
 		return nil, noPathsMessage(s, at)
 	}
 	l := uilist.New()
+	l.HideTitleBar()
 	l.SetFilterPlaceholder("filter paths")
 	l.SetItems(items)
 	return &pathPicker{s: s, at: at, list: l}, ""
@@ -102,6 +103,9 @@ func (c *pathPicker) Update(msg tea.Msg) (component, tea.Cmd) {
 	}
 	switch k.String() {
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return c, nil
+		}
 		c.s.post(doneMsg{})
 		return c, nil
 	case "enter":
@@ -115,19 +119,25 @@ func (c *pathPicker) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, c.list.Update(k)
 }
 
+func (c *pathPicker) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+
 func (c *pathPicker) View(width, height int) string {
 	c.list.SetSize(width, height)
 	return c.list.View()
 }
 
-func (c *pathPicker) Keys() []string { return []string{"/ filter", "↵ insert", "esc cancel"} }
+func (c *pathPicker) Keys() []string {
+	return listKeys(c.list, []string{"/ filter", "↵ insert", "esc cancel"})
+}
 
 func (c *pathPicker) heading() (string, string) {
-	return "Insert a path", "Pick a value from the sample event."
+	return "Insert a path", "Pick a value from the sample event"
 }
 
 func (c *pathPicker) focus() Focus    { return c.at }
 func (c *pathPicker) filtering() bool { return c.list.SettingFilter() }
+
+func (c *pathPicker) filterView(w int) string { return c.list.FilterView(w) }
 
 // insertPath splices expr into field idx of f at its caret: wrapped in `{{ }}`
 // when the field holds a template and the caret is not already inside one,

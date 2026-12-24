@@ -4,16 +4,20 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"unicode"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // longReason is a read-only reason long enough to wrap in the banner.
@@ -44,8 +48,8 @@ func assertFrame(t *testing.T, label string, view string, width, height int, pan
 			t.Errorf("%s: line %d is %d cells, want at most %d: %q", label, i, got, width, line)
 		}
 	}
-	if !strings.Contains(lines[len(lines)-1], "help") && !strings.Contains(lines[len(lines)-1], "close") &&
-		!strings.Contains(lines[len(lines)-1], "select") {
+	if !strings.Contains(lines[len(lines)-1], "help") && !strings.Contains(lines[len(lines)-1], "more") && !strings.Contains(lines[len(lines)-1], "close") &&
+		!strings.Contains(lines[len(lines)-1], "select") && !strings.Contains(lines[len(lines)-1], "esc") {
 		t.Errorf("%s: no key hints in the status bar:\n%s", label, plain(view))
 	}
 	for _, name := range panes {
@@ -73,6 +77,9 @@ func TestWorkspaceFrameAt80x24And120x40(t *testing.T) {
 					panes := paneNames[:]
 					if size[0] < 80 {
 						panes = []string{paneNames[h.w.active]}
+					}
+					if overlay != "none" {
+						panes = nil // an overlay covers part of the panes
 					}
 					assertFrame(t, label, h.w.View(), size[0], size[1], panes)
 				}
@@ -119,7 +126,7 @@ func TestWorkspaceFrameCannotBeDrivenByTheFile(t *testing.T) {
 	h := newWsHarness(t, o, Options{})
 	h.run()
 	h.w.findings = []mapping.Finding{{Rule: 0, Message: "bad\x1b]0;pwned\x07 \u009b31m \u202e finding"}}
-	h.w.check.set(h.w.findings, "", "", nil)
+	h.w.check.set(h.w.findings, "", "", nil, nil, 0)
 	// What each pane shows of the hostile text once it is sanitized.
 	for p, shown := range map[string]string{"1": "r31m", "2": "finding", "3": "t"} {
 		h.press(p)
@@ -197,19 +204,22 @@ func TestStatusKeysAreWholeAtMinimumWidth(t *testing.T) {
 	}
 }
 
-// assertKeysWhole checks every hint the workspace offers is on screen, whole,
-// and that "? help" survived.
+// assertKeysWhole checks the footer's exit hint and "? help" are on screen,
+// whole. Actions drop whole from the right when the row is tight (the status
+// text and these two outrank them), so they are not required.
 func assertKeysWhole(t *testing.T, label string, h *wsHarness) {
 	t.Helper()
-	keys := h.w.keys()
+	_, keys := shell.SplitKeys(h.w.keys())
 	line := lastLine(h.w.View())
 	for _, k := range keys {
-		if !strings.Contains(line, k) {
+		// A row that had to hide actions says "? more" where it would say "? help".
+		if !strings.Contains(line, k) && (k != "? help" || !strings.Contains(line, "? more")) {
 			t.Errorf("%s: hint %q is not whole in the status bar %q (keys %q)", label, k, line, keys)
 		}
 	}
-	// While a field or an overlay has the keys, "? help" is not on offer.
-	if !h.w.typing() && h.w.overlay == nil && !strings.Contains(line, "? help") {
+	// While a field or an overlay has the keys, "? help" is not on offer. When
+	// the row had to hide hints it reads "? more" instead.
+	if !h.w.typing() && h.w.overlay == nil && !strings.Contains(line, "? help") && !strings.Contains(line, "? more") {
 		t.Errorf("%s: no \"? help\" in %q", label, line)
 	}
 }
@@ -234,12 +244,28 @@ func TestPasteBehindTheHelpIsDropped(t *testing.T) {
 }
 
 func TestHelpHintIsWholeAtMinimumWidth(t *testing.T) {
-	h := loadedWs(t, twoRules)
-	h.resize(60, 16)
-	h.press("?")
-	v := h.view()
-	if strings.Contains(v, "c…") || !strings.Contains(v, "esc close") {
-		t.Fatalf("the help hint is cut:\n%s", v)
+	// The status row's room is the width less the model chip, up to 14 cells of
+	// it, so a short label and a long one leave different room.
+	for _, label := range []string{"no model", "store model 01ARZ3NDEKTSV4RRFFQ69G5FAV (3 types)"} {
+		h := loadedWs(t, twoRules)
+		h.resize(60, 16)
+		h.w.model.label = label
+		h.press("?")
+		keys := h.w.keys()
+		want := [][]string{{helpScrollHint, helpCloseHint}, {helpCloseHint}, {"esc close"}}
+		ok := false
+		for _, w := range want {
+			ok = ok || slices.Equal(keys, w)
+		}
+		if !ok {
+			t.Fatalf("%q: the status hints are %q, want a whole close hint", label, keys)
+		}
+		line := lastLine(h.w.View())
+		for _, k := range keys {
+			if !strings.Contains(line, k) {
+				t.Errorf("%q: hint %q is not whole in the status row %q", label, k, line)
+			}
+		}
 	}
 }
 
@@ -611,4 +637,100 @@ func TestApplyRowsCannotDriveTheTerminal(t *testing.T) {
 		t.Fatalf("fixture: no planning error: %s", e.applyBody())
 	}
 	check("planning error", e.w.View(), "RAWERR")
+}
+
+// The file and the model are pills on the top bar, row 0, even at the minimum
+// width with a long path and a long model label; neither is cut mid-word, and
+// the short minimum height drops the blank row rather than the body.
+func TestTopBarShowsTheFileAndModelPillsAtMinimumSize(t *testing.T) {
+	h := loadedWs(t, twoRules)
+	h.w.path = "/home/someone/projects/a-very-long-directory-name/mappings/auth0-organizations.yaml"
+	h.w.model.label = "01KSE09DXMSJPS056SA89RX3GA-long-model-label"
+	for _, size := range [][2]int{{60, 16}, {60, 30}, {120, 40}} {
+		h.resize(size[0], size[1])
+		rows := strings.Split(ansi.Strip(h.view()), "\n")
+		if len(rows) != size[1] {
+			t.Fatalf("%dx%d: frame is %d rows", size[0], size[1], len(rows))
+		}
+		bar := rows[0]
+		if lipgloss.Width(bar) != size[0] {
+			t.Errorf("%dx%d: top bar is %d wide: %q", size[0], size[1], lipgloss.Width(bar), bar)
+		}
+		if !strings.Contains(bar, "auth0-organizations.yaml") {
+			t.Errorf("%dx%d: top bar lost the file name: %q", size[0], size[1], bar)
+		}
+		if !strings.Contains(bar, "…") && size[0] == 60 {
+			t.Errorf("%dx%d: the long model label must be cut with an ellipsis: %q", size[0], size[1], bar)
+		}
+		// No second hint row and no blank one: the actions live in the footer.
+		if strings.Contains(rows[2], "panes") {
+			t.Errorf("%dx%d: a hint row under the rule: %q", size[0], size[1], rows[2])
+		}
+		if strings.TrimSpace(rows[2]) == "" {
+			t.Errorf("%dx%d: a blank row under the rule", size[0], size[1])
+		}
+	}
+}
+
+// The workspace's own keys live in the footer now, not on a row under the rule.
+func TestWorkspaceFooterCarriesItsActions(t *testing.T) {
+	h := loadedWs(t, twoRules)
+	h.resize(120, 40)
+	h.press("1")
+	rows := strings.Split(plain(h.view()), "\n")
+	foot := rows[len(rows)-1]
+	for _, want := range []string{"a add", "1-4 panes", "tab next pane"} {
+		if !strings.Contains(foot, want) {
+			t.Errorf("footer %q lacks %q", foot, want)
+		}
+	}
+	// Help is "? more" when the row had to hide actions.
+	if !strings.Contains(foot, "? help") && !strings.Contains(foot, "? more") {
+		t.Errorf("footer %q lacks the help key", foot)
+	}
+	if !strings.Contains(rows[2], "Rules") {
+		t.Errorf("the heading should follow the rule, got %q", rows[2])
+	}
+}
+
+// Glyphs off: the keys the help and the dialogs print are folded to ASCII where
+// the body is built, since the shell no longer folds a dialog's body.
+func TestMappingHelpAndDialogsFoldChromeWithGlyphsOff(t *testing.T) {
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	icons.Apply(icons.ModeOff)
+	h := loadedWs(t, twoRules)
+	dw, dh := h.w.sh.DialogSize()
+	check := func(name, body string) {
+		t.Helper()
+		if i := strings.IndexAny(body, "↑↓←→↵⏎●▸▾▏›"); i >= 0 {
+			t.Errorf("%s keeps a chrome glyph %q:\n%s", name, body[i:i+3], body)
+		}
+	}
+	h.w.helpOff = 0
+	check("help", plain(h.w.helpBody(dw, dh)))
+	h.w.openOverlay(newStack(h.w.sess, newConfirm(h.w.sess, "Discard", "Discard the text?", "discard")), nil)
+	check("confirm", plain(h.w.overlayBody(dw, dh)))
+	h.w.overlay = nil
+	h.w.help = true
+	check("help over a component", plain(h.w.helpBody(dw, dh)))
+}
+
+func TestFitKeysMeasuresWhatIsRendered(t *testing.T) {
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	h := loadedWs(t, twoRules)
+	var keys []string
+	for range 12 {
+		keys = append(keys, "↵ open", "↑↓ move")
+	}
+	keys = append(keys, "? help")
+	room := h.w.width - min(lipgloss.Width(h.w.model.label), maxChipRoom) - chipChrome
+	got := h.w.fitKeys(keys)
+	n := 0
+	for _, k := range got {
+		n += lipgloss.Width(style.Keycap(icons.ASCII(k))) + 1
+	}
+	if n > room {
+		t.Fatalf("the hints render %d cells with glyphs off, room is %d: %v", n, room, got)
+	}
 }

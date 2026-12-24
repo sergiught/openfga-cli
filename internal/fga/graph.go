@@ -2,6 +2,7 @@ package fga
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -57,6 +58,96 @@ type Graph struct {
 	// src is retained so the weighted-graph view can be built on demand; it is
 	// never serialized.
 	src *openfga.AuthorizationModel
+}
+
+// HasConditions reports whether the model defines any ABAC conditions.
+func (g Graph) HasConditions() bool {
+	return g.src != nil && len(g.src.Conditions) > 0
+}
+
+// PlainLink reports whether the model accepts subject's shape ("team:x#member",
+// "user:*", "folder:x") on relation of object's type, and never with a
+// condition, so a tuple of that shape always holds.
+func (g Graph) PlainLink(subject, relation, object string) bool {
+	plain, conditioned := g.linkRefs(subject, relation, object)
+	return plain && !conditioned
+}
+
+// AcceptsUnconditioned reports whether the model accepts a tuple of subject's
+// shape on relation of object's type with no condition on it.
+func (g Graph) AcceptsUnconditioned(subject, relation, object string) bool {
+	plain, _ := g.linkRefs(subject, relation, object)
+	return plain
+}
+
+// linkRefs says whether subject's shape is accepted on relation of object's
+// type without a condition, and whether it is with one.
+func (g Graph) linkRefs(subject, relation, object string) (plain, conditioned bool) {
+	if g.src == nil {
+		return false, false
+	}
+	typ, _, _ := strings.Cut(object, ":")
+	name, member, _ := strings.Cut(subject, "#")
+	subjectType, id, _ := strings.Cut(name, ":")
+	for _, td := range g.src.TypeDefinitions {
+		if td.Type != typ || td.Metadata == nil {
+			continue
+		}
+		for _, ref := range td.Metadata.Relations[relation].DirectlyRelatedUserTypes {
+			if ref.Type != subjectType || ref.Relation != member || (ref.Wildcard != nil) != (id == "*") {
+				continue
+			}
+			if ref.Condition != "" {
+				conditioned = true
+			} else {
+				plain = true
+			}
+		}
+	}
+	return plain, conditioned
+}
+
+// ModelID is the id of the model the graph was parsed from, "" when unknown.
+func (g Graph) ModelID() string {
+	if g.src == nil {
+		return ""
+	}
+	return g.src.ID
+}
+
+// GrantsDirectly reports whether a tuple naming the user on typ#relation grants
+// the relation by itself, given that the relation is known to hold.
+func (g Graph) GrantsDirectly(typ, relation string) bool {
+	if g.src == nil {
+		return false
+	}
+	for _, td := range g.src.TypeDefinitions {
+		if td.Type == typ {
+			rule, ok := td.Relations[relation]
+			return ok && directAlone(rule, true)
+		}
+	}
+	return false
+}
+
+// directAlone looks for a this that is enough on its own. known says the rule
+// itself is known to hold, which carries to the children of an intersection
+// and the base of an exclusion, not to the children of a union.
+func directAlone(rule openfga.Userset, known bool) bool {
+	alone := func(known bool) func(openfga.Userset) bool {
+		return func(u openfga.Userset) bool { return directAlone(u, known) }
+	}
+	switch {
+	case rule.This != nil:
+		return true
+	case rule.Union != nil:
+		return slices.ContainsFunc(rule.Union.Child, alone(false))
+	case rule.Intersection != nil:
+		return known && slices.ContainsFunc(rule.Intersection.Child, alone(true))
+	case rule.Difference != nil:
+		return known && directAlone(rule.Difference.Base, true)
+	}
+	return false
 }
 
 // RelationsForObject returns every relation defined on the type of object (the

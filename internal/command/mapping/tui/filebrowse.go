@@ -88,6 +88,7 @@ type fileBrowse struct {
 	list       *uilist.List
 	path       *field.Form
 	typingPath bool
+	top        int // the rows above the list at the last View
 }
 
 func newFileBrowse(s *Session, title, dir string, exts []string) *fileBrowse {
@@ -136,6 +137,9 @@ func (c *fileBrowse) Update(msg tea.Msg) (component, tea.Cmd) {
 	}
 	switch k.String() {
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return c, nil
+		}
 		c.s.post(doneMsg{})
 		return c, nil
 	case "ctrl+p":
@@ -185,6 +189,13 @@ func (c *fileBrowse) keyPath(k tea.KeyPressMsg) tea.Cmd {
 	return cmd
 }
 
+func (c *fileBrowse) click(_, y int) (ClickResult, tea.Cmd) {
+	if c.typingPath {
+		return ClickNothing, nil
+	}
+	return clickList(c.list, y-c.top), nil
+}
+
 func (c *fileBrowse) View(width, height int) string {
 	if c.typingPath {
 		c.path.SetWidth(width)
@@ -193,8 +204,10 @@ func (c *fileBrowse) View(width, height int) string {
 	}
 	c.list.SetSize(width, max(height-1, 1))
 	out := c.list.View()
+	c.top = 0
 	if height >= 2 {
 		out = style.SectionHeader(style.SanitizeTerminal(pathTail(c.dir, width)), width) + "\n" + out
+		c.top = 1
 	}
 	// A list has a floor of a few rows, so a very short pane has to be cut.
 	if lines := strings.Split(out, "\n"); len(lines) > height {
@@ -207,7 +220,7 @@ func (c *fileBrowse) Keys() []string {
 	if c.typingPath {
 		return []string{"↵ open", "esc back to list"}
 	}
-	return []string{"/ filter", "↵ open", "ctrl+p type a path", "esc cancel"}
+	return listKeys(c.list, []string{"/ filter", "↵ open", "ctrl+p type a path", "esc cancel"})
 }
 
 func (c *fileBrowse) heading() (string, string) { return c.title, "" }
@@ -215,6 +228,30 @@ func (c *fileBrowse) heading() (string, string) { return c.title, "" }
 func (c *fileBrowse) filtering() bool { return !c.typingPath && c.list.SettingFilter() }
 
 func (c *fileBrowse) typing() bool { return c.typingPath }
+
+// shortPath is a file's path as the top bar says it: from the working
+// directory when the file is inside it, from ~ when inside home, and never
+// more than 40 columns of it.
+func shortPath(p, wd, home string, width int) string {
+	short := p
+	// Every path is inside the root, so from there it would only look relative.
+	if rel, ok := relInside(wd, p); ok && wd != string(filepath.Separator) {
+		short = rel
+	} else if rel, ok := relInside(home, p); ok {
+		short = "~" + string(filepath.Separator) + rel
+	}
+	return pathTail(short, min(width, 40))
+}
+
+// relInside is p as named from dir, when p is under it. An empty dir or a
+// relative p has no such name.
+func relInside(dir, p string) (string, bool) {
+	if !filepath.IsAbs(p) {
+		return "", false
+	}
+	rel, err := filepath.Rel(dir, p)
+	return rel, err == nil && filepath.IsLocal(rel)
+}
 
 // pathTail shortens a directory path to fit, dropping whole segments from the
 // front. The last segments are the ones that say where you are; the first ones

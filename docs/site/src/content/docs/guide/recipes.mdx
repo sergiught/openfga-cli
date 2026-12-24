@@ -57,6 +57,10 @@ latest model, so it needs no argument beyond the user and the object. Pass
 `--relation` (repeatable) to test only the ones you name. It runs on top of
 `batch-check`, so it needs OpenFGA >= 1.8.0.
 
+If the server cannot decide a relation, for example because a condition needs a
+`--context` value you did not pass, the command prints the relations that hold,
+names the ones it could not check on stderr, and exits `1`.
+
 ## Checking many things from a file
 
 `query batch-check --file` reads checks from a JSON array or JSONL file (`-`

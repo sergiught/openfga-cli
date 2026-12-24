@@ -66,6 +66,20 @@ func (st *Stack) Update(msg tea.Msg) (tea.Cmd, Outcome) {
 	return tea.Batch(cmd, settled), out
 }
 
+// Click is a left click at cell x, y of the top component's view. It settles
+// and returns like Update.
+func (st *Stack) Click(x, y int) (ClickResult, tea.Cmd, Outcome) {
+	c, ok := st.top().(clicker)
+	if !ok {
+		return ClickNothing, nil, Outcome{}
+	}
+	res, cmd := c.click(x, y)
+	cmd = st.bind(cmd) // before settling, which may change the top
+	var out Outcome
+	settled := st.settle(&out)
+	return res, tea.Batch(cmd, settled), out
+}
+
 // Resume tells the top component it is on top again after the host showed
 // something over the whole stack, so it re-reads the document. It settles and
 // returns like Update.
@@ -127,7 +141,9 @@ func (st *Stack) settle(out *Outcome) tea.Cmd {
 		st.s.posted = st.s.posted[1:]
 		switch m := msg.(type) {
 		case docChangedMsg:
-			out.Changed = true
+			out.Changed, st.s.undo = true, nil
+		case deletedMsg:
+			out.Changed, st.s.undo = true, m.d
 		case toastMsg:
 			out.Toasts = append(out.Toasts, Toast{Text: m.text, Err: m.err})
 		case requestMsg:
@@ -205,6 +221,21 @@ func (st *Stack) Help() (title, body string, ok bool) {
 func (st *Stack) Filtering() bool {
 	f, ok := st.top().(filterable)
 	return ok && f.filtering()
+}
+
+// FilterApplied reports whether the top component is a list with a filter kept,
+// where esc clears the filter before it goes back.
+func (st *Stack) FilterApplied() bool {
+	f, ok := st.top().(filterApplied)
+	return ok && f.filterApplied()
+}
+
+// FilterView is the top list's filter in at most w cells, "" with none.
+func (st *Stack) FilterView(w int) string {
+	if l, ok := st.top().(filterViewer); ok {
+		return l.filterView(w)
+	}
+	return ""
 }
 
 // Typing reports whether the top component takes text: a form, a paste box, a

@@ -74,6 +74,16 @@ func Lint(d *Document, ix *ModelIndex) []Problem {
 		ps = append(ps, lintVariables(i, r)...)
 		ps = append(ps, lintIterator(i, r)...)
 		ps = append(ps, lintFilters(i, r, ix)...)
+		// A field another check already blocks on, such as a blank one, is
+		// reported once.
+		for _, p := range lintShapes(i, r) {
+			told := slices.ContainsFunc(ps, func(q Problem) bool {
+				return !q.Warning && q.Rule == p.Rule && q.Section == p.Section && q.Item == p.Item && q.Field == p.Field
+			})
+			if !told {
+				ps = append(ps, p)
+			}
+		}
 	}
 	return ps
 }
@@ -156,6 +166,86 @@ func lintTuples(i int, r Rule, ix *ModelIndex) []Problem {
 		setItem(ps[from:], j+1)
 	}
 	return ps
+}
+
+// lintShapes reports the literal users and objects the server would refuse,
+// which mapper takes without complaint. It needs no model.
+func lintShapes(i int, r Rule) []Problem {
+	var ps []Problem
+	add := func(section string, item int, field, msg string) {
+		if msg != "" {
+			ps = append(ps, Problem{Rule: i, Section: section, Item: item, Field: field, Message: msg})
+		}
+	}
+	all := r.Tuples
+	if r.Iterator != nil {
+		all = append(append([]Tuple{}, all...), r.Iterator.Tuples...)
+	}
+	for j, t := range all {
+		add("tuple", j+1, "user", userShape(t.User, false))
+		add("tuple", j+1, "object", objectShape(t.Object))
+	}
+	for j, f := range r.Filters {
+		add("filters", j+1, "user", userShape(f.User, true))
+		add("filters", j+1, "object", filterObjectShape(f.Object))
+	}
+	return ps
+}
+
+// objectShape is what is wrong with a tuple's object as written, or "". It is
+// CheckTuple for text that may still hold templates, and says nothing where a
+// template could make the text right.
+func objectShape(object string) string {
+	if object == "" {
+		return ""
+	}
+	colon := indexOutside(object, ':')
+	if colon < 0 && strings.Contains(object, "{{") {
+		return ""
+	}
+	if colon <= 0 || colon == len(object)-1 {
+		return fmt.Sprintf("object %q is not type:id", object)
+	}
+	return ""
+}
+
+// userShape is objectShape for a user. A filter may leave the id out, as in
+// "user:" or "group:#member", to read every user or userset of a type.
+func userShape(user string, filter bool) string {
+	if user == "" {
+		return ""
+	}
+	colon := indexOutside(user, ':')
+	if colon < 0 && strings.Contains(user, "{{") {
+		return ""
+	}
+	if colon <= 0 || (!filter && colon == len(user)-1) {
+		return fmt.Sprintf("user %q is not type:id", user)
+	}
+	id := user[colon+1:]
+	if hash := indexOutside(id, '#'); hash >= 0 && ((hash == 0 && !filter) || hash == len(id)-1) {
+		return fmt.Sprintf("user %q is not type:id#relation", user)
+	}
+	return ""
+}
+
+// filterObjectShape is what is wrong with a filter's object, or "". Unlike a
+// tuple's it may be a bare "type:".
+func filterObjectShape(object string) string {
+	switch {
+	case strings.HasPrefix(object, ":"):
+		// mapper takes it, but the read at apply refuses an empty type,
+		// whatever a template after the colon renders to.
+		return fmt.Sprintf("the filter object %q needs a type before the colon, as in %q or %q",
+			object, "team:", "team:<id>")
+	case strings.Contains(object, "{{"): // known only at evaluation time
+	case object != "" && !strings.Contains(object, ":"):
+		// Neither a type nor an object: the filter covers no tuple, so a
+		// patch fails at apply and a delete changes nothing.
+		return fmt.Sprintf("the filter object %q needs a type: use %q for every %s, or %q",
+			object, object+":", object, object+":<id>")
+	}
+	return ""
 }
 
 // MissingTypes is every type a literal tuple user or object names that ix does
@@ -328,9 +418,9 @@ func literalUserType(user string) (string, bool) {
 		return "", false
 	}
 	rest := user[colon+1:]
-	if hash := hashOutside(rest); hash >= 0 {
+	if hash := indexOutside(rest, '#'); hash >= 0 {
 		relation := rest[hash+1:]
-		if strings.Contains(relation, "{{") {
+		if relation == "" || strings.Contains(relation, "{{") {
 			return "", false
 		}
 		return typ + "#" + relation, true
@@ -338,10 +428,10 @@ func literalUserType(user string) (string, bool) {
 	return typ, true
 }
 
-// hashOutside is the index of the first "#" in s that is not inside a
-// {{ … }} interpolation, or -1. A "#" inside one is part of an expression
-// (a string such as "user#admin"), not the userset separator.
-func hashOutside(s string) int {
+// indexOutside is the index of the first sep in s that is not inside a
+// {{ … }} interpolation, or -1. A ":" or "#" inside one is part of an
+// expression (a string such as "user#admin"), not a separator.
+func indexOutside(s string, sep byte) int {
 	for i := 0; i < len(s); i++ {
 		switch {
 		case strings.HasPrefix(s[i:], "{{"):
@@ -350,7 +440,7 @@ func hashOutside(s string) int {
 				return -1
 			}
 			i += end + 1
-		case s[i] == '#':
+		case s[i] == sep:
 			return i
 		}
 	}

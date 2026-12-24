@@ -118,6 +118,7 @@ type eventPick struct {
 
 func newEventPick(s *Session, at Focus, fork bool) *eventPick {
 	l := uilist.New()
+	l.HideTitleBar()
 	l.SetFilterPlaceholder("filter events")
 	// Compact: the catalog plus the two escapes do not fit on one page at
 	// title+description height, which would hide the escapes below the fold.
@@ -175,6 +176,9 @@ func (c *eventPick) key(k tea.KeyPressMsg) tea.Cmd {
 	}
 	switch k.String() {
 	case "esc":
+		if clearAppliedFilter(c.list) {
+			return nil
+		}
 		c.s.post(doneMsg{})
 		return nil
 	case "enter":
@@ -207,15 +211,19 @@ func (c *eventPick) key(k tea.KeyPressMsg) tea.Cmd {
 	return c.list.Update(k)
 }
 
+func (c *eventPick) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+
 func (c *eventPick) View(width, height int) string {
 	c.list.SetSize(width, height)
 	return c.list.View()
 }
 
-func (c *eventPick) Keys() []string { return []string{"/ filter", "↵ select", "esc back", "? help"} }
+func (c *eventPick) Keys() []string {
+	return listKeys(c.list, []string{"/ filter", "↵ select", "esc back", "? help"})
+}
 
 func (c *eventPick) heading() (string, string) {
-	return "Pick an event", "Choose a sample payload to build the rule against."
+	return "Pick an event", "Choose a sample payload to build the rule against"
 }
 
 func (c *eventPick) help() (string, string) {
@@ -226,6 +234,13 @@ func (c *eventPick) help() (string, string) {
 }
 
 func (c *eventPick) filtering() bool { return c.list.SettingFilter() }
+
+func (c *eventPick) filterView(w int) string { return c.list.FilterView(w) }
+
+const (
+	maxEventPaste    = 256 << 10
+	quietCursorAbove = 16 << 10
+)
 
 // eventPaste takes one event payload pasted as JSON.
 type eventPaste struct {
@@ -270,9 +285,25 @@ func (c *eventPaste) Update(msg tea.Msg) (component, tea.Cmd) {
 			return c, nil
 		}
 	}
+	if p, ok := msg.(tea.PasteMsg); ok && len(p.Content) > maxEventPaste {
+		c.s.post(toastMsg{text: "paste is larger than 256 KB; load it from a file instead", err: true})
+		return c, nil
+	}
 	var cmd tea.Cmd
 	c.area, cmd = c.area.Update(msg)
+	c.setBlink()
 	return c, cmd
+}
+
+// setBlink holds the cursor still while the value is over 16 KiB: every blink
+// repaints the whole area.
+func (c *eventPaste) setBlink() {
+	blink := len(c.area.Value()) <= quietCursorAbove
+	st := c.area.Styles()
+	if st.Cursor.Blink != blink {
+		st.Cursor.Blink = blink
+		c.area.SetStyles(st)
+	}
 }
 
 func (c *eventPaste) View(width, height int) string {
@@ -284,7 +315,7 @@ func (c *eventPaste) View(width, height int) string {
 func (c *eventPaste) Keys() []string { return []string{"ctrl+d accept", "esc cancel"} }
 
 func (c *eventPaste) heading() (string, string) {
-	return "Paste an event", "Paste one event payload as JSON."
+	return "Paste an event", "Paste one event payload as JSON"
 }
 
 func (c *eventPaste) typing() bool { return true }
@@ -296,7 +327,12 @@ type eventFile struct {
 }
 
 func newEventFile(s *Session) *eventFile {
-	return &eventFile{s: s, form: field.NewForm(field.New("Event file", "event.json"))}
+	return &eventFile{s: s, form: field.NewForm(field.New("Event file", "event.json").WithSubmitCheck(func(v string) error {
+		if strings.TrimSpace(v) == "" {
+			return errors.New("type the path of an event file")
+		}
+		return nil
+	}))}
 }
 
 func (c *eventFile) Init() tea.Cmd { return c.form.Init() }
@@ -310,8 +346,8 @@ func (c *eventFile) Update(msg tea.Msg) (component, tea.Cmd) {
 		case "enter":
 			path := strings.TrimSpace(c.form.Values()[0])
 			if path == "" {
-				c.s.post(toastMsg{text: "type the path of an event file", err: true})
-				return c, nil
+				// The form's own validation puts the message in the field's note row.
+				return c, c.form.Update(msg)
 			}
 			raw, err := readEventFile(path)
 			if err != nil {
@@ -338,7 +374,7 @@ func (c *eventFile) View(width, height int) string {
 func (c *eventFile) Keys() []string { return []string{"↵ load", "esc back"} }
 
 func (c *eventFile) heading() (string, string) {
-	return "Load an event", "Read a sample event from a JSON file."
+	return "Load an event", "Read a sample event from a JSON file"
 }
 
 func (c *eventFile) typing() bool { return true }

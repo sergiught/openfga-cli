@@ -1,14 +1,22 @@
 package configcmd
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	openfga "github.com/sergiught/go-openfga/openfga"
 
+	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/logo"
 	"github.com/sergiught/openfga-cli/internal/ui/picker"
 )
@@ -61,204 +69,421 @@ func authTitle(method string) string {
 func (m *wizardModel) View() tea.View {
 	v := tea.NewView(m.viewString())
 	v.AltScreen = true
-	v.BackgroundColor = style.BgBase
+	v.BackgroundColor = style.ViewBackground()
 	return v
 }
 
 func (m *wizardModel) viewString() string {
 	if m.width < 44 || m.height < 16 {
+		msg := "terminal too small — need at least 44×16"
+		if icons.Current() == icons.ModeOff {
+			msg = "terminal too small - need at least 44x16"
+		}
+		// Wrapped on word boundaries, so a narrow terminal still reads the size.
 		return lipgloss.Place(max(m.width, 1), max(m.height, 1),
 			lipgloss.Center, lipgloss.Center,
-			style.Faint.Render("terminal too small — need at least 44×16"))
+			style.Faint.Render(ansi.Wrap(msg, max(m.width, 1), "")))
 	}
 
 	info := m.info()
 	cw := m.contentWidth()
+	inner := cw - 2 // the card's interior; style.Frame adds the rest
 
-	var b strings.Builder
-	b.WriteString(logo.Wordmark(-1))
-	b.WriteString("\n\n")
-	b.WriteString(style.Title.Render(info.title))
+	titleLine := style.Title.Render(info.title)
 	if m.seed.profile != "" {
-		b.WriteString(lipgloss.NewStyle().Foreground(style.Faintc).Render("   profile: " + m.seed.profile))
+		titleLine += lipgloss.NewStyle().Foreground(style.Faintc).Render("   profile: " + m.seed.profile)
 	}
-	b.WriteString("\n")
-	b.WriteString(style.Subtitle.Render(info.subtitle))
-	b.WriteString("\n\n")
-	b.WriteString(m.stepBody(cw))
+	titleLine = ansi.Truncate(titleLine, inner, "…")
+	sub := style.Subtitle.Render(ansi.Wrap(info.subtitle, inner, ""))
+	// The model list has no count row, so its filter takes the subtitle's, or
+	// the title's where there is no subtitle.
+	lastTitle := titleLine
+	if m.step == stepModel && m.filtered() {
+		sub = m.filterLine(inner)
+		lastTitle = sub
+	}
+	head := titleLine + "\n" + sub
+
+	name := style.Gradient("ofga")
+	mark := lipgloss.JoinHorizontal(lipgloss.Center, strings.Join(logo.Mark(1), "\n"), "   ",
+		name+"\n"+style.Faint.Render("set up the CLI"))
+	// Header forms, richest first: the logo beside the name, the name on one
+	// line, or neither. The form and the card's top row depend on the terminal's
+	// size alone, so nothing moves from one step to the next. A card taller than
+	// planned grows downwards, and its body is windowed at the bottom edge.
+	top, lead, room := m.frame(inner, mark, name)
+	var header string
+	var rows int
+	if lead != "" {
+		header = lead + head + "\n\n"
+		rows = room - strings.Count(header, "\n")
+	} else {
+		// With no name to keep in place, a tight card also gives up the blank
+		// row, then the title: the subtitle repeats what the body says.
+		natural := lipgloss.Height(m.stepBody(inner, 0))
+		for _, header = range []string{head + "\n\n", head + "\n", lastTitle + "\n"} {
+			rows = room - strings.Count(header, "\n")
+			if natural <= rows {
+				break
+			}
+		}
+	}
+	body := m.stepBody(inner, max(rows, 1))
 
 	// style.Frame adds 6 columns of chrome (cw + 6) but this card has always
 	// rendered at cw + 4, so cw - 2 keeps the rendered size byte-identical.
-	card := style.Frame(b.String(), cw-2)
+	card := style.Frame(header+body, inner)
 
-	footer := m.footer(info)
-
-	block := card + "\n" + footer
-	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, block)
+	block := strings.Repeat("\n", top) + card + "\n" + m.footer(info)
+	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Top, block)
 }
 
-// stepBody renders the interactive content for the current step.
-func (m *wizardModel) stepBody(cw int) string {
+// logoRows is the terminal height from which every step shows the logo.
+const logoRows = 30
+
+// tallest is the rows of the tallest step's body, the OAuth form.
+var tallest = lipgloss.Height(buildAuthForm(config.AuthClientCredentials, "").View())
+
+// frame places the card: the rows above it, what the header holds above the
+// title ("" when there is no room for the name), and the rows left for the
+// header and body. It plans for the tallest step, the OAuth form; from
+// logoRows up the logo comes first and that form scrolls in what is left.
+func (m *wizardModel) frame(inner int, mark, name string) (top int, lead string, room int) {
+	// Rows around them: card border and padding (4) and the footer (1).
+	const chrome = 5
+	// Its title, subtitle and the blank row under them.
+	head := 2 + lipgloss.Height(ansi.Wrap(authTitle(config.AuthClientCredentials), inner, ""))
+	switch {
+	case m.height >= logoRows && lipgloss.Width(mark) <= inner:
+		lead = mark + "\n\n"
+	case lipgloss.Width(name) <= inner && strings.Count(name+"\n\n", "\n")+head+tallest+chrome <= m.height:
+		lead = name + "\n\n"
+	}
+	if lead != "" {
+		// The header's rows are what stays still.
+		top = max((m.height-strings.Count(lead, "\n")-head-tallest-chrome)/2, 0)
+	}
+	return top, lead, m.height - top - chrome
+}
+
+// unbounded is the row budget that never windows a body.
+const unbounded = 1 << 20
+
+// stepBody renders the interactive content for the current step in at most
+// rows rows (0 means as many as it needs).
+func (m *wizardModel) stepBody(cw, rows int) string {
+	if rows <= 0 {
+		rows = unbounded
+	}
 	switch m.step {
 	case stepWelcome:
-		body := lipgloss.NewStyle().Foreground(style.Muted).Width(cw).Render(
-			"This quick tour sets up a connection profile: the server address, how " +
-				"to authenticate, and an optional default store and model.\n\nAnswers are " +
-				"saved to your CLI config. Secrets go to the OS keyring where available.")
-		if m.seed.overwrite {
-			warn := lipgloss.NewStyle().Foreground(style.Amber).Width(cw).Render(
-				"⚠ Profile \"" + m.seed.profile + "\" already exists — finishing will overwrite it.")
-			return warn + "\n\n" + body
+		const intro = "This quick tour sets up a connection profile: the server address, how " +
+			"to authenticate, and an optional default store and model."
+		const outro = "Answers are saved to your CLI config. Secrets go to the OS keyring where available."
+		paras := lipgloss.NewStyle().Foreground(style.Muted).Width(cw)
+		body := paras.Render(intro + "\n\n" + outro)
+		if lipgloss.Height(body) > rows {
+			body = paras.Render(intro + "\n" + outro) // a tight card drops the blank row between them
 		}
-		return body
+		if m.seed.overwrite {
+			text := "⚠ Profile \"" + m.seed.profile + "\" already exists — finishing will overwrite it."
+			warn := lipgloss.NewStyle().Foreground(style.Amber).Width(cw).Render(text)
+			return clampRows(warn+"\n\n"+body, rows)
+		}
+		return clampRows(body, rows)
 	case stepConnection:
-		return m.connForm.View()
+		return m.formView(m.connForm, rows)
 	case stepAuthMethod:
-		return m.authPick.View(cw)
+		return m.authPick.ViewRows(cw, rows)
 	case stepAuthDetails:
-		return m.authForm.View()
+		return m.formView(m.authForm, rows)
 	case stepProbe:
-		return m.probeBody()
+		return clampRows(m.probeBody(cw, rows), rows)
 	case stepStore:
-		return m.storeBody(cw)
+		return m.storeBody(cw, rows)
 	case stepModel:
-		return m.modelBody(cw)
+		return m.modelBody(cw, rows)
 	case stepReview:
-		return m.reviewBody(cw)
+		return clampRows(m.reviewBody(cw), rows)
 	}
 	return ""
 }
 
-func (m *wizardModel) probeBody() string {
-	host := m.values.apiURL
+// formView windows f into rows rows.
+func (m *wizardModel) formView(f *field.Form, rows int) string {
+	f.SetHeight(rows)
+	return f.View()
+}
+
+// clampRows keeps the first rows rows of s.
+func clampRows(s string, rows int) string {
+	lines := strings.Split(s, "\n")
+	if len(lines) <= rows {
+		return s
+	}
+	return strings.Join(lines[:max(rows, 1)], "\n")
+}
+
+// reasonOf is what went wrong, without the "METHOD URL:" a refusal starts with:
+// the URL can hold a password.
+func reasonOf(err error) string {
+	var refusal *openfga.ErrorResponse
+	if errors.As(err, &refusal) {
+		code := refusal.StatusCode()
+		return fmt.Sprintf("%d %s", code, cmp.Or(refusal.Message, refusal.Code, http.StatusText(code)))
+	}
+	return err.Error()
+}
+
+func (m *wizardModel) probeBody(cw, rows int) string {
+	host := cli.RedactedURL(m.values.apiURL)
 	if !m.probed {
-		return m.spin.View() + " " + style.Value.Render("Connecting to "+host+" …")
+		return m.spin.View() + " " + style.Value.Render(ansi.Truncate("Connecting to "+host+" …", max(cw-2, 1), "…"))
 	}
 	if m.connErr != nil {
-		return style.Failure.Render("✗ Couldn't connect") + "\n" +
-			lipgloss.NewStyle().Foreground(style.Muted).Render(picker.Clamp(m.connErr.Error(), 60)) + "\n\n" +
-			style.Warn.Render("That's OK — you can finish setup and fix the connection later.")
+		head := style.Failure.Render("✗ Couldn't connect")
+		warn := style.Warn.Render(ansi.Wrap("That's OK — you can finish setup and fix the connection later.", max(cw, 1), ""))
+		errLines := strings.Split(ansi.Wrap(reasonOf(m.connErr), max(cw, 1), ""), "\n")
+		for i, l := range errLines {
+			errLines[i] = style.SanitizeTerminal(l)
+		}
+		// The reason gives way to nothing but the blank row: a tight card cuts
+		// it down to the rows left, keeping its first row.
+		room := rows - 1 - lipgloss.Height(warn) - 1
+		if room < len(errLines) {
+			room = max(room, 1)
+			if room < len(errLines) {
+				errLines = errLines[:room]
+				errLines[room-1] = ansi.Truncate(errLines[room-1]+" …", max(cw, 1), "…")
+			}
+		}
+		reason := lipgloss.NewStyle().Foreground(style.Muted).Render(strings.Join(errLines, "\n"))
+		return head + "\n" + reason + "\n\n" + warn
 	}
 	n := len(m.stores)
 	msg := fmt.Sprintf("✓ Connected · %d store%s found", n, plural(n))
 	if m.capped {
 		msg = fmt.Sprintf("✓ Connected · showing first %d stores", n)
 	}
-	return style.Success.Render(msg)
+	return style.Success.Render(ansi.Truncate(msg, max(cw, 1), "…"))
 }
 
-func (m *wizardModel) storeBody(cw int) string {
+func (m *wizardModel) storeBody(cw, rows int) string {
 	if m.storeManual {
-		var b strings.Builder
+		body := m.formView(m.storeForm, rows)
 		if m.connErr != nil {
-			b.WriteString(style.Warn.Render("Not connected — enter a store ID or leave blank.") + "\n\n")
+			warn := style.Warn.Render(ansi.Truncate("Not connected — enter a store ID or leave blank.", cw, "…"))
+			// The note is only worth the rows the form leaves; the form is
+			// windowed to what is left after it.
+			if rows >= 4 {
+				body = warn + "\n\n" + m.formView(m.storeForm, rows-2)
+			}
 		}
-		b.WriteString(m.storeForm.View())
-		return b.String()
+		return body
 	}
 	head := lipgloss.NewStyle().Foreground(style.Faintc).Render(
 		fmt.Sprintf("%d store%s available", len(m.stores), plural(len(m.stores))))
-	return head + "\n\n" + m.storePick.View(cw)
+	if m.filtered() {
+		head = m.filterLine(cw)
+	}
+	if rows < unbounded && rows >= 4 {
+		return head + "\n\n" + m.listView(m.storePick, cw, rows-2)
+	}
+	return m.listView(m.storePick, cw, rows)
 }
 
-func (m *wizardModel) modelBody(cw int) string {
+func (m *wizardModel) modelBody(cw, rows int) string {
 	if m.modelLoading {
 		return m.spin.View() + " " + style.Value.Render("Loading models …")
 	}
 	if m.modelManual {
-		var b strings.Builder
-		if m.modelErr != nil {
-			b.WriteString(style.Warn.Render("Couldn't list models — enter an ID or leave blank.") + "\n\n")
+		if m.modelErr != nil && rows >= 4 {
+			warn := style.Warn.Render(ansi.Truncate("Couldn't list models — enter an ID or leave blank.", cw, "…"))
+			return warn + "\n\n" + m.formView(m.modelForm, rows-2)
 		}
-		b.WriteString(m.modelForm.View())
-		return b.String()
+		return m.formView(m.modelForm, rows)
 	}
-	if len(m.models) == 0 {
-		return lipgloss.NewStyle().Foreground(style.Muted).Render("This store has no models yet.") +
-			"\n\n" + m.modelPick.View(cw)
+	if len(m.models) == 0 && rows >= 4 {
+		note := lipgloss.NewStyle().Foreground(style.Muted).Render("This store has no models yet.")
+		if m.modelErr != nil {
+			note = style.Warn.Render(ansi.Truncate("Couldn't list models: "+style.SanitizeTerminal(reasonOf(m.modelErr)), cw, "…"))
+		}
+		return note + "\n\n" + m.modelPick.ViewRows(cw, rows-2)
 	}
-	return m.modelPick.View(cw)
+	return m.listView(m.modelPick, cw, rows)
 }
 
 func (m *wizardModel) reviewBody(cw int) string {
 	rows := [][2]string{
-		{"API URL", m.values.apiURL},
-		{"Auth", authSummary(m.values.auth)},
+		{"API URL", cli.RedactedURL(m.values.apiURL)},
+		{"Sign-in", authSummary(m.values.auth)},
 		{"Store", m.storeLabel()},
 		{"Model", modelSummary(m.values.modelID)},
 	}
+	// line draws one row of the list, with the picker's cursor on the chosen one.
+	line := func(row int, label, value string) string {
+		mark, key := "  ", lipgloss.NewStyle().Foreground(style.Muted).Width(10)
+		if row == m.row {
+			mark = lipgloss.NewStyle().Foreground(style.Primary).Render("▌ ")
+			key = key.Bold(true).Foreground(style.Fg)
+		}
+		if value == "" {
+			return mark + key.UnsetWidth().Render(label)
+		}
+		return mark + key.Render(label) + "  " + style.Value.Render(picker.Clamp(value, cw-14))
+	}
 	var b strings.Builder
 	for i, r := range rows {
-		if i > 0 {
-			b.WriteString("\n")
-		}
-		key := lipgloss.NewStyle().Foreground(style.Muted).Width(10).Render(r[0])
-		b.WriteString(key + "  " + style.Value.Render(picker.Clamp(r[1], cw-12)))
+		// Values come from the config file and the server.
+		b.WriteString(line(i, r[0], style.SanitizeTerminal(r[1])) + "\n")
 	}
+	// Headers are kept or dropped with the server; there is no step to open.
+	if n := len(m.seed.headers); n > 0 && m.sameServer() {
+		b.WriteString(line(-1, "Headers", fmt.Sprintf("%d kept", n)) + "\n")
+	}
+	b.WriteString(line(rowSave, "Save", ""))
 	if m.seed.overwrite {
-		b.WriteString("\n\n" + lipgloss.NewStyle().Foreground(style.Amber).Width(cw).Render(
-			"⚠ This replaces the existing \""+m.seed.profile+"\" profile."))
+		text := "⚠ This replaces the existing \"" + m.seed.profile + "\" profile."
+		switch {
+		case m.sameServer():
+			text = "⚠ This updates the existing \"" + m.seed.profile + "\" profile."
+		case m.seed.existing:
+			text = "⚠ New API URL: nothing is carried over from the old \"" + m.seed.profile + "\" profile."
+		}
+		b.WriteString("\n\n" + lipgloss.NewStyle().Foreground(style.Amber).Width(cw).Render(text))
 	}
 	return b.String()
 }
 
-func (m *wizardModel) footer(info stepInfo) string {
-	dots := m.dots(info.phase)
-	keys := m.keys()
-	gap := m.contentWidth() + 2 - lipgloss.Width(dots) - lipgloss.Width(keys)
-	if gap < 2 {
-		gap = 2
+// fitHints is a list's key hints. On a narrow card the move hint goes, so that
+// the footer does not cut esc off the end.
+func (m *wizardModel) fitHints(move string, rest ...string) []string {
+	all := append([]string{move}, rest...)
+	if lipgloss.Width(strings.Join(all, " ")) > m.contentWidth()+2 {
+		return rest
 	}
-	return "  " + dots + strings.Repeat(" ", gap) + keys
+	return all
 }
 
-func (m *wizardModel) dots(active int) string {
+// footer lays out the progress dots and the key hints in the card's width.
+// When they do not fit it drops the "n of 6" text, then the dots, then the
+// trailing key hints (after tightening the spacing), and cuts the last hint with an ellipsis only as a last
+// resort.
+func (m *wizardModel) footer(info stepInfo) string {
+	avail := m.contentWidth() + 2
+	hints := m.keys()
+	for _, dots := range []string{m.dots(info.phase, true), m.dots(info.phase, false), ""} {
+		for n := len(hints); n >= 1; n-- {
+			if n < len(hints) && dots != "" {
+				continue // shorten the hints only once the dots are gone
+			}
+			// The dots start where the card's text does, inside its border and padding.
+			indent := 2
+			if dots != "" {
+				indent = 3
+			}
+			// A single space between hints is the last squeeze before one goes.
+			seps := []string{"  ", " "}
+			if dots != "" {
+				seps = seps[:1]
+			}
+			for _, sep := range seps {
+				keys := strings.Join(hints[:n], sep)
+				gap := avail + 2 - indent - lipgloss.Width(dots) - lipgloss.Width(keys)
+				if gap >= 2 || (dots == "" && gap >= 0) {
+					return strings.Repeat(" ", indent) + dots + strings.Repeat(" ", gap) + keys
+				}
+			}
+		}
+	}
+	return "  " + ansi.Truncate(hints[0], avail, "…")
+}
+
+func (m *wizardModel) dots(active int, label bool) string {
 	if active < 0 {
-		return lipgloss.NewStyle().Foreground(style.Faintc).Render("press enter to begin")
+		return ""
+	}
+	// An existing profile does not walk the phases, so dots would show some as
+	// done that never ran.
+	if m.seed.existing {
+		return lipgloss.NewStyle().Foreground(style.Faintc).Render(tourPhases[active])
 	}
 	var parts []string
+	on, off := icons.ASCII("●"), icons.ASCII("○")
 	for i := range tourPhases {
 		switch {
 		case i == active:
-			parts = append(parts, lipgloss.NewStyle().Foreground(style.Primary).Render("●"))
+			parts = append(parts, lipgloss.NewStyle().Foreground(style.Primary).Render(on))
 		case i < active:
-			parts = append(parts, lipgloss.NewStyle().Foreground(style.Muted).Render("●"))
+			parts = append(parts, lipgloss.NewStyle().Foreground(style.Muted).Render(on))
 		default:
-			parts = append(parts, lipgloss.NewStyle().Foreground(style.Faintc).Render("○"))
+			parts = append(parts, lipgloss.NewStyle().Foreground(style.Faintc).Render(off))
 		}
 	}
-	label := lipgloss.NewStyle().Foreground(style.Faintc).Render(
+	dots := strings.Join(parts, " ")
+	if !label {
+		return dots
+	}
+	return dots + lipgloss.NewStyle().Foreground(style.Faintc).Render(
 		fmt.Sprintf(" %d of %d", active+1, len(tourPhases)))
-	return strings.Join(parts, " ") + label
 }
 
-func (m *wizardModel) keys() string {
-	kc := func(s string) string {
-		return lipgloss.NewStyle().Foreground(style.Muted).Render(s)
+// keys is the step's key hints, primary one first.
+func (m *wizardModel) keys() []string {
+	// hint colours a key and its label as the other programs' footers do.
+	hint := func(key, label string) string {
+		return lipgloss.NewStyle().Foreground(style.Primary).Render(icons.ASCII(key)) + " " +
+			lipgloss.NewStyle().Foreground(style.Muted).Render(label)
 	}
 	switch m.step {
 	case stepWelcome:
-		return kc("enter") + " begin  " + kc("esc") + " cancel"
+		return []string{hint("↵", "begin"), hint("esc", "cancel")}
 	case stepAuthMethod, stepStore, stepModel:
 		if (m.step == stepStore && m.storeManual) || (m.step == stepModel && m.modelManual) {
-			return kc("enter") + " next  " + kc("esc") + " back"
+			return []string{hint("↵", "next"), hint("esc", "back")}
 		}
 		if m.step == stepModel && m.modelLoading {
-			return kc("esc") + " back"
+			return []string{hint("esc", "back")}
 		}
-		return kc("↑↓") + " move  " + kc("enter") + " select  " + kc("esc") + " back"
+		move, pick, back := hint("↑↓", "move"), hint("↵", "select"), hint("esc", "back")
+		if m.list() == nil {
+			return []string{move, pick, back}
+		}
+		filter, clearIt := hint("/", "filter"), hint("esc", "clear")
+		if m.typing {
+			if _, n := m.matching(); n == 0 {
+				return []string{hint("↵", "done"), clearIt}
+			}
+			return m.fitHints(move, pick, clearIt)
+		}
+		if m.query != "" {
+			return m.fitHints(move, pick, clearIt, filter)
+		}
+		return m.fitHints(move, pick, filter, back)
 	case stepProbe:
 		if !m.probed {
-			return kc("esc") + " cancel"
+			return []string{hint("esc", "back")}
 		}
-		return kc("enter") + " continue  " + kc("esc") + " back"
+		return []string{hint("↵", "continue"), hint("esc", "back")}
 	case stepReview:
-		if m.seed.overwrite {
-			return kc("enter") + " overwrite  " + kc("esc") + " back"
+		enter, esc := "edit", "back"
+		if m.row == rowSave {
+			enter = "save"
+			if m.seed.overwrite && !m.sameServer() {
+				enter = "overwrite"
+			}
 		}
-		return kc("enter") + " save  " + kc("esc") + " back"
+		if m.seed.existing {
+			esc = "cancel"
+		}
+		return []string{hint("↵", enter), hint("↑↓", "move"), hint("esc", esc)}
 	default:
-		return kc("enter") + " next  " + kc("esc") + " back"
+		if f := m.activeForm(); f != nil {
+			if _, of := f.Position(); of > 1 {
+				return []string{hint("tab", "next"), hint("↵", "continue"), hint("esc", "back")}
+			}
+		}
+		return []string{hint("↵", "next"), hint("esc", "back")}
 	}
 }
 
@@ -279,7 +504,7 @@ func (m *wizardModel) storeLabel() string {
 	}
 	for _, s := range m.stores {
 		if s.ID == m.values.storeID && s.Name != "" {
-			return s.Name + " · " + s.ID
+			return style.SanitizeTerminal(s.Name + " · " + s.ID)
 		}
 	}
 	return m.values.storeID

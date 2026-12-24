@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -651,5 +652,67 @@ func TestMeterCountsARequestResentByTheRetryLayerTwice(t *testing.T) {
 	_ = resp.Body.Close()
 	if attempts.Load() != 2 || m.Requests() != 2 {
 		t.Fatalf("attempts = %d, metered = %d, want 2 and 2", attempts.Load(), m.Requests())
+	}
+}
+
+// A missing condition value and a store without a model are answered with a 500
+// that no retry can change.
+func TestNoRetryForAnAnswerThatCannotChange(t *testing.T) {
+	const marker = `{"code":"internal_error","message":"tuple 'document:1#viewer@user:anne' is missing context parameters '[current_time]'"}`
+	for _, c := range []struct {
+		name     string
+		status   int
+		body     string
+		attempts int32
+	}{
+		{"missing context", http.StatusInternalServerError, marker, 1},
+		{"no model", http.StatusInternalServerError, `{"code":2020,"message":"No authorization models found for store '01MAKZ0000000000000000000A'"}`, 1},
+		{"another 500", http.StatusInternalServerError, `{"message":"it broke"}`, idempotentRetryMaxAttempts},
+		{"another status", http.StatusBadGateway, marker, idempotentRetryMaxAttempts},
+		{"longer than the peek", http.StatusInternalServerError, strings.Repeat("x", retryPeekLimit) + marker, idempotentRetryMaxAttempts},
+		// What was peeked is put back in front of the rest.
+		{"final answer longer than the peek", http.StatusInternalServerError, marker + strings.Repeat("x", retryPeekLimit), 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var attempts atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				attempts.Add(1)
+				w.WriteHeader(c.status)
+				_, _ = io.WriteString(w, c.body)
+			}))
+			defer srv.Close()
+
+			rt := &idempotentRetryTransport{base: http.DefaultTransport, wait: noWait}
+			req, err := http.NewRequest(http.MethodPost, srv.URL+"/stores/s/check", strings.NewReader(`{}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := rt.RoundTrip(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			got, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := attempts.Load(); n != c.attempts {
+				t.Errorf("requests = %d, want %d", n, c.attempts)
+			}
+			if string(got) != c.body {
+				t.Errorf("body is %d bytes, want %d", len(got), len(c.body))
+			}
+		})
+	}
+}
+
+func TestLocalHost(t *testing.T) {
+	for host, want := range map[string]bool{
+		"localhost": true, "LOCALHOST": true, "127.0.0.1": true, "127.9.9.9": true, "::1": true,
+		"": false, "localhost.example.com": false, "10.0.0.1": false, "api.example.com": false,
+	} {
+		if got := LocalHost(host); got != want {
+			t.Errorf("LocalHost(%q) = %v, want %v", host, got, want)
+		}
 	}
 }

@@ -31,6 +31,8 @@ The file is intentionally straightforward TOML:
 version = 1
 active_profile = "local"
 theme = "aurora"
+appearance = "auto"   # auto, dark or light
+motion = "off"   # optional: turn TUI animations off
 
 [profiles.local]
 api_url = "http://localhost:8080"
@@ -43,6 +45,14 @@ Prefer `ofga profiles add`, `set`, `unset`, and `remove` over editing the file:
 they preserve atomic writes and keep managed credentials synchronized with the
 OS keyring. If another process changes the file while `ofga` is running, the
 save is rejected rather than overwriting the newer configuration.
+
+### Appearance
+
+Every theme has a dark and a light variant. `appearance` (or `--appearance`) picks between them: `dark`, `light`, or `auto` (the default). The flag wins over the config key.
+
+With `auto`, the interactive apps (the playground, `ofga mappings` and `ofga init`) ask the terminal for its background colour when they start, and use the light variant on a light background. If the terminal does not answer (some multiplexers and remote sessions), they wait up to about 0.4 seconds and use dark. Set `light` or `dark` to skip the question.
+
+Every other command uses the dark variant under `auto`: asking would swallow whatever you typed or pasted ahead for the shell. On a light terminal, set `appearance = "light"`.
 
 ### Precedence
 
@@ -71,12 +81,22 @@ explicit API-token file selects API-token authentication for that process.
 | `OPENFGA_PROFILE` | Profile to use (alias: `FGA_PROFILE`) |
 | `OPENFGA_CONFIG` | Path to the config file (overridden by the `--config` flag) |
 | `OPENFGA_ICONS` | Icon mode: `auto` (default), `nerdfont`, `unicode`, or `off` |
-| `OPENFGA_REDUCED_MOTION` | Suppress TUI animations (alias: `OFGA_REDUCED_MOTION`) |
+| `OPENFGA_REDUCED_MOTION` | Suppress TUI animations (alias: `OFGA_REDUCED_MOTION`). See [TUI motion](#tui-motion) |
 | `NO_COLOR` | Disable colored output |
 | `CLICOLOR_FORCE` | Force colored output even when piped or redirected |
 | `FORCE_COLOR` | Force colored output even when piped or redirected (equivalent to `CLICOLOR_FORCE`) |
 
 `FGA_*` aliases are accepted for compatibility with the official CLI.
+
+### TUI motion
+
+The TUI animates by default. Any one of these turns animation off:
+
+- `OPENFGA_REDUCED_MOTION` (or `OFGA_REDUCED_MOTION`) set to anything, `NO_COLOR` set, or `TERM=dumb`;
+- the `mono` theme;
+- `motion = "off"` in `config.toml`.
+
+There is no way to force motion on over the first two: the environment and the `mono` theme always win, and `motion` can only switch it off. Leave the key out (or empty) for the default. The command palette's `Motion: turn off` / `Motion: turn on` writes this key for you, and `Theme: <name>` writes `theme`.
 
 ### Terminal glyphs
 

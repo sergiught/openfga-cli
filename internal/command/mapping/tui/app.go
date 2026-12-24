@@ -143,6 +143,7 @@ func (a *App) View() tea.View {
 	}
 	v := tea.NewView(s)
 	v.AltScreen = true
-	v.BackgroundColor = style.BgBase
+	v.MouseMode = tea.MouseModeCellMotion
+	v.BackgroundColor = style.ViewBackground()
 	return v
 }

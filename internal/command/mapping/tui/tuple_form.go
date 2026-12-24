@@ -57,6 +57,7 @@ type tupleForm struct {
 	form      *field.Form
 	pick      *picker.Picker // the ctrl+o model picker; nil while closed
 	pickField tupleField
+	shown     pickerView
 	pathField int // the field a ctrl+p path goes into
 	ctxKeys   []string
 }
@@ -237,7 +238,7 @@ func (c *tupleForm) keyPick(k tea.KeyPressMsg) {
 		c.pick.Move(1)
 	case "esc":
 		c.pick = nil
-	case "enter", " ":
+	case "enter", "space":
 		if v := c.pick.Selected().Value; v != "" {
 			c.applyPick(c.pickField, v)
 		}
@@ -247,9 +248,17 @@ func (c *tupleForm) keyPick(k tea.KeyPressMsg) {
 	}
 }
 
+// click is on the picker while it is open, else on the form under it.
+func (c *tupleForm) click(_, y int) (ClickResult, tea.Cmd) {
+	if c.pick != nil {
+		return c.shown.click(c.pick, y), nil
+	}
+	return clickForm(c.form, y)
+}
+
 func (c *tupleForm) View(width, height int) string {
 	if c.pick != nil {
-		return pickerWindow(c.pick, width, height)
+		return c.shown.draw(c.pick, width, height)
 	}
 	c.form.SetWidth(width)
 	if len(c.ctxKeys) == 0 {
@@ -269,13 +278,13 @@ func (c *tupleForm) View(width, height int) string {
 // reads as the one affordance that is broken.
 func (c *tupleForm) Keys() []string {
 	if c.s.Index.Empty() {
-		return []string{"tab next", "ctrl+p insert path", "alt+↵ new line", "esc done"}
+		return newLineKeys(c.form, []string{"tab next", "ctrl+p insert path", "esc done"})
 	}
-	return []string{"tab next", "ctrl+o pick from model", "ctrl+p insert path", "alt+↵ new line", "esc done"}
+	return newLineKeys(c.form, []string{"tab next", "ctrl+o pick from model", "ctrl+p insert path", "esc done"})
 }
 
 func (c *tupleForm) heading() (string, string) {
-	return "Tuple", "Wrap an expression in {{ }} to read from the event."
+	return "Tuple", "Wrap an expression in {{ }} to read from the event"
 }
 
 func (c *tupleForm) typing() bool { return true }

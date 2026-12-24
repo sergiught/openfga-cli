@@ -1,6 +1,7 @@
 package apilog
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -296,5 +297,49 @@ func TestRedactHeadersMasksCredentialsAndCookies(t *testing.T) {
 	}
 	if h.Get("Authorization") != "Bearer secret" {
 		t.Fatal("redactHeaders mutated its input")
+	}
+}
+
+// Asking the same URL again is a retry only when the call before it failed.
+func TestAttemptCountsOnlyRetriesOfAFailedCall(t *testing.T) {
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, tc := range []struct {
+		name   string
+		ctx    context.Context
+		status int
+		err    error
+		want   int
+	}{
+		{"after a success", context.Background(), 200, nil, 1},
+		{"after a client error", context.Background(), 400, nil, 1},
+		{"after a rate limit", context.Background(), 429, nil, 2},
+		{"after a server error", context.Background(), 503, nil, 2},
+		{"after a transport error", context.Background(), 0, errors.New("connection reset"), 2},
+		{"after a cancelled call", cancelled, 0, context.Canceled, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := NewRecorder(4)
+			stub := &stubRT{err: tc.err}
+			if tc.err == nil {
+				stub.resp = newResp(tc.status, "")
+			}
+			rt := Transport(stub, rec, "https://api.example", nil)
+			for _, ctx := range []context.Context{tc.ctx, context.Background()} {
+				req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.example/stores", nil)
+				if resp, err := rt.RoundTrip(req); err == nil {
+					_ = resp.Body.Close()
+				}
+				stub.err, stub.resp = nil, newResp(200, "")
+			}
+			entries := rec.Snapshot()
+			if len(entries) != 2 {
+				t.Fatalf("recorded %d calls, want 2", len(entries))
+			}
+			// Oldest first.
+			if got := entries[1].Attempt; got != tc.want {
+				t.Errorf("attempt = %d, want %d", got, tc.want)
+			}
+		})
 	}
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
@@ -99,9 +100,9 @@ func newTestModel() tea.Model {
 	m, _ = m.Update(tuplesLoadedMsg{tuples: []openfga.Tuple{
 		{Key: openfga.TupleKey{User: "user:anne", Relation: "owner", Object: "document:roadmap"}},
 	}})
-	m, _ = m.Update(changesLoadedMsg{changes: []openfga.TupleChange{
+	m, _ = m.Update(changesLoadedMsg{gen: mdl.changesGen, feed: changeFeed{changes: []openfga.TupleChange{
 		{TupleKey: openfga.TupleKey{User: "user:anne", Relation: "owner", Object: "document:roadmap"}, Operation: "TUPLE_OPERATION_WRITE"},
-	}})
+	}}})
 	m, _ = m.Update(assertionsLoadedMsg{modelID: "model-1", assertions: []openfga.Assertion{
 		{TupleKey: openfga.CheckRequestTupleKey{User: "user:anne", Relation: "viewer", Object: "document:roadmap"}, Expectation: true},
 	}})
@@ -153,9 +154,8 @@ func TestStoresListSelectsCurrentStore(t *testing.T) {
 
 func TestReenteringStoresReselectsCurrentStore(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("2"))     // Stores
-	m, _ = m.Update(key("enter")) // panel focus
-	m, _ = m.Update(key("down"))  // highlight store-2 without selecting it
+	m, _ = m.Update(key("2"))    // Stores
+	m, _ = m.Update(key("down")) // highlight store-2 without selecting it
 	if selected, _ := m.(Model).storesList.Selected(); selected.ID != "store-2" {
 		t.Fatalf("precondition: highlighted store = %q, want %q", selected.ID, "store-2")
 	}
@@ -241,8 +241,8 @@ func TestFocusSidebarMovesTabsPanelDoesNot(t *testing.T) {
 	}
 }
 
-// TestVimKeysMoveSidebarTabs verifies j/k (and h/l) move the highlighted tab in
-// sidebar focus, like ↑↓ (TUI-8).
+// TestVimKeysMoveSidebarTabs verifies j/k move the highlighted tab in sidebar
+// focus, like ↑↓ (TUI-8). h is inert and l enters the panel.
 func TestVimKeysMoveSidebarTabs(t *testing.T) {
 	m := newTestModel() // secProfiles, sidebar focus
 	m, _ = m.Update(key("j"))
@@ -253,13 +253,13 @@ func TestVimKeysMoveSidebarTabs(t *testing.T) {
 	if m.(Model).section != secProfiles {
 		t.Fatal("k in sidebar focus should move to the previous tab")
 	}
-	m, _ = m.Update(key("l"))
-	if m.(Model).section != secStores {
-		t.Fatal("l in sidebar focus should move to the next tab")
-	}
 	m, _ = m.Update(key("h"))
-	if m.(Model).section != secProfiles {
-		t.Fatal("h in sidebar focus should move to the previous tab")
+	if mod := m.(Model); mod.section != secProfiles || mod.focus != shell.FocusSidebar {
+		t.Fatal("h in sidebar focus should do nothing")
+	}
+	m, _ = m.Update(key("l"))
+	if mod := m.(Model); mod.section != secProfiles || mod.focus != shell.FocusPanel {
+		t.Fatal("l in sidebar focus should enter the panel without changing section")
 	}
 }
 
@@ -307,7 +307,6 @@ func TestEscFromQueryEditReturnsToSidebar(t *testing.T) {
 func TestStoresSelectAndModelSwitch(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("2"))     // Stores tab
-	m, _ = m.Update(key("enter")) // descend into the panel
 	m, _ = m.Update(key("down"))  // move to store-2 in the list
 	m, _ = m.Update(key("enter")) // select it
 	if mod := m.(Model); mod.storeID != "store-2" {
@@ -315,10 +314,9 @@ func TestStoresSelectAndModelSwitch(t *testing.T) {
 	}
 	render(t, m, "store selected")
 
-	m, _ = m.Update(key("esc"))   // back to the sidebar
-	m, _ = m.Update(key("3"))     // Model tab
-	m, _ = m.Update(key("enter")) // descend into the panel
-	m, _ = m.Update(key("m"))     // open model picker
+	m, _ = m.Update(key("esc")) // back to the sidebar
+	m, _ = m.Update(key("3"))   // Model tab
+	m, _ = m.Update(key("m"))   // open model picker
 	if !m.(Model).modelPicking {
 		t.Fatal("m should open the model picker in the panel")
 	}
@@ -392,11 +390,10 @@ func TestAssertionsRun(t *testing.T) {
 
 func TestAssertionAddFlow(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("7"))     // Assertions
-	m, _ = m.Update(key("enter")) // descend
-	m, _ = m.Update(key("a"))     // add form
-	if mod := m.(Model); mod.formKind != formWriteAssertion || mod.assertEditIdx != -1 {
-		t.Fatalf("a should open the add form; got kind=%d idx=%d", mod.formKind, mod.assertEditIdx)
+	m, _ = m.Update(key("7")) // Assertions
+	m, _ = m.Update(key("a")) // add form
+	if mod := m.(Model); mod.formKind != formWriteAssertion || mod.assertEditing != nil {
+		t.Fatalf("a should open the add form; got kind=%d editing=%v", mod.formKind, mod.assertEditing)
 	}
 	for _, r := range "user:zed" {
 		m, _ = m.Update(key(string(r)))
@@ -411,8 +408,7 @@ func TestAssertionAddFlow(t *testing.T) {
 	}
 	m, _ = m.Update(key("tab")) // Expect toggle (starts Allowed)
 	m, _ = m.Update(key(" "))   // flip to Denied
-	m, _ = m.Update(key("tab")) // -> Contextual tuples (leave empty)
-	m, _ = m.Update(key("tab")) // -> Context JSON (leave empty)
+	m, _ = m.Update(key("tab")) // -> context switch (leave off)
 	m, cmd := m.Update(key("enter"))
 	if mod := m.(Model); mod.formKind != formNone {
 		t.Fatal("submitting the form should close it")
@@ -425,11 +421,10 @@ func TestAssertionAddFlow(t *testing.T) {
 func TestAssertionEditPrefill(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("7"))
-	m, _ = m.Update(key("enter"))
 	m, _ = m.Update(key("e")) // edit the selected (only) assertion
 	mod := m.(Model)
-	if mod.formKind != formWriteAssertion || mod.assertEditIdx != 0 {
-		t.Fatalf("e should open the edit form for idx 0; got kind=%d idx=%d", mod.formKind, mod.assertEditIdx)
+	if mod.formKind != formWriteAssertion || mod.assertEditing == nil {
+		t.Fatalf("e should open the edit form; got kind=%d editing=%v", mod.formKind, mod.assertEditing)
 	}
 	got := mod.form.Values()
 	want := []string{"user:anne", "viewer", "document:roadmap", "true"}
@@ -443,7 +438,6 @@ func TestAssertionEditPrefill(t *testing.T) {
 func TestAssertionRunOneSetsBadge(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("7"))
-	m, _ = m.Update(key("enter"))
 	m, _ = m.Update(assertOneMsg{idx: 0, result: assertResult{ran: true, expected: true, got: false, pass: false}})
 	mod := m.(Model)
 	if len(mod.assertResults) != 1 || !mod.assertResults[0].ran {
@@ -457,7 +451,6 @@ func TestAssertionRunOneSetsBadge(t *testing.T) {
 func TestAssertionDeleteWrites(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("7"))
-	m, _ = m.Update(key("enter"))
 	m, _ = m.Update(key("d")) // request delete: opens the confirmation modal
 	if m.(Model).confirm == nil {
 		t.Fatal("d should open the delete-confirmation modal")
@@ -608,8 +601,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 }
 
 // TestQueryFormEnterNavigationRunsCheck types into all three check fields,
-// advancing with enter (tab is reserved for switching modes), and asserts the
-// form completed and dispatched a check carrying every typed value.
+// advancing with enter, and asserts the form completed and dispatched a check carrying every typed value.
 func TestQueryFormEnterNavigationRunsCheck(t *testing.T) {
 	var got struct{ user, relation, object string }
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -639,8 +631,8 @@ func TestQueryFormEnterNavigationRunsCheck(t *testing.T) {
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
 	m, _ = m.Update(storesLoadedMsg{stores: []openfga.Store{{ID: "store-1", Name: "demo"}}})
 
-	m, _ = m.Update(key("6"))     // Query section (default mode: check)
-	m, _ = m.Update(key("enter")) // descend -> editing the first field
+	m, _ = m.Update(key("6")) // Query section (default mode: check)
+	m, _ = m.Update(key("i")) // a digit jump lands on the panel without editing
 	if !m.(Model).editing {
 		t.Fatal("expected the query form to be in editing mode")
 	}
@@ -672,24 +664,21 @@ func TestQueryFormEnterNavigationRunsCheck(t *testing.T) {
 	}
 }
 
-// TestQueryTabEntersEditOnFirstField verifies that shifting modes with tab (and
-// shift+tab) drops straight into the new mode's first field, so typing is
-// captured without pressing i — and that tab keeps switching modes mid-edit.
-func TestQueryTabEntersEditOnFirstField(t *testing.T) {
+// TestQueryEntersEditOnFirstField verifies that i starts editing the first
+// field, and that down / up then move between fields without changing the mode.
+func TestQueryEntersEditOnFirstField(t *testing.T) {
 	cl, _ := openfga.NewClient("http://localhost:8080")
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	mdl := newModel(context.Background(), a, cl, "store-1", "")
 	var m tea.Model = mdl
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 96, Height: 26})
 	m, _ = m.Update(storesLoadedMsg{stores: []openfga.Store{{ID: "store-1", Name: "demo"}}})
-	m, _ = m.Update(key("6"))     // browse to the tab (sidebar focus)
-	m, _ = m.Update(key("enter")) // descend into the panel
+	m, _ = m.Update(key("6")) // jump to the section and focus its panel
+	m, _ = m.Update(key("i")) // a jump does not edit; i starts editing the first field
 
-	// Descending starts editing the first field straight away, so typing is
-	// captured without pressing i.
 	mod := m.(Model)
 	if !mod.editing {
-		t.Fatal("entering the panel should begin editing the first field")
+		t.Fatal("i in the query panel should begin editing the first field")
 	}
 	if queryModes[mod.qmode] != "check" {
 		t.Fatalf("panel should open on the default mode; got %q", queryModes[mod.qmode])
@@ -701,38 +690,17 @@ func TestQueryTabEntersEditOnFirstField(t *testing.T) {
 		t.Fatalf("first field = %q, want %q (typing not captured on entry)", got, "user:anne")
 	}
 
-	// tab: switch to the next mode, still editing its (reset) first field.
-	m = pump(t, m, key("tab"))
+	// down moves to the next field, as tab does, and leaves the mode alone.
+	m = pump(t, m, key("down"))
 	mod = m.(Model)
-	if !mod.editing {
-		t.Fatal("tab should keep editing so the first field captures typing")
-	}
-	if queryModes[mod.qmode] != "list-objects" {
-		t.Fatalf("tab should switch mode to list-objects, got %q", queryModes[mod.qmode])
+	if !mod.editing || queryModes[mod.qmode] != "check" || mod.qform.FocusedIndex() != 1 {
+		t.Fatalf("down: editing=%v mode=%q focus=%d, want editing check on field 1", mod.editing, queryModes[mod.qmode], mod.qform.FocusedIndex())
 	}
 
-	// Typing lands in the new mode's first field.
-	for _, r := range "document" {
-		m = pump(t, m, key(string(r)))
-	}
-	if got := m.(Model).qform.Values()[0]; got != "document" {
-		t.Fatalf("first field = %q, want %q", got, "document")
-	}
-
-	// tab mid-edit keeps switching modes, staying in edit on a fresh field.
-	m = pump(t, m, key("tab"))
-	mod = m.(Model)
-	if queryModes[mod.qmode] != "list-users" || !mod.editing {
-		t.Fatalf("tab mid-edit: mode=%q editing=%v, want list-users editing", queryModes[mod.qmode], mod.editing)
-	}
-	if got := mod.qform.Values()[0]; got != "" {
-		t.Fatalf("switching mode should reset fields; field0=%q", got)
-	}
-
-	// shift+tab reverses the direction.
-	m = pump(t, m, key("shift+tab"))
-	if got := queryModes[m.(Model).qmode]; got != "list-objects" {
-		t.Fatalf("shift+tab should go back to list-objects, got %q", got)
+	// up reverses the direction.
+	m = pump(t, m, key("up"))
+	if got := m.(Model).qform.FocusedIndex(); got != 0 {
+		t.Fatalf("up should go back to field 0, got %d", got)
 	}
 }
 
@@ -743,7 +711,7 @@ func TestQueryTabEntersEditOnFirstField(t *testing.T) {
 func TestHistoryCapsAtFive(t *testing.T) {
 	mod := newTestModel().(Model)
 	for i := 0; i < 7; i++ {
-		mod.pushHistory(histEntry{mode: "check", ok: i%2 == 0, ms: int64(i)})
+		mod.pushHistory(histEntry{mode: "check", vals: [3]string{"user:" + itoa(i)}, ok: i%2 == 0, ms: int64(i)})
 	}
 	if len(mod.history) != 5 {
 		t.Fatalf("history len = %d, want 5", len(mod.history))
@@ -789,7 +757,7 @@ func TestCheckCmdRecordsLatencyAndVals(t *testing.T) {
 
 // TestVerdictFlashClearsAfterOneTick verifies a badge result sets the
 // one-frame flash and schedules its own clear, and that the clear does not
-// re-arm — mirroring the fadeMsg precedent in TestSectionFadingTransition.
+// re-arm — mirroring the section fade, which also ends without re-arming.
 func TestVerdictFlashClearsAfterOneTick(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("6")) // Query
@@ -835,8 +803,8 @@ func TestDigitKeyJumpsSectionInsteadOfRerunning(t *testing.T) {
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
 	m, _ = m.Update(storesLoadedMsg{stores: []openfga.Store{{ID: "store-1", Name: "demo"}}})
 
-	m, _ = m.Update(key("6"))     // Query section
-	m, _ = m.Update(key("enter")) // descend -> editing the first field
+	m, _ = m.Update(key("6")) // Query section
+	m, _ = m.Update(key("i")) // start editing
 	for _, r := range "user:anne" {
 		m = pump(t, m, key(string(r)))
 	}
@@ -897,8 +865,8 @@ func TestQueryDigitJumpsSectionWithoutHistory(t *testing.T) {
 // while editing a query field lands as a character, not a section jump.
 func TestDigitTypesIntoQueryFormFieldWhileEditing(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("6"))     // Query section
-	m, _ = m.Update(key("enter")) // descend -> editing the first field
+	m, _ = m.Update(key("6")) // Query section
+	m, _ = m.Update(key("i")) // start editing
 	m = pump(t, m, key("2"))
 	mod := m.(Model)
 	if mod.section != secQuery {
@@ -949,9 +917,6 @@ func TestSelfDigitJumpClosesStaleResolutionTree(t *testing.T) {
 	var tm tea.Model = m
 	tm, _ = tm.Update(key("6")) // secQuery's own digit, the one its tab advertises
 	mod := tm.(Model)
-	if !mod.editing {
-		t.Fatal("precondition: the self-jump re-enters the query form; that is what makes a surviving tree harmful")
-	}
 	if mod.showRes {
 		t.Fatal("pressing the current section's own digit must close its resolution tree, not render it over the form")
 	}
@@ -1001,6 +966,7 @@ func TestQueryBodyRendersNonBadgeResultInCard(t *testing.T) {
 	m, _ = m.Update(key("6"))     // Query
 	m, _ = m.Update(key("enter")) // descend into the panel
 	m, _ = m.Update(key("m"))     // cycle to list-objects
+	m, _ = m.Update(stackedSize)  // the two-column screen draws no title
 	m, _ = m.Update(queryResultMsg{title: "objects", lines: []string{"document:roadmap"}})
 	plain := stripANSIView(m.(Model).viewString())
 	if !strings.Contains(plain, "objects") || !strings.Contains(plain, "document:roadmap") {
@@ -1009,15 +975,14 @@ func TestQueryBodyRendersNonBadgeResultInCard(t *testing.T) {
 }
 
 // TestGraphSpringScrollSettles drives the spring-scroll animation and verifies
-// the viewport reaches the requested offset and the animation flag clears.
+// the viewport reaches the requested offset and the clock settles.
 func TestGraphSpringScrollSettles(t *testing.T) {
-	m := newTestModel()
-	m, _ = m.Update(key("3"))     // Model section (graph view)
-	m, _ = m.Update(key("enter")) // descend into the panel
+	// A tall real diagram (so content swapped in by hand would not survive
+	// a re-render, as on every card-rise frame).
+	m := loadedFocused(stressGraph(t))
 
-	// Make the content taller than the viewport so there is room to scroll.
+	enableMotion(t) // after navigating: the section fade's tick is not pumped here
 	mod := m.(Model)
-	mod.graphVP.SetContent(strings.Repeat("relation line\n", 200))
 	target := mod.graphMaxOffset()
 	if target == 0 {
 		t.Fatal("expected a scrollable graph viewport")
@@ -1030,14 +995,11 @@ func TestGraphSpringScrollSettles(t *testing.T) {
 	// its target. The spring is deterministic (fixed dt), so feeding frames
 	// straight in settles in a fixed count with no wall clock involved.
 	var m2 tea.Model = mod
-	m2, _ = m2.Update(key("end"))
-	// 600 frames is ten seconds at graphFPS, far past the settle.
-	for i := 0; i < 600 && m2.(Model).graphAnimating; i++ {
-		m2, _ = m2.Update(graphTickMsg(time.Time{}))
-	}
+	m2, cmd := m2.Update(key("end"))
+	m2 = driveFrames(m2, cmd, 600, func(m Model) bool { return !m.clock.Animating() })
 
 	final := m2.(Model)
-	if final.graphAnimating {
+	if final.clock.Animating() {
 		t.Error("animation should have settled")
 	}
 	if final.graphVP.YOffset() != target {
@@ -1045,98 +1007,19 @@ func TestGraphSpringScrollSettles(t *testing.T) {
 	}
 }
 
-func TestEntranceSettlesAndTickerStops(t *testing.T) {
-	// newTestModel already fires a WindowSizeMsg during setup, which snaps
-	// the entrance to settled — so this constructs via newModel directly to
-	// observe the pre-resize boot state.
-	cl, _ := openfga.NewClient("http://localhost:8080")
-	a := cli.New(log.New(io.Discard), config.New(), "test")
-	m := newModel(context.Background(), a, cl, "store-1", "")
-	if !m.entering {
-		t.Fatal("model must boot in the entering state")
-	}
-	var cur tea.Model = m
-	var cmd tea.Cmd
-	for i := 0; i < 60; i++ { // 60 ticks × 33ms ≈ 2s, far past the ~700ms settle
-		cur, cmd = cur.(Model).Update(entranceTickMsg{})
-		if !cur.(Model).entering {
-			break
-		}
-	}
-	if cur.(Model).entering {
-		t.Fatal("entrance must settle")
-	}
-	if cmd != nil {
-		t.Fatal("settled entrance must not re-arm its ticker")
-	}
-}
-
-// TestBootSizeStartsEntranceThenResizeSnaps is the regression test for the
-// entrance never playing: bubbletea delivers the initial tea.WindowSizeMsg
-// at startup, before Init() runs, and that same message flips m.ready (which
-// gates all rendering). Snapping the entrance unconditionally on it — as the
-// handler used to — killed the animation before the first renderable frame
-// ever painted. The first size message must leave the entrance running; only
-// a later, mid-flight resize should snap it.
-func TestBootSizeStartsEntranceThenResizeSnaps(t *testing.T) {
-	cl, _ := openfga.NewClient("http://localhost:8080")
-	a := cli.New(log.New(io.Discard), config.New(), "test")
-	m := newModel(context.Background(), a, cl, "store-1", "")
-	var cur tea.Model = m
-
-	// The FIRST WindowSizeMsg is bubbletea's boot-time size report.
-	cur, _ = cur.(Model).Update(tea.WindowSizeMsg{Width: 110, Height: 32})
-	got := cur.(Model)
-	if !got.ready {
-		t.Fatal("the first WindowSizeMsg must set ready")
-	}
-	if !got.entering || got.entranceFrac <= 0 {
-		t.Fatalf("the boot-time size report must not snap the entrance: entering=%v entranceFrac=%v", got.entering, got.entranceFrac)
-	}
-
-	// Pump a few entrance ticks: still mid-flight, not yet settled.
-	for i := 0; i < 3; i++ {
-		cur, _ = cur.(Model).Update(entranceTickMsg{})
-	}
-	if got = cur.(Model); !got.entering {
-		t.Fatal("entrance should still be running a few ticks after boot")
-	}
-
-	// A SECOND WindowSizeMsg is a genuine mid-flight resize and must snap.
-	cur, _ = cur.(Model).Update(tea.WindowSizeMsg{Width: 90, Height: 28})
-	if got = cur.(Model); got.entering || got.entranceFrac != 0 {
-		t.Fatal("a resize after boot must snap the entrance to settled")
-	}
-}
-
-func TestDriftAdvancesAndLoops(t *testing.T) {
-	m := newTestModel()
-	m2, cmd := m.Update(driftTickMsg{})
-	if m2.(Model).drift <= 0 {
-		t.Fatal("drift phase must advance")
-	}
-	if cmd == nil {
-		t.Fatal("drift is ambient by design: it must re-arm")
-	}
-	mm := m2.(Model)
-	mm.drift = 0.999
-	m3, _ := mm.Update(driftTickMsg{})
-	if m3.(Model).drift >= 1 {
-		t.Fatal("drift phase must wrap below 1")
-	}
-}
-
 func TestCreateStoreRendersAsOverlay(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("2"))     // Stores
-	m, _ = m.Update(key("enter")) // descend into the panel
-	m, _ = m.Update(key("a"))     // create form -> overlay
+	m, _ = m.Update(key("2")) // Stores
+	m, _ = m.Update(key("a")) // create form -> overlay
 	plain := stripANSIView(m.(Model).viewString())
 	if !strings.Contains(plain, "Create Store") {
 		t.Error("overlay should show the dialog title")
 	}
 	if !strings.Contains(plain, "Stores") {
-		t.Error("the shell (sidebar nav) should still be visible behind the dialog")
+		t.Error("the sidebar nav should stay visible, dimmed, behind the dialog")
+	}
+	if !strings.Contains(plain, "◆ ofga") {
+		t.Error("the top bar should still be visible behind the dialog")
 	}
 }
 
@@ -1147,7 +1030,7 @@ func TestCommandPaletteJumpsToSection(t *testing.T) {
 	if !m.(Model).paletteOpen {
 		t.Fatal("ctrl+k should open the command palette")
 	}
-	if !strings.Contains(stripANSIView(m.(Model).viewString()), "Go to") {
+	if !strings.Contains(stripANSIView(m.(Model).viewString()), "Add tuple") {
 		t.Error("palette overlay should be visible")
 	}
 	m, _ = m.Update(key("esc"))
@@ -1199,10 +1082,12 @@ func TestQueryDashboardHeightCapKeepsStatusBarVisible(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 12})
 	m, _ = m.Update(key("6")) // Query
+	m, _ = m.Update(key("esc"))
+	m, _ = m.Update(key("esc")) // back to the sidebar, where "q quit" is advertised
 
 	mod := m.(Model)
 	for i := 0; i < 5; i++ {
-		mod.pushHistory(histEntry{mode: "check", vals: [3]string{"user:anne", "viewer", "document:roadmap"}, ok: true, ms: int64(i)})
+		mod.pushHistory(histEntry{mode: "check", vals: [3]string{"user:anne", "viewer", "document:" + itoa(i)}, ok: true, ms: int64(i)})
 	}
 	mod.hasResult = true
 	mod.result = queryResultMsg{title: "Check", lines: []string{"user:anne viewer document:roadmap"}, ok: true, badge: true, ms: 12}
@@ -1213,8 +1098,14 @@ func TestQueryDashboardHeightCapKeepsStatusBarVisible(t *testing.T) {
 		t.Fatalf("frame has %d lines, want 12 (height)", len(lines))
 	}
 	last := lines[len(lines)-1]
-	if !strings.Contains(last, "q") {
-		t.Errorf("status bar keycap missing from the final frame line at height 12: %q", last)
+	if strings.TrimSpace(last) == "" {
+		t.Fatalf("status bar missing from the final frame line at height 12")
+	}
+	if w := lipgloss.Width(last); w > 100 {
+		t.Errorf("status bar is %d wide, want <= 100: %q", w, last)
+	}
+	if !strings.Contains(last, "q quit") {
+		t.Errorf("status bar must keep its exit hint at height 12: %q", last)
 	}
 }
 
@@ -1231,19 +1122,44 @@ func TestQueryBodyShowsModeChipAndResult(t *testing.T) {
 	}
 }
 
-// TestQueryBodyUsesSectionHeaders verifies the query body's result and
-// history blocks sit under flat "Result"/"Recent" header rules instead of
-// the old bordered result card (Task 3's de-boxed query body).
-func TestQueryBodyUsesSectionHeaders(t *testing.T) {
+// stackedSize is a terminal one column short of Tuple Queries' two-column screen.
+var stackedSize = tea.WindowSizeMsg{Width: 109, Height: 32}
+
+// TestQueryBodyUsesSubLabels verifies the stacked query body's result and history
+// blocks sit under plain dim "Result"/"Recent" sub-labels (no rule, no box),
+// and that nothing in the body paints a background but the mode in use and the
+// verdict: the form and the history chips are foreground-only.
+func TestQueryBodyUsesSubLabels(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("6")) // Query
+	m, _ = m.Update(stackedSize)
 	m, _ = m.Update(queryResultMsg{title: "Check", lines: []string{"user:anne viewer document:roadmap"}, ok: true, badge: true})
-	plain := stripANSIView(m.(Model).queryBody())
-	if !strings.Contains(plain, "Result ─") {
-		t.Fatal("query result must sit under a Result header rule")
+	mm := m.(Model)
+	mm.history = []histEntry{{mode: "check", vals: [3]string{"user:anne", "viewer", "document:roadmap"}, ok: true}}
+	raw := mm.queryBody()
+	plain := stripANSIView(raw)
+	// The mode strip's fill and the ALLOWED/DENIED status badge are painted on
+	// purpose.
+	raw = raw[strings.Index(raw, "\n"):]
+	if i := strings.Index(raw, "ALLOWED"); i >= 0 {
+		raw = raw[:strings.LastIndex(raw[:i], "\n")] + raw[i+strings.Index(raw[i:], "\n"):]
 	}
-	if !strings.Contains(plain, "Recent ─") {
-		t.Fatal("history must sit under a Recent header rule")
+	for _, label := range []string{"Result", "Recent"} {
+		found := false
+		for _, l := range strings.Split(plain, "\n") {
+			if strings.TrimSpace(l) == label {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%q must be a plain sub-label on its own line:\n%s", label, plain)
+		}
+	}
+	if strings.Contains(plain, "─") {
+		t.Fatalf("no rule in the query body:\n%s", plain)
+	}
+	if strings.Contains(raw, "\x1b[48;") || strings.Contains(raw, ";48;") {
+		t.Fatalf("query body paints a background:\n%q", raw)
 	}
 	if strings.Contains(plain, "╭") {
 		t.Fatal("query body must not contain boxes")
@@ -1257,6 +1173,7 @@ func TestQueryBodyUsesSectionHeaders(t *testing.T) {
 func TestVerdictFlashGatedOnBadge(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("6")) // Query
+	m, _ = m.Update(stackedSize)
 	mod := m.(Model)
 
 	// Case 1: non-badge result with flash on/off must render identically.
@@ -1296,9 +1213,9 @@ func TestVerdictFlashGatedOnBadge(t *testing.T) {
 // recreating the viewport.
 func TestGraphViewportScrollOffsetsPreservedOnResize(t *testing.T) {
 	m := newTestModel()
-	// One type with many relations: its 80 rows wrap into 3 columns in the
-	// 29-row viewport, but the header and margins still leave a few lines to
-	// scroll.
+	// One type with many relations. The graph lays its card out in columns that
+	// fit the viewport height, so the canvas is wider than the pane and the
+	// offset to preserve is the horizontal one.
 	rels := map[string]openfga.Userset{}
 	meta := map[string]openfga.RelationMetadata{}
 	for i := 0; i < 80; i++ {
@@ -1310,62 +1227,32 @@ func TestGraphViewportScrollOffsetsPreservedOnResize(t *testing.T) {
 		{Type: "user"},
 		{Type: "doc", Relations: rels, Metadata: &openfga.Metadata{Relations: meta}},
 	}})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 16})
 	m, _ = m.Update(modelLoadedMsg{modelID: "tall", graph: tall})
-	m, _ = m.Update(key("3")) // Model section (graph view)
+	m, _ = m.Update(key("3"))     // Model section (graph view)
+	m, _ = m.Update(key("enter")) // focus the pane
+	m, _ = m.Update(key("enter")) // expand the card; collapsed it fits the pane
 
 	mod := m.(Model)
 
 	// Scroll to a nonzero offset.
-	mod.graphVP.ScrollDown(2)
-	originalOffset := mod.graphVP.YOffset()
+	mod.graphVP.ScrollRight(2)
+	originalOffset := mod.graphVP.XOffset()
 	if originalOffset == 0 {
-		t.Skipf("viewport height >= total lines, cannot test offset preservation")
+		t.Fatal("canvas not wider than the viewport, cannot test offset preservation")
 	}
 
 	// Resize the terminal. The resize should use SetWidth/SetHeight to preserve
-	// the scroll offset, not recreate the viewport.
+	// the scroll offset, not recreate the viewport. Only the height changes: a
+	// new width brings the selected card back into view.
 	var m2 tea.Model = mod
-	m2, _ = m2.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
+	m2, _ = m2.Update(tea.WindowSizeMsg{Width: 110, Height: 17})
 
 	// Verify the scroll offset is preserved.
 	resized := m2.(Model)
-	if resized.graphVP.YOffset() != originalOffset {
-		t.Errorf("YOffset after resize = %d, want %d (width check should have taken SetWidth/SetHeight path)",
-			resized.graphVP.YOffset(), originalOffset)
-	}
-}
-
-// TestSectionFadingTransition verifies that switching sections via key press
-// sets the fading flag and that the fadeMsg clears it, without re-arming.
-func TestSectionFadingTransition(t *testing.T) {
-	m := newTestModel()
-
-	// Start at Stores section
-	m, _ = m.Update(key("2"))
-
-	// Press tab to switch sections; fading should be set.
-	m, cmd := m.Update(key("tab"))
-	mod := m.(Model)
-	if !mod.fading {
-		t.Fatal("section switch should set fading=true")
-	}
-	if mod.section != secModel {
-		t.Errorf("section should be secModel after tab; got %v", mod.section)
-	}
-
-	// Verify that a command was returned (the fade ticker).
-	if cmd == nil {
-		t.Fatal("section switch should return a command (fade ticker)")
-	}
-
-	// Send a direct fadeMsg; fading should clear and no command should be returned.
-	m, cmd = mod.Update(fadeMsg{})
-	final := m.(Model)
-	if final.fading {
-		t.Error("fadeMsg should clear fading flag")
-	}
-	if cmd != nil {
-		t.Error("fadeMsg should return no command (ticker does not re-arm)")
+	if resized.graphVP.XOffset() != originalOffset {
+		t.Errorf("XOffset after resize = %d, want %d (width check should have taken SetWidth/SetHeight path)",
+			resized.graphVP.XOffset(), originalOffset)
 	}
 }
 
@@ -1408,10 +1295,19 @@ func TestQueryHistoryRecordsMessageMode(t *testing.T) {
 // TestMasterDetailSplitsWidth verifies masterDetail joins the list and the
 // preview card into a single row that fills the requested width.
 func TestMasterDetailSplitsWidth(t *testing.T) {
-	out := ansi.Strip(masterDetail("L", "Title", "R", 100, 10))
+	out := ansi.Strip(masterDetail("L", "R", 40, 100, 10))
 	first := strings.Split(out, "\n")[0]
 	if lipgloss.Width(first) < 90 {
 		t.Fatalf("master-detail should fill width, got %d", lipgloss.Width(first))
+	}
+}
+
+// The detail pane starts a two-column gutter after the list pane.
+func TestMasterDetailLeavesAGutter(t *testing.T) {
+	out := ansi.Strip(masterDetail("LLL", "RRR", 20, 60, 3))
+	first := strings.Split(out, "\n")[0]
+	if want := "LLL" + strings.Repeat(" ", 19) + "RRR"; !strings.HasPrefix(first, want) {
+		t.Errorf("row = %q, want prefix %q", first, want)
 	}
 }
 
@@ -1432,7 +1328,7 @@ func TestMasterDetailRealListContentFits(t *testing.T) {
 	})
 	l.SetSize(splitListWidth(100), 10)
 
-	out := ansi.Strip(masterDetail(l.View(), "Title", "PREVIEW", 100, 10))
+	out := ansi.Strip(masterDetail(l.View(), "PREVIEW", splitListWidth(100), 100, 10))
 	lines := strings.Split(out, "\n")
 	if len(lines) > 10 {
 		t.Fatalf("masterDetail output has %d lines, want <= 10 (height budget overflow): %d", len(lines), len(lines))
@@ -1460,37 +1356,38 @@ func TestEmptyStateIsInline(t *testing.T) {
 	}
 }
 
-// TestArrowKeysSwitchSections verifies that plain left/right arrows cycle
-// sections the same way tab/shift+tab do, wrapping at both ends.
+// TestArrowKeysSwitchSections verifies that up/down in the sidebar cycle
+// sections, wrapping at both ends. Left/right no longer move sections: right
+// enters the panel and left is inert.
 func TestArrowKeysSwitchSections(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("right"))
+	m, _ = m.Update(key("down"))
 	if got := m.(Model).section; got != secStores {
-		t.Fatalf("right arrow: section = %v, want secStores", got)
+		t.Fatalf("down arrow: section = %v, want secStores", got)
 	}
-	m, _ = m.Update(key("left"))
+	m, _ = m.Update(key("up"))
 	if got := m.(Model).section; got != secProfiles {
-		t.Fatalf("left arrow: section = %v, want secProfiles", got)
+		t.Fatalf("up arrow: section = %v, want secProfiles", got)
 	}
 	// wraps backward from the first section (Profiles) to the last
-	m, _ = m.Update(key("1")) // jump to Profiles
-	m, _ = m.Update(key("left"))
-	if got := m.(Model).section; got != secTestResults {
-		t.Fatalf("left arrow wrap: section = %v, want secTestResults", got)
+	m, _ = m.Update(key("up"))
+	if got := m.(Model).section; got != secAPILogs {
+		t.Fatalf("up arrow wrap: section = %v, want secAPILogs", got)
 	}
 }
 
-// TestArrowKeysSwitchSectionsFromModel verifies left/right arrows cycle
-// sections from a section other than the default Profiles tab too.
+// TestArrowKeysSwitchSectionsFromModel verifies down moves on from a section
+// other than the default Profiles tab too.
 func TestArrowKeysSwitchSectionsFromModel(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("3")) // Model
+	m, _ = m.Update(key("down"))
+	m, _ = m.Update(key("down")) // Model
 	if got := m.(Model).section; got != secModel {
-		t.Fatalf("digit 2: section = %v, want secModel", got)
+		t.Fatalf("section = %v, want secModel", got)
 	}
-	m, _ = m.Update(key("right"))
+	m, _ = m.Update(key("down"))
 	if got := m.(Model).section; got != secTuples {
-		t.Fatalf("right arrow from secModel: section = %v, want secTuples", got)
+		t.Fatalf("down arrow from secModel: section = %v, want secTuples", got)
 	}
 }
 
@@ -1500,9 +1397,8 @@ func TestArrowKeysSwitchSectionsFromModel(t *testing.T) {
 // coverage of the query form.
 func TestArrowsDoNotSwitchSectionsDuringTakeoverForm(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("2"))     // Stores
-	m, _ = m.Update(key("enter")) // descend into the panel
-	m, _ = m.Update(key("a"))     // create store form -> takeover
+	m, _ = m.Update(key("2")) // Stores
+	m, _ = m.Update(key("a")) // create store form -> takeover
 	m2, _ := m.Update(key("left"))
 	if m2.(Model).section != secStores {
 		t.Fatal("left arrow while a takeover form is open must not switch sections")
@@ -1531,22 +1427,20 @@ func TestArrowsStayCursorMovementWhileEditing(t *testing.T) {
 // animated, so the change is only observable after pumping graph ticks
 // (see TestGraphSpringScrollSettles for the same pattern).
 func TestShiftArrowsPanModelGraph(t *testing.T) {
-	m := newTestModel()
-	m, _ = m.Update(key("3"))     // Model section (graph view)
-	m, _ = m.Update(key("enter")) // descend into the panel
+	// A tall real diagram: the graph re-renders on every frame,
+	// so content swapped in by hand would not survive.
+	m := loadedFocused(stressGraph(t))
 
+	enableMotion(t) // after navigating: the section fade's tick is not pumped here
 	mod := m.(Model)
-	mod.graphVP.SetContent(strings.Repeat("relation line\n", 200))
 	before := mod.graphVP.YOffset()
 
 	// Step the spring frames directly, as TestGraphSpringScrollSettles does:
 	// through pump, one 16ms frame that a loaded runner delivers past
 	// collectCmd's 40ms drops the tick and leaves the viewport where it was.
 	var m2 tea.Model = mod
-	m2, _ = m2.Update(key("shift+down"))
-	for i := 0; i < 600 && m2.(Model).graphAnimating; i++ {
-		m2, _ = m2.Update(graphTickMsg(time.Time{}))
-	}
+	m2, cmd := m2.Update(key("shift+down"))
+	m2 = driveFrames(m2, cmd, 600, func(m Model) bool { return !m.clock.Animating() })
 
 	final := m2.(Model)
 	if got := final.graphVP.YOffset(); got == before {
@@ -1582,20 +1476,26 @@ func TestAssertionWriteErrorShowsDialog(t *testing.T) {
 	}
 }
 
-// TestFooterLabelsAndFullModelID verifies the footer shows the selected store's
-// name and the model id in full (no truncation).
-func TestFooterLabelsAndFullModelID(t *testing.T) {
+// topBarRow is the first frame row: the badge and the profile, store and model
+// pills.
+func topBarRow(m tea.Model) string {
+	return strings.SplitN(ansi.Strip(m.(Model).viewString()), "\n", 2)[0]
+}
+
+// TestTopBarShowsTheStoreAndFullModelID verifies the top bar's pills show the
+// selected store's name and the model id in full (no truncation).
+func TestTopBarShowsTheStoreAndElidedModelID(t *testing.T) {
 	m := newTestModel()
-	// The footer now leads with a Profile chip; widen the terminal so the full
-	// (untruncated) model id still fits alongside it.
+	// A 26-character model id is mid-elided in the pill, like store ids.
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 32})
 	m, _ = m.Update(modelLoadedMsg{modelID: "01HXMODEL00000000000000000", graph: sampleGraph()})
-	out := ansi.Strip(m.(Model).viewString())
-	if !strings.Contains(out, "Model ID: 01HXMODEL00000000000000000") {
-		t.Errorf("footer should show the full labeled model id; got:\n%s", out)
+	bar := topBarRow(m)
+	ic := icons.I()
+	if !strings.Contains(bar, strings.TrimSpace(ic.Model+" "+midElide("01HXMODEL00000000000000000"))) {
+		t.Errorf("top bar should show the elided model id in its pill; got:\n%s", bar)
 	}
-	if !strings.Contains(out, "Store: demo") {
-		t.Error("footer should show the selected store name")
+	if !strings.Contains(bar, strings.TrimSpace(ic.Store+" demo")) {
+		t.Errorf("top bar should show the selected store name; got:\n%s", bar)
 	}
 }
 
@@ -1633,8 +1533,7 @@ func TestAssertionAddFormErrorShowsDialog(t *testing.T) {
 		m = pump(t, m, key(string(r)))
 	}
 	m = pump(t, m, key("enter")) // -> toggle field
-	m = pump(t, m, key("enter")) // -> contextual tuples (empty)
-	m = pump(t, m, key("enter")) // -> context JSON (empty)
+	m = pump(t, m, key("enter")) // -> context switch (off)
 	// submit -> write -> 400
 	m = pumpUntil(t, m, "the failed write to populate the error modal", func(m Model) bool { return m.formErr != "" }, key("enter"))
 
@@ -1647,38 +1546,38 @@ func TestAssertionAddFormErrorShowsDialog(t *testing.T) {
 	}
 }
 
-// TestFooterStoreNameAndLatestTag verifies the footer shows the store *name*
+// TestTopBarStoreNameAndLatestTag verifies the top bar shows the store *name*
 // (not id) and tags the model "(latest)" only when it is the store's newest.
-func TestFooterStoreNameAndLatestTag(t *testing.T) {
+func TestTopBarStoreNameAndLatestTag(t *testing.T) {
 	m := newTestModel()
-	// Wide enough for the chips to sit alongside the (verbose) key hints.
+	ic := icons.I()
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 32})
 	// A ReadLatest load is tagged latest.
 	m, _ = m.Update(modelLoadedMsg{modelID: "01HXNEW", graph: sampleGraph(), latest: true})
-	out := ansi.Strip(m.(Model).viewString())
-	if !strings.Contains(out, "Store: demo") {
-		t.Error("footer should show the store name, not the id")
+	bar := topBarRow(m)
+	if !strings.Contains(bar, strings.TrimSpace(ic.Store+" demo")) {
+		t.Errorf("top bar should show the store name, not the id; got:\n%s", bar)
 	}
-	if !strings.Contains(out, "Model ID: 01HXNEW (latest)") {
-		t.Errorf("the newest model should be tagged (latest); got:\n%s", out)
+	if !strings.Contains(bar, strings.TrimSpace(ic.Model+" 01HXNEW (latest)")) {
+		t.Errorf("the newest model should be tagged (latest); got:\n%s", bar)
 	}
 
 	// Picking an older model (not models[0]) drops the tag.
 	m, _ = m.Update(modelsListedMsg{models: []openfga.AuthorizationModel{{ID: "01HXNEW"}, {ID: "01HXOLD"}}})
 	m, _ = m.Update(modelLoadedMsg{modelID: "01HXOLD", graph: sampleGraph()})
-	out = ansi.Strip(m.(Model).viewString())
-	if strings.Contains(out, "(latest)") {
-		t.Errorf("a non-newest model must not be tagged (latest); got:\n%s", out)
+	bar = topBarRow(m)
+	if strings.Contains(bar, "(latest)") {
+		t.Errorf("a non-newest model must not be tagged (latest); got:\n%s", bar)
 	}
-	if !strings.Contains(out, "Model ID: 01HXOLD") {
-		t.Error("footer should show the picked model id")
+	if !strings.Contains(bar, strings.TrimSpace(ic.Model+" 01HXOLD")) {
+		t.Errorf("top bar should show the picked model id; got:\n%s", bar)
 	}
 }
 
-// TestFooterStoreNameFromLoadedList verifies the footer labels the active store
+// TestTopBarStoreNameFromLoadedList verifies the top bar labels the active store
 // with the name from the loaded stores list (the config-store startup path,
 // where no selection cached the name yet).
-func TestFooterStoreNameFromLoadedList(t *testing.T) {
+func TestTopBarStoreNameFromLoadedList(t *testing.T) {
 	cl, _ := openfga.NewClient("http://localhost:8080")
 	a := cli.New(log.New(io.Discard), config.New(), "test")
 	mdl := newModel(context.Background(), a, cl, "cfg-store", "")
@@ -1688,9 +1587,9 @@ func TestFooterStoreNameFromLoadedList(t *testing.T) {
 		{ID: "other", Name: "staging"},
 		{ID: "cfg-store", Name: "production"},
 	}})
-	out := ansi.Strip(m.(Model).viewString())
-	if !strings.Contains(out, "Store: production") {
-		t.Errorf("footer should label the active store from the loaded list; got:\n%s", out)
+	bar := topBarRow(m)
+	if !strings.Contains(bar, strings.TrimSpace(icons.I().Store+" production")) {
+		t.Errorf("top bar should label the active store from the loaded list; got:\n%s", bar)
 	}
 }
 
@@ -1809,14 +1708,13 @@ func TestProfilesTabAddClientCredentials(t *testing.T) {
 // TestStoreDeleteConfirmFlow verifies deleting a store requires typing its ID.
 func TestStoreDeleteConfirmFlow(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("2"))     // Stores tab
-	m, _ = m.Update(key("enter")) // descend into the panel
-	m, _ = m.Update(key("d"))     // request delete of the selected store
+	m, _ = m.Update(key("2")) // Stores tab
+	m, _ = m.Update(key("d")) // request delete of the selected store
 	if m.(Model).confirm == nil {
 		t.Fatal("d should open the delete-confirmation modal")
 	}
-	if _, body := m.(Model).dialogContent(); !strings.Contains(stripANSIView(body), "Delete store") {
-		t.Fatalf("modal should confirm the store deletion; got:\n%s", stripANSIView(body))
+	if title, body := m.(Model).dialogContent(); !strings.Contains(title, "Delete store") {
+		t.Fatalf("modal should confirm the store deletion; got title %q:\n%s", title, stripANSIView(body))
 	}
 	// esc cancels without deleting.
 	m, _ = m.Update(key("esc"))
@@ -1862,6 +1760,7 @@ func TestPreserveProfileSecretsIncludesManagedPrivateKey(t *testing.T) {
 }
 
 func TestResolvedProfileOwnsTUIPersistence(t *testing.T) {
+	configtest.Isolate(t)
 	t.Setenv("OPENFGA_PROFILE", "staging")
 	cfg := config.New()
 	cfg.Set("staging", config.Profile{APIURL: "https://staging.example"})
@@ -1907,10 +1806,10 @@ func TestTUIPSwitchOverridesInitialEnvironmentSelection(t *testing.T) {
 }
 
 // TestHistNotation verifies the Recent strip renders queries in
-// object#relation@user shorthand (check fields are user/relation/object).
+// "user relation object", the notation the query result line already uses.
 func TestHistNotation(t *testing.T) {
 	got := histNotation(histEntry{mode: "check", vals: [3]string{"user:anne", "viewer", "document:roadmap"}})
-	if want := "document:roadmap#viewer@user:anne"; got != want {
+	if want := "user:anne viewer document:roadmap"; got != want {
 		t.Errorf("histNotation = %q, want %q", got, want)
 	}
 }
@@ -1919,8 +1818,8 @@ func TestHistNotation(t *testing.T) {
 // (not just checks) land in the Recent strip and render in shorthand.
 func TestListQueriesRecordedInHistory(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(queryResultMsg{lines: []string{"document:roadmap"}, vals: [3]string{"document", "viewer", "user:anne"}, mode: "list-objects"})
-	m, _ = m.Update(queryResultMsg{lines: []string{"user:anne"}, vals: [3]string{"document:roadmap", "viewer", "user"}, mode: "list-users"})
+	m, _ = m.Update(queryResultMsg{lines: []string{"document:roadmap"}, vals: [3]string{"user:anne", "viewer", "document"}, mode: "list-objects"})
+	m, _ = m.Update(queryResultMsg{lines: []string{"user:anne"}, vals: [3]string{"user", "viewer", "document:roadmap"}, mode: "list-users"})
 	mod := m.(Model)
 	if len(mod.history) != 2 {
 		t.Fatalf("both list queries should be recorded; history len = %d, want 2", len(mod.history))
@@ -1928,7 +1827,7 @@ func TestListQueriesRecordedInHistory(t *testing.T) {
 	if mod.history[0].mode != "list-users" || mod.history[1].mode != "list-objects" {
 		t.Fatalf("history newest-first should be list-users then list-objects; got %q, %q", mod.history[0].mode, mod.history[1].mode)
 	}
-	if strip := stripANSIView(mod.historyStrip(200)); !strings.Contains(strip, "document#viewer@user:anne") {
+	if strip := stripANSIView(mod.historyStrip(200)); !strings.Contains(strip, "user:anne viewer document") {
 		t.Errorf("recent strip should show the list-objects shorthand; got:\n%s", strip)
 	}
 }
@@ -2206,7 +2105,7 @@ func TestPopulateTuplesCompactIsSingleLine(t *testing.T) {
 }
 
 // TestPopulateAssertionsCompactFilterIsClean guards that compact mode keeps the
-// assertion's fuzzy-filter value free of the styled PASS/FAIL badge (which
+// assertion's "/" filter value free of the styled PASS/FAIL badge (which
 // carries ANSI escapes) that compact folds into the visible title.
 func TestPopulateAssertionsCompactFilterIsClean(t *testing.T) {
 	cl, _ := openfga.NewClient("http://localhost:8080")
@@ -2251,7 +2150,7 @@ func TestCompactToggleInTuples(t *testing.T) {
 		t.Fatal("v should set a status message")
 	}
 	body := stripANSIView(mod.sectionBody())
-	if strings.Contains(body, "Relation") {
+	if strings.Contains(body, objectHeading) {
 		t.Fatalf("compact tuples body should not render the detail card, got:\n%s", body)
 	}
 	if !strings.Contains(body, "user:anne") {
@@ -2266,7 +2165,7 @@ func TestCompactToggleInTuples(t *testing.T) {
 	if mod.status == "" {
 		t.Fatal("v should set a status message when reverting too")
 	}
-	if !strings.Contains(stripANSIView(mod.sectionBody()), "Relation") {
+	if !strings.Contains(stripANSIView(mod.sectionBody()), objectHeading) {
 		t.Fatal("detail card should return when compact is off")
 	}
 }
@@ -2317,7 +2216,6 @@ func TestProfilesTabEditStoreAndModel(t *testing.T) {
 func TestSelectingStoreOpensModelPane(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("2"))     // Stores
-	m, _ = m.Update(key("enter")) // panel focus
 	m, _ = m.Update(key("down"))  // highlight store-2
 	m, _ = m.Update(key("enter")) // select it
 
@@ -2330,5 +2228,88 @@ func TestSelectingStoreOpensModelPane(t *testing.T) {
 	}
 	if mod.focus != shell.FocusPanel {
 		t.Fatal("model pane should be focused after selecting a store")
+	}
+}
+
+func TestTuplesEmptyStateAndQueriesCounter(t *testing.T) {
+	m := newTestModel().(Model)
+	m.storeID = "01HSTORE"
+	m.section = secTuples
+	m.tuples = nil
+	body := ansi.Strip(m.sectionBody())
+	if !strings.Contains(body, "No tuples yet") || !strings.Contains(body, "add a tuple") {
+		t.Errorf("tuples empty state missing:\n%s", body)
+	}
+	m.section = secQuery
+	if got := m.sectionStatus(); got != "0 recent queries" {
+		t.Errorf("queries counter = %q", got)
+	}
+}
+
+func TestStoreRowsAreOneLineWithTheElidedID(t *testing.T) {
+	m := newTestModel().(Model)
+	m.stores = []openfga.Store{{ID: "01MA55ABCDEFGHJKMNPQRSGB9Q", Name: "demo"}}
+	m.populateStores()
+	m.resize()
+	it, ok := m.storesList.Selected()
+	if !ok {
+		t.Fatal("expected a selected store")
+	}
+	if strings.Contains(it.TitleText, "\n") {
+		t.Fatalf("a store row must be one line: %q", it.TitleText)
+	}
+	plain := ansi.Strip(it.TitleText)
+	if !strings.HasPrefix(plain, "demo") || !strings.HasSuffix(plain, "01MA55…GB9Q") {
+		t.Errorf("row must be name then the right-aligned elided ID: %q", plain)
+	}
+	if h := lipgloss.Height(ansi.Strip(m.storesList.Model.View())); h > m.storesList.Model.Height() {
+		t.Errorf("list is %d rows tall, budget %d", h, m.storesList.Model.Height())
+	}
+}
+
+// Stores rows are one line each, so a click must select the row drawn under it.
+func TestClickingAOneLineStoreRowSelectsIt(t *testing.T) {
+	m := newTestModel().(Model)
+	m.stores = []openfga.Store{
+		{ID: "01MA55ABCDEFGHJKMNPQRSGB9Q", Name: "alpha"},
+		{ID: "01MA56ABCDEFGHJKMNPQRSGB9Q", Name: "bravo"},
+		{ID: "01MA57ABCDEFGHJKMNPQRSGB9Q", Name: "charlie"},
+	}
+	m.section = secStores
+	m.width, m.height = 120, 30
+	m.resize()
+	m.populateStores()
+	frame := strings.Split(ansi.Strip(m.viewString()), "\n")
+	row := -1
+	for i, l := range frame {
+		if strings.Contains(l, "charlie") {
+			row = i
+		}
+	}
+	if row < 0 {
+		t.Fatalf("charlie not drawn:\n%s", strings.Join(frame, "\n"))
+	}
+	bx, _ := m.sh.MainBodyOrigin()
+	next, _ := m.Update(tea.MouseClickMsg{X: bx + 2, Y: row, Button: tea.MouseLeft})
+	it, ok := next.(Model).storesList.Selected()
+	if !ok || it.Index != 2 {
+		t.Errorf("click on the charlie row selected %+v (ok=%v), want index 2", it, ok)
+	}
+}
+
+// Filtering Stores by an ID suffix must not highlight inside the faint ID's
+// escape sequence, which would leak SGR fragments into the row.
+func TestStoreFilterByIDSuffixLeavesNoEscapeDebris(t *testing.T) {
+	m := newTestModel().(Model)
+	m.stores = []openfga.Store{{ID: "01MA55ABCDEFGHJKMNPQRSGB9Q", Name: "a-much-longer-store-name"}}
+	m.section = secStores
+	m.width, m.height = 160, 30 // room for the ID beside the name
+	m.resize()
+	m.populateStores()
+	m.storesList.Model.SetFilterText("GB9Q")
+	m.storesList.SetItems(m.storeItems())
+	plain := ansi.Strip(m.storesList.Model.View())
+	if strings.ContainsAny(plain, ";[") || !strings.Contains(plain, "01MA55…GB9Q") {
+		t.Errorf("escape debris or damaged ID in filtered row:\n%s", plain)
 	}
 }

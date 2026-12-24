@@ -5,6 +5,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -32,6 +33,12 @@ type (
 	// filterable components host a list whose filter box may be taking input,
 	// where ? and single-letter keys are text, not commands.
 	filterable interface{ filtering() bool }
+	// filterApplied components host a list with a filter kept: the first esc
+	// clears it rather than leaving the list.
+	filterApplied interface{ filterApplied() bool }
+	// filterViewer components are a list whose filter the host's heading shows (see
+	// uilist.List.HideTitleBar).
+	filterViewer interface{ filterView(w int) string }
 	// typer components are taking text, so the host's single-key bindings
 	// (1-4, tab, q, ?) must reach them instead.
 	typer interface{ typing() bool }
@@ -56,6 +63,8 @@ type Focus struct {
 type (
 	// docChangedMsg says the component edited the document.
 	docChangedMsg struct{}
+	// deletedMsg is docChangedMsg for a delete that can be undone.
+	deletedMsg struct{ d *deletion }
 	// doneMsg asks to close the component that posted it. result goes to the
 	// component underneath as a closedMsg, or to the host when there is none.
 	doneMsg struct{ result any }
@@ -101,13 +110,34 @@ type Session struct {
 	// ReadOnly makes the components refuse the keys that edit the document and
 	// drop them from Keys.
 	ReadOnly bool
+	// Quiet holds the problem marks back on a blank mapping the user has not
+	// touched yet. The first edit or a visit to the Check pane clears it.
+	Quiet bool
+	// Findings is what Check last found, for the rule marks.
+	Findings []mapping.Finding
 
 	posted []tea.Msg
+
+	undo *deletion // the last delete, while it can be taken back
 }
 
 // NewSession starts the state the components on one host share.
 func NewSession(ctx context.Context, doc *mapping.Document, ix *mapping.ModelIndex) *Session {
 	return &Session{Ctx: ctx, Doc: doc, Index: ix}
+}
+
+// withFindings adds to lint's problems what only Check finds, such as a template
+// that does not compile. Check repeats some of lint's in its own words, so a part
+// of a rule lint already speaks for is left to it.
+func (s *Session) withFindings(ps []mapping.Problem) []mapping.Problem {
+	out := slices.Clone(ps)
+	for _, f := range s.Findings {
+		told := slices.ContainsFunc(ps, func(p mapping.Problem) bool { return p.Rule == f.Rule && p.Section == f.Section })
+		if f.Rule >= 0 && !told {
+			out = append(out, mapping.Problem{Rule: f.Rule, Section: f.Section, Message: f.Message})
+		}
+	}
+	return out
 }
 
 // post queues msg for the stack, which settles it before its Update returns.
@@ -124,4 +154,11 @@ func (s *Session) rule(i int) *mapping.Rule {
 		return nil
 	}
 	return &s.Doc.Rules[i]
+}
+
+// clicker is a component with something to click. x, y are cells of its own
+// view. It moves its selection to what is there and says what it found; it does
+// not act on it: the host sends enter for ClickAgain.
+type clicker interface {
+	click(x, y int) (ClickResult, tea.Cmd)
 }

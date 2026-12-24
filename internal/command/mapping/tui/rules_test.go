@@ -128,7 +128,7 @@ func TestTheHubsFocusIsTheHighlightedRule(t *testing.T) {
 
 func TestTheHubAsksItsHostForWhatItCannotDo(t *testing.T) {
 	for key, want := range map[string]RulesRequest{
-		"a": RequestAdd, "m": RequestModel, "s": RequestSave, "esc": RequestQuit, "q": RequestQuit,
+		"a": RequestAdd, "m": RequestModel, "esc": RequestQuit,
 	} {
 		h := newHarness(t, freshRule(), nil, openHub)
 		h.press(key)
@@ -177,11 +177,11 @@ func TestAModelWarningIsNeitherAPassNorAnError(t *testing.T) {
 }
 
 // A4/A5: a sample that makes no test is a fault on the list, not only in the
-// save dialog. Lint passes this rule: the object's missing type is only
-// visible once the sample is evaluated.
+// save dialog. Lint passes this rule: what the template makes of the object,
+// with no type, is only visible once the sample is evaluated.
 func TestARuleWhoseSampleMakesNoTestIsMarked(t *testing.T) {
 	d := sampleDoc(memberAddedEvent())
-	d.Rules[0].Tuples = []mapping.Tuple{{User: "user:1", Relation: "member", Object: "acme"}}
+	d.Rules[0].Tuples = []mapping.Tuple{{User: "user:1", Relation: "member", Object: `{{ "acme" }}`}}
 	if len(mapping.Blocking(mapping.Lint(d, nil))) != 0 {
 		t.Fatal("this rule is supposed to pass lint")
 	}

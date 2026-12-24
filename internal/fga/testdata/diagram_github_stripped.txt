@@ -1,0 +1,7 @@
+schema 1.1   ─ direct   ─⇡ inherited   ◦ cheap  ◉ moderate  ● costly  ∞ recursive   ← assigned  = implied
+
+                                     ╭───────────────────────────────────╮
+ ╭─ repo ───────────────────────────╮│         ╭─ organization ─╮        │ ╭─ user ─╮
+ │ ◉ admin ←user ⇡member from owner ├╯       ╭▸┤ ◦ member ←user ├────────┴▸┤        │
+ │ ◦ owner ←organization            ├────────╯ ╰────────────────╯          ╰────────╯
+ ╰──────────────────────────────────╯

@@ -53,7 +53,10 @@ func evaluateAssertions(ctx context.Context, lm *LoadedModel, opts Options, scop
 						Passed:   got == expected,
 					}
 					if shouldExplain(opts, ar.Passed) {
-						exp, traceErr := explainCheck(ctx, lm, eng, scope, req, got, ar.Passed, traceCache)
+						// A passing assertion's explanation is shown only under "full";
+						// coverage alone builds it but never draws it.
+						follow := !ar.Passed || opts.Explain == "full"
+						exp, traceErr := explainCheck(ctx, lm, eng, scope, req, got, ar.Passed, follow, traceCache)
 						ar.Explain = exp
 						if traceErr != nil && opts.Coverage {
 							ar.coverageErr = traceErr
@@ -144,8 +147,8 @@ func shouldExplain(opts Options, passed bool) bool {
 // Trace errors are returned separately so coverage can refuse to publish a
 // misleading partial result; callers that only requested human explanation
 // may still treat them as best-effort.
-func explainCheck(ctx context.Context, lm *LoadedModel, eng Resolver, scope Scope, req CheckReq, got, passed bool, cache *traceCache) (*Explain, error) {
-	exp, err := traceWithVerdict(ctx, lm, eng, scope, req, got, cache)
+func explainCheck(ctx context.Context, lm *LoadedModel, eng Resolver, scope Scope, req CheckReq, got, passed, follow bool, cache *traceCache) (*Explain, error) {
+	exp, err := traceWithVerdict(ctx, lm, eng, scope, req, got, follow, cache)
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,8 @@
 package list
 
 import (
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -9,6 +11,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 // TUI-14: a bare quit key (q/esc) from a list-backed section must not hard-quit
@@ -87,36 +93,19 @@ func TestSelectIDUsesFilteredIndex(t *testing.T) {
 	}
 }
 
-// The "/" filter is gated behind a keypress and easy to miss, so a populated
-// list advertises it with a faint hint that the filter input replaces once the
-// user starts filtering. An empty list shows no hint (nothing to filter).
-func TestFilterHintAndPlaceholder(t *testing.T) {
+// While filtering with nothing typed, the title bar's input shows what can be
+// matched.
+func TestFilterPlaceholder(t *testing.T) {
 	l := New()
 	l.SetSize(40, 10)
-	l.SetFilterHint("press / to filter")
 	l.SetFilterPlaceholder("match any field")
-
-	// Empty list: no hint.
-	if got := ansi.Strip(l.View()); strings.Contains(got, "press / to filter") {
-		t.Fatalf("empty list should not show the filter hint, got:\n%s", got)
-	}
-
-	// Populated, not filtering: hint is shown.
 	l.SetItems([]Item{{TitleText: "alpha"}, {TitleText: "beta"}})
-	if got := ansi.Strip(l.View()); !strings.Contains(got, "press / to filter") {
-		t.Fatalf("populated list should advertise the filter, got:\n%s", got)
-	}
-
-	// While filtering with no input, the placeholder replaces the hint.
 	l.Model.KeyMap.Filter.SetEnabled(true)
 	l.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
 	if !l.SettingFilter() {
 		t.Fatal("'/' should start filtering")
 	}
 	got := ansi.Strip(l.View())
-	if strings.Contains(got, "press / to filter") {
-		t.Fatalf("hint should be replaced by the filter input while filtering, got:\n%s", got)
-	}
 	if !strings.Contains(got, "match any field") {
 		t.Fatalf("filter input should show the placeholder before any input, got:\n%s", got)
 	}
@@ -334,16 +323,11 @@ func TestSetItemsKeepsFilteredListWithinItsHeight(t *testing.T) {
 // An applied filter hides its own input, so the title bar has to name the term
 // or the narrowing is invisible — and it has to stay inside the pane, since an
 // overflowing title wraps and pushes the app's footer off screen.
-func TestApplyFilterHintNamesTheAppliedTerm(t *testing.T) {
+func TestTitleBarNamesTheAppliedTerm(t *testing.T) {
 	l := New()
 	l.SetSize(24, 10)
-	l.SetFilterHint("/ find")
 	l.SetFilterPrompt("find: ")
 	l.SetItems([]Item{{TitleText: "alpha", Filter: "alpha"}, {TitleText: "beta", Filter: "beta"}})
-	if got := ansi.Strip(l.View()); !strings.Contains(got, "/ find") {
-		t.Fatalf("an unfiltered list should advertise the key, got:\n%s", got)
-	}
-
 	// The title has to track the filter state, not the last SetItems: applying a
 	// filter runs no SetItems, so driving it from there alone left the title a
 	// reload behind in both directions.
@@ -365,7 +349,7 @@ func TestApplyFilterHintNamesTheAppliedTerm(t *testing.T) {
 	}
 
 	l.Model.SetFilterText(strings.Repeat("x", 80))
-	l.applyFilterHint()
+	l.nameFilter()
 	for _, line := range strings.Split(ansi.Strip(l.View()), "\n") {
 		if got := lipgloss.Width(line); got > 24 {
 			t.Fatalf("a long term must be truncated, got a %d-column line: %q", got, line)
@@ -373,7 +357,7 @@ func TestApplyFilterHintNamesTheAppliedTerm(t *testing.T) {
 	}
 }
 
-// hintWidth's budget is measured rather than derived, so pin the measurement:
+// titleWidth's budget is measured rather than derived, so pin the measurement:
 // bubbles truncates the title against the pane width but renders it in a padded
 // bar, and an overflowing title wraps — which costs the app a row and pushes its
 // footer off screen.
@@ -382,9 +366,9 @@ func TestTitleBarBudget(t *testing.T) {
 		l := New()
 		l.SetSize(w, 10)
 		l.SetItems([]Item{{TitleText: "alpha", Filter: "alpha"}})
-		l.Model.Title = strings.Repeat("t", l.hintWidth())
+		l.Model.Title = strings.Repeat("t", l.titleWidth())
 		if got := lipgloss.Width(ansi.Strip(l.View())); got > w {
-			t.Errorf("w=%d: a title of hintWidth()=%d renders %d columns", w, l.hintWidth(), got)
+			t.Errorf("w=%d: a title of titleWidth()=%d renders %d columns", w, l.titleWidth(), got)
 		}
 	}
 }
@@ -401,36 +385,35 @@ func TestTruncateHint(t *testing.T) {
 		{"abcdefghij", 3, "ab…"},
 		{"abcdefghij", 1, "…"},
 	} {
-		if got := truncateHint(tc.in, tc.w); got != tc.want {
-			t.Errorf("truncateHint(%q, %d) = %q, want %q", tc.in, tc.w, got, tc.want)
+		if got := truncateTitle(tc.in, tc.w); got != tc.want {
+			t.Errorf("truncateTitle(%q, %d) = %q, want %q", tc.in, tc.w, got, tc.want)
 		}
 	}
 }
 
-// hintWidth is a measured budget, so pin it from below as well: one column more
+// titleWidth is a measured budget, so pin it from below as well: one column more
 // must actually overflow, or the number has drifted and nothing would notice.
 func TestTitleBarBudgetIsTight(t *testing.T) {
 	for _, w := range []int{21, 24, 40, 80} {
 		l := New()
 		l.SetSize(w, 10)
 		l.SetItems([]Item{{TitleText: "alpha", Filter: "alpha"}})
-		l.Model.Title = strings.Repeat("t", l.hintWidth()+1)
+		l.Model.Title = strings.Repeat("t", l.titleWidth()+1)
 		if got := lipgloss.Width(ansi.Strip(l.View())); got <= w {
-			t.Errorf("w=%d: hintWidth()=%d leaves room to spare — the budget has drifted", w, l.hintWidth())
+			t.Errorf("w=%d: titleWidth()=%d leaves room to spare — the budget has drifted", w, l.titleWidth())
 		}
 	}
 }
 
 // An applied filter names itself even when it matches nothing: that is the
 // state in which the user most needs to know what is hiding the rows.
-func TestApplyFilterHintNamesTheTermOverAnEmptyResult(t *testing.T) {
+func TestTitleBarNamesTheTermOverAnEmptyResult(t *testing.T) {
 	l := New()
 	l.SetSize(40, 10)
-	l.SetFilterHint("/ find")
 	l.SetFilterPrompt("find: ")
 	l.SetItems([]Item{{TitleText: "alpha", Filter: "alpha"}})
 	l.Model.SetFilterText("zzzz")
-	l.applyFilterHint()
+	l.nameFilter()
 	if got := ansi.Strip(l.View()); !strings.Contains(got, "find: zzzz") {
 		t.Fatalf("an applied filter matching nothing should still name itself, got:\n%s", got)
 	}
@@ -441,28 +424,12 @@ func TestApplyFilterHintNamesTheTermOverAnEmptyResult(t *testing.T) {
 func TestAppliedTermSurvivesAnEmptiedList(t *testing.T) {
 	l := New()
 	l.SetSize(40, 10)
-	l.SetFilterHint("/ find")
 	l.SetFilterPrompt("find: ")
 	l.SetItems([]Item{{TitleText: "alpha", Filter: "alpha"}})
 	l.Model.SetFilterText("alpha")
 	l.SetItems(nil)
 	if got := ansi.Strip(l.View()); !strings.Contains(got, "find: alpha") {
 		t.Fatalf("the applied term should outlive an emptied list, got:\n%s", got)
-	}
-}
-
-// The key hint shares the title bar with the applied term, so it needs the same
-// budget: a hint longer than the pane wraps, and the row it costs is the app's
-// footer. This is how the footer disappeared once already.
-func TestFilterHintIsTruncatedToo(t *testing.T) {
-	l := New()
-	l.SetSize(20, 10)
-	l.SetFilterHint("a hint far longer than this narrow pane can hold")
-	l.SetItems([]Item{{TitleText: "alpha", Filter: "alpha"}})
-	for _, line := range strings.Split(ansi.Strip(l.View()), "\n") {
-		if got := lipgloss.Width(line); got > 20 {
-			t.Fatalf("an over-long hint must be truncated: %d columns, %q", got, line)
-		}
 	}
 }
 
@@ -475,11 +442,11 @@ func TestSetSizeRetruncatesTheTitle(t *testing.T) {
 	l.SetFilterPrompt("find: ")
 	l.SetItems([]Item{{TitleText: "alpha", Filter: "alpha"}})
 	l.Model.SetFilterText(strings.Repeat("a", 60))
-	l.applyFilterHint()
+	l.nameFilter()
 
 	l.SetSize(30, 20)
-	if got := lipgloss.Width(l.Model.Title); got > l.hintWidth() {
-		t.Fatalf("title is %d columns after shrinking to a %d-column budget", got, l.hintWidth())
+	if got := lipgloss.Width(l.Model.Title); got > l.titleWidth() {
+		t.Fatalf("title is %d columns after shrinking to a %d-column budget", got, l.titleWidth())
 	}
 	for _, line := range strings.Split(ansi.Strip(l.View()), "\n") {
 		if got := lipgloss.Width(line); got > 30 {
@@ -493,11 +460,10 @@ func TestSetSizeRetruncatesTheTitle(t *testing.T) {
 func TestResetFilterClearsTheTitle(t *testing.T) {
 	l := New()
 	l.SetSize(40, 10)
-	l.SetFilterHint("/ find")
 	l.SetFilterPrompt("find: ")
 	l.SetItems([]Item{{TitleText: "alpha", Filter: "alpha"}, {TitleText: "beta", Filter: "beta"}})
 	l.Model.SetFilterText("alpha")
-	l.applyFilterHint()
+	l.nameFilter()
 	if got := ansi.Strip(l.View()); !strings.Contains(got, "find: alpha") {
 		t.Fatalf("expected an applied filter to start with, got:\n%s", got)
 	}
@@ -611,5 +577,468 @@ func TestSetItemsClampLeavesAnEmptyListAlone(t *testing.T) {
 	l.SetItems(nil)
 	if got := l.Model.Index(); got < 0 {
 		t.Fatalf("cursor = %d, want a valid index", got)
+	}
+}
+
+func motionList() *List {
+	l := New()
+	items := make([]Item, 8)
+	for i := range items {
+		items[i] = Item{TitleText: "row" + strconv.Itoa(i), ID: strconv.Itoa(i), Index: i}
+	}
+	l.SetItems(items)
+	l.SetSize(40, 30)
+	return l
+}
+
+func TestTakeMoveReportsOnce(t *testing.T) {
+	l := motionList()
+	if _, ok := l.TakeMove(); ok {
+		t.Fatal("no move yet")
+	}
+	l.SelectIndex(3)
+	from, ok := l.TakeMove()
+	if !ok || from != 0 {
+		t.Fatalf("TakeMove = (%d,%v), want (0,true)", from, ok)
+	}
+	if _, ok := l.TakeMove(); ok {
+		t.Fatal("TakeMove must clear the record")
+	}
+	l.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	if from, ok := l.TakeMove(); !ok || from != 3 {
+		t.Fatalf("Update move = (%d,%v), want (3,true)", from, ok)
+	}
+}
+
+func TestSettledMotionMatchesStatic(t *testing.T) {
+	l := motionList()
+	l.SelectIndex(2)
+	before := l.View()
+	l.SetMotion(1, -1)
+	if got := l.View(); got != before {
+		t.Fatal("settled motion must render byte-identical output")
+	}
+}
+
+func TestTrailMarksFromRow(t *testing.T) {
+	l := motionList()
+	l.SelectIndex(2)
+	l.SetMotion(0.2, 0)
+	view := ansi.Strip(l.View())
+	if !strings.Contains(view, "▏") {
+		t.Fatalf("trail mark missing:\n%s", view)
+	}
+}
+
+func TestSelectedRowIsMarkedByTheAccentBarAcrossTheWidth(t *testing.T) {
+	style.Apply(theme.Default())
+	l := motionList()
+	l.SetSize(40, 12)
+	l.SelectIndex(2)
+	view := l.View()
+	// Only the selected rows carry the tint.
+	tint, _, _ := strings.Cut(lipgloss.NewStyle().Background(style.SelectionTint(true)).Render("x"), "x")
+	var marked []string
+	for _, r := range strings.Split(view, "\n") {
+		bar := strings.Contains(ansi.Strip(r), "┃")
+		if bar {
+			marked = append(marked, r)
+		}
+		if bar != strings.HasPrefix(r, tint) || (!bar && strings.Contains(r, "\x1b[48;")) {
+			t.Errorf("the tint belongs to the selected rows alone: %q", r)
+		}
+	}
+	if len(marked) == 0 {
+		t.Fatal("selected row must carry the accent bar")
+	}
+	for _, r := range marked {
+		if w := lipgloss.Width(r); w != 40 {
+			t.Errorf("marked row width = %d, want the list width 40: %q", w, ansi.Strip(r))
+		}
+	}
+	// Moving the selection moves the bar.
+	l.SelectIndex(0)
+	if first := l.View(); !strings.Contains(ansi.Strip(first), "┃") {
+		t.Fatal("the new selection must carry the bar")
+	}
+}
+
+func TestMonoSelectedRowHasNoTint(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	style.Apply(theme.Mono())
+	l := motionList()
+	l.SetSize(40, 12)
+	l.SelectIndex(1)
+	if strings.Contains(l.View(), "\x1b[48;") {
+		t.Fatal("mono selection must not paint a background")
+	}
+}
+
+// The page dots belong to a list that overflows its height; a list whose rows
+// all fit shows none.
+func TestPageDotsOnlyWhenTheListOverflows(t *testing.T) {
+	l := motionList() // 8 rows in 30 lines: all fit
+	if v := ansi.Strip(l.View()); strings.Contains(v, "•") {
+		t.Fatalf("a list that fits shows page dots:\n%s", v)
+	}
+	l.SetSize(40, 8) // too short for 8 rows
+	if v := ansi.Strip(l.View()); !strings.Contains(v, "•") {
+		t.Fatalf("an overflowing list should show page dots:\n%s", v)
+	}
+}
+
+// hasBold reports whether any SGR sequence in s turns on bold (parameter 1).
+func hasBold(s string) bool {
+	for _, m := range regexp.MustCompile(`\x1b\[([0-9;:]*)m`).FindAllStringSubmatch(s, -1) {
+		for _, p := range strings.Split(m[1], ";") {
+			if p == "1" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// selectedLine returns the rendered line carrying the selection bar.
+func selectedLine(t *testing.T, view string) string {
+	t.Helper()
+	for _, ln := range strings.Split(view, "\n") {
+		if strings.Contains(ansi.Strip(ln), "┃") {
+			return ln
+		}
+	}
+	t.Fatalf("no selected row in:\n%s", ansi.Strip(view))
+	return ""
+}
+
+// The pane without focus dims its selection: the bar leaves the accent and the
+// title drops its bold, so only the focused pane reads as "live".
+func TestListUnfocusedSelectionDims(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	style.Apply(theme.Default())
+	l := New()
+	l.SetItems([]Item{{TitleText: "alpha"}, {TitleText: "beta"}})
+	l.SetSize(40, 10)
+
+	focused := selectedLine(t, l.View())
+	if !hasBold(focused) {
+		t.Fatalf("focused selection should be bold: %q", focused)
+	}
+	l.SetFocused(false)
+	dim := selectedLine(t, l.View())
+	if hasBold(dim) {
+		t.Fatalf("unfocused selection must not be bold: %q", dim)
+	}
+	if dim == focused {
+		t.Fatal("unfocused selection must render differently")
+	}
+	l.SetFocused(true)
+	if got := selectedLine(t, l.View()); got != focused {
+		t.Fatalf("refocusing must restore the selection: %q vs %q", got, focused)
+	}
+}
+
+// Mono cannot dim with colour: the bar stays so the selection is still visible.
+func TestListUnfocusedSelectionStaysVisibleInMono(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	style.Apply(theme.Mono())
+	l := New()
+	l.SetItems([]Item{{TitleText: "alpha"}, {TitleText: "beta"}})
+	l.SetSize(40, 10)
+	l.SetFocused(false)
+	if hasBold(selectedLine(t, l.View())) {
+		t.Fatal("unfocused mono selection must not be bold")
+	}
+}
+
+// Glyphs off: the fading selection trail's mark is ASCII.
+func TestTrailMarkFoldsWithGlyphsOff(t *testing.T) {
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	icons.Apply(icons.ModeOff)
+	l := New()
+	l.SetItems([]Item{{TitleText: "alpha"}, {TitleText: "beta"}, {TitleText: "gamma"}})
+	l.SetSize(40, 10)
+	l.SetMotion(0.5, 0)
+	l.Model.Select(1)
+	got := ansi.Strip(l.View())
+	if strings.Contains(got, "▏") || !strings.Contains(got, "| alpha") {
+		t.Errorf("trail mark not folded to |:\n%s", got)
+	}
+}
+
+// Rows can carry more than one description line; a click still lands on the
+// row under it, and compact rows stay one line.
+func TestRowLines(t *testing.T) {
+	l := New()
+	l.SetRowLines(3)
+	l.SetSize(40, 20)
+	l.SetItems([]Item{{TitleText: "a", DescText: "a1\na2"}, {TitleText: "b", DescText: "b1\nb2"}})
+	lines := strings.Split(ansi.Strip(l.View()), "\n")
+	var got []string
+	for _, ln := range lines {
+		got = append(got, strings.Trim(ln, " ┃"))
+	}
+	if want := []string{"a", "a1", "a2", "", "b", "b1", "b2"}; !slices.Equal(got[1:8], want) {
+		t.Errorf("rows = %q, want %q", got[1:8], want)
+	}
+	for row, want := range map[int]int{1: 0, 3: 0, 5: 1, 7: 1} {
+		if at := l.IndexAt(row); at != want {
+			t.Errorf("IndexAt(%d) = %d, want %d", row, at, want)
+		}
+	}
+	l.SetCompact(true)
+	if got := l.IndexAt(2); got != 1 {
+		t.Errorf("compact IndexAt(2) = %d, want 1", got)
+	}
+}
+
+// headless is a list whose filter somebody else shows.
+func headless(w, h, n int) *List {
+	l := New()
+	l.HideTitleBar()
+	l.SetFilterPrompt("filter: ")
+	l.SetFilterPlaceholder("match any part of the row")
+	l.SetCompact(true)
+	l.SetSize(w, h)
+	rows := make([]Item, n)
+	for i := range rows {
+		rows[i] = Item{ID: strconv.Itoa(i), TitleText: "row" + strconv.Itoa(i), Filter: "row" + strconv.Itoa(i)}
+	}
+	l.SetItems(rows)
+	return l
+}
+
+func typeInto(l *List, s string) {
+	for _, r := range s {
+		l.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+		l.ResyncFilter()
+	}
+}
+
+// Without its title bar the first item is on the first row, before, while and
+// after filtering, and the list never outgrows the height it was given.
+func TestHiddenTitleBarGivesItsRowToTheItems(t *testing.T) {
+	l := headless(40, 10, 30)
+	check := func(when string) {
+		t.Helper()
+		rows := strings.Split(ansi.Strip(l.View()), "\n")
+		if !strings.Contains(rows[0], "row") || len(rows) > 10 {
+			t.Errorf("%s: first of %d rows = %q", when, len(rows), rows[0])
+		}
+		if l.IndexAt(0) != l.Model.Paginator.Page*l.Model.Paginator.PerPage {
+			t.Errorf("%s: the first row is item %d", when, l.IndexAt(0))
+		}
+	}
+	check("unfiltered")
+	typeInto(l, "/")
+	if !l.SettingFilter() {
+		t.Fatal("/ must still start the filter")
+	}
+	check("filtering, nothing typed")
+	typeInto(l, "row1")
+	check("filtering")
+	if got := len(l.Model.VisibleItems()); got != 11 { // 1 and 10-19, not 21
+		t.Errorf("%d rows match, want 11", got)
+	}
+	l.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !l.FilterApplied() {
+		t.Fatal("enter must apply the filter")
+	}
+	check("applied")
+}
+
+// A filter that matches nothing says so on the first row.
+func TestHiddenTitleBarSaysNoItemsOnTheFirstRow(t *testing.T) {
+	l := headless(40, 10, 3)
+	typeInto(l, "/zzz")
+	if row := strings.Split(ansi.Strip(l.View()), "\n")[0]; !strings.Contains(row, "No items.") {
+		t.Errorf("first row = %q", row)
+	}
+}
+
+// FilterView is the filter for whoever shows it: the input while typing, the
+// term once applied, nothing otherwise. It is as wide as what it says, and cut
+// to the room it has.
+func TestFilterView(t *testing.T) {
+	l := headless(60, 10, 30)
+	view := func(w int) string { return ansi.Strip(l.FilterView(w)) }
+	if got := view(60); got != "" {
+		t.Errorf("no filter: %q", got)
+	}
+	typeInto(l, "/")
+	if got := strings.TrimRight(view(60), " "); got != "filter: match any part of the row" {
+		t.Errorf("nothing typed: %q", got)
+	}
+	if got := view(20); lipgloss.Width(got) > 20 || !strings.HasPrefix(got, "filter: match") {
+		t.Errorf("nothing typed, 20 cells: %q", got)
+	}
+	typeInto(l, "row1")
+	if got := strings.TrimRight(view(60), " "); got != "filter: row1" || lipgloss.Width(view(60)) > len("filter: row1")+1 {
+		t.Errorf("typing: %q", view(60))
+	}
+	l.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if got := view(60); got != "filter: row1" {
+		t.Errorf("applied: %q", got)
+	}
+	if got := view(10); got != "filter: r…" {
+		t.Errorf("applied, 10 cells: %q", got)
+	}
+	l.ResetFilter()
+	if got := view(60); got != "" {
+		t.Errorf("cleared: %q", got)
+	}
+}
+
+// However little room there is, the end being typed at stays in sight.
+func TestFilterViewKeepsTheCursorInSight(t *testing.T) {
+	l := headless(60, 10, 30)
+	typeInto(l, "/abcdefghijklmnopqrstuvwxyz")
+	got := ansi.Strip(l.FilterView(20))
+	if !strings.HasPrefix(got, "filter: ") || !strings.Contains(got, "xyz") || strings.Contains(got, "abc") || lipgloss.Width(got) > 20 {
+		t.Errorf("20 cells: %q, want the end of the term", got)
+	}
+	l.Model.FilterInput.CursorStart()
+	if got := ansi.Strip(l.FilterView(20)); !strings.Contains(got, "abc") {
+		t.Errorf("cursor at the start: %q, want the start of the term", got)
+	}
+	if got := ansi.Strip(l.FilterView(60)); !strings.Contains(got, "abcdefghijklmnopqrstuvwxyz") {
+		t.Errorf("60 cells: %q, want the whole term", got)
+	}
+}
+
+// The filter reads a row's Filter text but marks its title, and the two often
+// differ: the marks must sit on the letters that matched, or nowhere.
+func TestFilterMarksTheMatchInTheTitle(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		item        Item
+		term, marks string
+	}{
+		{"same text", Item{TitleText: "user:anne"}, "anne", "anne"},
+		{"a mark before the name", Item{TitleText: "✓ organization.member.added", Filter: "organization.member.added member added"}, "member", "member"},
+		{"columns", Item{TitleText: "user:anne    reader → repo:cli", Filter: "user:anne reader repo:cli"}, "repo:cli", "repo:cli"},
+		{"text the title leaves out", Item{TitleText: "user:anne", Filter: "check user:anne"}, "check", ""},
+		{"wide letters", Item{TitleText: "→ zoë é", Filter: "zoë é"}, "é", "é"},
+		{"across two words", Item{TitleText: "user:anne    reader", Filter: "user:anne reader"}, "anne reader", "annereader"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := New()
+			l.SetItems([]Item{tc.item})
+			l.SetSize(60, 10)
+			l.Model.SetFilterText(tc.term)
+			if got := underlined(l.View()); got != tc.marks {
+				t.Errorf("underlined %q, want %q", got, tc.marks)
+			}
+		})
+	}
+}
+
+// underlined returns the letters of a rendered view drawn underlined, without
+// spaces.
+func underlined(view string) string {
+	var b strings.Builder
+	on := false
+	for _, part := range regexp.MustCompile(`\x1b\[[0-9;:]*m|[^\x1b]+`).FindAllString(view, -1) {
+		if codes, ok := strings.CutPrefix(part, "\x1b["); ok {
+			codes = strings.TrimSuffix(codes, "m")
+			on = codes != "" && codes != "0" && (on || slices.Contains(strings.Split(codes, ";"), "4"))
+			continue
+		}
+		if on {
+			b.WriteString(strings.Join(strings.Fields(part), ""))
+		}
+	}
+	return b.String()
+}
+
+// A cut row says so with an ellipsis, the selected one like the others.
+func TestCutRowsEndInAnEllipsis(t *testing.T) {
+	long := strings.Repeat("abcdefghij", 6)
+	for _, width := range []int{12, 30} {
+		l := New()
+		l.SetItems([]Item{{TitleText: long, DescText: long}, {TitleText: long, DescText: long}})
+		l.SetSize(width, 12)
+		rows := 0
+		for _, row := range strings.Split(ansi.Strip(l.View()), "\n") {
+			if !strings.Contains(row, "abc") {
+				continue
+			}
+			rows++
+			if w := lipgloss.Width(row); !strings.HasSuffix(row, "…") || w != width {
+				t.Errorf("width %d: row %q is %d wide, want an ellipsis in the last column", width, row, w)
+			}
+		}
+		if rows != 4 {
+			t.Errorf("width %d: %d rows show the text, want 4", width, rows)
+		}
+	}
+}
+
+func TestMatchWords(t *testing.T) {
+	rows := []string{"user:anne reader repo:one", "team:planning owner repo:two", "user:ANNE admin repo:one"}
+	for _, c := range []struct {
+		term string
+		want []int // rows, in list order
+	}{
+		{"ann", []int{0, 1, 2}},   // pl-ann-ing contains it
+		{"anne", []int{0, 2}},     // not the letters scattered over a row
+		{"one anne", []int{0, 2}}, // every word, any order
+		{"anne two", nil},
+		{"  ", []int{0, 1, 2}}, // blanks alone filter nothing
+	} {
+		var got []int
+		for _, r := range matchWords(c.term, rows) {
+			got = append(got, r.Index)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("matchWords(%q) rows = %v, want %v", c.term, got, c.want)
+		}
+	}
+}
+
+// Matched indexes are rune positions in the row's own text, sorted and unique.
+func TestMatchWordsMarks(t *testing.T) {
+	for _, c := range []struct {
+		term, row string
+		want      []int
+	}{
+		{"anne", "user:anne reader repo:one", []int{5, 6, 7, 8}},
+		{"an ann", "user:anne reader repo:one", []int{5, 6, 7}},
+		// Lower-casing changes the byte length of İ, not the rune positions.
+		{"str", "İstanbul straße", []int{9, 10, 11}},
+		{"ist", "İstanbul straße", []int{0, 1, 2}},
+		{"STRASSE straße", "İstanbul straße", nil},
+	} {
+		ranks := matchWords(c.term, []string{c.row})
+		if c.want == nil {
+			if len(ranks) != 0 {
+				t.Errorf("matchWords(%q, %q) = %v, want no match", c.term, c.row, ranks)
+			}
+			continue
+		}
+		if len(ranks) != 1 || !slices.Equal(ranks[0].MatchedIndexes, c.want) {
+			t.Errorf("matchWords(%q, %q) = %v, want marks %v", c.term, c.row, ranks, c.want)
+		}
+	}
+}
+
+// Typing a filter hides the rows that only hold the letters apart, and leaves
+// the rest in their original order.
+func TestFilterKeepsRowOrder(t *testing.T) {
+	l := New()
+	l.SetSize(60, 20)
+	l.SetItems([]Item{
+		{TitleText: "team reads all"},
+		{TitleText: "r-e-a-d-e-r"},
+		{TitleText: "repo:cli viewer and admin"},
+		{TitleText: "reader"},
+	})
+	typeInto(l, "/read")
+	var got []string
+	for _, it := range l.Model.VisibleItems() {
+		got = append(got, it.(Item).TitleText)
+	}
+	if want := []string{"team reads all", "reader"}; !slices.Equal(got, want) {
+		t.Fatalf("visible = %q, want %q", got, want)
 	}
 }

@@ -7,6 +7,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
@@ -28,10 +30,10 @@ func queryModelWithHistory() tea.Model {
 func TestHistoryPickerOpensOnH(t *testing.T) {
 	m := queryModelWithHistory()
 
-	m, _ = m.Update(key("h"))
+	m, _ = m.Update(key("H"))
 	mm := m.(Model)
 	if !mm.historyPicking {
-		t.Fatal("h should open the history picker")
+		t.Fatal("H should open the history picker")
 	}
 	title, body := mm.dialogContent()
 	if title != "Recent queries" {
@@ -48,7 +50,7 @@ func TestHistoryPickerEmptyDoesNotOpen(t *testing.T) {
 	mm.focus = shell.FocusPanel
 	var m tea.Model = mm
 
-	m, cmd := m.Update(key("h"))
+	m, cmd := m.Update(key("H"))
 	if m.(Model).historyPicking {
 		t.Fatal("an empty history must not open an empty modal")
 	}
@@ -63,7 +65,7 @@ func TestHistoryPickerEmptyDoesNotOpen(t *testing.T) {
 func TestHistoryPickerEscCloses(t *testing.T) {
 	m := queryModelWithHistory()
 
-	m, _ = m.Update(key("h"))
+	m, _ = m.Update(key("H"))
 	m, _ = m.Update(key("esc"))
 	mm := m.(Model)
 	if mm.historyPicking {
@@ -77,7 +79,7 @@ func TestHistoryPickerEscCloses(t *testing.T) {
 func TestHistoryPickerEnterReruns(t *testing.T) {
 	m := queryModelWithHistory()
 
-	m, _ = m.Update(key("h"))
+	m, _ = m.Update(key("H"))
 	mm := m.(Model)
 	// Move off the default cursor (index 0) so this test can't pass against a
 	// bug that hardcodes rerunHistory(0) regardless of what's selected.
@@ -112,7 +114,7 @@ func TestHistoryPickerEnterReruns(t *testing.T) {
 func TestHistoryPickerFilterNarrows(t *testing.T) {
 	m := queryModelWithHistory()
 
-	m, _ = m.Update(key("h"))
+	m, _ = m.Update(key("H"))
 	mm := m.(Model)
 	if got := len(mm.historyList.Model.VisibleItems()); got != 3 {
 		t.Fatalf("precondition: expected 3 visible rows before filtering, got %d", got)
@@ -127,7 +129,7 @@ func TestHistoryPickerFilterNarrows(t *testing.T) {
 	if !mm.historyList.SettingFilter() {
 		t.Fatal("expected to be mid-typing a filter")
 	}
-	// Only the user:bob entry's filter text ("check doc:plan#owner@user:bob")
+	// Only the user:bob entry's filter text ("check user:bob owner doc:plan")
 	// contains "bob".
 	if got := len(mm.historyList.Model.VisibleItems()); got != 1 {
 		t.Fatalf("filtering \"bob\" should narrow to 1 visible row, got %d", got)
@@ -141,18 +143,18 @@ func TestHistoryPickerFilterNarrows(t *testing.T) {
 func TestHistoryPickerFooterAndBreadcrumb(t *testing.T) {
 	m := queryModelWithHistory()
 
-	m, _ = m.Update(key("h"))
+	m, _ = m.Update(key("H"))
 	mm := m.(Model)
 
 	keys := strings.Join(mm.statusKeys(), " ")
-	for _, inert := range []string{"i/↵ edit", "tab mode", "h rerun", "r resolve"} {
+	for _, inert := range []string{"i/↵ edit", "tab mode", "w why", "H recent"} {
 		if strings.Contains(keys, inert) {
 			t.Fatalf("footer advertises %q, which does nothing inside the picker: %q", inert, keys)
 		}
 	}
 	// "↵ rerun" rather than the model picker's "↵ select": the footer has to
 	// agree with the modal's own "enter rerun" hint.
-	for _, want := range []string{"↑↓ browse", "↵ rerun", "esc"} {
+	for _, want := range []string{"↑↓ choose", "↵ rerun", "esc"} {
 		if !strings.Contains(keys, want) {
 			t.Fatalf("footer missing the picker's own key %q: %q", want, keys)
 		}
@@ -170,7 +172,7 @@ func TestHistoryPickerFooterAndBreadcrumb(t *testing.T) {
 func TestHistoryPickerRerunsTheRowShown(t *testing.T) {
 	m := queryModelWithHistory()
 
-	m, _ = m.Update(key("h"))
+	m, _ = m.Update(key("H"))
 	mm := m.(Model)
 	mm.historyList.SelectIndex(1) // the user:bob row, as displayed
 
@@ -206,7 +208,7 @@ func TestHistoryPickerRerunsTheRowShown(t *testing.T) {
 func TestHistoryPickerReopensUnfiltered(t *testing.T) {
 	tm := queryModelWithHistory()
 
-	tm = pump(t, tm, key("h"))
+	tm = pump(t, tm, key("H"))
 	tm = pump(t, tm, key("/"))
 	for _, r := range "bob" {
 		tm = pump(t, tm, key(string(r)))
@@ -218,7 +220,7 @@ func TestHistoryPickerReopensUnfiltered(t *testing.T) {
 	if tm.(Model).historyPicking {
 		t.Fatal("precondition: esc should have closed the picker")
 	}
-	tm = pump(t, tm, key("h"))
+	tm = pump(t, tm, key("H"))
 
 	mm := tm.(Model)
 	if got := len(mm.historyList.Model.VisibleItems()); got != 3 {
@@ -244,13 +246,96 @@ func TestHistoryStripHasNoDigitPrefix(t *testing.T) {
 	if out == "" {
 		t.Fatal("historyStrip returned nothing for seeded history")
 	}
-	// The leading digit advertised the old binding; left in place it would tell
-	// users to press a key that now jumps sections. Assert on any digit rather
-	// than the one removed formatting ("1 "), so reintroducing the accelerator
-	// as "1.", "1)" or "[1]" fails too. The fixture's tuple values are
-	// deliberately digit-free so nothing incidental can trip this — keep them
-	// that way.
-	if i := strings.IndexAny(out, "0123456789"); i >= 0 {
-		t.Fatalf("history chips must not advertise digit shortcuts (found %q at %d):\n%s", out[i], i, out)
+	// A leading digit advertised the old binding, to a key that now jumps
+	// sections. A list chip leads with how many it found, so pin the whole
+	// strip: nothing else may stand before a chip.
+	want := icons.I().Check + " user:anne reader doc:budget " +
+		icons.I().Cross + " user:bob owner doc:plan 0 user:anne reader doc:?"
+	if out != want {
+		t.Fatalf("history strip = %q, want %q", out, want)
+	}
+}
+
+// answered delivers the answer of a query to the model.
+func answered(m tea.Model, mode string, vals [3]string, qc queryCtx, lines ...string) tea.Model {
+	m, _ = m.Update(queryResultMsg{mode: mode, vals: vals, qctx: qc, lines: lines})
+	return m
+}
+
+func TestRecentAsksOnce(t *testing.T) {
+	objects := [3]string{"user:anne", "viewer", "doc"}
+	ctx := func(ip string) queryCtx { return queryCtx{context: map[string]any{"ip": ip}} }
+
+	m := answered(newTestModel(), "list-objects", objects, ctx("a"))
+	m = answered(m, "list-users", objects, ctx("a"))
+	m = answered(m, "list-objects", objects, ctx("a"), "doc:1", "doc:2")
+
+	h := m.(Model).history
+	if len(h) != 2 || h[0].mode != "list-objects" || h[0].found != 2 || h[1].mode != "list-users" {
+		t.Fatalf("asking again should move the entry first with the new answer, got %+v", h)
+	}
+
+	m = answered(m, "list-objects", objects, ctx("b"))
+	if h := m.(Model).history; len(h) != 3 {
+		t.Fatalf("another context is another question, got %+v", h)
+	}
+}
+
+func TestRecentMarks(t *testing.T) {
+	m := newTestModel()
+	many := make([]string, 12)
+	for i := range many {
+		many[i] = "doc:" + itoa(i)
+	}
+	m = answered(m, "check", [3]string{"user:a", "r", "doc:1"}, queryCtx{})
+	m, _ = m.Update(queryResultMsg{mode: "check", badge: true, ok: true, vals: [3]string{"user:b", "r", "doc:1"}})
+	m = answered(m, "list-objects", [3]string{"user:c", "r", "doc"}, queryCtx{})
+	m = answered(m, "list-objects", [3]string{"user:d", "r", "doc"}, queryCtx{}, many...)
+	m = answered(m, "list-users", [3]string{"user", "r", "doc:1"}, queryCtx{}, "user:*")
+	mod := m.(Model)
+
+	want := []string{"*", "12", "0", icons.I().Check, icons.I().Cross}
+	for i, h := range mod.history {
+		if got := ansi.Strip(h.mark()); got != want[i] {
+			t.Errorf("history[%d].mark() = %q, want %q", i, got, want[i])
+		}
+	}
+	strip := ansi.Strip(mod.historyStrip(300))
+	for _, chip := range []string{"* user:? r doc:1", "12 user:d r doc:?", "0 user:c r doc:?"} {
+		if !strings.Contains(strip, chip) {
+			t.Errorf("strip lacks %q: %q", chip, strip)
+		}
+	}
+	if strings.Contains(strip, icons.I().Dot) {
+		t.Errorf("the strip still has the dot: %q", strip)
+	}
+}
+
+func TestHistoryPickerSaysWhatAListFound(t *testing.T) {
+	m := newTestModel().(Model)
+	m.history = []histEntry{
+		{mode: "list-objects", found: 3},
+		{mode: "list-users", found: 1},
+		{mode: "list-relations"},
+		{mode: "list-users", found: foundPublic},
+	}
+	m.populateHistory()
+	want := []string{"3 objects", "1 user", "no relations", "public access"}
+	for i, it := range m.historyItems() {
+		if desc := it.DescText; !strings.HasSuffix(desc, " · "+want[i]) {
+			t.Errorf("row %d description = %q, want it to end in %q", i, desc, want[i])
+		}
+	}
+}
+
+// An empty context is no context.
+func TestRecentTakesAnEmptyContextForNone(t *testing.T) {
+	vals := [3]string{"user:anne", "viewer", "doc"}
+	m := answered(newTestModel(), "list-objects", vals, queryCtx{})
+	m = answered(m, "list-users", vals, queryCtx{})
+	m = answered(m, "list-objects", vals, queryCtx{context: map[string]any{}, contextual: []openfga.TupleKey{}}, "doc:1")
+	h := m.(Model).history
+	if len(h) != 2 || h[0].mode != "list-objects" || h[0].found != 1 {
+		t.Fatalf("history = %+v", h)
 	}
 }

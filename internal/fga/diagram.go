@@ -9,6 +9,8 @@ import (
 
 	lipgloss "charm.land/lipgloss/v2"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/sergiught/openfga-cli/internal/style"
 )
 
@@ -31,6 +33,16 @@ type DiagramOptions struct {
 	// model reads as one card's neighbourhood. Cards stay where they would be
 	// with every edge drawn. Ignored when Selected is "".
 	FocusEdges bool
+	Width      int // cells the diagram should fit; 0 = no limit
+	// Anim draws one frame of the model graph's motion; nil is the static
+	// diagram. It is render-time only: the cached layout and routing ignore it.
+	Anim *DiagramAnim
+}
+
+// DiagramAnim is one frame of the diagram's motion.
+type DiagramAnim struct {
+	Reveal     float64             // edge brightness, 0 (background) to 1
+	CardReveal func(k int) float64 // eased progress of the k-th card in bounds order; nil = 1
 }
 
 // ExpandAll returns an Expanded set naming every type of g.
@@ -71,7 +83,10 @@ type DiagramCache struct {
 	types    []TypeNode // identifies the graph the cached layout belongs to
 	expanded map[string]bool
 	height   int
+	width    int
 	focus    string // Selected when the routing drew only its edges, else ""
+	theme    string // active theme name and variant: the drawn edges carry its colours
+	light    bool
 	routed   *routedDiagram
 }
 
@@ -82,6 +97,7 @@ type routedDiagram struct {
 	edges  *canvas
 	header string
 	bounds []CardBounds
+	rows   int // canvas rows the settled diagram draws on
 }
 
 // RenderDiagramCached is RenderDiagramLayout reusing cache's layout when only
@@ -97,20 +113,46 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 	} else {
 		r = g.routeDiagram(opts)
 		if cache != nil {
-			*cache = DiagramCache{types: g.Types, expanded: maps.Clone(opts.Expanded), height: opts.ViewportHeight, focus: focusOf(opts), routed: r}
+			*cache = DiagramCache{types: g.Types, expanded: maps.Clone(opts.Expanded), height: opts.ViewportHeight, width: opts.Width, focus: focusOf(opts), theme: style.Active.Name, light: style.IsLight(), routed: r}
 		}
 	}
 
 	c := r.edges.clone()
+	anim := opts.Anim
+	if anim != nil {
+		if _, _, ok := style.GradientEnds(); ok && anim.Reveal < 1 {
+			fadeCanvas(c, anim.Reveal)
+		}
+	}
+	index := make(map[string]int, len(r.bounds))
+	for k, bd := range r.bounds {
+		index[bd.Type] = k
+	}
 	for _, b := range r.boxes {
-		drawBox(c, b, b.typ == opts.Selected)
+		prog := 1.0
+		if anim != nil && anim.CardReveal != nil {
+			prog = anim.CardReveal(index[b.typ])
+		}
+		if prog < 0.15 {
+			continue
+		}
+		bb := b
+		if prog < 0.5 {
+			cp := *b
+			cp.y++
+			bb = &cp
+		}
+		drawBox(c, bb, b.typ == opts.Selected)
+		if _, _, ok := style.GradientEnds(); ok && prog < 1 {
+			fadeRect(c, bb.x, bb.y, bb.w, bb.h, prog)
+		}
 	}
 	drawPorts(c, r.boxes, r.shown)
 	return r.header + "\n\n" + c.String(), slices.Clone(r.bounds)
 }
 
 func (dc *DiagramCache) matches(g Graph, opts DiagramOptions) bool {
-	if dc.routed == nil || len(dc.types) != len(g.Types) || &dc.types[0] != &g.Types[0] || dc.height != opts.ViewportHeight || dc.focus != focusOf(opts) {
+	if dc.routed == nil || len(dc.types) != len(g.Types) || &dc.types[0] != &g.Types[0] || dc.height != opts.ViewportHeight || dc.width != opts.Width || dc.focus != focusOf(opts) || dc.theme != style.Active.Name || dc.light != style.IsLight() {
 		return false
 	}
 	for _, t := range g.Types {
@@ -133,11 +175,10 @@ func focusOf(opts DiagramOptions) string {
 // part of a render that does not depend on the selection (beyond which edges
 // FocusEdges keeps).
 func (g Graph) routeDiagram(opts DiagramOptions) *routedDiagram {
-	boxes := g.buildBoxes(opts)
 	// Layout always sees every edge, so cards keep their place as the
 	// focused selection moves.
 	edges := g.diagramEdges()
-	layoutBoxes(boxes, edges)
+	boxes := g.placeBoxes(opts, edges)
 
 	shown := edges
 	if focus := focusOf(opts); focus != "" {
@@ -153,14 +194,7 @@ func (g Graph) routeDiagram(opts DiagramOptions) *routedDiagram {
 	c := newCanvas(w, h)
 	routeEdges(c, boxes, shown)
 
-	allExpanded := true
-	for _, t := range g.Types {
-		if len(t.Relations) > 0 && !opts.Expanded[t.Name] {
-			allExpanded = false
-			break
-		}
-	}
-	header := g.diagramHeader(allExpanded, focusOf(opts))
+	header := g.diagramHeader(focusOf(opts))
 	headerLines := strings.Count(header, "\n") + 2
 	bounds := make([]CardBounds, 0, len(boxes))
 	for _, b := range boxes {
@@ -172,24 +206,67 @@ func (g Graph) routeDiagram(opts DiagramOptions) *routedDiagram {
 		}
 		return bounds[i].Y < bounds[j].Y
 	})
-	return &routedDiagram{boxes: boxes, shown: shown, edges: c, header: header, bounds: bounds}
+	// The lowest drawn row is an edge's or a card's bottom border.
+	rows := c.h
+	for rows > 0 && !slices.ContainsFunc(c.cells[rows-1], func(s scell) bool { return s.r != ' ' }) {
+		rows--
+	}
+	for _, b := range boxes {
+		rows = max(rows, b.y+b.h)
+	}
+	return &routedDiagram{boxes: boxes, shown: shown, edges: c, header: header, bounds: bounds, rows: rows}
 }
 
-func (g Graph) diagramHeader(allExpanded bool, focus string) string {
-	parts := []string{
-		colorRune('─', style.Green) + " " + style.Faint.Render("direct"),
-		colorRune('─', style.Amber) + " " + style.Faint.Render("inherited (tuple-to-userset)"),
-		style.Faint.Render("↑↓←→ pan"),
+// Rows is how many rows, under its legend, the diagram last drawn through dc
+// takes once the card rise is over, trailing blank ones aside.
+func (dc *DiagramCache) Rows() int {
+	if dc.routed == nil {
+		return 0
 	}
-	if !allExpanded {
-		parts = append(parts, style.Faint.Render("tab/enter expand"))
+	return dc.routed.rows
+}
+
+func (g Graph) diagramHeader(focus string) string {
+	parts := []string{
+		colorRune('─', style.Accent) + " " + style.Faint.Render("direct"),
+		// One entry for the inherited (tuple-to-userset) edge kind: the amber line
+		// in the graph and the amber ⇡ marker in a relation row are the same thing.
+		colorRune('─', style.Amber) + colorRune('⇡', style.Amber) + " " + style.Faint.Render("inherited"),
+		weightLegend(),
+		colorRune('←', style.Green) + " " + style.Faint.Render("assigned") + "  " +
+			colorRune('=', style.Cyan) + " " + style.Faint.Render("implied"),
 	}
 	if focus != "" {
 		parts = append(parts, style.Faint.Render("lines of "+style.SanitizeTerminal(focus)+" only · a all"))
 	}
-	legend := strings.Join(parts, "    ")
-	return style.Subtitle.Render("schema "+style.SanitizeTerminal(g.SchemaVersion)) + "    " + legend + "\n" + weightLegend()
+	legend := strings.Join(parts, "   ")
+	return style.Subtitle.Render("schema "+style.SanitizeTerminal(g.SchemaVersion)) + "   " + legend
 }
+
+// DiagramWidth is how many cells wide the canvas of a diagram drawn with opts
+// is (its Expanded, ViewportHeight and Width), found from the layout alone,
+// without routing any edge. No drawn line is wider.
+func (g Graph) DiagramWidth(opts DiagramOptions) int {
+	w, _ := canvasBounds(g.placeBoxes(opts, g.diagramEdges()))
+	return w
+}
+
+// placeBoxes builds the cards and places them with the widest column gap whose
+// canvas fits opts.Width, or the narrowest gap when none does.
+func (g Graph) placeBoxes(opts DiagramOptions, edges []DiagramEdge) []*nodeBox {
+	boxes := g.buildBoxes(opts)
+	for _, gap := range diagramGaps {
+		layoutBoxes(boxes, edges, gap)
+		if w, _ := canvasBounds(boxes); opts.Width == 0 || w <= opts.Width {
+			break
+		}
+	}
+	return boxes
+}
+
+// diagramGaps are the column gaps a diagram may use, widest first. Six still
+// leaves three free columns between the source card and the next card's gutter.
+var diagramGaps = []int{hgap, 8, 6}
 
 // --- node boxes ---
 
@@ -198,6 +275,7 @@ type scell struct {
 	fg   color.Color
 	bg   color.Color
 	bold bool
+	ul   bool // underline: the mono card title's stand-in for the accent colour
 }
 
 type nodeBox struct {
@@ -216,9 +294,10 @@ type nodeBox struct {
 }
 
 const (
-	hgap   = 10 // horizontal space between columns
-	vgap   = 3  // vertical space between stacked boxes (edge lanes)
-	margin = 3  // free border around the whole canvas for detours
+	hgap         = 10 // horizontal space between columns
+	vgap         = 3  // vertical space between stacked boxes (edge lanes)
+	cardMaxInner = 40 // longest relation row before it is cut with an ellipsis
+	margin       = 1  // free border around the whole canvas for detours
 )
 
 func (g Graph) buildBoxes(opts DiagramOptions) []*nodeBox {
@@ -236,6 +315,13 @@ func (g Graph) buildBoxes(opts DiagramOptions) []*nodeBox {
 				b.rows = append(b.rows, compactRow(r))
 			}
 			b.rels = append(b.rels, r.Name)
+		}
+
+		for i, row := range b.rows {
+			if len(row) > cardMaxInner {
+				row = append(append([]scell{}, row[:cardMaxInner-1]...), scell{r: '…', fg: style.Muted})
+				b.rows[i] = row
+			}
 		}
 
 		// Arrange rows into interior columns so a tall card fits the viewport.
@@ -261,13 +347,13 @@ func (g Graph) buildBoxes(opts DiagramOptions) []*nodeBox {
 		if len(b.cols) > 1 {
 			b.innerW += 2 * (len(b.cols) - 1)
 		}
-		// Cards fit their widest content; the pannable viewport absorbs the
-		// extra width so nothing is truncated.
-		b.innerW = max(b.innerW, len(b.title))
-		b.w = b.innerW + 4 // borders + one space of padding each side
-		b.h = 3            // top border + title + bottom border
+		// Cards fit their widest content; rows longer than cardMaxInner were
+		// already cut with an ellipsis above.
+		b.innerW = max(b.innerW, len(b.title)+2) // room for the inset title and a trailing dash
+		b.w = b.innerW + 4                       // borders + one space of padding each side
+		b.h = 3                                  // top border + one row + bottom border
 		if len(b.rows) > 0 {
-			b.h += 1 + perCol // separator + one line per relation row
+			b.h = 2 + perCol // one line per relation row under the top border
 		}
 		boxes = append(boxes, b)
 	}
@@ -281,14 +367,17 @@ func compactRow(r Relation) []scell {
 	return append(cells, styledRunes(r.Name, style.Cyan)...)
 }
 
-// fillRowIndex records the absolute canvas row of the title and of every
-// relation; b.y must already be known.
+// fillRowIndex records the absolute canvas row of every relation, and under ""
+// the card's first interior row (b.y+1). The title is inset in the top border
+// (row b.y), whose side cells are corners, so an edge cannot dock there; the
+// first interior row is where a relation-less leaf card's edges land and where
+// an edge naming no relation falls back to. b.y must already be known.
 func fillRowIndex(b *nodeBox) {
 	b.rowY = map[string]int{"": b.y + 1}
 	i := 0
 	for _, col := range b.cols {
 		for j := range col {
-			b.rowY[b.rels[i]] = b.y + 3 + j
+			b.rowY[b.rels[i]] = b.y + 1 + j
 			i++
 		}
 	}
@@ -329,7 +418,7 @@ func styledRunes(s string, fg color.Color) []scell {
 
 // --- layout ---
 
-func layoutBoxes(boxes []*nodeBox, edges []DiagramEdge) {
+func layoutBoxes(boxes []*nodeBox, edges []DiagramEdge, gap int) {
 	adj := map[string][]string{}
 	for _, e := range edges {
 		adj[e.From] = append(adj[e.From], e.To)
@@ -390,7 +479,7 @@ func layoutBoxes(boxes []*nodeBox, edges []DiagramEdge) {
 				cw = b.w
 			}
 		}
-		x += cw + hgap
+		x += cw + gap
 	}
 
 	// Vertically center each column.
@@ -490,16 +579,22 @@ func columnHeight(boxes []*nodeBox) int {
 	return h
 }
 
+// rightEdge is the first column right of every card.
+func rightEdge(boxes []*nodeBox) int {
+	w := 0
+	for _, b := range boxes {
+		w = max(w, b.x+b.w)
+	}
+	return w
+}
+
 func canvasBounds(boxes []*nodeBox) (w, h int) {
 	for _, b := range boxes {
-		if r := b.x + b.w; r > w {
-			w = r
-		}
 		if bottom := b.y + b.h; bottom > h {
 			h = bottom
 		}
 	}
-	return w + margin, h + margin
+	return rightEdge(boxes) + margin, h + margin
 }
 
 // --- canvas ---
@@ -556,7 +651,7 @@ func (c *canvas) String() string {
 			s := row[x]
 			j := x
 			var seg []rune
-			for j < end && row[j].fg == s.fg && row[j].bg == s.bg && row[j].bold == s.bold {
+			for j < end && row[j].fg == s.fg && row[j].bg == s.bg && row[j].bold == s.bold && row[j].ul == s.ul {
 				seg = append(seg, row[j].r)
 				j++
 			}
@@ -570,7 +665,10 @@ func (c *canvas) String() string {
 			if s.bold {
 				st = st.Bold(true)
 			}
-			if s.fg == nil && s.bg == nil && !s.bold {
+			if s.ul {
+				st = st.Underline(true)
+			}
+			if s.fg == nil && s.bg == nil && !s.bold && !s.ul {
 				b.WriteString(string(seg))
 			} else {
 				b.WriteString(st.Render(string(seg)))
@@ -586,66 +684,101 @@ func (c *canvas) String() string {
 
 // --- box drawing ---
 
+// fadeCanvas blends every colored cell toward the background by 1-k.
+func fadeCanvas(c *canvas, k float64) {
+	fadeRect(c, 0, 0, c.w, c.h, k)
+}
+
+// fadeRect blends the colors of the cells in the rectangle k of the way from
+// the background to themselves.
+func fadeRect(c *canvas, x0, y0, w, h int, k float64) {
+	for y := max(y0, 0); y < min(y0+h, c.h); y++ {
+		row := c.cells[y]
+		for x := max(x0, 0); x < min(x0+w, c.w); x++ {
+			if row[x].fg != nil {
+				row[x].fg = style.Blend(style.BgBase, row[x].fg, k)
+			}
+			if row[x].bg != nil {
+				row[x].bg = style.Blend(style.BgBase, row[x].bg, k)
+			}
+		}
+	}
+}
+
 func drawBox(c *canvas, b *nodeBox, selected bool) {
 	bc := style.Subtle
 	if selected {
-		bc = style.Accent
+		bc = style.Primary
 	}
-	left, right := b.x, b.x+b.w-1
 	top := b.y
 	innerStart := b.x + 2
-
-	c.set(left, top, scell{r: '╭', fg: bc})
-	c.set(right, top, scell{r: '╮', fg: bc})
-	for x := left + 1; x < right; x++ {
-		c.set(x, top, scell{r: '─', fg: bc})
-	}
-
-	// Title row with a filled accent header bar.
-	ty := top + 1
-	c.set(left, ty, scell{r: '│', fg: bc})
-	c.set(right, ty, scell{r: '│', fg: bc})
-	for x := left + 1; x < right; x++ {
-		c.set(x, ty, scell{r: ' ', bg: style.Primary})
-	}
-	for i := 0; i < b.innerW; i++ {
-		s := scell{r: ' ', fg: style.OnAccent, bg: style.Primary, bold: true}
-		if i < len(b.title) {
-			s.r = b.title[i].r
-		}
-		c.set(innerStart+i, ty, s)
-	}
+	drawFrame(c, b, bc, style.Primary, true)
 
 	if len(b.rows) > 0 {
-		sep := ty + 1
-		c.set(left, sep, scell{r: '├', fg: bc})
-		c.set(right, sep, scell{r: '┤', fg: bc})
-		for x := left + 1; x < right; x++ {
-			c.set(x, sep, scell{r: '─', fg: bc})
-		}
-		for y := sep + 1; y < b.y+b.h-1; y++ {
-			c.set(left, y, scell{r: '│', fg: bc})
-			c.set(right, y, scell{r: '│', fg: bc})
-			for i := 0; i < b.innerW; i++ {
-				c.set(innerStart+i, y, scell{r: ' '})
-			}
-		}
 		off := 0
 		for ci, col := range b.cols {
 			for j, row := range col {
 				for i, s := range row {
-					c.set(innerStart+off+i, sep+1+j, s)
+					c.set(innerStart+off+i, top+1+j, s)
 				}
 			}
 			off += b.colW[ci] + 2
 		}
 	}
+	// Without colour the accent border cannot show, so the frame's weight does.
+	if selected && style.Active.Name == "mono" {
+		thickenFrame(c, b)
+	}
+}
 
+// drawFrame draws a card's rounded border, clears its inside of any line that
+// runs behind it, and insets the name in the top border as " name ".
+func drawFrame(c *canvas, b *nodeBox, border, name color.Color, bold bool) {
+	left, right := b.x, b.x+b.w-1
+	top := b.y
 	bottom := b.y + b.h - 1
-	c.set(left, bottom, scell{r: '╰', fg: bc})
-	c.set(right, bottom, scell{r: '╯', fg: bc})
+
+	c.set(left, top, scell{r: '╭', fg: border})
+	c.set(right, top, scell{r: '╮', fg: border})
+	c.set(left, bottom, scell{r: '╰', fg: border})
+	c.set(right, bottom, scell{r: '╯', fg: border})
 	for x := left + 1; x < right; x++ {
-		c.set(x, bottom, scell{r: '─', fg: bc})
+		c.set(x, top, scell{r: '─', fg: border})
+		c.set(x, bottom, scell{r: '─', fg: border})
+	}
+	for y := top + 1; y < bottom; y++ {
+		c.set(left, y, scell{r: '│', fg: border})
+		c.set(right, y, scell{r: '│', fg: border})
+		for x := left + 1; x < right; x++ {
+			c.set(x, y, scell{r: ' '})
+		}
+	}
+
+	x := left + 2
+	c.set(x, top, scell{r: ' '})
+	x++
+	for i := 0; i < len(b.title) && x < right-2; i++ {
+		c.set(x, top, scell{r: b.title[i].r, fg: name, bold: bold, ul: style.Active.Name == "mono"})
+		x++
+	}
+	c.set(x, top, scell{r: ' '})
+}
+
+// heavyFrame maps each glyph of a card's frame to its heavy form.
+var heavyFrame = map[rune]rune{'╭': '┏', '╮': '┓', '╰': '┗', '╯': '┛', '─': '━', '│': '┃'}
+
+// thickenFrame redraws a card's border with heavy lines, leaving the name.
+func thickenFrame(c *canvas, b *nodeBox) {
+	right, bottom := b.x+b.w-1, b.y+b.h-1
+	for y := b.y; y <= bottom; y++ {
+		for x := b.x; x <= right; x++ {
+			if x != b.x && x != right && y != b.y && y != bottom {
+				continue
+			}
+			if r, ok := heavyFrame[c.cells[y][x].r]; ok {
+				c.cells[y][x].r = r
+			}
+		}
 	}
 }
 
@@ -668,6 +801,7 @@ func drawPorts(c *canvas, boxes []*nodeBox, edges []DiagramEdge) {
 
 // --- edge routing (A* around the boxes) ---
 
+// routeEdges draws the edges onto c; edges that cannot be routed are skipped.
 func routeEdges(c *canvas, boxes []*nodeBox, edges []DiagramEdge) {
 	grid := newRouteGrid(c, boxes)
 	search := newAStarScratch(c.w * c.h)
@@ -691,8 +825,9 @@ func routeEdges(c *canvas, boxes []*nodeBox, edges []DiagramEdge) {
 	// The two gutter columns left of every card are reserved: the arrow column
 	// (x-1) holds nothing but arrowheads, and the trunk lane (x-2) only carries
 	// edges bound for that card. Through traffic to other cards routes further
-	// out (hgap leaves eight free columns), so a card's bundle reads as one
-	// trunk with arrows branching off and never crosses another bundle.
+	// out (even the narrowest gap leaves three free columns), so a card's
+	// bundle reads as one trunk with arrows branching off and never crosses
+	// another bundle.
 	for _, b := range boxes {
 		for y := b.y; y < b.y+b.h && y < c.h; y++ {
 			if b.x-1 >= 0 {
@@ -776,7 +911,7 @@ func (g *routeGrid) passable(x, y int, dst int32) bool {
 }
 
 // sourcePortRow is the row an edge leaves its source box from: the source
-// relation's row, else the title row.
+// relation's row, else the card's first interior row.
 func sourcePortRow(b *nodeBox, e DiagramEdge) int {
 	if y, ok := b.rowY[e.Via]; ok && e.Via != "" {
 		return y
@@ -785,7 +920,7 @@ func sourcePortRow(b *nodeBox, e DiagramEdge) int {
 }
 
 // targetPortRow is the row an edge arrives on: the target relation's row when
-// the edge names one, else the title row.
+// the edge names one, else the card's first interior row.
 func targetPortRow(b *nodeBox, e DiagramEdge) int {
 	if y, ok := b.rowY[e.ToRelation]; ok && e.ToRelation != "" {
 		return y
@@ -846,7 +981,7 @@ func (g Graph) directAssigner(e DiagramEdge, skip func(rel string) bool) (string
 
 // routableEdges drops edges to types absent from the layout and direct edges
 // made redundant by a ttu edge over the same tupleset. Edges into relation-less
-// leaf types (such as user) are kept and land on the leaf card's title row.
+// leaf types (such as user) are kept and land on the leaf card's first interior row.
 func routableEdges(edges []DiagramEdge, byType map[string]*nodeBox) []DiagramEdge {
 	type key struct{ from, to, via string }
 	ttu := map[key]bool{}
@@ -1305,9 +1440,9 @@ func indexBoxes(boxes []*nodeBox) map[string]*nodeBox {
 
 func edgeColor(kind string) color.Color {
 	if kind == "ttu" {
-		return style.Amber
+		return style.Blend(style.BgBase, style.Amber, 0.6)
 	}
-	return style.Green
+	return style.Blend(style.BgBase, style.Accent, 0.55)
 }
 
 func colorRune(r rune, fg color.Color) string {
@@ -1315,3 +1450,20 @@ func colorRune(r rune, fg color.Color) string {
 }
 
 func oob(c *canvas, x, y int) bool { return x < 0 || y < 0 || x >= c.w || y >= c.h }
+
+// WrapLegend wraps a legend line to w columns between items only. Items are
+// separated by two or more spaces; a single space joins a glyph to its label,
+// so it does not break while wrapping.
+func WrapLegend(s string, w int) string {
+	const nbsp = "\u00a0"
+	b := []byte(s)
+	var out strings.Builder
+	for i := 0; i < len(b); i++ {
+		if b[i] == ' ' && i > 0 && i < len(b)-1 && b[i-1] != ' ' && b[i+1] != ' ' {
+			out.WriteString(nbsp)
+			continue
+		}
+		out.WriteByte(b[i])
+	}
+	return strings.ReplaceAll(ansi.Wrap(out.String(), w, ""), nbsp, " ")
+}

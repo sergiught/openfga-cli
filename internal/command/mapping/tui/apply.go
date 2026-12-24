@@ -3,6 +3,7 @@ package tui
 import (
 	"bytes"
 	"fmt"
+	"image/color"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -11,10 +12,15 @@ import (
 
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/openfga/mapper/language"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // applyEvent is one row: an event and where it came from.
@@ -67,6 +73,7 @@ type applyView struct {
 	events []applyEvent
 	list   *uilist.List
 	pastes int // events pasted so far, which number the next "paste <k>"
+	rows   int // the rows the event list had at the last View
 
 	plan     *applyPlan // the plan on screen; nil when there is none
 	planText []string   // its lines as the CLI prints them, sanitized, then its summary
@@ -80,12 +87,15 @@ type applyView struct {
 	resumeAt  int      // the event r plans again from; 0 when r is not offered
 	resumeHow []string // the CLI command that resumes, then what it needs, sanitized
 	running   string   // "planning event 2 of 5" or "applying event 1 of 3"; "" when idle
-	applying  bool     // events are being sent: the keys that would change them are refused
-	outcome   string   // ✓ or ✗ after an apply, until the next plan
+	done      int      // the events behind the running line, of total
+	total     int
+	applying  bool   // events are being sent: the keys that would change them are refused
+	outcome   string // ✓ or ✗ after an apply, until the next plan
 }
 
 func newApplyView(s *Session, dir string) *applyView {
 	l := uilist.New()
+	l.HideTitleBar()
 	l.SetCompact(true)
 	return &applyView{s: s, dir: dir, list: l}
 }
@@ -208,6 +218,16 @@ func (c *applyView) clearResume() {
 	c.outcome = ""
 }
 
+// progress words the running line: verb ("planning" or "applying") an event,
+// done of total behind it.
+func (c *applyView) progress(verb string, done, total int) {
+	c.done, c.total = done, total
+	c.running = fmt.Sprintf("%s event %d of %d", verb, min(done+1, total), total)
+}
+
+// idle clears the running line.
+func (c *applyView) idle() { c.running, c.done, c.total = "", 0, 0 }
+
 // below is what shows under the count, past the progress line, wrapped at
 // width (0 leaves it as it is): the plan, or else why planning failed above
 // the last report. The resume command wraps as a command, so a copy of only
@@ -220,7 +240,21 @@ func (c *applyView) below(width int) []string {
 		}
 	}
 	if c.plan != nil {
-		add(c.planText...)
+		// The changes' lines are the plan's changes, in order. Colour adds no
+		// cells, so the text wraps and scrolls as it does without it.
+		var changes []language.Tuple
+		for _, ep := range c.plan.plan.Events {
+			changes = append(changes, ep.Changes...)
+		}
+		for _, l := range c.planText {
+			switch fg := planColour(l); {
+			case strings.HasPrefix(l, "  ") && fg != nil:
+				l, changes = paintTuple(l, changes[0], fg), changes[1:]
+			case fg != nil:
+				l = viz.Fg(fg, l)
+			}
+			add(l)
+		}
 		return rows
 	}
 	add(c.planErr...)
@@ -233,6 +267,48 @@ func (c *applyView) below(width int) []string {
 		add(c.resumeHow[1:]...)
 	}
 	return rows
+}
+
+// planColour is what a line of the plan is drawn in, nil for as it is: green
+// for a write, red for a delete, faint for an event's header.
+func planColour(line string) color.Color {
+	switch {
+	case strings.HasPrefix(line, "  + "):
+		return style.Green
+	case strings.HasPrefix(line, "  - "):
+		return style.Red
+	case strings.HasPrefix(line, "event "):
+		return style.Faintc
+	}
+	return nil
+}
+
+// applySteps is the pane when it cannot list events, or has none: what has to
+// be done, in the order applyBlocked checks it. next is the one needed now and
+// why is shown under it; store names the store once that step is done, "" when
+// the subtitle does already.
+func applySteps(width, next int, why, store string) string {
+	var out []string
+	for i, name := range []string{"File loads", "Store set", "File saved", "Events chosen"} {
+		if i == 1 && i < next && store != "" {
+			name += ": " + store
+		}
+		switch {
+		case i < next:
+			name = viz.Fg(style.Green, icons.I().Check) + " " + name
+		case i == next:
+			name = viz.Fg(style.Red, icons.I().Cross) + " " + name
+		default:
+			name = style.Faint.Render(icons.ASCII("○") + " " + name)
+		}
+		out = append(out, wrapLine(name, width)...)
+		if i == next {
+			for _, l := range strings.Split(lipgloss.NewStyle().Width(max(width-2, 1)).Render(why), "\n") {
+				out = append(out, "  "+l)
+			}
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // dropped asks the host to drop the plan, because of why.
@@ -397,14 +473,30 @@ func (c *applyView) key(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+// Under the list are the count, the plan and the report, which a click leaves
+// alone.
+func (c *applyView) click(_, y int) (ClickResult, tea.Cmd) {
+	if y >= c.rows {
+		return ClickNothing, nil
+	}
+	return clickList(c.list, y), nil
+}
+
 func (c *applyView) View(width, height int) string {
 	if len(c.events) == 0 {
-		return emptyState("No events yet: the file has no tests or samples.", "v", "paste some, or o to load a file")
+		why := emptyState("No events yet: the file has no tests or samples.", "v", "paste some, or o to load a file")
+		steps := applySteps(width, 3, why, "")
+		if lipgloss.Height(steps) > height {
+			// A short pane gives up the blank line so the keys stay in view.
+			steps = applySteps(width, 3, strings.Replace(why, "\n\n", "\n", 1), "")
+		}
+		return steps
 	}
 	count := style.Subtitle.Render(fmt.Sprintf("%d of %s selected", c.selected(), mapping.Plural(len(c.events), "event")))
 	below := c.below(width)
 	if c.running == "" && len(below) == 0 {
-		c.list.SetSize(width, max(height-2, 1))
+		c.rows = max(height-2, 1)
+		c.list.SetSize(width, c.rows)
 		return c.list.View() + "\n\n" + count
 	}
 	// Under the list: a blank, the count, a blank, the progress line, then the
@@ -415,6 +507,12 @@ func (c *applyView) View(width, height int) string {
 	if c.running != "" {
 		room--
 		head += style.Subtitle.Render(c.running) + "\n"
+		// The meter takes a row only when the list and the plan keep theirs
+		// without it.
+		if c.total > 0 && room-1 >= listMin+min(belowMin, len(below)) {
+			room--
+			head += viz.Meter(float64(c.done)/float64(c.total), min(width, 40), style.Primary) + "\n"
+		}
 	}
 	floor := listMin
 	if len(below) > 0 {
@@ -423,6 +521,7 @@ func (c *applyView) View(width, height int) string {
 	}
 	listH := max(min(len(c.events)+listChrome, max(room-len(below), room/3)), floor)
 	c.list.SetSize(width, listH)
+	c.rows = listH
 	c.page = max(room-listH, 1)
 	c.off = min(c.off, max(len(below)-c.page, 0))
 	var rest string
@@ -431,17 +530,17 @@ func (c *applyView) View(width, height int) string {
 	}
 	shown := c.list.View()
 	if listH < listMin {
-		shown = fitHeight(shown, listH) // the list draws four rows at the fewest
+		shown = fitHeight(shown, listH) // the list draws three rows at the fewest
 	}
 	return shown + "\n\n" + head + rest
 }
 
 const (
 	// listChrome is the rows a list needs besides its items to show them all:
-	// the filter line, and the blank and the page dots it keeps room for.
-	listChrome = 3
+	// the blank and the page dots it keeps room for.
+	listChrome = 2
 	// listMin is the fewest rows a list draws, however few it is given.
-	listMin = 4
+	listMin = 3
 	// belowMin is the fewest rows the plan or report gets, unless it has fewer lines.
 	belowMin = 3
 )
@@ -451,7 +550,7 @@ func (c *applyView) Keys() []string {
 	case len(c.events) == 0:
 		return []string{"v paste", "o load", "esc back", "? help"}
 	case c.applying:
-		return []string{"ctrl+c stop", "? help"}
+		return []string{"ctrl+c/q stop", "? help"}
 	case c.running != "":
 		return []string{"esc cancel", "space select", "p plan", "? help"}
 	case c.plan != nil:
@@ -487,6 +586,8 @@ func (c *applyView) help() (string, string) {
 }
 
 func (c *applyView) filtering() bool { return c.list.SettingFilter() }
+
+func (c *applyView) filterView(w int) string { return c.list.FilterView(w) }
 
 // applyPaste takes events pasted as JSON: one object, an array, or JSONL. It
 // closes with the events, or with nothing.
@@ -545,7 +646,7 @@ func (c *applyPaste) View(width, height int) string {
 func (c *applyPaste) Keys() []string { return []string{"ctrl+d add", "esc cancel"} }
 
 func (c *applyPaste) heading() (string, string) {
-	return "Paste events", "Paste one JSON object, an array, or JSONL."
+	return "Paste events", "Paste one JSON object, an array, or JSONL"
 }
 
 func (c *applyPaste) typing() bool { return true }

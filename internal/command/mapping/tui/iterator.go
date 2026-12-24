@@ -17,9 +17,10 @@ import (
 // tuples were once reachable only by a chord from inside the form, which read
 // as absent rather than hidden.
 type iterHub struct {
-	s   *Session
-	at  Focus
-	hub *picker.Picker
+	s     *Session
+	at    Focus
+	hub   *picker.Picker
+	shown pickerView
 }
 
 func newIterHub(s *Session, at Focus) *iterHub {
@@ -77,7 +78,7 @@ func (c *iterHub) key(k tea.KeyPressMsg) {
 		c.hub.Move(1)
 	case "esc":
 		c.s.post(doneMsg{})
-	case "enter", " ":
+	case "enter", "space":
 		switch c.hub.Selected().Value {
 		case "source":
 			c.openForm(0)
@@ -102,14 +103,16 @@ func (c *iterHub) openForm(focus int) {
 	}
 }
 
-func (c *iterHub) View(width, height int) string { return pickerWindow(c.hub, width, height) }
+func (c *iterHub) click(_, y int) (ClickResult, tea.Cmd) { return c.shown.click(c.hub, y), nil }
+
+func (c *iterHub) View(width, height int) string { return c.shown.draw(c.hub, width, height) }
 
 func (c *iterHub) Keys() []string { return []string{"↑↓ move", "↵ select", "esc back", "? help"} }
 
 // heading is not "repeat this rule's tuples": an iterator carries its own tuple
 // list, and the rule's own tuples are written once regardless.
 func (c *iterHub) heading() (string, string) {
-	return "Iterator", "Write a separate set of tuples for each item in a list."
+	return "Iterator", "Write a separate set of tuples for each item in a list"
 }
 
 func (c *iterHub) help() (string, string) {
@@ -245,6 +248,8 @@ func (c *iterForm) commitLive() {
 	}
 }
 
+func (c *iterForm) click(_, y int) (ClickResult, tea.Cmd) { return clickForm(c.form, y) }
+
 func (c *iterForm) View(width, height int) string {
 	c.form.SetWidth(width)
 	c.form.SetHeight(height)
@@ -252,11 +257,11 @@ func (c *iterForm) View(width, height int) string {
 }
 
 func (c *iterForm) Keys() []string {
-	return []string{"tab next", "ctrl+p insert path", "alt+↵ new line", "esc done"}
+	return newLineKeys(c.form, []string{"tab next", "ctrl+p insert path", "esc done"})
 }
 
 func (c *iterForm) heading() (string, string) {
-	return "Iterator", "What to walk, and what to call each item."
+	return "Iterator", "What to walk, and what to call each item"
 }
 
 func (c *iterForm) typing() bool { return true }

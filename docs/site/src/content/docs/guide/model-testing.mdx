@@ -141,7 +141,10 @@ ofga model test --model model.fga --tests 'tests/**/*.test.yaml' --fixtures 'fix
 
 A failure prints the expected/got values, a resolution tree, and a
 "nearest miss" suggestion. `--explain full` prints that resolution tree for
-**every** assertion, passing or failing, not just failures.
+**every** assertion, passing or failing, not just failures. When access comes
+through a group, the tree goes on through the group's members down to the user
+who was asked about. It stops at the group when a condition on the way leaves
+open which path granted the access.
 
 ### Coverage and CI
 

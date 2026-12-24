@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -175,6 +176,8 @@ const (
 	idempotentRetryMaxAttempts = 3
 	idempotentRetryMinWait     = time.Second
 	idempotentRetryMaxWait     = 30 * time.Second
+	// retryPeekLimit is how much of a 500 is read to see what it says.
+	retryPeekLimit = 64 << 10
 )
 
 // idempotentRetryStatus is the set of 5xx statuses retried by
@@ -268,7 +271,7 @@ func (t *idempotentRetryTransport) RoundTrip(req *http.Request) (*http.Response,
 			return resp, err
 		}
 		lastAttempt := attempt == idempotentRetryMaxAttempts-1
-		if lastAttempt || !idempotentRetryStatus[resp.StatusCode] {
+		if lastAttempt || !idempotentRetryStatus[resp.StatusCode] || answerCannotChange(resp) {
 			return resp, nil
 		}
 		_, _ = io.Copy(io.Discard, resp.Body)
@@ -278,6 +281,27 @@ func (t *idempotentRetryTransport) RoundTrip(req *http.Request) (*http.Response,
 		}
 	}
 	return resp, nil
+}
+
+// finalAnswers are what a 500 says when asking again gets the same answer: a
+// condition was not given a value it needs, or the store has no model.
+var finalAnswers = [][]byte{
+	[]byte("missing context parameters"),
+	[]byte("No authorization models found"),
+}
+
+// answerCannotChange reports a 500 that is not worth repeating. What is read to
+// find out is put back for the caller.
+func answerCannotChange(resp *http.Response) bool {
+	if resp.StatusCode != http.StatusInternalServerError {
+		return false
+	}
+	head, _ := io.ReadAll(io.LimitReader(resp.Body, retryPeekLimit))
+	resp.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
+	return slices.ContainsFunc(finalAnswers, func(said []byte) bool { return bytes.Contains(head, said) })
 }
 
 // isIdempotentRPC reports whether req is safe to retry on a 5xx: any GET/HEAD,
@@ -513,13 +537,17 @@ func cleartextHost(rawurl string) string {
 		return ""
 	}
 	host := u.Hostname()
-	if host == "" || host == "localhost" {
-		return ""
-	}
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+	if host == "" || LocalHost(host) {
 		return ""
 	}
 	return host
+}
+
+// LocalHost reports whether host, without a port or brackets, is this machine:
+// localhost or a loopback address.
+func LocalHost(host string) bool {
+	ip := net.ParseIP(host)
+	return strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback()
 }
 
 func credentialWarning(host string) string {

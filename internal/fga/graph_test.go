@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"encoding/json"
+	"github.com/openfga/language/pkg/go/transformer"
 	"github.com/sergiught/go-openfga/openfga"
 )
 
@@ -134,5 +136,99 @@ func TestParseModelKeepsTTUEdgesPerVia(t *testing.T) {
 	}
 	if direct != 1 {
 		t.Errorf("want exactly one direct doc->folder edge, got %d", direct)
+	}
+}
+
+func TestGrantsDirectly(t *testing.T) {
+	js, err := transformer.TransformDSLToJSON(`model
+  schema 1.1
+type user
+type document
+  relations
+    define a: [user]
+    define b: [user]
+    define plain: [user]
+    define union: [user] or a
+    define both: [user] and b
+    define both_in_union: ([user] and b) or a
+    define union_in_both: ([user] or a) and b
+    define except: [user] but not b
+    define except_in_union: ([user] but not b) or a
+    define computed: a
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var am openfga.AuthorizationModel
+	if err := json.Unmarshal([]byte(js), &am); err != nil {
+		t.Fatal(err)
+	}
+	am.ID = "m1"
+	g := ParseModel(&am)
+	for rel, want := range map[string]bool{
+		"plain": true, "union": true, "both": true, "union_in_both": true, "except": true,
+		"both_in_union": false, "except_in_union": false, "computed": false, "missing": false,
+	} {
+		if got := g.GrantsDirectly("document", rel); got != want {
+			t.Errorf("GrantsDirectly(document, %s) = %v, want %v", rel, got, want)
+		}
+	}
+	if g.GrantsDirectly("folder", "plain") || (Graph{}).GrantsDirectly("document", "plain") {
+		t.Error("an unknown type or model grants nothing directly")
+	}
+	if g.ModelID() != "m1" || (Graph{}).ModelID() != "" {
+		t.Errorf("ModelID = %q", g.ModelID())
+	}
+}
+
+func TestPlainLink(t *testing.T) {
+	js, err := transformer.TransformDSLToJSON(`model
+  schema 1.1
+type user
+type team
+  relations
+    define member: [user]
+type folder
+type document
+  relations
+    define group: [team#member]
+    define conditioned: [team#member with before]
+    define both: [team#member, team#member with before]
+    define public: [user:*]
+    define parent: [folder]
+
+condition before(x: int) {
+  x < 1
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var am openfga.AuthorizationModel
+	if err := json.Unmarshal([]byte(js), &am); err != nil {
+		t.Fatal(err)
+	}
+	g := ParseModel(&am)
+	for name, tc := range map[string]struct {
+		subject, relation, object string
+		want                      bool
+	}{
+		"plain group":              {"team:eng#member", "group", "document:1", true},
+		"conditioned group":        {"team:eng#member", "conditioned", "document:1", false},
+		"group accepted both ways": {"team:eng#member", "both", "document:1", false},
+		"public entry":             {"user:*", "public", "document:1", true},
+		"plain parent":             {"folder:x", "parent", "document:1", true},
+		"one user, public only":    {"user:anne", "public", "document:1", false},
+		"public, plain only":       {"user:*", "group", "document:1", false},
+		"a type, not its group":    {"team:eng", "group", "document:1", false},
+		"unknown type":             {"folder:x", "parent", "nope:1", false},
+		"unknown relation":         {"folder:x", "nope", "document:1", false},
+	} {
+		if got := g.PlainLink(tc.subject, tc.relation, tc.object); got != tc.want {
+			t.Errorf("%s: PlainLink = %v, want %v", name, got, tc.want)
+		}
+	}
+	if (Graph{}).PlainLink("folder:x", "parent", "document:1") {
+		t.Error("a graph with no source vouches for no link")
 	}
 }

@@ -60,7 +60,8 @@ func keptHint(cmd *cobra.Command, path string) string {
 
 // end closes the work file at the end of a run whose outcome is err. A failure
 // keeps the file and says how to continue; a finished run keeps it with
-// --keep-state or when asked, and deletes it otherwise.
+// --keep-state or when asked, and deletes it otherwise. A cancel at that
+// question keeps it and ends the run as interrupted.
 func (ws *workState) end(c *Command, cmd *cobra.Command, sf *stateFlags, err error, force, machine bool) error {
 	f := ws.f
 	if f == nil {
@@ -79,7 +80,14 @@ func (ws *workState) end(c *Command, cmd *cobra.Command, sf *stateFlags, err err
 	}
 	keep := sf.keep
 	if !keep && !force && !machine && !c.cli.NoInput && stdinIsTerminal(cmd) {
-		keep = prompt.Confirm(cmd, keepQuestion(cmd, path), false) == nil
+		switch aerr := prompt.Confirm(cmd, keepQuestion(cmd, path), false); {
+		case aerr == nil:
+			keep = true
+		case !errors.Is(aerr, prompt.ErrAborted):
+			// A cancel answers nothing, so nothing is deleted.
+			keep, err = true, aerr
+			output.Hintf(cmd.ErrOrStderr(), "%s", keptHint(cmd, path))
+		}
 	}
 	if keep {
 		if rerr := f.Remember(storeRunFinishedKey, "1"); rerr != nil && err == nil {

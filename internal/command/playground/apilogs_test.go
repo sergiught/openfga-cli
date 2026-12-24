@@ -1,7 +1,9 @@
 package playground
 
 import (
+	"image/color"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -21,8 +24,8 @@ func TestAPILogTabAtMapsClickToTab(t *testing.T) {
 	m := apiLogModel(sampleEntry())
 	bx, by := m.sh.MainBodyOrigin()
 	w, _ := m.contentSize()
-	rx := bx + apiLogListWidth(w) + 1
-	y := by + 3 // base-URL header + section title + status line precede the strip
+	rx := bx + apiLogListWidth(w) + detailGutter + apiLogCardPad
+	y := by + 1 // the status line precedes the strip
 
 	if i, ok := m.apiLogTabAt(rx, y); !ok || i != 0 {
 		t.Fatalf("click on first tab = (%d,%v), want (0,true)", i, ok)
@@ -51,19 +54,19 @@ func TestAPILogTabAtMapsClickOnAWrappedRow(t *testing.T) {
 	bx, by := m.sh.MainBodyOrigin()
 	w, _ := m.contentSize()
 	lw := apiLogListWidth(w)
-	rows := apiLogTabLayout(w - lw - 2)
+	rows := apiLogTabLayout(apiLogInnerW(w))
 	if len(rows) < 2 {
 		t.Fatalf("expected the strip to wrap at this width, got %d row(s)", len(rows))
 	}
 
 	// The first label of the second row.
 	second := rows[1][0]
-	rx := bx + lw + 1
-	if i, ok := m.apiLogTabAt(rx, by+4); !ok || i != second {
+	rx := bx + lw + detailGutter + apiLogCardPad
+	if i, ok := m.apiLogTabAt(rx, by+2); !ok || i != second {
 		t.Fatalf("click on the wrapped row = (%d,%v), want (%d,true)", i, ok, second)
 	}
 	// A row past the end of the strip still misses.
-	if _, ok := m.apiLogTabAt(rx, by+3+len(rows)); ok {
+	if _, ok := m.apiLogTabAt(rx, by+1+len(rows)); ok {
 		t.Error("a click below the last strip row must not hit a tab")
 	}
 }
@@ -89,11 +92,11 @@ func TestAPILogOriginLabelShowsActiveProfileOnly(t *testing.T) {
 }
 
 func TestAPILogsSectionRegistered(t *testing.T) {
-	if int(secAPILogs) != int(secAssertions)+1 {
-		t.Fatalf("secAPILogs must follow secAssertions, got %d", secAPILogs)
+	if int(secAPILogs) != int(secTestResults)+1 {
+		t.Fatalf("secAPILogs must follow secTestResults, got %d", secAPILogs)
 	}
-	if len(sectionNames) != int(secTestResults)+1 {
-		t.Fatalf("sectionNames has %d entries, want %d", len(sectionNames), int(secTestResults)+1)
+	if len(sectionNames) != int(secAPILogs)+1 {
+		t.Fatalf("sectionNames has %d entries, want %d", len(sectionNames), int(secAPILogs)+1)
 	}
 	if sectionNames[secAPILogs] != "API Logs" {
 		t.Fatalf("sectionNames[secAPILogs] = %q", sectionNames[secAPILogs])
@@ -152,11 +155,11 @@ func TestAPILogsBodyShowsRowAndDetail(t *testing.T) {
 
 func TestAPILogSectionBodyToggleCompact(t *testing.T) {
 	e := sampleEntry()
-	pretty := apiLogSection(e, true, 3) // Resp Body tab
+	pretty := ansi.Strip(apiLogSection(e, true, 3)) // Resp Body tab
 	if !strings.Contains(pretty, "{\n") {
 		t.Fatalf("pretty output should contain indented JSON:\n%s", pretty)
 	}
-	raw := apiLogSection(e, false, 3)
+	raw := ansi.Strip(apiLogSection(e, false, 3))
 	if !strings.Contains(raw, `{"allowed":true}`) {
 		t.Fatalf("raw output should keep compact JSON:\n%s", raw)
 	}
@@ -321,23 +324,24 @@ func TestAPILogJKScrollDetail(t *testing.T) {
 	m.refreshAPILogVP()
 	m = pressAPILog(m, "tab")
 	m = pressAPILog(m, "tab")
+	m = pressAPILog(m, "tab")
 	m = pressAPILog(m, "tab") // Resp Body (overflows)
 	if m.apiLogVP.TotalLineCount() <= m.apiLogVP.Height() {
-		t.Skip("content fits; nothing to scroll")
+		t.Fatal("content fits; nothing to scroll")
 	}
-	m = pressAPILog(m, "j") // scroll down
+	m = pressAPILog(m, "J") // scroll down
 	off := m.apiLogVP.YOffset()
 	if off == 0 {
 		t.Fatal("j should scroll the detail down")
 	}
-	m = pressAPILog(m, "k") // scroll up
+	m = pressAPILog(m, "K") // scroll up
 	if m.apiLogVP.YOffset() >= off {
 		t.Fatal("k should scroll the detail up")
 	}
 }
 
 func TestAPILogHelpAndFooterAdvertiseKeys(t *testing.T) {
-	m := Model{section: secAPILogs}
+	m := apiLogModel(sampleEntry())
 	help := ansi.Strip(m.helpBody())
 	for _, want := range []string{"cycle detail section", "scroll section", "clear the log"} {
 		if !strings.Contains(help, want) {
@@ -345,11 +349,15 @@ func TestAPILogHelpAndFooterAdvertiseKeys(t *testing.T) {
 		}
 	}
 	m.focus = shell.FocusPanel
+	m.apiLogTab = apiLogTabRespBody
 	footer := strings.Join(m.statusKeys(), " ")
-	for _, want := range []string{"tab section", "j down/k up", "x clear"} {
+	for _, want := range []string{"tab section", "J/K scroll", "v raw/pretty", "x clear"} {
 		if !strings.Contains(footer, want) {
 			t.Fatalf("footer should advertise %q: %s", want, footer)
 		}
+	}
+	if strings.Contains(footer, "c fmt") {
+		t.Fatalf("footer still advertises the unbound c key: %s", footer)
 	}
 }
 
@@ -372,7 +380,7 @@ func TestAPILogWheelScrollsDetailBody(t *testing.T) {
 	}
 	bx, by := m.sh.MainBodyOrigin()
 	w, _ := m.contentSize()
-	x := bx + apiLogListWidth(w) + 3 // into the detail pane
+	x := bx + apiLogListWidth(w) + detailGutter + 2 // into the detail pane
 	nm, _ := m.handleWheel(tea.MouseWheelMsg{X: x, Y: by + 2, Button: tea.MouseWheelDown})
 	m = nm.(Model)
 	if m.apiLogVP.YOffset() == 0 {
@@ -382,7 +390,7 @@ func TestAPILogWheelScrollsDetailBody(t *testing.T) {
 
 func TestAPILogCompactBodyWraps(t *testing.T) {
 	sh := shell.New()
-	sh.SetSize(80, 12)
+	sh.SetSize(120, 12)
 	rec := apilog.NewRecorder(apiLogHistory)
 	long := `{"a":"` + strings.Repeat("x", 300) + `"}` // one very long line
 	rec.Add(apilog.Entry{
@@ -414,12 +422,13 @@ func TestAPILogPageDownScrollsDetail(t *testing.T) {
 	m = pressAPILog(m, "tab")
 	m = pressAPILog(m, "tab")
 	m = pressAPILog(m, "tab")
+	m = pressAPILog(m, "tab")
 	if m.apiLogVP.TotalLineCount() <= m.apiLogVP.Height() {
-		t.Skip("content fits in the viewport; nothing to scroll")
+		t.Fatal("content fits in the viewport; nothing to scroll")
 	}
-	m = pressAPILog(m, "pgdown")
+	m = pressAPILog(m, "f")
 	if m.apiLogVP.YOffset() == 0 {
-		t.Fatal("pgdown should scroll the detail viewport")
+		t.Fatal("f should scroll the detail viewport")
 	}
 }
 
@@ -447,11 +456,11 @@ func TestAPILogKeysNavigateSelectToggleClear(t *testing.T) {
 	if m.apiLogSel != 1 {
 		t.Fatalf("down clamp: apiLogSel = %d, want 1", m.apiLogSel)
 	}
-	// c toggles pretty
+	// v toggles pretty
 	before := m.apiLogPretty
-	m = pressAPILog(m, "c")
+	m = pressAPILog(m, "v")
 	if m.apiLogPretty == before {
-		t.Fatal("c should toggle apiLogPretty")
+		t.Fatal("v should toggle apiLogPretty")
 	}
 	// x clears history
 	m = pressAPILog(m, "x")
@@ -473,6 +482,292 @@ func TestAPILogKeysNilRecorderNoPanic(t *testing.T) {
 		nm, _ := m.handleSectionKey(key, tea.KeyPressMsg{})
 		if nm == nil {
 			t.Fatalf("handleSectionKey(%q) returned nil model", key)
+		}
+	}
+}
+
+// The detail is unboxed and exactly as tall as the pane, and a list row
+// never wraps its status code onto a second line, at any width.
+func TestAPILogsBodyFitsThePaneAtEveryWidth(t *testing.T) {
+	for _, width := range []int{84, 93, 120} {
+		m := apiLogModel(sampleEntry(), sampleEntry())
+		m.sh.SetSize(width, 30)
+		m.refreshAPILogVP()
+		w, h := m.contentSize()
+		lines := strings.Split(ansi.Strip(m.apiLogsBody()), "\n")
+		if len(lines) != h {
+			t.Errorf("width %d: body is %d rows, pane is %d", width, len(lines), h)
+		}
+		for _, l := range lines {
+			if lipgloss.Width(l) > w {
+				t.Errorf("width %d: row is %d wide, pane is %d: %q", width, lipgloss.Width(l), w, l)
+			}
+			if strings.ContainsAny(l, "╭╮╰╯") {
+				t.Errorf("width %d: the detail card must not be boxed: %q", width, l)
+			}
+		}
+		for _, l := range lines {
+			if strings.Contains(l, "POST") && !strings.Contains(l, "200") && !strings.Contains(l, "status") { // the list header shares a row with the card title
+				t.Errorf("width %d: the status code wrapped off its row: %q", width, l)
+			}
+		}
+	}
+}
+
+// However narrow the list pane gets, a row stays within its width: the
+// timestamp gives way before the status code wraps onto a second line.
+func TestAPILogRowNeverExceedsItsWidth(t *testing.T) {
+	for width := 12; width <= 40; width++ {
+		row := apiLogRow(sampleEntry(), width, 0)
+		if got := lipgloss.Width(row); got > width {
+			t.Errorf("width %d: row is %d wide: %q", width, got, ansi.Strip(row))
+		}
+	}
+	if row := ansi.Strip(apiLogRow(sampleEntry(), 16, 0)); !strings.Contains(row, "200") {
+		t.Errorf("the status code is lost on a narrow row: %q", row)
+	}
+}
+
+func TestMidElide(t *testing.T) {
+	for in, want := range map[string]string{
+		"01MA55ABCDEFGHJKMNPQRSGB9Q": "01MA55…GB9Q",
+		"":                           "",
+		"store-1":                    "store-1",
+		"01234567890":                "01234567890",
+		"012345678901":               "012345…8901",
+	} {
+		if got := midElide(in); got != want {
+			t.Errorf("midElide(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestAPILogRowElidesStoreIDsInThePath(t *testing.T) {
+	e := sampleEntry()
+	e.URL = "https://api.example/stores/01MA55ABCDEFGHJKMNPQRSGB9Q/check"
+	row := ansi.Strip(apiLogRow(e, 80, 0))
+	if !strings.Contains(row, "/stores/01MA55…GB9Q/check") || strings.Contains(row, "ABCDEFGHJK") {
+		t.Errorf("row must show the elided store ID: %q", row)
+	}
+}
+
+func TestAPILogRowColoursTheMethodByVerb(t *testing.T) {
+	for _, tc := range []struct {
+		method string
+		want   color.Color
+	}{{"GET", style.Info}, {"POST", style.Orange}, {"PUT", style.Amber}, {"PATCH", style.Amber}, {"DELETE", style.Red}} {
+		want := lipgloss.NewStyle().Foreground(tc.want).Render(tc.method)
+		e := sampleEntry()
+		e.Method = tc.method
+		if got := apiLogRow(e, 80, 0); !strings.Contains(got, want) {
+			t.Errorf("%s not coloured as expected: %q", tc.method, got)
+		}
+	}
+}
+
+func TestElideULIDsLeavesLongerRunsAlone(t *testing.T) {
+	long := strings.Repeat("A", 30)
+	if got := elideULIDs("/stores/" + long); got != "/stores/"+long {
+		t.Errorf("a 30-char run was partly elided: %q", got)
+	}
+	if got := elideULIDs("/stores/01MA55ABCDEFGHJKMNPQRSGB9Q/check"); got != "/stores/01MA55…GB9Q/check" {
+		t.Errorf("a real ULID was not elided: %q", got)
+	}
+}
+
+func TestAPILogInactiveTabsAreMuted(t *testing.T) {
+	strip := apiLogTabStrip(0, 120)
+	want := lipgloss.NewStyle().Foreground(style.Muted).Render(apiLogTabs[1])
+	if !strings.Contains(strip, want) {
+		t.Errorf("inactive tab %q is not rendered in style.Muted: %q", apiLogTabs[1], strip)
+	}
+}
+
+// The request list opens with a faint header naming the columns in the order
+// the rows use them.
+func TestAPILogsHasColumnHeader(t *testing.T) {
+	m := apiLogModel(sampleEntry())
+	w, h := m.contentSize()
+	entries := m.recorder.Snapshot()
+	out := m.apiLogList(entries, 0, apiLogListWidth(w), h)
+	lines := strings.Split(out, "\n")
+	plain := ansi.Strip(lines[0])
+	last := -1
+	for _, col := range []string{"time", "method", "path", "status"} {
+		i := strings.Index(plain, col)
+		if i <= last {
+			t.Fatalf("header %q does not list %q after position %d", plain, col, last)
+		}
+		last = i
+	}
+	fr := style.Faint.Render("x")
+	if sgr := fr[:strings.Index(fr, "x")]; !strings.Contains(lines[0], sgr) {
+		t.Errorf("header is not faint (want prefix %q): %q", sgr, lines[0])
+	}
+	if !strings.Contains(ansi.Strip(lines[1]), "POST") {
+		t.Errorf("first request row should follow the header: %q", lines[1])
+	}
+}
+
+func TestAPILogCursorBarFollowsTheme(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	th, _ := theme.GetVariant("dracula", true)
+	style.Apply(th)
+	want := lipgloss.NewStyle().Foreground(style.Primary).Render("┃")
+	want, _, _ = strings.Cut(want, "┃")
+	if got := apiLogRowSelectedStyle().Render("row"); !strings.Contains(got, want) {
+		t.Errorf("API Logs cursor bar %q lacks the active accent %q", got, want)
+	}
+}
+
+const (
+	elideStore = "01MA55ABCDEFGHJKMNPQRSGB9Q"
+	elideObj   = "01MA8AABCDEFGHJKMNPQRS4EDA"
+)
+
+var elideEndpoints = []string{
+	"/stores/" + elideStore + "/check",
+	"/stores/" + elideStore + "/read",
+	"/stores/" + elideStore + "/list-objects",
+	"/stores/" + elideStore + "/authorization-models",
+	"/stores/" + elideStore + "/authorization-models/" + elideObj,
+	"/stores/" + elideStore + "/assertions/" + elideObj,
+	"/stores/" + elideStore + "/changes?type=document&page_size=50",
+}
+
+func TestAPILogPathElision(t *testing.T) {
+	type row struct {
+		path  string
+		width int
+		want  string
+	}
+	var rows []row
+	add := func(i, w int, want string) { rows = append(rows, row{elideEndpoints[i], w, want}) }
+	add(0, 80, "/stores/01MA55…GB9Q/check")
+	add(0, 20, "…s/01MA55…GB9Q/check")
+	add(0, 28, "/stores/01MA55…GB9Q/check")
+	add(1, 20, "…es/01MA55…GB9Q/read")
+	add(2, 20, "…/list-objects")
+	add(3, 80, "/stores/01MA55…GB9Q/authorization-models")
+	add(3, 48, "/stores/01MA55…GB9Q/authorization-models")
+	add(3, 36, "…es/01MA55…GB9Q/authorization-models")
+	add(3, 28, "…/authorization-models")
+	add(3, 20, "…uthorization-models")
+	add(4, 80, "/stores/01MA55…GB9Q/authorization-models/01MA8A…4EDA")
+	add(4, 48, "…es/01MA55…GB9Q/authorization-models/01MA8A…4EDA")
+	add(4, 36, "…/authorization-models/01MA8A…4EDA")
+	add(4, 28, "…rization-models/01MA8A…4EDA")
+	add(4, 20, "…-models/01MA8A…4EDA")
+	add(5, 80, "/stores/01MA55…GB9Q/assertions/01MA8A…4EDA")
+	add(5, 36, "…/01MA55…GB9Q/assertions/01MA8A…4EDA")
+	add(5, 28, "…/assertions/01MA8A…4EDA")
+	add(5, 20, "…ertions/01MA8A…4EDA")
+	add(6, 80, "/stores/01MA55…GB9Q/changes?type=document&page_size=50")
+	add(6, 48, "/stores/01MA55…GB9Q/changes?type=document&page_…")
+	add(6, 36, "/stores/01MA55…GB9Q/changes?type=do…")
+	add(6, 28, "…tores/01MA55…GB9Q/changes?…")
+	add(6, 20, "…/changes?…")
+	for _, r := range rows {
+		got := apiLogElidePath(r.path, r.width)
+		if got != r.want {
+			t.Errorf("%q at %d: got %q want %q", r.path, r.width, got, r.want)
+		}
+		if lipgloss.Width(got) > r.width {
+			t.Errorf("%q at %d: %d cells: %q", r.path, r.width, lipgloss.Width(got), got)
+		}
+	}
+	if got := apiLogElidePath("/stores/"+elideStore+"/日本語日本語日本語", 14); lipgloss.Width(got) > 14 {
+		t.Errorf("wide characters overshoot: %q is %d cells", got, lipgloss.Width(got))
+	}
+	if got := apiLogElidePath("/x", 0); got != "" {
+		t.Errorf("width 0: %q", got)
+	}
+}
+
+// Every path column the row can be given at the smallest terminal (40 columns:
+// list 37, rows 35, status 3+1, timestamp kept only while the path keeps
+// apiLogMinPathW) is at least apiLogMinPathW, so the property holds from there.
+func TestAPILogPathElisionProperties(t *testing.T) {
+	shortRE := regexp.MustCompile(`[0-9A-Z]{6}…[0-9A-Z]{4}`)
+	ids := []string{elideStore, elideObj}
+	for w := apiLogMinPathW; w <= 80; w++ {
+		seen := map[string]string{}
+		for _, p := range elideEndpoints {
+			got := apiLogElidePath(p, w)
+			if lipgloss.Width(got) > w {
+				t.Errorf("w=%d %q: %d cells", w, got, lipgloss.Width(got))
+			}
+			if strings.Contains(got, "……") {
+				t.Errorf("w=%d %q: adjacent ellipses", w, got)
+			}
+			stripped := shortRE.ReplaceAllString(got, "")
+			for _, id := range ids {
+				for n := 4; n <= len(id); n++ {
+					for i := 0; i+n <= len(id); i++ {
+						if strings.Contains(stripped, id[i:i+n]) && n >= 6 {
+							t.Errorf("w=%d %q: fragment %q of an ID", w, got, id[i:i+n])
+						}
+					}
+				}
+			}
+			// only a short-ID ellipsis, a leading one and a cut query's trailing one
+			if n := strings.Count(stripped, "…"); n > 2 {
+				t.Errorf("w=%d %q: %d stray ellipses", w, got, n)
+			}
+			// uniqueness is only demanded where the tail can tell kinds apart
+			if w >= 20 {
+				if prev, dup := seen[got]; dup {
+					t.Errorf("w=%d: %q and %q both give %q", w, prev, p, got)
+				}
+				seen[got] = p
+			}
+		}
+	}
+}
+
+func TestAPILogBodyWrapKeepsIndent(t *testing.T) {
+	long := `{"continuation_token":"` + strings.Repeat("abcdefghij", 20) + `"}`
+	m := apiLogModel(apilog.Entry{
+		Method: "POST", URL: "https://api.example/read", Status: 200, StatusText: "200 OK",
+		RespBody: []byte(long),
+	})
+	m.sh.SetSize(80, 30)
+	m.apiLogTab = apiLogTabRespBody
+	m.refreshAPILogVP()
+	lines := strings.Split(ansi.Strip(m.apiLogVP.View()), "\n")
+	cont := 0
+	for _, l := range lines {
+		if strings.Contains(l, "abcdefghij") && !strings.Contains(l, "continuation_token") {
+			cont++
+			if !strings.HasPrefix(l, "  ") {
+				t.Errorf("continuation row starts at column 0: %q", l)
+			}
+		}
+	}
+	if cont == 0 {
+		t.Fatalf("expected wrapped continuation rows:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+func TestAPILogRawPrettyHintOnlyOnBodies(t *testing.T) {
+	const hint = "v raw/pretty"
+	for _, tc := range []struct {
+		tab  int
+		want bool
+	}{{0, false}, {apiLogTabReqBody, true}, {2, false}, {apiLogTabRespBody, true}} {
+		wide := apiLogModel(sampleEntry())
+		wide.focus, wide.apiLogTab = shell.FocusPanel, tc.tab
+		if got := strings.Contains(strings.Join(wide.statusKeys(), " | "), hint); got != tc.want {
+			t.Errorf("wide footer tab %d: hint present=%v want %v", tc.tab, got, tc.want)
+		}
+		narrow := apiLogModel(sampleEntry())
+		narrow.focus, narrow.detailFull, narrow.apiLogTab = shell.FocusPanel, true, tc.tab
+		narrow.sh.SetSize(70, 30)
+		if !narrow.detailShown() {
+			t.Fatal("fixture does not show the narrow detail")
+		}
+		if got := strings.Contains(footerStateText(narrow), hint); got != tc.want {
+			t.Errorf("narrow footer tab %d: hint present=%v want %v", tc.tab, got, tc.want)
 		}
 	}
 }

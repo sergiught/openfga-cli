@@ -34,6 +34,7 @@ type testEditor struct {
 	items []picker.Item
 	refs  []testRow
 	res   TestResults
+	shown pickerView
 }
 
 func newTestEditor(s *Session, at Focus, i int) *testEditor {
@@ -69,6 +70,9 @@ func (c *testEditor) rows() ([]picker.Item, []testRow) {
 	add := func(it picker.Item, ref testRow) {
 		// Every value here can come from the user's own event payload.
 		it.Title, it.Desc = style.SanitizeTerminal(it.Title), style.SanitizeTerminal(it.Desc)
+		if ref.kind == "tuple" {
+			it.Title = paintTuple(it.Title, tc.ExpectTuples[ref.i], nil)
+		}
 		items, refs = append(items, it), append(refs, ref)
 	}
 	add(picker.Item{Title: "Name", Desc: tc.Name}, testRow{kind: "name"})
@@ -150,7 +154,7 @@ func (c *testEditor) key(k tea.KeyPressMsg) {
 		c.hub.Move(1)
 	case "esc":
 		c.s.post(doneMsg{})
-	case "enter", " ":
+	case "enter", "space":
 		switch row.kind {
 		case "name":
 			c.s.post(openMsg{c: newTestNameForm(c.s, c.at, c.idx)})
@@ -228,12 +232,14 @@ func sameExpectations(a, b mapping.TestCase) bool {
 		slices.Equal(a.ExpectTupleFilters, b.ExpectTupleFilters)
 }
 
+func (c *testEditor) click(_, y int) (ClickResult, tea.Cmd) { return c.shown.click(c.hub, y), nil }
+
 // View keeps the cursor's row on screen: a test can expect more tuples than
 // the pane has lines, and the picker draws every row.
 func (c *testEditor) View(width, height int) string {
 	// The picker clamps a row's description, not its title; an expected tuple
 	// is as long as the ids in it.
-	return lipgloss.NewStyle().MaxWidth(width).Render(pickerWindow(c.hub, width, height))
+	return lipgloss.NewStyle().MaxWidth(width).Render(c.shown.draw(c.hub, width, height))
 }
 
 // Keys offers ↵ and d only where they act: ↵ edits the name, the event and
@@ -335,7 +341,7 @@ func (c *testNameForm) View(width, height int) string {
 func (c *testNameForm) Keys() []string { return []string{"↵ save", "esc cancel"} }
 
 func (c *testNameForm) heading() (string, string) {
-	return "Test name", "What `ofga mappings test` calls this test."
+	return "Test name", "What `ofga mappings test` calls this test"
 }
 
 func (c *testNameForm) typing() bool { return true }
@@ -366,9 +372,9 @@ type expectForm struct {
 
 func newExpectForm(s *Session, at Focus, i int) *expectForm {
 	c := &expectForm{s: s, at: at, idx: i, form: field.NewForm(
-		field.New("Object", "organization:acme").WithValidate(vRequiredTuplePart(vLiteral(vObjectRef))),
-		field.New("Relation", "member").WithValidate(vRequiredTuplePart(vLiteral(nil))),
-		field.New("User", "user:alice").WithValidate(vRequiredTuplePart(vLiteral(vUserRef))),
+		field.New("Object", "organization:acme").WithValidate(vLiteral(vObjectRef)).WithSubmitCheck(vRequiredTuplePart(nil)),
+		field.New("Relation", "member").WithValidate(vLiteral(nil)).WithSubmitCheck(vRequiredTuplePart(nil)),
+		field.New("User", "user:alice").WithValidate(vLiteral(vUserRef)).WithSubmitCheck(vRequiredTuplePart(nil)),
 		field.NewSelect("Action", tupleActions, 0),
 		field.New("Condition (optional)", "in_region").WithValidate(vLiteral(vIdent)),
 		field.New("Context (key=value, comma separated)", "region=eu").WithValidate(vExpectedContext),
@@ -434,6 +440,8 @@ func (c *expectForm) commit() {
 	c.s.post(docChangedMsg{})
 }
 
+func (c *expectForm) click(_, y int) (ClickResult, tea.Cmd) { return clickForm(c.form, y) }
+
 func (c *expectForm) View(width, height int) string {
 	c.form.SetWidth(width)
 	c.form.SetHeight(height)
@@ -443,7 +451,7 @@ func (c *expectForm) View(width, height int) string {
 func (c *expectForm) Keys() []string { return []string{"tab next", "↵ add", "esc cancel"} }
 
 func (c *expectForm) heading() (string, string) {
-	return "Expected tuple", "A tuple the event must produce, written out as FGA stores it."
+	return "Expected tuple", "A tuple the event must produce, written out as FGA stores it"
 }
 
 func (c *expectForm) typing() bool { return true }

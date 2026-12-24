@@ -11,6 +11,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
@@ -47,11 +48,11 @@ func TestAssertionEnterNoFalseDeny(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("7"))     // jump to Assertions
 	m, _ = m.Update(key("enter")) // descend into the panel
-	m, _ = m.Update(key("enter")) // run + resolve the selected assertion
+	m, _ = m.Update(key("w"))     // run + resolve the selected assertion
 
 	mm := m.(Model)
 	if mm.section != secQuery {
-		t.Fatalf("running an assertion should switch to the Query panel, got section %d", mm.section)
+		t.Fatalf("explaining an assertion should switch to the Query panel, got section %d", mm.section)
 	}
 	if mm.hasResult {
 		t.Fatal("no verdict may be shown before the real Check result lands (would be a fabricated DENY)")
@@ -125,7 +126,7 @@ func TestPersistStoreWithoutOverride(t *testing.T) {
 	}
 }
 
-// CFG-19: reducedMotion honors both the canonical OPENFGA_ and legacy OFGA_ env
+// CFG-19: motion.Auto honors both the canonical OPENFGA_ and legacy OFGA_ env
 // var names.
 func TestReducedMotionEnvVars(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
@@ -133,18 +134,22 @@ func TestReducedMotionEnvVars(t *testing.T) {
 
 	t.Setenv("OFGA_REDUCED_MOTION", "")
 	t.Setenv("OPENFGA_REDUCED_MOTION", "")
-	if reducedMotion() {
-		t.Fatal("reducedMotion should be false with neither env var set")
+	defer motion.Enable(motion.Enable(false))
+	motion.Auto("aurora", "")
+	if !motion.Enabled() {
+		t.Fatal("motion should stay enabled with neither env var set")
 	}
 
 	t.Setenv("OPENFGA_REDUCED_MOTION", "1")
-	if !reducedMotion() {
+	motion.Auto("aurora", "")
+	if motion.Enabled() {
 		t.Fatal("OPENFGA_REDUCED_MOTION should enable reduced motion")
 	}
 
 	t.Setenv("OPENFGA_REDUCED_MOTION", "")
 	t.Setenv("OFGA_REDUCED_MOTION", "1")
-	if !reducedMotion() {
+	motion.Auto("aurora", "")
+	if motion.Enabled() {
 		t.Fatal("legacy OFGA_REDUCED_MOTION should still enable reduced motion")
 	}
 }

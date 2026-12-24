@@ -3,46 +3,74 @@ package playground
 import (
 	"math"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/ui/motion"
 )
 
 const (
-	// graphFPS is the animation refresh rate for spring-based graph scrolling.
-	graphFPS = 60
 	// graphLineStep is how many lines a single arrow keypress targets.
 	graphLineStep = 3
 	// graphColStep is how many columns a single left/right keypress pans.
 	graphColStep = 6
 )
 
-// graphTickMsg drives the graph scroll animation, one frame at a time.
-type graphTickMsg time.Time
-
-func graphTick() tea.Cmd {
-	return tea.Tick(time.Second/time.Duration(graphFPS), func(t time.Time) tea.Msg {
-		return graphTickMsg(t)
-	})
-}
-
 // graphOpts is the diagram state handed to the renderer.
 func (m *Model) graphOpts() fga.DiagramOptions {
-	return fga.DiagramOptions{Expanded: m.graphExpanded, Selected: m.graphSel, ViewportHeight: m.graphBodyHeight(), FocusEdges: m.graphFocusEdges}
+	w, _ := m.contentSize()
+	return fga.DiagramOptions{Expanded: m.graphExpanded, Selected: m.graphSel, Width: w, ViewportHeight: m.graphBodyHeight(), FocusEdges: m.graphFocusEdges, Anim: m.graphAnim()}
+}
+
+// fitGraphExpansion expands every card when the diagram then fits the pane,
+// and shows names only when it does not, until the user expands or collapses
+// something.
+func (m *Model) fitGraphExpansion() {
+	if !m.graphAutoExpand {
+		return
+	}
+	opts := m.graphOpts()
+	opts.Expanded = fga.ExpandAll(m.graph)
+	if m.graph.DiagramWidth(opts) > opts.Width {
+		opts.Expanded = map[string]bool{}
+	}
+	m.graphExpanded = opts.Expanded
+}
+
+// graphAnim is the diagram's current motion frame, or nil when nothing
+// is in flight.
+func (m *Model) graphAnim() *fga.DiagramAnim {
+	if !motion.Enabled() || m.clock == nil || m.graphView != 0 {
+		return nil
+	}
+	if m.clock.Linear("cards") >= 1 {
+		return nil
+	}
+	p := m.clock.Linear("cards")
+	return &fga.DiagramAnim{
+		Reveal:     m.clock.Progress("cards"),
+		CardReveal: func(k int) float64 { return motion.Stagger(p, k) },
+	}
+}
+
+// graphAnimating reports whether a clock frame must re-render the graph.
+func (m *Model) graphAnimating() bool {
+	return m.section == secModel && m.graphView == 0 && len(m.graph.Types) > 0 && m.clock.Linear("cards") < 1
 }
 
 // renderGraph renders the model pane in the active view: the node-link
 // diagram (default) or the weighted graph (toggled with `v`). The diagram path
 // records card bounds for selection.
 func (m *Model) renderGraph() string {
+	m.graphDetailView = ""
 	if m.graphView == 1 {
 		m.graphBounds = nil
 		return m.pinGraphHeader(m.graph.RenderWeightedDiagram())
 	}
 	h := m.graphBodyHeight()
+	m.fitGraphExpansion()
 	out, bounds := m.graph.RenderDiagramCached(m.graphCache, m.graphOpts())
 	m.graphBounds = bounds
 	body := m.pinGraphHeader(out)
@@ -51,10 +79,30 @@ func (m *Model) renderGraph() string {
 		// layout assumed (first render, resize, focus hint toggled): lay out
 		// again for the height actually left. The legend doesn't depend on
 		// the height, so once is enough.
+		m.fitGraphExpansion()
 		out, m.graphBounds = m.graph.RenderDiagramCached(m.graphCache, m.graphOpts())
 		body = m.pinGraphHeader(out)
 	}
-	return body
+	return m.fitGraphDetail(body)
+}
+
+// fitGraphDetail fills the rows the diagram leaves empty with the selected
+// type's definition. The viewport then ends where the diagram does, so the
+// definition sits right under it and nothing scrolls vertically. The layout
+// still uses the whole body height.
+func (m *Model) fitGraphDetail(body string) string {
+	// The settled height: a frame of the card rise leaves cards out or a row
+	// low, and the definition must not move while it plays.
+	rows := m.graphCache.Rows()
+	w, _ := m.contentSize()
+	// One row stays blank between the diagram and the rule.
+	m.graphDetailView = m.graphDetail(w, m.graphBodyHeight()-rows-1)
+	if m.graphDetailView == "" {
+		return body
+	}
+	m.graphVP.SetHeight(rows)
+	lines := strings.Split(body, "\n")
+	return strings.Join(lines[:min(rows, len(lines))], "\n")
 }
 
 // pinGraphHeader splits the legend (everything before the first blank line)
@@ -73,9 +121,34 @@ func (m *Model) pinGraphHeader(out string) string {
 		m.graphBounds[i].Y -= removed
 	}
 	w, _ := m.contentSize()
-	m.graphHeader = ansi.Wrap(header, w, "")
+	// Wrapped by legend item, in both views; fitGraphHeader trims what a short
+	// pane cannot spare.
+	m.graphHeader = fga.WrapLegend(header, w)
+	m.fitGraphHeader(w)
 	m.graphVP.SetHeight(m.graphBodyHeight())
 	return body
+}
+
+// graphMinRows is the fewest rows the graph is left when the legend is
+// pinned above it; a pane too short for that cuts the legend down instead.
+const graphMinRows = 3
+
+// fitGraphHeader keeps the pinned legend from taking the graph's rows in a
+// short pane: when the full legend would leave the graph under graphMinRows,
+// the legend is cut to one row ending in "…"; when even that leaves the graph
+// too few rows, the legend is dropped.
+func (m *Model) fitGraphHeader(w int) {
+	_, h := m.contentSize()
+	if h-m.graphHeaderHeight() >= graphMinRows {
+		return
+	}
+	// One legend row costs the row itself and the blank line under it.
+	if h-3 < graphMinRows {
+		m.graphHeader = ""
+		return
+	}
+	flat := strings.Join(strings.Fields(strings.ReplaceAll(m.graphHeader, "\n", " ")), " ")
+	m.graphHeader = ansi.Truncate(flat, w, "…")
 }
 
 // graphHeaderHeight is the lines the pinned legend takes, its blank
@@ -104,15 +177,24 @@ func graphIsSmall(g fga.Graph) bool {
 }
 
 // initGraphState resets selection and expansion for the active view: small
-// models open expanded with no selection, large ones compact with the first
-// card selected, and the weighted view carries no diagram state.
+// models open expanded if that fits the pane, with the first card that has
+// relations selected; large ones compact with the first card selected; and the
+// weighted view carries no diagram state.
 func (m *Model) initGraphState() {
 	m.graphSel, m.graphExpanded, m.graphBounds, m.graphFocusEdges = "", nil, nil, false
+	m.graphAutoExpand = false
 	if m.graphView == 1 || len(m.graph.Types) == 0 {
 		return
 	}
 	if graphIsSmall(m.graph) {
-		m.graphExpanded = fga.ExpandAll(m.graph)
+		m.graphAutoExpand = true
+		m.renderGraph()
+		for _, b := range m.graphBounds {
+			if m.hasRelations(b.Type) {
+				m.graphSel = b.Type
+				break
+			}
+		}
 		return
 	}
 	m.graphExpanded = map[string]bool{}
@@ -175,6 +257,32 @@ func (m *Model) selectGraphCard(delta int) fga.CardBounds {
 	return b
 }
 
+// openGraph puts a freshly rendered graph (body, already set as the viewport's
+// content) at its starting position: on the selected card when there is one,
+// else on the first row that draws something within the viewport's width,
+// since the layout can leave the top-left of the canvas blank for a whole
+// screenful. snapGraphTo clamps, so a graph that fits does not move.
+func (m *Model) openGraph(body string) {
+	m.resetGraphScroll()
+	if m.graphSel == "" {
+		// The card rise draws cards a few at a time, so the first drawn row
+		// of an in-flight frame is not where the settled diagram starts.
+		if m.graphAnimating() {
+			opts := m.graphOpts()
+			opts.Anim = nil
+			out, _ := m.graph.RenderDiagramCached(m.graphCache, opts)
+			if _, rest, ok := strings.Cut(out, "\n\n"); ok {
+				body = rest
+			} else {
+				body = out
+			}
+		}
+		m.snapGraphTo(firstVisibleRow(body, m.graphVP.Width()))
+		return
+	}
+	m.revealSelectedGraphCard()
+}
+
 // revealGraphColumns pans the viewport horizontally just enough to show b,
 // keeping its left edge (and so its title) in view when b is wider than it.
 func (m *Model) revealGraphColumns(b fga.CardBounds) {
@@ -186,15 +294,36 @@ func (m *Model) revealGraphColumns(b fga.CardBounds) {
 }
 
 // revealSelectedGraphCard moves the viewport, without animation, to the
-// selected card when its title is off screen. A large model opens on its
-// first card, which can sit far below or right of the canvas origin.
+// selected card when its title is off screen or the card is cut off. A large
+// model opens on its first card, which can sit far below or right of the
+// canvas origin.
 func (m *Model) revealSelectedGraphCard() {
 	b, ok := m.cardBounds(m.graphSel)
 	if !ok {
 		return
 	}
 	m.revealGraphColumns(b)
-	if title := b.Y + 1; title < m.graphVP.YOffset() || title >= m.graphVP.YOffset()+m.graphVP.Height() {
+	// The type name sits in the card's top border, so the title row is b.Y.
+	// A card cut off at the bottom moves up too, unless its title already is
+	// the first row; one that fits in view leaves the viewport alone.
+	top, rows := m.graphVP.YOffset(), m.graphVP.Height()
+	if title := b.Y; title < top || title >= top+rows || (b.Y+b.H > top+rows && title != top) {
+		m.snapGraphTo(b.Y)
+	}
+}
+
+// keepGraphInView fixes up the scroll after a resize. The viewport clamps only
+// the vertical offset when its content changes, so a diagram that now fits
+// would stay cut off on the left. moved says the diagram was laid out anew, so
+// the selected card may be off screen.
+func (m *Model) keepGraphInView(moved bool) {
+	m.graphVP.SetXOffset(m.graphVP.XOffset())
+	b, ok := m.cardBounds(m.graphSel)
+	if !moved || !ok {
+		return
+	}
+	m.revealGraphColumns(b)
+	if top := m.graphVP.YOffset(); b.Y < top || b.Y >= top+m.graphVP.Height() {
 		m.snapGraphTo(b.Y)
 	}
 }
@@ -217,14 +346,16 @@ func (m *Model) toggleGraphCard() {
 		return
 	}
 	old, _ := m.cardBounds(m.graphSel)
-	// The screen row counts the pinned legend, which can change height when
-	// the expand hint appears or disappears.
+	// The screen row counts the pinned legend above the viewport.
 	row := m.graphHeaderHeight() + old.Y - m.graphVP.YOffset()
 	if m.graphExpanded == nil {
 		m.graphExpanded = map[string]bool{}
 	}
+	m.graphAutoExpand = false
 	m.graphExpanded[m.graphSel] = !m.graphExpanded[m.graphSel]
 	m.graphVP.SetContent(m.renderGraph())
+	// The diagram may have narrowed under the pan.
+	m.graphVP.SetXOffset(m.graphVP.XOffset())
 	if b, ok := m.cardBounds(m.graphSel); ok {
 		m.snapGraphTo(max(0, m.graphHeaderHeight()+b.Y-row))
 	}
@@ -237,6 +368,7 @@ func (m *Model) toggleGraphCard() {
 
 // toggleGraphAll collapses every card when all are expanded, else expands all.
 func (m *Model) toggleGraphAll() {
+	m.graphAutoExpand = false
 	all := true
 	for _, t := range m.graph.Types {
 		if len(t.Relations) > 0 && !m.graphExpanded[t.Name] {
@@ -252,6 +384,7 @@ func (m *Model) toggleGraphAll() {
 		m.status = "expanded all types"
 	}
 	m.graphVP.SetContent(m.renderGraph())
+	m.graphVP.SetXOffset(m.graphVP.XOffset())
 	if b, ok := m.cardBounds(m.graphSel); ok {
 		// Expanding or collapsing every card moves the columns, so the
 		// selected card can land outside the visible columns too.
@@ -263,17 +396,15 @@ func (m *Model) toggleGraphAll() {
 // snapGraphTo jumps the vertical scroll to line y with no animation.
 func (m *Model) snapGraphTo(y int) {
 	y = min(max(0, y), m.graphMaxOffset())
-	m.graphPos, m.graphVel, m.graphTarget = float64(y), 0, float64(y)
-	m.graphAnimating = false
+	m.clock.Jump("graph", float64(y))
+	m.graphTarget = float64(y)
 	m.graphVP.SetYOffset(y)
 }
 
 // resetGraphScroll snaps the graph viewport back to the top-left with no motion.
 func (m *Model) resetGraphScroll() {
-	m.graphPos = 0
-	m.graphVel = 0
+	m.clock.Jump("graph", 0)
 	m.graphTarget = 0
-	m.graphAnimating = false
 	m.graphVP.SetYOffset(0)
 	m.graphVP.SetXOffset(0)
 }
@@ -313,34 +444,87 @@ func (m Model) scrollGraphTo(target float64) (tea.Model, tea.Cmd) {
 		target = maxOff
 	}
 	m.graphTarget = target
-	if m.graphAnimating {
-		// The running tick loop will ease toward the new target.
-		return m, nil
-	}
-	m.graphAnimating = true
-	return m, graphTick()
+	// Repeated calls just retarget the in-flight spring; with motion off the
+	// spring jumps, so apply it to the viewport now.
+	cmd := m.clock.SetTarget("graph", target)
+	m.graphVP.SetYOffset(int(math.Round(m.clock.Value("graph"))))
+	return m, cmd
 }
 
-// advanceGraphScroll steps the spring one frame toward the target and schedules
-// the next frame until the motion settles.
-func (m Model) advanceGraphScroll() (tea.Model, tea.Cmd) {
-	if !m.graphAnimating {
-		return m, nil
+// firstVisibleRow is the first line of body that draws something within the
+// first width columns, or failing that the first non-blank line. The weighted
+// layout centres short columns vertically, so the top-left of its canvas can be
+// empty for a whole screenful.
+func firstVisibleRow(body string, width int) int {
+	first := -1
+	for i, line := range strings.Split(ansi.Strip(body), "\n") {
+		r := []rune(line)
+		if strings.TrimSpace(line) != "" && first < 0 {
+			first = i
+		}
+		if len(r) > width {
+			r = r[:width]
+		}
+		if strings.TrimSpace(string(r)) != "" {
+			return i
+		}
 	}
-	m.graphPos, m.graphVel = m.graphSpring.Update(m.graphPos, m.graphVel, m.graphTarget)
+	return max(first, 0)
+}
 
-	// Settle once we're within half a line of the target and nearly stopped,
-	// so we don't tick forever on sub-pixel residue.
-	if math.Abs(m.graphTarget-m.graphPos) < 0.5 && math.Abs(m.graphVel) < 0.5 {
-		m.graphPos = m.graphTarget
-		m.graphVel = 0
-		m.graphAnimating = false
+// centreIfFits left-pads every line of body so a block narrower than width sits
+// centred in it, and returns a wider block unchanged (it is shown left-aligned
+// and scrolled from there).
+func centreIfFits(body string, width int) string {
+	lines := strings.Split(body, "\n")
+	bw := 0
+	for _, l := range lines {
+		bw = max(bw, ansi.StringWidth(l))
 	}
-
-	m.graphVP.SetYOffset(int(math.Round(m.graphPos)))
-
-	if m.graphAnimating {
-		return m, graphTick()
+	pad := (width - bw) / 2
+	if pad <= 0 {
+		return body
 	}
-	return m, nil
+	prefix := strings.Repeat(" ", pad)
+	for i, l := range lines {
+		if l != "" {
+			lines[i] = prefix + l
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// rootScrollX is the horizontal offset that opens the tree on its root box (the
+// top row of the body) and the edge label under it: centred in a pane of the
+// given width while both fit whole (never past the left edge), or, for an
+// extent wider than the pane, with its left edge aligned to the pane's.
+func rootScrollX(body string, width int) int {
+	var rows []string
+	for _, l := range strings.Split(body, "\n") {
+		if l = ansi.Strip(l); strings.TrimSpace(l) != "" {
+			rows = append(rows, l)
+		}
+	}
+	if len(rows) == 0 {
+		return 0
+	}
+	extent := func(l string) (int, int) {
+		lead := len(l) - len(strings.TrimLeft(l, " "))
+		return ansi.StringWidth(l[:lead]), ansi.StringWidth(l[:len(strings.TrimRight(l, " "))])
+	}
+	lead, end := extent(rows[0])
+	// The edge label under the root ("reader from") is often wider than the box
+	// and must stay whole too: widen by the plain rows just below it. Rows with
+	// box or bus runes belong to the next level, not the root.
+	for _, l := range rows[min(3, len(rows)):min(6, len(rows))] {
+		if strings.ContainsAny(l, "╭╮╰╯┬┴─") {
+			continue
+		}
+		ll, le := extent(l)
+		lead, end = min(lead, ll), max(end, le)
+	}
+	if end-lead > width {
+		return lead
+	}
+	return max(min((lead+end)/2-width/2, lead), max(0, end-width))
 }

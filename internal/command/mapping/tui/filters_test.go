@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // filtersDoc is one rule with the member-added sample and fs as its filters.
@@ -60,11 +62,18 @@ func TestFilterRoundTripsThroughTheDocument(t *testing.T) {
 	}
 }
 
+// addFilter adds a filter with something typed in it, so that it is kept.
+func addFilter(h *harness) {
+	h.press("a")
+	h.typeText("x")
+	h.press("esc")
+}
+
 // A new filter starts as whichever action the rule can support: a patch on a
 // rule that writes tuples, a delete on one that writes none.
 func TestANewFilterTakesTheActionTheRuleCanSupport(t *testing.T) {
 	h := newHarness(t, filtersDoc(true), nil, openFilters)
-	h.press("a", "esc")
+	h.press("a")
 	if got := h.s.Doc.Rules[0].Filters[0].Action; got != "" {
 		t.Fatalf("action = %q on a rule that writes tuples, want a patch", got)
 	}
@@ -72,7 +81,7 @@ func TestANewFilterTakesTheActionTheRuleCanSupport(t *testing.T) {
 
 func TestANewFilterOnARuleThatWritesNothingIsADelete(t *testing.T) {
 	h := newHarness(t, filtersDoc(false), nil, openFilters)
-	h.press("a", "esc")
+	h.press("a")
 	if got := h.s.Doc.Rules[0].Filters[0].Action; got != "delete" {
 		t.Fatalf("action = %q on a rule with no tuples, want delete: a patch there "+
 			"has an empty desired state and fails every event", got)
@@ -83,7 +92,7 @@ func TestANewFilterOnARuleThatWritesNothingIsADelete(t *testing.T) {
 // forgot rather than the action the filter has.
 func TestTheFilterListNamesThePatchDefault(t *testing.T) {
 	h := newHarness(t, filtersDoc(true), nil, openFilters)
-	h.press("a", "esc")
+	addFilter(h)
 	if out := plain(h.view(72, 12)); !strings.Contains(out, "patch") {
 		t.Fatalf("the filter list does not say what an unset action does:\n%s", out)
 	}
@@ -96,11 +105,12 @@ func TestTheFilterListSaysHowMuchOfTheCapIsSpent(t *testing.T) {
 	if strings.Contains(sub(), "of 3 used") {
 		t.Fatalf("an empty filter list carries a budget: %q", sub())
 	}
-	h.press("a", "esc")
+	addFilter(h)
 	if !strings.Contains(sub(), "1 of 3 used") {
 		t.Fatalf("subtitle = %q, want a filter count", sub())
 	}
-	h.press("a", "esc", "a", "esc")
+	addFilter(h)
+	addFilter(h)
 	if !strings.Contains(sub(), "3 of 3 used") {
 		t.Fatalf("subtitle = %q, want a full count", sub())
 	}
@@ -115,7 +125,7 @@ func TestAFilteredFilterDeleteRemovesTheRowShown(t *testing.T) {
 	), nil, openFilters)
 	h.press("/")
 	h.typeText("connection")
-	h.press("enter", "d")
+	h.press("enter", "d", "y")
 	var objects []string
 	for _, f := range h.s.Doc.Rules[0].Filters {
 		objects = append(objects, f.Object)
@@ -145,7 +155,7 @@ func TestAFilterObjectIsValidatedInline(t *testing.T) {
 	h.press("tab", "tab")
 	h.typeText("organization")
 	h.press("tab")
-	if !strings.Contains(plain(h.view(72, 20)), "needs a type prefix like organization: before the id") {
+	if !strings.Contains(plain(h.view(72, 20)), "needs a type like organization:") {
 		t.Fatalf("no inline error for an object without a type:\n%s", plain(h.view(72, 20)))
 	}
 }
@@ -188,5 +198,19 @@ func TestTwoFiltersAreToldApartByTheirObject(t *testing.T) {
 	out := plain(h.view(60, 12))
 	if !strings.Contains(out, "organization:alpha") || !strings.Contains(out, "organization:bravo") {
 		t.Fatalf("at 60 columns the rows do not show their objects:\n%s", out)
+	}
+}
+
+// A screen with more keys than the footer shows must still advertise its way
+// out: the shell caps the hints but keeps the exit hint.
+func TestFilterListFooterKeepsItsExitHint(t *testing.T) {
+	h := newHarness(t, filtersDoc(false, mapping.TupleFilter{Object: "organization:o"}), nil, openFilters)
+	keys := h.top().Keys()
+	if len(keys) <= 4 {
+		t.Fatalf("fixture needs more keys than the footer shows, got %q", keys)
+	}
+	got := shell.StatusHints(keys)
+	if len(got) > 4 || !slices.Contains(got, "esc back") || !slices.Contains(got, "? help") {
+		t.Errorf("StatusHints(%q) = %q, want the exit hint and help kept", keys, got)
 	}
 }

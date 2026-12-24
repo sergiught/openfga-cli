@@ -1,11 +1,14 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/style"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 func openTuples(s *Session) component { return newTupleList(s, Focus{}) }
@@ -41,6 +44,15 @@ func TestTuplesListEmptyStateAndAdd(t *testing.T) {
 func TestDeleteTuple(t *testing.T) {
 	h := newHarness(t, abcTuples(), nil, openTuples)
 	h.press("d")
+	topAs[*confirmDelete](t, h)
+	if v := plain(h.view(60, 12)); !strings.Contains(v, "user:alpha") || !strings.Contains(v, "member → organization:a") {
+		t.Fatalf("the question does not name the tuple:\n%s", v)
+	}
+	h.press("enter")
+	if got := users(h.s.Doc); got != "user:alpha,user:bravo,user:charlie" {
+		t.Fatalf("tuples = %s, want enter to keep them all", got)
+	}
+	h.press("d", "y")
 	if got := users(h.s.Doc); got != "user:bravo,user:charlie" {
 		t.Fatalf("tuples = %s", got)
 	}
@@ -52,7 +64,7 @@ func TestAFilteredDeleteRemovesTheRowShown(t *testing.T) {
 	h := newHarness(t, abcTuples(), nil, openTuples)
 	h.press("/")
 	h.typeText("charlie")
-	h.press("enter", "d")
+	h.press("enter", "d", "y")
 	if got := users(h.s.Doc); got != "user:alpha,user:bravo" {
 		t.Fatalf("tuples = %s, want charlie deleted", got)
 	}
@@ -118,7 +130,8 @@ func TestATupleWithoutAnActionShowsTheRules(t *testing.T) {
 	for _, at := range []Focus{{}, {InIter: true}} {
 		var got []string
 		for _, it := range newTupleList(s, at).list.Model.Items() {
-			got = append(got, it.(uilist.Item).DescText)
+			_, action, _ := strings.Cut(it.(uilist.Item).DescText, "\n")
+			got = append(got, action)
 		}
 		want := "delete"
 		if !at.InIter {
@@ -141,7 +154,7 @@ func TestTheListShowsTheTupleTheFormWrote(t *testing.T) {
 	}))
 	h.press("esc")
 	topAs[*tupleList](t, h)
-	if v := plain(h.view(60, 12)); !strings.Contains(v, "user:1 member organization:x") {
+	if v := plain(h.view(60, 12)); !strings.Contains(v, "user:1") || !strings.Contains(v, "member → organization:x") {
 		t.Fatalf("the list does not show the edited tuple:\n%s", v)
 	}
 }
@@ -176,5 +189,87 @@ func TestEachTupleListAddsToItsOwnList(t *testing.T) {
 		if got := list[len(list)-1].Object; got != "organization:acme" {
 			t.Fatalf("at %+v: the new tuple's object is %q", at, got)
 		}
+	}
+}
+
+// Two tuples about the same user differ in their relation and object, which a
+// long user template must not push off the row.
+func TestTuplesOfOneUserCanBeToldApart(t *testing.T) {
+	user := "user:{{ fga_escape(input.data.object.user.user_id) }}"
+	doc := &mapping.Document{Rules: []mapping.Rule{{Name: "r", Tuples: []mapping.Tuple{
+		{User: user, Relation: "member", Object: "organization:{{ input.data.object.organization.id }}"},
+		{User: user, Relation: "holder", Object: "membership:{{ input.data.object.organization.id }}"},
+	}}}}
+	view := plain(newTupleList(NewSession(t.Context(), doc, nil), Focus{}).View(50, 20))
+	for _, want := range []string{"member → organization:", "holder → membership:"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("no %q in the list:\n%s", want, view)
+		}
+	}
+}
+
+// A new item closed with nothing typed is not kept: the file would hold an
+// empty one the user never meant to write.
+func TestAnUntouchedNewItemIsNotKept(t *testing.T) {
+	doc := func() *mapping.Document {
+		d := tuplesDoc(mapping.Tuple{User: "user:a", Relation: "member", Object: "organization:a"})
+		d.Rules[0].Variables = []mapping.Variable{{Name: "org", Expr: "input.a"}}
+		d.Rules[0].Filters = []mapping.TupleFilter{{Object: "organization:a", Action: "delete"}}
+		return d
+	}
+	for name, tc := range map[string]struct {
+		open  func(*Session) component
+		count func(mapping.Rule) int
+	}{
+		"tuple":    {openTuples, func(r mapping.Rule) int { return len(r.Tuples) }},
+		"variable": {openVars, func(r mapping.Rule) int { return len(r.Variables) }},
+		"filter":   {openFilters, func(r mapping.Rule) int { return len(r.Filters) }},
+	} {
+		h := newHarness(t, doc(), nil, tc.open)
+		h.press("a", "esc")
+		if n := tc.count(h.s.Doc.Rules[0]); n != 1 {
+			t.Errorf("%s: %d after an untouched add, want 1", name, n)
+		}
+		h.press("a")
+		h.typeText("x")
+		h.press("esc")
+		if n := tc.count(h.s.Doc.Rules[0]); n != 2 {
+			t.Errorf("%s: %d after typing in a new one, want 2", name, n)
+		}
+	}
+}
+
+// The rows an applied filter keeps have their titles' colour, under the
+// underline on the matched letters.
+func TestAFilteredTupleListKeepsItsColouredTitles(t *testing.T) {
+	h := newHarness(t, abcTuples(), nil, openTuples)
+	h.press("/")
+	h.typeText("user")
+	h.press("enter")
+	// The second row: the selected one has the accent, which is this colour too.
+	colour := strings.TrimSuffix(strings.TrimPrefix(viz.Fg(style.TupleUser, "x"), "\x1b["), "mx\x1b[m")
+	for _, line := range strings.Split(h.view(60, 20), "\n") {
+		if !strings.Contains(plain(line), "user:bravo") {
+			continue
+		}
+		if !strings.Contains(line, colour) {
+			t.Fatalf("the title lost its colour: %q", line)
+		}
+		return
+	}
+	t.Fatalf("no whole title in the filtered rows:\n%q", h.view(60, 20))
+}
+
+// A YAML block scalar ends in a newline, which must not shift the question.
+func TestDeleteQuestionWithTemplatesThatHoldNewlines(t *testing.T) {
+	h := newHarness(t, tuplesDoc(mapping.Tuple{User: "user:a\n", Relation: "member", Object: "doc:1\n"}), nil, openTuples)
+	h.press("d")
+	var got []string
+	for _, l := range strings.Split(plain(topAs[*confirmDelete](t, h).View(60, 12)), "\n") {
+		got = append(got, strings.TrimRight(l, " "))
+	}
+	want := []string{"Delete this tuple?", "", "user:a", "member → doc:1"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("the question = %q, want %q", got, want)
 	}
 }
