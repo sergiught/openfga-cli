@@ -2,6 +2,7 @@ package playground
 
 import (
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -94,12 +95,46 @@ func TestRateLimitIsShown(t *testing.T) {
 	}
 	t.Run("ahead of every other state", func(t *testing.T) {
 		m, _ := limitedModel(t, 110, 32)
-		m, _ = attempt(t, m, tooMany("30"))
 		m.heard(&url.Error{Op: "Get", URL: "http://x", Err: errors.New("refused")})
+		m, _ = attempt(t, m, tooMany("30"))
 		if got := pill(m); got != "rate limited" {
 			t.Errorf("pill = %q", got)
 		}
 	})
+	// The load's end is newer news than the 429 before it.
+	gone := &url.Error{Op: "Get", URL: "http://x", Err: &net.OpError{Op: "dial", Err: errors.New("connection refused")}}
+	for name, end := range map[string]func(m Model) tea.Msg{
+		"a load": func(m Model) tea.Msg {
+			return tuplesLoadedMsg{storeID: m.storeID, gen: m.tuplesGen, err: gone}
+		},
+		"a question": func(m Model) tea.Msg {
+			return queryResultMsg{storeID: m.storeID, modelID: m.modelID, gen: m.queryGen, mode: "check", err: gone}
+		},
+	} {
+		t.Run("the server goes away, told by "+name, func(t *testing.T) {
+			m, _ := limitedModel(t, 110, 32)
+			m, _ = attempt(t, m, tooMany("30"))
+			// One attempt without an answer may yet be repeated.
+			m, _ = attempt(t, m, apilog.Entry{Err: gone.Error()})
+			if got := pill(m); got != "rate limited" {
+				t.Fatalf("pill = %q after one failed attempt", got)
+			}
+			tm, _ := m.Update(end(m))
+			m = tm.(Model)
+			if got := pill(m); got != "connection lost" {
+				t.Errorf("pill = %q", got)
+			}
+			m.beginLoad()
+			m.tuples = nil
+			if got := ansi.Strip(m.viewString()); strings.Contains(got, "rate limited") {
+				t.Errorf("rate words left:\n%s", got)
+			}
+			m, _ = attempt(t, m, tooMany("30"))
+			if got := pill(m); got != "rate limited" {
+				t.Errorf("pill = %q after a new 429", got)
+			}
+		})
+	}
 	t.Run("only the API's answers count", func(t *testing.T) {
 		m, _ := limitedModel(t, 110, 32)
 		other := tooMany("30")

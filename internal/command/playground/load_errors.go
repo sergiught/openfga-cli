@@ -36,6 +36,9 @@ const (
 // nothing about it.
 func (m *Model) heard(err error) {
 	m.connLost = isConnErr(err)
+	if m.connLost {
+		m.rateLimitedUntil = time.Time{} // newer news than the 429 before it
+	}
 	switch {
 	case err == nil, isCallersMistake(err):
 		m.answer = answerOK
