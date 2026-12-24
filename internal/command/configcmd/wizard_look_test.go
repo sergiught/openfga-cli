@@ -126,7 +126,13 @@ func TestWizardHeaderStaysPut(t *testing.T) {
 	for _, sz := range []struct {
 		w, h, top int
 		header    string
-	}{{44, 16, 0, "none"}, {80, 24, 0, "name"}, {100, 30, 3, "name"}, {160, 50, 9, "logo"}} {
+	}{
+		{44, 16, 0, "none"},
+		{80, 24, 0, "name"},
+		{100, 30, 0, "logo"},
+		{120, 32, 0, "logo"},
+		{160, 50, 9, "logo"},
+	} {
 		headerRow := -1
 		if sz.header != "none" {
 			headerRow = sz.top + 2 // under the card's border and padding
@@ -191,4 +197,80 @@ func TestWizardKeyColours(t *testing.T) {
 			}
 		}
 	}
+}
+
+// At 100x30 the logo takes rows the OAuth form would need, so that form scrolls
+// and nothing else gives anything up.
+func TestWizardFitsUnderTheLogo(t *testing.T) {
+	draw := func(t *testing.T, m *wizardModel) string {
+		t.Helper()
+		_, header, _ := frameShape(t, m, 100, 30)
+		if header != "logo" {
+			t.Fatalf("header = %s\n%s", header, ansi.Strip(m.viewString()))
+		}
+		return ansi.Strip(m.viewString())
+	}
+	steps := map[string]lookStep{}
+	for _, s := range lookSteps() {
+		steps[s.name] = s
+	}
+	for _, name := range []string{
+		"welcome", "welcome overwrite", "auth method", "review", "review warning",
+		"probe failed", "existing review", "existing review new URL", "existing sign-in",
+	} {
+		t.Run(name, func(t *testing.T) {
+			configtest.Isolate(t)
+			m := steps[name].open(t, 100, 30)
+			out := draw(t, m)
+			for _, row := range strings.Split(ansi.Strip(m.stepBody(m.contentWidth()-2, 0)), "\n") {
+				if !strings.Contains(out, strings.TrimRight(row, " ")) {
+					t.Errorf("body row %q is missing\n%s", row, out)
+				}
+			}
+		})
+	}
+
+	t.Run("oauth scrolls", func(t *testing.T) {
+		configtest.Isolate(t)
+		m := steps["oauth"].open(t, 100, 30)
+		for range 5 { // submitting it empty lands on the first field, with its error
+			send(m, key("enter"))
+		}
+		if out := draw(t, m); !strings.Contains(out, "Client ID") || !strings.Contains(out, "a client id") {
+			t.Fatalf("focused field or its error is out of view\n%s", out)
+		}
+		t.Log("\n" + draw(t, m))
+		typeText(m, "id")
+		send(m, tea.KeyPressMsg{Code: tea.KeyTab})
+		typeText(m, "secret")
+		send(m, tea.KeyPressMsg{Code: tea.KeyTab})
+		typeText(m, "nope")
+		for range 2 {
+			send(m, tea.KeyPressMsg{Code: tea.KeyTab})
+		}
+		out := draw(t, m)
+		for _, want := range []string{"Scopes", "optional, space-separated"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("%q is out of view\n%s", want, out)
+			}
+		}
+		t.Log("\n" + out)
+	})
+
+	t.Run("stores", func(t *testing.T) {
+		configtest.Isolate(t)
+		fake := hundredStores()
+		fake.storeList = fake.storeList[:16]
+		m := toStoreList(t, fake, 100, 30)
+		stores := func(out string) int { return strings.Count(out, "01S0") }
+		if out := draw(t, m); stores(out) < 4 {
+			t.Fatalf("%d stores\n%s", stores(out), out)
+		}
+		t.Log("\n" + draw(t, m))
+		send(m, key("up")) // wraps to the last row
+		out := draw(t, m)
+		if stores(out) < 4 || !strings.Contains(out, "Enter a store ID manually") || !strings.Contains(out, "Skip — no store yet") {
+			t.Fatalf("%d stores beside the action rows\n%s", stores(out), out)
+		}
+	})
 }

@@ -133,25 +133,28 @@ func (m *wizardModel) viewString() string {
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Top, block)
 }
 
+// logoRows is the terminal height from which every step shows the logo.
+const logoRows = 30
+
 // frame places the card: the rows above it, what the header holds above the
 // title ("" when there is no room for the name), and the rows left for the
-// header and body. It plans for the tallest step, the OAuth form.
+// header and body. It plans for the tallest step, the OAuth form; from
+// logoRows up the logo comes first and that form scrolls in what is left.
 func (m *wizardModel) frame(inner int, mark, name string) (top int, lead string, room int) {
 	// Rows around them: card border and padding (4) and the footer (1).
 	const chrome = 5
 	tallest := lipgloss.Height(buildAuthForm(config.AuthClientCredentials, "").View())
 	// Its title, subtitle and the blank row under them.
 	head := 2 + lipgloss.Height(ansi.Wrap(authTitle(config.AuthClientCredentials), inner, ""))
-	fixed := 0 // the header's rows when it has a name to hold still
-	for _, l := range []string{mark + "\n\n", name + "\n\n"} {
-		rows := strings.Count(l, "\n") + head
-		if lipgloss.Width(l) <= inner && rows+tallest+chrome <= m.height {
-			lead, fixed = l, rows
-			break
-		}
+	switch {
+	case m.height >= logoRows && lipgloss.Width(mark) <= inner:
+		lead = mark + "\n\n"
+	case lipgloss.Width(name) <= inner && strings.Count(name+"\n\n", "\n")+head+tallest+chrome <= m.height:
+		lead = name + "\n\n"
 	}
 	if lead != "" {
-		top = (m.height - fixed - tallest - chrome) / 2
+		// The header's rows are what stays still.
+		top = max((m.height-strings.Count(lead, "\n")-head-tallest-chrome)/2, 0)
 	}
 	return top, lead, m.height - top - chrome
 }
