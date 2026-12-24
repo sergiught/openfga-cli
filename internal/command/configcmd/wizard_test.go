@@ -680,3 +680,25 @@ func TestWizardNoStoreDropsTheEarlierModel(t *testing.T) {
 		})
 	}
 }
+
+// A model load abandoned with esc is never answered, so the offline model step
+// must not go on waiting for it.
+func TestWizardOfflineModelEntryAfterAnAbandonedLoad(t *testing.T) {
+	m := newServersWizard(map[string]*fakeProber{
+		serverA: {storeList: []openfga.Store{{ID: "01A"}}},
+		serverB: {storesErr: errors.New("connection refused")},
+	})
+	send(m, connect(t, m, serverA))
+	send(m, key("enter")) // -> store picker
+	send(m, key("enter")) // pick 01A; the model load stays unanswered
+	escTo(t, m, stepConnection)
+	send(m, connect(t, m, serverB))
+	send(m, key("enter")) // -> manual store entry
+	send(m, key("s"))
+	send(m, key("enter")) // -> manual model entry
+	send(m, key("x"))
+	send(m, key("enter"))
+	if m.step != stepReview || m.values.modelID != "x" {
+		t.Fatalf("step=%d loading=%v model=%q, want a review with the typed model", m.step, m.modelLoading, m.values.modelID)
+	}
+}

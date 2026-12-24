@@ -373,7 +373,8 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 		return nil
 
 	case stepModel:
-		m.modelManual = false
+		// An abandoned load is never answered, so stop waiting for it.
+		m.modelManual, m.modelLoading = false, false
 		m.modelForm = field.NewForm(
 			field.New("Authorization Model ID", "leave blank for latest"),
 		)
