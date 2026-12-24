@@ -929,7 +929,15 @@ func listAnswer(msg queryResultMsg, w, rows int, stacked, copies bool) string {
 	}
 	var tail []string
 	if rows != 1 { // one row is the chip's
-		tail = uncheckedRows(msg, w, rows-1)
+		// Long reasons give way to the first relations that hold.
+		room := rows - 1
+		if keep := min(len(msg.lines), 2); keep > 0 {
+			room = rows - len(head) - keep
+		}
+		if rows > 0 {
+			room = max(room, 1)
+		}
+		tail = uncheckedRows(msg, w, room)
 	}
 	// Where the rows are short the line under the chip goes before the list does.
 	if len(tail) > 0 && rows > 0 && rows-1-len(tail) < 2 {
@@ -1072,6 +1080,10 @@ func (m Model) assertionsBody() string {
 	}
 	if body, ok := m.loadFailed(secAssertions, "assertions"); ok && len(m.assertions) == 0 {
 		return body
+	}
+	if len(m.assertions) == 0 && !m.assertionsLoaded {
+		// A reply for a model since left is dropped, so nothing is known.
+		return m.emptyState(icons.I().Assert, "Assertions not read", "[r] read them")
 	}
 	if len(m.assertions) == 0 {
 		return m.emptyState(icons.I().Assert, "No assertions yet",

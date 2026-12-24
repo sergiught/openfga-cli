@@ -535,7 +535,13 @@ func (f *Field) insert(text string) {
 // cell when the start is scrolled out of sight: "ization:{{ … }}" on its own
 // reads as a corrupted value. The caret is never covered.
 func (f *Field) textView() string {
-	view, val := f.in.View(), f.in.Value()
+	in := f.in
+	// The input draws its completion with or without the focus, so the copy
+	// drawn here is given none to match.
+	if !in.Focused() && in.ShowSuggestions {
+		in.SetSuggestions(nil)
+	}
+	view, val := in.View(), in.Value()
 	if f.in.EchoMode != textinput.EchoNormal || lipgloss.Width(val) <= f.in.Width() {
 		return view
 	}
@@ -1263,10 +1269,12 @@ func (f *Form) View() string {
 			}
 			return strings.Join(win, "\n")
 		}
-		if f.height == 1 && f.fields[f.focus].err == "" {
-			// One row: the input, where the user types, over its label.
-			f.drawn = owners[start+labelRows[f.focus]:][:1]
-			return lines[start+labelRows[f.focus]]
+		if f.height <= labelRows[f.focus] && f.fields[f.focus].err == "" {
+			// No room for the whole label and the input: the input, where the
+			// user types, under as much of the label as fits.
+			end := start + labelRows[f.focus] + 1
+			f.drawn = owners[end-f.height : end]
+			return strings.Join(lines[end-f.height:end], "\n")
 		}
 		if end-start >= f.height {
 			end = start + f.height

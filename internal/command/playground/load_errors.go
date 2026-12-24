@@ -183,6 +183,21 @@ func notJSON(err error) bool {
 	return kind != "" && !strings.HasSuffix(kind, "/json") && !strings.HasSuffix(kind, "+json")
 }
 
+// fromProxy reports a plain-text refusal that a proxy in front of the right
+// server sends: it says nothing about the URL.
+func fromProxy(err error) bool {
+	var apiErr *openfga.ErrorResponse
+	if !errors.As(err, &apiErr) || apiErr.Response == nil {
+		return false
+	}
+	kind, _, _ := mime.ParseMediaType(apiErr.Response.Header.Get("Content-Type"))
+	switch apiErr.StatusCode() {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable:
+		return kind == "text/plain"
+	}
+	return false
+}
+
 // tokenServer reports that the request which never got through was the one for
 // a token, and that server's host when the error names it. The sign-in posts
 // for its token from inside the API request, so its error is nested in that one.
@@ -230,10 +245,10 @@ func (m Model) failAdvice(sec section, err error) string {
 	case m.ephemeralProfile != "" && m.profile == m.ephemeralProfile:
 		return ""
 	case sec == secStores && isForbiddenErr(err):
-		return "This profile may not list stores. It can still use the one set in the profile: press 1, then e"
+		return "This profile may not list stores. It can still use its own: press 1, then e"
 	case isPermissionErr(err):
 		return "Check this profile's sign-in: press 1, then e"
-	case notJSON(err):
+	case notJSON(err) && !fromProxy(err):
 		return "Is the API URL right? Press 1, then e"
 	}
 	return ""

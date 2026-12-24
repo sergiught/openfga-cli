@@ -357,7 +357,8 @@ func (m Model) sectionStatus() string {
 	}
 	// A count of none says as much as an empty body about a list never read.
 	rows := map[section]int{secStores: len(m.stores), secTuples: len(m.tuples), secChanges: len(m.changes), secAssertions: len(m.assertions)}
-	if m.loadErr[m.section] != nil && rows[m.section] == 0 {
+	loaded := map[section]bool{secStores: m.storesLoaded, secTuples: m.tuplesLoaded, secChanges: m.changesLoaded, secAssertions: m.assertionsLoaded}
+	if n, list := rows[m.section]; list && n == 0 && (m.loadErr[m.section] != nil || !loaded[m.section]) {
 		return ""
 	}
 	switch m.section {

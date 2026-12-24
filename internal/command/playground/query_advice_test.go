@@ -133,7 +133,7 @@ func checkAnswered(t *testing.T, m Model) Model {
 func TestAStoreWithoutAModelIsStillAsked(t *testing.T) {
 	s := &modellessServer{}
 	m := checkAnswered(t, s.screen(t))
-	if got := bodyText(m); !strings.Contains(got, "This store has no model yet") {
+	if got := bodyText(m); !strings.Contains(got, "This store has no model: press 3") {
 		t.Errorf("body: %s", got)
 	}
 	if n := s.checks.Load(); n != 1 {
@@ -184,7 +184,7 @@ func TestListRelationsWithoutAModelIsNotSent(t *testing.T) {
 		if m.editing {
 			t.Error("the fields kept the keyboard, so 3 cannot be pressed")
 		}
-		if got := bodyText(m); !strings.Contains(got, "This store has no model yet") {
+		if got := bodyText(m); !strings.Contains(got, "This store has no model: press 3") {
 			t.Errorf("body: %s", got)
 		}
 		if l := m.topBarPills().ConnLabel; l != "connected" {
@@ -215,7 +215,7 @@ func TestNoModelIsNotClaimedWhileTheModelIsNotKnown(t *testing.T) {
 		},
 	} {
 		m, _ := askRelations(t, prepare(s.model(t, 120, 34)))
-		if got := bodyText(m); strings.Contains(got, "no model yet") {
+		if got := bodyText(m); strings.Contains(got, "has no model") {
 			t.Errorf("%s: %s", name, got)
 		}
 	}

@@ -1530,3 +1530,35 @@ func TestFitHeightEndsOnAnInput(t *testing.T) {
 		}
 	}
 }
+
+// Grey text in a field that was left reads as part of its value.
+func TestAFieldThatWasLeftDrawsNoCompletion(t *testing.T) {
+	for name, leave := range map[string]func(*Form){
+		"tab":  func(f *Form) { f.Update(key("tab")) },
+		"blur": func(f *Form) { f.Blur() },
+	} {
+		f := NewForm(New("A", ""), New("B", ""))
+		f.SetWidth(40)
+		f.Init()
+		f.SetSuggestions(0, []string{"can_read"})
+		f.Insert(0, "can_re")
+		leave(f)
+		if v := ansi.Strip(f.View()); !strings.Contains(v, "can_re") || strings.Contains(v, "can_read") {
+			t.Errorf("%s: %q", name, v)
+		}
+	}
+}
+
+func TestALabelAsTallAsTheWindowKeepsTheInput(t *testing.T) {
+	f := NewForm(New("A label long enough to wrap", ""), New("B", ""))
+	f.SetWidth(16)
+	f.Init()
+	f.Insert(0, "typed")
+	for _, h := range []int{1, 2} {
+		f.SetHeight(h)
+		v := ansi.Strip(f.View())
+		if !strings.Contains(v, "typed") || strings.Count(v, "\n") != h-1 {
+			t.Errorf("height %d: %q", h, v)
+		}
+	}
+}

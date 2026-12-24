@@ -440,14 +440,26 @@ func (m Model) dialogFooter() string {
 		return ""
 	}
 	// Sized for the longest hint, so the box keeps its height on every field.
-	longest := m.formHintFor(m.formKind == formWriteAssertion)
+	longest := m.longestHint()
 	if m.formClipped() {
 		at, n := m.form.Position()
-		h = fmt.Sprintf("field %d/%d · ", at, n) + h
-		longest = fmt.Sprintf("field %d/%d · ", n, n) + longest
+		h = fieldOf(at, n) + h
 	}
 	pad := max(m.sh.DialogFooterRows(longest)-m.sh.DialogFooterRows(h), 0)
 	return strings.Repeat("\n", pad) + style.Faint.Render(h)
+}
+
+// fieldOf is the hint's note of which field is focused.
+func fieldOf(at, n int) string { return fmt.Sprintf("field %d/%d · ", at, n) }
+
+// longestHint is the longest the open form's hint gets, on any field.
+func (m Model) longestHint() string {
+	hint := m.formHintFor(m.formKind == formWriteAssertion)
+	if m.form != nil && m.formClipped() {
+		_, n := m.form.Position()
+		hint = fieldOf(n, n) + hint
+	}
+	return hint
 }
 
 // formClipped reports whether the dialog's hint has to say which field is
@@ -480,12 +492,7 @@ func (m *Model) fitForm() {
 // before anything above it does.
 func (m Model) formRows() (head, form int) {
 	// Sized for the longest hint, so moving onto the toggle never overflows.
-	hint := m.formHintFor(m.formKind == formWriteAssertion)
-	if m.form != nil && m.formClipped() {
-		_, n := m.form.Position()
-		hint = fmt.Sprintf("field %d/%d · ", n, n) + hint
-	}
-	return m.splitRows(hint)
+	return m.splitRows(m.longestHint())
 }
 
 // splitRows is formRows beside the given hint.

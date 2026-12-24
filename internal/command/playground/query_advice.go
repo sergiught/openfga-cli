@@ -9,7 +9,7 @@ import (
 // noModelsFound is how the server and the SDK both say a store has no model.
 const noModelsFound = "no authorization models found"
 
-const noModelAdvice = "This store has no model yet: press 3, then e to write one"
+const noModelAdvice = "This store has no model: press 3, then e to write one"
 
 var missingContextRE = regexp.MustCompile(`missing context parameters '\[([^\]]*)\]'`)
 
@@ -72,12 +72,27 @@ func (m Model) failureText(err error, qc queryCtx) string {
 	// Someone who has the context on is not told to turn it on.
 	on := m.qShowContext || len(qc.context) > 0 || len(qc.contextual) > 0
 	if names := missingContext(err); on && len(names) > 0 {
-		return contextAdvice(names, true)
+		return contextAdvice(names, true) + otherFailures(err)
 	}
 	if advice := queryAdvice(err); advice != "" {
+		if len(missingContext(err)) > 0 {
+			advice += otherFailures(err)
+		}
 		return advice
 	}
 	return "error: " + errStr(err)
+}
+
+// otherFailures are the lines of err that are not about a missing context
+// value, each on a line of its own, so that the advice does not hide them.
+func otherFailures(err error) string {
+	var rest string
+	for _, line := range strings.Split(err.Error(), "\n") {
+		if !missingContextRE.MatchString(line) {
+			rest += "\n" + safeText(line)
+		}
+	}
+	return rest
 }
 
 // knownNoModel reports that the store was asked for its model and has none. A

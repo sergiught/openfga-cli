@@ -80,31 +80,34 @@ func MarkGranted(root *ResNode, user string, r GrantResolver) bool {
 			below[n.Name] = n.Via
 		}
 	})
-	addSteps(root, below)
+	addSteps(root, below, nil)
 	return granted
 }
 
 // AddChain adds the usersets that lie between a granting userset and the queried
 // user, from a chain the caller already found: the user first, then each
 // userset on the way up. It reports whether the tree changed. Call MarkGranted
-// first.
+// first. A chain for another user than the marked one changes nothing.
 func AddChain(root *ResNode, chain []string) bool {
 	below := map[string]string{}
 	for i := 1; i < len(chain); i++ {
 		below[chain[i]] = chain[i-1]
 	}
-	return addSteps(root, below)
+	return addSteps(root, below, chain)
 }
 
 // addSteps follows each granting userset down through below, which maps a
 // userset to the one inside it.
-func addSteps(root *ResNode, below map[string]string) bool {
+func addSteps(root *ResNode, below map[string]string, chain []string) bool {
 	changed := false
 	walkGranted(root, func(n *ResNode) {
 		if len(n.Steps) == 0 {
 			return
 		}
 		user := n.Steps[len(n.Steps)-1]
+		if len(chain) > 0 && chain[0] != user {
+			return
+		}
 		var steps []string
 		seen := map[string]bool{n.Via: true}
 		for at := n.Via; ; {

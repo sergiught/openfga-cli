@@ -464,9 +464,12 @@ func (m *Model) receivePath(msg pathFoundMsg) tea.Cmd {
 	res.path = &msg.path
 	// A tree that landed first gains the chain's steps, where it was scrolled to.
 	if res == &m.result && fga.AddChain(m.resTree, msg.path.chain()) {
-		x, y := m.resVP.XOffset(), m.resVP.YOffset()
+		x, y, wide := m.resVP.XOffset(), m.resVP.YOffset(), lipgloss.Width(m.resVP.GetContent())
 		m.refreshResVP()
-		m.resVP.SetXOffset(x)
+		// A wider tree is a new layout: it opens at its root, as on a resize.
+		if lipgloss.Width(m.resVP.GetContent()) == wide {
+			m.resVP.SetXOffset(x)
+		}
 		m.resVP.SetYOffset(y)
 	}
 	if len(msg.path.nodes) == 0 {

@@ -747,3 +747,12 @@ func TestNoUserUnderAGroupThatDidNotGrant(t *testing.T) {
 		t.Errorf("failed link draws the user: %q", got)
 	}
 }
+
+// A chain found for someone else says nothing about the user the tree was
+// marked for.
+func TestAddChainKeepsToTheMarkedUser(t *testing.T) {
+	root := memberOf(t, leafUsers("doc:1#viewer", "group:outer#member"), "group:outer#member")
+	if AddChain(root, []string{"user:other", "group:inner#member", "group:outer#member"}) {
+		t.Error("another user's chain changed the tree")
+	}
+}

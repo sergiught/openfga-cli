@@ -380,7 +380,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.heard(nil)
 		m.loadErr[secModel] = nil
 		var reload tea.Cmd
-		if m.modelID != "" && msg.modelID != m.modelID {
+		// A model picked before the first one landed is a switch too: the
+		// assertions in flight may be for another.
+		if msg.modelID != m.modelID && (m.modelID != "" || !msg.latest) {
 			m.clearResourcePending()
 			m.dropResultToasts()
 			// The list just dropped is the one on screen, and entering the
@@ -1198,7 +1200,11 @@ func (m *Model) toastErr(label string, err error) tea.Cmd {
 		detail = label + ": " + detail
 	}
 	if m.connLost {
-		m.status = "connection failed: " + errStr(err)
+		why := errStr(err)
+		if _, token := tokenServer(err); token {
+			why = m.failReason(err) // Go's own text quotes the token URL and its query
+		}
+		m.status = "connection failed: " + why
 		if wasConnLost {
 			// Already in a connection-lost state (a concurrent failed load) —
 			// the status line already carries it; don't stack another toast.

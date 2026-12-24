@@ -318,7 +318,7 @@ func TestAFailedLoadFitsSmallTerminals(t *testing.T) {
 }
 
 func TestARefusedStoreList(t *testing.T) {
-	const advice = "This profile may not list stores. It can still use the one set in the profile: press 1, then e"
+	const advice = "This profile may not list stores. It can still use its own: press 1, then e"
 	s := newLoadServer(t)
 	s.mode.Store("403")
 
