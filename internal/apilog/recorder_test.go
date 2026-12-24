@@ -62,7 +62,8 @@ func TestRecorderSince(t *testing.T) {
 	check := func(seen int, want string, total int) {
 		t.Helper()
 		got, n := r.Since(seen)
-		if urls(got) != want || n != total {
+		// Each URL is one letter, so the length also catches empty entries.
+		if urls(got) != want || len(got) != len(want) || n != total {
 			t.Errorf("Since(%d) = %q, %d; want %q, %d", seen, urls(got), n, want, total)
 		}
 	}
