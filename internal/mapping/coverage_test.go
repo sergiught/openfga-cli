@@ -71,6 +71,9 @@ func TestCoverageDoesNotCallABrokenLiteralDynamic(t *testing.T) {
 		{User: "user:1", Relation: "{{ r }}", Object: "nope"},
 		{User: "user:1", Relation: "member", Object: "team:"},
 		{User: "anne", Relation: "member", Object: "team:1"},
+		// Not filled in yet.
+		{User: "user:1", Relation: "member"},
+		{Relation: "member", Object: "team:1"},
 	} {
 		uses, unknown := RelationUses(&Document{Rules: []Rule{{Tuples: []Tuple{tup}}}}, ix)
 		if unknown != 0 || len(uses) != 1 || uses[0].Written {

@@ -22,7 +22,7 @@ func RelationUses(d *Document, ix *ModelIndex) (uses []RelationUse, unknown int)
 			all = append(append([]Tuple{}, all...), r.Iterator.Tuples...)
 		}
 		for _, t := range all {
-			if r.Action == "delete" || t.Action == "delete" ||
+			if r.Action == "delete" || t.Action == "delete" || t.User == "" || t.Object == "" ||
 				userShape(t.User, false) != "" || objectShape(t.Object) != "" {
 				continue
 			}
