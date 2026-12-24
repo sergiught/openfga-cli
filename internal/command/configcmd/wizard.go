@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"reflect"
 	"slices"
@@ -202,6 +203,7 @@ type wizardModel struct {
 	hits     hit.Map
 	hover    string
 	dragging bool
+	guard    hit.Repeat
 
 	// What Review opened with, and the question asked before leaving other
 	// values behind: leave is which of its buttons has the focus.
@@ -344,6 +346,7 @@ func (m *wizardModel) Hovered() string { return m.hover }
 var pressKeys = map[string]tea.KeyPressMsg{
 	"enter":  {Code: tea.KeyEnter},
 	"esc":    {Code: tea.KeyEsc},
+	"tab":    {Code: tea.KeyTab},
 	"ctrl+s": {Code: 's', Mod: tea.ModCtrl},
 	"/":      {Code: '/', Text: "/"},
 	"y":      {Code: 'y', Text: "y"},
@@ -358,6 +361,11 @@ func (m *wizardModel) press(key string) tea.Cmd {
 
 func (m *wizardModel) click(x, y int) tea.Cmd {
 	h, ok := m.hits.Press(x, y)
+	// The rest of a double click must not act on the screen the first press
+	// brought up, where the same ID may stand again.
+	if m.guard.Stray(x, y, fmt.Sprint(m.step, m.asking, h.ID), time.Now()) {
+		return nil
+	}
 	if !ok {
 		// A press outside the card takes the question away.
 		if _, inside := m.hits.Area(x, y); m.asking && !inside {

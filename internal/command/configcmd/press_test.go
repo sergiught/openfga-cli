@@ -24,10 +24,12 @@ func region(t *testing.T, m *wizardModel, id string) hit.Rect {
 	return r
 }
 
-// press presses the middle of the region id.
+// press presses the middle of the region id, as a new press and not the rest
+// of a double click.
 func press(t *testing.T, m *wizardModel, id string) tea.Cmd {
 	t.Helper()
 	r := region(t, m, id)
+	m.guard = hit.Repeat{}
 	return clickAt(m, r.X+r.W/2, r.Y+r.H/2)
 }
 
@@ -150,7 +152,8 @@ func TestPressOnNothingDoesNothing(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	drawn(m)
 	clickAt(m, 0, 0)
-	m.Update(tea.MouseClickMsg{X: 50, Y: 15, Button: tea.MouseRight})
+	r := region(t, m, "key:enter")
+	m.Update(tea.MouseClickMsg{X: r.X + r.W/2, Y: r.Y + r.H/2, Button: tea.MouseRight})
 	if m.step != stepWelcome || m.cancelled {
 		t.Fatalf("step = %d cancelled = %v", m.step, m.cancelled)
 	}
@@ -329,12 +332,20 @@ func TestWizardButtonsAtEverySize(t *testing.T) {
 							t.Errorf("%v row %d is %d cells", sz, i, w)
 						}
 					}
-					back := "key:esc"
-					if m.asking {
-						back = "key:n"
-					}
-					if r, ok := m.hits.Find(back); !ok || r.Y >= sz[1]-2 {
-						t.Errorf("%v glyphs=%v: no %s button above the footer\n%s", sz, glyphs, back, ansi.Strip(view))
+					panel := region(t, m, "panel")
+					for _, btn := range m.buttons() {
+						if btn.Disabled {
+							continue
+						}
+						id := btn.ID
+						if id == "" {
+							id = "key:" + btn.Key
+						}
+						// The first region of an ID is the button, if it is drawn.
+						r, ok := m.hits.Find(id)
+						if !ok || r.Y >= panel.Y+panel.H-1 || r.Y >= sz[1] {
+							t.Errorf("%v glyphs=%v: no %s button in the card\n%s", sz, glyphs, btn.Label, ansi.Strip(view))
+						}
 					}
 				})
 			}
@@ -363,5 +374,96 @@ func TestLeavingAReviewOpenedAndKeptDoesNotAsk(t *testing.T) {
 		if m.asking || !m.cancelled {
 			t.Errorf("%+v: asked about %+v", m.opened.auth, m.values.auth)
 		}
+	}
+}
+
+// doubleClick presses the middle of the region id twice, keeping the guard.
+func doubleClick(t *testing.T, m *wizardModel, id string) {
+	t.Helper()
+	r := region(t, m, id)
+	m.guard = hit.Repeat{}
+	clickAt(m, r.X+r.W/2, r.Y+r.H/2)
+	drawn(m)
+	clickAt(m, r.X+r.W/2, r.Y+r.H/2)
+}
+
+func TestDoubleClickDoesNotActOnTheNextScreen(t *testing.T) {
+	t.Run("model row does not save", func(t *testing.T) {
+		fake := hundredStores()
+		fake.modelList = append(fake.modelList, fake.modelList[0])
+		m := toStoreList(t, fake, 100, 30)
+		press(t, m, "row:store:1")
+		send(m, modelsMsg{attempt: m.attempt, models: fake.modelList})
+		doubleClick(t, m, "row:model:2")
+		if m.step != stepReview || m.done {
+			t.Fatalf("step = %d done = %v\n%s", m.step, m.done, drawn(m))
+		}
+	})
+	t.Run("Next on the URL step does not choose a method", func(t *testing.T) {
+		m := newTestWizard(&fakeProber{})
+		m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+		press(t, m, "key:enter")
+		doubleClick(t, m, "key:enter")
+		if m.step != stepAuthMethod {
+			t.Fatalf("step = %d method = %q", m.step, m.method)
+		}
+	})
+	t.Run("Next after the probe does not choose a store", func(t *testing.T) {
+		fake := hundredStores()
+		m := newTestWizard(fake)
+		m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+		press(t, m, "key:enter")
+		press(t, m, "key:enter")
+		press(t, m, "row:auth:3")
+		send(m, storesMsg{attempt: m.attempt, stores: fake.storeList})
+		doubleClick(t, m, "key:enter")
+		if m.step != stepStore || m.values.storeID != "" {
+			t.Fatalf("step = %d store = %q", m.step, m.values.storeID)
+		}
+	})
+}
+
+// Every hint of the status row but the arrows stands for a key it can send.
+func TestEveryFooterKeyCanBePressed(t *testing.T) {
+	steps := lookSteps()
+	steps = append(steps, lookStep{"asking", func(t *testing.T, w, h int) *wizardModel {
+		m := changedReview(t)
+		send(m, key("esc"))
+		return m
+	}})
+	for _, s := range steps {
+		t.Run(s.name, func(t *testing.T) {
+			configtest.Isolate(t)
+			m := s.open(t, 100, 30)
+			drawn(m)
+			for _, id := range m.hits.IDs() {
+				if k, ok := strings.CutPrefix(id, "key:"); ok {
+					if _, ok := pressKeys[k]; !ok {
+						t.Errorf("%s sends nothing", id)
+					}
+				}
+			}
+			for _, h := range m.keys() {
+				if strings.HasPrefix(ansi.Strip(h), "↑↓") {
+					continue
+				}
+				if pressable(h) == h {
+					t.Errorf("%q cannot be pressed", ansi.Strip(h))
+				}
+			}
+		})
+	}
+}
+
+func TestPressTabHintGoesToTheNextField(t *testing.T) {
+	m := newTestWizard(&fakeProber{})
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
+	press(t, m, "key:enter")
+	press(t, m, "key:enter")
+	press(t, m, "row:auth:1")
+	was := m.authForm.FocusedLabel()
+	press(t, m, "key:tab")
+	if got := m.authForm.FocusedLabel(); got == was {
+		t.Fatalf("still on %q", got)
 	}
 }

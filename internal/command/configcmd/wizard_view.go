@@ -96,7 +96,7 @@ func (m *wizardModel) viewString() string {
 
 	info := m.info()
 	cw := m.contentWidth()
-	inner := cw - 2 // the card's interior; style.Frame adds the rest
+	inner := cw - 2 // the card's interior, without border and padding
 
 	titleLine := style.Title.Render(info.title)
 	if m.seed.profile != "" {
@@ -139,8 +139,8 @@ func (m *wizardModel) viewString() string {
 	}
 	body := m.stepBody(inner, max(rows, 1))
 
-	// The buttons stand where style.Frame has its bottom padding, under a blank
-	// row when the body leaves one over.
+	// The buttons take the row of the card's bottom padding, under a blank row
+	// when the body leaves one over.
 	gap := "\n"
 	if lipgloss.Height(body) < rows {
 		gap = "\n\n"
