@@ -5,25 +5,54 @@
 package picker
 
 import (
+	"strconv"
 	"strings"
 
 	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 )
 
 // Item is one row: a title, an optional description line, and the value the
-// caller switches on once it is selected.
+// caller switches on once it is selected. Neighbours with the same Group stand
+// under one heading of that name.
 type Item struct {
 	Title string
 	Desc  string
 	Value string
+	Group string
 }
 
 // Picker holds the rows and the cursor.
 type Picker struct {
 	items  []Item
 	cursor int
+
+	name  string // of its regions; none without it
+	drawn []int  // the item of each row region in the last view
+	top   int    // first line of the last window
+	last  int    // the lowest top that window allowed
+	held  bool   // the window stays at top instead of following the cursor
+}
+
+// SetName makes every row of the view a region, "row:<name>:<n>".
+func (p *Picker) SetName(name string) { p.name = name }
+
+// Press highlights the row h landed on, and reports whether it was one.
+func (p *Picker) Press(h hit.Hit) bool {
+	s, ok := strings.CutPrefix(h.ID, "row:"+p.name+":")
+	n, err := strconv.Atoi(s)
+	if !ok || err != nil || n < 0 || n >= len(p.drawn) {
+		return false
+	}
+	p.cursor, p.held = p.drawn[n], true
+	return true
+}
+
+// Wheel moves the window of ViewRows by rows, leaving the selection.
+func (p *Picker) Wheel(rows int) {
+	p.top, p.held = max(0, min(p.top+rows, p.last)), true
 }
 
 // New builds a picker over items, with the first row selected.
@@ -34,7 +63,7 @@ func (p *Picker) Move(d int) {
 	if len(p.items) == 0 {
 		return
 	}
-	p.cursor = (p.cursor + d + len(p.items)) % len(p.items)
+	p.cursor, p.held = (p.cursor+d+len(p.items))%len(p.items), false
 }
 
 // Selected returns the highlighted item, or the zero Item when there are none.
@@ -48,6 +77,7 @@ func (p *Picker) Selected() Item {
 // SetCursor highlights row i, clamped into range. Used to pre-select the row
 // matching a value carried in from a flag or an existing document.
 func (p *Picker) SetCursor(i int) {
+	p.held = false
 	switch {
 	case len(p.items) == 0:
 		p.cursor = 0
@@ -70,9 +100,11 @@ func (p *Picker) Len() int { return len(p.items) }
 func (p *Picker) View(width int) string { return p.ViewRows(width, 0) }
 
 // ViewRows renders the rows in at most rows lines (0 means no limit). When
-// they do not all fit it windows them around the selected row.
+// they do not all fit it windows them around the selected row, or where Wheel
+// or Press left the window.
 func (p *Picker) ViewRows(width, rows int) string {
-	lines, items := p.Lines(width)
+	lines, items := p.lines(width)
+	p.last = 0
 	if rows > 0 && len(lines) > rows {
 		cursorAt, cursorLen := 0, 0
 		for at, i := range items {
@@ -83,17 +115,50 @@ func (p *Picker) ViewRows(width, rows int) string {
 				cursorLen++
 			}
 		}
+		p.last = len(lines) - rows
 		start := cursorAt - (rows-max(cursorLen, 1))/2
-		start = max(min(start, len(lines)-rows), 0)
-		lines = lines[start : start+rows]
+		if p.held {
+			start = p.top
+		}
+		p.top = max(min(start, p.last), 0)
+		lines, items = lines[p.top:p.top+rows], items[p.top:p.top+rows]
 	}
+	p.mark(width, lines, items)
 	return strings.Join(lines, "\n")
 }
 
-// Lines is every line of the view, and the row each one belongs to: what a
-// host that windows or clicks the picker needs.
+// Lines is every line of the view, and the row each one belongs to (-1 for a
+// group heading): what a host that windows or clicks the picker needs.
 func (p *Picker) Lines(width int) (lines []string, items []int) {
+	lines, items = p.lines(width)
+	p.mark(width, lines, items)
+	return lines, items
+}
+
+// mark makes the lines of each row one region over the full width.
+func (p *Picker) mark(width int, lines []string, items []int) {
+	if p.name == "" {
+		return
+	}
+	p.drawn = p.drawn[:0]
+	for at, i := range items {
+		if i < 0 {
+			continue
+		}
+		if len(p.drawn) == 0 || p.drawn[len(p.drawn)-1] != i {
+			p.drawn = append(p.drawn, i)
+		}
+		pad := strings.Repeat(" ", max(width-lipgloss.Width(lines[at]), 0))
+		lines[at] = hit.Mark("row:"+p.name+":"+strconv.Itoa(len(p.drawn)-1), lines[at]+pad)
+	}
+}
+
+func (p *Picker) lines(width int) (lines []string, items []int) {
 	for i, it := range p.items {
+		if it.Group != "" && (i == 0 || p.items[i-1].Group != it.Group) {
+			lines = append(lines, lipgloss.NewStyle().Foreground(style.Faintc).Render(Clamp(it.Group, width)))
+			items = append(items, -1)
+		}
 		// A title wider than the row wraps under its own first word, not at
 		// column 0 where it would read as a row of its own.
 		title := []string{it.Title}

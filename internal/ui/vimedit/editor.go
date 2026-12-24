@@ -322,6 +322,13 @@ func (e *Editor) InsertText(s string) {
 
 // ---- cursor helpers ----
 
+// moveInInsert is what any cursor move in Insert mode does to undo and ".".
+func (e *Editor) moveInInsert() {
+	e.snapped = false
+	e.recIns = false
+	e.insMoved = true
+}
+
 func (e *Editor) lastRow() int { return len(e.lines) - 1 }
 
 func (e *Editor) clamp() {
