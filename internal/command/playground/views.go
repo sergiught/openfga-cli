@@ -727,6 +727,9 @@ func (m Model) queryBody() string {
 	case m.queryPendingGen != 0:
 		core = []string{m.spinner.View() + " running…"}
 		full = core
+	case m.answersDropped && !m.hasResult:
+		core = strings.Split(droppedAnswerNote(w), "\n")
+		full = core
 	case m.hasResult && m.result.mode != "" && m.result.mode != queryModes[m.qmode]:
 		// A result belonging to another mode never renders under this one.
 	case m.hasResult && m.result.ofField && m.fieldErrorOn(m.narrowForm(nat, rem)):

@@ -125,6 +125,7 @@ type histEntry struct {
 	found int // how many a list query found, or foundPublic
 	ms    int64
 	qctx  queryCtx // ABAC context + contextual tuples the query ran with, so rerun applies them
+	stale bool     // the tuples changed since: the answer's mark is drawn grey
 }
 
 // foundPublic stands for the count of a list-users answer that includes
@@ -170,7 +171,12 @@ func (h histEntry) mark() string {
 	case h.found == 0:
 		c = style.Red
 	}
-	return lipgloss.NewStyle().Foreground(c).Render(text)
+	st := lipgloss.NewStyle().Foreground(c)
+	if h.stale {
+		// Faint as well as grey: the mono theme has no colour to lose.
+		st = st.Foreground(style.Faintc).Faint(true)
+	}
+	return st.Render(text)
 }
 
 // keptResult is a query mode's last result, parked while another mode shows.
@@ -187,6 +193,48 @@ type keptResult struct {
 func (m *Model) resetKeptResults() {
 	m.modeKept = [4]keptResult{}
 	m.qmem = nil
+}
+
+// forgetAnswers clears what queries and assertion runs answered, leaving the
+// questions.
+func (m *Model) forgetAnswers() {
+	m.hasResult = false
+	m.result = queryResultMsg{}
+	m.modeKept = [4]keptResult{}
+	m.showRes = false
+	m.resFromAssert = false
+	m.resTree, m.resCut = nil, false
+	m.assertResults = nil
+	m.assertSummary = ""
+}
+
+// dropAnswers forgets the answers a tuple change may have made wrong, those
+// still in flight included. Nothing is asked again by itself: that costs
+// requests.
+func (m *Model) dropAnswers() {
+	// Why nothing was sent does not depend on the tuples.
+	refusal, refused := m.result, m.hasResult && m.result.mode == ""
+	had := m.queryPendingGen != 0 || m.hasResult && !refused
+	for _, k := range m.modeKept {
+		had = had || k.has && k.res.mode != ""
+	}
+	m.cancelPath()
+	m.cancelWhy()
+	m.forgetAnswers()
+	if refused {
+		m.result, m.hasResult = refusal, true
+	}
+	m.queryGen++
+	m.queryPendingGen = 0
+	m.assertGen++
+	m.assertExplain = false
+	for i := range m.history {
+		m.history[i].stale = true
+	}
+	m.answersDropped = m.answersDropped || had
+	m.dropResultToasts()
+	m.populateAssertions()
+	m.resize()
 }
 
 // confirmAction is a destructive action awaiting confirmation in a modal. The
@@ -510,6 +558,9 @@ type Model struct {
 	// modeKept holds each query mode's last result while another mode is shown,
 	// indexed like queryModes; result and hasResult are the current mode's.
 	modeKept [4]keptResult
+	// answersDropped says a tuple change took the answers away, until the next
+	// one lands.
+	answersDropped bool
 	// qmem remembers the query form's values by field label across mode
 	// switches, so a value whose label the intermediate mode lacks survives.
 	qmem   map[string]string
@@ -1781,6 +1832,7 @@ func (m *Model) setQueryError(msg string) {
 	}
 	m.result = queryResultMsg{err: errors.New(msg)}
 	m.hasResult = true
+	m.answersDropped = false
 	m.showRes = false
 	m.resFromAssert = false
 	m.resTree, m.resCut = nil, false
@@ -1931,17 +1983,12 @@ func (m *Model) clearResourcePending() {
 		m.mutationStatus = ""
 	}
 	m.assertions, m.assertOrder, m.assertionsLoaded = nil, nil, false
-	m.assertResults = nil
-	m.assertSummary = ""
 	m.assertModelID = ""
+	m.forgetAnswers()
 	m.populateAssertions()
 	m.history = nil
-	m.hasResult = false
-	m.result = queryResultMsg{}
 	m.resetKeptResults()
-	m.showRes = false
-	m.resFromAssert = false
-	m.resTree, m.resCut = nil, false
+	m.answersDropped = false
 }
 
 // persistStore records the selected store on the active profile and saves,
@@ -2307,6 +2354,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.showRes = false
 	m.resFromAssert = false
 	m.resTree, m.resCut = nil, false
+	m.answersDropped = false
 	m.connLost, m.storesForbidden = false, false
 	m.storeCreating = false
 	m.storeDeleting = false

@@ -680,6 +680,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Tuple Queries result alone.
 		if m.assertExplain {
 			m.assertExplain = false
+			m.answersDropped = false
 			if m.qmode != 0 {
 				// The user left check mode before the verdict landed: it
 				// belongs to check mode's slot, not the mode on screen.
@@ -886,6 +887,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// against, and those are gone.
 			m.tuplesList.ResetFilter()
 			m.history, m.hasResult = nil, false
+			m.answersDropped = false
 			m.cancelPath()
 			m.cancelWhy()
 			m.resetKeptResults()
@@ -910,6 +912,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.endLoad()
 		if msg.err == nil {
 			m.dropOverview(msg.origin.storeID)
+			// The tuples changed even when the reply is otherwise out of date, as
+			// after a model switch.
+			if msg.origin.storeID == m.storeID {
+				m.dropAnswers()
+			}
 		}
 		if m.staleMutation(msg.origin, m.tupleMutationGen) {
 			return m, nil
@@ -971,6 +978,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // superseded by a newer query submission or rerun
 		}
 		m.queryPendingGen = 0
+		m.answersDropped = false
 		// Before the result is stored, so it is stored as being searched.
 		pathCmd := m.startPath(&msg)
 		parked := false
