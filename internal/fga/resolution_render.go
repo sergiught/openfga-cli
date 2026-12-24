@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	lipgloss "charm.land/lipgloss/v2"
 
@@ -153,7 +154,9 @@ func childGap(b *dbox) int {
 }
 
 func layoutDBox(n *dispNode) *dbox {
-	b := &dbox{node: n, boxW: lipgloss.Width(n.label) + 4}
+	// An odd width gives every box a middle cell for its arrow and bus to meet.
+	// Odd boxes also keep every subtree odd, so centring never rounds.
+	b := &dbox{node: n, boxW: (lipgloss.Width(n.label) + 4) | 1}
 	for _, k := range n.kids {
 		b.kids = append(b.kids, layoutDBox(k))
 	}
@@ -244,21 +247,40 @@ func drawDTree(c *canvas, b *dbox) {
 	}
 }
 
-// dboxColors picks a node's border/text tint: endpoints (object, user) light up
-// green when granted and stay subtle otherwise; the userset / grouping
-// intermediates always render muted, letting the connectors carry the path.
-func dboxColors(n *dispNode) (edge, text color.Color, bold bool) {
-	if n.kind == dispObject || n.kind == dispUser {
-		if n.granted {
-			return style.Green, style.Green, true
-		}
-		return style.Subtle, style.Muted, false
+// dboxColors picks a node's border tint and weight: endpoints (object, user)
+// light up green and bold when granted; the userset / grouping intermediates
+// stay subtle, letting the connectors carry the path.
+func dboxColors(n *dispNode) (edge color.Color, bold bool) {
+	if n.granted && (n.kind == dispObject || n.kind == dispUser) {
+		return style.Green, true
 	}
-	return style.Subtle, style.Muted, false
+	return style.Subtle, false
+}
+
+// labelColors gives each rune of a node's label the colour its tuple part has
+// everywhere else: a relation box "type:id#relation" is an object and a
+// relation. The direct-users grouping is no part, so it stays muted.
+func labelColors(n *dispNode) []color.Color {
+	col := style.Muted
+	switch n.kind {
+	case dispObject:
+		col = style.TupleObject
+	case dispUser:
+		col = style.TupleUser
+	case dispRelation:
+		col = style.TupleRelation
+	}
+	cols := slices.Repeat([]color.Color{col}, utf8.RuneCountInString(n.label))
+	if i := strings.LastIndex(n.label, "#"); n.kind == dispRelation && i >= 0 {
+		for j := range utf8.RuneCountInString(n.label[:i]) {
+			cols[j] = style.TupleObject
+		}
+	}
+	return cols
 }
 
 func drawDBox(c *canvas, b *dbox) {
-	edge, text, bold := dboxColors(b.node)
+	edge, bold := dboxColors(b.node)
 	l, r := b.x, b.x+b.boxW-1
 	t, bot := b.y, b.y+2
 	c.set(l, t, scell{r: '╭', fg: edge})
@@ -272,13 +294,13 @@ func drawDBox(c *canvas, b *dbox) {
 	c.set(l, t+1, scell{r: '│', fg: edge})
 	c.set(r, t+1, scell{r: '│', fg: edge})
 	inner := b.boxW - 2
-	runes := []rune(b.node.label)
+	runes, cols := []rune(b.node.label), labelColors(b.node)
 	pad := (inner - len(runes)) / 2
 	for i := 0; i < inner; i++ {
 		c.set(l+1+i, t+1, scell{r: ' '})
 	}
 	for i, rr := range runes {
-		c.set(l+1+pad+i, t+1, scell{r: rr, fg: text, bold: bold})
+		c.set(l+1+pad+i, t+1, scell{r: rr, fg: cols[i], bold: bold})
 	}
 }
 

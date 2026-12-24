@@ -376,7 +376,7 @@ func TestWhyHeaderZonesWithTheNote(t *testing.T) {
 		t.Fatalf("the note should follow the tuple: %q", vis)
 	}
 	for label, zone := range map[string][2]int{
-		resToggleFull: z.full, resTogglePath: z.path, resHintToggle: z.toggle, resHintClose: z.close,
+		resToggleFull: z.full, resTogglePath: z.path,
 	} {
 		if got := colOf(vis, label); got != zone[0] {
 			t.Errorf("%s renders at col %d, zone starts at %d", label, got, zone[0])

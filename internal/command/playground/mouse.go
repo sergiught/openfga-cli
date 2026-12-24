@@ -198,9 +198,8 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
-	// Click a label in the resolution header — the "full tree"/"ACL path" toggle
-	// or the "p toggle"/"w/esc close" hints — to act on it, mirroring the query
-	// mode-chip strip (and the keys themselves).
+	// Click a label in the resolution header's "full tree"/"ACL path" toggle to
+	// switch to it, mirroring the query mode-chip strip.
 	if m.section == secQuery && m.showRes && m.resTree != nil {
 		bx, by := m.sh.MainBodyOrigin()
 		if msg.Y == by {
@@ -212,12 +211,6 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			case in(z.path):
 				m.setResPathOnly(true)
-				return m, nil
-			case in(z.toggle):
-				m.setResPathOnly(!m.resPathOnly)
-				return m, nil
-			case in(z.close):
-				m.closeRes()
 				return m, nil
 			}
 		}

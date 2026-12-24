@@ -704,14 +704,14 @@ func TestCostViewNaming(t *testing.T) {
 	}
 }
 
-func TestResolutionHintMatchesFooter(t *testing.T) {
-	keys, _ := strings.CutSuffix(resHintClose, " close")
+// The tree's header names no keys, so the footer must name both that close it.
+func TestResolutionFooterNamesTheCloseKeys(t *testing.T) {
 	q := newTestModel().(Model)
 	q.section, q.focus, q.showRes = secQuery, shell.FocusPanel, true
 	footer := strings.Join(q.statusKeys(), " | ")
-	for _, k := range strings.Split(keys, "/") {
-		if !strings.Contains(footer, k+" close") {
-			t.Errorf("header closes with %q but the footer is %q", k, footer)
+	for _, want := range []string{"w close", "esc close"} {
+		if !strings.Contains(footer, want) {
+			t.Errorf("footer = %q, want %q", footer, want)
 		}
 	}
 }

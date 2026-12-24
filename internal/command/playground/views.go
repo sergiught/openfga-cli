@@ -591,28 +591,33 @@ func (m Model) editorViewportRows() int {
 }
 
 // Resolution-view header labels, shared by the header renderer and the click
-// hit-test (resHeader) so their rendered widths can never drift apart. The
-// scroll hint is informational (no click action); the rest are clickable.
+// hit-test (resHeader) so their rendered widths can never drift apart.
 const (
 	resToggleFull = "full tree"
 	resTogglePath = "ACL path"
-	resHintToggle = "p toggle"
-	resHintScroll = "↑↓←→ scroll"
-	resHintClose  = "w/esc close"
-	resHeaderSep  = " · " // visible separator between labels/hints
+	resHeaderSep  = " · " // visible separator between the labels
 )
 
 // resHeaderZones holds the absolute column ranges [start,end) of the clickable
 // segments in the resolution header, for handleClick's hit-testing.
 type resHeaderZones struct {
-	full, path, toggle, close [2]int
+	full, path [2]int
 }
 
-// resHeader builds the resolution-view header line — the title, the checked
-// tuple, the "full tree · ACL path" toggle and the key hints — and returns the
-// clickable segments' absolute column ranges given the main body's left column
-// bx. The head string is independent of bx (only the zones consume it), so the
-// renderer can pass bx=0 and ignore the zones.
+// resGap is the number of blank rows between the header and the tree in a pane
+// of h rows: one, unless that would leave the tree fewer than three.
+func resGap(h int) int {
+	if h-2 >= 3 {
+		return 1
+	}
+	return 0
+}
+
+// resHeader builds the resolution-view header line — the checked tuple and the
+// "full tree · ACL path" toggle — and returns the clickable segments' absolute
+// column ranges given the main body's left column bx. The head string is
+// independent of bx (only the zones consume it), so the renderer can pass bx=0
+// and ignore the zones.
 func (m Model) resHeader(bx int) (head string, zones resHeaderZones) {
 	full, path := style.Faint.Render(resToggleFull), style.Faint.Render(resTogglePath)
 	if m.resPathOnly {
@@ -620,15 +625,16 @@ func (m Model) resHeader(bx int) (head string, zones resHeaderZones) {
 	} else {
 		full = style.Heading.Render(resToggleFull)
 	}
-	checked := safeText(m.result.vals[0]) + " " + safeText(m.result.vals[1]) + " " + safeText(m.result.vals[2])
+	w, _ := m.contentSize()
+	checked := tupleParts(m.result.vals[0], m.result.vals[1], m.result.vals[2])
 	// The note sits by the tuple, which gives way to it in a narrow pane.
 	if m.resCut {
 		const note = " · not every branch was checked"
-		w, _ := m.contentSize()
 		// One cell is left for the pane's own cut of the rest of the line.
-		checked = ansi.Truncate(checked, max(0, w-lipgloss.Width(note)-1), "…") + note
+		checked = ansi.Truncate(checked, max(0, w-lipgloss.Width(note)-1), "…") + style.Faint.Render(note)
 	}
-	prefix := style.Faint.Render(checked) + "   "
+	prefix := checked + "   "
+	head = prefix + full + " " + style.Faint.Render("·") + " " + path
 
 	// Walk the line left-to-right, recording each clickable label's range as we
 	// advance the column cursor past every rendered segment.
@@ -636,16 +642,12 @@ func (m Model) resHeader(bx int) (head string, zones resHeaderZones) {
 	zones.full = span(&col, resToggleFull)
 	col += lipgloss.Width(resHeaderSep)
 	zones.path = span(&col, resTogglePath)
-	col += lipgloss.Width("   ") // gap before the hint group
-	zones.toggle = span(&col, resHintToggle)
-	col += lipgloss.Width(resHeaderSep)
-	col += lipgloss.Width(resHintScroll) // scroll hint isn't clickable
-	col += lipgloss.Width(resHeaderSep)
-	zones.close = span(&col, resHintClose)
-
-	head = prefix +
-		full + " " + style.Faint.Render("·") + " " + path +
-		"   " + style.Faint.Render(resHintToggle+resHeaderSep+resHintScroll+resHeaderSep+resHintClose)
+	// What the pane cuts off (its last cell shows the cut) can't be clicked.
+	if lipgloss.Width(head) > w {
+		end := bx + w - 1
+		zones.full = [2]int{min(zones.full[0], end), min(zones.full[1], end)}
+		zones.path = [2]int{min(zones.path[0], end), min(zones.path[1], end)}
+	}
 	return head, zones
 }
 
@@ -680,7 +682,8 @@ func (m Model) queryBody() string {
 	// Resolution tree takes over the panel when open.
 	if m.showRes && m.resTree != nil {
 		head, _ := m.resHeader(0)
-		return head + "\n" + m.resVP.View()
+		_, h := m.contentSize()
+		return head + "\n" + strings.Repeat("\n", resGap(h)) + m.resVP.View()
 	}
 
 	// Mode selector: every query mode is shown as a strip with the active one a
@@ -980,7 +983,11 @@ func histNotation(h histEntry) string {
 
 // histRow is histNotation as Recent draws it, each part in its colour.
 func histRow(h histEntry) string {
-	user, relation, object := histParts(h)
+	return tupleParts(histParts(h))
+}
+
+// tupleParts renders "user relation object", each part in its colour.
+func tupleParts(user, relation, object string) string {
 	return viz.Fg(style.TupleUser, safeText(user)) + " " +
 		viz.Fg(style.TupleRelation, safeText(relation)) + " " +
 		viz.Fg(style.TupleObject, safeText(object))

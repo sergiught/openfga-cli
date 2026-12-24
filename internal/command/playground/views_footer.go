@@ -89,7 +89,11 @@ func (m Model) statusKeys() []string {
 		}
 		return append(keys, "esc done")
 	case m.section == secQuery && m.showRes:
-		return []string{"↑↓←→ scroll", "p ACL path", "w close", "esc close"}
+		other := "p ACL path"
+		if m.resPathOnly {
+			other = "p full tree"
+		}
+		return []string{"↑↓←→ scroll", other, "w close", "esc close"}
 	}
 	// Sidebar (tab selection) focus: browse tabs, enter to descend.
 	if m.focus == shell.FocusSidebar {

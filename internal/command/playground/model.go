@@ -1192,8 +1192,8 @@ func (m *Model) resize() {
 	if m.editorOpen {
 		m.reflowEditorScroll()
 	}
-	// Resolution viewport: one row below the header line.
-	rh := h - 1
+	// Resolution viewport: below the header line and its blank row.
+	rh := h - 1 - resGap(h)
 	if rh < 1 {
 		rh = 1
 	}

@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -9,7 +10,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // colOf returns the display column (not byte offset) at which label starts in
@@ -22,7 +25,8 @@ func colOf(vis, label string) int {
 // render, so a change to the header format can't silently break the click
 // hit-testing that maps a column to an action.
 func TestResHeaderZonesMatchRenderedColumns(t *testing.T) {
-	m := Model{}
+	m := Model{sh: shell.New()}
+	m.sh.SetSize(120, 30)
 	m.result.vals = [3]string{"user:anne", "viewer", "document:roadmap"}
 
 	head, z := m.resHeader(0)
@@ -35,8 +39,6 @@ func TestResHeaderZonesMatchRenderedColumns(t *testing.T) {
 	}{
 		{"full tree", resToggleFull, z.full},
 		{"ACL path", resTogglePath, z.path},
-		{"p toggle", resHintToggle, z.toggle},
-		{"close hint", resHintClose, z.close},
 	} {
 		if got := colOf(vis, tc.label); got != tc.zone[0] {
 			t.Errorf("%s renders at col %d, resHeader reports start %d", tc.name, got, tc.zone[0])
@@ -75,15 +77,7 @@ func TestResolutionHeaderClickActions(t *testing.T) {
 	if m := click(m, z.path[0], by); !m.resPathOnly {
 		t.Error("clicking 'ACL path' should set resPathOnly=true")
 	}
-	// "p toggle" flips the current view.
-	if m := click(newModel(), z.toggle[0], by); m.resPathOnly {
-		t.Error("clicking 'p toggle' should flip resPathOnly true->false")
-	}
-	// "w/esc close" closes the resolution view.
-	if m := click(newModel(), z.close[0], by); m.showRes {
-		t.Error("clicking 'w/esc close' should close the resolution view")
-	}
-	// The scroll hint and gaps between labels are inert; the view stays open and
+	// The tuple and gaps between labels are inert; the view stays open and
 	// unchanged.
 	if m := click(newModel(), bx, by); !m.showRes || !m.resPathOnly {
 		t.Error("a click left of the labels must not change anything")
@@ -176,23 +170,154 @@ func TestNoHintKeyIsUnlabeled(t *testing.T) {
 	}
 }
 
-// Every key the resolution header advertises as closing the tree must close
-// it. The header once kept "r/esc close" after the key became w.
-func TestResHeaderCloseHintKeysClose(t *testing.T) {
-	keys, ok := strings.CutSuffix(resHintClose, " close")
-	if !ok {
-		t.Fatalf("resHintClose = %q, want \"<keys> close\"", resHintClose)
-	}
-	for _, k := range strings.Split(keys, "/") {
+// Every key the footer advertises as closing the tree must close it. A hint
+// once kept "r" after the key became w.
+func TestResolutionFooterCloseKeysClose(t *testing.T) {
+	open := func() Model {
 		m := newTestModel()
 		m, _ = m.Update(key("6"))
 		mm := m.(Model)
 		mm.focus = shell.FocusPanel
 		mm.showRes = true
 		mm.resTree = &fga.ResNode{Name: "document:roadmap#viewer", Granted: true}
-		m, _ = mm.Update(key(k))
+		return mm
+	}
+	var keys []string
+	for _, hint := range open().statusKeys() {
+		if k, ok := strings.CutSuffix(hint, " close"); ok {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 {
+		t.Fatal("the footer names no key that closes the tree")
+	}
+	for _, k := range keys {
+		m, _ := open().Update(key(k))
 		if m.(Model).showRes {
-			t.Errorf("header says %q closes the tree, but it stayed open", k)
+			t.Errorf("the footer says %q closes the tree, but it stayed open", k)
+		}
+	}
+}
+
+// The header is the question in its part colours and the view switch; the keys
+// are the footer's to name.
+func TestResHeaderHasNoKeyHints(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		width int
+		cut   bool
+	}{
+		{"wide", 120, false},
+		{"wide with the note", 120, true},
+		{"narrow", 40, false},
+		{"narrow with the tuple cut", 60, true},
+	} {
+		m := Model{sh: shell.New(), section: secQuery, showRes: true, resCut: tc.cut}
+		m.sh.SetSize(tc.width, 30)
+		m.resTree = &fga.ResNode{Name: "document:roadmap#viewer"}
+		m.result.vals = [3]string{"user:anne", "viewer", "document:roadmap"}
+		bx, by := m.sh.MainBodyOrigin()
+		w, _ := m.contentSize()
+		head, z := m.resHeader(bx)
+		vis := ansi.Strip(head)
+
+		for _, hint := range []string{"p toggle", "scroll", "close"} {
+			if strings.Contains(vis, hint) {
+				t.Errorf("%s: the header still says %q: %q", tc.name, hint, vis)
+			}
+		}
+		if !strings.Contains(head, viz.Fg(style.TupleUser, "user:anne")) {
+			t.Errorf("%s: the user is not in its colour: %q", tc.name, head)
+		}
+		for label, zone := range map[string][2]int{resToggleFull: z.full, resTogglePath: z.path} {
+			// What the pane cuts off can't be clicked.
+			if zone[1] > bx+w {
+				t.Errorf("%s: %s zone %v runs past the pane edge %d", tc.name, label, zone, bx+w)
+			}
+			if strings.Contains(vis, label) && lipgloss.Width(vis) <= w {
+				if got := bx + colOf(vis, label); got != zone[0] || zone[1]-zone[0] != lipgloss.Width(label) {
+					t.Errorf("%s: %s renders at %d, zone %v", tc.name, label, got, zone)
+				}
+			}
+		}
+		if tc.name == "wide" {
+			for _, want := range []string{
+				viz.Fg(style.TupleRelation, "viewer"), viz.Fg(style.TupleObject, "document:roadmap"),
+			} {
+				if !strings.Contains(head, want) {
+					t.Errorf("%s: missing %q in %q", tc.name, want, head)
+				}
+			}
+		}
+		if tc.name == "narrow with the tuple cut" {
+			if !strings.Contains(vis, "…"+" · "+whyNote) {
+				t.Errorf("%s: the tuple should give way to the note: %q", tc.name, vis)
+			}
+		}
+		if lipgloss.Width(vis) <= w {
+			click := func(x int) bool {
+				nm, _ := m.handleClick(tea.MouseClickMsg{X: x, Y: by, Button: tea.MouseLeft})
+				return nm.(Model).resPathOnly
+			}
+			if !click(z.path[0]) {
+				t.Errorf("%s: clicking %q should switch to it", tc.name, resTogglePath)
+			}
+			m.resPathOnly = true
+			if click(z.full[0]) {
+				t.Errorf("%s: clicking %q should switch to it", tc.name, resToggleFull)
+			}
+		}
+	}
+}
+
+// One blank row separates the header from the first box, unless the pane is so
+// short that the tree would be left with under three rows.
+func TestResolutionHasOneBlankRowAbove(t *testing.T) {
+	blank, dropped := false, false
+	for height := 6; height <= 32; height++ {
+		m := newTestModel()
+		m, _ = m.Update(tea.WindowSizeMsg{Width: 40, Height: height})
+		mm := m.(Model)
+		mm.section = secQuery
+		mm.showRes = true
+		mm.resTree = &fga.ResNode{Name: "doc:1#viewer", Users: []string{"user:anne"}}
+		mm.result.vals = [3]string{"user:anne", "viewer", "doc:1"}
+		mm.resize()
+		mm.refreshResVP()
+		_, h := mm.contentSize()
+		rows := strings.Split(ansi.Strip(mm.queryBody()), "\n")
+		if len(rows) > max(h, 2) {
+			t.Errorf("height %d: %d rows in a pane of %d", height, len(rows), h)
+		}
+		if len(rows) < 2 {
+			continue
+		}
+		box := 1
+		if h-2 >= 3 {
+			blank, box = true, 2
+			if strings.TrimSpace(rows[1]) != "" {
+				t.Errorf("height %d: row under the header = %q, want blank", height, rows[1])
+			}
+		} else {
+			dropped = true
+		}
+		if box < len(rows) && !strings.Contains(rows[box], "╭") {
+			t.Errorf("height %d: row %d = %q, want the first box", height, box, rows[box])
+		}
+	}
+	if !blank || !dropped {
+		t.Fatalf("the heights tried must cover both cases: blank=%v dropped=%v", blank, dropped)
+	}
+}
+
+// p names the view it switches to.
+func TestWhyFooterNamesTheOtherView(t *testing.T) {
+	m := newTestModel().(Model)
+	m.section, m.focus, m.showRes = secQuery, shell.FocusPanel, true
+	for pathOnly, want := range map[bool]string{true: "p full tree", false: "p ACL path"} {
+		m.resPathOnly = pathOnly
+		if keys := m.statusKeys(); !slices.Contains(keys, want) {
+			t.Errorf("pathOnly=%v: footer %q, want %q", pathOnly, keys, want)
 		}
 	}
 }
