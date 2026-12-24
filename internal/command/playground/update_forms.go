@@ -412,7 +412,16 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		submitting = k.String() == "ctrl+s" || k.String() == "ctrl+enter"
 	}
+	// The field whose own error the panel repeats, as it was before this message.
+	at, before := m.result.field, ""
+	if m.result.ofField && at < len(m.qform.Values()) {
+		before = m.qform.Values()[at]
+	}
 	cmd := m.qform.Update(msg)
+	// Editing that field ends its error, so the panel's copy goes with it.
+	if m.result.ofField && at < len(m.qform.Values()) && m.qform.Values()[at] != before {
+		m.hasResult, m.result, m.status = false, queryResultMsg{}, ""
+	}
 	mode := queryModes[m.qmode]
 	// The context toggle sits right after the mode's input fields (index n);
 	// flipping it reveals/hides the extra fields, so rebuild the form when it
@@ -447,6 +456,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if submitting && !m.qform.Completed() {
 		if e := m.qform.FocusedError(); e != "" {
 			m.setQueryError(e)
+			m.result.ofField, m.result.field = true, m.qform.FocusedIndex()
 			return m, cmd
 		}
 	}

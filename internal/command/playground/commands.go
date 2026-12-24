@@ -230,6 +230,10 @@ type queryResultMsg struct {
 	// What grants an allowed check, kept with its verdict.
 	path    *accessPath
 	finding bool // the search for it is running
+	// err is the own validation message of the form's field at index field,
+	// which blocked the submit.
+	ofField bool
+	field   int
 }
 
 // --- command builders ---

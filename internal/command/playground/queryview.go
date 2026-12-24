@@ -42,7 +42,7 @@ func (m Model) queryColumns(rows int) string {
 	left := m.queryFields(lw, rows)
 	drawn := m.questionView(rw)
 	right := append(strings.Split(drawn, "\n"), "")
-	right = append(right, strings.Split(m.answerView(rw, rows-len(right)), "\n")...)
+	right = append(right, strings.Split(m.answerView(rw, rows-len(right), m.fieldErrorOn(strings.Join(left, "\n"))), "\n")...)
 
 	out := make([]string, min(max(len(left), len(right)), rows))
 	for i := range out {
@@ -231,26 +231,22 @@ func (m Model) questionSentence() string {
 	return say("Does ") + user + say(" have ") + relation + say(" on ") + object + say("?")
 }
 
-// errorOnField reports whether the form being edited already says, whole, the
-// error the answer would show: a field cuts a message wider than its row.
-func (m Model) errorOnField() bool {
+// fieldErrorOn reports whether form, the fields as drawn, already says the
+// field's own error that the answer would repeat. A message the field cuts, or
+// one it no longer draws, is not there.
+func (m Model) fieldErrorOn(form string) bool {
 	r := m.result
-	if !m.editing || !m.hasResult || r.mode != "" || r.err == nil || m.qform == nil {
-		return false
-	}
-	msg := r.err.Error()
-	// The field's row puts an indent and a mark, four cells, before it.
-	return m.qform.FocusedError() == msg && ansi.StringWidth(msg)+4 <= m.queryFormWidth()
+	return m.hasResult && r.ofField && r.err != nil && strings.Contains(ansi.Strip(form), r.err.Error())
 }
 
 // answerView is what stands under the drawing, at most w by rows: the query's
 // progress, its error or answer, or else the question in words.
-func (m Model) answerView(w, rows int) string {
+func (m Model) answerView(w, rows int, onForm bool) string {
 	var s string
 	switch r := m.result; {
 	case m.queryPendingGen != 0:
 		s = m.spinner.View() + " asking…"
-	case !m.resultShown() || m.errorOnField():
+	case !m.resultShown() || onForm:
 		s = ansi.Wrap(m.questionSentence(), w, "")
 	case r.err != nil:
 		s = style.Failure.Width(w).Render("error: " + errStr(r.err))

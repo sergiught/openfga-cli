@@ -1,10 +1,12 @@
 package playground
 
 import (
+	"errors"
 	"image/color"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
 
@@ -16,29 +18,79 @@ import (
 func TestInvalidFieldShowsItsErrorOnce(t *testing.T) {
 	// 80x24 is the single column; 120x40 has the answer panel beside the form.
 	for _, size := range []struct{ w, h int }{{80, 24}, {120, 40}} {
-		m := submitQuery(queryAt(t, size.w, size.h, false, "anne", "viewer", "document:roadmap"))
-		msg := m.qform.FocusedError()
-		if msg == "" {
-			t.Fatalf("setup: the submit was not blocked\n%s", plainView(m))
+		blocked := func() (Model, string) {
+			m := submitQuery(queryAt(t, size.w, size.h, false, "anne", "viewer", "document:roadmap"))
+			msg := m.qform.FocusedError()
+			if msg == "" {
+				t.Fatalf("setup: the submit was not blocked\n%s", plainView(m))
+			}
+			return m, msg
 		}
-		if n := strings.Count(plainView(m), msg); n != 1 {
-			t.Errorf("%dx%d: %q shown %d times while editing, want once\n%s", size.w, size.h, msg, n, plainView(m))
+		once := func(when string, m tea.Model, msg string) {
+			t.Helper()
+			v := plainView(m.(Model))
+			if n := strings.Count(v, msg); n != 1 {
+				t.Errorf("%dx%d %s: %q shown %d times, want once\n%s", size.w, size.h, when, msg, n, v)
+			}
 		}
-		// Moving off the field and back clears its own copy: the panel's returns.
-		tm, _ := m.Update(key("down"))
-		tm, _ = tm.Update(key("up"))
-		if v := plainView(tm.(Model)); !strings.Contains(v, "error: "+msg) {
-			t.Errorf("%dx%d: message lost once the field stopped showing it\n%s", size.w, size.h, v)
+		press := func(m Model, keys ...string) tea.Model {
+			var tm tea.Model = m
+			for _, k := range keys {
+				tm, _ = tm.Update(key(k))
+			}
+			return tm
 		}
-		tm, _ = m.Update(key("esc"))
-		if v := plainView(tm.(Model)); !strings.Contains(v, "error: "+msg) {
-			t.Errorf("%dx%d: panel lost the message after esc\n%s", size.w, size.h, v)
+
+		m, msg := blocked()
+		once("after the block", m, msg)
+		for _, keys := range [][]string{{"tab"}, {"down"}, {"down", "down"}, {"down", "up"}, {"esc"}} {
+			m, msg = blocked()
+			once(strings.Join(keys, ","), press(m, keys...), msg)
 		}
-		// Anything but the focused field's message stays in the panel.
+
+		// Editing the field ends the message everywhere.
+		m, msg = blocked()
+		tm := press(m, "x")
+		got := tm.(Model)
+		if v := plainView(got); strings.Contains(v, msg) || got.status == "query failed" {
+			t.Errorf("%dx%d: stale error after typing, status %q\n%s", size.w, size.h, got.status, v)
+		}
+		if got.hasResult {
+			t.Errorf("%dx%d: the panel still holds the edited field's error", size.w, size.h)
+		}
+
+		// A server's answer is shown whatever it says, and typing leaves it.
+		m, msg = blocked()
+		tm = press(m, "down", "up") // the field drops its own copy
+		tm, _ = tm.Update(queryResultMsg{gen: tm.(Model).queryGen, mode: "check", vals: [3]string{"anne", "viewer", "document:roadmap"}, err: errors.New(msg)})
+		once("server error", tm, "error: "+msg)
+		got = tm.(Model)
+		got.qform.FocusIndex(1)
+		tm, _ = got.Update(key("x"))
+		if !tm.(Model).hasResult {
+			t.Errorf("%dx%d: typing cleared a server error", size.w, size.h)
+		}
+
+		// As is any other error that no field draws.
+		m, _ = blocked()
 		m.setQueryError("server said no")
 		if v := plainView(m); !strings.Contains(v, "error: server said no") {
-			t.Errorf("%dx%d: another error hidden while editing\n%s", size.w, size.h, v)
+			t.Errorf("%dx%d: another error hidden\n%s", size.w, size.h, v)
 		}
+		if got := press(m, "x").(Model); !got.hasResult {
+			t.Errorf("%dx%d: typing cleared an error that is not a field's", size.w, size.h)
+		}
+	}
+}
+
+// A rebuilt form has dropped its error, so the panel's copy is the only one.
+func TestPanelKeepsTheErrorARebuiltFormDropped(t *testing.T) {
+	m := submitQuery(queryAt(t, 120, 40, false, "anne", "viewer", "document:roadmap"))
+	msg := m.qform.FocusedError()
+	tm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	got := tm.(Model)
+	if n := strings.Count(plainView(got), msg); n != 1 {
+		t.Errorf("%q shown %d times after a resize, want once\n%s", msg, n, plainView(got))
 	}
 }
 

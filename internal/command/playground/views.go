@@ -709,6 +709,13 @@ func (m Model) queryBody() string {
 		cue := style.Faint
 		strip = cue.Render(icons.ASCII("‹ ")) + segs[m.qmode] + cue.Render(icons.ASCII(" ›"))
 	}
+	// The form's natural height, to tell whether everything fits at once.
+	m.qform.SetHeight(1 << 20)
+	nat := strings.Count(m.qform.View(), "\n") + 1
+	// The form is shared state: leave it at the height this frame uses, not the
+	// measuring height. The roomy layout shows it whole; the tight one resets it.
+	m.qform.SetHeight(nat)
+	rem := h - 1 // the mode strip takes one row
 	// The outcome (running spinner, error, or result) is laid out first so a
 	// short pane gives the form what is left rather than cutting the verdict.
 	var core, full []string
@@ -718,7 +725,7 @@ func (m Model) queryBody() string {
 		full = core
 	case m.hasResult && m.result.mode != "" && m.result.mode != queryModes[m.qmode]:
 		// A result belonging to another mode never renders under this one.
-	case m.errorOnField():
+	case m.hasResult && m.result.ofField && m.fieldErrorOn(m.narrowForm(nat, rem)):
 	case m.hasResult && m.result.err != nil:
 		// Wrap a long error so it stays fully readable instead of running off
 		// the right edge. On a wide section it sits in the left half; once the
@@ -741,13 +748,6 @@ func (m Model) queryBody() string {
 		full = append([]string{style.SubLabel("Result", w, tint)}, core...)
 	}
 
-	// The form's natural height, to tell whether everything fits at once.
-	m.qform.SetHeight(1 << 20)
-	nat := strings.Count(m.qform.View(), "\n") + 1
-	// The form is shared state: leave it at the height this frame uses, not the
-	// measuring height. The roomy layout shows it whole; the tight one resets it.
-	m.qform.SetHeight(nat)
-	rem := h - 1 // the mode strip takes one row
 	history := ""
 	if len(m.history) > 0 {
 		history = style.SubLabel("Recent", w, style.Faintc) + "\n" + m.historyStrip(w)
@@ -804,6 +804,18 @@ func (m Model) queryBody() string {
 	rows := []string{strip, formView}
 	rows = append(rows, out...)
 	return capLines(strings.Join(rows, "\n"), h)
+}
+
+// narrowForm is the single column's fields as they stand with no outcome under
+// them, or "" where only their summary would show.
+func (m Model) narrowForm(nat, rem int) string {
+	if !m.editing && rem < nat {
+		return ""
+	}
+	m.qform.SetHeight(max(rem, 1))
+	form := m.qform.View()
+	m.qform.SetHeight(nat)
+	return form
 }
 
 // queryFormSummary is the blurred form as one line ("check user:anne viewer
