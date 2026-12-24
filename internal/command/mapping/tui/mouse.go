@@ -153,7 +153,7 @@ func (w *workspace) click(m tea.MouseClickMsg) tea.Cmd {
 		w.focus = shell.FocusPanel
 	}
 	x, y := m.X-bx, m.Y-by
-	if x < 0 || y < 0 || y >= height || w.paneHidden() {
+	if x < 0 || x >= width || y < 0 || y >= height || w.paneHidden() {
 		return nil
 	}
 	y -= rowsAbove(w.paneHead(w.active, width))
@@ -169,7 +169,7 @@ func (w *workspace) clickOverlay(x, y int) tea.Cmd {
 	dw, dh := w.sh.DialogSize()
 	head, _, rows := w.overlayLayout(dw, dh)
 	x, y = x-dx, y-dy-rowsAbove(head)
-	if x < 0 || y < 0 || y >= rows {
+	if x < 0 || x >= dw || y < 0 || y >= rows {
 		return nil
 	}
 	return w.clickStack(overlayPane, x, y)

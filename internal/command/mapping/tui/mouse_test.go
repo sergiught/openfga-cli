@@ -781,3 +781,42 @@ func TestClickOnTheFocusedFieldKeepsItsError(t *testing.T) {
 		t.Errorf("the click changed the form:\n%s\nfrom:\n%s", h.view(), before)
 	}
 }
+
+// The cell right of a dialog's body is its padding, not the row beside it.
+func TestClickRightOfADialogsBodyDoesNothing(t *testing.T) {
+	h := narrowWs(t)
+	dir := t.TempDir()
+	for _, n := range []string{"a.fga", "b.fga"} {
+		writeFile(t, filepath.Join(dir, n), "model\n  schema 1.1\ntype user\n")
+	}
+	st := newStack(h.w.sess, newFileBrowse(h.w.sess, "Choose a model file", dir, []string{".fga"}))
+	h.w.openOverlay(st, nil)
+	_, y := cellOf(t, h.view(), "b.fga")
+	list := st.top().(*fileBrowse).list
+	before := list.Model.Index()
+	dx, _ := h.w.sh.DialogBodyOrigin()
+	dw, _ := h.w.sh.DialogSize()
+	h.click(dx+dw, y)
+	if got := list.Model.Index(); got != before {
+		t.Fatalf("a click right of the dialog's body moved the cursor to %d:\n%s", got, h.view())
+	}
+	h.click(dx+dw-1, y)
+	if list.Model.Index() == before {
+		t.Fatalf("a click on the body's last column did nothing:\n%s", h.view())
+	}
+}
+
+func TestClickRightOfThePaneDoesNothing(t *testing.T) {
+	h := narrowWs(t)
+	_, y := cellOf(t, h.view(), "member-removed")
+	bx, _ := h.w.sh.MainBodyOrigin()
+	width, _ := h.w.mainSize()
+	h.click(bx+width, y)
+	if h.rulesCursor() != 0 {
+		t.Fatalf("a click right of the pane moved the cursor:\n%s", h.view())
+	}
+	h.click(bx+width-1, y)
+	if h.rulesCursor() != 1 {
+		t.Fatalf("a click on the pane's last column did nothing:\n%s", h.view())
+	}
+}
