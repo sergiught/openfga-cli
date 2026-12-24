@@ -565,12 +565,36 @@ func (m *Model) sendQuery(mode string, vals [3]string, relations []string, qctx 
 // m.history because that slice is renumbered by every result that lands.
 func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 	m.setQueryMode(queryModeIndex(h.mode))
-	focus := m.qform.FocusedIndex()
 	// The form shows what was run: the entry's own context, on when it had any.
 	m.qCtxJSON, m.qCtxTuples = formatContextJSON(h.qctx.context), formatContextualTuples(h.qctx.contextual)
 	m.qShowContext = m.qCtxJSON != "" || m.qCtxTuples != ""
+	return m.fillAndSend(h.mode, h.vals, h.qctx)
+}
+
+// checkTuple asks, in Tuple Queries, whether k's user has its relation on its
+// object. The question goes out without context; what was typed under Context
+// stays for the next time it is switched on.
+func (m Model) checkTuple(k openfga.TupleKey) (tea.Model, tea.Cmd) {
+	// A tree that arrived while off screen answers an older question, and would
+	// open over this one.
+	m.modeKept[0].tree, m.modeKept[0].cut = nil, false
+	nm, enter := m.gotoSection(secQuery)
+	m = nm.(Model)
+	m.setQueryMode(0)
+	if vals := m.qform.Values(); m.qShowContext && len(vals) >= queryFieldCount("check")+3 {
+		m.qCtxJSON, m.qCtxTuples = vals[4], vals[5]
+	}
+	m.qShowContext = false
+	nm, send := m.fillAndSend("check", [3]string{k.User, k.Relation, k.Object}, queryCtx{})
+	return nm, tea.Batch(enter, send)
+}
+
+// fillAndSend fills mode's form, which must be the one shown, with vals and the
+// context fields as m has them, and runs the query with qctx.
+func (m Model) fillAndSend(mode string, values [3]string, qctx queryCtx) (tea.Model, tea.Cmd) {
+	focus := m.qform.FocusedIndex()
 	m.rebuildQueryForm()
-	vals := append([]string{}, h.vals[:queryFieldCount(h.mode)]...)
+	vals := append([]string{}, values[:queryFieldCount(mode)]...)
 	if m.qShowContext {
 		vals = append(vals, "true", m.qCtxJSON, m.qCtxTuples)
 	}
@@ -578,14 +602,13 @@ func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 	m.qform.FocusIndex(focus)
 	m.qform.Blur()
 	m.refreshQuerySuggestions()
-	mode := queryModes[m.qmode]
 	var rels []string
 	if mode == "list-relations" {
 		if m.knownNoModel() {
 			m.refuseNoModel()
 			return m, nil
 		}
-		_, _, object := queryParts(mode, h.vals)
+		_, _, object := queryParts(mode, values)
 		var err error
 		if rels, err = m.graph.RelationsForObject(object); err != nil {
 			m.setQueryError(err.Error())
@@ -595,7 +618,7 @@ func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 	// Carry the recorded ABAC context + contextual tuples into the rerun so an
 	// ABAC verdict resolves the same way it did originally; dropping them would
 	// silently flip an ALLOWED result to DENIED.
-	send := m.sendQuery(mode, h.vals, rels, h.qctx)
+	send := m.sendQuery(mode, values, rels, qctx)
 	return m, send
 }
 

@@ -145,7 +145,7 @@ func (m Model) statusKeys() []string {
 			// compact-view hint, which the ? overlay also carries.
 			return []string{"↑↓ move", "/ filter", "f server filter", "a add", "d del", "r reload", m.escHint()}
 		}
-		return []string{"↑↓ move", "/ filter", "f server filter", "a add", "d delete", "r reload", m.compactHint(), m.escHint()}
+		return []string{"↑↓ move", "/ filter", "f server filter", "a add", "d delete", "r reload", "c check", m.compactHint(), m.escHint()}
 	case secChanges:
 		if m.storeID == "" {
 			return []string{"↑↓ move", "/ filter", m.escHint()}
@@ -526,6 +526,8 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 		groups = [][2]string{{"↑↓", "move"}, {"↵", "open"}, {"a", "add"}, {"d", "delete"}}
 	case m.detailShown() && m.section == secAPILogs:
 		groups = append([][2]string{{"↑↓", "entry"}}, groups...)
+	case m.detailShown() && m.section == secTuples && m.storeID != "":
+		groups = [][2]string{{"↑↓", "move"}, {"c", "check"}}
 	case m.detailShown():
 		groups = [][2]string{{"↑↓", "move"}}
 	case m.narrowList() && m.section == secAPILogs:
@@ -549,6 +551,10 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 		if !hasEnter {
 			groups = append([][2]string{{"↵", "open"}}, groups...)
 		}
+	}
+	// Last of the section's keys, so it drops before them at narrow widths.
+	if _, ok := m.selectedTuple(); ok && m.section == secTuples && m.focus == shell.FocusPanel && m.storeID != "" && !m.detailShown() {
+		groups = append(groups, [2]string{"c", "check"})
 	}
 	fixed := m.section == secProfiles && m.profileIsFixed()
 	acts = make([]shell.Action, 0, len(groups))

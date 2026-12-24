@@ -351,9 +351,17 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				return m, nil
 			}
 			return m.enterForm(formTupleFilter)
+		case "c":
+			if m.storeID == "" {
+				m.status = "select a store first"
+				return m, nil
+			}
+			if k, ok := m.selectedTuple(); ok {
+				return m.checkTuple(k)
+			}
+			return m, nil
 		case "d":
-			if it, ok := m.tuplesList.Selected(); ok && it.Index < len(m.tuples) {
-				k := m.tuples[it.Index].Key
+			if k, ok := m.selectedTuple(); ok {
 				styled := tupleParts(k.User, k.Relation, k.Object)
 				// Whatever the plain form adds after the tuple, such as its condition.
 				if rest := strings.TrimPrefix(fga.FormatTuple(k), k.User+" "+k.Relation+" "+k.Object); rest != "" {
@@ -916,4 +924,15 @@ func (m Model) saveAsAssertion() (tea.Model, tea.Cmd) {
 	m.mutationStatus = "saving assertion…"
 	m.status = m.mutationStatus
 	return m, saveAssertionCmd(m.ctx, m.client, m.mutationOrigin(m.storeID, r.modelID, m.assertionWriteGen), a)
+}
+
+// selectedTuple is the highlighted row of the Tuples list, if there is one.
+func (m Model) selectedTuple() (openfga.TupleKey, bool) {
+	if m.tuplesList == nil {
+		return openfga.TupleKey{}, false
+	}
+	if it, ok := m.tuplesList.Selected(); ok && it.Index < len(m.tuples) {
+		return m.tuples[it.Index].Key, true
+	}
+	return openfga.TupleKey{}, false
 }

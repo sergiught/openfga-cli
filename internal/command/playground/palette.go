@@ -58,6 +58,9 @@ func (m Model) paletteCommands() []paletteCmd {
 	}
 	if m.storeID != "" {
 		act("Add tuple", "a · Tuples", secTuples, "a")
+		if _, ok := m.selectedTuple(); ok {
+			act("Check this tuple", "c · Tuples", secTuples, "c")
+		}
 		cmds = append(cmds, paletteCmd{"Run a check", m.sectionHint("", secQuery), func(m Model) (tea.Model, tea.Cmd) {
 			nm, cmd := inSection(m, secQuery, "")
 			mm, ok := nm.(Model)

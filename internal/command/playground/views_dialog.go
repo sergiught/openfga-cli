@@ -119,7 +119,7 @@ func (m Model) helpBody() string {
 			{"↑↓", "move"},
 			{"/", "filter the loaded rows"},
 			{"f", "server filter"},
-			{"a", "add"}, {"d", "delete"}, {"r", "reload"}, {"v", "compact view"}, {"y", "copy the tuple"},
+			{"a", "add"}, {"d", "delete"}, {"c", "check the selected tuple"}, {"r", "reload"}, {"v", "compact view"}, {"y", "copy the tuple"},
 		}
 	case secChanges:
 		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"r", "reload"}, {"v", "compact view"}}
