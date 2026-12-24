@@ -49,13 +49,15 @@ func trace(ctx context.Context, lm *LoadedModel, eng Resolver, sc Scope, r Check
 	if err != nil {
 		return nil, fmt.Errorf("trace verdict check: %w", err)
 	}
-	return traceWithVerdict(ctx, lm, eng, sc, r, verdict, newTraceCache())
+	return traceWithVerdict(ctx, lm, eng, sc, r, verdict, true, newTraceCache())
 }
 
 // traceWithVerdict reuses the assertion's authoritative Check result and
 // test-scoped Expand/Read caches, avoiding a duplicate verdict RPC and repeated
-// resolution reads when coverage traces several assertions in one test.
-func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Scope, r CheckReq, verdict bool, cache *traceCache) (*Explain, error) {
+// resolution reads when coverage traces several assertions in one test. follow
+// says the explanation will be shown, so a grant through a userset is worth the
+// calls that lead it down to the user.
+func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Scope, r CheckReq, verdict, follow bool, cache *traceCache) (*Explain, error) {
 	if cache == nil {
 		cache = newTraceCache()
 	}
@@ -142,14 +144,15 @@ func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Sco
 		return cerr == nil && ok
 	}
 
-	fga.MarkGranted(root, r.User, fga.GrantResolver{
+	resolver := fga.GrantResolver{
 		// Opt into condition-aware direct-leaf checking: an ABAC-conditioned direct
 		// tuple must be evaluated against the request context, not trusted as bare
 		// membership, or the tree would disagree with the engine's verdict.
 		CheckDirectLeaves: true,
 		Check:             check,
 		Tupleset:          tupleset,
-	})
+	}
+	fga.MarkGranted(root, r.User, resolver)
 
 	// condFor reports the ABAC condition name(s) on the direct tuple(s) that make
 	// user a direct member of object#relation — reading both the literal user and
@@ -175,6 +178,13 @@ func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Sco
 	}
 
 	arms, subtract := computeArmGrants(root, r.User, check)
+	// The search below only adds to what is shown: a lookup that fails there
+	// ends a path early and must not cost the explanation or the coverage.
+	failed := traceErr
+	followUsersets(root, verdict && follow, &usersetSearch{
+		user: r.User, resolver: resolver, expand: expand, budget: traceMaxNodes,
+	})
+	traceErr = failed
 	tree := toExplainNode(root, r.User, condFor)
 	if traceErr != nil {
 		return nil, traceErr
@@ -187,6 +197,106 @@ func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Sco
 		grantedArms:  arms,
 		subtractRels: subtract,
 	}, nil
+}
+
+// usersetSearch finds the usersets that lie between a granting userset and the
+// queried user, which the resolution tree does not reliably hold.
+type usersetSearch struct {
+	user     string
+	resolver fga.GrantResolver
+	expand   fga.Expander
+	budget   int // expansions left, shared by the whole explanation
+}
+
+// followUsersets sets Via and Steps on each direct-users leaf of the granting
+// path that grants through a userset, when the whole way down to the user was
+// found. Every other node loses the Steps MarkGranted guessed, so nothing
+// unproven is drawn.
+func followUsersets(n *fga.ResNode, onPath bool, s *usersetSearch) {
+	onPath = onPath && n.Granted
+	n.Steps = nil
+	if onPath && n.Via != s.user && strings.Contains(n.Via, "#") {
+		if chain := s.below(n, 0, map[string]bool{n.Name: true}); chain != nil {
+			n.Via, n.Steps = chain[0], chain[1:]
+		}
+	}
+	for i, c := range n.Children {
+		// The subtracted side of a "but not" grants nothing.
+		followUsersets(c, onPath && (n.Op != fga.ResExclusion || i == 0), s)
+	}
+}
+
+// below returns what leads from a granting direct-users leaf to the user: the
+// usersets, then the user or the wildcard that admits them. Nil means the way
+// was not found.
+func (s *usersetSearch) below(leaf *fga.ResNode, depth int, seen map[string]bool) []string {
+	if leaf.Via == s.user || !strings.Contains(leaf.Via, "#") {
+		return []string{leaf.Via}
+	}
+	object, relation, _ := strings.Cut(leaf.Name, "#")
+	// The entry that grants first; the others in case it leads nowhere.
+	for _, entry := range append([]string{leaf.Via}, leaf.Users...) {
+		memberOf, rel, ok := strings.Cut(entry, "#")
+		if !ok || seen[entry] {
+			continue
+		}
+		seen[entry] = true
+		// Both halves of the step: the user is in the userset, and the userset
+		// is in this one (its tuple may carry a condition that fails).
+		if !s.resolver.Check(s.user, rel, memberOf) || !s.resolver.Check(entry, relation, object) {
+			continue
+		}
+		if rest := s.members(entry, depth+1, seen); rest != nil {
+			return append([]string{entry}, rest...)
+		}
+	}
+	return nil
+}
+
+// members returns what leads from userset down to the user. A userset reached
+// through a computed userset or a parent is named on the way.
+func (s *usersetSearch) members(userset string, depth int, seen map[string]bool) []string {
+	if depth >= traceMaxDepth {
+		return nil
+	}
+	expand := func(object, relation string) *fga.ResNode {
+		if s.budget <= 0 {
+			return nil
+		}
+		s.budget--
+		return s.expand(object, relation)
+	}
+	object, relation, _ := strings.Cut(userset, "#")
+	root := expand(object, relation)
+	if root == nil {
+		return nil
+	}
+	fga.ExpandTree(root, userset, expand, s.resolver.Tupleset, traceMaxDepth-depth, s.budget)
+	fga.MarkGranted(root, s.user, s.resolver)
+
+	var find func(n *fga.ResNode) []string
+	find = func(n *fga.ResNode) []string {
+		if !n.Granted {
+			return nil
+		}
+		if n.Via != "" {
+			rest := s.below(n, depth, seen)
+			if rest != nil && n.Name != userset {
+				rest = append([]string{n.Name}, rest...)
+			}
+			return rest
+		}
+		for i, c := range n.Children {
+			if n.Op == fga.ResExclusion && i > 0 {
+				break
+			}
+			if rest := find(c); rest != nil {
+				return rest
+			}
+		}
+		return nil
+	}
+	return find(root)
 }
 
 // protoTreeToMap converts a proto UsersetTree into the untyped map shape that
@@ -228,6 +338,16 @@ func toExplainNode(n *fga.ResNode, user string, condFor func(object, relation, u
 	}
 	for _, c := range n.Children {
 		node.Children = append(node.Children, toExplainNode(c, user, condFor))
+	}
+	// A grant through a userset goes on to the user (see followUsersets). These
+	// nodes carry no Rel, so coverage does not see them.
+	if len(n.Steps) > 0 {
+		at := node
+		for _, label := range append([]string{n.Via}, n.Steps...) {
+			next := &ExplainNode{Label: label, Result: true}
+			at.Children = append(at.Children, next)
+			at = next
+		}
 	}
 	return node
 }
