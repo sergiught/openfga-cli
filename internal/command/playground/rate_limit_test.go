@@ -355,6 +355,25 @@ func TestAReplacedLoadDoesNotBlockReload(t *testing.T) {
 			t.Fatal("r doubled the reload after the write")
 		}
 	})
+	t.Run("a newer model lands while on Assertions", func(t *testing.T) {
+		s := newLoadServer(t)
+		m := s.model(t, 110, 32)
+		land := func(id string) {
+			t.Helper()
+			tm, _ := m.Update(modelLoadedMsg{storeID: m.storeID, gen: m.modelGen, modelID: id})
+			m = tm.(Model)
+		}
+		land("01ARZ3NDEKTSV4RRFFQ69G5FAV")
+		m = reload(t, m, secAssertions)
+		land("01BRZ3NDEKTSV4RRFFQ69G5FAV") // sends that model's assertions
+		if _, ok := pressR(t, m); ok {
+			t.Fatal("r doubled the load of the new model's assertions")
+		}
+		m = reload(t, m, secAssertions)
+		if _, ok := pressR(t, m); !ok {
+			t.Fatal("r is still blocked")
+		}
+	})
 	t.Run("a model switch replaces the assertions", func(t *testing.T) {
 		s := newLoadServer(t)
 		m := reload(t, s.model(t, 110, 32), secAssertions)

@@ -621,8 +621,8 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			if m.storeID != "" {
 				m.beginLoad()
 				m.assertLoadGen++
-				m.markLoading(secAssertions)
-				return m, loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen)
+				cmd := m.loadAssertions(m.modelID)
+				return m, cmd
 			}
 		}
 		cmd := m.assertionsList.Update(msg)

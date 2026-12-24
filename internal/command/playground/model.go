@@ -816,6 +816,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 	m.markLoading(secStores)
 	if storeID != "" {
 		m.markLoading(secModel, secTuples, secAssertions)
+		m.assertAsked = modelID
 		m.startChangesLoad() // for Init, which cannot mark it itself
 	}
 	m.qmode = 0
@@ -1968,13 +1969,13 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.beginLoad()
 	m.beginLoad()
 	m.beginLoad()
-	m.markLoading(secModel, secTuples, secAssertions)
+	m.markLoading(secModel, secTuples)
 	changes := m.loadChanges()
 	return tea.Batch(extra,
 		loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen),
 		m.tuplesReloadCmd(),
 		changes,
-		loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen),
+		m.loadAssertions(m.modelID),
 	)
 }
 
@@ -2421,13 +2422,13 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 		m.beginLoad()
 		m.beginLoad()
 		m.beginLoad()
-		m.markLoading(secModel, secTuples, secAssertions)
+		m.markLoading(secModel, secTuples)
 		changes := m.loadChanges()
 		cmds = append(cmds,
 			m.startModelCmd(),
 			m.tuplesReloadCmd(),
 			changes,
-			loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen),
+			m.loadAssertions(m.modelID),
 		)
 	}
 	return tea.Batch(cmds...)
@@ -2592,10 +2593,15 @@ func (m Model) loadGen(sec section) int {
 func (m *Model) markLoading(secs ...section) {
 	for _, sec := range secs {
 		m.loadingGen[sec] = m.loadGen(sec)
-		if sec == secAssertions {
-			m.assertAsked = m.modelID
-		}
 	}
+}
+
+// loadAssertions marks and builds the load of modelID's assertions, which may
+// not be the model in the header yet, so r compares with the one asked for.
+func (m *Model) loadAssertions(modelID string) tea.Cmd {
+	m.markLoading(secAssertions)
+	m.assertAsked = modelID
+	return loadAssertionsCmd(m.reqCtx, m.client, m.storeID, modelID, m.assertLoadGen)
 }
 
 // loadLanded clears sec's mark when the answer is that of the marked load.

@@ -388,8 +388,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.section == secAssertions {
 				m.beginLoad()
 				m.assertLoadGen++
-				m.markLoading(secAssertions)
-				reload = loadAssertionsCmd(m.reqCtx, m.client, m.storeID, msg.modelID, m.assertLoadGen)
+				reload = m.loadAssertions(msg.modelID)
 			}
 		}
 		if msg.modelID != m.modelID || msg.dsl != m.modelDSL {
@@ -760,9 +759,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Reload to confirm the write and reset the per-row badges.
 		m.beginLoad()
 		m.assertLoadGen++
-		m.markLoading(secAssertions)
-		return m, tea.Batch(m.toasts.Push(toast.Success, m.status),
-			loadAssertionsCmd(m.reqCtx, m.client, m.storeID, msg.modelID, m.assertLoadGen))
+		reload := m.loadAssertions(msg.modelID)
+		return m, tea.Batch(m.toasts.Push(toast.Success, m.status), reload)
 
 	case assertionSavedMsg:
 		m.endLoad()
@@ -810,8 +808,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Reload, so that Assertions has the row.
 		m.beginLoad()
 		m.assertLoadGen++
-		m.markLoading(secAssertions)
-		return m, tea.Batch(cmd, loadAssertionsCmd(m.reqCtx, m.client, m.storeID, msg.modelID, m.assertLoadGen))
+		reload := m.loadAssertions(msg.modelID)
+		return m, tea.Batch(cmd, reload)
 
 	case resolutionMsg:
 		// resolutionMsg is dispatched with either m.modelID (Tuple
@@ -1810,8 +1808,8 @@ func (m Model) onEnterSection() (tea.Model, tea.Cmd) {
 		if m.storeID != "" && (m.assertions == nil || (m.modelID != "" && m.assertModelID != m.modelID)) {
 			m.beginLoad()
 			m.assertLoadGen++
-			m.markLoading(secAssertions)
-			return m, loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen)
+			cmd := m.loadAssertions(m.modelID)
+			return m, cmd
 		}
 	case secAPILogs:
 		m.apiLogSel = 0
