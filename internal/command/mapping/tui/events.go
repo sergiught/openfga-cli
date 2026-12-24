@@ -211,6 +211,8 @@ func (c *eventPick) key(k tea.KeyPressMsg) tea.Cmd {
 	return c.list.Update(k)
 }
 
+func (c *eventPick) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+
 func (c *eventPick) View(width, height int) string {
 	c.list.SetSize(width, height)
 	return c.list.View()

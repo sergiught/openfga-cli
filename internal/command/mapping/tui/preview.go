@@ -96,10 +96,15 @@ func (c *Preview) Update(msg tea.Msg) (component, tea.Cmd) {
 		}
 		// A page is one row short of the window, so the line the eye stopped
 		// on is still there after the jump.
-		off := c.offset()
-		*off = min(max(*off+n*max(c.page-1, 1), 0), c.maxOff)
+		c.scroll(n * max(c.page-1, 1))
 	}
 	return c, nil
+}
+
+// scroll moves the section on show by n lines.
+func (c *Preview) scroll(n int) {
+	off := c.offset()
+	*off = min(max(*off+n, 0), c.maxOff)
 }
 
 // Keys offers the switch, when there is a section to switch to.

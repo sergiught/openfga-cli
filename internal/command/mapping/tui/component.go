@@ -151,3 +151,10 @@ func (s *Session) rule(i int) *mapping.Rule {
 	}
 	return &s.Doc.Rules[i]
 }
+
+// clicker is a component with something to click. x, y are cells of its own
+// view. It moves its selection to what is there and says what it found; it does
+// not act on it: the host sends enter for ClickAgain.
+type clicker interface {
+	click(x, y int) (ClickResult, tea.Cmd)
+}

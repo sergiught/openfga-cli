@@ -162,6 +162,8 @@ func (c *filterList) open(i int) {
 	}
 }
 
+func (c *filterList) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+
 func (c *filterList) View(width, height int) string {
 	c.list.SetSize(width, height)
 	return listOrEmpty(c.list, c.s.ReadOnly, "No tuple filters yet.", "a", "add one")

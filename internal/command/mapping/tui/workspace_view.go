@@ -155,8 +155,7 @@ func (w *workspace) paneBody(p pane, width, height int) string {
 		return style.Subtitle.Width(width).Render(mustLoad)
 	}
 	head := w.paneHead(p, width)
-	// head's trailing newline starts the row the component begins on.
-	rows := max(height-lipgloss.Height(head)+1, 1)
+	rows := max(height-rowsAbove(head), 1)
 	return head + w.stacks[p].View(width, rows)
 }
 
@@ -450,16 +449,22 @@ func (w *workspace) overlayAlarms() bool {
 // DialogSize's height leaves a row for the keys line, so the component gets
 // the rest less the blank row above that line.
 func (w *workspace) overlayBody(dw, dh int) string {
+	head, keys, rows := w.overlayLayout(dw, dh)
+	return head + w.overlay.View(dw, rows) + "\n\n" + keys
+}
+
+// overlayLayout is what stands above and under the overlay's component in its
+// dialog, and the rows that are left for it.
+func (w *workspace) overlayLayout(dw, dh int) (head, keys string, rows int) {
 	st := w.overlay
-	var head string
 	if _, sub := st.Heading(); sub != "" {
 		head = style.Subtitle.Width(dw).Render(sub) + "\n\n"
 	}
 	// A hint that does not fit goes on a second row, not out of the dialog:
 	// esc cancel is the way out. The extra row comes off the component's room.
-	keys := wrapKeys(st.Keys(), dw)
-	rows := max(dh-lipgloss.Height(head)-strings.Count(keys, "\n"), 1)
-	return head + st.View(dw, rows) + "\n\n" + keys
+	keys = wrapKeys(st.Keys(), dw)
+	rows = max(dh-lipgloss.Height(head)-strings.Count(keys, "\n"), 1)
+	return head, keys, rows
 }
 
 // keysLine is the hints on one line. A hint that does not fit is dropped whole,
@@ -538,12 +543,7 @@ func (w *workspace) helpFront(dw int) string {
 		if k == "? help" || k == "esc back" || k == "esc sidebar" {
 			continue
 		}
-		key, label, _ := strings.Cut(k, " ")
-		// A key part can name several keys: "n / esc / enter cancel".
-		for strings.HasPrefix(label, "/ ") {
-			next, rest, _ := strings.Cut(label[2:], " ")
-			key, label = key+" / "+next, rest
-		}
+		key, label := splitHint(k)
 		if label != "" {
 			rows = append(rows, [2]string{key, label})
 		}
@@ -574,4 +574,15 @@ func scrolled(lines []string, off, h int) string {
 		lines[h-1] = moreMark("↓", hidden)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// splitHint cuts a hint into the keys it names and what they do. A key part can
+// name several keys: "n / esc / enter cancel".
+func splitHint(hint string) (key, label string) {
+	key, label, _ = strings.Cut(hint, " ")
+	for strings.HasPrefix(label, "/ ") {
+		next, rest, _ := strings.Cut(label[2:], " ")
+		key, label = key+" / "+next, rest
+	}
+	return key, label
 }

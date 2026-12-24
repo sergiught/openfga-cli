@@ -417,6 +417,8 @@ func (c *testList) remove(i int) {
 		"this test follows %s's sample, and goes when that sample does", c.ruleName(c.saved[i].Name)))})
 }
 
+func (c *testList) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+
 func (c *testList) View(width, height int) string {
 	c.list.SetSize(width, height)
 	return listOrEmpty(c.list, c.s.ReadOnly, "No tests yet.", "a", "add one")

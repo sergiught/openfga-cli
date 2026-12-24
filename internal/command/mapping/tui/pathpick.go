@@ -119,6 +119,8 @@ func (c *pathPicker) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, c.list.Update(k)
 }
 
+func (c *pathPicker) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+
 func (c *pathPicker) View(width, height int) string {
 	c.list.SetSize(width, height)
 	return c.list.View()

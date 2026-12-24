@@ -88,6 +88,7 @@ type fileBrowse struct {
 	list       *uilist.List
 	path       *field.Form
 	typingPath bool
+	top        int // the rows above the list at the last View
 }
 
 func newFileBrowse(s *Session, title, dir string, exts []string) *fileBrowse {
@@ -188,6 +189,13 @@ func (c *fileBrowse) keyPath(k tea.KeyPressMsg) tea.Cmd {
 	return cmd
 }
 
+func (c *fileBrowse) click(_, y int) (ClickResult, tea.Cmd) {
+	if c.typingPath {
+		return ClickNothing, nil
+	}
+	return clickList(c.list, y-c.top), nil
+}
+
 func (c *fileBrowse) View(width, height int) string {
 	if c.typingPath {
 		c.path.SetWidth(width)
@@ -196,8 +204,10 @@ func (c *fileBrowse) View(width, height int) string {
 	}
 	c.list.SetSize(width, max(height-1, 1))
 	out := c.list.View()
+	c.top = 0
 	if height >= 2 {
 		out = style.SectionHeader(style.SanitizeTerminal(pathTail(c.dir, width)), width) + "\n" + out
+		c.top = 1
 	}
 	// A list has a floor of a few rows, so a very short pane has to be cut.
 	if lines := strings.Split(out, "\n"); len(lines) > height {

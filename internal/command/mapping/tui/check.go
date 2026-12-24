@@ -28,6 +28,7 @@ type checkView struct {
 	uses      []mapping.RelationUse
 	unknown   int // tuples whose type or relation is only known when they run
 	width     int // the width the rows were last cut for; 0 before the first View
+	rows      int // the rows the findings list had at the last View
 }
 
 func newCheckView(s *Session) *checkView {
@@ -175,6 +176,15 @@ func (c *checkView) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, nil
 }
 
+// The list may be cut to make room for the types under it, and a click on
+// those is not one on a finding.
+func (c *checkView) click(_, y int) (ClickResult, tea.Cmd) {
+	if y >= c.rows {
+		return ClickNothing, nil
+	}
+	return clickList(c.list, y), nil
+}
+
 func (c *checkView) View(width, height int) string {
 	if width != c.width {
 		c.width = width
@@ -210,6 +220,7 @@ func (c *checkView) View(width, height int) string {
 		top = windowAround(lines, 0, max(body, 1))
 	} else {
 		c.list.SetSize(width, max(body, 1))
+		c.rows = body
 		top = c.list.View()
 	}
 	if len(block) == 0 {

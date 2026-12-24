@@ -291,6 +291,12 @@ func (w *workspace) update(msg tea.Msg) tea.Cmd {
 		return nil
 	case tea.KeyPressMsg:
 		return w.key(msg)
+	case tea.MouseClickMsg:
+		return w.click(msg)
+	case tea.MouseWheelMsg:
+		return w.wheel(msg)
+	case tea.MouseMsg:
+		return nil // releases and drags are nobody's
 	case paneMsg:
 		if msg.epoch != w.epochOf(msg.p) {
 			// Meant for a stack that was rebuilt or an overlay that was
@@ -353,6 +359,11 @@ func (w *workspace) route(p pane, msg tea.Msg) tea.Cmd {
 		return nil // the overlay it was for has closed
 	}
 	cmd, out := st.Update(msg)
+	return w.finish(p, cmd, out)
+}
+
+// finish acts on what p's stack settled and returned.
+func (w *workspace) finish(p pane, cmd tea.Cmd, out Outcome) tea.Cmd {
 	// Tagged first: settling may replace the overlay, and cmd belongs to the
 	// one that issued it.
 	issued := w.tag(p, cmd)

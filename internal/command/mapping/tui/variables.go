@@ -110,6 +110,8 @@ func (c *varList) open(i int) {
 	}
 }
 
+func (c *varList) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+
 func (c *varList) View(width, height int) string {
 	c.list.SetSize(width, height)
 	return listOrEmpty(c.list, c.s.ReadOnly, "No variables yet.", "a", "add one")

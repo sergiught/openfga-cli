@@ -161,6 +161,8 @@ func (c *tupleList) open(i int) {
 	}
 }
 
+func (c *tupleList) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+
 func (c *tupleList) View(width, height int) string {
 	if ts := tuplesAt(c.s, c.at); ts == nil || len(*ts) == 0 {
 		return emptyState("No tuples yet.", "a", "add one")

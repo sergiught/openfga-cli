@@ -334,6 +334,16 @@ func (c *start) View(width, height int) string {
 	return fitHeight(c.list.View(), max(height, 1))
 }
 
+// A heading row is not a choice.
+func (c *start) click(_, y int) (ClickResult, tea.Cmd) {
+	if i := c.list.IndexAt(y); y >= 0 && i >= 0 {
+		if it, ok := c.list.Model.VisibleItems()[i].(uilist.Item); ok && it.Filter == headingFilter {
+			return ClickNothing, nil
+		}
+	}
+	return clickList(c.list, y), nil
+}
+
 func (c *start) Keys() []string {
 	if c.filtering() {
 		// o types a letter here, enter keeps the filter and esc clears it.
@@ -388,9 +398,20 @@ func (h *startScreen) Update(msg tea.Msg) tea.Cmd {
 			h.quit = true
 			return tea.Quit
 		}
+	case tea.MouseClickMsg:
+		return tea.Batch(toastCmd, h.click(m))
+	case tea.MouseWheelMsg:
+		return tea.Batch(toastCmd, h.wheel(m))
+	case tea.MouseMsg:
+		return toastCmd
 	}
 	cmd, out := h.st.Update(msg)
-	cmds := []tea.Cmd{toastCmd, cmd}
+	return tea.Batch(toastCmd, h.finish(cmd, out))
+}
+
+// finish acts on what the stack settled and returned.
+func (h *startScreen) finish(cmd tea.Cmd, out Outcome) tea.Cmd {
+	cmds := []tea.Cmd{cmd}
 	for _, t := range out.Toasts {
 		lvl := toast.Info
 		if t.Err {
@@ -431,10 +452,15 @@ func (h *startScreen) View() string {
 func (h *startScreen) body() string {
 	mw, mh := h.sh.MainSize() // already leaves room for the collapsed nav strip
 	mh = max(mh, 1)
-	var head string
-	if _, sub := h.st.Heading(); sub != "" {
-		head = style.Subtitle.Width(mw).Render(sub) + "\n\n"
-	}
-	rows := max(mh-lipgloss.Height(head)+1, 1)
+	head := h.head(mw)
+	rows := max(mh-rowsAbove(head), 1)
 	return fitHeight(head+h.st.View(mw, rows), mh)
+}
+
+// head is what stands above the component: its subtitle.
+func (h *startScreen) head(mw int) string {
+	if _, sub := h.st.Heading(); sub != "" {
+		return style.Subtitle.Width(mw).Render(sub) + "\n\n"
+	}
+	return ""
 }

@@ -66,6 +66,20 @@ func (st *Stack) Update(msg tea.Msg) (tea.Cmd, Outcome) {
 	return tea.Batch(cmd, settled), out
 }
 
+// Click is a left click at cell x, y of the top component's view. It settles
+// and returns like Update.
+func (st *Stack) Click(x, y int) (ClickResult, tea.Cmd, Outcome) {
+	c, ok := st.top().(clicker)
+	if !ok {
+		return ClickNothing, nil, Outcome{}
+	}
+	res, cmd := c.click(x, y)
+	cmd = st.bind(cmd) // before settling, which may change the top
+	var out Outcome
+	settled := st.settle(&out)
+	return res, tea.Batch(cmd, settled), out
+}
+
 // Resume tells the top component it is on top again after the host showed
 // something over the whole stack, so it re-reads the document. It settles and
 // returns like Update.

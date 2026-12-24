@@ -23,6 +23,22 @@ func (s *Shell) InDialog(x, y int) bool {
 	return x >= dx && x < dx+dw && y >= dy && y < dy+dh
 }
 
+// InBody reports whether screen row y is between the top bar and the status
+// row, where the sidebar and the panes are.
+func (s *Shell) InBody(y int) bool { return y >= topRows && y < s.height-statusHeight }
+
+// DialogBodyOrigin is the screen cell the open dialog's body starts on, for
+// mouse hit-testing: past the border and padding, under the title.
+func (s *Shell) DialogBodyOrigin() (int, int) {
+	dlg := s.renderDialog()
+	x, y := s.dialogOrigin(lipgloss.Width(dlg), lipgloss.Height(dlg))
+	y++ // the border
+	if s.dialogTitle != "" {
+		y += 1 + s.layout(s.dialogBody).titleGap
+	}
+	return x + 3, y
+}
+
 // dialogOrigin is the top-left screen cell of the dialog box: centred, but
 // never above the first body row (the top bar stays visible) and never so low
 // that it runs into the status row.
