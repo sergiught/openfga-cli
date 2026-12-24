@@ -334,11 +334,11 @@ func (m Model) reviewCard(cur int) (string, string) {
 		for i, k := range keys {
 			v := fmt.Sprint(f.Weights[k])
 			if f.Weights[k] == -1 {
-				v = "inf"
+				v = "∞"
 			}
 			parts[i] = k + ": " + v
 		}
-		b = append(b, "", paneHeading("cost per user type (inf = grows with your data)"), strings.Join(parts, ", "))
+		b = append(b, "", paneHeading("cost per user type (∞ = grows with your data)"), strings.Join(parts, ", "))
 	}
 	return title, strings.Join(b, "\n")
 }

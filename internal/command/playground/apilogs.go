@@ -461,7 +461,7 @@ func apiLogStatusLine(e apilog.Entry) string {
 	if e.Err != "" {
 		return style.Bold.Render("Status:") + " " + style.Failure.Render("transport error")
 	}
-	timing := fmt.Sprintf("%dms", e.Elapsed.Milliseconds())
+	timing := millis(float64(e.Elapsed.Microseconds()) / 1000)
 	if e.ServerQueryDuration != "" {
 		timing += "  server " + safeText(e.ServerQueryDuration) + "ms"
 	}

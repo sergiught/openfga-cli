@@ -1398,7 +1398,7 @@ func TestPaneHeadingsShareOneStyle(t *testing.T) {
 	drawn("review", mm.reviewBody(160, 30),
 		"Safe rewrites · 0 of 1 accepted", "Derived, not applied · 1", "Worth a look · 1", "why it's safe")
 	mm.opt.cursor = 2
-	drawn("advice card", mm.reviewBody(160, 30), "cost per user type (inf = grows with your data)")
+	drawn("advice card", mm.reviewBody(160, 30), "cost per user type (∞ = grows with your data)")
 	mm.opt.selBench = &bench.Result{Source: "synthesis"}
 	drawn("selection benchmark", mm.reviewBody(160, 30), "Benchmark · synthesis · 0 tuples · 0 checks")
 }

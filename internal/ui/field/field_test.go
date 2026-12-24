@@ -3,6 +3,7 @@ package field
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1489,6 +1490,43 @@ func TestFieldAtOnAnErrorRow(t *testing.T) {
 			if strings.Contains(row, "broken") && f.FieldAt(i) != 0 {
 				t.Errorf("height %d: error row %d belongs to field %d", height, i, f.FieldAt(i))
 			}
+		}
+	}
+}
+
+// A window that would end on a label leaves that row blank instead: the label
+// alone reads as a field with no value.
+func TestFormNeverEndsOnALabelWithoutItsInput(t *testing.T) {
+	labels := []string{"Alpha", "Bravo", "Charlie", "Delta"}
+	for height := 2; height <= 12; height++ {
+		for focus := range labels {
+			f := NewForm(New("Alpha", "one"), New("Bravo", "two"), New("Charlie", "three"), New("Delta", "four"))
+			f.SetWidth(40)
+			f.SetHeight(height)
+			f.FocusIndex(focus)
+			rows := plainRows(f)
+			last := len(rows) - 1
+			for last > 0 && strings.TrimSpace(rows[last]) == "" {
+				last--
+			}
+			if slices.Contains(labels, strings.TrimSpace(rows[last])) {
+				t.Errorf("height=%d focus=%d ends on a label:\n%s", height, focus, strings.Join(rows, "\n"))
+			}
+			if full := f.FullHeight(); full != 11 {
+				t.Fatalf("FullHeight = %d, want 11", full)
+			}
+		}
+	}
+}
+
+func TestFitHeightEndsOnAnInput(t *testing.T) {
+	f := NewForm(New("Alpha", "one"), New("Bravo", "two"), New("Charlie", "three"), New("Delta", "four"))
+	f.SetWidth(40)
+	f.Init()
+	// Rows are label, input, note; the last field has no note: 11 in all.
+	for h, want := range map[int]int{1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 5, 7: 5, 8: 8, 10: 8, 11: 11, 20: 20} {
+		if got := f.FitHeight(h); got != want {
+			t.Errorf("FitHeight(%d) = %d, want %d", h, got, want)
 		}
 	}
 }

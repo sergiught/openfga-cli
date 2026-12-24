@@ -1094,15 +1094,45 @@ func (f *Form) hasVisibleAfter(i int) bool {
 	return false
 }
 
-// View renders fields stacked: label, input, and a note row for an error or
-// the matches. The focused field's label is bold and primary; the others are
-// muted, so only the active field is emphasized.
-func (f *Form) View() string {
+// stacked is every visible field's rows before SetHeight's window: the rows,
+// the field each belongs to, and where each field and its input start.
+type stacked struct {
+	blocks            [][]string
+	starts, labelRows []int
+	inputEnds         []int // the row after each field's input, within its block
+	lines             []string
+	owners            []int // the field each of lines belongs to, -1 for none
+}
+
+// FullHeight is the rows View would draw with no height limit.
+func (f *Form) FullHeight() int { return len(f.stack().lines) }
+
+// FitHeight is the most rows, up to h, at which a form too tall for h ends on
+// an input rather than on a blank row or a label left without one. It keeps
+// room for one field's label, input and message, and gives h when no such
+// height does.
+func (f *Form) FitHeight(h int) int {
+	s := f.stack()
+	if len(s.lines) <= h {
+		return h
+	}
+	for n := h; n >= 3; n-- {
+		for i := range s.blocks {
+			if row := n - 1 - s.starts[i]; s.blocks[i] != nil && row >= s.labelRows[i] && row < s.inputEnds[i] {
+				return n
+			}
+		}
+	}
+	return h
+}
+
+func (f *Form) stack() stacked {
 	blocks := make([][]string, len(f.fields))
 	starts := make([]int, len(f.fields))
 	labelRows := make([]int, len(f.fields))
+	inputEnds := make([]int, len(f.fields))
 	var lines []string
-	var owners []int // the field each of lines belongs to, -1 for none
+	var owners []int
 	margin := f.restMargin()
 	width := f.width
 	if width > 0 {
@@ -1137,6 +1167,7 @@ func (f *Form) View() string {
 		// The note row under the input holds the field's error, else the focused
 		// field's matches, else nothing.
 		input := len(block)
+		inputEnds[i] = input
 		note := ""
 		if f.hasNoteRow(i) {
 			note = f.errRow(fl.err)
@@ -1167,6 +1198,15 @@ func (f *Form) View() string {
 		starts[i] = len(lines)
 		lines = append(lines, block...)
 	}
+	return stacked{blocks, starts, labelRows, inputEnds, lines, owners}
+}
+
+// View renders fields stacked: label, input, and a note row for an error or
+// the matches. The focused field's label is bold and primary; the others are
+// muted, so only the active field is emphasized.
+func (f *Form) View() string {
+	s := f.stack()
+	blocks, starts, labelRows, lines, owners := s.blocks, s.starts, s.labelRows, s.lines, s.owners
 	f.drawn = owners
 	if f.height > 0 && len(lines) > f.height && blocks[f.focus] != nil {
 		focusBlock := blocks[f.focus]
@@ -1215,11 +1255,11 @@ func (f *Form) View() string {
 					best, fits = b, whole
 				}
 			}
-			win := lines[best:min(best+f.height, len(lines))]
-			f.drawn = owners[best:min(best+f.height, len(lines))]
+			end = min(best+f.height, len(lines))
+			win := f.window(s, best, end)
 			for len(win) < f.height {
-				win = append(win[:len(win):len(win)], "")
-				f.drawn = append(f.drawn[:len(f.drawn):len(f.drawn)], -1)
+				win = append(win, "")
+				f.drawn = append(f.drawn, -1)
 			}
 			return strings.Join(win, "\n")
 		}
@@ -1248,9 +1288,26 @@ func (f *Form) View() string {
 			start++
 			end++
 		}
-		lines, f.drawn = lines[start:end], owners[start:end]
+		lines = f.window(s, start, end)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// window is a copy of rows start to end, with f.drawn in step. A label whose
+// input is below the window is left blank: alone it reads as a field with no
+// value.
+func (f *Form) window(s stacked, start, end int) []string {
+	win := append([]string(nil), s.lines[start:end]...)
+	f.drawn = append([]int(nil), s.owners[start:end]...)
+	for i := range s.blocks {
+		if s.blocks[i] == nil || s.starts[i]+s.labelRows[i] < end {
+			continue
+		}
+		for r := max(s.starts[i], start); r < end; r++ {
+			win[r-start], f.drawn[r-start] = "", -1
+		}
+	}
+	return win
 }
 
 // restBar is the bar beside a resting form's focused field, the one that marks

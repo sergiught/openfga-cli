@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"fmt"
 	"strings"
 
 	lipgloss "charm.land/lipgloss/v2"
@@ -235,6 +236,11 @@ func (m Model) helpFooterText() string {
 // dialogContent returns the title and body for the current modal state, or
 // ("", "") when no dialog is open. The shell draws the box.
 func (m Model) dialogContent() (string, string) {
+	// The form's height follows what is typed and shown, so it is fitted to
+	// the box each time it is drawn.
+	if m.formDialogActive() {
+		m.fitForm()
+	}
 	switch {
 	case m.helpOpen:
 		return "Keybindings", m.helpBody()
@@ -344,6 +350,11 @@ func (m Model) dialogContent() (string, string) {
 				long = all
 			}
 		}
+		// As tall as all the models need, filtered or not, so the box does not
+		// move while a filter is typed: the filter's row, then three per model.
+		if n := len(m.modelsList.Model.Items()); n > 0 {
+			inner = clipRows(inner, 1+3*n)
+		}
 		return "Switch model", m.pickerBody(inner, long, short)
 	case m.section == secQuery && m.historyPicking:
 		return "Recent queries", m.pickerBody(m.historyList.View(), "↑↓ choose · / filter · enter rerun · esc cancel", "↑↓ · / · ↵ rerun · esc")
@@ -424,10 +435,31 @@ func (m Model) dialogFooter() string {
 	if !m.formDialogActive() {
 		return ""
 	}
-	if h := m.formHint(); h != "" {
-		return style.Faint.Render(h)
+	h := m.formHint()
+	if h == "" {
+		return ""
 	}
-	return ""
+	// Sized for the longest hint, so the box keeps its height on every field.
+	longest := m.formHintFor(m.formKind == formWriteAssertion)
+	if m.formClipped() {
+		at, n := m.form.Position()
+		h = fmt.Sprintf("field %d/%d · ", at, n) + h
+		longest = fmt.Sprintf("field %d/%d · ", n, n) + longest
+	}
+	pad := max(m.sh.DialogFooterRows(longest)-m.sh.DialogFooterRows(h), 0)
+	return strings.Repeat("\n", pad) + style.Faint.Render(h)
+}
+
+// formClipped reports whether the dialog's hint has to say which field is
+// focused: the form is taller than the rows it has beside the plain hint. A
+// dialog of three rows or fewer says so in its title instead.
+func (m Model) formClipped() bool {
+	if _, h := m.sh.DialogSize(); h <= 3 {
+		return false
+	}
+	_, n := m.form.Position()
+	_, rows := m.splitRows(m.formHintFor(m.formKind == formWriteAssertion))
+	return n > 1 && m.form.FullHeight() > rows
 }
 
 // fitForm sizes the open form to the dialog: the budget DialogSize gives,
@@ -439,7 +471,7 @@ func (m *Model) fitForm() {
 	w, _ := m.sh.DialogSize()
 	m.form.SetWidth(w)
 	_, rows := m.formRows()
-	m.form.SetHeight(rows)
+	m.form.SetHeight(m.form.FitHeight(rows))
 }
 
 // formRows splits the rows the open form dialog has for content (the budget
@@ -447,10 +479,20 @@ func (m *Model) fitForm() {
 // the form's own. The form comes first: it keeps two rows (label and input)
 // before anything above it does.
 func (m Model) formRows() (head, form int) {
+	// Sized for the longest hint, so moving onto the toggle never overflows.
+	hint := m.formHintFor(m.formKind == formWriteAssertion)
+	if m.form != nil && m.formClipped() {
+		_, n := m.form.Position()
+		hint = fmt.Sprintf("field %d/%d · ", n, n) + hint
+	}
+	return m.splitRows(hint)
+}
+
+// splitRows is formRows beside the given hint.
+func (m Model) splitRows(hint string) (head, form int) {
 	_, h := m.sh.DialogSize()
 	extra := 0
-	// Sized for the longest hint, so moving onto the toggle never overflows.
-	if hint := m.formHintFor(m.formKind == formWriteAssertion); hint != "" {
+	if hint != "" {
 		extra = m.sh.DialogFooterRows(hint) - 2
 	}
 	avail := h - extra
