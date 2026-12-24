@@ -165,6 +165,7 @@ type Config struct {
 	Icons                     string              `toml:"icons,omitempty"`
 	Motion                    string              `toml:"motion,omitempty"`
 	Appearance                string              `toml:"appearance,omitempty"`
+	Sidebar                   string              `toml:"sidebar,omitempty"`
 	PendingCredentialCleanups []CredentialCleanup `toml:"pending_credential_cleanup,omitempty" json:"-"`
 	Profiles                  map[string]Profile  `toml:"profiles"`
 
@@ -267,6 +268,16 @@ func (c *Config) IconsMode() string {
 // MotionMode returns the configured motion preference: "off" disables the
 // playground's animation, anything else leaves it automatic.
 func (c *Config) MotionMode() string { return c.Motion }
+
+// SidebarMode returns whether the playground's sidebar was left "open" or
+// "closed". Anything else is "", which lets the window's width decide.
+func (c *Config) SidebarMode() string {
+	switch c.Sidebar {
+	case "open", "closed":
+		return c.Sidebar
+	}
+	return ""
+}
 
 // resolvePath computes the config file path: an explicit OPENFGA_CONFIG wins,
 // otherwise the platform-appropriate default is used.
