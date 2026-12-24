@@ -260,7 +260,7 @@ func (m Model) answerView(w, rows int, onForm bool) string {
 	case r.badge:
 		s = m.checkCard(w, rows, false)
 	default:
-		s = listAnswer(r, w, rows, false, m.queryCopies())
+		s = listAnswer(m.worded(r), w, rows, false, m.queryCopies())
 	}
 	return clip(strings.Split(s, "\n"), w, rows)
 }

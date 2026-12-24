@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -236,6 +237,11 @@ type queryResultMsg struct {
 	// message and field is its index in the form.
 	ofField bool
 	field   int
+	// unchecked are the relations list-relations could not decide, why is what
+	// the server said about them, and note is why in the screen's words.
+	unchecked []string
+	why       error
+	note      string
 }
 
 // --- command builders ---
@@ -872,23 +878,62 @@ func listUsersCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, obj
 }
 
 // listRelationsCmd tests user against each of relations on object and reports
-// the ones that hold. The relations are resolved from the model by the caller
-// so the command stays independent of the graph.
+// the ones that hold, and the ones the server could not decide: the SDK's
+// ListRelations would read those as "no". The relations are resolved from the
+// model by the caller so the command stays independent of the graph.
 func listRelationsCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, user, object string, relations []string, qc queryCtx, gen int) tea.Cmd {
 	start := time.Now()
 	return func() tea.Msg {
-		res, err := cl.Relationships.ListRelations(ctx, &openfga.ListRelationsRequest{
-			User: user, Object: object, Relations: relations,
-			ContextualTuples: contextualTupleKeys(qc.contextual),
-			Context:          qc.context,
-		}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
-		ms := time.Since(start).Milliseconds()
-		if err != nil {
-			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms, vals: [3]string{user, object, ""}, mode: "list-relations", qctx: qc}
+		checks := make([]openfga.BatchCheckItem, len(relations))
+		for i, rel := range relations {
+			// By position: a relation name may not be a legal correlation ID.
+			checks[i] = openfga.BatchCheckItem{
+				TupleKey:         openfga.CheckRequestTupleKey{User: user, Relation: rel, Object: object},
+				ContextualTuples: contextualTupleKeys(qc.contextual),
+				Context:          qc.context,
+				CorrelationID:    strconv.Itoa(i),
+			}
 		}
-		title := user + " has these relations on " + object + ":"
-		vals := [3]string{user, object, ""}
-		return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, title: title, lines: res, ms: ms, vals: vals, mode: "list-relations", qctx: qc}
+		res, err := cl.Relationships.BatchCheckAll(ctx, &openfga.BatchCheckRequest{Checks: checks},
+			openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
+		ms := time.Since(start).Milliseconds()
+		msg := queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, ms: ms, vals: [3]string{user, object, ""}, mode: "list-relations", qctx: qc}
+		if err != nil {
+			msg.err = err
+			return msg
+		}
+		var said []string
+		for i, rel := range relations {
+			item, ok := res.Result[strconv.Itoa(i)]
+			why := "the server sent no result for a relation"
+			switch {
+			case ok && item.Error == nil:
+				if item.Allowed {
+					msg.lines = append(msg.lines, rel)
+				}
+				continue
+			case ok:
+				if m, _ := item.Error["message"].(string); m != "" {
+					why = m
+				} else {
+					why = "the server could not check a relation"
+				}
+			}
+			msg.unchecked = append(msg.unchecked, rel)
+			if !slices.Contains(said, why) {
+				said = append(said, why)
+			}
+		}
+		if len(said) > 0 {
+			msg.why = errors.New(strings.Join(said, "\n"))
+		}
+		// With nothing that holds, "no relation" would be a claim nobody made.
+		if len(msg.lines) == 0 && msg.why != nil {
+			msg.err = msg.why
+			return msg
+		}
+		msg.title = user + " has these relations on " + object + ":"
+		return msg
 	}
 }
 

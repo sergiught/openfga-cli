@@ -1026,7 +1026,13 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if msg.err != nil {
-			m.heard(msg.err)
+			// An error inside a reply that came back fine says nothing against
+			// the server.
+			if len(msg.unchecked) > 0 {
+				m.heard(nil)
+			} else {
+				m.heard(msg.err)
+			}
 			// The panel body shows the full error persistently (until the next
 			// query); no transient toast, so every query error looks the same.
 			m.status = "query failed"

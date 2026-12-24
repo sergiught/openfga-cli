@@ -808,7 +808,7 @@ func (m Model) queryBody() string {
 	}
 	// A list cut short is laid out again, so that it says how many it left out.
 	if len(out) > 0 && len(out) < len(core) && m.answerShown() && !m.result.badge {
-		out = strings.Split(listAnswer(m.result, w, len(out), true, m.queryCopies()), "\n")
+		out = strings.Split(listAnswer(m.worded(m.result), w, len(out), true, m.queryCopies()), "\n")
 	}
 	rows := []string{strip, formView}
 	rows = append(rows, out...)
@@ -895,14 +895,15 @@ func (m Model) renderResult() string {
 		// Short of the mode strip, the form's summary and the Result label.
 		return m.checkCard(w, h-3, true)
 	}
-	return listAnswer(m.result, w, 0, true, false)
+	return listAnswer(m.worded(m.result), w, 0, true, false)
 }
 
 // listAnswer is a list result: its chip and time, and what was found or a
 // sentence saying nothing was. In one column it has a title; in two the drawing
 // above asks the question, and a blank row stands for it. rows above 0 is how
 // many lines there are for it: a longer list ends saying how many it left out,
-// and, where copies, that y copies those too.
+// and, where copies, that y copies those too. Under the list stand the
+// relations that could not be checked, and why.
 func listAnswer(msg queryResultMsg, w, rows int, stacked, copies bool) string {
 	meta := style.Faint.Render(itoa(int(msg.ms)) + "ms")
 	head := []string{answerChip(msg) + "  " + meta, ""}
@@ -915,6 +916,14 @@ func listAnswer(msg queryResultMsg, w, rows int, stacked, copies bool) string {
 	if none := emptyAnswer(msg); none != "" {
 		return strings.Join(append(head, ansi.Wrap(none, max(w, 1), "")), "\n")
 	}
+	var tail []string
+	if rows != 1 { // one row is the chip's
+		tail = uncheckedRows(msg, w, rows-1)
+	}
+	// Where the rows are short the line under the chip goes before the list does.
+	if len(tail) > 0 && rows > 0 && rows-1-len(tail) < 2 {
+		head = head[:1]
+	}
 	part := style.TupleObject
 	switch msg.mode {
 	case "list-users":
@@ -922,7 +931,7 @@ func listAnswer(msg queryResultMsg, w, rows int, stacked, copies bool) string {
 	case "list-relations":
 		part = style.TupleRelation
 	}
-	room, used := rows-len(head), 0
+	room, used := rows-len(head)-len(tail), 0
 	var found []string
 	for _, l := range msg.lines {
 		row := style.Bullet() + " " + viz.Fg(part, safeText(l))
@@ -935,7 +944,10 @@ func listAnswer(msg queryResultMsg, w, rows int, stacked, copies bool) string {
 			break
 		}
 	}
-	if rows > 0 && used > room {
+	switch {
+	case rows > 0 && len(tail) > 0 && room < 1:
+		found = nil // the chip has the count
+	case rows > 0 && used > room:
 		for len(found) > 0 && used > room-1 {
 			used -= lipgloss.Height(found[len(found)-1])
 			found = found[:len(found)-1]
@@ -946,7 +958,34 @@ func listAnswer(msg queryResultMsg, w, rows int, stacked, copies bool) string {
 		}
 		found = append(found, style.Faint.Render(more))
 	}
-	return strings.Join(append(head, found...), "\n")
+	return strings.Join(append(append(head, found...), tail...), "\n")
+}
+
+// uncheckedRows are the lines under a list that name what could not be checked
+// and say why, at most rows of them when rows is above 0. The reason stays when
+// there is not room for both.
+func uncheckedRows(msg queryResultMsg, w, rows int) []string {
+	if len(msg.unchecked) == 0 {
+		return nil
+	}
+	names := make([]string, len(msg.unchecked))
+	for i, n := range msg.unchecked {
+		names[i] = viz.Fg(style.TupleRelation, safeText(n))
+	}
+	wrap := func(s string) []string { return strings.Split(ansi.Wrap(s, max(w, 1), ""), "\n") }
+	named := wrap("Not checked: " + strings.Join(names, ", "))
+	why := wrap(msg.note)
+	for i := range why {
+		why[i] = style.Warn.Render(why[i])
+	}
+	switch {
+	case rows <= 0 || len(named)+len(why) <= rows:
+		return append(named, why...)
+	case len(why) > rows:
+		why = why[:rows]
+		why[rows-1] = ansi.Truncate(why[rows-1], max(w-1, 0), "") + style.Warn.Render(icons.ASCII("…"))
+	}
+	return why
 }
 
 // historyStrip renders up to 5 chips for recent query results, newest

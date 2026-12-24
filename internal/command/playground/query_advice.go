@@ -2,6 +2,7 @@ package playground
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -27,13 +28,18 @@ func queryAdvice(err error) string {
 	return ""
 }
 
-// missingContext names the condition values the server said it was not given.
+// missingContext names the condition values the server said it was not given,
+// each once, in the order they came.
 func missingContext(err error) []string {
-	found := missingContextRE.FindStringSubmatch(err.Error())
-	if found == nil {
-		return nil
+	var names []string
+	for _, found := range missingContextRE.FindAllStringSubmatch(err.Error(), -1) {
+		for _, name := range strings.FieldsFunc(safeText(found[1]), func(r rune) bool { return r == ' ' || r == ',' }) {
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
 	}
-	return strings.FieldsFunc(safeText(found[1]), func(r rune) bool { return r == ' ' || r == ',' })
+	return names
 }
 
 func contextAdvice(names []string, switchedOn bool) string {
@@ -50,15 +56,28 @@ func contextAdvice(names []string, switchedOn bool) string {
 
 // answerError is the text that stands where a failed query's answer would.
 func (m Model) answerError(r queryResultMsg) string {
+	return m.failureText(r.err, r.qctx)
+}
+
+// worded is r with what is to be said about the relations it could not check.
+func (m Model) worded(r queryResultMsg) queryResultMsg {
+	if r.why != nil {
+		r.note = m.failureText(r.why, r.qctx)
+	}
+	return r
+}
+
+// failureText is the advice for err, or err itself, for a question asked with qc.
+func (m Model) failureText(err error, qc queryCtx) string {
 	// Someone who has the context on is not told to turn it on.
-	on := m.qShowContext || len(r.qctx.context) > 0 || len(r.qctx.contextual) > 0
-	if names := missingContext(r.err); on && len(names) > 0 {
+	on := m.qShowContext || len(qc.context) > 0 || len(qc.contextual) > 0
+	if names := missingContext(err); on && len(names) > 0 {
 		return contextAdvice(names, true)
 	}
-	if advice := queryAdvice(r.err); advice != "" {
+	if advice := queryAdvice(err); advice != "" {
 		return advice
 	}
-	return "error: " + errStr(r.err)
+	return "error: " + errStr(err)
 }
 
 // knownNoModel reports that the store was asked for its model and has none. A
