@@ -139,9 +139,9 @@ func (c *tupleList) key(k tea.KeyPressMsg) tea.Cmd {
 		if it, ok := c.list.Selected(); ok && ts != nil && it.Index < len(*ts) {
 			t := (*ts)[it.Index]
 			c.s.post(openMsg{c: &confirmDelete{
-				s: c.s, kind: "tuple", tuple: &t,
+				s: c.s, kind: "tuple", tuple: &t, at: c.at, index: it.Index,
 				ask:  "Delete this tuple?\n\n" + t.User + "\n" + t.Relation + " " + icons.Arrow() + " " + t.Object,
-				drop: func() { dropAt(ts, it.Index) },
+				drop: func() func() { return dropAt(ts, it.Index) },
 			}})
 		}
 		return nil

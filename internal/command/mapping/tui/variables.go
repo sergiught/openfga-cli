@@ -88,9 +88,9 @@ func (c *varList) key(k tea.KeyPressMsg) tea.Cmd {
 	case "d":
 		if it, ok := c.list.Selected(); ok && r != nil && it.Index < len(r.Variables) {
 			c.s.post(openMsg{c: &confirmDelete{
-				s: c.s, kind: "variable",
+				s: c.s, kind: "variable", at: c.at, index: it.Index,
 				ask:  fmt.Sprintf("Delete variable %q?", r.Variables[it.Index].Name),
-				drop: func() { dropAt(&r.Variables, it.Index) },
+				drop: func() func() { return dropAt(&r.Variables, it.Index) },
 			}})
 		}
 		return nil

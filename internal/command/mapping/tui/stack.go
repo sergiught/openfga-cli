@@ -141,7 +141,9 @@ func (st *Stack) settle(out *Outcome) tea.Cmd {
 		st.s.posted = st.s.posted[1:]
 		switch m := msg.(type) {
 		case docChangedMsg:
-			out.Changed = true
+			out.Changed, st.s.undo = true, nil
+		case deletedMsg:
+			out.Changed, st.s.undo = true, m.d
 		case toastMsg:
 			out.Toasts = append(out.Toasts, Toast{Text: m.text, Err: m.err})
 		case requestMsg:

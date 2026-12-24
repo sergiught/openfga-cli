@@ -363,6 +363,13 @@ func (w *workspace) paneKeys() []string {
 	if !slices.Contains(keys, "? help") {
 		keys = append(keys, "? help")
 	}
+	// Offered in the list deleted from, and first: a narrow footer drops hints
+	// from the end, and this one does not last.
+	if r, ok := st.top().(restorer); ok && w.undoable() {
+		if l, _ := r.restored(w.sess.undo); l != nil {
+			keys = append([]string{undoHint}, keys...)
+		}
+	}
 	return keys
 }
 
@@ -547,6 +554,11 @@ func (w *workspace) helpFront(dw int) string {
 		if label != "" {
 			rows = append(rows, [2]string{key, label})
 		}
+	}
+	// u works away from the list it is offered in, so the help says so there too.
+	if w.undoable() && !slices.Contains(keys, undoHint) {
+		key, label := splitHint(undoHint)
+		rows = append(rows, [2]string{key, label})
 	}
 	var parts []string
 	if len(rows) > 0 {

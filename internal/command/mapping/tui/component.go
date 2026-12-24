@@ -63,6 +63,8 @@ type Focus struct {
 type (
 	// docChangedMsg says the component edited the document.
 	docChangedMsg struct{}
+	// deletedMsg is docChangedMsg for a delete that can be undone.
+	deletedMsg struct{ d *deletion }
 	// doneMsg asks to close the component that posted it. result goes to the
 	// component underneath as a closedMsg, or to the host when there is none.
 	doneMsg struct{ result any }
@@ -115,6 +117,8 @@ type Session struct {
 	Findings []mapping.Finding
 
 	posted []tea.Msg
+
+	undo *deletion // the last delete, while it can be taken back
 }
 
 // NewSession starts the state the components on one host share.

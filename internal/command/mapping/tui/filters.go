@@ -140,9 +140,9 @@ func (c *filterList) key(k tea.KeyPressMsg) tea.Cmd {
 	case "d":
 		if it, ok := c.list.Selected(); ok && it.Index < len(r.Filters) {
 			c.s.post(openMsg{c: &confirmDelete{
-				s: c.s, kind: "filter",
+				s: c.s, kind: "filter", at: c.at, index: it.Index,
 				ask:  "Delete this filter?\n\n" + filterTitle(r.Filters[it.Index]),
-				drop: func() { dropAt(&r.Filters, it.Index) },
+				drop: func() func() { return dropAt(&r.Filters, it.Index) },
 			}})
 		}
 		return nil

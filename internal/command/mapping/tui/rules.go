@@ -251,13 +251,15 @@ func (c *rulesHub) filterView(w int) string { return c.list.FilterView(w) }
 
 func (c *rulesHub) filterApplied() bool { return c.list.FilterApplied() }
 
-// confirmDelete asks before something the user wrote is deleted. There is no
-// undo.
+// confirmDelete asks before something the user wrote is deleted.
 type confirmDelete struct {
 	s         *Session
 	kind, ask string
+	name      string         // a rule's or a test's
+	at        Focus          // the rule or iterator a tuple, filter or variable is in
+	index     int            // the item's place in its list
 	tuple     *mapping.Tuple // a tuple delete only: its parts take their colours
-	drop      func()
+	drop      func() func()  // removes the item and returns what puts it back
 }
 
 // newConfirmDelete asks before rule i is deleted.
@@ -266,16 +268,19 @@ func newConfirmDelete(s *Session, i int) *confirmDelete {
 	if r := s.rule(i); r != nil {
 		name = r.Name
 	}
-	return &confirmDelete{s: s, kind: "rule", ask: fmt.Sprintf("Delete rule %q?", name), drop: func() {
-		dropAt(&s.Doc.Rules, i)
-	}}
+	return &confirmDelete{s: s, kind: "rule", name: name, index: i, ask: fmt.Sprintf("Delete rule %q?", name),
+		drop: func() func() { return dropAt(&s.Doc.Rules, i) }}
 }
 
-// dropAt removes item i, if there is one.
-func dropAt[T any](items *[]T, i int) {
-	if i >= 0 && i < len(*items) {
-		*items = slices.Delete(*items, i, i+1)
+// dropAt removes item i, if there is one, and returns what puts it back. It
+// keeps a copy of the item: slices.Delete writes into the list's own array.
+func dropAt[T any](items *[]T, i int) func() {
+	if i < 0 || i >= len(*items) {
+		return nil
 	}
+	item := (*items)[i]
+	*items = slices.Delete(*items, i, i+1)
+	return func() { *items = slices.Insert(*items, i, item) }
 }
 
 func (c *confirmDelete) Update(msg tea.Msg) (component, tea.Cmd) {
@@ -285,12 +290,15 @@ func (c *confirmDelete) Update(msg tea.Msg) (component, tea.Cmd) {
 	}
 	switch k.String() {
 	case "y":
-		c.drop()
-		c.s.post(docChangedMsg{})
+		if put := c.drop(); put != nil {
+			d := &deletion{kind: c.kind, name: c.name, at: c.at, index: c.index, put: put}
+			c.s.post(deletedMsg{d})
+			c.s.post(toastMsg{text: d.deletedToast()})
+		}
 		c.s.post(doneMsg{})
 	case "n", "esc", "enter":
 		// enter cancels: every other screen trains it as "proceed", so going on
-		// out of habit would destroy a rule with no undo. Only y deletes.
+		// out of habit would destroy what the user wrote. Only y deletes.
 		c.s.post(doneMsg{})
 	}
 	return c, nil

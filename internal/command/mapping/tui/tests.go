@@ -515,7 +515,6 @@ func newConfirmTestDelete(s *Session, i int) *confirmDelete {
 	if i >= 0 && i < len(s.Doc.Tests) {
 		name = s.Doc.Tests[i].Name
 	}
-	return &confirmDelete{s: s, kind: "test", ask: fmt.Sprintf("Delete test %q?", name), drop: func() {
-		dropAt(&s.Doc.Tests, i)
-	}}
+	return &confirmDelete{s: s, kind: "test", name: name, index: i, ask: fmt.Sprintf("Delete test %q?", name),
+		drop: func() func() { return dropAt(&s.Doc.Tests, i) }}
 }

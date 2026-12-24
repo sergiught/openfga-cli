@@ -260,6 +260,7 @@ func (w *workspace) reload() tea.Cmd {
 		}
 		dropped := w.dropPlan("the file was reloaded")
 		w.file, w.fresh, w.dirty = nil, false, false
+		w.sess.undo = nil
 		w.gen++ // as below: an edit's tick in flight is stale
 		w.enterLoadError(findings)
 		return dropped
@@ -271,7 +272,7 @@ func (w *workspace) reload() tea.Cmd {
 	w.file, w.fresh, w.dirty = f, false, false
 	w.gen++ // an edit's tick still in flight would check what this replaced
 	w.doc = *f.Doc
-	w.loadErr = nil
+	w.loadErr, w.sess.undo = nil, nil
 	w.sess.ReadOnly = !f.Editable
 	cmds := []tea.Cmd{w.rebuild(), w.toast("reloaded "+w.path, false)}
 	if w.modelDue {

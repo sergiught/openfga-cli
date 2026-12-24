@@ -66,6 +66,10 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 	if w.overlay != nil {
 		return w.route(overlayPane, k)
 	}
+	// Ahead of the panes, where u is also a list's page up.
+	if s == "u" && w.undoable() {
+		return w.undo()
+	}
 	// In load-error mode the panes hold only a message, so e belongs to the
 	// workspace on every one of them, the Tests list's jump included.
 	if !typing && s == "e" && w.loadErr != nil {
