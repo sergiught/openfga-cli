@@ -7,6 +7,8 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/modeltest"
+
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 )
 
 // wrapTreeModel is a 60x12 Tests panel with one file named file and one
@@ -95,9 +97,9 @@ func TestWorkbenchTreeWrapsLongFileName(t *testing.T) {
 	if below >= treeH {
 		t.Fatalf("test setup: row %d is below the %d-row tree", below, treeH)
 	}
-	got, ok := m.wbNodeAt(below)
-	if !ok || got != 1 {
-		t.Errorf("wbNodeAt(%d) = %d, %v; want node 1 (the first test)", below, got, ok)
+	_, regions := hit.Scan(m.wbTreeBody(w, h), "", nil)
+	if got, ok := regions.Press(0, below); !ok || got.ID != "do:node:1" {
+		t.Errorf("row %d = %q, %v; want node 1 (the first test)", below, got.ID, ok)
 	}
 	if rows := treeBodyRows(m); len(rows) > treeH {
 		t.Errorf("tree body has %d rows, taller than treeH %d", len(rows), treeH)

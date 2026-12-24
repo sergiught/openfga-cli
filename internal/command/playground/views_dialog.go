@@ -101,6 +101,7 @@ func (m Model) helpBody() string {
 		{"esc / q", "back to sections; clears a filter first"},
 		{"q", "quit (from sections)"},
 		{"ctrl+k", "command palette (ctrl+k or esc closes it)"},
+		{"ctrl+b", "show or hide the sidebar"},
 		{"ctrl+l", "redraw the screen"},
 		{"ctrl+g", "cycle glyphs (nerdfont / unicode / off)"},
 		{"?", "toggle this help"},
@@ -247,7 +248,7 @@ func (m Model) dialogContent() (string, string) {
 	case m.formErr != "":
 		w, _ := m.sh.DialogSize()
 		return "Error", style.Failure.Width(w).Render(safeMultiline(m.formErr)) +
-			"\n\n" + style.Faint.Render(icons.ASCII("enter dismiss · esc close"))
+			"\n\n" + style.Faint.Render(icons.ASCII(pressable("enter dismiss · esc close")))
 	case m.opt.dialog:
 		return "Write optimized model?", m.writeDialogBody()
 	case m.confirm != nil:
@@ -256,9 +257,9 @@ func (m Model) dialogContent() (string, string) {
 		if c.require != "" {
 			body += style.Faint.Render("Type "+safeText(c.require)+" to confirm:") +
 				"\n" + style.Value.Render("> "+safeText(c.input)) + confirmCursor(c) +
-				"\n\n" + style.Faint.Render(icons.ASCII("enter confirm · esc cancel"))
+				"\n\n" + style.Faint.Render(icons.ASCII(pressable("enter confirm · esc cancel")))
 		} else {
-			body += "\n\n" + style.Faint.Render(icons.ASCII("y confirm · n / esc / enter cancel"))
+			body += "\n\n" + style.Faint.Render(icons.ASCII(pressable("y confirm · n / esc / enter cancel")))
 		}
 		if c.require != "" {
 			return m.confirmTitle(c), body
@@ -272,11 +273,11 @@ func (m Model) dialogContent() (string, string) {
 		if m.paletteCompact() {
 			// No title or spacer rows: the list gets the room.
 			w, _ := m.sh.DialogSize()
-			hint := shell.WrapHint(icons.ASCII("↑↓ · ↵ run · esc"), w)
+			hint := shell.WrapHint(icons.ASCII(pressable("↑↓ · ↵ run · esc")), w)
 			list := clipRows(m.paletteList.View(), m.sh.DialogBodyRows(false)-1-strings.Count(hint, "\n")-1)
 			return "", prompt + "\n" + list + "\n" + style.Faint.Render(hint)
 		}
-		return "Command palette", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render(icons.ASCII("↑↓ choose · ↵ run · esc close"))
+		return "Command palette", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render(icons.ASCII(pressable("↑↓ choose · ↵ run · esc close")))
 	case m.wb.newPromptOpen:
 		// The note row: the error, else the path the name will become.
 		dw, _ := m.sh.DialogSize()
@@ -293,7 +294,7 @@ func (m Model) dialogContent() (string, string) {
 		}
 		return "New test file", style.Faint.Render("in "+safeText(m.wb.newPromptDir)+"/") +
 			"\n" + style.Value.Render("> "+safeText(m.wb.newPromptInput)) +
-			"\n" + note + "\n" + style.Faint.Render(icons.ASCII("enter create · esc cancel"))
+			"\n" + note + "\n" + style.Faint.Render(icons.ASCII(pressable(m.outsideNote("enter create · esc cancel"))))
 	case m.formKind == formCreateStore:
 		return "Create Store", m.form.View()
 	case m.formKind == formWriteTuple:
@@ -446,7 +447,15 @@ func (m Model) dialogFooter() string {
 		h = fieldOf(at, n) + h
 	}
 	pad := max(m.sh.DialogFooterRows(longest)-m.sh.DialogFooterRows(h), 0)
-	return strings.Repeat("\n", pad) + style.Faint.Render(h)
+	return strings.Repeat("\n", pad) + style.Faint.Render(pressable(m.outsideNote(h)))
+}
+
+// outsideNote is the hint of a dialog that a press beside it did not close.
+func (m Model) outsideNote(hint string) string {
+	if m.formNote {
+		return "esc discards what you typed"
+	}
+	return hint
 }
 
 // fieldOf is the hint's note of which field is focused.

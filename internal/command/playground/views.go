@@ -2,6 +2,7 @@ package playground
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/list"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
@@ -30,10 +32,10 @@ func (m Model) View() tea.View {
 	// reporting simply never send the event; Ctrl+L stays the manual fallback.
 	v.ReportFocus = true
 	v.BackgroundColor = style.ViewBackground()
-	// Enable wheel events so the scrollable panes (model graph, resolution tree)
-	// respond to the mouse. Note: this captures the mouse, so native terminal
+	// Report the mouse, moves included, for presses, the wheel and the hover
+	// colour. Note: this captures the mouse, so native terminal
 	// text selection then needs Shift held.
-	v.MouseMode = tea.MouseModeCellMotion
+	v.MouseMode = tea.MouseModeAllMotion
 	return v
 }
 
@@ -84,6 +86,15 @@ func (m Model) viewString() string {
 		}
 	}
 	dlgTitle, dlgBody := m.dialogContent()
+	// While something is being typed, a pressed hint is that key and no more.
+	if dlgBody != "" || m.editorOpen || m.filterTyping() || m.section == secQuery && m.editing {
+		st.Typing = slices.Clone(tail)
+		for _, a := range acts {
+			st.Typing = append(st.Typing, a.Key+" "+a.Label)
+		}
+	}
+	m.sh.SetCommandBar(commandBar(m.editorOpen))
+	m.sh.SetHover(m.hover)
 	if m.formDialogActive() {
 		// A short dialog scrolls its fields, so its title says how many there are.
 		if _, h := m.sh.DialogSize(); h <= 3 {
@@ -137,6 +148,12 @@ func (m Model) viewString() string {
 	m.sh.SetLogoProgress(m.clock.Linear("logo"))
 	m.sh.SetFocus(m.focus)
 	return m.sh.View()
+}
+
+// commandBar is the line that opens the command palette, dim while the DSL
+// editor has the keyboard.
+func commandBar(dim bool) shell.CommandBar {
+	return shell.CommandBar{Prompt: "Go to a section, find a tuple or run a command", Key: "ctrl+k", Dim: dim}
 }
 
 // dialogOpen reports whether a modal dialog is showing.
@@ -338,7 +355,7 @@ func (m Model) sectionBody() string {
 			w, h := m.contentSize()
 			body = m.optimizerBody(w, h)
 		} else {
-			body = m.graphVP.View()
+			body = hit.Area("scroll:graph", m.graphVP.View())
 			if m.graphHeader != "" {
 				body = m.graphHeader + "\n\n" + body
 			}
@@ -420,7 +437,7 @@ func (m Model) listWidth(w int) int {
 	return listPaneWidth(w)
 }
 
-// narrowPaneBelow is the main-pane width (a 110-column window) under which a
+// narrowPaneBelow is the main-pane width (a 90-column window) under which a
 // list's detail pane no longer sits beside it: split rows would be cut or
 // wrapped mid-identifier, so the list keeps the whole width and the detail
 // opens full-width on tab.
@@ -507,6 +524,8 @@ func (m Model) editorBody() string {
 	if n := strings.Count(pane, "\n") + 1; n < rows {
 		pane += strings.Repeat("\n", rows-n)
 	}
+	// Padded, so a press past the end of a line still lands on it.
+	pane = hit.Area("scroll:editor", lipgloss.NewStyle().Width(w).Render(pane))
 	return pane + "\n" + strings.Join(footer, "\n")
 }
 
@@ -602,12 +621,6 @@ const (
 	resHeaderSep  = " · " // visible separator between the labels
 )
 
-// resHeaderZones holds the absolute column ranges [start,end) of the clickable
-// segments in the resolution header, for handleClick's hit-testing.
-type resHeaderZones struct {
-	full, path [2]int
-}
-
 // resGap is the number of blank rows between the header and the tree in a pane
 // of h rows: one, unless that would leave the tree fewer than three.
 func resGap(h int) int {
@@ -617,19 +630,16 @@ func resGap(h int) int {
 	return 0
 }
 
-// resHeader builds the resolution-view header line — the checked tuple and the
-// "full tree · ACL path" toggle — and returns the clickable segments' absolute
-// column ranges given the main body's left column bx. The head string is
-// independent of bx (only the zones consume it), so the renderer can pass bx=0
-// and ignore the zones.
-func (m Model) resHeader(bx int) (head string, zones resHeaderZones) {
+// resHeader builds the resolution-view header line: the checked tuple and the
+// "full tree · ACL path" toggle.
+func (m Model) resHeader() string {
 	full, path := style.Faint.Render(resToggleFull), style.Faint.Render(resTogglePath)
 	if m.resPathOnly {
 		path = style.Heading.Render(resTogglePath)
 	} else {
 		full = style.Heading.Render(resToggleFull)
 	}
-	views := full + " " + style.Faint.Render("·") + " " + path
+	views := hit.Mark("do:path:full", full) + " " + style.Faint.Render("·") + " " + hit.Mark("do:path:acl", path)
 	const gap = "   "
 	// The switch is always shown whole, so it can be clicked at any width: the
 	// tuple gives way to it and to the note, and then the note to it.
@@ -641,27 +651,11 @@ func (m Model) resHeader(bx int) (head string, zones resHeaderZones) {
 	}
 	checked = ansi.Truncate(checked, max(1, room-lipgloss.Width(note)), "…")
 	prefix := ansi.Truncate(checked+note, room, "…") + gap
-	head = prefix + views
-
-	// Walk the line left-to-right, recording each clickable label's range as we
-	// advance the column cursor past every rendered segment.
-	col := bx + lipgloss.Width(prefix)
-	zones.full = span(&col, resToggleFull)
-	col += lipgloss.Width(resHeaderSep)
-	zones.path = span(&col, resTogglePath)
-	return head, zones
-}
-
-// span records [start,end) for a label of the given text at *col, advancing
-// *col past its rendered width.
-func span(col *int, label string) [2]int {
-	start := *col
-	*col += lipgloss.Width(label)
-	return [2]int{start, *col}
+	return prefix + views
 }
 
 // queryModeGap separates the mode labels, each as wide as its fill
-// (queryModeWidth); mouse.go hit-tests against both.
+// (queryModeWidth).
 const queryModeGap = " "
 
 // queryModeIndent puts the first mode's name over the fields' labels, which
@@ -698,9 +692,9 @@ func (m Model) queryLayout() (body string, formTop int) {
 
 	// Resolution tree takes over the panel when open.
 	if m.showRes && m.resTree != nil {
-		head, _ := m.resHeader(0)
+		head := m.resHeader()
 		_, h := m.contentSize()
-		return head + "\n" + strings.Repeat("\n", resGap(h)) + m.resVP.View(), -1
+		return head + "\n" + strings.Repeat("\n", resGap(h)) + hit.Area("scroll:res", m.resVP.View()), -1
 	}
 
 	// Mode selector: every query mode is shown as a strip with the active one
@@ -716,6 +710,9 @@ func (m Model) queryLayout() (body string, formTop int) {
 		}
 		segs[i] = lipgloss.NewStyle().Padding(0, 1).Foreground(style.Faintc).Render(name)
 	}
+	for i := range segs {
+		segs[i] = hit.Mark("do:mode:"+strconv.Itoa(i), segs[i])
+	}
 	strip := queryModeIndent + strings.Join(segs, queryModeGap)
 
 	w, h := m.contentSize()
@@ -727,7 +724,8 @@ func (m Model) queryLayout() (body string, formTop int) {
 		// modes sit either side (tab / shift+tab outside the fields, or a click
 		// on a cue).
 		cue := style.Faint
-		strip = cue.Render(icons.ASCII("‹")) + segs[m.qmode] + cue.Render(icons.ASCII("›"))
+		strip = hit.Mark("do:mode:prev", cue.Render(icons.ASCII("‹"))) + segs[m.qmode] +
+			hit.Mark("do:mode:next", cue.Render(icons.ASCII("›")))
 	}
 	// The form's natural height, to tell whether everything fits at once.
 	m.qform.SetHeight(1 << 20)
@@ -1278,9 +1276,9 @@ func (m Model) relationCount() int {
 // first item stays on screen at the smallest sizes.
 func (m Model) pickerBody(list, long, short string) string {
 	w, h := m.sh.DialogSize()
-	hint := icons.ASCII(long)
+	hint := icons.ASCII(pressable(long))
 	if h <= 3 && ansi.StringWidth(hint) > w { // only the small regime swaps in the short hint
-		hint = icons.ASCII(short)
+		hint = icons.ASCII(pressable(short))
 	}
 	hint = shell.WrapHint(hint, w)
 	return clipRows(list, m.sh.DialogBodyRows(true)-strings.Count(hint, "\n")-1) + "\n" + style.Faint.Render(hint)

@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/extedit"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
@@ -673,8 +675,13 @@ func (m Model) wbTreeBody(w, h int) string {
 	render := func(height int) string {
 		top := wbTreeTop(nodeIdx, selLine, height)
 		end := min(top+height, len(lines))
-		body := strings.Join(lines[top:end], "\n")
-		return lipgloss.NewStyle().Width(w).Height(height).Render(body)
+		rows := slices.Clone(lines[top:end])
+		for i := range rows {
+			if n := nodeIdx[top+i]; n >= 0 {
+				rows[i] = hit.Mark("do:node:"+strconv.Itoa(n), lipgloss.NewStyle().Width(w).Render(rows[i]))
+			}
+		}
+		return hit.Area("list:tests", lipgloss.NewStyle().Width(w).Height(height).Render(strings.Join(rows, "\n")))
 	}
 
 	treeH, detailH := m.wbLayout(h)
@@ -689,17 +696,14 @@ func (m Model) wbTreeBody(w, h int) string {
 	// of being silently clipped — and can be wheel-scrolled (detailScroll) to reach
 	// the rest without resizing the terminal.
 	detail := lipgloss.NewStyle().Width(w).Height(detailH).Render(capLinesAt(card, m.wb.detailScroll, detailH))
-	return lipgloss.JoinVertical(lipgloss.Left, render(treeH), sep, detail)
+	return lipgloss.JoinVertical(lipgloss.Left, render(treeH), sep, hit.Area("scroll:detail", detail))
 }
 
 // wbTreeRowNodes builds the Tests navigator tree's display lines in the same
 // order wbTreeBody renders them, alongside selLine (the row the current
 // selection falls on) and nodeIdx, a parallel slice giving each line's
 // wbVisibleNodes index (-1 for the non-selectable summary/blank/header
-// lines). Splitting this out of wbTreeBody lets wbNodeAt window nodeIdx
-// exactly the way wbTreeBody windows lines, so a
-// mouse click always resolves to whatever file/test row is actually drawn —
-// the same rows up/k and down/j move between.
+// lines): the same rows up/k and down/j move between, and a press selects.
 func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
 	lines = []string{m.wbSummaryLine(), "", style.Faint.Render(safeText(wbTestsDir(m.wb.workspace)) + "/")}
 	nodeIdx = []int{-1, -1, -1}
@@ -767,9 +771,8 @@ func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
 // navigator tree and (when m.wb.verbose is on) the section-header separator
 // plus detail card below it: detailH is 0 when there's nothing to show
 // (verbose off, or the detail card is empty), in which case the tree gets the
-// whole pane. Shared by wbTreeBody (rendering), handleWheel (routing wheel
-// scroll to the tree vs. the detail pane) and wbNodeAt (click hit-testing) so
-// all three agree on where the tree ends and the detail begins. Critically,
+// whole pane. Shared by wbTreeBody (rendering) and the wheel (which clamps the
+// detail's scroll). Critically,
 // it never lets tree+separator+detail together exceed h: for an extremely
 // short pane it shrinks the detail share first, and drops the separator/detail
 // entirely (tree gets all of h) rather than overflow by even one row.
@@ -793,28 +796,6 @@ func (m Model) wbLayout(h int) (treeH, detailH int) {
 		}
 	}
 	return treeH, detailH
-}
-
-// wbNodeAt maps a click at row y (0-based, relative to the top of the Tests
-// pane) to the visible-node index drawn there, mirroring the exact scrolling
-// window wbTreeBody renders — so clicking a row always selects whatever
-// file/test is actually shown on that row, consistent with keyboard
-// navigation (up/k, down/j). ok is false when y falls outside the tree's
-// share of the pane (see wbLayout) or lands on a non-selectable row (the
-// summary/blank/header lines).
-func (m Model) wbNodeAt(y int) (int, bool) {
-	_, h := m.contentSize()
-	treeH, _ := m.wbLayout(h)
-	if y < 0 || y >= treeH {
-		return 0, false
-	}
-	_, selLine, nodeIdx := m.wbTreeRowNodes()
-	top := wbTreeTop(nodeIdx, selLine, treeH)
-	i := top + y
-	if i < 0 || i >= len(nodeIdx) || nodeIdx[i] < 0 {
-		return 0, false
-	}
-	return nodeIdx[i], true
 }
 
 // wbTreeTop is the first-line offset of the h-row window wbTreeBody draws from

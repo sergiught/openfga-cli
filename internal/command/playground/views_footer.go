@@ -565,7 +565,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 		}
 		// From the sidebar a key that would act on an unselected row does
 		// nothing, so it is not advertised there.
-		if tok := footerKeyToken(g[0]); m.focus == shell.FocusSidebar && len(tok) == 1 && !m.sidebarReplays(tok) {
+		if tok := shell.KeyToken(g[0]); m.focus == shell.FocusSidebar && len(tok) == 1 && !m.sidebarReplays(tok) {
 			continue
 		}
 		acts = append(acts, shell.Action{Key: g[0], Label: g[1]})

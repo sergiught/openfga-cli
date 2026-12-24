@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/cli"
@@ -20,54 +23,22 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
-func TestAPILogTabAtMapsClickToTab(t *testing.T) {
-	m := apiLogModel(sampleEntry())
-	bx, by := m.sh.MainBodyOrigin()
-	w, _ := m.contentSize()
-	rx := bx + apiLogListWidth(w) + detailGutter + apiLogCardPad
-	y := by + 1 // the status line precedes the strip
-
-	if i, ok := m.apiLogTabAt(rx, y); !ok || i != 0 {
-		t.Fatalf("click on first tab = (%d,%v), want (0,true)", i, ok)
-	}
-	// Third tab ("Resp Headers") sits past "Req Headers" and "Req Body" and their
-	// two-space separators.
-	x3 := rx + len("Req Headers") + 2 + len("Req Body") + 2
-	if i, ok := m.apiLogTabAt(x3, y); !ok || i != 2 {
-		t.Fatalf("click on third tab = (%d,%v), want (2,true)", i, ok)
-	}
-	if _, ok := m.apiLogTabAt(rx, y-1); ok {
-		t.Fatal("a click above the strip must not hit a tab")
-	}
-	if _, ok := m.apiLogTabAt(bx, y); ok {
-		t.Fatal("a click over the list pane must not hit a tab")
-	}
-}
-
-// On a narrow terminal the tab strip needs a second row. Those labels are drawn
-// and must be clickable: hit-testing a fixed single row left them dead.
-func TestAPILogTabAtMapsClickOnAWrappedRow(t *testing.T) {
-	m := apiLogModel(sampleEntry())
-	m.sh.SetSize(93, 30) // narrow enough that the 46-column strip wraps
-	m.refreshAPILogVP()
-
-	bx, by := m.sh.MainBodyOrigin()
-	w, _ := m.contentSize()
-	lw := apiLogListWidth(w)
-	rows := apiLogTabLayout(apiLogInnerW(w))
-	if len(rows) < 2 {
-		t.Fatalf("expected the strip to wrap at this width, got %d row(s)", len(rows))
-	}
-
-	// The first label of the second row.
-	second := rows[1][0]
-	rx := bx + lw + detailGutter + apiLogCardPad
-	if i, ok := m.apiLogTabAt(rx, by+2); !ok || i != second {
-		t.Fatalf("click on the wrapped row = (%d,%v), want (%d,true)", i, ok, second)
-	}
-	// A row past the end of the strip still misses.
-	if _, ok := m.apiLogTabAt(rx, by+1+len(rows)); ok {
-		t.Error("a click below the last strip row must not hit a tab")
+func TestAPILogTabsAnswerToAPress(t *testing.T) {
+	// The narrower window wraps the strip onto a second row.
+	for _, size := range [][2]int{{150, 42}, {100, 30}} {
+		m := playground(t, size[0], size[1])
+		m.recorder = apilog.NewRecorder(apiLogHistory)
+		m.recorder.Add(sampleEntry())
+		m = clickID(t, m, nav(secAPILogs))
+		for i := len(apiLogTabs) - 1; i >= 0; i-- {
+			id := "do:tab:" + strconv.Itoa(i)
+			view := strings.Split(seen(m), "\n")
+			r, ok := m.sh.Regions().Find(id)
+			require.True(t, ok, "no %s at %v\n%s", id, size, seen(m))
+			assert.Equal(t, apiLogTabs[i], ansi.Cut(view[r.Y], r.X, r.X+r.W))
+			m = clickID(t, m, id)
+			assert.Equal(t, i, m.apiLogTab)
+		}
 	}
 }
 
@@ -323,9 +294,9 @@ func TestAPILogJKScrollDetail(t *testing.T) {
 	m := Model{sh: sh, recorder: rec, apiLogPretty: true, section: secAPILogs}
 	m.refreshAPILogVP()
 	m = pressAPILog(m, "tab")
-	m = pressAPILog(m, "tab")
-	m = pressAPILog(m, "tab")
-	m = pressAPILog(m, "tab") // Resp Body (overflows)
+	for m.apiLogTab != 3 { // Resp Body, which overflows
+		m = pressAPILog(m, "tab")
+	}
 	if m.apiLogVP.TotalLineCount() <= m.apiLogVP.Height() {
 		t.Fatal("content fits; nothing to scroll")
 	}
@@ -362,28 +333,22 @@ func TestAPILogHelpAndFooterAdvertiseKeys(t *testing.T) {
 }
 
 func TestAPILogWheelScrollsDetailBody(t *testing.T) {
-	sh := shell.New()
-	sh.SetSize(100, 10)
-	rec := apilog.NewRecorder(apiLogHistory)
+	m := sizedModel(t, 100, 14)
+	m.recorder = apilog.NewRecorder(apiLogHistory)
 	big := `{"objects":[` + strings.Repeat(`"document:xxxxxxxxxxxxxxxxxxxx",`, 60) + `"end"]}`
-	rec.Add(apilog.Entry{
+	m.recorder.Add(apilog.Entry{
 		Method: "POST", URL: "https://api.example/list", Status: 200, StatusText: "200 OK",
 		RespBody: []byte(big),
 	})
-	m := Model{sh: sh, recorder: rec, apiLogPretty: true, section: secAPILogs}
+	m.apiLogPretty, m.section, m.focus = true, secAPILogs, shell.FocusPanel
 	m.refreshAPILogVP()
-	m = pressAPILog(m, "tab")
-	m = pressAPILog(m, "tab")
-	m = pressAPILog(m, "tab") // Resp Body (overflows)
-	if m.apiLogVP.TotalLineCount() <= m.apiLogVP.Height() {
-		t.Skip("content fits; nothing to scroll")
+	for m.apiLogTab != 3 { // Resp Body, which overflows
+		m = pressAPILog(m, "tab")
 	}
-	bx, by := m.sh.MainBodyOrigin()
-	w, _ := m.contentSize()
-	x := bx + apiLogListWidth(w) + detailGutter + 2 // into the detail pane
-	nm, _ := m.handleWheel(tea.MouseWheelMsg{X: x, Y: by + 2, Button: tea.MouseWheelDown})
-	m = nm.(Model)
-	if m.apiLogVP.YOffset() == 0 {
+	if m.apiLogVP.TotalLineCount() <= m.apiLogVP.Height() {
+		t.Fatal("setup: the body fits, so there is nothing to scroll")
+	}
+	if m = wheelID(t, m, "scroll:apilog", 1); m.apiLogVP.YOffset() == 0 {
 		t.Fatal("wheel over the detail pane should scroll the body")
 	}
 }

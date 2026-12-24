@@ -9,6 +9,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -48,8 +49,8 @@ func checkKey(k openfga.TupleKey) openfga.CheckRequestTupleKey {
 	return openfga.CheckRequestTupleKey{User: k.User, Relation: k.Relation, Object: k.Object}
 }
 
-// A row is only as wide as its list: a click or the wheel over the detail
-// beside it leaves the selection alone.
+// A row is only as wide as its list: a click over the detail beside it leaves
+// the selection alone, and the wheel never moves the selection at all.
 func TestMouseOverTheDetailLeavesTheListAlone(t *testing.T) {
 	for name, sec := range listSections {
 		t.Run(name, func(t *testing.T) {
@@ -74,14 +75,17 @@ func TestMouseOverTheDetailLeavesTheListAlone(t *testing.T) {
 				{"the detail's end", bx + w - 1, 0},
 			} {
 				lst.SelectIndex(0)
+				m.View()
+				m.guard = hit.Repeat{}
 				m, _ = send(t, m, tea.MouseClickMsg{X: tc.x, Y: row, Button: tea.MouseLeft})
 				if got := lst.Model.Index(); got != tc.want {
 					t.Errorf("a click on %s selects row %d, want %d", tc.at, got, tc.want)
 				}
 				lst.SelectIndex(0)
+				m.View()
 				m, _ = send(t, m, tea.MouseWheelMsg{X: tc.x, Y: row, Button: tea.MouseWheelDown})
-				if got := lst.Model.Index(); got != tc.want {
-					t.Errorf("the wheel over %s selects row %d, want %d", tc.at, got, tc.want)
+				if got := lst.Model.Index(); got != 0 {
+					t.Errorf("the wheel over %s selects row %d, want 0", tc.at, got)
 				}
 			}
 		})
@@ -91,7 +95,7 @@ func TestMouseOverTheDetailLeavesTheListAlone(t *testing.T) {
 // Without a detail beside it the list has the whole pane, so its rows do too.
 func TestClickAtTheEndOfAFullWidthRowSelectsIt(t *testing.T) {
 	for name, m := range map[string]Model{
-		"narrow":  twoRowsEach(t, 90),
+		"narrow":  twoRowsEach(t, 85),
 		"compact": func() Model { m, _ := send(t, sectionOf(twoRowsEach(t, 150), secTuples), key("v")); return m }(),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -103,6 +107,7 @@ func TestClickAtTheEndOfAFullWidthRowSelectsIt(t *testing.T) {
 				row++
 			}
 			m.tuplesList.SelectIndex(0)
+			m.View()
 			m, _ = send(t, m, tea.MouseClickMsg{X: bx + w - 1, Y: row, Button: tea.MouseLeft})
 			if got := m.tuplesList.Model.Index(); got != 1 {
 				t.Errorf("row %d selected, want 1", got)

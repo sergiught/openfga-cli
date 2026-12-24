@@ -263,6 +263,7 @@ func buildQueryForm(mode string, w int, showContext bool, g fga.Graph) *field.Fo
 	f := field.NewForm(fields...)
 	f.SetWidth(w)
 	f.SetResting("enter to type")
+	f.SetName("query")
 	return f
 }
 
@@ -283,6 +284,7 @@ func (m *Model) refreshQuerySuggestions() {
 func buildCreateStoreForm(w int) *field.Form {
 	f := field.NewForm(field.NewExample("Store name", "my-store").WithValidate(vStoreName).WithSubmitCheck(vRequired("store name required")))
 	f.SetWidth(w)
+	f.SetName("form")
 	return f
 }
 
@@ -307,6 +309,7 @@ func buildWriteTupleForm(w int, g fga.Graph) *field.Form {
 	}
 	f := field.NewForm(fields...)
 	f.SetWidth(w)
+	f.SetName("form")
 	return f
 }
 
@@ -333,6 +336,7 @@ func buildTupleFilterForm(w int, cur tupleFilter, g fga.Graph) *field.Form {
 	f = field.NewForm(fields...)
 	f.SetWidth(w)
 	f.SetValues([]string{cur.User, cur.Relation, cur.Object})
+	f.SetName("form")
 	return f
 }
 
@@ -361,6 +365,7 @@ func buildWriteAssertionForm(w int, g fga.Graph) *field.Form {
 	f := field.NewForm(fields...)
 	f.SetWidth(w)
 	syncAssertionContext(f)
+	f.SetName("form")
 	return f
 }
 
@@ -437,6 +442,7 @@ func buildProfileForm(add bool, method string, w int) *field.Form {
 	}
 	f := field.NewForm(fields...)
 	f.SetWidth(w)
+	f.SetName("form")
 	return f
 }
 

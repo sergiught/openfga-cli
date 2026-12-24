@@ -5,9 +5,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // --- TUI-F4: mouse wheel must be gated under the takeover-form dialogs and
@@ -27,8 +30,9 @@ func TestWheelGatedUnderTakeoverForm(t *testing.T) {
 	var tm tea.Model = mod
 	tm, _ = tm.Update(tuplesLoadedMsg{tuples: threeTuples()})
 	m := tm.(Model)
-	m.section = secTuples
-	m.formKind = formWriteTuple
+	m.section, m.focus = secTuples, shell.FocusPanel
+	m = press(t, m, "a")
+	require.Equal(t, formWriteTuple, m.formKind)
 
 	before, ok := m.tuplesList.Selected()
 	if !ok {

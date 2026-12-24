@@ -214,9 +214,9 @@ func TestOtherTuplesHeadingNamesTheObject(t *testing.T) {
 		object, want string
 	}{
 		{150, "document:roadmap", objectHeading + " document:roadmap\n"},
-		{110, "document:roadmap", objectHeading + "\ndocument:roadmap\n"}, // the narrowest split
+		{90, "document:roadmap", objectHeading + "\ndocument:roadmap\n"}, // the narrowest split
 		{150, long, objectHeading + "\ndocument:xxx"},
-		{110, long, "x…\n"},
+		{90, long, "x…\n"},
 	} {
 		m := tuplesModel(t, &objectStub{}, tc.w, 45, tupleOn("user:anne", tc.object))
 		body := detailText(m)
@@ -338,7 +338,7 @@ func TestLeftObjectReadIsCancelled(t *testing.T) {
 		"section":      func(m Model) Model { n, _ := send(t, m, key("5")); return n },
 		"compact":      func(m Model) Model { n, _ := send(t, m, key("v")); return n },
 		"narrow": func(m Model) Model {
-			n, _ := send(t, m, tea.WindowSizeMsg{Width: 90, Height: 30})
+			n, _ := send(t, m, tea.WindowSizeMsg{Width: 85, Height: 30})
 			return n
 		},
 	} {
@@ -365,7 +365,7 @@ func TestLeftObjectReadIsCancelled(t *testing.T) {
 
 func TestHiddenDetailAsksNothing(t *testing.T) {
 	for name, m := range map[string]Model{
-		"narrow": tuplesModel(t, &objectStub{}, 90, 30, tupleOn("user:anne", "document:a")),
+		"narrow": tuplesModel(t, &objectStub{}, 85, 30, tupleOn("user:anne", "document:a")),
 		"compact": func() Model {
 			m := tuplesModel(t, &objectStub{}, 150, 45, tupleOn("user:anne", "document:a"))
 			m.compact = true

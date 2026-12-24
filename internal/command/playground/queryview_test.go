@@ -366,8 +366,7 @@ func TestClickOnModeNameInWideLayout(t *testing.T) {
 		m := atSize(t, 140, 34)
 		m.setQueryMode((i + 1) % len(queryModes))
 		bx, by := m.sh.MainBodyOrigin()
-		nm, _ := m.Update(tea.MouseClickMsg{X: bx + x, Y: by, Button: tea.MouseLeft})
-		if got := nm.(Model).qmode; got != i {
+		if got := clickAt(m, bx+x, by).qmode; got != i {
 			t.Errorf("click on %s selected %s", name, queryModes[got])
 		}
 		x += len(" "+name+" ") + len(queryModeGap)

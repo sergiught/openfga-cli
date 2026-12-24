@@ -81,8 +81,7 @@ func TestQueryModeChipClickMatchesStrip(t *testing.T) {
 	click := func(col int) int {
 		m := base
 		m.qmode = 1
-		nm, _ := m.Update(tea.MouseClickMsg{X: bx + col, Y: by, Button: tea.MouseLeft})
-		return nm.(Model).qmode
+		return clickAt(m, bx+col, by).qmode
 	}
 	for i, name := range queryModes {
 		label := " " + name + " " // as wide as its fill
@@ -111,8 +110,7 @@ func TestNarrowQueryStripClicksMatchWhatIsDrawn(t *testing.T) {
 	bx, by := base.sh.MainBodyOrigin()
 	fill := len(" " + queryModes[1] + " ")
 	for col, want := range map[int]int{0: 0, 1: 1, fill: 1, fill + 1: 2} {
-		nm, _ := base.Update(tea.MouseClickMsg{X: bx + col, Y: by, Button: tea.MouseLeft})
-		if got := nm.(Model).qmode; got != want {
+		if got := clickAt(base, bx+col, by).qmode; got != want {
 			t.Errorf("click col %d of %q selected mode %d, want %d", col, strings.Split(ansi.Strip(base.queryBody()), "\n")[0], got, want)
 		}
 	}

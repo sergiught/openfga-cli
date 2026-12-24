@@ -133,8 +133,7 @@ func TestTestResultsClickSelectsRowLikeKeyboard(t *testing.T) {
 
 	// Tree rows: 0 summary, 1 blank, 2 dir header, 3 file, 4 anne (node 1), 5
 	// bob (node 2) — matches wbTreeRowNodes' fixed 3-line header.
-	tm2, _ := tea.Model(m).Update(tea.MouseClickMsg{X: bx + 2, Y: by + 5, Button: tea.MouseLeft})
-	clicked := tm2.(Model)
+	clicked := clickAt(m, bx+2, by+5)
 	if clicked.wb.treeSel != 2 {
 		t.Fatalf("clicking bob-can-view's row should select node 2; got treeSel=%d", clicked.wb.treeSel)
 	}

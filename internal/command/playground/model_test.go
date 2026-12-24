@@ -1057,20 +1057,8 @@ func TestCommandPaletteDialogCornersStayOnScreen(t *testing.T) {
 	}
 }
 
-// stripANSIView strips CSI sequences for assertions.
-func stripANSIView(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		if s[i] == 0x1b {
-			for i < len(s) && s[i] != 'm' {
-				i++
-			}
-			continue
-		}
-		b.WriteByte(s[i])
-	}
-	return b.String()
-}
+// stripANSIView is the text of a drawn view, without colours or region marks.
+func stripANSIView(s string) string { return ansi.Strip(s) }
 
 // TestQueryDashboardHeightCapKeepsStatusBarVisible guards against the query
 // dashboard (mode chip + form + result card + history strip) growing taller

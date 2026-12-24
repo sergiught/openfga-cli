@@ -31,16 +31,16 @@ func narrowTuplesModel(t *testing.T, width int) Model {
 	return m
 }
 
-// U9: below 110 columns the list keeps the whole width, so identifiers stay on
+// U9: in a narrow window the list keeps the whole width, so identifiers stay on
 // one line; tab shows the detail full-width and esc comes back to the list.
 func TestNarrowTuplesKeepRowsWholeAndTabShowsDetail(t *testing.T) {
-	m := narrowTuplesModel(t, 90)
+	m := narrowTuplesModel(t, 85)
 	list := ansi.Strip(m.viewString())
 	if !strings.Contains(list, "repo:openfga/openfga") {
 		t.Fatalf("a narrow list row must carry the whole object:\n%s", list)
 	}
 	if strings.Contains(list, objectHeading) {
-		t.Errorf("below 110 columns the detail pane is hidden:\n%s", list)
+		t.Errorf("in a narrow window the detail pane is hidden:\n%s", list)
 	}
 
 	tm, _ := m.Update(key("tab"))
@@ -66,7 +66,7 @@ func TestNarrowTuplesKeepRowsWholeAndTabShowsDetail(t *testing.T) {
 }
 
 func TestNarrowDetailEscClosesDetailBeforeClearingFilter(t *testing.T) {
-	m := narrowTuplesModel(t, 90)
+	m := narrowTuplesModel(t, 85)
 	m.tuplesList.Model.SetFilterText("anne")
 	if !m.tuplesList.FilterApplied() {
 		t.Fatal("setup: filter not applied")
@@ -97,13 +97,13 @@ func TestWideWindowKeepsTheDetailBesideTheList(t *testing.T) {
 }
 
 func TestNarrowFooterOffersTabOnlyWhenNarrow(t *testing.T) {
-	if got := footerStateText(narrowTuplesModel(t, 90)); !strings.Contains(got, "tab detail") {
+	if got := footerStateText(narrowTuplesModel(t, 85)); !strings.Contains(got, "tab detail") {
 		t.Errorf("narrow footer must offer tab: %q", got)
 	}
 	if got := footerStateText(narrowTuplesModel(t, 120)); strings.Contains(got, "tab detail") {
 		t.Errorf("wide footer must not offer tab: %q", got)
 	}
-	m := narrowTuplesModel(t, 90)
+	m := narrowTuplesModel(t, 85)
 	tm, _ := m.Update(key("tab"))
 	got := footerStateText(tm.(Model))
 	if !strings.Contains(got, "esc list") || strings.Contains(got, "tab detail") {
@@ -130,7 +130,7 @@ func TestAPILogRowKeepsTheTailOfALongPath(t *testing.T) {
 
 func TestNarrowAPILogsKeepEndpointKindAtWidth90(t *testing.T) {
 	configtest.Isolate(t)
-	tm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+	tm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: 85, Height: 30})
 	m := tm.(Model)
 	m.recorder = apilog.NewRecorder(apiLogHistory)
 	m.recorder.Add(longPathEntry("/stores/01MA55ABCDEFGHJKMNPQRSGB9Q/authorization-models/01MA55ABCDEFGHJKMNPQRSGB9Q/assertions/01MA55ABCDEFGHJKMNPQRSGB9Q"))
@@ -255,7 +255,7 @@ func TestGraphLegendWrapsAtWidth100(t *testing.T) {
 }
 
 func TestHelpNamesTabOnlyWhenNarrow(t *testing.T) {
-	if h := ansi.Strip(narrowTuplesModel(t, 90).helpBody()); !strings.Contains(h, "show the detail full-width") {
+	if h := ansi.Strip(narrowTuplesModel(t, 85).helpBody()); !strings.Contains(h, "show the detail full-width") {
 		t.Errorf("narrow help must name tab:\n%s", h)
 	}
 	if h := ansi.Strip(narrowTuplesModel(t, 120).helpBody()); strings.Contains(h, "show the detail full-width") {
@@ -281,7 +281,7 @@ func TestNarrowAPILogListFitsThePane(t *testing.T) {
 // Narrow, with the full-width detail open, "/" closes the detail and starts the
 // filter on the list, so its prompt is visible.
 func TestNarrowSlashClosesDetailThenFilters(t *testing.T) {
-	m := narrowTuplesModel(t, 90)
+	m := narrowTuplesModel(t, 85)
 	tm, _ := m.Update(key("tab"))
 	m = tm.(Model)
 	if !m.detailFull {
@@ -301,7 +301,7 @@ func TestNarrowSlashClosesDetailThenFilters(t *testing.T) {
 // sidebar focus, and not over the API Logs detail (where tab cycles sections).
 func TestHelpTabRowOnlyWhereItApplies(t *testing.T) {
 	const row = "show the detail full-width"
-	m := narrowTuplesModel(t, 90)
+	m := narrowTuplesModel(t, 85)
 	if h := ansi.Strip(m.helpBody()); !strings.Contains(h, row) {
 		t.Errorf("panel focus, list showing: want the tab row:\n%s", h)
 	}

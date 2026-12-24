@@ -97,7 +97,7 @@ func TestHeadingNamesNoDetailWithoutOne(t *testing.T) {
 // In a narrow window the detail has the pane to itself, so the heading says
 // where it belongs, and nothing about the list it covers.
 func TestNarrowDetailHeadingIsABreadcrumb(t *testing.T) {
-	m := sectionOf(twoRowsEach(t, 90), secTuples)
+	m := sectionOf(twoRowsEach(t, 85), secTuples)
 	m.tuplesList.Model.SetFilterText("a")
 	m = typed(t, m, "tab")
 	if !m.detailShown() {
@@ -214,7 +214,7 @@ func TestAPILogAddressIsInTheListColumn(t *testing.T) {
 	if !strings.Contains(left, "API  ") || !strings.Contains(right, "200") {
 		t.Errorf("first row = %q | %q, want the address | the status", left, right)
 	}
-	m = typed(t, logsModel(t, 90), "enter")
+	m = typed(t, logsModel(t, 85), "enter")
 	if !m.detailShown() {
 		t.Fatal("enter should open the detail")
 	}
@@ -238,7 +238,7 @@ func TestAssertionTallyIsInTheListColumn(t *testing.T) {
 	if got := strings.Count(m.sectionBody(), "\n") + 1; got != h {
 		t.Errorf("the section is %d rows tall, want %d", got, h)
 	}
-	m, _ = send(t, m, tea.WindowSizeMsg{Width: 90, Height: 40})
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 85, Height: 40})
 	m.detailFull = true
 	if row := paneRows(m)[2]; strings.Contains(row, "1/2") || strings.TrimSpace(row) == "" {
 		t.Errorf("the narrow detail starts %q", row)

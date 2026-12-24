@@ -9,9 +9,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -21,71 +24,43 @@ func colOf(vis, label string) int {
 	return lipgloss.Width(vis[:strings.Index(vis, label)])
 }
 
-// resHeader's reported zones must line up with where the labels actually
-// render, so a change to the header format can't silently break the click
-// hit-testing that maps a column to an action.
-func TestResHeaderZonesMatchRenderedColumns(t *testing.T) {
+// The regions of the resolution header lie on its labels, so a change to the
+// header format can't leave a press on the wrong action.
+func TestResHeaderRegionsLieOnTheLabels(t *testing.T) {
 	m := Model{sh: shell.New()}
 	m.sh.SetSize(120, 30)
 	m.result.vals = [3]string{"user:anne", "viewer", "document:roadmap"}
 
-	head, z := m.resHeader(0)
+	head, regions := hit.Scan(m.resHeader(), "", nil)
 	vis := ansi.Strip(head)
 
-	for _, tc := range []struct {
-		name  string
-		label string
-		zone  [2]int
-	}{
-		{"full tree", resToggleFull, z.full},
-		{"ACL path", resTogglePath, z.path},
-	} {
-		if got := colOf(vis, tc.label); got != tc.zone[0] {
-			t.Errorf("%s renders at col %d, resHeader reports start %d", tc.name, got, tc.zone[0])
-		}
-		if got := tc.zone[1] - tc.zone[0]; got != lipgloss.Width(tc.label) {
-			t.Errorf("%s zone width = %d, want %d", tc.name, got, lipgloss.Width(tc.label))
-		}
+	for id, label := range map[string]string{"do:path:full": resToggleFull, "do:path:acl": resTogglePath} {
+		r, ok := regions.Find(id)
+		require.True(t, ok, id)
+		assert.Equal(t, colOf(vis, label), r.X, id)
+		assert.Equal(t, lipgloss.Width(label), r.W, id)
 	}
 }
 
 // Clicking a resolution-header label acts on it, like the keys do — the
 // enhancement in issue #41.
 func TestResolutionHeaderClickActions(t *testing.T) {
-	sh := shell.New()
-	sh.SetSize(120, 30)
-	newModel := func() Model {
-		m := Model{sh: sh, section: secQuery, showRes: true, resPathOnly: true}
-		m.resTree = &fga.ResNode{Name: "document:roadmap#viewer", Granted: true}
-		m.result.vals = [3]string{"user:anne", "viewer", "document:roadmap"}
-		return m
-	}
-	bx, by := sh.MainBodyOrigin()
-	_, z := newModel().resHeader(bx)
+	m := playground(t, 120, 30)
+	m = clickID(t, m, nav(secQuery))
+	m.showRes, m.resPathOnly = true, true
+	m.resTree = &fga.ResNode{Name: "document:roadmap#viewer", Granted: true}
+	m.result.vals = [3]string{"user:anne", "viewer", "document:roadmap"}
 
-	click := func(m Model, x, y int) Model {
-		nm, _ := m.handleClick(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-		return nm.(Model)
-	}
+	m = clickID(t, m, "do:path:full")
+	assert.False(t, m.resPathOnly, "'full tree' shows the whole tree")
+	m = clickID(t, m, "do:path:acl")
+	assert.True(t, m.resPathOnly, "'ACL path' shows the path")
 
-	// "full tree" -> full tree; "ACL path" -> collapsed path.
-	if m := click(newModel(), z.full[0], by); m.resPathOnly {
-		t.Error("clicking 'full tree' should set resPathOnly=false")
-	}
-	m := newModel()
-	m.resPathOnly = false
-	if m := click(m, z.path[0], by); !m.resPathOnly {
-		t.Error("clicking 'ACL path' should set resPathOnly=true")
-	}
-	// The tuple and gaps between labels are inert; the view stays open and
-	// unchanged.
-	if m := click(newModel(), bx, by); !m.showRes || !m.resPathOnly {
-		t.Error("a click left of the labels must not change anything")
-	}
-	// A click off the header row changes nothing.
-	if m := click(newModel(), z.full[0], by+5); !m.showRes || !m.resPathOnly {
-		t.Error("a click off the header row must not change anything")
-	}
+	// The tuple left of the labels is inert.
+	x, y := regionAt(t, m, "do:path:full")
+	m.guard = hit.Repeat{}
+	m = pressAt(t, m, x-20, y)
+	assert.True(t, m.showRes && m.resPathOnly)
 }
 
 // A tree narrower than the pane is centred in it.
@@ -213,9 +188,8 @@ func TestResHeaderHasNoKeyHints(t *testing.T) {
 			m.sh.SetSize(width, 30)
 			m.resTree = &fga.ResNode{Name: object + "#viewer"}
 			m.result.vals = [3]string{user, "viewer", object}
-			bx, by := m.sh.MainBodyOrigin()
 			w, _ := m.contentSize()
-			head, z := m.resHeader(bx)
+			head, regions := hit.Scan(m.resHeader(), "", nil)
 			vis := ansi.Strip(head)
 
 			for _, hint := range []string{"p toggle", "scroll", "close"} {
@@ -244,25 +218,14 @@ func TestResHeaderHasNoKeyHints(t *testing.T) {
 				t.Errorf("%s: the note should be whole: %q", name, vis)
 			}
 
-			for _, sw := range []struct {
-				label    string
-				zone     [2]int
-				pathOnly bool
-			}{{resToggleFull, z.full, false}, {resTogglePath, z.path, true}} {
+			for _, sw := range []struct{ id, label string }{{"do:path:full", resToggleFull}, {"do:path:acl", resTogglePath}} {
 				if !strings.Contains(vis, sw.label) {
 					t.Errorf("%s: %q is not whole in %q", name, sw.label, vis)
 					continue
 				}
-				from := bx + colOf(vis, sw.label)
-				if want := [2]int{from, from + lipgloss.Width(sw.label)}; sw.zone != want {
-					t.Errorf("%s: %q zone = %v, want %v", name, sw.label, sw.zone, want)
-				}
-				for x := from; x < from+lipgloss.Width(sw.label); x++ {
-					m.resPathOnly = !sw.pathOnly
-					nm, _ := m.handleClick(tea.MouseClickMsg{X: x, Y: by, Button: tea.MouseLeft})
-					if nm.(Model).resPathOnly != sw.pathOnly {
-						t.Errorf("%s: clicking column %d of %q did not switch to it", name, x, sw.label)
-					}
+				r, ok := regions.Find(sw.id)
+				if want := colOf(vis, sw.label); !ok || r.X != want || r.W != lipgloss.Width(sw.label) {
+					t.Errorf("%s: %q region = %v, want %d columns from %d", name, sw.label, r, lipgloss.Width(sw.label), want)
 				}
 			}
 		}

@@ -30,6 +30,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
@@ -602,6 +603,14 @@ type Model struct {
 	form          *field.Form
 	assertEditing *openfga.Assertion // the one the assertion form edits, as it was; nil = adding
 
+	// Mouse state: the region under the pointer, the button held on something
+	// draggable, the double-click guard, and whether a press beside a dialog was
+	// refused because of what is typed in it.
+	hover    string
+	drag     *dragState
+	guard    hit.Repeat
+	formNote bool
+
 	paletteOpen bool
 	paletteList *uilist.List
 	// paletteQuery is what has been typed since the palette opened; the palette
@@ -788,6 +797,14 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		editorCells:    &editorCellCache{},
 		toasts:         toast.New(),
 	}
+	for name, l := range map[string]*uilist.List{
+		"profiles": m.profilesList, "stores": m.storesList, "tuples": m.tuplesList, "models": m.modelsList,
+		"changes": m.changesList, "assertions": m.assertionsList, "palette": m.paletteList, "history": m.historyList,
+	} {
+		l.SetName(name)
+	}
+	m.sh.SetSidebarMode(m.savedSidebar())
+	m.sh.SetCommandBar(commandBar(false))
 	m.changesList.SetRowLines(3) // who, what on, and what happened to it
 	// The heading shows a section list's filter, so the lists need no row of
 	// their own for it. Each input hints at what it matches on, in few words: it
@@ -996,7 +1013,7 @@ func launch(ctx context.Context, cli *cli.CLI, m Model, rec *apilog.Recorder) er
 	mode := icons.Parse(cli.Config.IconsMode())
 	icons.Apply(mode)
 	m.glyphHint = needsGlyphHint(mode, icons.Current())
-	p := tea.NewProgram(m, tea.WithContext(ctx))
+	p := tea.NewProgram(m, tea.WithContext(ctx), tea.WithFilter(hit.Filter))
 	if rec != nil {
 		rec.SetNotify(func() { p.Send(apiLogMsg{}) })
 	}

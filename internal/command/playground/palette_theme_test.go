@@ -272,6 +272,7 @@ func previewThenClose(t *testing.T, name string, closeFn func(tm tea.Model) tea.
 
 func TestPaletteThemePreviewRestoresOnOtherCloses(t *testing.T) {
 	previewThenClose(t, "outside click", func(tm tea.Model) tea.Model {
+		tm.View()
 		nm, _ := tm.Update(tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseLeft})
 		if nm.(Model).paletteOpen {
 			t.Fatal("outside click left the palette open")

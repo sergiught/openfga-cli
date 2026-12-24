@@ -56,13 +56,15 @@ func TestBreadcrumbClickUnderDialogOnlyCloses(t *testing.T) {
 	m.width, m.height = 140, 40
 	m.resize()
 	m.section = secTuples
-	nm, _ := m.enterForm(formWriteTuple)
-	m = nm.(Model)
 	_ = m.viewString()
+	// Read where the segment is before the dialog is drawn over the frame.
 	x := crumbX(m, "store")
 	if x < 0 {
 		t.Fatal("store segment not drawn")
 	}
+	nm, _ := m.enterForm(formWriteTuple)
+	m = nm.(Model)
+	_ = m.viewString()
 	nm, _ = m.Update(tea.MouseClickMsg{X: x, Y: 0, Button: tea.MouseLeft})
 	if got := nm.(Model); got.section != secTuples || got.formKind != formNone {
 		t.Fatalf("breadcrumb click under a form: section %v form %v, want tuples and the form closed", got.section, got.formKind)

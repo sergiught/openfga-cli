@@ -19,6 +19,7 @@ import (
 	openfga "github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -371,16 +372,14 @@ func TestWhyHeaderZonesWithTheNote(t *testing.T) {
 	m := Model{sh: shell.New(), resCut: true}
 	m.sh.SetSize(120, 30)
 	m.result.vals = [3]string{whyUser, "viewer", "document:roadmap"}
-	head, z := m.resHeader(0)
+	head, regions := hit.Scan(m.resHeader(), "", nil)
 	vis := ansi.Strip(head)
 	if !strings.HasPrefix(vis, whyQuestion+" · "+whyNote) {
 		t.Fatalf("the note should follow the tuple: %q", vis)
 	}
-	for label, zone := range map[string][2]int{
-		resToggleFull: z.full, resTogglePath: z.path,
-	} {
-		if got := colOf(vis, label); got != zone[0] {
-			t.Errorf("%s renders at col %d, zone starts at %d", label, got, zone[0])
+	for id, label := range map[string]string{"do:path:full": resToggleFull, "do:path:acl": resTogglePath} {
+		if r, ok := regions.Find(id); !ok || r.X != colOf(vis, label) {
+			t.Errorf("%s renders at col %d, region = %v", label, colOf(vis, label), r)
 		}
 	}
 }

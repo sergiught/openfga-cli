@@ -228,7 +228,7 @@ func TestSidebarFooterListsOnlyLiveKeys(t *testing.T) {
 		m := sidebarModel(sec)
 		acts, _ := m.footerActions()
 		for _, a := range acts {
-			tok := footerKeyToken(a.Key)
+			tok := shell.KeyToken(a.Key)
 			if len(tok) != 1 {
 				continue
 			}

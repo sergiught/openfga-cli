@@ -89,7 +89,7 @@ func (m Model) profileFormMethod() string {
 // method, preserving name/api_url/method and keeping focus on the selector.
 func (m *Model) rebuildProfileForm() tea.Cmd {
 	add := m.formKind == formAddProfile
-	vals := m.form.Values()
+	vals, dirty := m.form.Values(), m.form.Dirty()
 	method := m.profileFormMethod()
 	dw, _ := m.sh.DialogSize()
 	m.form = buildProfileForm(add, method, dw)
@@ -102,6 +102,9 @@ func (m *Model) rebuildProfileForm() tea.Cmd {
 	}
 	pre = append(pre, vals[idx], vals[idx+1], vals[idx+2], method)
 	m.form.SetValues(pre)
+	if dirty {
+		m.form.MarkDirty()
+	}
 	m.profileAuthMethod = method
 	return m.form.FocusIndex(m.profileMethodIndex())
 }
@@ -123,19 +126,28 @@ func (m Model) handleTakeoverForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return nm, cmd
 }
 
-// advanceTakeoverForm feeds any message to the takeover form and dispatches
-// the resulting action once the form completes.
-func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
-	cmd := m.form.Update(msg)
+// syncTakeoverForm brings what follows from the form's values up to date after
+// a key or a press changed them.
+func (m *Model) syncTakeoverForm() tea.Cmd {
 	// The profile form shows fields for the selected auth method; when the
 	// method selector changes, rebuild the form for the new method.
 	if (m.formKind == formAddProfile || m.formKind == formEditProfile) && !m.form.Completed() {
 		if method := m.profileFormMethod(); method != m.profileAuthMethod {
-			return m, m.rebuildProfileForm()
+			return m.rebuildProfileForm()
 		}
 	}
 	if m.formKind == formWriteAssertion {
 		syncAssertionContext(m.form)
+	}
+	return nil
+}
+
+// advanceTakeoverForm feeds any message to the takeover form and dispatches
+// the resulting action once the form completes.
+func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
+	cmd := m.form.Update(msg)
+	if follow := m.syncTakeoverForm(); follow != nil {
+		return m, follow
 	}
 	if m.form.Completed() {
 		vals := m.form.Values()
@@ -404,6 +416,57 @@ func (m Model) enterRuns() bool {
 	return i >= n-1
 }
 
+// fieldErrorAt is the field whose own error the panel repeats, and its value.
+func (m Model) fieldErrorAt() (at int, value string) {
+	at = m.result.field
+	if m.result.ofField && at < len(m.qform.Values()) {
+		value = m.qform.Values()[at]
+	}
+	return at, value
+}
+
+// syncQueryForm brings what follows from the query form's values up to date
+// after a key or a press changed them, and reports whether it rebuilt the form.
+// at and before are what fieldErrorAt gave before the change.
+func (m *Model) syncQueryForm(at int, before string) (tea.Cmd, bool) {
+	// Editing that field ends its error, so the panel's copy goes with it.
+	if m.result.ofField && at < len(m.qform.Values()) && m.qform.Values()[at] != before {
+		m.hasResult, m.result, m.status = false, queryResultMsg{}, ""
+	}
+	mode := queryModes[m.qmode]
+	// The context toggle sits right after the mode's input fields (index n);
+	// flipping it reveals/hides the extra fields, so rebuild the form when it
+	// changes, preserving the main fields and staying on the toggle.
+	n := queryFieldCount(mode)
+	if m.qform.Completed() {
+		return nil, false
+	}
+	show := m.qform.Values()[n] == "true"
+	if show == m.qShowContext {
+		return nil, false
+	}
+	vals := m.qform.Values()
+	carets := m.qform.Carets()
+	if m.qShowContext && len(vals) >= n+3 {
+		m.qCtxJSON, m.qCtxTuples = vals[n+1], vals[n+2]
+	}
+	m.qShowContext = show
+	m.rebuildQueryForm()
+	keep := append(vals[:n:n], vals[n])
+	if show {
+		keep = append(keep, m.qCtxJSON, m.qCtxTuples)
+	}
+	m.qform.SetValues(keep)
+	m.qform.SetCarets(carets[:n])
+	m.refreshQuerySuggestions()
+	// Walking focus over the fields re-checks each one on blur, so an
+	// error a field was showing survives the rebuild.
+	for i := 0; i < len(keep); i++ {
+		m.qform.FocusIndex(i)
+	}
+	return m.qform.FocusIndex(n), true
+}
+
 // advanceQueryForm feeds any message to the query form and runs the selected
 // query once the form completes.
 func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -418,44 +481,10 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		submitting = k.String() == "ctrl+s" || k.String() == "ctrl+enter"
 	}
-	// The field whose own error the panel repeats, as it was before this message.
-	at, before := m.result.field, ""
-	if m.result.ofField && at < len(m.qform.Values()) {
-		before = m.qform.Values()[at]
-	}
+	at, before := m.fieldErrorAt()
 	cmd := m.qform.Update(msg)
-	// Editing that field ends its error, so the panel's copy goes with it.
-	if m.result.ofField && at < len(m.qform.Values()) && m.qform.Values()[at] != before {
-		m.hasResult, m.result, m.status = false, queryResultMsg{}, ""
-	}
-	mode := queryModes[m.qmode]
-	// The context toggle sits right after the mode's input fields (index n);
-	// flipping it reveals/hides the extra fields, so rebuild the form when it
-	// changes, preserving the main fields and staying on the toggle.
-	n := queryFieldCount(mode)
-	if !m.qform.Completed() {
-		if show := m.qform.Values()[n] == "true"; show != m.qShowContext {
-			vals := m.qform.Values()
-			carets := m.qform.Carets()
-			if m.qShowContext && len(vals) >= n+3 {
-				m.qCtxJSON, m.qCtxTuples = vals[n+1], vals[n+2]
-			}
-			m.qShowContext = show
-			m.rebuildQueryForm()
-			keep := append(vals[:n:n], vals[n])
-			if show {
-				keep = append(keep, m.qCtxJSON, m.qCtxTuples)
-			}
-			m.qform.SetValues(keep)
-			m.qform.SetCarets(carets[:n])
-			m.refreshQuerySuggestions()
-			// Walking focus over the fields re-checks each one on blur, so an
-			// error a field was showing survives the rebuild.
-			for i := 0; i < len(keep); i++ {
-				m.qform.FocusIndex(i)
-			}
-			return m, m.qform.FocusIndex(n)
-		}
+	if follow, rebuilt := m.syncQueryForm(at, before); rebuilt {
+		return m, follow
 	}
 	// A submit the form's own validation blocked leaves its message in the
 	// persistent result panel too, so it outlives the form collapsing on esc.
@@ -467,6 +496,8 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if m.qform.Completed() {
+		mode := queryModes[m.qmode]
+		n := queryFieldCount(mode)
 		vals := m.qform.Values()
 		a := strings.TrimSpace(vals[0])
 		b := strings.TrimSpace(vals[1])

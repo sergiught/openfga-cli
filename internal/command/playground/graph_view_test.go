@@ -276,14 +276,12 @@ func TestGraphClickSelectsThenExpands(t *testing.T) {
 	target := mm.graphBounds[1] // not the initially selected card
 	// The bottom border row: a hit-test that ignored the pinned legend's height
 	// would land below the card.
-	click := tea.MouseClickMsg{X: bx + target.X + 1, Y: by + mm.graphHeaderHeight() + target.Y + target.H - 1, Button: tea.MouseLeft}
-	m, _ = m.Update(click)
-	mm = m.(Model)
+	x, y := bx+target.X+1, by+mm.graphHeaderHeight()+target.Y+target.H-1
+	mm = clickAt(mm, x, y)
 	if mm.graphSel != target.Type || mm.focus != shell.FocusPanel {
 		t.Fatalf("click should select %s and focus panel", target.Type)
 	}
-	m, _ = m.Update(click)
-	if !m.(Model).graphExpanded[target.Type] {
+	if !clickAt(mm, x, y).graphExpanded[target.Type] {
 		t.Error("second click should expand")
 	}
 }
@@ -315,11 +313,11 @@ func TestGraphClickBelowCardIsIgnored(t *testing.T) {
 	m := loadedFocused(largeGraph())
 	mm := m.(Model)
 	sel := mm.graphSel
-	bx, by := mm.sh.MainBodyOrigin()
 	// The row just below a card belongs to no card bound.
 	b0 := mm.graphBounds[0]
-	m, _ = m.Update(tea.MouseClickMsg{X: bx + b0.X + 1, Y: by + mm.graphHeaderHeight() + b0.Y + b0.H, Button: tea.MouseLeft})
-	mm = m.(Model)
+	mm.View()
+	r, _ := mm.sh.Regions().Find("scroll:graph")
+	mm = pressAt(t, mm, r.X+b0.X+1, r.Y+b0.Y+b0.H)
 	if mm.graphSel != sel || len(mm.graphExpanded) != 0 {
 		t.Fatalf("click past card changed state: sel=%q expanded=%v", mm.graphSel, mm.graphExpanded)
 	}
@@ -331,12 +329,7 @@ func TestGraphClickOutsidePaneIgnored(t *testing.T) {
 	mm.graphVP.SetXOffset(180)
 	sel := mm.graphSel
 	// Screen (5, 10) is in the sidebar; with the pan it maps into a card.
-	if typ, ok := mm.graphCardAt(5, 10); ok {
-		t.Fatalf("sidebar click resolved to card %q", typ)
-	}
-	var next tea.Model = mm
-	next, _ = next.Update(tea.MouseClickMsg{X: 5, Y: 10, Button: tea.MouseLeft})
-	if got := next.(Model).graphSel; got != sel {
+	if got := pressAt(t, mm, 5, 10).graphSel; got != sel {
 		t.Fatalf("sidebar click changed selection %q -> %q", sel, got)
 	}
 }
@@ -540,12 +533,15 @@ func TestGraphHorizontalWheelPans(t *testing.T) {
 	m.graphVP.SetXOffset(graphColStep)
 	y := m.graphTarget
 
-	got, _ := m.handleWheel(tea.MouseWheelMsg{Button: tea.MouseWheelRight})
+	m.View()
+	r, _ := m.sh.Regions().Find("scroll:graph")
+	got, _ := m.handleWheel(tea.MouseWheelMsg{X: r.X, Y: r.Y, Button: tea.MouseWheelRight})
 	mm := got.(Model)
 	if mm.graphVP.XOffset() != 2*graphColStep {
 		t.Fatalf("wheel right: x offset %d, want %d", mm.graphVP.XOffset(), 2*graphColStep)
 	}
-	got, _ = mm.handleWheel(tea.MouseWheelMsg{Button: tea.MouseWheelLeft})
+	mm.View()
+	got, _ = mm.handleWheel(tea.MouseWheelMsg{X: r.X, Y: r.Y, Button: tea.MouseWheelLeft})
 	mm = got.(Model)
 	if mm.graphVP.XOffset() != graphColStep {
 		t.Fatalf("wheel left: x offset %d, want %d", mm.graphVP.XOffset(), graphColStep)
@@ -684,8 +680,7 @@ func TestGraphClickVisibleCardCancelsScroll(t *testing.T) {
 		if b.Type == mm.graphSel || title < top || title >= top+mm.graphVP.Height() || b.X < mm.graphVP.XOffset() || b.X+1 >= mm.graphVP.XOffset()+mm.graphVP.Width() {
 			continue
 		}
-		m, _ = m.Update(tea.MouseClickMsg{X: bx + b.X + 1 - mm.graphVP.XOffset(), Y: by + mm.graphHeaderHeight() + title - top, Button: tea.MouseLeft})
-		mm = m.(Model)
+		mm = clickAt(mm, bx+b.X+1-mm.graphVP.XOffset(), by+mm.graphHeaderHeight()+title-top)
 		if mm.graphSel != b.Type {
 			t.Fatalf("click should select %s, selected %s", b.Type, mm.graphSel)
 		}
@@ -751,9 +746,7 @@ func TestNotebookOriginClicksReachListRowAndGraphCard(t *testing.T) {
 	if !strings.ContainsRune(cardRow, '╭') {
 		t.Fatalf("frame row for card %q should draw its top border; got %q", b.Type, cardRow)
 	}
-	var g tea.Model = gm
-	g, _ = g.Update(tea.MouseClickMsg{X: gx + b.X + 1, Y: gy + gm.graphHeaderHeight() + b.Y + 1, Button: tea.MouseLeft})
-	if got := g.(Model).graphSel; got != b.Type {
+	if got := clickAt(gm, gx+b.X+1, gy+gm.graphHeaderHeight()+b.Y+1).graphSel; got != b.Type {
 		t.Errorf("click on the drawn card selected %q, want %q", got, b.Type)
 	}
 }

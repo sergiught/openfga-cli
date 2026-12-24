@@ -11,6 +11,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -32,8 +33,13 @@ func screenAt(t *testing.T, m Model, text string) (x, y int) {
 	return 0, 0
 }
 
+// clickAt clicks the cell of the frame as it is drawn now, as a click of its
+// own rather than the rest of a double click.
 func clickAt(m Model, x, y int) Model {
+	m.View()
+	m.guard = hit.Repeat{}
 	nm, _ := m.Update(tea.MouseClickMsg{Button: tea.MouseLeft, X: x, Y: y})
+	nm, _ = nm.Update(tea.MouseReleaseMsg{Button: tea.MouseLeft, X: x, Y: y})
 	return nm.(Model)
 }
 
@@ -314,7 +320,9 @@ func TestClickOnAnAPILogRowWhileRequestsArrive(t *testing.T) {
 		for i := held; i < held+3; i++ {
 			m.recorder.Add(logEntry(i))
 		}
-		m = clickAt(m, x, y)
+		// Not clickAt, which draws the frame anew first.
+		nm, _ := m.Update(tea.MouseClickMsg{Button: tea.MouseLeft, X: x, Y: y})
+		m = nm.(Model)
 		if got := selectedPath(m); got != "/"+text {
 			t.Fatalf("%d held: selected %s, want /%s", held, got, text)
 		}

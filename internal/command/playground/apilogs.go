@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/viewport"
@@ -19,6 +20,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
@@ -147,7 +149,12 @@ func (m Model) apiLogsBody() string {
 			urlHeader = viz.Spread(urlHeader, spark, lw)
 		}
 	}
-	return m.splitAt(ansi.Truncate(urlHeader, lw, "…")+"\n"+list, title, card, lw, w, h)
+	if lw > 0 {
+		list = hit.Area("list:apilog", lipgloss.NewStyle().Width(lw).Render(ansi.Truncate(urlHeader, lw, "…")+"\n"+list))
+	}
+	cw := m.apiLogCardW(w)
+	card = hit.Area("scroll:apilog", lipgloss.NewStyle().Width(cw).Render(style.WrapID(card, cw)))
+	return m.splitAt(list, title, card, lw, w, h)
 }
 
 // apiLogListW is the list pane's width: the whole pane in a narrow window (the
@@ -269,10 +276,12 @@ func (m Model) apiLogList(entries []apilog.Entry, sel, width, h int) string {
 		row := apiLogRow(entries[n-1-i], cw, hs)
 		if i == sel {
 			tint := style.SelectionTint(m.focus == shell.FocusPanel)
-			b.WriteString(style.TintRows(apiLogRowSelectedStyle().Render(row), width, tint))
+			row = style.TintRows(apiLogRowSelectedStyle().Render(row), width, tint)
 		} else {
-			b.WriteString(apiLogRowNormal.Render(row))
+			// Padded, so a press past the end of the path still selects it.
+			row = lipgloss.NewStyle().Width(width).Render(apiLogRowNormal.Render(row))
 		}
+		b.WriteString(hit.Mark("do:log:"+strconv.Itoa(i-start), row))
 		b.WriteByte('\n')
 	}
 	return strings.TrimRight(b.String(), "\n")
@@ -522,67 +531,15 @@ func apiLogTabStrip(active, width int) string {
 	for r, row := range rows {
 		segs := make([]string, len(row))
 		for j, i := range row {
+			tab := lipgloss.NewStyle().Foreground(style.Muted)
 			if i == active {
-				segs[j] = lipgloss.NewStyle().Bold(true).Foreground(style.Secondary).Render(apiLogTabs[i])
-				continue
+				tab = lipgloss.NewStyle().Bold(true).Foreground(style.Secondary)
 			}
-			segs[j] = lipgloss.NewStyle().Foreground(style.Muted).Render(apiLogTabs[i])
+			segs[j] = hit.Mark("do:tab:"+strconv.Itoa(i), tab.Render(apiLogTabs[i]))
 		}
 		lines[r] = strings.Join(segs, apiLogTabSep)
 	}
 	return strings.Join(lines, "\n")
-}
-
-// apiLogTabAt maps a click position to a detail sub-section tab index. It
-// returns false when the click is not on the tab strip: the wrong row, an error
-// entry (which renders no strip), or a layout too narrow to show the detail
-// pane. The strip starts at by+1, under the status line, at the detail pane's left
-// edge (list width + the detailGutter gap from masterDetail), and continues onto
-// further rows when the pane is too narrow to hold every label on one line.
-func (m Model) apiLogTabAt(x, y int) (int, bool) {
-	if m.recorder == nil {
-		return 0, false
-	}
-	entries := m.recorder.Snapshot()
-	if len(entries) == 0 {
-		return 0, false
-	}
-	sel := m.apiLogSel
-	if sel > len(entries)-1 {
-		sel = len(entries) - 1
-	}
-	if sel < 0 {
-		sel = 0
-	}
-	if entries[len(entries)-1-sel].Err != "" {
-		return 0, false
-	}
-	w, _ := m.contentSize()
-	lw, gutter := m.apiLogListW(w), detailGutter
-	if narrowPane(w) {
-		if !m.detailFull {
-			return 0, false // the list owns the pane
-		}
-		gutter = 0
-	}
-	if w-lw-gutter < 10 {
-		return 0, false
-	}
-	bx, by := m.sh.MainBodyOrigin()
-	rows := apiLogTabLayout(m.apiLogCardW(w))
-	row := y - (by + 1)
-	if row < 0 || row >= len(rows) {
-		return 0, false
-	}
-	cur := bx + lw + gutter + apiLogCardPad
-	for _, i := range rows[row] {
-		segW := lipgloss.Width(apiLogTabs[i])
-		if x >= cur && x < cur+segW {
-			return i, true
-		}
-		cur += segW + len(apiLogTabSep)
-	}
-	return 0, false
 }
 
 // apiLogDetailHeader is the fixed header above the scrollable section content:

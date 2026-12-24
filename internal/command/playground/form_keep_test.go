@@ -113,6 +113,7 @@ func TestOutsideClickActsAsEsc(t *testing.T) {
 	if got := nm.(Model); got.formKind != formWriteTuple || got.form.Values()[0] != "user:anne" {
 		t.Fatalf("inside click disturbed the form: kind=%v vals=%q", got.formKind, got.form.Values())
 	}
+	m.View()
 	nm, _ = m.handleClick(click)
 	if got := nm.(Model); got.formKind != formNone {
 		t.Fatalf("outside click left the form open: kind=%v", got.formKind)
@@ -120,6 +121,7 @@ func TestOutsideClickActsAsEsc(t *testing.T) {
 
 	m = newTestModel().(Model)
 	m.confirm = &confirmAction{action: "delete", subject: "x"}
+	m.View()
 	nm, _ = m.handleClick(click)
 	if nm.(Model).confirm != nil {
 		t.Fatal("outside click left the confirm dialog open")
@@ -127,6 +129,7 @@ func TestOutsideClickActsAsEsc(t *testing.T) {
 
 	m = newTestModel().(Model)
 	m.formErr = "boom"
+	m.View()
 	nm, _ = m.handleClick(click)
 	if nm.(Model).formErr != "" {
 		t.Fatal("outside click left the error dialog open")
@@ -134,6 +137,7 @@ func TestOutsideClickActsAsEsc(t *testing.T) {
 
 	m = newTestModel().(Model)
 	m.helpOpen = true
+	m.View()
 	nm, _ = m.handleClick(click)
 	if nm.(Model).helpOpen {
 		t.Fatal("outside click must close help")
@@ -141,6 +145,7 @@ func TestOutsideClickActsAsEsc(t *testing.T) {
 
 	m = newTestModel().(Model)
 	m.paletteOpen = true
+	m.View()
 	nm, _ = m.handleClick(click)
 	if nm.(Model).paletteOpen {
 		t.Fatal("outside click must close the palette")

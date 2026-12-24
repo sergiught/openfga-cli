@@ -72,6 +72,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	wasEnabled := motion.Enabled()
 	var resume tea.Cmd
 	switch msg.(type) {
+	case tea.MouseMotionMsg: // a passing pointer is not input
 	case tea.KeyPressMsg, tea.MouseMsg, tea.WindowSizeMsg:
 		resume = m.noteInput()
 	}
@@ -79,6 +80,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m2, ok := nm.(Model)
 	if !ok {
 		return nm, cmd
+	}
+	// A sidebar over the content closes once something is chosen.
+	if m2.focus != shell.FocusSidebar {
+		m2.closeSidebarOver()
+	}
+	// A dialog that comes up ends what the pointer was doing under it.
+	if !before.dialogOpen && m2.dialogOpen() {
+		m2.hover, m2.drag = "", nil
+	}
+	if m2.section != before.section {
+		m2.drag = nil
 	}
 	tc := m2.playTransitions(before)
 	return m2, tea.Batch(cmd, tc, resume, m2.syncAmbient(before.dialogOpen, wasEnabled))
@@ -219,6 +231,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case tea.MouseMotionMsg:
+		return m.handleMotion(msg)
+	case tea.MouseReleaseMsg:
+		return m.handleRelease()
 	case tea.MouseWheelMsg:
 		return m.handleWheel(msg)
 	case tea.MouseClickMsg:
@@ -240,6 +256,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.width, m.height = msg.Width, msg.Height
 		m.toasts.SetWidth(msg.Width)
+		m.sh.SetSidebarMode(m.savedSidebar())
 		m.resize()
 		m.ready = true
 		return m, nil
@@ -738,6 +755,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.assertEditing = m.assertDraftOf
 				m.fitForm()
 				m.form.SetValues(draft)
+				m.form.MarkDirty()
 				syncAssertionContext(m.form)
 				m.form.Resume()
 				m.setFormErr(errStr(msg.err))
@@ -955,6 +973,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.heard(msg.err)
 				m.fitForm()
 				m.form.SetValues(draft)
+				m.form.MarkDirty()
 				m.form.Resume()
 				m.setFormErr(tupleWriteErrStr(msg.err, draft))
 				m.status = ""
@@ -1103,6 +1122,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleTestFileEdited(msg)
 
 	case tea.KeyPressMsg:
+		m.hover, m.formNote = "", false
 		return m.handleKey(msg)
 
 	case flashMsg:
@@ -1238,57 +1258,31 @@ func (m Model) sectionList() (*list.List, int) {
 	return nil, 0
 }
 
-// footerKeyToken extracts the single actionable key from a footer hint like
-// "a add" or "↵ run", or "" when the hint isn't a single clickable key
-// (e.g. "↑↓ move", "hjkl pan").
-func footerKeyToken(hint string) string {
-	fields := strings.Fields(hint)
-	if len(fields) == 0 {
-		return ""
-	}
-	switch fields[0] {
-	case "esc":
-		return "esc"
-	case "tab":
-		return "tab"
-	case "ctrl+s":
-		return "ctrl+s"
-	case "ctrl+k":
-		return "ctrl+k"
-	case "↵":
-		return "enter"
-	case "?", "/":
-		return fields[0]
-	}
-	if r := []rune(fields[0]); len(r) == 1 {
-		c := r[0]
-		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
-			return string(c)
+// keyMsg builds the key press a token names, so that a press on a hint goes
+// the way the key does.
+func keyMsg(s string) tea.KeyPressMsg {
+	var mod tea.KeyMod
+	for prefix, m := range map[string]tea.KeyMod{"ctrl+": tea.ModCtrl, "alt+": tea.ModAlt, "shift+": tea.ModShift} {
+		if rest, ok := strings.CutPrefix(s, prefix); ok && rest != "" {
+			mod, s = mod|m, rest
 		}
 	}
-	return ""
-}
-
-// keyMsg builds a KeyPressMsg for a token so a click can re-enter handleKey.
-func keyMsg(s string) tea.KeyPressMsg {
-	switch s {
-	case "tab":
-		return tea.KeyPressMsg{Code: tea.KeyTab}
-	case "enter":
-		return tea.KeyPressMsg{Code: tea.KeyEnter}
-	case "esc":
-		return tea.KeyPressMsg{Code: tea.KeyEsc}
-	case "up":
-		return tea.KeyPressMsg{Code: tea.KeyUp}
-	case "down":
-		return tea.KeyPressMsg{Code: tea.KeyDown}
-	case "ctrl+s":
-		return tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
-	case "ctrl+k":
-		return tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl}
-	default:
-		return tea.KeyPressMsg{Code: []rune(s)[0], Text: s}
+	named := map[string]rune{
+		"tab": tea.KeyTab, "enter": tea.KeyEnter, "esc": tea.KeyEsc, "up": tea.KeyUp, "down": tea.KeyDown,
+		"space": tea.KeySpace, "backspace": tea.KeyBackspace,
 	}
+	if code, ok := named[s]; ok {
+		k := tea.KeyPressMsg{Code: code, Mod: mod}
+		if code == tea.KeySpace && mod == 0 {
+			k.Text = " "
+		}
+		return k
+	}
+	k := tea.KeyPressMsg{Code: []rune(s)[0], Mod: mod}
+	if mod == 0 {
+		k.Text = s
+	}
+	return k
 }
 
 func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -1516,6 +1510,16 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.formKind != formNone {
 		return m.handleTakeoverForm(msg)
 	}
+	// The palette also opens from a filter or a query field being typed in.
+	picking := m.section == secModel && m.modelPicking || m.section == secQuery && m.historyPicking
+	if msg.String() == "ctrl+k" && !picking {
+		m, left := m.leaveTyping()
+		m.paletteOpen = true
+		m.paletteQuery = ""
+		m.paletteThemeOrig = ""
+		m.populatePalette()
+		return m, left
+	}
 	if m.section == secQuery && m.editing {
 		nm, cmd := m.handleQueryForm(msg)
 		if mm, ok := nm.(Model); ok {
@@ -1544,18 +1548,18 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// Keys that work in either focus mode. (Ctrl+C is handled at the top of
 	// handleKey so it can never be swallowed by an overlay.)
 	switch key {
-	case "ctrl+k":
-		m.paletteOpen = true
-		m.paletteQuery = ""
-		m.paletteThemeOrig = ""
-		m.populatePalette()
-		return m, nil
+	case "ctrl+b":
+		return m.toggleSidebar()
 	case "?":
 		m.helpOpen = true
 		m.helpScroll = 0
 		return m, nil
 	}
 
+	if key == "esc" && m.sh.SidebarShown() == shell.SidebarOver {
+		m.closeSidebarOver()
+		return m, nil
+	}
 	if m.focus == shell.FocusSidebar {
 		return m.handleSidebarKey(key)
 	}
@@ -1669,7 +1673,7 @@ func (m Model) sidebarReplays(key string) bool {
 func (m Model) advertisesKey(key string) bool {
 	acts, _ := m.footerActions()
 	for _, a := range acts {
-		if footerKeyToken(a.Key) == key {
+		if shell.KeyToken(a.Key) == key {
 			return true
 		}
 	}
