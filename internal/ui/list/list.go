@@ -36,6 +36,7 @@ type Item struct {
 	ID         string
 	Index      int
 	Cells      []string // a table's row, one per column
+	Heading    bool     // names the rows under it, and shows with the first
 }
 
 // Title implements list.DefaultItem.
@@ -77,6 +78,8 @@ type List struct {
 
 	offset  int  // the first row drawn
 	follow  bool // the next view brings the selection into it
+	wheeled bool // the view was moved away, and a reload keeps it there
+	held    Item // what was selected when it was
 	seenIdx int
 	seenFit int
 
@@ -349,6 +352,7 @@ func titleMatches(title, filter string, at []int) []int {
 // it runs inline here instead and never escapes. (bubbles does the same in its
 // own Model.SetFilterText.)
 func (l *List) SetItems(items []Item) {
+	old := l.Model.VisibleItems()
 	rows := make([]list.Item, len(items))
 	for i, it := range items {
 		rows[i] = it
@@ -372,6 +376,9 @@ func (l *List) SetItems(items []Item) {
 	// is not filter-specific; an unfiltered list shrinks the same way.
 	if n := len(l.Model.VisibleItems()); n > 0 && l.Model.Index() >= n {
 		l.Model.Select(n - 1)
+	}
+	if l.wheeled {
+		l.keepPlace(old)
 	}
 	l.nameFilter()
 }
@@ -554,6 +561,8 @@ func (l *List) rows() (lines, fit int) {
 func (l *List) scrollTo(row, n, fit int) {
 	l.offset = max(min(row, n-fit), 0)
 	l.follow, l.seenIdx, l.seenFit = false, l.Model.Index(), fit
+	l.wheeled = true
+	l.held, _ = l.Selected()
 }
 
 // Wheel scrolls the view by rows. The selection stays where it is.
@@ -589,13 +598,7 @@ func (l *List) Press(h hit.Hit) Pressed {
 	if !ok || err != nil || n < 0 || n >= len(l.drawn) {
 		return PressNone
 	}
-	// Of rows that look alike, the one nearest to where it was.
-	was, at := l.drawnAt+n, -1
-	for i, row := range l.Model.VisibleItems() {
-		if it, ok := row.(Item); ok && sameItem(it, l.drawn[n]) && (at < 0 || max(i-was, was-i) < max(at-was, was-at)) {
-			at = i
-		}
-	}
+	at := nearest(l.Model.VisibleItems(), l.drawn[n], l.drawnAt+n)
 	switch {
 	case at < 0:
 		return PressNone
@@ -613,6 +616,36 @@ func sameItem(a, b Item) bool {
 		return a.ID == b.ID
 	}
 	return a.TitleText == b.TitleText && a.DescText == b.DescText && a.Filter == b.Filter && slices.Equal(a.Cells, b.Cells)
+}
+
+// nearest is where it is among rows, or -1. Of rows that look alike, the one
+// closest to was.
+func nearest(rows []list.Item, it Item, was int) int {
+	at := -1
+	for i, row := range rows {
+		if r, ok := row.(Item); ok && sameItem(r, it) && (at < 0 || max(i-was, was-i) < max(at-was, was-at)) {
+			at = i
+		}
+	}
+	return at
+}
+
+// keepPlace moves a view over new rows so that it shows what it did over old,
+// going by the first of those rows that is still there.
+func (l *List) keepPlace(old []list.Item) {
+	_, fit := l.rows()
+	rows := l.Model.VisibleItems()
+	for k := range fit {
+		if l.offset+k >= len(old) {
+			return
+		}
+		if it, ok := old[l.offset+k].(Item); ok {
+			if at := nearest(rows, it, l.offset+k); at >= 0 {
+				l.offset = at
+				return
+			}
+		}
+	}
 }
 
 // Counts is how many rows the filter leaves, and how many there are.
@@ -640,18 +673,24 @@ func (l *List) IndexAt(row int) int {
 	return l.offset + k
 }
 
-// SelectIndex highlights the item at the given absolute index.
+// SelectIndex highlights the item at the given absolute index and shows it,
+// even where it was the selection already.
 func (l *List) SelectIndex(i int) {
+	l.follow = true
 	before := l.Model.Index()
 	l.Model.Select(i)
 	l.noteMove(before)
 }
 
 // SelectID highlights an item by ID within the currently visible (filtered)
-// rows. It returns false when the filter excludes the item.
+// rows. It returns false when the filter excludes the item. Selecting what was
+// selected, as after a reload, leaves a view that was wheeled away where it is.
 func (l *List) SelectID(id string) bool {
 	for i, row := range l.Model.VisibleItems() {
 		if item, ok := row.(Item); ok && item.ID == id {
+			if l.wheeled && !sameItem(item, l.held) {
+				l.follow = true
+			}
 			before := l.Model.Index()
 			l.Model.Select(i)
 			l.noteMove(before)
@@ -683,23 +722,30 @@ func (l *List) View() string {
 	width := l.Model.Width()
 	items := l.Model.VisibleItems()
 	lines, fit := l.rows()
-	if i := l.Model.Index(); l.follow || i != l.seenIdx || fit != l.seenFit {
-		l.offset = max(min(l.offset, i), i-fit+1)
-		l.follow, l.seenIdx, l.seenFit = false, i, fit
+	i := l.Model.Index()
+	if l.follow || fit != l.seenFit || !l.wheeled && i != l.seenIdx {
+		top := i
+		for top > 0 && top <= len(items) && heading(items[top-1]) {
+			top--
+		}
+		l.offset = max(min(l.offset, top), i-fit+1)
+		l.follow, l.wheeled = false, false
 	}
+	l.seenIdx, l.seenFit = i, fit
 	l.offset = max(min(l.offset, len(items)-fit), 0)
 
+	// A blank column stands between the rows and the scrollbar.
 	rowWidth := width
 	var bar []string
 	if len(items) > fit && lines > 0 {
-		rowWidth = max(width-1, 0)
+		rowWidth = max(width-2, 0)
 		bar = strings.Split(widget.Scrollbar(lines, lines+len(items)-fit, l.offset), "\n")
 	}
 
 	// Every line goes in already as wide as its place.
 	out := make([]string, 0, lines+2)
 	if l.hasTitleBar() {
-		out = append(out, style.GlassRows(l.titleBar(), width))
+		out = append(out, sized(l.titleBar(), width))
 	}
 	if l.table() {
 		l.layout = place(l.cols, rowWidth-gutter)
@@ -743,18 +789,24 @@ func (l *List) View() string {
 		out = append(out, blank)
 	}
 	out = out[:min(body+lines, len(out))]
+	gap := strings.Repeat(" ", max(width-1-rowWidth, 0))
 	for i := range bar {
 		cell := bar[i]
 		if l.name != "" {
 			cell = hit.Area("scrollbar:"+l.name, cell)
 		}
-		out[body+i] += cell
+		out[body+i] += gap + cell
 	}
 	v := strings.Join(out, "\n")
 	if l.name != "" {
 		v = hit.Area("list:"+l.name, v)
 	}
 	return v
+}
+
+func heading(row list.Item) bool {
+	it, ok := row.(Item)
+	return ok && it.Heading
 }
 
 // sized cuts or pads one line to width cells.

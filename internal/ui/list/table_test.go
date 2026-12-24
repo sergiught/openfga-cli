@@ -1,6 +1,8 @@
 package list
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -175,5 +177,65 @@ func TestTablePagesByTheRowsOnScreen(t *testing.T) {
 	l.Update(tea.KeyPressMsg{Code: tea.KeyPgDown})
 	if got := l.Model.Index(); got != 6 {
 		t.Fatalf("pgdown moved to %d, want 6", got)
+	}
+}
+
+// The rows stop a column short of the scrollbar.
+func TestScrollbarStandsClear(t *testing.T) {
+	long := strings.Repeat("x", 80)
+	table := tupleTable(t, 40)
+	table.SetItems([]Item{{Cells: []string{long, long, long, long}}})
+	plain := New()
+	plain.SetSize(40, 8)
+	for name, l := range map[string]*List{"table": table, "list": plain} {
+		items := make([]Item, 20)
+		for i := range items {
+			items[i] = Item{TitleText: long, DescText: long, Cells: []string{long, long, long, long}}
+		}
+		l.SetItems(items)
+		for _, line := range plainLines(t, l) {
+			if r := []rune(line); r[len(r)-2] != ' ' {
+				t.Errorf("%s: no blank column before the bar: %q", name, line)
+			}
+		}
+	}
+}
+
+func TestTableUnderlinesOnlyTheCellsFiltered(t *testing.T) {
+	l := tupleTable(t, 60)
+	l.SetItems([]Item{
+		{Filter: "user:mia reader repo:cli", Cells: []string{"user:mia", "reader", "repo:cli", "3m ago"}},
+	})
+	l.Model.SetFilterText("m")
+	row := strings.Split(hit.Strip(l.View()), "\n")[2]
+	var underlined strings.Builder
+	for _, part := range regexp.MustCompile(`\x1b\[([0-9;:]*)m([^\x1b]*)`).FindAllStringSubmatch(row, -1) {
+		if slices.Contains(strings.Split(part[1], ";"), "4") {
+			underlined.WriteString(part[2])
+		}
+	}
+	if got := underlined.String(); got != "m" || !strings.Contains(ansi.Strip(row), "3m ago") {
+		t.Errorf("underlined %q in %q", got, ansi.Strip(row))
+	}
+}
+
+func TestTableHeaderLosesItsEnd(t *testing.T) {
+	l := tupleTable(t, 12) // too narrow for "Relation" or "Written"
+	l.SetColumns([]Column{{Title: "Relation", Min: 6}})
+	if head := strings.TrimSpace(plainLines(t, l)[1]); head != "Relat…" {
+		t.Errorf("header = %q", head)
+	}
+}
+
+func TestFilterLineNeverWiderThanItsPane(t *testing.T) {
+	l := New()
+	l.SetFilterPlaceholder("match any field of the tuple")
+	l.SetItems(numbered(3))
+	l.SetSize(12, 8)
+	l.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+	for _, line := range plainLines(t, l) {
+		if w := lipgloss.Width(line); w > 12 {
+			t.Errorf("%d cells: %q", w, line)
+		}
 	}
 }

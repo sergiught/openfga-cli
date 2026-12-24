@@ -526,3 +526,24 @@ func TestStartEscClearsAnAppliedFilterBeforeQuitting(t *testing.T) {
 		t.Fatal("a second esc did not quit")
 	}
 }
+
+// The heading over the first row can be reached again once it has scrolled away.
+func TestStartScreenShowsTheTopHeadingAgain(t *testing.T) {
+	files := map[string]string{}
+	for _, c := range "abcdefgh" {
+		files[string(c)+".yaml"] = miniMapping
+	}
+	h := newStartHarness(t, files)
+	h.send(tea.WindowSizeMsg{Width: 120, Height: 16})
+	first := h.selected()
+	top := h.view()
+	h.press("G")
+	h.view()
+	for range 30 {
+		h.press("up")
+		h.view() // the screen is drawn between presses
+	}
+	if h.selected() != first || h.view() != top {
+		t.Fatalf("back on the first row the view differs:\n%s\nwas:\n%s", h.view(), top)
+	}
+}

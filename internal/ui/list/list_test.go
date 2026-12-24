@@ -399,7 +399,7 @@ func TestTitleBarBudgetIsTight(t *testing.T) {
 		l.SetSize(w, 10)
 		l.SetItems([]Item{{TitleText: "alpha", Filter: "alpha"}})
 		l.Model.Title = strings.Repeat("t", l.titleWidth()+1)
-		if got := lipgloss.Width(ansi.Strip(l.View())); got <= w {
+		if got := lipgloss.Width(ansi.Strip(l.titleBar())); got <= w {
 			t.Errorf("w=%d: titleWidth()=%d leaves room to spare — the budget has drifted", w, l.titleWidth())
 		}
 	}

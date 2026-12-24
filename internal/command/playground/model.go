@@ -1621,7 +1621,7 @@ func assertResultWord(r assertResult) string {
 // the left and its section label right-aligned and faint, narrowed by the
 // typed query.
 func (m *Model) populatePalette() {
-	w := max(m.paletteList.Model.Width()-3, 1) // selection bar + padding
+	w := max(m.paletteList.Model.Width()-4, 1) // selection bar, padding, gap before a scrollbar
 	var items []uilist.Item
 	for i, c := range m.paletteCommands() {
 		if !uilist.Matches(m.paletteQuery, c.title) {

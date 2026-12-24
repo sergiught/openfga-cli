@@ -126,7 +126,8 @@ func (l *List) header() string {
 			b.WriteString(strings.Repeat(" ", columnGap))
 		}
 		c := l.cols[p.col]
-		b.WriteString(fit(style.TableHeader.Render(c.Title), p.w, c.Center))
+		title := ansi.Truncate(c.Title, p.w, "…")
+		b.WriteString(fit(style.TableHeader.Render(title), p.w, c.Center))
 	}
 	return b.String()
 }
@@ -139,8 +140,10 @@ func (l *List) tableRow(m list.Model, index int, it Item) string {
 	dim := filtering && m.FilterValue() == ""
 
 	var words []string
+	searched := ""
 	if m.FilterState() != list.Unfiltered {
 		words = strings.Fields(strings.Map(unicode.ToLower, m.FilterValue()))
+		searched = strings.Map(unicode.ToLower, it.FilterValue())
 	}
 
 	mono := style.Active.Name == "mono"
@@ -174,7 +177,12 @@ func (l *List) tableRow(m list.Model, index int, it Item) string {
 		case c.Tint != nil:
 			base = base.Foreground(c.Tint)
 		}
-		b.WriteString(fit(paintCell(text, words, base), p.w, c.Center))
+		// Only a cell the filter looked through shows what it found.
+		marked := words
+		if !strings.Contains(searched, strings.Map(unicode.ToLower, text)) {
+			marked = nil
+		}
+		b.WriteString(fit(paintCell(text, marked, base), p.w, c.Center))
 	}
 	return b.String()
 }

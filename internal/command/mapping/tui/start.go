@@ -99,7 +99,7 @@ func (c *start) scan() {
 func (c *start) fill() {
 	var items []uilist.Item
 	heading := func(text string) {
-		items = append(items, uilist.Item{TitleText: style.Faint.Render(text), Filter: headingFilter})
+		items = append(items, uilist.Item{TitleText: style.Faint.Render(text), Filter: headingFilter, Heading: true})
 	}
 	add := func(title, id string) {
 		items = append(items, uilist.Item{TitleText: title, Filter: title, ID: id})

@@ -179,8 +179,8 @@ func TestPress(t *testing.T) {
 	l := oneLine(t, 30, 30, 6)
 	view := l.View()
 	_, m := hit.Scan(view, "", nil)
-	// The whole width answers.
-	if h, ok := m.Press(28, 3); !ok || h.ID != "row:t:2" {
+	// The whole row answers, up to the gap before the scrollbar.
+	if h, ok := m.Press(27, 3); !ok || h.ID != "row:t:2" {
 		t.Fatalf("end of the third row = %+v, %t", h, ok)
 	}
 	if got := l.Press(press(t, view, 2)); got != PressMoved || selectedID(t, l) != "item02" {
@@ -249,5 +249,114 @@ func TestCounts(t *testing.T) {
 	l.Model.SetFilterText("item1")
 	if s, total := l.Counts(); s != 5 || total != 15 {
 		t.Fatalf("counts = %d of %d", s, total)
+	}
+}
+
+// Title over description, with a blank row between items.
+func TestTwoLineRowsScrollAndPress(t *testing.T) {
+	l := New()
+	l.SetName("t")
+	l.SetSize(30, 9) // a title bar, then three items of two lines and two gaps
+	l.SetItems(numbered(10))
+	if got := shown(t, l); !slices.Equal(got, []string{"00", "01", "02"}) {
+		t.Fatalf("first view shows %v", got)
+	}
+	for range 3 {
+		l.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	}
+	view, m := hit.Scan(l.View(), "", nil)
+	if got := shown(t, l); !slices.Equal(got, []string{"01", "02", "03"}) || lipgloss.Height(view) != 9 {
+		t.Fatalf("one past the bottom shows %v:\n%s", got, ansi.Strip(view))
+	}
+	for y, want := range map[int]string{1: "row:t:0", 2: "row:t:0", 4: "row:t:1", 8: "row:t:2"} {
+		if h, ok := m.Press(5, y); !ok || h.ID != want {
+			t.Errorf("line %d = %+v, %t; want %s", y, h, ok, want)
+		}
+	}
+	if _, ok := m.Press(5, 3); ok {
+		t.Error("the blank line between items is not a row")
+	}
+	if got := l.Press(hit.Hit{ID: "row:t:1"}); got != PressMoved || selectedID(t, l) != "item02" {
+		t.Fatalf("press: %v, selected %s", got, selectedID(t, l))
+	}
+}
+
+func TestPressTakesTheNearestOfEquals(t *testing.T) {
+	l := oneLine(t, 0, 30, 8)
+	same := Item{TitleText: "same"}
+	l.SetItems([]Item{same, {TitleText: "other"}, same})
+	view := l.View()
+	// The pressed row was third; the twin now fourth is nearer to that than
+	// the one still first.
+	l.SetItems([]Item{same, {TitleText: "new"}, {TitleText: "other"}, same})
+	if got := l.Press(press(t, view, 2)); got != PressMoved || l.Model.Index() != 3 {
+		t.Fatalf("press: %v, index %d", got, l.Model.Index())
+	}
+}
+
+func TestHeadingsShowWithTheRowUnderThem(t *testing.T) {
+	l := oneLine(t, 0, 30, 6) // five rows
+	items := numbered(12)
+	items[0].Heading, items[1].Heading = true, true
+	l.SetItems(items)
+	l.SelectIndex(11)
+	l.View()
+	l.SelectIndex(2)
+	if got := shown(t, l); got[0] != "00" {
+		t.Fatalf("the headings above the row should show: %v", got)
+	}
+}
+
+// Selecting the row that is already selected brings it back.
+func TestSelectIndexShowsTheRow(t *testing.T) {
+	l := oneLine(t, 30, 30, 6)
+	l.View()
+	l.Wheel(10)
+	l.SelectIndex(0)
+	if got := shown(t, l); got[0] != "00" {
+		t.Fatalf("view shows %v", got)
+	}
+}
+
+func TestReloadKeepsAWheeledView(t *testing.T) {
+	items := numbered(30)
+	for name, tc := range map[string]struct {
+		reload   []Item
+		reselect bool
+	}{
+		"inserted above":           {append([]Item{{TitleText: "new", ID: "new"}}, items...), false},
+		"inserted above, selected": {append([]Item{{TitleText: "new", ID: "new"}}, items...), true},
+		"removed above":            {items[2:], false},
+		"removed above, selected":  {items[2:], true},
+		"top row gone":             {slices.Concat(items[:10], items[11:]), true},
+	} {
+		l := oneLine(t, 30, 30, 6)
+		l.SelectIndex(4)
+		l.View()
+		l.Wheel(10) // rows 10 to 14, the selection far above
+		l.View()
+		l.SetItems(tc.reload)
+		if tc.reselect {
+			l.SelectID("item04")
+		}
+		want := []string{"10", "11", "12", "13", "14"}
+		if name == "top row gone" {
+			want = []string{"11", "12", "13", "14", "15"}
+		}
+		if got := shown(t, l); !slices.Equal(got, want) {
+			t.Errorf("%s: view shows %v, want %v", name, got, want)
+		}
+	}
+}
+
+// A row the caller picks after a reload is shown, wheeled or not.
+func TestSelectingAnotherRowEndsAWheeledView(t *testing.T) {
+	l := oneLine(t, 30, 30, 6)
+	l.View()
+	l.Wheel(10)
+	l.SetItems(numbered(30))
+	l.SelectID("item25")
+	if got := shown(t, l); !slices.Contains(got, "25") {
+		t.Fatalf("view shows %v", got)
 	}
 }
