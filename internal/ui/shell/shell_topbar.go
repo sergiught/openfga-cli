@@ -28,6 +28,7 @@ const (
 	ConnOnline                   // green pill, the dot breathes
 	ConnOffline                  // red pill (disconnected)
 	ConnLost                     // red pill (connection lost)
+	ConnPending                  // amber pill (no answer yet)
 )
 
 // TopBar describes the right side of the top bar as pills: profile, store and
@@ -45,12 +46,12 @@ type TopBar struct {
 	ConnPhase float64
 }
 
-// connPill is the connection pill: dark text on the theme's green (online) or
-// red, plain faint text under mono. short drops the words, leaving the dot.
+// connPill is the connection pill: dark text on the theme's green (online),
+// amber (no answer yet) or red, plain faint text under mono. short drops the words, leaving the dot.
 func connPill(t *TopBar, short bool) string {
 	collapsed := short || t.ConnLabel == ""
 	mark := icons.I().Dot
-	if collapsed && t.Conn != ConnOnline {
+	if collapsed && t.Conn != ConnOnline && t.Conn != ConnPending {
 		// Collapsed to the mark alone, the mark itself says the state; glyphs
 		// off already gives the dot and the cross their ASCII forms.
 		mark = "✕"
@@ -69,8 +70,11 @@ func connPill(t *TopBar, short bool) string {
 		return style.Faint.Render(" " + mark + rest)
 	}
 	bg := style.Red
-	if t.Conn == ConnOnline {
+	switch t.Conn {
+	case ConnOnline:
 		bg = style.Connected
+	case ConnPending:
+		bg = style.Amber
 	}
 	base := lipgloss.NewStyle().Bold(true).Foreground(style.OnAccent).Background(bg)
 	dot := base

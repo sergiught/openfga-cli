@@ -293,28 +293,24 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if stale {
 			return m, nil
 		}
+		m.loadErr[secStores] = msg.err
 		if msg.err != nil {
 			if isPermissionErr(msg.err) {
 				// The server rejected listing stores for lack of permission
-				// (401/403). Show a dedicated Stores-panel notice instead of an
-				// empty "no stores" list plus a red error toast, which together
-				// misread as "this server has no stores" when the real cause is a
-				// missing permission to manage them.
-				m.storesForbidden, m.badCredentials = true, isCredentialsErr(msg.err)
-				m.connLost = false // it answered
+				// (401/403). The panel says so, and the toast is no red error:
+				// the profile may well work with the store it names.
+				m.heard(msg.err)
 				m.stores, m.storesLoaded = nil, false
 				m.populateStores()
 				m.status = "no permission to manage stores on this server"
-				if m.badCredentials {
+				if isCredentialsErr(msg.err) {
 					m.status = "the server did not accept your credentials"
 				}
 				return m, m.toasts.Push(toast.Info, m.status)
 			}
-			m.storesForbidden = false
 			return m, m.toastErr("", msg.err)
 		}
-		m.storesForbidden = false
-		m.connLost = false
+		m.heard(nil)
 		m.stores, m.storesLoaded = msg.stores, true
 		for _, s := range m.stores {
 			if s.ID == m.storeID {
@@ -359,11 +355,13 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if isNoModels(msg.err) {
 				// A store without a model is a normal state, not a failure.
-				m.connLost = false
+				m.heard(nil)
+				m.loadErr[secModel] = nil
 				m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", true
 				m.graphVP.SetContent(m.pinGraphHeader(style.Faint.Render("no model")))
 				return m, nil
 			}
+			m.loadErr[secModel] = msg.err
 			cmd := m.toastErr("model", msg.err)
 			if !m.connLost {
 				m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", false
@@ -371,7 +369,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, cmd
 		}
-		m.connLost = false
+		m.heard(nil)
+		m.loadErr[secModel] = nil
 		var reload tea.Cmd
 		if m.modelID != "" && msg.modelID != m.modelID {
 			m.clearResourcePending()
@@ -458,7 +457,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.mutationStatus = ""
 		if msg.err != nil && msg.optimized > 0 {
 			// An optimizer write: report in its dialog, leaving the DSL editor alone.
-			m.connLost = isConnErr(msg.err)
+			m.heard(msg.err)
 			m.opt.writeErr = errStr(msg.err)
 			if m.opt.dialog {
 				return m, nil
@@ -466,7 +465,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toasts.Push(toast.Error, "write optimized model: "+m.opt.writeErr)
 		}
 		if msg.err != nil {
-			m.connLost = isConnErr(msg.err)
+			m.heard(msg.err)
 			m.editorErr = errStr(msg.err)
 			// While the editor is open the footer already shows this error; a
 			// toast would duplicate it. Toast only when the error would otherwise
@@ -476,7 +475,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, m.toasts.Push(toast.Error, "apply model: "+m.editorErr)
 		}
-		m.connLost = false
+		m.heard(nil)
 		if msg.optimized == 0 && m.editor.Revision() == m.editorApplyRev {
 			m.editorOpen = false // else something was typed since, and was not sent
 		}
@@ -504,7 +503,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			return m, m.toastErr("models", msg.err)
 		}
-		m.connLost = false
+		m.heard(nil)
 		m.models = msg.models
 		m.populateModels()
 		return m, nil
@@ -515,6 +514,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if stale {
 			return m, nil // a load from a store we've since switched away from, or superseded by a newer reload
 		}
+		m.loadErr[secTuples] = msg.err
 		if msg.err != nil {
 			// The applied filter stays put: it describes the rows still on screen,
 			// which this failed load did not replace, so adopting a rejected filter
@@ -525,7 +525,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.tupleFilters.reject(!isConnErr(msg.err), errStr(msg.err))
 			return m, m.toastErr("tuples", msg.err)
 		}
-		m.connLost = false
+		m.heard(nil)
 		// The header breadcrumb and the count noun are the only other signs, and
 		// the header truncates on a narrow pane — so say it out loud, both ways.
 		var note string
@@ -562,10 +562,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if stale {
 			return m, nil // a load from a store we've since switched away from, or superseded by a newer reload
 		}
+		m.loadErr[secChanges] = msg.err
 		if msg.err != nil {
 			return m, m.toastErr("changes", msg.err)
 		}
-		m.connLost = false
+		m.heard(nil)
 		m.changes, m.changesLoaded = msg.feed.changes, true
 		m.changesKind = msg.feed.kind
 		m.populateChanges()
@@ -588,17 +589,20 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.assertModelID = msg.modelID
 		if msg.err != nil {
 			if isNoModels(msg.err) {
-				m.connLost = false
+				m.heard(nil)
+				m.loadErr[secAssertions] = nil
 				m.assertions, m.assertionsLoaded = nil, true
 				return m, nil
 			}
+			m.loadErr[secAssertions] = msg.err
 			cmd := m.toastErr("assertions", msg.err)
 			if !m.connLost {
 				m.assertions, m.assertionsLoaded = nil, false
 			}
 			return m, cmd
 		}
-		m.connLost = false
+		m.heard(nil)
+		m.loadErr[secAssertions] = nil
 		m.assertionsLoaded = true
 		m.assertions = inWrittenOrder(msg.assertions, m.assertOrder)
 		m.assertOrder = m.assertions
@@ -636,7 +640,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.resize()
 			return m, m.toastErr("assertion test", msg.err)
 		}
-		m.connLost = false
+		m.heard(nil)
 		m.assertResults = msg.results
 		m.assertSummary = strconv.Itoa(msg.passed) + "/" + strconv.Itoa(msg.total) + " passed"
 		m.populateAssertions()
@@ -668,7 +672,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, m.toastErr("assertion", msg.err)
 		}
-		m.connLost = false
+		m.heard(nil)
 		if len(m.assertResults) != len(m.assertions) {
 			m.assertResults = make([]assertResult, len(m.assertions))
 		}
@@ -712,7 +716,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			// Surface the API error as a centered modal (dismissed with
 			// enter/esc), not in the footer.
-			m.connLost = isConnErr(msg.err)
+			m.heard(msg.err)
 			m.status = ""
 			if !m.connLost && m.canReopenForm(secAssertions, draft) {
 				dw, _ := m.sh.DialogSize()
@@ -729,12 +733,13 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setFormErr(errStr(msg.err))
 			return m, nil
 		}
-		m.connLost = false
+		m.heard(nil)
 		// What was written is the list from here on: another edit made before the
 		// reload lands builds on it, and would otherwise undo this one.
 		if msg.added != nil {
 			m.assertOrderNext = addedInOrder(msg.added, m.assertOrder)
 			m.assertModelID, m.assertionsLoaded = msg.modelID, true
+			m.loadErr[secAssertions] = nil
 		}
 		m.assertions, m.assertOrder = m.assertOrderNext, m.assertOrderNext
 		m.assertResults, m.assertSummary = nil, ""
@@ -756,7 +761,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			return m, m.toastErr("save assertion", msg.err)
 		}
-		m.connLost = false
+		m.heard(nil)
 		if msg.same {
 			m.status = "already saved as an assertion"
 			return m, m.toasts.Push(toast.Info, m.status)
@@ -810,7 +815,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			return m, m.toastErr("resolution", msg.err)
 		}
-		m.connLost = false
+		m.heard(nil)
 		if m.qmode != 0 || m.section != secQuery || m.editing {
 			// The user left check mode, the section or went back to typing
 			// before the tree landed: keep it for check mode rather than
@@ -834,7 +839,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			return m, m.toastErr("create store", msg.err)
 		}
-		m.connLost = false
+		m.heard(nil)
 		m.status = "created store " + msg.store.Name
 		// selectStore begins its own 4 loads; the stores-list refresh below is a
 		// fifth, independent load and needs its own begin. Bump storesGen too:
@@ -869,7 +874,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			return m, m.toastErr("delete store", msg.err)
 		}
-		m.connLost = false
+		m.heard(nil)
 		m.status = "store deleted"
 		cmds := []tea.Cmd{m.toasts.Push(toast.Success, m.status)}
 		// If the active store was deleted, clear it (a reload then auto-selects
@@ -882,6 +887,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.models, m.tuples, m.changes, m.assertions, m.assertResults = nil, nil, nil, nil, nil
 			m.tuplesCapped, m.tuplesLoaded, m.changesLoaded, m.assertionsLoaded = false, false, false, false
 			m.cancelChangesLoad()
+			m.forgetFailures()
 			m.tupleFilters.reset()
 			// As on a store switch: a "/" find belongs to the rows it was typed
 			// against, and those are gone.
@@ -930,6 +936,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				dw, _ := m.sh.DialogSize()
 				m.form = buildWriteTupleForm(dw, m.graph)
 				m.formKind = formWriteTuple
+				m.heard(msg.err)
 				m.fitForm()
 				m.form.SetValues(draft)
 				m.form.Resume()
@@ -939,7 +946,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, m.toastErr("tuple", msg.err)
 		}
-		m.connLost = false
+		m.heard(nil)
 		m.dropObjectTuples()
 		verb := "wrote"
 		if msg.deleted {
@@ -961,6 +968,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// invalidated state with pre-write data — its gen no longer matches,
 		// so the changesLoadedMsg handler's existing staleGen check drops it.
 		m.changes, m.changesLoaded = nil, false
+		m.loadErr[secChanges] = nil
 		m.changesKind = feedExact
 		m.changesStale = true
 		m.changesGen++
@@ -1003,7 +1011,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if msg.err != nil {
-			m.connLost = isConnErr(msg.err)
+			m.heard(msg.err)
 			// The panel body shows the full error persistently (until the next
 			// query); no transient toast, so every query error looks the same.
 			m.status = "query failed"
@@ -1012,7 +1020,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		m.connLost = false
+		m.heard(nil)
 		m.status = "query complete"
 		if parked {
 			m.status = strings.ReplaceAll(msg.mode, "-", " ") + " complete"
@@ -1149,7 +1157,7 @@ func (m Model) canReopenForm(from section, draft []string) bool {
 // once) into one, so the stack isn't flooded with the same outage.
 func (m *Model) toastErr(label string, err error) tea.Cmd {
 	wasConnLost := m.connLost
-	m.connLost = isConnErr(err)
+	m.heard(err)
 	m.status = ""
 	detail := errStr(err)
 	if label != "" {

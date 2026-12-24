@@ -301,15 +301,8 @@ func (m Model) sectionBody() string {
 			switch {
 			case m.loading:
 				body = m.spinner.View() + " loading stores…"
-			case m.storesForbidden && m.badCredentials:
-				body = style.Warn.Render("The server did not accept your credentials.") + "\n" +
-					style.Faint.Render("Edit the profile's auth (press 1, then e), or switch to another one.")
-			case m.storesForbidden:
-				// Listing stores was rejected for lack of permission — don't imply
-				// the server is simply empty or invite a create that will be denied.
-				body = style.Warn.Render("No permission to manage stores on this server.") + "\n" +
-					style.Faint.Render("Your credentials can't list or create stores — check the profile's\n"+
-						"auth method, or connect with one that has store access.")
+			case m.loadErr[secStores] != nil:
+				body, _ = m.loadFailed(secStores, "stores")
 			case m.connLost:
 				// The server is unreachable — don't invite a create that will
 				// just fail; point at retry (r) instead.
@@ -329,6 +322,8 @@ func (m Model) sectionBody() string {
 			body = m.noStoreBody()
 		} else if m.loading && len(m.graph.Types) == 0 {
 			body = m.spinner.View() + " loading model…"
+		} else if failed, ok := m.loadFailed(secModel, "model"); ok && len(m.graph.Types) == 0 {
+			body = failed
 		} else if len(m.graph.Types) == 0 {
 			body = m.emptyState(icons.I().Model, "No authorization model", "[e] write one in the DSL editor")
 		} else if m.opt.view != optNone {
@@ -1017,6 +1012,9 @@ func (m Model) assertionsBody() string {
 	if m.loading && len(m.assertions) == 0 {
 		return m.spinner.View() + " loading…"
 	}
+	if body, ok := m.loadFailed(secAssertions, "assertions"); ok && len(m.assertions) == 0 {
+		return body
+	}
 	if !m.assertionsLoaded {
 		return m.emptyState(icons.I().Assert, "The assertions could not be read", "[r] try again")
 	}
@@ -1119,6 +1117,9 @@ func (m Model) tupleEmptyBody() string {
 	if m.storeID == "" {
 		return m.noStoreBody()
 	}
+	if body, ok := m.loadFailed(secTuples, "tuples"); ok {
+		return body
+	}
 	if m.tupleFilters.applied.Active() {
 		// Shorter than it wants to be: at 80 columns the longer phrasing clipped
 		// exactly the half that says what to do about it.
@@ -1130,6 +1131,9 @@ func (m Model) tupleEmptyBody() string {
 func (m Model) changeEmptyBody() string {
 	if m.storeID == "" {
 		return m.noStoreBody()
+	}
+	if body, ok := m.loadFailed(secChanges, "changes"); ok {
+		return body
 	}
 	return m.emptyState(icons.I().Change, "No changes yet", "Changes appear as tuples are written")
 }
@@ -1162,15 +1166,8 @@ func (m Model) topBarPills() shell.TopBar {
 			t.Suffix = " (latest)"
 		}
 	}
-	t.Conn, t.ConnLabel, t.ConnPhase = shell.ConnOnline, "connected", m.clock.Phase("breathe")
-	switch {
-	case m.connLost:
-		t.Conn, t.ConnLabel = shell.ConnLost, "connection lost"
-	case m.storesForbidden && m.storeID == "":
-		t.Conn, t.ConnLabel = shell.ConnOffline, "access refused"
-	case m.storeID == "" && !m.storesLoaded:
-		t.Conn, t.ConnLabel = shell.ConnOffline, "disconnected"
-	}
+	t.Conn, t.ConnLabel = m.connState()
+	t.ConnPhase = m.clock.Phase("breathe")
 	return t
 }
 

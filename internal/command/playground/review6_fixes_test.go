@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/sergiught/go-openfga/openfga"
@@ -21,8 +22,9 @@ func TestStoresForbiddenShowsWarning(t *testing.T) {
 	m, _ = m.Update(storesLoadedMsg{err: forbidden})
 
 	mm := m.(Model)
-	if !mm.storesForbidden {
-		t.Fatal("a 401/403 listing stores must set storesForbidden")
+	mm.section = secStores
+	if v := plainView(mm); !strings.Contains(v, "The stores could not be read") || strings.Contains(v, "No stores yet") {
+		t.Fatalf("a 401/403 listing stores must say the stores could not be read:\n%s", v)
 	}
 	if len(mm.stores) != 0 {
 		t.Fatalf("a forbidden stores load must clear the list, got %d stores", len(mm.stores))
@@ -33,8 +35,8 @@ func TestStoresForbiddenShowsWarning(t *testing.T) {
 
 	// A later successful load clears the forbidden state.
 	m, _ = m.Update(storesLoadedMsg{stores: []openfga.Store{{ID: "store-1", Name: "demo"}}})
-	if m.(Model).storesForbidden {
-		t.Fatal("a successful stores load must clear storesForbidden")
+	if m.(Model).loadErr[secStores] != nil {
+		t.Fatal("a successful stores load must clear the failure")
 	}
 }
 

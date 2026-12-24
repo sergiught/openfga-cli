@@ -229,8 +229,8 @@ func TestNoStoreSaysWhy(t *testing.T) {
 		{"no stores", nil, "connected", "No stores yet", "Select a store first (press 2)"},
 		{"server down", &url.Error{Op: "Post", URL: "http://localhost:8080", Err: errors.New("connection refused")},
 			"connection lost", "Can't reach", "Can't reach"},
-		{"bad credentials", refused(http.StatusUnauthorized), "access refused", "did not accept your credentials", "Select a store first (press 2)"},
-		{"no permission", refused(http.StatusForbidden), "access refused", "No permission to manage stores", "Select a store first (press 2)"},
+		{"bad credentials", refused(http.StatusUnauthorized), "access refused", "press 1, then e", "Select a store first (press 2)"},
+		{"no permission", refused(http.StatusForbidden), "access refused", "The stores could not be read", "Select a store first (press 2)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base := newTestModel().(Model)

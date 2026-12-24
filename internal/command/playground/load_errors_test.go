@@ -1,0 +1,298 @@
+package playground
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/log/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/go-openfga/openfga"
+
+	"github.com/sergiught/openfga-cli/internal/cli"
+	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
+)
+
+const loadStoreID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+
+// loadServer answers every section's read, in the way its mode says: "ok",
+// "nomodel", "html" (a web page where JSON belongs) or an HTTP status.
+type loadServer struct {
+	mode atomic.Value
+	cl   *openfga.Client
+}
+
+func newLoadServer(t *testing.T) *loadServer {
+	t.Helper()
+	s := &loadServer{}
+	s.mode.Store("ok")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fail := func(code int, msg string) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(code)
+			_, _ = io.WriteString(w, `{"code":"c","message":"`+msg+`"}`)
+		}
+		mode := s.mode.Load().(string)
+		switch mode {
+		case "401":
+			fail(http.StatusUnauthorized, "bad token")
+			return
+		case "403":
+			fail(http.StatusForbidden, "not yours")
+			return
+		case "500":
+			fail(http.StatusInternalServerError, "it broke")
+			return
+		case "html":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, "<html>hello</html>")
+			return
+		case "html404":
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, "<html>nothing</html>")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		body := `{}`
+		switch p := r.URL.Path; {
+		case p == "/stores":
+			body = `{"stores":[{"id":"` + loadStoreID + `","name":"demo"}]}`
+		case strings.HasSuffix(p, "/authorization-models") && mode != "nomodel":
+			body = `{"authorization_models":[{"id":"` + loadStoreID + `","schema_version":"1.1","type_definitions":[{"type":"user"}]}]}`
+		case strings.HasSuffix(p, "/read"):
+			body = `{"tuples":[{"key":{"user":"user:anne","relation":"owner","object":"document:roadmap"}}]}`
+		}
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	cl, err := openfga.NewClient(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.cl = cl
+	return s
+}
+
+func (s *loadServer) model(t *testing.T, width, height int) Model {
+	t.Helper()
+	configtest.Isolate(t)
+	a := cli.New(log.New(io.Discard), config.New(), "test")
+	var m tea.Model = newModel(context.Background(), a, s.cl, loadStoreID, "")
+	m, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: height})
+	mm := m.(Model)
+	// Nothing else is in flight, so no spinner covers a section.
+	mm.pendingLoads, mm.loading = 0, false
+	mm.focus = shell.FocusPanel
+	return mm
+}
+
+// reload runs sec's own load command and feeds the answer back.
+func reload(t *testing.T, m Model, sec section) Model {
+	t.Helper()
+	var cmd tea.Cmd
+	switch sec {
+	case secStores:
+		cmd = loadStoresCmd(m.ctx, m.client, m.storesGen)
+	case secModel:
+		cmd = loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen)
+	case secTuples:
+		cmd = m.tuplesReloadCmd()
+	case secChanges:
+		cmd = loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen, time.Now())
+	case secAssertions:
+		cmd = loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen)
+	}
+	tm, _ := m.Update(cmd())
+	m = tm.(Model)
+	m.section, m.toasts = sec, toast.New()
+	return m
+}
+
+// bodyText is the section's body as one line of words.
+func bodyText(m Model) string {
+	return strings.Join(strings.Fields(ansi.Strip(m.sectionBody())), " ")
+}
+
+var loadedSections = []struct {
+	sec  section
+	what string
+}{
+	{secStores, "stores"}, {secModel, "model"}, {secTuples, "tuples"},
+	{secChanges, "changes"}, {secAssertions, "assertions"},
+}
+
+var emptyClaims = []string{"No tuples yet", "No authorization model", "No stores yet", "No changes", "No assertions"}
+
+func TestAFailedLoadSaysSoInsteadOfLookingEmpty(t *testing.T) {
+	const signIn = "Check this profile's sign-in: press 1, then e"
+	const url = "Is the API URL right? Press 1, then e"
+	s := newLoadServer(t)
+	for _, tc := range []struct{ mode, reason, advice, pill string }{
+		{"401", "bad token", signIn, "access refused"},
+		{"403", "not yours", signIn, "access refused"},
+		{"500", "it broke", "", "server error"},
+		{"html", "The reply is not JSON", url, "server error"},
+		{"html404", "The server answered 404 Not Found", url, "server error"},
+	} {
+		for _, sc := range loadedSections {
+			t.Run(tc.mode+"/"+sc.what, func(t *testing.T) {
+				s.mode.Store(tc.mode)
+				m := reload(t, s.model(t, 110, 32), sc.sec)
+				got := bodyText(m)
+				for _, want := range []string{"The " + sc.what + " could not be read", tc.reason, tc.advice, "r try again"} {
+					if !strings.Contains(got, want) {
+						t.Errorf("want %q in: %s", want, got)
+					}
+				}
+				for _, no := range emptyClaims {
+					if strings.Contains(got, no) {
+						t.Errorf("%q claimed after a failed load: %s", no, got)
+					}
+				}
+				if st := m.sectionStatus(); st != "" {
+					t.Errorf("the heading counts what was never read: %q", st)
+				}
+				if tc.advice == "" && strings.Contains(got, "press 1") {
+					t.Errorf("no advice expected: %s", got)
+				}
+				if l := m.topBarPills().ConnLabel; l != tc.pill {
+					t.Errorf("pill = %q, want %q", l, tc.pill)
+				}
+
+				s.mode.Store("ok")
+				m = reload(t, m, sc.sec)
+				if got := bodyText(m); strings.Contains(got, "could not be read") {
+					t.Errorf("still failed after a good reload: %s", got)
+				}
+				if l := m.topBarPills().ConnLabel; l != "connected" {
+					t.Errorf("pill = %q after a good reload", l)
+				}
+			})
+		}
+	}
+}
+
+func TestAStoreWithoutAModelStillSaysSo(t *testing.T) {
+	s := newLoadServer(t)
+	s.mode.Store("500")
+	m := reload(t, s.model(t, 110, 32), secModel)
+	s.mode.Store("nomodel")
+	m = reload(t, m, secModel)
+	if got := bodyText(m); !strings.Contains(got, "No authorization model") {
+		t.Errorf("body: %s", got)
+	}
+	if l := m.topBarPills().ConnLabel; l != "connected" {
+		t.Errorf("pill = %q", l)
+	}
+}
+
+func TestALoadedListStaysWhenAReloadFails(t *testing.T) {
+	s := newLoadServer(t)
+	m := reload(t, s.model(t, 110, 32), secTuples)
+	s.mode.Store("500")
+	m = reload(t, m, secTuples)
+	if got := bodyText(m); !strings.Contains(got, "anne") || strings.Contains(got, "could not be read") {
+		t.Errorf("body: %s", got)
+	}
+	if l := m.topBarPills().ConnLabel; l != "server error" {
+		t.Errorf("pill = %q", l)
+	}
+}
+
+func TestThePillWaitsForTheFirstAnswer(t *testing.T) {
+	s := newLoadServer(t)
+	m := s.model(t, 110, 32)
+	if l := m.topBarPills().ConnLabel; l != "connecting…" {
+		t.Errorf("pill = %q before any answer", l)
+	}
+}
+
+func TestASwitchLeavesNoOldFailureBehind(t *testing.T) {
+	s := newLoadServer(t)
+	failed := func() Model {
+		s.mode.Store("401")
+		m := s.model(t, 110, 32)
+		for _, sc := range loadedSections {
+			m = reload(t, m, sc.sec)
+		}
+		return m
+	}
+	for name, change := range map[string]func(*Model){
+		"store": func(m *Model) { m.selectStore(openfga.Store{ID: "other", Name: "other"}) },
+		"profile": func(m *Model) {
+			m.activateResolved(config.Resolved{Profile: "other", APIURL: "http://other"}, s.cl, "switched")
+		},
+	} {
+		m := failed()
+		change(&m)
+		if l := m.topBarPills().ConnLabel; l != "connecting…" {
+			t.Errorf("%s switch: pill = %q", name, l)
+		}
+		for _, sc := range loadedSections {
+			if m.loadErr[sc.sec] != nil {
+				t.Errorf("%s switch: %s still failed", name, sc.what)
+			}
+		}
+	}
+}
+
+func TestTheEmbeddedServerGetsNoProfileAdvice(t *testing.T) {
+	s := newLoadServer(t)
+	s.mode.Store("401")
+	m := s.model(t, 110, 32)
+	m.ephemeralProfile = m.profile
+	m = reload(t, m, secTuples)
+	if got := bodyText(m); strings.Contains(got, "press 1") || !strings.Contains(got, "bad token") {
+		t.Errorf("body: %s", got)
+	}
+}
+
+func TestAFailedLoadFitsSmallTerminals(t *testing.T) {
+	s := newLoadServer(t)
+	for _, size := range [][2]int{{40, 10}, {60, 16}, {80, 24}} {
+		for _, mode := range []string{"401", "html"} {
+			for _, sc := range loadedSections {
+				s.mode.Store(mode)
+				m := reload(t, s.model(t, size[0], size[1]), sc.sec)
+				view := plainView(m)
+				lines := strings.Split(view, "\n")
+				if len(lines) > size[1] {
+					t.Errorf("%v %s %s: %d rows", size, mode, sc.what, len(lines))
+				}
+				for _, l := range lines {
+					if ansi.StringWidth(l) > size[0] {
+						t.Errorf("%v %s %s: row too wide: %q", size, mode, sc.what, l)
+					}
+				}
+				w, h := m.contentSize()
+				body := m.sectionBody()
+				if n := strings.Count(body, "\n") + 1; n > h {
+					t.Errorf("%v %s %s: body %d rows in %d", size, mode, sc.what, n, h)
+				}
+				for _, l := range strings.Split(body, "\n") {
+					if ansi.StringWidth(l) > w {
+						t.Errorf("%v %s %s: body row too wide: %q", size, mode, sc.what, l)
+					}
+				}
+				for _, want := range []string{"could not", "try again"} {
+					if !strings.Contains(bodyText(m), want) {
+						t.Errorf("%v %s %s: %q missing: %s", size, mode, sc.what, want, bodyText(m))
+					}
+				}
+				if testing.Verbose() && sc.sec == secAssertions {
+					t.Logf("%v %s (pane %dx%d):\n%s", size, mode, w, h, view)
+				}
+			}
+		}
+	}
+}

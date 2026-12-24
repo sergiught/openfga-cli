@@ -355,6 +355,11 @@ func (m Model) sectionStatus() string {
 	if m.mutationStatus != "" {
 		return m.mutationStatus
 	}
+	// A count of none says as much as an empty body about a list never read.
+	rows := map[section]int{secStores: len(m.stores), secTuples: len(m.tuples), secChanges: len(m.changes), secAssertions: len(m.assertions)}
+	if m.loadErr[m.section] != nil && rows[m.section] == 0 {
+		return ""
+	}
 	switch m.section {
 	case secStores:
 		return countRows(m.storesList, len(m.stores), "store")

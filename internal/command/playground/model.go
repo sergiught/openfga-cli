@@ -383,13 +383,6 @@ type Model struct {
 	// firstRun asks Init for the one-time "how to get around" hint: the config
 	// file did not exist before this launch, or this is a sandbox session.
 	firstRun bool
-	// storesForbidden is set when listing stores was rejected by the server for
-	// lack of permission (401/403). The Stores panel then shows a "no permission
-	// to manage stores" notice instead of an empty "no stores" state.
-	storesForbidden bool
-	// badCredentials narrows storesForbidden to a 401: the server did not
-	// accept who is asking, so no permission would help.
-	badCredentials bool
 
 	storeCreating     bool
 	storeDeleting     bool
@@ -421,6 +414,10 @@ type Model struct {
 	// connLost flips the footer to a solid "connection lost" dot when the last
 	// command failed with a network-level error.
 	connLost bool
+	// answer is how the server last answered; see heard.
+	answer serverAnswer
+	// loadErr is why each section's last load failed, nil after a good one.
+	loadErr [secAPILogs + 1]error
 
 	// data + lists
 	// profiles are backed by config (no async load); profileEditName holds the
@@ -1914,6 +1911,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.changes, m.changesLoaded, m.changesKind = nil, false, feedExact
 	m.assertions, m.assertOrder, m.assertionsLoaded = nil, nil, false
 	m.assertResults = nil
+	m.forgetFailures()
 	m.history = nil
 	m.hasResult = false
 	m.result = queryResultMsg{}
@@ -1984,6 +1982,7 @@ func (m *Model) clearResourcePending() {
 		m.mutationStatus = ""
 	}
 	m.assertions, m.assertOrder, m.assertionsLoaded = nil, nil, false
+	m.loadErr[secAssertions] = nil
 	m.assertModelID = ""
 	m.forgetAnswers()
 	m.populateAssertions()
@@ -2356,7 +2355,8 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.resFromAssert = false
 	m.resTree, m.resCut = nil, false
 	m.answersDropped = false
-	m.connLost, m.storesForbidden = false, false
+	m.forgetFailures()
+	m.answer = answerNone // nothing has been heard from this server
 	m.storeCreating = false
 	m.storeDeleting = false
 	m.modelApplying = false

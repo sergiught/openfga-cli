@@ -376,7 +376,8 @@ func TestReopenedWriteTupleFormMatchesFreshForm(t *testing.T) {
 			t.Errorf("%v: reopened has %d rows, fresh %d", size, len(gl), len(fl))
 			continue
 		}
-		if got != fresh {
+		// The top bar is left out: its pill now tells of the refused write.
+		if strings.Join(gl[1:], "\n") != strings.Join(fl[1:], "\n") {
 			t.Errorf("%v: reopened form differs from fresh\n--- reopened ---\n%s\n--- fresh ---\n%s", size, got, fresh)
 		}
 	}
