@@ -90,9 +90,17 @@ func dropLastHint(hints []string) []string {
 // "j/k scroll").
 func KeyToken(hint string) string {
 	key, _, _ := strings.Cut(strings.TrimSpace(hint), " ")
+	if rest, ok := strings.CutPrefix(key, "alt+"); ok {
+		if t := KeyToken(rest); t != "" {
+			return "alt+" + t
+		}
+		return ""
+	}
 	switch {
 	case key == "↵":
 		return "enter"
+	case key == "ctrl+c/q": // two keys for one thing: the first will do
+		return "ctrl+c"
 	case key == "esc", key == "tab", key == "shift+tab", key == "space":
 		return key
 	case strings.HasPrefix(key, "ctrl+") && len(key) == len("ctrl+x"):

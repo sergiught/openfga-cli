@@ -146,10 +146,18 @@ func TestSidebarModes(t *testing.T) {
 
 func TestSidebarOverTheContent(t *testing.T) {
 	s := framed(100, 30)
+	s.SetMain("Tuples", hit.Mark("do:hidden", "BODYCELL"))
 	w, _ := s.MainSize()
+	require.Contains(t, strings.Join(view(s), "\n"), "BODYCELL")
+	x, y := s.MainBodyOrigin()
+	require.Less(t, x, SidebarWidth, "the sidebar lies over the start of the content")
 	s.SetSidebarMode(SidebarOver)
 	rows := view(s)
 	assert.Contains(t, strings.Join(rows, "\n"), "Profiles")
+	assert.NotContains(t, strings.Join(rows, "\n"), "BODYCELL")
+	assert.NotContains(t, s.Regions().IDs(), "do:hidden")
+	under, _ := s.Regions().Press(x, y) // the sidebar's own blank cells answer nothing
+	assert.NotEqual(t, "do:hidden", under.ID)
 	over, _ := s.MainSize()
 	assert.Equal(t, w, over, "the content does not move")
 
@@ -257,10 +265,11 @@ func TestGlyphsOffFrame(t *testing.T) {
 }
 
 // Every layer is read before it is composed, so no mark reaches the terminal,
-// and no line outgrows the window.
+// and the frame fills the window exactly.
 func TestFrameFitsEveryWindow(t *testing.T) {
-	for w := 40; w <= 200; w += 7 {
-		for h := 10; h <= 60; h += 5 {
+	heights := []int{10, 15, 20, 23, 24, 29, 30, 42, 55, 60}
+	for _, w := range []int{40, 47, 60, 75, 76, 100, 125, 126, 150, 200} {
+		for _, h := range heights {
 			for _, extra := range []func(*Shell){
 				func(*Shell) {},
 				func(s *Shell) { s.SetSidebarMode(SidebarOver); s.SetToast("saved") },
@@ -272,7 +281,7 @@ func TestFrameFitsEveryWindow(t *testing.T) {
 				out := s.View()
 				require.Equalf(t, hit.Strip(out), out, "%dx%d: a mark is left in the frame", w, h)
 				rows := strings.Split(out, "\n")
-				require.LessOrEqualf(t, len(rows), h, "%dx%d", w, h)
+				require.Lenf(t, rows, h, "%dx%d", w, h)
 				for i, row := range rows {
 					require.LessOrEqualf(t, lipgloss.Width(row), w, "%dx%d row %d", w, h, i)
 				}
@@ -281,14 +290,88 @@ func TestFrameFitsEveryWindow(t *testing.T) {
 	}
 }
 
+// Every hint the playground, Mappings and the shell put in the status row, by
+// the key it sends.
 func TestKeyToken(t *testing.T) {
-	for hint, want := range map[string]string{
-		"d delete": "d", "B benchmark selection": "B", "↵ close details": "enter", "esc back": "esc",
-		"tab next": "tab", "shift+tab previous": "shift+tab", "space accept": "space", "ctrl+s save": "ctrl+s",
-		"? more": "?", "/ filter": "/", "1 one": "1", "esc": "esc",
-		"↑↓ move": "", "j/k scroll": "", "hjkl pan": "", "esc/q back": "", "ctrl+u/d page": "",
-		"pgup/pgdn page": "", "": "",
+	for want, hints := range map[string][]string{
+		"enter": {"↵ accept filter", "↵ add", "↵ apply", "↵ close details", "↵ confirm", "↵ create", "↵ dismiss",
+			"↵ edit", "↵ insert", "↵ load", "↵ next", "↵ open", "↵ rerun", "↵ run", "↵ save", "↵ select", "↵ switch",
+			"↵ use this", "↵ write your own rule"},
+		"alt+enter": {"alt+↵ new line"},
+		"esc":       {"esc", "esc back", "esc back to graph", "esc back to list", "esc cancel", "esc clear filter", "esc close", "esc done", "esc keep current", "esc list", "esc normal mode", "esc quit", "esc sidebar", "esc / q close"},
+		"tab":       {"tab complete", "tab mode", "tab next", "tab next field", "tab next pane", "tab section", "tab select", "tab / shift+tab move"},
+		"shift+tab": {"shift+tab previous"},
+		"space":     {"space accept", "space select"},
+		"ctrl+c":    {"ctrl+c quit", "ctrl+c/q stop"},
+		"ctrl+d":    {"ctrl+d accept", "ctrl+d add"},
+		"ctrl+e":    {"ctrl+e pick event"},
+		"ctrl+k":    {"ctrl+k palette"},
+		"ctrl+o":    {"ctrl+o pick from model"},
+		"ctrl+p":    {"ctrl+p insert path", "ctrl+p type a path"},
+		"ctrl+s":    {"ctrl+s apply", "ctrl+s run", "ctrl+s save"},
+		"ctrl+t":    {"ctrl+t input payload"},
+		"ctrl+w":    {"ctrl+w why"},
+		"?":         {"? close", "? help", "? more", "? why this mapping", "? / esc / q / ↵ close"},
+		"/":         {"/ filter"},
+		"1":         {"1 one"},
+		"B":         {"B benchmark selection", "B benchmark · o optimize", "B re-run"},
+		"H":         {"H recent"},
+		"J":         {"J / K"},
+		"T":         {"T run file"},
+		"a":         {"a add", "a add tuple", "a all", "a apply", "a assert", "a edges", "a new"},
+		"c":         {"c change", "c check", "c coverage", "c hide cov"},
+		"d":         {"d del", "d delete", "d discard", "d remove"},
+		"e":         {"e edit", "e edit DSL", "e editor", "e rule"},
+		"f":         {"f server filter"},
+		"i":         {"i insert"},
+		"m":         {"m change model", "m model", "m switch"},
+		"n":         {"n cancel", "n expect nothing", "n / esc / enter cancel"},
+		"o":         {"o browse", "o load", "o optimize", "o save over it"},
+		"p":         {"p ACL path", "p full tree", "p plan"},
+		"q":         {"q quit"},
+		"r":         {"r reload", "r reset", "r resume", "r run"},
+		"s":         {"s save"},
+		"t":         {"t run", "t run all", "t tests"},
+		"u":         {"u undo"},
+		"v":         {"v compact", "v cost view", "v detail", "v diagram", "v explain", "v hide", "v paste", "v raw/pretty"},
+		"w":         {"w close", "w why", "w write new model"},
+		"x":         {"x clear"},
+		"y":         {"y confirm", "y copy", "y delete", "y write", "y yank"},
+		// Two keys, a range or none: a press could not say which.
+		"": {"", "↑↓ move", "↑↓ choose", "↑↓ scroll", "↑↓ select", "↑↓←→ scroll", "↑↓/jk list", "←→ pan", "←→ url",
+			"← scroll", "→ scroll", "← → scroll", "j/k scroll", "J/K scroll", "i/↵ edit", "1-4 panes", "hjkl pan",
+			"esc/q back", "ctrl+u/d page", "pgup/pgdn page", "pgup/pgdn 1-23/34"},
 	} {
-		assert.Equalf(t, want, KeyToken(hint), "%q", hint)
+		for _, hint := range hints {
+			assert.Equalf(t, want, KeyToken(hint), "%q", hint)
+		}
+	}
+}
+
+// A hint with a modifier or a second name for its key is still a button.
+func TestModifiedHintsArePressable(t *testing.T) {
+	s := framed(150, 42)
+	s.SetStatus(Status{Keys: []string{"ctrl+c/q stop", "alt+↵ new line", "? help"}})
+	view(s)
+	for id, hint := range map[string]string{"key:ctrl+c": "ctrl+c/q stop", "key:alt+enter": "alt+↵ new line"} {
+		r, ok := s.Regions().Find(id)
+		require.Truef(t, ok, "no %s", id)
+		assert.Equal(t, hint, s.KeyHit(r.X, r.Y))
+	}
+}
+
+func TestAToastStaysAboveTheBarAndStatus(t *testing.T) {
+	for _, size := range [][2]int{{150, 42}, {100, 26}, {80, 20}} {
+		s := framed(size[0], size[1])
+		plain := view(s)
+		s.SetToast("saved")
+		rows := view(s)
+		bar, ok := s.Regions().Find("bar")
+		require.True(t, ok)
+		// The bar shares the status row on a short window.
+		for y := bar.Y; y < size[1]; y++ {
+			assert.Equalf(t, strings.TrimRight(plain[y], " "), strings.TrimRight(rows[y], " "), "%v row %d", size, y)
+		}
+		assert.Containsf(t, rows[bar.Y-1], "saved", "%v", size)
 	}
 }
