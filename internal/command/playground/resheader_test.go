@@ -357,3 +357,64 @@ func TestResolutionTreeCounterMatchesTheBoxesDrawn(t *testing.T) {
 		t.Errorf("counter without a path = %q, want none", got)
 	}
 }
+
+// resolutionAt opens the resolution of a granted check at the given width.
+func resolutionAt(t *testing.T, width int, root *fga.ResNode, pathOnly bool) Model {
+	t.Helper()
+	next, _ := newTestModel().Update(tea.WindowSizeMsg{Width: width, Height: 40})
+	m := next.(Model)
+	m.section, m.showRes = secQuery, true
+	m.result.vals = [3]string{"user:anne", "viewer", "document:roadmap"}
+	m.resTree = root
+	m.setResPathOnly(pathOnly)
+	return m
+}
+
+func resizeTo(m Model, width int) Model {
+	next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 40})
+	return next.(Model)
+}
+
+// The tree is laid out for its pane's width, so a resize lays it out again:
+// it ends up where opening it at that size would have put it.
+func TestResolutionTreeIsCentredAgainOnResize(t *testing.T) {
+	small := &fga.ResNode{Name: "document:roadmap#viewer", Users: []string{"user:anne"}, Granted: true, Via: "user:anne"}
+	for _, width := range []int{200, 90, 60} {
+		got, want := resizeTo(resolutionAt(t, 120, small, false), width), resolutionAt(t, width, small, false)
+		if g, w := ansi.Strip(got.resVP.View()), ansi.Strip(want.resVP.View()); g != w {
+			t.Errorf("resized from 120 to %d columns:\n%s\nopened at %d:\n%s", width, g, width, w)
+		}
+	}
+}
+
+// A tree wider than its pane keeps the reader's place while the window is
+// dragged: its layout is the same at both sizes.
+func TestResizeKeepsAWideResolutionTreesPlace(t *testing.T) {
+	wide := &fga.ResNode{Name: "document:roadmap#viewer", Op: fga.ResUnion}
+	for i := range 12 {
+		wide.Children = append(wide.Children, &fga.ResNode{Name: "document:roadmap#viewer", Users: []string{fmt.Sprintf("user:someone-with-a-long-name-%d", i)}})
+	}
+	m := resolutionAt(t, 120, wide, false)
+	before := m.resVP.Width()
+	m.resVP.SetXOffset(7)
+	m = resizeTo(m, 126)
+	if m.resVP.Width() == before {
+		t.Fatalf("the pane is still %d columns wide, so the resize proves nothing", before)
+	}
+	if m.resVP.XOffset() != 7 {
+		t.Errorf("x offset after a resize = %d, want the reader's 7", m.resVP.XOffset())
+	}
+}
+
+// The sentence that stands in for a missing path wraps in a narrow pane: cut
+// off, it doesn't say what it means.
+func TestNoGrantingPathSentenceFitsTheWindow(t *testing.T) {
+	denied := &fga.ResNode{Name: "document:roadmap#viewer", Users: []string{"user:carl"}}
+	for _, width := range []int{120, 60, 40} {
+		m := resizeTo(resolutionAt(t, 130, denied, true), width)
+		shown := strings.Join(strings.Fields(ansi.Strip(m.resVP.View())), " ")
+		if want := "no granting path — this relation doesn't resolve to the user"; shown != want {
+			t.Errorf("at %d columns the pane says %q, want %q", width, shown, want)
+		}
+	}
+}

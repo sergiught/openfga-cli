@@ -17,6 +17,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/apilog"
@@ -1202,8 +1203,18 @@ func (m *Model) resize() {
 	if m.resVP.Width() == 0 {
 		m.resVP = viewport.New(viewport.WithWidth(w), viewport.WithHeight(rh))
 	} else {
+		oldW := m.resVP.Width()
 		m.resVP.SetWidth(w)
 		m.resVP.SetHeight(rh)
+		if m.showRes && oldW != w {
+			// A tree too wide for both sizes is laid out as before and keeps
+			// the reader's place.
+			body, x := m.resVP.GetContent(), m.resVP.XOffset()
+			m.refreshResVP()
+			if m.resVP.GetContent() == body {
+				m.resVP.SetXOffset(x)
+			}
+		}
 	}
 	// API Logs detail viewport follows the same list/detail split; resize it
 	// (preserving scroll) so the response body stays scrollable after a
@@ -1255,7 +1266,7 @@ func (m *Model) refreshResVP() {
 		tree = fga.GrantedPath(tree)
 	}
 	m.resNodes = fga.ResolutionNodes(tree)
-	body := style.Faint.Render("no granting path — this relation doesn't resolve to the user")
+	body := ansi.Wrap(style.Faint.Render("no granting path — this relation doesn't resolve to the user"), m.resVP.Width(), "")
 	if tree != nil {
 		body = fga.RenderResolution(tree, user, object, relation)
 	}
