@@ -54,6 +54,7 @@ type triggerForm struct {
 
 func newTriggerForm(s *Session, at Focus) *triggerForm {
 	c := &triggerForm{s: s, at: at, form: buildTriggerForm()}
+	c.form.SetName("f")
 	// Reset before SetValues, never after: Reset clears the values along with
 	// the errors and the focus.
 	c.form.Reset()
@@ -113,15 +114,17 @@ func (c *triggerForm) key(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	cmd := c.form.Update(k)
+	return tea.Batch(cmd, c.formChanged())
+}
+
+func (c *triggerForm) formChanged() tea.Cmd {
+	c.commit()
 	// A form submits on enter at its last field, and a submitted form stops
 	// accepting keys, so a submit is the exit esc already performs.
 	if c.form.Completed() {
-		c.commit()
 		c.s.post(doneMsg{})
-		return nil
 	}
-	c.commit()
-	return cmd
+	return nil
 }
 
 // commit writes the form back into the rule, untrimmed as it always was.
@@ -139,7 +142,7 @@ func (c *triggerForm) commit() {
 	c.s.post(docChangedMsg{})
 }
 
-func (c *triggerForm) click(_, y int) (ClickResult, tea.Cmd) { return clickForm(c.form, y) }
+func (c *triggerForm) shownForm() *field.Form { return c.form }
 
 func (c *triggerForm) View(width, height int) string {
 	c.form.SetWidth(width)

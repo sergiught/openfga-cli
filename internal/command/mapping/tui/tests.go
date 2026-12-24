@@ -226,6 +226,7 @@ func OpenTests(s *Session, at Focus) *Stack { return newStack(s, newTestList(s, 
 func newTestList(s *Session, at Focus) *testList {
 	c := &testList{s: s, at: at, list: uilist.New()}
 	c.list.HideTitleBar()
+	c.list.SetName("tests")
 	c.sync()
 	return c
 }
@@ -424,7 +425,7 @@ func (c *testList) remove(i int) {
 		"this test follows %s's sample, and goes when that sample does", c.ruleName(c.saved[i].Name)))})
 }
 
-func (c *testList) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+func (c *testList) shownList() *uilist.List { return c.list }
 
 func (c *testList) View(width, height int) string {
 	c.list.SetSize(width, height)

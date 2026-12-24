@@ -56,6 +56,7 @@ func openSelectedTuples(h *wsHarness) {
 
 func TestOpensOnRulesWithTheSidebar(t *testing.T) {
 	h := loadedWs(t, twoRules)
+	h.resize(130, 40) // wide enough for the sidebar
 	if h.w.active != paneRules || h.w.focus != shell.FocusPanel {
 		t.Fatalf("active = %d, focus = %d; want Rules with the panel focused", h.w.active, h.w.focus)
 	}
@@ -360,9 +361,9 @@ func TestPreviewShowsBesideAtWideWidthsOnly(t *testing.T) {
 		t.Fatalf("the preview shows beside a dialog:\n%s", v)
 	}
 	h.press("n")
-	h.resize(120, 40)
+	h.resize(105, 40)
 	if v := h.view(); strings.Contains(v, "preview") {
-		t.Fatalf("a preview at 120 columns, where the main pane is under 100:\n%s", v)
+		t.Fatalf("a preview at 105 columns, where the main pane is under 100:\n%s", v)
 	}
 	h.resize(100, 16)
 	for i, line := range strings.Split(h.w.View(), "\n") {
@@ -390,6 +391,7 @@ func TestAnEmptyFilterKeepsThePreview(t *testing.T) {
 
 func TestCheckFollowsTheScreenNotTheDisk(t *testing.T) {
 	h := loadedWs(t, twoRules)
+	h.resize(130, 40) // wide enough for the badge beside Check
 	if len(h.w.findings) != 0 {
 		t.Fatalf("fixture: a valid file has findings %v", h.w.findings)
 	}
@@ -510,8 +512,8 @@ func TestPreviewKeysWorkWhileTyping(t *testing.T) {
 func TestTheUnsavedDotShowsInTheTitle(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.resize(80, 24)
-	// The main pane's heading row sits right below the top bar and its rule.
-	titleRow := func() string { return strings.Split(h.view(), "\n")[2] }
+	// The main pane's heading row sits right below the header.
+	titleRow := func() string { return strings.Split(h.view(), "\n")[1] }
 	h.press("enter", "enter", "end") // the end of the first rule's name
 	h.typeText("x")
 	h.press("esc", "esc")
@@ -984,13 +986,10 @@ func TestPaneListsStartUnderTheHeading(t *testing.T) {
 				// above is the main pane's rows from the heading to the list's
 				// first item, the selected one.
 				above := func() []string {
-					rows := strings.Split(h.view(), "\n")[1:] // not the top bar
-					if !h.w.sh.Collapsed() {
-						for i, r := range rows {
-							_, rows[i], _ = strings.Cut(r, "│")
-						}
-					} else {
-						rows = rows[2:] // nor the line under it and the tabs
+					rows := strings.Split(h.view(), "\n")[1:] // not the header
+					mx, _ := h.w.sh.MainBodyOrigin()
+					for i, r := range rows {
+						rows[i] = ansi.TruncateLeft(r, mx-1, "") // nor the sidebar or rail
 					}
 					from := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, tc.title) })
 					n := slices.IndexFunc(rows[max(from, 0):], func(r string) bool { return strings.HasPrefix(strings.TrimSpace(r), "┃") })
@@ -1001,7 +1000,7 @@ func TestPaneListsStartUnderTheHeading(t *testing.T) {
 				}
 				_, sub := h.w.stacks[h.w.active].Heading()
 				before, want := above(), 2 // the title and its rule
-				if size[1] < 24 {
+				if size[1] < 30 {
 					want = 1 // a short terminal has no rule
 				}
 				first, below, _ := strings.Cut(sub, "\n\n")

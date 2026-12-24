@@ -85,6 +85,7 @@ func TestABrokenFileOpensOnCheck(t *testing.T) {
 	if h.w.active != paneCheck || h.w.loadErr == nil {
 		t.Fatal("enter left load-error mode")
 	}
+	h.resize(100, 30) // too narrow for the preview, which would split the lines
 	for _, key := range []string{"1", "3"} {
 		h.press(key)
 		if v := h.view(); !strings.Contains(flat(v), flat("The file must load before it can be edited: fix it in your editor (e).")) {

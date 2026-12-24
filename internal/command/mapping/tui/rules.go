@@ -44,6 +44,7 @@ type rulesHub struct {
 func newRulesHub(s *Session) *rulesHub {
 	c := &rulesHub{s: s, list: uilist.New()}
 	c.list.HideTitleBar()
+	c.list.SetName("rules")
 	c.sync()
 	return c
 }
@@ -199,7 +200,7 @@ func (c *rulesHub) key(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (c *rulesHub) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+func (c *rulesHub) shownList() *uilist.List { return c.list }
 
 func (c *rulesHub) View(width, height int) string {
 	c.list.SetSize(width, height)

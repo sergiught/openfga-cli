@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
@@ -96,8 +97,10 @@ func (h *harness) typeText(s string) {
 	}
 }
 
-func (h *harness) top() component            { return h.st.top() }
-func (h *harness) view(w, height int) string { return h.st.View(w, height) }
+func (h *harness) top() component { return h.st.top() }
+
+// view is what is seen: the host takes the region marks out.
+func (h *harness) view(w, height int) string { return hit.Strip(h.st.View(w, height)) }
 
 func (h *harness) lastToast() Toast {
 	h.t.Helper()

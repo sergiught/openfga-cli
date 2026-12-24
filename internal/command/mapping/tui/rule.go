@@ -31,6 +31,7 @@ func newRuleSpoke(s *Session, at Focus) *ruleSpoke {
 func (c *ruleSpoke) sync() {
 	cursor := c.hub.Cursor()
 	c.hub = picker.New(c.rows())
+	c.hub.SetName("hub")
 	c.hub.SetCursor(cursor)
 }
 
@@ -180,7 +181,7 @@ func (c *ruleSpoke) key(k tea.KeyPressMsg) {
 	}
 }
 
-func (c *ruleSpoke) click(_, y int) (ClickResult, tea.Cmd) { return c.shown.click(c.hub, y), nil }
+func (c *ruleSpoke) shownPicker() (*picker.Picker, *pickerView) { return c.hub, &c.shown }
 
 func (c *ruleSpoke) View(width, height int) string { return c.shown.draw(c.hub, width, height) }
 
@@ -262,6 +263,7 @@ func newActionPick(s *Session, at Focus) *actionPick {
 			p.SetCursor(0)
 		}
 	}
+	p.SetName("pick")
 	return &actionPick{s: s, at: at, pick: p}
 }
 
@@ -289,7 +291,9 @@ func (c *actionPick) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, nil
 }
 
-func (c *actionPick) click(_, y int) (ClickResult, tea.Cmd) { return c.shown.click(c.pick, y), nil }
+func (c *actionPick) isMenu() {}
+
+func (c *actionPick) shownPicker() (*picker.Picker, *pickerView) { return c.pick, &c.shown }
 
 func (c *actionPick) View(width, height int) string { return c.shown.draw(c.pick, width, height) }
 

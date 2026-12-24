@@ -16,6 +16,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
@@ -45,6 +46,10 @@ type Options struct {
 	// ApplyErr is why the store that is set cannot be used, such as a
 	// malformed store ID; "" when Apply is set or no store is.
 	ApplyErr string
+	// Sidebar is the saved sidebar setting, "open", "closed" or "" for by
+	// width; SaveSidebar saves a new one. Nil saves nothing.
+	Sidebar     string
+	SaveSidebar func(mode string) error
 }
 
 // ApplyTarget is the active profile's store.
@@ -187,8 +192,16 @@ type workspace struct {
 	toasts toast.Model
 	spin   spinner.Model
 	busy   int // background jobs in flight; the spinner shows while > 0
-	width  int
-	height int
+
+	// The mouse, and the sidebar it can open and close.
+	guard   hit.Repeat
+	drag    string // the scrollbar held, "" for none
+	hover   string // the region under the pointer
+	kept    bool   // a press outside the dialog was held back over typed text
+	sidebar string // the saved setting, see Options.Sidebar
+	over    bool   // the sidebar is open over a narrow screen's content
+	width   int
+	height  int
 }
 
 // paneMsg carries a message produced by a pane's command back to that pane, so
@@ -211,10 +224,11 @@ type debounceMsg struct{ gen int }
 func newWorkspace(ctx context.Context, opts Options, o opened) *workspace {
 	w := &workspace{
 		ctx: ctx, opts: opts, path: o.path, file: o.file, auth0: o.auth0,
-		now:    time.Now,
-		focus:  shell.FocusPanel,
-		sh:     shell.New(),
-		toasts: toast.New(),
+		now:     time.Now,
+		sidebar: opts.Sidebar,
+		focus:   shell.FocusPanel,
+		sh:      shell.New(),
+		toasts:  toast.New(),
 		spin: spinner.New(spinner.WithSpinner(icons.Spinner()),
 			spinner.WithStyle(lipgloss.NewStyle().Foreground(style.Primary))),
 	}
@@ -288,15 +302,23 @@ func (w *workspace) update(msg tea.Msg) tea.Cmd {
 		w.width, w.height = msg.Width, msg.Height
 		w.sh.SetSize(msg.Width, msg.Height)
 		w.toasts.SetWidth(msg.Width)
+		if msg.Width >= shell.OpenFrom {
+			w.over = false
+		}
+		w.showSidebar()
 		return nil
 	case tea.KeyPressMsg:
 		return w.key(msg)
 	case tea.MouseClickMsg:
-		return w.click(msg)
+		return w.press(msg)
 	case tea.MouseWheelMsg:
 		return w.wheel(msg)
-	case tea.MouseMsg:
-		return nil // releases and drags are nobody's
+	case tea.MouseMotionMsg:
+		w.motion(msg)
+		return nil
+	case tea.MouseReleaseMsg:
+		w.drag = ""
+		return nil
 	case paneMsg:
 		if msg.epoch != w.epochOf(msg.p) {
 			// Meant for a stack that was rebuilt or an overlay that was
@@ -554,11 +576,49 @@ func (w *workspace) switchTo(p pane) tea.Cmd {
 // any overlay already open, whose onClose never runs.
 func (w *workspace) openOverlay(st *Stack, onClose func(result any) tea.Cmd) tea.Cmd {
 	w.overlay, w.onOverlay = st, onClose
+	w.kept = false
+	w.setHover("")
 	w.overlayEpoch++
 	return w.tag(overlayPane, st.Init())
 }
 
-func (w *workspace) closeOverlay() { w.overlay, w.onOverlay = nil, nil }
+func (w *workspace) closeOverlay() { w.overlay, w.onOverlay, w.kept = nil, nil, false }
+
+// showSidebar tells the shell how the sidebar stands.
+func (w *workspace) showSidebar() {
+	mode := shell.SidebarAuto
+	switch {
+	case w.over:
+		mode = shell.SidebarOver
+	case w.sidebar == "closed":
+		mode = shell.SidebarClosed
+	}
+	w.sh.SetSidebarMode(mode)
+}
+
+// toggleSidebar is ctrl+b, » and «. With room for both it switches between the
+// sidebar and the rail and saves that; on a narrower screen it opens the
+// sidebar over the content, for one choice.
+func (w *workspace) toggleSidebar() tea.Cmd {
+	defer w.showSidebar()
+	if w.width < shell.OpenFrom {
+		if w.over = !w.over; w.over {
+			w.focus = shell.FocusSidebar
+		}
+		return nil
+	}
+	if w.sidebar == "closed" {
+		w.sidebar = "open"
+	} else {
+		w.sidebar = "closed"
+	}
+	if w.opts.SaveSidebar != nil {
+		if err := w.opts.SaveSidebar(w.sidebar); err != nil {
+			return w.toast("could not save the sidebar setting: "+err.Error(), true)
+		}
+	}
+	return nil
+}
 
 // changed is what every edit leads to: dirty, preview refresh, debounce.
 func (w *workspace) changed() tea.Cmd {

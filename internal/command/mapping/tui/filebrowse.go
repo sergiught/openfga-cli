@@ -93,9 +93,11 @@ type fileBrowse struct {
 
 func newFileBrowse(s *Session, title, dir string, exts []string) *fileBrowse {
 	l := uilist.New()
+	l.SetName("files")
 	l.SetCompact(true)
 	c := &fileBrowse{s: s, title: title, exts: exts, list: l,
 		path: field.NewForm(field.New("Path", "/path/to/file"))}
+	c.path.SetName("f")
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
@@ -189,11 +191,18 @@ func (c *fileBrowse) keyPath(k tea.KeyPressMsg) tea.Cmd {
 	return cmd
 }
 
-func (c *fileBrowse) click(_, y int) (ClickResult, tea.Cmd) {
+func (c *fileBrowse) shownList() *uilist.List {
 	if c.typingPath {
-		return ClickNothing, nil
+		return nil
 	}
-	return clickList(c.list, y-c.top), nil
+	return c.list
+}
+
+func (c *fileBrowse) shownForm() *field.Form {
+	if c.typingPath {
+		return c.path
+	}
+	return nil
 }
 
 func (c *fileBrowse) View(width, height int) string {

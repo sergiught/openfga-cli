@@ -76,6 +76,7 @@ func newModelDialog(s *Session, dir, store string) *modelDialog {
 	add(picker.Item{Title: "No model — check the mapping alone", Value: rowNoModel}, cursor < 0)
 
 	c.picks = picker.New(items)
+	c.picks.SetName("pick")
 	c.picks.SetCursor(cursor)
 	return c
 }
@@ -117,7 +118,9 @@ func (c *modelDialog) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, nil
 }
 
-func (c *modelDialog) click(_, y int) (ClickResult, tea.Cmd) { return c.shown.click(c.picks, y), nil }
+func (c *modelDialog) isMenu() {}
+
+func (c *modelDialog) shownPicker() (*picker.Picker, *pickerView) { return c.picks, &c.shown }
 
 func (c *modelDialog) View(width, height int) string { return c.shown.draw(c.picks, width, height) }
 

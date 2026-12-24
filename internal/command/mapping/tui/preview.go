@@ -265,8 +265,9 @@ func diagLocation(d mapper.Diagnostic) string {
 // whole pane's height, which decides whether the tuples can be drawn.
 func (c *Preview) evaluationLines(w, rows int) string {
 	// An empty document's only diagnostic is that it has no rules yet, which
-	// is the thing the screen beside it is inviting the user to fix.
-	if len(c.s.Doc.Rules) == 0 {
+	// is the thing the screen beside it is inviting the user to fix. A blank
+	// mapping has done nothing wrong yet either.
+	if len(c.s.Doc.Rules) == 0 || c.s.Quiet {
 		return style.Faint.Render(wrapText("tuples appear here as you add rules", w))
 	}
 	var out []string

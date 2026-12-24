@@ -15,6 +15,7 @@ var globalKeys = [][2]string{
 	{"ctrl+t", "the preview: file or event (when it shows)"},
 	{"pgup / pgdown", "page the preview"},
 	{"ctrl+s", "save"},
+	{"ctrl+b", "open or close the sidebar"},
 	{"?", "this help"},
 	{"q", "back, like esc; at the sidebar, quit"},
 	{"ctrl+c", "quit; asks first when there are unsaved edits, and stops an apply first"},
@@ -26,7 +27,14 @@ var globalKeys = [][2]string{
 // characters, and go to the field.
 func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 	s := k.String()
+	w.setHover("")
+	w.kept = false
 	switch s {
+	case "ctrl+b":
+		// Typed into a field, it moves the caret.
+		if !w.help && w.overlay == nil && !w.typing() {
+			return w.toggleSidebar()
+		}
 	case "ctrl+c":
 		w.help = false
 		return w.quit()
@@ -46,6 +54,17 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 	}
+	if w.over {
+		switch s {
+		case "esc", "enter", "right", "l", "tab", "shift+tab", "1", "2", "3", "4":
+			// Choosing a section, or giving up, puts the sidebar away.
+			w.over = false
+			w.showSidebar()
+			if s == "esc" {
+				return nil
+			}
+		}
+	}
 	typing := w.typing()
 	if !typing {
 		switch s {
@@ -58,7 +77,7 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 				return w.quit()
 			}
 		case "?":
-			w.help, w.helpOff = true, 0
+			w.openHelp()
 			return nil
 		}
 	}
@@ -100,6 +119,11 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	return w.route(w.active, k)
+}
+
+func (w *workspace) openHelp() {
+	w.help, w.helpOff = true, 0
+	w.setHover("")
 }
 
 // paneHidden is whether the active pane shows only a message: in load-error

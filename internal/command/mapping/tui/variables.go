@@ -24,6 +24,7 @@ type varList struct {
 func newVarList(s *Session, at Focus) *varList {
 	c := &varList{s: s, at: at, list: uilist.New()}
 	c.list.HideTitleBar()
+	c.list.SetName("vars")
 	c.sync()
 	return c
 }
@@ -110,7 +111,7 @@ func (c *varList) open(i int) {
 	}
 }
 
-func (c *varList) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+func (c *varList) shownList() *uilist.List { return c.list }
 
 func (c *varList) View(width, height int) string {
 	c.list.SetSize(width, height)
@@ -166,6 +167,7 @@ func newVarForm(s *Session, at Focus, i int) *varForm {
 		return nil
 	}
 	c := &varForm{s: s, at: at, idx: i, form: buildVarForm()}
+	c.form.SetName("f")
 	c.form.Reset() // clears values, so it must come first
 	c.form.SetValues([]string{r.Variables[i].Name, r.Variables[i].Expr})
 	return c
@@ -207,12 +209,15 @@ func (c *varForm) key(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	cmd := c.form.Update(k)
+	return tea.Batch(cmd, c.formChanged())
+}
+
+func (c *varForm) formChanged() tea.Cmd {
 	c.commit()
 	if c.form.Completed() {
 		c.s.post(doneMsg{})
-		return nil
 	}
-	return cmd
+	return nil
 }
 
 func (c *varForm) commit() {
@@ -232,7 +237,7 @@ func (c *varForm) commit() {
 	c.s.post(docChangedMsg{})
 }
 
-func (c *varForm) click(_, y int) (ClickResult, tea.Cmd) { return clickForm(c.form, y) }
+func (c *varForm) shownForm() *field.Form { return c.form }
 
 func (c *varForm) View(width, height int) string {
 	c.form.SetWidth(width)

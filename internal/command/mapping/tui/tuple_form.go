@@ -69,6 +69,7 @@ func newTupleForm(s *Session, at Focus, i int) *tupleForm {
 	}
 	t := (*ts)[i]
 	c := &tupleForm{s: s, at: at, idx: i, form: buildTupleForm()}
+	c.form.SetName("f")
 	// Reset before SetValues, never after: Reset clears the values along with
 	// the errors and the focus.
 	c.form.Reset()
@@ -126,6 +127,10 @@ func (c *tupleForm) key(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	cmd := c.form.Update(k)
+	return tea.Batch(cmd, c.formChanged())
+}
+
+func (c *tupleForm) formChanged() tea.Cmd {
 	if c.form.Completed() {
 		c.commit()
 		c.s.post(doneMsg{})
@@ -135,7 +140,7 @@ func (c *tupleForm) key(k tea.KeyPressMsg) tea.Cmd {
 	// keystroke; commit as the user types so the preview keeps up.
 	c.syncVisibility()
 	c.commit()
-	return cmd
+	return nil
 }
 
 // commit writes the form back into the tuple. A hidden field keeps its value
@@ -228,6 +233,7 @@ func (c *tupleForm) openPick(f tupleField) {
 	}
 	c.pickField = f
 	c.pick = picker.New(items)
+	c.pick.SetName("pick")
 }
 
 func (c *tupleForm) keyPick(k tea.KeyPressMsg) {
@@ -248,12 +254,14 @@ func (c *tupleForm) keyPick(k tea.KeyPressMsg) {
 	}
 }
 
-// click is on the picker while it is open, else on the form under it.
-func (c *tupleForm) click(_, y int) (ClickResult, tea.Cmd) {
+// The picker covers the form while it is open.
+func (c *tupleForm) shownPicker() (*picker.Picker, *pickerView) { return c.pick, &c.shown }
+
+func (c *tupleForm) shownForm() *field.Form {
 	if c.pick != nil {
-		return c.shown.click(c.pick, y), nil
+		return nil
 	}
-	return clickForm(c.form, y)
+	return c.form
 }
 
 func (c *tupleForm) View(width, height int) string {

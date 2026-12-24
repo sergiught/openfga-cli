@@ -95,6 +95,7 @@ type applyView struct {
 
 func newApplyView(s *Session, dir string) *applyView {
 	l := uilist.New()
+	l.SetName("apply")
 	l.HideTitleBar()
 	l.SetCompact(true)
 	return &applyView{s: s, dir: dir, list: l}
@@ -473,14 +474,10 @@ func (c *applyView) key(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// Under the list are the count, the plan and the report, which a click leaves
-// alone.
-func (c *applyView) click(_, y int) (ClickResult, tea.Cmd) {
-	if y >= c.rows {
-		return ClickNothing, nil
-	}
-	return clickList(c.list, y), nil
-}
+// scroll moves the plan or report under the list; View clamps the far end.
+func (c *applyView) scroll(rows int) { c.off = max(c.off+rows, 0) }
+
+func (c *applyView) shownList() *uilist.List { return c.list }
 
 func (c *applyView) View(width, height int) string {
 	if len(c.events) == 0 {
@@ -636,6 +633,8 @@ func (c *applyPaste) Update(msg tea.Msg) (component, tea.Cmd) {
 	c.area, cmd = c.area.Update(msg)
 	return c, cmd
 }
+
+func (c *applyPaste) typed() bool { return strings.TrimSpace(c.area.Value()) != "" }
 
 func (c *applyPaste) View(width, height int) string {
 	c.area.SetWidth(width)

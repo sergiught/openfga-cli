@@ -57,6 +57,7 @@ func (c *testEditor) sync() {
 	c.res = RunSavedTests(c.s.Ctx, c.s.Doc)
 	c.items, c.refs = c.rows()
 	c.hub = picker.New(c.items)
+	c.hub.SetName("hub")
 	c.hub.SetCursor(cursor)
 }
 
@@ -232,7 +233,7 @@ func sameExpectations(a, b mapping.TestCase) bool {
 		slices.Equal(a.ExpectTupleFilters, b.ExpectTupleFilters)
 }
 
-func (c *testEditor) click(_, y int) (ClickResult, tea.Cmd) { return c.shown.click(c.hub, y), nil }
+func (c *testEditor) shownPicker() (*picker.Picker, *pickerView) { return c.hub, &c.shown }
 
 // View keeps the cursor's row on screen: a test can expect more tuples than
 // the pane has lines, and the picker draws every row.
@@ -306,6 +307,7 @@ func newTestNameForm(s *Session, at Focus, i int) *testNameForm {
 	}
 	c := &testNameForm{s: s, at: at, idx: i,
 		form: field.NewForm(field.New("Test name", "deleted users map to nothing").WithValidate(validate))}
+	c.form.SetName("f")
 	c.form.Reset()
 	if i >= 0 && i < len(s.Doc.Tests) {
 		c.form.SetValues([]string{s.Doc.Tests[i].Name})
@@ -332,6 +334,8 @@ func (c *testNameForm) Update(msg tea.Msg) (component, tea.Cmd) {
 	}
 	return c, cmd
 }
+
+func (c *testNameForm) shownForm() *field.Form { return c.form }
 
 func (c *testNameForm) View(width, height int) string {
 	c.form.SetWidth(width)
@@ -379,6 +383,7 @@ func newExpectForm(s *Session, at Focus, i int) *expectForm {
 		field.New("Condition (optional)", "in_region").WithValidate(vLiteral(vIdent)),
 		field.New("Context (key=value, comma separated)", "region=eu").WithValidate(vExpectedContext),
 	)}
+	c.form.SetName("f")
 	c.syncVisibility()
 	return c
 }
@@ -391,13 +396,16 @@ func (c *expectForm) Update(msg tea.Msg) (component, tea.Cmd) {
 		return c, nil
 	}
 	cmd := c.form.Update(msg)
+	return c, tea.Batch(cmd, c.formChanged())
+}
+
+func (c *expectForm) formChanged() tea.Cmd {
 	c.syncVisibility()
 	if c.form.Completed() {
 		c.commit()
 		c.s.post(doneMsg{})
-		return c, nil
 	}
-	return c, cmd
+	return nil
 }
 
 // syncVisibility hides what cannot apply, as the rule's tuple form does: a
@@ -440,7 +448,7 @@ func (c *expectForm) commit() {
 	c.s.post(docChangedMsg{})
 }
 
-func (c *expectForm) click(_, y int) (ClickResult, tea.Cmd) { return clickForm(c.form, y) }
+func (c *expectForm) shownForm() *field.Form { return c.form }
 
 func (c *expectForm) View(width, height int) string {
 	c.form.SetWidth(width)

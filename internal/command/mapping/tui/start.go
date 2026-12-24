@@ -15,6 +15,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
@@ -74,6 +75,7 @@ func newStart(s *Session, opts Options) *start {
 		dir = abs
 	}
 	l := uilist.New()
+	l.SetName("start")
 	l.SetFilterPlaceholder("filter files")
 	l.SetCompact(true)
 	c := &start{s: s, opts: opts, dir: dir, list: l, recent: loadRecent(opts.RecentFile)}
@@ -334,15 +336,7 @@ func (c *start) View(width, height int) string {
 	return fitHeight(c.list.View(), max(height, 1))
 }
 
-// A heading row is not a choice.
-func (c *start) click(_, y int) (ClickResult, tea.Cmd) {
-	if i := c.list.IndexAt(y); i >= 0 {
-		if it, ok := c.list.Model.VisibleItems()[i].(uilist.Item); ok && it.Filter == headingFilter {
-			return ClickNothing, nil
-		}
-	}
-	return clickList(c.list, y), nil
-}
+func (c *start) shownList() *uilist.List { return c.list }
 
 func (c *start) Keys() []string {
 	if c.filtering() {
@@ -370,6 +364,10 @@ type startScreen struct {
 	toasts toast.Model
 	width  int
 	height int
+	help   bool
+	guard  hit.Repeat
+	drag   string // the scrollbar held, "" for none
+	hover  string // the region under the pointer
 
 	// chosen is what the screen closed with, and quit says it closed with
 	// nothing; App reads chosen, and tea.Quit ends the program for quit.
@@ -393,16 +391,34 @@ func (h *startScreen) Update(msg tea.Msg) tea.Cmd {
 		h.toasts.SetWidth(m.Width)
 		return toastCmd
 	case tea.KeyPressMsg:
+		h.setHover("")
 		// ctrl+c quits from anywhere, whatever child has the keys.
 		if m.String() == "ctrl+c" {
 			h.quit = true
 			return tea.Quit
 		}
+		if h.help {
+			switch m.String() {
+			case "?", "esc", "q", "enter":
+				h.help = false
+			}
+			return toastCmd
+		}
+		if m.String() == "?" && !h.st.Typing() {
+			h.help = true
+			h.setHover("")
+			return toastCmd
+		}
 	case tea.MouseClickMsg:
-		return tea.Batch(toastCmd, h.click(m))
+		return tea.Batch(toastCmd, h.press(m))
 	case tea.MouseWheelMsg:
-		return tea.Batch(toastCmd, h.wheel(m))
-	case tea.MouseMsg:
+		h.wheel(m)
+		return toastCmd
+	case tea.MouseMotionMsg:
+		h.motion(m)
+		return toastCmd
+	case tea.MouseReleaseMsg:
+		h.drag = ""
 		return toastCmd
 	}
 	cmd, out := h.st.Update(msg)
@@ -442,8 +458,16 @@ func (h *startScreen) View() string {
 	h.sh.SetSidebar(nil)
 	h.sh.SetBrand(h.opts.Version, h.opts.Server)
 	h.sh.SetMain(icons.ASCII(strings.Join(h.st.Titles(), " › ")), h.body())
-	h.sh.SetStatus(shell.Status{Keys: h.st.Keys()})
+	keys := h.st.Keys()
+	if !h.st.Typing() {
+		keys = append(keys, "? help")
+	}
+	h.sh.SetStatus(shell.Status{Keys: keys})
+	h.sh.SetCommandBar(shell.CommandBar{Dim: true})
 	h.sh.SetDialog("", "")
+	if h.help {
+		h.sh.SetDialog("Keys", startHelp())
+	}
 	h.sh.SetToast(h.toasts.View())
 	h.sh.SetFocus(shell.FocusPanel)
 	return h.sh.View()
@@ -454,7 +478,24 @@ func (h *startScreen) body() string {
 	mh = max(mh, 1)
 	head := h.head(mw)
 	rows := max(mh-rowsAbove(head), 1)
-	return fitHeight(head+h.st.View(mw, rows), mh)
+	return hit.Area("panel", lipgloss.Place(mw, mh, lipgloss.Left, lipgloss.Top, fitHeight(head+h.st.View(mw, rows), mh)))
+}
+
+// startHelp is what ? lists on the start screen.
+func startHelp() string {
+	rows := [][2]string{
+		{"↑↓", "move"},
+		{"↵", "open the file, or start the new mapping"},
+		{"o", "browse for a file"},
+		{"/", "filter"},
+		{"esc", "clear the filter, or quit"},
+		{"ctrl+c", "quit"},
+	}
+	lines := make([]string, len(rows))
+	for i, r := range rows {
+		lines[i] = icons.ASCII(fmt.Sprintf("%-8s%s", r[0], r[1]))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // head is what stands above the component: its subtitle.

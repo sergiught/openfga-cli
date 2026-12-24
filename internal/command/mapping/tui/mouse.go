@@ -1,74 +1,123 @@
 package tui
 
-// This file is the mouse: what a left click and the wheel do on both screens.
-// A click never does more than a key could, so whatever it opens, presses or
-// closes goes through the key handlers, and their guards apply to it.
+// This file is the mouse: what a press, a drag and the wheel do on both
+// screens. Where something is comes from the regions of the last draw. A press
+// never does more than a key could, so whatever it opens, presses or closes
+// goes through the key handlers, and their guards apply to it.
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
-// ClickResult is what a click found in a component.
+// ClickResult is what a press found in a component.
 type ClickResult int
 
 const (
-	// ClickNothing is a click on nothing that can be chosen.
+	// ClickNothing is a press on nothing that can be chosen.
 	ClickNothing ClickResult = iota
-	// ClickMoved is a click the component has dealt with: it moved its
-	// selection, or its focus, to what was clicked.
+	// ClickMoved is a press the component has dealt with: it moved its
+	// selection, or its focus, to what was pressed.
 	ClickMoved
-	// ClickAgain is a click on what was already selected. The host sends enter.
+	// ClickAgain is a press that opens what is selected. The host sends enter.
 	ClickAgain
 )
 
-// wheelLines is how far one notch of the wheel scrolls text.
+// wheelLines is how far one notch of the wheel scrolls.
 const wheelLines = 3
 
 // rowsAbove is the rows head takes over what is drawn after it: head ends in
 // the newline that starts that row.
 func rowsAbove(head string) int { return lipgloss.Height(head) - 1 }
 
-// clickList selects the row of l drawn at row y of the list's own view.
-func clickList(l *uilist.List, y int) ClickResult {
-	switch i := l.IndexAt(y); {
-	case i < 0:
-		return ClickNothing
-	case i != l.Model.Index():
-		l.SelectIndex(i)
-		return ClickMoved
-	case l.SettingFilter():
-		return ClickMoved // enter would accept the filter, not open the row
+// pressComponent gives c the press on a region it drew.
+func pressComponent(c component, h hit.Hit) (ClickResult, tea.Cmd) {
+	_, menu := c.(menu)
+	if p, ok := c.(pickerHost); ok {
+		if picks, _ := p.shownPicker(); picks != nil {
+			at := picks.Cursor()
+			_, inForm := c.(formHost)
+			switch {
+			case !picks.Press(h):
+				return ClickNothing, nil
+			// A picker inside a form closes on its choice, like a menu.
+			case menu || at == picks.Cursor() || inForm:
+				return ClickAgain, nil
+			}
+			return ClickMoved, nil
+		}
 	}
-	return ClickAgain
+	if l := listOf(c); l != nil {
+		switch l.Press(h) {
+		case uilist.PressMoved:
+			if menu {
+				return ClickAgain, nil
+			}
+			return ClickMoved, nil
+		case uilist.PressAgain:
+			return ClickAgain, nil
+		}
+		return ClickNothing, nil
+	}
+	if f := formOf(c); f != nil {
+		if cmd, ok := f.Press(h); ok {
+			// What a key to the form leads to, a press on it does too.
+			if fc, ok := c.(formChanger); ok {
+				cmd = tea.Batch(cmd, fc.formChanged())
+			}
+			return ClickMoved, cmd
+		}
+	}
+	return ClickNothing, nil
 }
 
-// hintKey is the key a footer hint stands for, when it stands for one. A hint
-// for a range of keys ("1-4", "↑↓", "pgup / pgdown") says nothing about which.
-func hintKey(hint string) (tea.KeyPressMsg, bool) {
-	name, _ := splitHint(hint)
-	// Of several keys for one thing the first will do. "/" alone is a key.
-	if first, _, ok := strings.Cut(name, "/"); ok && first != "" {
-		name = strings.TrimSpace(first)
+// wheelComponent scrolls what c shows by rows. area is the region under the
+// pointer.
+func wheelComponent(c component, area string, rows int) {
+	if s, ok := c.(scroller); ok && !strings.HasPrefix(area, "list:") && !strings.HasPrefix(area, "scrollbar:") {
+		s.scroll(rows)
+		return
 	}
-	var k tea.KeyPressMsg
-	for {
-		if rest, ok := strings.CutPrefix(name, "ctrl+"); ok {
-			name, k.Mod = rest, k.Mod|tea.ModCtrl
-		} else if rest, ok := strings.CutPrefix(name, "alt+"); ok {
-			name, k.Mod = rest, k.Mod|tea.ModAlt
-		} else {
-			break
+	if p, ok := c.(pickerHost); ok {
+		if picks, view := p.shownPicker(); picks != nil {
+			view.wheel(rows)
+			return
+		}
+	}
+	if l := listOf(c); l != nil {
+		l.Wheel(rows)
+		return
+	}
+	if f := formOf(c); f != nil {
+		f.Wheel(rows)
+	}
+}
+
+// regionKey is the key a "key:" or "type:" region stands for.
+func regionKey(id string) (k tea.KeyPressMsg, ok bool) {
+	kind, name, _ := strings.Cut(id, ":")
+	if kind != "key" && kind != "type" {
+		return k, false
+	}
+	for _, m := range []struct {
+		prefix string
+		mod    tea.KeyMod
+	}{{"ctrl+", tea.ModCtrl}, {"alt+", tea.ModAlt}, {"shift+", tea.ModShift}} {
+		if rest, found := strings.CutPrefix(name, m.prefix); found {
+			name, k.Mod = rest, k.Mod|m.mod
 		}
 	}
 	switch name {
-	case "↵":
+	case "enter":
 		k.Code = tea.KeyEnter
 	case "esc":
 		k.Code = tea.KeyEscape
@@ -76,8 +125,6 @@ func hintKey(hint string) (tea.KeyPressMsg, bool) {
 		k.Code = tea.KeyTab
 	case "space":
 		k.Code, k.Text = tea.KeySpace, " "
-	case "pgup", "pgdown", "↑", "↓":
-		return k, false
 	default:
 		r := []rune(name)
 		if len(r) != 1 {
@@ -91,175 +138,256 @@ func hintKey(hint string) (tea.KeyPressMsg, bool) {
 	return k, true
 }
 
-func wheelKey(b tea.MouseButton) (tea.KeyPressMsg, bool) {
+// wheelRows is how far a wheel message scrolls; a sideways one scrolls nothing.
+func wheelRows(b tea.MouseButton) int {
 	switch b {
 	case tea.MouseWheelUp:
-		return tea.KeyPressMsg{Code: tea.KeyUp}, true
+		return -wheelLines
 	case tea.MouseWheelDown:
-		return tea.KeyPressMsg{Code: tea.KeyDown}, true
+		return wheelLines
 	}
-	return tea.KeyPressMsg{}, false // sideways swipes scroll nothing
+	return 0
+}
+
+// scrollBar moves the list whose scrollbar is named id to row y of it.
+func scrollBar(c component, id string, y int) {
+	if l := listOf(c); l != nil && strings.HasPrefix(id, "scrollbar:") {
+		l.ScrollTo(y)
+	}
+}
+
+// setHover tints the region the pointer is on, "" for none.
+func (w *workspace) setHover(id string) {
+	w.hover = id
+	w.sh.SetHover(id)
+}
+
+func (h *startScreen) setHover(id string) {
+	h.hover = id
+	h.sh.SetHover(id)
 }
 
 func (w *workspace) tooSmall() bool { return w.width < minWidth || w.height < minHeight }
 
-func (w *workspace) click(m tea.MouseClickMsg) tea.Cmd {
+// onScreen names what is up, so that the rest of a double click is told from a
+// second press on the same thing.
+func (w *workspace) onScreen() string {
+	var over component
+	if w.overlay != nil {
+		over = w.overlay.top()
+	}
+	return fmt.Sprintf("%t %d %p %p %d ", w.help, w.active, w.stacks[w.active].top(), over, w.sh.SidebarShown())
+}
+
+// shown is the stack that takes presses: the overlay, else the active pane's.
+func (w *workspace) shown() (pane, *Stack) {
+	if w.overlay != nil {
+		return overlayPane, w.overlay
+	}
+	return w.active, w.stacks[w.active]
+}
+
+func (w *workspace) press(m tea.MouseClickMsg) tea.Cmd {
 	if m.Button != tea.MouseLeft || w.tooSmall() {
 		return nil
 	}
-	esc := tea.KeyPressMsg{Code: tea.KeyEscape}
-	// Under a dialog nothing reacts: outside it is esc.
-	if w.help || w.overlay != nil {
-		if !w.sh.InDialog(m.X, m.Y) {
-			return w.key(esc)
-		}
-		if w.help {
+	h, _ := w.sh.Regions().Press(m.X, m.Y)
+	if w.guard.Stray(m.X, m.Y, w.onScreen()+h.ID, time.Now()) {
+		return nil
+	}
+	if k, ok := regionKey(h.ID); ok {
+		// Typed into a field, ? would be a letter of it.
+		if h.ID == "key:?" && !w.help {
+			w.openHelp()
 			return nil
 		}
-		return w.clickOverlay(m.X, m.Y)
+		return w.key(k)
 	}
-	if hint := w.sh.KeyHit(m.X, m.Y); hint != "" {
-		if k, ok := hintKey(hint); ok {
-			return w.key(k)
+	if nav, ok := strings.CutPrefix(h.ID, "nav:"); ok {
+		w.over = false
+		w.showSidebar()
+		i, err := strconv.Atoi(nav)
+		if err != nil || i < 0 || i >= int(paneCount) {
+			return nil
 		}
+		return w.show(pane(i))
+	}
+	switch h.ID {
+	case "sidebar":
+		return w.toggleSidebar()
+	case "do:sidebar-outside":
+		w.over = false
+		w.showSidebar()
+		return nil
+	case "do:dialog-outside":
+		return w.pressOutside()
+	case "crumb:model":
+		if w.help || w.overlay != nil {
+			return nil
+		}
+		return w.openModelDialog()
+	}
+	if w.help {
 		return nil
 	}
-	if !w.sh.InBody(m.Y) {
-		return nil // the top bar and the status line are no pane
-	}
-	if i := w.sh.NavHit(m.X, m.Y); i >= 0 {
-		if w.typing() {
-			return nil // the digit would be typed
+	p, st := w.shown()
+	if strings.HasPrefix(h.ID, "row:") || strings.HasPrefix(h.ID, "field:") || strings.HasPrefix(h.ID, "fill:") {
+		if p != overlayPane {
+			w.focus = shell.FocusPanel
 		}
-		digit := strconv.Itoa(i + 1)
-		return w.key(tea.KeyPressMsg{Code: []rune(digit)[0], Text: digit})
+		return w.pressStack(p, h)
 	}
-	if w.sh.InSidebar(m.X) {
-		if !w.typing() {
-			w.focus = shell.FocusSidebar
-		}
-		return nil
-	}
-
-	bx, by := w.sh.MainBodyOrigin()
-	width, height := w.mainSize()
-	if w.active == paneRules && w.previewShown() {
-		width = editorWidth(width)
-		if m.X >= bx+width {
-			return nil // the gutter and the preview have nothing to click
-		}
-	}
-	if !w.typing() {
+	area, _ := w.sh.Regions().Area(m.X, m.Y)
+	switch {
+	case strings.HasPrefix(area.ID, "scrollbar:"):
+		w.drag = area.ID
+		scrollBar(st.top(), area.ID, area.Y)
+	case w.overlay != nil || w.typing():
+	case w.sh.InSidebar(m.X) && w.sh.InBody(m.Y):
+		w.focus = shell.FocusSidebar
+	case area.ID == "panel" || strings.HasPrefix(area.ID, "list:"):
 		w.focus = shell.FocusPanel
 	}
-	x, y := m.X-bx, m.Y-by
-	if x < 0 || x >= width || y < 0 || y >= height || w.paneHidden() {
-		return nil
-	}
-	y -= rowsAbove(w.paneHead(w.active, width))
-	if y < 0 {
-		return nil
-	}
-	return w.clickStack(w.active, x, y)
+	return nil
 }
 
-// clickOverlay is a click inside the overlay's dialog.
-func (w *workspace) clickOverlay(x, y int) tea.Cmd {
-	dx, dy := w.sh.DialogBodyOrigin()
-	dw, dh := w.sh.DialogSize()
-	head, _, rows := w.overlayLayout(dw, dh)
-	x, y = x-dx, y-dy-rowsAbove(head)
-	if x < 0 || x >= dw || y < 0 || y >= rows {
-		return nil
+// pressStack gives p's top component the press.
+func (w *workspace) pressStack(p pane, h hit.Hit) tea.Cmd {
+	st := w.stackOf(p)
+	// A menu is chosen from with one press, so a filter being typed is kept
+	// first: enter would only accept it.
+	accept := false
+	if _, ok := st.top().(menu); ok {
+		accept = st.FilterTyping()
 	}
-	return w.clickStack(overlayPane, x, y)
-}
-
-// clickStack gives p's top component a click at x, y of its view.
-func (w *workspace) clickStack(p pane, x, y int) tea.Cmd {
-	res, cmd, out := w.stackOf(p).Click(x, y)
+	res, cmd, out := st.Press(h)
 	done := w.finish(p, cmd, out)
 	if res != ClickAgain {
 		return done
 	}
-	return tea.Batch(done, w.key(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	if accept {
+		done = tea.Batch(done, w.key(enter))
+	}
+	return tea.Batch(done, w.key(enter))
 }
 
-// wheel scrolls what is under the pointer, by the keys that would.
+// pressOutside is a press beside the dialog: esc, unless that would lose what
+// was typed into it.
+func (w *workspace) pressOutside() tea.Cmd {
+	if !w.help && w.overlay != nil && w.overlay.Typed() {
+		w.kept = true
+		return nil
+	}
+	return w.key(tea.KeyPressMsg{Code: tea.KeyEscape})
+}
+
+// motion is the pointer moving: a drag of a scrollbar, else the hover tint.
+func (w *workspace) motion(m tea.MouseMotionMsg) {
+	if w.drag != "" && m.Button == tea.MouseLeft {
+		if r, ok := w.sh.Regions().Find(w.drag); ok {
+			_, st := w.shown()
+			scrollBar(st.top(), w.drag, m.Y-r.Y)
+		}
+		return
+	}
+	w.setHover(w.hoverAt(m.X, m.Y))
+}
+
+func (w *workspace) hoverAt(x, y int) string {
+	h, _ := w.sh.Regions().Press(x, y)
+	return h.ID
+}
+
+// wheel scrolls what is under the pointer. It moves the view, never the
+// selection.
 func (w *workspace) wheel(m tea.MouseWheelMsg) tea.Cmd {
-	k, ok := wheelKey(m.Button)
-	if !ok || w.tooSmall() {
+	rows := wheelRows(m.Button)
+	if rows == 0 || w.tooSmall() {
 		return nil
 	}
+	if w.help {
+		w.helpOff = max(w.helpOff+rows, 0) // the view clamps it to what there is
+		return nil
+	}
+	area, _ := w.sh.Regions().Area(m.X, m.Y)
 	switch {
-	case w.help:
-		for range wheelLines {
-			w.helpKey(k.String())
-		}
-		return nil
 	case w.overlay != nil:
-		if w.overlay.Typing() {
-			return nil
+		if w.sh.InDialog(m.X, m.Y) {
+			wheelComponent(w.overlay.top(), area.ID, rows)
 		}
-		return w.route(overlayPane, k)
-	case !w.sh.InBody(m.Y) || w.sh.InSidebar(m.X):
-		return nil
-	}
-	if w.active == paneRules && w.previewShown() {
-		bx, _ := w.sh.MainBodyOrigin()
-		mw, _ := w.mainSize()
-		if x := m.X - bx - editorWidth(mw); x >= 0 {
-			if x >= previewGutter {
-				n := wheelLines
-				if k.Code == tea.KeyUp {
-					n = -n
-				}
-				w.preview.scroll(n)
-			}
-			return nil
+	case area.ID == "scroll:preview":
+		w.preview.scroll(rows)
+	case area.ID == "panel" || strings.HasPrefix(area.ID, "list:") || strings.HasPrefix(area.ID, "scrollbar:"):
+		if !w.paneHidden() {
+			wheelComponent(w.stacks[w.active].top(), area.ID, rows)
 		}
 	}
-	// In a form up and down would move the field or the caret.
-	if w.paneHidden() || w.stacks[w.active].Typing() {
-		return nil
-	}
-	return w.route(w.active, k)
+	return nil
 }
 
 func (h *startScreen) tooSmall() bool { return h.width < minWidth || h.height < minHeight }
 
-func (h *startScreen) click(m tea.MouseClickMsg) tea.Cmd {
+func (h *startScreen) onScreen() string {
+	return fmt.Sprintf("start %t %p ", h.help, h.st.top())
+}
+
+func (h *startScreen) press(m tea.MouseClickMsg) tea.Cmd {
 	if m.Button != tea.MouseLeft || h.tooSmall() {
 		return nil
 	}
-	if hint := h.sh.KeyHit(m.X, m.Y); hint != "" {
-		if k, ok := hintKey(hint); ok {
-			return h.Update(k)
+	at, _ := h.sh.Regions().Press(m.X, m.Y)
+	if h.guard.Stray(m.X, m.Y, h.onScreen()+at.ID, time.Now()) {
+		return nil
+	}
+	if k, ok := regionKey(at.ID); ok {
+		if at.ID == "key:?" && !h.help {
+			h.help = true
+			return nil
 		}
-		return nil
+		return h.Update(k)
 	}
-	bx, by := h.sh.MainBodyOrigin()
-	mw, mh := h.sh.MainSize()
-	x, y := m.X-bx, m.Y-by
-	if x < 0 || y < 0 || y >= mh {
-		return nil
+	switch {
+	case at.ID == "do:dialog-outside":
+		h.help = false
+	case h.help:
+	case strings.HasPrefix(at.ID, "row:") || strings.HasPrefix(at.ID, "field:") || strings.HasPrefix(at.ID, "fill:"):
+		res, cmd, out := h.st.Press(at)
+		done := h.finish(cmd, out)
+		if res != ClickAgain {
+			return done
+		}
+		return tea.Batch(done, h.Update(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	default:
+		if area, ok := h.sh.Regions().Area(m.X, m.Y); ok {
+			h.drag = area.ID
+			scrollBar(h.st.top(), area.ID, area.Y)
+		}
 	}
-	y -= rowsAbove(h.head(mw))
-	if y < 0 {
-		return nil
-	}
-	res, cmd, out := h.st.Click(x, y)
-	done := h.finish(cmd, out)
-	if res != ClickAgain {
-		return done
-	}
-	return tea.Batch(done, h.Update(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	return nil
 }
 
-func (h *startScreen) wheel(m tea.MouseWheelMsg) tea.Cmd {
-	k, ok := wheelKey(m.Button)
-	if !ok || h.tooSmall() || !h.sh.InBody(m.Y) || h.st.Typing() {
-		return nil
+func (h *startScreen) motion(m tea.MouseMotionMsg) {
+	if h.drag != "" && m.Button == tea.MouseLeft {
+		if r, ok := h.sh.Regions().Find(h.drag); ok {
+			scrollBar(h.st.top(), h.drag, m.Y-r.Y)
+		}
+		return
 	}
-	return h.Update(k)
+	h.setHover(h.hoverAt(m.X, m.Y))
+}
+
+func (h *startScreen) hoverAt(x, y int) string {
+	at, _ := h.sh.Regions().Press(x, y)
+	return at.ID
+}
+
+func (h *startScreen) wheel(m tea.MouseWheelMsg) {
+	rows := wheelRows(m.Button)
+	if rows == 0 || h.tooSmall() || h.help {
+		return
+	}
+	if area, ok := h.sh.Regions().Area(m.X, m.Y); ok {
+		wheelComponent(h.st.top(), area.ID, rows)
+	}
 }

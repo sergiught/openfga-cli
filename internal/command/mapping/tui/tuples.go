@@ -47,6 +47,7 @@ type tupleList struct {
 func newTupleList(s *Session, at Focus) *tupleList {
 	c := &tupleList{s: s, at: at, list: uilist.New()}
 	c.list.HideTitleBar()
+	c.list.SetName("tuples")
 	c.list.SetRowLines(3) // who, what on, and what the rule does with it
 	c.sync()
 	return c
@@ -161,7 +162,7 @@ func (c *tupleList) open(i int) {
 	}
 }
 
-func (c *tupleList) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+func (c *tupleList) shownList() *uilist.List { return c.list }
 
 func (c *tupleList) View(width, height int) string {
 	if ts := tuplesAt(c.s, c.at); ts == nil || len(*ts) == 0 {

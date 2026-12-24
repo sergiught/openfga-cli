@@ -10,6 +10,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/picker"
 )
 
 // component is one editor. Components are pointer types, so View may record
@@ -156,9 +159,33 @@ func (s *Session) rule(i int) *mapping.Rule {
 	return &s.Doc.Rules[i]
 }
 
-// clicker is a component with something to click. x, y are cells of its own
-// view. It moves its selection to what is there and says what it found; it does
-// not act on it: the host sends enter for ClickAgain.
-type clicker interface {
-	click(x, y int) (ClickResult, tea.Cmd)
+// What the mouse reaches in a component. Each says what is on screen now, nil
+// for nothing of its kind.
+type (
+	listHost   interface{ shownList() *uilist.List }
+	formHost   interface{ shownForm() *field.Form }
+	pickerHost interface {
+		shownPicker() (*picker.Picker, *pickerView)
+	}
+	// formChanger does what follows a change to the form: the host calls it
+	// after a press on the form, the component itself after a key.
+	formChanger interface{ formChanged() tea.Cmd }
+	// scroller components scroll text of their own.
+	scroller interface{ scroll(rows int) }
+	// menu components close on their choice, so one press chooses.
+	menu interface{ isMenu() }
+)
+
+func listOf(c component) *uilist.List {
+	if h, ok := c.(listHost); ok {
+		return h.shownList()
+	}
+	return nil
+}
+
+func formOf(c component) *field.Form {
+	if h, ok := c.(formHost); ok {
+		return h.shownForm()
+	}
+	return nil
 }

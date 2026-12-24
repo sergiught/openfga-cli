@@ -16,6 +16,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/command/mapping/tui"
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/version"
 )
@@ -45,7 +46,7 @@ func (c *Command) runWorkspace(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	_, err = tea.NewProgram(app, tea.WithContext(cmd.Context())).Run()
+	_, err = tea.NewProgram(app, tea.WithContext(cmd.Context()), tea.WithFilter(hit.Filter)).Run()
 	return err
 }
 
@@ -60,7 +61,8 @@ func (c *Command) looksLikeTypo(arg string) bool {
 
 // workspaceOptions gathers what the tui needs from the CLI's configuration.
 func (c *Command) workspaceOptions(cmd *cobra.Command, args []string) tui.Options {
-	opts := tui.Options{Dir: ".", Version: c.cli.Version, Server: version.Server()}
+	opts := tui.Options{Dir: ".", Version: c.cli.Version, Server: version.Server(),
+		Sidebar: c.cli.Config.SidebarMode(), SaveSidebar: c.saveSidebar}
 	if len(args) == 1 {
 		opts.Path = args[0]
 	}
@@ -125,4 +127,13 @@ func (c *Command) applyTarget(cmd *cobra.Command, profile string) (*tui.ApplyTar
 			return resumeLine(path, eventsPath, from, flags)
 		},
 	}, ""
+}
+
+// saveSidebar keeps the sidebar setting in the config file, when there is one.
+func (c *Command) saveSidebar(mode string) error {
+	c.cli.Config.Sidebar = mode
+	if c.cli.Config.Path() == "" {
+		return nil
+	}
+	return c.cli.SaveConfig()
 }

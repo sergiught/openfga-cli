@@ -118,6 +118,7 @@ type eventPick struct {
 
 func newEventPick(s *Session, at Focus, fork bool) *eventPick {
 	l := uilist.New()
+	l.SetName("events")
 	l.HideTitleBar()
 	l.SetFilterPlaceholder("filter events")
 	// Compact: the catalog plus the two escapes do not fit on one page at
@@ -211,7 +212,9 @@ func (c *eventPick) key(k tea.KeyPressMsg) tea.Cmd {
 	return c.list.Update(k)
 }
 
-func (c *eventPick) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+func (c *eventPick) isMenu() {}
+
+func (c *eventPick) shownList() *uilist.List { return c.list }
 
 func (c *eventPick) View(width, height int) string {
 	c.list.SetSize(width, height)
@@ -306,6 +309,8 @@ func (c *eventPaste) setBlink() {
 	}
 }
 
+func (c *eventPaste) typed() bool { return strings.TrimSpace(c.area.Value()) != "" }
+
 func (c *eventPaste) View(width, height int) string {
 	c.area.SetWidth(width)
 	c.area.SetHeight(height)
@@ -327,12 +332,14 @@ type eventFile struct {
 }
 
 func newEventFile(s *Session) *eventFile {
-	return &eventFile{s: s, form: field.NewForm(field.New("Event file", "event.json").WithSubmitCheck(func(v string) error {
+	c := &eventFile{s: s, form: field.NewForm(field.New("Event file", "event.json").WithSubmitCheck(func(v string) error {
 		if strings.TrimSpace(v) == "" {
 			return errors.New("type the path of an event file")
 		}
 		return nil
 	}))}
+	c.form.SetName("f")
+	return c
 }
 
 func (c *eventFile) Init() tea.Cmd { return c.form.Init() }
@@ -365,6 +372,8 @@ func (c *eventFile) Update(msg tea.Msg) (component, tea.Cmd) {
 	}
 	return c, c.form.Update(msg)
 }
+
+func (c *eventFile) shownForm() *field.Form { return c.form }
 
 func (c *eventFile) View(width, height int) string {
 	c.form.SetWidth(width)

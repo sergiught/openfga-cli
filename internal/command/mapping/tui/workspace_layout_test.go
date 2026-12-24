@@ -35,9 +35,8 @@ func layoutModes(t *testing.T) map[string]*wsHarness {
 	}
 }
 
-// assertFrame checks a frame fills its terminal exactly. The sidebar lists every
-// pane; below its width the nav strip shows the active one alone.
-func assertFrame(t *testing.T, label string, view string, width, height int, panes []string) {
+// assertFrame checks a frame fills its terminal exactly.
+func assertFrame(t *testing.T, label string, view string, width, height int) {
 	t.Helper()
 	if got := lipgloss.Height(view); got != height {
 		t.Errorf("%s: height = %d, want %d\n%s", label, got, height, plain(view))
@@ -52,9 +51,16 @@ func assertFrame(t *testing.T, label string, view string, width, height int, pan
 		!strings.Contains(lines[len(lines)-1], "select") && !strings.Contains(lines[len(lines)-1], "esc") {
 		t.Errorf("%s: no key hints in the status bar:\n%s", label, plain(view))
 	}
-	for _, name := range panes {
-		if !strings.Contains(plain(view), name) {
-			t.Errorf("%s: no %s in the sidebar or nav strip:\n%s", label, name, plain(view))
+}
+
+// assertPanesReachable fails unless the sidebar or the rail drawn offers every
+// pane to a press.
+func assertPanesReachable(t *testing.T, label string, h *wsHarness) {
+	t.Helper()
+	h.w.View()
+	for p := range int(paneCount) {
+		if _, ok := h.w.sh.Regions().Find(fmt.Sprintf("nav:%d", p)); !ok {
+			t.Errorf("%s: no way to %s:\n%s", label, paneNames[p], h.view())
 		}
 	}
 }
@@ -74,14 +80,11 @@ func TestWorkspaceFrameAt80x24And120x40(t *testing.T) {
 						h.press("?")
 					}
 					label := fmt.Sprintf("%dx%d %s pane %s overlay %s", size[0], size[1], mode, p, overlay)
-					panes := paneNames[:]
-					if size[0] < 80 {
-						panes = []string{paneNames[h.w.active]}
+					assertFrame(t, label, h.w.View(), size[0], size[1])
+					// A dialog covers what is under it.
+					if overlay == "none" {
+						assertPanesReachable(t, label, h)
 					}
-					if overlay != "none" {
-						panes = nil // an overlay covers part of the panes
-					}
-					assertFrame(t, label, h.w.View(), size[0], size[1], panes)
 				}
 			}
 		}
@@ -307,7 +310,8 @@ func TestTheFrameHoldsThePreview(t *testing.T) {
 				h.press("ctrl+t")
 			}
 			label := fmt.Sprintf("%dx%d payload %v", size[0], size[1], payload)
-			assertFrame(t, label, h.w.View(), size[0], size[1], paneNames[:])
+			assertFrame(t, label, h.w.View(), size[0], size[1])
+			assertPanesReachable(t, label, h)
 			if !strings.Contains(h.view(), "preview") {
 				t.Errorf("%s: the evaluation was clipped away:\n%s", label, h.view())
 			}
@@ -532,10 +536,6 @@ func TestApplyFramesHoldAtEverySize(t *testing.T) {
 				if h.w.active != paneApply {
 					t.Errorf("%s: active pane is %d", label, h.w.active)
 				}
-				panes := paneNames[:]
-				if size[0] < 80 {
-					panes = []string{paneNames[paneApply]}
-				}
 				if h.w.overlay != nil {
 					// A question has its own keys: no help hint, no sidebar rule.
 					v := h.w.View()
@@ -548,7 +548,8 @@ func TestApplyFramesHoldAtEverySize(t *testing.T) {
 						}
 					}
 				} else {
-					assertFrame(t, label, h.w.View(), size[0], size[1], panes)
+					assertFrame(t, label, h.w.View(), size[0], size[1])
+					assertPanesReachable(t, label, h)
 				}
 				assertKeysWhole(t, label, h)
 				// The text under the list is the point of these states: it
@@ -675,7 +676,7 @@ func TestTopBarShowsTheFileAndModelPillsAtMinimumSize(t *testing.T) {
 // The workspace's own keys live in the footer now, not on a row under the rule.
 func TestWorkspaceFooterCarriesItsActions(t *testing.T) {
 	h := loadedWs(t, twoRules)
-	h.resize(120, 40)
+	h.resize(130, 40)
 	h.press("1")
 	rows := strings.Split(plain(h.view()), "\n")
 	foot := rows[len(rows)-1]

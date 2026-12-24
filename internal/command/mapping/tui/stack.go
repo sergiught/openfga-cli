@@ -1,6 +1,10 @@
 package tui
 
-import tea "charm.land/bubbletea/v2"
+import (
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
+)
 
 // Stack is a host's handle on a pile of components: the top one has the
 // keyboard, and the ones under it are where closing goes back to.
@@ -66,18 +70,29 @@ func (st *Stack) Update(msg tea.Msg) (tea.Cmd, Outcome) {
 	return tea.Batch(cmd, settled), out
 }
 
-// Click is a left click at cell x, y of the top component's view. It settles
-// and returns like Update.
-func (st *Stack) Click(x, y int) (ClickResult, tea.Cmd, Outcome) {
-	c, ok := st.top().(clicker)
-	if !ok {
-		return ClickNothing, nil, Outcome{}
-	}
-	res, cmd := c.click(x, y)
+// Press is a press on a region the top component drew. It settles and returns
+// like Update.
+func (st *Stack) Press(h hit.Hit) (ClickResult, tea.Cmd, Outcome) {
+	res, cmd := pressComponent(st.top(), h)
 	cmd = st.bind(cmd) // before settling, which may change the top
 	var out Outcome
 	settled := st.settle(&out)
 	return res, tea.Batch(cmd, settled), out
+}
+
+// FilterTyping is whether the top component's filter box is taking input.
+func (st *Stack) FilterTyping() bool {
+	f, ok := st.top().(filterable)
+	return ok && f.filtering()
+}
+
+// Typed is whether closing the top component would lose what was typed in it.
+func (st *Stack) Typed() bool {
+	if t, ok := st.top().(interface{ typed() bool }); ok {
+		return t.typed()
+	}
+	f := formOf(st.top())
+	return f != nil && f.Dirty()
 }
 
 // Resume tells the top component it is on top again after the host showed

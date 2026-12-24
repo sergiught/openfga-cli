@@ -14,7 +14,10 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // cellOf is the screen cell where text first shows in view, top row first.
@@ -29,6 +32,13 @@ func cellOf(t *testing.T, view, text string) (x, y int) {
 	return 0, 0
 }
 
+// click is one press of its own on the start screen.
+func (h *startHarness) click(x, y int) {
+	h.s.View()
+	h.s.guard = hit.Repeat{}
+	h.send(leftClick(x, y))
+}
+
 func leftClick(x, y int) tea.MouseClickMsg {
 	return tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}
 }
@@ -36,7 +46,17 @@ func leftClick(x, y int) tea.MouseClickMsg {
 // click draws the screen, as the program does between messages, then clicks.
 func (h *wsHarness) click(x, y int) {
 	h.w.View()
+	h.w.guard = hit.Repeat{} // each press here is its own, not a double click
 	h.send(leftClick(x, y))
+}
+
+// clickID presses the region drawn under id.
+func (h *wsHarness) clickID(id string) {
+	h.t.Helper()
+	h.w.View()
+	r, ok := h.w.sh.Regions().Find(id)
+	require.True(h.t, ok, "no region %q on screen:\n%s", id, h.view())
+	h.click(r.X, r.Y)
 }
 
 func (h *wsHarness) clickText(text string) {
@@ -74,7 +94,7 @@ func TestMouseModeIsSetOnBothScreens(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := a.View().MouseMode; got != tea.MouseModeCellMotion {
+		if got := a.View().MouseMode; got != tea.MouseModeAllMotion {
 			t.Errorf("%s: mouse mode %v", name, got)
 		}
 	}
@@ -82,6 +102,7 @@ func TestMouseModeIsSetOnBothScreens(t *testing.T) {
 
 func TestClickOnTheSidebar(t *testing.T) {
 	h := narrowWs(t)
+	h.resize(130, 40) // wide enough for the sidebar
 	h.clickText("Tests")
 	if h.w.active != paneTests || h.w.focus != shell.FocusPanel {
 		t.Fatalf("a click on Tests: pane %v focus %v", h.w.active, h.w.focus)
@@ -149,7 +170,7 @@ func TestClickCountsTheRowsAboveTheList(t *testing.T) {
 // The Apply pane's subtitle names the store: too long to sit beside the title
 // on a narrow screen, it moves into the body, over the unsaved note.
 func TestClickCountsTheSubtitleAndTheUnsavedNote(t *testing.T) {
-	for _, width := range []int{130, 80} {
+	for _, width := range []int{130, 60} {
 		for _, dirty := range []bool{false, true} {
 			h := teamWs(t, &fakeStore{}, added(3))
 			h.resize(width, 30)
@@ -159,7 +180,7 @@ func TestClickCountsTheSubtitleAndTheUnsavedNote(t *testing.T) {
 			if got := h.w.apply.list.Model.Index(); got != 2 {
 				t.Errorf("width %d dirty %v: selected event %d:\n%s", width, dirty, got, h.view())
 			}
-			if _, below := h.w.subtitle(); (below != "") != (width == 80) {
+			if _, below := h.w.subtitle(); (below != "") != (width == 60) {
 				t.Errorf("width %d: subtitle in the body %q", width, below)
 			}
 		}
@@ -194,7 +215,7 @@ func TestClickOnAFooterKeyPressesIt(t *testing.T) {
 	}
 }
 
-func TestHintKey(t *testing.T) {
+func TestRegionKeyReadsWhatTheShellMarks(t *testing.T) {
 	for hint, want := range map[string]string{
 		"a add":                  "a",
 		"↵ open":                 "enter",
@@ -213,13 +234,11 @@ func TestHintKey(t *testing.T) {
 		"pgup / pgdown":          "",
 		"":                       "",
 	} {
-		k, ok := hintKey(hint)
-		got := ""
+		token := shell.KeyToken(hint)
+		k, ok := regionKey("key:" + token)
+		assert.Equal(t, want != "", ok, "%q (token %q)", hint, token)
 		if ok {
-			got = k.String()
-		}
-		if got != want {
-			t.Errorf("hintKey(%q) = %q, want %q", hint, got, want)
+			assert.Equal(t, want, k.String(), "%q", hint)
 		}
 	}
 }
@@ -228,6 +247,7 @@ func TestClickAroundADialog(t *testing.T) {
 	quitting := func() *wsHarness {
 		h := narrowWs(t)
 		h.w.doc.Rules[0].Name, h.w.dirty = "renamed", true
+		h.resize(130, 40) // wide enough for the sidebar
 		h.press("ctrl+c")
 		if h.w.overlay == nil {
 			t.Fatal("no quit question")
@@ -247,9 +267,9 @@ func TestClickAroundADialog(t *testing.T) {
 	}
 
 	h = quitting()
-	h.click(3, 39) // the footer row, whatever it shows
-	if h.w.overlay != nil || h.quit {
-		t.Fatalf("a click on the footer under a dialog: overlay %v quit %v", h.w.overlay != nil, h.quit)
+	h.click(3, 39) // the status row's own text, which is no hint
+	if h.w.overlay == nil || h.quit {
+		t.Fatalf("a click on the status row under a dialog: overlay %v quit %v", h.w.overlay != nil, h.quit)
 	}
 }
 
@@ -299,7 +319,7 @@ func TestClickWithTheHelpOpen(t *testing.T) {
 	if !h.w.help {
 		t.Fatal("a click inside the help closed it")
 	}
-	h.clickText("Tests")
+	h.click(2, 20) // the rail, under the dialog
 	if h.w.help || h.w.active != paneRules {
 		t.Fatalf("a click outside the help: help %v pane %v", h.w.help, h.w.active)
 	}
@@ -317,20 +337,23 @@ func TestClickOnATooSmallScreen(t *testing.T) {
 	}
 }
 
+// Another section can be reached while typing, and what was typed stays.
 func TestClickWhileTyping(t *testing.T) {
 	h := teamWs(t, &fakeStore{}, added(3))
 	h.press("v")
 	h.typeText("{")
 	typed := h.view()
-	for _, text := range []string{"Rules", "Tests"} {
-		h.clickText(text)
+	h.click(60, 0) // the header
+	if h.w.active != paneApply || h.view() != typed {
+		t.Fatalf("a click on the header did something:\n%s", h.view())
 	}
-	h.click(2, 30) // the empty sidebar
-	if h.w.active != paneApply || h.w.focus != shell.FocusPanel {
-		t.Fatalf("a click while typing: pane %v focus %v", h.w.active, h.w.focus)
+	h.clickID("nav:0")
+	if h.w.active != paneRules {
+		t.Fatalf("a click on Rules while typing: pane %v", h.w.active)
 	}
-	if h.view() != typed {
-		t.Fatalf("a click while typing changed the text:\n%s", h.view())
+	h.clickID("nav:3")
+	if h.w.active != paneApply || h.view() != typed {
+		t.Fatalf("what was typed is gone:\n%s", h.view())
 	}
 }
 
@@ -404,18 +427,26 @@ func TestClickOnAnEmptyList(t *testing.T) {
 
 func TestWheel(t *testing.T) {
 	h := narrowWs(t)
-	h.wheel(tea.MouseWheelDown, 50, 10)
-	if h.rulesCursor() != 1 {
-		t.Fatalf("wheel down: cursor %d", h.rulesCursor())
+	for i := range 12 {
+		r := h.w.doc.Rules[0]
+		r.Name = fmt.Sprintf("extra-%d", i)
+		h.w.doc.Rules = append(h.w.doc.Rules, r)
 	}
-	h.wheel(tea.MouseWheelUp, 50, 10)
-	if h.rulesCursor() != 0 {
-		t.Fatalf("wheel up: cursor %d", h.rulesCursor())
+	h.w.stacks[paneRules].top().(*rulesHub).sync()
+	h.resize(100, 16) // too low for all the rules
+	top := h.view()
+	h.wheel(tea.MouseWheelDown, 50, 8)
+	if h.view() == top || h.rulesCursor() != 0 {
+		t.Fatalf("wheel down: cursor %d, same view %v:\n%s", h.rulesCursor(), h.view() == top, h.view())
 	}
-	h.wheel(tea.MouseWheelDown, 2, 10)
-	h.wheel(tea.MouseWheelLeft, 50, 10)
-	if h.rulesCursor() != 0 || h.w.active != paneRules {
-		t.Fatalf("wheel over the sidebar, or sideways: cursor %d pane %v", h.rulesCursor(), h.w.active)
+	h.wheel(tea.MouseWheelUp, 50, 8)
+	if h.view() != top {
+		t.Fatalf("wheel up did not come back:\n%s", h.view())
+	}
+	h.wheel(tea.MouseWheelDown, 2, 8)
+	h.wheel(tea.MouseWheelLeft, 50, 8)
+	if h.view() != top || h.w.active != paneRules {
+		t.Fatalf("wheel over the rail, or sideways: pane %v:\n%s", h.w.active, h.view())
 	}
 
 	h.press("?")
@@ -450,7 +481,7 @@ func TestClickOnTheStartScreen(t *testing.T) {
 	click := func(text string) {
 		t.Helper()
 		x, y := cellOf(t, h.view(), text)
-		h.send(leftClick(x, y))
+		h.click(x, y)
 	}
 
 	on := h.selected()
@@ -459,8 +490,8 @@ func TestClickOnTheStartScreen(t *testing.T) {
 		t.Fatalf("a click on a heading moved to %q", h.selected())
 	}
 	h.send(tea.MouseWheelMsg{X: 50, Y: 10, Button: tea.MouseWheelDown})
-	if !strings.Contains(h.selected(), "New from Auth0") {
-		t.Fatalf("wheel down is on %q", h.selected())
+	if h.selected() != on {
+		t.Fatalf("the wheel moved the selection to %q", h.selected())
 	}
 	click("New blank mapping")
 	if !strings.Contains(h.selected(), "New blank mapping") || h.s.st.Depth() != 1 {
@@ -476,7 +507,7 @@ func TestClickOnAStartScreenFooterKey(t *testing.T) {
 	h := newStartHarness(t, map[string]string{"found.yaml": miniMapping})
 	h.choose("New blank mapping")
 	x, y := cellOf(t, h.view(), "↵ open")
-	h.send(leftClick(x, y))
+	h.click(x, y)
 	if h.s.st.Depth() != 2 {
 		t.Fatalf("a click on ↵ open:\n%s", h.view())
 	}
@@ -518,10 +549,8 @@ func TestClickOnAHubRow(t *testing.T) {
 	}{
 		"rule":        {paneRules, func(h *wsHarness) { h.press("enter") }, "Variables", 2, "*tui.varList"},
 		"description": {paneRules, func(h *wsHarness) { h.press("enter") }, "0 filters", 4, "*tui.filterList"},
-		"action": {paneRules, func(h *wsHarness) { openPart(h, 1) },
-			"every tuple in this rule is deleted", 2, "*tui.ruleSpoke"},
-		"iterator": {paneRules, func(h *wsHarness) { openPart(h, 3) }, "set a source first", 2, "*tui.iterHub"},
-		"test":     {paneTests, func(h *wsHarness) { h.press("3", "enter") }, "Filter coverage", 3, "*tui.testEditor"},
+		"iterator":    {paneRules, func(h *wsHarness) { openPart(h, 3) }, "set a source first", 2, "*tui.iterHub"},
+		"test":        {paneTests, func(h *wsHarness) { h.press("3", "enter") }, "Filter coverage", 3, "*tui.testEditor"},
 	} {
 		h := narrowWs(t)
 		tc.open(h)
@@ -545,7 +574,7 @@ func TestClickOnAScrolledHub(t *testing.T) {
 	h := narrowWs(t)
 	h.resize(60, 16)
 	h.press("enter", "down", "down", "down", "down")
-	h.clickText("more")
+	h.clickText("↓ ")
 	if got := h.topCursor(paneRules); got != 4 || h.w.stacks[paneRules].Depth() != 2 {
 		t.Fatalf("a click on a more mark: cursor %d:\n%s", got, h.view())
 	}
@@ -567,20 +596,26 @@ func TestClickOnAScrolledHub(t *testing.T) {
 	}
 }
 
+// A menu that closes on a choice takes it with one click.
+func TestClickOnAMenuRow(t *testing.T) {
+	h := narrowWs(t)
+	openPart(h, 1)
+	h.clickText("every tuple in this rule is deleted")
+	if _, ok := h.topOf(paneRules).(*ruleSpoke); !ok || h.w.doc.Rules[0].Action != "delete" {
+		t.Fatalf("action %q, top %T:\n%s", h.w.doc.Rules[0].Action, h.topOf(paneRules), h.view())
+	}
+}
+
 func TestClickOnTheModelDialog(t *testing.T) {
 	h := modelWs(t, twoTypeModel, Options{})
 	picks := h.w.overlay.top().(*modelDialog).picks
-	h.clickText("Another model file")
-	if picks.Cursor() != 1 || h.w.overlay.Depth() != 1 {
-		t.Fatalf("first click: cursor %d:\n%s", picks.Cursor(), h.view())
-	}
 	h.clickText("Check against a model") // the card itself
-	if picks.Cursor() != 1 || h.w.overlay == nil || h.w.overlay.Depth() != 1 {
+	if picks.Cursor() != 0 || h.w.overlay == nil || h.w.overlay.Depth() != 1 {
 		t.Fatalf("a click on the card did something:\n%s", h.view())
 	}
 	h.clickText("Another model file")
 	if _, ok := h.w.overlay.top().(*fileBrowse); !ok {
-		t.Fatalf("second click: top %T", h.w.overlay.top())
+		t.Fatalf("a click on a choice: top %T", h.w.overlay.top())
 	}
 }
 
@@ -594,12 +629,8 @@ func TestClickOnTheModelPicker(t *testing.T) {
 		t.Fatalf("no picker:\n%s", h.view())
 	}
 	h.clickText("Other…")
-	if c.pick == nil || c.pick.Selected().Title != "Other…" {
-		t.Fatalf("first click:\n%s", h.view())
-	}
-	h.clickText("Other…")
 	if c.pick != nil || h.topOf(paneRules) != c {
-		t.Fatalf("second click left the picker open:\n%s", h.view())
+		t.Fatalf("a click on a choice left the picker open:\n%s", h.view())
 	}
 }
 
@@ -662,18 +693,21 @@ func TestClickOnAFormField(t *testing.T) {
 	}
 }
 
-func TestClickOnASelectFieldOnlyFocusesIt(t *testing.T) {
+func TestClickOnASelectFieldFlipsIt(t *testing.T) {
 	h := narrowWs(t)
 	openSelectedTuples(h)
 	h.press("enter")
 	f := h.formOnTop(paneRules)
 	values := f.Values()
 	x, y := cellOf(t, h.view(), "Action")
-	h.click(x, y+1) // on the choices
-	h.click(x, y+1)
+	h.click(x, y+1) // on the choice
+	got := f.Values()
+	if f.FocusedIndex() != int(fieldAction) || got[fieldAction] == values[fieldAction] {
+		t.Fatalf("field %d of %q:\n%s", f.FocusedIndex(), got, h.view())
+	}
 	h.click(x, y+20) // under the form
-	if f.FocusedIndex() != int(fieldAction) || !slices.Equal(f.Values(), values) {
-		t.Fatalf("field %d of %q:\n%s", f.FocusedIndex(), f.Values(), h.view())
+	if !slices.Equal(f.Values(), got) {
+		t.Fatalf("a click under the form changed %q", f.Values())
 	}
 }
 
@@ -754,15 +788,13 @@ func TestWheelOverTheBars(t *testing.T) {
 	}
 }
 
-// A paste box is the whole pane: there is nothing in it to click.
+// A paste box is the whole pane: there is nothing in it to press.
 func TestAPasteBoxTakesNoClick(t *testing.T) {
 	sess := NewSession(context.Background(), &mapping.Document{}, nil)
 	for _, c := range []component{newEventPaste(sess), newApplyPaste(sess)} {
 		st := newStack(sess, c)
-		st.View(60, 10)
-		if res, _, _ := st.Click(3, 2); res != ClickNothing {
-			t.Errorf("%T: %v", c, res)
-		}
+		_, m := hit.Scan(st.View(60, 10), "", nil)
+		assert.Empty(t, m.IDs(), "%T", c)
 	}
 }
 
@@ -819,4 +851,146 @@ func TestClickRightOfThePaneDoesNothing(t *testing.T) {
 	if h.rulesCursor() != 1 {
 		t.Fatalf("a click on the pane's last column did nothing:\n%s", h.view())
 	}
+}
+
+// pressable is every hint region on screen; it fails on one that stands for no
+// key.
+func pressable(t *testing.T, label string, ids []string) (hints int) {
+	t.Helper()
+	for _, id := range ids {
+		if !strings.HasPrefix(id, "key:") && !strings.HasPrefix(id, "type:") {
+			continue
+		}
+		hints++
+		_, ok := regionKey(id)
+		assert.True(t, ok, "%s: %q presses nothing", label, id)
+	}
+	return hints
+}
+
+func TestEveryHintOnScreenPressesAKey(t *testing.T) {
+	for name, open := range map[string]func(*wsHarness){
+		"rules":        func(*wsHarness) {},
+		"check":        func(h *wsHarness) { h.press("2") },
+		"tests":        func(h *wsHarness) { h.press("3") },
+		"apply":        func(h *wsHarness) { h.press("4") },
+		"rule":         func(h *wsHarness) { h.press("enter") },
+		"tuples":       openSelectedTuples,
+		"tuple":        func(h *wsHarness) { openSelectedTuples(h); h.press("enter") },
+		"trigger":      func(h *wsHarness) { openPart(h, 0) },
+		"filtering":    func(h *wsHarness) { h.press("/") },
+		"help":         func(h *wsHarness) { h.press("?") },
+		"model dialog": func(h *wsHarness) { h.press("m") },
+		"delete":       func(h *wsHarness) { h.press("d") },
+		"sidebar":      func(h *wsHarness) { h.press("esc") },
+	} {
+		for _, size := range [][2]int{{150, 42}, {100, 30}, {60, 16}} {
+			h := loadedWs(t, twoRules)
+			h.resize(size[0], size[1])
+			open(h)
+			h.w.View()
+			n := pressable(t, fmt.Sprintf("%s at %v", name, size), h.w.sh.Regions().IDs())
+			assert.NotZero(t, n, "%s at %v: no hint to press", name, size)
+		}
+	}
+}
+
+func TestTheRailAndItsButton(t *testing.T) {
+	var saved []string
+	h := narrowWs(t)
+	h.w.opts.SaveSidebar = func(mode string) error { saved = append(saved, mode); return nil }
+
+	h.clickID("nav:2")
+	assert.Equal(t, paneTests, h.w.active)
+	assert.Contains(t, h.view(), "apply –", "the rail has no badge to say it")
+
+	// Too narrow to stand beside the content: it opens over it, for this once.
+	for name, leave := range map[string]func(){
+		"a section": func() { h.clickID("nav:0") },
+		"esc":       func() { h.press("esc") },
+		"outside":   func() { h.click(80, 10) },
+		"ctrl+b":    func() { h.press("ctrl+b") },
+		"button":    func() { h.clickID("sidebar") },
+	} {
+		h.clickID("sidebar")
+		require.Equal(t, shell.SidebarOver, h.w.sh.SidebarShown(), name)
+		leave()
+		assert.NotEqual(t, shell.SidebarOver, h.w.sh.SidebarShown(), name)
+	}
+	assert.Empty(t, saved, "a narrow screen saves no choice")
+
+	h.resize(130, 40)
+	require.Equal(t, shell.SidebarOpen, h.w.sh.SidebarShown())
+	assert.NotContains(t, h.view(), "apply –", "the sidebar says it already")
+	h.clickID("sidebar")
+	assert.NotEqual(t, shell.SidebarOpen, h.w.sh.SidebarShown())
+	h.press("ctrl+b")
+	assert.Equal(t, shell.SidebarOpen, h.w.sh.SidebarShown())
+	assert.Equal(t, []string{"closed", "open"}, saved)
+
+	// In a text field ctrl+b moves the cursor.
+	h.clickID("nav:0")
+	openPart(h, 0)
+	require.True(t, h.w.typing(), "no field has the keys:\n%s", h.view())
+	h.press("ctrl+b")
+	assert.Equal(t, shell.SidebarOpen, h.w.sh.SidebarShown())
+}
+
+// The rest of a double click must not act on what the first press brought up.
+func TestADoubleClickActsOnce(t *testing.T) {
+	h := narrowWs(t)
+	openPart(h, 1)
+	x, y := cellOf(t, h.view(), "every tuple in this rule is deleted")
+	h.send(leftClick(x, y))
+	hub, after := h.topOf(paneRules), h.view()
+	h.send(leftClick(x, y))
+	assert.Same(t, hub, h.topOf(paneRules))
+	assert.Equal(t, after, h.view())
+}
+
+// What is asked before a write is asked of a pressed hint too.
+func TestPressingApplyAsksBeforeItWrites(t *testing.T) {
+	store := &fakeStore{}
+	h := teamWs(t, store, added(3))
+	h.planned()
+	h.run()
+	h.clickID("key:a")
+	require.NotNil(t, h.w.overlay, "no question:\n%s", h.view())
+	assert.Zero(t, store.written())
+	h.clickID("key:y")
+	h.run()
+	assert.NotZero(t, store.written(), "y did not apply:\n%s", h.view())
+}
+
+func TestADialogWithTypedTextSurvivesAClickOutside(t *testing.T) {
+	h := modelWs(t, twoTypeModel, Options{})
+	h.clickText("Another model file")
+	h.press("ctrl+p")
+	h.typeText("zz")
+	require.True(t, h.w.overlay.Typed(), "nothing was typed:\n%s", h.view())
+	h.click(1, 1)
+	require.NotNil(t, h.w.overlay, "the text was thrown away")
+	assert.Contains(t, h.view(), "esc discards what you typed")
+}
+
+func TestHoverOnlyTints(t *testing.T) {
+	h := narrowWs(t)
+	x, y := cellOf(t, h.view(), "member-removed")
+	before := h.w.View()
+	h.send(tea.MouseMotionMsg{X: x, Y: y})
+	assert.NotEmpty(t, h.w.hover)
+	assert.NotEqual(t, before, h.w.View(), "nothing lit up")
+	assert.Equal(t, 0, h.rulesCursor())
+	h.press("down")
+	assert.Empty(t, h.w.hover, "a key ends the hover")
+}
+
+func TestTheStartScreenHasHelp(t *testing.T) {
+	h := newStartHarness(t, map[string]string{"found.yaml": miniMapping})
+	h.press("?")
+	assert.Contains(t, h.view(), "Keys")
+	on := h.selected()
+	h.click(1, 1) // outside the box
+	assert.NotContains(t, h.view(), "Keys")
+	assert.Equal(t, on, h.selected())
 }

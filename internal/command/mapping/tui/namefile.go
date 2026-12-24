@@ -48,6 +48,7 @@ func newNameFile(s *Session, dir string) *nameFile {
 		return nil
 	})
 	c.form = field.NewForm(f)
+	c.form.SetName("f")
 	c.form.SetValues([]string{mapping.DefaultFile})
 	return c
 }
@@ -77,6 +78,8 @@ func (c *nameFile) Update(msg tea.Msg) (component, tea.Cmd) {
 	}
 	return c, cmd
 }
+
+func (c *nameFile) shownForm() *field.Form { return c.form }
 
 func (c *nameFile) View(width, height int) string {
 	c.form.SetWidth(width)

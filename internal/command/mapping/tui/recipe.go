@@ -65,6 +65,9 @@ func (c *recipeView) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, nil
 }
 
+// View clamps the offset at the other end.
+func (c *recipeView) scroll(rows int) { c.off = max(min(c.off+rows, c.maxOff), 0) }
+
 // accept appends the rule and closes with it.
 func (c *recipeView) accept() {
 	var r mapping.Rule

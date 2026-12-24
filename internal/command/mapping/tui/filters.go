@@ -52,6 +52,7 @@ type filterList struct {
 func newFilterList(s *Session, at Focus) *filterList {
 	c := &filterList{s: s, at: at, list: uilist.New()}
 	c.list.HideTitleBar()
+	c.list.SetName("filters")
 	c.sync()
 	return c
 }
@@ -162,7 +163,7 @@ func (c *filterList) open(i int) {
 	}
 }
 
-func (c *filterList) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+func (c *filterList) shownList() *uilist.List { return c.list }
 
 func (c *filterList) View(width, height int) string {
 	c.list.SetSize(width, height)
@@ -248,6 +249,7 @@ func newFilterForm(s *Session, at Focus, i int) *filterForm {
 	}
 	f := r.Filters[i]
 	c := &filterForm{s: s, at: at, idx: i, form: buildFilterForm()}
+	c.form.SetName("f")
 	c.form.Reset() // clears values, so it must come first
 	c.form.SetValues([]string{f.User, f.Relation, f.Object, f.Action})
 	return c
@@ -289,12 +291,15 @@ func (c *filterForm) key(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	cmd := c.form.Update(k)
+	return tea.Batch(cmd, c.formChanged())
+}
+
+func (c *filterForm) formChanged() tea.Cmd {
 	c.commit()
 	if c.form.Completed() {
 		c.s.post(doneMsg{})
-		return nil
 	}
-	return cmd
+	return nil
 }
 
 func (c *filterForm) commit() {
@@ -316,7 +321,7 @@ func (c *filterForm) commit() {
 	c.s.post(docChangedMsg{})
 }
 
-func (c *filterForm) click(_, y int) (ClickResult, tea.Cmd) { return clickForm(c.form, y) }
+func (c *filterForm) shownForm() *field.Form { return c.form }
 
 func (c *filterForm) View(width, height int) string {
 	c.form.SetWidth(width)

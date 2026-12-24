@@ -33,6 +33,7 @@ func newIterHub(s *Session, at Focus) *iterHub {
 func (c *iterHub) sync() {
 	cursor := c.hub.Cursor()
 	c.hub = picker.New(c.rows())
+	c.hub.SetName("hub")
 	c.hub.SetCursor(cursor)
 }
 
@@ -103,7 +104,7 @@ func (c *iterHub) openForm(focus int) {
 	}
 }
 
-func (c *iterHub) click(_, y int) (ClickResult, tea.Cmd) { return c.shown.click(c.hub, y), nil }
+func (c *iterHub) shownPicker() (*picker.Picker, *pickerView) { return c.hub, &c.shown }
 
 func (c *iterHub) View(width, height int) string { return c.shown.draw(c.hub, width, height) }
 
@@ -161,6 +162,7 @@ func newIterForm(s *Session, at Focus, focus int) *iterForm {
 	c.form.Reset() // clears values, so it must come first
 	c.form.SetValues([]string{src, as})
 	c.form.FocusIndex(focus)
+	c.form.SetName("f")
 	return c
 }
 
@@ -202,13 +204,17 @@ func (c *iterForm) key(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	cmd := c.form.Update(k)
+	return tea.Batch(cmd, c.formChanged())
+}
+
+func (c *iterForm) formChanged() tea.Cmd {
 	if c.form.Completed() {
 		c.commit()
 		c.s.post(doneMsg{})
 		return nil
 	}
 	c.commitLive()
-	return cmd
+	return nil
 }
 
 // commit writes the form back, dropping the iterator when the source is blank:
@@ -248,7 +254,7 @@ func (c *iterForm) commitLive() {
 	}
 }
 
-func (c *iterForm) click(_, y int) (ClickResult, tea.Cmd) { return clickForm(c.form, y) }
+func (c *iterForm) shownForm() *field.Form { return c.form }
 
 func (c *iterForm) View(width, height int) string {
 	c.form.SetWidth(width)

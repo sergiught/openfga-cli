@@ -33,6 +33,7 @@ type checkView struct {
 
 func newCheckView(s *Session) *checkView {
 	l := uilist.New()
+	l.SetName("check")
 	l.HideTitleBar()
 	l.SetCompact(true)
 	return &checkView{s: s, list: l}
@@ -176,14 +177,7 @@ func (c *checkView) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, nil
 }
 
-// The list may be cut to make room for the types under it, and a click on
-// those is not one on a finding.
-func (c *checkView) click(_, y int) (ClickResult, tea.Cmd) {
-	if y >= c.rows {
-		return ClickNothing, nil
-	}
-	return clickList(c.list, y), nil
-}
+func (c *checkView) shownList() *uilist.List { return c.list }
 
 func (c *checkView) View(width, height int) string {
 	if width != c.width {

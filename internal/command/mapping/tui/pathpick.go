@@ -32,6 +32,7 @@ func newPathPicker(s *Session, at Focus) (*pathPicker, string) {
 		return nil, noPathsMessage(s, at)
 	}
 	l := uilist.New()
+	l.SetName("paths")
 	l.HideTitleBar()
 	l.SetFilterPlaceholder("filter paths")
 	l.SetItems(items)
@@ -119,7 +120,9 @@ func (c *pathPicker) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, c.list.Update(k)
 }
 
-func (c *pathPicker) click(_, y int) (ClickResult, tea.Cmd) { return clickList(c.list, y), nil }
+func (c *pathPicker) isMenu() {}
+
+func (c *pathPicker) shownList() *uilist.List { return c.list }
 
 func (c *pathPicker) View(width, height int) string {
 	c.list.SetSize(width, height)

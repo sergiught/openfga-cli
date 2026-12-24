@@ -11,6 +11,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
@@ -58,6 +59,8 @@ func (w *workspace) View() string {
 	_, tail := shell.SplitKeys(keys)
 	w.sh.SetActions(w.actions(keys))
 	w.sh.SetStatus(w.status(tail))
+	// Mappings has no command palette, so the bar takes no press.
+	w.sh.SetCommandBar(shell.CommandBar{Dim: true})
 	w.setDialog()
 	w.sh.SetToast(w.toasts.View())
 	w.sh.SetFocus(w.focus)
@@ -134,14 +137,14 @@ func (w *workspace) mainBody() string {
 	mw, mh := w.mainSize()
 	if w.active == paneRules && w.previewShown() {
 		ew := editorWidth(mw)
-		editor := lipgloss.NewStyle().Width(ew + previewGutter).Render(w.paneBody(paneRules, ew, mh))
-		preview := w.preview.View(mw-ew-previewGutter, mh)
+		editor := hit.Area("panel", lipgloss.Place(ew+previewGutter, mh, lipgloss.Left, lipgloss.Top, fitHeight(w.paneBody(paneRules, ew, mh), mh)))
+		preview := hit.Area("scroll:preview", lipgloss.Place(mw-ew-previewGutter, mh, lipgloss.Left, lipgloss.Top, w.preview.View(mw-ew-previewGutter, mh)))
 		title, notes := w.preview.Heading()
 		w.sh.SetMainDetail(title, ew)
 		w.sh.SetMainDetailNotes(notes...)
 		return fitHeight(lipgloss.JoinHorizontal(lipgloss.Top, editor, preview), mh)
 	}
-	return fitHeight(w.paneBody(w.active, mw, mh), mh)
+	return hit.Area("panel", lipgloss.Place(mw, mh, lipgloss.Left, lipgloss.Top, fitHeight(w.paneBody(w.active, mw, mh), mh)))
 }
 
 // paneBody is pane p's top component, under what of its subtitle does not fit
@@ -286,6 +289,15 @@ func (w *workspace) status(keys []string) shell.Status {
 
 func (w *workspace) statusLeft() string {
 	var parts []string
+	// The rail has no badges, so what they say stands here, first: a narrow
+	// row is cut from its end. The help's scroll and close keys need the row
+	// to themselves.
+	if w.sh.SidebarShown() != shell.SidebarOpen && !w.help {
+		parts = append(parts, "apply "+w.applyBadge())
+		if b := w.testsBadge(); b != "–" && b != "0/0" && w.active != paneTests {
+			parts = append(parts, "tests "+b)
+		}
+	}
 	if w.dirty {
 		parts = append(parts, icons.ASCII("● unsaved"))
 	}
@@ -470,6 +482,9 @@ func (w *workspace) overlayLayout(dw, dh int) (head, keys string, rows int) {
 	// A hint that does not fit goes on a second row, not out of the dialog:
 	// esc cancel is the way out. The extra row comes off the component's room.
 	keys = wrapKeys(st.Keys(), dw)
+	if w.kept {
+		keys = style.Faint.Render(ansi.Truncate("esc discards what you typed", dw, "…"))
+	}
 	rows = max(dh-lipgloss.Height(head)-strings.Count(keys, "\n"), 1)
 	return head, keys, rows
 }

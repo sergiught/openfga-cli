@@ -129,6 +129,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// screen toast's expiry still in flight would otherwise close the
 	// workspace's toast of the same number.
 	a.ws.toasts = a.start.toasts
+	// So does the guard: the rest of a double click that opened the file must
+	// not act on what came up in its place.
+	a.ws.guard = a.start.guard
 	a.start = nil
 	// The new workspace has not seen the window yet.
 	return a, tea.Batch(cmd, a.ws.Update(tea.WindowSizeMsg{Width: a.width, Height: a.height}), a.ws.Init())
@@ -143,7 +146,24 @@ func (a *App) View() tea.View {
 	}
 	v := tea.NewView(s)
 	v.AltScreen = true
-	v.MouseMode = tea.MouseModeCellMotion
+	// Every motion, for the tint under the pointer. hit.Filter drops what stays
+	// on the same thing.
+	v.MouseMode = tea.MouseModeAllMotion
 	v.BackgroundColor = style.ViewBackground()
 	return v
+}
+
+// HoverAt and Hovered are for hit.Filter.
+func (a *App) HoverAt(x, y int) string {
+	if a.ws != nil {
+		return a.ws.hoverAt(x, y)
+	}
+	return a.start.hoverAt(x, y)
+}
+
+func (a *App) Hovered() string {
+	if a.ws != nil {
+		return a.ws.hover
+	}
+	return a.start.hover
 }

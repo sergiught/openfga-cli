@@ -60,6 +60,7 @@ func TestApplyIsTheFourthPane(t *testing.T) {
 	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
 	icons.Apply(icons.ModeUnicode)
 	h := applyWs(t, twoRules, &fakeStore{})
+	h.resize(130, 40) // wide enough for the sidebar
 	if v := h.view(); !regexp.MustCompile(`` + icons.I().Change + ` Apply\s+0\b`).MatchString(v) {
 		t.Fatalf("no Apply in the sidebar:\n%s", v)
 	}
@@ -104,9 +105,7 @@ func TestApplyIsTheFourthPane(t *testing.T) {
 
 func TestApplyWithoutAStoreSaysHowToSetOne(t *testing.T) {
 	h := loadedWs(t, twoRules)
-	if v := h.view(); !regexp.MustCompile(`Apply\s+–`).MatchString(v) {
-		t.Fatalf("the badge is not a dash:\n%s", v)
-	}
+	h.applyBadgeIs("–")
 	h.press("4")
 	want := "No store is set. Apply writes to the active profile's store: set one with ofga profiles " +
 		"set store_id <id>, or start ofga mappings with --store-id."
@@ -127,9 +126,7 @@ func TestApplyWithAnUnusableStoreSaysWhy(t *testing.T) {
 		Store:    "profile default, store my-store",
 		ApplyErr: "store ID \"my-store\x1b]0;pwned\x07\" (from profile) is not valid: it must be a ULID",
 	})
-	if v := h.view(); !regexp.MustCompile(`Apply\s+–`).MatchString(v) {
-		t.Fatalf("the badge is not a dash:\n%s", v)
-	}
+	h.applyBadgeIs("–")
 	h.press("4")
 	want := `The store cannot be used: store ID "my-store" (from profile) is not valid: it must be a ULID`
 	if got := h.applyBody(); !saysOnly(got, flat(want)) {
@@ -480,10 +477,11 @@ func sameWrites(a, b []fakeWrite) bool {
 	})
 }
 
-// applyBadgeIs fails unless the sidebar shows Apply's badge as want.
+// applyBadgeIs fails unless the screen shows Apply's badge as want: beside
+// Apply in the open sidebar, after "apply" in the status row beside the rail.
 func (h *wsHarness) applyBadgeIs(want string) {
 	h.t.Helper()
-	if v := h.view(); !regexp.MustCompile(`Apply\s+` + regexp.QuoteMeta(want) + `(\s|$)`).MatchString(v) {
+	if v := h.view(); !regexp.MustCompile(`(?i)apply\s+` + regexp.QuoteMeta(want) + `(\s|$)`).MatchString(v) {
 		h.t.Fatalf("the Apply badge is not %q:\n%s", want, v)
 	}
 }
