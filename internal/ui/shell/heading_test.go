@@ -152,8 +152,9 @@ func TestTheFilterAlwaysHasRoom(t *testing.T) {
 			if !strings.Contains(list, "filter: a") || !strings.Contains(list, tc.title[:4]) {
 				t.Errorf("list heading = %q, want the filter and the start of the title", list)
 			}
-			if tc.lw == 20 && strings.Contains(list, tc.meta) {
-				t.Errorf("list heading = %q, want no count when there is no room", list)
+			// Only the narrow column has no room for the count.
+			if got, want := strings.Contains(list, tc.meta), tc.lw > 20; got != want {
+				t.Errorf("list heading = %q, count shown = %v, want %v", list, got, want)
 			}
 			if got := ansi.Cut(head, tc.lw, 200); got != "  Selected" {
 				t.Errorf("the detail's name moved: %q", got)

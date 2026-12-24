@@ -36,7 +36,8 @@ func (s *Shell) DialogBodyOrigin() (int, int) {
 	x, y := s.dialogOrigin(lipgloss.Width(dlg), lipgloss.Height(dlg))
 	y++ // the border
 	if s.dialogTitle != "" {
-		y += 1 + s.layout(s.dialogBody).titleGap
+		l := s.layout(s.dialogBody)
+		y += l.titleRows + l.titleGap
 	}
 	return x + 3, y
 }
@@ -79,14 +80,12 @@ func (s *Shell) SetDialogFooter(footer string) { s.dialogFooter = icons.ASCII(fo
 // it after SetDialog, which clears them.
 func (s *Shell) SetDialogButtons(bs []widget.Button) { s.dialogButtons = bs }
 
-// buttonRows are the dialog's buttons at the far end of as many rows as they
-// need.
-func (s *Shell) buttonRows() []string {
-	if len(s.dialogButtons) == 0 {
+// buttonRows are bs at the far end of as many rows of w cells as they need.
+func buttonRows(bs []widget.Button, w int) []string {
+	if len(bs) == 0 {
 		return nil
 	}
-	w := max(s.dialogOuterWidth(s.dialogWide)-6, 1)
-	rows := strings.Split(widget.ButtonRow(s.dialogButtons, w), "\n")
+	rows := strings.Split(widget.ButtonRow(bs, w), "\n")
 	for i, row := range rows {
 		row = ansi.Truncate(row, w, "…")
 		rows[i] = strings.Repeat(" ", max(w-ansi.StringWidth(row), 0)) + row
@@ -94,42 +93,75 @@ func (s *Shell) buttonRows() []string {
 	return rows
 }
 
+// dialogInner is the columns inside a dialog, within its border and padding.
+func (s *Shell) dialogInner(wide bool) int { return max(s.dialogOuterWidth(wide)-6, 1) }
+
+// DialogRoom is the width of a dialog with these buttons and this footer under
+// a one-row title, and the body rows it shows without scrolling, at least one.
+// It answers from its arguments and the window size alone.
+func (s *Shell) DialogRoom(bs []widget.Button, footer string, wide bool) (int, int) {
+	w := s.dialogInner(wide)
+	// 2 of border and the title.
+	free := s.bodyHeight() - 3 - len(buttonRows(bs, w))
+	if footer != "" {
+		// A footer there is no room for is left out.
+		if rows := strings.Count(WrapHint(icons.ASCII(footer), w), "\n") + 1; free > rows {
+			free -= rows
+		}
+	}
+	// As DialogSize: a blank under the title and one over the buttons, given up
+	// for up to 3 rows of body.
+	return w, max(free-2, min(free, 3), 1)
+}
+
 // scrollCue is the hint a scrolling dialog appends to its footer line.
 const scrollCue = "↑↓ pgup/pgdn scroll"
 
 // dialogLayout is the rows a dialog's box is made of: whether its body
-// scrolls, how many body rows it shows, and the footer line under them.
+// scrolls, and how many rows its title, its body and what is under it take.
 type dialogLayout struct {
 	scrolling           bool
+	titleRows           int
 	titleGap, footerGap int
 	bodyRows            int
 	footerRows          int // button and wrapped footer lines, spacer excluded
+	noFooter            bool
 }
 
-// layoutFor lays the box out with footerLines rows of buttons and footer under
-// the body. The blank above them and the blank under the title are the
-// first rows given up (in that order) when the box would not fit the body
-// area with at least need body rows.
-func (s *Shell) layoutFor(footerLines, need int) dialogLayout {
+// layoutFor lays the box out with buttons and footer rows under the body. A box
+// that would not fit the body area with need body rows gives up the blank over
+// those, then the blank under the title; one that would not fit with a single
+// row then cuts the title to one line, leaves the footer out, and at last the
+// title. The buttons always stay.
+func (s *Shell) layoutFor(buttons, footer, need int) dialogLayout {
 	need = max(need, 1)
-	l := dialogLayout{titleGap: 1, footerGap: 1, footerRows: footerLines}
-	fixed := 2 // border
+	l := dialogLayout{titleGap: 1, footerGap: 1, footerRows: buttons + footer}
 	if s.dialogTitle == "" {
 		l.titleGap = 0
 	} else {
-		fixed++
+		l.titleRows = strings.Count(ansi.Wrap(s.dialogTitle, s.dialogInner(s.dialogWide), ""), "\n") + 1
 	}
-	fixed += footerLines
-	if footerLines == 0 {
+	if l.footerRows == 0 {
 		l.footerGap = 0
 	}
-	if s.bodyHeight()-fixed-l.titleGap-l.footerGap < need {
+	// 2 of border.
+	room := func() int { return s.bodyHeight() - 2 - l.titleRows - l.footerRows - l.titleGap - l.footerGap }
+	if room() < need {
 		l.footerGap = 0
 	}
-	if s.bodyHeight()-fixed-l.titleGap-l.footerGap < need {
+	if room() < need {
 		l.titleGap = 0
 	}
-	l.bodyRows = max(s.bodyHeight()-fixed-l.titleGap-l.footerGap, 1)
+	if room() < 1 {
+		l.titleRows = min(l.titleRows, 1)
+	}
+	if room() < 1 && footer > 0 {
+		l.footerRows, l.noFooter = buttons, true
+	}
+	if room() < 1 {
+		l.titleRows = 0
+	}
+	l.bodyRows = max(room(), 1)
 	return l
 }
 
@@ -140,13 +172,14 @@ func (s *Shell) layoutFor(footerLines, need int) dialogLayout {
 // change height while scrolling.
 func (s *Shell) layout(body string) dialogLayout {
 	n := strings.Count(s.wrapDialogBody(body), "\n") + 1
-	buttons := len(s.buttonRows())
-	l := s.layoutFor(buttons+s.footerLines(), n)
+	buttons := len(buttonRows(s.dialogButtons, s.dialogInner(s.dialogWide)))
+	l := s.layoutFor(buttons, s.footerLines(), n)
 	if n <= l.bodyRows {
 		return l
 	}
-	l = s.layoutFor(buttons+s.wrappedRows(s.scrollFooter(n, n)), 3)
-	l.scrolling = true
+	l = s.layoutFor(buttons, s.wrappedRows(s.scrollFooter(n, n)), 3)
+	// Leaving the footer out may have made room for the whole body.
+	l.scrolling = n > l.bodyRows
 	return l
 }
 
@@ -265,9 +298,13 @@ func (s *Shell) renderDialog() string {
 	if s.dialogP < 1 {
 		accent = style.Blend(style.BgBase, accent, max(s.dialogP, 0))
 	}
-	title := lipgloss.NewStyle().Bold(true).Foreground(accent).Render(s.dialogTitle)
 	body := s.dialogBody
 	l := s.layout(body)
+	inner := s.dialogInner(s.dialogWide)
+	title := ansi.Wrap(s.dialogTitle, inner, "")
+	if strings.Count(title, "\n") >= l.titleRows {
+		title = ansi.Truncate(s.dialogTitle, inner, "…")
+	}
 	footer := s.dialogFooter
 	if l.scrolling {
 		lines := strings.Split(s.wrapDialogBody(body), "\n")
@@ -275,7 +312,10 @@ func (s *Shell) renderDialog() string {
 		body = strings.Join(lines[off:off+l.bodyRows], "\n")
 		footer = s.scrollFooter(len(lines)-off-l.bodyRows, len(lines))
 	}
-	tail := s.buttonRows()
+	if l.noFooter {
+		footer = ""
+	}
+	tail := buttonRows(s.dialogButtons, inner)
 	if footer != "" {
 		tail = append(tail, strings.Split(s.wrapDialogFooter(footer), "\n")...)
 	}
@@ -284,7 +324,8 @@ func (s *Shell) renderDialog() string {
 		pad := strings.Repeat("\n", max(l.footerRows-len(tail), 0))
 		body += strings.Repeat("\n", 1+l.footerGap) + strings.Join(tail, "\n") + pad
 	}
-	if s.dialogTitle != "" {
+	if l.titleRows > 0 {
+		title = lipgloss.NewStyle().Bold(true).Foreground(accent).Render(title)
 		body = title + strings.Repeat("\n", 1+l.titleGap) + body
 	}
 	return hit.Area("scroll:dialog", card(accent, dw, 2, body))
@@ -342,8 +383,7 @@ func (s *Shell) dialogSize(wide bool) (int, int) {
 	// is bodyHeight-6. layout gives the gaps up before it scrolls, so a short
 	// terminal may spend them on up to 3 content rows. A caller whose title or
 	// footer takes more than one row each subtracts the extra (DialogFooterRows).
-	// One row of buttons has the footer's place; a dialog with both, or with
-	// buttons on two rows, subtracts those too.
+	// A dialog with buttons is sized by DialogRoom instead.
 	h := max(s.bodyHeight()-6, min(s.bodyHeight()-4, 3))
 	if h < 1 {
 		h = 1

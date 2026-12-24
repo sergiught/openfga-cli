@@ -74,6 +74,14 @@ func TestButtonStatesShowWithoutColourAndKeepTheWidth(t *testing.T) {
 	assert.Equal(t, w, lipgloss.Width(b.View()))
 }
 
+func TestTheCaretIsPlainWithoutGlyphs(t *testing.T) {
+	was := icons.Current()
+	t.Cleanup(func() { icons.Apply(was) })
+	icons.Apply(icons.ModeOff)
+	got := ansi.Strip(hit.Strip(Button{Label: "Cancel", Key: "c", Focused: true}.View()))
+	assert.True(t, strings.HasPrefix(got, "> Cancel"), got)
+}
+
 func TestButtonRowWraps(t *testing.T) {
 	bs := []Button{{Label: "Check", Key: "c"}, {Label: "Copy", Key: "y"}, {Label: "Delete", Key: "d"}}
 	assert.Equal(t, "  Check     Copy     Delete  ", plain(ButtonRow(bs, 40)))

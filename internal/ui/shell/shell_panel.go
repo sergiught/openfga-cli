@@ -58,23 +58,23 @@ func (s *Shell) ListSize() (int, int) {
 	return w, h
 }
 
-// panelChrome is the rows around a panel's content: above its heading, under its
-// heading, and below the panel.
-func (s *Shell) panelChrome() (above, under, below int) {
+// panelChrome is the rows around a panel's content: under its heading, and below
+// the panel. Its heading starts on the list's first row.
+func (s *Shell) panelChrome() (under, below int) {
 	if s.height >= tallHeight {
-		above, below = 1, 1
+		below = 1
 	}
 	if s.height >= shortHeight {
 		under = 1
 	}
-	return above, under, below
+	return under, below
 }
 
 // PanelSize is the room for a panel's content.
 func (s *Shell) PanelSize() (int, int) {
 	_, rows := s.MainSize()
-	above, under, below := s.panelChrome()
-	return max(s.panelWidth()-2*panelMargin, 1), max(rows-above-1-under-below, 1)
+	under, below := s.panelChrome()
+	return max(s.panelWidth()-2*panelMargin, 1), max(rows-1-under-below, 1)
 }
 
 // PanelMaxScroll is the furthest p.Scroll can usefully go, 0 when p fits.
@@ -104,7 +104,7 @@ func panelContent(p *Panel, w int) []string {
 func (s *Shell) renderPanel(rows int) []string {
 	p, pw := s.panel, s.panelWidth()
 	w, h := s.PanelSize()
-	above, under, below := s.panelChrome()
+	under, below := s.panelChrome()
 
 	content := panelContent(p, w)
 	offset := min(max(p.Scroll, 0), max(len(content)-h, 0))
@@ -125,11 +125,7 @@ func (s *Shell) renderPanel(rows int) []string {
 		return edge + mark + padLine(text, w) + " " + end
 	}
 
-	var out []string
-	for range above {
-		out = append(out, row(" ", "", " "))
-	}
-	out = append(out, row(s.panelMark(), s.panelHeading(w), " "))
+	out := []string{row(s.panelMark(), s.panelHeading(w), " ")}
 	for range under {
 		out = append(out, row(" ", "", " "))
 	}

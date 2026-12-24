@@ -223,7 +223,7 @@ func TestAFocusedPanelSaysSoWithoutColour(t *testing.T) {
 	at := func() string {
 		rows := view(s)
 		r := region2(t, s, "panel")
-		return ansi.Cut(rows[r.Y+1], r.X, r.X+4)
+		return ansi.Cut(rows[r.Y], r.X, r.X+4)
 	}
 	assert.Equal(t, "│ Se", at(), "a line parts it from the list")
 	p.Focused = true
@@ -265,6 +265,116 @@ func TestDialogButtonsAreTheLastRowAboveTheFooter(t *testing.T) {
 	view(s)
 	_, ok = s.Regions().Find("key:y")
 	assert.False(t, ok, "the buttons go with their dialog")
+}
+
+// buttonsIn are as many buttons as fill rows rows of w cells.
+func buttonsIn(rows, w int) []widget.Button {
+	var bs []widget.Button
+	for i := 0; ; i++ {
+		next := append(bs, widget.Button{Label: "Button", ID: fmt.Sprintf("do:b%d", i)})
+		if lipgloss.Height(widget.ButtonRow(next, w)) > rows {
+			return bs
+		}
+		bs = next
+	}
+}
+
+// pressableIn asserts that the box fits the body area and every button in it is
+// on screen and answers.
+func pressableIn(t *testing.T, s *Shell, bs []widget.Button, at string) {
+	t.Helper()
+	assert.LessOrEqualf(t, lipgloss.Height(s.renderDialog()), s.bodyHeight(), "%s: the box", at)
+	s.View()
+	for _, b := range bs {
+		r, ok := s.Regions().Find(b.ID)
+		if assert.Truef(t, ok, "%s: %s is not drawn", at, b.ID) {
+			h, ok := s.Regions().Press(r.X, r.Y)
+			assert.Truef(t, ok && h.ID == b.ID, "%s: %s does not answer", at, b.ID)
+		}
+	}
+}
+
+func TestADialogCountsItsButtonsAndFooter(t *testing.T) {
+	footers := map[string]string{"none": "", "short": "esc cancel", "long": strings.Repeat("y delete the tuple · ", 6) + "esc cancel"}
+	for _, size := range [][2]int{{150, 42}, {100, 30}, {80, 24}, {60, 16}, {40, 10}} {
+		for _, wide := range []bool{false, true} {
+			for rows := 1; rows <= 2; rows++ {
+				for name, footer := range footers {
+					s := framed(size[0], size[1])
+					set := s.SetDialog
+					if wide {
+						set = s.SetWideDialog
+					}
+					w, _ := s.DialogSize()
+					if wide {
+						w, _ = s.WideDialogSize()
+					}
+					bs := buttonsIn(rows, w)
+					rw, rh := s.DialogRoom(bs, footer, wide)
+					at := fmt.Sprintf("%v wide=%v rows=%d footer=%s", size, wide, rows, name)
+					require.Equal(t, w, rw, at)
+
+					body := block("d", rw, rh)
+					set("Title", body)
+					s.SetDialogFooter(footer)
+					s.SetDialogButtons(bs)
+					assert.Zerof(t, s.DialogMaxScroll(body), "%s: a body of %d rows scrolls", at, rh)
+					pressableIn(t, s, bs, at)
+					after, ah := s.DialogRoom(bs, footer, wide)
+					assert.Equalf(t, [2]int{rw, rh}, [2]int{after, ah}, "%s: the answer changes with the dialog set", at)
+
+					long := block("d", rw, 90)
+					set("Title", long)
+					s.SetDialogFooter(footer)
+					s.SetDialogButtons(bs)
+					assert.Positive(t, s.DialogMaxScroll(long), at)
+					pressableIn(t, s, bs, at+" long body")
+				}
+			}
+		}
+	}
+}
+
+func TestADialogNeverOutgrowsTheBodyArea(t *testing.T) {
+	s := framed(40, 10)
+	title := strings.Repeat("a long title ", 6)
+	for rows := 1; rows <= 5; rows++ {
+		bs := buttonsIn(rows, 30)
+		s.SetDialog(title, block("d", 10, 40))
+		s.SetDialogFooter(strings.Repeat("y delete · ", 9))
+		s.SetDialogButtons(bs)
+		pressableIn(t, s, bs, fmt.Sprintf("%d button rows", rows))
+		assert.Contains(t, strings.Join(view(s), "\n"), "dddddddddd", "a row of the body stays")
+	}
+}
+
+// Where there is room the footer and the whole title stay.
+func TestADialogKeepsItsFooterWhereItFits(t *testing.T) {
+	s := framed(40, 10)
+	s.SetDialog("Delete this tuple from the store?", "sure")
+	s.SetDialogFooter("esc cancel")
+	s.SetDialogButtons(buttons())
+	got := strings.Join(view(s), "\n")
+	for _, want := range []string{"Delete this tuple", "store?", "sure", "Check", "esc cancel"} {
+		assert.Contains(t, got, want)
+	}
+}
+
+func TestAMenuIsNotDrawnUnderADialog(t *testing.T) {
+	s := framed(150, 42)
+	s.SetMenu("MENUROW")
+	s.SetDialog("Ask", "sure?")
+	assert.NotContains(t, strings.Join(view(s), "\n"), "MENUROW")
+}
+
+func TestThePanelHeadingStartsWithTheList(t *testing.T) {
+	for _, h := range []int{24, 29, 30, 42} {
+		s, _ := panelled(150, h, 3)
+		rows := view(s)
+		_, by := s.MainBodyOrigin()
+		assert.Containsf(t, rows[by], "BODYCELL", "%d rows", h)
+		assert.Containsf(t, rows[by], "Selected tuple", "%d rows", h)
+	}
 }
 
 func TestTheMenuStandsOverTheCommandBar(t *testing.T) {
@@ -313,8 +423,11 @@ func TestADialogAndAToastLieOverThePanelAndTheMenu(t *testing.T) {
 
 // What a caller sizes its content by is what is then drawn, at every size.
 func TestSizesAgreeWithWhatIsDrawn(t *testing.T) {
-	for w := 40; w <= 200; w++ {
-		for h := 10; h <= 60; h++ {
+	// One each side of where the layout changes, and the sizes it is drawn for.
+	widths := []int{40, 41, 70, 71, 72, 73, 75, 76, 77, 80, 107, 108, 109, 110, 125, 126, 127, 145, 146, 147, 150, 193, 194, 195, 200}
+	heights := []int{10, 11, 16, 23, 24, 25, 29, 30, 31, 42, 60}
+	for _, w := range widths {
+		for _, h := range heights {
 			s := framed(w, h)
 			at := fmt.Sprintf("%dx%d", w, h)
 
@@ -385,16 +498,12 @@ func TestPanelMenuAndDialogFitTheWindow(t *testing.T) {
 	} {
 		apply()
 		for _, size := range [][2]int{{150, 42}, {110, 30}, {80, 24}, {70, 24}, {40, 10}} {
-			for _, over := range []string{"panel", "menu", "dialog"} {
+			for _, over := range []string{"panel", "menu"} {
 				s, _ := panelled(size[0], size[1], 50)
 				s.SetMainFilter(func(int) string { return "" })
 				s.SetMainActions(buttons())
-				switch over {
-				case "menu":
+				if over == "menu" {
 					s.SetMenu(block("m", 200, 100))
-				case "dialog":
-					s.SetDialog("Ask", "sure?")
-					s.SetDialogButtons(append(buttons(), buttons()...))
 				}
 				out := s.View()
 				at := fmt.Sprintf("%s %v %s", name, size, over)

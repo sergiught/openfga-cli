@@ -109,6 +109,7 @@ const (
 	filterWidth = 24
 	filterLeast = 10
 	filterKey   = 3
+	titleLeast  = 5 // of a title cut short beside its count
 )
 
 // titleRow is the heading's one row in w cells: the title, its count and the
@@ -204,9 +205,14 @@ func (s *Shell) titleRow(title string, name lipgloss.Style, w int) string {
 
 	// Not even the title and the field: they share the row.
 	if term > 0 {
-		title = ansi.Truncate(title, max(w-2-min(term+2, w*2/3), 1), "…")
-		r, rw = right(min(full, max(w-2-lipgloss.Width(title), 1)), 0)
-		return join(name.Render(title), r, rw)
+		// The count stays where the title and the term can still be read.
+		keep, countW := min(term+2, filterLeast+6), lipgloss.Width(count)+2
+		if count == "" || w-countW-2-keep < titleLeast {
+			keep, countW, count = min(term+2, w*2/3), 0, ""
+		}
+		head = left(ansi.Truncate(title, max(w-countW-2-keep, 1), "…"), count)
+		r, rw = right(min(full, max(w-2-lipgloss.Width(head), 1)), 0)
+		return join(head, r, rw)
 	}
 	avail := w
 	if rw > 0 {

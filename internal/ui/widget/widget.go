@@ -48,7 +48,11 @@ func (b Button) View() string {
 		base = base.Background(bg)
 	}
 	if b.Focused {
-		left = icons.ASCII(style.IconCaret) + " "
+		caret := style.IconCaret
+		if icons.Current() == icons.ModeOff {
+			caret = ">"
+		}
+		left = caret + " "
 	}
 	s := base.Render(left) + label(b.Label, b.Key, base, fg) + base.Render(right)
 	if b.Disabled {

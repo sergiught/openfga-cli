@@ -312,8 +312,6 @@ func (s *Shell) View() string {
 		// into the one and its keys are in the other.
 		above := s.height - s.bottomRows()
 		s.regions = s.regions.Over(hit.Cover("do:menu-outside", s.width, above), 0, 0, s.width, above)
-	}
-	if s.menu != "" {
 		menu := s.renderMenu()
 		add(menu, min(menuIndent, max(s.width-lipgloss.Width(menu), 0)),
 			max(s.height-s.bottomRows()-lipgloss.Height(menu), 0), 2)
