@@ -69,7 +69,7 @@ func TestThePreviewIsTitledOnTheHeadingLine(t *testing.T) {
 	rows := strings.Split(plain(h.w.View()), "\n")
 	at := -1
 	for i, r := range rows {
-		if strings.Contains(r, "Rules  Each rule") {
+		if strings.Contains(r, "Rules") && strings.Contains(r, "/ filter") {
 			at = i
 			break
 		}

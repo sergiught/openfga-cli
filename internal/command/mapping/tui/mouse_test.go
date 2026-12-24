@@ -994,3 +994,32 @@ func TestTheStartScreenHasHelp(t *testing.T) {
 	assert.NotContains(t, h.view(), "Keys")
 	assert.Equal(t, on, h.selected())
 }
+
+// The filter field stands over a list and nowhere else, and a press on it
+// keeps what was already typed.
+func TestTheFilterFieldIsOnlyOverAList(t *testing.T) {
+	h := freshWs(t, recipeDoc(t, "organization.member.added"))
+	h.resize(150, 42)
+	field := func() bool {
+		t.Helper()
+		h.view()
+		_, ok := h.w.sh.Regions().Find("key:/")
+		return ok
+	}
+	if !field() {
+		t.Fatalf("no filter field over the rules:\n%s", h.view())
+	}
+	h.press("/")
+	h.typeText("member")
+	h.clickID("key:/")
+	if !strings.Contains(h.view(), "filter: member") {
+		t.Errorf("a press on the field lost the term:\n%s", h.view())
+	}
+	h.press("esc", "esc", "enter", "enter")
+	if h.w.stacks[h.w.active].Filter() != nil {
+		t.Fatalf("enter twice did not open something without a list:\n%s", h.view())
+	}
+	if field() {
+		t.Errorf("a filter field over what cannot be filtered:\n%s", h.view())
+	}
+}

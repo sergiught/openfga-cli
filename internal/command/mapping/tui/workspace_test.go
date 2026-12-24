@@ -999,9 +999,9 @@ func TestPaneListsStartUnderTheHeading(t *testing.T) {
 					return rows[from : from+n]
 				}
 				_, sub := h.w.stacks[h.w.active].Heading()
-				before, want := above(), 2 // the title and its rule
+				before, want := above(), 2 // the title and the air under it
 				if size[1] < 30 {
-					want = 1 // a short terminal has no rule
+					want = 1 // a short terminal has no air
 				}
 				first, below, _ := strings.Cut(sub, "\n\n")
 				if !strings.Contains(before[0], first) {

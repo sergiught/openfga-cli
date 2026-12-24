@@ -245,12 +245,13 @@ func (st *Stack) FilterApplied() bool {
 	return ok && f.filterApplied()
 }
 
-// FilterView is the top list's filter in at most w cells, "" with none.
-func (st *Stack) FilterView(w int) string {
+// Filter draws the top list's filter in at most w cells, "" while none is
+// typed; nil when the top component has no list to filter.
+func (st *Stack) Filter() func(w int) string {
 	if l, ok := st.top().(filterViewer); ok {
-		return l.filterView(w)
+		return l.filterView
 	}
-	return ""
+	return nil
 }
 
 // Typing reports whether the top component takes text: a form, a paste box, a

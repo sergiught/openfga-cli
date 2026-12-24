@@ -53,7 +53,7 @@ func (w *workspace) View() string {
 	w.sh.SetMainSubtitle(beside)
 	w.sh.SetMainFilter(nil)
 	if !w.paneHidden() {
-		w.sh.SetMainFilter(w.stacks[w.active].FilterView)
+		w.sh.SetMainFilter(w.stacks[w.active].Filter())
 	}
 	keys := w.keys()
 	_, tail := shell.SplitKeys(keys)
@@ -107,6 +107,9 @@ func (w *workspace) mainTitle() string {
 	return dot + title
 }
 
+// filterRoom is the width of the heading's filter field and the gap before it.
+const filterRoom = 26
+
 // subtitle is the active pane's subtitle: its first paragraph beside the title
 // when it fits there, and what is left for the body. Beside the preview one
 // that does not fit is dropped, so that it takes no rows from the component,
@@ -122,7 +125,12 @@ func (w *workspace) subtitle() (beside, below string) {
 		mw = editorWidth(mw)
 	}
 	first, rest, _ := strings.Cut(sub, "\n\n")
-	if strings.Contains(first, "\n") || lipgloss.Width(w.mainTitle())+2+lipgloss.Width(first) > mw {
+	need := lipgloss.Width(w.mainTitle()) + 2 + lipgloss.Width(first)
+	// The heading drops a subtitle that would crowd the filter field.
+	if w.stacks[w.active].Filter() != nil {
+		need += filterRoom
+	}
+	if strings.Contains(first, "\n") || need > mw {
 		// Filtering types too, but its line takes no help's place, and the
 		// list must not move when / is pressed.
 		if st := w.stacks[paneRules]; narrowed && (!st.Typing() || st.Filtering()) {
