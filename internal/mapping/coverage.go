@@ -9,7 +9,8 @@ type RelationUse struct {
 
 // RelationUses is every directly assignable relation of ix, by type then name,
 // and whether a tuple of d writes it. unknown counts the tuples whose object
-// type or relation is only known when they run.
+// type or relation is only known when they run. A tuple the server would refuse
+// for its literal user or object is neither.
 func RelationUses(d *Document, ix *ModelIndex) (uses []RelationUse, unknown int) {
 	if ix.Empty() {
 		return nil, 0
@@ -21,7 +22,8 @@ func RelationUses(d *Document, ix *ModelIndex) (uses []RelationUse, unknown int)
 			all = append(append([]Tuple{}, all...), r.Iterator.Tuples...)
 		}
 		for _, t := range all {
-			if r.Action == "delete" || t.Action == "delete" {
+			if r.Action == "delete" || t.Action == "delete" ||
+				userShape(t.User, false) != "" || objectShape(t.Object) != "" {
 				continue
 			}
 			typ, ok := literalObjectType(t.Object)

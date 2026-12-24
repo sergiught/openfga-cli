@@ -61,3 +61,20 @@ type org
 		t.Fatalf("nil index: %v, %d", got, unknown)
 	}
 }
+
+// The server refuses these tuples, so they write no relation, and there is
+// nothing about them that is chosen when they run.
+func TestCoverageDoesNotCallABrokenLiteralDynamic(t *testing.T) {
+	ix := indexFromDSL(t, "model\n  schema 1.1\ntype user\ntype team\n  relations\n    define member: [user]\n")
+	for _, tup := range []Tuple{
+		{User: "user:1", Relation: "member", Object: "nope"},
+		{User: "user:1", Relation: "{{ r }}", Object: "nope"},
+		{User: "user:1", Relation: "member", Object: "team:"},
+		{User: "anne", Relation: "member", Object: "team:1"},
+	} {
+		uses, unknown := RelationUses(&Document{Rules: []Rule{{Tuples: []Tuple{tup}}}}, ix)
+		if unknown != 0 || len(uses) != 1 || uses[0].Written {
+			t.Errorf("%+v: uses %+v, %d dynamic", tup, uses, unknown)
+		}
+	}
+}

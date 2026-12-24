@@ -43,21 +43,9 @@ func Check(f *File, ix *ModelIndex) []Finding {
 	}
 	for i, r := range f.Doc.Rules {
 		for j, fl := range r.Filters {
-			msg := ""
-			switch {
-			case strings.HasPrefix(fl.Object, ":"):
-				// mapper takes it, but the read at apply refuses an empty type,
-				// whatever a template after the colon renders to.
-				msg = fmt.Sprintf("the filter object %q needs a type before the colon, as in %q or %q",
-					fl.Object, "team:", "team:<id>")
-			case strings.Contains(fl.Object, "{{"): // known only at evaluation time
-			case isTypePrefix(fl.Object) && fl.User == "":
+			msg := filterObjectShape(fl.Object)
+			if msg == "" && isTypePrefix(fl.Object) && !strings.Contains(fl.Object, "{{") && fl.User == "" {
 				msg = fmt.Sprintf("the filter on %q needs a user: OpenFGA cannot read a whole type without one", fl.Object)
-			case fl.Object != "" && !strings.Contains(fl.Object, ":"):
-				// Neither a type nor an object: the filter covers no tuple, so a
-				// patch fails at apply and a delete changes nothing.
-				msg = fmt.Sprintf("the filter object %q needs a type: use %q for every %s, or %q",
-					fl.Object, fl.Object+":", fl.Object, fl.Object+":<id>")
 			}
 			if msg != "" {
 				line, col := f.ProblemPos(Problem{Rule: i, Section: "filters", Item: j + 1, Field: "object"})
@@ -66,19 +54,29 @@ func Check(f *File, ix *ModelIndex) []Finding {
 			}
 		}
 	}
-	if ix != nil {
-		for _, p := range Warnings(Lint(f.Doc, ix)) {
-			line, col := f.ProblemPos(p)
-			field := ""
-			if p.Rule >= 0 && p.Rule < len(f.Doc.Rules) {
-				field = ruleRef(p.Rule, f.Doc.Rules[p.Rule])
-				if p.Section == "filters" {
-					field += ".tuple_filters"
-				}
+	var ps []Problem
+	for i, r := range f.Doc.Rules {
+		for _, p := range lintShapes(i, r) {
+			// The filter objects are reported above.
+			if p.Section != "filters" || p.Field != "object" {
+				ps = append(ps, p)
 			}
-			out = append(out, Finding{Line: line, Column: col, Field: field, Message: p.Message,
-				Rule: p.Rule, Section: p.Section})
 		}
+	}
+	if ix != nil {
+		ps = append(ps, Warnings(Lint(f.Doc, ix))...)
+	}
+	for _, p := range ps {
+		line, col := f.ProblemPos(p)
+		field := ""
+		if p.Rule >= 0 && p.Rule < len(f.Doc.Rules) {
+			field = ruleRef(p.Rule, f.Doc.Rules[p.Rule])
+			if p.Section == "filters" {
+				field += ".tuple_filters"
+			}
+		}
+		out = append(out, Finding{Line: line, Column: col, Field: field, Message: p.Message,
+			Rule: p.Rule, Section: p.Section})
 	}
 	return out
 }

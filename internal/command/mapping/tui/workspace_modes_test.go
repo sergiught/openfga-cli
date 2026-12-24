@@ -302,3 +302,21 @@ rules:
 		}
 	}
 }
+
+func TestCheckReportsAnObjectWithoutType(t *testing.T) {
+	h := loadedWs(t, `version: "1"
+rules:
+  - name: added
+    when: input.type == "added"
+    tuples:
+      - user: "user:{{ input.user }}"
+        relation: member
+        object: nope
+`)
+	h.resize(100, 30)
+	h.press("2")
+	if v := h.view(); h.w.active != paneCheck || strings.Contains(v, "No problems") ||
+		!strings.Contains(v, `object "nope" is not type:id`) {
+		t.Fatalf("Check does not report the object:\n%s", v)
+	}
+}
