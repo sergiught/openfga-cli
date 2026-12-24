@@ -438,6 +438,8 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 			groups = append([][2]string{{"v", "diagram"}}, tail...)
 		case m.focus == shell.FocusSidebar:
 			groups = append([][2]string{{"↵", "open"}, {"v", "cost view"}}, tail...) // from the tabs enter descends into the panel
+		case len(m.graph.Types) == 0:
+			groups = append([][2]string{{"v", "cost view"}}, tail...) // no card to select
 		case m.graphSel == "":
 			// Nothing is selected, so enter and "a" have no card to act on.
 			groups = append([][2]string{{"tab", "select"}, {"v", "cost view"}}, tail...)

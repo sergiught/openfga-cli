@@ -422,11 +422,15 @@ type Model struct {
 	// 1 = weighted graph. Toggled with `v`.
 	graphView int
 	// graphSel is the selected diagram card's type ("" when nothing is
-	// selected, e.g. small models); graphExpanded lists the cards showing their
-	// relation detail; graphBounds are the cards of the last diagram render.
+	// selected, i.e. a small model with no relations); graphExpanded lists the
+	// cards showing their relation detail; graphBounds are the cards of the last
+	// diagram render.
 	graphSel      string
 	graphExpanded map[string]bool
 	graphBounds   []fga.CardBounds
+	// graphAutoExpand is set while the expansion was chosen to suit the pane
+	// and not by the user, so a resize may choose again.
+	graphAutoExpand bool
 	// graphHeader is the active view's legend, split off the render and
 	// pinned above the graph viewport so scrolling never hides it.
 	graphHeader string

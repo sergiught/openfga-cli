@@ -80,7 +80,7 @@ func TestGraphSmallModelOpensExpanded(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(modelLoadedMsg{modelID: "model-1", graph: sampleGraph()})
 	mm := m.(Model)
-	if len(mm.graphExpanded) != len(mm.graph.Types) || mm.graphSel != "" {
+	if len(mm.graphExpanded) != len(mm.graph.Types) || mm.graphSel != "document" {
 		t.Fatalf("expanded=%v sel=%q", mm.graphExpanded, mm.graphSel)
 	}
 	if !strings.Contains(ansi.Strip(mm.graphVP.View()), "=owner") {
@@ -189,8 +189,10 @@ func TestGraphTabNoopWithoutTypesOrInWeighted(t *testing.T) {
 
 func TestGraphTabFromNoSelectionPicksFirstThenLast(t *testing.T) {
 	m := loadedFocused(sampleGraph())
-	m, _ = m.Update(key("tab"))
 	mm := m.(Model)
+	mm.graphSel = ""
+	m, _ = mm.Update(key("tab"))
+	mm = m.(Model)
 	if mm.graphSel != mm.graphBounds[0].Type {
 		t.Fatalf("tab picked %q, want first", mm.graphSel)
 	}
@@ -257,8 +259,8 @@ func TestGraphFooterAndHelpAdvertiseExpand(t *testing.T) {
 // on a selected one.
 func TestGraphFooterNoCardKeysOnEmptyModel(t *testing.T) {
 	m := loadedFocused(fga.Graph{})
-	out := ansi.Strip(m.(Model).viewString())
-	for _, hint := range []string{"↵ expand", "↵ collapse", "a edges"} {
+	out := ansi.Strip(m.(Model).viewString()) + footerKeys(m.(Model))
+	for _, hint := range []string{"tab select", "↵ expand", "↵ collapse", "a edges"} {
 		if strings.Contains(out, hint) {
 			t.Errorf("empty model offers %q:\n%s", hint, out)
 		}
@@ -523,7 +525,9 @@ func TestGraphSmallModelDrawsAllLines(t *testing.T) {
 	if m.(Model).graphFocusEdges {
 		t.Fatal("small models should draw every line")
 	}
-	m, _ = m.Update(key("a")) // nothing selected: no-op
+	mm := m.(Model)
+	mm.graphSel = ""
+	m, _ = mm.Update(key("a")) // nothing selected: no-op
 	if m.(Model).graphFocusEdges {
 		t.Fatal("a with no selection should do nothing")
 	}

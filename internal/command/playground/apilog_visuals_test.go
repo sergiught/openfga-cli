@@ -216,7 +216,8 @@ func TestModelFooterSaysCollapse(t *testing.T) {
 	tm, _ := m.Update(key("tab"))
 	m = tm.(Model)
 	for _, expanded := range []bool{false, true} {
-		m.graphExpanded = map[string]bool{m.graphSel: expanded}
+		// As if the user chose it, so the resizes below do not refit.
+		m.graphExpanded, m.graphAutoExpand = map[string]bool{m.graphSel: expanded}, false
 		want := "↵ expand"
 		if expanded {
 			want = "↵ collapse"

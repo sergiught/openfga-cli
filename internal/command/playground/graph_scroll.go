@@ -20,7 +20,23 @@ const (
 
 // graphOpts is the diagram state handed to the renderer.
 func (m *Model) graphOpts() fga.DiagramOptions {
-	return fga.DiagramOptions{Expanded: m.graphExpanded, Selected: m.graphSel, ViewportHeight: m.graphBodyHeight(), FocusEdges: m.graphFocusEdges, Anim: m.graphAnim()}
+	w, _ := m.contentSize()
+	return fga.DiagramOptions{Expanded: m.graphExpanded, Selected: m.graphSel, Width: w, ViewportHeight: m.graphBodyHeight(), FocusEdges: m.graphFocusEdges, Anim: m.graphAnim()}
+}
+
+// fitGraphExpansion expands every card when the diagram then fits the pane,
+// and shows names only when it does not, until the user expands or collapses
+// something.
+func (m *Model) fitGraphExpansion() {
+	if !m.graphAutoExpand {
+		return
+	}
+	opts := m.graphOpts()
+	opts.Expanded = fga.ExpandAll(m.graph)
+	if m.graph.DiagramWidth(opts) > opts.Width {
+		opts.Expanded = map[string]bool{}
+	}
+	m.graphExpanded = opts.Expanded
 }
 
 // graphAnim is the diagram's current motion frame, or nil when nothing
@@ -53,6 +69,7 @@ func (m *Model) renderGraph() string {
 		return m.pinGraphHeader(m.graph.RenderWeightedDiagram())
 	}
 	h := m.graphBodyHeight()
+	m.fitGraphExpansion()
 	out, bounds := m.graph.RenderDiagramCached(m.graphCache, m.graphOpts())
 	m.graphBounds = bounds
 	body := m.pinGraphHeader(out)
@@ -61,6 +78,7 @@ func (m *Model) renderGraph() string {
 		// layout assumed (first render, resize, focus hint toggled): lay out
 		// again for the height actually left. The legend doesn't depend on
 		// the height, so once is enough.
+		m.fitGraphExpansion()
 		out, m.graphBounds = m.graph.RenderDiagramCached(m.graphCache, m.graphOpts())
 		body = m.pinGraphHeader(out)
 	}
@@ -139,15 +157,24 @@ func graphIsSmall(g fga.Graph) bool {
 }
 
 // initGraphState resets selection and expansion for the active view: small
-// models open expanded with no selection, large ones compact with the first
-// card selected, and the weighted view carries no diagram state.
+// models open expanded if that fits the pane, with the first card that has
+// relations selected; large ones compact with the first card selected; and the
+// weighted view carries no diagram state.
 func (m *Model) initGraphState() {
 	m.graphSel, m.graphExpanded, m.graphBounds, m.graphFocusEdges = "", nil, nil, false
+	m.graphAutoExpand = false
 	if m.graphView == 1 || len(m.graph.Types) == 0 {
 		return
 	}
 	if graphIsSmall(m.graph) {
-		m.graphExpanded = fga.ExpandAll(m.graph)
+		m.graphAutoExpand = true
+		m.renderGraph()
+		for _, b := range m.graphBounds {
+			if m.hasRelations(b.Type) {
+				m.graphSel = b.Type
+				break
+			}
+		}
 		return
 	}
 	m.graphExpanded = map[string]bool{}
@@ -288,6 +315,7 @@ func (m *Model) toggleGraphCard() {
 	if m.graphExpanded == nil {
 		m.graphExpanded = map[string]bool{}
 	}
+	m.graphAutoExpand = false
 	m.graphExpanded[m.graphSel] = !m.graphExpanded[m.graphSel]
 	m.graphVP.SetContent(m.renderGraph())
 	if b, ok := m.cardBounds(m.graphSel); ok {
@@ -302,6 +330,7 @@ func (m *Model) toggleGraphCard() {
 
 // toggleGraphAll collapses every card when all are expanded, else expands all.
 func (m *Model) toggleGraphAll() {
+	m.graphAutoExpand = false
 	all := true
 	for _, t := range m.graph.Types {
 		if len(t.Relations) > 0 && !m.graphExpanded[t.Name] {

@@ -102,9 +102,7 @@ func footerKeys(m Model) string {
 func TestModelFooterWithoutSelectionLeadsWithTab(t *testing.T) {
 	m := newTestModel().(Model)
 	m.section, m.focus = secModel, shell.FocusPanel
-	if m.graphSel != "" {
-		t.Fatalf("setup: a card is already selected: %q", m.graphSel)
-	}
+	m.graphSel = "" // as on a model none of whose types has relations
 	got := footerKeys(m)
 	if !strings.HasPrefix(got, "tab select") || strings.Contains(got, "↵ ") || strings.Contains(got, "a edges") {
 		t.Errorf("no selection: %s", got)

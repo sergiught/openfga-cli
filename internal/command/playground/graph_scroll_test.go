@@ -1,15 +1,11 @@
 package playground
 
 import (
-	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/openfga/language/pkg/go/transformer"
-	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 )
@@ -41,48 +37,27 @@ func TestModelOpensOnItsSelectedCardWhenCutOff(t *testing.T) {
 	}
 }
 
-// A small model opens expanded with no selected card; when the canvas is
-// blank at the top-left it opens on the first row that draws something. This
-// uses the github sample, whose first rows are blank in a 40-column pane.
-func TestSmallModelOpensOnItsFirstDrawnRow(t *testing.T) {
-	dsl, err := os.ReadFile("../../sandbox/samples/github/model.fga")
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := transformer.TransformDSLToJSON(string(dsl))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var mod openfga.AuthorizationModel
-	if err := json.Unmarshal([]byte(raw), &mod); err != nil {
-		t.Fatal(err)
-	}
-	g := fga.ParseModel(&mod)
-	open := func(w, h int) *Model {
+// A small model opens with a card selected, and that card's title is in view
+// at any size; a graph that fits does not scroll. This uses the github sample,
+// whose first rows are blank in a 40-column pane.
+func TestSmallModelOpensWithItsSelectedCardInView(t *testing.T) {
+	g := githubSampleGraph(t)
+	for _, sz := range [][2]int{{40, 10}, {80, 24}, {100, 30}} {
 		m := newTestModel()
-		m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+		m, _ = m.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
 		m, _ = m.Update(modelLoadedMsg{modelID: "m", graph: g})
 		m, _ = m.Update(key("3"))
 		mm := m.(Model)
-		return &mm
-	}
-	m := open(40, 10)
-	if m.graphSel != "" {
-		t.Fatalf("setup: the sample opens with %q selected, want none", m.graphSel)
-	}
-	want := min(firstVisibleRow(m.graphVP.GetContent(), m.graphVP.Width()), m.graphMaxOffset())
-	if want == 0 {
-		t.Fatal("setup: the first rows are not blank at 40x10")
-	}
-	if got := m.graphVP.YOffset(); got != want {
-		t.Errorf("40x10: YOffset = %d, want %d", got, want)
-	}
-	if first := strings.Split(ansi.Strip(m.graphVP.View()), "\n")[0]; strings.TrimSpace(first) == "" {
-		t.Errorf("40x10: the first viewport row is blank")
-	}
-	for _, sz := range [][2]int{{100, 30}, {80, 24}} {
-		if got := open(sz[0], sz[1]).graphVP.YOffset(); got != 0 {
-			t.Errorf("%dx%d: a graph that fits moved to %d", sz[0], sz[1], got)
+		b, ok := mm.cardBounds(mm.graphSel)
+		if !ok {
+			t.Fatalf("%dx%d: no selected card", sz[0], sz[1])
+		}
+		top, rows := mm.graphVP.YOffset(), mm.graphVP.Height()
+		if b.Y < top || b.Y >= top+rows {
+			t.Errorf("%dx%d: title row %d outside the %d rows at %d", sz[0], sz[1], b.Y, rows, top)
+		}
+		if b.Y+b.H <= rows && top != 0 {
+			t.Errorf("%dx%d: a card that fits moved the graph to %d", sz[0], sz[1], top)
 		}
 	}
 }
@@ -96,7 +71,7 @@ func TestModelOpenedDuringTheCardRiseKeepsItsOffset(t *testing.T) {
 		name string
 		g    fga.Graph
 		h    int
-	}{{"github (no selection)", githubSampleGraph(t), 10}, {"large (selected card)", largeGraph(), 11}} {
+	}{{"github (small)", githubSampleGraph(t), 10}, {"large (selected card)", largeGraph(), 11}} {
 		m := newTestModel()
 		m, _ = m.Update(tea.WindowSizeMsg{Width: 41, Height: c.h})
 		var enter, load tea.Cmd

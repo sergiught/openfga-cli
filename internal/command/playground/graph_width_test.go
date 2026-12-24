@@ -3,6 +3,7 @@ package playground
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/openfga/language/pkg/go/transformer"
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 )
@@ -120,5 +122,158 @@ func TestGraphAnimFitsPane(t *testing.T) {
 				break
 			}
 		}
+	}
+}
+
+// openSample is one bundled sample, loaded into a playground
+// of the given size showing the model pane.
+func openSample(t *testing.T, name string, w, h int) tea.Model {
+	t.Helper()
+	configtest.Isolate(t)
+	m := newTestModel()
+	m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	m, _ = m.Update(modelLoadedMsg{modelID: "m", graph: sampleModelGraph(t, name)})
+	m, _ = m.Update(key("3"))
+	return m
+}
+
+func sampleModelGraph(t *testing.T, name string) fga.Graph {
+	t.Helper()
+	dsl, err := os.ReadFile("../../sandbox/samples/" + name + "/model.fga")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := transformer.TransformDSLToJSON(string(dsl))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var model openfga.AuthorizationModel
+	if err := json.Unmarshal([]byte(raw), &model); err != nil {
+		t.Fatal(err)
+	}
+	return fga.ParseModel(&model)
+}
+
+// diagramWidth is the widest drawn line of the model viewport's content.
+func diagramWidth(m Model) int {
+	w := 0
+	for _, l := range strings.Split(m.graphVP.GetContent(), "\n") {
+		w = max(w, ansi.StringWidth(l))
+	}
+	return w
+}
+
+// expandedCount is how many cards show their relation detail.
+func expandedCount(m Model) int {
+	n := 0
+	for _, on := range m.graphExpanded {
+		if on {
+			n++
+		}
+	}
+	return n
+}
+
+func TestSmallModelsOpenFitted(t *testing.T) {
+	expanded := map[string]bool{
+		"expenses": true, "github": true, "slack": true, "temporal-access": true,
+		"custom-roles": false, "gdrive": false, "multitenant-rbac": false,
+	}
+	for name, all := range expanded {
+		t.Run(name, func(t *testing.T) {
+			m := openSample(t, name, 160, 45).(Model)
+			pw, _ := m.contentSize()
+			if got := diagramWidth(m); got > pw {
+				t.Errorf("diagram is %d cells, pane %d", got, pw)
+			}
+			want := 0
+			if all {
+				want = len(m.graph.Types)
+			}
+			if got := expandedCount(m); got != want {
+				t.Errorf("%d cards expanded, want %d", got, want)
+			}
+		})
+	}
+}
+
+func TestResizeRefitsUntilTheUserChooses(t *testing.T) {
+	m := openSample(t, "github", 160, 45)
+	all := len(m.(Model).graph.Types)
+	resize := func(w int) Model {
+		t.Helper()
+		m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: 45})
+		return m.(Model)
+	}
+	if got := expandedCount(m.(Model)); got != all {
+		t.Fatalf("at 160: %d cards expanded, want %d", got, all)
+	}
+	if got := expandedCount(resize(100)); got != 0 {
+		t.Fatalf("at 100: %d cards expanded, want none", got)
+	}
+	if got := expandedCount(resize(160)); got != all {
+		t.Fatalf("back at 160: %d cards expanded, want %d", got, all)
+	}
+	// Selecting a card is not a choice about expansion.
+	resize(100)
+	m, _ = m.Update(key("tab"))
+	if got := expandedCount(resize(160)); got != all {
+		t.Fatalf("after tab: %d cards expanded, want %d", got, all)
+	}
+	resize(100)
+	m, _ = m.Update(key("enter"))
+	chosen := maps.Clone(m.(Model).graphExpanded)
+	if expandedCount(m.(Model)) != 1 {
+		t.Fatalf("setup: enter left %v", chosen)
+	}
+	if got := resize(160).graphExpanded; !maps.Equal(got, chosen) {
+		t.Errorf("growing changed the user's expansion: %v, want %v", got, chosen)
+	}
+}
+
+func TestSmallModelOpensWithACardSelected(t *testing.T) {
+	for _, name := range []string{"github", "gdrive"} {
+		m := openSample(t, name, 160, 45).(Model)
+		want := ""
+		for _, b := range m.graphBounds {
+			if m.hasRelations(b.Type) {
+				want = b.Type
+				break
+			}
+		}
+		if want == "" || m.graphSel != want {
+			t.Fatalf("%s: selected %q, want %q", name, m.graphSel, want)
+		}
+		if m.graphFocusEdges {
+			t.Errorf("%s: a small model must draw every edge", name)
+		}
+		got := footerKeys(m)
+		for _, hint := range []string{"↵ ", "a edges", "v cost view"} {
+			if !strings.Contains(got, hint) {
+				t.Errorf("%s: footer lacks %q: %s", name, hint, got)
+			}
+		}
+	}
+}
+
+func TestCollapsingKeepsTheDiagramInPlace(t *testing.T) {
+	m := openSample(t, "github", 160, 45)
+	at := func(mm Model) (row, legend int) {
+		t.Helper()
+		b, ok := mm.cardBounds(mm.graphSel)
+		if !ok {
+			t.Fatalf("no bounds for %q", mm.graphSel)
+		}
+		return mm.graphHeaderHeight() + b.Y - mm.graphVP.YOffset(), mm.graphHeaderHeight()
+	}
+	before := m.(Model)
+	row, legend := at(before)
+	m, _ = m.Update(key("enter"))
+	after := m.(Model)
+	if after.graphExpanded[after.graphSel] {
+		t.Fatal("setup: enter did not collapse the card")
+	}
+	if r, l := at(after); r != row || l != legend {
+		t.Errorf("title row %d -> %d, legend height %d -> %d", row, r, legend, l)
 	}
 }
