@@ -622,7 +622,7 @@ func (f *Field) inputView(focused bool) string {
 			c = style.Primary
 		}
 		capSt := base.Foreground(style.Faintc)
-		return capSt.Render("‹ ") + base.Bold(true).Foreground(c).Render(cur) + capSt.Render(icons.ASCII(" ›"))
+		return capSt.Render(icons.ASCII("‹ ")) + base.Bold(true).Foreground(c).Render(cur) + capSt.Render(icons.ASCII(" ›"))
 	}
 	choice := func(sel bool, label string) string {
 		mark, st := "○", base.Foreground(style.Faintc)

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/go-openfga/openfga"
 
@@ -69,14 +70,16 @@ func TestModelLoadRebuildsQueryPlaceholders(t *testing.T) {
 	tm, _ = tm.Update(modelLoadedMsg{modelID: "gh", graph: githubGraph()})
 	m := tm.(Model)
 	view := m.qform.View()
-	if !strings.Contains(view, "repo:") || strings.Contains(view, "document:roadmap") {
-		t.Fatalf("placeholders must come from the loaded model: %q", view)
-	}
 	if got := m.qform.Values()[0]; got != "user:x" {
 		t.Fatalf("typed value lost across the rebuild: %q", got)
 	}
 	if !m.editing || m.qform.FocusedIndex() != 0 || !hasCursor(view) {
 		t.Fatalf("editing focus lost: editing=%v focus=%d", m.editing, m.qform.FocusedIndex())
+	}
+	tm, _ = tm.Update(key("down"))
+	tm, _ = tm.Update(key("down")) // to the empty Object
+	if view := tm.(Model).qform.View(); !strings.Contains(ansi.Strip(view), "repo:") || strings.Contains(view, "document:roadmap") {
+		t.Fatalf("placeholders must come from the loaded model: %q", view)
 	}
 }
 

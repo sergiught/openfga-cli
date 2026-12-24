@@ -35,6 +35,8 @@ func TestQuerySuggestionsPerField(t *testing.T) {
 	g := suggestGraph()
 	typesColon := []string{"organization:", "repo:", "team:", "user:"}
 	types := []string{"organization", "repo", "team", "user"}
+	// No relation is defined on user, so nothing can be asked about one.
+	objects := []string{"organization:", "repo:", "team:"}
 	all := []string{"admin", "member", "reader"}
 	tests := []struct {
 		name string
@@ -45,28 +47,28 @@ func TestQuerySuggestionsPerField(t *testing.T) {
 		want []string
 	}{
 		{"check user", "check", 0, []string{"", "", ""}, g, typesColon},
-		{"check object", "check", 2, []string{"", "", ""}, g, typesColon},
+		{"check object", "check", 2, []string{"", "", ""}, g, objects},
 		{"check relation known object", "check", 1, []string{"", "", "repo:x"}, g, []string{"admin", "reader"}},
 		{"check relation padded object", "check", 1, []string{"", "", " repo:x"}, g, []string{"admin", "reader"}},
 		{"check relation empty object", "check", 1, []string{"", "", ""}, g, all},
 		{"check relation unknown type", "check", 1, []string{"", "", "nope:x"}, g, all},
 		{"list-objects user", "list-objects", 0, []string{"", "", ""}, g, typesColon},
 		{"list-objects relation team", "list-objects", 1, []string{"", "", "team"}, g, []string{"member"}},
-		{"list-objects object type", "list-objects", 2, []string{"", "", ""}, g, types},
+		{"list-objects object type", "list-objects", 2, []string{"", "", ""}, g, []string{"organization", "repo", "team"}},
 		{"list-users user type", "list-users", 0, []string{"", "", ""}, g, types},
 		{"list-users relation", "list-users", 1, []string{"", "", "repo:1"}, g, []string{"admin", "reader"}},
-		{"list-users object", "list-users", 2, []string{"", "", ""}, g, typesColon},
+		{"list-users object", "list-users", 2, []string{"", "", ""}, g, objects},
 		{"list-relations user", "list-relations", 0, []string{"", ""}, g, typesColon},
-		{"list-relations object", "list-relations", 1, []string{"", ""}, g, typesColon},
+		{"list-relations object", "list-relations", 1, []string{"", ""}, g, objects},
 		{"check object follows relation", "check", 2, []string{"", "member", ""}, g, []string{"organization:", "team:"}},
 		{"check object trims relation", "check", 2, []string{"", " member ", ""}, g, []string{"organization:", "team:"}},
-		{"check object half a relation", "check", 2, []string{"", "mem", ""}, g, typesColon},
+		{"check object half a relation", "check", 2, []string{"", "mem", ""}, g, objects},
 		{"check object keeps its narrowing with an id typed", "check", 2, []string{"", "admin", "team:core"}, g, []string{"repo:"}},
 		{"check user ignores relation", "check", 0, []string{"", "admin", ""}, g, typesColon},
 		{"list-objects type follows relation", "list-objects", 2, []string{"", "admin", ""}, g, []string{"repo"}},
 		{"list-users object follows relation", "list-users", 2, []string{"", "admin", ""}, g, []string{"repo:"}},
 		{"list-users user type ignores relation", "list-users", 0, []string{"", "admin", ""}, g, types},
-		{"list-relations object has no relation to follow", "list-relations", 1, []string{"member", ""}, g, typesColon},
+		{"list-relations object has no relation to follow", "list-relations", 1, []string{"member", ""}, g, objects},
 		{"toggle", "check", 3, []string{"", "", "", "false"}, g, nil},
 		{"context", "check", 4, []string{"", "", "", "true", ""}, g, nil},
 		{"empty graph", "check", 0, []string{"", "", ""}, fga.Graph{}, nil},
@@ -77,6 +79,77 @@ func TestQuerySuggestionsPerField(t *testing.T) {
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
+		})
+	}
+}
+
+// The user fields offer the types some relation takes directly, a userset's type
+// included; with none of those, every type.
+func TestUserSuggestionsAreAssignableTypes(t *testing.T) {
+	g := suggestGraph()
+	g.Edges = []fga.DiagramEdge{
+		{Kind: "direct", From: "team", To: "user", Via: "member"},
+		{Kind: "direct", From: "repo", To: "team", Via: "reader", ToRelation: "member"},
+		{Kind: "direct", From: "repo", To: "organization", Via: "owner"},
+		{Kind: "ttu", From: "organization", To: "repo", Via: "x"},
+	}
+	for _, mode := range queryModes {
+		want := []string{"organization:", "team:", "user:"}
+		if mode == "list-users" {
+			want = []string{"organization", "team", "user"}
+		}
+		if got := querySuggestions(mode, 0, []string{"", "", ""}, g); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s user = %v, want %v", mode, got, want)
+		}
+	}
+}
+
+func TestObjectSuggestionsFallBackToEveryType(t *testing.T) {
+	g := fga.Graph{Types: []fga.TypeNode{{Name: "user"}, {Name: "team"}}}
+	if got, want := querySuggestions("check", 2, []string{"", "", ""}, g), []string{"team:", "user:"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("object = %v, want %v", got, want)
+	}
+}
+
+// Every tuple form shows the model's names and no example beside them, and its
+// context switch on one row, at the narrowest column too.
+func TestTupleFormsShowOneHint(t *testing.T) {
+	configtest.Isolate(t)
+	base := sizedModel(t, 80, 24)
+	base.graph = githubSampleGraph(t)
+	// check walks the three parts of a form and reads each one's view.
+	check := func(name string, parts int, sw bool, view func(i int) string) {
+		t.Helper()
+		for i := range parts {
+			v := ansi.Strip(view(i))
+			if strings.Contains(v, "e.g. ") {
+				t.Errorf("%s field %d: an example beside the suggestions:\n%s", name, i, v)
+			}
+			if sw && !strings.Contains(v, "Context + tuples  ‹ off ›") {
+				t.Errorf("%s field %d: the switch is not on one row:\n%s", name, i, v)
+			}
+		}
+	}
+	for i, mode := range queryModes {
+		m := base
+		m.section, m.editing, m.qmode = secQuery, true, i
+		m.rebuildQueryForm()
+		m.qform.SetWidth(30)
+		m.qform.SetHeight(1 << 20)
+		check(mode, queryFieldCount(mode), true, func(i int) string {
+			m.qform.FocusIndex(i)
+			m.refreshQuerySuggestions()
+			return m.qform.View()
+		})
+	}
+	for name, kind := range map[string]formKind{"write tuple": formWriteTuple, "filter": formTupleFilter, "assertion": formWriteAssertion} {
+		nm, _ := base.enterForm(kind)
+		m := nm.(Model)
+		m.form.SetHeight(1 << 20)
+		check(name, 3, kind == formWriteAssertion, func(i int) string {
+			m.form.FocusIndex(i)
+			m.refreshFormSuggestions()
+			return m.form.View()
 		})
 	}
 }
@@ -112,10 +185,8 @@ func TestQueryMatchesLineOnlyOnFocusedField(t *testing.T) {
 			t.Fatalf("empty User field should list %s:\n%s", want, plain)
 		}
 	}
-	// The placeholders now quote the model's first type with relations (team),
-	// so only the lines that are not placeholders count as matches lines.
-	if countOutsidePlaceholders(plain, "team:") != 1 {
-		t.Fatalf("matches line must appear only under the focused field:\n%s", plain)
+	if strings.Count(plain, "team:") != 1 {
+		t.Fatalf("the types must appear only in the focused field:\n%s", plain)
 	}
 	lines := strings.Count(empty, "\n")
 
@@ -129,7 +200,7 @@ func TestQueryMatchesLineOnlyOnFocusedField(t *testing.T) {
 	}
 	// One match is only the ghost text: no matches line.
 	nm = typeSuggest(nm, "ea").(Model)
-	if v := ansi.Strip(nm.qform.View()); countOutsidePlaceholders(v, "team:") != 1 { // the ghost alone reads "team:" once
+	if v := ansi.Strip(nm.qform.View()); strings.Count(v, "team:") != 1 { // the ghost alone reads "team:" once
 		t.Fatalf("single match must not draw a matches line:\n%s", v)
 	}
 	if got := strings.Count(nm.qform.View(), "\n"); got != lines {
@@ -180,8 +251,8 @@ func TestQuerySuggestRelationFollowsObject(t *testing.T) {
 	m := suggestModel(t)
 	m.qform.FocusIndex(2)
 	tm := typeSuggest(m, "repo:x")
-	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyUp})           // to Relation
-	v := withoutPlaceholders(ansi.Strip(tm.(Model).qform.View())) // the Relation placeholder is e.g. member
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyUp}) // to Relation
+	v := ansi.Strip(tm.(Model).qform.View())
 	if !strings.Contains(v, "admin") || !strings.Contains(v, "reader") || strings.Contains(v, "member") {
 		t.Fatalf("relation matches should be repo's relations:\n%s", v)
 	}
@@ -192,7 +263,7 @@ func TestQuerySuggestObjectFollowsRelation(t *testing.T) {
 	m.qform.FocusIndex(1)
 	tm := typeSuggest(m, "member")
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown}) // to Object
-	v := withoutPlaceholders(ansi.Strip(tm.(Model).qform.View()))
+	v := ansi.Strip(tm.(Model).qform.View())
 	if !strings.Contains(v, "organization:") || !strings.Contains(v, "team:") || strings.Contains(v, "repo:") || strings.Contains(v, "user:") {
 		t.Fatalf("object matches should be the types with member:\n%s", v)
 	}
@@ -247,13 +318,13 @@ func TestTabWithoutAShownCompletionMovesOn(t *testing.T) {
 func TestShiftTabGoesBackPastACompletion(t *testing.T) {
 	m := suggestModel(t)
 	m.qform.FocusIndex(2)
-	tm := typeSuggest(m, "us")
+	tm := typeSuggest(m, "te")
 	if h := footer(tm.(Model)); !strings.Contains(h, "tab complete") {
 		t.Fatalf("Object should show a ghost: footer = %s", h)
 	}
 	tm, _ = tm.Update(key("shift+tab"))
 	got := tm.(Model)
-	if got.qform.FocusedIndex() != 1 || got.qform.Values()[2] != "us" || tabMode(tm) != "check" {
+	if got.qform.FocusedIndex() != 1 || got.qform.Values()[2] != "te" || tabMode(tm) != "check" {
 		t.Fatalf("field %d Object %q mode %s", got.qform.FocusedIndex(), got.qform.Values()[2], tabMode(tm))
 	}
 }
@@ -330,21 +401,6 @@ func TestQueryClickRefreshesMatches(t *testing.T) {
 	if !strings.Contains(v, "admin") {
 		t.Fatalf("matches line not refreshed after click:\n%s", v)
 	}
-}
-
-// withoutPlaceholders drops the "e.g. ..." placeholder rows of a form view.
-func withoutPlaceholders(view string) string {
-	var keep []string
-	for _, l := range strings.Split(view, "\n") {
-		if !strings.Contains(l, "e.g. ") {
-			keep = append(keep, l)
-		}
-	}
-	return strings.Join(keep, "\n")
-}
-
-func countOutsidePlaceholders(view, sub string) int {
-	return strings.Count(withoutPlaceholders(view), sub)
 }
 
 func TestQueryRefusesWhatTheModelCannotAnswer(t *testing.T) {

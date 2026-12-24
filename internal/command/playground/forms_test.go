@@ -9,11 +9,17 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
 )
 
-func placeholdersOf(t *testing.T, view string) string {
-	t.Helper()
-	return ansi.Strip(view)
+// placeholdersOf is what the form shows with each of its fields focused in turn.
+func placeholdersOf(f *field.Form) string {
+	var b strings.Builder
+	for i := range f.Values() {
+		f.FocusIndex(i)
+		b.WriteString(ansi.Strip(f.View()) + "\n")
+	}
+	return b.String()
 }
 
 func TestModelExamplesFallBackWithoutAModel(t *testing.T) {
@@ -32,12 +38,12 @@ func TestPlaceholdersFollowModel(t *testing.T) {
 	if strings.HasPrefix(o, "document:") {
 		t.Fatalf("object example %q is not from the github model", o)
 	}
-	for name, view := range map[string]string{
-		"add tuple": buildWriteTupleForm(80, g).View(),
-		"check":     buildQueryForm("check", 80, false, g).View(),
-		"assertion": buildWriteAssertionForm(80, g).View(),
+	for name, f := range map[string]*field.Form{
+		"add tuple": buildWriteTupleForm(80, g),
+		"check":     buildQueryForm("check", 80, false, g),
+		"assertion": buildWriteAssertionForm(80, g),
 	} {
-		v := placeholdersOf(t, view)
+		v := placeholdersOf(f)
 		if !strings.Contains(v, "e.g. "+u) || !strings.Contains(v, o) {
 			t.Errorf("%s form does not show the model's examples (%s, %s):\n%s", name, u, o, v)
 		}

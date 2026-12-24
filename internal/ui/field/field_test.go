@@ -1695,3 +1695,13 @@ func TestSwitchStaysInAShortWindow(t *testing.T) {
 		}
 	}
 }
+
+func TestChevronsArePlainWithGlyphsOff(t *testing.T) {
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	f := NewForm(NewSwitch("Extra", false), NewSelect("Method", []string{"none"}, 0))
+	f.SetWidth(30)
+	if got, want := viewRows(f), []string{"Extra  < off >", "", "Method", "< none >"}; !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}

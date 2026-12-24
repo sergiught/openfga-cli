@@ -25,7 +25,12 @@ func TestClippedDialogShowsFieldPosition(t *testing.T) {
 	enter := func(kind formKind) func(*testing.T, Model) Model {
 		return func(_ *testing.T, m Model) Model {
 			nm, _ := m.enterForm(kind)
-			return nm.(Model)
+			m = nm.(Model)
+			if kind == formWriteTuple || kind == formWriteAssertion {
+				// An empty part's input is blank, which would pass for a cut one.
+				m.form.SetValues([]string{"user:anne", "owner", "document:x"})
+			}
+			return m
 		}
 	}
 	dialogs := []dialog{
@@ -53,7 +58,7 @@ func TestClippedDialogShowsFieldPosition(t *testing.T) {
 			clipped map[string]bool
 		}{
 			{80, 24, map[string]bool{"add profile": true, "edit profile": false, "add assertion with context": true, "add tuple": false}},
-			{100, 30, map[string]bool{"add profile": false, "edit profile": false, "add assertion with context": true, "add tuple": false}},
+			{100, 30, map[string]bool{"add profile": false, "edit profile": false, "add assertion with context": false, "add tuple": false}},
 		} {
 			t.Run(d.name+"/"+itoa(sz.w)+"x"+itoa(sz.h), func(t *testing.T) {
 				m := sizedModel(t, sz.w, sz.h)

@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/apilog"
+	"github.com/sergiught/openfga-cli/internal/fga"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -48,12 +49,21 @@ func restQueryAt(t *testing.T, w, h int) Model {
 	return press(t, sizedModel(t, w, h), "6")
 }
 
-// onField is the cell of field i's label, found by the placeholder under it: the
+// onField is the cell of field i's label, found in the fields' own column: the
 // question drawn beside the fields has the labels' words too.
 func onField(t *testing.T, m Model, i int) (x, y int) {
 	t.Helper()
-	x, y = screenAt(t, m, []string{"e.g. user:anne", "e.g. owner", "e.g. document:roadmap"}[i])
-	return x, y - 1
+	label := []string{"User", "Relation", "Object"}[i]
+	bx, _ := m.sh.MainBodyOrigin()
+	screen := ansi.Strip(m.View().Content)
+	for y, line := range strings.Split(screen, "\n") {
+		body := ansi.TruncateLeft(line, bx, "")
+		if strings.HasPrefix(body, "┃ "+label) || strings.HasPrefix(body, "  "+label) {
+			return bx + 2, y
+		}
+	}
+	t.Fatalf("no %s field on screen:\n%s", label, screen)
+	return 0, 0
 }
 
 // labelRow is the drawn row holding text, as plain text.
@@ -148,11 +158,14 @@ func TestClickMovesBetweenQueryFieldsAndKeepsTheText(t *testing.T) {
 
 // A row of the suggestion list belongs to the field above it.
 func TestClickOnASuggestionRowKeepsTheEditorOnItsField(t *testing.T) {
-	m := press(t, restQueryAt(t, 110, 32), "enter")
-	x, y := screenAt(t, m, "e.g. user:anne")
-	before := m.qform.Values()[0]
-	m = clickAt(m, x, y+1)
-	if !m.editing || m.qform.FocusedIndex() != 0 || m.qform.Values()[0] != before {
+	m := restQueryAt(t, 110, 32)
+	m.graph = suggestGraph()
+	m.graph.Types = append(m.graph.Types, fga.TypeNode{Name: "tenant"})
+	m.rebuildQueryForm()
+	m = press(t, press(t, m, "enter"), "t")
+	x, y := screenAt(t, m, "team:  tenant:")
+	m = clickAt(m, x, y)
+	if !m.editing || m.qform.FocusedIndex() != 0 || m.qform.Values()[0] != "t" {
 		t.Fatalf("editing=%v field=%d values=%q", m.editing, m.qform.FocusedIndex(), m.qform.Values())
 	}
 }
@@ -170,7 +183,7 @@ func TestClickOnTheContextSwitchFlipsIt(t *testing.T) {
 					size, editing, m.qShowContext, m.editing, m.qform.FocusedIndex())
 			}
 			screenAt(t, m, "Context (JSON)")
-			m = clickOn(t, m, "○ off")
+			m = clickOn(t, m, "‹ on ›")
 			if m.qShowContext {
 				t.Fatalf("%v: a second click did not flip it back", size)
 			}

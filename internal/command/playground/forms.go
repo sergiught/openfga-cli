@@ -13,10 +13,10 @@ import (
 )
 
 // modelExamples picks the example user, relation and object the forms show as
-// placeholders: the first relation of the loaded model that takes a plain
-// (non-userset) user type directly. Without such a relation (no model loaded
-// yet) it falls back to the generic document example. The validation messages
-// quote these same examples.
+// placeholders while there is nothing to suggest: the first relation of the
+// loaded model that takes a plain (non-userset) user type directly. Without
+// such a relation (no model loaded yet) it falls back to the generic document
+// example. The validation messages quote these same examples.
 func modelExamples(g fga.Graph) (user, relation, object string) {
 	for _, t := range g.Types {
 		for _, e := range g.Edges {
@@ -104,8 +104,10 @@ func typeFromID(label, id string) string {
 // mode, drawn from the model's types and relations only. vals are the current
 // form values; the relation field narrows to the relations of the type already
 // typed in the mode's object (or object type) field, and that field to the
-// types that have the relation already typed. It returns nil for the
-// toggle and context fields and whenever no model is loaded.
+// types that have the relation already typed. The user fields offer the types
+// some relation takes directly, the object fields the types that have
+// relations, and either offers every type when that leaves none. It returns nil
+// for the toggle and context fields and whenever no model is loaded.
 func querySuggestions(mode string, idx int, vals []string, g fga.Graph) []string {
 	if len(g.Types) == 0 || idx < 0 || idx >= queryFieldCount(mode) {
 		return nil
@@ -148,9 +150,18 @@ func querySuggestions(mode string, idx int, vals []string, g fga.Graph) []string
 		hasRel := func(t fga.TypeNode) bool {
 			return slices.ContainsFunc(t.Relations, func(r fga.Relation) bool { return r.Name == rel })
 		}
-		narrow := idx == 2 && slices.ContainsFunc(g.Types, hasRel)
+		fits := func(t fga.TypeNode) bool { return len(t.Relations) > 0 }
+		switch {
+		case idx == 0:
+			fits = func(t fga.TypeNode) bool {
+				return slices.ContainsFunc(g.Edges, func(e fga.DiagramEdge) bool { return e.Kind == "direct" && e.To == t.Name })
+			}
+		case idx == 2 && slices.ContainsFunc(g.Types, hasRel):
+			fits = hasRel
+		}
+		narrow := slices.ContainsFunc(g.Types, fits)
 		for _, t := range g.Types {
-			if !safeName(t.Name) || narrow && !hasRel(t) {
+			if !safeName(t.Name) || narrow && !fits(t) {
 				continue
 			}
 			if bareType {
@@ -201,7 +212,7 @@ func relationNotes(mode string, idx int, vals []string, g fga.Graph) map[string]
 }
 
 // contextToggle labels the switch that shows a form's context fields.
-const contextToggle = "Context + Contextual Tuples"
+const contextToggle = "Context + tuples"
 
 // tintParts gives the leading fields, which ask for the parts of a tuple, the
 // colour each part has elsewhere on screen.
@@ -219,9 +230,9 @@ func buildQueryForm(mode string, w int, showContext bool, g fga.Graph) *field.Fo
 	labels, ph := queryLabels(mode, g)
 	fields := make([]*field.Field, 0, 4)
 	for i := 0; i < queryFieldCount(mode); i++ {
-		fields = append(fields, field.NewExample(labels[i], ph[i]))
+		fields = append(fields, field.NewSuggested(labels[i], ph[i]))
 	}
-	fields = append(fields, field.NewToggle(contextToggle, "on", "off", showContext))
+	fields = append(fields, field.NewSwitch(contextToggle, showContext))
 	// list-relations asks for two parts of the question.
 	if mode == "list-relations" {
 		tintParts(fields, style.TupleUser, style.TupleObject)
@@ -283,9 +294,9 @@ func buildCreateStoreForm(w int) *field.Form {
 func buildWriteTupleForm(w int, g fga.Graph) *field.Form {
 	u, r, o := modelExamples(g)
 	fields := []*field.Field{
-		field.NewExample("User", u).WithValidate(vUser(u)).WithSubmitCheck(vRequired("user required")),
-		field.NewExample("Relation", r).WithSubmitCheck(vRequired("relation required")),
-		field.NewExample("Object", o).WithValidate(vObject(o)).WithSubmitCheck(vRequired("object required")),
+		field.NewSuggested("User", u).WithValidate(vUser(u)).WithSubmitCheck(vRequired("user required")),
+		field.NewSuggested("Relation", r).WithSubmitCheck(vRequired("relation required")),
+		field.NewSuggested("Object", o).WithValidate(vObject(o)).WithSubmitCheck(vRequired("object required")),
 	}
 	tintParts(fields, style.TupleUser, style.TupleRelation, style.TupleObject)
 	if g.HasConditions() {
@@ -314,9 +325,9 @@ func buildTupleFilterForm(w int, cur tupleFilter, g fga.Graph) *field.Form {
 	// The same decisions the --user, --relation and --object flags make, so
 	// the two surfaces accept the same values; only the wording differs.
 	fields := []*field.Field{
-		field.NewExample("User", u).WithValidate(vReadUser(u)),
-		field.NewExample("Relation", r).WithValidate(vReadRelation(r)),
-		field.NewExample("Object", o).WithValidate(vReadObject(o)).WithSubmitCheck(vFilterObject(o, other(0), other(1))),
+		field.NewSuggested("User", u).WithValidate(vReadUser(u)),
+		field.NewSuggested("Relation", r).WithValidate(vReadRelation(r)),
+		field.NewSuggested("Object", o).WithValidate(vReadObject(o)).WithSubmitCheck(vFilterObject(o, other(0), other(1))),
 	}
 	tintParts(fields, style.TupleUser, style.TupleRelation, style.TupleObject)
 	f = field.NewForm(fields...)
@@ -338,11 +349,11 @@ func tupleFilterFromForm(vals []string) tupleFilter {
 func buildWriteAssertionForm(w int, g fga.Graph) *field.Form {
 	u, r, o := modelExamples(g)
 	fields := []*field.Field{
-		field.NewExample("User", u).WithValidate(vUser(u)).WithSubmitCheck(vRequired("user required")),
-		field.NewExample("Relation", r).WithSubmitCheck(vRequired("relation required")),
-		field.NewExample("Object", o).WithValidate(vObject(o)).WithSubmitCheck(vRequired("object required")),
+		field.NewSuggested("User", u).WithValidate(vUser(u)).WithSubmitCheck(vRequired("user required")),
+		field.NewSuggested("Relation", r).WithSubmitCheck(vRequired("relation required")),
+		field.NewSuggested("Object", o).WithValidate(vObject(o)).WithSubmitCheck(vRequired("object required")),
 		field.NewToggle("Expect", "Allowed", "Denied", true),
-		field.NewToggle(contextToggle, "on", "off", false),
+		field.NewSwitch(contextToggle, false),
 		field.NewExample("Context (JSON)", `{"current_time":"2023-01-01T00:00:00Z"}`).WithValidate(vJSON),
 		field.NewExample("Contextual Tuples", "user:anne member team:eng; user:bob viewer doc:1"),
 	}

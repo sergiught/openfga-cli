@@ -375,12 +375,15 @@ func TestClickOnModeNameInWideLayout(t *testing.T) {
 }
 
 // underLastField is the body's rows from the one under the last field's input,
-// which starts with last.
+// which starts with last; a switch has its value on the label's own row.
 func underLastField(t *testing.T, m Model, label, last string) []string {
 	t.Helper()
 	rows := leftColumn(m)
 	if !m.wideQuery() {
 		rows = strings.Split(ansi.Strip(m.queryBody()), "\n")
+	}
+	if at := slices.IndexFunc(rows, func(r string) bool { return strings.TrimSpace(r) == label+"  "+last }); at >= 0 && at+2 < len(rows) {
+		return rows[at+1:]
 	}
 	at := slices.IndexFunc(rows, func(r string) bool { return strings.TrimSpace(r) == label })
 	if at < 0 || at+3 >= len(rows) || !strings.Contains(rows[at+1], last) {
@@ -413,7 +416,7 @@ func TestOneRowUnderTheQueryFields(t *testing.T) {
 			}
 			m.history = []histEntry{entry}
 			m = c.setup(m)
-			under := underLastField(t, m, contextToggle, "◉ off")
+			under := underLastField(t, m, contextToggle, "‹ off ›")
 			if under[0] != "" || strings.TrimSpace(under[1]) != c.next {
 				t.Errorf("%s, note row %v: want one blank row then %s, got %q", c.name, noted, c.next, under[:2])
 			}

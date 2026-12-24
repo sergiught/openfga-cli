@@ -103,7 +103,7 @@ func TestFormObjectSuggestsFromRelation(t *testing.T) {
 		m.form.SetValues([]string{"user:a", "member", ""})
 		tm, _ := m.Update(tabKey())
 		tm, _ = tm.Update(tabKey()) // to Object
-		v := withoutPlaceholders(ansi.Strip(tm.(Model).form.View()))
+		v := ansi.Strip(tm.(Model).form.View())
 		if !strings.Contains(v, "organization:") || !strings.Contains(v, "team:") || strings.Contains(v, "repo:") {
 			t.Fatalf("form %v: object matches should be the types with member:\n%s", kind, v)
 		}
@@ -138,10 +138,9 @@ func TestFormFooterIsShared(t *testing.T) {
 	}
 }
 
-// The completion candidates line is the field's note row: in the input's
-// column, with the next label right below it, in Write Tuple and Add Assertion
-// alike.
-func TestFormCandidatesLineAlignsWithTheInputAboveTheNextLabel(t *testing.T) {
+// The candidates of an empty field stand in its input, with a blank note row
+// between them and the next label, in Write Tuple and Add Assertion alike.
+func TestFormCandidatesStandInTheInput(t *testing.T) {
 	for _, kind := range []formKind{formWriteTuple, formWriteAssertion} {
 		lines := strings.Split(ansi.Strip(formModel(t, kind).form.View()), "\n")
 		at := -1
@@ -150,11 +149,12 @@ func TestFormCandidatesLineAlignsWithTheInputAboveTheNextLabel(t *testing.T) {
 				at = i
 			}
 		}
-		if at < 0 || at+1 >= len(lines) {
+		if at < 1 || at+2 >= len(lines) {
 			t.Fatalf("kind %v: no candidates line:\n%s", kind, strings.Join(lines, "\n"))
 		}
-		if !strings.HasPrefix(lines[at], "organization:") || !strings.Contains(lines[at+1], "Relation") {
-			t.Errorf("kind %v: want the candidates line in the input's column, right above the next label:\n%s", kind, strings.Join(lines, "\n"))
+		if strings.TrimSpace(lines[at-1]) != "User" || !strings.HasPrefix(lines[at], "organization:") ||
+			strings.TrimSpace(lines[at+1]) != "" || strings.TrimSpace(lines[at+2]) != "Relation" {
+			t.Errorf("kind %v: want the candidates under User and a blank row above Relation:\n%s", kind, strings.Join(lines, "\n"))
 		}
 	}
 }
@@ -216,7 +216,8 @@ func formLabelRows(view string) map[string]int {
 var exampleInMessage = regexp.MustCompile(`e\.g\. (\S+)\s*$`)
 
 // TestValidationExampleMatchesPlaceholder pins that a field's validation message
-// quotes the same example its placeholder shows, with and without a model.
+// quotes the same example its placeholder shows while there is nothing to
+// suggest, with and without a model.
 func TestValidationExampleMatchesPlaceholder(t *testing.T) {
 	edged := suggestGraph()
 	edged.Edges = []fga.DiagramEdge{{Kind: "direct", From: "team", To: "user", Via: "member"}}
@@ -234,10 +235,13 @@ func TestValidationExampleMatchesPlaceholder(t *testing.T) {
 			checked := 0
 			// Each label's placeholder, read before anything is typed.
 			holders := map[string]string{}
-			pristine := strings.Split(ansi.Strip(f.View()), "\n")
-			for i := 0; i+1 < len(pristine); i++ {
-				if _, ex, ok := strings.Cut(pristine[i+1], "e.g. "); ok {
-					holders[strings.TrimSpace(pristine[i])] = strings.TrimSpace(ex)
+			for at := range f.Values() {
+				f.FocusIndex(at)
+				pristine := strings.Split(ansi.Strip(f.View()), "\n")
+				for i := 0; i+1 < len(pristine); i++ {
+					if _, ex, ok := strings.Cut(pristine[i+1], "e.g. "); ok {
+						holders[strings.TrimSpace(pristine[i])] = strings.TrimSpace(ex)
+					}
 				}
 			}
 			for i := 0; i < len(f.Values()); i++ {
@@ -342,13 +346,13 @@ func TestQueryCheckFormFitsEightyByTwentyFour(t *testing.T) {
 	// Each field is its label, its input and one note row: no stretched gaps.
 	rows := map[string]int{}
 	for i, l := range strings.Split(v, "\n") {
-		for _, name := range []string{"User", "Relation", "Object", "Context + Contextual Tuples"} {
+		for _, name := range []string{"User", "Relation", "Object", contextToggle} {
 			if strings.Contains(l, "│ ┃ "+name) || strings.Contains(l, "│   "+name) {
 				rows[name] = i
 			}
 		}
 	}
-	if rows["Relation"]-rows["User"] != 3 || rows["Object"]-rows["Relation"] != 3 || rows["Context + Contextual Tuples"]-rows["Object"] != 3 {
+	if rows["Relation"]-rows["User"] != 3 || rows["Object"]-rows["Relation"] != 3 || rows[contextToggle]-rows["Object"] != 3 {
 		t.Errorf("fields are not three rows apart (%v):\n%s", rows, v)
 	}
 }
