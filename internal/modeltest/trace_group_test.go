@@ -258,6 +258,9 @@ func pathCases() []pathCase {
 	group := func(rules string) string {
 		return modelHead + "type group\n  relations\n" + rules + plainDoc + inHoursIs
 	}
+	bans := "    define owner: [user]\n    define suspended: [user]\n" +
+		"    define banned: [group#member, group#member with in_hours] or suspended\n" +
+		"    define member: ([user] but not banned) or owner\n"
 	parents := "    define parent: [group, group with in_hours]\n    define member: [user] or member from parent\n"
 	viaTwo := []string{"group:eng#member", "group:web#member", "user:anne"}
 	direct := []string{"group:eng#member", "user:anne"}
@@ -313,7 +316,28 @@ func pathCases() []pathCase {
 		{name: "a group rejected deep down is tried again nearer", model: doc("    define viewer: [group#member]\n"),
 			tuples: longAndShort(),
 			want:   []string{"group:a#member", "group:x#member", "group:y#member", "user:anne"}},
+		// Banned for real, but through a condition Check cannot pin on the tuple:
+		// the way past "but not" must not be drawn, the one through owner is.
+		{name: "an uncertain ban", model: group(bans), hour: 9,
+			tuples: []*openfgav1.TupleKey{viaEng, tk("user:anne", "member", "group:eng"), tk("user:anne", "owner", "group:eng"),
+				inHours(tk("group:bad#member", "banned", "group:eng")), tk("user:anne", "member", "group:bad")},
+			want: []string{"group:eng#member", "group:eng#owner", "user:anne"}},
+		{name: "a ban the budget cannot reach", model: group(bans),
+			tuples: append(subgroups("banned", "group:eng", traceSearchBudget+10),
+				viaEng, tk("user:anne", "member", "group:eng"), tk("user:anne", "owner", "group:eng"))},
+		{name: "a wide group", model: doc("    define viewer: [group#member]\n"),
+			tuples: append(subgroups("member", "group:eng", 90), viaEng),
+			want:   []string{"group:eng#member", "group:g089#member", "user:anne"}},
 	}
+}
+
+// subgroups puts n groups in relation of object, and anne in the last of them.
+func subgroups(relation, object string, n int) []*openfgav1.TupleKey {
+	var tuples []*openfgav1.TupleKey
+	for i := range n {
+		tuples = append(tuples, tk(fmt.Sprintf("group:g%03d#member", i), relation, object))
+	}
+	return append(tuples, tk("user:anne", "member", fmt.Sprintf("group:g%03d", n-1)))
 }
 
 func viaEngCopy() *openfgav1.TupleKey { return tk("group:eng#member", "viewer", "document:1") }
@@ -421,11 +445,11 @@ func TestTraceBoundsTheChecksOfTheSearch(t *testing.T) {
 	// Many groups inside one, each with its own condition to rule out.
 	model := modelHead + "type group\n  relations\n    define member: [user, group#member with in_hours]\n" + plainDoc + inHoursIs
 	tuples := []*openfgav1.TupleKey{tk("group:top#member", "viewer", "document:1")}
-	for i := range 3 * traceMaxNodes {
+	for i := range 3 * traceSearchBudget {
 		g := fmt.Sprintf("group:g%03d", i)
 		tuples = append(tuples, inHours(tk(g+"#member", "member", "group:top")))
 	}
-	tuples = append(tuples, tk("user:anne", "member", fmt.Sprintf("group:g%03d", 3*traceMaxNodes-1)))
+	tuples = append(tuples, tk("user:anne", "member", fmt.Sprintf("group:g%03d", 3*traceSearchBudget-1)))
 	exp, lm, eng, sc, req := traceModel(t, model, inOfficeHours(), tuples...)
 	if !exp.Verdict {
 		t.Fatal("want a granted check")
@@ -437,7 +461,7 @@ func TestTraceBoundsTheChecksOfTheSearch(t *testing.T) {
 		}
 		return c.n
 	}
-	if extra := calls(true) - calls(false); extra > traceMaxNodes {
-		t.Errorf("the search made %d checks, want at most %d", extra, traceMaxNodes)
+	if extra := calls(true) - calls(false); extra > traceSearchBudget {
+		t.Errorf("the search made %d checks, want at most %d", extra, traceSearchBudget)
 	}
 }

@@ -18,6 +18,10 @@ import (
 const (
 	traceMaxDepth = 8
 	traceMaxNodes = 64
+	// Checks and expansions for the search below a granting userset: enough for
+	// some hundred groups side by side, few enough that a clique of groups costs
+	// tens of milliseconds.
+	traceSearchBudget = 128
 )
 
 type traceCache struct {
@@ -214,6 +218,9 @@ type usersetSearch struct {
 	contextual []*openfgav1.TupleKey
 	answers    map[[3]string]bool
 	budget     int // checks and expansions left, shared by the whole explanation
+	// unsure is set when the resolver reads something as not granting only for
+	// want of a sure answer (see undecided).
+	unsure bool
 }
 
 func newUsersetSearch(
@@ -225,14 +232,17 @@ func newUsersetSearch(
 ) *usersetSearch {
 	s := &usersetSearch{
 		user: r.User, resolver: resolver, expand: expand, ask: ask, conditions: conditions,
-		contextual: r.ContextualTuples, answers: map[[3]string]bool{}, budget: traceMaxNodes,
+		contextual: r.ContextualTuples, answers: map[[3]string]bool{}, budget: traceSearchBudget,
 	}
 	s.resolver.Check = func(user, relation, object string) bool {
 		ok, known := s.check(user, relation, object)
+		s.unsure = s.unsure || !known
 		return known && ok
 	}
 	s.resolver.Link = func(subject, relation, object string, _ bool) bool {
-		return s.certain(subject, relation, object)
+		ok := s.certain(subject, relation, object)
+		s.unsure = s.unsure || !ok
+		return ok
 	}
 	return s
 }
@@ -385,11 +395,13 @@ func (s *usersetSearch) members(userset string, depth int, seen map[string]bool)
 		return nil
 	}
 	fga.ExpandTree(root, userset, s.expandWithin, s.resolver.Tupleset, traceMaxDepth-depth, s.budget)
+	skip := map[*fga.ResNode]bool{}
+	s.undecided(root, skip)
 	fga.MarkGranted(root, s.user, s.resolver)
 
 	var find func(n *fga.ResNode) []string
 	find = func(n *fga.ResNode) []string {
-		if !n.Granted {
+		if !n.Granted || skip[n] {
 			return nil
 		}
 		if n.Via != "" {
@@ -410,6 +422,21 @@ func (s *usersetSearch) members(userset string, depth int, seen map[string]bool)
 		return nil
 	}
 	return find(root)
+}
+
+// undecided collects the "but not"s under n whose subtracted side could not be
+// judged. There a "no" means the user gets through, so no chain may rest on it.
+// The sides are asked about one by one: an expanded computed userset is no
+// longer marked as part of a rule, so Link's part would not tell them apart.
+func (s *usersetSearch) undecided(n *fga.ResNode, found map[*fga.ResNode]bool) {
+	if n.Op == fga.ResExclusion && len(n.Children) > 1 {
+		s.unsure = false
+		fga.MarkGranted(n.Children[1], s.user, s.resolver)
+		found[n] = s.unsure
+	}
+	for _, c := range n.Children {
+		s.undecided(c, found)
+	}
 }
 
 // protoTreeToMap converts a proto UsersetTree into the untyped map shape that
