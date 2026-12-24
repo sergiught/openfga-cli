@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -100,7 +102,7 @@ func tokenAnswer(err error) (status int, said string, ok bool) {
 			status = re.Response.StatusCode
 		}
 		code, desc = re.ErrorCode, re.ErrorDescription
-	case err != nil:
+	case err != nil && !errors.As(err, new(*openfga.ErrorResponse)):
 		// The private key JWT sign-in only has a message:
 		// "openfga: token endpoint returned 401: <reply>".
 		_, rest, found := strings.Cut(err.Error(), "token endpoint returned ")
@@ -108,7 +110,11 @@ func tokenAnswer(err error) (status int, said string, ok bool) {
 			return 0, "", false
 		}
 		num, reply, _ := strings.Cut(rest, ": ")
-		status, _ = strconv.Atoi(num)
+		n, numErr := strconv.Atoi(num)
+		if numErr != nil {
+			return 0, "", false
+		}
+		status = n
 		var body struct {
 			Code string `json:"error"`
 			Desc string `json:"error_description"`
@@ -148,15 +154,37 @@ func tokenReason(err error) string {
 	return "The token server answered " + said
 }
 
-// notJSON reports a reply that was not the API's, as a wrong API URL gets.
+// notJSON reports a reply that was not the API's, as a wrong API URL gets: a
+// body that would not decode, or an error page that says it is something else.
 func notJSON(err error) bool {
 	var syntax *json.SyntaxError
 	if errors.As(err, &syntax) {
 		return true
 	}
 	var apiErr *openfga.ErrorResponse
-	return errors.As(err, &apiErr) && apiErr.Response != nil &&
-		strings.HasPrefix(apiErr.Response.Header.Get("Content-Type"), "text/html")
+	if !errors.As(err, &apiErr) || apiErr.Response == nil {
+		return false
+	}
+	kind, _, _ := mime.ParseMediaType(apiErr.Response.Header.Get("Content-Type"))
+	return kind != "" && !strings.HasSuffix(kind, "/json") && !strings.HasSuffix(kind, "+json")
+}
+
+// tokenServer reports that the request which never got through was the one for
+// a token, and that server's host when the error names it. The sign-in posts
+// for its token from inside the API request, so its error is nested in that one.
+func tokenServer(err error) (host string, ok bool) {
+	var outer *url.Error
+	if !errors.As(err, &outer) {
+		return "", false
+	}
+	var inner *url.Error
+	if errors.As(outer.Err, &inner) && strings.EqualFold(inner.Op, "Post") {
+		if u, parseErr := url.Parse(inner.URL); parseErr == nil {
+			host = u.Host
+		}
+		return host, true
+	}
+	return "", strings.Contains(outer.Err.Error(), "cannot fetch token")
 }
 
 // failReason is why a load failed, without the request line or Go's decoder
@@ -166,6 +194,12 @@ func (m Model) failReason(err error) string {
 	var syntax *json.SyntaxError
 	switch {
 	case isConnErr(err):
+		if host, token := tokenServer(err); token {
+			if host == "" {
+				return "Can't reach the token server"
+			}
+			return "Can't reach the token server at " + safeText(host)
+		}
 		return "Can't reach " + safeText(m.activeAPIURL())
 	case errors.As(err, &apiErr) && apiErr.Message == "" && apiErr.Code == "" && apiErr.Response != nil:
 		return fmt.Sprintf("The server answered %d %s", apiErr.StatusCode(), http.StatusText(apiErr.StatusCode()))

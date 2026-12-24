@@ -65,6 +65,9 @@ func newLoadServer(t *testing.T) *loadServer {
 			w.Header().Set("Content-Type", "text/html")
 			_, _ = io.WriteString(w, "<html>hello</html>")
 			return
+		case "text404":
+			http.NotFound(w, r)
+			return
 		case "html404":
 			w.Header().Set("Content-Type", "text/html")
 			w.WriteHeader(http.StatusNotFound)
@@ -105,23 +108,25 @@ func (s *loadServer) model(t *testing.T, width, height int) Model {
 	return mm
 }
 
+// loadCmd is sec's own load command.
+func loadCmd(m Model, sec section) tea.Cmd {
+	switch sec {
+	case secStores:
+		return loadStoresCmd(m.ctx, m.client, m.storesGen)
+	case secModel:
+		return loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen)
+	case secTuples:
+		return m.tuplesReloadCmd()
+	case secChanges:
+		return loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen, time.Now())
+	}
+	return loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen)
+}
+
 // reload runs sec's own load command and feeds the answer back.
 func reload(t *testing.T, m Model, sec section) Model {
 	t.Helper()
-	var cmd tea.Cmd
-	switch sec {
-	case secStores:
-		cmd = loadStoresCmd(m.ctx, m.client, m.storesGen)
-	case secModel:
-		cmd = loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen)
-	case secTuples:
-		cmd = m.tuplesReloadCmd()
-	case secChanges:
-		cmd = loadChangesCmd(m.reqCtx, m.client, m.storeID, m.changesGen, time.Now())
-	case secAssertions:
-		cmd = loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen)
-	}
-	tm, _ := m.Update(cmd())
+	tm, _ := m.Update(loadCmd(m, sec)())
 	m = tm.(Model)
 	m.section, m.toasts = sec, toast.New()
 	return m
@@ -151,6 +156,7 @@ func TestAFailedLoadSaysSoInsteadOfLookingEmpty(t *testing.T) {
 		{"403", "not yours", signIn, "access refused"},
 		{"500", "it broke", "", "server error"},
 		{"400", "bad filter", "", "connected"},
+		{"text404", "The server answered 404 Not Found", "Is the API URL right? Press 1, then e", "server error"},
 		{"400bare", "The server answered 400 Bad Request", "", "server error"},
 		{"html", "The reply is not JSON", url, "server error"},
 		{"html404", "The server answered 404 Not Found", url, "server error"},
@@ -388,7 +394,7 @@ func TestARefusedTokenRequestIsAboutTheSignIn(t *testing.T) {
 		{"no error code", `secret-in-body`, "The token server refused the sign-in: 403 Forbidden", "access refused",
 			"Check this profile's sign-in: press 1, then e", http.StatusForbidden},
 		{"broken", `oops`, "The token server answered 500 Internal Server Error", "server error", "", http.StatusInternalServerError},
-		{"gone", "", "Can't reach", "connection lost", "", 0},
+		{"gone", "", "Can't reach the token server at ", "connection lost", "", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -397,13 +403,15 @@ func TestARefusedTokenRequestIsAboutTheSignIn(t *testing.T) {
 				_, _ = io.WriteString(w, tc.body)
 			}))
 			defer tokens.Close()
+			reason := tc.reason
 			if tc.status == 0 {
+				reason += strings.TrimPrefix(tokens.URL, "http://")
 				tokens.Close()
 			}
 			m := api.model(t, 110, 32)
 			cl, err := openfga.NewClient(api.url, openfga.WithClientCredentials(openfga.ClientCredentialsConfig{
-				TokenURL: tokens.URL, ClientID: "id", ClientSecret: "hunter2",
-			}))
+				TokenURL: tokens.URL + "/token?key=in-query", ClientID: "id", ClientSecret: "hunter2",
+			}), openfga.WithRetry(openfga.RetryConfig{MaxAttempts: 1}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -411,12 +419,21 @@ func TestARefusedTokenRequestIsAboutTheSignIn(t *testing.T) {
 			for _, sc := range loadedSections {
 				got := reload(t, m, sc.sec)
 				body := bodyText(got)
-				if !strings.Contains(body, tc.reason) || !strings.Contains(body, tc.advice) {
+				if !strings.Contains(body, reason) || !strings.Contains(body, tc.advice) {
 					t.Errorf("%s: %s", sc.what, body)
 				}
-				for _, never := range []string{"hunter2", "secret-in-body"} {
-					if strings.Contains(body, never) {
-						t.Errorf("%s shows %q: %s", sc.what, never, body)
+				// The load again, to read the toast and status line that reload clears.
+				fed, _ := m.Update(loadCmd(m, sc.sec)())
+				said := fed.(Model)
+				shown := body + ansi.Strip(said.toasts.View())
+				if tc.status != 0 {
+					// The status line of a lost connection keeps Go's own text,
+					// which quotes the token URL.
+					shown += said.status + ansi.Strip(said.View().Content)
+				}
+				for _, never := range []string{"hunter2", "secret-in-body", "in-query", `"error"`} {
+					if strings.Contains(shown, never) {
+						t.Errorf("%s shows %q: %s", sc.what, never, shown)
 					}
 				}
 				if l := got.topBarPills().ConnLabel; l != tc.pill {
@@ -449,5 +466,35 @@ func TestTheToastForAWebPageReadsAsTheBodyDoes(t *testing.T) {
 	m = tm.(Model)
 	if got := ansi.Strip(m.toasts.View()); !strings.Contains(got, "The reply is not JSON") || strings.Contains(got, "invalid character") {
 		t.Errorf("toast: %s", got)
+	}
+}
+
+func TestAStoreWithoutAKnownNameIsShownByItsID(t *testing.T) {
+	s := newLoadServer(t)
+	s.mode.Store("403")
+	m := reload(t, s.model(t, 110, 32), secStores)
+	if got := m.topBarPills().Store.Text; got != midElide(loadStoreID) {
+		t.Errorf("store = %q, want %q", got, midElide(loadStoreID))
+	}
+	m.storeID = ""
+	if got := m.topBarPills().Store.Text; got != "no store" {
+		t.Errorf("store = %q with none chosen", got)
+	}
+}
+
+// Only a sign-in that has no answer object of its own is read from its words.
+func TestAnAPIErrorIsNotReadAsATokenReply(t *testing.T) {
+	for _, err := range []error{
+		&openfga.ErrorResponse{
+			Response: &http.Response{StatusCode: http.StatusInternalServerError, Request: &http.Request{Method: "GET", URL: &url.URL{}}},
+			Message:  "token endpoint returned 401: nope",
+		},
+		errors.New("the token endpoint returned nothing"),
+	} {
+		m := newBareModel(loadStoreID)
+		m.heard(err)
+		if _, l := m.connState(); l == "access refused" || isPermissionErr(err) {
+			t.Errorf("%v: read as a refused sign-in", err)
+		}
 	}
 }

@@ -1015,9 +1015,6 @@ func (m Model) assertionsBody() string {
 	if body, ok := m.loadFailed(secAssertions, "assertions"); ok && len(m.assertions) == 0 {
 		return body
 	}
-	if !m.assertionsLoaded {
-		return m.emptyState(icons.I().Assert, "The assertions could not be read", "[r] try again")
-	}
 	if len(m.assertions) == 0 {
 		return m.emptyState(icons.I().Assert, "No assertions yet",
 			"An assertion is a check with an expected answer.\n[a] add an assertion")
@@ -1154,6 +1151,9 @@ func (m Model) topBarPills() shell.TopBar {
 	store := "no store"
 	if n := m.currentStoreName(); n != "" {
 		store = safeText(n)
+	} else if m.storeID != "" {
+		// A profile that may not list stores never learns the name.
+		store = midElide(safeText(m.storeID))
 	}
 	t := shell.TopBar{
 		Profile: shell.TopSeg{Icon: ic.Profile, Text: safeText(m.profile)},
