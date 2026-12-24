@@ -232,6 +232,8 @@ func (c *varForm) commit() {
 	c.s.post(docChangedMsg{})
 }
 
+func (c *varForm) click(_, y int) (ClickResult, tea.Cmd) { return clickForm(c.form, y) }
+
 func (c *varForm) View(width, height int) string {
 	c.form.SetWidth(width)
 	c.form.SetHeight(height)

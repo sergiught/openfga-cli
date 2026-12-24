@@ -37,11 +37,7 @@ func rowsAbove(head string) int { return lipgloss.Height(head) - 1 }
 
 // clickList selects the row of l drawn at row y of the list's own view.
 func clickList(l *uilist.List, y int) ClickResult {
-	i := -1
-	if y >= 0 { // a title bar's height under the top must not round to row 0
-		i = l.IndexAt(y)
-	}
-	switch {
+	switch i := l.IndexAt(y); {
 	case i < 0:
 		return ClickNothing
 	case i != l.Model.Index():
@@ -206,7 +202,7 @@ func (w *workspace) wheel(m tea.MouseWheelMsg) tea.Cmd {
 			return nil
 		}
 		return w.route(overlayPane, k)
-	case w.sh.InSidebar(m.X):
+	case !w.sh.InBody(m.Y) || w.sh.InSidebar(m.X):
 		return nil
 	}
 	if w.active == paneRules && w.previewShown() {
@@ -262,7 +258,7 @@ func (h *startScreen) click(m tea.MouseClickMsg) tea.Cmd {
 
 func (h *startScreen) wheel(m tea.MouseWheelMsg) tea.Cmd {
 	k, ok := wheelKey(m.Button)
-	if !ok || h.tooSmall() || h.st.Typing() {
+	if !ok || h.tooSmall() || !h.sh.InBody(m.Y) || h.st.Typing() {
 		return nil
 	}
 	return h.Update(k)

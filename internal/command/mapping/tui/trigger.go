@@ -139,6 +139,8 @@ func (c *triggerForm) commit() {
 	c.s.post(docChangedMsg{})
 }
 
+func (c *triggerForm) click(_, y int) (ClickResult, tea.Cmd) { return clickForm(c.form, y) }
+
 func (c *triggerForm) View(width, height int) string {
 	c.form.SetWidth(width)
 	c.form.SetHeight(height)

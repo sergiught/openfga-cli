@@ -17,9 +17,10 @@ import (
 // tuples were once reachable only by a chord from inside the form, which read
 // as absent rather than hidden.
 type iterHub struct {
-	s   *Session
-	at  Focus
-	hub *picker.Picker
+	s     *Session
+	at    Focus
+	hub   *picker.Picker
+	shown pickerView
 }
 
 func newIterHub(s *Session, at Focus) *iterHub {
@@ -102,7 +103,9 @@ func (c *iterHub) openForm(focus int) {
 	}
 }
 
-func (c *iterHub) View(width, height int) string { return pickerWindow(c.hub, width, height) }
+func (c *iterHub) click(_, y int) (ClickResult, tea.Cmd) { return c.shown.click(c.hub, y), nil }
+
+func (c *iterHub) View(width, height int) string { return c.shown.draw(c.hub, width, height) }
 
 func (c *iterHub) Keys() []string { return []string{"↑↓ move", "↵ select", "esc back", "? help"} }
 
@@ -244,6 +247,8 @@ func (c *iterForm) commitLive() {
 		c.commit()
 	}
 }
+
+func (c *iterForm) click(_, y int) (ClickResult, tea.Cmd) { return clickForm(c.form, y) }
 
 func (c *iterForm) View(width, height int) string {
 	c.form.SetWidth(width)

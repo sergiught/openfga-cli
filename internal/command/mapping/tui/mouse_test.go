@@ -2,14 +2,18 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -475,5 +479,289 @@ func TestClickOnAStartScreenFooterKey(t *testing.T) {
 	h.send(leftClick(x, y))
 	if h.s.st.Depth() != 2 {
 		t.Fatalf("a click on ↵ open:\n%s", h.view())
+	}
+}
+
+// openPart opens the first rule's hub, then the part down rows under its
+// first one.
+func openPart(h *wsHarness, down int) {
+	h.press("enter")
+	for range down {
+		h.press("down")
+	}
+	h.press("enter")
+}
+
+// topCursor is the row the picker on top of pane p is on.
+func (h *wsHarness) topCursor(p pane) int {
+	switch c := h.topOf(p).(type) {
+	case *ruleSpoke:
+		return c.hub.Cursor()
+	case *actionPick:
+		return c.pick.Cursor()
+	case *iterHub:
+		return c.hub.Cursor()
+	case *testEditor:
+		return c.hub.Cursor()
+	}
+	h.t.Fatalf("top is %T, not a picker", h.topOf(p))
+	return 0
+}
+
+func TestClickOnAHubRow(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pane  pane
+		open  func(*wsHarness)
+		text  string // on the row to click, title or description
+		want  int
+		after string // the type on top after the second click
+	}{
+		"rule":        {paneRules, func(h *wsHarness) { h.press("enter") }, "Variables", 2, "*tui.varList"},
+		"description": {paneRules, func(h *wsHarness) { h.press("enter") }, "0 filters", 4, "*tui.filterList"},
+		"action": {paneRules, func(h *wsHarness) { openPart(h, 1) },
+			"every tuple in this rule is deleted", 2, "*tui.ruleSpoke"},
+		"iterator": {paneRules, func(h *wsHarness) { openPart(h, 3) }, "set a source first", 2, "*tui.iterHub"},
+		"test":     {paneTests, func(h *wsHarness) { h.press("3", "enter") }, "Filter coverage", 3, "*tui.testEditor"},
+	} {
+		h := narrowWs(t)
+		tc.open(h)
+		depth := h.w.stacks[tc.pane].Depth()
+		h.clickText(tc.text)
+		if got := h.topCursor(tc.pane); got != tc.want || h.w.stacks[tc.pane].Depth() != depth {
+			t.Errorf("%s: first click: cursor %d depth %d:\n%s", name, got, h.w.stacks[tc.pane].Depth(), h.view())
+			continue
+		}
+		before := h.view()
+		h.clickText(tc.text)
+		if got := fmt.Sprintf("%T", h.topOf(tc.pane)); got != tc.after || h.view() == before {
+			t.Errorf("%s: second click: top %s:\n%s", name, got, h.view())
+		}
+	}
+}
+
+// A hub taller than its pane takes clicks on the rows it shows, not on the
+// marks that count the hidden ones.
+func TestClickOnAScrolledHub(t *testing.T) {
+	h := narrowWs(t)
+	h.resize(60, 16)
+	h.press("enter", "down", "down", "down", "down")
+	h.clickText("more")
+	if got := h.topCursor(paneRules); got != 4 || h.w.stacks[paneRules].Depth() != 2 {
+		t.Fatalf("a click on a more mark: cursor %d:\n%s", got, h.view())
+	}
+	h.clickText("Iterator")
+	if got := h.topCursor(paneRules); got != 3 {
+		t.Fatalf("first click: cursor %d:\n%s", got, h.view())
+	}
+	h.clickText("Iterator")
+	if _, ok := h.topOf(paneRules).(*iterHub); !ok {
+		t.Fatalf("second click: top %T:\n%s", h.topOf(paneRules), h.view())
+	}
+
+	h = narrowWs(t)
+	h.press("enter")
+	x, y := cellOf(t, h.view(), "Tuples")
+	h.click(x, y+5) // under the last row
+	if h.topCursor(paneRules) != 0 || h.w.stacks[paneRules].Depth() != 2 {
+		t.Fatalf("a click under the rows did something:\n%s", h.view())
+	}
+}
+
+func TestClickOnTheModelDialog(t *testing.T) {
+	h := modelWs(t, twoTypeModel, Options{})
+	picks := h.w.overlay.top().(*modelDialog).picks
+	h.clickText("Another model file")
+	if picks.Cursor() != 1 || h.w.overlay.Depth() != 1 {
+		t.Fatalf("first click: cursor %d:\n%s", picks.Cursor(), h.view())
+	}
+	h.clickText("Check against a model") // the card itself
+	if picks.Cursor() != 1 || h.w.overlay == nil || h.w.overlay.Depth() != 1 {
+		t.Fatalf("a click on the card did something:\n%s", h.view())
+	}
+	h.clickText("Another model file")
+	if _, ok := h.w.overlay.top().(*fileBrowse); !ok {
+		t.Fatalf("second click: top %T", h.w.overlay.top())
+	}
+}
+
+func TestClickOnTheModelPicker(t *testing.T) {
+	h := narrowWs(t)
+	h.w.sess.Index = mapping.IndexModel(testModel())
+	openSelectedTuples(h)
+	h.press("enter", "tab", "ctrl+o")
+	c := h.topOf(paneRules).(*tupleForm)
+	if c.pick == nil {
+		t.Fatalf("no picker:\n%s", h.view())
+	}
+	h.clickText("Other…")
+	if c.pick == nil || c.pick.Selected().Title != "Other…" {
+		t.Fatalf("first click:\n%s", h.view())
+	}
+	h.clickText("Other…")
+	if c.pick != nil || h.topOf(paneRules) != c {
+		t.Fatalf("second click left the picker open:\n%s", h.view())
+	}
+}
+
+// formCases opens each of the forms with more than one field.
+var formCases = map[string]struct {
+	pane  pane
+	open  func(*wsHarness)
+	label string // of the field to click
+	want  int
+}{
+	"trigger":  {paneRules, func(h *wsHarness) { openPart(h, 0) }, "When (expression)", 1},
+	"variable": {paneRules, func(h *wsHarness) { openPart(h, 2); h.press("a") }, "Expression", 1},
+	"iterator": {paneRules, func(h *wsHarness) { openPart(h, 3); h.press("down", "enter") }, "Source (expression)", 0},
+	"filter":   {paneRules, func(h *wsHarness) { openPart(h, 4); h.press("a") }, "Object", 2},
+	"tuple":    {paneRules, func(h *wsHarness) { openSelectedTuples(h); h.press("enter") }, "Object", 2},
+	"expect":   {paneTests, func(h *wsHarness) { h.press("3", "enter", "a") }, "Relation", 1},
+}
+
+// formOnTop is the form of pane p's top component.
+func (h *wsHarness) formOnTop(p pane) *field.Form {
+	switch c := h.topOf(p).(type) {
+	case *triggerForm:
+		return c.form
+	case *varForm:
+		return c.form
+	case *iterForm:
+		return c.form
+	case *filterForm:
+		return c.form
+	case *tupleForm:
+		return c.form
+	case *expectForm:
+		return c.form
+	}
+	h.t.Fatalf("top is %T, not a form:\n%s", h.topOf(p), h.view())
+	return nil
+}
+
+// A click moves the keyboard to a field and nothing else: what was typed
+// stays, and the form neither submits nor closes.
+func TestClickOnAFormField(t *testing.T) {
+	for name, tc := range formCases {
+		h := narrowWs(t)
+		tc.open(h)
+		h.typeText("x")
+		f, depth := h.formOnTop(tc.pane), h.w.stacks[tc.pane].Depth()
+		values, from := f.Values(), f.FocusedIndex()
+		for range 2 { // the second click is on the focused field
+			h.clickText(tc.label)
+			if f.FocusedIndex() != tc.want || !slices.Equal(f.Values(), values) || f.Completed() ||
+				h.w.stacks[tc.pane].Depth() != depth || h.formOnTop(tc.pane) != f {
+				t.Errorf("%s: field %d of %q, depth %d:\n%s", name, f.FocusedIndex(), f.Values(),
+					h.w.stacks[tc.pane].Depth(), h.view())
+			}
+		}
+		h.typeText("y")
+		if got := f.Values(); got[from] != values[from] || got[tc.want] == values[tc.want] {
+			t.Errorf("%s: typing after the click gave %q, from %q", name, got, values)
+		}
+	}
+}
+
+func TestClickOnASelectFieldOnlyFocusesIt(t *testing.T) {
+	h := narrowWs(t)
+	openSelectedTuples(h)
+	h.press("enter")
+	f := h.formOnTop(paneRules)
+	values := f.Values()
+	x, y := cellOf(t, h.view(), "Action")
+	h.click(x, y+1) // on the choices
+	h.click(x, y+1)
+	h.click(x, y+20) // under the form
+	if f.FocusedIndex() != int(fieldAction) || !slices.Equal(f.Values(), values) {
+		t.Fatalf("field %d of %q:\n%s", f.FocusedIndex(), f.Values(), h.view())
+	}
+}
+
+// A form cut to its height is hit on the rows it shows.
+func TestClickOnAScrolledForm(t *testing.T) {
+	h := narrowWs(t)
+	h.resize(60, 16)
+	openSelectedTuples(h)
+	h.press("enter", "tab", "tab", "tab")
+	f := h.formOnTop(paneRules)
+	h.view()
+	if f.FieldAt(0) == 0 {
+		t.Fatalf("the form is not scrolled:\n%s", h.view())
+	}
+	h.clickText("Object")
+	if f.FocusedIndex() != int(fieldObject) {
+		t.Fatalf("field %d:\n%s", f.FocusedIndex(), h.view())
+	}
+}
+
+// With something being typed the wheel would move the caret, the field or
+// leave the filter, so it does nothing.
+func TestWheelWhileTyping(t *testing.T) {
+	still := func(t *testing.T, name string, h *wsHarness) {
+		t.Helper()
+		before := h.view()
+		for _, b := range []tea.MouseButton{tea.MouseWheelDown, tea.MouseWheelUp} {
+			h.wheel(b, 60, 15)
+			if h.view() != before {
+				t.Errorf("%s: the wheel changed the screen:\n%s", name, h.view())
+				return
+			}
+		}
+	}
+	h := narrowWs(t)
+	openPart(h, 0)
+	still(t, "form", h)
+
+	h = narrowWs(t)
+	h.press("/")
+	h.typeText("member")
+	h.run()
+	still(t, "filter", h)
+
+	h = narrowWs(t)
+	h.w.openOverlay(OpenRules(h.w.sess), nil)
+	h.press("/")
+	h.typeText("member")
+	h.run()
+	still(t, "filter in a dialog", h)
+
+	s := newStartHarness(t, map[string]string{"found.yaml": miniMapping})
+	s.choose("New from Auth0")
+	s.press("enter", "/")
+	s.typeText("org")
+	before := s.view()
+	s.send(tea.MouseWheelMsg{X: 50, Y: 10, Button: tea.MouseWheelDown})
+	if !s.s.st.Typing() || s.view() != before {
+		t.Errorf("start screen filter: the wheel changed the screen:\n%s", s.view())
+	}
+}
+
+func TestWheelOverTheBars(t *testing.T) {
+	h := narrowWs(t)
+	for _, y := range []int{0, 1, 39} {
+		h.wheel(tea.MouseWheelDown, 50, y)
+		if h.rulesCursor() != 0 {
+			t.Fatalf("the wheel on row %d moved the list", y)
+		}
+	}
+	s := newStartHarness(t, map[string]string{"found.yaml": miniMapping})
+	on := s.selected()
+	for _, y := range []int{0, 1, s.s.height - 1} {
+		s.send(tea.MouseWheelMsg{X: 50, Y: y, Button: tea.MouseWheelDown})
+		if s.selected() != on {
+			t.Fatalf("start screen: the wheel on row %d moved the list", y)
+		}
+	}
+}
+
+// A paste box is the whole pane: there is nothing in it to click.
+func TestAPasteBoxTakesNoClick(t *testing.T) {
+	sess := NewSession(context.Background(), &mapping.Document{}, nil)
+	for _, c := range []component{newEventPaste(sess), newApplyPaste(sess)} {
+		st := newStack(sess, c)
+		st.View(60, 10)
+		if res, _, _ := st.Click(3, 2); res != ClickNothing {
+			t.Errorf("%T: %v", c, res)
+		}
 	}
 }

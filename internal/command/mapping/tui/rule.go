@@ -14,9 +14,10 @@ import (
 // ruleSpoke is one rule's hub: six rows, each annotated with a summary and its
 // first problem, so the hub doubles as the rule's checklist.
 type ruleSpoke struct {
-	s   *Session
-	at  Focus
-	hub *picker.Picker
+	s     *Session
+	at    Focus
+	hub   *picker.Picker
+	shown pickerView
 }
 
 func newRuleSpoke(s *Session, at Focus) *ruleSpoke {
@@ -179,7 +180,9 @@ func (c *ruleSpoke) key(k tea.KeyPressMsg) {
 	}
 }
 
-func (c *ruleSpoke) View(width, height int) string { return pickerWindow(c.hub, width, height) }
+func (c *ruleSpoke) click(_, y int) (ClickResult, tea.Cmd) { return c.shown.click(c.hub, y), nil }
+
+func (c *ruleSpoke) View(width, height int) string { return c.shown.draw(c.hub, width, height) }
 
 func (c *ruleSpoke) Keys() []string {
 	if c.s.ReadOnly {
@@ -234,9 +237,10 @@ func (c *ruleSpoke) focus() Focus { return c.at }
 
 // actionPick sets the action for the whole rule, or leaves it per tuple.
 type actionPick struct {
-	s    *Session
-	at   Focus
-	pick *picker.Picker
+	s     *Session
+	at    Focus
+	pick  *picker.Picker
+	shown pickerView
 }
 
 func newActionPick(s *Session, at Focus) *actionPick {
@@ -285,7 +289,9 @@ func (c *actionPick) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, nil
 }
 
-func (c *actionPick) View(width, height int) string { return pickerWindow(c.pick, width, height) }
+func (c *actionPick) click(_, y int) (ClickResult, tea.Cmd) { return c.shown.click(c.pick, y), nil }
+
+func (c *actionPick) View(width, height int) string { return c.shown.draw(c.pick, width, height) }
 
 func (c *actionPick) Keys() []string {
 	return []string{"↑↓ move", "↵ select", "esc back", "? help"}

@@ -40,6 +40,7 @@ type modelDialog struct {
 	dir    string
 	beside string // the model file found beside the mapping, or ""
 	picks  *picker.Picker
+	shown  pickerView
 }
 
 // besideModels are the names looked for next to the mapping, in order.
@@ -116,7 +117,9 @@ func (c *modelDialog) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, nil
 }
 
-func (c *modelDialog) View(width, height int) string { return pickerWindow(c.picks, width, height) }
+func (c *modelDialog) click(_, y int) (ClickResult, tea.Cmd) { return c.shown.click(c.picks, y), nil }
+
+func (c *modelDialog) View(width, height int) string { return c.shown.draw(c.picks, width, height) }
 
 func (c *modelDialog) Keys() []string {
 	return []string{"↑↓ choose", "↵ select", "esc keep current"}

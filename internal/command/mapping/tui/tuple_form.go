@@ -57,6 +57,7 @@ type tupleForm struct {
 	form      *field.Form
 	pick      *picker.Picker // the ctrl+o model picker; nil while closed
 	pickField tupleField
+	shown     pickerView
 	pathField int // the field a ctrl+p path goes into
 	ctxKeys   []string
 }
@@ -247,9 +248,17 @@ func (c *tupleForm) keyPick(k tea.KeyPressMsg) {
 	}
 }
 
+// click is on the picker while it is open, else on the form under it.
+func (c *tupleForm) click(_, y int) (ClickResult, tea.Cmd) {
+	if c.pick != nil {
+		return c.shown.click(c.pick, y), nil
+	}
+	return clickForm(c.form, y)
+}
+
 func (c *tupleForm) View(width, height int) string {
 	if c.pick != nil {
-		return pickerWindow(c.pick, width, height)
+		return c.shown.draw(c.pick, width, height)
 	}
 	c.form.SetWidth(width)
 	if len(c.ctxKeys) == 0 {

@@ -72,17 +72,33 @@ func (p *Picker) View(width int) string { return p.ViewRows(width, 0) }
 // ViewRows renders the rows in at most rows lines (0 means no limit). When
 // they do not all fit it windows them around the selected row.
 func (p *Picker) ViewRows(width, rows int) string {
-	var lines []string
-	cursorAt, cursorLen := 0, 1
+	lines, items := p.Lines(width)
+	if rows > 0 && len(lines) > rows {
+		cursorAt, cursorLen := 0, 0
+		for at, i := range items {
+			if i == p.cursor {
+				if cursorLen == 0 {
+					cursorAt = at
+				}
+				cursorLen++
+			}
+		}
+		start := cursorAt - (rows-max(cursorLen, 1))/2
+		start = max(min(start, len(lines)-rows), 0)
+		lines = lines[start : start+rows]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// Lines is every line of the view, and the row each one belongs to: what a
+// host that windows or clicks the picker needs.
+func (p *Picker) Lines(width int) (lines []string, items []int) {
 	for i, it := range p.items {
 		// A title wider than the row wraps under its own first word, not at
 		// column 0 where it would read as a row of its own.
 		title := []string{it.Title}
 		if width > 2 {
 			title = strings.Split(lipgloss.Wrap(it.Title, width-2, ""), "\n")
-		}
-		if i == p.cursor {
-			cursorAt, cursorLen = len(lines), len(title)
 		}
 		for j, t := range title {
 			switch {
@@ -97,17 +113,12 @@ func (p *Picker) ViewRows(width, rows int) string {
 		}
 		if it.Desc != "" {
 			lines = append(lines, "    "+lipgloss.NewStyle().Foreground(style.Faintc).Render(Clamp(it.Desc, width-4)))
-			if i == p.cursor {
-				cursorLen++
-			}
+		}
+		for len(items) < len(lines) {
+			items = append(items, i)
 		}
 	}
-	if rows > 0 && len(lines) > rows {
-		start := cursorAt - (rows-cursorLen)/2
-		start = max(min(start, len(lines)-rows), 0)
-		lines = lines[start : start+rows]
-	}
-	return strings.Join(lines, "\n")
+	return lines, items
 }
 
 // Clamp truncates s to w display cells, marking the cut with an ellipsis. A

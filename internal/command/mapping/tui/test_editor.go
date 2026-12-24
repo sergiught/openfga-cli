@@ -34,6 +34,7 @@ type testEditor struct {
 	items []picker.Item
 	refs  []testRow
 	res   TestResults
+	shown pickerView
 }
 
 func newTestEditor(s *Session, at Focus, i int) *testEditor {
@@ -231,12 +232,14 @@ func sameExpectations(a, b mapping.TestCase) bool {
 		slices.Equal(a.ExpectTupleFilters, b.ExpectTupleFilters)
 }
 
+func (c *testEditor) click(_, y int) (ClickResult, tea.Cmd) { return c.shown.click(c.hub, y), nil }
+
 // View keeps the cursor's row on screen: a test can expect more tuples than
 // the pane has lines, and the picker draws every row.
 func (c *testEditor) View(width, height int) string {
 	// The picker clamps a row's description, not its title; an expected tuple
 	// is as long as the ids in it.
-	return lipgloss.NewStyle().MaxWidth(width).Render(pickerWindow(c.hub, width, height))
+	return lipgloss.NewStyle().MaxWidth(width).Render(c.shown.draw(c.hub, width, height))
 }
 
 // Keys offers ↵ and d only where they act: ↵ edits the name, the event and
@@ -436,6 +439,8 @@ func (c *expectForm) commit() {
 	tc.ExpectTuples = append(tc.ExpectTuples, t)
 	c.s.post(docChangedMsg{})
 }
+
+func (c *expectForm) click(_, y int) (ClickResult, tea.Cmd) { return clickForm(c.form, y) }
 
 func (c *expectForm) View(width, height int) string {
 	c.form.SetWidth(width)

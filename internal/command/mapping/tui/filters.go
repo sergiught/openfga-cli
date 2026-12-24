@@ -316,6 +316,8 @@ func (c *filterForm) commit() {
 	c.s.post(docChangedMsg{})
 }
 
+func (c *filterForm) click(_, y int) (ClickResult, tea.Cmd) { return clickForm(c.form, y) }
+
 func (c *filterForm) View(width, height int) string {
 	c.form.SetWidth(width)
 	c.form.SetHeight(height)

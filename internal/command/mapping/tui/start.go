@@ -336,7 +336,7 @@ func (c *start) View(width, height int) string {
 
 // A heading row is not a choice.
 func (c *start) click(_, y int) (ClickResult, tea.Cmd) {
-	if i := c.list.IndexAt(y); y >= 0 && i >= 0 {
+	if i := c.list.IndexAt(y); i >= 0 {
 		if it, ok := c.list.Model.VisibleItems()[i].(uilist.Item); ok && it.Filter == headingFilter {
 			return ClickNothing, nil
 		}
