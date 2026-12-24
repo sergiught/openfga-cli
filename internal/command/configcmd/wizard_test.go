@@ -3,6 +3,7 @@ package configcmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -1006,5 +1007,267 @@ func TestWizardUnreadableKeyringSaysSo(t *testing.T) {
 	}
 	if m.values.auth.Token != saved(t).Auth.Token {
 		t.Fatalf("token = %q", m.values.auth.Token)
+	}
+}
+
+// toStoreList walks a new profile, without sign-in, to the store list.
+func toStoreList(t *testing.T, fake *fakeProber, w, h int) *wizardModel {
+	t.Helper()
+	m := newTestWizard(fake)
+	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	send(m, key("enter"))
+	send(m, key("enter"))
+	m.authPick.SetCursor(3) // None
+	_, cmd := m.Update(key("enter"))
+	send(m, reply(t, cmd))
+	send(m, key("enter"))
+	if m.step != stepStore || m.storeManual {
+		t.Fatalf("step = %d", m.step)
+	}
+	return m
+}
+
+func typeText(m *wizardModel, s string) {
+	for _, r := range s {
+		send(m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+}
+
+// hundredStores is a full probe: alpha-* and "Jack K" among many others.
+func hundredStores() *fakeProber {
+	fake := &fakeProber{modelList: []openfga.AuthorizationModel{{ID: "01MAAA"}, {ID: "01MBBB"}, {ID: "01MBCC"}}}
+	for i := range 97 {
+		fake.storeList = append(fake.storeList, openfga.Store{ID: fmt.Sprintf("01S%03d", i), Name: fmt.Sprintf("team-%d", i)})
+	}
+	fake.storeList = append(fake.storeList,
+		openfga.Store{ID: "01XA", Name: "Alpha-one"},
+		openfga.Store{ID: "01XB", Name: "alpha-two"},
+		openfga.Store{ID: "01XC", Name: "Jack K"},
+	)
+	return fake
+}
+
+func TestWizardFilter(t *testing.T) {
+	const manual, skip = "Enter a store ID manually", "Skip — no store yet"
+	view := func(m *wizardModel) string { return ansi.Strip(m.viewString()) }
+	wantView := func(t *testing.T, m *wizardModel, want ...string) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(view(m), w) {
+				t.Fatalf("no %q:\n%s", w, view(m))
+			}
+		}
+	}
+
+	t.Run("matches name or ID, any case", func(t *testing.T) {
+		m := toStoreList(t, hundredStores(), 90, 40)
+		wantView(t, m, "100 stores available", "/ filter")
+		send(m, key("/"))
+		typeText(m, "ALPHA")
+		wantView(t, m, "2 of 100 stores", "Alpha-one", "alpha-two", manual, skip)
+		if m.storePick.Len() != 4 || m.storePick.Selected().Value != "01XA" {
+			t.Fatalf("len=%d selected=%+v", m.storePick.Len(), m.storePick.Selected())
+		}
+		send(m, key("down"))
+		send(m, key("enter"))
+		if m.step != stepModel || m.values.storeID != "01XB" {
+			t.Fatalf("step=%d store=%q", m.step, m.values.storeID)
+		}
+	})
+
+	t.Run("letters and space are text", func(t *testing.T) {
+		m := toStoreList(t, hundredStores(), 90, 40)
+		send(m, key("/"))
+		typeText(m, "jack k")
+		if m.query != "jack k" || m.storePick.Selected().Value != "01XC" {
+			t.Fatalf("query=%q selected=%+v", m.query, m.storePick.Selected())
+		}
+		send(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+		if m.query != "jack " || m.step != stepStore {
+			t.Fatalf("query=%q step=%d", m.query, m.step)
+		}
+	})
+
+	t.Run("cursor keeps its item while it matches", func(t *testing.T) {
+		m := toStoreList(t, hundredStores(), 90, 40)
+		send(m, key("/"))
+		typeText(m, "alpha")
+		send(m, key("down")) // alpha-two
+		typeText(m, "-")
+		if m.storePick.Selected().Value != "01XB" {
+			t.Fatalf("selected=%+v", m.storePick.Selected())
+		}
+		send(m, key("esc"))
+		if m.query != "" || m.step != stepStore || m.storePick.Len() != 102 || m.storePick.Selected().Value != "01XB" {
+			t.Fatalf("query=%q step=%d selected=%+v", m.query, m.step, m.storePick.Selected())
+		}
+		send(m, key("esc"))
+		if m.step != stepProbe {
+			t.Fatalf("second esc: step = %d", m.step)
+		}
+	})
+
+	t.Run("no match saves nothing on one Enter", func(t *testing.T) {
+		m := toStoreList(t, hundredStores(), 90, 40)
+		send(m, key("/"))
+		typeText(m, "zzz")
+		wantView(t, m, "no match", "0 of 100 stores", manual, skip)
+		if m.storePick.Selected().Value != valManual {
+			t.Fatalf("selected=%+v", m.storePick.Selected())
+		}
+		send(m, key("enter"))
+		if m.step != stepStore || m.storeManual || m.done {
+			t.Fatalf("step=%d manual=%v", m.step, m.storeManual)
+		}
+		wantView(t, m, "no match", "esc clear", "/ filter")
+		send(m, key("j")) // typing is over, so this moves
+		if m.query != "zzz" || m.storePick.Selected().Value != valNone {
+			t.Fatalf("query=%q selected=%+v", m.query, m.storePick.Selected())
+		}
+		send(m, key("k"))
+		send(m, key("enter"))
+		if !m.storeManual {
+			t.Fatal("second Enter did not run the action row")
+		}
+		// The list is whole again on the way back.
+		send(m, key("esc"))
+		if m.storeManual || m.query != "" || m.storePick.Len() != 102 {
+			t.Fatalf("manual=%v query=%q len=%d", m.storeManual, m.query, m.storePick.Len())
+		}
+	})
+
+	t.Run("pasted ID", func(t *testing.T) {
+		m := toStoreList(t, hundredStores(), 90, 40)
+		send(m, key("/"))
+		send(m, tea.PasteMsg{Content: "01S042\n"})
+		wantView(t, m, "1 of 100 stores", "team-42")
+		send(m, key("enter"))
+		if m.values.storeID != "01S042" {
+			t.Fatalf("store = %q", m.values.storeID)
+		}
+	})
+
+	t.Run("a list cut at its cap says so", func(t *testing.T) {
+		m := toStoreList(t, hundredStores(), 44, 16)
+		m.capped = true
+		send(m, key("/"))
+		typeText(m, "alpha")
+		wantView(t, m, "/ alpha_", "2 of first 100")
+	})
+
+	t.Run("models", func(t *testing.T) {
+		m := toStoreList(t, hundredStores(), 90, 40)
+		_, cmd := m.Update(key("enter"))
+		send(m, reply(t, cmd))
+		wantView(t, m, "/ filter", "Pick an authorization model")
+		send(m, key("/"))
+		typeText(m, "mb")
+		wantView(t, m, "2 of 3 models", "01MBBB", "01MBCC", "Always use the latest model", "Enter a model ID manually")
+		if strings.Contains(view(m), "01MAAA") || m.modelPick.Selected().Value != "01MBBB" {
+			t.Fatalf("selected=%+v:\n%s", m.modelPick.Selected(), view(m))
+		}
+		send(m, key("enter"))
+		if m.step != stepReview || m.values.modelID != "01MBBB" {
+			t.Fatalf("step=%d model=%q", m.step, m.values.modelID)
+		}
+	})
+
+	t.Run("the card keeps its height", func(t *testing.T) {
+		for _, sz := range [][2]int{{44, 16}, {60, 20}, {90, 30}, {90, 60}} {
+			for _, list := range []string{"stores", "few stores", "models"} {
+				fake := hundredStores()
+				if list == "few stores" {
+					fake.storeList = fake.storeList[:3]
+				}
+				m := toStoreList(t, fake, sz[0], sz[1])
+				if list == "models" {
+					_, cmd := m.Update(key("enter"))
+					send(m, reply(t, cmd))
+				}
+				// The top and bottom of the card, and the footer.
+				frame := func() (top, bottom int) {
+					lines := strings.Split(view(m), "\n")
+					if len(lines) != sz[1] {
+						t.Fatalf("%s %v: %d rows:\n%s", list, sz, len(lines), view(m))
+					}
+					for i, l := range lines {
+						if ansi.StringWidth(l) > sz[0] {
+							t.Fatalf("%s %v: wide row %q", list, sz, l)
+						}
+						if strings.Contains(l, "╭") {
+							top = i
+						}
+						if strings.Contains(l, "╰") {
+							bottom = i
+						}
+					}
+					return top, bottom
+				}
+				top, bottom := frame()
+				send(m, key("/"))
+				for _, r := range "team-9zzzzzzzzzzzzzzzzzzzzzzzz" {
+					typeText(m, string(r))
+					if a, b := frame(); a != top || b != bottom {
+						t.Fatalf("%s %v %q: card %d..%d, want %d..%d\n%s", list, sz, m.query, a, b, top, bottom, view(m))
+					}
+				}
+				wantView(t, m, "zzz", "of ", "esc clear")
+			}
+		}
+	})
+
+	t.Run("unlisted store and names from the server", func(t *testing.T) {
+		p := oldProfile(config.Auth{})
+		p.StoreID = "01GONE"
+		m, _, fake := existingWizard(t, profileCLI(t, p))
+		fake.storeList = []openfga.Store{{ID: "01S1", Name: "evil\x1b]0;owned\x07name"}}
+		m.Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+		send(m, reply(t, openRow(t, m, rowStore)))
+		if raw := m.viewString(); strings.Contains(raw, "\x1b]0;") {
+			t.Fatalf("escape drawn: %q", raw)
+		}
+		send(m, key("/"))
+		typeText(m, "gone")
+		wantView(t, m, "Unlisted store", "01GONE", "1 of 2 stores")
+		// On a trip esc clears the filter first, then goes back to Review.
+		send(m, key("esc"))
+		if m.step != stepStore || m.query != "" {
+			t.Fatalf("step=%d query=%q", m.step, m.query)
+		}
+		send(m, key("esc"))
+		if m.step != stepReview {
+			t.Fatalf("step = %d", m.step)
+		}
+	})
+
+	t.Run("no filter without a list", func(t *testing.T) {
+		m := toStoreList(t, hundredStores(), 90, 40)
+		send(m, key("up"))
+		send(m, key("up"))
+		send(m, key("enter")) // manual entry
+		send(m, key("/"))
+		if m.typing || m.storeForm.Values()[0] != "/" || strings.Contains(view(m), "/ filter") {
+			t.Fatalf("typing=%v value=%q:\n%s", m.typing, m.storeForm.Values(), view(m))
+		}
+	})
+}
+
+func TestWizardFilterIsGoneAfterBack(t *testing.T) {
+	m := toStoreList(t, hundredStores(), 90, 40)
+	send(m, key("/"))
+	typeText(m, "alpha")
+	_, cmd := m.Update(key("enter"))
+	send(m, reply(t, cmd))
+	send(m, key("/"))
+	typeText(m, "mbc")
+	send(m, key("enter")) // pick -> review
+	send(m, key("esc"))   // -> the model step again
+	send(m, modelsMsg{attempt: m.attempt, models: hundredStores().modelList})
+	if m.typing || m.query != "" || m.modelPick.Len() != 5 {
+		t.Fatalf("models: typing=%v query=%q len=%d", m.typing, m.query, m.modelPick.Len())
+	}
+	send(m, key("esc"))
+	if m.step != stepStore || m.typing || m.query != "" || m.storePick.Len() != 102 {
+		t.Fatalf("stores: step=%d query=%q len=%d", m.step, m.query, m.storePick.Len())
 	}
 }

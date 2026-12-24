@@ -141,6 +141,11 @@ type wizardModel struct {
 	width, height int
 	values        wizardValues
 
+	// The filter over the store or model list: typing while it takes text.
+	typing bool
+	query  string
+	items  []picker.Item // that list before filtering
+
 	row  int     // Review's cursor
 	trip *detour // nil unless a Review row was opened and Review not reached again
 
@@ -271,6 +276,9 @@ func (m *wizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if f := m.activeForm(); f != nil {
 			return m, f.Update(msg)
 		}
+		if m.typing {
+			m.typeFilter(msg.Content)
+		}
 	}
 	return m, nil
 }
@@ -301,6 +309,10 @@ func (m *wizardModel) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.cancelled = true
 		return m, tea.Quit
 	case "esc":
+		if m.filtered() {
+			m.clearFilter()
+			return m, nil
+		}
 		return m, m.back()
 	}
 
@@ -429,11 +441,13 @@ func (m *wizardModel) onStoreKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	}
-	cmd, done := m.pickerKey(m.storePick, k)
+	cmd, done := m.listKey(m.storePick, k)
 	if !done {
 		return m, cmd
 	}
-	switch sel := m.storePick.Selected(); sel.Value {
+	sel := m.storePick.Selected()
+	m.clearFilter() // manual entry comes back to the whole list
+	switch sel.Value {
 	case valManual:
 		m.storeManual = true
 		return m, m.storeForm.Init()
@@ -458,11 +472,13 @@ func (m *wizardModel) onModelKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	}
-	cmd, done := m.pickerKey(m.modelPick, k)
+	cmd, done := m.listKey(m.modelPick, k)
 	if !done {
 		return m, cmd
 	}
-	switch sel := m.modelPick.Selected(); sel.Value {
+	sel := m.modelPick.Selected()
+	m.clearFilter()
+	switch sel.Value {
 	case valManual:
 		m.modelManual = true
 		return m, m.modelForm.Init()
@@ -488,6 +504,7 @@ func (m *wizardModel) afterStore() tea.Cmd {
 
 // enter transitions to step s and returns the command that starts it.
 func (m *wizardModel) enter(s step) tea.Cmd {
+	m.typing, m.query = false, "" // a list is shown whole when its step opens
 	m.step = s
 	switch s {
 	case stepConnection:
@@ -665,7 +682,9 @@ func (m *wizardModel) buildStoreStep() {
 	}
 	items := make([]picker.Item, 0, len(m.stores)+2)
 	for _, s := range m.stores {
-		items = append(items, picker.Item{Title: s.Name, Desc: s.ID, Value: s.ID})
+		items = append(items, picker.Item{
+			Title: style.SanitizeTerminal(s.Name), Desc: style.SanitizeTerminal(s.ID), Value: s.ID,
+		})
 	}
 	items = append(items,
 		picker.Item{Title: "Enter a store ID manually", Value: valManual},
@@ -673,9 +692,9 @@ func (m *wizardModel) buildStoreStep() {
 	)
 	// The default must be on the list, or Enter would change the store.
 	if def != "" && !slices.ContainsFunc(items, func(it picker.Item) bool { return it.Value == def }) {
-		items = append([]picker.Item{{Title: "Unlisted store", Desc: def, Value: def}}, items...)
+		items = append([]picker.Item{{Title: "Unlisted store", Desc: style.SanitizeTerminal(def), Value: def}}, items...)
 	}
-	m.storePick = picker.New(items)
+	m.items, m.storePick = items, picker.New(items)
 	// Pre-select the flag's or the profile's store; a profile saved with no
 	// store starts on Skip.
 	if _, today := m.today(); def != "" || today || m.sameServer() {
@@ -697,14 +716,16 @@ func (m *wizardModel) buildModelPicker() {
 		if i == 0 {
 			desc = "latest · schema " + mod.SchemaVersion
 		}
-		items = append(items, picker.Item{Title: mod.ID, Desc: desc, Value: mod.ID})
+		items = append(items, picker.Item{
+			Title: style.SanitizeTerminal(mod.ID), Desc: style.SanitizeTerminal(desc), Value: mod.ID,
+		})
 	}
 	def := m.defaultModel()
 	if def != "" && !slices.ContainsFunc(items, func(it picker.Item) bool { return it.Value == def }) {
-		items = append(items, picker.Item{Title: def, Desc: "not in the list", Value: def})
+		items = append(items, picker.Item{Title: style.SanitizeTerminal(def), Desc: "not in the list", Value: def})
 	}
 	items = append(items, picker.Item{Title: "Enter a model ID manually", Value: valManual})
-	m.modelPick = picker.New(items)
+	m.items, m.modelPick = items, picker.New(items)
 	if def != "" {
 		for i, it := range items {
 			if it.Value == def {

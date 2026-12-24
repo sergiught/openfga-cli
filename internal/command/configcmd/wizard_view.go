@@ -90,6 +90,13 @@ func (m *wizardModel) viewString() string {
 	}
 	titleLine = ansi.Truncate(titleLine, inner, "…")
 	sub := style.Subtitle.Render(ansi.Wrap(info.subtitle, inner, ""))
+	// The model list has no count row, so its filter takes the subtitle's, or
+	// the title's where there is no subtitle.
+	lastTitle := titleLine
+	if m.step == stepModel && m.filtered() {
+		sub = m.filterLine(inner)
+		lastTitle = sub
+	}
 	head := titleLine + "\n" + sub
 
 	// Rows around the body: card border and padding (4) and the footer (1).
@@ -106,7 +113,7 @@ func (m *wizardModel) viewString() string {
 		name + "\n\n" + head + "\n\n",
 		head + "\n\n",
 		head + "\n",
-		titleLine + "\n", // last: the subtitle repeats what the body says
+		lastTitle + "\n", // last: the subtitle repeats what the body says
 	}
 	natural := lipgloss.Height(m.stepBody(inner, 0))
 	header, rows := tiers[len(tiers)-1], 0
@@ -232,10 +239,13 @@ func (m *wizardModel) storeBody(cw, rows int) string {
 	}
 	head := lipgloss.NewStyle().Foreground(style.Faintc).Render(
 		fmt.Sprintf("%d store%s available", len(m.stores), plural(len(m.stores))))
-	if rows < unbounded && rows >= 4 {
-		return head + "\n\n" + m.storePick.ViewRows(cw, rows-2)
+	if m.filtered() {
+		head = m.filterLine(cw)
 	}
-	return m.storePick.ViewRows(cw, rows)
+	if rows < unbounded && rows >= 4 {
+		return head + "\n\n" + m.listView(m.storePick, cw, rows-2)
+	}
+	return m.listView(m.storePick, cw, rows)
 }
 
 func (m *wizardModel) modelBody(cw, rows int) string {
@@ -253,7 +263,7 @@ func (m *wizardModel) modelBody(cw, rows int) string {
 		return lipgloss.NewStyle().Foreground(style.Muted).Render("This store has no models yet.") +
 			"\n\n" + m.modelPick.ViewRows(cw, rows-2)
 	}
-	return m.modelPick.ViewRows(cw, rows)
+	return m.listView(m.modelPick, cw, rows)
 }
 
 func (m *wizardModel) reviewBody(cw int) string {
@@ -295,6 +305,16 @@ func (m *wizardModel) reviewBody(cw int) string {
 		b.WriteString("\n\n" + lipgloss.NewStyle().Foreground(style.Amber).Width(cw).Render(text))
 	}
 	return b.String()
+}
+
+// fitHints is a list's key hints. On a narrow card the move hint goes, so that
+// the footer does not cut esc off the end.
+func (m *wizardModel) fitHints(move string, rest ...string) []string {
+	all := append([]string{move}, rest...)
+	if lipgloss.Width(strings.Join(all, " ")) > m.contentWidth()+2 {
+		return rest
+	}
+	return all
 }
 
 // footer lays out the progress dots and the key hints in the card's width.
@@ -370,7 +390,21 @@ func (m *wizardModel) keys() []string {
 		if m.step == stepModel && m.modelLoading {
 			return []string{kc("esc") + " back"}
 		}
-		return []string{kc("↑↓") + " move", kc("↵") + " select", kc("esc") + " back"}
+		move, pick, back := kc("↑↓")+" move", kc("↵")+" select", kc("esc")+" back"
+		if m.list() == nil {
+			return []string{move, pick, back}
+		}
+		filter, clearIt := kc("/")+" filter", kc("esc")+" clear"
+		if m.typing {
+			if _, n := m.matching(); n == 0 {
+				return []string{kc("↵") + " done", clearIt}
+			}
+			return m.fitHints(move, pick, clearIt)
+		}
+		if m.query != "" {
+			return m.fitHints(move, pick, clearIt, filter)
+		}
+		return m.fitHints(move, pick, filter, back)
 	case stepProbe:
 		if !m.probed {
 			return []string{kc("esc") + " back"}
