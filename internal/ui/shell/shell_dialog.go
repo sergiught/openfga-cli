@@ -23,9 +23,9 @@ func (s *Shell) InDialog(x, y int) bool {
 	return x >= dx && x < dx+dw && y >= dy && y < dy+dh
 }
 
-// InBody reports whether screen row y is between the top bar and the status
-// row, where the sidebar and the panes are.
-func (s *Shell) InBody(y int) bool { return y >= topRows && y < s.height-statusHeight }
+// InBody reports whether screen row y is between the two bars and their rules,
+// where the sidebar and the panes are.
+func (s *Shell) InBody(y int) bool { return y >= topRows && y < s.height-s.bottomRows() }
 
 // DialogBodyOrigin is the screen cell the open dialog's body starts on, for
 // mouse hit-testing: past the border and padding, under the title.
@@ -41,10 +41,10 @@ func (s *Shell) DialogBodyOrigin() (int, int) {
 
 // dialogOrigin is the top-left screen cell of the dialog box: centred, but
 // never above the first body row (the top bar stays visible) and never so low
-// that it runs into the status row.
+// that it runs into the status bar or its rule.
 func (s *Shell) dialogOrigin(w, h int) (int, int) {
 	x, y := s.OverlayOrigin(w, h)
-	y = min(y, s.height-statusHeight-h)
+	y = min(y, s.height-s.bottomRows()-h)
 	return x, max(y, topRows)
 }
 

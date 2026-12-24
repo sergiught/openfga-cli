@@ -46,6 +46,38 @@ func TestTheSidebarLineMeetsTheTopRule(t *testing.T) {
 	}
 }
 
+// The rule over the status bar meets the line beside the sidebar from below. It
+// takes a row of the body, so a short terminal gives it up.
+func TestARuleOverTheStatusBarUnlessTheTerminalIsShort(t *testing.T) {
+	s := headedShell(110)
+	rows := frame(s)
+	at := s.sidebarOccupied()
+	if got, want := rows[28], strings.Repeat("─", at)+"┴"+strings.Repeat("─", 109-at); got != want {
+		t.Errorf("row over the status bar = %q, want %q", got, want)
+	}
+	if s.InBody(28) || !s.InBody(27) {
+		t.Error("the body must end over the rule")
+	}
+	s.SetToast("saved")
+	if got := frame(s)[28]; got != rows[28] {
+		t.Errorf("the toast covers the rule: %q", got)
+	}
+	s.SetToast("")
+	s.SetDialog("Tall", strings.Repeat("line\n", 60))
+	if got := frame(s)[28]; got != rows[28] {
+		t.Errorf("a tall dialog covers the rule: %q", got)
+	}
+	s.SetDialog("", "")
+	if got := frame(headedShell(60))[28]; got != strings.Repeat("─", 60) {
+		t.Errorf("no sidebar: row over the status bar = %q", got)
+	}
+
+	s.SetSize(110, shortHeight-1)
+	if row := frame(s)[shortHeight-3]; strings.Contains(row, "─") || !s.InBody(shortHeight-3) {
+		t.Errorf("short: row over the status bar = %q, want the body's", row)
+	}
+}
+
 // The heading and its rule replace the blank row, so the body starts where it
 // always did; a short terminal gives the rule up first.
 func TestTheHeadingHasARuleUnlessTheTerminalIsShort(t *testing.T) {
@@ -57,8 +89,8 @@ func TestTheHeadingHasARuleUnlessTheTerminalIsShort(t *testing.T) {
 	if got := pane(s, 3); got != strings.Repeat("─", w) {
 		t.Errorf("rule row = %q, want %d cells of rule", got, w)
 	}
-	if _, by := s.MainBodyOrigin(); by != 4 || h != 30-statusHeight-4 {
-		t.Errorf("body starts on row %d and has %d rows, want 4 and %d", by, h, 30-statusHeight-4)
+	if _, by := s.MainBodyOrigin(); by != 4 || h != 30-s.bottomRows()-4 {
+		t.Errorf("body starts on row %d and has %d rows, want 4 and %d", by, h, 30-s.bottomRows()-4)
 	}
 
 	s.SetSize(110, shortHeight-1)

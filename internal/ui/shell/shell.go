@@ -1,9 +1,10 @@
 // Package shell renders the notebook frame: a top bar (badge and pills), a
 // full-width rule, an unboxed sidebar of nav items beside
 // one dim divider and the main pane with its heading row, and a bottom status
-// bar, composited flat on a lipgloss canvas with no painted panel
-// backgrounds. The boxed exceptions are the centered modal dialog (over a dim
-// scrim) and the bottom-right toast, which layers on top of everything.
+// bar under a rule of its own, composited flat on a lipgloss canvas with no
+// painted panel backgrounds. The boxed exceptions are the centered modal dialog
+// (over a dim scrim) and the bottom-right toast, which layers on top of
+// everything.
 // Styling is driven by the active theme via the style package.
 package shell
 
@@ -237,9 +238,19 @@ func (s *Shell) OverlayOrigin(w, h int) (int, int) {
 // topRows is the number of rows above the body: the top bar and its rule.
 const topRows = 2
 
-// shortHeight is the terminal height under which the rule under the main
-// pane's heading is dropped so the body keeps room on a short terminal.
+// shortHeight is the terminal height under which the rules under the main
+// pane's heading and over the status bar are dropped, so the body keeps room on
+// a short terminal.
 const shortHeight = 24
+
+// bottomRows is the number of rows below the body: the status bar and, unless
+// the terminal is short, its rule.
+func (s *Shell) bottomRows() int {
+	if s.height < shortHeight {
+		return statusHeight
+	}
+	return statusHeight + 1
+}
 
 // New returns an empty shell.
 func New() *Shell { return &Shell{navGlide: -1, dialogP: 1, toastIn: 1, logoP: 1} }
@@ -295,7 +306,7 @@ func (s *Shell) sidebarOccupied() int {
 }
 
 func (s *Shell) bodyHeight() int {
-	h := s.height - statusHeight - topRows
+	h := s.height - s.bottomRows() - topRows
 	if h < 1 {
 		h = 1
 	}
@@ -349,6 +360,9 @@ func (s *Shell) View() string {
 	body := s.bodyHeight()
 	// First: the heading shows what the footer has no room for.
 	status := s.renderStatus()
+	if s.bottomRows() > statusHeight {
+		status = s.renderRule("┴") + "\n" + status
+	}
 	// Safety net: never emit more than height rows or wider than width. Any
 	// residual overflow would scroll the terminal and corrupt the layout.
 	base := clampFrame(
@@ -672,18 +686,18 @@ func (s *Shell) dimStatusBadge(row string, rest lipgloss.Style) (string, bool) {
 	return rest.Render(row[:at]) + pill + rest.Render(row[at+len(plain):]), true
 }
 
-// renderRule is a full-width dim hairline under the top bar. The line beside
-// the sidebar hangs from it.
-func (s *Shell) renderRule() string {
+// renderRule is a full-width dim hairline between the body and the bar over or
+// under it, with joint where the line beside the sidebar meets it.
+func (s *Shell) renderRule(joint string) string {
 	line := strings.Repeat("─", s.width)
 	if at := s.sidebarOccupied(); at > 0 && at < s.width {
-		line = strings.Repeat("─", at) + "┬" + strings.Repeat("─", s.width-at-1)
+		line = strings.Repeat("─", at) + joint + strings.Repeat("─", s.width-at-1)
 	}
 	return lipgloss.NewStyle().Foreground(style.Subtle).Render(line)
 }
 
 // renderTop is the top bar and its rule.
-func (s *Shell) renderTop() string { return s.renderTopBar() + "\n" + s.renderRule() }
+func (s *Shell) renderTop() string { return s.renderTopBar() + "\n" + s.renderRule("┬") }
 
 func (s *Shell) renderMain(height int) string {
 	mainTotal := s.width - s.sidebarOccupied()

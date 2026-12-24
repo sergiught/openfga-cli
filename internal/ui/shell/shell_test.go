@@ -2708,7 +2708,7 @@ func TestDialogGivesUpItsGapsBeforeScrolling(t *testing.T) {
 }
 
 func TestDialogSizeUsesTheGapRowsAtTheSmallestSizes(t *testing.T) {
-	for h, want := range map[int]int{10: 3, 11: 3, 12: 3, 13: 4, 14: 5, 24: 15} {
+	for h, want := range map[int]int{10: 3, 11: 3, 12: 3, 13: 4, 14: 5, 24: 14} {
 		s := New()
 		s.SetSize(40, h)
 		if _, got := s.DialogSize(); got != want {
