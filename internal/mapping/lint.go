@@ -74,7 +74,16 @@ func Lint(d *Document, ix *ModelIndex) []Problem {
 		ps = append(ps, lintVariables(i, r)...)
 		ps = append(ps, lintIterator(i, r)...)
 		ps = append(ps, lintFilters(i, r, ix)...)
-		ps = append(ps, lintShapes(i, r)...)
+		// A field another check already blocks on, such as a blank one, is
+		// reported once.
+		for _, p := range lintShapes(i, r) {
+			told := slices.ContainsFunc(ps, func(q Problem) bool {
+				return !q.Warning && q.Rule == p.Rule && q.Section == p.Section && q.Item == p.Item && q.Field == p.Field
+			})
+			if !told {
+				ps = append(ps, p)
+			}
+		}
 	}
 	return ps
 }
@@ -160,8 +169,7 @@ func lintTuples(i int, r Rule, ix *ModelIndex) []Problem {
 }
 
 // lintShapes reports the literal users and objects the server would refuse,
-// which mapper takes without complaint. It needs no model. A blank field is
-// left to the check that asks for it.
+// which mapper takes without complaint. It needs no model.
 func lintShapes(i int, r Rule) []Problem {
 	var ps []Problem
 	add := func(section string, item int, field, msg string) {
@@ -188,7 +196,7 @@ func lintShapes(i int, r Rule) []Problem {
 // CheckTuple for text that may still hold templates, and says nothing where a
 // template could make the text right.
 func objectShape(object string) string {
-	if strings.TrimSpace(object) == "" {
+	if object == "" {
 		return ""
 	}
 	colon := indexOutside(object, ':')
@@ -204,7 +212,7 @@ func objectShape(object string) string {
 // userShape is objectShape for a user. A filter may leave the id out, as in
 // "user:" or "group:#member", to read every user or userset of a type.
 func userShape(user string, filter bool) string {
-	if strings.TrimSpace(user) == "" {
+	if user == "" {
 		return ""
 	}
 	colon := indexOutside(user, ':')
@@ -231,7 +239,7 @@ func filterObjectShape(object string) string {
 		return fmt.Sprintf("the filter object %q needs a type before the colon, as in %q or %q",
 			object, "team:", "team:<id>")
 	case strings.Contains(object, "{{"): // known only at evaluation time
-	case strings.TrimSpace(object) != "" && !strings.Contains(object, ":"):
+	case object != "" && !strings.Contains(object, ":"):
 		// Neither a type nor an object: the filter covers no tuple, so a
 		// patch fails at apply and a delete changes nothing.
 		return fmt.Sprintf("the filter object %q needs a type: use %q for every %s, or %q",
@@ -412,7 +420,7 @@ func literalUserType(user string) (string, bool) {
 	rest := user[colon+1:]
 	if hash := indexOutside(rest, '#'); hash >= 0 {
 		relation := rest[hash+1:]
-		if strings.Contains(relation, "{{") {
+		if relation == "" || strings.Contains(relation, "{{") {
 			return "", false
 		}
 		return typ + "#" + relation, true
