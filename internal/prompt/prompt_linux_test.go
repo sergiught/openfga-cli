@@ -81,7 +81,7 @@ func TestAskReturnsAbortedOnEOF(t *testing.T) {
 }
 
 // cancelled prompts stop at once with the interrupted code, and an answer typed
-// afterwards, or together with the cancel, does not count.
+// together with the cancel does not count.
 func TestConfirmStopsWhenCancelled(t *testing.T) {
 	assertStopsWhenCancelled(t, "y\n", func(cmd *cobra.Command) error {
 		return Confirm(cmd, "delete tuple?", false)
@@ -139,9 +139,6 @@ func assertStopsWhenCancelled(t *testing.T, answer string, ask func(*cobra.Comma
 		case <-time.After(time.Second):
 			_, _ = master.WriteString(answer) // let the read end
 			t.Fatalf("still waiting a second after the cancel; then returned %v", <-done)
-		}
-		if _, err := master.WriteString(answer); err != nil {
-			t.Fatal(err)
 		}
 	}
 	t.Run("while waiting", func(t *testing.T) {

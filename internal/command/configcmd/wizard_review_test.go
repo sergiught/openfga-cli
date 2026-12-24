@@ -524,6 +524,24 @@ func TestWizardProbesANewSignInWithTheEnvironmentGrant(t *testing.T) {
 	}
 }
 
+// The footer of the Review must say what saving on another server drops.
+func TestWizardReviewWarnsBeforeOverwritingOnAnotherServer(t *testing.T) {
+	c := profileCLI(t, oldProfile(signIns()["api token"]))
+	m, _, _ := existingWizard(t, c)
+	m.seed.overwrite = true // as init sets it for a profile on disk
+	m.Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+	m.values.apiURL = serverB
+	for m.row != rowSave {
+		send(m, key("down"))
+	}
+	view := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(m.viewString()), "│", "")), " ")
+	for _, want := range []string{`New API URL: nothing is carried over from the old "prod" profile.`, "↵ overwrite"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("no %q:\n%s", want, view)
+		}
+	}
+}
+
 // An ID from the config file must not reach the terminal as it stands.
 func TestWizardReviewCleansIDs(t *testing.T) {
 	p := oldProfile(config.Auth{})
