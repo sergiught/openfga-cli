@@ -177,11 +177,11 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		if msg.Y == by {
 			if m.queryStripNarrow() {
 				// Only the active mode shows, between two cues.
-				if msg.X < bx+2 {
+				if msg.X <= bx {
 					m.cycleQueryMode(-1)
 					return m, nil
 				}
-				if w, _ := m.contentSize(); msg.X >= bx+len(queryModes[m.qmode])+2 && msg.X < bx+w {
+				if w, _ := m.contentSize(); msg.X > bx+queryModeWidth(queryModes[m.qmode]) && msg.X < bx+w {
 					m.cycleQueryMode(1)
 					return m, nil
 				}

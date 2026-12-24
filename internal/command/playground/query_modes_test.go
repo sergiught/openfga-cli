@@ -94,6 +94,21 @@ func TestQueryModeChipClickMatchesStrip(t *testing.T) {
 	}
 }
 
+// In the narrow strip the cues either side of the label switch modes, and the
+// label, its fill included, is the mode already in use.
+func TestNarrowQueryStripClicksMatchWhatIsDrawn(t *testing.T) {
+	base := atSize(t, 44, 34)
+	base.setQueryMode(1)
+	bx, by := base.sh.MainBodyOrigin()
+	fill := len(" " + queryModes[1] + " ")
+	for col, want := range map[int]int{0: 0, 1: 1, fill: 1, fill + 1: 2} {
+		nm, _ := base.Update(tea.MouseClickMsg{X: bx + col, Y: by, Button: tea.MouseLeft})
+		if got := nm.(Model).qmode; got != want {
+			t.Errorf("click col %d of %q selected mode %d, want %d", col, strings.Split(ansi.Strip(base.queryBody()), "\n")[0], got, want)
+		}
+	}
+}
+
 func TestTabSwitchesModeOnceTheFieldsLetGo(t *testing.T) {
 	m := queryModeModel(t)
 	press := func(k string) {

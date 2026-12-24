@@ -1127,8 +1127,8 @@ var stackedSize = tea.WindowSizeMsg{Width: 109, Height: 32}
 
 // TestQueryBodyUsesSubLabels verifies the stacked query body's result and history
 // blocks sit under plain dim "Result"/"Recent" sub-labels (no rule, no box),
-// and that nothing in the body paints a background: the mode pill, the form and
-// the history chips are all foreground-only.
+// and that nothing in the body paints a background but the mode in use and the
+// verdict: the form and the history chips are foreground-only.
 func TestQueryBodyUsesSubLabels(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("6")) // Query
@@ -1138,7 +1138,9 @@ func TestQueryBodyUsesSubLabels(t *testing.T) {
 	mm.history = []histEntry{{mode: "check", vals: [3]string{"user:anne", "viewer", "document:roadmap"}, ok: true}}
 	raw := mm.queryBody()
 	plain := stripANSIView(raw)
-	// The ALLOWED/DENIED verdict is a status badge, painted on purpose.
+	// The mode strip's fill and the ALLOWED/DENIED status badge are painted on
+	// purpose.
+	raw = raw[strings.Index(raw, "\n"):]
 	if i := strings.Index(raw, "ALLOWED"); i >= 0 {
 		raw = raw[:strings.LastIndex(raw[:i], "\n")] + raw[i+strings.Index(raw[i:], "\n"):]
 	}
