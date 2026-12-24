@@ -197,25 +197,34 @@ func seedFor(c *cli.CLI, name, apiURL, storeID, modelID string) wizardSeed {
 	seed.keptURL, seed.keptStore, seed.keptModel = p.APIURL, p.StoreID, p.ModelID
 	seed.headers, seed.auth = p.Headers, p.ResolvedAuth()
 	// Read the secrets as any command would, keyring and environment included.
-	r, err := c.Config.Resolve(config.Overrides{
+	o := config.Overrides{
 		Profile: name, ClientSecret: c.Overrides.ClientSecret, PrivateKey: c.Overrides.PrivateKey,
-	})
+	}
+	if seed.auth.Method == config.AuthAPIToken {
+		o.APIToken = c.Overrides.APIToken // it would replace any other sign-in whole
+	}
+	r, err := c.Config.Resolve(o)
 	seed.live, seed.liveErr = r.Auth, err
+	if err == nil {
+		seed.passed = o
+	}
 	return seed
 }
 
 // envSignIn is how the environment, or a token or secret passed for this run,
-// signs in without a profile. An empty profile resolves to just that; the zero
-// value means it brings no sign-in.
+// signs in without a profile. The zero value means it brings no sign-in.
 func envSignIn(c *cli.CLI) config.Auth {
-	o := c.Overrides
-	o.Profile = "none"
-	empty := config.Config{Profiles: map[string]config.Profile{o.Profile: {}}}
-	r, err := empty.Resolve(o)
-	if err != nil {
-		return config.Auth{}
-	}
-	return r.Auth
+	auth, _ := commandSignIn(config.Auth{}, c.Overrides)
+	return auth
+}
+
+// commandSignIn is how a command signs in with a profile that holds auth: what
+// the environment brings, and what is passed for the run, win over it.
+func commandSignIn(auth config.Auth, passed config.Overrides) (config.Auth, error) {
+	passed.Profile = "any"
+	cfg := config.Config{Profiles: map[string]config.Profile{passed.Profile: {Auth: auth}}}
+	r, err := cfg.Resolve(passed)
+	return r.Auth, err
 }
 
 // saveInit writes the profile init arrived at and makes it active. Headers are

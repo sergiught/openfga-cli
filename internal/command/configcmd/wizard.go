@@ -91,6 +91,8 @@ type wizardSeed struct {
 	// liveErr says why they could not be read.
 	live    config.Auth
 	liveErr error
+	// passed is the token or secret given for this run in place of a stored one.
+	passed config.Overrides
 	// env is the sign-in the environment brings of its own.
 	env config.Auth
 }
@@ -937,13 +939,15 @@ func localServer(apiURL string) bool {
 }
 
 // prober connects to the server as it stands now. Only on the profile's own
-// server are its headers sent and its untouched secrets read. What the commands
-// take from the environment over a profile is taken here too.
+// server are its headers sent and its untouched secrets read. The sign-in is the
+// one the commands will use: what the environment holds wins over what was
+// typed. Only "none" is taken at its word.
 func (m *wizardModel) prober() prober {
 	auth, headers := m.values.auth, m.seed.extraHeaders
 	if m.sameServer() {
 		headers = append(slices.Clone(m.seed.headers), headers...)
 	}
+	var passed config.Overrides
 	if m.keeps(cmp.Or(auth.Method, config.AuthNone)) {
 		kept, live := m.seed.auth, m.seed.live
 		untouched := auth.Token == kept.Token && auth.ClientSecret == kept.ClientSecret &&
@@ -952,23 +956,21 @@ func (m *wizardModel) prober() prober {
 			return failedProber{m.seed.liveErr}
 		}
 		if auth.Token == kept.Token {
-			auth.Token = live.Token
+			auth.Token, passed.APIToken = live.Token, m.seed.passed.APIToken
 		}
 		if auth.ClientSecret == kept.ClientSecret {
-			auth.ClientSecret = live.ClientSecret
+			auth.ClientSecret, passed.ClientSecret = live.ClientSecret, m.seed.passed.ClientSecret
 		}
 		if auth.PrivateKey == kept.PrivateKey && auth.KeyFile == kept.KeyFile {
 			auth.PrivateKey, auth.KeyFile = live.PrivateKey, live.KeyFile
+			passed.PrivateKey = m.seed.passed.PrivateKey
 		}
 	}
-	// A whole OAuth grant in the environment replaces a profile's, token URL
-	// included, so its secret is never sent to the profile's token URL.
-	if env := m.seed.env; auth.Method == config.AuthClientCredentials && env.Method == auth.Method {
-		env.Audience = cmp.Or(env.Audience, auth.Audience)
-		if len(env.Scopes) == 0 {
-			env.Scopes = auth.Scopes
+	if auth.Method != "" && auth.Method != config.AuthNone {
+		var err error
+		if auth, err = commandSignIn(auth, passed); err != nil {
+			return failedProber{err}
 		}
-		auth = env
 	}
 	return m.newProber(m.values.apiURL, auth, headers, m.timeout)
 }

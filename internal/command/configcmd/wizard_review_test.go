@@ -12,6 +12,7 @@ import (
 	"charm.land/log/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
+	"github.com/zalando/go-keyring"
 
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
@@ -490,6 +491,115 @@ func TestWizardProbesAsTheCommandsWould(t *testing.T) {
 				t.Errorf("would save %+v, want %+v", m.values.auth, before.Auth)
 			}
 		})
+	}
+}
+
+// Whatever part of a sign-in the environment brings, and whatever was typed, the
+// test signs in as the commands will with the profile saved like that. Anything
+// else could send the environment's secret to a token URL they never use.
+func TestWizardProbesAnySignInAsTheCommandsWould(t *testing.T) {
+	vars := [][2]string{
+		{"FGA_CLIENT_ID", "env-id"},
+		{"FGA_CLIENT_SECRET", "env-secret"},
+		{"FGA_TOKEN_URL", "https://env.example/token"},
+		{"FGA_API_AUDIENCE", "env-aud"},
+		{"FGA_SCOPES", "env-scope"},
+		{"FGA_KEY_FILE", "/env/key.pem"},
+		{"OPENFGA_API_TOKEN", "env-token"},
+	}
+	typed := map[string]func(*config.Auth){
+		"as stored":     func(*config.Auth) {},
+		"new token URL": func(a *config.Auth) { a.TokenURL = "https://typed.example/token" },
+		"new secrets": func(a *config.Auth) {
+			switch a.Method {
+			case config.AuthAPIToken:
+				a.Token = "typed-token"
+			case config.AuthClientCredentials:
+				a.ClientID, a.ClientSecret = "typed-id", "typed-secret"
+			case config.AuthPrivateKeyJWT:
+				a.KeyFile, a.PrivateKey = "/typed/key.pem", ""
+			}
+		},
+	}
+	for method, auth := range signIns() {
+		if method == "none" {
+			continue // the test takes "none" at its word
+		}
+		for change, apply := range typed {
+			t.Run(method+", "+change, func(t *testing.T) {
+				c := profileCLI(t, oldProfile(auth))
+				for set := range 1 << len(vars) {
+					var names []string
+					for i, v := range vars {
+						value := ""
+						if set&(1<<i) != 0 {
+							value = v[1]
+							names = append(names, v[0])
+						}
+						t.Setenv(v[0], value)
+					}
+					m, seen, _ := existingWizard(t, c)
+					m.values.auth = m.seed.auth
+					apply(&m.values.auth)
+					m.prober()
+
+					cfg, err := config.Load()
+					if err != nil {
+						t.Fatal(err)
+					}
+					cfg.Profiles["prod"] = oldProfile(m.values.auth)
+					want, err := cfg.Resolve(config.Overrides{Profile: "prod"})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got := (*seen)[0].auth; !reflect.DeepEqual(got, want.Auth) {
+						t.Errorf("with %v:\nprobed with  %+v\ncommands use %+v", names, got, want.Auth)
+					}
+				}
+			})
+		}
+	}
+}
+
+// A secret passed for this run stands in for the stored one, as it does for any
+// command, even when the keyring is out of reach.
+func TestWizardProbesWithTheSecretPassedForThisRun(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pass func(*config.Overrides)
+		got  func(config.Auth) string
+	}{
+		"api token":          {func(o *config.Overrides) { o.APIToken = "passed" }, func(a config.Auth) string { return a.Token }},
+		"client credentials": {func(o *config.Overrides) { o.ClientSecret = "passed" }, func(a config.Auth) string { return a.ClientSecret }},
+		"key file":           {func(o *config.Overrides) { o.PrivateKey = "passed" }, func(a config.Auth) string { return a.PrivateKey + a.KeyFile }},
+		"inline key":         {func(o *config.Overrides) { o.PrivateKey = "passed" }, func(a config.Auth) string { return a.PrivateKey + a.KeyFile }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := profileCLI(t, oldProfile(signIns()[name]))
+			keyring.MockInitWithError(io.ErrClosedPipe)
+			for _, v := range []string{"OPENFGA_API_TOKEN", "FGA_CLIENT_SECRET", "FGA_KEY_FILE"} {
+				t.Setenv(v, "from-env")
+			}
+			tc.pass(&c.Overrides)
+			m, seen, _ := existingWizard(t, c)
+			m.values.auth = m.seed.auth
+			m.prober()
+			if len(*seen) != 1 || tc.got((*seen)[0].auth) != "passed" {
+				t.Fatalf("probed %+v", *seen)
+			}
+		})
+	}
+}
+
+// A secret passed for another kind of sign-in must not stop the test of one that
+// was typed.
+func TestWizardProbesATypedTokenDespiteAnUnrelatedSecret(t *testing.T) {
+	c := profileCLI(t, oldProfile(signIns()["api token"]))
+	c.Overrides.ClientSecret = "passed"
+	m, seen, _ := existingWizard(t, c)
+	m.values.auth = config.Auth{Method: config.AuthAPIToken, Token: "typed"}
+	m.prober()
+	if len(*seen) != 1 || (*seen)[0].auth.Token != "typed" {
+		t.Fatalf("probed %+v", *seen)
 	}
 }
 

@@ -761,7 +761,7 @@ func TestWizardKeepsTheSignIn(t *testing.T) {
 			}
 			// The probe needs the real secrets, not what the file says.
 			for _, p := range *seen {
-				if !reflect.DeepEqual(p.auth, auth) || !reflect.DeepEqual(p.headers, before.Headers) {
+				if !reflect.DeepEqual(p.auth, commandsSignIn(t)) || !reflect.DeepEqual(p.headers, before.Headers) {
 					t.Errorf("probed with %+v %q", p.auth, p.headers)
 				}
 			}
