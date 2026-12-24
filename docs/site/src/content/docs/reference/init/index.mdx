@@ -9,7 +9,7 @@ import CommandDemo from '../../../../components/CommandDemo.astro';
 
 <CommandDemo slug="init" />
 
-Create or update a connection profile and make it active. On a terminal it runs a guided tour: it collects the API URL and authentication, tests the connection, and lets you pick a store and model from the server. Non-interactively it uses the flags and defaults, so it is safe in CI. Running it on an existing profile keeps what you do not change: headers, store, model and, in the tour, the sign-in. None of them is kept for a different API URL. Without a terminal the sign-in comes from --token-stdin.
+Create or update a connection profile and make it active. On a terminal it runs a guided tour: it collects the API URL and authentication, tests the connection, and lets you pick a store and model from the server. An existing profile opens on a summary, where you change only the rows you want. Non-interactively it uses the flags and defaults, so it is safe in CI. Running it on an existing profile keeps what you do not change: headers, store, model and, in the tour, the sign-in. None of them is kept for a different API URL. Without a terminal the sign-in comes from --token-stdin, and a store or model that is kept can be replaced but not cleared.
 
 ## Usage
 
