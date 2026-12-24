@@ -22,7 +22,7 @@ type Button struct {
 	Key   string // shown in the label by an underline, or after it
 
 	Main     bool // the one the screen is for: filled
-	Danger   bool // deletes something: red
+	Danger   bool // deletes something: red once it is the main one or focused
 	Focused  bool
 	Disabled bool // drawn faint, not pressable
 }
@@ -36,8 +36,6 @@ func (b Button) View() string {
 		fg, bg = style.Faintc, style.BgRaised
 	case b.Danger && (b.Main || b.Focused):
 		fg, bg = style.OnAccent, style.Red
-	case b.Danger:
-		fg = style.Red
 	case b.Main:
 		fg, bg = style.OnAccent, style.Primary
 	}
