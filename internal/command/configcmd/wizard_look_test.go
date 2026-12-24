@@ -254,7 +254,25 @@ func TestWizardFitsUnderTheLogo(t *testing.T) {
 				t.Fatalf("%q is out of view\n%s", want, out)
 			}
 		}
+		if strings.Contains(out, "Client ID") {
+			t.Fatalf("the form did not scroll\n%s", out)
+		}
 		t.Log("\n" + out)
+		for _, want := range [][]string{
+			{"API audience", "optional"},
+			{"Token URL", "nope"},
+			{"Client secret"},
+			{"Client ID"},
+		} {
+			send(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			out := draw(t, m)
+			for _, w := range want {
+				if !strings.Contains(out, w) {
+					t.Fatalf("back on %q: %q is out of view\n%s", want[0], w, out)
+				}
+			}
+			t.Log("\n" + out)
+		}
 	})
 
 	t.Run("stores", func(t *testing.T) {

@@ -136,6 +136,9 @@ func (m *wizardModel) viewString() string {
 // logoRows is the terminal height from which every step shows the logo.
 const logoRows = 30
 
+// tallest is the rows of the tallest step's body, the OAuth form.
+var tallest = lipgloss.Height(buildAuthForm(config.AuthClientCredentials, "").View())
+
 // frame places the card: the rows above it, what the header holds above the
 // title ("" when there is no room for the name), and the rows left for the
 // header and body. It plans for the tallest step, the OAuth form; from
@@ -143,7 +146,6 @@ const logoRows = 30
 func (m *wizardModel) frame(inner int, mark, name string) (top int, lead string, room int) {
 	// Rows around them: card border and padding (4) and the footer (1).
 	const chrome = 5
-	tallest := lipgloss.Height(buildAuthForm(config.AuthClientCredentials, "").View())
 	// Its title, subtitle and the blank row under them.
 	head := 2 + lipgloss.Height(ansi.Wrap(authTitle(config.AuthClientCredentials), inner, ""))
 	switch {
