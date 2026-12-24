@@ -3,6 +3,7 @@ package playground
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -15,7 +16,10 @@ import (
 )
 
 func apiErr() error {
-	return fmt.Errorf("write: %w", &openfga.ErrorResponse{Code: "validation_error", Message: "type 'document' not found"})
+	return fmt.Errorf("write: %w", &openfga.ErrorResponse{
+		Response: &http.Response{StatusCode: http.StatusBadRequest},
+		Code:     "validation_error", Message: "type 'document' not found",
+	})
 }
 
 func TestErrStrUsesServerMessage(t *testing.T) {

@@ -2,9 +2,11 @@ package playground
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -29,6 +31,7 @@ const loadStoreID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 type loadServer struct {
 	mode atomic.Value
 	cl   *openfga.Client
+	url  string
 }
 
 func newLoadServer(t *testing.T) *loadServer {
@@ -43,6 +46,12 @@ func newLoadServer(t *testing.T) *loadServer {
 		}
 		mode := s.mode.Load().(string)
 		switch mode {
+		case "400":
+			fail(http.StatusBadRequest, "bad filter")
+			return
+		case "400bare":
+			w.WriteHeader(http.StatusBadRequest)
+			return
 		case "401":
 			fail(http.StatusUnauthorized, "bad token")
 			return
@@ -79,7 +88,7 @@ func newLoadServer(t *testing.T) *loadServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.cl = cl
+	s.cl, s.url = cl, srv.URL
 	return s
 }
 
@@ -141,10 +150,15 @@ func TestAFailedLoadSaysSoInsteadOfLookingEmpty(t *testing.T) {
 		{"401", "bad token", signIn, "access refused"},
 		{"403", "not yours", signIn, "access refused"},
 		{"500", "it broke", "", "server error"},
+		{"400", "bad filter", "", "connected"},
+		{"400bare", "The server answered 400 Bad Request", "", "server error"},
 		{"html", "The reply is not JSON", url, "server error"},
 		{"html404", "The server answered 404 Not Found", url, "server error"},
 	} {
 		for _, sc := range loadedSections {
+			if tc.mode == "403" && sc.sec == secStores {
+				continue // see TestARefusedStoreList
+			}
 			t.Run(tc.mode+"/"+sc.what, func(t *testing.T) {
 				s.mode.Store(tc.mode)
 				m := reload(t, s.model(t, 110, 32), sc.sec)
@@ -294,5 +308,146 @@ func TestAFailedLoadFitsSmallTerminals(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestARefusedStoreList(t *testing.T) {
+	const advice = "This profile may not list stores. It can still use the one set in the profile: press 1, then e"
+	s := newLoadServer(t)
+	s.mode.Store("403")
+
+	// With a store chosen, the pill is left to what the store's own reads say.
+	m := reload(t, s.model(t, 110, 32), secStores)
+	if l := m.topBarPills().ConnLabel; l != "connecting…" {
+		t.Errorf("pill = %q before any other answer", l)
+	}
+	if got := bodyText(m); !strings.Contains(got, "The stores could not be read") || !strings.Contains(got, advice) {
+		t.Errorf("body: %s", got)
+	}
+	s.mode.Store("ok")
+	m = reload(t, m, secTuples)
+	s.mode.Store("403")
+	m = reload(t, m, secStores)
+	if l := m.topBarPills().ConnLabel; l != "connected" {
+		t.Errorf("pill = %q with a store that works", l)
+	}
+
+	m = s.model(t, 110, 32)
+	m.storeID = ""
+	if l := reload(t, m, secStores).topBarPills().ConnLabel; l != "access refused" {
+		t.Errorf("pill = %q with no store to work with", l)
+	}
+
+	m = s.model(t, 110, 32)
+	m.ephemeralProfile = m.profile
+	if got := bodyText(reload(t, m, secStores)); strings.Contains(got, "press 1") {
+		t.Errorf("embedded server: %s", got)
+	}
+
+	for _, size := range [][2]int{{40, 10}, {60, 16}, {80, 24}} {
+		m := reload(t, s.model(t, size[0], size[1]), secStores)
+		w, h := m.contentSize()
+		body := ansi.Strip(m.sectionBody())
+		rows := strings.Split(body, "\n")
+		if len(rows) > h || !strings.Contains(body, "try again") {
+			t.Errorf("%v: %d rows in %d:\n%s", size, len(rows), h, body)
+		}
+		for _, l := range rows {
+			if ansi.StringWidth(l) > w {
+				t.Errorf("%v: too wide: %q", size, l)
+			}
+		}
+		// Advice that does not fit says it goes on.
+		if !strings.Contains(bodyText(m), advice) && !strings.Contains(body, "…") {
+			t.Errorf("%v: advice cut without a mark:\n%s", size, body)
+		}
+		t.Logf("%v:\n%s", size, plainView(m))
+	}
+}
+
+// A 429 is left as a server error until rate limits are told apart.
+func TestARateLimitIsStillAServerError(t *testing.T) {
+	m := newBareModel(loadStoreID)
+	m.heard(&openfga.RateLimitError{ErrorResponse: &openfga.ErrorResponse{
+		Response: &http.Response{StatusCode: http.StatusTooManyRequests}, Code: "rate_limit_exceeded",
+	}})
+	if _, l := m.connState(); l != "server error" {
+		t.Errorf("pill = %q", l)
+	}
+}
+
+func TestARefusedTokenRequestIsAboutTheSignIn(t *testing.T) {
+	api := newLoadServer(t)
+	for _, tc := range []struct {
+		name, body, reason, pill, advice string
+		status                           int
+	}{
+		{"refused", `{"error":"invalid_client","error_description":"Client authentication failed"}`,
+			"The token server refused the sign-in: invalid_client: Client authentication failed", "access refused",
+			"Check this profile's sign-in: press 1, then e", http.StatusUnauthorized},
+		{"no error code", `secret-in-body`, "The token server refused the sign-in: 403 Forbidden", "access refused",
+			"Check this profile's sign-in: press 1, then e", http.StatusForbidden},
+		{"broken", `oops`, "The token server answered 500 Internal Server Error", "server error", "", http.StatusInternalServerError},
+		{"gone", "", "Can't reach", "connection lost", "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer tokens.Close()
+			if tc.status == 0 {
+				tokens.Close()
+			}
+			m := api.model(t, 110, 32)
+			cl, err := openfga.NewClient(api.url, openfga.WithClientCredentials(openfga.ClientCredentialsConfig{
+				TokenURL: tokens.URL, ClientID: "id", ClientSecret: "hunter2",
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.client = cl
+			for _, sc := range loadedSections {
+				got := reload(t, m, sc.sec)
+				body := bodyText(got)
+				if !strings.Contains(body, tc.reason) || !strings.Contains(body, tc.advice) {
+					t.Errorf("%s: %s", sc.what, body)
+				}
+				for _, never := range []string{"hunter2", "secret-in-body"} {
+					if strings.Contains(body, never) {
+						t.Errorf("%s shows %q: %s", sc.what, never, body)
+					}
+				}
+				if l := got.topBarPills().ConnLabel; l != tc.pill {
+					t.Errorf("%s: pill = %q, want %q", sc.what, l, tc.pill)
+				}
+			}
+		})
+	}
+}
+
+// The private key JWT sign-in reports its refusal as a plain message.
+func TestARefusedSignedAssertionIsAboutTheSignIn(t *testing.T) {
+	err := &url.Error{Op: "Get", URL: "http://api", Err: errors.New(
+		`openfga: token endpoint returned 401: {"error":"invalid_client","error_description":"bad key"}`)}
+	m := newBareModel(loadStoreID)
+	m.heard(err)
+	if _, l := m.connState(); l != "access refused" {
+		t.Errorf("pill = %q", l)
+	}
+	if got := m.failReason(err); got != "The token server refused the sign-in: invalid_client: bad key" {
+		t.Errorf("reason = %q", got)
+	}
+}
+
+func TestTheToastForAWebPageReadsAsTheBodyDoes(t *testing.T) {
+	s := newLoadServer(t)
+	s.mode.Store("html")
+	m := s.model(t, 110, 32)
+	tm, _ := m.Update(m.tuplesReloadCmd()())
+	m = tm.(Model)
+	if got := ansi.Strip(m.toasts.View()); !strings.Contains(got, "The reply is not JSON") || strings.Contains(got, "invalid character") {
+		t.Errorf("toast: %s", got)
 	}
 }

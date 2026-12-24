@@ -299,7 +299,12 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// The server rejected listing stores for lack of permission
 				// (401/403). The panel says so, and the toast is no red error:
 				// the profile may well work with the store it names.
-				m.heard(msg.err)
+				//
+				// A profile may use one store and have no right to list them, so with a
+				// store chosen that refusal says nothing about the connection.
+				if !isForbiddenErr(msg.err) || m.storeID == "" {
+					m.heard(msg.err)
+				}
 				m.stores, m.storesLoaded = nil, false
 				m.populateStores()
 				m.status = "no permission to manage stores on this server"
@@ -1159,7 +1164,7 @@ func (m *Model) toastErr(label string, err error) tea.Cmd {
 	wasConnLost := m.connLost
 	m.heard(err)
 	m.status = ""
-	detail := errStr(err)
+	detail := m.failReason(err)
 	if label != "" {
 		detail = label + ": " + detail
 	}

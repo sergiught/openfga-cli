@@ -889,13 +889,19 @@ var modelIDRE = regexp.MustCompile(`^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$`)
 // rejection (HTTP 401/403), which the SDK surfaces as *openfga.AuthenticationError.
 func isPermissionErr(err error) bool {
 	var authErr *openfga.AuthenticationError
-	return errors.As(err, &authErr)
+	return errors.As(err, &authErr) || tokenRefused(err)
 }
 
 // isCredentialsErr is isPermissionErr for a 401 only.
 func isCredentialsErr(err error) bool {
 	var authErr *openfga.AuthenticationError
-	return errors.As(err, &authErr) && authErr.StatusCode() == http.StatusUnauthorized
+	return errors.As(err, &authErr) && authErr.StatusCode() == http.StatusUnauthorized || tokenRefused(err)
+}
+
+// isForbiddenErr reports a request the server's own API answered with 403.
+func isForbiddenErr(err error) bool {
+	var authErr *openfga.AuthenticationError
+	return errors.As(err, &authErr) && authErr.StatusCode() == http.StatusForbidden
 }
 
 // Run launches the playground.
@@ -2589,6 +2595,9 @@ func errStr(err error) string {
 	if err == nil {
 		return ""
 	}
+	if reason := tokenReason(err); reason != "" {
+		return reason
+	}
 	// An API error's own text is "METHOD URL: status code message"; the
 	// server's message is what the user can act on.
 	var apiErr *openfga.ErrorResponse
@@ -2661,6 +2670,11 @@ func safeMultiline(s string) string {
 // substring fallback for anything that slips through unwrapped.
 func isConnErr(err error) bool {
 	if err == nil {
+		return false
+	}
+	// A token server that answered was reached, though the error comes wrapped
+	// as a transport one.
+	if _, _, ok := tokenAnswer(err); ok {
 		return false
 	}
 	var ne net.Error

@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
+	"golang.org/x/oauth2"
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
@@ -32,7 +34,7 @@ const (
 func (m *Model) heard(err error) {
 	m.connLost = isConnErr(err)
 	switch {
-	case err == nil:
+	case err == nil, isCallersMistake(err):
 		m.answer = answerOK
 	case isPermissionErr(err):
 		m.answer = answerRefused
@@ -66,9 +68,84 @@ func (m Model) connState() (shell.ConnState, string) {
 	return shell.ConnOnline, "connected"
 }
 
+// isCallersMistake reports an error the server explained as the request's
+// fault: the connection that carried it works.
+func isCallersMistake(err error) bool {
+	var apiErr *openfga.ErrorResponse
+	if !errors.As(err, &apiErr) || notJSON(err) || (apiErr.Code == "" && apiErr.Message == "") {
+		return false
+	}
+	s := apiErr.StatusCode()
+	return s >= 400 && s < 500 && s != http.StatusUnauthorized && s != http.StatusForbidden &&
+		s != http.StatusTooManyRequests
+}
+
 func reachedServer(err error) bool {
 	var apiErr *openfga.ErrorResponse
+	if _, _, ok := tokenAnswer(err); ok {
+		return true
+	}
 	return errors.As(err, &apiErr) || notJSON(err)
+}
+
+// tokenAnswer is what a token server that was reached said instead of giving a
+// token: its status, and its error code and description if it sent any. The
+// rest of its reply is never shown, as it may hold secrets.
+func tokenAnswer(err error) (status int, said string, ok bool) {
+	var code, desc string
+	var re *oauth2.RetrieveError
+	switch {
+	case errors.As(err, &re):
+		if re.Response != nil {
+			status = re.Response.StatusCode
+		}
+		code, desc = re.ErrorCode, re.ErrorDescription
+	case err != nil:
+		// The private key JWT sign-in only has a message:
+		// "openfga: token endpoint returned 401: <reply>".
+		_, rest, found := strings.Cut(err.Error(), "token endpoint returned ")
+		if !found {
+			return 0, "", false
+		}
+		num, reply, _ := strings.Cut(rest, ": ")
+		status, _ = strconv.Atoi(num)
+		var body struct {
+			Code string `json:"error"`
+			Desc string `json:"error_description"`
+		}
+		if json.Unmarshal([]byte(reply), &body) == nil {
+			code, desc = body.Code, body.Desc
+		}
+	default:
+		return 0, "", false
+	}
+	said = code
+	if desc != "" {
+		said = strings.TrimPrefix(code+": "+desc, ": ")
+	}
+	return status, safeText(said), true
+}
+
+// tokenRefused reports a sign-in the token server turned down. Its own
+// failures, and its asking to slow down, say nothing about the credentials.
+func tokenRefused(err error) bool {
+	status, _, ok := tokenAnswer(err)
+	return ok && status < 500 && status != http.StatusTooManyRequests
+}
+
+// tokenReason is the failure of a token request, or "" for any other error.
+func tokenReason(err error) string {
+	status, said, ok := tokenAnswer(err)
+	if !ok {
+		return ""
+	}
+	if said == "" {
+		said = fmt.Sprintf("%d %s", status, http.StatusText(status))
+	}
+	if tokenRefused(err) {
+		return "The token server refused the sign-in: " + said
+	}
+	return "The token server answered " + said
 }
 
 // notJSON reports a reply that was not the API's, as a wrong API URL gets.
@@ -100,10 +177,12 @@ func (m Model) failReason(err error) string {
 
 // failAdvice is what to do about it, or "". The playground's own server has no
 // profile to edit.
-func (m Model) failAdvice(err error) string {
+func (m Model) failAdvice(sec section, err error) string {
 	switch {
 	case m.ephemeralProfile != "" && m.profile == m.ephemeralProfile:
 		return ""
+	case sec == secStores && isForbiddenErr(err):
+		return "This profile may not list stores. It can still use the one set in the profile: press 1, then e"
 	case isPermissionErr(err):
 		return "Check this profile's sign-in: press 1, then e"
 	case notJSON(err):
@@ -128,7 +207,7 @@ func (m Model) loadFailed(sec section, what string) (string, bool) {
 		return strings.Split(ansi.Wrap(s, max(w, 1), ""), "\n")
 	}
 	title := "The " + what + " could not be read"
-	head, reason, advice := wrap(title), wrap(m.failReason(err)), wrap(m.failAdvice(err))
+	head, reason, advice := wrap(title), wrap(m.failReason(err)), wrap(m.failAdvice(sec, err))
 	// shell.EmptyState shows nothing but the title in a smaller pane than this.
 	centred := h >= 5 && w >= max(24, lipgloss.Width(title))
 	rows := h - 1 // the retry line
@@ -141,7 +220,12 @@ func (m Model) loadFailed(sec section, what string) (string, bool) {
 		reason = reason[:keep]
 		reason[keep-1] = ansi.Truncate(reason[keep-1], max(w-1, 0), "") + icons.ASCII("…")
 	}
-	advice = advice[:min(len(advice), max(rows-len(reason), 0))]
+	if keep := max(rows-len(reason), 0); len(advice) > keep {
+		advice = advice[:keep]
+		if keep > 0 {
+			advice[keep-1] = ansi.Truncate(advice[keep-1], max(w-1, 0), "") + icons.ASCII("…")
+		}
+	}
 	lines := append(append(reason, advice...), "[r] try again")
 	if centred {
 		icon := sectionIcon(sec)
