@@ -224,6 +224,22 @@ func RenderResolution(root *ResNode, user, object, relation string) string {
 	return c.String()
 }
 
+// ResolutionNodes is the number of boxes RenderResolution draws for root.
+func ResolutionNodes(root *ResNode) int {
+	if root == nil {
+		return 0
+	}
+	var count func(n *dispNode) int
+	count = func(n *dispNode) int {
+		c := 1
+		for _, k := range n.kids {
+			c += count(k)
+		}
+		return c
+	}
+	return count(buildDisplay(root, "", "", ""))
+}
+
 func sanitizeDisplay(n *dispNode) {
 	n.label = style.SanitizeTerminal(n.label)
 	n.edge = style.SanitizeTerminal(n.edge)

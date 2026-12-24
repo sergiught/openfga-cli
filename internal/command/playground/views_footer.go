@@ -619,7 +619,10 @@ func (m Model) positionText() string {
 		// The open resolution tree has no fields; the form's position would
 		// read as a stale "field 1/4" over it.
 		if m.showRes && m.resTree != nil {
-			return scrollCue(m.resVP) + plural(resNodeCount(m.resTree), "node")
+			if m.resNodes == 0 {
+				return strings.TrimSuffix(scrollCue(m.resVP), " · ")
+			}
+			return scrollCue(m.resVP) + plural(m.resNodes, "node")
 		}
 		if m.qform == nil {
 			return ""

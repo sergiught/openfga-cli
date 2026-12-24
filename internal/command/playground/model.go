@@ -531,6 +531,7 @@ type Model struct {
 	resFromAssert bool
 	assertExplain bool
 	resPathOnly   bool // collapse to just the granting branch (ACL path) vs full tree
+	resNodes      int  // boxes drawn in resVP
 	resCut        bool // not every branch of resTree was checked
 
 	// full-panel form takeover
@@ -1249,16 +1250,14 @@ func (m *Model) refreshResVP() {
 	}
 	// vals carry the query the resolution ran for: [user, relation, object].
 	user, relation, object := m.result.vals[0], m.result.vals[1], m.result.vals[2]
-	var body string
-	switch {
-	case !m.resPathOnly:
-		body = fga.RenderResolution(m.resTree, user, object, relation)
-	default:
-		if p := fga.GrantedPath(m.resTree); p != nil {
-			body = fga.RenderResolution(p, user, object, relation)
-		} else {
-			body = style.Faint.Render("no granting path — this relation doesn't resolve to the user")
-		}
+	tree := m.resTree
+	if m.resPathOnly {
+		tree = fga.GrantedPath(tree)
+	}
+	m.resNodes = fga.ResolutionNodes(tree)
+	body := style.Faint.Render("no granting path — this relation doesn't resolve to the user")
+	if tree != nil {
+		body = fga.RenderResolution(tree, user, object, relation)
 	}
 	body = centreIfFits(body, m.resVP.Width())
 	m.resVP.SetContent(body)

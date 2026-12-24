@@ -11,7 +11,6 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/list"
@@ -1183,15 +1182,6 @@ func scrollCue(vp viewport.Model) string {
 		return icons.Arrow() + " scroll · "
 	}
 	return ""
-}
-
-// resNodeCount is the number of nodes in a resolution tree.
-func resNodeCount(n *fga.ResNode) int {
-	c := 1
-	for _, ch := range n.Children {
-		c += resNodeCount(ch)
-	}
-	return c
 }
 
 // relationCount is the number of relation definitions across every type of

@@ -115,8 +115,9 @@ func TestResolutionTreeCounterAndHints(t *testing.T) {
 	mm.section = secQuery
 	mm.showRes = true
 	mm.resTree = &fga.ResNode{Name: "a#b", Op: fga.ResUnion, Children: []*fga.ResNode{{Name: "c#d"}, {Name: "e#f"}}}
-	if got := mm.positionText(); got != "3 nodes" {
-		t.Fatalf("counter = %q, want 3 nodes", got)
+	mm.refreshResVP()
+	if got := mm.positionText(); got != "4 nodes" {
+		t.Fatalf("counter = %q, want 4 nodes", got)
 	}
 	for _, k := range mm.statusKeys() {
 		if !strings.Contains(k, " ") {
@@ -317,5 +318,42 @@ func TestWhyFooterNamesTheOtherView(t *testing.T) {
 		if keys := m.statusKeys(); !slices.Contains(keys, want) {
 			t.Errorf("pathOnly=%v: footer %q, want %q", pathOnly, keys, want)
 		}
+	}
+}
+
+// The footer counts the boxes on screen, in the full tree and on the ACL path.
+func TestResolutionTreeCounterMatchesTheBoxesDrawn(t *testing.T) {
+	const object, user = "document:roadmap", "user:anne"
+	editors := &fga.ResNode{Name: object + "#editor", Users: []string{user, "user:bob"}, Granted: true, Via: user}
+	m := newTestModel()
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 200, Height: 60})
+	mm := m.(Model)
+	mm.section, mm.showRes = secQuery, true
+	mm.result.vals = [3]string{user, "viewer", object}
+	mm.resTree = &fga.ResNode{Name: object + "#viewer", Op: fga.ResUnion, Granted: true, Children: []*fga.ResNode{
+		{Name: object + "#viewer", Users: []string{"user:carl"}},
+		{Name: object + "#viewer", Computed: object + "#editor", Granted: true, Children: []*fga.ResNode{editors}},
+		{Name: object + "#viewer", TTUFrom: object + "#parent", TTUTo: []string{"folder:a#viewer"}, Children: []*fga.ResNode{
+			{Name: "folder:a#viewer", Users: []string{"user:dan"}},
+		}},
+	}}
+	for _, c := range []struct {
+		pathOnly bool
+		want     int
+	}{{false, 12}, {true, 5}} {
+		mm.setResPathOnly(c.pathOnly)
+		if boxes := strings.Count(ansi.Strip(mm.resVP.GetContent()), "╰"); boxes != c.want {
+			t.Fatalf("path only %v draws %d boxes, want %d", c.pathOnly, boxes, c.want)
+		}
+		if got, want := mm.positionText(), fmt.Sprintf("%d nodes", c.want); got != want {
+			t.Errorf("path only %v: counter = %q, want %q", c.pathOnly, got, want)
+		}
+	}
+
+	// No path to draw: a sentence stands there, and there is nothing to count.
+	mm.resTree = &fga.ResNode{Name: object + "#viewer", Users: []string{"user:carl"}}
+	mm.setResPathOnly(true)
+	if got := mm.positionText(); got != "" {
+		t.Errorf("counter without a path = %q, want none", got)
 	}
 }
