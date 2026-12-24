@@ -145,6 +145,8 @@ type wizardModel struct {
 	typing bool
 	query  string
 	items  []picker.Item // that list before filtering
+	held   *string       // the row a no-match took the cursor off, to go back to
+	byHand bool          // the cursor was moved while filtering
 
 	row  int     // Review's cursor
 	trip *detour // nil unless a Review row was opened and Review not reached again
@@ -505,6 +507,7 @@ func (m *wizardModel) afterStore() tea.Cmd {
 // enter transitions to step s and returns the command that starts it.
 func (m *wizardModel) enter(s step) tea.Cmd {
 	m.typing, m.query = false, "" // a list is shown whole when its step opens
+	m.held, m.byHand = nil, false
 	m.step = s
 	switch s {
 	case stepConnection:

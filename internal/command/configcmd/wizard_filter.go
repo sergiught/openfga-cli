@@ -75,17 +75,34 @@ func (m *wizardModel) matching() (out []picker.Item, n int) {
 
 // applyFilter rebuilds the list from the matches. The cursor keeps its item
 // while that still matches, else it goes to the first match, else to the first
-// action row.
+// action row. The row a no-match moved it from gets it back once it shows
+// again, unless the user has moved since.
 func (m *wizardModel) applyFilter() {
 	cur := m.list().Selected().Value
 	items, n := m.matching()
-	p := picker.New(items)
-	at := slices.IndexFunc(items, func(it picker.Item) bool {
-		return it.Value == cur && (m.query == "" || !isAction(it))
-	})
+	// An action row is always listed, so it only counts as showing again once
+	// the query is gone.
+	find := func(v string, byHand bool) int {
+		return slices.IndexFunc(items, func(it picker.Item) bool {
+			return it.Value == v && (m.query == "" || byHand || !isAction(it))
+		})
+	}
+	at := -1
+	if m.held != nil {
+		if at = find(*m.held, false); at >= 0 {
+			m.held = nil
+		}
+	}
 	if at < 0 {
+		at = find(cur, m.byHand)
+	}
+	if at < 0 {
+		if n == 0 && m.held == nil {
+			m.held = &cur
+		}
 		at = slices.IndexFunc(items, func(it picker.Item) bool { return n == 0 || !isAction(it) })
 	}
+	p := picker.New(items)
 	p.SetCursor(at)
 	m.setList(p)
 }
@@ -97,6 +114,7 @@ func (m *wizardModel) clearFilter() {
 	if on {
 		m.applyFilter()
 	}
+	m.held, m.byHand = nil, false
 }
 
 // typeFilter adds typed or pasted text to the query. Control characters, such
@@ -116,6 +134,10 @@ func (m *wizardModel) typeFilter(text string) {
 func (m *wizardModel) listKey(p *picker.Picker, k tea.KeyPressMsg) (tea.Cmd, bool) {
 	if m.list() == nil {
 		return m.pickerKey(p, k)
+	}
+	// A move by hand is the user's choice: nothing takes the cursor back.
+	if s := k.String(); (s == "up" || s == "down" || !m.typing && (s == "j" || s == "k")) && m.filtered() {
+		m.held, m.byHand = nil, true
 	}
 	if !m.typing {
 		if k.String() == "/" {

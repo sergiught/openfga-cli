@@ -479,7 +479,7 @@ func (m *wizardModel) storeLabel() string {
 	}
 	for _, s := range m.stores {
 		if s.ID == m.values.storeID && s.Name != "" {
-			return s.Name + " · " + s.ID
+			return style.SanitizeTerminal(s.Name + " · " + s.ID)
 		}
 	}
 	return m.values.storeID

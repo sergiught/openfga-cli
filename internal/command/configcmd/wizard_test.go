@@ -1271,3 +1271,72 @@ func TestWizardFilterIsGoneAfterBack(t *testing.T) {
 		t.Fatalf("stores: step=%d query=%q len=%d", m.step, m.query, m.storePick.Len())
 	}
 }
+
+// A mistyped letter must not move the choice: the next Enter would act on
+// whatever row the cursor was left on.
+func TestWizardFilterKeepsTheChosenItem(t *testing.T) {
+	selected := func(t *testing.T, m *wizardModel, want string) {
+		t.Helper()
+		if got := m.list().Selected().Value; got != want {
+			t.Fatalf("cursor on %q, want %q (query %q)", got, want, m.query)
+		}
+	}
+	// toAlphaTwo leaves the cursor on the last store of the whole list.
+	toAlphaTwo := func(t *testing.T) *wizardModel {
+		t.Helper()
+		m := toStoreList(t, hundredStores(), 90, 40)
+		m.storePick.SetCursor(98)
+		selected(t, m, "01XB")
+		send(m, key("/"))
+		typeText(m, "q")
+		selected(t, m, valManual)
+		return m
+	}
+
+	t.Run("esc", func(t *testing.T) {
+		m := toAlphaTwo(t)
+		send(m, key("esc"))
+		selected(t, m, "01XB")
+	})
+	t.Run("erased", func(t *testing.T) {
+		m := toAlphaTwo(t)
+		typeText(m, "q")
+		send(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+		send(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+		selected(t, m, "01XB")
+	})
+	t.Run("changed", func(t *testing.T) {
+		m := toAlphaTwo(t)
+		send(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+		typeText(m, "alpha")
+		selected(t, m, "01XB")
+	})
+	t.Run("an action row moved to by hand stays", func(t *testing.T) {
+		m := toAlphaTwo(t)
+		send(m, key("down"))
+		selected(t, m, valNone)
+		send(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+		selected(t, m, valNone)
+		typeText(m, "alpha")
+		selected(t, m, valNone)
+		send(m, key("esc"))
+		selected(t, m, valNone)
+	})
+	t.Run("an action row held before", func(t *testing.T) {
+		m := toStoreList(t, hundredStores(), 90, 40)
+		send(m, key("up")) // the last row: skip
+		send(m, key("/"))
+		typeText(m, "q")
+		send(m, key("esc"))
+		selected(t, m, valNone)
+	})
+}
+
+func TestWizardReviewSanitizesTheStoreName(t *testing.T) {
+	m := newTestWizard(&fakeProber{})
+	m.stores = []openfga.Store{{ID: "01S1", Name: "ev\x1b]0;owned\x07il\u202e"}}
+	m.values.storeID = "01S1"
+	if got := m.storeLabel(); got != "evil · 01S1" {
+		t.Fatalf("label = %q", got)
+	}
+}
