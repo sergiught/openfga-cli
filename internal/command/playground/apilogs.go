@@ -78,6 +78,11 @@ func (m Model) apiLogOriginLabel(e apilog.Entry) string {
 	return origin
 }
 
+// apiLogFrame is what the request list last drew: the body row its first entry
+// is on, how many entries follow, the first one's place counted from the newest,
+// and how many requests had been recorded by then.
+type apiLogFrame struct{ top, rows, first, total int }
+
 // apiLogMsg is sent (via Recorder.SetNotify -> program.Send) whenever a new
 // request is captured, so the API Logs view re-renders.
 type apiLogMsg struct{}
@@ -107,7 +112,10 @@ func (m Model) apiLogsBody() string {
 	if m.recorder == nil {
 		return m.emptyState(icons.I().APILog, "No API calls yet", "Requests appear here as they happen")
 	}
-	entries := m.recorder.Snapshot()
+	entries, total := m.recorder.Since(0)
+	if m.apiLogDrawn != nil {
+		*m.apiLogDrawn = apiLogFrame{total: total}
+	}
 	if len(entries) == 0 {
 		return m.emptyState(icons.I().APILog, "No API calls yet", "Requests appear here as they happen")
 	}
@@ -239,6 +247,12 @@ func (m Model) apiLogList(entries []apilog.Entry, sel, width, h int) string {
 	cw := width - 2
 	if cw < 1 {
 		cw = 1
+	}
+	if d := m.apiLogDrawn; d != nil {
+		d.top, d.rows, d.first = apiLogURLHeaderLines, end-start, start
+		if withHeader {
+			d.top++
+		}
 	}
 	var b strings.Builder
 	if withHeader {

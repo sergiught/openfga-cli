@@ -1116,9 +1116,14 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case apiLogMsg:
 		tick := m.noteRateLimit()
+		added := 0
+		if m.recorder != nil {
+			_, total := m.recorder.Since(m.apiLogTotal)
+			added, m.apiLogTotal = total-m.apiLogTotal, total
+		}
 		if m.section == secAPILogs {
 			if m.apiLogSel > 0 {
-				m.apiLogSel++ // keep the pinned entry selected as newer ones arrive
+				m.apiLogSel += added // keep the pinned entry selected as newer ones arrive
 			}
 			m.refreshAPILogVP()
 		}

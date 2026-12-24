@@ -275,7 +275,9 @@ type Model struct {
 	reqCancel context.CancelFunc
 
 	recorder      *apilog.Recorder
-	apiLogSel     int  // selection index into Snapshot, 0 = newest (top)
+	apiLogSel     int // selection index into Snapshot, 0 = newest (top)
+	apiLogTotal   int // requests recorded when apiLogSel was last brought up to date
+	apiLogDrawn   *apiLogFrame
 	apiLogHScroll int  // horizontal scroll offset for the selected row's URL
 	apiLogTab     int  // active detail sub-section (index into apiLogTabs)
 	apiLogPretty  bool // pretty-print JSON bodies in the detail pane
@@ -746,6 +748,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		lastInput:    clock.Now(),
 		section:      secProfiles,
 		apiLogPretty: true,
+		apiLogDrawn:  &apiLogFrame{},
 		apiLogTab:    apiLogTabRespBody,
 		version:      cli.Version,
 		server:       version.Server(),

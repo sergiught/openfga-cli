@@ -37,12 +37,15 @@ func (m Model) View() tea.View {
 	return v
 }
 
+// tooSmall is whether the window shows only the "terminal too small" note.
+func (m Model) tooSmall() bool { return m.width < 40 || m.height < 10 }
+
 // viewString renders the whole screen via the shell frame.
 func (m Model) viewString() string {
 	if !m.ready {
 		return "\n  " + m.spinner.View() + " starting ofga…"
 	}
-	if m.width < 40 || m.height < 10 {
+	if m.tooSmall() {
 		msg := "terminal too small — need at least 40×10"
 		if icons.Current() == icons.ModeOff {
 			msg = "terminal too small - need at least 40x10"
@@ -678,15 +681,22 @@ func (m Model) queryStripNarrow() bool {
 }
 
 func (m Model) queryBody() string {
+	body, _ := m.queryLayout()
+	return body
+}
+
+// queryLayout draws Tuple Queries, and names the body row its form starts on,
+// or -1 when no field is drawn. Clicks are matched against it.
+func (m Model) queryLayout() (body string, formTop int) {
 	if m.storeID == "" {
-		return m.noStoreBody()
+		return m.noStoreBody(), -1
 	}
 
 	// Resolution tree takes over the panel when open.
 	if m.showRes && m.resTree != nil {
 		head, _ := m.resHeader(0)
 		_, h := m.contentSize()
-		return head + "\n" + strings.Repeat("\n", resGap(h)) + m.resVP.View()
+		return head + "\n" + strings.Repeat("\n", resGap(h)) + m.resVP.View(), -1
 	}
 
 	// Mode selector: every query mode is shown as a strip with the active one
@@ -706,7 +716,7 @@ func (m Model) queryBody() string {
 
 	w, h := m.contentSize()
 	if m.wideQuery() {
-		return strip + "\n\n" + m.queryColumns(h-2)
+		return strip + "\n\n" + m.queryColumns(h-2), 2
 	}
 	if m.queryStripNarrow() {
 		// Too narrow for every tab: the active one whole, with cues that more
@@ -779,7 +789,7 @@ func (m Model) queryBody() string {
 		if history != "" && rem >= spaced+gap+2 {
 			b.WriteString(strings.Repeat("\n", 1+gap) + history)
 		}
-		return capLines(b.String(), h)
+		return capLines(b.String(), h), 2
 	}
 
 	// Tight: no spacer rows. The outcome keeps its first rows, and the form
@@ -793,8 +803,9 @@ func (m Model) queryBody() string {
 	}
 	formRows := rem - len(out)
 	var formView string
+	formTop = 1
 	if !m.editing && formRows < nat {
-		formView = m.queryFormSummary(w)
+		formView, formTop = m.queryFormSummary(w), -1
 		if keep := rem - 1; len(out) > keep {
 			if len(core) <= keep {
 				out = core
@@ -812,7 +823,7 @@ func (m Model) queryBody() string {
 	}
 	rows := []string{strip, formView}
 	rows = append(rows, out...)
-	return capLines(strings.Join(rows, "\n"), h)
+	return capLines(strings.Join(rows, "\n"), h), formTop
 }
 
 // narrowForm is the single column's fields as they stand with no outcome under

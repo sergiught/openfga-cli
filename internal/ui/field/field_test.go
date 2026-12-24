@@ -1359,3 +1359,136 @@ func TestSuggestionNotesAreTakenAway(t *testing.T) {
 	f.SetSuggestionNotes(-1, notes)
 	f.SetSuggestionNotes(9, notes)
 }
+
+// restingForm is three fields, the first able to show a matches row, the last
+// with a toggle's shape.
+func restingForm() *Form {
+	a := New("User", "e.g. user:anne")
+	b := New("Relation", "e.g. owner")
+	c := NewToggle("Context", "on", "off", false)
+	f := NewForm(a, b, c)
+	f.SetWidth(40)
+	f.SetSuggestions(0, []string{"user:anne", "user:bob"})
+	return f
+}
+
+func plainRows(f *Form) []string { return strings.Split(ansi.Strip(f.View()), "\n") }
+
+func TestRestingMarksTheFieldEnterResumes(t *testing.T) {
+	f := restingForm()
+	f.SetResting("enter to type")
+	f.Init()
+	f.FocusIndex(1)
+	focused := plainRows(f)
+	if v := strings.Join(focused, "\n"); strings.Contains(v, "enter to type") || strings.Contains(v, "┃") {
+		t.Fatalf("a focused field has neither hint nor bar:\n%s", v)
+	}
+	f.Blur()
+	resting := plainRows(f)
+	if len(resting) != len(focused) {
+		t.Fatalf("resting rows = %d, focused = %d", len(resting), len(focused))
+	}
+	for i, row := range resting {
+		label := strings.Contains(row, "Relation")
+		if got := strings.HasSuffix(row, "enter to type"); got != label {
+			t.Errorf("row %d %q: hint = %v", i, row, got)
+		}
+		if label && lipgloss.Width(row) != 40 {
+			t.Errorf("hint is not right-aligned: %q is %d wide", row, lipgloss.Width(row))
+		}
+		if got, want := strings.HasPrefix(row, "┃"), f.FieldAt(i) == 1 && strings.TrimSpace(row) != ""; got != want {
+			t.Errorf("row %d %q: bar = %v, want %v", i, row, got, want)
+		}
+		// Nothing moves sideways between resting and editing.
+		text := func(s string) string { return strings.TrimRight(strings.Replace(s, "┃", " ", 1), " ") }
+		if want := text(focused[i]); !label && text(row) != want && !strings.Contains(want, "user:") {
+			t.Errorf("row %d moved: %q, focused %q", i, row, want)
+		}
+	}
+}
+
+func TestRestingHintIsDroppedWhenItDoesNotFit(t *testing.T) {
+	f := restingForm()
+	f.SetResting("enter to type")
+	f.SetWidth(20) // bar 2 + "User" 4 + space + hint 13 = 20
+	f.Blur()
+	if got := plainRows(f)[0]; !strings.HasSuffix(got, "enter to type") {
+		t.Errorf("hint should just fit: %q", got)
+	}
+	f.SetWidth(19)
+	if got := plainRows(f)[0]; strings.Contains(got, "enter") || !strings.Contains(got, "User") {
+		t.Errorf("hint should be dropped and the label kept: %q", got)
+	}
+}
+
+func TestFormWithoutRestingHasNoMargin(t *testing.T) {
+	f := restingForm()
+	f.Blur()
+	for _, row := range plainRows(f) {
+		if strings.HasPrefix(row, " ") && strings.TrimSpace(row) != "" || strings.Contains(row, "┃") {
+			t.Errorf("row %q is indented or barred", row)
+		}
+	}
+}
+
+// fieldWords says which field a drawn row's text belongs to.
+func fieldWords(row string) int {
+	for i, words := range [][]string{{"User", "user:anne", "user:bob"}, {"Relation", "owner"}, {"Context", "on"}} {
+		for _, w := range words {
+			if strings.Contains(row, w) {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func TestFieldAtNamesTheFieldOnEveryRow(t *testing.T) {
+	for _, resting := range []bool{false, true} {
+		for height := 0; height <= 10; height++ {
+			for focus := range 3 {
+				f := restingForm()
+				if resting {
+					f.SetResting("enter to type")
+				}
+				if height > 0 {
+					f.SetHeight(height)
+				}
+				f.FocusIndex(focus)
+				if resting {
+					f.Blur()
+				}
+				rows := plainRows(f)
+				for i, row := range rows {
+					if got, want := f.FieldAt(i), fieldWords(row); got != want {
+						t.Errorf("resting=%v height=%d focus=%d row %d %q: FieldAt = %d, want %d",
+							resting, height, focus, i, row, got, want)
+					}
+				}
+				if f.FieldAt(-1) != -1 || f.FieldAt(len(rows)) != -1 {
+					t.Errorf("height=%d: a row outside the form has no field", height)
+				}
+			}
+		}
+	}
+}
+
+func TestFieldAtOnAnErrorRow(t *testing.T) {
+	f := NewForm(New("A", "").WithValidate(func(string) error { return errors.New("broken") }), New("B", ""))
+	f.SetWidth(40)
+	f.Init()
+	f.Update(key("tab"))
+	for _, height := range []int{10, 1} {
+		f.SetHeight(height)
+		if height == 1 {
+			f.FocusIndex(0)
+			f.Update(ctrlS())
+		}
+		rows := plainRows(f)
+		for i, row := range rows {
+			if strings.Contains(row, "broken") && f.FieldAt(i) != 0 {
+				t.Errorf("height %d: error row %d belongs to field %d", height, i, f.FieldAt(i))
+			}
+		}
+	}
+}

@@ -159,7 +159,8 @@ func (m Model) besideList(lst *list.List, x int) bool {
 // handleClick routes a left mouse click: dismiss an info overlay, jump to a
 // clicked nav item, invoke a clicked footer keycap, or focus a pane.
 func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
-	if msg.Button != tea.MouseLeft {
+	// Nothing is drawn to click on in a window too small to show the panes.
+	if msg.Button != tea.MouseLeft || m.ready && m.tooSmall() {
 		return m, nil
 	}
 	// A dialog is open: clicking outside it acts exactly like esc. A click
@@ -224,6 +225,10 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 			m.focus = shell.FocusPanel
 			return m, nil
 		}
+	}
+	// A query field takes a click whether or not one is being typed in.
+	if i := m.queryFieldAt(msg.X, msg.Y); i >= 0 {
+		return m.clickQueryField(i)
 	}
 	// Inline query editing (not a dialog) ignores other stray clicks.
 	if m.editing {
@@ -300,6 +305,12 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
+	// Click an API Logs row to select it. The log isn't a list.List either.
+	if idx, ok := m.apiLogRowAt(msg.X, msg.Y); ok {
+		m.focus = shell.FocusPanel
+		m.selectAPILog(idx)
+		return m, nil
+	}
 	// Click a Tests navigator row (file or nested test) to select it, the same
 	// row a click-through would land on via up/k, down/j — the tree isn't a
 	// list.List (sectionList doesn't cover it), and clicks are ignored while
@@ -323,6 +334,75 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		m.focus = shell.FocusPanel
 	}
 	return m, nil
+}
+
+// queryFieldAt is the query field drawn at screen (x, y), or -1.
+func (m Model) queryFieldAt(x, y int) int {
+	if m.section != secQuery {
+		return -1
+	}
+	bx, by := m.sh.MainBodyOrigin()
+	_, h := m.contentSize()
+	if x < bx || x >= bx+m.queryFormWidth() || y < by || y >= by+h {
+		return -1
+	}
+	// Drawing the body again leaves the form as it stands on screen.
+	_, top := m.queryLayout()
+	if top < 0 {
+		return -1
+	}
+	return m.qform.FieldAt(y - by - top)
+}
+
+// clickQueryField moves to field i and types there, as enter would. The
+// context switch also flips.
+func (m Model) clickQueryField(i int) (tea.Model, tea.Cmd) {
+	m.focus = shell.FocusPanel
+	var cmd tea.Cmd
+	if !m.editing {
+		cmd = m.enterQueryEdit()
+	}
+	if i != m.qform.FocusedIndex() {
+		cmd = m.qform.FocusIndex(i)
+		m.refreshQuerySuggestions()
+	}
+	if i == queryFieldCount(queryModes[m.qmode]) {
+		return m.advanceQueryForm(keyMsg(" "))
+	}
+	return m, cmd
+}
+
+// apiLogRowAt is the entry, counted from the newest as apiLogSel is, whose row
+// was drawn at screen (x, y). Requests arrive between a draw and a click, so it
+// is found from what was drawn rather than from the log as it now stands.
+func (m Model) apiLogRowAt(x, y int) (int, bool) {
+	d := m.apiLogDrawn
+	if m.section != secAPILogs || m.recorder == nil || d == nil {
+		return 0, false
+	}
+	bx, by := m.sh.MainBodyOrigin()
+	w, _ := m.contentSize()
+	row := y - by - d.top
+	if x < bx || x >= bx+m.apiLogListW(w) || row < 0 || row >= d.rows {
+		return 0, false
+	}
+	entries, total := m.recorder.Since(0)
+	idx := d.first + row + total - d.total
+	return idx, idx < len(entries)
+}
+
+// selectAPILog selects the entry idx places from the newest.
+func (m *Model) selectAPILog(idx int) {
+	_, m.apiLogTotal = m.recorder.Since(0)
+	moved := idx != m.apiLogSel
+	m.apiLogSel = idx
+	if moved {
+		m.apiLogHScroll = 0
+	}
+	m.refreshAPILogVP()
+	if moved {
+		m.apiLogVP.GotoTop()
+	}
 }
 
 // graphCardAt hit-tests screen (x, y) against the diagram cards, translating

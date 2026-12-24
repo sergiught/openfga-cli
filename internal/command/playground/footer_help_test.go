@@ -286,7 +286,8 @@ func TestAPILogsRawHintNeedsDetail(t *testing.T) {
 
 func TestAddAssertionFieldOrderMatchesQueries(t *testing.T) {
 	order := func(f interface{ View() string }, labels []string) []string {
-		view := ansi.Strip(f.View())
+		// The query form keeps a margin for its resting bar.
+		view := strings.ReplaceAll(ansi.Strip(f.View()), "\n  ", "\n")
 		var got []string
 		for len(labels) > 0 {
 			best, bi := -1, -1

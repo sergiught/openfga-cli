@@ -343,7 +343,7 @@ func TestQueryCheckFormFitsEightyByTwentyFour(t *testing.T) {
 	rows := map[string]int{}
 	for i, l := range strings.Split(v, "\n") {
 		for _, name := range []string{"User", "Relation", "Object", "Context + Contextual Tuples"} {
-			if strings.Contains(l, "│ "+name) {
+			if strings.Contains(l, "│ ┃ "+name) || strings.Contains(l, "│   "+name) {
 				rows[name] = i
 			}
 		}

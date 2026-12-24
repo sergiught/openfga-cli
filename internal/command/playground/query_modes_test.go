@@ -42,8 +42,8 @@ func TestQueryModeInUseIsFilled(t *testing.T) {
 	}
 }
 
-// The mode strip must start in the same column as the field labels below it:
-// the fill does, and its text one space further in.
+// The mode strip must start in the same column as the fields below it: the
+// fill does, over the bar of the field at rest, with the labels beside the bar.
 func TestQueryModeStripAlignedWithFields(t *testing.T) {
 	m := queryModeModel(t)
 	lines := strings.Split(ansi.Strip(m.queryBody()), "\n")
@@ -58,8 +58,8 @@ func TestQueryModeStripAlignedWithFields(t *testing.T) {
 	if userLine == "" {
 		t.Fatalf("no User field label in:\n%s", strings.Join(lines, "\n"))
 	}
-	if a, b := strings.Index(strip, " check "), strings.Index(userLine, "User"); a != b {
-		t.Fatalf("mode strip starts at col %d, field labels at col %d\n%s", a, b, strings.Join(lines, "\n"))
+	if a := strings.Index(strip, " check "); a != 0 || !strings.HasPrefix(userLine, "┃ User") {
+		t.Fatalf("mode strip starts at col %d, User's row is %q\n%s", a, userLine, strings.Join(lines, "\n"))
 	}
 }
 
