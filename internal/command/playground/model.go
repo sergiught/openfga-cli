@@ -232,7 +232,8 @@ func (m *Model) dropAnswers() {
 		m.history[i].stale = true
 	}
 	m.answersDropped = m.answersDropped || had
-	m.dropResultToasts()
+	// Not the tests' toast: model tests run on their own files.
+	m.toasts.Drop("assertions-result")
 	m.populateAssertions()
 	m.resize()
 }

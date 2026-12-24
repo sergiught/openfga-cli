@@ -571,6 +571,7 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 				qc := queryCtx{context: a.Context, contextual: a.ContextualTuples}
 				m.result = queryResultMsg{modelID: m.assertModelID, badge: true, vals: [3]string{u, rel, obj}, mode: "check", qctx: qc}
 				m.hasResult = false
+				m.answersDropped = false // the note is about another question
 				// Two concurrent commands (the check and its tree) each need
 				// their own begin so the spinner outlasts whichever lands first.
 				m.beginLoad()

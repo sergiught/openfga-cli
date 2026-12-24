@@ -8,6 +8,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
+
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 const (
@@ -138,6 +140,71 @@ func TestAnswerInFlightDuringATupleWriteIsIgnored(t *testing.T) {
 			t.Fatalf("late verdicts taken: %v %q", m.assertResults, m.assertSummary)
 		}
 	})
+}
+
+// The Why tree and the run behind it, both still on their way when a tuple is
+// written, are ignored when they land and leave the spinner's count right.
+func TestWhyInFlightDuringATupleWriteIsIgnored(t *testing.T) {
+	for name, keys := range map[string][]string{
+		"tree from a query":     {"ctrl+w"},
+		"w from the assertions": {"esc", "7", "w"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := answeredModel(t, 140, 38)
+			m = deliver(t, m, key("esc")) // close the open tree
+			m = deliver(t, m, key("enter"))
+			m.pendingLoads = 0
+			for _, k := range keys {
+				m = deliver(t, m, key(k))
+			}
+			asked, gen, tree := m.pendingLoads, m.assertGen, treeReply(m)
+			if asked == 0 {
+				t.Fatalf("nothing in flight:\n%s", plainView(m))
+			}
+			m.beginLoad() // the write's own
+			m = deliver(t, m, tupleReply(m, false, nil))
+			m = deliver(t, m, tree)
+			if asked == 2 { // `w` runs the assertion as well
+				m = deliver(t, m, assertOneMsg{storeID: m.storeID, modelID: m.assertModelID, gen: gen, result: assertResult{ran: true, pass: true, got: true}})
+			}
+			if m.showRes || m.resTree != nil || m.modeKept[0].tree != nil || m.hasResult || m.assertResults != nil {
+				t.Fatalf("late answers taken: showRes=%v hasResult=%v results=%v", m.showRes, m.hasResult, m.assertResults)
+			}
+			// Only the reload of the tuples is left.
+			if m.pendingLoads != 1 {
+				t.Fatalf("pendingLoads = %d, want 1", m.pendingLoads)
+			}
+		})
+	}
+}
+
+// `w` in Assertions asks a new question, so the note about the old answer goes.
+func TestAssertionWhyClearsTheNote(t *testing.T) {
+	m := answeredModel(t, 140, 38)
+	m = deliver(t, m, tupleReply(m, false, nil))
+	m = deliver(t, m, key("7"))
+	m = deliver(t, m, key("w"))
+	gone := func(when string) {
+		t.Helper()
+		if v := plainView(m); m.section != secQuery || strings.Contains(v, droppedNote) {
+			t.Fatalf("%s: note under the assertion's question:\n%s", when, v)
+		}
+	}
+	gone("in flight")
+	m = deliver(t, m, assertOneMsg{storeID: m.storeID, modelID: m.assertModelID, gen: m.assertGen, err: errors.New("boom")})
+	gone("after a failed check")
+}
+
+// Model tests run on their own files, so their result outlives a tuple change.
+func TestTupleWriteKeepsTheTestsToast(t *testing.T) {
+	m := answeredModel(t, 140, 38)
+	m.toasts.PushKeyed("tests-result", toast.Error, "3 tests failed")
+	m.toasts.PushKeyed("assertions-result", toast.Success, "9/9 passed")
+	m = deliver(t, m, tupleReply(m, false, nil))
+	v := plainView(m)
+	if !strings.Contains(v, "3 tests failed") || strings.Contains(v, "9/9 passed") {
+		t.Fatalf("want the tests toast and not the assertions one:\n%s", v)
+	}
 }
 
 func TestRecentMarksGoGreyAfterATupleChange(t *testing.T) {
