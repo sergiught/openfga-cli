@@ -9,7 +9,7 @@ import CommandDemo from '../../../../components/CommandDemo.astro';
 
 <CommandDemo slug="init" />
 
-Create or update a connection profile and make it active. On a terminal it runs a guided tour: it collects the API URL and authentication, tests the connection, and lets you pick a store and model from the server. Non-interactively it uses the flags and defaults, so it is safe in CI.
+Create or update a connection profile and make it active. On a terminal it runs a guided tour: it collects the API URL and authentication, tests the connection, and lets you pick a store and model from the server. Non-interactively it uses the flags and defaults, so it is safe in CI. Running it on an existing profile keeps what you do not change: headers, store, model and, in the tour, the sign-in. None of them is kept for a different API URL. Without a terminal the sign-in comes from --token-stdin.
 
 ## Usage
 
@@ -30,7 +30,7 @@ ofga init [profile] [flags]
 | Flag | Description | Default |
 | --- | --- | --- |
 | `--api-url` | API URL to save in the profile (default `http://localhost:8080`) |   |
-| `-f, --force` | overwrite an existing profile without prompting | `false` |
+| `-f, --force` | update an existing profile without prompting | `false` |
 | `--model-id` | authorization model ID to save in the profile |   |
 | `--store-id` | store ID to save in the profile |   |
 | `--token-stdin` | read the API token from stdin | `false` |

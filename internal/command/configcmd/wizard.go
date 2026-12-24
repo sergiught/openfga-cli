@@ -1,9 +1,11 @@
 package configcmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -56,13 +58,29 @@ type wizardValues struct {
 	modelID string
 }
 
-// wizardSeed pre-fills the tour from CLI flags and the resolved profile name.
+// wizardSeed pre-fills the tour from CLI flags, the resolved profile name and
+// what an existing profile holds.
 type wizardSeed struct {
 	profile   string // display only; the CLI arg owns the profile name
 	overwrite bool   // the profile already exists on disk; warn before saving
-	apiURL    string
-	storeID   string
-	modelID   string
+	apiURL    string // --api-url
+	storeID   string // --store-id
+	modelID   string // --model-id
+	// extraHeaders are the --header flags: sent by the probe, never saved.
+	extraHeaders []string
+
+	// The rest is what the existing profile holds. It is tied to its server,
+	// so it counts only while the API URL is still keptURL.
+	existing  bool // the profile came from a config file
+	keptURL   string
+	keptStore string
+	keptModel string
+	headers   []string
+	auth      config.Auth // as stored: a secret may be a keyring marker
+	// live is auth with its secrets read, for the probe and never for saving;
+	// liveErr says why they could not be read.
+	live    config.Auth
+	liveErr error
 }
 
 // prober performs the wizard's live probes against a candidate connection.
@@ -94,7 +112,7 @@ type wizardModel struct {
 	seed    wizardSeed
 
 	// newProber builds a prober for a candidate connection; swapped in tests.
-	newProber func(apiURL string, auth config.Auth, timeout time.Duration) prober
+	newProber func(apiURL string, auth config.Auth, headers []string, timeout time.Duration) prober
 
 	step          step
 	width, height int
@@ -104,6 +122,11 @@ type wizardModel struct {
 	method   string         // chosen auth method
 	authPick *picker.Picker // auth method chooser
 	authForm *field.Form    // secret fields for the chosen method (nil for none)
+
+	// The server the auth picker was last preset for, and the method and server
+	// authForm was built for.
+	authPickURL string
+	authFormFor string
 
 	spin spinner.Model
 
@@ -137,6 +160,9 @@ type wizardModel struct {
 
 func newWizard(ctx context.Context, timeout time.Duration, seed wizardSeed) *wizardModel {
 	apiURL := seed.apiURL
+	if apiURL == "" && seed.existing {
+		apiURL = seed.keptURL
+	}
 	if apiURL == "" {
 		apiURL = config.DefaultAPIURL
 	}
@@ -243,6 +269,7 @@ func (m *wizardModel) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		cmd := m.connForm.Update(k)
 		if m.connForm.Completed() {
 			m.values.apiURL = strings.TrimSpace(m.connForm.Values()[0])
+			m.presetAuthPick()
 			return m, m.enter(stepAuthMethod)
 		}
 		return m, cmd
@@ -254,13 +281,16 @@ func (m *wizardModel) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.method = m.authPick.Selected().Value
 		if m.method == config.AuthNone {
 			m.values.auth = config.Auth{}
+			if m.keeps(config.AuthNone) {
+				m.values.auth = m.seed.auth
+			}
 			return m, m.enter(stepProbe)
 		}
 		return m, m.enter(stepAuthDetails)
 	case stepAuthDetails:
 		cmd := m.authForm.Update(k)
 		if m.authForm.Completed() {
-			m.values.auth = assembleAuth(m.method, m.authForm.Values())
+			m.values.auth = m.enteredAuth()
 			return m, m.enter(stepProbe)
 		}
 		return m, cmd
@@ -356,7 +386,13 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 		return m.connForm.Init()
 
 	case stepAuthDetails:
-		m.authForm = buildAuthForm(m.method)
+		// Rebuilding would put the profile's values back over edited ones.
+		built := m.method + " " + trimURL(m.values.apiURL)
+		if m.seed.existing && m.authForm != nil && m.authFormFor == built {
+			m.authForm.Resume()
+		} else {
+			m.authForm, m.authFormFor = m.newAuthForm(), built
+		}
 		m.applyWidth()
 		return m.authForm.Init()
 
@@ -378,8 +414,8 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 		m.modelForm = field.NewForm(
 			field.New("Authorization Model ID", "leave blank for latest"),
 		)
-		if m.seed.modelID != "" {
-			m.modelForm.SetValues([]string{m.seed.modelID})
+		if id := m.defaultModel(); id != "" {
+			m.modelForm.SetValues([]string{id})
 		}
 		m.applyWidth()
 		if m.connErr != nil {
@@ -458,7 +494,7 @@ func (m *wizardModel) pickerKey(p *picker.Picker, k tea.KeyPressMsg) (tea.Cmd, b
 // --- async command builders ---
 
 func (m *wizardModel) probeStores() tea.Cmd {
-	pr := m.newProber(m.values.apiURL, m.values.auth, m.timeout)
+	pr := m.prober()
 	ctx := m.ctx
 	m.attempt++
 	attempt := m.attempt
@@ -473,7 +509,7 @@ func (m *wizardModel) probeStores() tea.Cmd {
 }
 
 func (m *wizardModel) probeModels(storeID string) tea.Cmd {
-	pr := m.newProber(m.values.apiURL, m.values.auth, m.timeout)
+	pr := m.prober()
 	ctx := m.ctx
 	m.attempt++
 	attempt := m.attempt
@@ -491,8 +527,9 @@ func (m *wizardModel) probeModels(storeID string) tea.Cmd {
 func (m *wizardModel) buildStoreStep() {
 	m.storeManual = false
 	m.storeForm = field.NewForm(field.New("Store ID", "leave blank to skip"))
-	if m.seed.storeID != "" {
-		m.storeForm.SetValues([]string{m.seed.storeID})
+	def := m.defaultStore()
+	if def != "" {
+		m.storeForm.SetValues([]string{def})
 	}
 	if m.connErr != nil || len(m.stores) == 0 {
 		// Nothing to pick from — go straight to manual entry.
@@ -509,11 +546,16 @@ func (m *wizardModel) buildStoreStep() {
 		picker.Item{Title: "Enter a store ID manually", Value: valManual},
 		picker.Item{Title: "Skip — no store yet", Value: valNone},
 	)
+	// The default must be on the list, or Enter would change the store.
+	if def != "" && !slices.ContainsFunc(items, func(it picker.Item) bool { return it.Value == def }) {
+		items = append([]picker.Item{{Title: "Unlisted store", Desc: def, Value: def}}, items...)
+	}
 	m.storePick = picker.New(items)
-	// Pre-select a store matching a --store-id flag, if it was listed.
-	if m.seed.storeID != "" {
+	// Pre-select the flag's or the profile's store; a profile saved with no
+	// store starts on Skip.
+	if def != "" || m.sameServer() {
 		for i, it := range items {
-			if it.Value == m.seed.storeID {
+			if it.Value == def {
 				m.storePick.SetCursor(i)
 			}
 		}
@@ -532,11 +574,15 @@ func (m *wizardModel) buildModelPicker() {
 		}
 		items = append(items, picker.Item{Title: mod.ID, Desc: desc, Value: mod.ID})
 	}
+	def := m.defaultModel()
+	if def != "" && !slices.ContainsFunc(items, func(it picker.Item) bool { return it.Value == def }) {
+		items = append(items, picker.Item{Title: def, Desc: "not in the list", Value: def})
+	}
 	items = append(items, picker.Item{Title: "Enter a model ID manually", Value: valManual})
 	m.modelPick = picker.New(items)
-	if m.seed.modelID != "" {
+	if def != "" {
 		for i, it := range items {
-			if it.Value == m.seed.modelID {
+			if it.Value == def {
 				m.modelPick.SetCursor(i)
 			}
 		}
@@ -567,21 +613,175 @@ func (m *wizardModel) applyWidth() {
 	}
 }
 
+// --- what an existing profile keeps ---
+
+func trimURL(u string) string { return strings.TrimSuffix(strings.TrimSpace(u), "/") }
+
+// sameServer reports whether two API URLs name one server. A profile without a
+// URL uses the default one.
+func sameServer(a, b string) bool {
+	return trimURL(cmp.Or(a, config.DefaultAPIURL)) == trimURL(cmp.Or(b, config.DefaultAPIURL))
+}
+
+// sameServer reports whether the profile's headers, store, model and sign-in
+// still apply to the API URL as it stands now.
+func (m *wizardModel) sameServer() bool {
+	return m.seed.existing && sameServer(m.values.apiURL, m.seed.keptURL)
+}
+
+// keeps reports whether choosing method carries the profile's sign-in over.
+func (m *wizardModel) keeps(method string) bool {
+	return m.sameServer() && cmp.Or(m.seed.auth.Method, config.AuthNone) == method
+}
+
+func (m *wizardModel) defaultStore() string {
+	if m.seed.storeID == "" && m.sameServer() {
+		return m.seed.keptStore
+	}
+	return m.seed.storeID
+}
+
+// defaultModel drops the profile's model once another store is chosen.
+func (m *wizardModel) defaultModel() string {
+	if m.seed.modelID == "" && m.sameServer() && m.values.storeID == m.seed.keptStore {
+		return m.seed.keptModel
+	}
+	return m.seed.modelID
+}
+
+// presetAuthPick puts the cursor on the profile's method, or back on the first
+// one, each time the server changes.
+func (m *wizardModel) presetAuthPick() {
+	if !m.seed.existing || m.authPickURL == trimURL(m.values.apiURL) {
+		return
+	}
+	m.authPickURL = trimURL(m.values.apiURL)
+	cursor := 0
+	if m.sameServer() {
+		kept := cmp.Or(m.seed.auth.Method, config.AuthNone)
+		if i := slices.IndexFunc(authItems(), func(it picker.Item) bool { return it.Value == kept }); i >= 0 {
+			cursor = i
+		}
+	}
+	m.authPick.SetCursor(cursor)
+}
+
+// newAuthForm builds the form for the chosen method, filled from the profile
+// when its sign-in carries over. Secrets are never put into a field: a blank one
+// keeps the stored secret.
+func (m *wizardModel) newAuthForm() *field.Form {
+	if !m.keeps(m.method) {
+		return buildAuthForm(m.method, "")
+	}
+	kept, live := m.seed.auth, m.seed.live
+	hint := func(stored, fromEnv, what string) string {
+		switch {
+		case stored != "":
+			return "blank keeps the stored " + what
+		case fromEnv != "":
+			return "blank uses the environment"
+		}
+		return ""
+	}
+	var f *field.Form
+	var values []string
+	switch m.method {
+	case config.AuthAPIToken:
+		f = buildAuthForm(m.method, hint(kept.Token, live.Token, "one"))
+		values = []string{""}
+	case config.AuthClientCredentials:
+		f = buildAuthForm(m.method, hint(kept.ClientSecret, live.ClientSecret, "one"))
+		values = []string{kept.ClientID, "", kept.TokenURL, kept.Audience, strings.Join(kept.Scopes, " ")}
+	case config.AuthPrivateKeyJWT:
+		// The secret here is a key held in the profile; a path is not one.
+		f = buildAuthForm(m.method, hint(kept.PrivateKey, "", "key"))
+		values = []string{kept.ClientID, kept.TokenURL, kept.KeyFile, kept.APIAudience}
+	default:
+		return buildAuthForm(m.method, "")
+	}
+	f.SetValues(values)
+	return f
+}
+
+// enteredAuth is the sign-in the auth form describes. When the profile's one
+// carries over, the form is laid over it, so what the form does not show stays.
+func (m *wizardModel) enteredAuth() config.Auth {
+	in := assembleAuth(m.method, m.authForm.Values())
+	if !m.keeps(m.method) {
+		return in
+	}
+	out := m.seed.auth
+	switch m.method {
+	case config.AuthAPIToken:
+		out.Token = cmp.Or(in.Token, out.Token)
+	case config.AuthClientCredentials:
+		out.ClientID, out.TokenURL, out.Audience = in.ClientID, in.TokenURL, in.Audience
+		out.ClientSecret = cmp.Or(in.ClientSecret, out.ClientSecret)
+		if !slices.Equal(in.Scopes, out.Scopes) {
+			out.Scopes = in.Scopes
+		}
+	case config.AuthPrivateKeyJWT:
+		out.ClientID, out.TokenURL, out.APIAudience = in.ClientID, in.TokenURL, in.APIAudience
+		if in.KeyFile != "" && in.KeyFile != out.KeyFile {
+			out.PrivateKey = "" // a new key file replaces the stored key
+		}
+		out.KeyFile = in.KeyFile
+	}
+	return out
+}
+
+// prober connects to the server as it stands now. Only on the profile's own
+// server are its headers sent and its untouched secrets read.
+func (m *wizardModel) prober() prober {
+	auth, headers := m.values.auth, m.seed.extraHeaders
+	if m.sameServer() {
+		headers = append(slices.Clone(m.seed.headers), headers...)
+	}
+	if m.keeps(cmp.Or(auth.Method, config.AuthNone)) {
+		kept, live := m.seed.auth, m.seed.live
+		untouched := auth.Token == kept.Token && auth.ClientSecret == kept.ClientSecret &&
+			auth.PrivateKey == kept.PrivateKey
+		if untouched && m.seed.liveErr != nil {
+			return failedProber{m.seed.liveErr}
+		}
+		if auth.Token == kept.Token {
+			auth.Token = live.Token
+		}
+		if auth.ClientSecret == kept.ClientSecret {
+			auth.ClientSecret = live.ClientSecret
+		}
+		if auth.PrivateKey == kept.PrivateKey && auth.KeyFile == kept.KeyFile {
+			auth.PrivateKey = live.PrivateKey
+		}
+	}
+	return m.newProber(m.values.apiURL, auth, headers, m.timeout)
+}
+
+// failedProber reports why a connection could not even be tried.
+type failedProber struct{ err error }
+
+func (p failedProber) stores(context.Context) ([]openfga.Store, error) { return nil, p.err }
+
+func (p failedProber) models(context.Context, string) ([]openfga.AuthorizationModel, error) {
+	return nil, p.err
+}
+
 // --- real prober ---
 
 type clientProber struct {
 	apiURL  string
 	auth    config.Auth
+	headers []string
 	timeout time.Duration
 }
 
-func newClientProber(apiURL string, auth config.Auth, timeout time.Duration) prober {
-	return clientProber{apiURL: apiURL, auth: auth, timeout: timeout}
+func newClientProber(apiURL string, auth config.Auth, headers []string, timeout time.Duration) prober {
+	return clientProber{apiURL: apiURL, auth: auth, headers: headers, timeout: timeout}
 }
 
 func (p clientProber) client(storeID string) (*openfga.Client, error) {
 	return client.New(
-		config.Resolved{APIURL: p.apiURL, Auth: p.auth, StoreID: storeID},
+		config.Resolved{APIURL: p.apiURL, Auth: p.auth, StoreID: storeID, Headers: p.headers},
 		client.WithTimeout(p.timeout),
 	)
 }
@@ -624,26 +824,39 @@ func (p clientProber) models(ctx context.Context, storeID string) ([]openfga.Aut
 
 // --- auth form assembly ---
 
-func newAuthPicker() *picker.Picker {
-	return picker.New([]picker.Item{
+func newAuthPicker() *picker.Picker { return picker.New(authItems()) }
+
+func authItems() []picker.Item {
+	return []picker.Item{
 		{Title: "API token", Desc: "a static bearer token (FGA_API_TOKEN)", Value: config.AuthAPIToken},
 		{Title: "OAuth2 client credentials", Desc: "client id + secret exchanged for a token", Value: config.AuthClientCredentials},
 		{Title: "Private-key JWT", Desc: "signed assertion (client id + PEM key)", Value: config.AuthPrivateKeyJWT},
 		{Title: "None", Desc: "no authentication (local / dev servers)", Value: config.AuthNone},
-	})
+	}
 }
 
-// buildAuthForm returns the secret-field form for a method (never called for none).
-func buildAuthForm(method string) *field.Form {
+// buildAuthForm returns the secret-field form for a method (never called for
+// none). A keepHint says the secret field may stay blank, and what that means.
+func buildAuthForm(method, keepHint string) *field.Form {
+	secret := func(label, what string) *field.Field {
+		if keepHint != "" {
+			return field.New(label, keepHint).Secret()
+		}
+		return field.New(label, "required").Secret().WithSubmitCheck(required(what))
+	}
+	keyFile := field.New("Key file", "path to a PEM signing key").WithSubmitCheck(required("a key file path"))
+	if keepHint != "" {
+		keyFile = field.New("Key file", keepHint)
+	}
 	switch method {
 	case config.AuthAPIToken:
 		return field.NewForm(
-			field.New("API token", "required").Secret().WithSubmitCheck(required("an API token")),
+			secret("API token", "an API token"),
 		)
 	case config.AuthClientCredentials:
 		return field.NewForm(
 			field.New("Client ID", "required").WithSubmitCheck(required("a client id")),
-			field.New("Client secret", "required").Secret().WithSubmitCheck(required("a client secret")),
+			secret("Client secret", "a client secret"),
 			field.New("Token URL", "https://issuer/oauth/token").WithValidate(optionalURL).WithSubmitCheck(validateURL),
 			field.New("API audience", "optional"),
 			field.New("Scopes", "optional, space-separated"),
@@ -652,7 +865,7 @@ func buildAuthForm(method string) *field.Form {
 		return field.NewForm(
 			field.New("Client ID", "required").WithSubmitCheck(required("a client id")),
 			field.New("Token URL", "https://issuer/oauth/token").WithValidate(optionalURL).WithSubmitCheck(validateURL),
-			field.New("Key file", "path to a PEM signing key").WithSubmitCheck(required("a key file path")),
+			keyFile,
 			field.New("API audience", "optional"),
 		)
 	}

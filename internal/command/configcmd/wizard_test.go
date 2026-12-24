@@ -3,6 +3,10 @@ package configcmd
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -10,9 +14,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/zalando/go-keyring"
 
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/configtest"
 )
 
 // fakeProber stands in for a live openfga client so wizard flow can be driven
@@ -36,7 +43,7 @@ func (f *fakeProber) models(_ context.Context, storeID string) ([]openfga.Author
 
 func newTestWizard(fake *fakeProber) *wizardModel {
 	m := newWizard(context.Background(), time.Second, wizardSeed{profile: "default"})
-	m.newProber = func(string, config.Auth, time.Duration) prober { return fake }
+	m.newProber = func(string, config.Auth, []string, time.Duration) prober { return fake }
 	return m
 }
 
@@ -467,7 +474,7 @@ func TestWizardDownKeepsTheTokenError(t *testing.T) {
 func TestAuthFormRequiredChecksRunOnSubmitNotOnTab(t *testing.T) {
 	for _, method := range []string{config.AuthAPIToken, config.AuthClientCredentials, config.AuthPrivateKeyJWT} {
 		t.Run(method, func(t *testing.T) {
-			f := buildAuthForm(method)
+			f := buildAuthForm(method, "")
 			f.Init()
 			f.Update(key("tab"))
 			if e := f.View(); strings.Contains(e, "enter a") || strings.Contains(e, "enter an") {
@@ -492,7 +499,7 @@ const (
 // newServersWizard answers each API URL with its own fake, on the welcome screen.
 func newServersWizard(servers map[string]*fakeProber) *wizardModel {
 	m := newTestWizard(&fakeProber{})
-	m.newProber = func(apiURL string, _ config.Auth, _ time.Duration) prober { return servers[apiURL] }
+	m.newProber = func(apiURL string, _ config.Auth, _ []string, _ time.Duration) prober { return servers[apiURL] }
 	send(m, key("enter"))
 	return m
 }
@@ -700,5 +707,308 @@ func TestWizardOfflineModelEntryAfterAnAbandonedLoad(t *testing.T) {
 	send(m, key("enter"))
 	if m.step != stepReview || m.values.modelID != "x" {
 		t.Fatalf("step=%d loading=%v model=%q, want a review with the typed model", m.step, m.modelLoading, m.values.modelID)
+	}
+}
+
+// probeSeen is one connection the wizard asked for.
+type probeSeen struct {
+	url     string
+	auth    config.Auth
+	headers []string
+}
+
+// existingWizard is the wizard init would open on the prod profile, with every
+// connection it asks for recorded.
+func existingWizard(t *testing.T, c *cli.CLI) (*wizardModel, *[]probeSeen, *fakeProber) {
+	t.Helper()
+	m := newWizard(context.Background(), time.Second, seedFor(c, "prod", "", "", ""))
+	seen := &[]probeSeen{}
+	fake := &fakeProber{
+		storeList: []openfga.Store{{ID: "01S1", Name: "alpha"}, {ID: "01S2", Name: "beta"}},
+		modelList: []openfga.AuthorizationModel{{ID: "01M1"}, {ID: "01M2"}},
+	}
+	m.newProber = func(url string, auth config.Auth, headers []string, _ time.Duration) prober {
+		*seen = append(*seen, probeSeen{url, auth, headers})
+		return fake
+	}
+	return m, seen, fake
+}
+
+// enterToReview presses Enter on every screen, changing nothing.
+func enterToReview(t *testing.T, m *wizardModel, fake *fakeProber) {
+	t.Helper()
+	for range 30 {
+		switch {
+		case m.step == stepReview:
+			return
+		case m.step == stepProbe && !m.probed:
+			send(m, storesMsg{attempt: m.attempt, stores: fake.storeList})
+		case m.step == stepModel && m.modelLoading:
+			send(m, modelsMsg{attempt: m.attempt, models: fake.modelList})
+		default:
+			send(m, key("enter"))
+		}
+	}
+	t.Fatalf("stuck on step %d:\n%s", m.step, m.viewString())
+}
+
+func TestWizardKeepsTheSignIn(t *testing.T) {
+	for name, auth := range signIns() {
+		t.Run(name, func(t *testing.T) {
+			c := profileCLI(t, oldProfile(auth))
+			before := saved(t)
+			m, seen, fake := existingWizard(t, c)
+			m.Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+			enterToReview(t, m, fake)
+
+			if !reflect.DeepEqual(m.values.auth, before.Auth) {
+				t.Errorf("auth = %+v, want %+v", m.values.auth, before.Auth)
+			}
+			if m.values.apiURL != serverA || m.values.storeID != "01S2" || m.values.modelID != "01M2" {
+				t.Errorf("values = %+v", m.values)
+			}
+			// The probe needs the real secrets, not what the file says.
+			for _, p := range *seen {
+				if !reflect.DeepEqual(p.auth, auth) || !reflect.DeepEqual(p.headers, before.Headers) {
+					t.Errorf("probed with %+v %q", p.auth, p.headers)
+				}
+			}
+			if len(*seen) != 2 {
+				t.Errorf("probes = %d, want 2", len(*seen))
+			}
+			review := ansi.Strip(m.viewString())
+			if !strings.Contains(review, "2 kept") || strings.Contains(review, "replaces") {
+				t.Errorf("review:\n%s", review)
+			}
+		})
+	}
+}
+
+// toNewServer submits another API URL on the connection step.
+func toNewServer(m *wizardModel, url string) {
+	send(m, key("enter")) // welcome
+	m.connForm.SetValues([]string{url})
+	send(m, key("enter"))
+}
+
+func TestWizardOnAnotherServerDropsTheSignIn(t *testing.T) {
+	for name, auth := range signIns() {
+		if auth.Method == "" {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			c := profileCLI(t, oldProfile(auth))
+			m, seen, _ := existingWizard(t, c)
+			toNewServer(m, serverB)
+			m.authPick.SetCursor(map[string]int{config.AuthClientCredentials: 1, config.AuthPrivateKeyJWT: 2}[auth.Method])
+			send(m, key("enter"))
+			for _, v := range m.authForm.Values() {
+				if v != "" {
+					t.Fatalf("form holds %q", m.authForm.Values())
+				}
+			}
+			// The secret is required again.
+			for range 8 {
+				send(m, key("enter"))
+			}
+			if m.step != stepAuthDetails {
+				t.Fatalf("blank sign-in was accepted, step %d", m.step)
+			}
+			send(m, key("esc"))
+			m.authPick.SetCursor(3) // None
+			send(m, key("enter"))
+			if len(*seen) != 1 || !reflect.DeepEqual((*seen)[0], probeSeen{url: serverB}) {
+				t.Fatalf("probed %+v", *seen)
+			}
+		})
+	}
+}
+
+// A user can look at another server and come back.
+func TestWizardBackOnTheFirstServerKeepsAgain(t *testing.T) {
+	auth := signIns()["client credentials"]
+	c := profileCLI(t, oldProfile(auth))
+	m, seen, fake := existingWizard(t, c)
+	toNewServer(m, serverB)
+	send(m, key("enter")) // API token, the default on an unknown server
+	send(m, key("t"))
+	send(m, key("enter"))
+	send(m, storesMsg{attempt: m.attempt, stores: fake.storeList})
+	escTo(t, m, stepConnection)
+	m.connForm.SetValues([]string{serverA + "/"})
+	enterToReview(t, m, fake)
+	if !reflect.DeepEqual(m.values.auth, saved(t).Auth) || m.values.storeID != "01S2" || m.values.modelID != "01M2" {
+		t.Fatalf("values = %+v", m.values)
+	}
+	for _, p := range *seen {
+		if p.url == serverB && (p.auth.Token != "t" || p.headers != nil) {
+			t.Fatalf("probed %+v", p)
+		}
+	}
+}
+
+// Going back over the sign-in must not put the profile's values back over the
+// ones just typed.
+func TestWizardEscKeepsTheEditedSignIn(t *testing.T) {
+	c := profileCLI(t, oldProfile(signIns()["client credentials"]))
+	m, _, _ := existingWizard(t, c)
+	send(m, key("enter"))
+	send(m, key("enter"))
+	send(m, key("enter")) // the profile's method
+	send(m, key("2"))     // client id
+	for range 5 {
+		send(m, key("enter"))
+	}
+	send(m, key("esc"))
+	if got := m.authForm.Values()[0]; got != "cid2" {
+		t.Fatalf("client id = %q", got)
+	}
+}
+
+func TestWizardChangedSecretIsTheOneSent(t *testing.T) {
+	c := profileCLI(t, oldProfile(signIns()["api token"]))
+	m, seen, _ := existingWizard(t, c)
+	send(m, key("enter"))
+	send(m, key("enter"))
+	send(m, key("enter"))
+	send(m, key("n"))
+	send(m, key("enter"))
+	if m.values.auth.Token != "n" || (*seen)[0].auth.Token != "n" {
+		t.Fatalf("saved %q, probed %q", m.values.auth.Token, (*seen)[0].auth.Token)
+	}
+}
+
+func TestWizardNewKeyFileDropsTheInlineKey(t *testing.T) {
+	c := profileCLI(t, oldProfile(signIns()["inline key"]))
+	m, seen, _ := existingWizard(t, c)
+	m.Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+	send(m, key("enter"))
+	send(m, key("enter"))
+	send(m, key("enter"))
+	if !strings.Contains(ansi.Strip(m.viewString()), "Key file") {
+		t.Fatal("no key file field")
+	}
+	m.authForm.SetValues([]string{"cid", "https://issuer.example/token", "/new.pem", ""})
+	for range 4 {
+		send(m, key("enter"))
+	}
+	if m.values.auth.PrivateKey != "" || m.values.auth.KeyFile != "/new.pem" || (*seen)[0].auth.PrivateKey != "" {
+		t.Fatalf("auth = %+v", m.values.auth)
+	}
+}
+
+func TestWizardBlankSecretHintFits(t *testing.T) {
+	for name, auth := range signIns() {
+		if auth.Method == "" {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			c := profileCLI(t, oldProfile(auth))
+			m, _, _ := existingWizard(t, c)
+			m.Update(tea.WindowSizeMsg{Width: 44, Height: 16})
+			send(m, key("enter"))
+			send(m, key("enter"))
+			send(m, key("enter"))
+			want := map[string]string{"inline key": "blank keeps the stored key", "key file": ""}
+			hint, ok := want[name]
+			if !ok {
+				hint = "blank keeps the stored one"
+			}
+			// Walk the fields until the secret one is on screen.
+			for i := 0; i < 5; i++ {
+				if strings.Contains(ansi.Strip(m.viewString()), hint) {
+					return
+				}
+				send(m, key("tab"))
+			}
+			t.Fatalf("no %q:\n%s", hint, ansi.Strip(m.viewString()))
+		})
+	}
+}
+
+// What the server does not list must still be what Enter keeps.
+func TestWizardKeepsAStoreAndModelTheServerDoesNotList(t *testing.T) {
+	p := oldProfile(config.Auth{})
+	p.StoreID, p.ModelID = "01GONE", "01OLDMODEL"
+	m, _, fake := existingWizard(t, profileCLI(t, p))
+	enterToReview(t, m, fake)
+	if m.values.storeID != "01GONE" || m.values.modelID != "01OLDMODEL" {
+		t.Fatalf("values = %+v", m.values)
+	}
+}
+
+func TestWizardKeepsNoStore(t *testing.T) {
+	p := oldProfile(config.Auth{})
+	p.StoreID, p.ModelID = "", ""
+	m, _, fake := existingWizard(t, profileCLI(t, p))
+	enterToReview(t, m, fake)
+	if m.values.storeID != "" {
+		t.Fatalf("store = %q, want none", m.values.storeID)
+	}
+}
+
+func TestWizardAnotherStoreDropsTheModel(t *testing.T) {
+	m, _, fake := existingWizard(t, profileCLI(t, oldProfile(config.Auth{})))
+	send(m, key("enter"))
+	send(m, key("enter"))
+	send(m, key("enter")) // None -> probe
+	send(m, storesMsg{attempt: m.attempt, stores: fake.storeList})
+	send(m, key("enter"))
+	send(m, key("up")) // alpha
+	send(m, key("enter"))
+	send(m, modelsMsg{attempt: m.attempt, models: fake.modelList})
+	send(m, key("enter"))
+	if m.values.storeID != "01S1" || m.values.modelID != "" {
+		t.Fatalf("values = %+v", m.values)
+	}
+}
+
+func TestProberSendsHeaders(t *testing.T) {
+	configtest.Isolate(t)
+	got := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("X-Gateway-Key")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"stores":[],"continuation_token":""}`))
+	}))
+	defer srv.Close()
+	pr := newClientProber(srv.URL, config.Auth{}, []string{keptHeader}, time.Second)
+	if _, err := pr.stores(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got != "abc123" {
+		t.Fatalf("header = %q", got)
+	}
+}
+
+// A secret the environment supplies stays there: it is sent, not saved.
+func TestWizardLeavesAnEnvironmentSecretInTheEnvironment(t *testing.T) {
+	auth := signIns()["client credentials"]
+	auth.ClientSecret = ""
+	c := profileCLI(t, oldProfile(auth))
+	t.Setenv("FGA_CLIENT_SECRET", "from-env")
+	m, seen, fake := existingWizard(t, c)
+	enterToReview(t, m, fake)
+	if m.values.auth.ClientSecret != "" || (*seen)[0].auth.ClientSecret != "from-env" {
+		t.Fatalf("saved %q, probed %q", m.values.auth.ClientSecret, (*seen)[0].auth.ClientSecret)
+	}
+}
+
+// With the keyring out of reach the marker must not be sent as if it were the
+// secret, and saving unchanged still keeps it.
+func TestWizardUnreadableKeyringSaysSo(t *testing.T) {
+	c := profileCLI(t, oldProfile(signIns()["api token"]))
+	keyring.MockInitWithError(io.ErrClosedPipe)
+	m, seen, _ := existingWizard(t, c)
+	send(m, key("enter"))
+	send(m, key("enter"))
+	send(m, key("enter"))
+	_, cmd := m.Update(key("enter"))
+	send(m, reply(t, cmd))
+	if len(*seen) != 0 || m.connErr == nil || !strings.Contains(m.connErr.Error(), "keyring") {
+		t.Fatalf("probed %+v, err %v", *seen, m.connErr)
+	}
+	if m.values.auth.Token != saved(t).Auth.Token {
+		t.Fatalf("token = %q", m.values.auth.Token)
 	}
 }

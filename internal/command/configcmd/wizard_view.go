@@ -149,8 +149,11 @@ func (m *wizardModel) stepBody(cw, rows int) string {
 			body = paras.Render(intro + "\n" + outro) // a tight card drops the blank row between them
 		}
 		if m.seed.overwrite {
-			warn := lipgloss.NewStyle().Foreground(style.Amber).Width(cw).Render(
-				"⚠ Profile \"" + m.seed.profile + "\" already exists — finishing will overwrite it.")
+			text := "⚠ Profile \"" + m.seed.profile + "\" already exists — finishing will overwrite it."
+			if m.seed.existing {
+				text = "⚠ Profile \"" + m.seed.profile + "\" exists. What you don't change is kept, unless the API URL changes."
+			}
+			warn := lipgloss.NewStyle().Foreground(style.Amber).Width(cw).Render(text)
 			return clampRows(warn+"\n\n"+body, rows)
 		}
 		return clampRows(body, rows)
@@ -263,6 +266,9 @@ func (m *wizardModel) reviewBody(cw int) string {
 		{"Store", m.storeLabel()},
 		{"Model", modelSummary(m.values.modelID)},
 	}
+	if n := len(m.seed.headers); n > 0 && m.sameServer() {
+		rows = append(rows, [2]string{"Headers", fmt.Sprintf("%d kept", n)})
+	}
 	var b strings.Builder
 	for i, r := range rows {
 		if i > 0 {
@@ -272,8 +278,14 @@ func (m *wizardModel) reviewBody(cw int) string {
 		b.WriteString(key + "  " + style.Value.Render(picker.Clamp(r[1], cw-12)))
 	}
 	if m.seed.overwrite {
-		b.WriteString("\n\n" + lipgloss.NewStyle().Foreground(style.Amber).Width(cw).Render(
-			"⚠ This replaces the existing \""+m.seed.profile+"\" profile."))
+		text := "⚠ This replaces the existing \"" + m.seed.profile + "\" profile."
+		switch {
+		case m.sameServer():
+			text = "⚠ This updates the existing \"" + m.seed.profile + "\" profile."
+		case m.seed.existing:
+			text = "⚠ New API URL: nothing is carried over from the old \"" + m.seed.profile + "\" profile."
+		}
+		b.WriteString("\n\n" + lipgloss.NewStyle().Foreground(style.Amber).Width(cw).Render(text))
 	}
 	return b.String()
 }
@@ -353,7 +365,7 @@ func (m *wizardModel) keys() []string {
 		}
 		return []string{kc("↵") + " continue", kc("esc") + " back"}
 	case stepReview:
-		if m.seed.overwrite {
+		if m.seed.overwrite && !m.sameServer() {
 			return []string{kc("↵") + " overwrite", kc("esc") + " back"}
 		}
 		return []string{kc("↵") + " save", kc("esc") + " back"}

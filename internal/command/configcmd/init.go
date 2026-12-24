@@ -33,7 +33,10 @@ func NewInit(c *cli.CLI) *cobra.Command {
 		Long: "Create or update a connection profile and make it active. On a terminal " +
 			"it runs a guided tour: it collects the API URL and authentication, tests " +
 			"the connection, and lets you pick a store and model from the server. " +
-			"Non-interactively it uses the flags and defaults, so it is safe in CI.",
+			"Non-interactively it uses the flags and defaults, so it is safe in CI. " +
+			"Running it on an existing profile keeps what you do not change: headers, " +
+			"store, model and, in the tour, the sign-in. None of them is kept for a " +
+			"different API URL. Without a terminal the sign-in comes from --token-stdin.",
 		Example: `  ofga init
   ofga init prod --api-url https://fga.example.com --token-stdin < token.txt
   ofga init prod --api-url https://fga.example.com --store-id 01STORE --model-id 01MODEL`,
@@ -55,7 +58,7 @@ func NewInit(c *cli.CLI) *cobra.Command {
 				return fmt.Errorf("refusing to read the token from --token (it would leak to `ps` and shell history); use --token-stdin")
 			}
 			previous, previousExists := c.Config.Get(name)
-			previousActive := c.Config.Active
+			existing := hasExisting(c, name)
 			// Only guard against overwrite when the profile came from a real
 			// on-disk config, not the default synthesized on first run. The
 			// guided tour folds this warning into its own screens; the headless
@@ -69,18 +72,14 @@ func NewInit(c *cli.CLI) *cobra.Command {
 				}
 				token = strings.TrimSpace(string(b))
 			}
-			var auth config.Auth
+			var final wizardValues
 			if wizardEligible(cmd, c, tokenStdin) {
 				// Interactive terminal: run the guided tour. It collects the API
 				// URL, full auth, and an optional store/model, testing the
 				// connection live. Cancelling leaves the config untouched.
-				vals, err := runInitWizard(cmd, c, wizardSeed{
-					profile:   name,
-					overwrite: needsOverwriteConfirm,
-					apiURL:    apiURL,
-					storeID:   storeID,
-					modelID:   modelID,
-				})
+				seed := seedFor(c, name, apiURL, storeID, modelID)
+				seed.overwrite = needsOverwriteConfirm
+				vals, err := runInitWizard(cmd, c, seed)
 				if err != nil {
 					return err
 				}
@@ -88,19 +87,27 @@ func NewInit(c *cli.CLI) *cobra.Command {
 					output.Infof(cmd.ErrOrStderr(), "setup cancelled; no changes made")
 					return nil
 				}
-				apiURL, storeID, modelID, auth = vals.apiURL, vals.storeID, vals.modelID, vals.auth
+				final = *vals
 			} else {
 				// Non-interactive (CI, pipes, --no-input): fall back to flags and
 				// defaults, prompting only where a TTY still allows it.
 				if needsOverwriteConfirm {
-					if err := prompt.Confirm(cmd,
-						fmt.Sprintf("profile %q already exists — overwrite it?", name), false); err != nil {
+					question := fmt.Sprintf("profile %q already exists — overwrite it?", name)
+					if existing {
+						question = fmt.Sprintf("profile %q already exists — update it? Headers, store and model stay "+
+							"on the same API URL; the sign-in is set again", name)
+					}
+					if err := prompt.Confirm(cmd, question, false); err != nil {
 						return err
 					}
 				}
 				var askErr error
 				if apiURL == "" {
-					apiURL, askErr = prompt.Ask(cmd, "OpenFGA API URL", config.DefaultAPIURL)
+					def := config.DefaultAPIURL
+					if existing && previous.APIURL != "" {
+						def = previous.APIURL
+					}
+					apiURL, askErr = prompt.Ask(cmd, "OpenFGA API URL", def)
 					if askErr != nil {
 						return askErr
 					}
@@ -111,52 +118,34 @@ func NewInit(c *cli.CLI) *cobra.Command {
 						return askErr
 					}
 				}
+				same := existing && sameServer(apiURL, previous.APIURL)
 				if storeID == "" {
-					storeID, askErr = prompt.Ask(cmd, "Store ID (optional)", "")
+					def := ""
+					if same {
+						def = previous.StoreID
+					}
+					storeID, askErr = prompt.Ask(cmd, "Store ID (optional)", def)
 					if askErr != nil {
 						return askErr
 					}
 				}
 				if modelID == "" {
-					modelID, askErr = prompt.Ask(cmd, "Authorization Model ID (optional)", "")
+					def := ""
+					if same && storeID == previous.StoreID {
+						def = previous.ModelID
+					}
+					modelID, askErr = prompt.Ask(cmd, "Authorization Model ID (optional)", def)
 					if askErr != nil {
 						return askErr
 					}
 				}
+				final = wizardValues{apiURL: apiURL, storeID: storeID, modelID: modelID}
 				if token != "" {
-					auth = config.Auth{Method: config.AuthAPIToken, Token: token}
+					final.auth = config.Auth{Method: config.AuthAPIToken, Token: token}
 				}
 			}
 
-			// init is the recovery path: if the existing file was unparseable or
-			// an unsupported schema version, replacing it is the whole point, so
-			// clear the load error that would otherwise block Save. The root
-			// command already warned about the load error itself; just note that
-			// init is replacing it.
-			if c.Config.LoadErr() != nil {
-				output.Infof(cmd.ErrOrStderr(), "replacing unreadable config")
-				c.Config.ClearLoadErr()
-			}
-
-			p := config.Profile{APIURL: apiURL, StoreID: storeID, ModelID: modelID, Auth: auth}
-			c.Config.Set(name, p)
-			_ = c.Config.Use(name)
-			var obsoleteSecrets []string
-			if previousExists {
-				obsoleteSecrets = previous.Auth.ConfiguredSecretFields()
-			}
-			saved, err := c.SaveConfigWithSecretCleanup(name, false, obsoleteSecrets...)
-			if err != nil {
-				if !saved {
-					_ = c.Config.Use(previousActive)
-					if previousExists {
-						c.Config.Set(name, previous)
-					} else {
-						c.Config.Active = ""
-						_ = c.Config.Remove(name)
-					}
-					c.Config.Active = previousActive
-				}
+			if err := saveInit(cmd, c, name, final); err != nil {
 				return err
 			}
 
@@ -178,9 +167,82 @@ func NewInit(c *cli.CLI) *cobra.Command {
 	f.StringVar(&modelID, "model-id", "", "authorization model ID to save in the profile")
 	f.StringVar(&token, "token", "", "rejected: use --token-stdin")
 	f.BoolVar(&tokenStdin, "token-stdin", false, "read the API token from stdin")
-	f.BoolVarP(&force, "force", "f", false, "overwrite an existing profile without prompting")
+	f.BoolVarP(&force, "force", "f", false, "update an existing profile without prompting")
 	_ = f.MarkHidden("token")
 	return cmdmeta.Set(cmd, cmdmeta.Meta{Mutates: true})
+}
+
+// hasExisting reports whether name is a profile read from a config file, which
+// has things worth keeping. The one made up on a first run, or in place of an
+// unreadable file, does not.
+func hasExisting(c *cli.CLI, name string) bool {
+	_, ok := c.Config.Get(name)
+	return ok && c.Config.Existed() && c.Config.LoadErr() == nil
+}
+
+// seedFor is what the guided tour starts from: the flags, and for an existing
+// profile everything it holds.
+func seedFor(c *cli.CLI, name, apiURL, storeID, modelID string) wizardSeed {
+	seed := wizardSeed{
+		profile: name, apiURL: apiURL, storeID: storeID, modelID: modelID,
+		extraHeaders: c.Overrides.Headers,
+	}
+	if !hasExisting(c, name) {
+		return seed
+	}
+	p, _ := c.Config.Get(name)
+	seed.existing = true
+	seed.keptURL, seed.keptStore, seed.keptModel = p.APIURL, p.StoreID, p.ModelID
+	seed.headers, seed.auth = p.Headers, p.ResolvedAuth()
+	// Read the secrets as any command would, keyring and environment included.
+	r, err := c.Config.Resolve(config.Overrides{
+		Profile: name, ClientSecret: c.Overrides.ClientSecret, PrivateKey: c.Overrides.PrivateKey,
+	})
+	seed.live, seed.liveErr = r.Auth, err
+	return seed
+}
+
+// saveInit writes the profile init arrived at and makes it active. Headers are
+// never asked about, so an existing profile's stay while its API URL does.
+func saveInit(cmd *cobra.Command, c *cli.CLI, name string, v wizardValues) error {
+	previous, previousExists := c.Config.Get(name)
+	previousActive := c.Config.Active
+	p := config.Profile{APIURL: v.apiURL, StoreID: v.storeID, ModelID: v.modelID, Auth: v.auth}
+	if hasExisting(c, name) && sameServer(v.apiURL, previous.APIURL) {
+		p.Headers = previous.Headers
+	}
+
+	// init is the recovery path: if the existing file was unparseable or
+	// an unsupported schema version, replacing it is the whole point, so
+	// clear the load error that would otherwise block Save. The root
+	// command already warned about the load error itself; just note that
+	// init is replacing it.
+	if c.Config.LoadErr() != nil {
+		output.Infof(cmd.ErrOrStderr(), "replacing unreadable config")
+		c.Config.ClearLoadErr()
+	}
+
+	c.Config.Set(name, p)
+	_ = c.Config.Use(name)
+	var obsoleteSecrets []string
+	if previousExists {
+		obsoleteSecrets = previous.Auth.ConfiguredSecretFields()
+	}
+	saved, err := c.SaveConfigWithSecretCleanup(name, false, obsoleteSecrets...)
+	if err != nil {
+		if !saved {
+			_ = c.Config.Use(previousActive)
+			if previousExists {
+				c.Config.Set(name, previous)
+			} else {
+				c.Config.Active = ""
+				_ = c.Config.Remove(name)
+			}
+			c.Config.Active = previousActive
+		}
+		return err
+	}
+	return nil
 }
 
 // wizardEligible reports whether the guided tour can run: both stdin and stdout
