@@ -320,6 +320,10 @@ func (m Model) wbVerboseFooterHint() string {
 // cards as drawn, or in the model's order before anything is drawn. It is -1
 // when nothing is selected.
 func (m Model) selectedTypeIndex() int {
+	// The last diagram's bounds outlive a model that is gone.
+	if len(m.graph.Types) == 0 {
+		return -1
+	}
 	if len(m.graphBounds) > 0 {
 		return slices.IndexFunc(m.graphBounds, func(b fga.CardBounds) bool { return b.Type == m.graphSel })
 	}
@@ -639,9 +643,13 @@ func (m Model) positionText() string {
 			return fmt.Sprintf("%s %d/%d", noun, min(max(m.wb.treeSel, 0), len(nodes)-1)+1, len(nodes))
 		}
 	case secModel:
+		// Benchmark and the optimize review cover the diagram.
+		if m.opt.view != optNone {
+			return ""
+		}
 		// The graph runs off the right edge: say so, in the glyph the mode allows.
 		more := ""
-		if len(m.graph.Types) > 0 && !m.editorOpen && m.opt.view == optNone {
+		if len(m.graph.Types) > 0 && !m.editorOpen {
 			more = scrollCue(m.graphVP)
 			if m.graphView == 1 { // the cost view is panned, like its footer says
 				more = strings.Replace(more, " scroll", " pan", 1)

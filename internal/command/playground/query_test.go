@@ -148,3 +148,24 @@ func TestQueryFinishedToastNamesTheVerdict(t *testing.T) {
 		}
 	}
 }
+
+// A field's own error is about what the form showed: it does not come back
+// after the field was corrected under another mode.
+func TestQueryFieldErrorIsNotParkedByAModeSwitch(t *testing.T) {
+	m := submitQuery(queryAt(t, 120, 40, false, "anne", "viewer", "document:roadmap"))
+	if !m.result.ofField {
+		t.Fatalf("setup: the submit was not blocked\n%s", plainView(m))
+	}
+	msg := m.result.err.Error()
+	m.setQueryMode(queryModeIndex("list-objects"))
+	if m.status == "query failed" {
+		t.Errorf("status %q followed to another mode", m.status)
+	}
+	vals := m.qform.Values()
+	vals[0] = "user:anne"
+	m.qform.SetValues(vals)
+	m.setQueryMode(queryModeIndex("check"))
+	if v := plainView(m); m.hasResult || strings.Contains(v, "error: "+msg) {
+		t.Errorf("the fixed field's error came back\n%s", v)
+	}
+}

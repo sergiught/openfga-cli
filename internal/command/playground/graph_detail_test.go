@@ -238,3 +238,29 @@ func TestDefinitionFollowsTheModel(t *testing.T) {
 		t.Errorf("cost view shows a definition:\n%s", got)
 	}
 }
+
+// Whatever changes while the cards rise, the screen is the one a diagram drawn
+// without motion gets: nothing about the settled height is left over.
+func TestDefinitionFollowsChangesDuringTheRise(t *testing.T) {
+	for name, msg := range map[string]tea.Msg{
+		"resize": tea.WindowSizeMsg{Width: 120, Height: 40},
+		"expand": key("E"),
+		"model":  modelLoadedMsg{modelID: "n", graph: sampleModelGraph(t, "gdrive"), dsl: sampleDSL(t, "gdrive")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settled := openSampleWithDSL(t, "github", 160, 45)
+			settled, _ = settled.Update(msg)
+			prev := motion.Enable(true)
+			t.Cleanup(func() { motion.Enable(prev) })
+			rising := openSampleWithDSL(t, "github", 160, 45)
+			if r := rising.(Model); !r.graphAnimating() {
+				t.Fatal("setup: the cards are not rising")
+			}
+			rising, _ = rising.Update(msg)
+			want, got := settled.(Model), rising.(Model)
+			if got.graphVP.Height() != want.graphVP.Height() || got.graphDetailView != want.graphDetailView {
+				t.Errorf("viewport %d rows, without motion %d", got.graphVP.Height(), want.graphVP.Height())
+			}
+		})
+	}
+}

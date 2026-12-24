@@ -1690,6 +1690,11 @@ func (m *Model) setQueryMode(i int) {
 			}
 		}
 	}
+	// A field's own error is about the values on screen, which may be corrected
+	// under the other mode, so it is dropped rather than parked.
+	if m.result.ofField && i != m.qmode {
+		m.result, m.hasResult, m.status = queryResultMsg{}, false, ""
+	}
 	// Park the shown result with the mode it belongs to and bring back the
 	// target mode's own, so a mode switch never throws a result away.
 	m.modeKept[m.qmode].res, m.modeKept[m.qmode].has = m.result, m.hasResult
@@ -1746,7 +1751,8 @@ func (m *Model) setQueryMode(i int) {
 }
 
 // setQueryError shows msg as the persistent query error in the panel body
-// (red), cleared only by the next query. Every query error — an API failure,
+// (red) until the next query; a field's own error also goes when that field is
+// edited or the mode is switched. Every query error — an API failure,
 // bad context / contextual tuples, or missing fields — is surfaced this way
 // (not as a transient toast) so error presentation is consistent.
 // It does not touch loading/pendingLoads itself: most callers invoke this

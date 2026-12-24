@@ -97,6 +97,7 @@ type routedDiagram struct {
 	edges  *canvas
 	header string
 	bounds []CardBounds
+	rows   int // canvas rows the settled diagram draws on
 }
 
 // RenderDiagramCached is RenderDiagramLayout reusing cache's layout when only
@@ -205,7 +206,24 @@ func (g Graph) routeDiagram(opts DiagramOptions) *routedDiagram {
 		}
 		return bounds[i].Y < bounds[j].Y
 	})
-	return &routedDiagram{boxes: boxes, shown: shown, edges: c, header: header, bounds: bounds}
+	// The lowest drawn row is an edge's or a card's bottom border.
+	rows := c.h
+	for rows > 0 && !slices.ContainsFunc(c.cells[rows-1], func(s scell) bool { return s.r != ' ' }) {
+		rows--
+	}
+	for _, b := range boxes {
+		rows = max(rows, b.y+b.h)
+	}
+	return &routedDiagram{boxes: boxes, shown: shown, edges: c, header: header, bounds: bounds, rows: rows}
+}
+
+// Rows is how many rows, under its legend, the diagram last drawn through dc
+// takes once the card rise is over, trailing blank ones aside.
+func (dc *DiagramCache) Rows() int {
+	if dc.routed == nil {
+		return 0
+	}
+	return dc.routed.rows
 }
 
 func (g Graph) diagramHeader(focus string) string {

@@ -339,6 +339,7 @@ func TestDiagramCacheTracksFocusedSelection(t *testing.T) {
 	cache := &DiagramCache{}
 	for i, opts := range []DiagramOptions{
 		{Selected: "folder", FocusEdges: true},
+		{Selected: "sheet", Expanded: map[string]bool{"sheet": true}, ViewportHeight: 12},
 		{Selected: "user", FocusEdges: true}, // new focus: must re-route
 		{Selected: "user"},                   // focus off: must re-route
 		{Selected: "sheet"},                  // selection only: cached
@@ -890,6 +891,29 @@ func TestLegendWrapsByItem(t *testing.T) {
 			if labels[f[0]] {
 				t.Fatalf("w=%d: line starts with a label, glyph on the previous: %q", w, l)
 			}
+		}
+	}
+}
+
+// Rows is how far down the settled diagram draws, so a caller need not render
+// it again to lay out what goes under it.
+func TestDiagramCacheRows(t *testing.T) {
+	g := ParseModel(stackedModel(t))
+	for _, opts := range []DiagramOptions{
+		{},
+		{Expanded: ExpandAll(g), Selected: "document"},
+		{Selected: "folder", FocusEdges: true},
+		{Selected: "sheet", Expanded: map[string]bool{"sheet": true}, ViewportHeight: 12},
+	} {
+		cache := &DiagramCache{}
+		out, _ := g.RenderDiagramCached(cache, opts)
+		_, body, _ := strings.Cut(out, "\n\n")
+		lines := strings.Split(ansi.Strip(body), "\n")
+		for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+			lines = lines[:len(lines)-1]
+		}
+		if got := cache.Rows(); got != len(lines) || got == 0 {
+			t.Errorf("Rows() = %d, the diagram draws %d", got, len(lines))
 		}
 	}
 }

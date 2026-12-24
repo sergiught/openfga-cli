@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 )
@@ -114,5 +115,61 @@ func TestModelOpenedDuringTheCardRiseKeepsItsOffset(t *testing.T) {
 				t.Errorf("%s: first viewport row is blank", c.name)
 			}
 		}
+	}
+}
+
+// Collapsing or expanding can leave a diagram narrower than the pan: the pan
+// is clamped, or cards stay cut off on the left of a diagram that fits.
+func TestGraphPanIsClampedAfterExpandAndCollapse(t *testing.T) {
+	check := func(t *testing.T, m tea.Model, after string) {
+		t.Helper()
+		vp := m.(Model).graphVP
+		x := vp.XOffset()
+		vp.SetXOffset(x)
+		if vp.XOffset() != x {
+			t.Errorf("after %s the diagram is panned to %d, clamped is %d", after, x, vp.XOffset())
+		}
+	}
+	t.Run("all", func(t *testing.T) {
+		m := openSample(t, "github", 68, 24)
+		for _, k := range []string{"shift+tab", "E"} {
+			m, _ = m.Update(key(k))
+		}
+		check(t, m, "E")
+		m, _ = m.Update(key("E"))
+		check(t, m, "E twice")
+	})
+	t.Run("one card", func(t *testing.T) {
+		m := openSample(t, "github", 68, 24)
+		for range len(m.(Model).graphBounds) {
+			m, _ = m.Update(key("tab"))
+			for range 2 {
+				for range 20 {
+					m, _ = m.Update(key("l"))
+				}
+				m, _ = m.Update(key("enter"))
+				check(t, m, "enter on "+m.(Model).graphSel)
+			}
+		}
+	})
+}
+
+// With no model on screen, or with the diagram covered by another view, there
+// is no position in it to report.
+func TestModelFooterPositionNeedsTheDiagram(t *testing.T) {
+	m := openSample(t, "github", 100, 30).(Model)
+	if !strings.Contains(m.positionText(), "type ") {
+		t.Fatalf("setup: %q", m.positionText())
+	}
+	for _, view := range []optView{optBench, optReview} {
+		covered := m
+		covered.opt.view = view
+		if got := covered.positionText(); got != "" {
+			t.Errorf("view %d: %q", view, got)
+		}
+	}
+	m.selectStore(openfga.Store{ID: "other", Name: "other"})
+	if got := m.positionText(); got != "" {
+		t.Errorf("after a store switch: %q", got)
 	}
 }

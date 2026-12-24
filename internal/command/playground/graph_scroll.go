@@ -91,7 +91,9 @@ func (m *Model) renderGraph() string {
 // definition sits right under it and nothing scrolls vertically. The layout
 // still uses the whole body height.
 func (m *Model) fitGraphDetail(body string) string {
-	rows := m.settledRows(body)
+	// The settled height: a frame of the card rise leaves cards out or a row
+	// low, and the definition must not move while it plays.
+	rows := m.graphCache.Rows()
 	w, _ := m.contentSize()
 	// One row stays blank between the diagram and the rule.
 	m.graphDetailView = m.graphDetail(w, m.graphBodyHeight()-rows-1)
@@ -101,27 +103,6 @@ func (m *Model) fitGraphDetail(body string) string {
 	m.graphVP.SetHeight(rows)
 	lines := strings.Split(body, "\n")
 	return strings.Join(lines[:min(rows, len(lines))], "\n")
-}
-
-// settledRows is how many rows the diagram draws, trailing blank ones aside.
-// It is measured with the card rise over: a frame of it leaves cards out or a
-// row low, and the definition must not move while it plays.
-func (m *Model) settledRows(body string) int {
-	if m.graphAnimating() {
-		opts := m.graphOpts()
-		opts.Anim = nil
-		out, _ := m.graph.RenderDiagramCached(m.graphCache, opts)
-		if _, rest, ok := strings.Cut(out, "\n\n"); ok {
-			out = rest
-		}
-		body = out
-	}
-	lines := strings.Split(ansi.Strip(body), "\n")
-	n := len(lines)
-	for n > 0 && strings.TrimSpace(lines[n-1]) == "" {
-		n--
-	}
-	return n
 }
 
 // pinGraphHeader splits the legend (everything before the first blank line)
@@ -373,6 +354,8 @@ func (m *Model) toggleGraphCard() {
 	m.graphAutoExpand = false
 	m.graphExpanded[m.graphSel] = !m.graphExpanded[m.graphSel]
 	m.graphVP.SetContent(m.renderGraph())
+	// The diagram may have narrowed under the pan.
+	m.graphVP.SetXOffset(m.graphVP.XOffset())
 	if b, ok := m.cardBounds(m.graphSel); ok {
 		m.snapGraphTo(max(0, m.graphHeaderHeight()+b.Y-row))
 	}
@@ -401,6 +384,7 @@ func (m *Model) toggleGraphAll() {
 		m.status = "expanded all types"
 	}
 	m.graphVP.SetContent(m.renderGraph())
+	m.graphVP.SetXOffset(m.graphVP.XOffset())
 	if b, ok := m.cardBounds(m.graphSel); ok {
 		// Expanding or collapsing every card moves the columns, so the
 		// selected card can land outside the visible columns too.
