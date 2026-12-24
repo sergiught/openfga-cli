@@ -363,7 +363,7 @@ func (m *wizardModel) click(x, y int) tea.Cmd {
 	h, ok := m.hits.Press(x, y)
 	// The rest of a double click must not act on the screen the first press
 	// brought up, where the same ID may stand again.
-	if m.guard.Stray(x, y, fmt.Sprint(m.step, m.asking, h.ID), time.Now()) {
+	if m.guard.Stray(x, y, fmt.Sprint(m.step, m.asking, m.filtered(), h.ID), time.Now()) {
 		return nil
 	}
 	if !ok {

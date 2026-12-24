@@ -421,6 +421,15 @@ func TestDoubleClickDoesNotActOnTheNextScreen(t *testing.T) {
 			t.Fatalf("step = %d store = %q", m.step, m.values.storeID)
 		}
 	})
+	t.Run("Clear keeps the list", func(t *testing.T) {
+		m := toStoreList(t, hundredStores(), 100, 30)
+		m.query = "store"
+		m.typing = true
+		doubleClick(t, m, "key:esc")
+		if m.step != stepStore || m.filtered() {
+			t.Fatalf("step = %d filtered = %v", m.step, m.filtered())
+		}
+	})
 }
 
 // Every hint of the status row but the arrows stands for a key it can send.
