@@ -661,7 +661,7 @@ func (s *Shell) dimStatusBadge(row string, rest lipgloss.Style) (string, bool) {
 	if s.status.Mode == "" || style.Active.Name == "mono" {
 		return "", false
 	}
-	plain := ansi.Strip(badge(s.status.Mode, style.Primary))
+	plain := ansi.Strip(style.Badge(s.status.Mode, style.Primary))
 	at := strings.Index(row, plain)
 	if at < 0 {
 		return "", false
@@ -669,14 +669,6 @@ func (s *Shell) dimStatusBadge(row string, rest lipgloss.Style) (string, bool) {
 	k := 0.55 * s.dialogP
 	pill := style.Chip(s.status.Mode, style.Blend(style.OnAccent, style.BgBase, k), style.Blend(style.Primary, style.BgBase, k))
 	return rest.Render(row[:at]) + pill + rest.Render(row[at+len(plain):]), true
-}
-
-// badge is a reverse-video label: dark text on the accent (reverse under mono).
-func badge(text string, bg color.Color) string {
-	if style.Active.Name == "mono" {
-		return lipgloss.NewStyle().Bold(true).Reverse(true).Render(" " + text + " ")
-	}
-	return style.Chip(text, style.OnAccent, bg)
 }
 
 // renderRule is a full-width dim hairline under the top bar. The line beside

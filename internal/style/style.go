@@ -398,6 +398,14 @@ func Chip(text string, fg, bg color.Color) string {
 	return lipgloss.NewStyle().Bold(true).Foreground(fg).Background(bg).Padding(0, 1).Render(text)
 }
 
+// Badge is a reverse-video label: dark text on the accent (reverse under mono).
+func Badge(text string, bg color.Color) string {
+	if Active.Name == "mono" {
+		return lipgloss.NewStyle().Bold(true).Reverse(true).Render(" " + text + " ")
+	}
+	return Chip(text, OnAccent, bg)
+}
+
 // Keycap renders a dim key hint pill (e.g. "q", "↵") on the raised surface.
 func Keycap(k string) string {
 	return lipgloss.NewStyle().Foreground(Muted).Background(BgRaised).Padding(0, 1).Render(k)

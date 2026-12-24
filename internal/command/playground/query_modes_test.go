@@ -8,6 +8,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -18,7 +20,30 @@ func queryModeModel(t *testing.T) Model {
 	return m.(Model)
 }
 
-// The mode strip must start in the same column as the field labels below it.
+// The mode in use is the filled label, in every layout; under the mono theme,
+// which has no colours to fill with, it is reversed.
+func TestQueryModeInUseIsFilled(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	for _, name := range []string{theme.Default().Name, "mono"} {
+		th, _ := theme.Get(name)
+		style.Apply(th)
+		for _, width := range []int{140, 100, 44} {
+			for i, mode := range queryModes {
+				m := atSize(t, width, 34)
+				m.setQueryMode(i)
+				strip := strings.Split(m.queryBody(), "\n")[0]
+				for _, other := range queryModes {
+					if got := strings.Contains(strip, style.Badge(other, style.Primary)); got != (other == mode) {
+						t.Errorf("%s, %d columns, %s in use: %s filled = %v", name, width, mode, other, got)
+					}
+				}
+			}
+		}
+	}
+}
+
+// The mode strip must start in the same column as the field labels below it:
+// the fill does, and its text one space further in.
 func TestQueryModeStripAlignedWithFields(t *testing.T) {
 	m := queryModeModel(t)
 	lines := strings.Split(ansi.Strip(m.queryBody()), "\n")
@@ -33,7 +58,7 @@ func TestQueryModeStripAlignedWithFields(t *testing.T) {
 	if userLine == "" {
 		t.Fatalf("no User field label in:\n%s", strings.Join(lines, "\n"))
 	}
-	if a, b := strings.Index(strip, "check"), strings.Index(userLine, "User"); a != b {
+	if a, b := strings.Index(strip, " check "), strings.Index(userLine, "User"); a != b {
 		t.Fatalf("mode strip starts at col %d, field labels at col %d\n%s", a, b, strings.Join(lines, "\n"))
 	}
 }
@@ -51,17 +76,18 @@ func TestQueryModeChipClickMatchesStrip(t *testing.T) {
 		return nm.(Model).qmode
 	}
 	for i, name := range queryModes {
-		start := strings.Index(strip, name)
+		label := " " + name + " " // as wide as its fill
+		start := strings.Index(strip, label)
 		if start < 0 {
 			t.Fatalf("mode %q not drawn in %q", name, strip)
 		}
-		for _, col := range []int{start, start + len(name) - 1} {
+		for _, col := range []int{start, start + len(label) - 1} {
 			if got := click(col); got != i {
 				t.Errorf("click col %d on %q selected mode %d, want %d", col, name, got, i)
 			}
 		}
 		if i < len(queryModes)-1 {
-			if got := click(start + len(name)); got != 1 {
+			if got := click(start + len(label)); got != 1 {
 				t.Errorf("click in gap after %q changed mode to %d", name, got)
 			}
 		}

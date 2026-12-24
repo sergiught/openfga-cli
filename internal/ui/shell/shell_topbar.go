@@ -187,7 +187,7 @@ func (s *Shell) topBarBadge() string {
 	if mark := icons.I().Brand; mark != "" {
 		text = mark + " " + text
 	}
-	return badge(text, style.Primary)
+	return style.Badge(text, style.Primary)
 }
 
 // BadgeWidth is the width of the top bar's app badge.

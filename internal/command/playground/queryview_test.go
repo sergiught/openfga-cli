@@ -370,7 +370,7 @@ func TestClickOnModeNameInWideLayout(t *testing.T) {
 		if got := nm.(Model).qmode; got != i {
 			t.Errorf("click on %s selected %s", name, queryModes[got])
 		}
-		x += len(name) + len(queryModeGap)
+		x += len(" "+name+" ") + len(queryModeGap)
 	}
 }
 

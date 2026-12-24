@@ -91,7 +91,7 @@ func (s *Shell) renderStatus() string {
 	s.setHeadHints(0)
 	left := ""
 	if s.status.Mode != "" {
-		left = badge(s.status.Mode, style.Primary) + " "
+		left = style.Badge(s.status.Mode, style.Primary) + " "
 	}
 	pos := style.Faint.Render(s.status.Position)
 	pw := lipgloss.Width(pos)
@@ -176,7 +176,7 @@ func fitPosition(pos string, max int) string {
 func (s *Shell) renderStatusActions() string {
 	left := ""
 	if s.status.Mode != "" {
-		left = badge(s.status.Mode, style.Primary) + " "
+		left = style.Badge(s.status.Mode, style.Primary) + " "
 	}
 	var right []string
 	for _, k := range s.status.Keys {

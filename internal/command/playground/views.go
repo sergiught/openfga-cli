@@ -655,8 +655,13 @@ func span(col *int, label string) [2]int {
 	return [2]int{start, *col}
 }
 
-// queryModeGap separates the mode labels; mouse.go hit-tests against it.
-const queryModeGap = "   "
+// queryModeGap separates the mode labels, each as wide as its fill
+// (queryModeWidth); mouse.go hit-tests against both.
+const queryModeGap = " "
+
+// queryModeWidth is the width of a mode's label: its name and the fill's one
+// space either side, which the labels that aren't filled keep.
+func queryModeWidth(name string) int { return len(name) + 2 }
 
 // queryStripNarrow is whether the pane is too narrow for every mode tab, so
 // the strip shows only the active mode between two cues.
@@ -664,7 +669,7 @@ func (m Model) queryStripNarrow() bool {
 	n := len(queryModes) - 1
 	total := n * len(queryModeGap)
 	for _, name := range queryModes {
-		total += len(name)
+		total += queryModeWidth(name)
 	}
 	w, _ := m.contentSize()
 	return total > w
@@ -682,18 +687,18 @@ func (m Model) queryBody() string {
 		return head + "\n" + strings.Repeat("\n", resGap(h)) + m.resVP.View()
 	}
 
-	// Mode selector: every query mode is shown as a strip with the active one a
-	// bold cyan label and the rest faint; `tab` cycles between them while no
+	// Mode selector: every query mode is shown as a strip with the active one
+	// filled and the rest faint; `tab` cycles between them while no
 	// field has the keyboard (the keys live in the status bar, not here). The fields carry their own focus
 	// accents, so no extra box is drawn around them — the main panel frames the
 	// whole section.
 	segs := make([]string, len(queryModes))
 	for i, name := range queryModes {
 		if i == m.qmode {
-			segs[i] = lipgloss.NewStyle().Bold(true).Foreground(style.Primary).Render(name)
+			segs[i] = style.Badge(name, style.Primary)
 			continue
 		}
-		segs[i] = lipgloss.NewStyle().Foreground(style.Faintc).Render(name)
+		segs[i] = lipgloss.NewStyle().Padding(0, 1).Foreground(style.Faintc).Render(name)
 	}
 	strip := strings.Join(segs, queryModeGap)
 
@@ -706,7 +711,7 @@ func (m Model) queryBody() string {
 		// modes sit either side (tab / shift+tab outside the fields, or a click
 		// on a cue).
 		cue := style.Faint
-		strip = cue.Render(icons.ASCII("‹ ")) + segs[m.qmode] + cue.Render(icons.ASCII(" ›"))
+		strip = cue.Render(icons.ASCII("‹")) + segs[m.qmode] + cue.Render(icons.ASCII("›"))
 	}
 	// The form's natural height, to tell whether everything fits at once.
 	m.qform.SetHeight(1 << 20)
