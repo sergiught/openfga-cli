@@ -99,29 +99,28 @@ func (m *wizardModel) viewString() string {
 	}
 	head := titleLine + "\n" + sub
 
-	// Rows around the body: card border and padding (4) and the footer (1).
-	const chrome = 5
-	// Header tiers, richest first: the logo beside the name, the name on one
-	// line, then neither. The richest one that fits the card's width and whose
-	// card holds the whole body wins; when none does, the body is windowed into
-	// what the tightest tier leaves.
 	name := style.Gradient("ofga")
 	mark := lipgloss.JoinHorizontal(lipgloss.Center, strings.Join(logo.Mark(1), "\n"), "   ",
 		name+"\n"+style.Faint.Render("set up the CLI"))
-	tiers := []string{
-		mark + "\n\n" + head + "\n\n",
-		name + "\n\n" + head + "\n\n",
-		head + "\n\n",
-		head + "\n",
-		lastTitle + "\n", // last: the subtitle repeats what the body says
-	}
-	natural := lipgloss.Height(m.stepBody(inner, 0))
-	header, rows := tiers[len(tiers)-1], 0
-	for i, t := range tiers {
-		r := m.height - chrome - strings.Count(t, "\n")
-		if (natural <= r && lipgloss.Width(t) <= inner) || i == len(tiers)-1 {
-			header, rows = t, r
-			break
+	// Header forms, richest first: the logo beside the name, the name on one
+	// line, or neither. The form and the card's top row depend on the terminal's
+	// size alone, so nothing moves from one step to the next. A card taller than
+	// planned grows downwards, and its body is windowed at the bottom edge.
+	top, lead, room := m.frame(inner, mark, name)
+	var header string
+	var rows int
+	if lead != "" {
+		header = lead + head + "\n\n"
+		rows = room - strings.Count(header, "\n")
+	} else {
+		// With no name to keep in place, a tight card also gives up the blank
+		// row, then the title: the subtitle repeats what the body says.
+		natural := lipgloss.Height(m.stepBody(inner, 0))
+		for _, header = range []string{head + "\n\n", head + "\n", lastTitle + "\n"} {
+			rows = room - strings.Count(header, "\n")
+			if natural <= rows {
+				break
+			}
 		}
 	}
 	body := m.stepBody(inner, max(rows, 1))
@@ -130,10 +129,31 @@ func (m *wizardModel) viewString() string {
 	// rendered at cw + 4, so cw - 2 keeps the rendered size byte-identical.
 	card := style.Frame(header+body, inner)
 
-	footer := m.footer(info)
+	block := strings.Repeat("\n", top) + card + "\n" + m.footer(info)
+	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Top, block)
+}
 
-	block := card + "\n" + footer
-	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, block)
+// frame places the card: the rows above it, what the header holds above the
+// title ("" when there is no room for the name), and the rows left for the
+// header and body. It plans for the tallest step, the OAuth form.
+func (m *wizardModel) frame(inner int, mark, name string) (top int, lead string, room int) {
+	// Rows around them: card border and padding (4) and the footer (1).
+	const chrome = 5
+	tallest := lipgloss.Height(buildAuthForm(config.AuthClientCredentials, "").View())
+	// Its title, subtitle and the blank row under them.
+	head := 2 + lipgloss.Height(ansi.Wrap(authTitle(config.AuthClientCredentials), inner, ""))
+	fixed := 0 // the header's rows when it has a name to hold still
+	for _, l := range []string{mark + "\n\n", name + "\n\n"} {
+		rows := strings.Count(l, "\n") + head
+		if lipgloss.Width(l) <= inner && rows+tallest+chrome <= m.height {
+			lead, fixed = l, rows
+			break
+		}
+	}
+	if lead != "" {
+		top = (m.height - fixed - tallest - chrome) / 2
+	}
+	return top, lead, m.height - top - chrome
 }
 
 // unbounded is the row budget that never windows a body.
@@ -329,6 +349,11 @@ func (m *wizardModel) footer(info stepInfo) string {
 			if n < len(hints) && dots != "" {
 				continue // shorten the hints only once the dots are gone
 			}
+			// The dots start where the card's text does, inside its border and padding.
+			indent := 2
+			if dots != "" {
+				indent = 3
+			}
 			// A single space between hints is the last squeeze before one goes.
 			seps := []string{"  ", " "}
 			if dots != "" {
@@ -336,9 +361,9 @@ func (m *wizardModel) footer(info stepInfo) string {
 			}
 			for _, sep := range seps {
 				keys := strings.Join(hints[:n], sep)
-				gap := avail - lipgloss.Width(dots) - lipgloss.Width(keys)
+				gap := avail + 2 - indent - lipgloss.Width(dots) - lipgloss.Width(keys)
 				if gap >= 2 || (dots == "" && gap >= 0) {
-					return "  " + dots + strings.Repeat(" ", gap) + keys
+					return strings.Repeat(" ", indent) + dots + strings.Repeat(" ", gap) + keys
 				}
 			}
 		}
@@ -377,27 +402,29 @@ func (m *wizardModel) dots(active int, label bool) string {
 
 // keys is the step's key hints, primary one first.
 func (m *wizardModel) keys() []string {
-	kc := func(s string) string {
-		return lipgloss.NewStyle().Foreground(style.Muted).Render(icons.ASCII(s))
+	// hint colours a key and its label as the other programs' footers do.
+	hint := func(key, label string) string {
+		return lipgloss.NewStyle().Foreground(style.Primary).Render(icons.ASCII(key)) + " " +
+			lipgloss.NewStyle().Foreground(style.Muted).Render(label)
 	}
 	switch m.step {
 	case stepWelcome:
-		return []string{kc("↵") + " begin", kc("esc") + " cancel"}
+		return []string{hint("↵", "begin"), hint("esc", "cancel")}
 	case stepAuthMethod, stepStore, stepModel:
 		if (m.step == stepStore && m.storeManual) || (m.step == stepModel && m.modelManual) {
-			return []string{kc("↵") + " next", kc("esc") + " back"}
+			return []string{hint("↵", "next"), hint("esc", "back")}
 		}
 		if m.step == stepModel && m.modelLoading {
-			return []string{kc("esc") + " back"}
+			return []string{hint("esc", "back")}
 		}
-		move, pick, back := kc("↑↓")+" move", kc("↵")+" select", kc("esc")+" back"
+		move, pick, back := hint("↑↓", "move"), hint("↵", "select"), hint("esc", "back")
 		if m.list() == nil {
 			return []string{move, pick, back}
 		}
-		filter, clearIt := kc("/")+" filter", kc("esc")+" clear"
+		filter, clearIt := hint("/", "filter"), hint("esc", "clear")
 		if m.typing {
 			if _, n := m.matching(); n == 0 {
-				return []string{kc("↵") + " done", clearIt}
+				return []string{hint("↵", "done"), clearIt}
 			}
 			return m.fitHints(move, pick, clearIt)
 		}
@@ -407,9 +434,9 @@ func (m *wizardModel) keys() []string {
 		return m.fitHints(move, pick, filter, back)
 	case stepProbe:
 		if !m.probed {
-			return []string{kc("esc") + " back"}
+			return []string{hint("esc", "back")}
 		}
-		return []string{kc("↵") + " continue", kc("esc") + " back"}
+		return []string{hint("↵", "continue"), hint("esc", "back")}
 	case stepReview:
 		enter, esc := "edit", "back"
 		if m.row == rowSave {
@@ -421,14 +448,14 @@ func (m *wizardModel) keys() []string {
 		if m.seed.existing {
 			esc = "cancel"
 		}
-		return []string{kc("↵") + " " + enter, kc("↑↓") + " move", kc("esc") + " " + esc}
+		return []string{hint("↵", enter), hint("↑↓", "move"), hint("esc", esc)}
 	default:
 		if f := m.activeForm(); f != nil {
 			if _, of := f.Position(); of > 1 {
-				return []string{kc("tab") + " next", kc("↵") + " continue", kc("esc") + " back"}
+				return []string{hint("tab", "next"), hint("↵", "continue"), hint("esc", "back")}
 			}
 		}
-		return []string{kc("↵") + " next", kc("esc") + " back"}
+		return []string{hint("↵", "next"), hint("esc", "back")}
 	}
 }
 

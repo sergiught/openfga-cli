@@ -185,7 +185,7 @@ func TestWizardShowsTheCircleLogo(t *testing.T) {
 // The line beside the logo is short enough to keep it on a narrow terminal.
 func TestWizardKeepsTheLogoWhenNarrow(t *testing.T) {
 	configtest.Isolate(t)
-	assertMark(t, "60x30", sized(newTestWizard(&fakeProber{}), 60, 30))
+	assertMark(t, "60x32", sized(newTestWizard(&fakeProber{}), 60, 32))
 }
 
 func TestWizardLogoGivesWay(t *testing.T) {
