@@ -600,11 +600,19 @@ func (f *Field) hintView(focused bool) string {
 	in.SetWidth(0)
 	// Each candidate is marked on its own; the first starts in the input.
 	var b strings.Builder
+	// The "…" of a cut list is nobody's candidate.
+	names := len(hint)
+	if string(hint) != strings.Join(f.suggest, "  ") {
+		names--
+	}
 	at := 0
 	for i, s := range f.suggest {
-		end := min(at+len([]rune(s)), len(hint))
+		end := min(at+len([]rune(s)), names)
+		if i == 0 && end == 0 {
+			return in.View()
+		}
 		if i == 0 {
-			b.WriteString(f.mark(i, in.View()+PlaceholderStyle().Render(string(hint[min(1, end):end]))))
+			b.WriteString(f.mark(i, in.View()+PlaceholderStyle().Render(string(hint[1:end]))))
 		} else {
 			b.WriteString(f.mark(i, PlaceholderStyle().Render(string(hint[at:end]))))
 		}
@@ -684,7 +692,11 @@ type Form struct {
 	rowFirst  int    // the first of rowN fields drawn side by side
 	rowN      int
 	start     int  // the first row of the last View
-	pinned    bool // the window stays at start and does not follow the focus
+	pinned    bool // the window stays at held and does not follow the focus
+	held      int
+	heldW     int // the size held was chosen at; at any other the window follows the focus
+	heldH     int
+	dirty     bool // see MarkDirty
 }
 
 // NewForm builds a form; the first field takes focus on Init.
@@ -1124,6 +1136,7 @@ func (f *Form) Values() []string {
 // order. Bounds-safe: extra vals are ignored, missing ones leave the field
 // untouched.
 func (f *Form) SetValues(vals []string) {
+	f.dirty = false
 	for i, fl := range f.fields {
 		if i < len(vals) {
 			fl.setValue(vals[i])
@@ -1156,6 +1169,7 @@ func (f *Form) Reset() {
 	}
 	f.completed, f.blurred, f.pinned = false, false, false
 	f.rebase()
+	f.dirty = false
 	f.focus = 0
 	if len(f.fields) > 0 {
 		f.fields[0].enter()
@@ -1454,8 +1468,10 @@ func (f *Form) View() string {
 	blocks, starts, labelRows, lines, owners := s.blocks, s.starts, s.labelRows, s.lines, s.owners
 	f.drawn = owners
 	windowed := f.height > 0 && len(lines) > f.height
-	if windowed && f.pinned {
-		f.start = min(max(f.start, 0), len(lines)-f.height)
+	// Sizes are compared here, not in the setters: a caller may measure at one
+	// height and draw at another on every frame.
+	if windowed && f.pinned && f.width == f.heldW && f.height == f.heldH {
+		f.start = min(f.held, len(lines)-f.height)
 		return strings.Join(f.window(s, f.start, f.start+f.height), "\n")
 	}
 	f.start = 0

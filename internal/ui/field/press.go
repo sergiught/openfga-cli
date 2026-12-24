@@ -71,11 +71,14 @@ func (f *Form) pressField(i int, h hit.Hit) tea.Cmd {
 	row := max(f.start-s.starts[i], 0) + h.Y - s.labelRows[i]
 	col := h.X - 2 // the bar and the gap
 	start := f.start
+	// Pressing the field again, to mend it, must not take its message away.
+	again, msg := i == f.focus, fl.err
 
 	// Where the letter is has to be read before focusing moves anything.
 	place := func() {}
 	switch {
 	case row < 0: // the label
+		fl.entered = true // so focusing leaves the caret where it is
 	case fl.kind == kindText:
 		if i == f.focus && f.ghostAt(col) {
 			f.take(fl.in.CurrentSuggestion())
@@ -95,10 +98,18 @@ func (f *Form) pressField(i int, h hit.Hit) tea.Cmd {
 		}
 	}
 	cmd := f.FocusIndex(i)
+	if again {
+		fl.err = msg
+	}
 	place()
 	// What was pressed stays under the pointer.
-	f.start, f.pinned = start, true
+	f.pin(start)
 	return cmd
+}
+
+// pin holds the window at row until a key or another size.
+func (f *Form) pin(row int) {
+	f.pinned, f.held, f.heldW, f.heldH = true, row, f.width, f.height
 }
 
 // take fills the focused field with a completion.
@@ -118,7 +129,8 @@ func (f *Form) ghostAt(col int) bool {
 	in := f.fields[f.focus].in
 	end := lipgloss.Width(string([]rune(in.Value())[f.fields[f.focus].scrolled():]))
 	tail := string([]rune(in.CurrentSuggestion())[len([]rune(in.Value())):])
-	return col > end && col < end+lipgloss.Width(tail)
+	// The input cuts the completion at its width.
+	return col > end && col < end+lipgloss.Width(tail) && col <= in.Width()
 }
 
 // scrolled is the first rune of the value that the input shows. The input only
@@ -189,7 +201,8 @@ func (f *Form) Wheel(rows int) {
 		return
 	}
 	if last := f.FullHeight() - f.height; last > 0 {
-		f.start, f.pinned = min(max(f.start+rows, 0), last), true
+		f.start = min(max(f.start+rows, 0), last)
+		f.pin(f.start)
 	}
 }
 
@@ -200,8 +213,16 @@ func (f *Form) rebase() {
 	}
 }
 
-// Dirty reports whether a value differs from what Init or SetValues gave.
+// MarkDirty keeps the form Dirty, for text the user typed that SetValues has put
+// back. The next SetValues or Reset ends it.
+func (f *Form) MarkDirty() { f.dirty = true }
+
+// Dirty reports whether a value differs from what Init or SetValues gave, or
+// MarkDirty was called.
 func (f *Form) Dirty() bool {
+	if f.dirty {
+		return true
+	}
 	for _, fl := range f.fields {
 		if fl.value() != fl.base {
 			return true

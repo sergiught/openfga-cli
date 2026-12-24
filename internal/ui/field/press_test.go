@@ -2,6 +2,7 @@ package field
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -307,7 +308,7 @@ func TestSetRowDrawsFieldsSideBySide(t *testing.T) {
 	rows, _ := drawn(f)
 	require.Len(t, rows, 4, "%q", rows)
 	assert.Regexp(t, `^User +Relation +Object *$`, rows[0])
-	assert.Regexp(t, `^┃ e\.g\.|^┃ user:anne +viewer +doc:1 *$`, rows[1])
+	assert.Regexp(t, `^┃ user:anne +viewer +doc:1 *$`, rows[1])
 
 	x, y := cellOf(t, f, "viewer")
 	press(t, f, x, y)
@@ -366,6 +367,115 @@ func TestMonoBracketsTheInputs(t *testing.T) {
 	rows, _ := drawn(f)
 	assert.Equal(t, "|[user:anne        ]", rows[1])
 	assert.Equal(t, " [doc:1            ]", rows[4])
+}
+
+func TestAPressOnTheFocusedFieldKeepsItsError(t *testing.T) {
+	for name, rest := range map[string]bool{"being edited": false, "resting": true} {
+		t.Run(name, func(t *testing.T) {
+			f := named(New("User", "").WithValidate(vNever))
+			f.SetResting("enter to type")
+			f.Update(key("enter"))
+			if rest {
+				f.Blur()
+			}
+			for _, y := range []int{0, 1} {
+				press(t, f, 3, y)
+				rows, _ := drawn(f)
+				assert.Contains(t, strings.Join(rows, "\n"), "✗ no", "row %d", y)
+			}
+		})
+	}
+}
+
+func TestAPressOnARestingFormTakesTheKeyboard(t *testing.T) {
+	f := named(New("User", ""), New("Object", ""))
+	f.SetResting("enter to type")
+	f.SetValues([]string{"user:anne", "doc:1"})
+	f.Blur()
+	pressOn(t, f, "anne", 2)
+	assert.Equal(t, "user:an^ne", f.Values()[0])
+	rows, _ := drawn(f)
+	assert.NotContains(t, rows[0], "enter to type")
+}
+
+func TestALabelPressLeavesAnUnenteredCaretAlone(t *testing.T) {
+	f := named(New("Other", ""), New("User", ""), NewArea("When", ""))
+	f.SetValues([]string{"", "user:anne", "a\nb"})
+	for _, label := range []string{"User", "When"} {
+		x, y := cellOf(t, f, label)
+		press(t, f, x, y)
+		assert.Zero(t, f.Cursor(f.FocusedIndex()), label)
+	}
+}
+
+func TestOnlyADrawnCompletionIsTaken(t *testing.T) {
+	long := strings.Repeat("a", 40)
+	f := named(NewSuggested("User", ""))
+	f.SetSuggestions(0, []string{long})
+	for range 26 { // fills the input
+		f.Update(key("a"))
+	}
+	require.True(t, f.HasGhost())
+	press(t, f, 29, 1) // the cell that closes the box
+	assert.Equal(t, long[:26], f.Values()[0])
+}
+
+func TestTheEllipsisIsNoCandidate(t *testing.T) {
+	for name, cands := range map[string][]string{
+		"a list cut short":      {"team:", "organization:", "user:"},
+		"the first one cut too": {"organization:of-the-team", "user:"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := named(NewSuggested("User", ""))
+			f.SetWidth(20)
+			f.SetSuggestions(0, cands)
+			x, y := cellOf(t, f, "…")
+			press(t, f, x, y)
+			assert.Empty(t, f.Values()[0])
+			press(t, f, x-1, y)
+			assert.NotEmpty(t, f.Values()[0], "the letters before it still take theirs")
+		})
+	}
+}
+
+func TestANewSizeEndsThePin(t *testing.T) {
+	form := func() *Form {
+		f := named(New("One", ""), New("Two", ""), New("Three", ""), New("Four", ""))
+		f.SetHeight(5)
+		drawn(f)
+		f.Wheel(100)
+		return f
+	}
+	focusShown := func(f *Form) bool {
+		rows, _ := drawn(f)
+		return slices.ContainsFunc(rows, func(r string) bool { return strings.TrimSpace(r) == "One" })
+	}
+
+	f := form()
+	f.SetWidth(30)
+	f.SetHeight(1 << 20) // measuring between two frames
+	drawn(f)
+	f.SetHeight(5)
+	assert.False(t, focusShown(f), "the same size again keeps the window")
+
+	f.SetHeight(6)
+	assert.True(t, focusShown(f))
+	f = form()
+	f.SetWidth(40)
+	assert.True(t, focusShown(f))
+}
+
+func TestMarkDirtyOutlivesPuttingTextBack(t *testing.T) {
+	f := NewForm(New("User", ""))
+	f.SetValues([]string{"user:anne"})
+	f.MarkDirty()
+	f.Init()
+	assert.True(t, f.Dirty())
+	f.SetValues([]string{"user:bob"})
+	assert.False(t, f.Dirty())
+	f.MarkDirty()
+	f.Reset()
+	assert.False(t, f.Dirty())
 }
 
 func vNever(string) error { return errors.New("no") }
