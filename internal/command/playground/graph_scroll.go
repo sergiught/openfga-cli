@@ -64,6 +64,7 @@ func (m *Model) graphAnimating() bool {
 // diagram (default) or the weighted graph (toggled with `v`). The diagram path
 // records card bounds for selection.
 func (m *Model) renderGraph() string {
+	m.graphDetailView = ""
 	if m.graphView == 1 {
 		m.graphBounds = nil
 		return m.pinGraphHeader(m.graph.RenderWeightedDiagram())
@@ -82,7 +83,45 @@ func (m *Model) renderGraph() string {
 		out, m.graphBounds = m.graph.RenderDiagramCached(m.graphCache, m.graphOpts())
 		body = m.pinGraphHeader(out)
 	}
-	return body
+	return m.fitGraphDetail(body)
+}
+
+// fitGraphDetail fills the rows the diagram leaves empty with the selected
+// type's definition. The viewport then ends where the diagram does, so the
+// definition sits right under it and nothing scrolls vertically. The layout
+// still uses the whole body height.
+func (m *Model) fitGraphDetail(body string) string {
+	rows := m.settledRows(body)
+	w, _ := m.contentSize()
+	// One row stays blank between the diagram and the rule.
+	m.graphDetailView = m.graphDetail(w, m.graphBodyHeight()-rows-1)
+	if m.graphDetailView == "" {
+		return body
+	}
+	m.graphVP.SetHeight(rows)
+	lines := strings.Split(body, "\n")
+	return strings.Join(lines[:min(rows, len(lines))], "\n")
+}
+
+// settledRows is how many rows the diagram draws, trailing blank ones aside.
+// It is measured with the card rise over: a frame of it leaves cards out or a
+// row low, and the definition must not move while it plays.
+func (m *Model) settledRows(body string) int {
+	if m.graphAnimating() {
+		opts := m.graphOpts()
+		opts.Anim = nil
+		out, _ := m.graph.RenderDiagramCached(m.graphCache, opts)
+		if _, rest, ok := strings.Cut(out, "\n\n"); ok {
+			out = rest
+		}
+		body = out
+	}
+	lines := strings.Split(ansi.Strip(body), "\n")
+	n := len(lines)
+	for n > 0 && strings.TrimSpace(lines[n-1]) == "" {
+		n--
+	}
+	return n
 }
 
 // pinGraphHeader splits the legend (everything before the first blank line)

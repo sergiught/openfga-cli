@@ -340,7 +340,8 @@ func (m *Model) graphCardAt(x, y int) (string, bool) {
 		return "", false
 	}
 	top := by + m.graphHeaderHeight() // below the pinned legend
-	if y < top {
+	// Under the viewport is the selected type's definition, not the canvas.
+	if y < top || y >= top+m.graphVP.Height() {
 		return "", false
 	}
 	dx := x - bx + m.graphVP.XOffset()

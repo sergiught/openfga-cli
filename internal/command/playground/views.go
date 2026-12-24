@@ -335,6 +335,9 @@ func (m Model) sectionBody() string {
 			if m.graphHeader != "" {
 				body = m.graphHeader + "\n\n" + body
 			}
+			if m.graphDetailView != "" {
+				body += "\n\n" + m.graphDetailView
+			}
 		}
 	case secTuples:
 		switch {
