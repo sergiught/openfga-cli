@@ -166,3 +166,59 @@ func TestResolutionBusMeetsBoxMiddles(t *testing.T) {
 		}
 	}
 }
+
+// A tuple-to-userset label names several "type:id#relation" references: each
+// is coloured on its own and the words joining them are muted.
+func TestResolutionColoursEveryReference(t *testing.T) {
+	obj := func(s string) []color.Color { return each(s, style.TupleObject) }
+	rel := func(s string) []color.Color { return each(s, style.TupleRelation) }
+	say := func(s string) []color.Color { return each(s, style.Muted) }
+	for _, tc := range []struct {
+		name  string
+		node  ResNode
+		label string
+		parts [][]color.Color
+	}{
+		{
+			"one target",
+			ResNode{TTUTo: []string{"organization:openfga#repo_admin"}, TTUFrom: "repo:openfga/openfga#owner"},
+			"organization:openfga#repo_admin from repo:openfga/openfga#owner",
+			[][]color.Color{
+				obj("organization:openfga"), rel("#repo_admin"), say(" from "),
+				obj("repo:openfga/openfga"), rel("#owner"),
+			},
+		},
+		{
+			// An id may hold a comma, a second colon or a "#"; non-ASCII runes
+			// pin the colours to runes rather than bytes.
+			"two targets",
+			ResNode{TTUTo: []string{"org:zoë,a:b#admin", "org:ü#x#member"}, TTUFrom: "repo:né#owner"},
+			"org:zoë,a:b#admin, org:ü#x#member from repo:né#owner",
+			[][]color.Color{
+				obj("org:zoë,a:b"), rel("#admin"), say(", "), obj("org:ü#x"), rel("#member"),
+				say(" from "), obj("repo:né"), rel("#owner"),
+			},
+		},
+		{
+			"no targets",
+			ResNode{TTUFrom: "document:1#parent"},
+			"from document:1#parent",
+			[][]color.Color{say("from "), obj("document:1"), rel("#parent")},
+		},
+	} {
+		label := ttuLabel(&tc.node)
+		if label != tc.label {
+			t.Fatalf("%s: label = %q, want %q", tc.name, label, tc.label)
+		}
+		b, c := drawn(&dispNode{label: label, kind: dispRelation})
+		cells, want := labelCells(c, b), slices.Concat(tc.parts...)
+		if len(cells) != len(want) {
+			t.Fatalf("%s: %d label cells, want %d", tc.name, len(cells), len(want))
+		}
+		for i, s := range cells {
+			if s.fg != want[i] {
+				t.Errorf("%s: %q at %d = %v, want %v", tc.name, s.r, i, s.fg, want[i])
+			}
+		}
+	}
+}

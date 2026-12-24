@@ -625,16 +625,19 @@ func (m Model) resHeader(bx int) (head string, zones resHeaderZones) {
 	} else {
 		full = style.Heading.Render(resToggleFull)
 	}
+	views := full + " " + style.Faint.Render("·") + " " + path
+	const gap = "   "
+	// The switch is always shown whole, so it can be clicked at any width: the
+	// tuple gives way to it and to the note, and then the note to it.
 	w, _ := m.contentSize()
-	checked := tupleParts(m.result.vals[0], m.result.vals[1], m.result.vals[2])
-	// The note sits by the tuple, which gives way to it in a narrow pane.
+	room := max(0, w-lipgloss.Width(gap+views))
+	checked, note := tupleParts(m.result.vals[0], m.result.vals[1], m.result.vals[2]), ""
 	if m.resCut {
-		const note = " · not every branch was checked"
-		// One cell is left for the pane's own cut of the rest of the line.
-		checked = ansi.Truncate(checked, max(0, w-lipgloss.Width(note)-1), "…") + style.Faint.Render(note)
+		note = style.Faint.Render(" · not every branch was checked")
 	}
-	prefix := checked + "   "
-	head = prefix + full + " " + style.Faint.Render("·") + " " + path
+	checked = ansi.Truncate(checked, max(1, room-lipgloss.Width(note)), "…")
+	prefix := ansi.Truncate(checked+note, room, "…") + gap
+	head = prefix + views
 
 	// Walk the line left-to-right, recording each clickable label's range as we
 	// advance the column cursor past every rendered segment.
@@ -642,12 +645,6 @@ func (m Model) resHeader(bx int) (head string, zones resHeaderZones) {
 	zones.full = span(&col, resToggleFull)
 	col += lipgloss.Width(resHeaderSep)
 	zones.path = span(&col, resTogglePath)
-	// What the pane cuts off (its last cell shows the cut) can't be clicked.
-	if lipgloss.Width(head) > w {
-		end := bx + w - 1
-		zones.full = [2]int{min(zones.full[0], end), min(zones.full[1], end)}
-		zones.path = [2]int{min(zones.path[0], end), min(zones.path[1], end)}
-	}
 	return head, zones
 }
 

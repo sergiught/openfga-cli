@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -12,7 +13,6 @@ import (
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
-	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // colOf returns the display column (not byte offset) at which label starts in
@@ -200,71 +200,69 @@ func TestResolutionFooterCloseKeysClose(t *testing.T) {
 }
 
 // The header is the question in its part colours and the view switch; the keys
-// are the footer's to name.
+// are the footer's to name. In a narrow pane the question gives way, so the
+// switch is always whole and clickable.
 func TestResHeaderHasNoKeyHints(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		width int
-		cut   bool
-	}{
-		{"wide", 120, false},
-		{"wide with the note", 120, true},
-		{"narrow", 40, false},
-		{"narrow with the tuple cut", 60, true},
-	} {
-		m := Model{sh: shell.New(), section: secQuery, showRes: true, resCut: tc.cut}
-		m.sh.SetSize(tc.width, 30)
-		m.resTree = &fga.ResNode{Name: "document:roadmap#viewer"}
-		m.result.vals = [3]string{"user:anne", "viewer", "document:roadmap"}
-		bx, by := m.sh.MainBodyOrigin()
-		w, _ := m.contentSize()
-		head, z := m.resHeader(bx)
-		vis := ansi.Strip(head)
+	user := "user:anne-from-the-platform-team"
+	object := "document:2026-roadmap"
+	for _, width := range []int{40, 60, 88, 160} {
+		for _, cut := range []bool{false, true} {
+			name := fmt.Sprintf("%d columns, note=%v", width, cut)
+			m := Model{sh: shell.New(), section: secQuery, showRes: true, resCut: cut}
+			m.sh.SetSize(width, 30)
+			m.resTree = &fga.ResNode{Name: object + "#viewer"}
+			m.result.vals = [3]string{user, "viewer", object}
+			bx, by := m.sh.MainBodyOrigin()
+			w, _ := m.contentSize()
+			head, z := m.resHeader(bx)
+			vis := ansi.Strip(head)
 
-		for _, hint := range []string{"p toggle", "scroll", "close"} {
-			if strings.Contains(vis, hint) {
-				t.Errorf("%s: the header still says %q: %q", tc.name, hint, vis)
-			}
-		}
-		if !strings.Contains(head, viz.Fg(style.TupleUser, "user:anne")) {
-			t.Errorf("%s: the user is not in its colour: %q", tc.name, head)
-		}
-		for label, zone := range map[string][2]int{resToggleFull: z.full, resTogglePath: z.path} {
-			// What the pane cuts off can't be clicked.
-			if zone[1] > bx+w {
-				t.Errorf("%s: %s zone %v runs past the pane edge %d", tc.name, label, zone, bx+w)
-			}
-			if strings.Contains(vis, label) && lipgloss.Width(vis) <= w {
-				if got := bx + colOf(vis, label); got != zone[0] || zone[1]-zone[0] != lipgloss.Width(label) {
-					t.Errorf("%s: %s renders at %d, zone %v", tc.name, label, got, zone)
+			for _, hint := range []string{"p toggle", "scroll", "close"} {
+				if strings.Contains(vis, hint) {
+					t.Errorf("%s: the header still says %q: %q", name, hint, vis)
 				}
 			}
-		}
-		if tc.name == "wide" {
-			for _, want := range []string{
-				viz.Fg(style.TupleRelation, "viewer"), viz.Fg(style.TupleObject, "document:roadmap"),
-			} {
-				if !strings.Contains(head, want) {
-					t.Errorf("%s: missing %q in %q", tc.name, want, head)
+			if got := lipgloss.Width(vis); got > w {
+				t.Errorf("%s: header is %d cells in a pane of %d: %q", name, got, w, vis)
+			}
+			whole := tupleParts(user, "viewer", object)
+			question := ansi.Strip(whole)
+			if cut {
+				whole += style.Faint.Render(" · " + whyNote)
+				question += " · " + whyNote
+			}
+			if lipgloss.Width(question+"   "+resToggleFull+resHeaderSep+resTogglePath) <= w {
+				if !strings.HasPrefix(head, whole+"   ") {
+					t.Errorf("%s: everything fits, so nothing should be cut: %q", name, vis)
 				}
+			} else if !strings.Contains(vis, "…") {
+				t.Errorf("%s: a cut header should say so: %q", name, vis)
 			}
-		}
-		if tc.name == "narrow with the tuple cut" {
-			if !strings.Contains(vis, "…"+" · "+whyNote) {
-				t.Errorf("%s: the tuple should give way to the note: %q", tc.name, vis)
+			// The note outlives the tuple.
+			if cut && width >= 88 && !strings.Contains(vis, " · "+whyNote) {
+				t.Errorf("%s: the note should be whole: %q", name, vis)
 			}
-		}
-		if lipgloss.Width(vis) <= w {
-			click := func(x int) bool {
-				nm, _ := m.handleClick(tea.MouseClickMsg{X: x, Y: by, Button: tea.MouseLeft})
-				return nm.(Model).resPathOnly
-			}
-			if !click(z.path[0]) {
-				t.Errorf("%s: clicking %q should switch to it", tc.name, resTogglePath)
-			}
-			m.resPathOnly = true
-			if click(z.full[0]) {
-				t.Errorf("%s: clicking %q should switch to it", tc.name, resToggleFull)
+
+			for _, sw := range []struct {
+				label    string
+				zone     [2]int
+				pathOnly bool
+			}{{resToggleFull, z.full, false}, {resTogglePath, z.path, true}} {
+				if !strings.Contains(vis, sw.label) {
+					t.Errorf("%s: %q is not whole in %q", name, sw.label, vis)
+					continue
+				}
+				from := bx + colOf(vis, sw.label)
+				if want := [2]int{from, from + lipgloss.Width(sw.label)}; sw.zone != want {
+					t.Errorf("%s: %q zone = %v, want %v", name, sw.label, sw.zone, want)
+				}
+				for x := from; x < from+lipgloss.Width(sw.label); x++ {
+					m.resPathOnly = !sw.pathOnly
+					nm, _ := m.handleClick(tea.MouseClickMsg{X: x, Y: by, Button: tea.MouseLeft})
+					if nm.(Model).resPathOnly != sw.pathOnly {
+						t.Errorf("%s: clicking column %d of %q did not switch to it", name, x, sw.label)
+					}
+				}
 			}
 		}
 	}

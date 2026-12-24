@@ -253,9 +253,10 @@ func TestWhyAsksAtMostThirtyTwoChecks(t *testing.T) {
 	m.hasResult = true
 	msg.storeID, msg.modelID, msg.gen = m.storeID, m.modelID, m.resGen
 	m, _ = send(t, m, msg)
-	// At 80 columns the tuple is shortened to keep the whole note.
-	if v := plainView(m); !strings.Contains(v, "user:anne") || !strings.Contains(v, "… · "+whyNote) {
-		t.Fatalf("header lacks the note:\n%s", v)
+	// At 80 columns the switch stays whole: the tuple gives way, then the end
+	// of the note.
+	if v := plainView(m); !strings.Contains(v, "… · not every branch was ch") || !strings.Contains(v, "…   full tree · ACL path") {
+		t.Fatalf("header should cut the note, not the switch:\n%s", v)
 	}
 }
 

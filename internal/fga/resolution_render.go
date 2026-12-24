@@ -258,25 +258,49 @@ func dboxColors(n *dispNode) (edge color.Color, bold bool) {
 }
 
 // labelColors gives each rune of a node's label the colour its tuple part has
-// everywhere else: a relation box "type:id#relation" is an object and a
-// relation. The direct-users grouping is no part, so it stays muted.
+// everywhere else. The direct-users grouping is no part, so it stays muted.
 func labelColors(n *dispNode) []color.Color {
-	col := style.Muted
 	switch n.kind {
 	case dispObject:
-		col = style.TupleObject
+		return runeColors(n.label, style.TupleObject)
 	case dispUser:
-		col = style.TupleUser
+		return runeColors(n.label, style.TupleUser)
 	case dispRelation:
-		col = style.TupleRelation
+		return relationColors(n.label)
 	}
-	cols := slices.Repeat([]color.Color{col}, utf8.RuneCountInString(n.label))
-	if i := strings.LastIndex(n.label, "#"); n.kind == dispRelation && i >= 0 {
-		for j := range utf8.RuneCountInString(n.label[:i]) {
-			cols[j] = style.TupleObject
+	return runeColors(n.label, style.Muted)
+}
+
+// relationColors colours a relation box's label. A bare relation name is one
+// part. Otherwise each "type:id#relation" in it is an object and a relation,
+// and the words joining them (ttuLabel's ", " and "from") are muted. Ids hold
+// no whitespace but may hold "," or "#", so words split on spaces and a
+// relation follows its word's last "#".
+func relationColors(label string) []color.Color {
+	if !strings.Contains(label, "#") {
+		return runeColors(label, style.TupleRelation)
+	}
+	cols := make([]color.Color, 0, len(label))
+	for i, word := range strings.Split(label, " ") {
+		if i > 0 {
+			cols = append(cols, style.Muted)
+		}
+		ref, comma := strings.CutSuffix(word, ",")
+		if at := strings.LastIndex(ref, "#"); at >= 0 {
+			cols = append(cols, runeColors(ref[:at], style.TupleObject)...)
+			cols = append(cols, runeColors(ref[at:], style.TupleRelation)...)
+		} else {
+			cols = append(cols, runeColors(ref, style.Muted)...)
+		}
+		if comma {
+			cols = append(cols, style.Muted)
 		}
 	}
 	return cols
+}
+
+func runeColors(s string, col color.Color) []color.Color {
+	return slices.Repeat([]color.Color{col}, utf8.RuneCountInString(s))
 }
 
 func drawDBox(c *canvas, b *dbox) {
