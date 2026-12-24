@@ -263,7 +263,9 @@ func TestRateLimitFitsSmallScreens(t *testing.T) {
 					t.Errorf("%v %s: row too wide %q", size, sectionNames[sec], l)
 				}
 			}
-			t.Logf("%v %s\n%s", size, sectionNames[sec], strings.Join(lines, "\n"))
+			if view := strings.Join(lines, "\n"); !strings.Contains(view, "rate limited") {
+				t.Errorf("%v %s: nothing says the server is limiting us:\n%s", size, sectionNames[sec], view)
+			}
 		}
 	}
 }

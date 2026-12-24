@@ -84,7 +84,7 @@ func TestQueryAtRestSaysWhereEnterTypes(t *testing.T) {
 		if strings.Contains(ansi.Strip(editing.View().Content), "enter to type") {
 			t.Errorf("%v: the hint stays while typing", size)
 		}
-		if rest, typing := strings.Count(m.queryBody(), "\n"), strings.Count(editing.queryBody(), "\n"); size[1] == 32 && rest != typing {
+		if rest, typing := strings.Count(m.queryBody(), "\n"), strings.Count(editing.queryBody(), "\n"); rest != typing {
 			t.Errorf("%v: rows at rest %d, typing %d", size, rest, typing)
 		}
 	}
@@ -292,23 +292,26 @@ func TestClickOnAPILogDetailAndHeadingsSelectsNothing(t *testing.T) {
 
 // Requests keep arriving: a click picks the row that was drawn under it.
 func TestClickOnAnAPILogRowWhileRequestsArrive(t *testing.T) {
-	{
-		m := apiLogsAt(t, 120, 32, 5)
-		x, y := screenAt(t, m, "req-02")
-		for i := 5; i < 8; i++ {
+	// A full log drops its oldest entry for each one that arrives, so its length
+	// does not tell how far the rows moved.
+	for _, held := range []int{5, apiLogHistory} {
+		m := apiLogsAt(t, 120, 32, held)
+		text := fmt.Sprintf("req-%02d", held-3)
+		x, y := screenAt(t, m, text)
+		for i := held; i < held+3; i++ {
 			m.recorder.Add(logEntry(i))
 		}
 		m = clickAt(m, x, y)
-		if got := selectedPath(m); got != "/req-02" {
-			t.Fatalf("selected %s", got)
+		if got := selectedPath(m); got != "/"+text {
+			t.Fatalf("%d held: selected %s, want /%s", held, got, text)
 		}
 		// Their messages arrive after the click and must not move it on.
 		for range 3 {
 			nm, _ := m.Update(apiLogMsg{})
 			m = nm.(Model)
 		}
-		if got := selectedPath(m); got != "/req-02" {
-			t.Fatalf("after the messages the selection is %s", got)
+		if got := selectedPath(m); got != "/"+text {
+			t.Fatalf("%d held: after the messages the selection is %s", held, got)
 		}
 	}
 }

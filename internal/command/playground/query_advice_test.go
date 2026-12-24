@@ -41,25 +41,27 @@ func TestQueryAdvice(t *testing.T) {
 }
 
 func TestQueryAdviceStandsForTheServerText(t *testing.T) {
+	const turnOn, addIt = "needs current_time: turn on Context and add it", "needs current_time: add it to Context"
+	sent := queryCtx{context: map[string]any{"region": "eu"}}
 	for _, size := range [][2]int{{40, 10}, {80, 24}, {120, 34}} {
-		for _, contextOn := range []bool{false, true} {
+		for _, c := range []struct {
+			on   bool
+			qctx queryCtx
+			want string
+		}{
+			{false, queryCtx{}, turnOn},
+			{true, queryCtx{}, addIt},
+			// The question carried context, though the switch is off by now.
+			{false, sent, addIt},
+		} {
 			m := sizedModel(t, size[0], size[1])
 			m = press(t, m, "6")
-			m.qShowContext = contextOn
+			m.qShowContext = c.on
 			m.rebuildQueryForm()
-			m.result, m.hasResult = queryResultMsg{err: errors.New(missingOneMsg)}, true
-			want := "needs current_time: turn on Context and add it"
-			if contextOn {
-				want = "needs current_time: add it to Context"
-			}
+			m.result, m.hasResult = queryResultMsg{err: errors.New(missingOneMsg), qctx: c.qctx}, true
 			got := strings.Join(strings.Fields(ansi.Strip(m.sectionBody())), " ")
-			// The shortest pane has room for the start of the advice only.
-			head := want
-			if size[1] == 10 {
-				head = "needs current_time:"
-			}
-			if !strings.Contains(got, head) || strings.Contains(got, "temporal_access") || strings.Contains(got, "error:") {
-				t.Errorf("%v context %v: %s", size, contextOn, got)
+			if !strings.Contains(got, c.want) || strings.Contains(got, "temporal_access") || strings.Contains(got, "error:") {
+				t.Errorf("%v context %v: %s", size, c.on, got)
 			}
 		}
 	}

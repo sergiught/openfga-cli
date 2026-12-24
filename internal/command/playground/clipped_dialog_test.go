@@ -209,3 +209,28 @@ func TestSwitchModelDialogFitsItsList(t *testing.T) {
 		t.Errorf("filtering moved the dialog from %d to %d rows", opened, got)
 	}
 }
+
+// A dialog of three rows or fewer has no room to window the form, so the
+// position stands in the title and the hint keeps to what closes it.
+func TestAThreeRowDialogNamesTheFieldInItsTitle(t *testing.T) {
+	m := sizedModel(t, 40, 10)
+	m.section = secTuples
+	nm, _ := m.enterForm(formWriteTuple)
+	m = nm.(Model)
+	if _, h := m.sh.DialogSize(); h > 3 || m.formClipped() {
+		t.Fatalf("setup: %d rows, clipped %v", h, m.formClipped())
+	}
+	for range 2 {
+		at, n := m.form.Position()
+		view := ansi.Strip(m.viewString())
+		want := "field " + itoa(at) + "/" + itoa(n)
+		if got := fieldPosition.FindAllString(view, -1); len(got) != 1 || got[0] != want {
+			t.Fatalf("want %q once, got %v:\n%s", want, got, view)
+		}
+		if !strings.Contains(view, "ctrl+s save") || !strings.Contains(view, "esc cancel") || strings.Contains(view, "tab/↑↓ move") {
+			t.Fatalf("hint:\n%s", view)
+		}
+		checkFrame(t, m, 40, 10)
+		m = press(t, m, "tab")
+	}
+}

@@ -152,9 +152,11 @@ func TestUncheckedRelationsStandUnderTheOnesThatHold(t *testing.T) {
 		if l := m.topBarPills().ConnLabel; l != "connected" {
 			t.Errorf("%v: pill = %q", size, l)
 		}
-		// A list that cannot show all six says how many it left out.
-		if size[1] == 24 && !strings.Contains(body, "a ") {
-			t.Errorf("%v: the list is gone: %s", size, body)
+		// The reasons under the list leave all six on it where there is room.
+		for _, rel := range rels[:6] {
+			if size[1] > 10 && !strings.Contains(body, "• "+rel+" ") {
+				t.Errorf("%v: %s is gone: %s", size, rel, body)
+			}
 		}
 	}
 }

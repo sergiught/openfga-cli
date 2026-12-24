@@ -670,6 +670,8 @@ func TestNoRetryForAnAnswerThatCannotChange(t *testing.T) {
 		{"another 500", http.StatusInternalServerError, `{"message":"it broke"}`, idempotentRetryMaxAttempts},
 		{"another status", http.StatusBadGateway, marker, idempotentRetryMaxAttempts},
 		{"longer than the peek", http.StatusInternalServerError, strings.Repeat("x", retryPeekLimit) + marker, idempotentRetryMaxAttempts},
+		// What was peeked is put back in front of the rest.
+		{"final answer longer than the peek", http.StatusInternalServerError, marker + strings.Repeat("x", retryPeekLimit), 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var attempts atomic.Int32

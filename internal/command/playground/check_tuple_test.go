@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,8 +18,9 @@ import (
 
 // checkedServer records every request made to it and allows every check.
 type checkedServer struct {
-	mu   sync.Mutex
-	sent []string // path and body
+	refuse string // when set, every request is refused with it
+	mu     sync.Mutex
+	sent   []string // path and body
 }
 
 func (s *checkedServer) requests() []string {
@@ -36,6 +38,11 @@ func (s *checkedServer) screen(t *testing.T, w, h int, tuples ...openfga.TupleKe
 		s.sent = append(s.sent, r.URL.Path+" "+string(body))
 		s.mu.Unlock()
 		rw.Header().Set("Content-Type", "application/json")
+		if s.refuse != "" {
+			rw.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(rw).Encode(map[string]string{"code": "validation_error", "message": s.refuse})
+			return
+		}
 		_, _ = io.WriteString(rw, `{"allowed":true}`)
 	}))
 	t.Cleanup(srv.Close)
@@ -217,4 +224,56 @@ func TestCheckSelectedTuple(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A tuple's condition is not sent along, so the server asks for its values.
+func TestCheckingATupleWithAConditionSaysWhatToAdd(t *testing.T) {
+	for _, size := range [][2]int{{40, 10}, {80, 24}, {130, 34}} {
+		k := annesTuple
+		k.Condition = &openfga.RelationshipCondition{Name: "temporal_access"}
+		s := &checkedServer{refuse: "tuple 'doc:budget#owner@user:anne' is missing context parameters '[current_time]'"}
+		tm, cmd := s.screen(t, size[0], size[1], k).Update(key("c"))
+		tm, _ = tm.Update(cmd())
+		m := tm.(Model)
+		checkFrame(t, m, size[0], size[1])
+		if body := bodyText(m); !strings.Contains(body, "needs current_time: turn on Context and add it") {
+			t.Errorf("%v: %s", size, body)
+		}
+	}
+}
+
+func TestContextTurnedOnAfterCheckingATupleKeepsItsText(t *testing.T) {
+	s := &checkedServer{}
+	m := s.screen(t, 120, 30, bethsTuple)
+	m.section, m.qShowContext = secQuery, true
+	m.rebuildQueryForm()
+	m.qform.SetValues([]string{"user:anne", "viewer", "doc:x", "true", `{"a":1}`, "user:bob viewer doc:x"})
+	m.section = secTuples
+	m = wantChecked(t, s, m, bethsTuple)
+	m = press(t, m, "enter")
+	m.qform.FocusIndex(queryFieldCount("check"))
+	m = press(t, m, "space")
+	if v := m.qform.Values(); !m.qShowContext || len(v) != 6 || v[4] != `{"a":1}` || v[5] != "user:bob viewer doc:x" {
+		t.Errorf("context %v, fields %q", m.qShowContext, v)
+	}
+}
+
+func TestCIsOnlyALetterInAFilterADialogAndTheHelp(t *testing.T) {
+	for name, open := range map[string]string{"filter": "/", "add dialog": "a", "delete dialog": "d", "help": "?"} {
+		s := &checkedServer{}
+		m := press(t, press(t, s.screen(t, 120, 30, bethsTuple), open), "c")
+		if m.section != secTuples || len(s.requests()) != 0 {
+			t.Errorf("%s: section %d, requests %q", name, m.section, s.requests())
+		}
+		switch {
+		case name == "filter" && m.tuplesList.Model.FilterValue() != "c":
+			t.Errorf("filter = %q", m.tuplesList.Model.FilterValue())
+		case name == "add dialog" && (m.form == nil || m.form.Values()[0] != "c"):
+			t.Error("the letter did not reach the form")
+		case name == "delete dialog" && m.confirm == nil:
+			t.Error("the confirmation closed")
+		case name == "help" && !m.helpOpen:
+			t.Error("the help closed")
+		}
+	}
 }

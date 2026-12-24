@@ -1402,6 +1402,10 @@ func TestRestingMarksTheFieldEnterResumes(t *testing.T) {
 		}
 		// Nothing moves sideways between resting and editing.
 		text := func(s string) string { return strings.TrimRight(strings.Replace(s, "┃", " ", 1), " ") }
+		// The marked label carries the hint, so only where it starts can be compared.
+		if label && strings.Index(text(row), "Relation") != strings.Index(text(focused[i]), "Relation") {
+			t.Errorf("label moved: %q, focused %q", row, focused[i])
+		}
 		if want := text(focused[i]); !label && text(row) != want && !strings.Contains(want, "user:") {
 			t.Errorf("row %d moved: %q, focused %q", i, row, want)
 		}
