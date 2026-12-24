@@ -1,0 +1,371 @@
+package configcmd
+
+import (
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/spf13/cobra"
+
+	"github.com/sergiught/openfga-cli/internal/config"
+)
+
+// openRow moves the Review cursor to row and presses Enter.
+func openRow(t *testing.T, m *wizardModel, row int) tea.Cmd {
+	t.Helper()
+	if m.step != stepReview {
+		t.Fatalf("not on review, step %d", m.step)
+	}
+	for range rowCount {
+		if m.row == row {
+			_, cmd := m.Update(key("enter"))
+			return cmd
+		}
+		send(m, key("down"))
+	}
+	t.Fatalf("no row %d", row)
+	return nil
+}
+
+func TestWizardExistingProfileOpensOnReview(t *testing.T) {
+	for name, auth := range signIns() {
+		t.Run(name, func(t *testing.T) {
+			c := profileCLI(t, oldProfile(auth))
+			before := saved(t)
+			m, seen, _ := existingWizard(t, c)
+			m.seed.overwrite = true // as init sets it without --force
+			m.Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+			if m.step != stepReview || m.row != rowSave || m.Init() != nil {
+				t.Fatalf("step=%d row=%d", m.step, m.row)
+			}
+			view := ansi.Strip(m.viewString())
+			for _, want := range []string{"▌ Save", "This updates the existing", "2 kept", "01S2", "01M2", "esc cancel", "↵ save"} {
+				if !strings.Contains(view, want) {
+					t.Errorf("no %q:\n%s", want, view)
+				}
+			}
+			for _, secret := range []string{"old-token", "old-secret", "old-pem"} {
+				if strings.Contains(view, secret) {
+					t.Errorf("secret drawn:\n%s", view)
+				}
+			}
+			send(m, key("enter"))
+			if !m.done || len(*seen) != 0 {
+				t.Fatalf("done=%v probes=%+v", m.done, *seen)
+			}
+			if err := saveInit(&cobra.Command{}, c, "prod", m.values); err != nil {
+				t.Fatal(err)
+			}
+			if after := saved(t); !reflect.DeepEqual(after, before) {
+				t.Fatalf("saved %+v, want %+v", after, before)
+			}
+		})
+	}
+}
+
+func TestWizardExistingReviewEscCancels(t *testing.T) {
+	m, _, _ := existingWizard(t, profileCLI(t, oldProfile(config.Auth{})))
+	send(m, key("esc"))
+	if !m.cancelled || m.done {
+		t.Fatalf("cancelled=%v done=%v", m.cancelled, m.done)
+	}
+}
+
+func TestWizardReviewRowsOpenTheirStep(t *testing.T) {
+	for name, tc := range map[string]struct {
+		row   int
+		step  step
+		check func(m *wizardModel) bool
+	}{
+		"API URL": {rowURL, stepConnection, func(m *wizardModel) bool { return m.connForm.Values()[0] == serverA }},
+		"Sign-in": {rowSignIn, stepAuthMethod, func(m *wizardModel) bool {
+			return m.authPick.Selected().Value == config.AuthClientCredentials
+		}},
+		"Store": {rowStore, stepStore, func(m *wizardModel) bool { return m.storePick.Selected().Value == "01S2" }},
+		"Model": {rowModel, stepModel, func(m *wizardModel) bool { return m.modelPick.Selected().Value == "01M2" }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := profileCLI(t, oldProfile(signIns()["client credentials"]))
+			before := saved(t)
+			m, _, fake := existingWizard(t, c)
+			open := func() {
+				cmd := openRow(t, m, tc.row)
+				if tc.row == rowStore || tc.row == rowModel {
+					_, next := m.Update(reply(t, cmd))
+					if tc.row == rowModel {
+						send(m, reply(t, next))
+					}
+				}
+				if m.step != tc.step || !tc.check(m) {
+					t.Fatalf("step=%d:\n%s", m.step, m.viewString())
+				}
+			}
+			values := m.values
+
+			open()
+			send(m, key("esc"))
+			if m.step != stepReview || m.row != tc.row || !reflect.DeepEqual(m.values, values) {
+				t.Fatalf("esc: step=%d row=%d values=%+v", m.step, m.row, m.values)
+			}
+
+			open()
+			enterToReview(t, m, fake)
+			if m.row != rowSave || !reflect.DeepEqual(m.values.auth, before.Auth) || m.values.storeID != "01S2" || m.values.modelID != "01M2" {
+				t.Fatalf("forward: row=%d values=%+v", m.row, m.values)
+			}
+		})
+	}
+}
+
+// Esc on a later step goes one step back; on the first one it undoes the trip.
+func TestWizardReviewEscUndoesTheWholeTrip(t *testing.T) {
+	c := profileCLI(t, oldProfile(signIns()["api token"]))
+	m, _, fake := existingWizard(t, c)
+	values := m.values
+	openRow(t, m, rowURL)
+	m.connForm.SetValues([]string{serverB})
+	send(m, key("enter"))
+	send(m, key("enter")) // API token
+	send(m, key("t"))
+	_, cmd := m.Update(key("enter"))
+	send(m, reply(t, cmd))
+	send(m, key("enter")) // -> store
+	send(m, key("esc"))
+	if m.step != stepProbe {
+		t.Fatalf("step = %d, want the probe", m.step)
+	}
+	escTo(t, m, stepConnection)
+	send(m, key("esc"))
+	if m.step != stepReview || !reflect.DeepEqual(m.values, values) || m.stores != nil {
+		t.Fatalf("step=%d values=%+v stores=%v", m.step, m.values, m.stores)
+	}
+	openRow(t, m, rowURL)
+	if got := m.connForm.Values()[0]; got != serverA {
+		t.Fatalf("url = %q", got)
+	}
+	enterToReview(t, m, fake)
+	if !reflect.DeepEqual(m.values, values) {
+		t.Fatalf("values = %+v", m.values)
+	}
+}
+
+func TestWizardReviewNewServerKeepsNothing(t *testing.T) {
+	c := profileCLI(t, oldProfile(signIns()["client credentials"]))
+	m, seen, _ := existingWizard(t, c)
+	openRow(t, m, rowURL)
+	m.connForm.SetValues([]string{serverB})
+	send(m, key("enter"))
+	m.authPick.SetCursor(3) // None
+	_, cmd := m.Update(key("enter"))
+	send(m, reply(t, cmd))
+	send(m, key("enter")) // -> store picker
+	send(m, key("up"))    // the last row: skip
+	send(m, key("enter"))
+	if m.step != stepReview {
+		t.Fatalf("step = %d", m.step)
+	}
+	for _, p := range *seen {
+		if !reflect.DeepEqual(p, probeSeen{url: serverB}) {
+			t.Fatalf("probed %+v", p)
+		}
+	}
+	send(m, key("enter"))
+	if err := saveInit(&cobra.Command{}, c, "prod", m.values); err != nil {
+		t.Fatal(err)
+	}
+	if p := saved(t); !reflect.DeepEqual(p, config.Profile{APIURL: serverB}) {
+		t.Fatalf("saved %+v", p)
+	}
+}
+
+// A sign-in entered on one trip is today's: the next one starts from it.
+func TestWizardReviewStartsFromTodaysSignIn(t *testing.T) {
+	c := profileCLI(t, oldProfile(signIns()["client credentials"]))
+	m, seen, fake := existingWizard(t, c)
+	m.Update(tea.WindowSizeMsg{Width: 44, Height: 16})
+	openRow(t, m, rowSignIn)
+	send(m, key("up")) // API token
+	send(m, key("enter"))
+	send(m, key("n"))
+	send(m, key("enter"))
+	enterToReview(t, m, fake)
+
+	openRow(t, m, rowSignIn)
+	if m.authPick.Selected().Value != config.AuthAPIToken {
+		t.Fatalf("method = %q", m.authPick.Selected().Value)
+	}
+	send(m, key("enter"))
+	if strings.Contains(strings.Join(m.authForm.Values(), ""), "n") {
+		t.Fatalf("secret in a field: %q", m.authForm.Values())
+	}
+	if view := ansi.Strip(m.viewString()); !strings.Contains(view, "blank keeps the entered one") {
+		t.Fatalf("no hint:\n%s", view)
+	}
+	send(m, key("enter"))
+	if m.values.auth.Token != "n" || (*seen)[len(*seen)-1].auth.Token != "n" {
+		t.Fatalf("auth = %+v", m.values.auth)
+	}
+}
+
+func TestWizardReviewStoreRowProbesFirst(t *testing.T) {
+	for name, tc := range map[string]struct {
+		store string
+		row   int
+		err   error
+		want  step
+	}{
+		"store":             {"01S2", rowStore, nil, stepStore},
+		"model":             {"01S2", rowModel, nil, stepModel},
+		"model, no store":   {"", rowModel, nil, stepStore},
+		"store, no answer":  {"01S2", rowStore, errors.New("refused"), stepStore},
+		"model, no answer":  {"01S2", rowModel, errors.New("refused"), stepModel},
+		"nobody has a list": {"", rowStore, errors.New("refused"), stepStore},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := oldProfile(config.Auth{})
+			if p.StoreID = tc.store; tc.store == "" {
+				p.ModelID = ""
+			}
+			m, seen, fake := existingWizard(t, profileCLI(t, p))
+			fake.storesErr = tc.err
+			m.Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+			cmd := openRow(t, m, tc.row)
+			if m.step != stepProbe {
+				t.Fatalf("step = %d, want the probe", m.step)
+			}
+			msg := reply(t, cmd)
+			send(m, msg)
+			if tc.err != nil {
+				if m.step != stepProbe || !strings.Contains(m.viewString(), "refused") {
+					t.Fatalf("step=%d:\n%s", m.step, m.viewString())
+				}
+				send(m, key("esc"))
+				if m.step != stepReview {
+					t.Fatalf("esc: step = %d", m.step)
+				}
+				send(m, reply(t, openRow(t, m, tc.row)))
+				send(m, key("enter"))
+			}
+			if m.step != tc.want {
+				t.Fatalf("step = %d, want %d", m.step, tc.want)
+			}
+			if tc.err == nil && len(*seen) > 2 {
+				t.Fatalf("probes = %d", len(*seen))
+			}
+			send(m, key("esc"))
+			if m.step != stepReview {
+				t.Fatalf("esc: step = %d", m.step)
+			}
+		})
+	}
+}
+
+// A model row with no store goes through the store; back from the model step is
+// one step, then Review.
+func TestWizardReviewModelRowWithoutAStore(t *testing.T) {
+	p := oldProfile(config.Auth{})
+	p.StoreID, p.ModelID = "", ""
+	m, _, _ := existingWizard(t, profileCLI(t, p))
+	send(m, reply(t, openRow(t, m, rowModel)))
+	send(m, key("up"))
+	send(m, key("up"))
+	send(m, key("up")) // beta
+	send(m, key("enter"))
+	if m.step != stepModel {
+		t.Fatalf("step = %d", m.step)
+	}
+	send(m, key("esc"))
+	if m.step != stepStore {
+		t.Fatalf("step = %d", m.step)
+	}
+	send(m, key("esc"))
+	if m.step != stepReview || m.values.storeID != "" {
+		t.Fatalf("step=%d store=%q", m.step, m.values.storeID)
+	}
+}
+
+// Skipping again a store the profile never had keeps the model it holds.
+func TestWizardReviewKeepsAModelWithoutAStore(t *testing.T) {
+	p := oldProfile(config.Auth{})
+	p.StoreID = ""
+	m, _, fake := existingWizard(t, profileCLI(t, p))
+	openRow(t, m, rowSignIn)
+	enterToReview(t, m, fake)
+	if m.values.storeID != "" || m.values.modelID != "01M2" {
+		t.Fatalf("values = %+v", m.values)
+	}
+}
+
+func TestWizardNewProfileStillStartsAtWelcome(t *testing.T) {
+	fake := &fakeProber{storeList: nil}
+	m := newTestWizard(fake)
+	m.Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+	if m.step != stepWelcome {
+		t.Fatalf("step = %d", m.step)
+	}
+	send(m, key("enter"))
+	send(m, key("enter"))
+	m.authPick.SetCursor(3) // None
+	enterToReview(t, m, fake)
+	if m.row != rowSave || !strings.Contains(ansi.Strip(m.viewString()), "esc back") {
+		t.Fatalf("row=%d:\n%s", m.row, m.viewString())
+	}
+	send(m, key("esc"))
+	if m.step != stepStore || m.cancelled {
+		t.Fatalf("step = %d", m.step)
+	}
+}
+
+// A new profile's review is the same list: a row and back again keeps what was
+// typed.
+func TestWizardNewProfileReviewRows(t *testing.T) {
+	fake := &fakeProber{}
+	m := newTestWizard(fake)
+	send(m, key("enter"))
+	send(m, key("enter"))
+	send(m, key("enter")) // API token
+	send(m, key("t"))
+	send(m, key("enter"))
+	enterToReview(t, m, fake)
+	values := m.values
+
+	openRow(t, m, rowSignIn)
+	send(m, key("enter"))
+	enterToReview(t, m, fake)
+	if !reflect.DeepEqual(m.values, values) {
+		t.Fatalf("values = %+v, want %+v", m.values, values)
+	}
+}
+
+func TestWizardReviewFitsShortTerminals(t *testing.T) {
+	for name, url := range map[string]string{"same server": serverA, "new server": serverB} {
+		t.Run(name, func(t *testing.T) {
+			c := profileCLI(t, oldProfile(signIns()["client credentials"]))
+			m := newWizard(t.Context(), 0, seedFor(c, "prod", url, "", ""))
+			m.seed.overwrite = true
+			m.Update(tea.WindowSizeMsg{Width: 44, Height: 16})
+			for range rowCount {
+				view := ansi.Strip(m.viewString())
+				lines := strings.Split(view, "\n")
+				if len(lines) != 16 {
+					t.Fatalf("%d rows:\n%s", len(lines), view)
+				}
+				for _, l := range lines {
+					if ansi.StringWidth(l) > 44 {
+						t.Fatalf("wide row %q", l)
+					}
+				}
+				label := []string{"API URL", "Sign-in", "Store", "Model", "Save"}[m.row]
+				for _, want := range []string{"▌ " + label, "⚠", "Save", "esc cancel"} {
+					if !strings.Contains(view, want) {
+						t.Fatalf("no %q:\n%s", want, view)
+					}
+				}
+				send(m, key("down"))
+			}
+		})
+	}
+}

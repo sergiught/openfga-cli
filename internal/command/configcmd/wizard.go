@@ -50,6 +50,16 @@ const (
 	stepReview
 )
 
+// The rows of the Review list, in the order they are drawn.
+const (
+	rowURL = iota
+	rowSignIn
+	rowStore
+	rowModel
+	rowSave
+	rowCount
+)
+
 // wizardValues is what the tour collects and hands back to init.
 type wizardValues struct {
 	apiURL  string
@@ -105,6 +115,19 @@ type modelsMsg struct {
 	err     error
 }
 
+// detour is the trip a Review row starts. It holds what Review showed, so esc
+// on the trip's first step puts it back.
+type detour struct {
+	first      step // the step the row asked for
+	values     wizardValues
+	method     string
+	authCursor int
+	stores     []openfga.Store
+	capped     bool
+	probed     bool
+	connErr    error
+}
+
 // wizardModel drives the guided `ofga init` tour.
 type wizardModel struct {
 	ctx     context.Context
@@ -117,6 +140,9 @@ type wizardModel struct {
 	step          step
 	width, height int
 	values        wizardValues
+
+	row  int     // Review's cursor
+	trip *detour // nil unless a Review row was opened and Review not reached again
 
 	connForm *field.Form    // API URL
 	method   string         // chosen auth method
@@ -186,6 +212,17 @@ func newWizard(ctx context.Context, timeout time.Duration, seed wizardSeed) *wiz
 		spin:      sp,
 	}
 	m.values.apiURL = apiURL
+	m.row = rowSave
+	// An existing profile is already filled in, so it opens on Review. Nothing
+	// is asked of the server until a row needs it.
+	if seed.existing {
+		m.step = stepReview
+		if m.sameServer() {
+			m.values.auth = seed.auth
+		}
+		m.values.storeID = m.defaultStore()
+		m.values.modelID = m.defaultModel()
+	}
 	return m
 }
 
@@ -209,6 +246,11 @@ func (m *wizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.probed = true
 		m.stores, m.capped, m.connErr = msg.stores, msg.capped, msg.err
+		// A Store or Model row asked for its step, not for the test; only a
+		// failure is worth stopping on.
+		if m.step == stepProbe && msg.err == nil && m.trip != nil && m.trip.first >= stepStore {
+			return m, m.enter(m.trip.first)
+		}
 		return m, nil
 
 	case modelsMsg:
@@ -280,10 +322,7 @@ func (m *wizardModel) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.method = m.authPick.Selected().Value
 		if m.method == config.AuthNone {
-			m.values.auth = config.Auth{}
-			if m.keeps(config.AuthNone) {
-				m.values.auth = m.seed.auth
-			}
+			m.values.auth, _ = m.carried(config.AuthNone)
 			return m, m.enter(stepProbe)
 		}
 		return m, m.enter(stepAuthDetails)
@@ -296,6 +335,9 @@ func (m *wizardModel) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	case stepProbe:
 		if k.String() == "enter" && m.probed {
+			if m.trip != nil && m.trip.first == stepModel {
+				return m, m.enter(stepModel)
+			}
 			return m, m.enter(stepStore)
 		}
 	case stepStore:
@@ -303,12 +345,77 @@ func (m *wizardModel) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case stepModel:
 		return m.onModelKey(k)
 	case stepReview:
-		if k.String() == "enter" {
+		switch k.String() {
+		case "up", "k":
+			m.row = (m.row + rowCount - 1) % rowCount
+		case "down", "j":
+			m.row = (m.row + 1) % rowCount
+		case "enter":
+			if m.row != rowSave {
+				return m, m.openRow()
+			}
 			m.done = true
 			return m, tea.Quit
 		}
 	}
 	return m, nil
+}
+
+// openRow sets off from Review to the step that edits the chosen row. The
+// tour's own steps then lead back to Review.
+func (m *wizardModel) openRow() tea.Cmd {
+	m.trip = &detour{
+		values: m.values, method: m.method, authCursor: m.authPick.Cursor(),
+		stores: m.stores, capped: m.capped, probed: m.probed, connErr: m.connErr,
+	}
+	// The sign-in steps start from today's values, not from an earlier trip's.
+	m.authForm, m.authPickURL = nil, ""
+	switch m.row {
+	case rowURL:
+		m.trip.first = stepConnection
+		m.connForm.SetValues([]string{m.values.apiURL})
+	case rowSignIn:
+		m.trip.first = stepAuthMethod
+		m.presetAuthPick()
+	default:
+		// A model belongs to a store, so without one the store comes first.
+		m.trip.first = stepStore
+		if m.row == rowModel && m.values.storeID != "" {
+			m.trip.first = stepModel
+		}
+		m.method = cmp.Or(m.values.auth.Method, config.AuthNone)
+		return m.enter(stepProbe)
+	}
+	return m.enter(m.trip.first)
+}
+
+// leavesTrip reports whether esc on the current step goes back to Review: it is
+// the row's own step, or the connection test run to get there. Manual entry
+// over a list goes back to the list first.
+func (m *wizardModel) leavesTrip() bool {
+	switch {
+	case m.trip == nil:
+		return false
+	case m.step == stepProbe:
+		return m.trip.first >= stepStore
+	case m.step == stepStore && m.storeManual && m.storePick != nil,
+		m.step == stepModel && m.modelManual && m.connErr == nil:
+		return false
+	}
+	return m.step == m.trip.first
+}
+
+// undoTrip returns to Review as it was before the row was opened.
+func (m *wizardModel) undoTrip() {
+	t := m.trip
+	m.trip = nil
+	m.attempt++ // drop whatever is still in flight
+	m.values, m.method = t.values, t.method
+	m.stores, m.capped, m.probed, m.connErr = t.stores, t.capped, t.probed, t.connErr
+	m.connForm.SetValues([]string{t.values.apiURL})
+	m.authPick.SetCursor(t.authCursor)
+	m.authForm, m.authPickURL, m.modelLoading = nil, "", false
+	m.step = stepReview
 }
 
 func (m *wizardModel) onStoreKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -388,7 +495,7 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 	case stepAuthDetails:
 		// Rebuilding would put the profile's values back over edited ones.
 		built := m.method + " " + trimURL(m.values.apiURL)
-		if m.seed.existing && m.authForm != nil && m.authFormFor == built {
+		if (m.seed.existing || m.trip != nil) && m.authForm != nil && m.authFormFor == built {
 			m.authForm.Resume()
 		} else {
 			m.authForm, m.authFormFor = m.newAuthForm(), built
@@ -429,14 +536,25 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 
 	case stepReview:
 		if m.values.storeID == "" {
-			m.values.modelID = "" // a model picked for an earlier store
+			// A model picked for an earlier store goes; one the profile holds
+			// without a store stays.
+			t, _ := m.today()
+			if t.storeID != "" {
+				t.modelID = ""
+			}
+			m.values.modelID = t.modelID
 		}
+		m.trip, m.row = nil, rowSave
 	}
 	return nil
 }
 
 // back steps one screen toward the start; on the welcome screen it cancels.
 func (m *wizardModel) back() tea.Cmd {
+	if m.leavesTrip() {
+		m.undoTrip()
+		return nil
+	}
 	switch m.step {
 	case stepWelcome:
 		m.cancelled = true
@@ -469,6 +587,11 @@ func (m *wizardModel) back() tea.Cmd {
 		m.attempt++ // the store may be about to change
 		return m.enter(stepStore)
 	case stepReview:
+		// An existing profile starts here, so there is nowhere to go back to.
+		if m.seed.existing {
+			m.cancelled = true
+			return tea.Quit
+		}
 		// Return to wherever review was reached from.
 		if m.values.storeID == "" {
 			return m.enter(stepStore)
@@ -553,7 +676,7 @@ func (m *wizardModel) buildStoreStep() {
 	m.storePick = picker.New(items)
 	// Pre-select the flag's or the profile's store; a profile saved with no
 	// store starts on Skip.
-	if def != "" || m.sameServer() {
+	if _, today := m.today(); def != "" || today || m.sameServer() {
 		for i, it := range items {
 			if it.Value == def {
 				m.storePick.SetCursor(i)
@@ -634,7 +757,31 @@ func (m *wizardModel) keeps(method string) bool {
 	return m.sameServer() && cmp.Or(m.seed.auth.Method, config.AuthNone) == method
 }
 
+// today is what Review showed when a row was opened. It holds only for the
+// server it was shown for.
+func (m *wizardModel) today() (wizardValues, bool) {
+	if m.trip == nil || !sameServer(m.values.apiURL, m.trip.values.apiURL) {
+		return wizardValues{}, false
+	}
+	return m.trip.values, true
+}
+
+// carried is the sign-in a choice of method starts from: today's, else the
+// profile's.
+func (m *wizardModel) carried(method string) (config.Auth, bool) {
+	if t, ok := m.today(); ok && cmp.Or(t.auth.Method, config.AuthNone) == method {
+		return t.auth, true
+	}
+	if m.keeps(method) {
+		return m.seed.auth, true
+	}
+	return config.Auth{}, false
+}
+
 func (m *wizardModel) defaultStore() string {
+	if t, ok := m.today(); ok {
+		return t.storeID
+	}
 	if m.seed.storeID == "" && m.sameServer() {
 		return m.seed.keptStore
 	}
@@ -643,41 +790,48 @@ func (m *wizardModel) defaultStore() string {
 
 // defaultModel drops the profile's model once another store is chosen.
 func (m *wizardModel) defaultModel() string {
+	if t, ok := m.today(); ok && m.values.storeID == t.storeID {
+		return t.modelID
+	}
 	if m.seed.modelID == "" && m.sameServer() && m.values.storeID == m.seed.keptStore {
 		return m.seed.keptModel
 	}
 	return m.seed.modelID
 }
 
-// presetAuthPick puts the cursor on the profile's method, or back on the first
-// one, each time the server changes.
+// presetAuthPick puts the cursor on today's method or the profile's, or back on
+// the first one, each time the server changes.
 func (m *wizardModel) presetAuthPick() {
-	if !m.seed.existing || m.authPickURL == trimURL(m.values.apiURL) {
+	if (!m.seed.existing && m.trip == nil) || m.authPickURL == trimURL(m.values.apiURL) {
 		return
 	}
 	m.authPickURL = trimURL(m.values.apiURL)
-	cursor := 0
-	if m.sameServer() {
-		kept := cmp.Or(m.seed.auth.Method, config.AuthNone)
-		if i := slices.IndexFunc(authItems(), func(it picker.Item) bool { return it.Value == kept }); i >= 0 {
-			cursor = i
-		}
+	method := ""
+	if t, ok := m.today(); ok {
+		method = cmp.Or(t.auth.Method, config.AuthNone)
+	} else if m.sameServer() {
+		method = cmp.Or(m.seed.auth.Method, config.AuthNone)
 	}
-	m.authPick.SetCursor(cursor)
+	m.authPick.SetCursor(max(slices.IndexFunc(authItems(), func(it picker.Item) bool { return it.Value == method }), 0))
 }
 
-// newAuthForm builds the form for the chosen method, filled from the profile
-// when its sign-in carries over. Secrets are never put into a field: a blank one
-// keeps the stored secret.
+// newAuthForm builds the form for the chosen method, filled from the sign-in
+// that carries over. Secrets are never put into a field: a blank one keeps the
+// secret it had.
 func (m *wizardModel) newAuthForm() *field.Form {
-	if !m.keeps(m.method) {
+	kept, ok := m.carried(m.method)
+	if !ok {
 		return buildAuthForm(m.method, "")
 	}
-	kept, live := m.seed.auth, m.seed.live
-	hint := func(stored, fromEnv, what string) string {
+	live := m.seed.live
+	stored := m.keeps(m.method) && kept.Token == m.seed.auth.Token &&
+		kept.ClientSecret == m.seed.auth.ClientSecret && kept.PrivateKey == m.seed.auth.PrivateKey
+	hint := func(secret, fromEnv, what string) string {
 		switch {
-		case stored != "":
+		case secret != "" && stored:
 			return "blank keeps the stored " + what
+		case secret != "":
+			return "blank keeps the entered " + what
 		case fromEnv != "":
 			return "blank uses the environment"
 		}
@@ -703,14 +857,14 @@ func (m *wizardModel) newAuthForm() *field.Form {
 	return f
 }
 
-// enteredAuth is the sign-in the auth form describes. When the profile's one
+// enteredAuth is the sign-in the auth form describes. When an earlier one
 // carries over, the form is laid over it, so what the form does not show stays.
 func (m *wizardModel) enteredAuth() config.Auth {
 	in := assembleAuth(m.method, m.authForm.Values())
-	if !m.keeps(m.method) {
+	out, ok := m.carried(m.method)
+	if !ok {
 		return in
 	}
-	out := m.seed.auth
 	switch m.method {
 	case config.AuthAPIToken:
 		out.Token = cmp.Or(in.Token, out.Token)

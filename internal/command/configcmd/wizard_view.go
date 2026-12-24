@@ -150,9 +150,6 @@ func (m *wizardModel) stepBody(cw, rows int) string {
 		}
 		if m.seed.overwrite {
 			text := "⚠ Profile \"" + m.seed.profile + "\" already exists — finishing will overwrite it."
-			if m.seed.existing {
-				text = "⚠ Profile \"" + m.seed.profile + "\" exists. What you don't change is kept, unless the API URL changes."
-			}
 			warn := lipgloss.NewStyle().Foreground(style.Amber).Width(cw).Render(text)
 			return clampRows(warn+"\n\n"+body, rows)
 		}
@@ -262,21 +259,31 @@ func (m *wizardModel) modelBody(cw, rows int) string {
 func (m *wizardModel) reviewBody(cw int) string {
 	rows := [][2]string{
 		{"API URL", m.values.apiURL},
-		{"Auth", authSummary(m.values.auth)},
+		{"Sign-in", authSummary(m.values.auth)},
 		{"Store", m.storeLabel()},
 		{"Model", modelSummary(m.values.modelID)},
 	}
-	if n := len(m.seed.headers); n > 0 && m.sameServer() {
-		rows = append(rows, [2]string{"Headers", fmt.Sprintf("%d kept", n)})
+	// line draws one row of the list, with the picker's cursor on the chosen one.
+	line := func(row int, label, value string) string {
+		mark, key := "  ", lipgloss.NewStyle().Foreground(style.Muted).Width(10)
+		if row == m.row {
+			mark = lipgloss.NewStyle().Foreground(style.Primary).Render("▌ ")
+			key = key.Bold(true).Foreground(style.Fg)
+		}
+		if value == "" {
+			return mark + key.UnsetWidth().Render(label)
+		}
+		return mark + key.Render(label) + "  " + style.Value.Render(picker.Clamp(value, cw-14))
 	}
 	var b strings.Builder
 	for i, r := range rows {
-		if i > 0 {
-			b.WriteString("\n")
-		}
-		key := lipgloss.NewStyle().Foreground(style.Muted).Width(10).Render(r[0])
-		b.WriteString(key + "  " + style.Value.Render(picker.Clamp(r[1], cw-12)))
+		b.WriteString(line(i, r[0], r[1]) + "\n")
 	}
+	// Headers are kept or dropped with the server; there is no step to open.
+	if n := len(m.seed.headers); n > 0 && m.sameServer() {
+		b.WriteString(line(-1, "Headers", fmt.Sprintf("%d kept", n)) + "\n")
+	}
+	b.WriteString(line(rowSave, "Save", ""))
 	if m.seed.overwrite {
 		text := "⚠ This replaces the existing \"" + m.seed.profile + "\" profile."
 		switch {
@@ -365,10 +372,17 @@ func (m *wizardModel) keys() []string {
 		}
 		return []string{kc("↵") + " continue", kc("esc") + " back"}
 	case stepReview:
-		if m.seed.overwrite && !m.sameServer() {
-			return []string{kc("↵") + " overwrite", kc("esc") + " back"}
+		enter, esc := "edit", "back"
+		if m.row == rowSave {
+			enter = "save"
+			if m.seed.overwrite && !m.sameServer() {
+				enter = "overwrite"
+			}
 		}
-		return []string{kc("↵") + " save", kc("esc") + " back"}
+		if m.seed.existing {
+			esc = "cancel"
+		}
+		return []string{kc("↵") + " " + enter, kc("↑↓") + " move", kc("esc") + " " + esc}
 	default:
 		if f := m.activeForm(); f != nil {
 			if _, of := f.Position(); of > 1 {

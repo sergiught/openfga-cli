@@ -759,6 +759,7 @@ func TestWizardKeepsTheSignIn(t *testing.T) {
 			before := saved(t)
 			m, seen, fake := existingWizard(t, c)
 			m.Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+			openRow(t, m, rowURL)
 			enterToReview(t, m, fake)
 
 			if !reflect.DeepEqual(m.values.auth, before.Auth) {
@@ -785,8 +786,9 @@ func TestWizardKeepsTheSignIn(t *testing.T) {
 }
 
 // toNewServer submits another API URL on the connection step.
-func toNewServer(m *wizardModel, url string) {
-	send(m, key("enter")) // welcome
+func toNewServer(t *testing.T, m *wizardModel, url string) {
+	t.Helper()
+	openRow(t, m, rowURL)
 	m.connForm.SetValues([]string{url})
 	send(m, key("enter"))
 }
@@ -799,7 +801,7 @@ func TestWizardOnAnotherServerDropsTheSignIn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c := profileCLI(t, oldProfile(auth))
 			m, seen, _ := existingWizard(t, c)
-			toNewServer(m, serverB)
+			toNewServer(t, m, serverB)
 			m.authPick.SetCursor(map[string]int{config.AuthClientCredentials: 1, config.AuthPrivateKeyJWT: 2}[auth.Method])
 			send(m, key("enter"))
 			for _, v := range m.authForm.Values() {
@@ -829,7 +831,7 @@ func TestWizardBackOnTheFirstServerKeepsAgain(t *testing.T) {
 	auth := signIns()["client credentials"]
 	c := profileCLI(t, oldProfile(auth))
 	m, seen, fake := existingWizard(t, c)
-	toNewServer(m, serverB)
+	toNewServer(t, m, serverB)
 	send(m, key("enter")) // API token, the default on an unknown server
 	send(m, key("t"))
 	send(m, key("enter"))
@@ -852,8 +854,7 @@ func TestWizardBackOnTheFirstServerKeepsAgain(t *testing.T) {
 func TestWizardEscKeepsTheEditedSignIn(t *testing.T) {
 	c := profileCLI(t, oldProfile(signIns()["client credentials"]))
 	m, _, _ := existingWizard(t, c)
-	send(m, key("enter"))
-	send(m, key("enter"))
+	openRow(t, m, rowSignIn)
 	send(m, key("enter")) // the profile's method
 	send(m, key("2"))     // client id
 	for range 5 {
@@ -868,8 +869,7 @@ func TestWizardEscKeepsTheEditedSignIn(t *testing.T) {
 func TestWizardChangedSecretIsTheOneSent(t *testing.T) {
 	c := profileCLI(t, oldProfile(signIns()["api token"]))
 	m, seen, _ := existingWizard(t, c)
-	send(m, key("enter"))
-	send(m, key("enter"))
+	openRow(t, m, rowSignIn)
 	send(m, key("enter"))
 	send(m, key("n"))
 	send(m, key("enter"))
@@ -882,8 +882,7 @@ func TestWizardNewKeyFileDropsTheInlineKey(t *testing.T) {
 	c := profileCLI(t, oldProfile(signIns()["inline key"]))
 	m, seen, _ := existingWizard(t, c)
 	m.Update(tea.WindowSizeMsg{Width: 90, Height: 30})
-	send(m, key("enter"))
-	send(m, key("enter"))
+	openRow(t, m, rowSignIn)
 	send(m, key("enter"))
 	if !strings.Contains(ansi.Strip(m.viewString()), "Key file") {
 		t.Fatal("no key file field")
@@ -906,8 +905,7 @@ func TestWizardBlankSecretHintFits(t *testing.T) {
 			c := profileCLI(t, oldProfile(auth))
 			m, _, _ := existingWizard(t, c)
 			m.Update(tea.WindowSizeMsg{Width: 44, Height: 16})
-			send(m, key("enter"))
-			send(m, key("enter"))
+			openRow(t, m, rowSignIn)
 			send(m, key("enter"))
 			want := map[string]string{"inline key": "blank keeps the stored key", "key file": ""}
 			hint, ok := want[name]
@@ -931,6 +929,7 @@ func TestWizardKeepsAStoreAndModelTheServerDoesNotList(t *testing.T) {
 	p := oldProfile(config.Auth{})
 	p.StoreID, p.ModelID = "01GONE", "01OLDMODEL"
 	m, _, fake := existingWizard(t, profileCLI(t, p))
+	openRow(t, m, rowURL)
 	enterToReview(t, m, fake)
 	if m.values.storeID != "01GONE" || m.values.modelID != "01OLDMODEL" {
 		t.Fatalf("values = %+v", m.values)
@@ -941,6 +940,7 @@ func TestWizardKeepsNoStore(t *testing.T) {
 	p := oldProfile(config.Auth{})
 	p.StoreID, p.ModelID = "", ""
 	m, _, fake := existingWizard(t, profileCLI(t, p))
+	openRow(t, m, rowURL)
 	enterToReview(t, m, fake)
 	if m.values.storeID != "" {
 		t.Fatalf("store = %q, want none", m.values.storeID)
@@ -949,11 +949,7 @@ func TestWizardKeepsNoStore(t *testing.T) {
 
 func TestWizardAnotherStoreDropsTheModel(t *testing.T) {
 	m, _, fake := existingWizard(t, profileCLI(t, oldProfile(config.Auth{})))
-	send(m, key("enter"))
-	send(m, key("enter"))
-	send(m, key("enter")) // None -> probe
-	send(m, storesMsg{attempt: m.attempt, stores: fake.storeList})
-	send(m, key("enter"))
+	send(m, reply(t, openRow(t, m, rowStore)))
 	send(m, key("up")) // alpha
 	send(m, key("enter"))
 	send(m, modelsMsg{attempt: m.attempt, models: fake.modelList})
@@ -988,6 +984,7 @@ func TestWizardLeavesAnEnvironmentSecretInTheEnvironment(t *testing.T) {
 	c := profileCLI(t, oldProfile(auth))
 	t.Setenv("FGA_CLIENT_SECRET", "from-env")
 	m, seen, fake := existingWizard(t, c)
+	openRow(t, m, rowURL)
 	enterToReview(t, m, fake)
 	if m.values.auth.ClientSecret != "" || (*seen)[0].auth.ClientSecret != "from-env" {
 		t.Fatalf("saved %q, probed %q", m.values.auth.ClientSecret, (*seen)[0].auth.ClientSecret)
@@ -1000,8 +997,7 @@ func TestWizardUnreadableKeyringSaysSo(t *testing.T) {
 	c := profileCLI(t, oldProfile(signIns()["api token"]))
 	keyring.MockInitWithError(io.ErrClosedPipe)
 	m, seen, _ := existingWizard(t, c)
-	send(m, key("enter"))
-	send(m, key("enter"))
+	openRow(t, m, rowSignIn)
 	send(m, key("enter"))
 	_, cmd := m.Update(key("enter"))
 	send(m, reply(t, cmd))
