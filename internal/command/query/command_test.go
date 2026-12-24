@@ -897,3 +897,37 @@ func TestListRelationsTransportErrorIsUnchanged(t *testing.T) {
 		t.Fatalf("err = %v, want the transport error alone", err)
 	}
 }
+
+func TestListRelationsWithoutCandidatesAsksNothing(t *testing.T) {
+	srv := newListRelationsServer(t, nil)
+	cmd := New(newQueryCLI(t, srv.srv.URL)).listRelationsCmd()
+	var out, errOut bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	// The model's user type declares no relations.
+	cmd.SetArgs([]string{"user:anne", "user:bob"})
+	err := cmd.Execute()
+	if got := clierr.Code(err); got != clierr.CodeUsage {
+		t.Fatalf("exit code = %d, want usage; err=%v", got, err)
+	}
+	if out.Len() != 0 || srv.batchBody != "" {
+		t.Errorf("stdout %q, batch check %q; want neither", out.String(), srv.batchBody)
+	}
+}
+
+func TestListRelationsUndecidedKeepsYAMLList(t *testing.T) {
+	srv := newUndecidedServer(t, map[string]map[string]any{"viewer": relationHolds, "editor": needsContext})
+	a := newQueryCLI(t, srv.URL)
+	a.YAML = true
+	cmd := New(a).listRelationsCmd()
+	var out, errOut bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	cmd.SetArgs([]string{"user:anne", "document:roadmap", "--relation", "viewer", "--relation", "editor"})
+	if err := cmd.Execute(); err == nil {
+		t.Fatal("want an error for the undecided relation")
+	}
+	if out.String() != "- viewer\n" {
+		t.Errorf("stdout = %q, want a list of names", out.String())
+	}
+}
