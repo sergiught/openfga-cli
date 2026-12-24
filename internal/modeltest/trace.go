@@ -130,14 +130,17 @@ func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Sco
 	// condition must be evaluated against the same context the engine's Check used,
 	// or the tree would grant a branch the engine denies. It backs both MarkGranted
 	// and the userset-value attribution in computeArmGrants.
-	check := func(user, relation, object string) bool {
-		ok, cerr := eng.Check(ctx, sc, CheckReq{
+	ask := func(user, relation, object string) (bool, error) {
+		return eng.Check(ctx, sc, CheckReq{
 			User:             user,
 			Relation:         relation,
 			Object:           object,
 			Context:          r.Context,
 			ContextualTuples: r.ContextualTuples,
 		})
+	}
+	check := func(user, relation, object string) bool {
+		ok, cerr := ask(user, relation, object)
 		if cerr != nil {
 			recordErr(fmt.Errorf("check %s#%s for %s: %w", object, relation, user, cerr))
 		}
@@ -159,19 +162,21 @@ func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Sco
 	// the public wildcard for its type — so coverage can credit the specific
 	// condition branch exercised. Reads are memoized per object#relation since a
 	// tree can revisit the same node.
-	condFor := func(object, relation, user string) []string {
+	conditions := func(object, relation string) (map[string][]string, error) {
 		key := object + "#" + relation
-		byUser, ok := cache.conditions[key]
-		if !ok {
-			var err error
-			byUser, err = eng.ReadConditions(ctx, sc, object, relation)
-			if err != nil {
-				recordErr(fmt.Errorf("read conditions %s: %w", key, err))
-			}
-			if byUser == nil {
-				byUser = map[string][]string{}
-			}
+		if byUser, ok := cache.conditions[key]; ok {
+			return byUser, nil
+		}
+		byUser, err := eng.ReadConditions(ctx, sc, object, relation)
+		if err == nil {
 			cache.conditions[key] = byUser
+		}
+		return byUser, err
+	}
+	condFor := func(object, relation, user string) []string {
+		byUser, err := conditions(object, relation)
+		if err != nil {
+			recordErr(fmt.Errorf("read conditions %s#%s: %w", object, relation, err))
 		}
 		out := append([]string(nil), byUser[user]...)
 		return append(out, byUser[idType(user)+":*"]...)
@@ -181,9 +186,7 @@ func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Sco
 	// The search below only adds to what is shown: a lookup that fails there
 	// ends a path early and must not cost the explanation or the coverage.
 	failed := traceErr
-	followUsersets(root, verdict && follow, &usersetSearch{
-		user: r.User, resolver: resolver, expand: expand, budget: traceMaxNodes,
-	})
+	followUsersets(root, verdict && follow, newUsersetSearch(r, resolver, expand, ask, conditions))
 	traceErr = failed
 	tree := toExplainNode(root, r.User, condFor)
 	if traceErr != nil {
@@ -200,12 +203,113 @@ func traceWithVerdict(ctx context.Context, lm *LoadedModel, eng Resolver, sc Sco
 }
 
 // usersetSearch finds the usersets that lie between a granting userset and the
-// queried user, which the resolution tree does not reliably hold.
+// queried user, which the resolution tree does not reliably hold. It draws a
+// step only when the step's own tuple is certain to hold (see certain).
 type usersetSearch struct {
-	user     string
-	resolver fga.GrantResolver
-	expand   fga.Expander
-	budget   int // expansions left, shared by the whole explanation
+	user       string
+	resolver   fga.GrantResolver // a copy with budgeted checks and judged links
+	expand     fga.Expander
+	ask        func(user, relation, object string) (bool, error)
+	conditions func(object, relation string) (map[string][]string, error)
+	contextual []*openfgav1.TupleKey
+	answers    map[[3]string]bool
+	budget     int // checks and expansions left, shared by the whole explanation
+}
+
+func newUsersetSearch(
+	r CheckReq,
+	resolver fga.GrantResolver,
+	expand fga.Expander,
+	ask func(user, relation, object string) (bool, error),
+	conditions func(object, relation string) (map[string][]string, error),
+) *usersetSearch {
+	s := &usersetSearch{
+		user: r.User, resolver: resolver, expand: expand, ask: ask, conditions: conditions,
+		contextual: r.ContextualTuples, answers: map[[3]string]bool{}, budget: traceMaxNodes,
+	}
+	s.resolver.Check = func(user, relation, object string) bool {
+		ok, known := s.check(user, relation, object)
+		return known && ok
+	}
+	s.resolver.Link = func(subject, relation, object string, _ bool) bool {
+		return s.certain(subject, relation, object)
+	}
+	return s
+}
+
+// check asks the engine, within the budget. known is false when there is no
+// answer, which callers must not read as "no".
+func (s *usersetSearch) check(user, relation, object string) (ok, known bool) {
+	key := [3]string{user, relation, object}
+	if ok, known = s.answers[key]; known {
+		return ok, true
+	}
+	if s.budget <= 0 {
+		return false, false
+	}
+	s.budget--
+	ok, err := s.ask(user, relation, object)
+	if err != nil {
+		return false, false
+	}
+	s.answers[key] = ok
+	return ok, true
+}
+
+// expandWithin is expand within the budget.
+func (s *usersetSearch) expandWithin(object, relation string) *fga.ResNode {
+	if s.budget <= 0 {
+		return nil
+	}
+	s.budget--
+	return s.expand(object, relation)
+}
+
+// certain reports whether the tuple subject -> object#relation surely holds. An
+// unconditioned tuple does. Check answers for a whole relation, so it speaks for
+// a conditioned one only when nothing else could have admitted the subject.
+func (s *usersetSearch) certain(subject, relation, object string) bool {
+	byUser, err := s.conditions(object, relation)
+	if err != nil {
+		return false
+	}
+	conditioned := len(byUser[subject]) > 0
+	var others []string
+	// A tuple sent with the request replaces the stored one.
+	for _, t := range s.contextual {
+		if t.GetObject() != object || t.GetRelation() != relation {
+			continue
+		}
+		if t.GetUser() != subject {
+			others = append(others, t.GetUser())
+		} else if t.GetCondition().GetName() != "" {
+			conditioned = true
+		}
+	}
+	if !conditioned {
+		return true
+	}
+	rule := s.expandWithin(object, relation)
+	if rule == nil || rule.Op != fga.ResLeaf || rule.Computed != "" || rule.TTUFrom != "" {
+		return false
+	}
+	if ok, known := s.check(subject, relation, object); !known || !ok {
+		return false
+	}
+	for _, other := range append(others, rule.Users...) {
+		if other == subject {
+			continue
+		}
+		if !strings.Contains(subject, "#") && other == idType(subject)+":*" {
+			return false
+		}
+		if memberOf, rel, ok := strings.Cut(other, "#"); ok {
+			if in, known := s.check(subject, rel, memberOf); !known || in {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // followUsersets sets Via and Steps on each direct-users leaf of the granting
@@ -222,31 +326,47 @@ func followUsersets(n *fga.ResNode, onPath bool, s *usersetSearch) {
 	}
 	for i, c := range n.Children {
 		// The subtracted side of a "but not" grants nothing.
-		followUsersets(c, onPath && (n.Op != fga.ResExclusion || i == 0), s)
+		follow := onPath && (n.Op != fga.ResExclusion || i == 0)
+		// Nothing is added under a parent that may not be one.
+		if follow && c.Granted && n.TTUFrom != "" {
+			parent, _, _ := strings.Cut(c.Name, "#")
+			object, relation, _ := strings.Cut(n.TTUFrom, "#")
+			follow = s.certain(parent, relation, object)
+		}
+		followUsersets(c, follow, s)
 	}
 }
 
 // below returns what leads from a granting direct-users leaf to the user: the
 // usersets, then the user or the wildcard that admits them. Nil means the way
-// was not found.
+// was not found. seen holds the usersets on the way here, so loops end.
 func (s *usersetSearch) below(leaf *fga.ResNode, depth int, seen map[string]bool) []string {
-	if leaf.Via == s.user || !strings.Contains(leaf.Via, "#") {
-		return []string{leaf.Via}
-	}
 	object, relation, _ := strings.Cut(leaf.Name, "#")
 	// The entry that grants first; the others in case it leads nowhere.
-	for _, entry := range append([]string{leaf.Via}, leaf.Users...) {
+	// Once each: a second try of the same dead end would double at every level.
+	for i, entry := range append([]string{leaf.Via}, leaf.Users...) {
+		if i > 0 && entry == leaf.Via {
+			continue
+		}
 		memberOf, rel, ok := strings.Cut(entry, "#")
+		if entry == s.user || (!strings.Contains(s.user, "#") && entry == idType(s.user)+":*") {
+			if s.certain(entry, relation, object) {
+				return []string{entry}
+			}
+			continue
+		}
 		if !ok || seen[entry] {
 			continue
 		}
-		seen[entry] = true
 		// Both halves of the step: the user is in the userset, and the userset
-		// is in this one (its tuple may carry a condition that fails).
-		if !s.resolver.Check(s.user, rel, memberOf) || !s.resolver.Check(entry, relation, object) {
+		// is in this one.
+		if in, known := s.check(s.user, rel, memberOf); !known || !in || !s.certain(entry, relation, object) {
 			continue
 		}
-		if rest := s.members(entry, depth+1, seen); rest != nil {
+		seen[entry] = true
+		rest := s.members(entry, depth+1, seen)
+		delete(seen, entry)
+		if rest != nil {
 			return append([]string{entry}, rest...)
 		}
 	}
@@ -259,19 +379,12 @@ func (s *usersetSearch) members(userset string, depth int, seen map[string]bool)
 	if depth >= traceMaxDepth {
 		return nil
 	}
-	expand := func(object, relation string) *fga.ResNode {
-		if s.budget <= 0 {
-			return nil
-		}
-		s.budget--
-		return s.expand(object, relation)
-	}
 	object, relation, _ := strings.Cut(userset, "#")
-	root := expand(object, relation)
+	root := s.expandWithin(object, relation)
 	if root == nil {
 		return nil
 	}
-	fga.ExpandTree(root, userset, expand, s.resolver.Tupleset, traceMaxDepth-depth, s.budget)
+	fga.ExpandTree(root, userset, s.expandWithin, s.resolver.Tupleset, traceMaxDepth-depth, s.budget)
 	fga.MarkGranted(root, s.user, s.resolver)
 
 	var find func(n *fga.ResNode) []string

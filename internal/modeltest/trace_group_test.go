@@ -2,6 +2,7 @@ package modeltest
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"reflect"
 	"slices"
@@ -42,22 +43,27 @@ func inHours(t *openfgav1.TupleKey) *openfgav1.TupleKey {
 
 func traceGroups(t *testing.T, hour int, tuples ...*openfgav1.TupleKey) (*Explain, *LoadedModel, Engine, Scope, CheckReq) {
 	t.Helper()
+	req := CheckReq{User: "user:anne", Relation: "viewer", Object: "document:1"}
+	if hour > 0 {
+		req.Context = map[string]any{"hour": hour}
+	}
+	return traceModel(t, groupModel, req, tuples...)
+}
+
+func traceModel(t *testing.T, model string, req CheckReq, tuples ...*openfgav1.TupleKey) (*Explain, *LoadedModel, Engine, Scope, CheckReq) {
+	t.Helper()
 	eng, err := NewEmbeddedEngine(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = eng.Close() })
-	lm, err := LoadModelBytes([]byte(groupModel))
+	lm, err := LoadModelBytes([]byte(model))
 	if err != nil {
 		t.Fatal(err)
 	}
 	sc, err := setupScope(t, eng, lm.Proto, tuples)
 	if err != nil {
 		t.Fatal(err)
-	}
-	req := CheckReq{User: "user:anne", Relation: "viewer", Object: "document:1"}
-	if hour > 0 {
-		req.Context = map[string]any{"hour": hour}
 	}
 	exp, err := trace(t.Context(), lm, eng, sc, req)
 	if err != nil {
@@ -106,8 +112,9 @@ func TestTraceFollowsAGroupToTheUser(t *testing.T) {
 			[]string{"group:eng#member", "group:web#member", "user:*"}},
 		{"computed userset", 0, []*openfgav1.TupleKey{viaEng, tk("user:anne", "owner", "group:eng")},
 			[]string{"group:eng#member", "group:eng#owner", "user:anne"}},
-		{"conditional membership", 9, []*openfgav1.TupleKey{viaEng, inHours(tk("user:anne", "member", "group:eng"))},
-			[]string{"group:eng#member", "user:anne"}},
+		// The condition holds, but "or owner" could have let her in.
+		{"conditional membership beside another way", 9, []*openfgav1.TupleKey{viaEng, inHours(tk("user:anne", "member", "group:eng"))},
+			nil},
 		// a contains b and b contains a; anne is only in c.
 		{"groups that contain each other", 0, []*openfgav1.TupleKey{
 			tk("group:a#member", "viewer", "document:1"),
@@ -152,7 +159,7 @@ func TestTraceStopsAtTheGroupPastTheLimits(t *testing.T) {
 }
 
 func TestTraceGroupChainLeavesCoverageAlone(t *testing.T) {
-	exp, lm, eng, sc, req := traceGroups(t, 9,
+	exp, lm, eng, sc, req := traceModel(t, onlyDirect, inOfficeHours(),
 		inHours(tk("group:eng#member", "viewer", "document:1")),
 		inHours(tk("group:web#member", "member", "group:eng")),
 		inHours(tk("user:anne", "member", "group:web")),
@@ -215,5 +222,222 @@ func TestRenderExplainGroupInAGroup(t *testing.T) {
 `
 	if got := ansi.Strip(buf.String()); !strings.HasSuffix(got, want) {
 		t.Errorf("drawn:\n%s\nwant it to end with:\n%s", got, want)
+	}
+}
+
+const (
+	modelHead = "model\n  schema 1.1\ntype user\n"
+	inHoursIs = "condition in_hours(hour: int) {\n  hour > 8 && hour < 18\n}\n"
+	plainDoc  = "type document\n  relations\n    define viewer: [group#member]\n"
+	nestGroup = "type group\n  relations\n    define member: [user, group#member]\n"
+	// Every conditioned entry is its relation's whole rule.
+	onlyDirect = modelHead + "type group\n  relations\n    define member: [user with in_hours, group#member with in_hours]\n" +
+		"type document\n  relations\n    define viewer: [group#member with in_hours]\n" + inHoursIs
+)
+
+func inOfficeHours() CheckReq {
+	return CheckReq{User: "user:anne", Relation: "viewer", Object: "document:1", Context: map[string]any{"hour": 9}}
+}
+
+type pathCase struct {
+	name, model string
+	hour        int
+	contextual  []*openfgav1.TupleKey
+	tuples      []*openfgav1.TupleKey
+	want        []string
+	bare        string // a leaf that must have nothing under it
+}
+
+func pathCases() []pathCase {
+	viaEng := tk("group:eng#member", "viewer", "document:1")
+	webInEng := tk("group:web#member", "member", "group:eng")
+	anneInWeb := tk("user:anne", "member", "group:web")
+	doc := func(rules string) string {
+		return modelHead + nestGroup + "type document\n  relations\n" + rules + inHoursIs
+	}
+	group := func(rules string) string {
+		return modelHead + "type group\n  relations\n" + rules + plainDoc + inHoursIs
+	}
+	parents := "    define parent: [group, group with in_hours]\n    define member: [user] or member from parent\n"
+	viaTwo := []string{"group:eng#member", "group:web#member", "user:anne"}
+	direct := []string{"group:eng#member", "user:anne"}
+	return []pathCase{
+		{name: "parent link with a failing condition", model: group(parents), hour: 20,
+			tuples: []*openfgav1.TupleKey{viaEng, inHours(tk("group:p1", "parent", "group:eng")), tk("group:p2", "parent", "group:eng"),
+				tk("user:anne", "member", "group:p1"), tk("user:anne", "member", "group:p2")},
+			want: []string{"group:eng#member", "group:p2#member", "user:anne"}},
+		{name: "wildcard with a failing condition", hour: 20,
+			model:  group("    define owner: [user]\n    define member: [user, user:* with in_hours] or owner\n"),
+			tuples: []*openfgav1.TupleKey{viaEng, inHours(tk("user:*", "member", "group:eng")), tk("user:anne", "owner", "group:eng")},
+			want:   []string{"group:eng#member", "group:eng#owner", "user:anne"}},
+		{name: "own tuple with a failing condition", hour: 20,
+			model:  group("    define member: [user, user with in_hours, group#member]\n"),
+			tuples: []*openfgav1.TupleKey{viaEng, inHours(tk("user:anne", "member", "group:eng")), webInEng, anneInWeb},
+			want:   viaTwo},
+		{name: "failing viewer entry beside editor", hour: 20,
+			model: doc("    define editor: [group#member]\n    define viewer: [group#member with in_hours] or editor\n"),
+			tuples: []*openfgav1.TupleKey{tk("group:a#member", "editor", "document:1"),
+				inHours(tk("group:a#member", "viewer", "document:1")), tk("user:anne", "member", "group:a")},
+			// The way through editor is sure; the viewer entry is not.
+			want: []string{"group:a#member", "user:anne"}, bare: "document:1#viewer ["},
+		{name: "failing parent of the document", hour: 20,
+			model: modelHead + nestGroup + "type folder\n  relations\n    define viewer: [group#member]\n" +
+				"type document\n  relations\n    define parent: [folder, folder with in_hours]\n    define viewer: [user] or viewer from parent\n" + inHoursIs,
+			tuples: []*openfgav1.TupleKey{tk("user:anne", "viewer", "document:1"), inHours(tk("folder:1", "parent", "document:1")),
+				tk("group:eng#member", "viewer", "folder:1"), tk("user:anne", "member", "group:eng")}},
+		{name: "and", model: doc("    define allowed: [user]\n    define viewer: [group#member] and allowed\n"),
+			tuples: []*openfgav1.TupleKey{viaEng, tk("user:anne", "allowed", "document:1"), tk("user:anne", "member", "group:eng")},
+			want:   direct},
+		{name: "but not", model: doc("    define banned: [user]\n    define viewer: [group#member] but not banned\n"),
+			tuples: []*openfgav1.TupleKey{viaEng, tk("user:anne", "member", "group:eng")},
+			want:   direct},
+		{name: "nested and", model: doc("    define a: [user]\n    define b: [user]\n    define viewer: [group#member] and (a and b)\n"),
+			tuples: []*openfgav1.TupleKey{viaEng, tk("user:anne", "a", "document:1"), tk("user:anne", "b", "document:1"), tk("user:anne", "member", "group:eng")},
+			want:   direct},
+		{name: "and inside a group", model: group("    define active: [user]\n    define member: [group#member, user] and active\n"),
+			tuples: []*openfgav1.TupleKey{viaEng, webInEng, tk("user:anne", "active", "group:eng"), tk("user:anne", "active", "group:web"), anneInWeb},
+			want:   viaTwo},
+		{name: "conditions that hold, each the whole rule", model: onlyDirect, hour: 9,
+			tuples: []*openfgav1.TupleKey{inHours(viaEngCopy()), inHours(tk("group:web#member", "member", "group:eng")), inHours(tk("user:anne", "member", "group:web"))},
+			want:   viaTwo},
+		{name: "membership only in the request", model: doc("    define viewer: [group#member]\n"),
+			contextual: []*openfgav1.TupleKey{tk("user:anne", "member", "group:eng")},
+			tuples:     []*openfgav1.TupleKey{viaEng}},
+		// The request's tuple replaces the stored one, and its condition fails.
+		{name: "request overrides a step with a failing condition", model: group("    define member: [user, user with in_hours, group#member]\n"), hour: 20,
+			contextual: []*openfgav1.TupleKey{inHours(tk("user:anne", "member", "group:eng"))},
+			tuples:     []*openfgav1.TupleKey{viaEng, tk("user:anne", "member", "group:eng"), webInEng, anneInWeb},
+			want:       viaTwo},
+		// Listed first, the long way runs out of depth at x; the short way must
+		// still be allowed to try x.
+		{name: "a group rejected deep down is tried again nearer", model: doc("    define viewer: [group#member]\n"),
+			tuples: longAndShort(),
+			want:   []string{"group:a#member", "group:x#member", "group:y#member", "user:anne"}},
+	}
+}
+
+func viaEngCopy() *openfgav1.TupleKey { return tk("group:eng#member", "viewer", "document:1") }
+
+// longAndShort reaches group x from a both through a chain of groups, too long
+// to end below x, and directly.
+func longAndShort() []*openfgav1.TupleKey {
+	tuples := []*openfgav1.TupleKey{
+		tk("group:a#member", "viewer", "document:1"),
+		tk("group:b0#member", "member", "group:a"),
+		tk("group:x#member", "member", "group:a"),
+		tk("group:y#member", "member", "group:x"),
+		tk("user:anne", "member", "group:y"),
+	}
+	last := traceMaxDepth - 3
+	for i := range last {
+		tuples = append(tuples, tk(fmt.Sprintf("group:b%d#member", i+1), "member", fmt.Sprintf("group:b%d", i)))
+	}
+	return append(tuples, tk("group:x#member", "member", fmt.Sprintf("group:b%d", last)))
+}
+
+func (tc pathCase) request() CheckReq {
+	req := CheckReq{User: "user:anne", Relation: "viewer", Object: "document:1", ContextualTuples: tc.contextual}
+	if tc.hour > 0 {
+		req.Context = map[string]any{"hour": tc.hour}
+	}
+	return req
+}
+
+func findLabelPrefix(n *ExplainNode, prefix string) *ExplainNode {
+	if strings.HasPrefix(n.Label, prefix) {
+		return n
+	}
+	for _, c := range n.Children {
+		if found := findLabelPrefix(c, prefix); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+// withoutUsersetPaths drops what the search adds: the children of a
+// direct-users leaf.
+func withoutUsersetPaths(n *ExplainNode) *ExplainNode {
+	if n == nil {
+		return nil
+	}
+	c := *n
+	c.Children = nil
+	if !strings.Contains(n.Label, " [") {
+		for _, k := range n.Children {
+			c.Children = append(c.Children, withoutUsersetPaths(k))
+		}
+	}
+	return &c
+}
+
+func TestTraceNamesOnlyStepsThatSurelyHold(t *testing.T) {
+	for _, tc := range pathCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			exp, lm, eng, sc, req := traceModel(t, tc.model, tc.request(), tc.tuples...)
+			if !exp.Verdict {
+				t.Fatal("want a granted check")
+			}
+			if got := below(exp.Tree); !slices.Equal(got, tc.want) {
+				t.Errorf("below the leaf = %q, want %q", got, tc.want)
+			}
+			if tc.bare != "" {
+				if n := findLabelPrefix(exp.Tree, tc.bare); n == nil || len(n.Children) != 0 {
+					t.Errorf("want a leaf %q with nothing under it, got %+v", tc.bare, n)
+				}
+			}
+			plain, err := traceWithVerdict(t.Context(), lm, eng, sc, req, true, false, newTraceCache())
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Marks and coverage are those of a trace that never searched.
+			if !reflect.DeepEqual(withoutUsersetPaths(exp.Tree), plain.Tree) {
+				t.Errorf("the search changed the marked tree")
+			}
+			if !reflect.DeepEqual(exp.grantedArms, plain.grantedArms) || !reflect.DeepEqual(exp.subtractRels, plain.subtractRels) {
+				t.Errorf("arm grants differ: %v vs %v", exp.grantedArms, plain.grantedArms)
+			}
+			got, want := map[string]*relOutcome{}, map[string]*relOutcome{}
+			resolvedRelations(exp, got)
+			resolvedRelations(plain, want)
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("coverage differs: %v vs %v", got, want)
+			}
+		})
+	}
+}
+
+type checkCounter struct {
+	Engine
+	n int
+}
+
+func (c *checkCounter) Check(ctx context.Context, sc Scope, r CheckReq) (bool, error) {
+	c.n++
+	return c.Engine.Check(ctx, sc, r)
+}
+
+func TestTraceBoundsTheChecksOfTheSearch(t *testing.T) {
+	// Many groups inside one, each with its own condition to rule out.
+	model := modelHead + "type group\n  relations\n    define member: [user, group#member with in_hours]\n" + plainDoc + inHoursIs
+	tuples := []*openfgav1.TupleKey{tk("group:top#member", "viewer", "document:1")}
+	for i := range 3 * traceMaxNodes {
+		g := fmt.Sprintf("group:g%03d", i)
+		tuples = append(tuples, inHours(tk(g+"#member", "member", "group:top")))
+	}
+	tuples = append(tuples, tk("user:anne", "member", fmt.Sprintf("group:g%03d", 3*traceMaxNodes-1)))
+	exp, lm, eng, sc, req := traceModel(t, model, inOfficeHours(), tuples...)
+	if !exp.Verdict {
+		t.Fatal("want a granted check")
+	}
+	calls := func(follow bool) int {
+		c := &checkCounter{Engine: eng}
+		if _, err := traceWithVerdict(t.Context(), lm, c, sc, req, true, follow, newTraceCache()); err != nil {
+			t.Fatal(err)
+		}
+		return c.n
+	}
+	if extra := calls(true) - calls(false); extra > traceMaxNodes {
+		t.Errorf("the search made %d checks, want at most %d", extra, traceMaxNodes)
 	}
 }
