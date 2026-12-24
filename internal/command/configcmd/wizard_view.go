@@ -8,6 +8,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
@@ -220,7 +221,7 @@ func clampRows(s string, rows int) string {
 }
 
 func (m *wizardModel) probeBody(cw, rows int) string {
-	host := m.values.apiURL
+	host := cli.RedactedURL(m.values.apiURL)
 	if !m.probed {
 		return m.spin.View() + " " + style.Value.Render(ansi.Truncate("Connecting to "+host+" …", max(cw-2, 1), "…"))
 	}
@@ -228,6 +229,9 @@ func (m *wizardModel) probeBody(cw, rows int) string {
 		head := style.Failure.Render("✗ Couldn't connect")
 		warn := style.Warn.Render(ansi.Wrap("That's OK — you can finish setup and fix the connection later.", max(cw, 1), ""))
 		errLines := strings.Split(ansi.Wrap(m.connErr.Error(), max(cw, 1), ""), "\n")
+		for i, l := range errLines {
+			errLines[i] = style.SanitizeTerminal(l)
+		}
 		// The reason gives way to nothing but the blank row: a tight card cuts
 		// it down to the rows left, keeping its first row.
 		room := rows - 1 - lipgloss.Height(warn) - 1
@@ -285,15 +289,18 @@ func (m *wizardModel) modelBody(cw, rows int) string {
 		return m.formView(m.modelForm, rows)
 	}
 	if len(m.models) == 0 && rows >= 4 {
-		return lipgloss.NewStyle().Foreground(style.Muted).Render("This store has no models yet.") +
-			"\n\n" + m.modelPick.ViewRows(cw, rows-2)
+		note := lipgloss.NewStyle().Foreground(style.Muted).Render("This store has no models yet.")
+		if m.modelErr != nil {
+			note = style.Warn.Render(ansi.Truncate("Couldn't list models: "+style.SanitizeTerminal(m.modelErr.Error()), cw, "…"))
+		}
+		return note + "\n\n" + m.modelPick.ViewRows(cw, rows-2)
 	}
 	return m.listView(m.modelPick, cw, rows)
 }
 
 func (m *wizardModel) reviewBody(cw int) string {
 	rows := [][2]string{
-		{"API URL", m.values.apiURL},
+		{"API URL", cli.RedactedURL(m.values.apiURL)},
 		{"Sign-in", authSummary(m.values.auth)},
 		{"Store", m.storeLabel()},
 		{"Model", modelSummary(m.values.modelID)},

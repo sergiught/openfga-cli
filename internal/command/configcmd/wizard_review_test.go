@@ -668,3 +668,49 @@ func TestWizardReviewCleansIDs(t *testing.T) {
 		t.Errorf("values changed: %+v", m.values)
 	}
 }
+
+// The wizard shows a server's address and its errors, never a password in the
+// address or control codes in an error.
+func TestWizardDrawsNoPasswordOrControlCodes(t *testing.T) {
+	const address = "http://ann:s3cret@fga.example:8080"
+	m := newTestWizard(&fakeProber{})
+	m.Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+	m.values.apiURL = address
+	m.step = stepProbe
+	if got := ansi.Strip(m.viewString()); strings.Contains(got, "s3cret") || !strings.Contains(got, "ann:xxxxx@fga.example") {
+		t.Errorf("connecting:\n%s", got)
+	}
+	m.probed, m.connErr = true, errors.New("bad gateway\x1b[2J\x1b]0;owned\a\nsecond line\u202e")
+	got := m.viewString()
+	if strings.ContainsAny(got, "\a\u202e") || strings.Contains(got, "\x1b[2J") || strings.Contains(got, "owned") {
+		t.Errorf("control codes drawn: %q", got)
+	}
+	if plain := ansi.Strip(got); !strings.Contains(plain, "bad gateway ") || !strings.Contains(plain, "second line ") {
+		t.Errorf("the reason is not all there:\n%s", plain)
+	}
+	m.step = stepReview
+	if got := ansi.Strip(m.viewString()); strings.Contains(got, "s3cret") || !strings.Contains(got, "ann:xxxxx@fga.example") {
+		t.Errorf("review:\n%s", got)
+	}
+}
+
+// Models that could not be listed are not "no models".
+func TestWizardSaysWhyModelsAreMissing(t *testing.T) {
+	for _, tc := range []struct {
+		err          error
+		want, wantNo string
+	}{
+		{nil, "This store has no models yet.", "Couldn't list"},
+		{errors.New("not allowed to read models"), "Couldn't list models: not allowed to read models", "no models yet"},
+	} {
+		c := profileCLI(t, oldProfile(signIns()["none"]))
+		m, _, _ := existingWizard(t, c)
+		m.Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+		m.step = stepModel
+		m.Update(modelsMsg{attempt: m.attempt, err: tc.err})
+		got := ansi.Strip(m.viewString())
+		if !strings.Contains(got, tc.want) || strings.Contains(got, tc.wantNo) {
+			t.Errorf("err %v: want %q, not %q, in:\n%s", tc.err, tc.want, tc.wantNo, got)
+		}
+	}
+}
