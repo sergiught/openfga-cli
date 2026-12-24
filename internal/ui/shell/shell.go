@@ -17,6 +17,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 // Focus identifies which region owns the highlight: the sidebar's selected
@@ -63,12 +64,14 @@ type Shell struct {
 	mainSub   string
 	mainBody  string
 
-	detailTitle  string // the detail's name, "" with none
-	detailListW  int    // width of the list it stands beside, 0 when it is alone
-	detailNotes  []string
-	mainFilter   func(w int) string
-	mainHints    []string // action keys the heading shows when the footer cannot
-	metaOptional bool
+	detailTitle string // the detail's name, "" with none
+	detailListW int    // width of the list it stands beside, 0 when it is alone
+	detailNotes []string
+	mainFilter  func(w int) string
+	mainActions []widget.Button
+	mainHints   []string // action keys the heading shows when the footer cannot
+	panel       *Panel
+	menu        string
 
 	version string
 	server  string
@@ -85,6 +88,7 @@ type Shell struct {
 	dialogAccent            color.Color // border + title tint (defaults to Primary)
 	dialogScroll            int         // body lines scrolled off the top of a tall dialog
 	dialogWide              bool        // the dialog spans the terminal instead of half of it
+	dialogButtons           []widget.Button
 	toast                   string
 
 	navGlide      float64 // fractional bar row; -1 = at the active item
@@ -303,6 +307,17 @@ func (s *Shell) View() string {
 		s.regions = s.regions.Over(hit.Cover("do:sidebar-outside", s.width, s.height), 0, 0, s.width, s.height)
 		add(s.sideColumn(true, body), 0, topRows, 1)
 	}
+	if !dialog && s.menu != "" {
+		// The command bar and the status row stay in reach: the menu is typed
+		// into the one and its keys are in the other.
+		above := s.height - s.bottomRows()
+		s.regions = s.regions.Over(hit.Cover("do:menu-outside", s.width, above), 0, 0, s.width, above)
+	}
+	if s.menu != "" {
+		menu := s.renderMenu()
+		add(menu, min(menuIndent, max(s.width-lipgloss.Width(menu), 0)),
+			max(s.height-s.bottomRows()-lipgloss.Height(menu), 0), 2)
+	}
 	if dialog {
 		dlg := s.renderDialog()
 		dw, dh := lipgloss.Width(dlg), lipgloss.Height(dlg)
@@ -316,7 +331,7 @@ func (s *Shell) View() string {
 		// The status row's hints work in a dialog too, so the cover stops
 		// short of it.
 		s.regions = s.regions.Over(hit.Cover("do:dialog-outside", s.width, s.height-1), 0, 0, s.width, s.height-1)
-		add(dlg, dx, dy, 2)
+		add(dlg, dx, dy, 3)
 	}
 	if s.toast != "" {
 		tw, th := lipgloss.Width(s.toast), lipgloss.Height(s.toast)
@@ -325,7 +340,7 @@ func (s *Shell) View() string {
 		if s.toastIn < 1 {
 			tx += int((1 - max(s.toastIn, 0)) * float64(tw+2))
 		}
-		add(s.toast, tx, ty, 3)
+		add(s.toast, tx, ty, 4)
 	}
 	if len(layers) == 0 {
 		// Nothing layered on top: the base frame is the frame. Drawing it
@@ -487,10 +502,20 @@ func (s *Shell) dimStatusBadge(row string, rest lipgloss.Style) (string, bool) {
 func (s *Shell) renderMain(height int) string {
 	side := s.sideWidth()
 	innerW := max(s.width-side-2, 1)
-	boxH := max(height-s.headRows(), 0)
+	head := s.headRows()
+	boxH := max(height-head, 0)
+	listW := innerW
+	var panel []string
+	if s.panel != nil {
+		panel = s.renderPanel(boxH)
+		listW, _ = s.ListSize()
+		if !s.SideBySide() {
+			listW = 0 // the panel covers the list
+		}
+	}
 	body := s.mainBody
 	if s.entranceGhost {
-		body = lipgloss.NewStyle().Foreground(style.Faintc).Render(ansi.Strip(fitLines(body, innerW)))
+		body = ghost(fitLines(body, listW))
 	}
 	lines := strings.Split(body, "\n")
 	if len(lines) > boxH {
@@ -506,15 +531,32 @@ func (s *Shell) renderMain(height int) string {
 		if i < len(lines) {
 			ln = lines[i]
 		}
-		// Each line is measured once: it is the dearest part of a redraw.
-		w := ansi.StringWidth(ln)
-		if w > innerW {
-			ln = ansi.Truncate(ln, innerW, "…")
-			w = ansi.StringWidth(ln)
+		switch {
+		case i < head || panel == nil:
+			out[i] = " " + padLine(ln, innerW) + " "
+		case listW == 0:
+			out[i] = panel[i-head]
+		default:
+			out[i] = " " + padLine(ln, listW) + " " + panel[i-head]
 		}
-		out[i] = " " + ln + strings.Repeat(" ", max(innerW-w, 0)) + " "
 	}
 	return strings.Join(out, "\n")
+}
+
+// ghost is s with its own colours and marks gone, as the launch shows it.
+func ghost(s string) string {
+	return lipgloss.NewStyle().Foreground(style.Faintc).Render(ansi.Strip(s))
+}
+
+// padLine cuts or pads ln to w columns.
+func padLine(ln string, w int) string {
+	// Each line is measured once: it is the dearest part of a redraw.
+	n := ansi.StringWidth(ln)
+	if n > w {
+		ln = ansi.Truncate(ln, w, "…")
+		n = ansi.StringWidth(ln)
+	}
+	return ln + strings.Repeat(" ", max(w-n, 0))
 }
 
 // EmptyState renders a "nothing here" pane exactly h lines of w cells: a

@@ -29,16 +29,12 @@ func pane(s *Shell, y int) string {
 	return strings.TrimRight(ansi.Cut(frame(s)[y], bx, s.width), " ")
 }
 
-// The heading and its rule replace the blank row, so the body starts where it
-// always did; a short terminal gives the rule up first.
-func TestTheHeadingHasARuleUnlessTheTerminalIsShort(t *testing.T) {
+// The heading stands between two rows of air; a short terminal gives them up.
+func TestTheHeadingHasAirAroundItUnlessTheTerminalIsShort(t *testing.T) {
 	s := headedShell(110)
-	w, h := s.MainSize()
-	if got := pane(s, 2); got != "Tuples" {
-		t.Errorf("heading row = %q", got)
-	}
-	if got := pane(s, 3); got != strings.Repeat("─", w) {
-		t.Errorf("rule row = %q, want %d cells of rule", got, w)
+	_, h := s.MainSize()
+	if pane(s, 1) != "" || pane(s, 2) != "Tuples" || pane(s, 3) != "" {
+		t.Errorf("heading rows = %q %q %q", pane(s, 1), pane(s, 2), pane(s, 3))
 	}
 	if _, by := s.MainBodyOrigin(); by != 4 || h != 30-s.bottomRows()-4 {
 		t.Errorf("body starts on row %d and has %d rows, want 4 and %d", by, h, 30-s.bottomRows()-4)
@@ -51,31 +47,21 @@ func TestTheHeadingHasARuleUnlessTheTerminalIsShort(t *testing.T) {
 	}
 }
 
-// A detail beside a list heads its own column: both names on one row, both
-// rules on the next, with the gutter open between them.
+// A detail beside a list heads its own column, both names on one row.
 func TestAListAndItsDetailAreTwoHeadedColumns(t *testing.T) {
 	s := headedShell(120)
 	w, _ := s.MainSize()
 	s.SetMainDetail("Selected tuple", 40)
-	head, rule := pane(s, 2), pane(s, 3)
+	head := pane(s, 2)
 	if ansi.Cut(head, 0, 42) != "Tuples"+strings.Repeat(" ", 36) || ansi.Cut(head, 42, 200) != "Selected tuple" {
 		t.Errorf("heading row = %q", head)
-	}
-	if want := strings.Repeat("─", 40) + "  " + strings.Repeat("─", w-42); rule != want {
-		t.Errorf("rule row = %q, want %q", rule, want)
-	}
-
-	// With nothing selected the list keeps its column and the other has no rule.
-	s.SetMainDetail("", 40)
-	if got := pane(s, 3); got != strings.Repeat("─", 40) {
-		t.Errorf("rule row without a detail name = %q", got)
 	}
 	// And a name wider than its column is cut.
 	s.SetMainDetail(strings.Repeat("n", 200), 40)
 	if got := ansi.Cut(pane(s, 2), 42, 300); lipgloss.Width(got) != w-42 || !strings.HasSuffix(got, "…") {
 		t.Errorf("a long detail name = %q, want it cut to %d cells", got, w-42)
 	}
-	// A short terminal has the names and no rules.
+	// A short terminal has the names on the first row.
 	s.SetSize(120, tallHeight-1)
 	s.SetMainDetail("Selected tuple", 40)
 	if !strings.Contains(pane(s, 1), "Selected tuple") || pane(s, 2) != "BODYCELL" {
@@ -88,12 +74,8 @@ func TestADetailAloneIsNamedAfterItsSection(t *testing.T) {
 	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
 	s := headedShell(90)
 	s.SetMainDetail("Selected tuple", 0)
-	w, _ := s.MainSize()
 	if got := pane(s, 2); got != "Tuples ▸ Selected tuple" {
 		t.Errorf("heading = %q", got)
-	}
-	if got := pane(s, 3); got != strings.Repeat("─", w) {
-		t.Errorf("rule = %q, want one rule across the pane", got)
 	}
 	icons.Apply(icons.ModeOff)
 	if got := pane(s, 2); got != "Tuples > Selected tuple" {
@@ -106,18 +88,13 @@ func TestADetailAloneIsNamedAfterItsSection(t *testing.T) {
 func TestOnlyAFocusedPaneLightsTheDetailHeading(t *testing.T) {
 	s := headedShell(120)
 	s.SetMainDetail("Selected tuple", 40)
-	w, _ := s.MainSize()
-	rule := strings.Repeat("─", w-42)
-	lit := lipgloss.NewStyle().Foreground(style.Primary).Render(rule)
-	rest := lipgloss.NewStyle().Foreground(style.Subtle).Render(rule)
-	name := func(c string) bool { return strings.Contains(s.View(), c) }
 	on := lipgloss.NewStyle().Bold(true).Foreground(style.Primary).Render("Selected tuple")
-	if !name(lit) || !name(on) {
-		t.Error("focused: the detail's name and rule must be in the primary colour")
+	if !strings.Contains(s.View(), on) {
+		t.Error("focused: the detail's name must be in the primary colour")
 	}
 	s.SetFocus(FocusSidebar)
-	if name(lit) || name(on) || !name(rest) {
-		t.Error("unfocused: the detail's name and rule must be at rest")
+	if strings.Contains(s.View(), on) {
+		t.Error("unfocused: the detail's name must be at rest")
 	}
 }
 
@@ -130,25 +107,26 @@ func TestTheDetailNameIsSanitized(t *testing.T) {
 	}
 }
 
-// The filter takes the tagline's place, and the count stays on the right of
-// the list's column.
-func TestAFilterReplacesTheTagline(t *testing.T) {
-	s := headedShell(120)
+// The count stands beside the title and the filter at the far end of the
+// list's column, the tagline between them while both leave it room.
+func TestTheFilterStandsAtTheEndOfTheHeading(t *testing.T) {
+	s := headedShell(150)
 	s.SetMainSubtitle("who has which relation to what")
-	s.SetMainDetail("Selected tuple", 50)
+	s.SetMainDetail("Selected tuple", 80)
+	s.SetTop("", "", "64")
 	filter := ""
 	s.SetMainFilter(func(w int) string { return ansi.Truncate(filter, w, "…") })
-	if got := pane(s, 2); !strings.Contains(got, "Tuples  who has which relation to what") {
+	list := func() string { return ansi.Cut(pane(s, 2), 0, 80) }
+	const left = "Tuples  64  who has which relation to what"
+	field := " / filter" + strings.Repeat(" ", filterWidth-9)
+	if got := list(); got != left+strings.Repeat(" ", 80-len(left)-filterWidth)+field {
 		t.Errorf("no filter: heading = %q", got)
 	}
 	filter = "filter: ann"
-	s.SetTop("", "", "8 of 10 tuples")
-	head := pane(s, 2)
-	if got := ansi.Cut(head, 0, 50); got != "Tuples  filter: ann"+strings.Repeat(" ", 17)+"8 of 10 tuples" {
+	s.SetTop("", "", "8 of 64")
+	got := list()
+	if !strings.HasPrefix(got, "Tuples  8 of 64  who has") || !strings.HasSuffix(got, " filter: ann"+strings.Repeat(" ", filterWidth-12)) {
 		t.Errorf("filtered: list heading = %q", got)
-	}
-	if !strings.HasSuffix(head, "  Selected tuple") {
-		t.Errorf("filtered: heading = %q", head)
 	}
 }
 
@@ -174,7 +152,7 @@ func TestTheFilterAlwaysHasRoom(t *testing.T) {
 			if !strings.Contains(list, "filter: a") || !strings.Contains(list, tc.title[:4]) {
 				t.Errorf("list heading = %q, want the filter and the start of the title", list)
 			}
-			if strings.Contains(list, tc.meta) {
+			if tc.lw == 20 && strings.Contains(list, tc.meta) {
 				t.Errorf("list heading = %q, want no count when there is no room", list)
 			}
 			if got := ansi.Cut(head, tc.lw, 200); got != "  Selected" {
@@ -184,29 +162,20 @@ func TestTheFilterAlwaysHasRoom(t *testing.T) {
 	}
 }
 
-// A count that says something the page needs outranks the tagline; one that
-// only repeats the sidebar's gives way to it.
-func TestAnOptionalCountYieldsToTheTagline(t *testing.T) {
+// The count stays beside the title; a column too narrow for the tagline drops
+// the tagline.
+func TestTheCountStaysBesideTheTitle(t *testing.T) {
 	const sub = "who has which relation to what"
 	s := headedShell(120)
 	s.SetMainSubtitle(sub)
 	s.SetTop("", "", "10 tuples")
-	s.SetMainDetail("Selected tuple", 40)
-	list := func() string { return strings.TrimRight(ansi.Cut(pane(s, 2), 0, 40), " ") }
-	if got := list(); got != "Tuples"+strings.Repeat(" ", 25)+"10 tuples" {
-		t.Errorf("a count to keep: %q", got)
-	}
-	s.SetMainMetaOptional(true)
-	if got := list(); got != "Tuples  "+sub {
-		t.Errorf("an optional count: %q", got)
-	}
 	s.SetMainDetail("Selected tuple", 60)
-	if got := strings.TrimRight(ansi.Cut(pane(s, 2), 0, 60), " "); !strings.HasPrefix(got, "Tuples  "+sub) || !strings.HasSuffix(got, "10 tuples") {
+	list := func(w int) string { return strings.TrimRight(ansi.Cut(pane(s, 2), 0, w), " ") }
+	if got := list(60); got != "Tuples  10 tuples  "+sub {
 		t.Errorf("room for both: %q", got)
 	}
-	// Too narrow for the tagline, the count is worth its place.
 	s.SetMainDetail("Selected tuple", 30)
-	if got := strings.TrimRight(ansi.Cut(pane(s, 2), 0, 30), " "); got != "Tuples"+strings.Repeat(" ", 15)+"10 tuples" {
+	if got := list(30); got != "Tuples  10 tuples" {
 		t.Errorf("no room for the tagline: %q", got)
 	}
 }

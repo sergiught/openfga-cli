@@ -8,7 +8,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 // DetailGutter is the space between a list and the detail beside it.
@@ -35,20 +37,23 @@ func (s *Shell) SetMainDetail(title string, listW int) {
 // called before it, clears them.
 func (s *Shell) SetMainDetailNotes(notes ...string) { s.detailNotes = notes }
 
-// SetMainFilter sets what draws the main list's filter in at most w cells. While
-// that is not empty it stands in for the subtitle.
+// SetMainFilter sets what draws the main list's filter in at most w cells, ""
+// while there is none; nil says there is nothing to filter and no field is drawn.
 func (s *Shell) SetMainFilter(view func(w int) string) { s.mainFilter = view }
 
-// SetMainMetaOptional says the heading's counter only repeats what the sidebar
-// and the footer show, so it gives way to the subtitle.
-func (s *Shell) SetMainMetaOptional(on bool) { s.metaOptional = on }
+// SetMainMetaOptional does nothing: the count always stands beside the title.
+func (s *Shell) SetMainMetaOptional(bool) {}
+
+// SetMainActions sets the buttons at the far end of the heading. A short row
+// drops them from the right.
+func (s *Shell) SetMainActions(bs []widget.Button) { s.mainActions = bs }
 
 // SetMainHints names the action keys the heading shows, in place of the
 // subtitle, when the footer has no room for one of them.
 func (s *Shell) SetMainHints(keys ...string) { s.mainHints = keys }
 
-// headRows is the height of the main pane's heading: a row of air, the title
-// and its rule, or the title alone under tallHeight.
+// headRows is the height of the main pane's heading: the title between two rows
+// of air, or the title alone under tallHeight.
 func (s *Shell) headRows() int {
 	if s.height < tallHeight {
 		return 1
@@ -59,16 +64,13 @@ func (s *Shell) headRows() int {
 // renderHeading draws the main pane's heading rows, w cells wide.
 func (s *Shell) renderHeading(w int) []string {
 	name := lipgloss.NewStyle().Bold(true).Foreground(style.Fg)
-	detailRule := style.Subtle
 	if s.focus == FocusPanel {
 		name = name.Foreground(style.Primary)
-		detailRule = style.Primary
 	} else if style.Active.Name == "mono" {
 		// No colour to show which region has focus: only the focused title
 		// stays bold.
 		name = name.Bold(false)
 	}
-	line := func(n int) string { return strings.Repeat("─", max(n, 0)) }
 
 	title, listW := s.mainTitle, w
 	detailW := w - s.detailListW - DetailGutter
@@ -79,17 +81,14 @@ func (s *Shell) renderHeading(w int) []string {
 		title += icons.ASCII(" ▸ ") + s.detailTitle
 	}
 	head := s.titleRow(title, name, listW)
-	rule := lipgloss.NewStyle().Foreground(style.Subtle).Render(line(listW))
 	if beside && s.detailTitle != "" {
-		gutter := strings.Repeat(" ", DetailGutter)
-		head += strings.Repeat(" ", max(listW-lipgloss.Width(head), 0)) + gutter +
+		head += strings.Repeat(" ", max(listW-lipgloss.Width(head), 0)+DetailGutter) +
 			s.detailRow(name, detailW)
-		rule += gutter + lipgloss.NewStyle().Foreground(detailRule).Render(line(detailW))
 	}
 	if s.headRows() == 1 {
 		return []string{head}
 	}
-	return []string{"", head, rule}
+	return []string{"", head, ""}
 }
 
 // detailRow is the detail's title and the note that fits at the far end.
@@ -104,42 +103,146 @@ func (s *Shell) detailRow(name lipgloss.Style, w int) string {
 	return row
 }
 
-// titleRow is a title and what stands beside it, in at most w cells: the
-// list's filter, or the subtitle and the right-aligned counter.
+// The filter field's width: at rest, the least that still says what it is, and
+// shrunk to its key.
+const (
+	filterWidth = 24
+	filterLeast = 10
+	filterKey   = 3
+)
+
+// titleRow is the heading's one row in w cells: the title, its count and the
+// subtitle, then the filter field and the buttons at the far end. A short row
+// gives up the subtitle, then narrows the field, then drops buttons from the
+// right.
 func (s *Shell) titleRow(title string, name lipgloss.Style, w int) string {
-	meta, metaW := s.mainMeta, lipgloss.Width(s.mainMeta)
-	// row puts the counter at the far end when it fits whole.
-	row := func(left string) string {
-		if gap := w - lipgloss.Width(left) - metaW; meta != "" && gap >= 2 {
-			return left + strings.Repeat(" ", gap) + style.Faint.Render(meta)
-		}
-		return left
+	views := make([]string, len(s.mainActions))
+	for i, b := range s.mainActions {
+		views[i] = b.View()
 	}
+	count := ""
+	if s.mainMeta != "" {
+		count = style.Faint.Render(s.mainMeta)
+	}
+	// A field with a term in it is being read, so it never shrinks to its key.
+	term, full, least := 0, 0, 0
 	if s.mainFilter != nil {
-		if fw := lipgloss.Width(s.mainFilter(w)); fw > 0 {
-			title = ansi.Truncate(title, max(w-2-min(fw, w/2), 1), "…")
-			return row(name.Render(title) + "  " + s.mainFilter(max(w-2-lipgloss.Width(title), 1)))
+		term = lipgloss.Width(s.mainFilter(w))
+		full, least = filterWidth, filterLeast
+		if term > 0 {
+			full = max(filterWidth, term+2)
+			least = min(term+2, filterLeast+6)
 		}
 	}
 
-	titleW := lipgloss.Width(title)
-	keep := 0 // what the counter takes from the subtitle
-	if meta != "" && !s.metaOptional {
-		meta = ansi.Truncate(meta, max(w-min(titleW, w/2)-2, 1), "…")
-		metaW = lipgloss.Width(meta)
-		keep = metaW + 2
+	left := func(title, count string) string {
+		if count == "" {
+			return name.Render(title)
+		}
+		return name.Render(title) + "  " + count
 	}
-	if titleW+keep > w {
-		return row(name.Render(ansi.Truncate(title, max(w-keep, 1), "…")))
+	head := left(title, count)
+	headW := lipgloss.Width(head)
+	right := func(field, n int) (string, int) {
+		var parts []string
+		if field > 0 {
+			parts = append(parts, s.filterField(field, term > 0))
+		}
+		if n > 0 {
+			parts = append(parts, strings.Join(views[:n], " "))
+		}
+		r := strings.Join(parts, "  ")
+		return r, lipgloss.Width(r)
 	}
-	head := name.Render(title)
+	join := func(left, right string, rightW int) string {
+		if rightW == 0 {
+			return left
+		}
+		return left + strings.Repeat(" ", max(w-lipgloss.Width(left)-rightW, 2)) + right
+	}
+	fits := func(leftW, rightW int) bool {
+		if rightW > 0 {
+			rightW += 2
+		}
+		return leftW+rightW <= w
+	}
+
+	n := len(views)
+	r, rw := right(full, n)
 	for _, sub := range s.subtitles() {
-		if titleW+2+lipgloss.Width(sub)+keep <= w {
-			head += "  " + sub
-			break
+		if fits(headW+2+lipgloss.Width(sub), rw) {
+			return join(head+"  "+sub, r, rw)
 		}
 	}
-	return row(head)
+	// room is what the title, the count and n buttons leave for the field.
+	room := func(n int) int {
+		_, bw := right(0, n)
+		if bw > 0 {
+			bw += 2
+		}
+		return w - headW - 2 - bw
+	}
+	field := min(full, room(n))
+	if field < least {
+		field = least
+		if term == 0 {
+			field = min(filterKey, full)
+		}
+	}
+	_, rw = right(field, n)
+	for n > 0 && !fits(headW, rw) {
+		n--
+		_, rw = right(field, n)
+	}
+	if term > 0 {
+		field = min(full, max(room(n), least))
+	}
+	r, rw = right(field, n)
+	if fits(headW, rw) {
+		return join(head, r, rw)
+	}
+
+	// Not even the title and the field: they share the row.
+	if term > 0 {
+		title = ansi.Truncate(title, max(w-2-min(term+2, w*2/3), 1), "…")
+		r, rw = right(min(full, max(w-2-lipgloss.Width(title), 1)), 0)
+		return join(name.Render(title), r, rw)
+	}
+	avail := w
+	if rw > 0 {
+		avail -= rw + 2
+	}
+	if count != "" {
+		count = ansi.Truncate(count, max(avail-min(lipgloss.Width(title), avail/2)-2, 1), "…")
+		title = ansi.Truncate(title, max(avail-lipgloss.Width(count)-2, 1), "…")
+	} else {
+		title = ansi.Truncate(title, max(avail, 1), "…")
+	}
+	return join(left(title, count), r, rw)
+}
+
+// filterField is the filter as a field w cells wide, its key alone when that is
+// all there is room for. A press on it types in it.
+func (s *Shell) filterField(w int, term bool) string {
+	open, shut := " ", " "
+	mono := style.Active.Name == "mono"
+	if mono {
+		open, shut = "[", "]"
+	}
+	inner := max(w-2, 1)
+	slash := lipgloss.NewStyle().Foreground(style.Primary).Render("/")
+	text := slash
+	switch {
+	case term:
+		text = s.mainFilter(inner)
+	case w >= filterLeast:
+		text += " " + style.Faint.Render("filter")
+	}
+	field := open + padLine(text, inner) + shut
+	if !mono {
+		field = style.TintRows(field, w, style.BgRaised)
+	}
+	return hit.Mark("key:/", field)
 }
 
 // setHeadHints picks the actions the heading names, given that the footer shows

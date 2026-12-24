@@ -1615,7 +1615,7 @@ func TestDialogBorderUsesTheDialogAccent(t *testing.T) {
 			s := New()
 			s.SetSize(100, 30)
 			s.SetDialog("Pick", "one\ntwo", tc.accent...)
-			first := strings.Split(s.renderDialog(), "\n")[0]
+			first := strings.Split(hit.Strip(s.renderDialog()), "\n")[0]
 			want := lipgloss.NewStyle().Foreground(tc.want).Render("╭")
 			want = strings.TrimSuffix(want[:strings.Index(want, "╭")], "m") // the box may append a background
 			if want == "" || !strings.HasPrefix(first, want) {
