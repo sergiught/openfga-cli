@@ -600,7 +600,7 @@ func (l *List) Press(h hit.Hit) Pressed {
 	}
 	at := nearest(l.Model.VisibleItems(), l.drawn[n], l.drawnAt+n)
 	switch {
-	case at < 0:
+	case at < 0 || l.drawn[n].Heading: // a heading is not a choice
 		return PressNone
 	case at != l.Model.Index():
 		l.SelectIndex(at)
