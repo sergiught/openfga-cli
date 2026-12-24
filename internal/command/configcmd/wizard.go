@@ -91,6 +91,8 @@ type wizardSeed struct {
 	// liveErr says why they could not be read.
 	live    config.Auth
 	liveErr error
+	// envAuth says the environment brings a sign-in of its own.
+	envAuth bool
 }
 
 // prober performs the wizard's live probes against a candidate connection.
@@ -825,18 +827,22 @@ func (m *wizardModel) defaultModel() string {
 	return m.seed.modelID
 }
 
-// presetAuthPick puts the cursor on today's method or the profile's, or back on
-// the first one, each time the server changes.
+// presetAuthPick puts the cursor on today's method or the profile's each time the
+// server changes. With neither it starts on None for a local server, unless the
+// environment brings a sign-in, and on the first method otherwise.
 func (m *wizardModel) presetAuthPick() {
-	if (!m.seed.existing && m.trip == nil) || m.authPickURL == trimURL(m.values.apiURL) {
+	url := trimURL(m.values.apiURL)
+	if m.authPickURL == url {
 		return
 	}
-	m.authPickURL = trimURL(m.values.apiURL)
+	m.authPickURL = url
 	method := ""
 	if t, ok := m.today(); ok {
 		method = cmp.Or(t.auth.Method, config.AuthNone)
 	} else if m.sameServer() {
 		method = cmp.Or(m.seed.auth.Method, config.AuthNone)
+	} else if !m.seed.envAuth && localServer(url) {
+		method = config.AuthNone
 	}
 	m.authPick.SetCursor(max(slices.IndexFunc(authItems(), func(it picker.Item) bool { return it.Value == method }), 0))
 }
@@ -908,6 +914,12 @@ func (m *wizardModel) enteredAuth() config.Auth {
 		out.KeyFile = in.KeyFile
 	}
 	return out
+}
+
+// localServer reports whether the API URL points at this machine.
+func localServer(apiURL string) bool {
+	u, err := url.Parse(apiURL)
+	return err == nil && client.LocalHost(u.Hostname())
 }
 
 // prober connects to the server as it stands now. Only on the profile's own

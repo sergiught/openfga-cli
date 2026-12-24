@@ -28,12 +28,10 @@ func sized(m *wizardModel, w, h int) string {
 }
 
 func toProbe(m *wizardModel) {
-	send(m, key("enter")) // welcome
-	send(m, key("enter")) // server
-	send(m, key("down"))
-	send(m, key("down"))
-	send(m, key("down"))
-	send(m, key("enter")) // auth: None -> probe
+	send(m, key("enter"))   // welcome
+	send(m, key("enter"))   // server
+	m.authPick.SetCursor(3) // None
+	send(m, key("enter"))   // auth: None -> probe
 }
 
 func TestWizardProbeFooterSaysBack(t *testing.T) {
@@ -72,9 +70,7 @@ func TestWizardFooterGlyphsOffIsASCII(t *testing.T) {
 	check("server")
 	send(m, key("enter"))
 	check("auth method")
-	send(m, key("down"))
-	send(m, key("down"))
-	send(m, key("down"))
+	m.authPick.SetCursor(3) // None
 	send(m, key("enter"))
 	check("probe")
 	send(m, storesMsg{attempt: m.attempt, stores: nil})
@@ -92,7 +88,7 @@ func TestWizardFormStepsShowTabNext(t *testing.T) {
 		t.Errorf("server footer promises a tab that does nothing:\n%s", out)
 	}
 	send(m, key("enter"))
-	send(m, key("down")) // client credentials
+	m.authPick.SetCursor(1) // client credentials
 	send(m, key("enter"))
 	if m.step != stepAuthDetails {
 		t.Fatalf("step=%d", m.step)

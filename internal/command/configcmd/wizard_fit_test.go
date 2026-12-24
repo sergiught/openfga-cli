@@ -15,7 +15,12 @@ import (
 // fitSteps drives a fresh wizard to each screen the tour can show.
 func fitSteps() map[string]func(m *wizardModel) {
 	stores := []openfga.Store{{ID: "01S1", Name: "alpha"}, {ID: "01S2", Name: "beta"}, {ID: "01S3", Name: "gamma"}}
-	toAuth := func(m *wizardModel) { send(m, key("enter")); send(m, key("enter")) }
+	// From the first method, whatever the server preselects.
+	toAuth := func(m *wizardModel) {
+		send(m, key("enter"))
+		send(m, key("enter"))
+		m.authPick.SetCursor(0)
+	}
 	toDetails := func(downs int) func(m *wizardModel) {
 		return func(m *wizardModel) {
 			toAuth(m)

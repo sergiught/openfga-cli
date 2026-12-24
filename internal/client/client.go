@@ -537,13 +537,17 @@ func cleartextHost(rawurl string) string {
 		return ""
 	}
 	host := u.Hostname()
-	if host == "" || host == "localhost" {
-		return ""
-	}
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+	if host == "" || LocalHost(host) {
 		return ""
 	}
 	return host
+}
+
+// LocalHost reports whether host, without a port or brackets, is this machine:
+// localhost or a loopback address.
+func LocalHost(host string) bool {
+	ip := net.ParseIP(host)
+	return strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback()
 }
 
 func credentialWarning(host string) string {

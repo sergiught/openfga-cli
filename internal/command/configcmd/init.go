@@ -185,7 +185,7 @@ func hasExisting(c *cli.CLI, name string) bool {
 func seedFor(c *cli.CLI, name, apiURL, storeID, modelID string) wizardSeed {
 	seed := wizardSeed{
 		profile: name, apiURL: apiURL, storeID: storeID, modelID: modelID,
-		extraHeaders: c.Overrides.Headers,
+		extraHeaders: c.Overrides.Headers, envAuth: bringsSignIn(c),
 	}
 	if !hasExisting(c, name) {
 		return seed
@@ -200,6 +200,16 @@ func seedFor(c *cli.CLI, name, apiURL, storeID, modelID string) wizardSeed {
 	})
 	seed.live, seed.liveErr = r.Auth, err
 	return seed
+}
+
+// bringsSignIn reports whether the environment, or a token or secret passed for
+// this run, signs in without a profile. An empty one resolves to just that.
+func bringsSignIn(c *cli.CLI) bool {
+	o := c.Overrides
+	o.Profile = "none"
+	empty := config.Config{Profiles: map[string]config.Profile{o.Profile: {}}}
+	r, err := empty.Resolve(o)
+	return err == nil && r.Auth.Method != "" && r.Auth.Method != config.AuthNone
 }
 
 // saveInit writes the profile init arrived at and makes it active. Headers are

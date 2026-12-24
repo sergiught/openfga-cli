@@ -85,9 +85,7 @@ func TestWizardHappyPath(t *testing.T) {
 	}
 
 	// Choose "None" (4th option) so the flow skips the details step.
-	send(m, key("down"))
-	send(m, key("down"))
-	send(m, key("down"))
+	m.authPick.SetCursor(3) // None
 	send(m, key("enter"))
 	if m.step != stepProbe {
 		t.Fatalf("expected probe step, got %d", m.step)
@@ -142,10 +140,8 @@ func TestWizardProbeFailureFallsBackToManual(t *testing.T) {
 	send(m, key("enter")) // welcome -> connection
 	send(m, key("enter")) // -> auth method
 	// Pick None.
-	send(m, key("down"))
-	send(m, key("down"))
-	send(m, key("down"))
-	send(m, key("enter")) // -> probe
+	m.authPick.SetCursor(3) // None
+	send(m, key("enter"))   // -> probe
 
 	send(m, storesMsg{attempt: m.attempt, err: errors.New("connection refused")})
 	if m.connErr == nil {
@@ -187,12 +183,10 @@ func TestWizardSkipStoreGoesToReview(t *testing.T) {
 	fake := &fakeProber{storeList: []openfga.Store{{ID: "01S1", Name: "alpha"}}}
 	m := newTestWizard(fake)
 
-	send(m, key("enter")) // -> connection
-	send(m, key("enter")) // -> auth method
-	send(m, key("down"))
-	send(m, key("down"))
-	send(m, key("down"))
-	send(m, key("enter")) // None -> probe
+	send(m, key("enter"))   // -> connection
+	send(m, key("enter"))   // -> auth method
+	m.authPick.SetCursor(3) // None
+	send(m, key("enter"))   // None -> probe
 	send(m, storesMsg{attempt: m.attempt, stores: fake.storeList})
 	send(m, key("enter")) // -> store picker
 
@@ -276,6 +270,7 @@ func TestWizardRenderSmoke(t *testing.T) {
 	frame("connection")
 	send(m, key("enter")) // auth method
 	frame("auth-method")
+	m.authPick.SetCursor(0)
 	send(m, key("enter")) // pick API token -> details
 	frame("auth-details (api token)")
 	m.authForm.SetValues([]string{"secret-token"})
@@ -340,12 +335,10 @@ func TestWizardEscFromManualStoreGoesBackToProbe(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := newTestWizard(&fakeProber{})
-			send(m, key("enter")) // welcome -> connection
-			send(m, key("enter")) // -> auth method
-			send(m, key("down"))
-			send(m, key("down"))
-			send(m, key("down"))
-			send(m, key("enter")) // None -> probe
+			send(m, key("enter"))   // welcome -> connection
+			send(m, key("enter"))   // -> auth method
+			m.authPick.SetCursor(3) // None
+			send(m, key("enter"))   // None -> probe
 			msg.attempt = m.attempt
 			send(m, msg)
 			send(m, key("enter")) // -> store step
@@ -367,6 +360,7 @@ func TestWizardEscFromManualStoreGoesBackToProbe(t *testing.T) {
 func toAuthDetails(m *wizardModel) {
 	send(m, key("enter"))
 	send(m, key("enter"))
+	m.authPick.SetCursor(0)
 	send(m, key("enter")) // first method: API token
 }
 
@@ -401,10 +395,8 @@ func TestWizardBackToEveryFormStepIsEditable(t *testing.T) {
 		m := newTestWizard(&fakeProber{})
 		send(m, key("enter"))
 		send(m, key("enter"))
-		send(m, key("down"))
-		send(m, key("down"))
-		send(m, key("down"))
-		send(m, key("enter")) // None -> probe
+		m.authPick.SetCursor(3) // None
+		send(m, key("enter"))   // None -> probe
 		send(m, storesMsg{attempt: m.attempt})
 		send(m, key("enter")) // -> manual store step
 		send(m, key("a"))
@@ -419,9 +411,7 @@ func TestWizardBackToEveryFormStepIsEditable(t *testing.T) {
 		m := newTestWizard(&fakeProber{})
 		send(m, key("enter"))
 		send(m, key("enter"))
-		send(m, key("down"))
-		send(m, key("down"))
-		send(m, key("down"))
+		m.authPick.SetCursor(3) // None
 		send(m, key("enter"))
 		send(m, storesMsg{attempt: m.attempt, err: errors.New("down")})
 		send(m, key("enter"))
