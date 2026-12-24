@@ -140,7 +140,7 @@ func (c *tupleList) key(k tea.KeyPressMsg) tea.Cmd {
 			t := (*ts)[it.Index]
 			c.s.post(openMsg{c: &confirmDelete{
 				s: c.s, kind: "tuple", tuple: &t, at: c.at, index: it.Index,
-				ask:  "Delete this tuple?\n\n" + t.User + "\n" + t.Relation + " " + icons.Arrow() + " " + t.Object,
+				ask:  "Delete this tuple?",
 				drop: func() func() { return dropAt(ts, it.Index) },
 			}})
 		}

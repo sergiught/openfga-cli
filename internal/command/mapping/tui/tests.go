@@ -129,14 +129,21 @@ func FailReason(o mapping.TestOutcome) string {
 }
 
 // paintReason colours the tuple a sanitized reason line names, if it is one of
-// o's.
+// o's. The rest of the line is greyed again, as each painted part ends in a
+// reset. The longest tuple wins: doc:1 is also inside doc:12.
 func paintReason(line string, o mapping.TestOutcome) string {
+	var named language.Tuple
+	best := 0
 	for _, t := range slices.Concat(o.Missing, o.Unexpected, o.Uncovered) {
-		if painted := paintTuple(line, t, nil); painted != line {
-			return painted
+		s := style.SanitizeTerminal(t.User + " " + t.Relation + " " + t.Object)
+		if len(s) > best && strings.Contains(line, s) {
+			named, best = t, len(s)
 		}
 	}
-	return line
+	if best == 0 {
+		return line
+	}
+	return paintTuple(line, named, style.Muted)
 }
 
 // failReasons is every reason a test failed, the way the CLI prints them:

@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
@@ -87,6 +88,14 @@ type pickerView struct {
 // draw shows p within height rows around its cursor.
 func (v *pickerView) draw(p *picker.Picker, width, height int) string {
 	lines, items := p.Lines(width)
+	// A painted title ends each part in a reset, which would end the selected
+	// row's bold with it.
+	for i, l := range lines {
+		if items[i] == p.Cursor() {
+			const bold = "\x1b[1m"
+			lines[i] = strings.TrimSuffix(strings.ReplaceAll(l, ansi.ResetStyle, ansi.ResetStyle+bold), bold)
+		}
+	}
 	at := max(slices.Index(items, p.Cursor()), 0)
 	v.rows = v.rows[:0]
 	for _, line := range windowRows(len(lines), at, height) {

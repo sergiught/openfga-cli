@@ -11,7 +11,9 @@ import (
 	"github.com/openfga/mapper/language"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/style"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // testsDoc is one member-added rule whose sample generates a test.
@@ -855,4 +857,52 @@ func TestExpectFormRequiredChecksRunOnSubmitNotOnTab(t *testing.T) {
 	if c.form.FocusedError() != "required" {
 		t.Fatalf("submit must flag the empty part, got %q", c.form.FocusedError())
 	}
+}
+
+func TestAReasonPaintsTheWholeTupleItNames(t *testing.T) {
+	short := language.Tuple{User: "user:a", Relation: "viewer", Object: "doc:1"}
+	long := language.Tuple{User: "user:a", Relation: "viewer", Object: "doc:12"}
+	got := paintReason("unexpected: user:a viewer doc:12", mapping.TestOutcome{
+		Missing: []language.Tuple{short}, Unexpected: []language.Tuple{long},
+	})
+	if !strings.Contains(got, viz.Fg(style.TupleObject, "doc:12")) {
+		t.Fatalf("the object is not painted whole: %q", got)
+	}
+}
+
+// The painted parts end in a reset, so what follows them is greyed again.
+func TestAReasonKeepsItsGreyAfterTheTuple(t *testing.T) {
+	tup := language.Tuple{User: "user:a", Relation: "viewer", Object: "doc:1", Action: language.ActionDelete}
+	got := paintReason("missing: user:a viewer doc:1 (delete)", mapping.TestOutcome{Missing: []language.Tuple{tup}})
+	if !strings.HasSuffix(got, viz.Fg(style.Muted, " (delete)")) {
+		t.Fatalf("the text after the tuple has no grey: %q", got)
+	}
+}
+
+func TestASelectedExpectedTupleStaysBold(t *testing.T) {
+	d := testsDoc()
+	d.Tests = []mapping.TestCase{ownTest(t, d, "own", orgEvent("org_q"))}
+	h := newHarness(t, d, nil, openTestEditor)
+	selectEditorRow(t, h, "user:")
+	view := h.view(100, 30)
+	for _, line := range strings.Split(view, "\n") {
+		if !strings.Contains(plain(line), "▌ user:") {
+			continue
+		}
+		for _, part := range []string{"member", "organization:org_q"} {
+			before := line[:strings.Index(line, part)]
+			// What is in force at the part: all since the last reset before its
+			// own colour.
+			before = before[:strings.LastIndex(before, "\x1b[")]
+			if on := before[strings.LastIndex(before, "\x1b[m"):]; !strings.Contains(on, "\x1b[1") {
+				t.Errorf("%q is not bold: %q", part, line)
+			}
+		}
+		// Bold stops with the row.
+		if !strings.HasSuffix(strings.TrimRight(line, " "), "\x1b[m") {
+			t.Errorf("the row leaves a style open: %q", line)
+		}
+		return
+	}
+	t.Fatalf("no selected tuple row:\n%s", plain(view))
 }

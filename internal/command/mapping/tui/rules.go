@@ -310,9 +310,8 @@ func (c *confirmDelete) View(width, height int) string {
 		lines[i] = style.SanitizeTerminal(l)
 	}
 	if t := c.tuple; t != nil {
-		// The last two lines are the tuple's.
-		lines[len(lines)-2] = paintPart(style.TupleUser, t.User)
-		lines[len(lines)-1] = paintArrow(t.Relation, t.Object)
+		// Built from the tuple, not from ask: a template may hold newlines.
+		lines = append(lines, "", paintPart(style.TupleUser, t.User), paintArrow(t.Relation, t.Object))
 	}
 	return windowAround(strings.Split(
 		lipgloss.NewStyle().Width(width).Render(strings.Join(lines, "\n")), "\n"), 0, height)

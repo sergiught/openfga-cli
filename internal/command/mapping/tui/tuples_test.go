@@ -1,11 +1,14 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/style"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 func openTuples(s *Session) component { return newTupleList(s, Focus{}) }
@@ -233,5 +236,40 @@ func TestAnUntouchedNewItemIsNotKept(t *testing.T) {
 		if n := tc.count(h.s.Doc.Rules[0]); n != 2 {
 			t.Errorf("%s: %d after typing in a new one, want 2", name, n)
 		}
+	}
+}
+
+// The rows an applied filter keeps have their titles' colour, under the
+// underline on the matched letters.
+func TestAFilteredTupleListKeepsItsColouredTitles(t *testing.T) {
+	h := newHarness(t, abcTuples(), nil, openTuples)
+	h.press("/")
+	h.typeText("user")
+	h.press("enter")
+	// The second row: the selected one has the accent, which is this colour too.
+	colour := strings.TrimSuffix(strings.TrimPrefix(viz.Fg(style.TupleUser, "x"), "\x1b["), "mx\x1b[m")
+	for _, line := range strings.Split(h.view(60, 20), "\n") {
+		if !strings.Contains(plain(line), "user:bravo") {
+			continue
+		}
+		if !strings.Contains(line, colour) {
+			t.Fatalf("the title lost its colour: %q", line)
+		}
+		return
+	}
+	t.Fatalf("no whole title in the filtered rows:\n%q", h.view(60, 20))
+}
+
+// A YAML block scalar ends in a newline, which must not shift the question.
+func TestDeleteQuestionWithTemplatesThatHoldNewlines(t *testing.T) {
+	h := newHarness(t, tuplesDoc(mapping.Tuple{User: "user:a\n", Relation: "member", Object: "doc:1\n"}), nil, openTuples)
+	h.press("d")
+	var got []string
+	for _, l := range strings.Split(plain(topAs[*confirmDelete](t, h).View(60, 12)), "\n") {
+		got = append(got, strings.TrimRight(l, " "))
+	}
+	want := []string{"Delete this tuple?", "", "user:a", "member → doc:1"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("the question = %q, want %q", got, want)
 	}
 }
