@@ -265,54 +265,120 @@ func TestUndoWorksWhereverTheUserWent(t *testing.T) {
 	})
 }
 
-// Undo moves what is open past the restored item along with it.
-func TestUndoKeepsWhatIsOpenOnTheSameItem(t *testing.T) {
-	t.Run("a rule opened after the delete", func(t *testing.T) {
+// keys presses each key and delivers what it starts before the next.
+func (h *wsHarness) keys(keys ...string) {
+	for _, k := range keys {
+		h.press(k)
+		h.run()
+	}
+}
+
+// Whatever is opened over a list after a delete, u and then esc leave a
+// document that is the original, or the original less the item where a form
+// or a question is open and u is not offered.
+func TestUndoNeverWritesOverAnotherItem(t *testing.T) {
+	toPart := func(down int) []string {
+		return append(append([]string{"enter"}, slices.Repeat([]string{"down"}, down)...), "enter")
+	}
+	for _, c := range []struct {
+		name, kind string
+		depth      int // how many are open with the list on top
+		over       []string
+		waits      bool // u is not offered until what is open closes
+	}{
+		{"a rule", "rule", 1, []string{"enter"}, false},
+		{"a tuple list", "rule", 1, toPart(5), false},
+		{"a tuple form", "rule", 1, append(toPart(5), "enter"), true},
+		{"a tuple form under the path picker", "rule", 1, append(toPart(5), "enter", "ctrl+p"), true},
+		{"a test editor", "test", 1, []string{"enter"}, false},
+		{"a test's name", "test", 1, []string{"enter", "enter"}, true},
+		{"a tuple form", "tuple", 3, []string{"enter"}, true},
+		{"a tuple form under the path picker", "tuple", 3, []string{"enter", "ctrl+p"}, true},
+		{"a filter form", "filter", 3, []string{"enter"}, true},
+		{"a filter form under the path picker", "filter", 3, []string{"enter", "ctrl+p"}, true},
+		{"a variable form", "variable", 3, []string{"enter"}, true},
+		{"a variable form under the path picker", "variable", 3, []string{"enter", "tab", "ctrl+p"}, true},
+		{"a delete question", "rule", 1, []string{"d"}, true},
+		{"a delete question", "tuple", 3, []string{"d"}, true},
+	} {
+		t.Run(c.kind+", "+c.name, func(t *testing.T) {
+			h := loadedWs(t, threeOfEach)
+			for _, k := range undoKinds {
+				if k.kind == c.kind {
+					k.open(h)
+				}
+			}
+			p := h.w.active
+			original := docText(t, &h.w.doc)
+			deleteRow(h, 0)
+			less := docText(t, &h.w.doc)
+			h.keys(c.over...)
+			if h.w.stacks[p].Depth() <= c.depth {
+				t.Fatalf("nothing opened: %v", h.toastText())
+			}
+			if strings.HasSuffix(c.name, "path picker") {
+				if _, ok := h.topOf(p).(*pathPicker); !ok {
+					t.Fatalf("top is %T, want the path picker: %v", h.topOf(p), h.toastText())
+				}
+			}
+			// A field takes u as text, so only what takes none is asked.
+			if !h.w.stacks[p].Typing() {
+				if got := flat(plain(h.w.helpFront(80))); strings.Contains(got, "uundo") == c.waits {
+					t.Fatalf("u should wait: %v, and the help says:\n%s", c.waits, plain(h.w.helpFront(80)))
+				}
+				h.keys("u")
+			}
+			for range 5 {
+				if h.w.stacks[p].Depth() > c.depth {
+					h.keys("esc")
+				}
+			}
+			want := original
+			if c.waits {
+				want = less
+			}
+			if got := docText(t, &h.w.doc); got != want {
+				t.Fatalf("document:\n%s\nwant:\n%s", got, want)
+			}
+			// Out of the form, undo is offered again.
+			if c.waits {
+				h.undo()
+				if got := docText(t, &h.w.doc); got != original {
+					t.Fatalf("u after the form closed:\n%s\nwant:\n%s", got, original)
+				}
+			}
+		})
+	}
+}
+
+func TestUndoGoesBackToTheListDeletedFrom(t *testing.T) {
+	t.Run("from over it", func(t *testing.T) {
 		h := loadedWs(t, threeOfEach)
-		deleteRow(h, 0)
-		openPart(h, 5) // beta, now rule 0
+		deleteRow(h, 1)
+		openPart(h, 5)
 		h.undo()
-		if got := h.topOf(paneRules).(*tupleList).at.Rule; got != 1 {
-			t.Fatalf("the open list is on rule %d, want beta at 1", got)
-		}
-		if v := h.view(); !strings.Contains(v, "user:b") || strings.Contains(v, "user:ta") {
-			t.Fatalf("the screen left beta:\n%s", v)
+		if _, ok := h.topOf(paneRules).(*rulesHub); !ok || h.selected() != "rule-1" {
+			t.Fatalf("top is %T, want the rules on beta", h.topOf(paneRules))
 		}
 	})
-	t.Run("a test opened after the delete", func(t *testing.T) {
+	t.Run("from another pane", func(t *testing.T) {
 		h := loadedWs(t, threeOfEach)
-		h.press("3")
+		h.keys("3")
 		deleteRow(h, 0)
-		h.press("enter") // two, now test 0
+		h.keys("enter", "1")
 		h.undo()
-		ed := h.topOf(paneTests).(*testEditor)
-		if got := ed.test().Name; got != "two" {
-			t.Fatalf("the editor is on %q, want two", got)
+		h.keys("3")
+		if _, ok := h.topOf(paneTests).(*testList); !ok || h.selected() != "own-0" {
+			t.Fatalf("top is %T, want the tests on the restored one", h.topOf(paneTests))
 		}
 	})
-	// The path picker takes no text, so u works with a form still under it.
-	t.Run("a form under the path picker", func(t *testing.T) {
-		h := loadedWs(t, threeOfEach)
-		openPart(h, 2)
-		deleteRow(h, 0)
-		h.press("enter") // vb, now variable 0
-		h.press("tab", "ctrl+p")
-		h.undo()
-		h.press("esc")
-		if got := h.topOf(paneRules).(*varForm).idx; got != 1 {
-			t.Fatalf("the form is on variable %d, want vb at 1", got)
-		}
-		if len(h.w.doc.Rules[0].Variables) != 3 {
-			t.Fatal("not restored")
-		}
-	})
-	t.Run("a second question left open in another pane", func(t *testing.T) {
+	t.Run("a question left open in another pane", func(t *testing.T) {
 		h := loadedWs(t, threeOfEach)
 		before := docText(t, &h.w.doc)
 		deleteRow(h, 0)
-		h.press("d", "2")
+		h.keys("d", "2")
 		h.undo()
-		h.press("1")
+		h.keys("1")
 		if _, ok := h.topOf(paneRules).(*rulesHub); !ok {
 			t.Fatalf("top is %T: the question outlived the rows it was about", h.topOf(paneRules))
 		}
@@ -320,6 +386,36 @@ func TestUndoKeepsWhatIsOpenOnTheSameItem(t *testing.T) {
 			t.Fatalf("not restored:\n%s", got)
 		}
 	})
+	t.Run("the list was left", func(t *testing.T) {
+		h := loadedWs(t, threeOfEach)
+		before := docText(t, &h.w.doc)
+		openPart(h, 5)
+		deleteRow(h, 0)
+		h.keys("esc", "up", "up", "up", "enter", "enter", "ctrl+p") // a variable
+		depth := h.w.stacks[paneRules].Depth()
+		h.undo()
+		if got := h.w.stacks[paneRules].Depth(); got != depth {
+			t.Fatalf("%d open, want %d as before", got, depth)
+		}
+		if got := docText(t, &h.w.doc); got != before {
+			t.Fatalf("not restored:\n%s", got)
+		}
+	})
+}
+
+func TestTheDeleteToastGoesWithItsUndo(t *testing.T) {
+	for name, end := range map[string]func(h *wsHarness){
+		"used":   func(h *wsHarness) { h.undo() },
+		"edit":   func(h *wsHarness) { h.keys("enter", "down", "enter", "down", "enter") },
+		"reload": func(h *wsHarness) { h.w.reload() },
+	} {
+		h := loadedWs(t, threeOfEach)
+		deleteRow(h, 2)
+		end(h)
+		if got := h.toastText(); strings.Contains(got, "deleted") {
+			t.Errorf("%s: the delete's toast stayed: %q", name, got)
+		}
+	}
 }
 
 func TestUndoLeavesAHidingFilterAndTheCursor(t *testing.T) {

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -79,83 +80,75 @@ func (c *varList) restored(d *deletion) (*uilist.List, string) {
 	return c.list, fmt.Sprintf("var-%d", d.index)
 }
 
-// ruleBound is a component of the Rules pane that holds its rule by number.
-type ruleBound interface{ boundTo() *Focus }
+// undoKey keys the delete's toast, so that it can be taken down.
+const undoKey = "undo"
 
-func (c *eventPick) boundTo() *Focus   { return &c.at }
-func (c *filterList) boundTo() *Focus  { return &c.at }
-func (c *filterForm) boundTo() *Focus  { return &c.at }
-func (c *iterHub) boundTo() *Focus     { return &c.at }
-func (c *iterForm) boundTo() *Focus    { return &c.at }
-func (c *pathPicker) boundTo() *Focus  { return &c.at }
-func (c *ruleSpoke) boundTo() *Focus   { return &c.at }
-func (c *actionPick) boundTo() *Focus  { return &c.at }
-func (c *triggerForm) boundTo() *Focus { return &c.at }
-func (c *tupleList) boundTo() *Focus   { return &c.at }
-func (c *varList) boundTo() *Focus     { return &c.at }
-func (c *varForm) boundTo() *Focus     { return &c.at }
+// listIn is where in st the list d was deleted from is, -1 when it is not there.
+func (d *deletion) listIn(st *Stack) int {
+	return slices.IndexFunc(st.items, func(c component) bool {
+		r, ok := c.(restorer)
+		if !ok {
+			return false
+		}
+		l, _ := r.restored(d)
+		return l != nil
+	})
+}
 
-// makeRoom moves c past the item about to be put back, if it holds a later one.
-// Only what was opened over the list since the delete can: an editor that takes
-// no u itself, or a form under a path picker, which takes no text.
-func (d *deletion) makeRoom(p pane, c component) {
-	var n *int
-	switch c := c.(type) {
-	case *testEditor:
-		if d.kind == "test" {
-			n = &c.idx
-		}
-	case *filterForm:
-		if d.kind == "filter" && c.at == d.at {
-			n = &c.idx
-		}
-	case *varForm:
-		if d.kind == "variable" && c.at == d.at {
-			n = &c.idx
-		}
-	}
-	if b, ok := c.(ruleBound); ok && d.kind == "rule" && p == paneRules {
-		n = &b.boundTo().Rule
-	}
-	if n != nil && *n >= d.index {
-		*n++
-	}
+func isForm(c component) bool {
+	t, ok := c.(typer)
+	return ok && t.typing()
 }
 
 // undoable reports whether u undoes a delete now. A field or a filter keeps u
 // for itself, and nothing changes behind a dialog, an overlay or the "too
-// small" screen.
+// small" screen. Undo closes what is over the list, so it waits while that
+// holds a form: its values would be lost.
 func (w *workspace) undoable() bool {
-	return w.sess.undo != nil && !w.sess.ReadOnly && w.overlay == nil && !w.tooSmall() &&
-		!w.typing() && !w.stacks[w.active].Dialog()
+	if w.sess.undo == nil || w.sess.ReadOnly || w.overlay != nil || w.tooSmall() ||
+		w.typing() || w.stacks[w.active].Dialog() {
+		return false
+	}
+	for _, st := range w.stacks {
+		if i := w.sess.undo.listIn(st); i >= 0 && slices.ContainsFunc(st.items[i+1:], isForm) {
+			return false
+		}
+	}
+	return true
 }
 
-// undo takes back the last delete.
+// forgetUndo drops the last delete and the toast that offers to undo it.
+func (w *workspace) forgetUndo() {
+	w.sess.undo = nil
+	w.toasts.Drop(undoKey)
+}
+
+// undo takes back the last delete. It goes back to the list first: what was
+// opened over it holds rows by number, and the numbers are about to move.
 func (w *workspace) undo() tea.Cmd {
 	d := w.sess.undo
-	w.sess.undo = nil
-	for p, st := range w.stacks {
-		// A question left open in another pane is about rows that now move.
-		if _, ok := st.top().(*confirmDelete); ok {
-			st.items = st.items[:len(st.items)-1]
+	w.forgetUndo()
+	for _, st := range w.stacks {
+		if i := d.listIn(st); i >= 0 && i < len(st.items)-1 {
+			st.items = st.items[:i+1]
 			st.gen++
-		}
-		for _, c := range st.items[1:] {
-			d.makeRoom(pane(p), c)
 		}
 	}
 	d.put()
 	cmds := []tea.Cmd{w.changed(), w.toast("restored "+d.what(), false)}
-	if !w.paneHidden() {
-		st := w.stacks[w.active]
-		cmd, out := st.Resume()
-		cmds = append(cmds, w.finish(w.active, cmd, out))
-		if r, ok := st.top().(restorer); ok {
-			if l, id := r.restored(d); l != nil {
-				l.SelectID(id) // a filter that hides it keeps the cursor where it was
-			}
+	for p, st := range w.stacks {
+		i := d.listIn(st)
+		if i < 0 && (pane(p) != w.active || w.paneHidden()) {
+			continue
 		}
-		w.follow()
+		cmd, out := st.Resume()
+		cmds = append(cmds, w.finish(pane(p), cmd, out))
+		if i >= 0 {
+			// A filter that hides the row keeps the cursor where it was.
+			l, id := st.items[i].(restorer).restored(d)
+			l.SelectID(id)
+		}
 	}
+	w.follow()
 	return tea.Batch(cmds...)
 }

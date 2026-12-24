@@ -377,9 +377,16 @@ func (w *workspace) finish(p pane, cmd tea.Cmd, out Outcome) tea.Cmd {
 func (w *workspace) settle(p pane, out Outcome) tea.Cmd {
 	var cmds []tea.Cmd
 	for _, t := range out.Toasts {
+		if d := w.sess.undo; d != nil && t.Text == d.deletedToast() {
+			cmds = append(cmds, w.toasts.PushKeyed(undoKey, toast.Info, t.Text))
+			continue
+		}
 		cmds = append(cmds, w.toast(t.Text, t.Err))
 	}
 	if out.Changed {
+		if w.sess.undo == nil {
+			w.toasts.Drop(undoKey)
+		}
 		cmds = append(cmds, w.changed())
 	}
 	for _, r := range out.Requests {
