@@ -221,7 +221,7 @@ func (c *eventPick) Keys() []string {
 }
 
 func (c *eventPick) heading() (string, string) {
-	return "Pick an event", "Choose a sample payload to build the rule against."
+	return "Pick an event", "Choose a sample payload to build the rule against"
 }
 
 func (c *eventPick) help() (string, string) {
@@ -313,7 +313,7 @@ func (c *eventPaste) View(width, height int) string {
 func (c *eventPaste) Keys() []string { return []string{"ctrl+d accept", "esc cancel"} }
 
 func (c *eventPaste) heading() (string, string) {
-	return "Paste an event", "Paste one event payload as JSON."
+	return "Paste an event", "Paste one event payload as JSON"
 }
 
 func (c *eventPaste) typing() bool { return true }
@@ -372,7 +372,7 @@ func (c *eventFile) View(width, height int) string {
 func (c *eventFile) Keys() []string { return []string{"↵ load", "esc back"} }
 
 func (c *eventFile) heading() (string, string) {
-	return "Load an event", "Read a sample event from a JSON file."
+	return "Load an event", "Read a sample event from a JSON file"
 }
 
 func (c *eventFile) typing() bool { return true }

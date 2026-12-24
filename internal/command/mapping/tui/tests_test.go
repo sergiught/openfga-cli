@@ -72,7 +72,7 @@ func selectEditorRow(t *testing.T, h *harness, prefix string) {
 	c := topAs[*testEditor](t, h)
 	for i := 0; i < c.hub.Len(); i++ {
 		c.hub.SetCursor(i)
-		if strings.HasPrefix(c.hub.Selected().Title, prefix) {
+		if strings.HasPrefix(plain(c.hub.Selected().Title), prefix) {
 			return
 		}
 	}
@@ -81,7 +81,7 @@ func selectEditorRow(t *testing.T, h *harness, prefix string) {
 
 func subtitle(h *harness) string {
 	_, sub := h.st.Heading()
-	return sub
+	return plain(sub)
 }
 
 // verdictLine is the first line of the subtitle: the first reason a test
@@ -123,7 +123,7 @@ func TestTestsOfAMappingThatDoesNotCompileAreNotRun(t *testing.T) {
 	}
 	// The generated test is gone from the list, since a sample makes one only
 	// once it evaluates; the subtitle says it comes back.
-	if sub := subtitle(h); !strings.Contains(sub, "must compile") || !strings.Contains(sub, "Generated tests return once it compiles.") {
+	if sub := subtitle(h); !strings.Contains(sub, "must compile") || !strings.Contains(sub, "generated tests return") {
 		t.Fatalf("subtitle = %q, want it to say the mapping must compile first, and the generated tests return", sub)
 	}
 	// Without a sample there is no generated test to promise.
@@ -150,7 +150,7 @@ func TestAddingATestFromTheCatalogCreatesAPassingOwnTest(t *testing.T) {
 	if len(h.s.Doc.Tests[0].ExpectTuples) != 1 || h.changes == 0 {
 		t.Fatalf("test = %+v, changes = %d", h.s.Doc.Tests[0], h.changes)
 	}
-	if sub := subtitle(h); sub != "Passes." {
+	if sub := subtitle(h); sub != "Passes" {
 		t.Fatalf("subtitle = %q", sub)
 	}
 	h.press("esc")
@@ -383,7 +383,7 @@ func TestExpectingNothingMakesANegativeTest(t *testing.T) {
 	if got := h.s.Doc.Tests[0].Input["type"]; got != "user.deleted" {
 		t.Fatalf("input type = %v", got)
 	}
-	if sub := subtitle(h); sub != "Passes." {
+	if sub := subtitle(h); sub != "Passes" {
 		t.Fatalf("on an event no rule matches, subtitle = %q", sub)
 	}
 	// Expecting nothing of a test that already expects nothing is no edit.
@@ -402,7 +402,7 @@ func TestResetExpectsWhatTheMappingProducesNow(t *testing.T) {
 	if tc.Name != "member added" || len(tc.ExpectTuples) != 1 {
 		t.Fatalf("test = %+v", tc)
 	}
-	if sub := subtitle(h); sub != "Passes." {
+	if sub := subtitle(h); sub != "Passes" {
 		t.Fatalf("subtitle = %q", sub)
 	}
 	before := h.changes

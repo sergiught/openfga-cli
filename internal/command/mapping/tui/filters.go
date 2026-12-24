@@ -179,9 +179,9 @@ func (c *filterList) Keys() []string {
 // exists, because on an empty list it is a budget for something the user has
 // not started spending, and the empty state already has a sentence to say.
 func (c *filterList) heading() (string, string) {
-	sub := "Reconcile what this rule writes, or delete outright."
+	sub := "Reconcile what this rule writes, or delete outright"
 	if r := c.s.rule(c.at.Rule); r != nil && len(r.Filters) > 0 {
-		sub = fmt.Sprintf("%d of %d used. %s", len(r.Filters), maxFilters, sub)
+		sub = fmt.Sprintf("%d of %d used · reconcile what this rule writes, or delete outright", len(r.Filters), maxFilters)
 	}
 	return "Tuple filters", sub
 }
@@ -323,7 +323,7 @@ func (c *filterForm) View(width, height int) string {
 func (c *filterForm) Keys() []string { return []string{"tab next", "ctrl+p insert path", "esc done"} }
 
 func (c *filterForm) heading() (string, string) {
-	return "Tuple filter", "Blank user or relation matches anything; object needs a type."
+	return "Tuple filter", "Blank user or relation matches anything; object needs a type"
 }
 
 func (c *filterForm) typing() bool { return true }

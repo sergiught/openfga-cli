@@ -3,16 +3,29 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/openfga/mapper/language"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/mapping/auth0"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
+
+// heading is what the last View asks the host to draw over the section: its
+// name, then the longest note.
+func heading(p *Preview) string {
+	head, notes := p.Heading()
+	if len(notes) == 0 {
+		return head
+	}
+	return head + " " + notes[0]
+}
 
 func previewOn(doc *mapping.Document, at Focus) *Preview {
 	c := NewPreview(NewSession(context.Background(), doc, nil), "mapping.yaml")
@@ -99,7 +112,7 @@ func TestThePayloadCannotDriveTheTerminal(t *testing.T) {
 		c := previewOn(doc, at)
 		c.Update(key("ctrl+t"))
 		view := c.View(80, 40)
-		if !strings.Contains(plain(view), title) || !strings.Contains(plain(view), "pwned") {
+		if head, _ := c.Heading(); head != title || !strings.Contains(plain(view), "pwned") {
 			t.Fatalf("the %s is not on the pane:\n%s", title, plain(view))
 		}
 		if hasTerminalControls(view) {
@@ -162,7 +175,7 @@ func TestPagingReachesEveryRowOfThePayload(t *testing.T) {
 	if p.maxOff == 0 {
 		t.Fatalf("this payload fits in %d rows, so paging it proves nothing", len(all))
 	}
-	if !strings.Contains(first, "pgup/pgdn") {
+	if !strings.Contains(heading(p), "pgup/pgdn") {
 		t.Fatalf("the section never offers the keys that move it:\n%s", first)
 	}
 	// A page overlaps the one before it by a row, so nothing can fall between
@@ -256,15 +269,17 @@ func TestSwitchingDoesNothingWithNoPayload(t *testing.T) {
 	d.Rules[0].Sample = nil
 	p := NewPreview(NewSession(t.Context(), d, nil), "mapping.yaml")
 	p.Refresh(Focus{})
-	if pane := plain(p.View(60, 33)); strings.Contains(pane, "ctrl+t") {
-		t.Fatalf("the header offers a switch to nothing:\n%s", pane)
+	p.View(60, 33)
+	if h := heading(p); strings.Contains(h, "ctrl+t") {
+		t.Fatalf("the heading offers a switch to nothing: %q", h)
 	}
 	p.Update(key("ctrl+t"))
 	if p.mode != previewDoc {
 		t.Fatal("ctrl+t switched the pane to a payload that does not exist")
 	}
-	if pane := plain(p.View(60, 33)); !strings.Contains(pane, "mapping.yaml") {
-		t.Fatalf("the file left the pane:\n%s", pane)
+	p.View(60, 33)
+	if head, _ := p.Heading(); head != "mapping.yaml" {
+		t.Fatalf("the file left the pane: %q", head)
 	}
 }
 
@@ -335,81 +350,33 @@ func TestAFailedSampleShowsNoTupleCount(t *testing.T) {
 	}
 }
 
-// The header offers the payload while the file shows and the file while the
+// The heading offers the payload while the file shows and the file while the
 // payload shows, and the pane holds one of the two at a time.
 func TestTheHeaderOffersTheSwitchBothWays(t *testing.T) {
 	p := paneFor(t, "organization.member.added", Focus{})
 	file := plain(p.View(80, 60))
-	if !strings.Contains(file, "ctrl+t input payload") || !strings.Contains(file, `version: "1"`) {
-		t.Fatalf("the file's header does not offer the payload:\n%s", file)
+	if !strings.Contains(heading(p), "ctrl+t input payload") || !strings.Contains(file, `version: "1"`) {
+		t.Fatalf("the file's heading %q does not offer the payload:\n%s", heading(p), file)
 	}
 	p.Update(key("ctrl+t"))
 	payload := plain(p.View(80, 60))
-	if header, _, _ := strings.Cut(payload, "\n"); !strings.HasPrefix(header, "input payload") || !strings.Contains(header, "ctrl+t file") {
-		t.Fatalf("the payload's header does not offer the way back: %q", header)
+	if h := heading(p); !strings.HasPrefix(h, "input payload") || !strings.Contains(h, "ctrl+t file") {
+		t.Fatalf("the payload's heading does not offer the way back: %q", h)
 	}
 	if strings.Contains(payload, `version: "1"`) || !strings.Contains(payload, "preview") {
 		t.Fatalf("the pane shows the file and the payload at once, or lost the evaluation:\n%s", payload)
 	}
 }
 
-// The workspace titles the file with its absolute path, which in a deep
-// directory is wider than the header; what has to stay is the file's name.
+// The workspace knows the file by its absolute path, which the heading has no
+// room for: what names it is the file's name.
 func TestALongPathKeepsTheFileName(t *testing.T) {
 	p := NewPreview(NewSession(t.Context(), recipeDoc(t, "organization.member.added"), nil),
 		"/home/someone/work/projects/identity/sync/configuration/auth0/mapping.yaml")
 	p.Refresh(Focus{})
-	header, _, _ := strings.Cut(plain(p.View(80, 60)), "\n")
-	if !strings.HasPrefix(header, "…/") || !strings.Contains(header, "/auth0/mapping.yaml ") ||
-		!strings.Contains(header, "ctrl+t input payload") {
-		t.Fatalf("the header lost the file's name or the switch: %q", header)
-	}
-}
-
-// The path is fitted to the room the switch leaves, not to a fixed share: a
-// path that fits beside it is whole, and a narrow pane shortens the path before
-// it drops the switch.
-func TestThePathGetsTheRoomTheSwitchLeaves(t *testing.T) {
-	header := func(title string, w int) string {
-		p := NewPreview(NewSession(t.Context(), recipeDoc(t, "organization.member.added"), nil), title)
-		p.Refresh(Focus{})
-		h, _, _ := strings.Cut(plain(p.View(w, 60)), "\n")
-		return h
-	}
-	short := "/tmp/organization-membership-synchronization.yaml"
-	if h := header(short, 80); !strings.HasPrefix(h, short+" ") || !strings.Contains(h, "ctrl+t input payload") {
-		t.Fatalf("a path that fits beside the switch was cut: %q", h)
-	}
-	deep := "/home/someone/work/projects/identity/sync/configuration/auth0/mapping.yaml"
-	if h := header(deep, 40); !strings.HasPrefix(h, "…/mapping.yaml ") || !strings.Contains(h, "ctrl+t input payload") {
-		t.Fatalf("a narrow pane dropped the switch to keep more of the path: %q", h)
-	}
-}
-
-// A header with room for one note keeps the switch: the rows show where the
-// section is, and nothing else on screen leads to the payload.
-func TestANarrowHeaderKeepsTheSwitch(t *testing.T) {
-	const switchNote = "ctrl+t input payload"
-	header := func(w int) string {
-		h, _, _ := strings.Cut(plain(paneFor(t, "user.updated", Focus{}).View(w, 18)), "\n")
-		return h
-	}
-	if h := header(80); !strings.Contains(h, "pgup/pgdn") || !strings.Contains(h, switchNote) {
-		t.Fatalf("at 80 columns the header should hold both notes, or there is nothing to choose: %q", h)
-	}
-	// The narrowest header the switch fits: the title, the note, and the rule
-	// between them.
-	fits := lipgloss.Width("mapping.yaml") + lipgloss.Width(switchNote) + 5
-	narrowed := false
-	for w := fits; w < 80; w++ {
-		h := header(w)
-		if !strings.Contains(h, switchNote) {
-			t.Fatalf("at %d columns the header kept the position over the switch: %q", w, h)
-		}
-		narrowed = narrowed || !strings.Contains(h, "pgup/pgdn")
-	}
-	if !narrowed {
-		t.Fatal("every width had room for both notes, so nothing was tested")
+	p.View(80, 60)
+	if head, _ := p.Heading(); head != "mapping.yaml" {
+		t.Fatalf("the heading names %q", head)
 	}
 }
 
@@ -500,7 +467,7 @@ func TestTheFileFollowsTheRule(t *testing.T) {
 	}
 	const w, rows = 40, 24
 	p := previewOn(doc, Focus{})
-	if view := plain(p.View(w, rows)); !strings.Contains(strings.Split(view, "\n")[1], "version:") {
+	if view := plain(p.View(w, rows)); !strings.Contains(strings.Split(view, "\n")[0], "version:") {
 		t.Fatalf("the first rule should open the file at its top:\n%s", view)
 	}
 	for _, rule := range []int{5, 2, 11} {
@@ -517,4 +484,115 @@ func TestTheFileFollowsTheRule(t *testing.T) {
 	if p.docOff != paged {
 		t.Errorf("the same rule moved the file from %d to %d", paged, p.docOff)
 	}
+}
+
+func TestTheRulesThatDidNotMatchAreOneLine(t *testing.T) {
+	doc := func(names ...string) *mapping.Document {
+		d := &mapping.Document{}
+		for _, n := range names {
+			d.Rules = append(d.Rules, mapping.Rule{Name: n, When: "false",
+				Tuples: []mapping.Tuple{{User: "user:a", Relation: "r", Object: "o:1"}}})
+		}
+		d.Rules[0].Sample = &mapping.Sample{Event: map[string]any{"type": "x"}}
+		return d
+	}
+	five := doc("assign-member", "owner", "viewer", "editor", "billing")
+	for _, tc := range []struct {
+		doc  *mapping.Document
+		w    int
+		want string
+	}{
+		{doc("owner"), 80, "– 1 rule did not match: owner"},
+		{five, 80, "– 5 rules did not match: assign-member, owner, viewer, editor, billing"},
+		{five, 50, "– 5 rules did not match: assign-member, owner, …"},
+		{five, 30, "– 5 rules did not match"},
+	} {
+		view := plain(previewOn(tc.doc, Focus{}).evaluationLines(tc.w, 40))
+		if !slices.Contains(strings.Split(view, "\n"), tc.want) || strings.Contains(view, "skipped") {
+			t.Errorf("at %d columns want the row %q:\n%s", tc.w, tc.want, view)
+		}
+	}
+}
+
+func TestAPreviewTupleHasItsPartColours(t *testing.T) {
+	tup := language.Tuple{User: "user:anne", Relation: "viewer", Object: "document:roadmap", Action: language.ActionDelete}
+	parts := []string{
+		viz.Fg(style.TupleUser, tup.User), viz.Fg(style.TupleRelation, tup.Relation), viz.Fg(style.TupleObject, tup.Object),
+	}
+	for name, got := range map[string]struct {
+		form goodForm
+		w    int
+		want string
+	}{
+		"listed": {listedTuple, 80, "✓ delete user:anne ─ viewer ─▶ document:roadmap"},
+		"text":   {textTuple, 80, "✓ delete user:anne  viewer  document:roadmap"},
+	} {
+		s, _ := got.form(tup, got.w)
+		if plain(s) != got.want {
+			t.Errorf("%s reads %q, want %q", name, plain(s), got.want)
+		}
+		for _, p := range parts {
+			if !strings.Contains(s, p) {
+				t.Errorf("%s: no %q in %q", name, p, s)
+			}
+		}
+	}
+	// A part that goes onto a second row keeps its colour there.
+	s, _ := textTuple(tup, 24)
+	rows := strings.Split(s, "\n")
+	for _, r := range rows {
+		if strings.Contains(plain(r), "roadmap") && !strings.Contains(r, viz.Fg(style.TupleObject, strings.TrimSpace(plain(r)))) {
+			t.Errorf("the wrapped object lost its colour: %q", s)
+		}
+	}
+	if len(rows) < 2 {
+		t.Fatalf("nothing wrapped: %q", s)
+	}
+}
+
+// Every other place a tuple is listed draws its parts in the same colours, and
+// reads as it did without them.
+func TestListedTuplesHaveTheirPartColours(t *testing.T) {
+	tup := language.Tuple{User: "user:zed", Relation: "viewer", Object: "doc:1", Action: language.ActionDelete}
+	d := &mapping.Document{
+		Rules: []mapping.Rule{{Name: "r", When: "true", Tuples: []mapping.Tuple{
+			{User: "user:{{ input.id }}", Relation: "owner", Object: "doc:0"},
+			{User: "user:{{ input.id }}", Relation: "member", Object: "team:{{ input.id }}"},
+		}}},
+		Tests: []mapping.TestCase{{Name: "t", Input: map[string]any{"id": "1"}, ExpectTuples: []language.Tuple{tup}}},
+	}
+	want := []string{viz.Fg(style.TupleUser, tup.User), viz.Fg(style.TupleRelation, tup.Relation), viz.Fg(style.TupleObject, tup.Object)}
+	has := func(where, view, text string, parts []string) {
+		t.Helper()
+		if !strings.Contains(plain(view), text) {
+			t.Errorf("%s: no %q in\n%s", where, text, plain(view))
+		}
+		for _, p := range parts {
+			if !strings.Contains(view, p) {
+				t.Errorf("%s: no %q in\n%q", where, p, view)
+			}
+		}
+	}
+	s := NewSession(t.Context(), d, nil)
+
+	// The second row, since the first is selected.
+	has("tuple list", newTupleList(s, Focus{}).View(80, 20), "member → team:{{ input.id }}", []string{
+		viz.Fg(style.TupleUser, "user:{{ input.id }}"),
+		viz.Fg(style.TupleRelation, "member"), viz.Fg(style.TupleObject, "team:{{ input.id }}"),
+	})
+	has("test list", newTestList(s, Focus{}).View(120, 20), "missing: user:zed viewer doc:1 (delete)", want)
+	has("test editor", newTestEditor(s, Focus{}, 0).View(80, 30), "user:zed viewer doc:1 (delete)", want)
+	has("verdict", runTests(t.Context(), d, d.Tests).verdict("t"), "missing: user:zed viewer doc:1 (delete)", want)
+
+	apply := newApplyView(s, t.TempDir())
+	apply.setPlan(&applyPlan{plan: &mapping.Plan{Events: []mapping.EventPlan{{Index: 1, Changes: []language.Tuple{tup}}}, Deletes: 1}})
+	has("plan", strings.Join(apply.below(80), "\n"), "  - user:zed viewer doc:1", want)
+
+	del := newTupleList(s, Focus{})
+	del.key(key("d"))
+	msgs := s.posted
+	dialog := msgs[len(msgs)-1].(openMsg).c.View(60, 20)
+	has("delete question", dialog, "owner → doc:0", []string{
+		viz.Fg(style.TupleRelation, "owner"), viz.Fg(style.TupleObject, "doc:0"),
+	})
 }

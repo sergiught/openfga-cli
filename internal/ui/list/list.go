@@ -5,6 +5,7 @@ package list
 
 import (
 	"bytes"
+	"image/color"
 	"io"
 	"slices"
 	"strings"
@@ -25,9 +26,12 @@ import (
 type Item struct {
 	TitleText string
 	DescText  string
-	Filter    string
-	ID        string
-	Index     int
+	// TitleColor, when set, is the title's colour, a tuple part's say. It is
+	// not escape codes in TitleText, which the filter's underline would split.
+	TitleColor color.Color
+	Filter     string
+	ID         string
+	Index      int
 }
 
 // Title implements list.DefaultItem.
@@ -115,6 +119,12 @@ func (d *motionDelegate) Render(w io.Writer, m list.Model, index int, item list.
 
 func (d *motionDelegate) render(w io.Writer, m list.Model, index int, item list.Item) {
 	l := d.l
+	if it, ok := item.(Item); ok && it.TitleColor != nil {
+		plain := l.delegate.Styles
+		defer func() { l.delegate.Styles = plain }()
+		l.delegate.Styles.NormalTitle = plain.NormalTitle.Foreground(it.TitleColor)
+		l.delegate.Styles.SelectedTitle = plain.SelectedTitle.Foreground(it.TitleColor)
+	}
 	if l.trail >= 1 || l.trailFrom < 0 {
 		l.delegate.Render(w, m, index, item)
 		return

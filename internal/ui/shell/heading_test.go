@@ -299,3 +299,37 @@ func TestTheHeadingStaysPutBehindADialog(t *testing.T) {
 		}
 	}
 }
+
+// A detail's notes share its heading row, at the far end of its column. The
+// first that fits shows, so they are given longest first.
+func TestADetailsNoteStandsAtTheEndOfItsColumn(t *testing.T) {
+	s := headedShell(140)
+	w, _ := s.MainSize()
+	room := w - 42
+	title := "mapping.yaml"
+	both, short := "pgup/pgdn 1-9/99 · ctrl+t input payload", "ctrl+t input payload"
+	for _, tc := range []struct {
+		name, title, want string
+		notes             []string
+	}{
+		{"the first", title, both, []string{both, short}},
+		{"a shorter one", strings.Repeat("n", room-len(short)-2), short, []string{both, short}},
+		{"none fits", strings.Repeat("n", room-len(short)), "", []string{both, short}},
+		{"an empty one", title, "", []string{""}},
+	} {
+		s.SetMainDetail(tc.title, 40)
+		s.SetMainDetailNotes(tc.notes...)
+		want := tc.title
+		if tc.want != "" {
+			want += strings.Repeat(" ", room-lipgloss.Width(tc.title)-lipgloss.Width(tc.want)) + tc.want
+		}
+		if got := strings.TrimRight(ansi.Cut(pane(s, 2), 42, 300), " "); got != want {
+			t.Errorf("%s: heading = %q, want %q", tc.name, got, want)
+		}
+	}
+	// The next title starts without the last one's notes.
+	s.SetMainDetail(title, 40)
+	if got := strings.TrimRight(ansi.Cut(pane(s, 2), 42, 300), " "); got != title {
+		t.Errorf("heading = %q, want no note left over", got)
+	}
+}

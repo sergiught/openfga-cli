@@ -194,7 +194,7 @@ func (c *ruleSpoke) heading() (string, string) {
 		// Cut, so a long name leaves room for the hops after it.
 		title = ansi.Truncate(ruleName(*r), 32, "…")
 	}
-	return title, "Pick a part of this rule to edit."
+	return title, "Pick a part of this rule to edit"
 }
 
 func (c *ruleSpoke) help() (string, string) {

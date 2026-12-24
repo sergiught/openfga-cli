@@ -6,7 +6,6 @@ import (
 	"unicode/utf8"
 
 	lipgloss "charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
 )
@@ -43,7 +42,8 @@ func wrapLine(s string, w int) []string {
 		indent, hang, width = "", "", w
 	}
 
-	rows := strings.Split(ansi.Wrap(strings.TrimLeft(s, " "), width, "./"), "\n")
+	// lipgloss, not ansi: it closes a colour at the break and opens it again.
+	rows := strings.Split(lipgloss.Wrap(strings.TrimLeft(s, " "), width, "./"), "\n")
 	for i := range rows {
 		if i == 0 {
 			rows[i] = indent + rows[i]

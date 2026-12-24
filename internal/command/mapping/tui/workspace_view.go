@@ -46,6 +46,7 @@ func (w *workspace) View() string {
 	w.sh.SetBrand(w.opts.Version, w.opts.Server)
 	w.sh.SetTop("", "", "")
 	w.sh.SetTopBar(w.topBarPills())
+	w.sh.SetMainDetail("", 0) // mainBody names the preview when it draws it
 	w.sh.SetMain(w.mainTitle(), w.mainBody())
 	beside, _ := w.subtitle()
 	w.sh.SetMainSubtitle(beside)
@@ -77,6 +78,9 @@ func (w *workspace) previewShown() bool {
 	return mw >= previewMin && !w.stacks[paneRules].Dialog()
 }
 
+// editorWidth is the width of the Rules stack when the preview is beside it.
+func editorWidth(mw int) int { return min(max(mw/2-2, 32), 72) }
+
 // mainTitle is the breadcrumb of what is open in the active pane, after a dot
 // when there are unsaved edits. The status bar says so too, but it cuts its
 // left side first, and on a narrow terminal the keys leave it no room.
@@ -87,6 +91,14 @@ func (w *workspace) mainTitle() string {
 	}
 	if w.dirty {
 		title = icons.ASCII("● " + title)
+	}
+	// Beside the preview the heading has the list's column only: the front of
+	// a long breadcrumb goes, never where the user is.
+	if w.active == paneRules && w.previewShown() {
+		mw, _ := w.mainSize()
+		if over := lipgloss.Width(title) - editorWidth(mw); over > 0 {
+			title = ansi.TruncateLeft(title, over+1, icons.ASCII("…"))
+		}
 	}
 	return title
 }
@@ -99,6 +111,9 @@ func (w *workspace) subtitle() (beside, below string) {
 	}
 	_, sub := w.stacks[w.active].Heading()
 	mw, _ := w.mainSize()
+	if w.active == paneRules && w.previewShown() {
+		mw = editorWidth(mw)
+	}
 	first, rest, _ := strings.Cut(sub, "\n\n")
 	if strings.Contains(first, "\n") || lipgloss.Width(w.mainTitle())+2+lipgloss.Width(first) > mw {
 		return "", sub
@@ -109,10 +124,13 @@ func (w *workspace) subtitle() (beside, below string) {
 func (w *workspace) mainBody() string {
 	mw, mh := w.mainSize()
 	if w.active == paneRules && w.previewShown() {
-		ew := min(max(mw/2-2, 32), 72)
+		ew := editorWidth(mw)
 		editor := lipgloss.NewStyle().Width(ew + previewGutter).Render(w.paneBody(paneRules, ew, mh))
-		return fitHeight(lipgloss.JoinHorizontal(lipgloss.Top,
-			editor, w.preview.View(mw-ew-previewGutter, mh)), mh)
+		preview := w.preview.View(mw-ew-previewGutter, mh)
+		title, notes := w.preview.Heading()
+		w.sh.SetMainDetail(title, ew)
+		w.sh.SetMainDetailNotes(notes...)
+		return fitHeight(lipgloss.JoinHorizontal(lipgloss.Top, editor, preview), mh)
 	}
 	return fitHeight(w.paneBody(w.active, mw, mh), mh)
 }
@@ -127,7 +145,15 @@ func (w *workspace) paneBody(p pane, width, height int) string {
 	} else if w.loadErr != nil && p != paneCheck {
 		return style.Subtitle.Width(width).Render(mustLoad)
 	}
-	st := w.stacks[p]
+	head := w.paneHead(p, width)
+	// head's trailing newline starts the row the component begins on.
+	rows := max(height-lipgloss.Height(head)+1, 1)
+	return head + w.stacks[p].View(width, rows)
+}
+
+// paneHead is what stands over pane p's component, ending in a newline when
+// there is anything: the one place that says how many heading rows a pane has.
+func (w *workspace) paneHead(p pane, width int) string {
 	var head string
 	if banner := w.readOnlyBanner(width); banner != "" {
 		head = banner + "\n\n"
@@ -138,9 +164,7 @@ func (w *workspace) paneBody(p pane, width, height int) string {
 	if p == paneApply && w.dirty {
 		head += style.Warn.Width(width).Render(applyUnsaved) + "\n\n"
 	}
-	// head's trailing newline starts the row the component begins on.
-	rows := max(height-lipgloss.Height(head)+1, 1)
-	return head + st.View(width, rows)
+	return head
 }
 
 // fitHeight cuts s to h lines. The shell pads the main pane but never cuts it,

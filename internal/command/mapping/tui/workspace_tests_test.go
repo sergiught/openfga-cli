@@ -152,7 +152,7 @@ func TestRulesWithoutASampleAreListed(t *testing.T) {
 	d.Rules = append(d.Rules, mapping.Rule{Name: "bare", When: "true"}, mapping.Rule{When: "true"})
 	h := freshWs(t, d)
 	h.press("3")
-	want := flat("No sample yet: bare, rule 3. Open the rule's trigger and press ctrl+e to pick one.")
+	want := flat("No sample yet: bare, rule 3 · press ctrl+e in the rule's trigger to pick one")
 	if v := flat(h.view()); !strings.Contains(v, want) {
 		t.Fatalf("no hint in:\n%s", h.view())
 	}
@@ -224,6 +224,7 @@ func TestTheEditorListsEveryReason(t *testing.T) {
 		Fired:             []string{"member-added", "other"},
 	}}}
 	_, sub := c.heading()
+	sub = plain(sub)
 	for _, want := range []string{
 		"Fails: missing: user:u1",
 		"unexpected filter:",

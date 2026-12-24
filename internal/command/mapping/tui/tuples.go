@@ -10,6 +10,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // tuplesAt is the slice a tuple editor at at is bound to: a rule's own tuples,
@@ -26,6 +27,12 @@ func tuplesAt(s *Session, at Focus) *[]mapping.Tuple {
 		return &r.Iterator.Tuples
 	}
 	return &r.Tuples
+}
+
+// paintArrow is "relation → object" in the two parts' colours.
+func paintArrow(relation, object string) string {
+	return paintPart(style.TupleRelation, relation) + " " + viz.Fg(style.Faintc, icons.Arrow()) + " " +
+		paintPart(style.TupleObject, object)
 }
 
 // tupleList lists a rule's tuples, or its iterator's.
@@ -66,16 +73,17 @@ func (c *tupleList) sync() {
 		}
 		// Templates come from the file or the user's event payloads.
 		clean := style.SanitizeTerminal
-		title := clean(t.User)
+		title, titleColor := clean(t.User), style.TupleUser
 		if title == "" {
-			title = "(no user)"
+			title, titleColor = "(no user)", nil
 		}
 		items = append(items, uilist.Item{
-			TitleText: title,
-			DescText:  clean(t.Relation) + " " + icons.Arrow() + " " + clean(t.Object) + "\n" + clean(action),
-			Filter:    clean(fmt.Sprintf("%s %s %s", t.User, t.Relation, t.Object)),
-			ID:        fmt.Sprintf("tuple-%d", i),
-			Index:     i,
+			TitleText:  title,
+			TitleColor: titleColor,
+			DescText:   paintArrow(t.Relation, t.Object) + "\n" + clean(action),
+			Filter:     clean(fmt.Sprintf("%s %s %s", t.User, t.Relation, t.Object)),
+			ID:         fmt.Sprintf("tuple-%d", i),
+			Index:      i,
 		})
 	}
 	c.list.SetItems(items)
@@ -131,7 +139,7 @@ func (c *tupleList) key(k tea.KeyPressMsg) tea.Cmd {
 		if it, ok := c.list.Selected(); ok && ts != nil && it.Index < len(*ts) {
 			t := (*ts)[it.Index]
 			c.s.post(openMsg{c: &confirmDelete{
-				s: c.s, kind: "tuple",
+				s: c.s, kind: "tuple", tuple: &t,
 				ask:  "Delete this tuple?\n\n" + t.User + "\n" + t.Relation + " " + icons.Arrow() + " " + t.Object,
 				drop: func() { dropAt(ts, it.Index) },
 			}})
@@ -172,11 +180,11 @@ func (c *tupleList) Keys() []string {
 // otherwise drawn identically.
 func (c *tupleList) heading() (string, string) {
 	if !c.at.InIter {
-		return "Tuples", "The relationships this rule writes or deletes."
+		return "Tuples", "The relationships this rule writes or deletes"
 	}
-	sub := "Written once for each item in the list."
+	sub := "Written once for each item in the list"
 	if r := c.s.rule(c.at.Rule); r != nil && r.Iterator != nil && r.Iterator.Source != "" {
-		sub = "Written once for each item in " + style.SanitizeTerminal(r.Iterator.Source) + "."
+		sub = "Written once for each item in " + style.SanitizeTerminal(r.Iterator.Source)
 	}
 	return "Iterator tuples", sub
 }

@@ -223,7 +223,7 @@ func (c *rulesHub) baseKeys() []string {
 }
 
 func (c *rulesHub) heading() (string, string) {
-	return "Rules", "Each rule turns one kind of event into tuples."
+	return "Rules", "Each rule turns one kind of event into tuples"
 }
 
 func (c *rulesHub) help() (string, string) {
@@ -254,6 +254,7 @@ func (c *rulesHub) filterApplied() bool { return c.list.FilterApplied() }
 type confirmDelete struct {
 	s         *Session
 	kind, ask string
+	tuple     *mapping.Tuple // a tuple delete only: its parts take their colours
 	drop      func()
 }
 
@@ -297,6 +298,11 @@ func (c *confirmDelete) View(width, height int) string {
 	lines := strings.Split(c.ask, "\n")
 	for i, l := range lines {
 		lines[i] = style.SanitizeTerminal(l)
+	}
+	if t := c.tuple; t != nil {
+		// The last two lines are the tuple's.
+		lines[len(lines)-2] = paintPart(style.TupleUser, t.User)
+		lines[len(lines)-1] = paintArrow(t.Relation, t.Object)
 	}
 	return windowAround(strings.Split(
 		lipgloss.NewStyle().Width(width).Render(strings.Join(lines, "\n")), "\n"), 0, height)

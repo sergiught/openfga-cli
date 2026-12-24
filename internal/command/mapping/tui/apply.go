@@ -14,6 +14,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/openfga/mapper/language"
+
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
@@ -237,15 +239,20 @@ func (c *applyView) below(width int) []string {
 		}
 	}
 	if c.plan != nil {
-		// Coloured after wrapping, so the text and the scrolling stay put.
+		// The changes' lines are the plan's changes, in order. Colour adds no
+		// cells, so the text wraps and scrolls as it does without it.
+		var changes []language.Tuple
+		for _, ep := range c.plan.plan.Events {
+			changes = append(changes, ep.Changes...)
+		}
 		for _, l := range c.planText {
-			wrapped := wrapLine(l, width)
-			if fg := planColour(l); fg != nil {
-				for i, r := range wrapped {
-					wrapped[i] = viz.Fg(fg, r)
-				}
+			switch fg := planColour(l); {
+			case strings.HasPrefix(l, "  ") && fg != nil:
+				l, changes = paintTuple(l, changes[0], fg), changes[1:]
+			case fg != nil:
+				l = viz.Fg(fg, l)
 			}
-			rows = append(rows, wrapped...)
+			add(l)
 		}
 		return rows
 	}
@@ -627,7 +634,7 @@ func (c *applyPaste) View(width, height int) string {
 func (c *applyPaste) Keys() []string { return []string{"ctrl+d add", "esc cancel"} }
 
 func (c *applyPaste) heading() (string, string) {
-	return "Paste events", "Paste one JSON object, an array, or JSONL."
+	return "Paste events", "Paste one JSON object, an array, or JSONL"
 }
 
 func (c *applyPaste) typing() bool { return true }

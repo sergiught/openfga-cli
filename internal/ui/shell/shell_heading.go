@@ -27,7 +27,13 @@ func (s *Shell) SetMainSubtitle(sub string) { s.mainSub = sub }
 // column stays empty; "" and 0 clear it.
 func (s *Shell) SetMainDetail(title string, listW int) {
 	s.detailTitle, s.detailListW = style.SanitizeTerminal(title), listW
+	s.detailNotes = nil
 }
+
+// SetMainDetailNotes sets faint text at the far end of the detail's column,
+// longest first: the first that fits beside its title shows. SetMainDetail,
+// called before it, clears them.
+func (s *Shell) SetMainDetailNotes(notes ...string) { s.detailNotes = notes }
 
 // SetMainFilter sets what draws the main list's filter in at most w cells. While
 // that is not empty it stands in for the subtitle.
@@ -77,10 +83,22 @@ func (s *Shell) renderHeading(w int) []string {
 	if beside && s.detailTitle != "" {
 		gutter := strings.Repeat(" ", DetailGutter)
 		head += strings.Repeat(" ", max(listW-lipgloss.Width(head), 0)) + gutter +
-			name.Render(ansi.Truncate(s.detailTitle, detailW, "…"))
+			s.detailRow(name, detailW)
 		rule += gutter + lipgloss.NewStyle().Foreground(detailRule).Render(line(detailW))
 	}
 	return []string{head, rule}[:s.headRows()]
+}
+
+// detailRow is the detail's title and the note that fits at the far end.
+func (s *Shell) detailRow(name lipgloss.Style, w int) string {
+	row := name.Render(ansi.Truncate(s.detailTitle, w, "…"))
+	for _, note := range s.detailNotes {
+		note = icons.ASCII(style.SanitizeTerminal(note))
+		if gap := w - lipgloss.Width(row) - lipgloss.Width(note); note != "" && gap >= 2 {
+			return row + strings.Repeat(" ", gap) + style.Faint.Render(note)
+		}
+	}
+	return row
 }
 
 // titleRow is a title and what stands beside it, in at most w cells: the

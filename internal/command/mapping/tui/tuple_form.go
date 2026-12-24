@@ -275,7 +275,7 @@ func (c *tupleForm) Keys() []string {
 }
 
 func (c *tupleForm) heading() (string, string) {
-	return "Tuple", "Wrap an expression in {{ }} to read from the event."
+	return "Tuple", "Wrap an expression in {{ }} to read from the event"
 }
 
 func (c *tupleForm) typing() bool { return true }

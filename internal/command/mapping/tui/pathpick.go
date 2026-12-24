@@ -129,7 +129,7 @@ func (c *pathPicker) Keys() []string {
 }
 
 func (c *pathPicker) heading() (string, string) {
-	return "Insert a path", "Pick a value from the sample event."
+	return "Insert a path", "Pick a value from the sample event"
 }
 
 func (c *pathPicker) focus() Focus    { return c.at }

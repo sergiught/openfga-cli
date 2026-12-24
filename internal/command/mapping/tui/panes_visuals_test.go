@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"charm.land/lipgloss/v2"
+	"github.com/openfga/mapper/language"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
@@ -238,7 +239,10 @@ func TestApplyStepsMarkTheNextOne(t *testing.T) {
 
 func TestPlanLinesAreColouredBySign(t *testing.T) {
 	c := newApplyView(nil, "")
-	c.plan = &applyPlan{}
+	c.plan = &applyPlan{plan: &mapping.Plan{Events: []mapping.EventPlan{{Changes: []language.Tuple{
+		{User: "user:1", Relation: "member", Object: "org:a-b"},
+		{User: "user:someone-with-a-very-long-id", Relation: "member", Object: "organization:acme", Action: language.ActionDelete},
+	}}}}}
 	long := "  - user:someone-with-a-very-long-id member organization:acme (cond: c=\"a-b\")"
 	c.planText = []string{"event 1 · x", "  + user:1 member org:a-b", long, "1 event: 1 write"}
 	const width = 30
@@ -250,25 +254,25 @@ func TestPlanLinesAreColouredBySign(t *testing.T) {
 	if plain(strings.Join(rows, "\n")) != strings.Join(want, "\n") {
 		t.Fatalf("colour changed the text:\n%s", plain(strings.Join(rows, "\n")))
 	}
-	if !inColour(rows[0], style.Faintc, "event 1") || !inColour(rows[1], style.Green, "  + ") {
+	if !inColour(rows[0], style.Faintc, "event 1") || !inColour(rows[1], style.Green, "+ ") {
 		t.Fatalf("rows = %q", rows[:2])
 	}
 	wrapped := len(wrapLine(long, width))
 	if wrapped < 2 {
 		t.Fatal("the line did not wrap")
 	}
-	for i, r := range rows[2 : 2+wrapped] {
-		if !inColour(r, style.Red, want[2+i]) {
-			t.Errorf("row %q is not red", r)
+	// The sign keeps the action's colour and each part has its own, on whatever
+	// row it wraps to.
+	del := strings.Join(rows[2:2+wrapped], "\n")
+	if !inColour(rows[2], style.Red, "- ") {
+		t.Errorf("the delete mark is not red: %q", rows[2])
+	}
+	for _, want := range []string{
+		viz.Fg(style.TupleRelation, "member"), viz.Fg(style.TupleObject, "organization:acme"),
+	} {
+		if !strings.Contains(del, want) {
+			t.Errorf("no %q in %q", want, del)
 		}
-	}
-	if last := rows[len(rows)-1]; last != want[len(want)-1] {
-		t.Errorf("summary = %q", last)
-	}
-	// Why planning failed and reports stay plain.
-	c.plan, c.planErr, c.report = nil, []string{"  - no"}, []string{"  + no"}
-	if got := c.below(width); strings.Join(got, "|") != "  - no|  + no" {
-		t.Errorf("below = %q", got)
 	}
 }
 

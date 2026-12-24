@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	lipgloss "charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
 )
@@ -80,7 +79,7 @@ func (p *Picker) ViewRows(width, rows int) string {
 		// column 0 where it would read as a row of its own.
 		title := []string{it.Title}
 		if width > 2 {
-			title = strings.Split(ansi.Wrap(it.Title, width-2, ""), "\n")
+			title = strings.Split(lipgloss.Wrap(it.Title, width-2, ""), "\n")
 		}
 		if i == p.cursor {
 			cursorAt, cursorLen = len(lines), len(title)

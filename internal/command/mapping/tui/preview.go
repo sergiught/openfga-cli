@@ -3,6 +3,7 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
+	"image/color"
 	"math"
 	"path/filepath"
 	"slices"
@@ -42,11 +43,15 @@ type Preview struct {
 	// out once per Refresh: inside an iterator that means asking mapper.
 	label, payload string
 
-	mode         previewMode
-	docOff       int
-	payloadOff   int
-	maxOff       int // how far the section on show scrolls, measured by View
-	page         int // the rows that section had at the last View
+	mode       previewMode
+	docOff     int
+	payloadOff int
+	maxOff     int // how far the section on show scrolls, measured by View
+	page       int // the rows that section had at the last View
+	// head and notes are the section's name and what may stand beside it, from
+	// the last View; the host draws them on its heading row.
+	head         string
+	notes        []string
 	payloadShown string
 	ruleShown    int // the rule docOff was last moved to
 }
@@ -130,7 +135,12 @@ func (c *Preview) offset() *int {
 	return &c.docOff
 }
 
-// View draws one long section, then the evaluation pinned under it.
+// Heading is the name of the section the last View drew, and the notes on it,
+// longest first.
+func (c *Preview) Heading() (string, []string) { return c.head, c.notes }
+
+// View draws one long section, then the evaluation pinned under it. The
+// section's name is not part of it: see Heading.
 func (c *Preview) View(w, rows int) string {
 	if w < 20 {
 		return ""
@@ -149,16 +159,14 @@ func (c *Preview) View(w, rows int) string {
 		body = jsonRows(c.payload, w)
 	}
 	other, _ := c.Switch()
-	window, notes := c.window(body, rows-lipgloss.Height(eval)-3, other)
-	title := c.label
-	if !c.showsPayload() {
-		title = c.pathTitle(w, other, notes)
+	window, notes := c.window(body, rows-lipgloss.Height(eval)-2, other)
+	c.head, c.notes = filepath.Base(c.title), notes
+	if c.showsPayload() {
+		c.head = c.label
 	}
 
 	var b strings.Builder
 	if window != "" {
-		b.WriteString(style.SubLabelNoted(title, w, notes...))
-		b.WriteString("\n")
 		b.WriteString(window)
 		b.WriteString("\n\n")
 	}
@@ -186,29 +194,6 @@ func ruleRow(file string, i, w int) int {
 		row += len(wrapLine(style.SanitizeTerminal(line), w))
 	}
 	return 0
-}
-
-// pathTitle is the file's path fitted to the header beside its notes. A long
-// path gives way from the front, keeping the file's name, to the room the
-// switch leaves (or the shortest note, with no switch to keep); when even the
-// name does not fit there, the name wins and the header drops the note.
-func (c *Preview) pathTitle(w int, other string, notes []string) string {
-	keep := ""
-	if other != "" {
-		keep = "ctrl+t " + other
-	} else if len(notes) > 0 {
-		keep = notes[len(notes)-1]
-	}
-	room := w
-	if keep != "" {
-		// The rule between the title and the note, and the cells around it.
-		room = w - lipgloss.Width(keep) - 5
-	}
-	name := "…/" + filepath.Base(c.title)
-	if lipgloss.Width(c.title) > room && lipgloss.Width(name) > room {
-		room = w
-	}
-	return pathTail(c.title, room)
 }
 
 // window is the slice of the section scrolled to, and the notes its header may
@@ -304,11 +289,8 @@ func (c *Preview) evaluationLines(w, rows int) string {
 					fmt.Sprintf("%-6s %s", f.Action, filterSummary(f)))), w)))
 		}
 	}
-	for _, r := range c.p.Rules {
-		if r.Status == "skipped" {
-			out = append(out, style.Faint.Render(
-				wrapText(style.SanitizeTerminal(fmt.Sprintf("– %s: skipped", r.Name)), w)))
-		}
+	if line := c.unmatchedLine(w); line != "" {
+		out = append(out, style.Faint.Render(line))
 	}
 	// Gated on the sample having run cleanly: "0 of 40" over a compile error
 	// would read as a measurement rather than as the absence of one, and a
@@ -333,6 +315,31 @@ func (c *Preview) evaluationLines(w, rows int) string {
 		tuples, _ = c.tupleRows(w, textTuple)
 	}
 	return with(tuples)
+}
+
+// unmatchedLine counts the rules whose when left the sample out, on one row
+// with as many of their names as fit, or is "" when every rule matched.
+func (c *Preview) unmatchedLine(w int) string {
+	var names []string
+	for _, r := range c.p.Rules {
+		if r.Status == "skipped" {
+			names = append(names, style.SanitizeTerminal(r.Name))
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	count := icons.ASCII("– ") + mapping.Plural(len(names), "rule") + " did not match"
+	for n := len(names); n > 0; n-- {
+		line := count + ": " + strings.Join(names[:n], ", ")
+		if n < len(names) {
+			line += icons.ASCII(", …")
+		}
+		if lipgloss.Width(line) <= w {
+			return line
+		}
+	}
+	return ansi.Truncate(count, w, icons.ASCII("…"))
 }
 
 // goodForm is one way to show a good tuple in w columns, and whether it could
@@ -419,8 +426,37 @@ func listedTuple(t language.Tuple, w int) (string, bool) {
 }
 
 func textTuple(t language.Tuple, w int) (string, bool) {
-	text := withCondition(Glyph(icons.I().Check, tupleLineText(t)), t)
-	return actionStyle(t).Render(wrapText(style.SanitizeTerminal(text), w)), true
+	line := actionStyle(t).Render(Glyph(icons.I().Check, fmt.Sprintf("%-6s", actionOf(t)))) +
+		" " + paintPart(style.TupleUser, t.User) + "  " + paintPart(style.TupleRelation, t.Relation) +
+		"  " + paintPart(style.TupleObject, t.Object)
+	if cond := withCondition("", t); cond != "" {
+		line += actionStyle(t).Render(cond)
+	}
+	return wrapText(line, w), true
+}
+
+// paintPart draws one part of a tuple in that part's colour.
+func paintPart(c color.Color, s string) string { return viz.Fg(c, style.SanitizeTerminal(s)) }
+
+// paintTuple colours the parts of t where line spells them out, "user relation
+// object" and already sanitized. What surrounds them is drawn in around, when
+// it is not nil.
+func paintTuple(line string, t language.Tuple, around color.Color) string {
+	clean := style.SanitizeTerminal
+	before, after, ok := strings.Cut(line, clean(t.User)+" "+clean(t.Relation)+" "+clean(t.Object))
+	paint := func(s string) string {
+		if around == nil || s == "" {
+			return s
+		}
+		return viz.Fg(around, s)
+	}
+	if !ok {
+		return paint(line)
+	}
+	// The indent stays bare: wrapLine hangs a long line under it.
+	text := strings.TrimLeft(before, " ")
+	return before[:len(before)-len(text)] + paint(text) + paintPart(style.TupleUser, t.User) + " " +
+		paintPart(style.TupleRelation, t.Relation) + " " + paintPart(style.TupleObject, t.Object) + paint(after)
 }
 
 // isGuidedDiagnostic reports whether d is mapper's "must contain at least one

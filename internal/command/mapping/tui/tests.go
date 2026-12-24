@@ -74,7 +74,7 @@ func (r TestResults) mark(name string) string {
 }
 
 // notRun is the heading of a test screen whose mapping does not compile.
-const notRun = "The mapping must compile before tests run."
+const notRun = "The mapping must compile before tests run"
 
 // maxVerdictLines is how many reasons a verdict lists before it says how many
 // more there are.
@@ -89,13 +89,13 @@ func (r TestResults) verdict(name string) string {
 	o, ok := r.Outcomes[name]
 	switch {
 	case !ok:
-		return "Not run."
+		return "Not run"
 	case o.Passed:
-		return "Passes."
+		return "Passes"
 	}
 	reasons := failReasons(o)
 	for i, line := range reasons {
-		reasons[i] = style.SanitizeTerminal(line)
+		reasons[i] = paintReason(style.SanitizeTerminal(line), o)
 	}
 	reasons[0] = "Fails: " + reasons[0]
 	// An uncapped verdict squeezes the editor's rows out of the pane.
@@ -126,6 +126,17 @@ func FailReason(o mapping.TestOutcome) string {
 		return "not covered by a filter: " + mapping.TupleText(o.Uncovered[0], nil)
 	}
 	return "fails"
+}
+
+// paintReason colours the tuple a sanitized reason line names, if it is one of
+// o's.
+func paintReason(line string, o mapping.TestOutcome) string {
+	for _, t := range slices.Concat(o.Missing, o.Unexpected, o.Uncovered) {
+		if painted := paintTuple(line, t, nil); painted != line {
+			return painted
+		}
+	}
+	return line
 }
 
 // failReasons is every reason a test failed, the way the CLI prints them:
@@ -222,9 +233,13 @@ func (c *testList) sync() {
 		// Names, events and reasons all come from the user's own payloads.
 		title := style.SanitizeTerminal(Glyph(c.res.mark(tc.Name), tc.Name+c.took(tc.Name)))
 		desc := style.SanitizeTerminal(c.describe(i, tc))
+		shown := desc
+		if o, ok := c.res.Outcomes[tc.Name]; ok && c.own(i) && !o.Passed {
+			shown = paintReason(desc, o)
+		}
 		items = append(items, uilist.Item{
 			TitleText: title,
-			DescText:  desc,
+			DescText:  shown,
 			Filter:    title + " " + desc,
 			ID:        testID(i, c.own(i)),
 			Index:     i,
@@ -431,7 +446,7 @@ func (c *testList) heading() (string, string) {
 	title, sub := c.headingText()
 	if names := c.unsampled(); len(names) > 0 {
 		sub += "\n\nNo sample yet: " + style.SanitizeTerminal(strings.Join(names, ", ")) +
-			". Open the rule's trigger and press ctrl+e to pick one."
+			" · press ctrl+e in the rule's trigger to pick one"
 	}
 	return title, sub
 }
@@ -457,11 +472,11 @@ func (c *testList) headingText() (string, string) {
 	case !c.res.Compiled && slices.ContainsFunc(c.s.Doc.Rules, hasSample):
 		// A sample makes its test only once it evaluates, so the generated
 		// tests are gone from the list; say they are coming back.
-		return "Tests", notRun + " Generated tests return once it compiles."
+		return "Tests", "The mapping must compile before tests run or generated tests return"
 	case !c.res.Compiled:
 		return "Tests", notRun
 	case len(c.saved) == 0:
-		return "Tests", "Each test runs one event through the whole mapping."
+		return "Tests", "Each test runs one event through the whole mapping"
 	}
 	passed := 0
 	for _, o := range c.res.Outcomes {
@@ -469,7 +484,7 @@ func (c *testList) headingText() (string, string) {
 			passed++
 		}
 	}
-	return "Tests", fmt.Sprintf("%d of %d pass against the mapping as it is now.", passed, len(c.saved))
+	return "Tests", fmt.Sprintf("%d of %d pass against the mapping as it is now", passed, len(c.saved))
 }
 
 // hasSample reports whether r has a sample to generate a test from.

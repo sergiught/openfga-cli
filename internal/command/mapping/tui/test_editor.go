@@ -69,6 +69,9 @@ func (c *testEditor) rows() ([]picker.Item, []testRow) {
 	add := func(it picker.Item, ref testRow) {
 		// Every value here can come from the user's own event payload.
 		it.Title, it.Desc = style.SanitizeTerminal(it.Title), style.SanitizeTerminal(it.Desc)
+		if ref.kind == "tuple" {
+			it.Title = paintTuple(it.Title, tc.ExpectTuples[ref.i], nil)
+		}
 		items, refs = append(items, it), append(refs, ref)
 	}
 	add(picker.Item{Title: "Name", Desc: tc.Name}, testRow{kind: "name"})
@@ -335,7 +338,7 @@ func (c *testNameForm) View(width, height int) string {
 func (c *testNameForm) Keys() []string { return []string{"↵ save", "esc cancel"} }
 
 func (c *testNameForm) heading() (string, string) {
-	return "Test name", "What `ofga mappings test` calls this test."
+	return "Test name", "What `ofga mappings test` calls this test"
 }
 
 func (c *testNameForm) typing() bool { return true }
@@ -443,7 +446,7 @@ func (c *expectForm) View(width, height int) string {
 func (c *expectForm) Keys() []string { return []string{"tab next", "↵ add", "esc cancel"} }
 
 func (c *expectForm) heading() (string, string) {
-	return "Expected tuple", "A tuple the event must produce, written out as FGA stores it."
+	return "Expected tuple", "A tuple the event must produce, written out as FGA stores it"
 }
 
 func (c *expectForm) typing() bool { return true }

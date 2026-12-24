@@ -346,7 +346,7 @@ func (c *start) Keys() []string {
 }
 
 func (c *start) heading() (string, string) {
-	return "Mappings", "Open a mapping file, or start a new one."
+	return "Mappings", "Open a mapping file, or start a new one"
 }
 
 func (c *start) filtering() bool { return c.list.SettingFilter() }

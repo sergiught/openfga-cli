@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"image/color"
 	"slices"
 	"strings"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/picker"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // recipeView shows the worked mapping for a catalog event before anything is
@@ -147,9 +149,9 @@ func (c *recipeView) Keys() []string {
 func (c *recipeView) heading() (string, string) {
 	title := style.SanitizeTerminal(c.e.Type)
 	if !c.e.Recipe.Maps() {
-		return title, "Why this event maps to no tuples."
+		return title, "Why this event maps to no tuples"
 	}
-	return title, "A ready-made mapping for this event."
+	return title, "A ready-made mapping for this event"
 }
 
 // isDialog draws the view as a card: it concerns a rule that does not exist
@@ -212,9 +214,10 @@ func (c *recipeView) recipeMappingBlock(cw int) string {
 	// label, so a source path tacked onto the same line has nothing left to fit
 	// in and would run past cw. A path indented on the line below has the full
 	// cw to itself instead.
+	parts := map[string]color.Color{"user": style.TupleUser, "relation": style.TupleRelation, "object": style.TupleObject}
 	row := func(name, value, template string) []string {
 		return []string{
-			label.Render(name) + style.Value.Render(picker.Clamp(clean(value), cw-9)),
+			label.Render(name) + viz.Fg(parts[name], picker.Clamp(clean(value), cw-9)),
 			source.Render("  " + picker.Clamp(clean(sourcePath(template)), cw-2)),
 		}
 	}

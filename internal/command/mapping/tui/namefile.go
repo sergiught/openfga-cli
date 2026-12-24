@@ -86,7 +86,7 @@ func (c *nameFile) View(width, height int) string {
 func (c *nameFile) Keys() []string { return []string{"↵ create", "esc back"} }
 
 func (c *nameFile) heading() (string, string) {
-	return "Name the file", "Nothing is written until you save."
+	return "Name the file", "Nothing is written until you save"
 }
 
 func (c *nameFile) typing() bool { return true }

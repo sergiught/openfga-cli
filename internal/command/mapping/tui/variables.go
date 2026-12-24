@@ -123,7 +123,7 @@ func (c *varList) Keys() []string {
 }
 
 func (c *varList) heading() (string, string) {
-	return "Variables", "Name an expression once, then reuse it in tuples."
+	return "Variables", "Name an expression once, then reuse it in tuples"
 }
 
 func (c *varList) help() (string, string) {
@@ -241,7 +241,7 @@ func (c *varForm) Keys() []string {
 }
 
 func (c *varForm) heading() (string, string) {
-	return "Variable", "A name, and the expression it stands for."
+	return "Variable", "A name, and the expression it stands for"
 }
 
 func (c *varForm) typing() bool { return true }

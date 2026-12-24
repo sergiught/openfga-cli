@@ -150,7 +150,7 @@ func (c *triggerForm) Keys() []string {
 }
 
 func (c *triggerForm) heading() (string, string) {
-	return "Trigger", "Name the rule, and say which events it matches."
+	return "Trigger", "Name the rule, and say which events it matches"
 }
 
 func (c *triggerForm) typing() bool { return true }
