@@ -1388,9 +1388,9 @@ func (m *Model) populateProfiles() {
 	for _, name := range names {
 		p, _ := m.cli.Config.Get(name)
 		safeName := safeText(name)
-		desc := safeText(p.APIURL)
+		desc := safeURL(p.APIURL)
 		if u := m.addressInUse(name); u != "" {
-			desc = safeText(u)
+			desc = safeURL(u)
 		}
 		if name == m.profile {
 			desc = "active · " + desc
@@ -2723,6 +2723,11 @@ func tupleKeyFromDraft(vals []string) (openfga.TupleKey, error) {
 
 func safeText(s string) string {
 	return style.SanitizeTerminal(s)
+}
+
+// safeURL is a server's address made safe to draw, without any password in it.
+func safeURL(raw string) string {
+	return safeText(cli.RedactedURL(raw))
 }
 
 func safeMultiline(s string) string {

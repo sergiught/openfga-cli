@@ -229,7 +229,7 @@ func (m Model) failReason(err error) string {
 			}
 			return "Can't reach the token server at " + safeText(host)
 		}
-		return "Can't reach " + safeText(m.activeAPIURL())
+		return "Can't reach " + safeURL(m.activeAPIURL())
 	case errors.As(err, &apiErr) && apiErr.Message == "" && apiErr.Code == "" && apiErr.Response != nil:
 		return fmt.Sprintf("The server answered %d %s", apiErr.StatusCode(), http.StatusText(apiErr.StatusCode()))
 	case errors.As(err, &syntax):

@@ -313,7 +313,7 @@ func (m Model) sectionBody() string {
 			case m.connLost:
 				// The server is unreachable — don't invite a create that will
 				// just fail; point at retry (r) instead.
-				body = style.Failure.Render("Can't reach " + safeText(m.activeAPIURL()) + " — press r to retry")
+				body = style.Failure.Render("Can't reach " + safeURL(m.activeAPIURL()) + " — press r to retry")
 			default:
 				body = m.emptyState(icons.I().Store, "No stores yet", "[a] create a store")
 			}
@@ -1166,7 +1166,7 @@ func localClock(t time.Time) string { return t.Local().Format("15:04:05") }
 // that can't be reached is the reason there is none to select.
 func (m Model) noStoreBody() string {
 	if m.connLost {
-		return style.Failure.Render("Can't reach " + safeText(m.activeAPIURL()) + " — press 2, then r to retry")
+		return style.Failure.Render("Can't reach " + safeURL(m.activeAPIURL()) + " — press 2, then r to retry")
 	}
 	return style.Faint.Render("Select a store first (press 2)")
 }

@@ -214,6 +214,40 @@ func TestProfilesShowTheAddressInUse(t *testing.T) {
 	}
 }
 
+// A password in the API URL is a secret like any other: no screen draws it.
+func TestNoScreenDrawsThePasswordInTheAPIURL(t *testing.T) {
+	configtest.Isolate(t)
+	const address = "http://ann:s3cret@fga.internal:9000"
+	down := &url.Error{Op: "Post", URL: "http://fga.internal:9000", Err: errors.New("connection refused")}
+	for name, sessionURL := range map[string]string{"as saved": address, "another in use": address + "/other"} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestModel().(Model)
+			p, _ := m.cli.Config.Get(m.profile)
+			p.APIURL = address
+			m.cli.Config.Set(m.profile, p)
+			m.apiURL = sessionURL
+			m.populateProfiles()
+			m.section, m.focus = secProfiles, shell.FocusPanel
+			if got := plainView(m); strings.Contains(got, "s3cret") || !strings.Contains(got, "http://ann:xxxxx@fga.internal:9000") {
+				t.Errorf("profiles:\n%s", got)
+			}
+
+			if got := m.failReason(down); got != "Can't reach "+strings.Replace(sessionURL, "s3cret", "xxxxx", 1) {
+				t.Errorf("reason = %q", got)
+			}
+			m.storeID, m.storesLoaded, m.stores = "", false, nil
+			tm, _ := m.Update(storesLoadedMsg{err: down})
+			m = tm.(Model)
+			for _, sec := range []section{secStores, secTuples} {
+				m.section = sec
+				if got := plainView(m); strings.Contains(got, "s3cret") || !strings.Contains(got, "Can't reach") {
+					t.Errorf("section %v:\n%s", sec, got)
+				}
+			}
+		})
+	}
+}
+
 // With no store open, the reason is what the user has to act on.
 func TestNoStoreSaysWhy(t *testing.T) {
 	configtest.Isolate(t)
