@@ -278,7 +278,7 @@ func TestSelectionTintIsNilUnderMono(t *testing.T) {
 
 func TestAuroraSurfaces(t *testing.T) {
 	Apply(theme.Default())
-	if BgBase != lipgloss.Color("#0B0F14") || BgPanel != lipgloss.Color("#070A0E") || OnAccent != lipgloss.Color("#04161A") {
+	if BgBase != lipgloss.Color("#0B0F14") || BgPanel != lipgloss.Color("#141A24") || OnAccent != lipgloss.Color("#04161A") {
 		t.Errorf("aurora surfaces = %v %v %v", BgBase, BgPanel, OnAccent)
 	}
 }

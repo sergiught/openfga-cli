@@ -5,6 +5,9 @@ import (
 	"math"
 	"reflect"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAuroraRegisteredAndDefault(t *testing.T) {
@@ -138,6 +141,57 @@ func TestDarkVariantUnchanged(t *testing.T) {
 		got, ok := GetVariant(name, false)
 		if !ok || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: GetVariant(false) differs from Get", name)
+		}
+	}
+}
+
+// Base, panel, raised and highlight are told apart by their fill alone, and
+// text stays readable on each. Every step stands out more than the one before:
+// lighter on a dark background, darker on a light one.
+func TestSurfaces(t *testing.T) {
+	for _, name := range Names() {
+		if name == "mono" {
+			continue
+		}
+		for variant, light := range map[string]bool{"dark": false, "light": true} {
+			t.Run(name+"/"+variant, func(t *testing.T) {
+				th, ok := GetVariant(name, light)
+				require.True(t, ok)
+				violet := th.Violet
+				if violet == nil {
+					violet = th.Keyword
+				}
+				surfaces := []struct {
+					name  string
+					bg    color.Color
+					muted float64
+				}{
+					{"BgBase", th.BgBase, 4.5},
+					{"BgPanel", th.BgPanel, 4.5},
+					{"BgRaised", th.BgRaised, 3},
+					{"BgHighlight", th.BgHighlight, 3},
+				}
+				require.NotNil(t, th.BgOverlay)
+				prev := surfaces[0]
+				for i, s := range surfaces {
+					require.NotNil(t, s.bg, s.name)
+					assert.GreaterOrEqual(t, contrast(th.FgBase, s.bg), 7.0, "FgBase on %s", s.name)
+					assert.GreaterOrEqual(t, contrast(th.FgSubtle, s.bg), s.muted, "FgSubtle on %s", s.name)
+					if i == 0 {
+						continue
+					}
+					assert.GreaterOrEqual(t, contrast(s.bg, prev.bg), 1.04, "%s against %s", s.name, prev.name)
+					if light {
+						assert.Less(t, relLuminance(s.bg), relLuminance(prev.bg), "%s is darker than %s", s.name, prev.name)
+					} else {
+						assert.Greater(t, relLuminance(s.bg), relLuminance(prev.bg), "%s is lighter than %s", s.name, prev.name)
+					}
+					prev = s
+				}
+				for an, c := range map[string]color.Color{"Primary": th.Primary, "Violet": violet, "Error": th.Error} {
+					assert.GreaterOrEqual(t, contrast(th.OnAccent, c), 4.5, "OnAccent on %s", an)
+				}
+			})
 		}
 	}
 }
