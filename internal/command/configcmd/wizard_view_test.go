@@ -77,7 +77,7 @@ func TestWizardFooterGlyphsOffIsASCII(t *testing.T) {
 	send(m, key("down"))
 	send(m, key("enter"))
 	check("probe")
-	send(m, storesMsg{stores: nil})
+	send(m, storesMsg{attempt: m.attempt, stores: nil})
 	check("probed")
 	if out := sized(m, 90, 40); !strings.Contains(out, "*") || !strings.Contains(out, ".") {
 		t.Errorf("dots not drawn as * and .:\n%s", out)
@@ -117,7 +117,7 @@ func TestWizardConnectionErrorShowsTheReason(t *testing.T) {
 	for _, size := range [][2]int{{148, 39}, {46, 16}} {
 		m := newTestWizard(&fakeProber{})
 		toProbe(m)
-		send(m, storesMsg{err: errors.New(`Get "http://localhost:8080/stores": dial tcp [::1]:8080: connect: connection refused`)})
+		send(m, storesMsg{attempt: m.attempt, err: errors.New(`Get "http://localhost:8080/stores": dial tcp [::1]:8080: connect: connection refused`)})
 		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		if out := ansi.Strip(m.View().Content); !strings.Contains(out, "connection refused") {
 			t.Errorf("%dx%d: reason missing\n%s", size[0], size[1], out)

@@ -89,7 +89,7 @@ func TestWizardHappyPath(t *testing.T) {
 	}
 
 	// Simulate the async store probe completing successfully.
-	send(m, storesMsg{stores: fake.storeList})
+	send(m, storesMsg{attempt: m.attempt, stores: fake.storeList})
 	if !m.probed || m.connErr != nil {
 		t.Fatalf("probe should have succeeded: probed=%v err=%v", m.probed, m.connErr)
 	}
@@ -106,7 +106,7 @@ func TestWizardHappyPath(t *testing.T) {
 		t.Fatalf("expected model step, got %d", m.step)
 	}
 
-	send(m, modelsMsg{storeID: "01S1", models: fake.modelList})
+	send(m, modelsMsg{attempt: m.attempt, models: fake.modelList})
 	if m.modelLoading {
 		t.Fatal("models should have loaded")
 	}
@@ -139,7 +139,7 @@ func TestWizardProbeFailureFallsBackToManual(t *testing.T) {
 	send(m, key("down"))
 	send(m, key("enter")) // -> probe
 
-	send(m, storesMsg{err: errors.New("connection refused")})
+	send(m, storesMsg{attempt: m.attempt, err: errors.New("connection refused")})
 	if m.connErr == nil {
 		t.Fatal("expected a connection error")
 	}
@@ -185,7 +185,7 @@ func TestWizardSkipStoreGoesToReview(t *testing.T) {
 	send(m, key("down"))
 	send(m, key("down"))
 	send(m, key("enter")) // None -> probe
-	send(m, storesMsg{stores: fake.storeList})
+	send(m, storesMsg{attempt: m.attempt, stores: fake.storeList})
 	send(m, key("enter")) // -> store picker
 
 	// Picker items: alpha, "Enter manually", "Skip". Move to Skip (index 2).
@@ -236,7 +236,7 @@ func TestProberCommands(t *testing.T) {
 	}
 
 	mm, ok := m.probeModels("01S1")().(modelsMsg)
-	if !ok || mm.err != nil || mm.storeID != "01S1" || len(mm.models) != 1 {
+	if !ok || mm.err != nil || len(mm.models) != 1 {
 		t.Fatalf("probeModels returned %+v (ok=%v)", mm, ok)
 	}
 	if fake.gotStoreID != "01S1" {
@@ -273,12 +273,12 @@ func TestWizardRenderSmoke(t *testing.T) {
 	m.authForm.SetValues([]string{"secret-token"})
 	send(m, key("enter")) // -> probe (loading)
 	frame("probe (connecting)")
-	send(m, storesMsg{stores: fake.storeList})
+	send(m, storesMsg{attempt: m.attempt, stores: fake.storeList})
 	frame("probe (connected)")
 	send(m, key("enter")) // store picker
 	frame("store picker")
 	send(m, key("enter")) // pick docs-app -> model
-	send(m, modelsMsg{storeID: "01HZ1", models: fake.modelList})
+	send(m, modelsMsg{attempt: m.attempt, models: fake.modelList})
 	frame("model picker")
 	send(m, key("enter")) // latest -> review
 	frame("review")
@@ -338,6 +338,7 @@ func TestWizardEscFromManualStoreGoesBackToProbe(t *testing.T) {
 			send(m, key("down"))
 			send(m, key("down"))
 			send(m, key("enter")) // None -> probe
+			msg.attempt = m.attempt
 			send(m, msg)
 			send(m, key("enter")) // -> store step
 			if m.step != stepStore || !m.storeManual {
@@ -396,7 +397,7 @@ func TestWizardBackToEveryFormStepIsEditable(t *testing.T) {
 		send(m, key("down"))
 		send(m, key("down"))
 		send(m, key("enter")) // None -> probe
-		send(m, storesMsg{})
+		send(m, storesMsg{attempt: m.attempt})
 		send(m, key("enter")) // -> manual store step
 		send(m, key("a"))
 		send(m, key("enter")) // -> model step (offline: manual model)
@@ -414,7 +415,7 @@ func TestWizardBackToEveryFormStepIsEditable(t *testing.T) {
 		send(m, key("down"))
 		send(m, key("down"))
 		send(m, key("enter"))
-		send(m, storesMsg{err: errors.New("down")})
+		send(m, storesMsg{attempt: m.attempt, err: errors.New("down")})
 		send(m, key("enter"))
 		send(m, key("a"))
 		send(m, key("enter")) // -> manual model
@@ -478,6 +479,203 @@ func TestAuthFormRequiredChecksRunOnSubmitNotOnTab(t *testing.T) {
 			}
 			if !strings.Contains(f.FocusedError(), "enter a") {
 				t.Fatalf("submit must flag the empty required field, got %q", f.FocusedError())
+			}
+		})
+	}
+}
+
+const (
+	serverA = "http://a.example"
+	serverB = "http://b.example"
+)
+
+// newServersWizard answers each API URL with its own fake, on the welcome screen.
+func newServersWizard(servers map[string]*fakeProber) *wizardModel {
+	m := newTestWizard(&fakeProber{})
+	m.newProber = func(apiURL string, _ config.Auth, _ time.Duration) prober { return servers[apiURL] }
+	send(m, key("enter"))
+	return m
+}
+
+// connect submits apiURL with no auth and returns the probe's reply without
+// delivering it, so a test chooses when it arrives.
+func connect(t *testing.T, m *wizardModel, apiURL string) tea.Msg {
+	t.Helper()
+	m.connForm.SetValues([]string{apiURL})
+	send(m, key("enter"))
+	m.authPick.SetCursor(3) // None
+	_, cmd := m.Update(key("enter"))
+	return reply(t, cmd)
+}
+
+// reply runs a batched command and returns the answer it carries.
+func reply(t *testing.T, cmd tea.Cmd) tea.Msg {
+	t.Helper()
+	if cmd != nil {
+		if batch, ok := cmd().(tea.BatchMsg); ok {
+			for _, c := range batch {
+				switch msg := c().(type) {
+				case storesMsg, modelsMsg:
+					return msg
+				}
+			}
+		}
+	}
+	t.Fatal("no request was started")
+	return nil
+}
+
+func escTo(t *testing.T, m *wizardModel, s step) {
+	t.Helper()
+	for range 8 {
+		if m.step == s {
+			return
+		}
+		send(m, key("esc"))
+	}
+	t.Fatalf("esc never reached step %d, at %d", s, m.step)
+}
+
+func TestWizardIgnoresAnEarlierProbe(t *testing.T) {
+	servers := map[string]*fakeProber{
+		serverA: {storeList: []openfga.Store{{ID: "01A", Name: "from-a"}}, storesErr: errors.New("a says 500")},
+		serverB: {storeList: []openfga.Store{{ID: "01B", Name: "from-b"}}},
+	}
+	onlyB := func(t *testing.T, m *wizardModel) {
+		t.Helper()
+		if !m.probed || m.connErr != nil || len(m.stores) != 1 || m.stores[0].ID != "01B" {
+			t.Fatalf("probed=%v err=%v stores=%+v, want only B's", m.probed, m.connErr, m.stores)
+		}
+	}
+
+	t.Run("before the new reply", func(t *testing.T) {
+		m := newServersWizard(servers)
+		a := connect(t, m, serverA)
+		escTo(t, m, stepConnection)
+		b := connect(t, m, serverB)
+		send(m, a)
+		if m.probed || m.connErr != nil || m.stores != nil {
+			t.Fatalf("A's reply was taken: probed=%v err=%v stores=%+v", m.probed, m.connErr, m.stores)
+		}
+		send(m, b)
+		onlyB(t, m)
+	})
+	t.Run("after the new reply", func(t *testing.T) {
+		m := newServersWizard(servers)
+		a := connect(t, m, serverA)
+		escTo(t, m, stepConnection)
+		send(m, connect(t, m, serverB))
+		send(m, a)
+		onlyB(t, m)
+	})
+	t.Run("after stepping back, before a new probe", func(t *testing.T) {
+		m := newServersWizard(servers)
+		a := connect(t, m, serverA)
+		send(m, key("esc"))
+		send(m, a)
+		if m.probed || m.connErr != nil || m.stores != nil {
+			t.Fatalf("A's reply was taken: probed=%v err=%v stores=%+v", m.probed, m.connErr, m.stores)
+		}
+	})
+}
+
+func TestWizardIgnoresAnEarlierModelLoad(t *testing.T) {
+	// The same store ID on both servers, so the ID alone cannot tell them apart.
+	stores := []openfga.Store{{ID: "01S1", Name: "alpha"}}
+	servers := map[string]*fakeProber{
+		serverA: {storeList: stores, modelList: []openfga.AuthorizationModel{{ID: "01MA"}}},
+		serverB: {storeList: stores, modelList: []openfga.AuthorizationModel{{ID: "01MB"}}},
+	}
+	pickStore := func(t *testing.T, m *wizardModel) tea.Msg {
+		t.Helper()
+		send(m, key("enter")) // probe -> store picker
+		_, cmd := m.Update(key("enter"))
+		return reply(t, cmd)
+	}
+
+	t.Run("after stepping back", func(t *testing.T) {
+		m := newServersWizard(servers)
+		send(m, connect(t, m, serverA))
+		a := pickStore(t, m)
+		send(m, key("esc"))
+		send(m, a)
+		if !m.modelLoading || m.models != nil {
+			t.Fatalf("A's reply was taken: loading=%v models=%+v", m.modelLoading, m.models)
+		}
+	})
+	t.Run("on another server", func(t *testing.T) {
+		m := newServersWizard(servers)
+		send(m, connect(t, m, serverA))
+		a := pickStore(t, m)
+		escTo(t, m, stepConnection)
+		send(m, connect(t, m, serverB))
+		b := pickStore(t, m)
+		send(m, a)
+		if !m.modelLoading || m.models != nil {
+			t.Fatalf("A's reply was taken: loading=%v models=%+v", m.modelLoading, m.models)
+		}
+		send(m, b)
+		send(m, a)
+		if m.modelLoading || len(m.models) != 1 || m.models[0].ID != "01MB" {
+			t.Fatalf("loading=%v models=%+v, want only B's", m.modelLoading, m.models)
+		}
+	})
+}
+
+func TestWizardEscNeverOffersAnotherServersStores(t *testing.T) {
+	for name, b := range map[string]*fakeProber{
+		"failed":  {storesErr: errors.New("403")},
+		"refused": {storesErr: errors.New("connection refused")},
+		"empty":   {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newServersWizard(map[string]*fakeProber{
+				serverA: {storeList: []openfga.Store{{ID: "01A", Name: "from-a"}}},
+				serverB: b,
+			})
+			send(m, connect(t, m, serverA))
+			send(m, key("enter")) // -> A's store picker
+			escTo(t, m, stepConnection)
+			send(m, connect(t, m, serverB))
+			send(m, key("enter")) // -> manual store entry
+			send(m, key("esc"))
+			if m.step != stepProbe || strings.Contains(m.viewString(), "from-a") {
+				t.Fatalf("step = %d, want the probe step and none of A's stores:\n%s", m.step, m.viewString())
+			}
+		})
+	}
+}
+
+func TestWizardNoStoreDropsTheEarlierModel(t *testing.T) {
+	for name, skip := range map[string]func(*wizardModel){
+		"skip": func(m *wizardModel) {
+			send(m, key("down")) // manual
+			send(m, key("down")) // skip
+			send(m, key("enter"))
+		},
+		"blank ID": func(m *wizardModel) {
+			send(m, key("down"))
+			send(m, key("enter")) // manual
+			send(m, key("enter"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newServersWizard(map[string]*fakeProber{
+				serverA: {storeList: []openfga.Store{{ID: "01A"}}, modelList: []openfga.AuthorizationModel{{ID: "01MA"}}},
+				serverB: {storeList: []openfga.Store{{ID: "01B"}}},
+			})
+			send(m, connect(t, m, serverA))
+			send(m, key("enter")) // -> store picker
+			_, cmd := m.Update(key("enter"))
+			send(m, reply(t, cmd))
+			send(m, key("down"))
+			send(m, key("enter")) // pin 01MA -> review
+			escTo(t, m, stepConnection)
+			send(m, connect(t, m, serverB))
+			send(m, key("enter")) // -> store picker
+			skip(m)
+			if m.step != stepReview || m.values.storeID != "" || m.values.modelID != "" {
+				t.Fatalf("step=%d store=%q model=%q, want a review with neither", m.step, m.values.storeID, m.values.modelID)
 			}
 		})
 	}

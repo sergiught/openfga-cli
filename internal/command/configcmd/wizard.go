@@ -75,13 +75,14 @@ type prober interface {
 // --- async messages ---
 
 type storesMsg struct {
-	stores []openfga.Store
-	capped bool
-	err    error
+	attempt int // request it answers, to drop a stale response
+	stores  []openfga.Store
+	capped  bool
+	err     error
 }
 
 type modelsMsg struct {
-	storeID string // store the load ran against, to drop a stale response
+	attempt int // request it answers, to drop a stale response
 	models  []openfga.AuthorizationModel
 	err     error
 }
@@ -105,6 +106,10 @@ type wizardModel struct {
 	authForm *field.Form    // secret fields for the chosen method (nil for none)
 
 	spin spinner.Model
+
+	// attempt numbers the probes and model loads; a reply carrying any other
+	// number is about a server or store the user has since left.
+	attempt int
 
 	// probe state
 	probed  bool
@@ -173,13 +178,16 @@ func (m *wizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case storesMsg:
+		if msg.attempt != m.attempt {
+			return m, nil
+		}
 		m.probed = true
 		m.stores, m.capped, m.connErr = msg.stores, msg.capped, msg.err
 		return m, nil
 
 	case modelsMsg:
-		if msg.storeID != m.values.storeID {
-			return m, nil // stale response for a store we've moved off
+		if msg.attempt != m.attempt {
+			return m, nil
 		}
 		m.modelLoading = false
 		m.models, m.modelErr = msg.models, msg.err
@@ -354,7 +362,7 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 
 	case stepProbe:
 		m.probed, m.connErr, m.capped = false, nil, false
-		m.stores = nil
+		m.stores, m.models, m.modelErr = nil, nil, nil
 		return tea.Batch(m.spin.Tick, m.probeStores())
 
 	case stepStore:
@@ -381,6 +389,11 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 		m.modelLoading = true
 		m.models, m.modelErr = nil, nil
 		return tea.Batch(m.spin.Tick, m.probeModels(m.values.storeID))
+
+	case stepReview:
+		if m.values.storeID == "" {
+			m.values.modelID = "" // a model picked for an earlier store
+		}
 	}
 	return nil
 }
@@ -398,6 +411,7 @@ func (m *wizardModel) back() tea.Cmd {
 	case stepAuthDetails:
 		m.step = stepAuthMethod
 	case stepProbe:
+		m.attempt++ // the server may be about to change
 		// Back from the probe returns to auth (its method chooser or details).
 		if m.method == "" || m.method == config.AuthNone {
 			m.step = stepAuthMethod
@@ -415,6 +429,7 @@ func (m *wizardModel) back() tea.Cmd {
 			m.modelManual = false
 			return nil
 		}
+		m.attempt++ // the store may be about to change
 		return m.enter(stepStore)
 	case stepReview:
 		// Return to wherever review was reached from.
@@ -444,25 +459,29 @@ func (m *wizardModel) pickerKey(p *picker.Picker, k tea.KeyPressMsg) (tea.Cmd, b
 func (m *wizardModel) probeStores() tea.Cmd {
 	pr := m.newProber(m.values.apiURL, m.values.auth, m.timeout)
 	ctx := m.ctx
+	m.attempt++
+	attempt := m.attempt
 	return func() tea.Msg {
 		stores, err := pr.stores(ctx)
 		capped := false
 		if len(stores) > storeProbeCap {
 			stores, capped = stores[:storeProbeCap], true
 		}
-		return storesMsg{stores: stores, capped: capped, err: err}
+		return storesMsg{attempt: attempt, stores: stores, capped: capped, err: err}
 	}
 }
 
 func (m *wizardModel) probeModels(storeID string) tea.Cmd {
 	pr := m.newProber(m.values.apiURL, m.values.auth, m.timeout)
 	ctx := m.ctx
+	m.attempt++
+	attempt := m.attempt
 	return func() tea.Msg {
 		models, err := pr.models(ctx, storeID)
 		if len(models) > modelProbeCap {
 			models = models[:modelProbeCap]
 		}
-		return modelsMsg{storeID: storeID, models: models, err: err}
+		return modelsMsg{attempt: attempt, models: models, err: err}
 	}
 }
 
@@ -477,6 +496,7 @@ func (m *wizardModel) buildStoreStep() {
 	if m.connErr != nil || len(m.stores) == 0 {
 		// Nothing to pick from — go straight to manual entry.
 		m.storeManual = true
+		m.storePick = nil // one built for an earlier server must not come back
 		m.applyWidth()
 		return
 	}

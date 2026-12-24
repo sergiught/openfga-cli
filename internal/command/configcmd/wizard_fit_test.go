@@ -31,13 +31,13 @@ func fitSteps() map[string]func(m *wizardModel) {
 			send(m, key("down"))
 		}
 		send(m, key("enter"))
-		send(m, storesMsg{stores: stores})
+		send(m, storesMsg{attempt: m.attempt, stores: stores})
 		send(m, key("enter"))
 	}
 	toModel := func(m *wizardModel) {
 		toStore(m)
 		send(m, key("enter"))
-		send(m, modelsMsg{storeID: "01S1", models: []openfga.AuthorizationModel{
+		send(m, modelsMsg{attempt: m.attempt, models: []openfga.AuthorizationModel{
 			{ID: "01M1", SchemaVersion: "1.1"}, {ID: "01M2", SchemaVersion: "1.1"}, {ID: "01M3", SchemaVersion: "1.1"},
 		}})
 	}
@@ -52,7 +52,7 @@ func fitSteps() map[string]func(m *wizardModel) {
 		"probing":           func(m *wizardModel) { toProbe(m) },
 		"probe failed": func(m *wizardModel) {
 			toProbe(m)
-			send(m, storesMsg{err: errors.New("dial tcp 127.0.0.1:8080: connect: connection refused while reaching the server over the network")})
+			send(m, storesMsg{attempt: m.attempt, err: errors.New("dial tcp 127.0.0.1:8080: connect: connection refused while reaching the server over the network")})
 		},
 		"store picker": toStore,
 		"store manual": func(m *wizardModel) {
