@@ -47,6 +47,7 @@ type Recorder struct {
 	cap     int
 	index   int
 	full    bool
+	total   int // entries ever added, cleared ones too
 	notify  func()
 }
 
@@ -63,6 +64,7 @@ func (r *Recorder) Add(e Entry) {
 	r.mu.Lock()
 	r.entries[r.index] = e
 	r.index++
+	r.total++
 	if r.index >= r.cap {
 		r.index = 0
 		r.full = true
@@ -91,6 +93,24 @@ func (r *Recorder) Snapshot() []Entry {
 	copy(result, r.entries[r.index:])
 	copy(result[r.cap-r.index:], r.entries[:r.index])
 	return result
+}
+
+// Since returns the entries added after the first seen ones that the buffer
+// still holds, oldest first, and how many have been added in all.
+func (r *Recorder) Since(seen int) ([]Entry, int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	held := r.index
+	if r.full {
+		held = r.cap
+	}
+	n := max(min(r.total-seen, held), 0)
+	result := make([]Entry, n)
+	for i := range result {
+		result[i] = r.entries[(r.index-n+i+r.cap)%r.cap]
+	}
+	return result, r.total
 }
 
 // Len returns how many entries the buffer currently holds (0..capacity),

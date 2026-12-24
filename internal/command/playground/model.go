@@ -416,6 +416,17 @@ type Model struct {
 	connLost bool
 	// answer is how the server last answered; see heard.
 	answer serverAnswer
+	// rateLimitedUntil is when the SDK tries again after the API server's 429,
+	// zero while it is not limiting us. apiSeen is how many captured attempts
+	// have been read for it.
+	rateLimitedUntil time.Time
+	rateTicking      bool
+	apiSeen          int
+	// loadingGen is the generation of each section's load in flight, 0 for none,
+	// so that r does not start a second one. assertAsked is the model that
+	// Assertions load asked for. Changes has changesLoading instead.
+	loadingGen  [secAPILogs + 1]int
+	assertAsked string
 	// loadErr is why each section's last load failed, nil after a good one.
 	loadErr [secAPILogs + 1]error
 
@@ -802,7 +813,9 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 	}
 
 	m.renewReqCtx()
+	m.markLoading(secStores)
 	if storeID != "" {
+		m.markLoading(secModel, secTuples, secAssertions)
 		m.startChangesLoad() // for Init, which cannot mark it itself
 	}
 	m.qmode = 0
@@ -1955,6 +1968,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.beginLoad()
 	m.beginLoad()
 	m.beginLoad()
+	m.markLoading(secModel, secTuples, secAssertions)
 	changes := m.loadChanges()
 	return tea.Batch(extra,
 		loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen),
@@ -2400,12 +2414,14 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.queryGen++
 	m.cancelWhy()
 	m.assertGen++
+	m.markLoading(secStores)
 	cmds := []tea.Cmd{loadStoresCmd(m.ctx, m.client, m.storesGen)}
 	if m.storeID != "" {
 		m.beginLoad()
 		m.beginLoad()
 		m.beginLoad()
 		m.beginLoad()
+		m.markLoading(secModel, secTuples, secAssertions)
 		changes := m.loadChanges()
 		cmds = append(cmds,
 			m.startModelCmd(),
@@ -2554,6 +2570,51 @@ func (m *Model) endLoad() {
 		m.pendingLoads--
 	}
 	m.loading = m.pendingLoads > 0
+}
+
+// loadGen is the generation a current load of sec carries.
+func (m Model) loadGen(sec section) int {
+	switch sec {
+	case secStores:
+		return m.storesGen
+	case secModel:
+		return m.modelGen
+	case secTuples:
+		return m.tuplesGen
+	case secAssertions:
+		return m.assertLoadGen
+	}
+	return m.changesGen
+}
+
+// markLoading notes a load sent for each of secs under its current generation.
+// Bumping a generation leaves the mark behind, so a replaced load blocks nothing.
+func (m *Model) markLoading(secs ...section) {
+	for _, sec := range secs {
+		m.loadingGen[sec] = m.loadGen(sec)
+		if sec == secAssertions {
+			m.assertAsked = m.modelID
+		}
+	}
+}
+
+// loadLanded clears sec's mark when the answer is that of the marked load.
+func (m *Model) loadLanded(sec section, gen int) {
+	if !staleGen(gen, m.loadGen(sec)) {
+		m.loadingGen[sec] = 0
+	}
+}
+
+// sectionLoading reports a load in flight that r would only repeat.
+func (m Model) sectionLoading(sec section) bool {
+	if sec == secChanges {
+		return m.changesLoading == m.changesGen
+	}
+	// Assertions belong to a model: a load that named another one is replaced.
+	if sec == secAssertions && m.assertAsked != "" && m.assertAsked != m.modelID {
+		return false
+	}
+	return m.loadingGen[sec] == m.loadGen(sec)
 }
 
 // addressInUse is the server this session talks to when a flag or the

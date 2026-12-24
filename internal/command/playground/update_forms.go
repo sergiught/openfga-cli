@@ -190,6 +190,7 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.tupleFilters.request(f)
 			m.beginLoad()
 			m.tuplesGen++
+			m.markLoading(secTuples)
 			return m, m.tuplesReloadCmd()
 		case formWriteAssertion:
 			key, err := fga.ParseTuple(vals[0], vals[1], vals[2])

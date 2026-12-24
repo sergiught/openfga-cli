@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -48,6 +49,10 @@ func (m *Model) heard(err error) {
 // forgetFailures drops what went wrong with the store or profile being left.
 func (m *Model) forgetFailures() {
 	m.loadErr = [len(m.loadErr)]error{}
+	m.rateLimitedUntil = time.Time{}
+	if m.recorder != nil {
+		_, m.apiSeen = m.recorder.Since(m.apiSeen) // the old answers are not read again
+	}
 	if m.connLost || m.answer != answerOK {
 		m.connLost, m.answer = false, answerNone
 	}
@@ -56,6 +61,8 @@ func (m *Model) forgetFailures() {
 // connState is the connection pill's look and words.
 func (m Model) connState() (shell.ConnState, string) {
 	switch {
+	case !m.rateLimitedUntil.IsZero():
+		return shell.ConnOffline, "rate limited"
 	case m.connLost:
 		return shell.ConnLost, "connection lost"
 	case m.answer == answerRefused:

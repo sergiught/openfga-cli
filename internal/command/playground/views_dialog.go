@@ -332,7 +332,8 @@ func (m Model) dialogContent() (string, string) {
 	case m.section == secModel && m.modelPicking:
 		inner := m.modelsList.View()
 		if m.loading && len(m.models) == 0 {
-			inner = m.spinner.View() + " loading models…"
+			w, _ := m.sh.DialogSize()
+			inner = m.loadingLine("loading models…", w)
 		}
 		long, short := "↑↓ choose · / filter · enter load · esc cancel", "↑↓ · / · ↵ load · esc"
 		if text, _ := m.copyText(); text != "" && !m.modelsList.SettingFilter() {

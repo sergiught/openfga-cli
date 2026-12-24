@@ -182,11 +182,15 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			}
 			return m, nil
 		case "r":
+			if m.sectionLoading(secStores) {
+				return m, nil
+			}
 			m.beginLoad()
 			// A manual reload racing the refresh a create/delete already
 			// triggers (or another manual reload) must not let the older of
 			// the two overwrite the newer list.
 			m.storesGen++
+			m.markLoading(secStores)
 			m.dropOverviews()
 			return m, loadStoresCmd(m.ctx, m.client, m.storesGen)
 		}
@@ -251,9 +255,13 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			m.modelsGen++
 			return m, loadModelsCmd(m.reqCtx, m.client, m.storeID, m.modelsGen)
 		case "r":
+			if m.sectionLoading(secModel) {
+				return m, nil
+			}
 			if m.storeID != "" {
 				m.beginLoad()
 				m.modelGen++
+				m.markLoading(secModel)
 				return m, loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen)
 			}
 		case "v":
@@ -372,9 +380,13 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			}
 			return m, nil
 		case "r":
+			if m.sectionLoading(secTuples) {
+				return m, nil
+			}
 			if m.storeID != "" {
 				m.beginLoad()
 				m.tuplesGen++
+				m.markLoading(secTuples)
 				m.dropObjectTuples()
 				return m, m.tuplesReloadCmd()
 			}
@@ -385,6 +397,9 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 	case secChanges:
 		switch key {
 		case "r":
+			if m.sectionLoading(secChanges) {
+				return m, nil
+			}
 			if m.storeID != "" {
 				m.beginLoad()
 				m.changesGen++
@@ -600,9 +615,13 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			m.status = "running assertions…"
 			return m, runAssertionsCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, m.assertions, m.assertGen)
 		case "r":
+			if m.sectionLoading(secAssertions) {
+				return m, nil
+			}
 			if m.storeID != "" {
 				m.beginLoad()
 				m.assertLoadGen++
+				m.markLoading(secAssertions)
 				return m, loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen)
 			}
 		}

@@ -556,14 +556,20 @@ func TestAWriteDuringALoadCancelsItAndEnteringLoadsOnce(t *testing.T) {
 	wantNoSecondSearch(t, m)
 }
 
-func TestReloadingChangesCancelsTheRunningSearch(t *testing.T) {
+func TestReloadingChangesWaitsForTheRunningSearch(t *testing.T) {
 	m, requests := changesModel(t)
 	reload := func(m Model) (Model, tea.Cmd) {
 		nm, cmd := m.handleSectionKey("r", tea.KeyPressMsg{Code: 'r', Text: "r"})
 		return nm.(Model), cmd
 	}
-	m, first := reload(m)
-	m, _ = reload(m)
-	wantCancelled(t, first, requests)
+	nm, _ := m.Update(changesLoadedMsg{storeID: m.storeID, gen: m.changesGen, err: errors.New("boom")})
+	m, first := reload(nm.(Model))
+	m, second := reload(m)
+	if second != nil {
+		t.Fatal("r during a search must start no second one")
+	}
 	wantNoSecondSearch(t, m)
+	if msg := first().(changesLoadedMsg); errors.Is(msg.err, context.Canceled) || requests.Load() == 0 {
+		t.Fatalf("the running search was given up: %v", msg.err)
+	}
 }

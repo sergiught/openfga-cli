@@ -94,6 +94,9 @@ func (m Model) viewString() string {
 	}
 	if m.loading {
 		st.Spinner = m.spinner.View()
+		if st.Left != "" && !m.rateLimitedUntil.IsZero() {
+			st.Left = m.rateWords()
+		}
 	}
 	m.sh.SetTop("", "", style.Faint.Render(m.sectionStatus()))
 	m.sh.SetActions(acts)
@@ -300,7 +303,8 @@ func (m Model) sectionBody() string {
 		if len(m.stores) == 0 {
 			switch {
 			case m.loading:
-				body = m.spinner.View() + " loading stores…"
+				w, _ := m.contentSize()
+				body = m.loadingLine("loading stores…", w)
 			case m.loadErr[secStores] != nil:
 				body, _ = m.loadFailed(secStores, "stores")
 			case m.connLost:
@@ -321,7 +325,8 @@ func (m Model) sectionBody() string {
 		} else if m.storeID == "" {
 			body = m.noStoreBody()
 		} else if m.loading && len(m.graph.Types) == 0 {
-			body = m.spinner.View() + " loading model…"
+			w, _ := m.contentSize()
+			body = m.loadingLine("loading model…", w)
 		} else if failed, ok := m.loadFailed(secModel, "model"); ok && len(m.graph.Types) == 0 {
 			body = failed
 		} else if len(m.graph.Types) == 0 {
@@ -341,7 +346,8 @@ func (m Model) sectionBody() string {
 	case secTuples:
 		switch {
 		case m.loading && m.storeID != "" && len(m.tuples) == 0:
-			body = m.spinner.View() + " loading tuples…"
+			w, _ := m.contentSize()
+			body = m.loadingLine("loading tuples…", w)
 		case len(m.tuples) == 0:
 			body = m.tupleEmptyBody()
 		case len(m.tuplesList.Model.VisibleItems()) == 0 && !m.tuplesList.SettingFilter():
@@ -356,7 +362,8 @@ func (m Model) sectionBody() string {
 	case secChanges:
 		switch {
 		case m.loading && m.storeID != "" && len(m.changes) == 0:
-			body = m.spinner.View() + " loading changes…"
+			w, _ := m.contentSize()
+			body = m.loadingLine("loading changes…", w)
 		case len(m.changes) == 0:
 			body = m.changeEmptyBody()
 		case m.compact:
@@ -720,7 +727,7 @@ func (m Model) queryBody() string {
 	var core, full []string
 	switch {
 	case m.queryPendingGen != 0:
-		core = []string{m.spinner.View() + " running…"}
+		core = strings.Split(m.loadingLine("running…", w), "\n")
 		full = core
 	case m.answersDropped && !m.hasResult:
 		core = strings.Split(droppedAnswerNote(w), "\n")
@@ -1010,7 +1017,8 @@ func (m Model) assertionsBody() string {
 		return m.noStoreBody()
 	}
 	if m.loading && len(m.assertions) == 0 {
-		return m.spinner.View() + " loading…"
+		w, _ := m.contentSize()
+		return m.loadingLine("loading…", w)
 	}
 	if body, ok := m.loadFailed(secAssertions, "assertions"); ok && len(m.assertions) == 0 {
 		return body

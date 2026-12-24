@@ -290,6 +290,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// even auto-select a store id that doesn't exist there.
 		stale := staleGen(msg.gen, m.storesGen) || staleCancel(msg.err)
 		m.endLoad()
+		m.loadLanded(secStores, msg.gen)
 		if stale {
 			return m, nil
 		}
@@ -343,6 +344,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// dropped.
 		stale := staleStore(msg.storeID, m.storeID) || staleGen(msg.gen, m.modelGen) || staleCancel(msg.err)
 		m.endLoad()
+		m.loadLanded(secModel, msg.gen)
 		if stale {
 			return m, nil
 		}
@@ -356,6 +358,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.modelID = ""
 				m.beginLoad()
 				m.modelGen++
+				m.markLoading(secModel)
 				return m, loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen)
 			}
 			if isNoModels(msg.err) {
@@ -385,6 +388,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.section == secAssertions {
 				m.beginLoad()
 				m.assertLoadGen++
+				m.markLoading(secAssertions)
 				reload = loadAssertionsCmd(m.reqCtx, m.client, m.storeID, msg.modelID, m.assertLoadGen)
 			}
 		}
@@ -494,6 +498,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// can't clobber it.
 		m.beginLoad()
 		m.modelGen++
+		m.markLoading(secModel)
 		return m, tea.Batch(m.toasts.Push(toast.Success, m.status), loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen))
 
 	case modelsListedMsg:
@@ -516,6 +521,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tuplesLoadedMsg:
 		stale := staleStore(msg.storeID, m.storeID) || staleGen(msg.gen, m.tuplesGen) || staleCancel(msg.err)
 		m.endLoad()
+		m.loadLanded(secTuples, msg.gen)
 		if stale {
 			return m, nil // a load from a store we've since switched away from, or superseded by a newer reload
 		}
@@ -588,6 +594,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		stale := staleStore(msg.storeID, m.storeID) || staleGen(msg.gen, m.assertLoadGen) ||
 			staleModelKnown(msg.modelID, m.modelID) || staleCancel(msg.err)
 		m.endLoad()
+		m.loadLanded(secAssertions, msg.gen)
 		if stale {
 			return m, nil // a load from a store/model we've since switched away from, or superseded by a newer reload
 		}
@@ -753,6 +760,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Reload to confirm the write and reset the per-row badges.
 		m.beginLoad()
 		m.assertLoadGen++
+		m.markLoading(secAssertions)
 		return m, tea.Batch(m.toasts.Push(toast.Success, m.status),
 			loadAssertionsCmd(m.reqCtx, m.client, m.storeID, msg.modelID, m.assertLoadGen))
 
@@ -802,6 +810,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Reload, so that Assertions has the row.
 		m.beginLoad()
 		m.assertLoadGen++
+		m.markLoading(secAssertions)
 		return m, tea.Batch(cmd, loadAssertionsCmd(m.reqCtx, m.client, m.storeID, msg.modelID, m.assertLoadGen))
 
 	case resolutionMsg:
@@ -853,6 +862,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// the older of the two must not be allowed to win.
 		m.beginLoad()
 		m.storesGen++
+		m.markLoading(secStores)
 		// Sequenced explicitly: selectStore mutates m through a pointer (renewing
 		// reqCtx among other things), and Go orders only the function calls in an
 		// expression, not the plain read of m among them. Statements make the
@@ -916,6 +926,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Bump storesGen: this refresh must not lose a race to (or win one
 		// against) another in-flight stores dispatch out of order.
 		m.storesGen++
+		m.markLoading(secStores)
 		cmds = append(cmds, loadStoresCmd(m.ctx, m.client, m.storesGen))
 		return m, tea.Batch(cmds...)
 
@@ -960,6 +971,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = verb + " " + msg.label
 		m.beginLoad()
 		m.tuplesGen++
+		m.markLoading(secTuples)
 		// A write/delete also changes the store's change log, so the Changes
 		// pane must not keep showing pre-write data. An eager reload would
 		// cost requests after every mutation for a screen nobody has open.
@@ -1091,14 +1103,22 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.flash = false
 		return m, nil
 
+	case rateTickMsg:
+		if m.rateLeft() > 0 {
+			return m, rateTick()
+		}
+		m.rateTicking = false
+		return m, nil
+
 	case apiLogMsg:
+		tick := m.noteRateLimit()
 		if m.section == secAPILogs {
 			if m.apiLogSel > 0 {
 				m.apiLogSel++ // keep the pinned entry selected as newer ones arrive
 			}
 			m.refreshAPILogVP()
 		}
-		return m, nil
+		return m, tick
 
 	default:
 		// Field cursors blink via their own (non-key) messages. An active form
@@ -1698,6 +1718,7 @@ func (m Model) handleModelPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			// stale response overwrite the newer pick's graph/DSL.
 			m.beginLoad()
 			m.modelGen++
+			m.markLoading(secModel)
 			return m, loadModelByIDCmd(m.reqCtx, m.client, m.storeID, id, m.modelGen)
 		}
 		return m, nil
@@ -1789,6 +1810,7 @@ func (m Model) onEnterSection() (tea.Model, tea.Cmd) {
 		if m.storeID != "" && (m.assertions == nil || (m.modelID != "" && m.assertModelID != m.modelID)) {
 			m.beginLoad()
 			m.assertLoadGen++
+			m.markLoading(secAssertions)
 			return m, loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen)
 		}
 	case secAPILogs:

@@ -250,7 +250,7 @@ func (m Model) answerView(w, rows int, onForm bool) string {
 	var s string
 	switch r := m.result; {
 	case m.queryPendingGen != 0:
-		s = m.spinner.View() + " asking…"
+		s = m.loadingLine("asking…", w)
 	case m.answersDropped && !m.hasResult:
 		s = droppedAnswerNote(w)
 	case !m.resultShown() || onForm:
