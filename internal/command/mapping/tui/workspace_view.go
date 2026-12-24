@@ -89,33 +89,42 @@ func (w *workspace) mainTitle() string {
 	if titles := w.stacks[w.active].Titles(); len(titles) > 0 {
 		title = icons.ASCII(strings.Join(titles, " › "))
 	}
+	var dot string
 	if w.dirty {
-		title = icons.ASCII("● " + title)
+		dot = icons.ASCII("● ")
 	}
 	// Beside the preview the heading has the list's column only: the front of
 	// a long breadcrumb goes, never where the user is.
 	if w.active == paneRules && w.previewShown() {
 		mw, _ := w.mainSize()
-		if over := lipgloss.Width(title) - editorWidth(mw); over > 0 {
+		if over := lipgloss.Width(dot+title) - editorWidth(mw); over > 0 {
 			title = ansi.TruncateLeft(title, over+1, icons.ASCII("…"))
 		}
 	}
-	return title
+	return dot + title
 }
 
 // subtitle is the active pane's subtitle: its first paragraph beside the title
-// when it fits there, and what is left for the body.
+// when it fits there, and what is left for the body. Beside the preview one
+// that does not fit is dropped, so that it takes no rows from the component,
+// unless that is a form: ? types a character there, and the line is the help.
 func (w *workspace) subtitle() (beside, below string) {
 	if w.paneHidden() {
 		return "", ""
 	}
 	_, sub := w.stacks[w.active].Heading()
 	mw, _ := w.mainSize()
-	if w.active == paneRules && w.previewShown() {
+	narrowed := w.active == paneRules && w.previewShown()
+	if narrowed {
 		mw = editorWidth(mw)
 	}
 	first, rest, _ := strings.Cut(sub, "\n\n")
 	if strings.Contains(first, "\n") || lipgloss.Width(w.mainTitle())+2+lipgloss.Width(first) > mw {
+		// Filtering types too, but its line takes no help's place, and the
+		// list must not move when / is pressed.
+		if st := w.stacks[paneRules]; narrowed && (!st.Typing() || st.Filtering()) {
+			return "", ""
+		}
 		return "", sub
 	}
 	return first, rest
