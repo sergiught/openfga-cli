@@ -33,6 +33,7 @@ type Picker struct {
 	drawn []int  // the item of each row region in the last view
 	top   int    // first line of the last window
 	last  int    // the lowest top that window allowed
+	total int    // lines that window is cut from
 	held  bool   // the window stays at top instead of following the cursor
 }
 
@@ -54,6 +55,10 @@ func (p *Picker) Press(h hit.Hit) bool {
 func (p *Picker) Wheel(rows int) {
 	p.top, p.held = max(0, min(p.top+rows, p.last)), true
 }
+
+// Scroll is the first line of the last window of ViewRows and how many lines it
+// is cut from: what a scrollbar draws.
+func (p *Picker) Scroll() (top, total int) { return p.top, p.total }
 
 // New builds a picker over items, with the first row selected.
 func New(items []Item) *Picker { return &Picker{items: items} }
@@ -104,7 +109,7 @@ func (p *Picker) View(width int) string { return p.ViewRows(width, 0) }
 // or Press left the window.
 func (p *Picker) ViewRows(width, rows int) string {
 	lines, items := p.lines(width)
-	p.last = 0
+	p.last, p.total = 0, len(lines)
 	if rows > 0 && len(lines) > rows {
 		cursorAt, cursorLen := 0, 0
 		for at, i := range items {

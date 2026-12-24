@@ -14,8 +14,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/picker"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 // list is the store or model list on screen, or nil when there is none to filter.
@@ -102,7 +104,11 @@ func (m *wizardModel) applyFilter() {
 		}
 		at = slices.IndexFunc(items, func(it picker.Item) bool { return n == 0 || !isAction(it) })
 	}
-	p := picker.New(items)
+	name := "model"
+	if m.step == stepStore {
+		name = "store"
+	}
+	p := newList(name, items)
 	p.SetCursor(at)
 	m.setList(p)
 }
@@ -202,18 +208,42 @@ func (m *wizardModel) filterLine(cw int) string {
 		lipgloss.NewStyle().Foreground(style.Faintc).Render(count), cw, "")
 }
 
+// scrollTo puts the row of the scrollbar that was pressed or dragged to at its
+// place in the list.
+func (m *wizardModel) scrollTo(y int) {
+	p := m.shownList()
+	r, ok := m.hits.Find("scrollbar:list")
+	if p == nil || !ok {
+		return
+	}
+	top, total := p.Scroll()
+	p.Wheel(widget.ScrollAt(y, r.H, total) - top)
+}
+
+// scrolled draws the list in rows rows, with a scrollbar beside one that does
+// not fit.
+func scrolled(p *picker.Picker, cw, rows int) string {
+	if all, _ := p.Lines(cw); len(all) <= rows {
+		return p.ViewRows(cw, rows)
+	}
+	out := p.ViewRows(cw-2, rows)
+	top, total := p.Scroll()
+	return lipgloss.JoinHorizontal(lipgloss.Top, out, " ",
+		hit.Mark("scrollbar:list", widget.Scrollbar(rows, total, top)))
+}
+
 // listView draws the list in at most rows rows. Filtered, it keeps the height
 // of the whole list, so the card does not move under the typing.
 func (m *wizardModel) listView(p *picker.Picker, cw, rows int) string {
 	if !m.filtered() {
-		return p.ViewRows(cw, rows)
+		return scrolled(p, cw, rows)
 	}
 	want := min(lipgloss.Height(picker.New(m.items).View(cw)), rows)
 	var out string
 	if _, n := m.matching(); n == 0 {
-		out = lipgloss.NewStyle().Foreground(style.Faintc).Render("  no match") + "\n" + p.ViewRows(cw, rows-1)
+		out = lipgloss.NewStyle().Foreground(style.Faintc).Render("  no match") + "\n" + scrolled(p, cw, rows-1)
 	} else {
-		out = p.ViewRows(cw, rows)
+		out = scrolled(p, cw, rows)
 	}
 	return out + strings.Repeat("\n", max(want-lipgloss.Height(out), 0))
 }

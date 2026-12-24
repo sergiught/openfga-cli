@@ -17,6 +17,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/prompt"
 	"github.com/sergiught/openfga-cli/internal/readlimit"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 )
 
 // NewInit builds the top-level `ofga init` onboarding command. On a terminal it
@@ -294,7 +295,7 @@ func wizardEligible(cmd *cobra.Command, c *cli.CLI, tokenStdin bool) bool {
 func runInitWizard(cmd *cobra.Command, c *cli.CLI, seed wizardSeed) (*wizardValues, error) {
 	appearance.Detect(c)
 	m := newWizard(cmd.Context(), c.RequestTimeout, seed)
-	final, err := tea.NewProgram(m, tea.WithContext(cmd.Context())).Run()
+	final, err := tea.NewProgram(m, tea.WithContext(cmd.Context()), tea.WithFilter(hit.Filter)).Run()
 	if err != nil {
 		return nil, err
 	}

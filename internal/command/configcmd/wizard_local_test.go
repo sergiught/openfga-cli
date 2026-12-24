@@ -355,6 +355,7 @@ func TestWizardKeepsTheTypedSignInOnTheWayBack(t *testing.T) {
 			t.Fatalf("token = %q", m.values.auth.Token)
 		}
 		send(m, key("esc")) // there is no way back from Review but the rows
+		send(m, key("y"))   // the new token is not saved: that is asked first
 		if !m.cancelled {
 			t.Fatal("esc on Review did not cancel")
 		}

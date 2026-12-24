@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -16,9 +17,11 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/logo"
 	"github.com/sergiught/openfga-cli/internal/ui/picker"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 // --- view ---
@@ -49,6 +52,9 @@ func (m *wizardModel) info() stepInfo {
 	case stepModel:
 		return stepInfo{4, "Model", "Pick an authorization model."}
 	case stepReview:
+		if m.asking {
+			return stepInfo{5, "Review", "Leave without saving?"}
+		}
 		return stepInfo{5, "Review", "Save this profile?"}
 	}
 	return stepInfo{}
@@ -69,11 +75,14 @@ func authTitle(method string) string {
 func (m *wizardModel) View() tea.View {
 	v := tea.NewView(m.viewString())
 	v.AltScreen = true
+	v.MouseMode = tea.MouseModeAllMotion
 	v.BackgroundColor = style.ViewBackground()
 	return v
 }
 
+// viewString draws the screen and keeps the map of what can be pressed on it.
 func (m *wizardModel) viewString() string {
+	m.hits = hit.Map{}
 	if m.width < 44 || m.height < 16 {
 		msg := "terminal too small — need at least 44×16"
 		if icons.Current() == icons.ModeOff {
@@ -130,12 +139,69 @@ func (m *wizardModel) viewString() string {
 	}
 	body := m.stepBody(inner, max(rows, 1))
 
-	// style.Frame adds 6 columns of chrome (cw + 6) but this card has always
-	// rendered at cw + 4, so cw - 2 keeps the rendered size byte-identical.
-	card := style.Frame(header+body, inner)
+	// The buttons stand where style.Frame has its bottom padding, under a blank
+	// row when the body leaves one over.
+	gap := "\n"
+	if lipgloss.Height(body) < rows {
+		gap = "\n\n"
+	}
+	// Six columns of border and padding make the card cw + 4 wide.
+	card := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(style.Subtle).
+		Padding(1, 2, 0).
+		Width(inner + 6).
+		Render(header + body + gap + widget.ButtonRow(m.buttons(), inner))
 
-	block := strings.Repeat("\n", top) + card + "\n" + m.footer(info)
-	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Top, block)
+	block := strings.Repeat("\n", top) + hit.Area("panel", card) + "\n" + m.footer(info)
+	out, hits := hit.Scan(lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Top, block),
+		m.hover, style.HoverPaint)
+	m.hits = hits
+	return out
+}
+
+// buttons is the row at the foot of the card. Each sends the key it shows.
+func (m *wizardModel) buttons() []widget.Button {
+	if m.asking {
+		return []widget.Button{
+			{Label: "Stay", Key: "n", Focused: !m.leave},
+			{Label: "Leave", Key: "y", Main: true, Focused: m.leave},
+		}
+	}
+	back := widget.Button{Label: "Back", Key: "esc"}
+	next := widget.Button{Label: "Next", Key: "enter", Main: true}
+	if m.filtered() {
+		back.Label = "Clear"
+	}
+	switch m.step {
+	case stepWelcome:
+		back.Label, next.Label = "Cancel", "Begin"
+	case stepProbe:
+		next.Disabled = !m.probed
+	case stepStore, stepModel:
+		if m.filtered() && m.typing {
+			if _, n := m.matching(); n == 0 {
+				next.Label = "Done"
+			}
+		}
+		next.Disabled = m.step == stepModel && m.modelLoading
+	case stepReview:
+		if m.seed.existing {
+			back.Label = "Cancel"
+		}
+		save := widget.Button{ID: "do:save", Label: "Save", Main: true}
+		if m.seed.overwrite && !m.sameServer() {
+			save.Label = "Overwrite"
+		}
+		return []widget.Button{back, save}
+	}
+	// On a form of several fields enter only walks them, so Next submits it.
+	if f := m.activeForm(); f != nil {
+		if _, of := f.Position(); of > 1 {
+			next.ID, next.Key = "key:ctrl+s", ""
+		}
+	}
+	return []widget.Button{back, next}
 }
 
 // logoRows is the terminal height from which every step shows the logo.
@@ -194,7 +260,7 @@ func (m *wizardModel) stepBody(cw, rows int) string {
 	case stepConnection:
 		return m.formView(m.connForm, rows)
 	case stepAuthMethod:
-		return m.authPick.ViewRows(cw, rows)
+		return m.listView(m.authPick, cw, rows)
 	case stepAuthDetails:
 		return m.formView(m.authForm, rows)
 	case stepProbe:
@@ -204,6 +270,10 @@ func (m *wizardModel) stepBody(cw, rows int) string {
 	case stepModel:
 		return m.modelBody(cw, rows)
 	case stepReview:
+		if m.asking {
+			note := lipgloss.NewStyle().Foreground(style.Muted).Width(cw)
+			return clampRows(note.Render("Your changes to this profile are discarded."), rows)
+		}
 		return clampRows(m.reviewBody(cw), rows)
 	}
 	return ""
@@ -308,7 +378,7 @@ func (m *wizardModel) modelBody(cw, rows int) string {
 		if m.modelErr != nil {
 			note = style.Warn.Render(ansi.Truncate("Couldn't list models: "+style.SanitizeTerminal(reasonOf(m.modelErr)), cw, "…"))
 		}
-		return note + "\n\n" + m.modelPick.ViewRows(cw, rows-2)
+		return note + "\n\n" + m.listView(m.modelPick, cw, rows-2)
 	}
 	return m.listView(m.modelPick, cw, rows)
 }
@@ -327,10 +397,14 @@ func (m *wizardModel) reviewBody(cw int) string {
 			mark = lipgloss.NewStyle().Foreground(style.Primary).Render("▌ ")
 			key = key.Bold(true).Foreground(style.Fg)
 		}
-		if value == "" {
-			return mark + key.UnsetWidth().Render(label)
+		s := mark + key.UnsetWidth().Render(label)
+		if value != "" {
+			s = mark + key.Render(label) + "  " + style.Value.Render(picker.Clamp(value, cw-14))
 		}
-		return mark + key.Render(label) + "  " + style.Value.Render(picker.Clamp(value, cw-14))
+		if row < 0 {
+			return s
+		}
+		return hit.Mark("row:review:"+strconv.Itoa(row), style.GlassRows(s, cw))
 	}
 	var b strings.Builder
 	for i, r := range rows {
@@ -372,6 +446,9 @@ func (m *wizardModel) fitHints(move string, rest ...string) []string {
 func (m *wizardModel) footer(info stepInfo) string {
 	avail := m.contentWidth() + 2
 	hints := m.keys()
+	for i, h := range hints {
+		hints[i] = pressable(h)
+	}
 	for _, dots := range []string{m.dots(info.phase, true), m.dots(info.phase, false), ""} {
 		for n := len(hints); n >= 1; n-- {
 			if n < len(hints) && dots != "" {
@@ -397,6 +474,17 @@ func (m *wizardModel) footer(info stepInfo) string {
 		}
 	}
 	return "  " + ansi.Truncate(hints[0], avail, "…")
+}
+
+// pressable marks a footer hint that stands for one key.
+func pressable(hint string) string {
+	shown, _, _ := strings.Cut(ansi.Strip(hint), " ")
+	for key := range pressKeys {
+		if shown == widget.KeyName(key) {
+			return hit.Mark("key:"+key, hint)
+		}
+	}
+	return hint
 }
 
 func (m *wizardModel) dots(active int, label bool) string {
@@ -434,6 +522,9 @@ func (m *wizardModel) keys() []string {
 	hint := func(key, label string) string {
 		return lipgloss.NewStyle().Foreground(style.Primary).Render(icons.ASCII(key)) + " " +
 			lipgloss.NewStyle().Foreground(style.Muted).Render(label)
+	}
+	if m.asking {
+		return []string{hint("y", "leave"), hint("n", "stay")}
 	}
 	switch m.step {
 	case stepWelcome:

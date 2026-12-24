@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/picker"
 )
 
@@ -194,6 +197,18 @@ type wizardModel struct {
 	modelManual  bool
 	modelForm    *field.Form
 
+	// What the last view drew where, what the pointer is on, and whether it is
+	// dragging the scrollbar.
+	hits     hit.Map
+	hover    string
+	dragging bool
+
+	// What Review opened with, and the question asked before leaving other
+	// values behind: leave is which of its buttons has the focus.
+	opened wizardValues
+	asking bool
+	leave  bool
+
 	// outcome
 	done      bool
 	cancelled bool
@@ -211,6 +226,7 @@ func newWizard(ctx context.Context, timeout time.Duration, seed wizardSeed) *wiz
 		field.New("API URL", config.DefaultAPIURL).WithValidate(validateURL),
 	)
 	connForm.SetValues([]string{apiURL})
+	connForm.SetName("url")
 
 	sp := spinner.New(
 		spinner.WithSpinner(spinner.Dot),
@@ -239,6 +255,7 @@ func newWizard(ctx context.Context, timeout time.Duration, seed wizardSeed) *wiz
 		}
 		m.values.storeID = m.defaultStore()
 		m.values.modelID = m.defaultModel()
+		m.opened = m.values
 	}
 	return m
 }
@@ -280,7 +297,29 @@ func (m *wizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
+		m.hover = ""
 		return m.onKey(msg)
+
+	case tea.MouseClickMsg:
+		if msg.Button == tea.MouseLeft {
+			return m, m.click(msg.X, msg.Y)
+		}
+
+	case tea.MouseMotionMsg:
+		if m.dragging && msg.Button == tea.MouseLeft {
+			// Past either end of the bar, the drag holds that end.
+			if r, ok := m.hits.Find("scrollbar:list"); ok {
+				m.scrollTo(msg.Y - r.Y)
+			}
+			return m, nil
+		}
+		m.hover = m.HoverAt(msg.X, msg.Y)
+
+	case tea.MouseReleaseMsg:
+		m.dragging = false
+
+	case tea.MouseWheelMsg:
+		m.wheel(msg)
 
 	case tea.PasteMsg:
 		if f := m.activeForm(); f != nil {
@@ -291,6 +330,101 @@ func (m *wizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// HoverAt is the region on a cell; Hovered is the one lit.
+func (m *wizardModel) HoverAt(x, y int) string {
+	h, _ := m.hits.Press(x, y)
+	return h.ID
+}
+
+func (m *wizardModel) Hovered() string { return m.hover }
+
+// pressKeys is the key each pressable key sends.
+var pressKeys = map[string]tea.KeyPressMsg{
+	"enter":  {Code: tea.KeyEnter},
+	"esc":    {Code: tea.KeyEsc},
+	"ctrl+s": {Code: 's', Mod: tea.ModCtrl},
+	"/":      {Code: '/', Text: "/"},
+	"y":      {Code: 'y', Text: "y"},
+	"n":      {Code: 'n', Text: "n"},
+}
+
+// press sends key the way the keyboard would.
+func (m *wizardModel) press(key string) tea.Cmd {
+	_, cmd := m.onKey(pressKeys[key])
+	return cmd
+}
+
+func (m *wizardModel) click(x, y int) tea.Cmd {
+	h, ok := m.hits.Press(x, y)
+	if !ok {
+		// A press outside the card takes the question away.
+		if _, inside := m.hits.Area(x, y); m.asking && !inside {
+			m.asking = false
+		}
+		return nil
+	}
+	if key, ok := strings.CutPrefix(h.ID, "key:"); ok {
+		return m.press(key)
+	}
+	switch h.ID {
+	case "do:save":
+		m.row = rowSave
+		return m.press("enter")
+	case "scrollbar:list":
+		m.dragging = true
+		m.scrollTo(h.Y)
+		return nil
+	}
+	if s, ok := strings.CutPrefix(h.ID, "row:review:"); ok {
+		if row, err := strconv.Atoi(s); err == nil {
+			m.row = row
+			return m.press("enter")
+		}
+	}
+	if p := m.shownList(); p != nil && p.Press(h) {
+		m.typing = false // a pressed row is chosen, not just a filter closed
+		return m.press("enter")
+	}
+	if f := m.activeForm(); f != nil {
+		cmd, _ := f.Press(h)
+		return cmd
+	}
+	return nil
+}
+
+// wheel scrolls the list or form of the card under the pointer.
+func (m *wizardModel) wheel(msg tea.MouseWheelMsg) {
+	rows := 3
+	switch msg.Button {
+	case tea.MouseWheelUp:
+		rows = -rows
+	case tea.MouseWheelDown:
+	default:
+		return
+	}
+	if _, ok := m.hits.Area(msg.X, msg.Y); !ok {
+		return
+	}
+	if p := m.shownList(); p != nil {
+		p.Wheel(rows)
+	} else if f := m.activeForm(); f != nil {
+		f.Wheel(rows)
+	}
+}
+
+// shownList is the list of choices on screen, or nil.
+func (m *wizardModel) shownList() *picker.Picker {
+	switch {
+	case m.step == stepAuthMethod:
+		return m.authPick
+	case m.step == stepStore && !m.storeManual:
+		return m.storePick
+	case m.step == stepModel && !m.modelManual && !m.modelLoading:
+		return m.modelPick
+	}
+	return nil
 }
 
 // activeForm is the form taking text on the current step, or nil when the step
@@ -318,6 +452,11 @@ func (m *wizardModel) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+c":
 		m.cancelled = true
 		return m, tea.Quit
+	}
+	if m.asking {
+		return m, m.answer(k.String())
+	}
+	switch k.String() {
 	case "esc":
 		if m.filtered() {
 			m.clearFilter()
@@ -383,6 +522,28 @@ func (m *wizardModel) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// answer takes a key for the question asked before leaving.
+func (m *wizardModel) answer(key string) tea.Cmd {
+	switch key {
+	case "tab", "shift+tab", "left", "right":
+		m.leave = !m.leave
+		return nil
+	case "enter":
+		if !m.leave {
+			m.asking = false
+			return nil
+		}
+	case "y":
+	case "n", "esc":
+		m.asking = false
+		return nil
+	default:
+		return nil
+	}
+	m.cancelled = true
+	return tea.Quit
 }
 
 // openRow sets off from Review to the step that edits the chosen row. The
@@ -535,6 +696,7 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 			m.authForm.Resume()
 		} else {
 			m.authForm, m.authFormFor = m.newAuthForm(), built
+			m.authForm.SetName("auth")
 		}
 		m.applyWidth()
 		return m.authForm.Init()
@@ -557,6 +719,7 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 		m.modelForm = field.NewForm(
 			field.New("Authorization Model ID", "leave blank for latest"),
 		)
+		m.modelForm.SetName("model")
 		if id := m.defaultModel(); id != "" {
 			m.modelForm.SetValues([]string{id})
 		}
@@ -625,6 +788,10 @@ func (m *wizardModel) back() tea.Cmd {
 	case stepReview:
 		// An existing profile starts here, so there is nowhere to go back to.
 		if m.seed.existing {
+			if !reflect.DeepEqual(m.values, m.opened) {
+				m.asking, m.leave, m.hover = true, false, ""
+				return nil
+			}
 			m.cancelled = true
 			return tea.Quit
 		}
@@ -686,6 +853,7 @@ func (m *wizardModel) probeModels(storeID string) tea.Cmd {
 func (m *wizardModel) buildStoreStep() {
 	m.storeManual = false
 	m.storeForm = field.NewForm(field.New("Store ID", "leave blank to skip"))
+	m.storeForm.SetName("store")
 	def := m.defaultStore()
 	if def != "" {
 		m.storeForm.SetValues([]string{def})
@@ -711,7 +879,7 @@ func (m *wizardModel) buildStoreStep() {
 	if def != "" && !slices.ContainsFunc(items, func(it picker.Item) bool { return it.Value == def }) {
 		items = append([]picker.Item{{Title: "Unlisted store", Desc: style.SanitizeTerminal(def), Value: def}}, items...)
 	}
-	m.items, m.storePick = items, picker.New(items)
+	m.items, m.storePick = items, newList("store", items)
 	// Pre-select the flag's or the profile's store; a profile saved with no
 	// store starts on Skip.
 	if _, today := m.today(); def != "" || today || m.sameServer() {
@@ -742,7 +910,7 @@ func (m *wizardModel) buildModelPicker() {
 		items = append(items, picker.Item{Title: style.SanitizeTerminal(def), Desc: "not in the list", Value: def})
 	}
 	items = append(items, picker.Item{Title: "Enter a model ID manually", Value: valManual})
-	m.items, m.modelPick = items, picker.New(items)
+	m.items, m.modelPick = items, newList("model", items)
 	if def != "" {
 		for i, it := range items {
 			if it.Value == def {
@@ -1042,7 +1210,14 @@ func (p clientProber) models(ctx context.Context, storeID string) ([]openfga.Aut
 
 // --- auth form assembly ---
 
-func newAuthPicker() *picker.Picker { return picker.New(authItems()) }
+func newAuthPicker() *picker.Picker { return newList("auth", authItems()) }
+
+// newList is a picker whose rows can be pressed.
+func newList(name string, items []picker.Item) *picker.Picker {
+	p := picker.New(items)
+	p.SetName(name)
+	return p
+}
 
 func authItems() []picker.Item {
 	return []picker.Item{
