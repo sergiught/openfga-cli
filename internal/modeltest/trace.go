@@ -225,8 +225,7 @@ type usersetSearch struct {
 	conditions func(object, relation string) (map[string][]string, error)
 	contextual []*openfgav1.TupleKey
 	answers    map[[3]string]bool
-	rules      map[string]*fga.ResNode // unexpanded, for certain
-	budget     int                     // checks and expansions left, shared by the whole explanation
+	budget     int // checks and expansions left, shared by the whole explanation
 	// short is set, for good, once a lookup is refused for want of budget or
 	// fails. From then on no chain goes through a "but not": whatever was not
 	// seen there may be what shuts the user out.
@@ -246,7 +245,7 @@ func newUsersetSearch(
 ) *usersetSearch {
 	s := &usersetSearch{
 		user: r.User, resolver: resolver, expand: expand, ask: ask, conditions: conditions,
-		contextual: r.ContextualTuples, answers: map[[3]string]bool{}, rules: map[string]*fga.ResNode{},
+		contextual: r.ContextualTuples, answers: map[[3]string]bool{},
 		budget: traceSearchBudget,
 	}
 	s.resolver.Check = func(user, relation, object string) bool {
@@ -327,12 +326,9 @@ func (s *usersetSearch) certain(subject, relation, object string) (holds, known 
 	if !conditioned {
 		return true, true
 	}
-	rule := s.rules[object+"#"+relation]
+	rule := s.expandWithin(object, relation)
 	if rule == nil {
-		if rule = s.expandWithin(object, relation); rule == nil {
-			return false, false
-		}
-		s.rules[object+"#"+relation] = rule
+		return false, false
 	}
 	ok, known := s.check(subject, relation, object)
 	if !known {
