@@ -500,6 +500,13 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if i := slices.IndexFunc(vals[:n], func(v string) bool { return strings.TrimSpace(v) == "" }); i >= 0 {
 			return refuse(i, requiredQueryFields(mode, m.graph))
 		}
+		if m.knownNoModel() {
+			m.qform.FocusIndex(focus)
+			m.qform.SetCarets(carets)
+			m.refreshQuerySuggestions()
+			m.refuseNoModel()
+			return m, nil
+		}
 		// A relation the object's type lacks could only come back as an error.
 		// With no model loaded there is nothing to judge it by.
 		if mode != "list-relations" && len(m.graph.Types) > 0 {
@@ -572,6 +579,10 @@ func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 	m.qform.Blur()
 	m.refreshQuerySuggestions()
 	mode := queryModes[m.qmode]
+	if m.knownNoModel() {
+		m.refuseNoModel()
+		return m, nil
+	}
 	var rels []string
 	if mode == "list-relations" {
 		_, _, object := queryParts(mode, h.vals)

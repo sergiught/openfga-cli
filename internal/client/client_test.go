@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -651,5 +652,52 @@ func TestMeterCountsARequestResentByTheRetryLayerTwice(t *testing.T) {
 	_ = resp.Body.Close()
 	if attempts.Load() != 2 || m.Requests() != 2 {
 		t.Fatalf("attempts = %d, metered = %d, want 2 and 2", attempts.Load(), m.Requests())
+	}
+}
+
+// A missing condition value is answered with a 500 that no retry can change.
+func TestNoRetryForMissingContext(t *testing.T) {
+	const marker = `{"code":"internal_error","message":"tuple 'document:1#viewer@user:anne' is missing context parameters '[current_time]'"}`
+	for _, c := range []struct {
+		name     string
+		status   int
+		body     string
+		attempts int32
+	}{
+		{"missing context", http.StatusInternalServerError, marker, 1},
+		{"another 500", http.StatusInternalServerError, `{"message":"it broke"}`, idempotentRetryMaxAttempts},
+		{"another status", http.StatusBadGateway, marker, idempotentRetryMaxAttempts},
+		{"longer than the peek", http.StatusInternalServerError, strings.Repeat("x", retryPeekLimit) + marker, idempotentRetryMaxAttempts},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var attempts atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				attempts.Add(1)
+				w.WriteHeader(c.status)
+				_, _ = io.WriteString(w, c.body)
+			}))
+			defer srv.Close()
+
+			rt := &idempotentRetryTransport{base: http.DefaultTransport, wait: noWait}
+			req, err := http.NewRequest(http.MethodPost, srv.URL+"/stores/s/check", strings.NewReader(`{}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := rt.RoundTrip(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			got, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := attempts.Load(); n != c.attempts {
+				t.Errorf("requests = %d, want %d", n, c.attempts)
+			}
+			if string(got) != c.body {
+				t.Errorf("body is %d bytes, want %d", len(got), len(c.body))
+			}
+		})
 	}
 }

@@ -175,6 +175,8 @@ const (
 	idempotentRetryMaxAttempts = 3
 	idempotentRetryMinWait     = time.Second
 	idempotentRetryMaxWait     = 30 * time.Second
+	// retryPeekLimit is how much of a 500 is read to see what it says.
+	retryPeekLimit = 64 << 10
 )
 
 // idempotentRetryStatus is the set of 5xx statuses retried by
@@ -268,7 +270,7 @@ func (t *idempotentRetryTransport) RoundTrip(req *http.Request) (*http.Response,
 			return resp, err
 		}
 		lastAttempt := attempt == idempotentRetryMaxAttempts-1
-		if lastAttempt || !idempotentRetryStatus[resp.StatusCode] {
+		if lastAttempt || !idempotentRetryStatus[resp.StatusCode] || isMissingContext(resp) {
 			return resp, nil
 		}
 		_, _ = io.Copy(io.Discard, resp.Body)
@@ -278,6 +280,21 @@ func (t *idempotentRetryTransport) RoundTrip(req *http.Request) (*http.Response,
 		}
 	}
 	return resp, nil
+}
+
+// isMissingContext reports a 500 that says a condition was not given a value it
+// needs: the same request gets the same answer, so it is not worth repeating.
+// What is read to find out is put back for the caller.
+func isMissingContext(resp *http.Response) bool {
+	if resp.StatusCode != http.StatusInternalServerError {
+		return false
+	}
+	head, _ := io.ReadAll(io.LimitReader(resp.Body, retryPeekLimit))
+	resp.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
+	return bytes.Contains(head, []byte("missing context parameters"))
 }
 
 // isIdempotentRPC reports whether req is safe to retry on a 5xx: any GET/HEAD,
