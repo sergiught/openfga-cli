@@ -524,9 +524,9 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 		return m.connForm.Init()
 
 	case stepAuthDetails:
-		// Rebuilding would put the profile's values back over edited ones.
+		// Rebuilding would put the starting values back over typed ones.
 		built := m.method + " " + trimURL(m.values.apiURL)
-		if (m.seed.existing || m.trip != nil) && m.authForm != nil && m.authFormFor == built {
+		if m.authForm != nil && m.authFormFor == built {
 			m.authForm.Resume()
 		} else {
 			m.authForm, m.authFormFor = m.newAuthForm(), built
@@ -574,6 +574,10 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 				t.modelID = ""
 			}
 			m.values.modelID = t.modelID
+		}
+		// A trip that never showed the sign-in leaves the form as it found it.
+		if m.trip != nil && m.authForm == nil {
+			m.authForm, m.authFormFor = m.trip.authForm, m.trip.authFormFor
 		}
 		m.trip, m.row = nil, rowSave
 	}
@@ -802,13 +806,17 @@ func (m *wizardModel) today() (wizardValues, bool) {
 }
 
 // carried is the sign-in a choice of method starts from: today's, else the
-// profile's.
+// profile's. Back on a new profile's own form, it is the one already entered,
+// so that a secret left blank stays.
 func (m *wizardModel) carried(method string) (config.Auth, bool) {
 	if t, ok := m.today(); ok && cmp.Or(t.auth.Method, config.AuthNone) == method {
 		return t.auth, true
 	}
 	if m.keeps(method) {
 		return m.seed.auth, true
+	}
+	if m.trip == nil && m.values.auth.Method == method && m.authFormFor == method+" "+trimURL(m.values.apiURL) {
+		return m.values.auth, true
 	}
 	return config.Auth{}, false
 }
