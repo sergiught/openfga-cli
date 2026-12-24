@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -187,6 +188,13 @@ func TestSurfaces(t *testing.T) {
 						assert.Greater(t, relLuminance(s.bg), relLuminance(prev.bg), "%s is lighter than %s", s.name, prev.name)
 					}
 					prev = s
+				}
+				// A 256-colour terminal rounds each fill to its palette.
+				seen := map[ansi.IndexedColor]string{}
+				for _, s := range surfaces {
+					i := ansi.Convert256(s.bg)
+					assert.Empty(t, seen[i], "%s and %s are both colour %d of 256", seen[i], s.name, i)
+					seen[i] = s.name
 				}
 				for an, c := range map[string]color.Color{"Primary": th.Primary, "Violet": violet, "Error": th.Error} {
 					assert.GreaterOrEqual(t, contrast(th.OnAccent, c), 4.5, "OnAccent on %s", an)

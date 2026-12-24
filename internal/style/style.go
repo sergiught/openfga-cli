@@ -60,9 +60,9 @@ var (
 	Muted       color.Color
 	Faintc      color.Color
 	BgBase      color.Color
-	BgPanel     color.Color // sidebar column
-	BgRaised    color.Color // main pane, cards (old BgPanel call sites move here)
-	BgHighlight color.Color // chips, badges, keycaps
+	BgPanel     color.Color // sidebar, rail, side panel
+	BgRaised    color.Color // fields, buttons, command bar
+	BgHighlight color.Color // buttons, chips, selected row, under the pointer
 	BgOverlay   color.Color // dialog scrim/shadow
 	Subtle      color.Color
 	Green       color.Color
