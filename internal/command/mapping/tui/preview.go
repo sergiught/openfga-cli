@@ -169,6 +169,9 @@ func (c *Preview) View(w, rows int) string {
 	if c.showsPayload() {
 		c.head = c.label
 	}
+	if window == "" {
+		c.head = "" // no row of it is drawn, so its name would head the evaluation
+	}
 
 	var b strings.Builder
 	if window != "" {

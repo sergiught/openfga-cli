@@ -596,3 +596,16 @@ func TestListedTuplesHaveTheirPartColours(t *testing.T) {
 		viz.Fg(style.TupleRelation, "owner"), viz.Fg(style.TupleObject, "doc:0"),
 	})
 }
+
+// With no row left for the file, its name would head the evaluation.
+func TestAPreviewWithNoRoomForTheFileNamesNoFile(t *testing.T) {
+	p := previewOn(testsDoc(), Focus{})
+	p.View(60, 30)
+	if head, _ := p.Heading(); head != "mapping.yaml" {
+		t.Fatalf("heading = %q", head)
+	}
+	p.View(60, 2)
+	if head, notes := p.Heading(); head != "" || len(notes) != 0 {
+		t.Fatalf("heading = %q %q, want none", head, notes)
+	}
+}
