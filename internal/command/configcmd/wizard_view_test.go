@@ -165,7 +165,7 @@ func assertMark(t *testing.T, size, out string) {
 		}
 	}
 	col := left + logo.MarkWidth + 3
-	for row, text := range map[int]string{4: "OpenFGA", 5: "set up the ofga CLI"} {
+	for row, text := range map[int]string{4: "ofga", 5: "connect the CLI to an OpenFGA server"} {
 		at, _, found := strings.Cut(lines[top+row], text)
 		if !found || lipgloss.Width(at) != col {
 			t.Fatalf("%s: %q should start at column %d of logo row %d\n%s", size, text, col, row, out)

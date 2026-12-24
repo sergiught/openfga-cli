@@ -98,9 +98,9 @@ func (m *wizardModel) viewString() string {
 	// line, then neither. The richest one that fits the card's width and whose
 	// card holds the whole body wins; when none does, the body is windowed into
 	// what the tightest tier leaves.
-	name := style.Gradient("OpenFGA")
+	name := style.Gradient("ofga")
 	mark := lipgloss.JoinHorizontal(lipgloss.Center, strings.Join(logo.Mark(1), "\n"), "   ",
-		name+"\n"+style.Faint.Render("set up the ofga CLI"))
+		name+"\n"+style.Faint.Render("connect the CLI to an OpenFGA server"))
 	tiers := []string{
 		mark + "\n\n" + head + "\n\n",
 		name + "\n\n" + head + "\n\n",
