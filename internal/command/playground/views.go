@@ -102,10 +102,7 @@ func (m Model) viewString() string {
 			}
 		}
 	}
-	// On the row it shares with the command bar, how to run outranks which
-	// field this is.
-	crowded := m.height < 24 && m.section == secQuery && m.editing && m.queryStripNarrow()
-	if dlgBody == "" && !crowded {
+	if dlgBody == "" {
 		st.Position = m.positionText() // a dialog's own hints stand alone on the row
 	}
 	if m.loading {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -371,4 +372,86 @@ func TestTheWheelMovesAListWithoutChoosing(t *testing.T) {
 	m = wheelID(t, m, "list:tuples", 2)
 	assert.Equal(t, before, m.tuplesList.Model.Index())
 	assert.NotEqual(t, shown, seen(m))
+}
+
+// A sidebar that lay over the content gives the focus back when it is put away,
+// so the panel keeps its keys and q does not quit from it.
+func TestPuttingTheOpenSidebarAwayGivesTheFocusBack(t *testing.T) {
+	ways := map[string]func(*testing.T, Model) Model{
+		"press outside": func(t *testing.T, m Model) Model { return clickID(t, m, "do:sidebar-outside") },
+		"esc":           func(t *testing.T, m Model) Model { return press(t, m, "esc") },
+		"button":        func(t *testing.T, m Model) Model { return clickID(t, m, "sidebar") },
+		"ctrl+b":        func(t *testing.T, m Model) Model { return press(t, m, "ctrl+b") },
+	}
+	for name, away := range ways {
+		for _, focus := range []shell.Focus{shell.FocusPanel, shell.FocusSidebar} {
+			m := playground(t, 90, 24)
+			m = clickID(t, m, nav(secTuples))
+			m.focus = focus
+			m = clickID(t, m, "sidebar")
+			require.Equal(t, shell.SidebarOver, m.sh.SidebarShown(), name)
+
+			m = away(t, m)
+			assert.NotEqual(t, shell.SidebarOver, m.sh.SidebarShown(), name)
+			assert.Equal(t, focus, m.focus, name)
+		}
+	}
+}
+
+func TestAPressOnTheFilterFieldStartsTypingFromAnyFocus(t *testing.T) {
+	for _, focus := range []shell.Focus{shell.FocusPanel, shell.FocusSidebar} {
+		m := playground(t, 150, 42)
+		m = clickID(t, m, nav(secTuples))
+		m.focus = focus
+		m = clickID(t, m, "key:/")
+		require.True(t, m.filterTyping())
+		m = press(t, m, "a")
+
+		m = clickID(t, m, "key:/")
+		assert.True(t, m.filterTyping())
+		assert.Equal(t, "a", m.tuplesList.Model.FilterValue(), "the second press types nothing")
+	}
+}
+
+func TestAPressElsewhereLeavesTheFilterAndKeepsIt(t *testing.T) {
+	for _, id := range []string{"row:tuples:0", "list:tuples", "bar", nav(secStores), "crumb:store"} {
+		m := playground(t, 150, 42)
+		m = clickID(t, m, nav(secTuples))
+		m = press(t, m, "/")
+		m = press(t, m, "a")
+
+		m = clickID(t, m, id)
+		assert.False(t, m.filterTyping(), id)
+		assert.True(t, m.tuplesList.FilterApplied(), id)
+		assert.Equal(t, "a", m.tuplesList.Model.FilterValue(), id)
+	}
+}
+
+func TestAStatusMessageNeverPushesOutTheMainHint(t *testing.T) {
+	for _, width := range []int{40, 48, 60, 80, 100} {
+		m := playground(t, width, 30)
+		m = clickID(t, sized(t, m, 150, 30), nav(secTuples))
+		m = sized(t, m, width, 30)
+		acts, _ := m.footerActions()
+		require.NotEmpty(t, acts)
+		main := "key:" + shell.KeyToken(acts[0].Key+" "+acts[0].Label)
+		quiet := regionIDs(m)
+
+		m.mutationStatus = "writing tuple user:somebody-with-a-long-name viewer document:roadmap…"
+		got := regionIDs(m)
+		assert.Contains(t, got, main, "at %d", width)
+		if slices.Contains(quiet, "key:?") {
+			assert.Contains(t, got, "key:?", "at %d", width)
+		}
+		rows := strings.Split(seen(m), "\n")
+		if status := rows[len(rows)-1]; strings.Contains(status, "writing") {
+			assert.Contains(t, status, "roadmap…", "the message is shown whole or not at all, at %d", width)
+		}
+	}
+}
+
+func TestAShortTitleRowDropsTheSubtitle(t *testing.T) {
+	m := playground(t, 90, 30)
+	m = clickID(t, m, nav(secStores))
+	assert.NotContains(t, seen(m), "isolated sets")
 }

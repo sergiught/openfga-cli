@@ -274,13 +274,20 @@ func (s *Shell) renderStatusActions(w int) string {
 	if pw > 0 {
 		room -= pw + 2
 	}
-	extra := strings.TrimSpace(s.status.Spinner + " " + s.status.Left)
-	ew := 0
-	if extra != "" {
-		ew = lipgloss.Width(extra)
+	// The first action is the main one. The position gives way rather than push
+	// it out, and then it stands alone.
+	most := len(segs)
+	if pw > 0 && most > 0 && widths[0] > room {
+		room += pw + 2
+		pos, pw, most = "", 0, 1
 	}
-	// Actions drop first (whole pairs, from the right); then the status text
-	// is truncated.
+	extra := strings.TrimSpace(s.status.Spinner + " " + s.status.Left)
+	ew := lipgloss.Width(extra)
+	// A status text is left out whole rather than push the main action out.
+	if ew > 0 && (most == 0 && ew > room || most > 0 && ew+2+widths[0] > room) {
+		extra, ew = "", 0
+	}
+	// Actions drop from the right, whole pairs, to make room for the status text.
 	need := func(n, ew int) int {
 		w := ew
 		for i := 0; i < n; i++ {
@@ -292,7 +299,7 @@ func (s *Shell) renderStatusActions(w int) string {
 		return w
 	}
 	fit := func(ew int) int {
-		n := len(segs)
+		n := most
 		for n > 0 && need(n, ew) > room {
 			n--
 		}
@@ -301,9 +308,6 @@ func (s *Shell) renderStatusActions(w int) string {
 	n := fit(ew)
 	// Status text comes and goes; what it pushes out for a moment is not dropped.
 	s.setHeadHints(fit(0))
-	if ew > room {
-		extra = ansi.Truncate(extra, max(room, 0), "…")
-	}
 	if n < len(segs) {
 		right = markMore(right)
 	}

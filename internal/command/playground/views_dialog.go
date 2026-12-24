@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
@@ -514,4 +515,23 @@ func (m Model) splitRows(hint string) (head, form int) {
 	avail := h - extra
 	head = min(formHeadRows(m.formKind), max(avail-2, 0))
 	return head, max(avail-head, 1)
+}
+
+// hintToken is the key a hint names, "" for one that names none.
+func hintToken(hint string) string {
+	if rest, ok := strings.CutPrefix(hint, "enter "); ok {
+		hint = "↵ " + rest
+	}
+	return shell.KeyToken(hint)
+}
+
+// pressable marks each hint of a dialog footer that names one key.
+func pressable(hints string) string {
+	parts := strings.Split(hints, " · ")
+	for i, p := range parts {
+		if tok := hintToken(ansi.Strip(p)); tok != "" {
+			parts[i] = hit.Mark("type:"+tok, p)
+		}
+	}
+	return strings.Join(parts, " · ")
 }

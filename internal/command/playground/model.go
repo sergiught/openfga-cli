@@ -308,6 +308,7 @@ type Model struct {
 
 	section    section
 	focus      shell.Focus // FocusSidebar (tab selection) or FocusPanel (right pane)
+	overFocus  shell.Focus // the focus a sidebar lying over the content took
 	compact    bool        // Tuples/Changes/Assertions render as a dense full-width list (session-only)
 	detailFull bool        // narrow windows: the selected row's detail shown full-width in place of the list (esc returns)
 	sh         *shell.Shell
