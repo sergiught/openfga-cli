@@ -1,11 +1,14 @@
 package shell
 
 import (
+	"slices"
 	"strings"
+	"unicode"
 
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
@@ -38,8 +41,6 @@ func isExitHint(h string) bool {
 // and the last (conventionally "? help"), plus the screen's exit hint (esc or
 // q) when it would otherwise be dropped, which can make four. With no
 // "? help" (a field has the keys) the exit hint stands in for the last one.
-// Mouse hit-testing and the footer both use it, so a clickable keycap is
-// always a visible one.
 func StatusHints(keys []string) []string {
 	if len(keys) <= maxStatusHints {
 		return keys
@@ -73,20 +74,91 @@ func markMore(hints []string) []string {
 	return out
 }
 
-// dropLowestHint removes the lowest-priority hint: the earliest one that is
-// neither the exit hint nor "? help".
-func dropLowestHint(hints []string) []string {
-	for i, h := range hints {
-		if h != helpHint && !isExitHint(h) {
+// dropLastHint removes the rightmost hint that is neither the exit hint nor
+// "? help".
+func dropLastHint(hints []string) []string {
+	for i := len(hints) - 1; i >= 0; i-- {
+		if h := hints[i]; h != helpHint && h != moreHint && !isExitHint(h) {
 			return append(append([]string{}, hints[:i]...), hints[i+1:]...)
 		}
 	}
 	return hints
 }
 
-func (s *Shell) renderStatus() string {
+// KeyToken is the key a footer hint such as "a add" or "↵ run" sends when
+// pressed, "" when the hint does not name a single key ("↑↓ move",
+// "j/k scroll").
+func KeyToken(hint string) string {
+	key, _, _ := strings.Cut(strings.TrimSpace(hint), " ")
+	switch {
+	case key == "↵":
+		return "enter"
+	case key == "esc", key == "tab", key == "shift+tab", key == "space":
+		return key
+	case strings.HasPrefix(key, "ctrl+") && len(key) == len("ctrl+x"):
+		return key
+	case len(key) == 1 && unicode.IsPrint(rune(key[0])):
+		return key
+	}
+	return ""
+}
+
+// hintView draws one footer hint, pressable when it names a single key.
+func (s *Shell) hintView(hint, seg string) string {
+	key := KeyToken(hint)
+	if key == "" {
+		return seg
+	}
+	id := "key:" + key
+	if slices.Contains(s.status.Typing, hint) {
+		id = "type:" + key
+	}
+	s.hints[id] = hint
+	return hit.Mark(id, seg)
+}
+
+// keyHint is a "key label" hint as the footer writes it.
+func (s *Shell) keyHint(hint string) string {
+	key, desc, _ := strings.Cut(icons.ASCII(hint), " ")
+	if desc == "" && key == "esc" {
+		desc = "back"
+	}
+	seg := lipgloss.NewStyle().Foreground(style.Muted).Render(key)
+	if desc != "" {
+		seg += " " + style.Faint.Render(desc)
+	}
+	return s.hintView(hint, seg)
+}
+
+func (s *Shell) joinHints(hints []string) string {
+	parts := make([]string, len(hints))
+	for i, h := range hints {
+		parts[i] = s.keyHint(h)
+	}
+	return strings.Join(parts, style.Faint.Render(" · "))
+}
+
+// renderFoot is the command bar over the status row, or the one row they share
+// on a short terminal.
+func (s *Shell) renderFoot() string {
+	if s.height >= shortHeight {
+		return s.renderBar() + "\n" + s.renderStatus(s.width)
+	}
+	if s.bar.Typing {
+		s.setHeadHints(0)
+		s.hints = map[string]string{}
+		return s.renderBar()
+	}
+	short := s.renderShortBar()
+	return short + s.renderStatus(max(s.width-lipgloss.Width(short), 0))
+}
+
+// renderStatus is the status row, w cells wide: the mode chip, the progress and
+// position, then the hints.
+func (s *Shell) renderStatus(w int) string {
+	s.hints = map[string]string{}
 	if len(s.actions) > 0 {
-		return s.renderStatusActions()
+		return s.renderStatusActions(w)
 	}
 	s.setHeadHints(0)
 	left := ""
@@ -95,64 +167,48 @@ func (s *Shell) renderStatus() string {
 	}
 	pos := style.Faint.Render(s.status.Position)
 	pw := lipgloss.Width(pos)
-	avail := max(s.width-lipgloss.Width(left)-pw-3, 0)
+	if pw > 0 {
+		pw += 2
+	}
+	avail := max(w-lipgloss.Width(left)-pw-2, 0)
 	hints := StatusHints(s.status.Keys)
-	render := func(hs []string) (string, []int) {
-		var parts []string
-		var starts []int
-		x := 0
-		sep := style.Faint.Render(" · ")
-		for i, h := range hs {
-			key, desc, _ := strings.Cut(icons.ASCII(h), " ")
-			if desc == "" && key == "esc" {
-				desc = "back"
+	width := func(hs []string) int { return lipgloss.Width(s.joinHints(hs)) }
+	if width(hints) > avail {
+		for width(hints) > avail {
+			next := dropLastHint(hints)
+			if len(next) == len(hints) {
+				break
 			}
-			seg := lipgloss.NewStyle().Foreground(style.Muted).Render(key)
-			if desc != "" {
-				seg += " " + style.Faint.Render(desc)
-			}
-			if i > 0 {
-				x += 3
-			}
-			starts = append(starts, x)
-			x += lipgloss.Width(seg)
-			parts = append(parts, seg)
+			hints = next
 		}
-		return strings.Join(parts, sep), starts
-	}
-	txt, starts := render(hints)
-	dropped := false
-	for lipgloss.Width(txt) > avail {
-		next := dropLowestHint(hints)
-		if len(next) == len(hints) {
-			break
-		}
-		hints, dropped = next, true
-		txt, starts = render(hints)
-	}
-	if dropped {
 		hints = markMore(hints)
-		txt, starts = render(hints)
 	}
-	if s.status.Left != "" || s.status.Spinner != "" {
-		extra := strings.TrimSpace(s.status.Spinner + " " + s.status.Left)
-		if room := avail - lipgloss.Width(txt) - 3; room > 4 {
-			txt += style.Faint.Render(" · " + ansi.Truncate(extra, room, "…"))
+	// Help stands at the far end.
+	help := ""
+	if n := len(hints); n > 0 && (hints[n-1] == helpHint || hints[n-1] == moreHint) {
+		help, hints = s.keyHint(hints[n-1]), hints[:n-1]
+	}
+	hw := lipgloss.Width(help)
+	if hw > 0 {
+		hw += 2
+	}
+	txt := s.joinHints(hints)
+	extra := strings.TrimSpace(s.status.Spinner + " " + s.status.Left)
+	if extra != "" {
+		if room := avail - hw - lipgloss.Width(txt) - 2; room > 4 {
+			extra = style.Faint.Render(ansi.Truncate(extra, room, "…")) + "  "
+		} else {
+			extra = ""
 		}
 	}
-	txt = ansi.Truncate(txt, avail, "…")
-
-	s.statusRow = s.height - 1
-	s.keySpans = s.keySpans[:0]
-	base := 1 + lipgloss.Width(left)
-	for i, h := range hints {
-		start := base + starts[i]
-		end := base + lipgloss.Width(icons.ASCII(strings.Join(hints[:i+1], " · ")))
-		s.keySpans = append(s.keySpans, keySpan{start: start, end: end, hint: h})
+	if pw > 0 {
+		pos += "  "
 	}
-	lw := lipgloss.Width(left) + lipgloss.Width(txt)
-	gap := max(s.width-1-1-lw-pw, 1)
-	return ansi.Truncate(" "+left+txt+strings.Repeat(" ", gap)+pos+" ", s.width, "")
+	line := " " + left + extra + pos + ansi.Truncate(txt, max(avail-hw, 0), "…")
+	if help != "" {
+		line += strings.Repeat(" ", max(w-1-lipgloss.Width(line)-lipgloss.Width(help), 1)) + help
+	}
+	return ansi.Truncate(line+strings.Repeat(" ", max(w-lipgloss.Width(line), 0)), w, "")
 }
 
 // fitPosition shortens a footer position text of " · "-separated segments to
@@ -169,11 +225,11 @@ func fitPosition(pos string, max int) string {
 	return pos
 }
 
-// renderStatusActions draws the footer when actions are set: mode chip, the
-// actions, then the exit hint and "? help" from Status.Keys on the right, then
-// the position. Actions drop from the right, whole pairs, before the exit hint
-// or help are touched.
-func (s *Shell) renderStatusActions() string {
+// renderStatusActions draws the footer when actions are set: mode chip,
+// status text, position and the actions, then the exit hint and "? help" from
+// Status.Keys on the right. Actions drop from the right, whole pairs, before
+// the exit hint or help are touched.
+func (s *Shell) renderStatusActions(w int) string {
 	left := ""
 	if s.status.Mode != "" {
 		left = style.Badge(s.status.Mode, style.Primary) + " "
@@ -191,48 +247,22 @@ func (s *Shell) renderStatusActions() string {
 			break
 		}
 	}
-	// buildRight lays out the right-hand block and its per-key column offsets.
-	buildRight := func(right []string) (txt string, starts, ends []int) {
-		var parts []string
-		rx := 0
-		for i, h := range right {
-			key, desc, _ := strings.Cut(icons.ASCII(h), " ")
-			if desc == "" && key == "esc" {
-				desc = "back"
-			}
-			seg := lipgloss.NewStyle().Foreground(style.Muted).Render(key)
-			if desc != "" {
-				seg += " " + style.Faint.Render(desc)
-			}
-			if i > 0 {
-				rx += 3
-			}
-			starts = append(starts, rx)
-			rx += lipgloss.Width(seg)
-			ends = append(ends, rx)
-			parts = append(parts, seg)
-		}
-		return strings.Join(parts, style.Faint.Render(" · ")), starts, ends
-	}
-	rtxt, rstarts, rends := buildRight(right)
-	rw := lipgloss.Width(rtxt)
+	rw := lipgloss.Width(s.joinHints(right))
 	// The position is dropped whole, segment by segment from the right, rather
-	// than left to be cut mid-word by the final truncation: the narrowest line
-	// is the margins, the left chip, one gap, the right block, the two cells
-	// before the position and the position itself.
-	pos := style.Faint.Render(fitPosition(s.status.Position, s.width-lipgloss.Width(left)-rw-5))
+	// than left to be cut mid-word by the final truncation.
+	pos := style.Faint.Render(fitPosition(s.status.Position, w-lipgloss.Width(left)-rw-5))
 	pw := lipgloss.Width(pos)
 
 	segs := make([]string, len(s.actions))
 	widths := make([]int, len(s.actions))
 	for i, a := range s.actions {
 		key, label := icons.ASCII(a.Key), icons.ASCII(a.Label)
-		segs[i] = lipgloss.NewStyle().Foreground(style.Primary).Render(key) + " " +
-			lipgloss.NewStyle().Foreground(style.Muted).Render(label)
+		segs[i] = s.hintView(a.Key+" "+a.Label, lipgloss.NewStyle().Foreground(style.Primary).Render(key)+" "+
+			lipgloss.NewStyle().Foreground(style.Muted).Render(label))
 		widths[i] = lipgloss.Width(key) + 1 + lipgloss.Width(label)
 	}
-	// 2 margin cells, 2 between actions and the right block, 2 before the position.
-	room := s.width - 2 - lipgloss.Width(left) - rw - 2
+	// 2 margin cells, 2 between actions and the right block, 2 after the position.
+	room := w - 2 - lipgloss.Width(left) - rw - 2
 	if pw > 0 {
 		room -= pw + 2
 	}
@@ -267,47 +297,18 @@ func (s *Shell) renderStatusActions() string {
 		extra = ansi.Truncate(extra, max(room, 0), "…")
 	}
 	if n < len(segs) {
-		// Same width as "? help", so rw and every span above stay valid.
 		right = markMore(right)
-		rtxt, rstarts, rends = buildRight(right)
 	}
+	var parts []string
 	if extra != "" {
-		extra = style.Faint.Render(extra)
+		parts = append(parts, style.Faint.Render(extra))
 	}
-
-	s.statusRow = s.height - 1
-	s.keySpans = s.keySpans[:0]
-	base := 1 + lipgloss.Width(left)
-	x := base + lipgloss.Width(extra)
-	for i := 0; i < n; i++ {
-		if i > 0 || extra != "" {
-			x += 2
-		}
-		s.keySpans = append(s.keySpans, keySpan{start: x, end: x + widths[i], hint: s.actions[i].Key + " " + s.actions[i].Label})
-		x += widths[i]
-	}
-	atxt := strings.Join(segs[:n], "  ")
-	if extra != "" && n > 0 {
-		atxt = extra + "  " + atxt
-	} else {
-		atxt = extra + atxt
-	}
-
-	tail := 1
 	if pw > 0 {
-		tail = pw + 3
+		parts = append(parts, pos)
 	}
-	rbase := s.width - tail - rw
-	if pw == 0 {
-		rbase = s.width - 1 - rw
-	}
-	for i, h := range right {
-		s.keySpans = append(s.keySpans, keySpan{start: rbase + rstarts[i], end: rbase + rends[i], hint: h})
-	}
-	gap := max(rbase-base-lipgloss.Width(atxt), 1)
-	line := " " + left + atxt + strings.Repeat(" ", gap) + rtxt
-	if pw > 0 {
-		line += "  " + pos
-	}
-	return ansi.Truncate(line+" ", s.width, "")
+	parts = append(parts, segs[:n]...)
+	line := " " + left + strings.Join(parts, "  ")
+	rtxt := s.joinHints(right)
+	line += strings.Repeat(" ", max(w-1-lipgloss.Width(line)-lipgloss.Width(rtxt), 1)) + rtxt
+	return ansi.Truncate(line+" ", w, "")
 }

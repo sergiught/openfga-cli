@@ -1,0 +1,294 @@
+package shell
+
+import (
+	"strings"
+	"testing"
+
+	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+)
+
+// framed is a shell with everything the frame draws.
+func framed(w, h int) *Shell {
+	s := New()
+	s.SetSize(w, h)
+	s.SetSidebar([]NavItem{
+		{Label: "Profiles", Icon: "◉", Key: "1", Group: "Setup"},
+		{Label: "Stores", Icon: "▣", Key: "2", Group: "Setup", Badge: "3"},
+		{Label: "Tuples", Icon: "⊞", Key: "4", Group: "Data", Badge: "64", Active: true},
+		{Label: "Query", Icon: "?", Key: "6", Group: "Verify"},
+		{Label: "API log", Icon: "≡", Key: "9", Group: "Logs"},
+	})
+	s.SetTopBar(TopBar{
+		Profile: TopSeg{Text: "playground"}, Store: TopSeg{Text: "github"}, Model: TopSeg{Text: "01MA"},
+		Conn: ConnOnline, ConnLabel: "connected",
+	})
+	s.SetMain("Tuples", "BODYCELL")
+	s.SetCommandBar(CommandBar{Prompt: "Go to a section", Key: "ctrl+k"})
+	s.SetStatus(Status{Position: "tuple 1/64", Keys: []string{"↵ close", "a add", "? help"}})
+	return s
+}
+
+func view(s *Shell) []string { return strings.Split(ansi.Strip(s.View()), "\n") }
+
+func TestSizes(t *testing.T) {
+	for _, tc := range []struct {
+		w, h, side, bar, head int
+	}{
+		{150, 42, SidebarWidth, 3, 3},
+		{126, 30, SidebarWidth, 3, 3},
+		{125, 30, RailWidth, 3, 3},
+		{108, 29, RailWidth, 1, 1},
+		{80, 24, RailWidth, 1, 1},
+		{76, 24, RailWidth, 1, 1},
+		{75, 24, RailNarrow, 1, 1},
+		{80, 23, RailWidth, 0, 1},
+		{40, 10, RailNarrow, 0, 1},
+	} {
+		s := framed(tc.w, tc.h)
+		rows := view(s)
+		w, h := s.MainSize()
+		assert.Equalf(t, tc.w-tc.side-2, w, "%dx%d width", tc.w, tc.h)
+		assert.Equalf(t, tc.h-1-tc.bar-1-tc.head, h, "%dx%d height", tc.w, tc.h)
+		assert.Containsf(t, rows[0], "ofga", "%dx%d: the header is row 0", tc.w, tc.h)
+		x, y := s.MainBodyOrigin()
+		assert.Equalf(t, "BODYCELL", ansi.Cut(rows[y], x, x+8), "%dx%d body", tc.w, tc.h)
+
+		bar, ok := s.Regions().Find("bar")
+		require.Truef(t, ok, "%dx%d: no command bar", tc.w, tc.h)
+		switch tc.bar {
+		case 0: // shares the status row
+			assert.Equalf(t, hit.Rect{X: 0, Y: tc.h - 1, W: lipgloss.Width(" › ctrl+k "), H: 1}, bar, "%dx%d", tc.w, tc.h)
+			assert.Containsf(t, rows[tc.h-1], "› ctrl+k", "%dx%d", tc.w, tc.h)
+		default:
+			assert.Equalf(t, hit.Rect{X: 0, Y: tc.h - 1 - tc.bar, W: tc.w, H: tc.bar}, bar, "%dx%d", tc.w, tc.h)
+			assert.Containsf(t, rows[tc.h-2-tc.bar/2], "Go to a section", "%dx%d", tc.w, tc.h)
+		}
+	}
+}
+
+func TestEverythingPressableIsARegion(t *testing.T) {
+	s := framed(150, 42)
+	rows := view(s)
+	assert.Subset(t, s.Regions().IDs(), []string{
+		"nav:0", "nav:1", "nav:2", "nav:3", "nav:4", "crumb:profile", "crumb:store", "crumb:model",
+		"sidebar", "bar", "key:enter", "key:a", "key:?",
+	})
+	all := strings.Join(rows, "\n")
+	for _, want := range []string{"SETUP", "DATA", "VERIFY", "LOGS", "« hide"} {
+		assert.Contains(t, all, want)
+	}
+	assert.GreaterOrEqual(t, markRow(rows), 0, "the logo")
+	r, _ := s.Regions().Find("crumb:store")
+	assert.Equal(t, "store", s.BreadcrumbHit(r.X, r.Y))
+}
+
+func TestRail(t *testing.T) {
+	s := framed(110, 40)
+	rows := view(s)
+	all := strings.Join(rows, "\n")
+	for _, want := range []string{"SETUP", "DATA", "VERIFY", "LOGS", "⊞ 4", "»"} {
+		assert.Contains(t, all, want)
+	}
+	assert.NotContains(t, all, "Profiles")
+	r, _ := s.Regions().Find("sidebar")
+	assert.Equal(t, "»", strings.TrimSpace(ansi.Cut(rows[r.Y], r.X, r.X+r.W)))
+
+	s = framed(70, 30)
+	rows = view(s)
+	for i, id := range []string{"nav:0", "nav:1", "nav:2", "nav:3", "nav:4"} {
+		r, ok := s.Regions().Find(id)
+		require.True(t, ok, id)
+		assert.Equal(t, RailNarrow-1, r.W)
+		assert.Equal(t, i, s.NavHit(r.X+1, r.Y))
+	}
+	assert.NotContains(t, strings.Join(rows, "\n"), "SETUP")
+}
+
+func TestAShortRailScrollsToTheCurrentSection(t *testing.T) {
+	s := framed(80, 24)
+	nav := make([]NavItem, 30)
+	for i := range nav {
+		nav[i] = NavItem{Label: "n", Icon: "•", Active: i == 29}
+	}
+	s.SetSidebar(nav)
+	s.View()
+	ids := s.Regions().IDs()
+	assert.Contains(t, ids, "nav:29")
+	assert.NotContains(t, ids, "nav:0")
+	assert.Contains(t, ids, "sidebar")
+}
+
+func TestSidebarModes(t *testing.T) {
+	for _, tc := range []struct {
+		w          int
+		mode, want SidebarMode
+	}{
+		{126, SidebarAuto, SidebarOpen},
+		{125, SidebarAuto, SidebarClosed},
+		{150, SidebarClosed, SidebarClosed},
+		{150, SidebarOver, SidebarOpen},
+		{100, SidebarOpen, SidebarClosed},
+		{100, SidebarOver, SidebarOver},
+		{60, SidebarOver, SidebarOver},
+	} {
+		s := framed(tc.w, 30)
+		s.SetSidebarMode(tc.mode)
+		assert.Equalf(t, tc.want, s.SidebarShown(), "%d columns, mode %d", tc.w, tc.mode)
+	}
+}
+
+func TestSidebarOverTheContent(t *testing.T) {
+	s := framed(100, 30)
+	w, _ := s.MainSize()
+	s.SetSidebarMode(SidebarOver)
+	rows := view(s)
+	assert.Contains(t, strings.Join(rows, "\n"), "Profiles")
+	over, _ := s.MainSize()
+	assert.Equal(t, w, over, "the content does not move")
+
+	assert.Equal(t, 0, s.NavHit(SidebarWidth-2, 2))
+	h, ok := s.Regions().Press(60, 10)
+	require.True(t, ok)
+	assert.Equal(t, "do:sidebar-outside", h.ID)
+	h, _ = s.Regions().Press(60, 29)
+	assert.Equal(t, "do:sidebar-outside", h.ID, "outside is all of the rest")
+	assert.True(t, s.InSidebar(SidebarWidth-1))
+}
+
+func TestADialogBlocksWhatIsUnderIt(t *testing.T) {
+	s := framed(150, 42)
+	s.SetDialog("Delete", hit.Mark("do:yes", "yes"))
+	s.SetSidebarMode(SidebarOver)
+	view(s)
+	for _, at := range []string{"nav:0", "crumb:store", "bar"} {
+		assert.NotContains(t, s.Regions().IDs(), at)
+	}
+	h, _ := s.Regions().Press(2, 2)
+	assert.Equal(t, "do:dialog-outside", h.ID)
+	_, ok := s.Regions().Find("do:yes")
+	assert.True(t, ok, "the dialog's own regions answer")
+	// The hints in the status row work in a dialog too.
+	r, ok := s.Regions().Find("key:a")
+	require.True(t, ok)
+	assert.Equal(t, "a add", s.KeyHit(r.X, r.Y))
+}
+
+func TestCommandBar(t *testing.T) {
+	s := framed(150, 42)
+	s.SetCommandBar(CommandBar{Prompt: "Go", Input: "typed", Typing: true})
+	all := strings.Join(view(s), "\n")
+	assert.Contains(t, all, "› typed")
+	assert.NotContains(t, all, "› Go")
+
+	s.SetCommandBar(CommandBar{Prompt: "Go", Dim: true})
+	assert.Contains(t, strings.Join(view(s), "\n"), "› Go")
+	assert.NotContains(t, s.Regions().IDs(), "bar")
+
+	s = framed(80, 20)
+	s.SetCommandBar(CommandBar{Input: "typed", Typing: true})
+	rows := view(s)
+	assert.Contains(t, rows[19], "› typed")
+	assert.NotContains(t, rows[19], "a add")
+}
+
+func TestTypingHints(t *testing.T) {
+	s := framed(150, 42)
+	s.SetStatus(Status{Keys: []string{"↵ run", "↑↓ move", "esc back"}, Typing: []string{"↵ run"}})
+	view(s)
+	ids := s.Regions().IDs()
+	assert.Contains(t, ids, "type:enter")
+	assert.Contains(t, ids, "key:esc")
+	assert.NotContains(t, ids, "key:enter")
+	assert.Len(t, filter(ids, "key:"), 1, "a hint with several keys is not pressable")
+}
+
+func filter(ids []string, prefix string) []string {
+	var out []string
+	for _, id := range ids {
+		if strings.HasPrefix(id, prefix) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func TestHoverPaints(t *testing.T) {
+	s := framed(150, 42)
+	plain := s.View()
+	for _, id := range []string{"nav:0", "key:a", "bar"} {
+		s.SetHover(id)
+		assert.NotEqual(t, plain, s.View(), id)
+		assert.Equal(t, ansi.Strip(plain), ansi.Strip(s.View()), "hover changes colours only")
+	}
+	s.SetDialog("Delete", "body")
+	s.SetHover("")
+	under := s.View()
+	s.SetHover("key:a")
+	assert.NotEqual(t, under, s.View(), "a status hint lights up under a dialog too")
+}
+
+func TestMonoDividesWithALine(t *testing.T) {
+	t.Cleanup(func() { style.SetTheme("aurora") })
+	style.SetTheme("mono")
+	for w, col := range map[int]int{150: SidebarWidth - 1, 100: RailWidth - 1, 60: RailNarrow - 1} {
+		for _, row := range view(framed(w, 30))[1:25] {
+			assert.Equalf(t, "│", ansi.Cut(row, col, col+1), "%d columns", w)
+		}
+	}
+}
+
+func TestGlyphsOffFrame(t *testing.T) {
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	icons.Apply(icons.ModeOff)
+	open := strings.Join(view(framed(150, 42)), "\n")
+	assert.Contains(t, open, "<< hide")
+	closed := strings.Join(view(framed(100, 30)), "\n")
+	assert.Contains(t, closed, ">>")
+	for _, glyph := range []string{"«", "»", "▌", "›", "╱"} {
+		assert.NotContains(t, open+closed, glyph)
+	}
+}
+
+// Every layer is read before it is composed, so no mark reaches the terminal,
+// and no line outgrows the window.
+func TestFrameFitsEveryWindow(t *testing.T) {
+	for w := 40; w <= 200; w += 7 {
+		for h := 10; h <= 60; h += 5 {
+			for _, extra := range []func(*Shell){
+				func(*Shell) {},
+				func(s *Shell) { s.SetSidebarMode(SidebarOver); s.SetToast("saved") },
+				func(s *Shell) { s.SetDialog("Delete", "body"); s.SetEntrance(0.5, false) },
+				func(s *Shell) { s.SetEntrance(0.5, false) },
+			} {
+				s := framed(w, h)
+				extra(s)
+				out := s.View()
+				require.Equalf(t, hit.Strip(out), out, "%dx%d: a mark is left in the frame", w, h)
+				rows := strings.Split(out, "\n")
+				require.LessOrEqualf(t, len(rows), h, "%dx%d", w, h)
+				for i, row := range rows {
+					require.LessOrEqualf(t, lipgloss.Width(row), w, "%dx%d row %d", w, h, i)
+				}
+			}
+		}
+	}
+}
+
+func TestKeyToken(t *testing.T) {
+	for hint, want := range map[string]string{
+		"d delete": "d", "B benchmark selection": "B", "↵ close details": "enter", "esc back": "esc",
+		"tab next": "tab", "shift+tab previous": "shift+tab", "space accept": "space", "ctrl+s save": "ctrl+s",
+		"? more": "?", "/ filter": "/", "1 one": "1", "esc": "esc",
+		"↑↓ move": "", "j/k scroll": "", "hjkl pan": "", "esc/q back": "", "ctrl+u/d page": "",
+		"pgup/pgdn page": "", "": "",
+	} {
+		assert.Equalf(t, want, KeyToken(hint), "%q", hint)
+	}
+}

@@ -47,13 +47,13 @@ func (s *Shell) SetMainMetaOptional(on bool) { s.metaOptional = on }
 // subtitle, when the footer has no room for one of them.
 func (s *Shell) SetMainHints(keys ...string) { s.mainHints = keys }
 
-// headRows is the height of the main pane's heading: the title and its rule, or
-// the title alone on a short terminal.
+// headRows is the height of the main pane's heading: a row of air, the title
+// and its rule, or the title alone under tallHeight.
 func (s *Shell) headRows() int {
-	if s.height < shortHeight {
+	if s.height < tallHeight {
 		return 1
 	}
-	return 2
+	return 3
 }
 
 // renderHeading draws the main pane's heading rows, w cells wide.
@@ -86,7 +86,10 @@ func (s *Shell) renderHeading(w int) []string {
 			s.detailRow(name, detailW)
 		rule += gutter + lipgloss.NewStyle().Foreground(detailRule).Render(line(detailW))
 	}
-	return []string{head, rule}[:s.headRows()]
+	if s.headRows() == 1 {
+		return []string{head}
+	}
+	return []string{"", head, rule}
 }
 
 // detailRow is the detail's title and the note that fits at the far end.

@@ -29,55 +29,6 @@ func pane(s *Shell, y int) string {
 	return strings.TrimRight(ansi.Cut(frame(s)[y], bx, s.width), " ")
 }
 
-// The sidebar's vertical line hangs from the rule under the top bar: nothing
-// blank between them, and a junction where they meet.
-func TestTheSidebarLineMeetsTheTopRule(t *testing.T) {
-	s := headedShell(110)
-	rows := frame(s)
-	at := func(y int) string { return ansi.Cut(rows[y], s.sidebarOccupied(), s.sidebarOccupied()+1) }
-	if at(1) != "┬" || at(2) != "│" {
-		t.Errorf("rule and line at the sidebar's edge = %q over %q, want ┬ over │", at(1), at(2))
-	}
-	if strings.Count(rows[1], "─") != 109 {
-		t.Errorf("the rule must span the rest of the width: %q", rows[1])
-	}
-	if n := frame(headedShell(60)); strings.Contains(n[1], "┬") {
-		t.Errorf("no sidebar, no junction: %q", n[1])
-	}
-}
-
-// The rule over the status bar meets the line beside the sidebar from below. It
-// takes a row of the body, so a short terminal gives it up.
-func TestARuleOverTheStatusBarUnlessTheTerminalIsShort(t *testing.T) {
-	s := headedShell(110)
-	rows := frame(s)
-	at := s.sidebarOccupied()
-	if got, want := rows[28], strings.Repeat("─", at)+"┴"+strings.Repeat("─", 109-at); got != want {
-		t.Errorf("row over the status bar = %q, want %q", got, want)
-	}
-	if s.InBody(28) || !s.InBody(27) {
-		t.Error("the body must end over the rule")
-	}
-	s.SetToast("saved")
-	if got := frame(s)[28]; got != rows[28] {
-		t.Errorf("the toast covers the rule: %q", got)
-	}
-	s.SetToast("")
-	s.SetDialog("Tall", strings.Repeat("line\n", 60))
-	if got := frame(s)[28]; got != rows[28] {
-		t.Errorf("a tall dialog covers the rule: %q", got)
-	}
-	s.SetDialog("", "")
-	if got := frame(headedShell(60))[28]; got != strings.Repeat("─", 60) {
-		t.Errorf("no sidebar: row over the status bar = %q", got)
-	}
-
-	s.SetSize(110, shortHeight-1)
-	if row := frame(s)[shortHeight-3]; strings.Contains(row, "─") || !s.InBody(shortHeight-3) {
-		t.Errorf("short: row over the status bar = %q, want the body's", row)
-	}
-}
-
 // The heading and its rule replace the blank row, so the body starts where it
 // always did; a short terminal gives the rule up first.
 func TestTheHeadingHasARuleUnlessTheTerminalIsShort(t *testing.T) {
@@ -93,10 +44,10 @@ func TestTheHeadingHasARuleUnlessTheTerminalIsShort(t *testing.T) {
 		t.Errorf("body starts on row %d and has %d rows, want 4 and %d", by, h, 30-s.bottomRows()-4)
 	}
 
-	s.SetSize(110, shortHeight-1)
+	s.SetSize(110, tallHeight-1)
 	_, h = s.MainSize()
-	if _, by := s.MainBodyOrigin(); by != 3 || pane(s, 3) != "BODYCELL" || h != shortHeight-1-statusHeight-3 {
-		t.Errorf("short: body starts on row %d (%q) with %d rows", by, pane(s, 3), h)
+	if _, by := s.MainBodyOrigin(); by != 2 || pane(s, 2) != "BODYCELL" || h != tallHeight-1-s.bottomRows()-2 {
+		t.Errorf("short: body starts on row %d (%q) with %d rows", by, pane(s, 2), h)
 	}
 }
 
@@ -125,10 +76,10 @@ func TestAListAndItsDetailAreTwoHeadedColumns(t *testing.T) {
 		t.Errorf("a long detail name = %q, want it cut to %d cells", got, w-42)
 	}
 	// A short terminal has the names and no rules.
-	s.SetSize(120, shortHeight-1)
+	s.SetSize(120, tallHeight-1)
 	s.SetMainDetail("Selected tuple", 40)
-	if !strings.Contains(pane(s, 2), "Selected tuple") || pane(s, 3) != "BODYCELL" {
-		t.Errorf("short: %q over %q", pane(s, 2), pane(s, 3))
+	if !strings.Contains(pane(s, 1), "Selected tuple") || pane(s, 2) != "BODYCELL" {
+		t.Errorf("short: %q over %q", pane(s, 1), pane(s, 2))
 	}
 }
 
@@ -276,7 +227,7 @@ func TestTheHeadingNamesTheFilterKeysTheFooterDropped(t *testing.T) {
 	if foot := lastLine(ansi.Strip(s.View())); strings.Contains(foot, "/ filter") {
 		t.Fatalf("the footer has room for the filter: %q", foot)
 	}
-	if got := pane(s, 2+1); got != "Tuples  / filter · f server filter" {
+	if got := pane(s, 2); got != "Tuples  / filter · f server filter" {
 		t.Errorf("no room in the footer: heading = %q", got)
 	}
 	// Loading text pushes actions out of the footer for a moment; the heading
@@ -305,7 +256,7 @@ func TestTheHeadingNamesBothFiltersTogether(t *testing.T) {
 		if !strings.Contains(foot, "/ filter") || strings.Contains(foot, "f server filter") {
 			continue
 		}
-		if got := pane(s, 3); !strings.Contains(got, "/ filter · f server filter") {
+		if got := pane(s, 2); !strings.Contains(got, "/ filter · f server filter") {
 			t.Errorf("%d columns: heading = %q", w, got)
 		}
 		return
@@ -320,13 +271,13 @@ func TestTheHeadingStaysPutBehindADialog(t *testing.T) {
 	s.SetMainHints("/")
 	s.SetStatus(Status{Mode: "TUPLES", Position: "tuple 1/8", Keys: []string{"esc back", "? help"}})
 	s.SetActions([]Action{{"n", "new"}, {"d", "delete"}, {"e", "export"}, {"/", "filter"}})
-	if got := pane(s, 3); got != "Tuples  / filter" {
+	if got := pane(s, 2); got != "Tuples  / filter" {
 		t.Fatalf("heading = %q", got)
 	}
 	s.SetDialog("Delete", "Delete this tuple?")
 	for name, acts := range map[string][]Action{"keys": {{"ctrl+s", "save"}}, "none": nil} {
 		s.SetActions(acts)
-		if got := pane(s, 3); got != "Tuples  / filter" {
+		if got := pane(s, 2); got != "Tuples  / filter" {
 			t.Errorf("behind a dialog (%s): heading = %q", name, got)
 		}
 	}
