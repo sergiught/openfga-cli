@@ -78,7 +78,6 @@ func (f *Form) pressField(i int, h hit.Hit) tea.Cmd {
 	place := func() {}
 	switch {
 	case row < 0: // the label
-		fl.entered = true // so focusing leaves the caret where it is
 	case fl.kind == kindText:
 		if i == f.focus && f.ghostAt(col) {
 			f.take(fl.in.CurrentSuggestion())

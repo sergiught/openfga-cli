@@ -398,13 +398,14 @@ func TestAPressOnARestingFormTakesTheKeyboard(t *testing.T) {
 	assert.NotContains(t, rows[0], "enter to type")
 }
 
-func TestALabelPressLeavesAnUnenteredCaretAlone(t *testing.T) {
+func TestALabelPressEntersAFieldAsTabDoes(t *testing.T) {
 	f := named(New("Other", ""), New("User", ""), NewArea("When", ""))
 	f.SetValues([]string{"", "user:anne", "a\nb"})
-	for _, label := range []string{"User", "When"} {
+	for label, want := range map[string]string{"User": "user:anne^", "When": "a\nb^"} {
 		x, y := cellOf(t, f, label)
 		press(t, f, x, y)
-		assert.Zero(t, f.Cursor(f.FocusedIndex()), label)
+		f.Update(key("^"))
+		assert.Equal(t, want, f.Values()[f.FocusedIndex()], label)
 	}
 }
 
