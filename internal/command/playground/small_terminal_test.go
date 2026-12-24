@@ -132,7 +132,7 @@ func TestTupleDialogsFitAtMinimumSize(t *testing.T) {
 		if v := strings.Join(rows, "\n"); !strings.Contains(v, "╭") || !strings.Contains(v, "╰") {
 			t.Errorf("kind %v: a dialog border is missing:\n%s", kind, v)
 		}
-		if last := strings.TrimSpace(rows[len(rows)-1]); !strings.HasPrefix(last, "TUPLES") {
+		if last := strings.TrimSpace(rows[len(rows)-1]); !strings.HasPrefix(last, "› ctrl+k") || !strings.Contains(last, "TUPLES") {
 			t.Errorf("kind %v: status row overdrawn: %q", kind, last)
 		}
 	}

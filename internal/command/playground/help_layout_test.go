@@ -76,8 +76,7 @@ func TestHelpWheelScrolls(t *testing.T) {
 	}
 }
 
-// The versions are in the sidebar while there is one, and in the help at every
-// size.
+// The versions stand only at the end of the help, at every size.
 func TestVersionsAreReachableAtEverySize(t *testing.T) {
 	const cli, server = "ofga v1.2.3", "embedded OpenFGA server v1.23.1"
 	for _, size := range [][2]int{{160, 45}, {110, 32}, {80, 24}, {76, 20}, {60, 24}, {40, 10}} {
@@ -86,9 +85,8 @@ func TestVersionsAreReachableAtEverySize(t *testing.T) {
 			t.Fatal("the model does not know its embedded server's version")
 		}
 		m.version, m.server = "v1.2.3", "v1.23.1"
-		screen := ansi.Strip(m.viewString())
-		if sidebar := size[0] >= 76; sidebar != (strings.Contains(screen, cli) && strings.Contains(screen, "v1.23.1")) {
-			t.Errorf("%v: versions in the sidebar = %v, want %v:\n%s", size, !sidebar, sidebar, screen)
+		if screen := ansi.Strip(m.viewString()); strings.Contains(screen, cli) || strings.Contains(screen, "v1.23.1") {
+			t.Errorf("%v: a version stands outside the help:\n%s", size, screen)
 		}
 		help := strings.Split(ansi.Strip(m.helpBody()), "\n")
 		for i, ln := range help {

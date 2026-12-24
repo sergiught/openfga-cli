@@ -41,9 +41,6 @@ func (s *Shell) SetMainDetailNotes(notes ...string) { s.detailNotes = notes }
 // while there is none; nil says there is nothing to filter and no field is drawn.
 func (s *Shell) SetMainFilter(view func(w int) string) { s.mainFilter = view }
 
-// SetMainMetaOptional does nothing: the count always stands beside the title.
-func (s *Shell) SetMainMetaOptional(bool) {}
-
 // SetMainActions sets the buttons at the far end of the heading. A short row
 // drops them from the right.
 func (s *Shell) SetMainActions(bs []widget.Button) { s.mainActions = bs }

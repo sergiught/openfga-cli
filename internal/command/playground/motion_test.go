@@ -745,12 +745,11 @@ func TestNoTrailWithMotionOff(t *testing.T) {
 		settled = settleFrames(t, on, now, cmd)
 	}
 	// The sidebar's nav marker glides separately; the body is what the trail touches.
+	x, _ := off.sh.MainBodyOrigin()
 	body := func(v string) string {
 		lines := strings.Split(ansi.Strip(v), "\n")
 		for i, l := range lines {
-			if _, rest, ok := strings.Cut(l, "│"); ok {
-				lines[i] = rest
-			}
+			lines[i] = ansi.Cut(l, x, ansi.StringWidth(l))
 		}
 		return strings.Join(lines, "\n")
 	}

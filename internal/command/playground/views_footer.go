@@ -412,21 +412,13 @@ func (m Model) sectionStatus() string {
 	return ""
 }
 
-// plainCount reports whether sectionStatus only repeats the count the sidebar
-// and the footer already show.
-func (m Model) plainCount() bool {
-	if m.mutationStatus != "" {
-		return false
+// headingCount is the count drawn beside the title. At the cap the title says
+// how much is loaded and where to narrow it, so a count would only cut it.
+func (m Model) headingCount() string {
+	if m.section == secTuples && m.tuplesCapped && m.mutationStatus == "" {
+		return ""
 	}
-	switch m.section {
-	case secStores, secAssertions, secAPILogs:
-		return true
-	case secTuples:
-		return m.tuplesCapped || !m.tupleFilters.applied.Active() // at the cap the title says so
-	case secChanges:
-		return m.changesKind == feedExact
-	}
-	return false
+	return m.sectionStatus()
 }
 
 // footerActions is the footer's action list and its right-hand tail (the exit

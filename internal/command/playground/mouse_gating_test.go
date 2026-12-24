@@ -1,6 +1,8 @@
 package playground
 
 import (
+	"fmt"
+	"github.com/stretchr/testify/assert"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -54,10 +56,11 @@ func TestWheelRoutedToModelPickerList(t *testing.T) {
 	configtest.Isolate(t)
 	mod := newTestModel().(Model)
 	var tm tea.Model = mod
-	tm, _ = tm.Update(modelsListedMsg{models: []openfga.AuthorizationModel{
-		{ID: "model-1", SchemaVersion: "1.1"},
-		{ID: "model-2", SchemaVersion: "1.1"},
-	}})
+	models := make([]openfga.AuthorizationModel, 40)
+	for i := range models {
+		models[i] = openfga.AuthorizationModel{ID: fmt.Sprintf("model-%02d", i), SchemaVersion: "1.1"}
+	}
+	tm, _ = tm.Update(modelsListedMsg{models: models})
 	m := tm.(Model)
 	m.section = secModel
 	m.modelPicking = true
@@ -67,8 +70,10 @@ func TestWheelRoutedToModelPickerList(t *testing.T) {
 		t.Fatal("expected a selected model before the wheel event")
 	}
 
-	got, _ := m.handleWheel(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
-	gm := got.(Model)
+	m = sized(t, m, 100, 24)
+	shown := seen(m)
+
+	gm := wheelID(t, m, "list:models", 2)
 	if gm.clock.Animating() || gm.graphTarget != 0 {
 		t.Fatal("wheel while the model picker is open must not scroll the graph behind it")
 	}
@@ -76,7 +81,6 @@ func TestWheelRoutedToModelPickerList(t *testing.T) {
 	if !ok {
 		t.Fatal("expected a selected model after the wheel event")
 	}
-	if after.ID == before.ID {
-		t.Fatal("wheel while the model picker is open should move its own list's selection")
-	}
+	assert.Equal(t, before.ID, after.ID, "the wheel moves the view, not the selection")
+	assert.NotEqual(t, shown, seen(gm), "the picker's own list should have scrolled")
 }

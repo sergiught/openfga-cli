@@ -152,7 +152,7 @@ func TestFormCandidatesStandInTheInput(t *testing.T) {
 		if at < 1 || at+2 >= len(lines) {
 			t.Fatalf("kind %v: no candidates line:\n%s", kind, strings.Join(lines, "\n"))
 		}
-		if strings.TrimSpace(lines[at-1]) != "User" || !strings.HasPrefix(lines[at], "organization:") ||
+		if strings.TrimSpace(lines[at-1]) != "User" || !strings.HasPrefix(strings.TrimPrefix(lines[at], "┃ "), "organization:") ||
 			strings.TrimSpace(lines[at+1]) != "" || strings.TrimSpace(lines[at+2]) != "Relation" {
 			t.Errorf("kind %v: want the candidates under User and a blank row above Relation:\n%s", kind, strings.Join(lines, "\n"))
 		}
@@ -345,9 +345,11 @@ func TestQueryCheckFormFitsEightyByTwentyFour(t *testing.T) {
 	}
 	// Each field is its label, its input and one note row: no stretched gaps.
 	rows := map[string]int{}
+	x, _ := m.(Model).sh.MainBodyOrigin()
 	for i, l := range strings.Split(v, "\n") {
+		field := strings.TrimLeft(ansi.Cut(l, x, ansi.StringWidth(l)), " ┃")
 		for _, name := range []string{"User", "Relation", "Object", contextToggle} {
-			if strings.Contains(l, "│ ┃ "+name) || strings.Contains(l, "│   "+name) {
+			if strings.HasPrefix(field, name) {
 				rows[name] = i
 			}
 		}

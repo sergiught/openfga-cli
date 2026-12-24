@@ -348,7 +348,7 @@ func (m Model) reviewCard(cur int) (string, string) {
 // content instead of leaving them blank under the box.
 func (m Model) writeDialogSize() (int, int) {
 	w, h := m.sh.WideDialogSize()
-	if h <= 3 {
+	if h <= 4 {
 		h = max(h, m.sh.DialogBodyRows(true))
 	}
 	return w, h

@@ -46,7 +46,7 @@ func logsModel(t *testing.T, w int) Model {
 }
 
 // A list and the detail beside it are two columns under one heading: titles on
-// one row, rules on the next, and both start right under them.
+// one row, a row of air, and both start right under it.
 func TestListAndDetailStartTogether(t *testing.T) {
 	models := map[string]Model{"api logs": logsModel(t, 150)}
 	for name, sec := range listSections {
@@ -68,12 +68,12 @@ func TestListAndDetailStartTogether(t *testing.T) {
 				t.Errorf("title row = %q | %q, want the detail named %q", title, detail, want[name])
 			}
 			left, right := columns(rows[1], lw)
-			if left != strings.Repeat("─", lw) || right != strings.Repeat("─", w-lw-detailGutter) {
-				t.Errorf("the rules must fill both columns: %q | %q", left, right)
+			if left != "" || right != "" {
+				t.Errorf("a row of air stands under the heading: %q | %q", left, right)
 			}
 			left, right = columns(rows[2], lw)
 			if left == "" || right == "" || strings.Contains(left+right, "───") {
-				t.Errorf("both columns must start under the rule: %q | %q", left, right)
+				t.Errorf("both columns must start under the air: %q | %q", left, right)
 			}
 		})
 	}
@@ -109,8 +109,8 @@ func TestNarrowDetailHeadingIsABreadcrumb(t *testing.T) {
 	}
 }
 
-// While a filter is typed or in force it stands where the tagline was; the rows
-// below do not move.
+// While a filter is typed or in force it stands in the heading; the rows below
+// do not move.
 func TestFilterStandsInTheHeading(t *testing.T) {
 	for _, w := range []int{150, 90} {
 		m := sectionOf(twoRowsEach(t, w), secTuples)
@@ -122,7 +122,7 @@ func TestFilterStandsInTheHeading(t *testing.T) {
 		m.tuplesList.Model.SetFilterState(bubbleslist.Filtering)
 		for _, state := range []string{"typing", "applied"} {
 			rows := paneRows(m)
-			if !strings.HasPrefix(rows[0], "Tuples  filter: bob") || strings.Contains(rows[0], sectionSubtitles[secTuples]) {
+			if !strings.HasPrefix(rows[0], "Tuples") || !strings.Contains(rows[0], "filter: bob") {
 				t.Errorf("width %d, %s: heading = %q", w, state, rows[0])
 			}
 			if !strings.Contains(rows[0], "1 of 2 tuples") {
@@ -143,18 +143,19 @@ func TestFilterStandsInTheHeading(t *testing.T) {
 }
 
 // At the cap the title says how much is loaded and points at the server filter.
-// While "/" shares the row the title keeps the first part, whole.
+// While "/" shares the row the title keeps the cap.
 func TestCappedTitleMakesRoomForTheFilter(t *testing.T) {
 	for _, w := range []int{150, 110, 80} {
 		m := sectionOf(twoRowsEach(t, w), secTuples)
 		m.tuplesCapped = true
-		if head := paneRows(m)[0]; !strings.HasPrefix(head, "Tuples ▸ first 500 — press f to narrow") {
+		head := paneRows(m)[0]
+		if !strings.HasPrefix(head, "Tuples ▸ first 500") || w == 150 && !strings.Contains(head, "press f to narrow") {
 			t.Errorf("width %d: heading = %q", w, head)
 		}
 		m.tuplesList.Model.SetFilterText("bob")
 		for _, state := range []bubbleslist.FilterState{bubbleslist.Filtering, bubbleslist.FilterApplied} {
 			m.tuplesList.Model.SetFilterState(state)
-			if head := paneRows(m)[0]; !strings.HasPrefix(head, "Tuples ▸ first 500  filter: bob") {
+			if head := paneRows(m)[0]; !strings.HasPrefix(head, "Tuples ▸ first 500") || !strings.Contains(head, "filter: bob") {
 				t.Errorf("width %d, %s: heading = %q", w, state, head)
 			}
 		}
@@ -175,8 +176,8 @@ func TestHeadingNamesTheFiltersTheFooterCannot(t *testing.T) {
 			t.Errorf("%s: heading = %q, want %q; footer = %q", name, head, want, foot)
 		}
 		wide := paneRows(sectionOf(twoRowsEach(t, 150), listSections[name]))[0]
-		if strings.Contains(wide, "/ filter") || !strings.Contains(wide, sectionSubtitles[listSections[name]]) {
-			t.Errorf("%s: wide heading = %q, want the tagline", name, wide)
+		if strings.Contains(wide, "f server filter") {
+			t.Errorf("%s: wide heading = %q, want the filter keys left to the footer", name, wide)
 		}
 	}
 	empty := sectionOf(twoRowsEach(t, 80), secTuples)
@@ -187,13 +188,13 @@ func TestHeadingNamesTheFiltersTheFooterCannot(t *testing.T) {
 	}
 }
 
-// The sidebar and the footer already count the rows, so a plain count gives way
-// to the tagline; one that says something more never does.
-func TestPlainCountsGiveWay(t *testing.T) {
-	m := sectionOf(twoRowsEach(t, 130), secTuples)
+// The count stands beside the title; one that says more than a number is kept
+// too.
+func TestTheCountStandsBesideTheTitle(t *testing.T) {
+	m := sectionOf(twoRowsEach(t, 150), secTuples)
 	head := paneRows(m)[0]
-	if !strings.Contains(head, sectionSubtitles[secTuples]) || strings.Contains(head, "2 tuples") {
-		t.Errorf("a plain count must yield to the tagline: %q", head)
+	if !strings.HasPrefix(head, "Tuples  2 tuples") {
+		t.Errorf("the count stands beside the title: %q", head)
 	}
 	m.section, m.changesKind = secChanges, feedOldest
 	if head := paneRows(m)[0]; !strings.Contains(head, "(more exist)") {

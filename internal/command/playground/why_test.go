@@ -216,7 +216,7 @@ func TestWhySendsTheAssertionsContext(t *testing.T) {
 	m.resFromAssert = false
 	m, _ = send(t, m, key("w")) // close
 	// In two columns the answer stands only beside fields that ask it.
-	m, _ = send(t, m, tea.WindowSizeMsg{Width: 109, Height: 34})
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 89, Height: 34})
 	for name, press := range map[string]func() tea.Cmd{
 		"w": func() tea.Cmd { _, c := send(t, m, key("w")); return c },
 		"ctrl+w": func() tea.Cmd {

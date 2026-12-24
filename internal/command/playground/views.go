@@ -66,12 +66,11 @@ func (m Model) viewString() string {
 	if title == sectionNames[m.section] && !m.detailShown() { // not under a "▸ Edit DSL"-style suffix
 		m.sh.SetMainSubtitle(sectionSubtitles[m.section])
 	}
-	m.sh.SetMainMetaOptional(m.plainCount())
 	m.sh.SetMainFilter(nil)
 	m.sh.SetMainHints()
 	if lst, _ := m.sectionList(); lst != nil && !m.detailShown() {
-		m.sh.SetMainFilter(lst.FilterView)
 		if len(lst.Model.Items()) > 0 {
+			m.sh.SetMainFilter(lst.FilterView)
 			m.sh.SetMainHints("/", "f")
 		}
 	}
@@ -103,7 +102,10 @@ func (m Model) viewString() string {
 			}
 		}
 	}
-	if dlgBody == "" {
+	// On the row it shares with the command bar, how to run outranks which
+	// field this is.
+	crowded := m.height < 24 && m.section == secQuery && m.editing && m.queryStripNarrow()
+	if dlgBody == "" && !crowded {
 		st.Position = m.positionText() // a dialog's own hints stand alone on the row
 	}
 	if m.loading {
@@ -112,7 +114,7 @@ func (m Model) viewString() string {
 			st.Left = m.rateWords()
 		}
 	}
-	m.sh.SetTop("", "", style.Faint.Render(m.sectionStatus()))
+	m.sh.SetTop("", "", style.Faint.Render(m.headingCount()))
 	m.sh.SetActions(acts)
 	m.sh.SetTopBar(m.topBarPills())
 	m.sh.SetStatus(st)

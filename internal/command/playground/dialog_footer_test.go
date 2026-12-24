@@ -33,12 +33,12 @@ func TestHelpOverlayKeepsOneFooterRowAndNoBlankWindow(t *testing.T) {
 					}
 				}
 				foot := bottom - 1
-				if title < 0 || bottom < 0 || !strings.HasPrefix(strings.TrimSpace(strings.Trim(rows[foot], "│ ")), map[bool]string{false: "↑↓", true: "up/down"}[off]) {
+				if title < 0 || bottom < 0 || !strings.HasPrefix(insideBox(rows[foot]), map[bool]string{false: "↑↓", true: "up/down"}[off]) {
 					t.Fatalf("%dx%d off=%v step %d: footer is not one last row:\n%s", sz[0], sz[1], off, step, strings.Join(rows, "\n"))
 				}
 				blank := true
 				for _, r := range rows[title+1 : foot] {
-					blank = blank && strings.TrimSpace(strings.Trim(r, "│ ")) == ""
+					blank = blank && insideBox(r) == ""
 				}
 				if blank {
 					t.Fatalf("%dx%d off=%v step %d: the body window is all blank:\n%s", sz[0], sz[1], off, step, strings.Join(rows, "\n"))
@@ -87,4 +87,14 @@ func TestHelpOverlayShowsSeveralRowsAt40x10(t *testing.T) {
 	if body := bottom - 1 - (title + 1); body < 3 {
 		t.Fatalf("help shows %d rows between title and footer, want >= 3:\n%s", body, strings.Join(rows, "\n"))
 	}
+}
+
+// insideBox is what a dialog row says between its borders, without the rail that
+// stands beside the box.
+func insideBox(row string) string {
+	from, to := strings.Index(row, "│"), strings.LastIndex(row, "│")
+	if from < 0 || to <= from {
+		return strings.TrimSpace(row)
+	}
+	return strings.TrimSpace(row[from+len("│") : to])
 }

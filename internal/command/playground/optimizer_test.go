@@ -930,8 +930,8 @@ func TestOptimizer_WheelScrollsDialog(t *testing.T) {
 	mm := m.(Model)
 	mm.opt.dialogDiff = make([]string, 500)
 	got, _ := mm.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
-	if s := got.(Model).opt.dialogScroll; s != 1 {
-		t.Errorf("dialogScroll = %d, want 1", s)
+	if s := got.(Model).opt.dialogScroll; s != wheelRows {
+		t.Errorf("dialogScroll = %d, want %d", s, wheelRows)
 	}
 	_ = msgs
 }
@@ -1174,9 +1174,9 @@ func TestOptimizer_CardTextIsWrappedOnce(t *testing.T) {
 	col := -1
 	for _, l := range strings.Split(out, "\n") {
 		if col < 0 {
-			// The card's rule is the last run of "─" on the row under the headings.
-			if i, j := strings.Index(l, "│"), strings.LastIndex(l, " ─"); i >= 0 && j > i {
-				col = ansi.StringWidth(l[:j+1])
+			// The card starts where its title does, on the heading row.
+			if i := strings.Index(l, "doc#allowed · C2"); i >= 0 {
+				col = ansi.StringWidth(l[:i])
 			}
 			continue
 		}

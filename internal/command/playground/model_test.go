@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -1111,12 +1112,12 @@ func TestQueryBodyShowsModeChipAndResult(t *testing.T) {
 }
 
 // stackedSize is a terminal one column short of Tuple Queries' two-column screen.
-var stackedSize = tea.WindowSizeMsg{Width: 109, Height: 32}
+var stackedSize = tea.WindowSizeMsg{Width: 89, Height: 32}
 
 // TestQueryBodyUsesSubLabels verifies the stacked query body's result and history
 // blocks sit under plain dim "Result"/"Recent" sub-labels (no rule, no box),
-// and that nothing in the body paints a background but the mode in use and the
-// verdict: the form and the history chips are foreground-only.
+// and that nothing in the body paints a background but the mode in use, the
+// verdict and the fields' surface: the history chips are foreground-only.
 func TestQueryBodyUsesSubLabels(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("6")) // Query
@@ -1146,6 +1147,9 @@ func TestQueryBodyUsesSubLabels(t *testing.T) {
 	if strings.Contains(plain, "─") {
 		t.Fatalf("no rule in the query body:\n%s", plain)
 	}
+	// The fields stand on a surface of their own.
+	surface, _, _ := strings.Cut(lipgloss.NewStyle().Background(style.BgRaised).Render("|"), "|")
+	raw = strings.ReplaceAll(hit.Strip(raw), surface, "")
 	if strings.Contains(raw, "\x1b[48;") || strings.Contains(raw, ";48;") {
 		t.Fatalf("query body paints a background:\n%q", raw)
 	}

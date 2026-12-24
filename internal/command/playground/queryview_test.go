@@ -61,7 +61,7 @@ func TestQueryLayoutBySize(t *testing.T) {
 	for _, c := range []struct {
 		w, h int
 		wide bool
-	}{{110, 30, true}, {109, 30, false}, {160, 12, false}} {
+	}{{90, 30, true}, {89, 30, false}, {160, 12, false}} {
 		m := atSize(t, c.w, c.h)
 		if got := m.wideQuery(); got != c.wide {
 			t.Errorf("%dx%d: wideQuery = %v, want %v", c.w, c.h, got, c.wide)
@@ -81,7 +81,7 @@ func TestQueryLeftWidth(t *testing.T) {
 }
 
 func TestStackedCheckKeepsItsShape(t *testing.T) {
-	m := inMode(t, 109, 30, "check", "user:anne", "admin", "repo:x")
+	m := inMode(t, 89, 30, "check", "user:anne", "admin", "repo:x")
 	m = withAnswer(m, queryResultMsg{vals: [3]string{"user:anne", "admin", "repo:x"}, ok: true})
 	body := ansi.Strip(m.queryBody())
 	said := regexp.MustCompile(`ALLOWED +user:anne has admin on repo:x +0ms`)
@@ -400,8 +400,8 @@ func TestOneRowUnderTheQueryFields(t *testing.T) {
 		setup func(Model) Model
 	}{
 		{"wide", 140, "Recent", func(m Model) Model { return m }},
-		{"stacked", 109, "Recent", func(m Model) Model { return m }},
-		{"stacked answer", 109, "Result", func(m Model) Model {
+		{"stacked", 89, "Recent", func(m Model) Model { return m }},
+		{"stacked answer", 89, "Result", func(m Model) Model {
 			return withAnswer(m, queryResultMsg{ok: true, vals: entry.vals})
 		}},
 	} {
@@ -460,7 +460,7 @@ func TestQueryFieldsUseTheFreedRow(t *testing.T) {
 		return m
 	}
 	// The strip and its blank row, the form, the label and one question.
-	for _, w := range []int{140, 109} {
+	for _, w := range []int{140, 89} {
 		m := at(w, 4)
 		m.history = []histEntry{entry}
 		if body := ansi.Strip(m.queryBody()); !strings.Contains(body, "Recent") || !strings.Contains(body, "doc:new") {
@@ -468,8 +468,8 @@ func TestQueryFieldsUseTheFreedRow(t *testing.T) {
 		}
 	}
 	// Stacked: the strip and its blank row, the form, then Result.
-	m := withAnswer(at(109, 2), queryResultMsg{ok: true, vals: entry.vals})
-	m = at(109, 2+1+len(strings.Split(m.renderResult(), "\n")))
+	m := withAnswer(at(89, 2), queryResultMsg{ok: true, vals: entry.vals})
+	m = at(89, 2+1+len(strings.Split(m.renderResult(), "\n")))
 	m = withAnswer(m, queryResultMsg{ok: true, vals: entry.vals})
 	rows := strings.Split(ansi.Strip(m.queryBody()), "\n")
 	if rows[1] != "" || !slices.ContainsFunc(rows, func(r string) bool { return strings.TrimSpace(r) == "Result" }) {
@@ -613,7 +613,7 @@ func TestWideCheckGrantedByTheTupleItself(t *testing.T) {
 			t.Errorf("%s: path drawn = %v:\n%s", c.name, got, right)
 		}
 		// In one column there is no drawing to stand in for the path.
-		sm, _ := m.Update(tea.WindowSizeMsg{Width: 109, Height: 34})
+		sm, _ := m.Update(tea.WindowSizeMsg{Width: 89, Height: 34})
 		if body := ansi.Strip(sm.(Model).queryBody()); strings.Contains(body, granted) {
 			t.Errorf("%s: stacked says granted:\n%s", c.name, body)
 		}

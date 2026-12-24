@@ -162,8 +162,9 @@ func TestClickMovesBetweenQueryFieldsAndKeepsTheText(t *testing.T) {
 	}
 }
 
-// A row of the suggestion list belongs to the field above it.
-func TestClickOnASuggestionRowKeepsTheEditorOnItsField(t *testing.T) {
+// A row of the suggestion list belongs to the field above it, and a press takes
+// the completion on it.
+func TestClickOnASuggestionRowTakesItIntoItsField(t *testing.T) {
 	m := restQueryAt(t, 110, 32)
 	m.graph = suggestGraph()
 	m.graph.Types = append(m.graph.Types, fga.TypeNode{Name: "tenant"})
@@ -171,7 +172,7 @@ func TestClickOnASuggestionRowKeepsTheEditorOnItsField(t *testing.T) {
 	m = press(t, press(t, m, "enter"), "t")
 	x, y := screenAt(t, m, "team:  tenant:")
 	m = clickAt(m, x, y)
-	if !m.editing || m.qform.FocusedIndex() != 0 || m.qform.Values()[0] != "t" {
+	if !m.editing || m.qform.FocusedIndex() != 0 || m.qform.Values()[0] != "team:" {
 		t.Fatalf("editing=%v field=%d values=%q", m.editing, m.qform.FocusedIndex(), m.qform.Values())
 	}
 }

@@ -2,6 +2,7 @@ package playground
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -195,14 +196,13 @@ func TestASecondPressOnARowOpensIt(t *testing.T) {
 
 func TestAFooterSaveAndAConfirmAnswerToAPress(t *testing.T) {
 	m := playground(t, 150, 42)
-	m = clickID(t, m, nav(secStores))
+	m = clickID(t, m, nav(secTuples))
 	m = press(t, m, "a")
-	require.Equal(t, formCreateStore, m.formKind)
-	m = press(t, m, "x")
-	m = clickID(t, m, "type:enter")
+	require.Equal(t, formWriteTuple, m.formKind)
+	m.form.SetValues([]string{"user:zed", "viewer", "document:zed", "", ""})
+	m = clickID(t, m, "type:ctrl+s")
 	assert.Equal(t, formNone, m.formKind)
 
-	m = clickID(t, m, nav(secTuples))
 	m = press(t, m, "d")
 	require.NotNil(t, m.confirm)
 	m = clickID(t, m, "type:y")
@@ -347,3 +347,28 @@ func TestADialogCutsADragShort(t *testing.T) {
 }
 
 func cliApp() *cli.CLI { return cli.New(log.New(io.Discard), config.New(), "test") }
+
+func TestAPressOnAFieldMovesTheTypingThere(t *testing.T) {
+	m := playground(t, 150, 42)
+	m = clickID(t, m, nav(secTuples))
+	m = press(t, m, "a")
+	require.Equal(t, formWriteTuple, m.formKind)
+	m = clickID(t, m, "field:form:2")
+	m = press(t, m, "z")
+	assert.Equal(t, "z", m.form.Values()[2])
+}
+
+func TestTheWheelMovesAListWithoutChoosing(t *testing.T) {
+	m := playground(t, 150, 20)
+	m = clickID(t, m, nav(secTuples))
+	many := make([]openfga.Tuple, 60)
+	for i := range many {
+		many[i] = openfga.Tuple{Key: openfga.TupleKey{User: fmt.Sprintf("user:%02d", i), Relation: "viewer", Object: "doc:1"}}
+	}
+	m = feed(t, m, tuplesLoadedMsg{storeID: m.storeID, gen: m.tuplesGen, tuples: many})
+	before, shown := m.tuplesList.Model.Index(), seen(m)
+
+	m = wheelID(t, m, "list:tuples", 2)
+	assert.Equal(t, before, m.tuplesList.Model.Index())
+	assert.NotEqual(t, shown, seen(m))
+}

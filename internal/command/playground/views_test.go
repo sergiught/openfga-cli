@@ -718,16 +718,16 @@ func TestResolutionFooterNamesTheCloseKeys(t *testing.T) {
 
 func TestSectionSubtitleShownOnWideTitleRow(t *testing.T) {
 	m := newTestModel()
-	nm, _ := m.Update(tea.WindowSizeMsg{Width: 150, Height: 40})
+	nm, _ := m.Update(tea.WindowSizeMsg{Width: 250, Height: 40})
 	nm, _ = nm.Update(key("2"))
-	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Stores  isolated sets of models and tuples") {
+	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Stores  2 stores  isolated sets of models and tuples") {
 		t.Errorf("Stores subtitle missing:\n%s", v)
 	}
 	if got := sectionSubtitles[secQuery]; got != "ask who can access what" {
 		t.Errorf("Tuple Queries subtitle = %q, want the plain-language line, not the mode strip's words", got)
 	}
 	nm, _ = nm.Update(key("6"))
-	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Tuple Queries  ask who can access what") {
+	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Tuple Queries  0 recent queries  ask who can access what") {
 		t.Errorf("Tuple Queries subtitle missing:\n%s", v)
 	}
 	if len(sectionSubtitles) != len(sectionNames) {

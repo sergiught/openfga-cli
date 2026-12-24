@@ -3,6 +3,7 @@ package playground
 import (
 	"errors"
 	"image/color"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -115,6 +116,8 @@ func TestTupleDialogsUsePartColours(t *testing.T) {
 	// raw is the dialog's own body: the list behind it colours tuples too.
 	drawn := func(t *testing.T, name, raw string) {
 		t.Helper()
+		// A field stands on a surface of its own; only the text colour counts.
+		raw = regexp.MustCompile(`\x1b\[48;2;[0-9;]+m`).ReplaceAllString(raw, "")
 		for _, p := range parts {
 			// A text input draws its first character apart from the rest.
 			on, _, _ := strings.Cut(viz.Fg(p.c, "|"), "|")

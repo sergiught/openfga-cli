@@ -251,7 +251,7 @@ func selectedCardInView(t *testing.T, m Model) {
 func TestResizeKeepsTheSelectedCardInView(t *testing.T) {
 	for _, name := range []string{"github", "multitenant-rbac"} {
 		t.Run("grow/"+name, func(t *testing.T) {
-			m := openSample(t, name, 80, 30)
+			m := openSample(t, name, 56, 30)
 			m, _ = m.Update(key("tab"))
 			m, _ = m.Update(key("tab"))
 			for range 20 {

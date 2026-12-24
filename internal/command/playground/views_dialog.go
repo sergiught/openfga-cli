@@ -222,7 +222,7 @@ func (m Model) helpFooterText() string {
 		return long
 	}
 	w, h := m.sh.WideDialogSize()
-	if h > 3 { // only the small regime trades words for a row
+	if h > 4 { // only the small regime trades words for a row
 		return long
 	}
 	const more = len(" · 999 more")
