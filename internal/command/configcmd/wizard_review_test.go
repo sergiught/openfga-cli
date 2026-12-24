@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
 
+	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
 )
 
@@ -56,13 +57,36 @@ func TestWizardExistingProfileOpensOnReview(t *testing.T) {
 			if !m.done || len(*seen) != 0 {
 				t.Fatalf("done=%v probes=%+v", m.done, *seen)
 			}
-			if err := saveInit(&cobra.Command{}, c, "prod", m.values); err != nil {
-				t.Fatal(err)
-			}
-			if after := saved(t); !reflect.DeepEqual(after, before) {
-				t.Fatalf("saved %+v, want %+v", after, before)
-			}
+			saveKeeps(t, c, m.values, before, auth)
+
+			// And again after a trip through the Store row.
+			m, _, fake := existingWizard(t, c)
+			send(m, reply(t, openRow(t, m, rowStore)))
+			enterToReview(t, m, fake)
+			saveKeeps(t, c, m.values, before, auth)
 		})
+	}
+}
+
+// saveKeeps saves v and checks that the profile is as it was and that its
+// secrets can still be read: the file holds only markers, so it would not show a
+// deleted keyring entry.
+func saveKeeps(t *testing.T, c *cli.CLI, v wizardValues, before config.Profile, auth config.Auth) {
+	t.Helper()
+	if err := saveInit(&cobra.Command{}, c, "prod", v); err != nil {
+		t.Fatal(err)
+	}
+	if after := saved(t); !reflect.DeepEqual(after, before) {
+		t.Fatalf("saved %+v, want %+v", after, before)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := cfg.Resolve(config.Overrides{Profile: "prod"})
+	got := r.Auth
+	if err != nil || got.Token != auth.Token || got.ClientSecret != auth.ClientSecret || got.PrivateKey != auth.PrivateKey {
+		t.Fatalf("resolved %+v, err %v", got, err)
 	}
 }
 
@@ -216,13 +240,15 @@ func TestWizardReviewStoreRowProbesFirst(t *testing.T) {
 		row   int
 		err   error
 		want  step
+		// probes is every connection asked for on the way.
+		probes int
 	}{
-		"store":             {"01S2", rowStore, nil, stepStore},
-		"model":             {"01S2", rowModel, nil, stepModel},
-		"model, no store":   {"", rowModel, nil, stepStore},
-		"store, no answer":  {"01S2", rowStore, errors.New("refused"), stepStore},
-		"model, no answer":  {"01S2", rowModel, errors.New("refused"), stepModel},
-		"nobody has a list": {"", rowStore, errors.New("refused"), stepStore},
+		"store":             {"01S2", rowStore, nil, stepStore, 1},
+		"model":             {"01S2", rowModel, nil, stepModel, 2},
+		"model, no store":   {"", rowModel, nil, stepStore, 1},
+		"store, no answer":  {"01S2", rowStore, errors.New("refused"), stepStore, 2},
+		"model, no answer":  {"01S2", rowModel, errors.New("refused"), stepModel, 2},
+		"nobody has a list": {"", rowStore, errors.New("refused"), stepStore, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := oldProfile(config.Auth{})
@@ -252,8 +278,8 @@ func TestWizardReviewStoreRowProbesFirst(t *testing.T) {
 			if m.step != tc.want {
 				t.Fatalf("step = %d, want %d", m.step, tc.want)
 			}
-			if tc.err == nil && len(*seen) > 2 {
-				t.Fatalf("probes = %d", len(*seen))
+			if len(*seen) != tc.probes {
+				t.Fatalf("probes = %d, want %d", len(*seen), tc.probes)
 			}
 			send(m, key("esc"))
 			if m.step != stepReview {
@@ -337,6 +363,50 @@ func TestWizardNewProfileReviewRows(t *testing.T) {
 	enterToReview(t, m, fake)
 	if !reflect.DeepEqual(m.values, values) {
 		t.Fatalf("values = %+v, want %+v", m.values, values)
+	}
+}
+
+// On another server nothing carries over, the sign-in included, so Enter must
+// not save before it has been looked at.
+func TestWizardExistingProfileOnAnotherServerStartsOnSignIn(t *testing.T) {
+	c := profileCLI(t, oldProfile(signIns()["api token"]))
+	m := newWizard(t.Context(), 0, seedFor(c, "prod", serverB, "", ""))
+	if m.step != stepReview || m.row != rowSignIn {
+		t.Fatalf("step=%d row=%d", m.step, m.row)
+	}
+	send(m, key("enter"))
+	if m.done || m.step != stepAuthMethod {
+		t.Fatalf("done=%v step=%d", m.done, m.step)
+	}
+}
+
+// An existing profile does not walk the phases, so dots would claim some done
+// that never ran.
+func TestWizardExistingProfileShowsThePhaseNameWithoutDots(t *testing.T) {
+	for _, sz := range [][2]int{{44, 16}, {90, 30}} {
+		m, _, _ := existingWizard(t, profileCLI(t, oldProfile(config.Auth{})))
+		m.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+		check := func(phase string) {
+			t.Helper()
+			view := ansi.Strip(m.viewString())
+			var footer string
+			for _, l := range strings.Split(view, "\n") {
+				if strings.Contains(l, "esc ") {
+					footer = l
+				}
+			}
+			if strings.ContainsAny(view, "●○") || strings.Contains(view, " of 6") ||
+				// Narrow, the name gives way to the key hints, as dots do.
+				(sz[0] > 44 && !strings.HasPrefix(strings.TrimSpace(footer), phase+" ")) {
+				t.Errorf("%v: want %q without dots:\n%s", sz, phase, view)
+			}
+			if got := len(strings.Split(view, "\n")); got != sz[1] {
+				t.Errorf("%v: %d rows", sz, got)
+			}
+		}
+		check("Review")
+		openRow(t, m, rowStore)
+		check("Test")
 	}
 }
 

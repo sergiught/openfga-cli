@@ -330,6 +330,11 @@ func (m *wizardModel) dots(active int, label bool) string {
 	if active < 0 {
 		return ""
 	}
+	// An existing profile does not walk the phases, so dots would show some as
+	// done that never ran.
+	if m.seed.existing {
+		return lipgloss.NewStyle().Foreground(style.Faintc).Render(tourPhases[active])
+	}
 	var parts []string
 	on, off := icons.ASCII("●"), icons.ASCII("○")
 	for i := range tourPhases {

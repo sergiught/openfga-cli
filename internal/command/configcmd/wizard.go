@@ -219,6 +219,8 @@ func newWizard(ctx context.Context, timeout time.Duration, seed wizardSeed) *wiz
 		m.step = stepReview
 		if m.sameServer() {
 			m.values.auth = seed.auth
+		} else {
+			m.row = rowSignIn // none carries over, so Enter must not save yet
 		}
 		m.values.storeID = m.defaultStore()
 		m.values.modelID = m.defaultModel()
