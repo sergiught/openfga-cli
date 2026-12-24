@@ -165,7 +165,7 @@ func assertMark(t *testing.T, size, out string) {
 		}
 	}
 	col := left + logo.MarkWidth + 3
-	for row, text := range map[int]string{4: "ofga", 5: "connect the CLI to an OpenFGA server"} {
+	for row, text := range map[int]string{4: "ofga", 5: "set up the CLI"} {
 		at, _, found := strings.Cut(lines[top+row], text)
 		if !found || lipgloss.Width(at) != col {
 			t.Fatalf("%s: %q should start at column %d of logo row %d\n%s", size, text, col, row, out)
@@ -180,6 +180,12 @@ func TestWizardShowsTheCircleLogo(t *testing.T) {
 	if strings.ContainsAny(out, "█▟▙▜▛") {
 		t.Errorf("block letters are still drawn\n%s", out)
 	}
+}
+
+// The line beside the logo is short enough to keep it on a narrow terminal.
+func TestWizardKeepsTheLogoWhenNarrow(t *testing.T) {
+	configtest.Isolate(t)
+	assertMark(t, "60x30", sized(newTestWizard(&fakeProber{}), 60, 30))
 }
 
 func TestWizardLogoGivesWay(t *testing.T) {

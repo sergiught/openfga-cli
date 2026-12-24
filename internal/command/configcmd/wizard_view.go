@@ -100,7 +100,7 @@ func (m *wizardModel) viewString() string {
 	// what the tightest tier leaves.
 	name := style.Gradient("ofga")
 	mark := lipgloss.JoinHorizontal(lipgloss.Center, strings.Join(logo.Mark(1), "\n"), "   ",
-		name+"\n"+style.Faint.Render("connect the CLI to an OpenFGA server"))
+		name+"\n"+style.Faint.Render("set up the CLI"))
 	tiers := []string{
 		mark + "\n\n" + head + "\n\n",
 		name + "\n\n" + head + "\n\n",
