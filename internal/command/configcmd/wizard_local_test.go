@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/sergiught/go-openfga/openfga"
 
+	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 )
@@ -128,5 +130,97 @@ func TestWizardPreselectsNoneForALocalServer(t *testing.T) {
 		openRow(t, m, rowURL)
 		enterURL(m, "http://localhost:9999")
 		cursorOn(t, m, none)
+	})
+}
+
+func TestWizardKeepsTheSignInChosenByHandAfterARow(t *testing.T) {
+	configtest.Isolate(t)
+	const local = "http://localhost:8080"
+	fake := &fakeProber{
+		storeList: []openfga.Store{{ID: "01S1", Name: "alpha"}},
+		modelList: []openfga.AuthorizationModel{{ID: "01M1", SchemaVersion: "1.1"}},
+	}
+	// A new profile on a local server, signing in with a token picked by hand.
+	toReview := func(t *testing.T) *wizardModel {
+		t.Helper()
+		m := newTestWizard(fake)
+		send(m, key("enter"))
+		send(m, key("enter"))
+		send(m, key("down")) // from None round to API token
+		cursorOn(t, m, config.AuthAPIToken)
+		send(m, key("enter"))
+		typeText(m, "tok")
+		enterToReview(t, m, fake)
+		return m
+	}
+	// keeps walks back from Review to the server step and on again.
+	keeps := func(t *testing.T, m *wizardModel) {
+		t.Helper()
+		escTo(t, m, stepConnection)
+		send(m, key("enter"))
+		cursorOn(t, m, config.AuthAPIToken)
+		if m.values.auth.Token != "tok" {
+			t.Fatalf("token = %q", m.values.auth.Token)
+		}
+	}
+	for name, row := range map[string]int{"URL": rowURL, "store": rowStore, "model": rowModel} {
+		t.Run(name+" row abandoned", func(t *testing.T) {
+			m := toReview(t)
+			authForm := m.authForm
+			openRow(t, m, row)
+			send(m, key("esc"))
+			if m.step != stepReview || m.authForm != authForm {
+				t.Errorf("step = %d, sign-in form replaced: %v", m.step, m.authForm != authForm)
+			}
+			keeps(t, m)
+		})
+		t.Run(name+" row completed", func(t *testing.T) {
+			m := toReview(t)
+			openRow(t, m, row)
+			enterToReview(t, m, fake)
+			keeps(t, m)
+		})
+	}
+
+	for url, want := range map[string]string{
+		"http://localhost:9999":   config.AuthNone,
+		"https://api.example.com": config.AuthAPIToken,
+	} {
+		t.Run("URL changed to "+url, func(t *testing.T) {
+			m := toReview(t)
+			if want == config.AuthAPIToken {
+				m.authPick.SetCursor(3) // so that a fresh preselection shows
+			}
+			openRow(t, m, rowURL)
+			enterURL(m, url)
+			cursorOn(t, m, want)
+			escTo(t, m, stepConnection)
+			send(m, key("esc")) // abandon
+			if m.step != stepReview || m.values.apiURL != local {
+				t.Fatalf("step = %d, URL = %q", m.step, m.values.apiURL)
+			}
+		})
+	}
+}
+
+func TestWizardPreselectionAndSignInsFromOutsideTheProfile(t *testing.T) {
+	// cursorFor is where a new profile's cursor starts.
+	cursorFor := func(t *testing.T, want string, set func(c *cli.CLI)) {
+		t.Helper()
+		c := profileCLI(t, oldProfile(config.Auth{})) // isolates, so set up after
+		set(c)
+		m := newWizard(t.Context(), 0, seedFor(c, "new", "", "", ""))
+		send(m, key("enter"))
+		send(m, key("enter"))
+		cursorOn(t, m, want)
+	}
+	t.Run("a token passed for this run", func(t *testing.T) {
+		cursorFor(t, config.AuthAPIToken, func(c *cli.CLI) { c.Overrides.APIToken = "t" })
+	})
+	t.Run("part of a client credentials grant", func(t *testing.T) {
+		cursorFor(t, config.AuthNone, func(*cli.CLI) {
+			t.Setenv("OPENFGA_CLIENT_ID", "i")
+			t.Setenv("OPENFGA_CLIENT_SECRET", "s")
+		})
 	})
 }

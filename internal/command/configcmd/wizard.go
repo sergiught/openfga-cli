@@ -128,6 +128,10 @@ type detour struct {
 	capped     bool
 	probed     bool
 	connErr    error
+	// The sign-in step as it was: its form and the URL its cursor was set for.
+	authForm    *field.Form
+	authFormFor string
+	authPickURL string
 }
 
 // wizardModel drives the guided `ofga init` tour.
@@ -385,15 +389,17 @@ func (m *wizardModel) openRow() tea.Cmd {
 	m.trip = &detour{
 		values: m.values, method: m.method, authCursor: m.authPick.Cursor(),
 		stores: m.stores, capped: m.capped, probed: m.probed, connErr: m.connErr,
+		authForm: m.authForm, authFormFor: m.authFormFor, authPickURL: m.authPickURL,
 	}
 	// The sign-in steps start from today's values, not from an earlier trip's.
-	m.authForm, m.authPickURL = nil, ""
+	m.authForm = nil
 	switch m.row {
 	case rowURL:
 		m.trip.first = stepConnection
 		m.connForm.SetValues([]string{m.values.apiURL})
 	case rowSignIn:
 		m.trip.first = stepAuthMethod
+		m.authPickURL = "" // open on today's method
 		m.presetAuthPick()
 	default:
 		// A model belongs to a store, so without one the store comes first.
@@ -432,7 +438,8 @@ func (m *wizardModel) undoTrip() {
 	m.stores, m.capped, m.probed, m.connErr = t.stores, t.capped, t.probed, t.connErr
 	m.connForm.SetValues([]string{t.values.apiURL})
 	m.authPick.SetCursor(t.authCursor)
-	m.authForm, m.authPickURL, m.modelLoading = nil, "", false
+	m.authForm, m.authFormFor, m.authPickURL = t.authForm, t.authFormFor, t.authPickURL
+	m.modelLoading = false
 	m.step = stepReview
 }
 
