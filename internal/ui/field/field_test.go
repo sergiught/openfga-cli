@@ -37,20 +37,20 @@ func key(s string) tea.KeyPressMsg {
 	}
 }
 
-// The focused field is marked by a bold primary label, never by a painted
-// background: the form must emit no background colour at all.
+// The focused field is marked by a bold primary label and the bar; a label is
+// never painted, only the inputs are.
 func TestFocusedFieldIsACyanLabelNotABackground(t *testing.T) {
 	f := NewForm(New("Alpha", "aa"), New("Beta", "bb"), NewArea("Gamma", ""))
 	f.SetWidth(40)
 	f.Init() // focuses "Alpha"
 	out := f.View()
-	if strings.Contains(out, "\x1b[48;") || strings.Contains(out, ";48;") {
-		t.Fatalf("form paints a background: %q", out)
-	}
 	for _, ln := range strings.Split(out, "\n") {
 		plain := ansi.Strip(ln)
 		bold := strings.Contains(ln, "\x1b[1;") || strings.Contains(ln, "\x1b[1m")
+		label := strings.Contains(plain, "Alpha") || strings.Contains(plain, "Beta") || strings.Contains(plain, "Gamma")
 		switch {
+		case label && (strings.Contains(ln, "\x1b[48;") || strings.Contains(ln, ";48;")):
+			t.Fatalf("a label is painted: %q", ln)
 		case strings.Contains(plain, "Alpha") && !bold:
 			t.Fatalf("the focused label should be bold: %q", ln)
 		case strings.Contains(plain, "Beta") && bold:
@@ -861,7 +861,7 @@ func TestFormFieldIsOneNoteRowTall(t *testing.T) {
 	f.Update(key("a"))
 	check("matches")
 	rows := strings.Split(ansi.Strip(f.View()), "\n")
-	if !strings.HasPrefix(rows[2], "alpha:") {
+	if !strings.HasPrefix(rows[2], "  alpha:") {
 		t.Fatalf("matches row = %q, want the matches in the input's column", rows[2])
 	}
 	f.Update(ctrlS()) // the error replaces the matches on the same row
@@ -965,7 +965,7 @@ func TestMatchesRowAlignsWithTheInput(t *testing.T) {
 	if row == "" {
 		t.Fatalf("no matches row:\n%s", v)
 	}
-	if !strings.HasPrefix(row, "organization:") {
+	if !strings.HasPrefix(row, "  organization:") {
 		t.Errorf("matches row = %q, want it to start at the input's column", row)
 	}
 }
@@ -1381,8 +1381,8 @@ func TestRestingMarksTheFieldEnterResumes(t *testing.T) {
 	f.Init()
 	f.FocusIndex(1)
 	focused := plainRows(f)
-	if v := strings.Join(focused, "\n"); strings.Contains(v, "enter to type") || strings.Contains(v, "┃") {
-		t.Fatalf("a focused field has neither hint nor bar:\n%s", v)
+	if v := strings.Join(focused, "\n"); strings.Contains(v, "enter to type") {
+		t.Fatalf("a form being edited has no resting hint:\n%s", v)
 	}
 	f.Blur()
 	resting := plainRows(f)
@@ -1430,7 +1430,8 @@ func TestFormWithoutRestingHasNoMargin(t *testing.T) {
 	f := restingForm()
 	f.Blur()
 	for _, row := range plainRows(f) {
-		if strings.HasPrefix(row, " ") && strings.TrimSpace(row) != "" || strings.Contains(row, "┃") {
+		label := strings.Contains(row, "User") || strings.Contains(row, "Relation") || strings.Contains(row, "Context")
+		if label && strings.HasPrefix(row, " ") || strings.Contains(row, "┃") {
 			t.Errorf("row %q is indented or barred", row)
 		}
 	}
@@ -1583,7 +1584,7 @@ func TestSuggestedFieldShowsOneHint(t *testing.T) {
 	f.SetWidth(40)
 	f.Init()
 	f.SetSuggestions(0, []string{"organization:", "team:", "user:"})
-	if got, want := viewRows(f), []string{"User", "organization:  team:  user:", "", "Object", "", ""}; !slices.Equal(got, want) {
+	if got, want := viewRows(f), []string{"User", "┃ organization:  team:  user:", "", "Object", "", ""}; !slices.Equal(got, want) {
 		t.Fatalf("focused with candidates:\n got %q\nwant %q", got, want)
 	}
 	f.Blur()
@@ -1592,7 +1593,7 @@ func TestSuggestedFieldShowsOneHint(t *testing.T) {
 	}
 	f.Resume()
 	f.SetSuggestions(0, nil)
-	if got, want := viewRows(f), []string{"User", "e.g. user:anne", "", "Object", "", ""}; !slices.Equal(got, want) {
+	if got, want := viewRows(f), []string{"User", "┃ e.g. user:anne", "", "Object", "", ""}; !slices.Equal(got, want) {
 		t.Fatalf("focused without candidates:\n got %q\nwant %q", got, want)
 	}
 }
@@ -1603,12 +1604,12 @@ func TestSuggestedFieldTyping(t *testing.T) {
 	f.Init()
 	f.SetSuggestions(0, []string{"team:", "tenant:", "user:"})
 	f.Update(key("t"))
-	if got, want := viewRows(f), []string{"User", "team:", "team:  tenant:"}; !slices.Equal(got, want) {
+	if got, want := viewRows(f), []string{"User", "┃ team:", "  team:  tenant:"}; !slices.Equal(got, want) {
 		t.Fatalf("two matches:\n got %q\nwant %q", got, want)
 	}
 	f.Update(key("e"))
 	f.Update(key("a"))
-	if got, want := viewRows(f), []string{"User", "team:", ""}; !slices.Equal(got, want) {
+	if got, want := viewRows(f), []string{"User", "┃ team:", ""}; !slices.Equal(got, want) {
 		t.Fatalf("one match:\n got %q\nwant %q", got, want)
 	}
 }
@@ -1635,7 +1636,7 @@ func TestSuggestedFieldHintFitsItsRow(t *testing.T) {
 				}
 			}
 			whole := strings.Join(cands, "  ")
-			if hint := strings.TrimSpace(rows[1]); hint != whole && !strings.HasSuffix(hint, "…") {
+			if hint := strings.TrimSpace(strings.TrimPrefix(rows[1], "┃")); hint != whole && !strings.HasSuffix(hint, "…") {
 				t.Fatalf("%s at %d: cut without a mark: %q", name, w, hint)
 			}
 		}
@@ -1653,7 +1654,7 @@ func TestSuggestedFieldKeepsTheHintUnderAnError(t *testing.T) {
 	f.Init()
 	f.SetSuggestions(0, []string{"team:", "user:"})
 	f.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
-	if got, want := viewRows(f), []string{"User", "team:  user:", "  ✗ user required"}; !slices.Equal(got, want) {
+	if got, want := viewRows(f), []string{"User", "┃ team:  user:", "  ✗ user required"}; !slices.Equal(got, want) {
 		t.Fatalf("refused submit:\n got %q\nwant %q", got, want)
 	}
 }
@@ -1674,7 +1675,7 @@ func TestSwitchTakesOneRow(t *testing.T) {
 	}
 	// Too narrow for both: the value goes under the label, whole.
 	f.SetWidth(20)
-	if got, want := viewRows(f), []string{"Context + tuples", "‹ on ›"}; !slices.Equal(got, want) {
+	if got, want := viewRows(f), []string{"Context + tuples", "┃ ‹ on ›"}; !slices.Equal(got, want) {
 		t.Fatalf("narrow:\n got %q\nwant %q", got, want)
 	}
 }
@@ -1701,7 +1702,7 @@ func TestChevronsArePlainWithGlyphsOff(t *testing.T) {
 	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
 	f := NewForm(NewSwitch("Extra", false), NewSelect("Method", []string{"none"}, 0))
 	f.SetWidth(30)
-	if got, want := viewRows(f), []string{"Extra  < off >", "", "Method", "< none >"}; !slices.Equal(got, want) {
+	if got, want := viewRows(f), []string{"Extra  < off >", "", "Method", "  < none >"}; !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }

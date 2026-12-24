@@ -1,0 +1,239 @@
+package field
+
+import (
+	"strconv"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
+
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
+)
+
+// SetName makes the form draw regions: "field:<name>:<n>" on field n and
+// "fill:<name>:<n>" on the n-th of its Completions.
+func (f *Form) SetName(name string) {
+	f.name = name
+	for _, fl := range f.fields {
+		fl.fill = ""
+		if name != "" {
+			fl.fill = "fill:" + name + ":"
+		}
+	}
+}
+
+// mark makes s the press that takes the k-th completion.
+func (f *Field) mark(k int, s string) string {
+	if f.fill == "" {
+		return s
+	}
+	return hit.Mark(f.fill+strconv.Itoa(k), s)
+}
+
+func (f *Form) id(kind string, n int) string {
+	if f.name == "" {
+		return ""
+	}
+	return kind + ":" + f.name + ":" + strconv.Itoa(n)
+}
+
+// Press does what a press on one of the form's regions asks for, and reports
+// whether the region was one of them: it focuses a field and puts the caret on
+// the pressed letter, flips a switch, moves a select on or takes a completion.
+func (f *Form) Press(h hit.Hit) (tea.Cmd, bool) {
+	if f.name == "" || f.completed {
+		return nil, false
+	}
+	kind, rest, _ := strings.Cut(h.ID, ":")
+	num, ok := strings.CutPrefix(rest, f.name+":")
+	n, err := strconv.Atoi(num)
+	if !ok || err != nil || n < 0 {
+		return nil, false
+	}
+	switch kind {
+	case "fill":
+		if c := f.Completions(); n < len(c) {
+			f.take(c[n])
+			return nil, true
+		}
+	case "field":
+		if n < len(f.fields) && f.Visible(n) {
+			return f.pressField(n, h), true
+		}
+	}
+	return nil, false
+}
+
+func (f *Form) pressField(i int, h hit.Hit) tea.Cmd {
+	fl := f.fields[i]
+	s := f.stack()
+	// The region's top is the field's first row, or the window's.
+	row := max(f.start-s.starts[i], 0) + h.Y - s.labelRows[i]
+	col := h.X - 2 // the bar and the gap
+	start := f.start
+
+	// Where the letter is has to be read before focusing moves anything.
+	place := func() {}
+	switch {
+	case row < 0: // the label
+	case fl.kind == kindText:
+		if i == f.focus && f.ghostAt(col) {
+			f.take(fl.in.CurrentSuggestion())
+			return nil
+		}
+		pos := fl.letterAt(col)
+		fl.entered = true // so focusing leaves the window on the value alone
+		place = func() { fl.in.SetCursor(pos) }
+	case fl.kind == kindArea:
+		top := fl.area.ScrollYOffset()
+		fl.entered = true
+		place = func() { fl.caretToCell(top, top+row, col) }
+	default:
+		place = func() {
+			fl.update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+			fl.err = ""
+		}
+	}
+	cmd := f.FocusIndex(i)
+	place()
+	// What was pressed stays under the pointer.
+	f.start, f.pinned = start, true
+	return cmd
+}
+
+// take fills the focused field with a completion.
+func (f *Form) take(s string) {
+	fl := f.fields[f.focus]
+	fl.in.SetValue(s)
+	fl.in.CursorEnd()
+	fl.entered, fl.err, f.pinned = true, "", false
+}
+
+// ghostAt reports whether cell col of the focused input is on the completion
+// drawn after the value. The cell right after the value stays the caret's.
+func (f *Form) ghostAt(col int) bool {
+	if !f.HasGhost() {
+		return false
+	}
+	in := f.fields[f.focus].in
+	end := lipgloss.Width(string([]rune(in.Value())[f.fields[f.focus].scrolled():]))
+	tail := string([]rune(in.CurrentSuggestion())[len([]rune(in.Value())):])
+	return col > end && col < end+lipgloss.Width(tail)
+}
+
+// scrolled is the first rune of the value that the input shows. The input only
+// tells where its caret is on screen, so it is worked back from there.
+func (f *Field) scrolled() int {
+	probe := f.in
+	probe.SetVirtualCursor(false) // a copy that draws no caret starts no blink
+	probe.Focus()
+	c := probe.Cursor()
+	if c == nil {
+		return 0
+	}
+	val, pos := []rune(probe.Value()), probe.Position()
+	at := pos
+	for at > 0 && lipgloss.Width(string(val[at:pos])) < c.X {
+		at--
+	}
+	return at
+}
+
+// letterAt is the caret position for a press on cell col of the input.
+func (f *Field) letterAt(col int) int {
+	val := []rune(f.in.Value())
+	pos := f.scrolled()
+	for x := 0; pos < len(val); pos++ {
+		if x += lipgloss.Width(string(val[pos])); col < x {
+			break
+		}
+	}
+	return pos
+}
+
+// caretToCell puts an area's caret on cell col of wrapped row line, with the
+// area still showing the rows from top.
+func (f *Field) caretToCell(top, line, col int) {
+	at := func() [2]int { return [2]int{f.area.Line(), f.area.LineInfo().RowOffset} }
+	f.area.MoveToBegin()
+	// Down to the last row on screen first, so the way back up does not scroll.
+	row := 0
+	for row < top+f.area.Height()-1 {
+		before := at()
+		if f.area.CursorDown(); at() == before {
+			break
+		}
+		row++
+	}
+	for ; row > line; row-- {
+		f.area.CursorUp()
+	}
+	info := f.area.LineInfo()
+	text := []rune(strings.Split(f.area.Value(), "\n")[f.area.Line()])
+	pos, end := info.StartColumn, len(text)
+	if info.RowOffset+1 < info.Height {
+		end = info.StartColumn + info.Width - 1
+	}
+	for x := 0; pos < end; pos++ {
+		if x += lipgloss.Width(string(text[pos])); col < x {
+			break
+		}
+	}
+	f.area.SetCursorColumn(pos)
+}
+
+// Wheel scrolls a form taller than its height by rows, without moving the
+// focus. The next key brings the focused field back into view.
+func (f *Form) Wheel(rows int) {
+	if f.height <= 0 {
+		return
+	}
+	if last := f.FullHeight() - f.height; last > 0 {
+		f.start, f.pinned = min(max(f.start+rows, 0), last), true
+	}
+}
+
+// rebase makes the values as they are now the ones Dirty compares with.
+func (f *Form) rebase() {
+	for _, fl := range f.fields {
+		fl.base = fl.value()
+	}
+}
+
+// Dirty reports whether a value differs from what Init or SetValues gave.
+func (f *Form) Dirty() bool {
+	for _, fl := range f.fields {
+		if fl.value() != fl.base {
+			return true
+		}
+	}
+	return false
+}
+
+// Completions lists the candidates the focused field offers for what it holds.
+func (f *Form) Completions() []string {
+	if len(f.fields) == 0 {
+		return nil
+	}
+	fl := f.fields[f.focus]
+	if fl.kind != kindText || !fl.in.Focused() {
+		return nil
+	}
+	m := fl.matches()
+	if len(m) == 1 && !offersCompletion(m[0], fl.in.Value()) {
+		return nil
+	}
+	return m
+}
+
+// matches is the candidates that start with the value, in any case.
+func (f *Field) matches() []string {
+	var out []string
+	val := strings.ToLower(f.in.Value())
+	for _, s := range f.suggest {
+		if strings.HasPrefix(strings.ToLower(s), val) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
