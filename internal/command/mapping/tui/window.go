@@ -114,9 +114,12 @@ func (v *pickerView) click(p *picker.Picker, y int) ClickResult {
 // clickForm moves the keyboard to the field f drew at row y, and no more: the
 // host never sends a form enter, which would submit it.
 func clickForm(f *field.Form, y int) (ClickResult, tea.Cmd) {
-	i := f.FieldAt(y)
-	if i < 0 {
+	switch i := f.FieldAt(y); i {
+	case -1:
 		return ClickNothing, nil
+	case f.FocusedIndex():
+		return ClickMoved, nil // focusing it again would wipe its error
+	default:
+		return ClickMoved, f.FocusIndex(i)
 	}
-	return ClickMoved, f.FocusIndex(i)
 }

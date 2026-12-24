@@ -765,3 +765,19 @@ func TestAPasteBoxTakesNoClick(t *testing.T) {
 		}
 	}
 }
+
+// Focusing a field again clears its error: a click on it must not.
+func TestClickOnTheFocusedFieldKeepsItsError(t *testing.T) {
+	h := narrowWs(t)
+	formCases["expect"].open(h)
+	p := h.w.active
+	h.press("backspace")                         // the typed x: the object is empty
+	h.press("tab", "tab", "tab", "tab", "enter") // submit from the last field
+	f := h.formOnTop(p)
+	before := h.view()
+	x, y := cellOf(t, before, "Object")
+	h.click(x, y+1)
+	if f.FocusedIndex() != 0 || !strings.Contains(before, "required") || h.view() != before {
+		t.Errorf("the click changed the form:\n%s\nfrom:\n%s", h.view(), before)
+	}
+}
