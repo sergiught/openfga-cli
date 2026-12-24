@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -270,7 +271,7 @@ func (t *idempotentRetryTransport) RoundTrip(req *http.Request) (*http.Response,
 			return resp, err
 		}
 		lastAttempt := attempt == idempotentRetryMaxAttempts-1
-		if lastAttempt || !idempotentRetryStatus[resp.StatusCode] || isMissingContext(resp) {
+		if lastAttempt || !idempotentRetryStatus[resp.StatusCode] || answerCannotChange(resp) {
 			return resp, nil
 		}
 		_, _ = io.Copy(io.Discard, resp.Body)
@@ -282,10 +283,16 @@ func (t *idempotentRetryTransport) RoundTrip(req *http.Request) (*http.Response,
 	return resp, nil
 }
 
-// isMissingContext reports a 500 that says a condition was not given a value it
-// needs: the same request gets the same answer, so it is not worth repeating.
-// What is read to find out is put back for the caller.
-func isMissingContext(resp *http.Response) bool {
+// finalAnswers are what a 500 says when asking again gets the same answer: a
+// condition was not given a value it needs, or the store has no model.
+var finalAnswers = [][]byte{
+	[]byte("missing context parameters"),
+	[]byte("No authorization models found"),
+}
+
+// answerCannotChange reports a 500 that is not worth repeating. What is read to
+// find out is put back for the caller.
+func answerCannotChange(resp *http.Response) bool {
 	if resp.StatusCode != http.StatusInternalServerError {
 		return false
 	}
@@ -294,7 +301,7 @@ func isMissingContext(resp *http.Response) bool {
 		io.Reader
 		io.Closer
 	}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
-	return bytes.Contains(head, []byte("missing context parameters"))
+	return slices.ContainsFunc(finalAnswers, func(said []byte) bool { return bytes.Contains(head, said) })
 }
 
 // isIdempotentRPC reports whether req is safe to retry on a 5xx: any GET/HEAD,

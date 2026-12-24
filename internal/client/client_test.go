@@ -655,8 +655,9 @@ func TestMeterCountsARequestResentByTheRetryLayerTwice(t *testing.T) {
 	}
 }
 
-// A missing condition value is answered with a 500 that no retry can change.
-func TestNoRetryForMissingContext(t *testing.T) {
+// A missing condition value and a store without a model are answered with a 500
+// that no retry can change.
+func TestNoRetryForAnAnswerThatCannotChange(t *testing.T) {
 	const marker = `{"code":"internal_error","message":"tuple 'document:1#viewer@user:anne' is missing context parameters '[current_time]'"}`
 	for _, c := range []struct {
 		name     string
@@ -665,6 +666,7 @@ func TestNoRetryForMissingContext(t *testing.T) {
 		attempts int32
 	}{
 		{"missing context", http.StatusInternalServerError, marker, 1},
+		{"no model", http.StatusInternalServerError, `{"code":2020,"message":"No authorization models found for store '01MAKZ0000000000000000000A'"}`, 1},
 		{"another 500", http.StatusInternalServerError, `{"message":"it broke"}`, idempotentRetryMaxAttempts},
 		{"another status", http.StatusBadGateway, marker, idempotentRetryMaxAttempts},
 		{"longer than the peek", http.StatusInternalServerError, strings.Repeat("x", retryPeekLimit) + marker, idempotentRetryMaxAttempts},

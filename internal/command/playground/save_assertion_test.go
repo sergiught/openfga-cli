@@ -235,7 +235,7 @@ func TestSaveGoesToTheModelOfTheAnswer(t *testing.T) {
 func TestSaveOfAnAnswerWithoutAModelResolvesTheLatest(t *testing.T) {
 	s := newSaveServer(t)
 	m := s.screen(t)
-	m.modelID, m.modelLoaded = "", false
+	m.modelID = ""
 	m = answeredCheck(t, m)
 	m.modelID = s.older
 	loads := m.assertLoadGen

@@ -81,11 +81,15 @@ func (m Model) connState() (shell.ConnState, string) {
 }
 
 // isCallersMistake reports an error the server explained as the request's
-// fault: the connection that carried it works.
+// fault, or one with advice to give, which the server answers as a 500: the
+// connection that carried it works.
 func isCallersMistake(err error) bool {
 	var apiErr *openfga.ErrorResponse
 	if !errors.As(err, &apiErr) || notJSON(err) || (apiErr.Code == "" && apiErr.Message == "") {
 		return false
+	}
+	if queryAdvice(err) != "" {
+		return true
 	}
 	s := apiErr.StatusCode()
 	return s >= 400 && s < 500 && s != http.StatusUnauthorized && s != http.StatusForbidden &&

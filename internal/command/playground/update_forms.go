@@ -500,7 +500,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if i := slices.IndexFunc(vals[:n], func(v string) bool { return strings.TrimSpace(v) == "" }); i >= 0 {
 			return refuse(i, requiredQueryFields(mode, m.graph))
 		}
-		if m.knownNoModel() {
+		if mode == "list-relations" && m.knownNoModel() {
 			m.qform.FocusIndex(focus)
 			m.qform.SetCarets(carets)
 			m.refreshQuerySuggestions()
@@ -579,12 +579,12 @@ func (m Model) rerunHistory(h histEntry) (tea.Model, tea.Cmd) {
 	m.qform.Blur()
 	m.refreshQuerySuggestions()
 	mode := queryModes[m.qmode]
-	if m.knownNoModel() {
-		m.refuseNoModel()
-		return m, nil
-	}
 	var rels []string
 	if mode == "list-relations" {
+		if m.knownNoModel() {
+			m.refuseNoModel()
+			return m, nil
+		}
 		_, _, object := queryParts(mode, h.vals)
 		var err error
 		if rels, err = m.graph.RelationsForObject(object); err != nil {

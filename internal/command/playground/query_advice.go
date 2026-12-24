@@ -67,8 +67,9 @@ func (m Model) knownNoModel() bool {
 	return m.modelLoaded && m.modelID == "" && m.loadErr[secModel] == nil && !m.sectionLoading(secModel)
 }
 
-// refuseNoModel answers a query that could only fail, without sending it. The
-// fields let go as they do for a sent one, so that 3 opens the model.
+// refuseNoModel answers a list-relations question on a store without a model:
+// there are no relations to ask about, so nothing can be sent. The other
+// questions are sent, as a model may have been written since. The fields let go as they do for a sent one, so that 3 opens the model.
 func (m *Model) refuseNoModel() {
 	m.editing = false
 	m.qform.Blur()
