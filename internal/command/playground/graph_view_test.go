@@ -242,10 +242,10 @@ func TestGraphFooterAndHelpAdvertiseExpand(t *testing.T) {
 	m, _ = m.Update(key("3"))
 	m, _ = m.Update(key("enter"))
 	out := ansi.Strip(m.(Model).viewString())
-	// The footer is capped at two hints plus "? help", so the expand hint
-	// rides in the pinned legend and the full bindings in the help overlay.
-	if !strings.Contains(out, "tab/enter expand") {
-		t.Errorf("legend lacks expand hint:\n%s", out)
+	// The pinned legend names the diagram's marks only; the bindings live in
+	// the help overlay.
+	if strings.Contains(out, "tab/enter expand") {
+		t.Errorf("legend still carries a key hint:\n%s", out)
 	}
 	m, _ = m.Update(key("?"))
 	if h := ansi.Strip(view(m)); !strings.Contains(h, "expand/collapse all") || !strings.Contains(h, "select type") {
@@ -397,7 +397,7 @@ func TestGraphTabDoesNotScrollWhenCardVisible(t *testing.T) {
 	if mm.graphVP.YOffset() != 0 || mm.graphTarget != 0 {
 		t.Fatalf("tab to a visible card scrolled: y=%d target=%v", mm.graphVP.YOffset(), mm.graphTarget)
 	}
-	if !strings.Contains(ansi.Strip(mm.viewString()), "tab/enter") {
+	if !strings.Contains(ansi.Strip(mm.viewString()), "schema 1.1") {
 		t.Error("header hint scrolled out of view")
 	}
 }
@@ -620,44 +620,38 @@ func TestGraphLayoutUsesPinnedLegendHeight(t *testing.T) {
 	}
 }
 
-// TestGraphToggleCardKeepsTitleRowWhenLegendChanges: collapsing a card when
-// all are expanded brings back the expand hint, which can wrap the pinned
-// legend onto another line; the selected title must stay on its screen row.
-func TestGraphToggleCardKeepsTitleRowWhenLegendChanges(t *testing.T) {
+// TestGraphToggleCardKeepsTitleRow: with a legend wrapped onto several lines
+// above the graph, expanding or collapsing a card must leave the legend's
+// height alone and the selected title on its screen row.
+func TestGraphToggleCardKeepsTitleRow(t *testing.T) {
 	screenRow := func(mm Model) int {
 		b, _ := mm.cardBounds(mm.graphSel)
 		return mm.graphHeaderHeight() + b.Y - mm.graphVP.YOffset()
 	}
-	// Find a pane width where the returning hint wraps the legend. The legend
-	// is one line now, so a short pane (tall enough that the legend is not cut
-	// to keep the graph rows) and a walk down the cards are needed to
-	// land one away from both scroll limits.
-	for width := 40; width <= 60; width++ {
-		m := loadedFocused(stressGraph(t))
-		m, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: 14})
-		m, _ = m.Update(key("E"))
-		for range 22 {
-			m, _ = m.Update(key("tab"))
-			mm := m.(Model)
-			// Keep the card away from the scroll limits so its row can be kept.
-			b, _ := mm.cardBounds(mm.graphSel)
-			if b.Y < 2 || mm.graphMaxOffset()-b.Y < 2 {
-				continue
-			}
-			mm.snapGraphTo(b.Y - 1)
-			before, legend := screenRow(mm), mm.graphHeaderHeight()
-			got, _ := mm.Update(key("enter"))
-			mm = got.(Model)
-			if mm.graphHeaderHeight() == legend {
-				continue
-			}
-			if after := screenRow(mm); after != before {
-				t.Fatalf("width %d: title moved from screen row %d to %d", width, before, after)
-			}
-			return
+	m := loadedFocused(stressGraph(t))
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 14})
+	m, _ = m.Update(key("E"))
+	for range 22 {
+		m, _ = m.Update(key("tab"))
+		mm := m.(Model)
+		// Keep the card away from the scroll limits so its row can be kept.
+		b, _ := mm.cardBounds(mm.graphSel)
+		if b.Y < 2 || mm.graphMaxOffset()-b.Y < 2 || !mm.hasRelations(mm.graphSel) {
+			continue
 		}
+		mm.snapGraphTo(b.Y - 1)
+		before, legend := screenRow(mm), mm.graphHeaderHeight()
+		got, _ := mm.Update(key("enter"))
+		mm = got.(Model)
+		if h := mm.graphHeaderHeight(); h != legend {
+			t.Fatalf("legend height changed from %d to %d", legend, h)
+		}
+		if after := screenRow(mm); after != before {
+			t.Fatalf("title moved from screen row %d to %d", before, after)
+		}
+		return
 	}
-	t.Fatal("no width changes the legend height; fixture no longer exercises the case")
+	t.Fatal("no card away from the scroll limits")
 }
 
 // TestGraphClickVisibleCardCancelsScroll: clicking a card on screen while a

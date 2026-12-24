@@ -33,6 +33,7 @@ type DiagramOptions struct {
 	// model reads as one card's neighbourhood. Cards stay where they would be
 	// with every edge drawn. Ignored when Selected is "".
 	FocusEdges bool
+	Width      int // cells the diagram should fit; 0 = no limit
 	// Anim draws one frame of the model graph's motion; nil is the static
 	// diagram. It is render-time only: the cached layout and routing ignore it.
 	Anim *DiagramAnim
@@ -82,6 +83,7 @@ type DiagramCache struct {
 	types    []TypeNode // identifies the graph the cached layout belongs to
 	expanded map[string]bool
 	height   int
+	width    int
 	focus    string // Selected when the routing drew only its edges, else ""
 	theme    string // active theme name and variant: the drawn edges carry its colours
 	light    bool
@@ -110,7 +112,7 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 	} else {
 		r = g.routeDiagram(opts)
 		if cache != nil {
-			*cache = DiagramCache{types: g.Types, expanded: maps.Clone(opts.Expanded), height: opts.ViewportHeight, focus: focusOf(opts), theme: style.Active.Name, light: style.IsLight(), routed: r}
+			*cache = DiagramCache{types: g.Types, expanded: maps.Clone(opts.Expanded), height: opts.ViewportHeight, width: opts.Width, focus: focusOf(opts), theme: style.Active.Name, light: style.IsLight(), routed: r}
 		}
 	}
 
@@ -149,7 +151,7 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 }
 
 func (dc *DiagramCache) matches(g Graph, opts DiagramOptions) bool {
-	if dc.routed == nil || len(dc.types) != len(g.Types) || &dc.types[0] != &g.Types[0] || dc.height != opts.ViewportHeight || dc.focus != focusOf(opts) || dc.theme != style.Active.Name || dc.light != style.IsLight() {
+	if dc.routed == nil || len(dc.types) != len(g.Types) || &dc.types[0] != &g.Types[0] || dc.height != opts.ViewportHeight || dc.width != opts.Width || dc.focus != focusOf(opts) || dc.theme != style.Active.Name || dc.light != style.IsLight() {
 		return false
 	}
 	for _, t := range g.Types {
@@ -172,11 +174,10 @@ func focusOf(opts DiagramOptions) string {
 // part of a render that does not depend on the selection (beyond which edges
 // FocusEdges keeps).
 func (g Graph) routeDiagram(opts DiagramOptions) *routedDiagram {
-	boxes := g.buildBoxes(opts)
 	// Layout always sees every edge, so cards keep their place as the
 	// focused selection moves.
 	edges := g.diagramEdges()
-	layoutBoxes(boxes, edges)
+	boxes := g.placeBoxes(opts, edges)
 
 	shown := edges
 	if focus := focusOf(opts); focus != "" {
@@ -192,14 +193,7 @@ func (g Graph) routeDiagram(opts DiagramOptions) *routedDiagram {
 	c := newCanvas(w, h)
 	routeEdges(c, boxes, shown)
 
-	allExpanded := true
-	for _, t := range g.Types {
-		if len(t.Relations) > 0 && !opts.Expanded[t.Name] {
-			allExpanded = false
-			break
-		}
-	}
-	header := g.diagramHeader(allExpanded, focusOf(opts))
+	header := g.diagramHeader(focusOf(opts))
 	headerLines := strings.Count(header, "\n") + 2
 	bounds := make([]CardBounds, 0, len(boxes))
 	for _, b := range boxes {
@@ -214,7 +208,7 @@ func (g Graph) routeDiagram(opts DiagramOptions) *routedDiagram {
 	return &routedDiagram{boxes: boxes, shown: shown, edges: c, header: header, bounds: bounds}
 }
 
-func (g Graph) diagramHeader(allExpanded bool, focus string) string {
+func (g Graph) diagramHeader(focus string) string {
 	parts := []string{
 		colorRune('─', style.Accent) + " " + style.Faint.Render("direct"),
 		// One entry for the inherited (tuple-to-userset) edge kind: the amber line
@@ -224,15 +218,36 @@ func (g Graph) diagramHeader(allExpanded bool, focus string) string {
 		colorRune('←', style.Green) + " " + style.Faint.Render("assigned") + "  " +
 			colorRune('=', style.Cyan) + " " + style.Faint.Render("implied"),
 	}
-	if !allExpanded {
-		parts = append(parts, style.Faint.Render("tab/enter expand"))
-	}
 	if focus != "" {
 		parts = append(parts, style.Faint.Render("lines of "+style.SanitizeTerminal(focus)+" only · a all"))
 	}
 	legend := strings.Join(parts, "   ")
 	return style.Subtitle.Render("schema "+style.SanitizeTerminal(g.SchemaVersion)) + "   " + legend
 }
+
+// DiagramWidth is how many cells wide the cards of a diagram drawn with opts
+// are (its Expanded, ViewportHeight and Width), found from the layout alone,
+// without routing any edge.
+func (g Graph) DiagramWidth(opts DiagramOptions) int {
+	return rightEdge(g.placeBoxes(opts, g.diagramEdges()))
+}
+
+// placeBoxes builds the cards and places them with the widest column gap that
+// fits opts.Width, or the narrowest gap when none does.
+func (g Graph) placeBoxes(opts DiagramOptions, edges []DiagramEdge) []*nodeBox {
+	boxes := g.buildBoxes(opts)
+	for _, gap := range diagramGaps {
+		layoutBoxes(boxes, edges, gap)
+		if opts.Width == 0 || rightEdge(boxes) <= opts.Width {
+			break
+		}
+	}
+	return boxes
+}
+
+// diagramGaps are the column gaps a diagram may use, widest first. Six still
+// leaves three free columns between the source card and the next card's gutter.
+var diagramGaps = []int{hgap, 8, 6}
 
 // --- node boxes ---
 
@@ -384,7 +399,7 @@ func styledRunes(s string, fg color.Color) []scell {
 
 // --- layout ---
 
-func layoutBoxes(boxes []*nodeBox, edges []DiagramEdge) {
+func layoutBoxes(boxes []*nodeBox, edges []DiagramEdge, gap int) {
 	adj := map[string][]string{}
 	for _, e := range edges {
 		adj[e.From] = append(adj[e.From], e.To)
@@ -445,7 +460,7 @@ func layoutBoxes(boxes []*nodeBox, edges []DiagramEdge) {
 				cw = b.w
 			}
 		}
-		x += cw + hgap
+		x += cw + gap
 	}
 
 	// Vertically center each column.
@@ -543,6 +558,15 @@ func columnHeight(boxes []*nodeBox) int {
 		}
 	}
 	return h
+}
+
+// rightEdge is the first column right of every card.
+func rightEdge(boxes []*nodeBox) int {
+	w := 0
+	for _, b := range boxes {
+		w = max(w, b.x+b.w)
+	}
+	return w
 }
 
 func canvasBounds(boxes []*nodeBox) (w, h int) {
@@ -670,10 +694,8 @@ func drawBox(c *canvas, b *nodeBox, selected bool) {
 	if selected {
 		bc = style.Primary
 	}
-	left := b.x
 	top := b.y
 	innerStart := b.x + 2
-	bottom := b.y + b.h - 1
 	drawFrame(c, b, bc, style.Primary, true)
 
 	if len(b.rows) > 0 {
@@ -687,16 +709,9 @@ func drawBox(c *canvas, b *nodeBox, selected bool) {
 			off += b.colW[ci] + 2
 		}
 	}
-
-	// Focus: a thick accent bar in the gutter left of the selected card.
-	if selected {
-		for y := top; y <= bottom; y++ {
-			if left-1 >= 0 && y < c.h {
-				if cell := c.cells[y][left-1]; cell.r == 0 || cell.r == ' ' {
-					c.set(left-1, y, scell{r: '┃', fg: style.Primary})
-				}
-			}
-		}
+	// Without colour the accent border cannot show, so the frame's weight does.
+	if selected && style.Active.Name == "mono" {
+		thickenFrame(c, b)
 	}
 }
 
@@ -731,6 +746,24 @@ func drawFrame(c *canvas, b *nodeBox, border, name color.Color, bold bool) {
 		x++
 	}
 	c.set(x, top, scell{r: ' '})
+}
+
+// heavyFrame maps each glyph of a card's frame to its heavy form.
+var heavyFrame = map[rune]rune{'╭': '┏', '╮': '┓', '╰': '┗', '╯': '┛', '─': '━', '│': '┃'}
+
+// thickenFrame redraws a card's border with heavy lines, leaving the name.
+func thickenFrame(c *canvas, b *nodeBox) {
+	right, bottom := b.x+b.w-1, b.y+b.h-1
+	for y := b.y; y <= bottom; y++ {
+		for x := b.x; x <= right; x++ {
+			if x != b.x && x != right && y != b.y && y != bottom {
+				continue
+			}
+			if r, ok := heavyFrame[c.cells[y][x].r]; ok {
+				c.cells[y][x].r = r
+			}
+		}
+	}
 }
 
 // drawPorts marks the box borders where edges connect, so connection points are
@@ -776,7 +809,7 @@ func routeEdges(c *canvas, boxes []*nodeBox, edges []DiagramEdge) {
 	// The two gutter columns left of every card are reserved: the arrow column
 	// (x-1) holds nothing but arrowheads, and the trunk lane (x-2) only carries
 	// edges bound for that card. Through traffic to other cards routes further
-	// out (hgap leaves eight free columns), so a card's bundle reads as one
+	// out (even the narrowest gap leaves three free columns), so a card's bundle reads as one
 	// trunk with arrows branching off and never crosses another bundle.
 	for _, b := range boxes {
 		for y := b.y; y < b.y+b.h && y < c.h; y++ {

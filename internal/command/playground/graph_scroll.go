@@ -283,8 +283,7 @@ func (m *Model) toggleGraphCard() {
 		return
 	}
 	old, _ := m.cardBounds(m.graphSel)
-	// The screen row counts the pinned legend, which can change height when
-	// the expand hint appears or disappears.
+	// The screen row counts the pinned legend above the viewport.
 	row := m.graphHeaderHeight() + old.Y - m.graphVP.YOffset()
 	if m.graphExpanded == nil {
 		m.graphExpanded = map[string]bool{}

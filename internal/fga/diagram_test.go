@@ -7,8 +7,11 @@ import (
 	"testing"
 	"time"
 
+	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
+
+	"github.com/sergiught/openfga-cli/internal/style"
 )
 
 func githubModel() *openfga.AuthorizationModel {
@@ -159,8 +162,7 @@ func TestSelectedCardBorderUsesAccent(t *testing.T) {
 	if plain == sel {
 		t.Fatal("selecting repo must change the render")
 	}
-	// Selecting only adds the ┃ marker in the left margin; no other glyph moves.
-	if ansi.Strip(plain) != strings.ReplaceAll(ansi.Strip(sel), "┃", " ") {
+	if ansi.Strip(plain) != ansi.Strip(sel) {
 		t.Fatal("selection must only change colors, not glyphs")
 	}
 	// Locate the repo card's top-left corner in the stripped text, then
@@ -178,6 +180,10 @@ func TestSelectedCardBorderUsesAccent(t *testing.T) {
 	}
 	if cellOf(plain) == cellOf(sel) {
 		t.Errorf("repo corner cell identical in plain and selected: %q", cellOf(sel))
+	}
+	want, _, _ := strings.Cut(lipgloss.NewStyle().Foreground(style.Primary).Render("╭"), "╭")
+	if !strings.Contains(cellOf(sel), want) {
+		t.Errorf("selected corner is not in the accent colour: %q", cellOf(sel))
 	}
 }
 
@@ -590,13 +596,18 @@ func TestRenderDiagramLayoutOrder(t *testing.T) {
 	}
 }
 
-func TestDiagramHeaderHintOnlyWhenCompact(t *testing.T) {
+func TestDiagramLegendHasNoKeyHint(t *testing.T) {
 	g := ParseModel(githubModel())
-	if !strings.Contains(ansi.Strip(g.RenderDiagramWith(DiagramOptions{})), "tab/enter expand") {
-		t.Error("compact header lacks hint")
+	legend := func(opts DiagramOptions) string {
+		line, _, _ := strings.Cut(ansi.Strip(g.RenderDiagramWith(opts)), "\n")
+		return line
 	}
-	if strings.Contains(ansi.Strip(g.RenderDiagram()), "tab/enter expand") {
-		t.Error("expanded header must not show hint")
+	compact := legend(DiagramOptions{})
+	if strings.Contains(compact, "tab/enter expand") {
+		t.Errorf("legend still carries the key hint: %q", compact)
+	}
+	if expanded := legend(DiagramOptions{Expanded: ExpandAll(g)}); compact != expanded {
+		t.Errorf("legend depends on expansion: %q vs %q", compact, expanded)
 	}
 }
 
@@ -823,7 +834,7 @@ func TestCardsKeepThePageBackground(t *testing.T) {
 
 func TestDiagramHeaderLegendIsOneLine(t *testing.T) {
 	g := ParseModel(githubModel())
-	h := ansi.Strip(g.diagramHeader(true, ""))
+	h := ansi.Strip(g.diagramHeader(""))
 	if strings.Contains(h, "\n") {
 		t.Errorf("legend must be one line: %q", h)
 	}
@@ -837,7 +848,7 @@ func TestDiagramHeaderLegendIsOneLine(t *testing.T) {
 // Every marker the expanded relation rows use is named on the legend line.
 func TestModelLegendExplainsNotation(t *testing.T) {
 	g := ParseModel(githubModel())
-	h := ansi.Strip(g.diagramHeader(true, ""))
+	h := ansi.Strip(g.diagramHeader(""))
 	if strings.Contains(h, "\n") {
 		t.Errorf("legend must be one line: %q", h)
 	}
@@ -850,8 +861,8 @@ func TestModelLegendExplainsNotation(t *testing.T) {
 		t.Errorf("the amber line and the ⇡ marker share one legend entry, got %d in %q", n, h)
 	}
 	// The pane is about 108 columns inside a 150-column terminal with the sidebar;
-	// the legend, with the collapsed hint, must not wrap there.
-	if w := ansi.StringWidth(ansi.Strip(g.diagramHeader(true, ""))); w > 108 {
+	// the legend must not wrap there.
+	if w := ansi.StringWidth(ansi.Strip(g.diagramHeader(""))); w > 108 {
 		t.Errorf("legend is %d columns, want at most 108", w)
 	}
 }
@@ -859,7 +870,7 @@ func TestModelLegendExplainsNotation(t *testing.T) {
 // A wrapped legend breaks between items, never between a glyph and its label.
 func TestLegendWrapsByItem(t *testing.T) {
 	g := ParseModel(githubModel())
-	header := g.diagramHeader(false, "")
+	header := g.diagramHeader("")
 	glyphs := map[string]bool{"◦": true, "◉": true, "●": true, "∞": true, "←": true, "=": true, "─": true, "─⇡": true}
 	labels := map[string]bool{"cheap": true, "moderate": true, "costly": true, "recursive": true,
 		"assigned": true, "implied": true, "direct": true, "inherited": true}
