@@ -1566,3 +1566,132 @@ func TestALabelAsTallAsTheWindowKeepsTheInput(t *testing.T) {
 		}
 	}
 }
+
+// viewRows is the form's rows as plain text, without trailing blanks.
+func viewRows(f *Form) []string {
+	rows := strings.Split(ansi.Strip(f.View()), "\n")
+	for i := range rows {
+		rows[i] = strings.TrimRight(rows[i], " ")
+	}
+	return rows
+}
+
+// A suggesting field shows one hint at a time: the candidates in its empty
+// input while it is focused, the example when it has none, else nothing.
+func TestSuggestedFieldShowsOneHint(t *testing.T) {
+	f := NewForm(NewSuggested("User", "user:anne"), NewSuggested("Object", "team:roadmap"))
+	f.SetWidth(40)
+	f.Init()
+	f.SetSuggestions(0, []string{"organization:", "team:", "user:"})
+	if got, want := viewRows(f), []string{"User", "organization:  team:  user:", "", "Object", "", ""}; !slices.Equal(got, want) {
+		t.Fatalf("focused with candidates:\n got %q\nwant %q", got, want)
+	}
+	f.Blur()
+	if got, want := viewRows(f), []string{"User", "", "", "Object", "", ""}; !slices.Equal(got, want) {
+		t.Fatalf("blurred:\n got %q\nwant %q", got, want)
+	}
+	f.Resume()
+	f.SetSuggestions(0, nil)
+	if got, want := viewRows(f), []string{"User", "e.g. user:anne", "", "Object", "", ""}; !slices.Equal(got, want) {
+		t.Fatalf("focused without candidates:\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestSuggestedFieldTyping(t *testing.T) {
+	f := NewForm(NewSuggested("User", "user:anne"))
+	f.SetWidth(40)
+	f.Init()
+	f.SetSuggestions(0, []string{"team:", "tenant:", "user:"})
+	f.Update(key("t"))
+	if got, want := viewRows(f), []string{"User", "team:", "team:  tenant:"}; !slices.Equal(got, want) {
+		t.Fatalf("two matches:\n got %q\nwant %q", got, want)
+	}
+	f.Update(key("e"))
+	f.Update(key("a"))
+	if got, want := viewRows(f), []string{"User", "team:", ""}; !slices.Equal(got, want) {
+		t.Fatalf("one match:\n got %q\nwant %q", got, want)
+	}
+}
+
+// The candidates are cut to the input's row, whatever cells their names take.
+func TestSuggestedFieldHintFitsItsRow(t *testing.T) {
+	for name, cands := range map[string][]string{
+		"ascii": {"organization:", "repo:", "team:", "user:"},
+		"wide":  {"组织机构:", "代码仓库:", "用户:"},
+	} {
+		for w := 4; w <= 40; w++ {
+			f := NewForm(NewSuggested("U", "user:anne"), NewSuggested("O", "team:x"))
+			f.SetResting("enter to type")
+			f.SetWidth(w)
+			f.Init()
+			f.SetSuggestions(0, cands)
+			rows := strings.Split(ansi.Strip(f.View()), "\n")
+			if len(rows) != 6 {
+				t.Fatalf("%s at %d: %d rows, want 6: %q", name, w, len(rows), rows)
+			}
+			for _, r := range rows {
+				if lipgloss.Width(r) > w || strings.ContainsRune(r, 0) {
+					t.Fatalf("%s at %d: row %q is %d cells", name, w, r, lipgloss.Width(r))
+				}
+			}
+			whole := strings.Join(cands, "  ")
+			if hint := strings.TrimSpace(rows[1]); hint != whole && !strings.HasSuffix(hint, "…") {
+				t.Fatalf("%s at %d: cut without a mark: %q", name, w, hint)
+			}
+		}
+	}
+}
+
+func TestSuggestedFieldKeepsTheHintUnderAnError(t *testing.T) {
+	f := NewForm(NewSuggested("User", "user:anne").WithSubmitCheck(func(s string) error {
+		if s == "" {
+			return errors.New("user required")
+		}
+		return nil
+	}))
+	f.SetWidth(40)
+	f.Init()
+	f.SetSuggestions(0, []string{"team:", "user:"})
+	f.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	if got, want := viewRows(f), []string{"User", "team:  user:", "  ✗ user required"}; !slices.Equal(got, want) {
+		t.Fatalf("refused submit:\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestSwitchTakesOneRow(t *testing.T) {
+	f := NewForm(NewSwitch("Context + tuples", false))
+	f.SetWidth(28)
+	f.Init()
+	if got, want := viewRows(f), []string{"Context + tuples  ‹ off ›"}; !slices.Equal(got, want) {
+		t.Fatalf("off:\n got %q\nwant %q", got, want)
+	}
+	if got := f.FieldAt(0); got != 0 {
+		t.Fatalf("FieldAt(0) = %d, want 0", got)
+	}
+	f.Update(key(" "))
+	if got, want := viewRows(f), []string{"Context + tuples  ‹ on ›"}; !slices.Equal(got, want) || f.Values()[0] != "true" {
+		t.Fatalf("on (%q):\n got %q\nwant %q", f.Values()[0], got, want)
+	}
+	// Too narrow for both: the value goes under the label, whole.
+	f.SetWidth(20)
+	if got, want := viewRows(f), []string{"Context + tuples", "‹ on ›"}; !slices.Equal(got, want) {
+		t.Fatalf("narrow:\n got %q\nwant %q", got, want)
+	}
+}
+
+// A form cut to a window keeps a switch's row whole and on screen.
+func TestSwitchStaysInAShortWindow(t *testing.T) {
+	f := NewForm(New("One", ""), New("Two", ""), NewSwitch("Extra", false))
+	f.SetWidth(30)
+	f.Init()
+	f.FocusIndex(2)
+	for h := 1; h <= 7; h++ {
+		f.SetHeight(h)
+		if v := ansi.Strip(f.View()); !strings.Contains(v, "Extra  ‹ off ›") {
+			t.Errorf("height %d: the focused switch is not drawn:\n%s", h, v)
+		}
+		if got := strings.Count(f.View(), "\n") + 1; got > h {
+			t.Errorf("height %d: drew %d rows", h, got)
+		}
+	}
+}

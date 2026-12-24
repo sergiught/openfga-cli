@@ -52,6 +52,8 @@ type Field struct {
 	seed     string            // what the last SetValues or Reset gave it
 	set      string            // value() right after that
 	entered  bool              // the caret is placed for editing, not at the start for reading
+	oneHint  bool              // kindText: an empty input shows its candidates (see NewSuggested)
+	inline   bool              // kindToggle: drawn beside its label (see NewSwitch)
 }
 
 // maxTextRunes caps what can be typed or pasted into a single-line field,
@@ -84,6 +86,16 @@ func New(label, placeholder string) *Field {
 // "e.g. <example>" so it can't be mistaken for typed text.
 func NewExample(label, example string) *Field {
 	return New(label, "e.g. "+example)
+}
+
+// NewSuggested is NewExample for a field given candidates by SetSuggestions. It
+// shows one hint at a time: while it is empty and focused, the candidates in the
+// input itself, or the example when it has none. Empty and not focused, it is
+// blank.
+func NewSuggested(label, example string) *Field {
+	f := NewExample(label, example)
+	f.oneHint = true
+	return f
 }
 
 // PlaceholderStyle renders placeholders faint and italic, so they stay
@@ -133,6 +145,14 @@ func (f *Field) styleArea() {
 // the choice; its value is "true"/"false".
 func NewToggle(label, onLabel, offLabel string, on bool) *Field {
 	return &Field{kind: kindToggle, label: label, onLabel: onLabel, offLabel: offLabel, on: on}
+}
+
+// NewSwitch is an on/off toggle that shows only its current value, on the label's
+// row when both fit there.
+func NewSwitch(label string, on bool) *Field {
+	f := NewToggle(label, "on", "off", on)
+	f.inline = true
+	return f
 }
 
 // NewSelect returns a field that cycles through options with ←→ or space; its
@@ -299,6 +319,9 @@ func (f *Field) matchesLine(width int) string {
 		return ""
 	}
 	val := f.in.Value()
+	if val == "" && f.oneHint {
+		return "" // the input itself lists them
+	}
 	var matches []string
 	for _, s := range f.suggest {
 		if strings.HasPrefix(strings.ToLower(s), strings.ToLower(val)) {
@@ -552,18 +575,46 @@ func (f *Field) textView() string {
 	return ansi.TruncateLeft(view, 1, lipgloss.NewStyle().Foreground(style.Faintc).Render("…"))
 }
 
+// hintView is the input of an empty NewSuggested field: its candidates, cut to
+// the row with an ellipsis and with the caret on the first cell, or its example,
+// or nothing.
+func (f *Field) hintView(focused bool) string {
+	in := f.in
+	if !focused || !in.Focused() {
+		in.Placeholder = ""
+		return in.View()
+	}
+	if len(f.suggest) == 0 {
+		return in.View()
+	}
+	hint := []rune(ansi.Truncate(strings.Join(f.suggest, "  "), max(in.Width(), 0)+1, "…"))
+	// The input counts a placeholder in runes, which wide names overrun, so it
+	// draws only the caret's cell.
+	in.Placeholder = string(hint[:1])
+	in.SetWidth(0)
+	return in.View() + PlaceholderStyle().Render(string(hint[1:]))
+}
+
 // inputView renders the field's input line (no label), honoring focus.
 func (f *Field) inputView(focused bool) string {
 	switch f.kind {
 	case kindText:
+		if f.oneHint && f.in.Value() == "" {
+			return f.hintView(focused)
+		}
 		return f.textView()
 	case kindArea:
 		return f.area.View()
 	}
 	base := lipgloss.NewStyle()
-	if f.kind == kindSelect {
+	if f.kind == kindSelect || f.inline {
 		cur := ""
-		if len(f.options) > 0 {
+		switch {
+		case f.inline && f.on:
+			cur = f.onLabel
+		case f.inline:
+			cur = f.offLabel
+		case len(f.options) > 0:
 			cur = f.options[f.sel]
 		}
 		c := style.Fg
@@ -1168,7 +1219,11 @@ func (f *Form) stack() stacked {
 			}
 		}
 		labelRows[i] = strings.Count(label, "\n") + 1
-		b.WriteString(label + "\n" + fl.inputView(focused))
+		sep, value := "\n", fl.inputView(focused)
+		if fl.inline && (width <= 0 || lipgloss.Width(fl.label)+2+lipgloss.Width(value) <= width) {
+			label, labelRows[i], sep = labelSt.UnsetWidth().Render(fl.label), 0, "  "
+		}
+		b.WriteString(label + sep + value)
 		block := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
 		// The note row under the input holds the field's error, else the focused
 		// field's matches, else nothing.
