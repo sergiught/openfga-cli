@@ -1,12 +1,16 @@
 package configcmd
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	openfga "github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
@@ -220,6 +224,17 @@ func clampRows(s string, rows int) string {
 	return strings.Join(lines[:max(rows, 1)], "\n")
 }
 
+// reasonOf is what went wrong, without the "METHOD URL:" a refusal starts with:
+// the URL can hold a password.
+func reasonOf(err error) string {
+	var refusal *openfga.ErrorResponse
+	if errors.As(err, &refusal) {
+		code := refusal.StatusCode()
+		return fmt.Sprintf("%d %s", code, cmp.Or(refusal.Message, refusal.Code, http.StatusText(code)))
+	}
+	return err.Error()
+}
+
 func (m *wizardModel) probeBody(cw, rows int) string {
 	host := cli.RedactedURL(m.values.apiURL)
 	if !m.probed {
@@ -228,7 +243,7 @@ func (m *wizardModel) probeBody(cw, rows int) string {
 	if m.connErr != nil {
 		head := style.Failure.Render("✗ Couldn't connect")
 		warn := style.Warn.Render(ansi.Wrap("That's OK — you can finish setup and fix the connection later.", max(cw, 1), ""))
-		errLines := strings.Split(ansi.Wrap(m.connErr.Error(), max(cw, 1), ""), "\n")
+		errLines := strings.Split(ansi.Wrap(reasonOf(m.connErr), max(cw, 1), ""), "\n")
 		for i, l := range errLines {
 			errLines[i] = style.SanitizeTerminal(l)
 		}
@@ -291,7 +306,7 @@ func (m *wizardModel) modelBody(cw, rows int) string {
 	if len(m.models) == 0 && rows >= 4 {
 		note := lipgloss.NewStyle().Foreground(style.Muted).Render("This store has no models yet.")
 		if m.modelErr != nil {
-			note = style.Warn.Render(ansi.Truncate("Couldn't list models: "+style.SanitizeTerminal(m.modelErr.Error()), cw, "…"))
+			note = style.Warn.Render(ansi.Truncate("Couldn't list models: "+style.SanitizeTerminal(reasonOf(m.modelErr)), cw, "…"))
 		}
 		return note + "\n\n" + m.modelPick.ViewRows(cw, rows-2)
 	}

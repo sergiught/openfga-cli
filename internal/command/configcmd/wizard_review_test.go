@@ -3,6 +3,8 @@ package configcmd
 import (
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/log/v2"
 	"github.com/charmbracelet/x/ansi"
+	openfga "github.com/sergiught/go-openfga/openfga"
 	"github.com/spf13/cobra"
 	"github.com/zalando/go-keyring"
 
@@ -691,6 +694,34 @@ func TestWizardDrawsNoPasswordOrControlCodes(t *testing.T) {
 	m.step = stepReview
 	if got := ansi.Strip(m.viewString()); strings.Contains(got, "s3cret") || !strings.Contains(got, "ann:xxxxx@fga.example") {
 		t.Errorf("review:\n%s", got)
+	}
+}
+
+// A reply's own error text starts with the address it came from, which can hold
+// a password and pushes the reason out of a narrow card.
+func TestWizardShowsOnlyTheReasonOfARefusal(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "http://ann:s3cret@fga.example/stores", nil)
+	refusal := func(code int, message string) error {
+		return &openfga.ErrorResponse{Response: &http.Response{StatusCode: code, Request: req}, Message: message}
+	}
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{refusal(http.StatusForbidden, "not allowed"), "403 not allowed"},
+		{refusal(http.StatusBadGateway, ""), "502 Bad Gateway"},
+	} {
+		m := newTestWizard(&fakeProber{})
+		m.Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+		m.step, m.probed, m.connErr = stepProbe, true, tc.err
+		if got := ansi.Strip(m.viewString()); !strings.Contains(got, tc.want) || strings.Contains(got, "GET ") {
+			t.Errorf("want only %q:\n%s", tc.want, got)
+		}
+		m.step, m.connErr, m.modelErr = stepModel, nil, tc.err
+		m.buildModelPicker()
+		if got := ansi.Strip(m.viewString()); !strings.Contains(got, "Couldn't list models: "+tc.want) {
+			t.Errorf("want %q:\n%s", tc.want, got)
+		}
 	}
 }
 
