@@ -263,7 +263,9 @@ func modelActions() []action {
 		{key: "tab", label: "select", name: "Select a type", words: "card next", help: [2]string{"tab/shift+tab", "select type"}, panelKey: true, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 && m.graphSel == "" }},
 		// No label: the status row keeps its hints once a type is selected.
 		{key: "tab", name: "Select the next type", words: "card move", panelKey: true, when: typeSelected},
-		{key: "enter", label: "expand", name: "Expand the type", words: "card open", help: [2]string{"↵", "expand/collapse"}, when: func(m Model) bool { return typeSelected(m) && m.graphEnterLabel() == "expand" }},
+		{key: "enter", label: "expand", name: "Expand the type", words: "card open", help: [2]string{"↵", "expand/collapse"}, when: func(m Model) bool {
+			return typeSelected(m) && m.hasRelations(m.graphSel) && m.graphEnterLabel() == "expand"
+		}},
 		{key: "enter", label: "collapse", name: "Collapse the type", words: "card close", when: func(m Model) bool { return typeSelected(m) && m.graphEnterLabel() == "collapse" }},
 		{key: "E", name: "Expand or collapse all types", words: "cards", help: [2]string{"E", "expand/collapse all"}, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 }},
 		{key: "a", label: "edges", name: "Show the type's edges", words: "lines relations", help: [2]string{"a", "edges: selected/all lines"}, panelKey: true, when: typeSelected},
@@ -303,7 +305,7 @@ func modelActions() []action {
 
 		{shown: "↑↓", label: "move", when: func(m Model) bool { return m.opt.view == optReview }, group: optGroup, help: [2]string{"↑↓ j/k", "move"}},
 		{group: optGroup, help: [2]string{"pgup/pgdn g/G home/end", "page / jump"}},
-		{key: "space", label: "accept", name: "Accept the rewrite", when: reviewing, group: optGroup, help: [2]string{"space", "review: accept a rewrite"}},
+		{key: "space", label: "accept", name: "Accept the rewrite", when: func(m Model) bool { return reviewing(m) && m.opt.cursor < len(m.opt.keys) }, group: optGroup, help: [2]string{"space", "review: accept a rewrite"}},
 		{key: "a", label: "all", title: "Accept all", name: "Accept all rewrites", words: "done", at: inTitle, when: func(m Model) bool { return reviewing(m) && !allAccepted(m) }, group: optGroup, help: [2]string{"a", "review: accept / clear all"}},
 		{key: "a", label: "all", title: "Clear all", name: "Clear all rewrites", words: "accept none", at: inTitle, when: func(m Model) bool { return reviewing(m) && allAccepted(m) }, group: optGroup},
 		{key: "w", label: "write new model", title: "Write", name: "Write the new model", words: "save apply", at: inTitle, main: true, asks: true, when: picked, group: optGroup, help: [2]string{"w", "review: write new model"}},

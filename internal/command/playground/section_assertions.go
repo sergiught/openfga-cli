@@ -287,7 +287,7 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			m.assertEditing = &a
 			nm, cmd := m.enterForm(formWriteAssertion)
 			mm := nm.(Model)
-			if mm.form == nil { // a write is in flight; enterForm set the status
+			if mm.form == nil { // a write is in flight; enterForm said so
 				return handled(mm, cmd)
 			}
 			hasContext := len(a.Context) > 0 || len(a.ContextualTuples) > 0
@@ -304,40 +304,42 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				exp = "expect denied"
 			}
 			label := a.TupleKey.User + " " + a.TupleKey.Relation + " " + a.TupleKey.Object
-			m.confirm = &confirmAction{
+			question := &confirmAction{
 				action:  "Delete assertion",
 				subject: label,
 				styled:  tupleParts(a.TupleKey.User, a.TupleKey.Relation, a.TupleKey.Object),
 				detail:  exp,
-				run: func(m *Model) tea.Cmd {
-					if m.assertionsWriting {
-						m.status = "assertion write already in progress"
-						return nil
-					}
-					idx := -1
-					for i := range m.assertions {
-						if reflect.DeepEqual(m.assertions[i], a) {
-							idx = i
-							break
-						}
-					}
-					if idx < 0 {
-						m.status = "assertion changed; nothing deleted"
-						return m.toasts.Push(toast.Error, m.status)
-					}
-					list := append([]openfga.Assertion{}, m.assertions...)
-					list = append(list[:idx], list[idx+1:]...)
-					m.beginLoad()
-					m.assertionsWriting = true
-					m.assertionWriteGen++
-					m.assertOrderNext = list
-					m.assertDraft = nil
-					m.mutationStatus = "deleting assertion…"
-					m.status = m.mutationStatus
-					return writeAssertionsCmd(m.ctx, m.client,
-						m.mutationOrigin(m.storeID, m.assertModelID, m.assertionWriteGen), list)
-				},
 			}
+			question.run = func(m *Model) tea.Cmd {
+				// The last write can still be on its way: the question stays for another "y".
+				if m.assertionsWriting {
+					m.confirm = question
+					return m.toasts.Push(toast.Info, "assertion write already in progress")
+				}
+				idx := -1
+				for i := range m.assertions {
+					if reflect.DeepEqual(m.assertions[i], a) {
+						idx = i
+						break
+					}
+				}
+				if idx < 0 {
+					m.status = "assertion changed; nothing deleted"
+					return m.toasts.Push(toast.Error, m.status)
+				}
+				list := append([]openfga.Assertion{}, m.assertions...)
+				list = append(list[:idx], list[idx+1:]...)
+				m.beginLoad()
+				m.assertionsWriting = true
+				m.assertionWriteGen++
+				m.assertOrderNext = list
+				m.assertDraft = nil
+				m.mutationStatus = "deleting assertion…"
+				m.status = m.mutationStatus
+				return writeAssertionsCmd(m.ctx, m.client,
+					m.mutationOrigin(m.storeID, m.assertModelID, m.assertionWriteGen), list)
+			}
+			m.confirm = question
 		}
 		return handled(m, nil)
 	case "enter":

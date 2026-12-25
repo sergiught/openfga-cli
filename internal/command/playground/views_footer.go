@@ -64,7 +64,7 @@ func (m Model) statusKeys() []string {
 		return slices.DeleteFunc([]string{apply, "i insert", "u undo", ": command", shut}, empty)
 	case m.section == secTestResults && m.wb.newPromptOpen:
 		return []string{"↵ create", "esc cancel"}
-	case m.section == secTestResults && m.wb.running:
+	case m.section == secTestResults && m.wb.running && m.focus == shell.FocusPanel:
 		// The run isn't independently cancellable; make clear ctrl+c exits the
 		// whole playground rather than just the in-flight suite.
 		return []string{"running…", "esc back", "ctrl+c quit"}

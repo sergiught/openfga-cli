@@ -98,7 +98,7 @@ func (m Model) wbSelectedNode() (wbNode, bool) {
 
 // wbSelectedFile returns the test file the selected node belongs to — the file
 // itself for a file node, or the owning file for a test node — with its index
-// into m.wb.files. Used by R (run file), e (edit) and d (delete), which all
+// into m.wb.files. Used by T (run file), e (edit) and d (delete), which all
 // operate on a whole file regardless of which row within it is selected.
 func (m Model) wbSelectedFile() (*modeltest.TestFile, int, bool) {
 	node, ok := m.wbSelectedNode()
@@ -341,22 +341,20 @@ func (m *Model) wbStatus(level toast.Level, text string) tea.Cmd {
 	return m.toasts.Push(level, text)
 }
 
-// toggleVerbose flips whether the Tests section stacks the selected node's
-// explanation below the navigator tree, surfacing the new state as a toast
-// (the Tests footer renders no status text). Shared by the "v" key and
-// enter/space on a test node, which both mean the same thing. Coverage
-// occupies the same pane as the tree/detail stack (see testResultsBody), so
-// turning verbose on while coverage is showing would otherwise flip the flag
-// with no visible effect — a lying "side panel shown" toast over an
-// unchanged coverage view. Leaving coverage instead makes the explanation
-// actually appear, matching what the toast says.
+// toggleVerbose shows or hides the side panel of the Tests section, saying
+// which in a toast (the Tests footer renders no status text). Shared by the "v"
+// key and enter/space on a test node. The coverage has no panel, so with it
+// shown this leaves it for the panel, whatever the setting was.
 func (m *Model) toggleVerbose() tea.Cmd {
+	if m.wb.showCoverage {
+		m.wb.showCoverage, m.wb.verbose = false, true
+		if m.splitNarrow() {
+			m.openPanel()
+		}
+		return m.wbToggle("side panel shown (left coverage) — v to hide")
+	}
 	m.wb.verbose = !m.wb.verbose
 	if m.wb.verbose {
-		if m.wb.showCoverage {
-			m.wb.showCoverage = false
-			return m.wbToggle("side panel shown (left coverage) — v to hide")
-		}
 		return m.wbToggle("side panel shown — v to hide")
 	}
 	return m.wbToggle("side panel hidden")

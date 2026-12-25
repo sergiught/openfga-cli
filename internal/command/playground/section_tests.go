@@ -29,12 +29,12 @@ func testActions() []action {
 		{key: "enter", label: "collapse", name: "Collapse the test file", words: "fold close", when: enterDoes("collapse")},
 		{key: "enter", label: "explain", name: "Explain the test", words: "show why", when: enterDoes("explain")},
 		{key: "t", label: "run", title: "Run all", name: "Run tests", words: "all suite", help: [2]string{"t", "run all tests"}, at: inTitle, when: hasTestFiles, anywhere: hasTestFiles},
-		{key: "T", label: "run file", title: "Run file", name: "Run the test file", help: [2]string{"T", "run selected file"}, on: onSelected, at: inPanel, main: true, when: hasTestFiles},
+		{key: "T", label: "run file", title: "Run file", name: "Run the test file", help: [2]string{"T", "run selected file"}, on: onSelected, at: inPanel, main: true, when: treeShown},
 		{key: "a", label: "add", title: "New file", name: "New test file", words: "create add", help: [2]string{"a / n", "new test file"}, at: inTitle, main: true, when: func(m Model) bool { return testsIdle(m) && m.wb.workspace != nil }, anywhere: testsIdle},
-		{key: "e", label: "edit", name: "Edit the test file", words: "change", help: [2]string{"e", "edit test file"}, on: onSelected, at: inPanel, when: func(m Model) bool { return hasTestFiles(m) && m.wb.workspace != nil }},
-		{key: "d", label: "delete", name: "Delete the test file", words: "remove", help: [2]string{"d", "delete test file"}, on: onSelected, at: inPanel, danger: true, when: func(m Model) bool { return hasTestFiles(m) && m.wb.workspace != nil }},
-		{key: "v", label: "show panel", name: "Show the side panel", words: "explain explanation verbose why", help: [2]string{"v", "hide or show the side panel"}, when: func(m Model) bool { return hasTestFiles(m) && !m.wb.verbose }},
-		{key: "v", label: "hide panel", name: "Hide the side panel", words: "explain explanation verbose why", when: func(m Model) bool { return hasTestFiles(m) && m.wb.verbose }},
+		{key: "e", label: "edit", name: "Edit the test file", words: "change", help: [2]string{"e", "edit test file"}, on: onSelected, at: inPanel, when: func(m Model) bool { return treeShown(m) && m.wb.workspace != nil }},
+		{key: "d", label: "delete", name: "Delete the test file", words: "remove", help: [2]string{"d", "delete test file"}, on: onSelected, at: inPanel, danger: true, when: func(m Model) bool { return treeShown(m) && m.wb.workspace != nil }},
+		{key: "v", label: "show panel", name: "Show the side panel", words: "explain explanation verbose why", help: [2]string{"v", "hide or show the side panel"}, when: func(m Model) bool { return hasTestFiles(m) && (!m.wb.verbose || m.wb.showCoverage) }},
+		{key: "v", label: "hide panel", name: "Hide the side panel", words: "explain explanation verbose why", when: func(m Model) bool { return hasTestFiles(m) && m.wb.verbose && !m.wb.showCoverage }},
 		{key: "c", label: "coverage", name: "Show coverage", words: "tested", help: [2]string{"c", "toggle coverage"}, at: inTitle, when: func(m Model) bool { return hasTestFiles(m) && !m.wb.showCoverage }},
 		{key: "c", label: "hide cov", title: "* Coverage", name: "Hide coverage", words: "tree", at: inTitle, when: func(m Model) bool { return hasTestFiles(m) && m.wb.showCoverage }},
 		moveRows("esc", "back to sidebar"),
@@ -45,8 +45,13 @@ func testsIdle(m Model) bool { return !m.wb.running && !m.wb.newPromptOpen }
 
 func hasTestFiles(m Model) bool { return testsIdle(m) && len(m.wb.files) > 0 }
 
+// treeShown is whether the tree is on screen, not covered by the coverage.
+func treeShown(m Model) bool { return hasTestFiles(m) && !m.coverageShown() }
+
+func (m Model) coverageShown() bool { return m.wb.showCoverage && m.wb.coverage != nil }
+
 func enterDoes(label string) func(Model) bool {
-	return func(m Model) bool { return hasTestFiles(m) && m.wbEnterLabel() == label }
+	return func(m Model) bool { return treeShown(m) && m.wbEnterLabel() == label }
 }
 
 func testsSidePanel(m Model, w, _ int) *shell.Panel {
@@ -126,6 +131,13 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 		switch key {
 		case "a", "n", "e", "t", "T", "c", "v", "up", "k", "down", "j", "enter", "space", "d":
 			return m, m.wbStatus(toast.Info, "tests running…")
+		}
+	}
+	// These act on the selected row, which the coverage hides.
+	if m.coverageShown() {
+		switch key {
+		case "enter", "space", "T", "e", "d":
+			return m, nil
 		}
 	}
 	switch key {

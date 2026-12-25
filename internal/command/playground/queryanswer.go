@@ -58,7 +58,7 @@ func listAnswer(msg queryResultMsg, w, rows int, copies bool) string {
 	chip := listChip(msg)
 	head := []string{chip + "  " + meta, ""}
 	if none := emptyAnswer(msg); none != "" {
-		return strings.Join(append(head, ansi.Wrap(none, max(w, 1), "")), "\n")
+		return strings.Join(append(head, lipgloss.Wrap(none, max(w, 1), "")), "\n")
 	}
 	var tail []string
 	if rows != 1 { // one row is the chip's

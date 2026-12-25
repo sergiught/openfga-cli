@@ -11,6 +11,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 func storesUI() sectionUI {
@@ -109,25 +110,27 @@ func storesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "d":
 		if it, ok := m.storesList.Selected(); ok && it.Index < len(m.stores) {
 			s := m.stores[it.Index]
-			m.confirm = &confirmAction{
+			question := &confirmAction{
 				action:  "Delete store",
 				subject: s.Name,
 				detail:  "This permanently deletes the store and all its models, tuples and assertions.",
 				require: s.ID,
-				run: func(m *Model) tea.Cmd {
-					if m.storeDeleting {
-						m.status = "store deletion already in progress"
-						return nil
-					}
-					m.beginLoad()
-					m.storeDeleting = true
-					m.storeDeleteGen++
-					m.mutationStatus = "deleting store " + s.Name + "…"
-					m.status = m.mutationStatus
-					return deleteStoreCmd(m.ctx, m.client,
-						m.mutationOrigin("", "", m.storeDeleteGen), s.ID)
-				},
 			}
+			question.run = func(m *Model) tea.Cmd {
+				// Another delete can still be on its way: the question stays, ID and all.
+				if m.storeDeleting {
+					m.confirm = question
+					return m.toasts.Push(toast.Info, "store deletion already in progress")
+				}
+				m.beginLoad()
+				m.storeDeleting = true
+				m.storeDeleteGen++
+				m.mutationStatus = "deleting store " + s.Name + "…"
+				m.status = m.mutationStatus
+				return deleteStoreCmd(m.ctx, m.client,
+					m.mutationOrigin("", "", m.storeDeleteGen), s.ID)
+			}
+			m.confirm = question
 		}
 		return handled(m, nil)
 	case "r":

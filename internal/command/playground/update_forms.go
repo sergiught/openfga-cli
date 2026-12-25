@@ -19,16 +19,19 @@ import (
 // them, rebuilding them per auth method, and advancing/submitting them. Split
 // out of update.go to keep the message dispatch loop readable.
 func (m Model) enterForm(kind formKind) (tea.Model, tea.Cmd) {
+	busy := ""
 	switch {
 	case kind == formCreateStore && m.storeCreating:
-		m.status = "store creation already in progress"
-		return m, nil
+		busy = "store creation already in progress"
 	case kind == formWriteTuple && m.tupleMutating:
-		m.status = "tuple mutation already in progress"
-		return m, nil
+		busy = "tuple mutation already in progress"
 	case kind == formWriteAssertion && m.assertionsWriting:
-		m.status = "assertion write already in progress"
-		return m, nil
+		busy = "assertion write already in progress"
+	}
+	if busy != "" {
+		m.status = busy
+		cmd := m.toasts.Push(toast.Info, busy)
+		return m, cmd
 	}
 	dw := m.formWidth(kind)
 	m.formKind = kind

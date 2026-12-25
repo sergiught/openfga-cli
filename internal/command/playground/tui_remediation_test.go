@@ -208,8 +208,8 @@ func TestMutationProgressIsSpecificAndDuplicateBlocked(t *testing.T) {
 	if got := m.sectionStatus(); got != "creating store demo…" {
 		t.Fatalf("section status = %q", got)
 	}
-	nm, cmd := m.enterForm(formCreateStore)
-	if cmd != nil || nm.(Model).formKind == formCreateStore {
+	nm, _ := m.enterForm(formCreateStore)
+	if nm.(Model).form != nil {
 		t.Fatal("a second create form must not open while creation is in progress")
 	}
 }

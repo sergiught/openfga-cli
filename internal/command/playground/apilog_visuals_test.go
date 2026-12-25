@@ -215,6 +215,10 @@ func TestModelFooterSaysCollapse(t *testing.T) {
 	m.section, m.focus = secModel, shell.FocusPanel
 	tm, _ := m.Update(key("tab"))
 	m = tm.(Model)
+	// A type with nothing to expand names no key for it.
+	for !m.hasRelations(m.graphSel) {
+		m = press(t, m, "tab")
+	}
 	for _, expanded := range []bool{false, true} {
 		// As if the user chose it, so the resizes below do not refit.
 		m.graphExpanded, m.graphAutoExpand = map[string]bool{m.graphSel: expanded}, false
