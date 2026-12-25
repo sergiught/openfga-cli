@@ -564,15 +564,17 @@ func TestAResizeGivesTheFocusBack(t *testing.T) {
 func TestTheWheelScrollsTheDiagramOnlyOverIt(t *testing.T) {
 	m := clickID(t, playground(t, 100, 10), nav(secModel))
 	_, barY := regionAt(t, m, "bar")
+	// It opens a row down, to have the selected card whole.
+	at := m.graphTarget
 	for _, y := range []int{0, barY} {
 		for _, b := range []tea.MouseButton{tea.MouseWheelDown, tea.MouseWheelRight} {
 			got := feed(t, m, tea.MouseWheelMsg{X: 60, Y: y, Button: b})
-			assert.Zero(t, got.graphTarget, "row %d, button %v", y, b)
+			assert.Equal(t, at, got.graphTarget, "row %d, button %v", y, b)
 			assert.Zero(t, got.graphVP.XOffset(), "row %d, button %v", y, b)
 			assert.False(t, got.clock.Animating(), "row %d, button %v", y, b)
 		}
 	}
-	require.NotZero(t, wheelID(t, m, "scroll:graph", 1).graphTarget, "setup: the diagram scrolls")
+	require.NotEqual(t, at, wheelID(t, m, "scroll:graph", 1).graphTarget, "setup: the diagram scrolls")
 }
 
 // A held button with nothing to drag costs no more than a free pointer.

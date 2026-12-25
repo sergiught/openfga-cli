@@ -315,7 +315,7 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		// what is hidden. (space is review's accept key, handled above; in bench
 		// it reaches here.)
 		switch key {
-		case "e", "m", "r", "y", "left", "right", "h", "l", "b", "f", "space",
+		case "e", "m", "r", "y", "J", "K", "left", "right", "h", "l", "b", "f", "space",
 			"shift+left", "shift+right", "shift+up", "shift+down":
 			return handled(m, nil)
 		}
@@ -419,6 +419,17 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			return handled(m, nil)
 		}
 		m.toggleGraphAll()
+		return handled(m, nil)
+	case "J", "K":
+		// The definition under the diagram, for a keyboard without a wheel.
+		if m.graphView != 0 || m.graphDetailRows == 0 {
+			return handled(m, nil)
+		}
+		step := wheelRows
+		if key == "K" {
+			step = -step
+		}
+		m.scrollDefinition(step)
 		return handled(m, nil)
 	case "up", "k", "shift+up":
 		return handled(m.scrollGraph(-graphLineStep))

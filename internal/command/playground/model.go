@@ -507,6 +507,8 @@ type Model struct {
 	// graphCache keeps the routed diagram so moving the selection redraws
 	// without re-routing edges. A pointer, so Model copies share it.
 	graphCache *fga.DiagramCache
+	// definition keeps the drawn definition between frames.
+	definition *definitionCache
 	// graphFocusEdges draws only the selected card's edges; large models
 	// start with it on, `a` toggles it.
 	graphFocusEdges bool
@@ -789,6 +791,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		profile:      profile,
 		apiURL:       apiURL,
 		graphCache:   &fga.DiagramCache{},
+		definition:   &definitionCache{},
 		loading:      true,
 		pendingLoads: initialPendingLoads(storeID),
 		// Generations start at 1, not 0: 0 is reserved as the "untagged"

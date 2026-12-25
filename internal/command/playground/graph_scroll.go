@@ -118,12 +118,12 @@ func (m *Model) fitGraphDetail() {
 	}
 }
 
-// uncoverGraphCard scrolls up just enough for the selected card to show above
-// the definition, as far as its title stays in view.
+// uncoverGraphCard scrolls up just enough for the whole selected card to show,
+// as far as its title stays in view.
 func (m *Model) uncoverGraphCard() {
 	b, ok := m.cardBounds(m.graphSel)
 	top := m.graphVP.YOffset()
-	if ok && m.graphDetailRows > 0 {
+	if ok {
 		if bottom := b.Y + b.H - m.graphVP.Height(); bottom > top && b.Y > top {
 			top = min(b.Y, bottom)
 		}

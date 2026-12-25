@@ -262,6 +262,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.clock.Jump("entrance", 0)
 		}
 		m.width, m.height = msg.Width, msg.Height
+		// The card pressed may be another one in the new layout.
+		if m.drag != nil && m.drag.card != "" {
+			m.drag = nil
+		}
 		m.toasts.SetWidth(msg.Width)
 		m.closeSidebarOver() // gives the focus back before the mode changes
 		m.sh.SetSidebarMode(m.savedSidebar())

@@ -960,3 +960,26 @@ func TestDiagramMarkKeepsTheDrawing(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderWeightedCachedFollowsTheLook(t *testing.T) {
+	g := ParseModel(githubModel())
+	cache := &DiagramCache{}
+	was, light := style.Active, style.IsLight()
+	t.Cleanup(func() {
+		style.SetLight(light)
+		style.Apply(was)
+	})
+	g.RenderWeightedCached(cache)
+	for _, look := range []struct {
+		theme string
+		light bool
+	}{{"mono", false}, {was.Name, false}, {was.Name, true}} {
+		style.SetLight(look.light)
+		if !style.SetTheme(look.theme) {
+			t.Fatalf("no theme %q", look.theme)
+		}
+		if got := g.RenderWeightedCached(cache); got != g.RenderWeightedDiagram() {
+			t.Errorf("%+v: the old colours stayed", look)
+		}
+	}
+}

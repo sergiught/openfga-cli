@@ -866,9 +866,28 @@ func TestOnlyTheSelectedCardIsTinted(t *testing.T) {
 	seq, _, _ := strings.Cut(lipgloss.NewStyle().Background(style.BgRaised).Render("x"), "x")
 	raised := strings.Trim(seq, "\x1b[m")
 	require.NotEmpty(t, raised)
-	tint := func() int { return strings.Count(m.graphVP.View(), raised) }
+	tint := func() (rows int) {
+		for _, l := range strings.Split(m.graphVP.View(), "\n") {
+			if strings.Contains(l, raised) {
+				rows++
+			}
+		}
+		return rows
+	}
+	// Another card beside it shares rows, so count the cells too: each run of
+	// text follows the sequence that styles it.
+	cells := func() (n int) {
+		for _, run := range strings.Split(hit.Strip(m.graphVP.View()), "\x1b[") {
+			if params, text, ok := strings.Cut(run, "m"); ok && strings.Contains(params, raised) {
+				text, _, _ = strings.Cut(text, "\n")
+				n += ansi.StringWidth(text)
+			}
+		}
+		return n
+	}
 	b, _ := m.cardBounds(m.graphSel)
-	assert.GreaterOrEqual(t, tint(), b.H)
+	assert.Equal(t, b.H, tint())
+	assert.Equal(t, b.W*b.H, cells())
 	was := style.Active
 	t.Cleanup(func() { style.Apply(was) })
 	require.True(t, style.SetTheme("mono"))

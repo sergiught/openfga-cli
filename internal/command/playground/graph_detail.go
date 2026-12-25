@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/dsl"
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
@@ -44,12 +45,43 @@ func typeDefinition(model, typ string) []string {
 	return defs
 }
 
+// definitionCache keeps the definition's rows and the panel drawn from them:
+// highlighting and wrapping them on every frame is most of a redraw's cost.
+type definitionCache struct {
+	of    definitionOf
+	lines []string
+	panel string
+	at    panelAt
+}
+
+// definitionOf is what the definition's rows are made from.
+type definitionOf struct {
+	typ, dsl, theme string
+	graph           *fga.TypeNode
+	w               int
+	light           bool
+}
+
+// panelAt is what else the drawn panel depends on. bar is the scrollbar.
+type panelAt struct {
+	rows, top int
+	bar       string
+}
+
 // graphDetail is the lines of the selected type's definition, wrapped to the
 // panel; nil when nothing is selected.
 func (m *Model) graphDetail(w int) []string {
-	if m.graphSel == "" {
+	if m.graphSel == "" || len(m.graph.Types) == 0 {
 		return nil
 	}
+	of := definitionOf{typ: m.graphSel, dsl: m.modelDSL, theme: style.Active.Name, graph: &m.graph.Types[0], w: w, light: style.IsLight()}
+	if m.definition.of != of {
+		*m.definition = definitionCache{of: of, lines: m.definitionLines(w)}
+	}
+	return m.definition.lines
+}
+
+func (m *Model) definitionLines(w int) []string {
 	inner := max(1, w-2*definitionPad-1) // the scrollbar's column
 	row := func(indent int, s string) []string {
 		lines := hangingWrap(s, max(1, inner-indent))
@@ -79,16 +111,26 @@ const (
 
 // graphDetailRows is the height of the definition panel for lines lines in a
 // body of avail rows under a diagram of diagram rows, with a selected card of
-// card rows: all of it when the diagram leaves the room, else up to two fifths
-// and, where it can, not so much that the card is cut; 0 when the diagram would
-// be left too little.
+// card rows: all of it when the diagram leaves the room, else up to two fifths,
+// and never so much that a card which fits the body is cut; 0 when the diagram
+// or the card would be left too little.
 func graphDetailRows(lines, avail, diagram, card int) int {
 	want := lines + 2 // a row of padding above and below
 	room := avail - graphDetailMinGraph - 1
 	if lines == 0 || room < min(want, 4) {
 		return 0
 	}
-	return min(want, room, max(avail*2/5, avail-diagram-1, 4), max(avail-card-1, 4))
+	rows := min(want, room, max(avail*2/5, avail-diagram-1, 4))
+	switch {
+	case card > avail: // cut with or without the panel
+		rows = min(rows, 4)
+	case rows > avail-card-1:
+		rows = avail - card - 1
+	}
+	if rows < min(want, 4) {
+		return 0
+	}
+	return rows
 }
 
 // definitionPanel draws the raised panel holding the definition, w cells wide
@@ -97,7 +139,11 @@ func (m Model) definitionPanel(w int) string {
 	lines := m.graphDetail(w)
 	view := m.graphDetailRows - 2
 	top := max(0, min(m.graphDetailTop, len(lines)-view))
-	bar := strings.Split(widget.Scrollbar(view, len(lines), top), "\n")
+	at := panelAt{rows: m.graphDetailRows, top: top, bar: widget.Scrollbar(view, len(lines), top)}
+	if m.definition.at == at {
+		return m.definition.panel
+	}
+	bar := strings.Split(at.bar, "\n")
 	pad := strings.Repeat(" ", definitionPad)
 	rows := make([]string, 0, m.graphDetailRows)
 	// Mono has no surfaces: a rule marks where the panel starts.
@@ -121,7 +167,9 @@ func (m Model) definitionPanel(w int) string {
 	if style.Active.Name != "mono" {
 		fill = style.BgPanel
 	}
-	return hit.Area("scroll:definition", style.TintRows(strings.Join(rows, "\n"), w, fill))
+	m.definition.at = at
+	m.definition.panel = hit.Area("scroll:definition", style.TintRows(strings.Join(rows, "\n"), w, fill))
+	return m.definition.panel
 }
 
 // scrollDefinition moves the definition by delta lines, within its ends.

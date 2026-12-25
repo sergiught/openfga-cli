@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -144,8 +145,85 @@ func TestDefinitionAtEverySize(t *testing.T) {
 		require.True(t, ok)
 		top, rows := got.graphVP.YOffset(), got.graphVP.Height()
 		assert.GreaterOrEqual(t, b.Y, top, "%v: title above the view", size)
-		assert.True(t, b.Y+b.H <= top+rows || b.Y == top, "%v: card %v cut by the panel, view %d+%d", size, b, top, rows)
+		assert.LessOrEqual(t, b.Y+b.H, top+rows, "%v: card %v cut by the panel, view %d+%d", size, b, top, rows)
 	}
+}
+
+// Every type of a model, one window resized: the selected card is whole after
+// tab and after a resize whenever the body can hold it, and else starts in view.
+func TestTheSelectedCardIsWholeWheneverItFits(t *testing.T) {
+	for _, name := range []string{"github", "custom-roles"} {
+		m := openSampleWithDSL(t, name, 150, 42)
+		check := func(after string) {
+			got := m.(Model)
+			b, ok := got.cardBounds(got.graphSel)
+			require.True(t, ok)
+			top, rows := got.graphVP.YOffset(), got.graphVP.Height()
+			at := fmt.Sprintf("%s %dx%d %s %s: card %+v, view %d+%d, body %d", name, got.width, got.height, after, got.graphSel, b, top, rows, got.graphBodyHeight())
+			assert.GreaterOrEqual(t, b.Y, top, at)
+			if b.H <= got.graphBodyHeight() {
+				assert.LessOrEqual(t, b.Y+b.H, top+rows, at)
+			} else {
+				assert.Less(t, b.Y, top+rows, at)
+			}
+		}
+		sizes := [][2]int{{150, 42}, {100, 30}, {80, 24}, {60, 16}}
+		for range m.(Model).graphBounds {
+			m, _ = m.Update(key("tab"))
+			for _, size := range sizes {
+				m, _ = m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+				check("resize")
+			}
+			for _, size := range sizes {
+				m, _ = m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+				for range m.(Model).graphBounds {
+					m, _ = m.Update(key("tab"))
+					check("tab")
+				}
+			}
+		}
+	}
+}
+
+func TestKeysScrollALongDefinition(t *testing.T) {
+	m := openSampleWithDSL(t, "github", 80, 24).(Model)
+	for m.graphSel != "repo" {
+		m = press(t, m, "tab")
+	}
+	require.Positive(t, m.graphDetailRows)
+	at := m.graphTarget
+	m = press(t, m, "J")
+	assert.Equal(t, wheelRows, m.graphDetailTop)
+	for range 10 {
+		m = press(t, m, "J")
+	}
+	assert.Contains(t, words(belowDiagram(m)), "repo_writer from owner")
+	end := m.graphDetailTop
+	m = press(t, m, "K")
+	assert.Equal(t, end-wheelRows, m.graphDetailTop)
+	assert.Equal(t, at, m.graphTarget, "the diagram stays")
+}
+
+func TestDefineRowsHangUnderRelations(t *testing.T) {
+	m := openSampleWithDSL(t, "github", 150, 42).(Model)
+	for m.graphSel != "repo" {
+		m = press(t, m, "tab")
+	}
+	for _, l := range m.graphDetail(120) {
+		if s := ansi.Strip(l); strings.Contains(s, "define ") {
+			assert.True(t, strings.HasPrefix(s, "    define "), "%q", s)
+		}
+	}
+}
+
+func TestAResizeDropsAPressedCard(t *testing.T) {
+	m := openSampleWithDSL(t, "github", 150, 42).(Model)
+	x, y := regionAt(t, m, cardOf(t, m, "organization"))
+	m.guard = hit.Repeat{}
+	m = feed(t, m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	require.NotNil(t, m.drag)
+	m = feed(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	assert.Nil(t, m.drag)
 }
 
 func TestDefinitionNeedsRoomForTheDiagram(t *testing.T) {
