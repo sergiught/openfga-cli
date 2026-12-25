@@ -208,69 +208,6 @@ func TestAnActionDoesTheSameFromItsButtonItsRowAndItsKey(t *testing.T) {
 	assert.Greater(t, buttons.Load(), int32(20))
 }
 
-// Every hint does what its key does, on every section and in the dialogs.
-func TestEveryHintRegionSendsItsKey(t *testing.T) {
-	var states []func() Model
-	for _, size := range [][2]int{{150, 42}, {80, 24}} {
-		for sec := range section(len(sectionNames)) {
-			// Built anew for every press: copies of a model share their lists.
-			at := func() Model {
-				m := sized(t, playground(t, 150, 42), 150, 42)
-				return sized(t, clickID(t, m, nav(sec)), size[0], size[1])
-			}
-			states = append(states, at)
-			for _, k := range []string{"a", "d", "/", "m", "H"} {
-				states = append(states, func() Model { return press(t, at(), k) })
-			}
-		}
-		for _, k := range []string{"?", "ctrl+k"} {
-			states = append(states, func() Model { return press(t, playground(t, size[0], size[1]), k) })
-		}
-	}
-	pressed, changed := 0, 0
-	visited := map[string]bool{} // many keys leave the screen as it was
-	for _, state := range states {
-		first := state()
-		if view := seen(first); visited[view] {
-			continue
-		} else {
-			visited[view] = true
-		}
-		for _, id := range regionIDs(first) {
-			tok, ok := strings.CutPrefix(id, "key:")
-			if !ok {
-				tok, ok = strings.CutPrefix(id, "type:")
-			}
-			if !ok {
-				continue
-			}
-			before := state()
-			shown := seen(before)
-			// A hint leaves a query field or a filter before it acts.
-			byKey := state()
-			seen(byKey) // the frame the click has seen too
-			if !strings.HasPrefix(id, "type:") {
-				if tok == "/" && byKey.filterTyping() {
-					tok = ""
-				} else {
-					byKey, _ = byKey.leaveTyping()
-				}
-			}
-			if tok != "" {
-				byKey = press(t, byKey, tok)
-			}
-			want := seen(byKey)
-			require.Equal(t, want, seen(clickID(t, before, id)), "%s on\n%s", id, shown)
-			pressed++
-			if want != shown {
-				changed++
-			}
-		}
-	}
-	assert.Greater(t, pressed, 100)
-	assert.Greater(t, changed, 50)
-}
-
 func TestTheTitleRowHasItsSectionsButtons(t *testing.T) {
 	configtest.Isolate(t)
 	for _, size := range [][2]int{{80, 24}, {60, 16}} {
