@@ -21,12 +21,12 @@ func apiLogActions() []action {
 		moveRows("pgup/pgdn g/G home/end", "page / jump the list"),
 		{key: "tab", label: "section", name: "Next detail section", words: "headers body request response", help: [2]string{"tab / shift+tab", "cycle detail section"}, panelKey: true, on: onSelected, when: func(m Model) bool { return !m.narrowList() }},
 		{key: "J", shown: "J/K", label: "scroll", name: "Scroll the detail down", help: [2]string{"J / K", "scroll section down / up"}, panelKey: true, on: onSelected, when: func(m Model) bool { return !m.narrowList() }},
-		{key: "K", label: "up", name: "Scroll the detail up", quiet: true, panelKey: true, on: onSelected, when: func(m Model) bool { return !m.narrowList() }},
+		{key: "K", name: "Scroll the detail up", panelKey: true, on: onSelected, when: func(m Model) bool { return !m.narrowList() }},
 		moveRows("ctrl+d / ctrl+u", "half-page the section"),
 		moveRows("b/f/space", "page the section"),
 		moveRows("←→", "scroll the URL"),
 		{key: "v", label: "raw/pretty", name: "Raw or pretty bodies", words: "json format", help: [2]string{"v", "pretty / raw bodies"}, when: func(m Model) bool { return m.apiLogTabIsBody() && m.apiLogDetailDrawn() }},
-		{key: "x", label: "clear", name: "Clear API logs", words: "delete remove empty", help: [2]string{"x", "clear the log"}, on: onSelected, at: inTitle, anywhere: func(m Model) bool { return m.hasRow() }},
+		{key: "x", label: "clear", name: "Clear API logs", words: "delete remove empty", help: [2]string{"x", "clear the log"}, on: onSelected, at: inTitle, asks: true, anywhere: func(m Model) bool { return m.hasRow() }},
 		moveRows("wheel", "scroll list or body"),
 	}
 }

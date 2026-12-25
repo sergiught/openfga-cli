@@ -110,33 +110,27 @@ func (m Model) helpBody() string {
 	}
 	var section [][2]string
 	// Every key of the section, whether or not it applies now.
+	groups := map[string][][2]string{}
 	for _, a := range actionsOf(m.section) {
+		// The detail's "tab" is only named where it opens one.
+		if a.name == detailTab.name && (m.focus != shell.FocusPanel || !m.narrowList()) {
+			continue
+		}
 		if a.help[1] != "" {
-			section = append(section, a.help)
+			groups[a.group] = append(groups[a.group], [2]string{a.help[0], strings.ReplaceAll(a.help[1], "→", icons.Arrow())})
 		}
 	}
-	if m.focus == shell.FocusPanel && m.narrowList() {
-		section = append([][2]string{{"tab", "show the detail full-width (narrow windows); esc returns"}}, section...)
-	}
+	section = groups[""]
 	width := 0 // not laid out yet
 	if m.sh != nil {
 		width, _ = m.sh.WideDialogSize()
 	}
 	render := func(rows [][2]string) string { return shell.KeyTable(rows, width) }
-	var optGroup string
-	if m.section == secModel {
-		optGroup = "\n\n" + style.Faint.Render("MODEL · OPTIMIZE") + "\n" + render([][2]string{{"↑↓ j/k", "move"}, {"pgup/pgdn g/G home/end", "page / jump"}, {"space", "review: accept a rewrite"}, {"a", "review: accept / clear all"}, {"w", "review: write new model"}, {"B", "review: benchmark selection; bench: re-run"}, {"o", "review optimizations"}, {"v", "switch graph view (closes the optimizer)"}, {"esc", "back to graph"}}) +
-			"\n\n" + style.Faint.Render("MODEL · EDIT DSL (vim keys)") + "\n" + render([][2]string{
-			{"ctrl+s / :w", "apply the model"},
-			{"esc", "insert " + icons.Arrow() + " normal mode; in normal mode, close"},
-			{"i a o I A O", "insert"},
-			{"v V", "visual / visual line"},
-			{"hjkl w b e 0 $ gg G %", "move (with counts)"},
-			{"d c y > < + motion", "delete, change, yank, indent"},
-			{"dd yy p u ctrl+r .", "line ops, put, undo, redo, repeat"},
-			{"/ ? n N * #", "search"},
-			{":%s/a/b/g  :q  :q!", "substitute, close, discard"},
-		})
+	var modes string
+	for _, g := range []string{optGroup, editGroup} {
+		if rows := groups[g]; len(rows) > 0 {
+			modes += "\n\n" + style.Faint.Render(g) + "\n" + render(rows)
+		}
 	}
 	globalRows := render(global)
 	if m.sh != nil {
@@ -153,7 +147,7 @@ func (m Model) helpBody() string {
 			preamble = "" // the small layout spends its few rows on the bindings
 		}
 	}
-	body := preamble + style.Faint.Render(strings.ToUpper(sectionNames[m.section])) + "\n" + render(section) + optGroup +
+	body := preamble + style.Faint.Render(strings.ToUpper(sectionNames[m.section])) + "\n" + render(section) + modes +
 		"\n\n" + style.Faint.Render("GLOBAL") + "\n" + globalRows
 	if m.sh != nil {
 		body += "\n\n" + m.sh.VersionsHelp()

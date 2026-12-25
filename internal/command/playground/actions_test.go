@@ -2,16 +2,25 @@ package playground
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/apilog"
+	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
 
 // onSectionAt opens sec in a w by h window. It builds anew, as copies of a
@@ -39,8 +48,41 @@ func actionStates(t *testing.T, w, h int) map[string]func() Model {
 		add(sec)
 	}
 	add(secModel, "e")
+	add(secModel, "e", "i")
 	add(secModel, "v")
 	add(secTuples, "v")
+	at := fmt.Sprint(" ", w, "x", h)
+	rewritable := func(keys ...string) func() Model {
+		return func() Model {
+			m := onSectionAt(t, secModel, w, h)
+			m.modelDSL = referenceDSL(t)
+			for _, k := range keys {
+				m = press(t, m, k)
+			}
+			return m
+		}
+	}
+	states["review"+at] = rewritable("o")
+	states["review with one accepted"+at] = rewritable("o", "space")
+	states["benchmark"+at] = rewritable("B")
+	states["resolution tree"+at] = func() Model {
+		return feed(t, withWork(t, onSectionAt(t, secQuery, w, h)), resolutionMsg{})
+	}
+	for sec := range section(len(sectionNames)) {
+		states["empty "+sectionNames[sec]+at] = func() Model {
+			m := onSectionAt(t, sec, w, h)
+			for _, msg := range []tea.Msg{storesLoadedMsg{}, modelLoadedMsg{}, tuplesLoadedMsg{}, assertionsLoadedMsg{modelID: "model-1"}} {
+				m = feed(t, m, msg)
+			}
+			return m
+		}
+		states["loading "+sectionNames[sec]+at] = func() Model {
+			m := withWork(t, onSectionAt(t, sec, w, h))
+			m.beginLoad()
+			m.markLoading(sec)
+			return m
+		}
+	}
 	return states
 }
 
@@ -66,22 +108,24 @@ func paletteRow(m Model, title string) (paletteCmd, bool) {
 	return paletteCmd{}, false
 }
 
-// inHelp is whether ? names key: on a row of the section's list, or among the
-// keys of the optimizer and the editor.
+// inHelp is whether ? names key on a row of the section's list.
 func inHelp(m Model, key string) bool {
-	if m.section == secModel && slices.Contains([]string{"ctrl+s", "esc", "space", "w"}, key) {
-		return true
-	}
-	if key == "tab" && m.narrowList() {
-		return true
-	}
 	help := ansi.Strip(m.helpBody())
 	for _, a := range actionsOf(m.section) {
 		if a.help[1] != "" && (a.key == key || slices.Contains(strings.Fields(a.help[0]), key)) {
-			return strings.Contains(help, a.help[1][:min(12, len(a.help[1]))]) // long rows wrap
+			words := strings.ReplaceAll(a.help[1], "→", icons.Arrow())
+			if strings.Contains(help, words[:min(12, len(words))]) { // long rows wrap
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// palettable is whether a has its own palette row: a second key for the same
+// deed leaves the row to the first.
+func palettable(m Model, a action) bool {
+	return a.name != "" || !slices.ContainsFunc(m.actions(), func(b action) bool { return b.label == a.label && b.name != "" })
 }
 
 func TestEveryActionIsInThePaletteAndTheHelp(t *testing.T) {
@@ -92,10 +136,13 @@ func TestEveryActionIsInThePaletteAndTheHelp(t *testing.T) {
 				if a.key == "" {
 					continue
 				}
+				assert.True(t, inHelp(m, a.key), "%s: ? does not name %q", name, a.key)
+				if !palettable(m, a) {
+					continue
+				}
 				assert.NotEmpty(t, a.name, "%s: %q has no palette name", name, a.key)
 				_, ok := paletteRow(m, a.name)
 				assert.True(t, ok, "%s: no palette row %q", name, a.name)
-				assert.True(t, inHelp(m, a.key), "%s: ? does not name %q", name, a.key)
 			}
 		}
 	}
@@ -112,7 +159,11 @@ func TestAnActionDoesTheSameFromItsButtonItsRowAndItsKey(t *testing.T) {
 			visited[view] = true
 		}
 		for _, a := range first.actions() {
-			if a.key == "" {
+			if a.key == "" || !palettable(first, a) {
+				continue
+			}
+			// Its key only leaves insert mode first; the button and the row close.
+			if a.name == "Close the editor" && first.editor.Mode() != vimedit.Normal {
 				continue
 			}
 			was := seen(state())
@@ -131,9 +182,6 @@ func TestAnActionDoesTheSameFromItsButtonItsRowAndItsKey(t *testing.T) {
 			byRow := state()
 			seen(byRow)
 			nm, _ = row.run(byRow)
-			if got := seen(nm.(Model)); got != want {
-				t.Log("KEY\n" + want + "\nROW\n" + got)
-			}
 			assert.Equal(t, want, seen(nm.(Model)), "%s: the row %q", name, a.name)
 			rows++
 
@@ -275,4 +323,132 @@ func TestASidebarLyingOverTypingShowsAndWorksItsOwnKeys(t *testing.T) {
 			assert.NotEqual(t, at, m.section, "%s: down", what)
 		}
 	}
+}
+
+// writesSent are the requests that would change the server, as they arrive.
+func writesSent(t *testing.T) (*openfga.Client, func() []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			mu.Lock()
+			got = append(got, r.Method+" "+r.URL.Path)
+			mu.Unlock()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("{}"))
+	}))
+	t.Cleanup(srv.Close)
+	cl, err := openfga.NewClient(srv.URL)
+	require.NoError(t, err)
+	return cl, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(got)
+	}
+}
+
+func TestNoWriteRunsWithoutItsQuestion(t *testing.T) {
+	cl, writes := writesSent(t)
+	run := func(cmd tea.Cmd) {
+		var queue []tea.Msg
+		collectCmd(cmd, &queue)
+	}
+	// What the lists hold, so a writing action has something to act on.
+	ready := func(m Model, sec section) Model {
+		m.client = cl
+		switch sec {
+		case secProfiles:
+			m.cli.Config.Set("alpha", config.Profile{APIURL: "https://alpha.example"})
+			m.populateProfiles()
+			m.profilesList.SelectID("alpha")
+		case secTestResults:
+			wbSeedDocuments(&m)
+		}
+		return m
+	}
+	asking := map[string]bool{}
+	for sec := range section(len(sectionNames)) {
+		for _, a := range actionsOf(sec) {
+			if a.danger || a.asks {
+				asking[a.name] = true
+			}
+		}
+	}
+	require.NotEmpty(t, asking)
+
+	tried := map[string]bool{}
+	sent := 0
+	for _, state := range actionStates(t, 150, 42) {
+		own := state().section
+		base := func() Model { return ready(state(), own) }
+		for _, a := range base().actions() {
+			if !a.danger && !a.asks {
+				continue
+			}
+			tried[a.name] = true
+			ways := map[string]func() (tea.Model, tea.Cmd){
+				"key": func() (tea.Model, tea.Cmd) { m := base(); seen(m); return m.Update(key(a.key)) },
+				"row": func() (tea.Model, tea.Cmd) {
+					m := base()
+					row, ok := paletteRow(m, a.name)
+					require.True(t, ok, a.name)
+					return row.run(m)
+				},
+			}
+			m := base()
+			seen(m)
+			if _, shown := m.sh.Regions().Find(a.button().ID); shown || a.button().ID == "" {
+				ways["button"] = func() (tea.Model, tea.Cmd) {
+					m := base()
+					seen(m)
+					if a.button().ID == "" {
+						return m.runAction(a)
+					}
+					return clickID(t, m, a.button().ID), nil
+				}
+			}
+			other := ready(onSectionAt(t, (own+1)%section(len(sectionNames)), 150, 42), own)
+			if _, ok := paletteRow(other, a.name); ok {
+				ways["row from elsewhere"] = func() (tea.Model, tea.Cmd) {
+					row, _ := paletteRow(other, a.name)
+					return row.run(other)
+				}
+			}
+			for way, do := range ways {
+				before := len(writes())
+				nm, cmd := do()
+				run(cmd)
+				after := nm.(Model)
+				assert.True(t, after.confirm != nil || after.opt.dialog, "%s: the %s of %q asks nothing", sectionNames[own], way, a.name)
+				require.Len(t, writes(), before, "%s: the %s of %q wrote: %v", sectionNames[own], way, a.name, writes())
+				if after.confirm != nil && after.confirm.require == "" {
+					_, cmd = after.Update(key("y"))
+					run(cmd)
+					sent += len(writes()) - before
+				}
+			}
+		}
+	}
+	assert.Equal(t, asking, tried, "an action that asks was never tried")
+	assert.Positive(t, sent, "no yes reached the server, so none sent shows nothing")
+}
+
+func TestClosingTheEditorFromInsertModeAsksFirst(t *testing.T) {
+	m := withWork(t, onSectionAt(t, secModel, 150, 42), "e", "i", "z")
+	m = clickID(t, m, "do:action:Close the editor")
+	assert.Contains(t, seen(m), "Discard unsaved model edits?")
+}
+
+func TestOptimizeAndBenchmarkNeedAModel(t *testing.T) {
+	m := onSectionAt(t, secModel, 150, 42)
+	m = feed(t, m, modelLoadedMsg{})
+	for _, name := range []string{"Optimize model", "Benchmark model"} {
+		_, ok := paletteRow(m, name)
+		assert.False(t, ok, name)
+	}
+	view := seen(m)
+	assert.NotContains(t, view, "o optimize")
+	assert.NotContains(t, view, "B benchmark")
 }

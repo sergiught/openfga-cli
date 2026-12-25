@@ -50,7 +50,9 @@ type action struct {
 	main, danger bool
 	rank         int  // its button follows those of a lower rank
 	panelKey     bool // its key does nothing while the sidebar has the keys
-	quiet        bool // not in the status row
+	asks         bool // its key asks before anything changes
+
+	group string // the heading of ? it is listed under, "" for the section's own
 
 	when     func(Model) bool                 // nil: always
 	anywhere func(Model) bool                 // offered in the palette of other sections too
@@ -187,7 +189,7 @@ func (m Model) actionHints() []string {
 	var out []string
 	opens := false
 	for _, a := range m.actions() {
-		if a.quiet || a.label == "" {
+		if a.label == "" {
 			continue
 		}
 		// The detail alone has no list to filter, reload or redraw.
@@ -233,15 +235,29 @@ func (m Model) actionHints() []string {
 func hasStore(m Model) bool { return m.storeID != "" }
 
 // detailTab opens the detail that a narrow window keeps behind the list.
-var detailTab = action{key: "tab", label: "detail", name: "Show the detail", panelKey: true, when: Model.narrowList}
+var detailTab = action{
+	key: "tab", label: "detail", name: "Show the detail", panelKey: true, when: Model.narrowList,
+	help: [2]string{"tab", "show the detail full-width (narrow windows); esc returns"},
+}
+
+// hasItems is whether the list has rows to filter; an empty one takes no "/".
+func hasItems(m Model) bool {
+	lst := m.activeList()
+	return lst != nil && len(lst.Model.Items()) > 0
+}
 
 // filterRows is the "/" of a section's list.
 func filterRows(help string) action {
-	return action{key: "/", label: "filter", name: "Filter the rows", words: "search find", help: [2]string{"/", help}}
+	return action{key: "/", label: "filter", name: "Filter the rows", words: "search find", help: [2]string{"/", help}, when: hasItems}
 }
 
 // moveRows is a way to move, which ? names and no key stands for.
 func moveRows(keys, words string) action { return action{help: [2]string{keys, words}} }
+
+// idle is whether the section has no load on its way, when "r" starts one.
+func idle(s section) func(Model) bool {
+	return func(m Model) bool { return !m.sectionLoading(s) }
+}
 
 // compactToggle is the two faces of "v" on a list with a detail.
 func compactToggle(when func(Model) bool) []action {

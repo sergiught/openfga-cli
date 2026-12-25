@@ -32,7 +32,9 @@ func assertionActions() []action {
 		{key: "e", label: "edit", name: "Edit the assertion", words: "change", help: [2]string{"e", "edit"}, on: onSelected, when: hasAssertions, at: inPanel},
 		{key: "d", label: "delete", name: "Delete the assertion", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, when: hasAssertions, at: inPanel, danger: true},
 		assertionFilter(),
-		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool { return hasStore(m) && (!m.assertionsLoaded || hasAssertions(m)) }},
+		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool {
+			return hasStore(m) && idle(secAssertions)(m) && (!m.assertionsLoaded || hasAssertions(m))
+		}},
 	}, compactToggle(hasAssertions))
 }
 

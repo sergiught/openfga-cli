@@ -31,7 +31,7 @@ func testActions() []action {
 		{key: "t", label: "run", title: "Run all", name: "Run tests", words: "all suite", help: [2]string{"t", "run all tests"}, at: inTitle, when: hasTestFiles, anywhere: testsIdle},
 		{key: "T", label: "run file", title: "Run file", name: "Run the test file", help: [2]string{"T", "run selected file"}, on: onSelected, at: inPanel, main: true, when: hasTestFiles},
 		{key: "a", label: "add", title: "New file", name: "New test file", words: "create add", help: [2]string{"a / n", "new test file"}, at: inTitle, main: true, when: func(m Model) bool { return testsIdle(m) && m.wb.workspace != nil }, anywhere: testsIdle},
-		{key: "e", label: "edit", name: "Edit the test file", words: "change", help: [2]string{"e", "edit test file"}, on: onSelected, at: inPanel, when: hasTestFiles},
+		{key: "e", label: "edit", name: "Edit the test file", words: "change", help: [2]string{"e", "edit test file"}, on: onSelected, at: inPanel, when: func(m Model) bool { return hasTestFiles(m) && m.wb.workspace != nil }},
 		{key: "d", label: "delete", name: "Delete the test file", words: "remove", help: [2]string{"d", "delete test file"}, on: onSelected, at: inPanel, danger: true, when: func(m Model) bool { return hasTestFiles(m) && m.wb.workspace != nil }},
 		{key: "v", label: "explain", name: "Show explanations", words: "verbose why", help: [2]string{"v", "toggle explanation"}, when: func(m Model) bool { return hasTestFiles(m) && !m.wb.verbose }},
 		{key: "v", label: "hide", name: "Hide explanations", words: "verbose", when: func(m Model) bool { return hasTestFiles(m) && m.wb.verbose }},

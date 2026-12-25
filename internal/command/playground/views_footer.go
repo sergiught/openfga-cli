@@ -49,15 +49,16 @@ func (m Model) statusKeys() []string {
 		// Every other key types a letter, "?" included.
 		return []string{"↵ apply", "esc cancel"}
 	case m.section == secModel && m.editorOpen:
+		apply, shut := m.hintOf("ctrl+s"), m.hintOf("esc")
 		switch m.editor.Mode() {
 		case vimedit.Insert:
-			return []string{"ctrl+s apply", "esc normal mode"}
+			return []string{apply, "esc normal mode"}
 		case vimedit.Command:
 			return []string{"↵ run", "esc cancel"}
 		case vimedit.Visual, vimedit.VisualLine:
 			return []string{"d delete", "y yank", "c change", "esc normal mode"}
 		}
-		return []string{"ctrl+s apply", "i insert", "u undo", ": command", "esc close"}
+		return []string{apply, "i insert", "u undo", ": command", shut}
 	case m.section == secTestResults && m.wb.newPromptOpen:
 		return []string{"↵ create", "esc cancel"}
 	case m.section == secTestResults && m.wb.running:
@@ -94,6 +95,16 @@ func (m Model) statusKeys() []string {
 		return m.actionHints()
 	}
 	return m.sectionKeys()
+}
+
+// hintOf is the status row's hint for the section's action on key.
+func (m Model) hintOf(key string) string {
+	for _, a := range m.actions() {
+		if a.key == key {
+			return a.hint()
+		}
+	}
+	return ""
 }
 
 // sectionKeys are the hints of a section at rest: its actions, and the way out.

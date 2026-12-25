@@ -19,7 +19,7 @@ func changeActions() []action {
 		moveRows("↑↓", "move"),
 		filterRows("filter"),
 	}, compactToggle(hasStore), []action{
-		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: hasStore},
+		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool { return hasStore(m) && idle(secChanges)(m) }},
 	})
 }
 

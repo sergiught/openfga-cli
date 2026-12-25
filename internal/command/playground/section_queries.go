@@ -541,7 +541,9 @@ func queryActions() []action {
 		moveRows("→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"),
 		moveRows("ctrl+w", "why, while editing"),
 		{key: "w", label: "why", name: "Why: show the resolution", words: "explain tree", help: [2]string{"w", "why: show the check resolution"}, when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
-		{key: "a", label: "assert", name: "Save as assertion", words: "add expect", help: [2]string{"a", "save the answer as an assertion"}, when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
+		{key: "a", label: "assert", name: "Save as assertion", words: "add expect", help: [2]string{"a", "save the answer as an assertion"}, when: func(m Model) bool {
+			return queryForm(m) && m.queryWhyReady() && m.qmode == 0 && !m.assertionsWriting && m.queryPendingGen == 0
+		}},
 		{key: "H", label: "recent", name: "Recent queries", words: "history", help: [2]string{"H", "recent queries"}, when: queryForm, anywhere: hasStore},
 		{key: "y", label: "copy", name: "Copy the answer", words: "clipboard yank", help: [2]string{"y", "copy the check's tuple, or all a list found"}, at: inPanel, panelKey: true, when: func(m Model) bool {
 			text, _ := m.copyText()
@@ -550,7 +552,7 @@ func queryActions() []action {
 		{shown: "↑↓←→", label: "scroll", help: [2]string{"↑↓←→ pgup/pgdn", "resolution tree: scroll"}, when: treeOpen},
 		{key: "p", label: "ACL path", name: "Show the ACL path only", help: [2]string{"p", "resolution tree: full tree / ACL path"}, when: func(m Model) bool { return treeOpen(m) && !m.resPathOnly }},
 		{key: "p", label: "full tree", name: "Show the full tree", when: func(m Model) bool { return treeOpen(m) && m.resPathOnly }},
-		{key: "w", label: "close", name: "Close the resolution", when: treeOpen},
+		{key: "w", label: "close", when: treeOpen}, // "esc" is the palette's row
 		{key: "esc", label: "close", name: "Close the tree", when: treeOpen},
 	}
 }

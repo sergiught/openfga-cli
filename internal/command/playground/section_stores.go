@@ -20,7 +20,7 @@ func storeActions() []action {
 		{key: "a", label: "add", name: "Create store", words: "new add", help: [2]string{"a / n", "add"}, at: inTitle, main: true, anywhere: func(Model) bool { return true }},
 		{key: "d", label: "delete", name: "Delete the store", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, at: inPanel, danger: true},
 		filterRows("filter"),
-		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}},
+		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: idle(secStores)},
 		{key: "y", label: "copy", title: "Copy ID", name: "Copy the store ID", words: "clipboard yank", help: [2]string{"y", "copy the store ID"}, on: onSelected, at: inPanel},
 	}
 }
