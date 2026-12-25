@@ -141,13 +141,9 @@ var inert = func() map[string]string {
 		"pushed expected tuple form")
 	add(shown, "nav:3", "apply", "apply paste", "apply events", "apply planned")
 	add("the cursor is on it, and an event has nothing to open", "row:apply:0", "apply", "apply events", "apply planned")
-	add("the filter is being typed already", "key:/", "filtering")
-	add("a heading is no choice", "row:start:0", "start start", "start filtered")
-	add("a heading is no choice", "row:start:3", "start start")
-	for n := range 6 {
-		add("no row shows as selected until something is typed", fmt.Sprintf("row:start:%d", n), "start filtering")
-	}
-	add("enter does nothing on an empty filter, by key too", "key:enter", "start filtering")
+	add("the filter is being typed already", "key:/", "filtering", "filter open", "picker filter open")
+	add("a heading is no choice", "row:start:0", "start start", "start filtering")
+	add("a heading is no choice", "row:start:3", "start start", "start filtering")
 	return why
 }()
 
@@ -181,8 +177,7 @@ func walk(t *testing.T, done *sync.Map, size [2]int, name string, open func(t *t
 		cmd := pressed.click(x, y)
 		after := pressed.look(t, size, name+" after "+id)
 		if _, ok := inert[name+" "+id]; !ok {
-			_, ok = inert["* "+id]
-			if !ok {
+			if _, ok = inert["* "+id]; !ok {
 				assert.Falsef(t, cmd == nil && after == before && !pressed.gone(), "%s at %v: a press on %q does nothing\n%s", name, size, id, before)
 			}
 		}
@@ -253,6 +248,7 @@ func walkStates(t *testing.T) map[string]func(t *testing.T, size [2]int) *wsHarn
 		"sidebar":         func(h *wsHarness) { h.press("esc") },
 		"preview toggled": func(h *wsHarness) { h.press("v") },
 		"filtering":       func(h *wsHarness) { h.press("/"); h.typeText("removed") },
+		"filter open":     func(h *wsHarness) { h.press("/") },
 		"filtered":        func(h *wsHarness) { h.press("/"); h.typeText("removed"); h.press("enter") },
 		"delete":          func(h *wsHarness) { h.press("d") },
 		"deleted":         func(h *wsHarness) { h.press("d", "y") },
@@ -296,6 +292,13 @@ func walkStates(t *testing.T) map[string]func(t *testing.T, size [2]int) *wsHarn
 			h.cmds = nil
 			return h
 		}
+	}
+	picker := states["pushed path picker"]
+	states["picker filter open"] = func(t *testing.T, size [2]int) *wsHarness {
+		h := picker(t, size)
+		h.press("/")
+		h.cmds = nil
+		return h
 	}
 	for name, open := range map[string]func(*wsHarness) component{
 		"quit prompt":   func(h *wsHarness) component { return newQuitPrompt(h.w.sess, "mapping.yaml") },
