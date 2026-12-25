@@ -146,6 +146,10 @@ func (a action) button() widget.Button {
 // titleButtons are the buttons of the heading.
 func (m Model) titleButtons() []widget.Button {
 	var out []widget.Button
+	// Before the others: a narrow row drops the last ones.
+	if chip, ok := m.filterChip(); ok {
+		out = append(out, chip)
+	}
 	for _, a := range m.actionsAt(inTitle) {
 		out = append(out, a.button())
 	}

@@ -370,21 +370,21 @@ func TestTupleFilterKeyFromSidebarIsTuplesOnly(t *testing.T) {
 	}
 }
 
-func TestMainTitleShowsActiveTupleFilter(t *testing.T) {
+func TestTheChipNamesTheActiveTupleFilter(t *testing.T) {
 	m := newTestModel().(Model)
-	m.section = secTuples
-	if got := m.mainTitle(); strings.Contains(got, "filter:") {
-		t.Fatalf("no filter should mean a plain title, got %q", got)
+	m.section, m.width = secTuples, 200
+	if _, ok := m.filterChip(); ok {
+		t.Fatal("no filter should mean no chip")
 	}
 	m.tupleFilters.applied = tupleFilter{User: "user:anne", Object: "document:"}
-	got := m.mainTitle()
-	for _, want := range []string{"filter:", "user=user:anne", "object=document:"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("title %q should contain %q", got, want)
+	chip, ok := m.filterChip()
+	for _, want := range []string{"user=user:anne", "object=document:"} {
+		if !ok || !strings.Contains(chip.Label, want) {
+			t.Fatalf("chip %q should contain %q", chip.Label, want)
 		}
 	}
-	if strings.Contains(got, "relation=") {
-		t.Fatalf("unset fields should not render, got %q", got)
+	if strings.Contains(chip.Label, "relation=") {
+		t.Fatalf("unset fields should not render, got %q", chip.Label)
 	}
 }
 
@@ -909,33 +909,6 @@ func TestRejectedDraftSurvivesAnUnrelatedReload(t *testing.T) {
 	m, _ := tea.Model(mm).Update(key("f"))
 	if got := m.(Model).form.Values(); got[0] != "user:" {
 		t.Fatalf("the refused filter should still be in the form, got %v", got)
-	}
-}
-
-// --- the render branches the header, dialog and footer gained.
-
-func TestMainTitleAtTheDisplayCap(t *testing.T) {
-	m := tuplesPanelModel()
-	m.tuplesCapped = true
-	if got := m.mainTitle(); !strings.Contains(got, "first 500") || !strings.Contains(got, "press f") {
-		t.Fatalf("a capped unfiltered pane should point at f, got %q", got)
-	}
-	m.tupleFilters.confirm(tupleFilter{Object: "document:roadmap"})
-	got := m.mainTitle()
-	if !strings.Contains(got, "object=document:roadmap") || !strings.Contains(got, "first 500") {
-		t.Fatalf("a capped filtered pane should show both the filter and the cap, got %q", got)
-	}
-	// The header truncates from the right, so a long filter must not be able to
-	// push the cap marker off the end.
-	m.tupleFilters.confirm(tupleFilter{
-		Object:   "document:" + strings.Repeat("x", 120),
-		User:     "user:" + strings.Repeat("y", 60),
-		Relation: strings.Repeat("z", 40),
-	})
-	nm, _ := tea.Model(m).Update(tea.WindowSizeMsg{Width: 80, Height: 30})
-	m = nm.(Model)
-	if view := ansi.Strip(m.viewString()); !strings.Contains(view, "first 500") {
-		t.Fatalf("the cap marker must survive a long filter, got:\n%s", view)
 	}
 }
 

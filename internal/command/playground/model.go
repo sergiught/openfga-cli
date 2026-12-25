@@ -664,6 +664,12 @@ type Model struct {
 	// Assertions: the run whose answer is awaited, 0 with none, and the row it
 	// is for, -1 for all of them.
 	assertRunGen, assertRunIdx int
+	// Tuples: the last deleted tuple, for u to write back; where each loaded
+	// tuple is; and what the table's columns and ages were built from.
+	deletedTuple    *openfga.TupleKey
+	tupleIndex      map[string]int
+	tupleNameWidths [3]int
+	tuplesDrawn     time.Time
 }
 
 // workbench is the Tests-section state for a seeded `model test --playground`
@@ -1229,6 +1235,7 @@ func (m *Model) resize() {
 	m.tuplesList.SetSize(lw, h)
 	// What a row holds depends on how wide the list is.
 	changesW, assertionsW := m.changesList.Model.Width(), m.assertionsList.Model.Width()
+	m.layoutTuples()
 	m.changesList.SetSize(lw, h)
 	// The assertions panel reserves one line for the pass/fail tally, but only
 	// once a run has produced one.
@@ -1496,33 +1503,31 @@ func (m Model) tupleContains(id string) bool {
 }
 
 func (m *Model) populateTuples() {
-	userW := 0
-	if m.compact {
-		for _, t := range m.tuples {
-			if w := lipgloss.Width(safeText(t.Key.User)); w > userW {
-				userW = w
-			}
-		}
-	}
+	now := m.clock.Now()
+	m.tuplesDrawn = now
+	m.tupleIndex = make(map[string]int, len(m.tuples))
+	m.tupleNameWidths = [3]int{}
 	items := make([]uilist.Item, len(m.tuples))
 	for i, t := range m.tuples {
-		user := safeText(t.Key.User)
-		title := user
-		desc := safeText(t.Key.Relation) + " " + icons.Arrow() + " " + safeText(t.Key.Object)
-		if m.compact {
-			pad := strings.Repeat(" ", userW-lipgloss.Width(user))
-			title = user + pad + "  " + desc
-			desc = ""
+		user, rel, object := safeText(t.Key.User), safeText(t.Key.Relation), safeText(t.Key.Object)
+		written := ""
+		if !t.Timestamp.IsZero() {
+			written = ago(now, t.Timestamp)
 		}
+		for c, name := range []string{user, rel, object} {
+			m.tupleNameWidths[c] = max(m.tupleNameWidths[c], lipgloss.Width(name))
+		}
+		m.tupleIndex[tupleRowKey(t.Key)] = i
 		items[i] = uilist.Item{
-			TitleText: title,
-			DescText:  desc,
+			TitleText: user,
+			DescText:  rel + " " + icons.Arrow() + " " + object,
+			Cells:     []string{user, rel, object, written},
 			Filter:    safeText(fga.FormatTuple(t.Key)),
 			ID:        fga.FormatTuple(t.Key),
 			Index:     i,
 		}
 	}
-	m.tuplesList.SetCompact(m.compact)
+	m.layoutTuples()
 	m.tuplesList.SetItems(items)
 	if m.pendingTupleSelect != "" {
 		id := m.pendingTupleSelect
@@ -1909,6 +1914,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.models = nil // the previous store's models must not linger in the picker
 	m.tuples, m.tuplesCapped, m.tuplesLoaded = nil, false, false
 	m.tupleFilters.reset()
+	m.forgetDelete()
 	// A "/" find belongs to the rows it was typed against, the same as the /read
 	// filter cleared beside it.
 	m.tuplesList.ResetFilter()
@@ -2347,6 +2353,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.models = nil
 	m.tuples, m.tuplesCapped, m.tuplesLoaded = nil, false, false
 	m.tupleFilters.reset()
+	m.forgetDelete()
 	// A "/" find belongs to the rows it was typed against, the same as the /read
 	// filter cleared beside it.
 	m.tuplesList.ResetFilter()

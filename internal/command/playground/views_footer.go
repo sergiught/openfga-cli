@@ -280,12 +280,8 @@ func (m Model) sectionStatus() string {
 	return ""
 }
 
-// headingCount is the count drawn beside the title. At the cap the title says
-// how much is loaded and where to narrow it, so a count would only cut it.
+// headingCount is the count drawn beside the title.
 func (m Model) headingCount() string {
-	if m.section == secTuples && m.tuplesCapped && m.mutationStatus == "" {
-		return ""
-	}
 	return m.sectionStatus()
 }
 

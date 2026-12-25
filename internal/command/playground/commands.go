@@ -215,6 +215,7 @@ type tupleWrittenMsg struct {
 	label   string
 	deleted bool
 	err     error
+	key     openfga.TupleKey
 }
 
 type queryResultMsg struct {
@@ -689,9 +690,9 @@ func writeTupleCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigi
 			req = &openfga.WriteRequest{Writes: &openfga.WriteRequestTuples{TupleKeys: []openfga.TupleKey{key}}}
 		}
 		if err := cl.Tuples.Write(ctx, req, openfga.WithStore(origin.storeID), openfga.WithAuthorizationModel(origin.modelID)); err != nil {
-			return tupleWrittenMsg{origin: origin, err: err, deleted: del}
+			return tupleWrittenMsg{origin: origin, key: key, err: err, deleted: del}
 		}
-		return tupleWrittenMsg{origin: origin, label: fga.FormatTuple(key), deleted: del}
+		return tupleWrittenMsg{origin: origin, key: key, label: fga.FormatTuple(key), deleted: del}
 	}
 }
 

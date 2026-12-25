@@ -115,6 +115,11 @@ func (m Model) pressOwn(do string) (tea.Model, tea.Cmd) {
 	case "close-panel":
 		m.focus = shell.FocusPanel
 		return m.closePanel()
+	case "undo-tuple":
+		return m.undoDelete()
+	}
+	if at, ok := strings.CutPrefix(do, "tuple:"); ok {
+		return m.pressTuple(at)
 	}
 	// A button whose action no key does.
 	if name, ok := strings.CutPrefix(do, "action:"); ok {

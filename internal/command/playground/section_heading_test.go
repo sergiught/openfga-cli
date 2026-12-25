@@ -123,8 +123,8 @@ func TestFilterStandsInTheHeading(t *testing.T) {
 			if !strings.Contains(rows[0], "1 of 2 tuples") {
 				t.Errorf("width %d, %s: heading should count what is left: %q", w, state, rows[0])
 			}
-			if !strings.Contains(rows[2], "user:bob") {
-				t.Errorf("width %d, %s: first row = %q", w, state, rows[2])
+			if !strings.Contains(rows[3], "user:bob") {
+				t.Errorf("width %d, %s: first row = %q", w, state, rows[3])
 			}
 			if state == "typing" {
 				m, _ = send(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -137,25 +137,19 @@ func TestFilterStandsInTheHeading(t *testing.T) {
 	}
 }
 
-// At the cap the title says how much is loaded and points at the server filter.
-// While "/" shares the row the title keeps the cap.
-func TestCappedTitleMakesRoomForTheFilter(t *testing.T) {
+// At the cap the count says how much is loaded and that there is more, and the
+// name is never cut for it.
+func TestCappedHeadingKeepsTheName(t *testing.T) {
 	for _, w := range []int{150, 110, 80} {
 		m := sectionOf(twoRowsEach(t, w), secTuples)
 		m.tuplesCapped = true
-		head := paneRows(m)[0]
-		// At 110 the list column is narrower than the hint, which shares it with "/".
-		hint := "— press f to narrow"
-		if w == 110 {
-			hint = "— press f to"
-		}
-		if !strings.HasPrefix(head, "Tuples ▸ first 500 "+hint) {
+		if head := paneRows(m)[0]; !strings.HasPrefix(head, "Tuples  first 2 tuples (more exist)") {
 			t.Errorf("width %d: heading = %q", w, head)
 		}
 		m.tuplesList.Model.SetFilterText("bob")
 		for _, state := range []bubbleslist.FilterState{bubbleslist.Filtering, bubbleslist.FilterApplied} {
 			m.tuplesList.Model.SetFilterState(state)
-			if head := paneRows(m)[0]; !strings.HasPrefix(head, "Tuples ▸ first 500") || !strings.Contains(head, "filter: bob") {
+			if head := paneRows(m)[0]; !strings.HasPrefix(head, "Tuples  1 of first 2 tuples") || !strings.Contains(head, "filter: bob") {
 				t.Errorf("width %d, %s: heading = %q", w, state, head)
 			}
 		}

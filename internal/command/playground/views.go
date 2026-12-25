@@ -206,23 +206,6 @@ func (m Model) mainTitle() string {
 		return base + " ▸ Recent queries"
 	case m.section == secQuery && m.showRes:
 		return base + " ▸ Resolution"
-	case m.section == secTuples && m.tupleFilters.applied.Active():
-		label := base + " ▸ "
-		if m.tuplesCapped {
-			// Ahead of the fields: the header truncates from the right, and a long
-			// filter would otherwise always eat the cap marker.
-			label += "first " + itoa(tuplesDisplayCap) + " · "
-		}
-		return label + "filter: " + tupleFilterFields(m.tupleFilters.applied)
-	case m.section == secTuples && m.tuplesCapped:
-		// "/" can only search what was loaded, so at the cap it cannot reach the
-		// rows the user is missing — point at the filter that reads a different
-		// slice of the store rather than a bigger one.
-		label := base + " ▸ first " + itoa(tuplesDisplayCap)
-		if m.tuplesList.SettingFilter() || m.tuplesList.FilterApplied() {
-			return label // the filter shares the row
-		}
-		return label + " — press f to narrow"
 	}
 	return base
 }

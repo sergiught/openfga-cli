@@ -943,6 +943,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cancelChangesLoad()
 			m.forgetFailures()
 			m.tupleFilters.reset()
+			m.forgetDelete()
 			// As on a store switch: a "/" find belongs to the rows it was typed
 			// against, and those are gone.
 			m.tuplesList.ResetFilter()
@@ -987,7 +988,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.mutationStatus = ""
 		draft := m.tupleDraft
 		m.tupleDraft = nil
+		undo := !msg.deleted && draft == nil
 		if msg.err != nil {
+			if undo && !worthRetrying(msg.err) {
+				m.forgetDelete()
+			}
 			if draft != nil && !msg.deleted && !isConnErr(msg.err) && m.canReopenForm(m.tupleDraftSection, draft) {
 				dw, _ := m.sh.WideDialogSize()
 				m.form = buildWriteTupleForm(dw, m.graph)
@@ -1010,6 +1015,13 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			verb = "deleted"
 		}
 		m.status = verb + " " + msg.label
+		said := m.toasts.Push(toast.Success, m.status)
+		switch {
+		case msg.deleted:
+			said = m.offerUndo(msg.key, m.status)
+		case undo:
+			m.forgetDelete()
+		}
 		m.beginLoad()
 		m.tuplesGen++
 		m.markLoading(secTuples)
@@ -1032,7 +1044,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.changesGen++
 		m.cancelChangesLoad()
 		return m, tea.Batch(
-			m.toasts.Push(toast.Success, m.status),
+			said,
 			m.tuplesReloadCmd(),
 		)
 

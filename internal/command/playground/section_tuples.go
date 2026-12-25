@@ -1,17 +1,24 @@
 package playground
 
 import (
+	"errors"
+	"image/color"
+	"net/http"
 	"slices"
-
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 func tuplesUI() sectionUI {
@@ -26,6 +33,8 @@ func tupleActions() []action {
 		{key: "d", label: "delete", name: "Delete the tuple", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, at: inPanel, danger: true, when: hasStore},
 		filterRows("filter the loaded rows"),
 		{key: "f", label: "server filter", name: "Server filter", words: "search find query", help: [2]string{"f", "server filter"}, when: hasStore, anywhere: hasStore},
+		{key: "u", label: "undo", name: "Undo the last tuple delete", words: "restore put back", help: [2]string{"u", "put the deleted tuple back"}, when: canUndo, anywhere: canUndo, run: Model.undoDelete},
+		{key: "F", name: "Clear the server filter", words: "show all reset", help: [2]string{"F", "clear the server filter"}, when: filtered, run: Model.clearTupleFilter},
 	}, compactToggle(hasStore), []action{
 		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool { return hasStore(m) && idle(secTuples)(m) }},
 		{key: "c", label: "check", name: "Check this tuple", words: "query test", help: [2]string{"c", "check the selected tuple"}, on: onSelected, at: inPanel, main: true, panelKey: true, when: hasStore, anywhere: func(m Model) bool {
@@ -51,8 +60,15 @@ func tuplesBody(m Model, w, _ int) (body string) {
 }
 
 func tuplesPanel(m Model, w, _ int) *shell.Panel {
-	title, card := m.tuplePreview()
-	return textPanel(title, card, w)
+	it, ok := m.tuplesList.Selected()
+	if !ok || it.Index < 0 || it.Index >= len(m.tuples) {
+		return textPanel("", "", w)
+	}
+	cw, ch := m.detailSize()
+	drawing, facts := m.tupleSections(m.tuples[it.Index])
+	p := textPanel("Selected tuple", clip(drawing, cw, ch), w)
+	p.After = style.WrapID(clip(facts, cw, ch), w)
+	return p
 }
 
 // tupleEmptyBody is the Tuples pane when it holds no rows. A filter that
@@ -79,6 +95,14 @@ func tuplesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return handled(m.toggleCompact())
 	}
 	switch key {
+	case "u":
+		nm, cmd := m.undoDelete()
+		return nm, cmd, true
+	case "F":
+		if m.tupleFilters.applied.Active() {
+			nm, cmd := m.clearTupleFilter()
+			return nm, cmd, true
+		}
 	case "y":
 		return handled(m.copySelected())
 	case "a":
@@ -156,4 +180,111 @@ func (m Model) selectedTuple() (openfga.TupleKey, bool) {
 		return m.tuples[it.Index].Key, true
 	}
 	return openfga.TupleKey{}, false
+}
+
+func canUndo(m Model) bool { return m.deletedTuple != nil && !m.tupleMutating }
+
+func filtered(m Model) bool { return m.tupleFilters.applied.Active() }
+
+// The list widths and window widths below which the table gives way.
+const (
+	tupleTableFrom   = 58
+	tupleWrittenFrom = 90
+)
+
+// layoutTuples fits the list to its width: columns that hold the longest
+// names, so Written goes before a name is cut, or two lines in a narrow list.
+func (m *Model) layoutTuples() {
+	m.tuplesList.SetTwoLine(m.tuplesList.Model.Width() < tupleTableFrom)
+	col := func(title string, i int, tint color.Color) uilist.Column {
+		return uilist.Column{Title: title, Min: max(m.tupleNameWidths[i], len(title)), Weight: 1, Tint: tint}
+	}
+	cols := []uilist.Column{
+		col("User", 0, style.TupleUser),
+		col("Relation", 1, style.TupleRelation),
+		col("Object", 2, style.TupleObject),
+	}
+	if m.width >= tupleWrittenFrom {
+		cols = append(cols, uilist.Column{Title: "Written", Min: len("just now"), Drop: 1, Tint: style.Muted})
+	}
+	m.tuplesList.SetColumns(cols)
+}
+
+// filterChip is the server filter in the title row; pressing it clears it.
+func (m Model) filterChip() (widget.Button, bool) {
+	f := m.tupleFilters.applied
+	if m.section != secTuples || !f.Active() {
+		return widget.Button{}, false
+	}
+	text := tupleFilterFields(f)
+	if f.User == "" && f.Relation == "" {
+		text = safeText(f.Object)
+	}
+	text = ansi.Truncate(text, max(m.width/5, 12), "…")
+	return widget.Button{ID: "key:F", Label: text + "  " + icons.ASCII("×") + " F"}, true
+}
+
+func (m Model) clearTupleFilter() (tea.Model, tea.Cmd) {
+	m.tupleFilters.request(tupleFilter{})
+	m.beginLoad()
+	m.tuplesGen++
+	m.markLoading(secTuples)
+	return m, m.tuplesReloadCmd()
+}
+
+const undoToast = "tuple-undo"
+
+// offerUndo keeps k to be written back and says so in a toast.
+func (m *Model) offerUndo(k openfga.TupleKey, said string) tea.Cmd {
+	m.deletedTuple = &k
+	undo := widget.Button{ID: "do:undo-tuple", Label: "Undo  u"}
+	return m.toasts.PushAction(undoToast, toast.Success, said, undo.View())
+}
+
+func (m *Model) forgetDelete() {
+	m.deletedTuple = nil
+	m.toasts.Drop(undoToast)
+}
+
+// undoDelete writes the last deleted tuple back, with its condition.
+func (m Model) undoDelete() (tea.Model, tea.Cmd) {
+	if m.deletedTuple == nil {
+		return m, nil
+	}
+	if m.tupleMutating {
+		m.status = "tuple mutation already in progress"
+		return m, nil
+	}
+	k := *m.deletedTuple
+	m.toasts.Drop(undoToast)
+	m.beginLoad()
+	m.tupleMutating = true
+	m.tupleMutationGen++
+	m.mutationStatus = "restoring tuple " + fga.FormatTuple(k) + "…"
+	m.status = m.mutationStatus
+	m.pendingTupleSelect = fga.FormatTuple(k)
+	return m, writeTupleCmd(m.ctx, m.client, m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), k, false)
+}
+
+// worthRetrying is whether a write that failed this way could work if tried
+// again, rather than having been refused for what it says.
+func worthRetrying(err error) bool {
+	var apiErr *openfga.ErrorResponse
+	if isConnErr(err) || !errors.As(err, &apiErr) {
+		return true
+	}
+	s := apiErr.StatusCode()
+	return s == http.StatusTooManyRequests || s >= http.StatusInternalServerError
+}
+
+// pressTuple selects the loaded tuple at the position a panel row names.
+func (m Model) pressTuple(at string) (tea.Model, tea.Cmd) {
+	i, err := strconv.Atoi(at)
+	if err != nil || i < 0 || i >= len(m.tuples) {
+		return m, nil
+	}
+	if !m.tuplesList.SelectID(fga.FormatTuple(m.tuples[i].Key)) {
+		m.status = "the / filter hides that tuple"
+	}
+	return m, nil
 }

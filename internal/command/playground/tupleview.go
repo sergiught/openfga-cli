@@ -14,6 +14,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
@@ -130,12 +131,24 @@ func (m *Model) receiveObjectTuples(msg objectTuplesLoadedMsg) {
 // the other tuples on its object.
 func (m Model) tupleBody(t openfga.Tuple) string {
 	w, h := m.detailSize()
-	out := append(strings.Split(viz.Tuple(tupleRef(t.Key), w), "\n"), "")
+	drawing, facts := m.tupleSections(t)
+	return clip(append(append(drawing, ""), facts...), w, h)
+}
+
+// tupleSections are a tuple's drawing and what is known about it, apart so the
+// panel's buttons can stand between them.
+func (m Model) tupleSections(t openfga.Tuple) (drawing, out []string) {
+	w, h := m.detailSize()
+	drawing = strings.Split(viz.Tuple(tupleRef(t.Key), w), "\n")
 
 	field := func(k string) string { return viz.Fg(style.Muted, k+strings.Repeat(" ", max(12-len(k), 1))) }
 	typ, _, _ := strings.Cut(t.Key.Object, ":")
 	if into := m.usedBy(typ, t.Key.Relation); len(into) > 0 {
-		out = append(out, field("Used by")+viz.Fg(style.Accent, safeText(strings.Join(into, ", "))))
+		names := make([]string, len(into))
+		for i, r := range into {
+			names[i] = m.tupleLink(openfga.TupleKey{User: t.Key.User, Relation: r, Object: t.Key.Object}, safeText(r), style.Accent)
+		}
+		out = append(out, field("Used by")+strings.Join(names, viz.Fg(style.Accent, ", ")))
 	}
 	if !t.Timestamp.IsZero() {
 		out = append(out, m.stampLines(field("Written")+viz.Fg(style.Fg, ago(m.clock.Now(), t.Timestamp)), t.Timestamp, 12, w)...)
@@ -145,7 +158,10 @@ func (m Model) tupleBody(t openfga.Tuple) string {
 		out = append(out, strings.Split(m.kvCard(rows), "\n")...)
 	}
 	out = append(out, m.otherTupleRows(t.Key, w, h-len(out))...)
-	return clip(out, w, h)
+	if len(out) > 0 && out[0] == "" {
+		out = out[1:]
+	}
+	return drawing, out
 }
 
 // changeBody is the Changes detail: what happened and when, above the tuple.
@@ -244,11 +260,17 @@ func (m Model) otherTupleRows(key openfga.TupleKey, w, room int) []string {
 		user = ansi.Truncate(user, userW, "…")
 		return viz.Fg(userColor, user) + strings.Repeat(" ", userW-lipgloss.Width(user)+gap) + viz.Fg(relColor, rel)
 	}
+	// A row pressed selects its tuple, and is underlined only when it can.
+	link := func(k openfga.TupleKey) string {
+		user := ansi.Truncate(safeText(k.User), userW, "…")
+		return m.tupleLink(k, user, style.TupleUser) + strings.Repeat(" ", userW-lipgloss.Width(user)+gap) +
+			viz.Fg(style.TupleRelation, safeText(k.Relation))
+	}
 	if shown > 0 {
 		out = append(out, row(userName, relName, style.Muted, style.Muted))
 	}
 	for _, t := range others[:shown] {
-		out = append(out, row(safeText(t.Key.User), safeText(t.Key.Relation), style.TupleUser, style.TupleRelation))
+		out = append(out, link(t.Key))
 	}
 	if tail != "" {
 		out = append(out, style.Faint.Render(tail))
@@ -288,19 +310,43 @@ func relTrail(rels []string, at func(int) color.Color) string {
 	return strings.Join(parts, style.Faint.Render(" "+icons.Arrow()+" "))
 }
 
+// tupleLink is text in c, pressable and underlined when k is among the loaded
+// tuples.
+func (m Model) tupleLink(k openfga.TupleKey, text string, c color.Color) string {
+	i, ok := m.tupleIndex[tupleRowKey(k)]
+	if !ok {
+		return viz.Fg(c, text)
+	}
+	return hit.Mark("do:tuple:"+itoa(i), lipgloss.NewStyle().Foreground(c).Underline(true).Render(text))
+}
+
+func tupleRowKey(k openfga.TupleKey) string { return k.User + " " + k.Relation + " " + k.Object }
+
 type changeAgesDueMsg struct{}
 
 // dated reports whether a store's row spells out an age.
 func dated(s openfga.Store) bool { return !s.CreatedAt.IsZero() }
 
-// syncChangeAges rebuilds the Changes or Stores rows once their ages are a
-// minute old, and keeps one timer running while they are on screen.
+// syncChangeAges rebuilds the rows that show ages, of Stores, Changes or
+// Tuples, once they are a minute old, and keeps one timer running while they
+// are on screen.
 func (m *Model) syncChangeAges() tea.Cmd {
-	drawn, rebuild := m.changesDrawn, m.populateChanges
+	var drawn time.Time
+	var rebuild func()
 	switch {
 	case m.section == secStores && slices.ContainsFunc(m.stores, dated):
 		drawn, rebuild = m.storesDrawn, m.refreshStoreRows
-	case m.section != secChanges || len(m.changes) == 0:
+	case m.section == secChanges && len(m.changes) > 0:
+		drawn, rebuild = m.changesDrawn, m.populateChanges
+	case m.section == secTuples && len(m.tuples) > 0:
+		// A write still in flight keeps the row it wants selected.
+		drawn, rebuild = m.tuplesDrawn, func() {
+			want := m.pendingTupleSelect
+			m.pendingTupleSelect = ""
+			m.populateTuples()
+			m.pendingTupleSelect = want
+		}
+	default:
 		return nil
 	}
 	age := m.clock.Now().Sub(drawn)

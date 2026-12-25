@@ -57,6 +57,7 @@ func (s *checkedServer) screen(t *testing.T, w, h int, tuples ...openfga.TupleKe
 		m.tuples = append(m.tuples, openfga.Tuple{Key: k})
 	}
 	m.populateTuples()
+	m.changeAgesTicking = true // the rows' clock is not what these count
 	return m
 }
 

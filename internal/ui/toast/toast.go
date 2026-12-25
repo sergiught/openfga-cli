@@ -43,6 +43,7 @@ type entry struct {
 	text  string
 	level Level
 	key   string // a keyed toast replaces the live one with the same key
+	act   string // something to press under the text, drawn and marked by the caller
 }
 
 // Model holds a stack of active toasts (newest at the bottom).
@@ -64,6 +65,15 @@ func (m *Model) Push(l Level, text string) tea.Cmd { return m.push("", l, text) 
 // PushKeyed is Push for a toast that replaces the live toast with the same key
 // instead of stacking beside it.
 func (m *Model) PushKeyed(key string, l Level, text string) tea.Cmd { return m.push(key, l, text) }
+
+// PushAction is PushKeyed for a toast with something to press under its text.
+// It stays as long as an error, to leave time to reach it.
+func (m *Model) PushAction(key string, l Level, text, action string) tea.Cmd {
+	m.push(key, l, text) // its shorter timer is not run
+	m.items[len(m.items)-1].act = action
+	id := m.nextID
+	return tea.Tick(errorDwell, func(time.Time) tea.Msg { return expireMsg{id: id} })
+}
 
 // Drop removes the live toast with key, if any.
 func (m *Model) Drop(key string) {
@@ -179,6 +189,9 @@ func chip(t entry, textW int) string {
 		})
 	}
 	body := bg.Foreground(style.Fg).Width(textW).Render(text)
+	if t.act != "" {
+		body = lipgloss.JoinVertical(lipgloss.Left, body, bg.Width(textW).Align(lipgloss.Right).Render(t.act))
+	}
 	h := lipgloss.Height(body)
 	// The bar and icon blocks span the body's full height so a wrapped error
 	// keeps them aligned down the left edge.
