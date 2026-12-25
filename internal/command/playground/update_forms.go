@@ -175,6 +175,9 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.tupleMutating {
 				return resume("tuple mutation already in progress")
 			}
+			if m.storeID == "" {
+				return resume("no store is open")
+			}
 			key, err := tupleKeyFromDraft(vals)
 			if err != nil {
 				return resume(err.Error())
@@ -208,6 +211,9 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.markLoading(secTuples)
 			return m, m.tuplesReloadCmd()
 		case formWriteAssertion:
+			if m.storeID == "" {
+				return resume("no store is open")
+			}
 			key, err := fga.ParseTuple(vals[0], vals[1], vals[2])
 			if err != nil {
 				return resume(err.Error())

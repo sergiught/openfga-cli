@@ -25,12 +25,18 @@ func profileActions() []action {
 		{key: "enter", label: "switch", name: "Switch to the profile", words: "use", help: [2]string{"↵", "switch to profile"}, on: onSelected, at: inPanel, main: true, when: profileSwitchable},
 		{key: "a", label: "add", name: "Add profile", words: "new create", help: [2]string{"a", "add"}, at: inTitle, main: true, anywhere: func(Model) bool { return true }},
 		{key: "e", label: "edit", name: "Edit the profile", words: "change", help: [2]string{"e", "edit"}, on: onSelected, at: inPanel, when: profileEditable},
-		{key: "d", label: "delete", name: "Remove the profile", words: "delete", help: [2]string{"d", "delete"}, on: onSelected, at: inPanel, danger: true, when: profileEditable},
+		{key: "d", label: "delete", name: "Remove the profile", words: "delete", help: [2]string{"d", "delete"}, on: onSelected, at: inPanel, danger: true, when: profileRemovable},
 		filterRows("filter"),
 	}, compactToggle(wide)...)
 }
 
 func profileEditable(m Model) bool { return !m.profileIsFixed() }
+
+// profileRemovable is false where removing could only refuse.
+func profileRemovable(m Model) bool {
+	it, ok := m.profilesList.Selected()
+	return profileEditable(m) && (!ok || it.ID != m.profile)
+}
 
 // profileSwitchable is false where switching would only say "already on".
 func profileSwitchable(m Model) bool {

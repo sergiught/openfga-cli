@@ -116,6 +116,10 @@ func (m Model) helpBody() string {
 		if a.name == detailTab.name && (m.focus != shell.FocusPanel || !m.narrowList()) {
 			continue
 		}
+		// Nor is removing a profile where it could only refuse.
+		if m.section == secProfiles && a.key == "d" && !a.when(m) {
+			continue
+		}
 		if a.help[1] != "" {
 			groups[a.group] = append(groups[a.group], [2]string{a.help[0], strings.ReplaceAll(a.help[1], "→", icons.Arrow())})
 		}

@@ -34,7 +34,7 @@ func (m Model) toggleCompact() (tea.Model, tea.Cmd) {
 	m.populateChanges()
 	m.populateAssertions()
 	m.resize()
-	m.panelFocus = false
+	m.panelFocus, m.detailFull = false, false
 	if m.compact {
 		m.status = "side panel hidden"
 	} else {

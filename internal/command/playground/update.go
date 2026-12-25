@@ -347,7 +347,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = plural(len(msg.stores), "store")
 		// First run with nothing selected yet: adopt the first store (and persist
 		// it) so the playground opens on a live store and the config records it.
-		if m.storeID == "" && len(m.stores) > 0 {
+		if m.storeID == "" && len(m.stores) > 0 && !m.storeInUse() {
 			// Hoisted for the same reason as the Stores-section enter handler:
 			// selectStore's mutations (including the reqCtx renewal) must be
 			// sequenced before m is read as the return value.
@@ -773,6 +773,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.setFormErr(errStr(msg.err))
 				return m, m.form.Init()
 			}
+			if m.filterTyping() {
+				return m, m.toastErr("assertions", msg.err) // a dialog would take the filter's keys
+			}
 			m.setFormErr(errStr(msg.err))
 			return m, nil
 		}
@@ -894,6 +897,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.beginLoad()
 		m.storesGen++
 		m.markLoading(secStores)
+		if m.storeInUse() {
+			m.status += "; open it in Stores"
+			said := m.toasts.Push(toast.Success, m.status)
+			return m, tea.Batch(said, loadStoresCmd(m.ctx, m.client, m.storesGen))
+		}
 		// Sequenced explicitly: selectStore mutates m through a pointer (renewing
 		// reqCtx among other things), and Go orders only the function calls in an
 		// expression, not the plain read of m among them. Statements make the
@@ -927,6 +935,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// If the active store was deleted, clear it (a reload then auto-selects
 		// the first remaining store, or leaves the playground store-less).
 		if msg.id == m.storeID {
+			// What was asked about, or listed to pick from, went with it.
+			m.confirm, m.modelPicking, m.historyPicking = nil, false, false
+			m.stopOptimizer()
 			m.dropResultToasts()
 			m.storeID, m.storeName, m.modelID = "", "", ""
 			m.modelIsLatest = false
@@ -1181,8 +1192,19 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if _, ok := msg.(tea.PasteMsg); ok && m.sh.SidebarShown() == shell.SidebarOver && !m.dialogOpen() {
 			return m, nil
 		}
-		// A dialog over the editor captures input, pastes included.
-		if paste, ok := msg.(tea.PasteMsg); ok && m.editorOpen && !m.helpOpen && m.formErr == "" && m.confirm == nil {
+		// Help and the error dialog hold keys back, so pastes too.
+		if _, ok := msg.(tea.PasteMsg); ok && (m.helpOpen || m.formErr != "") {
+			return m, nil
+		}
+		// A question takes a paste only where it takes typed text.
+		if paste, ok := msg.(tea.PasteMsg); ok && m.confirm != nil {
+			if m.confirm.require != "" {
+				m.confirm.input += strings.TrimSpace(paste.Content)
+				m.confirm.scrolled = false
+			}
+			return m, nil
+		}
+		if paste, ok := msg.(tea.PasteMsg); ok && m.editorOpen {
 			m.editor.InsertText(paste.Content)
 			return m, m.afterEditorChange()
 		}
@@ -1215,7 +1237,7 @@ func isNoModels(err error) bool {
 // while the user is still in the section they submitted it from, with nothing
 // else open over it.
 func (m Model) canReopenForm(from section, draft []string) bool {
-	if m.section != from || m.formKind != formNone || m.formErr != "" {
+	if m.section != from || m.formKind != formNone || m.formErr != "" || m.filterTyping() {
 		return false
 	}
 	if m.helpOpen || m.pal != nil || m.confirm != nil || m.opt.dialog || m.wb.newPromptOpen {
@@ -1985,6 +2007,10 @@ func (m Model) applyEditor() (tea.Model, tea.Cmd) {
 	if !m.applyWouldWrite() {
 		m.editorOpen, m.editorErr = false, ""
 		return m, m.toasts.Push(toast.Info, "no changes to write")
+	}
+	if m.storeID == "" {
+		m.editorErr = "no store is open"
+		return m, nil
 	}
 	m.editorErr = ""
 	m.beginLoad()

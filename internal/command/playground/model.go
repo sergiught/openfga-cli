@@ -1877,6 +1877,17 @@ func (m *Model) dropResultToasts() {
 	m.toasts.Drop("tests-result")
 }
 
+// storeInUse is whether something is open that belongs to the open store and
+// would act on it, so a late answer must not switch stores under it.
+func (m Model) storeInUse() bool {
+	switch m.formKind {
+	case formWriteTuple, formTupleFilter, formWriteAssertion:
+		return true
+	}
+	return m.confirm != nil || m.editorOpen || m.pal != nil || m.modelPicking || m.historyPicking ||
+		m.opt.view != optNone || m.section == secTuples && m.filterTyping()
+}
+
 func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	// Every store-scoped read generation is bumped and all four loads
 	// re-dispatched below, so no store-scoped request in flight survives this

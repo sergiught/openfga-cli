@@ -75,7 +75,7 @@ func TestSwitchIsNotOfferedOnTheActiveProfile(t *testing.T) {
 		}
 		return out
 	}
-	assert.Equal(t, []string{"Edit", "Delete"}, labels())
+	assert.Equal(t, []string{"Edit"}, labels())
 	m.profilesList.SelectID("two")
 	assert.Equal(t, []string{"Switch", "Edit", "Delete"}, labels())
 }

@@ -138,7 +138,11 @@ func TestPaletteFindsAnActionByItsOtherWords(t *testing.T) {
 		{"stores", "delete", "Delete the store"},
 		{"tuples", "remove", "Delete the tuple"},
 	} {
-		m := searching(t, cases[c.state].model(t), c.words)
+		m := cases[c.state].model(t)
+		if c.state == "profiles" {
+			m = press(t, m, "down") // the profile in use cannot be removed
+		}
+		m = searching(t, m, c.words)
 		assert.Contains(t, titles(m.paletteRows(), ""), c.want, "%s: %q", c.state, c.words)
 	}
 
