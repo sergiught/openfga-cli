@@ -32,8 +32,7 @@ func (s *Shell) SetPanel(p *Panel) { s.panel = p }
 const (
 	sideBySideFrom = 100 // content columns from which list and panel share the row
 	panelNarrowest = 40
-	panelUsual     = 50
-	panelWidest    = 56
+	roomyPanel     = 48 // panel columns from which its content stands in further
 	panelMargin    = 2  // columns either side of the panel's heading
 	roomyList      = 84 // columns beside the panel from which the gap is wider
 )
@@ -45,20 +44,18 @@ func (s *Shell) contentWidth() int { return max(s.width-s.sideWidth(), 1) }
 // covers it.
 func (s *Shell) SideBySide() bool { return s.contentWidth() >= sideBySideFrom }
 
-// panelWidth is two fifths of the content up to panelUsual, more once that is
-// under a third, or all of it over the list.
+// panelWidth is two fifths of the content, or all of it over the list.
 func (s *Shell) panelWidth() int {
 	if !s.SideBySide() {
 		return s.contentWidth()
 	}
-	cw := s.contentWidth()
-	return max(min(cw*2/5, panelUsual), min(cw/3, panelWidest), panelNarrowest)
+	return max(s.contentWidth()*2/5, panelNarrowest)
 }
 
 // panelInset is the columns either side of a panel's content, which stands in
 // from its heading where there is room.
 func (s *Shell) panelInset() int {
-	if s.SideBySide() && s.panelWidth() >= panelUsual-2 {
+	if s.SideBySide() && s.panelWidth() >= roomyPanel {
 		return 2 * panelMargin
 	}
 	return panelMargin

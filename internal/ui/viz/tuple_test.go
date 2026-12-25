@@ -262,13 +262,13 @@ func TestTupleLineIsOneRow(t *testing.T) {
 }
 
 // The drawing has one shape below sideFrom columns, whatever the ids, with
-// cards as wide as there is room for up to stackCard.
+// cards that fill its width.
 func TestTupleKeepsItsShapeInAPanel(t *testing.T) {
-	for w, card := range map[int]int{sideFrom - 1: stackCard, 50: stackCard, 40: 40, 24: 24} {
+	for _, w := range []int{sideFrom - 1, 50, 40, 24} {
 		for _, ref := range []TupleRef{anne, {User: "u:a", Relation: "r", Object: "d:1"}} {
 			lines := strings.Split(ansi.Strip(Tuple(ref, w)), "\n")
-			if len(lines) != 11 || lines[1] != "╭"+strings.Repeat("─", card-2)+"╮" {
-				t.Errorf("%d columns, %s: want two cards %d wide:\n%s", w, ref.User, card, strings.Join(lines, "\n"))
+			if len(lines) != 11 || lines[1] != "╭"+strings.Repeat("─", w-2)+"╮" {
+				t.Errorf("%d columns, %s: want two cards that wide:\n%s", w, ref.User, strings.Join(lines, "\n"))
 			}
 		}
 	}

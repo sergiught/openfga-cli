@@ -31,12 +31,9 @@ func (t TupleRef) clean() TupleRef {
 }
 
 // A tuple's cards stand one over the other below sideFrom cells, whatever their
-// ids, so that the drawing keeps its shape from one tuple to the next. They are
-// stackCard wide where there is room.
-const (
-	sideFrom  = 60
-	stackCard = 48
-)
+// ids, so that the drawing keeps its shape from one tuple to the next. Up to
+// there they are as wide as the drawing may be.
+const sideFrom = 60
 
 // Tuple draws user ─ relation ─▶ object, each id in a card with its name: side by
 // side when both fit in w whole, else stacked.
@@ -52,7 +49,7 @@ func Tuple(t TupleRef, w int) string {
 	arrowW := min(w-li-ri-8, relW+17)
 	if w < sideFrom || arrowW < relW+8 {
 		// Both cards are as wide as the widest part.
-		full := min(max(li+4, ri+4, relW, stackCard), max(w, 5))
+		full := min(max(li+4, ri+4, relW, sideFrom), max(w, 5))
 		out := append([]string{centred(name(userName), full)}, card(t.User, style.TupleUser, full-4)...)
 		for _, row := range []string{Fg(style.Green, bar()), ansi.Truncate(rel, full, "…"), Fg(style.Green, head("▼", "v"))} {
 			out = append(out, centred(row, full))
