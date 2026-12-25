@@ -460,8 +460,9 @@ func sample(ids []string) []string {
 	return out
 }
 
-// oneOfMany is a state that differs from its siblings only in the section under
-// it. The thinned walk takes the Tuples one of each.
+// oneOfMany is a state the thinned walk leaves out to save time: of each of
+// these kinds it takes only the Tuples one. The other sections have their own
+// buttons and presses, which only the full walk, without -race, presses.
 func oneOfMany(name string) bool {
 	for _, p := range []string{"sidebar focus ", "filtering ", "panel toggled "} {
 		if of, ok := strings.CutPrefix(name, p); ok {
@@ -646,6 +647,36 @@ func TestDetailScrollIsHintedOnlyWhereItScrolls(t *testing.T) {
 	}
 }
 
+// A press on something of a section's own enters the panel from the sidebar.
+func TestPressFromTheSidebarEntersThePanel(t *testing.T) {
+	configtest.Isolate(t)
+	states := walkStates(t)
+	for _, tc := range []struct{ state, id string }{
+		{"query allowed", "do:mode:1"},
+		{"query allowed", "field:query:0"},
+		{"query allowed", "do:action:Run the query"},
+		{"query allowed", "do:action:Why: show the resolution"},
+		{"API Logs", "do:tab:1"},
+		{"API Logs", "do:log:1"},
+		{"editor error", "do:editor-error"},
+		{"tests with results", "do:fold:0"},
+		{"review", "do:opt-accept:0"},
+		{"Tuples", "do:close-panel"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			m := states[tc.state](t, 150, 42)
+			m.focus = shell.FocusSidebar
+			before := seen(m)
+			m = clickID(t, m, tc.id)
+			assert.Equal(t, shell.FocusPanel, m.focus)
+			assert.NotEqual(t, before, seen(m))
+			if tc.id == "do:mode:1" {
+				assert.Equal(t, 1, m.qmode)
+			}
+		})
+	}
+}
+
 // The answer is kept between asks, so each change must give a new one at once,
 // before anything is drawn again.
 func TestDetailScrollHintFollowsEveryChange(t *testing.T) {
@@ -682,4 +713,18 @@ func TestDetailScrollHintFollowsEveryChange(t *testing.T) {
 	assert.False(t, hinted(), "taller window")
 	m = sized(t, m, 200, 30)
 	assert.True(t, hinted(), "shorter window")
+
+	// As many entries and the same one selected, but other requests.
+	m.recorder.Clear()
+	m.recorder.Add(apilog.Entry{Method: "GET", URL: "http://localhost:8080/stores", Status: 200, RespBody: []byte("{}")})
+	m.recorder.Add(apilog.Entry{Method: "GET", URL: "http://localhost:8080/stores", Status: 200, RespBody: []byte("{}")})
+	assert.False(t, hinted(), "cleared and refilled")
+
+	m = press(t, m, "up")
+	assert.False(t, hinted(), "newest after the refill")
+	m.recorder.Add(apilog.Entry{Method: "GET", URL: "http://localhost:8080/stores", Status: 200, RespBody: long})
+	assert.True(t, hinted(), "a request arrives")
+
+	m.apiLogGone = true
+	assert.False(t, hinted(), "the entry has left the log")
 }
