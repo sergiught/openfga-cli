@@ -195,7 +195,8 @@ func walkStates(t *testing.T) map[string]walkState {
 		}),
 		"tests coverage": on(walkData, secTestResults, func(t *testing.T, m Model) Model {
 			m.wb.results = failingTestResults()
-			return press(t, m, "c")
+			m.wb.coverage, m.wb.showCoverage = manyRelationCoverage(3), true
+			return m
 		}),
 		"new test file":    on(walkData, secTestResults, keys("a")),
 		"delete test file": on(walkData, secTestResults, keys("d")),
