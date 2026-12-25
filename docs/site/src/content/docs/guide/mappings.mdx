@@ -54,7 +54,7 @@ ofga mappings
 5. The workspace asks which model to check against. Press `esc` for now; the
    next section comes back to it.
 6. The **Rules** pane lists the new rule. Press `enter` to open it. In a
-   terminal at least 137 columns wide, the preview on the right shows the file
+   terminal at least 108 columns wide, the preview on the right shows the file
    and, under it, the tuples the rule produces for its sample event:
 
    ```
@@ -85,9 +85,9 @@ To skip the steps, open it:
 ofga mappings examples/mappings/auth0.yaml
 ```
 
-The mouse works too: click a pane, a row or a footer key, click a selected row
-again to open it, and click a field to type in it. `?` lists the keys of the pane
-you are in.
+The mouse works too: click a pane, a row, a button or a key in the status row,
+click a selected row again to open it, and click a field to type in it. The wheel
+moves what is under the pointer. `?` lists the keys of the pane you are in.
 
 ### Check it against your model
 
@@ -815,18 +815,26 @@ These keys work on every pane while you are not typing; in a form or a filter, `
 | `tab / shift+tab` | next / previous pane |
 | `esc` | back; at the top of a pane, the sidebar |
 | `q` | back, like `esc`; at the sidebar, quit (asks first when there are unsaved edits) |
-| `ctrl+t` | the preview: file or event (when the preview shows) |
+| `v` | hide or show the preview (Rules) |
+| `ctrl+t` | the preview: file or event; opens a closed one |
 | `pgup / pgdown` | page the preview (when it shows) |
 | `ctrl+s` | save the file, even while typing in a form |
+| `ctrl+k` or `:` | the command palette: actions, panes and rules |
+| `ctrl+b` | open or close the sidebar |
 | `?` | this help; scrolls with `↑ ↓` / `j k`, `pgup / pgdown`, `home / end`, and `?`, `esc` or `q` closes it |
 | `ctrl+c` | quit; asks first when there are unsaved edits, and stops an apply first |
 
-Each pane has its own keys, shown in the footer. Press `?` for the focused
+The screen is laid out like the [playground's](../tui/): the panes are in the
+sidebar (a narrow rail below 126 columns), the preview is the side panel, and a
+command bar opens the palette. When the preview is not on screen, a **Preview**
+button in the title row shows it.
+
+Each pane has its own keys, shown in the status row. Press `?` for the focused
 pane's keys and what they do. The Rules list filters with `/`; there is no
 separate save key there, `ctrl+s` saves.
 
 Three things differ from the [playground](../tui/). `tab` here switches panes,
-where the playground's `tab` stays inside a panel. `esc` in a trigger or tuple
+where the playground's `tab` stays inside the section. `esc` in a trigger or tuple
 form keeps what you typed ("esc done"); in the playground it discards. And
 `ctrl+s` saves the whole mapping file, not just the form.
 

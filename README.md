@@ -59,7 +59,7 @@ It talks to any OpenFGA-compatible server and reuses your connection **profiles*
 # 1. Start a local OpenFGA server in another terminal
 docker run --rm --name openfga -p 8080:8080 openfga/openfga run
 
-# 2. Point ofga at it (guided; uses http://localhost:8080 by default)
+# 2. Point ofga at it (guided, keyboard or mouse; http://localhost:8080 by default)
 ofga init
 
 # 3. Create a store and make it active

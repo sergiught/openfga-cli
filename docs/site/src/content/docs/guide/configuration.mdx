@@ -98,6 +98,21 @@ The TUI animates by default. Any one of these turns animation off:
 
 There is no way to force motion on over the first two: the environment and the `mono` theme always win, and `motion` can only switch it off. Leave the key out (or empty) for the default. The command palette's `Motion: turn off` / `Motion: turn on` writes this key for you, and `Theme: <name>` writes `theme`.
 
+### TUI sidebar
+
+The `sidebar` key sets how the sidebar of the [TUI](../tui/) and of the
+[mapping workspace](../mappings/) starts. `"open"` keeps it open, and `"closed"`
+keeps it as a narrow rail:
+
+```toml
+sidebar = "closed"
+```
+
+Without the key, the window width decides: the sidebar is open from 126 columns.
+`ctrl+b` in a window that wide writes the key for you. A window narrower than 126
+columns always starts with the rail, and `ctrl+b` there opens the sidebar over the
+content without changing the key.
+
 ### Terminal glyphs
 
 `ofga` decorates the TUI with small icons. Nerd Font glyphs look sharpest but
