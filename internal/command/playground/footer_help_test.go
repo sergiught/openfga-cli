@@ -205,6 +205,8 @@ func TestFilterTypingFooter(t *testing.T) {
 		if lst := m.activeList(); lst == nil || !lst.SettingFilter() {
 			t.Fatalf("%s: filter not open", sectionNames[sec])
 		}
+		tm, _ = m.Update(key("a")) // there is nothing to apply in a blank filter
+		m = tm.(Model)
 		got := footerKeys(m)
 		if row := statusRow(m); !strings.Contains(got, "↵ apply") || !strings.Contains(row, "esc cancel") {
 			t.Errorf("%s: footer lacks the filter keys: %s / %s", sectionNames[sec], got, row)

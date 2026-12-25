@@ -47,6 +47,9 @@ func (m Model) statusKeys() []string {
 		return []string{"ctrl+s save", "esc cancel"}
 	case m.filterTyping():
 		// Every other key types a letter, "?" included.
+		if l := m.activeList(); l != nil && l.Model.FilterValue() == "" {
+			return []string{"esc cancel"} // ↵ only closes a blank filter
+		}
 		return []string{"↵ apply", "esc cancel"}
 	case m.section == secModel && m.editorOpen:
 		apply, shut := m.hintOf("ctrl+s"), m.hintOf("esc")

@@ -4,6 +4,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/sergiught/openfga-cli/internal/configtest"
 )
 
 // With the panel in front esc goes back to the list, so the Stop button names no
@@ -37,4 +40,16 @@ func TestCloseNamesEscOnlyWhileEscCloses(t *testing.T) {
 	}
 	m := normalMode(t, editorOn(t, numberedModel(8), 150, 42))
 	assert.Contains(t, headingRow(t, m, "Close"), "Close esc")
+}
+
+// Enter only closes a blank filter, so there is nothing to apply.
+func TestApplyIsHintedOnlyOnceAFilterHasText(t *testing.T) {
+	configtest.Isolate(t)
+	m := keysIn(t, sized(t, newTestModel().(Model), 150, 42), "/")
+	require.True(t, m.filterTyping(), seen(m))
+	assert.Equal(t, []string{"esc cancel"}, m.statusKeys())
+	assert.NotContains(t, seen(m), "apply")
+
+	m = keysIn(t, m, "a")
+	assert.Equal(t, []string{"↵ apply", "esc cancel"}, m.statusKeys())
 }
