@@ -51,7 +51,7 @@ type action struct {
 	rank         int  // its button follows those of a lower rank
 	panelKey     bool // its key does nothing while the sidebar has the keys
 	asks         bool // its key asks before anything changes
-	lit          bool // the half of a pair that is on: a button that does nothing
+	lit          bool // the half of a pair that is on: a button that cannot be pressed
 	joined       bool // its button is dropped together with the one before it
 
 	group string // the heading of ? it is listed under, "" for the section's own
@@ -137,7 +137,7 @@ func (a action) button() widget.Button {
 	b := widget.Button{Label: text, Key: a.key, Main: a.main, Danger: a.danger, Joined: a.joined}
 	switch {
 	case a.lit: // the caret says it is on, without colour
-		b.ID, b.Focused = "do:lit", true
+		b.Focused, b.Inert = true, true
 	// "key:enter" is also the sidebar's way into the section.
 	case a.run != nil || a.at == inPanel && a.key == "enter":
 		b.ID = "do:action:" + a.name

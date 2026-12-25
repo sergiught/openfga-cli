@@ -26,6 +26,7 @@ type Button struct {
 	Focused  bool
 	Disabled bool // drawn faint, not pressable
 	Joined   bool // half of a pair: a heading keeps or drops it with the one before
+	Inert    bool // drawn as it is, but a press or the pointer does nothing to it
 }
 
 // View draws the button and marks it. Its width is the same in every state.
@@ -56,7 +57,7 @@ func (b Button) View() string {
 		left = caret + " "
 	}
 	s := base.Render(left) + label(b.Label, b.Key, base, fg) + base.Render(right)
-	if b.Disabled {
+	if b.Disabled || b.Inert {
 		return s
 	}
 	id := b.ID

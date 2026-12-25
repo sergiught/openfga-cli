@@ -10,6 +10,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
 
 // titleTexts are the heading's buttons as they are asked for, in order.
@@ -76,6 +77,46 @@ func TestThePairShowsWhichViewIsOnAndSwitches(t *testing.T) {
 	}
 }
 
+func TestTheHalfThatIsOnDoesNotLightUp(t *testing.T) {
+	m := openSampleWithDSL(t, "github", 150, 42).(Model)
+	hovered := func(text string) bool {
+		x, y := cellOf(t, m, text)
+		before := m.View().Content
+		return feed(t, m, tea.MouseMotionMsg{X: x, Y: y}).View().Content != before
+	}
+	assert.True(t, hovered("Cost v"))
+	assert.False(t, hovered("Diagram"))
+}
+
+func TestThePairIsNeverSplit(t *testing.T) {
+	m := openSampleWithDSL(t, "github", 150, 42).(Model)
+	var widths []int
+	for w := 60; w < 90; w += 5 {
+		widths = append(widths, w)
+	}
+	for w := 90; w <= 100; w++ {
+		widths = append(widths, w)
+	}
+	for view := range 2 {
+		m.graphView = view
+		for _, w := range widths {
+			m = sized(t, m, w, 24)
+			row := headingRow(t, m, "Edit")
+			assert.Equal(t, strings.Contains(row, "Diagram"), strings.Contains(row, "Cost"), "view %d, %d wide: %s", view, w, row)
+		}
+	}
+}
+
+func TestTheNextTypeIsInThePaletteWhileOneIsSelected(t *testing.T) {
+	m := openSampleWithDSL(t, "github", 80, 24).(Model)
+	require.NotEmpty(t, m.graphSel)
+	was := m.graphSel
+	row, ok := paletteRow(m, "Select the next type")
+	require.True(t, ok)
+	nm, _ := row.run(m)
+	assert.NotEqual(t, was, nm.(Model).graphSel)
+}
+
 func TestScrollingTheDefinitionIsHintedOnlyWhenItScrolls(t *testing.T) {
 	m := openSampleWithDSL(t, "github", 150, 42).(Model)
 	hinted := func(m Model) bool { return strings.Contains(strings.Join(m.actionHints(), "|"), "J/K") }
@@ -111,22 +152,65 @@ func TestTheEditorHasApplyAndClose(t *testing.T) {
 	}
 }
 
+// halfTyped is what can be left unfinished in the editor: the keys from Normal
+// mode that leave it, and the mode they leave.
+var halfTyped = map[string]struct {
+	keys string
+	mode vimedit.Mode
+}{
+	"operator": {"d", vimedit.Normal},
+	"count":    {"3", vimedit.Normal},
+	"command":  {":w", vimedit.Command},
+	"visual":   {"v", vimedit.Visual},
+}
+
+func assertNothingHalfTyped(t *testing.T, m Model, msg string) {
+	t.Helper()
+	assert.Empty(t, m.editor.Pending(), msg)
+	assert.Empty(t, m.editor.CommandLine(), msg)
+	assert.Equal(t, vimedit.Normal, m.editor.Mode(), msg)
+}
+
 func TestPressingCloseAsksAndDropsWhatIsHalfTyped(t *testing.T) {
 	for _, size := range [][2]int{{150, 42}, {80, 24}} {
-		for name, typed := range map[string]string{"normal": "d", "count": "3", "command": ":w", "visual": "v", "insert": "i"} {
+		for name, typed := range halfTyped {
 			m := editorOn(t, numberedModel(8), size[0], size[1])
-			m = keysIn(t, m, "x")
-			m = keysIn(t, m, typed)
+			m = normalMode(t, keysIn(t, m, "x"))
+			m = keysIn(t, m, typed.keys)
+			require.Equal(t, typed.mode, m.editor.Mode(), "%s at %v", name, size)
 			want := m.editor.Value()
 
 			m = clickText(t, m, "Close")
 			require.NotNil(t, m.confirm, "%s at %v", name, size)
-			assert.Empty(t, m.editor.Pending(), "%s at %v", name, size)
-			assert.Empty(t, m.editor.CommandLine(), "%s at %v", name, size)
+			assertNothingHalfTyped(t, m, name)
 			m = feed(t, m, key("n"))
 			assert.True(t, m.editorOpen, "%s at %v", name, size)
 			assert.Equal(t, want, m.editor.Value(), "%s at %v", name, size)
 		}
+	}
+}
+
+func TestPressingCloseInInsertModeKeepsTheText(t *testing.T) {
+	m := editorOn(t, numberedModel(8), 80, 24)
+	m = keysIn(t, m, "x")
+	require.Equal(t, vimedit.Insert, m.editor.Mode())
+	want := m.editor.Value()
+	m = clickText(t, m, "Close")
+	require.NotNil(t, m.confirm)
+	m = feed(t, m, key("n"))
+	assert.Equal(t, want, m.editor.Value())
+}
+
+func TestPressingApplyDropsWhatIsHalfTyped(t *testing.T) {
+	for name, typed := range halfTyped {
+		m := editorOn(t, numberedModel(8), 150, 42)
+		m = normalMode(t, keysIn(t, m, "x"))
+		m = keysIn(t, m, typed.keys)
+		require.Equal(t, typed.mode, m.editor.Mode(), name)
+
+		m = clickText(t, m, "Apply")
+		assert.True(t, m.modelApplying, name)
+		assertNothingHalfTyped(t, m, name)
 	}
 }
 
