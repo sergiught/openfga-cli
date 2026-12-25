@@ -121,7 +121,6 @@ func (s *Shell) hintView(hint, seg string) string {
 	if slices.Contains(s.status.Typing, hint) {
 		id = "type:" + key
 	}
-	s.hints[id] = hint
 	return hit.Mark(id, seg)
 }
 
@@ -154,7 +153,6 @@ func (s *Shell) renderFoot() string {
 	}
 	if s.bar.Typing {
 		s.setHeadHints(0)
-		s.hints = map[string]string{}
 		return s.renderBar()
 	}
 	short := s.renderShortBar()
@@ -164,7 +162,6 @@ func (s *Shell) renderFoot() string {
 // renderStatus is the status row, w cells wide: the mode chip, the progress and
 // position, then the hints.
 func (s *Shell) renderStatus(w int) string {
-	s.hints = map[string]string{}
 	if len(s.actions) > 0 {
 		return s.renderStatusActions(w)
 	}
@@ -203,9 +200,12 @@ func (s *Shell) renderStatus(w int) string {
 	txt := s.joinHints(hints)
 	extra := strings.TrimSpace(s.status.Spinner + " " + s.status.Left)
 	if extra != "" {
-		if room := avail - hw - lipgloss.Width(txt) - 2; room > 4 {
+		switch room := avail - hw - lipgloss.Width(txt) - 2; {
+		case room > 4:
 			extra = style.Faint.Render(ansi.Truncate(extra, room, "…")) + "  "
-		} else {
+		case s.status.Spinner != "" && room >= lipgloss.Width(s.status.Spinner):
+			extra = style.Faint.Render(s.status.Spinner) + "  "
+		default:
 			extra = ""
 		}
 	}
@@ -283,9 +283,14 @@ func (s *Shell) renderStatusActions(w int) string {
 	}
 	extra := strings.TrimSpace(s.status.Spinner + " " + s.status.Left)
 	ew := lipgloss.Width(extra)
-	// A status text is left out whole rather than push the main action out.
-	if ew > 0 && (most == 0 && ew > room || most > 0 && ew+2+widths[0] > room) {
-		extra, ew = "", 0
+	// A status text is left out rather than push the main action out. Its
+	// spinner stays if it can, so the row still shows something running.
+	fits := func(ew int) bool { return most == 0 && ew <= room || most > 0 && ew+2+widths[0] <= room }
+	if ew > 0 && !fits(ew) {
+		extra = s.status.Spinner
+		if ew = lipgloss.Width(extra); !fits(ew) {
+			extra, ew = "", 0
+		}
 	}
 	// Actions drop from the right, whole pairs, to make room for the status text.
 	need := func(n, ew int) int {

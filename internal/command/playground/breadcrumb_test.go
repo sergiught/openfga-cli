@@ -12,7 +12,7 @@ import (
 // segment, or -1 when the segment is not drawn.
 func crumbX(m Model, name string) int {
 	for x := 0; x < m.width; x++ {
-		if m.sh.BreadcrumbHit(x, 0) == name {
+		if h, _ := m.sh.Regions().Press(x, 0); h.ID == "crumb:"+name {
 			return x
 		}
 	}

@@ -86,7 +86,7 @@ func TestEverythingPressableIsARegion(t *testing.T) {
 	}
 	assert.GreaterOrEqual(t, markRow(rows), 0, "the logo")
 	r, _ := s.Regions().Find("crumb:store")
-	assert.Equal(t, "store", s.BreadcrumbHit(r.X, r.Y))
+	assert.Equal(t, "crumb:store", pressed(s, r.X, r.Y))
 }
 
 func TestRail(t *testing.T) {
@@ -106,7 +106,7 @@ func TestRail(t *testing.T) {
 		r, ok := s.Regions().Find(id)
 		require.True(t, ok, id)
 		assert.Equal(t, RailNarrow-1, r.W)
-		assert.Equal(t, i, s.NavHit(r.X+1, r.Y))
+		assert.Equal(t, i, navHit(s, r.X+1, r.Y))
 	}
 	assert.NotContains(t, strings.Join(rows, "\n"), "SETUP")
 }
@@ -161,7 +161,7 @@ func TestSidebarOverTheContent(t *testing.T) {
 	over, _ := s.MainSize()
 	assert.Equal(t, w, over, "the content does not move")
 
-	assert.Equal(t, 0, s.NavHit(SidebarWidth-2, 2))
+	assert.Equal(t, 0, navHit(s, SidebarWidth-2, 2))
 	h, ok := s.Regions().Press(60, 10)
 	require.True(t, ok)
 	assert.Equal(t, "do:sidebar-outside", h.ID)
@@ -185,7 +185,7 @@ func TestADialogBlocksWhatIsUnderIt(t *testing.T) {
 	// The hints in the status row work in a dialog too.
 	r, ok := s.Regions().Find("key:a")
 	require.True(t, ok)
-	assert.Equal(t, "a add", s.KeyHit(r.X, r.Y))
+	assert.Equal(t, "a add", keyHit(s, r.X, r.Y))
 }
 
 func TestCommandBar(t *testing.T) {
@@ -356,7 +356,7 @@ func TestModifiedHintsArePressable(t *testing.T) {
 	for id, hint := range map[string]string{"key:ctrl+c": "ctrl+c/q stop", "key:alt+enter": "alt+↵ new line"} {
 		r, ok := s.Regions().Find(id)
 		require.Truef(t, ok, "no %s", id)
-		assert.Equal(t, hint, s.KeyHit(r.X, r.Y))
+		assert.Equal(t, hint, keyHit(s, r.X, r.Y))
 	}
 }
 

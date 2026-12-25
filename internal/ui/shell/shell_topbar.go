@@ -150,16 +150,6 @@ func (s *Shell) topBarRightFor(f topFit) string {
 	return right
 }
 
-// BreadcrumbHit returns which top-bar segment ("profile", "store" or "model")
-// is at screen cell (x, y), or "" when the click missed or the segment was
-// dropped for width.
-func (s *Shell) BreadcrumbHit(x, y int) string {
-	if seg, ok := strings.CutPrefix(s.pressed(x, y), "crumb:"); ok {
-		return seg
-	}
-	return ""
-}
-
 // cliName is the command, as the badge and the versions name it.
 const cliName = "ofga"
 

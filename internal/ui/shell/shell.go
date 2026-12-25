@@ -9,7 +9,6 @@ package shell
 
 import (
 	"image/color"
-	"strconv"
 	"strings"
 
 	lipgloss "charm.land/lipgloss/v2"
@@ -102,9 +101,6 @@ type Shell struct {
 	bar     CommandBar
 	hover   string
 	regions hit.Map // of the last View
-	// hints is the text of each footer hint by its region, recorded during
-	// renderStatus.
-	hints   map[string]string
 	actions []Action
 	// headHints are the actions the heading names because the footer had to drop
 	// one of them, recorded during renderStatus.
@@ -147,27 +143,6 @@ func (s *Shell) SetHover(id string) { s.hover = id }
 
 // Regions is what can be pressed in the last View.
 func (s *Shell) Regions() hit.Map { return s.regions }
-
-// pressed is the region on screen cell (x, y), "" for none.
-func (s *Shell) pressed(x, y int) string {
-	h, _ := s.regions.Press(x, y)
-	return h.ID
-}
-
-// KeyHit returns the footer key-hint text at screen cell (x, y), or "" if the
-// click didn't land on a footer hint.
-func (s *Shell) KeyHit(x, y int) string { return s.hints[s.pressed(x, y)] }
-
-// NavHit returns the nav index at screen cell (x, y), or -1 if the click didn't
-// land on a nav item.
-func (s *Shell) NavHit(x, y int) int {
-	if rest, ok := strings.CutPrefix(s.pressed(x, y), "nav:"); ok {
-		if i, err := strconv.Atoi(rest); err == nil {
-			return i
-		}
-	}
-	return -1
-}
 
 // InSidebar reports whether screen column x falls in the sidebar or the rail
 // (vs the panel).

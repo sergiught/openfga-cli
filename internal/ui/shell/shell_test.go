@@ -577,24 +577,44 @@ func TestDialogRisesOneRowEarly(t *testing.T) {
 	}
 }
 
-// pressable is the text KeyHit answers for each footer hint in the last View,
-// checking that the region is drawn where the hint is.
+// pressable is the text of each footer hint that can be pressed in the last View.
 func pressable(t *testing.T, s *Shell, view string) []string {
 	t.Helper()
 	rows := strings.Split(ansi.Strip(view), "\n")
 	var got []string
 	for _, id := range s.Regions().IDs() {
-		if !strings.HasPrefix(id, "key:") && !strings.HasPrefix(id, "type:") {
-			continue
+		if strings.HasPrefix(id, "key:") || strings.HasPrefix(id, "type:") {
+			r, _ := s.Regions().Find(id)
+			got = append(got, ansi.Cut(rows[r.Y], r.X, r.X+r.W))
 		}
-		r, _ := s.Regions().Find(id)
-		hint := s.KeyHit(r.X, r.Y)
-		if drawn := ansi.Cut(rows[r.Y], r.X, r.X+r.W); drawn != hint {
-			t.Errorf("region %s covers %q, KeyHit says %q", id, drawn, hint)
-		}
-		got = append(got, hint)
 	}
 	return got
+}
+
+// pressed is the region on a screen cell, "" for none.
+func pressed(s *Shell, x, y int) string {
+	h, _ := s.Regions().Press(x, y)
+	return h.ID
+}
+
+// keyHit is the text of the footer hint on a screen cell, "" for none.
+func keyHit(s *Shell, x, y int) string {
+	id := pressed(s, x, y)
+	if !strings.HasPrefix(id, "key:") && !strings.HasPrefix(id, "type:") {
+		return ""
+	}
+	r, _ := s.Regions().Find(id)
+	return ansi.Cut(ansi.Strip(strings.Split(s.View(), "\n")[r.Y]), r.X, r.X+r.W)
+}
+
+// navHit is the sidebar item on a screen cell, -1 for none.
+func navHit(s *Shell, x, y int) int {
+	if rest, ok := strings.CutPrefix(pressed(s, x, y), "nav:"); ok {
+		if i, err := strconv.Atoi(rest); err == nil {
+			return i
+		}
+	}
+	return -1
 }
 
 func TestStatusHintsCapAtThreeAndHitTestMatches(t *testing.T) {
@@ -944,17 +964,17 @@ func TestNavHitSpansTheUnboxedSidebar(t *testing.T) {
 	s.View()
 	for i := range s.nav {
 		for _, x := range []int{0, SidebarWidth - 2} {
-			if got := s.NavHit(x, topRows+i); got != i {
+			if got := navHit(s, x, topRows+i); got != i {
 				t.Errorf("NavHit(%d, row of item %d) = %d", x, i, got)
 			}
 		}
 	}
 	for _, x := range []int{SidebarWidth - 1, SidebarWidth} {
-		if got := s.NavHit(x, topRows); got != -1 {
+		if got := navHit(s, x, topRows); got != -1 {
 			t.Errorf("NavHit(%d, first row) = %d, want -1", x, got)
 		}
 	}
-	if got := s.NavHit(3, topRows-1); got != -1 {
+	if got := navHit(s, 3, topRows-1); got != -1 {
 		t.Errorf("row above the sidebar hit %d, want -1", got)
 	}
 }
@@ -1000,7 +1020,7 @@ func TestNavHitMatchesTheRenderedItemColumns(t *testing.T) {
 		for i := range s.nav {
 			plain := []rune(stripAnsi(rows[i]))
 			for x := 0; x < s.sideWidth(); x++ {
-				if plain[x] != ' ' && s.NavHit(x, topRows+i) != i {
+				if plain[x] != ' ' && navHit(s, x, topRows+i) != i {
 					t.Errorf("w=%d: cell %d of row %d is drawn and not the item's: %q", w, x, i, string(plain))
 				}
 			}
@@ -1044,7 +1064,7 @@ func TestShortTerminalDropsTheHeadingRule(t *testing.T) {
 			if by != topRows+tc.head || !strings.HasPrefix(lines[by][len(string([]rune(lines[by])[:bx])):], "BODYCELL") {
 				t.Errorf("origin (%d,%d) does not land on the body: %q", bx, by, lines[by])
 			}
-			if got := s.NavHit(2, topRows); got != 0 {
+			if got := navHit(s, 2, topRows); got != 0 {
 				t.Errorf("NavHit(2, %d) = %d, want 0", topRows, got)
 			}
 			_, mh := s.MainSize()
@@ -1385,7 +1405,7 @@ func TestSidebarFooterRowsAreNotNavHits(t *testing.T) {
 	s := footerShell(140, 40, "v1")
 	s.View()
 	for y := topRows + len(logoNav()); y < 40; y++ {
-		if got := s.NavHit(5, y); got != -1 {
+		if got := navHit(s, 5, y); got != -1 {
 			t.Fatalf("row %d hit nav %d", y, got)
 		}
 	}
@@ -1538,11 +1558,11 @@ func TestFooterActionsKeyHit(t *testing.T) {
 	x := strings.Index(row, "n new")
 	x = lipgloss.Width(row[:x])
 	for _, dx := range []int{0, 2, 4} {
-		if got := s.KeyHit(x+dx, s.height-1); got != "n new" {
+		if got := keyHit(s, x+dx, s.height-1); got != "n new" {
 			t.Errorf("KeyHit(+%d) = %q, want %q", dx, got, "n new")
 		}
 	}
-	if got := s.KeyHit(x-1, s.height-1); got == "n new" {
+	if got := keyHit(s, x-1, s.height-1); got == "n new" {
 		t.Errorf("the gap before must not hit n new")
 	}
 }
@@ -1560,7 +1580,7 @@ func TestFooterKeyHitWithStatusText(t *testing.T) {
 	for _, tc := range []struct{ sub, want string }{{"n new", "n new"}, {"? help", "? help"}} {
 		x := at(tc.sub)
 		for _, dx := range []int{0, 2} {
-			if got := s.KeyHit(x+dx, s.height-1); got != tc.want {
+			if got := keyHit(s, x+dx, s.height-1); got != tc.want {
 				t.Errorf("KeyHit on %q (+%d) = %q, want %q", tc.sub, dx, got, tc.want)
 			}
 		}
@@ -2067,7 +2087,7 @@ func TestFooterSaysMoreWhenActionsAreHidden(t *testing.T) {
 			continue
 		}
 		x := lipgloss.Width(foot[:strings.Index(foot, "? more")])
-		if got := s.KeyHit(x+1, s.height-1); got != "? more" {
+		if got := keyHit(s, x+1, s.height-1); got != "? more" {
 			t.Errorf("width %d: click on ? more = %q", w, got)
 		}
 	}
@@ -2090,8 +2110,8 @@ func TestFooterKeycapClicksSurviveOverflowWithGlyphsOff(t *testing.T) {
 	}
 	x := lipgloss.Width(foot[:i])
 	for _, dx := range []int{0, 3, 9} {
-		if got := s.KeyHit(x+dx, s.height-1); got != "↵ open" {
-			t.Errorf("KeyHit(+%d) = %q, want the original hint %q", dx, got, "↵ open")
+		if got := keyHit(s, x+dx, s.height-1); got != "enter open" {
+			t.Errorf("KeyHit(+%d) = %q, want the drawn hint %q", dx, got, "enter open")
 		}
 	}
 }
@@ -2208,8 +2228,8 @@ func TestStatusHintSpanCoversFoldedWidth(t *testing.T) {
 		t.Fatalf("folded hint missing: %q", foot)
 	}
 	x := lipgloss.Width(foot[:i]) + len("enter open") - 1
-	if got := s.KeyHit(x, s.height-1); got != "↵ open" {
-		t.Errorf("KeyHit on the last cell = %q, want %q", got, "↵ open")
+	if got := keyHit(s, x, s.height-1); got != "enter open" {
+		t.Errorf("KeyHit on the last cell = %q, want %q", got, "enter open")
 	}
 }
 
