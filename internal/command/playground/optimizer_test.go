@@ -26,6 +26,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/optimize"
 	"github.com/sergiught/openfga-cli/internal/optimize/bench"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
@@ -411,7 +412,7 @@ func TestOptimizer_ProfileWindowCentresAndLabels(t *testing.T) {
 	mm.opt.profile = &bench.Result{Checks: checks}
 	mm.opt.cursor = 7
 	for h := 8; h < 40; h++ {
-		lines := mm.profileLines(80, h)
+		lines := drawnOpt(mm, 80, h)
 		var rows []string
 		for _, l := range lines {
 			if f := strings.Fields(strings.TrimPrefix(ansi.Strip(l), "┃")); len(f) > 0 && len(f[0]) == 3 && f[0][0] == 'r' {
@@ -1157,7 +1158,7 @@ func TestOptimizer_CursorRowIsAnAccentBar(t *testing.T) {
 	mm.opt.profile = &bench.Result{Checks: checks}
 	mm.opt.cursor = 1
 	bars := 0
-	for _, l := range mm.profileLines(100, 30) {
+	for _, l := range drawnOpt(mm, 100, 30) {
 		if strings.Contains(l, "\x1b[7m") {
 			t.Errorf("reverse-video row: %q", l)
 		}
@@ -1355,7 +1356,7 @@ func TestBenchmarkBarsUseTheBrandGradient(t *testing.T) {
 	}
 	for _, w := range []int{40, 60, 100, 160} {
 		mm.opt.cursor = 2 // the measured rows carry no tint
-		lines := mm.profileLines(w, 30)
+		lines := drawnOpt(mm, w, 30)
 		top := row(lines, "r00")
 		barW := strings.Count(top, "▆")
 		if barW == 0 || lipgloss.Width(top) != w || !strings.Contains(top, viz.Bar(1, barW)) {
@@ -1380,7 +1381,7 @@ func TestBenchmarkBarsUseTheBrandGradient(t *testing.T) {
 
 		// The selected row's tint keeps each cell's own colour.
 		mm.opt.cursor = 0
-		sel := row(mm.profileLines(w, 30), "r00")
+		sel := row(drawnOpt(mm, w, 30), "r00")
 		for _, at := range []float64{0, 1} {
 			if cell := viz.Fg(viz.GradAt(at), "▆"); !strings.Contains(sel, cell) {
 				t.Errorf("w=%d: selected row lost the gradient at %v: %q", w, at, sel)
@@ -1407,10 +1408,10 @@ func TestPaneHeadingsShareOneStyle(t *testing.T) {
 	drawn("coverage", renderWorkbenchCoverage(&modeltest.Coverage{}, 60), "Coverage")
 
 	mm.opt.profile = &bench.Result{Source: "synthesis", TupleCount: 2}
-	drawn("benchmark", strings.Join(mm.profileLines(100, 30), "\n"),
+	drawn("benchmark", strings.Join(drawnOpt(mm, 100, 30), "\n"),
 		"synthesis · 2 tuples · 0 checks", "Most expensive deny checks")
 	mm.opt.profile.Source = ""
-	drawn("benchmark without a source", mm.profileLines(100, 30)[0], "2 tuples · 0 checks")
+	drawn("benchmark without a source", drawnOpt(mm, 100, 30)[0], "2 tuples · 0 checks")
 
 	mm.opt.view = optReview
 	mm.opt.report = &optimize.Report{}
@@ -1418,7 +1419,7 @@ func TestPaneHeadingsShareOneStyle(t *testing.T) {
 	mm.opt.keys = optimize.Keys(mm.opt.rows)
 	mm.opt.gated = []optimize.GatedFinding{{}}
 	mm.opt.advice = []optimize.Finding{{ID: "T1", Weights: map[string]int{"user": 1}}}
-	drawn("review", mm.reviewBody(160, 30)+reviewPanel(mm, 60, 30).Body,
+	drawn("review", strings.Join(drawnOpt(mm, 160, 30), "\n")+reviewPanel(mm, 60, 30).Body,
 		"Safe rewrites · 0 of 1 accepted", "Derived, not applied · 1", "Worth a look · 1", "why it's safe")
 	mm.opt.cursor = 2
 	drawn("advice card", reviewPanel(mm, 60, 30).Body, "cost per user type (∞ = grows with your data)")
@@ -1451,4 +1452,14 @@ func TestWrappedOptimizerTextKeepsItsStyle(t *testing.T) {
 	}
 	check("advice heading", sgr(paneHeading("x")), rows[at("cost per"):at("user: ")])
 	check("note", sgr(style.Faint.Render("x")), wrapLines(style.Faint.Render("nothing to change automatically"), 12))
+}
+
+// drawnOpt is the rows of the optimizer's pane as they are drawn, less the press
+// regions and the padding.
+func drawnOpt(m Model, w, h int) []string {
+	rows := strings.Split(hit.Strip(m.optimizerBody(w, h)), "\n")
+	for i := range rows {
+		rows[i] = strings.TrimRight(rows[i], " ")
+	}
+	return rows
 }

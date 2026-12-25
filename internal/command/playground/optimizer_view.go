@@ -194,10 +194,6 @@ func (m Model) optimizerBody(w, h int) string {
 	return hit.Area("scroll:opt", strings.Join(lines, "\n"))
 }
 
-func (m Model) profileLines(w, h int) []string {
-	return m.optLines(m.profileDoc(w, h), w, h)
-}
-
 // profileDoc is the benchmark: its totals over a table of the deny checks.
 func (m Model) profileDoc(w, h int) optDoc {
 	r := m.opt.profile
@@ -346,13 +342,8 @@ func (m Model) profileDoc(w, h int) optDoc {
 	return d
 }
 
-// reviewBody renders the review view: checklist of safe rewrites (with the
-// advice below it); the panel holds the row's detail or the selection
-// benchmark.
-func (m Model) reviewBody(w, h int) string {
-	return strings.Join(m.optLines(m.reviewDoc(w), w, h), "\n")
-}
-
+// reviewDoc is the review view: the checklist of safe rewrites with the advice
+// below it. The panel holds the row's detail or the selection benchmark.
 func (m Model) reviewDoc(lw int) optDoc {
 	o := m.opt
 	cur := max(0, o.cursor)

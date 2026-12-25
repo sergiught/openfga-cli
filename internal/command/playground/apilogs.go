@@ -80,10 +80,9 @@ func (m Model) apiLogOriginLabel(e apilog.Entry) string {
 	return origin
 }
 
-// apiLogFrame is what the request list last drew: the body row its first entry
-// is on, how many entries follow, the first one's place counted from the newest,
-// and how many requests had been recorded by then.
-type apiLogFrame struct{ top, rows, first, total int }
+// apiLogFrame is what the request list last drew: the first entry's place
+// counted from the newest, and how many requests had been recorded by then.
+type apiLogFrame struct{ first, total int }
 
 // apiLogMsg is sent (via Recorder.SetNotify -> program.Send) whenever a new
 // request is captured, so the API Logs view re-renders.
@@ -303,10 +302,7 @@ func (m Model) apiLogList(entries []apilog.Entry, sel, width, h int) string {
 	// content in the remaining width.
 	cw := max(width-2, 1)
 	if d := m.apiLogDrawn; d != nil {
-		d.top, d.rows, d.first = apiLogURLHeaderLines, end-start, start
-		if withHeader {
-			d.top++
-		}
+		d.first = start
 	}
 	var b strings.Builder
 	if withHeader {
@@ -539,9 +535,8 @@ const apiLogTabSep = "  "
 // narrower than that (beside the list, in a terminal of 110 to 128 columns) needs
 // more than one row.
 //
-// Rendering and hit-testing both go through this, which is what keeps a wrapped
-// strip clickable: laying the rows out here rather than letting the pane word-
-// wrap the joined string means the click map always matches what was drawn.
+// The rows are laid out here, not by the pane word-wrapping the joined string,
+// so a label is never cut in two and its press region stays whole.
 func apiLogTabLayout(width int) [][]int {
 	var (
 		rows [][]int
