@@ -222,27 +222,12 @@ func capLinesAt(body string, off, h int) string {
 	return strings.Join(win, "\n")
 }
 
-// clampScroll adjusts a pane's wheel-scroll offset by one step (up decrements,
-// toward the top), clamped so it can never scroll past body's first or last
-// line given a visible window of h rows. It scrolls the coverage report of the
-// Tests section (see wheelResults).
-func clampScroll(off int, up bool, body string, h int) int {
-	if up {
-		off--
-	} else {
-		off++
-	}
-	max := strings.Count(body, "\n") + 1 - h
-	if max < 0 {
-		max = 0
-	}
-	if off > max {
-		off = max
-	}
-	if off < 0 {
-		off = 0
-	}
-	return off
+// scrollCoverage scrolls the coverage report by rows, within its first and last
+// line.
+func (m *Model) scrollCoverage(rows int) {
+	w, h := m.contentSize()
+	last := strings.Count(renderWorkbenchCoverage(m.wb.coverage, w), "\n") + 1 - h
+	m.wb.covScroll = max(min(m.wb.covScroll+rows, last), 0)
 }
 
 // testResultDetail renders a single test result's detail pane: for a failed

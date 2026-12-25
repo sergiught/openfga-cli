@@ -72,8 +72,11 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 		case s == "ctrl+t" && !shown:
 			w.openPreview()
 			return nil
-		case shown && (s == "ctrl+t" || s == "pgup" || s == "pgdown"):
+		case shown && s == "ctrl+t":
 			w.preview.Update(k)
+			return nil
+		case shown && (s == "pgup" || s == "pgdown"):
+			w.pagePanel(k)
 			return nil
 		}
 	}

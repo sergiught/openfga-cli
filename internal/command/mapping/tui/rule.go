@@ -146,11 +146,10 @@ func (c *ruleSpoke) Update(msg tea.Msg) (component, tea.Cmd) {
 }
 
 func (c *ruleSpoke) key(k tea.KeyPressMsg) {
+	if c.hub.Key(k.String()) {
+		return
+	}
 	switch k.String() {
-	case "up", "k":
-		c.hub.Move(-1)
-	case "down", "j":
-		c.hub.Move(1)
 	case "esc":
 		// Leaving the rule once ends its guidance for the session.
 		if r := c.s.rule(c.at.Rule); r != nil {
@@ -273,11 +272,10 @@ func (c *actionPick) Update(msg tea.Msg) (component, tea.Cmd) {
 	if !ok {
 		return c, nil
 	}
+	if c.pick.Key(k.String()) {
+		return c, nil
+	}
 	switch k.String() {
-	case "up", "k":
-		c.pick.Move(-1)
-	case "down", "j":
-		c.pick.Move(1)
 	case "esc":
 		c.s.post(doneMsg{})
 	case "enter", "space":

@@ -172,17 +172,15 @@ func (m Model) handlePaletteKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "down", "ctrl+n", "tab":
 		m.pal.pick.Move(1)
 	case "pgup":
-		m.pal.pick.SetCursor(m.pal.pick.Cursor() - palettePage)
+		m.pal.pick.Page(-1)
 	case "pgdown":
-		m.pal.pick.SetCursor(m.pal.pick.Cursor() + palettePage)
+		m.pal.pick.Page(1)
 	default:
 		return m.pastePalette(k)
 	}
 	m.previewPaletteTheme()
 	return m, nil
 }
-
-const palettePage = 10
 
 // pressPalette is a press while the palette is open: a row chooses at once, and
 // a press beside the menu closes it.

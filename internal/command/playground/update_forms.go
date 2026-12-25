@@ -413,6 +413,9 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.qform.HasGhost() {
 			msg = tea.KeyPressMsg{Code: tea.KeyRight}
 		}
+	case "pgup", "pgdown":
+		m, _ = m.answerKey(msg.String())
+		return m, nil
 	}
 	return m.advanceQueryForm(msg)
 }

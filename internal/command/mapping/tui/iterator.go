@@ -73,11 +73,10 @@ func (c *iterHub) Update(msg tea.Msg) (component, tea.Cmd) {
 // key handles the hub. Source and As open the same two-field form, focused on
 // the row chosen: they are one edit in mapper's YAML.
 func (c *iterHub) key(k tea.KeyPressMsg) {
+	if c.hub.Key(k.String()) {
+		return
+	}
 	switch k.String() {
-	case "up", "k":
-		c.hub.Move(-1)
-	case "down", "j":
-		c.hub.Move(1)
 	case "esc":
 		c.s.post(doneMsg{})
 	case "enter", "space":

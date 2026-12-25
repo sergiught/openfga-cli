@@ -41,6 +41,24 @@ func TestEnterOpensASectionWithoutRenderingFirst(t *testing.T) {
 	topAs[*actionPick](t, h)
 }
 
+func TestTheSpokeAndItsPickersJumpToTheEnds(t *testing.T) {
+	h := newHarness(t, freshRule(), nil, openSpoke)
+	hub := topAs[*ruleSpoke](t, h).hub
+	for _, step := range []struct {
+		key  string
+		want int
+	}{{"pgdown", hub.Len() - 1}, {"pgup", 0}, {"G", hub.Len() - 1}, {"g", 0}} {
+		if h.press(step.key); hub.Cursor() != step.want {
+			t.Fatalf("%s: cursor = %d, want %d", step.key, hub.Cursor(), step.want)
+		}
+	}
+	h.press("down", "enter")
+	pick := topAs[*actionPick](t, h).pick
+	if h.press("G"); pick.Cursor() != pick.Len()-1 {
+		t.Fatalf("G in the action picker: cursor = %d", pick.Cursor())
+	}
+}
+
 func TestEachRowOpensItsSection(t *testing.T) {
 	d := freshRule()
 	d.Rules[0].Iterator = &mapping.Iterator{Source: "input.x", As: "x"}

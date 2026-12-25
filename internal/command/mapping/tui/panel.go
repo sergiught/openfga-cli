@@ -123,6 +123,20 @@ func (w *workspace) scrollPanel(rows int) {
 	w.panelOff = max(w.panelOff+rows, 0)
 }
 
+// pagePanel is scrollPanel for the page keys. The section on show pages itself.
+func (w *workspace) pagePanel(k tea.KeyPressMsg) {
+	if w.preview.maxOff > 0 {
+		w.preview.Update(k)
+		return
+	}
+	_, h := w.sh.PanelSize()
+	rows := max(h-1, 1)
+	if k.String() == "pgup" {
+		rows = -rows
+	}
+	w.scrollPanel(rows)
+}
+
 // dragTo moves what the dragged scrollbar belongs to, to row y of it.
 func (w *workspace) dragTo(st *Stack, y int) {
 	if w.drag == "scrollbar:preview" {

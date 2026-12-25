@@ -242,6 +242,12 @@ func (m Model) closePanel() (tea.Model, tea.Cmd) {
 // panelScrollKey is how far a movement key scrolls the panel.
 func (m Model) panelScrollKey(key string) (int, bool) {
 	_, h := m.panelSize()
+	return scrollKey(key, h)
+}
+
+// scrollKey is how many rows a movement key scrolls something with no cursor of
+// which h rows show.
+func scrollKey(key string, h int) (int, bool) {
 	switch key {
 	case "up", "k":
 		return -1, true

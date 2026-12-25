@@ -477,3 +477,34 @@ func TestWbResultsByStemMatchesNestedWorkspaceRelativeFileIdentity(t *testing.T)
 		t.Fatalf("visible nodes = %d, want 4 (2 files + 2 tests)", len(nodes))
 	}
 }
+
+func TestCoverageScrollsByEveryKeyOfAList(t *testing.T) {
+	configtest.Isolate(t)
+	m := newTestModel().(Model)
+	wbSeedDocuments(&m)
+	m.wb.results = failingTestResults()
+	m.section, m.focus = secTestResults, shell.FocusPanel
+	m.wb.treeSel = 1
+	m.wb.coverage, m.wb.showCoverage = manyRelationCoverage(30), true
+	m = sized(t, m, 80, 16)
+
+	_, h := m.contentSize()
+	m = press(t, m, "pgdown")
+	if m.wb.covScroll < 2 || m.wb.covScroll > h {
+		t.Fatalf("pgdown scrolled %d rows of a window of %d", m.wb.covScroll, h)
+	}
+	if m = press(t, m, "pgup"); m.wb.covScroll != 0 {
+		t.Fatalf("pgup left it at %d", m.wb.covScroll)
+	}
+	for _, keys := range [][2]string{{"end", "home"}, {"G", "g"}} {
+		if m = press(t, m, keys[0]); !strings.Contains(seen(m), "relation-29") {
+			t.Fatalf("%s did not reach the last relation:\n%s", keys[0], seen(m))
+		}
+		if m = press(t, m, keys[1]); m.wb.covScroll != 0 {
+			t.Fatalf("%s left it at %d", keys[1], m.wb.covScroll)
+		}
+	}
+	if m.wb.treeSel != 1 {
+		t.Fatalf("the hidden tree's selection moved to %d", m.wb.treeSel)
+	}
+}

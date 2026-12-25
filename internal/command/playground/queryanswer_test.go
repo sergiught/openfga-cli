@@ -234,3 +234,52 @@ func TestWhyTreeClosesByItsCross(t *testing.T) {
 	m = clickID(t, m, "key:w")
 	assert.False(t, m.showRes)
 }
+
+// Every row of a long list can be reached without a mouse, while the question is
+// being typed too.
+func TestLongListScrollsByKey(t *testing.T) {
+	for _, size := range [][2]int{{150, 42}, {100, 30}} {
+		m := inMode(t, size[0], size[1], "list-objects", "user:diane", "reader", "repo")
+		m.editing = false
+		m = withAnswer(m, queryResultMsg{vals: [3]string{"user:diane", "reader", "repo"}, lines: repos(500)})
+		require.Contains(t, seen(m), "pgup/pgdn to see", "%v", size)
+		m = press(t, m, "down")
+		assert.Equal(t, 1, m.result.top, "%v", size)
+		m = press(t, m, "pgdown")
+		assert.Greater(t, m.result.top, wheelRows, "%v", size)
+		assert.NotContains(t, seen(m), "repo:r0 ", "%v", size)
+		m = press(t, m, "end")
+		assert.Contains(t, seen(m), "repo:r499", "%v", size)
+		m = press(t, m, "home")
+		assert.Contains(t, seen(m), "repo:r0 ", "%v", size)
+		m = press(t, m, "G")
+		assert.Contains(t, seen(m), "repo:r499", "%v", size)
+		m = press(t, m, "g")
+		assert.Zero(t, m.result.top, "%v", size)
+
+		m.editing = true
+		vals := m.qform.Values()
+		seen(m)
+		m = press(t, m, "pgdown")
+		assert.Greater(t, m.result.top, wheelRows, "%v", size)
+		m = press(t, m, "pgup")
+		assert.Zero(t, m.result.top, "%v", size)
+		assert.True(t, m.editing, "%v", size)
+		assert.Equal(t, vals, m.qform.Values(), "%v", size)
+	}
+}
+
+func TestRecentScrollsByKey(t *testing.T) {
+	m := checked(t, 150, 42, true)
+	m.history = recentChecks(60)
+	require.Contains(t, seen(m), "more · pgup/pgdn to see")
+	require.NotContains(t, seen(m), "user:u59 ")
+	m = press(t, m, "j")
+	assert.Equal(t, 1, m.recentTop)
+	m = press(t, m, "end")
+	assert.Contains(t, seen(m), "user:u59 ")
+	m = press(t, m, "pgup")
+	assert.NotContains(t, seen(m), "user:u59 ")
+	m = press(t, m, "home")
+	assert.Contains(t, seen(m), "user:u0 ")
+}

@@ -237,11 +237,10 @@ func (c *tupleForm) openPick(f tupleField) {
 }
 
 func (c *tupleForm) keyPick(k tea.KeyPressMsg) {
+	if c.pick.Key(k.String()) {
+		return
+	}
 	switch k.String() {
-	case "up", "k":
-		c.pick.Move(-1)
-	case "down", "j":
-		c.pick.Move(1)
 	case "esc":
 		c.pick = nil
 	case "enter", "space":

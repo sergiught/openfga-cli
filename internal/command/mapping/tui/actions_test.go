@@ -214,6 +214,17 @@ func TestThePaletteSearchesOtherWordsAndGoesToARule(t *testing.T) {
 	}
 }
 
+func TestThePalettePagesByKey(t *testing.T) {
+	t.Parallel()
+	h := openIn(t, [2]int{100, 30}, func(*wsHarness) {})
+	h.press("ctrl+k")
+	require.Greater(t, h.w.pal.pick.Len(), 10)
+	h.press("pgdown")
+	assert.Equal(t, 10, h.w.pal.pick.Cursor())
+	h.press("pgup", "pgup")
+	assert.Zero(t, h.w.pal.pick.Cursor())
+}
+
 func TestDeleteAsksInADialogThatStartsOnCancel(t *testing.T) {
 	t.Parallel()
 	for _, size := range [][2]int{{150, 42}, {100, 30}, {60, 16}} {

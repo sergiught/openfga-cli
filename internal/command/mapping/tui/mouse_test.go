@@ -483,6 +483,36 @@ func TestWheelOverThePreview(t *testing.T) {
 	}
 }
 
+// What the sample evaluates to may be taller than the panel by itself. The page
+// keys reach the end of it, as the wheel does.
+func TestThePageKeysMoveAPanelThatIsOverFull(t *testing.T) {
+	at := strings.Index(twoRules, "  - name: member-removed")
+	var many strings.Builder
+	for i := range 20 {
+		fmt.Fprintf(&many, "      - {user: \"user:u%d\", relation: member, object: \"organization:last%d\"}\n", i, i)
+	}
+	h := loadedWs(t, twoRules[:at]+many.String()+twoRules[at:])
+	h.resize(160, 24)
+	top := h.view()
+	if h.w.preview.maxOff != 0 || strings.Contains(top, "organization:last19") {
+		t.Fatalf("the panel is not over full:\n%s", top)
+	}
+	for range 5 {
+		h.press("pgdown")
+		h.view()
+	}
+	if !strings.Contains(h.view(), "organization:last19") || h.rulesCursor() != 0 {
+		t.Fatalf("pgdown did not reach the last tuple:\n%s", h.view())
+	}
+	for range 5 {
+		h.press("pgup")
+		h.view()
+	}
+	if h.view() != top {
+		t.Fatalf("pgup did not come back:\n%s", h.view())
+	}
+}
+
 func TestClickOnTheStartScreen(t *testing.T) {
 	h := newStartHarness(t, map[string]string{"found.yaml": miniMapping})
 	list := h.s.st.items[0].(*start).list

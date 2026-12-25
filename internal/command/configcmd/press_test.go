@@ -491,3 +491,31 @@ func TestPressTabHintGoesToTheNextField(t *testing.T) {
 		t.Fatalf("still on %q", got)
 	}
 }
+
+// A long list pages and jumps by key, while a filter is being typed too, where
+// letters are text.
+func TestTheListPagesByKey(t *testing.T) {
+	m := toStoreList(t, hundredStores(), 100, 30)
+	last := m.storePick.Len() - 1
+	steps := func(keys map[string]int, order ...string) {
+		t.Helper()
+		for _, k := range order {
+			if send(m, key(k)); m.storePick.Cursor() != keys[k] {
+				t.Fatalf("%s: cursor = %d, want %d", k, m.storePick.Cursor(), keys[k])
+			}
+		}
+	}
+	steps(map[string]int{"pgdown": 10, "pgup": 0, "end": last, "home": 0, "G": last, "g": 0},
+		"pgdown", "pgup", "end", "home", "G", "g")
+	if m.step != stepStore {
+		t.Fatalf("step = %d", m.step)
+	}
+	send(m, key("/"))
+	typeText(m, "team")
+	last = m.storePick.Len() - 1
+	steps(map[string]int{"pgdown": 10, "pgup": 0, "end": last, "home": 0}, "pgdown", "pgup", "end", "home")
+	typeText(m, "g")
+	if m.query != "teamg" {
+		t.Fatalf("query = %q", m.query)
+	}
+}

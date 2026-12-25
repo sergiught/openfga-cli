@@ -26,10 +26,10 @@ import (
 type recipeView struct {
 	s *Session
 	e auth0.Event
-	// off is how far the body is scrolled, and maxOff how far it can go. The
-	// second is measured by View, since how tall the body is depends on the
-	// width it is given.
-	off, maxOff int
+	// off is how far the body is scrolled, maxOff how far it can go and page how
+	// far a page key takes it. The last two are measured by View, since how tall
+	// the body is depends on the width it is given.
+	off, maxOff, page int
 }
 
 func newRecipeView(s *Session, e auth0.Event) *recipeView {
@@ -43,13 +43,17 @@ func (c *recipeView) Update(msg tea.Msg) (component, tea.Cmd) {
 	}
 	switch k.String() {
 	case "up", "k":
-		if c.off > 0 {
-			c.off--
-		}
+		c.scroll(-1)
 	case "down", "j":
-		if c.off < c.maxOff {
-			c.off++
-		}
+		c.scroll(1)
+	case "pgup":
+		c.scroll(-c.page)
+	case "pgdown":
+		c.scroll(c.page)
+	case "home", "g":
+		c.off = 0
+	case "end", "G":
+		c.off = c.maxOff
 	case "esc":
 		c.s.post(doneMsg{})
 	case "m":
@@ -101,7 +105,8 @@ func (c *recipeView) View(width, height int) string {
 	// Wrap the way the host's frame would, so the rows counted here are the
 	// rows drawn.
 	lines := strings.Split(lipgloss.NewStyle().Width(width).Render(c.body(width)), "\n")
-	c.maxOff = max(len(lines)-height, 0)
+	// Two rows of the window may say how much is out of it.
+	c.maxOff, c.page = max(len(lines)-height, 0), max(height-2, 1)
 	c.off = min(c.off, c.maxOff)
 
 	// The markers are the rule list's ("↑ N more", "↓ N more"; see moreMark), so

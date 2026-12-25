@@ -143,6 +143,10 @@ func (w *workspace) paletteKey(k tea.KeyPressMsg) tea.Cmd {
 		w.pal.pick.Move(1)
 	case "shift+tab":
 		w.pal.pick.Move(-1)
+	case "pgup":
+		w.pal.pick.Page(-1)
+	case "pgdown":
+		w.pal.pick.Page(1)
 	default:
 		return w.pal.update(k)
 	}

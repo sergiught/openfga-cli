@@ -141,9 +141,12 @@ func (m *wizardModel) listKey(p *picker.Picker, k tea.KeyPressMsg) (tea.Cmd, boo
 	if m.list() == nil {
 		return m.pickerKey(p, k)
 	}
-	// A move by hand is the user's choice: nothing takes the cursor back.
-	if s := k.String(); (s == "up" || s == "down" || !m.typing && (s == "j" || s == "k")) && m.filtered() {
-		m.held, m.byHand = nil, true
+	if (k.Text == "" || !m.typing) && p.Key(k.String()) {
+		// A move by hand is the user's choice: nothing takes the cursor back.
+		if m.filtered() {
+			m.held, m.byHand = nil, true
+		}
+		return nil, false
 	}
 	if !m.typing {
 		if k.String() == "/" {
@@ -153,10 +156,6 @@ func (m *wizardModel) listKey(p *picker.Picker, k tea.KeyPressMsg) (tea.Cmd, boo
 		return m.pickerKey(p, k)
 	}
 	switch k.String() {
-	case "up":
-		p.Move(-1)
-	case "down":
-		p.Move(1)
 	case "enter":
 		// With no match the cursor is on an action row nobody chose, so this
 		// Enter only ends the typing.

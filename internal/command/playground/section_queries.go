@@ -307,6 +307,7 @@ func queryActions() []action {
 		{key: "tab", label: "mode", name: "Next query mode", words: "check expand list", help: [2]string{"tab / shift+tab", "next / previous mode; while editing: next / previous field (tab takes a shown completion first)"}, panelKey: true, when: queryForm},
 		moveRows("[ ]  m", "previous / next mode (not while editing)"),
 		moveRows("↑ ↓", "move between fields while editing"),
+		moveRows("↑↓ pgup/pgdn g/G", "scroll a long answer or the recent queries (pgup/pgdn while editing too)"),
 		moveRows("→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"),
 		moveRows("ctrl+w", "why, while editing"),
 		{key: "w", label: "why", name: "Why: show the resolution", words: "explain tree", help: [2]string{"w", "why: show the check resolution"}, run: onAnswer("w"), when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
@@ -459,7 +460,8 @@ func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.historyPicking = true
 		return handled(m, nil)
 	default:
-		return m, nil, false
+		m, ok := m.answerKey(key)
+		return m, nil, ok
 	}
 	return handled(m, nil)
 }

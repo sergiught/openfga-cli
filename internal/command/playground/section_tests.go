@@ -102,10 +102,7 @@ func (m *Model) wheelResults(rows int) {
 	case m.wb.running:
 	// The coverage report has no cursor: the wheel scrolls its window of lines.
 	case m.wb.showCoverage && m.wb.coverage != nil:
-		w, h := m.contentSize()
-		for range wheelRows {
-			m.wb.covScroll = clampScroll(m.wb.covScroll, rows < 0, renderWorkbenchCoverage(m.wb.coverage, w), h)
-		}
+		m.scrollCoverage(rows)
 	default:
 		m.wheelTree(rows)
 	}
@@ -133,8 +130,14 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 			return m, m.wbStatus(toast.Info, "tests running…")
 		}
 	}
-	// These act on the selected row, which the coverage hides.
 	if m.coverageShown() {
+		// The coverage has no cursor: these scroll it, as the wheel does.
+		_, h := m.contentSize()
+		if rows, ok := scrollKey(key, h); ok {
+			m.scrollCoverage(rows)
+			return m, nil
+		}
+		// These act on the selected row, which it hides.
 		switch key {
 		case "enter", "space", "T", "e", "d":
 			return m, nil
@@ -178,30 +181,13 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 	case "v":
 		return m, m.toggleVerbose()
 	case "pgdown", "pgup", "home", "g", "end", "G":
-		if m.wb.showCoverage && m.wb.coverage != nil {
-			return m, nil
-		}
 		_, h := m.contentSize()
 		m.wb.treeSel = listJump(key, m.wb.treeSel, len(m.wbVisibleNodes()), h-2)
 		m.clampWbTreeSel()
 	case "up", "k":
-		// The coverage report isn't a cursor list — while it's shown, up/k
-		// scroll it (mirroring the wheel; see handleWheel) instead of moving
-		// the tree's selection, which would be invisible behind the coverage
-		// pane and desync the tree from what the arrow keys just did.
-		if m.wb.showCoverage && m.wb.coverage != nil {
-			w, h := m.contentSize()
-			m.wb.covScroll = clampScroll(m.wb.covScroll, true, renderWorkbenchCoverage(m.wb.coverage, w), h)
-			return m, nil
-		}
 		m.wb.treeSel--
 		m.clampWbTreeSel()
 	case "down", "j":
-		if m.wb.showCoverage && m.wb.coverage != nil {
-			w, h := m.contentSize()
-			m.wb.covScroll = clampScroll(m.wb.covScroll, false, renderWorkbenchCoverage(m.wb.coverage, w), h)
-			return m, nil
-		}
 		m.wb.treeSel++
 		m.clampWbTreeSel()
 	case "enter", "space":

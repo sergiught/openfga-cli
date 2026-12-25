@@ -95,15 +95,14 @@ func (c *modelDialog) Update(msg tea.Msg) (component, tea.Cmd) {
 	if !ok {
 		return c, nil
 	}
+	if c.picks.Key(k.String()) {
+		return c, nil
+	}
 	switch k.String() {
 	case "esc":
 		// Always nothing: the workspace reads that as keeping the model in use,
 		// so esc can never discard one.
 		c.s.post(doneMsg{})
-	case "up", "k":
-		c.picks.Move(-1)
-	case "down", "j":
-		c.picks.Move(1)
 	case "enter":
 		switch c.picks.Selected().Value {
 		case rowBeside:

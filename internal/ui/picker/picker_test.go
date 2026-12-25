@@ -125,3 +125,35 @@ func TestAWindowThatFitsForgetsWhereItWasHeld(t *testing.T) {
 		t.Errorf("the highlighted row is off screen: %q", got)
 	}
 }
+
+func TestKeyMovesAlongTheList(t *testing.T) {
+	items := make([]Item, 25)
+	p := New(items)
+	for _, step := range []struct {
+		key  string
+		want int
+	}{
+		{"down", 1}, {"j", 2}, {"up", 1}, {"k", 0},
+		{"pgdown", 10}, {"pgdown", 20}, {"pgdown", 24}, {"pgup", 14},
+		{"home", 0}, {"end", 24}, {"g", 0}, {"G", 24},
+		{"down", 0}, // past the end, as Move
+	} {
+		if !p.Key(step.key) || p.Cursor() != step.want {
+			t.Fatalf("%s: cursor = %d, want %d", step.key, p.Cursor(), step.want)
+		}
+	}
+	for _, key := range []string{"enter", "space", "esc", "x", ""} {
+		if p.Key(key) || p.Cursor() != 0 {
+			t.Fatalf("%q was taken for a movement key", key)
+		}
+	}
+}
+
+func TestKeyOnAnEmptyPickerIsSafe(t *testing.T) {
+	p := New(nil)
+	for _, key := range []string{"up", "down", "pgup", "pgdown", "home", "end"} {
+		if !p.Key(key) || p.Cursor() != 0 {
+			t.Fatalf("%s: cursor = %d", key, p.Cursor())
+		}
+	}
+}

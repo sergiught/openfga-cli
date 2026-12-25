@@ -154,11 +154,10 @@ func (c *testEditor) key(k tea.KeyPressMsg) {
 		return
 	}
 	row := c.row()
+	if c.hub.Key(k.String()) {
+		return
+	}
 	switch k.String() {
-	case "up", "k":
-		c.hub.Move(-1)
-	case "down", "j":
-		c.hub.Move(1)
 	case "esc":
 		c.s.post(doneMsg{})
 	case "enter", "space":

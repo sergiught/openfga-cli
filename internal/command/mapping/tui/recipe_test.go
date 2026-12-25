@@ -302,6 +302,38 @@ func TestALongRecipeScrolls(t *testing.T) {
 	}
 }
 
+func TestALongRecipePagesAndJumps(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &mapping.Document{}, nil, openRecipe("user.updated", t))
+	whole := strings.Split(plain(h.view(72, 200)), "\n")
+	view := func() string { return plain(h.view(72, 12)) }
+	top := view()
+	pages := top
+	for range len(whole) {
+		h.press("pgdown")
+		pages += "\n" + view()
+	}
+	// A page skips no line.
+	for _, line := range whole {
+		if !strings.Contains(pages, line) {
+			t.Errorf("no page shows %q", line)
+		}
+	}
+	end := view()
+	h.press("g")
+	if view() != top {
+		t.Fatalf("g did not reach the top:\n%s", view())
+	}
+	h.press("G")
+	if view() != end || strings.Contains(end, "↓") {
+		t.Fatalf("G did not reach the end:\n%s", view())
+	}
+	h.press("pgup")
+	if view() == end {
+		t.Fatal("pgup did nothing")
+	}
+}
+
 func TestEveryRecipeHonoursItsHeight(t *testing.T) {
 	for _, e := range auth0.Catalog() {
 		for _, sz := range []struct{ w, h int }{{34, 5}, {50, 10}, {80, 21}} {

@@ -814,15 +814,8 @@ func (m *wizardModel) back() tea.Cmd {
 
 // pickerKey routes a key to a picker, reporting whether it was selected.
 func (m *wizardModel) pickerKey(p *picker.Picker, k tea.KeyPressMsg) (tea.Cmd, bool) {
-	switch k.String() {
-	case "up", "k":
-		p.Move(-1)
-	case "down", "j":
-		p.Move(1)
-	case "enter", "space":
-		return nil, true
-	}
-	return nil, false
+	s := k.String()
+	return nil, !p.Key(s) && (s == "enter" || s == "space")
 }
 
 // --- async command builders ---

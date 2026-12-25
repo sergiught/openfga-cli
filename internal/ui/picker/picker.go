@@ -84,6 +84,34 @@ func (p *Picker) Move(d int) {
 	p.cursor, p.held = (p.cursor+d+len(p.items))%len(p.items), false
 }
 
+// pageRows is how many rows a page key moves.
+const pageRows = 10
+
+// Page moves the cursor by d pages, stopping at the ends.
+func (p *Picker) Page(d int) { p.SetCursor(p.cursor + d*pageRows) }
+
+// Key moves the cursor for a key that moves along a list, and reports whether it
+// was one.
+func (p *Picker) Key(key string) bool {
+	switch key {
+	case "up", "k":
+		p.Move(-1)
+	case "down", "j":
+		p.Move(1)
+	case "pgup":
+		p.Page(-1)
+	case "pgdown":
+		p.Page(1)
+	case "home", "g":
+		p.SetCursor(0)
+	case "end", "G":
+		p.SetCursor(len(p.items) - 1)
+	default:
+		return false
+	}
+	return true
+}
+
 // Selected returns the highlighted item, or the zero Item when there are none.
 func (p *Picker) Selected() Item {
 	if p.cursor < 0 || p.cursor >= len(p.items) {

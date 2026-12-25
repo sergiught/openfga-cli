@@ -178,7 +178,7 @@ func moreNote(n, w int, scrolls, copies bool) string {
 		}
 	}
 	if scrolls {
-		if all := more + " · scroll to see"; lipgloss.Width(all) <= w {
+		if all := more + " · pgup/pgdn to see"; lipgloss.Width(all) <= w {
 			more = all
 		}
 	}
@@ -394,7 +394,7 @@ func (m Model) recentRows(w, rows int) []string {
 	}
 	label := "Recent"
 	if left := len(m.history) - view; left > 0 {
-		label += "  " + icons.ASCII("⋯ ") + itoa(left) + " more · scroll to see"
+		label += "  " + icons.ASCII("⋯ ") + itoa(left) + " more · pgup/pgdn to see"
 	}
 	area := hit.Area("scroll:recent", strings.Join(lines, "\n"))
 	return append([]string{style.SubLabel(label, w, style.Faintc)}, strings.Split(area, "\n")...)
@@ -421,6 +421,21 @@ func (m Model) pressRecent(n int) (tea.Model, tea.Cmd) {
 	m.focus = shell.FocusPanel
 	nm, cmd := m.rerunHistory(h)
 	return nm, tea.Batch(left, cmd)
+}
+
+// answerKey scrolls the list answer, or else the recent questions, for a key that
+// moves along a list, and reports whether there was something to scroll.
+func (m Model) answerKey(key string) (Model, bool) {
+	for _, id := range []string{"scroll:answer", "scroll:recent"} {
+		if r, ok := m.sh.Regions().Find(id); ok {
+			rows, ok := scrollKey(key, r.H)
+			if ok {
+				m = m.wheelAnswer(id, rows)
+			}
+			return m, ok
+		}
+	}
+	return m, false
 }
 
 // wheelAnswer scrolls the list answer or the recent questions, by what the last
