@@ -94,7 +94,7 @@ func (m Model) viewString() string {
 	m.sh.SetHover(m.hover)
 	if m.formDialogActive() {
 		// A short dialog scrolls its fields, so its title says how many there are.
-		if _, h := m.sh.DialogSize(); h <= 3 {
+		if _, h := m.formRoom(""); h <= 3 {
 			if at, n := m.form.Position(); n > 1 {
 				dlgTitle += fmt.Sprintf(" · field %d/%d", at, n)
 			}
@@ -119,12 +119,13 @@ func (m Model) viewString() string {
 		m.sh.SetDialogProgress(m.clock.Progress("dialog"))
 		if m.formErr != "" || m.confirm != nil {
 			m.sh.SetDialog(dlgTitle, dlgBody, style.Red) // error / destructive: red title + border
-		} else if m.opt.dialog || m.helpOpen {
+		} else if m.opt.dialog || m.helpOpen || m.formDialogActive() {
 			m.sh.SetWideDialog(dlgTitle, dlgBody)
 		} else {
 			m.sh.SetDialog(dlgTitle, dlgBody)
 		}
 		m.sh.SetDialogFooter(footer)
+		m.sh.SetDialogButtons(m.dialogButtons())
 		m.sh.SetDialogScroll(m.dialogScrollOffset())
 		if m.helpOpen {
 			m.sh.SetDialogScroll(m.helpScroll)
@@ -545,17 +546,18 @@ func (m Model) relationCount() int {
 	return n
 }
 
-// pickerBody is a picker's list over its one-row hint: the short hint when the
-// long one would wrap, and the list cut to the rows the box has left, so the
+// pickerBody is a picker's list over its one-row hint: the short hint in the
+// small layout, and the list cut to the rows the box has left, so the
 // first item stays on screen at the smallest sizes.
 func (m Model) pickerBody(list, long, short string) string {
-	w, h := m.sh.DialogSize()
+	w, h := m.sh.DialogRoom(m.dialogButtons(), "", false)
+	long, short = buttonHint(long), buttonHint(short)
 	hint := icons.ASCII(pressable(long))
-	if h <= 3 && ansi.StringWidth(hint) > w { // only the small regime swaps in the short hint
+	if h <= 3 { // only the small regime swaps in the short hint
 		hint = icons.ASCII(pressable(short))
 	}
 	hint = shell.WrapHint(hint, w)
-	return clipRows(list, m.sh.DialogBodyRows(true)-strings.Count(hint, "\n")-1) + "\n" + style.Faint.Render(hint)
+	return clipRows(list, h-strings.Count(hint, "\n")-1) + "\n" + style.Faint.Render(hint)
 }
 
 // clipRows keeps the first rows lines of s.

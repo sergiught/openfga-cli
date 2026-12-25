@@ -173,12 +173,14 @@ func apiLogsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		}
 		return handled(m, nil)
 	case "x":
-		m.recorder.Clear()
-		m.apiLogSel = 0
-		m.apiLogHScroll = 0
-		m.refreshAPILogVP()
-		m.apiLogVP.GotoTop()
-		m.status = "cleared API logs"
+		m.confirm = &confirmAction{action: "Clear", subject: "API logs", run: func(m *Model) tea.Cmd {
+			m.recorder.Clear()
+			m.apiLogSel, m.apiLogHScroll = 0, 0
+			m.refreshAPILogVP()
+			m.apiLogVP.GotoTop()
+			m.status = "cleared API logs"
+			return nil
+		}}
 		return handled(m, nil)
 	}
 	return m, nil, false

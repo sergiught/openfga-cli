@@ -205,10 +205,10 @@ func TestPickerKeepsLongHintOutsideTheSmallRegime(t *testing.T) {
 		m.section, m.modelPicking = secModel, true
 		got := ansi.Strip(m.viewString())
 		small := sz[1] == 10
-		if has := strings.Contains(got, "enter load"); has == small {
+		if has := strings.Contains(got, "↑↓ choose"); has == small {
 			t.Errorf("%dx%d: long hint shown = %v:\n%s", sz[0], sz[1], has, got)
 		}
-		if small && (!strings.Contains(got, "↵ load · y · esc") || !strings.Contains(got, "model-1")) {
+		if small && (!strings.Contains(got, "↑↓ · / · y") || !strings.Contains(got, "model-1")) {
 			t.Errorf("%dx%d: want the short hint and an item:\n%s", sz[0], sz[1], got)
 		}
 	}
@@ -226,7 +226,7 @@ func TestAssertionFooterIsFullOutsideTheSmallRegime(t *testing.T) {
 	}
 }
 
-// The short footer keeps the form's own ctrl+s verb.
+// In the small layout the button still names what the form does.
 func TestShortFormFooterKeepsItsVerb(t *testing.T) {
 	for _, c := range []struct {
 		kind formKind
@@ -234,8 +234,8 @@ func TestShortFormFooterKeepsItsVerb(t *testing.T) {
 		want string
 		not  string
 	}{
-		{formTupleFilter, secTuples, "ctrl+s apply", "ctrl+s save"},
-		{formWriteAssertion, secAssertions, "ctrl+s save", "ctrl+s apply"},
+		{formTupleFilter, secTuples, "Apply", "Save"},
+		{formWriteAssertion, secAssertions, "Save", "Apply"},
 	} {
 		m := sizedModel(t, 40, 10)
 		m.section = c.sec

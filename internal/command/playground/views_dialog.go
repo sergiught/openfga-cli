@@ -207,7 +207,7 @@ var helpCloseOnlyShorter = []string{"esc close"}
 
 // helpOverflows reports whether the help has more lines than the overlay shows.
 func (m Model) helpOverflows() bool {
-	_, h := m.sh.WideDialogSize()
+	_, h := m.sh.DialogRoom(m.dialogButtons(), helpFooter, true)
 	return len(m.sh.DialogBodyLines(m.helpBody())) > h
 }
 
@@ -248,19 +248,19 @@ func (m Model) dialogContent() (string, string) {
 		return "Keybindings", m.helpBody()
 	case m.formErr != "":
 		w, _ := m.sh.DialogSize()
-		return "Error", style.Failure.Width(w).Render(safeMultiline(m.formErr)) +
-			"\n\n" + style.Faint.Render(icons.ASCII(pressable("enter dismiss · esc close")))
+		return "Error", style.Failure.Width(w).Render(safeMultiline(m.formErr))
 	case m.opt.dialog:
 		return "Write optimized model?", m.writeDialogBody()
 	case m.confirm != nil:
 		c := m.confirm
 		body := m.confirmLead(c)
 		if c.require != "" {
+			cursor := confirmCursor(c)
+			if m.buttonAt(m.dialogButtons()) >= 0 {
+				cursor = ""
+			}
 			body += style.Faint.Render("Type "+safeText(c.require)+" to confirm:") +
-				"\n" + style.Value.Render("> "+safeText(c.input)) + confirmCursor(c) +
-				"\n\n" + style.Faint.Render(icons.ASCII(pressable("enter confirm · esc cancel")))
-		} else {
-			body += "\n\n" + style.Faint.Render(icons.ASCII(pressable("y confirm · n / esc / enter cancel")))
+				"\n" + style.Value.Render("> "+safeText(c.input)) + cursor
 		}
 		if c.require != "" {
 			return m.confirmTitle(c), body
@@ -293,9 +293,12 @@ func (m Model) dialogContent() (string, string) {
 			}
 			note = lipgloss.NewStyle().Foreground(style.Red).Render(mark + m.wb.newPromptErr)
 		}
-		return "New test file", style.Faint.Render("in "+safeText(m.wb.newPromptDir)+"/") +
-			"\n" + style.Value.Render("> "+safeText(m.wb.newPromptInput)) +
-			"\n" + note + "\n" + style.Faint.Render(icons.ASCII(m.outsideNote("enter create · esc cancel")))
+		body := style.Faint.Render("in "+safeText(m.wb.newPromptDir)+"/") +
+			"\n" + style.Value.Render("> "+safeText(m.wb.newPromptInput)) + "\n" + note
+		if m.formNote {
+			body += "\n" + style.Faint.Render(icons.ASCII(m.outsideNote("")))
+		}
+		return "New test file", body
 	case m.formKind == formCreateStore:
 		return "Create Store", m.form.View()
 	case m.formKind == formWriteTuple:
@@ -310,7 +313,7 @@ func (m Model) dialogContent() (string, string) {
 		}
 		// Clamp the subtitle to the rows fitForm budgets for it, so a long
 		// server reason can't push the pinned footer off-screen.
-		w, _ := m.sh.DialogSize()
+		w, _ := m.sh.WideDialogSize()
 		sub := strings.Split(ansi.Wrap(subtitle, w, ""), "\n")
 		head, _ := m.formRows()
 		if head == 0 { // no room above the form at this size
@@ -396,27 +399,24 @@ func formFooterHint(kind formKind) string {
 // row for its input beside an error. The other keys still work.
 func (m Model) formHint() string {
 	return m.formHintFor(m.form != nil && m.formKind == formWriteAssertion &&
+		m.buttonAt(m.dialogButtons()) < 0 &&
 		(m.form.FocusedLabel() == "Expect" || m.form.FocusedLabel() == contextToggle))
 }
 
 // formHintFor is formHint with or without the toggle key, which only the
 // Expect field and the context switch answer to.
 func (m Model) formHintFor(toggle bool) string {
-	hint := formFooterHint(m.formKind)
+	hint := buttonHint(formFooterHint(m.formKind))
 	if toggle {
 		hint += " · space toggle"
 	}
-	if hint == "" || m.sh == nil {
+	if m.sh == nil {
 		return hint
 	}
-	if _, h := m.sh.DialogSize(); h <= 3 && m.sh.DialogFooterRows(hint) > 2 {
-		verb := "save"
-		if strings.Contains(hint, "ctrl+s apply") {
-			verb = "apply" // the filter persists nothing
-		}
-		return "ctrl+s " + verb + " · esc cancel"
+	if _, h := m.formRoom(""); h <= 3 && m.sh.DialogFooterRows(hint) > 2 {
+		return ""
 	}
-	return hint
+	return strings.TrimPrefix(hint, " · ")
 }
 
 // formHeadRows is the worst-case rows a form dialog draws above its form
@@ -438,14 +438,14 @@ func (m Model) dialogFooter() string {
 		return ""
 	}
 	h := m.formHint()
-	if h == "" {
-		return ""
-	}
 	// Sized for the longest hint, so the box keeps its height on every field.
 	longest := m.longestHint()
 	if m.formClipped() {
 		at, n := m.form.Position()
-		h = fieldOf(at, n) + h
+		h = strings.TrimSuffix(fieldOf(at, n)+h, " · ")
+	}
+	if h == "" && !m.formNote {
+		return ""
 	}
 	pad := max(m.sh.DialogFooterRows(longest)-m.sh.DialogFooterRows(h), 0)
 	return strings.Repeat("\n", pad) + style.Faint.Render(m.outsideNote(h))
@@ -468,7 +468,10 @@ func (m Model) longestHint() string {
 	hint := m.formHintFor(m.formKind == formWriteAssertion)
 	if m.form != nil && m.formClipped() {
 		_, n := m.form.Position()
-		hint = fieldOf(n, n) + hint
+		hint = strings.TrimSuffix(fieldOf(n, n)+hint, " · ")
+	}
+	if note := m.outsideNote(""); m.formNote && len(note) > len(hint) {
+		return note
 	}
 	return hint
 }
@@ -477,7 +480,7 @@ func (m Model) longestHint() string {
 // focused: the form is taller than the rows it has beside the plain hint. A
 // dialog of three rows or fewer says so in its title instead.
 func (m Model) formClipped() bool {
-	if _, h := m.sh.DialogSize(); h <= 3 {
+	if _, h := m.formRoom(""); h <= 3 {
 		return false
 	}
 	_, n := m.form.Position()
@@ -485,21 +488,21 @@ func (m Model) formClipped() bool {
 	return n > 1 && m.form.FullHeight() > rows
 }
 
-// fitForm sizes the open form to the dialog: the budget DialogSize gives,
-// less the rows above the form and any extra footer lines.
+// fitForm sizes the open form to the dialog, less the rows above the form and
+// those of the footer and the buttons.
 func (m *Model) fitForm() {
 	if m.form == nil {
 		return
 	}
-	w, _ := m.sh.DialogSize()
+	w, _ := m.formRoom("")
 	m.form.SetWidth(w)
 	_, rows := m.formRows()
 	m.form.SetHeight(m.form.FitHeight(rows))
 }
 
 // formRows splits the rows the open form dialog has for content (the budget
-// DialogSize gives, less extra footer lines) into the rows above the form and
-// the form's own. The form comes first: it keeps two rows (label and input)
+// formRoom gives beside the footer) into the rows above the form and the
+// form's own. The form comes first: it keeps two rows (label and input)
 // before anything above it does.
 func (m Model) formRows() (head, form int) {
 	// Sized for the longest hint, so moving onto the toggle never overflows.
@@ -508,12 +511,7 @@ func (m Model) formRows() (head, form int) {
 
 // splitRows is formRows beside the given hint.
 func (m Model) splitRows(hint string) (head, form int) {
-	_, h := m.sh.DialogSize()
-	extra := 0
-	if hint != "" {
-		extra = m.sh.DialogFooterRows(hint) - 2
-	}
-	avail := h - extra
+	_, avail := m.formRoom(hint)
 	head = min(formHeadRows(m.formKind), max(avail-2, 0))
 	return head, max(avail-head, 1)
 }

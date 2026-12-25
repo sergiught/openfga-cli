@@ -334,7 +334,7 @@ func TestToggleHintOnlyOnToggleField(t *testing.T) {
 	if got := m.formHint(); !strings.Contains(got, "space toggle") {
 		t.Errorf("Expect field lacks the toggle hint: %s", got)
 	}
-	for range 2 { // past the context switch, back to User
+	for range 4 { // past the context switch and the two buttons, back to User
 		tm, _ = m.Update(key("tab"))
 		m = tm.(Model)
 	}

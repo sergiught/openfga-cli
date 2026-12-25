@@ -24,6 +24,13 @@ func formModel(t *testing.T, kind formKind) Model {
 	return nm.(Model)
 }
 
+// stackedFormModel is formModel in a window too narrow for side by side.
+func stackedFormModel(t *testing.T, kind formKind) Model {
+	t.Helper()
+	nm, _ := formModel(t, kind).Update(tea.WindowSizeMsg{Width: 90, Height: 32})
+	return nm.(Model)
+}
+
 func tabKey() tea.KeyPressMsg { return tea.KeyPressMsg{Code: tea.KeyTab} }
 
 func TestFormsCompleteAndValidateOnLeave(t *testing.T) {
@@ -142,7 +149,7 @@ func TestFormFooterIsShared(t *testing.T) {
 // between them and the next label, in Write Tuple and Add Assertion alike.
 func TestFormCandidatesStandInTheInput(t *testing.T) {
 	for _, kind := range []formKind{formWriteTuple, formWriteAssertion} {
-		lines := strings.Split(ansi.Strip(formModel(t, kind).form.View()), "\n")
+		lines := strings.Split(ansi.Strip(stackedFormModel(t, kind).form.View()), "\n")
 		at := -1
 		for i, l := range lines {
 			if strings.Contains(l, "organization:") && strings.Contains(l, "user:") {
@@ -164,10 +171,10 @@ func TestFormCandidatesStandInTheInput(t *testing.T) {
 // validation message appears.
 func TestFormKeepsItsHeightAsFocusMoves(t *testing.T) {
 	for _, kind := range []formKind{formWriteTuple, formWriteAssertion} {
-		m := formModel(t, kind)
+		m := stackedFormModel(t, kind)
 		// Tall enough that the whole form is on screen, so a scrolling window
 		// cannot pass for a label that moved.
-		nm, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 60})
+		nm, _ := m.Update(tea.WindowSizeMsg{Width: 90, Height: 60})
 		m = nm.(Model)
 		want := lipgloss.Height(m.form.View())
 		rows := formLabelRows(m.form.View())

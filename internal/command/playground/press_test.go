@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/log/v2"
@@ -94,6 +95,7 @@ func pressOutside(t *testing.T, m Model) Model {
 	t.Helper()
 	m.View()
 	m.guard = hit.Repeat{}
+	m.dlg.opened = time.Time{} // long enough after it came up
 	require.False(t, m.sh.InDialog(1, 20))
 	return pressAt(t, m, 1, 20)
 }

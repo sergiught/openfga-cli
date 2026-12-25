@@ -95,21 +95,21 @@ func TestFormHintIsPrecededByABlankLine(t *testing.T) {
 	nm, _ := m.enterForm(formCreateStore)
 	lines := strings.Split(stripANSIView(nm.(Model).viewString()), "\n")
 	for i, ln := range lines {
-		if strings.Contains(ln, "enter create") {
+		if strings.Contains(ln, "Cancel") && strings.Contains(ln, "Create") {
 			if i == 0 {
-				t.Fatal("hint is on the first row")
+				t.Fatal("buttons are on the first row")
 			}
 			prev := lines[i-1]
 			if a, b := strings.Index(prev, "│"), strings.LastIndex(prev, "│"); a < 0 || a == b {
-				t.Fatalf("row above the hint is not inside the dialog frame: %q", prev)
+				t.Fatalf("row above the buttons is not inside the dialog frame: %q", prev)
 			} else {
 				prev = prev[a+len("│") : b]
 			}
 			if strings.TrimSpace(prev) != "" {
-				t.Fatalf("hint must follow a blank line, got %q", lines[i-1])
+				t.Fatalf("buttons must follow a blank line, got %q", lines[i-1])
 			}
 			return
 		}
 	}
-	t.Fatal("form hint line not found")
+	t.Fatal("button row not found")
 }

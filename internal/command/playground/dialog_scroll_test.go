@@ -28,16 +28,16 @@ func TestTypedConfirmOpensOnItsPrompt(t *testing.T) {
 	}
 }
 
-func TestErrorDialogScrollsToItsDismissHint(t *testing.T) {
-	long := strings.Repeat("the server said no, again and again. ", 12)
+func TestErrorDialogScrollsToItsEnd(t *testing.T) {
+	long := strings.Repeat("the server said no, again and again. ", 12) + "Lastly."
 	for _, h := range []int{10, 14} {
 		m := sizedModel(t, 70, h)
 		var tm tea.Model
 		m.formErr = long
 		tm = m
 		first := ansi.Strip(tm.(Model).viewString())
-		if strings.Contains(first, "enter dismiss") {
-			t.Fatalf("height %d: the dismiss hint is visible before scrolling:\n%s", h, first)
+		if strings.Contains(first, "Lastly.") {
+			t.Fatalf("height %d: the end is visible before scrolling:\n%s", h, first)
 		}
 		if !strings.Contains(first, "pgup/pgdn scroll") {
 			t.Fatalf("height %d: no scroll cue on a tall dialog:\n%s", h, first)
@@ -47,8 +47,8 @@ func TestErrorDialogScrollsToItsDismissHint(t *testing.T) {
 			t.Errorf("height %d: pgdn changed nothing", h)
 		}
 		tm, _ = tm.Update(key("end"))
-		if got := ansi.Strip(tm.(Model).viewString()); !strings.Contains(got, "enter dismiss") {
-			t.Errorf("height %d: end does not reach the dismiss hint:\n%s", h, got)
+		if got := ansi.Strip(tm.(Model).viewString()); !strings.Contains(got, "Lastly.") {
+			t.Errorf("height %d: end does not reach the end:\n%s", h, got)
 		}
 		tm, _ = tm.Update(pgKey("pgup"))
 		tm, _ = tm.Update(key("home"))
@@ -255,7 +255,7 @@ func TestPlainConfirmKeepsItsTitle(t *testing.T) {
 
 func TestTypingBringsTheTypedConfirmInputBack(t *testing.T) {
 	m := sizedModel(t, 70, 10)
-	m.confirm = &confirmAction{action: "Delete store", subject: "demo", detail: "All its tuples go too.", require: "store-1"}
+	m.confirm = &confirmAction{action: "Delete store", subject: "demo", detail: strings.Repeat("All its tuples go too. ", 6), require: "store-1"}
 	var tm tea.Model = m
 	tm, _ = tm.Update(key("home"))
 	if inputRowShown(ansi.Strip(tm.(Model).viewString()), "store-1") {

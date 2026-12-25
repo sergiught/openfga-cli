@@ -761,12 +761,6 @@ func TestDeleteConfirmKeepsDataGlyphsWithGlyphsOff(t *testing.T) {
 	if !strings.Contains(got, "a→b · c") {
 		t.Errorf("the store name was rewritten:\n%s", got)
 	}
-	_, body := m.dialogContent()
-	hint := ansi.Strip(body)
-	hint = hint[strings.LastIndex(hint, "\n")+1:]
-	if i := strings.IndexAny(hint, foldedChromeRunes); i >= 0 {
-		t.Errorf("hint line %q keeps chrome glyph %q", hint, hint[i:i+3])
-	}
 }
 
 // With glyphs off the help overlay is laid out on the folded key names, so

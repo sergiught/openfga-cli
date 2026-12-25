@@ -69,6 +69,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.update(msg)
 	}
 	before := m.motionSnapshot()
+	wasDialog := m.dialogID()
 	wasEnabled := motion.Enabled()
 	var resume tea.Cmd
 	switch msg.(type) {
@@ -84,6 +85,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// A sidebar over the content closes once something is chosen.
 	if m2.focus != shell.FocusSidebar {
 		m2.closeSidebarOver()
+	}
+	if m2.dialogID() != wasDialog {
+		m2.dlg = dialogState{opened: m2.clock.Now()}
 	}
 	// A dialog that comes up ends what the pointer was doing under it.
 	if !before.dialogOpen && m2.dialogOpen() {
@@ -750,7 +754,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.heard(msg.err)
 			m.status = ""
 			if !m.connLost && m.canReopenForm(secAssertions, draft) {
-				dw, _ := m.sh.DialogSize()
+				dw, _ := m.sh.WideDialogSize()
 				m.form = buildWriteAssertionForm(dw, m.graph)
 				m.formKind = formWriteAssertion
 				m.assertEditing = m.assertDraftOf
@@ -968,7 +972,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.tupleDraft = nil
 		if msg.err != nil {
 			if draft != nil && !msg.deleted && !isConnErr(msg.err) && m.canReopenForm(m.tupleDraftSection, draft) {
-				dw, _ := m.sh.DialogSize()
+				dw, _ := m.sh.WideDialogSize()
 				m.form = buildWriteTupleForm(dw, m.graph)
 				m.formKind = formWriteTuple
 				m.heard(msg.err)
@@ -1336,6 +1340,11 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "ctrl+g" {
 		cmd := m.cycleIcons()
 		return m, cmd
+	}
+
+	msg, focusCmd, used := m.buttonKey(msg)
+	if used {
+		return m, focusCmd
 	}
 
 	// The help overlay captures input until dismissed.

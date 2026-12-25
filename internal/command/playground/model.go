@@ -611,6 +611,7 @@ type Model struct {
 	drag     *dragState
 	guard    hit.Repeat
 	formNote bool
+	dlg      dialogState
 
 	paletteOpen bool
 	paletteList *uilist.List

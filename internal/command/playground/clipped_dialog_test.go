@@ -57,8 +57,8 @@ func TestClippedDialogShowsFieldPosition(t *testing.T) {
 			w, h    int
 			clipped map[string]bool
 		}{
-			{80, 24, map[string]bool{"add profile": true, "edit profile": false, "add assertion with context": true, "add tuple": false}},
-			{100, 30, map[string]bool{"add profile": false, "edit profile": false, "add assertion with context": true, "add tuple": false}},
+			{80, 22, map[string]bool{"add profile": true, "edit profile": false, "add assertion with context": true, "add tuple": false}},
+			{100, 30, map[string]bool{"add profile": false, "edit profile": false, "add assertion with context": false, "add tuple": false}},
 		} {
 			t.Run(d.name+"/"+itoa(sz.w)+"x"+itoa(sz.h), func(t *testing.T) {
 				m := sizedModel(t, sz.w, sz.h)
@@ -202,8 +202,8 @@ func TestSwitchModelDialogFitsItsList(t *testing.T) {
 		t.Errorf("%d blank rows under one model:\n%s", got, ansi.Strip(one.viewString()))
 	}
 	many := open(t, 30)
-	// The list's twelve rows and a two-row hint, as before.
-	if got, want := height(many), 12+2; got != want {
+	// The list's twelve rows and its hint.
+	if got, want := height(many), 12+1; got != want {
 		t.Errorf("30 models: body is %d rows, want %d as before", got, want)
 	}
 	three := open(t, 3)
@@ -216,7 +216,7 @@ func TestSwitchModelDialogFitsItsList(t *testing.T) {
 }
 
 // A dialog of three rows or fewer has no room to window the form, so the
-// position stands in the title and the hint keeps to what closes it.
+// position stands in the title and the buttons stay.
 func TestAThreeRowDialogNamesTheFieldInItsTitle(t *testing.T) {
 	m := sizedModel(t, 40, 10)
 	m.section = secTuples
@@ -232,7 +232,7 @@ func TestAThreeRowDialogNamesTheFieldInItsTitle(t *testing.T) {
 		if got := fieldPosition.FindAllString(view, -1); len(got) != 1 || got[0] != want {
 			t.Fatalf("want %q once, got %v:\n%s", want, got, view)
 		}
-		if !strings.Contains(view, "ctrl+s save") || !strings.Contains(view, "esc cancel") || strings.Contains(view, "tab/↑↓ move") {
+		if !strings.Contains(view, "Write") || !strings.Contains(view, "Cancel") {
 			t.Fatalf("hint:\n%s", view)
 		}
 		checkFrame(t, m, 40, 10)

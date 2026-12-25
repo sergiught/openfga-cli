@@ -441,8 +441,12 @@ func TestAPILogKeysNavigateSelectToggleClear(t *testing.T) {
 	if m.apiLogPretty == before {
 		t.Fatal("v should toggle apiLogPretty")
 	}
-	// x clears history
+	// x asks, then clears history
 	m = pressAPILog(m, "x")
+	if m.confirm == nil || len(m.recorder.Snapshot()) == 0 {
+		t.Fatal("x should ask before clearing")
+	}
+	m.confirm.run(&m)
 	if len(m.recorder.Snapshot()) != 0 {
 		t.Fatal("x should clear the recorder")
 	}

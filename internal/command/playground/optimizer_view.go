@@ -347,11 +347,7 @@ func (m Model) reviewCard(cur int) (string, string) {
 // gives the box every row its gaps would take, so the dialog spends them on
 // content instead of leaving them blank under the box.
 func (m Model) writeDialogSize() (int, int) {
-	w, h := m.sh.WideDialogSize()
-	if h <= 4 {
-		h = max(h, m.sh.DialogBodyRows(true))
-	}
-	return w, h
+	return m.sh.DialogRoom(m.dialogButtons(), "", true)
 }
 
 // writeDialogLayout builds the write dialog's fixed lines above the diff and
@@ -399,10 +395,7 @@ func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 	if o.writeErr != "" {
 		wrap(style.Failure.Render("write failed: " + o.writeErr))
 	}
-	foot = style.Faint.Render(icons.ASCII(pressable("↑↓ pgup/pgdn scroll · esc cancel")))
-	if o.canWrite() {
-		foot = style.Faint.Render(icons.ASCII(pressable("↑↓ pgup/pgdn scroll · y write · esc cancel")))
-	}
+	foot = style.Faint.Render(icons.ASCII("↑↓ pgup/pgdn scroll"))
 	if m.modelApplying {
 		head = append(head, m.spinner.View()+" writing optimized model…")
 		foot = style.Faint.Render("writing… (esc disabled)")

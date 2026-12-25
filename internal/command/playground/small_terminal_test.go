@@ -67,7 +67,8 @@ func TestWriteTupleHintLine(t *testing.T) {
 	m.section = secTuples
 	nm, _ := m.enterForm(formWriteTuple)
 	view := ansi.Strip(nm.(Model).View().Content)
-	if !strings.Contains(view, "tab/↑↓ move · enter next · ctrl+s save · esc cancel") {
+	if !strings.Contains(view, "tab/↑↓ move · enter next") ||
+		!strings.Contains(view, "Write     ") {
 		t.Fatalf("Write Tuple hint missing:\n%s", view)
 	}
 }

@@ -950,8 +950,8 @@ func TestFilterDialogExplainsItself(t *testing.T) {
 	if !strings.Contains(body, "Re-reads from the server") {
 		t.Fatalf("the dialog must say it re-reads from the server, got:\n%s", body)
 	}
-	if !strings.Contains(body, "ctrl+s apply") {
-		t.Fatalf("the dialog must label ctrl+s as apply, got:\n%s", body)
+	if !strings.Contains(ansi.Strip(m.viewString()), "Apply     ") {
+		t.Fatalf("the dialog must have an Apply button, got:\n%s", body)
 	}
 	keys := strings.Join(m.statusKeys(), " ")
 	if !strings.Contains(keys, "ctrl+s apply") || strings.Contains(keys, "save") {

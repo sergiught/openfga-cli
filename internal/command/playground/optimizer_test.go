@@ -622,7 +622,7 @@ func TestOptimizer_DialogGatesOnBenchmark(t *testing.T) {
 	if paged, _ := m.Update(key("pgdown")); !strings.Contains(view(paged), "+++ model (optimized)") {
 		t.Errorf("unified diff missing after paging:\n%s", view(paged))
 	}
-	if !strings.Contains(out, "y write · esc cancel") {
+	if !strings.Contains(out, "  Write  ") || !strings.Contains(out, "Cancel") {
 		t.Errorf("footer missing:\n%s", out)
 	}
 	if _, cmd := m.Update(key("y")); cmd == nil {
@@ -920,7 +920,7 @@ func TestOptimizer_DialogFooterOnShortTerminal(t *testing.T) {
 	msgs[0].result.Mismatches = ms
 	m, _ = m.Update(msgs[0])
 	lines := strings.Split(ansi.Strip(m.(Model).writeDialogBody()), "\n")
-	if last := lines[len(lines)-1]; !strings.Contains(last, "esc cancel") {
+	if last := lines[len(lines)-1]; !strings.Contains(last, "pgup/pgdn scroll") {
 		t.Errorf("footer clipped:\n%s", strings.Join(lines, "\n"))
 	}
 }
@@ -1273,7 +1273,7 @@ func TestReviewFooterListsMove(t *testing.T) {
 
 func TestWriteDialogHintListsPaging(t *testing.T) {
 	m, _ := writeDialog(t, referenceDSL(t), true)
-	if out := view(m); !strings.Contains(out, "↑↓ pgup/pgdn scroll · y write · esc cancel") {
+	if out := view(m); !strings.Contains(out, "↑↓ pgup/pgdn scroll") || !strings.Contains(out, "Cancel") {
 		t.Errorf("write dialog hint:\n%s", out)
 	}
 }

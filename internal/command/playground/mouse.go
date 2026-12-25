@@ -81,6 +81,9 @@ func (m Model) press(h hit.Hit) (tea.Model, tea.Cmd) {
 	case "key":
 		return m.pressAction(arg)
 	case "type":
+		if m.dialogOpen() {
+			return m.pressButton(arg)
+		}
 		return m.sendKey(arg)
 	case "nav":
 		i, _ := strconv.Atoi(arg)
@@ -189,6 +192,9 @@ func (m Model) pressSection(to section) (tea.Model, tea.Cmd) {
 // pressOutside is a press beside a dialog: esc, unless that would throw away
 // something typed.
 func (m Model) pressOutside() (tea.Model, tea.Cmd) {
+	if m.clock.Now().Sub(m.dlg.opened) < outsideGrace {
+		return m, nil
+	}
 	typed := m.formDialogActive() && m.form.Dirty() || m.wb.newPromptOpen && m.wb.newPromptInput != ""
 	if typed && m.confirm == nil {
 		m.formNote = true
@@ -232,13 +238,14 @@ func (m Model) pressForm(h hit.Hit) (tea.Model, tea.Cmd) {
 	if m.form == nil {
 		return m, nil
 	}
+	back := m.toContent()
 	cmd, ok := m.form.Press(h)
 	if !ok {
-		return m, nil
+		return m, back
 	}
 	follow := m.syncTakeoverForm()
 	m.refreshFormSuggestions()
-	return m, tea.Batch(cmd, follow)
+	return m, tea.Batch(back, cmd, follow)
 }
 
 // dragState is what the held button is dragging: a list's scrollbar, or else
