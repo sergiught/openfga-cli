@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -183,8 +184,8 @@ func TestCheckSelectedTuple(t *testing.T) {
 		if !m.detailShown() {
 			t.Fatal("setup: the detail should be full width")
 		}
-		if got := footerText(m); !strings.Contains(got, "c check") {
-			t.Errorf("footer: %s", got)
+		if !slices.Contains(regionIDs(m), "key:c") {
+			t.Errorf("no way to press c: %s", seen(m))
 		}
 		wantChecked(t, s, m, bethsTuple)
 	})
@@ -193,8 +194,8 @@ func TestCheckSelectedTuple(t *testing.T) {
 		for _, size := range [][2]int{{40, 10}, {80, 24}, {120, 30}, {130, 34}} {
 			m := s.screen(t, size[0], size[1], bethsTuple)
 			checkFrame(t, m, size[0], size[1])
-			if size[0] >= 120 && !strings.Contains(plainView(m), "c check") {
-				t.Errorf("%dx%d: footer lacks c check:\n%s", size[0], size[1], plainView(m))
+			if size[0] >= 120 && !slices.Contains(regionIDs(m), "key:c") {
+				t.Errorf("%dx%d: nothing to press for c:\n%s", size[0], size[1], plainView(m))
 			}
 			m.helpOpen = true
 			if !strings.Contains(m.helpBody(), "check the selected tuple") {

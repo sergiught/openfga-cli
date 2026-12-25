@@ -13,7 +13,7 @@ func storesUI() sectionUI {
 }
 
 func storeActions() []action {
-	return []action{
+	return append([]action{
 		detailTab,
 		moveRows("↑↓", "move"),
 		{key: "enter", label: "open", name: "Open the store", words: "use select", help: [2]string{"↵", "open store"}, on: onSelected, at: inPanel, main: true},
@@ -22,7 +22,7 @@ func storeActions() []action {
 		filterRows("filter"),
 		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: idle(secStores)},
 		{key: "y", label: "copy", title: "Copy ID", name: "Copy the store ID", words: "clipboard yank", help: [2]string{"y", "copy the store ID"}, on: onSelected, at: inPanel},
-	}
+	}, compactToggle(wide)...)
 }
 
 func storesBody(m Model, w, _ int) (body string) {

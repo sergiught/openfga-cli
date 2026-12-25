@@ -1737,8 +1737,12 @@ func (m Model) sidebarReplays(key string) bool {
 }
 
 // advertisesKey reports whether the footer lists key as one of the section's
-// actions.
+// actions, or the panel has it as a button.
 func (m Model) advertisesKey(key string) bool {
+	if m.buttonsInView() && m.sidebarReplays(key) &&
+		slices.ContainsFunc(m.actionsAt(inPanel), func(a action) bool { return a.key == key && !a.panelKey }) {
+		return true
+	}
 	acts, _ := m.footerActions()
 	for _, a := range acts {
 		if shell.KeyToken(a.Key) == key {

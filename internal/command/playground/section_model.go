@@ -215,6 +215,7 @@ func (m Model) handleRelease() (tea.Model, tea.Cmd) {
 // optimizer's, each behind the mode that takes its key.
 func modelActions() []action {
 	return []action{
+		detailTab,
 		moveRows("↑↓ k/j", "scroll"),
 		moveRows("←→ h/l", "pan"),
 		moveRows("pgup/pgdn b/f/space", "page"),

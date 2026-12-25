@@ -182,7 +182,7 @@ func TestSectionHintsUseTheRulingKeymap(t *testing.T) {
 
 	as := newTestModel().(Model)
 	as.section, as.focus = secAssertions, shell.FocusPanel
-	if k := join(as); !strings.Contains(k, "↵ run") {
+	if k := strings.Join(offered(as), " "); !strings.Contains(k, "↵ run") {
 		t.Fatalf("Assertions footer = %q", k)
 	}
 

@@ -2,6 +2,7 @@ package playground
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,13 +60,10 @@ func inPanelOf(t *testing.T, s section, w int) Model {
 }
 
 func offersCopy(m Model) bool {
+	// The status row's hint, or the panel's button.
 	acts, _ := m.footerActions()
-	for _, a := range acts {
-		if a.Key == "y" && a.Label == "copy" {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(regionIDs(m), "key:y") ||
+		slices.ContainsFunc(acts, func(a shell.Action) bool { return a.Key == "y" && a.Label == "copy" })
 }
 
 func TestCopyTheSelectedTuple(t *testing.T) {

@@ -13,7 +13,7 @@ func profilesUI() sectionUI {
 }
 
 func profileActions() []action {
-	return []action{
+	return append([]action{
 		detailTab,
 		moveRows("↑↓", "move"),
 		{key: "enter", label: "switch", name: "Switch to the profile", words: "use", help: [2]string{"↵", "switch to profile"}, on: onSelected, at: inPanel, main: true},
@@ -21,7 +21,7 @@ func profileActions() []action {
 		{key: "e", label: "edit", name: "Edit the profile", words: "change", help: [2]string{"e", "edit"}, on: onSelected, at: inPanel, when: profileEditable},
 		{key: "d", label: "delete", name: "Remove the profile", words: "delete", help: [2]string{"d", "delete"}, on: onSelected, at: inPanel, danger: true, when: profileEditable},
 		filterRows("filter"),
-	}
+	}, compactToggle(wide)...)
 }
 
 func profileEditable(m Model) bool { return !m.profileIsFixed() }

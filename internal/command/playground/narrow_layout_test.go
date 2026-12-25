@@ -353,7 +353,7 @@ func TestNarrowDetailFooterListsRowActions(t *testing.T) {
 		for _, a := range acts {
 			out = append(out, a.Key+" "+a.Label)
 		}
-		return strings.Join(out, " | ") + " || " + strings.Join(m.statusKeys(), " | ")
+		return strings.Join(out, " | ") + " || " + strings.Join(offered(m), " | ")
 	}
 	configtest.Isolate(t)
 	for sec, want := range map[section][]string{

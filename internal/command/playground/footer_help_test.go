@@ -466,7 +466,7 @@ func TestFooterHidesStoreKeysWithoutAStore(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := sizedModel(t, 160, 40)
 			m.section, m.focus = tc.section, shell.FocusPanel
-			if got := footerKeys(m); !hasAll(got, tc.hints) {
+			if got := strings.Join(offered(m), " | "); !hasAll(got, tc.hints) {
 				t.Fatalf("with a store, footer %q must carry %q", got, tc.hints)
 			}
 			m.storeID = ""

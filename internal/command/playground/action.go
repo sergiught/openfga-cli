@@ -186,10 +186,15 @@ func (a action) hint() string {
 func (m Model) actionHints() []string {
 	sidebar := m.focus == shell.FocusSidebar
 	detail := !sidebar && m.detailShown()
+	buttons := m.buttonsInView()
 	var out []string
 	opens := false
 	for _, a := range m.actions() {
 		if a.label == "" {
+			continue
+		}
+		// From the sidebar "↵" opens the section, whatever the button does.
+		if buttons && a.at == inPanel && (!sidebar || a.key != "enter") {
 			continue
 		}
 		// The detail alone has no list to filter, reload or redraw.
@@ -229,7 +234,7 @@ func (m Model) actionHints() []string {
 		}
 		out = slices.Insert(out, at, "ctrl+k palette")
 	}
-	return out
+	return append(m.panelHints(), out...)
 }
 
 func hasStore(m Model) bool { return m.storeID != "" }
@@ -258,6 +263,10 @@ func moveRows(keys, words string) action { return action{help: [2]string{keys, w
 func idle(s section) func(Model) bool {
 	return func(m Model) bool { return !m.sectionLoading(s) }
 }
+
+// wide is whether "v" can put the detail of Profiles and Stores away: a narrow
+// window keeps it behind the list already.
+func wide(m Model) bool { return !m.splitNarrow() && m.hasDetail() }
 
 // compactToggle is the two faces of "v" on a list with a detail.
 func compactToggle(when func(Model) bool) []action {

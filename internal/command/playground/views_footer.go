@@ -29,7 +29,7 @@ func (m Model) statusKeys() []string {
 	case m.opt.dialog && m.modelApplying:
 		// The write is on its way: esc is disabled and y is a no-op.
 		return []string{"↑↓ scroll", "writing…"}
-	case m.opt.dialog && !m.opt.canWrite():
+	case m.opt.dialog && (!m.opt.canWrite() || m.opt.subset != nil && !m.writeDialogShows()):
 		return []string{"↑↓ scroll", "esc cancel"}
 	case m.opt.dialog:
 		return []string{"↑↓ scroll", "y write", "esc cancel"}

@@ -16,6 +16,12 @@ func footerStateText(m Model) string {
 	for _, a := range acts {
 		parts = append(parts, a.Key+" "+a.Label)
 	}
+	// The panel's buttons name the row's own keys.
+	if !m.overlayOpen() && m.buttonsInView() {
+		for _, a := range m.actionsAt(inPanel) {
+			parts = append(parts, a.hint())
+		}
+	}
 	return strings.Join(append(parts, tail...), " | ")
 }
 
@@ -113,7 +119,7 @@ func TestStatusKeysUseOneVerbPerAction(t *testing.T) {
 		m.section, m.focus, m.apiLogTab = tc.sec, shell.FocusPanel, apiLogTabRespBody
 		m.recorder = apilog.NewRecorder(apiLogHistory)
 		m.recorder.Add(sampleEntry())
-		got := strings.Join(m.statusKeys(), " | ")
+		got := strings.Join(offered(m), " | ")
 		if !strings.Contains(got, tc.want) || (tc.omit != "" && strings.Contains(got, tc.omit)) {
 			t.Errorf("section %v statusKeys = %s, want %q without %q", tc.sec, got, tc.want, tc.omit)
 		}
