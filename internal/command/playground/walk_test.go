@@ -119,6 +119,9 @@ func walkStates(t *testing.T) map[string]walkState {
 		states["filtered "+name] = on(walkData, sec, keys("/", "a", "enter"))
 	}
 	more := map[string]walkState{
+		// Model
+		"definition open": on(walkData, secModel, keys("tab", "d")),
+
 		// Changes
 		"changes entry open": on(walkData, secChanges, keys("enter")),
 

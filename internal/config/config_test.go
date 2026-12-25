@@ -581,6 +581,27 @@ func TestConfigSidebarRoundTrip(t *testing.T) {
 	}
 }
 
+func TestConfigDefinitionRoundTrip(t *testing.T) {
+	for word, shown := range map[string]bool{"open": true, "closed": false, "": false, "sideways": false} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		c, err := LoadFrom(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Definition = word
+		if err := c.Save(); err != nil {
+			t.Fatal(err)
+		}
+		got, err := LoadFrom(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.DefinitionShown() != shown {
+			t.Errorf("%q: DefinitionShown() = %v, want %v", word, got.DefinitionShown(), shown)
+		}
+	}
+}
+
 func TestConfigSidebarUnknownOrAbsent(t *testing.T) {
 	for name, body := range map[string]string{
 		"absent":  "version = 1\n",

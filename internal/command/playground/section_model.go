@@ -268,7 +268,9 @@ func modelActions() []action {
 		{key: "enter", label: "collapse", name: "Collapse the type", words: "card close", quiet: true, when: func(m Model) bool { return typeSelected(m) && m.graphEnterLabel() == "collapse" }},
 		{key: "E", name: "Expand or collapse all types", words: "cards", help: [2]string{"E", "expand/collapse all"}, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 }},
 		{key: "a", label: "edges", name: "Show the type's edges", words: "lines relations", quiet: true, help: [2]string{"a", "edges: selected/all lines"}, panelKey: true, when: typeSelected},
-		{shown: "J/K", label: "scroll definition", help: [2]string{"J/K", "scroll the definition"}, when: definitionScrolls},
+		{key: "d", label: "definition", name: "Show the type's definition", words: "relations dsl panel", help: [2]string{"d", "show/hide the type's definition"}, panelKey: true, when: func(m Model) bool { return definitionFits(m) && !m.cli.Config.DefinitionShown() }},
+		{key: "d", label: "hide definition", name: "Hide the type's definition", words: "relations dsl panel", panelKey: true, when: func(m Model) bool { return definitionFits(m) && m.cli.Config.DefinitionShown() }},
+		{shown: "J/K", label: "scroll definition", help: [2]string{"J/K", "scroll the definition"}, panelKey: true, when: definitionScrolls},
 		{shown: "↑↓←→", label: "pan", panelKey: true, when: func(m Model) bool { return modelScreen(m) && m.graphView == 1 }},
 		{key: "e", label: "edit", name: "Edit model DSL", words: "change write", help: [2]string{"e", "edit DSL"}, at: inTitle, main: true, when: func(m Model) bool { return modelStore(m) && m.modelLoaded }, anywhere: func(m Model) bool { return hasStore(m) && m.modelLoaded }},
 		{key: "m", label: "switch model", name: "Switch model", words: "version", help: [2]string{"m", "switch model"}, when: modelStore, anywhere: hasStore},
@@ -347,6 +349,9 @@ func viewShown(m Model, view int) bool {
 	return modelScreen(m) && m.graphView == view && len(m.graph.Types) > 0
 }
 
+// definitionFits is whether there is a definition to show and room for it.
+func definitionFits(m Model) bool { return typeSelected(m) && m.definitionHeight() > 0 }
+
 // definitionScrolls is whether the panel under the diagram holds less than all
 // of the definition.
 func definitionScrolls(m Model) bool {
@@ -393,7 +398,7 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		// what is hidden. (space is review's accept key, handled above; in bench
 		// it reaches here.)
 		switch key {
-		case "e", "m", "r", "y", "J", "K", "left", "right", "h", "l", "b", "f", "space",
+		case "e", "m", "r", "y", "d", "J", "K", "left", "right", "h", "l", "b", "f", "space",
 			"shift+left", "shift+right", "shift+up", "shift+down":
 			return handled(m, nil)
 		}
@@ -498,6 +503,11 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		}
 		m.toggleGraphAll()
 		return handled(m, nil)
+	case "d":
+		if m.graphView != 0 || m.graphSel == "" {
+			return handled(m, nil)
+		}
+		return handled(m.toggleDefinition())
 	case "J", "K":
 		// The definition under the diagram, for a keyboard without a wheel.
 		if m.graphView != 0 || m.graphDetailRows == 0 {

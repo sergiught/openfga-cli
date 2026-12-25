@@ -11,6 +11,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 const (
@@ -97,6 +98,27 @@ func (m *Model) fitGraphDetail() {
 	if m.graphDetailOf != m.graphSel {
 		m.graphDetailOf, m.graphDetailTop = m.graphSel, 0
 	}
+	if m.cli.Config.DefinitionShown() {
+		m.graphDetailRows = m.definitionHeight()
+	}
+	if m.graphDetailRows > 0 {
+		card, _ := m.cardBounds(m.graphSel)
+		avail, diagram := m.graphBodyHeight(), m.graphCache.Rows()
+		// One row stays blank between the diagram and the panel, and one under
+		// the panel: unless that row is what makes the diagram scroll, or what
+		// cuts the selected card.
+		blank := 1
+		left := avail - m.graphDetailRows - 1
+		if diagram < left || diagram > left && left > max(card.H, graphDetailMinGraph) {
+			blank = 2
+		}
+		m.graphVP.SetHeight(avail - m.graphDetailRows - blank)
+	}
+}
+
+// definitionHeight is the rows the selected type's definition has under the
+// diagram, 0 with no room for it.
+func (m *Model) definitionHeight() int {
 	w, _ := m.sh.MainSize()
 	// The settled height: a frame of the card rise leaves cards out or a row
 	// low, and the panel must not move while it plays.
@@ -109,18 +131,25 @@ func (m *Model) fitGraphDetail() {
 			lines = max(lines, longest)
 		}
 	}
-	m.graphDetailRows = graphDetailRows(lines, avail, diagram, card.H)
-	if m.graphDetailRows > 0 {
-		// One row stays blank between the diagram and the panel, and one under
-		// the panel: unless that row is what makes the diagram scroll, or what
-		// cuts the selected card.
-		blank := 1
-		left := avail - m.graphDetailRows - 1
-		if diagram < left || diagram > left && left > max(card.H, graphDetailMinGraph) {
-			blank = 2
+	return graphDetailRows(lines, avail, diagram, card.H)
+}
+
+// toggleDefinition shows or hides the selected type's definition and remembers
+// the choice.
+func (m Model) toggleDefinition() (tea.Model, tea.Cmd) {
+	word := "closed"
+	if !m.cli.Config.DefinitionShown() {
+		if word = "open"; m.definitionHeight() == 0 {
+			return m, m.toasts.Push(toast.Info, "no room for the definition")
 		}
-		m.graphVP.SetHeight(avail - m.graphDetailRows - blank)
 	}
+	m.cli.Config.Definition = word
+	m.graphVP.SetContent(m.renderGraph())
+	m.uncoverGraphCard()
+	if err := m.saveConfig(); err != nil {
+		return m, m.configSaveErrCmd(err)
+	}
+	return m, nil
 }
 
 // uncoverGraphCard scrolls up just enough for the whole selected card to show,

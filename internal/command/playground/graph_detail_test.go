@@ -36,6 +36,16 @@ func openSampleWithDSL(t *testing.T, name string, w, h int) tea.Model {
 	return m
 }
 
+// openWithDefinition is openSampleWithDSL for someone who keeps the selected
+// type's definition open.
+func openWithDefinition(t *testing.T, name string, w, h int) tea.Model {
+	t.Helper()
+	m := openSample(t, name, w, h)
+	m.(Model).cli.Config.Definition = "open"
+	m, _ = m.Update(modelLoadedMsg{modelID: "m", graph: sampleModelGraph(t, name), dsl: sampleDSL(t, name)})
+	return m
+}
+
 // words drops the line breaks and indents wrapping adds.
 func words(s string) string { return strings.Join(strings.Fields(ansi.Strip(s)), " ") }
 
@@ -109,7 +119,7 @@ func checkDefinition(t *testing.T, m Model, dsl string) {
 
 func TestSelectedTypeDefinitionSitsUnderTheDiagram(t *testing.T) {
 	dsl := sampleDSL(t, "github")
-	m := openSampleWithDSL(t, "github", 160, 45)
+	m := openWithDefinition(t, "github", 160, 45)
 	seen := map[string]bool{m.(Model).graphSel: true}
 	checkDefinition(t, m.(Model), dsl)
 	for range m.(Model).graphBounds {
@@ -125,7 +135,7 @@ func TestSelectedTypeDefinitionSitsUnderTheDiagram(t *testing.T) {
 // One window goes through the sizes: the panel is there while the diagram keeps
 // eight rows, and it never hides the selected card.
 func TestDefinitionAtEverySize(t *testing.T) {
-	m := openSampleWithDSL(t, "github", 150, 42)
+	m := openWithDefinition(t, "github", 150, 42)
 	for m.(Model).graphSel != "repo" {
 		m, _ = m.Update(key("tab"))
 	}
@@ -159,7 +169,7 @@ func TestDefinitionAtEverySize(t *testing.T) {
 // tab and after a resize whenever the body can hold it, and else starts in view.
 func TestTheSelectedCardIsWholeWheneverItFits(t *testing.T) {
 	for _, name := range []string{"github", "custom-roles"} {
-		m := openSampleWithDSL(t, name, 150, 42)
+		m := openWithDefinition(t, name, 150, 42)
 		check := func(after string) {
 			got := m.(Model)
 			b, ok := got.cardBounds(got.graphSel)
@@ -192,7 +202,7 @@ func TestTheSelectedCardIsWholeWheneverItFits(t *testing.T) {
 }
 
 func TestKeysScrollALongDefinition(t *testing.T) {
-	m := openSampleWithDSL(t, "github", 80, 24).(Model)
+	m := openWithDefinition(t, "github", 80, 24).(Model)
 	for m.graphSel != "repo" {
 		m = press(t, m, "tab")
 	}
@@ -211,7 +221,7 @@ func TestKeysScrollALongDefinition(t *testing.T) {
 }
 
 func TestDefineRowsHangUnderRelations(t *testing.T) {
-	m := openSampleWithDSL(t, "github", 150, 42).(Model)
+	m := openWithDefinition(t, "github", 150, 42).(Model)
 	for m.graphSel != "repo" {
 		m = press(t, m, "tab")
 	}
@@ -223,7 +233,7 @@ func TestDefineRowsHangUnderRelations(t *testing.T) {
 }
 
 func TestAResizeDropsAPressedCard(t *testing.T) {
-	m := openSampleWithDSL(t, "github", 150, 42).(Model)
+	m := openWithDefinition(t, "github", 150, 42).(Model)
 	x, y := regionAt(t, m, cardOf(t, m, "organization"))
 	m.guard = hit.Repeat{}
 	m = feed(t, m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
@@ -234,7 +244,7 @@ func TestAResizeDropsAPressedCard(t *testing.T) {
 
 func TestDefinitionNeedsRoomForTheDiagram(t *testing.T) {
 	for _, size := range [][2]int{{100, 16}, {60, 16}, {40, 10}} {
-		m := openSampleWithDSL(t, "github", size[0], size[1]).(Model)
+		m := openWithDefinition(t, "github", size[0], size[1]).(Model)
 		if m.graphDetailRows != 0 {
 			t.Errorf("%v: definition shown:\n%s", size, seen(m))
 		}
@@ -247,7 +257,7 @@ func TestDefinitionNeedsRoomForTheDiagram(t *testing.T) {
 // A diagram that scrolls anyway gives up one more row, so the panel does not
 // touch the command bar.
 func TestAScrollingDiagramLeavesARowUnderTheDefinition(t *testing.T) {
-	m := openSampleWithDSL(t, "github", 100, 24).(Model)
+	m := openWithDefinition(t, "github", 100, 24).(Model)
 	for m.graphSel != "team" {
 		m = press(t, m, "tab")
 	}
@@ -257,7 +267,7 @@ func TestAScrollingDiagramLeavesARowUnderTheDefinition(t *testing.T) {
 }
 
 func TestALongDefinitionScrolls(t *testing.T) {
-	m := openSampleWithDSL(t, "github", 80, 24).(Model)
+	m := openWithDefinition(t, "github", 80, 24).(Model)
 	for m.graphSel != "repo" {
 		m = press(t, m, "tab")
 	}
@@ -288,10 +298,10 @@ func TestALongDefinitionScrolls(t *testing.T) {
 
 // The card rise draws cards late and a row low; the definition stays put.
 func TestDefinitionHoldsStillWhileCardsRise(t *testing.T) {
-	settled := openSampleWithDSL(t, "github", 160, 45).(Model)
+	settled := openWithDefinition(t, "github", 160, 45).(Model)
 	prev := motion.Enable(true)
 	t.Cleanup(func() { motion.Enable(prev) })
-	rising := openSampleWithDSL(t, "github", 160, 45).(Model)
+	rising := openWithDefinition(t, "github", 160, 45).(Model)
 	if !rising.graphAnimating() {
 		t.Fatal("setup: the cards are not rising")
 	}
@@ -301,7 +311,7 @@ func TestDefinitionHoldsStillWhileCardsRise(t *testing.T) {
 }
 
 func TestClickOnTheDefinitionDoesNothing(t *testing.T) {
-	m := openSampleWithDSL(t, "github", 160, 45)
+	m := openWithDefinition(t, "github", 160, 45)
 	mm := m.(Model)
 	if mm.graphDetailRows == 0 {
 		t.Fatal("setup: no definition")
@@ -319,7 +329,7 @@ func TestClickOnTheDefinitionDoesNothing(t *testing.T) {
 }
 
 func TestDefinitionIsSanitised(t *testing.T) {
-	m := openSampleWithDSL(t, "github", 160, 45).(Model)
+	m := openWithDefinition(t, "github", 160, 45).(Model)
 	m.modelDSL = "type repo\n  relations\n    define a: [user] \x1b]0;pwned\x07 or " + strings.Repeat("世界", 80) + "\x1b[2J\n"
 	m.graphSel = "repo"
 	for _, w := range []int{14, 30, 81} {
@@ -340,7 +350,7 @@ func TestDefinitionIsSanitised(t *testing.T) {
 }
 
 func TestDefinitionFollowsTheModel(t *testing.T) {
-	m := openSampleWithDSL(t, "github", 160, 45)
+	m := openWithDefinition(t, "github", 160, 45)
 	dsl := strings.Replace(sampleDSL(t, "github"), "define admin:", "define superadmin:", 1)
 	m, _ = m.Update(modelLoadedMsg{modelID: "m2", graph: sampleModelGraph(t, "github"), dsl: dsl})
 	for m.(Model).graphSel != "repo" {
@@ -365,11 +375,11 @@ func TestDefinitionFollowsChangesDuringTheRise(t *testing.T) {
 		"model":  modelLoadedMsg{modelID: "n", graph: sampleModelGraph(t, "gdrive"), dsl: sampleDSL(t, "gdrive")},
 	} {
 		t.Run(name, func(t *testing.T) {
-			settled := openSampleWithDSL(t, "github", 160, 45)
+			settled := openWithDefinition(t, "github", 160, 45)
 			settled, _ = settled.Update(msg)
 			prev := motion.Enable(true)
 			t.Cleanup(func() { motion.Enable(prev) })
-			rising := openSampleWithDSL(t, "github", 160, 45)
+			rising := openWithDefinition(t, "github", 160, 45)
 			if r := rising.(Model); !r.graphAnimating() {
 				t.Fatal("setup: the cards are not rising")
 			}
@@ -391,7 +401,7 @@ func TestModelScreenWithNothingToDefine(t *testing.T) {
 	assert.NotEmpty(t, none.viewString())
 	assert.Zero(t, none.graphDetailRows, "no types")
 
-	unpicked := openSampleWithDSL(t, "github", 160, 45).(Model)
+	unpicked := openWithDefinition(t, "github", 160, 45).(Model)
 	unpicked.graphSel = ""
 	unpicked.resize()
 	unpicked.renderGraph()
@@ -402,7 +412,7 @@ func TestModelScreenWithNothingToDefine(t *testing.T) {
 // With room for the longest definition, moving the selection moves neither the
 // panel nor the diagram above it.
 func TestDefinitionPanelKeepsItsHeight(t *testing.T) {
-	m := openSampleWithDSL(t, "github", 160, 45).(Model)
+	m := openWithDefinition(t, "github", 160, 45).(Model)
 	rows, height := m.graphDetailRows, m.graphVP.Height()
 	require.Positive(t, rows)
 	top := m.graphBounds[0].Y
@@ -412,4 +422,52 @@ func TestDefinitionPanelKeepsItsHeight(t *testing.T) {
 		assert.Equal(t, height, m.graphVP.Height(), m.graphSel)
 		assert.Equal(t, top, m.graphBounds[0].Y, m.graphSel)
 	}
+}
+
+// The definition is hidden until it is asked for, and stays as it was left.
+func TestTheDefinitionIsHiddenUntilAskedFor(t *testing.T) {
+	m := openSampleWithDSL(t, "github", 174, 32).(Model)
+	require.NotEmpty(t, m.graphSel)
+	assert.Zero(t, m.graphDetailRows)
+	assert.Equal(t, m.graphBodyHeight(), m.graphVP.Height(), "the diagram has all the rows")
+	assert.Contains(t, statusRow(m), "d definition")
+
+	ways := map[string]func(Model) Model{
+		"key":  func(m Model) Model { return press(t, m, "d") },
+		"hint": func(m Model) Model { return clickText(t, m, "definition") },
+		"palette": func(m Model) Model {
+			for _, name := range []string{"Show the type's definition", "Hide the type's definition"} {
+				if row, ok := paletteRow(m, name); ok {
+					nm, _ := row.run(m)
+					return nm.(Model)
+				}
+			}
+			t.Fatal("no palette row")
+			return m
+		},
+	}
+	for name, toggle := range ways {
+		shown := toggle(m)
+		assert.Contains(t, belowDiagram(shown), "type "+shown.graphSel, name)
+		assert.Equal(t, "open", shown.cli.Config.Definition, name)
+		assert.Contains(t, statusRow(shown), "d hide definition", name)
+
+		hidden := toggle(shown)
+		assert.Zero(t, hidden.graphDetailRows, name)
+		assert.Equal(t, "closed", hidden.cli.Config.Definition, name)
+	}
+
+	shown := press(t, m, "d")
+	assert.Zero(t, clickText(t, shown, "▾ hide").graphDetailRows, "its own button")
+}
+
+func TestTheDefinitionKeyWithNothingToShow(t *testing.T) {
+	small := press(t, openSampleWithDSL(t, "github", 40, 10).(Model), "tab")
+	assert.NotContains(t, strings.Join(small.actionHints(), "|"), "definition")
+	small = press(t, small, "d")
+	assert.Contains(t, seen(small), "No room for the definition")
+	assert.Empty(t, small.cli.Config.Definition, "nothing is saved")
+
+	cost := press(t, press(t, openSampleWithDSL(t, "github", 174, 32).(Model), "v"), "d")
+	assert.Empty(t, cost.cli.Config.Definition, "the cost view has no definition")
 }

@@ -850,7 +850,7 @@ func cardOf(t *testing.T, m Model, typ string) string {
 }
 
 func TestCardsAreSelectedHoveredAndExpandedByPointer(t *testing.T) {
-	m := openSampleWithDSL(t, "github", 150, 42).(Model)
+	m := openWithDefinition(t, "github", 150, 42).(Model)
 	org := cardOf(t, m, "organization")
 	require.Contains(t, regionIDs(m), org)
 

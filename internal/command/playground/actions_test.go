@@ -180,7 +180,7 @@ func TestAnActionDoesTheSameFromItsButtonItsRowAndItsKey(t *testing.T) {
 					// Nothing to scroll in a short body, and the highlighted profile is
 					// the one in use.
 					if a.key != "J" && a.key != "K" && a.name != "Switch to the profile" {
-						assert.True(t, want != was || cmd != nil, "%q does nothing", a.key)
+						assert.True(t, want != was || cmd != nil || nm.(Model).graphSel != first.graphSel, "%q does nothing", a.key)
 					}
 
 					byRow := state(t)

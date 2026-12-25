@@ -72,7 +72,7 @@ func TestTheNextTypeIsInThePaletteWhileOneIsSelected(t *testing.T) {
 }
 
 func TestScrollingTheDefinitionIsHintedOnlyWhenItScrolls(t *testing.T) {
-	m := openSampleWithDSL(t, "github", 150, 42).(Model)
+	m := openWithDefinition(t, "github", 150, 42).(Model)
 	hinted := func(m Model) bool { return strings.Contains(strings.Join(m.actionHints(), "|"), "J/K") }
 	assert.False(t, hinted(m), "no type is selected")
 

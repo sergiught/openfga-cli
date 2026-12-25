@@ -11,6 +11,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
@@ -129,7 +130,8 @@ func (m *Model) longestDefinition(w int) int {
 
 const (
 	// definitionPad is the blank columns either side of the definition, and
-	// definitionRows the blank rows above and below it together.
+	// definitionRows the rows above and below it together: the first holds what
+	// hides it, the last is blank.
 	definitionPad  = 2
 	definitionRows = 2
 	// graphDetailMinGraph is the rows the diagram keeps for itself.
@@ -173,12 +175,14 @@ func (m Model) definitionPanel(w int) string {
 	bar := strings.Split(at.bar, "\n")
 	pad := strings.Repeat(" ", definitionPad)
 	rows := make([]string, 0, m.graphDetailRows)
+	hide := icons.ASCII("▾ hide")
 	// Mono has no surfaces: a rule marks where the panel starts.
-	first := ""
+	edge := " "
 	if style.Active.Name == "mono" {
-		first = style.Faint.Render(strings.Repeat("─", w))
+		edge = "─"
 	}
-	rows = append(rows, first)
+	edge = strings.Repeat(edge, max(0, w-lipgloss.Width(hide)-1-definitionPad))
+	rows = append(rows, style.Faint.Render(edge)+hit.Mark("key:d", style.Faint.Render(" "+hide+pad)))
 	for i := range view {
 		line := ""
 		if top+i < len(lines) {
