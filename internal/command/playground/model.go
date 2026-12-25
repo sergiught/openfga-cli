@@ -281,8 +281,6 @@ type Model struct {
 	apiLogHScroll int  // horizontal scroll offset for the selected row's URL
 	apiLogTab     int  // active detail sub-section (index into apiLogTabs)
 	apiLogPretty  bool // pretty-print JSON bodies in the detail pane
-	apiLogVP      viewport.Model
-	apiLogVPInit  bool
 
 	width, height int
 	ready         bool
@@ -670,6 +668,9 @@ type Model struct {
 	tupleIndex      map[string]int
 	tupleNameWidths [3]int
 	tuplesDrawn     time.Time
+	// API Logs.
+	apiLogTop  int             // the newest-first place of the list's first row
+	apiLogBody *apiLogRendered // the body the panel last coloured and wrapped
 }
 
 // workbench is the Tests-section state for a seeded `model test --playground`
@@ -770,6 +771,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		section:      secProfiles,
 		apiLogPretty: true,
 		apiLogDrawn:  &apiLogFrame{},
+		apiLogBody:   &apiLogRendered{},
 		apiLogTab:    apiLogTabRespBody,
 		version:      cli.Version,
 		server:       version.Server(),
@@ -1319,12 +1321,6 @@ func (m *Model) resize() {
 				m.resVP.SetXOffset(x)
 			}
 		}
-	}
-	// API Logs detail viewport follows the same list/detail split; resize it
-	// (preserving scroll) so the response body stays scrollable after a
-	// terminal resize.
-	if m.apiLogVPInit {
-		m.refreshAPILogVP()
 	}
 	// Async loads (assertions, etc.) call resize() too, at the same terminal
 	// size — only a change of the form's width (the terminal's, or between one
@@ -2210,9 +2206,6 @@ func (m *Model) redraw() {
 	}
 	if m.showRes {
 		m.refreshResVP()
-	}
-	if m.apiLogVPInit {
-		m.refreshAPILogVP()
 	}
 }
 

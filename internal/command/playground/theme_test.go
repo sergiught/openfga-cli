@@ -83,7 +83,6 @@ func themeStates() []themeState {
 			mm := m.(Model)
 			mm.recorder = apilog.NewRecorder(apiLogHistory)
 			mm.recorder.Add(sampleEntry())
-			mm.refreshAPILogVP()
 			return mm
 		}},
 	)

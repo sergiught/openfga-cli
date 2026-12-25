@@ -8,6 +8,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 func apiLogsUI() sectionUI {
@@ -26,7 +27,7 @@ func apiLogActions() []action {
 		moveRows("b/f/space", "page the section"),
 		moveRows("←→", "scroll the URL"),
 		{key: "v", label: "raw/pretty", name: "Raw or pretty bodies", words: "json format", help: [2]string{"v", "pretty / raw bodies"}, when: func(m Model) bool { return m.apiLogTabIsBody() && m.apiLogDetailDrawn() }},
-		{key: "x", label: "clear", name: "Clear API logs", words: "delete remove empty", help: [2]string{"x", "clear the log"}, on: onSelected, at: inTitle, asks: true, anywhere: func(m Model) bool { return m.hasRow() }},
+		{key: "x", label: "clear", name: "Clear API logs", words: "delete remove empty", help: [2]string{"x", "clear the log"}, on: onSelected, at: inTitle, asks: true, anywhere: func(m Model) bool { return m.recorder != nil && m.recorder.Len() > 0 }},
 		moveRows("wheel", "scroll list or body"),
 	}
 }
@@ -37,8 +38,7 @@ func apiLogsPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
 	n, _ := strconv.Atoi(arg)
 	switch {
 	case kind == "do" && name == "tab":
-		m.apiLogTab, m.focus = n, shell.FocusPanel
-		m.refreshAPILogVP()
+		m.apiLogTab, m.panelOff, m.focus = n, 0, shell.FocusPanel
 	case kind == "do" && name == "log":
 		return handled(m.pressLogRow(n))
 	default:
@@ -55,49 +55,83 @@ func (m Model) pressLogRow(n int) (tea.Model, tea.Cmd) {
 	if m.recorder == nil || d == nil {
 		return m, nil
 	}
+	m.syncAPILog()
 	entries, total := m.recorder.Since(0)
 	idx := d.first + n + total - d.total
 	if idx >= len(entries) {
 		return m, nil
 	}
 	m.focus = shell.FocusPanel
-	if idx == m.apiLogSel && total == m.apiLogTotal {
+	if idx == m.apiLogSel {
 		return m.sendKey("enter")
 	}
 	m.selectAPILog(idx)
 	return m, nil
 }
 
-// selectAPILog selects the entry idx places from the newest.
-func (m *Model) selectAPILog(idx int) {
-	_, m.apiLogTotal = m.recorder.Since(0)
-	moved := idx != m.apiLogSel
-	m.apiLogSel = idx
-	if moved {
-		m.apiLogHScroll = 0
+// syncAPILog takes in the requests recorded since the last call. Someone who has
+// moved or scrolled stays on the entries they were on; otherwise the view stays
+// on the newest.
+func (m *Model) syncAPILog() {
+	if m.recorder == nil {
+		return
 	}
-	m.refreshAPILogVP()
-	if moved {
-		m.apiLogVP.GotoTop()
+	_, total := m.recorder.Since(m.apiLogTotal)
+	added := total - m.apiLogTotal
+	m.apiLogTotal = total
+	if m.section != secAPILogs || added == 0 || m.apiLogSel == 0 && m.apiLogTop == 0 && m.panelOff == 0 {
+		return
+	}
+	m.apiLogSel = max(min(m.apiLogSel+added, m.recorder.Len()-1), 0)
+	m.apiLogTop += added
+}
+
+// apiLogListRows is how many requests the list shows at once.
+func (m Model) apiLogListRows() int {
+	_, h := m.contentSize()
+	h -= apiLogURLHeaderLines
+	if h >= 2 {
+		h-- // the column header
+	}
+	return max(h, 1)
+}
+
+// apiLogStart is the list's first row, kept in range of n entries.
+func (m Model) apiLogStart(n, rows int) int { return max(min(m.apiLogTop, n-rows), 0) }
+
+// selectAPILog selects the entry idx places from the newest and brings it into
+// view.
+func (m *Model) selectAPILog(idx int) {
+	if idx != m.apiLogSel {
+		m.apiLogSel, m.apiLogHScroll = idx, 0
+	}
+	rows := m.apiLogListRows()
+	start := m.apiLogStart(m.recorder.Len(), rows)
+	m.apiLogTop = max(min(start, idx), idx-rows+1)
+}
+
+// dragAPILog puts the list's scrollbar thumb at row y of it.
+func (m *Model) dragAPILog(y int) {
+	if m.recorder != nil {
+		m.apiLogTop = widget.ScrollAt(y, m.apiLogListRows(), m.recorder.Len())
 	}
 }
 
 func apiLogsWheel(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool) {
-	switch {
-	case h.ID == "list:apilog":
-		dir := "down"
-		if rows < 0 {
-			dir = "up"
-		}
-		return handled(m.handleSectionKey(dir, keyMsg(dir)))
-	case h.ID == "scroll:apilog" && rows < 0:
-		m.apiLogVP.ScrollUp(wheelRows)
-	case h.ID == "scroll:apilog":
-		m.apiLogVP.ScrollDown(wheelRows)
-	default:
+	if m.recorder == nil || h.ID != "list:apilog" && h.ID != "scrollbar:apilog" {
 		return m, nil, false
 	}
+	n, shown := m.recorder.Len(), m.apiLogListRows()
+	m.apiLogTop = max(min(m.apiLogStart(n, shown)+rows, n-shown), 0)
 	return handled(m, nil)
+}
+
+// apiLogPage is how many rows of the body are in view.
+func (m Model) apiLogPage() int {
+	if p := m.sidePanel(); p != nil {
+		return m.sh.PanelRows(p)
+	}
+	return 1
 }
 
 func apiLogsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
@@ -105,100 +139,69 @@ func apiLogsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	if m.recorder == nil {
 		return handled(m, nil)
 	}
+	m.syncAPILog()
 	entries := m.recorder.Snapshot()
 	switch key {
 	case "up", "k":
-		if m.apiLogSel > 0 {
-			m.apiLogSel--
-			m.apiLogHScroll = 0
-			m.refreshAPILogVP()
-			m.apiLogVP.GotoTop()
+		if len(entries) > 0 {
+			m.selectAPILog(max(m.apiLogSel-1, 0))
 		}
-		return handled(m, nil)
 	case "down", "j":
-		if m.apiLogSel < len(entries)-1 {
-			m.apiLogSel++
-			m.apiLogHScroll = 0
-			m.refreshAPILogVP()
-			m.apiLogVP.GotoTop()
+		if len(entries) > 0 {
+			m.selectAPILog(min(m.apiLogSel+1, len(entries)-1))
 		}
-		return handled(m, nil)
+	case "pgdown", "pgup", "home", "g", "end", "G":
+		// The request list pages and jumps like every other list; f/b/space
+		// still page the detail below it.
+		if len(entries) > 0 {
+			_, h := m.contentSize()
+			m.selectAPILog(listJump(key, m.apiLogSel, len(entries), h))
+		}
 	case "J":
-		// Scroll the detail section down (j/k and the arrows drive the list,
-		// so the body gets its own keys).
-		m.apiLogVP.ScrollDown(apiLogScrollStep)
-		return handled(m, nil)
+		// j/k and the arrows drive the list, so the body gets its own keys.
+		m.scrollPanel(apiLogScrollStep)
 	case "K":
-		m.apiLogVP.ScrollUp(apiLogScrollStep)
-		return handled(m, nil)
+		m.scrollPanel(-apiLogScrollStep)
+	case "f", "space":
+		m.scrollPanel(m.apiLogPage())
+	case "b":
+		m.scrollPanel(-m.apiLogPage())
+	case "ctrl+d":
+		m.scrollPanel(max(m.apiLogPage()/2, 1))
+	case "ctrl+u":
+		m.scrollPanel(-max(m.apiLogPage()/2, 1))
 	case "tab":
-		// Cycle the detail sub-section (Req/Resp headers/body); the section
-		// keeps across entry changes so you can compare the same part.
-		m.apiLogTab = (m.apiLogTab + 1) % len(apiLogTabs)
-		m.refreshAPILogVP()
-		m.apiLogVP.GotoTop()
-		return handled(m, nil)
+		// The section stays across entry changes, to compare the same part.
+		m.apiLogTab, m.panelOff = (m.apiLogTab+1)%len(apiLogTabs), 0
 	case "shift+tab":
-		m.apiLogTab = (m.apiLogTab + len(apiLogTabs) - 1) % len(apiLogTabs)
-		m.refreshAPILogVP()
-		m.apiLogVP.GotoTop()
-		return handled(m, nil)
+		m.apiLogTab, m.panelOff = (m.apiLogTab+len(apiLogTabs)-1)%len(apiLogTabs), 0
 	case "left":
 		// Scroll the selected row's URL left so the start comes back.
-		m.apiLogHScroll -= apiLogHStep
-		if m.apiLogHScroll < 0 {
-			m.apiLogHScroll = 0
-		}
-		return handled(m, nil)
+		m.apiLogHScroll = max(m.apiLogHScroll-apiLogHStep, 0)
 	case "right":
 		// Scroll the selected row's URL right to read a long path in full.
 		if pathLen := m.selectedAPILogPathLen(entries); m.apiLogHScroll+apiLogHStep <= pathLen {
 			m.apiLogHScroll += apiLogHStep
 		}
-		return handled(m, nil)
-	case "pgdown", "pgup", "home", "g", "end", "G":
-		// The request list pages and jumps like every other list; f/b/space
-		// still page the detail below it.
-		_, h := m.contentSize()
-		if sel := listJump(key, m.apiLogSel, len(entries), h); sel != m.apiLogSel {
-			m.apiLogSel = sel
-			m.apiLogHScroll = 0
-			m.refreshAPILogVP()
-			m.apiLogVP.GotoTop()
-		}
-		return handled(m, nil)
-	case "f", "space":
-		m.apiLogVP.PageDown()
-		return handled(m, nil)
-	case "b":
-		m.apiLogVP.PageUp()
-		return handled(m, nil)
-	case "ctrl+d":
-		m.apiLogVP.HalfPageDown()
-		return handled(m, nil)
-	case "ctrl+u":
-		m.apiLogVP.HalfPageUp()
-		return handled(m, nil)
 	case "v":
-		m.apiLogPretty = !m.apiLogPretty
-		m.refreshAPILogVP()
-		m.apiLogVP.GotoTop()
+		m.apiLogPretty, m.panelOff = !m.apiLogPretty, 0
 		if m.apiLogPretty {
 			m.status = "pretty bodies"
 		} else {
 			m.status = "raw bodies"
 		}
-		return handled(m, nil)
 	case "x":
-		m.confirm = &confirmAction{action: "Clear", subject: "API logs", run: func(m *Model) tea.Cmd {
+		if len(entries) == 0 {
+			break
+		}
+		m.confirm = &confirmAction{action: "Clear", subject: plural(len(entries), "request") + " from the API log", run: func(m *Model) tea.Cmd {
 			m.recorder.Clear()
-			m.apiLogSel, m.apiLogHScroll = 0, 0
-			m.refreshAPILogVP()
-			m.apiLogVP.GotoTop()
+			m.apiLogSel, m.apiLogTop, m.apiLogHScroll, m.panelOff = 0, 0, 0, 0
 			m.status = "cleared API logs"
 			return nil
 		}}
-		return handled(m, nil)
+	default:
+		return m, nil, false
 	}
-	return m, nil, false
+	return handled(m, nil)
 }

@@ -136,7 +136,6 @@ func TestNarrowAPILogsKeepEndpointKindAtWidth90(t *testing.T) {
 	m.recorder = apilog.NewRecorder(apiLogHistory)
 	m.recorder.Add(longPathEntry("/stores/01MA55ABCDEFGHJKMNPQRSGB9Q/authorization-models/01MA55ABCDEFGHJKMNPQRSGB9Q/assertions/01MA55ABCDEFGHJKMNPQRSGB9Q"))
 	m.section, m.focus = secAPILogs, shell.FocusPanel
-	m.refreshAPILogVP()
 	v := ansi.Strip(m.apiLogsBody())
 	if !strings.Contains(v, "assertions") {
 		t.Errorf("the endpoint kind must stay visible:\n%s", v)
@@ -172,7 +171,6 @@ func TestAPILogPageStepIsTheVisibleListRows(t *testing.T) {
 	m := apiLogModel(entries...)
 	m.focus = shell.FocusPanel
 	m.sh.SetSize(140, 30)
-	m.refreshAPILogVP()
 	_, h := m.contentSize()
 	rows := h - apiLogURLHeaderLines - 1 // the column header takes a row too
 	tm, _ := m.handleSectionKey("pgdown", key("pgdown"))
@@ -269,7 +267,6 @@ func TestNarrowAPILogListFitsThePane(t *testing.T) {
 	for _, width := range []int{40, 60, 70} {
 		m := apiLogModel(sampleEntry(), sampleEntry())
 		m.sh.SetSize(width, 30)
-		m.refreshAPILogVP()
 		w, _ := m.contentSize()
 		for _, l := range strings.Split(ansi.Strip(m.apiLogsBody()), "\n") {
 			if lipgloss.Width(l) > w {

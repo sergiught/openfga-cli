@@ -640,7 +640,6 @@ func TestGlyphsOffNoGlyphs(t *testing.T) {
 	lm := om
 	lm.recorder = apilog.NewRecorder(apiLogHistory)
 	lm.recorder.Add(sampleEntry())
-	lm.refreshAPILogVP()
 	lt, _ := tea.Model(lm).Update(key("9"))
 	check("api logs with an entry", ansi.Strip(lt.(Model).viewString()))
 	for _, sec := range []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"} {

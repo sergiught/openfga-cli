@@ -41,7 +41,6 @@ func logsModel(t *testing.T, w int) Model {
 	m.recorder = apilog.NewRecorder(apiLogHistory)
 	m.recorder.Add(sampleEntry())
 	m = sectionOf(m, secAPILogs)
-	m.refreshAPILogVP()
 	return m
 }
 

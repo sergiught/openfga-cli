@@ -13,10 +13,12 @@ import (
 )
 
 // Panel is what stands beside the list, or over it in a narrow window: a
-// heading, and under it Body, Buttons and After, which scroll together. Body and
-// After are wrapped by the caller to PanelSize; wider lines are cut.
+// heading, and under it Head, which stays, and Body, Buttons and After, which
+// scroll together under it. Head, Body and After are wrapped by the caller to
+// PanelSize; wider lines are cut.
 type Panel struct {
 	Title, Body string
+	Head        string
 	Buttons     []widget.Button
 	After       string
 	Closable    bool // the heading has a ×
@@ -82,8 +84,25 @@ func (s *Shell) PanelMaxScroll(p *Panel) int {
 	if p == nil {
 		return 0
 	}
-	w, h := s.PanelSize()
-	return max(len(panelContent(p, w))-h, 0)
+	w, _ := s.PanelSize()
+	return max(len(panelContent(p, w))-s.PanelRows(p), 0)
+}
+
+// PanelRows is how many rows of p's content are in view at once.
+func (s *Shell) PanelRows(p *Panel) int {
+	_, h := s.PanelSize()
+	return h - len(s.panelHead(p))
+}
+
+// panelHead is the rows of p that stay, with a blank under them, cut so that one
+// row of content is left.
+func (s *Shell) panelHead(p *Panel) []string {
+	if p == nil || p.Head == "" {
+		return nil
+	}
+	_, h := s.PanelSize()
+	rows := strings.Split(strings.TrimRight(p.Head, "\n")+"\n", "\n")
+	return rows[:min(len(rows), h-1)]
 }
 
 // panelContent is what scrolls in p, row by row, a blank between its parts.
@@ -107,6 +126,8 @@ func (s *Shell) renderPanel(rows int) []string {
 	under, below := s.panelChrome()
 
 	content := panelContent(p, w)
+	head := s.panelHead(p)
+	h -= len(head)
 	offset := min(max(p.Scroll, 0), max(len(content)-h, 0))
 	var bar []string
 	if v := widget.Scrollbar(h, len(content), offset); v != "" {
@@ -128,6 +149,9 @@ func (s *Shell) renderPanel(rows int) []string {
 	out := []string{row(s.panelMark(), s.panelHeading(w), " ")}
 	for range under {
 		out = append(out, row(" ", "", " "))
+	}
+	for _, line := range head {
+		out = append(out, row(" ", line, " "))
 	}
 	for i := range h {
 		text, end := "", " "

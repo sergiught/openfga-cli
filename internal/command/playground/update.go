@@ -1178,17 +1178,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case apiLogMsg:
 		tick := m.noteRateLimit()
-		added := 0
-		if m.recorder != nil {
-			_, total := m.recorder.Since(m.apiLogTotal)
-			added, m.apiLogTotal = total-m.apiLogTotal, total
-		}
-		if m.section == secAPILogs {
-			if m.apiLogSel > 0 {
-				m.apiLogSel += added // keep the pinned entry selected as newer ones arrive
-			}
-			m.refreshAPILogVP()
-		}
+		m.syncAPILog()
 		return m, tick
 
 	default:
@@ -1631,7 +1621,6 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		}
 		if m.detailShown() {
 			m.detailFull = false
-			m.refreshAPILogVP()
 			return m, nil
 		}
 		if m.section == secModel && m.opt.view != optNone {
@@ -1939,11 +1928,9 @@ func (m Model) onEnterSection() (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 	case secAPILogs:
-		m.apiLogSel = 0
-		m.apiLogHScroll = 0
+		m.apiLogSel, m.apiLogTop, m.apiLogHScroll, m.panelOff = 0, 0, 0, 0
 		m.apiLogTab = apiLogTabRespBody
-		m.refreshAPILogVP()
-		m.apiLogVP.GotoTop()
+		m.syncAPILog()
 		return m, nil
 	}
 	return m, nil

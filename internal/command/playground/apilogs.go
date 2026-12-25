@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 
-	"charm.land/bubbles/v2/viewport"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -24,6 +23,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 // apiLogHistory caps how many requests the API Logs view retains per session.
@@ -32,11 +32,11 @@ const apiLogHistory = 200
 // apiLogHStep is how many columns ←/→ shift the selected row's URL per press.
 const apiLogHStep = 6
 
-// apiLogScrollStep is how many lines j/k scroll the detail viewport per press.
+// apiLogScrollStep is how many lines J/K scroll the body per press.
 const apiLogScrollStep = 3
 
 // apiLogURLHeaderLines is how many rows the base-API-URL header above the list
-// occupies (kept in sync with apiLogsBody and refreshAPILogVP's height math).
+// occupies.
 const apiLogURLHeaderLines = 1
 
 // urlPath returns the path of a captured request URL (e.g. /stores/…), or the
@@ -147,23 +147,90 @@ func (m Model) apiLogsBody() string {
 	return hit.Area("list:apilog", lipgloss.NewStyle().Width(w).Height(h).Render(ansi.Truncate(urlHeader, w, "…")+"\n"+list))
 }
 
-// apiLogsPanel is the selected request: its status line and section tabs over
-// the section's content, which scrolls under them.
+// apiLogsPanel is the selected request: its status line and section tabs, which
+// stay, over the section's content, which scrolls.
 func apiLogsPanel(m Model, w, _ int) *shell.Panel {
 	entries, _ := m.recorder.Since(0)
 	if len(entries) == 0 {
 		return nil
 	}
 	e := entries[len(entries)-1-max(min(m.apiLogSel, len(entries)-1), 0)]
-	card := apiLogDetailHeader(e, m.apiLogTab, w) + "\n\n" + m.apiLogVP.View()
+	method := safeText(e.Method)
 	return &shell.Panel{
-		Title: safeText(e.Method) + " " + safeText(urlPath(e.URL)),
-		Body:  hit.Area("scroll:apilog", lipgloss.NewStyle().Width(w).Render(style.WrapID(card, w))),
+		// The heading's × and a space take the rest of its row.
+		Title: method + " " + apiLogElidePath(safeText(urlPath(e.URL)), w-lipgloss.Width(method)-3),
+		Head:  style.WrapID(apiLogDetailHeader(e, m.apiLogTab, w), w),
+		Body:  m.apiLogContent(e, w),
 	}
 }
 
-// apiLogMinPathW is the path columns a row keeps before it drops its timestamp.
+// apiLogRendered is a body as last coloured and wrapped, and what it was made
+// from: that is too much work to repeat on every draw.
+type apiLogRendered struct {
+	raw    []byte
+	pretty bool
+	w      int
+	theme  string
+	out    string
+}
+
+// apiLogContent is the open section of e, wrapped to w columns.
+func (m Model) apiLogContent(e apilog.Entry, w int) string {
+	wrap := func() string {
+		return wrapKeepIndent(strings.ReplaceAll(apiLogSection(e, m.apiLogPretty, m.apiLogTab), "\t", "    "), w)
+	}
+	raw := e.ReqBody
+	if m.apiLogTab == apiLogTabRespBody {
+		raw = e.RespBody
+	}
+	c := m.apiLogBody
+	if c == nil || e.Err != "" || !m.apiLogTabIsBody() {
+		return wrap()
+	}
+	theme := colorJSON(`{"a":"",1}`) // changes with the colours
+	if c.out == "" || c.pretty != m.apiLogPretty || c.w != w || c.theme != theme || !bytes.Equal(c.raw, raw) {
+		*c = apiLogRendered{raw: raw, pretty: m.apiLogPretty, w: w, theme: theme, out: wrap()}
+	}
+	return c.out
+}
+
+// apiLogMinPathW is the path columns a row keeps before it stops lining its
+// columns up.
 const apiLogMinPathW = 8
+
+// apiLogPathRoom is the path columns below which a column is dropped for the
+// path's sake: the duration first, then the time.
+const apiLogPathRoom = 26
+
+const (
+	apiLogTimeW     = 8 // 15:04:05
+	apiLogMethodW   = 6 // DELETE
+	apiLogStatusW   = 6 // "status", or "200 ×2"
+	apiLogDurationW = 8 // "duration"
+)
+
+// apiLogColumns is which columns a row of width cells has, and how wide its
+// path is.
+func apiLogColumns(width int) (withTime, withDuration bool, pathW int) {
+	pathW = width - apiLogMethodW - apiLogStatusW - 4
+	withTime, withDuration = true, true
+	if pathW-apiLogTimeW-apiLogDurationW-4 < apiLogPathRoom {
+		withDuration = false
+	}
+	if !withDuration && pathW-apiLogTimeW-2 < apiLogPathRoom {
+		withTime = false
+	}
+	if withTime {
+		pathW -= apiLogTimeW + 2
+	}
+	if withDuration {
+		pathW -= apiLogDurationW + 2
+	}
+	return withTime, withDuration, pathW
+}
+
+// padTo pads s with spaces to w cells.
+func padTo(s string, w int) string { return s + strings.Repeat(" ", max(w-lipgloss.Width(s), 0)) }
 
 // apiLogRowSelected marks the current row with a thick left bar (mirroring the
 // list component's selection treatment); apiLogRowNormal indents other rows to
@@ -179,12 +246,10 @@ func apiLogRowSelectedStyle() lipgloss.Style {
 
 var apiLogRowNormal = lipgloss.NewStyle().Padding(0, 0, 0, 2)
 
-// apiLogList renders compact request rows, newest first, windowed to fit h
-// lines around the current selection. width is the list pane width.
+// apiLogList renders compact request rows, newest first, in h lines from the
+// list's first row on. width is the list pane width.
 func (m Model) apiLogList(entries []apilog.Entry, sel, width, h int) string {
-	if h < 1 {
-		h = 1
-	}
+	h = max(h, 1)
 	// A faint column header takes the first line (when there is room for it);
 	// the rows window into the rest.
 	withHeader := h >= 2
@@ -192,26 +257,16 @@ func (m Model) apiLogList(entries []apilog.Entry, sel, width, h int) string {
 		h--
 	}
 	n := len(entries)
-	start := 0
-	if n > h {
-		start = sel - h/2
-		if start < 0 {
-			start = 0
-		}
-		if start > n-h {
-			start = n - h
-		}
-	}
-	end := start + h
-	if end > n {
-		end = n
+	start := m.apiLogStart(n, h)
+	end := min(start+h, n)
+	var bar []string
+	if v := widget.Scrollbar(h, n, start); v != "" {
+		bar = strings.Split(v, "\n")
+		width = max(width-1, 1)
 	}
 	// Both row styles spend 2 columns on the bar/padding, so lay out the row
 	// content in the remaining width.
-	cw := width - 2
-	if cw < 1 {
-		cw = 1
-	}
+	cw := max(width-2, 1)
 	if d := m.apiLogDrawn; d != nil {
 		d.top, d.rows, d.first = apiLogURLHeaderLines, end-start, start
 		if withHeader {
@@ -235,87 +290,82 @@ func (m Model) apiLogList(entries []apilog.Entry, sel, width, h int) string {
 			tint := style.SelectionTint(m.focus == shell.FocusPanel)
 			row = style.TintRows(apiLogRowSelectedStyle().Render(row), width, tint)
 		} else {
-			// Padded, so a press past the end of the path still selects it.
-			row = lipgloss.NewStyle().Width(width).Render(apiLogRowNormal.Render(row))
+			// Padded, so a press past the end of the row still selects it.
+			row = padTo(apiLogRowNormal.Render(row), width)
 		}
 		b.WriteString(hit.Mark("do:log:"+strconv.Itoa(i-start), row))
+		if bar != nil {
+			b.WriteString(hit.Area("scrollbar:apilog", bar[i-start]))
+		}
 		b.WriteByte('\n')
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// apiLogHeader is the faint column header over the request rows: the same
-// order as apiLogRow (time, method, path, status), with the time column dropped
-// on a narrow list exactly when the rows drop it.
+// apiLogHeader is the faint column header over the request rows, with the
+// columns apiLogRow has at this width.
 func apiLogHeader(width int) string {
-	const statusW = 3 // a status code or "ERR"
-	head := "time     method "
-	if width-statusW-1-lipgloss.Width(head) < apiLogMinPathW {
-		head = "method "
+	withTime, withDuration, pathW := apiLogColumns(width)
+	if pathW < apiLogMinPathW {
+		return style.Faint.Render(ansi.Truncate(padTo("method path", width-len("status"))+"status", width, ""))
 	}
-	status := "status"
-	left := ansi.Truncate(head+"path", max(width-len(status)-1, 1), "")
-	pad := max(width-lipgloss.Width(left)-len(status), 1)
-	return style.Faint.Render(left + strings.Repeat(" ", pad) + status)
+	head := padTo("method", apiLogMethodW) + "  " + padTo("path", pathW) + "  " + padTo("status", apiLogStatusW)
+	if withTime {
+		head = padTo("time", apiLogTimeW) + "  " + head
+	}
+	if withDuration {
+		head += "  duration"
+	}
+	return style.Faint.Render(head)
 }
 
-// apiLogRow renders one compact row within width: a faint timestamp and method
-// on the left, then the request path, then the status and latency right-aligned
-// so the columns line up down the list. hscroll shifts the path left so a long
-// URL can be read in full with the ←/→ keys.
+// apiLogRow renders one request within width. hscroll shifts the path left so a
+// long URL can be read in full with the ←/→ keys.
 func apiLogRow(e apilog.Entry, width, hscroll int) string {
 	path := elideULIDs(safeText(urlPath(e.URL)))
-	// The latency lives in the detail pane; the list shows just the status (plus
-	// a compact retry marker) so the URL gets as much room as possible.
-	// The retry marker sits before the status so the status column stays
-	// right-aligned down the list regardless of whether a row retried.
-	right := statusLabel(e)
+	status := statusLabel(e)
 	if e.Attempt > 1 {
-		right = style.Faint.Render(fmt.Sprintf("%s%d ", retryMark(), e.Attempt)) + right
+		mark := fmt.Sprintf("%s%d", retryMark(), e.Attempt)
+		if lipgloss.Width(status)+1+lipgloss.Width(mark) <= apiLogStatusW {
+			mark = " " + mark
+		}
+		status += style.Faint.Render(mark)
 	}
-	prefix := style.Faint.Render(localClock(e.Time)) + " " + methodLabel(e.Method) + " "
-	// On a narrow list the timestamp goes first, so the path and the status
-	// keep their room instead of the status wrapping onto a second line.
-	if width-lipgloss.Width(right)-1-lipgloss.Width(prefix) < apiLogMinPathW {
-		prefix = methodLabel(e.Method) + " "
+	withTime, withDuration, pathW := apiLogColumns(width)
+	prefix := methodLabel(e.Method)
+	gap, tail := "  ", ""
+	if pathW < apiLogMinPathW {
+		// Too narrow for columns: the path takes what method and status leave.
+		gap, withTime, withDuration = " ", false, false
+		pathW = max(width-lipgloss.Width(prefix)-lipgloss.Width(status)-2, 1)
+	} else {
+		prefix = padTo(prefix, apiLogMethodW)
+		status = padTo(status, apiLogStatusW)
 	}
-
-	avail := width - lipgloss.Width(right) - 1
-	if avail < 1 {
-		avail = 1
+	if withTime {
+		prefix = style.Faint.Render(localClock(e.Time)) + "  " + prefix
 	}
-	pathW := avail - lipgloss.Width(prefix)
-	if pathW < 1 {
-		pathW = 1
+	if withDuration {
+		d := millis(float64(e.Elapsed.Microseconds()) / 1000)
+		tail = "  " + strings.Repeat(" ", max(apiLogDurationW-len(d), 0)) + style.Faint.Render(d)
 	}
 	pr := []rune(path)
-	if hscroll > len(pr) {
-		hscroll = len(pr)
-	}
-	if hscroll > 0 {
-		pr = pr[hscroll:]
-	}
 	var shown string
-	if hscroll == 0 {
-		shown = apiLogElidePath(string(pr), pathW)
+	if hscroll = min(hscroll, len(pr)); hscroll > 0 {
+		shown = mergeEllipses(ansi.Truncate(string(pr[hscroll:]), pathW, "…"))
 	} else {
-		shown = mergeEllipses(ansi.Truncate(string(pr), pathW, "…"))
+		shown = apiLogElidePath(path, pathW)
 	}
-	if pad := pathW - lipgloss.Width(shown); pad > 0 {
-		shown += strings.Repeat(" ", pad)
-	}
-	return prefix + shown + " " + right
+	return prefix + gap + padTo(shown, pathW) + gap + status + tail
 }
 
 // shortIDRE matches an ID already shortened by midElide.
 var shortIDRE = regexp.MustCompile(`[0-9A-Z]{6}…[0-9A-Z]{4}`)
 
-// apiLogElidePath fits a request path into w display cells. An ID is always
-// the fixed short form or dropped whole, never partly cut. When the path is
-// still too wide, a query string is cut from its right end (down to "?…"), then
-// the head is replaced by one leading "…" keeping the longest suffix that fits,
-// moved right past any short ID the cut would land inside. Only a last segment
-// wider than w-1 on its own is cut, from its left.
+// apiLogElidePath fits a request path into w display cells. A query string is
+// cut from its right end first (down to "?…"), then the middle gives way to "…",
+// so that both the start and the end can be read. An ID is always the fixed
+// short form or dropped whole, never partly cut.
 func apiLogElidePath(path string, w int) string {
 	if w <= 0 {
 		return ""
@@ -337,21 +387,25 @@ func apiLogElidePath(path string, w int) string {
 	if w == 1 {
 		return "…"
 	}
-	// Longest suffix that fits in w-1 cells.
+	// The start is the first segment, or only its slash where that is too much;
+	// the end says which call it was and gets the rest.
+	head := "/"
+	if at := strings.IndexByte(path[1:], '/'); at >= 0 && lipgloss.Width(path[:at+2]) <= (w-1)/4 {
+		head = path[:at+2]
+	}
 	full := []rune(path)
-	start := 0
-	for lipgloss.Width(string(full[start:])) > w-1 && start < len(full) {
-		start++
+	room := w - 1 - lipgloss.Width(head)
+	start := len(full)
+	for start > len([]rune(head)) && lipgloss.Width(string(full[start-1:])) <= room {
+		start--
 	}
 	// Do not start inside a short ID.
-	for _, loc := range shortIDRE.FindAllStringIndex(string(full), -1) {
-		rs := len([]rune(string(full)[:loc[0]]))
-		re := len([]rune(string(full)[:loc[1]]))
-		if start > rs && start < re {
+	for _, loc := range shortIDRE.FindAllStringIndex(path, -1) {
+		if rs, re := len([]rune(path[:loc[0]])), len([]rune(path[:loc[1]])); start > rs && start < re {
 			start = re
 		}
 	}
-	return "…" + string(full[start:])
+	return mergeEllipses(head + "…" + string(full[start:]))
 }
 
 // mergeEllipses collapses a run of "…" into one, so a cut that lands next to an
@@ -582,11 +636,6 @@ func wrapKeepIndent(s string, w int) string {
 			continue
 		}
 		if lipgloss.Width(indent) > w/2 {
-			// The viewport wraps a plain line itself, but would not carry
-			// a colour over to the next row.
-			if !strings.Contains(l, "\x1b") {
-				continue
-			}
 			indent, rest = "", l
 		}
 		wrapped := strings.Split(closeRows(ansi.Hardwrap(rest, w-lipgloss.Width(indent), true)), "\n")
@@ -604,64 +653,6 @@ func closeRows(s string) string {
 	_, _ = io.WriteString(w, s)
 	_ = w.Close()
 	return b.String()
-}
-
-// refreshAPILogVP rebuilds the detail viewport for the current selection. It
-// lazily creates the viewport, clamps the selection into range, and sizes the
-// viewport to the space left below the fixed header (whose tab strip may wrap
-// to a second line on a narrow pane).
-func (m *Model) refreshAPILogVP() {
-	cw, h := m.panelSize()
-
-	// m.recorder is nil in tests that build a Model directly via newModel
-	// instead of through Run (which always wires one up); treat that the same
-	// as an empty history rather than crashing.
-	var e apilog.Entry
-	haveEntry := false
-	if m.recorder != nil {
-		entries := m.recorder.Snapshot()
-		if len(entries) > 0 {
-			if m.apiLogSel < 0 {
-				m.apiLogSel = 0
-			}
-			if m.apiLogSel > len(entries)-1 {
-				m.apiLogSel = len(entries) - 1
-			}
-			e = entries[len(entries)-1-m.apiLogSel] // newest-first index
-			haveEntry = true
-		}
-	}
-
-	// The header above the viewport: the status line and the tab strip, which
-	// may wrap.
-	headerLines := 2
-	if haveEntry {
-		headerLines = lipgloss.Height(lipgloss.NewStyle().Width(cw).Render(apiLogDetailHeader(e, m.apiLogTab, cw)))
-	}
-	vh := h - headerLines - 1 // and a blank separator
-	if vh < 1 {
-		vh = 1
-	}
-	if !m.apiLogVPInit {
-		m.apiLogVP = viewport.New(viewport.WithWidth(cw), viewport.WithHeight(vh))
-		m.apiLogVPInit = true
-	} else {
-		m.apiLogVP.SetWidth(cw)
-		m.apiLogVP.SetHeight(vh)
-	}
-	// Soft-wrap so a long body line (especially a compact, single-line JSON
-	// body) wraps to the pane instead of running off the right edge.
-	m.apiLogVP.SoftWrap = true
-
-	if !haveEntry {
-		m.apiLogVP.SetContent("")
-		return
-	}
-	m.apiLogVP.SetContent(wrapKeepIndent(apiLogSection(e, m.apiLogPretty, m.apiLogTab), cw))
-	// Scroll position is preserved here so an incidental re-render (a new
-	// request captured while reading, or a terminal resize) doesn't snap the
-	// detail back to the top. Callers that change the selected entry reset it
-	// to the top explicitly via GotoTop.
 }
 
 // retryMark prefixes the attempt count on a retried API log row: "×", or "x"

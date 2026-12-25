@@ -196,21 +196,15 @@ func (m Model) panelItem() string {
 		}
 	case secTestResults:
 		item = strconv.Itoa(m.wb.treeSel)
+	case secAPILogs:
+		// Counted from the first request, so it stays as newer ones arrive.
+		item = strconv.Itoa(m.apiLogTotal - m.apiLogSel)
 	}
 	return strconv.Itoa(int(m.section)) + " " + item
 }
 
-// scrollPanel moves the panel's content by rows, keeping it in range. The API
-// Logs panel scrolls its body under tabs that stay.
+// scrollPanel moves the panel's content by rows, keeping it in range.
 func (m *Model) scrollPanel(rows int) {
-	if m.section == secAPILogs {
-		if rows < 0 {
-			m.apiLogVP.ScrollUp(-rows)
-		} else {
-			m.apiLogVP.ScrollDown(rows)
-		}
-		return
-	}
 	if p := m.sidePanel(); p != nil {
 		m.panelOff = max(min(p.Scroll+rows, m.sh.PanelMaxScroll(p)), 0)
 	}
@@ -219,7 +213,7 @@ func (m *Model) scrollPanel(rows int) {
 // dragPanel puts the panel's scrollbar thumb at row y of it.
 func (m *Model) dragPanel(y int) {
 	if p := m.sidePanel(); p != nil {
-		_, h := m.sh.PanelSize()
+		h := m.sh.PanelRows(p)
 		m.panelOff = widget.ScrollAt(y, h, m.sh.PanelMaxScroll(p)+h)
 	}
 }
@@ -227,7 +221,6 @@ func (m *Model) dragPanel(y int) {
 // openPanel puts the panel over the list of a narrow window.
 func (m *Model) openPanel() {
 	m.detailFull, m.panelOff = true, 0
-	m.refreshAPILogVP()
 }
 
 // closePanel is ×: beside the list it stays closed until asked for, over it it
@@ -237,7 +230,6 @@ func (m Model) closePanel() (tea.Model, tea.Cmd) {
 	switch {
 	case m.splitNarrow():
 		m.detailFull = false
-		m.refreshAPILogVP()
 	case m.section == secTestResults:
 		cmd := m.toggleVerbose()
 		return m, cmd

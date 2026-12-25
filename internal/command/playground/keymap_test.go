@@ -32,41 +32,40 @@ func TestAPILogCapitalJKScrollTheBody(t *testing.T) {
 	e := sampleEntry()
 	e.RespBody = []byte(big)
 	m := apiLogModel(e)
-	m.apiLogPretty = true
-	m.refreshAPILogVP()
+	m.apiLogPretty, m.detailFull = true, true
 	for range 3 {
 		m = pressAPILog(m, "tab")
 	}
-	if m.apiLogVP.TotalLineCount() <= m.apiLogVP.Height() {
+	if !logOverflows(m) {
 		t.Skip("content fits in the viewport; nothing to scroll")
 	}
 	m = pressAPILog(m, "J")
-	if m.apiLogVP.YOffset() == 0 || m.apiLogSel != 0 {
-		t.Fatalf("J should scroll the body only: offset=%d sel=%d", m.apiLogVP.YOffset(), m.apiLogSel)
+	if m.panelOff == 0 || m.apiLogSel != 0 {
+		t.Fatalf("J should scroll the body only: offset=%d sel=%d", m.panelOff, m.apiLogSel)
 	}
 	m = pressAPILog(m, "K")
-	if m.apiLogVP.YOffset() != 0 {
-		t.Fatalf("K should scroll back up, offset=%d", m.apiLogVP.YOffset())
+	if m.panelOff != 0 {
+		t.Fatalf("K should scroll back up, offset=%d", m.panelOff)
 	}
 	m = pressAPILog(m, "ctrl+d")
-	if m.apiLogVP.YOffset() == 0 {
+	if m.panelOff == 0 {
 		t.Fatal("ctrl+d should half-page down")
 	}
 	m = pressAPILog(m, "ctrl+u")
-	if m.apiLogVP.YOffset() != 0 {
-		t.Fatalf("ctrl+u should half-page up, offset=%d", m.apiLogVP.YOffset())
+	if m.panelOff != 0 {
+		t.Fatalf("ctrl+u should half-page up, offset=%d", m.panelOff)
 	}
 	for _, k := range []string{"d", "u"} {
-		before := m.apiLogVP.YOffset()
+		before := m.panelOff
 		m = pressAPILog(m, k)
-		if m.apiLogVP.YOffset() != before {
+		if m.panelOff != before {
 			t.Fatalf("%s must no longer page", k)
 		}
 	}
 	m = pressAPILog(m, "pgdown")
-	before := m.apiLogVP.YOffset()
+	before := m.panelOff
 	m = pressAPILog(m, "d")
-	if m.apiLogVP.YOffset() != before {
+	if m.panelOff != before {
 		t.Fatal("d must not page")
 	}
 }

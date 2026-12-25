@@ -2,13 +2,16 @@ package playground
 
 import (
 	"image/color"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
@@ -101,7 +104,6 @@ func apiLogModel(entries ...apilog.Entry) Model {
 		rec.Add(e)
 	}
 	m := Model{sh: sh, recorder: rec, apiLogPretty: true, section: secAPILogs}
-	m.refreshAPILogVP()
 	return m
 }
 
@@ -212,13 +214,13 @@ func TestAPILogTabCyclesSections(t *testing.T) {
 
 func TestAPILogTabSwitchesViewportContent(t *testing.T) {
 	m := apiLogModel(sampleEntry())
-	if v := m.apiLogVP.View(); !strings.Contains(v, "Authorization") {
+	if v := logBody(m); !strings.Contains(v, "Authorization") {
 		t.Fatalf("Req Headers tab should show request headers:\n%s", v)
 	}
 	m = pressAPILog(m, "tab") // Req Body
 	m = pressAPILog(m, "tab") // Resp Headers
 	m = pressAPILog(m, "tab") // Resp Body
-	if v := m.apiLogVP.View(); !strings.Contains(v, "allowed") {
+	if v := logBody(m); !strings.Contains(v, "allowed") {
 		t.Fatalf("Resp Body tab should show the response body:\n%s", v)
 	}
 }
@@ -265,7 +267,6 @@ func TestAPILogRightArrowScrollsSelectedURL(t *testing.T) {
 		URL: "https://api.example.com/stores/01/a/very/long/path/that/is/truncated/in/the/list/check",
 	})
 	m := Model{sh: sh, recorder: rec, apiLogPretty: true, section: secAPILogs}
-	m.refreshAPILogVP()
 
 	before := ansi.Strip(m.apiLogList(rec.Snapshot(), 0, 50, 3))
 	m = pressAPILog(m, "right")
@@ -289,7 +290,6 @@ func TestAPILogDetailTitleUsesPathNotFullURL(t *testing.T) {
 	sh := shell.New()
 	sh.SetSize(120, 20)
 	m := Model{sh: sh, recorder: rec, apiLogPretty: true, section: secAPILogs}
-	m.refreshAPILogVP()
 	body := ansi.Strip(m.apiLogsBody())
 	if !strings.Contains(body, "/stores/1/check") {
 		t.Fatalf("expected the path in the detail:\n%s", body)
@@ -308,22 +308,21 @@ func TestAPILogJKScrollDetail(t *testing.T) {
 		Method: "POST", URL: "https://api.example/list", Status: 200, StatusText: "200 OK",
 		RespBody: []byte(big),
 	})
-	m := Model{sh: sh, recorder: rec, apiLogPretty: true, section: secAPILogs}
-	m.refreshAPILogVP()
+	m := Model{sh: sh, recorder: rec, apiLogPretty: true, section: secAPILogs, detailFull: true}
 	m = pressAPILog(m, "tab")
 	for m.apiLogTab != 3 { // Resp Body, which overflows
 		m = pressAPILog(m, "tab")
 	}
-	if m.apiLogVP.TotalLineCount() <= m.apiLogVP.Height() {
+	if !logOverflows(m) {
 		t.Fatal("content fits; nothing to scroll")
 	}
 	m = pressAPILog(m, "J") // scroll down
-	off := m.apiLogVP.YOffset()
+	off := m.panelOff
 	if off == 0 {
 		t.Fatal("j should scroll the detail down")
 	}
 	m = pressAPILog(m, "K") // scroll up
-	if m.apiLogVP.YOffset() >= off {
+	if m.panelOff >= off {
 		t.Fatal("k should scroll the detail up")
 	}
 }
@@ -358,15 +357,15 @@ func TestAPILogWheelScrollsDetailBody(t *testing.T) {
 		RespBody: []byte(big),
 	})
 	m.apiLogPretty, m.section, m.focus = true, secAPILogs, shell.FocusPanel
-	m.detailFull = true // the test window is narrow
-	m.refreshAPILogVP()
+	m.detailFull = true    // the test window is narrow
 	for m.apiLogTab != 3 { // Resp Body, which overflows
 		m = pressAPILog(m, "tab")
 	}
-	if m.apiLogVP.TotalLineCount() <= m.apiLogVP.Height() {
+	if !logOverflows(m) {
 		t.Fatal("setup: the body fits, so there is nothing to scroll")
 	}
-	if m = wheelID(t, m, "scroll:apilog", 1); m.apiLogVP.YOffset() == 0 {
+	m = feed(t, m, apiLogMsg{}) // the keys above did not go through Update
+	if m = wheelID(t, m, "panel", 1); m.panelOff == 0 {
 		t.Fatal("wheel over the detail pane should scroll the body")
 	}
 }
@@ -381,11 +380,10 @@ func TestAPILogCompactBodyWraps(t *testing.T) {
 		RespBody: []byte(long),
 	})
 	m := Model{sh: sh, recorder: rec, apiLogPretty: false, section: secAPILogs} // compact
-	m.refreshAPILogVP()
 	m = pressAPILog(m, "tab")
 	m = pressAPILog(m, "tab")
 	m = pressAPILog(m, "tab") // Resp Body
-	if n := m.apiLogVP.TotalLineCount(); n < 2 {
+	if n := strings.Count(logBody(m), "\n") + 1; n < 2 {
 		t.Fatalf("a long compact body should soft-wrap to multiple lines, got %d", n)
 	}
 }
@@ -399,20 +397,29 @@ func TestAPILogPageDownScrollsDetail(t *testing.T) {
 		Method: "POST", URL: "https://api.example/list", Status: 200, StatusText: "200 OK",
 		RespBody: []byte(big),
 	})
-	m := Model{sh: sh, recorder: rec, apiLogPretty: true, section: secAPILogs}
-	m.refreshAPILogVP()
+	m := Model{sh: sh, recorder: rec, apiLogPretty: true, section: secAPILogs, detailFull: true}
 	// Move to the Resp Body tab, whose big pretty-printed body overflows.
 	m = pressAPILog(m, "tab")
 	m = pressAPILog(m, "tab")
 	m = pressAPILog(m, "tab")
-	m = pressAPILog(m, "tab")
-	if m.apiLogVP.TotalLineCount() <= m.apiLogVP.Height() {
+	if !logOverflows(m) {
 		t.Fatal("content fits in the viewport; nothing to scroll")
 	}
 	m = pressAPILog(m, "f")
-	if m.apiLogVP.YOffset() == 0 {
+	if m.panelOff == 0 {
 		t.Fatal("f should scroll the detail viewport")
 	}
+}
+
+// logBody is what scrolls under the panel's tabs.
+func logBody(m Model) string {
+	w, h := m.panelSize()
+	return apiLogsPanel(m, w, h).Body
+}
+
+func logOverflows(m Model) bool {
+	p := m.sidePanel()
+	return p != nil && m.sh.PanelMaxScroll(p) > 0
 }
 
 func pressAPILog(m Model, key string) Model {
@@ -479,7 +486,6 @@ func TestAPILogsBodyFitsThePaneAtEveryWidth(t *testing.T) {
 	for _, width := range []int{84, 93, 120} {
 		m := apiLogModel(sampleEntry(), sampleEntry())
 		m.sh.SetSize(width, 30)
-		m.refreshAPILogVP()
 		w, h := m.contentSize()
 		lines := strings.Split(ansi.Strip(m.apiLogsBody()), "\n")
 		if len(lines) != h {
@@ -631,29 +637,29 @@ func TestAPILogPathElision(t *testing.T) {
 	var rows []row
 	add := func(i, w int, want string) { rows = append(rows, row{elideEndpoints[i], w, want}) }
 	add(0, 80, "/stores/01MA55…GB9Q/check")
-	add(0, 20, "…s/01MA55…GB9Q/check")
 	add(0, 28, "/stores/01MA55…GB9Q/check")
-	add(1, 20, "…es/01MA55…GB9Q/read")
-	add(2, 20, "…/list-objects")
+	add(0, 20, "/…/01MA55…GB9Q/check")
+	add(1, 20, "/…s/01MA55…GB9Q/read")
+	add(2, 20, "/…/list-objects")
 	add(3, 80, "/stores/01MA55…GB9Q/authorization-models")
 	add(3, 48, "/stores/01MA55…GB9Q/authorization-models")
-	add(3, 36, "…es/01MA55…GB9Q/authorization-models")
-	add(3, 28, "…/authorization-models")
-	add(3, 20, "…uthorization-models")
+	add(3, 36, "/stores/…/authorization-models")
+	add(3, 28, "/…/authorization-models")
+	add(3, 20, "/…thorization-models")
 	add(4, 80, "/stores/01MA55…GB9Q/authorization-models/01MA8A…4EDA")
-	add(4, 48, "…es/01MA55…GB9Q/authorization-models/01MA8A…4EDA")
-	add(4, 36, "…/authorization-models/01MA8A…4EDA")
-	add(4, 28, "…rization-models/01MA8A…4EDA")
-	add(4, 20, "…-models/01MA8A…4EDA")
+	add(4, 48, "/stores/…/authorization-models/01MA8A…4EDA")
+	add(4, 36, "/stores/…rization-models/01MA8A…4EDA")
+	add(4, 28, "/…ization-models/01MA8A…4EDA")
+	add(4, 20, "/…models/01MA8A…4EDA")
 	add(5, 80, "/stores/01MA55…GB9Q/assertions/01MA8A…4EDA")
-	add(5, 36, "…/01MA55…GB9Q/assertions/01MA8A…4EDA")
-	add(5, 28, "…/assertions/01MA8A…4EDA")
-	add(5, 20, "…ertions/01MA8A…4EDA")
+	add(5, 36, "/stores/…/assertions/01MA8A…4EDA")
+	add(5, 28, "/…/assertions/01MA8A…4EDA")
+	add(5, 20, "/…rtions/01MA8A…4EDA")
 	add(6, 80, "/stores/01MA55…GB9Q/changes?type=document&page_size=50")
 	add(6, 48, "/stores/01MA55…GB9Q/changes?type=document&page_…")
 	add(6, 36, "/stores/01MA55…GB9Q/changes?type=do…")
-	add(6, 28, "…tores/01MA55…GB9Q/changes?…")
-	add(6, 20, "…/changes?…")
+	add(6, 28, "/…ores/01MA55…GB9Q/changes?…")
+	add(6, 20, "/…/changes?…")
 	for _, r := range rows {
 		got := apiLogElidePath(r.path, r.width)
 		if got != r.want {
@@ -720,8 +726,7 @@ func TestAPILogBodyWrapKeepsIndent(t *testing.T) {
 	})
 	m.sh.SetSize(80, 30)
 	m.apiLogTab = apiLogTabRespBody
-	m.refreshAPILogVP()
-	lines := strings.Split(ansi.Strip(m.apiLogVP.View()), "\n")
+	lines := strings.Split(ansi.Strip(logBody(m)), "\n")
 	cont := 0
 	for _, l := range lines {
 		if strings.Contains(l, "abcdefghij") && !strings.Contains(l, "continuation_token") {
@@ -757,4 +762,190 @@ func TestAPILogRawPrettyHintOnlyOnBodies(t *testing.T) {
 			t.Errorf("narrow footer tab %d: hint present=%v want %v", tc.tab, got, tc.want)
 		}
 	}
+}
+
+// longLog is API Logs with n requests whose response bodies overflow the panel,
+// at w by h, entered and drawn as the program would.
+func longLog(t *testing.T, w, h, n int) Model {
+	t.Helper()
+	m := playground(t, w, h)
+	m.recorder = apilog.NewRecorder(apiLogHistory)
+	for i := range n {
+		e := logEntry(i)
+		e.RespBody = []byte(`{"objects":[` + strings.Repeat(`"document:x",`, 80) + `"end"]}`)
+		m.recorder.Add(e)
+	}
+	return press(t, m, "9")
+}
+
+func arrive(t *testing.T, m Model, i int) Model {
+	t.Helper()
+	m.recorder.Add(logEntry(i))
+	return feed(t, m, apiLogMsg{})
+}
+
+func TestAPILogColumnsGiveWayToThePath(t *testing.T) {
+	for width, want := range map[int]string{
+		80: "time      method  path                                    status  duration",
+		52: "time      method  path                      status",
+		44: "method  path                        status",
+	} {
+		head := strings.TrimRight(ansi.Strip(apiLogHeader(width)), " ")
+		assert.Equal(t, strings.Fields(want), strings.Fields(head), "%d", width)
+		assert.LessOrEqual(t, lipgloss.Width(apiLogRow(sampleEntry(), width, 0)), width, "%d", width)
+	}
+}
+
+func TestAPILogFailedCallsReadWithoutColour(t *testing.T) {
+	gone := sampleEntry()
+	gone.Status, gone.Err = 0, "connection refused"
+	bad := sampleEntry()
+	bad.Status = 503
+	assert.Contains(t, ansi.Strip(apiLogRow(gone, 80, 0)), "ERR")
+	assert.Contains(t, ansi.Strip(apiLogRow(bad, 80, 0)), "503")
+}
+
+func TestAPILogWheelMovesTheListNotTheSelection(t *testing.T) {
+	for _, size := range panelSizes {
+		m := longLog(t, size[0], size[1], 60)
+		m = wheelID(t, m, "list:apilog", 2)
+		assert.Equal(t, 0, m.apiLogSel, "%v", size)
+		assert.Equal(t, 2*wheelRows, m.apiLogTop, "%v", size)
+		assert.NotContains(t, seen(m), "POST    /req-59", "the newest row is still listed at %v", size)
+
+		// The next arrow brings the selection back.
+		m = press(t, m, "down")
+		assert.Equal(t, 1, m.apiLogSel, "%v", size)
+		assert.Equal(t, 1, m.apiLogTop, "%v", size)
+
+		_, ok := m.sh.Regions().Find("scrollbar:apilog")
+		assert.True(t, ok, "%v: no scrollbar\n%s", size, seen(m))
+	}
+}
+
+func TestAPILogListScrollbarJumpsAndDrags(t *testing.T) {
+	m := longLog(t, 150, 42, 60)
+	x, y := regionAt(t, m, "scrollbar:apilog")
+	r, _ := m.sh.Regions().Find("scrollbar:apilog")
+	m = feed(t, m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	m = feed(t, m, tea.MouseMotionMsg{X: x, Y: y + r.H + 5, Button: tea.MouseLeft})
+	assert.Equal(t, 60-m.apiLogListRows(), m.apiLogTop)
+	assert.Contains(t, seen(m), "/req-00")
+	assert.Equal(t, 0, m.apiLogSel)
+}
+
+func TestAPILogArrivalsLeaveAReaderInPlace(t *testing.T) {
+	// At rest on the newest, the view follows.
+	m := longLog(t, 150, 42, 5)
+	m = arrive(t, m, 70)
+	assert.Equal(t, "/req-70", selectedPath(m))
+
+	for name, read := range map[string]func(Model) Model{
+		"selected": func(m Model) Model { return press(t, m, "down") },
+		"body":     func(m Model) Model { return press(t, m, "J") },
+		"list":     func(m Model) Model { return wheelID(t, m, "list:apilog", 1) },
+	} {
+		m := read(longLog(t, 150, 42, 60))
+		path, off, top := selectedPath(m), m.panelOff, m.apiLogTop
+		if name != "list" {
+			require.Positive(t, m.apiLogSel+m.panelOff, name)
+		}
+		row := rowWith(t, m, "/req-4")
+		m = arrive(t, m, 70)
+		assert.Equal(t, path, selectedPath(m), name)
+		assert.Equal(t, off, m.panelOff, name)
+		assert.Equal(t, top+1, m.apiLogTop, name)
+		assert.Equal(t, row, rowWith(t, m, "/req-4"), name)
+	}
+}
+
+// rowWith is the first screen row holding text.
+func rowWith(t *testing.T, m Model, text string) int {
+	t.Helper()
+	for i, l := range strings.Split(seen(m), "\n") {
+		if strings.Contains(l, text) {
+			return i
+		}
+	}
+	t.Fatalf("no %q on screen:\n%s", text, seen(m))
+	return 0
+}
+
+func TestAPILogPanelScrollsUnderItsTabs(t *testing.T) {
+	for _, size := range panelSizes {
+		m := longLog(t, size[0], size[1], 3)
+		if m.splitNarrow() {
+			m = press(t, m, "enter")
+		}
+		_, before := regionAt(t, m, "do:tab:0")
+		require.Contains(t, seen(m), `"objects"`, "%v", size)
+		m = wheelID(t, m, "panel", 4)
+		require.Positive(t, m.panelOff, "%v", size)
+		_, after := regionAt(t, m, "do:tab:0")
+		assert.Equal(t, before, after, "%v: the tabs moved", size)
+		assert.NotContains(t, seen(m), `"objects"`, "%v", size)
+
+		// The scrollbar reaches the end, and a tab starts at its top.
+		x, y := regionAt(t, m, "scrollbar:panel")
+		m = feed(t, m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+		m = feed(t, m, tea.MouseMotionMsg{X: x, Y: size[1] - 1, Button: tea.MouseLeft})
+		m = feed(t, m, tea.MouseReleaseMsg{X: x, Y: size[1] - 1, Button: tea.MouseLeft})
+		assert.Contains(t, seen(m), `"end"`, "%v", size)
+		m = press(t, m, "tab")
+		assert.Zero(t, m.panelOff, "%v", size)
+	}
+}
+
+func TestAPILogClearSaysHowMany(t *testing.T) {
+	m := longLog(t, 150, 42, 3)
+	for name, open := range map[string]func() Model{
+		"key":    func() Model { return press(t, m, "x") },
+		"button": func() Model { return clickID(t, m, "key:x") },
+	} {
+		asked := open()
+		require.NotNil(t, asked.confirm, name)
+		assert.Contains(t, seen(asked), "Clear 3 requests from the API log?", name)
+	}
+}
+
+func TestAPILogClearIsNotOfferedElsewhereForAnEmptyLog(t *testing.T) {
+	m := playground(t, 150, 42)
+	m.recorder = apilog.NewRecorder(apiLogHistory)
+	m = press(t, m, "1")
+	require.True(t, m.hasRow(), "setup: Profiles has a row")
+	clear := actionsOf(secAPILogs)
+	for _, a := range clear {
+		if a.key == "x" {
+			assert.False(t, a.anywhere(m))
+		}
+	}
+}
+
+func TestAPILogKeepsSecretsHidden(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Set-Cookie", "session=s3cret-cookie")
+		_, _ = w.Write([]byte(`{"access_token":"s3cret-access"}`))
+	}))
+	t.Cleanup(srv.Close)
+	m := playground(t, 150, 42)
+	m.recorder = apilog.NewRecorder(apiLogHistory)
+	client := &http.Client{Transport: apilog.Transport(http.DefaultTransport, m.recorder, srv.URL, []string{"X-Gateway-Key"})}
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/stores?access_token=s3cret-query", strings.NewReader(`{"client_secret":"s3cret-client"}`))
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer s3cret-bearer")
+	req.Header.Set("X-Gateway-Key", "s3cret-gateway")
+	res, err := client.Do(req)
+	require.NoError(t, err)
+	_, _ = io.Copy(io.Discard, res.Body)
+	require.NoError(t, res.Body.Close())
+
+	m = press(t, m, "9")
+	var all strings.Builder
+	for range apiLogTabs {
+		all.WriteString(seen(m))
+		m = press(t, m, "tab")
+	}
+	assert.Contains(t, all.String(), "redacted")
+	assert.Contains(t, all.String(), "access_token")
+	assert.NotContains(t, all.String(), "s3cret")
 }

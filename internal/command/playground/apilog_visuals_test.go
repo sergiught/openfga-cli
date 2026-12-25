@@ -180,16 +180,16 @@ func TestAPILogDetailRedrawsOnThemeSwitch(t *testing.T) {
 	m := apiLogModel(long)
 	m.cli = &cli.CLI{Config: &config.Config{}}
 	m.apiLogTab = 3
-	m.refreshAPILogVP()
-	m.apiLogVP.SetYOffset(5)
-	before := m.apiLogVP.View()
+	m.apiLogBody = &apiLogRendered{}
+	m.panelOff = 5
+	before := logBody(m)
 	if !m.applyTheme("dracula") {
 		t.Fatal("setup: theme not applied")
 	}
-	if m.apiLogVP.YOffset() != 5 {
-		t.Errorf("scroll moved to %d", m.apiLogVP.YOffset())
+	if m.panelOff != 5 {
+		t.Errorf("scroll moved to %d", m.panelOff)
 	}
-	if after := m.apiLogVP.View(); after == before || !strings.Contains(after, fgRun(style.Orange, "1")) {
+	if after := logBody(m); after == before || !strings.Contains(after, fgRun(style.Orange, "1")) {
 		t.Errorf("detail keeps the old theme's colours: %q", after)
 	}
 }

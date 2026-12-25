@@ -195,7 +195,6 @@ func TestAPILogUsesRecordedOriginAfterProfileSwitch(t *testing.T) {
 	m.recorder = rec
 	m.profile = "prod"
 	m.apiURL = "https://server-b.example"
-	m.refreshAPILogVP()
 	body := m.apiLogsBody()
 	if !strings.Contains(body, "server-a.example") || strings.Contains(body, "server-b.example") {
 		t.Fatalf("history was relabeled with the current endpoint:\n%s", body)

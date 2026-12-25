@@ -25,7 +25,7 @@ func panelText(m Model) string {
 	if p == nil {
 		return ""
 	}
-	return ansi.Strip(p.Title + "\n" + p.Body)
+	return ansi.Strip(p.Title + "\n" + p.Head + "\n" + p.Body)
 }
 
 var panelSizes = [][2]int{{150, 42}, {100, 30}, {80, 24}, {60, 16}}
@@ -256,7 +256,7 @@ func panelCases() []panelCase {
 			t.Helper()
 			m := logsModel(t, 150)
 			m.recorder.Add(sampleEntry())
-			m.refreshAPILogVP()
+			m.syncAPILog()
 			return sized(t, m, 150, 42)
 		}, stays: true, enterNarrow: true},
 		{name: "review", model: func(t *testing.T) Model {
@@ -268,13 +268,8 @@ func panelCases() []panelCase {
 	}
 }
 
-// scrolledTo is how far down the panel is; API Logs scrolls its own viewport.
-func scrolledTo(m Model) int {
-	if m.section == secAPILogs {
-		return m.apiLogVP.YOffset()
-	}
-	return m.panelOff
-}
+// scrolledTo is how far down the panel is.
+func scrolledTo(m Model) int { return m.panelOff }
 
 // selected names the row the panel is about; API Logs counts its own.
 func selected(m Model) string {
