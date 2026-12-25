@@ -478,7 +478,7 @@ func (h *startScreen) body() string {
 	mh = max(mh, 1)
 	head := h.head(mw)
 	rows := max(mh-rowsAbove(head), 1)
-	return hit.Area("panel", lipgloss.Place(mw, mh, lipgloss.Left, lipgloss.Top, fitHeight(head+h.st.View(mw, rows), mh)))
+	return hit.Area("editor", lipgloss.Place(mw, mh, lipgloss.Left, lipgloss.Top, fitHeight(head+h.st.View(mw, rows), mh)))
 }
 
 // startHelp is what ? lists on the start screen.

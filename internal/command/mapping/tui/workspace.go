@@ -195,11 +195,12 @@ type workspace struct {
 
 	// The mouse, and the sidebar it can open and close.
 	guard   hit.Repeat
-	drag    string // the scrollbar held, "" for none
-	hover   string // the region under the pointer
-	kept    bool   // a press outside the dialog was held back over typed text
-	sidebar string // the saved setting, see Options.Sidebar
-	over    bool   // the sidebar is open over a narrow screen's content
+	drag    string      // the scrollbar held, "" for none
+	hover   string      // the region under the pointer
+	kept    bool        // a press outside the dialog was held back over typed text
+	sidebar string      // the saved setting, see Options.Sidebar
+	under   shell.Focus // the focus before the sidebar opened over it
+	over    bool        // the sidebar is open over a narrow screen's content
 	width   int
 	height  int
 }
@@ -302,8 +303,8 @@ func (w *workspace) update(msg tea.Msg) tea.Cmd {
 		w.width, w.height = msg.Width, msg.Height
 		w.sh.SetSize(msg.Width, msg.Height)
 		w.toasts.SetWidth(msg.Width)
-		if msg.Width >= shell.OpenFrom {
-			w.over = false
+		if msg.Width >= shell.OpenFrom && w.over {
+			w.closeOver()
 		}
 		w.showSidebar()
 		return nil
@@ -596,17 +597,27 @@ func (w *workspace) showSidebar() {
 	w.sh.SetSidebarMode(mode)
 }
 
+// closeOver puts away the sidebar lying over the content with no section
+// chosen: the keys go back to where they were.
+func (w *workspace) closeOver() {
+	w.over, w.focus = false, w.under
+	w.showSidebar()
+}
+
 // toggleSidebar is ctrl+b, » and «. With room for both it switches between the
 // sidebar and the rail and saves that; on a narrower screen it opens the
 // sidebar over the content, for one choice.
 func (w *workspace) toggleSidebar() tea.Cmd {
-	defer w.showSidebar()
 	if w.width < shell.OpenFrom {
-		if w.over = !w.over; w.over {
-			w.focus = shell.FocusSidebar
+		if w.over {
+			w.closeOver()
+			return nil
 		}
+		w.over, w.under, w.focus = true, w.focus, shell.FocusSidebar
+		w.showSidebar()
 		return nil
 	}
+	defer w.showSidebar()
 	if w.sidebar == "closed" {
 		w.sidebar = "open"
 	} else {

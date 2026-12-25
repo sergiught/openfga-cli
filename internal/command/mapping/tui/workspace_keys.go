@@ -58,11 +58,12 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 		switch s {
 		case "esc", "enter", "right", "l", "tab", "shift+tab", "1", "2", "3", "4":
 			// Choosing a section, or giving up, puts the sidebar away.
-			w.over = false
-			w.showSidebar()
 			if s == "esc" {
+				w.closeOver()
 				return nil
 			}
+			w.over = false
+			w.showSidebar()
 		}
 	}
 	typing := w.typing()

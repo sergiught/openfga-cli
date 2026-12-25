@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -357,18 +358,21 @@ func TestClickWhileTyping(t *testing.T) {
 	}
 }
 
-// With a filter being typed, a click selects and keeps what was typed; a second
-// click does not open, which would accept the filter.
+// With a filter being typed, a click selects and keeps what was typed as the
+// filter; a second click opens.
 func TestClickWhileFiltering(t *testing.T) {
 	h := narrowWs(t)
 	h.press("/")
 	h.typeText("member")
 	h.run()
 	h.clickText("member-removed")
-	h.clickText("member-removed")
 	st := h.w.stacks[paneRules]
-	if h.rulesCursor() != 1 || !st.Filtering() || st.Depth() != 1 {
+	if h.rulesCursor() != 1 || st.Filtering() || !st.FilterApplied() || st.Depth() != 1 {
 		t.Fatalf("cursor %d filtering %v depth %d:\n%s", h.rulesCursor(), st.Filtering(), st.Depth(), h.view())
+	}
+	h.clickText("member-removed")
+	if st.Depth() != 2 {
+		t.Fatalf("the second click did not open:\n%s", h.view())
 	}
 }
 
@@ -853,21 +857,17 @@ func TestClickRightOfThePaneDoesNothing(t *testing.T) {
 	}
 }
 
-// pressable is every hint region on screen; it fails on one that stands for no
-// key.
-func pressable(t *testing.T, label string, ids []string) (hints int) {
-	t.Helper()
-	for _, id := range ids {
-		if !strings.HasPrefix(id, "key:") && !strings.HasPrefix(id, "type:") {
-			continue
-		}
-		hints++
-		_, ok := regionKey(id)
-		assert.True(t, ok, "%s: %q presses nothing", label, id)
+// hintKey is the key a "key:" region names, read without the code under test.
+func hintKey(name string) tea.KeyPressMsg {
+	if rest, ok := strings.CutPrefix(name, "alt+"); ok {
+		k := key(rest)
+		k.Mod, k.Text = tea.ModAlt, ""
+		return k
 	}
-	return hints
+	return wsKey(name)
 }
 
+// A pressed hint leaves the screen as its key would.
 func TestEveryHintOnScreenPressesAKey(t *testing.T) {
 	for name, open := range map[string]func(*wsHarness){
 		"rules":        func(*wsHarness) {},
@@ -885,24 +885,54 @@ func TestEveryHintOnScreenPressesAKey(t *testing.T) {
 		"sidebar":      func(h *wsHarness) { h.press("esc") },
 	} {
 		for _, size := range [][2]int{{150, 42}, {100, 30}, {60, 16}} {
-			h := loadedWs(t, twoRules)
-			h.resize(size[0], size[1])
-			open(h)
-			h.w.View()
-			n := pressable(t, fmt.Sprintf("%s at %v", name, size), h.w.sh.Regions().IDs())
-			assert.NotZero(t, n, "%s at %v: no hint to press", name, size)
+			opened := func() *wsHarness {
+				h := loadedWs(t, twoRules)
+				h.resize(size[0], size[1])
+				open(h)
+				h.w.View()
+				return h
+			}
+			// Each harness has its own temporary directory.
+			after := func(h *wsHarness) string {
+				h.run()
+				return tempName.ReplaceAllString(h.view(), "/N/")
+			}
+			hints := 0
+			for _, id := range opened().w.sh.Regions().IDs() {
+				k, ok := strings.CutPrefix(id, "key:")
+				// The filter field is no hint: see TestPressingAroundAFilterKeepsIt.
+				if !ok || k == "/" {
+					continue
+				}
+				hints++
+				pressed, typed := opened(), opened()
+				pressed.clickID(id)
+				// Typed into a field, ? would be a letter of it.
+				if k == "?" && !typed.w.help {
+					typed.w.openHelp()
+				} else {
+					typed.send(hintKey(k))
+				}
+				got, want := after(pressed), after(typed)
+				assert.Equal(t, want, got, "%s at %v: %q", name, size, id)
+				assert.Equal(t, typed.quit, pressed.quit, "%s at %v: %q", name, size, id)
+			}
+			assert.NotZero(t, hints, "%s at %v: no hint to press", name, size)
 		}
 	}
 }
 
+var tempName = regexp.MustCompile(`/\d{3}/`)
+
 func TestTheRailAndItsButton(t *testing.T) {
 	var saved []string
-	h := narrowWs(t)
+	h := applyWs(t, twoRules, &fakeStore{})
+	h.resize(100, 40)
 	h.w.opts.SaveSidebar = func(mode string) error { saved = append(saved, mode); return nil }
 
 	h.clickID("nav:2")
 	assert.Equal(t, paneTests, h.w.active)
-	assert.Contains(t, h.view(), "apply –", "the rail has no badge to say it")
+	h.applyBadgeIs("0") // the rail has no badge, so the status row says it
 
 	// Too narrow to stand beside the content: it opens over it, for this once.
 	for name, leave := range map[string]func(){
@@ -921,7 +951,7 @@ func TestTheRailAndItsButton(t *testing.T) {
 
 	h.resize(130, 40)
 	require.Equal(t, shell.SidebarOpen, h.w.sh.SidebarShown())
-	assert.NotContains(t, h.view(), "apply –", "the sidebar says it already")
+	assert.NotContains(t, h.view(), "apply 0", "the sidebar says it already")
 	h.clickID("sidebar")
 	assert.NotEqual(t, shell.SidebarOpen, h.w.sh.SidebarShown())
 	h.press("ctrl+b")
@@ -1021,5 +1051,120 @@ func TestTheFilterFieldIsOnlyOverAList(t *testing.T) {
 	}
 	if field() {
 		t.Errorf("a filter field over what cannot be filtered:\n%s", h.view())
+	}
+}
+
+// Putting the sidebar away without choosing a section leaves the keys where
+// they were, so what is typed goes on into the open form.
+func TestClosingTheSidebarGivesTheFocusBack(t *testing.T) {
+	for name, leave := range map[string]func(*wsHarness){
+		"outside": func(h *wsHarness) { h.click(80, 10) },
+		"esc":     func(h *wsHarness) { h.press("esc") },
+		"button":  func(h *wsHarness) { h.clickID("sidebar") },
+		"ctrl+b":  func(h *wsHarness) { h.press("ctrl+b") },
+	} {
+		h := narrowWs(t)
+		h.clickID("sidebar")
+		leave(h)
+		require.NotEqual(t, shell.SidebarOver, h.w.sh.SidebarShown(), name)
+		assert.Equal(t, shell.FocusPanel, h.w.focus, "%s, on a list", name)
+
+		openPart(h, 0)
+		require.True(t, h.w.typing(), name)
+		h.clickID("sidebar")
+		leave(h)
+		assert.Equal(t, shell.FocusPanel, h.w.focus, "%s, on a form", name)
+		h.typeText("qzz")
+		assert.False(t, h.quit, name)
+		assert.Contains(t, h.view(), "qzz", "%s: the form did not get the keys", name)
+	}
+}
+
+// A press on the filter field starts typing wherever the keys are, and one
+// elsewhere keeps what was typed as the filter.
+func TestPressingAroundAFilterKeepsIt(t *testing.T) {
+	h := narrowWs(t)
+	term := func() string {
+		t.Helper()
+		return h.w.stacks[paneRules].top().(*rulesHub).list.Model.FilterValue()
+	}
+	h.press("/")
+	h.typeText("removed")
+	h.clickID("key:/")
+	assert.Equal(t, "removed", term())
+	assert.Contains(t, h.view(), "member-removed")
+	assert.True(t, h.w.stacks[paneRules].FilterTyping())
+
+	for name, press := range map[string]func(){
+		"a section": func() { h.clickID("nav:2"); h.clickID("nav:0") },
+		"a row":     func() { h.clickText("member-removed") },
+		"a button":  func() { h.clickID("sidebar"); h.clickID("nav:0") },
+	} {
+		h.clickID("key:/")
+		require.True(t, h.w.stacks[paneRules].FilterTyping(), name)
+		press()
+		assert.False(t, h.w.stacks[paneRules].FilterTyping(), "%s: still typing", name)
+		assert.Equal(t, "removed", term(), name)
+		assert.NotContains(t, h.view(), "member-added", "%s: the filter is gone", name)
+	}
+
+	h.press("esc", "esc") // clears the filter, then hands the keys to the sidebar
+	require.Equal(t, shell.FocusSidebar, h.w.focus)
+	h.clickID("key:/")
+	assert.True(t, h.w.stacks[paneRules].FilterTyping(), "the field did nothing from the sidebar")
+	h.typeText("added")
+	assert.Equal(t, "added", term())
+}
+
+// Beside the rail the status row says what the badges would: findings first,
+// each part whole or not at all, and never in the place of the hints.
+func TestTheStatusRowKeepsWhatMattersBesideTheRail(t *testing.T) {
+	for _, size := range [][2]int{{100, 30}, {80, 24}, {60, 16}} {
+		h := loadedWs(t, twoRules)
+		h.resize(size[0], size[1])
+		h.w.View()
+		h.w.findings = make([]mapping.Finding, 3)
+		h.w.dirty = true
+		h.w.tests = TestResults{Compiled: true, Outcomes: map[string]mapping.TestOutcome{}}
+		for i := range 12 {
+			h.w.tests.Outcomes[fmt.Sprint(i)] = mapping.TestOutcome{Passed: true}
+		}
+		rows := strings.Split(h.view(), "\n")
+		foot := rows[len(rows)-1]
+		t.Logf("%v %q", size, foot)
+		assert.Contains(t, foot, "3 problems", "%v", size)
+		assert.Contains(t, foot, "a add", "%v", size)
+		assert.Regexp(t, `\? (more|help)`, foot, "%v", size)
+		assert.NotContains(t, foot, "…", "%v", size)
+		assert.NotContains(t, foot, "apply –", "%v", size)
+		if size[0] == 100 {
+			assert.Contains(t, foot, "tests 12/12", "%v", size)
+		}
+	}
+}
+
+// A short heading gives up a list's explanation instead of pushing the list
+// down. A form's help line and Apply's store stay.
+func TestAShortHeadingDropsAListsExplanation(t *testing.T) {
+	d := testsDoc()
+	d.Tests = []mapping.TestCase{ownTest(t, d, "added", memberAddedEvent())}
+	for _, size := range [][2]int{{80, 24}, {60, 16}} {
+		h := freshWs(t, d)
+		h.resize(size[0], size[1])
+		assert.NotContains(t, h.view(), "Each rule turns", "%v", size)
+		h.press("3")
+		assert.NotContains(t, h.view(), "pass against", "%v", size)
+
+		a := applyWs(t, twoRules, &fakeStore{})
+		a.resize(size[0], size[1])
+		a.press("4")
+		assert.Contains(t, a.view(), "store ", "%v", size)
+
+		f := loadedWs(t, twoRules)
+		f.resize(size[0], size[1])
+		openPart(f, 0)
+		_, help := f.w.stacks[paneRules].Heading()
+		require.NotEmpty(t, help)
+		assert.Contains(t, flat(f.view()), flat(strings.Fields(help)[0]), "%v", size)
 	}
 }

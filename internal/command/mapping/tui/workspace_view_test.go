@@ -167,8 +167,13 @@ func TestASubtitleTakesNoBodyRowBesideThePreview(t *testing.T) {
 					t.Errorf("%s at %d: the line is on the heading and in the body: %q", tc.name, width, head)
 				}
 			case tc.form || !h.w.previewShown():
-				if flat(head) != flat(sub) {
-					t.Errorf("%s at %d: body head = %q, want %q", tc.name, width, head, sub)
+				want := sub
+				// A list gives its explanation up rather than rows.
+				if st.Filter() != nil {
+					_, want, _ = strings.Cut(sub, "\n\n")
+				}
+				if flat(head) != flat(want) {
+					t.Errorf("%s at %d: body head = %q, want %q", tc.name, width, head, want)
 				}
 			case head != "":
 				t.Errorf("%s at %d: the body lost rows to %q", tc.name, width, head)

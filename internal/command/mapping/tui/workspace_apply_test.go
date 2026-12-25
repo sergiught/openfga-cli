@@ -105,6 +105,7 @@ func TestApplyIsTheFourthPane(t *testing.T) {
 
 func TestApplyWithoutAStoreSaysHowToSetOne(t *testing.T) {
 	h := loadedWs(t, twoRules)
+	h.resize(130, 40) // the rail does not say a dash
 	h.applyBadgeIs("–")
 	h.press("4")
 	want := "No store is set. Apply writes to the active profile's store: set one with ofga profiles " +
@@ -126,6 +127,7 @@ func TestApplyWithAnUnusableStoreSaysWhy(t *testing.T) {
 		Store:    "profile default, store my-store",
 		ApplyErr: "store ID \"my-store\x1b]0;pwned\x07\" (from profile) is not valid: it must be a ULID",
 	})
+	h.resize(130, 40) // the rail does not say a dash
 	h.applyBadgeIs("–")
 	h.press("4")
 	want := `The store cannot be used: store ID "my-store" (from profile) is not valid: it must be a ULID`
@@ -477,11 +479,16 @@ func sameWrites(a, b []fakeWrite) bool {
 	})
 }
 
-// applyBadgeIs fails unless the screen shows Apply's badge as want: beside
-// Apply in the open sidebar, after "apply" in the status row beside the rail.
+// applyBadgeIs fails unless Apply's badge reads want: beside Apply in the open
+// sidebar, else after "apply" in the status row.
 func (h *wsHarness) applyBadgeIs(want string) {
 	h.t.Helper()
-	if v := h.view(); !regexp.MustCompile(`(?i)apply\s+` + regexp.QuoteMeta(want) + `(\s|$)`).MatchString(v) {
+	v := h.view()
+	at, name := v, "Apply"
+	if h.w.sh.SidebarShown() != shell.SidebarOpen {
+		at, name = v[strings.LastIndex(v, "\n")+1:], "apply"
+	}
+	if !regexp.MustCompile(name + `\s+` + regexp.QuoteMeta(want) + `(\s|$)`).MatchString(at) {
 		h.t.Fatalf("the Apply badge is not %q:\n%s", want, v)
 	}
 }

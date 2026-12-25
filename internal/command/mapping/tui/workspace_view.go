@@ -57,8 +57,9 @@ func (w *workspace) View() string {
 	}
 	keys := w.keys()
 	_, tail := shell.SplitKeys(keys)
-	w.sh.SetActions(w.actions(keys))
-	w.sh.SetStatus(w.status(tail))
+	acts := w.actions(keys)
+	w.sh.SetActions(acts)
+	w.sh.SetStatus(w.status(acts, tail))
 	// Mappings has no command palette, so the bar takes no press.
 	w.sh.SetCommandBar(shell.CommandBar{Dim: true})
 	w.setDialog()
@@ -107,6 +108,13 @@ func (w *workspace) mainTitle() string {
 	return dot + title
 }
 
+// The frame's: under barRows the command bar is shortBarWidth cells in front
+// of the status row.
+const (
+	barRows       = 24
+	shortBarWidth = 4
+)
+
 // filterRoom is the width of the heading's filter field and the gap before it.
 const filterRoom = 26
 
@@ -136,23 +144,41 @@ func (w *workspace) subtitle() (beside, below string) {
 		if st := w.stacks[paneRules]; narrowed && (!st.Typing() || st.Filtering()) {
 			return "", ""
 		}
+		if w.explains() {
+			return "", rest
+		}
 		return "", sub
 	}
 	return first, rest
+}
+
+// explains is whether the first paragraph of the subtitle only explains a
+// list or sums it up, so a short heading can do without it. A form's is its
+// help, and Apply's names the store.
+func (w *workspace) explains() bool {
+	switch st := w.stacks[w.active]; w.active {
+	case paneRules:
+		return st.Filter() != nil
+	case paneTests:
+		// Until the mapping compiles it says why there are no tests.
+		c, ok := st.top().(*testList)
+		return ok && c.res.Compiled
+	}
+	return false
 }
 
 func (w *workspace) mainBody() string {
 	mw, mh := w.mainSize()
 	if w.active == paneRules && w.previewShown() {
 		ew := editorWidth(mw)
-		editor := hit.Area("panel", lipgloss.Place(ew+previewGutter, mh, lipgloss.Left, lipgloss.Top, fitHeight(w.paneBody(paneRules, ew, mh), mh)))
+		editor := hit.Area("editor", lipgloss.Place(ew+previewGutter, mh, lipgloss.Left, lipgloss.Top, fitHeight(w.paneBody(paneRules, ew, mh), mh)))
 		preview := hit.Area("scroll:preview", lipgloss.Place(mw-ew-previewGutter, mh, lipgloss.Left, lipgloss.Top, w.preview.View(mw-ew-previewGutter, mh)))
 		title, notes := w.preview.Heading()
 		w.sh.SetMainDetail(title, ew)
 		w.sh.SetMainDetailNotes(notes...)
 		return fitHeight(lipgloss.JoinHorizontal(lipgloss.Top, editor, preview), mh)
 	}
-	return hit.Area("panel", lipgloss.Place(mw, mh, lipgloss.Left, lipgloss.Top, fitHeight(w.paneBody(w.active, mw, mh), mh)))
+	return hit.Area("editor", lipgloss.Place(mw, mh, lipgloss.Left, lipgloss.Top, fitHeight(w.paneBody(w.active, mw, mh), mh)))
 }
 
 // paneBody is pane p's top component, under what of its subtitle does not fit
@@ -287,31 +313,72 @@ func (w *workspace) testsBadge() string {
 	return fmt.Sprintf("%d/%d", passed, len(w.tests.Outcomes))
 }
 
-func (w *workspace) status(keys []string) shell.Status {
-	st := shell.Status{Mode: strings.ToUpper(paneNames[w.active]), Position: w.counter(), Left: w.statusLeft(), Keys: keys}
+func (w *workspace) status(acts []shell.Action, keys []string) shell.Status {
+	st := shell.Status{Mode: strings.ToUpper(paneNames[w.active]), Position: w.counter(), Keys: keys}
 	if w.busy > 0 {
 		st.Spinner = w.spin.View()
 	}
+	// The position gives way to the findings: it only counts what is listed.
+	if lipgloss.Width(w.problems()) > w.statusRoom(st, acts) {
+		st.Position = ""
+	}
+	st.Left = w.statusLeft(w.statusRoom(st, acts))
 	return st
 }
 
-func (w *workspace) statusLeft() string {
+// statusRoom is the cells the row has for st.Left once the chip, the position,
+// the first action and the hints at the far end have theirs.
+func (w *workspace) statusRoom(st shell.Status, acts []shell.Action) int {
+	room := w.width - lipgloss.Width(style.Badge(st.Mode, style.Primary)) - 5
+	if w.height < barRows {
+		room -= shortBarWidth
+	}
+	room -= lipgloss.Width(icons.ASCII(strings.Join(st.Keys, " · ")))
+	if st.Position != "" {
+		room -= lipgloss.Width(st.Position) + 2
+	}
+	if len(acts) > 0 {
+		room -= lipgloss.Width(icons.ASCII(acts[0].Key+" "+acts[0].Label)) + 2
+	}
+	if st.Spinner != "" {
+		room -= lipgloss.Width(st.Spinner) + 1
+	}
+	return room
+}
+
+// problems is the status row's count of findings, "" with none to say: the
+// Check pane's own count sits on the right of the row.
+func (w *workspace) problems() string {
+	if n := len(w.findings); n > 0 && w.active != paneCheck {
+		return mapping.Plural(n, "problem")
+	}
+	return ""
+}
+
+// statusLeft is as many whole parts as fit in room cells, the ones that matter
+// most first.
+func (w *workspace) statusLeft(room int) string {
 	var parts []string
-	// The rail has no badges, so what they say stands here, first: a narrow
-	// row is cut from its end. The help's scroll and close keys need the row
-	// to themselves.
+	add := func(part string) {
+		if lipgloss.Width(strings.Join(append(parts, part), " · ")) <= room {
+			parts = append(parts, part)
+		}
+	}
+	if p := w.problems(); p != "" {
+		add(p)
+	}
+	// The rail has no badges, so what they say stands here. The help's scroll
+	// and close keys need the row to themselves.
 	if w.sh.SidebarShown() != shell.SidebarOpen && !w.help {
-		parts = append(parts, "apply "+w.applyBadge())
 		if b := w.testsBadge(); b != "–" && b != "0/0" && w.active != paneTests {
-			parts = append(parts, "tests "+b)
+			add("tests " + b)
+		}
+		if b := w.applyBadge(); b != "–" {
+			add("apply " + b)
 		}
 	}
 	if w.dirty {
-		parts = append(parts, icons.ASCII("● unsaved"))
-	}
-	// The Check pane's own count sits on the right of the row.
-	if n := len(w.findings); n > 0 && w.active != paneCheck {
-		parts = append(parts, mapping.Plural(n, "problem"))
+		add(icons.ASCII("● unsaved"))
 	}
 	return strings.Join(parts, " · ")
 }

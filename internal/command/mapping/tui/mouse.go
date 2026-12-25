@@ -195,6 +195,41 @@ func (w *workspace) press(m tea.MouseClickMsg) tea.Cmd {
 	if w.guard.Stray(m.X, m.Y, w.onScreen()+h.ID, time.Now()) {
 		return nil
 	}
+	_, st := w.shown()
+	typing := st.FilterTyping()
+	// The filter field starts the typing wherever the keys are, and does no
+	// more when it is already being typed in.
+	if h.ID == "key:/" {
+		if typing {
+			return nil
+		}
+		if w.overlay == nil {
+			w.focus = shell.FocusPanel
+		}
+	}
+	if strings.HasPrefix(h.ID, "nav:") && w.over {
+		w.closeOver()
+	}
+	if !typing || !leavesFilter(h.ID) {
+		return w.act(m, h)
+	}
+	kept := w.key(tea.KeyPressMsg{Code: tea.KeyEnter})
+	return tea.Batch(kept, w.act(m, h))
+}
+
+// leavesFilter is whether a press on id first keeps what is typed in the
+// filter. A row keeps it once it is selected, and the typing's own keys and
+// the sidebar's button leave the typing alone.
+func leavesFilter(id string) bool {
+	switch id {
+	case "sidebar", "do:sidebar-outside", "do:dialog-outside", "key:enter", "key:esc", "key:tab":
+		return false
+	}
+	return !strings.HasPrefix(id, "type:") && !strings.HasPrefix(id, "row:")
+}
+
+// act is what a press on h does.
+func (w *workspace) act(m tea.MouseClickMsg, h hit.Hit) tea.Cmd {
 	if k, ok := regionKey(h.ID); ok {
 		// Typed into a field, ? would be a letter of it.
 		if h.ID == "key:?" && !w.help {
@@ -204,8 +239,6 @@ func (w *workspace) press(m tea.MouseClickMsg) tea.Cmd {
 		return w.key(k)
 	}
 	if nav, ok := strings.CutPrefix(h.ID, "nav:"); ok {
-		w.over = false
-		w.showSidebar()
 		i, err := strconv.Atoi(nav)
 		if err != nil || i < 0 || i >= int(paneCount) {
 			return nil
@@ -216,8 +249,7 @@ func (w *workspace) press(m tea.MouseClickMsg) tea.Cmd {
 	case "sidebar":
 		return w.toggleSidebar()
 	case "do:sidebar-outside":
-		w.over = false
-		w.showSidebar()
+		w.closeOver()
 		return nil
 	case "do:dialog-outside":
 		return w.pressOutside()
@@ -245,7 +277,7 @@ func (w *workspace) press(m tea.MouseClickMsg) tea.Cmd {
 	case w.overlay != nil || w.typing():
 	case w.sh.InSidebar(m.X) && w.sh.InBody(m.Y):
 		w.focus = shell.FocusSidebar
-	case area.ID == "panel" || strings.HasPrefix(area.ID, "list:"):
+	case area.ID == "editor" || strings.HasPrefix(area.ID, "list:"):
 		w.focus = shell.FocusPanel
 	}
 	return nil
@@ -254,20 +286,17 @@ func (w *workspace) press(m tea.MouseClickMsg) tea.Cmd {
 // pressStack gives p's top component the press.
 func (w *workspace) pressStack(p pane, h hit.Hit) tea.Cmd {
 	st := w.stackOf(p)
-	// A menu is chosen from with one press, so a filter being typed is kept
-	// first: enter would only accept it.
-	accept := false
-	if _, ok := st.top().(menu); ok {
-		accept = st.FilterTyping()
-	}
+	// A filter being typed is kept once the row is selected: enter would
+	// otherwise only accept it.
+	accept := st.FilterTyping()
 	res, cmd, out := st.Press(h)
 	done := w.finish(p, cmd, out)
-	if res != ClickAgain {
-		return done
-	}
 	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
 	if accept {
 		done = tea.Batch(done, w.key(enter))
+	}
+	if res != ClickAgain {
+		return done
 	}
 	return tea.Batch(done, w.key(enter))
 }
@@ -318,7 +347,7 @@ func (w *workspace) wheel(m tea.MouseWheelMsg) tea.Cmd {
 		}
 	case area.ID == "scroll:preview":
 		w.preview.scroll(rows)
-	case area.ID == "panel" || strings.HasPrefix(area.ID, "list:") || strings.HasPrefix(area.ID, "scrollbar:"):
+	case area.ID == "editor" || strings.HasPrefix(area.ID, "list:") || strings.HasPrefix(area.ID, "scrollbar:"):
 		if !w.paneHidden() {
 			wheelComponent(w.stacks[w.active].top(), area.ID, rows)
 		}

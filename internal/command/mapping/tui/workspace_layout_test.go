@@ -54,10 +54,20 @@ func assertFrame(t *testing.T, label string, view string, width, height int) {
 }
 
 // assertPanesReachable fails unless the sidebar or the rail drawn offers every
-// pane to a press.
+// pane to a press, and the screen names the active one, or each of them beside
+// the open sidebar.
 func assertPanesReachable(t *testing.T, label string, h *wsHarness) {
 	t.Helper()
-	h.w.View()
+	view := h.view()
+	names := []string{paneNames[h.w.active]}
+	if h.w.sh.SidebarShown() == shell.SidebarOpen {
+		names = paneNames[:]
+	}
+	for _, name := range names {
+		if !strings.Contains(view, name) {
+			t.Errorf("%s: no %s on screen:\n%s", label, name, view)
+		}
+	}
 	for p := range int(paneCount) {
 		if _, ok := h.w.sh.Regions().Find(fmt.Sprintf("nav:%d", p)); !ok {
 			t.Errorf("%s: no way to %s:\n%s", label, paneNames[p], h.view())

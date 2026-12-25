@@ -1005,7 +1005,10 @@ func TestPaneListsStartUnderTheHeading(t *testing.T) {
 				}
 				first, below, _ := strings.Cut(sub, "\n\n")
 				if !strings.Contains(before[0], first) {
-					below = sub
+					// Rules and Tests give their explanation up rather than rows.
+					if h.w.active != paneRules && h.w.active != paneTests {
+						below = sub
+					}
 					// Beside the preview a line that does not fit is dropped.
 					if h.w.active == paneRules && h.w.previewShown() {
 						below = ""
