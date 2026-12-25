@@ -541,7 +541,16 @@ func answer(m Model, p accessPath) pathFoundMsg {
 	return pathFoundMsg{storeID: m.storeID, modelID: m.modelID, gen: m.pathGen, path: p}
 }
 
-func card(m Model) string { return ansi.Strip(m.renderResult()) }
+// shownAnswer is the stored answer as laid out for the pane.
+func shownAnswer(m Model) string {
+	w, h := m.sh.MainSize()
+	if m.result.badge {
+		return m.checkCard(w, h-3)
+	}
+	return listAnswer(m.worded(m.result), w, 0, false)
+}
+
+func card(m Model) string { return ansi.Strip(shownAnswer(m)) }
 
 var pathLines = []string{
 	"finding the path…",
@@ -566,7 +575,7 @@ func TestCheckCardStates(t *testing.T) {
 		}
 	}
 	wantCard("finding the path…", "DENIED")
-	for _, w := range []string{"ALLOWED", "user:anne has viewer on document:roadmap", "4ms", "resolution: .union"} {
+	for _, w := range []string{"ALLOWED", "4ms", "resolution: .union"} {
 		if !strings.Contains(card(m), w) {
 			t.Errorf("card misses %q:\n%s", w, card(m))
 		}
@@ -733,7 +742,7 @@ func TestCheckCardFitsThePane(t *testing.T) {
 			w, h := m.contentSize()
 			fits := func(what string) {
 				t.Helper()
-				lines := strings.Split(m.renderResult(), "\n")
+				lines := strings.Split(shownAnswer(m), "\n")
 				if len(lines) > h-3 {
 					t.Errorf("%v %v %s: %d rows in %d", mode, size, what, len(lines), h-3)
 				}
@@ -782,12 +791,12 @@ func TestPathIsFinishedWithMotionOff(t *testing.T) {
 
 	defer motion.Enable(motion.Enable(true))
 	unlit := draw()
-	if strings.Contains(unlit, "●") || !strings.Contains(unlit, "○") {
+	if !strings.Contains(unlit, "┄") {
 		t.Errorf("the path starts unlit:\n%s", unlit)
 	}
 	now = now.Add(time.Minute)
 	lit := card(m)
-	if strings.Contains(lit, "○") || !strings.Contains(lit, "●") {
+	if strings.Contains(lit, "┄") {
 		t.Errorf("the path ends lit, told apart by glyph:\n%s", lit)
 	}
 
@@ -798,7 +807,7 @@ func TestPathIsFinishedWithMotionOff(t *testing.T) {
 
 	t.Cleanup(func() { style.SetTheme("aurora") })
 	style.SetTheme("mono")
-	if got := m.renderResult(); strings.Contains(got, "38;") || strings.Contains(got, "48;") {
+	if got := shownAnswer(m); strings.Contains(got, "38;") || strings.Contains(got, "48;") {
 		t.Errorf("colour under mono: %q", got)
 	}
 }
@@ -807,23 +816,18 @@ func TestPathIsFinishedWithMotionOff(t *testing.T) {
 func TestCheckCardColoursTheTuplesParts(t *testing.T) {
 	defer motion.Enable(motion.Enable(false))
 	m := pathModel(t, &pathStub{}, 150, 45)
-	user, rel, obj := viz.Bold(style.TupleUser, "user:anne"), viz.Bold(style.TupleRelation, "viewer"), viz.Bold(style.TupleObject, "document:roadmap")
+	user, obj := viz.Bold(style.TupleUser, "user:anne"), viz.Bold(style.TupleObject, "document:roadmap")
 	m, _ = send(t, m, checkResult(m, true))
 	m, _ = send(t, m, answer(m, nodes(at("user:anne"), at("team:eng", "member"), at("document:roadmap", "viewer"))))
-	said, path, _ := strings.Cut(m.renderResult(), "\n\n")
-	for _, want := range []string{user, rel, obj} {
-		if !strings.Contains(said, want) {
-			t.Errorf("the sentence misses %q:\n%q", want, said)
-		}
-	}
+	_, path, _ := strings.Cut(shownAnswer(m), "\n\n")
 	for _, want := range []string{user, viz.Bold(style.Fg, "team:eng"), obj} {
 		if !strings.Contains(path, strings.TrimSuffix(want, "\x1b[m")) {
 			t.Errorf("the path misses %q:\n%q", want, path)
 		}
 	}
 	m, _ = send(t, m, checkResult(m, false))
-	_, denied, _ := strings.Cut(m.renderResult(), "\n\n")
-	for _, want := range []string{viz.Fg(style.TupleUser, "user:anne"), viz.Fg(style.TupleObject, "document:roadmap")} {
+	_, denied, _ := strings.Cut(shownAnswer(m), "\n\n")
+	for _, want := range []string{viz.Bold(style.TupleUser, "user:anne"), viz.Bold(style.TupleObject, "document:roadmap")} {
 		if !strings.Contains(denied, want) {
 			t.Errorf("the refusal misses %q:\n%q", want, denied)
 		}

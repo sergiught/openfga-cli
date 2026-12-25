@@ -244,6 +244,7 @@ type queryResultMsg struct {
 	unchecked []string
 	why       error
 	note      string
+	top       int // the first row of a long list in view
 }
 
 // --- command builders ---

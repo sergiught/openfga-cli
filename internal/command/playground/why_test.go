@@ -256,7 +256,7 @@ func TestWhyAsksAtMostThirtyTwoChecks(t *testing.T) {
 	m, _ = send(t, m, msg)
 	// At 80 columns the note and the switch are whole, and the tuple keeps
 	// what room is left.
-	if v := plainView(m); !strings.Contains(v, whyUser) || !strings.Contains(v, "… · "+whyNote+"   full tree · ACL path") {
+	if v := plainView(m); !strings.Contains(v, whyUser) || !strings.Contains(v, "… · "+whyNote+"    Full tree   Granting path") {
 		t.Fatalf("header lacks the note:\n%s", v)
 	}
 }
@@ -378,7 +378,7 @@ func TestWhyHeaderZonesWithTheNote(t *testing.T) {
 		t.Fatalf("the note should follow the tuple: %q", vis)
 	}
 	for id, label := range map[string]string{"do:path:full": resToggleFull, "do:path:acl": resTogglePath} {
-		if r, ok := regions.Find(id); !ok || r.X != colOf(vis, label) {
+		if r, ok := regions.Find(id); !ok || r.X != colOf(vis, label)-1 {
 			t.Errorf("%s renders at col %d, region = %v", label, colOf(vis, label), r)
 		}
 	}

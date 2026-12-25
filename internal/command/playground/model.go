@@ -591,7 +591,6 @@ type Model struct {
 	// The one running Why; resGen drops late answers.
 	whyCancel context.CancelFunc
 	history   []histEntry // rerunnable results, newest first, capped at 5
-	flash     bool        // true for one frame right after a badge result lands
 
 	// check resolution tree (Expand), shown over the query result
 	resVP   viewport.Model
@@ -682,6 +681,10 @@ type Model struct {
 	testsTree *treeView
 	// The results index of the frame being drawn.
 	drawnResults map[string][]modeltest.TestResult
+
+	// Tuple Queries: the first of the recent questions in view.
+	recentTop int
+	answers   *answerCache // the last list laid out
 }
 
 // workbench is the Tests-section state for a seeded `model test --playground`
@@ -822,6 +825,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		editor:         vimedit.New(),
 		editorCells:    &editorCellCache{},
 		testsTree:      &treeView{},
+		answers:        &answerCache{},
 		toasts:         toast.New(),
 	}
 	for name, l := range map[string]*uilist.List{

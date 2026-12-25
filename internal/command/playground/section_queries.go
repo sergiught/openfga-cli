@@ -24,9 +24,9 @@ func queriesUI() sectionUI {
 // Resolution-view header labels, shared by the header renderer and the click
 // hit-test (resHeader) so their rendered widths can never drift apart.
 const (
-	resToggleFull = "full tree"
-	resTogglePath = "ACL path"
-	resHeaderSep  = " · " // visible separator between the labels
+	resToggleFull = "Full tree"
+	resTogglePath = "Granting path"
+	resHeaderSep  = " " // between the two tabs
 )
 
 // resGap is the number of blank rows between the header and the tree in a pane
@@ -119,97 +119,55 @@ func (m Model) queryLayout() (body string, formTop int) {
 	// measuring height. The roomy layout shows it whole; the tight one resets it.
 	m.qform.SetHeight(nat)
 	rem := h - 1 // the mode strip takes one row
-	// The outcome (running spinner, error, or result) is laid out first so a
-	// short pane gives the form what is left rather than cutting the verdict.
-	var core, full []string
-	switch {
-	case m.queryPendingGen != 0:
-		core = strings.Split(m.loadingLine("running…", w), "\n")
-		full = core
-	case m.answersDropped && !m.hasResult:
-		core = strings.Split(droppedAnswerNote(w), "\n")
-		full = core
-	case m.hasResult && m.result.mode != "" && m.result.mode != queryModes[m.qmode]:
-		// A result belonging to another mode never renders under this one.
-	case m.hasResult && m.result.ofField && m.fieldErrorOn(m.narrowForm(nat, rem)):
-	case m.hasResult && m.result.err != nil:
-		// Wrap a long error so it stays fully readable instead of running off
-		// the right edge. On a wide section it sits in the left half; once the
-		// section is too narrow for that to be legible, it wraps full width.
-		ew := w
-		if w >= 135 {
-			ew = w / 2
-		}
-		core = strings.Split(style.Failure.Width(ew).Render(m.answerError(m.result)), "\n")
-		full = core
-	case m.hasResult:
-		tint := style.Faintc
-		if r := m.result; m.flash && r.badge {
-			tint = style.Green
-			if !r.ok {
-				tint = style.Red
-			}
-		}
-		core = strings.Split(m.renderResult(), "\n")
-		full = append([]string{style.SubLabel("Result", w, tint)}, core...)
-	}
-
-	history := ""
-	if len(m.history) > 0 {
-		history = style.SubLabel("Recent", w, style.Faintc) + "\n" + m.historyStrip(w)
-	}
-	// One blank row parts the form from what follows it, and one the result
-	// from Recent.
+	onForm := m.result.ofField && m.fieldErrorOn(m.narrowForm(nat, rem))
+	// The answer as it would be with the pane to itself, under the summary.
+	answer := len(m.answerBody(w, rem-1, onForm))
 	gap := m.queryFormGap()
-	spaced := nat + 1
-	if len(full) > 0 {
-		spaced += gap + len(full)
-	}
-	if rem >= spaced {
-		// Everything fits: the roomy layout, history last when it has room.
-		var b strings.Builder
-		b.WriteString(strip + "\n\n" + m.qform.View())
-		if len(full) > 0 {
-			b.WriteString(strings.Repeat("\n", 1+gap) + strings.Join(full, "\n"))
-			gap = 1
+	formRows, collapse := nat, false
+	switch {
+	case answer > 0 && nat+gap+answer <= rem:
+	case !m.editing:
+		// The answer takes the pane from fields that would cut it.
+		collapse = answer > 0 || nat > rem
+	case answer > 0:
+		// Typing: the fields stay and the answer keeps what they leave.
+		if rem-answer < min(nat, 5) {
+			answer = min(answer, max(1, rem-2))
 		}
-		if history != "" && rem >= spaced+gap+2 {
-			b.WriteString(strings.Repeat("\n", 1+gap) + history)
-		}
-		return capLines(b.String(), h), 2
+		formRows, gap = rem-answer, 0
+	default:
+		formRows = min(nat, rem)
 	}
 
-	// Tight: no spacer rows. The outcome keeps its first rows, and the form
-	// gets the rest, or collapses to a one-line summary when blurred.
-	out := full
-	if rem-len(out) < min(nat, 5) {
-		out = core
-		if limit := max(1, rem-2); len(out) > limit {
-			out = out[:limit]
-		}
-	}
-	formRows := rem - len(out)
-	var formView string
-	formTop = 1
-	if !m.editing && formRows < nat {
-		formView, formTop = m.queryFormSummary(w), -1
-		if keep := rem - 1; len(out) > keep {
-			if len(core) <= keep {
-				out = core
-			} else {
-				out = core[:max(keep, 0)]
-			}
+	rows := []string{strip}
+	room := rem
+	if collapse {
+		formTop = -1
+		rows = append(rows, hit.Mark("key:i", m.queryFormSummary(w)))
+		room--
+		if answer >= room {
+			gap = 0
 		}
 	} else {
+		formTop = 2
+		// The blank row under the tabs is for when everything has room.
+		if nat+1 > rem || answer > 0 && nat+1+gap+answer > rem {
+			formTop = 1
+		} else {
+			rows = append(rows, "")
+			room--
+		}
 		m.qform.SetHeight(max(formRows, 1))
-		formView = m.qform.View()
+		rows = append(rows, m.qform.View())
+		room -= strings.Count(rows[len(rows)-1], "\n") + 1
+		onForm = m.fieldErrorOn(rows[len(rows)-1])
 	}
-	// A list cut short is laid out again, so that it says how many it left out.
-	if len(out) > 0 && len(out) < len(core) && m.answerShown() && !m.result.badge {
-		out = strings.Split(listAnswer(m.worded(m.result), w, len(out), true, m.queryCopies()), "\n")
+	if below := m.answerView(w, room-gap, onForm); below != "" {
+		if gap > 0 {
+			rows = append(rows, "")
+		}
+		rows = append(rows, below)
 	}
-	rows := []string{strip, formView}
-	rows = append(rows, out...)
 	return capLines(strings.Join(rows, "\n"), h), formTop
 }
 
@@ -299,16 +257,11 @@ func queriesPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
 			n, _ := strconv.Atoi(arg)
 			m.setQueryMode(n)
 		}
-	case kind == "do" && name == "recent":
-		n, err := strconv.Atoi(arg)
-		if err != nil || n >= len(m.history) {
-			return handled(m, nil)
-		}
-		m.editing = false
-		m.qform.Blur()
-		return handled(m.rerunHistory(m.history[n]))
 	case kind == "do" && name == "path":
 		m.setResPathOnly(arg == "acl")
+	case kind == "do" && name == "recent":
+		n, _ := strconv.Atoi(arg)
+		return handled(m.pressRecent(n))
 	default:
 		return m, nil, false
 	}
@@ -336,6 +289,8 @@ func queriesWheel(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool) {
 	switch kind, _, _ := strings.Cut(h.ID, ":"); {
 	case kind == "list" || kind == "scrollbar":
 		return m, nil, false
+	case h.ID == "scroll:answer" || h.ID == "scroll:recent":
+		return handled(m.wheelAnswer(h.ID, rows), nil)
 	case m.showRes:
 		m.resVP.SetYOffset(m.resVP.YOffset() + rows)
 	default:

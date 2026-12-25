@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -756,31 +757,6 @@ func TestCheckCmdRecordsLatencyAndVals(t *testing.T) {
 	}
 }
 
-// TestVerdictFlashClearsAfterOneTick verifies a badge result sets the
-// one-frame flash and schedules its own clear, and that the clear does not
-// re-arm — mirroring the section fade, which also ends without re-arming.
-func TestVerdictFlashClearsAfterOneTick(t *testing.T) {
-	m := newTestModel()
-	m, _ = m.Update(key("6")) // Query
-	m, cmd := m.Update(queryResultMsg{lines: []string{"user:anne viewer document:roadmap"}, ok: true, badge: true})
-	mod := m.(Model)
-	if !mod.flash {
-		t.Fatal("a badge result should set flash=true")
-	}
-	if cmd == nil {
-		t.Fatal("a badge result should schedule the flash-clear tick")
-	}
-
-	m2, cmd2 := mod.Update(flashMsg{})
-	final := m2.(Model)
-	if final.flash {
-		t.Error("flashMsg should clear flash")
-	}
-	if cmd2 != nil {
-		t.Error("flashMsg should not re-arm")
-	}
-}
-
 // TestDigitKeyJumpsSectionInsteadOfRerunning drives a full check through the
 // form so real history exists, then presses "1" in the Query section (not
 // editing) and asserts it now jumps to Profiles (section index 0) rather
@@ -1115,7 +1091,7 @@ func TestQueryBodyShowsModeChipAndResult(t *testing.T) {
 var stackedSize = tea.WindowSizeMsg{Width: 89, Height: 32}
 
 // TestQueryBodyUsesSubLabels verifies the stacked query body's result and history
-// blocks sit under plain dim "Result"/"Recent" sub-labels (no rule, no box),
+// history block sits under a plain dim "Recent" sub-label (no rule, no box),
 // and that nothing in the body paints a background but the mode in use, the
 // verdict and the fields' surface: the history chips are foreground-only.
 func TestQueryBodyUsesSubLabels(t *testing.T) {
@@ -1133,23 +1109,15 @@ func TestQueryBodyUsesSubLabels(t *testing.T) {
 	if i := strings.Index(raw, "ALLOWED"); i >= 0 {
 		raw = raw[:strings.LastIndex(raw[:i], "\n")] + raw[i+strings.Index(raw[i:], "\n"):]
 	}
-	for _, label := range []string{"Result", "Recent"} {
-		found := false
-		for _, l := range strings.Split(plain, "\n") {
-			if strings.TrimSpace(l) == label {
-				found = true
-			}
-		}
-		if !found {
-			t.Fatalf("%q must be a plain sub-label on its own line:\n%s", label, plain)
-		}
+	if !slices.ContainsFunc(strings.Split(plain, "\n"), func(l string) bool { return strings.TrimSpace(l) == "Recent" }) {
+		t.Fatalf("Recent must be a plain sub-label on its own line:\n%s", plain)
 	}
 	if strings.Contains(plain, "─") {
 		t.Fatalf("no rule in the query body:\n%s", plain)
 	}
 	// The fields stand on a surface of their own.
 	surface, _, _ := strings.Cut(lipgloss.NewStyle().Background(style.BgRaised).Render("|"), "|")
-	form, below, found := strings.Cut(hit.Strip(raw), "Result")
+	form, below, found := strings.Cut(hit.Strip(raw), "Recent")
 	if !found {
 		t.Fatalf("no result below the form:\n%q", raw)
 	}
@@ -1159,48 +1127,6 @@ func TestQueryBodyUsesSubLabels(t *testing.T) {
 	}
 	if strings.Contains(plain, "╭") {
 		t.Fatal("query body must not contain boxes")
-	}
-}
-
-// TestVerdictFlashGatedOnBadge verifies the verdict flash tint (green/red) is
-// only applied to badge results. With correct gating, flash only changes the tint
-// when badge=true; flash must not affect non-badge renders. The test compares
-// unstripped queryBody() output to detect ANSI color differences.
-func TestVerdictFlashGatedOnBadge(t *testing.T) {
-	m := newTestModel()
-	m, _ = m.Update(key("6")) // Query
-	m, _ = m.Update(stackedSize)
-	mod := m.(Model)
-
-	// Case 1: non-badge result with flash on/off must render identically.
-	// With correct gating, flash only applies tint when badge=true, so a non-badge
-	// result should ignore flash and produce the same string both ways.
-	mod.hasResult = true
-	mod.result = queryResultMsg{badge: false, title: "objects", lines: []string{"document:a"}}
-
-	mod.flash = true
-	a := mod.queryBody()
-
-	mod.flash = false
-	b := mod.queryBody()
-
-	if a != b {
-		t.Fatalf("non-badge result must be identical with and without flash\nwith flash=true:\n%s\n\nwith flash=false:\n%s", a, b)
-	}
-
-	// Case 2: badge denied result with flash on/off must render differently.
-	// With correct gating, flash=true applies red tint to denied badge results,
-	// changing the ANSI codes in the Result header, so the strings must differ.
-	mod.result = queryResultMsg{badge: true, ok: false, title: "Check", lines: []string{}}
-
-	mod.flash = true
-	c := mod.queryBody()
-
-	mod.flash = false
-	d := mod.queryBody()
-
-	if c == d {
-		t.Fatalf("badge denied result must differ with and without flash; both produced:\n%s", c)
 	}
 }
 
@@ -1775,7 +1701,7 @@ func TestListQueriesRecordedInHistory(t *testing.T) {
 	if mod.history[0].mode != "list-users" || mod.history[1].mode != "list-objects" {
 		t.Fatalf("history newest-first should be list-users then list-objects; got %q, %q", mod.history[0].mode, mod.history[1].mode)
 	}
-	if strip := stripANSIView(mod.historyStrip(200)); !strings.Contains(strip, "user:anne viewer document") {
+	if strip := histNotation(mod.history[1]); !strings.Contains(strip, "user:anne viewer document") {
 		t.Errorf("recent strip should show the list-objects shorthand; got:\n%s", strip)
 	}
 }

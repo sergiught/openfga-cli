@@ -1,14 +1,11 @@
 package playground
 
 import (
-	"strconv"
 	"strings"
 
-	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
@@ -82,40 +79,12 @@ func (m Model) sentenceView(w, rows int) string {
 	if said := m.questionSentence(); said != "" && len(out)+2 < rows {
 		out = append(out, ansi.Truncate(said, w, "…"), "")
 	}
-	room := rows - len(out)
-	if room <= 0 {
-		return clip(out, w, rows)
-	}
-	// The answer comes first; Recent keeps a third of the rows where it can.
-	reserve := 0
-	if len(m.history) > 0 && room >= 6 {
-		reserve = min(len(m.history)+2, room/3)
-	}
-	if answer := m.answerView(w, room-reserve, onForm); answer != "" {
-		out = append(out, strings.Split(answer, "\n")...)
-		if len(m.history) > 0 {
-			out = append(out, "")
+	if room := rows - len(out); room > 0 {
+		if answer := m.answerView(w, room, onForm); answer != "" {
+			out = append(out, strings.Split(answer, "\n")...)
 		}
 	}
-	// The label and at least one question.
-	if left := rows - len(out); len(m.history) > 0 && left >= 2 {
-		out = append(out, m.recentRows(min(len(m.history), left-1))...)
-	}
 	return clip(out, w, rows)
-}
-
-// recentRows is the newest n questions under their label, each pressable.
-func (m Model) recentRows(n int) []string {
-	out := []string{style.Faint.Render("Recent")}
-	markW := 0
-	for _, h := range m.history[:n] {
-		markW = max(markW, lipgloss.Width(h.mark()))
-	}
-	for i, h := range m.history[:n] {
-		mark := h.mark()
-		out = append(out, hit.Mark("do:recent:"+strconv.Itoa(i), strings.Repeat(" ", markW-lipgloss.Width(mark))+mark+" "+histRow(h)))
-	}
-	return out
 }
 
 // queryFormGap is the blank rows to add under the form so that one stands

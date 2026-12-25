@@ -526,27 +526,12 @@ func (m Model) deniedWords(user, rel string, w int) []string {
 // checkCard is a check's verdict with what grants or withholds it, at most w by
 // rows. said puts the answer in words beside the chip, for one column; without
 // it the drawing above asks the question.
-func (m Model) checkCard(w, rows int, said bool) string {
+func (m Model) checkCard(w, rows int) string {
 	msg := m.result
 	user, rel, obj := safeText(msg.vals[0]), safeText(msg.vals[1]), safeText(msg.vals[2])
 
 	verdict := answerChip(msg)
-	link := " does not have "
-	if msg.ok {
-		link = " has "
-	}
-	words := viz.Bold(style.TupleUser, user) + viz.Fg(style.Muted, link) + viz.Bold(style.TupleRelation, rel) +
-		viz.Fg(style.Muted, " on ") + viz.Bold(style.TupleObject, obj)
-	meta := style.Faint.Render(itoa(int(msg.ms)) + "ms")
-	var out []string
-	switch head := verdict + "  " + words; {
-	case !said:
-		out = []string{verdict + "  " + meta}
-	case lipgloss.Width(head)+1+lipgloss.Width(meta) <= w:
-		out = []string{viz.Spread(head, meta, w)}
-	default:
-		out = []string{viz.Spread(verdict, meta, w), words}
-	}
+	out := []string{verdict + "  " + style.Faint.Render(itoa(int(msg.ms))+"ms")}
 	if len(msg.lines) > 1 { // the first repeats the question
 		for _, l := range msg.lines[1:] {
 			out = append(out, style.Faint.Render(safeText(l)))
@@ -560,12 +545,18 @@ func (m Model) checkCard(w, rows int, said bool) string {
 		}
 	}
 	switch p := msg.path; {
-	case !msg.ok && !said:
-		out = append(out, "")
-		out = append(out, m.deniedWords(user, rel, w)...)
 	case !msg.ok:
-		out = append(out, "")
-		out = append(out, deniedRows(user, rel, obj)...)
+		// The words come whole; the drawing takes what they leave.
+		words := m.deniedWords(user, rel, w)
+		room := rows - len(out) - len(words) - 2
+		across := deniedAcross(user, rel, obj, w)
+		switch {
+		case across != nil && room >= len(across):
+			out = append(append(out, ""), across...)
+		case room >= len(deniedRows(user, rel, obj)):
+			out = append(append(out, ""), deniedRows(user, rel, obj)...)
+		}
+		out = append(append(out, ""), words...)
 	case msg.finding:
 		note("finding the path…")
 	case p == nil: // no search was made
@@ -575,11 +566,24 @@ func (m Model) checkCard(w, rows int, said bool) string {
 		note("the path could not be read")
 	case len(p.nodes) == 0:
 		note("no path to draw: the answer depends on context or contextual tuples")
-	case !said && p.isTuple(msg.vals):
+	case p.isTuple(msg.vals):
+		if across := m.pathAcross(*p, w); across != nil && rows-len(out) >= len(across)+3 {
+			out = append(append(out, ""), across...)
+		}
 		note("Granted by this exact tuple.")
 	default:
-		out = append(out, "")
-		out = append(out, m.pathRows(*p, w, rows-len(out))...)
+		across, room := m.pathAcross(*p, w), rows-len(out)-1
+		if room >= 0 && (across != nil || room >= 3) {
+			out = append(out, "")
+		}
+		switch {
+		case across != nil && room >= len(across):
+			out = append(out, across...)
+		case room >= 3:
+			out = append(out, m.pathRows(*p, w, room)...)
+		default:
+			out = append(out, style.Faint.Render(icons.ASCII("… ")+plural(len(p.nodes), "step")+" not shown"))
+		}
 	}
 	return clip(out, w, rows)
 }
@@ -605,16 +609,143 @@ func deniedRows(user, rel, obj string) []string {
 	}
 }
 
-// pathRows draws the chain from the user down, lit as far as the animation has
-// got. One too long for room keeps both its ends.
-func (m Model) pathRows(p accessPath, w, room int) []string {
-	progress, total := m.clock.Linear("path"), p.hops()
-	paint := func(i int) (color.Color, bool) {
+// pathPaint is the colour of the step i of total and whether the animation has
+// reached it.
+func (m Model) pathPaint(total int) func(i int) (color.Color, bool) {
+	progress := m.clock.Linear("path")
+	return func(i int) (color.Color, bool) {
 		if progress == 0 || progress*float64(total) < float64(i) {
 			return style.Faintc, false
 		}
 		return viz.GradAt(float64(i) / float64(max(total-1, 1))), true
 	}
+}
+
+// pathArrow joins two boxes of the chain drawn left to right: what stands over
+// the line, the fewest cells it takes, and the line of n cells.
+type pathArrow struct {
+	label string
+	min   int
+	line  func(n int) string
+}
+
+// across puts boxes side by side with the arrows between them, spread over w
+// cells; nil when they do not fit.
+func across(boxes [][3]string, arrows []pathArrow, w int) []string {
+	widths, used := make([]int, len(arrows)), 0
+	for _, b := range boxes {
+		used += lipgloss.Width(b[0])
+	}
+	for i, a := range arrows {
+		widths[i] = max(a.min, lipgloss.Width(a.label)+2)
+		used += widths[i]
+	}
+	if used > w {
+		return nil
+	}
+	spare := w - used
+	for i := range widths {
+		extra := spare / (len(widths) - i)
+		widths[i] += extra
+		spare -= extra
+	}
+	var rows [3]string
+	add := func(cells [3]string) {
+		for r := range rows {
+			rows[r] += cells[r]
+		}
+	}
+	for i, a := range arrows {
+		add(boxes[i])
+		n := widths[i]
+		add([3]string{lipgloss.PlaceHorizontal(n, lipgloss.Center, a.label), a.line(n), strings.Repeat(" ", n)})
+	}
+	add(boxes[len(arrows)])
+	return rows[:]
+}
+
+// pathBox is name in a box, its border in the colour border.
+func pathBox(name string, border color.Color) [3]string {
+	rule := strings.Repeat("─", lipgloss.Width(name)+2)
+	side := viz.Fg(border, "│")
+	return [3]string{viz.Fg(border, "╭"+rule+"╮"), side + " " + name + " " + side, viz.Fg(border, "╰"+rule+"╯")}
+}
+
+// pathAcross draws the chain from the user on the left, lit as far as the
+// animation has got; nil when it is wider than w. Lit and unlit lines differ by
+// shape.
+func (m Model) pathAcross(p accessPath, w int) []string {
+	paint := m.pathPaint(p.hops())
+	line, faint, tip := "─", "┄", "▶"
+	if icons.Current() == icons.ModeOff {
+		line, faint, tip = "-", ".", ">"
+	}
+	var (
+		boxes  [][3]string
+		arrows []pathArrow
+		step   int
+	)
+	for i, nd := range p.nodes {
+		start := step
+		step += max(len(nd.rels), 1)
+		c, on := paint(start)
+		if i > 0 {
+			shape := faint
+			if on {
+				shape = line
+			}
+			arrows = append(arrows, pathArrow{
+				label: relTrail(nd.rels, func(k int) color.Color { rc, _ := paint(start + k); return rc }),
+				min:   6,
+				line:  func(n int) string { return " " + viz.Fg(c, strings.Repeat(shape, n-3)+tip) + " " },
+			})
+		}
+		part, border := style.Fg, style.Muted // the ends are what was asked about
+		switch i {
+		case 0:
+			part, border = style.TupleUser, style.TupleUser
+		case len(p.nodes) - 1:
+			part, border = style.TupleObject, style.TupleObject
+		}
+		name := viz.Bold(part, safeText(nd.ref))
+		if !on {
+			name, border = viz.Fg(style.Muted, safeText(nd.ref)), style.Faintc
+		}
+		boxes = append(boxes, pathBox(name, border))
+	}
+	return across(boxes, arrows, w)
+}
+
+// deniedAcross is deniedRows left to right; nil when it is wider than w.
+func deniedAcross(user, rel, obj string, w int) []string {
+	_, _, refused := stepMarks()
+	gap := "╌"
+	if icons.Current() == icons.ModeOff {
+		gap = "-"
+	}
+	mark := " " + refused + " no path "
+	red := style.Blend(style.BgBase, style.Red, 0.8)
+	return across(
+		[][3]string{
+			pathBox(viz.Bold(style.TupleUser, user), style.TupleUser),
+			pathBox(viz.Bold(style.TupleObject, obj), style.TupleObject),
+		},
+		[]pathArrow{{
+			label: viz.Fg(style.TupleRelation, rel),
+			min:   lipgloss.Width(mark) + 6,
+			line: func(n int) string {
+				left := n - 2 - lipgloss.Width(mark)
+				return " " + viz.Fg(red, strings.Repeat(gap, left/2)) + viz.Fg(style.Red, mark) +
+					viz.Fg(red, strings.Repeat(gap, left-left/2)) + " "
+			},
+		}},
+		w)
+}
+
+// pathRows draws the chain from the user down, lit as far as the animation has
+// got. One too long for room keeps both its ends.
+func (m Model) pathRows(p accessPath, w, room int) []string {
+	paint := m.pathPaint(p.hops())
 
 	// Nodes take a line each with a rail between them.
 	n, head, tail := len(p.nodes), len(p.nodes), 0

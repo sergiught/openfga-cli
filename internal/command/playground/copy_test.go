@@ -266,7 +266,7 @@ func TestTheCopyToastIsClean(t *testing.T) {
 }
 
 func TestACutListSaysYCopiesAll(t *testing.T) {
-	many := make([]string, 60)
+	many := make([]string, 600)
 	for i := range many {
 		many[i] = "doc:" + itoa(i)
 	}
@@ -286,7 +286,7 @@ func TestACutListSaysYCopiesAll(t *testing.T) {
 		}
 	}
 	msg := queryResultMsg{mode: "list-objects", lines: many}
-	if got := ansi.Strip(listAnswer(msg, 20, 6, false, true)); !strings.Contains(got, " more") || strings.Contains(got, "copies") {
+	if got := ansi.Strip(listAnswer(msg, 20, 6, true)); !strings.Contains(got, " more") || strings.Contains(got, "copies") {
 		t.Fatalf("too narrow for both halves:\n%s", got)
 	}
 }

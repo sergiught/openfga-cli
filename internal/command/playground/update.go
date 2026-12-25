@@ -51,16 +51,6 @@ type pendingAction struct{ runAssertions bool }
 
 var pending pendingAction
 
-// flashMsg ends the one-frame verdict-color flash on the Result
-// section-header rule. Does not re-arm — fires exactly once per badge result.
-type flashMsg struct{}
-
-func flashTick() tea.Cmd {
-	return tea.Tick(80*time.Millisecond, func(time.Time) tea.Msg {
-		return flashMsg{}
-	})
-}
-
 // Update is the central dispatcher. It forwards every message to the toast
 // model first (so its expiry timer advances regardless of which branch below
 // handles the message), then dispatches as before.
@@ -1126,11 +1116,6 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// them are rerunnable from the h picker. (The Recent strip renders the
 		// same entries, but is informational only.)
 		m.pushHistory(histEntry{mode: msg.mode, vals: msg.vals, ok: msg.ok, found: foundIn(msg), ms: msg.ms, qctx: msg.qctx})
-		// Only a check carries an allow/deny verdict, so only it flashes.
-		if msg.badge && !parked {
-			m.flash = true
-			cmds = append(cmds, flashTick())
-		}
 		return m, tea.Batch(cmds...)
 
 	case pathFoundMsg:
@@ -1167,10 +1152,6 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		m.hover, m.formNote = "", false
 		return m.handleKey(msg)
-
-	case flashMsg:
-		m.flash = false
-		return m, nil
 
 	case rateTickMsg:
 		if m.rateLeft() > 0 {

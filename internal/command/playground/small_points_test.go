@@ -87,7 +87,7 @@ func TestLongReasonsLeaveTheRelationsThatHold(t *testing.T) {
 		lines: []string{"can_view", "can_edit"}, unchecked: []string{"owner"},
 		note: long + "\n" + long + "\n" + long,
 	}
-	got := ansi.Strip(listAnswer(msg, 40, 10, true, false))
+	got := ansi.Strip(listAnswer(msg, 40, 10, false))
 	for _, want := range []string{"can_view", "can_edit", "could not"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q:\n%s", want, got)

@@ -63,15 +63,15 @@ func TestEmptyAnswer(t *testing.T) {
 func TestRenderResultOfAList(t *testing.T) {
 	m := newTestModel().(Model)
 	m.result = queryResultMsg{
-		mode: "list-objects", title: "user:anne can admin these repo objects:",
+		mode: "list-objects",
 		vals: [3]string{"user:anne", "admin", "repo"}, ms: 4,
 	}
-	got := ansi.Strip(m.renderResult())
+	got := ansi.Strip(shownAnswer(m))
 	first, _, _ := strings.Cut(got, "\n")
 	if !strings.Contains(first, "NO OBJECTS") || !strings.HasSuffix(first, "4ms") {
 		t.Errorf("first row should hold the chip and the time, got %q", first)
 	}
-	for _, want := range []string{m.result.title, "user:anne doesn't have admin on any repo."} {
+	for _, want := range []string{"user:anne doesn't have admin on any repo."} {
 		if !strings.Contains(got, want) {
 			t.Errorf("result lacks %q:\n%s", want, got)
 		}
@@ -81,7 +81,7 @@ func TestRenderResultOfAList(t *testing.T) {
 	}
 
 	m.result = queryResultMsg{mode: "list-users", lines: []string{"user:*", "user:anne"}}
-	got = ansi.Strip(m.renderResult())
+	got = ansi.Strip(shownAnswer(m))
 	if !strings.Contains(got, "user:*  any user, unless the model excludes them") {
 		t.Errorf("the public row should be explained:\n%s", got)
 	}

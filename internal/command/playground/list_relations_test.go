@@ -161,7 +161,7 @@ func TestListRelationsFormRunsAndRecordsHistory(t *testing.T) {
 	if len(mod.history) != 1 || mod.history[0].mode != "list-relations" {
 		t.Fatalf("list-relations query should be recorded once; history=%v", mod.history)
 	}
-	if strip := stripANSIView(mod.historyStrip(200)); !strings.Contains(strip, "user:anne ? document:roadmap") {
+	if strip := histNotation(mod.history[0]); !strings.Contains(strip, "user:anne ? document:roadmap") {
 		t.Errorf("recent strip should show the list-relations shorthand; got:\n%s", strip)
 	}
 }

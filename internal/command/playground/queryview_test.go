@@ -72,9 +72,8 @@ func TestStackedCheckKeepsItsShape(t *testing.T) {
 	m := inMode(t, 89, 30, "check", "user:anne", "admin", "repo:x")
 	m = withAnswer(m, queryResultMsg{vals: [3]string{"user:anne", "admin", "repo:x"}, ok: true})
 	body := ansi.Strip(m.queryBody())
-	said := regexp.MustCompile(`ALLOWED +user:anne has admin on repo:x +0ms`)
-	if !strings.Contains(body, "Result") || !said.MatchString(body) {
-		t.Errorf("stacked check lost its label or its first row:\n%s", body)
+	if !regexp.MustCompile(`ALLOWED +0ms`).MatchString(body) {
+		t.Errorf("stacked check lost its verdict row:\n%s", body)
 	}
 }
 
@@ -165,37 +164,6 @@ func leftColumn(m Model) []string {
 		rows[i] = strings.TrimRight(r, " ")
 	}
 	return rows
-}
-
-func TestWideRecent(t *testing.T) {
-	m := inMode(t, 140, 34, "check")
-	m.history = []histEntry{
-		{mode: "check", vals: [3]string{"user:anne", "reader", "doc:new"}, ok: true},
-		{mode: "list-objects", vals: [3]string{"user:anne", "reader", "doc"}, found: 12},
-		{mode: "check", vals: [3]string{"user:bob", "owner", "doc:old"}},
-	}
-	left := leftColumn(m)
-	at := slices.IndexFunc(left, func(r string) bool { return strings.HasPrefix(r, "Recent") })
-	if at < 0 || len(left) < at+4 {
-		t.Fatalf("no Recent rows:\n%s", strings.Join(left, "\n"))
-	}
-	want := []string{
-		" " + icons.I().Check + " user:anne reader doc:new",
-		"12 user:anne reader doc:?",
-		" " + icons.I().Cross + " user:bob owner doc:old",
-	}
-	if got := left[at+1 : at+4]; !slices.Equal(got, want) {
-		t.Errorf("Recent rows = %q, want %q", got, want)
-	}
-
-	// Only as many as fit.
-	for range 40 {
-		m.history = append(m.history, m.history[0])
-	}
-	_, h := m.contentSize()
-	if left := leftColumn(m); len(left) != h-2 || !strings.Contains(left[len(left)-1], "user:") {
-		t.Errorf("Recent should fill the pane and no more: %d rows of %d:\n%s", len(left), h-2, strings.Join(left, "\n"))
-	}
 }
 
 func TestWideRecentGivesWayToContextFields(t *testing.T) {
@@ -342,9 +310,8 @@ func TestOneRowUnderTheQueryFields(t *testing.T) {
 		next  string // the label that follows the fields
 		setup func(Model) Model
 	}{
-		{"wide", 140, "Recent", func(m Model) Model { return m }},
 		{"stacked", 89, "Recent", func(m Model) Model { return m }},
-		{"stacked answer", 89, "Result", func(m Model) Model {
+		{"stacked answer", 89, "ALLOWED", func(m Model) Model {
 			return withAnswer(m, queryResultMsg{ok: true, vals: entry.vals})
 		}},
 	} {
@@ -359,7 +326,7 @@ func TestOneRowUnderTheQueryFields(t *testing.T) {
 			m.history = []histEntry{entry}
 			m = c.setup(m)
 			under := underLastField(t, m, contextToggle, "‹ off ›")
-			if under[0] != "" || strings.TrimSpace(under[1]) != c.next {
+			if under[0] != "" || !strings.Contains(under[1], c.next) {
 				t.Errorf("%s, note row %v: want one blank row then %s, got %q", c.name, noted, c.next, under[:2])
 			}
 		}
@@ -379,7 +346,7 @@ func TestOneRowUnderTheQueryFields(t *testing.T) {
 		m.history = []histEntry{entry}
 		m = c.setup(m)
 		under := underLastField(t, m, "Contextual Tuples", "x")
-		if !strings.Contains(under[0], "✗") || strings.TrimSpace(under[1]) != c.next {
+		if !strings.Contains(under[0], "✗") || !strings.Contains(under[1], c.next) {
 			t.Errorf("%s: want the error then %s, got %q", c.name, c.next, under[:2])
 		}
 	}
@@ -410,12 +377,12 @@ func TestQueryFieldsUseTheFreedRow(t *testing.T) {
 			t.Errorf("%d wide: Recent should fit:\n%s", w, body)
 		}
 	}
-	// Stacked: the strip and its blank row, the form, then Result.
+	// Stacked: the strip and its blank row, the form, then the answer.
 	m := withAnswer(at(89, 2), queryResultMsg{ok: true, vals: entry.vals})
-	m = at(89, 2+1+len(strings.Split(m.renderResult(), "\n")))
+	m = at(89, 2+1+len(strings.Split(shownAnswer(m), "\n")))
 	m = withAnswer(m, queryResultMsg{ok: true, vals: entry.vals})
 	rows := strings.Split(ansi.Strip(m.queryBody()), "\n")
-	if rows[1] != "" || !slices.ContainsFunc(rows, func(r string) bool { return strings.TrimSpace(r) == "Result" }) {
+	if rows[1] != "" || !slices.ContainsFunc(rows, func(r string) bool { return strings.Contains(r, "ALLOWED") }) {
 		t.Errorf("the roomy layout should just fit:\n%s", strings.Join(rows, "\n"))
 	}
 }
@@ -460,11 +427,14 @@ func TestRecentRowIsTheNotationInColour(t *testing.T) {
 				t.Errorf("%s: %q is not in its colour: %q", mode, ansi.Strip(part), row)
 			}
 		}
-		for _, w := range []int{140, 109} {
-			m := atSize(t, w, 40)
-			m.history = []histEntry{h}
-			if !strings.Contains(m.queryBody(), row) {
-				t.Errorf("%s: %d wide: Recent does not draw the row", mode, w)
+		m := atSize(t, 140, 40)
+		m.history = []histEntry{h}
+		drawn := m.answerView(100, 10, false)
+		for _, part := range []string{
+			viz.Fg(style.TupleUser, user), viz.Fg(style.TupleRelation, relation), viz.Fg(style.TupleObject, object),
+		} {
+			if !strings.Contains(drawn, part) {
+				t.Errorf("%s: Recent does not draw %q in its colour", mode, ansi.Strip(part))
 			}
 		}
 	}
@@ -526,13 +496,8 @@ func TestWideCheckGrantedByTheTupleItself(t *testing.T) {
 		if got := strings.Contains(right, granted); got != c.exact {
 			t.Errorf("%s: says granted = %v, want %v:\n%s", c.name, got, c.exact, right)
 		}
-		if got := strings.Contains(right, "user:anne"); got == c.exact {
-			t.Errorf("%s: path drawn = %v:\n%s", c.name, got, right)
-		}
-		// In one column there is no drawing to stand in for the path.
-		sm, _ := m.Update(tea.WindowSizeMsg{Width: 89, Height: 34})
-		if body := ansi.Strip(sm.(Model).queryBody()); strings.Contains(body, granted) {
-			t.Errorf("%s: stacked says granted:\n%s", c.name, body)
+		if !strings.Contains(right, "│ user:anne │") {
+			t.Errorf("%s: path not drawn:\n%s", c.name, right)
 		}
 	}
 }
@@ -566,7 +531,7 @@ func TestWideDeniedSaysSo(t *testing.T) {
 		mm := m
 		c.setup(&mm)
 		got := said(mm)
-		if !strings.Contains(got, "Nothing gives user:anne admin on this object.") || strings.Contains(got, "no path") {
+		if !strings.Contains(got, "Nothing gives user:anne admin on this object.") || !strings.Contains(got, "no path") {
 			t.Errorf("%s: denied = %q", c.name, got)
 		}
 		if c.want == "" && strings.Contains(got, "Press") || !strings.Contains(got, c.want) {
@@ -700,7 +665,7 @@ func TestLongListSaysHowManyItLeftOut(t *testing.T) {
 		}
 		return out
 	}
-	for _, c := range []struct{ w, h, n int }{{140, 24, 1000}, {100, 35, 41}, {100, 20, 41}, {109, 14, 41}} {
+	for _, c := range []struct{ w, h, n int }{{140, 24, 1000}, {100, 35, 401}, {100, 20, 401}, {109, 14, 401}} {
 		m := inMode(t, c.w, c.h, "list-objects", "user:anne", "admin", "repo")
 		m = withAnswer(m, queryResultMsg{vals: [3]string{"user:anne", "admin", "repo"}, lines: lines(c.n)})
 		body := ansi.Strip(m.queryBody())
@@ -724,16 +689,16 @@ func TestLongListSaysHowManyItLeftOut(t *testing.T) {
 
 	// A list that just fits is shown whole.
 	msg := queryResultMsg{mode: "list-objects", lines: lines(5)}
-	if got := ansi.Strip(listAnswer(msg, 40, 7, false, false)); strings.Contains(got, "more") || !strings.Contains(got, "repo:r4") {
+	if got := ansi.Strip(listAnswer(msg, 15, 7, false)); strings.Contains(got, "more") || !strings.Contains(got, "repo:r4") {
 		t.Errorf("five rows in five:\n%s", got)
 	}
-	if got := ansi.Strip(listAnswer(msg, 40, 6, false, false)); !strings.Contains(got, "⋯ 2 more") {
+	if got := ansi.Strip(listAnswer(msg, 15, 6, false)); !strings.Contains(got, "⋯ 2 more") {
 		t.Errorf("five rows in four:\n%s", got)
 	}
 
 	defer icons.Apply(icons.Current())
 	icons.Apply(icons.ModeOff)
-	if got := ansi.Strip(listAnswer(msg, 40, 6, false, false)); !strings.Contains(got, "… 2 more") || strings.Contains(got, "⋯") {
+	if got := ansi.Strip(listAnswer(msg, 15, 6, false)); !strings.Contains(got, "… 2 more") || strings.Contains(got, "⋯") {
 		t.Errorf("with glyphs off:\n%s", got)
 	}
 }
@@ -1000,25 +965,6 @@ func TestLongValueKeepsItsCursorInTheField(t *testing.T) {
 	w, _ := m.contentSize()
 	if !strings.Contains(rows[3], "end") || !strings.Contains(rows[3], "user:anne") || lipgloss.Width(rows[3]) > w {
 		t.Errorf("sentence = %q", rows[3])
-	}
-}
-
-func TestPressingARecentQuestionAsksItAgain(t *testing.T) {
-	m := inMode(t, 150, 42, "check")
-	m.history = []histEntry{
-		{mode: "check", vals: [3]string{"user:anne", "reader", "doc:new"}},
-		{mode: "list-objects", vals: [3]string{"user:bob", "owner", "doc"}},
-	}
-	for _, editing := range []bool{false, true} {
-		at := m
-		if editing {
-			at.enterQueryEdit()
-		}
-		got := clickID(t, at, "do:recent:1")
-		if queryModes[got.qmode] != "list-objects" || got.qform.Values()[0] != "user:bob" || got.queryPendingGen == 0 || got.editing {
-			t.Errorf("editing %v: mode %s, fields %q, sent %v, editing %v", editing, queryModes[got.qmode], got.qform.Values(), got.queryPendingGen != 0, got.editing)
-		}
-		m.setQueryMode(0)
 	}
 }
 

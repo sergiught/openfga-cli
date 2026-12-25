@@ -1,69 +1,58 @@
 package playground
 
 import (
+	"image/color"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
-// resHeader builds the resolution-view header line: the checked tuple and the
-// "full tree · ACL path" toggle.
-func (m Model) resHeader() string {
-	full, path := style.Faint.Render(resToggleFull), style.Faint.Render(resTogglePath)
-	if m.resPathOnly {
-		path = style.Heading.Render(resTogglePath)
-	} else {
-		full = style.Heading.Render(resToggleFull)
+// resTab is one of the why tree's two views, filled when it is the one shown.
+func resTab(label string, on bool) string {
+	if on {
+		return style.Badge(label, style.Primary)
 	}
-	views := hit.Mark("do:path:full", full) + " " + style.Faint.Render("·") + " " + hit.Mark("do:path:acl", path)
+	return lipgloss.NewStyle().Padding(0, 1).Foreground(style.Faintc).Render(label)
+}
+
+// resHeader builds the resolution-view header line: the checked tuple, the two
+// views as tabs and, at the right edge, the way out.
+func (m Model) resHeader() string {
+	views := hit.Mark("do:path:full", resTab(resToggleFull, !m.resPathOnly)) + resHeaderSep +
+		hit.Mark("do:path:acl", resTab(resTogglePath, m.resPathOnly))
+	shut := hit.Mark("key:w", style.Faint.Render(" "+icons.ASCII("×")+" "))
 	const gap = "   "
-	// The switch is always shown whole, so it can be clicked at any width: the
-	// tuple gives way to it and to the note, and then the note to it.
+	// The tabs and × are always shown whole, so they can be clicked at any
+	// width: the tuple gives way to them and to the note, and then the note to it.
 	w, _ := m.sh.MainSize()
-	room := max(0, w-lipgloss.Width(gap+views))
+	room := max(0, w-lipgloss.Width(gap+views+shut))
 	checked, note := tupleParts(m.result.vals[0], m.result.vals[1], m.result.vals[2]), ""
 	if m.resCut {
 		note = style.Faint.Render(" · partly checked")
 	}
 	checked = ansi.Truncate(checked, max(1, room-lipgloss.Width(note)), "…")
-	prefix := ansi.Truncate(checked+note, room, "…") + gap
-	return prefix + views
-}
-
-// renderResult renders the current query result inline, with no box. A check
-// draws its card (see checkCard); a list result is a listAnswer under its
-// title. The verdict/flash tint that used to color this card's border now
-// colors the "Result" section header in queryBody.
-func (m Model) renderResult() string {
-	w, h := m.sh.MainSize()
-	if m.result.badge {
-		// Short of the mode strip, the form's summary and the Result label.
-		return m.checkCard(w, h-3, true)
-	}
-	return listAnswer(m.worded(m.result), w, 0, true, false)
+	left := ansi.Truncate(checked+note, room, "…") + gap + views
+	return left + strings.Repeat(" ", max(0, w-lipgloss.Width(left+shut))) + shut
 }
 
 // listAnswer is a list result: its chip and time, and what was found or a
-// sentence saying nothing was. In one column it has a title; in two the drawing
-// above asks the question, and a blank row stands for it. rows above 0 is how
+// sentence saying nothing was. rows above 0 is how
 // many lines there are for it: a longer list ends saying how many it left out,
 // and, where copies, that y copies those too. Under the list stand the
-// relations that could not be checked, and why.
-func listAnswer(msg queryResultMsg, w, rows int, stacked, copies bool) string {
+// relations that could not be checked, and why. Short names
+// stand side by side and a list cut short scrolls from msg.top.
+func listAnswer(msg queryResultMsg, w, rows int, copies bool) string {
 	meta := style.Faint.Render(itoa(int(msg.ms)) + "ms")
-	head := []string{answerChip(msg) + "  " + meta, ""}
-	if stacked {
-		head = []string{viz.Spread(answerChip(msg), meta, w)}
-		if rows != 2 { // the second is better spent on the count
-			head = append(head, lipgloss.NewStyle().Bold(true).Foreground(style.Muted).Render(safeText(msg.title)))
-		}
-	}
+	chip := listChip(msg)
+	head := []string{chip + "  " + meta, ""}
 	if none := emptyAnswer(msg); none != "" {
 		return strings.Join(append(head, ansi.Wrap(none, max(w, 1), "")), "\n")
 	}
@@ -90,34 +79,121 @@ func listAnswer(msg queryResultMsg, w, rows int, stacked, copies bool) string {
 	case "list-relations":
 		part = style.TupleRelation
 	}
-	room, used := rows-len(head)-len(tail), 0
-	var found []string
-	for _, l := range msg.lines {
-		row := style.Bullet() + " " + viz.Fg(part, safeText(l))
-		if typ, public := strings.CutSuffix(l, ":*"); public {
+	found, cols := answerColumns(msg.lines, part, w)
+	if cols == 1 {
+		found = nil
+		for i, l := range msg.lines {
+			row := func() string { return style.Bullet() + " " + viz.Fg(part, safeText(l)) }
+			typ, public := strings.CutSuffix(l, ":*")
+			if !public {
+				found = append(found, answerRow{draw: row, first: i, n: 1})
+				continue
+			}
 			note := style.Faint.Render("any " + safeText(typ) + ", unless the model excludes them")
-			row = ansi.Wrap(row+"  "+note, max(w, 1), "")
-		}
-		found = append(found, row)
-		if used += lipgloss.Height(row); rows > 0 && used > room {
-			break
+			for _, r := range strings.Split(ansi.Wrap(row()+"  "+note, max(w, 1), ""), "\n") {
+				found = append(found, answerRow{draw: func() string { return r }, first: i, n: 1})
+			}
 		}
 	}
+	room := rows - len(head) - len(tail)
+	var shown []string
 	switch {
-	case rows > 0 && len(tail) > 0 && room < 1:
-		found = nil // the chip has the count
-	case rows > 0 && used > room:
-		for len(found) > 0 && used > room-1 {
-			used -= lipgloss.Height(found[len(found)-1])
-			found = found[:len(found)-1]
+	case rows > 0 && len(tail) > 0 && room < 1: // the chip has the count
+	case rows > 0 && len(found) > room:
+		view := max(room-1, 0)
+		top := min(max(msg.top, 0), len(found)-view)
+		seen := map[int]int{}
+		for _, r := range found[top : top+view] {
+			shown = append(shown, r.draw())
+			seen[r.first] = r.n
 		}
-		more := icons.ASCII("⋯ ") + itoa(len(msg.lines)-len(found)) + " more"
-		if all := more + " · y copies all"; copies && lipgloss.Width(all) <= w {
+		left := len(msg.lines)
+		for _, n := range seen {
+			left -= n
+		}
+		if view > 0 {
+			// Padded, so that the area is as wide as what it was laid out in.
+			for i := range shown {
+				shown[i] = padRight(shown[i], w)
+			}
+			shown = []string{hit.Area("scroll:answer", strings.Join(shown, "\n"))}
+		}
+		shown = append(shown, moreNote(left, w, view > 0, copies))
+	default:
+		for _, r := range found {
+			shown = append(shown, r.draw())
+		}
+	}
+	return strings.Join(append(append(head, shown...), tail...), "\n")
+}
+
+// answerRow is one line of a list answer: which of the found it starts with and
+// how many it holds.
+// A row is styled only when it is in view: a list can hold thousands.
+type answerRow struct {
+	draw     func() string
+	first, n int
+}
+
+// answerGap parts the columns of a list answer.
+const answerGap = 3
+
+// answerColumns lays the found side by side, in reading order. cols is 1 when a
+// name is too long for that or says more than a name.
+func answerColumns(lines []string, part color.Color, w int) (rows []answerRow, cols int) {
+	cell, mark := 0, lipgloss.Width(style.Bullet()+" ")
+	for _, l := range lines {
+		if strings.HasSuffix(l, ":*") {
+			return nil, 1
+		}
+		cell = max(cell, mark+lipgloss.Width(safeText(l)))
+	}
+	cols = (w + answerGap) / (cell + answerGap)
+	if cols < 2 {
+		return nil, 1
+	}
+	for first := 0; first < len(lines); first += cols {
+		group := lines[first:min(first+cols, len(lines))]
+		draw := func() string {
+			var b strings.Builder
+			for i, l := range group {
+				item := style.Bullet() + " " + viz.Fg(part, safeText(l))
+				if i < len(group)-1 {
+					item = padRight(item, cell+answerGap)
+				}
+				b.WriteString(item)
+			}
+			return b.String()
+		}
+		rows = append(rows, answerRow{draw: draw, first: first, n: len(group)})
+	}
+	return rows, cols
+}
+
+// moreNote says how much of a list is out of view and, as far as w holds it, how
+// to get at it.
+func moreNote(n, w int, scrolls, copies bool) string {
+	more := icons.ASCII("⋯ ") + itoa(n) + " more"
+	if copies {
+		if all := more + " · y copies all"; lipgloss.Width(all) <= w {
 			more = all
 		}
-		found = append(found, style.Faint.Render(more))
 	}
-	return strings.Join(append(append(head, found...), tail...), "\n")
+	if scrolls {
+		if all := more + " · scroll to see"; lipgloss.Width(all) <= w {
+			more = all
+		}
+	}
+	return style.Faint.Render(more)
+}
+
+// listChip is answerChip, except that nothing found while some could not be
+// checked is not a no.
+func listChip(msg queryResultMsg) string {
+	if len(msg.lines) == 0 && len(msg.unchecked) > 0 {
+		return style.Chip(" ? UNSURE ", style.OnAccent, style.Amber)
+	}
+	return answerChip(msg)
 }
 
 // uncheckedRows are the lines under a list that name what could not be checked
@@ -145,32 +221,6 @@ func uncheckedRows(msg queryResultMsg, w, rows int) []string {
 		why[rows-1] = ansi.Truncate(why[rows-1], max(w-1, 0), "") + style.Warn.Render(icons.ASCII("…"))
 	}
 	return why
-}
-
-// historyStrip renders up to 5 chips for recent query results, newest
-// first: the answer's mark plus the query. Returns "" when there is no
-// history yet.
-func (m Model) historyStrip(maxW int) string {
-	if len(m.history) == 0 {
-		return ""
-	}
-	var chips []string
-	used := 0
-	for _, h := range m.history {
-		chip := h.mark() + " " + histRow(h)
-		// Keep only the (newest-first) chips that fit on the one-line strip;
-		// otherwise the panel's fitLines hard-truncates it with a stray ellipsis.
-		sep := 0
-		if len(chips) > 0 {
-			sep = 1
-		}
-		if maxW > 0 && used+sep+lipgloss.Width(chip) > maxW {
-			break
-		}
-		used += sep + lipgloss.Width(chip)
-		chips = append(chips, chip)
-	}
-	return strings.Join(chips, " ")
 }
 
 // histParts is a recorded query as the user, relation and object of a
@@ -203,9 +253,62 @@ func histRow(h histEntry) string {
 	return tupleParts(histParts(h))
 }
 
-// answerView is what stands under the drawing, at most w by rows: the query's
-// progress, its error or answer, or else the question in words.
+// answerCache keeps the last list laid out: thousands of names take
+// milliseconds, and the screen is redrawn far more often than they change.
+type answerCache struct {
+	key listKey
+	out string
+}
+
+// listKey is everything listAnswer draws from. The slice's address stands for
+// the names, which are never changed in place.
+type listKey struct {
+	lines                  *string
+	n, unchecked, w, rows  int
+	top                    int
+	ms                     int64
+	copies                 bool
+	mode, note             string
+	muted, faint, user, on color.Color
+	glyphs                 string
+}
+
+func (c *answerCache) list(msg queryResultMsg, w, rows int, copies bool) string {
+	key := listKey{
+		n: len(msg.lines), unchecked: len(msg.unchecked),
+		w: w, rows: rows, top: msg.top, ms: msg.ms, copies: copies,
+		mode: msg.mode, note: msg.note,
+		muted: style.Muted, faint: style.Faintc, user: style.TupleUser, on: style.OnAccent,
+		glyphs: icons.ASCII("⋯") + style.Bullet(),
+	}
+	if len(msg.lines) > 0 {
+		key.lines = &msg.lines[0]
+	}
+	if c.out == "" || c.key != key {
+		c.key, c.out = key, listAnswer(msg, w, rows, copies)
+	}
+	return c.out
+}
+
+// answerView is what stands under the question, w cells wide and at most rows
+// high: the query's progress, its error or answer, and then the recent questions
+// in the rows that leaves. onForm is that the fields already say the error.
 func (m Model) answerView(w, rows int, onForm bool) string {
+	out := m.answerBody(w, rows, onForm)
+	gap := 0
+	if len(out) > 0 {
+		gap = 1
+	}
+	if recent := m.recentRows(w, rows-len(out)-gap); len(recent) > 0 {
+		out = append(out, make([]string, gap)...)
+		out = append(out, recent...)
+	}
+	return clip(out, w, rows)
+}
+
+// answerBody is answerView without the recent questions, and before it is cut
+// to rows: how tall the answer would like to be.
+func (m Model) answerBody(w, rows int, onForm bool) []string {
 	var s string
 	switch r := m.result; {
 	case m.queryPendingGen != 0:
@@ -213,13 +316,102 @@ func (m Model) answerView(w, rows int, onForm bool) string {
 	case m.answersDropped && !m.hasResult:
 		s = droppedAnswerNote(w)
 	case !m.resultShown() || onForm:
-		s = ansi.Wrap(m.questionSentence(), w, "")
 	case r.err != nil:
 		s = style.Failure.Width(w).Render(m.answerError(r))
+		if r.mode != "" && !r.ofField { // it was sent, and failed
+			s = style.Chip(" ! FAILED ", style.OnAccent, style.Amber) + "\n" + s
+		}
 	case r.badge:
-		s = m.checkCard(w, rows, false)
+		s = m.checkCard(w, rows)
 	default:
-		s = listAnswer(m.worded(r), w, rows, false, m.queryCopies())
+		s = m.answers.list(m.worded(r), w, rows, m.queryCopies())
 	}
-	return clip(strings.Split(s, "\n"), w, rows)
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\n")
+}
+
+func (m Model) recentRows(w, rows int) []string {
+	if len(m.history) == 0 || rows < 2 {
+		return nil
+	}
+	view := min(len(m.history), rows-1)
+	top := min(max(m.recentTop, 0), len(m.history)-view)
+	var markW, userW, relationW, objectW int
+	for _, h := range m.history {
+		user, relation, object := histParts(h)
+		markW = max(markW, lipgloss.Width(h.mark()))
+		userW = max(userW, lipgloss.Width(safeText(user)))
+		relationW = max(relationW, lipgloss.Width(safeText(relation)))
+		objectW = max(objectW, lipgloss.Width(safeText(object)))
+	}
+	// Wider apart where there is room; no columns where the names need it all.
+	gap := 4
+	for gap > 1 && markW+userW+relationW+objectW+3*gap+2 > w {
+		gap--
+	}
+	columns := markW+userW+relationW+objectW+3*gap+2 <= w
+	lines := make([]string, view)
+	for i := range lines {
+		h := m.history[top+i]
+		mark := h.mark()
+		line := " " + strings.Repeat(" ", markW-lipgloss.Width(mark)) + mark + " "
+		if user, relation, object := histParts(h); columns {
+			line += strings.Repeat(" ", gap-1) +
+				padRight(viz.Fg(style.TupleUser, safeText(user)), userW+gap) +
+				padRight(viz.Fg(style.TupleRelation, safeText(relation)), relationW+gap) +
+				viz.Fg(style.TupleObject, safeText(object))
+		} else {
+			line += histRow(h)
+		}
+		lines[i] = hit.Mark("do:recent:"+itoa(top+i), padRight(ansi.Truncate(line, w, "…"), w))
+	}
+	label := "Recent"
+	if left := len(m.history) - view; left > 0 {
+		label += "  " + icons.ASCII("⋯ ") + itoa(left) + " more · scroll to see"
+	}
+	area := hit.Area("scroll:recent", strings.Join(lines, "\n"))
+	return append([]string{style.SubLabel(label, w, style.Faintc)}, strings.Split(area, "\n")...)
+}
+
+// pressRecent asks a recent question again.
+func (m Model) pressRecent(n int) (tea.Model, tea.Cmd) {
+	if n < 0 || n >= len(m.history) {
+		return m, nil
+	}
+	h := m.history[n]
+	m, left := m.leaveTyping()
+	m.focus = shell.FocusPanel
+	nm, cmd := m.rerunHistory(h)
+	return nm, tea.Batch(left, cmd)
+}
+
+// wheelAnswer scrolls the list answer or the recent questions, by what the last
+// frame had room for.
+func (m Model) wheelAnswer(id string, rows int) Model {
+	r, ok := m.sh.Regions().Find(id)
+	if !ok {
+		return m
+	}
+	clamp := func(top, total int) int { return min(max(top+rows, 0), max(total-r.H, 0)) }
+	if id == "scroll:recent" {
+		m.recentTop = clamp(m.recentTop, len(m.history))
+		return m
+	}
+	total, cols := len(m.result.lines), 1
+	if grid, n := answerColumns(m.result.lines, style.Fg, r.W); n > 1 {
+		total, cols = len(grid), n
+	}
+	// A wrapped wildcard line is a row of its own.
+	if cols == 1 {
+		for _, l := range m.result.lines {
+			if typ, public := strings.CutSuffix(l, ":*"); public {
+				note := style.Bullet() + " " + safeText(l) + "  any " + safeText(typ) + ", unless the model excludes them"
+				total += lipgloss.Height(ansi.Wrap(note, max(r.W, 1), "")) - 1
+			}
+		}
+	}
+	m.result.top = clamp(m.result.top, total)
+	return m
 }

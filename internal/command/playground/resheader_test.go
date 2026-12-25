@@ -37,8 +37,9 @@ func TestResHeaderRegionsLieOnTheLabels(t *testing.T) {
 	for id, label := range map[string]string{"do:path:full": resToggleFull, "do:path:acl": resTogglePath} {
 		r, ok := regions.Find(id)
 		require.True(t, ok, id)
-		assert.Equal(t, colOf(vis, label), r.X, id)
-		assert.Equal(t, lipgloss.Width(label), r.W, id)
+		// A tab is its label and a cell either side.
+		assert.Equal(t, colOf(vis, label)-1, r.X, id)
+		assert.Equal(t, lipgloss.Width(label)+2, r.W, id)
 	}
 }
 
@@ -211,7 +212,7 @@ func TestResHeaderHasNoKeyHints(t *testing.T) {
 				whole += style.Faint.Render(" · " + whyNote)
 				question += " · " + whyNote
 			}
-			if lipgloss.Width(question+"   "+resToggleFull+resHeaderSep+resTogglePath) <= w {
+			if lipgloss.Width(question+"    "+resToggleFull+" "+resHeaderSep+" "+resTogglePath+"  × ") <= w {
 				if !strings.HasPrefix(head, whole+"   ") {
 					t.Errorf("%s: everything fits, so nothing should be cut: %q", name, vis)
 				}
@@ -229,7 +230,7 @@ func TestResHeaderHasNoKeyHints(t *testing.T) {
 					continue
 				}
 				r, ok := regions.Find(sw.id)
-				if want := colOf(vis, sw.label); !ok || r.X != want || r.W != lipgloss.Width(sw.label) {
+				if want := colOf(vis, sw.label) - 1; !ok || r.X != want || r.W != lipgloss.Width(sw.label)+2 {
 					t.Errorf("%s: %q region = %v, want %d columns from %d", name, sw.label, r, lipgloss.Width(sw.label), want)
 				}
 			}

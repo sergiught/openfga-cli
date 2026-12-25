@@ -239,23 +239,6 @@ func TestDigitsJumpFromQueryPanel(t *testing.T) {
 	}
 }
 
-func TestHistoryStripHasNoDigitPrefix(t *testing.T) {
-	m := queryModelWithHistory().(Model)
-
-	out := ansi.Strip(m.historyStrip(120))
-	if out == "" {
-		t.Fatal("historyStrip returned nothing for seeded history")
-	}
-	// A leading digit advertised the old binding, to a key that now jumps
-	// sections. A list chip leads with how many it found, so pin the whole
-	// strip: nothing else may stand before a chip.
-	want := icons.I().Check + " user:anne reader doc:budget " +
-		icons.I().Cross + " user:bob owner doc:plan 0 user:anne reader doc:?"
-	if out != want {
-		t.Fatalf("history strip = %q, want %q", out, want)
-	}
-}
-
 // answered delivers the answer of a query to the model.
 func answered(m tea.Model, mode string, vals [3]string, qc queryCtx, lines ...string) tea.Model {
 	m, _ = m.Update(queryResultMsg{mode: mode, vals: vals, qctx: qc, lines: lines})
@@ -300,7 +283,11 @@ func TestRecentMarks(t *testing.T) {
 			t.Errorf("history[%d].mark() = %q, want %q", i, got, want[i])
 		}
 	}
-	strip := ansi.Strip(mod.historyStrip(300))
+	var rows []string
+	for _, h := range mod.history {
+		rows = append(rows, ansi.Strip(h.mark()+" "+histRow(h)))
+	}
+	strip := strings.Join(rows, " ")
 	for _, chip := range []string{"* user:? r doc:1", "12 user:d r doc:?", "0 user:c r doc:?"} {
 		if !strings.Contains(strip, chip) {
 			t.Errorf("strip lacks %q: %q", chip, strip)
