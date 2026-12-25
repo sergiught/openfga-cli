@@ -317,36 +317,6 @@ func (m Model) sectionBody() string {
 		return draw(m, w, h)
 	}
 	switch m.section {
-	case secTuples:
-		switch {
-		case m.loading && m.storeID != "" && len(m.tuples) == 0:
-			w, _ := m.contentSize()
-			body = m.loadingLine("loading tuples…", w)
-		case len(m.tuples) == 0:
-			body = m.tupleEmptyBody()
-		case len(m.tuplesList.Model.VisibleItems()) == 0 && !m.tuplesList.SettingFilter():
-			body = style.Faint.Render(findHidesAllHint(len(m.tuples)))
-		case m.compact:
-			body = m.tuplesList.View()
-		default:
-			w, h := m.contentSize()
-			pt, pb := m.tuplePreview()
-			body = m.split(m.tuplesList.View(), pt, pb, w, h)
-		}
-	case secChanges:
-		switch {
-		case m.loading && m.storeID != "" && len(m.changes) == 0:
-			w, _ := m.contentSize()
-			body = m.loadingLine("loading changes…", w)
-		case len(m.changes) == 0:
-			body = m.changeEmptyBody()
-		case m.compact:
-			body = m.changesList.View()
-		default:
-			w, h := m.contentSize()
-			pt, pb := m.changePreview()
-			body = m.split(m.changesList.View(), pt, pb, w, h)
-		}
 	case secQuery:
 		body = m.queryBody()
 	case secAssertions:
@@ -1032,34 +1002,6 @@ func (m Model) noStoreBody() string {
 func (m Model) emptyState(icon, title, hint string) string {
 	w, h := m.contentSize()
 	return shell.EmptyState(icon, title, hint, w, h)
-}
-
-// tupleEmptyBody is the Tuples pane when it holds no rows. A filter that
-// matches nothing keeps its single line; a genuinely empty store gets the
-// centred empty state.
-func (m Model) tupleEmptyBody() string {
-	if m.storeID == "" {
-		return m.noStoreBody()
-	}
-	if body, ok := m.loadFailed(secTuples, "tuples"); ok {
-		return body
-	}
-	if m.tupleFilters.applied.Active() {
-		// Shorter than it wants to be: at 80 columns the longer phrasing clipped
-		// exactly the half that says what to do about it.
-		return style.Faint.Render("No matches — press f to edit or clear the server filter")
-	}
-	return m.emptyState(icons.I().Tuple, "No tuples yet", "[a] add a tuple")
-}
-
-func (m Model) changeEmptyBody() string {
-	if m.storeID == "" {
-		return m.noStoreBody()
-	}
-	if body, ok := m.loadFailed(secChanges, "changes"); ok {
-		return body
-	}
-	return m.emptyState(icons.I().Change, "No changes yet", "Changes appear as tuples are written")
 }
 
 // findHidesAllHint explains an empty pane that holds rows: the "/" filter is

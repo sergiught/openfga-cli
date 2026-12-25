@@ -25,6 +25,10 @@ func uiOf(s section) sectionUI {
 		return storesUI()
 	case secModel:
 		return modelUI()
+	case secTuples:
+		return tuplesUI()
+	case secChanges:
+		return changesUI()
 	}
 	return sectionUI{}
 }

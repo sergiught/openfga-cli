@@ -5,14 +5,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/go-openfga/openfga"
-	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
-	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
@@ -21,23 +18,8 @@ import (
 // profiles). Split out of update.go to keep that file focused on the message
 // dispatch loop.
 func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	// "v" toggles the compact, full-width list view for the sections that
-	// support it. It's a no-op everywhere else.
-	if key == "v" {
-		switch m.section {
-		case secTuples, secChanges, secAssertions:
-			m.compact = !m.compact
-			m.populateTuples()
-			m.populateChanges()
-			m.populateAssertions()
-			m.resize()
-			if m.compact {
-				m.status = "compact view"
-			} else {
-				m.status = "detail view"
-			}
-			return m, nil
-		}
+	if key == "v" && m.section == secAssertions {
+		return m.toggleCompact()
 	}
 	// Narrow windows hide the detail pane: tab shows it full-width (enter too
 	// where it is otherwise unbound), tab again or esc returns to the list.
@@ -65,92 +47,6 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 		}
 	}
 	switch m.section {
-	case secTuples:
-		switch key {
-		case "y":
-			return m.copySelected()
-		case "a":
-			if m.storeID == "" {
-				m.status = "select a store first"
-				return m, nil
-			}
-			return m.enterForm(formWriteTuple)
-		case "f":
-			// This shadows the list's own next-page binding (bubbles binds f
-			// alongside right/l/pgdown, which still page), the same way d is
-			// already shadowed by delete.
-			if m.storeID == "" {
-				m.status = "select a store first"
-				return m, nil
-			}
-			return m.enterForm(formTupleFilter)
-		case "c":
-			if m.storeID == "" {
-				m.status = "select a store first"
-				return m, nil
-			}
-			if k, ok := m.selectedTuple(); ok {
-				return m.checkTuple(k)
-			}
-			return m, nil
-		case "d":
-			if k, ok := m.selectedTuple(); ok {
-				styled := tupleParts(k.User, k.Relation, k.Object)
-				// Whatever the plain form adds after the tuple, such as its condition.
-				if rest := strings.TrimPrefix(fga.FormatTuple(k), k.User+" "+k.Relation+" "+k.Object); rest != "" {
-					styled += style.Faint.Render(safeText(rest))
-				}
-				m.confirm = &confirmAction{
-					action:  "Delete tuple",
-					subject: fga.FormatTuple(k),
-					styled:  styled,
-					run: func(m *Model) tea.Cmd {
-						if m.tupleMutating {
-							m.status = "tuple mutation already in progress"
-							return nil
-						}
-						m.beginLoad()
-						m.tupleMutating = true
-						m.tupleMutationGen++
-						m.mutationStatus = "deleting tuple " + fga.FormatTuple(k) + "…"
-						m.status = m.mutationStatus
-						return writeTupleCmd(m.ctx, m.client,
-							m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), k, true)
-					},
-				}
-			}
-			return m, nil
-		case "r":
-			if m.sectionLoading(secTuples) {
-				return m, nil
-			}
-			if m.storeID != "" {
-				m.beginLoad()
-				m.tuplesGen++
-				m.markLoading(secTuples)
-				m.dropObjectTuples()
-				return m, m.tuplesReloadCmd()
-			}
-		}
-		cmd := m.tuplesList.Update(msg)
-		return m, cmd
-
-	case secChanges:
-		switch key {
-		case "r":
-			if m.sectionLoading(secChanges) {
-				return m, nil
-			}
-			if m.storeID != "" {
-				m.beginLoad()
-				m.changesGen++
-				cmd := m.loadChanges()
-				return m, cmd
-			}
-		}
-		cmd := m.changesList.Update(msg)
-		return m, cmd
-
 	case secQuery:
 		// While the resolution tree is open it captures navigation.
 		if m.showRes {
@@ -613,6 +509,22 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// toggleCompact switches between a list beside its detail and the list alone,
+// full-width, in the sections that have both.
+func (m Model) toggleCompact() (tea.Model, tea.Cmd) {
+	m.compact = !m.compact
+	m.populateTuples()
+	m.populateChanges()
+	m.populateAssertions()
+	m.resize()
+	if m.compact {
+		m.status = "compact view"
+	} else {
+		m.status = "detail view"
+	}
+	return m, nil
+}
+
 // listJump is where a cursor on row sel of n rows lands for a paging or jump
 // key in a pane h rows tall; keys that are not one of those leave it alone.
 func listJump(key string, sel, n, h int) int {
@@ -661,15 +573,4 @@ func (m Model) saveAsAssertion() (tea.Model, tea.Cmd) {
 	m.mutationStatus = "saving assertion…"
 	m.status = m.mutationStatus
 	return m, saveAssertionCmd(m.ctx, m.client, m.mutationOrigin(m.storeID, r.modelID, m.assertionWriteGen), a)
-}
-
-// selectedTuple is the highlighted row of the Tuples list, if there is one.
-func (m Model) selectedTuple() (openfga.TupleKey, bool) {
-	if m.tuplesList == nil {
-		return openfga.TupleKey{}, false
-	}
-	if it, ok := m.tuplesList.Selected(); ok && it.Index < len(m.tuples) {
-		return m.tuples[it.Index].Key, true
-	}
-	return openfga.TupleKey{}, false
 }
