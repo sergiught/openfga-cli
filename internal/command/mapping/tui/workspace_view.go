@@ -83,30 +83,38 @@ func (w *workspace) mainTitle() string {
 	if titles := st.Titles(); len(titles) > 0 {
 		title = icons.ASCII(strings.Join(titles, " › "))
 	}
-	// Beside the title, where no short window drops it.
+	// The count stands beside the title, where no short window drops it.
+	var count string
 	if c, ok := st.top().(counted); ok {
 		if n := c.count(); n != "" {
-			title += icons.ASCII(" · ") + n
+			count = icons.ASCII(" · ") + n
 		}
 	}
 	var dot string
 	if w.dirty {
 		dot = icons.ASCII("● ")
 	}
-	// Beside the preview the heading has the list's column only: the front of
-	// a long breadcrumb goes, never where the user is.
-	if w.active == paneRules && w.previewShown() {
-		mw, _ := w.mainSize()
-		if over := lipgloss.Width(dot+title) - mw; over > 0 {
+	// Beside the preview the heading has the list's column only, and a count
+	// has to fit beside the filter key: the front of a long breadcrumb goes,
+	// never where the user is.
+	if count != "" || w.active == paneRules && w.previewShown() {
+		room, _ := w.mainSize()
+		if count != "" && st.Filter() != nil {
+			room -= filterKeyRoom
+		}
+		if over := lipgloss.Width(dot+title+count) - room; over > 0 {
 			title = ansi.TruncateLeft(title, over+1, icons.ASCII("…"))
 		}
 	}
-	return dot + title
+	return dot + title + count
 }
 
 // The frame's: under barRows the command bar is shortBarWidth cells in front
 // of the status row.
 const (
+	// filterKeyRoom is what the heading's filter key takes, shrunk to "/".
+	filterKeyRoom = 6
+
 	barRows       = 24
 	shortBarWidth = 4
 )
@@ -496,11 +504,10 @@ func (w *workspace) helpWide() bool { return w.width < 80 }
 
 // helpSize is the interior of the help dialog.
 func (w *workspace) helpSize() (int, int) {
-	if w.helpWide() {
-		return w.sh.WideDialogSize()
-	}
-	return w.sh.DialogSize()
+	return w.sh.DialogRoom(helpButtons, "", w.helpWide())
 }
+
+var helpButtons = []widget.Button{{Label: "Close", Key: "esc", Main: true}}
 
 func (w *workspace) setDialog() {
 	switch {
@@ -511,6 +518,7 @@ func (w *workspace) setDialog() {
 		} else {
 			w.sh.SetDialog("Keys", w.helpBody(hw, hh))
 		}
+		w.sh.SetDialogButtons(helpButtons)
 	default:
 		if _, st := w.dialog(); st != nil {
 			w.setStackDialog(st)

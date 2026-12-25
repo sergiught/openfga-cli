@@ -123,6 +123,10 @@ func regionKey(id string) (k tea.KeyPressMsg, ok bool) {
 		k.Code = tea.KeyEscape
 	case "tab":
 		k.Code = tea.KeyTab
+	case "pgup":
+		k.Code = tea.KeyPgUp
+	case "pgdown":
+		k.Code = tea.KeyPgDown
 	case "space":
 		k.Code, k.Text = tea.KeySpace, " "
 	default:
