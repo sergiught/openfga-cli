@@ -145,8 +145,8 @@ func TestNarrowAPILogsKeepEndpointKindAtWidth90(t *testing.T) {
 	}
 	m2, _ := m.handleSectionKey("enter", key("enter"))
 	mm := m2.(Model)
-	if !mm.detailFull || !strings.Contains(ansi.Strip(mm.apiLogsBody()), "Req Headers") {
-		t.Errorf("enter must show the detail full-width:\n%s", ansi.Strip(mm.apiLogsBody()))
+	if !mm.detailFull || !strings.Contains(panelText(mm), "Req Headers") {
+		t.Errorf("enter must show the detail full-width:\n%s", panelText(mm))
 	}
 	// tab inside the detail still cycles its sections.
 	before := mm.apiLogTab

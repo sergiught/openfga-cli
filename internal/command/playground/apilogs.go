@@ -22,7 +22,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
-	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
@@ -129,15 +129,10 @@ func (m Model) apiLogsBody() string {
 	if sel < 0 {
 		sel = 0
 	}
-	lw := m.apiLogListW(w)
 	// The base API URL is shown once above the list, so rows and the detail
 	// title only carry the path; that header takes apiLogURLHeaderLines rows.
-	list := m.apiLogList(entries, sel, lw, h-apiLogURLHeaderLines)
+	list := m.apiLogList(entries, sel, w, h-apiLogURLHeaderLines)
 	e := entries[len(entries)-1-sel]
-	title := safeText(e.Method) + " " + safeText(urlPath(e.URL))
-	// The status line and sub-section tab strip sit above the scrollable
-	// section content; the active section (headers/body) lives in the viewport.
-	card := apiLogDetailHeader(e, m.apiLogTab, m.apiLogCardW(w)) + "\n\n" + m.apiLogVP.View()
 	// m.cli is nil in unit tests that build a Model directly; only production
 	// (via Run) has a resolved API URL to show.
 	urlHeader := ""
@@ -145,68 +140,30 @@ func (m Model) apiLogsBody() string {
 		// Indent by 2 so "API" lines up with the list rows' timestamp column
 		// (rows reserve 2 columns for the selection bar / padding).
 		urlHeader = "  " + style.Faint.Render("API  ") + style.Bold.Render(safeText(m.apiLogOriginLabel(e)))
-		if spark := latencySpark(entries, lw-lipgloss.Width(urlHeader)-2); spark != "" {
-			urlHeader = viz.Spread(urlHeader, spark, lw)
+		if spark := latencySpark(entries, w-lipgloss.Width(urlHeader)-2); spark != "" {
+			urlHeader = viz.Spread(urlHeader, spark, w)
 		}
 	}
-	if lw > 0 {
-		list = hit.Area("list:apilog", lipgloss.NewStyle().Width(lw).Render(ansi.Truncate(urlHeader, lw, "…")+"\n"+list))
-	}
-	cw := m.apiLogCardW(w)
-	card = hit.Area("scroll:apilog", lipgloss.NewStyle().Width(cw).Render(style.WrapID(card, cw)))
-	return m.splitAt(list, title, card, lw, w, h)
+	return hit.Area("list:apilog", lipgloss.NewStyle().Width(w).Height(h).Render(ansi.Truncate(urlHeader, w, "…")+"\n"+list))
 }
 
-// apiLogListW is the list pane's width: the whole pane in a narrow window (the
-// detail is a tab away), nothing once that detail is open.
-func (m Model) apiLogListW(w int) int {
-	switch {
-	case !narrowPane(w):
-		return apiLogListWidth(w)
-	case m.detailFull:
-		return 0
+// apiLogsPanel is the selected request: its status line and section tabs over
+// the section's content, which scrolls under them.
+func apiLogsPanel(m Model, w, _ int) *shell.Panel {
+	entries, _ := m.recorder.Since(0)
+	if len(entries) == 0 {
+		return nil
 	}
-	return w
-}
-
-// apiLogCardW is the width the detail card draws in: the whole pane when narrow.
-func (m Model) apiLogCardW(w int) int {
-	if narrowPane(w) {
-		return w
+	e := entries[len(entries)-1-max(min(m.apiLogSel, len(entries)-1), 0)]
+	card := apiLogDetailHeader(e, m.apiLogTab, w) + "\n\n" + m.apiLogVP.View()
+	return &shell.Panel{
+		Title: safeText(e.Method) + " " + safeText(urlPath(e.URL)),
+		Body:  hit.Area("scroll:apilog", lipgloss.NewStyle().Width(w).Render(style.WrapID(card, w))),
 	}
-	return apiLogInnerW(w)
 }
 
 // apiLogMinPathW is the path columns a row keeps before it drops its timestamp.
 const apiLogMinPathW = 8
-
-// apiLogCardPad is the columns the detail card spends on each side of its
-// body (none: the card is unboxed), so its interior is 2*apiLogCardPad narrower.
-const apiLogCardPad = 0
-
-// apiLogInnerW is the width the detail card's interior has to draw in, for a
-// main pane w columns wide.
-func apiLogInnerW(w int) int {
-	return max(w-apiLogListWidth(w)-detailGutter-2*apiLogCardPad, 1)
-}
-
-// apiLogMinDetailW keeps the detail pane wide enough for the sub-section tab
-// strip even after the list pane is widened.
-const apiLogMinDetailW = 40
-
-// apiLogListWidth is the API Logs list pane width — about 25% wider than the
-// shared master/detail split so long URLs have more room, clamped so the detail
-// pane keeps at least apiLogMinDetailW columns.
-func apiLogListWidth(w int) int {
-	lw := splitListWidth(w) * 5 / 4
-	if limit := w - 2 - apiLogMinDetailW; lw > limit {
-		lw = limit
-	}
-	if lw < 1 {
-		lw = 1
-	}
-	return lw
-}
 
 // apiLogRowSelected marks the current row with a thick left bar (mirroring the
 // list component's selection treatment); apiLogRowNormal indents other rows to
@@ -654,8 +611,7 @@ func closeRows(s string) string {
 // viewport to the space left below the fixed header (whose tab strip may wrap
 // to a second line on a narrow pane).
 func (m *Model) refreshAPILogVP() {
-	w, h := m.contentSize()
-	cw := m.apiLogCardW(w)
+	cw, h := m.panelSize()
 
 	// m.recorder is nil in tests that build a Model directly via newModel
 	// instead of through Run (which always wires one up); treat that the same

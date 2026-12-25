@@ -1288,54 +1288,6 @@ func TestQueryHistoryRecordsMessageMode(t *testing.T) {
 	}
 }
 
-// TestMasterDetailSplitsWidth verifies masterDetail joins the list and the
-// preview card into a single row that fills the requested width.
-func TestMasterDetailSplitsWidth(t *testing.T) {
-	out := ansi.Strip(masterDetail("L", "R", 40, 100, 10))
-	first := strings.Split(out, "\n")[0]
-	if lipgloss.Width(first) < 90 {
-		t.Fatalf("master-detail should fill width, got %d", lipgloss.Width(first))
-	}
-}
-
-// The detail pane starts a two-column gutter after the list pane.
-func TestMasterDetailLeavesAGutter(t *testing.T) {
-	out := ansi.Strip(masterDetail("LLL", "RRR", 20, 60, 3))
-	first := strings.Split(out, "\n")[0]
-	if want := "LLL" + strings.Repeat(" ", 19) + "RRR"; !strings.HasPrefix(first, want) {
-		t.Errorf("row = %q, want prefix %q", first, want)
-	}
-}
-
-// TestMasterDetailRealListContentFits verifies that a real list rendered at
-// the split's list-pane width (splitListWidth) fits the box masterDetail
-// wraps it in. If the list were instead sized to the full section width (as
-// resize() used to do), its rows would already be padded to that full
-// width; masterDetail's narrower Width(lw) box would then word-wrap those
-// over-wide rows, mangling titles mid-word and pushing the total line count
-// past the requested height (lipgloss's Height() pads short content but
-// does not truncate content that's already too tall).
-func TestMasterDetailRealListContentFits(t *testing.T) {
-	l := uilist.New()
-	l.SetItems([]uilist.Item{
-		{TitleText: "alpha", DescText: "first store"},
-		{TitleText: "a very long store name that just keeps going and going", DescText: "second store"},
-		{TitleText: "gamma", DescText: "third store"},
-	})
-	l.SetSize(splitListWidth(100), 10)
-
-	out := ansi.Strip(masterDetail(l.View(), "PREVIEW", splitListWidth(100), 100, 10))
-	lines := strings.Split(out, "\n")
-	if len(lines) > 10 {
-		t.Fatalf("masterDetail output has %d lines, want <= 10 (height budget overflow): %d", len(lines), len(lines))
-	}
-	for i, line := range lines {
-		if w := lipgloss.Width(line); w > 100 {
-			t.Errorf("line %d width = %d, want <= 100: %q", i, w, line)
-		}
-	}
-}
-
 // TestEmptyStateIsInline verifies an empty stores section renders its hint
 // inline under the section header rather than centered with lipgloss.Place
 // (which padded the hint with many blank rows).
@@ -2132,7 +2084,6 @@ func TestPopulateAssertionsCompactFilterIsClean(t *testing.T) {
 func TestCompactToggleInTuples(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("4")) // secTuples
-	m, _ = m.Update(key("enter"))
 	if m.(Model).compact {
 		t.Fatal("compact should start false")
 	}
@@ -2145,7 +2096,7 @@ func TestCompactToggleInTuples(t *testing.T) {
 	if mod.status == "" {
 		t.Fatal("v should set a status message")
 	}
-	body := stripANSIView(mod.sectionBody())
+	body := stripANSIView(mod.viewString())
 	if strings.Contains(body, objectHeading) {
 		t.Fatalf("compact tuples body should not render the detail card, got:\n%s", body)
 	}
@@ -2161,7 +2112,7 @@ func TestCompactToggleInTuples(t *testing.T) {
 	if mod.status == "" {
 		t.Fatal("v should set a status message when reverting too")
 	}
-	if !strings.Contains(stripANSIView(mod.sectionBody()), objectHeading) {
+	if !strings.Contains(stripANSIView(mod.viewString()), objectHeading) {
 		t.Fatal("detail card should return when compact is off")
 	}
 }

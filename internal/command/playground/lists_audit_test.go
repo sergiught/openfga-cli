@@ -176,19 +176,6 @@ func TestNewAssertionAppendsAtEnd(t *testing.T) {
 	}
 }
 
-// Both list tuples two lines each, so going from one to the other moves nothing.
-func TestChangesAndTuplesShareTheirSplit(t *testing.T) {
-	m := sizedModel(t, 150, 32)
-	m.changes = []openfga.TupleChange{{TupleKey: openfga.TupleKey{User: "user:" + strings.Repeat("x", 38), Relation: "viewer", Object: "doc:1"}}}
-	w, _ := m.contentSize()
-	m.section = secTuples
-	tuples := m.listWidth(w)
-	m.section = secChanges
-	if got := m.listWidth(w); got != tuples {
-		t.Errorf("the Changes list is %d wide, the Tuples list %d", got, tuples)
-	}
-}
-
 func TestCostLegendExplainsInfinity(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 130, Height: 30})

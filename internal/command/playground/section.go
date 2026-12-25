@@ -4,6 +4,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // sectionUI is what one section draws and how it takes input. A nil hook
@@ -11,6 +12,7 @@ import (
 type sectionUI struct {
 	noun  string // what one of its rows is
 	body  func(m Model, w, h int) string
+	panel func(m Model, w, h int) *shell.Panel // nil, or a nil result: no panel
 	press func(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool)
 	wheel func(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool)
 	keys  func(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool)

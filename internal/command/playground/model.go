@@ -309,8 +309,11 @@ type Model struct {
 	section    section
 	focus      shell.Focus // FocusSidebar (tab selection) or FocusPanel (right pane)
 	overFocus  shell.Focus // the focus a sidebar lying over the content took
-	compact    bool        // Tuples/Changes/Assertions render as a dense full-width list (session-only)
-	detailFull bool        // narrow windows: the selected row's detail shown full-width in place of the list (esc returns)
+	compact    bool        // the side panel is hidden and rows are dense (session-only)
+	detailFull bool        // narrow windows: the side panel is over the list (esc returns)
+	panelFocus bool        // wide windows: the keys are in the side panel
+	panelOff   int         // rows the side panel is scrolled by
+	panelFor   string      // what the side panel was last about
 	sh         *shell.Shell
 	version    string
 	server     string // the embedded OpenFGA server's version
@@ -695,13 +698,8 @@ type workbench struct {
 	coverage     *modeltest.Coverage
 	showCoverage bool
 	coverageErr  string
-	// covScroll and detailScroll are the wheel-scroll offsets for the two
-	// capLines-capped Tests panes that aren't cursor lists: the coverage report
-	// (covScroll) and the verbose detail card below the tree (detailScroll). The
-	// mouse wheel scrolls them (see handleWheel); detailScroll resets to 0 on any
-	// selection change since the card's content follows the selected node.
-	covScroll    int
-	detailScroll int
+	// covScroll is the coverage report's wheel-scroll offset.
+	covScroll int
 
 	// unshown and hidden are the results the reveal has not reached, as of the
 	// last snapReveal; zero means all are shown.
@@ -1187,7 +1185,7 @@ func (m *Model) applySandboxWorkspace() {
 	m.snapReveal()
 	m.wb.treeSel = 0
 	m.wb.coverage, m.wb.showCoverage, m.wb.coverageErr = nil, false, ""
-	m.wb.covScroll, m.wb.detailScroll = 0, 0
+	m.wb.covScroll = 0
 	m.wb.running = false
 	m.wb.runGen++
 }
@@ -1210,30 +1208,21 @@ func (m *Model) resize() {
 	m.sh.SetTop("", "", "")
 	m.sh.SetSize(m.width, m.height)
 	w, h := m.sh.MainSize()
-	lw := listPaneWidth(w)
-	if narrowPane(w) {
-		lw = w // the detail is a tab away, so the list keeps the whole pane
+	// The lists stand beside the side panel, or take the whole row without it.
+	var side *shell.Panel
+	if !m.compact {
+		side = &shell.Panel{}
 	}
+	m.sh.SetPanel(side)
+	lw, _ := m.sh.ListSize()
 	m.profilesList.SetSize(lw, h)
-	sw := lw
-	if !narrowPane(w) {
-		sw = splitListWidth(w) // as listWidth gives it beside its overview
-	}
-	m.storesList.SetSize(sw, h)
+	m.storesList.SetSize(lw, h)
 	m.storesList.SetCompact(true)
 	m.refreshStoreRows()
-	// Tuples/Changes/Assertions collapse to a full-width bare list in compact
-	// mode (see m.compact), so they size to the full width instead of the
-	// list/detail split's list width.
-	tw := lw
-	if m.compact {
-		tw = w
-	}
-	m.tuplesList.SetSize(tw, h)
-	m.changesList.SetSize(tw, h)
+	m.tuplesList.SetSize(lw, h)
+	m.changesList.SetSize(lw, h)
 	// The assertions panel reserves one line for the pass/fail tally, but only
-	// once a run has produced one. Like the other sections it is a list/detail
-	// split, so the list is sized to the split's list width.
+	// once a run has produced one.
 	ah := h
 	if m.assertHasResults() {
 		ah = h - 1
@@ -1241,7 +1230,7 @@ func (m *Model) resize() {
 	if ah < 1 {
 		ah = 1
 	}
-	m.assertionsList.SetSize(tw, ah)
+	m.assertionsList.SetSize(lw, ah)
 	// Dialog-hosted lists (palette, model switcher) must fit the modal's
 	// interior budget, not the full main pane — otherwise the dialog grows
 	// taller than the terminal and its rounded corners clip off-screen.
@@ -1334,8 +1323,6 @@ func (m *Model) resize() {
 	// still needs the new height.
 	m.qform.SetHeight(h - 2)
 }
-
-func (m *Model) contentSize() (int, int) { return m.sh.MainSize() }
 
 // setResPathOnly switches the resolution view between the full tree and the
 // collapsed ACL path, re-rendering and resetting the scroll. Shared by the `p`

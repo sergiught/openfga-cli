@@ -112,6 +112,9 @@ func (m Model) pressOwn(do string) (tea.Model, tea.Cmd) {
 		return m.pressOutside()
 	case "sidebar-outside":
 		m.closeSidebarOver()
+	case "close-panel":
+		m.focus = shell.FocusPanel
+		return m.closePanel()
 	}
 	return m, nil
 }
@@ -226,7 +229,7 @@ func (m Model) pressRow(name string, h hit.Hit) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if !menu {
-		m.focus = shell.FocusPanel
+		m.focus, m.panelFocus = shell.FocusPanel, false
 		if pressed == list.PressMoved {
 			return m, nil
 		}
@@ -252,6 +255,7 @@ func (m Model) pressForm(h hit.Hit) (tea.Model, tea.Cmd) {
 // the model diagram.
 type dragState struct {
 	list                     *list.List
+	panel                    bool // the side panel's scrollbar
 	section                  section
 	x, y, cx, cy, panX, panY int
 	moved                    bool
@@ -266,11 +270,18 @@ func (m Model) Dragging() bool { return m.drag != nil }
 func (m Model) pressArea(x, y int) (tea.Model, tea.Cmd) {
 	h, ok := m.sh.Regions().Area(x, y)
 	switch {
+	case h.ID == "scrollbar:panel":
+		m.dragPanel(h.Y)
+		m.drag = &dragState{panel: true, section: m.section, y: y - h.Y}
 	case strings.HasPrefix(h.ID, "scrollbar:"):
 		if l := m.listNamed(strings.TrimPrefix(h.ID, "scrollbar:")); l != nil {
 			l.ScrollTo(h.Y)
 			m.drag = &dragState{list: l, section: m.section, y: y - h.Y}
 		}
+	case h.ID == "panel":
+		m, left := m.leaveTyping()
+		m.focus, m.panelFocus = shell.FocusPanel, m.section != secAPILogs
+		return m, left
 	case h.ID == "scroll:graph":
 		m.focus = shell.FocusPanel
 		m.drag = &dragState{
@@ -283,7 +294,7 @@ func (m Model) pressArea(x, y int) (tea.Model, tea.Cmd) {
 	case !ok && m.dialogOpen():
 	default:
 		m, left := m.leaveTyping()
-		m.focus = shell.FocusPanel
+		m.focus, m.panelFocus = shell.FocusPanel, false
 		if !ok && m.sh.InSidebar(x) {
 			m.focus = shell.FocusSidebar
 		}
@@ -296,6 +307,10 @@ func (m Model) handleMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 	d := m.drag
 	if d == nil || msg.Button != tea.MouseLeft {
 		m.drag, m.hover = nil, m.HoverAt(msg.X, msg.Y)
+		return m, nil
+	}
+	if d.panel {
+		m.dragPanel(msg.Y - d.y)
 		return m, nil
 	}
 	if d.list != nil {

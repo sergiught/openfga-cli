@@ -1,0 +1,285 @@
+package playground
+
+// The side panel is the detail of what the section has selected: beside the
+// list in a wide window, over it in a narrow one.
+
+import (
+	"strconv"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
+)
+
+// hasDetail reports whether the section has something to put in the panel.
+func (m Model) hasDetail() bool {
+	switch m.section {
+	case secProfiles:
+		return true
+	case secStores:
+		return len(m.stores) > 0
+	case secModel:
+		return m.opt.view == optReview
+	case secTuples:
+		return len(m.tuples) > 0 && m.tuplesList != nil && len(m.tuplesList.Model.VisibleItems()) > 0
+	case secChanges:
+		return len(m.changes) > 0
+	case secAssertions:
+		return m.storeID != "" && len(m.assertions) > 0
+	case secTestResults:
+		return len(m.wb.files) > 0 && !m.wb.showCoverage
+	case secAPILogs:
+		return m.recorder != nil && m.recorder.Len() > 0
+	}
+	return false
+}
+
+// panelShut is whether the panel was closed for a wide window. Tests keeps its
+// own setting, and in API Logs and the optimizer's review the panel is the
+// point of the section.
+func (m Model) panelShut() bool {
+	switch m.section {
+	case secTestResults:
+		return !m.wb.verbose
+	case secAPILogs, secModel:
+		return false
+	}
+	return m.compact
+}
+
+// panelShown is whether the panel is on screen.
+func (m Model) panelShown() bool {
+	if m.sh == nil || !m.hasDetail() {
+		return false
+	}
+	if m.sh.SideBySide() {
+		return !m.panelShut()
+	}
+	return m.detailFull
+}
+
+// splitNarrow reports whether a panel would cover the list.
+func (m Model) splitNarrow() bool { return m.sh != nil && !m.sh.SideBySide() }
+
+// narrowList is whether the section shows a bare list with its detail one tab
+// away.
+func (m Model) narrowList() bool { return m.splitNarrow() && m.hasDetail() && !m.detailFull }
+
+// detailShown is whether the panel has replaced the list.
+func (m Model) detailShown() bool { return m.splitNarrow() && m.panelShown() }
+
+// panelFocused is whether the keys are in a panel beside its list.
+func (m Model) panelFocused() bool {
+	return m.panelFocus && m.focus == shell.FocusPanel && !m.splitNarrow() && m.panelShown()
+}
+
+// contentSize is the room the section's own body has: the main pane, less the
+// panel beside it.
+func (m *Model) contentSize() (int, int) {
+	var p *shell.Panel
+	if m.panelShown() {
+		p = &shell.Panel{}
+	}
+	m.sh.SetPanel(p)
+	return m.sh.ListSize()
+}
+
+// panelSize is the room the panel's content has.
+func (m Model) panelSize() (int, int) {
+	m.sh.SetPanel(&shell.Panel{})
+	return m.sh.PanelSize()
+}
+
+// sidePanel is the panel to draw, scrolled to where it was left; nil with none.
+func (m Model) sidePanel() *shell.Panel {
+	build := m.ui().panel
+	if build == nil || !m.panelShown() {
+		return nil
+	}
+	w, h := m.panelSize()
+	p := build(m, w, h)
+	if p == nil {
+		return nil
+	}
+	// In a wide window the API Logs and review panels stay.
+	p.Closable = m.splitNarrow() || m.section != secAPILogs && m.section != secModel
+	p.Focused = m.focus == shell.FocusPanel && (m.splitNarrow() || m.panelFocus)
+	// The panel's buttons go here: p.Buttons.
+	p.Scroll = min(m.panelOff, m.sh.PanelMaxScroll(p))
+	return p
+}
+
+// textPanel is a panel holding card under title, wrapped to w columns.
+func textPanel(title, card string, w int) *shell.Panel {
+	return &shell.Panel{Title: title, Body: style.WrapID(card, w)}
+}
+
+// panelItem names what the panel is about, so another item starts at its top
+// and a refresh of the same one stays put.
+func (m Model) panelItem() string {
+	item := ""
+	switch m.section {
+	case secProfiles:
+		if m.profilesList != nil {
+			it, _ := m.profilesList.Selected()
+			item = it.ID
+		}
+	case secStores:
+		if m.storesList != nil {
+			it, _ := m.storesList.Selected()
+			item = it.ID
+		}
+	case secModel:
+		item = strconv.Itoa(m.opt.cursor)
+	case secTuples:
+		if k, ok := m.selectedTuple(); ok {
+			item = fga.FormatTuple(k)
+		}
+	case secChanges:
+		if m.changesList != nil {
+			if it, ok := m.changesList.Selected(); ok && it.Index < len(m.changes) {
+				c := m.changes[it.Index]
+				item = c.Operation + " " + c.Timestamp.String() + " " + fga.FormatTuple(c.TupleKey)
+			}
+		}
+	case secAssertions:
+		if m.assertionsList != nil {
+			if it, ok := m.assertionsList.Selected(); ok && it.Index < len(m.assertions) {
+				k := m.assertions[it.Index].TupleKey
+				item = strconv.Itoa(it.Index) + " " + k.User + " " + k.Relation + " " + k.Object
+			}
+		}
+	case secTestResults:
+		item = strconv.Itoa(m.wb.treeSel)
+	}
+	return strconv.Itoa(int(m.section)) + " " + item
+}
+
+// scrollPanel moves the panel's content by rows, keeping it in range. The API
+// Logs panel scrolls its body under tabs that stay.
+func (m *Model) scrollPanel(rows int) {
+	if m.section == secAPILogs {
+		if rows < 0 {
+			m.apiLogVP.ScrollUp(-rows)
+		} else {
+			m.apiLogVP.ScrollDown(rows)
+		}
+		return
+	}
+	if p := m.sidePanel(); p != nil {
+		m.panelOff = max(min(p.Scroll+rows, m.sh.PanelMaxScroll(p)), 0)
+	}
+}
+
+// dragPanel puts the panel's scrollbar thumb at row y of it.
+func (m *Model) dragPanel(y int) {
+	if p := m.sidePanel(); p != nil {
+		_, h := m.sh.PanelSize()
+		m.panelOff = widget.ScrollAt(y, h, m.sh.PanelMaxScroll(p)+h)
+	}
+}
+
+// openPanel puts the panel over the list of a narrow window.
+func (m *Model) openPanel() {
+	m.detailFull, m.panelOff = true, 0
+	m.refreshAPILogVP()
+}
+
+// closePanel is ×: beside the list it stays closed until asked for, over it it
+// is only put away.
+func (m Model) closePanel() (tea.Model, tea.Cmd) {
+	m.panelFocus = false
+	switch {
+	case m.splitNarrow():
+		m.detailFull = false
+		m.refreshAPILogVP()
+	case m.section == secTestResults:
+		cmd := m.toggleVerbose()
+		return m, cmd
+	case m.section != secAPILogs && m.section != secModel:
+		return m.toggleCompact()
+	}
+	return m, nil
+}
+
+// panelScrollKey is how far a movement key scrolls the panel.
+func (m Model) panelScrollKey(key string) (int, bool) {
+	_, h := m.panelSize()
+	switch key {
+	case "up", "k":
+		return -1, true
+	case "down", "j":
+		return 1, true
+	case "pgup":
+		return -h, true
+	case "pgdown":
+		return h, true
+	case "home", "g":
+		return -1 << 30, true
+	case "end", "G":
+		return 1 << 30, true
+	}
+	return 0, false
+}
+
+// panelKey is a key that opens, closes or moves in the panel, and any key while
+// the panel has the keys: nothing typed may then reach the list behind it.
+func (m Model) panelKey(key string, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
+	if !m.hasDetail() {
+		return m, nil, false
+	}
+	logs, tests := m.section == secAPILogs, m.section == secTestResults
+	node, ok := m.wbSelectedNode()
+	testNode := tests && ok && node.kind == wbNodeTest
+	switch {
+	case m.splitNarrow() && !m.detailFull:
+		if key == "tab" || key == "enter" && (m.section == secTuples || m.section == secChanges || logs || testNode) || key == "v" && tests {
+			m.openPanel()
+			return handled(m, nil)
+		}
+		return m, nil, false
+	case m.splitNarrow():
+		switch {
+		case key == "tab" && !logs, key == "enter" && (m.section == secTuples || m.section == secChanges || testNode), key == "v" && tests:
+			return handled(m.closePanel())
+		case key == "v" && !logs && m.section != secModel:
+			m.detailFull = false
+			return handled(m.toggleCompact())
+		case key == "/":
+			// Bring the list back so the filter prompt is visible, then let
+			// the section start the filter.
+			m.detailFull = false
+			m.resize()
+			return m, nil, false
+		}
+		if logs {
+			return m.sectionKey(key, msg)
+		}
+	case key == "tab" && !logs && m.panelShown():
+		m.panelFocus = !m.panelFocused()
+		return handled(m, nil)
+	case key == "enter" && (m.section == secTuples || m.section == secChanges):
+		return handled(m.toggleCompact())
+	case !m.panelFocused():
+		return m, nil, false
+	}
+	if rows, ok := m.panelScrollKey(key); ok {
+		m.scrollPanel(rows)
+		return handled(m, nil)
+	}
+	if nm, cmd, ok := m.sectionKey(key, msg); ok {
+		return nm, cmd, true
+	}
+	return handled(m, nil)
+}
+
+// sectionKey gives key to the section's own handling.
+func (m Model) sectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
+	if key == "esc" || m.ui().keys == nil {
+		return m, nil, false
+	}
+	return m.ui().keys(m, msg)
+}

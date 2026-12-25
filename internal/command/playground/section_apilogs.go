@@ -11,7 +11,7 @@ import (
 )
 
 func apiLogsUI() sectionUI {
-	return sectionUI{noun: "request", body: func(m Model, _, _ int) string { return m.apiLogsBody() }, press: apiLogsPress, wheel: apiLogsWheel, keys: apiLogsKeys}
+	return sectionUI{noun: "request", body: func(m Model, _, _ int) string { return m.apiLogsBody() }, panel: apiLogsPanel, press: apiLogsPress, wheel: apiLogsWheel, keys: apiLogsKeys}
 }
 
 func apiLogsPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {

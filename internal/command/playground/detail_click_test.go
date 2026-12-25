@@ -58,7 +58,7 @@ func TestMouseOverTheDetailLeavesTheListAlone(t *testing.T) {
 			lst, off := m.sectionList()
 			bx, by := m.sh.MainBodyOrigin()
 			w, _ := m.contentSize()
-			lw := m.listWidth(w)
+			mw, _ := m.sh.MainSize()
 			row := by + off
 			for lst.IndexAt(row-by-off) != 1 {
 				row++
@@ -69,10 +69,10 @@ func TestMouseOverTheDetailLeavesTheListAlone(t *testing.T) {
 				want int
 			}{
 				{"the row's start", bx, 1},
-				{"the row's end", bx + lw - 1, 1},
-				{"the gap", bx + lw, 0},
-				{"the detail", bx + lw + detailGutter, 0},
-				{"the detail's end", bx + w - 1, 0},
+				{"the row's end", bx + w - 1, 1},
+				{"the gap", bx + w, 0},
+				{"the detail", bx + w + 4, 0},
+				{"the detail's end", bx + mw - 1, 0},
 			} {
 				lst.SelectIndex(0)
 				m.View()

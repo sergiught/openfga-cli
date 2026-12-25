@@ -9,10 +9,10 @@ import (
 )
 
 func storesUI() sectionUI {
-	return sectionUI{noun: "store", body: storesBody, keys: storesKeys}
+	return sectionUI{noun: "store", body: storesBody, panel: storesPanel, keys: storesKeys}
 }
 
-func storesBody(m Model, w, h int) (body string) {
+func storesBody(m Model, w, _ int) (body string) {
 	if len(m.stores) == 0 {
 		switch {
 		case m.loading:
@@ -27,15 +27,21 @@ func storesBody(m Model, w, h int) (body string) {
 			body = m.emptyState(icons.I().Store, "No stores yet", "[a] create a store")
 		}
 	} else {
-		pt, pb := m.storePreview()
-		body = m.split(m.storesList.View(), pt, pb, w, h)
+		body = m.storesList.View()
 	}
 	return body
+}
+
+func storesPanel(m Model, w, _ int) *shell.Panel {
+	title, card := m.storePreview()
+	return textPanel(title, card, w)
 }
 
 func storesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	key := msg.String()
 	switch key {
+	case "v":
+		return handled(m.toggleCompact())
 	case "y":
 		return handled(m.copySelected())
 	case "enter":

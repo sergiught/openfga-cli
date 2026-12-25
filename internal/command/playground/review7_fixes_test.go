@@ -455,26 +455,6 @@ func TestWbTreeBodyVerboseNeverExceedsShortPaneHeight(t *testing.T) {
 	}
 }
 
-func TestWbLayoutNeverOverflowsShortHeights(t *testing.T) {
-	configtest.Isolate(t)
-	mod := newTestModel().(Model)
-	wbSeedDocuments(&mod)
-	mod.wb.results = failingTestResults()
-	mod.wb.treeSel = mod.wbNodeForTest("documents/anne-cannot-view")
-	mod.wb.verbose = true
-
-	for h := 1; h <= 12; h++ {
-		treeH, detailH := mod.wbLayout(h)
-		total := treeH
-		if detailH > 0 {
-			total += 1 + detailH
-		}
-		if total > h {
-			t.Fatalf("h=%d: wbLayout returned treeH=%d detailH=%d, totalling %d rows > h", h, treeH, detailH, total)
-		}
-	}
-}
-
 // --- (9) result grouping uses source paths, not ambiguous name splitting.
 
 func TestWbResultsByStemMatchesNestedWorkspaceRelativeFileIdentity(t *testing.T) {

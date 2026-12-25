@@ -10,10 +10,11 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
-// The heading over the detail is cyan only once focus is in the right pane; while
-// the sidebar has focus it stays grey.
+// The panel's title is cyan only while the panel has the keys; while the sidebar
+// has focus it stays grey.
 func TestDetailHeadingFollowsFocus(t *testing.T) {
-	for w, name := range map[int]string{110: "Selected tuple", 60: "Tuples ▸ Selected tuple"} {
+	for _, w := range []int{150, 60} {
+		const name = "Selected tuple"
 		cyan := lipgloss.NewStyle().Bold(true).Foreground(style.Primary).Render(name)
 		grey := lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render(name)
 		m := helpModel(w, 32, secTuples)
@@ -22,7 +23,7 @@ func TestDetailHeadingFollowsFocus(t *testing.T) {
 		if v := m.viewString(); strings.Contains(v, cyan) || !strings.Contains(v, grey) {
 			t.Errorf("width %d: the detail's title must be grey while the sidebar has focus", w)
 		}
-		m.focus = shell.FocusPanel
+		m.focus, m.panelFocus = shell.FocusPanel, true
 		if v := m.viewString(); !strings.Contains(v, cyan) {
 			t.Errorf("width %d: the detail's title must be cyan once the pane has focus", w)
 		}

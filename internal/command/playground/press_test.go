@@ -473,7 +473,7 @@ func TestAStatusMessageNeverPushesOutTheMainHint(t *testing.T) {
 }
 
 func TestAShortTitleRowDropsTheSubtitle(t *testing.T) {
-	m := playground(t, 90, 30)
+	m := playground(t, 64, 30)
 	m = clickID(t, m, nav(secStores))
 	assert.NotContains(t, seen(m), "isolated sets")
 }

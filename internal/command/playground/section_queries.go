@@ -51,7 +51,7 @@ func (m Model) resHeader() string {
 	const gap = "   "
 	// The switch is always shown whole, so it can be clicked at any width: the
 	// tuple gives way to it and to the note, and then the note to it.
-	w, _ := m.contentSize()
+	w, _ := m.sh.MainSize()
 	room := max(0, w-lipgloss.Width(gap+views))
 	checked, note := tupleParts(m.result.vals[0], m.result.vals[1], m.result.vals[2]), ""
 	if m.resCut {
@@ -82,7 +82,7 @@ func (m Model) queryStripNarrow() bool {
 	for _, name := range queryModes {
 		total += queryModeWidth(name)
 	}
-	w, _ := m.contentSize()
+	w, _ := m.sh.MainSize()
 	return total > w
 }
 
@@ -101,7 +101,7 @@ func (m Model) queryLayout() (body string, formTop int) {
 	// Resolution tree takes over the panel when open.
 	if m.showRes && m.resTree != nil {
 		head := m.resHeader()
-		_, h := m.contentSize()
+		_, h := m.sh.MainSize()
 		return head + "\n" + strings.Repeat("\n", resGap(h)) + hit.Area("scroll:res", m.resVP.View()), -1
 	}
 
@@ -123,7 +123,7 @@ func (m Model) queryLayout() (body string, formTop int) {
 	}
 	strip := queryModeIndent + strings.Join(segs, queryModeGap)
 
-	w, h := m.contentSize()
+	w, h := m.sh.MainSize()
 	if m.wideQuery() {
 		return strip + "\n\n" + m.queryColumns(h-2), 2
 	}
@@ -311,7 +311,7 @@ func emptyAnswer(msg queryResultMsg) string {
 // title. The verdict/flash tint that used to color this card's border now
 // colors the "Result" section header in queryBody.
 func (m Model) renderResult() string {
-	w, h := m.contentSize()
+	w, h := m.sh.MainSize()
 	if m.result.badge {
 		// Short of the mode strip, the form's summary and the Result label.
 		return m.checkCard(w, h-3, true)

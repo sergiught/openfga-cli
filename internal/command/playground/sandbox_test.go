@@ -307,9 +307,9 @@ func TestSandboxModel_StoreSwitchClearsCoverage(t *testing.T) {
 	m.wb.coverage = &modeltest.Coverage{}
 	m.wb.showCoverage = true
 	m.wb.coverageErr = "x"
-	m.wb.covScroll, m.wb.detailScroll = 3, 2
+	m.wb.covScroll = 3
 	m.selectStore(openfga.Store{ID: "s2", Name: "gdrive"})
-	if m.wb.coverage != nil || m.wb.showCoverage || m.wb.coverageErr != "" || m.wb.covScroll != 0 || m.wb.detailScroll != 0 {
+	if m.wb.coverage != nil || m.wb.showCoverage || m.wb.coverageErr != "" || m.wb.covScroll != 0 {
 		t.Fatalf("coverage state survived the switch: %+v", m.wb)
 	}
 }

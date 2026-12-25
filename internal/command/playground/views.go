@@ -58,7 +58,6 @@ func (m Model) viewString() string {
 	m.sh.SetSidebar(m.sidebarNav())
 	m.sh.SetBrand(m.version, m.server)
 	title := m.mainTitle()
-	m.sh.SetMainDetail("", 0) // split names the detail while it draws the body
 	m.sh.SetMain(icons.ASCII(title), m.sectionBody())
 	m.sh.SetMainSubtitle("")
 	if title == sectionNames[m.section] && !m.detailShown() { // not under a "▸ Edit DSL"-style suffix
@@ -145,6 +144,7 @@ func (m Model) viewString() string {
 	m.sh.SetEntrance(entrance, entrance > 0.55 || m.clock.Linear("section") < 1)
 	m.sh.SetLogoProgress(m.clock.Linear("logo"))
 	m.sh.SetFocus(m.focus)
+	m.sh.SetPanel(m.sidePanel())
 	return m.sh.View()
 }
 
@@ -166,7 +166,7 @@ func (m Model) dialogOpen() bool {
 func (m Model) feedListFocus() {
 	for _, l := range []*list.List{m.profilesList, m.storesList, m.tuplesList, m.changesList, m.assertionsList} {
 		if l != nil {
-			l.SetFocused(m.focus == shell.FocusPanel)
+			l.SetFocused(m.focus == shell.FocusPanel && !m.panelFocused())
 		}
 	}
 }
@@ -315,114 +315,11 @@ func (m Model) sectionBody() string {
 	return m.ui().body(m, w, h)
 }
 
-// splitListWidth returns the 40% base share of the list pane in masterDetail's
-// list/card split; listPaneWidth is the single source of truth for the share
-// actually used —
-// resize() must size the section lists (storesList/tuplesList/changesList)
-// to this same width so the list's rendered content matches the box
-// masterDetail wraps it in; otherwise lipgloss word-wraps the over-wide
-// rows to fit.
-func splitListWidth(w int) int { return w * 2 / 5 }
-
-// narrowMainBelow is the main-pane width under which the list takes the larger
-// share of the split: a row is a long identifier that is cut when the list is
-// narrow, while the card beside it wraps and loses nothing.
-const narrowMainBelow = 90
-
-// listPaneWidth is the list's width in the master/detail split, three fifths of
-// a narrow pane and two fifths of a wide one.
-func listPaneWidth(w int) int {
-	if w < narrowMainBelow {
-		return w * 3 / 5
-	}
-	return splitListWidth(w)
-}
-
-// listWidth is the list pane's width for the current section: the usual split,
-// except Stores, whose overview needs the room.
-func (m Model) listWidth(w int) int {
-	if m.section == secStores {
-		return splitListWidth(w)
-	}
-	return listPaneWidth(w)
-}
-
-// narrowPaneBelow is the main-pane width (a 90-column window) under which a
-// list's detail pane no longer sits beside it: split rows would be cut or
-// wrapped mid-identifier, so the list keeps the whole width and the detail
-// opens full-width on tab.
+// narrowPaneBelow is the main-pane width under which Tuple Queries has no room
+// for its wide layout.
 const narrowPaneBelow = 80
 
 func narrowPane(w int) bool { return w < narrowPaneBelow }
-
-// splitNarrow reports whether the main pane is too narrow for a list/detail split.
-func (m Model) splitNarrow() bool {
-	if m.sh == nil {
-		return false
-	}
-	w, _ := m.contentSize()
-	return narrowPane(w)
-}
-
-// hasDetail reports whether the current section has a detail pane to show
-// full-width: a list section with a selected row and no compact view.
-func (m Model) hasDetail() bool {
-	switch m.section {
-	case secProfiles:
-		return true
-	case secStores:
-		return len(m.stores) > 0
-	case secTuples:
-		return len(m.tuples) > 0 && !m.compact && len(m.tuplesList.Model.VisibleItems()) > 0
-	case secChanges:
-		return len(m.changes) > 0 && !m.compact
-	case secAssertions:
-		return len(m.assertions) > 0 && !m.compact
-	case secAPILogs:
-		return m.recorder != nil && m.recorder.Len() > 0
-	}
-	return false
-}
-
-// narrowList is whether the section shows a bare list with its detail one tab
-// away (a narrow window, a section with a detail pane).
-func (m Model) narrowList() bool { return m.splitNarrow() && m.hasDetail() && !m.detailFull }
-
-// detailShown is whether the full-width detail has replaced the list.
-func (m Model) detailShown() bool { return m.splitNarrow() && m.hasDetail() && m.detailFull }
-
-// split lays a list and its detail out for the pane: side by side normally; in
-// a narrow pane the list alone, or the detail alone once tab opened it. The
-// detail's title goes in the heading, beside the section's.
-func (m Model) split(list, title, card string, w, h int) string {
-	return m.splitAt(list, title, card, m.listWidth(w), w, h)
-}
-
-// splitAt is split with an explicit list-pane width lw, for a section that
-// gives its list another share.
-func (m Model) splitAt(list, title, card string, lw, w, h int) string {
-	if !narrowPane(w) {
-		m.sh.SetMainDetail(title, lw)
-		return masterDetail(list, card, lw, w, h)
-	}
-	if !m.detailFull {
-		return list
-	}
-	m.sh.SetMainDetail(title, 0)
-	return lipgloss.NewStyle().Width(w).Height(h).Render(style.WrapID(card, w))
-}
-
-// detailGutter is the blank columns between a master list and its detail pane.
-const detailGutter = shell.DetailGutter
-
-// masterDetail joins a list lw columns wide and the flat detail beside it into
-// one block. The detail wraps rather than cuts: a long id or URL stays readable.
-func masterDetail(list, card string, lw, w, h int) string {
-	cw := w - lw - detailGutter
-	left := lipgloss.NewStyle().Width(lw).Height(h).Render(list)
-	right := lipgloss.NewStyle().Width(cw).Height(h).Render(style.WrapID(card, cw))
-	return lipgloss.JoinHorizontal(lipgloss.Top, left, strings.Repeat(" ", detailGutter), right)
-}
 
 // tupleParts renders "user relation object", each part in its colour.
 func tupleParts(user, relation, object string) string {

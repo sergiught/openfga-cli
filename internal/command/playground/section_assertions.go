@@ -11,11 +11,12 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 func assertionsUI() sectionUI {
-	return sectionUI{noun: "assertion", body: func(m Model, _, _ int) string { return m.assertionsBody() }, keys: assertionsKeys}
+	return sectionUI{noun: "assertion", body: func(m Model, _, _ int) string { return m.assertionsBody() }, panel: assertionsPanel, keys: assertionsKeys}
 }
 
 func (m Model) assertionsBody() string {
@@ -37,21 +38,19 @@ func (m Model) assertionsBody() string {
 		return m.emptyState(icons.I().Assert, "No assertions yet",
 			"An assertion is a check with an expected answer.\n[a] add an assertion")
 	}
-	w, h := m.contentSize()
-	at, ab := m.assertionPreview()
-	list, tw := m.assertionsList.View(), w
-	if !m.compact && !narrowPane(w) {
-		tw = m.listWidth(w)
-	}
+	list := m.assertionsList.View()
 	// The pass/fail tally sits on top of the list, and only once a run has
 	// produced one (the list is sized one line shorter to make room — see resize).
 	if m.assertHasResults() {
-		list = m.assertTally(tw) + "\n" + list
+		w, _ := m.contentSize()
+		list = m.assertTally(w) + "\n" + list
 	}
-	if m.compact {
-		return list
-	}
-	return m.split(list, at, ab, w, h)
+	return list
+}
+
+func assertionsPanel(m Model, w, _ int) *shell.Panel {
+	title, card := m.assertionPreview()
+	return textPanel(title, card, w)
 }
 
 // assertTally is the Tests pass meter over the assertions that ran, followed by

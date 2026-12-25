@@ -16,7 +16,7 @@ const queryGutter = 4
 // wideQuery reports whether Tuple Queries has room for two columns: the fields
 // on the left and the question they ask on the right.
 func (m Model) wideQuery() bool {
-	w, h := m.contentSize()
+	w, h := m.sh.MainSize()
 	return !narrowPane(w) && h >= 11
 }
 
@@ -27,7 +27,7 @@ func queryLeftWidth(w int) int { return min(max(w*2/5, 32), 44) }
 // margin for the fields' own focus accent so they don't touch the edge of
 // their column or get clipped.
 func (m Model) queryFormWidth() int {
-	w, _ := m.contentSize()
+	w, _ := m.sh.MainSize()
 	if m.wideQuery() {
 		w = queryLeftWidth(w)
 	}
@@ -36,7 +36,7 @@ func (m Model) queryFormWidth() int {
 
 // queryColumns is the two columns under the mode strip, at most rows high.
 func (m Model) queryColumns(rows int) string {
-	w, _ := m.contentSize()
+	w, _ := m.sh.MainSize()
 	lw := queryLeftWidth(w)
 	rw := w - lw - queryGutter
 	left := m.queryFields(lw, rows)

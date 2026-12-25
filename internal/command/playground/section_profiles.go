@@ -4,21 +4,26 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 func profilesUI() sectionUI {
-	return sectionUI{noun: "profile", body: profilesBody, keys: profilesKeys}
+	return sectionUI{noun: "profile", body: profilesBody, panel: profilesPanel, keys: profilesKeys}
 }
 
-func profilesBody(m Model, w, h int) string {
-	pt, pb := m.profilePreview()
-	return m.split(m.profilesList.View(), pt, pb, w, h)
+func profilesBody(m Model, _, _ int) string { return m.profilesList.View() }
+
+func profilesPanel(m Model, w, _ int) *shell.Panel {
+	title, card := m.profilePreview()
+	return textPanel(title, card, w)
 }
 
 func profilesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	key := msg.String()
 	switch key {
+	case "v":
+		return handled(m.toggleCompact())
 	case "enter":
 		if it, ok := m.profilesList.Selected(); ok {
 			// Hoisted: switchProfile reaches activateResolved, which renews

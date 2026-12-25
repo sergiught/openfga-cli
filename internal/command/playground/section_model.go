@@ -15,7 +15,7 @@ import (
 )
 
 func modelUI() sectionUI {
-	return sectionUI{noun: "model", body: modelBody, wheel: modelWheel, keys: modelKeys}
+	return sectionUI{noun: "model", body: modelBody, wheel: modelWheel, panel: reviewPanel, keys: modelKeys}
 }
 
 func modelBody(m Model, w, h int) (body string) {
@@ -189,7 +189,7 @@ func (m *Model) pressEditor(h hit.Hit) {
 func (m Model) handleRelease() (tea.Model, tea.Cmd) {
 	d := m.drag
 	m.drag = nil
-	if d == nil || d.list != nil || d.moved {
+	if d == nil || d.list != nil || d.panel || d.moved {
 		return m, nil
 	}
 	x, y := d.cx+m.graphVP.XOffset(), d.cy+m.graphVP.YOffset()

@@ -160,7 +160,7 @@ func objectType(object string) string {
 
 // selectedForOverview is the store whose overview is on screen, if any.
 func (m Model) selectedForOverview() string {
-	if m.section != secStores || m.client == nil || m.narrowList() {
+	if m.section != secStores || m.client == nil || !m.panelShown() {
 		return ""
 	}
 	it, ok := m.storesList.Selected()
@@ -236,7 +236,7 @@ func (m *Model) receiveOverview(msg overviewLoadedMsg) tea.Cmd {
 }
 
 // storeOverviewBody lays the selected store's overview out in the detail card,
-// cut to the card's width and height.
+// cut to the card's width.
 func (m Model) storeOverviewBody(s openfga.Store) string {
 	w, h := m.detailSize()
 

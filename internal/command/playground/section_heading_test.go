@@ -23,7 +23,7 @@ func paneRows(m Model) []string {
 
 // columns cuts a row into the list's part and the detail's.
 func columns(row string, lw int) (list, detail string) {
-	return strings.TrimRight(ansi.Cut(row, 0, lw), " "), strings.TrimRight(ansi.Cut(row, lw+detailGutter, 1000), " ")
+	return strings.TrimRight(ansi.Cut(row, 0, lw), " "), strings.TrimSpace(ansi.Cut(row, lw+1, 1000))
 }
 
 func typed(t *testing.T, m Model, keys ...string) Model {
@@ -45,8 +45,8 @@ func logsModel(t *testing.T, w int) Model {
 	return m
 }
 
-// A list and the detail beside it are two columns under one heading: titles on
-// one row, a row of air, and both start right under it.
+// A list and the panel beside it stand under one title row and a row of air,
+// and the panel is headed on the list's first row.
 func TestListAndDetailStartTogether(t *testing.T) {
 	models := map[string]Model{"api logs": logsModel(t, 150)}
 	for name, sec := range listSections {
@@ -58,22 +58,17 @@ func TestListAndDetailStartTogether(t *testing.T) {
 	for name, m := range models {
 		t.Run(name, func(t *testing.T) {
 			w, _ := m.contentSize()
-			lw := m.listWidth(w)
-			if m.section == secAPILogs {
-				lw = m.apiLogListW(w)
-			}
+			lw := w
 			rows := paneRows(m)
-			title, detail := columns(rows[0], lw)
-			if !strings.HasPrefix(title, sectionNames[m.section]) || detail == "" || !strings.HasPrefix(detail, want[name]) {
-				t.Errorf("title row = %q | %q, want the detail named %q", title, detail, want[name])
+			if !strings.HasPrefix(rows[0], sectionNames[m.section]) {
+				t.Errorf("title row = %q", rows[0])
 			}
-			left, right := columns(rows[1], lw)
-			if left != "" || right != "" {
-				t.Errorf("a row of air stands under the heading: %q | %q", left, right)
+			if air := strings.TrimSpace(rows[1]); air != "" {
+				t.Errorf("a row of air stands under the title: %q", air)
 			}
-			left, right = columns(rows[2], lw)
-			if left == "" || right == "" || strings.Contains(left+right, "───") {
-				t.Errorf("both columns must start under the air: %q | %q", left, right)
+			left, right := columns(rows[2], lw)
+			if left == "" || !strings.HasPrefix(right, want[name]) {
+				t.Errorf("first row = %q | %q, want the panel headed %q", left, right, want[name])
 			}
 		})
 	}
@@ -88,24 +83,24 @@ func TestHeadingNamesNoDetailWithoutOne(t *testing.T) {
 		"another section": sectionOf(m, secModel),
 		"no rows":         func() Model { n := m; n.tuples = nil; return n }(),
 	} {
-		if head := paneRows(m)[0]; strings.Contains(head, "Selected") {
-			t.Errorf("%s: heading = %q", name, head)
+		if body := strings.Join(paneRows(m), "\n"); strings.Contains(body, "Selected") {
+			t.Errorf("%s: a detail is named:\n%s", name, body)
 		}
 	}
 }
 
-// In a narrow window the detail has the pane to itself, so the heading says
-// where it belongs, and nothing about the list it covers.
-func TestNarrowDetailHeadingIsABreadcrumb(t *testing.T) {
+// In a narrow window the panel has the pane to itself, under the section's own
+// title.
+func TestNarrowPanelStandsUnderTheSectionTitle(t *testing.T) {
 	m := sectionOf(twoRowsEach(t, 85), secTuples)
 	m.tuplesList.Model.SetFilterText("a")
 	m = typed(t, m, "tab")
 	if !m.detailShown() {
-		t.Fatal("tab should open the detail")
+		t.Fatal("tab should open the panel")
 	}
-	head := paneRows(m)[0]
-	if !strings.HasPrefix(head, "Tuples ▸ Selected tuple") || strings.Contains(head, "filter") {
-		t.Errorf("heading = %q", head)
+	rows := paneRows(m)
+	if !strings.HasPrefix(rows[0], "Tuples") || !strings.Contains(rows[2], "Selected tuple") {
+		t.Errorf("heading = %q, %q", rows[0], rows[2])
 	}
 }
 
@@ -220,17 +215,17 @@ func TestTheCountStandsBesideTheTitle(t *testing.T) {
 func TestAPILogAddressIsInTheListColumn(t *testing.T) {
 	m := logsModel(t, 150)
 	w, _ := m.contentSize()
-	left, right := columns(paneRows(m)[2], m.apiLogListW(w))
-	if !strings.Contains(left, "API  ") || !strings.Contains(right, "200") {
-		t.Errorf("first row = %q | %q, want the address | the status", left, right)
+	left, right := columns(paneRows(m)[2], w)
+	if !strings.Contains(left, "API  ") || !strings.HasPrefix(right, "POST /") {
+		t.Errorf("first row = %q | %q, want the address | the request", left, right)
 	}
 	m = typed(t, logsModel(t, 85), "enter")
 	if !m.detailShown() {
-		t.Fatal("enter should open the detail")
+		t.Fatal("enter should open the panel")
 	}
 	rows := paneRows(m)
-	if !strings.HasPrefix(rows[0], "API Logs ▸ POST /") || !strings.Contains(rows[2], "200") {
-		t.Errorf("narrow detail starts %q, %q", rows[0], rows[2])
+	if !strings.Contains(rows[2], "POST /") || !strings.Contains(strings.Join(rows[3:], "\n"), "200 OK") {
+		t.Errorf("narrow panel starts %q", rows[2:])
 	}
 }
 
@@ -241,7 +236,7 @@ func TestAssertionTallyIsInTheListColumn(t *testing.T) {
 	m.resize()
 	w, h := m.contentSize()
 	rows := paneRows(m)
-	left, right := columns(rows[2], m.listWidth(w))
+	left, right := columns(rows[2], w)
 	if !strings.Contains(left, "1/2") || right == "" {
 		t.Errorf("first row = %q | %q, want the tally | the detail", left, right)
 	}
@@ -252,14 +247,5 @@ func TestAssertionTallyIsInTheListColumn(t *testing.T) {
 	m.detailFull = true
 	if row := paneRows(m)[2]; strings.Contains(row, "1/2") || strings.TrimSpace(row) == "" {
 		t.Errorf("the narrow detail starts %q", row)
-	}
-}
-
-// The detail reaches the pane's last row: the heading no longer eats into it.
-func TestDetailUsesTheWholeHeight(t *testing.T) {
-	m := sectionOf(twoRowsEach(t, 150), secTuples)
-	_, h := m.contentSize()
-	if _, dh := m.detailSize(); dh != h {
-		t.Errorf("the detail has %d rows of the pane's %d", dh, h)
 	}
 }

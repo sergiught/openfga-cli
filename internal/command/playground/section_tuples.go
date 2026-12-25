@@ -9,13 +9,14 @@ import (
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 func tuplesUI() sectionUI {
-	return sectionUI{noun: "tuple", body: tuplesBody, keys: tuplesKeys}
+	return sectionUI{noun: "tuple", body: tuplesBody, panel: tuplesPanel, keys: tuplesKeys}
 }
 
-func tuplesBody(m Model, w, h int) (body string) {
+func tuplesBody(m Model, w, _ int) (body string) {
 	switch {
 	case m.loading && m.storeID != "" && len(m.tuples) == 0:
 		body = m.loadingLine("loading tuples…", w)
@@ -23,13 +24,15 @@ func tuplesBody(m Model, w, h int) (body string) {
 		body = m.tupleEmptyBody()
 	case len(m.tuplesList.Model.VisibleItems()) == 0 && !m.tuplesList.SettingFilter():
 		body = style.Faint.Render(findHidesAllHint(len(m.tuples)))
-	case m.compact:
-		body = m.tuplesList.View()
 	default:
-		pt, pb := m.tuplePreview()
-		body = m.split(m.tuplesList.View(), pt, pb, w, h)
+		body = m.tuplesList.View()
 	}
 	return body
+}
+
+func tuplesPanel(m Model, w, _ int) *shell.Panel {
+	title, card := m.tuplePreview()
+	return textPanel(title, card, w)
 }
 
 // tupleEmptyBody is the Tuples pane when it holds no rows. A filter that

@@ -454,7 +454,7 @@ func TestOptimizer_GatedRowShown(t *testing.T) {
 	// Wide enough that the card text stays on one row: the settled frame has
 	// the sidebar beside it, which would otherwise interleave with wrapped rows.
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 220, Height: 40})
-	out := view(m)
+	out := view(m) + panelText(m.(Model))
 	// The card hard-wraps, so compare without whitespace.
 	flat := strings.Join(strings.Fields(out), "")
 	for _, want := range []string{"doc#viewer S4 (not applied)", "changes whether OpenFGA can build the weighted graph"} {
@@ -1395,10 +1395,10 @@ func TestPaneHeadingsShareOneStyle(t *testing.T) {
 	mm.opt.keys = optimize.Keys(mm.opt.rows)
 	mm.opt.gated = []optimize.GatedFinding{{}}
 	mm.opt.advice = []optimize.Finding{{ID: "T1", Weights: map[string]int{"user": 1}}}
-	drawn("review", mm.reviewBody(160, 30),
+	drawn("review", mm.reviewBody(160, 30)+reviewPanel(mm, 60, 30).Body,
 		"Safe rewrites · 0 of 1 accepted", "Derived, not applied · 1", "Worth a look · 1", "why it's safe")
 	mm.opt.cursor = 2
-	drawn("advice card", mm.reviewBody(160, 30), "cost per user type (∞ = grows with your data)")
+	drawn("advice card", reviewPanel(mm, 60, 30).Body, "cost per user type (∞ = grows with your data)")
 	mm.opt.selBench = &bench.Result{Source: "synthesis"}
-	drawn("selection benchmark", mm.reviewBody(160, 30), "Benchmark · synthesis · 0 tuples · 0 checks")
+	drawn("selection benchmark", reviewPanel(mm, 60, 30).Body, "Benchmark · synthesis · 0 tuples · 0 checks")
 }

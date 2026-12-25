@@ -131,21 +131,12 @@ func (m Model) profileLines(w, h int) []string {
 	return append(lines, foot...)
 }
 
-// clipLines fits s into at most h lines of at most w cells each.
-func clipLines(s string, w, h int) string {
-	lines := strings.Split(ansi.Wrap(s, max(1, w), ""), "\n")
-	if len(lines) > h {
-		lines = lines[:max(0, h)]
-	}
-	return strings.Join(lines, "\n")
-}
-
 // reviewBody renders the review view: checklist of safe rewrites (with the
-// advice below it) beside a detail card, or the selection benchmark.
+// advice below it); the panel holds the row's detail or the selection
+// benchmark.
 func (m Model) reviewBody(w, h int) string {
 	o := m.opt
-	lw := w * 3 / 5 // wider than the default split: rows carry text
-	cw := w - lw - detailGutter
+	lw := w
 	cur := max(0, o.cursor)
 
 	var lines []string
@@ -226,9 +217,17 @@ func (m Model) reviewBody(w, h int) string {
 		}
 	}
 
-	title, card := m.reviewCard(cur)
-	m.sh.SetMainDetail(title, lw)
-	return masterDetail(strings.Join(lines, "\n"), clipLines(card, cw, h), lw, w, h)
+	// With no panel beside it, what a run says would be a tab away.
+	if m.splitNarrow() && (o.running || o.err != "") {
+		_, card := m.reviewCard(cur)
+		lines = append(wrapLines(card, lw), lines...)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func reviewPanel(m Model, w, _ int) *shell.Panel {
+	title, card := m.reviewCard(max(0, m.opt.cursor))
+	return textPanel(title, card, w)
 }
 
 // selBar is the accent bar that marks the selected row, the same thick bar the

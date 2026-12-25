@@ -20,7 +20,7 @@ const (
 
 // graphOpts is the diagram state handed to the renderer.
 func (m *Model) graphOpts() fga.DiagramOptions {
-	w, _ := m.contentSize()
+	w, _ := m.sh.MainSize()
 	return fga.DiagramOptions{Expanded: m.graphExpanded, Selected: m.graphSel, Width: w, ViewportHeight: m.graphBodyHeight(), FocusEdges: m.graphFocusEdges, Anim: m.graphAnim()}
 }
 
@@ -94,7 +94,7 @@ func (m *Model) fitGraphDetail(body string) string {
 	// The settled height: a frame of the card rise leaves cards out or a row
 	// low, and the definition must not move while it plays.
 	rows := m.graphCache.Rows()
-	w, _ := m.contentSize()
+	w, _ := m.sh.MainSize()
 	// One row stays blank between the diagram and the rule.
 	m.graphDetailView = m.graphDetail(w, m.graphBodyHeight()-rows-1)
 	if m.graphDetailView == "" {
@@ -120,7 +120,7 @@ func (m *Model) pinGraphHeader(out string) string {
 	for i := range m.graphBounds {
 		m.graphBounds[i].Y -= removed
 	}
-	w, _ := m.contentSize()
+	w, _ := m.sh.MainSize()
 	// Wrapped by legend item, in both views; fitGraphHeader trims what a short
 	// pane cannot spare.
 	m.graphHeader = fga.WrapLegend(header, w)
@@ -138,7 +138,7 @@ const graphMinRows = 3
 // the legend is cut to one row ending in "…"; when even that leaves the graph
 // too few rows, the legend is dropped.
 func (m *Model) fitGraphHeader(w int) {
-	_, h := m.contentSize()
+	_, h := m.sh.MainSize()
 	if h-m.graphHeaderHeight() >= graphMinRows {
 		return
 	}
@@ -163,7 +163,7 @@ func (m *Model) graphHeaderHeight() int {
 // graphBodyHeight is the pane height left for the graph viewport below the
 // pinned legend.
 func (m *Model) graphBodyHeight() int {
-	_, h := m.contentSize()
+	_, h := m.sh.MainSize()
 	return max(1, h-m.graphHeaderHeight())
 }
 

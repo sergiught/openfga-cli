@@ -287,7 +287,7 @@ func TestWorkbenchVerboseToggleShowsExplanation(t *testing.T) {
 	tm, _ = tm.Update(key("down"))
 	tm, _ = tm.Update(key("down"))
 	m := tm.(Model)
-	body := stripANSIView(m.sectionBody())
+	body := stripANSIView(m.viewString())
 	if strings.Contains(body, "nearest miss") {
 		t.Fatalf("explanation should be hidden by default; got:\n%s", body)
 	}
@@ -297,7 +297,7 @@ func TestWorkbenchVerboseToggleShowsExplanation(t *testing.T) {
 	if !m.wb.verbose {
 		t.Fatalf("v should turn wbVerbose on")
 	}
-	body = stripANSIView(m.sectionBody())
+	body = stripANSIView(m.viewString())
 	if !strings.Contains(body, "nearest miss") {
 		t.Fatalf("body should render the failed assertion's nearest-miss explanation; got:\n%s", body)
 	}
@@ -315,7 +315,7 @@ func TestWorkbenchVerboseToggleShowsExplanation(t *testing.T) {
 	if m.wb.verbose {
 		t.Fatalf("v should turn wbVerbose back off")
 	}
-	body = stripANSIView(m.sectionBody())
+	body = stripANSIView(m.viewString())
 	if strings.Contains(body, "nearest miss") {
 		t.Fatalf("explanation should be hidden after toggling v again; got:\n%s", body)
 	}
@@ -376,7 +376,7 @@ func TestWorkbenchEnterOnTestTogglesExplanation(t *testing.T) {
 	if !m.wb.verbose {
 		t.Fatal("enter on a test node should turn wbVerbose on")
 	}
-	body := stripANSIView(m.sectionBody())
+	body := stripANSIView(m.viewString())
 	if !strings.Contains(body, "nearest miss") {
 		t.Fatalf("body should render the explanation after enter; got:\n%s", body)
 	}
@@ -386,7 +386,7 @@ func TestWorkbenchEnterOnTestTogglesExplanation(t *testing.T) {
 	if m.wb.verbose {
 		t.Fatal("enter again on a test node should turn wbVerbose back off")
 	}
-	body = stripANSIView(m.sectionBody())
+	body = stripANSIView(m.viewString())
 	if strings.Contains(body, "nearest miss") {
 		t.Fatalf("explanation should be hidden after toggling enter again; got:\n%s", body)
 	}
@@ -713,7 +713,7 @@ func TestWorkbenchMutatingKeysGatedWhileRunning(t *testing.T) {
 // the verbose detail pane is capped with a "⋯ more" hint (like the coverage
 // view) rather than silently clipped. Builds a failing test with many failed
 // assertions so the card overflows its share of the pane.
-func TestWorkbenchDetailCardTruncates(t *testing.T) {
+func TestWorkbenchLongExplanationScrolls(t *testing.T) {
 	mod := seedTreeModel(t)
 	var many []modeltest.AssertionResult
 	for i := 0; i < 15; i++ {
@@ -736,9 +736,8 @@ func TestWorkbenchDetailCardTruncates(t *testing.T) {
 	tm, _ = tm.Update(key("v"))
 	m := tm.(Model)
 
-	body := stripANSIView(m.sectionBody())
-	if !strings.Contains(body, "⋯ more") {
-		t.Fatalf("an overflowing detail card should show the '⋯ more' hint; got:\n%s", body)
+	if m.sh.PanelMaxScroll(m.sidePanel()) == 0 {
+		t.Fatalf("an overflowing explanation must scroll in the panel:\n%s", panelText(m))
 	}
 }
 

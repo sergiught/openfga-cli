@@ -45,6 +45,10 @@ func (m Model) handleWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 // wheelArea moves the view of the pane under the pointer, not its selection,
 // where the pane keeps the two apart.
 func (m Model) wheelArea(h hit.Hit, rows int) (tea.Model, tea.Cmd) {
+	if h.ID == "panel" || h.ID == "scrollbar:panel" {
+		m.scrollPanel(rows)
+		return m, nil
+	}
 	if wheel := m.ui().wheel; wheel != nil {
 		if nm, cmd, ok := wheel(m, h, rows); ok {
 			return nm, cmd

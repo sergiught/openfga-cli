@@ -64,7 +64,7 @@ func loadObjectTuplesCmd(ctx context.Context, cl *openfga.Client, storeID, objec
 
 // selectedObject is the object of the tuple whose detail is on screen, if any.
 func (m Model) selectedObject() string {
-	if m.section != secTuples || m.client == nil || m.storeID == "" || m.compact || m.narrowList() {
+	if m.section != secTuples || m.client == nil || m.storeID == "" || !m.panelShown() {
 		return ""
 	}
 	it, ok := m.tuplesList.Selected()
@@ -127,7 +127,7 @@ func (m *Model) receiveObjectTuples(msg objectTuplesLoadedMsg) {
 }
 
 // tupleBody is the Tuples detail: the tuple drawn, what follows from it, and
-// the other tuples on its object, cut to the card.
+// the other tuples on its object.
 func (m Model) tupleBody(t openfga.Tuple) string {
 	w, h := m.detailSize()
 	out := append(strings.Split(viz.Tuple(tupleRef(t.Key), w), "\n"), "")
@@ -166,10 +166,10 @@ func tupleRef(k openfga.TupleKey) viz.TupleRef {
 	return viz.TupleRef{User: k.User, Relation: k.Relation, Object: k.Object}
 }
 
-// detailSize is the room a section's detail has.
+// detailSize is the room a section's detail has: the panel's width, and no end
+// to its rows, since the panel scrolls.
 func (m Model) detailSize() (w, h int) {
-	_, h = m.contentSize()
-	return m.kvWidth(), h
+	return m.kvWidth(), 1 << 30
 }
 
 func clip(lines []string, w, h int) string {

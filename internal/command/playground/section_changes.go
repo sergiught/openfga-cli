@@ -4,25 +4,28 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 func changesUI() sectionUI {
-	return sectionUI{noun: "change", body: changesBody, keys: changesKeys}
+	return sectionUI{noun: "change", body: changesBody, panel: changesPanel, keys: changesKeys}
 }
 
-func changesBody(m Model, w, h int) (body string) {
+func changesBody(m Model, w, _ int) (body string) {
 	switch {
 	case m.loading && m.storeID != "" && len(m.changes) == 0:
 		body = m.loadingLine("loading changes…", w)
 	case len(m.changes) == 0:
 		body = m.changeEmptyBody()
-	case m.compact:
-		body = m.changesList.View()
 	default:
-		pt, pb := m.changePreview()
-		body = m.split(m.changesList.View(), pt, pb, w, h)
+		body = m.changesList.View()
 	}
 	return body
+}
+
+func changesPanel(m Model, w, _ int) *shell.Panel {
+	title, card := m.changePreview()
+	return textPanel(title, card, w)
 }
 
 func (m Model) changeEmptyBody() string {

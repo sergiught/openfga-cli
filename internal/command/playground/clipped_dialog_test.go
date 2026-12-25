@@ -126,7 +126,7 @@ func TestOptimizeDetailInfinity(t *testing.T) {
 	m.opt.view = optReview
 	m.opt.report = &optimize.Report{}
 	m.opt.advice = []optimize.Finding{{ID: "T1", Weights: map[string]int{"user": -1}}}
-	body := ansi.Strip(m.reviewBody(160, 30))
+	body := panelText(m)
 	for _, want := range []string{"user: ∞", "(∞ = grows with your data)"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("want %q:\n%s", want, body)
@@ -153,7 +153,7 @@ func TestLogDetailDuration(t *testing.T) {
 		}
 		m := apiLogModel(e, e)
 		m.cli = sizedModel(t, 120, 30).cli // the summary sits beside the API URL
-		view := ansi.Strip(m.apiLogsBody())
+		view := ansi.Strip(m.apiLogsBody()) + panelText(m)
 		for _, want := range []string{"median " + tc.want, "max " + tc.want, "200 OK  " + tc.want} {
 			if !strings.Contains(view, want) {
 				t.Errorf("view lacks %q:\n%s", want, view)

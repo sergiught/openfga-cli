@@ -96,6 +96,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m2.section != before.section {
 		m2.drag = nil
 	}
+	if item := m2.panelItem(); item != m2.panelFor {
+		m2.panelFor, m2.panelOff = item, 0
+	}
 	tc := m2.playTransitions(before)
 	return m2, tea.Batch(cmd, tc, resume, m2.syncAmbient(before.dialogOpen, wasEnabled))
 }
@@ -1588,7 +1591,12 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	// is section-specific logic. The query resolution view is a sub-mode, so Esc
 	// closes it first (layered).
 	if key == "esc" {
-		// The full-width detail of a narrow window closes first, back to the list.
+		// A focused panel gives the keys back first, and the panel over the
+		// list of a narrow window closes.
+		if m.panelFocused() {
+			m.panelFocus = false
+			return m, nil
+		}
 		if m.detailShown() {
 			m.detailFull = false
 			m.refreshAPILogVP()
@@ -1743,7 +1751,7 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 		m.stopOptimizer()
 	}
 	m.section = to
-	m.detailFull = false
+	m.detailFull, m.panelFocus = false, false
 	nm, cmd := m.onEnterSection()
 	if mm, ok := nm.(Model); ok && mm.focus == shell.FocusPanel {
 		mm.showParkedTree() // not while the sidebar merely passes over the section

@@ -15,7 +15,12 @@ import (
 )
 
 func testsUI() sectionUI {
-	return sectionUI{noun: "test", body: func(m Model, _, _ int) string { return m.testResultsBody() }, press: testsPress, wheel: testsWheel, keys: testsKeys}
+	return sectionUI{noun: "test", body: func(m Model, _, _ int) string { return m.testResultsBody() }, panel: testsSidePanel, press: testsPress, wheel: testsWheel, keys: testsKeys}
+}
+
+func testsSidePanel(m Model, w, _ int) *shell.Panel {
+	title, card := m.wbDetail()
+	return textPanel(title, card, w)
 }
 
 func testsPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
@@ -28,7 +33,7 @@ func testsPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
 	if n == m.wb.treeSel {
 		return handled(m.sendKey("enter"))
 	}
-	m.wb.treeSel, m.wb.detailScroll = n, 0
+	m.wb.treeSel = n
 	m.clampWbTreeSel()
 	return handled(m, nil)
 }
@@ -39,13 +44,6 @@ func testsWheel(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool) {
 		m.wheelTree(rows)
 	case kind == "list" || kind == "scrollbar":
 		return m, nil, false
-	case h.ID == "scroll:detail":
-		_, h := m.contentSize()
-		_, detailH := m.wbLayout(h)
-		_, card := m.wbDetail()
-		for range wheelRows {
-			m.wb.detailScroll = clampScroll(m.wb.detailScroll, rows < 0, card, detailH)
-		}
 	default:
 		m.wheelResults(rows)
 	}
@@ -69,7 +67,6 @@ func (m *Model) wheelResults(rows int) {
 // wheelTree moves through the tests tree, which scrolls only with its selection.
 func (m *Model) wheelTree(rows int) {
 	m.wb.treeSel += rows / wheelRows
-	m.wb.detailScroll = 0
 	m.clampWbTreeSel()
 }
 
@@ -128,7 +125,6 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 		}
 		_, h := m.contentSize()
 		m.wb.treeSel = listJump(key, m.wb.treeSel, len(m.wbVisibleNodes()), h)
-		m.wb.detailScroll = 0
 		m.clampWbTreeSel()
 	case "up", "k":
 		// The coverage report isn't a cursor list — while it's shown, up/k
@@ -141,7 +137,6 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.wb.treeSel--
-		m.wb.detailScroll = 0
 		m.clampWbTreeSel()
 	case "down", "j":
 		if m.wb.showCoverage && m.wb.coverage != nil {
@@ -150,7 +145,6 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.wb.treeSel++
-		m.wb.detailScroll = 0
 		m.clampWbTreeSel()
 	case "enter", "space":
 		// On a file node, toggle whether its tests are shown; on a test

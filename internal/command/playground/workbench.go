@@ -634,41 +634,12 @@ const (
 	coverageMeterMax = 40
 )
 
-// wbDetailShareNum/wbDetailShareDen cap the verbose detail pane at 2/5 (40%) of
-// the pane height, so the navigator tree above always keeps the majority.
-const (
-	wbDetailShareNum = 2
-	wbDetailShareDen = 5
-)
-
-// wbDetailHeight picks how many rows of h the verbose detail pane in
-// wbTreeBody gets: enough for card's own line count, capped at ~40% of h so
-// the tree above always keeps the majority of the space. 0 when card is
-// empty (nothing to show below the tree).
-func wbDetailHeight(card string, h int) int {
-	if card == "" {
-		return 0
-	}
-	maxShare := h * wbDetailShareNum / wbDetailShareDen
-	if maxShare < 1 {
-		maxShare = 1
-	}
-	if lines := strings.Count(card, "\n") + 1; lines < maxShare {
-		return lines
-	}
-	return maxShare
-}
-
 // wbTreeBody renders the Tests section as a file-navigator tree: the overall
 // summary line, the tests directory as a faint header, then each test file
 // (with a ▾/▸ collapse indicator and its pass/total status) and — for
 // expanded files — its tests nested underneath with ✓/✗ markers. The selected
 // node is highlighted, and the tree scrolls to keep it in view when there are
-// more rows than fit. When m.wb.verbose is on, the tree is stacked above the
-// selected node's detail pane (wbDetail): tree on top, a section-header
-// separator naming the node, then the detail body below, all full-width —
-// wbLayout caps that split so the three pieces together never exceed h, even
-// for an extremely short pane.
+// more rows than fit.
 func (m Model) wbTreeBody(w, h int) string {
 	lines, selLine, nodeIdx := m.wbTreeRowNodes()
 
@@ -684,19 +655,7 @@ func (m Model) wbTreeBody(w, h int) string {
 		return hit.Area("list:tests", lipgloss.NewStyle().Width(w).Height(height).Render(strings.Join(rows, "\n")))
 	}
 
-	treeH, detailH := m.wbLayout(h)
-	if detailH == 0 {
-		return render(h)
-	}
-
-	title, card := m.wbDetail()
-	sep := style.SectionHeader(title, w)
-	// Cap the card the same way the coverage view is capped so a long RenderExplain
-	// narrative that overflows its share of the pane shows a "⋯ more" hint instead
-	// of being silently clipped — and can be wheel-scrolled (detailScroll) to reach
-	// the rest without resizing the terminal.
-	detail := lipgloss.NewStyle().Width(w).Height(detailH).Render(capLinesAt(card, m.wb.detailScroll, detailH))
-	return lipgloss.JoinVertical(lipgloss.Left, render(treeH), sep, hit.Area("scroll:detail", detail))
+	return render(h)
 }
 
 // wbTreeRowNodes builds the Tests navigator tree's display lines in the same
@@ -767,37 +726,6 @@ func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
 	return lines, selLine, nodeIdx
 }
 
-// wbLayout computes how wbTreeBody splits a pane of height h between the
-// navigator tree and (when m.wb.verbose is on) the section-header separator
-// plus detail card below it: detailH is 0 when there's nothing to show
-// (verbose off, or the detail card is empty), in which case the tree gets the
-// whole pane. Shared by wbTreeBody (rendering) and the wheel (which clamps the
-// detail's scroll). Critically,
-// it never lets tree+separator+detail together exceed h: for an extremely
-// short pane it shrinks the detail share first, and drops the separator/detail
-// entirely (tree gets all of h) rather than overflow by even one row.
-func (m Model) wbLayout(h int) (treeH, detailH int) {
-	if !m.wb.verbose {
-		return h, 0
-	}
-	_, card := m.wbDetail()
-	detailH = wbDetailHeight(card, h)
-	if detailH == 0 {
-		return h, 0
-	}
-	treeH = h - detailH - 1 // -1 for the separator line
-	if treeH < 1 {
-		treeH = 1
-	}
-	if total := treeH + 1 + detailH; total > h {
-		detailH -= total - h
-		if detailH <= 0 {
-			return h, 0
-		}
-	}
-	return treeH, detailH
-}
-
 // wbTreeTop is the first-line offset of the h-row window wbTreeBody draws from
 // the tree's lines. It keeps the whole selected node in view — selLine through
 // the last row sharing its nodeIdx — when the node is no taller than the
@@ -822,7 +750,7 @@ func wbTreeTop(nodeIdx []int, selLine, h int) int {
 	return max(top, 0)
 }
 
-// wbDetail renders the detail pane for the selected node (shown below the
+// wbDetail renders the detail of the selected node (shown in the panel)
 // tree when m.wb.verbose is on): a test node shows its explanation
 // (testResultDetail); a file node shows a short path + pass/total summary.
 // Empty when nothing is selected.

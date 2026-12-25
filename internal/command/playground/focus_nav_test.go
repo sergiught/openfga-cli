@@ -117,6 +117,7 @@ func TestPanelListDimsWhileSidebarFocused(t *testing.T) {
 		return ""
 	}
 	m := sidebarModel(secStores)
+	m.compact = true // the panel's own heading would share the row, in bold
 	m.storesList.SelectIndex(0)
 	if isBold(selectedRow(m)) {
 		t.Error("sidebar focus: the Stores selection should not be bold")

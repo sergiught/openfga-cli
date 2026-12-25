@@ -29,8 +29,7 @@ func wrapTreeModel(t *testing.T, file string, names ...string) Model {
 
 func treeBodyRows(m Model) []string {
 	w, h := m.contentSize()
-	treeH, _ := m.wbLayout(h)
-	return strings.Split(stripANSIView(m.wbTreeBody(w, h)), "\n")[:max(treeH, 1)]
+	return strings.Split(stripANSIView(m.wbTreeBody(w, h)), "\n")[:max(h, 1)]
 }
 
 // A wrapped test selected at the bottom of the tree shows every one of its rows.
@@ -61,7 +60,6 @@ func TestWorkbenchTreeWrapsLongFileName(t *testing.T) {
 	file := "/w/tests/" + strings.Repeat("longfilename-", 6) + "x.test.yaml"
 	m := wrapTreeModel(t, file, "t1", "t2")
 	w, h := m.contentSize()
-	treeH, _ := m.wbLayout(h)
 	lines, _, nodeIdx := m.wbTreeRowNodes()
 
 	first := -1
@@ -94,15 +92,12 @@ func TestWorkbenchTreeWrapsLongFileName(t *testing.T) {
 		}
 	}
 	below := first + rowsOfFile
-	if below >= treeH {
-		t.Fatalf("test setup: row %d is below the %d-row tree", below, treeH)
+	if below >= h {
+		t.Fatalf("test setup: row %d is below the %d-row tree", below, h)
 	}
 	_, regions := hit.Scan(m.wbTreeBody(w, h), "", nil)
 	if got, ok := regions.Press(0, below); !ok || got.ID != "do:node:1" {
 		t.Errorf("row %d = %q, %v; want node 1 (the first test)", below, got.ID, ok)
-	}
-	if rows := treeBodyRows(m); len(rows) > treeH {
-		t.Errorf("tree body has %d rows, taller than treeH %d", len(rows), treeH)
 	}
 	if body := m.wbTreeBody(w, h); strings.Count(body, "\n")+1 > h {
 		t.Errorf("tree body %d rows exceeds pane height %d", strings.Count(body, "\n")+1, h)

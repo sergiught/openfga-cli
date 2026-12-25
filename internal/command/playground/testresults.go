@@ -58,9 +58,8 @@ func capLines(body string, h int) string {
 // capLinesAt renders at most h rows of body starting at scroll offset off
 // (clamped into range), marking a hidden top and/or bottom edge with a faint
 // hint so a pane taller than h can be wheel-scrolled without clipping content
-// out of reach. It backs the two scrollable capLines panes in the Tests section
-// (the coverage report and the verbose detail card); off == 0 with content
-// below reproduces capLines' bottom "⋯ more" hint.
+// out of reach. It backs the coverage report; off == 0 with content below
+// reproduces capLines' bottom "⋯ more" hint.
 func capLinesAt(body string, off, h int) string {
 	lines := strings.Split(body, "\n")
 	if h <= 0 || len(lines) <= h {

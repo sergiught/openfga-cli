@@ -17,7 +17,7 @@ import (
 func tallyLine(m Model) string {
 	line, _, _ := strings.Cut(stripANSIView(m.assertionsBody()), "\n")
 	w, _ := m.contentSize()
-	return strings.TrimRight(ansi.Truncate(line, m.listWidth(w), ""), " ")
+	return strings.TrimRight(ansi.Truncate(line, w, ""), " ")
 }
 
 func TestAssertionsMeterCountsOnlyTheOnesThatRan(t *testing.T) {

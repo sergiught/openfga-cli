@@ -174,7 +174,7 @@ func TestEditorBodyPaneShrinksForTallFooter(t *testing.T) {
 }
 
 func TestTuplePreviewUsesTupleNotationAndConditionRows(t *testing.T) {
-	m := newPaneModel("", 100)
+	m := newPaneModel("", 80)
 	m.tuples = []openfga.Tuple{{Key: openfga.TupleKey{
 		User: "user:anne", Relation: "viewer", Object: "document:roadmap",
 		Condition: &openfga.RelationshipCondition{Name: "in_hours", Context: map[string]any{"tz": "UTC"}},
@@ -210,7 +210,7 @@ func TestTuplePreviewOmitsConditionRowsWhenAbsent(t *testing.T) {
 }
 
 func TestAssertionPreviewShowsContextualTuplesAndContext(t *testing.T) {
-	m := newPaneModel("", 120)
+	m := newPaneModel("", 90)
 	m.assertions = []openfga.Assertion{{
 		TupleKey:    openfga.CheckRequestTupleKey{User: "user:anne", Relation: "viewer", Object: "document:roadmap"},
 		Expectation: true,
@@ -452,23 +452,6 @@ func TestOptimizerHasABreadcrumb(t *testing.T) {
 	m.opt.view = optReview
 	if got := m.mainTitle(); got != "Model ▸ Optimize" {
 		t.Errorf("title = %q", got)
-	}
-}
-
-// A narrow main pane gives the list the larger share, because a row is a long
-// identifier that is cut where the card beside it only wraps.
-func TestNarrowMainPaneGivesTheListPriority(t *testing.T) {
-	if lw := listPaneWidth(70); lw*2 <= 70 {
-		t.Errorf("narrow list share = %d of 70, want more than half", lw)
-	}
-	if got, want := listPaneWidth(150), splitListWidth(150); got != want {
-		t.Errorf("wide list width = %d, want %d", got, want)
-	}
-	nm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: 115, Height: 40}) // main pane ~84: still split, list-first
-	mm := nm.(Model)
-	w, _ := mm.sh.MainSize()
-	if got := mm.tuplesList.Model.Width(); got != listPaneWidth(w) && !mm.compact {
-		t.Errorf("tuples list width = %d, want %d", got, listPaneWidth(w))
 	}
 }
 

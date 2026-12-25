@@ -25,11 +25,14 @@ import (
 
 func TestAPILogTabsAnswerToAPress(t *testing.T) {
 	// The narrower window wraps the strip onto a second row.
-	for _, size := range [][2]int{{150, 42}, {100, 30}} {
+	for _, size := range [][2]int{{150, 42}, {44, 30}} {
 		m := playground(t, size[0], size[1])
 		m.recorder = apilog.NewRecorder(apiLogHistory)
 		m.recorder.Add(sampleEntry())
 		m = clickID(t, m, nav(secAPILogs))
+		if m.splitNarrow() {
+			m.openPanel()
+		}
 		for i := len(apiLogTabs) - 1; i >= 0; i-- {
 			id := "do:tab:" + strconv.Itoa(i)
 			view := strings.Split(seen(m), "\n")
@@ -43,7 +46,7 @@ func TestAPILogTabsAnswerToAPress(t *testing.T) {
 		view := seen(m)
 		first, _ := m.sh.Regions().Find("do:tab:0")
 		last, _ := m.sh.Regions().Find("do:tab:" + strconv.Itoa(len(apiLogTabs)-1))
-		if size[0] == 100 {
+		if size[0] == 44 {
 			require.Greater(t, last.Y, first.Y, "setup: the strip wraps\n%s", view)
 		}
 		// Above the strip, over the list beside it and below it are no tabs.
@@ -355,6 +358,7 @@ func TestAPILogWheelScrollsDetailBody(t *testing.T) {
 		RespBody: []byte(big),
 	})
 	m.apiLogPretty, m.section, m.focus = true, secAPILogs, shell.FocusPanel
+	m.detailFull = true // the test window is narrow
 	m.refreshAPILogVP()
 	for m.apiLogTab != 3 { // Resp Body, which overflows
 		m = pressAPILog(m, "tab")
@@ -469,7 +473,7 @@ func TestAPILogKeysNilRecorderNoPanic(t *testing.T) {
 	}
 }
 
-// The detail is unboxed and exactly as tall as the pane, and a list row
+// The list is exactly as tall as the pane, and a list row
 // never wraps its status code onto a second line, at any width.
 func TestAPILogsBodyFitsThePaneAtEveryWidth(t *testing.T) {
 	for _, width := range []int{84, 93, 120} {
@@ -572,7 +576,7 @@ func TestAPILogsHasColumnHeader(t *testing.T) {
 	m := apiLogModel(sampleEntry())
 	w, h := m.contentSize()
 	entries := m.recorder.Snapshot()
-	out := m.apiLogList(entries, 0, apiLogListWidth(w), h)
+	out := m.apiLogList(entries, 0, w, h)
 	lines := strings.Split(out, "\n")
 	plain := ansi.Strip(lines[0])
 	last := -1

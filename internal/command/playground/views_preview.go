@@ -42,19 +42,15 @@ func keyValueCard(pairs [][2]string, width int) string {
 	return strings.Join(lines, "\n")
 }
 
-// kvCard is keyValueCard sized to the detail card beside the current list: the
-// main width less the list pane and its gap.
+// kvCard is keyValueCard sized to the side panel.
 func (m Model) kvCard(pairs [][2]string) string {
 	return keyValueCard(pairs, m.kvWidth())
 }
 
 // kvWidth is the width kvCard lays out in.
 func (m Model) kvWidth() int {
-	w, _ := m.contentSize()
-	if narrowPane(w) {
-		return w // the detail has the whole pane
-	}
-	return w - m.listWidth(w) - detailGutter
+	w, _ := m.panelSize()
+	return w
 }
 
 // profilePreview renders the selected profile's title and details for the
