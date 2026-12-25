@@ -78,10 +78,6 @@ func (m Model) wheelArea(h hit.Hit, rows int) (tea.Model, tea.Cmd) {
 		}
 	case m.section == secTestResults:
 		m.wheelResults(rows)
-	case m.section == secQuery && m.showRes:
-		m.resVP.SetYOffset(m.resVP.YOffset() + rows)
-	case m.section == secQuery:
-		m.qform.Wheel(rows)
 	}
 	return m, nil
 }

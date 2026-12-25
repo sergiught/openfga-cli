@@ -71,6 +71,11 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 
 // press runs what the pressed region stands for.
 func (m Model) press(h hit.Hit) (tea.Model, tea.Cmd) {
+	if press := m.ui().press; press != nil {
+		if nm, cmd, ok := press(m, h); ok {
+			return nm, cmd
+		}
+	}
 	kind, arg, _ := strings.Cut(h.ID, ":")
 	switch kind {
 	case "key":
@@ -90,9 +95,6 @@ func (m Model) press(h hit.Hit) (tea.Model, tea.Cmd) {
 		name, _, _ := strings.Cut(arg, ":")
 		return m.pressRow(name, h)
 	case "field", "fill":
-		if name, _, _ := strings.Cut(arg, ":"); name == "query" {
-			return m.pressQueryForm(h)
-		}
 		return m.pressForm(h)
 	case "do":
 		return m.pressOwn(arg)
@@ -109,17 +111,6 @@ func (m Model) pressOwn(do string) (tea.Model, tea.Cmd) {
 		return m.pressOutside()
 	case "sidebar-outside":
 		m.closeSidebarOver()
-	case "mode":
-		switch arg {
-		case "prev":
-			m.cycleQueryMode(-1)
-		case "next":
-			m.cycleQueryMode(1)
-		default:
-			m.setQueryMode(n)
-		}
-	case "path":
-		m.setResPathOnly(arg == "acl")
 	case "tab":
 		m.apiLogTab, m.focus = n, shell.FocusPanel
 		m.refreshAPILogVP()
@@ -284,23 +275,6 @@ func (m *Model) selectAPILog(idx int) {
 	if moved {
 		m.apiLogVP.GotoTop()
 	}
-}
-
-// pressQueryForm presses a query field, which starts typing as enter would.
-func (m Model) pressQueryForm(h hit.Hit) (tea.Model, tea.Cmd) {
-	m.focus = shell.FocusPanel
-	var enter tea.Cmd
-	if !m.editing {
-		enter = m.enterQueryEdit()
-	}
-	at, before := m.fieldErrorAt()
-	cmd, ok := m.qform.Press(h)
-	if !ok {
-		return m, enter
-	}
-	follow, _ := m.syncQueryForm(at, before)
-	m.refreshQuerySuggestions()
-	return m, tea.Batch(enter, cmd, follow)
 }
 
 func (m Model) pressForm(h hit.Hit) (tea.Model, tea.Cmd) {
