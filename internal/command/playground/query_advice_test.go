@@ -157,7 +157,7 @@ func TestAnAdvisedAnswerKeepsThePillConnected(t *testing.T) {
 	} {
 		s := &modellessServer{}
 		s.fail.Store(msg)
-		if got := checkAnswered(t, s.screen(t)).topBarPills().ConnLabel; got != want {
+		if got := checkAnswered(t, s.screen(t)).topBar().ConnLabel; got != want {
 			t.Errorf("%q: pill = %q, want %q", msg, got, want)
 		}
 	}
@@ -189,7 +189,7 @@ func TestListRelationsWithoutAModelIsNotSent(t *testing.T) {
 		if got := bodyText(m); !strings.Contains(got, "This store has no model: press 3") {
 			t.Errorf("body: %s", got)
 		}
-		if l := m.topBarPills().ConnLabel; l != "connected" {
+		if l := m.topBar().ConnLabel; l != "connected" {
 			t.Errorf("pill = %q", l)
 		}
 	}

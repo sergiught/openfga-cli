@@ -21,6 +21,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/logo"
 	"github.com/sergiught/openfga-cli/internal/ui/picker"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
@@ -98,11 +99,14 @@ func (m *wizardModel) viewString() string {
 	cw := m.contentWidth()
 	inner := cw - 2 // the card's interior, without border and padding
 
-	titleLine := style.Title.Render(info.title)
+	titleLine := lipgloss.NewStyle().Bold(true).Render(style.Gradient(info.title))
 	if m.seed.profile != "" {
-		titleLine += lipgloss.NewStyle().Foreground(style.Faintc).Render("   profile: " + m.seed.profile)
+		titleLine += "  " + style.Faint.Render("profile: "+m.seed.profile)
 	}
 	titleLine = ansi.Truncate(titleLine, inner, "…")
+	if rest := inner - 1 - ansi.StringWidth(titleLine); rest > 0 {
+		titleLine += " " + widget.BrandFiller(rest)
+	}
 	sub := style.Subtitle.Render(ansi.Wrap(info.subtitle, inner, ""))
 	// The model list has no count row, so its filter takes the subtitle's, or
 	// the title's where there is no subtitle.
@@ -139,19 +143,18 @@ func (m *wizardModel) viewString() string {
 	}
 	body := m.stepBody(inner, max(rows, 1))
 
-	// The buttons take the row of the card's bottom padding, under a blank row
-	// when the body leaves one over.
-	gap := "\n"
-	if lipgloss.Height(body) < rows {
+	// The buttons take the row of the card's bottom padding, with a blank row
+	// above and then one below when the body leaves them over.
+	gap, end := "\n", ""
+	switch spare := rows - lipgloss.Height(body); {
+	case spare > 1:
+		gap, end = "\n\n", "\n"
+	case spare == 1:
 		gap = "\n\n"
 	}
+	buttons := lipgloss.NewStyle().Width(inner - 2).Align(lipgloss.Right).Render(widget.ButtonRow(m.buttons(), inner-2, 2))
 	// Six columns of border and padding make the card cw + 4 wide.
-	card := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(style.Subtle).
-		Padding(1, 2, 0).
-		Width(inner + 6).
-		Render(header + body + gap + widget.ButtonRow(m.buttons(), inner))
+	card := shell.Card(style.Blend(style.Primary, style.BgPanel, 0.25), inner+6, 2, "\n"+header+body+gap+buttons+end)
 
 	block := strings.Repeat("\n", top) + hit.Area("panel", card) + "\n" + m.footer(info)
 	out, hits := hit.Scan(lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Top, block),
@@ -394,7 +397,7 @@ func (m *wizardModel) reviewBody(cw int) string {
 	line := func(row int, label, value string) string {
 		mark, key := "  ", lipgloss.NewStyle().Foreground(style.Muted).Width(10)
 		if row == m.row {
-			mark = lipgloss.NewStyle().Foreground(style.Primary).Render("▌ ")
+			mark = lipgloss.NewStyle().Foreground(style.Primary).Render(icons.Bar() + " ")
 			key = key.Bold(true).Foreground(style.Fg)
 		}
 		s := mark + key.UnsetWidth().Render(label)
@@ -460,9 +463,9 @@ func (m *wizardModel) footer(info stepInfo) string {
 				indent = 3
 			}
 			// A single space between hints is the last squeeze before one goes.
-			seps := []string{"  ", " "}
+			seps := []string{"   ", "  ", " "}
 			if dots != "" {
-				seps = seps[:1]
+				seps = seps[:2]
 			}
 			for _, sep := range seps {
 				keys := strings.Join(hints[:n], sep)

@@ -69,14 +69,28 @@ const maxTextRunes = 256 << 10
 
 // New returns a text field with the given label and placeholder.
 func New(label, placeholder string) *Field {
+	in := NewInput(placeholder)
+	st := in.Styles()
+	st.Focused.Text, st.Blurred.Text = st.Focused.Text.Bold(true), st.Blurred.Text.Bold(true)
+	in.SetStyles(st)
+	return &Field{kind: kindText, label: label, in: in}
+}
+
+// NewInput is a bare one-line input in the theme's colours.
+func NewInput(placeholder string) textinput.Model {
 	in := textinput.New()
 	in.Placeholder = placeholder
 	in.Prompt = ""
 	// A single-line value is a name, id or path; a megabyte of keys or paste
 	// would make every redraw re-window it.
 	in.CharLimit = maxTextRunes
-	// Theme the input so it matches the rest of the UI: the library defaults
-	// leak a 256-color placeholder gray and a white reverse-video cursor.
+	StyleInput(&in)
+	return in
+}
+
+// StyleInput gives in the colours of the theme in use: the library's defaults
+// leak a 256-color placeholder gray and a white cursor.
+func StyleInput(in *textinput.Model) {
 	st := in.Styles()
 	text := lipgloss.NewStyle().Foreground(style.Fg)
 	ph := PlaceholderStyle()
@@ -85,7 +99,6 @@ func New(label, placeholder string) *Field {
 	st.Focused.Suggestion, st.Blurred.Suggestion = ph.Italic(false), ph.Italic(false)
 	st.Cursor.Color = style.Primary
 	in.SetStyles(st)
-	return &Field{kind: kindText, label: label, in: in}
 }
 
 // NewExample is New for a placeholder that is an example value: it reads
@@ -741,16 +754,14 @@ type Form struct {
 	height    int      // maximum rendered rows; 0 means unconstrained
 	visible   []bool   // per-field visibility; nil means every field is visible
 	offers    bool     // some field has offered completions; every field then gets a note row
-	resting   string   // the hint on a blurred form's focused field; "" means no mark
 	drawn     []int    // the field on each row of the last View, -1 for none
 	name      string   // names the regions; "" draws none
 	words     []string // the words of SetSentence
 	widths    []int    // the width of each field of SetSentence; nil stacks them
 	after     string   // what ends the line of SetSentence
-	rowFirst  int      // the first of rowN fields drawn side by side
-	rowN      int
-	start     int  // the first row of the last View
-	pinned    bool // the window stays at held and does not follow the focus
+	shares    []int    // how the fields drawn side by side share the width
+	start     int      // the first row of the last View
+	pinned    bool     // the window stays at held and does not follow the focus
 	held      int
 	heldW     int // the size held was chosen at; at any other the window follows the focus
 	heldH     int
@@ -774,7 +785,7 @@ func (f *Form) resize() {
 	for i, fl := range f.fields {
 		w := f.width
 		if f.inRow(i) {
-			w = f.columnWidth()
+			w = f.columnWidth(i)
 		}
 		if i < len(f.widths) {
 			w = f.widths[i]
@@ -785,23 +796,47 @@ func (f *Form) resize() {
 
 const (
 	columnGap = 2
-	columnMin = 26
+	columnMin = 18
 )
 
-// SetRow draws the n fields from first side by side when each then gets at
-// least 26 columns, and one under another otherwise.
-func (f *Form) SetRow(first, n int) {
-	f.rowFirst, f.rowN = first, n
+// SetRow draws the first len(shares) fields side by side, the width shared out
+// between them, when each then gets at least columnMin columns, and one under
+// another otherwise.
+func (f *Form) SetRow(shares ...int) {
+	f.shares = shares
 	if f.width > 0 {
 		f.resize()
 	}
 }
 
-func (f *Form) columnWidth() int { return (f.width - (f.rowN-1)*columnGap) / max(f.rowN, 1) }
+// columnWidth is the columns of field i of the row. The last takes what
+// rounding leaves.
+func (f *Form) columnWidth(i int) int {
+	room, all := f.width-(len(f.shares)-1)*columnGap, 0
+	for _, n := range f.shares {
+		all += n
+	}
+	if i < len(f.shares)-1 {
+		return room * f.shares[i] / all
+	}
+	left := room
+	for j := range i {
+		left -= f.columnWidth(j)
+	}
+	return left
+}
 
 // inRow reports whether field i is drawn beside others.
 func (f *Form) inRow(i int) bool {
-	return f.rowN > 1 && f.columnWidth() >= columnMin && i >= f.rowFirst && i < f.rowFirst+f.rowN
+	if i >= len(f.shares) {
+		return false
+	}
+	for j := range f.shares {
+		if f.columnWidth(j) < columnMin {
+			return false
+		}
+	}
+	return true
 }
 
 // SetHeight clamps the rendered form to a scrolling window. The window follows
@@ -925,12 +960,6 @@ func (f *Form) FocusIndex(i int) tea.Cmd {
 	return f.fields[i].enter()
 }
 
-// SetResting marks the focused field while the form is blurred: a muted bar
-// beside it, and hint at the right end of its label row, dropped when it does
-// not fit. Every field then keeps a two-column margin for the bar, focused or
-// not, so nothing moves when the form takes or lets go of the keyboard.
-func (f *Form) SetResting(hint string) { f.resting = hint }
-
 // FieldAt is the index of the field drawn on the given row of the last View, or
 // -1 when the row shows none: a blank row between fields, or one outside it. A
 // row that holds fields side by side is the focused one's, else the first's.
@@ -939,14 +968,6 @@ func (f *Form) FieldAt(row int) int {
 		return -1
 	}
 	return f.drawn[row]
-}
-
-// restMargin is the columns kept left of the fields for the resting bar.
-func (f *Form) restMargin() int {
-	if f.resting == "" {
-		return 0
-	}
-	return 2
 }
 
 // SetSuggestions opts text field i into completion from s: faint ghost text
@@ -1254,14 +1275,9 @@ func (f *Form) errRow(err string) string {
 	if icons.Current() == icons.ModeOff {
 		mark = "x "
 	}
-	// A form with a margin is indented by it already, which puts the message
-	// under the typed text.
-	msg := mark + err
-	if f.restMargin() == 0 {
-		msg = "  " + msg
-	}
+	msg := "  " + mark + err // under the typed text
 	if f.width > 0 {
-		msg = ansi.Truncate(msg, max(f.width-f.restMargin(), 1), "…")
+		msg = ansi.Truncate(msg, f.width, "…")
 	}
 	return lipgloss.NewStyle().Foreground(style.Red).Render(msg)
 }
@@ -1273,7 +1289,7 @@ func (f *Form) hasNoteRow(i int) bool {
 	fl := f.fields[i]
 	last := i
 	if f.inRow(i) {
-		last = f.rowFirst + f.rowN - 1
+		last = len(f.shares) - 1
 	}
 	return f.hasVisibleAfter(last) || fl.validate != nil || fl.atSubmit != nil || fl.err != "" || f.offers
 }
@@ -1353,15 +1369,19 @@ func (f *Form) stack() stacked {
 		lines, owners = block, owner
 	}
 	for i := first; i < len(f.fields); {
-		n, w := 1, f.width
-		if i == f.rowFirst && f.inRow(i) {
-			n, w = min(f.rowN, len(f.fields)-i), f.columnWidth()
+		n := 1
+		if i == 0 && f.inRow(i) {
+			n = len(f.shares)
 		}
 		var cells []cell
 		labels := 0
 		for j := i; j < i+n; j++ {
 			starts[j] = len(lines)
 			if f.Visible(j) {
+				w := f.width
+				if n > 1 {
+					w = f.columnWidth(j)
+				}
 				cells = append(cells, f.cell(j, w))
 				labels = max(labels, cells[len(cells)-1].labelRows)
 			}
@@ -1370,7 +1390,7 @@ func (f *Form) stack() stacked {
 		if len(cells) == 0 {
 			continue
 		}
-		block, owner, input := f.join(cells, labels, w, n > 1)
+		block, owner, input := f.join(cells, labels, n > 1)
 		for _, c := range cells {
 			blocks[c.field], labelRows[c.field], inputEnds[c.field] = block, labels, input
 		}
@@ -1383,6 +1403,7 @@ func (f *Form) stack() stacked {
 // cell is one field's rows: its label, its input and its note row.
 type cell struct {
 	field, labelRows int
+	w                int // its columns
 	input            int // the row after the input
 	lines            []string
 	note             bool // the last row is a note row with something on it
@@ -1391,47 +1412,26 @@ type cell struct {
 // cell draws field i in w columns.
 func (f *Form) cell(i, w int) cell {
 	fl := f.fields[i]
-	margin := f.restMargin()
-	width := w
-	if width > 0 {
-		width = max(width-margin, 1)
-	}
 	focused := i == f.focus && !f.completed && !f.blurred
-	marked := margin > 0 && i == f.focus && !f.completed && f.blurred
 	// The focused field is a bold primary label; the others are muted.
 	// Width: a label longer than the form's width otherwise renders at its
 	// natural size and pushes whatever the caller draws around the form (a
 	// frame, a neighbouring pane) wider than the space the form was given.
-	labelSt := lipgloss.NewStyle().Foreground(style.Muted).Width(width)
+	labelSt := lipgloss.NewStyle().Foreground(style.Muted).Width(w)
 	if focused {
 		labelSt = labelSt.Bold(true).Foreground(style.Primary)
 	}
-	label := labelSt.Render(fl.label)
-	if marked {
-		if gap := width - lipgloss.Width(fl.label) - lipgloss.Width(f.resting); gap >= 1 {
-			label = labelSt.UnsetWidth().Render(fl.label) + strings.Repeat(" ", gap) +
-				lipgloss.NewStyle().Foreground(style.Muted).Render(f.resting)
-		}
-	}
-	indent := func(s string) string {
-		switch {
-		case margin == 0:
-			return s
-		case marked:
-			return lipgloss.NewStyle().Foreground(style.Muted).Render(restBar()) + " " + s
-		}
-		return "  " + s
+	if f.inRow(i) {
+		labelSt = labelSt.Align(lipgloss.Center)
 	}
 	value := strings.TrimRight(fl.inputView(focused), "\n")
-	c := cell{field: i}
-	if fl.inline && (width <= 0 || lipgloss.Width(fl.label)+2+lipgloss.Width(value) <= width) {
-		c.lines = []string{indent(labelSt.UnsetWidth().Render(fl.label) + "  " + value)}
+	c := cell{field: i, w: w}
+	if fl.inline && (w <= 0 || lipgloss.Width(fl.label)+2+lipgloss.Width(value) <= w) {
+		c.lines = []string{labelSt.UnsetWidth().Render(fl.label) + "  " + value}
 	} else {
-		for _, l := range strings.Split(label, "\n") {
-			c.lines = append(c.lines, indent(l))
-		}
+		c.lines = strings.Split(labelSt.Render(fl.label), "\n")
 		c.labelRows = len(c.lines)
-		c.lines = append(c.lines, fl.box(value, w, focused, marked)...)
+		c.lines = append(c.lines, fl.box(value, w, focused)...)
 	}
 	c.input = len(c.lines)
 	// The note row under the input holds the field's error, else the focused
@@ -1439,36 +1439,28 @@ func (f *Form) cell(i, w int) cell {
 	if f.hasNoteRow(i) {
 		note := f.errRow(fl.err)
 		// A field beside others has less room than the form.
-		if note != "" && width > 0 {
-			note = ansi.Truncate(note, width, "…")
+		if note != "" && w > 0 {
+			note = ansi.Truncate(note, w, "…")
 		}
 		if fl.err == "" && focused && f.offers {
 			// In the column the typed text starts in.
 			if m := fl.matchesLine(max(w-2, 0)); m != "" {
-				note = m
-				if margin == 0 {
-					note = "  " + note
-				}
+				note = "  " + m
 			}
 		}
 		c.note = note != ""
-		if c.note {
-			note = indent(note)
-		}
 		c.lines = append(c.lines, note)
 	}
 	return c
 }
 
 // box puts the input's rows behind the bar's column. Text inputs are filled
-// across the width; mono, which paints nothing, brackets them instead.
-func (f *Field) box(value string, w int, focused, marked bool) []string {
-	bar := " "
-	switch {
-	case focused:
-		bar = lipgloss.NewStyle().Foreground(style.Primary).Render(restBar())
-	case marked:
-		bar = lipgloss.NewStyle().Foreground(style.Muted).Render(restBar())
+// across the width, the focused one a step brighter; mono, which paints
+// nothing, brackets them instead.
+func (f *Field) box(value string, w int, focused bool) []string {
+	bar, bg := " ", style.BgRaised
+	if focused {
+		bar, bg = lipgloss.NewStyle().Foreground(style.Primary).Render(focusBar()), style.BgHighlight
 	}
 	lines := strings.Split(value, "\n")
 	if f.kind != kindText && f.kind != kindArea {
@@ -1477,7 +1469,7 @@ func (f *Field) box(value string, w int, focused, marked bool) []string {
 		}
 		return lines
 	}
-	open, shut, bg := " ", " ", style.BgRaised
+	open, shut := " ", " "
 	if style.Active.Name == "mono" {
 		open, shut, bg = "[", "]", nil
 	}
@@ -1496,7 +1488,7 @@ func (f *Field) box(value string, w int, focused, marked bool) []string {
 
 // join puts cells side by side, their inputs level, and marks what can be
 // pressed. owner is the field of each row, -1 for a row that only parts fields.
-func (f *Form) join(cells []cell, labels, w int, beside bool) (block []string, owner []int, input int) {
+func (f *Form) join(cells []cell, labels int, beside bool) (block []string, owner []int, input int) {
 	height := 0
 	for i := range cells {
 		c := &cells[i]
@@ -1522,7 +1514,7 @@ func (f *Form) join(cells []cell, labels, w int, beside bool) (block []string, o
 				owner[row] = c.field
 			}
 			if beside {
-				line += strings.Repeat(" ", max(w-lipgloss.Width(line), 0))
+				line += strings.Repeat(" ", max(c.w-lipgloss.Width(line), 0))
 			}
 			if row < c.input {
 				line = hit.Mark(f.id("field", c.field), line)
@@ -1657,14 +1649,8 @@ func (f *Form) window(s stacked, start, end int) []string {
 	return win
 }
 
-// restBar is the bar beside a resting form's focused field, the one that marks
-// a selected row elsewhere.
-func restBar() string {
-	if icons.Current() == icons.ModeOff {
-		return "|"
-	}
-	return "┃"
-}
+// focusBar is the bar beside the focused field.
+func focusBar() string { return icons.Bar() }
 
 func abs(n int) int {
 	if n < 0 {

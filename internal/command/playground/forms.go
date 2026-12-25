@@ -214,6 +214,9 @@ func relationNotes(mode string, idx int, vals []string, g fga.Graph) map[string]
 // contextToggle labels the switch that shows a form's context fields.
 const contextToggle = "Context + tuples"
 
+// authMethod labels the profile form's choice of one.
+const authMethod = "Auth method"
+
 // tintParts gives the leading fields, which ask for the parts of a tuple, the
 // colour each part has elsewhere on screen.
 func tintParts(fields []*field.Field, colors ...color.Color) {
@@ -262,8 +265,6 @@ func buildQueryForm(mode string, w int, showContext bool, g fga.Graph) *field.Fo
 	}
 	f := field.NewForm(fields...)
 	f.SetWidth(w)
-	// No words: only the bar on the field enter goes to.
-	f.SetResting(" ")
 	f.SetName("query")
 	return f
 }
@@ -310,7 +311,7 @@ func buildWriteTupleForm(w int, g fga.Graph) *field.Form {
 	}
 	f := field.NewForm(fields...)
 	f.SetWidth(w)
-	f.SetRow(0, 3) // user, relation and object, side by side when wide
+	f.SetRow(30, 20, 32) // user, relation and object, side by side when wide
 	f.SetName("form")
 	return f
 }
@@ -337,7 +338,7 @@ func buildTupleFilterForm(w int, cur tupleFilter, g fga.Graph) *field.Form {
 	tintParts(fields, style.TupleUser, style.TupleRelation, style.TupleObject)
 	f = field.NewForm(fields...)
 	f.SetWidth(w)
-	f.SetRow(0, 3) // user, relation and object, side by side when wide
+	f.SetRow(30, 20, 32) // user, relation and object, side by side when wide
 	f.SetValues([]string{cur.User, cur.Relation, cur.Object})
 	f.SetName("form")
 	return f
@@ -367,7 +368,7 @@ func buildWriteAssertionForm(w int, g fga.Graph) *field.Form {
 	tintParts(fields, style.TupleUser, style.TupleRelation, style.TupleObject)
 	f := field.NewForm(fields...)
 	f.SetWidth(w)
-	f.SetRow(0, 3) // user, relation and object, side by side when wide
+	f.SetRow(30, 20, 32) // user, relation and object, side by side when wide
 	syncAssertionContext(f)
 	f.SetName("form")
 	return f
@@ -413,7 +414,7 @@ func buildProfileForm(add bool, method string, w int) *field.Form {
 		field.New("API URL", config.DefaultAPIURL).WithValidate(vURL),
 		field.New("Store ID", "store id (optional)"),
 		field.New("Model ID", "model id (optional)"),
-		field.NewSelect("Auth method", authMethods, authMethodIndex(method)),
+		field.NewSelect(authMethod, authMethods, authMethodIndex(method)),
 	)
 	// On edit we never pre-fill stored secrets, so the placeholder tells the
 	// user that leaving a secret blank keeps the current one.

@@ -9,37 +9,51 @@ import (
 	"github.com/sergiught/openfga-cli/internal/configtest"
 )
 
-// With the panel in front esc goes back to the list, so the Stop button names no
-// key until esc would stop again. It still works by click.
+// titleKey is the key the heading's button labelled label stands for.
+func titleKey(t *testing.T, m Model, label string) string {
+	t.Helper()
+	for _, b := range m.titleButtons() {
+		if b.Label == label {
+			return b.Key
+		}
+	}
+	require.Fail(t, "no button "+label)
+	return ""
+}
+
+// With the panel in front esc goes back to the list, so the Stop button stands
+// for no key until esc would stop again. It still works by click.
 func TestATitleButtonNamesItsKeyOnlyWhileTheKeyPressesIt(t *testing.T) {
 	m := sized(t, review(t, referenceDSL(t)).(Model), 80, 24)
 	front := press(t, m, "tab")
 	m.opt.running, front.opt.running = true, true
-	assert.Contains(t, seen(m), "Stop esc")
+	assert.Equal(t, "esc", titleKey(t, m, "Stop"))
 
 	// The button is not its key: a press stops the run from in front too.
 	front.opt.freed = new(bool)
 	assert.False(t, clickText(t, front, "Stop").opt.running)
 
+	assert.Empty(t, titleKey(t, front, "Stop"))
 	out := seen(front)
-	assert.NotContains(t, out, "Stop esc")
 	assert.Contains(t, out, "Stop")
 	assert.Contains(t, out, "esc list")
 }
 
 // In Insert and Visual mode and on an open line esc stays in the editor, so
-// Close names no key there. A press still closes.
+// Close stands for no key there. A press still closes.
 func TestCloseNamesEscOnlyWhileEscCloses(t *testing.T) {
 	for _, typed := range []string{"", "v", ":", "/"} {
 		m := editorOn(t, numberedModel(8), 150, 42)
 		if typed != "" {
 			m = keysIn(t, normalMode(t, m), typed)
 		}
-		assert.NotContains(t, headingRow(t, m, "Close"), "Close esc", "after %q", typed)
+		assert.Empty(t, titleKey(t, m, "Close"), "after %q", typed)
+		assert.NotContains(t, m.statusKeys(), "esc close", "after %q", typed)
 		assert.False(t, clickText(t, m, "Close").editorOpen, "after %q", typed)
 	}
 	m := normalMode(t, editorOn(t, numberedModel(8), 150, 42))
-	assert.Contains(t, headingRow(t, m, "Close"), "Close esc")
+	assert.Equal(t, "esc", titleKey(t, m, "Close"))
+	assert.Contains(t, m.statusKeys(), "esc close")
 }
 
 // Enter only closes a blank filter, so there is nothing to apply.

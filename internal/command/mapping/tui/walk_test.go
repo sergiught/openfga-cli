@@ -141,9 +141,11 @@ var inert = func() map[string]string {
 		"pushed expected tuple form")
 	add(shown, "nav:3", "apply", "apply paste", "apply events", "apply planned")
 	add("the cursor is on it, and an event has nothing to open", "row:apply:0", "apply", "apply events", "apply planned")
-	add("the filter is being typed already", "key:/", "filtering", "filter open", "picker filter open")
+	add("the filter is being typed already", "key:/", "filtering", "filter open", "picker filter open", "start filtering")
 	add("a heading is no choice", "row:start:0", "start start", "start filtering")
+	// The blank row before a group, and the group's name.
 	add("a heading is no choice", "row:start:3", "start start", "start filtering")
+	add("a heading is no choice", "row:start:4", "start start", "start filtering")
 	return why
 }()
 

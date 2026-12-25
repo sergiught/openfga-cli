@@ -12,6 +12,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 func formModel(t *testing.T, kind formKind) Model {
@@ -129,22 +130,6 @@ func TestQueryTabAnnouncesNothing(t *testing.T) {
 	}
 }
 
-func TestFormFooterIsShared(t *testing.T) {
-	const base = "tab/↑↓ move · enter next · ctrl+s save · esc cancel"
-	for kind, want := range map[formKind]string{
-		formCreateStore:    "enter create · esc cancel",
-		formWriteTuple:     base,
-		formTupleFilter:    "tab/↑↓ move · enter next · ctrl+s apply · esc cancel",
-		formWriteAssertion: base,
-		formAddProfile:     "tab/↑↓ move · enter next · ←→ auth method · ctrl+s save · esc cancel",
-		formEditProfile:    "tab/↑↓ move · enter next · ←→ auth method · ctrl+s save · esc cancel",
-	} {
-		if got := formFooterHint(kind); got != want {
-			t.Errorf("kind %v hint = %q, want %q", kind, got, want)
-		}
-	}
-}
-
 // The candidates of an empty field stand in its input, with a blank note row
 // between them and the next label, in Write Tuple and Add Assertion alike.
 func TestFormCandidatesStandInTheInput(t *testing.T) {
@@ -159,7 +144,7 @@ func TestFormCandidatesStandInTheInput(t *testing.T) {
 		if at < 1 || at+2 >= len(lines) {
 			t.Fatalf("kind %v: no candidates line:\n%s", kind, strings.Join(lines, "\n"))
 		}
-		if strings.TrimSpace(lines[at-1]) != "User" || !strings.HasPrefix(strings.TrimPrefix(lines[at], "┃ "), "organization:") ||
+		if strings.TrimSpace(lines[at-1]) != "User" || !strings.HasPrefix(strings.TrimPrefix(lines[at], icons.Bar()+" "), "organization:") ||
 			strings.TrimSpace(lines[at+1]) != "" || strings.TrimSpace(lines[at+2]) != "Relation" {
 			t.Errorf("kind %v: want the candidates under User and a blank row above Relation:\n%s", kind, strings.Join(lines, "\n"))
 		}
@@ -296,8 +281,8 @@ func formsForWidth(w int, g fga.Graph) map[string]*field.Form {
 func TestValidationMessagesFitAnEightyColumnDialog(t *testing.T) {
 	m := sizedModel(t, 80, 24)
 	w, _ := m.sh.DialogSize()
-	if w != 34 {
-		t.Fatalf("dialog content width = %d, want 34 at 80 columns", w)
+	if w != 54 {
+		t.Fatalf("dialog content width = %d, want 54 at 80 columns", w)
 	}
 	for name, f := range formsForWidth(w, fga.Graph{}) {
 		for i := 0; i < len(f.Values()); i++ {

@@ -249,7 +249,7 @@ func apiLogsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if len(entries) == 0 {
 			break
 		}
-		m.confirm = &confirmAction{action: "Clear", subject: plural(len(entries), "request") + " from the API log", run: func(m *Model) tea.Cmd {
+		m.confirm = &confirmAction{title: "Clear the API log?", action: "Clear", detail: "It forgets " + plural(len(entries), "request") + ".", run: func(m *Model) tea.Cmd {
 			m.recorder.Clear()
 			m.apiLogSel, m.apiLogTop, m.apiLogHScroll, m.panelOff = 0, 0, 0, 0
 			m.apiLogHeld, m.apiLogGone, m.detailFull = false, false, false

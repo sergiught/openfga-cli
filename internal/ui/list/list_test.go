@@ -201,24 +201,6 @@ func TestIndexAtIgnoresRowsBelowTheLastVisibleMatch(t *testing.T) {
 	}
 }
 
-// SetFilterPrompt renames the "/" input's label, for a section that also offers
-// a filter of its own and needs the two named apart.
-func TestSetFilterPrompt(t *testing.T) {
-	l := New()
-	l.SetSize(40, 10)
-	l.SetFilterPrompt("find: ")
-	l.SetItems([]Item{{TitleText: "alpha"}})
-	l.Model.KeyMap.Filter.SetEnabled(true)
-	l.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
-	got := ansi.Strip(l.View())
-	if !strings.Contains(got, "find:") {
-		t.Fatalf("the input should carry the overridden prompt, got:\n%s", got)
-	}
-	if strings.Contains(got, "filter:") {
-		t.Fatalf("the default prompt should be gone, got:\n%s", got)
-	}
-}
-
 // SetItems re-runs an applied filter over the new items itself. bubbles hands
 // that back as a command, and a caller that routes messages by "the list on
 // screen" would deliver it to the wrong list or drop it — leaving a filtered
@@ -326,7 +308,6 @@ func TestSetItemsKeepsFilteredListWithinItsHeight(t *testing.T) {
 func TestTitleBarNamesTheAppliedTerm(t *testing.T) {
 	l := New()
 	l.SetSize(24, 10)
-	l.SetFilterPrompt("find: ")
 	l.SetItems([]Item{{TitleText: "alpha", Filter: "alpha"}, {TitleText: "beta", Filter: "beta"}})
 	// The title has to track the filter state, not the last SetItems: applying a
 	// filter runs no SetItems, so driving it from there alone left the title a
@@ -334,7 +315,7 @@ func TestTitleBarNamesTheAppliedTerm(t *testing.T) {
 	l.Model.SetFilterText("alpha")
 	l.Model.KeyMap.Filter.SetEnabled(true)
 	l.Update(tea.KeyPressMsg{Code: tea.KeyDown}) // any key through the app's path
-	if got := ansi.Strip(l.View()); !strings.Contains(got, "find: alpha") {
+	if got := ansi.Strip(l.View()); !strings.Contains(got, "/ alpha") {
 		t.Fatalf("an applied filter should name its term, got:\n%s", got)
 	}
 
@@ -344,7 +325,7 @@ func TestTitleBarNamesTheAppliedTerm(t *testing.T) {
 	if l.Model.FilterState() != list.Unfiltered {
 		t.Fatalf("expected the filter cleared, got %v", l.Model.FilterState())
 	}
-	if got := ansi.Strip(l.View()); strings.Contains(got, "find: alpha") {
+	if got := ansi.Strip(l.View()); strings.Contains(got, "/ alpha") {
 		t.Fatalf("a cleared filter must stop being named, got:\n%s", got)
 	}
 
@@ -410,11 +391,10 @@ func TestTitleBarBudgetIsTight(t *testing.T) {
 func TestTitleBarNamesTheTermOverAnEmptyResult(t *testing.T) {
 	l := New()
 	l.SetSize(40, 10)
-	l.SetFilterPrompt("find: ")
 	l.SetItems([]Item{{TitleText: "alpha", Filter: "alpha"}})
 	l.Model.SetFilterText("zzzz")
 	l.nameFilter()
-	if got := ansi.Strip(l.View()); !strings.Contains(got, "find: zzzz") {
+	if got := ansi.Strip(l.View()); !strings.Contains(got, "/ zzzz") {
 		t.Fatalf("an applied filter matching nothing should still name itself, got:\n%s", got)
 	}
 }
@@ -424,11 +404,10 @@ func TestTitleBarNamesTheTermOverAnEmptyResult(t *testing.T) {
 func TestAppliedTermSurvivesAnEmptiedList(t *testing.T) {
 	l := New()
 	l.SetSize(40, 10)
-	l.SetFilterPrompt("find: ")
 	l.SetItems([]Item{{TitleText: "alpha", Filter: "alpha"}})
 	l.Model.SetFilterText("alpha")
 	l.SetItems(nil)
-	if got := ansi.Strip(l.View()); !strings.Contains(got, "find: alpha") {
+	if got := ansi.Strip(l.View()); !strings.Contains(got, "/ alpha") {
 		t.Fatalf("the applied term should outlive an emptied list, got:\n%s", got)
 	}
 }
@@ -439,7 +418,6 @@ func TestAppliedTermSurvivesAnEmptiedList(t *testing.T) {
 func TestSetSizeRetruncatesTheTitle(t *testing.T) {
 	l := New()
 	l.SetSize(120, 20)
-	l.SetFilterPrompt("find: ")
 	l.SetItems([]Item{{TitleText: "alpha", Filter: "alpha"}})
 	l.Model.SetFilterText(strings.Repeat("a", 60))
 	l.nameFilter()
@@ -460,16 +438,15 @@ func TestSetSizeRetruncatesTheTitle(t *testing.T) {
 func TestResetFilterClearsTheTitle(t *testing.T) {
 	l := New()
 	l.SetSize(40, 10)
-	l.SetFilterPrompt("find: ")
 	l.SetItems([]Item{{TitleText: "alpha", Filter: "alpha"}, {TitleText: "beta", Filter: "beta"}})
 	l.Model.SetFilterText("alpha")
 	l.nameFilter()
-	if got := ansi.Strip(l.View()); !strings.Contains(got, "find: alpha") {
+	if got := ansi.Strip(l.View()); !strings.Contains(got, "/ alpha") {
 		t.Fatalf("expected an applied filter to start with, got:\n%s", got)
 	}
 
 	l.ResetFilter()
-	if got := ansi.Strip(l.View()); strings.Contains(got, "find: alpha") {
+	if got := ansi.Strip(l.View()); strings.Contains(got, "/ alpha") {
 		t.Fatalf("a cleared filter must stop being named, got:\n%s", got)
 	}
 	if got := len(l.Model.VisibleItems()); got != 2 {
@@ -640,7 +617,7 @@ func TestSelectedRowIsMarkedByTheAccentBarAcrossTheWidth(t *testing.T) {
 	tint, _, _ := strings.Cut(lipgloss.NewStyle().Background(style.SelectionTint(true)).Render("x"), "x")
 	var marked []string
 	for _, r := range strings.Split(view, "\n") {
-		bar := strings.Contains(ansi.Strip(r), "┃")
+		bar := strings.Contains(ansi.Strip(r), "▎")
 		if bar {
 			marked = append(marked, r)
 		}
@@ -658,7 +635,7 @@ func TestSelectedRowIsMarkedByTheAccentBarAcrossTheWidth(t *testing.T) {
 	}
 	// Moving the selection moves the bar.
 	l.SelectIndex(0)
-	if first := l.View(); !strings.Contains(ansi.Strip(first), "┃") {
+	if first := l.View(); !strings.Contains(ansi.Strip(first), "▎") {
 		t.Fatal("the new selection must carry the bar")
 	}
 }
@@ -678,11 +655,11 @@ func TestMonoSelectedRowHasNoTint(t *testing.T) {
 // all fit shows none.
 func TestScrollbarOnlyWhenTheListOverflows(t *testing.T) {
 	l := motionList() // 8 rows in 30 lines: all fit
-	if v := ansi.Strip(l.View()); strings.Contains(v, "▐") {
+	if v := ansi.Strip(l.View()); strings.Contains(v, "┃") {
 		t.Fatalf("a list that fits shows a scrollbar:\n%s", v)
 	}
 	l.SetSize(40, 8) // too short for 8 rows
-	if v := ansi.Strip(l.View()); !strings.Contains(v, "▐") {
+	if v := ansi.Strip(l.View()); !strings.Contains(v, "┃") {
 		t.Fatalf("an overflowing list should show a scrollbar:\n%s", v)
 	}
 }
@@ -703,7 +680,7 @@ func hasBold(s string) bool {
 func selectedLine(t *testing.T, view string) string {
 	t.Helper()
 	for _, ln := range strings.Split(view, "\n") {
-		if strings.Contains(ansi.Strip(ln), "┃") {
+		if strings.Contains(ansi.Strip(ln), "▎") {
 			return ln
 		}
 	}
@@ -776,7 +753,7 @@ func TestRowLines(t *testing.T) {
 	lines := strings.Split(ansi.Strip(l.View()), "\n")
 	var got []string
 	for _, ln := range lines {
-		got = append(got, strings.Trim(ln, " ┃"))
+		got = append(got, strings.Trim(ln, " ▎"))
 	}
 	if want := []string{"a", "a1", "a2", "", "b", "b1", "b2"}; !slices.Equal(got[1:8], want) {
 		t.Errorf("rows = %q, want %q", got[1:8], want)
@@ -796,7 +773,6 @@ func TestRowLines(t *testing.T) {
 func headless(w, h, n int) *List {
 	l := New()
 	l.HideTitleBar()
-	l.SetFilterPrompt("filter: ")
 	l.SetFilterPlaceholder("match any part of the row")
 	l.SetCompact(true)
 	l.SetSize(w, h)
@@ -866,22 +842,22 @@ func TestFilterView(t *testing.T) {
 		t.Errorf("no filter: %q", got)
 	}
 	typeInto(l, "/")
-	if got := strings.TrimRight(view(60), " "); got != "filter: match any part of the row" {
+	if got := strings.TrimRight(view(60), " "); got != "/ match any part of the row" {
 		t.Errorf("nothing typed: %q", got)
 	}
-	if got := view(20); lipgloss.Width(got) > 20 || !strings.HasPrefix(got, "filter: match") {
+	if got := view(20); lipgloss.Width(got) > 20 || !strings.HasPrefix(got, "/ match") {
 		t.Errorf("nothing typed, 20 cells: %q", got)
 	}
 	typeInto(l, "row1")
-	if got := strings.TrimRight(view(60), " "); got != "filter: row1" || lipgloss.Width(view(60)) > len("filter: row1")+1 {
+	if got := strings.TrimRight(view(60), " "); got != "/ row1" || lipgloss.Width(view(60)) > len("/ row1")+1 {
 		t.Errorf("typing: %q", view(60))
 	}
 	l.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if got := view(60); got != "filter: row1" {
+	if got := view(60); got != "/ row1" {
 		t.Errorf("applied: %q", got)
 	}
-	if got := view(10); got != "filter: r…" {
-		t.Errorf("applied, 10 cells: %q", got)
+	if got := view(5); got != "/ ro…" {
+		t.Errorf("applied, 5 cells: %q", got)
 	}
 	l.ResetFilter()
 	if got := view(60); got != "" {
@@ -894,7 +870,7 @@ func TestFilterViewKeepsTheCursorInSight(t *testing.T) {
 	l := headless(60, 10, 30)
 	typeInto(l, "/abcdefghijklmnopqrstuvwxyz")
 	got := ansi.Strip(l.FilterView(20))
-	if !strings.HasPrefix(got, "filter: ") || !strings.Contains(got, "xyz") || strings.Contains(got, "abc") || lipgloss.Width(got) > 20 {
+	if !strings.HasPrefix(got, "/ ") || !strings.Contains(got, "xyz") || strings.Contains(got, "abc") || lipgloss.Width(got) > 20 {
 		t.Errorf("20 cells: %q, want the end of the term", got)
 	}
 	l.Model.FilterInput.CursorStart()

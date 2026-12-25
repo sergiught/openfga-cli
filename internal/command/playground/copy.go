@@ -17,7 +17,7 @@ func (m Model) copyText() (text, what string) {
 	case secStores:
 		if it, ok := m.storesList.Selected(); ok && it.Index < len(m.stores) {
 			id := m.stores[it.Index].ID
-			return id, "store ID " + id
+			return id, "the store ID"
 		}
 	case secModel:
 		id := m.modelID
@@ -28,13 +28,12 @@ func (m Model) copyText() (text, what string) {
 			}
 		}
 		if id != "" {
-			return id, "model ID " + id
+			return id, "the model ID"
 		}
 	case secTuples:
 		if it, ok := m.tuplesList.Selected(); ok && it.Index < len(m.tuples) {
 			k := m.tuples[it.Index].Key
-			s := k.User + " " + k.Relation + " " + k.Object
-			return s, s
+			return k.User + " " + k.Relation + " " + k.Object, "the tuple"
 		}
 	case secQuery:
 		if !m.answerShown() {
@@ -43,8 +42,7 @@ func (m Model) copyText() (text, what string) {
 		r := m.result
 		if r.badge {
 			user, relation, object := queryParts(r.mode, r.vals)
-			s := user + " " + relation + " " + object
-			return s, s
+			return user + " " + relation + " " + object, "the question"
 		}
 		if n := len(r.lines); n > 0 {
 			noun := strings.TrimSuffix(strings.TrimPrefix(r.mode, "list-"), "s")
@@ -70,7 +68,7 @@ func (m Model) copySelected() (tea.Model, tea.Cmd) {
 		return m, m.toasts.Push(toast.Info, m.status)
 	}
 	m.status = "copied " + safeText(what)
-	return m, tea.Batch(tea.SetClipboard(text), m.toasts.Push(toast.Info, m.status))
+	return m, tea.Batch(tea.SetClipboard(text), m.toasts.Push(toast.Success, m.status))
 }
 
 // queryCopies is whether y, pressed now, reaches Tuple Queries' answer: no

@@ -61,23 +61,23 @@ func TestHelpStartsWithTheKeysInFront(t *testing.T) {
 		open func(*wsHarness)
 		rows []string
 	}{
-		{"RULES", func(*wsHarness) {}, []string{"a add", "↵ open", "d delete", "/ filter", "t tests", "m model"}},
+		{"RULES", func(*wsHarness) {}, []string{"↵ open", "a add", "d delete", "/ filter", "m model", "t tests"}},
 		{"CHECK", func(h *wsHarness) { h.press("2") }, []string{"m model"}},
 		{"CHECK", check, []string{"↵ open", "/ filter", "m model"}},
-		{"APPLY", func(h *wsHarness) { h.press("4") }, []string{"space select", "v paste", "o load", "d remove", "p plan", "/ filter"}},
+		{"APPLY", func(h *wsHarness) { h.press("4") }, []string{"space select", "p plan", "v paste", "o load", "d remove", "/ filter"}},
 		{"APPLY", applying, []string{"ctrl+c/q stop"}},
-		{"TESTS", func(h *wsHarness) { h.press("3") }, []string{"a add", "↵ open", "d delete", "r run", "e rule", "/ filter"}},
+		{"TESTS", func(h *wsHarness) { h.press("3") }, []string{"↵ open", "a add", "d delete", "r run", "e rule", "/ filter"}},
 		{"RULE", push(paneRules, func(s *Session) component { return newRuleSpoke(s, at) }), []string{"↑↓ move", "↵ open"}},
 		{"ACTION", push(paneRules, func(s *Session) component { return newActionPick(s, at) }), []string{"↑↓ move", "↵ select"}},
-		{"TUPLES", push(paneRules, func(s *Session) component { return newTupleList(s, at) }), []string{"a add", "↵ edit", "d delete"}},
+		{"TUPLES", push(paneRules, func(s *Session) component { return newTupleList(s, at) }), []string{"↵ edit", "a add", "d delete"}},
 		{"TUPLE FILTERS", push(paneRules, func(s *Session) component { return newFilterList(s, at) }), []string{"a add"}},
 		{"VARIABLES", push(paneRules, func(s *Session) component { return newVarList(s, at) }), []string{"a add"}},
 		{"ITERATOR", push(paneRules, func(s *Session) component { return newIterHub(s, at) }), []string{"↑↓ move", "↵ select"}},
 		{"TEST", push(paneTests, func(s *Session) component { return newTestEditor(s, at, 0) }), []string{"↵ edit", "a add tuple", "r reset", "n expect nothing"}},
 		// The keys part of a hint can hold several words.
-		{"DISCARD", over(func(h *wsHarness) component { return newConfirm(h.w.sess, "Discard", "Discard?", "discard") }), []string{"y discard", "n / esc cancel"}},
-		{"DELETE RULE", push(paneRules, func(s *Session) component { return newConfirmDelete(s, 0) }), []string{"y delete", "n / esc cancel"}},
-		{"UNSAVED EDITS", over(func(h *wsHarness) component { return newQuitPrompt(h.w.sess, h.w.path) }), []string{"s save", "d discard", "esc cancel"}},
+		{"DISCARD", over(func(h *wsHarness) component { return newConfirm(h.w.sess, "Discard", "Discard?", "discard") }), []string{"y discard", "esc cancel"}},
+		{"DELETE THIS RULE?", push(paneRules, func(s *Session) component { return newConfirmDelete(s, 0) }), []string{"y delete", "esc cancel"}},
+		{"SAVE BEFORE YOU QUIT?", over(func(h *wsHarness) component { return newQuitPrompt(h.w.sess, h.w.path) }), []string{"s save", "d discard", "esc cancel"}},
 		{"CHECK AGAINST A MODEL", func(h *wsHarness) { h.press("m") }, []string{"↑↓ choose", "↵ select", "esc keep current"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -96,11 +96,12 @@ func TestHelpStartsWithTheKeysInFront(t *testing.T) {
 func TestHelpKeepsKeysTheFooterDrops(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.resize(60, 16)
-	if footer := strings.Join(h.w.keys(), "|"); strings.Contains(footer, "m model") {
+	h.press("3") // Tests has more keys than the row holds
+	if footer := strings.Join(h.w.keys(), "|"); strings.Contains(footer, "/ filter") {
 		t.Fatalf("the footer drops nothing, so this proves nothing: %s", footer)
 	}
 	h.press("?")
-	if _, all := helpSections(h); !strings.Contains(all, "\nm model\n") {
+	if _, all := helpSections(h); !strings.Contains(all, "\n/ filter\n") {
 		t.Errorf("the help lacks a key the footer drops:\n%s", all)
 	}
 	if h.w.helpOff != 0 {
@@ -112,7 +113,7 @@ func TestHelpKeepsKeysTheFooterDrops(t *testing.T) {
 func TestHelpFromTheSidebarListsThePaneKeys(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.press("esc", "?")
-	wantHelp(t, h, "RULES", "a add", "↵ open", "d delete", "/ filter", "t tests", "m model")
+	wantHelp(t, h, "RULES", "↵ open", "a add", "d delete", "/ filter", "m model", "t tests")
 }
 
 // A kept filter changes what esc does, so it is no longer GLOBAL's esc.
@@ -123,7 +124,7 @@ func TestHelpListsEscWhenItClearsTheFilter(t *testing.T) {
 	h.press("enter")
 	h.run()
 	h.press("?")
-	wantHelp(t, h, "RULES", "a add", "↵ open", "d delete", "/ filter", "t tests", "m model", "esc clear filter")
+	wantHelp(t, h, "RULES", "↵ open", "a add", "d delete", "/ filter", "m model", "t tests", "esc clear filter")
 }
 
 // A file that does not load leaves only what still works.

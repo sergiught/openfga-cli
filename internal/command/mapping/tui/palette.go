@@ -11,12 +11,16 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/picker"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
-const palettePrompt = "actions, panes and rules"
+const (
+	barPrompt     = "Go to a pane, find a rule or run a command"
+	palettePrompt = "type to search"
+)
 
 // paletteRow is one choice: the text it is found by, and its picker item,
 // whose Value is "key:<key>", "nav:<pane>" or "rule:<index>".
@@ -49,8 +53,7 @@ func (w *workspace) openPalette() tea.Cmd {
 		w.closeOver()
 	}
 	w.setHover("")
-	p := &palette{input: textinput.New(), rows: w.paletteRows()}
-	p.input.Prompt, p.input.Placeholder = "", palettePrompt
+	p := &palette{input: field.NewInput(palettePrompt), rows: w.paletteRows()}
 	cmd := p.input.Focus()
 	p.search()
 	w.pal = p
@@ -112,6 +115,7 @@ rows:
 	}
 	p.pick = picker.New(items)
 	p.pick.SetName("palette")
+	p.pick.Find = words
 	p.shown = pickerView{}
 }
 
@@ -204,19 +208,15 @@ func (w *workspace) drawPalette() {
 	if w.pal == nil {
 		_, st := w.dialog()
 		typing := w.typing() && !w.stacks[w.active].FilterTyping()
-		bar := shell.CommandBar{Prompt: palettePrompt, Key: "ctrl+k"}
-		if w.help || st != nil || typing {
-			bar = shell.CommandBar{Dim: true}
-		}
-		w.sh.SetCommandBar(bar)
+		w.sh.SetCommandBar(shell.CommandBar{Prompt: barPrompt, Key: "ctrl+k", Dim: w.help || st != nil || typing})
 		return
 	}
 	mw, mh := w.sh.MenuSize()
 	w.pal.input.SetWidth(max(w.width-16, 1))
-	w.sh.SetCommandBar(shell.CommandBar{Typing: true, Input: w.pal.input.View(), Key: "esc"})
+	w.sh.SetCommandBar(shell.CommandBar{Typing: true, Input: w.pal.input.View()})
 	note := ""
 	if w.pal.pick.Len() == 0 {
-		note = "nothing matches"
+		note = "No command matches."
 	}
 	w.sh.SetMenu(picker.Menu(&w.pal.shown, w.pal.pick, "Go to or run", note, mw, w.height/2, mh))
 }

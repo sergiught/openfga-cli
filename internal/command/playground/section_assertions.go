@@ -38,7 +38,7 @@ func assertionActions() []action {
 		{key: "e", label: "edit", name: "Edit the assertion", words: "change", help: [2]string{"e", "edit"}, on: onSelected, when: hasAssertions, at: inPanel},
 		{key: "d", label: "delete", name: "Delete the assertion", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, when: hasAssertions, at: inPanel, danger: true, asks: true},
 		assertionFilter(),
-		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool {
+		{key: "r", label: "reload", quiet: true, name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool {
 			return hasStore(m) && idle(secAssertions)(m)
 		}},
 	}, compactToggle(hasAssertions))
@@ -179,7 +179,7 @@ func (m *Model) populateAssertions() {
 	}
 	cols, short := tupleColumns(users, relations, objects, lw,
 		uilist.Column{Title: "Verdict", Min: lipgloss.Width("· not run")},
-		uilist.Column{Title: "Expected", Min: len("Expected"), Drop: 1})
+		uilist.Column{Title: "Expected", Min: len("Expected"), Drop: 1, Tint: style.Muted})
 
 	items := make([]uilist.Item, len(m.assertions))
 	for i, a := range m.assertions {
@@ -299,15 +299,16 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "d":
 		if it, ok := m.assertionsList.Selected(); ok && it.Index < len(m.assertions) {
 			a := m.assertions[it.Index]
-			exp := "expect allowed"
+			exp := "It expects allowed."
 			if !a.Expectation {
-				exp = "expect denied"
+				exp = "It expects denied."
 			}
 			label := a.TupleKey.User + " " + a.TupleKey.Relation + " " + a.TupleKey.Object
 			question := &confirmAction{
+				title:   "Delete this assertion?",
 				action:  "Delete assertion",
 				subject: label,
-				styled:  tupleParts(a.TupleKey.User, a.TupleKey.Relation, a.TupleKey.Object),
+				styled:  askedTuple(a.TupleKey.User, a.TupleKey.Relation, a.TupleKey.Object),
 				detail:  exp,
 			}
 			question.run = func(m *Model) tea.Cmd {

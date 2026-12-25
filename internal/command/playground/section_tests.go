@@ -33,10 +33,10 @@ func testActions() []action {
 		{key: "a", label: "add", title: "New file", name: "New test file", words: "create add", help: [2]string{"a / n", "new test file"}, at: inTitle, main: true, when: func(m Model) bool { return testsIdle(m) && m.wb.workspace != nil }, anywhere: testsIdle},
 		{key: "e", label: "edit", name: "Edit the test file", words: "change", help: [2]string{"e", "edit test file"}, on: onSelected, at: inPanel, when: func(m Model) bool { return treeShown(m) && m.wb.workspace != nil }},
 		{key: "d", label: "delete", name: "Delete the test file", words: "remove", help: [2]string{"d", "delete test file"}, on: onSelected, at: inPanel, danger: true, when: func(m Model) bool { return treeShown(m) && m.wb.workspace != nil }},
-		{key: "v", label: "show panel", name: "Show the side panel", words: "explain explanation verbose why", help: [2]string{"v", "hide or show the side panel"}, when: func(m Model) bool { return hasTestFiles(m) && (!m.wb.verbose || m.wb.showCoverage) }},
-		{key: "v", label: "hide panel", name: "Hide the side panel", words: "explain explanation verbose why", when: func(m Model) bool { return hasTestFiles(m) && m.wb.verbose && !m.wb.showCoverage }},
-		{key: "c", label: "coverage", name: "Show coverage", words: "tested", help: [2]string{"c", "toggle coverage"}, at: inTitle, when: func(m Model) bool { return hasTestFiles(m) && !m.wb.showCoverage }},
-		{key: "c", label: "hide cov", title: "* Coverage", name: "Hide coverage", words: "tree", at: inTitle, when: func(m Model) bool { return hasTestFiles(m) && m.wb.showCoverage }},
+		{key: "v", label: "show panel", name: "Show the side panel", words: "explain explanation verbose why", help: [2]string{"v", "hide or show the side panel"}, quiet: true, when: func(m Model) bool { return hasTestFiles(m) && (!m.wb.verbose || m.wb.showCoverage) }},
+		{key: "v", label: "hide panel", name: "Hide the side panel", words: "explain explanation verbose why", quiet: true, when: func(m Model) bool { return hasTestFiles(m) && m.wb.verbose && !m.wb.showCoverage }},
+		{key: "c", label: "coverage", name: "Show coverage", words: "tested", help: [2]string{"c", "toggle coverage"}, quiet: true, at: inTitle, when: func(m Model) bool { return hasTestFiles(m) && !m.wb.showCoverage }},
+		{key: "c", label: "hide cov", title: "* Coverage", name: "Hide coverage", words: "tree", quiet: true, at: inTitle, when: func(m Model) bool { return hasTestFiles(m) && m.wb.showCoverage }},
 		moveRows("esc", "back to sidebar"),
 	}
 }
@@ -222,7 +222,8 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 			return m, m.wbStatus(toast.Info, "no test file to delete")
 		}
 		m.confirm = &confirmAction{
-			action:  "Delete test file",
+			title:   "Delete this test file?",
+			action:  "Delete",
 			subject: filepath.Base(tf.Path),
 			detail:  "Deletes the whole file and every test in it, not only the selected one.\n" + tf.Path,
 			run: func(m *Model) tea.Cmd {

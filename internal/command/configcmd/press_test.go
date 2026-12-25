@@ -234,7 +234,7 @@ func TestWheelScrollsTheListWithoutMovingTheSelection(t *testing.T) {
 		t.Fatal("the wheel scrolled from outside the card")
 	}
 	send(m, key("down"))
-	if out := drawn(m); !strings.Contains(out, "▌ team-1") {
+	if out := drawn(m); !strings.Contains(out, "▎ team-1") {
 		t.Fatalf("the selection did not come back\n%s", out)
 	}
 }

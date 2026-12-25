@@ -648,12 +648,17 @@ func TestGrantThroughAUsersetEndsAtTheUser(t *testing.T) {
 		}
 	}
 	// The object, can_read, the direct users, the group and now the user.
-	if got := ResolutionNodes(GrantedPath(root)); got != 5 {
+	if got := boxesDrawn(GrantedPath(root)); got != 5 {
 		t.Errorf("path nodes = %d, want 5", got)
 	}
 	if out := ansi.Strip(RenderResolution(GrantedPath(root), "user:charles", "doc:2021-roadmap", "can_read")); !strings.Contains(out, "user:charles") {
 		t.Errorf("user not drawn:\n%s", out)
 	}
+}
+
+// boxesDrawn is how many boxes RenderResolution draws for root.
+func boxesDrawn(root *ResNode) int {
+	return strings.Count(ansi.Strip(RenderResolution(root, "user:charles", "doc:1", "viewer")), "╰")
 }
 
 func TestDirectGrantUnchanged(t *testing.T) {
@@ -662,7 +667,7 @@ func TestDirectGrantUnchanged(t *testing.T) {
 	if got := trails(root, "user:charles"); !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}
-	if got := ResolutionNodes(root); got != 5 {
+	if got := boxesDrawn(root); got != 5 {
 		t.Errorf("nodes = %d, want 5", got)
 	}
 }
@@ -709,7 +714,7 @@ func TestWildcardGrant(t *testing.T) {
 	if got := trails(root, "user:charles"); len(got) != 0 {
 		t.Errorf("asked user added under a wildcard: %q", got)
 	}
-	if got := ResolutionNodes(GrantedPath(root)); got != 4 {
+	if got := boxesDrawn(GrantedPath(root)); got != 4 {
 		t.Errorf("nodes = %d, want 4", got)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
@@ -90,7 +91,8 @@ func belowDiagram(m Model) string {
 func checkDefinition(t *testing.T, m Model, dsl string) {
 	t.Helper()
 	_, h := m.contentSize()
-	if rows := strings.Count(m.sectionBody(), "\n") + 1; rows != h {
+	// The blank row under the panel is left to the frame.
+	if rows := strings.Count(m.sectionBody(), "\n") + 1; rows > h || rows < h-1 {
 		t.Errorf("body is %d rows, pane %d", rows, h)
 	}
 	below := words(belowDiagram(m))
@@ -134,15 +136,19 @@ func TestDefinitionAtEverySize(t *testing.T) {
 		if rows := strings.Count(got.sectionBody(), "\n") + 1; rows > h {
 			t.Errorf("%v: body is %d rows, pane %d", size, rows, h)
 		}
+		b, ok := got.cardBounds("repo")
+		require.True(t, ok)
+		// Under the diagram's rows go a blank one and four of panel; a card
+		// that could stay whole above them is not cut for it.
+		body := got.graphBodyHeight()
+		fits := body >= graphDetailMinGraph+1+4 && (b.H > body || body >= b.H+1+4)
+		assert.Equal(t, fits, got.graphDetailRows > 0, "%v: body %d, card %d", size, body, b.H)
 		if got.graphDetailRows == 0 {
 			assert.Equal(t, got.graphBodyHeight(), got.graphVP.Height(), "%v", size)
-			assert.Less(t, got.graphBodyHeight(), graphDetailMinGraph+5, "%v: room for a panel", size)
 			continue
 		}
 		assert.GreaterOrEqual(t, got.graphVP.Height(), graphDetailMinGraph, "%v", size)
 		assert.Contains(t, belowDiagram(got), "type repo", "%v", size)
-		b, ok := got.cardBounds("repo")
-		require.True(t, ok)
 		top, rows := got.graphVP.YOffset(), got.graphVP.Height()
 		assert.GreaterOrEqual(t, b.Y, top, "%v: title above the view", size)
 		assert.LessOrEqual(t, b.Y+b.H, top+rows, "%v: card %v cut by the panel, view %d+%d", size, b, top, rows)
@@ -236,6 +242,18 @@ func TestDefinitionNeedsRoomForTheDiagram(t *testing.T) {
 			t.Errorf("%v: viewport %d rows, body %d", size, m.graphVP.Height(), m.graphBodyHeight())
 		}
 	}
+}
+
+// A diagram that scrolls anyway gives up one more row, so the panel does not
+// touch the command bar.
+func TestAScrollingDiagramLeavesARowUnderTheDefinition(t *testing.T) {
+	m := openSampleWithDSL(t, "github", 100, 24).(Model)
+	for m.graphSel != "team" {
+		m = press(t, m, "tab")
+	}
+	require.Positive(t, m.graphDetailRows)
+	require.Greater(t, m.graphCache.Rows(), m.graphVP.Height(), "setup: the diagram fits")
+	assert.Equal(t, 2, m.graphBodyHeight()-m.graphVP.Height()-m.graphDetailRows, "one row above the panel, one under it")
 }
 
 func TestALongDefinitionScrolls(t *testing.T) {
@@ -361,5 +379,37 @@ func TestDefinitionFollowsChangesDuringTheRise(t *testing.T) {
 				t.Errorf("viewport %d rows, without motion %d", got.graphVP.Height(), want.graphVP.Height())
 			}
 		})
+	}
+}
+
+func TestModelScreenWithNothingToDefine(t *testing.T) {
+	empty := fga.ParseModel(&openfga.AuthorizationModel{ID: "e", SchemaVersion: "1.1"})
+	m := newTestModel()
+	m = pump(t, m, key("3"))
+	m, _ = m.Update(modelLoadedMsg{modelID: "e", graph: empty})
+	none := m.(Model)
+	assert.NotEmpty(t, none.viewString())
+	assert.Zero(t, none.graphDetailRows, "no types")
+
+	unpicked := openSampleWithDSL(t, "github", 160, 45).(Model)
+	unpicked.graphSel = ""
+	unpicked.resize()
+	unpicked.renderGraph()
+	assert.NotEmpty(t, unpicked.viewString())
+	assert.Zero(t, unpicked.graphDetailRows, "no type selected")
+}
+
+// With room for the longest definition, moving the selection moves neither the
+// panel nor the diagram above it.
+func TestDefinitionPanelKeepsItsHeight(t *testing.T) {
+	m := openSampleWithDSL(t, "github", 160, 45).(Model)
+	rows, height := m.graphDetailRows, m.graphVP.Height()
+	require.Positive(t, rows)
+	top := m.graphBounds[0].Y
+	for range m.graphBounds {
+		m = press(t, m, "tab")
+		assert.Equal(t, rows, m.graphDetailRows, m.graphSel)
+		assert.Equal(t, height, m.graphVP.Height(), m.graphSel)
+		assert.Equal(t, top, m.graphBounds[0].Y, m.graphSel)
 	}
 }

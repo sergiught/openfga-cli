@@ -80,15 +80,32 @@ func (s *Shell) SetDialogFooter(footer string) { s.dialogFooter = icons.ASCII(fo
 // it after SetDialog, which clears them.
 func (s *Shell) SetDialogButtons(bs []widget.Button) { s.dialogButtons = bs }
 
-// buttonRows are bs at the far end of as many rows of w cells as they need.
-func buttonRows(bs []widget.Button, w int) []string {
-	if len(bs) == 0 {
-		return nil
+// buttonMargin is the blank columns right of a dialog's buttons.
+const buttonMargin = 2
+
+// tailRows are the rows under a dialog's body, w cells wide: its buttons at the
+// far end and footer, which stands left of them when it fits there and under
+// them otherwise.
+func tailRows(bs []widget.Button, footer string, w int) []string {
+	var rows []string
+	if len(bs) > 0 {
+		rows = strings.Split(widget.ButtonRow(bs, w, 2), "\n")
 	}
-	rows := strings.Split(widget.ButtonRow(bs, w), "\n")
+	left := 0
 	for i, row := range rows {
 		row = ansi.Truncate(row, w, "…")
-		rows[i] = strings.Repeat(" ", max(w-ansi.StringWidth(row), 0)) + row
+		n := ansi.StringWidth(row)
+		left = max(w-n-buttonMargin, 0)
+		if i == len(rows)-1 && footer != "" && !strings.Contains(footer, "\n") && ansi.StringWidth(footer)+2 <= left {
+			row = footer + strings.Repeat(" ", left-ansi.StringWidth(footer)) + row
+			footer = ""
+		} else {
+			row = strings.Repeat(" ", left) + row
+		}
+		rows[i] = row
+	}
+	if footer != "" {
+		rows = append(rows, strings.Split(WrapHint(footer, w), "\n")...)
 	}
 	return rows
 }
@@ -102,12 +119,10 @@ func (s *Shell) dialogInner(wide bool) int { return max(s.dialogOuterWidth(wide)
 func (s *Shell) DialogRoom(bs []widget.Button, footer string, wide bool) (int, int) {
 	w := s.dialogInner(wide)
 	// 2 of border and the title.
-	free := s.bodyHeight() - 3 - len(buttonRows(bs, w))
-	if footer != "" {
-		// A footer there is no room for is left out.
-		if rows := strings.Count(WrapHint(icons.ASCII(footer), w), "\n") + 1; free > rows {
-			free -= rows
-		}
+	free := s.bodyHeight() - 3 - len(tailRows(bs, "", w))
+	// A footer there is no room for is left out.
+	if rows := len(tailRows(bs, icons.ASCII(footer), w)) - len(tailRows(bs, "", w)); free > rows {
+		free -= rows
 	}
 	// As DialogSize: a blank under the title and one over the buttons, given up
 	// for up to 3 rows of body.
@@ -123,14 +138,16 @@ type dialogLayout struct {
 	scrolling           bool
 	titleRows           int
 	titleGap, footerGap int
+	endGap              int // the blank under the buttons
 	bodyRows            int
 	footerRows          int // button and wrapped footer lines, spacer excluded
 	noFooter            bool
 }
 
 // layoutFor lays the box out with buttons and footer rows under the body. A box
-// that would not fit the body area with need body rows gives up the blank over
-// those, then the blank under the title; one that would not fit with a single
+// that would not fit the body area with need body rows gives up the blank under
+// those, then the one over them, then the one under the title; one that would
+// not fit with a single
 // row then cuts the title to one line, leaves the footer out, and at last the
 // title. The buttons always stay.
 func (s *Shell) layoutFor(buttons, footer, need int) dialogLayout {
@@ -144,8 +161,14 @@ func (s *Shell) layoutFor(buttons, footer, need int) dialogLayout {
 	if l.footerRows == 0 {
 		l.footerGap = 0
 	}
+	l.endGap = l.footerGap
 	// 2 of border.
-	room := func() int { return s.bodyHeight() - 2 - l.titleRows - l.footerRows - l.titleGap - l.footerGap }
+	room := func() int {
+		return s.bodyHeight() - 2 - l.titleRows - l.footerRows - l.titleGap - l.footerGap - l.endGap
+	}
+	if room() < need {
+		l.endGap = 0
+	}
 	if room() < need {
 		l.footerGap = 0
 	}
@@ -172,12 +195,14 @@ func (s *Shell) layoutFor(buttons, footer, need int) dialogLayout {
 // change height while scrolling.
 func (s *Shell) layout(body string) dialogLayout {
 	n := strings.Count(s.wrapDialogBody(body), "\n") + 1
-	buttons := len(buttonRows(s.dialogButtons, s.dialogInner(s.dialogWide)))
-	l := s.layoutFor(buttons, s.footerLines(), n)
+	w := s.dialogInner(s.dialogWide)
+	buttons := len(tailRows(s.dialogButtons, "", w))
+	under := func(footer string) int { return len(tailRows(s.dialogButtons, footer, w)) - buttons }
+	l := s.layoutFor(buttons, under(s.dialogFooter), n)
 	if n <= l.bodyRows {
 		return l
 	}
-	l = s.layoutFor(buttons, s.wrappedRows(s.scrollFooter(n, n)), 3)
+	l = s.layoutFor(buttons, under(s.scrollFooter(n, n)), 3)
 	// Leaving the footer out may have made room for the whole body.
 	l.scrolling = n > l.bodyRows
 	return l
@@ -191,7 +216,7 @@ func (s *Shell) scrollFooter(more, total int) string {
 	if footer == "" {
 		cue := scrollCue
 		widest := icons.ASCII(cue) + " · " + strconv.Itoa(total) + " more"
-		if ansi.StringWidth(widest) > max(s.dialogOuterWidth(s.dialogWide)-6, 1) {
+		if ansi.StringWidth(widest) > s.dialogInner(s.dialogWide) {
 			cue = "↑↓ scroll"
 		}
 		footer = style.Faint.Render(icons.ASCII(cue))
@@ -202,27 +227,10 @@ func (s *Shell) scrollFooter(more, total int) string {
 	return footer + style.Faint.Render(" · "+strconv.Itoa(more)+" more")
 }
 
-func (s *Shell) wrappedRows(text string) int {
-	return strings.Count(s.wrapDialogFooter(text), "\n") + 1
-}
-
-// footerLines is the wrapped rows of the pinned footer, 0 without one.
-func (s *Shell) footerLines() int {
-	if s.dialogFooter == "" {
-		return 0
-	}
-	return s.wrappedRows(s.dialogFooter)
-}
-
-// wrapDialogFooter wraps a key-hint footer between actions only.
-func (s *Shell) wrapDialogFooter(footer string) string {
-	return WrapHint(footer, max(s.dialogOuterWidth(s.dialogWide)-6, 1))
-}
-
 // wrapDialogBody wraps body to the dialog's interior, so scrolling counts the
 // rows the box really draws rather than the source lines.
 func (s *Shell) wrapDialogBody(body string) string {
-	w := max(s.dialogOuterWidth(s.dialogWide)-6, 1)
+	w := s.dialogInner(s.dialogWide)
 	lines := strings.Split(body, "\n")
 	for i, l := range lines {
 		// A word wider than the dialog (an object#relation@user tuple in a
@@ -263,19 +271,23 @@ func (s *Shell) SetWideDialog(title, body string, accent ...color.Color) {
 	s.dialogWide = true
 }
 
-// wideDialog is the most columns a wide dialog takes: past it, its fields and
-// lines only get further apart.
-const wideDialog = 120
+const (
+	// wideDialog is the most columns a wide dialog takes: past it, its fields
+	// and lines only get further apart.
+	wideDialog = 92
+	// leastDialog is the fewest a dialog takes in a window with room for them.
+	leastDialog = 60
+)
 
-// dialogOuterWidth is the dialog's outer width: half the terminal (or
-// width-8 up to wideDialog when wide), at least 36, at most width-4.
+// dialogOuterWidth is the most columns a dialog takes: half the terminal (or
+// width-8 up to wideDialog when wide), at least leastDialog, at most width-4.
 func (s *Shell) dialogOuterWidth(wide bool) int {
 	dw := s.width / 2
 	if wide {
 		dw = max(min(s.width-8, wideDialog), dw)
 	}
-	if dw < 36 {
-		dw = 36
+	if dw < leastDialog {
+		dw = leastDialog
 	}
 	if dw > s.width-4 {
 		dw = s.width - 4
@@ -283,18 +295,34 @@ func (s *Shell) dialogOuterWidth(wide bool) int {
 	return dw
 }
 
-// renderDialog draws the modal box: a rounded panel bordered in the dialog accent (the
-// theme primary unless the caller set one), with the accent-coloured title bold above the body. The interior is flat (base surface) — the active
-// form field carries the only highlight; the dimmed scrim gives the modal its
-// depth.
+// accentEnds are the two colours a title in accent fades between: the theme's
+// gradient for the primary, red to amber for a dialog that destroys something.
+func accentEnds(accent color.Color) (from, to color.Color) {
+	switch accent {
+	case style.Primary:
+		from, to, _ = style.GradientEnds()
+		return from, to
+	case style.Red:
+		return style.Red, style.Amber
+	}
+	return accent, accent
+}
+
+// renderDialog draws the modal box: a rounded panel bordered in the dialog
+// accent (the theme primary unless the caller set one), with the title above the
+// body and one column left of it. The box is no wider than what it holds needs,
+// down to leastDialog.
 func (s *Shell) renderDialog() string {
-	dw := s.dialogOuterWidth(s.dialogWide)
 	accent := s.dialogAccent
 	if accent == nil {
 		accent = style.Primary
 	}
+	from, to := accentEnds(accent)
+	border := style.Blend(accent, style.BgPanel, 0.25)
 	if s.dialogP < 1 {
-		accent = style.Blend(style.BgBase, accent, max(s.dialogP, 0))
+		p := max(s.dialogP, 0)
+		border = style.Blend(style.BgBase, border, p)
+		from, to = style.Blend(style.BgPanel, from, p), style.Blend(style.BgPanel, to, p)
 	}
 	body := s.dialogBody
 	l := s.layout(body)
@@ -309,31 +337,44 @@ func (s *Shell) renderDialog() string {
 		off := min(max(s.dialogScroll, 0), len(lines)-l.bodyRows)
 		body = strings.Join(lines[off:off+l.bodyRows], "\n")
 		footer = s.scrollFooter(len(lines)-off-l.bodyRows, len(lines))
+	} else {
+		body = s.wrapDialogBody(body)
+		need := max(lipgloss.Width(body), lipgloss.Width(title), leastDialog-6)
+		for _, row := range tailRows(s.dialogButtons, footer, inner) {
+			need = max(need, ansi.StringWidth(strings.TrimLeft(row, " "))+buttonMargin)
+		}
+		inner = min(inner, need)
 	}
 	if l.noFooter {
 		footer = ""
 	}
-	tail := buttonRows(s.dialogButtons, inner)
-	if footer != "" {
-		tail = append(tail, strings.Split(s.wrapDialogFooter(footer), "\n")...)
-	}
-	if len(tail) > 0 {
-		// Padded to the widest footer, so the box keeps its height at every offset.
-		pad := strings.Repeat("\n", max(l.footerRows-len(tail), 0))
-		body += strings.Repeat("\n", 1+l.footerGap) + strings.Join(tail, "\n") + pad
-	}
+	var rows []string
 	if l.titleRows > 0 {
-		title = lipgloss.NewStyle().Bold(true).Foreground(accent).Render(title)
-		if rest := inner - ansi.StringWidth(title) - 1; l.titleRows == 1 && rest > 0 {
-			title += " " + widget.Filler(rest, accent)
+		for _, line := range strings.Split(title, "\n") {
+			rows = append(rows, lipgloss.NewStyle().Bold(true).Render(style.GradientBetween(line, from, to)))
 		}
-		body = title + strings.Repeat("\n", 1+l.titleGap) + body
+		// The title has a column more than the body on both sides.
+		if rest := inner + 1 - ansi.StringWidth(title); l.titleRows == 1 && rest > 1 {
+			rows[0] += " " + widget.Filler(rest, from, to)
+		}
+		rows = append(rows, make([]string, l.titleGap)...)
 	}
-	return hit.Area("scroll:dialog", card(accent, dw, 2, body))
+	for _, line := range strings.Split(body, "\n") {
+		rows = append(rows, " "+line)
+	}
+	if tail := tailRows(s.dialogButtons, footer, inner); len(tail) > 0 {
+		rows = append(rows, make([]string, l.footerGap)...)
+		for _, line := range tail {
+			rows = append(rows, " "+line)
+		}
+		// Padded to the widest footer, so the box keeps its height at every offset.
+		rows = append(rows, make([]string, max(l.footerRows-len(tail), 0)+l.endGap)...)
+	}
+	return hit.Area("scroll:dialog", Card(border, inner+6, 1, strings.Join(rows, "\n")))
 }
 
-// card is content on a raised box w cells wide, border and padding included.
-func card(accent color.Color, w, pad int, content string) string {
+// Card is content on a raised box w cells wide, border and padding included.
+func Card(accent color.Color, w, pad int, content string) string {
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).BorderForeground(accent).
 		BorderBackground(style.BgPanel).Background(style.BgPanel).
@@ -345,7 +386,7 @@ func card(accent color.Color, w, pad int, content string) string {
 // wider than this.
 const (
 	menuIndent = 2
-	menuWidest = 72
+	menuWidest = 78
 )
 
 // SetMenu sets (or clears, when empty) the menu drawn over the command bar.
@@ -355,8 +396,8 @@ func (s *Shell) SetMenu(view string) { s.menu = view }
 // MenuSize is the room inside a menu: the columns it is wide and the most rows
 // it can show.
 func (s *Shell) MenuSize() (int, int) {
-	// 2 of border, 2 of padding.
-	return max(min(s.width-2*menuIndent, menuWidest)-4, 1), max(s.height-s.bottomRows()-topRows-2, 1)
+	// 2 of border.
+	return max(min(s.width-2*menuIndent, menuWidest)-2, 1), max(s.height-s.bottomRows()-topRows-2, 1)
 }
 
 func (s *Shell) renderMenu() string {
@@ -366,7 +407,7 @@ func (s *Shell) renderMenu() string {
 	for i, ln := range lines {
 		lines[i] = padLine(ln, w)
 	}
-	return card(style.Primary, w+4, 1, strings.Join(lines, "\n"))
+	return Card(style.Blend(style.Primary, style.BgPanel, 0.25), w+2, 0, strings.Join(lines, "\n"))
 }
 
 // DialogSize returns the interior content budget of the modal dialog:

@@ -18,10 +18,12 @@ import (
 // Column is one column of a table.
 type Column struct {
 	Title  string
-	Min    int // the cells it asks for at least
-	Weight int // its share of what is left over
-	Drop   int // above 0, hidden when the pane is short, the lowest first
-	Tint   color.Color
+	Min    int         // the cells it asks for at least
+	Weight int         // its share of what is left over
+	Drop   int         // above 0, hidden when the pane is short, the lowest first
+	Tint   color.Color // nil for a name: Fg, and Primary in bold when selected
+	Lit    color.Color // instead of Tint on the selected row
+	Bold   bool        // on the selected row
 	Center bool
 }
 
@@ -151,7 +153,7 @@ func (l *List) tableRow(m list.Model, index int, it Item) string {
 	switch {
 	case selected && !dim && (mono || !l.unfocused):
 		accent := SelectedStyle(!l.unfocused).GetBorderLeftForeground()
-		bar = lipgloss.NewStyle().Foreground(accent).Render(lipgloss.ThickBorder().Left)
+		bar = lipgloss.NewStyle().Foreground(accent).Render(icons.Bar())
 	case !selected && index == l.trailFrom && l.trail < 1:
 		bar = lipgloss.NewStyle().Foreground(style.Blend(style.Secondary, style.BgBase, l.trail)).Render(icons.ASCII("▏"))
 	}
@@ -170,13 +172,8 @@ func (l *List) tableRow(m list.Model, index int, it Item) string {
 		case p.col == 0:
 			text = it.TitleText
 		}
-		base := lipgloss.NewStyle().Foreground(style.Fg).Bold(selected && !dim && !l.unfocused)
-		switch {
-		case dim:
-			base = base.Foreground(style.Muted)
-		case c.Tint != nil:
-			base = base.Foreground(c.Tint)
-		}
+		base := lipgloss.NewStyle().Foreground(l.cellColor(c, selected, dim)).
+			Bold(selected && !dim && !l.unfocused && (c.Bold || c.Tint == nil))
 		// Only a cell the filter looked through shows what it found.
 		marked := words
 		if !strings.Contains(searched, strings.Map(unicode.ToLower, text)) {
@@ -185,6 +182,21 @@ func (l *List) tableRow(m list.Model, index int, it Item) string {
 		b.WriteString(fit(paintCell(text, marked, base), p.w, c.Center))
 	}
 	return b.String()
+}
+
+// cellColor is what a cell of column c is written in.
+func (l *List) cellColor(c Column, selected, dim bool) color.Color {
+	switch {
+	case dim:
+		return style.Muted
+	case selected && c.Lit != nil:
+		return c.Lit
+	case c.Tint != nil:
+		return c.Tint
+	case selected && !l.unfocused:
+		return style.Primary
+	}
+	return style.Fg
 }
 
 // paintCell styles a cell and underlines the filter's words in it. A cell that

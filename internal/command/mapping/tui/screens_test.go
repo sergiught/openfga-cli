@@ -220,11 +220,11 @@ func TestUnsavedEditsKeepsEscCancelAt60x16(t *testing.T) {
 	h.resize(60, 16)
 	h.press("ctrl+c")
 	v := h.view()
-	if !strings.Contains(v, "Unsaved edits") {
+	if !strings.Contains(v, "Save before you quit?") {
 		t.Fatalf("no quit prompt:\n%s", v)
 	}
-	// The status row also names the keys; the dialog's own rows are the ones
-	// between the box's sides.
+	// The status row names the keys; the dialog's own rows, the ones between
+	// the box's sides, hold the buttons.
 	var box []string
 	for _, row := range strings.Split(v, "\n") {
 		if strings.Contains(row, "│") {
@@ -232,8 +232,11 @@ func TestUnsavedEditsKeepsEscCancelAt60x16(t *testing.T) {
 		}
 	}
 	dlg := strings.Join(box, "\n")
-	if !strings.Contains(dlg, "Cancel esc") || !strings.Contains(dlg, "Discard") || !strings.Contains(dlg, "Save") {
-		t.Fatalf("the dialog drops a key:\n%s", v)
+	if !strings.Contains(dlg, "❯ Cancel") || !strings.Contains(dlg, "Discard") || !strings.Contains(dlg, "  Save  ") {
+		t.Fatalf("the dialog drops a button:\n%s", v)
+	}
+	if rows := strings.Split(v, "\n"); !strings.Contains(rows[len(rows)-1], "esc cancel") {
+		t.Fatalf("the status row drops esc cancel:\n%s", v)
 	}
 	for i, row := range strings.Split(h.view(), "\n") {
 		if lipgloss.Width(row) > 60 {
@@ -308,7 +311,7 @@ func TestSaveRaisesOneToast(t *testing.T) {
 	if n := len(h.w.toasts.Levels()); n != 1 {
 		t.Fatalf("%d toasts after one save:\n%s", n, h.toastText())
 	}
-	if got := h.toastText(); !strings.Contains(got, flat("saved")) || !strings.Contains(got, flat("wrote model.fga beside it")) {
+	if got := h.toastText(); !strings.Contains(got, flat("Saved")) || !strings.Contains(got, flat("wrote model.fga beside it")) {
 		t.Fatalf("the one toast lost a half: %q", got)
 	}
 }

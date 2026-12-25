@@ -169,9 +169,12 @@ func walkStates(t *testing.T) map[string]walkState {
 
 		// Model
 		"weighted graph": on(walkData, secModel, keys("v")),
-		"card expanded":  on(walkData, secModel, keys("tab", "enter")),
-		"editor":         on(walkData, secModel, keys("e", "esc")),
-		"editor insert":  on(walkData, secModel, keys("e", "i")),
+		// The first type has no relations, so the second tab reaches one
+		// whose card expands.
+		"detail Model":  on(walkData, secModel, keys("tab", "tab")),
+		"card expanded": on(walkData, secModel, keys("tab", "tab", "enter")),
+		"editor":        on(walkData, secModel, keys("e", "esc")),
+		"editor insert": on(walkData, secModel, keys("e", "i")),
 		"discard the editor?": on(walkData, secModel, keys("e", "i", "z", "esc"), func(t *testing.T, m Model) Model {
 			nm, _ := m.pressSection(secTuples)
 			return nm.(Model)
@@ -227,7 +230,7 @@ func walkStates(t *testing.T) map[string]walkState {
 		}),
 		"deleted tuple": on(walkData, secTuples, keys("d", "y"), func(t *testing.T, m Model) Model {
 			return feed(t, m, tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), deleted: true,
-				key: openfga.TupleKey{User: "user:00", Relation: "viewer", Object: "document:roadmap"}, label: "user:00 viewer document:roadmap"})
+				key: openfga.TupleKey{User: "user:00", Relation: "viewer", Object: "document:roadmap"}})
 		}),
 
 		// Palette, help, sidebar
@@ -303,7 +306,9 @@ func state(m Model) string {
 	}
 	return fmt.Sprint(m.section, m.focus, m.panelFocus, m.compact, m.detailFull, m.editing, m.filterTyping(),
 		m.confirm != nil, m.formKind, m.helpOpen, m.pal != nil, m.showRes, m.opt.view, m.opt.cursor,
-		m.editorOpen, m.qmode, m.qform.FocusedIndex(), m.apiLogSel, m.apiLogTab, m.wb.treeSel, row, m.status)
+		m.editorOpen, m.qmode, m.qform.FocusedIndex(), m.apiLogSel, m.apiLogTab, m.wb.treeSel, row, m.status,
+		// A narrow diagram marks its selected card by colour alone.
+		m.graphSel)
 }
 
 // mode is all that the frame's own regions go by.
@@ -425,10 +430,21 @@ func inert(m Model, id string) string {
 		return "the selected request"
 	case id == fmt.Sprintf("do:opt-row:%d", m.opt.cursor):
 		return "the cursor is on the row; its box is what accepts it"
+	case strings.HasPrefix(id, cardID) && !m.hasRelations(m.graphSel) && cardType(m, id) == m.graphSel:
+		return "the selected type has nothing to expand"
 	case id == "do:dialog-outside" && m.formNote:
 		return "the form keeps what was typed and already says so"
 	}
 	return ""
+}
+
+// cardType is the type drawn by the card whose region is id.
+func cardType(m Model, id string) string {
+	i, err := strconv.Atoi(strings.TrimPrefix(id, cardID))
+	if err != nil || i >= len(m.graphBounds) {
+		return ""
+	}
+	return m.graphBounds[i].Type
 }
 
 // sample thins the rows of a list to the first two and the last: one code
@@ -640,7 +656,7 @@ func TestPressFromTheSidebarEntersThePanel(t *testing.T) {
 		{"query allowed", "do:mode:1"},
 		{"query allowed", "field:query:0"},
 		{"query allowed", "do:action:Run the query"},
-		{"query allowed", "do:action:Why: show the resolution"},
+		{"query allowed", "key:w"},
 		{"API Logs", "do:tab:1"},
 		{"API Logs", "do:log:1"},
 		{"editor error", "do:editor-error"},

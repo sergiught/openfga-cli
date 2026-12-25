@@ -2,6 +2,7 @@ package playground
 
 import (
 	"image/color"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -13,21 +14,14 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
-
-// resTab is one of the why tree's two views, filled when it is the one shown.
-func resTab(label string, on bool) string {
-	if on {
-		return style.Badge(label, style.Primary)
-	}
-	return lipgloss.NewStyle().Padding(0, 1).Foreground(style.Faintc).Render(label)
-}
 
 // resHeader builds the resolution-view header line: the checked tuple, the two
 // views as tabs and, at the right edge, the way out.
 func (m Model) resHeader() string {
-	views := hit.Mark("do:path:full", resTab(resToggleFull, !m.resPathOnly)) + resHeaderSep +
-		hit.Mark("do:path:acl", resTab(resTogglePath, m.resPathOnly))
+	views := hit.Mark("do:path:full", widget.Tab(resToggleFull, !m.resPathOnly)) +
+		hit.Mark("do:path:acl", widget.Tab(resTogglePath, m.resPathOnly))
 	cross := "×"
 	if icons.Current() == icons.ModeOff {
 		cross = "x"
@@ -299,7 +293,7 @@ func (m *Model) setResult(r queryResultMsg) {
 // high: the query's progress, its error or answer, and then the recent questions
 // in the rows that leaves. onForm is that the fields already say the error.
 func (m Model) answerView(w, rows int, onForm bool) string {
-	bar, _ := m.bodyButtons(w)
+	bar := m.runRow()
 	body := rows
 	if bar != "" {
 		body--
@@ -315,6 +309,9 @@ func (m Model) answerView(w, rows int, onForm bool) string {
 	gap := 0
 	if len(out) > 0 {
 		gap = 1
+		if rows-len(out)-3 >= min(len(m.history), 5) {
+			gap = 2
+		}
 	}
 	if recent := m.recentRows(w, rows-len(out)-gap); len(recent) > 0 {
 		out = append(out, make([]string, gap)...)
@@ -370,25 +367,30 @@ func (m Model) recentRows(w, rows int) []string {
 		objectW = max(objectW, lipgloss.Width(safeText(object)))
 	}
 	// Wider apart where there is room; no columns where the names need it all.
-	gap := 4
-	for gap > 1 && markW+userW+relationW+objectW+3*gap+2 > w {
+	gap := 6
+	for gap > 1 && markW+userW+relationW+objectW+2*gap+3 > w {
 		gap--
 	}
-	columns := markW+userW+relationW+objectW+3*gap+2 <= w
+	columns := markW+userW+relationW+objectW+2*gap+3 <= w
+	asked := m.askedRecently()
 	lines := make([]string, view)
 	for i := range lines {
 		h := m.history[top+i]
 		mark := h.mark()
 		line := " " + strings.Repeat(" ", markW-lipgloss.Width(mark)) + mark + " "
 		if user, relation, object := histParts(h); columns {
-			line += strings.Repeat(" ", gap-1) +
+			line += " " +
 				padRight(viz.Fg(style.TupleUser, safeText(user)), userW+gap) +
 				padRight(viz.Fg(style.TupleRelation, safeText(relation)), relationW+gap) +
 				viz.Fg(style.TupleObject, safeText(object))
 		} else {
 			line += histRow(h)
 		}
-		lines[i] = hit.Mark("do:recent:"+itoa(top+i), padRight(ansi.Truncate(line, w, "…"), w))
+		line = padRight(ansi.Truncate(line, w, "…"), w)
+		if top+i == asked {
+			line = style.TintRows(line, w, style.BgPanel)
+		}
+		lines[i] = hit.Mark("do:recent:"+itoa(top+i), line)
 	}
 	label := "Recent"
 	if left := len(m.history) - view; left > 0 {
@@ -396,6 +398,17 @@ func (m Model) recentRows(w, rows int) []string {
 	}
 	area := hit.Area("scroll:recent", strings.Join(lines, "\n"))
 	return append([]string{style.SubLabel(label, w, style.Faintc)}, strings.Split(area, "\n")...)
+}
+
+// askedRecently is the recent question whose answer is on screen, or -1.
+func (m Model) askedRecently() int {
+	if !m.resultShown() {
+		return -1
+	}
+	r := m.result
+	return slices.IndexFunc(m.history, func(h histEntry) bool {
+		return h.mode == r.mode && h.vals == r.vals && sameContext(h.qctx, r.qctx)
+	})
 }
 
 // pressRecent asks a recent question again.

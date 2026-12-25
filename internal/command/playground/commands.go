@@ -212,7 +212,6 @@ type modelAppliedMsg struct {
 
 type tupleWrittenMsg struct {
 	origin  mutationOrigin
-	label   string
 	deleted bool
 	err     error
 	key     openfga.TupleKey
@@ -694,7 +693,7 @@ func writeTupleCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigi
 		if err := cl.Tuples.Write(ctx, req, openfga.WithStore(origin.storeID), openfga.WithAuthorizationModel(origin.modelID)); err != nil {
 			return tupleWrittenMsg{origin: origin, key: key, err: err, deleted: del}
 		}
-		return tupleWrittenMsg{origin: origin, key: key, label: fga.FormatTuple(key), deleted: del}
+		return tupleWrittenMsg{origin: origin, key: key, deleted: del}
 	}
 }
 

@@ -72,7 +72,7 @@ func TestModelOpenedDuringTheCardRiseKeepsItsOffset(t *testing.T) {
 		name string
 		g    fga.Graph
 		h    int
-	}{{"github (small)", githubSampleGraph(t), 10}, {"large (selected card)", largeGraph(), 11}, {"no relations (no selection)", fga.Graph{Types: []fga.TypeNode{{Name: "user"}, {Name: "bot"}}}, 10}} {
+	}{{"github (small)", githubSampleGraph(t), 10}, {"large (selected card)", largeGraph(), 11}, {"no relations", fga.Graph{Types: []fga.TypeNode{{Name: "user"}, {Name: "bot"}}}, 10}} {
 		m := newTestModel()
 		m, _ = m.Update(tea.WindowSizeMsg{Width: 41, Height: c.h})
 		var enter, load tea.Cmd
@@ -84,6 +84,9 @@ func TestModelOpenedDuringTheCardRiseKeepsItsOffset(t *testing.T) {
 				return min(firstVisibleRow(mm.graphVP.GetContent(), mm.graphVP.Width()), mm.graphMaxOffset())
 			}
 			b, _ := mm.cardBounds(mm.graphSel)
+			if b.Y+b.H <= mm.graphVP.Height() {
+				return 0 // a card in view from the top moves nothing
+			}
 			return min(b.Y, mm.graphMaxOffset())
 		}
 		om := m.(Model)
@@ -110,10 +113,8 @@ func TestModelOpenedDuringTheCardRiseKeepsItsOffset(t *testing.T) {
 		if got := mm.graphVP.YOffset(); got != want(mm) {
 			t.Errorf("%s: settled at %d, want %d", c.name, got, want(mm))
 		}
-		if c.g.Types != nil && mm.graphSel == "" {
-			if row := strings.Split(ansi.Strip(mm.graphVP.View()), "\n")[0]; strings.TrimSpace(row) == "" {
-				t.Errorf("%s: first viewport row is blank", c.name)
-			}
+		if strings.TrimSpace(ansi.Strip(mm.graphVP.View())) == "" {
+			t.Errorf("%s: nothing of the diagram in view", c.name)
 		}
 	}
 }
@@ -157,8 +158,8 @@ func TestGraphPanIsClampedAfterExpandAndCollapse(t *testing.T) {
 // With no model on screen, or with the diagram covered by another view, there
 // is no position in it to report.
 func TestModelFooterPositionNeedsTheDiagram(t *testing.T) {
-	m := openSample(t, "github", 100, 30).(Model)
-	if !strings.Contains(m.positionText(), "type ") {
+	m := openSample(t, "github", 60, 30).(Model)
+	if !strings.Contains(m.positionText(), "scroll") {
 		t.Fatalf("setup: %q", m.positionText())
 	}
 	for _, view := range []optView{optBench, optReview} {

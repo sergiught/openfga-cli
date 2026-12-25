@@ -567,7 +567,9 @@ func TestAResizeGivesTheFocusBack(t *testing.T) {
 func TestTheWheelScrollsTheDiagramOnlyOverIt(t *testing.T) {
 	m := clickID(t, playground(t, 100, 10), nav(secModel))
 	_, barY := regionAt(t, m, "bar")
-	// It opens a row down, to have the selected card whole.
+	// Names only fit the pane; the open card is taller, and the diagram goes
+	// down to have it whole.
+	m = press(t, m, "enter")
 	at := m.graphTarget
 	for _, y := range []int{0, barY} {
 		for _, b := range []tea.MouseButton{tea.MouseWheelDown, tea.MouseWheelRight} {

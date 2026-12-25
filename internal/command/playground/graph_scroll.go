@@ -1,7 +1,6 @@
 package playground
 
 import (
-	"image/color"
 	"math"
 	"strconv"
 	"strings"
@@ -10,7 +9,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
-	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 )
@@ -25,31 +23,11 @@ const (
 // graphOpts is the diagram state handed to the renderer.
 func (m *Model) graphOpts() fga.DiagramOptions {
 	w, _ := m.sh.MainSize()
-	// Mono has no tint; its selected card has a heavy frame.
-	var fill color.Color
-	if style.Active.Name != "mono" {
-		fill = style.BgRaised
-	}
 	return fga.DiagramOptions{
 		Expanded: m.graphExpanded, Selected: m.graphSel, Width: w, ViewportHeight: m.graphBodyHeight(),
-		FocusEdges: m.graphFocusEdges, Anim: m.graphAnim(), SelectedFill: fill,
+		FocusEdges: m.graphFocusEdges, Anim: m.graphAnim(),
 		Mark: func(k int, line string) string { return hit.Mark(cardID+strconv.Itoa(k), line) },
 	}
-}
-
-// fitGraphExpansion expands every card when the diagram then fits the pane,
-// and shows names only when it does not, until the user expands or collapses
-// something.
-func (m *Model) fitGraphExpansion() {
-	if !m.graphAutoExpand {
-		return
-	}
-	opts := m.graphOpts()
-	opts.Expanded = fga.ExpandAll(m.graph)
-	if m.graph.DiagramWidth(opts) > opts.Width {
-		opts.Expanded = map[string]bool{}
-	}
-	m.graphExpanded = opts.Expanded
 }
 
 // graphAnim is the diagram's current motion frame, or nil when nothing
@@ -83,7 +61,6 @@ func (m *Model) renderGraph() string {
 		return m.pinGraphHeader(m.graph.RenderWeightedCached(m.graphCache))
 	}
 	h := m.graphBodyHeight()
-	m.fitGraphExpansion()
 	out, bounds := m.graph.RenderDiagramCached(m.graphCache, m.graphOpts())
 	m.graphBounds = bounds
 	body := m.pinGraphHeader(out)
@@ -92,12 +69,25 @@ func (m *Model) renderGraph() string {
 		// layout assumed (first render, resize, focus hint toggled): lay out
 		// again for the height actually left. The legend doesn't depend on
 		// the height, so once is enough.
-		m.fitGraphExpansion()
 		out, m.graphBounds = m.graph.RenderDiagramCached(m.graphCache, m.graphOpts())
 		body = m.pinGraphHeader(out)
 	}
 	m.fitGraphDetail()
-	return body
+	pad := m.graphLead()
+	for i := range m.graphBounds {
+		m.graphBounds[i].Y += pad
+	}
+	return strings.Repeat("\n", pad) + body
+}
+
+// graphLead is the blank rows above the diagram: one shorter than its room sits
+// in the middle of it, or where opening or closing a card leaves the title still.
+func (m *Model) graphLead() int {
+	room := max(0, m.graphVP.Height()-m.graphCache.Rows())
+	if m.graphHeld {
+		return min(max(0, m.graphTop-m.graphHeaderHeight()), room)
+	}
+	return room / 2
 }
 
 // fitGraphDetail takes rows off the bottom of the diagram for the selected
@@ -111,10 +101,25 @@ func (m *Model) fitGraphDetail() {
 	// The settled height: a frame of the card rise leaves cards out or a row
 	// low, and the panel must not move while it plays.
 	card, _ := m.cardBounds(m.graphSel)
-	m.graphDetailRows = graphDetailRows(len(m.graphDetail(w)), m.graphBodyHeight(), m.graphCache.Rows(), card.H)
+	lines, avail, diagram := len(m.graphDetail(w)), m.graphBodyHeight(), m.graphCache.Rows()
+	// Room for the longest definition keeps the panel's height, and so the
+	// cards, from moving with the selection.
+	if lines > 0 {
+		if longest := m.longestDefinition(w); avail-diagram-1 >= longest+definitionRows {
+			lines = max(lines, longest)
+		}
+	}
+	m.graphDetailRows = graphDetailRows(lines, avail, diagram, card.H)
 	if m.graphDetailRows > 0 {
-		// One row stays blank between the diagram and the panel.
-		m.graphVP.SetHeight(m.graphBodyHeight() - m.graphDetailRows - 1)
+		// One row stays blank between the diagram and the panel, and one under
+		// the panel: unless that row is what makes the diagram scroll, or what
+		// cuts the selected card.
+		blank := 1
+		left := avail - m.graphDetailRows - 1
+		if diagram < left || diagram > left && left > max(card.H, graphDetailMinGraph) {
+			blank = 2
+		}
+		m.graphVP.SetHeight(avail - m.graphDetailRows - blank)
 	}
 }
 
@@ -194,7 +199,8 @@ func (m *Model) graphBodyHeight() int {
 	return max(1, h-m.graphHeaderHeight())
 }
 
-// graphIsSmall reports whether a model is small enough to open fully expanded.
+// graphIsSmall reports whether a model is small enough to open with every
+// type's lines drawn.
 func graphIsSmall(g fga.Graph) bool {
 	rels := 0
 	for _, t := range g.Types {
@@ -204,31 +210,26 @@ func graphIsSmall(g fga.Graph) bool {
 }
 
 // initGraphState resets selection and expansion for the active view: small
-// models open expanded if that fits the pane, with the first card that has
-// relations selected; large ones compact with the first card selected; and the
-// weighted view carries no diagram state.
+// models open on the type that builds on the most others, large ones on the
+// first with relations, and the weighted view carries no diagram state.
 func (m *Model) initGraphState() {
 	m.graphSel, m.graphExpanded, m.graphBounds, m.graphFocusEdges = "", nil, nil, false
-	m.graphAutoExpand, m.graphDetailOf, m.graphDetailTop = false, "", 0
+	m.graphDetailOf, m.graphDetailTop, m.graphHeld = "", 0, false
 	if m.graphView == 1 || len(m.graph.Types) == 0 {
 		return
 	}
-	if graphIsSmall(m.graph) {
-		m.graphAutoExpand = true
-		m.renderGraph()
-		for _, b := range m.graphBounds {
-			if m.hasRelations(b.Type) {
-				m.graphSel = b.Type
-				break
-			}
-		}
-		return
-	}
+	small := graphIsSmall(m.graph)
 	m.graphExpanded = map[string]bool{}
-	m.graphFocusEdges = true
+	m.graphFocusEdges = !small
 	m.renderGraph()
-	if len(m.graphBounds) > 0 {
-		m.graphSel = m.graphBounds[0].Type
+	for _, b := range m.graphBounds {
+		if m.graphSel != "" && !m.hasRelations(b.Type) {
+			continue
+		}
+		m.graphSel = b.Type
+		if !small && m.hasRelations(b.Type) {
+			break
+		}
 	}
 }
 
@@ -380,9 +381,14 @@ func (m *Model) toggleGraphCard() {
 	if m.graphExpanded == nil {
 		m.graphExpanded = map[string]bool{}
 	}
-	m.graphAutoExpand = false
 	m.graphExpanded[m.graphSel] = !m.graphExpanded[m.graphSel]
-	m.graphVP.SetContent(m.renderGraph())
+	body := m.renderGraph()
+	if b, ok := m.cardBounds(m.graphSel); ok {
+		m.graphTop = row - (b.Y - m.graphLead())
+		m.graphHeld = true
+		body = m.renderGraph()
+	}
+	m.graphVP.SetContent(body)
 	// The diagram may have narrowed under the pan.
 	m.graphVP.SetXOffset(m.graphVP.XOffset())
 	if b, ok := m.cardBounds(m.graphSel); ok {
@@ -397,7 +403,6 @@ func (m *Model) toggleGraphCard() {
 
 // toggleGraphAll collapses every card when all are expanded, else expands all.
 func (m *Model) toggleGraphAll() {
-	m.graphAutoExpand = false
 	all := true
 	for _, t := range m.graph.Types {
 		if len(t.Relations) > 0 && !m.graphExpanded[t.Name] {

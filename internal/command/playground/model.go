@@ -243,10 +243,11 @@ func (m *Model) dropAnswers() {
 // exactly what is affected; detail is an optional faint note below it. run
 // performs the action when confirmed and may mutate the model and return a cmd.
 type confirmAction struct {
-	action  string
-	subject string
-	detail  string
-	styled  string // subject drawn in its own colours; "" uses the warning colour
+	title   string // the question
+	action  string // what a yes does: its first word is the button
+	subject string // what it is done to, and "" when the title says it all
+	styled  string // subject in its own colours
+	detail  string // what follows from it
 	require string
 	input   string
 	run     func(m *Model) tea.Cmd
@@ -255,6 +256,12 @@ type confirmAction struct {
 	// confirm's opening on its prompt.
 	scroll   int
 	scrolled bool
+}
+
+// verb is the button that says yes.
+func (c *confirmAction) verb() string {
+	verb, _, _ := strings.Cut(c.action, " ")
+	return verb
 }
 
 // Model is the task-pilot-style playground model.
@@ -493,9 +500,6 @@ type Model struct {
 	graphSel      string
 	graphExpanded map[string]bool
 	graphBounds   []fga.CardBounds
-	// graphAutoExpand is set while the expansion was chosen to suit the pane
-	// and not by the user, so a resize may choose again.
-	graphAutoExpand bool
 	// graphHeader is the active view's legend, split off the render and
 	// pinned above the graph viewport so scrolling never hides it.
 	graphHeader string
@@ -503,7 +507,11 @@ type Model struct {
 	// with none; graphDetailTop is its first line in view, and graphDetailOf
 	// the type that was scrolled.
 	graphDetailRows, graphDetailTop int
-	graphDetailOf                   string
+	// graphTop is the pane row the diagram starts on while graphHeld, which is
+	// from a card opening or closing until the next model or window size.
+	graphTop      int
+	graphHeld     bool
+	graphDetailOf string
 	// graphCache keeps the routed diagram so moving the selection redraws
 	// without re-routing edges. A pointer, so Model copies share it.
 	graphCache *fga.DiagramCache
@@ -602,7 +610,6 @@ type Model struct {
 	resFromAssert bool
 	assertExplain bool
 	resPathOnly   bool // collapse to just the granting branch (ACL path) vs full tree
-	resNodes      int  // boxes drawn in resVP
 	resCut        bool // not every branch of resTree was checked
 
 	// full-panel form takeover
@@ -847,9 +854,6 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		fl.list.HideTitleBar()
 		fl.list.SetFilterPlaceholder(fl.placeholder)
 	}
-	// Tuples has two filters: "/" narrows the rows already loaded, "f" re-reads
-	// from the server. Name them apart here so they don't read as one key.
-	m.tuplesList.SetFilterPrompt("filter: ")
 	// d is delete in these sections, so it (and u) must never page the list.
 	// Changes has no d command and keeps them.
 	for _, l := range []*uilist.List{m.profilesList, m.storesList, m.tuplesList, m.assertionsList} {
@@ -1311,9 +1315,6 @@ func (m *Model) resize() {
 	}
 	// Resolution viewport: below the header line and its blank row.
 	rh := h - 1 - resGap(h)
-	if h >= buttonsMin {
-		rh-- // the row of buttons under it
-	}
 	if rh < 1 {
 		rh = 1
 	}
@@ -1379,7 +1380,6 @@ func (m *Model) refreshResVP() {
 	if m.resPathOnly {
 		tree = fga.GrantedPath(tree)
 	}
-	m.resNodes = fga.ResolutionNodes(tree)
 	body := lipgloss.Wrap(style.Faint.Render("no granting path — this relation doesn't resolve to the user"), m.resVP.Width(), "")
 	if tree != nil {
 		body = fga.RenderResolution(tree, user, object, relation)

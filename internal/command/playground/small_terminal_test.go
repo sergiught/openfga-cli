@@ -58,7 +58,9 @@ func TestWriteTupleHintLine(t *testing.T) {
 	m.section = secTuples
 	nm, _ := m.enterForm(formWriteTuple)
 	view := ansi.Strip(nm.(Model).View().Content)
-	if !strings.Contains(view, "tab/↑↓ move · enter next") ||
+	rows := strings.Split(view, "\n")
+	status := rows[len(rows)-1]
+	if !strings.Contains(status, "ctrl+s save   tab next   esc cancel") ||
 		!strings.Contains(view, "Write     ") {
 		t.Fatalf("Write Tuple hint missing:\n%s", view)
 	}
@@ -113,7 +115,7 @@ func TestFilterTuplesLongReasonKeepsHint(t *testing.T) {
 // At 40x10 the Write Tuple and Filter Tuples dialogs keep both borders and
 // leave the status row alone.
 func TestTupleDialogsFitAtMinimumSize(t *testing.T) {
-	for _, kind := range []formKind{formWriteTuple, formTupleFilter} {
+	for kind, verb := range map[formKind]string{formWriteTuple: "save", formTupleFilter: "apply"} {
 		m := sizedModel(t, 40, 10)
 		m.section = secTuples
 		nm, _ := m.enterForm(kind)
@@ -124,7 +126,7 @@ func TestTupleDialogsFitAtMinimumSize(t *testing.T) {
 		if v := strings.Join(rows, "\n"); !strings.Contains(v, "╭") || !strings.Contains(v, "╰") {
 			t.Errorf("kind %v: a dialog border is missing:\n%s", kind, v)
 		}
-		if last := strings.TrimSpace(rows[len(rows)-1]); !strings.HasPrefix(last, "› ctrl+k") || !strings.Contains(last, "TUPLES") {
+		if last := strings.TrimSpace(rows[len(rows)-1]); last != "› ctrl+k  ctrl+s "+verb+"  esc cancel" {
 			t.Errorf("kind %v: status row overdrawn: %q", kind, last)
 		}
 	}

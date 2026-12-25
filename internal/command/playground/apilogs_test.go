@@ -23,6 +23,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -226,10 +227,10 @@ func TestAPILogTabSwitchesViewportContent(t *testing.T) {
 }
 
 func TestAPILogsBodyMarksSelectedRow(t *testing.T) {
-	// The selected row carries a thick left bar (lipgloss ThickBorder) so it is
-	// unambiguous which entry is selected.
+	// The selected row carries a left bar so it is unambiguous which entry is
+	// selected.
 	m := apiLogModel(sampleEntry(), sampleEntry())
-	if body := m.apiLogsBody(); !strings.Contains(body, "┃") {
+	if body := m.apiLogsBody(); !strings.Contains(body, icons.Bar()) {
 		t.Fatalf("expected the selected row to be marked with a bar:\n%s", body)
 	}
 }
@@ -904,7 +905,8 @@ func TestAPILogClearSaysHowMany(t *testing.T) {
 	} {
 		asked := open()
 		require.NotNil(t, asked.confirm, name)
-		assert.Contains(t, seen(asked), "Clear 3 requests from the API log?", name)
+		assert.Contains(t, seen(asked), "Clear the API log?", name)
+		assert.Contains(t, seen(asked), "It forgets 3 requests.", name)
 	}
 }
 
@@ -977,7 +979,7 @@ func TestAPILogResizeKeepsTheSelectionInView(t *testing.T) {
 		m = press(t, m, "down")
 	}
 	m = feed(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	assert.Regexp(t, `┃ .*/req-69`, seen(m))
+	assert.Regexp(t, `▎ \d\d:\d\d:\d\d +POST +/req-69`, seen(m))
 }
 
 func TestAPILogPanelHasTheWholePathAndQuery(t *testing.T) {
@@ -1008,13 +1010,34 @@ func TestAPILogTitleSaysWhenOnlyTheLastAreKept(t *testing.T) {
 		m = arrive(t, m, 0)
 		s := seen(m)
 		assert.Contains(t, s, "API Logs", "%v", size)
-		assert.Contains(t, s, "Clear x", "%v", size)
-		if size[0] > 40 {
-			assert.Contains(t, s, "last 200 requests", "%v", size)
-		} else {
-			assert.NotContains(t, s, "last 200", "%v", size)
-		}
+		assert.Contains(t, s, "Clear", "%v", size)
+		assert.Contains(t, regionIDs(m), "key:x", "%v", size)
+		assert.Contains(t, s, "last 200", "%v", size)
 	}
+
+	// Short of room, the count gives up its word before the button goes.
+	m := sized(t, longLog(t, 80, 24, apiLogHistory), 30, 10)
+	assert.Equal(t, "200", m.apiLogCount())
+}
+
+// The key and a press both change which section is shown.
+func TestAPILogTabsSwitchByKeyAndPress(t *testing.T) {
+	m := longLog(t, 150, 42, 1)
+	require.Equal(t, apiLogTabRespBody, m.apiLogTab, "setup: it opens on the response")
+	require.Contains(t, seen(m), `"objects"`)
+
+	m = press(t, m, "tab")
+	assert.Zero(t, m.apiLogTab)
+	assert.NotContains(t, seen(m), `"objects"`)
+	m = press(t, m, "shift+tab")
+	assert.Equal(t, apiLogTabRespBody, m.apiLogTab)
+	assert.Contains(t, seen(m), `"objects"`)
+
+	m = clickID(t, m, "do:tab:"+strconv.Itoa(apiLogTabReqBody))
+	assert.Equal(t, apiLogTabReqBody, m.apiLogTab)
+	assert.NotContains(t, seen(m), `"objects"`)
+	m = clickID(t, m, "do:tab:"+strconv.Itoa(apiLogTabRespBody))
+	assert.Contains(t, seen(m), `"objects"`)
 }
 
 func TestAPILogSaysWhenTheOpenRequestDropsOut(t *testing.T) {

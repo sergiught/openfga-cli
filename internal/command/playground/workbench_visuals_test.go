@@ -102,7 +102,7 @@ func TestResultsAppearOneAfterAnother(t *testing.T) {
 	}
 	_, sel, _ := m.wbTreeRowNodes()
 	lines, _, _ := m.wbTreeRowNodes()
-	if !strings.Contains(lines[sel], "┃") {
+	if !strings.Contains(lines[sel], "▎") {
 		t.Errorf("a selected hidden row keeps the cursor: %q", lines[sel])
 	}
 

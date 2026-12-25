@@ -19,14 +19,12 @@ import (
 type Button struct {
 	ID    string // its region; "key:"+Key when empty
 	Label string
-	Key   string // shown in the label by an underline, or after it
+	Key   string // underlined where it is a letter of the label
 
 	Main     bool // the one the screen is for: filled
 	Danger   bool // deletes something: red once it is the main one or focused
 	Focused  bool
 	Disabled bool // drawn faint, not pressable
-	Joined   bool // half of a pair: a heading keeps or drops it with the one before
-	Inert    bool // drawn as it is, but a press or the pointer does nothing to it
 }
 
 // View draws the button and marks it. Its width is the same in every state.
@@ -56,8 +54,8 @@ func (b Button) View() string {
 		}
 		left = caret + " "
 	}
-	s := base.Render(left) + label(b.Label, b.Key, base, fg) + base.Render(right)
-	if b.Disabled || b.Inert {
+	s := base.Render(left) + label(b.Label, b.Key, base) + base.Render(right)
+	if b.Disabled {
 		return s
 	}
 	id := b.ID
@@ -67,16 +65,14 @@ func (b Button) View() string {
 	return hit.Mark(id, s)
 }
 
-// label underlines the key's letter in text, or puts the key after it.
-func label(text, key string, base lipgloss.Style, fg color.Color) string {
+// label underlines the key's letter in text. A key that is no letter of it is
+// left to the status row.
+func label(text, key string, base lipgloss.Style) string {
 	if at := keyLetter(text, key); at >= 0 {
 		_, n := utf8.DecodeRuneInString(text[at:])
 		return base.Render(text[:at]) + base.Underline(true).Render(text[at:at+n]) + base.Render(text[at+n:])
 	}
-	if key == "" {
-		return base.Render(text)
-	}
-	return base.Render(text+" ") + base.Bold(false).Foreground(style.Blend(fg, style.Muted, 0.5)).Render(KeyName(key))
+	return base.Render(text)
 }
 
 // keyLetter is where a one-letter key stands in text, at the start of a word if
@@ -114,20 +110,30 @@ func KeyName(key string) string {
 	return icons.ASCII(key)
 }
 
-// ButtonRow puts buttons side by side, on as many rows of w cells as they need.
-func ButtonRow(bs []Button, w int) string {
+// Tab is one name of a strip of tabs, which touch: the one shown is filled with
+// the accent, the others stand on a quiet ground.
+func Tab(name string, on bool) string {
+	if on {
+		return style.Badge(" "+name+" ", style.Primary)
+	}
+	return lipgloss.NewStyle().Foreground(style.Muted).Background(style.BgRaised).Padding(0, 2).Render(name)
+}
+
+// ButtonRow puts buttons side by side, gap cells apart, on as many rows of w
+// cells as they need.
+func ButtonRow(bs []Button, w, gap int) string {
 	var rows []string
 	row, used := "", 0
 	for _, b := range bs {
 		v := b.View()
 		n := lipgloss.Width(v)
-		if used > 0 && used+1+n > w {
+		if used > 0 && used+gap+n > w {
 			rows = append(rows, row)
 			row, used = "", 0
 		}
 		if used > 0 {
-			row += " "
-			used++
+			row += strings.Repeat(" ", gap)
+			used += gap
 		}
 		row += v
 		used += n
@@ -149,7 +155,7 @@ func Scrollbar(height, total, offset int) string {
 	if last := total - height; last > 0 {
 		top = (min(max(offset, 0), last)*(height-thumb) + last/2) / last
 	}
-	bar, track := "▐", "│"
+	bar, track := "┃", "│"
 	if icons.Current() == icons.ModeOff {
 		bar, track = "#", "|"
 	}
@@ -176,8 +182,9 @@ func ScrollAt(y, height, total int) int {
 	return (y*last + (height-1)/2) / (height - 1)
 }
 
-// Filler is a run of slashes in accent, fading out to the right.
-func Filler(w int, accent color.Color) string {
+// Filler is a run of slashes on a panel, fading from one colour to another and
+// into the panel as it goes.
+func Filler(w int, from, to color.Color) string {
 	if w <= 0 {
 		return ""
 	}
@@ -188,15 +195,22 @@ func Filler(w int, accent color.Color) string {
 	if style.Active.Name == "mono" {
 		return strings.Repeat(slash, w)
 	}
-	const steps = 12
+	const steps = 24
 	var b strings.Builder
 	for i := range steps {
-		from, to := w*i/steps, w*(i+1)/steps
-		if from == to {
+		start, end := w*i/steps, w*(i+1)/steps
+		if start == end {
 			continue
 		}
-		c := style.Blend(accent, style.BgBase, 0.35+0.6*float64(i)/steps)
-		b.WriteString(lipgloss.NewStyle().Foreground(c).Render(strings.Repeat(slash, to-from)))
+		at := float64(i) / (steps - 1)
+		c := style.Blend(style.Blend(from, to, at), style.BgPanel, 0.45+0.4*at)
+		b.WriteString(lipgloss.NewStyle().Foreground(c).Render(strings.Repeat(slash, end-start)))
 	}
 	return b.String()
+}
+
+// BrandFiller is Filler in the theme's gradient.
+func BrandFiller(w int) string {
+	from, to, _ := style.GradientEnds()
+	return Filler(w, from, to)
 }

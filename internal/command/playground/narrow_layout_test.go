@@ -15,6 +15,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
@@ -98,17 +99,30 @@ func TestWideWindowKeepsTheDetailBesideTheList(t *testing.T) {
 }
 
 func TestNarrowFooterOffersTabOnlyWhenNarrow(t *testing.T) {
-	if got := footerStateText(narrowTuplesModel(t, 85)); !strings.Contains(got, "tab detail") {
+	// A section whose enter does something of its own names tab.
+	stores := func(width int) Model {
+		m := narrowTuplesModel(t, width)
+		m.section = secStores
+		return m
+	}
+	if got := footerStateText(stores(85)); !strings.Contains(got, "tab detail") {
 		t.Errorf("narrow footer must offer tab: %q", got)
 	}
-	if got := footerStateText(narrowTuplesModel(t, 120)); strings.Contains(got, "tab detail") {
+	if got := footerStateText(stores(120)); strings.Contains(got, "tab detail") {
 		t.Errorf("wide footer must not offer tab: %q", got)
 	}
+	// Tuples' enter opens the detail, so the row says that; tab works too.
 	m := narrowTuplesModel(t, 85)
+	if got := footerStateText(m); !strings.Contains(got, "↵ open details") {
+		t.Errorf("narrow footer must offer the detail: %q", got)
+	}
 	tm, _ := m.Update(key("tab"))
+	if !tm.(Model).detailFull {
+		t.Fatal("tab must open the detail")
+	}
 	got := footerStateText(tm.(Model))
-	if !strings.Contains(got, "esc list") || strings.Contains(got, "tab detail") {
-		t.Errorf("the open detail footer names esc, not tab: %q", got)
+	if !strings.Contains(got, "esc list") || strings.Contains(got, "tab detail") || strings.Contains(got, "open details") {
+		t.Errorf("the open detail footer names esc, not the way in: %q", got)
 	}
 }
 
@@ -230,6 +244,7 @@ func TestGraphLegendWrapsAtWidth100(t *testing.T) {
 	m.section = secModel
 	for _, view := range []int{0, 1} {
 		m.graphView = view
+		m.graphExpanded = fga.ExpandAll(m.graph) // the marks are in expanded cards
 		m.graphVP.SetContent(m.renderGraph())
 		w, _ := m.contentSize()
 		for _, l := range strings.Split(ansi.Strip(m.graphHeader), "\n") {
@@ -238,7 +253,7 @@ func TestGraphLegendWrapsAtWidth100(t *testing.T) {
 			}
 		}
 		h := ansi.Strip(m.graphHeader)
-		words := []string{"direct", "inherited", "cheap", "costly", "recursive"}
+		words := []string{"assigned", "implied", "inherited", "cheap", "costly", "recursive"}
 		if view == 1 {
 			words = []string{"relation", "direct group", "operator", "logical"}
 		}
@@ -254,10 +269,12 @@ func TestGraphLegendWrapsAtWidth100(t *testing.T) {
 }
 
 func TestHelpNamesTabOnlyWhenNarrow(t *testing.T) {
-	if h := ansi.Strip(narrowTuplesModel(t, 85).helpBody()); !strings.Contains(h, "show the detail full-width") {
+	narrow, wide := narrowTuplesModel(t, 85), narrowTuplesModel(t, 120)
+	narrow.section, wide.section = secStores, secStores
+	if h := ansi.Strip(narrow.helpBody()); !strings.Contains(h, "show the detail full-width") {
 		t.Errorf("narrow help must name tab:\n%s", h)
 	}
-	if h := ansi.Strip(narrowTuplesModel(t, 120).helpBody()); strings.Contains(h, "show the detail full-width") {
+	if h := ansi.Strip(wide.helpBody()); strings.Contains(h, "show the detail full-width") {
 		t.Errorf("wide help must not name tab:\n%s", h)
 	}
 }
@@ -300,6 +317,7 @@ func TestNarrowSlashClosesDetailThenFilters(t *testing.T) {
 func TestHelpTabRowOnlyWhereItApplies(t *testing.T) {
 	const row = "show the detail full-width"
 	m := narrowTuplesModel(t, 85)
+	m.section = secStores
 	if h := ansi.Strip(m.helpBody()); !strings.Contains(h, row) {
 		t.Errorf("panel focus, list showing: want the tab row:\n%s", h)
 	}

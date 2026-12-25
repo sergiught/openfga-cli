@@ -75,3 +75,30 @@ func sgr(s string) string {
 	before, _, _ := cut(s)
 	return strings.TrimSuffix(strings.TrimPrefix(before, "\x1b["), "m")
 }
+
+// Behind a dialog every colour goes towards the base, the text that had none
+// too, and what is written stays.
+func TestRecedeMovesEveryColourTowardsTheBase(t *testing.T) {
+	useTheme(t, theme.Default().Name)
+	red, back := lipgloss.Color("#ff0000"), lipgloss.Color("#204060")
+	view := "plain\n" + lipgloss.NewStyle().Bold(true).Foreground(red).Background(back).Render("lit") + "after"
+
+	got := Recede(view, 1)
+	assert.Equal(t, "plain\nlitafter", ansi.Strip(got))
+	plain := sgrParams(lipgloss.NewStyle().Foreground(Blend(Fg, BgBase, recedeText)))
+	rows := strings.Split(got, "\n")
+	assert.Equal(t, "\x1b["+plain+"mplain\x1b[m", rows[0])
+	assert.Contains(t, rows[1], sgrParams(lipgloss.NewStyle().Foreground(Blend(red, BgBase, recedeText))))
+	assert.Contains(t, rows[1], sgrParams(lipgloss.NewStyle().Background(Blend(back, BgBase, recedeBack))))
+	assert.NotContains(t, got, sgrParams(lipgloss.NewStyle().Foreground(red)))
+	assert.Contains(t, rows[1], plain+"mafter", "text after a reset is dimmed again")
+
+	assert.Contains(t, Recede(view, 0), sgrParams(lipgloss.NewStyle().Foreground(red)), "a dialog still shut")
+}
+
+func TestRecedeInMonoIsFaint(t *testing.T) {
+	useTheme(t, "mono")
+	got := Recede(lipgloss.NewStyle().Bold(true).Render("text"), 1)
+	assert.Equal(t, "text", ansi.Strip(got))
+	assert.NotContains(t, got, "\x1b[1m")
+}

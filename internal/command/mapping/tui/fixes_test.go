@@ -166,15 +166,15 @@ func TestUpAndDownDoNotMoveBetweenButtons(t *testing.T) {
 }
 
 func TestButtonsThatThrowWorkAwayAreRed(t *testing.T) {
-	bs, _ := dialogButtons([]string{"y drop", "n cancel"})
+	bs := dialogButtons([]string{"y drop", "n cancel"})
 	assert.True(t, bs[0].Danger, "Drop")
-	bs, _ = dialogButtons([]string{"y reload", "n cancel"})
+	bs = dialogButtons([]string{"y reload", "n cancel"})
 	assert.True(t, bs[0].Danger, "Reload")
-	bs, _ = dialogButtons(newSaveConflict(nil, "m.yaml", false).Keys())
+	bs = dialogButtons(newSaveConflict(nil, "m.yaml", false).Keys())
 	for _, b := range bs[:2] {
 		assert.True(t, b.Danger, b.Label)
 	}
-	bs, _ = dialogButtons([]string{"y save over it", "n cancel"})
+	bs = dialogButtons([]string{"y save over it", "n cancel"})
 	assert.True(t, bs[0].Danger, "Save over it")
 }
 

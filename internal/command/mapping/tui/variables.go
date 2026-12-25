@@ -39,6 +39,7 @@ func (c *varList) sync() {
 	for i, v := range r.Variables {
 		name, expr := style.SanitizeTerminal(v.Name), style.SanitizeTerminal(v.Expr)
 		items = append(items, uilist.Item{
+			Cells:     []string{name, expr},
 			TitleText: name,
 			DescText:  expr,
 			Filter:    name + " " + expr,
@@ -46,7 +47,7 @@ func (c *varList) sync() {
 			Index:     i,
 		})
 	}
-	c.list.SetItems(items)
+	fillTable(c.list, []uilist.Column{{Title: "Name"}, {Title: "Expression", Weight: 1, Tint: style.Muted}}, items, 40)
 }
 
 func (c *varList) Update(msg tea.Msg) (component, tea.Cmd) {
@@ -90,8 +91,8 @@ func (c *varList) key(k tea.KeyPressMsg) tea.Cmd {
 		if it, ok := c.list.Selected(); ok && r != nil && it.Index < len(r.Variables) {
 			c.s.post(openMsg{c: &confirmDelete{
 				s: c.s, kind: "variable", at: c.at, index: it.Index,
-				ask:  fmt.Sprintf("Delete variable %q?", r.Variables[it.Index].Name),
-				drop: func() func() { return dropAt(&r.Variables, it.Index) },
+				subject: r.Variables[it.Index].Name,
+				drop:    func() func() { return dropAt(&r.Variables, it.Index) },
 			}})
 		}
 		return nil
@@ -114,7 +115,7 @@ func (c *varList) open(i int) {
 func (c *varList) shownList() *uilist.List { return c.list }
 
 func (c *varList) View(width, height int) string {
-	c.list.SetSize(width, height)
+	sizeTable(c.list, width, height)
 	return listOrEmpty(c.list, c.s.ReadOnly, "No variables yet.", "a", "add one")
 }
 
@@ -122,11 +123,11 @@ func (c *varList) Keys() []string {
 	if len(c.list.Model.Items()) == 0 {
 		return []string{"a add", "esc back", "? help"}
 	}
-	return listKeys(c.list, []string{"a add", "↵ edit", "d delete", "esc back", "? help"})
+	return listKeys(c.list, []string{"↵ edit", "a add", "d delete", "esc back", "? help"})
 }
 
 func (c *varList) heading() (string, string) {
-	return "Variables", "Name an expression once, then reuse it in tuples"
+	return "Variables", "name an expression once, then reuse it in tuples"
 }
 
 func (c *varList) help() (string, string) {
@@ -136,6 +137,8 @@ func (c *varList) help() (string, string) {
 		"  org: input.data.object.organization.id\n" +
 		"  plan: lower(input.data.object.app_metadata?.plan ?? \"free\")"
 }
+
+func (c *varList) count() string { return rowCount(c.list) }
 
 func (c *varList) focus() Focus    { return c.at }
 func (c *varList) filtering() bool { return c.list.SettingFilter() }

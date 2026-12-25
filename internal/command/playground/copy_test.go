@@ -35,7 +35,7 @@ func wantCopied(t *testing.T, m Model, want, said string) Model {
 	if len(got) != 1 || got[0] != tea.SetClipboard(want)() {
 		t.Fatalf("y copied %q, want %q (status %q)", got, want, m.status)
 	}
-	wantToast(t, m, toast.Info, said)
+	wantToast(t, m, toast.Success, said)
 	return m
 }
 
@@ -45,7 +45,7 @@ func wantNothingCopied(t *testing.T, m Model) Model {
 	if len(got) != 0 {
 		t.Fatalf("y copied %q, want nothing", got)
 	}
-	wantToast(t, m, toast.Info, "nothing to copy yet")
+	wantToast(t, m, toast.Info, "Nothing to copy yet")
 	if m.status != "nothing to copy yet" {
 		t.Fatalf("status = %q", m.status)
 	}
@@ -59,11 +59,9 @@ func inPanelOf(t *testing.T, s section, w int) Model {
 	return m
 }
 
+// offersCopy is whether y is listed for "?" and the palette as it stands.
 func offersCopy(m Model) bool {
-	// The status row's hint, or the panel's button.
-	acts, _ := m.footerActions()
-	return slices.Contains(regionIDs(m), "key:y") || slices.Contains(bodyHints(m), "y copy") ||
-		slices.ContainsFunc(acts, func(a shell.Action) bool { return a.Key == "y" && a.Label == "copy" })
+	return slices.ContainsFunc(m.actions(), func(a action) bool { return a.key == "y" })
 }
 
 func TestCopyTheSelectedTuple(t *testing.T) {
@@ -71,10 +69,10 @@ func TestCopyTheSelectedTuple(t *testing.T) {
 	if !offersCopy(m) {
 		t.Fatal("no y copy hint")
 	}
-	wantCopied(t, m, annesRow, "copied "+annesRow)
+	wantCopied(t, m, annesRow, "Copied the tuple")
 
 	m.tuples[0].Key.Condition = &openfga.RelationshipCondition{Name: "in_office"}
-	wantCopied(t, m, annesRow, "copied "+annesRow)
+	wantCopied(t, m, annesRow, "Copied the tuple")
 
 	narrow := inPanelOf(t, secTuples, 70)
 	narrow, _ = pressCmd(narrow, "enter")
@@ -84,7 +82,7 @@ func TestCopyTheSelectedTuple(t *testing.T) {
 	if !offersCopy(narrow) {
 		t.Fatal("no y copy hint with the detail open")
 	}
-	wantCopied(t, narrow, annesRow, "copied "+annesRow)
+	wantCopied(t, narrow, annesRow, "Copied the tuple")
 }
 
 func TestCopyNothingFromAnEmptyList(t *testing.T) {
@@ -103,7 +101,7 @@ func TestCopyAStoreID(t *testing.T) {
 	if !offersCopy(m) {
 		t.Fatal("no y copy hint")
 	}
-	wantCopied(t, m, "store-2", "copied store ID store-2")
+	wantCopied(t, m, "store-2", "Copied the store ID")
 }
 
 func TestCopyAModelID(t *testing.T) {
@@ -111,7 +109,7 @@ func TestCopyAModelID(t *testing.T) {
 	if !offersCopy(m) {
 		t.Fatal("no y copy hint")
 	}
-	m = wantCopied(t, m, "model-1", "copied model ID model-1")
+	m = wantCopied(t, m, "model-1", "Copied the model ID")
 
 	m.models = []openfga.AuthorizationModel{{ID: "model-2"}, {ID: "model-1"}}
 	m.populateModels()
@@ -122,7 +120,7 @@ func TestCopyAModelID(t *testing.T) {
 	if v := plainView(m); !strings.Contains(v, "y copy") {
 		t.Fatalf("switcher hints miss y:\n%s", v)
 	}
-	m = wantCopied(t, m, "model-2", "copied model ID model-2")
+	m = wantCopied(t, m, "model-2", "Copied the model ID")
 	if !m.modelPicking || m.modelID != "model-1" {
 		t.Fatalf("picking=%v model=%s after y", m.modelPicking, m.modelID)
 	}
@@ -151,10 +149,7 @@ func TestCopyFromTheSidebar(t *testing.T) {
 	}
 	m := answeredList(inPanelOf(t, secQuery, 200), "list-objects", "doc:1")
 	m.focus = shell.FocusSidebar
-	// The answer's Copy button is pressable there, but the key is the panel's.
-	if slices.Contains(m.statusKeys(), "y copy") {
-		t.Fatal("y copy hinted for a query from the sidebar")
-	}
+	// The key is the panel's.
 	if _, got := pressY(t, m); len(got) != 0 {
 		t.Fatalf("copied %q from the sidebar", got)
 	}
@@ -175,7 +170,7 @@ func TestYDoesNotCopyAHiddenModel(t *testing.T) {
 			}
 		}
 		m.opt.view, m.focus = optNone, shell.FocusPanel
-		wantCopied(t, m, "model-1", "copied model ID model-1")
+		wantCopied(t, m, "model-1", "Copied the model ID")
 	}
 }
 
@@ -205,18 +200,18 @@ func TestCopyWhatAQueryFound(t *testing.T) {
 	if !offersCopy(m) {
 		t.Fatal("no y copy hint")
 	}
-	wantCopied(t, m, "user:anne reader repo:x", "copied user:anne reader repo:x")
+	wantCopied(t, m, "user:anne reader repo:x", "Copied the question")
 
 	many := make([]string, 1000)
 	for i := range many {
 		many[i] = "doc:" + itoa(i)
 	}
 	objects := answeredList(m, "list-objects", many...)
-	wantCopied(t, objects, strings.Join(many, "\n"), "copied 1,000 objects")
-	wantCopied(t, answeredList(m, "list-users", "user:*"), "user:*", "copied user:*")
-	wantCopied(t, answeredList(m, "list-users", "user:anne"), "user:anne", "copied 1 user")
-	wantCopied(t, answeredList(m, "list-users", "user:*", "user:bob"), "user:*\nuser:bob", "copied 2 users")
-	wantCopied(t, answeredList(m, "list-relations", "reader", "writer"), "reader\nwriter", "copied 2 relations")
+	wantCopied(t, objects, strings.Join(many, "\n"), "Copied 1,000 objects")
+	wantCopied(t, answeredList(m, "list-users", "user:*"), "user:*", "Copied user:*")
+	wantCopied(t, answeredList(m, "list-users", "user:anne"), "user:anne", "Copied 1 user")
+	wantCopied(t, answeredList(m, "list-users", "user:*", "user:bob"), "user:*\nuser:bob", "Copied 2 users")
+	wantCopied(t, answeredList(m, "list-relations", "reader", "writer"), "reader\nwriter", "Copied 2 relations")
 
 	wantNothingCopied(t, answeredList(m, "list-objects"))
 
@@ -258,6 +253,18 @@ func TestTheCopyToastIsClean(t *testing.T) {
 	m.tuples[0].Key.User = raw
 	m, got := pressY(t, m)
 	if len(got) != 1 || got[0] != tea.SetClipboard(raw+" owner document:roadmap")() {
+		t.Fatalf("copied %q", got)
+	}
+	if view := m.toasts.View(); strings.Contains(view, "\x1b[31m") || strings.Contains(view, "anne") {
+		t.Fatalf("toast = %q", view)
+	}
+
+	// Public access is the one answer the toast quotes.
+	public := "user:\x1b[31manne" + strings.Repeat("x", 200) + ":*"
+	m = answeredList(queryAt(t, 100, 30, false), "list-users", public)
+	m.editing = false
+	m, got = pressY(t, m)
+	if len(got) != 1 || got[0] != tea.SetClipboard(public)() {
 		t.Fatalf("copied %q", got)
 	}
 	view := m.toasts.View()
@@ -302,7 +309,7 @@ func TestCopyTheAssertionBeingExplained(t *testing.T) {
 	if !m.explaining() {
 		t.Fatal("not explaining")
 	}
-	wantCopied(t, m, "user:anne reader repo:x", "copied user:anne reader repo:x")
+	wantCopied(t, m, "user:anne reader repo:x", "Copied the question")
 }
 
 func TestHelpNamesCopy(t *testing.T) {
@@ -313,25 +320,20 @@ func TestHelpNamesCopy(t *testing.T) {
 	}
 }
 
-// y must not push the switcher's own hint onto a second row.
+// The switcher's hints, y among them, are one status row and none in the box.
 func TestTheSwitcherHintDoesNotWrapForCopy(t *testing.T) {
-	for _, c := range []struct {
-		w     int
-		named bool
-	}{{100, false}, {110, false}, {130, true}, {160, true}} {
-		m := sizedModel(t, c.w, 30)
+	for _, w := range []int{60, 100, 110, 130, 160} {
+		m := sizedModel(t, w, 30)
 		m.section, m.modelPicking = secModel, true
-		_, body := m.dialogContent()
-		hint := ansi.Strip(body[strings.Index(body, "↑↓ choose"):])
-		if got := strings.Contains(hint, "y copy"); got != c.named {
-			t.Errorf("%d columns: y copy in the hint = %v:\n%s", c.w, got, hint)
+		lines := strings.Split(plainView(m), "\n")
+		row := lines[len(lines)-1]
+		for _, hint := range []string{"↑↓ choose", "/ filter", "↵ load", "y copy", "esc cancel"} {
+			if !strings.Contains(row, hint) {
+				t.Errorf("%d columns: status row misses %q: %q", w, hint, row)
+			}
 		}
-		// At 100 columns the hint is too long for one row even without y.
-		if c.w > 100 && strings.Contains(hint, "\n") {
-			t.Errorf("%d columns: the hint wraps:\n%s", c.w, hint)
-		}
-		if !strings.Contains(footer(m), "y copy") {
-			t.Errorf("%d columns: footer = %s", c.w, footer(m))
+		if _, body := m.dialogContent(); strings.Contains(ansi.Strip(body), "↑↓ choose") {
+			t.Errorf("%d columns: hints in the box:\n%s", w, ansi.Strip(body))
 		}
 	}
 }

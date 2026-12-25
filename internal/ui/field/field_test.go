@@ -15,6 +15,8 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func ctrlS() tea.KeyPressMsg { return tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl} }
@@ -1212,6 +1214,23 @@ func TestRefocusingAFieldKeepsItsCaret(t *testing.T) {
 	}
 }
 
+// An input takes the colours of the theme in use, and those of the next one
+// when it is styled again.
+func TestStyleInputFollowsTheTheme(t *testing.T) {
+	prev := style.Active.Name
+	t.Cleanup(func() { style.SetTheme(prev) })
+	in := NewInput("someone")
+	assert.Equal(t, style.Fg, in.Styles().Focused.Text.GetForeground())
+	assert.Equal(t, PlaceholderStyle().GetForeground(), in.Styles().Blurred.Placeholder.GetForeground())
+	assert.Equal(t, style.Primary, in.Styles().Cursor.Color)
+	was := style.Primary
+	require.True(t, style.SetTheme("dracula"))
+	require.NotEqual(t, was, style.Primary)
+	StyleInput(&in)
+	assert.Equal(t, style.Primary, in.Styles().Cursor.Color)
+	assert.Equal(t, style.Fg, in.Styles().Blurred.Text.GetForeground())
+}
+
 // SetTint colours what was typed, focused or not, and leaves the placeholder.
 func TestSetTint(t *testing.T) {
 	ph := New("User", "someone")
@@ -1222,7 +1241,7 @@ func TestSetTint(t *testing.T) {
 	}
 	f := New("User", "someone")
 	f.setValue("anne")
-	open, _, _ := strings.Cut(lipgloss.NewStyle().Foreground(style.Green).Render("x"), "x")
+	open := strings.TrimPrefix(strings.TrimSuffix(lipgloss.NewStyle().Foreground(style.Green).Render("x"), "x\x1b[m"), "\x1b[")
 	f.SetTint(style.Green)
 	for _, focused := range []bool{false, true} {
 		if focused {
@@ -1377,63 +1396,12 @@ func restingForm() *Form {
 
 func plainRows(f *Form) []string { return strings.Split(ansi.Strip(f.View()), "\n") }
 
-func TestRestingMarksTheFieldEnterResumes(t *testing.T) {
-	f := restingForm()
-	f.SetResting("enter to type")
-	f.Init()
-	f.FocusIndex(1)
-	focused := plainRows(f)
-	if v := strings.Join(focused, "\n"); strings.Contains(v, "enter to type") {
-		t.Fatalf("a form being edited has no resting hint:\n%s", v)
-	}
-	f.Blur()
-	resting := plainRows(f)
-	if len(resting) != len(focused) {
-		t.Fatalf("resting rows = %d, focused = %d", len(resting), len(focused))
-	}
-	for i, row := range resting {
-		label := strings.Contains(row, "Relation")
-		if got := strings.HasSuffix(row, "enter to type"); got != label {
-			t.Errorf("row %d %q: hint = %v", i, row, got)
-		}
-		if label && lipgloss.Width(row) != 40 {
-			t.Errorf("hint is not right-aligned: %q is %d wide", row, lipgloss.Width(row))
-		}
-		if got, want := strings.HasPrefix(row, "┃"), f.FieldAt(i) == 1 && strings.TrimSpace(row) != ""; got != want {
-			t.Errorf("row %d %q: bar = %v, want %v", i, row, got, want)
-		}
-		// Nothing moves sideways between resting and editing.
-		text := func(s string) string { return strings.TrimRight(strings.Replace(s, "┃", " ", 1), " ") }
-		// The marked label carries the hint, so only where it starts can be compared.
-		if label && strings.Index(text(row), "Relation") != strings.Index(text(focused[i]), "Relation") {
-			t.Errorf("label moved: %q, focused %q", row, focused[i])
-		}
-		if want := text(focused[i]); !label && text(row) != want && !strings.Contains(want, "user:") {
-			t.Errorf("row %d moved: %q, focused %q", i, row, want)
-		}
-	}
-}
-
-func TestRestingHintIsDroppedWhenItDoesNotFit(t *testing.T) {
-	f := restingForm()
-	f.SetResting("enter to type")
-	f.SetWidth(20) // bar 2 + "User" 4 + space + hint 13 = 20
-	f.Blur()
-	if got := plainRows(f)[0]; !strings.HasSuffix(got, "enter to type") {
-		t.Errorf("hint should just fit: %q", got)
-	}
-	f.SetWidth(19)
-	if got := plainRows(f)[0]; strings.Contains(got, "enter") || !strings.Contains(got, "User") {
-		t.Errorf("hint should be dropped and the label kept: %q", got)
-	}
-}
-
 func TestFormWithoutRestingHasNoMargin(t *testing.T) {
 	f := restingForm()
 	f.Blur()
 	for _, row := range plainRows(f) {
 		label := strings.Contains(row, "User") || strings.Contains(row, "Relation") || strings.Contains(row, "Context")
-		if label && strings.HasPrefix(row, " ") || strings.Contains(row, "┃") {
+		if label && strings.HasPrefix(row, " ") || strings.Contains(row, "▎") {
 			t.Errorf("row %q is indented or barred", row)
 		}
 	}
@@ -1456,9 +1424,6 @@ func TestFieldAtNamesTheFieldOnEveryRow(t *testing.T) {
 		for height := 0; height <= 10; height++ {
 			for focus := range 3 {
 				f := restingForm()
-				if resting {
-					f.SetResting("enter to type")
-				}
 				if height > 0 {
 					f.SetHeight(height)
 				}
@@ -1586,7 +1551,7 @@ func TestSuggestedFieldShowsOneHint(t *testing.T) {
 	f.SetWidth(40)
 	f.Init()
 	f.SetSuggestions(0, []string{"organization:", "team:", "user:"})
-	if got, want := viewRows(f), []string{"User", "┃ organization:  team:  user:", "", "Object", "", ""}; !slices.Equal(got, want) {
+	if got, want := viewRows(f), []string{"User", "▎ organization:  team:  user:", "", "Object", "", ""}; !slices.Equal(got, want) {
 		t.Fatalf("focused with candidates:\n got %q\nwant %q", got, want)
 	}
 	f.Blur()
@@ -1595,7 +1560,7 @@ func TestSuggestedFieldShowsOneHint(t *testing.T) {
 	}
 	f.Resume()
 	f.SetSuggestions(0, nil)
-	if got, want := viewRows(f), []string{"User", "┃ e.g. user:anne", "", "Object", "", ""}; !slices.Equal(got, want) {
+	if got, want := viewRows(f), []string{"User", "▎ e.g. user:anne", "", "Object", "", ""}; !slices.Equal(got, want) {
 		t.Fatalf("focused without candidates:\n got %q\nwant %q", got, want)
 	}
 }
@@ -1606,12 +1571,12 @@ func TestSuggestedFieldTyping(t *testing.T) {
 	f.Init()
 	f.SetSuggestions(0, []string{"team:", "tenant:", "user:"})
 	f.Update(key("t"))
-	if got, want := viewRows(f), []string{"User", "┃ team:", "  team:  tenant:"}; !slices.Equal(got, want) {
+	if got, want := viewRows(f), []string{"User", "▎ team:", "  team:  tenant:"}; !slices.Equal(got, want) {
 		t.Fatalf("two matches:\n got %q\nwant %q", got, want)
 	}
 	f.Update(key("e"))
 	f.Update(key("a"))
-	if got, want := viewRows(f), []string{"User", "┃ team:", ""}; !slices.Equal(got, want) {
+	if got, want := viewRows(f), []string{"User", "▎ team:", ""}; !slices.Equal(got, want) {
 		t.Fatalf("one match:\n got %q\nwant %q", got, want)
 	}
 }
@@ -1624,7 +1589,6 @@ func TestSuggestedFieldHintFitsItsRow(t *testing.T) {
 	} {
 		for w := 4; w <= 40; w++ {
 			f := NewForm(NewSuggested("U", "user:anne"), NewSuggested("O", "team:x"))
-			f.SetResting("enter to type")
 			f.SetWidth(w)
 			f.Init()
 			f.SetSuggestions(0, cands)
@@ -1638,7 +1602,7 @@ func TestSuggestedFieldHintFitsItsRow(t *testing.T) {
 				}
 			}
 			whole := strings.Join(cands, "  ")
-			if hint := strings.TrimSpace(strings.TrimPrefix(rows[1], "┃")); hint != whole && !strings.HasSuffix(hint, "…") {
+			if hint := strings.TrimSpace(strings.TrimPrefix(rows[1], "▎")); hint != whole && !strings.HasSuffix(hint, "…") {
 				t.Fatalf("%s at %d: cut without a mark: %q", name, w, hint)
 			}
 		}
@@ -1656,7 +1620,7 @@ func TestSuggestedFieldKeepsTheHintUnderAnError(t *testing.T) {
 	f.Init()
 	f.SetSuggestions(0, []string{"team:", "user:"})
 	f.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
-	if got, want := viewRows(f), []string{"User", "┃ team:  user:", "  ✗ user required"}; !slices.Equal(got, want) {
+	if got, want := viewRows(f), []string{"User", "▎ team:  user:", "  ✗ user required"}; !slices.Equal(got, want) {
 		t.Fatalf("refused submit:\n got %q\nwant %q", got, want)
 	}
 }
@@ -1677,7 +1641,7 @@ func TestSwitchTakesOneRow(t *testing.T) {
 	}
 	// Too narrow for both: the value goes under the label, whole.
 	f.SetWidth(20)
-	if got, want := viewRows(f), []string{"Context + tuples", "┃ ‹ on ›"}; !slices.Equal(got, want) {
+	if got, want := viewRows(f), []string{"Context + tuples", "▎ ‹ on ›"}; !slices.Equal(got, want) {
 		t.Fatalf("narrow:\n got %q\nwant %q", got, want)
 	}
 }

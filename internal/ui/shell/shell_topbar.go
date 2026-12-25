@@ -14,87 +14,69 @@ import (
 
 // SetTop sets the pre-styled text beside the badge (left) and at the far right
 // (right) of the plain top bar and the main heading's right-aligned counter.
-// SetTopBar's pills take precedence over right.
+// SetTopBar takes precedence over right.
 func (s *Shell) SetTop(left, right, mainMeta string) {
 	s.topLeft, s.topRight, s.mainMeta = left, right, mainMeta
 }
 
-// TopSeg is one top-bar pill: an icon and its text.
-type TopSeg struct{ Icon, Text string }
-
-// ConnState is the connection pill's state; the zero value shows no pill.
+// ConnState is the connection's state; the zero value shows none.
 type ConnState int
 
 const (
-	ConnNone    ConnState = iota // no connection pill
-	ConnOnline                   // green pill, the dot breathes
-	ConnOffline                  // red pill (disconnected)
-	ConnLost                     // red pill (connection lost)
-	ConnPending                  // amber pill (no answer yet)
+	ConnNone    ConnState = iota // no connection to show
+	ConnOnline                   // green dot, breathing
+	ConnOffline                  // red cross (disconnected)
+	ConnLost                     // red cross (connection lost)
+	ConnPending                  // amber dot (no answer yet)
 )
 
-// TopBar describes the right side of the top bar as pills: profile, store and
-// model, then the connection pill. Suffix trails the model ID (such as
-// " (latest)") and survives truncation of the ID itself.
+// TopBar describes the right side of the top bar: the path of profile, store
+// and model, then the connection. Suffix trails the model ID (such as
+// " (not latest)") and survives truncation of the ID itself.
 type TopBar struct {
-	Profile, Store, Model TopSeg
+	Profile, Store, Model string
 	Suffix                string
 	Busy                  bool
 	// Conn is the connection state and ConnLabel its words ("connected"); the
-	// words are the first thing the pill gives up when width runs short, the
-	// dot stays. ConnPhase (0..1) drives the online dot's breathing.
+	// words are the first thing the bar gives up when width runs short, the dot
+	// stays. ConnPhase (0..1) drives the online dot's breathing.
 	Conn      ConnState
 	ConnLabel string
 	ConnPhase float64
 }
 
-// connPill is the connection pill: dark text on the theme's green (online),
-// amber (no answer yet) or red, plain faint text under mono. short drops the words, leaving the dot.
-func connPill(t *TopBar, short bool) string {
-	collapsed := short || t.ConnLabel == ""
-	mark := icons.I().Dot
-	if collapsed && t.Conn != ConnOnline && t.Conn != ConnPending {
-		// Collapsed to the mark alone, the mark itself says the state; glyphs
-		// off already gives the dot and the cross their ASCII forms.
+// connStatus is the connection: a dot, or a cross when there is none, and its
+// words. short drops the words, leaving the mark to say it.
+func connStatus(t *TopBar, short bool) string {
+	mark, fg := icons.I().Dot, style.Red
+	switch t.Conn {
+	case ConnOnline:
+		fg = style.Blend(style.Green, style.BgPanel, style.BreatheMix(t.ConnPhase))
+	case ConnPending:
+		fg = style.Amber
+	default:
 		mark = "✕"
 		if icons.Current() == icons.ModeOff {
 			mark = icons.I().Cross
 		}
 	}
-	rest := " "
-	if !collapsed {
-		rest = " " + t.ConnLabel + " "
+	words := ""
+	if !short && t.ConnLabel != "" {
+		words = " " + t.ConnLabel
 	}
 	if style.Active.Name == "mono" {
-		if t.Conn == ConnOnline {
-			return lipgloss.NewStyle().Reverse(true).Render(" " + mark + rest)
-		}
-		return style.Faint.Render(" " + mark + rest)
+		return lipgloss.NewStyle().Bold(true).Render(mark) + words
 	}
-	bg := style.Red
-	switch t.Conn {
-	case ConnOnline:
-		bg = style.Connected
-	case ConnPending:
-		bg = style.Amber
-	}
-	base := lipgloss.NewStyle().Bold(true).Foreground(style.OnAccent).Background(bg)
-	dot := base
-	if t.Conn == ConnOnline {
-		// The dark dot fades toward the pill so the breathing stays visible.
-		dot = dot.Foreground(style.Blend(style.OnAccent, bg, style.BreatheMix(t.ConnPhase)))
-	}
-	return base.Render(" ") + dot.Render(mark) + base.Render(rest)
+	return lipgloss.NewStyle().Foreground(fg).Render(mark) + lipgloss.NewStyle().Foreground(style.Muted).Render(words)
 }
 
-// SetTopBar sets the pill-based top bar; it takes precedence over the plain
-// right text of SetTop.
+// SetTopBar sets the top bar's path and connection; it takes precedence over the
+// plain right text of SetTop.
 func (s *Shell) SetTopBar(t TopBar) { s.topBar = &t }
 
-// crumb is a breadcrumb segment: "icon text" in the segment's colour, or plain
-// faint text under mono.
-func crumb(seg TopSeg, fg color.Color) string {
-	text := strings.TrimSpace(seg.Icon + " " + seg.Text)
+// crumb is one step of the path in its own colour, or plain faint text under
+// mono.
+func crumb(text string, fg color.Color) string {
 	if style.Active.Name == "mono" {
 		return style.Faint.Render(text)
 	}
@@ -110,7 +92,7 @@ type topFit struct {
 	noModel            bool
 }
 
-// topBarRightFor renders the breadcrumb and connection pill for one shrink step.
+// topBarRightFor renders the path and the connection for one shrink step.
 func (s *Shell) topBarRightFor(f topFit) string {
 	t := s.topBar
 	cut := func(txt string, n int) string {
@@ -119,22 +101,22 @@ func (s *Shell) topBarRightFor(f topFit) string {
 		}
 		return txt
 	}
-	store := TopSeg{t.Store.Icon, cut(t.Store.Text, f.storeMax)}
-	if t.Busy && store.Text != "" {
-		store.Text += " " + icons.ASCII("●")
+	store := cut(t.Store, f.storeMax)
+	if t.Busy && store != "" {
+		store += " " + icons.ASCII("●")
 	}
-	// A segment with no text is left out, so a caller without a profile or a
-	// store (the mappings workspace) shows only the pills it has.
+	// An empty step is left out, so a caller without a profile or a store (the
+	// mappings workspace) shows only the ones it has.
 	var segs []string
 	add := func(name, text string) { segs = append(segs, hit.Mark("crumb:"+name, text)) }
-	if t.Profile.Text != "" && !f.noProfile {
+	if t.Profile != "" && !f.noProfile {
 		add("profile", crumb(t.Profile, style.Secondary))
 	}
-	if store.Text != "" && !f.noStore {
+	if store != "" && !f.noStore {
 		add("store", crumb(store, style.Violet))
 	}
-	if t.Model.Text != "" && !f.noModel {
-		add("model", crumb(TopSeg{t.Model.Icon, cutModelID(t.Model.Text, f.modelMax) + t.Suffix}, style.Orange))
+	if t.Model != "" && !f.noModel {
+		add("model", crumb(cutModelID(t.Model, f.modelMax)+t.Suffix, style.Orange))
 	}
 	sep := " › "
 	if icons.Current() == icons.ModeOff {
@@ -143,9 +125,9 @@ func (s *Shell) topBarRightFor(f topFit) string {
 	right := strings.Join(segs, style.Faint.Render(sep))
 	if t.Conn != ConnNone {
 		if right != "" {
-			right += " "
+			right += "   "
 		}
-		right += connPill(t, f.shortConn)
+		right += connStatus(t, f.shortConn)
 	}
 	return right
 }
@@ -153,38 +135,45 @@ func (s *Shell) topBarRightFor(f topFit) string {
 // cliName is the command, as the badge and the versions name it.
 const cliName = "ofga"
 
-// topBarBadge is the app badge. The CLI version is shown at the bottom of the
-// help, not here.
+// topBarBadge is the command's name, a badge under mono. The CLI version is
+// shown at the bottom of the help, not here.
 func (s *Shell) topBarBadge() string {
 	text := cliName
 	if mark := icons.I().Brand; mark != "" {
 		text = mark + " " + text
 	}
-	return style.Badge(text, style.Primary)
+	if style.Active.Name == "mono" {
+		return style.Badge(text, style.Primary)
+	}
+	return style.Gradient(text)
 }
 
-// BadgeWidth is the width of the top bar's app badge.
-func (s *Shell) BadgeWidth() int { return lipgloss.Width(s.topBarBadge()) }
+// topBarMargin is the top bar's blank columns on each side.
+const topBarMargin = 2
 
-// renderTopBar is row 0: the app badge on the left and the profile, store and
-// model pills plus connection status on the right. When width runs short the
-// bar gives up, in order: the word "connected" (the dot stays), the model ID down to a floor, the store name
-// down to a floor, the store pill, the profile pill and the model pill. A pill
-// is never cut mid-way, and the bar never wraps.
+// TopBarRoom is the cells the top bar has for its path.
+func (s *Shell) TopBarRoom() int {
+	return s.width - 2*topBarMargin - lipgloss.Width(s.topBarBadge()) - 1
+}
+
+// renderTopBar is row 0: the command's name on the left, the path of profile,
+// store and model and the connection on the right. When width runs short the bar
+// gives up, in order: the word "connected" (the dot stays), the model ID down to
+// a floor, the store name down to a floor, the store, the profile and the model.
+// A step is never cut mid-way, and the bar never wraps.
 func (s *Shell) renderTopBar() string {
 	if s.topBar == nil {
 		return s.renderTopBarPlain()
 	}
-	room := s.width - 2 // one margin column each side
 	bd := s.topBarBadge()
-	fits := func(right string) bool { return lipgloss.Width(bd)+1+lipgloss.Width(right) <= room }
+	fits := func(right string) bool { return lipgloss.Width(right) <= s.TopBarRoom() }
 	right := s.topBarRightFor(topFit{})
 	pick := func(f topFit) bool {
 		right = s.topBarRightFor(f)
 		return fits(right)
 	}
-	modelW := lipgloss.Width(s.topBar.Model.Text)
-	storeW := lipgloss.Width(s.topBar.Store.Text)
+	modelW := lipgloss.Width(s.topBar.Model)
+	storeW := lipgloss.Width(s.topBar.Store)
 	done := fits(right)
 	f := topFit{shortConn: true}
 	if !done {
@@ -210,29 +199,31 @@ func (s *Shell) renderTopBar() string {
 		drop(&f)
 		done = pick(f)
 	}
-	gap := max(room-lipgloss.Width(bd)-lipgloss.Width(right), 1)
-	return ansi.Truncate(" "+bd+filler(gap)+right+" ", s.width, "")
+	return s.topRow(bd, right)
 }
 
-// filler is the header's gap of n cells: slashes with a blank at each end.
+// topRow is the top bar from its two ends.
+func (s *Shell) topRow(left, right string) string {
+	margin := strings.Repeat(" ", topBarMargin)
+	gap := max(s.width-2*topBarMargin-lipgloss.Width(left)-lipgloss.Width(right), 1)
+	row := ansi.Truncate(margin+left+filler(gap)+right+margin, s.width, "")
+	return style.TintRows(row, s.width, style.BgPanel)
+}
+
+// filler is the top bar's gap of n cells: slashes with a blank at each end.
 func filler(n int) string {
 	if n < 3 {
 		return strings.Repeat(" ", n)
 	}
-	return " " + widget.Filler(n-2, style.Primary) + " "
+	return " " + widget.BrandFiller(n-2) + " "
 }
 
-// renderTopBarPlain is the pill-less bar used when SetTopBar was not called.
+// renderTopBarPlain is the bar used when SetTopBar was not called.
 func (s *Shell) renderTopBarPlain() string {
-	right := s.topRight
-	rw := lipgloss.Width(right)
-	avail := max(s.width-rw-3, 1)
-	rest := ""
+	left := s.topBarBadge()
 	if s.topLeft != "" {
-		rest = " " + s.topLeft
+		left += " " + s.topLeft
 	}
-	left := s.topBarBadge() + rest
-	left = ansi.Truncate(left, avail, "…")
-	gap := max(s.width-1-lipgloss.Width(left)-rw, 1)
-	return ansi.Truncate(" "+left+filler(gap-1)+right+" ", s.width, "")
+	avail := max(s.width-2*topBarMargin-lipgloss.Width(s.topRight)-1, 1)
+	return s.topRow(ansi.Truncate(left, avail, "…"), s.topRight)
 }

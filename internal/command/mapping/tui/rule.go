@@ -31,6 +31,7 @@ func newRuleSpoke(s *Session, at Focus) *ruleSpoke {
 func (c *ruleSpoke) sync() {
 	cursor := c.hub.Cursor()
 	c.hub = picker.New(c.rows())
+	c.hub.Columns = true
 	c.hub.SetName("hub")
 	c.hub.SetCursor(cursor)
 }
@@ -198,7 +199,7 @@ func (c *ruleSpoke) heading() (string, string) {
 		// Cut, so a long name leaves room for the hops after it.
 		title = ansi.Truncate(ruleName(*r), 32, "…")
 	}
-	return title, "Pick a part of this rule to edit"
+	return title, "pick a part of this rule to edit"
 }
 
 func (c *ruleSpoke) help() (string, string) {

@@ -5,8 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sergiught/openfga-cli/internal/fga"
-	"github.com/sergiught/openfga-cli/internal/ui/list"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
@@ -23,9 +21,9 @@ func (m Model) statusKeys() []string {
 	case m.formErr != "":
 		return []string{"↵ dismiss", "esc close"}
 	case m.confirm != nil && m.confirm.require != "":
-		return []string{"↵ confirm", "esc cancel"}
+		return []string{"↵ " + strings.ToLower(m.confirm.verb()), "esc cancel"}
 	case m.confirm != nil:
-		return []string{"y confirm", "n cancel"}
+		return []string{"y " + strings.ToLower(m.confirm.verb()), "esc cancel"}
 	case m.pal != nil:
 		return []string{"↑↓ choose", "↵ run", "esc close"}
 	case m.opt.dialog && m.modelApplying:
@@ -37,14 +35,8 @@ func (m Model) statusKeys() []string {
 		return []string{"↑↓ scroll", "y write", "esc cancel"}
 	case m.sidebarCoversTyping():
 		return []string{"↑↓ choose", "↵ open", "esc close"}
-	case m.formKind == formCreateStore:
-		// Single-field form: Enter submits (ctrl+s also works); match the dialog hint.
-		return []string{"↵ create", "esc cancel"}
-	case m.formKind == formTupleFilter:
-		// Nothing is persisted here, so "save" would be misleading.
-		return []string{"ctrl+s apply", "esc cancel"}
-	case m.formKind != formNone:
-		return []string{"ctrl+s save", "esc cancel"}
+	case m.formDialogActive():
+		return m.formHints()
 	case m.filterTyping():
 		// Every other key types a letter, "?" included.
 		if l := m.activeList(); l != nil && l.Model.FilterValue() == "" {
@@ -77,27 +69,44 @@ func (m Model) statusKeys() []string {
 	case m.section == secQuery && m.historyPicking:
 		return []string{"↑↓ choose", "/ filter", "↵ rerun", "esc cancel"}
 	case m.section == secQuery && m.editing:
-		// Enter advances between fields and only runs on the last one. ctrl+s,
-		// which runs from anywhere, is on the Run button.
 		keys := []string{"↵ next"}
 		if m.enterRuns() {
 			keys = []string{"↵ run"}
-		} else if run := m.hintOf("ctrl+s"); run != "" && !slices.Contains(m.drawnButtons(), "Run") {
-			keys = append([]string{run}, keys...) // first: nothing else says how
 		}
 		tab := "tab next field"
 		if m.qform.HasGhost() {
 			tab = "tab complete"
 		}
-		keys = append(keys, "↑↓ field", tab)
+		keys = append(keys, tab)
 		if m.queryWhyReady() {
 			keys = append(keys, "ctrl+w why")
 		}
 		return append(keys, "esc done")
-	case m.section == secQuery && m.showRes:
+	case m.section == secQuery && m.showRes && m.focus == shell.FocusPanel:
 		return m.actionHints()
 	}
 	return m.sectionKeys()
+}
+
+// formHints are the keys of the open form, those of the focused field included.
+func (m Model) formHints() []string {
+	if m.onFormButton() {
+		return []string{"↵ press", "tab next", "esc cancel"}
+	}
+	keys := []string{"ctrl+s save", "tab next"}
+	switch m.formKind {
+	case formCreateStore: // its one field's enter submits
+		return []string{"↵ create", "esc cancel"}
+	case formTupleFilter: // nothing is saved here
+		keys[0] = "ctrl+s apply"
+	}
+	switch m.form.FocusedLabel() {
+	case "Expect", contextToggle:
+		keys = append(keys, "space toggle")
+	case authMethod:
+		keys = append(keys, "←→ auth method")
+	}
+	return append(keys, "esc cancel")
 }
 
 func empty(s string) bool { return s == "" }
@@ -125,12 +134,12 @@ func (m Model) sectionKeys() []string {
 		return append(m.actionHints(), "esc list")
 	case m.section == secModel && m.opt.view != optNone:
 		return m.actionHints() // with its own way back
-	case m.section == secModel, m.section == secQuery, m.section == secTestResults, m.section == secAPILogs:
-		return append(m.actionHints(), "esc back")
-	case m.section == secAssertions && len(m.assertions) == 0:
-		return append(m.actionHints(), "esc back")
 	}
-	return append(m.actionHints(), m.escHint())
+	// While a filter narrows the rows, the first esc clears it.
+	if lst := m.activeList(); lst != nil && lst.FilterApplied() {
+		return append(m.actionHints(), "esc clear filter")
+	}
+	return m.actionHints()
 }
 
 // profileIsFixed is whether the selected profile is the one made for this
@@ -165,15 +174,6 @@ func (m Model) overlayOpen() bool {
 	return m.helpOpen || m.confirm != nil || m.opt.dialog || m.pal != nil
 }
 
-// escHint is the footer's way-out hint for a list section: while an applied
-// "/" filter narrows the rows, the first esc clears it instead of leaving.
-func (m Model) escHint() string {
-	if lst := m.activeList(); lst != nil && lst.FilterApplied() {
-		return "esc clear filter"
-	}
-	return "esc back"
-}
-
 // queryWhyReady is whether Tuple Queries shows a check result "w" can explain.
 func (m Model) queryWhyReady() bool {
 	return m.answerShown() && m.result.badge
@@ -200,20 +200,6 @@ func (m Model) wbEnterLabel() string {
 	return "expand"
 }
 
-// selectedTypeIndex is the selected card's place in the order tab walks, the
-// cards as drawn, or in the model's order before anything is drawn. It is -1
-// when nothing is selected.
-func (m Model) selectedTypeIndex() int {
-	// The last diagram's bounds outlive a model that is gone.
-	if len(m.graph.Types) == 0 {
-		return -1
-	}
-	if len(m.graphBounds) > 0 {
-		return slices.IndexFunc(m.graphBounds, func(b fga.CardBounds) bool { return b.Type == m.graphSel })
-	}
-	return slices.IndexFunc(m.graph.Types, func(t fga.TypeNode) bool { return t.Name == m.graphSel })
-}
-
 // graphEnterLabel says what enter does to the selected card.
 func (m Model) graphEnterLabel() string {
 	if m.graphExpanded[m.graphSel] {
@@ -222,10 +208,8 @@ func (m Model) graphEnterLabel() string {
 	return "expand"
 }
 
-// sectionStatus is the footer's left-hand message: a count of the current
-// section's items. Profiles, Model and Tuple Queries have nothing to count and
-// show no message. Transient feedback (errors, successes) rides on toasts, and
-// the spinner marks in-flight loads.
+// sectionStatus is the count beside the section's title, or what a write that is
+// under way is doing. Profiles and Tuple Queries have nothing to count.
 func (m Model) sectionStatus() string {
 	if m.mutationStatus != "" {
 		return m.mutationStatus
@@ -238,53 +222,61 @@ func (m Model) sectionStatus() string {
 	}
 	switch m.section {
 	case secStores:
-		return countRows(m.storesList, len(m.stores), "store")
+		return countRows(m.storesList, len(m.stores))
+	case secModel:
+		return m.modelCount()
 	case secTuples:
-		noun := "tuple"
-		if m.tupleFilters.applied.Active() {
-			noun = "matching tuple"
-		}
 		if m.tuplesCapped {
 			if shown, ok := filteredRows(m.tuplesList); ok {
-				return fmt.Sprintf("%d of first %d %ss", shown, len(m.tuples), noun)
+				return fmt.Sprintf("%d of first %d", shown, len(m.tuples))
 			}
-			return fmt.Sprintf("first %d %ss (more exist)", len(m.tuples), noun)
+			return fmt.Sprintf("first %d (more exist)", len(m.tuples))
 		}
-		return countRows(m.tuplesList, len(m.tuples), noun)
+		return countRows(m.tuplesList, len(m.tuples))
 	case secChanges:
 		n := len(m.changes)
 		shown, filtered := filteredRows(m.changesList)
 		switch m.changesKind {
 		case feedLatest:
 			if filtered {
-				return fmt.Sprintf("%d of latest %s", shown, plural(n, "change"))
+				return fmt.Sprintf("%d of latest %d", shown, n)
 			}
-			return fmt.Sprintf("latest %d of %d+ changes", n, changesDisplayCap)
+			return fmt.Sprintf("latest %d of %d+", n, changesDisplayCap)
 		case feedRecent:
 			if filtered {
-				return fmt.Sprintf("%d of %s", shown, plural(n, "recent change"))
+				return fmt.Sprintf("%d of %d recent", shown, n)
 			}
-			return fmt.Sprintf("%s of %d+ (newer ones may exist)", plural(n, "recent change"), changesDisplayCap)
+			return fmt.Sprintf("%d recent of %d+ (newer ones may exist)", n, changesDisplayCap)
 		case feedOldest:
 			if filtered {
-				return fmt.Sprintf("%d of first %s", shown, plural(n, "change"))
+				return fmt.Sprintf("%d of first %d", shown, n)
 			}
-			return fmt.Sprintf("first %s (more exist)", plural(n, "change"))
+			return fmt.Sprintf("first %d (more exist)", n)
 		}
-		return countRows(m.changesList, len(m.changes), "change")
+		return countRows(m.changesList, n)
 	case secAssertions:
-		return countRows(m.assertionsList, len(m.assertions), "assertion")
-	case secQuery:
-		return plural(len(m.history), "recent query")
+		return countRows(m.assertionsList, len(m.assertions))
 	case secAPILogs:
 		if m.recorder == nil {
-			return plural(0, "request")
+			return "0"
 		}
 		return m.apiLogCount()
 	case secTestResults:
-		return plural(m.testCount(), "test") + " in " + plural(len(m.wb.files), "file")
+		return plural(len(m.wb.files), "file") + " · " + plural(m.testCount(), "test")
 	}
 	return ""
+}
+
+// modelCount is how many types and relations the loaded model has.
+func (m Model) modelCount() string {
+	if len(m.graph.Types) == 0 {
+		return ""
+	}
+	relations := 0
+	for _, t := range m.graph.Types {
+		relations += len(t.Relations)
+	}
+	return plural(len(m.graph.Types), "type") + " · " + plural(relations, "relation")
 }
 
 // headingCount is the count drawn beside the title.
@@ -324,81 +316,18 @@ func (m Model) modeOwnsKeyboard() bool {
 	return false
 }
 
-// positionText is the status line's right-aligned cursor position.
+// positionText says which way the rest of a tree or a diagram lies that runs off
+// the pane. A list has its scrollbar for that.
 func (m Model) positionText() string {
-	pos := func(l *list.List, noun string, n int) string {
-		if l == nil || n == 0 {
-			return ""
+	switch {
+	case m.section == secQuery && m.showRes && m.resTree != nil:
+		return scrollCue(m.resVP)
+	case m.section == secModel && len(m.graph.Types) > 0 && m.opt.view == optNone && !m.editorOpen:
+		cue := scrollCue(m.graphVP)
+		if m.graphView == 1 { // the cost view is panned, like its footer says
+			cue = strings.Replace(cue, " scroll", " pan", 1)
 		}
-		if shown, ok := filteredRows(l); ok {
-			if shown == 0 {
-				return ""
-			}
-			n = shown
-		}
-		return fmt.Sprintf("%s %d/%d", noun, l.Model.Index()+1, n)
-	}
-	switch m.section {
-	case secProfiles:
-		return pos(m.profilesList, "profile", len(m.profilesList.Model.Items()))
-	case secStores:
-		return pos(m.storesList, "store", len(m.stores))
-	case secTuples:
-		return pos(m.tuplesList, "tuple", len(m.tuples))
-	case secChanges:
-		return pos(m.changesList, "change", len(m.changes))
-	case secAssertions:
-		return pos(m.assertionsList, "assertion", len(m.assertions))
-	case secQuery:
-		// The open resolution tree has no fields; the form's position would
-		// read as a stale "field 1/4" over it.
-		if m.showRes && m.resTree != nil {
-			if m.resNodes == 0 {
-				return strings.TrimSuffix(scrollCue(m.resVP), " · ")
-			}
-			return scrollCue(m.resVP) + plural(m.resNodes, "node")
-		}
-		if m.qform == nil {
-			return ""
-		}
-		at, n := m.qform.Position()
-		return fmt.Sprintf("field %d/%d", at, n)
-	case secAPILogs:
-		if m.recorder == nil {
-			return ""
-		}
-		if n := m.recorder.Len(); n > 0 {
-			return fmt.Sprintf("request %d/%d", min(max(m.apiLogSel, 0), n-1)+1, n)
-		}
-	case secTestResults:
-		// An unbuttoned coverage key needs the room.
-		if nodes := m.wbVisibleNodes(); len(nodes) > 0 && !m.coverageUnbuttoned() {
-			// Before a run the tree lists files alone.
-			noun := "file"
-			if slices.ContainsFunc(nodes, func(n wbNode) bool { return n.kind == wbNodeTest }) {
-				noun = "row"
-			}
-			return fmt.Sprintf("%s %d/%d", noun, min(max(m.wb.treeSel, 0), len(nodes)-1)+1, len(nodes))
-		}
-	case secModel:
-		// Benchmark and the optimize review cover the diagram.
-		if m.opt.view != optNone || m.editorOpen { // the editor counts its own
-			return ""
-		}
-		// The graph runs off the right edge: say so, in the glyph the mode allows.
-		more := ""
-		if len(m.graph.Types) > 0 {
-			more = scrollCue(m.graphVP)
-			if m.graphView == 1 { // the cost view is panned, like its footer says
-				more = strings.Replace(more, " scroll", " pan", 1)
-			}
-		}
-		if i := m.selectedTypeIndex(); i >= 0 {
-			return more + fmt.Sprintf("type %d/%d · %s", i+1, len(m.graph.Types), plural(m.relationCount(), "relation"))
-		}
-		if n := len(m.graph.Types); n > 0 {
-			return more + plural(n, "type") + " · " + plural(m.relationCount(), "relation")
-		}
+		return cue
 	}
 	return ""
 }

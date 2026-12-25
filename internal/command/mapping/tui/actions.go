@@ -78,36 +78,27 @@ func throwsAway(name string) bool {
 // titleRegion starts the region of a button of the heading, before its key.
 const titleRegion = "do:act-"
 
-// titleButtons are the pane's actions in the order of its hints, for the
-// heading. The way out, the help and the filter have their own places.
+// noButton are the keys the heading has no button for: a row is pressed itself,
+// and the way out, the help and the filter have their own places.
+var noButton = []string{"esc", "?", "/", "tab", "u", "enter", "alt+enter", "space", "d"}
+
+// titleButtons is the one button of the heading: what the pane is for. The
+// status row and the palette have the rest of its actions.
 func (w *workspace) titleButtons() []widget.Button {
 	if w.paneHidden() && w.loadErr == nil || w.covered() {
 		return nil
 	}
 	// Under a dialog the heading keeps the buttons of what the dialog is over.
-	hints := slices.Clone(w.keysOf(w.behind(w.active)))
-	// Closed, the preview has nothing on screen to open it with. It goes before
-	// the ways to other screens, which a narrow heading drops first.
-	if st := w.stacks[w.active]; w.active == paneRules && !w.previewShown() && (!st.Typing() || st.FilterTyping()) {
-		at := slices.IndexFunc(hints, func(h string) bool { return h == "t tests" || h == "m model" })
-		if at < 0 {
-			at = len(hints)
-		}
-		hints = slices.Insert(hints, at, "v preview")
-	}
-	var out []widget.Button
-	for _, hint := range hints {
+	for _, hint := range w.keysOf(w.behind(w.active)) {
 		a, ok := hintAction(hint)
-		switch {
-		case !ok, a.key == "esc", a.key == "?", a.key == "/", a.key == "tab", a.key == "u":
+		if !ok || slices.Contains(noButton, a.key) {
 			continue
 		}
 		b := a.button()
-		b.ID = titleRegion + a.key
-		b.Main = len(out) == 0
-		out = append(out, b)
+		b.ID, b.Main = titleRegion+a.key, true
+		return []widget.Button{b}
 	}
-	return out
+	return nil
 }
 
 // paneActions is everything a key does where the user is, for the palette.

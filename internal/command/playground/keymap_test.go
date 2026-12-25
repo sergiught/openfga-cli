@@ -3,7 +3,6 @@ package playground
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -135,7 +134,7 @@ func TestSidebarHReplayOpensHistory(t *testing.T) {
 	m := sidebarModel(secQuery)
 	m.history = []histEntry{{mode: "check", vals: [3]string{"user:anne", "reader", "doc:1"}, ok: true}}
 	m.hasResult, m.result.badge = true, true // w why is advertised once there is a result
-	if !m.advertisesKey("H") || !slices.Contains(bodyHints(m), "w why") {
+	if !m.advertisesKey("H") || !m.advertisesKey("w") {
 		t.Fatal("the Query footer must advertise w and H")
 	}
 	nm, _ := m.handleSidebarKey("H")
@@ -170,14 +169,18 @@ func TestTypingWHJInFieldsStaysText(t *testing.T) {
 
 func TestSectionHintsUseTheRulingKeymap(t *testing.T) {
 	join := func(m Model) string { return strings.Join(offered(m), " ") }
+	filters := func(m Model) bool {
+		return strings.Contains(join(m), "/ filter") &&
+			strings.Contains(strings.Join(working(m), " "), "f server filter")
+	}
 
 	tp := tuplesPanelModel()
-	if k := join(tp); !strings.Contains(k, "/ filter") || !strings.Contains(k, "f server filter") {
-		t.Fatalf("Tuples footer = %q", k)
+	if !filters(tp) {
+		t.Fatalf("Tuples footer = %q", join(tp))
 	}
 	tp.width = 140
-	if k := join(tp); !strings.Contains(k, "/ filter") || !strings.Contains(k, "f server filter") {
-		t.Fatalf("wide Tuples footer = %q", k)
+	if !filters(tp) {
+		t.Fatalf("wide Tuples footer = %q", join(tp))
 	}
 
 	as := newTestModel().(Model)
@@ -193,7 +196,8 @@ func TestSectionHintsUseTheRulingKeymap(t *testing.T) {
 		t.Fatalf("Query footer = %q", k)
 	}
 	q.showRes = true
-	if k := join(q); !strings.Contains(k, "w close") {
+	// The open tree closes on "w" too; the row names the other way out.
+	if k := join(q); !strings.Contains(strings.Join(working(q), " "), "w close") || !strings.Contains(k, "esc close") {
 		t.Fatalf("resolution footer = %q", k)
 	}
 

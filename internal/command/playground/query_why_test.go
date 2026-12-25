@@ -128,6 +128,9 @@ func TestQueryTabsAndRunHintAt41x10(t *testing.T) {
 		}
 		m := queryAt(t, 41, 10, false)
 		m.cycleQueryMode(1)
+		values := m.qform.Values()
+		copy(values, []string{"user:anne", "viewer", "document"})
+		m.qform.SetValues(values)
 		v := plainView(m)
 		if !strings.Contains(v, queryModes[1]) {
 			t.Fatalf("active mode name cut:\n%s", v)
@@ -159,6 +162,9 @@ func TestEnterAdvancingOntoErroredFieldKeepsResultPanel(t *testing.T) {
 		t.Fatalf("setup: error %q status %q", m.qform.FocusedError(), m.status)
 	}
 	m.hasResult, m.result, m.status = false, queryResultMsg{}, ""
+	values := m.qform.Values()
+	values[0] = "" // with a part missing, enter only moves on
+	m.qform.SetValues(values)
 	m.qform.FocusIndex(1)
 	tm, _ := m.Update(key("enter")) // relation -> object, whose value is still invalid
 	m = tm.(Model)

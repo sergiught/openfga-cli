@@ -48,7 +48,7 @@ func TestHelpTwoColumnsWhenWide(t *testing.T) {
 
 func TestHelpGlobalWording(t *testing.T) {
 	help := ansi.Strip(helpModel(80, 32, secTuples).helpBody())
-	for _, w := range []string{"jump to a section", "move between sections", "open the section", "back to sections", "quit (from sections)"} {
+	for _, w := range []string{"jump to a section", "move between sections", "open the section", "back, after clearing a filter", "quit (from sections)"} {
 		if !strings.Contains(help, w) {
 			t.Errorf("help lacks %q:\n%s", w, help)
 		}

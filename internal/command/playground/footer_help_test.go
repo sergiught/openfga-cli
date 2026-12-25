@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +13,8 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+
+	"github.com/stretchr/testify/assert"
 )
 
 // TestNoHelpHintWhereQuestionMarkIsTyped covers the states whose handleKey
@@ -107,10 +110,16 @@ func TestModelFooterWithoutSelectionLeadsWithTab(t *testing.T) {
 	if !strings.HasPrefix(got, "tab select") || strings.Contains(got, "↵ ") || strings.Contains(got, "a edges") {
 		t.Errorf("no selection: %s", got)
 	}
-	tm, _ := m.Update(key("tab"))
-	m = tm.(Model)
-	if got := footerKeys(m); !strings.Contains(got, "↵ collapse") || !strings.Contains(got, "a edges") {
+	if hasKey(m, "enter") || hasKey(m, "a") {
+		t.Error("no selection: enter and a have nothing to act on")
+	}
+	m = press(t, m, "tab")
+	if got := footerKeys(m); !strings.Contains(got, "tab next type") || !hasKey(m, "a") {
 		t.Errorf("after tab (sel %q): %s", m.graphSel, got)
+	}
+	m = press(t, m, "tab") // the first type has no relations to show
+	if !hasKey(m, "enter") {
+		t.Errorf("%q has relations, yet enter does nothing", m.graphSel)
 	}
 }
 
@@ -125,6 +134,16 @@ func TestSidebarFooterOffersOnlyKeysThatWork(t *testing.T) {
 			}
 		}
 	}
+}
+
+// With the resolution tree open beside it, the sidebar still says its own keys:
+// esc closes the tree from the panel only.
+func TestSidebarFooterSaysItsOwnKeysBesideAnOpenTree(t *testing.T) {
+	m := newTestModel().(Model)
+	m.section, m.focus, m.storeID, m.showRes = secQuery, shell.FocusSidebar, "s", true
+	assert.Equal(t, []string{"↑↓ move", "↵ open", "1–9 jump", "ctrl+k palette", "q quit"}, m.statusKeys())
+	m.focus = shell.FocusPanel
+	assert.Contains(t, m.statusKeys(), "esc close")
 }
 
 func TestSidebarEnterSaysOpen(t *testing.T) {
@@ -172,9 +191,14 @@ func TestCostViewFooters(t *testing.T) {
 	}
 	m.focus = shell.FocusPanel
 	got := footerKeys(m)
-	for _, w := range []string{"v diagram", "e ", "m ", "o ", "B ", "r "} {
+	for _, w := range []string{"v diagram", "e ", "m ", "o "} {
 		if !strings.Contains(got, w) {
 			t.Errorf("panel footer lacks %q: %s", w, got)
+		}
+	}
+	for _, k := range []string{"B", "r"} { // these have no footer entry
+		if !hasKey(m, k) {
+			t.Errorf("cost view lacks the action on %q", k)
 		}
 	}
 	row := func(m Model) string {
@@ -233,12 +257,12 @@ func TestAssertionsHelpListsReload(t *testing.T) {
 
 func TestTestsFooterCoverageLabelFlips(t *testing.T) {
 	m := testsPanel(t)
-	if got := footerKeys(m); !strings.Contains(got, "c coverage") {
-		t.Errorf("coverage hidden: %s", got)
+	if got := titleTexts(m); !slices.Contains(got, "Coverage") {
+		t.Errorf("coverage hidden: %q", got)
 	}
 	m.wb.showCoverage = true
-	if got := footerKeys(m); !strings.Contains(got, "c hide cov") || strings.Contains(got, "c coverage") {
-		t.Errorf("coverage shown: %s", got)
+	if got := titleTexts(m); !slices.Contains(got, "* Coverage") || slices.Contains(got, "Coverage") {
+		t.Errorf("coverage shown: %q", got)
 	}
 }
 
@@ -326,21 +350,21 @@ func TestToggleHintOnlyOnToggleField(t *testing.T) {
 	if m.formKind != formWriteAssertion {
 		t.Fatalf("form not open: %v", m.formKind)
 	}
-	if got := m.formHint(); strings.Contains(got, "space toggle") {
+	if got := strings.Join(m.formHints(), " · "); strings.Contains(got, "space toggle") {
 		t.Errorf("User field offers the toggle: %s", got)
 	}
 	for m.form.FocusedLabel() != "Expect" {
 		tm, _ = m.Update(key("tab"))
 		m = tm.(Model)
 	}
-	if got := m.formHint(); !strings.Contains(got, "space toggle") {
+	if got := strings.Join(m.formHints(), " · "); !strings.Contains(got, "space toggle") {
 		t.Errorf("Expect field lacks the toggle hint: %s", got)
 	}
 	for range 4 { // past the context switch and the two buttons, back to User
 		tm, _ = m.Update(key("tab"))
 		m = tm.(Model)
 	}
-	if got := m.formHint(); strings.Contains(got, "space toggle") {
+	if got := strings.Join(m.formHints(), " · "); strings.Contains(got, "space toggle") {
 		t.Errorf("%s field offers the toggle: %s", m.form.FocusedLabel(), got)
 	}
 }
@@ -460,10 +484,11 @@ func TestFooterHidesStoreKeysWithoutAStore(t *testing.T) {
 		name    string
 		section section
 		hints   []string
+		quiet   []string // keys with no footer entry
 	}{
-		{"model", secModel, []string{"e edit DSL", "m switch model", "B benchmark", "r reload"}},
-		{"tuples", secTuples, []string{"a add", "f server filter", "d delete", "v hide panel", "r reload"}},
-		{"changes", secChanges, []string{"v hide panel", "r reload"}},
+		{"model", secModel, []string{"e edit", "m switch model", "o optimize"}, []string{"B", "r"}},
+		{"tuples", secTuples, []string{"a add", "d delete"}, []string{"f", "r"}},
+		{"changes", secChanges, nil, []string{"r"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := sizedModel(t, 160, 40)
@@ -471,7 +496,17 @@ func TestFooterHidesStoreKeysWithoutAStore(t *testing.T) {
 			if got := strings.Join(offered(m), " | "); !hasAll(got, tc.hints) {
 				t.Fatalf("with a store, footer %q must carry %q", got, tc.hints)
 			}
+			for _, k := range tc.quiet {
+				if !hasKey(m, k) {
+					t.Errorf("with a store, no action on %q", k)
+				}
+			}
 			m.storeID = ""
+			for _, k := range tc.quiet {
+				if hasKey(m, k) {
+					t.Errorf("no store: the action on %q still applies", k)
+				}
+			}
 			got := footerKeys(m)
 			for _, h := range tc.hints {
 				if strings.Contains(got, h) {
@@ -479,13 +514,18 @@ func TestFooterHidesStoreKeysWithoutAStore(t *testing.T) {
 				}
 			}
 			keys := strings.Join(m.statusKeys(), " | ")
-			for _, h := range []string{"e edit DSL", "m switch", "f server filter", "a add", "r reload"} {
+			for _, h := range []string{"e edit", "m switch", "f server filter", "a add", "r reload"} {
 				if strings.Contains(keys, h) {
 					t.Errorf("no store: status keys %q still advertise %q", keys, h)
 				}
 			}
 		})
 	}
+}
+
+// hasKey is whether an action on key applies.
+func hasKey(m Model, key string) bool {
+	return slices.ContainsFunc(m.actions(), func(a action) bool { return a.key == key })
 }
 
 func hasAll(s string, parts []string) bool {

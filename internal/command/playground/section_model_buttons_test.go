@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
@@ -42,69 +41,24 @@ func headingRow(t *testing.T, m Model, label string) string {
 	return ""
 }
 
+// Editing is the diagram's one button. The rest is in the status row, to be
+// pressed there, or in the palette.
 func TestTheDiagramHasItsButtons(t *testing.T) {
 	m := openSampleWithDSL(t, "github", 150, 42).(Model)
-	assert.Equal(t, []string{"Edit", "Switch model", "Optimize", "Benchmark", "Diagram", "Cost", "Reload"}, titleTexts(m))
-	row := headingRow(t, m, "Switch model")
-	for _, text := range []string{"Edit", "Optimize", "Benchmark", "Diagram", "Cost v", "Reload"} {
-		assert.Contains(t, row, text)
+	assert.Equal(t, []string{"Edit"}, titleTexts(m))
+	assert.Contains(t, headingRow(t, m, "Edit"), "Model")
+	for _, hint := range []string{"e edit", "m switch model", "o optimize", "v cost view"} {
+		assert.Contains(t, statusRow(m), hint)
 	}
-}
+	for _, name := range []string{"Switch model", "Optimize model", "Benchmark model", "Cost view", "Reload"} {
+		_, ok := paletteRow(m, name)
+		assert.True(t, ok, "no palette row %q", name)
+	}
 
-func TestThePairShowsWhichViewIsOnAndSwitches(t *testing.T) {
-	for _, size := range [][2]int{{150, 42}, {80, 24}} {
-		m := openSampleWithDSL(t, "github", size[0], size[1]).(Model)
-		view := seen(m)
-		if !strings.Contains(view, "Cost v") {
-			// Too narrow for the pair: neither half is left on its own.
-			assert.NotContains(t, headingRow(t, m, "Edit"), "Diagram", "at %v", size)
-			continue
-		}
-		on := func(m Model, text string) bool {
-			return strings.Contains(seen(m), style.IconCaret+" "+text)
-		}
-		assert.True(t, on(m, "Diagram"), "at %v", size)
-		m = clickText(t, m, "Diagram")
-		assert.Equal(t, 0, m.graphView, "a press on the one that is on, at %v", size)
-		m = clickText(t, m, "Cost v")
-		require.Equal(t, 1, m.graphView, "at %v", size)
-		assert.True(t, on(m, "Cost"), "at %v", size)
-		assert.Contains(t, seen(m), "Diagram v", "at %v", size)
-		m = clickText(t, m, "Cost")
-		assert.Equal(t, 1, m.graphView, "at %v", size)
-		m = clickText(t, m, "Diagram v")
-		assert.Equal(t, 0, m.graphView, "at %v", size)
-	}
-}
-
-func TestTheHalfThatIsOnDoesNotLightUp(t *testing.T) {
-	m := openSampleWithDSL(t, "github", 150, 42).(Model)
-	hovered := func(text string) bool {
-		x, y := cellOf(t, m, text)
-		before := m.View().Content
-		return feed(t, m, tea.MouseMotionMsg{X: x, Y: y}).View().Content != before
-	}
-	assert.True(t, hovered("Cost v"))
-	assert.False(t, hovered("Diagram"))
-}
-
-func TestThePairIsNeverSplit(t *testing.T) {
-	m := openSampleWithDSL(t, "github", 150, 42).(Model)
-	var widths []int
-	for w := 60; w < 90; w += 5 {
-		widths = append(widths, w)
-	}
-	for w := 90; w <= 100; w++ {
-		widths = append(widths, w)
-	}
-	for view := range 2 {
-		m.graphView = view
-		for _, w := range widths {
-			m = sized(t, m, w, 24)
-			row := headingRow(t, m, "Edit")
-			assert.Equal(t, strings.Contains(row, "Diagram"), strings.Contains(row, "Cost"), "view %d, %d wide: %s", view, w, row)
-		}
-	}
+	m = clickText(t, m, "v cost view")
+	require.Equal(t, 1, m.graphView)
+	m = clickText(t, m, "v diagram")
+	assert.Equal(t, 0, m.graphView)
 }
 
 func TestTheNextTypeIsInThePaletteWhileOneIsSelected(t *testing.T) {
@@ -148,8 +102,8 @@ func TestTheEditorHasApplyAndClose(t *testing.T) {
 		m = keysIn(t, m, "x")
 		assert.Equal(t, []string{"Apply", "Close"}, titleTexts(m), "at %v", size)
 		assert.Contains(t, headingRow(t, m, "Close"), "Apply", "at %v", size)
-		assert.Contains(t, headingRow(t, m, "Close"), "Apply ctrl+s", "at %v", size)
-		assert.NotContains(t, seen(m), "ctrl+s apply", "the button names the key, at %v", size)
+		assert.NotContains(t, headingRow(t, m, "Close"), "ctrl+s", "a button names no key, at %v", size)
+		assert.Contains(t, statusRow(m), "ctrl+s apply", "at %v", size)
 	}
 }
 

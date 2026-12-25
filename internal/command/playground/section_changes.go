@@ -1,7 +1,6 @@
 package playground
 
 import (
-	"image/color"
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
@@ -22,11 +21,9 @@ func changesUI() sectionUI {
 
 func changeActions() []action {
 	return slices.Concat([]action{
-		detailTab,
 		moveRows("↑↓", "move"),
-		filterRows("filter"),
-	}, compactToggle(hasStore), []action{
-		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool { return hasStore(m) && idle(secChanges)(m) }},
+	}, detailRow(), []action{filterRows("filter")}, compactToggle(hasStore), []action{
+		{key: "r", label: "reload", quiet: true, name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool { return hasStore(m) && idle(secChanges)(m) }},
 	})
 }
 
@@ -57,16 +54,8 @@ const (
 // Room runs out in this order: the first one's words (short), then the last
 // column, which the list drops by its Drop, and only then the names.
 func tupleColumns(users, relations, objects, width int, first, last uilist.Column) (cols []uilist.Column, short bool) {
-	name := func(title string, w int, tint color.Color) uilist.Column {
-		return uilist.Column{Title: title, Min: max(w, len(title)), Weight: 1, Tint: tint}
-	}
-	cols = []uilist.Column{
-		first,
-		name("User", users, style.TupleUser),
-		name("Relation", relations, style.TupleRelation),
-		name("Object", objects, style.TupleObject),
-		last,
-	}
+	names := nameColumns([3]int{users, relations, objects})
+	cols = append(append([]uilist.Column{first}, names...), last)
 	// Two cells between columns, and the row's own bar and scrollbar.
 	need := tableRowPad + 2*(len(cols)-1)
 	for _, c := range cols {
@@ -102,7 +91,7 @@ func (m *Model) populateChanges() {
 	}
 	cols, short := tupleColumns(users, relations, objects, lw,
 		uilist.Column{Title: "Change", Min: lipgloss.Width("－ deleted")},
-		uilist.Column{Title: "When", Min: len("just now"), Drop: 1})
+		uilist.Column{Title: "When", Min: len("just now"), Drop: 1, Tint: style.Faintc})
 
 	if short {
 		cols[0].Min = lipgloss.Width("－") // wider than one cell

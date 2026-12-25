@@ -268,7 +268,11 @@ func TestClickAroundADialog(t *testing.T) {
 	}
 
 	h = quitting()
-	h.click(3, 39) // the status row's own text, which is no hint
+	// The hints in the status row are pressable, so a blank part of it.
+	if _, ok := h.w.sh.Regions().Press(60, 39); ok {
+		t.Fatalf("(60,39) is not a blank part of the status row:\n%s", h.view())
+	}
+	h.click(60, 39)
 	if h.w.overlay == nil || h.quit {
 		t.Fatalf("a click on the status row under a dialog: overlay %v quit %v", h.w.overlay != nil, h.quit)
 	}
@@ -303,8 +307,8 @@ func TestClickOnAListInADialog(t *testing.T) {
 	dx, dy := h.w.sh.DialogBodyOrigin()
 	for y, line := range strings.Split(h.view(), "\n")[dy:] {
 		if strings.Contains(ansi.Cut(line, dx, h.w.width), "member-removed") {
-			// Its second line: rows left uncounted would put it past the list.
-			h.click(dx+2, dy+y+1)
+			// Rows left uncounted above the list would put this past it.
+			h.click(dx+2, dy+y)
 			break
 		}
 	}
@@ -1034,7 +1038,7 @@ func TestTheFilterFieldIsOnlyOverAList(t *testing.T) {
 	h.press("/")
 	h.typeText("member")
 	h.clickID("key:/")
-	if !strings.Contains(h.view(), "filter: member") {
+	if !strings.Contains(h.view(), "/ member") || h.w.stacks[h.w.active].Filter() == nil {
 		t.Errorf("a press on the field lost the term:\n%s", h.view())
 	}
 	h.press("esc", "esc", "enter", "enter")

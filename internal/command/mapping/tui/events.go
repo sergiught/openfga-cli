@@ -276,7 +276,7 @@ func (c *eventPaste) Update(msg tea.Msg) (component, tea.Cmd) {
 				c.s.post(doneMsg{})
 				return c, nil
 			}
-			c.s.post(openMsg{c: newConfirm(c.s, "Discard paste", "Discard the pasted text?", "discard")})
+			c.s.post(openMsg{c: newConfirm(c.s, discardPaste, discardPasteDetail, "discard")})
 			return c, nil
 		case "ctrl+d":
 			// enter inserts a newline in a textarea, so accepting needs its own key.

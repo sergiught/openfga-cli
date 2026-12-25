@@ -399,6 +399,9 @@ func (h *startScreen) press(m tea.MouseClickMsg) tea.Cmd {
 	if h.guard.Stray(m.X, m.Y, h.onScreen()+at.ID, time.Now()) {
 		return nil
 	}
+	if at.ID == "key:/" && h.st.FilterTyping() {
+		return nil // it is being typed in already
+	}
 	if k, ok := regionKey(at.ID); ok {
 		if at.ID == "key:?" && !h.help {
 			h.help = true

@@ -264,7 +264,7 @@ func TestASidebarLyingOverTypingShowsAndWorksItsOwnKeys(t *testing.T) {
 		m = typing(t, playground(t, 90, 30), what)
 		m = press(t, clickID(t, m, "sidebar"), "down")
 		if strings.HasPrefix(what, "editor") {
-			assert.Contains(t, seen(m), "Discard unsaved model edits?", "%s: down must ask before the edit is lost", what)
+			assert.Contains(t, seen(m), "Discard the edits?", "%s: down must ask before the edit is lost", what)
 		} else {
 			assert.NotEqual(t, at, m.section, "%s: down", what)
 		}
@@ -386,7 +386,7 @@ func TestClosingTheEditorFromInsertModeAsksFirst(t *testing.T) {
 	configtest.Isolate(t)
 	m := withWork(t, onSectionAt(t, secModel, 150, 42), "e", "i", "z")
 	m = clickID(t, m, "do:action:Close the editor")
-	assert.Contains(t, seen(m), "Discard unsaved model edits?")
+	assert.Contains(t, seen(m), "Discard the edits?")
 }
 
 func TestOptimizeAndBenchmarkNeedAModel(t *testing.T) {

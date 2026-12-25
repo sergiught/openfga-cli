@@ -5,7 +5,6 @@ package tui
 
 import (
 	"slices"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -44,14 +43,13 @@ func (w *workspace) behind(p pane) *Stack {
 	return &Stack{s: st.s, items: slices.Clip(st.items[:st.Depth()-1])}
 }
 
-// dialogButtons are the buttons for a dialog's hints, and the hints that are
-// no button. The first that does not lead out is filled.
-func dialogButtons(keys []string) (bs []widget.Button, rest []string) {
+// dialogButtons are the buttons for a dialog's hints. The first that does not
+// lead out is filled.
+func dialogButtons(keys []string) (bs []widget.Button) {
 	main := false
 	for _, hint := range keys {
 		a, ok := hintAction(hint)
 		if !ok || a.key == "?" {
-			rest = append(rest, hint)
 			continue
 		}
 		b := a.button()
@@ -61,7 +59,7 @@ func dialogButtons(keys []string) (bs []widget.Button, rest []string) {
 		}
 		bs = append(bs, b)
 	}
-	return bs, rest
+	return bs
 }
 
 // buttonFocus is the button of the asking dialog c that has the focus.
@@ -79,7 +77,7 @@ func (w *workspace) askKey(st *Stack, k tea.KeyPressMsg) (tea.KeyPressMsg, bool)
 	if _, ok := st.top().(asker); !ok {
 		return k, true
 	}
-	bs, _ := dialogButtons(st.Keys())
+	bs := dialogButtons(st.Keys())
 	at := w.buttonFocus(st.top(), bs)
 	switch k.String() {
 	case "tab", "right":
@@ -97,11 +95,11 @@ func (w *workspace) askKey(st *Stack, k tea.KeyPressMsg) (tea.KeyPressMsg, bool)
 // setStackDialog draws st's top component in a box, with its buttons.
 func (w *workspace) setStackDialog(st *Stack) {
 	title, sub := st.Heading()
-	bs, rest := dialogButtons(st.Keys())
+	bs := dialogButtons(st.Keys())
 	if _, ok := st.top().(asker); ok {
 		bs[w.buttonFocus(st.top(), bs)].Focused = true
 	}
-	footer := strings.Join(rest, " · ")
+	footer := ""
 	if w.kept {
 		footer = "esc discards what you typed"
 	}
@@ -112,7 +110,7 @@ func (w *workspace) setStackDialog(st *Stack) {
 	}
 	body := head + st.View(dw, max(dh-rowsAbove(head), 1))
 	switch st.top().(type) {
-	case *quitPrompt, *confirm, *confirmDelete:
+	case *confirm, *confirmDelete:
 		w.sh.SetDialog(title, body, style.Red)
 	default:
 		w.sh.SetDialog(title, body)

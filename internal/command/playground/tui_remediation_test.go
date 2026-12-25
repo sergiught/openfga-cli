@@ -36,7 +36,7 @@ func TestMutationCompletionsDroppedAfterConnectionSwitch(t *testing.T) {
 		{"store create", storeCreatedMsg{origin: mutationOrigin{connGen: old.connGen, profile: old.profile}, store: openfga.Store{ID: "stale-store", Name: "stale"}}},
 		{"store delete", storeDeletedMsg{origin: mutationOrigin{connGen: old.connGen, profile: old.profile}, id: "store-1"}},
 		{"model apply", modelAppliedMsg{origin: mutationOrigin{connGen: old.connGen, profile: old.profile, storeID: old.storeID}, modelID: "stale-model"}},
-		{"tuple write", tupleWrittenMsg{origin: old, label: "stale tuple"}},
+		{"tuple write", tupleWrittenMsg{origin: old}},
 		{"assertion write", assertionsWrittenMsg{origin: old, modelID: "model-1"}},
 	}
 	for _, tt := range tests {
@@ -280,7 +280,7 @@ func TestReselectionDropsOldMutationWithoutClearingNewerOne(t *testing.T) {
 	m.tupleMutating = true
 	newGen := m.tupleMutationGen
 
-	nm, cmd := m.Update(tupleWrittenMsg{origin: old, label: "old mutation"})
+	nm, cmd := m.Update(tupleWrittenMsg{origin: old})
 	got := nm.(Model)
 	if cmd != nil {
 		t.Fatal("old mutation completion triggered UI work")

@@ -45,13 +45,13 @@ func TestDeleteDuringAWriteKeepsItsQuestion(t *testing.T) {
 		"assertion": {
 			sec:     secAssertions,
 			confirm: func(t *testing.T, m Model) Model { return press(t, m, "y") },
-			want:    "assertion write already in progress",
+			want:    "Assertion write already in progress",
 		},
 		"store": {
 			sec:     secStores,
 			confirm: func(t *testing.T, m Model) Model { return press(t, spell(t, m, "store-1"), "enter") },
 			typed:   "store-1",
-			want:    "store deletion already in progress",
+			want:    "Store deletion already in progress",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -74,10 +74,10 @@ func TestFormDuringAWriteSaysWhy(t *testing.T) {
 		busy func(m *Model)
 		want string
 	}{
-		"new store":      {secStores, "a", func(m *Model) { m.storeCreating = true }, "store creation already in progress"},
-		"new tuple":      {secTuples, "a", func(m *Model) { m.tupleMutating = true }, "tuple mutation already in progress"},
-		"new assertion":  {secAssertions, "a", func(m *Model) { m.assertionsWriting = true }, "assertion write already in progress"},
-		"edit assertion": {secAssertions, "e", func(m *Model) { m.assertionsWriting = true }, "assertion write already in progress"},
+		"new store":      {secStores, "a", func(m *Model) { m.storeCreating = true }, "Store creation already in progress"},
+		"new tuple":      {secTuples, "a", func(m *Model) { m.tupleMutating = true }, "Tuple mutation already in progress"},
+		"new assertion":  {secAssertions, "a", func(m *Model) { m.assertionsWriting = true }, "Assertion write already in progress"},
+		"edit assertion": {secAssertions, "e", func(m *Model) { m.assertionsWriting = true }, "Assertion write already in progress"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := sectionWith(t, tc.sec, 150, 42)
@@ -127,7 +127,7 @@ func TestPanelKeyLeavesCoverage(t *testing.T) {
 			m = press(t, m, "v")
 			assert.False(t, m.wb.showCoverage, "%v %v", size, verbose)
 			assert.True(t, m.panelShown(), "%v %v", size, verbose)
-			assert.Contains(t, ansi.Strip(m.toasts.View()), "side panel shown", "%v %v", size, verbose)
+			assert.Contains(t, ansi.Strip(m.toasts.View()), "Side panel shown", "%v %v", size, verbose)
 		}
 	}
 }

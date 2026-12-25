@@ -205,7 +205,7 @@ func TestTestResultsFooterKeepsItsExitAcrossWidths(t *testing.T) {
 		m := sectionOf(twoRowsEach(t, w), secTestResults)
 		wbSeedDocuments(&m)
 		foot := lastNonEmptyLine(ansi.Strip(m.viewString()))
-		if !strings.Contains(foot, "esc back") || lipgloss.Width(foot) > w {
+		if !strings.Contains(foot, "? help") || lipgloss.Width(foot) > w {
 			t.Fatalf("width %d: footer = %q", w, foot)
 		}
 	}
@@ -378,7 +378,7 @@ func TestToggleVerboseWhileCoverageShownLeavesCoverageAndShowsExplanation(t *tes
 		t.Fatal("v should push a toast")
 	}
 	view := stripANSIView(m.toasts.View())
-	if !strings.Contains(view, "side panel shown") {
+	if !strings.Contains(view, "Side panel shown") {
 		t.Fatalf("toast should truthfully say the explanation is now shown; got: %s", view)
 	}
 

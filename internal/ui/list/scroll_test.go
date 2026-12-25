@@ -132,7 +132,7 @@ func TestSelectIDScrollsIntoView(t *testing.T) {
 func TestScrollbarOnlyWhenRowsDoNotFit(t *testing.T) {
 	fits := oneLine(t, 5, 30, 6)
 	_, m := hit.Scan(fits.View(), "", nil)
-	if _, ok := m.Find("scrollbar:t"); ok || strings.ContainsAny(ansi.Strip(fits.View()), "▐│") {
+	if _, ok := m.Find("scrollbar:t"); ok || strings.ContainsAny(ansi.Strip(fits.View()), "┃│") {
 		t.Fatalf("five rows fit:\n%s", ansi.Strip(hit.Strip(fits.View())))
 	}
 
@@ -143,7 +143,7 @@ func TestScrollbarOnlyWhenRowsDoNotFit(t *testing.T) {
 		t.Fatalf("%d lines, want 6:\n%s", len(lines), ansi.Strip(view))
 	}
 	for i, line := range lines[1:] {
-		if w := lipgloss.Width(line); w != 30 || !strings.HasSuffix(line, "▐") && !strings.HasSuffix(line, "│") {
+		if w := lipgloss.Width(line); w != 30 || !strings.HasSuffix(line, "┃") && !strings.HasSuffix(line, "│") {
 			t.Fatalf("line %d has no scrollbar in the last column: %q", i+1, line)
 		}
 	}

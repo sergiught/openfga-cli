@@ -32,7 +32,6 @@ func (f *Form) sentence() (block []string, owner []int) {
 	for i, w := range f.widths {
 		fl := f.fields[i]
 		focused := i == f.focus && !f.completed && !f.blurred
-		marked := f.resting != "" && i == f.focus && !f.completed && f.blurred
 		labelSt := say.Width(w).Align(lipgloss.Center)
 		if focused {
 			labelSt = labelSt.Bold(true).Foreground(style.Primary)
@@ -43,7 +42,7 @@ func (f *Form) sentence() (block []string, owner []int) {
 		value := strings.TrimRight(fl.inputView(focused), "\n")
 		// The label and the input are both the field's to press.
 		head.WriteString(hit.Mark(f.id("field", i), labelSt.Render(fl.label)))
-		box := fl.box(value, w, focused, marked)[0]
+		box := fl.box(value, w, focused)[0]
 		line.WriteString(hit.Mark(f.id("field", i), box+strings.Repeat(" ", max(w-lipgloss.Width(box), 0))))
 	}
 	line.WriteString(say.Render(f.words[len(f.widths)]) + f.after)

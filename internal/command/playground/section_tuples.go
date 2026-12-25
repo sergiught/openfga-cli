@@ -2,7 +2,6 @@ package playground
 
 import (
 	"errors"
-	"image/color"
 	"net/http"
 	"slices"
 	"strconv"
@@ -30,21 +29,21 @@ func tupleActions() []action {
 	return slices.Concat([]action{
 		// First, so a narrow status row still names it when only a part is loaded.
 		{key: "f", label: "narrow", name: "Server filter", words: "search find query", when: capped, anywhere: capped},
-		detailTab,
 		moveRows("↑↓", "move"),
+	}, detailRow(), []action{
 		{key: "a", label: "add", name: "Add tuple", words: "new create write", help: [2]string{"a", "add"}, at: inTitle, main: true, when: hasStore, anywhere: hasStore},
 		{key: "d", label: "delete", name: "Delete the tuple", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, at: inPanel, danger: true, when: hasStore},
-		filterRows("filter the loaded rows"),
-		{key: "f", label: "server filter", name: "Server filter", words: "search find query", help: [2]string{"f", "server filter"}, when: notCapped, anywhere: notCapped},
-		{key: "u", label: "undo", name: "Undo the last tuple delete", words: "restore put back", help: [2]string{"u", "put the deleted tuple back"}, when: canUndo, anywhere: canUndo, run: Model.undoDelete},
-		{key: "F", name: "Clear the server filter", words: "show all reset", help: [2]string{"F", "clear the server filter"}, when: filtered, run: Model.clearTupleFilter},
-	}, compactToggle(func(m Model) bool { return hasStore(m) && !m.splitNarrow() }), []action{
-		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool { return hasStore(m) && idle(secTuples)(m) }},
 		{key: "c", label: "check", name: "Check this tuple", words: "query test", help: [2]string{"c", "check the selected tuple"}, on: onSelected, at: inPanel, main: true, panelKey: true, when: hasStore, anywhere: func(m Model) bool {
 			_, ok := m.selectedTuple()
 			return ok && hasStore(m)
 		}},
-		{key: "y", label: "copy", name: "Copy the tuple", words: "clipboard yank", help: [2]string{"y", "copy the tuple"}, on: onSelected, at: inPanel},
+		filterRows("filter the loaded rows"),
+		{key: "f", label: "server filter", quiet: true, name: "Server filter", words: "search find query", help: [2]string{"f", "server filter"}, when: notCapped, anywhere: notCapped},
+		{key: "u", label: "undo", name: "Undo the last tuple delete", words: "restore put back", help: [2]string{"u", "put the deleted tuple back"}, when: canUndo, anywhere: canUndo, run: Model.undoDelete},
+		{key: "F", name: "Clear the server filter", words: "show all reset", help: [2]string{"F", "clear the server filter"}, when: filtered, run: Model.clearTupleFilter},
+	}, compactToggle(func(m Model) bool { return hasStore(m) && !m.splitNarrow() }), []action{
+		{key: "r", label: "reload", quiet: true, name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool { return hasStore(m) && idle(secTuples)(m) }},
+		{key: "y", label: "copy", quiet: true, name: "Copy the tuple", words: "clipboard yank", help: [2]string{"y", "copy the tuple"}, on: onSelected, at: inPanel},
 	})
 }
 
@@ -70,7 +69,7 @@ func tuplesPanel(m Model, w, _ int) *shell.Panel {
 	cw := m.kvWidth()
 	drawing, facts := m.tupleSections(m.tuples[it.Index])
 	p := textPanel("Selected tuple", clip(drawing, cw, len(drawing)), w)
-	p.After = style.WrapID(clip(facts, cw, len(facts)), w)
+	p.After = "\n" + style.WrapID(clip(facts, cw, len(facts)), w)
 	return p
 }
 
@@ -138,15 +137,17 @@ func tuplesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return handled(m, nil)
 	case "d":
 		if k, ok := m.selectedTuple(); ok {
-			styled := tupleParts(k.User, k.Relation, k.Object)
+			styled := askedTuple(k.User, k.Relation, k.Object)
 			// Whatever the plain form adds after the tuple, such as its condition.
 			if rest := strings.TrimPrefix(fga.FormatTuple(k), k.User+" "+k.Relation+" "+k.Object); rest != "" {
 				styled += style.Faint.Render(safeText(rest))
 			}
 			question := &confirmAction{
+				title:   "Delete this tuple?",
 				action:  "Delete tuple",
 				subject: fga.FormatTuple(k),
 				styled:  styled,
+				detail:  "Access that depends on it stops at once.",
 			}
 			question.run = func(m *Model) tea.Cmd {
 				// An undo can still be writing: the question stays for another "y".
@@ -200,28 +201,20 @@ func capped(m Model) bool { return hasStore(m) && m.tuplesCapped }
 func notCapped(m Model) bool { return hasStore(m) && !m.tuplesCapped }
 
 // shortCounts are the heading's count in fewer words, for a row that would
-// otherwise lose the filter chip or a button.
+// otherwise lose the filter chip or a button. That only a part is loaded outlasts
+// the buttons; a plain number gives way to the chip.
 func (m Model) shortCounts() []string {
 	if m.section != secTuples || m.mutationStatus != "" || !m.tuplesCapped && !filtered(m) {
 		return nil
 	}
-	noun := "tuple"
-	if filtered(m) {
-		noun = "matching"
+	if !m.tuplesCapped {
+		return []string{""}
 	}
-	n := itoa(len(m.tuples))
-	last := ""
-	if m.tuplesCapped {
-		n += "+"
-		last = n // that only part is loaded outlasts the buttons
-	}
-	if noun == "tuple" {
-		noun += "s"
-	}
+	n := itoa(len(m.tuples)) + "+"
 	if shown, ok := filteredRows(m.tuplesList); ok {
-		return []string{itoa(shown) + " of " + n, last}
+		return []string{itoa(shown) + " of " + n, n}
 	}
-	return []string{n + " " + noun, last}
+	return []string{n}
 }
 
 // The list widths and window widths below which the table gives way.
@@ -230,20 +223,27 @@ const (
 	tupleWrittenFrom = 90
 )
 
+// nameColumns are the columns of a tuple's three names, each at least as wide
+// as its longest.
+func nameColumns(widths [3]int) []uilist.Column {
+	cols := []uilist.Column{
+		{Title: "User", Weight: 1},
+		{Title: "Relation", Weight: 1, Tint: style.Muted, Lit: style.TupleRelation},
+		{Title: "Object", Weight: 1, Tint: style.TupleObject, Bold: true},
+	}
+	for i := range cols {
+		cols[i].Min = max(widths[i], len(cols[i].Title))
+	}
+	return cols
+}
+
 // layoutTuples fits the list to its width: columns that hold the longest
 // names, so Written goes before a name is cut, or two lines in a narrow list.
 func (m *Model) layoutTuples() {
 	m.tuplesList.SetTwoLine(m.tuplesList.Model.Width() < tupleTableFrom)
-	col := func(title string, i int, tint color.Color) uilist.Column {
-		return uilist.Column{Title: title, Min: max(m.tupleNameWidths[i], len(title)), Weight: 1, Tint: tint}
-	}
-	cols := []uilist.Column{
-		col("User", 0, style.TupleUser),
-		col("Relation", 1, style.TupleRelation),
-		col("Object", 2, style.TupleObject),
-	}
+	cols := nameColumns(m.tupleNameWidths)
 	if m.width >= tupleWrittenFrom {
-		cols = append(cols, uilist.Column{Title: "Written", Min: len("just now"), Drop: 1, Tint: style.Muted})
+		cols = append(cols, uilist.Column{Title: "Written", Min: len("just now"), Drop: 1, Tint: style.Faintc})
 	}
 	m.tuplesList.SetColumns(cols)
 }
@@ -279,7 +279,7 @@ const undoToast = "tuple-undo"
 // offerUndo keeps k to be written back and says so in a toast.
 func (m *Model) offerUndo(k openfga.TupleKey, said string) tea.Cmd {
 	m.deletedTuple = &k
-	undo := widget.Button{ID: "do:undo-tuple", Label: "Undo  u"}
+	undo := widget.Button{ID: "do:undo-tuple", Label: "Undo", Key: "u"}
 	return m.toasts.PushAction(undoToast, toast.Success, said, undo.View())
 }
 

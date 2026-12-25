@@ -61,58 +61,83 @@ func widestLine(out string) int {
 	return w
 }
 
-func TestDiagramGapShrinksToFit(t *testing.T) {
+// The columns are spread over the width there is: the gap between them follows
+// it within its limits, and what is left over goes to both sides alike.
+func TestDiagramGapFollowsTheWidth(t *testing.T) {
 	g := sampleGraphs(t)["github"]
-	at := func(width int) int {
-		return g.DiagramWidth(DiagramOptions{Expanded: ExpandAll(g), ViewportHeight: 34, Width: width})
+	// layout is the free columns left of the cards, the gap between them and
+	// their right edge.
+	layout := func(width int, expanded map[string]bool) (left, gap, right int) {
+		_, cards := g.RenderDiagramLayout(DiagramOptions{Expanded: expanded, ViewportHeight: 34, Width: width})
+		left, right = cards[0].X, cards[0].X+cards[0].W
+		for _, b := range cards {
+			if b.X < right {
+				continue
+			}
+			if gap != 0 && b.X-right != gap {
+				t.Fatalf("width %d: gaps of %d and %d columns", width, gap, b.X-right)
+			}
+			gap, right = b.X-right, b.X+b.W
+		}
+		return left, gap, right
 	}
-	w10 := at(0)
-	if got := at(w10); got != w10 {
-		t.Errorf("a diagram that fits must keep its gap: got %d, want %d", got, w10)
+	for name, expanded := range map[string]map[string]bool{"compact": nil, "expanded": ExpandAll(g)} {
+		_, usual, _ := layout(0, expanded)
+		if usual != hgap {
+			t.Errorf("%s: gap %d where the width is unknown, want %d", name, usual, hgap)
+		}
+		_, _, least := layout(1, expanded)
+		narrowest, widest := maxGap, minGap
+		for width := 1; width <= 300; width++ {
+			left, gap, right := layout(width, expanded)
+			narrowest, widest = min(narrowest, gap), max(widest, gap)
+			if width < least+margin {
+				if left != margin || gap != minGap || right != least {
+					t.Errorf("%s: width %d: %d left, gap %d, right edge %d; too narrow, want the smallest layout", name, width, left, gap, right)
+				}
+				continue
+			}
+			if d := width - right - left; right > width-margin || d < 0 || d > 1 {
+				t.Errorf("%s: width %d: %d columns left of the cards, %d right of them", name, width, left, width-right)
+			}
+		}
+		if narrowest != minGap || widest != maxGap {
+			t.Errorf("%s: gaps from %d to %d, want %d to %d", name, narrowest, widest, minGap, maxGap)
+		}
 	}
-	w8 := at(w10 - 1)
-	if w8 > w10-1 {
-		t.Errorf("got %d, want at most %d", w8, w10-1)
-	}
-	// github has columns enough that each gap step narrows it by 4 cells.
-	w6 := at(1)
-	if w6 >= w8 || w10-w8 != w8-w6 {
-		t.Errorf("gap steps 10, 8, 6 gave widths %d, %d, %d", w10, w8, w6)
-	}
-	if got := at(w8 - 1); got != w6 {
-		t.Errorf("below the gap-8 width: got %d, want %d", got, w6)
-	}
-	if got := at(118); got > 118 {
+	if got := widestLine(g.RenderDiagramWith(DiagramOptions{Expanded: ExpandAll(g), ViewportHeight: 34, Width: 118})); got > 118 {
 		t.Errorf("github must fit 118 cells, got %d", got)
 	}
 }
 
-func TestDiagramWidthMatchesRender(t *testing.T) {
-	graphs := sampleGraphs(t)
-	// A type cycle makes a line detour through the margin column, right of the
-	// last card.
-	graphs["cycle"] = parseDSL(t, `model
-  schema 1.1
-type root
-  relations
-    define r: [a]
-type a
-  relations
-    define r: [b]
-type b
-  relations
-    define r: [a]
-`)
-	for name, g := range graphs {
-		for _, expanded := range []map[string]bool{nil, ExpandAll(g)} {
-			for _, width := range []int{0, 60, 118} {
-				opts := DiagramOptions{Expanded: expanded, ViewportHeight: 34, Width: width}
-				got, drawn := g.DiagramWidth(opts), widestLine(g.RenderDiagramWith(opts))
-				if drawn > got || name == "cycle" && drawn != got {
-					t.Errorf("%s expanded=%v width=%d: DiagramWidth %d, widest line %d", name, expanded != nil, width, got, drawn)
-				}
+// With room to spare the cards are roomier than their text, and the stacked
+// ones stand further apart, up to a limit.
+func TestCardsAreRoomierWhereThereIsRoom(t *testing.T) {
+	g := ParseModel(githubModel())
+	_, tight := g.RenderDiagramLayout(DiagramOptions{ViewportHeight: 40, Width: 60})
+	_, roomy := g.RenderDiagramLayout(DiagramOptions{ViewportHeight: 40, Width: 140})
+	for i, b := range roomy {
+		want := roomyCard
+		if b.Type == "user" {
+			want = roomyLeaf
+		}
+		if b.W != want || tight[i].W >= b.W {
+			t.Errorf("%s is %d wide with room and %d without, want %d and less", b.Type, b.W, tight[i].W, want)
+		}
+	}
+	stacked := ParseModel(stackedModel(t))
+	gapAt := func(height int) int {
+		_, cards := stacked.RenderDiagramLayout(DiagramOptions{ViewportHeight: height, Width: 140})
+		least := height
+		for i, b := range cards[1:] {
+			if b.X == cards[i].X {
+				least = min(least, b.Y-cards[i].Y-cards[i].H)
 			}
 		}
+		return least
+	}
+	if low, high := gapAt(12), gapAt(200); low != vgap || high != maxVgap {
+		t.Errorf("rows between stacked cards: %d in a low pane, %d in a high one; want %d and %d", low, high, vgap, maxVgap)
 	}
 }
 
@@ -121,7 +146,7 @@ func TestDiagramCacheMissesOnWidth(t *testing.T) {
 	opts := DiagramOptions{Expanded: ExpandAll(g), ViewportHeight: 34}
 	cache := &DiagramCache{}
 	wide, _ := g.RenderDiagramCached(cache, opts)
-	opts.Width = g.DiagramWidth(opts) - 1
+	opts.Width = widestLine(g.RenderDiagramWith(opts)) - 1
 	got, _ := g.RenderDiagramCached(cache, opts)
 	want, _ := g.RenderDiagramLayout(opts)
 	if got == wide || got != want {

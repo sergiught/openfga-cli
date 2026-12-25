@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	bubbleslist "charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -326,8 +327,8 @@ func TestHelpOverlayIsCappedAndScrolls(t *testing.T) {
 	}
 }
 
-// Every section carries a dim counter at the right of its heading and a
-// position at the right of the status line; none of them is left blank.
+// A heading counts what its section holds; Tuple Queries has nothing to count.
+// None of these has a tree or a diagram, so no position is claimed.
 func TestEverySectionHasHeadingAndStatusCounters(t *testing.T) {
 	m := newTestModel().(Model)
 	m.recorder = apilog.NewRecorder(10)
@@ -336,22 +337,39 @@ func TestEverySectionHasHeadingAndStatusCounters(t *testing.T) {
 	m.wb.files = []*modeltest.TestFile{{Path: "a.test.yaml", Tests: []modeltest.Test{{Name: "t1"}, {Name: "t2"}, {Name: "t3"}}}}
 	m.history = []histEntry{{mode: "check", vals: [3]string{"user:a", "r", "doc:b"}}}
 	for _, c := range []struct {
-		sec            section
-		heading, state string
+		sec     section
+		heading string
 	}{
-		{secTestResults, "3 tests in 1 file", "file 1/1"},
-		{secQuery, "1 recent query", "field 1/"},
-		{secAPILogs, "2 requests", "request 1/2"},
-		{secAssertions, "1 assertion", "assertion 1/1"},
+		{secTestResults, "1 file · 3 tests"},
+		{secQuery, ""},
+		{secAPILogs, "2"},
+		{secAssertions, "1"},
 	} {
 		m.section = c.sec
 		if got := m.sectionStatus(); got != c.heading {
 			t.Errorf("%s heading counter = %q, want %q", sectionNames[c.sec], got, c.heading)
 		}
-		if got := m.positionText(); !strings.Contains(got, c.state) {
-			t.Errorf("%s status counter = %q, want it to contain %q", sectionNames[c.sec], got, c.state)
+		if got := m.positionText(); got != "" {
+			t.Errorf("%s position = %q, want none", sectionNames[c.sec], got)
 		}
 	}
+}
+
+// The count is how much the section holds, and how much of it a filter leaves.
+func TestSectionStatusCounts(t *testing.T) {
+	m := sectionOf(twoRowsEach(t, 150), secTuples)
+	assert.Equal(t, "2", m.sectionStatus())
+	m.tuplesList.Model.SetFilterText("bob")
+	m.tuplesList.Model.SetFilterState(bubbleslist.FilterApplied)
+	assert.Equal(t, "1 of 2", m.sectionStatus())
+
+	m.section = secModel
+	assert.Equal(t, "2 types · 2 relations", m.sectionStatus())
+
+	m.section = secTestResults
+	wbSeedDocuments(&m)
+	assert.Equal(t, plural(len(m.wb.files), "file")+" · "+plural(m.testCount(), "test"), m.sectionStatus())
+	assert.Regexp(t, `^\d+ files? · \d+ tests?$`, m.sectionStatus())
 }
 
 // The footer's actions name the keys of the mode that has the keyboard, the same keys
@@ -430,13 +448,13 @@ func TestFooterCarriesTheSectionActionsAndNoToolbarRow(t *testing.T) {
 	m.width, m.height = 140, 40
 	frame := strings.Split(ansi.Strip(m.viewString()), "\n")
 	foot := frame[len(frame)-1]
-	for _, want := range []string{"/ filter", "r reload", "esc back", "? help"} { // the rest are buttons
+	for _, want := range []string{"a add", "d delete", "/ filter", "? help"} {
 		if !strings.Contains(foot, want) {
 			t.Errorf("footer %q lacks %q", foot, want)
 		}
 	}
 	for y := 0; y < 3; y++ {
-		if strings.Contains(frame[y], "r reload") {
+		if strings.Contains(frame[y], "d delete") {
 			t.Errorf("row %d still carries a hint row: %q", y, frame[y])
 		}
 	}
@@ -474,7 +492,7 @@ func TestTopBarElidesModelID(t *testing.T) {
 	m, _ = m.Update(modelLoadedMsg{modelID: id, graph: sampleGraph()})
 	mm := m.(Model)
 	want := midElide(id)
-	if got := mm.topBarPills().Model.Text; got != want {
+	if got := mm.topBar().Model; got != want {
 		t.Fatalf("top bar model text = %q, want %q", got, want)
 	}
 	top := strings.SplitN(mm.viewString(), "\n", 2)[0]
@@ -493,10 +511,13 @@ func TestModelFooterLabels(t *testing.T) {
 	m, _ = m.Update(key("3"))
 	m, _ = m.Update(key("tab")) // edges act on a selected card
 	foot := footerText(m.(Model))
-	for _, want := range []string{"a edges", "v cost view"} {
+	for _, want := range []string{"tab next type", "v cost view"} {
 		if !strings.Contains(foot, want) {
 			t.Errorf("model footer missing %q: %q", want, foot)
 		}
+	}
+	if !inHelp(m.(Model), "a") {
+		t.Error("? should name the edges of the selected card")
 	}
 }
 
@@ -589,7 +610,7 @@ func TestGlyphsOffNoGlyphs(t *testing.T) {
 			// The Model section draws the authorization graph: its weight dots,
 			// inherited marker and port arrows are diagram notation, not UI
 			// glyphs, and the same drawing is used outside the TUI.
-			view = strings.NewReplacer("◦", "", "◉", "", "●", "", "∞", "", "⇡", "", "▸", "", "←", "", "→", "").Replace(view)
+			view = strings.NewReplacer("◦", "", "◉", "", "●", "", "∞", "", "⇡", "", "▸", "", "←", "", "→", "", "▶", "").Replace(view)
 		}
 		check("section "+k, view)
 		if sm.(Model).section == secAssertions && (!strings.Contains(view, "x failed") || !strings.Contains(view, "+ passed")) {
@@ -651,7 +672,7 @@ func TestGlyphsOffNoGlyphs(t *testing.T) {
 			sm2, _ := sm.Update(key(k))
 			v := ansi.Strip(sm2.(Model).viewString())
 			if sm2.(Model).section == secModel {
-				v = strings.NewReplacer("◦", "", "◉", "", "●", "", "∞", "", "⇡", "", "▸", "", "←", "", "→", "").Replace(v)
+				v = strings.NewReplacer("◦", "", "◉", "", "●", "", "∞", "", "⇡", "", "▸", "", "←", "", "→", "", "▶", "").Replace(v)
 			}
 			check("section "+sec+" "+k, v)
 		}
@@ -664,7 +685,7 @@ func TestSidebarNoIconGapWhenGlyphsOff(t *testing.T) {
 	m := newTestModel().(Model)
 	nm, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
 	view := ansi.Strip(nm.(Model).viewString())
-	for _, want := range []string{" 2 Stores", " 3 Model", " 8 Tests", " 9 API Logs"} {
+	for _, want := range []string{" 2  Stores", " 3  Model", " 8  Tests", " 9  API Logs"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("sidebar should put the label right after the key column, missing %q:\n%s", want, view)
 		}
@@ -682,14 +703,18 @@ func TestCostViewNaming(t *testing.T) {
 	}
 }
 
-// The tree's Close button names w, so the footer names only the other key.
+// The footer names one way to close the tree; w works too, and ? and the
+// palette have it.
 func TestResolutionFooterNamesTheCloseKeys(t *testing.T) {
 	q := newTestModel().(Model)
 	q.section, q.focus, q.showRes = secQuery, shell.FocusPanel, true
 	footer := strings.Join(q.statusKeys(), " | ")
 	assert.Contains(t, footer, "esc close")
 	assert.NotContains(t, footer, "w close")
-	assert.Contains(t, offered(q), "w close")
+	assert.True(t, inHelp(q, "w"))
+	_, ok := paletteRow(q, "Close the tree")
+	assert.True(t, ok)
+	assert.False(t, press(t, q, "w").showRes)
 }
 
 func TestSectionSubtitleShownOnWideTitleRow(t *testing.T) {
@@ -698,23 +723,29 @@ func TestSectionSubtitleShownOnWideTitleRow(t *testing.T) {
 	// the subtitle is the first thing to go; Model's buttons need more room.
 	nm, _ := m.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
 	nm, _ = nm.Update(key("3"))
-	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, sectionSubtitles[secModel]) {
-		t.Errorf("Model subtitle missing at 200:\n%s", v)
+	// A loaded model's count takes the subtitle's place.
+	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Model  2 types · 2 relations") || strings.Contains(v, sectionSubtitles[secModel]) {
+		t.Errorf("Model should be headed by its count at 200:\n%s", v)
+	}
+	bare := nm.(Model)
+	bare.graph.Types = nil
+	if v := ansi.Strip(bare.viewString()); !strings.Contains(v, "Model  "+sectionSubtitles[secModel]) {
+		t.Errorf("Model subtitle missing with nothing to count:\n%s", v)
 	}
 	nm, _ = nm.Update(key("6"))
-	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Tuple Queries  0 recent queries  ask who can access what") {
+	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Tuple Queries  ask who can access what") {
 		t.Errorf("Tuple Queries subtitle missing at 200:\n%s", v)
 	}
 	nm, _ = nm.Update(tea.WindowSizeMsg{Width: 250, Height: 40})
 	nm, _ = nm.Update(key("2"))
-	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Stores  2 stores  isolated sets of models and tuples") {
+	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Stores  2  isolated sets of models and tuples") {
 		t.Errorf("Stores subtitle missing:\n%s", v)
 	}
 	if got := sectionSubtitles[secQuery]; got != "ask who can access what" {
 		t.Errorf("Tuple Queries subtitle = %q, want the plain-language line, not the mode strip's words", got)
 	}
 	nm, _ = nm.Update(key("6"))
-	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Tuple Queries  0 recent queries  ask who can access what") {
+	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Tuple Queries  ask who can access what") {
 		t.Errorf("Tuple Queries subtitle missing:\n%s", v)
 	}
 	nm, _ = nm.Update(key("1")) // has no count, so nothing stands between the two

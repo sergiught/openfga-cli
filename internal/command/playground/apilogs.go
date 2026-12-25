@@ -180,7 +180,7 @@ func apiLogsPanel(m Model, w, _ int) *shell.Panel {
 // requests are gone. It gives up words, then itself, before a button goes.
 func (m Model) apiLogCount() string {
 	n := m.recorder.Len()
-	count := plural(n, "request")
+	count := itoa(n)
 	if m.sh == nil {
 		return count
 	}
@@ -273,7 +273,7 @@ func padTo(s string, w int) string { return s + strings.Repeat(" ", max(w-lipglo
 // rather than the one active at package init.
 func apiLogRowSelectedStyle() lipgloss.Style {
 	return lipgloss.NewStyle().
-		Border(lipgloss.ThickBorder(), false, false, false, true).
+		Border(lipgloss.Border{Left: icons.Bar()}, false, false, false, true).
 		BorderForeground(style.Primary).
 		Padding(0, 0, 0, 1)
 }
@@ -503,6 +503,9 @@ var apiLogTabs = []string{"Req Headers", "Req Body", "Resp Headers", "Resp Body"
 // what people come to the log for.
 const apiLogTabRespBody = 3
 
+// apiLogTabsWidth is the width of all the tabs on one row.
+var apiLogTabsWidth = lipgloss.Width(strings.Join(apiLogTabs, apiLogTabSep))
+
 // apiLogTabReqBody is the request body's tab.
 const apiLogTabReqBody = 1
 
@@ -531,9 +534,8 @@ func apiLogStatusLine(e apilog.Entry) string {
 const apiLogTabSep = "  "
 
 // apiLogTabLayout packs the tab labels into rows no wider than width, returning
-// the label indices on each row. The full strip is 46 columns, so a detail pane
-// narrower than that (beside the list, in a terminal of 110 to 128 columns) needs
-// more than one row.
+// the label indices on each row. The full strip is 46 columns: a narrower pane
+// has the request's two above the response's.
 //
 // The rows are laid out here, not by the pane word-wrapping the joined string,
 // so a label is never cut in two and its press region stays whole.
@@ -549,7 +551,7 @@ func apiLogTabLayout(width int) [][]int {
 		if len(cur) > 0 {
 			next += len(apiLogTabSep)
 		}
-		if len(cur) > 0 && used+next > width {
+		if len(cur) > 0 && (used+next > width || i == 2 && width < apiLogTabsWidth) {
 			rows = append(rows, cur)
 			cur, used = nil, 0
 			next = segW

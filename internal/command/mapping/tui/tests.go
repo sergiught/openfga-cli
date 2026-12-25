@@ -246,6 +246,8 @@ func (c *testList) sync() {
 			shown = paintReason(desc, o)
 		}
 		items = append(items, uilist.Item{
+			Cells: []string{paintMark(c.res.mark(tc.Name)), style.SanitizeTerminal(tc.Name), shown,
+				strings.Trim(c.took(tc.Name), " ()")},
 			TitleText: title,
 			DescText:  shown,
 			Filter:    title + " " + desc,
@@ -253,7 +255,10 @@ func (c *testList) sync() {
 			Index:     i,
 		})
 	}
-	c.list.SetItems(items)
+	fillTable(c.list, []uilist.Column{
+		{Tint: style.Green}, {Title: "Test"}, {Title: "Expects", Weight: 1, Tint: style.Muted},
+		{Title: "Took", Drop: 1, Tint: style.Faintc},
+	}, items, 36)
 }
 
 func testID(i int, own bool) string {
@@ -425,10 +430,12 @@ func (c *testList) remove(i int) {
 		"this test follows %s's sample, and goes when that sample does", c.ruleName(c.saved[i].Name)))})
 }
 
+func (c *testList) count() string { return rowCount(c.list) }
+
 func (c *testList) shownList() *uilist.List { return c.list }
 
 func (c *testList) View(width, height int) string {
-	c.list.SetSize(width, height)
+	sizeTable(c.list, width, height)
 	return listOrEmpty(c.list, c.s.ReadOnly, "No tests yet.", "a", "add one")
 }
 
@@ -444,7 +451,7 @@ func (c *testList) baseKeys() []string {
 	if len(c.saved) == 0 {
 		return []string{"a add", "esc back", "? help"}
 	}
-	return append(append([]string{"a add", "↵ open", "d delete"}, c.runKeys()...), "/ filter", "esc back", "? help")
+	return append(append([]string{"↵ open", "a add", "d delete"}, c.runKeys()...), "/ filter", "esc back", "? help")
 }
 
 // runKeys are the keys that act on the rows without editing them.
@@ -494,6 +501,9 @@ func (c *testList) headingText() (string, string) {
 			passed++
 		}
 	}
+	if passed == len(c.saved) {
+		return "Tests", "all pass against the mapping as it is now"
+	}
 	return "Tests", fmt.Sprintf("%d of %d pass against the mapping as it is now", passed, len(c.saved))
 }
 
@@ -523,6 +533,6 @@ func newConfirmTestDelete(s *Session, i int) *confirmDelete {
 	if i >= 0 && i < len(s.Doc.Tests) {
 		name = s.Doc.Tests[i].Name
 	}
-	return &confirmDelete{s: s, kind: "test", name: name, index: i, ask: fmt.Sprintf("Delete test %q?", name),
+	return &confirmDelete{s: s, kind: "test", name: name, index: i, subject: name,
 		drop: func() func() { return dropAt(&s.Doc.Tests, i) }}
 }

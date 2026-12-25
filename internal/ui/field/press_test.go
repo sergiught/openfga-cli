@@ -2,6 +2,7 @@ package field
 
 import (
 	"errors"
+	"image/color"
 	"slices"
 	"strings"
 	"testing"
@@ -286,7 +287,7 @@ func TestWheelScrollsWithoutMovingTheFocus(t *testing.T) {
 	assert.Equal(t, strings.TrimSpace(top[0]), strings.TrimSpace(rows[0]))
 	f.Update(key("a"))
 	rows, _ = drawn(f)
-	assert.Contains(t, strings.Join(rows, "\n"), "┃ a", "typing brings the field back")
+	assert.Contains(t, strings.Join(rows, "\n"), "▎ a", "typing brings the field back")
 }
 
 func TestAPressInAScrolledWindowFindsTheRow(t *testing.T) {
@@ -302,13 +303,17 @@ func TestAPressInAScrolledWindowFindsTheRow(t *testing.T) {
 func TestSetRowDrawsFieldsSideBySide(t *testing.T) {
 	f := NewForm(New("User", "user:anne"), New("Relation", "viewer"), New("Object", "doc:1").WithValidate(vNever), NewSwitch("Context", false))
 	f.SetName("t")
-	f.SetRow(0, 3)
+	f.SetRow(1, 1, 1)
 	f.SetWidth(90)
 	f.Init()
 	rows, _ := drawn(f)
 	require.Len(t, rows, 4, "%q", rows)
-	assert.Regexp(t, `^User +Relation +Object *$`, rows[0])
-	assert.Regexp(t, `^┃ user:anne +viewer +doc:1 *$`, rows[1])
+	assert.Regexp(t, `^ +User +Relation +Object *$`, rows[0])
+	assert.Regexp(t, `^▎ user:anne +viewer +doc:1 *$`, rows[1])
+	for i, label := range []string{"User", "Relation", "Object"} { // columns of 28, 28 and 30
+		mid := lipgloss.Width(rows[0][:strings.Index(rows[0], label)]) + len(label)/2
+		assert.InDelta(t, i*30+14, mid, 1, "%s stands over the middle of its column", label)
+	}
 
 	x, y := cellOf(t, f, "viewer")
 	press(t, f, x, y)
@@ -328,13 +333,42 @@ func TestSetRowDrawsFieldsSideBySide(t *testing.T) {
 		assert.LessOrEqual(t, lipgloss.Width(row), 90, row)
 	}
 
-	// Three columns of 26 and two gaps need 82.
-	f.SetWidth(82)
+	// Three columns of 18 and two gaps need 58.
+	f.SetWidth(58)
 	rows, _ = drawn(f)
 	assert.Contains(t, rows[0], "Object")
-	f.SetWidth(81)
+	f.SetWidth(57)
 	rows, _ = drawn(f)
 	assert.NotContains(t, rows[0], "Relation")
+	assert.Regexp(t, `^User *$`, rows[0], "a label over a field of its own stands at its left")
+}
+
+// The shares say how wide each field is, and the row folds up as soon as the
+// narrowest would get too little.
+func TestSetRowSharesOutTheWidth(t *testing.T) {
+	f := NewForm(New("User", ""), New("Relation", ""), New("Object", ""))
+	f.SetName("t")
+	f.SetRow(30, 20, 32)
+	f.Init()
+	f.SetWidth(86) // two gaps, and one column a share
+	assert.Equal(t, []int{30, 20, 32}, []int{f.columnWidth(0), f.columnWidth(1), f.columnWidth(2)})
+	for width := 1; width <= 200; width++ {
+		f.SetWidth(width)
+		sum := 0
+		for i := range 3 {
+			sum += f.columnWidth(i)
+		}
+		require.Equal(t, width-2*columnGap, sum, "width %d", width)
+		rows, _ := drawn(f)
+		beside := strings.Contains(rows[0], "Relation")
+		require.Equal(t, f.columnWidth(1) >= columnMin, beside, "width %d", width)
+		if width < columnMin {
+			continue
+		}
+		for _, row := range rows {
+			require.LessOrEqual(t, lipgloss.Width(row), width, "width %d: %q", width, row)
+		}
+	}
 }
 
 func TestInputsAreFilledAcrossTheirWidth(t *testing.T) {
@@ -351,6 +385,25 @@ func TestInputsAreFilledAcrossTheirWidth(t *testing.T) {
 			assert.False(t, filled, "row %d: %q", i, row)
 		}
 	}
+}
+
+// The input being typed in is a step brighter than the others.
+func TestTheFocusedInputIsBrighter(t *testing.T) {
+	f := NewForm(New("User", "user:anne"), New("Object", "repo:x"))
+	f.SetWidth(30)
+	f.Init()
+	painted := func(c color.Color) string {
+		pre, _, _ := strings.Cut(lipgloss.NewStyle().Background(c).Render("x"), "x")
+		return pre
+	}
+	rows := strings.Split(f.View(), "\n")
+	assert.Contains(t, rows[1], painted(style.BgHighlight))
+	assert.NotContains(t, rows[1], painted(style.BgRaised))
+	assert.Contains(t, rows[4], painted(style.BgRaised))
+	assert.NotContains(t, rows[4], painted(style.BgHighlight))
+
+	f.Blur()
+	assert.NotContains(t, f.View(), painted(style.BgHighlight), "a resting form has no brighter input")
 }
 
 func TestMonoBracketsTheInputs(t *testing.T) {
@@ -373,7 +426,6 @@ func TestAPressOnTheFocusedFieldKeepsItsError(t *testing.T) {
 	for name, rest := range map[string]bool{"being edited": false, "resting": true} {
 		t.Run(name, func(t *testing.T) {
 			f := named(New("User", "").WithValidate(vNever))
-			f.SetResting("enter to type")
 			f.Update(key("enter"))
 			if rest {
 				f.Blur()
@@ -389,13 +441,10 @@ func TestAPressOnTheFocusedFieldKeepsItsError(t *testing.T) {
 
 func TestAPressOnARestingFormTakesTheKeyboard(t *testing.T) {
 	f := named(New("User", ""), New("Object", ""))
-	f.SetResting("enter to type")
 	f.SetValues([]string{"user:anne", "doc:1"})
 	f.Blur()
 	pressOn(t, f, "anne", 2)
 	assert.Equal(t, "user:an^ne", f.Values()[0])
-	rows, _ := drawn(f)
-	assert.NotContains(t, rows[0], "enter to type")
 }
 
 func TestALabelPressEntersAFieldAsTabDoes(t *testing.T) {

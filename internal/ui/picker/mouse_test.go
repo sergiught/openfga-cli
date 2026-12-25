@@ -102,7 +102,7 @@ func TestWheelMovesTheViewNotTheSelection(t *testing.T) {
 
 	p.Move(1)
 	lines, _ = draw(t, p, 10, 4)
-	assert.Contains(t, strings.Join(lines, "\n"), "▌ f", "a key brings the selection back")
+	assert.Contains(t, strings.Join(lines, "\n"), "▎ f", "a key brings the selection back")
 }
 
 func TestGroupHeadingsAreNoRegion(t *testing.T) {
@@ -150,5 +150,34 @@ func TestAPressHoldsTheView(t *testing.T) {
 	}
 	p.Move(8)
 	lines, _ := draw()
-	assert.Contains(t, strings.Join(lines, "\n"), "▌ "+p.Selected().Value, "a key brings the cursor into view")
+	assert.Contains(t, strings.Join(lines, "\n"), "▎ "+p.Selected().Value, "a key brings the cursor into view")
+}
+
+// A window that shrinks after a press still shows the row that was pressed: the
+// keys act on it. One the wheel moved keeps its place.
+func TestAPressedRowStaysInAWindowThatShrinks(t *testing.T) {
+	var win View
+	for name, draw := range map[string]func(p *Picker, rows int) string{
+		"View":     func(p *Picker, rows int) string { return win.Draw(p, 10, rows) },
+		"ViewRows": func(p *Picker, rows int) string { return p.ViewRows(10, rows) },
+	} {
+		wheel := func(p *Picker, rows int) { win.Wheel(rows); p.Wheel(rows) }
+		for _, wheeled := range []bool{false, true} {
+			win = View{}
+			p := letters(30)
+			_, m := hit.Scan(draw(p, 20), "", nil)
+			if wheeled {
+				wheel(p, 3)
+				_, m = hit.Scan(draw(p, 20), "", nil)
+			}
+			on := pressAt(t, p, m, 0, 18)
+			require.Contains(t, ansi.Strip(draw(p, 20)), "▎ "+on, name)
+			for _, rows := range []int{8, 5, 20} {
+				assert.Contains(t, ansi.Strip(draw(p, rows)), "▎ "+on, "%s at %d rows, wheeled before: %v", name, rows, wheeled)
+			}
+			wheel(p, -100)
+			assert.NotContains(t, ansi.Strip(draw(p, 8)), "▎", "%s: the wheel leaves the row behind", name)
+			assert.NotContains(t, ansi.Strip(draw(p, 7)), "▎", "%s: and keeps its place", name)
+		}
+	}
 }

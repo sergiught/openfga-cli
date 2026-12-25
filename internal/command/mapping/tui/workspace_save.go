@@ -78,8 +78,8 @@ func (w *workspace) askReformatted(then func() tea.Cmd) tea.Cmd {
 	if w.pal != nil {
 		return w.toast("saving would drop the file's layout: close the palette, then press ctrl+s", false)
 	}
-	q := "Could not keep the file's layout (" + mapping.ErrLayout.Error() + "). Save it reformatted? Comments and key order are lost."
-	return w.openOverlay(newStack(w.sess, newConfirm(w.sess, "Save reformatted", q, "save reformatted")),
+	q := "The file's layout could not be kept (" + mapping.ErrLayout.Error() + "). Its comments and key order are lost."
+	return w.openOverlay(newStack(w.sess, newConfirm(w.sess, "Save it reformatted?", q, "save reformatted")),
 		func(result any) tea.Cmd {
 			if result != true {
 				return nil
@@ -142,7 +142,7 @@ func (w *workspace) wrote(doc *mapping.Document, first bool) tea.Cmd {
 	cmds := []tea.Cmd{
 		w.dropPlan("the file was saved"),
 		w.syncApply(),
-		w.toast(text, false),
+		w.done(text),
 		model,
 	}
 	// A list that cannot be written must not make the save look failed.
@@ -204,8 +204,8 @@ func (w *workspace) openConflict(appeared bool) tea.Cmd {
 	return w.openOverlay(newStack(w.sess, newSaveConflict(w.sess, w.path, appeared)), func(result any) tea.Cmd {
 		switch result {
 		case answerReload:
-			return w.openOverlay(newStack(w.sess, newConfirm(w.sess, "Reload",
-				"Discard your unsaved edits and load the file from disk?", "reload")),
+			return w.openOverlay(newStack(w.sess, newConfirm(w.sess, "Reload the file from disk?",
+				"Your unsaved edits are lost.", "reload")),
 				func(result any) tea.Cmd {
 					if result == true {
 						return w.reload()
@@ -213,8 +213,8 @@ func (w *workspace) openConflict(appeared bool) tea.Cmd {
 					return nil
 				})
 		case answerOverwrite:
-			return w.openOverlay(newStack(w.sess, newConfirm(w.sess, "Save over",
-				"Replace the file on disk with your version?", "save over it")),
+			return w.openOverlay(newStack(w.sess, newConfirm(w.sess, "Save over the file on disk?",
+				"Your version replaces what is there now.", "save over it")),
 				func(result any) tea.Cmd {
 					if result == true {
 						return w.overwrite()
@@ -281,7 +281,7 @@ func (w *workspace) reload() tea.Cmd {
 	w.loadErr = nil
 	w.forgetUndo()
 	w.sess.ReadOnly = !f.Editable
-	cmds := []tea.Cmd{w.rebuild(), w.toast("reloaded "+w.path, false)}
+	cmds := []tea.Cmd{w.rebuild(), w.done("reloaded " + w.path)}
 	if w.modelDue {
 		cmds = append(cmds, w.openModelDialog())
 	}
@@ -317,9 +317,9 @@ func (c *saveConflict) Update(msg tea.Msg) (component, tea.Cmd) {
 }
 
 func (c *saveConflict) View(width, height int) string {
-	what := " changed on disk since it was opened"
+	what := " changed on disk since it was opened."
 	if c.appeared {
-		what = " appeared on disk"
+		what = " appeared on disk."
 	}
 	return wrapped(pathTail(style.SanitizeTerminal(c.path), width)+what, width, height)
 }

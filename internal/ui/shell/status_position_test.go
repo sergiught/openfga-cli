@@ -25,7 +25,7 @@ func TestAStatusTextWithNoRoomKeepsItsSpinner(t *testing.T) {
 		s := New()
 		s.SetSize(60, 30)
 		s.SetActions(actions)
-		s.SetStatus(Status{Mode: "TUPLES", Spinner: "@", Left: text, Keys: []string{"a add", "? help"}})
+		s.SetStatus(Status{Spinner: "@", Left: text, Keys: []string{"a add", "? help"}})
 		foot := lastLine(ansi.Strip(s.View()))
 		if !strings.Contains(foot, "@") {
 			t.Errorf("actions %v: no spinner in %q", actions, foot)

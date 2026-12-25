@@ -1,7 +1,6 @@
 package playground
 
 import (
-	"regexp"
 	"strings"
 	"testing"
 
@@ -18,7 +17,7 @@ func modelAt(t *testing.T, w, h int) Model {
 	return tm.(Model)
 }
 
-// At the smallest size the model graph keeps rows and the footer never shows a
+// At the smallest size the model graph keeps rows and the heading never shows a
 // half-cut count.
 func TestModelSectionKeepsGraphRowsAtSmallestSize(t *testing.T) {
 	m := modelAt(t, 40, 10)
@@ -26,15 +25,18 @@ func TestModelSectionKeepsGraphRowsAtSmallestSize(t *testing.T) {
 	if !strings.Contains(view, "document") {
 		t.Fatalf("no graph box row at 40x10:\n%s", view)
 	}
-	if rows := strings.Count(m.graphHeader, "\n") + 1; m.graphHeader != "" && rows > 1 {
-		t.Errorf("legend takes %d rows at 40x10, want at most 1:\n%s", rows, view)
+	// An open card and focused lines give the longest legend there is.
+	open := press(t, press(t, m, "enter"), "a")
+	if rows := strings.Count(open.graphHeader, "\n") + 1; open.graphHeader != "" && rows > 1 {
+		t.Errorf("legend takes %d rows at 40x10, want at most 1:\n%s", rows, open.viewString())
 	}
-	rows := strings.Split(view, "\n")
-	last := strings.TrimRight(rows[len(rows)-1], " ")
-	if regexp.MustCompile(`\d+ (t|ty|typ|type|r|re|rel)\s*$`).MatchString(last) {
-		t.Errorf("the footer count is cut mid-word: %q", last)
+	for _, row := range strings.Split(view, "\n") {
+		if strings.Contains(row, "Model") && strings.ContainsAny(row, "0123456789") &&
+			!strings.Contains(row, "2 types · 2 relations") {
+			t.Errorf("the heading count is cut: %q", row)
+		}
 	}
-	if wide := stripANSIView(modelAt(t, 80, 12).viewString()); !strings.Contains(wide, "type 1/2 · 2 relations") {
+	if wide := stripANSIView(modelAt(t, 80, 12).viewString()); !strings.Contains(wide, "Model  2 types · 2 relations") {
 		t.Errorf("the whole count should show when it fits:\n%s", wide)
 	}
 }
@@ -44,7 +46,7 @@ func TestModelSectionKeepsGraphRowsAtSmallestSize(t *testing.T) {
 func TestModelLegendCutsBeforeTakingGraphRows(t *testing.T) {
 	oneRow := false
 	for h := 10; h <= 18; h++ {
-		m := modelAt(t, 40, h)
+		m := press(t, press(t, modelAt(t, 40, h), "enter"), "a")
 		if m.graphHeader != "" && strings.Count(m.graphHeader, "\n") == 0 && strings.HasSuffix(ansi.Strip(m.graphHeader), "…") {
 			oneRow = true
 		}
@@ -56,7 +58,7 @@ func TestModelLegendCutsBeforeTakingGraphRows(t *testing.T) {
 		t.Error("no height in 10..18 showed the one-row legend")
 	}
 
-	m := modelAt(t, 100, 30)
+	m := press(t, modelAt(t, 100, 30), "enter")
 	w, _ := m.contentSize()
 	out, _ := m.graph.RenderDiagramCached(m.graphCache, m.graphOpts())
 	header, _, _ := strings.Cut(out, "\n\n")

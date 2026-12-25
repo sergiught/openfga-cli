@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -99,8 +101,8 @@ func TestHelpScrollsByPageAndToTheEnds(t *testing.T) {
 	h.resize(80, 24)
 	h.press("?")
 	top := h.view()
-	if !strings.Contains(top, "pgup/pgdn") {
-		t.Fatalf("the help footer does not name pgup/pgdn:\n%s", top)
+	if !strings.Contains(top, "↑↓ scroll") {
+		t.Fatalf("the status row does not say the help scrolls:\n%s", top)
 	}
 	var seen []string
 	for _, k := range []string{"pgdown", "end"} {
@@ -142,13 +144,36 @@ func TestHelpPageStepIsTheVisibleRows(t *testing.T) {
 }
 
 func TestHelpCloseHintSameAsPlayground(t *testing.T) {
-	const want = "? / esc / q / ↵ close"
+	const want = "esc close"
 	h := loadedWs(t, twoRules)
-	if got := plain(h.w.helpBody(100, 200)); !strings.Contains(got, want) {
-		t.Errorf("help footer lacks %q:\n%s", want, got)
-	}
-	h.w.help = true
+	h.press("?")
 	if keys := strings.Join(h.w.keys(), "|"); !strings.Contains(keys, want) {
 		t.Errorf("status hint %q lacks %q", keys, want)
 	}
+	// The hint names one key; the others close the help too.
+	for _, k := range []string{"esc", "?", "q", "enter"} {
+		h.w.help = true
+		h.press(k)
+		if h.w.help {
+			t.Errorf("%s left the help open", k)
+		}
+	}
+}
+
+// A hint left out of the status row is still a key, and ? still has it.
+func TestQuietHintsStillWorkAndAreInTheHelp(t *testing.T) {
+	h := loadedWs(t, twoRules)
+	h.resize(150, 42)
+	for _, hint := range quietHints {
+		assert.Contains(t, h.w.paneKeys(), hint)
+		assert.NotContains(t, h.w.keys(), hint)
+	}
+	help := strings.Join(strings.Fields(plain(h.w.helpBody(100, 200))), " ")
+	assert.Contains(t, help, "t tests")
+	assert.Contains(t, help, "sidebar")
+
+	h.press("t")
+	assert.Equal(t, paneTests, h.w.active, "t did not open the rule's tests")
+	h.press("1", "esc")
+	assert.Equal(t, shell.FocusSidebar, h.w.focus, "esc did not reach the sidebar")
 }

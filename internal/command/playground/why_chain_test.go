@@ -36,14 +36,14 @@ func TestWhyTreeTakesTheStepsFromThePathUnderTheAnswer(t *testing.T) {
 		tm, _ = m.Update(tree(m))
 		m = tm.(Model)
 		if !pathFirst {
-			if m.resNodes != short {
-				t.Fatalf("before the path: %d nodes, want %d", m.resNodes, short)
+			if n := treeBoxes(m); n != short {
+				t.Fatalf("before the path: %d boxes, want %d", n, short)
 			}
 			tm, _ = m.Update(answer(m, chain))
 			m = tm.(Model)
 		}
-		if !m.showRes || m.resNodes != full {
-			t.Errorf("path first %v: shown %v with %d nodes, want %d", pathFirst, m.showRes, m.resNodes, full)
+		if n := treeBoxes(m); !m.showRes || n != full {
+			t.Errorf("path first %v: shown %v with %d boxes, want %d", pathFirst, m.showRes, n, full)
 		}
 	}
 }

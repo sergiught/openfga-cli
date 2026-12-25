@@ -130,7 +130,7 @@ func TestPaletteSaysSearchAndCloseKeys(t *testing.T) {
 	if strings.Contains(v, "enter go") {
 		t.Error("palette still says enter go")
 	}
-	if !strings.Contains(ansi.Strip(helpModel(110, 32, secTuples).helpBody()), "ctrl+k or esc closes it") {
+	if !strings.Contains(ansi.Strip(helpModel(110, 32, secTuples).helpBody()), "command palette") {
 		t.Error("help does not say ctrl+k closes the palette")
 	}
 }

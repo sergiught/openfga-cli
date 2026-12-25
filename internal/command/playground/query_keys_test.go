@@ -40,8 +40,31 @@ func runCheck(t *testing.T) Model {
 	return m
 }
 
+// Enter sends the question from whichever field has the keys once nothing is
+// missing. Until then it moves on, and from the last field back to the gap.
+func TestEnterRunsFromAnyFieldOnceAllAreFilled(t *testing.T) {
+	for from := range fullQuery {
+		m := queryAt(t, 100, 30, false, fullQuery...)
+		m.qform.FocusIndex(from)
+		if h := footer(m); !strings.Contains(h, "↵ run") {
+			t.Fatalf("field %d: footer = %s", from, h)
+		}
+		if m, _ = pressCmd(m, "enter"); !sent(m) {
+			t.Fatalf("field %d: enter did not send: %v", from, m.result.err)
+		}
+	}
+	for from, want := range map[int]int{0: 1, 2: 1} {
+		m := queryAt(t, 100, 30, false, "user:anne", "", "document:roadmap")
+		m.qform.FocusIndex(from)
+		m, _ = pressCmd(m, "enter")
+		if sent(m) || m.qform.FocusedIndex() != want {
+			t.Fatalf("field %d with a gap: sent=%v field=%d, want %d", from, sent(m), m.qform.FocusedIndex(), want)
+		}
+	}
+}
+
 func TestEnterOnTheLastPartRuns(t *testing.T) {
-	m := queryAt(t, 100, 30, false, fullQuery...)
+	m := queryAt(t, 100, 30, false)
 	for i, label := range []string{"User", "Relation"} {
 		if h := footer(m); !strings.Contains(h, "↵ next") || strings.Contains(h, "↵ run") {
 			t.Fatalf("%s: footer = %s", label, h)
@@ -51,6 +74,7 @@ func TestEnterOnTheLastPartRuns(t *testing.T) {
 			t.Fatalf("enter on %s: sent=%v editing=%v field=%d", label, sent(m), m.editing, m.qform.FocusedIndex())
 		}
 	}
+	m.qform.SetValues(append(slices.Clone(fullQuery), m.qform.Values()[len(fullQuery):]...))
 	if h := footer(m); !strings.Contains(h, "↵ run") || strings.Contains(h, "↵ next") {
 		t.Fatalf("Object: footer = %s", h)
 	}

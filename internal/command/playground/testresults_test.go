@@ -308,7 +308,9 @@ func TestTheDeleteDialogSaysTheWholeFileGoes(t *testing.T) {
 	m = press(t, m, "d")
 
 	view := seen(m)
-	assert.Contains(t, view, "Delete test file documents.test.yaml?")
+	require.NotNil(t, m.confirm)
+	assert.True(t, strings.HasSuffix(m.confirm.title, "?"), "the dialog asks no question: %q\n%s", m.confirm.title, view)
+	assert.Contains(t, view, "documents.test.yaml")
 	assert.Contains(t, view, "whole file")
 }
 
@@ -446,19 +448,22 @@ func TestAnotherStoresTreeStartsAtTheTop(t *testing.T) {
 	assert.Zero(t, m.treeView().top)
 }
 
-// The status row names the key of a button the heading has no room for, ahead
-// of the hints a narrow row drops.
-func TestCoverageIsNamedWhereItsButtonIsNot(t *testing.T) {
+// Where the heading has no room for the coverage button, its key still works
+// and ? and the palette name it.
+func TestCoverageIsReachableWhereItsButtonIsNot(t *testing.T) {
 	m := longSuite(t, 60, 16)
-	assert.Contains(t, seen(m), "c cov")
 	assert.Contains(t, seen(m), "tab detail")
+	assert.NotContains(t, regionIDs(m), "key:c")
+	assert.Contains(t, ansi.Strip(m.helpBody()), "toggle coverage")
+	assert.Contains(t, titles(press(t, m, "ctrl+k").paletteRows(), ""), "Show coverage")
 	m.wb.coverage = &modeltest.Coverage{}
-	on := clickID(t, m, "key:c")
-	assert.Contains(t, seen(on), "c tree")
+	on := press(t, m, "c")
+	assert.True(t, on.wb.showCoverage)
+	assert.False(t, press(t, on, "c").wb.showCoverage)
 	for _, size := range [][2]int{{150, 42}, {100, 30}, {80, 24}} {
 		m = sized(t, m, size[0], size[1])
 		require.Contains(t, seen(m), "Coverage", size)
-		assert.NotContains(t, seen(m), "c cov ", size)
+		assert.Contains(t, regionIDs(m), "key:c", size)
 	}
 }
 

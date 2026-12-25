@@ -553,13 +553,13 @@ func (c *applyView) Keys() []string {
 	case c.running != "":
 		return []string{"esc cancel", "space select", "p plan", "? help"}
 	case c.plan != nil:
-		keys := []string{"↑↓ scroll", "p plan", "space select", "v paste", "o load", "d remove", "/ filter", "esc back", "? help"}
+		keys := []string{"p plan", "space select", "v paste", "o load", "d remove", "/ filter", "esc back", "? help"}
 		if c.plan.plan.Writes+c.plan.plan.Deletes > 0 {
 			keys = append([]string{"a apply"}, keys...)
 		}
 		return listKeys(c.list, keys)
 	}
-	keys := []string{"space select", "v paste", "o load", "d remove", "p plan", "/ filter", "esc back", "? help"}
+	keys := []string{"space select", "p plan", "v paste", "o load", "d remove", "/ filter", "esc back", "? help"}
 	if c.resumeAt > 0 {
 		keys = append([]string{"r resume"}, keys...)
 	}
@@ -567,6 +567,8 @@ func (c *applyView) Keys() []string {
 }
 
 func (c *applyView) heading() (string, string) { return "Apply", c.header }
+
+func (c *applyView) count() string { return rowCount(c.list) }
 
 func (c *applyView) help() (string, string) {
 	return "Apply", "Apply runs the selected events through the saved file and writes the tuples " +
@@ -620,7 +622,7 @@ func (c *applyPaste) Update(msg tea.Msg) (component, tea.Cmd) {
 				c.s.post(doneMsg{})
 				return c, nil
 			}
-			c.s.post(openMsg{c: newConfirm(c.s, "Discard paste", "Discard the pasted text?", "discard")})
+			c.s.post(openMsg{c: newConfirm(c.s, discardPaste, discardPasteDetail, "discard")})
 			return c, nil
 		case "ctrl+d":
 			// enter inserts a newline in a textarea, so adding needs its own key.

@@ -32,8 +32,10 @@ func (s *Shell) SetPanel(p *Panel) { s.panel = p }
 const (
 	sideBySideFrom = 100 // content columns from which list and panel share the row
 	panelNarrowest = 40
+	panelUsual     = 50
 	panelWidest    = 56
-	panelMargin    = 2 // columns either side of the panel's content
+	panelMargin    = 2  // columns either side of the panel's heading
+	roomyList      = 84 // columns beside the panel from which the gap is wider
 )
 
 // contentWidth is the columns beside the sidebar or rail.
@@ -43,40 +45,60 @@ func (s *Shell) contentWidth() int { return max(s.width-s.sideWidth(), 1) }
 // covers it.
 func (s *Shell) SideBySide() bool { return s.contentWidth() >= sideBySideFrom }
 
-// panelWidth is a third of the content, or all of it over the list.
+// panelWidth is two fifths of the content up to panelUsual, more once that is
+// under a third, or all of it over the list.
 func (s *Shell) panelWidth() int {
 	if !s.SideBySide() {
 		return s.contentWidth()
 	}
-	return min(max(s.contentWidth()/3, panelNarrowest), panelWidest)
+	cw := s.contentWidth()
+	return max(min(cw*2/5, panelUsual), min(cw/3, panelWidest), panelNarrowest)
+}
+
+// panelInset is the columns either side of a panel's content, which stands in
+// from its heading where there is room.
+func (s *Shell) panelInset() int {
+	if s.SideBySide() && s.panelWidth() >= panelUsual-2 {
+		return 2 * panelMargin
+	}
+	return panelMargin
 }
 
 // ListSize is the room the list has: MainSize, less the panel beside it.
 func (s *Shell) ListSize() (int, int) {
 	w, h := s.MainSize()
 	if s.panel != nil && s.SideBySide() {
-		w = s.contentWidth() - s.panelWidth() - 2 // the margin and the gap
+		w = s.contentWidth() - s.startMargin() - s.panelWidth() - s.panelGap()
 	}
 	return w, h
 }
 
-// panelChrome is the rows around a panel's content: under its heading, and below
-// the panel. Its heading starts on the list's first row.
-func (s *Shell) panelChrome() (under, below int) {
+// panelGap is the columns between the list and the panel beside it: wider where
+// the list can spare them.
+func (s *Shell) panelGap() int {
+	if s.contentWidth()-s.panelWidth() >= roomyList {
+		return 3
+	}
+	return 1
+}
+
+// panelChrome is the rows around a panel's content: over and under its heading,
+// and below the panel.
+func (s *Shell) panelChrome() (over, under, below int) {
 	if s.height >= tallHeight {
-		below = 1
+		over, below = 1, 1
 	}
 	if s.height >= shortHeight {
 		under = 1
 	}
-	return under, below
+	return over, under, below
 }
 
 // PanelSize is the room for a panel's content.
 func (s *Shell) PanelSize() (int, int) {
 	_, rows := s.MainSize()
-	under, below := s.panelChrome()
-	return max(s.panelWidth()-2*panelMargin, 1), max(rows-1-under-below, 1)
+	over, under, below := s.panelChrome()
+	return max(s.panelWidth()-2*s.panelInset(), 1), max(rows-over-1-under-below, 1)
 }
 
 // PanelMaxScroll is the furthest p.Scroll can usefully go, 0 when p fits.
@@ -108,7 +130,7 @@ func (s *Shell) panelHead(p *Panel) []string {
 // panelContent is what scrolls in p, row by row, a blank between its parts.
 func panelContent(p *Panel, w int) []string {
 	var parts []string
-	for _, part := range []string{p.Body, widget.ButtonRow(p.Buttons, w), p.After} {
+	for _, part := range []string{p.Body, widget.ButtonRow(p.Buttons, w, 1), p.After} {
 		if part = strings.TrimRight(part, "\n"); part != "" {
 			parts = append(parts, part)
 		}
@@ -123,7 +145,7 @@ func panelContent(p *Panel, w int) []string {
 func (s *Shell) renderPanel(rows int) []string {
 	p, pw := s.panel, s.panelWidth()
 	w, h := s.PanelSize()
-	under, below := s.panelChrome()
+	over, under, below := s.panelChrome()
 
 	content := panelContent(p, w)
 	head := s.panelHead(p)
@@ -142,16 +164,21 @@ func (s *Shell) renderPanel(rows int) []string {
 			edge = style.Faint.Render("|")
 		}
 	}
-	row := func(mark, text, end string) string {
-		return edge + mark + padLine(text, w) + " " + end
+	margin := strings.Repeat(" ", s.panelInset()-1)
+	row := func(text, end string) string {
+		return edge + margin + padLine(text, w) + margin + end
 	}
 
-	out := []string{row(s.panelMark(), s.panelHeading(w), " ")}
+	var out []string
+	for range over {
+		out = append(out, row("", " "))
+	}
+	out = append(out, edge+s.panelMark()+padLine(s.panelHeading(pw-2*panelMargin), pw-2*panelMargin)+"  ")
 	for range under {
-		out = append(out, row(" ", "", " "))
+		out = append(out, row("", " "))
 	}
 	for _, line := range head {
-		out = append(out, row(" ", line, " "))
+		out = append(out, row(line, " "))
 	}
 	for i := range h {
 		text, end := "", " "
@@ -161,7 +188,7 @@ func (s *Shell) renderPanel(rows int) []string {
 		if bar != nil {
 			end = hit.Area("scrollbar:panel", bar[i])
 		}
-		out = append(out, row(" ", text, end))
+		out = append(out, row(text, end))
 	}
 	out = out[:min(len(out), max(rows-below, 0))]
 
@@ -182,19 +209,11 @@ func (s *Shell) panelMark() string {
 	if !s.panel.Focused {
 		return " "
 	}
-	bar := "▌"
-	if icons.Current() == icons.ModeOff {
-		bar = "|"
-	}
-	return lipgloss.NewStyle().Foreground(style.Primary).Render(bar)
+	return lipgloss.NewStyle().Foreground(style.Primary).Render(icons.Bar())
 }
 
 // panelHeading is the title, a filler and the ×, in w cells.
 func (s *Shell) panelHeading(w int) string {
-	name := lipgloss.NewStyle().Bold(true).Foreground(style.Fg)
-	if s.panel.Focused {
-		name = name.Foreground(style.Primary)
-	}
 	closer, closeW := "", 0
 	if s.panel.Closable {
 		x := "×"
@@ -204,11 +223,11 @@ func (s *Shell) panelHeading(w int) string {
 		closer = hit.Mark("do:close-panel", " "+lipgloss.NewStyle().Foreground(style.Muted).Render(x))
 		closeW = 2
 	}
-	title := name.Render(ansi.Truncate(style.SanitizeTerminal(s.panel.Title), max(w-closeW, 1), "…"))
+	title := style.Gradient(ansi.Truncate(style.SanitizeTerminal(s.panel.Title), max(w-closeW, 1), "…"))
 	gap := max(w-lipgloss.Width(title)-closeW, 0)
 	fill := strings.Repeat(" ", gap)
 	if gap > 1 {
-		fill = " " + widget.Filler(gap-1, style.Primary)
+		fill = " " + widget.BrandFiller(gap-1)
 	}
 	return title + fill + closer
 }

@@ -128,6 +128,15 @@ func ArrowLeft() string {
 	return "←"
 }
 
+// Bar is the edge of a selected row: a quarter block, or "|" when glyphs are
+// off.
+func Bar() string {
+	if currentMode == ModeOff {
+		return "|"
+	}
+	return "▎"
+}
+
 // Arrow is the "points to" mark between two names: "→", or "->" when glyphs
 // are off.
 func Arrow() string {

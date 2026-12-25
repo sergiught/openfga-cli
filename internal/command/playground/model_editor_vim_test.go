@@ -74,7 +74,9 @@ func TestEditorLargeModelKeystrokesStayFast(t *testing.T) {
 func TestEditorColonWAppliesAndColonQConfirms(t *testing.T) {
 	m := openEditorOn(t, "model\n  schema 1.1\ntype user\n")
 	m, _ = m.Update(key("esc"))
-	m = typeKeys(m, "ddu:w")
+	m = typeKeys(m, "dduGotype doc")
+	m, _ = m.Update(key("esc"))
+	m = typeKeys(m, ":w")
 	m, cmd := m.Update(key("enter"))
 	if !m.(Model).modelApplying || cmd == nil {
 		t.Fatal(":w should start applying the model")

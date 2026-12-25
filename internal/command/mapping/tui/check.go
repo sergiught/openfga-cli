@@ -379,10 +379,12 @@ func (c *checkView) Keys() []string {
 
 func (c *checkView) heading() (string, string) {
 	if c.model == "" {
-		return "Check", "No model · m load"
+		return "Check", "without a model, only the mapping itself is checked"
 	}
-	return "Check", style.SanitizeTerminal(c.model) + " · m change"
+	return "Check", "against " + style.SanitizeTerminal(c.model)
 }
+
+func (c *checkView) count() string { return rowCount(c.list) }
 
 func (c *checkView) help() (string, string) {
 	return "Check", "Everything wrong with the mapping as it stands, and the model types it " +

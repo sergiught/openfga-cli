@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"image/color"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -45,7 +47,7 @@ func TestDeleteTuple(t *testing.T) {
 	h := newHarness(t, abcTuples(), nil, openTuples)
 	h.press("d")
 	topAs[*confirmDelete](t, h)
-	if v := plain(h.view(60, 12)); !strings.Contains(v, "user:alpha") || !strings.Contains(v, "member → organization:a") {
+	if v := plain(h.view(60, 12)); !strings.Contains(v, "user:alpha") || !strings.Contains(v, "member  organization:a") {
 		t.Fatalf("the question does not name the tuple:\n%s", v)
 	}
 	h.press("enter")
@@ -154,7 +156,7 @@ func TestTheListShowsTheTupleTheFormWrote(t *testing.T) {
 	}))
 	h.press("esc")
 	topAs[*tupleList](t, h)
-	if v := plain(h.view(60, 12)); !strings.Contains(v, "user:1") || !strings.Contains(v, "member → organization:x") {
+	if v := plain(h.view(60, 12)); !regexp.MustCompile(`user:1 +member +organization:x`).MatchString(v) {
 		t.Fatalf("the list does not show the edited tuple:\n%s", v)
 	}
 }
@@ -246,18 +248,23 @@ func TestAFilteredTupleListKeepsItsColouredTitles(t *testing.T) {
 	h.press("/")
 	h.typeText("user")
 	h.press("enter")
-	// The second row: the selected one has the accent, which is this colour too.
-	colour := strings.TrimSuffix(strings.TrimPrefix(viz.Fg(style.TupleUser, "x"), "\x1b["), "mx\x1b[m")
-	for _, line := range strings.Split(h.view(60, 20), "\n") {
-		if !strings.Contains(plain(line), "user:bravo") {
-			continue
+	// Narrow rows colour the user in their title, a table the object's column.
+	for _, tc := range []struct {
+		width int
+		part  color.Color
+	}{{50, style.TupleUser}, {60, style.TupleObject}} {
+		// The second row: the selected one has the accent besides.
+		colour := strings.TrimSuffix(strings.TrimPrefix(viz.Fg(tc.part, "x"), "\x1b["), "mx\x1b[m")
+		view := h.view(tc.width, 20)
+		lines := strings.Split(view, "\n")
+		i := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(plain(l), "user:bravo") })
+		if i < 0 {
+			t.Fatalf("no whole title in the filtered rows at %d:\n%q", tc.width, view)
 		}
-		if !strings.Contains(line, colour) {
-			t.Fatalf("the title lost its colour: %q", line)
+		if !strings.Contains(lines[i], colour) {
+			t.Errorf("at %d the row lost its colour: %q", tc.width, lines[i])
 		}
-		return
 	}
-	t.Fatalf("no whole title in the filtered rows:\n%q", h.view(60, 20))
 }
 
 // A YAML block scalar ends in a newline, which must not shift the question.
@@ -268,8 +275,11 @@ func TestDeleteQuestionWithTemplatesThatHoldNewlines(t *testing.T) {
 	for _, l := range strings.Split(plain(topAs[*confirmDelete](t, h).View(60, 12)), "\n") {
 		got = append(got, strings.TrimRight(l, " "))
 	}
-	want := []string{"Delete this tuple?", "", "user:a", "member → doc:1"}
+	want := []string{"user:a  member  doc:1", "", "The file itself changes when you save."}
 	if !slices.Equal(got, want) {
 		t.Fatalf("the question = %q, want %q", got, want)
+	}
+	if head, _ := topAs[*confirmDelete](t, h).heading(); head != "Delete this tuple?" {
+		t.Fatalf("heading = %q", head)
 	}
 }

@@ -374,7 +374,7 @@ func (w *workspace) readyToApply(p *applyPlan) (cmd tea.Cmd, ok bool) {
 	return nil, true
 }
 
-// askApply is a: the question, worded like the CLI's prompt, on the plan on
+// askApply is a: the question, in the words of the CLI's prompt, on the plan on
 // screen. Only y applies it.
 func (w *workspace) askApply() tea.Cmd {
 	p := w.apply.plan
@@ -387,7 +387,8 @@ func (w *workspace) askApply() tea.Cmd {
 	a := w.opts.Apply
 	q := mapping.ApplyQuestion(p.plan.Writes, p.plan.Deletes, style.SanitizeTerminal(w.storeName),
 		style.SanitizeTerminal(a.StoreID))
-	return w.openOverlay(newStack(w.sess, newConfirm(w.sess, "Apply", q, "apply")), func(result any) tea.Cmd {
+	what := strings.TrimSuffix(strings.TrimPrefix(q, "Apply "), "?") + "."
+	return w.openOverlay(newStack(w.sess, newConfirm(w.sess, "Apply this plan?", what, "apply")), func(result any) tea.Cmd {
 		if result != true {
 			return nil
 		}
@@ -449,7 +450,7 @@ func (w *workspace) applyDone(msg applyDoneMsg) tea.Cmd {
 	c.setPlan(nil)
 	if msg.err == nil {
 		c.outcome = icons.I().Check
-		return w.toast(mapping.SentLine(p.plan, w.storeLabel()), false)
+		return w.done(mapping.SentLine(p.plan, w.storeLabel()))
 	}
 	c.outcome = icons.I().Cross
 	c.setReport(w.applyReport(p.plan, msg.applied, msg.err))

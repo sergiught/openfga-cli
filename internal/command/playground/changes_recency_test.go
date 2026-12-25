@@ -136,8 +136,8 @@ func TestChangesSectionStatusUncappedStaysPlain(t *testing.T) {
 	m.changesKind = feedExact
 
 	got := m.sectionStatus()
-	if got != "5 changes" {
-		t.Fatalf("uncapped status = %q, want %q", got, "5 changes")
+	if got != "5" {
+		t.Fatalf("uncapped status = %q, want %q", got, "5")
 	}
 }
 
@@ -172,7 +172,7 @@ func TestTupleWrittenInvalidatesChangesWithoutEagerReload(t *testing.T) {
 	staleGenBefore := m.changesGen
 	pendingBefore := m.pendingLoads
 
-	nm, cmd := m.Update(tupleWrittenMsg{label: "user:anne#viewer@doc:1"})
+	nm, cmd := m.Update(tupleWrittenMsg{})
 	got := nm.(Model)
 	if cmd == nil {
 		t.Fatal("a successful tuple write should dispatch a command (toast + tuples reload)")

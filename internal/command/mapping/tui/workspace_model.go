@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/sergiught/go-openfga/openfga"
@@ -21,6 +22,16 @@ type modelState struct {
 	path   string // the file in use, "" otherwise
 	gen    int    // numbers the choices, so a late fetch is told from the current one
 	cancel context.CancelFunc
+}
+
+// name is the model as the top bar has it: a file by its own name, and neither
+// with the count of its types.
+func (m modelState) name() string {
+	if m.path != "" {
+		return filepath.Base(m.path)
+	}
+	name, _, _ := strings.Cut(m.label, " (")
+	return name
 }
 
 // storeModelMsg is a store fetch finishing.

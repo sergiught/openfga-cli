@@ -125,7 +125,7 @@ func TestPastedEventsJoinTheList(t *testing.T) {
 	p = topAs[*applyPaste](t, h)
 	h.send(tea.PasteMsg{Content: `{"type"`})
 	h.press("esc")
-	if cf := topAs[*confirm](t, h); cf.title != "Discard paste" || cf.question != "Discard the pasted text?" || cf.verb != "discard" {
+	if cf := topAs[*confirm](t, h); cf.title != discardPaste || cf.detail != discardPasteDetail || cf.verb != "discard" {
 		t.Fatalf("confirm = %+v", cf)
 	}
 	h.press("n")

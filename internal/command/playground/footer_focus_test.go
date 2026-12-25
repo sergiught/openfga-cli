@@ -37,11 +37,16 @@ func sidebarModel(sec section) Model {
 	return m
 }
 
-func TestFooterClickFromSidebarReloadsStores(t *testing.T) {
-	m := sidebarModel(secStores)
-	got, cmd := clickFooter(t, m, "r reload")
-	if cmd == nil || got.focus != shell.FocusPanel {
-		t.Errorf("click did not reload: cmd=%v focus=%v", cmd != nil, got.focus)
+// Reload has no footer entry, yet its key works from the sidebar, and a footer
+// press from there goes into the panel.
+func TestSidebarReloadsStoresAndItsFooterPresses(t *testing.T) {
+	nm, cmd := sidebarModel(secStores).Update(key("r"))
+	if got := nm.(Model); cmd == nil || got.focus != shell.FocusPanel {
+		t.Errorf("r did not reload: cmd=%v focus=%v", cmd != nil, got.focus)
+	}
+	got, _ := clickFooter(t, sidebarModel(secStores), "a add")
+	if got.formKind != formCreateStore || got.focus != shell.FocusPanel {
+		t.Errorf("click did not add: form=%v focus=%v", got.formKind, got.focus)
 	}
 }
 
@@ -74,6 +79,52 @@ func TestSidebarFooterOffersThePalette(t *testing.T) {
 	for _, a := range func() []shell.Action { a, _ := m.footerActions(); return a }() {
 		if a.Key == "ctrl+k" {
 			t.Error("panel focus should not advertise the palette")
+		}
+	}
+}
+
+// A quiet action stays out of the footer while "?" lists it and its key works.
+func TestQuietActionsAreOutOfTheFooterButWork(t *testing.T) {
+	for _, tc := range []struct {
+		name, key string
+		m         Model
+		worked    func(Model, tea.Cmd) bool
+	}{
+		{"panel", "v", func() Model {
+			m := sidebarModel(secTuples)
+			m.focus = shell.FocusPanel
+			return m
+		}(), func(m Model, _ tea.Cmd) bool { return m.compact }},
+		{"sidebar", "r", sidebarModel(secStores), func(_ Model, cmd tea.Cmd) bool { return cmd != nil }},
+	} {
+		acts, _ := tc.m.footerActions()
+		for _, a := range acts {
+			if a.Key == tc.key {
+				t.Errorf("%s: footer offers quiet %q", tc.name, tc.key)
+			}
+		}
+		if !inHelp(tc.m, tc.key) {
+			t.Errorf("%s: ? does not name %q", tc.name, tc.key)
+		}
+		if nm, cmd := tc.m.Update(key(tc.key)); !tc.worked(nm.(Model), cmd) {
+			t.Errorf("%s: %q did nothing", tc.name, tc.key)
+		}
+	}
+}
+
+// A form holds no hint line of its own: its keys are in the status row.
+func TestFormKeysAreInTheStatusRow(t *testing.T) {
+	m := sidebarModel(secTuples)
+	m.focus = shell.FocusPanel
+	m = press(t, m, "a")
+	frame := strings.Split(ansi.Strip(m.viewString()), "\n")
+	row := frame[len(frame)-1]
+	for _, want := range []string{"ctrl+s save", "tab next", "esc cancel"} {
+		if !strings.Contains(row, want) {
+			t.Errorf("status row lacks %q: %s", want, row)
+		}
+		if n := strings.Count(strings.Join(frame, "\n"), want); n != 1 {
+			t.Errorf("%q is on screen %d times", want, n)
 		}
 	}
 }

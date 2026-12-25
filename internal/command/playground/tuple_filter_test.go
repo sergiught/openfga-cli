@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -389,16 +390,22 @@ func TestTheChipNamesTheActiveTupleFilter(t *testing.T) {
 }
 
 func TestSectionStatusMarksFilteredTuples(t *testing.T) {
-	m := newTestModel().(Model)
-	m.section = secTuples
+	m := tuplesPanelModel()
 	m.tupleFilters.applied = tupleFilter{Object: "document:roadmap"}
-	if got := m.sectionStatus(); !strings.Contains(got, "matching tuple") {
-		t.Fatalf("filtered count should say matching, got %q", got)
+	// The count alone reads as the total, so the chip beside it says otherwise.
+	marked := func() {
+		t.Helper()
+		screen := ansi.Strip(m.viewString())
+		if lineHolding(screen, "Tuples", "× F") == "" || !slices.Contains(regionIDs(m), "key:F") {
+			t.Fatalf("the heading should mark the list as filtered, got:\n%s", screen)
+		}
 	}
+	marked()
 	m.tuplesCapped = true
-	if got := m.sectionStatus(); !strings.Contains(got, "matching") || !strings.Contains(got, "more exist") {
-		t.Fatalf("capped filtered count should keep both markers, got %q", got)
+	if got := m.sectionStatus(); !strings.Contains(got, "more exist") {
+		t.Fatalf("a capped filtered count should say there is more, got %q", got)
 	}
+	marked()
 }
 
 // The hint that names f in an empty filtered pane is what makes the sidebar
@@ -581,35 +588,42 @@ func TestHelpAdvertisesCompactView(t *testing.T) {
 	}
 }
 
-// A narrow status row keeps the way out and what has no button; a wide one
-// names the compact view too.
+// The status row keeps the main keys at any width; "?" has the ones it leaves
+// out.
 func TestTuplesFooterFitsItsWidth(t *testing.T) {
-	for w, want := range map[int][]string{80: {"d delete", "esc back"}, 200: {"/ filter", "v hide panel", "esc back"}} {
+	for w, want := range map[int][]string{80: {"d delete", "? help"}, 200: {"d delete", "/ filter", "? help"}} {
 		nm, _ := tea.Model(tuplesPanelModel()).Update(tea.WindowSizeMsg{Width: w, Height: 30})
-		foot := lastNonEmptyLine(ansi.Strip(nm.(Model).viewString()))
+		m := nm.(Model)
+		foot := lastNonEmptyLine(ansi.Strip(m.viewString()))
 		for _, k := range want {
 			if !strings.Contains(foot, k) {
 				t.Errorf("width %d: footer lacks %q: %s", w, k, foot)
 			}
 		}
+		help := ansi.Strip(m.helpBody())
+		for _, k := range []string{"hide or show the side panel", "esc"} {
+			if !strings.Contains(help, k) {
+				t.Errorf("width %d: ? lacks %q:\n%s", w, k, help)
+			}
+		}
 	}
 }
 
-// The footer key row is always on screen, unlike the ? overlay, so it is the
-// only place a user reliably discovers f — at the default width and at the
-// wide tier, which builds the row separately.
+// f has no hint in the status row, so ? and the palette are where a user finds
+// it, at the default width and at the wide tier.
 func TestFooterAdvertisesTupleFilterKey(t *testing.T) {
 	m := tuplesPanelModel()
-	keys := strings.Join(m.statusKeys(), " ")
-	if !strings.Contains(keys, "f server filter") {
-		t.Fatalf("Tuples footer should advertise f, got %q", keys)
-	}
-	if !strings.Contains(keys, "/ filter") {
-		t.Fatalf("Tuples footer should call / a filter, got %q", keys)
-	}
-	m.width = 140
-	if keys := strings.Join(m.statusKeys(), " "); !strings.Contains(keys, "f server filter") {
-		t.Fatalf("the wide footer must advertise f too, got %q", keys)
+	for _, w := range []int{m.width, 140} {
+		m.width = w
+		if keys := strings.Join(m.statusKeys(), " "); !strings.Contains(keys, "/ filter") {
+			t.Fatalf("width %d: Tuples footer should call / a filter, got %q", w, keys)
+		}
+		if help := ansi.Strip(m.helpBody()); !strings.Contains(help, "server filter") {
+			t.Fatalf("width %d: ? must list f, got:\n%s", w, help)
+		}
+		if !slices.ContainsFunc(press(t, m, "ctrl+k").paletteRows(), func(c paletteCmd) bool { return c.title == "Server filter" }) {
+			t.Fatalf("width %d: the palette must offer the server filter", w)
+		}
 	}
 }
 
@@ -693,27 +707,19 @@ func TestLoadTuplesCmdOmitsTupleKeyWhenUnfiltered(t *testing.T) {
 	}
 }
 
-// --- layout: the Tuples pane carries two hints in a ~21-column master pane.
-// Overflowing it wraps the list and drops the status bar entirely, which is
-// how the f advertisement got silently deleted once already.
+// --- layout: overflowing the Tuples pane wraps the list and drops the status
+// row entirely.
 
-func TestTuplesPaneFitsAndKeepsAdvertisingF(t *testing.T) {
+func TestTuplesPaneFitsAndKeepsItsFooter(t *testing.T) {
 	for _, w := range []int{80, 100, 120} {
 		mm := tuplesPanelModel()
 		m, _ := tea.Model(mm).Update(tea.WindowSizeMsg{Width: w, Height: 30})
 		view := ansi.Strip(m.(Model).viewString())
-		if !strings.Contains(view, "f server filter") {
-			t.Fatalf("w=%d: the footer must advertise f, got:\n%s", w, view)
-		}
-		// The list's own title bar also says "f filter", so scope the check to
-		// the footer — and the last keycap surviving is what proves the key row
-		// still fits, since it is truncated from the right.
+		// The last hints surviving whole is what proves the key row still fits,
+		// since it is cut from the right.
 		footer := lastNonEmptyLine(view)
-		// The footer keeps only the exit hint and "? help" alongside the first
-		// keys, so "f filter" lives in the list title bar; the footer check
-		// proves the key row is present and not truncated.
-		if !strings.Contains(footer, "esc") || (!strings.Contains(footer, "? help") && !strings.Contains(footer, "? more")) {
-			t.Fatalf("w=%d: footer must keep its exit hint and help, got %q", w, footer)
+		if !strings.Contains(footer, "/ filter") || (!strings.Contains(footer, "? help") && !strings.Contains(footer, "? more")) {
+			t.Fatalf("w=%d: footer must keep its last key and help, got %q", w, footer)
 		}
 		for _, line := range strings.Split(view, "\n") {
 			if got := lipgloss.Width(line); got > w {
@@ -790,7 +796,7 @@ func TestFindHintStaysOutOfTheWayWhileTyping(t *testing.T) {
 	if strings.Contains(body, "hides") {
 		t.Fatalf("the hint must not replace the input being typed into, got:\n%s", body)
 	}
-	if !strings.Contains(body, "filter: zzzz") {
+	if !strings.Contains(body, "/ zzzz") {
 		t.Fatalf("the find input must stay on screen, got:\n%s", body)
 	}
 }
@@ -861,7 +867,7 @@ func TestReloadPathsSendTheWantedFilter(t *testing.T) {
 	}{
 		{"r", func(Model) tea.Msg { return key("r") }},
 		{"write reload", func(m Model) tea.Msg {
-			return tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), label: "x"}
+			return tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen)}
 		}},
 	} {
 		cl, body := readBody(t)
@@ -915,7 +921,7 @@ func TestRejectedDraftSurvivesAnUnrelatedReload(t *testing.T) {
 func TestFilterDialogExplainsItself(t *testing.T) {
 	m := openTupleFilter(t).(Model)
 	title, body := m.dialogContent()
-	if title != "Filter Tuples" {
+	if title != "Filter the tuples" {
 		t.Fatalf("dialog title = %q", title)
 	}
 	body = ansi.Strip(body + m.dialogFooter())
@@ -987,7 +993,10 @@ func TestResizeUnderAnAppliedFindKeepsTheFrame(t *testing.T) {
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
 	// Long enough to exceed the title budget once the pane narrows — a short
 	// term fits at every width, and the branch under test never runs.
-	m = applyFind(t, m, "averylongprincipalname"+strings.Repeat("a", 20))
+	m = applyFind(t, m, "user:averylongprincipalnamea owner document:averylong")
+	if !m.(Model).tuplesList.FilterApplied() {
+		t.Fatal("the find must be applied for the resize to test anything")
+	}
 
 	for _, w := range []int{160, 120, 100, 90, 80} {
 		m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: 30})
@@ -997,7 +1006,7 @@ func TestResizeUnderAnAppliedFindKeepsTheFrame(t *testing.T) {
 				t.Fatalf("w=%d: line overflows the frame by %d columns: %q", w, got-w, line)
 			}
 		}
-		if foot := lastNonEmptyLine(view); !strings.Contains(foot, "esc") || (!strings.Contains(foot, "? help") && !strings.Contains(foot, "? more")) {
+		if foot := lastNonEmptyLine(view); !strings.Contains(foot, "esc clear filter") || (!strings.Contains(foot, "? help") && !strings.Contains(foot, "? more")) {
 			t.Fatalf("w=%d: the footer is gone after the resize:\n%s", w, view)
 		}
 	}

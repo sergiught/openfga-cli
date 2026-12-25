@@ -25,8 +25,8 @@ func storeActions() []action {
 		{key: "enter", label: "open", name: "Open the store", words: "use select", help: [2]string{"↵", "open store"}, on: onSelected, at: inPanel, main: true},
 		{key: "a", label: "add", name: "Create store", words: "new add", help: [2]string{"a / n", "add"}, at: inTitle, main: true, anywhere: func(Model) bool { return true }},
 		filterRows("filter"),
-		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: idle(secStores)},
-		{key: "y", label: "copy", title: "Copy ID", name: "Copy the store ID", words: "clipboard yank", help: [2]string{"y", "copy the store ID"}, on: onSelected, at: inPanel},
+		{key: "r", label: "reload", quiet: true, name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: idle(secStores)},
+		{key: "y", label: "copy", quiet: true, title: "Copy ID", name: "Copy the store ID", words: "clipboard yank", help: [2]string{"y", "copy the store ID"}, on: onSelected, at: inPanel},
 		{key: "d", label: "delete", name: "Delete the store", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, at: inPanel, danger: true},
 	}, compactToggle(wide)...)
 }
@@ -41,7 +41,7 @@ func (m *Model) setStoreColumns(items []uilist.Item) {
 		{Min: 1, Tint: style.Green},
 		{Title: "Name", Min: nameW, Weight: 1},
 		{Title: "ID", Min: 11, Tint: style.Muted},
-		{Title: "Created", Min: 8, Drop: 1, Tint: style.Muted},
+		{Title: "Created", Min: 8, Drop: 1, Tint: style.Faintc},
 	}, 1, m.storesList.Model.Width()))
 }
 
@@ -111,9 +111,10 @@ func storesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if it, ok := m.storesList.Selected(); ok && it.Index < len(m.stores) {
 			s := m.stores[it.Index]
 			question := &confirmAction{
+				title:   "Delete this store?",
 				action:  "Delete store",
 				subject: s.Name,
-				detail:  "This permanently deletes the store and all its models, tuples and assertions.",
+				detail:  "Its models, tuples and assertions are gone for good.",
 				require: s.ID,
 			}
 			question.run = func(m *Model) tea.Cmd {

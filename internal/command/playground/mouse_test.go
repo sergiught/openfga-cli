@@ -69,21 +69,15 @@ func onField(t *testing.T, m Model, i int) (x, y int) {
 // The sizes are the sentence, the roomy single column and the tight one.
 var querySizes = [][2]int{{110, 32}, {62, 32}, {70, 20}}
 
-// inputRow is the drawn row of field i's input.
-func inputRow(t *testing.T, m Model, i int) string {
-	t.Helper()
-	_, y := onField(t, m, i)
-	return strings.Split(ansi.Strip(m.View().Content), "\n")[y+1]
-}
-
-func TestQueryAtRestMarksTheFieldEnterTypesIn(t *testing.T) {
+// Enter at rest types in User where it stands, without moving a row.
+func TestEnterAtRestTypesInTheFirstFieldWhereItStands(t *testing.T) {
 	for _, size := range querySizes {
 		m := restQueryAt(t, size[0], size[1])
-		if row := inputRow(t, m, 0); !strings.Contains(row, "┃") {
-			t.Fatalf("%v: User has no bar:\n%s", size, seen(m))
-		}
 		ux, userY := onField(t, m, 0)
 		editing := press(t, m, "enter")
+		if !editing.editing || editing.qform.FocusedIndex() != 0 {
+			t.Errorf("%v: enter types in field %d, editing %v", size, editing.qform.FocusedIndex(), editing.editing)
+		}
 		if x, y := onField(t, editing, 0); x != ux || y != userY {
 			t.Errorf("%v: enter moved User from %d,%d to %d,%d", size, ux, userY, x, y)
 		}
@@ -93,16 +87,14 @@ func TestQueryAtRestMarksTheFieldEnterTypesIn(t *testing.T) {
 	}
 }
 
-func TestQueryMarkStaysOnTheFieldThatWasLeft(t *testing.T) {
+func TestEnterReturnsToTheFieldThatWasLeft(t *testing.T) {
 	m := press(t, press(t, press(t, restQueryAt(t, 110, 32), "enter"), "down"), "esc")
-	x, _ := onField(t, m, 1)
-	if row := inputRow(t, m, 1); !strings.HasPrefix(ansi.Cut(row, x-2, x-1), "┃") {
-		t.Fatalf("the mark should be on Relation: %q", row)
+	if back := press(t, m, "enter"); !back.editing || back.qform.FocusedIndex() != 1 {
+		t.Fatalf("enter types in field %d, editing %v, want Relation", back.qform.FocusedIndex(), back.editing)
 	}
-	// Another mode's form at rest marks a field too.
-	m = press(t, m, "tab")
-	if !strings.Contains(seen(m), "┃") {
-		t.Fatalf("no mark after switching mode:\n%s", seen(m))
+	// Another mode's form at rest takes Enter too.
+	if other := press(t, press(t, m, "tab"), "enter"); !other.editing {
+		t.Fatalf("enter does not type after switching mode:\n%s", seen(other))
 	}
 }
 

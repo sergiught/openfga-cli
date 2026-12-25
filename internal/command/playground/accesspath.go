@@ -16,7 +16,6 @@ import (
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
-	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
@@ -507,56 +506,60 @@ func (p accessPath) isTuple(q [3]string) bool {
 	return !p.borrowed && len(p.nodes) == 2 && p.nodes[1].ref == q[2] && slices.Equal(p.nodes[1].rels, q[1:2])
 }
 
-// deniedWords says in two columns that nothing grants a check, and names the
-// key that shows why, when one does.
-func (m Model) deniedWords(user, rel string, w int) []string {
-	say := func(s string) string { return viz.Fg(style.Muted, s) }
-	lines := []string{say("Nothing gives ") + viz.Fg(style.TupleUser, user) + " " +
-		viz.Fg(style.TupleRelation, rel) + say(" on this object.")}
-	if m.focus != shell.FocusSidebar {
-		k := "w"
-		if m.editing {
-			k = "ctrl+w"
+// deniedWords says that nothing grants a check, and names a relation the user
+// has on the object by a tuple of its own, when one is loaded.
+func (m Model) deniedWords(q [3]string) string {
+	words := "No path gives " + safeText(q[0]) + " " + safeText(q[1]) + "."
+	for _, t := range m.tuples {
+		if k := t.Key; k.User == q[0] && k.Object == q[2] && k.Relation != q[1] {
+			return words + " The closest is " + safeText(k.Relation) + ", written directly on the " + safeText(typeOf(q[2])) + "."
 		}
-		lines = append(lines, say("Press ")+style.Key.Render(k)+say(" to see where it stops."))
 	}
-	return strings.Split(lipgloss.Wrap(strings.Join(lines, "\n"), max(w, 1), ""), "\n")
+	return words
 }
 
-// checkCard is a check's verdict with what grants or withholds it, at most w by
-// rows. said puts the answer in words beside the chip, for one column; without
-// it the drawing above asks the question.
+// pathWords says what the drawing leaves out: that the path is one tuple, or
+// which relations of an object follow from the one a line leads to. "" when the
+// drawing says it all.
+func pathWords(p accessPath, q [3]string) string {
+	if p.isTuple(q) {
+		return "Granted by this exact tuple."
+	}
+	var out []string
+	for _, nd := range p.nodes {
+		if n := len(nd.rels); n > 1 {
+			out = append(out, safeText(nd.rels[0])+" of the "+safeText(typeOf(nd.ref))+" also gives the user "+safeText(nd.rels[n-1]))
+		}
+	}
+	return strings.Join(out, " · ")
+}
+
+// checkCard is a check's verdict with what grants it or that nothing does, at
+// most w by rows.
 func (m Model) checkCard(w, rows int) string {
 	msg := m.result
-	user, rel, obj := safeText(msg.vals[0]), safeText(msg.vals[1]), safeText(msg.vals[2])
-
-	verdict := answerChip(msg)
-	out := []string{verdict + "  " + style.Faint.Render(itoa(int(msg.ms))+"ms")}
+	out := []string{answerChip(msg) + "  " + style.Faint.Render(itoa(int(msg.ms))+"ms")}
 	if len(msg.lines) > 1 { // the first repeats the question
 		for _, l := range msg.lines[1:] {
 			out = append(out, style.Faint.Render(safeText(l)))
 		}
 	}
 
-	note := func(s string) {
-		out = append(out, "")
-		for _, l := range strings.Split(ansi.Wordwrap(s, max(w, 1), ""), "\n") {
-			out = append(out, style.Faint.Render(l))
-		}
+	gap := []string{""}
+	if rows >= roomyCard {
+		gap = []string{"", ""}
 	}
+	wrap := func(st lipgloss.Style, s string) []string {
+		lines := strings.Split(ansi.Wordwrap(s, max(w, 1), ""), "\n")
+		for i, l := range lines {
+			lines[i] = st.Render(l)
+		}
+		return lines
+	}
+	note := func(s string) { out = append(append(out, gap...), wrap(style.Faint, s)...) }
 	switch p := msg.path; {
 	case !msg.ok:
-		// The words come whole; the drawing takes what they leave.
-		words := m.deniedWords(user, rel, w)
-		room := rows - len(out) - len(words) - 2
-		across := deniedAcross(user, rel, obj, w)
-		switch {
-		case across != nil && room >= len(across):
-			out = append(append(out, ""), across...)
-		case room >= len(deniedRows(user, rel, obj)):
-			out = append(append(out, ""), deniedRows(user, rel, obj)...)
-		}
-		out = append(append(out, ""), words...)
+		out = append(append(out, gap...), wrap(lipgloss.NewStyle().Foreground(style.Muted), m.deniedWords(msg.vals))...)
 	case msg.finding:
 		note("finding the path…")
 	case p == nil: // no search was made
@@ -568,50 +571,48 @@ func (m Model) checkCard(w, rows int) string {
 		note("no path to draw: the answer depends on context or contextual tuples")
 	default:
 		direct := p.isTuple(msg.vals)
-		across, room := m.pathAcross(*p, w), rows-len(out)-1
-		tail := 0
-		if direct {
-			tail = 2 // the note and the blank row over it
+		words := []string(nil)
+		if s := pathWords(*p, msg.vals); s != "" {
+			words = append([]string{""}, wrap(style.Faint, s)...)
 		}
+		across, room := m.pathAcross(*p, w), rows-len(out)-len(gap)
 		switch {
-		case across != nil && room-tail >= len(across):
-			out = append(append(out, ""), across...)
+		case across != nil && room-len(words) >= len(across):
+			out = append(append(append(out, gap...), across...), words...)
 		// A longer path cut to size takes five rows.
 		// Before the note, it takes what it needs of the note's rows.
 		case room >= min(5, 2*len(p.nodes)-1):
-			out = append(append(out, ""), m.pathRows(*p, w, max(room-tail, min(3, room)))...)
-		case !direct: // the note says all there is of a direct grant
+			tail := 0
+			if direct {
+				tail = len(words)
+			}
+			out = append(append(out, gap...), m.pathRows(*p, w, max(room-tail, min(3, room)))...)
+			if direct { // the rows name every relation themselves
+				out = append(out, words...)
+			}
+		case direct: // the note says all there is of a direct grant
+			out = append(out, words...)
+		default:
 			if across != nil && room >= 0 {
 				out = append(out, "")
 			}
 			out = append(out, style.Faint.Render(icons.ASCII("… ")+plural(len(p.nodes)-1, "step")+" not shown"))
 		}
-		if direct {
-			note("Granted by this exact tuple.")
-		}
 	}
 	return clip(out, w, rows)
 }
 
-// stepMarks are a reached step, one not reached, and a refused one. Lit and
-// unlit differ by shape, so the state reads without colour.
-func stepMarks() (lit, unlit, refused string) {
-	if icons.Current() == icons.ModeOff {
-		return "█", "░", icons.I().Cross
-	}
-	return "●", "○", "✗"
-}
+// roomyCard is the rows from which a check's drawing stands well clear of its
+// verdict.
+const roomyCard = 14
 
-func deniedRows(user, rel, obj string) []string {
-	lit, unlit, refused := stepMarks()
-	gap := viz.Fg(style.Blend(style.BgBase, style.Red, 0.8), "╎")
-	return []string{
-		viz.Fg(style.Fg, lit+" ") + viz.Fg(style.TupleUser, user),
-		gap,
-		viz.Fg(style.Red, refused+" no path"),
-		gap,
-		viz.Fg(style.Faintc, unlit+" ") + viz.Fg(style.TupleObject, obj) + viz.Fg(style.Muted, "  "+rel),
+// stepMarks are a reached step and one not reached. They differ by shape, so the
+// state reads without colour.
+func stepMarks() (lit, unlit string) {
+	if icons.Current() == icons.ModeOff {
+		return "█", "░"
 	}
+	return "●", "○"
 }
 
 // pathPaint is the colour of the step i of total and whether the animation has
@@ -627,22 +628,24 @@ func (m Model) pathPaint(total int) func(i int) (color.Color, bool) {
 }
 
 // pathArrow joins two boxes of the chain drawn left to right: what stands over
-// the line, the fewest cells it takes, and the line of n cells.
+// the line, and the line of n cells.
 type pathArrow struct {
 	label string
-	min   int
 	line  func(n int) string
 }
 
-// across puts boxes side by side with the arrows between them, spread over w
-// cells; nil when they do not fit.
+// arrowMost is the most cells an arrow gets where there is room for more.
+const arrowMost = 22
+
+// across puts boxes side by side with the arrows between them, at most w cells
+// wide; nil when they do not fit.
 func across(boxes [][3]string, arrows []pathArrow, w int) []string {
 	widths, used := make([]int, len(arrows)), 0
 	for _, b := range boxes {
 		used += lipgloss.Width(b[0])
 	}
 	for i, a := range arrows {
-		widths[i] = max(a.min, lipgloss.Width(a.label)+2)
+		widths[i] = max(6, lipgloss.Width(a.label)+2)
 		used += widths[i]
 	}
 	if used > w {
@@ -650,7 +653,7 @@ func across(boxes [][3]string, arrows []pathArrow, w int) []string {
 	}
 	spare := w - used
 	for i := range widths {
-		extra := spare / (len(widths) - i)
+		extra := min(spare/(len(widths)-i), max(arrowMost-widths[i], 0))
 		widths[i] += extra
 		spare -= extra
 	}
@@ -693,17 +696,17 @@ func (m Model) pathAcross(p accessPath, w int) []string {
 	for i, nd := range p.nodes {
 		start := step
 		step += max(len(nd.rels), 1)
-		c, on := paint(start)
+		_, on := paint(start)
 		if i > 0 {
-			shape := faint
-			if on {
-				shape = line
+			a := pathArrow{
+				label: viz.Fg(style.Faintc, safeText(nd.rels[0])),
+				line:  func(n int) string { return viz.Fg(style.Faintc, strings.Repeat(faint, n-1)+tip) },
 			}
-			arrows = append(arrows, pathArrow{
-				label: relTrail(nd.rels, func(k int) color.Color { rc, _ := paint(start + k); return rc }),
-				min:   6,
-				line:  func(n int) string { return " " + viz.Fg(c, strings.Repeat(shape, n-3)+tip) + " " },
-			})
+			if on {
+				a.label = viz.Fg(viz.GradAt(1), safeText(nd.rels[0]))
+				a.line = func(n int) string { return style.Gradient(strings.Repeat(line, n-1) + tip) }
+			}
+			arrows = append(arrows, a)
 		}
 		part, border := style.Fg, style.Muted // the ends are what was asked about
 		switch i {
@@ -721,32 +724,6 @@ func (m Model) pathAcross(p accessPath, w int) []string {
 	return across(boxes, arrows, w)
 }
 
-// deniedAcross is deniedRows left to right; nil when it is wider than w.
-func deniedAcross(user, rel, obj string, w int) []string {
-	_, _, refused := stepMarks()
-	gap := "╌"
-	if icons.Current() == icons.ModeOff {
-		gap = "-"
-	}
-	mark := " " + refused + " no path "
-	red := style.Blend(style.BgBase, style.Red, 0.8)
-	return across(
-		[][3]string{
-			pathBox(viz.Bold(style.TupleUser, user), style.TupleUser),
-			pathBox(viz.Bold(style.TupleObject, obj), style.TupleObject),
-		},
-		[]pathArrow{{
-			label: viz.Fg(style.TupleRelation, rel),
-			min:   lipgloss.Width(mark) + 6,
-			line: func(n int) string {
-				left := n - 2 - lipgloss.Width(mark)
-				return " " + viz.Fg(red, strings.Repeat(gap, left/2)) + viz.Fg(style.Red, mark) +
-					viz.Fg(red, strings.Repeat(gap, left-left/2)) + " "
-			},
-		}},
-		w)
-}
-
 // pathRows draws the chain from the user down, lit as far as the animation has
 // got. One too long for room keeps both its ends.
 func (m Model) pathRows(p accessPath, w, room int) []string {
@@ -761,7 +738,7 @@ func (m Model) pathRows(p accessPath, w, room int) []string {
 	// Names are cut only for what the mark and the widest trail need; a trail
 	// that can lose its middle counts as short as that.
 	refW, trailW := 0, 0
-	lit, unlit, _ := stepMarks()
+	lit, unlit := stepMarks()
 	for _, nd := range p.nodes {
 		refW = max(refW, lipgloss.Width(safeText(nd.ref)))
 		rels := nd.rels

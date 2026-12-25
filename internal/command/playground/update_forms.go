@@ -417,15 +417,16 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m.advanceQueryForm(msg)
 }
 
-// enterRuns reports whether enter runs the query from the focused field: on the
-// last part or the context switch while the switch is off, else on the last
-// context field.
+// enterRuns reports whether enter runs the query from the focused field: once
+// every part is filled in, and on the last part or the context switch anyway.
+// While the context fields show, only on the last of them.
 func (m Model) enterRuns() bool {
 	n, i := queryFieldCount(queryModes[m.qmode]), m.qform.FocusedIndex()
 	if m.qShowContext {
 		return i == n+2
 	}
-	return i >= n-1
+	blank := func(v string) bool { return strings.TrimSpace(v) == "" }
+	return i >= n-1 || !slices.ContainsFunc(m.qform.Values()[:n], blank)
 }
 
 // fieldErrorAt is the field whose own error the panel repeats, and its value.

@@ -42,8 +42,8 @@ func (w *workspace) View() string {
 	}
 	w.sh.SetSidebar(w.nav())
 	w.sh.SetBrand(w.opts.Version, w.opts.Server)
-	w.sh.SetTop("", "", "")
-	w.sh.SetTopBar(w.topBarPills())
+	w.sh.SetTop("", "", w.count())
+	w.sh.SetTopBar(w.topBar())
 	w.sh.SetPanel(nil)
 	panel := w.sidePanel() // before the pane: it takes columns from it
 	w.sh.SetMain(w.mainTitle(), w.mainBody())
@@ -51,7 +51,9 @@ func (w *workspace) View() string {
 	w.sh.SetMainSubtitle(beside)
 	w.sh.SetMainFilter(nil)
 	if !w.paneHidden() && !w.covered() {
-		w.sh.SetMainFilter(w.behind(w.active).Filter())
+		st := w.behind(w.active)
+		w.sh.SetMainFilter(st.Filter())
+		w.sh.SetMainFilterTyping(st.Filtering())
 	}
 	w.sh.SetMainActions(w.titleButtons())
 	w.fillPanel(panel)
@@ -63,6 +65,7 @@ func (w *workspace) View() string {
 	w.drawPalette()
 	w.setDialog()
 	w.sh.SetToast(w.toasts.View())
+	w.sh.SetMessage(w.toasts.Line())
 	w.sh.SetFocus(w.focus)
 	return w.sh.View()
 }
@@ -83,13 +86,6 @@ func (w *workspace) mainTitle() string {
 	if titles := st.Titles(); len(titles) > 0 {
 		title = icons.ASCII(strings.Join(titles, " › "))
 	}
-	// The count stands beside the title, where no short window drops it.
-	var count string
-	if c, ok := st.top().(counted); ok {
-		if n := c.count(); n != "" {
-			count = icons.ASCII(" · ") + n
-		}
-	}
 	var dot string
 	if w.dirty {
 		dot = icons.ASCII("● ")
@@ -97,16 +93,31 @@ func (w *workspace) mainTitle() string {
 	// Beside the preview the heading has the list's column only, and a count
 	// has to fit beside the filter key: the front of a long breadcrumb goes,
 	// never where the user is.
+	count := w.count()
 	if count != "" || w.active == paneRules && w.previewShown() {
 		room, _ := w.mainSize()
-		if count != "" && st.Filter() != nil {
-			room -= filterKeyRoom
+		if count != "" {
+			room -= 2 + lipgloss.Width(count)
+			if st.Filter() != nil {
+				room -= filterKeyRoom
+			}
 		}
-		if over := lipgloss.Width(dot+title+count) - room; over > 0 {
+		if over := lipgloss.Width(dot+title) - room; over > 0 {
 			title = ansi.TruncateLeft(title, over+1, icons.ASCII("…"))
 		}
 	}
-	return dot + title + count
+	return dot + title
+}
+
+// count is how much the active pane's list holds, for beside its title.
+func (w *workspace) count() string {
+	if w.paneHidden() {
+		return ""
+	}
+	if c, ok := w.behind(w.active).top().(counted); ok {
+		return c.count()
+	}
+	return ""
 }
 
 // The frame's: under barRows the command bar is shortBarWidth cells in front
@@ -116,11 +127,11 @@ const (
 	filterKeyRoom = 6
 
 	barRows       = 24
-	shortBarWidth = 4
+	shortBarWidth = len(" > ctrl+k ")
 )
 
 // filterRoom is the width of the heading's filter field and the gap before it.
-const filterRoom = 26
+const filterRoom = 32
 
 // subtitle is the active pane's subtitle: its first paragraph beside the title
 // when it fits there, and what is left for the body. Beside the preview one
@@ -135,6 +146,9 @@ func (w *workspace) subtitle() (beside, below string) {
 	narrowed := w.active == paneRules && w.previewShown()
 	first, rest, _ := strings.Cut(sub, "\n\n")
 	need := lipgloss.Width(w.mainTitle()) + 2 + lipgloss.Width(first)
+	if n := w.count(); n != "" {
+		need += 2 + lipgloss.Width(n)
+	}
 	// The heading drops a subtitle that would crowd the filter field.
 	if w.behind(w.active).Filter() != nil {
 		need += filterRoom
@@ -142,7 +156,7 @@ func (w *workspace) subtitle() (beside, below string) {
 	// The buttons may push an explanation out of the heading, never a line
 	// that says something else.
 	if bs := w.titleButtons(); len(bs) > 0 && !w.explains() {
-		need += 2 + lipgloss.Width(widget.ButtonRow(bs, w.width*4))
+		need += 2 + lipgloss.Width(widget.ButtonRow(bs, w.width*4, 1))
 	}
 	if strings.Contains(first, "\n") || need > mw {
 		// Filtering types too, but its line takes no help's place, and the
@@ -218,67 +232,31 @@ func fitHeight(s string, h int) string {
 	return s
 }
 
-// topBarPills is the file and the model on the top bar, as pills after the
-// badge. The notebook sidebar is only the nav and the status line only keys and
-// a counter, so neither fits anywhere else. The model gets at most a third of
+// topBar is the file and the model it is for. The model gets at most a third of
 // what the badge leaves; the file keeps the rest, its path cut from the left.
-func (w *workspace) topBarPills() shell.TopBar {
-	ic := icons.I()
-	room := w.width - 3 - w.sh.BadgeWidth()
-	chrome := func(icon string) int { return 2 + lipgloss.Width(strings.TrimSpace(icon+" ")) + 1 }
-	label := ansi.Truncate(style.SanitizeTerminal(w.model.label), max(room/3-chrome(ic.Model), 6), "…")
-	modelW := lipgloss.Width(label) + chrome(ic.Model)
-	file := shortPath(style.SanitizeTerminal(w.path), w.wd, w.home, max(room-modelW-1-chrome(ic.Tuple), 8))
-	return shell.TopBar{
-		Profile: shell.TopSeg{Icon: ic.Tuple, Text: file},
-		Model:   shell.TopSeg{Icon: ic.Model, Text: label},
-	}
+func (w *workspace) topBar() shell.TopBar {
+	const between = 3 // " › "
+	room := w.sh.TopBarRoom()
+	label := ansi.Truncate(style.SanitizeTerminal(w.model.name()), max(room/3, 6), "…")
+	file := shortPath(style.SanitizeTerminal(w.path), w.wd, w.home, max(room-lipgloss.Width(label)-between, 8))
+	return shell.TopBar{Profile: file, Model: label}
 }
 
 // actions are the footer's actions: the open pane's own keys and, when no
-// overlay or field has the keys, the workspace's, which work in every pane.
+// overlay or field has the keys, the workspace's that matter now. ? has them all.
 func (w *workspace) actions(keys []string) []shell.Action {
 	acts, _ := shell.SplitKeys(keys)
 	if _, st := w.dialog(); st != nil || w.help || w.pal != nil || w.covered() || w.focus == shell.FocusSidebar || (!w.paneHidden() && w.loadErr == nil && w.stacks[w.active].Typing()) {
 		return acts
 	}
-	globals := []shell.Action{{Key: "1-4", Label: "panes"}, {Key: "tab", Label: "next pane"}}
-	if w.loadErr == nil {
-		globals = append(globals, shell.Action{Key: "ctrl+s", Label: "save"})
+	if w.dirty && w.loadErr == nil {
+		acts = append(acts, shell.Action{Key: "ctrl+s", Label: "save"})
 	}
-	// ctrl+t is the preview's: only where the preview shows and has a section
-	// to switch to (see key).
-	if w.focus == shell.FocusPanel && w.active == paneRules && w.previewShown() {
-		if _, ok := w.preview.Switch(); ok {
-			globals = append(globals, shell.Action{Key: "ctrl+t", Label: "file/event"})
-		}
-	}
-	// Last, so a narrow row drops it first: ? and the palette have it too.
-	if w.active == paneRules {
-		label := strings.TrimPrefix(w.previewHint(), "v ")
-		globals = append(globals, shell.Action{Key: "v", Label: label})
-	}
-	for _, g := range globals {
-		if !slices.ContainsFunc(acts, func(a shell.Action) bool { return a.Key == g.Key }) {
-			acts = append(acts, g)
-		}
+	// Open, the preview has its × to close it with.
+	if w.active == paneRules && !w.previewShown() {
+		acts = append(acts, shell.Action{Key: "v", Label: "show preview"})
 	}
 	return acts
-}
-
-// counter is the status line's right-hand count for the open pane.
-func (w *workspace) counter() string {
-	switch w.active {
-	case paneRules:
-		return mapping.Plural(len(w.doc.Rules), "rule")
-	case paneCheck:
-		return mapping.Plural(len(w.findings), "problem")
-	case paneTests:
-		if w.tests.Compiled {
-			return w.testsBadge() + " passed"
-		}
-	}
-	return ""
 }
 
 func (w *workspace) nav() []shell.NavItem {
@@ -316,31 +294,30 @@ func (w *workspace) testsBadge() string {
 }
 
 func (w *workspace) status(acts []shell.Action, keys []string) shell.Status {
-	st := shell.Status{Mode: strings.ToUpper(paneNames[w.active]), Position: w.counter(), Keys: keys}
+	st := shell.Status{Keys: keys}
 	if w.busy > 0 {
 		st.Spinner = w.spin.View()
-	}
-	// The position gives way to the findings: it only counts what is listed.
-	if lipgloss.Width(w.problems()) > w.statusRoom(st, acts) {
-		st.Position = ""
 	}
 	st.Left = w.statusLeft(w.statusRoom(st, acts))
 	return st
 }
 
-// statusRoom is the cells the row has for st.Left once the chip, the position,
-// the first action and the hints at the far end have theirs.
+// statusMargin is the cells either side of the status row's hints, and hintGap
+// what parts two of them where the row is short.
+const statusMargin, hintGap = 3, 2
+
+// statusRoom is the cells the row has for st.Left once the first action and the
+// hints after it have theirs.
 func (w *workspace) statusRoom(st shell.Status, acts []shell.Action) int {
-	room := w.width - lipgloss.Width(style.Badge(st.Mode, style.Primary)) - 5
+	room := w.width - statusMargin
 	if w.height < barRows {
 		room -= shortBarWidth
 	}
-	room -= lipgloss.Width(icons.ASCII(strings.Join(st.Keys, " · ")))
-	if st.Position != "" {
-		room -= lipgloss.Width(st.Position) + 2
+	for _, k := range st.Keys {
+		room -= lipgloss.Width(icons.ASCII(k)) + hintGap
 	}
 	if len(acts) > 0 {
-		room -= lipgloss.Width(icons.ASCII(acts[0].Key+" "+acts[0].Label)) + 2
+		room -= lipgloss.Width(icons.ASCII(acts[0].Key+" "+acts[0].Label)) + hintGap
 	}
 	if st.Spinner != "" {
 		room -= lipgloss.Width(st.Spinner) + 1
@@ -349,7 +326,7 @@ func (w *workspace) statusRoom(st shell.Status, acts []shell.Action) int {
 }
 
 // problems is the status row's count of findings, "" with none to say: the
-// Check pane's own count sits on the right of the row.
+// Check pane lists them.
 func (w *workspace) problems() string {
 	if n := len(w.findings); n > 0 && w.active != paneCheck {
 		return mapping.Plural(n, "problem")
@@ -386,25 +363,17 @@ func (w *workspace) statusLeft(room int) string {
 }
 
 const (
-	helpScrollHint = "↑↓ pgup/pgdn scroll"
-	helpCloseHint  = "? / esc / q / ↵ close"
+	helpScrollHint = "↑↓ scroll"
+	helpCloseHint  = "esc close"
 )
 
-// helpKeys are the status hints while the help is open: the same words as the
-// playground's, the scroll hint going first and the close hint shortened to
-// "esc close" only when the row is too narrow for it.
+// helpKeys are the status hints while the help is open.
 func (w *workspace) helpKeys() []string {
 	dw, dh := w.helpSize()
-	options := [][]string{{helpCloseHint}}
-	if len(w.helpLines(dw)) > max(dh-1, 1) { // the scroll keys only when something is out of view
-		options = [][]string{{helpScrollHint, helpCloseHint}, {helpCloseHint}}
+	if len(w.helpLines(dw)) > dh { // the scroll keys only when something is out of view
+		return w.fitKeys([]string{helpScrollHint, helpCloseHint})
 	}
-	for _, keys := range options {
-		if len(w.fitKeys(slices.Clone(keys))) == len(keys) {
-			return keys
-		}
-	}
-	return []string{"esc close"}
+	return []string{helpCloseHint}
 }
 
 // keys are the hints for what has the keys now.
@@ -413,7 +382,7 @@ func (w *workspace) keys() []string {
 	case w.help:
 		return w.helpKeys()
 	case w.pal != nil:
-		return []string{"↑↓ move", "↵ choose", "esc close"}
+		return []string{"↑↓ choose", "↵ run", "esc close"}
 	}
 	if _, st := w.dialog(); st != nil {
 		return w.fitKeys(slices.Clone(st.Keys()))
@@ -426,8 +395,12 @@ func (w *workspace) keys() []string {
 	case w.loadErr != nil || w.paneHidden():
 		return w.paneKeys()
 	}
-	return w.fitKeys(w.paneKeys())
+	return w.fitKeys(slices.DeleteFunc(w.paneKeys(), func(k string) bool { return slices.Contains(quietHints, k) }))
 }
+
+// quietHints work but have no place in the status row: the sidebar, the palette
+// and ? have them.
+var quietHints = []string{"esc sidebar", "t tests"}
 
 // paneKeys are every hint the active pane has in the state it is in, the ones
 // a narrow footer drops included.
@@ -474,26 +447,21 @@ func (w *workspace) keysOf(st *Stack) []string {
 }
 
 // fitKeys drops whole hints from the end until the keycaps fit what the status
-// row has beside its chip, so none is cut mid-word. "? help" and the esc
+// row has, so none is cut mid-word. "? help" and the esc
 // hints go last: they are how the user finds the rest and gets out.
 func (w *workspace) fitKeys(keys []string) []string {
-	room := w.width - lipgloss.Width(style.Badge(strings.ToUpper(paneNames[w.active]), style.Primary)) - 3
+	room := w.width - statusMargin
 	if w.height < barRows {
 		room -= shortBarWidth
 	}
-	// The help's keys are the last on the row: the position and the problem
-	// count keep their places before them.
-	if w.help {
-		for _, taken := range []string{w.counter(), w.problems()} {
-			if taken != "" {
-				room -= lipgloss.Width(taken) + 2
-			}
-		}
+	// The help's keys share the row with the problem count.
+	if p := w.problems(); w.help && p != "" {
+		room -= lipgloss.Width(p) + hintGap
 	}
 	width := func() int {
 		n := 0
 		for _, k := range keys {
-			n += lipgloss.Width(style.Keycap(icons.ASCII(k))) + 1
+			n += lipgloss.Width(icons.ASCII(k)) + hintGap
 		}
 		return n
 	}
@@ -541,36 +509,12 @@ func (w *workspace) setDialog() {
 	}
 }
 
-// keysLine is the hints on one line. A hint that does not fit is dropped whole,
-// last first, rather than cut mid-word; the first is cut only when alone.
-func keysLine(keys []string, width int) string {
-	keys = slices.Clone(keys)
-	for i, k := range keys {
-		keys[i] = icons.ASCII(k)
-	}
-	for len(keys) > 1 && lipgloss.Width(strings.Join(keys, " · ")) > width {
-		keys = keys[:len(keys)-1]
-	}
-	return style.Faint.Render(ansi.Truncate(strings.Join(keys, " · "), width, "…"))
-}
-
 // helpBody is what is in front (its keys and what it explains), then the global
 // keys, scrolled to helpOff.
 func (w *workspace) helpBody(dw, dh int) string {
 	lines := w.helpLines(dw)
-	rows := max(dh-1, 1)
-	w.helpOff = min(w.helpOff, max(len(lines)-rows, 0))
-	hint := []string{helpCloseHint}
-	if len(lines) > rows {
-		hint = []string{helpScrollHint, helpCloseHint}
-	}
-	if lipgloss.Width(icons.ASCII(strings.Join(hint, " · "))) > dw {
-		hint = hint[len(hint)-1:] // the scroll hint goes before the way out
-	}
-	if lipgloss.Width(icons.ASCII(hint[0])) > dw {
-		hint = []string{"esc close"}
-	}
-	return scrolled(lines, w.helpOff, rows) + "\n\n" + keysLine(hint, dw)
+	w.helpOff = min(w.helpOff, max(len(lines)-dh, 0))
+	return scrolled(lines, w.helpOff, dh)
 }
 
 // helpLines is the help text wrapped to the dialog's interior.

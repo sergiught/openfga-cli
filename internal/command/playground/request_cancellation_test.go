@@ -546,7 +546,7 @@ func TestAWriteDuringALoadCancelsItAndEnteringLoadsOnce(t *testing.T) {
 	nm, _ := m.Update(changesLoadedMsg{storeID: m.storeID, gen: m.changesGen, err: errors.New("boom")})
 	m, first := enterChanges(nm.(Model))
 
-	nm, _ = m.Update(tupleWrittenMsg{label: "user:anne#viewer@doc:1"})
+	nm, _ = m.Update(tupleWrittenMsg{})
 	wantCancelled(t, first, requests)
 
 	m, second := enterChanges(nm.(Model))

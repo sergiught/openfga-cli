@@ -45,8 +45,8 @@ func deliver(t *testing.T, m Model, msg tea.Msg) Model {
 
 func tupleReply(m Model, deleted bool, err error) tupleWrittenMsg {
 	return tupleWrittenMsg{
-		origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen),
-		label:  "user:anne viewer document:roadmap", deleted: deleted, err: err,
+		origin:  m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen),
+		deleted: deleted, err: err,
 	}
 }
 

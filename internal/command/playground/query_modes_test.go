@@ -34,7 +34,7 @@ func TestQueryModeInUseIsFilled(t *testing.T) {
 				m.setQueryMode(i)
 				strip := strings.Split(m.queryBody(), "\n")[0]
 				for _, other := range queryModes {
-					if got := strings.Contains(strip, style.Badge(other, style.Primary)); got != (other == mode) {
+					if got := strings.Contains(strip, style.Badge(" "+other+" ", style.Primary)); got != (other == mode) {
 						t.Errorf("%s, %d columns, %s in use: %s filled = %v", name, width, mode, other, got)
 					}
 				}
@@ -43,8 +43,9 @@ func TestQueryModeInUseIsFilled(t *testing.T) {
 	}
 }
 
-// Over stacked fields, the first mode drawn must start in the same column as the fields below it:
-// its name over their labels and what is typed in them.
+// Over stacked fields, the first tab drawn starts in the column of the field
+// labels and its name in the column of what is typed, both a cell further in
+// where the narrow strip's cue comes first.
 func TestQueryModeStripAlignedWithFields(t *testing.T) {
 	column := func(row, text string) int {
 		before, _, found := strings.Cut(row, text)
@@ -60,20 +61,21 @@ func TestQueryModeStripAlignedWithFields(t *testing.T) {
 			m.qform.SetValues([]string{"user:anne"})
 			body, top := m.queryLayout()
 			rows := strings.Split(ansi.Strip(body), "\n")
-			first := queryModes[0]
+			first, cue := queryModes[0], 0
 			if m.queryStripNarrow() {
-				first = mode
+				first, cue = mode, 1
 			}
 			name, label, input := column(rows[0], first), column(rows[top], "User"), column(rows[top+1], "user:anne")
-			if name < 0 || name != label || name != input {
+			// Two cells of fill stand before a tab's name.
+			if name < 0 || name != label+2+cue || input != label+2 {
 				t.Errorf("%dx%d %s: name at %d, label at %d, input at %d", size[0], size[1], mode, name, label, input)
 			}
 		}
 	}
 }
 
-// Clicking the first and last column of each drawn label selects that mode;
-// the gap between labels selects nothing.
+// Clicking the first and last column of each drawn tab selects that mode. The
+// tabs touch, so the next column is the next one's, and past the last is nothing.
 func TestQueryModeChipClickMatchesStrip(t *testing.T) {
 	base := queryModeModel(t)
 	strip := strings.Split(ansi.Strip(base.queryBody()), "\n")[0]
@@ -84,7 +86,7 @@ func TestQueryModeChipClickMatchesStrip(t *testing.T) {
 		return clickAt(m, bx+col, by).qmode
 	}
 	for i, name := range queryModes {
-		label := " " + name + " " // as wide as its fill
+		label := "  " + name + "  " // as wide as its fill
 		start := strings.Index(strip, label)
 		if start < 0 {
 			t.Fatalf("mode %q not drawn in %q", name, strip)
@@ -94,10 +96,12 @@ func TestQueryModeChipClickMatchesStrip(t *testing.T) {
 				t.Errorf("click col %d on %q selected mode %d, want %d", col, name, got, i)
 			}
 		}
-		if i < len(queryModes)-1 {
-			if got := click(start + len(label)); got != 1 {
-				t.Errorf("click in gap after %q changed mode to %d", name, got)
-			}
+		want := i + 1
+		if want == len(queryModes) {
+			want = 1 // the mode already in use
+		}
+		if got := click(start + len(label)); got != want {
+			t.Errorf("click just after %q selected mode %d, want %d", name, got, want)
 		}
 	}
 }
@@ -108,7 +112,7 @@ func TestNarrowQueryStripClicksMatchWhatIsDrawn(t *testing.T) {
 	base := atSize(t, 44, 34)
 	base.setQueryMode(1)
 	bx, by := base.sh.MainBodyOrigin()
-	fill := len(" " + queryModes[1] + " ")
+	fill := len("  " + queryModes[1] + "  ")
 	for col, want := range map[int]int{0: 0, 1: 1, fill: 1, fill + 1: 2} {
 		if got := clickAt(base, bx+col, by).qmode; got != want {
 			t.Errorf("click col %d of %q selected mode %d, want %d", col, strings.Split(ansi.Strip(base.queryBody()), "\n")[0], got, want)

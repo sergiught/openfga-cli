@@ -61,8 +61,8 @@ func TestTheTitleRowGivesUpInOrder(t *testing.T) {
 		s.SetMainFilter(func(int) string { return "" })
 		s.SetMainActions([]widget.Button{{Label: "Add", Key: "a"}, {Label: "Export", Key: "e"}, {Label: "Refresh", Key: "r"}})
 		rows := view(s)
-		_, by := s.MainBodyOrigin()
-		require.Equalf(t, "BODYCELL", strings.TrimSpace(ansi.Cut(rows[by], RailNarrow, 200))[:8], "%d columns: the body starts under one title row", w)
+		bx, by := s.MainBodyOrigin()
+		require.Equalf(t, "BODYCELL", ansi.Cut(rows[by], bx, bx+8), "%d columns: the body starts under one title row", w)
 		return s, rows[by-2]
 	}
 	has := func(s *Shell, id string) bool { _, ok := s.Regions().Find(id); return ok }
@@ -129,7 +129,7 @@ func TestThePanelStandsBesideTheList(t *testing.T) {
 
 	list, panel := region2(t, s, "list:x"), region2(t, s, "panel")
 	assert.Equal(t, hit.Rect{X: SidebarWidth + 1, Y: 4, W: lw, H: lh}, list)
-	assert.Equal(t, 41, panel.W, "a third of the content")
+	assert.Equal(t, 49, panel.W, "two fifths of the content")
 	assert.Equal(t, 150, panel.X+panel.W, "to the window's edge")
 	assert.Equal(t, list.X+list.W+1, panel.X)
 	assert.Equal(t, 4, panel.Y)
@@ -224,11 +224,11 @@ func TestAFocusedPanelSaysSoWithoutColour(t *testing.T) {
 	at := func() string {
 		rows := view(s)
 		r := region2(t, s, "panel")
-		return ansi.Cut(rows[r.Y], r.X, r.X+4)
+		return ansi.Cut(rows[r.Y+1], r.X, r.X+4) // under a blank row
 	}
 	assert.Equal(t, "│ Se", at(), "a line parts it from the list")
 	p.Focused = true
-	assert.Equal(t, "│▌Se", at())
+	assert.Equal(t, "│▎Se", at())
 	icons.Apply(icons.ModeOff)
 	assert.Equal(t, "||Se", at())
 	assert.Contains(t, strings.Join(view(s), "\n"), "x")
@@ -241,15 +241,19 @@ func TestDialogButtonsAreTheLastRowAboveTheFooter(t *testing.T) {
 	s.SetDialog("Delete this tuple?", body)
 	s.SetDialogFooter("y delete · esc cancel")
 	s.SetDialogButtons([]widget.Button{{Label: "Delete", Key: "y", Main: true, Danger: true}, {Label: "Cancel", ID: "key:esc"}})
-	for _, scroll := range []int{0, s.DialogMaxScroll(body)} {
-		s.SetDialogScroll(scroll)
+	for _, tc := range []struct{ scroll, footer int }{
+		{0, 1},                       // "63 more" makes it too long to stand beside the buttons
+		{s.DialogMaxScroll(body), 0}, // it fits left of them
+	} {
+		s.SetDialogScroll(tc.scroll)
 		rows := view(s)
 		del, cancel := region(t, s, "key:y"), region(t, s, "key:esc")
 		assert.Equal(t, del.Y, cancel.Y)
-		assert.Contains(t, rows[del.Y+1], "y delete")
-		assert.Contains(t, rows[del.Y-1], "│")
-		// At the far end: the box's padding and border follow.
-		assert.Equal(t, "  │", ansi.Cut(rows[cancel.Y], cancel.X+cancel.W, cancel.X+cancel.W+3))
+		assert.Contains(t, ansi.Cut(rows[del.Y+tc.footer], 0, del.X), "y delete")
+		assert.Contains(t, rows[del.Y+3], "╰", "a blank row under both")
+		assert.Empty(t, strings.Trim(ansi.Cut(rows[del.Y+2], 20, 80), " │"))
+		// At the far end: their margin, the box's padding and its border follow.
+		assert.Equal(t, "    │", ansi.Cut(rows[cancel.Y], cancel.X+cancel.W, cancel.X+cancel.W+5))
 	}
 	assert.Positive(t, s.DialogMaxScroll(body))
 
@@ -273,7 +277,7 @@ func buttonsIn(rows, w int) []widget.Button {
 	var bs []widget.Button
 	for i := 0; ; i++ {
 		next := append(bs, widget.Button{Label: "Button", ID: fmt.Sprintf("do:b%d", i)})
-		if lipgloss.Height(widget.ButtonRow(next, w)) > rows {
+		if lipgloss.Height(widget.ButtonRow(next, w, 1)) > rows {
 			return bs
 		}
 		bs = next
@@ -361,6 +365,17 @@ func TestADialogKeepsItsFooterWhereItFits(t *testing.T) {
 	}
 }
 
+// shared is what a and b both have.
+func shared(a, b map[string]bool) []string {
+	var both []string
+	for c := range a {
+		if b[c] {
+			both = append(both, c)
+		}
+	}
+	return both
+}
+
 func TestAMenuIsNotDrawnUnderADialog(t *testing.T) {
 	s := framed(150, 42)
 	s.SetMenu("MENUROW")
@@ -374,7 +389,12 @@ func TestThePanelHeadingStartsWithTheList(t *testing.T) {
 		rows := view(s)
 		_, by := s.MainBodyOrigin()
 		assert.Containsf(t, rows[by], "BODYCELL", "%d rows", h)
-		assert.Containsf(t, rows[by], "Selected tuple", "%d rows", h)
+		at := by
+		if h >= tallHeight {
+			at++ // the panel's surface starts with the list, its heading a row in
+		}
+		assert.Containsf(t, rows[at], "Selected tuple", "%d rows", h)
+		assert.Equalf(t, by, region2(t, s, "panel").Y, "%d rows", h)
 	}
 }
 
@@ -388,7 +408,7 @@ func TestTheMenuStandsOverTheCommandBar(t *testing.T) {
 		first := region(t, s, "row:menu:0")
 		bar := region(t, s, "bar")
 		assert.LessOrEqualf(t, first.X, 4, "%v", size)
-		assert.Equalf(t, "╰", ansi.Cut(rows[bar.Y-1], first.X-2, first.X-1), "%v: the card sits on the bar", size)
+		assert.Equalf(t, "╰", ansi.Cut(rows[bar.Y-1], first.X-1, first.X), "%v: the card sits on the bar", size)
 		assert.Equalf(t, bar.Y-1-h, first.Y, "%v", size)
 
 		outside, ok := s.Regions().Press(size[0]-1, 0)
@@ -407,7 +427,7 @@ func TestTheMenuStandsOverTheCommandBar(t *testing.T) {
 }
 
 // The menu is what counts while it is open: the screen above the command bar
-// goes to one faint colour, as under a dialog. The bar and the keys stay.
+// recedes, as under a dialog. The bar and the keys stay.
 func TestTheMenuDimsTheScreenAboveTheCommandBar(t *testing.T) {
 	s, _ := panelled(150, 42, 3)
 	s.SetStatus(Status{Keys: []string{"↵ run", "esc close"}})
@@ -423,8 +443,8 @@ func TestTheMenuDimsTheScreenAboveTheCommandBar(t *testing.T) {
 		}
 		return found
 	}
-	above := rows[:bar-4] // the menu is its row, its border and a blank one
-	assert.Len(t, colours(above), 1)
+	above := rows[:bar-3] // the menu is its row and its border
+	assert.Empty(t, shared(colours(above), colours(plain[:bar])), "nothing keeps its colour")
 	for y, row := range above {
 		assert.Equal(t, strings.TrimSpace(ansi.Strip(plain[y])), strings.TrimSpace(ansi.Strip(row)), "row %d can still be seen", y)
 	}
@@ -433,8 +453,12 @@ func TestTheMenuDimsTheScreenAboveTheCommandBar(t *testing.T) {
 	s.SetSize(80, 24)
 	s.SetSidebarMode(SidebarOver)
 	require.Equal(t, SidebarOver, s.SidebarShown())
+	s.SetMenu("")
+	plain = strings.Split(s.View(), "\n")
+	s.SetMenu("MENUROW")
 	rows = strings.Split(s.View(), "\n")
-	assert.Len(t, colours(rows[:region(t, s, "bar").Y-4]), 1, "nor does a sidebar over the section stand out")
+	bar = region(t, s, "bar").Y
+	assert.Empty(t, shared(colours(rows[:bar-3]), colours(plain[:bar])), "nor does a sidebar over the section stand out")
 	assert.Contains(t, s.Regions().IDs(), "key:esc", "the status row works beside it")
 }
 

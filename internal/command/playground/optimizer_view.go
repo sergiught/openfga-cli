@@ -417,10 +417,10 @@ func reviewPanel(m Model, w, _ int) *shell.Panel {
 	return textPanel(title, card, w)
 }
 
-// selBar is the accent bar that marks the selected row, the same thick bar the
+// selBar is the accent bar that marks the selected row, the same bar the
 // shared list and the API Logs rows use.
 func selBar() string {
-	return lipgloss.NewStyle().Foreground(style.Primary).Render("┃")
+	return lipgloss.NewStyle().Foreground(style.Primary).Render(icons.Bar())
 }
 
 // selFill cuts the selected row to w columns and fills them with the tint a
@@ -432,8 +432,11 @@ func (m Model) selFill(row string, w int) string {
 // reviewRow draws one review line behind a two-column gutter that carries the
 // selection bar, so the text does not shift when the cursor moves.
 func (o optimizer) reviewRow(s string, selected, dim bool) string {
-	if dim {
+	switch {
+	case dim:
 		s = style.Faint.Render(s)
+	case selected:
+		s = lipgloss.NewStyle().Foreground(style.Primary).Bold(true).Render(s)
 	}
 	if selected {
 		return selBar() + " " + s

@@ -193,7 +193,7 @@ func (c *Preview) View(w, rows int) string {
 		b.WriteString(window)
 		b.WriteString("\n\n")
 	}
-	b.WriteString(style.SubLabel("preview", w, style.Faintc))
+	b.WriteString(style.SubLabel("Preview", w, style.Faintc))
 	b.WriteString("\n")
 	b.WriteString(eval)
 	return b.String()
@@ -256,12 +256,7 @@ func (c *Preview) window(rows []string, n int, other string) (string, []string) 
 	if c.maxOff == 0 {
 		return strings.Join(rows, "\n"), []string{switchNote}
 	}
-	pos := fmt.Sprintf("pgup/pgdn %d-%d/%d", *off+1, *off+n, len(rows))
-	notes := []string{pos}
-	if switchNote != "" {
-		notes = []string{pos + " · " + switchNote, switchNote, pos}
-	}
-	return strings.Join(rows[*off:*off+n], "\n"), notes
+	return strings.Join(rows[*off:*off+n], "\n"), []string{switchNote}
 }
 
 // samplePayload is the focused rule's sample as indented JSON, and the name to

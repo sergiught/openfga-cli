@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -72,7 +73,9 @@ func (c *filterList) sync() {
 		if object == "" {
 			object = "*"
 		}
+		part := func(s string) string { return style.SanitizeTerminal(cmp.Or(s, "*")) }
 		items = append(items, uilist.Item{
+			Cells:     []string{part(f.User), part(f.Relation), part(f.Object), filterAction(f)},
 			TitleText: style.SanitizeTerminal(object),
 			DescText:  style.SanitizeTerminal(line + "  " + filterAction(f)),
 			Filter:    line,
@@ -80,7 +83,12 @@ func (c *filterList) sync() {
 			Index:     i,
 		})
 	}
-	c.list.SetItems(items)
+	fillTable(c.list, []uilist.Column{
+		{Title: "User", Weight: 1},
+		{Title: "Relation", Weight: 1, Tint: style.Muted, Lit: style.TupleRelation},
+		{Title: "Object", Weight: 1, Tint: style.TupleObject, Bold: true},
+		{Title: "Action", Tint: style.Faintc},
+	}, items, 40)
 }
 
 func (c *filterList) Update(msg tea.Msg) (component, tea.Cmd) {
@@ -140,10 +148,11 @@ func (c *filterList) key(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "d":
 		if it, ok := c.list.Selected(); ok && it.Index < len(r.Filters) {
+			f := r.Filters[it.Index]
 			c.s.post(openMsg{c: &confirmDelete{
 				s: c.s, kind: "filter", at: c.at, index: it.Index,
-				ask:  "Delete this filter?\n\n" + filterTitle(r.Filters[it.Index]),
-				drop: func() func() { return dropAt(&r.Filters, it.Index) },
+				tuple: &mapping.Tuple{User: cmp.Or(f.User, "*"), Relation: cmp.Or(f.Relation, "*"), Object: cmp.Or(f.Object, "*")},
+				drop:  func() func() { return dropAt(&r.Filters, it.Index) },
 			}})
 		}
 		return nil
@@ -166,7 +175,7 @@ func (c *filterList) open(i int) {
 func (c *filterList) shownList() *uilist.List { return c.list }
 
 func (c *filterList) View(width, height int) string {
-	c.list.SetSize(width, height)
+	sizeTable(c.list, width, height)
 	return listOrEmpty(c.list, c.s.ReadOnly, "No tuple filters yet.", "a", "add one")
 }
 
@@ -174,11 +183,11 @@ func (c *filterList) Keys() []string {
 	if len(c.list.Model.Items()) == 0 {
 		return []string{"a add", "esc back", "? help"}
 	}
-	return listKeys(c.list, []string{"a add", "↵ edit", "d delete", "esc back", "? help"})
+	return listKeys(c.list, []string{"↵ edit", "a add", "d delete", "esc back", "? help"})
 }
 
 func (c *filterList) heading() (string, string) {
-	return "Tuple filters", "Reconcile what this rule writes, or delete outright"
+	return "Tuple filters", "reconcile what this rule writes, or delete outright"
 }
 
 // count counts the filters against the cap. Three per rule is mapper's limit

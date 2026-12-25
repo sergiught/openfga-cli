@@ -79,6 +79,7 @@ func (c *tupleList) sync() {
 			title, titleColor = "(no user)", nil
 		}
 		items = append(items, uilist.Item{
+			Cells:      []string{title, clean(t.Relation), clean(t.Object), clean(action)},
 			TitleText:  title,
 			TitleColor: titleColor,
 			DescText:   paintArrow(t.Relation, t.Object) + "\n" + clean(action),
@@ -87,7 +88,12 @@ func (c *tupleList) sync() {
 			Index:      i,
 		})
 	}
-	c.list.SetItems(items)
+	fillTable(c.list, []uilist.Column{
+		{Title: "User", Weight: 1},
+		{Title: "Relation", Weight: 1, Tint: style.Muted, Lit: style.TupleRelation},
+		{Title: "Object", Weight: 1, Tint: style.TupleObject, Bold: true},
+		{Title: "Action", Drop: 1, Tint: style.Faintc},
+	}, items, 40)
 }
 
 func (c *tupleList) Update(msg tea.Msg) (component, tea.Cmd) {
@@ -141,7 +147,6 @@ func (c *tupleList) key(k tea.KeyPressMsg) tea.Cmd {
 			t := (*ts)[it.Index]
 			c.s.post(openMsg{c: &confirmDelete{
 				s: c.s, kind: "tuple", tuple: &t, at: c.at, index: it.Index,
-				ask:  "Delete this tuple?",
 				drop: func() func() { return dropAt(ts, it.Index) },
 			}})
 		}
@@ -168,7 +173,7 @@ func (c *tupleList) View(width, height int) string {
 	if ts := tuplesAt(c.s, c.at); ts == nil || len(*ts) == 0 {
 		return emptyState("No tuples yet.", "a", "add one")
 	}
-	c.list.SetSize(width, height)
+	sizeTable(c.list, width, height)
 	return c.list.View()
 }
 
@@ -176,21 +181,23 @@ func (c *tupleList) Keys() []string {
 	if len(c.list.Model.Items()) == 0 {
 		return []string{"a add", "esc back", "? help"}
 	}
-	return listKeys(c.list, []string{"a add", "↵ edit", "d delete", "esc back", "? help"})
+	return listKeys(c.list, []string{"↵ edit", "a add", "d delete", "esc back", "? help"})
 }
 
 // heading tells the rule's own tuples from the iterator's: the two lists are
 // otherwise drawn identically.
 func (c *tupleList) heading() (string, string) {
 	if !c.at.InIter {
-		return "Tuples", "The relationships this rule writes or deletes"
+		return "Tuples", "the relationships this rule writes or deletes"
 	}
-	sub := "Written once for each item in the list"
+	sub := "written once for each item in the list"
 	if r := c.s.rule(c.at.Rule); r != nil && r.Iterator != nil && r.Iterator.Source != "" {
-		sub = "Written once for each item in " + style.SanitizeTerminal(r.Iterator.Source)
+		sub = "written once for each item in " + style.SanitizeTerminal(r.Iterator.Source)
 	}
 	return "Iterator tuples", sub
 }
+
+func (c *tupleList) count() string { return rowCount(c.list) }
 
 func (c *tupleList) focus() Focus    { return c.at }
 func (c *tupleList) filtering() bool { return c.list.SettingFilter() }

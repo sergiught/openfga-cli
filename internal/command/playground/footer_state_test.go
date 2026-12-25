@@ -16,13 +16,7 @@ func footerStateText(m Model) string {
 	for _, a := range acts {
 		parts = append(parts, a.Key+" "+a.Label)
 	}
-	// The panel's buttons name the row's own keys.
-	if !m.overlayOpen() && m.buttonsInView() {
-		for _, a := range m.actionsAt(inPanel) {
-			parts = append(parts, a.hint())
-		}
-	}
-	return strings.Join(append(append(parts, tail...), bodyHints(m)...), " | ")
+	return strings.Join(append(parts, tail...), " | ")
 }
 
 func TestFooterFollowsStateAndOverlay(t *testing.T) {
@@ -39,52 +33,55 @@ func TestFooterFollowsStateAndOverlay(t *testing.T) {
 		m    Model
 		want []string
 		omit []string
+		// Keys with no footer entry that apply in this state, and ones that
+		// must not.
+		quiet, gone []string
 	}{
 		{"help open", panel(secTuples, func(m *Model) { m.helpOpen = true }),
-			[]string{"↑↓ scroll", "? close"}, []string{"a add", "d delete", "? help"}},
+			[]string{"↑↓ scroll", "? close"}, []string{"a add", "d delete", "? help"}, nil, nil},
 		{"confirm", panel(secTuples, func(m *Model) { m.confirm = &confirmAction{action: "Delete", subject: "x"} }),
-			[]string{"y confirm", "n cancel"}, []string{"a add", "? help"}},
+			[]string{"y delete", "esc cancel"}, []string{"a add", "? help"}, nil, nil},
 		{"confirm needing typed name", panel(secStores, func(m *Model) {
 			m.confirm = &confirmAction{action: "Delete", subject: "x", require: "x"}
-		}), []string{"↵ confirm", "esc cancel"}, []string{"y yes", "a add"}},
+		}), []string{"↵ delete", "esc cancel"}, []string{"y yes", "a add"}, nil, nil},
 		{"palette", panel(secTuples, func(m *Model) { m.openPalette() }),
-			[]string{"↑↓ choose", "↵ run", "esc close"}, []string{"a add", "? help"}},
+			[]string{"↑↓ choose", "↵ run", "esc close"}, []string{"a add", "? help"}, nil, nil},
 		{"optimizer write dialog", panel(secModel, func(m *Model) { m.opt.dialog, m.opt.writeNoGraph = true, "no graph" }),
-			[]string{"↑↓ scroll", "y write", "esc cancel"}, []string{"e edit DSL", "o optimize"}},
+			[]string{"↑↓ scroll", "y write", "esc cancel"}, []string{"e edit", "o optimize"}, nil, nil},
 		{"assertions", panel(secAssertions, nil),
-			[]string{"/ filter", "r reload", "v hide panel"}, nil},
+			[]string{"↵ run", "t run all", "d delete", "/ filter"}, nil, []string{"r", "v"}, nil},
 		{"assertions empty", panel(secAssertions, func(m *Model) { m.assertions = nil }),
-			[]string{"a add", "r reload", "esc back", "? help"}, []string{"↵ run", "w why", "t run all", "e edit", "d delete", "/ filter", "v hide panel"}},
+			[]string{"a add", "? help"}, []string{"↵ run", "w why", "t run all", "e edit", "d delete", "/ filter"}, []string{"r"}, []string{"enter", "w", "t", "e", "d", "/", "v"}},
 		{"tests", panel(secTestResults, wbSeedDocuments),
-			[]string{"↵ collapse", "d delete", "v show panel"}, nil},
-		{"profiles", panel(secProfiles, nil), []string{"/ filter"}, nil},
-		{"stores", panel(secStores, nil), []string{"↵ open"}, []string{"↵ select"}},
+			[]string{"↵ collapse", "d delete"}, nil, []string{"v"}, nil},
+		{"profiles", panel(secProfiles, nil), []string{"/ filter"}, nil, nil, nil},
+		{"stores", panel(secStores, nil), []string{"↵ open"}, []string{"↵ select"}, nil, nil},
 		{"model sidebar", func() Model {
 			m := panel(secModel, nil)
 			m.focus = shell.FocusSidebar
 			return m
-		}(), []string{"↵ open"}, []string{"↵ expand"}},
-		{"model panel", panel(secModel, nil), []string{"↵ collapse", "a edges"}, []string{"tab select"}},
+		}(), []string{"↵ open"}, []string{"↵ expand"}, nil, nil},
+		{"model panel", panel(secModel, nil), []string{"tab next type"}, []string{"tab select"}, []string{"a"}, nil},
 		{"model panel, no selection", panel(secModel, func(m *Model) { m.graphSel = "" }),
-			[]string{"tab select"}, []string{"↵ expand", "a edges"}},
+			[]string{"tab select"}, []string{"↵ expand", "a edges"}, nil, []string{"enter", "a"}},
 		{"model cost view", panel(secModel, func(m *Model) { m.graphView = 1 }),
-			[]string{"v diagram", "↑↓←→ pan", "esc back", "? help"}, []string{"↵ expand", "a edges", "v cost view"}},
+			[]string{"v diagram", "↑↓←→ pan", "? help"}, []string{"↵ expand", "a edges", "v cost view"}, nil, []string{"enter", "a"}},
 		{"query normal mode", panel(secQuery, nil),
-			[]string{"↵ edit", "ctrl+s run"}, []string{"i edit"}},
+			[]string{"↵ edit"}, []string{"i edit"}, []string{"ctrl+s"}, nil},
 		{"tuples narrow", panel(secTuples, func(m *Model) { m.width = 80 }),
-			[]string{"v hide panel"}, nil},
+			[]string{"d delete"}, nil, []string{"v"}, nil},
 		{"api logs on a body", panel(secAPILogs, func(m *Model) {
 			m.recorder = apilog.NewRecorder(apiLogHistory)
 			m.recorder.Add(sampleEntry())
 			m.apiLogTab = apiLogTabRespBody
 		}),
-			[]string{"tab section", "v raw/pretty"}, []string{"tab detail"}},
+			[]string{"tab section", "v raw/pretty"}, []string{"tab detail"}, nil, nil},
 		{"api logs on headers", panel(secAPILogs, func(m *Model) {
 			m.recorder = apilog.NewRecorder(apiLogHistory)
 			m.recorder.Add(sampleEntry())
 			m.apiLogTab = 0
 		}),
-			[]string{"tab section"}, []string{"v raw/pretty"}},
+			[]string{"tab section"}, []string{"v raw/pretty"}, nil, nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -92,6 +89,16 @@ func TestFooterFollowsStateAndOverlay(t *testing.T) {
 			for _, w := range tc.want {
 				if !strings.Contains(got, w) {
 					t.Errorf("footer lacks %q: %s", w, got)
+				}
+			}
+			for _, k := range tc.quiet {
+				if !hasKey(tc.m, k) {
+					t.Errorf("no action on %q", k)
+				}
+			}
+			for _, k := range tc.gone {
+				if hasKey(tc.m, k) {
+					t.Errorf("the action on %q should not apply", k)
 				}
 			}
 			for _, o := range tc.omit {

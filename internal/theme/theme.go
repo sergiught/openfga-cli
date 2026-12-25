@@ -21,10 +21,9 @@ type Theme struct {
 	Secondary color.Color // supporting accent
 	Accent    color.Color // links, computed edges
 	Keyword   color.Color // emphasis (modes, keywords)
-	Violet    color.Color // second accent: mode chips, dialog borders/titles
+	Violet    color.Color // second accent: types in the model and the store name
 	Magenta   color.Color // second accent: selection + palette highlights
-	Orange    color.Color // third accent: the model pill (falls back to Warning)
-	Connected color.Color // the connection pill's green, deeper than Secondary (falls back to Success)
+	Orange    color.Color // third accent: POST and numbers in a log (falls back to Warning)
 
 	// Foreground tiers
 	FgBase   color.Color
@@ -62,30 +61,28 @@ var registry = map[string]Theme{
 	// complements for status. It is the default.
 	"aurora": {
 		Name:         "aurora",
-		Primary:      col("#00FAFF"), // cyan — focus, active nav, cursor, titles
-		Secondary:    col("#8BFF95"), // mint — selection accent
-		Accent:       col("#2EE6C6"), // aqua — keys, links, computed edges
-		Keyword:      col("#56B6FF"), // sky — emphasis (modes, "or")
-		Violet:       col("#9D7CFF"),
-		Magenta:      col("#FF6AC1"),
+		Primary:      col("#43D9E4"), // cyan — focus, active nav, cursor, titles
+		Secondary:    col("#86EDA0"), // mint — selection accent
+		Accent:       col("#4FDDBF"), // aqua — keys, links, computed edges
+		Keyword:      col("#6CB8F5"), // sky — emphasis (modes, "or")
+		Violet:       col("#A78BFF"),
+		Magenta:      col("#F67FC6"),
 		FgBase:       col("#E4EAEF"),
-		FgSubtle:     col("#8893A0"),
-		FgFaint:      col("#768394"),
-		BgBase:       col("#0B0F14"),
-		BgPanel:      col("#141A24"),
-		BgRaised:     col("#1E2633"),
-		BgHighlight:  col("#2B3547"),
+		FgSubtle:     col("#96A2B1"),
+		FgFaint:      col("#768496"),
+		BgBase:       col("#0C1016"),
+		BgPanel:      col("#121822"),
+		BgRaised:     col("#1A2331"),
+		BgHighlight:  col("#263347"),
 		BgOverlay:    col("#070A0E"),
-		Separator:    col("#39455A"),
-		Success:      col("#8BFF95"),
+		Separator:    col("#2C394D"),
+		Success:      col("#86EDA0"),
 		Warning:      col("#FFC24B"),
-		Orange:       col("#FF9A2E"),
-		Connected:    col("#2FD47A"),
-		Error:        col("#FF5C7A"),
-		Info:         col("#56B6FF"),
-		OnAccent:     col("#04161A"),
-		GradStartHex: "#00FAFF",
-		GradEndHex:   "#8BFF95",
+		Error:        col("#FF6B85"),
+		Info:         col("#6CB8F5"),
+		OnAccent:     col("#071317"),
+		GradStartHex: "#43D9E4",
+		GradEndHex:   "#86EDA0",
 	},
 	"charm": {
 		Name:        "charm",
@@ -127,7 +124,6 @@ var registry = map[string]Theme{
 		Success:     col("#A6E3A1"),
 		Warning:     col("#F9E2AF"),
 		Orange:      col("#FAB387"),
-		Connected:   col("#40B87E"),
 		Error:       col("#F38BA8"),
 		Info:        col("#89B4FA"),
 		OnAccent:    col("#1E1E2E"),
@@ -150,7 +146,6 @@ var registry = map[string]Theme{
 		Success:     col("#50FA7B"),
 		Warning:     col("#F1FA8C"),
 		Orange:      col("#FFB86C"),
-		Connected:   col("#1FBF6B"),
 		Error:       col("#FF5555"),
 		Info:        col("#8BE9FD"),
 		OnAccent:    col("#282A36"),
@@ -173,7 +168,6 @@ var registry = map[string]Theme{
 		Success:     col("#A3BE8C"),
 		Warning:     col("#EBCB8B"),
 		Orange:      col("#D08770"),
-		Connected:   col("#6AAE7F"),
 		Error:       col("#BF616A"),
 		Info:        col("#81A1C1"),
 		OnAccent:    col("#0E1116"),
@@ -196,7 +190,6 @@ var registry = map[string]Theme{
 		Success:     col("#9ECE6A"),
 		Warning:     col("#E0AF68"),
 		Orange:      col("#FF9E64"),
-		Connected:   col("#3DB87A"),
 		Error:       col("#F7768E"),
 		Info:        col("#7AA2F7"),
 		OnAccent:    col("#1A1B26"),
@@ -219,7 +212,6 @@ var registry = map[string]Theme{
 		Success:     col("#B8BB26"),
 		Warning:     col("#FABD2F"),
 		Orange:      col("#FE8019"),
-		Connected:   col("#689D6A"),
 		Error:       col("#FB4934"),
 		Info:        col("#83A598"),
 		OnAccent:    col("#1D2021"),
@@ -238,7 +230,6 @@ var lightRegistry = map[string]Theme{
 		Violet:       col("#6B4FD8"),
 		Magenta:      col("#C0307F"),
 		Orange:       col("#B3560A"),
-		Connected:    col("#1A7F37"),
 		FgBase:       col("#16202B"),
 		FgSubtle:     col("#4A5666"),
 		FgFaint:      col("#5F6B7A"),
@@ -265,7 +256,6 @@ var lightRegistry = map[string]Theme{
 		Violet:      col("#6D28D9"),
 		Magenta:     col("#BE185D"),
 		Orange:      col("#C2410C"),
-		Connected:   col("#15803D"),
 		FgBase:      col("#1F2230"),
 		FgSubtle:    col("#4B5060"),
 		FgFaint:     col("#5E6372"),
@@ -290,7 +280,6 @@ var lightRegistry = map[string]Theme{
 		Violet:      col("#5468D8"),
 		Magenta:     col("#C2459F"),
 		Orange:      col("#C24E05"),
-		Connected:   col("#2F7D1F"),
 		FgBase:      col("#3C3F58"),
 		FgSubtle:    col("#4C4F69"),
 		FgFaint:     col("#5C5F77"),
@@ -315,7 +304,6 @@ var lightRegistry = map[string]Theme{
 		Violet:      col("#644AC9"),
 		Magenta:     col("#A3144D"),
 		Orange:      col("#A34D14"),
-		Connected:   col("#14710A"),
 		FgBase:      col("#1F1F1F"),
 		FgSubtle:    col("#4A4733"),
 		FgFaint:     col("#6C664B"),
@@ -340,7 +328,6 @@ var lightRegistry = map[string]Theme{
 		Violet:      col("#8A5E86"),
 		Magenta:     col("#8A5E86"),
 		Orange:      col("#A35A3C"),
-		Connected:   col("#4F7A3A"),
 		FgBase:      col("#2E3440"),
 		FgSubtle:    col("#434C5E"),
 		FgFaint:     col("#4C566A"),
@@ -365,7 +352,6 @@ var lightRegistry = map[string]Theme{
 		Violet:      col("#7847BD"),
 		Magenta:     col("#9854F1"),
 		Orange:      col("#B15C00"),
-		Connected:   col("#587539"),
 		FgBase:      col("#253B6E"),
 		FgSubtle:    col("#46578F"),
 		FgFaint:     col("#505C90"),
@@ -390,7 +376,6 @@ var lightRegistry = map[string]Theme{
 		Violet:      col("#8F3F71"),
 		Magenta:     col("#8F3F71"),
 		Orange:      col("#AF3A03"),
-		Connected:   col("#79740E"),
 		FgBase:      col("#3C3836"),
 		FgSubtle:    col("#504945"),
 		FgFaint:     col("#665C54"),
@@ -412,7 +397,7 @@ var lightRegistry = map[string]Theme{
 func monoTheme() Theme {
 	n := lipgloss.NoColor{}
 	return Theme{
-		Name: "mono", Primary: n, Secondary: n, Accent: n, Keyword: n, Violet: n, Magenta: n, Orange: n, Connected: n,
+		Name: "mono", Primary: n, Secondary: n, Accent: n, Keyword: n, Violet: n, Magenta: n, Orange: n,
 		FgBase: n, FgSubtle: n, FgFaint: n,
 		BgBase: n, BgPanel: n, BgRaised: n, BgHighlight: n, BgOverlay: n, Separator: n,
 		Success: n, Warning: n, Error: n, Info: n, OnAccent: n,

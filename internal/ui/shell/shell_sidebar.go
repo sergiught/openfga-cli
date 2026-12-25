@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"image/color"
 	"math"
 	"slices"
 	"strconv"
@@ -18,7 +19,7 @@ import (
 
 const (
 	SidebarWidth    = 26  // columns of the open sidebar
-	RailWidth       = 8   // columns of the rail it closes to
+	RailWidth       = 7   // columns of the rail it closes to
 	RailNarrow      = 4   // columns of the rail in a narrow window
 	RailNarrowBelow = 76  // total width under which the rail is narrow
 	OpenFrom        = 126 // total width from which the sidebar stands open
@@ -68,8 +69,9 @@ func (s *Shell) sideWidth() int {
 func (s *Shell) sidebarOver() bool { return len(s.nav) > 0 && s.SidebarShown() == SidebarOver }
 
 // sideColumn draws the open sidebar, or else the rail, in height rows. A short
-// one gives up the mark, then the blank rows between groups, then the group
-// headers; nav rows that still do not fit scroll with the marked one in view.
+// one gives up the air between items, then the mark, then the blank rows between
+// groups, then the group headings; nav rows that still do not fit scroll with
+// the marked one in view. The rail has a gap for a heading.
 func (s *Shell) sideColumn(open bool, height int) string {
 	w := SidebarWidth
 	if !open {
@@ -78,55 +80,64 @@ func (s *Shell) sideColumn(open bool, height int) string {
 			w = RailNarrow
 		}
 	}
-	inner := w - 1 // the last column is the edge
+	inner := w - 1 // the last column is not part of its surface
 
-	groups, blanks, prev := 0, 0, ""
-	badgeW := 4 // fixed, so every badge ends in the same column on every screen
+	starts := make([]bool, len(s.nav)) // the items that begin a group
+	groups, prev := 0, ""
 	for i, n := range s.nav {
 		if n.Group != "" && n.Group != prev {
+			starts[i] = true
 			groups++
-			if i > 0 {
-				blanks++
-			}
 		}
 		prev = n.Group
-		if n.Badge != "" {
-			badgeW = max(badgeW, lipgloss.Width(n.Badge)+1)
-		}
 	}
-	if w == RailNarrow {
-		blanks = 0 // a gap stands for each header, which is air enough
+	gaps := groups // between groups; the first one has none before it
+	if len(starts) > 0 && starts[0] {
+		gaps--
 	}
-	// One more row is the toggle's.
-	headers := groups > 0 && len(s.nav)+groups+1 <= height
-	air := headers && len(s.nav)+groups+blanks+1 <= height
-	mark := open && len(s.nav)+groups+blanks+logo.MarkHeight+3 <= height
+	headings := 0
+	if open {
+		headings = groups
+	}
+	// Besides these: the toggle, the blank rows around it and the one on top.
+	least := len(s.nav) + 1
+	roomy := func(rows int) bool { return least+rows <= height }
+	named := roomy(headings)
+	parted := named && roomy(headings+gaps)
+	mark := open && roomy(headings+gaps+logo.MarkHeight+2)
+	need := headings + gaps + len(s.nav) - 1 - gaps + 2
+	if open {
+		need += logo.MarkHeight + 1
+	} else {
+		need += gaps
+	}
+	airy := parted && roomy(need)
 
 	marked := s.markedRow()
 	var rows []string
+	if airy {
+		rows = append(rows, "")
+	}
 	at := 0 // the row of the marked item
-	prev = ""
 	for i, n := range s.nav {
-		if headers && n.Group != "" && n.Group != prev {
-			if air && w != RailNarrow && len(rows) > 0 {
+		if i > 0 && (airy || starts[i] && parted) {
+			rows = append(rows, "")
+			if starts[i] && airy && !open {
 				rows = append(rows, "")
 			}
-			head := ""
-			if w != RailNarrow {
-				head = " " + style.Faint.Render(ansi.Truncate(strings.ToUpper(n.Group), inner-1, ""))
-			}
-			rows = append(rows, head)
 		}
-		prev = n.Group
+		if starts[i] && named && open {
+			rows = append(rows, "  "+style.Faint.Render(ansi.Truncate(n.Group, inner-2, "")))
+		}
 		var row string
 		if open {
-			row = s.renderNav(n, i == marked, inner-1, badgeW)
+			row = s.renderNav(n, i == marked, inner)
 		} else {
 			row = s.renderRail(n, i == marked, w)
 		}
 		if i == marked {
 			at = len(rows)
-			row = style.TintRows(row, inner, style.SelectionTint(s.focus == FocusSidebar))
+			row = style.TintRows(row, inner, s.navTint())
 		}
 		rows = append(rows, hit.Mark("nav:"+strconv.Itoa(i), row+strings.Repeat(" ", max(inner-lipgloss.Width(row), 0))))
 	}
@@ -144,7 +155,7 @@ func (s *Shell) sideColumn(open bool, height int) string {
 	if icons.Current() == icons.ModeOff {
 		label = strings.NewReplacer("»", ">>", "«", "<<").Replace(label)
 	}
-	tail := []string{hit.Mark("sidebar", " "+style.Faint.Render(label))}
+	tail := []string{hit.Mark("sidebar", strings.Repeat(" ", min(2, inner-lipgloss.Width(label)-1))+style.Faint.Render(label)+" ")}
 	if mark {
 		tail = slices.Concat(s.mark(inner), []string{""}, tail)
 	}
@@ -165,10 +176,11 @@ func (s *Shell) sideColumn(open bool, height int) string {
 		}
 		edge = style.Faint.Render(edge)
 	}
-	for i, row := range rows {
-		rows[i] = row + strings.Repeat(" ", max(inner-lipgloss.Width(row), 0)) + edge
+	rows = strings.Split(style.TintRows(strings.Join(rows, "\n"), inner, style.BgPanel), "\n")
+	for i := range rows {
+		rows[i] += edge
 	}
-	return style.TintRows(strings.Join(rows, "\n"), w, style.BgPanel)
+	return strings.Join(rows, "\n")
 }
 
 // markOf is all the drawn logo depends on.
@@ -210,62 +222,80 @@ func (s *Shell) markedRow() int {
 	return -1
 }
 
-// navStyle is a nav row's bar and text style: muted, or for the marked row cyan
-// behind a cyan bar (dim bar while the panel owns focus).
-func (s *Shell) navStyle(active bool) (string, lipgloss.Style) {
-	if !active {
-		return " ", lipgloss.NewStyle().Foreground(style.Muted)
+// navTint is the marked row's background, coloured while the sidebar has the
+// keys.
+func (s *Shell) navTint() color.Color {
+	if s.focus == FocusSidebar {
+		return style.SelectionTint(true)
 	}
-	barC := style.Primary
-	if s.focus != FocusSidebar {
-		barC = style.Subtle
-	}
-	st := lipgloss.NewStyle().Foreground(style.Primary).Bold(s.focus == FocusSidebar)
-	if style.Active.Name == "mono" {
-		st = st.Underline(true) // no colour to show the active item; bold stays for focus
-	}
-	return lipgloss.NewStyle().Foreground(barC).Render("▎"), st
+	return style.BgHighlight
 }
 
-// renderNav renders one row of the open sidebar, exactly width cells wide.
-func (s *Shell) renderNav(n NavItem, active bool, width, badgeW int) string {
-	label := strings.TrimSpace(n.Icon + " " + n.Label)
-	rowW := max(width, 0)
-	bar, st := s.navStyle(active)
-	// The accelerator number sits left of the icon, faint; the count stays
-	// right-aligned in a different (muted) style so the two never blur together.
-	key := " "
-	if n.Key != "" {
-		key = ansi.Truncate(n.Key, 1, "")
+// navStyle is a nav row's bar and the styles of its icon and its name. The
+// marked row's name is in the accent colour while the sidebar has the keys.
+func (s *Shell) navStyle(active bool) (bar string, icon, name lipgloss.Style) {
+	name = lipgloss.NewStyle().Foreground(style.Muted)
+	if !active {
+		return " ", name, name
 	}
-	keyCell := style.Faint.Render(key) + " "
-	labelW := max(rowW-badgeW-1-lipgloss.Width(keyCell), 0)
-	text := ansi.Truncate(label, labelW, "…")
-	text += strings.Repeat(" ", max(labelW-lipgloss.Width(text), 0))
-	out := bar + keyCell + st.Render(text)
-	badge := ansi.Truncate(n.Badge, badgeW-1, "")
-	out += strings.Repeat(" ", badgeW-lipgloss.Width(badge)) + lipgloss.NewStyle().Foreground(style.Muted).Render(badge)
-	return out
+	icon = lipgloss.NewStyle().Foreground(style.Primary)
+	name = lipgloss.NewStyle().Foreground(style.Fg).Bold(true)
+	if s.focus == FocusSidebar {
+		name = name.Foreground(style.Primary)
+	}
+	if style.Active.Name == "mono" {
+		// No colour to show the active item; bold is left for focus.
+		name = name.Underline(true).Bold(s.focus == FocusSidebar)
+	}
+	edge := icons.Bar()
+	return icon.Render(edge), icon, name
+}
+
+// navIcon is the item's icon. Its digit, or the label's first letter, stands in
+// for a missing one.
+func navIcon(n NavItem) string {
+	for _, v := range []string{n.Icon, n.Key} {
+		if v != "" {
+			return v
+		}
+	}
+	return ansi.Truncate(n.Label, 1, "")
+}
+
+// renderNav renders one row of the open sidebar, exactly width cells wide: the
+// bar, the icon, the name and the count at the far end.
+func (s *Shell) renderNav(n NavItem, active bool, width int) string {
+	bar, icon, name := s.navStyle(active)
+	left := bar + " " + icon.Render(navIcon(n))
+	left += strings.Repeat(" ", max(5-lipgloss.Width(left), 1))
+	room := max(width-lipgloss.Width(left)-1, 0)
+	badge := ansi.Truncate(n.Badge, room, "")
+	if badge != "" {
+		room -= lipgloss.Width(badge) + 1
+	}
+	label := ansi.Truncate(n.Label, max(room, 0), "…")
+	pad := strings.Repeat(" ", max(width-1-lipgloss.Width(left)-lipgloss.Width(label)-lipgloss.Width(badge), 0))
+	return left + name.Render(label) + pad + style.Faint.Render(badge) + " "
 }
 
 // renderRail renders one row of a rail w cells wide: the icon and the digit, or
-// in a narrow one the icon alone. The digit, or the label's first letter, stands
-// in for a missing icon.
+// in a narrow one the icon alone.
 func (s *Shell) renderRail(n NavItem, active bool, w int) string {
-	bar, st := s.navStyle(active)
-	icon, key := n.Icon, n.Key
-	if icon == "" {
-		icon, key = key, ""
+	bar, icon, _ := s.navStyle(active)
+	if style.Active.Name == "mono" && active {
+		icon = icon.Underline(true).Bold(s.focus == FocusSidebar)
 	}
-	if icon == "" {
-		icon = ansi.Truncate(n.Label, 1, "")
-	}
+	view := navIcon(n)
 	if w == RailNarrow {
-		return bar + st.Render(icon)
+		return bar + icon.Render(view)
 	}
-	row := bar + " " + st.Render(icon)
-	if key != "" {
-		row += " " + style.Faint.Render(key)
+	row := bar + " " + icon.Render(view)
+	if n.Key != "" && n.Key != view {
+		number := style.Faint
+		if active {
+			number = icon.Underline(false)
+		}
+		row += " " + number.Render(n.Key)
 	}
 	return row
 }

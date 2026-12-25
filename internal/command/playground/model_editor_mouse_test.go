@@ -234,7 +234,7 @@ func TestJoinedRunesLeaveTheScrollbarInItsColumn(t *testing.T) {
 			assert.Equal(t, width, ansi.StringWidth(row), "row %d at %v", i, size)
 		}
 		for _, row := range strings.Split(seen(m), "\n")[bar.Y : bar.Y+bar.H] {
-			assert.Contains(t, []string{"▐", "│"}, ansi.Cut(row, bar.X, bar.X+1), "at %v: %q", size, row)
+			assert.Contains(t, []string{"┃", "│"}, ansi.Cut(row, bar.X, bar.X+1), "at %v: %q", size, row)
 		}
 	}
 }

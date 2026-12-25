@@ -210,7 +210,7 @@ func TestSelectedRequestRowIsTinted(t *testing.T) {
 	}
 }
 
-func TestModelFooterSaysCollapse(t *testing.T) {
+func TestModelEnterSaysCollapse(t *testing.T) {
 	m := newTestModel().(Model)
 	m.section, m.focus = secModel, shell.FocusPanel
 	tm, _ := m.Update(key("tab"))
@@ -220,25 +220,27 @@ func TestModelFooterSaysCollapse(t *testing.T) {
 		m = press(t, m, "tab")
 	}
 	for _, expanded := range []bool{false, true} {
-		// As if the user chose it, so the resizes below do not refit.
-		m.graphExpanded, m.graphAutoExpand = map[string]bool{m.graphSel: expanded}, false
-		want := "↵ expand"
+		m.graphExpanded = map[string]bool{m.graphSel: expanded}
+		want, other := "Expand the type", "Collapse the type"
 		if expanded {
-			want = "↵ collapse"
+			want, other = other, want
 		}
-		if got := footerKeys(m); !strings.Contains(got, want) {
-			t.Errorf("footer lacks %q: %s", want, got)
+		if row, ok := paletteRow(m, want); !ok || row.keyHint != "enter" {
+			t.Errorf("palette lacks %q on enter: %+v", want, row)
 		}
-		if got := strings.Join(m.statusKeys(), " | "); !strings.Contains(got, want) {
-			t.Errorf("help hints lack %q: %s", want, got)
+		if _, ok := paletteRow(m, other); ok {
+			t.Errorf("palette offers %q beside %q", other, want)
 		}
+		if !inHelp(m, "enter") {
+			t.Error("? does not name enter")
+		}
+		if got := press(t, m, "enter").graphExpanded[m.graphSel]; got == expanded {
+			t.Errorf("expanded=%v: enter did not flip the card", expanded)
+		}
+		m.graphExpanded = map[string]bool{m.graphSel: expanded}
 		for _, w := range []int{100, 120} {
 			tm, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: 30})
-			view := tm.(Model).View().Content
-			if label := strings.TrimPrefix(want, "↵ "); !strings.Contains(ansi.Strip(view), label) {
-				t.Errorf("at %d columns the footer drops %q", w, label)
-			}
-			for _, line := range strings.Split(view, "\n") {
+			for _, line := range strings.Split(tm.(Model).View().Content, "\n") {
 				if ansi.StringWidth(line) > w {
 					t.Errorf("at %d columns a line is %d wide", w, ansi.StringWidth(line))
 				}

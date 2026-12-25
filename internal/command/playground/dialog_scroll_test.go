@@ -208,16 +208,16 @@ func inputRowShown(view, want string) bool {
 func TestTypedConfirmQuestionStaysOnScreen(t *testing.T) {
 	for _, sz := range [][2]int{{40, 10}, {70, 10}, {70, 14}, {100, 30}} {
 		m := sizedModel(t, sz[0], sz[1])
-		m.confirm = &confirmAction{action: "Delete store", subject: "demo", detail: "This permanently deletes the store.", require: "store-1"}
+		m.confirm = &confirmAction{title: "Delete this store?", action: "Delete store", subject: "demo", detail: "This permanently deletes the store.", require: "store-1"}
 		got := ansi.Strip(m.viewString())
-		if !strings.Contains(got, "Delete store demo?") {
+		if !strings.Contains(got, "Delete this store?") {
 			t.Errorf("%dx%d: the question is not on screen:\n%s", sz[0], sz[1], got)
 		}
 		if !inputRowShown(got, "store-1") {
 			t.Errorf("%dx%d: no input row:\n%s", sz[0], sz[1], got)
 		}
 		_, body := m.dialogContent()
-		if strings.Contains(ansi.Strip(body), "Delete store") {
+		if strings.Contains(ansi.Strip(body), "Delete this store") {
 			t.Errorf("%dx%d: the body repeats the question", sz[0], sz[1])
 		}
 	}
@@ -225,10 +225,12 @@ func TestTypedConfirmQuestionStaysOnScreen(t *testing.T) {
 
 func TestTypedConfirmLongNameKeepsOneRowTitle(t *testing.T) {
 	m := sizedModel(t, 70, 14)
-	m.confirm = &confirmAction{action: "Delete store", subject: strings.Repeat("n", 60), require: "store-1"}
-	title, _ := m.dialogContent()
-	if strings.Contains(title, "\n") || !strings.HasPrefix(title, "Delete store ") || !strings.HasSuffix(title, "?") {
-		t.Errorf("title = %q", title)
+	name := strings.Repeat("n", 60)
+	m.confirm = &confirmAction{title: "Delete this store?", action: "Delete store", subject: name, require: "store-1"}
+	title, body := m.dialogContent()
+	// The name is the body's, however long it is.
+	if title != "Delete this store?" || !strings.Contains(ansi.Strip(body), name) {
+		t.Errorf("title = %q, body = %q", title, ansi.Strip(body))
 	}
 	w, _ := m.sh.DialogSize()
 	if ansi.StringWidth(title) > w {
@@ -236,7 +238,7 @@ func TestTypedConfirmLongNameKeepsOneRowTitle(t *testing.T) {
 	}
 	rows := 0
 	for _, l := range strings.Split(ansi.Strip(m.viewString()), "\n") {
-		if strings.Contains(l, "Delete store") {
+		if strings.Contains(l, "Delete this store") {
 			rows++
 		}
 	}
@@ -247,8 +249,8 @@ func TestTypedConfirmLongNameKeepsOneRowTitle(t *testing.T) {
 
 func TestPlainConfirmKeepsItsTitle(t *testing.T) {
 	m := sizedModel(t, 70, 20)
-	m.confirm = &confirmAction{action: "Delete tuple", subject: "x", run: func(*Model) tea.Cmd { return nil }}
-	if title, body := m.dialogContent(); title != "Confirm" || !strings.Contains(ansi.Strip(body), "Delete tuple x?") {
+	m.confirm = &confirmAction{title: "Delete this tuple?", action: "Delete tuple", subject: "x", run: func(*Model) tea.Cmd { return nil }}
+	if title, body := m.dialogContent(); title != "Delete this tuple?" || ansi.Strip(body) != "x" {
 		t.Errorf("title %q body %q", title, ansi.Strip(body))
 	}
 }

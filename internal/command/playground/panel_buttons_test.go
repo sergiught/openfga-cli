@@ -3,7 +3,6 @@ package playground
 import (
 	"cmp"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 
@@ -22,23 +21,17 @@ func offered(m Model) []string {
 			keys = append(keys, a.hint())
 		}
 	}
-	return append(keys, bodyHints(m)...)
+	return keys
 }
 
-// bodyHints are the hints of the buttons the section draws in its body.
-func bodyHints(m Model) []string {
-	if m.section != secQuery || m.storeID == "" || m.overlayOpen() {
-		return nil
+// working are the hints of every action that applies now, those the status row
+// leaves to ? and the palette included.
+func working(m Model) []string {
+	var hints []string
+	for _, a := range m.actions() {
+		hints = append(hints, a.hint())
 	}
-	w, _ := m.sh.MainSize()
-	_, shown := m.bodyButtons(w)
-	var out []string
-	for _, a := range m.actionsAt(inBody) {
-		if slices.Contains(shown, a.name) {
-			out = append(out, a.hint())
-		}
-	}
-	return out
+	return hints
 }
 
 // seeded is one model with something in every section, opened at sec.
@@ -110,14 +103,20 @@ func TestThePanelHasItsSectionsButtons(t *testing.T) {
 		}
 		require.Equal(t, want, got, sectionNames[sec])
 		require.True(t, m.buttonsInView(), "%s\n%s", sectionNames[sec], seen(m))
-		for _, a := range m.actionsAt(inPanel) {
-			assert.NotContains(t, m.statusKeys(), a.hint(), sectionNames[sec])
+		// No button draws its key: the status row names it, or ? does.
+		named := func(m Model, when string) {
+			for _, a := range m.actionsAt(inPanel) {
+				if a.quiet {
+					assert.NotEmpty(t, a.help[1], "%s %s: %s", sectionNames[sec], when, a.hint())
+				} else {
+					assert.Contains(t, m.statusKeys(), a.hint(), "%s %s", sectionNames[sec], when)
+				}
+			}
 		}
+		named(m, "with the panel open")
 		shut := press(t, m, "v")
 		if !shut.panelShown() && shut.hasRow() {
-			for _, a := range shut.actionsAt(inPanel) {
-				assert.Contains(t, shut.statusKeys(), a.hint(), "%s with the panel away", sectionNames[sec])
-			}
+			named(shut, "with the panel away")
 		}
 	}
 }
@@ -125,7 +124,7 @@ func TestThePanelHasItsSectionsButtons(t *testing.T) {
 func TestVIsOfferedOnlyWhereItDoesSomething(t *testing.T) {
 	for _, sec := range []section{secProfiles, secStores} {
 		wide := seeded(t, sec, 150, 42)
-		assert.Contains(t, wide.statusKeys(), "v hide panel", sectionNames[sec])
+		assert.Contains(t, working(wide), "v hide panel", sectionNames[sec])
 		assert.Contains(t, press(t, wide, "v").statusKeys(), "v show panel", sectionNames[sec])
 		narrow := seeded(t, sec, 80, 24)
 		_, ok := paletteRow(narrow, "Hide the side panel")
@@ -199,7 +198,7 @@ func TestReloadAndViewAreOfferedWhereTheyWork(t *testing.T) {
 	empty.assertions, empty.assertOrder = nil, nil
 	empty.populateAssertions()
 	require.True(t, empty.assertionsLoaded)
-	assert.Contains(t, empty.statusKeys(), "r reload")
+	assert.Contains(t, working(empty), "r reload")
 
 	review := seeded(t, secModel, 150, 42)
 	require.NotEqual(t, optNone, review.opt.view)

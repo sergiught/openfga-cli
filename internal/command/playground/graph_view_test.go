@@ -83,15 +83,22 @@ func loadedFocused(g fga.Graph) tea.Model {
 	return m
 }
 
-func TestGraphSmallModelOpensExpanded(t *testing.T) {
+// A small model opens with names only, on the type that builds on others, and
+// Enter shows how its relations resolve.
+func TestGraphSmallModelOpensCompact(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(modelLoadedMsg{modelID: "model-1", graph: sampleGraph()})
 	mm := m.(Model)
-	if len(mm.graphExpanded) != len(mm.graph.Types) || mm.graphSel != "document" {
+	if len(mm.graphExpanded) != 0 || mm.graphSel != "document" {
 		t.Fatalf("expanded=%v sel=%q", mm.graphExpanded, mm.graphSel)
 	}
-	if !strings.Contains(ansi.Strip(mm.graphVP.View()), "=owner") {
-		t.Error("small model should show detail")
+	if strings.Contains(ansi.Strip(mm.graphVP.View()), "=owner") {
+		t.Error("a card opened by itself")
+	}
+	m, _ = m.Update(key("3"))
+	m, _ = m.Update(key("enter"))
+	if !strings.Contains(ansi.Strip(m.(Model).graphVP.View()), "=owner") {
+		t.Error("expanded card should show relation detail")
 	}
 }
 
@@ -129,6 +136,13 @@ func TestGraphTabCyclesSelection(t *testing.T) {
 
 func TestGraphEnterTogglesExpansion(t *testing.T) {
 	m := loadedFocused(largeGraph())
+	// The opening card may be a type without relations.
+	for range m.(Model).graphBounds {
+		if mm := m.(Model); mm.hasRelations(mm.graphSel) {
+			break
+		}
+		m, _ = m.Update(key("tab"))
+	}
 	sel := m.(Model).graphSel
 	m, _ = m.Update(key("enter"))
 	mm := m.(Model)
@@ -280,7 +294,10 @@ func TestGraphClickSelectsThenExpands(t *testing.T) {
 	m, _ = m.Update(key("3"))
 	mm := m.(Model)
 	bx, by := mm.sh.MainBodyOrigin()
-	target := mm.graphBounds[1] // not the initially selected card
+	target := mm.graphBounds[2]
+	if target.Type == mm.graphSel || !mm.hasRelations(target.Type) {
+		t.Fatalf("setup: %s should have relations and not start selected", target.Type)
+	}
 	// The bottom border row: a hit-test that ignored the pinned legend's height
 	// would land below the card.
 	x, y := bx+target.X+1, by+mm.graphHeaderHeight()+target.Y+target.H-1
@@ -298,6 +315,7 @@ func TestGraphClickOnEmptyCanvasKeepsSelection(t *testing.T) {
 	g.Types = g.Types[:2] // narrow canvas, far smaller than the pane
 	m := loadedFocused(g)
 	m, _ = m.Update(key("tab"))
+	m, _ = m.Update(key("E"))
 	mm := m.(Model)
 	sel := mm.graphSel
 	bx, by := mm.sh.MainBodyOrigin()
@@ -404,7 +422,7 @@ func TestGraphTabDoesNotScrollWhenCardVisible(t *testing.T) {
 	if mm.graphVP.YOffset() != 0 || mm.graphTarget != 0 {
 		t.Fatalf("tab to a visible card scrolled: y=%d target=%v", mm.graphVP.YOffset(), mm.graphTarget)
 	}
-	if !strings.Contains(ansi.Strip(mm.viewString()), "schema 1.1") {
+	if !strings.Contains(ansi.Strip(mm.viewString()), "lines of "+mm.graphSel+" only") {
 		t.Error("header hint scrolled out of view")
 	}
 }
@@ -495,7 +513,7 @@ func TestGraphLargeModelFocusesSelectedCardsLines(t *testing.T) {
 	arrows := func(m tea.Model) int {
 		mm := m.(Model)
 		out, _ := mm.graph.RenderDiagramLayout(mm.graphOpts())
-		return strings.Count(ansi.Strip(out), "▸")
+		return strings.Count(ansi.Strip(out), "▶")
 	}
 	if !m.(Model).graphFocusEdges {
 		t.Fatal("large model should open showing only the selected card's lines")
@@ -562,7 +580,9 @@ func TestGraphHorizontalWheelPans(t *testing.T) {
 // TestGraphLegendStaysOnScreen: the colour legend is pinned above the
 // diagram, so it is still there after scrolling all the way down.
 func TestGraphLegendStaysOnScreen(t *testing.T) {
-	m := loadedFocused(stressGraph(t)).(Model)
+	// The legend explains an open card's marks, so open them all.
+	cur, _ := loadedFocused(stressGraph(t)).Update(key("E"))
+	m := cur.(Model)
 	m.graphVP.SetYOffset(m.graphMaxOffset())
 	if m.graphVP.YOffset() == 0 {
 		t.Fatal("fixture should be taller than the viewport")
@@ -869,7 +889,7 @@ func TestCardsAreSelectedHoveredAndExpandedByPointer(t *testing.T) {
 
 func TestOnlyTheSelectedCardIsTinted(t *testing.T) {
 	m := openSampleWithDSL(t, "github", 150, 42).(Model)
-	seq, _, _ := strings.Cut(lipgloss.NewStyle().Background(style.BgRaised).Render("x"), "x")
+	seq, _, _ := strings.Cut(lipgloss.NewStyle().Background(style.Blend(style.BgBase, style.Primary, 0.1)).Render("x"), "x")
 	raised := strings.Trim(seq, "\x1b[m")
 	require.NotEmpty(t, raised)
 	tint := func() (rows int) {
@@ -900,4 +920,43 @@ func TestOnlyTheSelectedCardIsTinted(t *testing.T) {
 	m.graphVP.SetContent(m.renderGraph())
 	assert.Zero(t, tint())
 	assert.Contains(t, ansi.Strip(m.graphVP.View()), "┏", "mono marks it by weight")
+}
+
+// Lines run left to right: the leftmost card is a type others point from, and
+// every arrowhead points right, into a card.
+func TestGraphLinesRunLeftToRight(t *testing.T) {
+	m := openSampleWithDSL(t, "github", 160, 45).(Model)
+	require.NotEmpty(t, m.graphBounds)
+	first := m.graphBounds[0]
+	for _, b := range m.graphBounds {
+		if b.X < first.X {
+			first = b
+		}
+	}
+	assert.Regexp(t, `\[(.*, )?`+first.Type+`\b`, sampleDSL(t, "github"), "%s is pointed from", first.Type)
+
+	body := ansi.Strip(hit.Strip(m.sectionBody()))
+	assert.Positive(t, strings.Count(body, "▶"))
+	assert.Equal(t, strings.Count(body, "▶"), strings.Count(body, "▶│"), "an arrowhead stops short of its card")
+	assert.NotContains(t, body, "◀")
+}
+
+// A model opens on a card that has something to show, however many it has.
+func TestAModelOpensOnTheFirstTypeWithRelations(t *testing.T) {
+	for name, g := range map[string]fga.Graph{"small": sampleGraph(), "large": largeGraph()} {
+		m := loadedFocused(g).(Model)
+		want := ""
+		for _, b := range m.graphBounds {
+			if m.hasRelations(b.Type) {
+				want = b.Type
+				break
+			}
+		}
+		if want == "" {
+			t.Fatalf("%s: setup: no type has relations", name)
+		}
+		if name == "large" && m.graphSel != want || !m.hasRelations(m.graphSel) {
+			t.Errorf("%s: opens on %q, want one with relations (the first is %q)", name, m.graphSel, want)
+		}
+	}
 }

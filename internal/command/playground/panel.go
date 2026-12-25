@@ -130,7 +130,7 @@ func (m Model) buttonsInView() bool {
 		return false
 	}
 	w, h := m.sh.PanelSize()
-	rows := lipgloss.Height(widget.ButtonRow(p.Buttons, w))
+	rows := lipgloss.Height(widget.ButtonRow(p.Buttons, w, 1))
 	end := rows
 	if body := strings.TrimRight(p.Body, "\n"); body != "" {
 		end += lipgloss.Height(body) + 1

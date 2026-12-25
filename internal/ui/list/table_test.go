@@ -1,6 +1,7 @@
 package list
 
 import (
+	"image/color"
 	"regexp"
 	"slices"
 	"strings"
@@ -108,7 +109,7 @@ func TestTableSelectedRow(t *testing.T) {
 	style.Apply(theme.Default())
 	l := tupleTable(t, 60)
 	on := strings.Split(l.View(), "\n")
-	if !strings.HasPrefix(ansi.Strip(hit.Strip(on[2])), "┃ user:anne") || !tinted(on[2]) || tinted(on[3]) {
+	if !strings.HasPrefix(ansi.Strip(hit.Strip(on[2])), "▎ user:anne") || !tinted(on[2]) || tinted(on[3]) {
 		t.Errorf("focused: bar and tint on the selected row only: %q / %q", on[2], on[3])
 	}
 	l.SetFocused(false)
@@ -120,9 +121,49 @@ func TestTableSelectedRow(t *testing.T) {
 	style.Apply(theme.Mono())
 	l.Restyle()
 	mono := plainLines(t, l)
-	if !strings.HasPrefix(mono[2], "┃ user:anne") || !strings.HasPrefix(mono[3], "  user:beth") {
+	if !strings.HasPrefix(mono[2], "▎ user:anne") || !strings.HasPrefix(mono[3], "  user:beth") {
 		t.Errorf("mono keeps the marker: %q / %q", mono[2], mono[3])
 	}
+}
+
+// A column has its own colour, another one on the selected row, or neither: then
+// it is the row's name, which is bold in the accent when selected.
+func TestTableCellColours(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	style.Apply(theme.Default())
+	l := New()
+	l.SetColumns([]Column{{Title: "Name", Min: 6}, {Title: "Kind", Min: 6, Tint: style.Muted, Lit: style.Green, Bold: true}, {Title: "Age", Min: 6, Tint: style.Muted}})
+	l.SetItems([]Item{{Cells: []string{"n0", "k0", "a0"}}, {Cells: []string{"n1", "k1", "a1"}}})
+	l.SetSize(40, 8)
+	cell := func(text string) (fg string, bold bool) {
+		t.Helper()
+		before, _, ok := strings.Cut(hit.Strip(l.View()), text)
+		if !ok {
+			t.Fatalf("no cell %q", text)
+		}
+		sgr := before[strings.LastIndex(before, "\x1b["):]
+		return colourOf(sgr), hasBold(sgr)
+	}
+	for _, c := range []struct {
+		text string
+		fg   color.Color
+		bold bool
+	}{
+		{"n0", style.Primary, true}, {"k0", style.Green, true}, {"a0", style.Muted, false},
+		{"n1", style.Fg, false}, {"k1", style.Muted, false}, {"a1", style.Muted, false},
+	} {
+		want := colourOf(lipgloss.NewStyle().Foreground(c.fg).Render("x"))
+		if fg, bold := cell(c.text); fg != want || bold != c.bold {
+			t.Errorf("%s: colour %s bold %t, want %s %t", c.text, fg, bold, want, c.bold)
+		}
+	}
+}
+
+// colourOf is the text colour the escape sequences of s set.
+func colourOf(s string) string {
+	_, rest, _ := strings.Cut(s, "38;2;")
+	parts := strings.FieldsFunc(rest, func(r rune) bool { return r == ';' || r == 'm' })
+	return strings.Join(parts[:min(3, len(parts))], ";")
 }
 
 func TestTableRowsAreRegionsOverTheWholeWidth(t *testing.T) {

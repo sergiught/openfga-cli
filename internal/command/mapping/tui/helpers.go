@@ -1,14 +1,19 @@
 package tui
 
 import (
+	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+
+	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // Glyph prefixes text with an icon and a space, or leaves it alone when the
@@ -69,6 +74,55 @@ func listKeys(l *uilist.List, keys []string) []string {
 		}
 	}
 	return keys
+}
+
+// tableFrom is the narrowest list that stands as a table. In a narrower one a
+// row is a title over its description.
+const tableFrom = 58
+
+// fillTable gives l its rows, and columns at least as wide as what they hold,
+// as far as widest cells each.
+func fillTable(l *uilist.List, cols []uilist.Column, items []uilist.Item, widest int) {
+	for i := range cols {
+		cols[i].Min = max(cols[i].Min, lipgloss.Width(cols[i].Title))
+		for _, it := range items {
+			cols[i].Min = max(cols[i].Min, min(lipgloss.Width(it.Cells[i]), widest))
+		}
+	}
+	l.SetColumns(cols)
+	l.SetItems(items)
+}
+
+// sizeTable fits l to a pane.
+func sizeTable(l *uilist.List, width, height int) {
+	l.SetTwoLine(width < tableFrom)
+	l.SetSize(width, height)
+}
+
+// paintMark gives a row's mark the colour of what it says.
+func paintMark(mark string) string {
+	switch mark {
+	case icons.I().Check:
+		return viz.Fg(style.Green, mark)
+	case "!":
+		return viz.Fg(style.Amber, mark)
+	case icons.I().Cross:
+		return viz.Fg(style.Red, mark)
+	}
+	return viz.Fg(style.Faintc, mark)
+}
+
+// rowCount is how many rows l has, "1 of 7" while a filter hides some, "" for
+// none.
+func rowCount(l *uilist.List) string {
+	shown, total := l.Counts()
+	switch {
+	case total == 0:
+		return ""
+	case shown < total:
+		return fmt.Sprintf("%d of %d", shown, total)
+	}
+	return strconv.Itoa(total)
 }
 
 // clearAppliedFilter is the first esc on a list with an applied filter: it

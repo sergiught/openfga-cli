@@ -48,10 +48,9 @@ var (
 	Secondary color.Color
 	Accent    color.Color
 	Keyword   color.Color
-	Violet    color.Color // second accent: mode chips, dialog borders/titles
+	Violet    color.Color // second accent: types in the model and the store name
 	Magenta   color.Color // second accent: selection + palette highlights
-	Orange    color.Color // third accent: the model pill
-	Connected color.Color // the connection pill's green, distinct from Secondary
+	Orange    color.Color // third accent: POST and numbers in a log
 
 	// The three parts of a tuple, wherever one is drawn.
 	TupleUser, TupleRelation, TupleObject color.Color
@@ -138,11 +137,6 @@ func Apply(t theme.Theme) {
 		Orange = t.Warning
 	}
 
-	Connected = t.Connected
-	if Connected == nil {
-		Connected = t.Success
-	}
-
 	Indigo, Pink, Cyan = Secondary, Keyword, Accent
 
 	Title = lipgloss.NewStyle().Bold(true).Foreground(Primary)
@@ -158,7 +152,7 @@ func Apply(t theme.Theme) {
 
 	AllowedBadge = lipgloss.NewStyle().Bold(true).Foreground(OnAccent).Background(Green).Padding(0, 1)
 	DeniedBadge = lipgloss.NewStyle().Bold(true).Foreground(OnAccent).Background(Red).Padding(0, 1)
-	TableHeader = lipgloss.NewStyle().Bold(true).Foreground(Primary)
+	TableHeader = lipgloss.NewStyle().Foreground(Faintc)
 	Panel = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(Subtle).Padding(0, 1)
 	ActivePanel = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(Primary).Padding(0, 1)
 }
@@ -391,20 +385,25 @@ func contrast(c color.Color, bg colorful.Color) float64 {
 	return (max(a, b) + 0.05) / (min(a, b) + 0.05)
 }
 
-// Gradient renders s with a per-rune color blend between the active theme's
-// GradStartHex and GradEndHex (Lab space). Under the mono theme it returns the
-// text unstyled; when the theme defines no gradient it falls back to a solid
-// bold Primary.
+// Gradient renders s in bold, its runes fading from the active theme's
+// GradStartHex to its GradEndHex. Under the mono theme it returns the text
+// unstyled; a theme without a gradient fades from Primary to Secondary.
 func Gradient(s string) string {
+	from, to, ok := GradientEnds()
+	if !ok {
+		return s
+	}
+	return GradientBetween(s, from, to)
+}
+
+// GradientBetween is Gradient from one colour to another (Lab space).
+func GradientBetween(s string, from, to color.Color) string {
 	if Active.Name == "mono" {
 		return s
 	}
-	if Active.GradStartHex == "" || Active.GradEndHex == "" {
-		return lipgloss.NewStyle().Bold(true).Foreground(Primary).Render(s)
-	}
-	c1, err1 := colorful.Hex(Active.GradStartHex)
-	c2, err2 := colorful.Hex(Active.GradEndHex)
-	if err1 != nil || err2 != nil {
+	c1, ok1 := colorful.MakeColor(from)
+	c2, ok2 := colorful.MakeColor(to)
+	if !ok1 || !ok2 {
 		return lipgloss.NewStyle().Bold(true).Foreground(Primary).Render(s)
 	}
 	runes := []rune(s)
@@ -522,7 +521,7 @@ func SelectionTint(focused bool) color.Color {
 		return nil
 	}
 	if focused {
-		return Blend(BgBase, Primary, 0.13)
+		return Blend(BgBase, Primary, 0.20)
 	}
 	return Blend(BgBase, Subtle, 0.28)
 }

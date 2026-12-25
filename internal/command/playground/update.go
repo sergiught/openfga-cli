@@ -252,6 +252,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.clock.Jump("entrance", 0)
 		}
 		m.width, m.height = msg.Width, msg.Height
+		m.graphHeld = false
 		// The card pressed may be another one in the new layout.
 		if m.drag != nil && m.drag.card != "" {
 			m.drag = nil
@@ -535,6 +536,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.heard(nil)
 		m.models = msg.models
+		// A model written since the list was asked for is not in it.
+		if i := slices.IndexFunc(m.models, func(a openfga.AuthorizationModel) bool { return a.ID == m.modelID }); i >= 0 {
+			m.modelIsLatest = i == 0
+		}
 		m.populateModels()
 		return m, nil
 
@@ -1025,11 +1030,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.heard(nil)
 		m.dropObjectTuples()
-		verb := "wrote"
+		m.status = "tuple written"
 		if msg.deleted {
-			verb = "deleted"
+			m.status = "tuple deleted"
 		}
-		m.status = verb + " " + msg.label
 		said := m.toasts.Push(toast.Success, m.status)
 		switch {
 		case msg.deleted:
@@ -1334,9 +1338,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	if msg.String() == "ctrl+c" {
 		if m.confirm == nil && m.modelEdited() {
 			m.confirm = &confirmAction{
-				action:  "Quit and discard",
-				subject: "unsaved model edits",
-				run:     func(*Model) tea.Cmd { return tea.Quit },
+				title:  "Quit and lose the edits?",
+				action: "Quit",
+				detail: "The changes to the model are not applied yet.",
+				run:    func(*Model) tea.Cmd { return tea.Quit },
 			}
 			return m, nil
 		}
@@ -1698,8 +1703,8 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 		}
 		return m.enterPanelAndReplay(key)
 	}
-	// Any other key the footer advertises for this section (r reload, v hide panel,
-	// / filter, ...) acts on the panel: descend and replay it. Keys with a sidebar
+	// Any other key of this section's actions (r reload, v hide panel, / filter,
+	// ...) acts on the panel: descend and replay it. Keys with a sidebar
 	// meaning were claimed above and keep it.
 	if r := []rune(key); len(r) == 1 && m.advertisesKey(key) {
 		return m.enterPanelAndReplay(key)
@@ -1725,29 +1730,12 @@ func (m Model) sidebarReplays(key string) bool {
 	return true
 }
 
-// advertisesKey reports whether the footer lists key as one of the section's
-// actions, or the panel has it as a button.
+// advertisesKey reports whether key is one of the section's actions that apply
+// now and can be used from the sidebar. "?" lists them all.
 func (m Model) advertisesKey(key string) bool {
-	if m.buttonsInView() && m.sidebarReplays(key) &&
-		slices.ContainsFunc(m.actionsAt(inPanel), func(a action) bool { return a.key == key && !a.panelKey }) {
-		return true
-	}
-	if m.section == secQuery && m.storeID != "" && m.sidebarReplays(key) {
-		w, _ := m.sh.MainSize()
-		_, shown := m.bodyButtons(w)
-		if slices.ContainsFunc(m.actionsAt(inBody), func(a action) bool {
-			return a.key == key && !a.panelKey && slices.Contains(shown, a.name)
-		}) {
-			return true
-		}
-	}
-	acts, _ := m.footerActions()
-	for _, a := range acts {
-		if shell.KeyToken(a.Key) == key {
-			return true
-		}
-	}
-	return false
+	return m.sidebarReplays(key) && slices.ContainsFunc(m.actions(), func(a action) bool {
+		return a.key == key && a.label != "" && !a.panelKey
+	})
 }
 
 // enterPanelAndReplay moves focus into the panel and replays key there. It
@@ -2048,8 +2036,9 @@ func (m Model) modelEdited() bool {
 func (m Model) closeEditor(force bool) (tea.Model, tea.Cmd) {
 	if !force && m.modelEdited() {
 		m.confirm = &confirmAction{
-			action:  "Discard",
-			subject: "unsaved model edits",
+			title:  "Discard the edits?",
+			action: "Discard",
+			detail: "The changes to the model are not applied yet.",
 			run: func(m *Model) tea.Cmd {
 				m.editorOpen = false
 				m.editorErr = ""

@@ -96,7 +96,7 @@ func (m Model) dialogButtons() []widget.Button {
 		bs[0].Disabled = m.modelApplying || !m.opt.canWrite() || !m.writeDialogShows()
 		bs[1].Disabled = m.modelApplying
 	case "confirm":
-		verb, _, _ := strings.Cut(m.confirm.action, " ")
+		verb := m.confirm.verb()
 		if m.confirm.require == "" {
 			bs = pair(verb, "y")
 		} else {
@@ -258,15 +258,6 @@ func (m Model) pressButton(key string) (tea.Model, tea.Cmd) {
 	}
 	nm, sent := m.sendKey(key)
 	return nm, tea.Batch(cmd, sent)
-}
-
-// buttonHint is hint without the keys a dialog's buttons stand for.
-func buttonHint(hint string) string {
-	parts := slices.DeleteFunc(strings.Split(hint, " · "), func(p string) bool {
-		key := hintToken(p)
-		return key == "esc" || key == "ctrl+s" || key == "enter" && !strings.HasSuffix(p, " next")
-	})
-	return strings.Join(parts, " · ")
 }
 
 // sideBySide reports whether a form stands fields beside each other, which

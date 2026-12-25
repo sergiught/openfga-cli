@@ -772,9 +772,11 @@ func TestSelectDuringCardRiseEndsLikeMotionOff(t *testing.T) {
 		cur, _ = cur.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
 		cur, _ = cur.Update(modelLoadedMsg{modelID: "m", graph: largeGraph()})
 		cur, cmd := cur.Update(key("3"))
+		// Past the first card, which has no relations, round to the last.
 		cur, cmd2 := cur.Update(key("shift+tab"))
+		cur, cmd3 := cur.Update(key("shift+tab"))
 		if on {
-			cur = settleFrames(t, cur, &now, tea.Batch(cmd, cmd2))
+			cur = settleFrames(t, cur, &now, tea.Batch(cmd, cmd2, cmd3))
 		}
 		return cur.(Model)
 	}

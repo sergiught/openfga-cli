@@ -68,7 +68,7 @@ func TestListRelationsSaysWhatARealServerCouldNotCheck(t *testing.T) {
 	if len(got.history) != 0 {
 		t.Errorf("an undecided answer was recorded: %v", got.history)
 	}
-	if l := got.topBarPills().ConnLabel; l != "connected" {
+	if l := got.topBar().ConnLabel; l != "connected" {
 		t.Errorf("pill = %q", l)
 	}
 
@@ -149,7 +149,7 @@ func TestUncheckedRelationsStandUnderTheOnesThatHold(t *testing.T) {
 		if len(m.history) != 1 || m.history[0].found != 6 {
 			t.Errorf("%v: history = %+v", size, m.history)
 		}
-		if l := m.topBarPills().ConnLabel; l != "connected" {
+		if l := m.topBar().ConnLabel; l != "connected" {
 			t.Errorf("%v: pill = %q", size, l)
 		}
 		// The reasons under the list leave all six on it where there is room.
@@ -175,7 +175,7 @@ func TestNothingHeldAndSomethingUncheckedIsAnError(t *testing.T) {
 		if !strings.Contains(body, c.want) || strings.Contains(body, "no relation") || len(m.history) != 0 {
 			t.Errorf("%v: %d recorded: %s", c.say, len(m.history), body)
 		}
-		if l := m.topBarPills().ConnLabel; l != "connected" {
+		if l := m.topBar().ConnLabel; l != "connected" {
 			t.Errorf("pill = %q", l)
 		}
 	}

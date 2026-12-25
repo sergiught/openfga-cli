@@ -185,7 +185,7 @@ func TestAFailedLoadSaysSoInsteadOfLookingEmpty(t *testing.T) {
 				if tc.advice == "" && strings.Contains(got, "press 1") {
 					t.Errorf("no advice expected: %s", got)
 				}
-				if l := m.topBarPills().ConnLabel; l != tc.pill {
+				if l := m.topBar().ConnLabel; l != tc.pill {
 					t.Errorf("pill = %q, want %q", l, tc.pill)
 				}
 
@@ -194,7 +194,7 @@ func TestAFailedLoadSaysSoInsteadOfLookingEmpty(t *testing.T) {
 				if got := bodyText(m); strings.Contains(got, "could not be read") {
 					t.Errorf("still failed after a good reload: %s", got)
 				}
-				if l := m.topBarPills().ConnLabel; l != "connected" {
+				if l := m.topBar().ConnLabel; l != "connected" {
 					t.Errorf("pill = %q after a good reload", l)
 				}
 			})
@@ -211,7 +211,7 @@ func TestAStoreWithoutAModelStillSaysSo(t *testing.T) {
 	if got := bodyText(m); !strings.Contains(got, "No authorization model") {
 		t.Errorf("body: %s", got)
 	}
-	if l := m.topBarPills().ConnLabel; l != "connected" {
+	if l := m.topBar().ConnLabel; l != "connected" {
 		t.Errorf("pill = %q", l)
 	}
 }
@@ -224,7 +224,7 @@ func TestALoadedListStaysWhenAReloadFails(t *testing.T) {
 	if got := bodyText(m); !strings.Contains(got, "anne") || strings.Contains(got, "could not be read") {
 		t.Errorf("body: %s", got)
 	}
-	if l := m.topBarPills().ConnLabel; l != "server error" {
+	if l := m.topBar().ConnLabel; l != "server error" {
 		t.Errorf("pill = %q", l)
 	}
 }
@@ -232,7 +232,7 @@ func TestALoadedListStaysWhenAReloadFails(t *testing.T) {
 func TestThePillWaitsForTheFirstAnswer(t *testing.T) {
 	s := newLoadServer(t)
 	m := s.model(t, 110, 32)
-	if l := m.topBarPills().ConnLabel; l != "connecting…" {
+	if l := m.topBar().ConnLabel; l != "connecting…" {
 		t.Errorf("pill = %q before any answer", l)
 	}
 }
@@ -255,7 +255,7 @@ func TestASwitchLeavesNoOldFailureBehind(t *testing.T) {
 	} {
 		m := failed()
 		change(&m)
-		if l := m.topBarPills().ConnLabel; l != "connecting…" {
+		if l := m.topBar().ConnLabel; l != "connecting…" {
 			t.Errorf("%s switch: pill = %q", name, l)
 		}
 		for _, sc := range loadedSections {
@@ -324,7 +324,7 @@ func TestARefusedStoreList(t *testing.T) {
 
 	// With a store chosen, the pill is left to what the store's own reads say.
 	m := reload(t, s.model(t, 110, 32), secStores)
-	if l := m.topBarPills().ConnLabel; l != "connecting…" {
+	if l := m.topBar().ConnLabel; l != "connecting…" {
 		t.Errorf("pill = %q before any other answer", l)
 	}
 	if got := bodyText(m); !strings.Contains(got, "The stores could not be read") || !strings.Contains(got, advice) {
@@ -334,13 +334,13 @@ func TestARefusedStoreList(t *testing.T) {
 	m = reload(t, m, secTuples)
 	s.mode.Store("403")
 	m = reload(t, m, secStores)
-	if l := m.topBarPills().ConnLabel; l != "connected" {
+	if l := m.topBar().ConnLabel; l != "connected" {
 		t.Errorf("pill = %q with a store that works", l)
 	}
 
 	m = s.model(t, 110, 32)
 	m.storeID = ""
-	if l := reload(t, m, secStores).topBarPills().ConnLabel; l != "access refused" {
+	if l := reload(t, m, secStores).topBar().ConnLabel; l != "access refused" {
 		t.Errorf("pill = %q with no store to work with", l)
 	}
 
@@ -436,7 +436,7 @@ func TestARefusedTokenRequestIsAboutTheSignIn(t *testing.T) {
 						t.Errorf("%s shows %q: %s", sc.what, never, shown)
 					}
 				}
-				if l := got.topBarPills().ConnLabel; l != tc.pill {
+				if l := got.topBar().ConnLabel; l != tc.pill {
 					t.Errorf("%s: pill = %q, want %q", sc.what, l, tc.pill)
 				}
 			}
@@ -473,11 +473,11 @@ func TestAStoreWithoutAKnownNameIsShownByItsID(t *testing.T) {
 	s := newLoadServer(t)
 	s.mode.Store("403")
 	m := reload(t, s.model(t, 110, 32), secStores)
-	if got := m.topBarPills().Store.Text; got != midElide(loadStoreID) {
+	if got := m.topBar().Store; got != midElide(loadStoreID) {
 		t.Errorf("store = %q, want %q", got, midElide(loadStoreID))
 	}
 	m.storeID = ""
-	if got := m.topBarPills().Store.Text; got != "no store" {
+	if got := m.topBar().Store; got != "no store" {
 		t.Errorf("store = %q with none chosen", got)
 	}
 }

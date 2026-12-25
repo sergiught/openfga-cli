@@ -57,7 +57,7 @@ func TestClippedDialogShowsFieldPosition(t *testing.T) {
 			w, h    int
 			clipped map[string]bool
 		}{
-			{80, 22, map[string]bool{"add profile": true, "edit profile": false, "add assertion with context": true, "add tuple": false}},
+			{80, 20, map[string]bool{"add profile": true, "edit profile": false, "add assertion with context": true, "add tuple": false}},
 			{100, 30, map[string]bool{"add profile": false, "edit profile": false, "add assertion with context": false, "add tuple": false}},
 		} {
 			t.Run(d.name+"/"+itoa(sz.w)+"x"+itoa(sz.h), func(t *testing.T) {
@@ -75,8 +75,9 @@ func TestClippedDialogShowsFieldPosition(t *testing.T) {
 						t.Fatalf("form fits, yet shows %v:\n%s", got, view)
 					case sz.clipped[d.name] && (len(got) != 1 || got[0] != "field "+itoa(at)+"/"+itoa(of)):
 						t.Fatalf("want field %d/%d once, got %v:\n%s", at, of, got, view)
-					case sz.clipped[d.name] && !strings.Contains(view, got[0]+" · tab/↑↓ move") && !strings.Contains(view, got[0]+" · ←→ move"):
-						t.Fatalf("position does not lead the hint:\n%s", view)
+					}
+					if title, _ := x.dialogContent(); sz.clipped[d.name] && !strings.Contains(view, title+" · "+got[0]) {
+						t.Fatalf("position is not in the title:\n%s", view)
 					}
 					if rows := dialogBoxRows(view); boxRows == 0 {
 						boxRows = rows
@@ -202,9 +203,9 @@ func TestSwitchModelDialogFitsItsList(t *testing.T) {
 		t.Errorf("%d blank rows under one model:\n%s", got, ansi.Strip(one.viewString()))
 	}
 	many := open(t, 30)
-	// The list's twelve rows and its hint.
-	if got, want := height(many), 12+1; got != want {
-		t.Errorf("30 models: body is %d rows, want %d as before", got, want)
+	// The list's twelve rows.
+	if got, want := height(many), 12; got != want {
+		t.Errorf("30 models: body is %d rows, want %d", got, want)
 	}
 	three := open(t, 3)
 	opened := height(three)
@@ -222,8 +223,8 @@ func TestAThreeRowDialogNamesTheFieldInItsTitle(t *testing.T) {
 	m.section = secTuples
 	nm, _ := m.enterForm(formWriteTuple)
 	m = nm.(Model)
-	if _, h := m.sh.DialogSize(); h > 3 || m.formClipped() {
-		t.Fatalf("setup: %d rows, clipped %v", h, m.formClipped())
+	if _, h := m.sh.DialogSize(); h > 3 {
+		t.Fatalf("setup: %d rows", h)
 	}
 	for range 2 {
 		at, n := m.form.Position()
@@ -232,8 +233,11 @@ func TestAThreeRowDialogNamesTheFieldInItsTitle(t *testing.T) {
 		if got := fieldPosition.FindAllString(view, -1); len(got) != 1 || got[0] != want {
 			t.Fatalf("want %q once, got %v:\n%s", want, got, view)
 		}
+		if !strings.Contains(view, "tuple · "+want) {
+			t.Fatalf("position is not in the title:\n%s", view)
+		}
 		if !strings.Contains(view, "Write") || !strings.Contains(view, "Cancel") {
-			t.Fatalf("hint:\n%s", view)
+			t.Fatalf("buttons:\n%s", view)
 		}
 		checkFrame(t, m, 40, 10)
 		m = press(t, m, "tab")

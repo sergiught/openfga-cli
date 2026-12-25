@@ -1,51 +1,36 @@
 package playground
 
 import (
-	"fmt"
 	"strings"
 
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
-	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
-// confirmLead is a confirm dialog's body down to the typed-ID prompt: the
-// question and its detail, ending in the blank line before "Type ... to
-// confirm:" when the dialog asks for one. A typed-ID confirm carries its
-// question in the dialog title (confirmTitle), so its body starts at the detail.
+// confirmLead is a confirm dialog's body down to the typed-ID prompt: what the
+// question in the title is about and what follows from a yes, ending in the
+// blank line before "Type ... to confirm:" when the dialog asks for one.
 func (m Model) confirmLead(c *confirmAction) string {
-	if c.require == "" {
-		subject := c.styled
-		if subject == "" {
-			subject = style.Warn.Render(safeText(c.subject))
-		}
-		body := style.Value.Render(safeText(c.action)+" ") +
-			subject +
-			style.Value.Render("?")
-		if c.detail != "" {
-			body += "\n\n" + style.Faint.Render(safeMultiline(c.detail))
-		}
-		return body
+	var lines []string
+	switch {
+	case c.styled != "":
+		lines = append(lines, c.styled)
+	case c.subject != "":
+		lines = append(lines, viz.Fg(style.TupleObject, safeText(c.subject)))
 	}
-	if c.detail == "" {
-		return ""
+	if c.detail != "" {
+		lines = append(lines, viz.Fg(style.Muted, safeMultiline(c.detail)))
 	}
-	return style.Faint.Render(safeMultiline(c.detail)) + "\n\n"
-}
-
-// confirmTitle is a typed-ID confirm's dialog title: the question itself, on
-// one row. A subject too long for the dialog is elided in the middle.
-func (m Model) confirmTitle(c *confirmAction) string {
-	w, _ := m.sh.DialogSize()
-	title := safeText(c.action) + " " + safeText(c.subject) + "?"
-	if ansi.StringWidth(title) > w {
-		title = safeText(c.action) + " " + midElide(safeText(c.subject)) + "?"
+	body := strings.Join(lines, "\n")
+	if c.require != "" && body != "" {
+		body += "\n\n"
 	}
-	return ansi.Truncate(title, w, "…")
+	return body
 }
 
 // confirmCursor is the typed-ID input's block cursor and the rest of the
@@ -99,12 +84,12 @@ func (m Model) helpBody() string {
 		{"1–9", "jump to a section"},
 		{"↑↓ / j k", "move between sections"},
 		{"↵ / l / →", "open the section"},
-		{"esc / q", "back to sections; clears a filter first"},
+		{"esc / q", "back, after clearing a filter"},
 		{"q", "quit (from sections)"},
-		{"ctrl+k", "command palette (ctrl+k or esc closes it)"},
+		{"ctrl+k", "command palette"},
 		{"ctrl+b", "show or hide the sidebar"},
 		{"ctrl+l", "redraw the screen"},
-		{"ctrl+g", "cycle glyphs (nerdfont / unicode / off)"},
+		{"ctrl+g", "change the symbols"},
 		{"?", "toggle this help"},
 		{"ctrl+c", "quit"},
 	}
@@ -227,10 +212,7 @@ func (m Model) dialogContent() (string, string) {
 			body += style.Faint.Render("Type "+safeText(c.require)+" to confirm:") +
 				"\n" + style.Value.Render("> "+safeText(c.input)) + cursor
 		}
-		if c.require != "" {
-			return m.confirmTitle(c), body
-		}
-		return "Confirm", body
+		return c.title, body
 	case m.wb.newPromptOpen:
 		// The note row: the error, else the path the name will become.
 		dw, _ := m.sh.DialogSize()
@@ -247,14 +229,11 @@ func (m Model) dialogContent() (string, string) {
 		}
 		body := style.Faint.Render("in "+safeText(m.wb.newPromptDir)+"/") +
 			"\n" + style.Value.Render("> "+safeText(m.wb.newPromptInput)) + "\n" + note
-		if m.formNote {
-			body += "\n" + style.Faint.Render(icons.ASCII(m.outsideNote("")))
-		}
 		return "New test file", body
 	case m.formKind == formCreateStore:
-		return "Create Store", m.form.View()
+		return "Create a store", m.form.View()
 	case m.formKind == formWriteTuple:
-		return "Write Tuple", m.form.View()
+		return "Write a tuple", m.form.View() + m.asksLine()
 	case m.formKind == formTupleFilter:
 		subtitle := "Re-reads from the server.\nNeeds an object; blank clears."
 		if m.tupleFilters.draft != m.tupleFilters.wanted {
@@ -269,7 +248,7 @@ func (m Model) dialogContent() (string, string) {
 		sub := strings.Split(ansi.Wrap(subtitle, w, ""), "\n")
 		head, _ := m.formRows()
 		if head == 0 { // no room above the form at this size
-			return "Filter Tuples", m.form.View()
+			return "Filter the tuples", m.form.View()
 		}
 		gap := "\n\n" // a blank row keeps the sentence off the first label
 		if head < 2 {
@@ -281,40 +260,31 @@ func (m Model) dialogContent() (string, string) {
 			sub = sub[:head]
 			sub[len(sub)-1] = ansi.Truncate(sub[len(sub)-1], max(w-1, 1), "") + "…"
 		}
-		return "Filter Tuples", style.Faint.Render(strings.Join(sub, "\n")) + gap + m.form.View()
+		return "Filter the tuples", style.Faint.Render(strings.Join(sub, "\n")) + gap + m.form.View()
 	case m.formKind == formWriteAssertion:
-		title := "Add Assertion"
+		title := "Add an assertion"
 		if m.assertEditing != nil {
-			title = "Edit Assertion"
+			title = "Edit the assertion"
 		}
 		return title, m.form.View()
 	case m.formKind == formAddProfile:
-		return "Add Profile", m.form.View()
+		return "Add a profile", m.form.View()
 	case m.formKind == formEditProfile:
-		return "Edit Profile", m.form.View()
+		return "Edit the profile", m.form.View()
 	case m.section == secModel && m.modelPicking:
 		inner := m.modelsList.View()
 		if m.loading && len(m.models) == 0 {
 			w, _ := m.sh.DialogSize()
 			inner = m.loadingLine("loading models…", w)
 		}
-		long, short := "↑↓ choose · / filter · enter load · esc cancel", "↑↓ · / · ↵ load · esc"
-		if text, _ := m.copyText(); text != "" && !m.modelsList.SettingFilter() {
-			short = "↑↓ · / · ↵ load · y · esc"
-			// The status row names it too, so it is not worth a second row here.
-			all := "↑↓ choose · / filter · enter load · y copy · esc cancel"
-			if w, _ := m.sh.DialogSize(); ansi.StringWidth(icons.ASCII(all)) <= w {
-				long = all
-			}
-		}
 		// As tall as all the models need, filtered or not, so the box does not
 		// move while a filter is typed: the filter's row, then three per model.
 		if n := len(m.modelsList.Model.Items()); n > 0 {
 			inner = clipRows(inner, 1+3*n)
 		}
-		return "Switch model", m.pickerBody(inner, long, short)
+		return "Switch model", m.pickerBody(inner)
 	case m.section == secQuery && m.historyPicking:
-		return "Recent queries", m.pickerBody(m.historyList.View(), "↑↓ choose · / filter · enter rerun · esc cancel", "↑↓ · / · ↵ rerun · esc")
+		return "Recent queries", m.pickerBody(m.historyList.View())
 	}
 	return "", ""
 }
@@ -326,66 +296,8 @@ func (m Model) formDialogActive() bool {
 		!m.opt.dialog && m.confirm == nil && m.pal == nil && !m.wb.newPromptOpen
 }
 
-// formFooterHint is the key-hint line a form dialog pins as its last line.
-func formFooterHint(kind formKind) string {
-	const base = "tab/↑↓ move · enter next · ctrl+s save · esc cancel"
-	switch kind {
-	case formCreateStore:
-		// One field, so enter is the last field's enter and creates.
-		return "enter create · esc cancel"
-	case formWriteTuple:
-		return base
-	case formTupleFilter:
-		// Nothing is persisted here, so "save" would be misleading.
-		return "tab/↑↓ move · enter next · ctrl+s apply · esc cancel"
-	case formWriteAssertion:
-		return base
-	case formAddProfile, formEditProfile:
-		return "tab/↑↓ move · enter next · ←→ auth method · ctrl+s save · esc cancel"
-	}
-	return ""
-}
-
-// formHint is formFooterHint, except that in the small regime a hint taking
-// more than two rows gives way to the keys that matter, so the form keeps a
-// row for its input beside an error. The other keys still work.
-func (m Model) formHint() string {
-	if m.onFormButton() {
-		return m.buttonsHint()
-	}
-	return m.formHintFor(m.form != nil && m.formKind == formWriteAssertion &&
-		(m.form.FocusedLabel() == "Expect" || m.form.FocusedLabel() == contextToggle))
-}
-
 func (m Model) onFormButton() bool {
 	return m.formDialogActive() && m.buttonAt(m.dialogButtons()) >= 0
-}
-
-// buttonsHint names the keys that work with a button focused. It is only read:
-// pressing one would send its key to the field instead.
-func (m Model) buttonsHint() string {
-	if m.sh != nil {
-		if _, h := m.formRoom(""); h <= 3 {
-			return "←→ · enter · shift+tab"
-		}
-	}
-	return "←→ move · enter press · shift+tab back"
-}
-
-// formHintFor is formHint with or without the toggle key, which only the
-// Expect field and the context switch answer to.
-func (m Model) formHintFor(toggle bool) string {
-	hint := buttonHint(formFooterHint(m.formKind))
-	if toggle {
-		hint += " · space toggle"
-	}
-	if m.sh == nil {
-		return hint
-	}
-	if _, h := m.formRoom(""); h <= 3 && m.footerRows(hint) > 1 {
-		return ""
-	}
-	return strings.TrimPrefix(hint, " · ")
 }
 
 // formHeadRows is the worst-case rows a form dialog draws above its form
@@ -397,81 +309,24 @@ func formHeadRows(kind formKind) int {
 	return 0
 }
 
-// dialogFooter is the key-hint block the shell pins as the last lines of the
-// open form dialog, so a short terminal scrolls the fields, never the hint.
+// dialogFooter is the line beside the open dialog's buttons: how to scroll the
+// help, or, after a press beside a form did not close it, what does. The keys
+// are in the status row.
 func (m Model) dialogFooter() string {
-	if m.helpOpen {
-		return style.Faint.Render(m.helpFooterText())
-	}
-	if !m.formDialogActive() {
-		return ""
-	}
-	h := m.formHint()
-	// Sized for the longest hint, so the box keeps its height on every field.
-	longest := m.longestHint()
-	if m.formClipped() {
-		at, n := m.form.Position()
-		h = strings.TrimSuffix(fieldOf(at, n)+h, " · ")
-	}
-	if h == "" && longest == "" && !m.formNote {
-		return ""
-	}
-	pad := max(m.footerRows(longest)-m.footerRows(h), 0)
-	note := m.outsideNote(h)
 	switch {
-	case h == "" && !m.formNote:
-		note = " " // the row the buttons' hint will take
-	case m.onFormButton() && !m.formNote:
-		note = h
+	case m.helpOpen:
+		return style.Faint.Render(m.helpFooterText())
+	case m.formNote && (m.formDialogActive() || m.dialogID().kind == "file"):
+		return viz.Fg(style.Amber, "esc discards what you typed")
 	}
-	return strings.Repeat("\n", pad) + style.Faint.Render(note)
+	return ""
 }
 
-// footerRows is the rows hint takes under the open form. The shell's own count
-// is of the box last drawn, which may have had the other width.
-func (m Model) footerRows(hint string) int {
-	w, _ := m.formRoom("")
-	return strings.Count(shell.WrapHint(icons.ASCII(hint), w), "\n") + 1
-}
-
-// outsideNote is the hint line of a dialog: its pressable keys, or, after a
-// press beside it did not close it, a warning that is only read.
-func (m Model) outsideNote(hint string) string {
-	if m.formNote {
-		return "esc discards what you typed"
-	}
-	return pressable(hint)
-}
-
-// fieldOf is the hint's note of which field is focused.
-func fieldOf(at, n int) string { return fmt.Sprintf("field %d/%d · ", at, n) }
-
-// longestHint is the longest the open form's hint gets, on any field.
-func (m Model) longestHint() string {
-	hint := m.formHintFor(m.formKind == formWriteAssertion)
-	if m.form != nil && m.formClipped() {
-		_, n := m.form.Position()
-		hint = strings.TrimSuffix(fieldOf(n, n)+hint, " · ")
-	}
-	// The buttons' hint counts too, so the box keeps its height on them.
-	if b := m.buttonsHint(); m.sh != nil && (hint == "" || m.footerRows(b) > m.footerRows(hint)) {
-		hint = b
-	}
-	if note := m.outsideNote(""); m.formNote && len(note) > len(hint) {
-		return note
-	}
-	return hint
-}
-
-// formClipped reports whether the dialog's hint has to say which field is
-// focused: the form is taller than the rows it has beside the plain hint. A
-// dialog of three rows or fewer says so in its title instead.
+// formClipped reports whether the dialog's title has to say which field is
+// focused: the form is taller than the rows it has.
 func (m Model) formClipped() bool {
-	if _, h := m.formRoom(""); h <= 3 {
-		return false
-	}
 	_, n := m.form.Position()
-	_, rows := m.splitRows(m.formHintFor(m.formKind == formWriteAssertion))
+	_, rows := m.formRows()
 	return n > 1 && m.form.FullHeight() > rows
 }
 
@@ -487,37 +342,22 @@ func (m *Model) fitForm() {
 	m.form.SetHeight(m.form.FitHeight(rows))
 }
 
-// formRows splits the rows the open form dialog has for content (the budget
-// formRoom gives beside the footer) into the rows above the form and the
-// form's own. The form comes first: it keeps two rows (label and input)
-// before anything above it does.
+// formRows splits the rows the open form dialog has for content into the rows
+// above the form and the form's own. The form comes first: it keeps two rows
+// (label and input) before anything above it does.
 func (m Model) formRows() (head, form int) {
-	// Sized for the longest hint, so moving onto the toggle never overflows.
-	return m.splitRows(m.longestHint())
-}
-
-// splitRows is formRows beside the given hint.
-func (m Model) splitRows(hint string) (head, form int) {
-	_, avail := m.formRoom(hint)
+	_, avail := m.formRoom(m.dialogFooter())
 	head = min(formHeadRows(m.formKind), max(avail-2, 0))
 	return head, max(avail-head, 1)
 }
 
-// hintToken is the key a hint names, "" for one that names none.
-func hintToken(hint string) string {
-	if rest, ok := strings.CutPrefix(hint, "enter "); ok {
-		hint = "↵ " + rest
+// asksLine is the row under the write form that reads out the tuple as it is
+// typed, "" when the form needs the rows.
+func (m Model) asksLine() string {
+	w, _ := m.formRoom("")
+	if _, rows := m.formRows(); m.form.FullHeight()+2 > rows {
+		return ""
 	}
-	return shell.KeyToken(hint)
-}
-
-// pressable marks each hint of a dialog footer that names one key.
-func pressable(hints string) string {
-	parts := strings.Split(hints, " · ")
-	for i, p := range parts {
-		if tok := hintToken(ansi.Strip(p)); tok != "" {
-			parts[i] = hit.Mark("type:"+tok, p)
-		}
-	}
-	return strings.Join(parts, " · ")
+	vals := m.form.Values()
+	return "\n" + viz.TupleAsk(viz.TupleRef{User: vals[0], Relation: vals[1], Object: vals[2]}, w) + "\n"
 }

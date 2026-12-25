@@ -15,6 +15,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
@@ -64,8 +65,7 @@ type palette struct {
 
 func (m *Model) openPalette() {
 	m.hover, m.drag = "", nil
-	p := &palette{input: textinput.New()}
-	p.input.Prompt, p.input.Placeholder = "", palettePrompt
+	p := &palette{input: field.NewInput(palettePrompt)}
 	p.input.Focus()
 	m.pal = p
 	m.searchPalette()
@@ -129,11 +129,12 @@ func (m *Model) fillPalette(at int) {
 	case typed && m.tupleFilters.applied.Active():
 		notes = append(notes, "only the tuples the server filter matched were searched")
 	case len(items) == 0:
-		notes = append(notes, "nothing matches")
+		notes = append(notes, "No command matches.")
 	}
 	m.pal.note = strings.Join(notes, "\n")
 	m.pal.pick = picker.New(items)
 	m.pal.pick.SetName("palette")
+	m.pal.pick.Find = m.paletteQuery()
 	m.pal.pick.SetCursor(at)
 }
 
@@ -250,8 +251,9 @@ func (m Model) drawPalette() {
 		return
 	}
 	w, h := m.sh.MenuSize()
+	field.StyleInput(&m.pal.input) // a theme row previews its theme
 	m.pal.input.SetWidth(max(m.width-16, 1))
-	m.sh.SetCommandBar(shell.CommandBar{Typing: true, Input: m.pal.input.View(), Key: "esc"})
+	m.sh.SetCommandBar(shell.CommandBar{Typing: true, Input: m.pal.input.View()})
 	m.sh.SetMenu(picker.Menu(&m.pal.view, m.pal.pick, paletteTitle, m.pal.note, w, m.height/2, h))
 }
 

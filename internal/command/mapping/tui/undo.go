@@ -135,7 +135,7 @@ func (w *workspace) undo() tea.Cmd {
 		}
 	}
 	d.put()
-	cmds := []tea.Cmd{w.changed(), w.toast("restored "+d.what(), false)}
+	cmds := []tea.Cmd{w.changed(), w.done("restored " + d.what())}
 	for p, st := range w.stacks {
 		i := d.listIn(st)
 		if i < 0 && (pane(p) != w.active || w.paneHidden()) {

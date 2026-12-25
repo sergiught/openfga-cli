@@ -93,8 +93,8 @@ func TestTupleStaysInsideItsWidth(t *testing.T) {
 	}
 }
 
-// Each part's name stands over the middle of the part, and an id in the middle
-// of its card: as near as whole cells allow, which is half a cell off.
+// An end's name stands over the middle of its card, or under it at the foot of
+// the stacked drawing, and an id in the middle of the card: as near as whole cells allow, which is half a cell off.
 func TestTupleNamesItsPartsCentred(t *testing.T) {
 	for _, ref := range []TupleRef{
 		anne,
@@ -123,24 +123,27 @@ func TestTupleNamesItsPartsCentred(t *testing.T) {
 					t.Errorf("%s: middles at %d and %d half cells:\n%s", what, a, b, strings.Join(lines, "\n"))
 				}
 			}
-			for name, part := range map[string]string{"User": ref.User, "Relation": ref.Relation, "Object": ref.Object} {
+			for name, part := range map[string]string{"User": ref.User, "Object": ref.Object} {
 				nameRow, nameMid := middle(name)
 				row, mid := middle(part)
-				if row <= nameRow || row > nameRow+2 {
+				edge := row - 1 // the card's top
+				stacked := strings.Contains(strings.Join(lines, "\n"), "▼")
+				if want := row - 2; !stacked || name == "User" {
+					if nameRow != want {
+						t.Errorf("%s is on row %d, %q on row %d", name, nameRow, part, row)
+					}
+				} else if nameRow != row+2 {
 					t.Errorf("%s is on row %d, %q on row %d", name, nameRow, part, row)
 				}
 				near(name+" and "+part, nameMid, mid)
-				if name == "Relation" {
-					continue
-				}
 				// The card is the one whose top edge spans the name's middle.
-				edge, found := []rune(lines[nameRow+1]), false
-				for l := 0; l < len(edge); l++ {
-					if edge[l] != '╭' {
+				top, found := []rune(lines[edge]), false
+				for l := 0; l < len(top); l++ {
+					if top[l] != '╭' {
 						continue
 					}
 					r := l
-					for edge[r] != '╮' {
+					for top[r] != '╮' {
 						r++
 					}
 					if 2*l <= nameMid && nameMid <= 2*(r+1) {
@@ -148,25 +151,27 @@ func TestTupleNamesItsPartsCentred(t *testing.T) {
 						found = true
 					}
 				}
-				if strings.Contains(strings.Join(lines, "\n"), "▼") {
-					arrow, mid := middle("▼")
-					near("arrow and "+name, mid, nameMid)
-					if name == "Object" && arrow != nameRow-1 {
-						t.Errorf("arrow on row %d, Object on row %d", arrow, nameRow)
-					}
-				}
 				if !found {
-					t.Errorf("no card under %s:\n%s", name, strings.Join(lines, "\n"))
+					t.Errorf("no card at %s:\n%s", name, strings.Join(lines, "\n"))
+				}
+				if stacked {
+					_, arrow := middle("▼")
+					near("arrow and "+name, arrow, nameMid)
+					relation, relMid := middle(ref.Relation)
+					near("relation and "+name, relMid, nameMid)
+					if name == "Object" && relation != edge-2 {
+						t.Errorf("relation on row %d, the card under its arrow on row %d", relation, edge)
+					}
 				}
 			}
 		}
 	}
 }
 
-// A relation too long for the pane is cut, and its name stays in sight.
-func TestTupleKeepsTheNameOfALongRelation(t *testing.T) {
+// A relation too long for the pane is cut.
+func TestTupleCutsALongRelation(t *testing.T) {
 	out := ansi.Strip(Tuple(TupleRef{User: "u:a", Relation: strings.Repeat("r", 60), Object: "d:1"}, 24))
-	if !strings.Contains(out, "Relation") || !strings.Contains(out, "r…") {
+	if !strings.Contains(out, "\n"+strings.Repeat("r", 23)+"…\n") {
 		t.Errorf("long relation:\n%s", out)
 	}
 }
@@ -204,13 +209,6 @@ func TestTuplePartsKeepTheirColours(t *testing.T) {
 	}
 }
 
-func TestTupleSaysWhatAUsersetMeans(t *testing.T) {
-	out := ansi.Strip(Tuple(TupleRef{User: "team:eng#member", Relation: "viewer", Object: "document:roadmap"}, 80))
-	if !strings.Contains(out, "team:eng#member") || !strings.Contains(out, "every member") {
-		t.Errorf("userset:\n%s", out)
-	}
-}
-
 // Side by side while both ids are whole; stacked, where a card has the full
 // width, rather than cut.
 func TestTupleStacksRatherThanCut(t *testing.T) {
@@ -243,7 +241,7 @@ func TestTupleArrowHeadWithIconsOff(t *testing.T) {
 	icons.Apply(icons.ModeOff)
 	for out, want := range map[string]string{
 		Tuple(anne, 80):     ">",
-		Tuple(anne, 24):     "\n         v          \n", // alone on its row, pointing down
+		Tuple(anne, 24):     "\n           v            \n", // alone on its row, pointing down
 		TupleLine(anne, 80): ">",
 	} {
 		plain := ansi.Strip(out)
@@ -260,5 +258,42 @@ func TestTupleLineIsOneRow(t *testing.T) {
 	cut := ansi.Strip(TupleLine(anne, 20))
 	if strings.Contains(cut, "\n") || lipgloss.Width(cut) > 20 || !strings.HasSuffix(cut, "…") {
 		t.Errorf("TupleLine cut = %q", cut)
+	}
+}
+
+// The drawing has one shape below sideFrom columns, whatever the ids, with
+// cards as wide as there is room for up to stackCard.
+func TestTupleKeepsItsShapeInAPanel(t *testing.T) {
+	for w, card := range map[int]int{sideFrom - 1: stackCard, 50: stackCard, 40: 40, 24: 24} {
+		for _, ref := range []TupleRef{anne, {User: "u:a", Relation: "r", Object: "d:1"}} {
+			lines := strings.Split(ansi.Strip(Tuple(ref, w)), "\n")
+			if len(lines) != 11 || lines[1] != "╭"+strings.Repeat("─", card-2)+"╮" {
+				t.Errorf("%d columns, %s: want two cards %d wide:\n%s", w, ref.User, card, strings.Join(lines, "\n"))
+			}
+		}
+	}
+	if lines := strings.Split(Tuple(anne, sideFrom), "\n"); len(lines) != 4 {
+		t.Errorf("%d columns: %d rows, want the ends side by side", sideFrom, len(lines))
+	}
+}
+
+// A tuple still being typed asks for what is missing.
+func TestTupleAskAsksForWhatIsMissing(t *testing.T) {
+	for want, ref := range map[string]TupleRef{
+		"who ─ can what ─▶ on what":              {},
+		"user:anne ─ can what ─▶ on what":        {User: "user:anne", Relation: "  "},
+		"who ─ viewer ─▶ document:roadmap":       {Relation: "viewer", Object: "document:roadmap"},
+		"user:anne ─ viewer ─▶ document:roadmap": anne,
+	} {
+		out := TupleAsk(ref, 80)
+		if got := ansi.Strip(out); got != want {
+			t.Errorf("TupleAsk(%v) = %q, want %q", ref, got, want)
+		}
+		if asks := strings.Contains(out, Fg(style.Muted, "who")); asks != (strings.TrimSpace(ref.User) == "") {
+			t.Errorf("TupleAsk(%v): asks for the user: %v", ref, asks)
+		}
+	}
+	if got := ansi.Strip(TupleAsk(TupleRef{}, 10)); lipgloss.Width(got) != 10 || !strings.HasSuffix(got, "…") {
+		t.Errorf("cut to 10 cells: %q", got)
 	}
 }

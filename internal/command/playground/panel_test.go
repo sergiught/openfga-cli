@@ -86,7 +86,7 @@ func TestPanelOpensAndCloses(t *testing.T) {
 				assert.Equal(t, wide, m.compact, "only a wide window keeps the panel closed")
 				// Something on screen says how to open it again.
 				if !wide {
-					assert.Contains(t, seen(m), "tab detail")
+					assert.Contains(t, seen(m), "↵ open details")
 				}
 
 				m = press(t, m, map[bool]string{true: "enter", false: "tab"}[wide])

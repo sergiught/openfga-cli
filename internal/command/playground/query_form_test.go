@@ -128,9 +128,7 @@ func TestQueryModeChipClickKeepsValues(t *testing.T) {
 	}
 	tm, _ = tm.Update(key("esc"))
 	m := tm.(Model)
-	bx, by := m.sh.MainBodyOrigin()
-	x := bx + len(queryModeIndent) + queryModeWidth(queryModes[0]) + len(queryModeGap) // second chip
-	m = clickAt(m, x, by)
+	m = clickID(t, m, "do:mode:1")
 	if queryModes[m.qmode] != "list-objects" || m.qform.Values()[0] != "user:anne" {
 		t.Fatalf("chip click: mode=%q vals=%q", queryModes[m.qmode], m.qform.Values())
 	}

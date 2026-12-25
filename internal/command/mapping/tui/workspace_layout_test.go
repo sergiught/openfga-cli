@@ -11,7 +11,6 @@ import (
 	"unicode"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
-	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 
@@ -324,7 +323,7 @@ func TestTheFrameHoldsThePreview(t *testing.T) {
 			label := fmt.Sprintf("%dx%d payload %v", size[0], size[1], payload)
 			assertFrame(t, label, h.w.View(), size[0], size[1])
 			assertPanesReachable(t, label, h)
-			if !strings.Contains(h.view(), "preview") {
+			if !strings.Contains(h.view(), "Preview") {
 				t.Errorf("%s: the evaluation was clipped away:\n%s", label, h.view())
 			}
 		}
@@ -691,9 +690,10 @@ func TestWorkspaceFooterCarriesItsActions(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.resize(130, 40)
 	h.press("1")
+	h.rename(0, "mine") // so there is something to save
 	rows := strings.Split(plain(h.view()), "\n")
 	foot := rows[len(rows)-1]
-	for _, want := range []string{"1-4 panes", "tab next pane"} {
+	for _, want := range []string{"↵ open", "a add", "d delete", "ctrl+s save"} {
 		if !strings.Contains(foot, want) {
 			t.Errorf("footer %q lacks %q", foot, want)
 		}
@@ -738,12 +738,13 @@ func TestFitKeysMeasuresWhatIsRendered(t *testing.T) {
 		keys = append(keys, "↵ open", "↑↓ move")
 	}
 	keys = append(keys, "? help")
-	room := h.w.width
-	got := h.w.fitKeys(keys)
-	n := 0
-	for _, k := range got {
-		n += lipgloss.Width(style.Keycap(icons.ASCII(k))) + 1
+	room := h.w.width - statusMargin
+	got := h.w.fitKeys(slices.Clone(keys))
+	if len(got) >= len(keys) {
+		t.Fatalf("nothing was dropped, so this proves nothing: %v", got)
 	}
+	// As the status row draws them: parted by at least hintGap cells.
+	n := lipgloss.Width(icons.ASCII(strings.Join(got, strings.Repeat(" ", hintGap))))
 	if n > room {
 		t.Fatalf("the hints render %d cells with glyphs off, room is %d: %v", n, room, got)
 	}

@@ -8,12 +8,13 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 func TestToastLifecycle(t *testing.T) {
 	m := New()
 	cmd := m.Push(Success, "store created")
-	if !m.Active() || !strings.Contains(stripAnsi(m.View()), "store created") {
+	if !m.Active() || !strings.Contains(stripAnsi(m.View()), "Store created") {
 		t.Fatal("toast should be visible after Push")
 	}
 	if cmd == nil {
@@ -86,7 +87,7 @@ func TestToastIsASlimBarChip(t *testing.T) {
 	if strings.ContainsAny(plain, "╭╮╰╯") {
 		t.Fatalf("toast has a border:\n%s", plain)
 	}
-	if !strings.Contains(plain, "▌") {
+	if !strings.Contains(plain, "▎") {
 		t.Fatalf("toast has no bar:\n%s", plain)
 	}
 	if !strings.Contains(raw, "48;") {
@@ -173,7 +174,7 @@ func TestKeyedToastReplaces(t *testing.T) {
 	m.PushKeyed("toggle", Info, "coverage hidden")
 	m.PushKeyed("tests-result", Error, "2/2 passed")
 	v := stripAnsi(m.View())
-	if strings.Contains(v, "1/2 passed") || !strings.Contains(v, "2/2 passed") || !strings.Contains(v, "coverage hidden") {
+	if strings.Contains(v, "1/2 passed") || !strings.Contains(v, "2/2 passed") || !strings.Contains(v, "Coverage hidden") {
 		t.Fatalf("keyed push must replace its own toast only:\n%s", v)
 	}
 	if n := len(m.Levels()); n != 2 {
@@ -209,5 +210,59 @@ func TestALongIDInAResultIsCutInTheMiddle(t *testing.T) {
 	m.Push(Error, text)
 	if got := stripAnsi(m.View()); strings.Contains(got, "…") {
 		t.Errorf("the error was cut:\n%s", got)
+	}
+}
+
+// A message reads as a sentence, but a name or a path in front stays as it is.
+func TestAMessageStartsWithACapital(t *testing.T) {
+	for text, want := range map[string]string{
+		"store created":          "Store created",
+		"copied":                 "Copied",
+		"user:anne deleted":      "user:anne deleted",
+		"auth0.yaml saved":       "auth0.yaml saved",
+		"✓ done":                 "✓ done",
+		"can_view\x1b[31m saved": "can_view saved",
+		"":                       "",
+	} {
+		if got := said(text); got != want {
+			t.Errorf("said(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
+// The status row says the newest message, unless one showing needs its chip.
+func TestLineIsTheNewestMessageInOneRow(t *testing.T) {
+	m := New()
+	m.SetWidth(80)
+	if got := m.Line(); got != "" {
+		t.Fatalf("no toast: %q", got)
+	}
+	m.Push(Info, "reading the store")
+	m.PushAction("undo", Success, "tuple deleted", "Undo")
+	if got, want := stripAnsi(m.Line()), icons.I().Check+" Tuple deleted  Undo"; got != want {
+		t.Errorf("Line = %q, want %q", got, want)
+	}
+	m.Drop("undo")
+	if got := stripAnsi(m.Line()); got != "Reading the store" {
+		t.Errorf("once it is gone: %q", got)
+	}
+	for what, push := range map[string]func(*Model){
+		"an error":      func(m *Model) { m.Push(Error, "no") },
+		"a long text":   func(m *Model) { m.Push(Info, strings.Repeat("a", 37)) },
+		"a long action": func(m *Model) { m.PushAction("k", Info, strings.Repeat("a", 33), "Undo") },
+	} {
+		m := New()
+		m.SetWidth(80)
+		push(&m)
+		m.Push(Success, "saved")
+		if got := m.Line(); got != "" {
+			t.Errorf("%s needs its chip, Line = %q", what, got)
+		}
+	}
+	m = New()
+	m.SetWidth(80)
+	m.Push(Info, strings.Repeat("a", 36))
+	if m.Line() == "" {
+		t.Error("a text of half the window fits the row")
 	}
 }

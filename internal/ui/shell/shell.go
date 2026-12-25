@@ -34,19 +34,18 @@ type NavItem struct {
 	Label string
 	Icon  string
 	Badge string
-	// Key is the item's accelerator, printed faint beside the icon. A rail too
-	// narrow for both shows it only for an item with no Icon.
+	// Key is the item's accelerator, beside the icon in the rail. Elsewhere it
+	// shows only for an item with no Icon.
 	Key    string
 	Active bool
-	// Group labels the sidebar group the item belongs to. A faint header row is
+	// Group names the sidebar group the item belongs to. A faint heading is
 	// drawn wherever a non-empty Group differs from the previous item's.
 	Group string
 }
 
-// Status describes the segmented bottom bar.
+// Status is what the status row says besides the actions.
 type Status struct {
-	Mode     string   // filled keycap, e.g. "CHECK" (empty = none)
-	Position string   // right-aligned counter, e.g. "4 types · 12 relations"
+	Position string   // faint at the far end, e.g. "→ scroll"
 	Spinner  string   // prepended to Left when non-empty
 	Left     string   // free status text
 	Keys     []string // key hints, "key label"
@@ -63,11 +62,12 @@ type Shell struct {
 	mainSub   string
 	mainBody  string
 
-	mainFilter  func(w int) string
-	mainActions []widget.Button
-	mainHints   []string // action keys the heading shows when the footer cannot
-	panel       *Panel
-	menu        string
+	mainFilter   func(w int) string
+	filterTyping bool // keys go to the filter
+	mainActions  []widget.Button
+	mainHints    []string // action keys the heading shows when the footer cannot
+	panel        *Panel
+	menu         string
 
 	version string
 	server  string
@@ -87,6 +87,7 @@ type Shell struct {
 	dialogWide              bool        // the dialog spans the terminal instead of half of it
 	dialogButtons           []widget.Button
 	toast                   string
+	message                 string // on the status row, in place of the toast
 
 	navGlide      float64 // fractional bar row; -1 = at the active item
 	dialogP       float64 // dialog open progress, 0..1
@@ -110,8 +111,8 @@ type Shell struct {
 // Action is one section-level footer action: a key and what it does.
 type Action struct{ Key, Label string }
 
-// SetActions sets the actions the footer shows after the mode chip. With none
-// set the footer shows Status.Keys as before.
+// SetActions sets the actions the footer shows. With none set they are those in
+// Status.Keys.
 func (s *Shell) SetActions(a []Action) { s.actions = a }
 
 // SplitKeys separates status-style hints ("key label") into footer actions and
@@ -156,7 +157,7 @@ func (s *Shell) InSidebar(x int) bool {
 // MainBodyOrigin returns the screen cell (x, y) of the top-left of the main
 // pane's body, the row under its heading, for mouse hit-testing.
 func (s *Shell) MainBodyOrigin() (int, int) {
-	return s.sideWidth() + 1, topRows + s.headRows()
+	return s.sideWidth() + s.startMargin(), topRows + s.headRows()
 }
 
 // OverlayOrigin is the top-left screen cell of a w x h overlay (dialog,
@@ -216,10 +217,27 @@ func (s *Shell) bodyHeight() int {
 }
 
 // MainSize returns the drawable interior for main-pane content: the window less
-// the sidebar or rail, a column of margin on each side, and the rows of the
-// header, the heading, the command bar and the status row.
+// the sidebar or rail, the margins, and the rows of the header, the heading, the
+// command bar and the status row.
 func (s *Shell) MainSize() (int, int) {
-	return max(s.width-s.sideWidth()-2, 1), max(s.bodyHeight()-s.headRows(), 1)
+	return max(s.width-s.sideWidth()-s.startMargin()-s.endMargin(), 1), max(s.bodyHeight()-s.headRows(), 1)
+}
+
+// endMargin is the columns after the content: two, or one in a narrow window.
+func (s *Shell) endMargin() int {
+	if s.width < RailNarrowBelow {
+		return 1
+	}
+	return 2
+}
+
+// startMargin is the columns before the content, as many as after it. The
+// sidebar's last column is one of them.
+func (s *Shell) startMargin() int {
+	if len(s.nav) == 0 {
+		return s.endMargin()
+	}
+	return 1
 }
 
 // SetSidebar sets the sidebar's nav items.
@@ -234,6 +252,10 @@ func (s *Shell) SetStatus(st Status) { s.status = st }
 
 // SetToast sets (or clears, when empty) the bottom-right toast slot.
 func (s *Shell) SetToast(view string) { s.toast = view }
+
+// SetMessage sets (or clears, when empty) a one-row message at the right end of
+// the status row. It takes the place of the toast.
+func (s *Shell) SetMessage(line string) { s.message = line }
 
 // SetFocus sets which region carries the focus highlight (sidebar or panel).
 func (s *Shell) SetFocus(f Focus) { s.focus = f }
@@ -281,7 +303,7 @@ func (s *Shell) View() string {
 	if !dialog && s.sidebarOver() {
 		side := s.sideColumn(true, body)
 		if s.menu != "" {
-			side = recede(side) // and the menu's own cover is what is pressed
+			side = style.Recede(side, 1) // and the menu's own cover is what is pressed
 		} else {
 			s.regions = s.regions.Over(hit.Cover("do:sidebar-outside", s.width, s.height), 0, 0, s.width, s.height)
 		}
@@ -292,7 +314,7 @@ func (s *Shell) View() string {
 		// into the one and its keys are in the other.
 		above := s.height - s.bottomRows()
 		rows := strings.Split(base, "\n")
-		base = recede(strings.Join(rows[:above], "\n")) + "\n" + strings.Join(rows[above:], "\n")
+		base = style.Recede(strings.Join(rows[:above], "\n"), 1) + "\n" + strings.Join(rows[above:], "\n")
 		s.regions = s.regions.Over(hit.Cover("do:menu-outside", s.width, above), 0, 0, s.width, above)
 		menu := s.renderMenu()
 		add(menu, min(menuIndent, max(s.width-lipgloss.Width(menu), 0)),
@@ -313,7 +335,7 @@ func (s *Shell) View() string {
 		s.regions = s.regions.Over(hit.Cover("do:dialog-outside", s.width, s.height-1), 0, 0, s.width, s.height-1)
 		add(dlg, dx, dy, 3)
 	}
-	if s.toast != "" {
+	if s.toast != "" && s.message == "" {
 		tw, th := lipgloss.Width(s.toast), lipgloss.Height(s.toast)
 		tx := max(s.width-tw-2, 0)
 		ty := max(s.height-th-s.bottomRows(), 0)
@@ -339,37 +361,18 @@ func (s *Shell) scan(view string) (string, hit.Map) {
 	return hit.Scan(view, s.hover, style.HoverPaint)
 }
 
-// dim turns the base frame into a scrim behind a dialog, so the screen under it
-// stays visible but recedes.
+// dim turns the base frame into the backdrop of a dialog: it stays visible in
+// its own colours but recedes. What is being typed into and the status row, which
+// says what works here, stay readable.
 func (s *Shell) dim(base string) string {
-	lines := strings.Split(ansi.Strip(base), "\n")
-	scrim := style.Blend(style.Faintc, style.BgBase, 0.55)
-	dimmed := func(c color.Color) lipgloss.Style {
-		return lipgloss.NewStyle().Foreground(style.Blend(style.Fg, c, s.dialogP))
+	rows := strings.Split(base, "\n")
+	lit := 1
+	if s.bar.Typing {
+		lit = s.bottomRows()
 	}
-	out := strings.Split(dimmed(scrim).Render(strings.Join(lines, "\n")), "\n")
-	// The command bar and the status row say what works here: they stay readable.
-	hints := dimmed(style.Readable(scrim))
-	last := len(out) - 1
-	for y := max(len(out)-s.bottomRows(), 0); y <= last; y++ {
-		out[y] = hints.Render(lines[y])
-	}
-	if row, ok := s.dimStatusBadge(lines[last], hints); ok {
-		out[last] = row
-	}
-	// The dim took the hover off the status row's hints, which still work.
-	if r, ok := s.regions.Find(s.hover); ok && r.Y == last {
-		before := ansi.Cut(out[last], 0, r.X)
-		out[last] = before + style.HoverPaint(before, ansi.Cut(out[last], r.X, r.X+r.W)) +
-			ansi.Cut(out[last], r.X+r.W, s.width)
-	}
-	return strings.Join(out, "\n")
-}
-
-// recede is dim for what lies behind the menu, which opens at once.
-func recede(view string) string {
-	faint := style.Blend(style.Faintc, style.BgBase, 0.55)
-	return lipgloss.NewStyle().Foreground(faint).Render(ansi.Strip(view))
+	above := max(len(rows)-lit, 0)
+	page := style.Recede(strings.Join(rows[:above], "\n"), s.dialogP)
+	return page + "\n" + strings.Join(rows[above:], "\n")
 }
 
 // composeTop lays out the sidebar or rail beside the main pane. While it slides
@@ -474,34 +477,17 @@ func clampFrame(s string, w, h int) string {
 	return strings.Join(lines, "\n")
 }
 
-// dimStatusBadge re-renders the footer row under a modal scrim with its mode
-// pill still a filled badge, its text and fill both blended toward the
-// background so it reads as dimmed rather than gone. row is the plain text of
-// the status line; ok is false when there is no pill to restore (no mode, the
-// dialog blanked the row, or mono, where the scrim stays as it is).
-func (s *Shell) dimStatusBadge(row string, rest lipgloss.Style) (string, bool) {
-	if s.status.Mode == "" || style.Active.Name == "mono" {
-		return "", false
-	}
-	plain := ansi.Strip(style.Badge(s.status.Mode, style.Primary))
-	at := strings.Index(row, plain)
-	if at < 0 {
-		return "", false
-	}
-	k := 0.55 * s.dialogP
-	pill := style.Chip(s.status.Mode, style.Blend(style.OnAccent, style.BgBase, k), style.Blend(style.Primary, style.BgBase, k))
-	return rest.Render(row[:at]) + pill + rest.Render(row[at+len(plain):]), true
-}
-
 func (s *Shell) renderMain(height int) string {
-	side := s.sideWidth()
-	innerW := max(s.width-side-2, 1)
+	innerW, _ := s.MainSize()
+	start, end := strings.Repeat(" ", s.startMargin()), strings.Repeat(" ", s.endMargin())
 	head := s.headRows()
 	boxH := max(height-head, 0)
 	listW := innerW
 	var panel []string
+	gap := ""
 	if s.panel != nil {
 		panel = s.renderPanel(boxH)
+		gap = strings.Repeat(" ", s.panelGap())
 		listW, _ = s.ListSize()
 		if !s.SideBySide() {
 			listW = 0 // the panel covers the list
@@ -527,11 +513,11 @@ func (s *Shell) renderMain(height int) string {
 		}
 		switch {
 		case i < head || panel == nil:
-			out[i] = " " + padLine(ln, innerW) + " "
+			out[i] = start + padLine(ln, innerW) + end
 		case listW == 0:
 			out[i] = panel[i-head]
 		default:
-			out[i] = " " + padLine(ln, listW) + " " + panel[i-head]
+			out[i] = start + padLine(ln, listW) + gap + panel[i-head]
 		}
 	}
 	return strings.Join(out, "\n")

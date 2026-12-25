@@ -68,9 +68,6 @@ func TestProfilesCountIncludesPlaygroundProfile(t *testing.T) {
 			t.Fatalf("Profiles badge = %q, want 2", it.Badge)
 		}
 	}
-	if got := m.positionText(); got != "profile 1/2" {
-		t.Fatalf("position = %q, want profile 1/2", got)
-	}
 }
 
 func TestGlyphsOffPlaygroundBadgesAreASCII(t *testing.T) {
@@ -120,7 +117,7 @@ func TestDiscardConfirmReadsAsOneSentence(t *testing.T) {
 		t.Fatal("closing a dirty editor should confirm")
 	}
 	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(view, "Discard unsaved model edits?") {
+	if !strings.Contains(view, "Discard the edits?") || !strings.Contains(view, "The changes to the model are not applied yet.") {
 		t.Fatalf("confirm does not read as one sentence:\n%s", view)
 	}
 }
@@ -224,7 +221,7 @@ func TestHistoryFilterShowsSelection(t *testing.T) {
 	raw := m.View().Content
 	found := false
 	for _, ln := range strings.Split(ansi.Strip(raw), "\n") {
-		if strings.Contains(ln, "┃") {
+		if strings.Contains(ln, icons.Bar()+" user:anne reader doc:budget") {
 			found = true
 		}
 	}

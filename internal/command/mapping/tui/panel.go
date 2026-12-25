@@ -96,7 +96,7 @@ func (w *workspace) fillPanel(p *shell.Panel) {
 	body := w.preview.View(pw, max(ph-1, 1))
 	head, notes := w.preview.Heading()
 	if head == "" {
-		head = "preview"
+		head = "Preview"
 	}
 	note := ""
 	for _, n := range notes {

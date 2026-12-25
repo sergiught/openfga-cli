@@ -154,7 +154,7 @@ func TestThePaletteListsTheRulesHubsActions(t *testing.T) {
 	h := openIn(t, [2]int{150, 42}, func(*wsHarness) {})
 	h.press("ctrl+k")
 	assert.Equal(t, []string{
-		"key:a", "key:enter", "key:d", "key:/", "key:t", "key:m", "key:ctrl+s", "key:v",
+		"key:enter", "key:a", "key:d", "key:/", "key:m", "key:t", "key:ctrl+s", "key:v",
 		"key:pgup", "key:pgdown", "key:ctrl+t", "key:ctrl+b", "key:?", "key:ctrl+c",
 		"nav:1", "nav:2", "nav:3", "rule:0", "rule:1",
 	}, h.paletteValues())
@@ -173,7 +173,7 @@ func TestThePaletteOpensAndClosesInPlace(t *testing.T) {
 			}
 			require.NotNil(t, h.w.pal, "%s opened nothing:\n%s", opener, h.view())
 			h.typeText("zzzz")
-			assert.Contains(t, h.view(), "nothing matches")
+			assert.Contains(t, h.view(), "No command matches.")
 			if closer == "outside" {
 				h.click(99, 3)
 			} else {
@@ -191,8 +191,8 @@ func TestThePaletteKeepsWhatTheFilterHolds(t *testing.T) {
 	require.NotNil(t, h.w.pal)
 	h.press("esc")
 	assert.True(t, h.w.stacks[paneRules].FilterTyping())
-	assert.Contains(t, h.view(), "✓ member-removed")
-	assert.NotContains(t, h.view(), "✓ member-added")
+	assert.Contains(t, h.view(), "✓  member-removed")
+	assert.NotContains(t, h.view(), "member-added")
 }
 
 func TestThePaletteSearchesOtherWordsAndGoesToARule(t *testing.T) {
@@ -370,12 +370,16 @@ func TestAClosedPreviewHasAButton(t *testing.T) {
 				h.press("v")
 			}
 			require.False(t, h.w.previewShown())
-			assert.Contains(t, h.view(), "Preview")
-			h.clickID(titleRegion + "v")
+			// The status row has the way back, unless it is too narrow for the
+			// hint: then the palette does.
+			if size[0] >= 80 {
+				assert.Contains(t, h.view(), "v show preview")
+				h.clickID("key:v")
+			} else {
+				h.chooseInPalette("key:v")
+			}
 			assert.True(t, h.w.previewShown())
-			h.view()
-			_, ok := h.w.sh.Regions().Find(titleRegion + "v")
-			assert.False(t, ok, "the button stays while the preview is open")
+			assert.NotContains(t, h.view(), "show preview", "the hint stays while the preview is open")
 		})
 	}
 }

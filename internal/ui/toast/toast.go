@@ -1,4 +1,5 @@
-// Package toast renders transient bottom-right status chips that auto-expire.
+// Package toast renders transient status messages that auto-expire: a short one
+// as a line for the status row, the others as bottom-right chips.
 // Multiple toasts stack; errors linger longer. Long text wraps, and outside an
 // error a word longer than a row, such as an ID, is cut in the middle.
 package toast
@@ -134,6 +135,27 @@ func (m Model) Levels() []Level {
 	return ls
 }
 
+// Line is the newest toast as one row of text for the status row, or "" when
+// a showing toast needs its chip: an error, or a text too long for half the
+// terminal.
+func (m Model) Line() string {
+	line := ""
+	for _, t := range m.items {
+		text := said(t.text)
+		if t.level == Error || m.width > 0 && lipgloss.Width(text+t.act)+4 > m.width/2 {
+			return ""
+		}
+		line = style.Warn.Render(text)
+		if t.level == Success {
+			line = lipgloss.NewStyle().Foreground(style.Green).Render(icons.I().Check + " " + text)
+		}
+		if t.act != "" {
+			line += "  " + t.act
+		}
+	}
+	return line
+}
+
 // View renders the stack of chips, or "" when empty.
 func (m Model) View() string {
 	if len(m.items) == 0 {
@@ -147,6 +169,18 @@ func (m Model) View() string {
 		chips = append(chips, chip(t, m.textWidth()))
 	}
 	return lipgloss.JoinVertical(lipgloss.Right, chips...)
+}
+
+// lead is a message's first word when it is a plain one, not a name or a path.
+var lead = regexp.MustCompile(`^[a-z]+( |$)`)
+
+// said is a toast's text as it is shown: a sentence, safe to print.
+func said(text string) string {
+	text = style.SanitizeTerminal(text)
+	if lead.MatchString(text) {
+		text = strings.ToUpper(text[:1]) + text[1:]
+	}
+	return text
 }
 
 // textWidth is the chip's text column: wrapWidth, narrowed so the bar, icon and
@@ -171,13 +205,13 @@ func chip(t entry, textW int) string {
 	}
 	mono := style.Active.Name == "mono"
 	bg := lipgloss.NewStyle()
-	bar := "▌"
+	bar := icons.Bar()
 	if mono {
 		bar = "│"
 	} else {
 		bg = bg.Background(style.Blend(style.BgRaised, c, 0.14))
 	}
-	text := style.SanitizeTerminal(t.text)
+	text := said(t.text)
 	if t.level != Error {
 		text = word.ReplaceAllStringFunc(text, func(w string) string {
 			n := lipgloss.Width(w)

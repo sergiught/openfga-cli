@@ -32,8 +32,20 @@ func TestHelpOverlayKeepsOneFooterRowAndNoBlankWindow(t *testing.T) {
 						bottom = y
 					}
 				}
-				foot := bottom - 1
-				if title < 0 || bottom < 0 || !strings.HasPrefix(insideBox(rows[foot]), map[bool]string{false: "↑↓", true: "up/down"}[off]) {
+				if title < 0 || bottom < 0 {
+					t.Fatalf("%dx%d off=%v step %d: no box:\n%s", sz[0], sz[1], off, step, strings.Join(rows, "\n"))
+				}
+				// One row says how to scroll: beside the buttons at the end of
+				// the help, under them while there is more.
+				var cues []int
+				for y := title + 1; y < bottom; y++ {
+					row := insideBox(rows[y])
+					if strings.HasPrefix(row, map[bool]string{false: "↑↓", true: "up/down"}[off]) && strings.Contains(row, "scroll") {
+						cues = append(cues, y)
+					}
+				}
+				foot := bottom - 2 // the buttons' row
+				if len(cues) != 1 || cues[0] < foot || !strings.Contains(insideBox(rows[foot]), "Close") {
 					t.Fatalf("%dx%d off=%v step %d: footer is not one last row:\n%s", sz[0], sz[1], off, step, strings.Join(rows, "\n"))
 				}
 				blank := true

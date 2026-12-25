@@ -177,7 +177,7 @@ func TestWriteDialogLeavesNoBlankRowsUnderItsBox(t *testing.T) {
 		rows := strings.Split(ansi.Strip(m.viewString()), "\n")
 		for y, r := range rows {
 			if strings.Contains(r, "╰") {
-				if y+1 >= len(rows) || !strings.Contains(rows[y+1], "MODEL") {
+				if y+1 >= len(rows) || !strings.Contains(rows[y+1], "esc cancel") {
 					t.Errorf("%dx%d: blank rows between the box and the status row:\n%s", sz[0], sz[1], strings.Join(rows, "\n"))
 				}
 			}
@@ -185,32 +185,49 @@ func TestWriteDialogLeavesNoBlankRowsUnderItsBox(t *testing.T) {
 	}
 }
 
-// The model picker keeps its full hint wherever the base had room to wrap it,
-// and swaps in the short one only in the small regime.
-func TestPickerKeepsLongHintOutsideTheSmallRegime(t *testing.T) {
+// The picker's keys are in the status row, which drops those that do not fit
+// whole.
+func TestPickerNamesItsKeysInTheStatusRow(t *testing.T) {
 	for _, sz := range [][2]int{{100, 30}, {80, 24}, {40, 10}} {
 		m := sizedModel(t, sz[0], sz[1])
 		m.section, m.modelPicking = secModel, true
 		got := ansi.Strip(m.viewString())
-		small := sz[1] == 10
-		if has := strings.Contains(got, "↑↓ choose"); has == small {
-			t.Errorf("%dx%d: long hint shown = %v:\n%s", sz[0], sz[1], has, got)
+		want := []string{"↑↓ choose", "esc cancel"}
+		if sz[1] != 10 {
+			want = append(want, "/ filter", "↵ load")
 		}
-		if small && (!strings.Contains(got, "↑↓ · / · y") || !strings.Contains(got, "model-1")) {
-			t.Errorf("%dx%d: want the short hint and an item:\n%s", sz[0], sz[1], got)
+		foot := lastNonEmptyLine(got)
+		for _, k := range want {
+			if !strings.Contains(foot, k) {
+				t.Errorf("%dx%d: status row lacks %q:\n%s", sz[0], sz[1], k, got)
+			}
+		}
+		if !strings.Contains(got, "model-1") {
+			t.Errorf("%dx%d: want an item:\n%s", sz[0], sz[1], got)
 		}
 	}
 }
 
-// Outside the small regime the assertion form keeps its full footer; the
-// toggle key is named only once the Expect field has focus.
+// Outside the small regime the assertion form keeps all its keys; the toggle
+// key is named only once the Expect field has focus.
 func TestAssertionFooterIsFullOutsideTheSmallRegime(t *testing.T) {
 	m := sizedModel(t, 100, 30)
 	m.section = secAssertions
 	nm, _ := m.enterForm(formWriteAssertion)
-	got := ansi.Strip(nm.(Model).viewString())
-	if strings.Contains(got, "space toggle") || !strings.Contains(got, "enter next") {
-		t.Errorf("assertion footer shortened at 100x30:\n%s", got)
+	foot := lastNonEmptyLine(ansi.Strip(nm.(Model).viewString()))
+	for _, k := range []string{"ctrl+s save", "tab next", "esc cancel"} {
+		if !strings.Contains(foot, k) {
+			t.Errorf("assertion footer lacks %q: %s", k, foot)
+		}
+	}
+	if strings.Contains(foot, "space toggle") {
+		t.Errorf("the toggle key is named off the Expect field: %s", foot)
+	}
+	for range 3 {
+		nm, _ = nm.(Model).Update(key("tab"))
+	}
+	if foot = lastNonEmptyLine(ansi.Strip(nm.(Model).viewString())); !strings.Contains(foot, "space toggle") {
+		t.Errorf("the toggle key is not named on the Expect field: %s", foot)
 	}
 }
 

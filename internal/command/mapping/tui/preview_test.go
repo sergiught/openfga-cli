@@ -176,15 +176,15 @@ func TestPagingReachesEveryRowOfThePayload(t *testing.T) {
 	if p.maxOff == 0 {
 		t.Fatalf("this payload fits in %d rows, so paging it proves nothing", len(all))
 	}
-	if !strings.Contains(heading(p), "pgup/pgdn") {
-		t.Fatalf("the section never offers the keys that move it:\n%s", first)
+	if !strings.Contains(first, "┃") {
+		t.Fatalf("no scrollbar says there is more to page to:\n%s", first)
 	}
 	// A page overlaps the one before it by a row, so nothing can fall between
 	// two jumps.
 	seen := map[string]bool{}
 	for {
 		for _, row := range strings.Split(plain(hit.Strip(p.View(w, rows))), "\n") {
-			seen[strings.TrimRight(row, " ▐│")] = true
+			seen[strings.TrimRight(row, " ▐│┃")] = true
 		}
 		if p.payloadOff >= p.maxOff {
 			break
@@ -364,7 +364,7 @@ func TestTheHeaderOffersTheSwitchBothWays(t *testing.T) {
 	if h := heading(p); !strings.HasPrefix(h, "input payload") || !strings.Contains(h, "ctrl+t file") {
 		t.Fatalf("the payload's heading does not offer the way back: %q", h)
 	}
-	if strings.Contains(payload, `version: "1"`) || !strings.Contains(payload, "preview") {
+	if strings.Contains(payload, `version: "1"`) || !strings.Contains(payload, "Preview") {
 		t.Fatalf("the pane shows the file and the payload at once, or lost the evaluation:\n%s", payload)
 	}
 }
@@ -576,10 +576,16 @@ func TestListedTuplesHaveTheirPartColours(t *testing.T) {
 	}
 	s := NewSession(t.Context(), d, nil)
 
-	// The second row, since the first is selected.
-	has("tuple list", newTupleList(s, Focus{}).View(80, 20), "member → team:{{ input.id }}", []string{
+	// The second row, since the first is selected. Narrow, the parts are two
+	// lines; wide, a table that keeps the relation quiet and the object coloured.
+	row := []string{
 		viz.Fg(style.TupleUser, "user:{{ input.id }}"),
 		viz.Fg(style.TupleRelation, "member"), viz.Fg(style.TupleObject, "team:{{ input.id }}"),
+	}
+	has("narrow tuple list", newTupleList(s, Focus{}).View(50, 20), "member → team:{{ input.id }}", row)
+	has("tuple table", newTupleList(s, Focus{}).View(80, 20), "Relation", []string{
+		viz.Fg(style.Fg, "user:{{ input.id }}"),
+		viz.Fg(style.Muted, "member"), viz.Fg(style.TupleObject, "team:{{ input.id }}"),
 	})
 	has("test list", newTestList(s, Focus{}).View(120, 20), "missing: user:zed viewer doc:1 (delete)", want)
 	has("test editor", newTestEditor(s, Focus{}, 0).View(80, 30), "user:zed viewer doc:1 (delete)", want)
@@ -593,8 +599,9 @@ func TestListedTuplesHaveTheirPartColours(t *testing.T) {
 	del.key(key("d"))
 	msgs := s.posted
 	dialog := msgs[len(msgs)-1].(openMsg).c.View(60, 20)
-	has("delete question", dialog, "owner → doc:0", []string{
-		viz.Fg(style.TupleRelation, "owner"), viz.Fg(style.TupleObject, "doc:0"),
+	has("delete question", dialog, "user:{{ input.id }}  owner  doc:0", []string{
+		viz.Bold(style.TupleUser, "user:{{ input.id }}"),
+		viz.Bold(style.TupleRelation, "owner"), viz.Bold(style.TupleObject, "doc:0"),
 	})
 }
 

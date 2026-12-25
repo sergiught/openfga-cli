@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"image/color"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -87,8 +88,8 @@ func TestMainSizeIsInterior(t *testing.T) {
 	s.SetSize(100, 24)
 	w, _ := s.MainSize()
 	// The pane has no border: the window less the rail (there is no nav here)
-	// and a margin column on each side.
-	want := 100 - 2
+	// and a margin of two columns on each side.
+	want := 100 - 4
 	if w != want {
 		t.Errorf("MainSize().w = %d, want interior %d", w, want)
 	}
@@ -134,9 +135,9 @@ func TestSetDialogKeepsBaseDimensions(t *testing.T) {
 func TestStatusSegments(t *testing.T) {
 	s := New()
 	s.SetSize(100, 30)
-	s.SetStatus(Status{Mode: "CHECK", Position: "4 types · 12 relations", Keys: []string{"q"}})
+	s.SetStatus(Status{Position: "4 types · 12 relations", Keys: []string{"q"}})
 	out := stripAnsi(s.View())
-	for _, want := range []string{"CHECK", "4 types · 12 relations", "q"} {
+	for _, want := range []string{"4 types · 12 relations", "q"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("status bar missing %q", want)
 		}
@@ -150,7 +151,7 @@ func TestFlatMainPaneWithHeadingRow(t *testing.T) {
 	s.SetSize(140, 30)
 	s.SetSidebar([]NavItem{{Label: "Query", Active: true}})
 	s.SetMain("Query", "body")
-	s.SetStatus(Status{Mode: "CHECK", Keys: []string{"q"}})
+	s.SetStatus(Status{Keys: []string{"q"}})
 	out := s.View()
 	for _, glyph := range []string{"╭", "╰"} {
 		if strings.Contains(out, glyph) {
@@ -276,12 +277,11 @@ func TestNavItemsCarryNoBracketPrefix(t *testing.T) {
 	if strings.Contains(out, "[1]") || strings.Contains(out, "[2]") {
 		t.Fatalf("the notebook sidebar has no [n] numbering:\n%s", out)
 	}
-	// The selected item is marked by the bar glued to its number, which leads
-	// the icon.
-	if !strings.Contains(out, "▎2 ▣ Stores") {
-		t.Fatalf("active row should read '▎2 ▣ Stores':\n%s", out)
+	// The selected item is marked by the bar; the digits are the rail's.
+	if !strings.Contains(out, "▎ ▣  Stores  ") {
+		t.Fatalf("active row should read '▎ ▣  Stores':\n%s", out)
 	}
-	if !strings.Contains(out, "1 ◉ Profiles") || strings.Contains(out, "▎1") {
+	if !strings.Contains(out, "  ◉  Profiles  ") {
 		t.Fatalf("inactive row should carry no bar:\n%s", out)
 	}
 }
@@ -330,9 +330,10 @@ func TestNarrowRailShowsIconsOrDigits(t *testing.T) {
 		{Label: "Tests", Key: "9"},
 	})
 	s.SetMain("Stores", "body")
+	s.View()
 	rows := strings.Split(ansi.Strip(s.View()), "\n")
 	for i, want := range []string{"▎▣  ", " ◉  ", " ✓  ", " 9  "} {
-		if got := ansi.Cut(rows[topRows+i], 0, RailNarrow); got != want {
+		if got := ansi.Cut(rows[region(t, s, "nav:"+strconv.Itoa(i)).Y], 0, RailNarrow); got != want {
 			t.Errorf("rail row %d = %q, want %q", i, got, want)
 		}
 	}
@@ -344,8 +345,8 @@ func stripAnsi(s string) string { return ansi.Strip(s) }
 func TestShell_WideDialogSize(t *testing.T) {
 	s := New()
 	s.SetSize(120, 40)
-	if w, _ := s.WideDialogSize(); w != 106 {
-		t.Errorf("width 120: interior %d, want 106", w)
+	if w, _ := s.WideDialogSize(); w != 86 {
+		t.Errorf("width 120: interior %d, want 86", w)
 	}
 	if w, _ := s.DialogSize(); w != 54 {
 		t.Errorf("DialogSize must stay half-width, got %d", w)
@@ -355,8 +356,8 @@ func TestShell_WideDialogSize(t *testing.T) {
 		t.Errorf("width 40: interior %d, want 30", w)
 	}
 	s.SetSize(200, 50)
-	if w, _ := s.WideDialogSize(); w != wideDialog-6 {
-		t.Errorf("width 200: interior %d, want %d", w, wideDialog-6)
+	if w, _ := s.WideDialogSize(); w != 94 {
+		t.Errorf("width 200: interior %d, want 94, as a dialog that is not wide", w)
 	}
 }
 
@@ -369,13 +370,13 @@ func TestADialogTitleIsFollowedBySlashesInItsAccent(t *testing.T) {
 	if plain := stripAnsi(row); !strings.Contains(plain, "Confirm ╱╱╱") || !strings.HasSuffix(strings.TrimRight(plain, " │"), "╱") {
 		t.Errorf("title row %q has no slashes", plain)
 	}
-	r, g, b, _ := style.Blend(style.Red, style.BgBase, 0.35).RGBA()
+	r, g, b, _ := style.Blend(style.Red, style.BgPanel, 0.45).RGBA()
 	if want := fmt.Sprintf("38;2;%d;%d;%d", r>>8, g>>8, b>>8); !strings.Contains(row, want) {
-		t.Errorf("the slashes are not in the dialog's colour: %q", row)
+		t.Errorf("the slashes do not start in the dialog's colour: %q", row)
 	}
 
 	// A title that fills the row, or takes more than one, stands alone.
-	for _, title := range []string{strings.Repeat("a", 44), strings.Repeat("a", 60)} {
+	for _, title := range []string{strings.Repeat("a", 54), strings.Repeat("a", 60)} {
 		s.SetDialog(title, "body")
 		if strings.Contains(stripAnsi(s.renderDialog()), "╱") {
 			t.Errorf("slashes after a title of %d cells", len(title))
@@ -387,13 +388,16 @@ func TestShell_SetDialogResetsWide(t *testing.T) {
 	s := New()
 	s.SetSize(120, 40)
 	s.SetWideDialog("t", "body")
+	s.SetWideDialog("t", strings.Repeat("a", 200))
 	wide := s.renderDialog()
-	s.SetDialog("t", "body")
+	s.SetDialog("t", strings.Repeat("a", 200))
 	if narrow := s.renderDialog(); lipgloss.Width(narrow) >= lipgloss.Width(wide) {
 		t.Errorf("SetDialog kept the wide flag: %d vs %d", lipgloss.Width(narrow), lipgloss.Width(wide))
 	}
-	if lipgloss.Width(wide) != 112 {
-		t.Errorf("wide dialog outer width %d, want 112", lipgloss.Width(wide))
+	// Either is as narrow as what it holds, down to the same least width.
+	s.SetWideDialog("t", strings.Repeat("a", 200))
+	if got := lipgloss.Width(s.renderDialog()); got != 92 {
+		t.Errorf("wide dialog outer width %d, want 92", got)
 	}
 }
 
@@ -418,7 +422,7 @@ func newSidebarShell(w int) *Shell {
 func TestSidebarStartsWithTheNav(t *testing.T) {
 	s := newSidebarShell(140)
 	sb := strings.Split(stripAnsi(s.sideColumn(true, s.bodyHeight())), "\n")
-	if !strings.Contains(sb[0], "• Item") || strings.Contains(strings.Join(sb, "\n"), "openfga") {
+	if !strings.HasPrefix(sb[0], "  •  Item ") || strings.Contains(strings.Join(sb, "\n"), "openfga") {
 		t.Errorf("first sidebar row = %q, want the first nav item and no wordmark", sb[0])
 	}
 	for i, ln := range sb {
@@ -545,7 +549,8 @@ func TestViewSizeStableMidAnimation(t *testing.T) {
 							t.Fatalf("%dx%d dp=%v in=%v g=%v: %d lines", w, h, dp, ti, g, len(lines))
 						}
 						for i, ln := range lines {
-							if lw := lipgloss.Width(ln); lw != w {
+							// What is layered over a frame loses its trailing blanks.
+							if lw := lipgloss.Width(ln); lw > w || lw < w-2 {
 								t.Fatalf("%dx%d dp=%v in=%v g=%v: line %d width %d", w, h, dp, ti, g, i, lw)
 							}
 						}
@@ -645,18 +650,26 @@ func navHit(s *Shell, x, y int) int {
 	return -1
 }
 
-func TestStatusHintsCapAtThreeAndHitTestMatches(t *testing.T) {
-	s := New()
-	s.SetSize(120, 30)
-	s.SetStatus(Status{Keys: []string{"a one", "b two", "c three", "d four", "e five", "? help"}})
-	view := s.View()
-	foot := lastLine(stripAnsi(view))
-	for _, dropped := range []string{"c three", "d four", "e five"} {
-		if strings.Contains(foot, dropped) {
-			t.Errorf("footer should have dropped %q: %q", dropped, foot)
-		}
+// The row names every key it has room for, three columns apart, or two on a
+// short one, and each answers where it is drawn.
+func TestTheStatusRowShowsAllTheHintsThatFit(t *testing.T) {
+	keys := []string{"a one", "b two", "c three", "d four", "e five", "? help"}
+	for _, tc := range []struct {
+		w     int
+		row   string
+		shown []string
+	}{
+		{120, "  a one   b two   c three   d four   e five   ? help", keys},
+		{48, " a one  b two  c three  d four  e five  ? help", keys},
+		{36, " a one  b two  c three  ? more", []string{"a one", "b two", "c three", "? more"}},
+	} {
+		s := New()
+		s.SetSize(tc.w, 30)
+		s.SetStatus(Status{Keys: keys})
+		view := s.View()
+		assert.Equal(t, tc.row, strings.TrimRight(lastLine(stripAnsi(view)), " "))
+		assert.ElementsMatchf(t, tc.shown, pressable(t, s, view), "%d columns", tc.w)
 	}
-	assert.ElementsMatch(t, []string{"a one", "b two", "? help"}, pressable(t, s, view))
 }
 
 func TestStatusFewHintsAreKept(t *testing.T) {
@@ -671,9 +684,9 @@ func TestTopBarProfilePillNeverTruncated(t *testing.T) {
 	s.SetSize(60, 24)
 	s.SetBrand("v0.271.1", "v1.23.1")
 	s.SetTopBar(TopBar{
-		Profile: TopSeg{"P", "production-eu"},
-		Store:   TopSeg{"S", "a-store-with-a-rather-long-name"},
-		Model:   TopSeg{"M", "01MA2P4SA6QC75SHWY988978BH"},
+		Profile: "production-eu",
+		Store:   "a-store-with-a-rather-long-name",
+		Model:   "01MA2P4SA6QC75SHWY988978BH",
 		Conn:    ConnOnline, ConnLabel: "connected",
 	})
 	bar := stripAnsi(s.renderTopBar())
@@ -689,20 +702,20 @@ func TestTopBarIsABreadcrumb(t *testing.T) {
 	t.Cleanup(func() { style.SetTheme("aurora") })
 	style.SetTheme("aurora")
 	bar := TopBar{
-		Profile: TopSeg{"P", "default"},
-		Store:   TopSeg{"S", "my-store"},
-		Model:   TopSeg{"M", "01ARZ3NDEK"},
+		Profile: "default",
+		Store:   "my-store",
+		Model:   "01ARZ3NDEK",
 		Conn:    ConnOnline, ConnLabel: "connected",
 	}
 	s := New()
 	s.SetSize(120, 30)
 	s.SetTopBar(bar)
 	right := s.topBarRightFor(topFit{})
-	crumbs := right[:strings.Index(right, "\x1b[1;")] // up to the bold connection pill
+	crumbs, _, _ := strings.Cut(right, "●")
 	if got := strings.Count(ansi.Strip(crumbs), "›"); got != 2 {
 		t.Errorf("want 2 separators between 3 segments, got %d: %q", got, ansi.Strip(right))
 	}
-	for _, sgr := range []string{"48;", "\x1b[7m"} {
+	for _, sgr := range []string{"48;2;", "\x1b[7m"} {
 		if strings.Contains(crumbs, sgr) {
 			t.Errorf("breadcrumb must have no background (%q): %q", sgr, crumbs)
 		}
@@ -865,52 +878,52 @@ func TestMonoDividerAndNavEdge(t *testing.T) {
 	}
 }
 
-// The heading is cyan only while the main pane owns focus; otherwise it is the
-// plain foreground, so the eye follows the focus.
-func TestMainHeadingIsCyanOnlyWithPanelFocus(t *testing.T) {
+// The heading has the theme's gradient only while the main pane owns focus;
+// otherwise it is the plain foreground, so the eye follows the focus.
+func TestMainHeadingHasTheGradientOnlyWithPanelFocus(t *testing.T) {
 	heading := func(f Focus) string {
 		s := newSidebarShell(110)
 		s.SetMain("Stores", "body")
 		s.SetFocus(f)
 		return strings.Split(s.renderMain(s.bodyHeight()), "\n")[1]
 	}
-	cyan := lipgloss.NewStyle().Bold(true).Foreground(style.Primary).Render("Stores")
+	lit := style.Gradient("Stores")
 	plain := lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render("Stores")
-	if got := heading(FocusPanel); !strings.Contains(got, cyan) {
-		t.Errorf("focused heading must be bold primary cyan: %q", got)
+	if got := heading(FocusPanel); !strings.Contains(got, lit) {
+		t.Errorf("focused heading must have the gradient: %q", got)
 	}
-	if got := heading(FocusSidebar); !strings.Contains(got, plain) || strings.Contains(got, cyan) {
+	if got := heading(FocusSidebar); !strings.Contains(got, plain) || strings.Contains(got, lit) {
 		t.Errorf("unfocused heading must be the plain bold foreground: %q", got)
 	}
 }
 
-// The model pill takes the theme's orange; mono renders it as plain text.
-func TestModelPillUsesThePaletteOrange(t *testing.T) {
+// The model takes the theme's orange; mono renders it as plain text.
+func TestTheModelInTheTopBarUsesThePaletteOrange(t *testing.T) {
 	t.Cleanup(func() { style.SetTheme("aurora") })
 	bar := func(theme string) (string, string) {
 		style.SetTheme(theme)
 		s := New()
 		s.SetSize(120, 24)
-		s.SetTopBar(TopBar{Model: TopSeg{"M", "01MA2P4SA6"}, Conn: ConnOnline, ConnLabel: "connected"})
-		return s.renderTopBar(), lipgloss.NewStyle().Foreground(style.Orange).Render("M 01MA2P4SA6")
+		s.SetTopBar(TopBar{Model: "01MA2P4SA6", Conn: ConnOnline, ConnLabel: "connected"})
+		return s.renderTopBar(), lipgloss.NewStyle().Foreground(style.Orange).Render("01MA2P4SA6")
 	}
-	var pills []string
+	var models []string
 	for _, theme := range []string{"aurora", "dracula"} {
 		got, want := bar(theme)
 		if !strings.Contains(got, want) {
-			t.Errorf("%s: model must be coloured text on style.Orange: %q", theme, got)
+			t.Errorf("%s: model must be text in style.Orange: %q", theme, got)
 		}
-		pills = append(pills, want)
+		models = append(models, want)
 	}
-	if pills[0] == pills[1] {
+	if models[0] == models[1] {
 		t.Error("the orange must come from the theme, not a constant")
 	}
 	got, _ := bar("mono")
 	if styletest.ColourSGR.MatchString(got) {
-		t.Errorf("mono model pill must carry no colour or background: %q", got)
+		t.Errorf("mono model must carry no colour or background: %q", got)
 	}
-	if !strings.Contains(stripAnsi(got), "M 01MA2P4SA6") {
-		t.Errorf("mono model pill text missing: %q", stripAnsi(got))
+	if !strings.Contains(stripAnsi(got), "01MA2P4SA6") {
+		t.Errorf("mono model text missing: %q", stripAnsi(got))
 	}
 }
 
@@ -920,20 +933,20 @@ func TestTopBarShrinksModelBeforeStoreAndKeepsItsSuffix(t *testing.T) {
 		s.SetSize(w, 24)
 		s.SetBrand("v0.271.1", "v1.23.1")
 		s.SetTopBar(TopBar{
-			Profile: TopSeg{"P", "playground"}, Store: TopSeg{"S", "github"},
-			Model: TopSeg{"M", "01MA2P4SA6QC75SHWY988978BH"}, Suffix: " (latest)", Conn: ConnOnline, ConnLabel: "connected",
+			Profile: "playground", Store: "github",
+			Model: "01MA2P4SA6QC75SHWY988978BH", Suffix: " (latest)", Conn: ConnOnline, ConnLabel: "connected",
 		})
 		return stripAnsi(s.renderTopBar())
 	}
 	if got := bar(200); !strings.Contains(got, "01MA2P4SA6QC75SHWY988978BH (latest)") {
-		t.Errorf("model pill should show whole when there is room: %q", got)
+		t.Errorf("the model should show whole when there is room: %q", got)
 	}
-	got := bar(77)
+	got := bar(64)
 	if strings.Contains(got, "01MA2P4SA6QC75SHWY988978BH") || !strings.Contains(got, "(latest)") || !strings.Contains(got, "github") {
 		t.Errorf("tight bar must truncate the model ID, keep its suffix and the store: %q", got)
 	}
-	if lipgloss.Width(got) != 77 {
-		t.Errorf("top bar width = %d, want 77", lipgloss.Width(got))
+	if lipgloss.Width(got) != 64 {
+		t.Errorf("top bar width = %d, want 64", lipgloss.Width(got))
 	}
 }
 
@@ -944,27 +957,6 @@ func TestStatusKeepsOneColumnRightMargin(t *testing.T) {
 	foot := stripAnsi(lastLine(s.View()))
 	if !strings.HasSuffix(foot, " ") || lipgloss.Width(foot) != 100 {
 		t.Errorf("footer must end in a blank margin cell and fill the width: %q", foot)
-	}
-}
-
-func TestStatusHintsKeepTheExitHint(t *testing.T) {
-	cases := []struct {
-		name string
-		keys []string
-		want []string
-	}{
-		{"exit in the middle", []string{"a one", "b two", "esc cancel", "d four", "? help"}, []string{"a one", "b two", "esc cancel", "? help"}},
-		{"exit already kept", []string{"esc back to graph", "b two", "c three", "? help"}, []string{"esc back to graph", "b two", "? help"}},
-		{"q quit", []string{"a", "b", "c", "q quit", "? help"}, []string{"a", "b", "q quit", "? help"}},
-		{"no help, exit kept over last", []string{"a", "b", "esc cancel", "d", "e"}, []string{"a", "b", "esc cancel"}},
-		{"no help, exit already first", []string{"esc cancel", "b", "c", "d"}, []string{"esc cancel", "b", "d"}},
-		{"no help, no exit keeps last", []string{"a", "b", "c", "d"}, []string{"a", "b", "d"}},
-	}
-	for _, c := range cases {
-		got := StatusHints(c.keys)
-		if strings.Join(got, "|") != strings.Join(c.want, "|") {
-			t.Errorf("%s: StatusHints = %q, want %q", c.name, got, c.want)
-		}
 	}
 }
 
@@ -1044,15 +1036,20 @@ func TestNavHitMatchesTheRenderedItemColumns(t *testing.T) {
 	for _, w := range []int{140, 110, 60} {
 		s := newSidebarShell(w)
 		s.View()
-		rows := bodyRows(s)
-		for i := range s.nav {
-			plain := []rune(stripAnsi(rows[i]))
-			for x := 0; x < s.sideWidth(); x++ {
-				if plain[x] != ' ' && navHit(s, x, topRows+i) != i {
-					t.Errorf("w=%d: cell %d of row %d is drawn and not the item's: %q", w, x, i, string(plain))
+		rows, seen := bodyRows(s), 0
+		for y, row := range rows {
+			plain := []rune(stripAnsi(row))[:s.sideWidth()]
+			if !strings.Contains(string(plain), "•") {
+				continue
+			}
+			for x, r := range plain {
+				if r != ' ' && navHit(s, x, topRows+y) != seen {
+					t.Errorf("w=%d: cell %d of item %d is drawn and not the item's: %q", w, x, seen, string(plain))
 				}
 			}
+			seen++
 		}
+		assert.Equal(t, len(s.nav), seen)
 	}
 }
 
@@ -1092,9 +1089,6 @@ func TestShortTerminalDropsTheHeadingRule(t *testing.T) {
 			if by != topRows+tc.head || !strings.HasPrefix(lines[by][len(string([]rune(lines[by])[:bx])):], "BODYCELL") {
 				t.Errorf("origin (%d,%d) does not land on the body: %q", bx, by, lines[by])
 			}
-			if got := navHit(s, 2, topRows); got != 0 {
-				t.Errorf("NavHit(2, %d) = %d, want 0", topRows, got)
-			}
 			_, mh := s.MainSize()
 			if mh != s.bodyHeight()-tc.head {
 				t.Errorf("MainSize height %d, want %d", mh, s.bodyHeight()-tc.head)
@@ -1132,7 +1126,7 @@ func TestEntranceKeepsThePaneStill(t *testing.T) {
 // A shell without nav items (the mappings start screen) has no sidebar
 // column, divider or tab strip: the main pane takes the full width.
 func TestNoNavItemsMeansNoSidebarColumn(t *testing.T) {
-	for _, w := range []int{110, 60} {
+	for w, margin := range map[int]int{110: 2, 60: 1} {
 		s := New()
 		s.SetSize(w, 30)
 		s.SetTop("", "", "")
@@ -1145,11 +1139,11 @@ func TestNoNavItemsMeansNoSidebarColumn(t *testing.T) {
 			t.Errorf("w=%d: a divider is drawn with no sidebar", w)
 		}
 		bx, by := s.MainBodyOrigin()
-		if bx != 1 || !strings.HasPrefix(string([]rune(lines[by])[bx:]), "BODYCELL") {
+		if bx != margin || !strings.HasPrefix(string([]rune(lines[by])[bx:]), "BODYCELL") {
 			t.Errorf("w=%d: origin (%d,%d) does not land on the body: %q", w, bx, by, lines[by])
 		}
-		if mw, _ := s.MainSize(); mw != w-2 {
-			t.Errorf("w=%d: MainSize width = %d, want %d", w, mw, w-2)
+		if mw, _ := s.MainSize(); mw != w-2*margin {
+			t.Errorf("w=%d: MainSize width = %d, want %d", w, mw, w-2*margin)
 		}
 	}
 }
@@ -1197,41 +1191,46 @@ func TestTallDialogIsCappedAndScrollsInsideItsBorder(t *testing.T) {
 	}
 }
 
-// The dialog's solid surface stays inside its box: no row outside the box
-// carries a background colour, so there is no shadow rectangle around it.
+// The dialog's solid surface stays inside its box: a row outside the box has a
+// background colour only where the screen itself has one, so there is no shadow
+// rectangle around it.
 func TestDialogPaintsNoShadowRectangle(t *testing.T) {
 	s := New()
 	s.SetSize(100, 30)
 	s.SetSidebar([]NavItem{{Label: "Model", Active: true}})
 	s.SetMain("Title", "body")
+	painted := func(row string) int { return ansi.StringWidth(row) - len(unpaintedCells(row)) }
+	bare := strings.Split(s.View(), "\n")
 	s.SetDialog("Pick", "one\ntwo")
 	for y, ln := range strings.Split(s.View(), "\n") {
 		inBox := false
 		for x := 0; x < 100 && !inBox; x++ {
 			inBox = s.InDialog(x, y)
 		}
-		if !inBox && (strings.Contains(ln, "\x1b[48;") || strings.Contains(ln, ";48;")) {
-			t.Fatalf("row %d outside the dialog paints a background (shadow) block", y)
+		if !inBox && painted(ln) != painted(bare[y]) {
+			t.Fatalf("row %d outside the dialog has %d painted cells, %d without it", y, painted(ln), painted(bare[y]))
 		}
 	}
 }
 
 // When the keys crowd the position counter, the hints give way first: at least
-// three columns always separate the last hint from the counter.
+// two columns always separate the last hint from the counter.
 func TestStatusKeepsAGapBeforeThePosition(t *testing.T) {
 	s := New()
 	s.SetSize(87, 30)
-	s.SetStatus(Status{Mode: "MODEL", Position: "2 types · 2 relations",
+	s.SetStatus(Status{Position: "2 types · 2 relations",
 		Keys: []string{"space accept", "a all", "w write new model", "B benchmark selection", "esc back to graph"}})
 	lines := strings.Split(stripAnsi(s.View()), "\n")
-	row := strings.TrimRight(lines[len(lines)-1], " ")
-	i := strings.Index(row, "2 types")
-	if i < 0 {
+	row := lines[len(lines)-1]
+	before, after, ok := strings.Cut(row, "2 types · 2 relations")
+	if !ok {
 		t.Fatalf("position missing: %q", row)
 	}
-	after := row[i+len("2 types · 2 relations"):]
-	if gap := len(after) - len(strings.TrimLeft(after, " ")); gap < 2 {
-		t.Errorf("gap after the position = %d, want >= 2: %q", gap, row)
+	if gap := len(before) - len(strings.TrimRight(before, " ")); gap < 2 {
+		t.Errorf("gap before the position = %d, want >= 2: %q", gap, row)
+	}
+	if after != "  " {
+		t.Errorf("the position ends %q from the edge, want 2 columns", after)
 	}
 }
 
@@ -1242,16 +1241,16 @@ func TestTopBarShrinksWithoutCuttingAPill(t *testing.T) {
 		dot  bool
 	}{
 		{"playground", TopBar{
-			Profile:   TopSeg{"P", "default"},
-			Store:     TopSeg{"S", "a-rather-long-store-name"},
-			Model:     TopSeg{"M", "01ARZ3NDEKTSV4RRFFQ69G5FAV"},
+			Profile:   "default",
+			Store:     "a-rather-long-store-name",
+			Model:     "01ARZ3NDEKTSV4RRFFQ69G5FAV",
 			Suffix:    " (latest)",
 			Conn:      ConnOnline,
 			ConnLabel: "connected",
 		}, true},
 		{"mappings", TopBar{
-			Profile: TopSeg{"F", "internal/mappings/auth0.yaml"},
-			Model:   TopSeg{"M", "01ARZ3NDEKTSV4RRFFQ69G5FAV"},
+			Profile: "internal/mappings/auth0.yaml",
+			Model:   "01ARZ3NDEKTSV4RRFFQ69G5FAV",
 		}, false},
 	} {
 		for w := 50; w <= 120; w++ {
@@ -1291,56 +1290,53 @@ func TestTopBarShrinksWithoutCuttingAPill(t *testing.T) {
 	}
 }
 
-// The connection status is a pill: dark text on the theme's green when online
-// and on its red when disconnected or lost; mono keeps plain text.
-func TestConnPillColoursPerState(t *testing.T) {
+// The connection is a dot in the theme's green when online and a cross in its
+// red when disconnected or lost, with quiet words; mono keeps plain text.
+func TestTheConnectionColoursItsMarkPerState(t *testing.T) {
 	t.Cleanup(func() { style.SetTheme("aurora") })
 	style.SetTheme("aurora")
-	bgOf := func(c color.Color) string {
-		sgr := strings.Split(lipgloss.NewStyle().Background(c).Render("x"), "x")[0]
-		return strings.TrimSuffix(strings.TrimPrefix(sgr, "\x1b["), "m")
-	}
 	bar := func(st ConnState, label string) string {
 		s := New()
 		s.SetSize(120, 24)
-		s.SetTopBar(TopBar{Profile: TopSeg{"P", "default"}, Conn: st, ConnLabel: label})
+		s.SetTopBar(TopBar{Profile: "default", Conn: st, ConnLabel: label})
 		return s.renderTopBar()
 	}
 	for _, tc := range []struct {
 		st    ConnState
+		mark  string
 		label string
-		bg    color.Color
+		fg    color.Color
 	}{
-		{ConnOnline, "connected", style.Connected},
-		{ConnOffline, "disconnected", style.Red},
-		{ConnLost, "connection lost", style.Red},
+		{ConnOnline, "●", "connected", style.Blend(style.Green, style.BgPanel, style.BreatheMix(0))},
+		{ConnOffline, "✕", "disconnected", style.Red},
+		{ConnLost, "✕", "connection lost", style.Red},
 	} {
 		got := bar(tc.st, tc.label)
-		i := strings.Index(got, "●")
-		if i < 0 || !strings.Contains(got[:i], bgOf(tc.bg)) || !strings.Contains(stripAnsi(got), "● "+tc.label+" ") {
-			t.Errorf("%s: want a pill on %v: %q", tc.label, tc.bg, got)
+		sgr, _, _ := strings.Cut(lipgloss.NewStyle().Foreground(tc.fg).Render("x"), "mx")
+		if !strings.Contains(got, sgr) || !strings.Contains(stripAnsi(got), tc.mark+" "+tc.label+" ") {
+			t.Errorf("%s: want %s in %v: %q", tc.label, tc.mark, tc.fg, got)
 		}
 	}
 	style.SetTheme("mono")
 	got := bar(ConnOnline, "connected")
 	if styletest.ColourSGR.MatchString(got) || !strings.Contains(stripAnsi(got), "● connected") {
-		t.Errorf("mono connection pill must be plain text: %q", got)
+		t.Errorf("mono connection must be plain text: %q", got)
 	}
 }
 
-// The online dot breathes inside the pill but never vanishes into it.
-func TestConnPillDotBreathesAndStaysVisible(t *testing.T) {
+// The online dot breathes and never goes out.
+func TestTheConnectionDotBreathesAndStaysVisible(t *testing.T) {
 	t.Cleanup(func() { style.SetTheme("aurora") })
 	style.SetTheme("aurora")
 	tb := &TopBar{Conn: ConnOnline, ConnLabel: "connected"}
-	a := connPill(tb, false)
+	a := connStatus(tb, false)
 	tb.ConnPhase = 0.5
-	b := connPill(tb, false)
+	b := connStatus(tb, false)
 	if a == b {
 		t.Error("the dot must change over the breathe phase")
 	}
-	if got := ansi.Strip(connPill(tb, true)); got != " ● " {
-		t.Errorf("short pill = %q", got)
+	if got := ansi.Strip(connStatus(tb, true)); got != "●" {
+		t.Errorf("without its words = %q", got)
 	}
 }
 
@@ -1378,10 +1374,11 @@ func TestSidebarCentresTheMarkAtItsFoot(t *testing.T) {
 		s := footerShell(w, 40, "v1.2.3")
 		rows := sidebarRows(s)
 		first := markRow(rows)
-		if first < len(logoNav())+1 {
+		nav := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, "Model") }) + 1
+		if first < nav+1 {
 			t.Fatalf("%d columns: mark must sit under the nav with a blank row between, first row = %d", w, first)
 		}
-		for _, r := range rows[len(logoNav()):first] {
+		for _, r := range rows[nav:first] {
 			if strings.TrimSpace(r) != "" {
 				t.Fatalf("%d columns: rows between nav and mark must be blank: %q", w, r)
 			}
@@ -1455,7 +1452,8 @@ func TestSidebarFooterOmitsTheMarkWhenItCannotFit(t *testing.T) {
 func TestSidebarFooterRowsAreNotNavHits(t *testing.T) {
 	s := footerShell(140, 40, "v1")
 	s.View()
-	for y := topRows + len(logoNav()); y < 40; y++ {
+	last := region(t, s, "nav:"+strconv.Itoa(len(logoNav())-1))
+	for y := last.Y + 1; y < 40; y++ {
 		if got := navHit(s, 5, y); got != -1 {
 			t.Fatalf("row %d hit nav %d", y, got)
 		}
@@ -1546,7 +1544,7 @@ func TestEmptyStateCentresEachHintLine(t *testing.T) {
 func actionsShell(w int, acts []Action) *Shell {
 	s := New()
 	s.SetSize(w, 24)
-	s.SetStatus(Status{Mode: "CHECK", Position: "4 types", Keys: []string{"a one", "b two", "c three", "esc back", "? help"}})
+	s.SetStatus(Status{Position: "4 types", Keys: []string{"a one", "b two", "c three", "esc back", "? help"}})
 	s.SetActions(acts)
 	return s
 }
@@ -1558,8 +1556,8 @@ func TestFooterActionsRenderInOrder(t *testing.T) {
 	if i < 0 || j <= i || k <= j {
 		t.Fatalf("actions out of order or missing: %q", foot)
 	}
-	if !strings.Contains(foot, "r run  n new  d delete") {
-		t.Errorf("pairs must be two spaces apart: %q", foot)
+	if !strings.Contains(foot, "r run   n new   d delete") {
+		t.Errorf("pairs must be three spaces apart: %q", foot)
 	}
 	for _, want := range []string{"esc back", "? help", "4 types"} {
 		if !strings.Contains(foot, want) {
@@ -1622,7 +1620,7 @@ func TestFooterActionsKeyHit(t *testing.T) {
 // before the actions (the spans shift by the text's width).
 func TestFooterKeyHitWithStatusText(t *testing.T) {
 	s := actionsShell(62, []Action{{"r", "run"}, {"n", "new"}})
-	s.SetStatus(Status{Mode: "CHECK", Position: "4 types", Left: "saving", Keys: []string{"esc back", "? help"}})
+	s.SetStatus(Status{Position: "4 types", Left: "saving", Keys: []string{"esc back", "? help"}})
 	row := lastLine(stripAnsi(s.View()))
 	if !strings.Contains(row, "saving") || !strings.Contains(row, "n new") {
 		t.Fatalf("footer = %q, want status text and the action", row)
@@ -1652,7 +1650,7 @@ func TestFooterActionsKeepStatusTextAndDropActionsFirst(t *testing.T) {
 	acts := []Action{{"r", "run"}, {"n", "new"}, {"d", "delete"}}
 	for w := 120; w >= 40; w-- {
 		s := actionsShell(w, acts)
-		s.SetStatus(Status{Mode: "CHECK", Position: "4 types", Spinner: "*", Left: "saving", Keys: []string{"esc back", "? help"}})
+		s.SetStatus(Status{Position: "4 types", Spinner: "*", Left: "saving", Keys: []string{"esc back", "? help"}})
 		assertFrame(t, s, w, 24)
 		foot := lastLine(stripAnsi(s.View()))
 		if !strings.Contains(foot, "esc back") || (!strings.Contains(foot, "? help") && !strings.Contains(foot, "? more")) {
@@ -1662,14 +1660,14 @@ func TestFooterActionsKeepStatusTextAndDropActionsFirst(t *testing.T) {
 			t.Fatalf("width %d dropped the status text before an action: %q", w, foot)
 		}
 	}
-	s := actionsShell(62, acts)
-	s.SetStatus(Status{Mode: "CHECK", Position: "4 types", Spinner: "*", Left: "saving", Keys: []string{"esc back", "? help"}})
+	s := actionsShell(56, acts)
+	s.SetStatus(Status{Position: "4 types", Spinner: "*", Left: "saving", Keys: []string{"esc back", "? help"}})
 	foot := lastLine(stripAnsi(s.View()))
 	if !strings.Contains(foot, "* saving") || strings.Contains(foot, "d delete") || !strings.Contains(foot, "r run") {
 		t.Errorf("want status text, first action, no last action: %q", foot)
 	}
-	if strings.Index(foot, "* saving") > strings.Index(foot, "r run") {
-		t.Errorf("status text must precede the actions: %q", foot)
+	if strings.Index(foot, "* saving") < strings.Index(foot, "? more") {
+		t.Errorf("status text must stand after the keys: %q", foot)
 	}
 }
 
@@ -1687,7 +1685,8 @@ func TestDialogBorderUsesTheDialogAccent(t *testing.T) {
 			s.SetSize(100, 30)
 			s.SetDialog("Pick", "one\ntwo", tc.accent...)
 			first := strings.Split(hit.Strip(s.renderDialog()), "\n")[0]
-			want := lipgloss.NewStyle().Foreground(tc.want).Render("╭")
+			// Toned down, so the frame does not outshine what is in it.
+			want := lipgloss.NewStyle().Foreground(style.Blend(tc.want, style.BgPanel, 0.25)).Render("╭")
 			want = strings.TrimSuffix(want[:strings.Index(want, "╭")], "m") // the box may append a background
 			if want == "" || !strings.HasPrefix(first, want) {
 				t.Fatalf("dialog border should use the accent: want prefix %q, got %q", want, first)
@@ -1787,7 +1786,7 @@ func TestDialogHasSolidSurface(t *testing.T) {
 	// settled and mid-animation.
 	for _, p := range []float64{1, 0.2} {
 		s.SetDialogProgress(p)
-		for y, ln := range strings.Split(s.renderDialog(), "\n") {
+		for y, ln := range strings.Split(hit.Strip(s.renderDialog()), "\n") {
 			if bad := unpaintedCells(ln); len(bad) > 0 {
 				t.Errorf("p=%v dialog row %d has %d cells without a background: %q", p, y, len(bad), ln)
 			}
@@ -1795,31 +1794,22 @@ func TestDialogHasSolidSurface(t *testing.T) {
 	}
 }
 
-// A nav row reads "<n> <icon> label" with the count right-aligned, and the two
-// numbers use different styles.
-func TestNavShowsKeyNumberLeft(t *testing.T) {
+// A row of the open sidebar reads "<icon>  label" with a faint count at the far
+// end; the digit is the rail's.
+func TestNavShowsIconLabelAndCount(t *testing.T) {
 	s := New()
 	s.SetSize(110, 24)
 	s.SetSidebar([]NavItem{{Label: "Stores", Icon: "S", Key: "2", Badge: "42"}})
-	row := s.renderNav(s.nav[0], false, 30, 4)
+	row := s.renderNav(s.nav[0], false, 30)
 	plain := ansi.Strip(row)
-	k, ic, lab, bd := strings.Index(plain, "2"), strings.Index(plain, "S"), strings.Index(plain, "Stores"), strings.Index(plain, "42")
-	if k < 0 || k >= ic || ic >= lab || lab >= bd {
-		t.Fatalf("want number, icon, label, count in order: %q", plain)
-	}
-	if !strings.HasSuffix(plain, "42") {
-		t.Errorf("count should be right-aligned: %q", plain)
+	if want := "  S  Stores                42 "; plain != want {
+		t.Fatalf("row = %q, want %q", plain, want)
 	}
 	if lipgloss.Width(row) != 30 {
 		t.Errorf("row width = %d, want 30", lipgloss.Width(row))
 	}
-	faintKey := style.Faint.Render("2")
-	mutedBadge := lipgloss.NewStyle().Foreground(style.Muted).Render("42")
-	if !strings.Contains(row, faintKey) || !strings.Contains(row, mutedBadge) {
-		t.Errorf("number should be faint and count muted: %q", row)
-	}
-	if faintKey[:strings.Index(faintKey, "2")] == mutedBadge[:strings.Index(mutedBadge, "42")] {
-		t.Error("number and count must use different styles")
+	if !strings.Contains(row, style.Faint.Render("42")) {
+		t.Errorf("count should be faint: %q", row)
 	}
 }
 
@@ -1827,7 +1817,7 @@ func TestFooterKeepsSpinnerWhenNarrow(t *testing.T) {
 	acts := []Action{{"↵", "expand"}, {"a", "edges"}, {"v", "cost view"}, {"e", "edit DSL"}, {"o", "optimize"}, {"m", "switch model"}, {"r", "reload"}}
 	s := New()
 	s.SetSize(70, 24)
-	s.SetStatus(Status{Mode: "MODEL", Spinner: "⠋", Left: "loading model", Position: "4 types", Keys: []string{"esc back", "? help"}})
+	s.SetStatus(Status{Spinner: "⠋", Left: "loading model", Position: "4 types", Keys: []string{"esc back", "? help"}})
 	s.SetActions(acts)
 	foot := lastLine(stripAnsi(s.View()))
 	for _, want := range []string{"⠋ loading model", "esc back", "? more"} {
@@ -1888,7 +1878,7 @@ func TestSidebarGroupHeaders(t *testing.T) {
 		return -1
 	}
 	prev := -1
-	for _, h := range []string{"SETUP", "DATA", "VERIFY", "LOGS"} {
+	for _, h := range []string{"Setup", "Data", "Verify", "Logs"} {
 		r := rowOf(h)
 		if r <= prev {
 			t.Fatalf("header %s at row %d, want after %d", h, r, prev)
@@ -1907,8 +1897,8 @@ func TestSidebarGroupHeaders(t *testing.T) {
 			t.Errorf("press on %s row = %d, want %d", n.Label, got, i)
 		}
 	}
-	if rowOf("SETUP") != 0 {
-		t.Errorf("first header should take the first sidebar row")
+	if rowOf("Setup") != 1 {
+		t.Errorf("first header should stand under one blank row")
 	}
 }
 
@@ -1918,7 +1908,7 @@ func TestSidebarGroupHeadersDropWhenShort(t *testing.T) {
 	s.SetSidebar(groupedNav())
 	sb, m := column(s, len(s.nav)+3) // 4 headers would not fit
 	for _, ln := range sb {
-		for _, hd := range []string{"SETUP", "DATA", "VERIFY", "LOGS"} {
+		for _, hd := range []string{"Setup", "Data", "Verify", "Logs"} {
 			if strings.Contains(ln, hd) {
 				t.Fatalf("header %s drawn when it does not fit", hd)
 			}
@@ -1931,9 +1921,9 @@ func TestSidebarGroupHeadersDropWhenShort(t *testing.T) {
 	}
 }
 
-// As the sidebar gets shorter it gives up the mark, then the blank rows between
-// the groups, then the headers.
-func TestSidebarGivesUpTheMarkThenTheAirThenTheHeaders(t *testing.T) {
+// As the sidebar gets shorter it gives up the air between items, then the mark,
+// then the blank rows between the groups, then the headers.
+func TestSidebarGivesUpTheAirThenTheMarkThenTheHeaders(t *testing.T) {
 	items, headers, blanks := len(groupedNav()), 4, 3
 	for h := 1; h <= 60; h++ {
 		s := New()
@@ -1942,9 +1932,13 @@ func TestSidebarGivesUpTheMarkThenTheAirThenTheHeaders(t *testing.T) {
 		rows, _ := column(s, h)
 		out := strings.Join(rows, "\n")
 		assert.Len(t, rows, h)
-		assert.Equalf(t, items+headers+1 <= h, strings.Contains(out, "DATA"), "height %d: headers", h)
-		air := len(rows) > 4 && strings.Contains(out, "DATA") && strings.TrimSpace(rows[4]) == "" // the gap above DATA
-		assert.Equalf(t, items+headers+blanks+1 <= h, air, "height %d: blank rows", h)
+		assert.Equalf(t, items+headers+1 <= h, strings.Contains(out, "Data"), "height %d: headers", h)
+		data := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, "Data") })
+		gap := data > 0 && strings.TrimSpace(rows[data-1]) == ""
+		assert.Equalf(t, items+headers+blanks+1 <= h, gap, "height %d: blank rows", h)
+		airy := 2*items+headers+logo.MarkHeight+3 <= h
+		second := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, "B2") }) // in its group
+		assert.Equalf(t, airy, second > 0 && strings.TrimSpace(rows[second-1]) == "", "height %d: air", h)
 		assert.Equalf(t, items+headers+blanks+logo.MarkHeight+3 <= h, markRow(rows) >= 0, "height %d: mark", h)
 	}
 }
@@ -1954,11 +1948,26 @@ func TestDialogScrimRecedesPastTheFaintColour(t *testing.T) {
 	s.SetSize(100, 30)
 	s.SetMain("Title", "underneath")
 	s.SetDialog("Dialog", "body")
-	dim := lipgloss.NewStyle().Foreground(style.Blend(style.Faintc, style.BgBase, 0.55)).Render("x")
-	pre, _, _ := strings.Cut(dim, "x")
-	if !strings.Contains(s.View(), pre) {
-		t.Error("the screen behind a dialog should be drawn darker than faint text")
+	for _, row := range strings.Split(s.View(), "\n") {
+		if !strings.Contains(ansi.Strip(row), "underneath") {
+			continue
+		}
+		lum := func(c color.Color) uint32 { r, g, b, _ := c.RGBA(); return r + g + b }
+		m := regexp.MustCompile(`38;2;(\d+);(\d+);(\d+)`).FindStringSubmatch(row)
+		if m == nil {
+			t.Fatalf("the screen behind a dialog keeps its colour: %q", row)
+		}
+		sum := 0
+		for _, part := range m[1:] {
+			n, _ := strconv.Atoi(part)
+			sum += n
+		}
+		if got := style.Faintc; sum >= int(lum(got)>>8) {
+			t.Errorf("the screen behind a dialog should be darker than faint text: %v", got)
+		}
+		return
 	}
+	t.Fatal("the screen behind the dialog is gone")
 }
 
 // overlayMargins returns the blank columns left and right of the widest row of
@@ -2009,7 +2018,7 @@ func TestBreadcrumbSeparatorEvenSpacing(t *testing.T) {
 		s := New()
 		s.SetSize(140, 30)
 		s.SetTopBar(TopBar{
-			Profile: TopSeg{"P", "default"}, Store: TopSeg{"S", "my-store"}, Model: TopSeg{"M", "01ARZ3NDEK"},
+			Profile: "default", Store: "my-store", Model: "01ARZ3NDEK",
 			Conn: ConnOnline, ConnLabel: "connected",
 		})
 		right := s.topBarRightFor(topFit{})
@@ -2030,9 +2039,9 @@ func TestBreadcrumbSeparatorEvenSpacing(t *testing.T) {
 func TestSidebarNoIconGapWhenOff(t *testing.T) {
 	s := New()
 	n := NavItem{Label: "Model", Key: "3"}
-	row := ansi.Strip(s.renderNav(n, false, 30, 4))
-	if !strings.HasPrefix(row, " 3 Model") {
-		t.Errorf("with no icon the label should follow the key column directly: %q", row)
+	row := ansi.Strip(s.renderNav(n, false, 30))
+	if !strings.HasPrefix(row, "  3  Model") {
+		t.Errorf("with no icon the digit stands in for it: %q", row)
 	}
 }
 
@@ -2071,7 +2080,7 @@ func TestSubtitleShownWhenItFits(t *testing.T) {
 func TestCollapsedPillOfflineGlyph(t *testing.T) {
 	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
 	pill := func(st ConnState) string {
-		return ansi.Strip(connPill(&TopBar{Conn: st, ConnLabel: "x"}, true))
+		return ansi.Strip(connStatus(&TopBar{Conn: st, ConnLabel: "x"}, true))
 	}
 	if got := pill(ConnOnline); !strings.Contains(got, "●") {
 		t.Errorf("connected collapsed pill: %q", got)
@@ -2085,20 +2094,6 @@ func TestCollapsedPillOfflineGlyph(t *testing.T) {
 	}
 	if got := pill(ConnOffline); !strings.Contains(got, "x") || strings.Contains(got, "✕") {
 		t.Errorf("glyphs off offline: %q", got)
-	}
-}
-
-func TestMonoConnectedPillReverse(t *testing.T) {
-	t.Cleanup(func() { style.SetTheme("aurora") })
-	style.SetTheme("mono")
-	has7 := func(s string) bool {
-		return strings.Contains(s, "\x1b[7m") || strings.Contains(s, ";7m") || strings.Contains(s, "[7;") || strings.Contains(s, ";7;")
-	}
-	if on := connPill(&TopBar{Conn: ConnOnline, ConnLabel: "connected"}, false); !has7(on) {
-		t.Errorf("mono connected pill lacks reverse: %q", on)
-	}
-	if off := connPill(&TopBar{Conn: ConnOffline, ConnLabel: "offline"}, false); has7(off) {
-		t.Errorf("mono offline pill must not be reverse: %q", off)
 	}
 }
 
@@ -2167,32 +2162,6 @@ func TestFooterKeycapClicksSurviveOverflowWithGlyphsOff(t *testing.T) {
 	}
 }
 
-// Under a modal the footer's mode pill keeps its filled badge, dimmed: still a
-// background fill, but not the full-strength accent it has with no dialog.
-func TestDialogKeepsDimmedModePill(t *testing.T) {
-	prev := style.Active.Name
-	t.Cleanup(func() { style.SetTheme(prev) })
-	style.SetTheme("aurora")
-	s := New()
-	s.SetSize(100, 30)
-	s.SetSidebar([]NavItem{{Label: "Model", Active: true}})
-	s.SetMain("Title", "body")
-	s.SetStatus(Status{Mode: "TUPLES", Keys: []string{"ctrl+s save"}})
-	open := strings.Split(s.View(), "\n")
-	s.SetDialog("Pick", "one\ntwo")
-	rows := strings.Split(s.View(), "\n")
-	row := rows[len(rows)-1]
-	if !strings.Contains(ansi.Strip(row), "TUPLES") {
-		t.Fatalf("the footer should still name the mode: %q", ansi.Strip(row))
-	}
-	if !strings.Contains(row, "48;") {
-		t.Errorf("the mode pill lost its fill under the dialog: %q", row)
-	}
-	if row == open[len(open)-1] {
-		t.Error("the pill should be dimmed under the dialog, not drawn at full strength")
-	}
-}
-
 // With glyphs off a dialog's body is the caller's: the shell folds its own
 // chrome (title, footer, scroll cue) but never rewrites server data inside it.
 func TestDialogBodyKeepsServerGlyphsWithGlyphsOff(t *testing.T) {
@@ -2221,23 +2190,23 @@ func TestShellChromeFoldsWithGlyphsOff(t *testing.T) {
 		{"dialog footer", func(s *Shell) { s.SetDialog("T", "body"); s.SetDialogFooter("↑↓ move · ↵ pick") }, "up/down move"},
 		{"dialog scroll cue", func(s *Shell) { s.SetDialog("T", tall) }, "up/down pgup/pgdn scroll"},
 		{"store busy marker", func(s *Shell) {
-			s.SetTopBar(TopBar{Store: TopSeg{"S", "my-store"}, Conn: ConnOnline, ConnLabel: "connected", Busy: true})
+			s.SetTopBar(TopBar{Store: "my-store", Conn: ConnOnline, ConnLabel: "connected", Busy: true})
 		}, "my-store *"},
-		{"status hints", func(s *Shell) { s.SetStatus(Status{Mode: "M", Keys: []string{"↑↓ move", "↵ open"}}) }, "up/down move"},
+		{"status hints", func(s *Shell) { s.SetStatus(Status{Keys: []string{"↑↓ move", "↵ open"}}) }, "up/down move"},
 		{"action keycaps", func(s *Shell) {
 			s.SetActions([]Action{{"↵", "open"}, {"↑↓", "move"}})
-			s.SetStatus(Status{Mode: "M", Keys: []string{"? help"}})
+			s.SetStatus(Status{Keys: []string{"? help"}})
 		}, "enter open"},
 		{"action right block", func(s *Shell) {
 			s.SetActions([]Action{{"d", "delete"}})
-			s.SetStatus(Status{Mode: "M", Keys: []string{"esc/↵ back", "? help"}})
+			s.SetStatus(Status{Keys: []string{"esc/↵ back", "? help"}})
 		}, "esc/enter back"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := New()
 			s.SetSize(100, 30)
-			s.SetTopBar(TopBar{Store: TopSeg{"S", "st"}, Conn: ConnOnline, ConnLabel: "connected"})
+			s.SetTopBar(TopBar{Store: "st", Conn: ConnOnline, ConnLabel: "connected"})
 			tc.setup(s)
 			got := stripAnsi(s.View())
 			if i := strings.IndexAny(got, folded); i >= 0 {
@@ -2257,7 +2226,7 @@ func TestStatusFooterFitsFoldedHintWidth(t *testing.T) {
 	t.Cleanup(func() { icons.Apply(icons.ModeUnicode) })
 	s := New()
 	s.SetSize(50, 20)
-	s.SetStatus(Status{Mode: "TUPLES", Keys: []string{"↑↓ move", "↵ open", "←→ pan", "d delete", "? help"}})
+	s.SetStatus(Status{Keys: []string{"↑↓ move", "↵ open", "←→ pan", "d delete", "? help"}})
 	for _, l := range strings.Split(stripAnsi(s.View()), "\n") {
 		if w := lipgloss.Width(l); w > 50 {
 			t.Errorf("row is %d wide, shell is 50: %q", w, l)
@@ -2272,7 +2241,7 @@ func TestStatusHintSpanCoversFoldedWidth(t *testing.T) {
 	t.Cleanup(func() { icons.Apply(icons.ModeUnicode) })
 	s := New()
 	s.SetSize(100, 20)
-	s.SetStatus(Status{Mode: "M", Keys: []string{"↑↓ move", "↵ open"}})
+	s.SetStatus(Status{Keys: []string{"↑↓ move", "↵ open"}})
 	foot := lastLine(stripAnsi(s.View()))
 	i := strings.Index(foot, "enter open")
 	if i < 0 {
@@ -2291,7 +2260,7 @@ func TestDialogDimsTheScreenBehindIt(t *testing.T) {
 	s.SetTop("top", "", "")
 	s.SetSidebar([]NavItem{{Label: "Sidebarlabel", Active: true}, {Label: "Other"}})
 	s.SetMain("Title", strings.TrimRight(strings.Repeat(strings.Repeat("X", 60)+"\n", 30), "\n"))
-	s.SetStatus(Status{Mode: "M", Keys: []string{"q quit"}})
+	s.SetStatus(Status{Keys: []string{"q quit"}})
 	s.SetDialog("Pick", "small")
 	rows := strings.Split(ansi.Strip(s.View()), "\n")
 	if len(rows) != 30 {
@@ -2324,7 +2293,7 @@ func TestDialogNeverCoversTopBarAtShortHeight(t *testing.T) {
 	s.SetTop("topbartext", "", "")
 	s.SetSidebar([]NavItem{{Label: "Nav", Active: true}})
 	s.SetMain("Title", "body")
-	s.SetStatus(Status{Mode: "M", Keys: []string{"q quit"}})
+	s.SetStatus(Status{Keys: []string{"q quit"}})
 	tall := strings.TrimRight(strings.Repeat("line\n", 60), "\n")
 	s.SetDialog("Tall", tall)
 	rows := strings.Split(ansi.Strip(s.View()), "\n")
@@ -2383,7 +2352,8 @@ func TestMonoActiveSidebarItemIsBoldUnderlined(t *testing.T) {
 			strings.Contains(row, "["+code+";") || strings.Contains(row, ";"+code+";")
 	}
 	act := cells("Activelabel")
-	if !has(act, "4") || has(act, "1") {
+	// What follows the label belongs to the heading beside it.
+	if act = act[:strings.LastIndex(act, "l")+1]; !has(act, "4") || has(act, "1") {
 		t.Errorf("panel focus: active label should be underlined only: %q", act)
 	}
 	idle := cells("Idlelabel")
@@ -2407,7 +2377,7 @@ func TestDialogFitsBodyAtMinimumSize(t *testing.T) {
 			s.SetSize(40, 10)
 			s.SetTop("topbartext", "", "")
 			s.SetMain("Title", "body")
-			s.SetStatus(Status{Mode: "TUPLES", Keys: []string{"q quit"}})
+			s.SetStatus(Status{Keys: []string{"q quit"}})
 			s.SetDialog("Write Tuple", tc.body)
 			s.SetDialogFooter(footer)
 			rows := strings.Split(ansi.Strip(s.View()), "\n")
@@ -2429,7 +2399,7 @@ func TestDialogFitsBodyAtMinimumSize(t *testing.T) {
 			if bottom < 0 || bottom >= len(rows)-1 {
 				t.Errorf("bottom border on row %d, want above the status row %d", bottom, len(rows)-1)
 			}
-			if !strings.Contains(rows[0], "topbartext") || !strings.Contains(rows[len(rows)-1], "TUPLES") {
+			if !strings.Contains(rows[0], "topbartext") || !strings.Contains(rows[len(rows)-1], "q quit") {
 				t.Errorf("top bar or status row lost:\n%s", strings.Join(rows, "\n"))
 			}
 			if tc.name == "scrolling body" {
@@ -2483,7 +2453,7 @@ func TestScrollingDialogFooterIsOneLine(t *testing.T) {
 			t.Run(tc.name+"/"+strconv.Itoa(w), func(t *testing.T) {
 				s := New()
 				s.SetSize(w, 20)
-				s.SetStatus(Status{Mode: "M"})
+				s.SetStatus(Status{})
 				s.SetDialog("Keys", body)
 				if tc.footer != "" {
 					s.SetDialogFooter(tc.footer)
@@ -2725,14 +2695,46 @@ func TestTopBarModelIDHasOneEllipsis(t *testing.T) {
 		s := New()
 		s.SetSize(w, 24)
 		s.SetTopBar(TopBar{
-			Profile: TopSeg{Text: "p"}, Store: TopSeg{Text: "s"},
-			Model: TopSeg{Text: "01MAA1…0123"}, Suffix: " (latest)",
+			Profile: "p", Store: "s",
+			Model: "01MAA1…0123", Suffix: " (latest)",
 		})
 		line := s.renderTopBar()
 		for _, f := range strings.Fields(ansi.Strip(line)) {
 			if strings.Count(f, "…") > 1 {
 				t.Fatalf("w=%d: two ellipses in %q (%q)", w, f, ansi.Strip(line))
 			}
+		}
+	}
+}
+
+// A message has the right end of the last row, two columns from the edge; the
+// hints in its way go whole.
+func TestTheMessageStandsAtTheEndOfTheLastRow(t *testing.T) {
+	keys := []string{"↵ open/close details", "a add", "d delete", "c check", "/ filter", "? help"}
+	for _, w := range []int{60, 80, 110, 150} {
+		s := New()
+		s.SetSize(w, 30)
+		s.SetStatus(Status{Keys: keys, Position: "1/9"})
+		s.SetMessage("✓ Deleted. Undo")
+		row := lastLine(stripAnsi(s.View()))
+		assert.Truef(t, strings.HasSuffix(row, "  ✓ Deleted. Undo  "), "%d columns: %q", w, row)
+		assert.NotContains(t, row, "1/9")
+		assert.Equal(t, w, lipgloss.Width(row))
+		shown := strings.TrimSpace(strings.TrimSuffix(row, "✓ Deleted. Undo  "))
+		for _, hint := range regexp.MustCompile(` {2,}`).Split(shown, -1) {
+			assert.Containsf(t, append(keys, "? more"), hint, "%d columns", w)
+		}
+	}
+}
+
+// Every row of the rail is as wide as the rail, in the narrowest window too.
+func TestEveryRailRowIsAsWideAsTheRail(t *testing.T) {
+	for w, want := range map[int]int{40: RailNarrow, 75: RailNarrow, 76: RailWidth, 125: RailWidth} {
+		s := New()
+		s.SetSize(w, 30)
+		s.SetSidebar(groupedNav())
+		for y, row := range strings.Split(stripAnsi(s.sideColumn(false, 28)), "\n") {
+			assert.Equalf(t, want, lipgloss.Width(row), "%d columns, row %d: %q", w, y, row)
 		}
 	}
 }

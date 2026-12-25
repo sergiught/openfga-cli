@@ -153,3 +153,14 @@ func TestSectionIconsAreOneUnambiguousCell(t *testing.T) {
 		}
 	}
 }
+
+func TestBarIsPlainWithoutGlyphs(t *testing.T) {
+	was := Current()
+	t.Cleanup(func() { Apply(was) })
+	for mode, want := range map[Mode]string{ModeNerdFont: "▎", ModeUnicode: "▎", ModeOff: "|"} {
+		Apply(mode)
+		if got := Bar(); got != want {
+			t.Errorf("mode %v: Bar() = %q, want %q", mode, got, want)
+		}
+	}
+}

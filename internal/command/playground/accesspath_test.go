@@ -591,12 +591,12 @@ func TestCheckCardStates(t *testing.T) {
 	m, _ = send(t, m, checkResult(m, true))
 	m, _ = send(t, m, answer(m, nodes(at("user:anne"), at("team:eng", "member"), at("document:roadmap", "editor", "viewer"))))
 	got := card(m)
-	if !strings.Contains(got, "editor "+icons.Arrow()+" viewer") || strings.Index(got, "team:eng") > strings.LastIndex(got, "document:roadmap") {
+	if !strings.Contains(got, "editor of the document also gives the user viewer") || strings.Index(got, "team:eng") > strings.LastIndex(got, "document:roadmap") {
 		t.Errorf("want the chain, user first:\n%s", got)
 	}
 
 	m, _ = send(t, m, checkResult(m, false))
-	wantCard("no path", "ALLOWED")
+	wantCard("No path gives user:anne viewer", "ALLOWED")
 	wantCard("DENIED")
 	if m.pathCancel != nil || m.result.finding {
 		t.Error("a denied check must not search")
@@ -604,7 +604,7 @@ func TestCheckCardStates(t *testing.T) {
 
 	// The Assertions screen seeds a verdict without a search.
 	m.result = queryResultMsg{badge: true, ok: true, mode: "check", vals: m.result.vals}
-	wantCard("ALLOWED", "no path")
+	wantCard("ALLOWED", "No path gives")
 }
 
 func TestPathComesBackWithItsCheck(t *testing.T) {
@@ -828,9 +828,9 @@ func TestCheckCardColoursTheTuplesParts(t *testing.T) {
 	}
 	m, _ = send(t, m, checkResult(m, false))
 	_, denied, _ := strings.Cut(shownAnswer(m), "\n\n")
-	for _, want := range []string{viz.Bold(style.TupleUser, "user:anne"), viz.Bold(style.TupleObject, "document:roadmap")} {
-		if !strings.Contains(denied, want) {
-			t.Errorf("the refusal misses %q:\n%q", want, denied)
-		}
+	// The refusal is one quiet sentence, not a drawing.
+	want := strings.TrimSuffix(viz.Fg(style.Muted, "No path gives user:anne viewer."), "\x1b[m")
+	if !strings.Contains(denied, want) {
+		t.Errorf("the refusal misses %q:\n%q", want, denied)
 	}
 }

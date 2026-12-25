@@ -46,14 +46,14 @@ func TestTheTestsPaneRunsOnEnter(t *testing.T) {
 	d.Tests = []mapping.TestCase{ownTest(t, d, "added", memberAddedEvent())}
 	h := freshWs(t, d)
 	h.press("3")
-	if v := h.view(); !strings.Contains(v, icons.I().Check+" added") {
+	if v := h.view(); !regexp.MustCompile(icons.I().Check + " +added").MatchString(v) {
 		t.Fatalf("a test the mapping satisfies should pass:\n%s", v)
 	}
 
 	// The pane is not told of this edit: showing it again has to re-run.
 	h.w.doc.Rules[0].Tuples[0].Relation = "admin"
 	h.press("1", "3")
-	if v := h.view(); !strings.Contains(v, icons.I().Cross+" added") {
+	if v := h.view(); !regexp.MustCompile(icons.I().Cross + " +added").MatchString(v) {
 		t.Fatalf("entering the pane did not re-run the tests:\n%s", v)
 	}
 }
@@ -142,7 +142,7 @@ func TestEWithNoFiredRuleSaysSo(t *testing.T) {
 	d.Tests = []mapping.TestCase{{Name: "idle", Input: memberAddedEvent()}}
 	h := freshWs(t, d)
 	h.press("3", "e")
-	if h.w.active != paneTests || !strings.Contains(h.toastText(), flat("no rule fired for this test")) {
+	if h.w.active != paneTests || !strings.Contains(h.toastText(), flat("No rule fired for this test")) {
 		t.Fatalf("active = %v, toast = %q", h.w.active, h.toastText())
 	}
 }
@@ -187,7 +187,8 @@ func TestReloadWhileATestIsOpenRebuildsTheTestsPane(t *testing.T) {
 	_ = h.view()
 }
 
-var durationRe = regexp.MustCompile(`\((<1|\d+)ms\)`)
+// The duration ends the test's own row, in its table column.
+var durationRe = regexp.MustCompile(`member-added .* (<1|\d+)ms`)
 
 func TestRRunsTheTestsAndRowsShowDurations(t *testing.T) {
 	d := testsDoc()

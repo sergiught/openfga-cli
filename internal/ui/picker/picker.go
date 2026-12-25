@@ -9,9 +9,11 @@ import (
 	"strings"
 
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 // Item is one row: a title, an optional description line, and the value the
@@ -29,17 +31,23 @@ type Item struct {
 type Picker struct {
 	// Note is a faint line under the rows, such as why there are none.
 	Note string
+	// Find is the words a menu's rows were searched for, in lower case.
+	Find []string
+	// Columns puts each description beside its title, in a column of its own,
+	// where the view is wide enough.
+	Columns bool
 
 	items  []Item
 	cursor int
 
-	name  string // of its regions; none without it
-	drawn []int  // the item of each row region in the last view
-	top   int    // first line of the last window
-	last  int    // the lowest top that window allowed
-	total int    // lines that window is cut from
-	held  bool   // the window stays at top instead of following the cursor
-	menu  bool   // rows are drawn as a command menu's
+	name    string // of its regions; none without it
+	drawn   []int  // the item of each row region in the last view
+	top     int    // first line of the last window
+	last    int    // the lowest top that window allowed
+	total   int    // lines that window is cut from
+	held    bool   // the window stays at top instead of following the cursor
+	wheeled bool   // and may leave the cursor out of it
+	menu    bool   // rows are drawn as a command menu's
 }
 
 // SetName makes every row of the view a region, "row:<name>:<n>".
@@ -52,13 +60,13 @@ func (p *Picker) Press(h hit.Hit) bool {
 	if !ok || err != nil || n < 0 || n >= len(p.drawn) {
 		return false
 	}
-	p.cursor, p.held = p.drawn[n], true
+	p.cursor, p.held, p.wheeled = p.drawn[n], true, false
 	return true
 }
 
 // Wheel moves the window of ViewRows by rows, leaving the selection.
 func (p *Picker) Wheel(rows int) {
-	p.top, p.held = max(0, min(p.top+rows, p.last)), true
+	p.top, p.held, p.wheeled = max(0, min(p.top+rows, p.last)), true, true
 }
 
 // Scroll is the first line of the last window of ViewRows and how many lines it
@@ -132,8 +140,9 @@ func (p *Picker) ViewRows(width, rows int) string {
 		}
 		p.last = len(lines) - rows
 		start := cursorAt - (rows-max(cursorLen, 1))/2
-		if p.held {
-			start = p.top
+		// A window that shrank after a press may have lost the row.
+		if at := min(p.top, p.last); p.held && (p.wheeled || at < cursorAt+cursorLen && cursorAt < at+rows) {
+			start = at
 		}
 		p.top = max(min(start, p.last), 0)
 		lines, items = lines[p.top:p.top+rows], items[p.top:p.top+rows]
@@ -169,17 +178,23 @@ func (p *Picker) mark(width int, lines []string, items []int) {
 }
 
 func (p *Picker) lines(width int) (lines []string, items []int) {
+	names := p.nameColumn(width)
 	for i, it := range p.items {
 		if it.Group != "" && (i == 0 || p.items[i-1].Group != it.Group) {
 			head := it.Group
 			if p.menu {
-				head = strings.ToUpper(head)
+				head = "  " + strings.ToUpper(head)
 			}
 			lines = append(lines, lipgloss.NewStyle().Foreground(style.Faintc).Render(Clamp(head, width)))
 			items = append(items, -1)
 		}
 		if p.menu {
-			lines = append(lines, menuRow(it, i == p.cursor, width))
+			lines = append(lines, menuRow(it, p.Find, i == p.cursor, width))
+			items = append(items, i)
+			continue
+		}
+		if names > 0 {
+			lines = append(lines, columnRow(it, names, i == p.cursor, width))
 			items = append(items, i)
 			continue
 		}
@@ -192,7 +207,7 @@ func (p *Picker) lines(width int) (lines []string, items []int) {
 		for j, t := range title {
 			switch {
 			case i == p.cursor && j == 0:
-				lines = append(lines, lipgloss.NewStyle().Foreground(style.Primary).Render("▌ ")+
+				lines = append(lines, lipgloss.NewStyle().Foreground(style.Primary).Render(icons.Bar()+" ")+
 					lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render(t))
 			case i == p.cursor:
 				lines = append(lines, "  "+lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render(t))
@@ -212,6 +227,43 @@ func (p *Picker) lines(width int) (lines []string, items []int) {
 		items = append(items, -1)
 	}
 	return lines, items
+}
+
+// columnGap is the blanks between the titles and the descriptions beside them,
+// leastDesc the fewest cells a description is worth putting there for.
+const columnGap, leastDesc = 3, 24
+
+// nameColumn is the width of the titles' column, 0 where the descriptions go
+// under them.
+func (p *Picker) nameColumn(width int) int {
+	if !p.Columns {
+		return 0
+	}
+	w := 0
+	for _, it := range p.items {
+		w = max(w, lipgloss.Width(it.Title))
+	}
+	if width < 2+w+columnGap+leastDesc {
+		return 0
+	}
+	return w
+}
+
+// columnRow is a row as a table has it: the bar and the tint of the selected
+// one, the title, and the description beside it.
+func columnRow(it Item, names int, selected bool, width int) string {
+	title, desc := lipgloss.NewStyle().Foreground(style.Fg), lipgloss.NewStyle().Foreground(style.Muted)
+	bar := " "
+	if selected {
+		title = title.Foreground(style.Primary).Bold(true)
+		bar = lipgloss.NewStyle().Foreground(style.Primary).Render(icons.Bar())
+	}
+	row := bar + " " + title.Render(it.Title) + strings.Repeat(" ", names-lipgloss.Width(it.Title)+columnGap) +
+		desc.Render(ansi.Truncate(it.Desc, width-2-names-columnGap, "…"))
+	if selected {
+		return style.TintRows(row, width, style.SelectionTint(true))
+	}
+	return row
 }
 
 // Clamp truncates s to w display cells, marking the cut with an ellipsis. A

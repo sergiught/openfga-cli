@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -102,7 +103,7 @@ func TestTheListShowsGeneratedAndOwnTestsWithTheirVerdicts(t *testing.T) {
 		{Name: "expects nothing", Input: orgEvent("org_c")},
 	}
 	h := newHarness(t, d, nil, openTests)
-	v := plain(h.view(120, 30))
+	v := strings.Join(strings.Fields(plain(h.view(120, 30))), " ")
 	for _, want := range []string{
 		"✓ other org", "1 tuple",
 		"✗ expects nothing", "expects nothing · unexpected: user:auth0|1 member organization:org_c",
@@ -122,7 +123,7 @@ func TestTestsOfAMappingThatDoesNotCompileAreNotRun(t *testing.T) {
 	d.Tests = []mapping.TestCase{ownTest(t, d, "other org", orgEvent("org_b"))}
 	d.Rules[0].Tuples[0].User = "user:{{ input. }}"
 	h := newHarness(t, d, nil, openTests)
-	if v := plain(h.view(120, 30)); !strings.Contains(v, "– other org") {
+	if v := plain(h.view(120, 30)); !regexp.MustCompile(`– +other org`).MatchString(v) {
 		t.Fatalf("the test is not marked as not run:\n%s", v)
 	}
 	// The generated test is gone from the list, since a sample makes one only
@@ -158,7 +159,7 @@ func TestAddingATestFromTheCatalogCreatesAPassingOwnTest(t *testing.T) {
 		t.Fatalf("subtitle = %q", sub)
 	}
 	h.press("esc")
-	if v := plain(h.view(120, 30)); !strings.Contains(v, "✓ organization.member.added") {
+	if v := plain(h.view(120, 30)); !regexp.MustCompile(`✓ +organization\.member\.added`).MatchString(v) {
 		t.Fatalf("the new test is not listed as passing:\n%s", v)
 	}
 }
@@ -888,7 +889,7 @@ func TestASelectedExpectedTupleStaysBold(t *testing.T) {
 	selectEditorRow(t, h, "user:")
 	view := h.view(100, 30)
 	for _, line := range strings.Split(view, "\n") {
-		if !strings.Contains(plain(line), "▌ user:") {
+		if !strings.Contains(plain(line), "▎ user:") {
 			continue
 		}
 		for _, part := range []string{"member", "organization:org_q"} {
@@ -948,7 +949,7 @@ func TestPressingTheExpectationButtonsAsksFirst(t *testing.T) {
 		t.Run(k, func(t *testing.T) {
 			h := loadedWs(t, strings.Replace(twoRules, "organization:o1", "organization:mine", 1))
 			h.press("3", "enter")
-			h.clickID(titleRegion + k)
+			h.clickID("key:" + k)
 			assert.IsType(t, &confirm{}, h.w.stacks[h.w.active].top(), "no question:\n%s", h.view())
 			assert.Equal(t, "organization:mine", h.w.doc.Tests[0].ExpectTuples[0].Object)
 		})

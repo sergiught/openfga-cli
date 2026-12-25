@@ -1,17 +1,18 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
-	"strings"
+	"strconv"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // RulesRequest is what the rules hub asks of its host: the actions that leave
@@ -76,6 +77,7 @@ func (c *rulesHub) sync() {
 		problems = append(c.s.withFindings(mapping.Lint(c.s.Doc, c.s.Index)), mapping.CheckSamples(c.s.Ctx, c.s.Doc)...)
 	}
 	items := make([]uilist.Item, 0, len(c.s.Doc.Rules))
+	named := true // after their events, every one of them
 	for i, r := range c.s.Doc.Rules {
 		// Both halves of a row can be auto-filled from the user's own event
 		// payload, so both are sanitized before they reach the screen.
@@ -89,7 +91,9 @@ func (c *rulesHub) sync() {
 		if r.Sample != nil && r.Sample.Label != "" {
 			event = style.SanitizeTerminal(r.Sample.Label)
 		}
+		named = named && name == event
 		items = append(items, uilist.Item{
+			Cells:     []string{paintMark(mark), name, strconv.Itoa(n), event},
 			TitleText: fmt.Sprintf("%s %s", mark, name),
 			DescText:  ruleRowDesc(name, event, mapping.Plural(n, "tuple")),
 			Filter:    name + " " + event,
@@ -97,7 +101,15 @@ func (c *rulesHub) sync() {
 			Index:     i,
 		})
 	}
-	c.list.SetItems(items)
+	cols := []uilist.Column{
+		{Tint: style.Green}, {Title: "Rule"}, {Title: "Tuples", Tint: style.Muted},
+		{Title: "Event", Weight: 1, Drop: 1, Tint: style.Muted},
+	}
+	if named {
+		cols = cols[:3] // the events would repeat the names
+		cols[1].Weight = 1
+	}
+	fillTable(c.list, cols, items, 40)
 }
 
 // ruleName is a rule's name as the screen shows it.
@@ -203,7 +215,7 @@ func (c *rulesHub) key(k tea.KeyPressMsg) tea.Cmd {
 func (c *rulesHub) shownList() *uilist.List { return c.list }
 
 func (c *rulesHub) View(width, height int) string {
-	c.list.SetSize(width, height)
+	sizeTable(c.list, width, height)
 	return listOrEmpty(c.list, c.s.ReadOnly, "No rules yet.", "a", "add the first one")
 }
 
@@ -220,14 +232,16 @@ func (c *rulesHub) baseKeys() []string {
 		return []string{"a add", "m model", "esc quit", "? help"}
 	}
 	if c.s.ReadOnly {
-		return []string{"↵ open", "/ filter", "t tests", "m model", "esc quit", "? help"}
+		return []string{"↵ open", "/ filter", "m model", "t tests", "esc quit", "? help"}
 	}
-	return []string{"a add", "↵ open", "d delete", "/ filter", "t tests", "m model", "esc quit", "? help"}
+	return []string{"↵ open", "a add", "d delete", "/ filter", "m model", "t tests", "esc quit", "? help"}
 }
 
 func (c *rulesHub) heading() (string, string) {
-	return "Rules", "Each rule turns one kind of event into tuples"
+	return "Rules", "each rule turns one kind of event into tuples"
 }
+
+func (c *rulesHub) count() string { return rowCount(c.list) }
 
 func (c *rulesHub) help() (string, string) {
 	return "Rules", "A rule is one kind of event and the tuples it produces. " +
@@ -254,13 +268,14 @@ func (c *rulesHub) filterApplied() bool { return c.list.FilterApplied() }
 
 // confirmDelete asks before something the user wrote is deleted.
 type confirmDelete struct {
-	s         *Session
-	kind, ask string
-	name      string         // a rule's or a test's
-	at        Focus          // the rule or iterator a tuple, filter or variable is in
-	index     int            // the item's place in its list
-	tuple     *mapping.Tuple // a tuple delete only: its parts take their colours
-	drop      func() func()  // removes the item and returns what puts it back
+	s       *Session
+	kind    string
+	subject string         // what the item is called on screen; a tuple has its parts instead
+	name    string         // a rule's or a test's
+	at      Focus          // the rule or iterator a tuple, filter or variable is in
+	index   int            // the item's place in its list
+	tuple   *mapping.Tuple // a tuple or a filter: its parts take their colours
+	drop    func() func()  // removes the item and returns what puts it back
 }
 
 // newConfirmDelete asks before rule i is deleted.
@@ -269,7 +284,7 @@ func newConfirmDelete(s *Session, i int) *confirmDelete {
 	if r := s.rule(i); r != nil {
 		name = r.Name
 	}
-	return &confirmDelete{s: s, kind: "rule", name: name, index: i, ask: fmt.Sprintf("Delete rule %q?", name),
+	return &confirmDelete{s: s, kind: "rule", name: name, index: i, subject: cmp.Or(name, "(unnamed)"),
 		drop: func() func() { return dropAt(&s.Doc.Rules, i) }}
 }
 
@@ -307,21 +322,18 @@ func (c *confirmDelete) Update(msg tea.Msg) (component, tea.Cmd) {
 }
 
 func (c *confirmDelete) View(width, height int) string {
-	lines := strings.Split(c.ask, "\n")
-	for i, l := range lines {
-		lines[i] = style.SanitizeTerminal(l)
-	}
+	clean := style.SanitizeTerminal
+	subject := viz.Bold(style.Fg, clean(c.subject))
 	if t := c.tuple; t != nil {
-		// Built from the tuple, not from ask: a template may hold newlines.
-		lines = append(lines, "", paintPart(style.TupleUser, t.User), paintArrow(t.Relation, t.Object))
+		subject = viz.Bold(style.TupleUser, clean(t.User)) + "  " + viz.Bold(style.TupleRelation, clean(t.Relation)) +
+			"  " + viz.Bold(style.TupleObject, clean(t.Object))
 	}
-	return windowAround(strings.Split(
-		lipgloss.NewStyle().Width(width).Render(strings.Join(lines, "\n")), "\n"), 0, height)
+	return wrapped(subject+"\n\n"+viz.Fg(style.Muted, "The file itself changes when you save."), width, height)
 }
 
-func (c *confirmDelete) Keys() []string { return []string{"y delete", "n / esc cancel"} }
+func (c *confirmDelete) Keys() []string { return []string{"y delete", "esc cancel"} }
 
-func (c *confirmDelete) heading() (string, string) { return "Delete " + c.kind, "" }
+func (c *confirmDelete) heading() (string, string) { return "Delete this " + c.kind + "?", "" }
 
 func (c *confirmDelete) isDialog() {}
 

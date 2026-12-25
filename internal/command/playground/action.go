@@ -26,14 +26,14 @@ const (
 	onTyping            // part of the typing itself, so it does not end it
 )
 
-// actionPlace is where an action has a button. Every one is in the status row.
+// actionPlace is where an action has a button. Those worth a key at hand are in
+// the status row too.
 type actionPlace int
 
 const (
 	inStatus actionPlace = iota
 	inTitle
 	inPanel
-	inBody // drawn by the section itself
 )
 
 type action struct {
@@ -50,11 +50,9 @@ type action struct {
 	at actionPlace
 
 	main, danger bool
-	rank         int  // its button follows those of a lower rank
 	panelKey     bool // its key does nothing while the sidebar has the keys
 	asks         bool // its key asks before anything changes
-	lit          bool // the half of a pair that is on: a button that cannot be pressed
-	joined       bool // its button is dropped together with the one before it
+	quiet        bool // not in the status row: ? and the palette have it
 
 	group string // the heading of ? it is listed under, "" for the section's own
 
@@ -108,11 +106,11 @@ func (m Model) actions() []action {
 }
 
 // actionsAt are the current section's buttons of one place that apply now: the
-// main one first, then by use, so that a narrow window drops the last ones.
+// main one first, the deleting ones last, so that a narrow window drops those.
 func (m Model) actionsAt(p actionPlace) []action {
 	var out []action
 	for _, a := range m.actions() {
-		if a.at == p && (a.key != "" || a.lit) {
+		if a.at == p && a.key != "" {
 			out = append(out, a)
 		}
 	}
@@ -130,7 +128,7 @@ func (a action) place() int {
 	case a.danger:
 		return 100
 	}
-	return 1 + a.rank
+	return 1
 }
 
 // button draws a as something to press.
@@ -140,10 +138,8 @@ func (a action) button() widget.Button {
 		r, n := utf8.DecodeRuneInString(a.label)
 		text = string(unicode.ToUpper(r)) + a.label[n:]
 	}
-	b := widget.Button{Label: text, Key: a.key, Main: a.main, Danger: a.danger, Joined: a.joined}
+	b := widget.Button{Label: text, Key: a.key, Main: a.main, Danger: a.danger}
 	switch {
-	case a.lit: // the caret says it is on, without colour
-		b.Focused, b.Inert = true, true
 	// "key:enter" is also the sidebar's way into the section.
 	case a.run != nil || a.at == inPanel && a.key == "enter":
 		b.ID = "do:action:" + a.name
@@ -220,22 +216,13 @@ func (a action) hint() string {
 func (m Model) actionHints() []string {
 	sidebar := m.focus == shell.FocusSidebar
 	detail := !sidebar && m.detailShown()
-	buttons := m.buttonsInView()
-	drawn := m.drawnButtons()
 	var out []string
 	opens := false
 	for _, a := range m.actions() {
-		if a.label == "" {
+		if a.label == "" || a.quiet {
 			continue
 		}
 		if a.key == "esc" && m.escLeavesPanel() {
-			continue
-		}
-		// From the sidebar "↵" opens the section, whatever the button does.
-		if buttons && a.at == inPanel && (!sidebar || a.key != "enter") {
-			continue
-		}
-		if a.at == inBody && slices.Contains(drawn, a.name) {
 			continue
 		}
 		// The detail alone has no list to filter, reload or redraw.
@@ -275,7 +262,7 @@ func (m Model) actionHints() []string {
 		}
 		out = slices.Insert(out, at, "ctrl+k palette")
 	}
-	return m.coverageFirst(append(m.panelHints(), out...))
+	return append(m.panelHints(), out...)
 }
 
 func hasStore(m Model) bool { return m.storeID != "" }
@@ -284,6 +271,14 @@ func hasStore(m Model) bool { return m.storeID != "" }
 var detailTab = action{
 	key: "tab", label: "detail", name: "Show the detail", panelKey: true, when: Model.narrowList,
 	help: [2]string{"tab", "show the detail full-width (narrow windows); esc returns"},
+}
+
+// detailRow is what enter does on a row whose only use for it is its details.
+func detailRow() []action {
+	return []action{
+		{key: "enter", label: "open details", name: "Open the details", words: "panel show", on: onSelected, when: func(m Model) bool { return !m.panelShown() && !m.detailShown() }, help: [2]string{"↵", "open or close the details"}},
+		{key: "enter", label: "close details", name: "Close the details", words: "panel hide", on: onSelected, when: func(m Model) bool { return m.panelShown() && !m.detailShown() }},
+	}
 }
 
 // hasItems is whether the list has rows to filter; an empty one takes no "/".
@@ -313,7 +308,7 @@ func wide(m Model) bool { return !m.splitNarrow() && m.hasDetail() }
 func compactToggle(when func(Model) bool) []action {
 	return []action{
 		{
-			key: "v", label: "hide panel", name: "Hide the side panel", words: "compact narrow detail rows", help: [2]string{"v", "hide or show the side panel"},
+			key: "v", label: "hide panel", quiet: true, name: "Hide the side panel", words: "compact narrow detail rows", help: [2]string{"v", "hide or show the side panel"},
 			when: func(m Model) bool { return !m.compact && when(m) },
 		},
 		{

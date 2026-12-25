@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -149,7 +150,7 @@ func TestTupleDetailDrawsTheTuple(t *testing.T) {
 	m.tuples[0].Timestamp = time.Now().Add(-3 * time.Hour)
 	body := detailText(m)
 	want := ansi.Strip(viz.Tuple(tupleRef(m.tuples[0].Key), m.kvWidth()))
-	for _, w := range []string{want, "Written", "3h ago", localStamp(m.tuples[0].Timestamp)} {
+	for _, w := range []string{want, "Written " + localStamp(m.tuples[0].Timestamp)} {
 		if !strings.Contains(body, w) {
 			t.Errorf("detail misses %q:\n%s", w, body)
 		}
@@ -183,7 +184,7 @@ func TestUsedByFollowsComputedRelations(t *testing.T) {
 	}
 	// A list, not a trail: one relation can be used by several that have nothing to
 	// do with each other.
-	if body := detailText(m); !strings.Contains(body, "Used by     editor, viewer\n") {
+	if body := detailText(m) + "\n"; !strings.Contains(body, "Used by editor, viewer\n") {
 		t.Errorf("detail misses the relations:\n%s", body)
 	}
 }
@@ -203,15 +204,16 @@ func TestOtherTuplesComeFromTheServer(t *testing.T) {
 		t.Errorf("request = %s, want only the object, 50 at most", got[0])
 	}
 	_, rows, _ := strings.Cut(detailText(m), objectHeading)
-	// In the drawing's order, under the drawing's names.
-	if !strings.Contains(rows, "User       Relation\nuser:zed   viewer") {
+	// Who first, and the relation at the far edge of the same row.
+	if !regexp.MustCompile(`(?m)^user:zed +viewer$`).MatchString(rows) {
 		t.Errorf("a tuple outside the loaded ones is missing:\n%s", rows)
 	}
 	body := drawnTuple(m)
+	// The heading names the object, and the list is quieter than the drawing.
 	for _, want := range []string{
-		viz.Bold(style.TupleObject, "document:roadmap"), viz.Fg(style.TupleUser, "user:zed"), viz.Fg(style.TupleRelation, "viewer"),
+		viz.Fg(style.Faintc, objectHeading+" document:roadmap"), viz.Fg(style.Muted, "user:zed"), viz.Fg(style.Faintc, "viewer"),
 	} {
-		if _, body, _ := strings.Cut(body, objectHeading); !strings.Contains(body, want) {
+		if !strings.Contains(body, want) {
 			t.Errorf("the list misses %q:\n%q", want, body)
 		}
 	}
@@ -227,8 +229,8 @@ func TestOtherTuplesHeadingNamesTheObject(t *testing.T) {
 		object, want string
 	}{
 		{150, "document:roadmap", objectHeading + " document:roadmap\n"},
-		{36, "document:roadmap", objectHeading + "\ndocument:roadmap\n"},
-		{150, long, objectHeading + "\ndocument:xxx"},
+		{36, "document:roadmap", objectHeading + " document:roadmap\n"},
+		{150, long, objectHeading + " document:xxx"},
 		{36, long, "x…\n"},
 	} {
 		m := tuplesModel(t, &objectStub{}, tc.w, 45, tupleOn("user:anne", tc.object))
@@ -280,7 +282,7 @@ func TestOtherTuplesStates(t *testing.T) {
 func TestOtherTuplesKeepTheRelation(t *testing.T) {
 	m := readObject(t, tuplesModel(t, &objectStub{users: []string{"user:" + strings.Repeat("x", 200)}}, 110, 45, tupleOn("user:anne", "document:roadmap")))
 	_, rows, _ := strings.Cut(detailText(m), objectHeading)
-	if !strings.Contains(rows, "x…   viewer") {
+	if !strings.Contains(rows, "x…  viewer") {
 		t.Errorf("rows:\n%s", rows)
 	}
 }
@@ -309,7 +311,7 @@ func TestOtherTuplesAreAskedOncePerObject(t *testing.T) {
 	for name, drop := range map[string]func(Model) Model{
 		"reload": func(m Model) Model { n, _ := send(t, m, key("r")); return n },
 		"write": func(m Model) Model {
-			n, _ := send(t, m, tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), label: "x"})
+			n, _ := send(t, m, tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen)})
 			return n
 		},
 		"store switch": func(m Model) Model { m.selectStore(openfga.Store{ID: "store-2"}); return m },
@@ -422,9 +424,12 @@ func TestChangeDetailColoursOnlyTheOperation(t *testing.T) {
 				t.Errorf("change %d misses %q:\n%q", i, w, body)
 			}
 		}
-		_, drawing, _ := strings.Cut(body, "\n")
-		if code, _, _ := strings.Cut(viz.Fg(want.op, "x"), "x"); strings.Contains(drawing, strings.TrimSuffix(strings.TrimPrefix(code, "\x1b["), "m")) {
-			t.Errorf("change %d: the tuple is in the operation's colour:\n%q", i, drawing)
+		// The drawing is the one Tuples shows, whatever happened to the tuple. Its
+		// arrow is green, so only red can be looked for.
+		if drawn := viz.Tuple(tupleRef(m.changes[i].TupleKey), m.kvWidth()); !strings.Contains(body, drawn) {
+			t.Errorf("change %d: the tuple is not drawn as in Tuples:\n%q", i, body)
+		} else if code, _, _ := strings.Cut(viz.Fg(want.op, "x"), "x"); want.op == style.Red && strings.Contains(drawn, strings.TrimSuffix(strings.TrimPrefix(code, "\x1b["), "m")) {
+			t.Errorf("change %d: the tuple is in the operation's colour:\n%q", i, drawn)
 		}
 		if strings.Contains(body, objectHeading) {
 			t.Error("the Changes detail lists no other tuples")

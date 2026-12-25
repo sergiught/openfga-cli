@@ -61,7 +61,7 @@ func TestApplyIsTheFourthPane(t *testing.T) {
 	icons.Apply(icons.ModeUnicode)
 	h := applyWs(t, twoRules, &fakeStore{})
 	h.resize(130, 40) // wide enough for the sidebar
-	if v := h.view(); !regexp.MustCompile(`` + icons.I().Change + ` Apply\s+0\b`).MatchString(v) {
+	if v := h.view(); !regexp.MustCompile(`` + icons.I().Change + `\s+Apply\s+0\b`).MatchString(v) {
 		t.Fatalf("no Apply in the sidebar:\n%s", v)
 	}
 	h.press("4")
@@ -521,10 +521,10 @@ func TestNoWriteBeforeConfirm(t *testing.T) {
 	if c == nil {
 		t.Fatalf("a opened no question: %s", h.toastText())
 	}
-	if want := "Apply 2 writes to store acme (" + applyStoreID + ")?"; c.question != want {
-		t.Fatalf("question = %q, want %q", c.question, want)
+	if want := "2 writes to store acme (" + applyStoreID + ")."; c.title != "Apply this plan?" || c.detail != want {
+		t.Fatalf("question = %q / %q, want %q", c.title, c.detail, want)
 	}
-	if keys := c.Keys(); !slices.Equal(keys, []string{"y apply", "n / esc cancel"}) {
+	if keys := c.Keys(); !slices.Equal(keys, []string{"y apply", "esc cancel"}) {
 		t.Fatalf("keys = %v", keys)
 	}
 	h.run()
@@ -562,6 +562,30 @@ func TestEnterEscAndNDoNotConfirm(t *testing.T) {
 	}
 }
 
+// The question says how many writes and to which store, and only a yes sends
+// them: y, or Enter on the Apply button.
+func TestTheApplyQuestionNamesTheWritesAndTheStore(t *testing.T) {
+	for _, tc := range []struct {
+		keys   []string
+		writes int
+	}{{[]string{"y"}, 2}, {[]string{"left", "enter"}, 2}, {[]string{"esc"}, 0}} {
+		store := &fakeStore{}
+		h := teamWs(t, store, added(2))
+		h.planned()
+		h.press("a")
+		h.run()
+		if v := flat(h.view()); h.confirming() == nil || !strings.Contains(v, flat("Apply this plan?")) ||
+			!strings.Contains(v, flat("2 writes to store acme")) || !strings.Contains(v, applyStoreID) {
+			t.Fatalf("the question lacks the writes or the store:\n%s", h.view())
+		}
+		h.press(tc.keys...)
+		h.settleApply()
+		if h.w.overlay != nil || store.written() != tc.writes {
+			t.Fatalf("%v: overlay %v, %d writes, want %d", tc.keys, h.w.overlay != nil, store.written(), tc.writes)
+		}
+	}
+}
+
 func TestYAppliesTheShownPlan(t *testing.T) {
 	store := &fakeStore{}
 	h := teamWs(t, store, added(2))
@@ -574,7 +598,7 @@ func TestYAppliesTheShownPlan(t *testing.T) {
 	if got, want := store.sent(), planWrites(shown); !sameWrites(got, want) {
 		t.Fatalf("sent %+v, want %+v", got, want)
 	}
-	if want := flat("sent 2 writes and 0 deletes across 2 events to store acme"); !strings.Contains(h.toastText(), want) {
+	if want := flat("Sent 2 writes and 0 deletes across 2 events to store acme"); !strings.Contains(h.toastText(), want) {
 		t.Fatalf("toast = %q, want %q", h.toastText(), want)
 	}
 	if h.w.apply.plan != nil || h.w.applying || strings.Contains(h.applyBody(), "applying") {
@@ -609,7 +633,7 @@ func TestChangingTheSelectionDropsThePlan(t *testing.T) {
 		if h.w.apply.plan != nil || h.w.applyCancel != nil {
 			t.Fatalf("%s: the plan stayed (planning %v)", why, h.w.applyCancel != nil)
 		}
-		if want := flat("the plan was dropped: " + why); !strings.Contains(h.toastText(), want) {
+		if want := flat("The plan was dropped: " + why); !strings.Contains(h.toastText(), want) {
 			t.Fatalf("toast = %q, want %q", h.toastText(), want)
 		}
 		h.run() // the toast's timer
@@ -671,7 +695,7 @@ func TestSavingDropsThePlan(t *testing.T) {
 		if h.w.apply.plan != nil {
 			t.Fatalf("%s: the plan stayed", why)
 		}
-		if want := flat("the plan was dropped: " + why); !strings.Contains(h.toastText(), want) {
+		if want := flat("The plan was dropped: " + why); !strings.Contains(h.toastText(), want) {
 			t.Fatalf("toast = %q, want %q", h.toastText(), want)
 		}
 		h.run()
@@ -700,7 +724,7 @@ func TestAnOutsideEditBlocksPlanning(t *testing.T) {
 	writeFile(t, h.w.path, teamRules+"# edited outside\n")
 	h.press("p")
 	h.run()
-	changed := flat("the file changed on disk: ctrl+s reloads it or saves over it")
+	changed := flat("The file changed on disk: ctrl+s reloads it or saves over it")
 	if h.w.applyCancel != nil || h.w.apply.plan != nil || !strings.Contains(h.toastText(), changed) {
 		t.Fatalf("p on a file changed outside: planning %v, plan %v, toast %q",
 			h.w.applyCancel != nil, h.w.apply.plan != nil, h.toastText())
@@ -716,7 +740,7 @@ func TestAnOutsideEditBlocksPlanning(t *testing.T) {
 	if h.w.overlay != nil || h.w.apply.plan != nil {
 		t.Fatalf("a on a file changed outside: overlay %v, plan %v", h.w.overlay != nil, h.w.apply.plan != nil)
 	}
-	if want := flat("the plan was dropped: ") + changed; !strings.Contains(h.toastText(), want) {
+	if want := flat("The plan was dropped: the file changed on disk: ctrl+s reloads it or saves over it"); !strings.Contains(h.toastText(), want) {
 		t.Fatalf("toast = %q, want %q", h.toastText(), want)
 	}
 }
@@ -736,7 +760,7 @@ func TestAStalePlanReplansBeforeConfirm(t *testing.T) {
 	if h.confirming() != nil {
 		t.Fatal("the question opened on a stale plan")
 	}
-	if want := flat("the plan is over five minutes old: planning it again"); !strings.Contains(h.toastText(), want) {
+	if want := flat("The plan is over five minutes old: planning it again"); !strings.Contains(h.toastText(), want) {
 		t.Fatalf("toast = %q, want %q", h.toastText(), want)
 	}
 	h.settleApply()
@@ -833,7 +857,7 @@ func TestAPlanThatGoesStaleUnderTheQuestionIsMadeAgain(t *testing.T) {
 	if h.w.applying || store.written() != 0 {
 		t.Fatalf("y on a stale plan: applying %v, %d writes", h.w.applying, store.written())
 	}
-	if want := flat("the plan is over five minutes old: planning it again"); !strings.Contains(h.toastText(), want) {
+	if want := flat("The plan is over five minutes old: planning it again"); !strings.Contains(h.toastText(), want) {
 		t.Fatalf("toast = %q, want %q", h.toastText(), want)
 	}
 	h.settleApply()
@@ -860,7 +884,7 @@ func TestNothingToChangeRefusesApply(t *testing.T) {
 	}
 	h.press("a")
 	h.run()
-	if h.w.overlay != nil || !strings.Contains(h.toastText(), "nothingtochange") {
+	if h.w.overlay != nil || !strings.Contains(h.toastText(), "Nothingtochange") {
 		t.Fatalf("a with nothing to change: overlay %v, toast %q", h.w.overlay != nil, h.toastText())
 	}
 }
@@ -997,8 +1021,8 @@ func TestAFailedApplyOffersResume(t *testing.T) {
 	if c == nil {
 		t.Fatalf("r opened no question: %s / %s", h.applyBody(), h.toastText())
 	}
-	if want := "Apply 2 writes to store acme (" + applyStoreID + ")?"; c.question != want {
-		t.Fatalf("question = %q, want %q", c.question, want)
+	if want := "2 writes to store acme (" + applyStoreID + ")."; c.title != "Apply this plan?" || c.detail != want {
+		t.Fatalf("question = %q / %q, want %q", c.title, c.detail, want)
 	}
 	h.press("y")
 	h.settleApply()
@@ -1115,6 +1139,7 @@ func TestCtrlCDuringApplyStopsBetweenRequests(t *testing.T) {
 	if h.w.applying || h.w.overlay != nil || h.quit {
 		t.Fatalf("after the stop: applying %v, overlay %v, quit %v", h.w.applying, h.w.overlay != nil, h.quit)
 	}
+	h.resize(130, 40) // on the rail the stop's message takes the badge's place
 	h.applyBadgeIs("✗")
 }
 
@@ -1206,7 +1231,7 @@ func TestSaveIsRefusedWhileApplying(t *testing.T) {
 	<-store.block
 	h.rename(0, "renamed")
 	h.press("ctrl+s")
-	if !strings.Contains(h.toastText(), flat(applyLocksFile)) {
+	if !strings.Contains(h.toastText(), flat("T"+applyLocksFile[1:])) {
 		t.Fatalf("toast = %q", h.toastText())
 	}
 	// The changed-on-disk dialog's ways out are refused the same way.
@@ -1255,6 +1280,7 @@ func (h *wsHarness) keepsTheResumePoint() {
 			h.t.Fatalf("the report lacks %q:\n%s", want, body)
 		}
 	}
+	h.resize(130, 40) // on the rail a message takes the badge's place
 	h.applyBadgeIs("✗")
 	if !slices.Contains(h.w.keys(), "r resume") {
 		h.t.Fatalf("keys = %v", h.w.keys())
@@ -1271,7 +1297,7 @@ func TestAReplanDoesNotAskWhileTyping(t *testing.T) {
 	if h.confirming() != nil {
 		t.Fatal("the question opened over the paste box")
 	}
-	if !strings.Contains(h.toastText(), flat("the plan is ready: a applies it")) {
+	if !strings.Contains(h.toastText(), flat("The plan is ready: a applies it")) {
 		t.Fatalf("toast = %q", h.toastText())
 	}
 	h.typeText("y")
@@ -1292,7 +1318,7 @@ func TestAReplanOnAnotherPaneDoesNotAsk(t *testing.T) {
 	if h.confirming() != nil {
 		t.Fatal("the question opened over the Rules pane")
 	}
-	if !strings.Contains(h.toastText(), flat("the plan is ready: a applies it")) {
+	if !strings.Contains(h.toastText(), flat("The plan is ready: a applies it")) {
 		t.Fatalf("toast = %q", h.toastText())
 	}
 	h.press("4")
@@ -1332,7 +1358,7 @@ func TestNothingJoinsTheListWhileApplying(t *testing.T) {
 	if got := h.eventLabels(); !slices.Equal(got, []string{"paste 1", "paste 2"}) || h.w.apply.selected() != 2 {
 		t.Fatalf("the list changed under the apply: %v, %d selected", got, h.w.apply.selected())
 	}
-	if !strings.Contains(h.toastText(), flat(applyRunning)) {
+	if !strings.Contains(h.toastText(), flat("E"+applyRunning[1:])) {
 		t.Fatalf("toast = %q", h.toastText())
 	}
 	store.block <- struct{}{}
@@ -1458,7 +1484,7 @@ func TestApplyKeyMatchesHintInTheWorkspace(t *testing.T) {
 	}
 	h.press("a")
 	h.run()
-	if h.confirming() != nil || !strings.Contains(h.toastText(), "nothingtochange") {
+	if h.confirming() != nil || !strings.Contains(h.toastText(), "Nothingtochange") {
 		t.Fatalf("a with nothing to change: question %v, toast %q", h.confirming() != nil, h.toastText())
 	}
 

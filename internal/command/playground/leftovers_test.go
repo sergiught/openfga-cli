@@ -118,6 +118,7 @@ func TestTupleDialogsUsePartColours(t *testing.T) {
 		t.Helper()
 		// A field stands on a surface of its own; only the text colour counts.
 		raw = regexp.MustCompile(`\x1b\[48;2;[0-9;]+m`).ReplaceAllString(raw, "")
+		raw = strings.ReplaceAll(raw, "\x1b[1;38;2;", "\x1b[38;2;") // nor does weight
 		for _, p := range parts {
 			// A text input draws its first character apart from the rest.
 			on, _, _ := strings.Cut(viz.Fg(p.c, "|"), "|")
@@ -138,8 +139,8 @@ func TestTupleDialogsUsePartColours(t *testing.T) {
 		t.Fatal("setup: no delete-tuple dialog")
 	}
 	drawn(t, "delete tuple", got.confirmLead(got.confirm))
-	if v := ansi.Strip(got.confirmLead(got.confirm)); !strings.Contains(v, "user:zed auditor document:q3 [office_hours]?") {
-		t.Errorf("delete tuple: the question lost part of the tuple\n%s", v)
+	if v := ansi.Strip(got.confirmLead(got.confirm)); !strings.Contains(v, "user:zed  auditor  document:q3 [office_hours]") {
+		t.Errorf("delete tuple: the dialog lost part of the tuple\n%s", v)
 	}
 
 	m = newTestModel().(Model)
@@ -169,15 +170,15 @@ func TestTupleDialogsUsePartColours(t *testing.T) {
 	}
 }
 
-func TestTestsFooterCountsFilesBeforeARun(t *testing.T) {
+func TestTestsHeadingCountsFilesBeforeARun(t *testing.T) {
 	m := newTestModel().(Model)
 	m.section = secTestResults
 	m.wb.files = []*modeltest.TestFile{{Path: "a.test.yaml", Tests: []modeltest.Test{{Name: "t1"}}}}
-	if got := m.positionText(); got != "file 1/1" {
-		t.Errorf("before a run = %q, want file 1/1", got)
+	if got := m.headingCount(); got != "1 file · 1 test" {
+		t.Errorf("before a run = %q, want 1 file · 1 test", got)
 	}
 	m.wb.results = []modeltest.TestResult{{Name: "a/t1", Passed: true}}
-	if got := m.positionText(); got != "row 1/2" {
-		t.Errorf("after a run = %q, want row 1/2", got)
+	if got := m.headingCount(); got != "1 file · 1 test" {
+		t.Errorf("after a run = %q, want 1 file · 1 test", got)
 	}
 }

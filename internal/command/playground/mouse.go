@@ -206,7 +206,7 @@ func (m Model) leaveTyping() (Model, tea.Cmd) {
 // edits in the DSL editor are asked about first.
 func (m Model) pressSection(to section) (tea.Model, tea.Cmd) {
 	if m.editorOpen && m.modelEdited() {
-		m.confirm = &confirmAction{action: "Discard", subject: "unsaved model edits", run: func(m *Model) tea.Cmd {
+		m.confirm = &confirmAction{title: "Discard the edits?", action: "Discard", detail: "The changes to the model are not applied yet.", run: func(m *Model) tea.Cmd {
 			m.editorOpen, m.editorErr = false, ""
 			nm, cmd := m.pressSection(to)
 			*m = nm.(Model)

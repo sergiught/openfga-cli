@@ -8,7 +8,9 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -147,7 +149,8 @@ func TestUndoWritesTheDeletedTupleBackWithItsCondition(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := &objectStub{}
 			m := deleted(t, sized(t, tuplesModel(t, s, 150, 42, someTuples()...), 150, 42))
-			assert.Contains(t, seen(m), "Undo  u")
+			seen(m)
+			assert.Contains(t, regionIDs(m), "do:undo-tuple")
 			m, cmd := undo(t, m)
 			m, _ = send(t, m, writeAnswer(t, cmd))
 			sent := s.requests()
@@ -156,7 +159,8 @@ func TestUndoWritesTheDeletedTupleBackWithItsCondition(t *testing.T) {
 				assert.Contains(t, last, want)
 			}
 			assert.Nil(t, m.deletedTuple, "one step only")
-			assert.NotContains(t, seen(m), "Undo  u")
+			seen(m)
+			assert.NotContains(t, regionIDs(m), "do:undo-tuple")
 		})
 	}
 }
@@ -179,7 +183,8 @@ func TestSwitchingStoreDropsTheUndo(t *testing.T) {
 	m := deleted(t, sized(t, tuplesModel(t, &objectStub{}, 150, 42, someTuples()...), 150, 42))
 	m.selectStore(openfga.Store{ID: "another", Name: "another"})
 	assert.Nil(t, m.deletedTuple)
-	assert.NotContains(t, seen(m), "Undo  u")
+	seen(m)
+	assert.NotContains(t, regionIDs(m), "do:undo-tuple")
 }
 
 func TestTheServerFilterIsAChipThatClearsIt(t *testing.T) {
@@ -336,5 +341,50 @@ func TestCompactIsOfferedOnlyBesideAPanel(t *testing.T) {
 			offered = offered || c.title == "Hide the side panel"
 		}
 		assert.Equal(t, m.sh.SideBySide(), offered, "at %v", size)
+	}
+}
+
+func TestTheFooterOpensAndClosesTheDetailsWithEnter(t *testing.T) {
+	m := sized(t, tuplesModel(t, &objectStub{}, 150, 42, someTuples()...), 150, 42)
+	if m.panelShown() {
+		require.Contains(t, m.statusKeys(), "↵ close details")
+		m = press(t, m, "enter")
+	}
+	require.False(t, m.panelShown())
+	assert.Contains(t, m.statusKeys(), "↵ open details")
+
+	m = press(t, m, "enter")
+	require.True(t, m.panelShown(), seen(m))
+	assert.NotContains(t, m.statusKeys(), "↵ open details")
+	assert.Contains(t, m.statusKeys(), "↵ close details")
+
+	m = press(t, m, "enter")
+	assert.False(t, m.panelShown(), seen(m))
+	assert.Contains(t, m.statusKeys(), "↵ open details")
+}
+
+func TestTheTupleDeleteQuestionShowsTheTupleAndTakesAPress(t *testing.T) {
+	s := &objectStub{}
+	m := sized(t, tuplesModel(t, s, 100, 30, someTuples()...), 100, 30)
+	k, ok := m.selectedTuple()
+	require.True(t, ok)
+	m = press(t, m, "d")
+	require.NotNil(t, m.confirm)
+	title, body := m.dialogContent()
+	assert.Equal(t, "Delete this tuple?", title)
+	for _, want := range []string{k.User, k.Relation, k.Object} {
+		assert.Contains(t, ansi.Strip(body), want)
+	}
+	assert.Contains(t, seen(m), "Delete this tuple?")
+
+	x, y := cellOf(t, m, "y delete")
+	m.guard = hit.Repeat{}
+	m, cmd := send(t, m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	require.Nil(t, m.confirm, seen(m))
+	writeAnswer(t, cmd)
+	sent := s.requests()
+	require.NotEmpty(t, sent)
+	for _, want := range []string{`"deletes"`, k.User, k.Relation, k.Object} {
+		assert.Contains(t, sent[len(sent)-1], want)
 	}
 }

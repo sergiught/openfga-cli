@@ -75,7 +75,7 @@ func TestNoTupleCountBeforeTheFirstLoadLands(t *testing.T) {
 		t.Errorf("status = %q", got)
 	}
 	m, _ = send(t, m, tuplesLoadedMsg{storeID: m.storeID, gen: m.tuplesGen})
-	if got := m.sectionStatus(); got != "0 tuples" {
+	if got := m.sectionStatus(); got != "0" {
 		t.Errorf("status after the load = %q", got)
 	}
 }

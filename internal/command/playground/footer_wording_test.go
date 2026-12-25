@@ -7,8 +7,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 // statusRow is the frame's last line, the shell's status row.
@@ -67,8 +71,8 @@ func TestHelpFooterSingleLineNoZeroMore(t *testing.T) {
 
 func TestDialogOpenHidesSectionCounters(t *testing.T) {
 	m := helpModel(110, 32, secTuples)
-	if got := statusRow(m); !strings.Contains(got, "tuple 1/1") {
-		t.Fatalf("fixture: status row without a dialog lacks the counter: %q", got)
+	if got := statusRow(m); !strings.Contains(got, "a add") {
+		t.Fatalf("fixture: status row without a dialog lacks the section's keys: %q", got)
 	}
 	open := map[string]func(Model) Model{
 		"help":    func(m Model) Model { m.helpOpen = true; return m },
@@ -90,8 +94,8 @@ func TestDialogOpenHidesSectionCounters(t *testing.T) {
 				t.Fatalf("%s/%v: no dialog open", name, sec)
 			}
 			row := statusRow(mm)
-			if regexp.MustCompile(`\d+/\d+|types|scroll ·`).MatchString(row) {
-				t.Errorf("%s/%v: status row keeps a counter or scroll cue: %q", name, sec, row)
+			if regexp.MustCompile(`\d+/\d+|types|scroll ·|a add|e edit|\? help`).MatchString(row) {
+				t.Errorf("%s/%v: status row keeps a counter, a scroll cue or a section key: %q", name, sec, row)
 			}
 		}
 	}
@@ -101,7 +105,7 @@ func TestConfirmFooterMatchesDialogVerbs(t *testing.T) {
 	m := helpModel(110, 32, secTuples)
 	m.confirm = &confirmAction{action: "Delete", subject: "x"}
 	row := statusRow(m)
-	for _, want := range []string{"y confirm", "n cancel"} {
+	for _, want := range []string{"y delete", "esc cancel"} {
 		if !strings.Contains(row, want) {
 			t.Errorf("status row lacks %q: %q", want, row)
 		}
@@ -111,6 +115,9 @@ func TestConfirmFooterMatchesDialogVerbs(t *testing.T) {
 	}
 	if body := strings.Join(boxText(m), " "); !strings.Contains(body, "Delete") || !strings.Contains(body, "Cancel") {
 		t.Errorf("dialog lost its buttons: %q", body)
+	}
+	if press(t, m, "n").confirm != nil {
+		t.Error("n should still answer no")
 	}
 }
 
@@ -131,8 +138,9 @@ func TestPickerFooterMatchesDialogVerbs(t *testing.T) {
 				t.Errorf("%s: status row lacks %q: %q", tc.name, want, row)
 			}
 		}
-		if body := strings.Join(boxText(m), " "); !strings.Contains(body, "↑↓ choose · / filter") || !strings.Contains(body, "Cancel") {
-			t.Errorf("%s: dialog hint: %q", tc.name, body)
+		button := strings.ToUpper(tc.verb[:1]) + tc.verb[1:]
+		if body := strings.Join(boxText(m), " "); strings.Contains(body, "↑↓ choose") || !strings.Contains(body, button) || !strings.Contains(body, "Cancel") {
+			t.Errorf("%s: want its buttons and no hint line: %q", tc.name, body)
 		}
 	}
 }
@@ -143,7 +151,7 @@ func TestHelpRowsMatchBindings(t *testing.T) {
 			regexp.MustCompile(`(?m)`+regexp.QuoteMeta(key)+`\s{2,}`+regexp.QuoteMeta(label)).MatchString(help)
 	}
 	global := ansi.Strip(helpModel(80, 32, secTuples).helpBody())
-	for _, r := range [][2]string{{"esc / q", "back to sections; clears a filter first"}, {"↵ / l / →", "open the section"}} {
+	for _, r := range [][2]string{{"esc / q", "back, after clearing a filter"}, {"↵ / l / →", "open the section"}} {
 		if !row(global, r[0], r[1]) {
 			t.Errorf("global help lacks %q -> %q:\n%s", r[0], r[1], global)
 		}
@@ -176,7 +184,7 @@ func TestModelFooterScrollAndPan(t *testing.T) {
 func TestFilterAppliedFooterSaysClearFilter(t *testing.T) {
 	m := helpModel(140, 32, secTuples)
 	m.focus = shell.FocusPanel
-	if keys := strings.Join(m.statusKeys(), "|"); !strings.Contains(keys, "esc back") {
+	if keys := strings.Join(m.statusKeys(), "|"); !strings.Contains(keys, "/ filter") || strings.Contains(keys, "esc clear filter") {
 		t.Fatalf("fixture: keys without a filter = %q", keys)
 	}
 	m.tuplesList.Model.SetFilterText("anne")
@@ -231,6 +239,30 @@ func TestSidebarFooterListsOnlyLiveKeys(t *testing.T) {
 				got.apiLogTab == m.apiLogTab && !got.modelPicking && !got.historyPicking {
 				t.Errorf("%s: advertised %q %s did nothing when sent", sectionNames[sec], a.Key, a.Label)
 			}
+		}
+	}
+}
+
+// The message shares the row with the hints: it takes the right end, and a hint
+// that has no room beside it is left out whole.
+func TestAShortMessageLeavesEveryHintWhole(t *testing.T) {
+	const message = "Copied the question to share"
+	gap := regexp.MustCompile(`\s{2,}`)
+	for _, w := range []int{80, 110, 150} {
+		m := playground(t, w, 30)
+		m = press(t, m, "4")
+		m, _ = send(t, m, tuplesLoadedMsg{storeID: m.storeID, gen: m.tuplesGen, tuples: someTuples()})
+		m.toasts.Push(toast.Success, message)
+
+		row := strings.TrimRight(statusRow(m), " ")
+		require.True(t, strings.HasSuffix(row, message), "%d: %q", w, row)
+
+		whole := append(m.statusKeys(), "? help", "? more")
+		left := strings.TrimSpace(strings.TrimSuffix(row, icons.I().Check+" "+message))
+		hints := gap.Split(left, -1)
+		assert.Greater(t, len(hints), 1, "%d: %q", w, row)
+		for _, h := range hints {
+			assert.Contains(t, whole, h, "%d: %q", w, row)
 		}
 	}
 }

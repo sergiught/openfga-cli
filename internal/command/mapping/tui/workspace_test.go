@@ -16,6 +16,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 // twoRules is a valid mapping with a comment, two rules and one test, whose
@@ -133,7 +134,7 @@ func TestCtrlCAsksEvenWhileTyping(t *testing.T) {
 	if _, ok := h.w.overlay.top().(*quitPrompt); !ok {
 		t.Fatalf("overlay is %T, want the quit prompt", h.w.overlay.top())
 	}
-	if !strings.Contains(h.view(), "Unsaved edits") {
+	if !strings.Contains(h.view(), "Save before you quit?") {
 		t.Fatalf("the prompt is not on screen:\n%s", h.view())
 	}
 	h.press("esc")
@@ -153,7 +154,7 @@ func TestEscAtTheRootFocusesTheSidebar(t *testing.T) {
 		t.Fatalf("esc on the spoke: focus = %d, depth = %d; want back on the rules, panel focused",
 			h.w.focus, h.w.stacks[paneRules].Depth())
 	}
-	if keys := strings.Join(h.w.keys(), "|"); !strings.Contains(keys, "esc sidebar") || strings.Contains(keys, "esc quit") {
+	if keys := strings.Join(h.w.paneKeys(), "|"); !strings.Contains(keys, "esc sidebar") || strings.Contains(keys, "esc quit") {
 		t.Fatalf("at the root the keys read %q, want esc to name the sidebar", keys)
 	}
 	h.press("esc")
@@ -173,6 +174,10 @@ func TestEscAtTheRootFocusesTheSidebar(t *testing.T) {
 func TestAnEditShowsTheDotAndTheDebounceRunsOnce(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.press("d", "y") // delete the first rule
+	if !strings.Contains(h.view(), "● Rules") {
+		t.Fatalf("an edit shows no dot beside the pane:\n%s", h.view())
+	}
+	h.w.toasts = toast.New() // its message has the status row until it expires
 	if !strings.Contains(h.view(), "● unsaved") {
 		t.Fatalf("an edit shows no dot:\n%s", h.view())
 	}
@@ -230,7 +235,7 @@ func TestQuitWhenDirtyAsks(t *testing.T) {
 		t.Fatalf("q on unsaved edits: asked = %v, quit = %v", h.w.overlay != nil, h.quit)
 	}
 	v := strings.Join(strings.Fields(h.view()), " ")
-	for _, want := range []string{"Unsaved edits", "Save Discard ❯ Cancel esc"} {
+	for _, want := range []string{"Save before you quit?", "Save Discard ❯ Cancel", "esc cancel"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("the prompt lacks %q:\n%s", want, v)
 		}
@@ -349,7 +354,7 @@ func TestJumpOpensTheSection(t *testing.T) {
 func TestPreviewShowsBesideAtWideWidthsOnly(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.resize(160, 40)
-	if v := h.view(); !strings.Contains(v, "preview") {
+	if v := h.view(); !strings.Contains(v, "Preview") {
 		t.Fatalf("no preview at 160 columns:\n%s", v)
 	}
 	h.press("d") // a dialog is drawn over the frame, which keeps its shape
@@ -358,7 +363,7 @@ func TestPreviewShowsBesideAtWideWidthsOnly(t *testing.T) {
 	}
 	h.press("n")
 	h.resize(105, 40)
-	if v := h.view(); strings.Contains(v, "preview") {
+	if v := h.view(); h.w.previewShown() || strings.Contains(v, "Preview") {
 		t.Fatalf("a preview at 105 columns, where the main pane is under 100:\n%s", v)
 	}
 	h.resize(100, 16)
@@ -448,7 +453,7 @@ func TestConfirmOnlyYConfirms(t *testing.T) {
 		}
 	}
 	h := newHarness(t, &mapping.Document{}, nil, open)
-	if keys := strings.Join(h.st.Keys(), " · "); keys != "y reload · n / esc cancel" {
+	if keys := strings.Join(h.st.Keys(), " · "); keys != "y reload · esc cancel" {
 		t.Fatalf("keys = %q", keys)
 	}
 	if v := plain(h.view(40, 5)); !strings.Contains(v, "Discard your edits?") {
@@ -988,7 +993,7 @@ func TestPaneListsStartUnderTheHeading(t *testing.T) {
 						rows[i] = ansi.TruncateLeft(r, mx-1, "") // nor the sidebar or rail
 					}
 					from := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, tc.title) })
-					n := slices.IndexFunc(rows[max(from, 0):], func(r string) bool { return strings.HasPrefix(strings.TrimSpace(r), "┃") })
+					n := slices.IndexFunc(rows[max(from, 0):], func(r string) bool { return strings.HasPrefix(strings.TrimSpace(r), "▎") })
 					if from < 0 || n < 0 {
 						t.Fatalf("no heading, or no selected item under it:\n%s", h.view())
 					}
@@ -998,6 +1003,10 @@ func TestPaneListsStartUnderTheHeading(t *testing.T) {
 				before, want := above(), 2 // the title and the air under it
 				if size[1] < 30 {
 					want = 1 // a short terminal has no air
+				}
+				// A wide enough list is a table, with its header row.
+				if w, _ := h.w.mainSize(); w >= tableFrom && h.w.active != paneCheck {
+					want++
 				}
 				first, below, _ := strings.Cut(sub, "\n\n")
 				if !strings.Contains(before[0], first) {
@@ -1020,7 +1029,7 @@ func TestPaneListsStartUnderTheHeading(t *testing.T) {
 				h.press("/")
 				h.typeText(tc.typed)
 				h.run()
-				if got := above(); len(got) != len(before) || !strings.Contains(got[0], "filter: "+tc.typed) {
+				if got := above(); len(got) != len(before) || !strings.Contains(got[0], "/ "+tc.typed) {
 					t.Errorf("filtering moved the list from row %d to %d, or does not show beside the title:\n%s", len(before), len(got), h.view())
 				}
 			})

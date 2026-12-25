@@ -31,7 +31,7 @@ func TestCheckRowsJumpToTheRule(t *testing.T) {
 			t.Fatalf("view lacks %q:\n%s", want, v)
 		}
 	}
-	if _, sub := h.top().(headed).heading(); sub != "model.fga · m change" {
+	if _, sub := h.top().(headed).heading(); sub != "against model.fga" {
 		t.Fatalf("subtitle = %q", sub)
 	}
 	h.press("enter") // the document row does nothing

@@ -138,9 +138,9 @@ func TestQueryFinishedToastNamesTheVerdict(t *testing.T) {
 	for _, ok := range []bool{true, false} {
 		m := queryAt(t, 110, 32, false)
 		m.section = secTuples // in Tuple Queries the answer itself is on screen
-		want := "query complete: DENIED"
+		want := "Query complete: DENIED"
 		if ok {
-			want = "query complete: ALLOWED"
+			want = "Query complete: ALLOWED"
 		}
 		tm, _ := m.Update(queryResultMsg{mode: "check", badge: true, ok: ok, vals: [3]string{"user:anne", "viewer", "document:roadmap"}})
 		if got := ansi.Strip(tm.(Model).toasts.View()); !strings.Contains(got, want) {

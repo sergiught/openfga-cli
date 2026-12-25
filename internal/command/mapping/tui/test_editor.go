@@ -58,6 +58,7 @@ func (c *testEditor) sync() {
 	c.res = RunSavedTests(c.s.Ctx, c.s.Doc)
 	c.items, c.refs = c.rows()
 	c.hub = picker.New(c.items)
+	c.hub.Columns = true
 	c.hub.SetName("hub")
 	c.hub.SetCursor(cursor)
 }
@@ -198,24 +199,24 @@ func (c *testEditor) key(k tea.KeyPressMsg) {
 			c.s.post(toastMsg{text: style.SanitizeTerminal("can't reset: " + err.Error()), err: true})
 			return
 		}
-		c.askToReplace(next, "Reset test", "Replace what this test expects with what the mapping produces now?", "reset")
+		c.askToReplace(next, "Reset this test?", "It will expect what the mapping produces now.", "reset")
 	case "n":
 		// A test expecting nothing is a negative test: this event must not
 		// produce anything.
-		c.askToReplace(mapping.TestCase{}, "Expect nothing", "Remove what this test expects, so that its event must produce nothing?", "remove")
+		c.askToReplace(mapping.TestCase{}, "Expect nothing?", "What this test expects is removed: its event must produce nothing.", "remove")
 	}
 }
 
 // askToReplace is setExpectations, asked about first when it would drop
 // expectations: undo does not bring them back.
-func (c *testEditor) askToReplace(next mapping.TestCase, title, question, verb string) {
+func (c *testEditor) askToReplace(next mapping.TestCase, title, detail, verb string) {
 	tc := c.test()
 	if sameExpectations(*tc, next) || len(tc.ExpectTuples)+len(tc.ExpectTupleFilters) == 0 {
 		c.setExpectations(next)
 		return
 	}
 	c.next = &next
-	c.s.post(openMsg{c: newConfirm(c.s, title, question, verb)})
+	c.s.post(openMsg{c: newConfirm(c.s, title, detail, verb)})
 }
 
 // setInput replaces the test's event and leaves its expectations alone: the

@@ -411,7 +411,7 @@ func (w *workspace) settle(p pane, out Outcome) tea.Cmd {
 	var cmds []tea.Cmd
 	for _, t := range out.Toasts {
 		if d := w.sess.undo; d != nil && t.Text == d.deletedToast() {
-			cmds = append(cmds, w.toasts.PushKeyed(undoKey, toast.Info, t.Text))
+			cmds = append(cmds, w.toasts.PushKeyed(undoKey, toast.Success, t.Text))
 			continue
 		}
 		cmds = append(cmds, w.toast(t.Text, t.Err))
@@ -499,8 +499,8 @@ func (w *workspace) jump(j Jump) tea.Cmd {
 	if w.loadErr != nil {
 		return nil // the findings are the file's, and nothing is loaded to show
 	}
-	if title, question, yes := heldInput(w.stacks[paneRules]); title != "" {
-		return w.openOverlay(newStack(w.sess, newConfirm(w.sess, title, question, yes)), func(result any) tea.Cmd {
+	if title, detail, yes := heldInput(w.stacks[paneRules]); title != "" {
+		return w.openOverlay(newStack(w.sess, newConfirm(w.sess, title, detail, yes)), func(result any) tea.Cmd {
 			if result != true {
 				return nil
 			}
@@ -513,19 +513,22 @@ func (w *workspace) jump(j Jump) tea.Cmd {
 // heldInput is the question to ask before dropping stacks that hold input no
 // save keeps: a rule being added, or text in a paste box. An empty title is
 // nothing to ask about.
-func heldInput(stacks ...*Stack) (title, question, yes string) {
+func heldInput(stacks ...*Stack) (title, detail, yes string) {
 	for _, st := range stacks {
 		if st != nil && st.holdsNewRule() {
-			return "Leave new rule", "Drop the rule you were adding?", "drop"
+			return "Drop the new rule?", "The rule you were adding is not finished yet.", "drop"
 		}
 	}
 	for _, st := range stacks {
 		if st != nil && st.holdsPaste() {
-			return "Discard paste", "Discard the pasted text?", "discard"
+			return discardPaste, discardPasteDetail, "discard"
 		}
 	}
 	return "", "", ""
 }
+
+// The question before pasted text is dropped.
+const discardPaste, discardPasteDetail = "Discard the pasted text?", "Nothing has read it yet."
 
 // goTo is jump past its questions.
 func (w *workspace) goTo(j Jump) tea.Cmd {
@@ -725,6 +728,11 @@ func (w *workspace) toast(text string, err bool) tea.Cmd {
 		level = toast.Error
 	}
 	return w.toasts.Push(level, style.SanitizeTerminal(text))
+}
+
+// done says that something the reader asked for has happened.
+func (w *workspace) done(text string) tea.Cmd {
+	return w.toasts.Push(toast.Success, style.SanitizeTerminal(text))
 }
 
 // rebuild recreates every pane stack and the preview from w.doc, for a

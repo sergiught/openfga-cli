@@ -75,6 +75,7 @@ func newStart(s *Session, opts Options) *start {
 		dir = abs
 	}
 	l := uilist.New()
+	l.HideTitleBar()
 	l.SetName("start")
 	l.SetFilterPlaceholder("filter files")
 	l.SetCompact(true)
@@ -101,6 +102,9 @@ func (c *start) scan() {
 func (c *start) fill() {
 	var items []uilist.Item
 	heading := func(text string) {
+		if len(items) > 0 {
+			items = append(items, uilist.Item{Filter: headingFilter, Heading: true})
+		}
 		items = append(items, uilist.Item{TitleText: style.Faint.Render(text), Filter: headingFilter, Heading: true})
 	}
 	add := func(title, id string) {
@@ -134,7 +138,7 @@ func (c *start) fill() {
 		heading("FOUND HERE")
 	}
 	for _, f := range found {
-		add(fmt.Sprintf("%s · %s", style.SanitizeTerminal(f.path), mapping.Plural(f.rules, "rule")), filepath.Join(c.dir, f.path))
+		add(style.SanitizeTerminal(f.path)+"  "+mapping.Plural(f.rules, "rule"), filepath.Join(c.dir, f.path))
 	}
 
 	heading("NEW")
@@ -165,14 +169,14 @@ func recentPath(path, dir, home string) string {
 	return style.SanitizeTerminal(shown)
 }
 
-// recentRow is "path · N rules", or the path alone for a file that is not a
+// recentRow is "path  N rules", or the path alone for a file that is not a
 // mapping (it still opens, in load-error mode, which says why). A row wider
 // than w drops the path's leading folders for "…", so the file's name and
 // rule count stay on screen; w < 1 is no limit.
 func recentRow(shown string, rules int, mapped bool, w int) string {
 	suffix := ""
 	if mapped {
-		suffix = " · " + mapping.Plural(rules, "rule")
+		suffix = "  " + mapping.Plural(rules, "rule")
 	}
 	sep := string(filepath.Separator)
 	segs := strings.Split(shown, sep)
@@ -350,10 +354,12 @@ func (c *start) Keys() []string {
 }
 
 func (c *start) heading() (string, string) {
-	return "Mappings", "Open a mapping file, or start a new one"
+	return "Mappings", "open a mapping file, or start a new one"
 }
 
 func (c *start) filtering() bool { return c.list.SettingFilter() }
+
+func (c *start) filterView(w int) string { return c.list.FilterView(w) }
 
 // startScreen hosts start and the components it opens: the program until a
 // file is chosen.
@@ -458,6 +464,10 @@ func (h *startScreen) View() string {
 	h.sh.SetSidebar(nil)
 	h.sh.SetBrand(h.opts.Version, h.opts.Server)
 	h.sh.SetMain(icons.ASCII(strings.Join(h.st.Titles(), " › ")), h.body())
+	beside, _ := h.subtitle()
+	h.sh.SetMainSubtitle(beside)
+	h.sh.SetMainFilter(h.st.Filter())
+	h.sh.SetMainFilterTyping(h.st.Filtering())
 	keys := h.st.Keys()
 	if !h.st.Typing() {
 		keys = append(keys, "? help")
@@ -466,13 +476,14 @@ func (h *startScreen) View() string {
 		keys = []string{helpCloseHint}
 	}
 	h.sh.SetStatus(shell.Status{Keys: keys})
-	h.sh.SetCommandBar(shell.CommandBar{Dim: true})
+	h.sh.SetCommandBar(shell.CommandBar{Prompt: "Pick a mapping file to begin", Dim: true})
 	h.sh.SetDialog("", "")
 	if h.help {
 		h.sh.SetDialog("Keys", h.helpBody())
 		h.sh.SetDialogButtons(helpButtons)
 	}
 	h.sh.SetToast(h.toasts.View())
+	h.sh.SetMessage(h.toasts.Line())
 	h.sh.SetFocus(shell.FocusPanel)
 	return h.sh.View()
 }
@@ -497,9 +508,24 @@ func (h *startScreen) helpBody() string {
 	return strings.Join(lines, "\n")
 }
 
-// head is what stands above the component: its subtitle.
+// subtitle is the component's, beside the title when it is one line that fits
+// there and above the component otherwise.
+func (h *startScreen) subtitle() (beside, below string) {
+	_, sub := h.st.Heading()
+	mw, _ := h.sh.MainSize()
+	need := lipgloss.Width(strings.Join(h.st.Titles(), " › ")) + 2 + lipgloss.Width(sub)
+	if h.st.Filter() != nil {
+		need += filterRoom
+	}
+	if strings.Contains(sub, "\n") || need > mw {
+		return "", sub
+	}
+	return sub, ""
+}
+
+// head is what stands above the component.
 func (h *startScreen) head(mw int) string {
-	if _, sub := h.st.Heading(); sub != "" {
+	if _, sub := h.subtitle(); sub != "" {
 		return style.Subtitle.Width(mw).Render(sub) + "\n\n"
 	}
 	return ""

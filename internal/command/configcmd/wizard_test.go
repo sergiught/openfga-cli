@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/zalando/go-keyring"
 
 	"github.com/sergiught/go-openfga/openfga"
@@ -1328,5 +1331,36 @@ func TestWizardReviewSanitizesTheStoreName(t *testing.T) {
 	m.values.storeID = "01S1"
 	if got := m.storeLabel(); got != "evil · 01S1" {
 		t.Fatalf("label = %q", got)
+	}
+}
+
+// Each step is a card like the dialogs': its border unbroken at every size, the
+// title followed by slashes, and the buttons at the right with room beneath.
+func TestTheWizardIsACard(t *testing.T) {
+	for _, size := range [][2]int{{44, 16}, {60, 20}, {90, 30}, {150, 42}} {
+		m := newTestWizard(&fakeProber{})
+		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		rows := strings.Split(ansi.Strip(m.viewString()), "\n")
+		top := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, "╭") })
+		foot := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, "╰") })
+		require.Truef(t, top >= 0 && foot > top, "%v: no card", size)
+		left := ansi.StringWidth(rows[top][:strings.Index(rows[top], "╭")])
+		right := ansi.StringWidth(rows[top][:strings.Index(rows[top], "╮")])
+		assert.Equalf(t, m.contentWidth()+3, right-left, "%v: width", size)
+		buttons := -1
+		for y := top + 1; y < foot; y++ {
+			assert.Equalf(t, "│", ansi.Cut(rows[y], left, left+1), "%v: row %d", size, y)
+			assert.Equalf(t, "│", ansi.Cut(rows[y], right, right+1), "%v: row %d", size, y)
+			if strings.Contains(rows[y], "  Begin  ") {
+				buttons = y
+			}
+		}
+		assert.Containsf(t, strings.Join(rows[top:foot], "\n"), " ╱╱╱", "%v: title", size)
+		require.Positivef(t, buttons, "%v: buttons", size)
+		end := strings.TrimRight(ansi.Cut(rows[buttons], left+1, right), " ")
+		assert.Truef(t, strings.HasSuffix(end, "Begin"), "%v: %q", size, end)
+		if size[1] >= 30 {
+			assert.Emptyf(t, strings.Trim(ansi.Cut(rows[foot-1], left+1, right), " "), "%v: no room under the buttons", size)
+		}
 	}
 }

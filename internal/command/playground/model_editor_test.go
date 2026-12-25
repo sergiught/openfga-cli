@@ -132,7 +132,8 @@ func TestNavClickWithModelEditorOpen(t *testing.T) {
 		}
 		assert.Equal(t, secModel, m.section, "unsaved edits keep the section")
 		assert.True(t, m.editorOpen, "a nav click is not a discard")
-		assert.Contains(t, seen(m), "unsaved model edits")
+		assert.Contains(t, seen(m), "Discard the edits?")
+		assert.Contains(t, seen(m), "The changes to the model are not applied yet.")
 	}
 }
 

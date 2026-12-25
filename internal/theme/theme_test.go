@@ -16,8 +16,8 @@ func TestAuroraRegisteredAndDefault(t *testing.T) {
 	if !ok {
 		t.Fatal(`Get("aurora") not found`)
 	}
-	if a.GradStartHex != "#00FAFF" || a.GradEndHex != "#8BFF95" {
-		t.Errorf("aurora gradient = %q→%q, want #00FAFF→#8BFF95", a.GradStartHex, a.GradEndHex)
+	if a.GradStartHex != "#43D9E4" || a.GradEndHex != "#86EDA0" {
+		t.Errorf("aurora gradient = %q→%q, want #43D9E4→#86EDA0", a.GradStartHex, a.GradEndHex)
 	}
 	if Default().Name != "aurora" {
 		t.Errorf("Default().Name = %q, want aurora", Default().Name)
@@ -118,7 +118,7 @@ func TestLightVariantContrast(t *testing.T) {
 		}
 		accents := map[string]color.Color{
 			"Primary": th.Primary, "Secondary": th.Secondary, "Accent": th.Accent, "Keyword": th.Keyword,
-			"Violet": th.Violet, "Magenta": th.Magenta, "Orange": th.Orange, "Connected": th.Connected,
+			"Violet": th.Violet, "Magenta": th.Magenta, "Orange": th.Orange,
 			"Success": th.Success, "Warning": th.Warning, "Error": th.Error, "Info": th.Info,
 		}
 		for an, c := range accents {

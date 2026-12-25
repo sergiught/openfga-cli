@@ -2,6 +2,8 @@ package picker
 
 import (
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -14,6 +16,10 @@ import (
 // to half the window.
 const menuChoices = 8
 
+// menuPad is the blanks either side of a menu's rows. Its title stands one cell
+// in, and the headings of its groups two.
+const menuPad = 3
+
 // Menu is the inside of a command menu: a title row, p's rows in v's window and
 // the lines of note under them. It takes half lines, more if that holds too few
 // choices, and never more than room.
@@ -22,15 +28,14 @@ func Menu(v *View, p *Picker, title, note string, width, half, room int) string 
 	var notes []string
 	if note != "" && room > 1 {
 		for _, l := range strings.Split(note, "\n") {
-			notes = append(notes, lipgloss.NewStyle().Foreground(style.Faintc).Render(Clamp(l, width)))
+			notes = append(notes, lipgloss.NewStyle().Foreground(style.Faintc).Render("  "+Clamp(l, width-4)))
 		}
 		notes = notes[:min(len(notes), room-1)]
 	}
 	need := len(notes) + choiceLines(p, width)
 	var head []string
 	if room >= 6 {
-		head = []string{lipgloss.NewStyle().Bold(true).Foreground(style.Primary).Render(title) + " " +
-			widget.Filler(width-lipgloss.Width(title)-1, style.Primary)}
+		head = []string{" " + style.Gradient(title) + " " + widget.BrandFiller(max(width-lipgloss.Width(title)-3, 0)) + " "}
 		// The empty row under it goes before a choice does.
 		if need+2 <= room {
 			head = append(head, "")
@@ -64,26 +69,51 @@ func choiceLines(p *Picker, width int) int {
 }
 
 // menuRow is a choice of a menu: its name, cut before its key is, and the key
-// at the right edge. The highlighted one is filled like a list's selected row.
-func menuRow(it Item, selected bool, width int) string {
-	key, keyW := "", 0
+// near the right edge, the words searched for underlined. The highlighted one is
+// a solid bar.
+func menuRow(it Item, find []string, selected bool, width int) string {
+	keyW := 0
 	if it.Key != "" {
-		keyW = lipgloss.Width(it.Key) + 2
-		key = lipgloss.NewStyle().Foreground(style.Faintc).Render(it.Key)
+		keyW = lipgloss.Width(it.Key) + 1
 	}
-	room := max(width-2-keyW, 1)
+	room := max(width-2*menuPad-keyW, 1)
 	name := ansi.Truncate(it.Title, room, "…")
-	mark, look := "  ", lipgloss.NewStyle().Foreground(style.Fg)
+	look := lipgloss.NewStyle().Foreground(style.Fg)
+	mark := lipgloss.NewStyle().Foreground(style.Primary).Bold(true).Underline(true)
+	key := lipgloss.NewStyle().Foreground(style.Faintc)
+	pad := lipgloss.NewStyle()
 	if selected {
-		mark = lipgloss.NewStyle().Foreground(style.Primary).Render("▌ ")
-		look = look.Bold(true).Foreground(style.Primary)
+		pad = pad.Foreground(style.OnAccent).Background(style.Primary)
+		if style.Active.Name == "mono" {
+			pad = lipgloss.NewStyle().Reverse(true)
+		}
+		name = ansi.Strip(name)
+		look, key = pad.Bold(true), pad
+		mark = look.Underline(true)
 	}
-	line := mark + look.Render(name)
-	if key != "" {
-		line += strings.Repeat(" ", max(room-lipgloss.Width(name), 0)+1) + key + " "
+	gap := max(width-2*menuPad-lipgloss.Width(name)-lipgloss.Width(it.Key), 0)
+	return pad.Render(strings.Repeat(" ", menuPad)) + paintFound(name, find, look, mark) +
+		pad.Render(strings.Repeat(" ", gap)) + key.Render(it.Key) + pad.Render(strings.Repeat(" ", menuPad))
+}
+
+// paintFound writes name in look, and the first place of each word of find in
+// mark. A name with colours of its own keeps them.
+func paintFound(name string, find []string, look, mark lipgloss.Style) string {
+	if strings.ContainsRune(name, ansi.ESC) {
+		return look.Render(name)
 	}
-	if !selected {
-		return line
+	lower := []rune(strings.Map(unicode.ToLower, name))
+	var at []int
+	for _, w := range find {
+		if before, _, ok := strings.Cut(string(lower), w); ok && w != "" {
+			from := utf8.RuneCountInString(before)
+			for i := range utf8.RuneCountInString(w) {
+				at = append(at, from+i)
+			}
+		}
 	}
-	return style.TintRows(line, width, style.SelectionTint(true))
+	if len(at) == 0 {
+		return look.Render(name)
+	}
+	return lipgloss.StyleRunes(name, at, mark, look)
 }

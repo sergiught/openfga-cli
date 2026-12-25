@@ -2,7 +2,6 @@ package tui
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
@@ -11,14 +10,6 @@ import (
 )
 
 func footerKeys(h *wsHarness) []string { return h.w.keys() }
-
-func actionKeys(h *wsHarness) []string {
-	var out []string
-	for _, a := range h.w.actions(h.w.keys()) {
-		out = append(out, a.Key+" "+a.Label)
-	}
-	return out
-}
 
 func wantKeys(t *testing.T, label string, got []string, want ...string) {
 	t.Helper()
@@ -62,13 +53,16 @@ func TestTestsFilterTypingFooter(t *testing.T) {
 
 func TestCtrlTHintOnlyWhenItWorks(t *testing.T) {
 	h := loadedWs(t, twoRules)
+	// The preview's own header offers it, to press, and the palette lists it:
+	// the status row does not.
 	ctrlT := func() bool {
-		for _, k := range actionKeys(h) {
-			if strings.HasPrefix(k, "ctrl+t") {
-				return true
-			}
+		h.view()
+		_, drawn := h.w.sh.Regions().Find("key:ctrl+t")
+		listed := slices.ContainsFunc(h.w.paneActions(), func(a action) bool { return a.key == "ctrl+t" })
+		if drawn != listed {
+			t.Errorf("ctrl+t drawn %v, in the palette %v", drawn, listed)
 		}
-		return false
+		return drawn || listed
 	}
 	works := h.w.previewShown()
 	if works {
@@ -78,15 +72,15 @@ func TestCtrlTHintOnlyWhenItWorks(t *testing.T) {
 		t.Fatal("fixture: the preview should have something to switch to on Rules")
 	}
 	if !ctrlT() {
-		t.Errorf("Rules with a preview: ctrl+t missing from %q", actionKeys(h))
+		t.Error("Rules with a preview does not offer ctrl+t")
 	}
 	h.press("3")
 	if ctrlT() {
-		t.Errorf("Tests pane offers ctrl+t: %q", actionKeys(h))
+		t.Error("Tests pane offers ctrl+t")
 	}
 	h.press("4")
 	if ctrlT() {
-		t.Errorf("Apply pane offers ctrl+t: %q", actionKeys(h))
+		t.Error("Apply pane offers ctrl+t")
 	}
 	h.resize(80, 24) // no room for the preview
 	h.press("1")
@@ -94,7 +88,7 @@ func TestCtrlTHintOnlyWhenItWorks(t *testing.T) {
 		t.Fatal("fixture: the preview should be hidden at 80x24")
 	}
 	if ctrlT() {
-		t.Errorf("Rules without a preview offers ctrl+t: %q", actionKeys(h))
+		t.Error("Rules without a preview offers ctrl+t")
 	}
 }
 

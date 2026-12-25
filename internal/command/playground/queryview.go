@@ -12,21 +12,21 @@ import (
 // sentenceWindow is the narrowest window that reads the question as one line.
 const sentenceWindow = 90
 
-// runPlace is the cells left free at the end of the sentence, for Run.
-const runPlace = 16
-
-// runKey is the cells of runPlace that name the key.
-const runKey = 7
+// runGap sets Run apart from the sentence, and runPlace is the cells both take.
+const (
+	runGap   = "   "
+	runPlace = len(runGap) + len("  Run  ")
+)
 
 // sentenceMin is the narrowest each field of the sentence gets on average.
 const sentenceMin = 16
 
 // querySentence is each mode's question, as the words around its fields.
 var querySentence = map[string][]string{
-	"check":          {"Does ", " have ", " on ", " ?"},
-	"list-objects":   {"", " has ", " on which ", " ?"},
-	"list-users":     {"Which ", " has ", " on ", " ?"},
-	"list-relations": {"What does ", " have on ", " ?"},
+	"check":          {"Can ", " be ", " of ", ""},
+	"list-objects":   {"Can ", " be ", " of which ", ""},
+	"list-users":     {"Which ", " can be ", " of ", ""},
+	"list-relations": {"What can ", " be of ", ""},
 }
 
 // sentenceWidths is how wide each field of the current mode's sentence is in a
@@ -34,25 +34,20 @@ var querySentence = map[string][]string{
 // stack. The object gets the most and the relation the least.
 func (m Model) sentenceWidths(w int) []int {
 	mode := queryModes[m.qmode]
-	shares := []int{6, 5, 8}
+	shares := []int{34, 24, 42}
 	if mode == "list-relations" {
-		shares = []int{6, 8}
+		shares = []int{45, 55}
 	}
-	room, total := w-runPlace, 0
+	room := w - runPlace
 	for _, word := range querySentence[mode] {
 		room -= len(word)
 	}
-	for _, s := range shares {
-		total += s
-	}
-	// Run's key takes a few cells more from the fields, but not the sentence
-	// from a window that has room for it.
-	if _, h := m.sh.MainSize(); m.width < sentenceWindow || h < 11 || room+runKey < sentenceMin*len(shares) {
+	if _, h := m.sh.MainSize(); m.width < sentenceWindow || h < 11 || room < sentenceMin*len(shares) {
 		return nil
 	}
 	widths, left := make([]int, len(shares)), room
 	for i, s := range shares[:len(shares)-1] {
-		widths[i] = room * s / total
+		widths[i] = room * s / 100
 		left -= widths[i]
 	}
 	widths[len(widths)-1] = left
@@ -75,7 +70,7 @@ func (m Model) queryFormWidth() int {
 // questions in the rows left, at most w by rows.
 func (m Model) sentenceView(w, rows int) string {
 	m.qform.SetSentence(querySentence[queryModes[m.qmode]], m.sentenceWidths(w))
-	m.qform.SetAfter(m.runAfterSentence())
+	m.qform.SetAfter(runGap + m.runButton().View())
 	m.qform.SetHeight(rows)
 	out := strings.Split(m.qform.View(), "\n")
 	onForm := m.fieldErrorOn(strings.Join(out, "\n"))
@@ -158,9 +153,9 @@ func (m Model) questionSentence() string {
 	}
 	v := m.result.vals
 	say := func(s string) string { return viz.Fg(style.Muted, s) }
-	return say("Does ") + viz.Bold(style.TupleUser, safeText(v[0])) +
-		say(" have ") + viz.Bold(style.TupleRelation, safeText(v[1])) +
-		say(" on ") + viz.Bold(style.TupleObject, safeText(v[2])) + say("?")
+	return say("Can ") + viz.Bold(style.TupleUser, safeText(v[0])) +
+		say(" be ") + viz.Bold(style.TupleRelation, safeText(v[1])) +
+		say(" of ") + viz.Bold(style.TupleObject, safeText(v[2])) + say("?")
 }
 
 // fieldErrorOn reports whether form, the fields as drawn, already says the

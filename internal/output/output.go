@@ -286,11 +286,12 @@ func Table(w io.Writer, headers []string, rows [][]string) error {
 
 	// Header.
 	var hb strings.Builder
+	bold := lipgloss.NewStyle().Bold(true).Foreground(style.Primary)
 	for i, h := range headers {
 		if i > 0 {
 			hb.WriteString("   ")
 		}
-		hb.WriteString(style.TableHeader.Render(cell(h, i)))
+		hb.WriteString(bold.Render(cell(h, i)))
 	}
 	fmt.Fprintln(&buf, hb.String())
 

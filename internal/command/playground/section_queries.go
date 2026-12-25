@@ -1,7 +1,6 @@
 package playground
 
 import (
-	"cmp"
 	"strconv"
 	"strings"
 
@@ -28,7 +27,6 @@ func queriesUI() sectionUI {
 const (
 	resToggleFull = "Full tree"
 	resTogglePath = "Granting path"
-	resHeaderSep  = " " // between the two tabs
 )
 
 // resGap is the number of blank rows between the header and the tree in a pane
@@ -40,25 +38,12 @@ func resGap(h int) int {
 	return 0
 }
 
-// queryModeGap separates the mode labels, each as wide as its fill
-// (queryModeWidth).
-const queryModeGap = " "
-
-// queryModeIndent puts the first mode's name over the fields' labels, which
-// start past the bar that marks the focused field.
-const queryModeIndent = " "
-
-// queryModeWidth is the width of a mode's label: its name and the fill's one
-// space either side, which the labels that aren't filled keep.
-func queryModeWidth(name string) int { return len(name) + 2 }
-
 // queryStripNarrow is whether the pane is too narrow for every mode tab, so
 // the strip shows only the active mode between two cues.
 func (m Model) queryStripNarrow() bool {
-	n := len(queryModes) - 1
-	total := len(queryModeIndent) + n*len(queryModeGap)
+	total := 0
 	for _, name := range queryModes {
-		total += queryModeWidth(name)
+		total += lipgloss.Width(widget.Tab(name, false))
 	}
 	w, _ := m.sh.MainSize()
 	return total > w
@@ -80,37 +65,22 @@ func (m Model) queryLayout() (body string, formTop int) {
 	if m.showRes && m.resTree != nil {
 		head := m.resHeader()
 		_, h := m.sh.MainSize()
-		w, _ := m.sh.MainSize()
-		bar, _ := m.bodyButtons(w)
-		tree := head + "\n" + strings.Repeat("\n", resGap(h)) + hit.Area("scroll:res", m.resVP.View())
-		if bar != "" {
-			tree += "\n" + bar
-		}
-		return tree, -1
+		return head + "\n" + strings.Repeat("\n", resGap(h)) + hit.Area("scroll:res", m.resVP.View()), -1
 	}
 
-	// Mode selector: every query mode is shown as a strip with the active one
-	// filled and the rest faint; `tab` cycles between them while no
-	// field has the keyboard (the keys live in the status bar, not here). The fields carry their own focus
-	// accents, so no extra box is drawn around them — the main panel frames the
-	// whole section.
+	// Every query mode is a tab of one strip; `tab` cycles between them while no
+	// field has the keyboard (the keys live in the status bar, not here). The
+	// fields carry their own focus accents, so no extra box is drawn around them:
+	// the main panel frames the whole section.
 	segs := make([]string, len(queryModes))
 	for i, name := range queryModes {
-		if i == m.qmode {
-			segs[i] = style.Badge(name, style.Primary)
-			continue
-		}
-		segs[i] = lipgloss.NewStyle().Padding(0, 1).Foreground(style.Faintc).Render(name)
-	}
-	for i := range segs {
-		segs[i] = hit.Mark("do:mode:"+strconv.Itoa(i), segs[i])
+		segs[i] = hit.Mark("do:mode:"+strconv.Itoa(i), widget.Tab(name, i == m.qmode))
 	}
 	w, h := m.sh.MainSize()
 	if m.wideQuery() {
-		// The first tab starts where the sentence does.
-		return strings.Join(segs, queryModeGap) + "\n\n" + m.sentenceView(w, h-2), 2
+		return strings.Join(segs, "") + "\n\n" + m.sentenceView(w, h-2), 2
 	}
-	strip := queryModeIndent + strings.Join(segs, queryModeGap)
+	strip := strings.Join(segs, "")
 	if m.queryStripNarrow() {
 		// Too narrow for every tab: the active one whole, with cues that more
 		// modes sit either side (tab / shift+tab outside the fields, or a click
@@ -322,33 +292,36 @@ func queriesWheel(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool) {
 	return handled(m, nil)
 }
 
+// runAction names the action behind the Run button.
+const runAction = "Run the query"
+
 // queryActions are Tuple Queries': the form's own, and those of the resolution
 // tree while it is open.
 func queryActions() []action {
 	return []action{
 		{key: "enter", label: "edit", name: "Edit the query", words: "type input", help: [2]string{"i / ↵", "edit query"}, when: queryForm},
 		{name: "Run a check", words: "query new", when: hasStore, anywhere: hasStore, run: runACheck},
-		{key: "ctrl+s", label: "run", name: "Run the query", words: "submit", help: [2]string{"ctrl+s", "run the query and free the keys (while editing too)"}, at: inBody, main: true, panelKey: true, when: queryForm, run: runQuery},
-		moveRows("↵", "while editing: next field; on the last field, run and free the keys"),
+		{key: "ctrl+s", label: "run", name: runAction, words: "submit", help: [2]string{"ctrl+s", "run the query and free the keys (while editing too)"}, quiet: true, panelKey: true, when: queryForm, run: runQuery},
+		moveRows("↵", "while editing: run once every field is filled in, else next field"),
 		moveRows("esc", "stop editing (again: back to sections)"),
 		{key: "tab", label: "mode", name: "Next query mode", words: "check expand list", help: [2]string{"tab / shift+tab", "next / previous mode; while editing: next / previous field (tab takes a shown completion first)"}, panelKey: true, when: queryForm},
 		moveRows("[ ]  m", "previous / next mode (not while editing)"),
 		moveRows("↑ ↓", "move between fields while editing"),
 		moveRows("→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"),
 		moveRows("ctrl+w", "why, while editing"),
-		{key: "w", label: "why", name: "Why: show the resolution", words: "explain tree", help: [2]string{"w", "why: show the check resolution"}, at: inBody, run: onAnswer("w"), when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
-		{key: "a", label: "assert", title: "Save assertion", at: inBody, run: onAnswer("a"), name: "Save as assertion", words: "add expect", help: [2]string{"a", "save the answer as an assertion"}, when: func(m Model) bool {
+		{key: "w", label: "why", name: "Why: show the resolution", words: "explain tree", help: [2]string{"w", "why: show the check resolution"}, run: onAnswer("w"), when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
+		{key: "a", label: "save assertion", run: onAnswer("a"), name: "Save as assertion", words: "add expect", help: [2]string{"a", "save the answer as an assertion"}, when: func(m Model) bool {
 			return queryForm(m) && m.queryWhyReady() && m.qmode == 0 && !m.assertionsWriting && m.queryPendingGen == 0
 		}},
 		{key: "H", label: "recent", name: "Recent queries", words: "history", help: [2]string{"H", "recent queries"}, when: queryForm, anywhere: hasStore},
-		{key: "y", label: "copy", name: "Copy the answer", words: "clipboard yank", help: [2]string{"y", "copy the check's tuple, or all a list found"}, at: inBody, run: onAnswer("y"), panelKey: true, when: func(m Model) bool {
+		{key: "y", label: "copy", name: "Copy the answer", words: "clipboard yank", help: [2]string{"y", "copy the check's tuple, or all a list found"}, quiet: true, run: onAnswer("y"), panelKey: true, when: func(m Model) bool {
 			text, _ := m.copyText()
 			return queryForm(m) && text != ""
 		}},
 		{shown: "↑↓←→", label: "scroll", help: [2]string{"↑↓←→ pgup/pgdn", "resolution tree: scroll"}, when: treeOpen},
-		{key: "w", label: "close", name: "Close the tree", at: inBody, run: onAnswer("w"), when: treeOpen},
-		{key: "p", label: "granting path", name: "Show the granting path only", help: [2]string{"p", "resolution tree: full tree / granting path"}, at: inBody, run: onAnswer("p"), when: func(m Model) bool { return treeOpen(m) && !m.resPathOnly }},
-		{key: "p", label: "full tree", name: "Show the full tree", at: inBody, run: onAnswer("p"), when: func(m Model) bool { return treeOpen(m) && m.resPathOnly }},
+		{key: "w", label: "close", name: "Close the tree", quiet: true, run: onAnswer("w"), when: treeOpen},
+		{key: "p", label: "granting path", name: "Show the granting path only", help: [2]string{"p", "resolution tree: full tree / granting path"}, run: onAnswer("p"), when: func(m Model) bool { return treeOpen(m) && !m.resPathOnly }},
+		{key: "p", label: "full tree", name: "Show the full tree", run: onAnswer("p"), when: func(m Model) bool { return treeOpen(m) && m.resPathOnly }},
 		{key: "esc", label: "close", when: treeOpen},
 	}
 }
@@ -386,69 +359,22 @@ func runQuery(m Model) (tea.Model, tea.Cmd) {
 	return nm, tea.Batch(edit, cmd)
 }
 
-// runButton is the query's Run button, which says so while a query is running.
-func (m Model) runButton(a action) widget.Button {
-	if m.queryPendingGen != 0 {
-		return widget.Button{Label: icons.ASCII("Running…"), Disabled: true}
-	}
-	return a.button()
+// runButton is the query's Run button, which waits while a query is running.
+func (m Model) runButton() widget.Button {
+	return widget.Button{ID: "do:action:" + runAction, Label: "Run", Main: true, Disabled: m.queryPendingGen != 0}
 }
 
-// buttonsMin is the rows the section needs before it gives one to buttons; a
-// shorter one has them all for the answer, and the status row names the keys.
+// buttonsMin is the rows the section needs before it gives one to Run; a
+// shorter one has them all for the answer.
 const buttonsMin = 8
 
-// bodyButtons are the actions with a button in the section's body, in a row w
-// cells wide: what does not fit drops from the end. The sentence has Run after
-// it, so the row under the answer leaves it out.
-func (m Model) bodyButtons(w int) (row string, shown []string) {
-	if _, h := m.sh.MainSize(); h < buttonsMin {
-		return "", nil
+// runRow is Run in a row of its own under the stacked fields, or "" where it
+// ends the sentence or there is no room.
+func (m Model) runRow() string {
+	if _, h := m.sh.MainSize(); h < buttonsMin || m.wideQuery() {
+		return ""
 	}
-	var bs []widget.Button
-	for _, a := range m.actionsAt(inBody) {
-		b := a.button()
-		if a.key == "ctrl+s" {
-			if !m.showRes && m.wideQuery() {
-				shown = append(shown, a.name)
-				continue
-			}
-			b = m.runButton(a)
-		}
-		next := widget.ButtonRow(append(bs, b), 1<<20)
-		if lipgloss.Width(next) > w {
-			break
-		}
-		bs, row, shown = append(bs, b), next, append(shown, a.name)
-	}
-	return row, shown
-}
-
-// drawnButtons are the body actions whose button is on the screen: a short pane
-// cuts rows off.
-func (m Model) drawnButtons() []string {
-	if m.section != secQuery || m.storeID == "" {
-		return nil
-	}
-	body := m.queryBody()
-	var drawn []string
-	for _, a := range m.actionsAt(inBody) {
-		b := a.button()
-		if hit.Has(body, cmp.Or(b.ID, "key:"+a.key)) || a.key == "ctrl+s" && m.queryPendingGen != 0 {
-			drawn = append(drawn, a.name)
-		}
-	}
-	return drawn
-}
-
-// runAfterSentence is the Run button that ends the sentence.
-func (m Model) runAfterSentence() string {
-	for _, a := range m.actionsAt(inBody) {
-		if a.key == "ctrl+s" {
-			return "  " + m.runButton(a).View()
-		}
-	}
-	return ""
+	return m.runButton().View()
 }
 
 // runACheck opens the check form for typing.

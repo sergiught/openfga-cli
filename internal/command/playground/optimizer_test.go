@@ -415,7 +415,7 @@ func TestOptimizer_ProfileWindowCentresAndLabels(t *testing.T) {
 		lines := drawnOpt(mm, 80, h)
 		var rows []string
 		for _, l := range lines {
-			if f := strings.Fields(strings.TrimPrefix(ansi.Strip(l), "┃")); len(f) > 0 && len(f[0]) == 3 && f[0][0] == 'r' {
+			if f := strings.Fields(strings.TrimPrefix(ansi.Strip(l), icons.Bar())); len(f) > 0 && len(f[0]) == 3 && f[0][0] == 'r' {
 				rows = append(rows, f[0])
 			}
 		}
@@ -426,7 +426,7 @@ func TestOptimizer_ProfileWindowCentresAndLabels(t *testing.T) {
 			t.Fatalf("window = %v, want r05..r09", rows)
 		}
 		out := ansi.Strip(strings.Join(lines, "\n"))
-		if !strings.Contains(out, "▐") {
+		if !strings.Contains(out, "┃") {
 			t.Errorf("no scrollbar over a cut table:\n%s", out)
 		}
 		return
@@ -1162,9 +1162,9 @@ func TestOptimizer_CursorRowIsAnAccentBar(t *testing.T) {
 		if strings.Contains(l, "\x1b[7m") {
 			t.Errorf("reverse-video row: %q", l)
 		}
-		if strings.Contains(ansi.Strip(l), "┃") {
+		if strings.Contains(ansi.Strip(l), icons.Bar()) {
 			bars++
-			if !strings.Contains(ansi.Strip(l), "┃ r01") && !strings.Contains(ansi.Strip(l), "┃r01") {
+			if !strings.Contains(ansi.Strip(l), icons.Bar()+" r01") {
 				t.Errorf("the bar is on the wrong row: %q", ansi.Strip(l))
 			}
 			if !strings.Contains(l, "▆") {
@@ -1176,10 +1176,10 @@ func TestOptimizer_CursorRowIsAnAccentBar(t *testing.T) {
 		t.Fatalf("want exactly one bar row, got %d", bars)
 	}
 	o := optimizer{}
-	if got := o.reviewRow("x", true, false); strings.Contains(got, "\x1b[7m") || !strings.Contains(ansi.Strip(got), "┃") {
+	if got := o.reviewRow("x", true, false); strings.Contains(got, "\x1b[7m") || !strings.Contains(ansi.Strip(got), icons.Bar()) {
 		t.Errorf("review row selected = %q", got)
 	}
-	if got := ansi.Strip(o.reviewRow("x", false, true)); strings.Contains(got, "┃") {
+	if got := ansi.Strip(o.reviewRow("x", false, true)); strings.Contains(got, icons.Bar()) {
 		t.Errorf("review row unselected = %q", got)
 	}
 }
@@ -1311,7 +1311,7 @@ func TestOptimizer_SelectedRowIsTinted(t *testing.T) {
 		rows := 0
 		m.focus = shell.FocusPanel
 		for _, l := range strings.Split(m.optimizerBody(120, 30), "\n") {
-			if strings.Contains(l, "┃") {
+			if strings.Contains(l, icons.Bar()) {
 				l = regionMarks.ReplaceAllString(l, "") // gone before the terminal sees them
 				rows++
 				if !strings.HasPrefix(l, fill) {
@@ -1404,7 +1404,11 @@ func TestPaneHeadingsShareOneStyle(t *testing.T) {
 	ov := &storeOverview{byType: []typeCount{{"document", 1}}}
 	drawn("overview", strings.Join(overviewBarRows(ov, 1, 60), "\n"), "Tuples by object type")
 	drawn("changes", strings.Join(mm.overviewChangeRows(ov, 60), "\n"), "Recent changes")
-	drawn("tuple", strings.Join(mm.otherTupleRows(openfga.TupleKey{Object: "document:1"}, 60), "\n"), objectHeading)
+	// Beside a tuple the heading is faint: it is context for the drawing.
+	tuple := strings.Join(mm.otherTupleRows(openfga.TupleKey{Object: "document:1"}, 60), "\n")
+	if !strings.Contains(tuple, viz.Fg(style.Faintc, objectHeading+" document:1")) {
+		t.Errorf("tuple: the heading is not faint:\n%q", tuple)
+	}
 	drawn("coverage", renderWorkbenchCoverage(&modeltest.Coverage{}, 60), "Coverage")
 
 	mm.opt.profile = &bench.Result{Source: "synthesis", TupleCount: 2}

@@ -52,6 +52,9 @@ type definitionCache struct {
 	lines []string
 	panel string
 	at    panelAt
+
+	longest   int // see longestDefinition
+	longestOf definitionOf
 }
 
 // definitionOf is what the definition's rows are made from.
@@ -76,13 +79,17 @@ func (m *Model) graphDetail(w int) []string {
 	}
 	of := definitionOf{typ: m.graphSel, dsl: m.modelDSL, theme: style.Active.Name, graph: &m.graph.Types[0], w: w, light: style.IsLight()}
 	if m.definition.of != of {
-		*m.definition = definitionCache{of: of, lines: m.definitionLines(w)}
+		m.definition.of, m.definition.lines, m.definition.at = of, m.definitionLines(w), panelAt{}
 	}
 	return m.definition.lines
 }
 
+// definitionRoom is the columns the definition's text has in a panel w wide,
+// the last one left to the scrollbar.
+func definitionRoom(w int) int { return max(1, w-2*definitionPad-1) }
+
 func (m *Model) definitionLines(w int) []string {
-	inner := max(1, w-2*definitionPad-1) // the scrollbar's column
+	inner := definitionRoom(w)
 	row := func(indent int, s string) []string {
 		lines := hangingWrap(s, max(1, inner-indent))
 		for i := range lines {
@@ -102,9 +109,29 @@ func (m *Model) definitionLines(w int) []string {
 	return out
 }
 
+// longestDefinition is the rows of the longest definition of any type.
+func (m *Model) longestDefinition(w int) int {
+	at := definitionOf{dsl: m.modelDSL, graph: &m.graph.Types[0], w: w}
+	if m.definition.longestOf == at {
+		return m.definition.longest
+	}
+	longest := 0
+	for _, t := range m.graph.Types {
+		n := 2 // "type x" and "relations", or that it has none
+		for _, d := range typeDefinition(m.modelDSL, t.Name) {
+			n += len(hangingWrap(d, definitionRoom(w)-4))
+		}
+		longest = max(longest, n)
+	}
+	m.definition.longest, m.definition.longestOf = longest, at
+	return longest
+}
+
 const (
-	// definitionPad is the blank columns either side of the definition.
-	definitionPad = 2
+	// definitionPad is the blank columns either side of the definition, and
+	// definitionRows the blank rows above and below it together.
+	definitionPad  = 2
+	definitionRows = 2
 	// graphDetailMinGraph is the rows the diagram keeps for itself.
 	graphDetailMinGraph = 8
 )
@@ -115,7 +142,7 @@ const (
 // and never so much that a card which fits the body is cut; 0 when the diagram
 // or the card would be left too little.
 func graphDetailRows(lines, avail, diagram, card int) int {
-	want := lines + 2 // a row of padding above and below
+	want := lines + definitionRows
 	room := avail - graphDetailMinGraph - 1
 	if lines == 0 || room < min(want, 4) {
 		return 0

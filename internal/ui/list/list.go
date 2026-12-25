@@ -20,6 +20,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
@@ -201,7 +202,7 @@ func New() *List {
 	model.SetShowTitle(true)
 	model.Styles.TitleBar = lipgloss.NewStyle().Padding(0, 0, 0, 2)
 	model.Styles.Title = style.Faint
-	model.FilterInput.Prompt = "filter: "
+	model.FilterInput.Prompt = "/ "
 	// The app owns quitting (ctrl+c / q are handled by the playground's key
 	// router). Leaving the list's built-in q/esc quit bindings active would let
 	// a bare q hard-quit the whole TUI from any list-backed section, bypassing
@@ -231,7 +232,7 @@ func (l *List) Restyle() {
 		NormalDesc:    lipgloss.NewStyle().Foreground(style.Muted).Padding(0, 0, 0, 2),
 		SelectedTitle: sel.MaxWidth(width),
 		SelectedDesc: lipgloss.NewStyle().
-			Border(lipgloss.ThickBorder(), false, false, false, true).
+			Border(lipgloss.Border{Left: icons.Bar()}, false, false, false, true).
 			BorderForeground(accent).
 			Foreground(style.Muted).
 			Padding(0, 0, 0, 1).MaxWidth(width),
@@ -240,6 +241,11 @@ func (l *List) Restyle() {
 		FilterMatch: lipgloss.NewStyle().Underline(true).Foreground(style.Keyword),
 	}
 	l.Model.Styles.Title = style.Faint
+	field.StyleInput(&l.Model.FilterInput)
+	in := l.Model.FilterInput.Styles()
+	in.Focused.Prompt = lipgloss.NewStyle().Foreground(style.Primary)
+	in.Blurred.Prompt = in.Focused.Prompt
+	l.Model.FilterInput.SetStyles(in)
 	l.Model.SetDelegate(l.md)
 }
 
@@ -257,7 +263,7 @@ func SelectedStyle(focused bool) lipgloss.Style {
 		bold = false
 	}
 	return lipgloss.NewStyle().
-		Border(lipgloss.ThickBorder(), false, false, false, true).
+		Border(lipgloss.Border{Left: icons.Bar()}, false, false, false, true).
 		BorderForeground(accent).
 		Foreground(fg).Bold(bold).
 		Padding(0, 0, 0, 1)
@@ -398,12 +404,6 @@ func (l *List) SetFilterPlaceholder(ph string) {
 	l.Model.FilterInput.Placeholder = ph
 }
 
-// SetFilterPrompt overrides the "filter: " label shown at the head of the "/"
-// input.
-func (l *List) SetFilterPrompt(p string) {
-	l.Model.FilterInput.Prompt = p
-}
-
 // nameFilter fills the title bar with the term of an applied "/" filter, and
 // with nothing otherwise.
 //
@@ -443,7 +443,7 @@ func (l *List) FilterView(w int) string {
 		in.SetCursor(at)
 		return ansi.Truncate(in.View(), w, "…")
 	case list.FilterApplied:
-		return ansi.Truncate(style.Faint.Render(in.Prompt)+in.Value(), w, "…")
+		return ansi.Truncate(in.Styles().Blurred.Prompt.Render(in.Prompt)+lipgloss.NewStyle().Foreground(style.Fg).Render(in.Value()), w, "…")
 	}
 	return ""
 }

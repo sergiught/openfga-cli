@@ -586,11 +586,11 @@ func TestOverviewHasRoomInAWidePanel(t *testing.T) {
 	}
 }
 
-// The side panel of a 150-column window is 40 wide.
+// The side panel is at its narrowest, 40, in a 126-column window.
 func TestOverviewHasRoomInTheNarrowestPanel(t *testing.T) {
 	s := &overviewStub{tuples: 1_000_000, changes: 1_000_000, long: true}
 	m := overviewModel(t, s, 1)
-	m = sized(t, m, 150, 42)
+	m = sized(t, m, 126, 42)
 	now := overviewEpoch.Add(1_000_000 * time.Second)
 	m.clock.SetNow(func() time.Time { return now })
 	m = loaded(t, m)

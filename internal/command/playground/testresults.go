@@ -5,8 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
@@ -154,41 +152,6 @@ func (m Model) nodeNear(path, name string, was int, old []*modeltest.TestFile) i
 		}
 	}
 	return 0
-}
-
-// coverageUnbuttoned is whether the heading has no room for the coverage
-// button, so that the status row has to name its key.
-func (m Model) coverageUnbuttoned() bool {
-	if m.section != secTestResults || m.sh == nil || m.detailShown() ||
-		!slices.ContainsFunc(m.actions(), func(a action) bool { return a.key == "c" }) {
-		return false
-	}
-	// The heading is the title, its count, two cells and the buttons.
-	need := lipgloss.Width(m.mainTitle()) + 1
-	if count := m.headingCount(); count != "" {
-		need += 2 + lipgloss.Width(count)
-	}
-	for _, b := range m.titleButtons() {
-		need += lipgloss.Width(b.View()) + 1
-	}
-	w, _ := m.contentSize()
-	return need > w
-}
-
-// coverageFirst puts an unbuttoned coverage key where a narrow status row keeps
-// it: first, or after the way into the panel.
-func (m Model) coverageFirst(hints []string) []string {
-	i := slices.IndexFunc(hints, func(h string) bool { return strings.HasPrefix(h, "c ") })
-	if i < 0 || !m.coverageUnbuttoned() {
-		return hints
-	}
-	// Short, so that it fits beside that in the narrowest window.
-	h := "c cov"
-	if m.wb.showCoverage {
-		h = "c tree"
-	}
-	hints = slices.Delete(hints, i, i+1)
-	return slices.Insert(hints, slices.Index(hints, detailTab.hint())+1, h)
 }
 
 // selectedTest is the selected node's file and, on a test, its name.

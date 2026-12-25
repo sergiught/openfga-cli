@@ -196,7 +196,11 @@ func TestBenchmarkTable(t *testing.T) {
 				m.guard = hit.Repeat{}
 				p := pressAt(t, m, g.X+10, g.Y+dy)
 				assert.Equal(t, 2, p.opt.cursor, tc.w)
-				assert.Equal(t, g.H, strings.Count(seen(p), "┃"), "%d\n%s", tc.w, seen(p))
+				bars := 0
+				for _, l := range strings.Split(seen(p), "\n")[g.Y : g.Y+g.H] {
+					bars += strings.Count(ansi.Cut(l, g.X, g.X+g.W), "▎")
+				}
+				assert.Equal(t, g.H, bars, "%d\n%s", tc.w, seen(p))
 			}
 		}
 

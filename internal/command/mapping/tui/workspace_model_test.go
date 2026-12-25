@@ -74,8 +74,8 @@ func TestAModelFileIsIndexed(t *testing.T) {
 	if want := filepath.Join(filepath.Dir(h.w.path), "model.fga"); h.w.model.path != want {
 		t.Fatalf("path = %q, want %q", h.w.model.path, want)
 	}
-	if !strings.Contains(h.view(), "model ./model.fga (2 types)") {
-		t.Fatalf("the label is not on screen:\n%s", h.view())
+	if top, _, _ := strings.Cut(h.view(), "\n"); !strings.Contains(top, "› model.fga") {
+		t.Fatalf("the top bar does not name the model:\n%s", h.view())
 	}
 }
 
@@ -85,7 +85,7 @@ func TestABadModelFileFallsBackToNone(t *testing.T) {
 	if h.w.sess.Index != nil || h.w.model.label != noModel || h.w.model.path != "" {
 		t.Fatalf("model = %+v", h.w.model)
 	}
-	if !strings.Contains(h.toastText(), flat("could not read the model")) {
+	if !strings.Contains(h.toastText(), flat("Could not read the model")) {
 		t.Fatalf("toast = %q", h.toastText())
 	}
 }
@@ -155,7 +155,7 @@ func TestAFailedModelFetchKeepsTheModelInUse(t *testing.T) {
 	if h.w.sess.Index == nil || h.w.model.label != "model ./model.fga (2 types)" || h.w.busy != 0 {
 		t.Fatalf("model = %+v, busy = %d", h.w.model, h.w.busy)
 	}
-	if !strings.Contains(h.toastText(), flat("could not read the store model: boom")) {
+	if !strings.Contains(h.toastText(), flat("Could not read the store model: boom")) {
 		t.Fatalf("toast = %q", h.toastText())
 	}
 }
@@ -253,7 +253,7 @@ func TestAModelFetchLandingUnderTheQuitPromptKeepsIt(t *testing.T) {
 	if !strings.HasPrefix(h.w.model.label, "store model 01J0 (") || h.w.sess.Index == nil {
 		t.Fatalf("model = %+v; want the store model in use", h.w.model)
 	}
-	if v := h.view(); !strings.Contains(v, "Unsaved edits") || !strings.Contains(v, "store model 01J0") {
+	if v := h.view(); !strings.Contains(v, "Save before you quit?") || !strings.Contains(v, "store model 01J0") {
 		t.Fatalf("the prompt or the model label is not on screen:\n%s", v)
 	}
 	h.press("esc")
@@ -295,7 +295,7 @@ func TestABadModelChoiceKeepsTheModelInUse(t *testing.T) {
 	if h.w.sess.Index != index || h.w.model.label != model {
 		t.Fatalf("model = %q, want %q kept", h.w.model.label, model)
 	}
-	if got := h.toastText(); !strings.Contains(got, flat("could not read the model")) || !strings.Contains(got, flat("still checking against "+model)) {
+	if got := h.toastText(); !strings.Contains(got, flat("Could not read the model")) || !strings.Contains(got, flat("still checking against "+model)) {
 		t.Fatalf("toast = %q", got)
 	}
 }

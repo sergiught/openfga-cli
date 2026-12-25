@@ -9,19 +9,16 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
-// A key whose button stands in the heading is not said again below; once a
-// narrow heading drops the button, the status row says it.
-func TestTheStatusRowLeavesOutWhatTheHeadingShows(t *testing.T) {
+// The status row says every key it has room for. A short one leaves out first
+// those whose button stands in the heading.
+func TestAShortStatusRowLeavesOutWhatTheHeadingShows(t *testing.T) {
 	s := headedShell(120)
 	s.SetMainActions([]widget.Button{{Label: "Add", Key: "a"}, {Label: "Server filter", Key: "f"}})
 	s.SetActions([]Action{{Key: "a", Label: "add"}, {Key: "f", Label: "server"}, {Key: "r", Label: "reload"}})
 	s.SetStatus(Status{Keys: []string{"? help"}})
 	row := func() string { f := frame(s); return f[len(f)-1] }
 
-	assert.NotContains(t, row(), "a add")
-	assert.NotContains(t, row(), "f server")
-	assert.Contains(t, row(), "r reload")
-	assert.Contains(t, row(), "? help", "nothing is missing, so not \"more\"")
+	assert.Contains(t, row(), "a add   f server   r reload   ? help")
 
 	s.SetSize(32, 30)
 	head := pane(s, 2)
@@ -29,6 +26,8 @@ func TestTheStatusRowLeavesOutWhatTheHeadingShows(t *testing.T) {
 	assert.NotContains(t, head, "Server filter")
 	assert.NotContains(t, row(), "a add")
 	assert.Contains(t, row(), "f server")
+	assert.Contains(t, row(), "r reload")
+	assert.Contains(t, row(), "? help", "nothing is missing, so not \"more\"")
 
 	// A dialog's keys are its own, whatever the heading behind it offers.
 	s.SetSize(120, 30)

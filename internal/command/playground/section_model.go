@@ -260,32 +260,28 @@ func modelActions() []action {
 		moveRows("pgup/pgdn b/f/space", "page"),
 		moveRows("g/G home/end", "top/bottom"),
 
-		{key: "tab", label: "select", name: "Select a type", words: "card next", help: [2]string{"tab/shift+tab", "select type"}, panelKey: true, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 && m.graphSel == "" }},
-		// No label: the status row keeps its hints once a type is selected.
-		{key: "tab", name: "Select the next type", words: "card move", panelKey: true, when: typeSelected},
-		{key: "enter", label: "expand", name: "Expand the type", words: "card open", help: [2]string{"↵", "expand/collapse"}, when: func(m Model) bool {
+		{key: "tab", label: "select type", name: "Select a type", words: "card next", help: [2]string{"tab/shift+tab", "select type"}, panelKey: true, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 && m.graphSel == "" }},
+		{key: "tab", label: "next type", name: "Select the next type", words: "card move", panelKey: true, when: typeSelected},
+		{key: "enter", label: "expand", name: "Expand the type", words: "card open", quiet: true, help: [2]string{"↵", "expand/collapse"}, when: func(m Model) bool {
 			return typeSelected(m) && m.hasRelations(m.graphSel) && m.graphEnterLabel() == "expand"
 		}},
-		{key: "enter", label: "collapse", name: "Collapse the type", words: "card close", when: func(m Model) bool { return typeSelected(m) && m.graphEnterLabel() == "collapse" }},
+		{key: "enter", label: "collapse", name: "Collapse the type", words: "card close", quiet: true, when: func(m Model) bool { return typeSelected(m) && m.graphEnterLabel() == "collapse" }},
 		{key: "E", name: "Expand or collapse all types", words: "cards", help: [2]string{"E", "expand/collapse all"}, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 }},
-		{key: "a", label: "edges", name: "Show the type's edges", words: "lines relations", help: [2]string{"a", "edges: selected/all lines"}, panelKey: true, when: typeSelected},
+		{key: "a", label: "edges", name: "Show the type's edges", words: "lines relations", quiet: true, help: [2]string{"a", "edges: selected/all lines"}, panelKey: true, when: typeSelected},
 		{shown: "J/K", label: "scroll definition", help: [2]string{"J/K", "scroll the definition"}, when: definitionScrolls},
-		// The two views are a pair of buttons, the one that is on lit.
-		{title: "Diagram", at: inTitle, rank: 3, lit: true, when: func(m Model) bool { return viewShown(m, 0) }},
-		{key: "v", label: "cost view", title: "Cost", name: "Cost view", words: "weighted graph heatmap", help: [2]string{"v", "cost view"}, at: inTitle, rank: 3, joined: true,
+		{shown: "↑↓←→", label: "pan", panelKey: true, when: func(m Model) bool { return modelScreen(m) && m.graphView == 1 }},
+		{key: "e", label: "edit", name: "Edit model DSL", words: "change write", help: [2]string{"e", "edit DSL"}, at: inTitle, main: true, when: func(m Model) bool { return modelStore(m) && m.modelLoaded }, anywhere: func(m Model) bool { return hasStore(m) && m.modelLoaded }},
+		{key: "m", label: "switch model", name: "Switch model", words: "version", help: [2]string{"m", "switch model"}, when: modelStore, anywhere: hasStore},
+		{key: "o", label: "optimize", name: "Optimize model", words: "rewrite faster", help: [2]string{"o", "review optimizations"}, when: func(m Model) bool { return modelScreen(m) && hasModel(m) }, anywhere: hasModel},
+		{key: "v", label: "cost view", name: "Cost view", words: "weighted graph heatmap", help: [2]string{"v", "cost view"},
 			when:     func(m Model) bool { return viewShown(m, 0) },
 			anywhere: func(m Model) bool { return hasStore(m) && m.graphView == 0 }},
-		{key: "v", label: "diagram", title: "Diagram", name: "Diagram view", words: "graph", at: inTitle, rank: 3,
+		{key: "v", label: "diagram", name: "Diagram view", words: "graph",
 			when:     func(m Model) bool { return viewShown(m, 1) },
 			anywhere: func(m Model) bool { return hasStore(m) && m.graphView == 1 }},
-		{title: "Cost", at: inTitle, rank: 3, lit: true, joined: true, when: func(m Model) bool { return viewShown(m, 1) }},
-		{shown: "↑↓←→", label: "pan", panelKey: true, when: func(m Model) bool { return modelScreen(m) && m.graphView == 1 }},
-		{key: "e", label: "edit DSL", title: "Edit", name: "Edit model DSL", words: "change write", help: [2]string{"e", "edit DSL"}, at: inTitle, main: true, when: func(m Model) bool { return modelStore(m) && m.modelLoaded }, anywhere: func(m Model) bool { return hasStore(m) && m.modelLoaded }},
-		{key: "o", label: "optimize", name: "Optimize model", words: "rewrite faster", help: [2]string{"o", "review optimizations"}, at: inTitle, rank: 1, when: func(m Model) bool { return modelScreen(m) && hasModel(m) }, anywhere: hasModel},
-		{key: "m", label: "switch model", name: "Switch model", words: "version", help: [2]string{"m", "switch model"}, at: inTitle, when: modelStore, anywhere: hasStore},
-		{key: "B", label: "benchmark", name: "Benchmark model", words: "cost speed", help: [2]string{"B", "benchmark the model"}, at: inTitle, rank: 2, when: func(m Model) bool { return modelScreen(m) && hasModel(m) }, anywhere: hasModel},
-		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, at: inTitle, rank: 4, when: func(m Model) bool { return modelStore(m) && idle(secModel)(m) }},
-		{key: "y", label: "copy", title: "Copy ID", name: "Copy the model ID", words: "clipboard yank", help: [2]string{"y", "copy the model ID (in the switcher, the highlighted one)"}, at: inPanel, when: func(m Model) bool {
+		{key: "B", label: "benchmark", name: "Benchmark model", words: "cost speed", quiet: true, help: [2]string{"B", "benchmark the model"}, when: func(m Model) bool { return modelScreen(m) && hasModel(m) }, anywhere: hasModel},
+		{key: "r", label: "reload", name: "Reload", words: "refresh", quiet: true, help: [2]string{"r", "reload"}, when: func(m Model) bool { return modelStore(m) && idle(secModel)(m) }},
+		{key: "y", label: "copy", name: "Copy the model ID", words: "clipboard yank", quiet: true, help: [2]string{"y", "copy the model ID (in the switcher, the highlighted one)"}, when: func(m Model) bool {
 			text, _ := m.copyText()
 			return modelScreen(m) && text != ""
 		}},

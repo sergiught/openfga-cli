@@ -37,9 +37,9 @@ func TestResHeaderRegionsLieOnTheLabels(t *testing.T) {
 	for id, label := range map[string]string{"do:path:full": resToggleFull, "do:path:acl": resTogglePath} {
 		r, ok := regions.Find(id)
 		require.True(t, ok, id)
-		// A tab is its label and a cell either side.
-		assert.Equal(t, colOf(vis, label)-1, r.X, id)
-		assert.Equal(t, lipgloss.Width(label)+2, r.W, id)
+		// A tab is its label and two cells either side.
+		assert.Equal(t, colOf(vis, label)-2, r.X, id)
+		assert.Equal(t, lipgloss.Width(label)+4, r.W, id)
 	}
 }
 
@@ -87,18 +87,19 @@ func TestResolutionTreeIsCentredWhenItFits(t *testing.T) {
 	}
 }
 
-// While the tree is open the counter is the tree's, never the query form's
+// While the tree is open the status row never shows the query form's
 // "field i/n", and every hint key carries a label.
 func TestResolutionTreeCounterAndHints(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 	mm := m.(Model)
-	mm.section = secQuery
+	mm.section, mm.focus = secQuery, shell.FocusPanel
 	mm.showRes = true
 	mm.resTree = &fga.ResNode{Name: "a#b", Op: fga.ResUnion, Children: []*fga.ResNode{{Name: "c#d"}, {Name: "e#f"}}}
 	mm.refreshResVP()
-	if got := mm.positionText(); got != "4 nodes" {
-		t.Fatalf("counter = %q, want 4 nodes", got)
+	// A tree that fits has nowhere to scroll, so nothing stands there.
+	if got := mm.positionText(); got != "" {
+		t.Fatalf("position = %q, want none", got)
 	}
 	for _, k := range mm.statusKeys() {
 		if !strings.Contains(k, " ") {
@@ -212,7 +213,7 @@ func TestResHeaderHasNoKeyHints(t *testing.T) {
 				whole += style.Faint.Render(" · " + whyNote)
 				question += " · " + whyNote
 			}
-			if lipgloss.Width(question+"    "+resToggleFull+" "+resHeaderSep+" "+resTogglePath+"  × ") <= w {
+			if lipgloss.Width(question+"   "+"  "+resToggleFull+"  "+"  "+resTogglePath+"  "+" × ") <= w {
 				if !strings.HasPrefix(head, whole+"   ") {
 					t.Errorf("%s: everything fits, so nothing should be cut: %q", name, vis)
 				}
@@ -230,7 +231,7 @@ func TestResHeaderHasNoKeyHints(t *testing.T) {
 					continue
 				}
 				r, ok := regions.Find(sw.id)
-				if want := colOf(vis, sw.label) - 1; !ok || r.X != want || r.W != lipgloss.Width(sw.label)+2 {
+				if want := colOf(vis, sw.label) - 2; !ok || r.X != want || r.W != lipgloss.Width(sw.label)+4 {
 					t.Errorf("%s: %q region = %v, want %d columns from %d", name, sw.label, r, lipgloss.Width(sw.label), want)
 				}
 			}
@@ -290,8 +291,13 @@ func TestWhyFooterNamesTheOtherView(t *testing.T) {
 	}
 }
 
-// The footer counts the boxes on screen, in the full tree and on the ACL path.
-func TestResolutionTreeCounterMatchesTheBoxesDrawn(t *testing.T) {
+// treeBoxes is how many boxes the open resolution draws.
+func treeBoxes(m Model) int {
+	return strings.Count(ansi.Strip(m.resVP.GetContent()), "╰")
+}
+
+// The ACL path is a part of the full tree.
+func TestThePathDrawsFewerBoxesThanTheTree(t *testing.T) {
 	const object, user = "document:roadmap", "user:anne"
 	editors := &fga.ResNode{Name: object + "#editor", Users: []string{user, "user:bob"}, Granted: true, Via: user}
 	m := newTestModel()
@@ -311,19 +317,16 @@ func TestResolutionTreeCounterMatchesTheBoxesDrawn(t *testing.T) {
 		want     int
 	}{{false, 12}, {true, 5}} {
 		mm.setResPathOnly(c.pathOnly)
-		if boxes := strings.Count(ansi.Strip(mm.resVP.GetContent()), "╰"); boxes != c.want {
-			t.Fatalf("path only %v draws %d boxes, want %d", c.pathOnly, boxes, c.want)
-		}
-		if got, want := mm.positionText(), fmt.Sprintf("%d nodes", c.want); got != want {
-			t.Errorf("path only %v: counter = %q, want %q", c.pathOnly, got, want)
+		if boxes := treeBoxes(mm); boxes != c.want {
+			t.Errorf("path only %v draws %d boxes, want %d", c.pathOnly, boxes, c.want)
 		}
 	}
 
-	// No path to draw: a sentence stands there, and there is nothing to count.
+	// No path to draw: a sentence stands there.
 	mm.resTree = &fga.ResNode{Name: object + "#viewer", Users: []string{"user:carl"}}
 	mm.setResPathOnly(true)
-	if got := mm.positionText(); got != "" {
-		t.Errorf("counter without a path = %q, want none", got)
+	if n := treeBoxes(mm); n != 0 {
+		t.Errorf("without a path %d boxes are drawn, want none", n)
 	}
 }
 

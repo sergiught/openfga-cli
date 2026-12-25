@@ -45,7 +45,7 @@ func logsModel(t *testing.T, w int) Model {
 }
 
 // A list and the panel beside it stand under one title row and a row of air,
-// and the panel is headed on the list's first row.
+// and the panel is headed on the list's first row, under the column names.
 func TestListAndDetailStartTogether(t *testing.T) {
 	models := map[string]Model{"api logs": logsModel(t, 150)}
 	for name, sec := range listSections {
@@ -65,7 +65,7 @@ func TestListAndDetailStartTogether(t *testing.T) {
 			if air := strings.TrimSpace(rows[1]); air != "" {
 				t.Errorf("a row of air stands under the title: %q", air)
 			}
-			left, right := columns(rows[2], lw)
+			left, right := columns(rows[3], lw)
 			if left == "" || !strings.HasPrefix(right, want[name]) {
 				t.Errorf("first row = %q | %q, want the panel headed %q", left, right, want[name])
 			}
@@ -98,8 +98,8 @@ func TestNarrowPanelStandsUnderTheSectionTitle(t *testing.T) {
 		t.Fatal("tab should open the panel")
 	}
 	rows := paneRows(m)
-	if !strings.HasPrefix(rows[0], "Tuples") || !strings.Contains(rows[2], "Selected tuple") {
-		t.Errorf("heading = %q, %q", rows[0], rows[2])
+	if !strings.HasPrefix(rows[0], "Tuples") || !strings.Contains(rows[3], "Selected tuple") {
+		t.Errorf("heading = %q, %q", rows[0], rows[3])
 	}
 }
 
@@ -108,7 +108,7 @@ func TestNarrowPanelStandsUnderTheSectionTitle(t *testing.T) {
 func TestFilterStandsInTheHeading(t *testing.T) {
 	for _, w := range []int{150, 90} {
 		m := sectionOf(twoRowsEach(t, w), secTuples)
-		if head := paneRows(m)[0]; strings.Contains(head, "filter:") {
+		if head := paneRows(m)[0]; strings.Contains(head, "/ b") {
 			t.Errorf("width %d: heading before filtering = %q", w, head)
 		}
 		m = typed(t, m, "/", "b", "o", "b")
@@ -116,10 +116,10 @@ func TestFilterStandsInTheHeading(t *testing.T) {
 		m.tuplesList.Model.SetFilterState(bubbleslist.Filtering)
 		for _, state := range []string{"typing", "applied"} {
 			rows := paneRows(m)
-			if !strings.HasPrefix(rows[0], "Tuples") || !strings.Contains(rows[0], "filter: bob") {
+			if !strings.HasPrefix(rows[0], "Tuples") || !strings.Contains(rows[0], "/ bob") {
 				t.Errorf("width %d, %s: heading = %q", w, state, rows[0])
 			}
-			if !strings.Contains(rows[0], "1 of 2 tuples") {
+			if !strings.HasPrefix(rows[0], "Tuples  1 of 2 ") {
 				t.Errorf("width %d, %s: heading should count what is left: %q", w, state, rows[0])
 			}
 			if !strings.Contains(rows[3], "user:bob") {
@@ -130,7 +130,7 @@ func TestFilterStandsInTheHeading(t *testing.T) {
 			}
 		}
 		m, _ = send(t, m, tea.KeyPressMsg{Code: tea.KeyEsc})
-		if head := paneRows(m)[0]; strings.Contains(head, "filter:") {
+		if head := paneRows(m)[0]; strings.Contains(head, "/ b") {
 			t.Errorf("width %d: heading after esc = %q", w, head)
 		}
 	}
@@ -142,24 +142,24 @@ func TestCappedHeadingKeepsTheName(t *testing.T) {
 	for _, w := range []int{150, 110, 80} {
 		m := sectionOf(twoRowsEach(t, w), secTuples)
 		m.tuplesCapped = true
-		if head := paneRows(m)[0]; !strings.HasPrefix(head, "Tuples  first 2 tuples (more exist)") {
+		if head := paneRows(m)[0]; !strings.HasPrefix(head, "Tuples  first 2 (more exist)") {
 			t.Errorf("width %d: heading = %q", w, head)
 		}
 		m.tuplesList.Model.SetFilterText("bob")
 		for _, state := range []bubbleslist.FilterState{bubbleslist.Filtering, bubbleslist.FilterApplied} {
 			m.tuplesList.Model.SetFilterState(state)
-			if head := paneRows(m)[0]; !strings.HasPrefix(head, "Tuples  1 of first 2 tuples") || !strings.Contains(head, "filter: bob") {
+			if head := paneRows(m)[0]; !strings.HasPrefix(head, "Tuples  1 of first 2 ") || !strings.Contains(head, "/ bob") {
 				t.Errorf("width %d, %s: heading = %q", w, state, head)
 			}
 		}
 	}
 }
 
-// The footer names the filter keys. Around 80 columns it has no room for them,
-// so there the heading does.
+// The heading offers the filter, around 80 columns too. The server filter has
+// no place on screen.
 func TestHeadingNamesTheFiltersTheFooterCannot(t *testing.T) {
 	for name, want := range map[string]string{
-		"tuples": "f server filter", "stores": "/ filter", "changes": "", "profiles": "/ filter", "assertions": "/ filter",
+		"tuples": "/ filter", "stores": "/ filter", "changes": "", "profiles": "/ filter", "assertions": "/ filter",
 	} {
 		m := sectionOf(twoRowsEach(t, 80), listSections[name])
 		view := ansi.Strip(m.viewString())
@@ -191,7 +191,7 @@ func TestHeadingNamesTheFiltersTheFooterCannot(t *testing.T) {
 func TestTheCountStandsBesideTheTitle(t *testing.T) {
 	m := sectionOf(twoRowsEach(t, 150), secTuples)
 	head := paneRows(m)[0]
-	if !strings.HasPrefix(head, "Tuples  2 tuples") {
+	if !strings.HasPrefix(head, "Tuples  2  ") {
 		t.Errorf("the count stands beside the title: %q", head)
 	}
 	m.section, m.changesKind = secChanges, feedOldest
@@ -209,16 +209,17 @@ func TestTheCountStandsBesideTheTitle(t *testing.T) {
 func TestAPILogAddressIsInTheListColumn(t *testing.T) {
 	m := logsModel(t, 150)
 	w, _ := m.contentSize()
-	left, right := columns(paneRows(m)[2], w)
-	if !strings.Contains(left, "API  ") || !strings.HasPrefix(right, "POST /") {
-		t.Errorf("first row = %q | %q, want the address | the request", left, right)
+	address, over := columns(paneRows(m)[2], w)
+	_, right := columns(paneRows(m)[3], w)
+	if !strings.Contains(address, "API  ") || over != "" || !strings.HasPrefix(right, "POST /") {
+		t.Errorf("first rows = %q | %q, %q, want the address | the request", address, over, right)
 	}
 	m = typed(t, logsModel(t, 85), "enter")
 	if !m.detailShown() {
 		t.Fatal("enter should open the panel")
 	}
 	rows := paneRows(m)
-	if !strings.Contains(rows[2], "POST /") || !strings.Contains(strings.Join(rows[3:], "\n"), "200 OK") {
+	if !strings.Contains(rows[3], "POST /") || !strings.Contains(strings.Join(rows[4:], "\n"), "200 OK") {
 		t.Errorf("narrow panel starts %q", rows[2:])
 	}
 }
@@ -231,15 +232,17 @@ func TestAssertionTallyIsInTheListColumn(t *testing.T) {
 	w, h := m.contentSize()
 	rows := paneRows(m)
 	left, right := columns(rows[2], w)
-	if !strings.Contains(left, "1/2") || right == "" {
-		t.Errorf("first row = %q | %q, want the tally | the detail", left, right)
+	_, detail := columns(rows[3], w)
+	if !strings.Contains(left, "1/2") || right != "" || !strings.HasPrefix(detail, "Selected assertion") {
+		t.Errorf("first rows = %q | %q, %q, want the tally | the detail", left, right, detail)
 	}
 	if got := strings.Count(m.sectionBody(), "\n") + 1; got != h {
 		t.Errorf("the section is %d rows tall, want %d", got, h)
 	}
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 85, Height: 40})
 	m.detailFull = true
-	if row := paneRows(m)[2]; strings.Contains(row, "1/2") || strings.TrimSpace(row) == "" {
-		t.Errorf("the narrow detail starts %q", row)
+	narrow := paneRows(m)
+	if strings.Contains(strings.Join(narrow, "\n"), "1/2") || !strings.Contains(narrow[3], "Selected assertion") {
+		t.Errorf("the narrow detail starts %q", narrow[2:4])
 	}
 }

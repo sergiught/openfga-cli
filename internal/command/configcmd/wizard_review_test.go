@@ -51,7 +51,7 @@ func TestWizardExistingProfileOpensOnReview(t *testing.T) {
 				t.Fatalf("step=%d row=%d", m.step, m.row)
 			}
 			view := ansi.Strip(m.viewString())
-			for _, want := range []string{"▌ Save", "This updates the existing", "2 kept", "01S2", "01M2", "esc cancel", "↵ save"} {
+			for _, want := range []string{"▎ Save", "This updates the existing", "2 kept", "01S2", "01M2", "esc cancel", "↵ save"} {
 				if !strings.Contains(view, want) {
 					t.Errorf("no %q:\n%s", want, view)
 				}
@@ -437,7 +437,7 @@ func TestWizardReviewFitsShortTerminals(t *testing.T) {
 					}
 				}
 				label := []string{"API URL", "Sign-in", "Store", "Model", "Save"}[m.row]
-				for _, want := range []string{"▌ " + label, "⚠", "Save", "esc cancel"} {
+				for _, want := range []string{"▎ " + label, "⚠", "Save", "esc cancel"} {
 					if !strings.Contains(view, want) {
 						t.Fatalf("no %q:\n%s", want, view)
 					}

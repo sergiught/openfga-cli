@@ -388,7 +388,7 @@ func TestEscOnATypedPasteAsks(t *testing.T) {
 	h.send(tea.PasteMsg{Content: `{"type"`})
 	h.press("esc")
 	c := topAs[*confirm](t, h)
-	if c.title != "Discard paste" || c.question != "Discard the pasted text?" || c.verb != "discard" {
+	if c.title != discardPaste || c.detail != discardPasteDetail || c.verb != "discard" {
 		t.Fatalf("confirm = %+v", c)
 	}
 	h.press("y")

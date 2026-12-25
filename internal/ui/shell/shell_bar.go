@@ -27,32 +27,42 @@ func (s *Shell) barDim() bool {
 	return s.bar.Dim || !s.bar.Typing && (s.dialogTitle != "" || s.dialogBody != "")
 }
 
-// barStyles is the bar's accent colour and its mark, both off when it is dim.
+// barFaint is whether the bar is drawn faint. Behind a dialog it recedes with
+// the page instead, unless it shares the status row, which does not.
+func (s *Shell) barFaint() bool {
+	return s.bar.Dim || s.barDim() && s.height < shortHeight
+}
+
+// barStyles is the bar's accent colour and its mark, which a dim bar has not.
 func (s *Shell) barStyles() (lipgloss.Style, func(string) string) {
-	if s.barDim() {
-		return style.Faint, func(v string) string { return v }
+	accent, mark := lipgloss.NewStyle().Foreground(style.Primary), func(v string) string { return v }
+	if s.barFaint() {
+		accent = style.Faint
 	}
-	return lipgloss.NewStyle().Foreground(style.Primary),
-		func(v string) string { return hit.Mark("bar", v) }
+	if !s.barDim() {
+		mark = func(v string) string { return hit.Mark("bar", v) }
+	}
+	return accent, mark
 }
 
 // renderBar is the command bar across the window: one row, with a row above and
 // below it on a tall terminal.
 func (s *Shell) renderBar() string {
 	accent, mark := s.barStyles()
-	edge := "▌"
-	if icons.Current() == icons.ModeOff {
-		edge = "|"
-	}
+	edge := icons.Bar()
 	edge = accent.Render(edge)
-	left := edge + "  " + accent.Render(icons.ASCII("›")) + " "
+	left := edge + "  " + accent.Bold(true).Render(icons.ASCII("›")) + " "
 	key := ""
 	if s.bar.Key != "" {
 		key = accent.Render(icons.ASCII(s.bar.Key)) + "  "
 	}
 	body := s.bar.Input
 	if !s.bar.Typing {
-		body = style.Faint.Render(icons.ASCII(s.bar.Prompt))
+		words := lipgloss.NewStyle().Foreground(style.Muted)
+		if s.barFaint() {
+			words = style.Faint
+		}
+		body = words.Render(icons.ASCII(s.bar.Prompt))
 	}
 	room := max(s.width-lipgloss.Width(left)-lipgloss.Width(key)-1, 0)
 	body = ansi.Truncate(body, room, "…")

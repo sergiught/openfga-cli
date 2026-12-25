@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -60,7 +61,7 @@ func TestApplyingAnUneditedModelWritesNothing(t *testing.T) {
 	if mm.modelApplying || mm.editorOpen {
 		t.Fatalf("applying = %v, editor open = %v", mm.modelApplying, mm.editorOpen)
 	}
-	if got := ansi.Strip(mm.toasts.View()); !strings.Contains(got, "no changes") {
+	if got := ansi.Strip(mm.toasts.View()); !strings.Contains(got, "No changes") {
 		t.Fatalf("toast = %q", got)
 	}
 
@@ -160,7 +161,7 @@ func TestACheckOnScreenRaisesNoToast(t *testing.T) {
 	}
 	m.section = secTuples
 	tm, _ = m.Update(done)
-	if got := ansi.Strip(tm.(Model).toasts.View()); !strings.Contains(got, "query complete: ALLOWED") {
+	if got := ansi.Strip(tm.(Model).toasts.View()); !strings.Contains(got, "Query complete: ALLOWED") {
 		t.Fatalf("toast = %q, want the verdict: it landed off screen", got)
 	}
 }
@@ -202,8 +203,8 @@ func TestProfilesShowTheAddressInUse(t *testing.T) {
 	m.apiURL = "http://fga.internal:9000"
 	m.populateProfiles()
 	got := plainView(m)
-	for _, want := range []string{"●  default  http://fga.internal:9000", "API URL", "In profile"} {
-		if !strings.Contains(got, want) {
+	for _, want := range []string{`● +default +http://fga\.internal:9000 `, "API URL", "In profile"} {
+		if !regexp.MustCompile(want).MatchString(got) {
 			t.Errorf("no %q in:\n%s", want, got)
 		}
 	}

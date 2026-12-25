@@ -566,7 +566,9 @@ func TestSuggestedRelationSaysItsTypes(t *testing.T) {
 			tm = typeSuggest(open(t), "reader")
 			tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 			lines := strings.Split(view(tm), "\n")
-			if !slices.ContainsFunc(lines, func(l string) bool { return strings.TrimSpace(strings.TrimPrefix(l, "┃ ")) == "repo:" }) {
+			if !slices.ContainsFunc(lines, func(l string) bool {
+				return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), "▎ ")) == "repo:"
+			}) {
 				t.Fatalf("the empty object should show repo:\n%s", strings.Join(lines, "\n"))
 			}
 		})

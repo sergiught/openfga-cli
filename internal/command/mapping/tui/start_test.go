@@ -91,8 +91,8 @@ func TestStartListsSections(t *testing.T) {
 	h.send(tea.WindowSizeMsg{Width: 120, Height: 40})
 
 	v := h.view()
-	order := []string{"RECENT", "recent.yaml · 2 rules", "FOUND HERE", "found.yaml · 3 rules",
-		"sub/deep.yaml · 0 rules", "NEW", "New from Auth0 events", "New blank mapping"}
+	order := []string{"RECENT", "recent.yaml  2 rules", "FOUND HERE", "found.yaml  3 rules",
+		"sub/deep.yaml  0 rules", "NEW", "New from Auth0 events", "New blank mapping"}
 	at := 0
 	for _, want := range order {
 		i := strings.Index(v[at:], want)
@@ -143,10 +143,11 @@ func TestRecentRowKeepsTheNameAndCount(t *testing.T) {
 		mapped bool
 		want   string
 	}{
-		{0, true, "/var/folders/n6/T/proj/m.yaml · 2 rules"},
-		{80, true, "/var/folders/n6/T/proj/m.yaml · 2 rules"},
-		{24, true, "…/proj/m.yaml · 2 rules"},
-		{5, true, "…/m.yaml · 2 rules"},
+		{0, true, "/var/folders/n6/T/proj/m.yaml  2 rules"},
+		{80, true, "/var/folders/n6/T/proj/m.yaml  2 rules"},
+		{24, true, "…/T/proj/m.yaml  2 rules"},
+		{23, true, "…/proj/m.yaml  2 rules"},
+		{5, true, "…/m.yaml  2 rules"},
 		{14, false, "…/proj/m.yaml"},
 	} {
 		if got := recentRow(shown, 2, tc.mapped, tc.w); got != filepath.FromSlash(tc.want) {
@@ -170,12 +171,33 @@ func TestStartFitsALongRecentPath(t *testing.T) {
 	h.s = newStartScreen(context.Background(), Options{Dir: h.dir, RecentFile: h.rec})
 	for _, w := range []int{120, 90} {
 		h.send(tea.WindowSizeMsg{Width: w, Height: 40})
-		if v := h.view(); !strings.Contains(v, "┃ …") || !strings.Contains(v, string(filepath.Separator)+"deep.yaml · 2 rules") {
+		if v := h.view(); !strings.Contains(v, "▎ …") || !strings.Contains(v, string(filepath.Separator)+"deep.yaml  2 rules") {
 			t.Fatalf("at width %d the row lost its name or count:\n%s", w, v)
 		}
 		if !strings.Contains(h.selected(), "deep.yaml") {
 			t.Fatalf("at width %d the cursor is on %q", w, h.selected())
 		}
+	}
+}
+
+// The filter's field stands in the heading: a press on it types in it.
+func TestStartFilterFieldTakesAPress(t *testing.T) {
+	h := newStartHarness(t, map[string]string{"alpha.yaml": miniMapping, "beta.yaml": miniMapping})
+	h.send(tea.WindowSizeMsg{Width: 100, Height: 30})
+	h.view()
+	r, ok := h.s.sh.Regions().Find("key:/")
+	if !ok {
+		t.Fatalf("no filter field:\n%s", h.view())
+	}
+	h.send(leftClick(r.X+r.W/2, r.Y+r.H/2))
+	if !h.s.st.FilterTyping() {
+		t.Fatalf("the press did not start the filter:\n%s", h.view())
+	}
+	for _, k := range "beta" {
+		h.press(string(k))
+	}
+	if v := h.view(); !strings.Contains(v, "beta.yaml") || strings.Contains(v, "alpha.yaml") {
+		t.Fatalf("the list did not narrow:\n%s", v)
 	}
 }
 
@@ -220,7 +242,7 @@ func TestStartMissingFileIsAToastAndLeavesRecent(t *testing.T) {
 		t.Fatal("a missing file opened")
 	}
 	v := h.view()
-	if !strings.Contains(v, "b.yaml is gone") || strings.Contains(v, "b.yaml ·") {
+	if !strings.Contains(v, "b.yaml is gone") || strings.Contains(v, "b.yaml  ") {
 		t.Fatalf("want a toast and no b.yaml row:\n%s", v)
 	}
 	// Named as its row was: a temporary folder's path wraps the toast.

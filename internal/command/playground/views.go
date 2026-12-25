@@ -65,7 +65,9 @@ func (m Model) viewString() string {
 	m.sh.SetMain(icons.ASCII(title), m.sectionBody())
 	m.sh.SetMainSubtitle("")
 	if title == sectionNames[m.section] && !m.detailShown() { // not under a "▸ Edit DSL"-style suffix
-		m.sh.SetMainSubtitle(sectionSubtitles[m.section])
+		if m.section != secModel || m.modelCount() == "" {
+			m.sh.SetMainSubtitle(sectionSubtitles[m.section])
+		}
 	}
 	m.sh.SetMainFilter(nil)
 	m.sh.SetMainHints()
@@ -73,24 +75,13 @@ func (m Model) viewString() string {
 	if lst := m.sectionList(); lst != nil && !m.detailShown() {
 		if len(lst.Model.Items()) > 0 {
 			m.sh.SetMainFilter(lst.FilterView)
+			m.sh.SetMainFilterTyping(lst.SettingFilter())
 			m.sh.SetMainHints("f") // the field itself names "/"
 		}
 	}
 	// Always advertise the help overlay so every binding is discoverable.
 	acts, tail := m.footerActions()
 	st := shell.Status{Left: m.mutationStatus, Keys: tail}
-	st.Mode = strings.ToUpper(sectionNames[m.section])
-	if m.section == secQuery {
-		st.Mode = strings.ToUpper(queryModes[m.qmode])
-		if m.queryStripNarrow() && !m.showRes {
-			st.Mode = "" // the strip already names the mode; the row needs the room
-		}
-	}
-	// The smallest row has room for the way to narrow or for the mode, and the
-	// title already names the section.
-	if m.section == secTuples && m.tuplesCapped && m.width < 50 {
-		st.Mode = ""
-	}
 	dlgTitle, dlgBody := m.dialogContent()
 	// While something is being typed, a pressed hint is that key and no more.
 	if dlgBody != "" || m.editorOpen || m.filterTyping() || m.section == secQuery && m.editing {
@@ -103,10 +94,9 @@ func (m Model) viewString() string {
 	m.sh.SetHover(m.hover)
 	if m.formDialogActive() {
 		// A short dialog scrolls its fields, so its title says how many there are.
-		if _, h := m.formRoom(""); h <= 3 {
-			if at, n := m.form.Position(); n > 1 {
-				dlgTitle += fmt.Sprintf(" · field %d/%d", at, n)
-			}
+		if m.formClipped() {
+			at, n := m.form.Position()
+			dlgTitle += fmt.Sprintf(" · field %d/%d", at, n)
 		}
 	}
 	if dlgBody == "" && m.pal == nil {
@@ -121,7 +111,7 @@ func (m Model) viewString() string {
 	m.sh.SetTop("", "", m.headingCount())
 	m.sh.SetMainShortMeta(m.shortCounts()...)
 	m.sh.SetActions(acts)
-	m.sh.SetTopBar(m.topBarPills())
+	m.sh.SetTopBar(m.topBar())
 	m.sh.SetStatus(st)
 
 	footer := m.dialogFooter()
@@ -144,6 +134,7 @@ func (m Model) viewString() string {
 		m.sh.SetDialog("", "")
 	}
 	m.sh.SetToast(m.toasts.View())
+	m.sh.SetMessage(m.toasts.Line())
 	m.sh.SetToastMotion(m.clock.Progress("toast"))
 	if m.clock.Moving("nav") {
 		m.sh.SetNavGlide(m.clock.Value("nav"))
@@ -316,6 +307,13 @@ func tupleParts(user, relation, object string) string {
 		viz.Fg(style.TupleObject, safeText(object))
 }
 
+// askedTuple is the tuple a question is about, set apart from its words.
+func askedTuple(user, relation, object string) string {
+	return viz.Bold(style.TupleUser, safeText(user)) + "  " +
+		viz.Bold(style.TupleRelation, safeText(relation)) + "  " +
+		viz.Bold(style.TupleObject, safeText(object))
+}
+
 // filteredRows is how many rows the list's "/" filter leaves, and whether a
 // filter is in force at all.
 func filteredRows(l *list.List) (int, bool) {
@@ -327,11 +325,11 @@ func filteredRows(l *list.List) (int, bool) {
 
 // countRows is a section's "7 stores", or "1 of 7 stores" while a filter hides
 // some.
-func countRows(l *list.List, total int, noun string) string {
+func countRows(l *list.List, total int) string {
 	if shown, ok := filteredRows(l); ok {
-		return fmt.Sprintf("%d of %s", shown, plural(total, noun))
+		return fmt.Sprintf("%d of %d", shown, total)
 	}
-	return plural(total, noun)
+	return itoa(total)
 }
 
 // testCount is how many tests the Tests section's files hold.
@@ -376,10 +374,9 @@ func findHidesAllHint(rows int) string {
 	return "esc clear filter (hiding " + plural(rows, "row") + ")"
 }
 
-// topBarPills is the right side of the top bar: profile, store and model
-// pills plus the connection status.
-func (m Model) topBarPills() shell.TopBar {
-	ic := icons.I()
+// topBar is where the playground is, the profile, the store and the model, and
+// its connection.
+func (m Model) topBar() shell.TopBar {
 	store := "no store"
 	if n := m.currentStoreName(); n != "" {
 		store = safeText(n)
@@ -388,14 +385,14 @@ func (m Model) topBarPills() shell.TopBar {
 		store = midElide(safeText(m.storeID))
 	}
 	t := shell.TopBar{
-		Profile: shell.TopSeg{Icon: ic.Profile, Text: safeText(m.profile)},
-		Store:   shell.TopSeg{Icon: ic.Store, Text: store},
+		Profile: safeText(m.profile),
+		Store:   store,
 		Busy:    m.mutationStatus != "" || m.loading,
 	}
 	if m.modelID != "" {
-		t.Model = shell.TopSeg{Icon: ic.Model, Text: midElide(safeText(m.modelID))}
-		if m.modelIsLatest {
-			t.Suffix = " (latest)"
+		t.Model = midElide(safeText(m.modelID))
+		if len(m.models) > 0 && !m.modelIsLatest {
+			t.Suffix = " (not latest)"
 		}
 	}
 	t.Conn, t.ConnLabel = m.connState()
@@ -403,7 +400,7 @@ func (m Model) topBarPills() shell.TopBar {
 	return t
 }
 
-// scrollCue is the status-bar prefix naming the side(s) of a viewport that hide
+// scrollCue names the side(s) of a viewport that hide
 // content: "← scroll", "→ scroll" or "← → scroll", in the glyphs the icon mode
 // allows, and "" when everything fits. It names the action ("scroll") so it is
 // not mistaken for the footer's "? more" overflow.
@@ -412,37 +409,20 @@ func scrollCue(vp viewport.Model) string {
 	right := vp.HorizontalScrollPercent() < 1
 	switch {
 	case left && right:
-		return icons.ArrowLeft() + " " + icons.Arrow() + " scroll · "
+		return icons.ArrowLeft() + " " + icons.Arrow() + " scroll"
 	case left:
-		return icons.ArrowLeft() + " scroll · "
+		return icons.ArrowLeft() + " scroll"
 	case right:
-		return icons.Arrow() + " scroll · "
+		return icons.Arrow() + " scroll"
 	}
 	return ""
 }
 
-// relationCount is the number of relation definitions across every type of
-// the current model.
-func (m Model) relationCount() int {
-	n := 0
-	for _, t := range m.graph.Types {
-		n += len(t.Relations)
-	}
-	return n
-}
-
-// pickerBody is a picker's list over its one-row hint: the short hint in the
-// small layout, and the list cut to the rows the box has left, so the
-// first item stays on screen at the smallest sizes.
-func (m Model) pickerBody(list, long, short string) string {
-	w, h := m.sh.DialogRoom(m.dialogButtons(), "", false)
-	long, short = buttonHint(long), buttonHint(short)
-	hint := icons.ASCII(pressable(long))
-	if h <= 3 { // only the small regime swaps in the short hint
-		hint = icons.ASCII(pressable(short))
-	}
-	hint = shell.WrapHint(hint, w)
-	return clipRows(list, h-strings.Count(hint, "\n")-1) + "\n" + style.Faint.Render(hint)
+// pickerBody is a picker's list cut to the rows the box has, so the first item
+// stays on screen at the smallest sizes.
+func (m Model) pickerBody(list string) string {
+	_, h := m.sh.DialogRoom(m.dialogButtons(), "", false)
+	return clipRows(list, h)
 }
 
 // clipRows keeps the first rows lines of s.

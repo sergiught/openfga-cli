@@ -174,7 +174,7 @@ func TestTheDeleteToastAndFooterOfferUndo(t *testing.T) {
 			h.resize(120, 40)
 			k.open(h)
 			deleteRow(h, 0)
-			if want := flat("deleted " + k.kind + names[k.kind] + " · u undo"); !strings.Contains(h.toastText(), want) {
+			if want := flat("Deleted " + k.kind + names[k.kind] + " · u undo"); !strings.Contains(h.toastText(), want) {
 				t.Fatalf("toast %q lacks %q", h.toastText(), want)
 			}
 			if keys := h.w.keys(); !slices.Contains(keys, "u undo") {
@@ -186,7 +186,7 @@ func TestTheDeleteToastAndFooterOfferUndo(t *testing.T) {
 			}
 			h.press("esc")
 			h.undo()
-			if want := flat("restored " + k.kind + names[k.kind]); !strings.Contains(h.toastText(), want) {
+			if want := flat("Restored " + k.kind + names[k.kind]); !strings.Contains(h.toastText(), want) {
 				t.Fatalf("toast %q lacks %q", h.toastText(), want)
 			}
 			if keys := h.w.keys(); slices.Contains(keys, "u undo") {

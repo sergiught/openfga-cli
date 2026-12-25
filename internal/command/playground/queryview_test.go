@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -109,7 +110,7 @@ func TestWideCheckAnswer(t *testing.T) {
 		msg   queryResultMsg
 		wants []string
 	}{
-		{queryResultMsg{ms: 7}, []string{"DENIED 7ms", "Nothing gives"}},
+		{queryResultMsg{ms: 7}, []string{"DENIED 7ms", "No path gives user:anne admin."}},
 		{queryResultMsg{ok: true, path: &accessPath{tooBig: true}}, []string{"ALLOWED", "the path is too big to draw"}},
 		{queryResultMsg{ok: true, path: &accessPath{failed: true}}, []string{"the path could not be read"}},
 		{queryResultMsg{ok: true, path: &accessPath{}}, []string{"depends on context or contextual tuples"}},
@@ -122,7 +123,7 @@ func TestWideCheckAnswer(t *testing.T) {
 				t.Errorf("answer lacks %q:\n%s", want, right)
 			}
 		}
-		for _, not := range []string{"Result", "Does user:anne"} {
+		for _, not := range []string{"Result", "Can user:anne"} {
 			if strings.Contains(right, not) {
 				t.Errorf("answer should not say %q:\n%s", not, right)
 			}
@@ -273,15 +274,12 @@ func TestQueryBodyFitsEverySize(t *testing.T) {
 }
 
 func TestClickOnModeNameInWideLayout(t *testing.T) {
-	x := len(queryModeIndent)
 	for i, name := range queryModes {
 		m := atSize(t, 140, 34)
 		m.setQueryMode((i + 1) % len(queryModes))
-		bx, by := m.sh.MainBodyOrigin()
-		if got := clickAt(m, bx+x, by).qmode; got != i {
+		if got := clickID(t, m, "do:mode:"+strconv.Itoa(i)).qmode; got != i {
 			t.Errorf("click on %s selected %s", name, queryModes[got])
 		}
-		x += len(" "+name+" ") + len(queryModeGap)
 	}
 }
 
@@ -309,13 +307,16 @@ func underLastField(t *testing.T, m Model, label, last string) []string {
 
 func TestOneRowUnderTheQueryFields(t *testing.T) {
 	entry := histEntry{mode: "check", vals: [3]string{"user:anne", "reader", "doc:new"}}
+	recentFollows := func(rows []string) bool {
+		return slices.ContainsFunc(rows, func(r string) bool { return strings.TrimSpace(r) == "Recent" })
+	}
 	for _, c := range []struct {
 		name  string
 		w     int
-		next  string // the label that follows the fields
+		next  string // what follows the fields: the answer, or Run without one
 		setup func(Model) Model
 	}{
-		{"stacked", 89, "Recent", func(m Model) Model { return m }},
+		{"stacked", 89, "Run", func(m Model) Model { return m }},
 		{"stacked answer", 89, "ALLOWED", func(m Model) Model {
 			m.qform.SetValues(entry.vals[:])
 			return withAnswer(m, queryResultMsg{ok: true, vals: entry.vals})
@@ -332,8 +333,8 @@ func TestOneRowUnderTheQueryFields(t *testing.T) {
 			m.history = []histEntry{entry}
 			m = c.setup(m)
 			under := underLastField(t, m, contextToggle, "‹ off ›")
-			if under[0] != "" || !strings.Contains(under[1], c.next) {
-				t.Errorf("%s, note row %v: want one blank row then %s, got %q", c.name, noted, c.next, under[:2])
+			if under[0] != "" || !strings.Contains(under[1], c.next) || !recentFollows(under[2:]) {
+				t.Errorf("%s, note row %v: want one blank row, %s, then Recent, got %q", c.name, noted, c.next, under)
 			}
 		}
 
@@ -356,8 +357,8 @@ func TestOneRowUnderTheQueryFields(t *testing.T) {
 		m.history = []histEntry{entry}
 		m = c.setup(m)
 		under := underLastField(t, m, "Contextual Tuples", "x")
-		if !strings.Contains(under[0], "✗") || !strings.Contains(under[1], c.next) {
-			t.Errorf("%s: want the error then %s, got %q", c.name, c.next, under[:2])
+		if !strings.Contains(under[0], "✗") || !strings.Contains(under[1], c.next) || !recentFollows(under[2:]) {
+			t.Errorf("%s: want the error, %s, then Recent, got %q", c.name, c.next, under)
 		}
 	}
 }
@@ -534,26 +535,24 @@ func TestWideDeniedSaysSo(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		setup func(*Model)
-		want  string
+		key   string // what the status row offers to see why
 	}{
-		{"panel", func(*Model) {}, "Press w to see where it stops."},
-		{"typing", func(m *Model) { m.editing = true }, "Press ctrl+w to see where it stops."},
-		{"sidebar", func(m *Model) { m.focus = shell.FocusSidebar }, ""},
+		{"panel", func(*Model) {}, "w why"},
+		{"typing", func(m *Model) { m.editing = true }, "ctrl+w why"},
+		{"sidebar", func(m *Model) { m.focus = shell.FocusSidebar }, "w why"},
 	} {
 		mm := m
 		c.setup(&mm)
-		got := said(mm)
-		if !strings.Contains(got, "Nothing gives user:anne admin on this object.") || !strings.Contains(got, "no path") {
+		if got := said(mm); !strings.Contains(got, "No path gives user:anne admin.") {
 			t.Errorf("%s: denied = %q", c.name, got)
 		}
-		if c.want == "" && strings.Contains(got, "Press") || !strings.Contains(got, c.want) {
-			t.Errorf("%s: denied = %q, want %q", c.name, got, c.want)
+		if keys := offered(mm); !slices.Contains(keys, c.key) {
+			t.Errorf("%s: footer %q, want %q", c.name, keys, c.key)
 		}
 	}
-	for _, part := range []string{viz.Fg(style.TupleUser, "user:anne"), viz.Fg(style.TupleRelation, "admin")} {
-		if !strings.Contains(m.queryBody(), part) {
-			t.Errorf("%q is not in its colour", ansi.Strip(part))
-		}
+	quiet := strings.TrimSuffix(viz.Fg(style.Muted, "No path gives user:anne admin."), "\x1b[m")
+	if !strings.Contains(m.queryBody(), quiet) {
+		t.Errorf("the refusal is not one quiet sentence:\n%q", m.queryBody())
 	}
 }
 
@@ -570,7 +569,7 @@ func onScreen(t *testing.T, step string, m Model, want bool) {
 		t.Errorf("%s: w ready = %v, want %v", step, got, ok)
 	}
 	acts, _ := m.footerActions()
-	if got := slices.ContainsFunc(acts, func(a shell.Action) bool { return a.Label == "why" }) || slices.Contains(bodyHints(m), "w why"); got != ok {
+	if got := slices.ContainsFunc(acts, func(a shell.Action) bool { return a.Label == "why" }); got != ok {
 		t.Errorf("%s: w why hinted = %v, want %v: %v", step, got, ok, acts)
 	}
 }
@@ -693,8 +692,8 @@ func TestLongListSaysHowManyItLeftOut(t *testing.T) {
 		if m.wideQuery() {
 			rows := strings.Split(body, "\n")
 			_, h := m.contentSize()
-			if len(rows) != h || !more.MatchString(rows[len(rows)-2]) {
-				t.Errorf("%dx%d: want the count on the last row over the buttons:\n%s", c.w, c.h, body)
+			if len(rows) != h || !more.MatchString(rows[len(rows)-1]) {
+				t.Errorf("%dx%d: want the count on the last row:\n%s", c.w, c.h, body)
 			}
 		}
 	}
@@ -773,7 +772,7 @@ func TestWideAssertionShowsItsOwnQuestion(t *testing.T) {
 	m, _ := explaining(t, s, a)
 
 	draws(t, "asked", m, whyUser, "user:typed")
-	if words := strings.Join(strings.Fields(rightColumn(m)), " "); !strings.Contains(words, "Does "+whyUser) {
+	if words := strings.Join(strings.Fields(rightColumn(m)), " "); !strings.Contains(words, "Can "+whyUser+" be viewer of document:roadmap?") {
 		t.Errorf("no sentence of the assertion:\n%s", words)
 	}
 	if strings.Contains(rightColumn(m), "ALLOWED") {
@@ -915,10 +914,10 @@ func TestTypingEndsTheExplaining(t *testing.T) {
 
 func TestSentenceReadsInOrderUnderTheModes(t *testing.T) {
 	said := map[string]string{
-		"check":          `Does +user:anne +have +admin +on +repo:x +\?`,
-		"list-objects":   `user:anne +has +admin +on which +repo +\?`,
-		"list-users":     `Which +user +has +admin +on +repo:x +\?`,
-		"list-relations": `What does +user:anne +have on +repo:x +\?`,
+		"check":          `Can +user:anne +be +admin +of +repo:x +Run`,
+		"list-objects":   `Can +user:anne +be +admin +of which +repo +Run`,
+		"list-users":     `Which +user +can be +admin +of +repo:x +Run`,
+		"list-relations": `What can +user:anne +be of +repo:x +Run`,
 	}
 	vals := map[string][]string{
 		"check":          {"user:anne", "admin", "repo:x"},
@@ -1062,8 +1061,8 @@ func TestSentenceAsksForABareType(t *testing.T) {
 		vals []string
 		want string
 	}{
-		{"list-objects", []string{"user:anne", "admin", "repo"}, `user:anne +has +admin +on which +repo +\?`},
-		{"list-users", []string{"team#member", "admin", "repo:x"}, `Which +team#member +has +admin +on +repo:x +\?`},
+		{"list-objects", []string{"user:anne", "admin", "repo"}, `Can +user:anne +be +admin +of which +repo +Run`},
+		{"list-users", []string{"team#member", "admin", "repo:x"}, `Which +team#member +can be +admin +of +repo:x +Run`},
 	} {
 		m := inMode(t, 140, 34, c.mode, c.vals...)
 		if body := ansi.Strip(m.queryBody()); !regexp.MustCompile(c.want).MatchString(strings.ReplaceAll(body, "┃", " ")) {

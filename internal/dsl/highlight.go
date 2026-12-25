@@ -12,43 +12,29 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 )
 
-// classify maps a token type to a theme color based on its semantic role.
-// prev is the previous non-whitespace/non-newline token type (0 if none yet).
+// classify maps a token type to a theme color based on its semantic role: the
+// language's own words, the lists of what can be assigned, and values.
 // bracketDepth tracks nesting depth inside [...].
-// Returns nil for identifiers in RHS context (default foreground).
-func classify(tokenType, prev, bracketDepth int) color.Color {
+// Returns nil for the names a model gives (default foreground).
+func classify(tokenType, bracketDepth int) color.Color {
 	switch tokenType {
-	case parser.OpenFGALexerMODEL, parser.OpenFGALexerSCHEMA, parser.OpenFGALexerSCHEMA_VERSION,
+	case parser.OpenFGALexerMODEL, parser.OpenFGALexerSCHEMA,
 		parser.OpenFGALexerTYPE, parser.OpenFGALexerRELATIONS, parser.OpenFGALexerRELATION,
 		parser.OpenFGALexerDEFINE, parser.OpenFGALexerCONDITION, parser.OpenFGALexerEXTEND,
-		parser.OpenFGALexerMODULE:
-		return style.Keyword
-	case parser.OpenFGALexerAND, parser.OpenFGALexerOR, parser.OpenFGALexerBUT_NOT,
+		parser.OpenFGALexerMODULE,
+		parser.OpenFGALexerAND, parser.OpenFGALexerOR, parser.OpenFGALexerBUT_NOT,
 		parser.OpenFGALexerFROM, parser.OpenFGALexerKEYWORD_WITH:
-		return style.Accent
-	case parser.OpenFGALexerCOLON, parser.OpenFGALexerCOMMA, parser.OpenFGALexerHASH,
-		parser.OpenFGALexerLBRACKET, parser.OpenFGALexerRBRACKET, parser.OpenFGALexerRPRACKET,
-		parser.OpenFGALexerLPAREN, parser.OpenFGALexerRPAREN, parser.OpenFGALexerLESS,
-		parser.OpenFGALexerGREATER:
-		return style.Muted
+		return style.Violet
+	case parser.OpenFGALexerLBRACKET, parser.OpenFGALexerRBRACKET, parser.OpenFGALexerRPRACKET:
+		return style.Green
 	case parser.OpenFGALexerSTRING, parser.OpenFGALexerNUM_FLOAT, parser.OpenFGALexerNUM_INT,
 		parser.OpenFGALexerNUM_UINT, parser.OpenFGALexerCEL_TRUE, parser.OpenFGALexerCEL_FALSE:
-		return style.Green
-	case parser.OpenFGALexerIDENTIFIER, parser.OpenFGALexerEXTENDED_IDENTIFIER:
-		switch {
-		case prev == parser.OpenFGALexerTYPE:
-			return style.Violet // type name
-		case prev == parser.OpenFGALexerDEFINE || prev == parser.OpenFGALexerRELATION ||
-			prev == parser.OpenFGALexerCONDITION:
-			return style.Amber // relation/condition name
-		case bracketDepth > 0:
-			return style.Violet // type reference inside [...]
-		default:
-			return nil // RHS references stay default
-		}
-	default:
-		return nil
+		return style.Amber
 	}
+	if bracketDepth > 0 {
+		return style.Green
+	}
+	return nil
 }
 
 // commentMask marks runes belonging to a `#` line comment. A `#` at line start or
@@ -101,15 +87,12 @@ func Cells(dsl string) []Cell {
 	comment := commentMask(runes)
 
 	// Color all tokens (except those in comments)
-	prev := 0
 	bracketDepth := 0
 	for _, tok := range stream.GetAllTokens() {
 		tt := tok.GetTokenType()
 		if tt == antlr.TokenEOF {
 			break
 		}
-		// Whitespace and newline on default channel; skip so they don't
-		// pollute previous-significant-token state.
 		if tt == parser.OpenFGALexerWHITESPACE || tt == parser.OpenFGALexerNEWLINE {
 			continue
 		}
@@ -122,7 +105,7 @@ func Cells(dsl string) []Cell {
 			continue
 		}
 
-		if c := classify(tt, prev, bracketDepth); c != nil {
+		if c := classify(tt, bracketDepth); c != nil {
 			for i := start; i <= stop && i < len(runes); i++ {
 				colors[i] = c
 			}
@@ -136,7 +119,6 @@ func Cells(dsl string) []Cell {
 				bracketDepth--
 			}
 		}
-		prev = tt
 	}
 
 	// Dim all comment runes

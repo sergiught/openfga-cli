@@ -8,6 +8,7 @@ import (
 	"image/color"
 
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // hoverMix is how far a background moves towards the text colour under the
@@ -107,6 +108,77 @@ func litBackground(bg string) string {
 	if n, _ := fmt.Sscanf(bg, "48;2;%d;%d;%d", &r, &g, &b); n == 3 {
 		from = color.RGBA{R: r, G: g, B: b, A: 0xff}
 	}
-	seq, _, _ := strings.Cut(lipgloss.NewStyle().Background(Blend(from, Fg, hoverMix)).Render("x"), "x")
+	return sgrParams(lipgloss.NewStyle().Background(Blend(from, Fg, hoverMix)))
+}
+
+// How far the text and the backgrounds behind a dialog move towards the base.
+const (
+	recedeText = 0.68
+	recedeBack = 0.60
+)
+
+// Recede is view as it stands behind a dialog that is p of the way open: every
+// colour a good way towards the base, bold and all else as it was. Mono, which
+// has no colours to move, goes faint.
+func Recede(view string, p float64) string {
+	if Active.Name == "mono" {
+		return lipgloss.NewStyle().Foreground(Faintc).Render(ansi.Strip(view))
+	}
+	at := func(share float64) float64 { return share * min(max(p, 0), 1) }
+	seen := map[string]string{} // a screen has few colours and many cells
+	plain := sgrParams(lipgloss.NewStyle().Foreground(Blend(Fg, BgBase, at(recedeText))))
+	shift := func(params string) string {
+		if was, ok := seen[params]; ok {
+			return was
+		}
+		out := recedeSGR(params, plain, at(recedeText), at(recedeBack))
+		seen[params] = out
+		return out
+	}
+	lines := strings.Split(view, "\n")
+	for i, line := range lines {
+		lines[i] = "\x1b[" + plain + "m" + rewriteSGR(line, shift) + "\x1b[m"
+	}
+	return strings.Join(lines, "\n")
+}
+
+// recedeSGR is one sequence with its colours moved, and the text colour plain
+// where it goes back to the terminal's.
+func recedeSGR(params, plain string, text, back float64) string {
+	p := strings.Split(params, ";")
+	out := make([]string, 0, len(p)+5)
+	for i := 0; i < len(p); i++ {
+		switch p[i] {
+		case "38", "48":
+			if i+4 < len(p) && p[i+1] == "2" {
+				var c [3]uint8
+				for j := range c {
+					n, _ := strconv.Atoi(p[i+2+j])
+					c[j] = uint8(min(max(n, 0), 255))
+				}
+				from := color.RGBA{R: c[0], G: c[1], B: c[2], A: 0xff}
+				if p[i] == "38" {
+					out = append(out, sgrParams(lipgloss.NewStyle().Foreground(Blend(from, BgBase, text))))
+				} else {
+					out = append(out, sgrParams(lipgloss.NewStyle().Background(Blend(from, BgBase, back))))
+				}
+				i += 4
+				continue
+			}
+		case "", "0":
+			out = append(out, "0", plain)
+			continue
+		case "39":
+			out = append(out, plain)
+			continue
+		}
+		out = append(out, p[i])
+	}
+	return "\x1b[" + strings.Join(out, ";") + "m"
+}
+
+// sgrParams is what st sets, as the parameters of one sequence.
+func sgrParams(st lipgloss.Style) string {
+	seq, _, _ := strings.Cut(st.Render("x"), "x")
 	return strings.TrimSuffix(strings.TrimPrefix(seq, "\x1b["), "m")
 }

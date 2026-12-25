@@ -677,7 +677,7 @@ func TestWorkbenchCoverageBeforeRunToast(t *testing.T) {
 	if !m.toasts.Active() {
 		t.Fatal("the coverage-before-run hint should raise a visible toast")
 	}
-	if view := stripANSIView(m.toasts.View()); !strings.Contains(view, "run tests first") {
+	if view := stripANSIView(m.toasts.View()); !strings.Contains(view, "Run tests first") {
 		t.Fatalf("toast should hint to run tests first; got:\n%s", view)
 	}
 }
@@ -1404,7 +1404,7 @@ func TestWorkbenchDeleteSurfacesSuccessToast(t *testing.T) {
 	if !m.toasts.Active() {
 		t.Fatal("deleting a test file should surface a visible success toast, not just set m.status")
 	}
-	if view := stripANSIView(m.toasts.View()); !strings.Contains(view, "deleted") {
+	if view := stripANSIView(m.toasts.View()); !strings.Contains(view, "Deleted") {
 		t.Fatalf("delete toast should confirm the deletion; got:\n%s", view)
 	}
 }
@@ -1420,7 +1420,7 @@ func TestTestResultsHelpAndFooterAdvertiseKeys(t *testing.T) {
 	}
 	m.focus = shell.FocusPanel
 	footer := strings.Join(m.statusKeys(), " ")
-	for _, want := range []string{"t run", "T run file", "e edit", "a add", "d delete", "c coverage", "esc"} {
+	for _, want := range []string{"t run", "T run file", "e edit", "a add", "d delete"} {
 		if !strings.Contains(footer, want) {
 			t.Fatalf("footer should advertise %q: %s", want, footer)
 		}

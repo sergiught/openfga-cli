@@ -11,7 +11,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
 
-	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
@@ -52,15 +51,14 @@ func sevenRowsModel() Model {
 
 func TestFilteredListCounts(t *testing.T) {
 	cases := []struct {
-		sec            section
-		header, status string
-		plain          string
-		filter         func(m *Model)
+		sec           section
+		header, plain string
+		filter        func(m *Model)
 	}{
-		{secStores, "1 of 7 stores", "store 1/1", "7 stores", func(m *Model) { m.storesList.Model.SetFilterText("qqq") }},
-		{secTuples, "1 of 7 tuples", "tuple 1/1", "7 tuples", func(m *Model) { m.tuplesList.Model.SetFilterText("qqq") }},
-		{secChanges, "1 of 7 changes", "change 1/1", "7 changes", func(m *Model) { m.changesList.Model.SetFilterText("qqq") }},
-		{secAssertions, "1 of 7 assertions", "assertion 1/1", "7 assertions", func(m *Model) { m.assertionsList.Model.SetFilterText("qqq") }},
+		{secStores, "1 of 7", "7", func(m *Model) { m.storesList.Model.SetFilterText("qqq") }},
+		{secTuples, "1 of 7", "7", func(m *Model) { m.tuplesList.Model.SetFilterText("qqq") }},
+		{secChanges, "1 of 7", "7", func(m *Model) { m.changesList.Model.SetFilterText("qqq") }},
+		{secAssertions, "1 of 7", "7", func(m *Model) { m.assertionsList.Model.SetFilterText("qqq") }},
 	}
 	for _, c := range cases {
 		t.Run(sectionNames[c.sec], func(t *testing.T) {
@@ -69,15 +67,9 @@ func TestFilteredListCounts(t *testing.T) {
 			if got := m.sectionStatus(); got != c.plain {
 				t.Fatalf("unfiltered header = %q, want %q", got, c.plain)
 			}
-			if got := m.positionText(); !strings.HasSuffix(got, "/7") {
-				t.Fatalf("unfiltered position = %q, want .../7", got)
-			}
 			c.filter(&m)
 			if got := m.sectionStatus(); got != c.header {
 				t.Errorf("filtered header = %q, want %q", got, c.header)
-			}
-			if got := m.positionText(); got != c.status {
-				t.Errorf("filtered position = %q, want %q", got, c.status)
 			}
 		})
 	}
@@ -295,11 +287,11 @@ func TestCappedHeadersFollowTheFilter(t *testing.T) {
 		filter         func(m *Model)
 		clear          func(m *Model)
 	}{
-		{secTuples, "first 7 tuples (more exist)", "1 of first 7 tuples",
+		{secTuples, "first 7 (more exist)", "1 of first 7",
 			func(m *Model) { m.tuplesCapped = true },
 			func(m *Model) { m.tuplesList.Model.SetFilterText("qqq") },
 			func(m *Model) { m.tuplesList.Model.SetFilterText("") }},
-		{secChanges, "latest 7 of 200+ changes", "1 of latest 7 changes",
+		{secChanges, "latest 7 of 200+", "1 of latest 7",
 			func(m *Model) { m.changesKind = feedLatest },
 			func(m *Model) { m.changesList.Model.SetFilterText("qqq") },
 			func(m *Model) { m.changesList.Model.SetFilterText("") }},
@@ -321,23 +313,6 @@ func TestCappedHeadersFollowTheFilter(t *testing.T) {
 				t.Errorf("cleared header = %q, want %q", got, c.plain)
 			}
 		})
-	}
-}
-
-func TestProfilesPositionFollowsTheFilter(t *testing.T) {
-	m := sevenRowsModel()
-	m.section = secProfiles
-	m.cli.Config.Profiles = map[string]config.Profile{}
-	for _, n := range []string{"alpha", "beta", "qqq"} {
-		m.cli.Config.Profiles[n] = config.Profile{}
-	}
-	m.profilesList.SetItems(manyItems(3))
-	if got := m.positionText(); got != "profile 1/3" {
-		t.Fatalf("unfiltered profile position = %q, want profile 1/3", got)
-	}
-	m.profilesList.Model.SetFilterText("02")
-	if got := m.positionText(); got != "profile 1/1" {
-		t.Fatalf("filtered profile position = %q, want profile 1/1", got)
 	}
 }
 

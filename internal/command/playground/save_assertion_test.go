@@ -197,7 +197,7 @@ func TestSaveADeniedCheckAsAnAssertion(t *testing.T) {
 	m := answeredCheck(t, s.screen(t))
 	m = pressSave(t, m)
 
-	wantToast(t, m, toast.Success, "saved as an assertion: expects denied")
+	wantToast(t, m, toast.Success, "Saved as an assertion: expects denied")
 	got := s.stored(t, s.older)
 	if len(got) != 1 || got[0].TupleKey != anneAssertion(false).TupleKey || got[0].Expectation {
 		t.Fatalf("stored = %+v", got)
@@ -242,7 +242,7 @@ func TestSaveOfAnAnswerWithoutAModelResolvesTheLatest(t *testing.T) {
 	loads := m.assertLoadGen
 	m = pressSave(t, m)
 
-	wantToast(t, m, toast.Success, "saved as an assertion: expects denied")
+	wantToast(t, m, toast.Success, "Saved as an assertion: expects denied")
 	if len(s.stored(t, s.newer)) != 1 || len(s.stored(t, s.older)) != 0 {
 		t.Fatalf("older = %+v, newer = %+v", s.stored(t, s.older), s.stored(t, s.newer))
 	}
@@ -284,7 +284,7 @@ func TestSaveKeepsContextAndContextualTuples(t *testing.T) {
 	s.write(t, got[0])
 	writes, loads := s.puts(), m.assertLoadGen
 	m = pressSave(t, m)
-	wantToast(t, m, toast.Info, "already saved as an assertion")
+	wantToast(t, m, toast.Info, "Already saved as an assertion")
 	if s.puts() != writes || m.assertLoadGen != loads {
 		t.Fatalf("writes %d->%d, load %d->%d", writes, s.puts(), loads, m.assertLoadGen)
 	}
@@ -317,7 +317,7 @@ func TestSaveNeverChangesAnExistingAssertion(t *testing.T) {
 	writes := s.puts()
 	m = pressSave(t, m)
 
-	wantToast(t, m, toast.Error, "an assertion for this check expects allowed; change it in Assertions")
+	wantToast(t, m, toast.Error, "An assertion for this check expects allowed; change it in Assertions")
 	if s.puts() != writes {
 		t.Fatal("an assertion was written")
 	}
@@ -332,7 +332,7 @@ func TestSaveNeverChangesAnExistingAssertion(t *testing.T) {
 	other.Context = map[string]any{"ip": "10.0.0.2"}
 	s.write(t, other)
 	m = pressSave(t, m)
-	wantToast(t, m, toast.Success, "saved as an assertion: expects denied")
+	wantToast(t, m, toast.Success, "Saved as an assertion: expects denied")
 	if got := s.stored(t, s.older); len(got) != 2 {
 		t.Fatalf("another context is another question: %+v", got)
 	}
@@ -373,7 +373,7 @@ func TestSaveDuringAWriteLeavesItAlone(t *testing.T) {
 	tm, first := m.Update(key("a"))
 	tm, _ = tm.Update(key("a"))
 	m = drive(t, tm, nil, first, "the save", func(m Model) bool { return !m.assertionsWriting && !m.loading }).(Model)
-	wantToast(t, m, toast.Success, "saved as an assertion: expects denied")
+	wantToast(t, m, toast.Success, "Saved as an assertion: expects denied")
 	if s.puts() != 1 {
 		t.Fatalf("writes = %d", s.puts())
 	}
@@ -390,7 +390,7 @@ func TestSaveFailureChangesNothing(t *testing.T) {
 	if l := m.toasts.Levels(); l[len(l)-1] != toast.Error {
 		t.Fatalf("toasts = %v", l)
 	}
-	if v := ansi.Strip(m.toasts.View()); !strings.Contains(v, "save assertion") {
+	if v := ansi.Strip(m.toasts.View()); !strings.Contains(v, "Save assertion") {
 		t.Fatalf("toast:\n%s", v)
 	}
 	if assertionUsers(m.assertions) != "user:a" || m.assertLoadGen != loads || m.formErr != "" || !m.queryWhyReady() || m.mutationStatus != "" {
@@ -416,7 +416,7 @@ func TestSaveWritesNothingWhenTheReadFails(t *testing.T) {
 		t.Fatalf("stored = %q", got)
 	}
 	m = pressSave(t, m)
-	wantToast(t, m, toast.Success, "saved as an assertion: expects denied")
+	wantToast(t, m, toast.Success, "Saved as an assertion: expects denied")
 	if got := assertionUsers(s.stored(t, s.older)); got != "user:a user:anne" {
 		t.Fatalf("stored = %q", got)
 	}
@@ -465,8 +465,8 @@ func TestSaveDoesNothingInTheResolutionTree(t *testing.T) {
 // that is where "a" looks.
 func TestSaveAnExplainedAssertion(t *testing.T) {
 	for expect, want := range map[bool]string{
-		false: "already saved as an assertion",
-		true:  "an assertion for this check expects allowed; change it in Assertions",
+		false: "Already saved as an assertion",
+		true:  "An assertion for this check expects allowed; change it in Assertions",
 	} {
 		s := newSaveServer(t)
 		s.write(t, anneAssertion(expect))
@@ -489,26 +489,32 @@ func TestSaveAnExplainedAssertion(t *testing.T) {
 func TestSaveHintOnlyWithACheckAnswer(t *testing.T) {
 	s := newSaveServer(t)
 	m := s.screen(t)
-	hinted := func(m Model) bool { return slices.Contains(offered(m), "a assert") }
+	hinted := func(m Model) bool { return slices.Contains(offered(m), "a save assertion") }
+	listed := func(m Model) bool {
+		_, ok := paletteRow(m, "Save as assertion")
+		return ok
+	}
 	assert.False(t, hinted(m), "hinted before there is an answer")
+	assert.False(t, listed(m), "in the palette before there is an answer")
 	m = answeredCheck(t, m)
 	assert.True(t, hinted(m))
-	assert.NotContains(t, m.statusKeys(), "a assert", "the button names the key")
-	// The button can be pressed from either side, and while typing.
+	// The key is the panel's: from the sidebar and while typing it is the
+	// palette that saves.
 	side := m
 	side.focus = shell.FocusSidebar
-	assert.True(t, hinted(side))
+	assert.False(t, hinted(side), "the sidebar does nothing on a")
+	assert.True(t, listed(side))
 	m.editing = true
-	assert.True(t, hinted(m))
+	assert.False(t, hinted(m), "a types while editing")
+	assert.True(t, listed(m))
 }
 
-// The button leaves the hints after it on the footer.
+// The footer offers the save and keeps the hints after it.
 func TestSaveHintFitsTheFooter(t *testing.T) {
 	s := newSaveServer(t)
 	m := answeredCheck(t, s.screen(t))
 	tm, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 32})
-	view := plainView(tm.(Model))
-	lines := strings.Split(view, "\n")
-	assert.Contains(t, view, "Save assertion")
+	lines := strings.Split(plainView(tm.(Model)), "\n")
+	assert.Contains(t, lines[len(lines)-1], "a save assertion")
 	assert.Contains(t, lines[len(lines)-1], "H recent")
 }

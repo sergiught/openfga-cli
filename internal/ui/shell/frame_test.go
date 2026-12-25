@@ -1,6 +1,8 @@
 package shell
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,7 +28,7 @@ func framed(w, h int) *Shell {
 		{Label: "API log", Icon: "≡", Key: "9", Group: "Logs"},
 	})
 	s.SetTopBar(TopBar{
-		Profile: TopSeg{Text: "playground"}, Store: TopSeg{Text: "github"}, Model: TopSeg{Text: "01MA"},
+		Profile: "playground", Store: "github", Model: "01MA",
 		Conn: ConnOnline, ConnLabel: "connected",
 	})
 	s.SetMain("Tuples", "BODYCELL")
@@ -54,7 +56,11 @@ func TestSizes(t *testing.T) {
 		s := framed(tc.w, tc.h)
 		rows := view(s)
 		w, h := s.MainSize()
-		assert.Equalf(t, tc.w-tc.side-2, w, "%dx%d width", tc.w, tc.h)
+		margins := 3
+		if tc.w < RailNarrowBelow {
+			margins = 2
+		}
+		assert.Equalf(t, tc.w-tc.side-margins, w, "%dx%d width", tc.w, tc.h)
 		assert.Equalf(t, tc.h-1-tc.bar-1-tc.head, h, "%dx%d height", tc.w, tc.h)
 		assert.Containsf(t, rows[0], "ofga", "%dx%d: the header is row 0", tc.w, tc.h)
 		x, y := s.MainBodyOrigin()
@@ -81,7 +87,7 @@ func TestEverythingPressableIsARegion(t *testing.T) {
 		"sidebar", "bar", "key:enter", "key:a", "key:?",
 	})
 	all := strings.Join(rows, "\n")
-	for _, want := range []string{"SETUP", "DATA", "VERIFY", "LOGS", "« hide"} {
+	for _, want := range []string{"Setup", "Data", "Verify", "Logs", "« hide"} {
 		assert.Contains(t, all, want)
 	}
 	assert.GreaterOrEqual(t, markRow(rows), 0, "the logo")
@@ -93,10 +99,22 @@ func TestRail(t *testing.T) {
 	s := framed(110, 40)
 	rows := view(s)
 	all := strings.Join(rows, "\n")
-	for _, want := range []string{"SETUP", "DATA", "VERIFY", "LOGS", "⊞ 4", "»"} {
+	for _, want := range []string{"◉ 1", "▣ 2", "⊞ 4", "»"} {
 		assert.Contains(t, all, want)
 	}
-	assert.NotContains(t, all, "Profiles")
+	for _, no := range []string{"Setup", "Verify", "Profiles"} {
+		assert.NotContains(t, all, no, "a rail has a gap for a heading")
+	}
+	last := -1
+	var gaps []int
+	for _, id := range []string{"nav:0", "nav:1", "nav:2", "nav:3", "nav:4"} {
+		r := region(t, s, id)
+		if last >= 0 {
+			gaps = append(gaps, r.Y-last)
+		}
+		last = r.Y
+	}
+	assert.Equal(t, []int{2, 3, 3, 3}, gaps, "a wider gap where a group begins")
 	r, _ := s.Regions().Find("sidebar")
 	assert.Equal(t, "»", strings.TrimSpace(ansi.Cut(rows[r.Y], r.X, r.X+r.W)))
 
@@ -108,7 +126,7 @@ func TestRail(t *testing.T) {
 		assert.Equal(t, RailNarrow-1, r.W)
 		assert.Equal(t, i, navHit(s, r.X+1, r.Y))
 	}
-	assert.NotContains(t, strings.Join(rows, "\n"), "SETUP")
+	assert.NotContains(t, strings.Join(rows, "\n"), "Setup")
 }
 
 func TestAShortRailScrollsToTheCurrentSection(t *testing.T) {
@@ -240,6 +258,48 @@ func TestHoverPaints(t *testing.T) {
 	under := s.View()
 	s.SetHover("key:a")
 	assert.NotEqual(t, under, s.View(), "a status hint lights up under a dialog too")
+}
+
+// The sidebar's surface, and the marked row on it, end a column before the
+// content's margin.
+func TestTheMarkedRowIsAsWideAsTheSidebarsSurface(t *testing.T) {
+	for w, side := range map[int]int{150: SidebarWidth, 100: RailWidth, 60: RailNarrow} {
+		s := framed(w, 30)
+		row := strings.Split(s.View(), "\n")[region(t, s, "nav:0").Y]
+		assert.Equalf(t, side-1, region(t, s, "nav:0").W, "%d columns", w)
+		assert.Equalf(t, side-1, ansi.StringWidth(row)-len(unpaintedCells(row)), "%d columns: the column after it is the page's", w)
+	}
+}
+
+// A list stands further from the panel beside it once it has the room.
+func TestTheListStandsClearOfThePanel(t *testing.T) {
+	for w, gap := range map[int]int{126: 1, 150: 1, 200: 3} {
+		s := framed(w, 42)
+		s.SetPanel(&Panel{Title: "Selected", Body: "body"})
+		list, _ := s.ListSize()
+		assert.Equalf(t, w-SidebarWidth-1-s.panelWidth()-gap, list, "%d columns", w)
+		s.SetMain("Tuples", strings.Repeat("x", w))
+		x, y := s.MainBodyOrigin()
+		row := view(s)[y+1]
+		assert.Equalf(t, strings.Repeat(" ", gap), ansi.Cut(row, x+list, x+list+gap), "%d columns", w)
+		assert.Equalf(t, w, ansi.StringWidth(row), "%d columns", w)
+	}
+}
+
+// A dialog dims the command bar with the page and leaves the row that says what
+// its keys do.
+func TestADialogDimsTheCommandBar(t *testing.T) {
+	s := framed(150, 42)
+	before := strings.Split(s.View(), "\n")
+	s.SetDialog("Delete", "body")
+	after := strings.Split(s.View(), "\n")
+	assert.Equal(t, ansi.Strip(before[39]), ansi.Strip(after[39]))
+	colours := func(row string) []string {
+		seen := regexp.MustCompile(`[34]8;2;\d+;\d+;\d+`).FindAllString(row, -1)
+		slices.Sort(seen)
+		return slices.Compact(seen)
+	}
+	assert.Equal(t, colours(style.Recede(before[39], 1)), colours(after[39]))
 }
 
 func TestMonoDividesWithALine(t *testing.T) {

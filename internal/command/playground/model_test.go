@@ -987,7 +987,7 @@ func TestCreateStoreRendersAsOverlay(t *testing.T) {
 	m, _ = m.Update(key("2")) // Stores
 	m, _ = m.Update(key("a")) // create form -> overlay
 	plain := stripANSIView(m.(Model).viewString())
-	if !strings.Contains(plain, "Create Store") {
+	if !strings.Contains(plain, "Create a store") {
 		t.Error("overlay should show the dialog title")
 	}
 	if !strings.Contains(plain, "Stores") {
@@ -1104,6 +1104,10 @@ func TestQueryBodyUsesSubLabels(t *testing.T) {
 	// The mode strip's fill and the ALLOWED/DENIED status badge are painted on
 	// purpose.
 	raw = raw[strings.Index(raw, "\n"):]
+	// So is the Run button.
+	raw = strings.Join(slices.DeleteFunc(strings.Split(raw, "\n"), func(l string) bool {
+		return strings.TrimSpace(stripANSIView(l)) == "Run"
+	}), "\n")
 	if i := strings.Index(raw, "ALLOWED"); i >= 0 {
 		raw = raw[:strings.LastIndex(raw[:i], "\n")] + raw[i+strings.Index(raw[i:], "\n"):]
 	}
@@ -1119,9 +1123,7 @@ func TestQueryBodyUsesSubLabels(t *testing.T) {
 	if !found {
 		t.Fatalf("no result below the form:\n%q", raw)
 	}
-	drawnBy := m.(Model)
-	bar, _ := drawnBy.bodyButtons(drawnBy.queryFormWidth())
-	raw = strings.ReplaceAll(strings.ReplaceAll(form+below, hit.Strip(bar), ""), surface, "")
+	raw = strings.ReplaceAll(form+below, surface, "")
 	if strings.Contains(raw, "\x1b[48;") || strings.Contains(raw, ";48;") {
 		t.Fatalf("query body paints a background:\n%q", raw)
 	}
@@ -1153,7 +1155,8 @@ func TestGraphViewportScrollOffsetsPreservedOnResize(t *testing.T) {
 	m, _ = m.Update(modelLoadedMsg{modelID: "tall", graph: tall})
 	m, _ = m.Update(key("3"))     // Model section (graph view)
 	m, _ = m.Update(key("enter")) // focus the pane
-	m, _ = m.Update(key("enter")) // expand the card; collapsed it fits the pane
+	m, _ = m.Update(key("tab"))   // to the card with relations
+	m, _ = m.Update(key("enter")) // expand it
 
 	mod := m.(Model)
 
@@ -1364,11 +1367,10 @@ func TestTopBarShowsTheStoreAndElidedModelID(t *testing.T) {
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 32})
 	m, _ = m.Update(modelLoadedMsg{modelID: "01HXMODEL00000000000000000", graph: sampleGraph()})
 	bar := topBarRow(m)
-	ic := icons.I()
-	if !strings.Contains(bar, strings.TrimSpace(ic.Model+" "+midElide("01HXMODEL00000000000000000"))) {
-		t.Errorf("top bar should show the elided model id in its pill; got:\n%s", bar)
+	if !strings.Contains(bar, "› "+midElide("01HXMODEL00000000000000000")) {
+		t.Errorf("top bar should show the elided model id; got:\n%s", bar)
 	}
-	if !strings.Contains(bar, strings.TrimSpace(ic.Store+" demo")) {
+	if !strings.Contains(bar, "› demo ›") {
 		t.Errorf("top bar should show the selected store name; got:\n%s", bar)
 	}
 }
@@ -1424,27 +1426,23 @@ func TestAssertionAddFormErrorShowsDialog(t *testing.T) {
 // (not id) and tags the model "(latest)" only when it is the store's newest.
 func TestTopBarStoreNameAndLatestTag(t *testing.T) {
 	m := newTestModel()
-	ic := icons.I()
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 32})
-	// A ReadLatest load is tagged latest.
+	// Only a model that is not the newest is tagged, so a ReadLatest load is not.
 	m, _ = m.Update(modelLoadedMsg{modelID: "01HXNEW", graph: sampleGraph(), latest: true})
 	bar := topBarRow(m)
-	if !strings.Contains(bar, strings.TrimSpace(ic.Store+" demo")) {
+	if !strings.Contains(bar, "› demo ›") {
 		t.Errorf("top bar should show the store name, not the id; got:\n%s", bar)
 	}
-	if !strings.Contains(bar, strings.TrimSpace(ic.Model+" 01HXNEW (latest)")) {
-		t.Errorf("the newest model should be tagged (latest); got:\n%s", bar)
+	if !strings.Contains(bar, "› 01HXNEW") || strings.Contains(bar, "latest") {
+		t.Errorf("the newest model should not be tagged; got:\n%s", bar)
 	}
 
-	// Picking an older model (not models[0]) drops the tag.
+	// Picking an older model (not models[0]) tags it.
 	m, _ = m.Update(modelsListedMsg{models: []openfga.AuthorizationModel{{ID: "01HXNEW"}, {ID: "01HXOLD"}}})
 	m, _ = m.Update(modelLoadedMsg{modelID: "01HXOLD", graph: sampleGraph()})
 	bar = topBarRow(m)
-	if strings.Contains(bar, "(latest)") {
-		t.Errorf("a non-newest model must not be tagged (latest); got:\n%s", bar)
-	}
-	if !strings.Contains(bar, strings.TrimSpace(ic.Model+" 01HXOLD")) {
-		t.Errorf("top bar should show the picked model id; got:\n%s", bar)
+	if !strings.Contains(bar, "› 01HXOLD (not latest)") {
+		t.Errorf("top bar should show the picked model id, tagged as old; got:\n%s", bar)
 	}
 }
 
@@ -1462,7 +1460,7 @@ func TestTopBarStoreNameFromLoadedList(t *testing.T) {
 		{ID: "cfg-store", Name: "production"},
 	}})
 	bar := topBarRow(m)
-	if !strings.Contains(bar, strings.TrimSpace(icons.I().Store+" production")) {
+	if !strings.Contains(bar, "› production ") {
 		t.Errorf("top bar should label the active store from the loaded list; got:\n%s", bar)
 	}
 }
@@ -1587,7 +1585,7 @@ func TestStoreDeleteConfirmFlow(t *testing.T) {
 	if m.(Model).confirm == nil {
 		t.Fatal("d should open the delete-confirmation modal")
 	}
-	if title, body := m.(Model).dialogContent(); !strings.Contains(title, "Delete store") {
+	if title, body := m.(Model).dialogContent(); !strings.Contains(title, "Delete this store?") {
 		t.Fatalf("modal should confirm the store deletion; got title %q:\n%s", title, stripANSIView(body))
 	}
 	// esc cancels without deleting.
@@ -2088,7 +2086,8 @@ func TestTuplesEmptyStateAndQueriesCounter(t *testing.T) {
 		t.Errorf("tuples empty state missing:\n%s", body)
 	}
 	m.section = secQuery
-	if got := m.sectionStatus(); got != "0 recent queries" {
+	// No queries, no count beside the title.
+	if got := m.sectionStatus(); got != "" {
 		t.Errorf("queries counter = %q", got)
 	}
 }

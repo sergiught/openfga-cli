@@ -66,7 +66,7 @@ func newModelDialog(s *Session, dir, store string) *modelDialog {
 	}
 	if c.beside != "" {
 		add(picker.Item{Title: style.SanitizeTerminal(filepath.Base(c.beside)),
-			Desc: "The model file beside the mapping", Value: rowBeside}, true)
+			Desc: "beside the mapping", Value: rowBeside}, true)
 	}
 	if store != "" {
 		add(picker.Item{Title: style.SanitizeTerminal(fmt.Sprintf("The store model (%s)", store)),
@@ -76,6 +76,7 @@ func newModelDialog(s *Session, dir, store string) *modelDialog {
 	add(picker.Item{Title: "No model — check the mapping alone", Value: rowNoModel}, cursor < 0)
 
 	c.picks = picker.New(items)
+	c.picks.Columns = true
 	c.picks.SetName("pick")
 	c.picks.SetCursor(cursor)
 	return c

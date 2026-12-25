@@ -364,10 +364,10 @@ func TestAFormsHintSaysWhatWorksOnAButton(t *testing.T) {
 			return bottom - top
 		}
 		field := height(m)
-		assert.NotContains(t, seen(m), "enter press", "%d", kind)
+		assert.NotContains(t, m.statusKeys(), "↵ press", "%d", kind)
 		on := press(t, m, "shift+tab")
-		assert.Contains(t, seen(on), "←→ move · enter press · shift+tab back", "%d", kind)
-		assert.NotContains(t, seen(on), "enter next", "%d", kind)
+		assert.Equal(t, []string{"↵ press", "tab next", "esc cancel"}, on.statusKeys(), "%d", kind)
+		assert.Contains(t, seen(on), "↵ press   tab next   esc cancel", "%d", kind)
 		assert.NotContains(t, regionIDs(on), "type:shift+tab", "%d: only read", kind)
 		assert.Equal(t, field, height(on), "%d: the box keeps its height", kind)
 	}

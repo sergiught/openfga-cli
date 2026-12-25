@@ -22,7 +22,7 @@ import (
 const (
 	// objectTuplesPage is all that is ever read about an object: one request.
 	objectTuplesPage = 50
-	objectHeading    = "Other tuples on"
+	objectHeading    = "Also on"
 )
 
 // objectTuples is what the server holds on one object, as far as one request
@@ -133,25 +133,28 @@ func (m Model) tupleSections(t openfga.Tuple) (drawing, out []string) {
 	w := m.kvWidth()
 	drawing = strings.Split(viz.Tuple(tupleRef(t.Key), w), "\n")
 
-	field := func(k string) string { return viz.Fg(style.Muted, k+strings.Repeat(" ", max(12-len(k), 1))) }
+	if rows := fga.ConditionRows(t.Key.Condition); len(rows) > 0 {
+		out = append(strings.Split(m.kvCard(rows), "\n"), "")
+	}
+	out = append(out, m.otherTupleRows(t.Key, w)...)
+
+	var notes []string
+	if !t.Timestamp.IsZero() {
+		notes = append(notes, "Written "+localStamp(t.Timestamp))
+	}
 	typ, _, _ := strings.Cut(t.Key.Object, ":")
 	if into := m.usedBy(typ, t.Key.Relation); len(into) > 0 {
 		names := make([]string, len(into))
 		for i, r := range into {
-			names[i] = m.tupleLink(openfga.TupleKey{User: t.Key.User, Relation: r, Object: t.Key.Object}, safeText(r), style.Accent)
+			names[i] = m.tupleLink(openfga.TupleKey{User: t.Key.User, Relation: r, Object: t.Key.Object}, viz.Fg(style.Faintc, safeText(r)))
 		}
-		out = append(out, field("Used by")+strings.Join(names, viz.Fg(style.Accent, ", ")))
+		notes = append(notes, "Used by "+strings.Join(names, viz.Fg(style.Faintc, ", ")))
 	}
-	if !t.Timestamp.IsZero() {
-		out = append(out, m.stampLines(field("Written")+viz.Fg(style.Fg, ago(m.clock.Now(), t.Timestamp)), t.Timestamp, 12, w)...)
-	}
-	if rows := fga.ConditionRows(t.Key.Condition); len(rows) > 0 {
+	if len(notes) > 0 {
 		out = append(out, "")
-		out = append(out, strings.Split(m.kvCard(rows), "\n")...)
 	}
-	out = append(out, m.otherTupleRows(t.Key, w)...)
-	if len(out) > 0 && out[0] == "" {
-		out = out[1:]
+	for _, n := range notes {
+		out = append(out, viz.Fg(style.Faintc, n))
 	}
 	return drawing, out
 }
@@ -192,57 +195,34 @@ func (m Model) stampLines(head string, t time.Time, indent, w int) []string {
 	return []string{head, strings.Repeat(" ", indent) + stamp}
 }
 
-// otherTupleRows lists the other tuples on key's object, in the order the
-// drawing has them.
+// otherTupleRows lists the other tuples on key's object: who, and at the right
+// edge which relation.
 func (m Model) otherTupleRows(key openfga.TupleKey, w int) []string {
-	out := []string{"", paneHeading(objectHeading)}
-	object := viz.Bold(style.TupleObject, ansi.Truncate(safeText(key.Object), max(w, 1), "…"))
-	if len(objectHeading)+1+lipgloss.Width(object) <= w {
-		out[1] += " " + object
-	} else {
-		out = append(out, object)
-	}
-	out = append(out, "")
+	faint := func(s string) string { return viz.Fg(style.Faintc, s) }
+	out := []string{faint(ansi.Truncate(objectHeading+" "+safeText(key.Object), w, "…"))}
 	res := m.objects[key.Object]
 	switch {
 	case res == nil:
-		return append(out, style.Faint.Render("reading…"))
+		return append(out, faint("reading…"))
 	case res.failed:
-		return append(out, style.Faint.Render(unreadable))
+		return append(out, faint(unreadable))
 	}
 
 	others := slices.DeleteFunc(slices.Clone(res.tuples), func(t openfga.Tuple) bool {
 		return t.Key.User == key.User && t.Key.Relation == key.Relation && t.Key.Object == key.Object
 	})
 	if len(others) == 0 && !res.more {
-		return append(out, style.Faint.Render("none"))
-	}
-
-	const userName, relName, gap = "User", "Relation", 3
-	userW, relW := len(userName), len(relName)
-	for _, t := range others {
-		userW = max(userW, lipgloss.Width(safeText(t.Key.User)))
-		relW = max(relW, lipgloss.Width(safeText(t.Key.Relation)))
-	}
-	userW = min(userW, max(w-gap-relW, w/2-gap, 1)) // users give way before relations
-	row := func(user, rel string, userColor, relColor color.Color) string {
-		user = ansi.Truncate(user, userW, "…")
-		return viz.Fg(userColor, user) + strings.Repeat(" ", userW-lipgloss.Width(user)+gap) + viz.Fg(relColor, rel)
-	}
-	// A row pressed selects its tuple, and is underlined only when it can.
-	link := func(k openfga.TupleKey) string {
-		user := ansi.Truncate(safeText(k.User), userW, "…")
-		return m.tupleLink(k, user, style.TupleUser,
-			strings.Repeat(" ", userW-lipgloss.Width(user)+gap)+viz.Fg(style.TupleRelation, safeText(k.Relation)))
-	}
-	if len(others) > 0 {
-		out = append(out, row(userName, relName, style.Muted, style.Muted))
+		return append(out, faint("none"))
 	}
 	for _, t := range others {
-		out = append(out, link(t.Key))
+		// Users give way before relations, down to half of the row.
+		rel := ansi.Truncate(safeText(t.Key.Relation), w/2, "…")
+		user := ansi.Truncate(safeText(t.Key.User), max(w-lipgloss.Width(rel)-2, 1), "…")
+		gap := strings.Repeat(" ", max(w-lipgloss.Width(user)-lipgloss.Width(rel), 1))
+		out = append(out, m.tupleLink(t.Key, viz.Fg(style.Muted, user)+gap+faint(rel)))
 	}
 	if res.more {
-		out = append(out, style.Faint.Render("and more"))
+		out = append(out, faint("and more"))
 	}
 	return out
 }
@@ -279,14 +259,14 @@ func relTrail(rels []string, at func(int) color.Color) string {
 	return strings.Join(parts, style.Faint.Render(" "+icons.Arrow()+" "))
 }
 
-// tupleLink is text in c, pressable and underlined when k is among the loaded
+// tupleLink is text, which selects k when it is pressed and k is among the loaded
 // tuples.
-func (m Model) tupleLink(k openfga.TupleKey, text string, c color.Color, rest ...string) string {
+func (m Model) tupleLink(k openfga.TupleKey, text string) string {
 	i, ok := m.tupleIndex[tupleRowKey(k)]
 	if !ok {
-		return viz.Fg(c, text) + strings.Join(rest, "")
+		return text
 	}
-	return hit.Mark("do:tuple:"+itoa(i), lipgloss.NewStyle().Foreground(c).Underline(true).Render(text)+strings.Join(rest, ""))
+	return hit.Mark("do:tuple:"+itoa(i), text)
 }
 
 func tupleRowKey(k openfga.TupleKey) string { return k.User + " " + k.Relation + " " + k.Object }

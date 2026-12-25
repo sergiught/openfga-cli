@@ -268,11 +268,11 @@ func TestChangesCountWording(t *testing.T) {
 		rows           int
 		plain, matched string
 	}{
-		{feedExact, 7, "7 changes", "1 of 7 changes"},
-		{feedLatest, 7, "latest 7 of 200+ changes", "1 of latest 7 changes"},
-		{feedRecent, 7, "7 recent changes of 200+ (newer ones may exist)", "1 of 7 recent changes"},
-		{feedRecent, 1, "1 recent change of 200+ (newer ones may exist)", "1 of 1 recent change"},
-		{feedOldest, 7, "first 7 changes (more exist)", "1 of first 7 changes"},
+		{feedExact, 7, "7", "1 of 7"},
+		{feedLatest, 7, "latest 7 of 200+", "1 of latest 7"},
+		{feedRecent, 7, "7 recent of 200+ (newer ones may exist)", "1 of 7 recent"},
+		{feedRecent, 1, "1 recent of 200+ (newer ones may exist)", "1 of 1 recent"},
+		{feedOldest, 7, "first 7 (more exist)", "1 of first 7"},
 	}
 	for _, c := range cases {
 		m := sevenRowsModel()
@@ -370,9 +370,13 @@ func TestDemoNamesKeepTheTimeBeforeTheWord(t *testing.T) {
 	for _, c := range []struct {
 		w, h              int
 		word, when, whole bool
-	}{{150, 42, false, true, true}, {100, 30, true, true, true}, {80, 24, false, false, true}, {60, 16, true, false, false}} {
+	}{{150, 42, false, false, true}, {100, 30, true, true, true}, {80, 24, false, false, true}, {60, 16, true, false, false}} {
 		m = sized(t, m, c.w, c.h)
 		got := stripANSIView(m.changesList.View())
+		// Beside an open panel the list has no room for the time; the panel says it.
+		if m.panelShown() && !strings.Contains(seen(m), "just now") {
+			t.Errorf("%dx%d: the time is nowhere:\n%s", c.w, c.h, seen(m))
+		}
 		if word := strings.Contains(got, "written"); word != c.word {
 			t.Errorf("%dx%d: word = %v:\n%s", c.w, c.h, word, got)
 		}

@@ -58,7 +58,7 @@ func TestAssertionFormHidesContextUntilAsked(t *testing.T) {
 		t.Fatalf("context fields shown before they were asked for:\n%s", ansi.Strip(m.form.View()))
 	}
 	m = focusLabel(t, m, contextToggle)
-	if hint := m.formHint(); !strings.Contains(hint, "space toggle") {
+	if hint := strings.Join(m.formHints(), " · "); !strings.Contains(hint, "space toggle") {
 		t.Errorf("the switch does not say how to flip it: %s", hint)
 	}
 	nm, _ := m.Update(key(" "))

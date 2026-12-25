@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -94,7 +95,7 @@ func TestABrokenFileOpensOnCheck(t *testing.T) {
 		}
 	}
 	h.press("ctrl+s")
-	if !strings.Contains(h.toastText(), "fixthefileinyoureditor") {
+	if !strings.Contains(h.toastText(), "Fixthefileinyoureditor") {
 		t.Fatalf("toast = %q", h.toastText())
 	}
 }
@@ -167,7 +168,7 @@ func TestNoEditorToasts(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	h := brokenWs(t)
 	h.press("e")
-	if !strings.Contains(h.toastText(), flat("no editor found: set $EDITOR")) {
+	if !strings.Contains(h.toastText(), flat("No editor found: set $EDITOR")) {
 		t.Fatalf("toast = %q", h.toastText())
 	}
 }
@@ -299,7 +300,7 @@ rules:
 `)
 	v := plain(h.view())
 	for row, want := range map[string]string{"broken": icons.I().Cross, "fine": icons.I().Check} {
-		if !strings.Contains(v, want+" "+row) {
+		if !regexp.MustCompile(regexp.QuoteMeta(want) + " +" + row).MatchString(v) {
 			t.Errorf("want %q before %q in:\n%s", want, row, v)
 		}
 	}

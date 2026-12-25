@@ -2,7 +2,6 @@ package style
 
 import (
 	"image/color"
-	"math"
 	"strings"
 	"testing"
 
@@ -203,13 +202,13 @@ func TestGradientEndsMono(t *testing.T) {
 
 func TestExistingHelpersUnchanged(t *testing.T) {
 	Apply(theme.Default())
-	if got, want := Chip("a", OnAccent, Primary), "\x1b[48;2;0;250;255m \x1b[m\x1b[1;38;2;4;22;26;48;2;0;250;255ma\x1b[m\x1b[48;2;0;250;255m \x1b[m"; got != want {
+	if got, want := Chip("a", OnAccent, Primary), "\x1b[48;2;67;217;228m \x1b[m\x1b[1;38;2;7;19;23;48;2;67;217;228ma\x1b[m\x1b[48;2;67;217;228m \x1b[m"; got != want {
 		t.Errorf("Chip = %q", got)
 	}
-	if got, want := Keycap("q"), "\x1b[48;2;30;38;51m \x1b[m\x1b[38;2;136;147;160;48;2;30;38;51mq\x1b[m\x1b[48;2;30;38;51m \x1b[m"; got != want {
+	if got, want := Keycap("q"), "\x1b[48;2;26;35;49m \x1b[m\x1b[38;2;150;162;177;48;2;26;35;49mq\x1b[m\x1b[48;2;26;35;49m \x1b[m"; got != want {
 		t.Errorf("Keycap = %q", got)
 	}
-	want := "\x1b[1;38;2;0;250;255mO\x1b[m\x1b[1;38;2;68;251;238mp\x1b[m\x1b[1;38;2;93;251;220me\x1b[m\x1b[1;38;2;110;252;203mn\x1b[m\x1b[1;38;2;122;253;185mF\x1b[m\x1b[1;38;2;132;254;167mG\x1b[m\x1b[1;38;2;139;255;149mA\x1b[m"
+	want := "\x1b[1;38;2;67;217;228mO\x1b[m\x1b[1;38;2;86;220;217mp\x1b[m\x1b[1;38;2;100;223;206me\x1b[m\x1b[1;38;2;111;227;195mn\x1b[m\x1b[1;38;2;120;230;183mF\x1b[m\x1b[1;38;2;127;234;172mG\x1b[m\x1b[1;38;2;134;237;160mA\x1b[m"
 	if got := Gradient("OpenFGA"); got != want {
 		t.Errorf("Gradient = %q", got)
 	}
@@ -278,35 +277,25 @@ func TestSelectionTintIsNilUnderMono(t *testing.T) {
 
 func TestAuroraSurfaces(t *testing.T) {
 	Apply(theme.Default())
-	if BgBase != lipgloss.Color("#0B0F14") || BgPanel != lipgloss.Color("#141A24") || OnAccent != lipgloss.Color("#04161A") {
+	if BgBase != lipgloss.Color("#0C1016") || BgPanel != lipgloss.Color("#121822") || OnAccent != lipgloss.Color("#071317") {
 		t.Errorf("aurora surfaces = %v %v %v", BgBase, BgPanel, OnAccent)
 	}
 }
 
-// Orange is the third accent (the model pill): every colour theme defines its
-// own, a theme without one falls back to Warning (Amber), and mono has none.
+// Orange is the third accent: a theme may define its own, one without falls back
+// to Warning (Amber), as the default does, and mono has none.
 func TestOrangeIsPerThemeWithWarningFallback(t *testing.T) {
 	t.Cleanup(func() { Apply(theme.Default()) })
-	if !SetTheme("aurora") || Orange == Amber {
-		t.Fatalf("aurora must define its own orange, got %v (warning %v)", Orange, Amber)
-	}
-	aurora := Orange
-	if !SetTheme("dracula") || Orange == aurora {
-		t.Fatalf("dracula's orange must come from its theme, got %v", Orange)
+	if !SetTheme("aurora") || Orange != Amber {
+		t.Fatalf("aurora has no orange of its own, got %v (warning %v)", Orange, Amber)
 	}
 	for _, name := range theme.Names() {
-		if name == "mono" {
+		if name == "mono" || name == "aurora" {
 			continue
 		}
 		if !SetTheme(name) || Orange == Amber {
 			t.Errorf("theme %s must define its own orange, got %v (warning %v)", name, Orange, Amber)
 		}
-	}
-	th := theme.Default()
-	th.Orange = nil
-	Apply(th)
-	if Orange != Amber {
-		t.Fatalf("nil Orange must fall back to Amber, got %v", Orange)
 	}
 	if !SetTheme("mono") {
 		t.Fatal("mono theme missing")
@@ -330,40 +319,6 @@ func TestWrapIDWrapsAtWordBoundaries(t *testing.T) {
 	long := strings.Repeat("x", 60)
 	if got := WrapID(long, 20); lipgloss.Width(got) > 20 || strings.ReplaceAll(got, "\n", "") != long {
 		t.Errorf("a word with no separator must wrap and keep every character: %q", got)
-	}
-}
-
-// Connected is the connection pill's green. It must read as a different green
-// from the profile pill (Secondary) in every colour theme, a theme without one
-// falls back to Success, and mono has none.
-func TestConnectedIsClearlyNotSecondary(t *testing.T) {
-	t.Cleanup(func() { Apply(theme.Default()) })
-	rgb := func(c color.Color) (float64, float64, float64) {
-		r, g, b, _ := c.RGBA()
-		return float64(r >> 8), float64(g >> 8), float64(b >> 8)
-	}
-	for _, name := range theme.Names() {
-		if name == "mono" {
-			continue
-		}
-		if !SetTheme(name) {
-			t.Fatalf("theme %s missing", name)
-		}
-		r1, g1, b1 := rgb(Connected)
-		r2, g2, b2 := rgb(Secondary)
-		if d := math.Abs(r1-r2) + math.Abs(g1-g2) + math.Abs(b1-b2); d < 40 {
-			t.Errorf("theme %s: connected %v is too close to secondary %v (distance %v)", name, Connected, Secondary, d)
-		}
-	}
-	th := theme.Default()
-	th.Connected = nil
-	Apply(th)
-	if Connected != Green {
-		t.Fatalf("nil Connected must fall back to Success, got %v", Connected)
-	}
-	SetTheme("mono")
-	if _, isNone := Connected.(lipgloss.NoColor); !isNone {
-		t.Fatalf("mono Connected must be NoColor, got %v", Connected)
 	}
 }
 

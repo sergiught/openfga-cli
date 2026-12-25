@@ -16,20 +16,21 @@ import (
 // "↑ N more" / "↓ N more" in place of the first or last visible line when
 // lines are hidden above or below. h < 3 shows the cursor line alone.
 func Around(lines []string, cursor, h int) string {
-	return windowed(lines, windowRows(len(lines), cursor, h))
+	return windowed(lines, windowRows(len(lines), cursor, h), "")
 }
 
-// windowed draws the rows of a window over lines: a line, or a "more" mark.
-func windowed(lines []string, rows []int) string {
+// windowed draws the rows of a window over lines: a line, or a "more" mark after
+// pad.
+func windowed(lines []string, rows []int, pad string) string {
 	out := make([]string, len(rows))
 	for i, at := range rows {
 		switch {
 		case at >= 0:
 			out[i] = lines[at]
 		case i == 0:
-			out[i] = MoreMark("↑", rows[1])
+			out[i] = pad + MoreMark("↑", rows[1])
 		default:
-			out[i] = MoreMark("↓", len(lines)-1-rows[i-1])
+			out[i] = pad + MoreMark("↓", len(lines)-1-rows[i-1])
 		}
 	}
 	return strings.Join(out, "\n")
@@ -108,17 +109,27 @@ func (v *View) Draw(p *Picker, width, height int) string {
 	at := max(slices.Index(items, p.Cursor()), 0)
 	rows := windowRows(len(lines), at, height)
 	v.last = max(len(lines)-height, 0)
+	v.wheeled = v.wheeled && v.cursor == p.Cursor()
+	var kept []int // the window as it was, where it may stay
+	if height >= 3 && v.last > 0 {
+		kept = windowFrom(len(lines), min(v.start, v.last), height)
+	}
 	switch {
-	case (p.held || v.wheeled && v.cursor == p.Cursor()) && height >= 3 && v.last > 0:
+	case v.wheeled && kept != nil,
+		p.held && slices.ContainsFunc(kept, func(i int) bool { return i >= 0 && items[i] == p.Cursor() }):
 		v.start = min(v.start, v.last)
-		rows = windowFrom(len(lines), v.start, height)
+		rows = kept
 	case len(rows) > 1:
 		v.wheeled, v.start = false, max(rows[1]-1, 0)
 	default:
 		v.wheeled, v.start = false, 0
 	}
 	v.cursor = p.Cursor()
-	return windowed(lines, rows)
+	pad := ""
+	if p.menu {
+		pad = "  "
+	}
+	return windowed(lines, rows, pad)
 }
 
 // Wheel moves the window by rows, leaving the selection.

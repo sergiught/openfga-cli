@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
@@ -88,14 +89,13 @@ func TestPathRunsAcrossWhereItFits(t *testing.T) {
 	assert.Contains(t, drawn(m, 40, 3), "3 steps not shown")
 }
 
-func TestDeniedRunsAcrossToo(t *testing.T) {
+func TestDeniedSaysNoPath(t *testing.T) {
 	m := checked(t, 150, 42, false)
 	out := drawn(m, 120, 20)
 	assert.Contains(t, out, "DENIED")
-	assert.Contains(t, out, "✗ no path")
-	assert.Contains(t, out, "Nothing gives user:diane reader on this object.")
-	// Without room for the drawing the words stay.
-	assert.Contains(t, drawn(m, 120, 5), "Nothing gives")
+	assert.Contains(t, out, "No path gives user:diane reader.")
+	// The words stay in a few rows.
+	assert.Contains(t, drawn(m, 120, 5), "No path gives")
 }
 
 func TestUnsureAndFailedSayItInWords(t *testing.T) {
@@ -159,8 +159,8 @@ func TestRecentStandsInColumns(t *testing.T) {
 	for _, c := range answerSizes {
 		assert.Equal(t, []string{
 			"Recent",
-			"  " + icons.I().Check + "    user:anne           reader    doc:new",
-			" 12    user:bartholomew    owner     doc:?",
+			"  " + icons.I().Check + "  user:anne             reader      doc:new",
+			" 12  user:bartholomew      owner       doc:?",
 		}, strings.Split(regexpTrimRight(drawn(m, c.w, c.rows)), "\n"), "%dx%d", c.w, c.rows)
 	}
 	// It gives way to the answer.
@@ -168,6 +168,20 @@ func TestRecentStandsInColumns(t *testing.T) {
 		queryResultMsg{vals: [3]string{"user:diane", "reader", "repo"}, lines: repos(500)})
 	long.history = m.history
 	assert.NotContains(t, drawn(long, 80, 10), "Recent")
+}
+
+// The answer on screen is marked among the recent questions.
+func TestRecentHighlightsTheQuestionOnScreen(t *testing.T) {
+	asked := recentChecks(3)[1]
+	m := inMode(t, 150, 42, "check", asked.vals[:]...)
+	m.history = recentChecks(3)
+	m = withAnswer(m, queryResultMsg{mode: asked.mode, vals: asked.vals, ok: asked.ok})
+	bg, _, _ := strings.Cut(lipgloss.NewStyle().Background(style.BgPanel).Render("x"), "x")
+	rows := m.recentRows(80, 10)
+	require.Len(t, rows, 4) // the label and one row each
+	for i, row := range rows[1:] {
+		assert.Equal(t, i == 1, strings.Contains(row, bg), "row %d: %q", i, row)
+	}
 }
 
 func regexpTrimRight(s string) string {

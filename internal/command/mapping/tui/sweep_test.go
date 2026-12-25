@@ -187,7 +187,9 @@ func TestEveryComponentHonoursItsHeight(t *testing.T) {
 				if want := []rune(row); len(want) > 6 {
 					row = string(want[:6])
 				}
-				if !strings.Contains(plain(view), row) {
+				// A table pads its columns, so only the words count.
+				squeeze := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+				if !strings.Contains(squeeze(plain(view)), squeeze(row)) {
 					t.Errorf("%s at %dx%d: focused row %q missing:\n%s", c.name, sz.w, sz.h, row, plain(view))
 				}
 			}

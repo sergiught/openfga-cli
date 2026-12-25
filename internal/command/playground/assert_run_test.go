@@ -155,8 +155,8 @@ func TestLongNameTakesExpectedAndTimeBeforeItIsCut(t *testing.T) {
 	m.assertions, m.assertionsLoaded = []openfga.Assertion{assertionOf(long)}, true
 	m.populateChanges()
 	m.populateAssertions()
-	m = sized(t, m, 100, 30)
-	for name, got := range map[string]string{"changes": m.changesList.View(), "assertions": m.assertionsList.View()} {
+	// Each list at a width where its name only fits without the last column.
+	for name, got := range map[string]string{"changes": sized(t, m, 92, 30).changesList.View(), "assertions": sized(t, m, 102, 30).assertionsList.View()} {
 		got = stripANSIView(got)
 		if strings.Contains(got, "When") || strings.Contains(got, "Expected") {
 			t.Errorf("%s: the last column stays:\n%s", name, got)

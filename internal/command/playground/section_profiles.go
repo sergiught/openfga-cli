@@ -76,7 +76,7 @@ func (m *Model) setProfileColumns(items []uilist.Item) {
 	m.profilesList.SetColumns(capName([]uilist.Column{
 		{Min: 1, Tint: style.Green},
 		{Title: "Name", Min: nameW, Weight: 1},
-		{Title: "API URL", Min: min(urlW, 40), Weight: 2, Drop: 3},
+		{Title: "API URL", Min: min(urlW, 40), Weight: 2, Drop: 3, Tint: style.Muted, Lit: style.Fg},
 		{Title: "Sign-in", Min: signW, Drop: 1, Tint: style.Muted},
 		{Title: "Store", Min: 11, Drop: 2, Tint: style.Muted},
 	}, 1, m.profilesList.Model.Width()))
@@ -142,9 +142,10 @@ func profilesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				return handled(m, m.toasts.Push(toast.Error, m.status))
 			}
 			m.confirm = &confirmAction{
+				title:   "Remove this profile?",
 				action:  "Remove profile",
 				subject: id,
-				detail:  "This deletes its saved credentials.",
+				detail:  "Its saved credentials are deleted.",
 				run: func(m *Model) tea.Cmd {
 					prev, _ := m.cli.Config.Get(id)
 					if err := m.cli.Config.Remove(id); err != nil {

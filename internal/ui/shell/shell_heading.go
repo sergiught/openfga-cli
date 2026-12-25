@@ -22,7 +22,10 @@ func (s *Shell) SetMainSubtitle(sub string) { s.mainSub = sub }
 
 // SetMainFilter sets what draws the main list's filter in at most w cells, ""
 // while there is none; nil says there is nothing to filter and no field is drawn.
-func (s *Shell) SetMainFilter(view func(w int) string) { s.mainFilter = view }
+func (s *Shell) SetMainFilter(view func(w int) string) { s.mainFilter, s.filterTyping = view, false }
+
+// SetMainFilterTyping says keys go to the filter now, which brightens its field.
+func (s *Shell) SetMainFilterTyping(on bool) { s.filterTyping = on }
 
 // SetMainActions sets the buttons at the far end of the heading. A short row
 // drops them from the right.
@@ -51,7 +54,8 @@ func (s *Shell) headButtons() []widget.Button {
 	if s.dialogTitle != "" || s.dialogBody != "" || s.menu != "" || len(s.mainActions) == 0 {
 		return nil
 	}
-	_, n := s.titleRow(s.mainTitle, lipgloss.NewStyle(), max(s.width-s.sideWidth()-2, 1))
+	w, _ := s.MainSize()
+	_, n := s.titleRow(s.mainTitle, plainName, w)
 	return s.mainActions[:n]
 }
 
@@ -67,15 +71,20 @@ func (s *Shell) inHeading(buttons []widget.Button, a Action) bool {
 	})
 }
 
+// plainName is a title as it is measured.
+func plainName(title string) string { return title }
+
 // renderHeading draws the main pane's heading rows, w cells wide.
 func (s *Shell) renderHeading(w int) []string {
-	name := lipgloss.NewStyle().Bold(true).Foreground(style.Fg)
-	if s.focus == FocusPanel {
-		name = name.Foreground(style.Primary)
-	} else if style.Active.Name == "mono" {
+	st := lipgloss.NewStyle().Bold(true).Foreground(style.Fg)
+	if style.Active.Name == "mono" {
 		// No colour to show which region has focus: only the focused title
 		// stays bold.
-		name = name.Bold(false)
+		st = st.Bold(s.focus == FocusPanel)
+	}
+	name := func(title string) string { return st.Render(title) }
+	if s.focus == FocusPanel && style.Active.Name != "mono" {
+		name = style.Gradient
 	}
 
 	head, _ := s.titleRow(s.mainTitle, name, w)
@@ -88,7 +97,7 @@ func (s *Shell) renderHeading(w int) []string {
 // The filter field's width: at rest, the least that still says what it is, and
 // shrunk to its key.
 const (
-	filterWidth = 24
+	filterWidth = 30
 	filterLeast = 10
 	filterKey   = 3
 	titleLeast  = 5 // of a title cut short beside its count
@@ -98,7 +107,7 @@ const (
 // subtitle, then the filter field and the buttons at the far end. A short row
 // gives up the subtitle, then narrows the field, then drops buttons from the
 // right. It also says how many buttons it shows.
-func (s *Shell) titleRow(title string, name lipgloss.Style, w int) (string, int) {
+func (s *Shell) titleRow(title string, name func(string) string, w int) (string, int) {
 	views := make([]string, len(s.mainActions))
 	for i, b := range s.mainActions {
 		views[i] = b.View()
@@ -120,9 +129,9 @@ func (s *Shell) titleRow(title string, name lipgloss.Style, w int) (string, int)
 
 	left := func(title, count string) string {
 		if count == "" {
-			return name.Render(title)
+			return name(title)
 		}
-		return name.Render(title) + "  " + count
+		return name(title) + "  " + count
 	}
 	head := left(title, count)
 	headW := lipgloss.Width(head)
@@ -190,9 +199,6 @@ func (s *Shell) titleRow(title string, name lipgloss.Style, w int) (string, int)
 	_, rw = right(field, n)
 	for n > 0 && !fits(headW, rw) {
 		n--
-		for n > 0 && s.mainActions[n].Joined { // no half a pair
-			n--
-		}
 		_, rw = right(field, n)
 	}
 	if term > 0 {
@@ -246,7 +252,11 @@ func (s *Shell) filterField(w int, term bool) string {
 	}
 	field := open + padLine(text, inner) + shut
 	if !mono {
-		field = style.TintRows(field, w, style.BgRaised)
+		bg := style.BgRaised
+		if s.filterTyping {
+			bg = style.BgHighlight
+		}
+		field = style.TintRows(field, w, bg)
 	}
 	return hit.Mark("key:/", field)
 }

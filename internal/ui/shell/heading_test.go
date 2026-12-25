@@ -1,12 +1,14 @@
 package shell
 
 import (
+	"image/color"
 	"strings"
 	"testing"
 
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 )
 
@@ -48,7 +50,7 @@ func TestTheHeadingHasAirAroundItUnlessTheTerminalIsShort(t *testing.T) {
 
 // headingRow is the heading's row drawn in w cells.
 func headingRow(s *Shell, w int) string {
-	head, _ := s.titleRow(s.mainTitle, lipgloss.NewStyle(), w)
+	head, _ := s.titleRow(s.mainTitle, plainName, w)
 	return strings.TrimRight(ansi.Strip(hit.Strip(head)), " ")
 }
 
@@ -61,7 +63,7 @@ func TestTheFilterStandsAtTheEndOfTheHeading(t *testing.T) {
 	filter := ""
 	s.SetMainFilter(func(w int) string { return ansi.Truncate(filter, w, "…") })
 	list := func() string {
-		head, _ := s.titleRow(s.mainTitle, lipgloss.NewStyle(), 80)
+		head, _ := s.titleRow(s.mainTitle, plainName, 80)
 		return ansi.Strip(hit.Strip(head))
 	}
 	const left = "Tuples  64  who has which relation to what"
@@ -135,7 +137,7 @@ func TestTheHeadingNamesTheFilterKeysTheFooterDropped(t *testing.T) {
 		t.Errorf("room in the footer: heading = %q", got)
 	}
 	s.SetSize(66, 30)
-	s.SetStatus(Status{Mode: "TUPLES", Position: "tuple 1/8", Keys: []string{"esc back", "? help"}})
+	s.SetStatus(Status{Position: "tuple 1/8", Keys: []string{"esc back", "? help"}})
 	if foot := lastLine(ansi.Strip(s.View())); strings.Contains(foot, "/ filter") {
 		t.Fatalf("the footer has room for the filter: %q", foot)
 	}
@@ -145,7 +147,7 @@ func TestTheHeadingNamesTheFilterKeysTheFooterDropped(t *testing.T) {
 	// Loading text pushes actions out of the footer for a moment; the heading
 	// must not blink with it.
 	s.SetSize(120, 30)
-	s.SetStatus(Status{Mode: "TUPLES", Position: "tuple 1/8", Left: strings.Repeat("loading ", 9), Keys: []string{"esc back", "? help"}})
+	s.SetStatus(Status{Position: "tuple 1/8", Left: strings.Repeat("loading ", 9), Keys: []string{"esc back", "? help"}})
 	if foot := lastLine(ansi.Strip(s.View())); strings.Contains(foot, "/ filter") {
 		t.Fatalf("the loading text should push the filter out: %q", foot)
 	}
@@ -161,7 +163,7 @@ func TestTheHeadingNamesBothFiltersTogether(t *testing.T) {
 	s.SetMainSubtitle("who has which relation to what")
 	s.SetMainHints("/", "f")
 	s.SetActions([]Action{{"n", "new"}, {"/", "filter"}, {"f", "server filter"}})
-	s.SetStatus(Status{Mode: "TUPLES", Position: "tuple 1/8", Keys: []string{"esc back", "? help"}})
+	s.SetStatus(Status{Position: "tuple 1/8", Keys: []string{"esc back", "? help"}})
 	for w := 90; w >= 40; w-- {
 		s.SetSize(w, 30)
 		foot := lastLine(ansi.Strip(s.View()))
@@ -181,7 +183,7 @@ func TestTheHeadingStaysPutBehindADialog(t *testing.T) {
 	s := headedShell(66)
 	s.SetMainSubtitle("who has which relation to what")
 	s.SetMainHints("/")
-	s.SetStatus(Status{Mode: "TUPLES", Position: "tuple 1/8", Keys: []string{"esc back", "? help"}})
+	s.SetStatus(Status{Position: "tuple 1/8", Keys: []string{"esc back", "? help"}})
 	s.SetActions([]Action{{"n", "new"}, {"d", "delete"}, {"e", "export"}, {"/", "filter"}})
 	if got := pane(s, 2); got != "Tuples  / filter" {
 		t.Fatalf("heading = %q", got)
@@ -192,5 +194,28 @@ func TestTheHeadingStaysPutBehindADialog(t *testing.T) {
 		if got := pane(s, 2); got != "Tuples  / filter" {
 			t.Errorf("behind a dialog (%s): heading = %q", name, got)
 		}
+	}
+}
+
+// The filter's field is a step brighter while keys go to it.
+func TestTheFilterBrightensWhileItIsTypedIn(t *testing.T) {
+	s := headedShell(150)
+	view := func(w int) string { return ansi.Truncate("/ ann", w, "…") }
+	painted := func(c color.Color) bool {
+		pre, _, _ := strings.Cut(lipgloss.NewStyle().Background(c).Render("x"), "x")
+		head, _ := s.titleRow(s.mainTitle, plainName, 80)
+		return strings.Contains(head, pre)
+	}
+	s.SetMainFilter(view)
+	if !painted(style.BgRaised) || painted(style.BgHighlight) {
+		t.Error("a kept filter is not on the field's own colour")
+	}
+	s.SetMainFilterTyping(true)
+	if painted(style.BgRaised) || !painted(style.BgHighlight) {
+		t.Error("the filter being typed in is not brighter")
+	}
+	s.SetMainFilter(view)
+	if painted(style.BgHighlight) {
+		t.Error("a new filter starts as if it were typed in")
 	}
 }
