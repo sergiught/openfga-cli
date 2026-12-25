@@ -1630,7 +1630,7 @@ func (m *Model) populatePalette() {
 	w := max(m.paletteList.Model.Width()-4, 1) // selection bar, padding, gap before a scrollbar
 	var items []uilist.Item
 	for i, c := range m.paletteCommands() {
-		if !uilist.Matches(m.paletteQuery, c.title) {
+		if !uilist.Matches(m.paletteQuery, c.title) && !matchesWords(c.words, m.paletteQuery) {
 			continue
 		}
 		title := c.title

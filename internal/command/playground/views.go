@@ -65,10 +65,11 @@ func (m Model) viewString() string {
 	}
 	m.sh.SetMainFilter(nil)
 	m.sh.SetMainHints()
+	m.sh.SetMainActions(m.titleButtons())
 	if lst, _ := m.sectionList(); lst != nil && !m.detailShown() {
 		if len(lst.Model.Items()) > 0 {
 			m.sh.SetMainFilter(lst.FilterView)
-			m.sh.SetMainHints("/", "f")
+			m.sh.SetMainHints("f") // the field itself names "/"
 		}
 	}
 	// Always advertise the help overlay so every binding is discoverable.
@@ -89,7 +90,7 @@ func (m Model) viewString() string {
 			st.Typing = append(st.Typing, a.Key+" "+a.Label)
 		}
 	}
-	m.sh.SetCommandBar(commandBar(m.editorOpen))
+	m.sh.SetCommandBar(commandBar(m.editorOpen || m.sidebarCoversTyping()))
 	m.sh.SetHover(m.hover)
 	if m.formDialogActive() {
 		// A short dialog scrolls its fields, so its title says how many there are.

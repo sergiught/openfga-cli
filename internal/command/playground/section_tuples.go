@@ -1,6 +1,8 @@
 package playground
 
 import (
+	"slices"
+
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -13,7 +15,25 @@ import (
 )
 
 func tuplesUI() sectionUI {
-	return sectionUI{noun: "tuple", body: tuplesBody, panel: tuplesPanel, keys: tuplesKeys}
+	return sectionUI{noun: "tuple", actions: tupleActions, body: tuplesBody, panel: tuplesPanel, keys: tuplesKeys}
+}
+
+func tupleActions() []action {
+	return slices.Concat([]action{
+		detailTab,
+		moveRows("↑↓", "move"),
+		{key: "a", label: "add", name: "Add tuple", words: "new create write", help: [2]string{"a", "add"}, at: inTitle, main: true, when: hasStore, anywhere: hasStore},
+		{key: "d", label: "delete", name: "Delete the tuple", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, at: inPanel, danger: true, when: hasStore},
+		filterRows("filter the loaded rows"),
+		{key: "f", label: "server filter", name: "Server filter", words: "search find query", help: [2]string{"f", "server filter"}, when: hasStore, anywhere: hasStore},
+	}, compactToggle(hasStore), []action{
+		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: hasStore},
+		{key: "c", label: "check", name: "Check this tuple", words: "query test", help: [2]string{"c", "check the selected tuple"}, on: onSelected, at: inPanel, main: true, panelKey: true, when: hasStore, anywhere: func(m Model) bool {
+			_, ok := m.selectedTuple()
+			return ok && hasStore(m)
+		}},
+		{key: "y", label: "copy", name: "Copy the tuple", words: "clipboard yank", help: [2]string{"y", "copy the tuple"}, on: onSelected, at: inPanel},
+	})
 }
 
 func tuplesBody(m Model, w, _ int) (body string) {

@@ -702,15 +702,15 @@ func TestResolutionFooterNamesTheCloseKeys(t *testing.T) {
 func TestSectionSubtitleShownOnWideTitleRow(t *testing.T) {
 	m := newTestModel()
 	// At 150 a section with a side panel has its title over the list alone, where
-	// the subtitle is the first thing to go.
-	nm, _ := m.Update(tea.WindowSizeMsg{Width: 150, Height: 40})
+	// the subtitle is the first thing to go; Model's buttons need more room.
+	nm, _ := m.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
 	nm, _ = nm.Update(key("3"))
 	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, sectionSubtitles[secModel]) {
-		t.Errorf("Model subtitle missing at 150:\n%s", v)
+		t.Errorf("Model subtitle missing at 200:\n%s", v)
 	}
 	nm, _ = nm.Update(key("6"))
 	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Tuple Queries  0 recent queries  ask who can access what") {
-		t.Errorf("Tuple Queries subtitle missing at 150:\n%s", v)
+		t.Errorf("Tuple Queries subtitle missing at 200:\n%s", v)
 	}
 	nm, _ = nm.Update(tea.WindowSizeMsg{Width: 250, Height: 40})
 	nm, _ = nm.Update(key("2"))

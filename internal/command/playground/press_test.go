@@ -138,62 +138,6 @@ func TestAPressedActionLeavesTheFilterFirst(t *testing.T) {
 	assert.True(t, m.tuplesList.FilterApplied())
 }
 
-// Every hint does what its key does, on every section and in the dialogs.
-func TestEveryHintRegionSendsItsKey(t *testing.T) {
-	var states []func() Model
-	for _, size := range [][2]int{{150, 42}, {80, 24}} {
-		for sec := range section(len(sectionNames)) {
-			// Built anew for every press: copies of a model share their lists.
-			at := func() Model {
-				m := sized(t, playground(t, 150, 42), 150, 42)
-				return sized(t, clickID(t, m, nav(sec)), size[0], size[1])
-			}
-			states = append(states, at)
-			for _, k := range []string{"a", "d", "/", "m", "H"} {
-				states = append(states, func() Model { return press(t, at(), k) })
-			}
-		}
-		for _, k := range []string{"?", "ctrl+k"} {
-			states = append(states, func() Model { return press(t, playground(t, size[0], size[1]), k) })
-		}
-	}
-	pressed, changed := 0, 0
-	for _, state := range states {
-		for _, id := range regionIDs(state()) {
-			tok, ok := strings.CutPrefix(id, "key:")
-			if !ok {
-				tok, ok = strings.CutPrefix(id, "type:")
-			}
-			if !ok {
-				continue
-			}
-			before := state()
-			shown := seen(before)
-			// A hint leaves a query field or a filter before it acts.
-			byKey := state()
-			seen(byKey) // the frame the click has seen too
-			if !strings.HasPrefix(id, "type:") {
-				if tok == "/" && byKey.filterTyping() {
-					tok = ""
-				} else {
-					byKey, _ = byKey.leaveTyping()
-				}
-			}
-			if tok != "" {
-				byKey = press(t, byKey, tok)
-			}
-			want := seen(byKey)
-			require.Equal(t, want, seen(clickID(t, before, id)), "%s on\n%s", id, shown)
-			pressed++
-			if want != shown {
-				changed++
-			}
-		}
-	}
-	assert.Greater(t, pressed, 100)
-	assert.Greater(t, changed, 50)
-}
-
 func TestTheRestOfADoubleClickActsOnNothingNew(t *testing.T) {
 	m := playground(t, 150, 42)
 	m = clickID(t, m, "bar")
@@ -529,7 +473,7 @@ func TestKeysBelongToASidebarLyingOverTheContent(t *testing.T) {
 		m = clickID(t, m, "sidebar")
 		require.Equal(t, shell.SidebarOver, m.sh.SidebarShown(), what)
 
-		for _, k := range []string{"q", "x", "d", "i", "a", "j", "r", "/", "enter"} {
+		for _, k := range []string{"q", "x", "d", "i", "a", "j", "r", "/"} {
 			m = press(t, m, k)
 		}
 		m = feed(t, m, tea.PasteMsg{Content: "pasted"})

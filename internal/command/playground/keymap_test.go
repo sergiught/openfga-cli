@@ -197,7 +197,8 @@ func TestSectionHintsUseTheRulingKeymap(t *testing.T) {
 		t.Fatalf("resolution footer = %q", k)
 	}
 
-	al := Model{section: secAPILogs, focus: shell.FocusPanel}
+	al := Model{section: secAPILogs, focus: shell.FocusPanel, recorder: apilog.NewRecorder(apiLogHistory)}
+	al.recorder.Add(sampleEntry()) // an empty log has nothing to scroll
 	if k := join(al); !strings.Contains(k, "J/K scroll") {
 		t.Fatalf("API Logs footer = %q", k)
 	}

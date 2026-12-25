@@ -35,6 +35,8 @@ func (m Model) statusKeys() []string {
 		return []string{"↑↓ scroll", "y write", "esc cancel"}
 	case m.paletteOpen:
 		return []string{"↑↓ choose", "↵ run", "esc close"}
+	case m.sidebarCoversTyping():
+		return []string{"↑↓ choose", "↵ open", "esc close"}
 	case m.formKind == formCreateStore:
 		// Single-field form: Enter submits (ctrl+s also works); match the dialog hint.
 		return []string{"↵ create", "esc cancel"}
@@ -89,92 +91,28 @@ func (m Model) statusKeys() []string {
 		}
 		return append(keys, "esc done")
 	case m.section == secQuery && m.showRes:
-		other := "p ACL path"
-		if m.resPathOnly {
-			other = "p full tree"
-		}
-		return []string{"↑↓←→ scroll", other, "w close", "esc close"}
+		return m.actionHints()
 	}
-	// Sidebar (tab selection) focus: browse tabs, enter to descend.
-	if m.focus == shell.FocusSidebar {
+	return m.sectionKeys()
+}
+
+// sectionKeys are the hints of a section at rest: its actions, and the way out.
+func (m Model) sectionKeys() []string {
+	switch {
+	case m.focus == shell.FocusSidebar && m.modeOwnsKeyboard():
 		return []string{"↑↓ move", "↵ open", "1–9 jump", "ctrl+k palette", "q quit"}
+	case m.focus == shell.FocusSidebar:
+		return append(m.actionHints(), "q quit")
+	case m.detailShown():
+		return append(m.actionHints(), "esc list")
+	case m.section == secModel && m.opt.view != optNone:
+		return m.actionHints() // with its own way back
+	case m.section == secModel, m.section == secQuery, m.section == secTestResults, m.section == secAPILogs:
+		return append(m.actionHints(), "esc back")
+	case m.section == secAssertions && len(m.assertions) == 0:
+		return append(m.actionHints(), "esc back")
 	}
-	// Panel focus: section-specific keys, esc back to the tabs.
-	if m.detailShown() {
-		// The row actions still act on the hidden list row.
-		switch m.section {
-		case secProfiles:
-			return []string{"↑↓ move", "↵ switch", "a add", "e edit", "d delete", "esc list"}
-		case secStores:
-			return []string{"↑↓ move", "↵ open", "a add", "d delete", "esc list"}
-		}
-		return []string{"↑↓ move", "esc list"}
-	}
-	switch m.section {
-	case secProfiles:
-		return []string{"↑↓ move", "/ filter", "↵ switch", "a add", "e edit", "d delete", m.escHint()}
-	case secStores:
-		return []string{"↑↓ move", "/ filter", "↵ open", "a add", "d delete", "r reload", m.escHint()}
-	case secModel:
-		if m.opt.view == optReview {
-			if len(m.opt.keys) == 0 {
-				return []string{"↑↓ move", "esc back to graph"} // no rewrite to accept or write
-			}
-			return []string{"↑↓ move", "space accept", "a all", "w write new model", "B benchmark selection", "esc back to graph"}
-		}
-		if m.opt.view == optBench {
-			return []string{"o optimize", "B re-run", "↑↓ move", "esc back to graph"}
-		}
-		hints := []string{"↑↓ scroll", "←→ pan", m.graphViewHint()}
-		if m.graphView == 0 && len(m.graph.Types) > 0 {
-			hints = append(hints, "tab select", "↵ "+m.graphEnterLabel())
-			if m.graphSel != "" {
-				hints = append(hints, "a edges")
-			}
-		}
-		if m.storeID == "" {
-			return append(hints, "o optimize", "esc back") // the other keys answer "select a store first"
-		}
-		return append(hints, "B benchmark · o optimize", "e edit DSL", "m switch", "r reload", "esc back")
-	case secTuples:
-		if m.storeID == "" {
-			return []string{"↑↓ move", "/ filter", m.escHint()}
-		}
-		if m.width < 120 {
-			// The count on the other side of the footer is worth more than the
-			// compact-view hint, which the ? overlay also carries.
-			return []string{"↑↓ move", "/ filter", "f server filter", "a add", "d del", "r reload", m.escHint()}
-		}
-		return []string{"↑↓ move", "/ filter", "f server filter", "a add", "d delete", "r reload", "c check", m.compactHint(), m.escHint()}
-	case secChanges:
-		if m.storeID == "" {
-			return []string{"↑↓ move", "/ filter", m.escHint()}
-		}
-		return []string{"↑↓ move", "/ filter", "r reload", m.compactHint(), m.escHint()}
-	case secQuery:
-		keys := []string{"i/↵ edit", "ctrl+s run", "tab mode"}
-		if m.queryWhyReady() {
-			keys = append(keys, "w why", "a assert")
-		}
-		return append(keys, "H recent", "esc back")
-	case secAssertions:
-		if !m.assertionsLoaded {
-			return []string{"r reload", "esc back"}
-		}
-		if len(m.assertions) == 0 {
-			return []string{"a add", "esc back"}
-		}
-		return []string{"↑↓ move", "↵ run", "w why", "a add", "e edit", "d delete", "t run all", m.compactHint(), m.escHint()}
-	case secAPILogs:
-		keys := []string{"↑↓/jk list", "J/K scroll", "tab section", "←→ url"}
-		if m.apiLogTabIsBody() && m.apiLogDetailDrawn() {
-			keys = append(keys, "v raw/pretty")
-		}
-		return append(keys, "x clear", "esc back")
-	case secTestResults:
-		return m.testResultsFooterKeys()
-	}
-	return nil
+	return append(m.actionHints(), m.escHint())
 }
 
 // profileIsFixed is whether the selected profile is the one made for this
@@ -231,45 +169,6 @@ func (m Model) whyRefusal(key string) string {
 	return "run a check first (" + key + " shows why)"
 }
 
-// compactHint labels the "v" view toggle for the status bar: it offers the
-// mode you would switch to, not the one you are in.
-func (m Model) compactHint() string {
-	if m.compact {
-		return "v detail"
-	}
-	return "v compact"
-}
-
-// testResultsFooterKeys returns the Tests section's footer keycap hints,
-// tiered by terminal width (m.width) so the essential navigation ("↑↓
-// select") and way-out ("esc back") hints always survive. Without tiering, the
-// full hint list renders wider than even a 120-column terminal — and
-// shell.Shell.renderStatus truncates the *whole* joined key row from its
-// right-hand end when the row overflows, which cuts off the trailing hints
-// (esc among them) instead of dropping the least essential ones first. Each
-// tier keeps the run/new/coverage actions and a compact, still-accurate label
-// for whichever of coverage/verbose is togglable, rather than dropping
-// accessibility outright — every binding not shown here still lives in the
-// "? help" overlay, always appended by the caller.
-func (m Model) testResultsFooterKeys() []string {
-	if len(m.wb.files) == 0 {
-		if m.wb.workspace == nil {
-			return []string{"esc back"}
-		}
-		return []string{"a new", "esc back"}
-	}
-	switch {
-	case m.width >= 120:
-		return []string{"↑↓ select", "↵ " + m.wbEnterLabel(), "a new", "e edit", "d delete", "t run", "T run file", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc back"}
-	case m.width >= 100:
-		return []string{"↑↓ select", "↵ " + m.wbEnterLabelShort(), "a new", "e edit", "d del", "t run", m.wbCoverageFooterHint(), m.wbVerboseFooterHint(), "esc back"}
-	case m.width >= 80:
-		return []string{"↑↓ select", "a new", "t run", m.wbCoverageFooterHint(), "esc back"}
-	default:
-		return []string{"↑↓ select", "esc back"}
-	}
-}
-
 // wbEnterLabel names what enter does on the selected Tests row: a file row
 // folds or unfolds its tests, a test row shows its explanation.
 func (m Model) wbEnterLabel() string {
@@ -281,39 +180,6 @@ func (m Model) wbEnterLabel() string {
 		return "collapse"
 	}
 	return "expand"
-}
-
-// wbEnterLabelShort is wbEnterLabel for the 100-column tier, which has no room
-// for the long words.
-func (m Model) wbEnterLabelShort() string {
-	switch m.wbEnterLabel() {
-	case "collapse":
-		return "fold"
-	case "explain":
-		return "show"
-	}
-	return "open"
-}
-
-// wbCoverageFooterHint labels the "c" toggle on the Tests footer: what
-// pressing it does depends on whether coverage is currently shown. Kept short
-// (no "run first"/"unavailable" qualifier — that detail rides on the toast
-// handleTestResultsKey raises when "c" can't do anything yet) so it fits the
-// responsive footer's narrower tiers too.
-func (m Model) wbCoverageFooterHint() string {
-	if m.wb.showCoverage {
-		return "c hide cov"
-	}
-	return "c coverage"
-}
-
-// wbVerboseFooterHint labels the "v" toggle on the Tests footer: the mode you
-// would switch to, not the one you are in.
-func (m Model) wbVerboseFooterHint() string {
-	if m.wb.verbose {
-		return "v hide"
-	}
-	return "v explain"
 }
 
 // selectedTypeIndex is the selected card's place in the order tab walks, the
@@ -336,15 +202,6 @@ func (m Model) graphEnterLabel() string {
 		return "collapse"
 	}
 	return "expand"
-}
-
-// graphViewHint labels the "v" toggle on the model pane, offering the view you
-// would switch to (the weighted graph, or back to the node-link diagram).
-func (m Model) graphViewHint() string {
-	if m.graphView == 1 {
-		return "v diagram"
-	}
-	return "v cost view"
 }
 
 // sectionStatus is the footer's left-hand message: a count of the current
@@ -422,155 +279,14 @@ func (m Model) headingCount() string {
 }
 
 // footerActions is the footer's action list and its right-hand tail (the exit
-// hint and "? help"). A mode that has taken the keyboard lists its own keys, the
-// status keys; otherwise the actions are the current section's main ones.
+// hint and "? help").
 func (m Model) footerActions() ([]shell.Action, []string) {
-	if m.overlayOpen() {
-		// "?" does nothing inside these, so no "? help".
-		return shell.SplitKeys(m.statusKeys())
-	}
 	keys := m.statusKeys()
-	if !m.questionIsTyped() {
+	// "?" does nothing inside an overlay or while text is typed.
+	if !m.overlayOpen() && !m.questionIsTyped() {
 		keys = append(keys, "? help")
 	}
-	acts, tail := shell.SplitKeys(keys)
-	if m.modeOwnsKeyboard() || m.filterTyping() || m.formKind != formNone || m.formErr != "" ||
-		(m.section == secTestResults && (m.wb.newPromptOpen || m.wb.running)) {
-		return acts, tail
-	}
-	var groups [][2]string
-	switch m.section {
-	case secProfiles:
-		groups = [][2]string{{"↵", "switch"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"/", "filter"}}
-	case secStores:
-		groups = [][2]string{{"↵", "open"}, {"a", "add"}, {"d", "delete"}, {"/", "filter"}, {"r", "reload"}}
-	case secModel:
-		tail := [][2]string{{"e", "edit DSL"}, {"o", "optimize"}, {"m", "switch model"}, {"B", "benchmark"}, {"r", "reload"}}
-		if m.storeID == "" {
-			tail = [][2]string{{"o", "optimize"}} // the rest answer "select a store first"
-		}
-		switch {
-		case m.graphView == 1 && m.focus == shell.FocusPanel:
-			groups = append([][2]string{{"v", "diagram"}, {"↑↓←→", "pan"}}, tail...)
-		case m.graphView == 1:
-			groups = append([][2]string{{"v", "diagram"}}, tail...)
-		case m.focus == shell.FocusSidebar:
-			groups = append([][2]string{{"↵", "open"}, {"v", "cost view"}}, tail...) // from the tabs enter descends into the panel
-		case len(m.graph.Types) == 0:
-			groups = append([][2]string{{"v", "cost view"}}, tail...) // no card to select
-		case m.graphSel == "":
-			// Nothing is selected, so enter and "a" have no card to act on.
-			groups = append([][2]string{{"tab", "select"}, {"v", "cost view"}}, tail...)
-		default:
-			groups = append([][2]string{{"↵", m.graphEnterLabel()}, {"a", "edges"}, {"v", "cost view"}}, tail...)
-		}
-	case secTuples:
-		groups = [][2]string{{"a", "add"}, {"d", "delete"}, {"/", "filter"}, {"f", "server filter"}, {"v", "compact"}, {"r", "reload"}}
-		if m.storeID == "" {
-			groups = [][2]string{{"/", "filter"}} // nothing to act on until a store is selected
-		}
-	case secChanges:
-		groups = [][2]string{{"/", "filter"}, {"v", "compact"}, {"r", "reload"}}
-		if m.storeID == "" {
-			groups = [][2]string{{"/", "filter"}}
-		}
-	case secQuery:
-		groups = [][2]string{{"↵", "edit"}, {"ctrl+s", "run"}, {"tab", "mode"}, {"H", "recent"}}
-		if m.queryWhyReady() {
-			groups = [][2]string{{"↵", "edit"}, {"ctrl+s", "run"}, {"tab", "mode"}, {"w", "why"}, {"a", "assert"}, {"H", "recent"}}
-		}
-		if m.focus == shell.FocusSidebar { // tab and ctrl+s act in the panel only
-			groups = [][2]string{{"↵", "edit"}, {"H", "recent"}}
-			if m.queryWhyReady() {
-				groups = [][2]string{{"↵", "edit"}, {"w", "why"}, {"H", "recent"}}
-			}
-		}
-	case secAssertions:
-		groups = [][2]string{{"↵", "run"}, {"w", "why"}, {"t", "run all"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"/", "filter"}, {"r", "reload"}, {"v", strings.TrimPrefix(m.compactHint(), "v ")}}
-		if len(m.assertions) == 0 {
-			groups = [][2]string{{"a", "add"}}
-			if !m.assertionsLoaded {
-				groups = [][2]string{{"r", "reload"}}
-			}
-		}
-	case secAPILogs:
-		groups = [][2]string{{"tab", "section"}, {"J/K", "scroll"}}
-		if m.apiLogTabIsBody() && m.apiLogDetailDrawn() {
-			groups = append(groups, [2]string{"v", "raw/pretty"})
-		}
-		groups = append(groups, [2]string{"x", "clear"})
-		if m.focus == shell.FocusSidebar { // tab and J/K act in the panel only
-			groups = [][2]string{{"↵", "open"}, {"x", "clear"}}
-		}
-	case secTestResults:
-		groups = [][2]string{{"↵", m.wbEnterLabel()}, {"t", "run"}, {"T", "run file"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"v", strings.TrimPrefix(m.wbVerboseFooterHint(), "v ")}, {"c", strings.TrimPrefix(m.wbCoverageFooterHint(), "c ")}}
-		if len(m.wb.files) == 0 {
-			groups = nil
-			if m.wb.workspace != nil {
-				groups = [][2]string{{"a", "add"}}
-			}
-		}
-	}
-	switch {
-	case m.focus != shell.FocusPanel:
-	case m.detailShown() && m.section == secProfiles:
-		groups = [][2]string{{"↑↓", "move"}, {"↵", "switch"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}}
-	case m.detailShown() && m.section == secStores:
-		groups = [][2]string{{"↑↓", "move"}, {"↵", "open"}, {"a", "add"}, {"d", "delete"}}
-	case m.detailShown() && m.section == secAPILogs:
-		groups = append([][2]string{{"↑↓", "entry"}}, groups...)
-	case m.detailShown() && m.section == secTuples && m.storeID != "":
-		groups = [][2]string{{"↑↓", "move"}, {"c", "check"}}
-	case m.detailShown():
-		groups = [][2]string{{"↑↓", "move"}}
-	case m.narrowList() && m.section == secAPILogs:
-		groups = append([][2]string{{"tab", "detail"}}, groups[2:]...) // J/K scroll has nothing to scroll yet
-	case m.narrowList():
-		groups = append([][2]string{{"tab", "detail"}}, groups...)
-	}
-	if m.focus == shell.FocusSidebar {
-		// Enter from the tabs descends into the panel; it does not run the
-		// panel's own action, so every section says "open" (Tuple Queries
-		// starts editing).
-		hasEnter := false
-		for i, g := range groups {
-			if g[0] == "↵" {
-				hasEnter = true
-				if m.section != secQuery {
-					groups[i][1] = "open"
-				}
-			}
-		}
-		if !hasEnter {
-			groups = append([][2]string{{"↵", "open"}}, groups...)
-		}
-	}
-	// Last of the section's keys, so it drops before them at narrow widths.
-	if _, ok := m.selectedTuple(); ok && m.section == secTuples && m.focus == shell.FocusPanel && m.storeID != "" && !m.detailShown() {
-		groups = append(groups, [2]string{"c", "check"})
-	}
-	fixed := m.section == secProfiles && m.profileIsFixed()
-	acts = make([]shell.Action, 0, len(groups))
-	for _, g := range groups {
-		if fixed && (g[0] == "e" || g[0] == "d") {
-			continue
-		}
-		// From the sidebar a key that would act on an unselected row does
-		// nothing, so it is not advertised there.
-		if tok := shell.KeyToken(g[0]); m.focus == shell.FocusSidebar && len(tok) == 1 && !m.sidebarReplays(tok) {
-			continue
-		}
-		acts = append(acts, shell.Action{Key: g[0], Label: g[1]})
-	}
-	// After the section's own keys, so it drops before them at narrow widths.
-	if m.focus == shell.FocusSidebar {
-		acts = append(acts, shell.Action{Key: "ctrl+k", Label: "palette"})
-	}
-	// After all of them, so that it never pushes another one out.
-	if text, _ := m.copyText(); text != "" && (m.section != secQuery || m.focus == shell.FocusPanel) {
-		acts = append(acts, shell.Action{Key: "y", Label: "copy"})
-	}
-	return acts, tail
+	return shell.SplitKeys(keys)
 }
 
 // questionIsTyped is whether "?" never reaches the help handler because the

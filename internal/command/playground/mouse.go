@@ -116,6 +116,14 @@ func (m Model) pressOwn(do string) (tea.Model, tea.Cmd) {
 		m.focus = shell.FocusPanel
 		return m.closePanel()
 	}
+	// A button whose action no key does.
+	if name, ok := strings.CutPrefix(do, "action:"); ok {
+		for _, a := range m.actions() {
+			if a.name == name && a.run != nil {
+				return a.run(m)
+			}
+		}
+	}
 	return m, nil
 }
 

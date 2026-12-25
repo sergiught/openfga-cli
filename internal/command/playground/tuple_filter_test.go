@@ -581,18 +581,17 @@ func TestHelpAdvertisesCompactView(t *testing.T) {
 	}
 }
 
-// The Tuples key row is tiered: the count on the other side of the footer is
-// worth more than the compact hint on a narrow terminal.
-func TestTuplesFooterTiersOnWidth(t *testing.T) {
-	narrow := tuplesPanelModel()
-	narrow.width = 100
-	if keys := strings.Join(narrow.statusKeys(), " "); !strings.Contains(keys, "d del ") || strings.Contains(keys, "compact") || strings.Contains(keys, "detail") {
-		t.Fatalf("a narrow footer should drop the compact hint, got %q", keys)
-	}
-	wide := tuplesPanelModel()
-	wide.width = 140
-	if keys := strings.Join(wide.statusKeys(), " "); !strings.Contains(keys, "d delete") || (!strings.Contains(keys, "compact") && !strings.Contains(keys, "detail")) {
-		t.Fatalf("a wide footer should spell out delete and keep the compact hint, got %q", keys)
+// A narrow status row keeps the way out and the main action; a wide one names
+// the compact view too.
+func TestTuplesFooterFitsItsWidth(t *testing.T) {
+	for w, want := range map[int][]string{80: {"a add", "esc back"}, 200: {"d delete", "v compact", "esc back"}} {
+		nm, _ := tea.Model(tuplesPanelModel()).Update(tea.WindowSizeMsg{Width: w, Height: 30})
+		foot := lastNonEmptyLine(ansi.Strip(nm.(Model).viewString()))
+		for _, k := range want {
+			if !strings.Contains(foot, k) {
+				t.Errorf("width %d: footer lacks %q: %s", w, k, foot)
+			}
+		}
 	}
 }
 

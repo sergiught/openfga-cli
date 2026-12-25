@@ -15,7 +15,7 @@ import (
 )
 
 func modelUI() sectionUI {
-	return sectionUI{noun: "model", body: modelBody, wheel: modelWheel, panel: reviewPanel, keys: modelKeys}
+	return sectionUI{noun: "model", actions: modelActions, body: modelBody, wheel: modelWheel, panel: reviewPanel, keys: modelKeys}
 }
 
 func modelBody(m Model, w, h int) (body string) {
@@ -210,6 +210,67 @@ func (m Model) handleRelease() (tea.Model, tea.Cmd) {
 	}
 	return m, nil
 }
+
+// modelActions are the Model section's: the diagram's, the editor's and the
+// optimizer's, each behind the mode that takes its key.
+func modelActions() []action {
+	return []action{
+		moveRows("↑↓ k/j", "scroll"),
+		moveRows("←→ h/l", "pan"),
+		moveRows("pgup/pgdn b/f/space", "page"),
+		moveRows("g/G home/end", "top/bottom"),
+
+		{key: "tab", label: "select", name: "Select a type", words: "card next", help: [2]string{"tab/shift+tab", "select type"}, panelKey: true, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 && m.graphSel == "" }},
+		{key: "enter", label: "expand", name: "Expand the type", words: "card open", help: [2]string{"↵", "expand/collapse"}, when: func(m Model) bool { return typeSelected(m) && m.graphEnterLabel() == "expand" }},
+		{key: "enter", label: "collapse", name: "Collapse the type", words: "card close", when: func(m Model) bool { return typeSelected(m) && m.graphEnterLabel() == "collapse" }},
+		{key: "E", label: "all", name: "Expand or collapse all types", words: "cards", help: [2]string{"E", "expand/collapse all"}, quiet: true, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 }},
+		{key: "a", label: "edges", name: "Show the type's edges", words: "lines relations", help: [2]string{"a", "edges: selected/all lines"}, panelKey: true, when: typeSelected},
+		{key: "v", label: "cost view", title: "Cost view", name: "Cost view", words: "weighted graph heatmap", help: [2]string{"v", "cost view"}, at: inTitle, rank: 3,
+			when:     func(m Model) bool { return modelScreen(m) && m.graphView == 0 && len(m.graph.Types) > 0 },
+			anywhere: func(m Model) bool { return hasStore(m) && m.graphView == 0 }},
+		{key: "v", label: "diagram", name: "Diagram view", words: "graph", at: inTitle, rank: 3,
+			when:     func(m Model) bool { return modelScreen(m) && m.graphView == 1 && len(m.graph.Types) > 0 },
+			anywhere: func(m Model) bool { return hasStore(m) && m.graphView == 1 }},
+		{shown: "↑↓←→", label: "pan", panelKey: true, when: func(m Model) bool { return modelScreen(m) && m.graphView == 1 }},
+		{key: "e", label: "edit DSL", title: "Edit DSL", name: "Edit model DSL", words: "change write", help: [2]string{"e", "edit DSL"}, at: inTitle, main: true, when: modelStore, anywhere: hasStore},
+		{key: "o", label: "optimize", name: "Optimize model", words: "rewrite faster", help: [2]string{"o", "review optimizations"}, at: inTitle, rank: 1, when: modelScreen, anywhere: hasStore},
+		{key: "m", label: "switch model", name: "Switch model", words: "version", help: [2]string{"m", "switch model"}, at: inTitle, when: modelStore, anywhere: hasStore},
+		{key: "B", label: "benchmark", name: "Benchmark model", words: "cost speed", help: [2]string{"B", "benchmark the model"}, at: inTitle, rank: 2, when: modelStore, anywhere: hasStore},
+		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: modelStore},
+		{key: "y", label: "copy", title: "Copy ID", name: "Copy the model ID", words: "clipboard yank", help: [2]string{"y", "copy the model ID (in the switcher, the highlighted one)"}, at: inPanel, when: func(m Model) bool {
+			text, _ := m.copyText()
+			return modelScreen(m) && text != ""
+		}},
+
+		{key: "ctrl+s", label: "apply", name: "Apply the model", at: inTitle, main: true, on: onTyping, quiet: true, when: inEditor},
+		{key: "esc", label: "close", name: "Close the editor", at: inTitle, on: onTyping, quiet: true, when: inEditor},
+
+		{shown: "↑↓", label: "move", when: func(m Model) bool { return m.opt.view == optReview }},
+		{key: "space", label: "accept", name: "Accept the rewrite", when: reviewing},
+		{key: "a", label: "all", title: "Accept all", name: "Accept all rewrites", words: "clear done", at: inTitle, main: true, when: reviewing},
+		{key: "w", label: "write new model", title: "Write", name: "Write the new model", words: "save apply", at: inTitle, when: reviewing},
+		{key: "B", label: "benchmark selection", name: "Benchmark the selection", when: reviewing},
+		{key: "o", label: "optimize", name: "Review the optimizations", words: "rewrite", when: benching},
+		{key: "B", label: "re-run", title: "Run again", name: "Run the benchmark again", at: inTitle, main: true, when: benching},
+		{shown: "↑↓", label: "move", when: benching},
+		{key: "esc", label: "back to graph", name: "Back to the graph", words: "close", when: func(m Model) bool { return !inEditor(m) && m.opt.view != optNone }},
+	}
+}
+
+// modelScreen is the diagram or the cost view, with nothing over it.
+func modelScreen(m Model) bool { return !m.editorOpen && !m.modelPicking && m.opt.view == optNone }
+
+func modelStore(m Model) bool { return modelScreen(m) && hasStore(m) }
+
+func diagram(m Model) bool { return modelScreen(m) && m.graphView == 0 }
+
+func typeSelected(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 && m.graphSel != "" }
+
+func inEditor(m Model) bool { return m.editorOpen }
+
+func reviewing(m Model) bool { return !m.editorOpen && m.opt.view == optReview && len(m.opt.keys) > 0 }
+
+func benching(m Model) bool { return !m.editorOpen && m.opt.view == optBench }
 
 func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	key := msg.String()

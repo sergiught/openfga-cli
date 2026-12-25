@@ -1,6 +1,8 @@
 package playground
 
 import (
+	"slices"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
@@ -8,7 +10,17 @@ import (
 )
 
 func changesUI() sectionUI {
-	return sectionUI{noun: "change", body: changesBody, panel: changesPanel, keys: changesKeys}
+	return sectionUI{noun: "change", actions: changeActions, body: changesBody, panel: changesPanel, keys: changesKeys}
+}
+
+func changeActions() []action {
+	return slices.Concat([]action{
+		detailTab,
+		moveRows("↑↓", "move"),
+		filterRows("filter"),
+	}, compactToggle(hasStore), []action{
+		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: hasStore},
+	})
 }
 
 func changesBody(m Model, w, _ int) (body string) {

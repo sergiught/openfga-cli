@@ -10,12 +10,13 @@ import (
 // sectionUI is what one section draws and how it takes input. A nil hook
 // leaves that to the shared code.
 type sectionUI struct {
-	noun  string // what one of its rows is
-	body  func(m Model, w, h int) string
-	panel func(m Model, w, h int) *shell.Panel // nil, or a nil result: no panel
-	press func(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool)
-	wheel func(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool)
-	keys  func(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool)
+	noun    string // what one of its rows is
+	actions func() []action
+	body    func(m Model, w, h int) string
+	panel   func(m Model, w, h int) *shell.Panel // nil, or a nil result: no panel
+	press   func(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool)
+	wheel   func(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool)
+	keys    func(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool)
 }
 
 // uiOf is the section's own drawing and input.

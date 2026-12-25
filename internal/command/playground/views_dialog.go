@@ -109,41 +109,11 @@ func (m Model) helpBody() string {
 		{"ctrl+c", "quit"},
 	}
 	var section [][2]string
-	switch m.section {
-	case secProfiles:
-		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "switch to profile"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}}
-	case secStores:
-		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "open store"}, {"a / n", "add"}, {"d", "delete"}, {"r", "reload"}, {"y", "copy the store ID"}}
-	case secModel:
-		section = [][2]string{{"↑↓ k/j", "scroll"}, {"←→ h/l", "pan"}, {"pgup/pgdn b/f/space", "page"}, {"g/G home/end", "top/bottom"}, {"v", "cost view"}, {"tab/shift+tab", "select type"}, {"↵", "expand/collapse"}, {"E", "expand/collapse all"}, {"a", "edges: selected/all lines"}, {"B", "benchmark the model"}, {"o", "review optimizations"}, {"e", "edit DSL"}, {"m", "switch model"}, {"r", "reload"}, {"y", "copy the model ID (in the switcher, the highlighted one)"}}
-	case secTuples:
-		section = [][2]string{
-			{"↑↓", "move"},
-			{"/", "filter the loaded rows"},
-			{"f", "server filter"},
-			{"a", "add"}, {"d", "delete"}, {"c", "check the selected tuple"}, {"r", "reload"}, {"v", "compact view"}, {"y", "copy the tuple"},
+	// Every key of the section, whether or not it applies now.
+	for _, a := range actionsOf(m.section) {
+		if a.help[1] != "" {
+			section = append(section, a.help)
 		}
-	case secChanges:
-		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"r", "reload"}, {"v", "compact view"}}
-	case secQuery:
-		section = [][2]string{{"i / ↵", "edit query"}, {"ctrl+s", "run the query and free the keys (while editing too)"}, {"↵", "while editing: next field; on the last field, run and free the keys"}, {"esc", "stop editing (again: back to sections)"}, {"tab / shift+tab", "next / previous mode; while editing: next / previous field (tab takes a shown completion first)"}, {"[ ]  m", "previous / next mode (not while editing)"}, {"↑ ↓", "move between fields while editing"}, {"→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"}, {"ctrl+w", "why, while editing"}, {"w", "why: show the check resolution"}, {"a", "save the answer as an assertion"}, {"H", "recent queries"}, {"y", "copy the check's tuple, or all a list found"}, {"p", "resolution tree: full tree / ACL path"}, {"↑↓←→ pgup/pgdn", "resolution tree: scroll"}}
-	case secAssertions:
-		section = [][2]string{{"↑↓", "move"}, {"/", "filter"}, {"↵", "run in place"}, {"w", "why: show the resolution; esc returns"}, {"a", "add"}, {"e", "edit"}, {"d", "delete"}, {"r", "reload"}, {"t", "run all"}, {"v", "compact view"}}
-	case secAPILogs:
-		section = [][2]string{
-			{"↑↓ / j k", "select request"},
-			{"pgup/pgdn g/G home/end", "page / jump the list"},
-			{"tab / shift+tab", "cycle detail section"},
-			{"J / K", "scroll section down / up"},
-			{"ctrl+d / ctrl+u", "half-page the section"},
-			{"b/f/space", "page the section"},
-			{"←→", "scroll the URL"},
-			{"v", "pretty / raw bodies"},
-			{"x", "clear the log"},
-			{"wheel", "scroll list or body"},
-		}
-	case secTestResults:
-		section = [][2]string{{"↑↓ j/k", "move"}, {"pgup/pgdn g/G", "page / jump"}, {"↵/space", "expand file / show test explanation"}, {"a / n", "new test file"}, {"e", "edit test file"}, {"d", "delete test file"}, {"t", "run all tests"}, {"T", "run selected file"}, {"c", "toggle coverage"}, {"v", "toggle explanation"}, {"esc", "back to sidebar"}}
 	}
 	if m.focus == shell.FocusPanel && m.narrowList() {
 		section = append([][2]string{{"tab", "show the detail full-width (narrow windows); esc returns"}}, section...)

@@ -166,7 +166,7 @@ func TestCappedTitleMakesRoomForTheFilter(t *testing.T) {
 // so there the heading does.
 func TestHeadingNamesTheFiltersTheFooterCannot(t *testing.T) {
 	for name, want := range map[string]string{
-		"tuples": "/ filter · f server filter", "stores": "/ filter", "changes": "", "profiles": "/ filter", "assertions": "/ filter",
+		"tuples": "f server filter", "stores": "/ filter", "changes": "", "profiles": "/ filter", "assertions": "/ filter",
 	} {
 		m := sectionOf(twoRowsEach(t, 80), listSections[name])
 		view := ansi.Strip(m.viewString())
@@ -180,7 +180,8 @@ func TestHeadingNamesTheFiltersTheFooterCannot(t *testing.T) {
 			t.Errorf("%s: wide heading = %q, want the filter keys left to the footer", name, wide)
 		}
 		// The title stands over the list alone, so the subtitle takes this much.
-		if roomy := paneRows(sectionOf(twoRowsEach(t, 250), listSections[name]))[0]; !strings.Contains(roomy, sectionSubtitles[listSections[name]]) {
+		// Assertions has two title buttons, which leave the subtitle no room.
+		if roomy := paneRows(sectionOf(twoRowsEach(t, 250), listSections[name]))[0]; name != "assertions" && !strings.Contains(roomy, sectionSubtitles[listSections[name]]) {
 			t.Errorf("%s: heading with room = %q, want the subtitle", name, roomy)
 		}
 	}

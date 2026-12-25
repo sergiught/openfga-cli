@@ -73,7 +73,11 @@ func TestFooterFollowsStateAndOverlay(t *testing.T) {
 			m.apiLogTab = apiLogTabRespBody
 		}),
 			[]string{"tab section", "v raw/pretty"}, []string{"tab detail"}},
-		{"api logs on headers", panel(secAPILogs, func(m *Model) { m.apiLogTab = 0 }),
+		{"api logs on headers", panel(secAPILogs, func(m *Model) {
+			m.recorder = apilog.NewRecorder(apiLogHistory)
+			m.recorder.Add(sampleEntry())
+			m.apiLogTab = 0
+		}),
 			[]string{"tab section"}, []string{"v raw/pretty"}},
 	}
 	for _, tc := range tests {
@@ -107,6 +111,8 @@ func TestStatusKeysUseOneVerbPerAction(t *testing.T) {
 	} {
 		m := newTestModel().(Model)
 		m.section, m.focus, m.apiLogTab = tc.sec, shell.FocusPanel, apiLogTabRespBody
+		m.recorder = apilog.NewRecorder(apiLogHistory)
+		m.recorder.Add(sampleEntry())
 		got := strings.Join(m.statusKeys(), " | ")
 		if !strings.Contains(got, tc.want) || (tc.omit != "" && strings.Contains(got, tc.omit)) {
 			t.Errorf("section %v statusKeys = %s, want %q without %q", tc.sec, got, tc.want, tc.omit)

@@ -18,7 +18,7 @@ import (
 )
 
 func queriesUI() sectionUI {
-	return sectionUI{noun: "query", body: func(m Model, _, _ int) string { return m.queryBody() }, press: queriesPress, wheel: queriesWheel, keys: queriesKeys}
+	return sectionUI{noun: "query", actions: queryActions, body: func(m Model, _, _ int) string { return m.queryBody() }, press: queriesPress, wheel: queriesWheel, keys: queriesKeys}
 }
 
 // Resolution-view header labels, shared by the header renderer and the click
@@ -524,6 +524,52 @@ func queriesWheel(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool) {
 		m.qform.Wheel(rows)
 	}
 	return handled(m, nil)
+}
+
+// queryActions are Tuple Queries': the form's own, and those of the resolution
+// tree while it is open.
+func queryActions() []action {
+	return []action{
+		{key: "enter", label: "edit", name: "Edit the query", words: "type input", help: [2]string{"i / ↵", "edit query"}, when: queryForm},
+		{name: "Run a check", words: "query new", when: hasStore, anywhere: hasStore, run: runACheck},
+		{key: "ctrl+s", label: "run", name: "Run the query", words: "submit", help: [2]string{"ctrl+s", "run the query and free the keys (while editing too)"}, panelKey: true, when: queryForm},
+		moveRows("↵", "while editing: next field; on the last field, run and free the keys"),
+		moveRows("esc", "stop editing (again: back to sections)"),
+		{key: "tab", label: "mode", name: "Next query mode", words: "check expand list", help: [2]string{"tab / shift+tab", "next / previous mode; while editing: next / previous field (tab takes a shown completion first)"}, panelKey: true, when: queryForm},
+		moveRows("[ ]  m", "previous / next mode (not while editing)"),
+		moveRows("↑ ↓", "move between fields while editing"),
+		moveRows("→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"),
+		moveRows("ctrl+w", "why, while editing"),
+		{key: "w", label: "why", name: "Why: show the resolution", words: "explain tree", help: [2]string{"w", "why: show the check resolution"}, when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
+		{key: "a", label: "assert", name: "Save as assertion", words: "add expect", help: [2]string{"a", "save the answer as an assertion"}, when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
+		{key: "H", label: "recent", name: "Recent queries", words: "history", help: [2]string{"H", "recent queries"}, when: queryForm, anywhere: hasStore},
+		{key: "y", label: "copy", name: "Copy the answer", words: "clipboard yank", help: [2]string{"y", "copy the check's tuple, or all a list found"}, at: inPanel, panelKey: true, when: func(m Model) bool {
+			text, _ := m.copyText()
+			return queryForm(m) && text != ""
+		}},
+		{shown: "↑↓←→", label: "scroll", help: [2]string{"↑↓←→ pgup/pgdn", "resolution tree: scroll"}, when: treeOpen},
+		{key: "p", label: "ACL path", name: "Show the ACL path only", help: [2]string{"p", "resolution tree: full tree / ACL path"}, when: func(m Model) bool { return treeOpen(m) && !m.resPathOnly }},
+		{key: "p", label: "full tree", name: "Show the full tree", when: func(m Model) bool { return treeOpen(m) && m.resPathOnly }},
+		{key: "w", label: "close", name: "Close the resolution", when: treeOpen},
+		{key: "esc", label: "close", name: "Close the tree", when: treeOpen},
+	}
+}
+
+func queryForm(m Model) bool { return !m.showRes }
+
+func treeOpen(m Model) bool { return m.showRes }
+
+// runACheck opens the check form for typing.
+func runACheck(m Model) (tea.Model, tea.Cmd) {
+	nm, cmd := inSection(m, secQuery, "")
+	mm, ok := nm.(Model)
+	if !ok {
+		return nm, cmd
+	}
+	if mm.qmode != 0 {
+		mm.setQueryMode(0)
+	}
+	return mm, tea.Batch(cmd, mm.enterQueryEdit())
 }
 
 func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {

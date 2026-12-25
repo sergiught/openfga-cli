@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -34,6 +35,8 @@ func pickPalette(t *testing.T, m Model, title string) (Model, tea.Cmd) {
 func TestPaletteListsActions(t *testing.T) {
 	m := openPalette(t)
 	m.section = secTuples
+	m.recorder = apilog.NewRecorder(apiLogHistory)
+	m.recorder.Add(sampleEntry()) // an empty log has nothing to clear
 	have := map[string]string{}
 	for _, c := range m.paletteCommands() {
 		have[c.title] = c.keyHint

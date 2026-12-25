@@ -1,0 +1,258 @@
+package playground
+
+// An action is one thing a key does. A section lists its own, and the status
+// row, the title's buttons, the palette and ? are all drawn from that list.
+
+import (
+	"slices"
+	"strings"
+	"sync"
+	"unicode"
+	"unicode/utf8"
+
+	tea "charm.land/bubbletea/v2"
+
+	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
+)
+
+// actionOn is what an action acts on.
+type actionOn int
+
+const (
+	onSection  actionOn = iota
+	onSelected          // the highlighted row: there must be one
+	onTyping            // part of the typing itself, so it does not end it
+)
+
+// actionPlace is where an action has a button. Every one is in the status row.
+type actionPlace int
+
+const (
+	inStatus actionPlace = iota
+	inTitle
+	inPanel
+)
+
+type action struct {
+	key   string // "d", "ctrl+s"; sent when pressed. "" for a way to move
+	label string // in the status row and on the button; "" leaves the row
+	name  string // the palette row
+	words string // more to find the palette row by
+
+	shown string    // the key as the status row writes it, when not key
+	title string    // the button's text, when not the label's
+	help  [2]string // the row of ?: keys and words
+
+	on actionOn
+	at actionPlace
+
+	main, danger bool
+	rank         int  // its button follows those of a lower rank
+	panelKey     bool // its key does nothing while the sidebar has the keys
+	quiet        bool // not in the status row
+
+	when     func(Model) bool                 // nil: always
+	anywhere func(Model) bool                 // offered in the palette of other sections too
+	run      func(Model) (tea.Model, tea.Cmd) // nil: send key
+}
+
+// hasRow is whether the section has a highlighted row to act on.
+func (m Model) hasRow() bool {
+	switch m.section {
+	case secTestResults:
+		_, _, ok := m.wbSelectedFile()
+		return ok
+	case secAPILogs:
+		return m.recorder != nil && m.recorder.Len() > 0
+	}
+	if lst := m.activeList(); lst != nil {
+		_, ok := lst.Selected()
+		return ok
+	}
+	return false
+}
+
+func (m Model) applies(a action) bool {
+	return (a.on != onSelected || m.hasRow()) && (a.when == nil || a.when(m))
+}
+
+// The lists never change, so each is built once, on first use.
+var actionLists [secAPILogs + 1]struct {
+	once sync.Once
+	list []action
+}
+
+// actionsOf are every action of a section.
+func actionsOf(s section) []action {
+	l := &actionLists[s]
+	l.once.Do(func() { l.list = uiOf(s).actions() })
+	return l.list
+}
+
+// actions are the current section's that apply now.
+func (m Model) actions() []action {
+	var out []action
+	for _, a := range actionsOf(m.section) {
+		if m.applies(a) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// actionsAt are the current section's buttons of one place that apply now: the
+// main one first, then by use, so that a narrow window drops the last ones.
+func (m Model) actionsAt(p actionPlace) []action {
+	var out []action
+	for _, a := range m.actions() {
+		if a.at == p && a.key != "" {
+			out = append(out, a)
+		}
+	}
+	rank := func(a action) int {
+		switch {
+		case a.main:
+			return 0
+		case a.danger:
+			return 100
+		}
+		return 1 + a.rank
+	}
+	slices.SortStableFunc(out, func(a, b action) int { return rank(a) - rank(b) })
+	return out
+}
+
+// button draws a as something to press.
+func (a action) button() widget.Button {
+	text := a.title
+	if text == "" {
+		r, n := utf8.DecodeRuneInString(a.label)
+		text = string(unicode.ToUpper(r)) + a.label[n:]
+	}
+	b := widget.Button{Label: text, Key: a.key, Main: a.main, Danger: a.danger}
+	switch {
+	case a.run != nil:
+		b.ID = "do:action:" + a.name
+	case a.on == onTyping:
+		b.ID = "type:" + a.key
+	}
+	return b
+}
+
+// titleButtons are the buttons of the heading.
+func (m Model) titleButtons() []widget.Button {
+	var out []widget.Button
+	for _, a := range m.actionsAt(inTitle) {
+		out = append(out, a.button())
+	}
+	return out
+}
+
+// runAction does what a's key does in this section.
+func (m Model) runAction(a action) (tea.Model, tea.Cmd) {
+	switch {
+	case a.run != nil:
+		return a.run(m)
+	case a.on == onTyping: // the typing takes it, so it stays open
+		return m.Update(keyMsg(a.key))
+	}
+	var entered tea.Cmd
+	if m.focus == shell.FocusSidebar {
+		m.focus = shell.FocusPanel
+		nm, cmd := m.onEnterSection()
+		m, entered = nm.(Model), cmd
+	}
+	nm, cmd := m.pressAction(a.key)
+	return nm, tea.Batch(entered, cmd)
+}
+
+func (a action) hint() string {
+	key := a.shown
+	switch {
+	case key != "":
+	case a.key == "enter":
+		key = "↵"
+	default:
+		key = a.key
+	}
+	return key + " " + a.label
+}
+
+// actionHints are the status row's hints for the current section's actions, as
+// far as they can be used from where the keys are.
+func (m Model) actionHints() []string {
+	sidebar := m.focus == shell.FocusSidebar
+	detail := !sidebar && m.detailShown()
+	var out []string
+	opens := false
+	for _, a := range m.actions() {
+		if a.quiet || a.label == "" {
+			continue
+		}
+		// The detail alone has no list to filter, reload or redraw.
+		if detail && m.section != secAPILogs && !a.main && a.at != inPanel {
+			continue
+		}
+		hint := a.hint()
+		if sidebar {
+			tok := shell.KeyToken(hint)
+			if a.panelKey || len(tok) == 1 && !m.sidebarReplays(tok) {
+				continue
+			}
+			// Enter from the sidebar goes into the panel; only Tuple Queries
+			// starts editing there.
+			if a.key == "enter" {
+				opens = true
+				if m.section != secQuery {
+					hint = "↵ open"
+				}
+			}
+		}
+		out = append(out, hint)
+	}
+	switch {
+	case detail && m.section == secAPILogs:
+		out = append([]string{"↑↓ entry"}, out...)
+	case detail:
+		out = append([]string{"↑↓ move"}, out...)
+	case sidebar:
+		if !opens {
+			out = append([]string{"↵ open"}, out...)
+		}
+		// Copy stays last, so that it never pushes another one out.
+		at := len(out)
+		if at > 0 && strings.HasPrefix(out[at-1], "y ") {
+			at--
+		}
+		out = slices.Insert(out, at, "ctrl+k palette")
+	}
+	return out
+}
+
+func hasStore(m Model) bool { return m.storeID != "" }
+
+// detailTab opens the detail that a narrow window keeps behind the list.
+var detailTab = action{key: "tab", label: "detail", name: "Show the detail", panelKey: true, when: Model.narrowList}
+
+// filterRows is the "/" of a section's list.
+func filterRows(help string) action {
+	return action{key: "/", label: "filter", name: "Filter the rows", words: "search find", help: [2]string{"/", help}}
+}
+
+// moveRows is a way to move, which ? names and no key stands for.
+func moveRows(keys, words string) action { return action{help: [2]string{keys, words}} }
+
+// compactToggle is the two faces of "v" on a list with a detail.
+func compactToggle(when func(Model) bool) []action {
+	return []action{
+		{
+			key: "v", label: "compact", name: "Compact view", words: "rows narrow hide detail", help: [2]string{"v", "compact view"},
+			when: func(m Model) bool { return !m.compact && when(m) },
+		},
+		{
+			key: "v", label: "detail", name: "Detail view", words: "rows compact show",
+			when: func(m Model) bool { return m.compact && when(m) },
+		},
+	}
+}

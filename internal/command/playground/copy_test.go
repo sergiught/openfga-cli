@@ -51,7 +51,7 @@ func wantNothingCopied(t *testing.T, m Model) Model {
 	return m
 }
 
-func inPanel(t *testing.T, s section, w int) Model {
+func inPanelOf(t *testing.T, s section, w int) Model {
 	t.Helper()
 	m := sizedModel(t, w, 32)
 	m.section, m.focus = s, shell.FocusPanel
@@ -69,7 +69,7 @@ func offersCopy(m Model) bool {
 }
 
 func TestCopyTheSelectedTuple(t *testing.T) {
-	m := inPanel(t, secTuples, 160)
+	m := inPanelOf(t, secTuples, 160)
 	if !offersCopy(m) {
 		t.Fatal("no y copy hint")
 	}
@@ -78,7 +78,7 @@ func TestCopyTheSelectedTuple(t *testing.T) {
 	m.tuples[0].Key.Condition = &openfga.RelationshipCondition{Name: "in_office"}
 	wantCopied(t, m, annesRow, "copied "+annesRow)
 
-	narrow := inPanel(t, secTuples, 70)
+	narrow := inPanelOf(t, secTuples, 70)
 	narrow, _ = pressCmd(narrow, "enter")
 	if !narrow.detailShown() {
 		t.Fatal("the detail did not open")
@@ -90,7 +90,7 @@ func TestCopyTheSelectedTuple(t *testing.T) {
 }
 
 func TestCopyNothingFromAnEmptyList(t *testing.T) {
-	m := inPanel(t, secTuples, 160)
+	m := inPanelOf(t, secTuples, 160)
 	tm, _ := m.Update(tuplesLoadedMsg{gen: m.tuplesGen})
 	m = tm.(Model)
 	if offersCopy(m) {
@@ -100,7 +100,7 @@ func TestCopyNothingFromAnEmptyList(t *testing.T) {
 }
 
 func TestCopyAStoreID(t *testing.T) {
-	m := inPanel(t, secStores, 160)
+	m := inPanelOf(t, secStores, 160)
 	m, _ = pressCmd(m, "down")
 	if !offersCopy(m) {
 		t.Fatal("no y copy hint")
@@ -109,7 +109,7 @@ func TestCopyAStoreID(t *testing.T) {
 }
 
 func TestCopyAModelID(t *testing.T) {
-	m := inPanel(t, secModel, 160)
+	m := inPanelOf(t, secModel, 160)
 	if !offersCopy(m) {
 		t.Fatal("no y copy hint")
 	}
@@ -141,7 +141,7 @@ func TestCopyAModelID(t *testing.T) {
 
 func TestCopyFromTheSidebar(t *testing.T) {
 	for s, want := range map[section]string{secStores: "store-1", secTuples: annesRow, secModel: "model-1"} {
-		m := inPanel(t, s, 200)
+		m := inPanelOf(t, s, 200)
 		m.focus = shell.FocusSidebar
 		if !offersCopy(m) {
 			t.Fatalf("section %d: no y copy hint from the sidebar", s)
@@ -151,7 +151,7 @@ func TestCopyFromTheSidebar(t *testing.T) {
 			t.Fatalf("section %d: copied %q, want %q", s, got, want)
 		}
 	}
-	m := answeredList(inPanel(t, secQuery, 200), "list-objects", "doc:1")
+	m := answeredList(inPanelOf(t, secQuery, 200), "list-objects", "doc:1")
 	m.focus = shell.FocusSidebar
 	if offersCopy(m) {
 		t.Fatal("y copy offered for a query from the sidebar")
@@ -163,7 +163,7 @@ func TestCopyFromTheSidebar(t *testing.T) {
 
 func TestYDoesNotCopyAHiddenModel(t *testing.T) {
 	for _, view := range []optView{optReview, optBench} {
-		m := inPanel(t, secModel, 160)
+		m := inPanelOf(t, secModel, 160)
 		m.opt.view = view
 		for _, focus := range []shell.Focus{shell.FocusPanel, shell.FocusSidebar} {
 			m.focus = focus
@@ -236,7 +236,7 @@ func TestYTypesInAFieldAndAFilter(t *testing.T) {
 		t.Fatalf("copied %q, field %q", got, m.qform.Values()[0])
 	}
 
-	m = inPanel(t, secTuples, 160)
+	m = inPanelOf(t, secTuples, 160)
 	m, _ = pressCmd(m, "/")
 	m, got = pressY(t, m)
 	if len(got) != 0 || m.tuplesList.Model.FilterValue() != "y" {
@@ -245,7 +245,7 @@ func TestYTypesInAFieldAndAFilter(t *testing.T) {
 }
 
 func TestYStillConfirmsADelete(t *testing.T) {
-	m := inPanel(t, secTuples, 160)
+	m := inPanelOf(t, secTuples, 160)
 	m, _ = pressCmd(m, "d")
 	m, got := pressY(t, m)
 	if len(got) != 0 || m.confirm != nil || !m.tupleMutating {
@@ -254,7 +254,7 @@ func TestYStillConfirmsADelete(t *testing.T) {
 }
 
 func TestTheCopyToastIsClean(t *testing.T) {
-	m := inPanel(t, secTuples, 160)
+	m := inPanelOf(t, secTuples, 160)
 	raw := "user:\x1b[31manne" + strings.Repeat("x", 200)
 	m.tuples[0].Key.User = raw
 	m, got := pressY(t, m)
@@ -308,7 +308,7 @@ func TestCopyTheAssertionBeingExplained(t *testing.T) {
 
 func TestHelpNamesCopy(t *testing.T) {
 	for _, s := range []section{secStores, secModel, secTuples, secQuery} {
-		if h := ansi.Strip(inPanel(t, s, 160).helpBody()); !strings.Contains(h, "copy") {
+		if h := ansi.Strip(inPanelOf(t, s, 160).helpBody()); !strings.Contains(h, "copy") {
 			t.Fatalf("section %d help misses y:\n%s", s, h)
 		}
 	}

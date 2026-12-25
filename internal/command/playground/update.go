@@ -1481,7 +1481,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		return m, cmd
 	}
 
-	if m.sh.SidebarShown() == shell.SidebarOver && (m.editorOpen || m.editing || m.filterTyping()) {
+	if m.sidebarCoversTyping() {
 		return m.handleCoveredKey(msg.String())
 	}
 
@@ -1636,16 +1636,43 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	return m.handleSectionKey(key, msg)
 }
 
+// sidebarCoversTyping is whether the sidebar lies over the editor, a query
+// field or a list filter.
+func (m Model) sidebarCoversTyping() bool {
+	return m.sh != nil && m.sh.SidebarShown() == shell.SidebarOver && (m.editorOpen || m.editing || m.filterTyping())
+}
+
 // handleCoveredKey takes the keys while the sidebar lies over something being
-// typed, so that none changes what cannot be seen.
+// typed, so that none changes what cannot be seen: only those that move in the
+// sidebar act.
 func (m Model) handleCoveredKey(key string) (tea.Model, tea.Cmd) {
+	n := section(len(sectionNames))
 	switch key {
+	case "down":
+		return m.moveCovered((m.section + 1) % n)
+	case "up":
+		return m.moveCovered((m.section + n - 1) % n)
+	case "enter", "right":
+		m.focus = shell.FocusPanel
+		m.closeSidebarOver()
 	case "esc", "ctrl+b":
 		m.closeSidebarOver()
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
 		return m.pressSection(section(key[0] - '1'))
 	}
 	return m, nil
+}
+
+// moveCovered moves the sidebar's selection from over something being typed,
+// which is left first. Unsaved model edits are asked about.
+func (m Model) moveCovered(to section) (tea.Model, tea.Cmd) {
+	if m.editorOpen && m.modelEdited() {
+		return m.pressSection(to)
+	}
+	m.editorOpen, m.editorErr = false, ""
+	m, left := m.leaveTyping()
+	nm, cmd := m.gotoSection(to)
+	return nm, tea.Batch(left, cmd)
 }
 
 // handleSidebarKey handles keys while the sidebar (tab selection) owns focus:

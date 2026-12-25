@@ -15,7 +15,38 @@ import (
 )
 
 func testsUI() sectionUI {
-	return sectionUI{noun: "test", body: func(m Model, _, _ int) string { return m.testResultsBody() }, panel: testsSidePanel, press: testsPress, wheel: testsWheel, keys: testsKeys}
+	return sectionUI{noun: "test", actions: testActions, body: func(m Model, _, _ int) string { return m.testResultsBody() }, panel: testsSidePanel, press: testsPress, wheel: testsWheel, keys: testsKeys}
+}
+
+// testActions are the Tests section's. None applies while a run or the name of a
+// new file has the keys.
+func testActions() []action {
+	return []action{
+		detailTab,
+		moveRows("↑↓ j/k", "move"),
+		moveRows("pgup/pgdn g/G", "page / jump"),
+		{key: "enter", label: "expand", name: "Expand the test file", words: "unfold open", help: [2]string{"↵/space", "expand file / show test explanation"}, when: enterDoes("expand")},
+		{key: "enter", label: "collapse", name: "Collapse the test file", words: "fold close", when: enterDoes("collapse")},
+		{key: "enter", label: "explain", name: "Explain the test", words: "show why", when: enterDoes("explain")},
+		{key: "t", label: "run", title: "Run all", name: "Run tests", words: "all suite", help: [2]string{"t", "run all tests"}, at: inTitle, when: hasTestFiles, anywhere: testsIdle},
+		{key: "T", label: "run file", title: "Run file", name: "Run the test file", help: [2]string{"T", "run selected file"}, on: onSelected, at: inPanel, main: true, when: hasTestFiles},
+		{key: "a", label: "add", title: "New file", name: "New test file", words: "create add", help: [2]string{"a / n", "new test file"}, at: inTitle, main: true, when: func(m Model) bool { return testsIdle(m) && m.wb.workspace != nil }, anywhere: testsIdle},
+		{key: "e", label: "edit", name: "Edit the test file", words: "change", help: [2]string{"e", "edit test file"}, on: onSelected, at: inPanel, when: hasTestFiles},
+		{key: "d", label: "delete", name: "Delete the test file", words: "remove", help: [2]string{"d", "delete test file"}, on: onSelected, at: inPanel, danger: true, when: func(m Model) bool { return hasTestFiles(m) && m.wb.workspace != nil }},
+		{key: "v", label: "explain", name: "Show explanations", words: "verbose why", help: [2]string{"v", "toggle explanation"}, when: func(m Model) bool { return hasTestFiles(m) && !m.wb.verbose }},
+		{key: "v", label: "hide", name: "Hide explanations", words: "verbose", when: func(m Model) bool { return hasTestFiles(m) && m.wb.verbose }},
+		{key: "c", label: "coverage", name: "Show coverage", words: "tested", help: [2]string{"c", "toggle coverage"}, at: inTitle, when: func(m Model) bool { return hasTestFiles(m) && !m.wb.showCoverage }},
+		{key: "c", label: "hide cov", title: "Hide coverage", name: "Hide coverage", words: "tree", at: inTitle, when: func(m Model) bool { return hasTestFiles(m) && m.wb.showCoverage }},
+		moveRows("esc", "back to sidebar"),
+	}
+}
+
+func testsIdle(m Model) bool { return !m.wb.running && !m.wb.newPromptOpen }
+
+func hasTestFiles(m Model) bool { return testsIdle(m) && len(m.wb.files) > 0 }
+
+func enterDoes(label string) func(Model) bool {
+	return func(m Model) bool { return hasTestFiles(m) && m.wbEnterLabel() == label }
 }
 
 func testsSidePanel(m Model, w, _ int) *shell.Panel {

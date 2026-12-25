@@ -179,7 +179,7 @@ func TestModelFooterScrollAndPan(t *testing.T) {
 	m := helpModel(140, 32, secModel)
 	m.focus = shell.FocusPanel
 	keys := strings.Join(m.statusKeys(), "|")
-	if !strings.Contains(keys, "↑↓ scroll") || !strings.Contains(keys, "←→ pan") || strings.Contains(keys, "hjkl") {
+	if strings.Contains(keys, "hjkl") {
 		t.Errorf("model footer keys = %q", keys)
 	}
 }

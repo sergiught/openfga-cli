@@ -1,6 +1,8 @@
 package playground
 
 import (
+	"slices"
+
 	"reflect"
 	"strconv"
 
@@ -16,8 +18,31 @@ import (
 )
 
 func assertionsUI() sectionUI {
-	return sectionUI{noun: "assertion", body: func(m Model, _, _ int) string { return m.assertionsBody() }, panel: assertionsPanel, keys: assertionsKeys}
+	return sectionUI{noun: "assertion", actions: assertionActions, body: func(m Model, _, _ int) string { return m.assertionsBody() }, panel: assertionsPanel, keys: assertionsKeys}
 }
+
+func assertionActions() []action {
+	return slices.Concat([]action{
+		detailTab,
+		moveRows("↑↓", "move"),
+		{key: "enter", label: "run", name: "Run the assertion", words: "check", help: [2]string{"↵", "run in place"}, on: onSelected, when: hasAssertions, at: inPanel, main: true},
+		{key: "w", label: "why", name: "Why: show the assertion's resolution", words: "explain tree", help: [2]string{"w", "why: show the resolution; esc returns"}, on: onSelected, when: hasAssertions, at: inPanel},
+		{key: "t", label: "run all", title: "Run all", name: "Run all assertions", words: "check test", help: [2]string{"t", "run all"}, at: inTitle, when: hasAssertions, anywhere: hasStore},
+		{key: "a", label: "add", name: "Add assertion", words: "new create", help: [2]string{"a", "add"}, at: inTitle, main: true, when: func(m Model) bool { return hasStore(m) && m.assertionsLoaded }, anywhere: hasStore},
+		{key: "e", label: "edit", name: "Edit the assertion", words: "change", help: [2]string{"e", "edit"}, on: onSelected, when: hasAssertions, at: inPanel},
+		{key: "d", label: "delete", name: "Delete the assertion", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, when: hasAssertions, at: inPanel, danger: true},
+		assertionFilter(),
+		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool { return hasStore(m) && (!m.assertionsLoaded || hasAssertions(m)) }},
+	}, compactToggle(hasAssertions))
+}
+
+func assertionFilter() action {
+	a := filterRows("filter")
+	a.when = hasAssertions
+	return a
+}
+
+func hasAssertions(m Model) bool { return len(m.assertions) > 0 }
 
 func (m Model) assertionsBody() string {
 	if m.storeID == "" {

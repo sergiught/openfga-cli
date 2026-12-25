@@ -23,6 +23,8 @@ type paletteCmd struct {
 	// id is the row's unique identity when its title may repeat (store rows
 	// carry the store ID); empty means the title is the identity.
 	id string
+	// words are more to find the row by.
+	words string
 }
 
 // rowID is what the palette list and enter use to find the row.
@@ -49,105 +51,112 @@ func inSection(m Model, sec section, key string) (tea.Model, tea.Cmd) {
 	return m2, tea.Batch(cmd, cmd2)
 }
 
+// sectionCommands are the rows for what the sections can do: all that applies
+// in this one, then what the others offer from anywhere.
+func (m Model) sectionCommands() []paletteCmd {
+	var cmds []paletteCmd
+	row := func(a action, sec section, run func(Model) (tea.Model, tea.Cmd)) {
+		key := a.shown
+		if key == "" {
+			key = a.key
+		}
+		cmds = append(cmds, paletteCmd{title: a.name, keyHint: m.sectionHint(key, sec), run: run, words: a.words})
+	}
+	for _, sec := range paletteOrder {
+		if sec == m.section {
+			for _, a := range m.actions() {
+				if a.name != "" {
+					row(a, sec, func(m Model) (tea.Model, tea.Cmd) { return m.runAction(a) })
+				}
+			}
+			continue
+		}
+		there := m
+		there.section = sec
+		for _, a := range actionsOf(sec) {
+			if a.anywhere == nil || !a.anywhere(there) {
+				continue
+			}
+			run := a.run
+			if run == nil {
+				run = func(m Model) (tea.Model, tea.Cmd) { return inSection(m, sec, a.key) }
+			}
+			row(a, sec, run)
+		}
+	}
+	return cmds
+}
+
+// paletteOrder is the order of the sections' rows: the ones most used first.
+var paletteOrder = []section{
+	secTuples, secQuery, secModel, secAssertions, secProfiles,
+	secStores, secTestResults, secChanges, secAPILogs,
+}
+
+// appCommands are what the app itself does, apart from its themes and quitting.
+func appCommands() []paletteCmd {
+	motionTitle := "Motion: turn off"
+	if !motion.Enabled() {
+		motionTitle = "Motion: turn on"
+	}
+	return []paletteCmd{
+		{title: motionTitle, words: "animation", run: func(m Model) (tea.Model, tea.Cmd) {
+			cmd := m.toggleMotion()
+			return m, cmd
+		}},
+		{title: "Glyphs: cycle", keyHint: "ctrl+g", words: "icons nerdfont unicode", run: func(m Model) (tea.Model, tea.Cmd) {
+			cmd := m.cycleIcons()
+			return m, cmd
+		}},
+	}
+}
+
+// quitCommands close the list of the app's own.
+func quitCommands() []paletteCmd {
+	return []paletteCmd{
+		{title: "Help", keyHint: "?", words: "keys shortcuts", run: func(m Model) (tea.Model, tea.Cmd) {
+			m.helpOpen = true
+			m.helpScroll = 0
+			return m, nil
+		}},
+		{title: "Quit", keyHint: "ctrl+c", words: "exit close", run: func(m Model) (tea.Model, tea.Cmd) { return m, tea.Quit }},
+	}
+}
+
 // paletteCommands lists the palette rows for the current state: the actions
 // that need a store are left out until one is selected.
 func (m Model) paletteCommands() []paletteCmd {
 	var cmds []paletteCmd
-	act := func(title, hint string, sec section, key string) {
-		cmds = append(cmds, paletteCmd{title, m.sectionHint(hint, sec), func(m Model) (tea.Model, tea.Cmd) { return inSection(m, sec, key) }, ""})
-	}
-	if m.storeID != "" {
-		act("Add tuple", "a · Tuples", secTuples, "a")
-		if _, ok := m.selectedTuple(); ok {
-			act("Check this tuple", "c · Tuples", secTuples, "c")
-		}
-		cmds = append(cmds, paletteCmd{"Run a check", m.sectionHint("", secQuery), func(m Model) (tea.Model, tea.Cmd) {
-			nm, cmd := inSection(m, secQuery, "")
-			mm, ok := nm.(Model)
-			if !ok {
-				return nm, cmd
-			}
-			if mm.qmode != 0 {
-				mm.setQueryMode(0)
-			}
-			return mm, tea.Batch(cmd, mm.enterQueryEdit())
-		}, ""})
-		act("Edit model DSL", "e · Model", secModel, "e")
-		act("Switch model", "m · Model", secModel, "m")
-		act("Server filter", "f · Tuples", secTuples, "f")
-		costTitle := "Cost view"
-		if m.graphView == 1 {
-			costTitle = "Diagram view"
-		}
-		act(costTitle, "v · Model", secModel, "v")
-		act("Optimize model", "o · Model", secModel, "o")
-		act("Benchmark model", "B · Model", secModel, "B")
-		act("Recent queries", "H · Tuple Queries", secQuery, "H")
-		act("Add assertion", "a · Assertions", secAssertions, "a")
-		act("Run all assertions", "t · Assertions", secAssertions, "t")
-	}
-	act("Add profile", "a · Profiles", secProfiles, "a")
-	act("Create store", "a · Stores", secStores, "a")
+	cmds = m.sectionCommands()
 	for _, name := range m.cli.Config.ProfileNames() {
 		cmds = append(cmds, paletteCmd{"Switch profile: " + name, m.sectionHint("enter", secProfiles), func(m Model) (tea.Model, tea.Cmd) {
 			cmd := m.switchProfile(name)
 			nm, navCmd := inSection(m, secProfiles, "")
 			return nm, tea.Batch(cmd, navCmd)
-		}, ""})
+		}, "", ""})
 	}
-	act("Run tests", "t · Tests", secTestResults, "t")
-	act("New test file", "a · Tests", secTestResults, "a")
-	switch m.section {
-	case secStores:
-		act("Reload", "r · Stores", secStores, "r")
-	case secModel, secTuples, secChanges, secAssertions:
-		if m.storeID != "" {
-			act("Reload", "r · "+sectionNames[m.section], m.section, "r")
-		}
-	}
-	act("Clear API logs", "x · API Logs", secAPILogs, "x")
-	motionTitle := "Motion: turn off"
-	if !motion.Enabled() {
-		motionTitle = "Motion: turn on"
-	}
-	cmds = append(cmds,
-		paletteCmd{motionTitle, "", func(m Model) (tea.Model, tea.Cmd) {
-			cmd := m.toggleMotion()
-			return m, cmd
-		}, ""},
-		paletteCmd{"Glyphs: cycle", "ctrl+g", func(m Model) (tea.Model, tea.Cmd) {
-			cmd := m.cycleIcons()
-			return m, cmd
-		}, ""},
-	)
+	cmds = append(cmds, appCommands()...)
 	current := m.currentThemeName()
 	for _, name := range theme.Names() {
 		if name != "mono" && m.colourOff() {
 			continue
 		}
 		if name == current {
-			cmds = append(cmds, paletteCmd{"Theme: " + name + currentMark(), "", func(m Model) (tea.Model, tea.Cmd) {
+			cmds = append(cmds, paletteCmd{title: "Theme: " + name + currentMark(), run: func(m Model) (tea.Model, tea.Cmd) {
 				return m, nil
-			}, ""})
+			}})
 			continue
 		}
 		cmds = append(cmds, paletteCmd{"Theme: " + name, "", func(m Model) (tea.Model, tea.Cmd) {
 			cmd := m.setTheme(name)
 			return m, cmd
-		}, ""})
+		}, "", ""})
 	}
-	cmds = append(cmds,
-		paletteCmd{"Help", "?", func(m Model) (tea.Model, tea.Cmd) {
-			m.helpOpen = true
-			m.helpScroll = 0
-			return m, nil
-		}, ""},
-		paletteCmd{"Quit", "ctrl+c", func(m Model) (tea.Model, tea.Cmd) { return m, tea.Quit }, ""},
-	)
+	cmds = append(cmds, quitCommands()...)
 	for i, name := range sectionNames {
 		cmds = append(cmds, paletteCmd{"Go to " + name, "section " + itoa(i+1), func(m Model) (tea.Model, tea.Cmd) {
 			return inSection(m, section(i), "")
-		}, ""})
+		}, "", ""})
 	}
 	names := map[string]int{}
 	for _, s := range m.stores {
@@ -162,7 +171,7 @@ func (m Model) paletteCommands() []paletteCmd {
 			cmd := m.selectStore(s)
 			nm, navCmd := inSection(m, secModel, "")
 			return nm, tea.Batch(cmd, navCmd)
-		}, "store:" + s.ID})
+		}, "store:" + s.ID, ""})
 	}
 	return cmds
 }
@@ -241,4 +250,9 @@ func currentMark() string {
 // the environment (NO_COLOR, TERM=dumb, FORCE_COLOR) as the command layer reads it.
 func (m Model) colourOff() bool {
 	return m.cli.NoColor || m.cli.Plain || cli.ColorDisabledByEnv()
+}
+
+// matchesWords is whether query is part of one of a row's other words.
+func matchesWords(words, query string) bool {
+	return query != "" && strings.Contains(words, strings.ToLower(query))
 }

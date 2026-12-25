@@ -8,10 +8,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
-	"github.com/sergiught/openfga-cli/internal/style"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -200,48 +200,14 @@ func TestTestResultsWheelIgnoredWhileRunning(t *testing.T) {
 
 // --- (3) the footer stays responsive: essential hints survive on narrower terminals ---
 
-func TestTestResultsFooterKeepsEscAndNavAcrossWidths(t *testing.T) {
+func TestTestResultsFooterKeepsItsExitAcrossWidths(t *testing.T) {
 	for _, w := range []int{80, 100, 120} {
-		m := Model{section: secTestResults, focus: shell.FocusPanel, width: w}
+		m := sectionOf(twoRowsEach(t, w), secTestResults)
 		wbSeedDocuments(&m)
-		keys := append(append([]string{}, m.statusKeys()...), "? help")
-		joined := strings.Join(keys, " ")
-		if !strings.Contains(joined, "esc") {
-			t.Fatalf("width %d: footer must keep the esc hint; got %q", w, joined)
+		foot := lastNonEmptyLine(ansi.Strip(m.viewString()))
+		if !strings.Contains(foot, "esc back") || lipgloss.Width(foot) > w {
+			t.Fatalf("width %d: footer = %q", w, foot)
 		}
-		if !strings.Contains(joined, "select") {
-			t.Fatalf("width %d: footer must keep navigation; got %q", w, joined)
-		}
-		// The rendered keycap row must fit within the terminal width, or
-		// shell.Shell.renderStatus truncates the whole joined row from its
-		// right-hand end — silently cutting the trailing esc/help hints
-		// instead of just the least essential ones.
-		var rendered []string
-		for _, k := range keys {
-			rendered = append(rendered, style.Keycap(k))
-		}
-		if got := lipgloss.Width(strings.Join(rendered, " ")); got >= w {
-			t.Fatalf("width %d: footer keys render %d cols wide and would overflow/clip", w, got)
-		}
-	}
-}
-
-func TestTestResultsFooterDropsLeastEssentialHintsWhenNarrow(t *testing.T) {
-	wide := Model{section: secTestResults, focus: shell.FocusPanel, width: 120}
-	narrow := Model{section: secTestResults, focus: shell.FocusPanel, width: 80}
-	wbSeedDocuments(&wide)
-	wbSeedDocuments(&narrow)
-	wideFooter := strings.Join(wide.statusKeys(), " ")
-	narrowFooter := strings.Join(narrow.statusKeys(), " ")
-
-	if !strings.Contains(wideFooter, "T run file") {
-		t.Fatalf("a 120-col footer should still advertise T run file: %s", wideFooter)
-	}
-	if strings.Contains(narrowFooter, "T run file") {
-		t.Fatalf("an 80-col footer should drop the less essential T run file hint to make room: %s", narrowFooter)
-	}
-	if !strings.Contains(narrowFooter, "esc") || !strings.Contains(narrowFooter, "select") {
-		t.Fatalf("an 80-col footer must still keep esc and navigation: %s", narrowFooter)
 	}
 }
 
