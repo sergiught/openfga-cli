@@ -1878,7 +1878,7 @@ func TestSidebarGroupHeaders(t *testing.T) {
 		return -1
 	}
 	prev := -1
-	for _, h := range []string{"Setup", "Data", "Verify", "Logs"} {
+	for _, h := range []string{"SETUP", "DATA", "VERIFY", "LOGS"} {
 		r := rowOf(h)
 		if r <= prev {
 			t.Fatalf("header %s at row %d, want after %d", h, r, prev)
@@ -1897,8 +1897,13 @@ func TestSidebarGroupHeaders(t *testing.T) {
 			t.Errorf("press on %s row = %d, want %d", n.Label, got, i)
 		}
 	}
-	if rowOf("Setup") != 1 {
+	if rowOf("SETUP") != 1 {
 		t.Errorf("first header should stand under one blank row")
+	}
+	for y := 1; y <= rowOf("D1"); y++ {
+		if strings.TrimSpace(sb[y]) == "" {
+			t.Errorf("row %d is blank, want each group right under the one before", y)
+		}
 	}
 }
 
@@ -1908,7 +1913,7 @@ func TestSidebarGroupHeadersDropWhenShort(t *testing.T) {
 	s.SetSidebar(groupedNav())
 	sb, m := column(s, len(s.nav)+3) // 4 headers would not fit
 	for _, ln := range sb {
-		for _, hd := range []string{"Setup", "Data", "Verify", "Logs"} {
+		for _, hd := range []string{"SETUP", "DATA", "VERIFY", "LOGS"} {
 			if strings.Contains(ln, hd) {
 				t.Fatalf("header %s drawn when it does not fit", hd)
 			}
@@ -1921,11 +1926,11 @@ func TestSidebarGroupHeadersDropWhenShort(t *testing.T) {
 	}
 }
 
-// As the sidebar gets shorter it gives up the air between items, then the mark,
-// then the versions, then the blank row on top, then those between the groups,
-// then the headers.
-func TestSidebarGivesUpTheAirThenTheMarkThenTheHeaders(t *testing.T) {
-	items, headers, blanks, versions := len(groupedNav()), 4, 3, 2
+// As the sidebar gets shorter it gives up the mark, then the versions with the
+// blank row over the toggle, then the blank row on top, then the headers. No
+// height puts blank rows between the groups or their items.
+func TestSidebarGivesUpTheMarkThenTheVersionsThenTheHeaders(t *testing.T) {
+	items, headers, versions := len(groupedNav()), 4, 3
 	for h := 1; h <= 60; h++ {
 		s := New()
 		s.SetSize(140, 40)
@@ -1935,20 +1940,37 @@ func TestSidebarGivesUpTheAirThenTheMarkThenTheHeaders(t *testing.T) {
 		out := strings.Join(rows, "\n")
 		assert.Len(t, rows, h)
 		assert.Containsf(t, rows[h-1], "« hide", "height %d: the last row", h)
-		assert.Equalf(t, items+headers+1 <= h, strings.Contains(out, "Data"), "height %d: headers", h)
-		data := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, "Data") })
-		gap := data > 0 && strings.TrimSpace(rows[data-1]) == ""
-		assert.Equalf(t, items+headers+blanks+1 <= h, gap, "height %d: blank rows", h)
-		assert.Equalf(t, items+headers+blanks+2 <= h, strings.TrimSpace(rows[0]) == "", "height %d: row on top", h)
-		// The toggle, a row on top, one over the mark and one over the versions.
-		airy := 2*items-1+headers+logo.MarkHeight+versions+4 <= h
-		second := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, "B2") }) // in its group
-		assert.Equalf(t, airy, second > 0 && strings.TrimSpace(rows[second-1]) == "", "height %d: air", h)
-		assert.Equalf(t, items+headers+blanks+versions+3 <= h, strings.Contains(out, "v1.23.0"), "height %d: versions", h)
-		assert.Equalf(t, items+headers+blanks+versions+logo.MarkHeight+3 <= h, markRow(rows) >= 0, "height %d: mark", h)
+		assert.Equalf(t, items+headers+1 <= h, strings.Contains(out, "DATA"), "height %d: headers", h)
+		assert.Equalf(t, items+headers+2 <= h, strings.TrimSpace(rows[0]) == "", "height %d: row on top", h)
+		if first, last := strings.Index(out, "A1"), strings.Index(out, "D1"); first >= 0 && last >= 0 {
+			for _, row := range strings.Split(out[first:last], "\n") {
+				assert.NotEmptyf(t, strings.TrimSpace(row), "height %d: a blank row between the items", h)
+			}
+		}
+		// The toggle, a row on top and one over the versions or the mark.
+		assert.Equalf(t, items+headers+versions+3 <= h, strings.Contains(out, "v1.23.0"), "height %d: versions", h)
+		if strings.Contains(out, "v1.23.0") {
+			assert.Emptyf(t, strings.TrimSpace(rows[h-2]), "height %d: a blank row over the toggle", h)
+		}
+		assert.Equalf(t, items+headers+versions+logo.MarkHeight+3 <= h, markRow(rows) >= 0, "height %d: mark", h)
 		if m := markRow(rows); m >= 0 {
 			assert.Emptyf(t, strings.TrimSpace(rows[m-1]), "height %d: a blank row over the mark", h)
 		}
+	}
+}
+
+// Items of no group stand apart where there is room for that and the mark.
+func TestItemsOfNoGroupStandApart(t *testing.T) {
+	for h := 1; h <= 40; h++ {
+		s := New()
+		s.SetSize(140, 40)
+		s.SetSidebar(logoNav())
+		s.SetBrand("v1.2.3", "v1.23.0")
+		rows, _ := column(s, h)
+		second := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, "Stores") })
+		apart := second > 1 && strings.TrimSpace(rows[second-1]) == ""
+		// The mark and the versions with their three blank rows, one on top and the toggle.
+		assert.Equalf(t, 2*len(s.nav)-1+logo.MarkHeight+2+3+2 <= h, apart, "height %d", h)
 	}
 }
 

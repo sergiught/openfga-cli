@@ -68,10 +68,11 @@ func (s *Shell) sideWidth() int {
 
 func (s *Shell) sidebarOver() bool { return len(s.nav) > 0 && s.SidebarShown() == SidebarOver }
 
-// sideColumn draws the open sidebar, or else the rail, in height rows. A short
-// one gives up the air between items, then the mark, then the versions, then the
-// blank rows between groups, then the group headings; nav rows that still do not
-// fit scroll with the marked one in view. The rail has a gap for a heading.
+// sideColumn draws the open sidebar, or else the rail, in height rows. The open
+// one parts its groups by their headings, the rail by a blank row, and items of no
+// group stand apart where there is room. A short column gives up that air, then
+// the mark, then the versions, then the blank row on top, then what parts the
+// groups; nav rows that still do not fit scroll with the marked one in view.
 func (s *Shell) sideColumn(open bool, height int) string {
 	w := SidebarWidth
 	if !open {
@@ -91,22 +92,17 @@ func (s *Shell) sideColumn(open bool, height int) string {
 		}
 		prev = n.Group
 	}
-	gaps := groups // between groups; the first one has none before it
-	if len(starts) > 0 && starts[0] {
-		gaps--
-	}
-	headings := 0
-	if open {
-		headings = groups
+	parts := groups
+	if !open && len(starts) > 0 && starts[0] {
+		parts-- // nothing to part the first group from
 	}
 	least := len(s.nav) + 1 // and the toggle
 	roomy := func(rows int) bool { return least+rows <= height }
-	named := roomy(headings)
-	parted := named && roomy(headings+gaps)
-	top := parted && roomy(headings+gaps+1) // a blank row under the header
-	var foot []string                       // what is under the nav, over the toggle
-	fits := func(rows int) bool { return open && roomy(headings+gaps+2+len(foot)+rows) }
-	if versions := s.sideVersions(inner); fits(len(versions)) {
+	parted := roomy(parts)
+	top := parted && roomy(parts+1) // a blank row under the header
+	var foot []string               // what is under the nav, over the toggle
+	fits := func(rows int) bool { return open && roomy(parts+2+len(foot)+rows) }
+	if versions := append(s.sideVersions(inner), ""); fits(len(versions)) {
 		foot = versions
 	}
 	mark := fits(logo.MarkHeight)
@@ -116,11 +112,7 @@ func (s *Shell) sideColumn(open bool, height int) string {
 		}
 		foot = slices.Concat(s.mark(inner), foot)
 	}
-	need := headings + 1 + len(s.nav) - 1 + 1 + len(foot)
-	if !open {
-		need += gaps
-	}
-	airy := parted && (mark || !open) && roomy(need)
+	airy := groups == 0 && (mark || !open) && roomy(len(s.nav)+1+len(foot))
 
 	marked := s.markedRow()
 	var rows []string
@@ -129,14 +121,11 @@ func (s *Shell) sideColumn(open bool, height int) string {
 	}
 	at := 0 // the row of the marked item
 	for i, n := range s.nav {
-		if i > 0 && (airy || starts[i] && parted) {
+		switch {
+		case open && starts[i] && parted:
+			rows = append(rows, "  "+style.Faint.Render(ansi.Truncate(strings.ToUpper(n.Group), inner-2, "")))
+		case i > 0 && (airy || starts[i] && parted):
 			rows = append(rows, "")
-			if starts[i] && airy && !open {
-				rows = append(rows, "")
-			}
-		}
-		if starts[i] && named && open {
-			rows = append(rows, "  "+style.Faint.Render(ansi.Truncate(n.Group, inner-2, "")))
 		}
 		var row string
 		if open {

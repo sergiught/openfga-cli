@@ -85,7 +85,7 @@ func TestEverythingPressableIsARegion(t *testing.T) {
 		"sidebar", "bar", "key:enter", "key:a", "key:?",
 	})
 	all := strings.Join(rows, "\n")
-	for _, want := range []string{"Setup", "Data", "Verify", "Logs", "« hide"} {
+	for _, want := range []string{"SETUP", "DATA", "VERIFY", "LOGS", "« hide"} {
 		assert.Contains(t, all, want)
 	}
 	assert.GreaterOrEqual(t, markRow(rows), 0, "the logo")
@@ -100,7 +100,7 @@ func TestRail(t *testing.T) {
 	for _, want := range []string{"1 ◉", "2 ▣", "4 ⊞", "»"} {
 		assert.Contains(t, all, want)
 	}
-	for _, no := range []string{"Setup", "Verify", "Profiles"} {
+	for _, no := range []string{"SETUP", "VERIFY", "Profiles"} {
 		assert.NotContains(t, all, no, "a rail has a gap for a heading")
 	}
 	last := -1
@@ -112,7 +112,7 @@ func TestRail(t *testing.T) {
 		}
 		last = r.Y
 	}
-	assert.Equal(t, []int{2, 3, 3, 3}, gaps, "a wider gap where a group begins")
+	assert.Equal(t, []int{1, 2, 2, 2}, gaps, "a gap where a group begins")
 	r, _ := s.Regions().Find("sidebar")
 	assert.Equal(t, "»", strings.TrimSpace(ansi.Cut(rows[r.Y], r.X, r.X+r.W)))
 
@@ -124,7 +124,7 @@ func TestRail(t *testing.T) {
 		assert.Equal(t, RailNarrow-1, r.W)
 		assert.Equal(t, i, navHit(s, r.X+1, r.Y))
 	}
-	assert.NotContains(t, strings.Join(rows, "\n"), "Setup")
+	assert.NotContains(t, strings.Join(rows, "\n"), "SETUP")
 }
 
 func TestAShortRailScrollsToTheCurrentSection(t *testing.T) {

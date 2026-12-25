@@ -137,7 +137,7 @@ func TestABlankRowPartsTheSidebarFromTheHeader(t *testing.T) {
 		rows := strings.Split(stripAnsi(s.View()), "\n")
 		assert.Emptyf(t, strings.TrimSpace(ansi.Cut(rows[1], 0, tc.painted)), "%s", tc.name)
 		if tc.painted == SidebarWidth-1 {
-			assert.Equalf(t, "  Setup", strings.TrimRight(ansi.Cut(rows[2], 0, tc.painted), " "), "%s", tc.name)
+			assert.Equalf(t, "  SETUP", strings.TrimRight(ansi.Cut(rows[2], 0, tc.painted), " "), "%s", tc.name)
 		} else {
 			assert.NotEmptyf(t, strings.TrimSpace(ansi.Cut(rows[2], 0, tc.painted)), "%s", tc.name)
 		}
@@ -183,26 +183,31 @@ func TestTheLogoFitsAHalfHighWindow(t *testing.T) {
 		assert.Equalf(t, fits, first >= 0, "%d rows", h)
 		if fits {
 			assert.Empty(t, strings.TrimSpace(rows[first-1]), "a blank row over the logo")
-			assert.Regexp(t, `^  ofga +v1.2.3 *$`, rows[first+logo.MarkHeight])
-			assert.Regexp(t, `^  with OpenFGA +v1.23.0 *$`, rows[first+logo.MarkHeight+1])
-			assert.Equal(t, "« hide", strings.TrimSpace(rows[first+logo.MarkHeight+2]))
+			under := rows[first+logo.MarkHeight:]
+			assert.Empty(t, strings.TrimSpace(under[0]), "a blank row under the logo")
+			assert.Regexp(t, `^  ofga +v1.2.3 *$`, under[1])
+			assert.Regexp(t, `^  with OpenFGA +v1.23.0 *$`, under[2])
+			assert.Empty(t, strings.TrimSpace(under[3]), "a blank row over the toggle")
+			assert.Equal(t, "« hide", strings.TrimSpace(under[4]))
 		}
 	}
 }
 
-// The versions stand under the logo, a blank row between where there is room.
-// They outlast the logo but not a section or the name of a group.
+// The versions stand under the logo, a blank row between where there is room,
+// and always one over the toggle. They outlast the logo but not a section or the
+// name of a group.
 func TestTheSidebarNamesTheVersions(t *testing.T) {
 	for _, tc := range []struct {
 		h        int
 		versions bool
 		under    []string // the rows under the logo
 	}{
-		{50, true, []string{"", "ofga v1.2.3", "with OpenFGA v1.23.0", "« hide"}},
-		{33, true, []string{"", "ofga v1.2.3", "with OpenFGA v1.23.0", "« hide"}},
-		{32, true, []string{"ofga v1.2.3", "with OpenFGA v1.23.0", "« hide"}},
-		{23, true, nil},
-		{22, false, nil},
+		{50, true, []string{"", "ofga v1.2.3", "with OpenFGA v1.23.0", "", "« hide"}},
+		{31, true, []string{"", "ofga v1.2.3", "with OpenFGA v1.23.0", "", "« hide"}},
+		{30, true, []string{"ofga v1.2.3", "with OpenFGA v1.23.0", "", "« hide"}},
+		{29, true, nil},
+		{21, true, nil},
+		{20, false, nil},
 	} {
 		s := New()
 		s.SetSize(174, tc.h)
@@ -212,7 +217,7 @@ func TestTheSidebarNamesTheVersions(t *testing.T) {
 		text := strings.Join(rows, "\n")
 		assert.Equalf(t, tc.versions, strings.Contains(text, "v1.2.3"), "%d rows", tc.h)
 		assert.Equalf(t, tc.versions, strings.Contains(text, "v1.23.0"), "%d rows", tc.h)
-		assert.Containsf(t, text, "Verify", "%d rows", tc.h)
+		assert.Containsf(t, text, "VERIFY", "%d rows", tc.h)
 		assert.Containsf(t, text, "D1", "%d rows", tc.h)
 		first := markRow(rows)
 		assert.Equalf(t, tc.under != nil, first >= 0, "%d rows", tc.h)
