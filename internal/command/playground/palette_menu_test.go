@@ -141,6 +141,10 @@ func TestPaletteFindsAnActionByItsOtherWords(t *testing.T) {
 		m := searching(t, cases[c.state].model(t), c.words)
 		assert.Contains(t, titles(m.paletteRows(), ""), c.want, "%s: %q", c.state, c.words)
 	}
+
+	m := cases["tuples"].model(t)
+	m.deletedTuple = &m.tuples[0].Key
+	assert.Contains(t, titles(searching(t, m, "undo").paletteRows(), ""), "Undo the last tuple delete")
 }
 
 func TestPaletteLeavesOutRunsWithNothingToRun(t *testing.T) {
