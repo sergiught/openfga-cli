@@ -542,8 +542,10 @@ type Model struct {
 	objectGen    int
 	objectCancel context.CancelFunc
 	// changesDrawn is when the Changes rows, which spell out each change's age,
-	// were last built; changeAgesTicking is whether a timer will rebuild them.
+	// were last built, and storesDrawn the Stores rows; changeAgesTicking is
+	// whether a timer will rebuild the ones on screen.
 	changesDrawn      time.Time
+	storesDrawn       time.Time
 	changeAgesTicking bool
 	changes           []openfga.TupleChange
 	changesList       *uilist.List
@@ -1414,6 +1416,16 @@ func (m *Model) populateProfiles() {
 	m.profilesList.SelectID(m.profile)
 }
 
+// refreshProfileRows redraws the Profiles rows after a profile's store changed,
+// keeping the highlighted row.
+func (m *Model) refreshProfileRows() {
+	sel, ok := m.profilesList.Selected()
+	m.populateProfiles()
+	if ok {
+		m.profilesList.SelectID(sel.ID)
+	}
+}
+
 func (m *Model) populateStores() {
 	m.storesList.SetItems(m.storeItems())
 	m.selectCurrentStore()
@@ -1434,6 +1446,7 @@ func (m *Model) storeItems() []uilist.Item {
 			Cells: m.storeCells(s)}
 	}
 	m.setStoreColumns(items)
+	m.storesDrawn = m.clock.Now()
 	return items
 }
 
@@ -1967,6 +1980,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	} else {
 		m.status = "loaded store " + s.Name
 	}
+	m.refreshProfileRows()
 	// Bump every per-kind generation before dispatching: staleStore alone
 	// isn't enough to protect a store re-selection cycle (A -> B -> A) — once
 	// the store is back to A, a still-in-flight request from the *original* A

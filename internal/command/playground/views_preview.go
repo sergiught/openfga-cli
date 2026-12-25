@@ -69,7 +69,7 @@ func (m Model) profilePreview() (string, string) {
 			title += "  · active"
 		}
 		rows := [][2]string{
-			{"API URL", m.ephemeralEndpoint},
+			{"API URL", safeURL(m.ephemeralEndpoint)},
 			{"Store", autoField(m.ephemeralStoreID)},
 			{"Model", autoField(m.ephemeralModelID)},
 			{"Auth", "ephemeral — seeded test server (not persisted)"},
@@ -111,7 +111,7 @@ func authPreviewRows(a config.Auth) [][2]string {
 		rows = append(rows,
 			[2]string{"Client ID", orDash(a.ClientID)},
 			[2]string{"Secret", maskToken(a.ClientSecret)},
-			[2]string{"Token URL", orDash(a.TokenURL)},
+			[2]string{"Token URL", orDash(safeURL(a.TokenURL))},
 		)
 	case config.AuthPrivateKeyJWT:
 		rows = append(rows,

@@ -53,7 +53,7 @@ func (m *Model) setProfileColumns(items []uilist.Item) {
 	}
 	m.profilesList.SetColumns([]uilist.Column{
 		{Min: 1, Tint: style.Green},
-		{Title: "Name", Min: min(nameW, 32), Weight: 1},
+		{Title: "Name", Min: nameW, Weight: 1},
 		{Title: "API URL", Min: min(urlW, 40), Weight: 2, Drop: 3},
 		{Title: "Sign-in", Min: signW, Drop: 1, Tint: style.Muted},
 		{Title: "Store", Min: 11, Drop: 2, Tint: style.Muted},

@@ -906,6 +906,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// would point every store-scoped request at the deleted store.
 		if msg.err == nil && m.ephemeralProfile != "" && msg.origin.profile == m.ephemeralProfile && msg.id == m.ephemeralStoreID {
 			m.ephemeralStoreID, m.ephemeralModelID = "", ""
+			m.refreshProfileRows()
 		}
 		if m.staleMutation(msg.origin, m.storeDeleteGen) {
 			return m, nil
@@ -947,6 +948,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if err := m.persistStore(); err != nil {
 				cmds = append(cmds, m.toasts.Push(toast.Error, "config not saved: "+err.Error()))
 			}
+			m.refreshProfileRows()
 		}
 		m.beginLoad()
 		// Bump storesGen: this refresh must not lose a race to (or win one

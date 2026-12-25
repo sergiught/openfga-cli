@@ -290,15 +290,22 @@ func relTrail(rels []string, at func(int) color.Color) string {
 
 type changeAgesDueMsg struct{}
 
-// syncChangeAges rebuilds the Changes rows once their ages are a minute old,
-// and keeps one timer running while they are on screen.
+// dated reports whether a store's row spells out an age.
+func dated(s openfga.Store) bool { return !s.CreatedAt.IsZero() }
+
+// syncChangeAges rebuilds the Changes or Stores rows once their ages are a
+// minute old, and keeps one timer running while they are on screen.
 func (m *Model) syncChangeAges() tea.Cmd {
-	if m.section != secChanges || len(m.changes) == 0 {
+	drawn, rebuild := m.changesDrawn, m.populateChanges
+	switch {
+	case m.section == secStores && slices.ContainsFunc(m.stores, dated):
+		drawn, rebuild = m.storesDrawn, m.refreshStoreRows
+	case m.section != secChanges || len(m.changes) == 0:
 		return nil
 	}
-	age := m.clock.Now().Sub(m.changesDrawn)
+	age := m.clock.Now().Sub(drawn)
 	if age >= time.Minute {
-		m.populateChanges()
+		rebuild()
 		age = 0
 	}
 	if m.changeAgesTicking {

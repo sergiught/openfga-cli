@@ -397,15 +397,20 @@ func (m Model) overviewChangeRows(ov *storeOverview, w, room int) []string {
 		return append(out, style.Faint.Render("none yet"))
 	}
 	now := m.clock.Now()
-	for _, ch := range ov.feed.changes[:max(min(len(ov.feed.changes), overviewMaxRows, room-len(out)), 0)] {
-		out = append(out, changeLines(ch, ago(now, ch.Timestamp), w)...)
+	shown := ov.feed.changes[:max(min(len(ov.feed.changes), overviewMaxRows, room-len(out)), 0)]
+	// One form for all of them: where one does not fit on a line, each takes two.
+	split := slices.ContainsFunc(shown, func(ch openfga.TupleChange) bool {
+		return len(changeLines(ch, ago(now, ch.Timestamp), w, false)) > 1
+	})
+	for _, ch := range shown {
+		out = append(out, changeLines(ch, ago(now, ch.Timestamp), w, split)...)
 	}
 	return out
 }
 
-// changeLines draws one change on one line where it fits whole, else the user
-// over the relation and object, so that no name is cut.
-func changeLines(ch openfga.TupleChange, when string, w int) []string {
+// changeLines draws one change on one line where it fits whole, unless split is
+// set, else the user over the relation and object, so that no name is cut.
+func changeLines(ch openfga.TupleChange, when string, w int, split bool) []string {
 	mark, _, c := changeOp(ch.Operation)
 	head := viz.Bold(c, mark) + " " + viz.Fg(style.TupleUser, safeText(ch.TupleKey.User))
 	rest := viz.Fg(style.TupleRelation, safeText(ch.TupleKey.Relation)) + " " +
@@ -413,7 +418,7 @@ func changeLines(ch openfga.TupleChange, when string, w int) []string {
 	age := style.Faint.Render(when)
 	fits := func(line string) bool { return lipgloss.Width(line)+1+lipgloss.Width(age) <= w }
 
-	if one := head + " " + rest; fits(one) {
+	if one := head + " " + rest; !split && fits(one) {
 		return []string{viz.Spread(one, age, w)}
 	}
 	var out []string
@@ -426,9 +431,14 @@ func changeLines(ch openfga.TupleChange, when string, w int) []string {
 	for _, l := range strings.Split(style.WrapID(rest, max(w-len(indent), 1)), "\n") {
 		out = append(out, indent+l)
 	}
-	// An age that found no room beside the user takes it under the rest.
-	if age != "" && fits(out[len(out)-1]) {
+	// An age that found no room beside the user takes it beside the rest, or
+	// else a line of its own.
+	switch {
+	case age == "":
+	case fits(out[len(out)-1]):
 		out[len(out)-1] = viz.Spread(out[len(out)-1], age, w)
+	default:
+		out = append(out, viz.Spread("", age, w))
 	}
 	return out
 }

@@ -38,7 +38,7 @@ func (m *Model) setStoreColumns(items []uilist.Item) {
 		nameW = max(nameW, lipgloss.Width(it.Cells[0]))
 	}
 	m.storesList.SetColumns([]uilist.Column{
-		{Title: "Name", Min: min(nameW, 40), Weight: 1},
+		{Title: "Name", Min: nameW, Weight: 1},
 		{Title: "ID", Min: 11, Tint: style.Muted},
 		{Title: "Created", Min: 8, Drop: 1, Tint: style.Muted},
 	})
