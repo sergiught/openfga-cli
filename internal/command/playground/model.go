@@ -1559,11 +1559,11 @@ func (m *Model) populateModels() {
 	m.modelsList.SetItems(items)
 }
 
-// assertHasResults reports whether any assertion has been run (and thus has a
-// badge / tally to show).
+// assertHasResults reports whether any assertion has a verdict or an error (and
+// thus a tally to show).
 func (m Model) assertHasResults() bool {
 	for _, r := range m.assertResults {
-		if r.ran {
+		if r.ran || r.errored {
 			return true
 		}
 	}
@@ -1987,7 +1987,8 @@ func (m *Model) clearResourcePending() {
 	if !m.storeCreating && !m.storeDeleting {
 		m.mutationStatus = ""
 	}
-	m.assertions, m.assertOrder, m.assertionsLoaded = nil, nil, false
+	m.setAssertions(nil)
+	m.assertOrder, m.assertionsLoaded = nil, false
 	m.loadErr[secAssertions] = nil
 	m.assertModelID = ""
 	m.forgetAnswers()

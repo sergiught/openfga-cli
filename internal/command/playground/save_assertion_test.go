@@ -205,7 +205,7 @@ func TestSaveADeniedCheckAsAnAssertion(t *testing.T) {
 		t.Fatalf("on screen = %+v", m.assertions)
 	}
 	tm := pump(t, m, key("esc"), key("7"))
-	if v := plainView(tm.(Model)); !strings.Contains(v, "user:anne") || !strings.Contains(v, "document:roadmap") {
+	if v := plainView(tm.(Model)); !strings.Contains(v, "user:anne") || !strings.Contains(v, "viewer") || !strings.Contains(v, "document:roadmap") {
 		t.Fatalf("Assertions does not list it:\n%s", v)
 	}
 }

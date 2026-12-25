@@ -199,7 +199,7 @@ func TestWhySendsTheAssertionsContext(t *testing.T) {
 	s := &whyStub{trees: map[string]map[string]any{whyRoot: usersNode(whyRoot, whyUser)}, allow: []string{whyQuestion}}
 	m := queryModel(t).(Model)
 	m.client = s.client(t)
-	m, _ = send(t, m, assertionsLoadedMsg{modelID: "model-1", gen: m.assertGen, assertions: []openfga.Assertion{a}})
+	m, _ = send(t, m, assertionsLoadedMsg{modelID: "model-1", gen: m.assertLoadGen, assertions: []openfga.Assertion{a}})
 	m.section, m.focus = secAssertions, shell.FocusPanel
 
 	m, cmd := send(t, m, key("w"))

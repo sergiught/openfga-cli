@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
@@ -50,7 +51,6 @@ const (
 	tableMinWidth = 58 // a narrower list has two-line rows
 	tableRowPad   = 3  // the selection bar, its space and the scrollbar
 	narrowRowPad  = 5  // as tableRowPad, and the margin a two-line row keeps
-	nameCap       = 30 // the most one long name asks for before others give way
 )
 
 // tupleColumns is a table of a tuple between a first column and a last one.
@@ -58,7 +58,7 @@ const (
 // column, which the list drops by its Drop, and only then the names.
 func tupleColumns(users, relations, objects, width int, first, last uilist.Column) (cols []uilist.Column, short bool) {
 	name := func(title string, w int, tint color.Color) uilist.Column {
-		return uilist.Column{Title: title, Min: max(min(w, nameCap), len(title)), Weight: 1, Tint: tint}
+		return uilist.Column{Title: title, Min: max(w, len(title)), Weight: 1, Tint: tint}
 	}
 	cols = []uilist.Column{
 		first,
@@ -78,11 +78,16 @@ func tupleColumns(users, relations, objects, width int, first, last uilist.Colum
 	return cols, short
 }
 
-// shapeList makes l a table, or two-line rows where it is too narrow for one.
-func shapeList(l *uilist.List, cols []uilist.Column, width int, compact bool) {
+// shapeList fills l as a table, or as two-line rows where it is too narrow for
+// one, keeping the selected row.
+func shapeList(l *uilist.List, cols []uilist.Column, width int, compact bool, items []uilist.Item) {
+	at := l.Model.Index()
 	l.SetCompact(compact)
 	l.SetColumns(cols)
 	l.SetTwoLine(width < tableMinWidth)
+	l.SetItems(items)
+	// SetItems keeps only the place within the page under a "/" filter.
+	l.Model.Select(max(min(at, len(l.Model.VisibleItems())-1), 0))
 }
 
 func (m *Model) populateChanges() {
@@ -93,7 +98,7 @@ func (m *Model) populateChanges() {
 	for _, c := range m.changes {
 		users = max(users, lipgloss.Width(safeText(c.TupleKey.User)))
 		relations = max(relations, lipgloss.Width(safeText(c.TupleKey.Relation)))
-		objects = max(objects, lipgloss.Width(safeText(c.TupleKey.Object)))
+		objects = max(objects, lipgloss.Width(m.changeObject(c.TupleKey)))
 	}
 	cols, short := tupleColumns(users, relations, objects, lw,
 		uilist.Column{Title: "Change", Min: lipgloss.Width("－ deleted")},
@@ -115,7 +120,7 @@ func (m *Model) populateChanges() {
 		}
 		it := uilist.Item{
 			TitleText: user, Filter: safeText(fga.FormatTuple(ch.TupleKey)), Index: i,
-			Cells: []string{viz.Bold(tint, cell), user, relation, object, when},
+			Cells: []string{viz.Bold(tint, cell), user, relation, m.changeObject(ch.TupleKey), when},
 		}
 		// The row under the user: the age goes first when it is short, then the
 		// state is down to its sign.
@@ -139,8 +144,17 @@ func (m *Model) populateChanges() {
 		}
 		items[i] = it
 	}
-	shapeList(m.changesList, cols, lw, m.compact)
-	m.changesList.SetItems(items)
+	shapeList(m.changesList, cols, lw, m.compact, items)
+}
+
+// changeObject is the object cell. A compact row is all there is of a tuple with
+// the panel hidden, so it names the condition there.
+func (m Model) changeObject(k openfga.TupleKey) string {
+	object := safeText(k.Object)
+	if m.compact && k.Condition != nil && k.Condition.Name != "" {
+		object += " [" + safeText(k.Condition.Name) + "]"
+	}
+	return object
 }
 
 func (m Model) changeEmptyBody() string {

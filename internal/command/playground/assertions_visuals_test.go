@@ -128,8 +128,8 @@ func TestAssertionRunAllErrorDropsEveryVerdict(t *testing.T) {
 	next, _ := m.Update(assertTestMsg{storeID: "s", modelID: "m", err: errors.New("boom")})
 	m = next.(Model)
 
-	if got := stripANSIView(m.assertionsBody()); strings.Contains(got, "passed") || strings.Contains(got, "not run") {
-		t.Errorf("a tally is still drawn:\n%s", got)
+	if got := tallyLine(m); got == "" || !strings.HasSuffix(got, "2 error") || strings.Contains(got, "passed") {
+		t.Errorf("tally line = %q, want the errors alone", got)
 	}
 	rows := stripANSIView(m.assertionsList.View())
 	if strings.Contains(rows, "passed") || strings.Count(rows, "! error") != 2 || strings.Count(rows, "allowed") != 2 {
@@ -138,8 +138,8 @@ func TestAssertionRunAllErrorDropsEveryVerdict(t *testing.T) {
 	if m.assertSummary != "" {
 		t.Errorf("assertSummary = %q, want it cleared", m.assertSummary)
 	}
-	if got := m.assertionsList.Model.Height(); got != listHeight+1 {
-		t.Errorf("list is %d rows, want the tally row back (%d)", got, listHeight+1)
+	if got := m.assertionsList.Model.Height(); got != listHeight {
+		t.Errorf("list is %d rows, want the tally row kept (%d)", got, listHeight)
 	}
 	if got := lipgloss.Height(m.View().Content); got != height {
 		t.Errorf("frame is %d rows, was %d", got, height)

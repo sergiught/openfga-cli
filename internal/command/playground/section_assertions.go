@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"reflect"
 	"strconv"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
@@ -133,6 +134,16 @@ func (v verdict) look() (sign, word string, c color.Color) {
 	return pick("·", "-"), "not run", style.Faintc
 }
 
+// setAssertions replaces the set on screen. A run of another set must not land on
+// its rows, so that run and its "running" are dropped.
+func (m *Model) setAssertions(set []openfga.Assertion) {
+	if !reflect.DeepEqual(m.assertions, set) {
+		m.assertGen++
+		m.assertExplain = false
+	}
+	m.assertions = set
+}
+
 // beginAssertRun starts a run of row i, or of every row with -1, which
 // supersedes any run still on its way.
 func (m *Model) beginAssertRun(i int) {
@@ -198,8 +209,7 @@ func (m *Model) populateAssertions() {
 		}
 		items[i] = it
 	}
-	shapeList(m.assertionsList, cols, lw, m.compact)
-	m.assertionsList.SetItems(items)
+	shapeList(m.assertionsList, cols, lw, m.compact, items)
 	if m.pendingAssertionSelect != "" {
 		m.assertionsList.SelectID(m.pendingAssertionSelect)
 		m.pendingAssertionSelect = ""
@@ -222,14 +232,23 @@ func (m Model) assertTally(w int) string {
 			pass++
 		}
 	}
-	var rest string
+	var parts []string
 	if errored > 0 {
-		rest = style.Faint.Render(" · ") + viz.Fg(style.Amber, itoa(errored)+" error")
+		parts = append(parts, viz.Fg(style.Amber, itoa(errored)+" error"))
 	}
 	if n := len(m.assertions) - ran - errored; n > 0 {
-		rest += style.Faint.Render(" · " + itoa(n) + " not run")
+		parts = append(parts, style.Faint.Render(itoa(n)+" not run"))
 	}
-	return ansi.Truncate(passMeter(pass, ran, ran, w-lipgloss.Width(rest))+rest, max(w, 0), "…")
+	dot := style.Faint.Render(" · ")
+	rest := strings.Join(parts, dot)
+	// With no verdict there is nothing to meter.
+	if ran > 0 {
+		if rest != "" {
+			rest = dot + rest
+		}
+		rest = passMeter(pass, ran, ran, w-lipgloss.Width(rest)) + rest
+	}
+	return ansi.Truncate(rest, max(w, 0), "…")
 }
 
 func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {

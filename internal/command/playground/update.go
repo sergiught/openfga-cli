@@ -629,20 +629,22 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if isNoModels(msg.err) {
 				m.heard(nil)
 				m.loadErr[secAssertions] = nil
-				m.assertions, m.assertionsLoaded = nil, true
+				m.setAssertions(nil)
+				m.assertionsLoaded = true
 				return m, nil
 			}
 			m.loadErr[secAssertions] = msg.err
 			cmd := m.toastErr("assertions", msg.err)
 			if !m.connLost {
-				m.assertions, m.assertionsLoaded = nil, false
+				m.setAssertions(nil)
+				m.assertionsLoaded = false
 			}
 			return m, cmd
 		}
 		m.heard(nil)
 		m.loadErr[secAssertions] = nil
 		m.assertionsLoaded = true
-		m.assertions = inWrittenOrder(msg.assertions, m.assertOrder)
+		m.setAssertions(inWrittenOrder(msg.assertions, m.assertOrder))
 		m.assertOrder = m.assertions
 		m.assertResults = nil
 		m.assertSummary = ""
@@ -788,7 +790,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.assertModelID, m.assertionsLoaded = msg.modelID, true
 			m.loadErr[secAssertions] = nil
 		}
-		m.assertions, m.assertOrder = m.assertOrderNext, m.assertOrderNext
+		m.setAssertions(m.assertOrderNext)
+		m.assertOrder = m.assertOrderNext
 		m.assertResults, m.assertSummary = nil, ""
 		m.populateAssertions()
 		m.status = "assertions saved"
@@ -836,7 +839,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !msg.opposite {
 			m.toasts.Drop("assertions-result") // the result described the set before this one
 			// What was written is the list from here on, as after any write.
-			m.assertions = addedInOrder(msg.assertions, m.assertOrder)
+			m.setAssertions(addedInOrder(msg.assertions, m.assertOrder))
 			m.assertOrder, m.assertModelID, m.assertionsLoaded = m.assertions, msg.modelID, true
 			m.assertResults, m.assertSummary = nil, ""
 			m.populateAssertions()
@@ -934,7 +937,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.storeID, m.storeName, m.modelID = "", "", ""
 			m.modelIsLatest = false
 			m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", false
-			m.models, m.tuples, m.changes, m.assertions, m.assertResults = nil, nil, nil, nil, nil
+			m.setAssertions(nil)
+			m.models, m.tuples, m.changes, m.assertResults = nil, nil, nil, nil
 			m.tuplesCapped, m.tuplesLoaded, m.changesLoaded, m.assertionsLoaded = false, false, false, false
 			m.cancelChangesLoad()
 			m.forgetFailures()
