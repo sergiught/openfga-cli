@@ -118,6 +118,8 @@ func (m Model) sectionKeys() []string {
 		return append(m.actionHints(), "q quit")
 	case m.detailShown():
 		return append(m.actionHints(), "esc list")
+	case m.panelFocused() && m.section == secModel && m.opt.view != optNone:
+		return append(m.actionHints(), "esc list")
 	case m.section == secModel && m.opt.view != optNone:
 		return m.actionHints() // with its own way back
 	case m.section == secModel, m.section == secQuery, m.section == secTestResults, m.section == secAPILogs:

@@ -310,7 +310,9 @@ func modelActions() []action {
 		{key: "B", label: "benchmark selection", name: "Benchmark the selection", when: picked, group: optGroup, help: [2]string{"B", "review: benchmark selection; bench: re-run"}},
 		{key: "o", label: "optimize", name: "Review the optimizations", words: "rewrite", when: func(m Model) bool { return benching(m) && hasModel(m) }, group: optGroup, help: [2]string{"o", "review optimizations"}},
 		{key: "B", label: "re-run", title: "Run again", name: "Run the benchmark again", at: inTitle, main: true, when: func(m Model) bool { return benching(m) && !m.opt.running }},
-		{key: "esc", label: "stop", name: "Stop the benchmark", words: "cancel back", at: inTitle, main: true, when: benchRunning},
+		{key: "esc", label: "stop", name: "Stop the benchmark", words: "cancel back", at: inTitle, main: true, when: benchRunning,
+			// The button stops at once; the key first leaves a panel in front.
+			run: func(m Model) (tea.Model, tea.Cmd) { m.stopBench(); return m, nil }},
 		{shown: "↑↓", label: "move", when: benching},
 		{key: "v", label: "graph view", name: "Switch graph view", words: "cost diagram", group: optGroup, help: [2]string{"v", "switch graph view (closes the optimizer)"}, when: func(m Model) bool { return !inEditor(m) && m.opt.view != optNone && len(m.graph.Types) > 0 }},
 		{key: "esc", label: "back to graph", name: "Back to the graph", words: "close", when: func(m Model) bool { return !inEditor(m) && m.opt.view != optNone && !benchRunning(m) }, group: optGroup, help: [2]string{"esc", "back to graph"}},

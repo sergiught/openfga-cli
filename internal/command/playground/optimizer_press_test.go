@@ -253,7 +253,7 @@ func TestBenchmarkStop(t *testing.T) {
 		m = nm.(Model)
 		loads := m.pendingLoads
 		if press {
-			m = clickID(t, m, "key:esc")
+			m = clickID(t, m, "do:action:Stop the benchmark")
 		} else {
 			m = feed(t, m, key("esc"))
 		}
@@ -287,7 +287,7 @@ func TestReviewStopsTheSelectionBenchmark(t *testing.T) {
 			assert.NotContains(t, seen(m), "back to graph")
 			loads := m.pendingLoads
 			if press {
-				m = clickID(t, m, "key:esc")
+				m = clickID(t, m, "do:action:Stop the benchmark")
 			} else {
 				m = feed(t, m, key("esc"))
 			}
@@ -327,4 +327,56 @@ func TestNarrowSelectionBenchmarkStaysUntilTheRowChanges(t *testing.T) {
 	}
 	m = feed(t, m, key("up"))
 	assert.Nil(t, m.opt.selBench)
+}
+
+// esc goes from the front: the panel, then the run, then the view, and the
+// status row names only that one. The Stop button stops the run from anywhere.
+func TestBenchmarkEscOrder(t *testing.T) {
+	for _, size := range [][2]int{{150, 42}, {80, 24}} {
+		running := func() Model {
+			m := sized(t, review(t, referenceDSL(t)).(Model), size[0], size[1])
+			m = feed(t, m, key("a"))
+			nm, _ := shiftB(t, m, false)
+			m = feed(t, nm.(Model), key("tab"))
+			require.True(t, m.panelFocused() || m.detailShown(), size)
+			return m
+		}
+		status := func(m Model) string {
+			lines := strings.Split(seen(m), "\n")
+			return lines[len(lines)-1]
+		}
+
+		m := running()
+		assert.Contains(t, status(m), "esc list", size)
+		assert.NotContains(t, status(m), "esc stop", size)
+		m = feed(t, m, key("esc"))
+		assert.False(t, m.panelFocused() || m.detailShown(), size)
+		assert.True(t, m.opt.running, size)
+		assert.Contains(t, status(m), "esc stop", size)
+		assert.NotContains(t, status(m), "esc list", size)
+		m = feed(t, m, key("esc"))
+		assert.False(t, m.opt.running, size)
+		assert.Equal(t, optReview, m.opt.view, size)
+		assert.Contains(t, status(m), "esc back to graph", size)
+		m = feed(t, m, key("esc"))
+		assert.Equal(t, optNone, m.opt.view, size)
+
+		m = clickID(t, running(), "do:action:Stop the benchmark")
+		assert.False(t, m.opt.running, size)
+		assert.Equal(t, optReview, m.opt.view, size)
+	}
+}
+
+func TestBenchmarkKeysReachTheFooter(t *testing.T) {
+	for _, keys := range [][]string{{"end"}, {"G"}, {"pgdown", "pgdown", "pgdown", "pgdown"}, {"down", "down", "down", "down", "down"}} {
+		m := benched(t, 40, 10, 5)
+		require.NotContains(t, seen(m), "indicative only")
+		for _, k := range keys {
+			m = feed(t, m, key(k))
+		}
+		assert.Contains(t, seen(m), "indicative only", keys)
+		assert.Equal(t, 4, m.opt.cursor, keys)
+		m = feed(t, m, key("up"))
+		assert.Contains(t, seen(m), "relation_03", keys)
+	}
 }

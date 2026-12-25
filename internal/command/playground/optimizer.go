@@ -144,6 +144,16 @@ func (m *Model) stopRun() {
 	m.invalidateSelection()
 }
 
+// stopBench stops the run in flight and keeps what the view holds; a first
+// benchmark has nothing to keep, so its view goes too.
+func (m *Model) stopBench() {
+	if m.opt.view == optBench && m.opt.profile == nil {
+		m.stopOptimizer()
+		return
+	}
+	m.stopRun()
+}
+
 // stopOptimizer cancels any benchmark and leaves the optimizer views. The
 // bumped generation makes the cancelled run's message stale on arrival.
 func (m *Model) stopOptimizer() {
@@ -244,6 +254,13 @@ func (m *Model) moveOptCursor(d int) {
 	}
 	m.opt.held = false
 	c := max(0, min(m.opt.cursor+d, n-1))
+	// The totals and the footer of a short pane follow the last row and have no
+	// key of their own: end, and a key past the last row, show them.
+	if m.opt.view == optBench && n > 0 && (d == optJump || d > 0 && m.opt.cursor == n-1) {
+		m.opt.cursor = n - 1
+		m.scrollOpt(optJump)
+		return
+	}
 	// What is known of the selected row only goes with a change of row, and a
 	// run with no rows yet leaves the selection for its result.
 	if n == 0 || c == m.opt.cursor {

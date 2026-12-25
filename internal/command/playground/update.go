@@ -1616,12 +1616,6 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	// is section-specific logic. The query resolution view is a sub-mode, so Esc
 	// closes it first (layered).
 	if key == "esc" {
-		// Stopping a run keeps what the view holds; with nothing to keep, the
-		// way out below leaves it.
-		if m.section == secModel && benchRunning(m) && (m.opt.view == optReview || m.opt.profile != nil) {
-			m.stopRun()
-			return m, nil
-		}
 		// A focused panel gives the keys back first, and the panel over the
 		// list of a narrow window closes.
 		if m.panelFocused() {
@@ -1630,6 +1624,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		}
 		if m.detailShown() {
 			m.detailFull = false
+			return m, nil
+		}
+		if m.section == secModel && benchRunning(m) {
+			m.stopBench()
 			return m, nil
 		}
 		if m.section == secModel && m.opt.view != optNone {

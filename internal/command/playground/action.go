@@ -202,6 +202,10 @@ func (m Model) actionHints() []string {
 		if a.label == "" {
 			continue
 		}
+		// With a panel in front, esc leaves that first.
+		if a.key == "esc" && m.section == secModel && !m.editorOpen && (detail || m.panelFocused()) {
+			continue
+		}
 		// From the sidebar "↵" opens the section, whatever the button does.
 		if buttons && a.at == inPanel && (!sidebar || a.key != "enter") {
 			continue
