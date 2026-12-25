@@ -48,8 +48,9 @@ func changesPanel(m Model, w, _ int) *shell.Panel {
 
 const (
 	tableMinWidth = 58 // a narrower list has two-line rows
-	narrowRowPad  = 3  // the selection bar, its space and the scrollbar
-	nameCap       = 24 // the most one long name asks for before others give way
+	tableRowPad   = 3  // the selection bar, its space and the scrollbar
+	narrowRowPad  = 5  // as tableRowPad, and the margin a two-line row keeps
+	nameCap       = 30 // the most one long name asks for before others give way
 )
 
 // tupleColumns is a table of a tuple between a first column and a last one.
@@ -67,7 +68,7 @@ func tupleColumns(users, relations, objects, width int, first, last uilist.Colum
 		last,
 	}
 	// Two cells between columns, and the row's own bar and scrollbar.
-	need := narrowRowPad + 2*(len(cols)-1)
+	need := tableRowPad + 2*(len(cols)-1)
 	for _, c := range cols {
 		need += c.Min
 	}
@@ -98,8 +99,12 @@ func (m *Model) populateChanges() {
 		objects = max(objects, lipgloss.Width(safeText(c.TupleKey.Object)))
 	}
 	cols, short := tupleColumns(users, relations, objects, lw,
-		uilist.Column{Title: "Change", Min: len("－ deleted") + 1},
+		uilist.Column{Title: "Change", Min: lipgloss.Width("－ deleted")},
 		uilist.Column{Title: "When", Min: len("just now"), Drop: 1}, true)
+
+	if short {
+		cols[0].Min = lipgloss.Width("－") // wider than one cell
+	}
 
 	items := make([]uilist.Item, len(m.changes))
 	for i, ch := range m.changes {

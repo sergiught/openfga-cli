@@ -329,6 +329,11 @@ func TestChangeRowsFitTheirWidth(t *testing.T) {
 				t.Errorf("%dx%d: no %q:\n%s", size.w, size.h, want, got)
 			}
 		}
+		for _, line := range strings.Split(stripANSIView(m.changesList.View()), "\n") {
+			if strings.Contains(line, "…") {
+				t.Errorf("%dx%d: cut row %q", size.w, size.h, line)
+			}
+		}
 		if size.table != strings.Contains(got, "Relation") {
 			t.Errorf("%dx%d: table = %v:\n%s", size.w, size.h, size.table, got)
 		}
@@ -342,7 +347,7 @@ func TestChangeColumnsGiveWayInOrder(t *testing.T) {
 	}{{90, 5, false}, {70, 4, false}, {62, 4, true}} {
 		cols, short := tupleColumns(20, 10, 20, c.width, uilist.Column{Title: "Change", Min: 10}, uilist.Column{Title: "When", Min: 8, Drop: 1}, true)
 		shown := len(cols)
-		need := narrowRowPad + 2*(len(cols)-1)
+		need := tableRowPad + 2*(len(cols)-1)
 		for _, col := range cols {
 			need += col.Min
 		}
@@ -351,6 +356,26 @@ func TestChangeColumnsGiveWayInOrder(t *testing.T) {
 		}
 		if shown != c.last || short != c.short {
 			t.Errorf("width %d: %d columns, short %v; want %d, %v", c.width, shown, short, c.last, c.short)
+		}
+	}
+}
+
+// With long names the time goes and the state is down to a whole sign, and a
+// two-line row drops the age rather than cut it.
+func TestLongNamesTakeTheTimeAndTheWordFirst(t *testing.T) {
+	m := agedChangesModel(t, time.Now())
+	m.changes[0].TupleKey.User = "team:openfga/backend#member"
+	m.changes[0].TupleKey.Relation = "member"
+	m.changes[0].TupleKey.Object = "team:openfga/backend"
+	m.populateChanges()
+	m = sized(t, m, 80, 24)
+	if got := stripANSIView(m.changesList.View()); !strings.Contains(got, "＋ ") || !strings.Contains(got, "－ ") || strings.Contains(got, "written") || strings.Contains(got, "just now") {
+		t.Errorf("80x24: want whole signs and no time:\n%s", got)
+	}
+	for w := 56; w <= 66; w++ {
+		m = sized(t, m, w, 16)
+		if got := stripANSIView(m.changesList.View()); strings.Contains(got, "just n…") || strings.Contains(got, "just …") {
+			t.Errorf("%d: the age is cut:\n%s", w, got)
 		}
 	}
 }

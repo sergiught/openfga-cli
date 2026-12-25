@@ -190,6 +190,8 @@ func TestAssertionRowsFitTheirWidth(t *testing.T) {
 				t.Errorf("%v: no %q:\n%s", size, want, got)
 			}
 		}
+		regionAt(t, m, "key:a")
+		regionAt(t, m, "key:t")
 		if table := m.assertionsList.Model.Width() >= tableMinWidth; table != strings.Contains(got, "Verdict") {
 			t.Errorf("%v: table = %v:\n%s", size, table, got)
 		}

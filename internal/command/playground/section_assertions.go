@@ -165,7 +165,7 @@ func (m *Model) populateAssertions() {
 		objects = max(objects, lipgloss.Width(safeText(a.TupleKey.Object)))
 	}
 	cols, short := tupleColumns(users, relations, objects, lw,
-		uilist.Column{Title: "Verdict", Min: len("· not run")},
+		uilist.Column{Title: "Verdict", Min: lipgloss.Width("· not run")},
 		uilist.Column{Title: "Expected", Min: len("Expected"), Drop: 1}, true)
 
 	items := make([]uilist.Item, len(m.assertions))
