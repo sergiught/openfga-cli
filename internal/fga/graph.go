@@ -187,6 +187,28 @@ func (g Graph) RenderWeightedDiagram() string {
 	return buildWeightedGraph(g.src).render()
 }
 
+// weightedDiagram is the last weighted graph drawn and what it was drawn from.
+type weightedDiagram struct {
+	types []TypeNode
+	theme string
+	light bool
+	out   string
+}
+
+// RenderWeightedCached is RenderWeightedDiagram, laid out again only when the
+// model or the theme changed. A nil cache always lays out.
+func (g Graph) RenderWeightedCached(cache *DiagramCache) string {
+	if cache == nil || len(g.Types) == 0 {
+		return g.RenderWeightedDiagram()
+	}
+	w := cache.weighted
+	if len(w.types) != len(g.Types) || &w.types[0] != &g.Types[0] || w.theme != style.Active.Name || w.light != style.IsLight() {
+		w = weightedDiagram{types: g.Types, theme: style.Active.Name, light: style.IsLight(), out: g.RenderWeightedDiagram()}
+		cache.weighted = w
+	}
+	return w.out
+}
+
 // ParseModel converts an authorization model into a Graph by interpreting the
 // relation rewrite rules and the directly-related-user-types metadata. Slices
 // are initialized (never nil) so `--json` output serializes empty collections

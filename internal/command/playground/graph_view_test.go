@@ -4,16 +4,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/openfga/language/pkg/go/transformer"
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestGraphViewToggle covers the `v` key switching the model pane between the
@@ -605,8 +611,8 @@ func TestGraphTabBackToVisibleCardCancelsScroll(t *testing.T) {
 }
 
 // TestGraphLayoutUsesPinnedLegendHeight: when the legend wraps onto more
-// lines, the layout must use the viewport height left below it, so no
-// wrapped card is taller than the viewport.
+// lines, the layout must use the height left below it, so no wrapped card is
+// taller than that.
 func TestGraphLayoutUsesPinnedLegendHeight(t *testing.T) {
 	m := loadedFocused(stressGraph(t))
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 240, Height: 30})
@@ -619,8 +625,8 @@ func TestGraphLayoutUsesPinnedLegendHeight(t *testing.T) {
 		t.Fatalf("legend should wrap onto more lines: %d at 240 cols, %d at 60", wide, mm.graphHeaderHeight())
 	}
 	for _, b := range mm.graphBounds {
-		if b.H > mm.graphVP.Height() {
-			t.Fatalf("card %s is %d lines, viewport %d", b.Type, b.H, mm.graphVP.Height())
+		if b.H > mm.graphBodyHeight() {
+			t.Fatalf("card %s is %d lines, body %d", b.Type, b.H, mm.graphBodyHeight())
 		}
 	}
 }
@@ -803,4 +809,70 @@ func TestWeightedLegendWrapsByItemWhenNarrow(t *testing.T) {
 	if got := mm.graphBodyHeight(); got < graphMinRows {
 		t.Errorf("the graph is left %d rows", got)
 	}
+}
+
+// cardOf is the region of the card naming typ.
+func cardOf(t *testing.T, m Model, typ string) string {
+	t.Helper()
+	for i, b := range m.graphBounds {
+		if b.Type == typ {
+			return cardID + strconv.Itoa(i)
+		}
+	}
+	t.Fatalf("no card for %q", typ)
+	return ""
+}
+
+func TestCardsAreSelectedHoveredAndExpandedByPointer(t *testing.T) {
+	m := openSampleWithDSL(t, "github", 150, 42).(Model)
+	org := cardOf(t, m, "organization")
+	require.Contains(t, regionIDs(m), org)
+
+	// Hover tints the card and changes nothing else.
+	plain := m.View().Content
+	x, y := regionAt(t, m, org)
+	hovered := feed(t, m, tea.MouseMotionMsg{X: x, Y: y})
+	assert.Equal(t, org, hovered.hover)
+	assert.NotEqual(t, plain, hovered.View().Content)
+	assert.Equal(t, ansi.Strip(plain), seen(hovered))
+	assert.Equal(t, m.graphSel, hovered.graphSel)
+
+	compact := m.graphExpanded["organization"]
+	m = clickID(t, m, org)
+	assert.Equal(t, "organization", m.graphSel)
+	assert.Equal(t, compact, m.graphExpanded["organization"])
+	assert.Contains(t, belowDiagram(m), "type organization")
+
+	// A drag from the selected card pans and leaves it as it is.
+	m = feed(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	x, y = regionAt(t, m, cardOf(t, m, "organization"))
+	was := m.graphExpanded["organization"]
+	at, off := m.graphVP.XOffset(), m.graphVP.YOffset()
+	m.guard = hit.Repeat{}
+	m = feed(t, m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	require.NotNil(t, m.drag)
+	m = feed(t, m, tea.MouseMotionMsg{X: x - 4, Y: y - 2, Button: tea.MouseLeft})
+	m = feed(t, m, tea.MouseReleaseMsg{X: x - 4, Y: y - 2, Button: tea.MouseLeft})
+	assert.True(t, m.graphVP.XOffset() != at || m.graphVP.YOffset() != off, "did not pan")
+	assert.Equal(t, was, m.graphExpanded["organization"], "a drag expanded the card")
+
+	// Panned, the cards are still where they are drawn.
+	m = clickID(t, m, cardOf(t, m, "organization"))
+	assert.NotEqual(t, was, m.graphExpanded["organization"], "a second press expands")
+}
+
+func TestOnlyTheSelectedCardIsTinted(t *testing.T) {
+	m := openSampleWithDSL(t, "github", 150, 42).(Model)
+	seq, _, _ := strings.Cut(lipgloss.NewStyle().Background(style.BgRaised).Render("x"), "x")
+	raised := strings.Trim(seq, "\x1b[m")
+	require.NotEmpty(t, raised)
+	tint := func() int { return strings.Count(m.graphVP.View(), raised) }
+	b, _ := m.cardBounds(m.graphSel)
+	assert.GreaterOrEqual(t, tint(), b.H)
+	was := style.Active
+	t.Cleanup(func() { style.Apply(was) })
+	require.True(t, style.SetTheme("mono"))
+	m.graphVP.SetContent(m.renderGraph())
+	assert.Zero(t, tint())
+	assert.Contains(t, ansi.Strip(m.graphVP.View()), "┏", "mono marks it by weight")
 }

@@ -917,3 +917,46 @@ func TestDiagramCacheRows(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderWeightedCachedLaysOutOnce(t *testing.T) {
+	g := ParseModel(githubModel())
+	cache := &DiagramCache{}
+	want := g.RenderWeightedDiagram()
+	if got := g.RenderWeightedCached(cache); got != want {
+		t.Error("cached drawing differs")
+	}
+	cache.weighted.out = "kept"
+	g.RenderDiagramCached(cache, DiagramOptions{})
+	if got := g.RenderWeightedCached(cache); got != "kept" {
+		t.Error("laid out again")
+	}
+	if got := ParseModel(githubModel()).RenderWeightedCached(cache); got != want {
+		t.Error("another model got the old drawing")
+	}
+	if got := g.RenderWeightedCached(nil); got != want {
+		t.Error("nil cache")
+	}
+}
+
+func TestDiagramMarkKeepsTheDrawing(t *testing.T) {
+	g := ParseModel(githubModel())
+	opts := DiagramOptions{Expanded: ExpandAll(g)}
+	plain, bounds := g.RenderDiagramLayout(opts)
+	rows := map[int]int{}
+	opts.Mark = func(k int, line string) string {
+		rows[k]++
+		if got := ansi.StringWidth(line); got != bounds[k].W {
+			t.Errorf("card %d: marked %d cells, card %d", k, got, bounds[k].W)
+		}
+		return line
+	}
+	marked, _ := g.RenderDiagramLayout(opts)
+	if ansi.Strip(marked) != ansi.Strip(plain) {
+		t.Error("marking changed the drawing")
+	}
+	for k, b := range bounds {
+		if rows[k] != b.H {
+			t.Errorf("%s: %d rows marked, %d drawn", b.Type, rows[k], b.H)
+		}
+	}
+}

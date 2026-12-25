@@ -8,8 +8,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 )
 
@@ -75,38 +78,37 @@ condition in_hours(now: timestamp) {
 	}
 }
 
-// checkDefinition reports whether the body shows the selected type's rule and
-// all of its definitions below the diagram.
+// belowDiagram is the screen's body under the diagram's rows.
+func belowDiagram(m Model) string {
+	lines := strings.Split(ansi.Strip(hit.Strip(m.sectionBody())), "\n")
+	return strings.Join(lines[min(len(lines), m.graphHeaderHeight()+m.graphVP.Height()):], "\n")
+}
+
+// checkDefinition reports whether the body shows the selected type and all of
+// its definitions below the diagram.
 func checkDefinition(t *testing.T, m Model, dsl string) {
 	t.Helper()
 	_, h := m.contentSize()
-	body := m.sectionBody()
-	if rows := strings.Count(body, "\n") + 1; rows > h {
+	if rows := strings.Count(m.sectionBody(), "\n") + 1; rows != h {
 		t.Errorf("body is %d rows, pane %d", rows, h)
 	}
-	lines := strings.Split(ansi.Strip(body), "\n")
-	below := strings.Join(lines[min(len(lines), m.graphHeaderHeight()+m.graphVP.Height()):], "\n")
-	rule := strings.SplitN(strings.TrimLeft(below, "\n"), "\n", 2)[0]
-	if !strings.Contains(rule, m.graphSel) || !strings.Contains(rule, "─") {
-		t.Errorf("no rule naming %q below the diagram:\n%s", m.graphSel, body)
+	below := words(belowDiagram(m))
+	want := append([]string{"type " + m.graphSel}, typeDefinition(dsl, m.graphSel)...)
+	if len(want) == 1 {
+		want = append(want, "no relations")
 	}
-	defs := typeDefinition(dsl, m.graphSel)
-	if len(defs) == 0 {
-		defs = []string{"no relations"}
-	}
-	for _, d := range defs {
-		if !strings.Contains(words(below), d) {
-			t.Errorf("%q missing below the diagram:\n%s", d, body)
+	for _, d := range want {
+		if !strings.Contains(below, d) {
+			t.Errorf("%q missing below the diagram:\n%s", d, belowDiagram(m))
 		}
 	}
 }
 
-func TestSelectedTypeDefinitionFillsTheEmptyRows(t *testing.T) {
+func TestSelectedTypeDefinitionSitsUnderTheDiagram(t *testing.T) {
 	dsl := sampleDSL(t, "github")
 	m := openSampleWithDSL(t, "github", 160, 45)
-	first := m.(Model).graphSel
+	seen := map[string]bool{m.(Model).graphSel: true}
 	checkDefinition(t, m.(Model), dsl)
-	seen := map[string]bool{first: true}
 	for range m.(Model).graphBounds {
 		m, _ = m.Update(key("tab"))
 		seen[m.(Model).graphSel] = true
@@ -117,11 +119,40 @@ func TestSelectedTypeDefinitionFillsTheEmptyRows(t *testing.T) {
 	}
 }
 
-func TestDefinitionNeedsEmptyRows(t *testing.T) {
-	for _, size := range [][2]int{{100, 16}, {40, 10}} {
+// One window goes through the sizes: the panel is there while the diagram keeps
+// eight rows, and it never hides the selected card.
+func TestDefinitionAtEverySize(t *testing.T) {
+	m := openSampleWithDSL(t, "github", 150, 42)
+	for m.(Model).graphSel != "repo" {
+		m, _ = m.Update(key("tab"))
+	}
+	for _, size := range [][2]int{{150, 42}, {100, 30}, {80, 24}, {60, 16}, {40, 10}, {150, 42}} {
+		m, _ = m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		got := m.(Model)
+		_, h := got.contentSize()
+		if rows := strings.Count(got.sectionBody(), "\n") + 1; rows > h {
+			t.Errorf("%v: body is %d rows, pane %d", size, rows, h)
+		}
+		if got.graphDetailRows == 0 {
+			assert.Equal(t, got.graphBodyHeight(), got.graphVP.Height(), "%v", size)
+			assert.Less(t, got.graphBodyHeight(), graphDetailMinGraph+5, "%v: room for a panel", size)
+			continue
+		}
+		assert.GreaterOrEqual(t, got.graphVP.Height(), graphDetailMinGraph, "%v", size)
+		assert.Contains(t, belowDiagram(got), "type repo", "%v", size)
+		b, ok := got.cardBounds("repo")
+		require.True(t, ok)
+		top, rows := got.graphVP.YOffset(), got.graphVP.Height()
+		assert.GreaterOrEqual(t, b.Y, top, "%v: title above the view", size)
+		assert.True(t, b.Y+b.H <= top+rows || b.Y == top, "%v: card %v cut by the panel, view %d+%d", size, b, top, rows)
+	}
+}
+
+func TestDefinitionNeedsRoomForTheDiagram(t *testing.T) {
+	for _, size := range [][2]int{{100, 16}, {60, 16}, {40, 10}} {
 		m := openSampleWithDSL(t, "github", size[0], size[1]).(Model)
-		if m.graphDetailView != "" {
-			t.Errorf("%v: definition shown:\n%s", size, m.graphDetailView)
+		if m.graphDetailRows != 0 {
+			t.Errorf("%v: definition shown:\n%s", size, seen(m))
 		}
 		if m.graphVP.Height() != m.graphBodyHeight() {
 			t.Errorf("%v: viewport %d rows, body %d", size, m.graphVP.Height(), m.graphBodyHeight())
@@ -129,14 +160,34 @@ func TestDefinitionNeedsEmptyRows(t *testing.T) {
 	}
 }
 
-func TestDefinitionFollowsAResize(t *testing.T) {
-	m := openSampleWithDSL(t, "github", 160, 45)
-	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 16})
-	if got := m.(Model); got.graphDetailView != "" || got.graphVP.Height() != got.graphBodyHeight() {
-		t.Fatalf("small pane: %d-row viewport, definition %q", got.graphVP.Height(), got.graphDetailView)
+func TestALongDefinitionScrolls(t *testing.T) {
+	m := openSampleWithDSL(t, "github", 80, 24).(Model)
+	for m.graphSel != "repo" {
+		m = press(t, m, "tab")
 	}
-	m, _ = m.Update(tea.WindowSizeMsg{Width: 160, Height: 45})
-	checkDefinition(t, m.(Model), sampleDSL(t, "github"))
+	require.Positive(t, m.graphDetailRows)
+	require.Contains(t, belowDiagram(m), "type repo")
+	require.NotContains(t, words(belowDiagram(m)), "repo_writer from owner")
+	sel, at := m.graphSel, m.graphTarget
+	m = wheelID(t, m, "scroll:definition", 1)
+	assert.Equal(t, wheelRows, m.graphDetailTop)
+	m = wheelID(t, m, "scroll:definition", 20)
+	assert.Contains(t, words(belowDiagram(m)), "repo_writer from owner", "the last line")
+	assert.Equal(t, sel, m.graphSel)
+	assert.Equal(t, at, m.graphTarget, "the diagram stays")
+
+	// The scrollbar drags, back to the top.
+	x, y := regionAt(t, m, "scrollbar:definition")
+	m.guard = hit.Repeat{}
+	m = feed(t, m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	require.NotNil(t, m.drag)
+	m = feed(t, m, tea.MouseMotionMsg{X: x, Y: 0, Button: tea.MouseLeft})
+	assert.Zero(t, m.graphDetailTop)
+
+	// Another type starts at its top.
+	m = wheelID(t, m, "scroll:definition", 1)
+	m = press(t, press(t, m, "tab"), "shift+tab")
+	assert.Zero(t, m.graphDetailTop)
 }
 
 // The card rise draws cards late and a row low; the definition stays put.
@@ -148,46 +199,15 @@ func TestDefinitionHoldsStillWhileCardsRise(t *testing.T) {
 	if !rising.graphAnimating() {
 		t.Fatal("setup: the cards are not rising")
 	}
-	if rising.graphVP.Height() != settled.graphVP.Height() || rising.graphDetailView != settled.graphDetailView {
+	if rising.graphVP.Height() != settled.graphVP.Height() || rising.graphDetailRows != settled.graphDetailRows {
 		t.Errorf("mid-rise the viewport has %d rows, settled %d", rising.graphVP.Height(), settled.graphVP.Height())
-	}
-}
-
-func TestDefinitionSaysWhatIsLeftOut(t *testing.T) {
-	m := openSampleWithDSL(t, "github", 160, 45).(Model)
-	m.graphSel = "repo"
-	defs := typeDefinition(m.modelDSL, "repo")
-	w, _ := m.contentSize()
-	got := strings.Split(ansi.Strip(m.graphDetail(w, 5)), "\n")
-	if len(got) != 5 || got[4] != "… 3 more · e shows the model" {
-		t.Fatalf("got %q", got)
-	}
-	for i, d := range defs[:3] {
-		if strings.TrimRight(got[i+1], " ") != d {
-			t.Errorf("row %d = %q, want %q whole", i+1, got[i+1], d)
-		}
-	}
-	// A definition that wraps is left out whole, and with nothing whole to
-	// show there is no rule either.
-	if narrow := m.graphDetail(30, 3); narrow != "" {
-		t.Errorf("cut definition:\n%s", ansi.Strip(narrow))
-	}
-	for _, rows := range []int{0, 1, 2} {
-		if s := m.graphDetail(w, rows); s != "" {
-			t.Errorf("rows=%d: %q", rows, ansi.Strip(s))
-		}
-	}
-	// Continuations hang four cells in.
-	wrapped := strings.Split(ansi.Strip(m.graphDetail(30, 40)), "\n")
-	if !strings.HasPrefix(wrapped[2], "    ") || strings.HasPrefix(wrapped[1], " ") {
-		t.Errorf("no hanging indent: %q", wrapped)
 	}
 }
 
 func TestClickOnTheDefinitionDoesNothing(t *testing.T) {
 	m := openSampleWithDSL(t, "github", 160, 45)
 	mm := m.(Model)
-	if mm.graphDetailView == "" {
+	if mm.graphDetailRows == 0 {
 		t.Fatal("setup: no definition")
 	}
 	// A card reaching under the viewport's end, as one scrolled out of it would.
@@ -206,12 +226,13 @@ func TestDefinitionIsSanitised(t *testing.T) {
 	m := openSampleWithDSL(t, "github", 160, 45).(Model)
 	m.modelDSL = "type repo\n  relations\n    define a: [user] \x1b]0;pwned\x07 or " + strings.Repeat("世界", 80) + "\x1b[2J\n"
 	m.graphSel = "repo"
-	for _, w := range []int{9, 30, 81} {
-		got := m.graphDetail(w, 100)
+	for _, w := range []int{14, 30, 81} {
+		m.graphDetailRows = 100
+		got := hit.Strip(m.definitionPanel(w))
 		if strings.Contains(got, "\x1b]") || strings.Contains(got, "\x1b[2J") || strings.Contains(got, "\x07") {
 			t.Errorf("w=%d: escapes reach the view: %q", w, got)
 		}
-		if !strings.Contains(ansi.Strip(got), "世界") {
+		if !strings.Contains(ansi.Strip(got), "世") {
 			t.Errorf("w=%d: definition missing: %q", w, got)
 		}
 		for _, l := range strings.Split(got, "\n") {
@@ -234,8 +255,8 @@ func TestDefinitionFollowsTheModel(t *testing.T) {
 	}
 	// The cost view has none.
 	m, _ = m.Update(key("v"))
-	if got := m.(Model).graphDetailView; got != "" {
-		t.Errorf("cost view shows a definition:\n%s", got)
+	if got := m.(Model).graphDetailRows; got != 0 {
+		t.Errorf("cost view shows a definition of %d rows", got)
 	}
 }
 
@@ -258,7 +279,7 @@ func TestDefinitionFollowsChangesDuringTheRise(t *testing.T) {
 			}
 			rising, _ = rising.Update(msg)
 			want, got := settled.(Model), rising.(Model)
-			if got.graphVP.Height() != want.graphVP.Height() || got.graphDetailView != want.graphDetailView {
+			if got.graphVP.Height() != want.graphVP.Height() || got.graphDetailRows != want.graphDetailRows {
 				t.Errorf("viewport %d rows, without motion %d", got.graphVP.Height(), want.graphVP.Height())
 			}
 		})

@@ -37,6 +37,11 @@ type DiagramOptions struct {
 	// Anim draws one frame of the model graph's motion; nil is the static
 	// diagram. It is render-time only: the cached layout and routing ignore it.
 	Anim *DiagramAnim
+	// SelectedFill is a background for the Selected card; nil leaves it bare.
+	SelectedFill color.Color
+	// Mark wraps each line of the k-th card, in bounds order, so that a caller
+	// can tell where the card ended up. It must add no width.
+	Mark func(k int, line string) string
 }
 
 // DiagramAnim is one frame of the diagram's motion.
@@ -88,6 +93,7 @@ type DiagramCache struct {
 	theme    string // active theme name and variant: the drawn edges carry its colours
 	light    bool
 	routed   *routedDiagram
+	weighted weightedDiagram
 }
 
 // routedDiagram is a laid-out diagram with its edges drawn but no cards yet.
@@ -113,7 +119,7 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 	} else {
 		r = g.routeDiagram(opts)
 		if cache != nil {
-			*cache = DiagramCache{types: g.Types, expanded: maps.Clone(opts.Expanded), height: opts.ViewportHeight, width: opts.Width, focus: focusOf(opts), theme: style.Active.Name, light: style.IsLight(), routed: r}
+			*cache = DiagramCache{weighted: cache.weighted, types: g.Types, expanded: maps.Clone(opts.Expanded), height: opts.ViewportHeight, width: opts.Width, focus: focusOf(opts), theme: style.Active.Name, light: style.IsLight(), routed: r}
 		}
 	}
 
@@ -128,6 +134,7 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 	for k, bd := range r.bounds {
 		index[bd.Type] = k
 	}
+	cards := make([]cardSpan, 0, len(r.boxes))
 	for _, b := range r.boxes {
 		prog := 1.0
 		if anim != nil && anim.CardReveal != nil {
@@ -143,12 +150,36 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 			bb = &cp
 		}
 		drawBox(c, bb, b.typ == opts.Selected)
+		cards = append(cards, cardSpan{k: index[b.typ], x: bb.x, y: bb.y, w: bb.w, h: bb.h, selected: b.typ == opts.Selected})
 		if _, _, ok := style.GradientEnds(); ok && prog < 1 {
 			fadeRect(c, bb.x, bb.y, bb.w, bb.h, prog)
 		}
 	}
 	drawPorts(c, r.boxes, r.shown)
-	return r.header + "\n\n" + c.String(), slices.Clone(r.bounds)
+	// Last, so the ports on the border are filled too.
+	for _, s := range cards {
+		if s.selected && opts.SelectedFill != nil {
+			c.fill(s, opts.SelectedFill)
+		}
+	}
+	if opts.Mark == nil {
+		cards = nil
+	}
+	return r.header + "\n\n" + c.marked(cards, opts.Mark), slices.Clone(r.bounds)
+}
+
+// cardSpan is where one card was drawn on the canvas.
+type cardSpan struct {
+	k, x, y, w, h int
+	selected      bool
+}
+
+func (c *canvas) fill(s cardSpan, bg color.Color) {
+	for y := max(0, s.y); y < min(c.h, s.y+s.h); y++ {
+		for x := max(0, s.x); x < min(c.w, s.x+s.w); x++ {
+			c.cells[y][x].bg = bg
+		}
+	}
 }
 
 func (dc *DiagramCache) matches(g Graph, opts DiagramOptions) bool {
@@ -638,7 +669,12 @@ func (c *canvas) at(x, y int) rune {
 	return c.cells[y][x].r
 }
 
-func (c *canvas) String() string {
+func (c *canvas) String() string { return c.marked(nil, nil) }
+
+// marked is String with each line of each card passed through mark.
+func (c *canvas) marked(cards []cardSpan, mark func(k int, line string) string) string {
+	// Cards never overlap, so left to right they cut a row into pieces.
+	slices.SortFunc(cards, func(a, b cardSpan) int { return a.x - b.x })
 	var b strings.Builder
 	for y := 0; y < c.h; y++ {
 		row := c.cells[y]
@@ -647,39 +683,55 @@ func (c *canvas) String() string {
 			end--
 		}
 		x := 0
-		for x < end {
-			s := row[x]
-			j := x
-			var seg []rune
-			for j < end && row[j].fg == s.fg && row[j].bg == s.bg && row[j].bold == s.bold && row[j].ul == s.ul {
-				seg = append(seg, row[j].r)
-				j++
+		for _, s := range cards {
+			if y < s.y || y >= s.y+s.h || s.x < x || s.x+s.w > end {
+				continue
 			}
-			st := lipgloss.NewStyle()
-			if s.fg != nil {
-				st = st.Foreground(s.fg)
-			}
-			if s.bg != nil {
-				st = st.Background(s.bg)
-			}
-			if s.bold {
-				st = st.Bold(true)
-			}
-			if s.ul {
-				st = st.Underline(true)
-			}
-			if s.fg == nil && s.bg == nil && !s.bold && !s.ul {
-				b.WriteString(string(seg))
-			} else {
-				b.WriteString(st.Render(string(seg)))
-			}
-			x = j
+			writeCells(&b, row[x:s.x])
+			var card strings.Builder
+			writeCells(&card, row[s.x:s.x+s.w])
+			b.WriteString(mark(s.k, card.String()))
+			x = s.x + s.w
 		}
+		writeCells(&b, row[x:end])
 		if y < c.h-1 {
 			b.WriteByte('\n')
 		}
 	}
 	return b.String()
+}
+
+// writeCells renders a run of cells, one escape sequence per change of style.
+func writeCells(b *strings.Builder, row []scell) {
+	x, end := 0, len(row)
+	for x < end {
+		s := row[x]
+		j := x
+		var seg []rune
+		for j < end && row[j].fg == s.fg && row[j].bg == s.bg && row[j].bold == s.bold && row[j].ul == s.ul {
+			seg = append(seg, row[j].r)
+			j++
+		}
+		st := lipgloss.NewStyle()
+		if s.fg != nil {
+			st = st.Foreground(s.fg)
+		}
+		if s.bg != nil {
+			st = st.Background(s.bg)
+		}
+		if s.bold {
+			st = st.Bold(true)
+		}
+		if s.ul {
+			st = st.Underline(true)
+		}
+		if s.fg == nil && s.bg == nil && !s.bold && !s.ul {
+			b.WriteString(string(seg))
+		} else {
+			b.WriteString(st.Render(string(seg)))
+		}
+		x = j
+	}
 }
 
 // --- box drawing ---

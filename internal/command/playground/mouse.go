@@ -61,7 +61,8 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	}
 	var nm tea.Model
 	var cmd tea.Cmd
-	if ok {
+	// A card acts on release, so that a drag from it can pan.
+	if ok && !strings.HasPrefix(h.ID, cardID) {
 		nm, cmd = m.press(h)
 	} else {
 		nm, cmd = m.pressArea(msg.X, msg.Y)
@@ -273,13 +274,15 @@ func (m Model) pressForm(h hit.Hit) (tea.Model, tea.Cmd) {
 // dragState is what the held button is dragging: a list's scrollbar, or else
 // the model diagram.
 type dragState struct {
-	list                     *list.List
-	panel                    bool // the side panel's scrollbar
-	apiLog                   bool // the request list's scrollbar
-	tree                     bool // the tests tree's scrollbar
-	section                  section
-	x, y, cx, cy, panX, panY int
-	moved                    bool
+	list             *list.List
+	panel            bool   // the side panel's scrollbar
+	apiLog           bool   // the request list's scrollbar
+	tree             bool   // the tests tree's scrollbar
+	definition       bool   // the scrollbar under the diagram
+	card             string // the diagram card pressed, "" for none
+	section          section
+	x, y, panX, panY int
+	moved            bool
 }
 
 // Dragging tells the mouse filter whether a move with the button held has
@@ -300,6 +303,9 @@ func (m Model) pressArea(x, y int) (tea.Model, tea.Cmd) {
 	case h.ID == "scrollbar:tests":
 		m.dragTree(h.Y)
 		m.drag = &dragState{tree: true, section: m.section, y: y - h.Y}
+	case h.ID == "scrollbar:definition":
+		m.dragDefinition(h.Y)
+		m.drag = &dragState{definition: true, section: m.section, y: y - h.Y}
 	case strings.HasPrefix(h.ID, "scrollbar:"):
 		if l := m.listNamed(strings.TrimPrefix(h.ID, "scrollbar:")); l != nil {
 			l.ScrollTo(h.Y)
@@ -312,8 +318,9 @@ func (m Model) pressArea(x, y int) (tea.Model, tea.Cmd) {
 		return m, left
 	case h.ID == "scroll:graph":
 		m.focus = shell.FocusPanel
+		card, _ := m.sh.Regions().Press(x, y)
 		m.drag = &dragState{
-			section: m.section, x: x, y: y, cx: h.X, cy: h.Y,
+			section: m.section, x: x, y: y, card: card.ID,
 			panX: m.graphVP.XOffset(), panY: m.graphVP.YOffset(),
 		}
 	case h.ID == "scroll:editor":
@@ -347,6 +354,10 @@ func (m Model) handleMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 	}
 	if d.tree {
 		m.dragTree(msg.Y - d.y)
+		return m, nil
+	}
+	if d.definition {
+		m.dragDefinition(msg.Y - d.y)
 		return m, nil
 	}
 	if d.list != nil {

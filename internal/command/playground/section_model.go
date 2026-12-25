@@ -2,6 +2,7 @@ package playground
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -36,8 +37,8 @@ func modelBody(m Model, w, h int) (body string) {
 		if m.graphHeader != "" {
 			body = m.graphHeader + "\n\n" + body
 		}
-		if m.graphDetailView != "" {
-			body += "\n\n" + m.graphDetailView
+		if m.graphDetailRows > 0 {
+			body += "\n\n" + m.definitionPanel(w)
 		}
 	}
 	return body
@@ -147,12 +148,14 @@ func modelWheel(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool) {
 	switch {
 	case m.editorOpen:
 		m.wheelEditor(rows)
-	case kind == "list" || kind == "scrollbar":
+	case kind == "list" || kind == "scrollbar" && h.ID != "scrollbar:definition":
 		return m, nil, false
 	case m.opt.view != optNone:
 		m.moveOptCursor(rows / wheelRows)
 	case h.ID == "scroll:graph":
 		return handled(m.scrollGraph(rows))
+	case h.ID == "scroll:definition" || h.ID == "scrollbar:definition":
+		m.scrollDefinition(rows)
 	default:
 		return m, nil, false
 	}
@@ -184,29 +187,27 @@ func (m *Model) pressEditor(h hit.Hit) {
 	m.editor.SetCursor(vimedit.Pos{Row: row, Col: col})
 }
 
-// handleRelease ends a drag. A press on the diagram that never moved is a press
-// on the card under it: it selects the card, and again expands it.
+// cardID begins the region ID of a card on the diagram; its number in the
+// drawn order follows.
+const cardID = "do:card:"
+
+// handleRelease ends a drag. A press on a card that never moved selects it, and
+// on the selected one expands it.
 func (m Model) handleRelease() (tea.Model, tea.Cmd) {
 	d := m.drag
 	m.drag = nil
-	if d == nil || d.list != nil || d.panel || d.moved {
+	if d == nil || d.moved {
 		return m, nil
 	}
-	x, y := d.cx+m.graphVP.XOffset(), d.cy+m.graphVP.YOffset()
-	for _, b := range m.graphBounds {
-		if b.X > x || x >= b.X+b.W || b.Y > y || y >= b.Y+b.H {
-			continue
-		}
-		if b.Type == m.graphSel {
+	n, ok := strings.CutPrefix(d.card, cardID)
+	if i, err := strconv.Atoi(n); ok && err == nil && i < len(m.graphBounds) {
+		if typ := m.graphBounds[i].Type; typ != m.graphSel {
+			m.graphSel = typ
+			m.graphVP.SetContent(m.renderGraph())
+			m.uncoverGraphCard()
+		} else {
 			m.toggleGraphCard()
-			return m, nil
 		}
-		m.graphSel = b.Type
-		m.graphVP.SetContent(m.renderGraph())
-		// The pressed card is on screen: stop any scroll still heading for the
-		// card selected before.
-		m.snapGraphTo(m.graphVP.YOffset())
-		return m, nil
 	}
 	return m, nil
 }
@@ -397,8 +398,7 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		}
 		b := m.selectGraphCard(delta)
 		if title := b.Y; title >= m.graphVP.YOffset() && title < m.graphVP.YOffset()+m.graphVP.Height() {
-			// Stop any scroll still heading for the card just left.
-			m.snapGraphTo(m.graphVP.YOffset())
+			m.uncoverGraphCard()
 			return handled(m, nil)
 		}
 		return handled(m.scrollGraphTo(float64(b.Y)))

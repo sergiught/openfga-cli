@@ -499,9 +499,11 @@ type Model struct {
 	// graphHeader is the active view's legend, split off the render and
 	// pinned above the graph viewport so scrolling never hides it.
 	graphHeader string
-	// graphDetailView is the selected type's definition, drawn under the diagram
-	// in the rows it leaves empty; "" when there is none.
-	graphDetailView string
+	// graphDetailRows is the height of the definition under the diagram, 0
+	// with none; graphDetailTop is its first line in view, and graphDetailOf
+	// the type that was scrolled.
+	graphDetailRows, graphDetailTop int
+	graphDetailOf                   string
 	// graphCache keeps the routed diagram so moving the selection redraws
 	// without re-routing edges. A pointer, so Model copies share it.
 	graphCache *fga.DiagramCache

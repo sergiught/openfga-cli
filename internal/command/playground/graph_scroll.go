@@ -1,13 +1,17 @@
 package playground
 
 import (
+	"image/color"
 	"math"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 )
 
@@ -21,7 +25,16 @@ const (
 // graphOpts is the diagram state handed to the renderer.
 func (m *Model) graphOpts() fga.DiagramOptions {
 	w, _ := m.sh.MainSize()
-	return fga.DiagramOptions{Expanded: m.graphExpanded, Selected: m.graphSel, Width: w, ViewportHeight: m.graphBodyHeight(), FocusEdges: m.graphFocusEdges, Anim: m.graphAnim()}
+	// Mono has no tint; its selected card has a heavy frame.
+	var fill color.Color
+	if style.Active.Name != "mono" {
+		fill = style.BgRaised
+	}
+	return fga.DiagramOptions{
+		Expanded: m.graphExpanded, Selected: m.graphSel, Width: w, ViewportHeight: m.graphBodyHeight(),
+		FocusEdges: m.graphFocusEdges, Anim: m.graphAnim(), SelectedFill: fill,
+		Mark: func(k int, line string) string { return hit.Mark(cardID+strconv.Itoa(k), line) },
+	}
 }
 
 // fitGraphExpansion expands every card when the diagram then fits the pane,
@@ -64,10 +77,10 @@ func (m *Model) graphAnimating() bool {
 // diagram (default) or the weighted graph (toggled with `v`). The diagram path
 // records card bounds for selection.
 func (m *Model) renderGraph() string {
-	m.graphDetailView = ""
+	m.graphDetailRows = 0
 	if m.graphView == 1 {
 		m.graphBounds = nil
-		return m.pinGraphHeader(m.graph.RenderWeightedDiagram())
+		return m.pinGraphHeader(m.graph.RenderWeightedCached(m.graphCache))
 	}
 	h := m.graphBodyHeight()
 	m.fitGraphExpansion()
@@ -83,26 +96,40 @@ func (m *Model) renderGraph() string {
 		out, m.graphBounds = m.graph.RenderDiagramCached(m.graphCache, m.graphOpts())
 		body = m.pinGraphHeader(out)
 	}
-	return m.fitGraphDetail(body)
+	m.fitGraphDetail()
+	return body
 }
 
-// fitGraphDetail fills the rows the diagram leaves empty with the selected
-// type's definition. The viewport then ends where the diagram does, so the
-// definition sits right under it and nothing scrolls vertically. The layout
-// still uses the whole body height.
-func (m *Model) fitGraphDetail(body string) string {
-	// The settled height: a frame of the card rise leaves cards out or a row
-	// low, and the definition must not move while it plays.
-	rows := m.graphCache.Rows()
-	w, _ := m.sh.MainSize()
-	// One row stays blank between the diagram and the rule.
-	m.graphDetailView = m.graphDetail(w, m.graphBodyHeight()-rows-1)
-	if m.graphDetailView == "" {
-		return body
+// fitGraphDetail takes rows off the bottom of the diagram for the selected
+// type's definition. The layout still uses the whole body height, so cards keep
+// their place as the selection moves.
+func (m *Model) fitGraphDetail() {
+	if m.graphDetailOf != m.graphSel {
+		m.graphDetailOf, m.graphDetailTop = m.graphSel, 0
 	}
-	m.graphVP.SetHeight(rows)
-	lines := strings.Split(body, "\n")
-	return strings.Join(lines[:min(rows, len(lines))], "\n")
+	w, _ := m.sh.MainSize()
+	// The settled height: a frame of the card rise leaves cards out or a row
+	// low, and the panel must not move while it plays.
+	card, _ := m.cardBounds(m.graphSel)
+	m.graphDetailRows = graphDetailRows(len(m.graphDetail(w)), m.graphBodyHeight(), m.graphCache.Rows(), card.H)
+	if m.graphDetailRows > 0 {
+		// One row stays blank between the diagram and the panel.
+		m.graphVP.SetHeight(m.graphBodyHeight() - m.graphDetailRows - 1)
+	}
+}
+
+// uncoverGraphCard scrolls up just enough for the selected card to show above
+// the definition, as far as its title stays in view.
+func (m *Model) uncoverGraphCard() {
+	b, ok := m.cardBounds(m.graphSel)
+	top := m.graphVP.YOffset()
+	if ok && m.graphDetailRows > 0 {
+		if bottom := b.Y + b.H - m.graphVP.Height(); bottom > top && b.Y > top {
+			top = min(b.Y, bottom)
+		}
+	}
+	// Also stops a scroll still heading for the card left.
+	m.snapGraphTo(top)
 }
 
 // pinGraphHeader splits the legend (everything before the first blank line)
@@ -182,7 +209,7 @@ func graphIsSmall(g fga.Graph) bool {
 // weighted view carries no diagram state.
 func (m *Model) initGraphState() {
 	m.graphSel, m.graphExpanded, m.graphBounds, m.graphFocusEdges = "", nil, nil, false
-	m.graphAutoExpand = false
+	m.graphAutoExpand, m.graphDetailOf, m.graphDetailTop = false, "", 0
 	if m.graphView == 1 || len(m.graph.Types) == 0 {
 		return
 	}
@@ -310,6 +337,7 @@ func (m *Model) revealSelectedGraphCard() {
 	if title := b.Y; title < top || title >= top+rows || (b.Y+b.H > top+rows && title != top) {
 		m.snapGraphTo(b.Y)
 	}
+	m.uncoverGraphCard()
 }
 
 // keepGraphInView fixes up the scroll after a resize. The viewport clamps only
@@ -326,6 +354,7 @@ func (m *Model) keepGraphInView(moved bool) {
 	if top := m.graphVP.YOffset(); b.Y < top || b.Y >= top+m.graphVP.Height() {
 		m.snapGraphTo(b.Y)
 	}
+	m.uncoverGraphCard()
 }
 
 // hasRelations reports whether typ has relations to expand; leaf types
