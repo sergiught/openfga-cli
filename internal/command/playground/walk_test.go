@@ -460,18 +460,6 @@ func sample(ids []string) []string {
 	return out
 }
 
-// oneOfMany is a state the thinned walk leaves out to save time: of each of
-// these kinds it takes only the Tuples one. The other sections have their own
-// buttons and presses, which only the full walk, without -race, presses.
-func oneOfMany(name string) bool {
-	for _, p := range []string{"sidebar focus ", "filtering ", "panel toggled "} {
-		if of, ok := strings.CutPrefix(name, p); ok {
-			return !strings.HasSuffix(of, "Tuples")
-		}
-	}
-	return false
-}
-
 // walk presses every region of the screen open builds, each on a fresh one. A
 // press must show or change something, and a region that stands for a key must
 // do what the key does.
@@ -564,6 +552,9 @@ var walkSizes = [][2]int{{150, 42}, {110, 30}, {80, 24}, {70, 24}, {40, 10}}
 // changes no text, so one size shows it; glyphs off changes widths, so it is
 // also walked at the smallest.
 func TestEveryRegionOfThePlaygroundAnswers(t *testing.T) {
+	if underRace {
+		t.Skip("the race detector makes it ten times slower and has nothing to find in it: it runs in a step of its own")
+	}
 	configtest.Isolate(t)
 	// A screen still moving is not the same screen twice.
 	was := motion.Enable(false)
@@ -573,9 +564,6 @@ func TestEveryRegionOfThePlaygroundAnswers(t *testing.T) {
 		var done sync.Map
 		t.Run(kind, func(t *testing.T) {
 			for name, open := range states {
-				if walkThin && oneOfMany(name) {
-					continue
-				}
 				t.Run(name, func(t *testing.T) {
 					// A theme row of the palette changes the colours of every
 					// screen, so these run alone and put them back.
@@ -591,10 +579,6 @@ func TestEveryRegionOfThePlaygroundAnswers(t *testing.T) {
 				})
 			}
 		})
-	}
-	if walkThin {
-		run("colour", [2]int{80, 24})
-		return
 	}
 	run("colour", walkSizes...)
 	prev, icon := style.Active, icons.Current()

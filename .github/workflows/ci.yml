@@ -77,8 +77,7 @@ jobs:
             echo "" | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1
             go test -race ./...
           '
-      # With the race detector on, the test that presses every region of the
-      # playground covers one window size, to save time. Without it, all of them.
+      # Skipped under the race detector, which makes it ten times slower.
       - name: press every region of the playground
         run: go test -count=1 -run '^TestEveryRegion' ./internal/command/playground
 

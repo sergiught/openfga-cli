@@ -2,4 +2,4 @@
 
 package playground
 
-const walkThin = false
+const underRace = false
