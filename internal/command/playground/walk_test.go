@@ -25,6 +25,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
@@ -148,6 +149,24 @@ func walkStates(t *testing.T) map[string]walkState {
 			return press(t, m, "H")
 		}),
 
+		"tuple links": on(walkData, secTuples, func(t *testing.T, m Model) Model {
+			var held []openfga.Tuple
+			for i := range 4 {
+				held = append(held, openfga.Tuple{Key: openfga.TupleKey{User: fmt.Sprintf("user:%02d", i), Relation: "viewer", Object: "document:roadmap"}})
+			}
+			return feed(t, m, objectTuplesLoadedMsg{object: "document:roadmap", gen: m.objectGen, res: &objectTuples{tuples: held}})
+		}),
+		"tuples capped": on(walkData, secTuples, func(t *testing.T, m Model) Model {
+			m.tuplesCapped = true
+			return m
+		}),
+		"query users":     on(walkData, secQuery, answeredAs(2, "user", "viewer", "document:roadmap", "user:anne", "user:bob")),
+		"query relations": on(walkData, secQuery, answeredAs(3, "user:anne", "document:roadmap", "", "viewer", "owner")),
+		"query recent": on(walkData, secQuery, func(t *testing.T, m Model) Model {
+			m.history = recentChecks(3)
+			return m
+		}),
+
 		// Model
 		"weighted graph": on(walkData, secModel, keys("v")),
 		"card expanded":  on(walkData, secModel, keys("tab", "enter")),
@@ -157,6 +176,7 @@ func walkStates(t *testing.T) map[string]walkState {
 			nm, _ := m.pressSection(secTuples)
 			return nm.(Model)
 		}),
+		"editor error": on(walkData, secModel, withDSL("model\n  schema 1.1\ntype user\n  relations\n    define x [user]\n"), keys("e", "esc")),
 		"model picker": on(walkData, secModel, keys("m")),
 		"model filter": on(walkData, secModel, keys("m", "/")),
 		"history filter": on(walkData, secQuery, func(t *testing.T, m Model) Model {
@@ -177,7 +197,9 @@ func walkStates(t *testing.T) map[string]walkState {
 			m.wb.results = failingTestResults()
 			return press(t, m, "c")
 		}),
-		"new test file": on(walkData, secTestResults, keys("a")),
+		"new test file":    on(walkData, secTestResults, keys("a")),
+		"delete test file": on(walkData, secTestResults, keys("d")),
+		"clear the log?":   on(walkData, secAPILogs, keys("x")),
 
 		// Dialogs
 		"add profile":      on(walkData, secProfiles, keys("a")),
@@ -212,6 +234,9 @@ func walkStates(t *testing.T) map[string]walkState {
 		"palette searched": on(walkData, secTuples, func(t *testing.T, m Model) Model {
 			return searching(t, m, "go")
 		}),
+		"palette themes": on(walkData, secTuples, func(t *testing.T, m Model) Model {
+			return searching(t, m, "theme")
+		}),
 		"help":         on(walkData, secTuples, keys("?")),
 		"sidebar over": on(walkData, secTuples, keys("ctrl+b")),
 		"server filter": on(walkData, secTuples, func(t *testing.T, m Model) Model {
@@ -224,7 +249,7 @@ func walkStates(t *testing.T) map[string]walkState {
 		"review":            on(walkData, secModel, withDSL(reference), keys("o")),
 		"review accepted":   on(walkData, secModel, withDSL(reference), keys("o", "space")),
 		"write dialog":      on(walkData, secModel, withDSL(reference), keys("o", "a", "w")),
-		"benchmark idle":    on(walkData, secModel, withDSL(reference), keys("B", "esc", "o")),
+		"benchmark idle":    on(walkData, secModel, withDSL(reference), keys("B", "esc")),
 		"benchmark running": on(walkData, secModel, withDSL(reference), keys("B")),
 		"benchmark result": on(walkData, secModel, withDSL(reference), keys("B"), func(t *testing.T, m Model) Model {
 			return feed(t, m, optBenchMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.opt.gen), kind: optKindProfile, result: benchChecks(30)})
@@ -235,6 +260,15 @@ func walkStates(t *testing.T) map[string]walkState {
 	}
 	maps.Copy(states, more)
 	return states
+}
+
+// answeredAs is the answer to a question of the mode-th query mode.
+func answeredAs(mode int, a, b, c string, lines ...string) func(t *testing.T, m Model) Model {
+	return func(t *testing.T, m Model) Model {
+		m.setQueryMode(mode)
+		m.qform.SetValues([]string{a, b, c})
+		return withAnswer(m, queryResultMsg{mode: queryModes[mode], vals: [3]string{a, b, c}, lines: lines})
+	}
 }
 
 func withDSL(dsl string) func(t *testing.T, m Model) Model {
@@ -301,6 +335,31 @@ func keyFor(m Model, id string) string {
 		return strconv.Itoa(i + 1)
 	case kind == "crumb" && free:
 		return map[string]string{"profile": "1", "store": "2", "model": "3"}[arg]
+	// The lit half and the lit tab do nothing, while their keys move on.
+	case kind == "do" && strings.HasPrefix(arg, "path:") && inert(m, id) == "":
+		return "p"
+	// A tab two steps away takes its key twice.
+	case id == fmt.Sprintf("do:tab:%d", (m.apiLogTab+1)%len(apiLogTabs)):
+		return "tab"
+	case id == fmt.Sprintf("do:tab:%d", (m.apiLogTab+len(apiLogTabs)-1)%len(apiLogTabs)):
+		return "shift+tab"
+	case id == "do:close-panel" && m.splitNarrow():
+		return "esc"
+	case id == "do:close-panel":
+		return "v"
+	// The keys act on the row under the cursor: another row's box or fold
+	// takes a move first.
+	case id == fmt.Sprintf("do:opt-accept:%d", m.opt.cursor):
+		return "space"
+	case id == fmt.Sprintf("do:fold:%d", m.wb.treeSel):
+		return "enter"
+	// A press beside a form holding typed text keeps it; esc throws it away.
+	case id == "do:dialog-outside" && (m.formDialogActive() && m.form.Dirty() || m.wb.newPromptOpen && m.wb.newPromptInput != ""):
+		return ""
+	case id == "do:dialog-outside":
+		return "esc"
+	case id == "do:sidebar-outside":
+		return "ctrl+b"
 	case id == "do:undo-tuple":
 		return "u"
 	case id == "do:mode:next" && !m.editing:
@@ -329,18 +388,15 @@ func walkKey(t *testing.T, m Model, id, k string) (Model, tea.Cmd) {
 	kind, name, _ := strings.Cut(id, ":")
 	name, action := strings.CutPrefix(name, "action:")
 	// A hint and a section's entry leave what is being typed before they act.
-	leaves := kind == "key" && id != "key:ctrl+k" || kind == "nav" || kind == "crumb"
+	leaves := kind == "key" && id != "key:ctrl+k" || kind == "nav" || kind == "crumb" || id == "do:close-panel"
 	for _, a := range m.actions() {
 		leaves = leaves || kind == "do" && action && a.name == name && a.run == nil
 	}
 	if leaves && m.pal == nil {
-		if k == "/" && m.filterTyping() {
-			return m, nil
-		}
 		m, left = m.leaveTyping()
 	}
 	// The buttons act on the panel, so a press from the sidebar enters it.
-	if kind == "do" && (action || strings.HasPrefix(name, "mode:")) || k == "/" {
+	if kind == "do" && (action || strings.HasPrefix(name, "mode:") || strings.HasPrefix(name, "fold:") || strings.HasPrefix(name, "tab:")) {
 		m.focus = shell.FocusPanel
 	}
 	nm, cmd := m.Update(keyMsg(k))
@@ -374,9 +430,6 @@ func inert(m Model, id string) string {
 	return ""
 }
 
-// walk presses every region of the screen open builds, each on a fresh one. A
-// press must show or change something, and a region that stands for a key must
-// do what the key does.
 // sample thins the rows of a list to the first two and the last: one code
 // answers a press on any of them.
 func sample(ids []string) []string {
@@ -407,18 +460,33 @@ func sample(ids []string) []string {
 	return out
 }
 
+// oneOfMany is a state that differs from its siblings only in the section under
+// it. The thinned walk takes the Tuples one of each.
+func oneOfMany(name string) bool {
+	for _, p := range []string{"sidebar focus ", "filtering ", "panel toggled "} {
+		if of, ok := strings.CutPrefix(name, p); ok {
+			return !strings.HasSuffix(of, "Tuples")
+		}
+	}
+	return false
+}
+
+// walk presses every region of the screen open builds, each on a fresh one. A
+// press must show or change something, and a region that stands for a key must
+// do what the key does.
 func walk(t *testing.T, kind string, done *sync.Map, size [2]int, name string, open walkState) {
 	t.Helper()
 	at := fmt.Sprintf("%s: %s at %dx%d", kind, name, size[0], size[1])
 	first := open(t, size[0], size[1])
 	look(t, first, at)
 	regions := first.sh.Regions()
+	pressScrollbars(t, at, size, first, open)
 	for _, id := range sample(regions.IDs()) {
 		of := name
 		if id == "sidebar" || id == "bar" || strings.HasPrefix(id, "nav:") || strings.HasPrefix(id, "crumb:") {
 			of = mode(first)
 		}
-		if _, ok := done.LoadOrStore(of+" "+id, true); ok {
+		if _, ok := done.LoadOrStore(fmt.Sprint(size, of, id), true); ok {
 			continue
 		}
 		r, ok := regions.Find(id)
@@ -462,6 +530,33 @@ func walk(t *testing.T, kind string, done *sync.Map, size [2]int, name string, o
 	}
 }
 
+// scrollbarEnds are the lowest cell of every scrollbar on the screen. Areas are
+// not among the map's IDs. A bar of one row is left out: it has no lower end.
+func scrollbarEnds(m Model) map[string][2]int {
+	m.View()
+	regions, ends := m.sh.Regions(), map[string][2]int{}
+	for y := range m.height {
+		for x := range m.width {
+			// The row within the bar is 0 on its first.
+			if h, ok := regions.Area(x, y); ok && strings.HasPrefix(h.ID, "scrollbar:") && h.Y > 0 {
+				ends[h.ID] = [2]int{x, y}
+			}
+		}
+	}
+	return ends
+}
+
+// A press on the lower end of a scrollbar moves what it scrolls.
+func pressScrollbars(t *testing.T, at string, size [2]int, first Model, open walkState) {
+	t.Helper()
+	for id, end := range scrollbarEnds(first) {
+		pressed := open(t, size[0], size[1])
+		before := look(t, pressed, at)
+		pressed, _ = walkClick(pressed, end[0], end[1])
+		assert.NotEqual(t, before, look(t, pressed, at+" after "+id), "%s: a press at the lower end of %q moves nothing", at, id)
+	}
+}
+
 var walkSizes = [][2]int{{150, 42}, {110, 30}, {80, 24}, {70, 24}, {40, 10}}
 
 // Every place that can be pressed answers, in colour at every size. Mono
@@ -469,15 +564,26 @@ var walkSizes = [][2]int{{150, 42}, {110, 30}, {80, 24}, {70, 24}, {40, 10}}
 // also walked at the smallest.
 func TestEveryRegionOfThePlaygroundAnswers(t *testing.T) {
 	configtest.Isolate(t)
+	// A screen still moving is not the same screen twice.
+	was := motion.Enable(false)
+	t.Cleanup(func() { motion.Enable(was) })
 	states := walkStates(t)
 	run := func(kind string, sizes ...[2]int) {
 		var done sync.Map
 		t.Run(kind, func(t *testing.T) {
 			for name, open := range states {
+				if walkThin && oneOfMany(name) {
+					continue
+				}
 				t.Run(name, func(t *testing.T) {
-					t.Parallel()
-					// One size after another: what is pressed at one is not
-					// pressed again at the next.
+					// A theme row of the palette changes the colours of every
+					// screen, so these run alone and put them back.
+					if strings.HasPrefix(name, "palette") {
+						prev := style.Active
+						defer style.Apply(prev)
+					} else {
+						t.Parallel()
+					}
 					for _, size := range sizes {
 						walk(t, kind, &done, size, name, open)
 					}
@@ -538,4 +644,42 @@ func TestDetailScrollIsHintedOnlyWhereItScrolls(t *testing.T) {
 		m.View()
 		assert.Equal(t, scrolls, slices.ContainsFunc(m.actions(), func(a action) bool { return a.key == "J" }), "%d bytes:\n%s", len(body), seen(m))
 	}
+}
+
+// The answer is kept between asks, so each change must give a new one at once,
+// before anything is drawn again.
+func TestDetailScrollHintFollowsEveryChange(t *testing.T) {
+	configtest.Isolate(t)
+	fields := make([]string, 30)
+	for i := range fields {
+		fields[i] = `"a":1`
+	}
+	long := []byte("{" + strings.Join(fields, ",") + "}") // a line each when pretty, a few when raw
+	m := newTestModel().(Model)
+	m.recorder = apilog.NewRecorder(apiLogHistory)
+	m.recorder.Add(apilog.Entry{Method: "GET", URL: "http://localhost:8080/stores", Status: 200, RespBody: long})
+	m.recorder.Add(apilog.Entry{Method: "GET", URL: "http://localhost:8080/stores", Status: 200, RespBody: []byte("{}")})
+	nm, _ := sized(t, m, 200, 30).pressSection(secAPILogs)
+	m = sized(t, nm.(Model), 200, 30)
+	hinted := func() bool {
+		return slices.ContainsFunc(m.actions(), func(a action) bool { return a.key == "J" })
+	}
+	for m.apiLogTab != apiLogTabRespBody {
+		m = press(t, m, "tab")
+	}
+	assert.False(t, hinted(), "the newest body is short")
+	m = press(t, m, "down")
+	assert.True(t, hinted(), "selection")
+	m = press(t, m, "v")
+	assert.False(t, hinted(), "raw")
+	m = press(t, m, "v")
+	assert.True(t, hinted(), "pretty")
+	m = press(t, m, "tab")
+	assert.False(t, hinted(), "tab")
+	m = press(t, m, "shift+tab")
+	assert.True(t, hinted(), "tab back")
+	m = sized(t, m, 200, 60)
+	assert.False(t, hinted(), "taller window")
+	m = sized(t, m, 200, 30)
+	assert.True(t, hinted(), "shorter window")
 }

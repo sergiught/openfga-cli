@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"math"
 	"strconv"
 	"strings"
 
@@ -32,6 +33,13 @@ func apiLogActions() []action {
 	}
 }
 
+// apiLogScrolls is the last answer to whether the detail scrolls, and what it
+// was given for.
+type apiLogScrolls struct {
+	total, held, sel, tab, w, h int
+	pretty, gone, scrolls       bool
+}
+
 // apiLogDetailScrolls is whether the request's detail has more than it shows.
 func apiLogDetailScrolls(m Model) bool {
 	// Before the first size nothing is measured.
@@ -42,7 +50,21 @@ func apiLogDetailScrolls(m Model) bool {
 		return false
 	}
 	w, h := m.panelSize()
-	return m.sh.PanelMaxScroll(apiLogsPanel(m, w, h)) > 0
+	// Asked several times a frame, and building the detail to count its rows
+	// is too much work for that.
+	_, total := m.recorder.Since(math.MaxInt)
+	now := apiLogScrolls{total: total, held: m.recorder.Len(), sel: m.apiLogSel, tab: m.apiLogTab, w: w, h: h, pretty: m.apiLogPretty, gone: m.apiLogGone}
+	if c := m.apiLogScrolls; c != nil {
+		now.scrolls = c.scrolls
+		if *c == now {
+			return c.scrolls
+		}
+	}
+	now.scrolls = m.sh.PanelMaxScroll(apiLogsPanel(m, w, h)) > 0
+	if m.apiLogScrolls != nil {
+		*m.apiLogScrolls = now
+	}
+	return now.scrolls
 }
 
 func apiLogsPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {

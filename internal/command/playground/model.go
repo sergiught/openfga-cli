@@ -665,10 +665,11 @@ type Model struct {
 	tupleNameWidths [3]int
 	tuplesDrawn     time.Time
 	// API Logs.
-	apiLogTop  int             // the newest-first place of the list's first row
-	apiLogBody *apiLogRendered // the body the panel last coloured and wrapped
-	apiLogHeld bool            // the panel was pressed, so its request stays
-	apiLogGone bool            // the request being read has left the log
+	apiLogTop     int             // the newest-first place of the list's first row
+	apiLogBody    *apiLogRendered // the body the panel last coloured and wrapped
+	apiLogScrolls *apiLogScrolls
+	apiLogHeld    bool // the panel was pressed, so its request stays
+	apiLogGone    bool // the request being read has left the log
 
 	// Tests: which part of the tree is on screen.
 	testsTree *treeView
@@ -768,28 +769,29 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 	}
 
 	m := Model{
-		cli:          cli,
-		client:       cl,
-		ctx:          ctx,
-		spinner:      sp,
-		sh:           shell.New(),
-		clock:        clock,
-		lastInput:    clock.Now(),
-		section:      secProfiles,
-		apiLogPretty: true,
-		apiLogDrawn:  &apiLogFrame{},
-		apiLogBody:   &apiLogRendered{},
-		apiLogTab:    apiLogTabRespBody,
-		version:      cli.Version,
-		server:       version.Server(),
-		storeID:      storeID,
-		modelID:      modelID,
-		profile:      profile,
-		apiURL:       apiURL,
-		graphCache:   &fga.DiagramCache{},
-		definition:   &definitionCache{},
-		loading:      true,
-		pendingLoads: initialPendingLoads(storeID),
+		cli:           cli,
+		client:        cl,
+		ctx:           ctx,
+		spinner:       sp,
+		sh:            shell.New(),
+		clock:         clock,
+		lastInput:     clock.Now(),
+		section:       secProfiles,
+		apiLogPretty:  true,
+		apiLogDrawn:   &apiLogFrame{},
+		apiLogBody:    &apiLogRendered{},
+		apiLogScrolls: &apiLogScrolls{},
+		apiLogTab:     apiLogTabRespBody,
+		version:       cli.Version,
+		server:        version.Server(),
+		storeID:       storeID,
+		modelID:       modelID,
+		profile:       profile,
+		apiURL:        apiURL,
+		graphCache:    &fga.DiagramCache{},
+		definition:    &definitionCache{},
+		loading:       true,
+		pendingLoads:  initialPendingLoads(storeID),
 		// Generations start at 1, not 0: 0 is reserved as the "untagged"
 		// sentinel (see staleGen) so messages built by tests/code that don't
 		// set a generation are never mistaken for stale. Starting real
