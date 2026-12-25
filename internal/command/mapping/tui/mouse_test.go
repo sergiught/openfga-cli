@@ -218,22 +218,22 @@ func TestClickOnAFooterKeyPressesIt(t *testing.T) {
 
 func TestRegionKeyReadsWhatTheShellMarks(t *testing.T) {
 	for hint, want := range map[string]string{
-		"a add":                  "a",
-		"↵ open":                 "enter",
-		"esc back to list":       "esc",
-		"ctrl+s save":            "ctrl+s",
-		"ctrl+c/q stop":          "ctrl+c",
-		"ctrl+t file/event":      "ctrl+t",
-		"alt+↵ new line":         "alt+enter",
-		"tab next pane":          "tab",
-		"space select":           "space",
-		"/ filter":               "/",
-		"? help":                 "?",
-		"n / esc / enter cancel": "n",
-		"1-4 panes":              "",
-		"↑↓ move":                "",
-		"pgup / pgdown":          "",
-		"":                       "",
+		"a add":             "a",
+		"↵ open":            "enter",
+		"esc back to list":  "esc",
+		"ctrl+s save":       "ctrl+s",
+		"ctrl+c/q stop":     "ctrl+c",
+		"ctrl+t file/event": "ctrl+t",
+		"alt+↵ new line":    "alt+enter",
+		"tab next pane":     "tab",
+		"space select":      "space",
+		"/ filter":          "/",
+		"? help":            "?",
+		"n / esc cancel":    "n",
+		"1-4 panes":         "",
+		"↑↓ move":           "",
+		"pgup / pgdown":     "",
+		"":                  "",
 	} {
 		token := shell.KeyToken(hint)
 		k, ok := regionKey("key:" + token)
@@ -792,16 +792,6 @@ func TestWheelOverTheBars(t *testing.T) {
 	}
 }
 
-// A paste box is the whole pane: there is nothing in it to press.
-func TestAPasteBoxTakesNoClick(t *testing.T) {
-	sess := NewSession(context.Background(), &mapping.Document{}, nil)
-	for _, c := range []component{newEventPaste(sess), newApplyPaste(sess)} {
-		st := newStack(sess, c)
-		_, m := hit.Scan(st.View(60, 10), "", nil)
-		assert.Empty(t, m.IDs(), "%T", c)
-	}
-}
-
 // Focusing a field again clears its error: a click on it must not.
 func TestClickOnTheFocusedFieldKeepsItsError(t *testing.T) {
 	h := narrowWs(t)
@@ -1001,6 +991,8 @@ func TestADialogWithTypedTextSurvivesAClickOutside(t *testing.T) {
 	h.click(1, 1)
 	require.NotNil(t, h.w.overlay, "the text was thrown away")
 	assert.Contains(t, h.view(), "esc discards what you typed")
+	h.clickText("zz")
+	assert.NotContains(t, h.view(), "esc discards what you typed", "a press in the form ends the note")
 }
 
 func TestHoverOnlyTints(t *testing.T) {
@@ -1181,4 +1173,47 @@ func TestPressingARowUnderABlankFilter(t *testing.T) {
 	assert.Equal(t, 1, h.w.stacks[paneRules].Depth(), "the first press only selects")
 	h.clickID("row:rules:1")
 	assert.Equal(t, 2, h.w.stacks[paneRules].Depth(), "the second opens")
+}
+
+// As in the workspace, the first press under a filter being typed keeps it and
+// the second opens.
+func TestAClickOpensAFileUnderAFilter(t *testing.T) {
+	for name, open := range map[string]func(*startHarness){
+		"the start list":   func(*startHarness) {},
+		"the file browser": func(h *startHarness) { h.press("o") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newStartHarness(t, map[string]string{"a.yaml": miniMapping, "b.yaml": miniMapping})
+			open(h)
+			h.press("/")
+			h.typeText("b.")
+			x, y := cellOf(t, h.view(), "b.yaml")
+			h.click(x, y)
+			assert.False(t, h.s.st.FilterTyping())
+			require.Nil(t, h.s.chosen, "the first press only selects")
+			h.click(cellOf(t, h.view(), "b.yaml"))
+			require.NotNil(t, h.s.chosen, "not opened:\n%s", h.view())
+			assert.Equal(t, "b.yaml", filepath.Base(h.s.chosen.path))
+		})
+	}
+}
+
+// A click puts the caret on the letter in a paste box, as in a form.
+func TestAClickPutsTheCaretInAPasteBox(t *testing.T) {
+	for name, open := range map[string]func(*Session) component{
+		"event": func(s *Session) component { return newEventPaste(s) },
+		"apply": func(s *Session) component { return newApplyPaste(s) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, &mapping.Document{}, nil, open)
+			h.send(tea.PasteMsg{Content: "first\nabcdef\nlast"})
+			out, m := hit.Scan(h.st.View(60, 10), "", nil)
+			x, y := cellOf(t, plain(out), "def")
+			at, ok := m.Press(x, y)
+			require.True(t, ok, "nothing to press:\n%s", plain(out))
+			h.st.Press(at)
+			h.typeText("X")
+			assert.Contains(t, plain(h.st.View(60, 10)), "abcXdef")
+		})
+	}
 }

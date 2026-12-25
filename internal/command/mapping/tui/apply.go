@@ -18,6 +18,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
@@ -642,8 +643,10 @@ func (c *applyPaste) typed() bool { return strings.TrimSpace(c.area.Value()) != 
 func (c *applyPaste) View(width, height int) string {
 	c.area.SetWidth(width)
 	c.area.SetHeight(height)
-	return c.area.View()
+	return markArea(c.area)
 }
+
+func (c *applyPaste) press(h hit.Hit) { pressArea(&c.area, h) }
 
 func (c *applyPaste) Keys() []string { return []string{"ctrl+d add", "esc cancel"} }
 

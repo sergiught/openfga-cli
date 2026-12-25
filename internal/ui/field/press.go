@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 
@@ -89,7 +90,7 @@ func (f *Form) pressField(i int, h hit.Hit) tea.Cmd {
 	case fl.kind == kindArea:
 		top := fl.area.ScrollYOffset()
 		fl.entered = true
-		place = func() { fl.caretToCell(top, top+row, col) }
+		place = func() { CaretToCell(&fl.area, top, top+row, col) }
 	default:
 		place = func() {
 			fl.update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
@@ -162,25 +163,25 @@ func (f *Field) letterAt(col int) int {
 	return pos
 }
 
-// caretToCell puts an area's caret on cell col of wrapped row line, with the
+// CaretToCell puts an area's caret on cell col of wrapped row line, with the
 // area still showing the rows from top.
-func (f *Field) caretToCell(top, line, col int) {
-	at := func() [2]int { return [2]int{f.area.Line(), f.area.LineInfo().RowOffset} }
-	f.area.MoveToBegin()
+func CaretToCell(a *textarea.Model, top, line, col int) {
+	at := func() [2]int { return [2]int{a.Line(), a.LineInfo().RowOffset} }
+	a.MoveToBegin()
 	// Down to the last row on screen first, so the way back up does not scroll.
 	row := 0
-	for row < top+f.area.Height()-1 {
+	for row < top+a.Height()-1 {
 		before := at()
-		if f.area.CursorDown(); at() == before {
+		if a.CursorDown(); at() == before {
 			break
 		}
 		row++
 	}
 	for ; row > line; row-- {
-		f.area.CursorUp()
+		a.CursorUp()
 	}
-	info := f.area.LineInfo()
-	text := []rune(strings.Split(f.area.Value(), "\n")[f.area.Line()])
+	info := a.LineInfo()
+	text := []rune(strings.Split(a.Value(), "\n")[a.Line()])
 	pos, end := info.StartColumn, len(text)
 	if info.RowOffset+1 < info.Height {
 		end = info.StartColumn + info.Width - 1
@@ -190,7 +191,7 @@ func (f *Field) caretToCell(top, line, col int) {
 			break
 		}
 	}
-	f.area.SetCursorColumn(pos)
+	a.SetCursorColumn(pos)
 }
 
 // Wheel scrolls a form taller than its height by rows, without moving the

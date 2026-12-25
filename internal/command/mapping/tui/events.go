@@ -8,11 +8,13 @@ import (
 
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/mapping/auth0"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
@@ -314,8 +316,10 @@ func (c *eventPaste) typed() bool { return strings.TrimSpace(c.area.Value()) != 
 func (c *eventPaste) View(width, height int) string {
 	c.area.SetWidth(width)
 	c.area.SetHeight(height)
-	return c.area.View()
+	return markArea(c.area)
 }
+
+func (c *eventPaste) press(h hit.Hit) { pressArea(&c.area, h) }
 
 func (c *eventPaste) Keys() []string { return []string{"ctrl+d accept", "esc cancel"} }
 
@@ -324,6 +328,20 @@ func (c *eventPaste) heading() (string, string) {
 }
 
 func (c *eventPaste) typing() bool { return true }
+
+// markArea is a paste box as a region, once it has text to put a caret in.
+func markArea(a textarea.Model) string {
+	if a.Value() == "" {
+		return a.View()
+	}
+	return hit.Mark("field:paste:0", a.View())
+}
+
+// pressArea puts a paste box's caret on the pressed cell.
+func pressArea(a *textarea.Model, h hit.Hit) {
+	gutter := lipgloss.Width(a.View()) - a.Width()
+	field.CaretToCell(a, a.ScrollYOffset(), a.ScrollYOffset()+h.Y, h.X-gutter)
+}
 
 // eventFile reads a sample event from a JSON file.
 type eventFile struct {

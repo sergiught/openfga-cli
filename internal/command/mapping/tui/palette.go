@@ -169,27 +169,33 @@ func (w *workspace) choose() tea.Cmd {
 		return nil
 	}
 	w.pal = nil
+	// A filter being typed is kept first, or an action's key would be typed
+	// into it. enter and esc are the filter's own.
+	var kept tea.Cmd
+	if w.stacks[w.active].FilterTyping() && value != "key:enter" && value != "key:esc" {
+		kept = w.key(tea.KeyPressMsg{Code: tea.KeyEnter})
+	}
 	kind, what, _ := strings.Cut(value, ":")
 	switch kind {
 	case "nav":
 		i, _ := strconv.Atoi(what)
-		return w.show(pane(i))
+		return tea.Batch(kept, w.show(pane(i)))
 	case "rule":
 		i, _ := strconv.Atoi(what)
 		w.previewUp = false
-		return w.jump(Jump{Rule: i})
+		return tea.Batch(kept, w.jump(Jump{Rule: i}))
 	}
 	k, ok := regionKey(value)
 	if !ok {
-		return nil
+		return kept
 	}
 	// The action is the pane's, wherever the keys were.
 	w.focus = shell.FocusPanel
 	if what == "?" {
 		w.openHelp()
-		return nil
+		return kept
 	}
-	return w.key(k)
+	return tea.Batch(kept, w.key(k))
 }
 
 // drawPalette sets the command bar, and the menu over it while it is open.

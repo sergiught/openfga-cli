@@ -68,6 +68,10 @@ func pressComponent(c component, h hit.Hit) (ClickResult, tea.Cmd) {
 		}
 		return ClickNothing, nil
 	}
+	if p, ok := c.(interface{ press(hit.Hit) }); ok {
+		p.press(h)
+		return ClickMoved, nil
+	}
 	if f := formOf(c); f != nil {
 		if cmd, ok := f.Press(h); ok {
 			// What a key to the form leads to, a press on it does too.
@@ -202,6 +206,7 @@ func (w *workspace) press(m tea.MouseClickMsg) tea.Cmd {
 	if w.pal != nil {
 		return w.pressPalette(h)
 	}
+	w.kept = false // a press ends the note, as a key does
 	_, st := w.shown()
 	typing := st.FilterTyping()
 	// The filter field starts the typing wherever the keys are, and does no
@@ -406,12 +411,17 @@ func (h *startScreen) press(m tea.MouseClickMsg) tea.Cmd {
 		h.help = false
 	case h.help:
 	case strings.HasPrefix(at.ID, "row:") || strings.HasPrefix(at.ID, "field:") || strings.HasPrefix(at.ID, "fill:"):
+		accept := h.st.FilterTyping() // kept by the press, as in pressStack
 		res, cmd, out := h.st.Press(at)
 		done := h.finish(cmd, out)
+		enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+		if accept && h.st.FilterTyping() {
+			done = tea.Batch(done, h.Update(enter))
+		}
 		if res != ClickAgain {
 			return done
 		}
-		return tea.Batch(done, h.Update(tea.KeyPressMsg{Code: tea.KeyEnter}))
+		return tea.Batch(done, h.Update(enter))
 	default:
 		if area, ok := h.sh.Regions().Area(m.X, m.Y); ok {
 			h.drag = area.ID

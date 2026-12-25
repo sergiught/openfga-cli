@@ -387,3 +387,27 @@ func TestThePaletteIsATitledMenuWithItsKeysAtTheRight(t *testing.T) {
 	assert.Contains(t, screen, "Go to or run ╱")
 	assert.Regexp(t, `Check +2 +│`, screen)
 }
+
+// An action picked from the menu while a "/" filter is being typed keeps the
+// filter and is not typed into it.
+func TestTheMenuKeepsAFilterBeforeItActs(t *testing.T) {
+	for _, value := range []string{"key:ctrl+b", "key:?", "nav:" + strconv.Itoa(int(paneCheck)), "rule:1"} {
+		t.Run(value, func(t *testing.T) {
+			h := openIn(t, [2]int{150, 42}, func(h *wsHarness) { h.press("/"); h.typeText("rem") })
+			h.press("ctrl+k")
+			at := slices.Index(h.paletteValues(), value)
+			require.GreaterOrEqual(t, at, 0, "no row %q", value)
+			h.press("ctrl+k", "ctrl+k")
+			for range at {
+				h.press("down")
+			}
+			h.press("enter")
+			require.Nil(t, h.w.pal)
+			assert.False(t, h.w.stacks[paneRules].FilterTyping())
+			if value != "rule:1" { // the jump to a rule starts its list afresh
+				hub := h.w.stacks[paneRules].items[0].(*rulesHub)
+				assert.Equal(t, "rem", hub.list.Model.FilterValue())
+			}
+		})
+	}
+}
