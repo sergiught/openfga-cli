@@ -2,6 +2,7 @@ package playground
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -10,6 +11,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/optimize"
 	"github.com/sergiught/openfga-cli/internal/optimize/bench"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // benchIterations is the timed-check count per benchmark run; the CLI default
@@ -49,6 +51,8 @@ type optimizer struct {
 	profile *bench.Result                 // last Shift-B result
 	err     string                        // inline error for the current view
 	cursor  int                           // selected row in the current view
+	top     int                           // first line in view, while held
+	held    bool                          // the wheel or a press put the view there
 	safeN   int                           // number of safe rewrites found by Analyze (for the hint)
 
 	// Review view (o).
@@ -157,9 +161,11 @@ func (m *Model) openBench() tea.Cmd {
 	if rep, err := optimize.Analyze(lm.Proto); err == nil && rep.Rewrite != nil {
 		m.opt.safeN = len(rep.Rewrite.Applied)
 	}
+	if m.opt.view != optBench { // running again keeps the selection
+		m.opt.cursor, m.opt.held = 0, false
+	}
 	m.opt.view = optBench
 	m.opt.profile = nil
-	m.opt.cursor = 0
 	return m.startBench(optKindProfile, lm.Proto, nil)
 }
 
@@ -219,10 +225,38 @@ func (m *Model) moveOptCursor(d int) {
 	n := len(denyRows(m.opt.profile))
 	if m.opt.view == optReview {
 		n = len(m.opt.rows) + len(m.opt.gated) + len(m.opt.advice)
+	}
+	m.opt.held = false
+	c := max(0, min(m.opt.cursor+d, n-1))
+	// What is known of the selected row only goes with a change of row, and a
+	// run with no rows yet leaves the selection for its result.
+	if n == 0 || c == m.opt.cursor {
+		return
+	}
+	m.opt.cursor = c
+	if m.opt.view == optReview {
 		m.opt.selBench = nil
 		m.opt.err, m.opt.errNoGraph = "", false
 	}
-	m.opt.cursor = max(0, min(m.opt.cursor+d, n-1))
+}
+
+// pressOpt answers a press on a line of an optimizer view: the line is
+// selected, and a press on its check mark does what space does there. The view
+// stays where it is under the pointer.
+func (m Model) pressOpt(do string) (tea.Model, tea.Cmd) {
+	kind, arg, _ := strings.Cut(do, ":")
+	i, err := strconv.Atoi(arg)
+	if err != nil {
+		return m, nil
+	}
+	_, top := m.optView()
+	m.focus, m.panelFocus = shell.FocusPanel, false
+	m.moveOptCursor(i - m.opt.cursor)
+	m.opt.top, m.opt.held = top, true
+	if kind == "opt-accept" {
+		return m.sendKey("space")
+	}
+	return m, nil
 }
 
 // handleOptBench applies a finished benchmark. The slot is freed first, as for
@@ -247,7 +281,7 @@ func (m *Model) handleOptBench(msg optBenchMsg) {
 			m.opt.err, m.opt.errNoGraph = errStr(msg.err), false
 		default:
 			m.opt.profile = msg.result
-			m.opt.cursor = 0
+			m.opt.cursor = max(0, min(m.opt.cursor, len(denyRows(msg.result))-1))
 		}
 	case optKindSelection:
 		switch {

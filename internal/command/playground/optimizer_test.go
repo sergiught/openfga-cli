@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -29,6 +30,8 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
+
+var regionMarks = regexp.MustCompile("\x1b\\[[0-9;]*z")
 
 const noGraphDSL = "model\n  schema 1.1\n\ntype user\n\ntype kt\n  relations\n" +
 	"    define parent: [kt]\n    define member: [user] or both from parent\n" +
@@ -422,10 +425,8 @@ func TestOptimizer_ProfileWindowCentresAndLabels(t *testing.T) {
 			t.Fatalf("window = %v, want r05..r09", rows)
 		}
 		out := ansi.Strip(strings.Join(lines, "\n"))
-		for _, want := range []string{"… 5 above", "… 2 below"} {
-			if !strings.Contains(out, want) {
-				t.Errorf("missing %q:\n%s", want, out)
-			}
+		if !strings.Contains(out, "▐") {
+			t.Errorf("no scrollbar over a cut table:\n%s", out)
 		}
 		return
 	}
@@ -1289,6 +1290,7 @@ func TestOptimizer_SelectedRowIsTinted(t *testing.T) {
 		m.focus = shell.FocusPanel
 		for _, l := range strings.Split(m.optimizerBody(120, 30), "\n") {
 			if strings.Contains(l, "┃") {
+				l = regionMarks.ReplaceAllString(l, "") // gone before the terminal sees them
 				rows++
 				if !strings.HasPrefix(l, fill) {
 					t.Errorf("%s: the selected row has no fill: %q", name, l)

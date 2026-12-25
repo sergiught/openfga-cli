@@ -2,7 +2,9 @@ package playground
 
 import (
 	"fmt"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -12,9 +14,11 @@ import (
 	"github.com/sergiught/openfga-cli/internal/optimize/bench"
 	"github.com/sergiught/openfga-cli/internal/optimize/benchfmt"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 // denyRows returns a profile's deny checks, most reads first, then by name.
@@ -37,29 +41,131 @@ func denyRows(r *bench.Result) []bench.CheckResult {
 	return rows
 }
 
-// optimizerBody renders the active optimizer view into a w×h pane.
-func (m Model) optimizerBody(w, h int) string {
-	if m.opt.view == optReview {
-		return m.reviewBody(w, h)
+// optDoc is an optimizer view before it is cut to its pane: lines that stay
+// at the top, lines that scroll, and lines that stay at the foot.
+type optDoc struct {
+	head, body, foot []string
+	rows             []int // for each line of body, the row it selects, or -1
+	cur              int   // the line of body with the selection, or -1
+}
+
+// add puts lines that select nothing under the ones there.
+func (d *optDoc) add(lines ...string) {
+	for _, l := range lines {
+		d.body, d.rows = append(d.body, l), append(d.rows, -1)
 	}
-	var lines []string
+}
+
+// addRow puts the line of row i under the ones there.
+func (d *optDoc) addRow(l string, i int, selected bool) {
+	if selected {
+		d.cur = len(d.body)
+	}
+	d.body, d.rows = append(d.body, l), append(d.rows, i)
+}
+
+// room is how many lines of the body fit in h.
+func (d optDoc) room(h int) int { return max(1, h-len(d.head)-len(d.foot)) }
+
+// start is the first line of the body in view: where it is held, else around
+// the selection.
+func (d optDoc) start(o optimizer, h int) int {
+	top := d.cur - d.room(h)/2
+	if o.held {
+		top = o.top
+	}
+	return max(0, min(top, len(d.body)-d.room(h)))
+}
+
+// optDocFor is the active view for a w×h pane.
+func (m Model) optDocFor(w, h int) optDoc {
+	if m.opt.view == optReview {
+		return m.reviewDoc(w)
+	}
+	msg := ""
 	switch {
 	case m.opt.running:
-		lines = []string{m.spinner.View() + fmt.Sprintf(" benchmarking… (synthesized tuples, %d runs)", benchIterations)}
+		msg = m.spinner.View() + fmt.Sprintf(" benchmarking… (synthesized tuples, %d runs)", benchIterations)
 	case m.opt.errNoGraph:
-		lines = []string{style.Warn.Render(m.opt.err)}
+		msg = style.Warn.Render(m.opt.err)
 	case m.opt.err != "":
-		lines = []string{style.Failure.Render(m.opt.err)}
+		msg = style.Failure.Render(m.opt.err)
 	case m.opt.profile != nil:
-		lines = m.profileLines(w, h)
+		return m.profileDoc(w, h)
 	}
-	for i, l := range lines {
-		lines[i] = ansi.Truncate(l, w, "…")
+	d := optDoc{cur: -1}
+	d.add(msg)
+	return d
+}
+
+// optView is the active view as it is on screen, and its first line in view.
+func (m Model) optView() (optDoc, int) {
+	w, h := m.contentSize()
+	d := m.optDocFor(w, h)
+	return d, d.start(m.opt, h)
+}
+
+// scrollOpt moves the view by rows and leaves the selection where it is.
+func (m *Model) scrollOpt(rows int) {
+	_, h := m.contentSize()
+	d, top := m.optView()
+	m.opt.top, m.opt.held = max(0, min(top+rows, len(d.body)-d.room(h))), true
+}
+
+// dragOpt puts the scrollbar's thumb at row y of it.
+func (m *Model) dragOpt(y int) {
+	_, h := m.contentSize()
+	d, _ := m.optView()
+	m.opt.top, m.opt.held = widget.ScrollAt(y, d.room(h), len(d.body)), true
+}
+
+// optLines cuts a view to its w×h pane and marks what can be pressed.
+func (m Model) optLines(d optDoc, w, h int) []string {
+	room, start := d.room(h), d.start(m.opt, h)
+	rw := w
+	var bar []string
+	if len(d.body) > room {
+		rw = max(1, w-2)
+		bar = strings.Split(widget.Scrollbar(room, len(d.body), start), "\n")
 	}
-	return strings.Join(lines, "\n")
+	var out []string
+	for _, l := range d.head {
+		out = append(out, ansi.Truncate(l, w, "…"))
+	}
+	for i := start; i < min(len(d.body), start+room); i++ {
+		l := ansi.Truncate(d.body[i], rw, "…")
+		pad := strings.Repeat(" ", max(0, rw-lipgloss.Width(l)))
+		if i == d.cur {
+			l, pad = m.selFill(l, rw), ""
+		}
+		if d.rows[i] >= 0 {
+			l = hit.Mark("do:opt-row:"+strconv.Itoa(d.rows[i]), l+pad)
+			pad = ""
+		}
+		if bar != nil {
+			l += pad + " " + hit.Area("scrollbar:opt", bar[i-start])
+		}
+		out = append(out, l)
+	}
+	for _, l := range d.foot {
+		out = append(out, ansi.Truncate(l, w, "…"))
+	}
+	return out
+}
+
+// optimizerBody renders the active optimizer view into a w×h pane.
+func (m Model) optimizerBody(w, h int) string {
+	body := strings.Join(m.optLines(m.optDocFor(w, h), w, h), "\n")
+	// Padded, so the wheel works past the end of a line too.
+	return hit.Area("scroll:opt", lipgloss.NewStyle().Width(w).Render(body))
 }
 
 func (m Model) profileLines(w, h int) []string {
+	return m.optLines(m.profileDoc(w, h), w, h)
+}
+
+// profileDoc is the benchmark: its totals over a table of the deny checks.
+func (m Model) profileDoc(w, h int) optDoc {
 	r := m.opt.profile
 	head := []string{benchfmt.Plural(r.TupleCount, "tuple"), benchfmt.Plural(len(r.Checks), "check")}
 	if r.Source != "" {
@@ -68,19 +174,20 @@ func (m Model) profileLines(w, h int) []string {
 	if r.Iterations > 0 {
 		head = append(head, benchfmt.Plural(r.Iterations, "run"))
 	}
-	lines := []string{paneHeading(strings.Join(head, " · ")), ""}
-	lines = append(lines, benchfmt.Totals(r)...)
-	lines = append(lines, "", paneHeading("Most expensive deny checks"))
+	d := optDoc{cur: -1, head: []string{paneHeading(strings.Join(head, " · ")), ""}}
+	d.head = append(d.head, benchfmt.Totals(r)...)
+	d.head = append(d.head, "", paneHeading("Most expensive deny checks"))
 
-	foot := []string{style.Faint.Render("in-process, indicative only")}
+	d.foot = []string{style.Faint.Render("in-process, indicative only")}
 	if m.opt.safeN > 0 {
-		foot = append([]string{style.Success.Render(icons.ASCII("●")) + fmt.Sprintf(" %s available — press o to review",
-			benchfmt.Plural(m.opt.safeN, "safe rewrite"))}, foot...)
+		d.foot = append([]string{style.Success.Render(icons.ASCII("●")) + fmt.Sprintf(" %s available — ",
+			benchfmt.Plural(m.opt.safeN, "safe rewrite")) + hit.Mark("key:o", "press o to review")}, d.foot...)
 	}
 
 	rows := denyRows(r)
 	if len(rows) == 0 {
-		return append(append(lines, style.Faint.Render("  no deny checks")), foot...)
+		d.add(style.Faint.Render("  no deny checks"))
+		return d
 	}
 	names := make([]string, len(rows))
 	nameW, maxReads := len("CHECK"), int64(1)
@@ -89,58 +196,87 @@ func (m Model) profileLines(w, h int) []string {
 		nameW = max(nameW, lipgloss.Width(names[i]))
 		maxReads = max(maxReads, c.Before.Reads)
 	}
-	nameW = min(nameW, max(10, w/2-8))
-	const numW = 6 + 2 + 10 + 2 + 7
-	barW := max(0, w-1-nameW-2-numW-2)
 
-	cell := func(name, reads, disp, p50 string) string {
-		name = ansi.Truncate(name, nameW, "…")
-		return fmt.Sprintf(" %s%s  %6s  %10s  %7s", name, strings.Repeat(" ", nameW-lipgloss.Width(name)), reads, disp, p50)
+	// A short pane gives up its blank lines before its rows.
+	if h-len(d.head)-1-len(d.foot) < 3 {
+		d.head = slices.DeleteFunc(d.head, func(l string) bool { return l == "" })
 	}
-	lines = append(lines, style.Faint.Render(cell("CHECK", "READS", "DISPATCHES", "P50 ms")))
+	// With no room for rows between them, the totals and the footer scroll too.
+	short := h-len(d.head)-1-len(d.foot) < 3
+	tw := w
+	if short || len(rows) > h-len(d.head)-1-len(d.foot) {
+		tw -= 2 // the scrollbar's
+	}
 
-	// Rows that fit between the header block and the footer; when they do not
-	// all fit, two lines are kept for "… N above" / "… N below".
-	avail := max(1, h-len(lines)-len(foot))
-	if len(rows) > avail {
-		avail = max(1, avail-2)
+	// A column goes before a name is cut: dispatches first, then the time.
+	type col struct {
+		title string
+		w     int
+		of    func(bench.Metrics) string
 	}
-	cur := max(0, min(m.opt.cursor, len(rows)-1))
-	start := max(0, min(cur-avail/2, len(rows)-avail))
-	end := min(len(rows), start+avail)
-	if start > 0 {
-		lines = append(lines, style.Faint.Render(fmt.Sprintf("  … %d above", start)))
+	cols := []col{
+		{"READS", 6, func(b bench.Metrics) string { return fmt.Sprint(b.Reads) }},
+		{"DISPATCHES", 10, func(b bench.Metrics) string { return benchfmt.Dispatch(b.Dispatches) }},
+		{"P50 ms", 7, func(b bench.Metrics) string { return fmt.Sprintf("%.2f", b.P50Ms) }},
 	}
-	for i := start; i < end; i++ {
-		c := rows[i]
-		l := cell(names[i], fmt.Sprint(c.Before.Reads), benchfmt.Dispatch(c.Before.Dispatches), fmt.Sprintf("%.2f", c.Before.P50Ms))
-		if i == cur {
-			l = selBar() + strings.TrimPrefix(l, " ")
+	numW := func() (n int) {
+		for _, c := range cols {
+			n += 2 + c.w
 		}
+		return n
+	}
+	for _, drop := range []string{"DISPATCHES", "P50 ms"} {
+		if 2+nameW+numW() > tw {
+			cols = slices.DeleteFunc(cols, func(c col) bool { return c.title == drop })
+		}
+	}
+	nameW = min(nameW, max(1, tw-2-numW()))
+	barW := max(0, tw-2-nameW-numW()-2)
+
+	line := func(lead, name string, value func(col) string) string {
+		name = ansi.Truncate(name, nameW, "…")
+		l := lead + name + strings.Repeat(" ", max(0, nameW-lipgloss.Width(name)))
+		for _, c := range cols {
+			l += fmt.Sprintf("  %*s", c.w, value(c))
+		}
+		return l
+	}
+	d.head = append(d.head, style.TableHeader.Render(line("  ", "CHECK", func(c col) string { return c.title })))
+	foot := d.foot
+	if short { // foot is put back under the rows
+		d.add(d.head...)
+		d.head, d.foot = nil, nil
+	}
+
+	cur := max(0, min(m.opt.cursor, len(rows)-1))
+	for i, c := range rows {
+		lead := "  "
+		if i == cur {
+			lead = selBar() + " "
+		}
+		l := line(lead, names[i], func(col col) string { return col.of(c.Before) })
 		if bar := viz.Bar(float64(c.Before.Reads)/float64(maxReads), barW); bar != "" {
 			l += "  " + bar
 		}
-		if i == cur {
-			l = m.selFill(l, w)
-		}
-		lines = append(lines, l)
+		d.addRow(l, i, i == cur)
 	}
-	if below := len(rows) - end; below > 0 {
-		lines = append(lines, style.Faint.Render(fmt.Sprintf("  … %d below", below)))
+	if short {
+		d.add(foot...)
 	}
-	return append(lines, foot...)
+	return d
 }
 
 // reviewBody renders the review view: checklist of safe rewrites (with the
 // advice below it); the panel holds the row's detail or the selection
 // benchmark.
 func (m Model) reviewBody(w, h int) string {
-	o := m.opt
-	lw := w
-	cur := max(0, o.cursor)
+	return strings.Join(m.optLines(m.reviewDoc(w), w, h), "\n")
+}
 
-	var lines []string
-	curLine := -1 // no row to select
+func (m Model) reviewDoc(lw int) optDoc {
+	o := m.opt
+	cur := max(0, o.cursor)
+	d := optDoc{cur: -1}
 	applied := o.appliedKeys()
 	switch {
 	case len(o.rows) > 0:
@@ -148,81 +284,61 @@ func (m Model) reviewBody(w, h int) string {
 		if n := len(applied); n != len(o.accepted) {
 			head += fmt.Sprintf(" (%d apply)", n)
 		}
-		lines = append(lines, paneHeading(head))
+		d.add(paneHeading(head))
 		for i, f := range o.rows {
 			f := displayFinding(f)
 			box := "[ ]"
 			if o.accepted[o.keys[i]] {
-				box = "[✓]"
+				box = icons.ASCII("[✓]")
 			}
-			l := box + " " + f.Type + "#" + f.Relation + " " + f.ID
+			// The mark and the cell beside it are the thing to press.
+			box = hit.Mark("do:opt-accept:"+strconv.Itoa(i), box+" ")
+			l := box + f.Type + "#" + f.Relation + " " + f.ID
 			dep := o.accepted[o.keys[i]] && !applied[o.keys[i]]
 			if dep {
 				const suffix = " depends on a rejected rewrite"
-				l = ansi.Truncate(l, max(0, lw-lipgloss.Width(suffix)), "…") + suffix
+				// The gutter and the scrollbar take their cells too.
+				l = ansi.Truncate(l, max(0, lw-4-lipgloss.Width(suffix)), "…") + suffix
 			}
-			lines = append(lines, o.reviewRow(l, i == cur, dep))
-			if i == cur {
-				curLine = len(lines) - 1
-			}
+			d.addRow(o.reviewRow(l, i == cur, dep), i, i == cur)
 		}
 	case o.report != nil && o.report.Blocked != "":
-		lines = append(lines, strings.Split(ansi.Wrap(style.Warn.Render(o.report.Blocked), max(1, lw), ""), "\n")...)
+		d.add(strings.Split(ansi.Wrap(style.Warn.Render(o.report.Blocked), max(1, lw), ""), "\n")...)
 	case o.report != nil && len(o.advice) == 0 && len(o.gated) == 0:
-		lines = append(lines, style.Faint.Render("Nothing to optimize"))
+		d.add(style.Faint.Render("Nothing to optimize"))
 	case o.report != nil && len(o.gated) == 0:
-		lines = append(lines, wrapLines(style.Faint.Render("No safe rewrites — nothing to change automatically"), lw)...)
+		d.add(wrapLines(style.Faint.Render("No safe rewrites — nothing to change automatically"), lw)...)
 	}
 	if len(o.gated) > 0 {
-		if len(lines) > 0 {
-			lines = append(lines, "")
+		if len(d.body) > 0 {
+			d.add("")
 		}
-		lines = append(lines, paneHeading(fmt.Sprintf("Derived, not applied · %d", len(o.gated))))
+		d.add(paneHeading(fmt.Sprintf("Derived, not applied · %d", len(o.gated))))
 		for i, g := range o.gated {
 			g := displayFinding(g.Finding)
-			sel := len(o.rows)+i == cur
-			lines = append(lines, o.reviewRow("    "+g.Type+"#"+g.Relation+" "+g.ID+" (not applied)", sel, true))
-			if sel {
-				curLine = len(lines) - 1
-			}
+			n := len(o.rows) + i
+			d.addRow(o.reviewRow("    "+g.Type+"#"+g.Relation+" "+g.ID+" (not applied)", n == cur, true), n, n == cur)
 		}
 	}
 	adv := len(o.rows) + len(o.gated)
 	if len(o.advice) > 0 {
-		if len(lines) > 0 {
-			lines = append(lines, "")
+		if len(d.body) > 0 {
+			d.add("")
 		}
-		lines = append(lines, paneHeading(fmt.Sprintf("Worth a look · %d", len(o.advice))))
-		lines = append(lines, wrapLines(style.Faint.Render("can't be rewritten safely — select one for details"), lw)...)
+		d.add(paneHeading(fmt.Sprintf("Worth a look · %d", len(o.advice))))
+		d.add(wrapLines(style.Faint.Render("can't be rewritten safely — select one for details"), lw)...)
 		for i, f := range o.advice {
 			f := displayFinding(f)
-			lines = append(lines, o.reviewRow(f.ID+" "+f.Type+"#"+f.Relation, adv+i == cur, false))
-			if adv+i == cur {
-				curLine = len(lines) - 1
-			}
-		}
-	}
-	// Window the list around the cursor.
-	if h < 1 {
-		lines = nil
-	} else if len(lines) > h {
-		start := max(0, min(curLine-h/2, len(lines)-h))
-		lines = lines[start : start+h]
-		curLine -= start
-	}
-	for i, l := range lines {
-		lines[i] = ansi.Truncate(l, lw, "…")
-		if i == curLine {
-			lines[i] = m.selFill(l, lw)
+			d.addRow(o.reviewRow(f.ID+" "+f.Type+"#"+f.Relation, adv+i == cur, false), adv+i, adv+i == cur)
 		}
 	}
 
 	// With no panel beside it, what a run says would be a tab away.
 	if m.splitNarrow() && (o.running || o.err != "") {
 		_, card := m.reviewCard(cur)
-		lines = append(wrapLines(card, lw), lines...)
+		d.head = wrapLines(card, lw)
 	}
-	return strings.Join(lines, "\n")
+	return d
 }
 
 func reviewPanel(m Model, w, _ int) *shell.Panel {

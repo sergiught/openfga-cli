@@ -169,10 +169,10 @@ func modelWheel(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool) {
 		if h.ID == "scroll:editor" || h.ID == "scrollbar:editor" {
 			m.wheelEditor(rows)
 		}
+	case m.opt.view != optNone && (h.ID == "scroll:opt" || h.ID == "scrollbar:opt"):
+		m.scrollOpt(rows)
 	case kind == "list" || kind == "scrollbar" && h.ID != "scrollbar:definition":
 		return m, nil, false
-	case m.opt.view != optNone:
-		m.moveOptCursor(rows / wheelRows)
 	case h.ID == "scroll:graph":
 		return handled(m.scrollGraph(rows))
 	case h.ID == "scroll:definition" || h.ID == "scrollbar:definition":
@@ -304,14 +304,17 @@ func modelActions() []action {
 		{shown: "↑↓", label: "move", when: func(m Model) bool { return m.opt.view == optReview }, group: optGroup, help: [2]string{"↑↓ j/k", "move"}},
 		{group: optGroup, help: [2]string{"pgup/pgdn g/G home/end", "page / jump"}},
 		{key: "space", label: "accept", name: "Accept the rewrite", when: reviewing, group: optGroup, help: [2]string{"space", "review: accept a rewrite"}},
-		{key: "a", label: "all", title: "Accept all", name: "Accept all rewrites", words: "clear done", at: inTitle, main: true, when: reviewing, group: optGroup, help: [2]string{"a", "review: accept / clear all"}},
-		{key: "w", label: "write new model", title: "Write", name: "Write the new model", words: "save apply", at: inTitle, asks: true, when: picked, group: optGroup, help: [2]string{"w", "review: write new model"}},
+		{key: "a", label: "all", title: "Accept all", name: "Accept all rewrites", words: "done", at: inTitle, when: func(m Model) bool { return reviewing(m) && !allAccepted(m) }, group: optGroup, help: [2]string{"a", "review: accept / clear all"}},
+		{key: "a", label: "all", title: "Clear all", name: "Clear all rewrites", words: "accept none", at: inTitle, when: func(m Model) bool { return reviewing(m) && allAccepted(m) }, group: optGroup},
+		{key: "w", label: "write new model", title: "Write", name: "Write the new model", words: "save apply", at: inTitle, main: true, asks: true, when: picked, group: optGroup, help: [2]string{"w", "review: write new model"}},
 		{key: "B", label: "benchmark selection", name: "Benchmark the selection", when: picked, group: optGroup, help: [2]string{"B", "review: benchmark selection; bench: re-run"}},
 		{key: "o", label: "optimize", name: "Review the optimizations", words: "rewrite", when: func(m Model) bool { return benching(m) && hasModel(m) }, group: optGroup, help: [2]string{"o", "review optimizations"}},
-		{key: "B", label: "re-run", title: "Run again", name: "Run the benchmark again", at: inTitle, main: true, when: benching},
+		{key: "B", label: "re-run", title: "Run again", name: "Run the benchmark again", at: inTitle, main: true, when: func(m Model) bool { return benching(m) && !m.opt.running }},
+		// Leaving the view is what stops a run.
+		{key: "esc", label: "stop", name: "Stop the benchmark", words: "cancel back", at: inTitle, main: true, when: benchRunning},
 		{shown: "↑↓", label: "move", when: benching},
 		{key: "v", label: "graph view", name: "Switch graph view", words: "cost diagram", group: optGroup, help: [2]string{"v", "switch graph view (closes the optimizer)"}, when: func(m Model) bool { return !inEditor(m) && m.opt.view != optNone && len(m.graph.Types) > 0 }},
-		{key: "esc", label: "back to graph", name: "Back to the graph", words: "close", when: func(m Model) bool { return !inEditor(m) && m.opt.view != optNone }, group: optGroup, help: [2]string{"esc", "back to graph"}},
+		{key: "esc", label: "back to graph", name: "Back to the graph", words: "close", when: func(m Model) bool { return !inEditor(m) && m.opt.view != optNone && !benchRunning(m) }, group: optGroup, help: [2]string{"esc", "back to graph"}},
 	}
 }
 
@@ -363,6 +366,10 @@ func dropTyped(m Model) Model {
 }
 
 func reviewing(m Model) bool { return !m.editorOpen && m.opt.view == optReview && len(m.opt.keys) > 0 }
+
+func benchRunning(m Model) bool { return benching(m) && m.opt.running }
+
+func allAccepted(m Model) bool { return len(m.opt.accepted) == len(m.opt.keys) }
 
 // picked is whether the accepted rewrites change the model: with none there is
 // nothing to write or to measure.

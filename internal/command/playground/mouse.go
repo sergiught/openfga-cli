@@ -122,6 +122,9 @@ func (m Model) pressOwn(do string) (tea.Model, tea.Cmd) {
 	if at, ok := strings.CutPrefix(do, "tuple:"); ok {
 		return m.pressTuple(at)
 	}
+	if strings.HasPrefix(do, "opt-") {
+		return m.pressOpt(do)
+	}
 	// A button whose action no key does.
 	if name, ok := strings.CutPrefix(do, "action:"); ok {
 		for _, a := range m.actions() {
@@ -280,6 +283,7 @@ type dragState struct {
 	tree             bool   // the tests tree's scrollbar
 	definition       bool   // the scrollbar under the diagram
 	editor           bool   // the DSL editor's scrollbar
+	opt              bool   // an optimizer view's scrollbar
 	card             string // the diagram card pressed, "" for none
 	section          section
 	x, y, panX, panY int
@@ -310,6 +314,9 @@ func (m Model) pressArea(x, y int) (tea.Model, tea.Cmd) {
 	case h.ID == "scrollbar:editor":
 		m.dragEditor(h.Y)
 		m.drag = &dragState{editor: true, section: m.section, y: y - h.Y}
+	case h.ID == "scrollbar:opt":
+		m.dragOpt(h.Y)
+		m.drag = &dragState{opt: true, section: m.section, y: y - h.Y}
 	case strings.HasPrefix(h.ID, "scrollbar:"):
 		if l := m.listNamed(strings.TrimPrefix(h.ID, "scrollbar:")); l != nil {
 			l.ScrollTo(h.Y)
@@ -368,6 +375,10 @@ func (m Model) handleMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 		if m.editorOpen {
 			m.dragEditor(msg.Y - d.y)
 		}
+		return m, nil
+	}
+	if d.opt {
+		m.dragOpt(msg.Y - d.y)
 		return m, nil
 	}
 	if d.list != nil {
