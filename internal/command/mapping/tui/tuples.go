@@ -188,11 +188,11 @@ func (c *tupleList) Keys() []string {
 // otherwise drawn identically.
 func (c *tupleList) heading() (string, string) {
 	if !c.at.InIter {
-		return "Tuples", "the relationships this rule writes or deletes"
+		return "Tuples", "The relationships this rule writes or deletes"
 	}
-	sub := "written once for each item in the list"
+	sub := "Written once for each item in the list"
 	if r := c.s.rule(c.at.Rule); r != nil && r.Iterator != nil && r.Iterator.Source != "" {
-		sub = "written once for each item in " + style.SanitizeTerminal(r.Iterator.Source)
+		sub = "Written once for each item in " + style.SanitizeTerminal(r.Iterator.Source)
 	}
 	return "Iterator tuples", sub
 }

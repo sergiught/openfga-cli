@@ -45,10 +45,10 @@ var forms = map[string]func(*wsHarness){
 func screen(h *wsHarness) string {
 	h.run()
 	v := tempName.ReplaceAllString(h.view(), "/N/")
-	return tookRe.ReplaceAllString(v, "(T) ")
+	return tookRe.ReplaceAllString(v, "(T)$2 ")
 }
 
-var tookRe = regexp.MustCompile(` *(<1|\d+)ms *`)
+var tookRe = regexp.MustCompile(` *(<1|\d+)ms(\)?) *`)
 
 func (h *wsHarness) paletteValues() []string {
 	h.t.Helper()

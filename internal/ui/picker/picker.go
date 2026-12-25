@@ -269,12 +269,8 @@ func columnRow(it Item, names int, selected bool, width int) string {
 // Clamp truncates s to w display cells, marking the cut with an ellipsis. A
 // non-positive width leaves s alone.
 func Clamp(s string, w int) string {
-	r := []rune(s)
-	if w < 1 || len(r) <= w {
+	if w < 1 {
 		return s
 	}
-	if w <= 1 {
-		return string(r[:w])
-	}
-	return string(r[:w-1]) + "…"
+	return ansi.Truncate(s, w, "…")
 }

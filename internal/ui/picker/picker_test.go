@@ -97,6 +97,9 @@ func TestClampTruncatesWithEllipsis(t *testing.T) {
 	if got := Clamp("hello world", 5); got != "hell…" {
 		t.Fatalf("expected truncation with an ellipsis, got %q", got)
 	}
+	if got := Clamp("路路路路", 5); got != "路路…" {
+		t.Fatalf("a wide rune takes two cells, got %q", got)
+	}
 }
 
 func TestViewRowsWindowsAroundCursor(t *testing.T) {

@@ -278,6 +278,7 @@ func detailRow() []action {
 	return []action{
 		{key: "enter", label: "open details", name: "Open the details", words: "panel show", on: onSelected, when: func(m Model) bool { return !m.panelShown() && !m.detailShown() }, help: [2]string{"↵", "open or close the details"}},
 		{key: "enter", label: "close details", name: "Close the details", words: "panel hide", on: onSelected, when: func(m Model) bool { return m.panelShown() && !m.detailShown() }},
+		moveRows("tab", "to the details and back"),
 	}
 }
 

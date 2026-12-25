@@ -102,7 +102,7 @@ var (
 func seen(view string) string {
 	// The browser lists the test's own folders, more of them for each build.
 	v := walkEntry.ReplaceAllString(plain(view), "$1    ")
-	return tookRe.ReplaceAllString(walkDir.ReplaceAllString(v, "N$1"), "(T) ")
+	return tookRe.ReplaceAllString(walkDir.ReplaceAllString(v, "N$1"), "(T)$2 ")
 }
 
 // look draws the screen, checks that it has no marker, the window's rows and

@@ -187,7 +187,7 @@ func (c *filterList) Keys() []string {
 }
 
 func (c *filterList) heading() (string, string) {
-	return "Tuple filters", "reconcile what this rule writes, or delete outright"
+	return "Tuple filters", "Reconcile what this rule writes, or delete outright"
 }
 
 // count counts the filters against the cap. Three per rule is mapper's limit

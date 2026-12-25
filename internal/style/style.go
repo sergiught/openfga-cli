@@ -357,34 +357,6 @@ func Blend(a, b color.Color, k float64) color.Color {
 	return lipgloss.Color(ca.BlendLab(cb, k).Clamped().Hex())
 }
 
-// Readable returns c, moved towards Fg as far as it takes to stand out 3:1 from
-// BgBase. It returns c as it is under the mono theme.
-func Readable(c color.Color) color.Color {
-	bg, ok := colorful.MakeColor(BgBase)
-	if !ok || Active.Name == "mono" {
-		return c
-	}
-	out := c
-	for k := 0.05; k <= 1 && contrast(out, bg) < 3; k += 0.05 {
-		out = Blend(c, Fg, k)
-	}
-	return out
-}
-
-// contrast is the WCAG contrast ratio of c on bg.
-func contrast(c color.Color, bg colorful.Color) float64 {
-	fg, ok := colorful.MakeColor(c)
-	if !ok {
-		return 1
-	}
-	luminance := func(c colorful.Color) float64 {
-		r, g, b := c.LinearRgb()
-		return 0.2126*r + 0.7152*g + 0.0722*b
-	}
-	a, b := luminance(fg), luminance(bg)
-	return (max(a, b) + 0.05) / (min(a, b) + 0.05)
-}
-
 // Gradient renders s in bold, its runes fading from the active theme's
 // GradStartHex to its GradEndHex. Under the mono theme it returns the text
 // unstyled; a theme without a gradient fades from Primary to Secondary.

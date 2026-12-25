@@ -307,7 +307,12 @@ func state(m Model) string {
 			row = it.ID
 		}
 	}
-	return fmt.Sprint(m.section, m.focus, m.panelFocus, m.compact, m.detailFull, m.editing, m.filterTyping(),
+	// Taking a completion only turns the faint rest of it into typed text.
+	var typed []string
+	if m.form != nil {
+		typed = m.form.Values()
+	}
+	return fmt.Sprint(typed, m.section, m.focus, m.panelFocus, m.compact, m.detailFull, m.editing, m.filterTyping(),
 		m.confirm != nil, m.formKind, m.helpOpen, m.pal != nil, m.showRes, m.opt.view, m.opt.cursor,
 		m.editorOpen, m.qmode, m.qform.FocusedIndex(), m.apiLogSel, m.apiLogTab, m.wb.treeSel, row, m.status,
 		// A narrow diagram marks its selected card by colour alone.

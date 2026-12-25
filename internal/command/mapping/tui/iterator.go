@@ -114,7 +114,7 @@ func (c *iterHub) Keys() []string { return []string{"↑↓ move", "↵ select",
 // heading is not "repeat this rule's tuples": an iterator carries its own tuple
 // list, and the rule's own tuples are written once regardless.
 func (c *iterHub) heading() (string, string) {
-	return "Iterator", "write a separate set of tuples for each item in a list"
+	return "Iterator", "Write a separate set of tuples for each item in a list"
 }
 
 func (c *iterHub) help() (string, string) {
