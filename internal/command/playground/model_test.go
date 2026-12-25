@@ -444,8 +444,8 @@ func TestAssertionRunOneSetsBadge(t *testing.T) {
 	if len(mod.assertResults) != 1 || !mod.assertResults[0].ran {
 		t.Fatal("assertOneMsg should record the row's result")
 	}
-	if body := stripANSIView(mod.viewString()); !strings.Contains(body, "FAIL") {
-		t.Fatalf("body should show the FAIL badge; got:\n%s", body)
+	if body := stripANSIView(mod.viewString()); !strings.Contains(body, "✗ failed: expected") {
+		t.Fatalf("body should show the failed badge; got:\n%s", body)
 	}
 }
 

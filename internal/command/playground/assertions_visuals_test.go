@@ -105,15 +105,15 @@ func TestAssertionSingleRunErrorDropsItsVerdict(t *testing.T) {
 	m = next.(Model)
 
 	line := tallyLine(m)
-	if !strings.HasSuffix(line, "1/1 passed · 1 not run") {
-		t.Errorf("tally line = %q, want the errored one as not run", line)
+	if !strings.HasSuffix(line, "1/1 passed · 1 error") {
+		t.Errorf("tally line = %q, want the errored one as an error", line)
 	}
 	rows := stripANSIView(m.assertionsList.View())
 	if strings.Count(rows, "✓ passed") != 1 || strings.Count(rows, "! error") != 1 || strings.Count(rows, "allowed") != 2 {
 		t.Errorf("want one verdict, one error and two expectations:\n%s", rows)
 	}
-	if _, card := m.assertionPreview(); strings.Contains(card, "Result") {
-		t.Errorf("the errored assertion's preview still has a result:\n%s", card)
+	if _, card := m.assertionPreview(); !strings.Contains(stripANSIView(card), "! error") || strings.Contains(card, "passed") {
+		t.Errorf("want the errored assertion's preview to say error:\n%s", card)
 	}
 	if got := lipgloss.Height(m.View().Content); got != height {
 		t.Errorf("frame is %d rows, was %d", got, height)
@@ -246,5 +246,34 @@ func TestAssertionButtonsActAndDeleteAsks(t *testing.T) {
 	m = clickID(t, m, "key:d")
 	if m.confirm == nil || len(m.assertions) != 3 {
 		t.Fatalf("delete must ask first: %v", m.confirm)
+	}
+}
+
+func TestAssertionCardAndTallyWordEveryVerdict(t *testing.T) {
+	configtest.Isolate(t)
+	m := threeAssertions(t, 150, 42)
+	card := func() string {
+		_, c := m.assertionPreview()
+		return stripANSIView(c)
+	}
+	for word, r := range map[string]assertResult{
+		"not run": {},
+		"passed":  {ran: true, pass: true},
+		"failed":  {ran: true, expected: true},
+		"error":   {errored: true},
+	} {
+		m.assertResults = []assertResult{r}
+		if got := card(); !strings.Contains(got, word) || strings.Contains(got, "PASS") || strings.Contains(got, "FAIL") {
+			t.Errorf("want %q:\n%s", word, got)
+		}
+	}
+	m.beginAssertRun(0)
+	if got := card(); !strings.Contains(got, "running") {
+		t.Errorf("want running:\n%s", got)
+	}
+	m.assertRunGen = 0
+	m.assertResults = []assertResult{{ran: true, pass: true}, {errored: true}, {}}
+	if got := stripANSIView(m.assertTally(80)); !strings.HasSuffix(got, "1/1 passed · 1 error · 1 not run") {
+		t.Errorf("tally = %q", got)
 	}
 }

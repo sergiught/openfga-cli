@@ -344,8 +344,8 @@ func TestChangeColumnsGiveWayInOrder(t *testing.T) {
 	for _, c := range []struct {
 		width, last int
 		short       bool
-	}{{90, 5, false}, {70, 4, false}, {62, 4, true}} {
-		cols, short := tupleColumns(20, 10, 20, c.width, uilist.Column{Title: "Change", Min: 10}, uilist.Column{Title: "When", Min: 8, Drop: 1}, true)
+	}{{79, 5, false}, {78, 5, true}, {70, 5, true}, {69, 4, true}} {
+		cols, short := tupleColumns(20, 10, 20, c.width, uilist.Column{Title: "Change", Min: 10}, uilist.Column{Title: "When", Min: 8, Drop: 1})
 		shown := len(cols)
 		need := tableRowPad + 2*(len(cols)-1)
 		for _, col := range cols {
@@ -356,6 +356,35 @@ func TestChangeColumnsGiveWayInOrder(t *testing.T) {
 		}
 		if shown != c.last || short != c.short {
 			t.Errorf("width %d: %d columns, short %v; want %d, %v", c.width, shown, short, c.last, c.short)
+		}
+	}
+}
+
+// The demo's names at the four sizes: the word, then the time, then the names.
+func TestDemoNamesKeepTheTimeBeforeTheWord(t *testing.T) {
+	m := agedChangesModel(t, time.Now())
+	m.changes[0].TupleKey.User = "organization:openfga#member"
+	m.changes[0].TupleKey.Relation = "repo_admin"
+	m.changes[0].TupleKey.Object = "repo:openfga/openfga"
+	m.populateChanges()
+	for _, c := range []struct {
+		w, h              int
+		word, when, whole bool
+	}{{150, 42, false, true, true}, {100, 30, true, true, true}, {80, 24, false, false, true}, {60, 16, true, false, false}} {
+		m = sized(t, m, c.w, c.h)
+		got := stripANSIView(m.changesList.View())
+		if word := strings.Contains(got, "written"); word != c.word {
+			t.Errorf("%dx%d: word = %v:\n%s", c.w, c.h, word, got)
+		}
+		if when := strings.Contains(got, "just now"); c.w >= 80 && when != c.when {
+			t.Errorf("%dx%d: time = %v:\n%s", c.w, c.h, when, got)
+		}
+		whole := strings.Contains(got, "organization:openfga#member") && strings.Contains(got, "repo:openfga/openfga")
+		if c.whole && !whole {
+			t.Errorf("%dx%d: names are cut:\n%s", c.w, c.h, got)
+		}
+		if !strings.Contains(got, "＋") || !strings.Contains(got, "－") {
+			t.Errorf("%dx%d: a sign is gone:\n%s", c.w, c.h, got)
 		}
 	}
 }

@@ -80,13 +80,6 @@ func (m Model) assertionsBody() string {
 
 func assertionsPanel(m Model, w, _ int) *shell.Panel {
 	title, card := m.assertionPreview()
-	if it, ok := m.assertionsList.Selected(); ok {
-		// The card words a pass and a fail; these two have no answer to word.
-		if v := m.verdict(it.Index); v == verdictRunning || v == verdictError {
-			sign, word, tint := v.look()
-			card += "\n\n" + viz.Fg(tint, sign+" "+word)
-		}
-	}
 	return textPanel(title, card, w)
 }
 
@@ -166,7 +159,7 @@ func (m *Model) populateAssertions() {
 	}
 	cols, short := tupleColumns(users, relations, objects, lw,
 		uilist.Column{Title: "Verdict", Min: lipgloss.Width("· not run")},
-		uilist.Column{Title: "Expected", Min: len("Expected"), Drop: 1}, true)
+		uilist.Column{Title: "Expected", Min: len("Expected"), Drop: 1})
 
 	items := make([]uilist.Item, len(m.assertions))
 	for i, a := range m.assertions {
@@ -214,10 +207,13 @@ func (m *Model) populateAssertions() {
 }
 
 // assertTally is the Tests pass meter over the assertions that ran, followed by
-// how many did not, on one row of at most w columns.
+// how many errored and how many did not run, on one row of at most w columns.
 func (m Model) assertTally(w int) string {
-	pass, ran := 0, 0
+	pass, ran, errored := 0, 0, 0
 	for _, r := range m.assertResults {
+		if r.errored {
+			errored++
+		}
 		if !r.ran {
 			continue
 		}
@@ -227,8 +223,11 @@ func (m Model) assertTally(w int) string {
 		}
 	}
 	var rest string
-	if n := len(m.assertions) - ran; n > 0 {
-		rest = style.Faint.Render(" · " + itoa(n) + " not run")
+	if errored > 0 {
+		rest = style.Faint.Render(" · ") + viz.Fg(style.Amber, itoa(errored)+" error")
+	}
+	if n := len(m.assertions) - ran - errored; n > 0 {
+		rest += style.Faint.Render(" · " + itoa(n) + " not run")
 	}
 	return ansi.Truncate(passMeter(pass, ran, ran, w-lipgloss.Width(rest))+rest, max(w, 0), "…")
 }

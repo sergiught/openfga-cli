@@ -7,7 +7,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // keyValueCard renders aligned key/value lines using style.Key/style.Value,
@@ -202,14 +202,14 @@ func (m Model) assertionPreview() (string, string) {
 		{"Tuple", a.TupleKey.User + " " + a.TupleKey.Relation + " " + a.TupleKey.Object},
 		{"Expect", exp},
 	}
-	if it.Index < len(m.assertResults) && m.assertResults[it.Index].ran {
+	v := m.verdict(it.Index)
+	sign, word, tint := v.look()
+	result := viz.Fg(tint, sign+" "+word)
+	if v == verdictFailed {
 		r := m.assertResults[it.Index]
-		if r.pass {
-			rows = append(rows, [2]string{"Result", style.Success.Render(icons.I().Check + " PASS")})
-		} else {
-			rows = append(rows, [2]string{"Result", style.Failure.Render(icons.I().Cross+" FAIL") + style.Faint.Render(": expected "+boolDenyAllow(r.expected)+", got "+boolDenyAllow(r.got))})
-		}
+		result += style.Faint.Render(": expected " + boolDenyAllow(r.expected) + ", got " + boolDenyAllow(r.got))
 	}
+	rows = append(rows, [2]string{"Result", result})
 	// Each contextual tuple on its own line; only the first carries the label so
 	// the rest align beneath it.
 	for i, ct := range a.ContextualTuples {

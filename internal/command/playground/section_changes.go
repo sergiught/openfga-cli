@@ -54,9 +54,9 @@ const (
 )
 
 // tupleColumns is a table of a tuple between a first column and a last one.
-// Room runs out in this order: the last column (dropLast), then the first one's
-// words (short), and only then the names.
-func tupleColumns(users, relations, objects, width int, first, last uilist.Column, dropLast bool) (cols []uilist.Column, short bool) {
+// Room runs out in this order: the first one's words (short), then the last
+// column, which the list drops by its Drop, and only then the names.
+func tupleColumns(users, relations, objects, width int, first, last uilist.Column) (cols []uilist.Column, short bool) {
 	name := func(title string, w int, tint color.Color) uilist.Column {
 		return uilist.Column{Title: title, Min: max(min(w, nameCap), len(title)), Weight: 1, Tint: tint}
 	}
@@ -71,9 +71,6 @@ func tupleColumns(users, relations, objects, width int, first, last uilist.Colum
 	need := tableRowPad + 2*(len(cols)-1)
 	for _, c := range cols {
 		need += c.Min
-	}
-	if need > width && dropLast {
-		need -= last.Min + 2
 	}
 	if need > width {
 		cols[0].Title, cols[0].Min, short = "", 1, true
@@ -100,7 +97,7 @@ func (m *Model) populateChanges() {
 	}
 	cols, short := tupleColumns(users, relations, objects, lw,
 		uilist.Column{Title: "Change", Min: lipgloss.Width("－ deleted")},
-		uilist.Column{Title: "When", Min: len("just now"), Drop: 1}, true)
+		uilist.Column{Title: "When", Min: len("just now"), Drop: 1})
 
 	if short {
 		cols[0].Min = lipgloss.Width("－") // wider than one cell
