@@ -8,6 +8,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/optimize"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/stretchr/testify/assert"
@@ -129,6 +130,15 @@ func TestPanelKeyLeavesCoverage(t *testing.T) {
 			assert.Contains(t, ansi.Strip(m.toasts.View()), "side panel shown", "%v %v", size, verbose)
 		}
 	}
+}
+
+// A run that brings no coverage closes the coverage instead of leaving its
+// heading over the tree.
+func TestARunWithoutCoverageClosesIt(t *testing.T) {
+	m := coverageShowing(t, 150, 42)
+	m.wb.running = true
+	m = feed(t, m, testsRanMsg{gen: m.wb.runGen, results: &modeltest.Results{Tests: failingTestResults()}})
+	assert.False(t, m.wb.showCoverage)
 }
 
 func labels(m Model) []string {

@@ -1151,6 +1151,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.keepTestSelected(func() { m.wb.results = msg.results.Tests })
 		m.wb.coverage = msg.results.Coverage
 		m.wb.coverageErr = msg.results.CoverageError
+		m.wb.showCoverage = m.wb.showCoverage && m.wb.coverage != nil
 		m.status = strconv.Itoa(msg.results.Summary.Passed) + "/" + strconv.Itoa(msg.results.Summary.Total) + " passed"
 		cmd := m.clock.Play(testRevealID, min(time.Duration(len(m.wb.results))*testReveal, testRevealMax))
 		m.snapReveal()
