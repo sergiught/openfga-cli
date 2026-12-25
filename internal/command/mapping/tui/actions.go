@@ -60,8 +60,18 @@ func (a action) button() widget.Button {
 	return widget.Button{
 		Label:  a.name,
 		Key:    a.key,
-		Danger: strings.HasPrefix(a.name, "Delete") || strings.HasPrefix(a.name, "Discard"),
+		Danger: throwsAway(a.name),
 	}
+}
+
+// throwsAway is whether the action of this name loses work.
+func throwsAway(name string) bool {
+	for _, verb := range []string{"Delete", "Discard", "Drop", "Reload", "Save over"} {
+		if strings.HasPrefix(name, verb) {
+			return true
+		}
+	}
+	return false
 }
 
 // titleRegion starts the region of a button of the heading, before its key.
@@ -92,39 +102,41 @@ func (w *workspace) titleButtons() []widget.Button {
 // paneActions is everything a key does where the user is, for the palette.
 func (w *workspace) paneActions() []action {
 	var out []action
-	hints := []string{"esc close"} // over the list, only the preview is in reach
+	// Over the list, only the preview is in reach.
+	hints := []string{w.previewHint(), "esc close"}
 	if !w.covered() {
 		hints = w.paneKeys()
 	}
 	for _, hint := range hints {
-		if a, ok := hintAction(hint); ok && a.key != "?" && a.key != "tab" {
+		if a, ok := hintAction(hint); ok && a.key != "?" && a.key != "tab" && a.name != "Sidebar" {
 			out = append(out, a)
 		}
 	}
-	if w.loadErr == nil && w.file != nil && w.file.Editable {
+	// As saveKey has it: ctrl+s does nothing but complain otherwise.
+	if w.loadErr == nil && (w.file == nil || w.file.Editable) && !w.applying {
 		out = append(out, newAction("ctrl+s", "save"))
 	}
 	if w.undoable() && !w.covered() && !has(out, "u") {
 		out = append(out, newAction("u", "undo delete"))
 	}
-	if w.active == paneRules {
-		label := "preview"
-		if w.previewShown() {
-			if other, ok := w.preview.Switch(); ok {
-				label = "preview " + other
-			} else {
-				label = ""
-			}
-			out = append(out, newAction("pgup", "page preview up"), newAction("pgdown", "page preview down"))
-		}
-		if label != "" {
-			out = append(out, newAction("ctrl+t", label))
+	if w.active == paneRules && !w.covered() {
+		a, _ := hintAction(w.previewHint())
+		out = append(out, a)
+	}
+	if w.previewShown() {
+		out = append(out, newAction("pgup", "page preview up"), newAction("pgdown", "page preview down"))
+		if other, ok := w.preview.Switch(); ok {
+			out = append(out, newAction("ctrl+t", "preview "+other))
 		}
 	}
 	if w.width >= minWidth && w.sh.SidebarShown() != shell.SidebarOver {
 		out = append(out, newAction("ctrl+b", "open or close the sidebar"))
 	}
-	return append(out, newAction("?", "help"), newAction("ctrl+c", "quit"))
+	out = append(out, newAction("?", "help"))
+	if !has(out, "ctrl+c") { // while applying it is there as Stop
+		out = append(out, newAction("ctrl+c", "quit"))
+	}
+	return out
 }
 
 func has(acts []action, key string) bool {

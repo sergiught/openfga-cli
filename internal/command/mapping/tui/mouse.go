@@ -217,7 +217,8 @@ func (w *workspace) press(m tea.MouseClickMsg) tea.Cmd {
 	if strings.HasPrefix(h.ID, "nav:") && w.over {
 		w.closeOver()
 	}
-	if !typing || !leavesFilter(h.ID) {
+	// A button of the heading leaves the typing alone as its key's own does.
+	if !typing || !leavesFilter(strings.Replace(h.ID, titleRegion, "key:", 1)) {
 		return w.act(m, h)
 	}
 	kept := w.key(tea.KeyPressMsg{Code: tea.KeyEnter})

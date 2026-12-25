@@ -82,9 +82,9 @@ func (w *workspace) askKey(st *Stack, k tea.KeyPressMsg) (tea.KeyPressMsg, bool)
 	bs, _ := dialogButtons(st.Keys())
 	at := w.buttonFocus(st.top(), bs)
 	switch k.String() {
-	case "tab", "right", "down":
+	case "tab", "right":
 		w.button = (at + 1) % len(bs)
-	case "shift+tab", "left", "up":
+	case "shift+tab", "left":
 		w.button = (at + len(bs) - 1) % len(bs)
 	case "enter", "space":
 		return regionKey("key:" + bs[at].Key)

@@ -457,7 +457,11 @@ func (w *workspace) rootClosed(p pane, result any) tea.Cmd {
 		}
 		// The pane is on screen again, and the overlay may have changed what it
 		// shows: a reload, a save, a model.
-		return tea.Batch(cmd, w.switchTo(w.active))
+		// A dialog over the preview leaves it where it was.
+		up := w.previewUp
+		back := w.switchTo(w.active)
+		w.previewUp = up
+		return tea.Batch(cmd, back)
 	}
 	switch r := result.(type) {
 	case RulesRequest:

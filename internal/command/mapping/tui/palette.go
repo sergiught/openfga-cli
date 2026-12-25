@@ -185,15 +185,9 @@ func (w *workspace) choose() tea.Cmd {
 	}
 	// The action is the pane's, wherever the keys were.
 	w.focus = shell.FocusPanel
-	switch what {
-	case "?":
+	if what == "?" {
 		w.openHelp()
 		return nil
-	case "ctrl+t":
-		if !w.previewShown() {
-			w.openPreview()
-			return nil
-		}
 	}
 	return w.key(k)
 }

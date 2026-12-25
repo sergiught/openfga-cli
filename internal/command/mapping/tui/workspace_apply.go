@@ -297,7 +297,7 @@ func (w *workspace) planDone(msg planDoneMsg) tea.Cmd {
 // atApplyRoot is whether the user is at the Apply pane's root with nothing
 // else taking the keys: the only place the question may open by itself.
 func (w *workspace) atApplyRoot() bool {
-	return w.overlay == nil && !w.help && w.focus == shell.FocusPanel && w.active == paneApply &&
+	return w.overlay == nil && !w.help && w.pal == nil && w.focus == shell.FocusPanel && w.active == paneApply &&
 		w.stacks[paneApply].Depth() == 1 && !w.typing()
 }
 

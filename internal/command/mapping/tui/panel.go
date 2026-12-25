@@ -27,6 +27,14 @@ func (w *workspace) previewShown() bool {
 // covered is whether the preview stands over the list, and so has the keys.
 func (w *workspace) covered() bool { return w.previewShown() && !w.sh.SideBySide() }
 
+// previewHint is the hint of v, which hides and shows the preview.
+func (w *workspace) previewHint() string {
+	if w.previewShown() {
+		return "v hide preview"
+	}
+	return "v show preview"
+}
+
 func (w *workspace) openPreview() {
 	w.previewShut, w.previewUp, w.panelOff = false, !w.sh.SideBySide(), 0
 }
@@ -65,7 +73,7 @@ func (w *workspace) coveredKey(s string) tea.Cmd {
 
 // panelKeys are the status hints while the preview is over the list.
 func (w *workspace) panelKeys() []string {
-	return append(w.preview.Keys(), "esc close", "? help")
+	return append(w.preview.Keys(), w.previewHint(), "esc close", "? help")
 }
 
 // sidePanel gives the frame an empty panel to measure by, nil with none.

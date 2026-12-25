@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,11 +38,16 @@ var forms = map[string]func(*wsHarness){
 	"trigger": func(h *wsHarness) { openPart(h, 0) },
 }
 
-// screen is what a person sees once everything a press started is done.
+// screen is what a person sees once everything a press started is done, less
+// what differs between two runs: the harness's folder and how long a test
+// took, with the padding that follows it.
 func screen(h *wsHarness) string {
 	h.run()
-	return tempName.ReplaceAllString(h.view(), "/N/")
+	v := tempName.ReplaceAllString(h.view(), "/N/")
+	return tookRe.ReplaceAllString(v, "(T) ")
 }
+
+var tookRe = regexp.MustCompile(durationRe.String() + ` *`)
 
 func (h *wsHarness) paletteValues() []string {
 	h.t.Helper()
@@ -118,6 +124,8 @@ func TestThePaletteHoldsWhatAppliesHere(t *testing.T) {
 	for name, open := range places {
 		h := openIn(t, [2]int{150, 42}, open)
 		onScreen := h.w.sh.Regions().IDs()
+		// esc to the sidebar has its row in "open or close the sidebar".
+		toSidebar := slices.Contains(h.w.keys(), "esc sidebar")
 		h.w.openHelp()
 		help := plain(h.w.helpBody(200, 1000))
 		h.press("esc")
@@ -125,7 +133,7 @@ func TestThePaletteHoldsWhatAppliesHere(t *testing.T) {
 		values := h.paletteValues()
 		for _, id := range onScreen {
 			k, ok := strings.CutPrefix(strings.Replace(id, titleRegion, "key:", 1), "key:")
-			if ok && k != "tab" && k != "/" && k != "?" {
+			if ok && k != "tab" && k != "/" && k != "?" && (k != "esc" || !toSidebar) {
 				assert.Contains(t, values, "key:"+k, "%s: on screen and not in the palette", name)
 			}
 		}
@@ -145,7 +153,7 @@ func TestThePaletteListsTheRulesHubsActions(t *testing.T) {
 	h := openIn(t, [2]int{150, 42}, func(*wsHarness) {})
 	h.press("ctrl+k")
 	assert.Equal(t, []string{
-		"key:a", "key:enter", "key:d", "key:/", "key:t", "key:m", "key:esc", "key:ctrl+s",
+		"key:a", "key:enter", "key:d", "key:/", "key:t", "key:m", "key:ctrl+s", "key:v",
 		"key:pgup", "key:pgdown", "key:ctrl+t", "key:ctrl+b", "key:?", "key:ctrl+c",
 		"nav:1", "nav:2", "nav:3", "rule:0", "rule:1",
 	}, h.paletteValues())

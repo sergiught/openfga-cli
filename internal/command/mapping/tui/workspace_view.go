@@ -253,6 +253,11 @@ func (w *workspace) actions(keys []string) []shell.Action {
 			globals = append(globals, shell.Action{Key: "ctrl+t", Label: "file/event"})
 		}
 	}
+	// Last, so a narrow row drops it first: ? and the palette have it too.
+	if w.active == paneRules {
+		label := strings.TrimPrefix(w.previewHint(), "v ")
+		globals = append(globals, shell.Action{Key: "v", Label: label})
+	}
 	for _, g := range globals {
 		if !slices.ContainsFunc(acts, func(a shell.Action) bool { return a.Key == g.Key }) {
 			acts = append(acts, g)
@@ -409,13 +414,13 @@ func (w *workspace) keys() []string {
 		return w.helpKeys()
 	case w.pal != nil:
 		return []string{"↑↓ move", "↵ choose", "esc close"}
-	case w.covered():
-		return w.panelKeys()
 	}
 	if _, st := w.dialog(); st != nil {
 		return w.fitKeys(slices.Clone(st.Keys()))
 	}
 	switch {
+	case w.covered():
+		return w.panelKeys()
 	case w.focus == shell.FocusSidebar:
 		return []string{"↑↓ move", "↵ open", "q quit", "? help"}
 	case w.loadErr != nil || w.paneHidden():

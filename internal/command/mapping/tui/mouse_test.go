@@ -892,11 +892,6 @@ func TestEveryHintOnScreenPressesAKey(t *testing.T) {
 				h.w.View()
 				return h
 			}
-			// Each harness has its own temporary directory.
-			after := func(h *wsHarness) string {
-				h.run()
-				return tempName.ReplaceAllString(h.view(), "/N/")
-			}
 			hints := 0
 			for _, id := range opened().w.sh.Regions().IDs() {
 				k, ok := strings.CutPrefix(id, "key:")
@@ -913,7 +908,7 @@ func TestEveryHintOnScreenPressesAKey(t *testing.T) {
 				} else {
 					typed.send(hintKey(k))
 				}
-				got, want := after(pressed), after(typed)
+				got, want := screen(pressed), screen(typed)
 				assert.Equal(t, want, got, "%s at %v: %q", name, size, id)
 				assert.Equal(t, typed.quit, pressed.quit, "%s at %v: %q", name, size, id)
 			}

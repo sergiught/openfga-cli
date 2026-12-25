@@ -75,6 +75,9 @@ func (w *workspace) saveThen(then func() tea.Cmd) (bool, tea.Cmd) {
 // askReformatted offers the save a layout-losing document can still have. Only
 // y saves; anything else leaves the document dirty.
 func (w *workspace) askReformatted(then func() tea.Cmd) tea.Cmd {
+	if w.pal != nil {
+		return w.toast("saving would drop the file's layout: press ctrl+s with the palette closed", false)
+	}
 	q := "Could not keep the file's layout (" + mapping.ErrLayout.Error() + "). Save it reformatted? Comments and key order are lost."
 	return w.openOverlay(newStack(w.sess, newConfirm(w.sess, "Save reformatted", q, "save reformatted")),
 		func(result any) tea.Cmd {
@@ -195,6 +198,9 @@ const (
 
 // openConflict asks what to do about a file that is not as it was left.
 func (w *workspace) openConflict(appeared bool) tea.Cmd {
+	if w.pal != nil {
+		return w.toast(applyChangedOnDisk, false)
+	}
 	return w.openOverlay(newStack(w.sess, newSaveConflict(w.sess, w.path, appeared)), func(result any) tea.Cmd {
 		switch result {
 		case answerReload:

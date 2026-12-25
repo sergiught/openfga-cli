@@ -12,7 +12,8 @@ var globalKeys = [][2]string{
 	{"1 2 3 4", "show Rules, Check, Tests or Apply"},
 	{"tab / shift+tab", "next / previous pane"},
 	{"esc", "back; at the top of a pane, the sidebar"},
-	{"ctrl+t", "the preview: file or event (when it shows)"},
+	{"v", "hide or show the preview (Rules)"},
+	{"ctrl+t", "the preview: file or event; opens a closed one"},
 	{"pgup / pgdown", "page the preview"},
 	{"ctrl+k or :", "the palette: actions, panes and rules"},
 	{"ctrl+s", "save"},
@@ -56,7 +57,16 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 	}
 	// The preview is not on the stack, so its keys reach it whatever editor is
 	// on top, a form included: none of them is text.
-	if _, st := w.dialog(); st == nil && w.focus == shell.FocusPanel && w.active == paneRules && !w.over {
+	_, dialog := w.dialog()
+	if dialog == nil && w.active == paneRules && !w.over && s == "v" && !w.typing() {
+		if w.previewShown() {
+			w.closePreview()
+		} else {
+			w.openPreview()
+		}
+		return nil
+	}
+	if dialog == nil && w.focus == shell.FocusPanel && w.active == paneRules && !w.over {
 		switch shown := w.previewShown(); {
 		case s == "ctrl+t" && !shown:
 			w.openPreview()
@@ -66,7 +76,7 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 	}
-	if w.covered() {
+	if dialog == nil && w.covered() {
 		return w.coveredKey(s)
 	}
 	if w.over {
