@@ -906,7 +906,7 @@ func TestModelPillUsesThePaletteOrange(t *testing.T) {
 		t.Error("the orange must come from the theme, not a constant")
 	}
 	got, _ := bar("mono")
-	if strings.Contains(got, "48;") || styletest.ColourSGR.MatchString(got) {
+	if styletest.ColourSGR.MatchString(got) {
 		t.Errorf("mono model pill must carry no colour or background: %q", got)
 	}
 	if !strings.Contains(stripAnsi(got), "M 01MA2P4SA6") {
@@ -1323,7 +1323,7 @@ func TestConnPillColoursPerState(t *testing.T) {
 	}
 	style.SetTheme("mono")
 	got := bar(ConnOnline, "connected")
-	if strings.Contains(got, "48;") || styletest.ColourSGR.MatchString(got) || !strings.Contains(stripAnsi(got), "● connected") {
+	if styletest.ColourSGR.MatchString(got) || !strings.Contains(stripAnsi(got), "● connected") {
 		t.Errorf("mono connection pill must be plain text: %q", got)
 	}
 }

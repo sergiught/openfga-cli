@@ -23,6 +23,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/style/styletest"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
@@ -807,7 +808,7 @@ func TestPathIsFinishedWithMotionOff(t *testing.T) {
 
 	t.Cleanup(func() { style.SetTheme("aurora") })
 	style.SetTheme("mono")
-	if got := shownAnswer(m); strings.Contains(got, "38;") || strings.Contains(got, "48;") {
+	if got := shownAnswer(m); styletest.ColourSGR.MatchString(got) {
 		t.Errorf("colour under mono: %q", got)
 	}
 }
