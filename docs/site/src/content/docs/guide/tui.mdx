@@ -23,7 +23,7 @@ subsequent actions.
 - **Header**: the profile, store and model you are on, and whether the server answers. Click the profile, store or model to jump to that section.
 - **Sidebar**, on the left: the nine sections with their digits and counts, under Setup, Data, Verify and Logs. From 126 columns it is open. Below that it is a narrow rail of digits and icons. `ctrl+b`, or a click on `«` or `»`, opens and closes it. In a window of 126 columns or more your choice is saved (the [`sidebar`](../configuration/#tui-sidebar) key). In a narrower one the sidebar opens over the content and nothing is saved.
 - **The section**, in the middle: its title, what it is for, a filter field where there is one, the buttons for the section as a whole, and the list.
-- **Side panel**, on the right: the selected item, with the buttons that act on it. In most sections `v` or `×` puts it away.
+- **Side panel**, on the right: the selected item, with the buttons that act on it. In most sections `v` (hide panel / show panel) or `×` puts it away.
 - **Command bar**, near the bottom: press `ctrl+k` or click it to open the [command palette](#command-palette).
 - **Status row**, at the bottom: where you are and the keys that work right now.
 
@@ -38,10 +38,10 @@ subsequent actions.
 | 5 Changes | The history of tuple writes and deletes |
 | 6 Tuple Queries | Ask a question as a sentence, read the answer and see the path that grants access |
 | 7 Assertions | Checks with an expected answer. Run them, and see why one fails |
-| 8 Tests | A tree of test files and their tests, with an explanation beside it |
+| 8 Tests | A tree of test files and their tests; `v` explains the selected one beside it |
 | 9 API Logs | The requests made to the server: time, method, path, status and duration |
 
-**Mouse.** Whatever a click would act on lights up under the pointer. One click selects a row, and a click on the selected row opens it, like `enter`. Menus, such as the command palette, the model switcher and Recent, choose on the first click. Buttons, sections, the breadcrumb, tabs and the keys in the status row are all clickable. The wheel moves the view under the pointer and leaves the selection where it is. You can drag a scrollbar, and drag the model diagram to move around it. A click outside a dialog closes it. A form you have typed in stays open and tells you that `esc` discards what you typed.
+**Mouse.** Whatever a click would act on lights up under the pointer. One click selects a row, and a click on the selected row opens it, like `enter`. Menus, such as the command palette, the model switcher and Recent, choose on the first click. You can drag the model diagram to move around it. The other mouse actions are in the [key table](#keybinding-reference).
 
 **Store overview.** Beside the store list, the Stores screen shows the selected store's ID and age, how many types, relations and tuples it has, bars by object type, and its recent changes. It reads a store once the selection has rested on it, in at most 17 requests, and keeps the result until you write a tuple or a model to that store or press `r`. Past 500 tuples the count shows `500+` and the bars count changes by object type instead of tuples. A part that fails to load says `could not be read`. The overview is the Stores side panel. On a narrow terminal only the list shows and nothing is read for the overview until `tab` opens it.
 
@@ -105,7 +105,9 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 
 **Lists.** Every list pages with `pgup`/`pgdn`, `b`/`f`, `u`/`d` and `home`/`end`, `g`/`G`. Where `d` deletes (Profiles, Stores, Tuples, Assertions), neither `d` nor `u` pages; in Tuples `u` undoes a delete and `f` is the server filter. Changes keeps `d`/`u` paging. Tests and API Logs page with `pgup`/`pgdn` and `home`/`end`, `g`/`G`; in API Logs the other paging keys move the detail.
 
-**The query screen.** Tuple Queries writes your question as a sentence with a field for each part, such as `Does [ ] have [ ] on [ ] ?`. The mode tabs on top change the sentence: `check`, `list-objects`, `list-users` and `list-relations`. Under it are the context switch and the Run button, then `asking…` while a query runs, then the answer or the error with its buttons, and your recent questions. In a window below about 90 columns, or a very short one, the fields stack one under another. A relation that the object's type does not have is not sent, and the message lists the relations the type has.
+**The query screen.** Tuple Queries writes your question as a sentence with a field for each part, such as `Does [ ] have [ ] on [ ] ?`. The mode tabs on top change the sentence: `check`, `list-objects`, `list-users` and `list-relations`. The sentence ends with a Run button, and the context switch is under it. Below them come `asking…` while a query runs, then the answer or the error with its buttons, and your recent questions.
+
+In a window below about 90 columns, or a very short one, the fields stack one under another, with Run below them. A relation that the object's type does not have is not sent, and the message lists the relations the type has.
 
 **List answers and Recent.** A list query leads its result with how many it found, such as `3 OBJECTS`, or `PUBLIC ACCESS` when the users include `<type>:*`. When it finds nothing it says so in a sentence. A list too long for the screen ends with `⋯ N more`. The Recent list and the `H` picker keep the last five different queries: a check marked `✓` or `✗`, a list by its count, `*` for public access. Asking the same thing again moves it to the front with the new answer. In Recent the part a list asked for reads `?`, as in `user:anne reader repo:?` or `user:anne ? repo:openfga/openfga`, and on the screen each part keeps its colour.
 
@@ -123,7 +125,7 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 
 **Model.** A small model opens with its relations when they fit across the window; otherwise the diagram opens with names only. When there is room, the selected type's definition shows under the diagram, and `J`/`K` scroll a long one. The buttons in the title row are **Edit**, **Switch model**, **Optimize**, **Benchmark**, **Diagram / Cost** and **Reload**.
 
-**Tuples.** The list is a table of user, relation and object, and from 90 columns how long ago each tuple was written. In a narrow list a tuple takes two lines. Cards, toasts and results write a tuple as `user relation object`.
+**Tuples.** The list is a table of user, relation and object, and, where there is room, how long ago each tuple was written. In a narrow list a tuple takes two lines. Cards, toasts and results write a tuple as `user relation object`.
 
 After you delete a tuple, the message that confirms it has an **Undo** button, and `u` does the same: the tuple is written back with its condition. Undo is offered for the last delete only, until you switch store or profile. While a server filter is on, the title row shows it; click it or press `F` to clear it.
 
@@ -165,7 +167,7 @@ The side panel has **Check**, **Copy** and **Delete** buttons. In it, the select
 | `y` | Stores | Copy the selected store's ID |
 | `d` | Stores | Delete the selected store |
 | `r` | Stores | Reload the list and re-read the overviews |
-| `v` | Profiles, Stores, Tuples, Changes, Assertions | Hide or show the side panel (one setting for all of them, kept until you quit) |
+| `v` | Profiles, Stores, Tuples, Changes, Assertions | Hide panel / show panel (one setting for all of them, kept until you quit) |
 | `tab` | Profiles, Stores, Tuples, Changes, Assertions | Move to the side panel and back; in a narrow window, open it |
 | `↑` `↓` / `k` `j` | Model | Scroll the graph |
 | `←` `→` / `h` `l` | Model | Pan the graph |
@@ -208,7 +210,7 @@ The side panel has **Check**, **Copy** and **Delete** buttons. In it, the select
 | `d` | Tuples | Delete the selected tuple |
 | `u` | Tuples | Put the last deleted tuple back |
 | `F` | Tuples | Clear the server filter |
-| `enter` | Tuples, Changes | Hide or show the side panel; in a narrow window, open it |
+| `enter` | Tuples, Changes | Hide panel / show panel; in a narrow window, open it |
 | `r` | Tuples | Reload |
 | `↑` `↓` | Changes | Move selection |
 | `/` | Changes | Filter |
@@ -261,7 +263,7 @@ The side panel has **Check**, **Copy** and **Delete** buttons. In it, the select
 | `t` | Tests | Run all tests |
 | `T` | Tests | Run the selected file |
 | `c` | Tests | Toggle the coverage report |
-| `v` | Tests | Toggle the explanation panel |
+| `v` | Tests | Show panel / hide panel (the explanation) |
 | `ctrl+s` | Model → Edit DSL | Apply the model, from any mode (`:w` does the same in normal mode) |
 | `esc` | Model → Edit DSL | Insert or visual → normal mode; in normal mode, close (confirms first if the buffer has unsaved edits). The editor uses vim keys — see [Editing the model](#editing-the-model) |
 | `tab` `↓` / `shift+tab` `↑`, `enter`, `ctrl+s` | Add/edit forms | Next / previous field, next field (submits on the last), save |
@@ -298,11 +300,11 @@ and ids it names belong to the store it was written for.
 
 ## Command palette
 
-`ctrl+k`, or a click on the command bar, opens the palette. Type to search, move with `↑` `↓`, and press `enter` or click a row to run it. `esc`, `ctrl+k` or a click beside it closes it. A command that belongs to another section names that section and switches to it first. The rows are grouped:
+`ctrl+k`, or a click on the command bar, opens the palette, a menu titled **Go to or run**. Type to search, move with `↑` `↓`, and press `enter` or click a row to run it. `esc`, `ctrl+k` or a click beside it closes it. A command that belongs to another section names that section and switches to it first. The rows are grouped:
 
-- **This store**, **This tuple** and so on: what you can do with the selected item.
+- **This store**, **This tuple** and so on: what you can do with the selected item, each with its key. These come first.
 - **Go to**: the nine sections.
-- **Do**: the other actions, such as `Add tuple`, `Server filter`, `Run check`, `Switch model`, `Optimize model` or `Run tests`, and `Open or close sidebar`, `Help` and `Quit`.
+- **Do**: the other actions, such as `Add tuple`, `Server filter`, `Run a check`, `Switch model`, `Optimize model` or `Run tests`, and `Open or close the sidebar`, `Help` and `Quit`.
 - **Switch to**: your other profiles and stores.
 - **Tuples**: once you type, matching tuples; choosing one selects it in Tuples. Only tuples already loaded are searched, and the list says when there are more matches than it shows.
 
