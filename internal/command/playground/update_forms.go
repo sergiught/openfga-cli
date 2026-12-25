@@ -434,7 +434,8 @@ func (m Model) fieldErrorAt() (at int, value string) {
 func (m *Model) syncQueryForm(at int, before string) (tea.Cmd, bool) {
 	// Editing that field ends its error, so the panel's copy goes with it.
 	if m.result.ofField && at < len(m.qform.Values()) && m.qform.Values()[at] != before {
-		m.hasResult, m.result, m.status = false, queryResultMsg{}, ""
+		m.setResult(queryResultMsg{})
+		m.hasResult, m.status = false, ""
 	}
 	mode := queryModes[m.qmode]
 	// The context toggle sits right after the mode's input fields (index n);

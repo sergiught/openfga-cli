@@ -2,12 +2,14 @@ package playground
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	openfga "github.com/sergiught/go-openfga/openfga"
 	"github.com/stretchr/testify/assert"
 
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
@@ -131,4 +133,34 @@ func TestANewQuestionShowsTheTopOfRecent(t *testing.T) {
 	m.history, m.recentTop = recentChecks(5), 3
 	m.pushHistory(histEntry{mode: "check", vals: longQuestion, ok: true})
 	assert.Zero(t, m.recentTop)
+}
+
+func TestCompletionsThatArriveLateEndTheStepping(t *testing.T) {
+	m := suggestModel(t)
+	m.qform.FocusIndex(1)
+	m.refreshQuerySuggestions()
+	m = feed(t, m, key("ctrl+p")) // the last of three
+	one := fga.Graph{Types: []fga.TypeNode{{Name: "repo", Relations: []fga.Relation{{Name: "admin"}}}}}
+	m = feed(t, m, modelLoadedMsg{storeID: m.storeID, gen: m.modelGen, modelID: "another", graph: one})
+	assert.Equal(t, one, m.graph)
+	m = feed(t, m, key("right"))
+	assert.Empty(t, m.qform.Values()[1])
+}
+
+func TestTypingDoesNotMoveTheForm(t *testing.T) {
+	row := func(m Model) int {
+		return slices.IndexFunc(strings.Split(seen(m), "\n"), func(l string) bool { return strings.Contains(l, "user:anne") })
+	}
+	m := inMode(t, 80, 24, "check", "user:anne", "reader", "repo:x")
+	p := nodes(at("user:anne"), at("team:openfga/backend", "member"), at("team:openfga/core", "member"), at("repo:x", "admin"))
+	m = withAnswer(m, queryResultMsg{vals: [3]string{"user:anne", "reader", "repo:x"}, ok: true, path: &p})
+	m.enterQueryEdit()
+	m.qform.FocusIndex(1)
+	before := row(m)
+	m = feed(t, m, key("backspace"))
+	assert.NotContains(t, seen(m), "ALLOWED")
+	assert.Equal(t, before, row(m), "the form moved")
+	m = feed(t, m, key("r"))
+	assert.Contains(t, seen(m), "ALLOWED")
+	assert.Equal(t, before, row(m), "the form moved")
 }

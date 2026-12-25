@@ -5,6 +5,7 @@ package field
 
 import (
 	"image/color"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -447,8 +448,11 @@ func (f *Field) matchesLine(width int) string {
 				next++
 			}
 			if cut != note || used+next > width {
-				if used+lipgloss.Width("  …") <= width {
+				switch {
+				case used+lipgloss.Width("  …") <= width:
 					b.WriteString(faint.Render("  …"))
+				case used+1 <= width:
+					b.WriteString(faint.Render("…"))
 				}
 				break
 			}
@@ -957,6 +961,11 @@ func (f *Form) SetSuggestions(i int, s []string) {
 	fl := f.fields[i]
 	if len(s) > 0 {
 		f.offers = true
+	}
+	// The playground sets them after each key, so only another list ends the
+	// stepping.
+	if !slices.Equal(fl.suggest, s) {
+		fl.step = 0
 	}
 	if len(s) == 0 {
 		// Clear the matches while ShowSuggestions is still on: the input skips

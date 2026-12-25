@@ -1328,6 +1328,8 @@ func TestMatchesRowMarksMoreAfterACompleteNote(t *testing.T) {
 		15: "alpha · repo  …",
 		14: "alpha · re…  …", // the note gives way: hidden names are always marked
 		12: "alpha  …",
+		7:  "alpha…", // one cell for the mark is enough
+		6:  "alpha…",
 	} {
 		if got := matchesOf(notedForm(width, cands, notes, "alpha")); got != want {
 			t.Errorf("width %d: got %q, want %q", width, got, want)
@@ -1741,5 +1743,19 @@ func TestCompletionKeysStepThroughAnEmptyField(t *testing.T) {
 	f.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	if got := f.Values()[0]; got != "writer" {
 		t.Fatalf("right takes the highlighted one, got %q", got)
+	}
+}
+
+func TestSteppingEndsWhenTheListChanges(t *testing.T) {
+	f := notedForm(40, []string{"a", "b", "c"}, nil, "")
+	f.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
+	f.SetSuggestions(0, []string{"a", "b", "c"})
+	if got := f.fields[0].step; got != 3 {
+		t.Fatalf("the same list again ended the stepping: step %d", got)
+	}
+	f.SetSuggestions(0, []string{"a"})
+	f.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	if got := f.Values()[0]; got != "" {
+		t.Fatalf("right took %q from a list that was replaced", got)
 	}
 }

@@ -124,17 +124,24 @@ func (m Model) queryLayout() (body string, formTop int) {
 	answer := len(m.answerBody(w, rem-1, onForm))
 	gap := m.queryFormGap()
 	formRows, collapse := nat, false
+	// While typing, the blank row under the tabs stays whatever the answer
+	// does, so the form does not move under the caret.
+	blank := nat+1 <= rem
+	free := rem
+	if m.editing && blank {
+		free--
+	}
 	switch {
-	case answer > 0 && nat+gap+answer <= rem:
+	case answer > 0 && nat+gap+answer <= free:
 	case !m.editing:
 		// The answer takes the pane from fields that would cut it.
 		collapse = answer > 0 || nat > rem
 	case answer > 0:
 		// Typing: the fields stay and the answer keeps what they leave.
-		if rem-answer < min(nat, 5) {
-			answer = min(answer, max(1, rem-2))
+		if free-answer < min(nat, 5) {
+			answer = min(answer, max(1, free-2))
 		}
-		formRows, gap = rem-answer, 0
+		formRows, gap = min(nat, free-answer), 0
 	default:
 		formRows = min(nat, rem)
 	}
@@ -153,7 +160,7 @@ func (m Model) queryLayout() (body string, formTop int) {
 	} else {
 		formTop = 2
 		// The blank row under the tabs is for when everything has room.
-		if nat+1 > rem || answer > 0 && nat+1+gap+answer > rem {
+		if !blank || !m.editing && answer > 0 && nat+1+gap+answer > rem {
 			formTop = 1
 		} else {
 			rows = append(rows, "")
