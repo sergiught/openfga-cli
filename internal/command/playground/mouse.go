@@ -11,7 +11,6 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/list"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
-	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
 
 // This file turns mouse input into actions. The map of what was drawn says what
@@ -361,19 +360,6 @@ func (m Model) pressArea(x, y int) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// pressEditor puts the DSL editor's cursor on the pressed letter.
-func (m *Model) pressEditor(h hit.Hit) {
-	row := m.editorTop + h.Y
-	if row >= m.editor.LineCount() {
-		return
-	}
-	// A line is its number, two spaces and then the text, which scrolls
-	// sideways to keep the cursor in sight.
-	w, _ := m.contentSize()
-	col := m.editorColAt(row, h.X, w)
-	m.editor.SetCursor(vimedit.Pos{Row: row, Col: col})
-}
-
 func (m Model) handleMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 	d := m.drag
 	if d == nil || msg.Button != tea.MouseLeft {
@@ -388,33 +374,6 @@ func (m Model) handleMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 	if d.moved {
 		m.graphVP.SetXOffset(d.panX + d.x - msg.X)
 		m.snapGraphTo(d.panY + d.y - msg.Y)
-	}
-	return m, nil
-}
-
-// handleRelease ends a drag. A press on the diagram that never moved is a press
-// on the card under it: it selects the card, and again expands it.
-func (m Model) handleRelease() (tea.Model, tea.Cmd) {
-	d := m.drag
-	m.drag = nil
-	if d == nil || d.list != nil || d.moved {
-		return m, nil
-	}
-	x, y := d.cx+m.graphVP.XOffset(), d.cy+m.graphVP.YOffset()
-	for _, b := range m.graphBounds {
-		if b.X > x || x >= b.X+b.W || b.Y > y || y >= b.Y+b.H {
-			continue
-		}
-		if b.Type == m.graphSel {
-			m.toggleGraphCard()
-			return m, nil
-		}
-		m.graphSel = b.Type
-		m.graphVP.SetContent(m.renderGraph())
-		// The pressed card is on screen: stop any scroll still heading for the
-		// card selected before.
-		m.snapGraphTo(m.graphVP.YOffset())
-		return m, nil
 	}
 	return m, nil
 }

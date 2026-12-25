@@ -1,0 +1,349 @@
+package playground
+
+import (
+	"fmt"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
+)
+
+func modelUI() sectionUI {
+	return sectionUI{noun: "model", body: modelBody, wheel: modelWheel, keys: modelKeys}
+}
+
+func modelBody(m Model, w, h int) (body string) {
+	if m.editorOpen {
+		body = m.editorBody()
+	} else if m.storeID == "" {
+		body = m.noStoreBody()
+	} else if m.loading && len(m.graph.Types) == 0 {
+		body = m.loadingLine("loading model…", w)
+	} else if failed, ok := m.loadFailed(secModel, "model"); ok && len(m.graph.Types) == 0 {
+		body = failed
+	} else if len(m.graph.Types) == 0 {
+		body = m.emptyState(icons.I().Model, "No authorization model", "[e] write one in the DSL editor")
+	} else if m.opt.view != optNone {
+		body = m.optimizerBody(w, h)
+	} else {
+		body = hit.Area("scroll:graph", m.graphVP.View())
+		if m.graphHeader != "" {
+			body = m.graphHeader + "\n\n" + body
+		}
+		if m.graphDetailView != "" {
+			body += "\n\n" + m.graphDetailView
+		}
+	}
+	return body
+}
+
+func (m Model) editorBody() string {
+	w, h := m.contentSize()
+	footer := m.cappedFooter(w, h)
+	rows := m.editorViewportRows()
+	pane := m.editorPane(w, rows)
+	// A short buffer is padded to the viewport so the mode line stays on the
+	// bottom row whether or not a diagnostic is showing above it.
+	if n := strings.Count(pane, "\n") + 1; n < rows {
+		pane += strings.Repeat("\n", rows-n)
+	}
+	// Padded, so a press past the end of a line still lands on it.
+	pane = hit.Area("scroll:editor", lipgloss.NewStyle().Width(w).Render(pane))
+	return pane + "\n" + strings.Join(footer, "\n")
+}
+
+// editorFooterLines builds the footer: a wrapped error (a live diagnostic, or
+// the apply-time editorErr) followed by the editor's status line. Wrapping to
+// w keeps each line within the content width so the shell's per-line
+// truncation never clips it.
+func (m Model) editorFooterLines(w int) []string {
+	status := m.editorStatusLine(w)
+	var errMsg string
+	switch {
+	case len(m.editorDiags) > 0:
+		d := m.editorDiags[0]
+		errMsg = fmt.Sprintf("error line %d, col %d: %s", d.Line+1, d.Col+1, d.Msg)
+		if len(m.editorDiags) > 1 {
+			errMsg += fmt.Sprintf("  (+%d more)", len(m.editorDiags)-1)
+		}
+	case m.editorErr != "":
+		errMsg = "error: " + m.editorErr
+	default:
+		return []string{status}
+	}
+	wrapped := style.Failure.Width(w).Render(errMsg)
+	return append(strings.Split(wrapped, "\n"), status)
+}
+
+// editorStatusLine is the vim-style line under the buffer: a mode chip, then
+// the ex/search line being typed, the editor's last message, or the keys of a
+// pending command, with the cursor position on the right.
+func (m Model) editorStatusLine(w int) string {
+	mode := m.editor.Mode()
+	bg := style.Primary
+	switch mode {
+	case vimedit.Insert:
+		bg = style.Green
+	case vimedit.Visual, vimedit.VisualLine:
+		bg = style.Magenta
+	case vimedit.Command:
+		bg = style.Amber
+	}
+	left := lipgloss.NewStyle().Bold(true).Foreground(bg).Render(mode.String()) + " "
+	cur := m.editor.Cursor()
+	right := style.Faint.Render(fmt.Sprintf("%d:%d", cur.Row+1, cur.Col+1))
+	switch {
+	case mode == vimedit.Command:
+		// A command line too long to fit keeps its end, where the typing is.
+		cmd := style.SanitizeTerminal(m.editor.CommandLine())
+		room := max(1, w-lipgloss.Width(left)-lipgloss.Width(right)-2) // cursor + gap
+		if cw := ansi.StringWidth(cmd); cw > room {
+			cmd = "…" + ansi.TruncateLeft(cmd, cw-room+1, "")
+		}
+		left += cmd + lipgloss.NewStyle().Reverse(true).Render(" ")
+	case m.editor.Status() != "":
+		left += style.SanitizeTerminal(m.editor.Status())
+	default:
+		left += style.Faint.Render(style.SanitizeTerminal(m.editor.Pending()))
+	}
+	left = ansi.Truncate(left, max(0, w-lipgloss.Width(right)-1), "…")
+	gap := max(1, w-lipgloss.Width(left)-lipgloss.Width(right))
+	return left + strings.Repeat(" ", gap) + right
+}
+
+// cappedFooter returns the footer lines capped so the editor keeps at least a
+// few rows (h-3) even for a very long error.
+func (m Model) cappedFooter(w, h int) []string {
+	lines := m.editorFooterLines(w)
+	maxLines := h - 3
+	if maxLines < 1 {
+		maxLines = 1
+	}
+	if len(lines) > maxLines {
+		lines = lines[:maxLines]
+	}
+	return lines
+}
+
+// editorViewportRows is the number of editor rows rendered: main-area height
+// minus footer height. Single source of truth for the pane render and reflow.
+func (m Model) editorViewportRows() int {
+	w, h := m.contentSize()
+	rows := h - len(m.cappedFooter(w, h))
+	if rows < 1 {
+		rows = 1
+	}
+	return rows
+}
+
+func modelWheel(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool) {
+	kind, _, _ := strings.Cut(h.ID, ":")
+	switch {
+	case m.editorOpen:
+		m.wheelEditor(rows)
+	case kind == "list" || kind == "scrollbar":
+		return m, nil, false
+	case m.opt.view != optNone:
+		m.moveOptCursor(rows / wheelRows)
+	case h.ID == "scroll:graph":
+		return handled(m.scrollGraph(rows))
+	default:
+		return m, nil, false
+	}
+	return handled(m, nil)
+}
+
+// wheelEditor scrolls the DSL editor. Scrolling moves the cursor, so it waits
+// while a command or an operator is half typed and would change its target.
+func (m *Model) wheelEditor(rows int) {
+	if m.editor.Mode() == vimedit.Command || m.editor.Pending() != "" {
+		return
+	}
+	m.editor.SetViewportHeight(m.editorViewportRows())
+	m.editor.SetTop(m.editorTop)
+	m.editor.Scroll(rows)
+	m.editorTop = m.editor.Top()
+}
+
+// pressEditor puts the DSL editor's cursor on the pressed letter.
+func (m *Model) pressEditor(h hit.Hit) {
+	row := m.editorTop + h.Y
+	if row >= m.editor.LineCount() {
+		return
+	}
+	// A line is its number, two spaces and then the text, which scrolls
+	// sideways to keep the cursor in sight.
+	w, _ := m.contentSize()
+	col := m.editorColAt(row, h.X, w)
+	m.editor.SetCursor(vimedit.Pos{Row: row, Col: col})
+}
+
+// handleRelease ends a drag. A press on the diagram that never moved is a press
+// on the card under it: it selects the card, and again expands it.
+func (m Model) handleRelease() (tea.Model, tea.Cmd) {
+	d := m.drag
+	m.drag = nil
+	if d == nil || d.list != nil || d.moved {
+		return m, nil
+	}
+	x, y := d.cx+m.graphVP.XOffset(), d.cy+m.graphVP.YOffset()
+	for _, b := range m.graphBounds {
+		if b.X > x || x >= b.X+b.W || b.Y > y || y >= b.Y+b.H {
+			continue
+		}
+		if b.Type == m.graphSel {
+			m.toggleGraphCard()
+			return m, nil
+		}
+		m.graphSel = b.Type
+		m.graphVP.SetContent(m.renderGraph())
+		// The pressed card is on screen: stop any scroll still heading for the
+		// card selected before.
+		m.snapGraphTo(m.graphVP.YOffset())
+		return m, nil
+	}
+	return m, nil
+}
+
+func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
+	key := msg.String()
+	if cmd, ok := m.handleOptKey(key); ok {
+		return handled(m, cmd)
+	}
+	if m.opt.view != optNone {
+		// The bench and review views cover the graph: the keys that would
+		// reload, edit, switch, copy, scroll or pan it must not act on
+		// what is hidden. (space is review's accept key, handled above; in bench
+		// it reaches here.)
+		switch key {
+		case "e", "m", "r", "y", "left", "right", "h", "l", "b", "f", "space",
+			"shift+left", "shift+right", "shift+up", "shift+down":
+			return handled(m, nil)
+		}
+	}
+	switch key {
+	case "y":
+		return handled(m.copySelected())
+	case "B":
+		cmd := m.openBench()
+		return handled(m, cmd)
+	case "e":
+		if m.storeID == "" {
+			m.status = "select a store first"
+			return handled(m, nil)
+		}
+		if !m.modelLoaded {
+			// The template would read as the store's model, one ctrl+s from
+			// replacing it.
+			m.status = "the model could not be read; r tries again"
+			if m.loading {
+				m.status = "the model is still loading"
+			}
+			return handled(m, nil)
+		}
+		m.editorOpen = true
+		m.editorErr = ""
+		if m.modelDSL != "" {
+			m.editor.SetValue(m.modelDSL)
+		} else {
+			m.editor.SetValue(modelTemplate)
+		}
+		m.refreshEditorDiagnostics()
+		m.editorTop = 0
+		return handled(m, nil)
+	case "m":
+		if m.storeID == "" {
+			m.status = "select a store first"
+			return handled(m, nil)
+		}
+		m.modelPicking = true
+		m.beginLoad()
+		// A rapid close/reopen of the picker must not let an older list
+		// response (from a previous open) overwrite the model list a newer
+		// open already applied.
+		m.modelsGen++
+		return handled(m, loadModelsCmd(m.reqCtx, m.client, m.storeID, m.modelsGen))
+	case "r":
+		if m.sectionLoading(secModel) {
+			return handled(m, nil)
+		}
+		if m.storeID != "" {
+			m.beginLoad()
+			m.modelGen++
+			m.markLoading(secModel)
+			return handled(m, loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen))
+		}
+	case "v":
+		if len(m.graph.Types) == 0 {
+			return handled(m, nil)
+		}
+		m.stopOptimizer()
+		m.graphView = 1 - m.graphView
+		m.initGraphState()
+		body := m.renderGraph()
+		m.graphVP.SetContent(body)
+		m.openGraph(body)
+		if m.graphView == 1 {
+			m.status = "cost view — v for diagram"
+		} else {
+			m.status = "model diagram — v for cost view"
+		}
+		return handled(m, nil)
+	case "tab", "shift+tab":
+		if m.graphView != 0 || m.opt.view != optNone || len(m.graphBounds) == 0 {
+			return handled(m, nil)
+		}
+		delta := 1
+		if key == "shift+tab" {
+			delta = -1
+		}
+		b := m.selectGraphCard(delta)
+		if title := b.Y; title >= m.graphVP.YOffset() && title < m.graphVP.YOffset()+m.graphVP.Height() {
+			// Stop any scroll still heading for the card just left.
+			m.snapGraphTo(m.graphVP.YOffset())
+			return handled(m, nil)
+		}
+		return handled(m.scrollGraphTo(float64(b.Y)))
+	case "enter":
+		if m.graphView != 0 || m.opt.view != optNone || m.graphSel == "" {
+			return handled(m, nil)
+		}
+		m.toggleGraphCard()
+		return handled(m, nil)
+	case "a":
+		if m.graphView != 0 || m.opt.view != optNone || m.graphSel == "" {
+			return handled(m, nil)
+		}
+		m.toggleGraphFocusEdges()
+		return handled(m, nil)
+	case "E":
+		if m.graphView != 0 || m.opt.view != optNone || len(m.graph.Types) == 0 {
+			return handled(m, nil)
+		}
+		m.toggleGraphAll()
+		return handled(m, nil)
+	case "up", "k", "shift+up":
+		return handled(m.scrollGraph(-graphLineStep))
+	case "down", "j", "shift+down":
+		return handled(m.scrollGraph(graphLineStep))
+	case "shift+left", "left", "h":
+		return handled(m.panGraph(-graphColStep))
+	case "shift+right", "right", "l":
+		return handled(m.panGraph(graphColStep))
+	case "pgup", "b":
+		return handled(m.scrollGraph(-m.graphVP.Height()))
+	case "pgdown", "f", "space":
+		return handled(m.scrollGraph(m.graphVP.Height()))
+	case "home", "g":
+		return handled(m.scrollGraphTo(0))
+	case "end", "G":
+		return handled(m.scrollGraphTo(float64(m.graphMaxOffset())))
+	}
+	return m, nil, false
+}

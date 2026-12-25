@@ -17,7 +17,6 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/list"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
-	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
@@ -318,30 +317,6 @@ func (m Model) sectionBody() string {
 		return draw(m, w, h)
 	}
 	switch m.section {
-	case secModel:
-		if m.editorOpen {
-			body = m.editorBody()
-		} else if m.storeID == "" {
-			body = m.noStoreBody()
-		} else if m.loading && len(m.graph.Types) == 0 {
-			w, _ := m.contentSize()
-			body = m.loadingLine("loading model…", w)
-		} else if failed, ok := m.loadFailed(secModel, "model"); ok && len(m.graph.Types) == 0 {
-			body = failed
-		} else if len(m.graph.Types) == 0 {
-			body = m.emptyState(icons.I().Model, "No authorization model", "[e] write one in the DSL editor")
-		} else if m.opt.view != optNone {
-			w, h := m.contentSize()
-			body = m.optimizerBody(w, h)
-		} else {
-			body = hit.Area("scroll:graph", m.graphVP.View())
-			if m.graphHeader != "" {
-				body = m.graphHeader + "\n\n" + body
-			}
-			if m.graphDetailView != "" {
-				body += "\n\n" + m.graphDetailView
-			}
-		}
 	case secTuples:
 		switch {
 		case m.loading && m.storeID != "" && len(m.tuples) == 0:
@@ -491,105 +466,6 @@ func masterDetail(list, card string, lw, w, h int) string {
 	left := lipgloss.NewStyle().Width(lw).Height(h).Render(list)
 	right := lipgloss.NewStyle().Width(cw).Height(h).Render(style.WrapID(card, cw))
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, strings.Repeat(" ", detailGutter), right)
-}
-
-func (m Model) editorBody() string {
-	w, h := m.contentSize()
-	footer := m.cappedFooter(w, h)
-	rows := m.editorViewportRows()
-	pane := m.editorPane(w, rows)
-	// A short buffer is padded to the viewport so the mode line stays on the
-	// bottom row whether or not a diagnostic is showing above it.
-	if n := strings.Count(pane, "\n") + 1; n < rows {
-		pane += strings.Repeat("\n", rows-n)
-	}
-	// Padded, so a press past the end of a line still lands on it.
-	pane = hit.Area("scroll:editor", lipgloss.NewStyle().Width(w).Render(pane))
-	return pane + "\n" + strings.Join(footer, "\n")
-}
-
-// editorFooterLines builds the footer: a wrapped error (a live diagnostic, or
-// the apply-time editorErr) followed by the editor's status line. Wrapping to
-// w keeps each line within the content width so the shell's per-line
-// truncation never clips it.
-func (m Model) editorFooterLines(w int) []string {
-	status := m.editorStatusLine(w)
-	var errMsg string
-	switch {
-	case len(m.editorDiags) > 0:
-		d := m.editorDiags[0]
-		errMsg = fmt.Sprintf("error line %d, col %d: %s", d.Line+1, d.Col+1, d.Msg)
-		if len(m.editorDiags) > 1 {
-			errMsg += fmt.Sprintf("  (+%d more)", len(m.editorDiags)-1)
-		}
-	case m.editorErr != "":
-		errMsg = "error: " + m.editorErr
-	default:
-		return []string{status}
-	}
-	wrapped := style.Failure.Width(w).Render(errMsg)
-	return append(strings.Split(wrapped, "\n"), status)
-}
-
-// editorStatusLine is the vim-style line under the buffer: a mode chip, then
-// the ex/search line being typed, the editor's last message, or the keys of a
-// pending command, with the cursor position on the right.
-func (m Model) editorStatusLine(w int) string {
-	mode := m.editor.Mode()
-	bg := style.Primary
-	switch mode {
-	case vimedit.Insert:
-		bg = style.Green
-	case vimedit.Visual, vimedit.VisualLine:
-		bg = style.Magenta
-	case vimedit.Command:
-		bg = style.Amber
-	}
-	left := lipgloss.NewStyle().Bold(true).Foreground(bg).Render(mode.String()) + " "
-	cur := m.editor.Cursor()
-	right := style.Faint.Render(fmt.Sprintf("%d:%d", cur.Row+1, cur.Col+1))
-	switch {
-	case mode == vimedit.Command:
-		// A command line too long to fit keeps its end, where the typing is.
-		cmd := style.SanitizeTerminal(m.editor.CommandLine())
-		room := max(1, w-lipgloss.Width(left)-lipgloss.Width(right)-2) // cursor + gap
-		if cw := ansi.StringWidth(cmd); cw > room {
-			cmd = "…" + ansi.TruncateLeft(cmd, cw-room+1, "")
-		}
-		left += cmd + lipgloss.NewStyle().Reverse(true).Render(" ")
-	case m.editor.Status() != "":
-		left += style.SanitizeTerminal(m.editor.Status())
-	default:
-		left += style.Faint.Render(style.SanitizeTerminal(m.editor.Pending()))
-	}
-	left = ansi.Truncate(left, max(0, w-lipgloss.Width(right)-1), "…")
-	gap := max(1, w-lipgloss.Width(left)-lipgloss.Width(right))
-	return left + strings.Repeat(" ", gap) + right
-}
-
-// cappedFooter returns the footer lines capped so the editor keeps at least a
-// few rows (h-3) even for a very long error.
-func (m Model) cappedFooter(w, h int) []string {
-	lines := m.editorFooterLines(w)
-	maxLines := h - 3
-	if maxLines < 1 {
-		maxLines = 1
-	}
-	if len(lines) > maxLines {
-		lines = lines[:maxLines]
-	}
-	return lines
-}
-
-// editorViewportRows is the number of editor rows rendered: main-area height
-// minus footer height. Single source of truth for the pane render and reflow.
-func (m Model) editorViewportRows() int {
-	w, h := m.contentSize()
-	rows := h - len(m.cappedFooter(w, h))
-	if rows < 1 {
-		rows = 1
-	}
-	return rows
 }
 
 // Resolution-view header labels, shared by the header renderer and the click

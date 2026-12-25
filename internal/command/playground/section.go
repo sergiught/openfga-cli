@@ -23,6 +23,8 @@ func uiOf(s section) sectionUI {
 		return profilesUI()
 	case secStores:
 		return storesUI()
+	case secModel:
+		return modelUI()
 	}
 	return sectionUI{}
 }

@@ -4,8 +4,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-
-	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 )
 
 // wheelRows is how far one notch of the wheel moves a view.
@@ -38,22 +37,24 @@ func (m Model) handleWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 		}
 	default:
 		h, _ := m.sh.Regions().Area(msg.X, msg.Y)
-		return m.wheelArea(h.ID, rows)
+		return m.wheelArea(h, rows)
 	}
 	return m, nil
 }
 
 // wheelArea moves the view of the pane under the pointer, not its selection,
 // where the pane keeps the two apart.
-func (m Model) wheelArea(id string, rows int) (tea.Model, tea.Cmd) {
-	if m.editorOpen {
-		m.wheelEditor(rows)
-		return m, nil
+func (m Model) wheelArea(h hit.Hit, rows int) (tea.Model, tea.Cmd) {
+	if wheel := m.ui().wheel; wheel != nil {
+		if nm, cmd, ok := wheel(m, h, rows); ok {
+			return nm, cmd
+		}
 	}
 	dir := "down"
 	if rows < 0 {
 		dir = "up"
 	}
+	id := h.ID
 	kind, name, _ := strings.Cut(id, ":")
 	switch {
 	case id == "list:apilog":
@@ -77,10 +78,6 @@ func (m Model) wheelArea(id string, rows int) (tea.Model, tea.Cmd) {
 		}
 	case m.section == secTestResults:
 		m.wheelResults(rows)
-	case m.section == secModel && m.opt.view != optNone:
-		m.moveOptCursor(rows / wheelRows)
-	case id == "scroll:graph":
-		return m.scrollGraph(rows)
 	case m.section == secQuery && m.showRes:
 		m.resVP.SetYOffset(m.resVP.YOffset() + rows)
 	case m.section == secQuery:
@@ -108,18 +105,6 @@ func (m *Model) wheelTree(rows int) {
 	m.wb.treeSel += rows / wheelRows
 	m.wb.detailScroll = 0
 	m.clampWbTreeSel()
-}
-
-// wheelEditor scrolls the DSL editor. Scrolling moves the cursor, so it waits
-// while a command or an operator is half typed and would change its target.
-func (m *Model) wheelEditor(rows int) {
-	if m.editor.Mode() == vimedit.Command || m.editor.Pending() != "" {
-		return
-	}
-	m.editor.SetViewportHeight(m.editorViewportRows())
-	m.editor.SetTop(m.editorTop)
-	m.editor.Scroll(rows)
-	m.editorTop = m.editor.Top()
 }
 
 func (m *Model) wheelDialog(rows int) {
