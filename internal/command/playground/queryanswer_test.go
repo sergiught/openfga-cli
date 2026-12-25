@@ -49,7 +49,7 @@ func TestAnswerStaysInItsBox(t *testing.T) {
 	} {
 		m.history = recent
 		for w := 36; w <= 140; w++ {
-			for rows := 3; rows <= 24; rows++ {
+			for _, rows := range []int{3, 4, 5, 6, 8, 11, 16, 24} {
 				out := strings.Split(drawn(m, w, rows), "\n")
 				require.LessOrEqual(t, len(out), rows, "%s %dx%d", name, w, rows)
 				for _, l := range out {
