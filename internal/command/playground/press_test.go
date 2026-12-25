@@ -639,10 +639,13 @@ func TestAHeldButtonDraggingNothingIsFilteredOut(t *testing.T) {
 	assert.Nil(t, held(1))
 
 	m = clickID(t, m, nav(secModel))
+	// The move changes nothing under the pointer, so only the drag lets it pass.
 	gx, gy := regionAt(t, m, "scroll:graph")
+	m = feed(t, m, tea.MouseMotionMsg{X: gx, Y: gy})
+	require.Equal(t, m.HoverAt(gx+1, gy), m.Hovered())
 	m = feed(t, m, tea.MouseClickMsg{X: gx, Y: gy, Button: tea.MouseLeft})
 	require.NotNil(t, m.drag)
-	assert.NotNil(t, hit.Filter(m, tea.MouseMotionMsg{X: gx, Y: gy, Button: tea.MouseLeft}), "a drag passes")
+	assert.NotNil(t, hit.Filter(m, tea.MouseMotionMsg{X: gx + 1, Y: gy, Button: tea.MouseLeft}), "a drag passes")
 }
 
 func TestLeavingASectionEndsADrag(t *testing.T) {

@@ -52,36 +52,36 @@ func TestGraphViewFitsPane(t *testing.T) {
 	}
 	for name, g := range graphs {
 		for _, variant := range []string{"base", "pan", "weighted", "panall"} {
-			for _, w := range []int{44, 60, 80, 120, 160} {
-				t.Run(fmt.Sprintf("%s/%s/%d", name, variant, w), func(t *testing.T) {
-					t.Parallel()
-					m := newTestModel()
+			t.Run(name+"/"+variant, func(t *testing.T) {
+				t.Parallel()
+				m := newTestModel()
+				// One window goes through the widths: a resize keeps the layout,
+				// which costs far more than drawing it.
+				for i, w := range []int{44, 60, 80, 120, 160} {
 					m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: 45})
-					m, _ = m.Update(modelLoadedMsg{modelID: "m", graph: g})
-					m, _ = m.Update(key("3"))
-					switch variant {
-					case "base":
-					case "pan":
-						m, _ = m.Update(key("enter"))
-						for range 80 {
-							m, _ = m.Update(key("right"))
+					if i == 0 {
+						m, _ = m.Update(modelLoadedMsg{modelID: "m", graph: g})
+						m, _ = m.Update(key("3"))
+						switch variant {
+						case "pan":
+							m, _ = m.Update(key("enter"))
+						case "weighted":
+							m, _ = m.Update(key("enter"))
+							m, _ = m.Update(key("v"))
+						case "panall":
+							m, _ = m.Update(key("enter"))
+							m, _ = m.Update(key("E"))
 						}
-					case "weighted":
-						m, _ = m.Update(key("enter"))
-						m, _ = m.Update(key("v"))
-					case "panall":
-						m, _ = m.Update(key("enter"))
-						m, _ = m.Update(key("E"))
-						for range 20 {
-							m, _ = m.Update(key("right"))
-						}
+					}
+					for range map[string]int{"pan": 80, "panall": 20}[variant] {
+						m, _ = m.Update(key("right"))
 					}
 					mm := m.(Model)
 					pw, _ := mm.contentSize()
 					check := func(what, s string) {
 						for i, l := range strings.Split(s, "\n") {
 							if got := ansi.StringWidth(l); got > pw {
-								t.Errorf("%s w=%d %s line %d is %d cells, pane %d: %q", name+"/"+variant, w, what, i, got, pw, ansi.Strip(l))
+								t.Errorf("w=%d %s line %d is %d cells, pane %d: %q", w, what, i, got, pw, ansi.Strip(l))
 								return
 							}
 						}
@@ -90,12 +90,12 @@ func TestGraphViewFitsPane(t *testing.T) {
 					check("viewport", mm.graphVP.View())
 					for i, l := range strings.Split(mm.viewString(), "\n") {
 						if got := ansi.StringWidth(l); got != w {
-							t.Errorf("%s w=%d frame row %d is %d cells", name+"/"+variant, w, i, got)
+							t.Errorf("w=%d frame row %d is %d cells", w, i, got)
 							break
 						}
 					}
-				})
-			}
+				}
+			})
 		}
 	}
 }
