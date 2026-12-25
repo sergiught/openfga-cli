@@ -5,8 +5,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-
-	"github.com/sergiught/openfga-cli/internal/ui/hit"
 )
 
 // A key of Tuple Queries is in the status row unless its button is drawn: a
@@ -24,7 +22,8 @@ func TestAKeyIsLeftOutOnlyWhileItsButtonIsDrawn(t *testing.T) {
 					if !editing {
 						m.qform.Blur()
 					}
-					body, hints := m.queryBody(), m.statusKeys()
+					m.View()
+					regions, hints := m.sh.Regions(), m.statusKeys()
 					for _, a := range m.actionsAt(inBody) {
 						if editing && (a.key != "ctrl+s" || m.enterRuns()) || a.label == "" {
 							continue
@@ -33,7 +32,8 @@ func TestAKeyIsLeftOutOnlyWhileItsButtonIsDrawn(t *testing.T) {
 						if id == "" {
 							id = "key:" + a.key
 						}
-						assert.True(t, hit.Has(body, id) || slices.Contains(hints, a.hint()),
+						_, drawn := regions.Find(id)
+						assert.True(t, drawn || slices.Contains(hints, a.hint()),
 							"%dx%d context %v editing %v: no button and no %q in %v", w, h, ctx, editing, a.hint(), hints)
 					}
 				}

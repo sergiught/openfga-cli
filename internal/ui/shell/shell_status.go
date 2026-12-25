@@ -261,7 +261,8 @@ func (s *Shell) renderStatusActions(w int) string {
 	pos := style.Faint.Render(fitPosition(s.status.Position, w-lipgloss.Width(left)-rw-5))
 	pw := lipgloss.Width(pos)
 
-	actions := slices.DeleteFunc(slices.Clone(s.actions), s.inHeading)
+	buttons := s.headButtons()
+	actions := slices.DeleteFunc(slices.Clone(s.actions), func(a Action) bool { return s.inHeading(buttons, a) })
 	segs := make([]string, len(actions))
 	widths := make([]int, len(actions))
 	for i, a := range actions {
@@ -279,7 +280,7 @@ func (s *Shell) renderStatusActions(w int) string {
 	// it out, and then it stands alone. A main action that stands in the heading
 	// asks nothing of this row.
 	most := len(segs)
-	held := most > 0 && !s.inHeading(s.actions[0])
+	held := most > 0 && !s.inHeading(buttons, s.actions[0])
 	if pw > 0 && held && widths[0] > room {
 		room += pw + 2
 		pos, pw, most = "", 0, 1

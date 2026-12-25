@@ -76,17 +76,25 @@ func (s *Shell) headColumns(w int) (title string, listW, detailW int, beside boo
 	return title, listW, detailW, beside
 }
 
-// inHeading is whether the heading shows the button that does what a footer
-// hint names. From the sidebar "↵" does something else. A dialog's hints are
-// its own.
-func (s *Shell) inHeading(a Action) bool {
-	key := KeyToken(a.Key + " " + a.Label)
-	if key == "" || s.dialogTitle != "" || s.dialogBody != "" || key == "enter" && s.focus == FocusSidebar {
-		return false
+// headButtons are the heading's buttons that are on the screen and whose keys
+// are still theirs: a dialog or a menu takes the keys for itself.
+func (s *Shell) headButtons() []widget.Button {
+	if s.dialogTitle != "" || s.dialogBody != "" || s.menu != "" || len(s.mainActions) == 0 {
+		return nil
 	}
 	title, listW, _, _ := s.headColumns(max(s.width-s.sideWidth()-2, 1))
 	_, n := s.titleRow(title, lipgloss.NewStyle(), listW)
-	return slices.ContainsFunc(s.mainActions[:n], func(b widget.Button) bool {
+	return s.mainActions[:n]
+}
+
+// inHeading is whether one of the heading's buttons does what a footer hint
+// names. From the sidebar "↵" does something else.
+func (s *Shell) inHeading(buttons []widget.Button, a Action) bool {
+	key := KeyToken(a.Key + " " + a.Label)
+	if key == "" || key == "enter" && s.focus == FocusSidebar {
+		return false
+	}
+	return slices.ContainsFunc(buttons, func(b widget.Button) bool {
 		return b.Key == key || b.ID == "key:"+key
 	})
 }

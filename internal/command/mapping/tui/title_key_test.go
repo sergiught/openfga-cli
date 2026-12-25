@@ -16,3 +16,13 @@ func TestAKeyOnAHeadingButtonIsNotRepeated(t *testing.T) {
 	assert.NotContains(t, rows[len(rows)-1], "a add")
 	assert.Contains(t, rows[len(rows)-1], "ctrl+s save")
 }
+
+// ↵ picks the palette's row, not the rule the heading behind it can open.
+func TestThePaletteNamesEnterOverAHeadingButton(t *testing.T) {
+	h := loadedWs(t, twoRules)
+	h.resize(150, 42)
+	h.press("1")
+	h.press("ctrl+k")
+	rows := strings.Split(h.view(), "\n")
+	assert.Contains(t, rows[len(rows)-1], "↵ choose")
+}

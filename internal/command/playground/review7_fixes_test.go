@@ -378,7 +378,7 @@ func TestToggleVerboseWhileCoverageShownLeavesCoverageAndShowsExplanation(t *tes
 		t.Fatal("v should push a toast")
 	}
 	view := stripANSIView(m.toasts.View())
-	if !strings.Contains(view, "explanation shown") {
+	if !strings.Contains(view, "side panel shown") {
 		t.Fatalf("toast should truthfully say the explanation is now shown; got: %s", view)
 	}
 

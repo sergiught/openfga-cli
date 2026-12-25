@@ -4,7 +4,6 @@ package playground
 // row, the title's buttons, the palette and ? are all drawn from that list.
 
 import (
-	"cmp"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
@@ -162,9 +162,10 @@ func (m Model) titleButtons() []widget.Button {
 	}
 	for _, a := range m.actionsAt(inTitle) {
 		b := a.button()
-		if a.key == "esc" && m.escLeavesPanel() {
-			// A press still does it.
-			b.ID, b.Key = cmp.Or(b.ID, "key:esc"), ""
+		if a.key == "esc" && (m.escLeavesPanel() || m.escStaysInEditor()) {
+			// The press runs the action itself, so it still does what the
+			// button says.
+			b.Key = ""
 		}
 		out = append(out, b)
 	}
@@ -176,6 +177,12 @@ func (m Model) titleButtons() []widget.Button {
 func (m Model) escLeavesPanel() bool {
 	return m.section == secModel && !m.editorOpen &&
 		(m.focus != shell.FocusSidebar && m.detailShown() || m.panelFocused())
+}
+
+// escStaysInEditor is whether esc only leaves a mode of the DSL editor or its
+// open line.
+func (m Model) escStaysInEditor() bool {
+	return inEditor(m) && m.editor.Mode() != vimedit.Normal
 }
 
 // runAction does what a's key does in this section.

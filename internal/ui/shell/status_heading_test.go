@@ -46,3 +46,15 @@ func TestEnterStaysFromTheSidebar(t *testing.T) {
 	f := frame(s)
 	assert.Contains(t, f[len(f)-1], "↵ open")
 }
+
+// A menu takes the keys: what the heading behind it offers says nothing about
+// them.
+func TestAMenusKeysAreItsOwn(t *testing.T) {
+	s := headedShell(120)
+	s.SetMainActions([]widget.Button{{Label: "Open", Key: "enter"}})
+	s.SetActions([]Action{{Key: "↵", Label: "choose"}})
+	s.SetStatus(Status{})
+	s.SetMenu("menu")
+	f := frame(s)
+	assert.Contains(t, f[len(f)-1], "↵ choose")
+}
