@@ -50,7 +50,7 @@ func TestTheHintsUnderADialogCanBeRead(t *testing.T) {
 				if strings.TrimSpace(m[4]) == "" {
 					continue
 				}
-				n := func(i int) uint8 { v, _ := strconv.Atoi(m[i]); return uint8(v) }
+				n := func(i int) uint8 { v, _ := strconv.ParseUint(m[i], 10, 8); return uint8(v) }
 				a, b := luminance(color.RGBA{R: n(1), G: n(2), B: n(3), A: 255}), luminance(style.BgBase)
 				assert.GreaterOrEqual(t, (max(a, b)+0.05)/(min(a, b)+0.05), 3.0, "%s light=%v %q", name, l, m[4])
 			}
