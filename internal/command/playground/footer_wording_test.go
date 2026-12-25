@@ -31,6 +31,7 @@ func boxText(m Model) []string {
 }
 
 func TestHelpFooterSingleLineNoZeroMore(t *testing.T) {
+	t.Parallel()
 	const footer = "↑↓ pgup/pgdn scroll"
 	for _, w := range []int{100, 70, 40} {
 		m := helpModel(w, 24, secModel)

@@ -13,6 +13,7 @@ import (
 
 // An open dialog has the keys and the presses, whatever the preview covers.
 func TestADialogOverTheCoveringPreviewWorks(t *testing.T) {
+	t.Parallel()
 	covered := func(size [2]int) *wsHarness {
 		h := openIn(t, size, func(h *wsHarness) { h.press("d", "y") })
 		h.press("ctrl+t")

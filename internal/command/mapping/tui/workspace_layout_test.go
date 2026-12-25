@@ -76,6 +76,7 @@ func assertPanesReachable(t *testing.T, label string, h *wsHarness) {
 }
 
 func TestWorkspaceFrameAt80x24And120x40(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 16}} {
 		for mode := range layoutModes(t) {
 			for _, p := range []string{"1", "2", "3"} {
@@ -102,6 +103,7 @@ func TestWorkspaceFrameAt80x24And120x40(t *testing.T) {
 }
 
 func TestTheMainPaneNeverClipsSilently(t *testing.T) {
+	t.Parallel()
 	var src strings.Builder
 	src.WriteString("version: \"1\"\nrules:\n")
 	for i := 1; i <= 60; i++ {
@@ -538,6 +540,7 @@ func applyStateWs(t *testing.T, mode, state string, width, height int) (h *wsHar
 }
 
 func TestApplyFramesHoldAtEverySize(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{60, 16}, {80, 24}, {120, 40}} {
 		for _, st := range applyStates {
 			for _, mode := range st.modes {

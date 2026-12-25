@@ -103,6 +103,7 @@ func TestBlankMappingStartsWithoutProblems(t *testing.T) {
 // At 60x16 the help is wide, and PageDown moves by the rows that show text, so
 // every help line is on screen on some page.
 func TestMappingHelpPagesByScreenAndIsWideWhenSmall(t *testing.T) {
+	t.Parallel()
 	h := loadedWs(t, miniMapping)
 	h.resize(60, 16)
 	h.press("?")
@@ -112,14 +113,12 @@ func TestMappingHelpPagesByScreenAndIsWideWhenSmall(t *testing.T) {
 	collect := func() {
 		rows := strings.Split(h.view(), "\n")
 		x0, x1 := -1, -1
-		for y := 0; y < len(rows) && x0 < 0; y++ {
-			for x := 0; x < 60; x++ {
-				if h.w.sh.InDialog(x, y) {
-					if x0 < 0 {
-						x0 = x
-					}
-					x1 = x + 1
+		for x := range 60 { // the box is centred, so the middle row crosses it
+			if h.w.sh.InDialog(x, len(rows)/2) {
+				if x0 < 0 {
+					x0 = x
 				}
+				x1 = x + 1
 			}
 		}
 		for y, row := range rows {

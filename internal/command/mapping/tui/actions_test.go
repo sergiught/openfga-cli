@@ -161,6 +161,7 @@ func TestThePaletteListsTheRulesHubsActions(t *testing.T) {
 }
 
 func TestThePaletteOpensAndClosesInPlace(t *testing.T) {
+	t.Parallel()
 	for _, opener := range []string{"ctrl+k", ":", "bar"} {
 		for _, closer := range []string{"esc", "ctrl+k", "outside"} {
 			h := openIn(t, [2]int{100, 30}, func(h *wsHarness) { h.press("down") })
@@ -214,6 +215,7 @@ func TestThePaletteSearchesOtherWordsAndGoesToARule(t *testing.T) {
 }
 
 func TestDeleteAsksInADialogThatStartsOnCancel(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{150, 42}, {100, 30}, {60, 16}} {
 		ask := func() *wsHarness {
 			h := openIn(t, size, func(*wsHarness) {})

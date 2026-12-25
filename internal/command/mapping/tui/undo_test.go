@@ -131,6 +131,7 @@ func (h *wsHarness) selected() string {
 var rowIDs = map[string]string{"rule": "rule-", "test": "own-", "tuple": "tuple-", "filter": "filter-", "variable": "var-"}
 
 func TestUndoPutsBackWhatWasDeleted(t *testing.T) {
+	t.Parallel()
 	for _, k := range undoKinds {
 		for _, c := range []struct {
 			where, src string
@@ -165,6 +166,7 @@ func TestUndoPutsBackWhatWasDeleted(t *testing.T) {
 }
 
 func TestTheDeleteToastAndFooterOfferUndo(t *testing.T) {
+	t.Parallel()
 	names := map[string]string{"rule": " alpha", "test": " one"}
 	for _, k := range undoKinds {
 		t.Run(k.kind, func(t *testing.T) {
@@ -216,6 +218,7 @@ func TestALongNameIsCutInTheToast(t *testing.T) {
 }
 
 func TestUndoWorksWhereverTheUserWent(t *testing.T) {
+	t.Parallel()
 	t.Run("one level up", func(t *testing.T) {
 		h := loadedWs(t, threeOfEach)
 		openPart(h, 5)
@@ -277,6 +280,7 @@ func (h *wsHarness) keys(keys ...string) {
 // document that is the original, or the original less the item where a form
 // or a question is open and u is not offered.
 func TestUndoNeverWritesOverAnotherItem(t *testing.T) {
+	t.Parallel()
 	toPart := func(down int) []string {
 		return append(append([]string{"enter"}, slices.Repeat([]string{"down"}, down)...), "enter")
 	}
@@ -352,6 +356,7 @@ func TestUndoNeverWritesOverAnotherItem(t *testing.T) {
 }
 
 func TestUndoGoesBackToTheListDeletedFrom(t *testing.T) {
+	t.Parallel()
 	t.Run("from over it", func(t *testing.T) {
 		h := loadedWs(t, threeOfEach)
 		deleteRow(h, 1)
@@ -439,6 +444,7 @@ func TestUndoLeavesAHidingFilterAndTheCursor(t *testing.T) {
 }
 
 func TestUndoIsForgottenByAnyOtherChange(t *testing.T) {
+	t.Parallel()
 	for name, change := range map[string]func(h *wsHarness){
 		"an edit": func(h *wsHarness) {
 			h.press("enter", "down", "enter", "down", "enter")

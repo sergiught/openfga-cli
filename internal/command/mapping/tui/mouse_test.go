@@ -869,6 +869,7 @@ func hintKey(name string) tea.KeyPressMsg {
 
 // A pressed hint leaves the screen as its key would.
 func TestEveryHintOnScreenPressesAKey(t *testing.T) {
+	t.Parallel()
 	for name, open := range map[string]func(*wsHarness){
 		"rules":        func(*wsHarness) {},
 		"check":        func(h *wsHarness) { h.press("2") },

@@ -242,6 +242,7 @@ func TestJoinedRunesLeaveTheScrollbarInItsColumn(t *testing.T) {
 // Whatever the letters take and however far the pane is scrolled, its rows are
 // as wide as the pane and a press on a drawn letter lands on that letter.
 func TestTheEditorIsDrawnByCells(t *testing.T) {
+	t.Parallel()
 	for name, line := range map[string]string{
 		"ascii": "abcdefghijklmnopqrstuvwxyz",
 		"wide":  "漢字仮名交文章中国語日本一二三四五六",

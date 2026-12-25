@@ -481,6 +481,7 @@ func TestOptimizer_ReviewBNeedsSelection(t *testing.T) {
 }
 
 func TestOptimizer_ReviewBShowsSummary(t *testing.T) {
+	t.Parallel()
 	m := review(t, referenceDSL(t))
 	m, _ = m.Update(key("a"))
 	m, msgs := shiftB(t, m, true)
@@ -516,6 +517,7 @@ func TestOptimizer_EscFromReview(t *testing.T) {
 }
 
 func TestOptimizer_NarrowTerminal(t *testing.T) {
+	t.Parallel()
 	check := func(name string, m tea.Model) {
 		t.Helper()
 		for i, l := range strings.Split(m.(Model).viewString(), "\n") {
@@ -546,6 +548,7 @@ func TestOptimizer_ReviewBDependentOnly(t *testing.T) {
 }
 
 func TestOptimizer_LateSelectionBenchDropped(t *testing.T) {
+	t.Parallel()
 	m := review(t, referenceDSL(t))
 	m, _ = m.Update(key("a"))
 	m, msgs := shiftB(t, m, false)
@@ -600,6 +603,7 @@ func TestOptimizer_WDisabledWhenNoneApplied(t *testing.T) {
 }
 
 func TestOptimizer_DialogGatesOnBenchmark(t *testing.T) {
+	t.Parallel()
 	m, msgs := writeDialog(t, referenceDSL(t), false)
 	out := view(m)
 	for _, want := range []string{"Write optimized model?", "4 rewrites · new model version on demo", "checking answers"} {
@@ -647,6 +651,7 @@ func TestOptimizer_MismatchBlocksWrite(t *testing.T) {
 }
 
 func TestOptimizer_UnstableDoesNotBlock(t *testing.T) {
+	t.Parallel()
 	m, msgs := writeDialog(t, referenceDSL(t), false)
 	msgs[0].result.Unstable = []bench.Mismatch{{Check: bench.Check{Name: "flaky"}}}
 	m, _ = m.Update(msgs[0])
@@ -659,6 +664,7 @@ func TestOptimizer_UnstableDoesNotBlock(t *testing.T) {
 }
 
 func TestOptimizer_NoGraphWarnsAndAllowsWrite(t *testing.T) {
+	t.Parallel()
 	m, msgs := writeDialog(t, referenceDSL(t), false)
 	m, _ = m.Update(optBenchMsg{origin: msgs[0].origin, kind: optKindWrite, noGraph: "tupleset type lacks the relation"})
 	out := strings.Join(strings.Fields(view(m)), " ")
@@ -758,6 +764,7 @@ func TestOptimizer_WriteSuccess(t *testing.T) {
 }
 
 func TestOptimizer_WriteErrorKeepsDialog(t *testing.T) {
+	t.Parallel()
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	m, _ = m.Update(key("y"))
 	mm := m.(Model)
@@ -777,6 +784,7 @@ func TestOptimizer_WriteErrorKeepsDialog(t *testing.T) {
 }
 
 func TestOptimizer_WriteWhileApplying(t *testing.T) {
+	t.Parallel()
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	mm := m.(Model)
 	mm.modelApplying = true
@@ -787,6 +795,7 @@ func TestOptimizer_WriteWhileApplying(t *testing.T) {
 }
 
 func TestOptimizer_DialogEscCancelsBench(t *testing.T) {
+	t.Parallel()
 	m, msgs := writeDialog(t, referenceDSL(t), false)
 	if !m.(Model).opt.running {
 		t.Fatal("bench not running")
@@ -803,6 +812,7 @@ func TestOptimizer_DialogEscCancelsBench(t *testing.T) {
 }
 
 func TestOptimizer_DialogScrolls(t *testing.T) {
+	t.Parallel()
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	m, _ = m.Update(key("down"))
 	if m.(Model).opt.dialogScroll != 1 {
@@ -815,6 +825,7 @@ func TestOptimizer_DialogScrolls(t *testing.T) {
 }
 
 func TestOptimizer_ReopenDropsOldWriteBench(t *testing.T) {
+	t.Parallel()
 	m, first := writeDialog(t, referenceDSL(t), false)
 	m, _ = m.Update(key("esc"))
 	m, second := pressW(t, m, false)
@@ -912,6 +923,7 @@ func TestOptimizer_AdviceOnly(t *testing.T) {
 }
 
 func TestOptimizer_DialogFooterOnShortTerminal(t *testing.T) {
+	t.Parallel()
 	m, msgs := writeDialog(t, referenceDSL(t), false)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 10})
 	var ms []bench.Mismatch
@@ -927,6 +939,7 @@ func TestOptimizer_DialogFooterOnShortTerminal(t *testing.T) {
 }
 
 func TestOptimizer_WheelScrollsDialog(t *testing.T) {
+	t.Parallel()
 	m, msgs := writeDialog(t, referenceDSL(t), false)
 	mm := m.(Model)
 	mm.opt.dialogDiff = make([]string, 500)
@@ -962,6 +975,7 @@ func TestOptimizer_PagingKeysStayInOptimizer(t *testing.T) {
 }
 
 func TestOptimizer_DialogShowsWritingProgress(t *testing.T) {
+	t.Parallel()
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	m, _ = m.Update(key("y"))
 	out := view(m)
@@ -974,6 +988,7 @@ func TestOptimizer_DialogShowsWritingProgress(t *testing.T) {
 // rewrite's Before and After survive whole, exactly, once the wrapped
 // continuation lines of the list entry are rejoined.
 func TestOptimizer_DialogDiffReadableAt80And120(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int{80, 120} {
 		m, _ := writeDialog(t, referenceDSL(t), false)
 		m, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: 30})
@@ -1045,6 +1060,7 @@ func condTuplesetDSL(t *testing.T) string {
 }
 
 func TestOptimizer_UnexercisedWarningInCardAndDialog(t *testing.T) {
+	t.Parallel()
 	m := review(t, condTuplesetDSL(t))
 	m, _ = m.Update(key("a"))
 	m, msgs := shiftB(t, m, true)
@@ -1065,6 +1081,7 @@ func TestOptimizer_UnexercisedWarningInCardAndDialog(t *testing.T) {
 // TestOptimizer_DialogPagesToLastHunk pages a diff longer than one screen at
 // 80x24 and checks the last wrapped diff line is the final visible body line.
 func TestOptimizer_DialogPagesToLastHunk(t *testing.T) {
+	t.Parallel()
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	mm := m.(Model)
@@ -1089,6 +1106,7 @@ func TestOptimizer_DialogPagesToLastHunk(t *testing.T) {
 }
 
 func TestOptimizer_EscIgnoredWhileWriting(t *testing.T) {
+	t.Parallel()
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	m, _ = m.Update(key("y"))
 	if !m.(Model).modelApplying {
@@ -1104,6 +1122,7 @@ func TestOptimizer_EscIgnoredWhileWriting(t *testing.T) {
 }
 
 func TestOptimizer_WriteDialogWarnsWhenNotLatest(t *testing.T) {
+	t.Parallel()
 	m, _ := writeDialog(t, referenceDSL(t), false)
 	mm := m.(Model)
 	mm.modelIsLatest = true
@@ -1241,6 +1260,7 @@ func TestOptimizer_WriteDialogFoldsTotalsNotData(t *testing.T) {
 // The bench and review views cover the graph, so the keys that scroll or pan
 // it must not move what is hidden.
 func TestBenchAndReviewSwallowHiddenGraphKeys(t *testing.T) {
+	t.Parallel()
 	keys := []string{"b", "f", "space", "shift+left", "shift+right", "shift+up", "shift+down"}
 	open := map[string]func() tea.Model{
 		"bench":  func() tea.Model { m, _ := shiftB(t, optModel(t, referenceDSL(t)), true); return m },
@@ -1273,6 +1293,7 @@ func TestReviewFooterListsMove(t *testing.T) {
 }
 
 func TestWriteDialogHintListsPaging(t *testing.T) {
+	t.Parallel()
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	if out := view(m); !strings.Contains(out, "↑↓ pgup/pgdn scroll") || !strings.Contains(out, "Cancel") {
 		t.Errorf("write dialog hint:\n%s", out)

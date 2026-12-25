@@ -468,6 +468,7 @@ func stressGraph(t *testing.T) fga.Graph {
 // selected, so the viewport must start where that card is, not on the empty
 // canvas above it.
 func TestGraphLoadRevealsSelectedCard(t *testing.T) {
+	t.Parallel()
 	m := newTestModel()
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 10})
 	m, _ = m.Update(modelLoadedMsg{modelID: "stress", graph: stressGraph(t)})
@@ -615,6 +616,7 @@ func TestGraphTabBackToVisibleCardCancelsScroll(t *testing.T) {
 // lines, the layout must use the height left below it, so no wrapped card is
 // taller than that.
 func TestGraphLayoutUsesPinnedLegendHeight(t *testing.T) {
+	t.Parallel()
 	m := loadedFocused(stressGraph(t))
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 240, Height: 30})
 	m, _ = m.Update(key("E"))
@@ -636,6 +638,7 @@ func TestGraphLayoutUsesPinnedLegendHeight(t *testing.T) {
 // above the graph, expanding or collapsing a card must leave the legend's
 // height alone and the selected title on its screen row.
 func TestGraphToggleCardKeepsTitleRow(t *testing.T) {
+	t.Parallel()
 	screenRow := func(mm Model) int {
 		b, _ := mm.cardBounds(mm.graphSel)
 		return mm.graphHeaderHeight() + b.Y - mm.graphVP.YOffset()
@@ -702,6 +705,7 @@ func TestGraphClickVisibleCardCancelsScroll(t *testing.T) {
 // TestGraphWeightedRoundTripRevealsSelectedCard: back from the weighted view,
 // the diagram must open on its selected card, as it does on load.
 func TestGraphWeightedRoundTripRevealsSelectedCard(t *testing.T) {
+	t.Parallel()
 	m := loadedFocused(stressGraph(t))
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 10})
 	m, _ = m.Update(key("v"))
@@ -796,6 +800,7 @@ func TestWeightedGraphStartsOnItsFirstBoxes(t *testing.T) {
 // The weighted legend is two lines; on a narrow pane each wraps by item (never
 // cut with an ellipsis), and the graph keeps its minimum rows.
 func TestWeightedLegendWrapsByItemWhenNarrow(t *testing.T) {
+	t.Parallel()
 	m := loadedFocused(stressGraph(t))
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 70, Height: 30})
 	m, _ = m.Update(key("v"))

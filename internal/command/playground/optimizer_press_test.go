@@ -246,6 +246,7 @@ func TestBenchmarkRunAgainKeepsTheSelection(t *testing.T) {
 // Stopping a second run keeps the first result; a first run has nothing to
 // keep and leaves the view.
 func TestBenchmarkStop(t *testing.T) {
+	t.Parallel()
 	for _, press := range []bool{false, true} {
 		m := benched(t, 150, 42, 5)
 		m = feed(t, m, key("down"))
@@ -276,6 +277,7 @@ func TestBenchmarkStop(t *testing.T) {
 }
 
 func TestReviewStopsTheSelectionBenchmark(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{150, 42}, {80, 24}} {
 		for _, press := range []bool{false, true} {
 			m := sized(t, review(t, referenceDSL(t)).(Model), size[0], size[1])
@@ -310,6 +312,7 @@ func TestReviewStopsTheSelectionBenchmark(t *testing.T) {
 // A narrow window shows a finished run over the list; a movement key that has
 // no other row to go to leaves it there.
 func TestNarrowSelectionBenchmarkStaysUntilTheRowChanges(t *testing.T) {
+	t.Parallel()
 	m := sized(t, review(t, referenceDSL(t)).(Model), 80, 24)
 	m = feed(t, m, key("a"))
 	nm, msgs := shiftB(t, m, true)
@@ -332,6 +335,7 @@ func TestNarrowSelectionBenchmarkStaysUntilTheRowChanges(t *testing.T) {
 // esc goes from the front: the panel, then the run, then the view, and the
 // status row names only that one. The Stop button stops the run from anywhere.
 func TestBenchmarkEscOrder(t *testing.T) {
+	t.Parallel()
 	for _, size := range [][2]int{{150, 42}, {80, 24}} {
 		running := func() Model {
 			m := sized(t, review(t, referenceDSL(t)).(Model), size[0], size[1])
@@ -368,6 +372,7 @@ func TestBenchmarkEscOrder(t *testing.T) {
 }
 
 func TestBenchmarkKeysReachTheFooter(t *testing.T) {
+	t.Parallel()
 	for _, keys := range [][]string{{"end"}, {"G"}, {"pgdown", "pgdown", "pgdown", "pgdown"}, {"down", "down", "down", "down", "down"}} {
 		m := benched(t, 40, 10, 5)
 		require.NotContains(t, seen(m), "indicative only")

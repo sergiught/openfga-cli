@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -18,17 +19,20 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
 
 // onSectionAt opens sec in a w by h window. It builds anew, as copies of a
-// model share their lists.
+// model share their lists. The caller isolates the config.
 func onSectionAt(t *testing.T, sec section, w, h int, keys ...string) Model {
 	t.Helper()
-	m := sized(t, playground(t, 150, 42), 150, 42)
-	m = sized(t, clickID(t, m, nav(sec)), w, h)
+	m := clickID(t, sized(t, newTestModel().(Model), 150, 42), nav(sec))
+	if w != 150 || h != 42 {
+		m = sized(t, m, w, h)
+	}
 	for _, k := range keys {
 		m = press(t, m, k)
 	}
@@ -36,11 +40,10 @@ func onSectionAt(t *testing.T, sec section, w, h int, keys ...string) Model {
 }
 
 // actionStates are the screens whose actions are tried.
-func actionStates(t *testing.T, w, h int) map[string]func() Model {
-	t.Helper()
-	states := map[string]func() Model{}
+func actionStates(w, h int) map[string]func(*testing.T) Model {
+	states := map[string]func(*testing.T) Model{}
 	add := func(sec section, keys ...string) {
-		states[fmt.Sprint(sectionNames[sec], " ", keys, " ", w, "x", h)] = func() Model {
+		states[fmt.Sprint(sectionNames[sec], " ", keys, " ", w, "x", h)] = func(t *testing.T) Model {
 			return withWork(t, onSectionAt(t, sec, w, h), keys...)
 		}
 	}
@@ -52,8 +55,8 @@ func actionStates(t *testing.T, w, h int) map[string]func() Model {
 	add(secModel, "v")
 	add(secTuples, "v")
 	at := fmt.Sprint(" ", w, "x", h)
-	rewritable := func(keys ...string) func() Model {
-		return func() Model {
+	rewritable := func(keys ...string) func(*testing.T) Model {
+		return func(t *testing.T) Model {
 			m := onSectionAt(t, secModel, w, h)
 			m.modelDSL = referenceDSL(t)
 			for _, k := range keys {
@@ -65,18 +68,18 @@ func actionStates(t *testing.T, w, h int) map[string]func() Model {
 	states["review"+at] = rewritable("o")
 	states["review with one accepted"+at] = rewritable("o", "space")
 	states["benchmark"+at] = rewritable("B")
-	states["resolution tree"+at] = func() Model {
+	states["resolution tree"+at] = func(t *testing.T) Model {
 		return feed(t, withWork(t, onSectionAt(t, secQuery, w, h)), resolutionMsg{})
 	}
 	for sec := range section(len(sectionNames)) {
-		states["empty "+sectionNames[sec]+at] = func() Model {
+		states["empty "+sectionNames[sec]+at] = func(t *testing.T) Model {
 			m := onSectionAt(t, sec, w, h)
 			for _, msg := range []tea.Msg{storesLoadedMsg{}, modelLoadedMsg{}, tuplesLoadedMsg{}, assertionsLoadedMsg{modelID: "model-1"}} {
 				m = feed(t, m, msg)
 			}
 			return m
 		}
-		states["loading "+sectionNames[sec]+at] = func() Model {
+		states["loading "+sectionNames[sec]+at] = func(t *testing.T) Model {
 			m := withWork(t, onSectionAt(t, sec, w, h))
 			m.beginLoad()
 			m.markLoading(sec)
@@ -129,9 +132,10 @@ func palettable(m Model, a action) bool {
 }
 
 func TestEveryActionIsInThePaletteAndTheHelp(t *testing.T) {
+	configtest.Isolate(t)
 	for _, size := range [][2]int{{150, 42}, {80, 24}} {
-		for name, state := range actionStates(t, size[0], size[1]) {
-			m := state()
+		for name, state := range actionStates(size[0], size[1]) {
+			m := state(t)
 			for _, a := range m.actions() {
 				if a.key == "" {
 					continue
@@ -149,57 +153,59 @@ func TestEveryActionIsInThePaletteAndTheHelp(t *testing.T) {
 }
 
 func TestAnActionDoesTheSameFromItsButtonItsRowAndItsKey(t *testing.T) {
-	buttons, rows := 0, 0
-	visited := map[string]bool{}
-	for name, state := range actionStates(t, 150, 42) {
-		first := state()
-		if view := seen(first); visited[view] {
-			continue
-		} else {
-			visited[view] = true
-		}
-		for _, a := range first.actions() {
-			if a.key == "" || !palettable(first, a) {
-				continue
-			}
-			// Its key only leaves insert mode first; the button and the row close.
-			if a.name == "Close the editor" && first.editor.Mode() != vimedit.Normal {
-				continue
-			}
-			was := seen(state())
-			byKey := state()
-			seen(byKey)
-			nm, cmd := byKey.Update(key(a.key))
-			want := seen(nm.(Model))
-			// Nothing to scroll in a short body, and the highlighted profile is
-			// the one in use.
-			if a.key != "J" && a.key != "K" && a.name != "Switch to the profile" {
-				assert.True(t, want != was || cmd != nil, "%s: %q does nothing", name, a.key)
-			}
+	configtest.Isolate(t)
+	var buttons, rows atomic.Int32
+	var visited sync.Map
+	t.Run("on", func(t *testing.T) {
+		for name, state := range actionStates(150, 42) {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				first := state(t)
+				was := seen(first)
+				if _, again := visited.LoadOrStore(was, true); again {
+					return
+				}
+				for _, a := range first.actions() {
+					if a.key == "" || !palettable(first, a) {
+						continue
+					}
+					// Its key only leaves insert mode first; the button and the row close.
+					if a.name == "Close the editor" && first.editor.Mode() != vimedit.Normal {
+						continue
+					}
+					byKey := state(t)
+					seen(byKey)
+					nm, cmd := byKey.Update(key(a.key))
+					want := seen(nm.(Model))
+					// Nothing to scroll in a short body, and the highlighted profile is
+					// the one in use.
+					if a.key != "J" && a.key != "K" && a.name != "Switch to the profile" {
+						assert.True(t, want != was || cmd != nil, "%q does nothing", a.key)
+					}
 
-			row, ok := paletteRow(state(), a.name)
-			require.True(t, ok, "%s: no palette row %q", name, a.name)
-			byRow := state()
-			seen(byRow)
-			nm, _ = row.run(byRow)
-			assert.Equal(t, want, seen(nm.(Model)), "%s: the row %q", name, a.name)
-			rows++
+					byRow := state(t)
+					seen(byRow)
+					row, ok := paletteRow(byRow, a.name)
+					require.True(t, ok, "no palette row %q", a.name)
+					nm, _ = row.run(byRow)
+					assert.Equal(t, want, seen(nm.(Model)), "the row %q", a.name)
+					rows.Add(1)
 
-			byButton := state()
-			id := a.button().ID
-			if id == "" {
-				id = "key:" + a.key
-			}
-			seen(byButton)
-			if _, shown := byButton.sh.Regions().Find(id); !shown {
-				continue
-			}
-			assert.Equal(t, want, seen(clickID(t, byButton, id)), "%s: the press on %q", name, id)
-			buttons++
+					id := a.button().ID
+					if id == "" {
+						id = "key:" + a.key
+					}
+					if _, shown := first.sh.Regions().Find(id); !shown {
+						continue
+					}
+					assert.Equal(t, want, seen(clickID(t, state(t), id)), "the press on %q", id)
+					buttons.Add(1)
+				}
+			})
 		}
-	}
-	assert.Greater(t, rows, 40)
-	assert.Greater(t, buttons, 20)
+	})
+	assert.Greater(t, rows.Load(), int32(40))
+	assert.Greater(t, buttons.Load(), int32(20))
 }
 
 // Every hint does what its key does, on every section and in the dialogs.
@@ -266,6 +272,7 @@ func TestEveryHintRegionSendsItsKey(t *testing.T) {
 }
 
 func TestTheTitleRowHasItsSectionsButtons(t *testing.T) {
+	configtest.Isolate(t)
 	for _, size := range [][2]int{{80, 24}, {60, 16}} {
 		for sec, id := range map[section]string{
 			secProfiles: "key:a", secStores: "key:a", secModel: "key:e",
@@ -279,6 +286,7 @@ func TestTheTitleRowHasItsSectionsButtons(t *testing.T) {
 }
 
 func TestTheDetailCanBeBroughtBackFromACompactList(t *testing.T) {
+	configtest.Isolate(t)
 	for _, size := range [][2]int{{150, 42}, {110, 32}} {
 		m := onSectionAt(t, secTuples, size[0], size[1], "v")
 		assert.Contains(t, seen(m), "v show panel", "%v", size)
@@ -286,6 +294,7 @@ func TestTheDetailCanBeBroughtBackFromACompactList(t *testing.T) {
 }
 
 func TestAnotherSectionsRunACheckIsInThePalette(t *testing.T) {
+	configtest.Isolate(t)
 	m := onSectionAt(t, secStores, 110, 32)
 	row, ok := paletteRow(m, "Run a check")
 	require.True(t, ok)
@@ -350,6 +359,7 @@ func writesSent(t *testing.T) (*openfga.Client, func() []string) {
 }
 
 func TestNoWriteRunsWithoutItsQuestion(t *testing.T) {
+	configtest.Isolate(t)
 	cl, writes := writesSent(t)
 	run := func(cmd tea.Cmd) {
 		var queue []tea.Msg
@@ -380,9 +390,9 @@ func TestNoWriteRunsWithoutItsQuestion(t *testing.T) {
 
 	tried := map[string]bool{}
 	sent := 0
-	for _, state := range actionStates(t, 150, 42) {
-		own := state().section
-		base := func() Model { return ready(state(), own) }
+	for _, state := range actionStates(150, 42) {
+		own := state(t).section
+		base := func() Model { return ready(state(t), own) }
 		for _, a := range base().actions() {
 			if !a.danger && !a.asks {
 				continue
@@ -436,12 +446,14 @@ func TestNoWriteRunsWithoutItsQuestion(t *testing.T) {
 }
 
 func TestClosingTheEditorFromInsertModeAsksFirst(t *testing.T) {
+	configtest.Isolate(t)
 	m := withWork(t, onSectionAt(t, secModel, 150, 42), "e", "i", "z")
 	m = clickID(t, m, "do:action:Close the editor")
 	assert.Contains(t, seen(m), "Discard unsaved model edits?")
 }
 
 func TestOptimizeAndBenchmarkNeedAModel(t *testing.T) {
+	configtest.Isolate(t)
 	m := onSectionAt(t, secModel, 150, 42)
 	m = feed(t, m, modelLoadedMsg{})
 	for _, name := range []string{"Optimize model", "Benchmark model"} {

@@ -265,6 +265,7 @@ func TestAPatchFilterIsNotDescribedAsADelete(t *testing.T) {
 // model requirements. Cutting it was the only answer, and it told the user to
 // resize a terminal that was already 40 rows tall.
 func TestALongRecipeScrolls(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &mapping.Document{}, nil, openRecipe("user.updated", t))
 	below := regexp.MustCompile(`↓ \d+ more`)
 	above := regexp.MustCompile(`↑ \d+ more`)

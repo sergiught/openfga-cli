@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/optimize"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
@@ -16,6 +17,7 @@ import (
 // focused input, the first item, the hint) at the smallest supported sizes,
 // and never borrows the shell's scroll cue, which those dialogs do not honour.
 func TestDialogsKeepTheirKeyRowAtTheSmallestSizes(t *testing.T) {
+	configtest.Isolate(t)
 	form := func(kind formKind) (func(*Model) Model, []string) {
 		return func(m *Model) Model {
 			nm, _ := m.enterForm(kind)
@@ -100,37 +102,40 @@ func TestDialogsKeepTheirKeyRowAtTheSmallestSizes(t *testing.T) {
 		if i == 0 { // the default look is swept up to 100x30
 			sizes = sweep
 		}
-		for _, sz := range sizes {
-			for _, d := range dialogs {
-				t.Run(mode.name+"/"+d.name+"/"+itoa(sz[0])+"x"+itoa(sz[1]), func(t *testing.T) {
-					mode.setup(t)
-					m := sizedModel(t, sz[0], sz[1])
-					x := d.open(&m)
-					view := ansi.Strip(x.viewString())
-					for _, w := range d.want {
-						if !strings.Contains(view, w) {
-							t.Errorf("%q not visible:\n%s", w, view)
+		t.Run(mode.name, func(t *testing.T) {
+			mode.setup(t)
+			for _, sz := range sizes {
+				for _, d := range dialogs {
+					t.Run(d.name+"/"+itoa(sz[0])+"x"+itoa(sz[1]), func(t *testing.T) {
+						t.Parallel()
+						m := sized(t, newTestModel().(Model), sz[0], sz[1])
+						x := d.open(&m)
+						view := ansi.Strip(x.viewString())
+						for _, w := range d.want {
+							if !strings.Contains(view, w) {
+								t.Errorf("%q not visible:\n%s", w, view)
+							}
 						}
-					}
-					switch d.name {
-					case "write dialog":
-						if !strings.Contains(view, "rewrites") || !strings.Contains(view, "esc cancel") {
-							t.Errorf("write dialog lacks a content row or its footer:\n%s", view)
+						switch d.name {
+						case "write dialog":
+							if !strings.Contains(view, "rewrites") || !strings.Contains(view, "esc cancel") {
+								t.Errorf("write dialog lacks a content row or its footer:\n%s", view)
+							}
 						}
-					}
-					for _, bad := range []string{"pgup/pgdn scroll", " more"} {
-						// The write dialog does scroll with those keys: its own
-						// footer says so. Only the shell's "N more" cue is wrong.
-						if d.name == "write dialog" && bad != " more" {
-							continue
+						for _, bad := range []string{"pgup/pgdn scroll", " more"} {
+							// The write dialog does scroll with those keys: its own
+							// footer says so. Only the shell's "N more" cue is wrong.
+							if d.name == "write dialog" && bad != " more" {
+								continue
+							}
+							if strings.Contains(view, bad) {
+								t.Errorf("shell scroll cue %q on a dialog that does not scroll:\n%s", bad, view)
+							}
 						}
-						if strings.Contains(view, bad) {
-							t.Errorf("shell scroll cue %q on a dialog that does not scroll:\n%s", bad, view)
-						}
-					}
-				})
+					})
+				}
 			}
-		}
+		})
 	}
 }
 

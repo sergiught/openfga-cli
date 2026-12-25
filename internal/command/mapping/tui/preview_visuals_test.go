@@ -121,6 +121,7 @@ func TestPreviewKeepsRefusedTuples(t *testing.T) {
 }
 
 func TestPreviewTuplesNeverOverflow(t *testing.T) {
+	t.Parallel()
 	doc := sampleDoc(map[string]any{"type": "a"})
 	doc.Rules[0].Tuples = []mapping.Tuple{
 		{User: "user:anne", Relation: "member", Object: "organization:acme", Condition: "in_region"},

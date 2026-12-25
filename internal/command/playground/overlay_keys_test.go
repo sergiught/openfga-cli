@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"sort"
 	"strings"
 	"testing"
 
@@ -10,27 +11,18 @@ import (
 )
 
 // boxRect is the open overlay's screen rectangle, [x0,x1) by [y0,y1), found
-// through the shell's own hit test. The box is one centred rectangle, and
-// every InDialog call re-renders it, so it probes the middle column for the
-// box's rows and one of its rows for its columns instead of testing every cell.
+// through the shell's own hit test, or -1 with nothing open. The box is one
+// rectangle over the middle of the screen, and every InDialog call draws it
+// again, so it searches for the four edges instead of testing every cell.
 func boxRect(m Model) (x0, x1, y0, y1 int) {
-	x0, x1, y0, y1 = -1, -1, -1, -1
-	for y := range m.height {
-		if m.sh.InDialog(m.width/2, y) {
-			if y0 < 0 {
-				y0 = y
-			}
-			y1 = y + 1
-		}
+	mx, my := m.width/2, m.height/2
+	if !m.sh.InDialog(mx, my) {
+		return -1, -1, -1, -1
 	}
-	for x := 0; y0 >= 0 && x < m.width; x++ {
-		if m.sh.InDialog(x, y0) {
-			if x0 < 0 {
-				x0 = x
-			}
-			x1 = x + 1
-		}
-	}
+	x0 = sort.Search(mx, func(x int) bool { return m.sh.InDialog(x, my) })
+	x1 = mx + sort.Search(m.width-mx, func(d int) bool { return !m.sh.InDialog(mx+d, my) })
+	y0 = sort.Search(my, func(y int) bool { return m.sh.InDialog(mx, y) })
+	y1 = my + sort.Search(m.height-my, func(d int) bool { return !m.sh.InDialog(mx, my+d) })
 	return x0, x1, y0, y1
 }
 
@@ -53,6 +45,7 @@ func beside(t *testing.T, m Model) []string {
 
 // The screen under an overlay stays visible, dimmed, beside the box.
 func TestOverlayKeepsTheScreenVisibleBesideTheBox(t *testing.T) {
+	t.Parallel()
 	for _, sz := range [][2]int{{150, 45}, {80, 24}, {200, 50}} {
 		for _, name := range []string{"help"} {
 			m := helpModel(sz[0], sz[1], secAPILogs)
