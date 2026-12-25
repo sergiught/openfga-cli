@@ -75,19 +75,29 @@ func TestPressingALetterPutsTheCursorThere(t *testing.T) {
 	}
 }
 
-func TestPressingKeepsTheMode(t *testing.T) {
+// A press keeps Insert and Normal mode and ends anything else, so that no later
+// key finishes what was half typed somewhere it was not meant for.
+func TestPressingKeepsInsertAndDropsWhatIsHalfTyped(t *testing.T) {
 	for keys, mode := range map[string]vimedit.Mode{
-		"": vimedit.Normal, "i": vimedit.Insert, "v": vimedit.Visual,
-		"V": vimedit.VisualLine, ":wq": vimedit.Command, "d": vimedit.Normal,
+		"": vimedit.Normal, "i": vimedit.Insert, "v": vimedit.Normal,
+		"V": vimedit.Normal, ":wq": vimedit.Normal, "3": vimedit.Normal,
 	} {
 		m := keysIn(t, normalMode(t, editorOn(t, numberedModel(8), 100, 30)), keys)
-		line := m.editor.CommandLine()
 		m = textAt(t, m, 5, 2)
 		assert.Equal(t, mode, m.editor.Mode(), keys)
-		assert.Equal(t, line, m.editor.CommandLine(), keys)
+		assert.Empty(t, m.editor.CommandLine(), keys)
+		assert.Empty(t, m.editor.Pending(), keys)
 		assert.Equal(t, numberedModel(8), m.editor.Value(), keys)
 		assert.Equal(t, vimedit.Pos{Row: 2, Col: 5}, cursorAt(m), keys)
 	}
+}
+
+func TestPressingDropsAPendingDelete(t *testing.T) {
+	m := keysIn(t, normalMode(t, editorOn(t, numberedModel(8), 100, 30)), "d")
+	m = textAt(t, m, 5, 2)
+	m = keysIn(t, m, "j")
+	assert.Equal(t, numberedModel(8), m.editor.Value())
+	assert.Equal(t, vimedit.Pos{Row: 3, Col: 5}, cursorAt(m))
 }
 
 func TestPressingBesideTheText(t *testing.T) {

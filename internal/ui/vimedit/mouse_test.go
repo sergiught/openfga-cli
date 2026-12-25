@@ -51,39 +51,40 @@ func TestSetCursorSetsTheColumnForVerticalMoves(t *testing.T) {
 	assert.Equal(t, Pos{1, 2}, e.Cursor())
 }
 
-func TestSetCursorKeepsAPendingCommand(t *testing.T) {
-	for _, keys := range []string{"d", "c"} {
+func TestSetCursorEndsAPendingCommand(t *testing.T) {
+	for _, keys := range []string{"d", "3", "f", "g", "\"", "ci"} {
 		e := newAt(t, "one two\nthree", "<esc>"+keys)
 
 		e.SetCursor(Pos{1, 0})
-		assert.Equal(t, keys, e.Pending())
-		assert.Equal(t, "one two\nthree", e.Value(), "%s: a press runs nothing", keys)
-		feed(e, "l")
+		assert.Empty(t, e.Pending(), keys)
+		feed(e, "x")
 		assert.Equal(t, "one two\nhree", e.Value(), keys)
 	}
 }
 
-func TestSetCursorKeepsACommandLine(t *testing.T) {
-	e := newAt(t, "one two\nthree", "<esc>:s/h/H")
+func TestSetCursorEndsACommandLine(t *testing.T) {
+	for _, keys := range []string{":s/a", "/thr", "d/thr"} {
+		e := newAt(t, "one two\nthree", "<esc>"+keys)
 
-	e.SetCursor(Pos{1, 0})
-	assert.Equal(t, Command, e.Mode())
-	assert.Equal(t, ":s/h/H", e.CommandLine())
-	assert.Equal(t, "one two\nthree", e.Value())
-	feed(e, "<enter>")
-	assert.Equal(t, "one two\ntHree", e.Value())
+		e.SetCursor(Pos{1, 0})
+		assert.Equal(t, Normal, e.Mode(), keys)
+		assert.Empty(t, e.CommandLine(), keys)
+		feed(e, "x")
+		assert.Equal(t, "one two\nhree", e.Value(), keys)
+	}
 }
 
-func TestSetCursorStretchesASelection(t *testing.T) {
-	for keys, mode := range map[string]Mode{"v": Visual, "V": VisualLine} {
+func TestSetCursorEndsASelection(t *testing.T) {
+	for _, keys := range []string{"vll", "V"} {
 		e := newAt(t, "abcdef\nghi", "<esc>"+keys)
 
 		e.SetCursor(Pos{1, 1})
-		assert.Equal(t, mode, e.Mode(), keys)
-		sel, ok := e.Selection()
-		assert.True(t, ok, keys)
-		assert.Equal(t, Pos{0, 0}, sel.Start, keys)
-		assert.Equal(t, Pos{1, 1}, sel.End, keys)
+		assert.Equal(t, Normal, e.Mode(), keys)
+		_, ok := e.Selection()
+		assert.False(t, ok, keys)
+		assert.Equal(t, Pos{1, 1}, e.Cursor(), keys)
+		feed(e, ":'<,'>s/./X/<enter>")
+		assert.Equal(t, "Xbcdef\nghi", e.Value(), "%s: the marks of the selection stay", keys)
 	}
 }
 

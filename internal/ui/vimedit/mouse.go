@@ -2,13 +2,18 @@ package vimedit
 
 import "github.com/charmbracelet/x/ansi"
 
-// SetCursor puts the cursor on p, clamped to the text. The mode and whatever
-// is half typed stay, so a Visual selection stretches to p and a pending
-// operator or command line carries on from there.
+// SetCursor puts the cursor on p, clamped to the text. It drops a half-typed
+// command and ends a Visual selection; Insert mode stays.
 func (e *Editor) SetCursor(p Pos) {
-	if e.mode == Insert {
+	switch {
+	case e.inVisual():
+		e.exitVisual()
+	case e.mode == Command:
+		e.mode = Normal
+	case e.mode == Insert:
 		e.moveInInsert()
 	}
+	e.cancel()
 	e.status = ""
 	e.row, e.col = p.Row, p.Col
 	e.clamp()
