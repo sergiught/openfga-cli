@@ -44,9 +44,9 @@ func (m Model) toggleCompact() (tea.Model, tea.Cmd) {
 }
 
 // listJump is where a cursor on row sel of n rows lands for a paging or jump
-// key in a pane h rows tall; keys that are not one of those leave it alone.
-func listJump(key string, sel, n, h int) int {
-	page := max(h-2, 1)
+// key where page rows show at once; keys that are not one of those leave it alone.
+func listJump(key string, sel, n, page int) int {
+	page = max(page, 1)
 	switch key {
 	case "pgdown":
 		sel += page

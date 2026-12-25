@@ -10,6 +10,7 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 const twoTypeModel = `model
@@ -74,7 +75,7 @@ func TestAModelFileIsIndexed(t *testing.T) {
 	if want := filepath.Join(filepath.Dir(h.w.path), "model.fga"); h.w.model.path != want {
 		t.Fatalf("path = %q, want %q", h.w.model.path, want)
 	}
-	if top, _, _ := strings.Cut(h.view(), "\n"); !strings.Contains(top, "› model.fga") {
+	if top, _, _ := strings.Cut(h.view(), "\n"); !strings.Contains(top, "› "+icons.I().Model+" model.fga") {
 		t.Fatalf("the top bar does not name the model:\n%s", h.view())
 	}
 }

@@ -620,21 +620,18 @@ func WrapHint(hint string, w int) string {
 	return strings.ReplaceAll(ansi.Wrap(glued, w, ""), nbsp, " ")
 }
 
-// cutModelID shortens a model ID to n columns once. An ID the caller already
-// elided in the middle ("01MAA1…0123") keeps its head and gives up tail
-// characters first, so the result never holds a second ellipsis.
+// cutModelID shortens a model ID to n columns from its middle, once: the IDs of
+// one store start alike, so its last characters stay. An ID the caller already
+// elided keeps its one ellipsis.
 func cutModelID(txt string, n int) string {
-	head, tail, ok := strings.Cut(txt, "…")
-	if n <= 0 || !ok || ansi.StringWidth(txt) <= n {
-		if n > 0 && !ok {
-			return ansi.Truncate(txt, n, "…")
-		}
+	w := ansi.StringWidth(txt)
+	if n <= 0 || w <= n {
 		return txt
 	}
-	room := n - 1
-	h, t := []rune(head), []rune(tail)
-	k := min(len(t), max(room-len(h), 1))
-	t = t[len(t)-k:]
-	h = h[:min(len(h), max(room-len(t), 0))]
-	return string(h) + "…" + string(t)
+	head, tail, ok := strings.Cut(txt, "…")
+	if !ok {
+		tail = ansi.TruncateLeft(txt, w-4, "")
+	}
+	tail = ansi.TruncateLeft(tail, ansi.StringWidth(tail)-(n-1)/2, "")
+	return ansi.Truncate(head, n-1-ansi.StringWidth(tail), "") + "…" + tail
 }

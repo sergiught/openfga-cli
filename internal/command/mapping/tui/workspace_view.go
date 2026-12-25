@@ -235,11 +235,14 @@ func fitHeight(s string, h int) string {
 // topBar is the file and the model it is for. The model gets at most a third of
 // what the badge leaves; the file keeps the rest, its path cut from the left.
 func (w *workspace) topBar() shell.TopBar {
-	const between = 3 // " › "
+	between := 3 // " › "
+	if icon := icons.I().Model; icon != "" {
+		between += lipgloss.Width(icon) + 1
+	}
 	room := w.sh.TopBarRoom()
 	label := ansi.Truncate(style.SanitizeTerminal(w.model.name()), max(room/3, 6), "…")
 	file := shortPath(style.SanitizeTerminal(w.path), w.wd, w.home, max(room-lipgloss.Width(label)-between, 8))
-	return shell.TopBar{Profile: file, Model: label}
+	return shell.TopBar{File: file, Model: label}
 }
 
 // actions are the footer's actions: the open pane's own keys and, when no

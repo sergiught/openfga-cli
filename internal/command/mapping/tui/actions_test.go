@@ -48,7 +48,7 @@ func screen(h *wsHarness) string {
 	return tookRe.ReplaceAllString(v, "(T) ")
 }
 
-var tookRe = regexp.MustCompile(durationRe.String() + ` *`)
+var tookRe = regexp.MustCompile(` *(<1|\d+)ms *`)
 
 func (h *wsHarness) paletteValues() []string {
 	h.t.Helper()

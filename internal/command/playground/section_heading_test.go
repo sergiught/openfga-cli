@@ -65,7 +65,12 @@ func TestListAndDetailStartTogether(t *testing.T) {
 			if air := strings.TrimSpace(rows[1]); air != "" {
 				t.Errorf("a row of air stands under the title: %q", air)
 			}
-			left, right := columns(rows[3], lw)
+			first := 3
+			if name == "api logs" {
+				first++ // a row of air stands under the API's own line too
+			}
+			left, _ := columns(rows[first], lw)
+			_, right := columns(rows[3], lw)
 			if left == "" || !strings.HasPrefix(right, want[name]) {
 				t.Errorf("first row = %q | %q, want the panel headed %q", left, right, want[name])
 			}

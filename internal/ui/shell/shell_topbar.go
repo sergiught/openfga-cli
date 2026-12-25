@@ -31,12 +31,13 @@ const (
 )
 
 // TopBar describes the right side of the top bar: the path of profile, store
-// and model, then the connection. Suffix trails the model ID (such as
+// and model, then the connection. A program that works on a file and not under a
+// profile names its File instead. Suffix trails the model ID (such as
 // " (not latest)") and survives truncation of the ID itself.
 type TopBar struct {
-	Profile, Store, Model string
-	Suffix                string
-	Busy                  bool
+	File, Profile, Store, Model string
+	Suffix                      string
+	Busy                        bool
 	// Conn is the connection state and ConnLabel its words ("connected"); the
 	// words are the first thing the bar gives up when width runs short, the dot
 	// stays. ConnPhase (0..1) drives the online dot's breathing.
@@ -74,9 +75,12 @@ func connStatus(t *TopBar, short bool) string {
 // plain right text of SetTop.
 func (s *Shell) SetTopBar(t TopBar) { s.topBar = &t }
 
-// crumb is one step of the path in its own colour, or plain faint text under
-// mono.
-func crumb(text string, fg color.Color) string {
+// crumb is one step of the path, its icon and its name in its own colour, or
+// plain faint text under mono.
+func crumb(icon, text string, fg color.Color) string {
+	if icon != "" {
+		text = icon + " " + text
+	}
 	if style.Active.Name == "mono" {
 		return style.Faint.Render(text)
 	}
@@ -87,8 +91,8 @@ func crumb(text string, fg color.Color) string {
 // been squeezed. The zero value is the full, untruncated bar.
 type topFit struct {
 	modelMax, storeMax int // 0 = untruncated
-	shortConn          bool
-	noStore, noProfile bool
+	shortConn, noIcons bool
+	noStore, noFirst   bool // the first step is the profile or the file
 	noModel            bool
 }
 
@@ -105,18 +109,25 @@ func (s *Shell) topBarRightFor(f topFit) string {
 	if t.Busy && store != "" {
 		store += " " + icons.ASCII("●")
 	}
+	ic := icons.I()
+	if f.noIcons {
+		ic = icons.Set{}
+	}
 	// An empty step is left out, so a caller without a profile or a store (the
 	// mappings workspace) shows only the ones it has.
 	var segs []string
 	add := func(name, text string) { segs = append(segs, hit.Mark("crumb:"+name, text)) }
-	if t.Profile != "" && !f.noProfile {
-		add("profile", crumb(t.Profile, style.Secondary))
+	if t.File != "" && !f.noFirst {
+		add("file", crumb("", t.File, style.Secondary))
+	}
+	if t.Profile != "" && !f.noFirst {
+		add("profile", crumb(ic.Profile, t.Profile, style.Secondary))
 	}
 	if store != "" && !f.noStore {
-		add("store", crumb(store, style.Violet))
+		add("store", crumb(ic.Store, store, style.Violet))
 	}
 	if t.Model != "" && !f.noModel {
-		add("model", crumb(cutModelID(t.Model, f.modelMax)+t.Suffix, style.Orange))
+		add("model", crumb(ic.Model, cutModelID(t.Model, f.modelMax)+t.Suffix, style.Orange))
 	}
 	sep := " › "
 	if icons.Current() == icons.ModeOff {
@@ -158,8 +169,9 @@ func (s *Shell) TopBarRoom() int {
 
 // renderTopBar is row 0: the command's name on the left, the path of profile,
 // store and model and the connection on the right. When width runs short the bar
-// gives up, in order: the word "connected" (the dot stays), the model ID down to
-// a floor, the store name down to a floor, the store, the profile and the model.
+// gives up, in order: the word "connected" (the dot stays), the icons, the model
+// ID down to a floor, the store name down to a floor, the store, the profile (or
+// the file) and the model.
 // A step is never cut mid-way, and the bar never wraps.
 func (s *Shell) renderTopBar() string {
 	if s.topBar == nil {
@@ -179,6 +191,10 @@ func (s *Shell) renderTopBar() string {
 	if !done {
 		done = pick(f)
 	}
+	if !done {
+		f.noIcons = true
+		done = pick(f)
+	}
 	for f.modelMax = modelW - 1; !done && f.modelMax >= 9; f.modelMax-- {
 		done = pick(f)
 	}
@@ -190,7 +206,7 @@ func (s *Shell) renderTopBar() string {
 	}
 	for _, drop := range []func(*topFit){
 		func(f *topFit) { f.noStore = true },
-		func(f *topFit) { f.noProfile = true },
+		func(f *topFit) { f.noFirst = true },
 		func(f *topFit) { f.noModel = true },
 	} {
 		if done {

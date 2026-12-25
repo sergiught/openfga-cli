@@ -182,7 +182,7 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		_, h := m.contentSize()
-		m.wb.treeSel = listJump(key, m.wb.treeSel, len(m.wbVisibleNodes()), h)
+		m.wb.treeSel = listJump(key, m.wb.treeSel, len(m.wbVisibleNodes()), h-2)
 		m.clampWbTreeSel()
 	case "up", "k":
 		// The coverage report isn't a cursor list — while it's shown, up/k

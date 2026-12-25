@@ -99,15 +99,15 @@ func (s *Shell) sideColumn(open bool, height int) string {
 	if open {
 		headings = groups
 	}
-	// Besides these: the toggle, the blank rows around it and the one on top.
-	least := len(s.nav) + 1
+	least := len(s.nav) + 1 // and the toggle
 	roomy := func(rows int) bool { return least+rows <= height }
 	named := roomy(headings)
 	parted := named && roomy(headings+gaps)
-	mark := open && roomy(headings+gaps+logo.MarkHeight+2)
-	need := headings + gaps + len(s.nav) - 1 - gaps + 2
+	top := parted && roomy(headings+gaps+1)                  // a blank row under the header
+	mark := open && roomy(headings+gaps+1+logo.MarkHeight+2) // with one above and one below it
+	need := headings + 1 + len(s.nav) - 1 + 1
 	if open {
-		need += logo.MarkHeight + 1
+		need += logo.MarkHeight + 2
 	} else {
 		need += gaps
 	}
@@ -115,7 +115,7 @@ func (s *Shell) sideColumn(open bool, height int) string {
 
 	marked := s.markedRow()
 	var rows []string
-	if airy {
+	if top {
 		rows = append(rows, "")
 	}
 	at := 0 // the row of the marked item
@@ -155,11 +155,15 @@ func (s *Shell) sideColumn(open bool, height int) string {
 	if icons.Current() == icons.ModeOff {
 		label = strings.NewReplacer("»", ">>", "«", "<<").Replace(label)
 	}
-	tail := []string{hit.Mark("sidebar", strings.Repeat(" ", min(2, inner-lipgloss.Width(label)-1))+style.Faint.Render(label)+" ")}
+	label = strings.Repeat(" ", max(min(2, inner-lipgloss.Width(label)-1), 0)) + label
+	label += strings.Repeat(" ", max(inner-lipgloss.Width(label), 0))
+	tail := []string{hit.Mark("sidebar", style.Faint.Render(label))}
+	spare := 1
 	if mark {
 		tail = slices.Concat(s.mark(inner), []string{""}, tail)
+		spare = 2 // the first one is above the mark
 	}
-	if len(rows)+len(tail) < height {
+	if len(rows)+len(tail)+spare <= height {
 		tail = append(tail, "")
 	}
 	for len(rows)+len(tail) < height {

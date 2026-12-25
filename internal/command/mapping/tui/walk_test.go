@@ -128,8 +128,7 @@ var inert = func() map[string]string {
 			why[state+" "+id] = reason
 		}
 	}
-	// The header's file is where another program's profile stands.
-	why["* crumb:profile"] = "it names the open file, and no section is about that"
+	why["* crumb:file"] = "it names the open file, and no section is about that"
 	const shown = "its section is the one shown"
 	add(shown, "nav:0", "rules", "rule", "tuples", "tuple", "trigger", "filtered", "deleted", "preview toggled",
 		"pushed path picker", "pushed empty tuple list", "pushed variable list", "pushed empty variable list",

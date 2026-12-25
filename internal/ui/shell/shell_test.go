@@ -418,12 +418,13 @@ func newSidebarShell(w int) *Shell {
 	return s
 }
 
-// The brand lives in the header: the sidebar starts with the first item.
+// The brand lives in the header: the sidebar starts with the first item, under a
+// blank row.
 func TestSidebarStartsWithTheNav(t *testing.T) {
 	s := newSidebarShell(140)
 	sb := strings.Split(stripAnsi(s.sideColumn(true, s.bodyHeight())), "\n")
-	if !strings.HasPrefix(sb[0], "  •  Item ") || strings.Contains(strings.Join(sb, "\n"), "openfga") {
-		t.Errorf("first sidebar row = %q, want the first nav item and no wordmark", sb[0])
+	if strings.TrimSpace(sb[0]) != "" || !strings.HasPrefix(sb[1], "  •  Item ") || strings.Contains(strings.Join(sb, "\n"), "openfga") {
+		t.Errorf("sidebar starts %q, want a blank row, the first nav item and no wordmark", sb[:2])
 	}
 	for i, ln := range sb {
 		if lipgloss.Width(ln) != SidebarWidth {
@@ -438,7 +439,7 @@ func TestBadgesRightAligned(t *testing.T) {
 	sb := strings.Split(stripAnsi(s.sideColumn(true, s.bodyHeight())), "\n")
 	end := -1
 	for i, n := range []int{2, 5, 6} {
-		ln := strings.TrimRight(sb[n], " ")
+		ln := strings.TrimRight(sb[n+1], " ") // the first row is blank
 		if end == -1 {
 			end = lipgloss.Width(ln)
 		} else if lipgloss.Width(ln) != end {
@@ -721,7 +722,7 @@ func TestTopBarIsABreadcrumb(t *testing.T) {
 		}
 	}
 	// A dropped segment takes its separator with it.
-	for _, f := range []topFit{{noStore: true}, {noProfile: true}, {noModel: true}} {
+	for _, f := range []topFit{{noStore: true}, {noFirst: true}, {noModel: true}} {
 		rt := s.topBarRightFor(f)
 		plain := ansi.Strip(rt)
 		if strings.Count(plain, "›") != 1 || strings.HasPrefix(strings.TrimSpace(plain), "›") {
@@ -754,7 +755,7 @@ func TestGapIsKeptEitherSideOfTheSidebarEdge(t *testing.T) {
 	s := newSidebarShell(140)
 	s.SetMain("Stores", "body")
 	rows := bodyRows(s)
-	if got := ansi.Cut(stripAnsi(rows[2]), SidebarWidth-3, SidebarWidth+1); got != "2   " { // the active "12" badge
+	if got := ansi.Cut(stripAnsi(rows[3]), SidebarWidth-3, SidebarWidth+1); got != "2   " { // the active "12" badge
 		t.Errorf("around the edge = %q", got)
 	}
 	if got := ansi.Cut(stripAnsi(rows[s.headRows()]), SidebarWidth+1, SidebarWidth+5); got != "body" {
@@ -801,13 +802,13 @@ func TestMainHeadingRowCarriesMetaRightAligned(t *testing.T) {
 func TestNavRowSpansSidebarAndHoldsBadge(t *testing.T) {
 	s := newSidebarShell(140)
 	sb := strings.Split(s.sideColumn(true, s.bodyHeight()), "\n")
-	active := ansi.Strip(sb[2])
+	active := ansi.Strip(sb[3])
 	if !strings.Contains(active, "▎") || !strings.Contains(active, "12") {
 		t.Fatalf("active row = %q", active)
 	}
 	// Every row is the sidebar width, and every count ends in the same column,
 	// on active and inactive rows alike.
-	for i, n := range []int{2, 5, 6} {
+	for i, n := range []int{3, 6, 7} {
 		row := ansi.Strip(sb[n])
 		if lipgloss.Width(row) != SidebarWidth {
 			t.Errorf("row %d width = %d, want %d", n, lipgloss.Width(row), SidebarWidth)
@@ -905,7 +906,7 @@ func TestTheModelInTheTopBarUsesThePaletteOrange(t *testing.T) {
 		s := New()
 		s.SetSize(120, 24)
 		s.SetTopBar(TopBar{Model: "01MA2P4SA6", Conn: ConnOnline, ConnLabel: "connected"})
-		return s.renderTopBar(), lipgloss.NewStyle().Foreground(style.Orange).Render("01MA2P4SA6")
+		return s.renderTopBar(), lipgloss.NewStyle().Foreground(style.Orange).Render(icons.I().Model + " 01MA2P4SA6")
 	}
 	var models []string
 	for _, theme := range []string{"aurora", "dracula"} {
@@ -984,18 +985,18 @@ func TestNavHitSpansTheUnboxedSidebar(t *testing.T) {
 	s.View()
 	for i := range s.nav {
 		for _, x := range []int{0, SidebarWidth - 2} {
-			if got := navHit(s, x, topRows+i); got != i {
+			if got := navHit(s, x, topRows+1+i); got != i { // the first row is blank
 				t.Errorf("NavHit(%d, row of item %d) = %d", x, i, got)
 			}
 		}
 	}
 	for _, x := range []int{SidebarWidth - 1, SidebarWidth} {
-		if got := navHit(s, x, topRows); got != -1 {
-			t.Errorf("NavHit(%d, first row) = %d, want -1", x, got)
+		if got := navHit(s, x, topRows+1); got != -1 {
+			t.Errorf("NavHit(%d, first item) = %d, want -1", x, got)
 		}
 	}
-	if got := navHit(s, 3, topRows-1); got != -1 {
-		t.Errorf("row above the sidebar hit %d, want -1", got)
+	if got := navHit(s, 3, topRows); got != -1 {
+		t.Errorf("row above the items hit %d, want -1", got)
 	}
 }
 
@@ -1922,7 +1923,7 @@ func TestSidebarGroupHeadersDropWhenShort(t *testing.T) {
 }
 
 // As the sidebar gets shorter it gives up the air between items, then the mark,
-// then the blank rows between the groups, then the headers.
+// then the blank row on top, then those between the groups, then the headers.
 func TestSidebarGivesUpTheAirThenTheMarkThenTheHeaders(t *testing.T) {
 	items, headers, blanks := len(groupedNav()), 4, 3
 	for h := 1; h <= 60; h++ {
@@ -1936,10 +1937,15 @@ func TestSidebarGivesUpTheAirThenTheMarkThenTheHeaders(t *testing.T) {
 		data := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, "Data") })
 		gap := data > 0 && strings.TrimSpace(rows[data-1]) == ""
 		assert.Equalf(t, items+headers+blanks+1 <= h, gap, "height %d: blank rows", h)
-		airy := 2*items+headers+logo.MarkHeight+3 <= h
+		assert.Equalf(t, items+headers+blanks+2 <= h, strings.TrimSpace(rows[0]) == "", "height %d: row on top", h)
+		airy := 2*items+headers+logo.MarkHeight+4 <= h
 		second := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, "B2") }) // in its group
 		assert.Equalf(t, airy, second > 0 && strings.TrimSpace(rows[second-1]) == "", "height %d: air", h)
-		assert.Equalf(t, items+headers+blanks+logo.MarkHeight+3 <= h, markRow(rows) >= 0, "height %d: mark", h)
+		assert.Equalf(t, items+headers+blanks+logo.MarkHeight+4 <= h, markRow(rows) >= 0, "height %d: mark", h)
+		if m := markRow(rows); m >= 0 {
+			assert.Emptyf(t, strings.TrimSpace(rows[m-1]), "height %d: a blank row over the mark", h)
+			assert.Emptyf(t, strings.TrimSpace(rows[m+logo.MarkHeight]), "height %d: a blank row under the mark", h)
+		}
 	}
 }
 

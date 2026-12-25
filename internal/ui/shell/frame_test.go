@@ -179,7 +179,7 @@ func TestSidebarOverTheContent(t *testing.T) {
 	over, _ := s.MainSize()
 	assert.Equal(t, w, over, "the content does not move")
 
-	assert.Equal(t, 0, navHit(s, SidebarWidth-2, 2))
+	assert.Equal(t, 0, navHit(s, SidebarWidth-2, 3))
 	h, ok := s.Regions().Press(60, 10)
 	require.True(t, ok)
 	assert.Equal(t, "do:sidebar-outside", h.ID)

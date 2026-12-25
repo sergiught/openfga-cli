@@ -1361,16 +1361,15 @@ func topBarRow(m tea.Model) string {
 
 // TestTopBarShowsTheStoreAndFullModelID verifies the top bar's pills show the
 // selected store's name and the model id in full (no truncation).
-func TestTopBarShowsTheStoreAndElidedModelID(t *testing.T) {
+func TestTopBarShowsTheStoreAndFullModelID(t *testing.T) {
 	m := newTestModel()
-	// A 26-character model id is mid-elided in the pill, like store ids.
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 32})
 	m, _ = m.Update(modelLoadedMsg{modelID: "01HXMODEL00000000000000000", graph: sampleGraph()})
 	bar := topBarRow(m)
-	if !strings.Contains(bar, "› "+midElide("01HXMODEL00000000000000000")) {
-		t.Errorf("top bar should show the elided model id; got:\n%s", bar)
+	if !strings.Contains(bar, "› "+icons.I().Model+" 01HXMODEL00000000000000000 ") {
+		t.Errorf("top bar should show the whole model id; got:\n%s", bar)
 	}
-	if !strings.Contains(bar, "› demo ›") {
+	if !strings.Contains(bar, "› "+icons.I().Store+" demo ›") {
 		t.Errorf("top bar should show the selected store name; got:\n%s", bar)
 	}
 }
@@ -1430,10 +1429,10 @@ func TestTopBarStoreNameAndLatestTag(t *testing.T) {
 	// Only a model that is not the newest is tagged, so a ReadLatest load is not.
 	m, _ = m.Update(modelLoadedMsg{modelID: "01HXNEW", graph: sampleGraph(), latest: true})
 	bar := topBarRow(m)
-	if !strings.Contains(bar, "› demo ›") {
+	if !strings.Contains(bar, "› "+icons.I().Store+" demo ›") {
 		t.Errorf("top bar should show the store name, not the id; got:\n%s", bar)
 	}
-	if !strings.Contains(bar, "› 01HXNEW") || strings.Contains(bar, "latest") {
+	if !strings.Contains(bar, "› "+icons.I().Model+" 01HXNEW") || strings.Contains(bar, "latest") {
 		t.Errorf("the newest model should not be tagged; got:\n%s", bar)
 	}
 
@@ -1441,7 +1440,7 @@ func TestTopBarStoreNameAndLatestTag(t *testing.T) {
 	m, _ = m.Update(modelsListedMsg{models: []openfga.AuthorizationModel{{ID: "01HXNEW"}, {ID: "01HXOLD"}}})
 	m, _ = m.Update(modelLoadedMsg{modelID: "01HXOLD", graph: sampleGraph()})
 	bar = topBarRow(m)
-	if !strings.Contains(bar, "› 01HXOLD (not latest)") {
+	if !strings.Contains(bar, "› "+icons.I().Model+" 01HXOLD (not latest)") {
 		t.Errorf("top bar should show the picked model id, tagged as old; got:\n%s", bar)
 	}
 }
@@ -1460,7 +1459,7 @@ func TestTopBarStoreNameFromLoadedList(t *testing.T) {
 		{ID: "cfg-store", Name: "production"},
 	}})
 	bar := topBarRow(m)
-	if !strings.Contains(bar, "› production ") {
+	if !strings.Contains(bar, "› "+icons.I().Store+" production ") {
 		t.Errorf("top bar should label the active store from the loaded list; got:\n%s", bar)
 	}
 }

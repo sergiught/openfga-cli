@@ -36,8 +36,8 @@ const apiLogHStep = 6
 const apiLogScrollStep = 3
 
 // apiLogURLHeaderLines is how many rows the base-API-URL header above the list
-// occupies.
-const apiLogURLHeaderLines = 1
+// occupies: itself and a blank one.
+const apiLogURLHeaderLines = 2
 
 // urlPath returns the path of a captured request URL (e.g. /stores/…), or the
 // whole string when it can't be parsed. The base URL is shown once above the
@@ -143,7 +143,7 @@ func (m Model) apiLogsBody() string {
 			urlHeader = viz.Spread(urlHeader, spark, w)
 		}
 	}
-	return hit.Area("list:apilog", lipgloss.NewStyle().Width(w).Height(h).Render(ansi.Truncate(urlHeader, w, "…")+"\n"+list))
+	return hit.Area("list:apilog", lipgloss.NewStyle().Width(w).Height(h).Render(ansi.Truncate(urlHeader, w, "…")+"\n\n"+list))
 }
 
 // apiLogsPanel is the selected request: its status line and section tabs, which

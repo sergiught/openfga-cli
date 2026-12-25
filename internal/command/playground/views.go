@@ -390,7 +390,7 @@ func (m Model) topBar() shell.TopBar {
 		Busy:    m.mutationStatus != "" || m.loading,
 	}
 	if m.modelID != "" {
-		t.Model = midElide(safeText(m.modelID))
+		t.Model = safeText(m.modelID)
 		if len(m.models) > 0 && !m.modelIsLatest {
 			t.Suffix = " (not latest)"
 		}

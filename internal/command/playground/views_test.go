@@ -486,18 +486,14 @@ func TestIconsOffNoCheckmark(t *testing.T) {
 	}
 }
 
-func TestTopBarElidesModelID(t *testing.T) {
+func TestTopBarShowsTheWholeModelID(t *testing.T) {
 	const id = "01HZXABCDEFGHJKMNPQRSTVWXY" // 26 characters
 	m := newTestModel()
 	m, _ = m.Update(modelLoadedMsg{modelID: id, graph: sampleGraph()})
 	mm := m.(Model)
-	want := midElide(id)
-	if got := mm.topBar().Model; got != want {
-		t.Fatalf("top bar model text = %q, want %q", got, want)
-	}
 	top := strings.SplitN(mm.viewString(), "\n", 2)[0]
-	if !strings.Contains(ansi.Strip(top), want) || strings.Contains(ansi.Strip(top), id) {
-		t.Fatalf("top bar should show the elided id %q: %q", want, ansi.Strip(top))
+	if !strings.Contains(ansi.Strip(top), id) {
+		t.Fatalf("top bar should show the id %q: %q", id, ansi.Strip(top))
 	}
 	probe := lipgloss.NewStyle().Foreground(style.Orange).Render("x")
 	orange := probe[:strings.Index(probe, "x")]

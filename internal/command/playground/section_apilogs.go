@@ -209,8 +209,7 @@ func apiLogsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		// The request list pages and jumps like every other list; f/b/space
 		// still page the detail below it.
 		if len(entries) > 0 {
-			_, h := m.contentSize()
-			m.selectAPILog(listJump(key, m.apiLogSel, len(entries), h))
+			m.selectAPILog(listJump(key, m.apiLogSel, len(entries), m.apiLogListRows()))
 		}
 	case "J":
 		// j/k and the arrows drive the list, so the body gets its own keys.
