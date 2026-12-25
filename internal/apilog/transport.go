@@ -157,7 +157,10 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
+// bodyCapture has a lock because net/http may still be reading a request's body
+// when the answer is in.
 type bodyCapture struct {
+	mu    sync.Mutex
 	data  []byte
 	total int64
 }
@@ -167,6 +170,8 @@ func newBodyCapture() *bodyCapture {
 }
 
 func (c *bodyCapture) add(p []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.total += int64(len(p))
 	remaining := maxBodyBytes - len(c.data)
 	if remaining > 0 {
@@ -175,6 +180,8 @@ func (c *bodyCapture) add(p []byte) {
 }
 
 func (c *bodyCapture) body() []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	out := redactBody(append([]byte(nil), c.data...))
 	if c.total > maxBodyBytes {
 		out = append(out, []byte(fmt.Sprintf("\n… [truncated, %d bytes total]", c.total))...)
