@@ -80,7 +80,7 @@ func (w *workspace) paletteRows() []paletteRow {
 			if name == "" {
 				name = "rule " + strconv.Itoa(i+1)
 			}
-			add("Rules", name, "rule:"+strconv.Itoa(i), name)
+			add("Rules in the file", name, "rule:"+strconv.Itoa(i), name)
 		}
 	}
 	return rows

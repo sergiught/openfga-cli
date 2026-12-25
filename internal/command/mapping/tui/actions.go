@@ -73,11 +73,9 @@ func (w *workspace) titleButtons() []widget.Button {
 	if w.paneHidden() && w.loadErr == nil || w.covered() {
 		return nil
 	}
-	if _, st := w.dialog(); st != nil {
-		return nil
-	}
+	// Under a dialog the heading keeps the buttons of what the dialog is over.
 	var out []widget.Button
-	for _, hint := range w.paneKeys() {
+	for _, hint := range w.keysOf(w.behind(w.active)) {
 		a, ok := hintAction(hint)
 		switch {
 		case !ok, a.key == "esc", a.key == "?", a.key == "/", a.key == "tab", a.key == "u":

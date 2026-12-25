@@ -426,7 +426,10 @@ func (w *workspace) keys() []string {
 
 // paneKeys are every hint the active pane has in the state it is in, the ones
 // a narrow footer drops included.
-func (w *workspace) paneKeys() []string {
+func (w *workspace) paneKeys() []string { return w.keysOf(w.stacks[w.active]) }
+
+// keysOf is paneKeys with st for the active pane's stack.
+func (w *workspace) keysOf(st *Stack) []string {
 	switch {
 	case w.loadErr != nil:
 		if w.active == paneCheck {
@@ -436,7 +439,6 @@ func (w *workspace) paneKeys() []string {
 	case w.paneHidden():
 		return []string{"? help"}
 	}
-	st := w.stacks[w.active]
 	keys := slices.Clone(st.Keys())
 	// While a field takes text, esc and ? are the field's.
 	if st.Typing() {

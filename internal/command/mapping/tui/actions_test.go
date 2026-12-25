@@ -230,6 +230,7 @@ func TestDeleteAsksInADialogThatStartsOnCancel(t *testing.T) {
 			return h
 		}
 		assert.Contains(t, ask().view(), "❯ Cancel")
+		assert.Contains(t, ask().view(), "Add", "%v: the heading lost its buttons under the question", size)
 		for _, keys := range [][]string{{"enter"}, {"space"}, {"n"}, {"esc"}, {"tab", "tab", "enter"}, {"right", "left", "enter"}} {
 			h := press(keys...)
 			assert.Nil(t, h.topQuestion(), "%v: %v left the question", size, keys)
