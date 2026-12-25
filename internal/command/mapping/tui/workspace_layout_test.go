@@ -738,7 +738,7 @@ func TestFitKeysMeasuresWhatIsRendered(t *testing.T) {
 		keys = append(keys, "↵ open", "↑↓ move")
 	}
 	keys = append(keys, "? help")
-	room := h.w.width - min(lipgloss.Width(h.w.model.label), maxChipRoom) - chipChrome
+	room := h.w.width
 	got := h.w.fitKeys(keys)
 	n := 0
 	for _, k := range got {

@@ -462,11 +462,15 @@ func (h *startScreen) View() string {
 	if !h.st.Typing() {
 		keys = append(keys, "? help")
 	}
+	if h.help {
+		keys = []string{helpCloseHint}
+	}
 	h.sh.SetStatus(shell.Status{Keys: keys})
 	h.sh.SetCommandBar(shell.CommandBar{Dim: true})
 	h.sh.SetDialog("", "")
 	if h.help {
-		h.sh.SetDialog("Keys", startHelp())
+		h.sh.SetDialog("Keys", h.helpBody())
+		h.sh.SetDialogButtons(helpButtons)
 	}
 	h.sh.SetToast(h.toasts.View())
 	h.sh.SetFocus(shell.FocusPanel)
@@ -481,19 +485,14 @@ func (h *startScreen) body() string {
 	return hit.Area("editor", lipgloss.Place(mw, mh, lipgloss.Left, lipgloss.Top, fitHeight(head+h.st.View(mw, rows), mh)))
 }
 
-// startHelp is what ? lists on the start screen.
-func startHelp() string {
-	rows := [][2]string{
-		{"↑↓", "move"},
-		{"↵", "open the file, or start the new mapping"},
-		{"o", "browse for a file"},
-		{"/", "filter"},
-		{"esc", "clear the filter, or quit"},
-		{"ctrl+c", "quit"},
-	}
-	lines := make([]string, len(rows))
-	for i, r := range rows {
-		lines[i] = icons.ASCII(fmt.Sprintf("%-8s%s", r[0], r[1]))
+// helpBody is what ? lists on the start screen: the keys of the step under it.
+func (h *startScreen) helpBody() string {
+	var lines []string
+	for _, hint := range append(h.st.Keys(), "ctrl+c quit") {
+		key, label := splitHint(hint)
+		if key != "?" {
+			lines = append(lines, icons.ASCII(fmt.Sprintf("%-8s%s", key, label)))
+		}
 	}
 	return strings.Join(lines, "\n")
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/stretchr/testify/assert"
 
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/configtest"
@@ -545,5 +546,32 @@ func TestStartScreenShowsTheTopHeadingAgain(t *testing.T) {
 	}
 	if h.selected() != first || h.view() != top {
 		t.Fatalf("back on the first row the view differs:\n%s\nwas:\n%s", h.view(), top)
+	}
+}
+
+// The help lists the keys of the step it covers, names its own below, and has a
+// Close button.
+func TestTheStartHelpIsTheStepsOwn(t *testing.T) {
+	for name, open := range map[string]func(*startHarness){
+		"the list":         func(*startHarness) {},
+		"the file browser": func(h *startHarness) { h.press("o") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newStartHarness(t, map[string]string{"found.yaml": miniMapping})
+			open(h)
+			keys := h.s.st.Keys()
+			h.press("?")
+			v := h.view()
+			assert.Contains(t, v, helpCloseHint)
+			assert.Contains(t, v, "Close")
+			for _, hint := range keys {
+				_, label := splitHint(hint)
+				assert.Contains(t, v, label)
+			}
+			assert.Contains(t, v, "ctrl+c")
+			assert.NotContains(t, v, "browse for a file")
+			h.click(cellOf(t, v, "Close"))
+			assert.False(t, h.s.help)
+		})
 	}
 }

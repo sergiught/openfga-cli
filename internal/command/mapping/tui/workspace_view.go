@@ -473,19 +473,23 @@ func (w *workspace) keysOf(st *Stack) []string {
 	return keys
 }
 
-const (
-	// maxChipRoom is the most the model chip is allowed to claim from the keys:
-	// a longer label is cut by the shell.
-	maxChipRoom = 14
-	// chipChrome is what the chip costs besides its label: padding, caps, a gap.
-	chipChrome = 8
-)
-
-// fitKeys drops whole hints from the end until the keycaps leave room for the
-// model chip, so the status bar never cuts one mid-word. "? help" and the esc
+// fitKeys drops whole hints from the end until the keycaps fit what the status
+// row has beside its chip, so none is cut mid-word. "? help" and the esc
 // hints go last: they are how the user finds the rest and gets out.
 func (w *workspace) fitKeys(keys []string) []string {
-	room := w.width - min(lipgloss.Width(w.model.label), maxChipRoom) - chipChrome
+	room := w.width - lipgloss.Width(style.Badge(strings.ToUpper(paneNames[w.active]), style.Primary)) - 3
+	if w.height < barRows {
+		room -= shortBarWidth
+	}
+	// The help's keys are the last on the row: the position and the problem
+	// count keep their places before them.
+	if w.help {
+		for _, taken := range []string{w.counter(), w.problems()} {
+			if taken != "" {
+				room -= lipgloss.Width(taken) + 2
+			}
+		}
+	}
 	width := func() int {
 		n := 0
 		for _, k := range keys {
@@ -643,7 +647,7 @@ func scrolled(lines []string, off, h int) string {
 }
 
 // splitHint cuts a hint into the keys it names and what they do. A key part can
-// name several keys: "n / esc / enter cancel".
+// name several keys: "n / esc cancel".
 func splitHint(hint string) (key, label string) {
 	key, label, _ = strings.Cut(hint, " ")
 	for strings.HasPrefix(label, "/ ") {

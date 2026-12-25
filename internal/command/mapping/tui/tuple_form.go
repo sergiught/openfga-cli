@@ -285,6 +285,9 @@ func (c *tupleForm) View(width, height int) string {
 // Keys offers ctrl+o only with a model to pick from: advertised without one it
 // reads as the one affordance that is broken.
 func (c *tupleForm) Keys() []string {
+	if c.pick != nil { // it covers the form
+		return []string{"↑↓ move", "↵ choose", "esc back"}
+	}
 	if c.s.Index.Empty() {
 		return newLineKeys(c.form, []string{"tab next", "ctrl+p insert path", "esc done"})
 	}

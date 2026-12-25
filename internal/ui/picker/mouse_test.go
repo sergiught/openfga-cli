@@ -131,3 +131,24 @@ func TestLinesAreRegionsForAHostThatWindows(t *testing.T) {
 	_, m := hit.Scan(strings.Join(lines[2:], "\n"), "", nil)
 	assert.Equal(t, "d", pressAt(t, p, m, 0, 1))
 }
+
+// A press holds a View's window as the wheel does, so the row stays under the
+// pointer until a key moves the cursor.
+func TestAPressHoldsTheView(t *testing.T) {
+	p := letters(30)
+	p.SetCursor(15)
+	var win View
+	draw := func() ([]string, hit.Map) {
+		out, m := hit.Scan(win.Draw(p, 10, 8), "", nil)
+		return strings.Split(ansi.Strip(out), "\n"), m
+	}
+	_, m := draw()
+	on := pressAt(t, p, m, 0, 6)
+	for range 3 {
+		_, m = draw()
+		require.Equal(t, on, pressAt(t, p, m, 0, 6))
+	}
+	p.Move(8)
+	lines, _ := draw()
+	assert.Contains(t, strings.Join(lines, "\n"), "▌ "+p.Selected().Value, "a key brings the cursor into view")
+}

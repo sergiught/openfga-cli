@@ -8,6 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 )
@@ -493,4 +495,13 @@ func TestALongTemplateSurvivesEditingAnotherField(t *testing.T) {
 	if got.User != user {
 		t.Fatalf("user has %d runes, want %d", len(got.User), len(user))
 	}
+}
+
+// The model picker covers the form, so the status row names the picker's keys.
+func TestTheModelPickerHasItsOwnKeys(t *testing.T) {
+	h, f := formOn(t, tuplesDoc(mapping.Tuple{}), mapping.IndexModel(testModel()))
+	f.form.FocusIndex(int(fieldObject))
+	h.press("ctrl+o")
+	require.NotNil(t, f.pick)
+	assert.Equal(t, []string{"↑↓ move", "↵ choose", "esc back"}, f.Keys())
 }

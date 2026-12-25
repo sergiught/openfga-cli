@@ -109,7 +109,7 @@ func (v *View) Draw(p *Picker, width, height int) string {
 	rows := windowRows(len(lines), at, height)
 	v.last = max(len(lines)-height, 0)
 	switch {
-	case v.wheeled && v.cursor == p.Cursor() && height >= 3 && v.last > 0:
+	case (p.held || v.wheeled && v.cursor == p.Cursor()) && height >= 3 && v.last > 0:
 		v.start = min(v.start, v.last)
 		rows = windowFrom(len(lines), v.start, height)
 	case len(rows) > 1:
