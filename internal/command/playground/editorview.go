@@ -104,10 +104,22 @@ func (m Model) editorPane(width, height int) string {
 		if row == cur.Row && style.Active.Name != "mono" {
 			lr.bg = style.BgRaised
 		}
-		rows = append(rows, renderGutter(row+1, gutterW, hasDiag, lr.bg)+lr.render(cells))
+		rows = append(rows, fitRow(renderGutter(row+1, gutterW, hasDiag, lr.bg)+lr.render(cells), width, lr.bg))
 	}
 
 	return strings.Join(rows, "\n")
+}
+
+// fitRow cuts or pads a drawn row to exactly width cells as the terminal
+// library measures it: runes that join are not as wide together as one by one.
+// Padded, so a press past the end of a line still lands on it.
+func fitRow(row string, width int, bg color.Color) string {
+	row = ansi.Truncate(row, width, "")
+	pad := strings.Repeat(" ", max(0, width-ansi.StringWidth(row)))
+	if bg != nil && pad != "" {
+		pad = ansi.Style{}.BackgroundColor(bg).Styled(pad)
+	}
+	return row + pad
 }
 
 // editorCols lays out a row of the editor pane: the digits of the line number,
@@ -198,7 +210,7 @@ type lineRender struct {
 	bg             color.Color // raises the whole row; nil for none
 }
 
-// render draws cells into exactly width cells, coloring each and marking the
+// render draws cells into at most width cells, coloring each and marking the
 // cursor (a block past the last rune when it sits at end of line), error and
 // selection columns. Runs of cells that look the same share one escape
 // sequence: styling every rune separately dominated the redraw of a large
@@ -239,19 +251,9 @@ func (lr lineRender) render(cells []dsl.Cell) string {
 		switch {
 		case lr.cursorCol >= len(cells):
 			put(lr.sgr(lr.cursorCol, nil), ' ')
-			drawn++
 		case len(cells) == 0 && lr.selFrom == 0:
 			put(lr.sgr(0, nil), ' ')
-			drawn++
 		}
-	}
-	pad := ""
-	if lr.bg != nil {
-		pad = ansi.Style{}.BackgroundColor(lr.bg).String()
-	}
-	// Padded, so a press past the end of a line still lands on it.
-	for ; drawn < lr.width; drawn++ {
-		put(pad, ' ')
 	}
 	flush()
 	return b.String()

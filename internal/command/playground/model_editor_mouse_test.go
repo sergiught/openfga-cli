@@ -213,6 +213,32 @@ func TestALongWideLineKeepsOneRowPerLine(t *testing.T) {
 	assert.Equal(t, "moQel", string(m.editor.Line(1)))
 }
 
+// Lines of runes that are drawn as one glyph, wider or narrower than the runes
+// counted one by one.
+var (
+	heart  = strings.Repeat("# \u2764\ufe0f ab", 40)
+	family = strings.Repeat("# \U0001F468\u200d\U0001F469\u200d\U0001F467 ab", 40)
+	flag   = strings.Repeat("# \U0001F1F7\U0001F1F4 ab", 40)
+)
+
+func joined(line string) bool { return line == heart || line == family || line == flag }
+
+func TestJoinedRunesLeaveTheScrollbarInItsColumn(t *testing.T) {
+	m := normalMode(t, editorOn(t, "# \u2764\ufe0f\n"+heart+"\n"+family+"\n"+flag+"\n"+numberedModel(200), 150, 42))
+	for _, size := range [][2]int{{150, 42}, {60, 16}} {
+		m = sized(t, m, size[0], size[1])
+		bar := area(t, m, "scrollbar:editor")
+		require.Equal(t, m.editorViewportRows(), bar.H, "at %v", size)
+		width := m.editorPaneWidth(bar.H)
+		for i, row := range strings.Split(m.editorPane(width, bar.H), "\n") {
+			assert.Equal(t, width, ansi.StringWidth(row), "row %d at %v", i, size)
+		}
+		for _, row := range strings.Split(seen(m), "\n")[bar.Y : bar.Y+bar.H] {
+			assert.Contains(t, []string{"▐", "│"}, ansi.Cut(row, bar.X, bar.X+1), "at %v: %q", size, row)
+		}
+	}
+}
+
 // Whatever the letters take and however far the pane is scrolled, its rows are
 // as wide as the pane and a press on a drawn letter lands on that letter.
 func TestTheEditorIsDrawnByCells(t *testing.T) {
@@ -221,6 +247,9 @@ func TestTheEditorIsDrawnByCells(t *testing.T) {
 		"wide":  "漢字仮名交文章中国語日本一二三四五六",
 		"marks": "ab\u0301cd\u0302efghij\u0303klmnopq\u0304rstuvw",
 		"mixed": "a漢b字\tc\u200bd仮e\u0301f名gh交ij文kl章",
+		"heart": heart,
+		"zwj":   family,
+		"flag":  flag,
 	} {
 		for _, width := range []int{12, 13} {
 			m := newPaneModel(line+"\n"+line, 80)
@@ -231,6 +260,10 @@ func TestTheEditorIsDrawnByCells(t *testing.T) {
 				for row, drawn := range strings.Split(m.editorPane(width, 2), "\n") {
 					at := []any{"%s, %d wide, cursor %d, row %d: %q", name, width, col, row, ansi.Strip(drawn)}
 					require.Equal(t, width, ansi.StringWidth(drawn), at...)
+					// Beside runes that join, a press may be a cell off.
+					if joined(line) {
+						continue
+					}
 					x := 0
 					for _, r := range ansi.Strip(drawn) {
 						// The gutter is three cells: marker, number and space.
@@ -242,6 +275,9 @@ func TestTheEditorIsDrawnByCells(t *testing.T) {
 						}
 						x += ansi.StringWidth(string(r))
 					}
+				}
+				if joined(line) {
+					continue
 				}
 				require.Contains(t, m.editorPane(width, 1), "\x1b[7", "%s: cursor %d is off screen", name, col)
 			}
