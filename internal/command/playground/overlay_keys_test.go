@@ -54,14 +54,9 @@ func beside(t *testing.T, m Model) []string {
 // The screen under an overlay stays visible, dimmed, beside the box.
 func TestOverlayKeepsTheScreenVisibleBesideTheBox(t *testing.T) {
 	for _, sz := range [][2]int{{150, 45}, {80, 24}, {200, 50}} {
-		for _, name := range []string{"help", "palette"} {
+		for _, name := range []string{"help"} {
 			m := helpModel(sz[0], sz[1], secAPILogs)
-			if name == "help" {
-				m.helpOpen = true
-			} else {
-				nm, _ := m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
-				m = nm.(Model)
-			}
+			m.helpOpen = true
 			shown := false
 			for _, side := range beside(t, m) {
 				if strings.TrimSpace(side) != "" {
@@ -134,7 +129,7 @@ func TestPaletteSaysSearchAndCloseKeys(t *testing.T) {
 	m := helpModel(110, 32, secAPILogs)
 	nm, _ := m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
 	v := ansi.Strip(nm.(Model).viewString())
-	for _, w := range []string{"type to search commands", "↵ run", "esc close", "(goes to Tuples)"} {
+	for _, w := range []string{"type to search", "↵ run", "esc close"} {
 		if !strings.Contains(v, w) {
 			t.Errorf("palette lacks %q:\n%s", w, v)
 		}
@@ -171,42 +166,17 @@ func TestQInPickerFilterIsTyped(t *testing.T) {
 	}
 }
 
-func TestSwitchStoreRowNamesWhereItLands(t *testing.T) {
-	m := helpModel(110, 32, secAPILogs)
-	var row string
-	for _, c := range m.paletteCommands() {
-		if c.title == "Switch store: other" {
-			row = c.keyHint
-			// Landing section: run it and read the model back.
-			nm, _ := c.run(m)
-			if got := sectionNames[nm.(Model).section]; !strings.Contains(c.keyHint, "(goes to "+got+")") {
-				t.Errorf("row says %q but lands on %s", c.keyHint, got)
-			}
-		}
-	}
-	if row == "" {
-		t.Fatal("no Switch store row")
-	}
-}
-
-func TestPaletteHintsUseFullSectionNames(t *testing.T) {
-	m := helpModel(110, 32, secQuery)
-	for _, c := range m.paletteCommands() {
-		if (c.title == "Run a check" || c.title == "Recent queries") && !strings.Contains(c.keyHint, "Tuple Queries") {
-			t.Errorf("%s hint = %q, want full name Tuple Queries", c.title, c.keyHint)
-		}
-	}
-	m = helpModel(110, 32, secTuples)
-	for _, c := range m.paletteCommands() {
-		if (c.title == "Run a check" || c.title == "Recent queries") && !strings.Contains(c.keyHint, "(goes to Tuple Queries)") {
-			t.Errorf("%s hint = %q", c.title, c.keyHint)
-		}
+func TestARowFromAnotherSectionNamesIt(t *testing.T) {
+	m := helpModel(110, 32, secTuples)
+	row, ok := paletteRow(m, "Run a check")
+	if !ok || row.keyHint != "Tuple Queries" {
+		t.Errorf("Run a check: %q, listed %v; want the section it goes to", row.keyHint, ok)
 	}
 }
 
 func TestPaletteStatusFooterNamesCtrlK(t *testing.T) {
 	m := helpModel(110, 32, secTuples)
-	m.paletteOpen = true
+	m.openPalette()
 	if got := strings.Join(m.statusKeys(), "|"); !strings.Contains(got, "esc close") {
 		t.Errorf("footer = %q", got)
 	}
@@ -215,11 +185,11 @@ func TestPaletteStatusFooterNamesCtrlK(t *testing.T) {
 func TestCtrlKClosesPaletteAndQClosesHelp(t *testing.T) {
 	m := helpModel(110, 32, secTuples)
 	nm, _ := m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
-	if !nm.(Model).paletteOpen {
+	if nm.(Model).pal == nil {
 		t.Fatal("palette did not open")
 	}
 	nm, _ = nm.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
-	if nm.(Model).paletteOpen {
+	if nm.(Model).pal != nil {
 		t.Error("ctrl+k did not close the palette")
 	}
 	m.helpOpen = true

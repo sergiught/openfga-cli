@@ -85,7 +85,7 @@ func TestDialogOpenHidesSectionCounters(t *testing.T) {
 			if name == "form" && sec == secModel {
 				continue // a does nothing on the model graph
 			}
-			if !mm.dialogOpen() {
+			if !mm.dialogOpen() && mm.pal == nil {
 				t.Fatalf("%s/%v: no dialog open", name, sec)
 			}
 			row := statusRow(mm)
@@ -133,18 +133,6 @@ func TestPickerFooterMatchesDialogVerbs(t *testing.T) {
 		if body := strings.Join(boxText(m), " "); !strings.Contains(body, "↑↓ choose · / filter") || !strings.Contains(body, "Cancel") {
 			t.Errorf("%s: dialog hint: %q", tc.name, body)
 		}
-	}
-}
-
-func TestPaletteCompactHintNamesCtrlK(t *testing.T) {
-	m := helpModel(110, 16, secTuples)
-	nm, _ := m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
-	mm := nm.(Model)
-	if !mm.paletteCompact() {
-		t.Fatal("fixture: the palette is not compact")
-	}
-	if got := strings.Join(boxText(mm), " "); !strings.Contains(got, "↑↓ · ↵ run · esc") {
-		t.Errorf("compact palette hint: %q", got)
 	}
 }
 

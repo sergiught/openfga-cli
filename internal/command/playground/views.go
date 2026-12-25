@@ -99,7 +99,7 @@ func (m Model) viewString() string {
 			st.Typing = append(st.Typing, a.Key+" "+a.Label)
 		}
 	}
-	m.sh.SetCommandBar(commandBar(m.editorOpen || m.sidebarCoversTyping()))
+	m.drawPalette()
 	m.sh.SetHover(m.hover)
 	if m.formDialogActive() {
 		// A short dialog scrolls its fields, so its title says how many there are.
@@ -109,7 +109,7 @@ func (m Model) viewString() string {
 			}
 		}
 	}
-	if dlgBody == "" {
+	if dlgBody == "" && m.pal == nil {
 		st.Position = m.positionText() // a dialog's own hints stand alone on the row
 	}
 	if m.loading {
@@ -453,7 +453,3 @@ func clipRows(s string, rows int) string {
 	}
 	return strings.Join(lines[:max(rows, 1)], "\n")
 }
-
-// paletteCompact reports whether the terminal is short enough that the
-// palette drops its title and spacer rows.
-func (m Model) paletteCompact() bool { return m.height < 20 }

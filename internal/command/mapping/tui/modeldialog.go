@@ -122,7 +122,7 @@ func (c *modelDialog) isMenu() {}
 
 func (c *modelDialog) shownPicker() (*picker.Picker, *pickerView) { return c.picks, &c.shown }
 
-func (c *modelDialog) View(width, height int) string { return c.shown.draw(c.picks, width, height) }
+func (c *modelDialog) View(width, height int) string { return c.shown.Draw(c.picks, width, height) }
 
 func (c *modelDialog) Keys() []string {
 	return []string{"↑↓ choose", "↵ select", "esc keep current"}

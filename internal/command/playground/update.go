@@ -1168,6 +1168,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Field cursors blink via their own (non-key) messages. An active form
 		// must see every message, not just key presses, or the focused input's
 		// cursor never blinks.
+		if paste, ok := msg.(tea.PasteMsg); ok && m.pal != nil {
+			return m.pastePalette(paste)
+		}
 		// What the sidebar lies over takes no paste.
 		if _, ok := msg.(tea.PasteMsg); ok && m.sh.SidebarShown() == shell.SidebarOver && !m.dialogOpen() {
 			return m, nil
@@ -1188,13 +1191,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// list for the filter to actually narrow the rows. Nothing else forwards
 		// it, so without this the "/" filter shows a filter prompt but every row
 		// stays visible — and a following delete would hit the wrong (unfiltered)
-		// row. Forward these async messages to the active section list — or to the
-		// command palette when it's open, whose list is otherwise never fed its own
-		// FilterMatchesMsg, leaving its "/" filter dead and navigation landing on
-		// the wrong section.
-		if m.paletteOpen {
-			return m, m.paletteList.Update(msg)
-		}
+		// row. Forward these async messages to the active section list.
 		if lst := m.activeList(); lst != nil {
 			return m, lst.Update(msg)
 		}
@@ -1215,7 +1212,7 @@ func (m Model) canReopenForm(from section, draft []string) bool {
 	if m.section != from || m.formKind != formNone || m.formErr != "" {
 		return false
 	}
-	if m.helpOpen || m.paletteOpen || m.confirm != nil || m.opt.dialog || m.wb.newPromptOpen {
+	if m.helpOpen || m.pal != nil || m.confirm != nil || m.opt.dialog || m.wb.newPromptOpen {
 		return false
 	}
 	return len(draft) > 0
@@ -1350,6 +1347,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		return m, cmd
 	}
 
+	if m.pal != nil {
+		return m.handlePaletteKey(msg)
+	}
+
 	msg, focusCmd, used := m.buttonKey(msg)
 	if used {
 		return m, focusCmd
@@ -1442,50 +1443,6 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		cmd := m.handleDialogKey(msg.String())
 		return m, cmd
 	}
-	if m.paletteOpen {
-		switch msg.String() {
-		case "esc", "ctrl+k":
-			m.paletteOpen = false
-			m.restorePaletteTheme()
-			return m, nil
-		case "enter":
-			if it, ok := m.paletteList.Selected(); ok {
-				m.paletteOpen = false
-				// Commands are found by ID: the list's indexes go stale when
-				// rows appear or vanish (a store gets selected) while it's open.
-				cmds := m.paletteCommands()
-				m.restorePaletteTheme()
-				for _, c := range cmds {
-					if c.rowID() == it.ID {
-						return c.run(m)
-					}
-				}
-				return m, nil
-			}
-		}
-		q := m.paletteQuery
-		if msg.String() == "backspace" {
-			if r := []rune(q); len(r) > 0 {
-				q = string(r[:len(r)-1])
-			}
-		} else if text := msg.Key().Text; text != "" {
-			q += text
-		}
-		if q != m.paletteQuery {
-			m.paletteQuery = q
-			m.populatePalette()
-			m.paletteList.SelectIndex(0)
-			m.previewPaletteTheme()
-			return m, nil
-		}
-		if msg.Key().Text != "" {
-			return m, nil
-		}
-		cmd := m.paletteList.Update(msg)
-		m.previewPaletteTheme()
-		return m, cmd
-	}
-
 	if m.sidebarCoversTyping() {
 		return m.handleCoveredKey(msg.String())
 	}
@@ -1542,12 +1499,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	// The palette also opens from a filter or a query field being typed in.
 	picking := m.section == secModel && m.modelPicking || m.section == secQuery && m.historyPicking
 	if msg.String() == "ctrl+k" && !picking {
-		m, left := m.leaveTyping()
-		m.paletteOpen = true
-		m.paletteQuery = ""
-		m.paletteThemeOrig = ""
-		m.populatePalette()
-		return m, left
+		m.openPalette()
+		return m, nil
 	}
 	if m.section == secQuery && m.editing {
 		nm, cmd := m.handleQueryForm(msg)

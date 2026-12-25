@@ -109,7 +109,6 @@ func TestResizeReflowsEditorScrollAfterShrink(t *testing.T) {
 	m.tuplesList = uilist.New()
 	m.changesList = uilist.New()
 	m.assertionsList = uilist.New()
-	m.paletteList = uilist.New()
 	m.modelsList = uilist.New()
 	m.historyList = uilist.New()
 	m.editorOpen = true
@@ -527,10 +526,6 @@ func boxMargins(t *testing.T, view string) (int, int) {
 
 func TestOverlaysCentredInWindow(t *testing.T) {
 	open := map[string]func(Model) Model{
-		"palette": func(m Model) Model {
-			nm, _ := m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
-			return nm.(Model)
-		},
 		"help": func(m Model) Model {
 			nm, _ := m.Update(key("?"))
 			return nm.(Model)
@@ -629,7 +624,7 @@ func TestGlyphsOffNoGlyphs(t *testing.T) {
 	om = ot.(Model)
 	om.loading = false
 	for name, mut := range map[string]func(*Model){
-		"palette":      func(x *Model) { x.paletteOpen = true },
+		"palette":      func(x *Model) { x.openPalette() },
 		"help":         func(x *Model) { x.helpOpen = true },
 		"optimizer":    func(x *Model) { x.opt.view = optBench; x.opt.safeN = 2; x.opt.profile = &bench.Result{} },
 		"optimizer-ok": func(x *Model) { x.opt.view = optReview },

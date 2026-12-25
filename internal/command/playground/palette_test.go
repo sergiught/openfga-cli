@@ -1,7 +1,6 @@
 package playground
 
 import (
-	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"slices"
 	"strings"
 	"testing"
@@ -43,10 +42,8 @@ func TestPaletteListsActions(t *testing.T) {
 	}
 	want := []string{"Add tuple", "Run a check", "Edit model DSL", "Switch model", "Add assertion",
 		"Run all assertions", "Run tests", "New test file", "Reload", "Clear API logs", "Help", "Quit",
-		"Switch store: demo", "Switch store: other"}
-	for _, n := range sectionNames {
-		want = append(want, "Go to "+n)
-	}
+		"Store: demo", "Store: other"}
+	want = append(want, sectionNames...)
 	for _, w := range want {
 		if _, ok := have[w]; !ok {
 			t.Errorf("palette lacks %q (have %v)", w, have)
@@ -68,17 +65,13 @@ func TestPaletteReloadOnlyWhereSupported(t *testing.T) {
 	}
 }
 
-func TestPaletteShowsKeyHintRightAligned(t *testing.T) {
+func TestPaletteShowsTheKeyBesideTheName(t *testing.T) {
 	m := openPalette(t)
-	for _, ln := range strings.Split(stripANSIView(m.viewString()), "\n") {
-		if strings.Contains(ln, "Add tuple") {
-			if !strings.Contains(ln, "(goes to Tuples)") || strings.Index(ln, "(goes to Tuples)") < strings.Index(ln, "Add tuple")+12 {
-				t.Fatalf("hint not right-aligned: %q", ln)
-			}
-			return
-		}
+	m.section = secTuples
+	m.openPalette()
+	if v := stripANSIView(m.viewString()); !strings.Contains(v, "Delete the tuple  d") {
+		t.Fatalf("no key beside the name:\n%s", v)
 	}
-	t.Fatal("Add tuple row missing")
 }
 
 func TestPaletteOmitsStoreActionsWithoutStore(t *testing.T) {
@@ -94,9 +87,9 @@ func TestPaletteOmitsStoreActionsWithoutStore(t *testing.T) {
 
 func TestPaletteSwitchStore(t *testing.T) {
 	m := openPalette(t)
-	got, cmd := pickPalette(t, m, "Switch store: other")
-	if got.storeID != "store-2" || cmd == nil || got.paletteOpen {
-		t.Fatalf("storeID=%q cmd=%v open=%v, want store-2 selected", got.storeID, cmd != nil, got.paletteOpen)
+	got, cmd := pickPalette(t, m, "Store: other")
+	if got.storeID != "store-2" || cmd == nil || got.pal != nil {
+		t.Fatalf("storeID=%q cmd=%v open=%v, want store-2 selected", got.storeID, cmd != nil, got.pal != nil)
 	}
 }
 
@@ -130,7 +123,7 @@ func TestPaletteFilterMatchesWords(t *testing.T) {
 		m = nm.(Model)
 	}
 	plain := stripANSIView(m.viewString())
-	for _, w := range []string{"Add tuple", "Go to Tuples"} {
+	for _, w := range []string{"Add tuple", "Tuples"} {
 		if !strings.Contains(plain, w) {
 			t.Errorf("%q should match %q:\n%s", "tup", w, plain)
 		}
@@ -139,7 +132,7 @@ func TestPaletteFilterMatchesWords(t *testing.T) {
 	for query, want := range map[string][]string{
 		"tuple add":  {"Add tuple"},
 		"add  tuple": {"Add tuple"},
-		"go tuples":  {"Go to Tuples"},
+		"go tuples":  {"Tuples"},
 	} {
 		m := openPalette(t)
 		for _, r := range query {
@@ -147,8 +140,8 @@ func TestPaletteFilterMatchesWords(t *testing.T) {
 			m = nm.(Model)
 		}
 		var got []string
-		for _, it := range m.paletteList.Model.Items() {
-			got = append(got, it.(uilist.Item).Filter)
+		for _, c := range m.paletteRows() {
+			got = append(got, c.title)
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("%q rows = %q, want %q", query, got, want)

@@ -144,10 +144,10 @@ func TestOutsideClickActsAsEsc(t *testing.T) {
 	}
 
 	m = newTestModel().(Model)
-	m.paletteOpen = true
+	m.openPalette()
 	m.View()
 	nm, _ = m.handleClick(click)
-	if nm.(Model).paletteOpen {
+	if nm.(Model).pal != nil {
 		t.Fatal("outside click must close the palette")
 	}
 }

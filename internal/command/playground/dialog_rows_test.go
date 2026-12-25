@@ -10,7 +10,6 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
 // Every dialog that windows its own content keeps the row that matters (the
@@ -59,12 +58,6 @@ func TestDialogsKeepTheirKeyRowAtTheSmallestSizes(t *testing.T) {
 			m.populateHistory()
 			return *m
 		}, []string{"user:zed"}},
-		dialog{"palette", func(m *Model) Model {
-			m.paletteOpen = true
-			m.paletteQuery = ""
-			m.populatePalette()
-			return *m
-		}, nil},
 		dialog{"new test prompt", func(m *Model) Model {
 			m.section = secTestResults
 			m.wb.newPromptOpen, m.wb.newPromptDir, m.wb.newPromptInput = true, "tests", "zqname"
@@ -120,16 +113,6 @@ func TestDialogsKeepTheirKeyRowAtTheSmallestSizes(t *testing.T) {
 						}
 					}
 					switch d.name {
-					case "palette":
-						if len(x.paletteList.Model.Items()) == 0 {
-							t.Fatal("palette has no items")
-						}
-						first, _, _ := strings.Cut(ansi.Strip(x.paletteList.Model.Items()[0].(uilist.Item).TitleText), "  ")
-						for _, w := range []string{first, "esc", "type to search"} {
-							if !strings.Contains(view, w) {
-								t.Errorf("palette lacks %q:\n%s", w, view)
-							}
-						}
 					case "write dialog":
 						if !strings.Contains(view, "rewrites") || !strings.Contains(view, "esc cancel") {
 							t.Errorf("write dialog lacks a content row or its footer:\n%s", view)
@@ -243,39 +226,6 @@ func TestShortFormFooterKeepsItsVerb(t *testing.T) {
 		got := ansi.Strip(nm.(Model).viewString())
 		if !strings.Contains(got, c.want) || strings.Contains(got, c.not) {
 			t.Errorf("kind %v: want %q and not %q:\n%s", c.kind, c.want, c.not, got)
-		}
-	}
-}
-
-// With glyphs off the compact palette hint stays on one row at 40 columns.
-func TestCompactPaletteHintStaysOneRowWithGlyphsOff(t *testing.T) {
-	open := func(mode icons.Mode, w, h int) string {
-		prev := icons.Current()
-		icons.Apply(mode)
-		t.Cleanup(func() { icons.Apply(prev) })
-		m := sizedModel(t, w, h)
-		m.paletteOpen = true
-		m.populatePalette()
-		var box []string
-		for _, r := range strings.Split(ansi.Strip(m.viewString()), "\n") {
-			if strings.Contains(r, "│") {
-				box = append(box, r)
-			}
-		}
-		return strings.Join(box, "\n")
-	}
-	got := open(icons.ModeOff, 40, 10)
-	if !strings.Contains(got, "up/down · enter run · esc") || strings.Contains(got, "ctrl+k") {
-		t.Errorf("want the short one-row hint:\n%s", got)
-	}
-	for _, r := range strings.Split(got, "\n") {
-		if strings.HasSuffix(strings.TrimRight(strings.TrimSuffix(strings.TrimSpace(r), "│"), " "), "·") {
-			t.Errorf("a row ends in a separator: %q", r)
-		}
-	}
-	for _, sz := range [][2]int{{40, 10}, {48, 15}} {
-		if g := open(icons.ModeNerdFont, sz[0], sz[1]); !strings.Contains(g, "↵ run · esc") {
-			t.Errorf("glyph mode %dx%d changed the hint:\n%s", sz[0], sz[1], g)
 		}
 	}
 }

@@ -133,23 +133,26 @@ func TestAPressedActionLeavesTheFilterFirst(t *testing.T) {
 	require.True(t, m.filterTyping())
 
 	m = clickID(t, m, "bar")
-	assert.True(t, m.paletteOpen)
-	assert.False(t, m.filterTyping())
-	assert.True(t, m.tuplesList.FilterApplied())
+	require.NotNil(t, m.pal)
+	assert.True(t, m.filterTyping(), "the menu leaves the typing as it was")
+
+	m = press(t, m, "esc")
+	assert.Nil(t, m.pal)
+	assert.True(t, m.filterTyping())
 }
 
 func TestTheRestOfADoubleClickActsOnNothingNew(t *testing.T) {
 	m := playground(t, 150, 42)
 	m = clickID(t, m, "bar")
-	require.True(t, m.paletteOpen)
+	require.NotNil(t, m.pal)
 	x, y := regionAt(t, m, "row:palette:2")
 	m = pressAt(t, m, x, y)
-	require.False(t, m.paletteOpen)
+	require.Nil(t, m.pal)
 	chosen := m.section
 
 	m = pressAt(t, m, x, y)
 	assert.Equal(t, chosen, m.section)
-	assert.False(t, m.paletteOpen)
+	assert.Nil(t, m.pal)
 	assert.False(t, m.formDialogActive())
 }
 
@@ -381,7 +384,7 @@ func TestAPressOnTheFilterFieldStartsTypingFromAnyFocus(t *testing.T) {
 }
 
 func TestAPressElsewhereLeavesTheFilterAndKeepsIt(t *testing.T) {
-	for _, id := range []string{"row:tuples:0", "list:tuples", "bar", nav(secStores), "crumb:store"} {
+	for _, id := range []string{"row:tuples:0", "list:tuples", nav(secStores), "crumb:store"} {
 		m := playground(t, 150, 42)
 		m = clickID(t, m, nav(secTuples))
 		m = press(t, m, "/")

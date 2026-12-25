@@ -209,7 +209,7 @@ func TestClickReactsToNothingBehindADialogOrATooSmallWindow(t *testing.T) {
 		"help":    press(t, base, "?"),
 		"palette": press(t, base, "ctrl+k"),
 	} {
-		if _, body := m.dialogContent(); body == "" {
+		if _, body := m.dialogContent(); body == "" && m.pal == nil {
 			t.Fatalf("%s: setup: no dialog", name)
 		}
 		if got := clickAt(m, x, y); got.editing || got.qform.FocusedIndex() != 0 {

@@ -620,14 +620,7 @@ type Model struct {
 	formNote bool
 	dlg      dialogState
 
-	paletteOpen bool
-	paletteList *uilist.List
-	// paletteQuery is what has been typed since the palette opened; the palette
-	// filters on it directly, with no "/" step.
-	paletteQuery string
-	// paletteThemeOrig is the theme active before the palette began previewing
-	// one ("" when no preview is in effect); closing restores it.
-	paletteThemeOrig string
+	pal *palette // open, nil when not
 
 	historyPicking bool
 	historyList    *uilist.List
@@ -821,7 +814,6 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		modelsList:     uilist.New(),
 		changesList:    uilist.New(),
 		assertionsList: uilist.New(),
-		paletteList:    newPaletteList(),
 		historyList:    uilist.New(),
 		editor:         vimedit.New(),
 		editorCells:    &editorCellCache{},
@@ -831,12 +823,12 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 	}
 	for name, l := range map[string]*uilist.List{
 		"profiles": m.profilesList, "stores": m.storesList, "tuples": m.tuplesList, "models": m.modelsList,
-		"changes": m.changesList, "assertions": m.assertionsList, "palette": m.paletteList, "history": m.historyList,
+		"changes": m.changesList, "assertions": m.assertionsList, "history": m.historyList,
 	} {
 		l.SetName(name)
 	}
 	m.sh.SetSidebarMode(m.savedSidebar())
-	m.sh.SetCommandBar(commandBar(false))
+	m.drawPalette()
 	// The heading shows a section list's filter, so the lists need no row of
 	// their own for it. Each input hints at what it matches on, in few words: it
 	// shares the row with the section's name and the count.
@@ -871,7 +863,6 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		m.startChangesLoad() // for Init, which cannot mark it itself
 	}
 	m.qmode = 0
-	m.populatePalette()
 	m.populateProfiles()
 	if storeID == "" {
 		m.status = "no store selected — pick one in Stores"
@@ -1280,21 +1271,13 @@ func (m *Model) resize() {
 	if assertionsW != lw {
 		m.populateAssertions()
 	}
-	// Dialog-hosted lists (palette, model switcher) must fit the modal's
+	// Dialog-hosted lists (model switcher, history) must fit the modal's
 	// interior budget, not the full main pane — otherwise the dialog grows
 	// taller than the terminal and its rounded corners clip off-screen.
 	dw, dh := m.sh.DialogSize()
 	if dh > 12 {
 		dh = 12
 	}
-	// One row goes to the query prompt above the list. A compact palette has
-	// no title or spacer rows, and always keeps four result rows.
-	palH := dh - 1
-	if m.paletteCompact() {
-		palH += 2
-	}
-	m.paletteList.SetSize(dw, max(palH, 4))
-	m.populatePalette()
 	m.modelsList.SetSize(dw, dh)
 	m.historyList.SetSize(dw, dh)
 	if m.form != nil {
@@ -1622,32 +1605,6 @@ func assertResultWord(r assertResult) string {
 		return "assertion passed"
 	}
 	return "assertion FAILED (got " + boolWord(r.got) + ")"
-}
-
-// populatePalette rebuilds the palette rows: one line each, the command on
-// the left and its section label right-aligned and faint, narrowed by the
-// typed query.
-func (m *Model) populatePalette() {
-	w := max(m.paletteList.Model.Width()-4, 1) // selection bar, padding, gap before a scrollbar
-	var items []uilist.Item
-	for i, c := range m.paletteCommands() {
-		if !uilist.Matches(m.paletteQuery, c.title) && !matchesWords(c.words, m.paletteQuery) {
-			continue
-		}
-		title := c.title
-		// A hint too wide for its row shrinks to the bare key before it is
-		// dropped, so a narrow palette loses hints one row at a time.
-		short, _, _ := strings.Cut(c.keyHint, " (goes to")
-		short, _, _ = strings.Cut(short, " · ")
-		for _, hint := range []string{c.keyHint, short} {
-			if gap := w - lipgloss.Width(title) - lipgloss.Width(hint); hint != "" && gap >= 2 {
-				title += strings.Repeat(" ", gap) + style.Faint.Render(hint)
-				break
-			}
-		}
-		items = append(items, uilist.Item{TitleText: title, Filter: c.title, ID: c.rowID(), Index: i})
-	}
-	m.paletteList.SetItems(items)
 }
 
 // populateHistory refills the rerun picker. Rows mirror the one-line history
@@ -2186,7 +2143,7 @@ func (m *Model) applyTheme(name string) bool {
 // redraw draws again everything that caches styled text or glyphs, after the
 // theme or the glyph set changes. Each list keeps its cursor, page and find.
 func (m *Model) redraw() {
-	lists := []*uilist.List{m.profilesList, m.storesList, m.tuplesList, m.modelsList, m.changesList, m.assertionsList, m.paletteList, m.historyList}
+	lists := []*uilist.List{m.profilesList, m.storesList, m.tuplesList, m.modelsList, m.changesList, m.assertionsList, m.historyList}
 	at := make([]int, len(lists))
 	for i, l := range lists {
 		if l != nil {
@@ -2211,9 +2168,6 @@ func (m *Model) redraw() {
 	}
 	if m.assertionsList != nil {
 		m.populateAssertions()
-	}
-	if m.paletteList != nil {
-		m.populatePalette()
 	}
 	if m.historyList != nil {
 		m.historyList.SetItems(m.historyItems())
@@ -2777,14 +2731,4 @@ func isConnErr(err error) bool {
 		}
 	}
 	return false
-}
-
-// newPaletteList is a one-line-row list with its own filter UI switched off:
-// the palette draws a "› " query row itself and filters as you type.
-func newPaletteList() *uilist.List {
-	l := uilist.New()
-	l.SetCompact(true)
-	l.Model.SetFilteringEnabled(false)
-	l.Model.SetShowTitle(false)
-	return l
 }

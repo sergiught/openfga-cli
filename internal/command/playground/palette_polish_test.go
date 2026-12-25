@@ -12,43 +12,24 @@ func paletteModel(t *testing.T, h int) tea.Model {
 	m := newTestModel()
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: h})
 	m, _ = m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
-	if !m.(Model).paletteOpen {
+	if m.(Model).pal == nil {
 		t.Fatal("ctrl+k should open the command palette")
 	}
 	return m
 }
 
 func TestPaletteShowsEightRowsAtHeight40(t *testing.T) {
-	m := paletteModel(t, 40)
-	for _, r := range "go to" { // the action rows come first; narrow to the section rows
-		m, _ = m.Update(key(string(r)))
-	}
-	plain := stripANSIView(m.(Model).viewString())
+	m := paletteModel(t, 40).(Model)
+	plain := stripANSIView(m.viewString())
 	rows := 0
-	for _, ln := range strings.Split(plain, "\n") {
-		if strings.Contains(ln, "Go to ") {
+	for _, name := range sectionNames {
+		if strings.Contains(plain, name) {
 			rows++
 		}
 	}
 	if rows < 8 {
-		t.Fatalf("palette shows %d rows at height 40, want >= 8:\n%s", rows, plain)
+		t.Fatalf("palette shows %d sections at height 40, want >= 8:\n%s", rows, plain)
 	}
-}
-
-func TestPaletteRowIsOneLineWithRightAlignedSection(t *testing.T) {
-	m := paletteModel(t, 40)
-	for _, r := range "go to" {
-		m, _ = m.Update(key(string(r)))
-	}
-	for _, ln := range strings.Split(stripANSIView(m.(Model).viewString()), "\n") {
-		if strings.Contains(ln, "Go to Tuples") {
-			if !strings.Contains(ln, "section 4") {
-				t.Fatalf("the section label must share the row: %q", ln)
-			}
-			return
-		}
-	}
-	t.Fatal("Tuples row missing")
 }
 
 func TestPaletteFiltersWhileTypingWithoutSlash(t *testing.T) {
@@ -60,17 +41,17 @@ func TestPaletteFiltersWhileTypingWithoutSlash(t *testing.T) {
 	if !strings.Contains(plain, "› tup") {
 		t.Errorf("the query must show on the prompt row:\n%s", plain)
 	}
-	if !strings.Contains(plain, "Go to Tuples") {
+	if !strings.Contains(plain, "Tuples  4") {
 		t.Errorf("Tuples must match %q:\n%s", "tup", plain)
 	}
-	if strings.Contains(plain, "Go to Profiles") {
+	if strings.Contains(plain, "Profiles  1") {
 		t.Errorf("Profiles must be filtered out:\n%s", plain)
 	}
 	m, _ = m.Update(key("enter"))
 	if got := m.(Model).section; got != secTuples {
 		t.Errorf("enter after filtering went to section %v, want Tuples", got)
 	}
-	if m.(Model).paletteOpen {
+	if m.(Model).pal != nil {
 		t.Error("enter should close the palette")
 	}
 }
@@ -80,12 +61,12 @@ func TestPaletteBackspaceAndReopenResetQuery(t *testing.T) {
 	m, _ = m.Update(key("t"))
 	m, _ = m.Update(key("z"))
 	m, _ = m.Update(key("backspace"))
-	if q := m.(Model).paletteQuery; q != "t" {
+	if q := m.(Model).pal.input.Value(); q != "t" {
 		t.Fatalf("query after backspace = %q, want t", q)
 	}
 	m, _ = m.Update(key("esc"))
 	m, _ = m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
-	if q := m.(Model).paletteQuery; q != "" {
+	if q := m.(Model).pal.input.Value(); q != "" {
 		t.Fatalf("reopened palette kept the query %q", q)
 	}
 }

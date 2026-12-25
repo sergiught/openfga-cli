@@ -24,6 +24,10 @@ func (m Model) handleWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 		sideways = graphColStep
 	}
 	switch {
+	case m.pal != nil:
+		if sideways == 0 {
+			m.pal.view.Wheel(rows)
+		}
 	case m.dialogOpen():
 		if sideways == 0 {
 			m.wheelDialog(rows)
@@ -77,8 +81,6 @@ func (m *Model) wheelDialog(rows int) {
 		}
 	case m.opt.dialog:
 		m.scrollDialog(rows)
-	case m.paletteOpen:
-		m.paletteList.Wheel(rows)
 	case m.wb.newPromptOpen:
 	case m.formKind != formNone:
 		m.form.Wheel(rows)

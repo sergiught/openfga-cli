@@ -915,21 +915,19 @@ func TestCommandPaletteJumpClosesStaleResolutionTree(t *testing.T) {
 		tm, _ = tm.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
 		return tm.(Model)
 	}
-	choose := func(m Model, idx int) Model {
-		m.paletteList.SelectIndex(idx)
-		var tm tea.Model = m
-		tm, _ = tm.Update(key("enter"))
-		return tm.(Model)
+	choose := func(m Model, sec section) Model {
+		got, _ := pickPalette(t, m, "Go to "+sectionNames[sec])
+		return got
 	}
 
 	m = openPalette(m)
-	m = choose(m, int(secStores)) // "Go to Stores"
+	m = choose(m, secStores) // "Go to Stores"
 	if m.showRes {
 		t.Fatal("jumping away via the palette should close the resolution tree")
 	}
 
 	m = openPalette(m)
-	m = choose(m, int(secQuery)) // "Go to Tuple Queries"
+	m = choose(m, secQuery) // "Go to Tuple Queries"
 	if m.showRes {
 		t.Fatal("jumping back via the palette should not resurrect a stale resolution tree")
 	}
@@ -1004,14 +1002,14 @@ func TestCommandPaletteJumpsToSection(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("2")) // Stores
 	m, _ = m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
-	if !m.(Model).paletteOpen {
+	if m.(Model).pal == nil {
 		t.Fatal("ctrl+k should open the command palette")
 	}
 	if !strings.Contains(stripANSIView(m.(Model).viewString()), "Add tuple") {
 		t.Error("palette overlay should be visible")
 	}
 	m, _ = m.Update(key("esc"))
-	if m.(Model).paletteOpen {
+	if m.(Model).pal != nil {
 		t.Error("esc should close the palette")
 	}
 }
@@ -1024,7 +1022,7 @@ func TestCommandPaletteJumpsToSection(t *testing.T) {
 func TestCommandPaletteDialogCornersStayOnScreen(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
-	if !m.(Model).paletteOpen {
+	if m.(Model).pal == nil {
 		t.Fatal("ctrl+k should open the command palette")
 	}
 	view := m.(Model).viewString()

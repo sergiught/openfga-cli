@@ -212,5 +212,5 @@ func (w *workspace) drawPalette() {
 	if w.pal.pick.Len() == 0 {
 		w.pal.pick.Note = "nothing matches"
 	}
-	w.sh.SetMenu(w.pal.shown.draw(w.pal.pick, mw, mh))
+	w.sh.SetMenu(w.pal.shown.Draw(w.pal.pick, mw, mh))
 }

@@ -67,7 +67,7 @@ func TestSidebarFooterOffersThePalette(t *testing.T) {
 		t.Fatalf("actions = %+v, want ctrl+k palette last", acts)
 	}
 	got, _ := clickFooter(t, m, "ctrl+k palette")
-	if !got.paletteOpen {
+	if got.pal == nil {
 		t.Error("clicking ctrl+k palette did not open the palette")
 	}
 	m.focus = shell.FocusPanel

@@ -47,7 +47,7 @@ func TestFooterFollowsStateAndOverlay(t *testing.T) {
 		{"confirm needing typed name", panel(secStores, func(m *Model) {
 			m.confirm = &confirmAction{action: "Delete", subject: "x", require: "x"}
 		}), []string{"↵ confirm", "esc cancel"}, []string{"y yes", "a add"}},
-		{"palette", panel(secTuples, func(m *Model) { m.paletteOpen = true }),
+		{"palette", panel(secTuples, func(m *Model) { m.openPalette() }),
 			[]string{"↑↓ choose", "↵ run", "esc close"}, []string{"a add", "? help"}},
 		{"optimizer write dialog", panel(secModel, func(m *Model) { m.opt.dialog, m.opt.writeNoGraph = true, "no graph" }),
 			[]string{"↑↓ scroll", "y write", "esc cancel"}, []string{"e edit DSL", "o optimize"}},

@@ -240,7 +240,7 @@ func (c *testEditor) shownPicker() (*picker.Picker, *pickerView) { return c.hub,
 func (c *testEditor) View(width, height int) string {
 	// The picker clamps a row's description, not its title; an expected tuple
 	// is as long as the ids in it.
-	return lipgloss.NewStyle().MaxWidth(width).Render(c.shown.draw(c.hub, width, height))
+	return lipgloss.NewStyle().MaxWidth(width).Render(c.shown.Draw(c.hub, width, height))
 }
 
 // Keys offers ↵ and d only where they act: ↵ edits the name, the event and

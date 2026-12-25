@@ -266,7 +266,7 @@ func (c *tupleForm) shownForm() *field.Form {
 
 func (c *tupleForm) View(width, height int) string {
 	if c.pick != nil {
-		return c.shown.draw(c.pick, width, height)
+		return c.shown.Draw(c.pick, width, height)
 	}
 	c.form.SetWidth(width)
 	if len(c.ctxKeys) == 0 {

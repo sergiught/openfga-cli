@@ -111,3 +111,14 @@ func TestViewRowsWindowsAroundCursor(t *testing.T) {
 		t.Fatalf("unbounded view has %d rows, want 8", all)
 	}
 }
+
+// A wheel or a press leaves nothing behind once every row shows again.
+func TestAWindowThatFitsForgetsWhereItWasHeld(t *testing.T) {
+	p := New([]Item{{Title: "one"}, {Title: "two"}, {Title: "three"}, {Title: "four"}, {Title: "five"}})
+	p.ViewRows(20, 2)
+	p.Wheel(3)
+	p.ViewRows(20, 10)
+	if got := ansi.Strip(p.ViewRows(20, 2)); !strings.Contains(got, "one") {
+		t.Errorf("the highlighted row is off screen: %q", got)
+	}
+}

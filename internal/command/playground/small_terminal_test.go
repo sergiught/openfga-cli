@@ -8,7 +8,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
 func sizedModel(t *testing.T, w, h int) Model {
@@ -20,19 +19,11 @@ func sizedModel(t *testing.T, w, h int) Model {
 
 func TestPaletteSmallShowsFourRows(t *testing.T) {
 	m := sizedModel(t, 48, 15)
-	m.paletteOpen = true
-	m.paletteQuery = ""
-	m.populatePalette()
+	m.openPalette()
 	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(view, "↑↓ · ↵ run · esc") {
-		t.Fatalf("small palette hint missing:\n%s", view)
-	}
-	if strings.Contains(view, "Command palette") {
-		t.Fatalf("small palette kept its title:\n%s", view)
-	}
 	rows := 0
-	for _, it := range m.paletteList.Model.Items() {
-		if strings.Contains(view, it.(uilist.Item).Filter) {
+	for _, c := range m.paletteRows() {
+		if strings.Contains(view, c.title) {
 			rows++
 		}
 	}

@@ -79,6 +79,10 @@ func TestPaletteToggleMotion(t *testing.T) {
 	}
 }
 
+// colourSGR is a whole sequence that sets a colour: a region marker is an
+// escape sequence too, and its numbers can spell the start of one.
+var colourSGR = regexp.MustCompile(`\x1b\[(?:[0-9]+;)*[34]8;[0-9;]*m`)
+
 func TestPaletteThemeSwitch(t *testing.T) {
 	m, path := themedModel(t)
 	before := m.tuplesList.View()
@@ -95,13 +99,13 @@ func TestPaletteThemeSwitch(t *testing.T) {
 	}
 	// mono carries no colour, so any colour SGR left means the cached
 	// row styles were not rebuilt.
-	if strings.Contains(after, "38;") || strings.Contains(after, "48;") {
+	if colourSGR.MatchString(after) {
 		t.Fatalf("list still carries colour after switching to mono: %q", after)
 	}
 	if motion.Enabled() {
 		t.Fatal("mono must disable motion")
 	}
-	if sp := got.spinner.View(); strings.Contains(sp, "38;") || strings.Contains(sp, "48;") {
+	if sp := got.spinner.View(); colourSGR.MatchString(sp) {
 		t.Fatalf("spinner still carries colour after switching to mono: %q", sp)
 	}
 	for _, c := range got.paletteCommands() {
@@ -169,10 +173,15 @@ func TestPaletteCoverage(t *testing.T) {
 		}
 		have[c.title] = c.keyHint
 	}
-	for _, w := range []string{"Add profile", "Create store", "Switch profile: alpha", "Switch profile: beta",
+	for _, w := range []string{"Add profile", "Create store",
 		"Server filter", "Cost view", "Recent queries", "Optimize model", "Benchmark model"} {
 		if h, ok := have[w]; !ok || h == "" {
 			t.Errorf("row %q missing or hintless (hint %q)", w, h)
+		}
+	}
+	for _, w := range []string{"Profile: alpha", "Profile: beta"} {
+		if _, ok := have[w]; !ok {
+			t.Errorf("row %q missing", w)
 		}
 	}
 }
@@ -262,8 +271,8 @@ func previewThenClose(t *testing.T, name string, closeFn func(tm tea.Model) tea.
 	if style.Active.Name != orig {
 		t.Fatalf("%s: theme = %q, want %q", name, style.Active.Name, orig)
 	}
-	if got := tm.(Model).paletteThemeOrig; got != "" {
-		t.Fatalf("%s: preview state left over: %q", name, got)
+	if p := tm.(Model).pal; p != nil && p.themeOrig != "" {
+		t.Fatalf("%s: preview state left over: %q", name, p.themeOrig)
 	}
 	if reloadConfig(t, path).Theme == "dracula" {
 		t.Fatalf("%s: preview was saved", name)
@@ -274,7 +283,7 @@ func TestPaletteThemePreviewRestoresOnOtherCloses(t *testing.T) {
 	previewThenClose(t, "outside click", func(tm tea.Model) tea.Model {
 		tm.View()
 		nm, _ := tm.Update(tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseLeft})
-		if nm.(Model).paletteOpen {
+		if nm.(Model).pal != nil {
 			t.Fatal("outside click left the palette open")
 		}
 		return nm
@@ -324,8 +333,8 @@ func TestPaletteMovingOffThemeRowRestores(t *testing.T) {
 	for _, r := range "Help" {
 		tm, _ = tm.Update(key(string(r)))
 	}
-	if !tm.(Model).paletteOpen || style.Active.Name != orig {
-		t.Fatalf("moving to a non-theme row: open=%v theme=%q want %q", tm.(Model).paletteOpen, style.Active.Name, orig)
+	if tm.(Model).pal == nil || style.Active.Name != orig {
+		t.Fatalf("moving to a non-theme row: open=%v theme=%q want %q", tm.(Model).pal != nil, style.Active.Name, orig)
 	}
 	if reloadConfig(t, path).Theme == "dracula" {
 		t.Fatal("preview was saved")

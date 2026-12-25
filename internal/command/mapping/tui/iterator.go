@@ -106,7 +106,7 @@ func (c *iterHub) openForm(focus int) {
 
 func (c *iterHub) shownPicker() (*picker.Picker, *pickerView) { return c.hub, &c.shown }
 
-func (c *iterHub) View(width, height int) string { return c.shown.draw(c.hub, width, height) }
+func (c *iterHub) View(width, height int) string { return c.shown.Draw(c.hub, width, height) }
 
 func (c *iterHub) Keys() []string { return []string{"↑↓ move", "↵ select", "esc back", "? help"} }
 

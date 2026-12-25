@@ -34,7 +34,7 @@ func (m Model) screenID() string {
 		strconv.Itoa(int(m.formKind)), strconv.Itoa(int(m.opt.view)),
 		strconv.FormatBool(m.editorOpen), strconv.FormatBool(m.editing),
 		strconv.FormatBool(m.showRes), strconv.FormatBool(m.filterTyping()),
-		strconv.Itoa(int(m.sh.SidebarShown())),
+		strconv.Itoa(int(m.sh.SidebarShown())), strconv.FormatBool(m.pal != nil),
 	}, "|") + "|"
 }
 
@@ -52,10 +52,14 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	if h.ID != "do:dialog-outside" {
 		m.formNote = false
 	}
+	// The menu takes every press, and leaves what is being typed as it was.
+	if m.pal != nil {
+		return m.pressPalette(h)
+	}
 	// A press elsewhere leaves a list filter, applying it. The filter field, the
 	// hints of the typing itself and the moving of the sidebar do not.
 	var left tea.Cmd
-	stays := h.ID == "key:/" || h.ID == "sidebar" || h.ID == "do:sidebar-outside" || strings.HasPrefix(h.ID, "type:")
+	stays := h.ID == "key:/" || h.ID == "bar" || h.ID == "key:ctrl+k" || h.ID == "sidebar" || h.ID == "do:sidebar-outside" || strings.HasPrefix(h.ID, "type:")
 	if m.filterTyping() && !stays {
 		m, left = m.leaveTyping()
 	}
@@ -232,7 +236,7 @@ func (m Model) pressOutside() (tea.Model, tea.Cmd) {
 func (m Model) listNamed(name string) *list.List {
 	return map[string]*list.List{
 		"profiles": m.profilesList, "stores": m.storesList, "tuples": m.tuplesList, "models": m.modelsList,
-		"changes": m.changesList, "assertions": m.assertionsList, "palette": m.paletteList, "history": m.historyList,
+		"changes": m.changesList, "assertions": m.assertionsList, "history": m.historyList,
 	}[name]
 }
 
@@ -243,7 +247,7 @@ func (m Model) pressRow(name string, h hit.Hit) (tea.Model, tea.Cmd) {
 	if l == nil {
 		return m, nil
 	}
-	menu := name == "palette" || name == "models" || name == "history"
+	menu := name == "models" || name == "history"
 	if menu && l.SettingFilter() {
 		l.Update(keyMsg("enter"))
 	}

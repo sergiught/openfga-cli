@@ -1,38 +1,240 @@
 package playground
 
+// The palette is the menu over the command bar: what can be done here, the
+// sections, the app's settings, the profiles, stores and tuples, searched as it
+// is typed.
+
 import (
 	"slices"
 	"strings"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/cli"
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
+	"github.com/sergiught/openfga-cli/internal/ui/picker"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
-// paletteCmd is one command-palette row: its title, the key (and section) that
-// does the same thing outside the palette, shown right-aligned, and what
-// running it does. Append rows to paletteCommands to add commands.
+const palettePrompt = "type to search"
+
+// paletteCmd is one row of the palette.
 type paletteCmd struct {
-	title, keyHint string
-	run            func(m Model) (tea.Model, tea.Cmd)
-	// id is the row's unique identity when its title may repeat (store rows
-	// carry the store ID); empty means the title is the identity.
-	id string
+	group, title, keyHint string
 	// words are more to find the row by.
 	words string
+	// id is set where the title may repeat.
+	id string
+	// stays leaves what is being typed as it is: the row changes the app only.
+	stays bool
+	run   func(m Model) (tea.Model, tea.Cmd)
 }
 
-// rowID is what the palette list and enter use to find the row.
+// rowID is what the choice finds the row by.
 func (c paletteCmd) rowID() string {
 	if c.id != "" {
 		return c.id
 	}
-	return c.title
+	return c.group + "/" + c.title
+}
+
+// palette is the open menu.
+type palette struct {
+	input textinput.Model
+	pick  *picker.Picker
+	view  picker.View
+	note  string
+	// themeOrig is the theme active before a row previewed another.
+	themeOrig string
+}
+
+func (m *Model) openPalette() {
+	m.hover, m.drag = "", nil
+	p := &palette{input: textinput.New()}
+	p.input.Prompt, p.input.Placeholder = "", palettePrompt
+	p.input.Focus()
+	m.pal = p
+	m.searchPalette()
+}
+
+func (m *Model) closePalette() {
+	m.restorePaletteTheme()
+	m.pal = nil
+}
+
+// paletteQuery is the words typed.
+func (m Model) paletteQuery() []string {
+	return strings.Fields(strings.ToLower(m.pal.input.Value()))
+}
+
+// paletteRows are the rows that have every word typed. Loaded tuples join them
+// once there is a word.
+func (m Model) paletteRows() []paletteCmd {
+	words := m.paletteQuery()
+	cmds := m.paletteCommands()
+	if len(words) > 0 {
+		cmds = append(cmds, m.tupleCommands()...)
+	}
+	return slices.DeleteFunc(cmds, func(c paletteCmd) bool {
+		text := strings.ToLower(c.title + " " + c.words)
+		return slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) })
+	})
+}
+
+// tupleRowsShown bounds the tuples one search lists.
+const tupleRowsShown = 50
+
+// searchPalette starts the list again from the top for what is typed.
+func (m *Model) searchPalette() {
+	m.pal.view = picker.View{}
+	m.fillPalette(0)
+}
+
+// fillPalette builds the rows and highlights row at.
+func (m *Model) fillPalette(at int) {
+	typed := len(m.paletteQuery()) > 0
+	var items []picker.Item
+	tuples, left := 0, 0
+	for _, c := range m.paletteRows() {
+		if c.group == tupleGroup {
+			if tuples == tupleRowsShown {
+				left++
+				continue
+			}
+			tuples++
+		}
+		title := c.title
+		if c.keyHint != "" {
+			title += "  " + style.Faint.Render(icons.ASCII(c.keyHint))
+		}
+		items = append(items, picker.Item{Group: c.group, Title: title, Value: c.rowID()})
+	}
+	m.pal.note = ""
+	switch {
+	case left > 0:
+		m.pal.note = itoa(left) + " more tuples match: type more"
+	case typed && m.tuplesCapped:
+		m.pal.note = "only the " + itoa(len(m.tuples)) + " tuples loaded were searched"
+	case typed && m.tupleFilters.applied.Active():
+		m.pal.note = "only the tuples the server filter matched were searched"
+	case len(items) == 0:
+		m.pal.note = "nothing matches"
+	}
+	m.pal.pick = picker.New(items)
+	m.pal.pick.SetName("palette")
+	m.pal.pick.SetCursor(at)
+}
+
+// pastePalette takes what is typed or pasted into the command bar.
+func (m Model) pastePalette(msg tea.Msg) (tea.Model, tea.Cmd) {
+	was := m.pal.input.Value()
+	// Its command is dropped: what a ctrl+v there fetches would arrive unmarked,
+	// and be typed into whatever is behind.
+	input, _ := m.pal.input.Update(msg)
+	m.pal.input = input
+	if input.Value() != was {
+		m.searchPalette()
+		m.previewPaletteTheme()
+	}
+	return m, nil
+}
+
+// handlePaletteKey is a key while the palette is open.
+func (m Model) handlePaletteKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch k.String() {
+	case "esc", "ctrl+k":
+		m.closePalette()
+		return m, nil
+	case "enter":
+		return m.choosePaletteRow()
+	case "up", "ctrl+p", "shift+tab":
+		m.pal.pick.Move(-1)
+	case "down", "ctrl+n", "tab":
+		m.pal.pick.Move(1)
+	case "pgup":
+		m.pal.pick.SetCursor(m.pal.pick.Cursor() - palettePage)
+	case "pgdown":
+		m.pal.pick.SetCursor(m.pal.pick.Cursor() + palettePage)
+	default:
+		return m.pastePalette(k)
+	}
+	m.previewPaletteTheme()
+	return m, nil
+}
+
+const palettePage = 10
+
+// pressPalette is a press while the palette is open: a row chooses at once, and
+// a press beside the menu closes it.
+func (m Model) pressPalette(h hit.Hit) (tea.Model, tea.Cmd) {
+	switch {
+	case m.pal.pick.Press(h), h.ID == "key:enter", h.ID == "type:enter":
+		return m.choosePaletteRow()
+	case h.ID == "do:menu-outside", h.ID == "bar", h.ID == "key:esc", h.ID == "type:esc":
+		m.closePalette()
+	}
+	return m, nil
+}
+
+// choosePaletteRow does what the highlighted row says.
+func (m Model) choosePaletteRow() (tea.Model, tea.Cmd) {
+	id := m.pal.pick.Selected().Value
+	if id == "" {
+		return m, nil
+	}
+	m.restorePaletteTheme()
+	// Built now: rows come and go while the palette is open.
+	cmds := m.paletteRows()
+	m.pal = nil
+	// A question that came up meanwhile is answered first: a row's key would
+	// answer it unread.
+	if m.dialogOpen() {
+		return m, nil
+	}
+	for _, c := range cmds {
+		if c.rowID() != id {
+			continue
+		}
+		var left tea.Cmd
+		if !c.stays {
+			m.closeSidebarOver()
+			m, left = m.leaveTyping()
+		}
+		nm, cmd := c.run(m)
+		return nm, tea.Batch(left, cmd)
+	}
+	return m, nil
+}
+
+// drawPalette sets the command bar, and the menu over it while it is open.
+func (m Model) drawPalette() {
+	m.sh.SetMenu("")
+	if m.pal == nil {
+		m.sh.SetCommandBar(commandBar(m.editorOpen || m.sidebarCoversTyping()))
+		return
+	}
+	w, h := m.sh.MenuSize()
+	m.pal.input.SetWidth(max(m.width-16, 1))
+	m.sh.SetCommandBar(shell.CommandBar{Typing: true, Input: m.pal.input.View(), Key: "esc"})
+	note := ""
+	if m.pal.note != "" && h > 1 {
+		note = "\n" + lipgloss.NewStyle().Foreground(style.Faintc).Render(picker.Clamp(m.pal.note, w))
+		h--
+	}
+	rows := ""
+	if m.pal.pick.Len() > 0 {
+		rows = m.pal.view.Draw(m.pal.pick, w, h)
+	} else {
+		note = strings.TrimPrefix(note, "\n")
+	}
+	m.sh.SetMenu(rows + note)
 }
 
 // inSection jumps to sec with its panel focused (running the section's enter
@@ -51,23 +253,40 @@ func inSection(m Model, sec section, key string) (tea.Model, tea.Cmd) {
 	return m2, tea.Batch(cmd, cmd2)
 }
 
-// sectionCommands are the rows for what the sections can do: all that applies
-// in this one, then what the others offer from anywhere.
+// selectedNames head the rows for what is selected.
+var selectedNames = map[section]string{
+	secProfiles: "This profile", secStores: "This store", secModel: "This model",
+	secTuples: "This tuple", secChanges: "This change", secQuery: "This answer",
+	secAssertions: "This assertion", secTestResults: "This test", secAPILogs: "This request",
+}
+
+const tupleGroup = "Tuples"
+
+// sectionCommands are the rows for what the sections can do: what acts on the
+// selection here, the sections, then everything else that applies here and what
+// the other sections offer from anywhere.
 func (m Model) sectionCommands() []paletteCmd {
-	var cmds []paletteCmd
-	row := func(a action, sec section, run func(Model) (tea.Model, tea.Cmd)) {
-		key := a.shown
-		if key == "" {
-			key = a.key
-		}
-		cmds = append(cmds, paletteCmd{title: a.name, keyHint: m.sectionHint(key, sec), run: run, words: a.words})
-	}
+	var selected, rest []paletteCmd
 	for _, sec := range paletteOrder {
 		if sec == m.section {
 			for _, a := range m.actions() {
-				if a.name != "" {
-					row(a, sec, func(m Model) (tea.Model, tea.Cmd) { return m.runAction(a) })
+				if a.name == "" {
+					continue
 				}
+				key := a.shown
+				if key == "" {
+					key = a.key
+				}
+				c := paletteCmd{
+					group: "Do", title: a.name, keyHint: key, words: a.words,
+					run: func(m Model) (tea.Model, tea.Cmd) { return m.runAction(a) },
+				}
+				if a.on == onSelected || a.at == inPanel {
+					c.group = selectedNames[sec]
+					selected = append(selected, c)
+					continue
+				}
+				rest = append(rest, c)
 			}
 			continue
 		}
@@ -81,10 +300,17 @@ func (m Model) sectionCommands() []paletteCmd {
 			if run == nil {
 				run = func(m Model) (tea.Model, tea.Cmd) { return inSection(m, sec, a.key) }
 			}
-			row(a, sec, run)
+			// Its key does nothing here, so the row says where it goes.
+			rest = append(rest, paletteCmd{group: "Do", title: a.name, keyHint: sectionNames[sec], words: a.words, run: run})
 		}
 	}
-	return cmds
+	for i, name := range sectionNames {
+		selected = append(selected, paletteCmd{
+			group: "Go to", title: name, keyHint: itoa(i + 1), words: "go to section",
+			run: func(m Model) (tea.Model, tea.Cmd) { return inSection(m, section(i), "") },
+		})
+	}
+	return append(selected, rest...)
 }
 
 // paletteOrder is the order of the sections' rows: the ones most used first.
@@ -93,85 +319,102 @@ var paletteOrder = []section{
 	secStores, secTestResults, secChanges, secAPILogs,
 }
 
-// appCommands are what the app itself does, apart from its themes and quitting.
-func appCommands() []paletteCmd {
+// appCommands are what the app itself does.
+func (m Model) appCommands() []paletteCmd {
 	motionTitle := "Motion: turn off"
 	if !motion.Enabled() {
 		motionTitle = "Motion: turn on"
 	}
-	return []paletteCmd{
-		{title: motionTitle, words: "animation", run: func(m Model) (tea.Model, tea.Cmd) {
+	cmds := []paletteCmd{
+		{title: "Open or close the sidebar", keyHint: "ctrl+b", words: "rail navigation menu", run: Model.toggleSidebar},
+		{title: motionTitle, words: "animation", stays: true, run: func(m Model) (tea.Model, tea.Cmd) {
 			cmd := m.toggleMotion()
 			return m, cmd
 		}},
-		{title: "Glyphs: cycle", keyHint: "ctrl+g", words: "icons nerdfont unicode", run: func(m Model) (tea.Model, tea.Cmd) {
+		{title: "Glyphs: cycle", keyHint: "ctrl+g", words: "icons nerdfont unicode", stays: true, run: func(m Model) (tea.Model, tea.Cmd) {
 			cmd := m.cycleIcons()
 			return m, cmd
 		}},
 	}
-}
-
-// quitCommands close the list of the app's own.
-func quitCommands() []paletteCmd {
-	return []paletteCmd{
-		{title: "Help", keyHint: "?", words: "keys shortcuts", run: func(m Model) (tea.Model, tea.Cmd) {
-			m.helpOpen = true
-			m.helpScroll = 0
-			return m, nil
-		}},
-		{title: "Quit", keyHint: "ctrl+c", words: "exit close", run: func(m Model) (tea.Model, tea.Cmd) { return m, tea.Quit }},
-	}
-}
-
-// paletteCommands lists the palette rows for the current state: the actions
-// that need a store are left out until one is selected.
-func (m Model) paletteCommands() []paletteCmd {
-	var cmds []paletteCmd
-	cmds = m.sectionCommands()
-	for _, name := range m.cli.Config.ProfileNames() {
-		cmds = append(cmds, paletteCmd{"Switch profile: " + name, m.sectionHint("enter", secProfiles), func(m Model) (tea.Model, tea.Cmd) {
-			cmd := m.switchProfile(name)
-			nm, navCmd := inSection(m, secProfiles, "")
-			return nm, tea.Batch(cmd, navCmd)
-		}, "", ""})
-	}
-	cmds = append(cmds, appCommands()...)
 	current := m.currentThemeName()
 	for _, name := range theme.Names() {
 		if name != "mono" && m.colourOff() {
 			continue
 		}
-		if name == current {
-			cmds = append(cmds, paletteCmd{title: "Theme: " + name + currentMark(), run: func(m Model) (tea.Model, tea.Cmd) {
+		c := paletteCmd{title: "Theme: " + name, words: "colour color", stays: true, run: func(m Model) (tea.Model, tea.Cmd) {
+			if name == m.currentThemeName() {
 				return m, nil
-			}})
-			continue
-		}
-		cmds = append(cmds, paletteCmd{"Theme: " + name, "", func(m Model) (tea.Model, tea.Cmd) {
+			}
 			cmd := m.setTheme(name)
 			return m, cmd
-		}, "", ""})
+		}}
+		if name == current {
+			c.id = "Do/" + c.title
+			c.title += currentMark()
+		}
+		cmds = append(cmds, c)
 	}
-	cmds = append(cmds, quitCommands()...)
-	for i, name := range sectionNames {
-		cmds = append(cmds, paletteCmd{"Go to " + name, "section " + itoa(i+1), func(m Model) (tea.Model, tea.Cmd) {
-			return inSection(m, section(i), "")
-		}, "", ""})
+	cmds = append(cmds,
+		paletteCmd{title: "Help", keyHint: "?", words: "keys shortcuts", run: func(m Model) (tea.Model, tea.Cmd) {
+			m.helpOpen = true
+			m.helpScroll = 0
+			return m, nil
+		}},
+		paletteCmd{title: "Quit", keyHint: "ctrl+c", words: "exit close", run: func(m Model) (tea.Model, tea.Cmd) { return m, tea.Quit }},
+	)
+	for i := range cmds {
+		cmds[i].group = "Do"
+	}
+	return cmds
+}
+
+// paletteCommands lists the rows for the current state, without the tuples.
+func (m Model) paletteCommands() []paletteCmd {
+	cmds := append(m.sectionCommands(), m.appCommands()...)
+	const group = "Switch to"
+	for _, name := range m.cli.Config.ProfileNames() {
+		cmds = append(cmds, paletteCmd{group: group, title: "Profile: " + name, words: "switch use", run: func(m Model) (tea.Model, tea.Cmd) {
+			cmd := m.switchProfile(name)
+			nm, navCmd := inSection(m, secProfiles, "")
+			return nm, tea.Batch(cmd, navCmd)
+		}})
 	}
 	names := map[string]int{}
 	for _, s := range m.stores {
 		names[s.Name]++
 	}
 	for _, s := range m.stores {
-		title := "Switch store: " + s.Name
+		title := "Store: " + safeText(s.Name)
 		if names[s.Name] > 1 {
 			title += " (" + shortStoreID(s.ID) + ")"
 		}
-		cmds = append(cmds, paletteCmd{title, m.sectionHint("enter", secModel), func(m Model) (tea.Model, tea.Cmd) {
+		cmds = append(cmds, paletteCmd{group: group, title: title, words: "switch open", id: "store:" + s.ID, run: func(m Model) (tea.Model, tea.Cmd) {
 			cmd := m.selectStore(s)
 			nm, navCmd := inSection(m, secModel, "")
 			return nm, tea.Batch(cmd, navCmd)
-		}, "store:" + s.ID, ""})
+		}})
+	}
+	return cmds
+}
+
+// tupleCommands are the loaded tuples; choosing one selects it in Tuples.
+func (m Model) tupleCommands() []paletteCmd {
+	cmds := make([]paletteCmd, 0, len(m.tuples))
+	for _, t := range m.tuples {
+		key := fga.FormatTuple(t.Key)
+		cmds = append(cmds, paletteCmd{
+			group: tupleGroup,
+			title: safeText(t.Key.User) + " " + safeText(t.Key.Relation) + " " + safeText(t.Key.Object),
+			words: safeText(key), id: "tuple:" + key,
+			run: func(m Model) (tea.Model, tea.Cmd) {
+				nm, cmd := inSection(m, secTuples, "")
+				if mm, ok := nm.(Model); ok {
+					mm.tuplesList.ResetFilter()
+					mm.tuplesList.SelectID(key)
+				}
+				return nm, cmd
+			},
+		})
 	}
 	return cmds
 }
@@ -183,57 +426,38 @@ func shortStoreID(id string) string {
 	return string(r[max(len(r)-6, 0):])
 }
 
-// sectionHint is the right-hand label of a palette row that acts in sec: the
-// key alone when that section is already open, otherwise the key and where the
-// row will take you, since selecting it switches section first.
-func (m Model) sectionHint(hint string, sec section) string {
-	key, _, _ := strings.Cut(hint, " · ")
-	if sec == m.section {
-		if key == "" {
-			return sectionNames[sec]
-		}
-		return key + " · " + sectionNames[sec]
-	}
-	goes := "(goes to " + sectionNames[sec] + ")"
-	if key == "" {
-		return goes
-	}
-	return key + " " + goes
-}
-
 // currentThemeName is the theme the palette marks "current": the one active
 // before any live preview began.
 func (m Model) currentThemeName() string {
-	if m.paletteThemeOrig != "" {
-		return m.paletteThemeOrig
+	if m.pal != nil && m.pal.themeOrig != "" {
+		return m.pal.themeOrig
 	}
 	return style.Active.Name
 }
 
-// previewPaletteTheme applies the theme under the palette cursor without
-// saving it; moving onto any other row puts the original back.
+// previewPaletteTheme applies the theme the keys are on without saving it;
+// moving onto any other row puts the original back.
 func (m *Model) previewPaletteTheme() {
-	it, ok := m.paletteList.Selected()
-	if ok && strings.HasPrefix(it.ID, "Theme: ") {
-		name, _, _ := strings.Cut(strings.TrimPrefix(it.ID, "Theme: "), " ")
-		if name != m.currentThemeName() && slices.Contains(theme.Names(), name) {
-			if m.paletteThemeOrig == "" {
-				m.paletteThemeOrig = style.Active.Name
-			}
-			m.applyTheme(name)
-			return
-		}
+	at := m.pal.pick.Cursor()
+	name, ok := strings.CutPrefix(m.pal.pick.Selected().Value, "Do/Theme: ")
+	if !ok || name == m.currentThemeName() {
+		m.restorePaletteTheme()
+		return
 	}
-	m.restorePaletteTheme()
+	if m.pal.themeOrig == "" {
+		m.pal.themeOrig = style.Active.Name
+	}
+	m.applyTheme(name)
+	m.fillPalette(at) // the keys beside the names take the theme's colour
 }
 
 // restorePaletteTheme undoes a live theme preview, if one is in effect.
 func (m *Model) restorePaletteTheme() {
-	if m.paletteThemeOrig == "" {
+	if m.pal == nil || m.pal.themeOrig == "" {
 		return
 	}
-	orig := m.paletteThemeOrig
-	m.paletteThemeOrig = ""
+	orig := m.pal.themeOrig
+	m.pal.themeOrig = ""
 	m.applyTheme(orig)
 }
 
@@ -250,9 +474,4 @@ func currentMark() string {
 // the environment (NO_COLOR, TERM=dumb, FORCE_COLOR) as the command layer reads it.
 func (m Model) colourOff() bool {
 	return m.cli.NoColor || m.cli.Plain || cli.ColorDisabledByEnv()
-}
-
-// matchesWords is whether query is part of one of a row's other words.
-func matchesWords(words, query string) bool {
-	return query != "" && strings.Contains(words, strings.ToLower(query))
 }

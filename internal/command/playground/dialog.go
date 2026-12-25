@@ -35,6 +35,7 @@ type dialogState struct {
 // buttons, so it is none.
 func (m Model) dialogID() dialogID {
 	switch {
+	case m.pal != nil: // whatever else is up waits for it
 	case m.helpOpen:
 		return dialogID{kind: "help"}
 	case m.formErr != "":
@@ -43,8 +44,6 @@ func (m Model) dialogID() dialogID {
 		return dialogID{kind: "write"}
 	case m.confirm != nil:
 		return dialogID{kind: "confirm", confirm: m.confirm}
-	case m.paletteOpen:
-		return dialogID{}
 	case m.wb.newPromptOpen:
 		return dialogID{kind: "file"}
 	case m.formDialogActive():

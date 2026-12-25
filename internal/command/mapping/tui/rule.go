@@ -183,7 +183,7 @@ func (c *ruleSpoke) key(k tea.KeyPressMsg) {
 
 func (c *ruleSpoke) shownPicker() (*picker.Picker, *pickerView) { return c.hub, &c.shown }
 
-func (c *ruleSpoke) View(width, height int) string { return c.shown.draw(c.hub, width, height) }
+func (c *ruleSpoke) View(width, height int) string { return c.shown.Draw(c.hub, width, height) }
 
 func (c *ruleSpoke) Keys() []string {
 	if c.s.ReadOnly {
@@ -295,7 +295,7 @@ func (c *actionPick) isMenu() {}
 
 func (c *actionPick) shownPicker() (*picker.Picker, *pickerView) { return c.pick, &c.shown }
 
-func (c *actionPick) View(width, height int) string { return c.shown.draw(c.pick, width, height) }
+func (c *actionPick) View(width, height int) string { return c.shown.Draw(c.pick, width, height) }
 
 func (c *actionPick) Keys() []string {
 	return []string{"↑↓ move", "↵ select", "esc back", "? help"}

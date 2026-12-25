@@ -89,7 +89,7 @@ func wheelComponent(c component, area string, rows int) {
 	}
 	if p, ok := c.(pickerHost); ok {
 		if picks, view := p.shownPicker(); picks != nil {
-			view.wheel(rows)
+			view.Wheel(rows)
 			return
 		}
 	}
@@ -365,7 +365,7 @@ func (w *workspace) wheel(m tea.MouseWheelMsg) tea.Cmd {
 	_, dialog := w.dialog()
 	switch {
 	case w.pal != nil:
-		w.pal.shown.wheel(rows)
+		w.pal.shown.Wheel(rows)
 	case dialog != nil:
 		if w.sh.InDialog(m.X, m.Y) {
 			wheelComponent(dialog.top(), area.ID, rows)

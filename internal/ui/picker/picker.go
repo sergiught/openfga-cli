@@ -113,6 +113,11 @@ func (p *Picker) View(width int) string { return p.ViewRows(width, 0) }
 func (p *Picker) ViewRows(width, rows int) string {
 	lines, items := p.lines(width)
 	p.last, p.total = 0, len(lines)
+	// All of it shows, so there is no window to keep: a smaller one that comes
+	// later follows the cursor.
+	if rows <= 0 || len(lines) <= rows {
+		p.top, p.held = 0, false
+	}
 	if rows > 0 && len(lines) > rows {
 		cursorAt, cursorLen := 0, 0
 		for at, i := range items {

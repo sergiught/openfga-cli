@@ -26,6 +26,8 @@ func (m Model) statusKeys() []string {
 		return []string{"↵ confirm", "esc cancel"}
 	case m.confirm != nil:
 		return []string{"y confirm", "n cancel"}
+	case m.pal != nil:
+		return []string{"↑↓ choose", "↵ run", "esc close"}
 	case m.opt.dialog && m.modelApplying:
 		// The write is on its way: esc is disabled and y is a no-op.
 		return []string{"↑↓ scroll", "writing…"}
@@ -33,8 +35,6 @@ func (m Model) statusKeys() []string {
 		return []string{"↑↓ scroll", "esc cancel"}
 	case m.opt.dialog:
 		return []string{"↑↓ scroll", "y write", "esc cancel"}
-	case m.paletteOpen:
-		return []string{"↑↓ choose", "↵ run", "esc close"}
 	case m.sidebarCoversTyping():
 		return []string{"↑↓ choose", "↵ open", "esc close"}
 	case m.formKind == formCreateStore:
@@ -157,7 +157,7 @@ func (m Model) filterTyping() bool {
 // overlayOpen is whether a modal that swallows every key (help, a confirmation,
 // the optimizer's write dialog, the palette) is up, so the footer names its keys.
 func (m Model) overlayOpen() bool {
-	return m.helpOpen || m.confirm != nil || m.opt.dialog || m.paletteOpen
+	return m.helpOpen || m.confirm != nil || m.opt.dialog || m.pal != nil
 }
 
 // escHint is the footer's way-out hint for a list section: while an applied

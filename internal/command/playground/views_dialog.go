@@ -195,6 +195,10 @@ func (m Model) helpFooterText() string {
 // dialogContent returns the title and body for the current modal state, or
 // ("", "") when no dialog is open. The shell draws the box.
 func (m Model) dialogContent() (string, string) {
+	// A question that comes up while the palette is being typed in waits for it.
+	if m.pal != nil {
+		return "", ""
+	}
 	// The form's height follows what is typed and shown, so it is fitted to
 	// the box each time it is drawn.
 	if m.formDialogActive() {
@@ -223,19 +227,6 @@ func (m Model) dialogContent() (string, string) {
 			return m.confirmTitle(c), body
 		}
 		return "Confirm", body
-	case m.paletteOpen:
-		prompt := lipgloss.NewStyle().Foreground(style.Primary).Render(icons.ASCII("› ")) + safeText(m.paletteQuery) + style.Faint.Render(icons.ASCII("▏"))
-		if m.paletteQuery == "" {
-			prompt += style.Faint.Render("type to search commands")
-		}
-		if m.paletteCompact() {
-			// No title or spacer rows: the list gets the room.
-			w, _ := m.sh.DialogSize()
-			hint := shell.WrapHint(icons.ASCII(pressable("↑↓ · ↵ run · esc")), w)
-			list := clipRows(m.paletteList.View(), m.sh.DialogBodyRows(false)-1-strings.Count(hint, "\n")-1)
-			return "", prompt + "\n" + list + "\n" + style.Faint.Render(hint)
-		}
-		return "Command palette", prompt + "\n" + m.paletteList.View() + "\n" + style.Faint.Render(icons.ASCII(pressable("↑↓ choose · ↵ run · esc close")))
 	case m.wb.newPromptOpen:
 		// The note row: the error, else the path the name will become.
 		dw, _ := m.sh.DialogSize()
@@ -328,7 +319,7 @@ func (m Model) dialogContent() (string, string) {
 // (none of the overlays that outrank it in dialogContent is showing).
 func (m Model) formDialogActive() bool {
 	return m.form != nil && m.formKind != formNone && !m.helpOpen && m.formErr == "" &&
-		!m.opt.dialog && m.confirm == nil && !m.paletteOpen && !m.wb.newPromptOpen
+		!m.opt.dialog && m.confirm == nil && m.pal == nil && !m.wb.newPromptOpen
 }
 
 // formFooterHint is the key-hint line a form dialog pins as its last line.

@@ -264,18 +264,18 @@ func TestEmptyModelPickerSaysNoMatch(t *testing.T) {
 	}
 }
 
-func TestPaletteDropsRowHintsOneAtATime(t *testing.T) {
+func TestPaletteRowKeepsItsKeyInASmallWindow(t *testing.T) {
 	m := sizedModel(t, 80, 24)
-	m.paletteOpen = true
-	m.paletteQuery = ""
-	m.populatePalette()
-	view := ansi.Strip(m.View().Content)
-	// "Edit model DSL" cannot fit "e (goes to Model)" at 80 columns, but its
-	// key still fits; it must not lose the whole hint.
+	m.openPalette()
+	var tm tea.Model = m
+	for _, r := range "edit model" {
+		tm, _ = tm.Update(key(string(r)))
+	}
+	view := ansi.Strip(tm.(Model).View().Content)
 	for _, ln := range strings.Split(view, "\n") {
 		if strings.Contains(ln, "Edit model DSL") {
-			if !strings.Contains(ln, " e ") {
-				t.Fatalf("the row dropped its whole hint: %q", ln)
+			if !strings.Contains(ln, "Model") {
+				t.Fatalf("the row dropped its hint: %q", ln)
 			}
 			return
 		}
