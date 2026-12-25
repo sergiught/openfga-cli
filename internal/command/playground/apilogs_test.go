@@ -922,7 +922,10 @@ func TestAPILogClearIsNotOfferedElsewhereForAnEmptyLog(t *testing.T) {
 }
 
 func TestAPILogKeepsSecretsHidden(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Answering early lets the client read the captured body while it is
+		// still being sent.
+		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("Set-Cookie", "session=s3cret-cookie")
 		_, _ = w.Write([]byte(`{"access_token":"s3cret-access"}`))
 	}))
@@ -1033,4 +1036,14 @@ func TestAPILogSaysWhenTheOpenRequestDropsOut(t *testing.T) {
 		assert.NotContains(t, seen(m), "has left the log", "%v", size)
 		assert.Contains(t, seen(m), "POST "+selectedPath(m), "%v", size)
 	}
+}
+
+func TestAPILogFollowsTheNewestAfterClearingFromAnOpenDetail(t *testing.T) {
+	m := press(t, longLog(t, 80, 24, 3), "enter")
+	m = press(t, press(t, m, "x"), "y")
+	require.Zero(t, m.recorder.Len(), "setup: the log was not cleared")
+	m = arrive(t, m, 70)
+	m = arrive(t, m, 71)
+	assert.Equal(t, "/req-71", selectedPath(m))
+	assert.Contains(t, seen(m), "/req-71")
 }

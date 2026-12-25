@@ -5,8 +5,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // stubRT records the request body it received and returns a canned response.
@@ -341,5 +345,16 @@ func TestAttemptCountsOnlyRetriesOfAFailedCall(t *testing.T) {
 				t.Errorf("attempt = %d, want %d", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestRedactURLMasksTheUsualSecretNames(t *testing.T) {
+	for _, name := range []string{"apikey", "api_key", "key", "secret", "password", "signature", "sig", "code"} {
+		u, err := url.Parse("https://api.example/stores?" + name + "=s3cret&page_size=1&continuation_token=abc")
+		require.NoError(t, err)
+		got := redactURL(u)
+		assert.NotContains(t, got, "s3cret", name)
+		assert.Contains(t, got, "page_size=1", name)
+		assert.Contains(t, got, "continuation_token=abc", name)
 	}
 }

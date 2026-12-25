@@ -217,7 +217,7 @@ func apiLogsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.confirm = &confirmAction{action: "Clear", subject: plural(len(entries), "request") + " from the API log", run: func(m *Model) tea.Cmd {
 			m.recorder.Clear()
 			m.apiLogSel, m.apiLogTop, m.apiLogHScroll, m.panelOff = 0, 0, 0, 0
-			m.apiLogHeld, m.apiLogGone = false, false
+			m.apiLogHeld, m.apiLogGone, m.detailFull = false, false, false
 			m.status = "cleared API logs"
 			return nil
 		}}

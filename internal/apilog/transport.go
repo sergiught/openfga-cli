@@ -291,7 +291,9 @@ func redactURL(u *url.URL) string {
 			query.Set(key, "******")
 		}
 	}
-	for _, key := range []string{"token", "api_key"} {
+	// Names masked in the query only: a body uses some of them for ordinary
+	// data, such as the "code" of an error response.
+	for _, key := range []string{"token", "api_key", "apikey", "key", "secret", "password", "signature", "sig", "code"} {
 		if query.Has(key) {
 			query.Set(key, "******")
 		}
