@@ -2,6 +2,7 @@ package shell
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -403,6 +404,38 @@ func TestTheMenuStandsOverTheCommandBar(t *testing.T) {
 		_, ok = s.Regions().Find("do:menu-outside")
 		assert.False(t, ok)
 	}
+}
+
+// The menu is what counts while it is open: the screen above the command bar
+// goes to one faint colour, as under a dialog. The bar and the keys stay.
+func TestTheMenuDimsTheScreenAboveTheCommandBar(t *testing.T) {
+	s, _ := panelled(150, 42, 3)
+	s.SetStatus(Status{Keys: []string{"↵ run", "esc close"}})
+	plain := strings.Split(s.View(), "\n")
+	s.SetMenu("MENUROW")
+	rows := strings.Split(s.View(), "\n")
+	bar := region(t, s, "bar").Y
+
+	colours := func(rows []string) map[string]bool {
+		found := map[string]bool{}
+		for _, c := range regexp.MustCompile(`[34]8;2;\d+;\d+;\d+`).FindAllString(strings.Join(rows, ""), -1) {
+			found[c] = true
+		}
+		return found
+	}
+	above := rows[:bar-4] // the menu is its row, its border and a blank one
+	assert.Len(t, colours(above), 1)
+	for y, row := range above {
+		assert.Equal(t, strings.TrimSpace(ansi.Strip(plain[y])), strings.TrimSpace(ansi.Strip(row)), "row %d can still be seen", y)
+	}
+	assert.Equal(t, colours(plain[bar:]), colours(rows[bar:]))
+
+	s.SetSize(80, 24)
+	s.SetSidebarMode(SidebarOver)
+	require.Equal(t, SidebarOver, s.SidebarShown())
+	rows = strings.Split(s.View(), "\n")
+	assert.Len(t, colours(rows[:region(t, s, "bar").Y-4]), 1, "nor does a sidebar over the section stand out")
+	assert.Contains(t, s.Regions().IDs(), "key:esc", "the status row works beside it")
 }
 
 func TestADialogAndAToastLieOverThePanelAndTheMenu(t *testing.T) {

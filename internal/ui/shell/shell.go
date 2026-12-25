@@ -280,13 +280,20 @@ func (s *Shell) View() string {
 		add(s.sideColumn(side == SidebarWidth, body), -int(s.entranceFrac*float64(side)), topRows, 1)
 	}
 	if !dialog && s.sidebarOver() {
-		s.regions = s.regions.Over(hit.Cover("do:sidebar-outside", s.width, s.height), 0, 0, s.width, s.height)
-		add(s.sideColumn(true, body), 0, topRows, 1)
+		side := s.sideColumn(true, body)
+		if s.menu != "" {
+			side = recede(side) // and the menu's own cover is what is pressed
+		} else {
+			s.regions = s.regions.Over(hit.Cover("do:sidebar-outside", s.width, s.height), 0, 0, s.width, s.height)
+		}
+		add(side, 0, topRows, 1)
 	}
 	if !dialog && s.menu != "" {
 		// The command bar and the status row stay in reach: the menu is typed
 		// into the one and its keys are in the other.
 		above := s.height - s.bottomRows()
+		rows := strings.Split(base, "\n")
+		base = recede(strings.Join(rows[:above], "\n")) + "\n" + strings.Join(rows[above:], "\n")
 		s.regions = s.regions.Over(hit.Cover("do:menu-outside", s.width, above), 0, 0, s.width, above)
 		menu := s.renderMenu()
 		add(menu, min(menuIndent, max(s.width-lipgloss.Width(menu), 0)),
@@ -350,6 +357,12 @@ func (s *Shell) dim(base string) string {
 			ansi.Cut(out[last], r.X+r.W, s.width)
 	}
 	return strings.Join(out, "\n")
+}
+
+// recede is dim for what lies behind the menu, which opens at once.
+func recede(view string) string {
+	faint := style.Blend(style.Faintc, style.BgBase, 0.55)
+	return lipgloss.NewStyle().Foreground(faint).Render(ansi.Strip(view))
 }
 
 // composeTop lays out the sidebar or rail beside the main pane. While it slides
