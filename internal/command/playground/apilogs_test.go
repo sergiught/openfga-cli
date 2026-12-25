@@ -949,3 +949,88 @@ func TestAPILogKeepsSecretsHidden(t *testing.T) {
 	assert.Contains(t, all.String(), "access_token")
 	assert.NotContains(t, all.String(), "s3cret")
 }
+
+func TestAPILogArrivalsLeaveAnOpenDetail(t *testing.T) {
+	for name, c := range map[string]struct {
+		w, h int
+		read func(*testing.T, Model) Model
+	}{
+		"narrow, opened":          {80, 24, func(t *testing.T, m Model) Model { return press(t, m, "enter") }},
+		"wide, a tab pressed":     {150, 42, func(t *testing.T, m Model) Model { return clickID(t, m, "do:tab:1") }},
+		"wide, the panel pressed": {150, 42, func(t *testing.T, m Model) Model { return clickID(t, m, "panel") }},
+		"wide, scrolled":          {150, 42, func(t *testing.T, m Model) Model { return press(t, m, "J") }},
+	} {
+		m := c.read(t, longLog(t, c.w, c.h, 5))
+		m = arrive(t, m, 99)
+		assert.Equal(t, "/req-04", selectedPath(m), name)
+		assert.Contains(t, seen(m), "POST /req-04", name)
+		assert.NotContains(t, seen(m), "POST /req-99 ╱", name)
+	}
+}
+
+func TestAPILogResizeKeepsTheSelectionInView(t *testing.T) {
+	m := longLog(t, 150, 42, 100)
+	for range 30 {
+		m = press(t, m, "down")
+	}
+	m = feed(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	assert.Regexp(t, `┃ .*/req-69`, seen(m))
+}
+
+func TestAPILogPanelHasTheWholePathAndQuery(t *testing.T) {
+	const path = "/stores/01MA55ABCDEFGHJKMNPQRSGB9Q/authorization-models/01MA8AABCDEFGHJKMNPQRS4EDA"
+	for _, size := range [][2]int{{150, 42}, {80, 24}} {
+		m := playground(t, size[0], size[1])
+		m.recorder = apilog.NewRecorder(apiLogHistory)
+		e := sampleEntry()
+		e.URL = "https://api.example" + path + "?continuation_token=abc123&page_size=50"
+		m.recorder.Add(e)
+		m = press(t, m, "9")
+		if m.splitNarrow() {
+			m = press(t, m, "enter")
+		}
+		w, h := m.panelSize()
+		body := ansi.Strip(apiLogsPanel(m, w, h).Body)
+		assert.Contains(t, strings.ReplaceAll(body, "\n", ""), path+"?continuation_token=abc123&page_size=50", "%v", size)
+		for _, l := range strings.Split(body, "\n") {
+			assert.LessOrEqual(t, lipgloss.Width(l), w, "%v", size)
+		}
+	}
+}
+
+func TestAPILogTitleSaysWhenOnlyTheLastAreKept(t *testing.T) {
+	for _, size := range [][2]int{{150, 42}, {80, 24}, {40, 10}} {
+		m := longLog(t, size[0], size[1], apiLogHistory-1)
+		assert.NotContains(t, seen(m), "last 200", "%v", size)
+		m = arrive(t, m, 0)
+		s := seen(m)
+		assert.Contains(t, s, "API Logs", "%v", size)
+		assert.Contains(t, s, "Clear x", "%v", size)
+		if size[0] > 40 {
+			assert.Contains(t, s, "last 200 requests", "%v", size)
+		} else {
+			assert.NotContains(t, s, "last 200", "%v", size)
+		}
+	}
+}
+
+func TestAPILogSaysWhenTheOpenRequestDropsOut(t *testing.T) {
+	for _, size := range [][2]int{{150, 42}, {80, 24}} {
+		m := longLog(t, size[0], size[1], apiLogHistory)
+		m = press(t, m, "end")
+		if m.splitNarrow() {
+			m = press(t, m, "enter")
+		}
+		require.Contains(t, seen(m), "POST /req-00", "%v", size)
+		m = press(t, m, "J")
+		m = arrive(t, m, 999)
+		m = arrive(t, m, 998)
+		assert.Contains(t, seen(m), "has left the log", "%v", size)
+		assert.NotContains(t, seen(m), "POST /req-02 ╱", "%v", size)
+
+		// Moving picks a request again.
+		m = press(t, m, "up")
+		assert.NotContains(t, seen(m), "has left the log", "%v", size)
+		assert.Contains(t, seen(m), "POST "+selectedPath(m), "%v", size)
+	}
+}

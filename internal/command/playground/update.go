@@ -1929,6 +1929,7 @@ func (m Model) onEnterSection() (tea.Model, tea.Cmd) {
 		}
 	case secAPILogs:
 		m.apiLogSel, m.apiLogTop, m.apiLogHScroll, m.panelOff = 0, 0, 0, 0
+		m.apiLogHeld, m.apiLogGone = false, false
 		m.apiLogTab = apiLogTabRespBody
 		m.syncAPILog()
 		return m, nil

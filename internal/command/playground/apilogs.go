@@ -154,14 +154,49 @@ func apiLogsPanel(m Model, w, _ int) *shell.Panel {
 	if len(entries) == 0 {
 		return nil
 	}
+	if m.apiLogGone {
+		return textPanel("Request gone", fmt.Sprintf("That request has left the log.\nOnly the last %d are kept.", apiLogHistory), w)
+	}
 	e := entries[len(entries)-1-max(min(m.apiLogSel, len(entries)-1), 0)]
 	method := safeText(e.Method)
-	return &shell.Panel{
-		// The heading's × and a space take the rest of its row.
-		Title: method + " " + apiLogElidePath(safeText(urlPath(e.URL)), w-lipgloss.Width(method)-3),
-		Head:  style.WrapID(apiLogDetailHeader(e, m.apiLogTab, w), w),
-		Body:  m.apiLogContent(e, w),
+	path := safeText(urlPath(e.URL))
+	// The heading's × and a space take the rest of its row.
+	short := apiLogElidePath(path, w-lipgloss.Width(method)-3)
+	body := m.apiLogContent(e, w)
+	// What the heading leaves out is written in full over the content.
+	if u, err := url.Parse(e.URL); err == nil && u.RawQuery != "" {
+		path += "?" + safeText(u.RawQuery)
 	}
+	if short != path {
+		body = style.Faint.Render(ansi.Hardwrap(path, w, true)) + "\n\n" + body
+	}
+	return &shell.Panel{
+		Title: method + " " + short,
+		Head:  style.WrapID(apiLogDetailHeader(e, m.apiLogTab, w), w),
+		Body:  body,
+	}
+}
+
+// apiLogCount is the heading's count. Once the log is full it says that older
+// requests are gone. It gives up words, then itself, before a button goes.
+func (m Model) apiLogCount() string {
+	n := m.recorder.Len()
+	count := plural(n, "request")
+	if m.sh == nil {
+		return count
+	}
+	room, _ := m.contentSize()
+	room -= lipgloss.Width(sectionNames[secAPILogs]) + 2
+	for _, b := range m.titleButtons() {
+		room -= lipgloss.Width(b.View()) + 2
+	}
+	if long := "last " + count; n == apiLogHistory && lipgloss.Width(long) <= room {
+		return long
+	}
+	if lipgloss.Width(count) <= room {
+		return count
+	}
+	return ""
 }
 
 // apiLogRendered is a body as last coloured and wrapped, and what it was made

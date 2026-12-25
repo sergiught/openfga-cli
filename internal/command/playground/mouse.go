@@ -304,6 +304,7 @@ func (m Model) pressArea(x, y int) (tea.Model, tea.Cmd) {
 	case h.ID == "panel":
 		m, left := m.leaveTyping()
 		m.focus, m.panelFocus = shell.FocusPanel, m.section != secAPILogs
+		m.apiLogHeld = m.section == secAPILogs
 		return m, left
 	case h.ID == "scroll:graph":
 		m.focus = shell.FocusPanel

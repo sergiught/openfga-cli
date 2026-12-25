@@ -220,7 +220,7 @@ func (m *Model) dragPanel(y int) {
 
 // openPanel puts the panel over the list of a narrow window.
 func (m *Model) openPanel() {
-	m.detailFull, m.panelOff = true, 0
+	m.detailFull, m.panelOff, m.apiLogGone = true, 0, false
 }
 
 // closePanel is ×: beside the list it stays closed until asked for, over it it

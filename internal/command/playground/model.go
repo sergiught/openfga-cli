@@ -671,6 +671,8 @@ type Model struct {
 	// API Logs.
 	apiLogTop  int             // the newest-first place of the list's first row
 	apiLogBody *apiLogRendered // the body the panel last coloured and wrapped
+	apiLogHeld bool            // the panel was pressed, so its request stays
+	apiLogGone bool            // the request being read has left the log
 }
 
 // workbench is the Tests-section state for a seeded `model test --playground`
@@ -1215,6 +1217,10 @@ func (m *Model) rememberSandboxWorkspace() {
 // --- sizing ---
 
 func (m *Model) resize() {
+	// A selection that was in view stays in view at the new size.
+	if m.apiLogSelInView() {
+		defer m.selectAPILog(m.apiLogSel)
+	}
 	// The shell sizes the main pane from its chrome (sidebar column, top
 	// rows), which View normally fills in, so set it before measuring.
 	m.sh.SetSidebar(m.sidebarNav())

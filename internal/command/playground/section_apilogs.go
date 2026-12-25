@@ -38,7 +38,7 @@ func apiLogsPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
 	n, _ := strconv.Atoi(arg)
 	switch {
 	case kind == "do" && name == "tab":
-		m.apiLogTab, m.panelOff, m.focus = n, 0, shell.FocusPanel
+		m.apiLogTab, m.panelOff, m.focus, m.apiLogHeld = n, 0, shell.FocusPanel, true
 	case kind == "do" && name == "log":
 		return handled(m.pressLogRow(n))
 	default:
@@ -62,6 +62,7 @@ func (m Model) pressLogRow(n int) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.focus = shell.FocusPanel
+	m.apiLogHeld, m.apiLogGone = false, false
 	if idx == m.apiLogSel {
 		return m.sendKey("enter")
 	}
@@ -69,9 +70,9 @@ func (m Model) pressLogRow(n int) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// syncAPILog takes in the requests recorded since the last call. Someone who has
-// moved or scrolled stays on the entries they were on; otherwise the view stays
-// on the newest.
+// syncAPILog takes in the requests recorded since the last call. Someone who is
+// reading, having moved, scrolled or opened the detail, stays on the entries they
+// were on; otherwise the view stays on the newest.
 func (m *Model) syncAPILog() {
 	if m.recorder == nil {
 		return
@@ -79,10 +80,15 @@ func (m *Model) syncAPILog() {
 	_, total := m.recorder.Since(m.apiLogTotal)
 	added := total - m.apiLogTotal
 	m.apiLogTotal = total
-	if m.section != secAPILogs || added == 0 || m.apiLogSel == 0 && m.apiLogTop == 0 && m.panelOff == 0 {
+	if m.section != secAPILogs || added == 0 {
 		return
 	}
-	m.apiLogSel = max(min(m.apiLogSel+added, m.recorder.Len()-1), 0)
+	if m.apiLogSel == 0 && m.apiLogTop == 0 && m.panelOff == 0 && !m.apiLogHeld && !m.detailShown() {
+		return
+	}
+	n := m.recorder.Len()
+	m.apiLogGone = m.apiLogGone || n == apiLogHistory && m.apiLogSel+added >= n
+	m.apiLogSel = max(min(m.apiLogSel+added, n-1), 0)
 	m.apiLogTop += added
 }
 
@@ -108,6 +114,16 @@ func (m *Model) selectAPILog(idx int) {
 	rows := m.apiLogListRows()
 	start := m.apiLogStart(m.recorder.Len(), rows)
 	m.apiLogTop = max(min(start, idx), idx-rows+1)
+}
+
+// apiLogSelInView is whether the list is showing the selected request.
+func (m Model) apiLogSelInView() bool {
+	if m.section != secAPILogs || m.recorder == nil {
+		return false
+	}
+	rows := m.apiLogListRows()
+	start := m.apiLogStart(m.recorder.Len(), rows)
+	return m.apiLogSel >= start && m.apiLogSel < start+rows
 }
 
 // dragAPILog puts the list's scrollbar thumb at row y of it.
@@ -141,6 +157,10 @@ func apiLogsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	}
 	m.syncAPILog()
 	entries := m.recorder.Snapshot()
+	switch key {
+	case "up", "k", "down", "j", "pgdown", "pgup", "home", "g", "end", "G":
+		m.apiLogHeld, m.apiLogGone = false, false
+	}
 	switch key {
 	case "up", "k":
 		if len(entries) > 0 {
@@ -197,6 +217,7 @@ func apiLogsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.confirm = &confirmAction{action: "Clear", subject: plural(len(entries), "request") + " from the API log", run: func(m *Model) tea.Cmd {
 			m.recorder.Clear()
 			m.apiLogSel, m.apiLogTop, m.apiLogHScroll, m.panelOff = 0, 0, 0, 0
+			m.apiLogHeld, m.apiLogGone = false, false
 			m.status = "cleared API logs"
 			return nil
 		}}

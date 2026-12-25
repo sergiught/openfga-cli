@@ -273,7 +273,7 @@ func (m Model) sectionStatus() string {
 		if m.recorder == nil {
 			return plural(0, "request")
 		}
-		return plural(m.recorder.Len(), "request")
+		return m.apiLogCount()
 	case secTestResults:
 		return plural(m.testCount(), "test") + " in " + plural(len(m.wb.files), "file")
 	}
