@@ -112,8 +112,9 @@ func (c *quitPrompt) heading() (string, string) { return "Unsaved edits", "" }
 
 func (c *quitPrompt) isDialog() {}
 
-// confirm is a y/N dialog: only y confirms; n, esc and enter cancel. It
-// closes with true or false.
+// confirm is a y/N dialog: only y confirms; n and esc cancel, and enter
+// presses the focused button, which starts on Cancel. It closes with true or
+// false.
 type confirm struct {
 	s                     *Session
 	title, question, verb string
@@ -132,8 +133,8 @@ func (c *confirm) Update(msg tea.Msg) (component, tea.Cmd) {
 	case "y":
 		c.s.post(doneMsg{result: true})
 	case "n", "esc", "enter":
-		// enter cancels: it is every other screen's "go on", and here going on
-		// out of habit would destroy something.
+		// enter cancels until the focus is moved: it is every screen's
+		// "go on", and here going on out of habit would destroy something.
 		c.s.post(doneMsg{result: false})
 	}
 	return c, nil
@@ -141,7 +142,7 @@ func (c *confirm) Update(msg tea.Msg) (component, tea.Cmd) {
 
 func (c *confirm) View(width, height int) string { return wrapped(c.question, width, height) }
 
-func (c *confirm) Keys() []string { return []string{"y " + c.verb, "n / esc / enter cancel"} }
+func (c *confirm) Keys() []string { return []string{"y " + c.verb, "n / esc cancel"} }
 
 func (c *confirm) heading() (string, string) { return c.title, "" }
 

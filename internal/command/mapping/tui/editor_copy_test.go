@@ -139,8 +139,8 @@ func TestEveryDialogNamesItsCancel(t *testing.T) {
 	rows := []row{
 		{"modelDialog", "esc keep current", newModelDialog(s, "", "")},
 		{"quitPrompt", "esc cancel", newQuitPrompt(s, "mapping.yaml")},
-		{"confirm", "n / esc / enter cancel", newConfirm(s, "t", "q", "go")},
-		{"confirmDelete", "n / esc / enter cancel", newConfirmDelete(s, 0)},
+		{"confirm", "n / esc cancel", newConfirm(s, "t", "q", "go")},
+		{"confirmDelete", "n / esc cancel", newConfirmDelete(s, 0)},
 		{"saveConflict", "esc cancel", newSaveConflict(s, "mapping.yaml", false)},
 		{"recipeView", "esc back", newRecipeView(s, recipeFor(t, "organization.member.added"))},
 	}

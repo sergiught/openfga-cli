@@ -298,8 +298,9 @@ func (c *confirmDelete) Update(msg tea.Msg) (component, tea.Cmd) {
 		}
 		c.s.post(doneMsg{})
 	case "n", "esc", "enter":
-		// enter cancels: every other screen trains it as "proceed", so going on
-		// out of habit would destroy what the user wrote. Only y deletes.
+		// enter cancels until the focus is moved: every screen trains it
+		// as "go on", so going on out of habit would destroy what the user
+		// wrote. Only y deletes on its own.
 		c.s.post(doneMsg{})
 	}
 	return c, nil
@@ -318,7 +319,7 @@ func (c *confirmDelete) View(width, height int) string {
 		lipgloss.NewStyle().Width(width).Render(strings.Join(lines, "\n")), "\n"), 0, height)
 }
 
-func (c *confirmDelete) Keys() []string { return []string{"y delete", "n / esc / enter cancel"} }
+func (c *confirmDelete) Keys() []string { return []string{"y delete", "n / esc cancel"} }
 
 func (c *confirmDelete) heading() (string, string) { return "Delete " + c.kind, "" }
 

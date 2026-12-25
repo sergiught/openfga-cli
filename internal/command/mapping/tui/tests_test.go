@@ -9,6 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/openfga/mapper/language"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
@@ -366,7 +368,7 @@ func TestExpectingNothingMakesANegativeTest(t *testing.T) {
 	d.Tests[0].ExpectTupleFilters = []language.TupleFilter{{Object: "organization:x", Action: language.FilterActionPatch}}
 	d.Tests[0].AssertWritesCoveredByFilter = true
 	h := newHarness(t, d, nil, openTestEditor)
-	h.press("n")
+	h.press("n", "y")
 	tc := h.s.Doc.Tests[0]
 	if len(tc.ExpectTuples) != 0 || len(tc.ExpectTupleFilters) != 0 || tc.AssertWritesCoveredByFilter {
 		t.Fatalf("test = %+v, want it expecting nothing", tc)
@@ -398,8 +400,8 @@ func TestExpectingNothingMakesANegativeTest(t *testing.T) {
 
 func TestResetExpectsWhatTheMappingProducesNow(t *testing.T) {
 	h := newHarness(t, editorDoc(t), nil, openTestEditor)
-	h.press("n")
-	h.press("r")
+	h.press("n", "y")
+	h.press("r") // nothing left to lose, so nothing is asked
 	tc := h.s.Doc.Tests[0]
 	if tc.Name != "member added" || len(tc.ExpectTuples) != 1 {
 		t.Fatalf("test = %+v", tc)
@@ -499,7 +501,7 @@ func TestTheEditorShowsTheFiltersANegativeTestLeavesUnchecked(t *testing.T) {
 
 	// An event that produces no filter has nothing unchecked to show.
 	h = newHarness(t, editorDoc(t), nil, openTestEditor)
-	h.press("n")
+	h.press("n", "y")
 	if v := plain(h.view(120, 30)); strings.Contains(v, "not checked —") {
 		t.Fatalf("a note for filters the event does not produce:\n%s", v)
 	}
@@ -712,7 +714,7 @@ func TestTheEditorsKeysFollowTheRow(t *testing.T) {
 		}
 	}
 	h = newHarness(t, editorDoc(t), nil, openTestEditor)
-	h.press("n")
+	h.press("n", "y")
 	selectEditorRow(t, h, "Expects nothing")
 	if keys := strings.Join(h.st.Keys(), "  "); strings.Contains(keys, "↵ edit") || strings.Contains(keys, "d remove") {
 		t.Fatalf("on a note, keys = %s", keys)
@@ -905,4 +907,60 @@ func TestASelectedExpectedTupleStaysBold(t *testing.T) {
 		return
 	}
 	t.Fatalf("no selected tuple row:\n%s", plain(view))
+}
+
+// Expect nothing and Reset drop what a test expects, which undo cannot bring
+// back: they ask first, with Cancel under the cursor.
+func TestDroppingExpectationsAsksFirst(t *testing.T) {
+	for _, k := range []string{"n", "r"} {
+		t.Run(k, func(t *testing.T) {
+			d := editorDoc(t)
+			d.Tests[0].ExpectTuples[0].Object = "organization:mine"
+			h := newHarness(t, d, nil, openTestEditor)
+			kept := func() {
+				t.Helper()
+				topAs[*testEditor](t, h)
+				require.Len(t, h.s.Doc.Tests[0].ExpectTuples, 1)
+				assert.Equal(t, "organization:mine", h.s.Doc.Tests[0].ExpectTuples[0].Object)
+			}
+			for _, no := range []string{"enter", "esc", "n"} {
+				h.press(k)
+				topAs[*confirm](t, h)
+				h.press(no)
+				kept()
+			}
+			assert.Zero(t, h.changes)
+			h.press(k, "y")
+			topAs[*testEditor](t, h)
+			assert.Equal(t, 1, h.changes)
+			if got := h.s.Doc.Tests[0].ExpectTuples; k == "n" {
+				assert.Empty(t, got)
+			} else {
+				require.Len(t, got, 1)
+				assert.NotEqual(t, "organization:mine", got[0].Object)
+			}
+		})
+	}
+}
+
+func TestPressingTheExpectationButtonsAsksFirst(t *testing.T) {
+	for _, k := range []string{"n", "r"} {
+		t.Run(k, func(t *testing.T) {
+			h := loadedWs(t, strings.Replace(twoRules, "organization:o1", "organization:mine", 1))
+			h.press("3", "enter")
+			h.clickID(titleRegion + k)
+			assert.IsType(t, &confirm{}, h.w.stacks[h.w.active].top(), "no question:\n%s", h.view())
+			assert.Equal(t, "organization:mine", h.w.doc.Tests[0].ExpectTuples[0].Object)
+		})
+	}
+}
+
+// With nothing to lose there is nothing to ask.
+func TestResetOfATestThatExpectsNothingAsksNothing(t *testing.T) {
+	d := editorDoc(t)
+	d.Tests[0].ExpectTuples = nil
+	h := newHarness(t, d, nil, openTestEditor)
+	h.press("r")
+	topAs[*testEditor](t, h)
+	assert.Len(t, h.s.Doc.Tests[0].ExpectTuples, 1)
 }

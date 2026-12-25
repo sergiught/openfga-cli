@@ -325,7 +325,7 @@ func TestKeyToken(t *testing.T) {
 		"f":         {"f server filter"},
 		"i":         {"i insert"},
 		"m":         {"m change model", "m model", "m switch"},
-		"n":         {"n cancel", "n expect nothing", "n / esc / enter cancel"},
+		"n":         {"n cancel", "n expect nothing", "n / esc cancel"},
 		"o":         {"o browse", "o load", "o optimize", "o save over it"},
 		"p":         {"p ACL path", "p full tree", "p plan"},
 		"q":         {"q quit"},

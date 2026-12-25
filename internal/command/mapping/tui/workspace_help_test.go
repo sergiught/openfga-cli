@@ -75,8 +75,8 @@ func TestHelpStartsWithTheKeysInFront(t *testing.T) {
 		{"ITERATOR", push(paneRules, func(s *Session) component { return newIterHub(s, at) }), []string{"↑↓ move", "↵ select"}},
 		{"TEST", push(paneTests, func(s *Session) component { return newTestEditor(s, at, 0) }), []string{"↵ edit", "a add tuple", "r reset", "n expect nothing"}},
 		// The keys part of a hint can hold several words.
-		{"DISCARD", over(func(h *wsHarness) component { return newConfirm(h.w.sess, "Discard", "Discard?", "discard") }), []string{"y discard", "n / esc / enter cancel"}},
-		{"DELETE RULE", push(paneRules, func(s *Session) component { return newConfirmDelete(s, 0) }), []string{"y delete", "n / esc / enter cancel"}},
+		{"DISCARD", over(func(h *wsHarness) component { return newConfirm(h.w.sess, "Discard", "Discard?", "discard") }), []string{"y discard", "n / esc cancel"}},
+		{"DELETE RULE", push(paneRules, func(s *Session) component { return newConfirmDelete(s, 0) }), []string{"y delete", "n / esc cancel"}},
 		{"UNSAVED EDITS", over(func(h *wsHarness) component { return newQuitPrompt(h.w.sess, h.w.path) }), []string{"s save", "d discard", "esc cancel"}},
 		{"CHECK AGAINST A MODEL", func(h *wsHarness) { h.press("m") }, []string{"↑↓ choose", "↵ select", "esc keep current"}},
 	} {

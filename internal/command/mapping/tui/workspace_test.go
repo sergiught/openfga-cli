@@ -448,7 +448,7 @@ func TestConfirmOnlyYConfirms(t *testing.T) {
 		}
 	}
 	h := newHarness(t, &mapping.Document{}, nil, open)
-	if keys := strings.Join(h.st.Keys(), " · "); keys != "y reload · n / esc / enter cancel" {
+	if keys := strings.Join(h.st.Keys(), " · "); keys != "y reload · n / esc cancel" {
 		t.Fatalf("keys = %q", keys)
 	}
 	if v := plain(h.view(40, 5)); !strings.Contains(v, "Discard your edits?") {

@@ -35,6 +35,7 @@ type testEditor struct {
 	refs  []testRow
 	res   TestResults
 	shown pickerView
+	next  *mapping.TestCase // the expectations a question is out about
 }
 
 func newTestEditor(s *Session, at Focus, i int) *testEditor {
@@ -132,6 +133,10 @@ func (c *testEditor) Update(msg tea.Msg) (component, tea.Cmd) {
 		if p, ok := msg.result.(Picked); ok {
 			c.setInput(p.Event)
 		}
+		if c.next != nil && msg.result == true {
+			c.setExpectations(*c.next)
+		}
+		c.next = nil
 		c.sync()
 	case tea.KeyPressMsg:
 		c.key(msg)
@@ -193,12 +198,24 @@ func (c *testEditor) key(k tea.KeyPressMsg) {
 			c.s.post(toastMsg{text: style.SanitizeTerminal("can't reset: " + err.Error()), err: true})
 			return
 		}
-		c.setExpectations(next)
+		c.askToReplace(next, "Reset test", "Replace what this test expects with what the mapping produces now?", "reset")
 	case "n":
 		// A test expecting nothing is a negative test: this event must not
 		// produce anything.
-		c.setExpectations(mapping.TestCase{})
+		c.askToReplace(mapping.TestCase{}, "Expect nothing", "Remove what this test expects, so that its event must produce nothing?", "remove")
 	}
+}
+
+// askToReplace is setExpectations, asked about first when it would drop
+// expectations: undo does not bring them back.
+func (c *testEditor) askToReplace(next mapping.TestCase, title, question, verb string) {
+	tc := c.test()
+	if sameExpectations(*tc, next) || len(tc.ExpectTuples)+len(tc.ExpectTupleFilters) == 0 {
+		c.setExpectations(next)
+		return
+	}
+	c.next = &next
+	c.s.post(openMsg{c: newConfirm(c.s, title, question, verb)})
 }
 
 // setInput replaces the test's event and leaves its expectations alone: the

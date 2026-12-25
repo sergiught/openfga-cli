@@ -524,7 +524,7 @@ func TestNoWriteBeforeConfirm(t *testing.T) {
 	if want := "Apply 2 writes to store acme (" + applyStoreID + ")?"; c.question != want {
 		t.Fatalf("question = %q, want %q", c.question, want)
 	}
-	if keys := c.Keys(); !slices.Equal(keys, []string{"y apply", "n / esc / enter cancel"}) {
+	if keys := c.Keys(); !slices.Equal(keys, []string{"y apply", "n / esc cancel"}) {
 		t.Fatalf("keys = %v", keys)
 	}
 	h.run()
