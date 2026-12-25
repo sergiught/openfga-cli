@@ -50,7 +50,8 @@ func rightColumn(m Model) string {
 func withAnswer(m Model, msg queryResultMsg) Model {
 	msg.mode = queryModes[m.qmode]
 	msg.badge = msg.mode == "check"
-	m.result, m.hasResult = msg, true
+	m.setResult(msg)
+	m.hasResult = true
 	return m
 }
 
@@ -312,6 +313,7 @@ func TestOneRowUnderTheQueryFields(t *testing.T) {
 	}{
 		{"stacked", 89, "Recent", func(m Model) Model { return m }},
 		{"stacked answer", 89, "ALLOWED", func(m Model) Model {
+			m.qform.SetValues(entry.vals[:])
 			return withAnswer(m, queryResultMsg{ok: true, vals: entry.vals})
 		}},
 	} {
@@ -331,7 +333,11 @@ func TestOneRowUnderTheQueryFields(t *testing.T) {
 			}
 		}
 
-		// With the context fields open the last one's error takes the row.
+		// With the context fields open the last one's error takes the row. An
+		// unreadable tuple matches no answer, so none can stand under it.
+		if c.name == "stacked answer" {
+			continue
+		}
 		var tm tea.Model = inMode(t, c.w, 40, "check")
 		m := tm.(Model)
 		m.qShowContext = true
@@ -380,6 +386,7 @@ func TestQueryFieldsUseTheFreedRow(t *testing.T) {
 	// Stacked: the strip and its blank row, the form, then the answer.
 	m := withAnswer(at(89, 2), queryResultMsg{ok: true, vals: entry.vals})
 	m = at(89, 2+1+len(strings.Split(shownAnswer(m), "\n")))
+	m.qform.SetValues(entry.vals[:])
 	m = withAnswer(m, queryResultMsg{ok: true, vals: entry.vals})
 	rows := strings.Split(ansi.Strip(m.queryBody()), "\n")
 	if rows[1] != "" || !slices.ContainsFunc(rows, func(r string) bool { return strings.Contains(r, "ALLOWED") }) {

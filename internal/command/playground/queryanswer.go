@@ -28,7 +28,11 @@ func resTab(label string, on bool) string {
 func (m Model) resHeader() string {
 	views := hit.Mark("do:path:full", resTab(resToggleFull, !m.resPathOnly)) + resHeaderSep +
 		hit.Mark("do:path:acl", resTab(resTogglePath, m.resPathOnly))
-	shut := hit.Mark("key:w", style.Faint.Render(" "+icons.ASCII("×")+" "))
+	cross := "×"
+	if icons.Current() == icons.ModeOff {
+		cross = "x"
+	}
+	shut := hit.Mark("key:w", style.Faint.Render(" "+cross+" "))
 	const gap = "   "
 	// The tabs and × are always shown whole, so they can be clicked at any
 	// width: the tuple gives way to them and to the note, and then the note to it.
@@ -256,38 +260,39 @@ func histRow(h histEntry) string {
 // answerCache keeps the last list laid out: thousands of names take
 // milliseconds, and the screen is redrawn far more often than they change.
 type answerCache struct {
+	seq int // the last number given to a result
 	key listKey
 	out string
 }
 
-// listKey is everything listAnswer draws from. The slice's address stands for
-// the names, which are never changed in place.
+// listKey is the answer, by its number, and what else its drawing depends on.
 type listKey struct {
-	lines                  *string
-	n, unchecked, w, rows  int
-	top                    int
-	ms                     int64
+	seq, w, rows, top      int
 	copies                 bool
-	mode, note             string
+	note                   string
 	muted, faint, user, on color.Color
 	glyphs                 string
 }
 
 func (c *answerCache) list(msg queryResultMsg, w, rows int, copies bool) string {
 	key := listKey{
-		n: len(msg.lines), unchecked: len(msg.unchecked),
-		w: w, rows: rows, top: msg.top, ms: msg.ms, copies: copies,
-		mode: msg.mode, note: msg.note,
+		seq: msg.seq, w: w, rows: rows, top: msg.top, copies: copies,
+		note:  msg.note,
 		muted: style.Muted, faint: style.Faintc, user: style.TupleUser, on: style.OnAccent,
 		glyphs: icons.ASCII("⋯") + style.Bullet(),
-	}
-	if len(msg.lines) > 0 {
-		key.lines = &msg.lines[0]
 	}
 	if c.out == "" || c.key != key {
 		c.key, c.out = key, listAnswer(msg, w, rows, copies)
 	}
 	return c.out
+}
+
+// setResult replaces the stored result. Each gets its own number, which the
+// list cache goes by, so nothing else assigns it.
+func (m *Model) setResult(r queryResultMsg) {
+	m.answers.seq++
+	r.seq = m.answers.seq
+	m.result = r
 }
 
 // answerView is what stands under the question, w cells wide and at most rows
@@ -309,6 +314,12 @@ func (m Model) answerView(w, rows int, onForm bool) string {
 // answerBody is answerView without the recent questions, and before it is cut
 // to rows: how tall the answer would like to be.
 func (m Model) answerBody(w, rows int, onForm bool) []string {
+	var out []string
+	// An explained assertion's question is not the fields', so it is said.
+	if said := m.questionSentence(); said != "" && rows > 2 {
+		out = []string{ansi.Truncate(said, w, "…"), ""}
+		rows -= len(out)
+	}
 	var s string
 	switch r := m.result; {
 	case m.queryPendingGen != 0:
@@ -327,9 +338,9 @@ func (m Model) answerBody(w, rows int, onForm bool) []string {
 		s = m.answers.list(m.worded(r), w, rows, m.queryCopies())
 	}
 	if s == "" {
-		return nil
+		return out
 	}
-	return strings.Split(s, "\n")
+	return append(out, strings.Split(s, "\n")...)
 }
 
 func (m Model) recentRows(w, rows int) []string {

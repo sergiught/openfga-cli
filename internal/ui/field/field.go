@@ -56,6 +56,7 @@ type Field struct {
 	oneHint  bool              // kindText: an empty input shows its candidates (see NewSuggested)
 	inline   bool              // kindToggle: drawn beside its label (see NewSwitch)
 	base     string            // value() as Dirty compares it
+	step     int               // kindText: the candidate stepped to in an empty field, from 1
 	below    bool              // kindText: its candidates are listed under it, never inside
 	fill     string            // the start of its completions' region IDs; "" marks none
 }
@@ -209,6 +210,7 @@ func (f *Field) SetTint(c color.Color) {
 
 func (f *Field) focus() tea.Cmd {
 	f.err = "" // clear any inline error while the user edits; re-checked on blur
+	f.step = 0
 	switch f.kind {
 	case kindText:
 		return f.in.Focus()
@@ -252,6 +254,7 @@ func (f *Field) caretToEdge() {
 }
 
 func (f *Field) blur() {
+	f.step = 0
 	switch f.kind {
 	case kindText:
 		f.in.Blur()
@@ -308,8 +311,28 @@ func (f *Field) update(msg tea.Msg) tea.Cmd {
 			}
 		}
 	}
+	// The input steps through completions only once something is typed.
+	if k, ok := msg.(tea.KeyPressMsg); ok && f.suggest != nil && f.in.Value() == "" {
+		n := len(f.suggest)
+		switch {
+		case binding.Matches(k, f.in.KeyMap.NextSuggestion):
+			f.step = f.step%n + 1
+			return nil
+		case binding.Matches(k, f.in.KeyMap.PrevSuggestion):
+			f.step = (max(f.step, 1)+n-2)%n + 1
+			return nil
+		case f.step > 0 && k.String() == "right":
+			f.in.SetValue(f.suggest[f.step-1])
+			f.in.CursorEnd()
+			f.step = 0
+			return nil
+		}
+	}
 	var cmd tea.Cmd
 	f.in, cmd = f.in.Update(msg)
+	if f.in.Value() != "" {
+		f.step = 0
+	}
 	return cmd
 }
 
@@ -323,11 +346,11 @@ func (f *Field) matchesLine(width int) string {
 		return ""
 	}
 	val := f.in.Value()
-	if val == "" && f.oneHint && !f.below {
+	if val == "" && f.oneHint && !f.below && f.step == 0 {
 		return "" // the input itself lists them
 	}
 	matches := f.matches()
-	cur := -1
+	cur := f.step - 1
 	if val != "" {
 		cur = f.in.CurrentSuggestionIndex()
 	}
@@ -344,11 +367,22 @@ func (f *Field) matchesLine(width int) string {
 		faint = faint.Faint(true)
 	}
 	const skipped = "…  "
+	// The cells the mark takes after candidate i when more follow it: set apart
+	// after a note, or it would read as part of the note.
+	mark := func(i int) int {
+		switch {
+		case i == len(matches)-1:
+			return 0
+		case i == cur && note != "":
+			return lipgloss.Width("  …")
+		}
+		return 1
+	}
 	// The first candidate shown: the first of all, unless the highlighted one
 	// and its note would then end past the width.
 	start := 0
 	if cur > 0 && cur < len(matches) && width >= lipgloss.Width(skipped) {
-		end := lipgloss.Width(strings.Join(matches[:cur+1], "  ") + note)
+		end := lipgloss.Width(strings.Join(matches[:cur+1], "  ")+note) + mark(cur)
 		for end > width && start < cur {
 			end -= lipgloss.Width(matches[start] + "  ")
 			if start == 0 {
@@ -370,20 +404,18 @@ func (f *Field) matchesLine(width int) string {
 		if i > start {
 			sep = 2
 		}
-		if used+sep+w > width {
-			// Straight after a complete note the mark would read as part of
-			// it, so it is set apart, or left out.
-			if i == cur+1 && note != "" {
-				if used+lipgloss.Width("  …") <= width {
-					b.WriteString(faint.Render("  …"))
-				}
-				return b.String()
+		// A name goes in only if what says more follow still fits after it.
+		need := w
+		// The highlighted one does without where the line already starts with
+		// the mark: it matters more than a second one.
+		if i < len(matches)-1 && (i != cur || start == 0) {
+			need++
+		}
+		if used+sep+need > width {
+			if used+1 <= width {
+				b.WriteString(faint.Render("…"))
 			}
-			if used+1 > width {
-				break
-			}
-			b.WriteString(faint.Render("…"))
-			return b.String()
+			break
 		}
 		if sep > 0 {
 			b.WriteString(faint.Render("  "))
@@ -399,11 +431,25 @@ func (f *Field) matchesLine(width int) string {
 		}
 		b.WriteString(f.mark(i, st.Render(s)))
 		used += sep + w
-		if i == cur && note != "" && used < width {
-			cut := ansi.Truncate(note, width-used, "…")
+		if i == cur && note != "" {
+			cut := ansi.Truncate(note, max(width-used-mark(i), 0), "…")
+			// Cut to its separator, a note says nothing.
+			if cut != note && lipgloss.Width(cut) <= lipgloss.Width(" · …") {
+				cut = ""
+			}
 			b.WriteString(faint.Render(cut))
 			used += lipgloss.Width(cut)
-			if cut != note {
+			if i == len(matches)-1 {
+				break
+			}
+			next := 2 + lipgloss.Width(matches[i+1])
+			if i+1 < len(matches)-1 {
+				next++
+			}
+			if cut != note || used+next > width {
+				if used+lipgloss.Width("  …") <= width {
+					b.WriteString(faint.Render("  …"))
+				}
 				break
 			}
 		}
@@ -594,7 +640,7 @@ func (f *Field) hintView(focused bool) string {
 	if len(f.suggest) == 0 {
 		return in.View()
 	}
-	if f.below {
+	if f.below || f.step > 0 { // they are listed under it
 		in.Placeholder = ""
 		return in.View()
 	}

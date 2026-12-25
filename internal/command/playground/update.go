@@ -1070,7 +1070,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		} else {
 			m.hasResult = true
-			m.result = msg
+			m.setResult(msg)
 			// A fresh result invalidates any open resolution tree.
 			m.showRes = false
 			m.resFromAssert = false

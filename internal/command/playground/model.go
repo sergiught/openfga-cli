@@ -199,7 +199,7 @@ func (m *Model) resetKeptResults() {
 // questions.
 func (m *Model) forgetAnswers() {
 	m.hasResult = false
-	m.result = queryResultMsg{}
+	m.setResult(queryResultMsg{})
 	m.modeKept = [4]keptResult{}
 	m.showRes = false
 	m.resFromAssert = false
@@ -222,7 +222,8 @@ func (m *Model) dropAnswers() {
 	m.cancelWhy()
 	m.forgetAnswers()
 	if refused {
-		m.result, m.hasResult = refusal, true
+		m.setResult(refusal)
+		m.hasResult = true
 	}
 	m.queryGen++
 	m.queryPendingGen = 0
@@ -1783,13 +1784,15 @@ func (m *Model) setQueryMode(i int) {
 	// A field's own error is about the values on screen, which may be corrected
 	// under the other mode, so it is dropped rather than parked.
 	if m.result.ofField && i != m.qmode {
-		m.result, m.hasResult, m.status = queryResultMsg{}, false, ""
+		m.setResult(queryResultMsg{})
+		m.hasResult, m.status = false, ""
 	}
 	// Park the shown result with the mode it belongs to and bring back the
 	// target mode's own, so a mode switch never throws a result away.
 	m.modeKept[m.qmode].res, m.modeKept[m.qmode].has = m.result, m.hasResult
 	m.qmode = i
-	m.result, m.hasResult = m.modeKept[i].res, m.modeKept[i].has
+	m.setResult(m.modeKept[i].res)
+	m.hasResult = m.modeKept[i].has
 	m.showParkedTree()
 	m.rebuildQueryForm()
 	if oldVals == nil {
@@ -1857,7 +1860,7 @@ func (m *Model) setQueryError(msg string) {
 		m.cancelPath()
 		m.cancelWhy()
 	}
-	m.result = queryResultMsg{err: errors.New(msg)}
+	m.setResult(queryResultMsg{err: errors.New(msg)})
 	m.hasResult = true
 	m.answersDropped = false
 	m.showRes = false
@@ -1878,9 +1881,7 @@ func (m *Model) enterQueryEdit() tea.Cmd {
 		return nil
 	}
 	m.editing = true
-	if m.wideQuery() {
-		m.resFromAssert = false // beside the drawing, the fields now decide it
-	}
+	m.resFromAssert = false                           // under the fields, they now decide it
 	cmd := m.qform.FocusIndex(m.qform.FocusedIndex()) // the field last used
 	m.refreshQuerySuggestions()
 	return cmd
@@ -1896,7 +1897,7 @@ func (m *Model) pushHistory(h histEntry) {
 			kept = append(kept, e)
 		}
 	}
-	m.history = kept
+	m.history, m.recentTop = kept, 0
 	if len(m.history) > 5 {
 		m.history = m.history[:5]
 	}
@@ -1944,7 +1945,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.forgetFailures()
 	m.history = nil
 	m.hasResult = false
-	m.result = queryResultMsg{}
+	m.setResult(queryResultMsg{})
 	m.resetKeptResults()
 	m.rebuildQueryForm()
 	// A failed persist must never be reported as a clean "loaded store" success
@@ -2380,7 +2381,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.assertSummary = ""
 	m.history = nil
 	m.hasResult = false
-	m.result = queryResultMsg{}
+	m.setResult(queryResultMsg{})
 	m.resetKeptResults()
 	m.showRes = false
 	m.resFromAssert = false

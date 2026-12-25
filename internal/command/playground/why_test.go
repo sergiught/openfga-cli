@@ -215,7 +215,10 @@ func TestWhySendsTheAssertionsContext(t *testing.T) {
 	m, _ = send(t, m, reply)
 	m.resFromAssert = false
 	m, _ = send(t, m, key("w")) // close
-	// In two columns the answer stands only beside fields that ask it.
+	// Under the fields the answer stands only when they ask it.
+	tm, _ := m.rerunHistory(histEntry{mode: "check", vals: m.result.vals, qctx: m.result.qctx})
+	m = tm.(Model)
+	m.queryPendingGen = 0
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 89, Height: 34})
 	for name, press := range map[string]func() tea.Cmd{
 		"w": func() tea.Cmd { _, c := send(t, m, key("w")); return c },
@@ -751,6 +754,7 @@ func TestAChecksAnswerStopsTheWhyBegunWhileItRan(t *testing.T) {
 		tm, _ := m.rerunHistory(histEntry{mode: "check", vals: [3]string{"user:bob", "viewer", "document:roadmap"}})
 		m = tm.(Model)
 		m.queryPendingGen = 0
+		m.qform.SetValues(m.result.vals[:]) // w explains only what the fields ask
 		return m
 	}
 	answer := queryResultMsg{badge: true, mode: "check", vals: [3]string{"user:bob", "viewer", "document:roadmap"}}

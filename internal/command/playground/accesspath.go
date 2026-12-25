@@ -566,23 +566,28 @@ func (m Model) checkCard(w, rows int) string {
 		note("the path could not be read")
 	case len(p.nodes) == 0:
 		note("no path to draw: the answer depends on context or contextual tuples")
-	case p.isTuple(msg.vals):
-		if across := m.pathAcross(*p, w); across != nil && rows-len(out) >= len(across)+3 {
-			out = append(append(out, ""), across...)
-		}
-		note("Granted by this exact tuple.")
 	default:
+		direct := p.isTuple(msg.vals)
 		across, room := m.pathAcross(*p, w), rows-len(out)-1
-		if room >= 0 && (across != nil || room >= 3) {
-			out = append(out, "")
+		tail := 0
+		if direct {
+			tail = 2 // the note and the blank row over it
 		}
 		switch {
-		case across != nil && room >= len(across):
-			out = append(out, across...)
-		case room >= 3:
-			out = append(out, m.pathRows(*p, w, room)...)
-		default:
-			out = append(out, style.Faint.Render(icons.ASCII("… ")+plural(len(p.nodes), "step")+" not shown"))
+		case across != nil && room-tail >= len(across):
+			out = append(append(out, ""), across...)
+		// A longer path cut to size takes five rows.
+		// Before the note, it takes what it needs of the note's rows.
+		case room >= min(5, 2*len(p.nodes)-1):
+			out = append(append(out, ""), m.pathRows(*p, w, max(room-tail, min(3, room)))...)
+		case !direct: // the note says all there is of a direct grant
+			if across != nil && room >= 0 {
+				out = append(out, "")
+			}
+			out = append(out, style.Faint.Render(icons.ASCII("… ")+plural(len(p.nodes)-1, "step")+" not shown"))
+		}
+		if direct {
+			note("Granted by this exact tuple.")
 		}
 	}
 	return clip(out, w, rows)
@@ -753,11 +758,21 @@ func (m Model) pathRows(p accessPath, w, room int) []string {
 		keep := max(items-1, 2) // one line says what was left out
 		head, tail = (keep+1)/2, keep/2
 	}
-	refW := 0
+	// Names are cut only for what the mark and the widest trail need; a trail
+	// that can lose its middle counts as short as that.
+	refW, trailW := 0, 0
+	lit, unlit, _ := stepMarks()
 	for _, nd := range p.nodes {
 		refW = max(refW, lipgloss.Width(safeText(nd.ref)))
+		rels := nd.rels
+		if last := len(rels) - 1; last > 1 {
+			rels = []string{rels[0], "…", rels[last]}
+		}
+		if len(rels) > 0 {
+			trailW = max(trailW, 3+lipgloss.Width(relTrail(rels, func(int) color.Color { return style.Fg })))
+		}
 	}
-	refW = min(refW, w/2)
+	refW = min(refW, max(w-lipgloss.Width(lit)-2-trailW, w/3))
 
 	var out []string
 	step := 0
@@ -780,7 +795,6 @@ func (m Model) pathRows(p accessPath, w, room int) []string {
 			out = append(out, style.Faint.Render("… "+itoa(n-head-tail)+" more …"))
 			continue
 		}
-		lit, unlit, _ := stepMarks()
 		dot, name := unlit, viz.Fg(style.Muted, padRight(ansi.Truncate(safeText(nd.ref), refW, "…"), refW))
 		if on {
 			part := style.Fg // the ends are the user and the object asked about

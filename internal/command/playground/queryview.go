@@ -76,9 +76,6 @@ func (m Model) sentenceView(w, rows int) string {
 	if gap := m.queryFormGap(); len(out)+gap < rows {
 		out = append(out, make([]string, gap)...)
 	}
-	if said := m.questionSentence(); said != "" && len(out)+2 < rows {
-		out = append(out, ansi.Truncate(said, w, "…"), "")
-	}
 	if room := rows - len(out); room > 0 {
 		if answer := m.answerView(w, room, onForm); answer != "" {
 			out = append(out, strings.Split(answer, "\n")...)
@@ -113,16 +110,16 @@ func askedType(s string) (string, bool) {
 // and not about the fields, which hold what the user typed: beside the sentence,
 // from `w` until its tree opens, while no field has the keyboard.
 func (m Model) explaining() bool {
-	return m.resFromAssert && !m.editing && !m.showRes && m.wideQuery() && m.qmode == 0
+	return m.resFromAssert && !m.editing && !m.showRes && m.qmode == 0
 }
 
 // answerShown reports whether the screen shows a finished answer, not an error,
 // of the current mode.
 func (m Model) answerShown() bool { return m.resultShown() && m.result.err == nil }
 
-// resultShown reports whether the screen shows the stored answer or error. In
-// the sentence layout the fields stay above it, so they must still hold the question
-// it answers, unless that is an assertion being explained.
+// resultShown reports whether the screen shows the stored answer or error. The
+// fields stay above it, so they must still hold the question it answers, unless
+// that is an assertion being explained.
 func (m Model) resultShown() bool {
 	switch r := m.result; {
 	case !m.hasResult || m.queryPendingGen != 0:
@@ -130,7 +127,7 @@ func (m Model) resultShown() bool {
 	case r.mode == "": // why nothing was sent: there is no question to compare
 		return true
 	default:
-		return r.mode == queryModes[m.qmode] && (!m.wideQuery() || m.explaining() || m.fieldsAsk(r))
+		return r.mode == queryModes[m.qmode] && (m.explaining() || m.fieldsAsk(r))
 	}
 }
 

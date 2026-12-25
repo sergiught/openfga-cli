@@ -100,7 +100,8 @@ func TestWhyHintOnlyAfterACheckResult(t *testing.T) {
 	if h := hint(m); strings.Contains(h, "why") {
 		t.Fatalf("why offered before any check: %s", h)
 	}
-	tm, _ := m.Update(queryResultMsg{badge: true, ok: true, mode: "check", ms: 3})
+	tm, _ := m.Update(queryResultMsg{badge: true, ok: true, mode: "check", ms: 3,
+		vals: [3]string{"user:anne", "viewer", "document:roadmap"}})
 	m = tm.(Model)
 	if h := hint(m); !strings.Contains(h, "ctrl+w why") {
 		t.Fatalf("editing hint lacks ctrl+w why: %s", h)

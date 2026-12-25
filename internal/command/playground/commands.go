@@ -245,6 +245,7 @@ type queryResultMsg struct {
 	why       error
 	note      string
 	top       int // the first row of a long list in view
+	seq       int // tells one stored result from the next; see setResult
 }
 
 // --- command builders ---

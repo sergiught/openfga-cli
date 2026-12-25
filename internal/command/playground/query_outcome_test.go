@@ -72,7 +72,8 @@ func TestQueryOutcomeVisibleAtEverySize(t *testing.T) {
 		}, []string{"ALLOWED"}},
 		{"error", func(w, h int) Model {
 			m := queryAt(t, w, h, false, full...)
-			tm, _ := m.Update(queryResultMsg{mode: "check", err: fmt.Errorf("boom went the server")})
+			tm, _ := m.Update(queryResultMsg{mode: "check", err: fmt.Errorf("boom went the server"),
+				vals: [3]string{full[0], full[1], full[2]}})
 			return tm.(Model)
 		}, []string{"error:", "boom"}},
 		{"required", func(w, h int) Model {

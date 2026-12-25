@@ -1326,8 +1326,8 @@ func TestMatchesRowMarksMoreAfterACompleteNote(t *testing.T) {
 	for width, want := range map[int]string{
 		20: "alpha · repo  …",
 		15: "alpha · repo  …",
-		14: "alpha · repo",
-		12: "alpha · repo",
+		14: "alpha · re…  …", // the note gives way: hidden names are always marked
+		12: "alpha  …",
 	} {
 		if got := matchesOf(notedForm(width, cands, notes, "alpha")); got != want {
 			t.Errorf("width %d: got %q, want %q", width, got, want)
@@ -1704,5 +1704,42 @@ func TestChevronsArePlainWithGlyphsOff(t *testing.T) {
 	f.SetWidth(30)
 	if got, want := viewRows(f), []string{"Extra  < off >", "", "Method", "  < none >"}; !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// The names fit exactly up to one and more follow.
+func TestMatchesRowAlwaysMarksHiddenNames(t *testing.T) {
+	cands := []string{"admin", "maintainer", "triager", "writer"}
+	exact := lipgloss.Width("admin  maintainer")
+	for w := 2; w < lipgloss.Width(strings.Join(cands, "  ")); w++ {
+		got := matchesOf(notedForm(w, cands, nil, ""))
+		if !strings.HasSuffix(got, "…") {
+			t.Errorf("width %d: names are hidden without a mark: %q", w, got)
+		}
+		if lipgloss.Width(got) > w {
+			t.Errorf("width %d: too wide: %q", w, got)
+		}
+	}
+	if got := matchesOf(notedForm(exact, cands, nil, "")); got != "admin…" {
+		t.Errorf("exact fit: got %q", got)
+	}
+}
+
+func TestCompletionKeysStepThroughAnEmptyField(t *testing.T) {
+	cands := []string{"admin", "maintainer", "reader", "triager", "writer"}
+	next := tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl}
+	prev := tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl}
+	f := notedForm(20, cands, nil, "")
+	for range len(cands) {
+		f.Update(next)
+	}
+	if got := matchesOf(f); !strings.Contains(got, "writer") {
+		t.Fatalf("the last one is not in sight: %q", got)
+	}
+	f.Update(next)
+	f.Update(prev)
+	f.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	if got := f.Values()[0]; got != "writer" {
+		t.Fatalf("right takes the highlighted one, got %q", got)
 	}
 }
