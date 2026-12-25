@@ -113,6 +113,16 @@ Without the key, the window width decides: the sidebar is open from 126 columns.
 columns always starts with the rail, and `ctrl+b` there opens the sidebar over the
 content without changing the key.
 
+### TUI model definition
+
+The Model section of the [TUI](../tui/) can show the selected type's definition
+under the diagram. It starts hidden. `definition = "open"` shows it, and `d` in
+that section writes the key for you:
+
+```toml
+definition = "open"
+```
+
 ### Terminal glyphs
 
 `ofga` decorates the TUI with small icons. Nerd Font glyphs look sharpest but

@@ -21,11 +21,10 @@ subsequent actions.
 **The screen.** Every section has the same frame:
 
 - **Header**: the profile, store and model you are on, and whether the server answers. Click the profile, store or model to jump to that section.
-- **Sidebar**, on the left: the nine sections with their digits and counts, under Setup, Data, Verify and Logs. From 126 columns it is open. Below that it is a narrow rail of digits and icons. `ctrl+b`, or a click on `«` or `»`, opens and closes it. In a window of 126 columns or more your choice is saved (the [`sidebar`](../configuration/#tui-sidebar) key). In a narrower one the sidebar opens over the content and nothing is saved.
+- **Sidebar**, on the left: the nine sections with their counts, under Setup, Data, Verify and Logs. When there is room, the logo and the versions of `ofga` and of the embedded OpenFGA server are at its foot. From 126 columns it is open. Below that it is a narrow rail with the digit and the icon of each section. `ctrl+b`, or a click on `«` or `»`, opens and closes it. In a window of 126 columns or more your choice is saved (the [`sidebar`](../configuration/#tui-sidebar) key). In a narrower one the sidebar opens over the content and nothing is saved.
 - **The section**, in the middle: its title, what it is for, a filter field where there is one, the buttons for the section as a whole, and the list.
 - **Side panel**, on the right: the selected item, with the buttons that act on it. In most sections `v` (hide panel / show panel) or `×` puts it away.
-- **Command bar**, under the section: press `ctrl+k` or click it to open the [command palette](#command-palette).
-- **Status row**, at the bottom: the keys that work right now and, at its right end, short messages such as `✓ Tuple deleted`.
+- **Status row**, at the bottom: the command bar, the keys that work right now and, at the right end, short messages such as `✓ Tuple deleted`. Press `ctrl+k` or click the command bar (`› Go to or run`) to open the [command palette](#command-palette).
 
 **Sections.** Jump with the number keys `1`–`9`, move through the sidebar with `j`/`k`, pick one in the command palette, or click it. A digit jumps to the section and focuses it. The first time you launch, a short hint lists the essentials: `1–9` sections, `ctrl+k` commands, `?` help.
 
@@ -33,7 +32,7 @@ subsequent actions.
 |---|---|
 | 1 Profiles | The servers you can talk to, with their credentials. Switch, add, edit or remove them |
 | 2 Stores | Your stores, with an overview of the selected one. Open, add or delete them |
-| 3 Model | The authorization model as a diagram, with the selected type's definition under it. Edit, switch, optimize or benchmark it |
+| 3 Model | The authorization model as a diagram. Show the selected type's definition under it, edit, switch, optimize or benchmark it |
 | 4 Tuples | A table of who has which relation to what. Add, delete, filter and check tuples |
 | 5 Changes | The history of tuple writes and deletes |
 | 6 Tuple Queries | Ask a question as a sentence, read the answer and see the path that grants access |
@@ -123,7 +122,7 @@ In a window below about 90 columns, or a very short one, the fields stack one un
 
 **Status row.** When the hints do not all fit, the status row ends with `? more`; press `?` for the full list. In the Model graph and the resolution tree, it also shows `← scroll`, `→ scroll` or `← → scroll` when content is hidden on that side. In the Model cost view the same cue reads `← pan`, `→ pan` or `← → pan`. While a dialog is open, it shows only that dialog's keys. With glyphs off (`ctrl+g`), key hints are spelled in plain ASCII: `up/down`, `left/right`, `enter`. Only the scroll cue and `relation -> object` use `<-` and `->`.
 
-**Model.** A small model opens with its relations when they fit across the window; otherwise the diagram opens with names only. When there is room, the selected type's definition shows under the diagram, and `J`/`K` scroll a long one. The title row has the **Edit** button. The status row has the keys to switch, optimize and show the cost of the model, and the command palette has everything else, such as the benchmark.
+**Model.** A small model opens with its relations when they fit across the window; otherwise the diagram opens with names only. `d` shows the selected type's definition under the diagram when there is room, and `J`/`K` scroll a long one. `d` again, or a click on `▾ hide`, puts it away. Your choice is saved (the [`definition`](../configuration/#tui-model-definition) key). The title row has the **Edit** button. The status row has the keys to switch, optimize and show the cost of the model, and the command palette has everything else, such as the benchmark.
 
 **Tuples.** The list is a table of user, relation and object, and, where there is room, how long ago each tuple was written. In a narrow list a tuple takes two lines.
 
@@ -178,6 +177,7 @@ The side panel has **Check**, **Copy** and **Delete** buttons. In it, the select
 | `enter` | Model | Expand or collapse the selected type card |
 | `E` | Model | Expand or collapse every type card |
 | `y` | Model | Copy the model's ID (with the switcher open, the highlighted one) |
+| `d` | Model | Show or hide the type's definition |
 | `J` `K` | Model | Scroll the type's definition |
 | `a` | Model | Show every edge, or only the selected card's (large models start with only the selected card's) |
 | `B` | Model | Benchmark the model on synthesized data |
@@ -280,6 +280,7 @@ The side panel has **Check**, **Copy** and **Delete** buttons. In it, the select
 | click the command bar | Global | Open the command palette |
 | click `«` / `»` | Sidebar | Close or open the sidebar |
 | click `×` | Side panel | Put the panel away |
+| click `▾ hide` | Model | Hide the type's definition |
 | drag a scrollbar | Lists, side panel | Scroll |
 | drag | Model | Move around the diagram |
 | click a query mode chip | Tuple Queries | Switch query mode |
