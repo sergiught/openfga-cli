@@ -673,6 +673,9 @@ type Model struct {
 	apiLogBody *apiLogRendered // the body the panel last coloured and wrapped
 	apiLogHeld bool            // the panel was pressed, so its request stays
 	apiLogGone bool            // the request being read has left the log
+
+	// Tests: which part of the tree is on screen.
+	testsTree *treeView
 }
 
 // workbench is the Tests-section state for a seeded `model test --playground`
@@ -811,6 +814,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		historyList:    uilist.New(),
 		editor:         vimedit.New(),
 		editorCells:    &editorCellCache{},
+		testsTree:      &treeView{},
 		toasts:         toast.New(),
 	}
 	for name, l := range map[string]*uilist.List{

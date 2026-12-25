@@ -1479,12 +1479,12 @@ func TestTestsCursorMatchesLists(t *testing.T) {
 func TestTallSelectedNodeShowsFromItsFirstRow(t *testing.T) {
 	// Node 1 spans lines 2-7; the window holds 3 lines.
 	nodeIdx := []int{0, 0, 1, 1, 1, 1, 1, 1, 2}
-	if got := wbTreeTop(nodeIdx, 2, 3); got != 2 {
+	if got := new(treeView).show(1, 2, 7, len(nodeIdx), 3); got != 2 {
 		t.Fatalf("top = %d, want 2 (the node's first row)", got)
 	}
 	// A node that fits is shown whole: lines 2-4 in a 4-line window.
 	nodeIdx = []int{0, 0, 1, 1, 1, 2, 2, 2, 2, 2}
-	if got := wbTreeTop(nodeIdx, 2, 4); got+4 < 5 || got > 2 {
+	if got := new(treeView).show(1, 2, 4, len(nodeIdx), 4); got+4 < 5 || got > 2 {
 		t.Fatalf("top = %d, want a window that holds lines 2-4", got)
 	}
 }

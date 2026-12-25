@@ -1149,10 +1149,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toasts.PushKeyed("tests-result", toast.Error, m.status)
 		}
 		m.toasts.Drop("tests-result") // a finished run supersedes the last failure
-		m.wb.results = msg.results.Tests
+		m.keepTestSelected(func() { m.wb.results = msg.results.Tests })
 		m.wb.coverage = msg.results.Coverage
 		m.wb.coverageErr = msg.results.CoverageError
-		m.clampWbTreeSel()
 		m.status = strconv.Itoa(msg.results.Summary.Passed) + "/" + strconv.Itoa(msg.results.Summary.Total) + " passed"
 		cmd := m.clock.Play(testRevealID, min(time.Duration(len(m.wb.results))*testReveal, testRevealMax))
 		m.snapReveal()

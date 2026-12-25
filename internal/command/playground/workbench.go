@@ -24,6 +24,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 // wbNodeKind distinguishes the two selectable row kinds in the Tests
@@ -589,10 +590,10 @@ func passStyle(pass, shown int) lipgloss.Style {
 // wbSummaryLine renders the file list's top line: the pass meter over
 // m.wb.results, or a "not run yet" hint when the workspace hasn't been run
 // this session.
-func (m Model) wbSummaryLine() string {
+func (m Model) wbSummaryLine(w int) string {
 	total := len(m.wb.results)
 	if total == 0 {
-		return style.Faint.Render("No results yet — press t to run.")
+		return style.Faint.Render("No results yet — ") + hit.Mark("key:t", style.Faint.Render("press t to run")) + style.Faint.Render(".")
 	}
 	unshown, _ := m.wbUnshown()
 	shown := total - unshown
@@ -602,7 +603,6 @@ func (m Model) wbSummaryLine() string {
 			pass++
 		}
 	}
-	w, _ := m.contentSize()
 	return passMeter(pass, shown, total, w)
 }
 
@@ -642,20 +642,45 @@ const (
 // more rows than fit.
 func (m Model) wbTreeBody(w, h int) string {
 	lines, selLine, nodeIdx := m.wbTreeRowNodes()
-
-	render := func(height int) string {
-		top := wbTreeTop(nodeIdx, selLine, height)
-		end := min(top+height, len(lines))
-		rows := slices.Clone(lines[top:end])
-		for i := range rows {
-			if n := nodeIdx[top+i]; n >= 0 {
-				rows[i] = hit.Mark("do:node:"+strconv.Itoa(n), lipgloss.NewStyle().Width(w).Render(rows[i]))
-			}
-		}
-		return hit.Area("list:tests", lipgloss.NewStyle().Width(w).Height(height).Render(strings.Join(rows, "\n")))
+	sel := m.wb.treeSel
+	last := selLine
+	for last+1 < len(lines) && nodeIdx[last] >= 0 && nodeIdx[last+1] == nodeIdx[selLine] {
+		last++
 	}
+	top := m.treeView().show(sel, selLine, last, len(lines), h)
 
-	return render(h)
+	// A blank column stands between the rows and the scrollbar.
+	rowW := w
+	if len(lines) > h {
+		rowW = max(w-2, 0)
+	}
+	nodes := m.wbVisibleNodes()
+	rows := slices.Clone(lines[top:min(top+h, len(lines))])
+	for i := range rows {
+		n := nodeIdx[top+i]
+		if n < 0 {
+			continue
+		}
+		row := lipgloss.NewStyle().Width(rowW).Render(rows[i])
+		if nodes[n].kind == wbNodeFile && nodeIdx[top+i-1] != n {
+			row = markFold(row, n)
+		}
+		rows[i] = hit.Mark("do:node:"+strconv.Itoa(n), row)
+	}
+	body := hit.Area("list:tests", lipgloss.NewStyle().Width(rowW).Height(h).Render(strings.Join(rows, "\n")))
+	if len(lines) <= h {
+		return body
+	}
+	bar := strings.Split(widget.Scrollbar(h, len(lines), top), "\n")
+	for i := range bar {
+		bar[i] = hit.Area("scrollbar:tests", bar[i])
+	}
+	return lipgloss.JoinHorizontal(lipgloss.Top, body, " ", strings.Join(bar, "\n"))
+}
+
+// markFold makes a file row's fold sign, and the cell after it, a press of its own.
+func markFold(row string, n int) string {
+	return ansi.Cut(row, 0, 2) + hit.Mark("do:fold:"+strconv.Itoa(n), ansi.Cut(row, 2, 4)) + ansi.Cut(row, 4, ansi.StringWidth(row))
 }
 
 // wbTreeRowNodes builds the Tests navigator tree's display lines in the same
@@ -664,7 +689,20 @@ func (m Model) wbTreeBody(w, h int) string {
 // wbVisibleNodes index (-1 for the non-selectable summary/blank/header
 // lines): the same rows up/k and down/j move between, and a press selects.
 func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
-	lines = []string{m.wbSummaryLine(), "", style.Faint.Render(safeText(wbTestsDir(m.wb.workspace)) + "/")}
+	w, h := m.contentSize()
+	// Every node has a row under the three of the heading, so most trees that
+	// need a scrollbar are known to without being built twice.
+	if 3+len(m.wbVisibleNodes()) <= h {
+		if lines, selLine, nodeIdx = m.wbTreeRows(w); len(lines) <= h {
+			return lines, selLine, nodeIdx
+		}
+	}
+	return m.wbTreeRows(max(w-2, 0))
+}
+
+// wbTreeRows are the tree's lines in a pane paneW wide.
+func (m Model) wbTreeRows(paneW int) (lines []string, selLine int, nodeIdx []int) {
+	lines = []string{m.wbSummaryLine(paneW), "", style.Faint.Render(safeText(wbTestsDir(m.wb.workspace)) + "/")}
 	nodeIdx = []int{-1, -1, -1}
 	selLine = len(lines) // fall back to the header if nothing is selected
 
@@ -672,7 +710,6 @@ func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
 	// keeps this loop O(files+tests) instead of O((files+tests)*results); see
 	// wbResultsByStem.
 	byStem := m.wbResultsByStem()
-	paneW, _ := m.contentSize()
 	_, hidden := m.wbUnshown()
 	tint := style.SelectionTint(m.focus == shell.FocusPanel)
 	for i, n := range m.wbVisibleNodesIdx(byStem) {
@@ -726,30 +763,6 @@ func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
 	return lines, selLine, nodeIdx
 }
 
-// wbTreeTop is the first-line offset of the h-row window wbTreeBody draws from
-// the tree's lines. It keeps the whole selected node in view — selLine through
-// the last row sharing its nodeIdx — when the node is no taller than the
-// window, and shows a taller node from its first row.
-func wbTreeTop(nodeIdx []int, selLine, h int) int {
-	last := selLine
-	if selLine < len(nodeIdx) && nodeIdx[selLine] >= 0 {
-		for last+1 < len(nodeIdx) && nodeIdx[last+1] == nodeIdx[selLine] {
-			last++
-		}
-	}
-	if h <= 0 || len(nodeIdx) <= h {
-		return 0
-	}
-	top := last - h + 1
-	if top > selLine {
-		top = selLine
-	}
-	if top+h > len(nodeIdx) {
-		top = len(nodeIdx) - h
-	}
-	return max(top, 0)
-}
-
 // wbDetail renders the detail of the selected node (shown in the panel)
 // tree when m.wb.verbose is on): a test node shows its explanation
 // (testResultDetail); a file node shows a short path + pass/total summary.
@@ -777,7 +790,7 @@ func (m Model) wbDetail() (string, string) {
 		line := itoa(pass) + "/" + itoa(total) + " passed"
 		switch {
 		case total == 0:
-			line = "Not run yet — press t to run."
+			line = "Not run yet — " + hit.Mark("key:t", "press t to run") + "."
 		case shown == 0:
 			line = "…" // ran, but none of its results is shown yet
 		}
@@ -861,7 +874,10 @@ func wbTreeTestRow(r modeltest.TestResult, stem string, shown, selected, focused
 		return wbPendingTestRow(label, w)
 	}
 	marker := style.Success.Render(testPassMark())
-	if !r.Passed {
+	switch {
+	case r.Error != "":
+		marker = style.Failure.Render(testErrorMark)
+	case !r.Passed:
 		marker = style.Failure.Render(testFailMark())
 	}
 	if !shown {

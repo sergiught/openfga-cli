@@ -36,7 +36,7 @@ func testActions() []action {
 		{key: "v", label: "explain", name: "Show explanations", words: "verbose why", help: [2]string{"v", "toggle explanation"}, when: func(m Model) bool { return hasTestFiles(m) && !m.wb.verbose }},
 		{key: "v", label: "hide", name: "Hide explanations", words: "verbose", when: func(m Model) bool { return hasTestFiles(m) && m.wb.verbose }},
 		{key: "c", label: "coverage", name: "Show coverage", words: "tested", help: [2]string{"c", "toggle coverage"}, at: inTitle, when: func(m Model) bool { return hasTestFiles(m) && !m.wb.showCoverage }},
-		{key: "c", label: "hide cov", title: "Hide coverage", name: "Hide coverage", words: "tree", at: inTitle, when: func(m Model) bool { return hasTestFiles(m) && m.wb.showCoverage }},
+		{key: "c", label: "hide cov", title: "* Coverage", name: "Hide coverage", words: "tree", at: inTitle, when: func(m Model) bool { return hasTestFiles(m) && m.wb.showCoverage }},
 		moveRows("esc", "back to sidebar"),
 	}
 }
@@ -55,23 +55,33 @@ func testsSidePanel(m Model, w, _ int) *shell.Panel {
 }
 
 func testsPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
-	arg, ok := strings.CutPrefix(h.ID, "do:node:")
-	if !ok {
+	kind, arg, _ := strings.Cut(strings.TrimPrefix(h.ID, "do:"), ":")
+	if kind != "node" && kind != "fold" {
 		return m, nil, false
 	}
 	n, _ := strconv.Atoi(arg)
-	m.focus = shell.FocusPanel
-	if n == m.wb.treeSel {
+	m.focus, m.panelFocus = shell.FocusPanel, false
+	switch {
+	case kind == "fold":
+		if nodes := m.wbVisibleNodes(); n < len(nodes) {
+			// The view stays where it is, not where the selection is.
+			lines, _, _ := m.wbTreeRowNodes()
+			_, height := m.contentSize()
+			m.keepTestSelected(func() { m.wbToggleCollapse(m.wb.files[nodes[n].fileIdx].Path) })
+			m.scrollTree(m.treeView().top, len(lines), height)
+		}
+	case n == m.wb.treeSel:
 		return handled(m.sendKey("enter"))
+	default:
+		m.wb.treeSel = n
+		m.clampWbTreeSel()
 	}
-	m.wb.treeSel = n
-	m.clampWbTreeSel()
 	return handled(m, nil)
 }
 
 func testsWheel(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool) {
 	switch kind, _, _ := strings.Cut(h.ID, ":"); {
-	case h.ID == "list:tests":
+	case h.ID == "list:tests" || h.ID == "scrollbar:tests":
 		m.wheelTree(rows)
 	case kind == "list" || kind == "scrollbar":
 		return m, nil, false
@@ -95,10 +105,10 @@ func (m *Model) wheelResults(rows int) {
 	}
 }
 
-// wheelTree moves through the tests tree, which scrolls only with its selection.
 func (m *Model) wheelTree(rows int) {
-	m.wb.treeSel += rows / wheelRows
-	m.clampWbTreeSel()
+	lines, _, _ := m.wbTreeRowNodes()
+	_, h := m.contentSize()
+	m.scrollTree(m.treeView().top+rows, len(lines), h)
 }
 
 func testsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
@@ -116,6 +126,10 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 		case "a", "n", "e", "t", "T", "c", "v", "up", "k", "down", "j", "enter", "space", "d":
 			return m, m.wbStatus(toast.Info, "tests running…")
 		}
+	}
+	switch key {
+	case "up", "k", "down", "j", "pgdown", "pgup", "home", "g", "end", "G", "enter", "space":
+		m.treeView().free = false
 	}
 	switch key {
 	case "a", "n":
@@ -197,7 +211,7 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 		m.confirm = &confirmAction{
 			action:  "Delete test file",
 			subject: filepath.Base(tf.Path),
-			detail:  tf.Path,
+			detail:  "Deletes the whole file and every test in it, not only the selected one.\n" + tf.Path,
 			run: func(m *Model) tea.Cmd {
 				// Path-safety: never remove a file outside the workspace root, even
 				// if tf.Path were somehow tampered with (it always comes from the

@@ -7,6 +7,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 // firstFailedTest returns the index of the first failed test result, or 0 when
@@ -36,6 +37,83 @@ func (m Model) testResultsBody() string {
 	}
 	w, h := m.contentSize()
 	return m.wbTreeBody(w, h)
+}
+
+// treeView is which lines of the tests tree are on screen. It moves with the
+// selection, until the wheel or the scrollbar takes it somewhere else.
+type treeView struct {
+	top, sel, height int
+	free             bool
+}
+
+func (m Model) treeView() *treeView {
+	if m.testsTree == nil {
+		return &treeView{}
+	}
+	return m.testsTree
+}
+
+// show is the first of n lines to draw in h rows, with the selected node on the
+// lines first to last.
+func (v *treeView) show(sel, first, last, n, h int) int {
+	if !v.free || sel != v.sel || h != v.height {
+		v.top = min(max(v.top, last-h+1), first)
+		// The first node brings the heading over it back.
+		if sel == 0 && last < h {
+			v.top = 0
+		}
+		v.free = false
+	}
+	v.top = max(min(v.top, n-h), 0)
+	v.sel, v.height = sel, h
+	return v.top
+}
+
+// scrollTree moves the view to start at line top of n, and leaves the selection.
+func (m *Model) scrollTree(top, n, h int) {
+	v := m.treeView()
+	v.top = max(min(top, n-h), 0)
+	v.sel, v.height, v.free = m.wb.treeSel, h, true
+}
+
+// dragTree puts the tree's scrollbar thumb at row y of it.
+func (m *Model) dragTree(y int) {
+	lines, _, _ := m.wbTreeRowNodes()
+	_, h := m.contentSize()
+	m.scrollTree(widget.ScrollAt(y, h, len(lines)), len(lines), h)
+}
+
+// keepTestSelected makes a change to the tree's rows and leaves the same test
+// or file selected, or the file of a test that is folded away.
+func (m *Model) keepTestSelected(change func()) {
+	path, name := m.selectedTest()
+	change()
+	at := -1
+	for i := range m.wbVisibleNodes() {
+		m.wb.treeSel = i
+		p, n := m.selectedTest()
+		if p == path && (n == name || n == "") {
+			at = i
+			if n == name {
+				break
+			}
+		}
+	}
+	m.wb.treeSel = max(at, 0)
+	m.treeView().sel = m.wb.treeSel
+}
+
+// selectedTest is the selected node's file and, on a test, its name.
+func (m Model) selectedTest() (path, name string) {
+	node, ok := m.wbSelectedNode()
+	if !ok {
+		return "", ""
+	}
+	tf := m.wb.files[node.fileIdx]
+	if tests := m.wbFileTests(tf); node.kind == wbNodeTest && node.testIdx < len(tests) {
+		name = tests[node.testIdx].Name
+	}
+	return tf.Path, name
 }
 
 // capLines trims body to at most h rows, replacing the last row with a hint
@@ -125,6 +203,9 @@ func (m Model) testResultDetail(r modeltest.TestResult) (string, string) {
 	}
 
 	var b strings.Builder
+	if r.Error != "" {
+		b.WriteString(style.Failure.Render(testErrorMark+" could not run") + "\n" + safeMultiline(r.Error) + "\n\n")
+	}
 	for _, a := range r.Assertions {
 		if a.Passed {
 			continue
@@ -149,6 +230,9 @@ func (m Model) testsEmptyIcon() string {
 	}
 	return icons.I().Check
 }
+
+// testErrorMark marks a test that could not run.
+const testErrorMark = "!"
 
 // testPassMark and testFailMark are the Tests section's pass/fail markers;
 // with glyphs off they are plain ASCII.

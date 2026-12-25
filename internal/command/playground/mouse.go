@@ -276,6 +276,7 @@ type dragState struct {
 	list                     *list.List
 	panel                    bool // the side panel's scrollbar
 	apiLog                   bool // the request list's scrollbar
+	tree                     bool // the tests tree's scrollbar
 	section                  section
 	x, y, cx, cy, panX, panY int
 	moved                    bool
@@ -296,6 +297,9 @@ func (m Model) pressArea(x, y int) (tea.Model, tea.Cmd) {
 	case h.ID == "scrollbar:apilog":
 		m.dragAPILog(h.Y)
 		m.drag = &dragState{apiLog: true, section: m.section, y: y - h.Y}
+	case h.ID == "scrollbar:tests":
+		m.dragTree(h.Y)
+		m.drag = &dragState{tree: true, section: m.section, y: y - h.Y}
 	case strings.HasPrefix(h.ID, "scrollbar:"):
 		if l := m.listNamed(strings.TrimPrefix(h.ID, "scrollbar:")); l != nil {
 			l.ScrollTo(h.Y)
@@ -339,6 +343,10 @@ func (m Model) handleMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 	}
 	if d.apiLog {
 		m.dragAPILog(msg.Y - d.y)
+		return m, nil
+	}
+	if d.tree {
+		m.dragTree(msg.Y - d.y)
 		return m, nil
 	}
 	if d.list != nil {
