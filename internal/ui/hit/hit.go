@@ -76,6 +76,11 @@ func wrap(n name, s string) string {
 	return b.String()
 }
 
+// Has reports whether s holds a marked region called id.
+func Has(s, id string) bool {
+	return strings.Contains(s, lead+";"+strconv.Itoa(number(name{id: id}))+"z")
+}
+
 // Strip removes the markers from s.
 func Strip(s string) string {
 	clean, _ := Scan(s, "", nil)

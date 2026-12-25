@@ -79,6 +79,8 @@ func (m Model) statusKeys() []string {
 		keys := []string{"↵ next"}
 		if m.enterRuns() {
 			keys = []string{"↵ run"}
+		} else if run := m.hintOf("ctrl+s"); run != "" && !slices.Contains(m.drawnButtons(), "Run") {
+			keys = append([]string{run}, keys...) // first: nothing else says how
 		}
 		tab := "tab next field"
 		if m.qform.HasGhost() {

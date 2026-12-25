@@ -141,10 +141,7 @@ func TestQueryTabsAndRunHintAt41x10(t *testing.T) {
 		}
 		lines := strings.Split(v, "\n")
 		status := lines[len(lines)-1]
-		run, esc := strings.Index(status, "↵ next"), strings.Index(status, "esc")
-		if off {
-			run = strings.Index(status, "next")
-		}
+		run, esc := strings.Index(status, "run"), strings.Index(status, "esc")
 		if run < 0 || esc < 0 || run > esc {
 			t.Fatalf("status lacks run before esc: %q", status)
 		}

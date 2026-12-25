@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 
@@ -420,6 +421,23 @@ func (m Model) bodyButtons(w int) (row string, shown []string) {
 		bs, row, shown = append(bs, b), next, append(shown, a.name)
 	}
 	return row, shown
+}
+
+// drawnButtons are the body actions whose button is on the screen: a short pane
+// cuts rows off.
+func (m Model) drawnButtons() []string {
+	if m.section != secQuery || m.storeID == "" {
+		return nil
+	}
+	body := m.queryBody()
+	var drawn []string
+	for _, a := range m.actionsAt(inBody) {
+		b := a.button()
+		if hit.Has(body, cmp.Or(b.ID, "key:"+a.key)) || a.key == "ctrl+s" && m.queryPendingGen != 0 {
+			drawn = append(drawn, a.name)
+		}
+	}
+	return drawn
 }
 
 // runAfterSentence is the Run button that ends the sentence.

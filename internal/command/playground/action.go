@@ -214,11 +214,7 @@ func (m Model) actionHints() []string {
 	sidebar := m.focus == shell.FocusSidebar
 	detail := !sidebar && m.detailShown()
 	buttons := m.buttonsInView()
-	var drawn []string
-	if m.section == secQuery && m.storeID != "" {
-		w, _ := m.sh.MainSize()
-		_, drawn = m.bodyButtons(w)
-	}
+	drawn := m.drawnButtons()
 	var out []string
 	opens := false
 	for _, a := range m.actions() {
