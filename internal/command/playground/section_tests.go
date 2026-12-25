@@ -156,7 +156,7 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 		if !ok {
 			return m, nil
 		}
-		return m.runSuite(wbFileStem(m.wb.workspace, tf) + "/*")
+		return m.runSuite(wbFileStem(m.wb.workspace, tf) + "/**") // a test's name can have a "/" in it
 	case "c":
 		if m.wb.coverage == nil {
 			m.wb.showCoverage = false

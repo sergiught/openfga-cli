@@ -549,6 +549,38 @@ func TestWorkbenchRunFileFiltersToSelectedFile(t *testing.T) {
 	}
 }
 
+// Running a file runs its tests with a "/" in their names too.
+func TestRunFileTakesNamesWithASlash(t *testing.T) {
+	configtest.Isolate(t)
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"ofga.yaml": "version: 1\nmodel: ./model.fga\ntests:\n  - \"*.test.yaml\"\n",
+		"model.fga": "model\n  schema 1.1\ntype user\ntype document\n  relations\n    define viewer: [user]\n",
+		"a.test.yaml": "tests:\n" +
+			"  - name: read/write\n    check:\n      - user: user:anne\n        object: document:1\n        assertions:\n          viewer: true\n" +
+			"  - name: plain\n    check:\n      - user: user:anne\n        object: document:1\n        assertions:\n          viewer: false\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ws, err := modeltest.LoadWorkspace(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod := newTestModel().(Model)
+	mod.wb.workspace, mod.wb.files = ws, ws.TestFiles
+	mod.section, mod.focus = secTestResults, shell.FocusPanel
+	_, cmd := mod.Update(key("T"))
+	msg := cmd().(testsRanMsg)
+	if msg.err != nil {
+		t.Fatal(msg.err)
+	}
+	if got := msg.results.Tests; len(got) != 2 {
+		t.Fatalf("ran %d tests, want both: %+v", len(got), got)
+	}
+}
+
 // TestWorkbenchCoverageToggle drives "t" (populating m.wb.coverage via
 // testsRanMsg) then "c": the section body should show the coverage report
 // (a type name plus a percent), and pressing "c" again should hide it.
