@@ -163,6 +163,12 @@ func wbFileLabel(ws *modeltest.Workspace, tf *modeltest.TestFile) string {
 // Source paths are authoritative; the name-prefix fallback supports stale or
 // synthetic results that predate source-aware model-test output.
 func (m Model) wbResultsByStem() map[string][]modeltest.TestResult {
+	if m.drawnResults != nil {
+		return m.drawnResults
+	}
+	if m.testsTree != nil {
+		m.testsTree.indexed++
+	}
 	stems := make(map[string]bool, len(m.wb.files))
 	sourceToStem := make(map[string]string, len(m.wb.files)*2)
 	for _, tf := range m.wb.files {

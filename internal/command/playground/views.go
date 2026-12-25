@@ -55,6 +55,9 @@ func (m Model) viewString() string {
 			style.Faint.Render(ansi.Wrap(msg, max(m.width, 1), "")))
 	}
 	m.feedListFocus()
+	if m.section == secTestResults {
+		m.drawnResults = m.wbResultsByStem() // built once: every part of the frame reads it
+	}
 	m.sh.SetSidebar(m.sidebarNav())
 	m.sh.SetBrand(m.version, m.server)
 	m.drawn = m.sidePanel() // built once: the hints and the frame both read it

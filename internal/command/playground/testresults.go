@@ -47,6 +47,7 @@ func (m Model) testResultsBody() string {
 type treeView struct {
 	top, sel, height int
 	free             bool
+	indexed          int // times the results index was built
 }
 
 func (m Model) treeView() *treeView {

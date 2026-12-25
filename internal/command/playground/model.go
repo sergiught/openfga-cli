@@ -676,6 +676,8 @@ type Model struct {
 
 	// Tests: which part of the tree is on screen.
 	testsTree *treeView
+	// The results index of the frame being drawn.
+	drawnResults map[string][]modeltest.TestResult
 }
 
 // workbench is the Tests-section state for a seeded `model test --playground`

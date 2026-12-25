@@ -463,7 +463,8 @@ func TestCoverageIsNamedWhereItsButtonIsNot(t *testing.T) {
 }
 
 func TestRunningAndNotRunSaySoWithoutColour(t *testing.T) {
-	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	found := icons.Current()
+	t.Cleanup(func() { icons.Apply(found) })
 	for _, mode := range []icons.Mode{icons.ModeNerdFont, icons.ModeOff} {
 		icons.Apply(mode)
 		for _, size := range [][2]int{{150, 42}, {100, 30}, {80, 24}, {60, 16}} {
@@ -477,6 +478,39 @@ func TestRunningAndNotRunSaySoWithoutColour(t *testing.T) {
 			view = ansi.Strip(seen(m))
 			assert.Contains(t, view, "running tests", size)
 			assert.NotContains(t, view, "No results yet", size)
+		}
+	}
+}
+
+// Each build of the index copies every result, so a frame, which a mouse move
+// draws too, builds it once for all its parts.
+func TestAFrameBuildsTheResultsIndexOnce(t *testing.T) {
+	m := longSuite(t, 150, 42)
+	m.wb.results = make([]modeltest.TestResult, 5000)
+	for i := range m.wb.results {
+		m.wb.results[i] = modeltest.TestResult{Name: fmt.Sprintf("documents/case-%04d", i), Passed: true}
+	}
+	m.wb.verbose, m.wb.treeSel = true, 1
+
+	for _, size := range [][2]int{{150, 42}, {80, 24}, {60, 16}} {
+		m = sized(t, m, size[0], size[1])
+		before := m.testsTree.indexed
+		seen(m)
+		assert.Equal(t, 1, m.testsTree.indexed-before, size)
+	}
+}
+
+// Where neither the heading nor the status row has room for it, ? names the
+// coverage key.
+func TestCoverageIsInTheHelpOfANarrowWindow(t *testing.T) {
+	for _, size := range [][2]int{{40, 10}, {45, 24}, {55, 16}} {
+		for _, on := range []bool{false, true} {
+			m := longSuite(t, size[0], size[1])
+			m.wb.coverage, m.wb.showCoverage = &modeltest.Coverage{}, on
+			m = press(t, m, "?")
+			require.True(t, m.helpOpen)
+
+			assert.Regexp(t, `c +toggle coverage`, ansi.Strip(m.helpBody()), "%v %v", size, on)
 		}
 	}
 }
