@@ -1219,6 +1219,8 @@ func (m *Model) resize() {
 	m.profilesList.SetSize(lw, h)
 	m.storesList.SetSize(lw, h)
 	m.storesList.SetCompact(true)
+	m.profilesList.SetTwoLine(lw < profileTableMin)
+	m.storesList.SetTwoLine(lw < profileTableMin)
 	m.refreshStoreRows()
 	m.tuplesList.SetSize(lw, h)
 	m.changesList.SetSize(lw, h)
@@ -1390,6 +1392,8 @@ func (m *Model) populateProfiles() {
 			Filter:    safeText(m.ephemeralProfile),
 			ID:        m.ephemeralProfile,
 			Index:     len(items),
+			Cells: profileCells(m.ephemeralProfile == m.profile, sparkBadge()+" "+safeText(m.ephemeralProfile),
+				safeText(m.ephemeralEndpoint), "", m.ephemeralStoreID),
 		})
 	}
 	for _, name := range names {
@@ -1399,11 +1403,13 @@ func (m *Model) populateProfiles() {
 		if u := m.addressInUse(name); u != "" {
 			desc = safeURL(u)
 		}
+		cells := profileCells(name == m.profile, safeName, desc, safeText(p.ResolvedAuth().Method), p.StoreID)
 		if name == m.profile {
 			desc = "active · " + desc
 		}
-		items = append(items, uilist.Item{TitleText: safeName, DescText: desc, Filter: safeName, ID: name, Index: len(items)})
+		items = append(items, uilist.Item{TitleText: safeName, DescText: desc, Filter: safeName, ID: name, Index: len(items), Cells: cells})
 	}
+	m.setProfileColumns(items)
 	m.profilesList.SetItems(items)
 	m.profilesList.SelectID(m.profile)
 }
@@ -1424,8 +1430,10 @@ func (m *Model) storeItems() []uilist.Item {
 		if gap := w - lipgloss.Width(title) - lipgloss.Width(short); gap >= 2 {
 			title += strings.Repeat(" ", gap) + style.Faint.Render(short)
 		}
-		items[i] = uilist.Item{TitleText: title, DescText: id, Filter: name + " " + id, ID: s.ID, Index: i}
+		items[i] = uilist.Item{TitleText: title, DescText: id, Filter: name + " " + id, ID: s.ID, Index: i,
+			Cells: m.storeCells(s)}
 	}
+	m.setStoreColumns(items)
 	return items
 }
 

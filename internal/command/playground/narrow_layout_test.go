@@ -13,6 +13,7 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/apilog"
+	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
@@ -363,6 +364,10 @@ func TestNarrowDetailFooterListsRowActions(t *testing.T) {
 		tm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: 70, Height: 30})
 		m := tm.(Model)
 		m.section, m.focus, m.detailFull = sec, shell.FocusPanel, true
+		// Switch is offered on a profile that is not the active one.
+		m.cli.Config.Set("other", config.Profile{APIURL: "https://other.example"})
+		m.populateProfiles()
+		m.profilesList.SelectID("other")
 		if !m.detailShown() {
 			t.Fatalf("section %v: fixture does not show the detail", sec)
 		}

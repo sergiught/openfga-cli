@@ -2271,7 +2271,7 @@ func TestStoreFilterByIDSuffixLeavesNoEscapeDebris(t *testing.T) {
 	m.populateStores()
 	m.storesList.Model.SetFilterText("GB9Q")
 	m.storesList.SetItems(m.storeItems())
-	plain := ansi.Strip(m.storesList.Model.View())
+	plain := ansi.Strip(m.storesList.View())
 	if strings.ContainsAny(plain, ";[") || !strings.Contains(plain, "01MA55…GB9Q") {
 		t.Errorf("escape debris or damaged ID in filtered row:\n%s", plain)
 	}

@@ -1,10 +1,15 @@
 package playground
 
 import (
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
+	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -18,11 +23,34 @@ func storeActions() []action {
 		moveRows("↑↓", "move"),
 		{key: "enter", label: "open", name: "Open the store", words: "use select", help: [2]string{"↵", "open store"}, on: onSelected, at: inPanel, main: true},
 		{key: "a", label: "add", name: "Create store", words: "new add", help: [2]string{"a / n", "add"}, at: inTitle, main: true, anywhere: func(Model) bool { return true }},
-		{key: "d", label: "delete", name: "Delete the store", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, at: inPanel, danger: true},
 		filterRows("filter"),
 		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: idle(secStores)},
 		{key: "y", label: "copy", title: "Copy ID", name: "Copy the store ID", words: "clipboard yank", help: [2]string{"y", "copy the store ID"}, on: onSelected, at: inPanel},
+		{key: "d", label: "delete", name: "Delete the store", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, at: inPanel, danger: true},
 	}, compactToggle(wide)...)
+}
+
+// setStoreColumns sizes the table to the names, which are cut only once the
+// created time has gone.
+func (m *Model) setStoreColumns(items []uilist.Item) {
+	nameW := len("Name")
+	for _, it := range items {
+		nameW = max(nameW, lipgloss.Width(it.Cells[0]))
+	}
+	m.storesList.SetColumns([]uilist.Column{
+		{Title: "Name", Min: min(nameW, 40), Weight: 1},
+		{Title: "ID", Min: 11, Tint: style.Muted},
+		{Title: "Created", Min: 8, Drop: 1, Tint: style.Muted},
+	})
+}
+
+// storeCells are a row's cells: name, ID and how long ago it was made.
+func (m Model) storeCells(s openfga.Store) []string {
+	created := ""
+	if !s.CreatedAt.IsZero() {
+		created = ago(m.clock.Now(), s.CreatedAt)
+	}
+	return []string{safeText(s.Name), midElide(safeText(s.ID)), created}
 }
 
 func storesBody(m Model, w, _ int) (body string) {
@@ -47,7 +75,12 @@ func storesBody(m Model, w, _ int) (body string) {
 
 func storesPanel(m Model, w, _ int) *shell.Panel {
 	title, card := m.storePreview()
-	return textPanel(title, card, w)
+	// The buttons stand under the store's ID, in sight however long the
+	// overview under them gets.
+	id, overview, _ := strings.Cut(card, "\n\n")
+	p := textPanel(title, id, w)
+	p.After = style.WrapID(overview, w)
+	return p
 }
 
 func storesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {

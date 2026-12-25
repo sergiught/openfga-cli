@@ -202,7 +202,7 @@ func TestProfilesShowTheAddressInUse(t *testing.T) {
 	m.apiURL = "http://fga.internal:9000"
 	m.populateProfiles()
 	got := plainView(m)
-	for _, want := range []string{"active · http://fga.internal:9000", "API URL", "In profile"} {
+	for _, want := range []string{"●  default  http://fga.internal:9000", "API URL", "In profile"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in:\n%s", want, got)
 		}

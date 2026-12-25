@@ -1,9 +1,15 @@
 package playground
 
 import (
+	"cmp"
+
 	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
@@ -16,7 +22,7 @@ func profileActions() []action {
 	return append([]action{
 		detailTab,
 		moveRows("↑↓", "move"),
-		{key: "enter", label: "switch", name: "Switch to the profile", words: "use", help: [2]string{"↵", "switch to profile"}, on: onSelected, at: inPanel, main: true},
+		{key: "enter", label: "switch", name: "Switch to the profile", words: "use", help: [2]string{"↵", "switch to profile"}, on: onSelected, at: inPanel, main: true, when: profileSwitchable},
 		{key: "a", label: "add", name: "Add profile", words: "new create", help: [2]string{"a", "add"}, at: inTitle, main: true, anywhere: func(Model) bool { return true }},
 		{key: "e", label: "edit", name: "Edit the profile", words: "change", help: [2]string{"e", "edit"}, on: onSelected, at: inPanel, when: profileEditable},
 		{key: "d", label: "delete", name: "Remove the profile", words: "delete", help: [2]string{"d", "delete"}, on: onSelected, at: inPanel, danger: true, when: profileEditable},
@@ -25,6 +31,47 @@ func profileActions() []action {
 }
 
 func profileEditable(m Model) bool { return !m.profileIsFixed() }
+
+// profileSwitchable is false where switching would only say "already on".
+func profileSwitchable(m Model) bool {
+	it, ok := m.profilesList.Selected()
+	return !ok || it.ID != m.profile || it.ID != m.ephemeralProfile && it.ID != m.cli.Config.Active
+}
+
+// profileTableMin is the narrowest list the Profiles and Stores tables stand
+// in; below it their rows are drawn as title and description.
+const profileTableMin = 58
+
+// setProfileColumns sizes the table to what the rows hold, so that a name is
+// cut only once the sign-in, the store and the URL have gone.
+func (m *Model) setProfileColumns(items []uilist.Item) {
+	nameW, urlW, signW := len("Name"), len("API URL"), len("Sign-in")
+	for _, it := range items {
+		nameW = max(nameW, lipgloss.Width(it.Cells[1]))
+		urlW = max(urlW, lipgloss.Width(it.Cells[2]))
+		signW = max(signW, lipgloss.Width(it.Cells[3]))
+	}
+	m.profilesList.SetColumns([]uilist.Column{
+		{Min: 1, Tint: style.Green},
+		{Title: "Name", Min: min(nameW, 32), Weight: 1},
+		{Title: "API URL", Min: min(urlW, 40), Weight: 2, Drop: 3},
+		{Title: "Sign-in", Min: signW, Drop: 1, Tint: style.Muted},
+		{Title: "Store", Min: 11, Drop: 2, Tint: style.Muted},
+	})
+}
+
+// profileCells are a row's cells: the active mark, name, URL, sign-in method
+// and store.
+func profileCells(active bool, name, url, method, storeID string) []string {
+	mark := ""
+	switch {
+	case active && icons.Current() == icons.ModeOff:
+		mark = ">" // "*" is the seeded profile's badge
+	case active:
+		mark = "●"
+	}
+	return []string{mark, name, url, cmp.Or(method, config.AuthNone), orDash(midElide(safeText(storeID)))}
+}
 
 func profilesBody(m Model, _, _ int) string { return m.profilesList.View() }
 
