@@ -145,8 +145,10 @@ func (m Model) queryLayout() (body string, formTop int) {
 		formTop = -1
 		rows = append(rows, hit.Mark("key:i", m.queryFormSummary(w)))
 		room--
-		if answer >= room {
-			gap = 0
+		// The summary has no note row of its own to stand for the blank.
+		gap = 0
+		if answer < room {
+			gap = 1
 		}
 	} else {
 		formTop = 2

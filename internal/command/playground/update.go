@@ -1113,8 +1113,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, m.toasts.Push(toast.Success, toastText))
 		}
 		// Record every query — check, list-objects and list-users — so all of
-		// them are rerunnable from the h picker. (The Recent strip renders the
-		// same entries, but is informational only.)
+		// them are rerunnable from the h picker and the Recent rows.
 		m.pushHistory(histEntry{mode: msg.mode, vals: msg.vals, ok: msg.ok, found: foundIn(msg), ms: msg.ms, qctx: msg.qctx})
 		return m, tea.Batch(cmds...)
 

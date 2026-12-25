@@ -179,8 +179,13 @@ func regexpTrimRight(s string) string {
 }
 
 func TestPressingARecentQuestionAsksItAgain(t *testing.T) {
-	for _, editing := range []bool{false, true} {
-		m := inMode(t, 150, 42, "list-objects")
+	// In one column too, where the rows stand under the stacked fields.
+	for _, c := range []struct {
+		w, h    int
+		editing bool
+	}{{150, 42, false}, {150, 42, true}, {80, 24, false}, {80, 24, true}} {
+		editing := c.editing
+		m := inMode(t, c.w, c.h, "list-objects")
 		m.history = recentChecks(3)
 		m.editing = editing
 		m = clickID(t, m, "do:recent:1")
