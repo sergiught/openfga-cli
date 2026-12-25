@@ -214,12 +214,6 @@ func (s *Shell) footerLines() int {
 	return s.wrappedRows(s.dialogFooter)
 }
 
-// DialogFooterRows is the rows a footer takes inside the dialog (its wrapped
-// lines plus the spacer), so a caller can size the content above it.
-func (s *Shell) DialogFooterRows(footer string) int {
-	return strings.Count(s.wrapDialogFooter(icons.ASCII(footer)), "\n") + 2
-}
-
 // wrapDialogFooter wraps a key-hint footer between actions only.
 func (s *Shell) wrapDialogFooter(footer string) string {
 	return WrapHint(footer, max(s.dialogOuterWidth(s.dialogWide)-6, 1))
@@ -389,25 +383,13 @@ func (s *Shell) dialogSize(wide bool) (int, int) {
 	// With both gap rows (border 2, title+blank 2, footer spacer 2) the budget
 	// is bodyHeight-6. layout gives the gaps up before it scrolls, so a short
 	// terminal may spend them on up to 3 content rows. A caller whose title or
-	// footer takes more than one row each subtracts the extra (DialogFooterRows).
+	// footer takes more than one row each subtracts the extra.
 	// A dialog with buttons is sized by DialogRoom instead.
 	h := max(s.bodyHeight()-6, min(s.bodyHeight()-4, 3))
 	if h < 1 {
 		h = 1
 	}
 	return w, h
-}
-
-// DialogBodyRows is the most body rows a dialog can show once it has given up
-// its gap rows and has no pinned footer: the room a self-windowing dialog
-// (a picker, the palette) may fill without the shell scrolling it. titled
-// says whether the dialog has a title row.
-func (s *Shell) DialogBodyRows(titled bool) int {
-	fixed := 2
-	if titled {
-		fixed++
-	}
-	return max(s.bodyHeight()-fixed, 1)
 }
 
 // WideDialogSize is DialogSize for a dialog set with SetWideDialog: the same

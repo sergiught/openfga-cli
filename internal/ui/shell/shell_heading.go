@@ -13,29 +13,12 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
-// DetailGutter is the space between a list and the detail beside it.
-const DetailGutter = 2
-
 // SetMain sets the main pane title and body.
 func (s *Shell) SetMain(title, body string) { s.mainTitle, s.mainBody = title, body }
 
 // SetMainSubtitle sets faint text after the main title, dropped whole when it
 // does not fit. The default, "", draws nothing.
 func (s *Shell) SetMainSubtitle(sub string) { s.mainSub = sub }
-
-// SetMainDetail names the detail in the main pane. Beside a list listW columns
-// wide it heads a column of its own; with listW 0 it has the pane to itself and
-// is named after the main title, "Tuples ▸ Selected tuple". With title "" the
-// column stays empty; "" and 0 clear it.
-func (s *Shell) SetMainDetail(title string, listW int) {
-	s.detailTitle, s.detailListW = style.SanitizeTerminal(title), listW
-	s.detailNotes = nil
-}
-
-// SetMainDetailNotes sets faint text at the far end of the detail's column,
-// longest first: the first that fits beside its title shows. SetMainDetail,
-// called before it, clears them.
-func (s *Shell) SetMainDetailNotes(notes ...string) { s.detailNotes = notes }
 
 // SetMainFilter sets what draws the main list's filter in at most w cells, ""
 // while there is none; nil says there is nothing to filter and no field is drawn.
@@ -62,28 +45,13 @@ func (s *Shell) headRows() int {
 	return 3
 }
 
-// headColumns are the title of the heading's row, w cells wide, the columns it
-// has and those of a detail named beside it.
-func (s *Shell) headColumns(w int) (title string, listW, detailW int, beside bool) {
-	title, listW = s.mainTitle, w
-	detailW = w - s.detailListW - DetailGutter
-	beside = s.detailListW > 0 && detailW > 0
-	if beside {
-		listW = s.detailListW
-	} else if s.detailTitle != "" {
-		title += icons.ASCII(" ▸ ") + s.detailTitle
-	}
-	return title, listW, detailW, beside
-}
-
 // headButtons are the heading's buttons that are on the screen and whose keys
 // are still theirs: a dialog or a menu takes the keys for itself.
 func (s *Shell) headButtons() []widget.Button {
 	if s.dialogTitle != "" || s.dialogBody != "" || s.menu != "" || len(s.mainActions) == 0 {
 		return nil
 	}
-	title, listW, _, _ := s.headColumns(max(s.width-s.sideWidth()-2, 1))
-	_, n := s.titleRow(title, lipgloss.NewStyle(), listW)
+	_, n := s.titleRow(s.mainTitle, lipgloss.NewStyle(), max(s.width-s.sideWidth()-2, 1))
 	return s.mainActions[:n]
 }
 
@@ -110,28 +78,11 @@ func (s *Shell) renderHeading(w int) []string {
 		name = name.Bold(false)
 	}
 
-	title, listW, detailW, beside := s.headColumns(w)
-	head, _ := s.titleRow(title, name, listW)
-	if beside && s.detailTitle != "" {
-		head += strings.Repeat(" ", max(listW-lipgloss.Width(head), 0)+DetailGutter) +
-			s.detailRow(name, detailW)
-	}
+	head, _ := s.titleRow(s.mainTitle, name, w)
 	if s.headRows() == 1 {
 		return []string{head}
 	}
 	return []string{"", head, ""}
-}
-
-// detailRow is the detail's title and the note that fits at the far end.
-func (s *Shell) detailRow(name lipgloss.Style, w int) string {
-	row := name.Render(ansi.Truncate(s.detailTitle, w, "…"))
-	for _, note := range s.detailNotes {
-		note = icons.ASCII(style.SanitizeTerminal(note))
-		if gap := w - lipgloss.Width(row) - lipgloss.Width(note); note != "" && gap >= 2 {
-			return row + strings.Repeat(" ", gap) + style.Faint.Render(note)
-		}
-	}
-	return row
 }
 
 // The filter field's width: at rest, the least that still says what it is, and

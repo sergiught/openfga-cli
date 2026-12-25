@@ -441,8 +441,8 @@ func (m *wizardModel) fitHints(move string, rest ...string) []string {
 
 // footer lays out the progress dots and the key hints in the card's width.
 // When they do not fit it drops the "n of 6" text, then the dots, then the
-// trailing key hints (after tightening the spacing), and cuts the last hint with an ellipsis only as a last
-// resort.
+// trailing key hints (after tightening the spacing), and cuts the last hint
+// with an ellipsis only as a last resort.
 func (m *wizardModel) footer(info stepInfo) string {
 	avail := m.contentWidth() + 2
 	hints := m.keys()

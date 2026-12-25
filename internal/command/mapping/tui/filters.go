@@ -177,14 +177,14 @@ func (c *filterList) Keys() []string {
 	return listKeys(c.list, []string{"a add", "↵ edit", "d delete", "esc back", "? help"})
 }
 
-// heading counts the filters against the cap. Three per rule is mapper's
-// limit and nothing else on screen says so; the count appears once a filter
-// exists, because on an empty list it is a budget for something the user has
-// not started spending, and the empty state already has a sentence to say.
 func (c *filterList) heading() (string, string) {
 	return "Tuple filters", "Reconcile what this rule writes, or delete outright"
 }
 
+// count counts the filters against the cap. Three per rule is mapper's limit
+// and nothing else on screen says so; the count appears once a filter exists,
+// because on an empty list it is a budget for something the user has not
+// started spending, and the empty state already has a sentence to say.
 func (c *filterList) count() string {
 	if r := c.s.rule(c.at.Rule); r != nil && len(r.Filters) > 0 {
 		return fmt.Sprintf("%d of %d used", len(r.Filters), maxFilters)

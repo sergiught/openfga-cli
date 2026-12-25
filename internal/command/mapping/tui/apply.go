@@ -73,7 +73,6 @@ type applyView struct {
 	events []applyEvent
 	list   *uilist.List
 	pastes int // events pasted so far, which number the next "paste <k>"
-	rows   int // the rows the event list had at the last View
 
 	plan     *applyPlan // the plan on screen; nil when there is none
 	planText []string   // its lines as the CLI prints them, sanitized, then its summary
@@ -494,8 +493,7 @@ func (c *applyView) View(width, height int) string {
 	count := style.Subtitle.Render(fmt.Sprintf("%d of %s selected", c.selected(), mapping.Plural(len(c.events), "event")))
 	below := c.below(width)
 	if c.running == "" && len(below) == 0 {
-		c.rows = max(height-2, 1)
-		c.list.SetSize(width, c.rows)
+		c.list.SetSize(width, max(height-2, 1))
 		return c.list.View() + "\n\n" + count
 	}
 	// Under the list: a blank, the count, a blank, the progress line, then the
@@ -520,7 +518,6 @@ func (c *applyView) View(width, height int) string {
 	}
 	listH := max(min(len(c.events)+listChrome, max(room-len(below), room/3)), floor)
 	c.list.SetSize(width, listH)
-	c.rows = listH
 	c.page = max(room-listH, 1)
 	c.off = min(c.off, max(len(below)-c.page, 0))
 	var rest string

@@ -28,7 +28,6 @@ type checkView struct {
 	uses      []mapping.RelationUse
 	unknown   int // tuples whose type or relation is only known when they run
 	width     int // the width the rows were last cut for; 0 before the first View
-	rows      int // the rows the findings list had at the last View
 }
 
 func newCheckView(s *Session) *checkView {
@@ -216,7 +215,6 @@ func (c *checkView) View(width, height int) string {
 		top = windowAround(lines, 0, max(body, 1))
 	} else {
 		c.list.SetSize(width, max(body, 1))
-		c.rows = body
 		top = c.list.View()
 	}
 	if len(block) == 0 {

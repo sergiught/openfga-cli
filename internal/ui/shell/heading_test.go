@@ -7,8 +7,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 )
 
 // headedShell is a shell with a sidebar on a 30-row terminal, showing Tuples.
@@ -47,64 +46,10 @@ func TestTheHeadingHasAirAroundItUnlessTheTerminalIsShort(t *testing.T) {
 	}
 }
 
-// A detail beside a list heads its own column, both names on one row.
-func TestAListAndItsDetailAreTwoHeadedColumns(t *testing.T) {
-	s := headedShell(120)
-	w, _ := s.MainSize()
-	s.SetMainDetail("Selected tuple", 40)
-	head := pane(s, 2)
-	if ansi.Cut(head, 0, 42) != "Tuples"+strings.Repeat(" ", 36) || ansi.Cut(head, 42, 200) != "Selected tuple" {
-		t.Errorf("heading row = %q", head)
-	}
-	// And a name wider than its column is cut.
-	s.SetMainDetail(strings.Repeat("n", 200), 40)
-	if got := ansi.Cut(pane(s, 2), 42, 300); lipgloss.Width(got) != w-42 || !strings.HasSuffix(got, "…") {
-		t.Errorf("a long detail name = %q, want it cut to %d cells", got, w-42)
-	}
-	// A short terminal has the names on the first row.
-	s.SetSize(120, tallHeight-1)
-	s.SetMainDetail("Selected tuple", 40)
-	if !strings.Contains(pane(s, 1), "Selected tuple") || pane(s, 2) != "BODYCELL" {
-		t.Errorf("short: %q over %q", pane(s, 1), pane(s, 2))
-	}
-}
-
-// A detail that has the pane to itself reads as a step into the section.
-func TestADetailAloneIsNamedAfterItsSection(t *testing.T) {
-	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
-	s := headedShell(90)
-	s.SetMainDetail("Selected tuple", 0)
-	if got := pane(s, 2); got != "Tuples ▸ Selected tuple" {
-		t.Errorf("heading = %q", got)
-	}
-	icons.Apply(icons.ModeOff)
-	if got := pane(s, 2); got != "Tuples > Selected tuple" {
-		t.Errorf("glyphs off: heading = %q", got)
-	}
-}
-
-// The detail is the bright column while the pane has the keys, as its card
-// was; from the sidebar both columns rest.
-func TestOnlyAFocusedPaneLightsTheDetailHeading(t *testing.T) {
-	s := headedShell(120)
-	s.SetMainDetail("Selected tuple", 40)
-	on := lipgloss.NewStyle().Bold(true).Foreground(style.Primary).Render("Selected tuple")
-	if !strings.Contains(s.View(), on) {
-		t.Error("focused: the detail's name must be in the primary colour")
-	}
-	s.SetFocus(FocusSidebar)
-	if strings.Contains(s.View(), on) {
-		t.Error("unfocused: the detail's name must be at rest")
-	}
-}
-
-// A server's text cannot reach the terminal through the detail's name.
-func TestTheDetailNameIsSanitized(t *testing.T) {
-	s := headedShell(120)
-	s.SetMainDetail("GET /x\x1b]0;pwned\x07\nnext", 40)
-	if v := s.View(); strings.Contains(v, "\x1b]0;") || len(strings.Split(v, "\n")) != 30 {
-		t.Errorf("the name reached the terminal raw: %q", pane(s, 2))
-	}
+// headingRow is the heading's row drawn in w cells.
+func headingRow(s *Shell, w int) string {
+	head, _ := s.titleRow(s.mainTitle, lipgloss.NewStyle(), w)
+	return strings.TrimRight(ansi.Strip(hit.Strip(head)), " ")
 }
 
 // The count stands beside the title and the filter at the far end of the
@@ -112,11 +57,13 @@ func TestTheDetailNameIsSanitized(t *testing.T) {
 func TestTheFilterStandsAtTheEndOfTheHeading(t *testing.T) {
 	s := headedShell(150)
 	s.SetMainSubtitle("who has which relation to what")
-	s.SetMainDetail("Selected tuple", 80)
 	s.SetTop("", "", "64")
 	filter := ""
 	s.SetMainFilter(func(w int) string { return ansi.Truncate(filter, w, "…") })
-	list := func() string { return ansi.Cut(pane(s, 2), 0, 80) }
+	list := func() string {
+		head, _ := s.titleRow(s.mainTitle, lipgloss.NewStyle(), 80)
+		return ansi.Strip(hit.Strip(head))
+	}
 	const left = "Tuples  64  who has which relation to what"
 	field := " / filter" + strings.Repeat(" ", filterWidth-9)
 	if got := list(); got != left+strings.Repeat(" ", 80-len(left)-filterWidth)+field {
@@ -144,11 +91,9 @@ func TestTheFilterAlwaysHasRoom(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := headedShell(120)
 			s.SetMain(tc.title, "body")
-			s.SetMainDetail("Selected", tc.lw)
 			s.SetTop("", "", tc.meta)
 			s.SetMainFilter(func(w int) string { return ansi.Truncate(tc.filter, w, "…") })
-			head := pane(s, 2)
-			list := ansi.Cut(head, 0, tc.lw)
+			list := headingRow(s, tc.lw)
 			if !strings.Contains(list, "filter: a") || !strings.Contains(list, tc.title[:4]) {
 				t.Errorf("list heading = %q, want the filter and the start of the title", list)
 			}
@@ -156,8 +101,8 @@ func TestTheFilterAlwaysHasRoom(t *testing.T) {
 			if got, want := strings.Contains(list, tc.meta), tc.lw > 20; got != want {
 				t.Errorf("list heading = %q, count shown = %v, want %v", list, got, want)
 			}
-			if got := ansi.Cut(head, tc.lw, 200); got != "  Selected" {
-				t.Errorf("the detail's name moved: %q", got)
+			if got := lipgloss.Width(list); got > tc.lw {
+				t.Errorf("list heading = %q, %d cells in %d", list, got, tc.lw)
 			}
 		})
 	}
@@ -170,13 +115,10 @@ func TestTheCountStaysBesideTheTitle(t *testing.T) {
 	s := headedShell(120)
 	s.SetMainSubtitle(sub)
 	s.SetTop("", "", "10 tuples")
-	s.SetMainDetail("Selected tuple", 60)
-	list := func(w int) string { return strings.TrimRight(ansi.Cut(pane(s, 2), 0, w), " ") }
-	if got := list(60); got != "Tuples  10 tuples  "+sub {
+	if got := headingRow(s, 60); got != "Tuples  10 tuples  "+sub {
 		t.Errorf("room for both: %q", got)
 	}
-	s.SetMainDetail("Selected tuple", 30)
-	if got := list(30); got != "Tuples  10 tuples" {
+	if got := headingRow(s, 30); got != "Tuples  10 tuples" {
 		t.Errorf("no room for the tagline: %q", got)
 	}
 }
@@ -250,39 +192,5 @@ func TestTheHeadingStaysPutBehindADialog(t *testing.T) {
 		if got := pane(s, 2); got != "Tuples  / filter" {
 			t.Errorf("behind a dialog (%s): heading = %q", name, got)
 		}
-	}
-}
-
-// A detail's notes share its heading row, at the far end of its column. The
-// first that fits shows, so they are given longest first.
-func TestADetailsNoteStandsAtTheEndOfItsColumn(t *testing.T) {
-	s := headedShell(140)
-	w, _ := s.MainSize()
-	room := w - 42
-	title := "mapping.yaml"
-	both, short := "pgup/pgdn 1-9/99 · ctrl+t input payload", "ctrl+t input payload"
-	for _, tc := range []struct {
-		name, title, want string
-		notes             []string
-	}{
-		{"the first", title, both, []string{both, short}},
-		{"a shorter one", strings.Repeat("n", room-len(short)-2), short, []string{both, short}},
-		{"none fits", strings.Repeat("n", room-len(short)), "", []string{both, short}},
-		{"an empty one", title, "", []string{""}},
-	} {
-		s.SetMainDetail(tc.title, 40)
-		s.SetMainDetailNotes(tc.notes...)
-		want := tc.title
-		if tc.want != "" {
-			want += strings.Repeat(" ", room-lipgloss.Width(tc.title)-lipgloss.Width(tc.want)) + tc.want
-		}
-		if got := strings.TrimRight(ansi.Cut(pane(s, 2), 42, 300), " "); got != want {
-			t.Errorf("%s: heading = %q, want %q", tc.name, got, want)
-		}
-	}
-	// The next title starts without the last one's notes.
-	s.SetMainDetail(title, 40)
-	if got := strings.TrimRight(ansi.Cut(pane(s, 2), 42, 300), " "); got != title {
-		t.Errorf("heading = %q, want no note left over", got)
 	}
 }

@@ -63,9 +63,6 @@ type Shell struct {
 	mainSub   string
 	mainBody  string
 
-	detailTitle string // the detail's name, "" with none
-	detailListW int    // width of the list it stands beside, 0 when it is alone
-	detailNotes []string
 	mainFilter  func(w int) string
 	mainActions []widget.Button
 	mainHints   []string // action keys the heading shows when the footer cannot
