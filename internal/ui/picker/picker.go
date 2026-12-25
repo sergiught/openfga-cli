@@ -26,6 +26,9 @@ type Item struct {
 
 // Picker holds the rows and the cursor.
 type Picker struct {
+	// Note is a faint line under the rows, such as why there are none.
+	Note string
+
 	items  []Item
 	cursor int
 
@@ -187,6 +190,10 @@ func (p *Picker) lines(width int) (lines []string, items []int) {
 		for len(items) < len(lines) {
 			items = append(items, i)
 		}
+	}
+	if p.Note != "" {
+		lines = append(lines, lipgloss.NewStyle().Foreground(style.Faintc).Render(Clamp(p.Note, width)))
+		items = append(items, -1)
 	}
 	return lines, items
 }
