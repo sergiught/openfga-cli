@@ -97,7 +97,7 @@ func TestPanelKeepsTheErrorARebuiltFormDropped(t *testing.T) {
 
 // A field cuts a message wider than its row, so the panel has to keep it whole.
 func TestCutFieldErrorStaysInThePanel(t *testing.T) {
-	m := queryAt(t, 120, 40, true, "user:anne", "viewer", "document:roadmap", "true", "", "nonsense")
+	m := queryAt(t, 60, 40, true, "user:anne", "viewer", "document:roadmap", "true", "", "nonsense")
 	m = submitQuery(m)
 	msg := m.qform.FocusedError()
 	if ansi.StringWidth(msg)+4 <= m.queryFormWidth() {

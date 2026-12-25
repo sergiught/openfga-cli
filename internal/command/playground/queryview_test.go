@@ -40,14 +40,11 @@ func inMode(t *testing.T, w, h int, mode string, vals ...string) Model {
 	return m
 }
 
-// rightColumn is what stands right of the gutter, under the mode strip.
+// rightColumn is what stands under the fields: the answer and what follows.
 func rightColumn(m Model) string {
-	w, _ := m.contentSize()
-	rows := strings.Split(ansi.Strip(m.queryBody()), "\n")[2:]
-	for i, r := range rows {
-		rows[i] = strings.TrimRight(ansi.Cut(r, queryLeftWidth(w)+queryGutter, w), " ")
-	}
-	return strings.Join(rows, "\n")
+	rows := strings.Split(ansi.Strip(m.queryBody()), "\n")
+	at := slices.IndexFunc(rows, func(r string) bool { return strings.HasPrefix(strings.TrimSpace(r), contextToggle) })
+	return strings.Join(rows[at+1:], "\n")
 }
 
 func withAnswer(m Model, msg queryResultMsg) Model {
@@ -61,21 +58,12 @@ func TestQueryLayoutBySize(t *testing.T) {
 	for _, c := range []struct {
 		w, h int
 		wide bool
-	}{{90, 30, true}, {89, 30, false}, {160, 12, false}} {
-		m := atSize(t, c.w, c.h)
-		if got := m.wideQuery(); got != c.wide {
-			t.Errorf("%dx%d: wideQuery = %v, want %v", c.w, c.h, got, c.wide)
-		}
-		if got := strings.Contains(ansi.Strip(m.queryBody()), "can what"); got != c.wide {
-			t.Errorf("%dx%d: question drawn = %v, want %v", c.w, c.h, got, c.wide)
-		}
-	}
-}
-
-func TestQueryLeftWidth(t *testing.T) {
-	for w, want := range map[int]int{80: 32, 100: 40, 200: 44} {
-		if got := queryLeftWidth(w); got != want {
-			t.Errorf("queryLeftWidth(%d) = %d, want %d", w, got, want)
+	}{{150, 42, true}, {100, 30, true}, {89, 30, false}, {80, 24, false}, {60, 16, false}, {40, 10, false}, {160, 12, false}} {
+		for _, mode := range queryModes {
+			m := inMode(t, c.w, c.h, mode)
+			if got := m.wideQuery(); got != c.wide {
+				t.Errorf("%dx%d %s: sentence = %v, want %v", c.w, c.h, mode, got, c.wide)
+			}
 		}
 	}
 }
@@ -90,55 +78,11 @@ func TestStackedCheckKeepsItsShape(t *testing.T) {
 	}
 }
 
-func TestQueryDrawingFollowsTheFields(t *testing.T) {
-	m := inMode(t, 140, 34, "check", "user:anne", "", "")
-	right := rightColumn(m)
-	for _, want := range []string{"user:anne", "can what", "on what"} {
-		if !strings.Contains(right, want) {
-			t.Errorf("drawing lacks %q:\n%s", want, right)
-		}
-	}
-	if got := m.questionSentence(); got != "" {
-		t.Errorf("sentence of an unfinished question = %q, want none", ansi.Strip(got))
-	}
-	for _, half := range [][3]string{{"user:", "admin", "repo:x"}, {"user", "admin", "repo:x"}, {"user:anne", "admin", "repo:"}} {
-		m.qform.SetValues(half[:])
-		if got := m.questionSentence(); got != "" {
-			t.Errorf("sentence of %q = %q, want none", half, ansi.Strip(got))
-		}
-	}
-	if right := rightColumn(m); !strings.Contains(right, "repo:") || strings.Contains(right, "on what") {
-		t.Errorf("a half typed object should show as typed:\n%s", right)
-	}
-}
-
-func TestQuerySentenceAndAskedPart(t *testing.T) {
-	for _, c := range []struct {
-		mode     string
-		vals     []string
-		sentence string
-		drawn    string
-	}{
-		{"check", []string{"user:anne", "admin", "repo:x"}, "Does user:anne have admin on repo:x?", "repo:x"},
-		{"list-objects", []string{"user:anne", "admin", "repo"}, "On which repo does user:anne have admin?", "repo:?"},
-		{"list-users", []string{"user", "admin", "repo:x"}, "Which user has admin on repo:x?", "user:?"},
-		{"list-users", []string{"team#member", "admin", "repo:x"}, "Which team#member has admin on repo:x?", "team:?#member"},
-		{"list-relations", []string{"user:anne", "repo:x"}, "Which relations does user:anne have on repo:x?", " ? "},
-	} {
-		right := rightColumn(inMode(t, 140, 34, c.mode, c.vals...))
-		for _, want := range []string{c.sentence, c.drawn} {
-			if !strings.Contains(right, want) {
-				t.Errorf("%s %q lacks %q:\n%s", c.mode, c.vals, want, right)
-			}
-		}
-	}
-}
-
 func TestWideQueryProgressAndError(t *testing.T) {
 	m := inMode(t, 140, 34, "check", "user:anne", "admin", "repo:x")
 	m.queryPendingGen = 1
 	right := rightColumn(m)
-	if !strings.Contains(right, "asking…") || strings.Contains(right, "Does user:anne") {
+	if !strings.Contains(right, "asking…") {
 		t.Errorf("a sent query should say asking… alone:\n%s", right)
 	}
 	m.queryPendingGen = 0
@@ -178,7 +122,7 @@ func TestWideCheckAnswer(t *testing.T) {
 				t.Errorf("answer lacks %q:\n%s", want, right)
 			}
 		}
-		for _, not := range []string{"Result", " have admin", " has admin", "Does user:anne"} {
+		for _, not := range []string{"Result", "Does user:anne"} {
 			if strings.Contains(right, not) {
 				t.Errorf("answer should not say %q:\n%s", not, right)
 			}
@@ -214,12 +158,11 @@ func TestWideListAnswer(t *testing.T) {
 	}
 }
 
-// leftColumn is what stands left of the gutter, under the mode strip.
+// leftColumn is the rows under the mode strip.
 func leftColumn(m Model) []string {
-	w, _ := m.contentSize()
 	rows := strings.Split(ansi.Strip(m.queryBody()), "\n")[2:]
 	for i, r := range rows {
-		rows[i] = strings.TrimRight(ansi.Cut(r, 0, queryLeftWidth(w)), " ")
+		rows[i] = strings.TrimRight(r, " ")
 	}
 	return rows
 }
@@ -251,12 +194,12 @@ func TestWideRecent(t *testing.T) {
 	}
 	_, h := m.contentSize()
 	if left := leftColumn(m); len(left) != h-2 || !strings.Contains(left[len(left)-1], "user:") {
-		t.Errorf("Recent should fill the column and no more: %d rows of %d:\n%s", len(left), h-2, strings.Join(left, "\n"))
+		t.Errorf("Recent should fill the pane and no more: %d rows of %d:\n%s", len(left), h-2, strings.Join(left, "\n"))
 	}
 }
 
 func TestWideRecentGivesWayToContextFields(t *testing.T) {
-	m := inMode(t, 140, 19, "check")
+	m := inMode(t, 140, 16, "check")
 	m.history = []histEntry{{mode: "check", vals: [3]string{"user:anne", "reader", "doc:new"}}}
 	m.qShowContext = true
 	m.rebuildQueryForm()
@@ -527,32 +470,7 @@ func TestRecentRowIsTheNotationInColour(t *testing.T) {
 	}
 }
 
-// arrowRow is the row of the drawing that the arrow is on.
-func arrowRow(m Model) string { return strings.Split(rightColumn(m), "\n")[2] }
-
 var annes = [3]string{"user:anne", "admin", "repo:x"}
-
-func TestArrowFollowsTheAnswer(t *testing.T) {
-	check := inMode(t, 140, 34, "check", annes[:]...)
-	list := inMode(t, 140, 34, "list-objects", "user:anne", "admin", "repo")
-	listed := [3]string{"user:anne", "admin", "repo"}
-	for _, c := range []struct {
-		name      string
-		m         Model
-		line, tip string
-	}{
-		{"unanswered", check, "─", "▶"},
-		{"allowed", withAnswer(check, queryResultMsg{vals: annes, ok: true}), "━", "▶"},
-		{"denied", withAnswer(check, queryResultMsg{vals: annes}), "╌", "✗"},
-		{"found", withAnswer(list, queryResultMsg{vals: listed, lines: []string{"repo:one"}}), "━", "▶"},
-		{"found none", withAnswer(list, queryResultMsg{vals: listed}), "╌", "✗"},
-		{"error", withAnswer(check, queryResultMsg{vals: annes, err: errors.New("no")}), "─", "▶"},
-	} {
-		if got := arrowRow(c.m); !strings.Contains(got, strings.Repeat(c.line, 3)+" ") || !strings.Contains(got, c.line+c.tip) {
-			t.Errorf("%s: arrow = %q, want %s…%s", c.name, got, c.line, c.tip)
-		}
-	}
-}
 
 func TestWideListAnswerRows(t *testing.T) {
 	for _, c := range []struct {
@@ -608,8 +526,7 @@ func TestWideCheckGrantedByTheTupleItself(t *testing.T) {
 		if got := strings.Contains(right, granted); got != c.exact {
 			t.Errorf("%s: says granted = %v, want %v:\n%s", c.name, got, c.exact, right)
 		}
-		// The path's rows name the user a second time under the drawing.
-		if got := strings.Count(right, "user:anne") > 1; got == c.exact {
+		if got := strings.Contains(right, "user:anne"); got == c.exact {
 			t.Errorf("%s: path drawn = %v:\n%s", c.name, got, right)
 		}
 		// In one column there is no drawing to stand in for the path.
@@ -672,9 +589,6 @@ func onScreen(t *testing.T, step string, m Model, want bool) {
 		t.Errorf("%s: answer shown = %v, want %v:\n%s", step, got, want, right)
 	}
 	ok := want && m.result.err == nil
-	if got := strings.Contains(arrowRow(m), "━"); got != ok {
-		t.Errorf("%s: arrow coloured = %v, want %v", step, got, ok)
-	}
 	if got := m.queryWhyReady(); got != ok {
 		t.Errorf("%s: w ready = %v, want %v", step, got, ok)
 	}
@@ -800,9 +714,9 @@ func TestLongListSaysHowManyItLeftOut(t *testing.T) {
 			t.Errorf("%dx%d: ⋯ %s more, with %d of %d shown", c.w, c.h, got[1], shown, c.n)
 		}
 		if m.wideQuery() {
-			rows := strings.Split(rightColumn(m), "\n")
+			rows := strings.Split(body, "\n")
 			_, h := m.contentSize()
-			if len(rows) != h-2 || !more.MatchString(rows[len(rows)-1]) {
+			if len(rows) != h || !more.MatchString(rows[len(rows)-1]) {
 				t.Errorf("%dx%d: want the count on the last row:\n%s", c.w, c.h, body)
 			}
 		}
@@ -840,8 +754,7 @@ func TestWideUsersetIsNotTheTupleItself(t *testing.T) {
 		vals := [3]string{c.user, "viewer", "document:1"}
 		m := withAnswer(inMode(t, 140, 34, "check", vals[:]...), queryResultMsg{vals: vals, ok: true, path: &p})
 		right := rightColumn(m)
-		// The path's rows name the user a second time under the drawing.
-		if strings.Contains(right, "exact tuple") || strings.Count(right, c.user) < 2 {
+		if strings.Contains(right, "exact tuple") || !strings.Contains(right, c.user) {
 			t.Errorf("%s: want the path drawn and no exact tuple:\n%s", c.name, right)
 		}
 	}
@@ -870,7 +783,7 @@ func verdictOf(m Model) assertOneMsg {
 	return assertOneMsg{storeID: m.storeID, modelID: m.assertModelID, gen: m.assertGen, result: assertResult{ran: true, got: true, ms: 7}}
 }
 
-// draws checks that the right column is about want and not other.
+// draws checks that what is under the fields is about want and not other.
 func draws(t *testing.T, step string, m Model, want, other string) {
 	t.Helper()
 	if right := rightColumn(m); !strings.Contains(right, want) || strings.Contains(right, other) {
@@ -886,7 +799,7 @@ func TestWideAssertionShowsItsOwnQuestion(t *testing.T) {
 	if words := strings.Join(strings.Fields(rightColumn(m)), " "); !strings.Contains(words, "Does "+whyUser) {
 		t.Errorf("no sentence of the assertion:\n%s", words)
 	}
-	if strings.Contains(rightColumn(m), "ALLOWED") || strings.Contains(arrowRow(m), "━") {
+	if strings.Contains(rightColumn(m), "ALLOWED") {
 		t.Errorf("answered before the check landed:\n%s", rightColumn(m))
 	}
 
@@ -946,10 +859,14 @@ func TestWideFieldsDecideOnceTheAssertionIsLeft(t *testing.T) {
 	edit := m
 	edit.enterQueryEdit()
 	onScreen(t, "typing", edit, false)
-	draws(t, "typing", edit, "user:typed", whyUser)
+	if body := ansi.Strip(edit.queryBody()); !strings.Contains(body, "user:typed") || strings.Contains(body, whyUser) {
+		t.Errorf("typing: the fields should decide:\n%s", body)
+	}
 
 	nm, _ := m.rerunHistory(histEntry{mode: "check", vals: annes})
-	draws(t, "another run", nm.(Model), "repo:x", "document:roadmap")
+	if body := ansi.Strip(nm.(Model).queryBody()); !strings.Contains(body, "repo:x") || strings.Contains(body, "document:roadmap") {
+		t.Errorf("another run: the assertion should be gone:\n%s", body)
+	}
 }
 
 // A check the user sends while an assertion is explained takes over the result:
@@ -1014,5 +931,134 @@ func TestTypingEndsTheExplaining(t *testing.T) {
 	if !m.editing || !m.wideQuery() {
 		t.Fatalf("editing=%v wide=%v", m.editing, m.wideQuery())
 	}
-	draws(t, "widened while typing", m, "user:typed", whyUser)
+	if body := ansi.Strip(m.queryBody()); !strings.Contains(body, "user:typed") || strings.Contains(body, whyUser) {
+		t.Errorf("widened while typing: the fields should decide:\n%s", body)
+	}
+}
+
+func TestSentenceReadsInOrderUnderTheModes(t *testing.T) {
+	said := map[string]string{
+		"check":          `Does +user:anne +have +admin +on +repo:x +\?`,
+		"list-objects":   `user:anne +has +admin +on which +repo +\?`,
+		"list-users":     `Which +user +has +admin +on +repo:x +\?`,
+		"list-relations": `What does +user:anne +have on +repo:x +\?`,
+	}
+	vals := map[string][]string{
+		"check":          {"user:anne", "admin", "repo:x"},
+		"list-objects":   {"user:anne", "admin", "repo"},
+		"list-users":     {"user", "admin", "repo:x"},
+		"list-relations": {"user:anne", "repo:x"},
+	}
+	base := atSize(t, 150, 42)
+	for _, size := range [][2]int{{150, 42}, {100, 30}} {
+		sm, _ := base.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		for _, mode := range queryModes {
+			m := sm.(Model)
+			m.setQueryMode(slices.Index(queryModes, mode))
+			m.qform.SetValues(vals[mode])
+			rows := strings.Split(ansi.Strip(m.queryBody()), "\n")
+			if !regexp.MustCompile(said[mode]).MatchString(strings.ReplaceAll(rows[3], "┃", " ")) {
+				t.Errorf("%v %s: sentence = %q", size, mode, rows[3])
+			}
+			// Each heading stands over its own field.
+			labels, _ := queryLabels(mode, m.graph)
+			at := 0
+			for i := range queryFieldCount(mode) {
+				next := strings.Index(rows[2][at:], labels[i])
+				if next < 0 {
+					t.Fatalf("%v %s: headings = %q", size, mode, rows[2])
+				}
+				at += next
+				m.View()
+				r, ok := m.sh.Regions().Find("field:query:" + itoa(i))
+				bx, _ := m.sh.MainBodyOrigin()
+				if col := bx + lipgloss.Width(rows[2][:at]); !ok || col < r.X || col+len(labels[i]) > r.X+r.W {
+					t.Errorf("%v %s: %q at %d is not over its field %+v", size, mode, labels[i], col, r)
+				}
+			}
+		}
+	}
+}
+
+func TestSentenceGivesTheObjectTheMost(t *testing.T) {
+	for _, w := range []int{90, 100, 150, 220} {
+		m := atSize(t, w, 42)
+		cw, _ := m.sh.MainSize()
+		got := m.sentenceWidths(cw)
+		if len(got) != 3 || got[2] <= got[0] || got[0] <= got[1] {
+			t.Errorf("%d: widths = %v", w, got)
+		}
+	}
+}
+
+func TestLongValueKeepsItsCursorInTheField(t *testing.T) {
+	long := "repo:" + strings.Repeat("x", 80) + "end"
+	m := inMode(t, 100, 30, "check", "user:anne", "admin", long)
+	m.enterQueryEdit()
+	m.qform.FocusIndex(2)
+	rows := strings.Split(ansi.Strip(m.queryBody()), "\n")
+	w, _ := m.contentSize()
+	if !strings.Contains(rows[3], "end") || !strings.Contains(rows[3], "user:anne") || lipgloss.Width(rows[3]) > w {
+		t.Errorf("sentence = %q", rows[3])
+	}
+}
+
+func TestPressingARecentQuestionAsksItAgain(t *testing.T) {
+	m := inMode(t, 150, 42, "check")
+	m.history = []histEntry{
+		{mode: "check", vals: [3]string{"user:anne", "reader", "doc:new"}},
+		{mode: "list-objects", vals: [3]string{"user:bob", "owner", "doc"}},
+	}
+	for _, editing := range []bool{false, true} {
+		at := m
+		if editing {
+			at.enterQueryEdit()
+		}
+		got := clickID(t, at, "do:recent:1")
+		if queryModes[got.qmode] != "list-objects" || got.qform.Values()[0] != "user:bob" || got.queryPendingGen == 0 || got.editing {
+			t.Errorf("editing %v: mode %s, fields %q, sent %v, editing %v", editing, queryModes[got.qmode], got.qform.Values(), got.queryPendingGen != 0, got.editing)
+		}
+		m.setQueryMode(0)
+	}
+}
+
+func TestQueryFocusedFieldShowsAtEverySize(t *testing.T) {
+	base := atSize(t, 150, 42)
+	for _, size := range [][2]int{{150, 42}, {100, 30}, {80, 24}, {60, 16}, {40, 10}} {
+		sm, _ := base.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		for _, mode := range queryModes {
+			m := sm.(Model)
+			m.setQueryMode(slices.Index(queryModes, mode))
+			m.enterQueryEdit()
+			labels, _ := queryLabels(mode, m.graph)
+			for i := range queryFieldCount(mode) {
+				m.qform.FocusIndex(i)
+				body := ansi.Strip(m.queryBody())
+				w, h := m.contentSize()
+				if lipgloss.Width(body) > w || lipgloss.Height(body) > h {
+					t.Errorf("%v %s: body %dx%d, pane %dx%d", size, mode, lipgloss.Width(body), lipgloss.Height(body), w, h)
+				}
+				m.View()
+				if _, ok := m.sh.Regions().Find("field:query:" + itoa(i)); !ok {
+					t.Errorf("%v %s: %s is off the screen:\n%s", size, mode, labels[i], seen(m))
+				}
+			}
+		}
+	}
+}
+
+func TestPressingACompletionUnderTheSentenceFillsTheField(t *testing.T) {
+	m := inMode(t, 150, 42, "check")
+	m.graph = *dslGraph(t, groupModel)
+	m.setQueryMode(0)
+	m.enterQueryEdit()
+	m.qform.FocusIndex(1)
+	m, _ = send(t, m, key("v"))
+	m.View()
+	if _, ok := m.sh.Regions().Find("fill:query:0"); !ok {
+		t.Fatalf("nothing to press under the sentence:\n%s", seen(m))
+	}
+	if got := clickID(t, m, "fill:query:0").qform.Values()[1]; got != "viewer" {
+		t.Errorf("relation = %q, want viewer", got)
+	}
 }

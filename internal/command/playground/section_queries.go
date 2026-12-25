@@ -121,12 +121,12 @@ func (m Model) queryLayout() (body string, formTop int) {
 	for i := range segs {
 		segs[i] = hit.Mark("do:mode:"+strconv.Itoa(i), segs[i])
 	}
-	strip := queryModeIndent + strings.Join(segs, queryModeGap)
-
 	w, h := m.sh.MainSize()
 	if m.wideQuery() {
-		return strip + "\n\n" + m.queryColumns(h-2), 2
+		// The first tab starts where the sentence does.
+		return strings.Join(segs, queryModeGap) + "\n\n" + m.sentenceView(w, h-2), 2
 	}
+	strip := queryModeIndent + strings.Join(segs, queryModeGap)
 	if m.queryStripNarrow() {
 		// Too narrow for every tab: the active one whole, with cues that more
 		// modes sit either side (tab / shift+tab outside the fields, or a click
@@ -135,6 +135,7 @@ func (m Model) queryLayout() (body string, formTop int) {
 		strip = hit.Mark("do:mode:prev", cue.Render(icons.ASCII("‹"))) + segs[m.qmode] +
 			hit.Mark("do:mode:next", cue.Render(icons.ASCII("›")))
 	}
+	m.qform.SetSentence(nil, nil)
 	// The form's natural height, to tell whether everything fits at once.
 	m.qform.SetHeight(1 << 20)
 	nat := strings.Count(m.qform.View(), "\n") + 1
@@ -489,6 +490,14 @@ func queriesPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
 			n, _ := strconv.Atoi(arg)
 			m.setQueryMode(n)
 		}
+	case kind == "do" && name == "recent":
+		n, err := strconv.Atoi(arg)
+		if err != nil || n >= len(m.history) {
+			return handled(m, nil)
+		}
+		m.editing = false
+		m.qform.Blur()
+		return handled(m.rerunHistory(m.history[n]))
 	case kind == "do" && name == "path":
 		m.setResPathOnly(arg == "acl")
 	default:

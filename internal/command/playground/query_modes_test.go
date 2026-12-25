@@ -43,7 +43,7 @@ func TestQueryModeInUseIsFilled(t *testing.T) {
 	}
 }
 
-// The first mode drawn must start in the same column as the fields below it:
+// Over stacked fields, the first mode drawn must start in the same column as the fields below it:
 // its name over their labels and what is typed in them.
 func TestQueryModeStripAlignedWithFields(t *testing.T) {
 	column := func(row, text string) int {
@@ -53,7 +53,7 @@ func TestQueryModeStripAlignedWithFields(t *testing.T) {
 		}
 		return lipgloss.Width(before)
 	}
-	for _, size := range [][2]int{{140, 34}, {109, 34}, {80, 24}, {76, 24}} {
+	for _, size := range [][2]int{{89, 34}, {80, 24}, {76, 24}, {60, 16}} {
 		for i, mode := range queryModes {
 			m := atSize(t, size[0], size[1])
 			m.setQueryMode(i)

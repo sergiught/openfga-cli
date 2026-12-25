@@ -262,7 +262,8 @@ func buildQueryForm(mode string, w int, showContext bool, g fga.Graph) *field.Fo
 	}
 	f := field.NewForm(fields...)
 	f.SetWidth(w)
-	f.SetResting("enter to type")
+	// No words: only the bar on the field enter goes to.
+	f.SetResting(" ")
 	f.SetName("query")
 	return f
 }

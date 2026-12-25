@@ -309,12 +309,6 @@ func (m Model) sectionBody() string {
 	return m.ui().body(m, w, h)
 }
 
-// narrowPaneBelow is the main-pane width under which Tuple Queries has no room
-// for its wide layout.
-const narrowPaneBelow = 80
-
-func narrowPane(w int) bool { return w < narrowPaneBelow }
-
 // tupleParts renders "user relation object", each part in its colour.
 func tupleParts(user, relation, object string) string {
 	return viz.Fg(style.TupleUser, safeText(user)) + " " +

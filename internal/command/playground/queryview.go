@@ -1,88 +1,119 @@
 package playground
 
 import (
+	"strconv"
 	"strings"
 
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
-// queryGutter is the blank cells between Tuple Queries' two columns.
-const queryGutter = 4
+// sentenceWindow is the narrowest window that reads the question as one line.
+const sentenceWindow = 90
 
-// wideQuery reports whether Tuple Queries has room for two columns: the fields
-// on the left and the question they ask on the right.
-func (m Model) wideQuery() bool {
-	w, h := m.sh.MainSize()
-	return !narrowPane(w) && h >= 11
+// runPlace is the cells left free at the end of the sentence.
+const runPlace = 9
+
+// sentenceMin is the narrowest each field of the sentence gets on average.
+const sentenceMin = 16
+
+// querySentence is each mode's question, as the words around its fields.
+var querySentence = map[string][]string{
+	"check":          {"Does ", " have ", " on ", " ?"},
+	"list-objects":   {"", " has ", " on which ", " ?"},
+	"list-users":     {"Which ", " has ", " on ", " ?"},
+	"list-relations": {"What does ", " have on ", " ?"},
 }
 
-// queryLeftWidth is the fields' column in a pane w cells wide.
-func queryLeftWidth(w int) int { return min(max(w*2/5, 32), 44) }
+// sentenceWidths is how wide each field of the current mode's sentence is in a
+// pane w cells wide, or nil where the sentence does not fit and the fields
+// stack. The object gets the most and the relation the least.
+func (m Model) sentenceWidths(w int) []int {
+	mode := queryModes[m.qmode]
+	shares := []int{6, 5, 8}
+	if mode == "list-relations" {
+		shares = []int{6, 8}
+	}
+	room, total := w-runPlace, 0
+	for _, word := range querySentence[mode] {
+		room -= len(word)
+	}
+	for _, s := range shares {
+		total += s
+	}
+	if _, h := m.sh.MainSize(); m.width < sentenceWindow || h < 11 || room < sentenceMin*len(shares) {
+		return nil
+	}
+	widths, left := make([]int, len(shares)), room
+	for i, s := range shares[:len(shares)-1] {
+		widths[i] = room * s / total
+		left -= widths[i]
+	}
+	widths[len(widths)-1] = left
+	return widths
+}
 
-// queryFormWidth is the width the query form is built for. It leaves a small
-// margin for the fields' own focus accent so they don't touch the edge of
-// their column or get clipped.
+// wideQuery reports whether Tuple Queries reads as a sentence.
+func (m Model) wideQuery() bool {
+	w, _ := m.sh.MainSize()
+	return m.sentenceWidths(w) != nil
+}
+
+// queryFormWidth is the width the query form is built for.
 func (m Model) queryFormWidth() int {
 	w, _ := m.sh.MainSize()
-	if m.wideQuery() {
-		w = queryLeftWidth(w)
-	}
-	return max(w-2, 1)
+	return max(w, 1)
 }
 
-// queryColumns is the two columns under the mode strip, at most rows high.
-func (m Model) queryColumns(rows int) string {
-	w, _ := m.sh.MainSize()
-	lw := queryLeftWidth(w)
-	rw := w - lw - queryGutter
-	left := m.queryFields(lw, rows)
-	drawn := m.questionView(rw)
-	right := append(strings.Split(drawn, "\n"), "")
-	right = append(right, strings.Split(m.answerView(rw, rows-len(right), m.fieldErrorOn(strings.Join(left, "\n"))), "\n")...)
-
-	out := make([]string, min(max(len(left), len(right)), rows))
-	for i := range out {
-		var l, r string
-		if i < len(left) {
-			l = left[i]
-		}
-		if i < len(right) {
-			r = right[i]
-		}
-		if r != "" {
-			l += strings.Repeat(" ", lw-lipgloss.Width(l)+queryGutter) + r
-		}
-		out[i] = l
-	}
-	return strings.Join(out, "\n")
-}
-
-// queryFields is the left column: the form, then the recent questions in the
-// rows it leaves.
-func (m Model) queryFields(w, rows int) []string {
+// sentenceView is the question as a sentence, then its answer and the recent
+// questions in the rows left, at most w by rows.
+func (m Model) sentenceView(w, rows int) string {
+	m.qform.SetSentence(querySentence[queryModes[m.qmode]], m.sentenceWidths(w))
 	m.qform.SetHeight(rows)
 	out := strings.Split(m.qform.View(), "\n")
-	// The blank row the form may lack, then the label and at least one question.
-	gap := m.queryFormGap()
-	if room := rows - len(out) - gap; len(m.history) > 0 && room >= 2 {
+	onForm := m.fieldErrorOn(strings.Join(out, "\n"))
+	if gap := m.queryFormGap(); len(out)+gap < rows {
 		out = append(out, make([]string, gap)...)
-		out = append(out, style.SubLabel("Recent", w, style.Faintc))
-		shown := m.history[:min(len(m.history), room-1)]
-		markW := 0
-		for _, h := range shown {
-			markW = max(markW, lipgloss.Width(h.mark()))
-		}
-		for _, h := range shown {
-			mark := h.mark()
-			out = append(out, strings.Repeat(" ", markW-lipgloss.Width(mark))+mark+" "+histRow(h))
+	}
+	if said := m.questionSentence(); said != "" && len(out)+2 < rows {
+		out = append(out, ansi.Truncate(said, w, "…"), "")
+	}
+	room := rows - len(out)
+	if room <= 0 {
+		return clip(out, w, rows)
+	}
+	// The answer comes first; Recent keeps a third of the rows where it can.
+	reserve := 0
+	if len(m.history) > 0 && room >= 6 {
+		reserve = min(len(m.history)+2, room/3)
+	}
+	if answer := m.answerView(w, room-reserve, onForm); answer != "" {
+		out = append(out, strings.Split(answer, "\n")...)
+		if len(m.history) > 0 {
+			out = append(out, "")
 		}
 	}
-	for i := range out {
-		out[i] = ansi.Truncate(out[i], w, "…")
+	// The label and at least one question.
+	if left := rows - len(out); len(m.history) > 0 && left >= 2 {
+		out = append(out, m.recentRows(min(len(m.history), left-1))...)
+	}
+	return clip(out, w, rows)
+}
+
+// recentRows is the newest n questions under their label, each pressable.
+func (m Model) recentRows(n int) []string {
+	out := []string{style.Faint.Render("Recent")}
+	markW := 0
+	for _, h := range m.history[:n] {
+		markW = max(markW, lipgloss.Width(h.mark()))
+	}
+	for i, h := range m.history[:n] {
+		mark := h.mark()
+		out = append(out, hit.Mark("do:recent:"+strconv.Itoa(i), strings.Repeat(" ", markW-lipgloss.Width(mark))+mark+" "+histRow(h)))
 	}
 	return out
 }
@@ -109,74 +140,11 @@ func askedType(s string) (string, bool) {
 	return typ + ":?", true
 }
 
-// explaining reports whether the right column is about the assertion `w` came
-// from and not about the fields, which hold what the user typed: in two columns,
+// explaining reports whether the answer is about the assertion `w` came from
+// and not about the fields, which hold what the user typed: beside the sentence,
 // from `w` until its tree opens, while no field has the keyboard.
 func (m Model) explaining() bool {
 	return m.resFromAssert && !m.editing && !m.showRes && m.wideQuery() && m.qmode == 0
-}
-
-// askedParts is the user, relation and object of the question on screen: what
-// the fields hold, or the assertion's own while it is explained.
-func (m Model) askedParts() (user, relation, object string) {
-	var vals [3]string
-	if m.explaining() {
-		vals = m.result.vals
-	} else {
-		copy(vals[:], m.qform.Values())
-	}
-	user, relation, object = queryParts(queryModes[m.qmode], vals)
-	return strings.TrimSpace(user), strings.TrimSpace(relation), strings.TrimSpace(object)
-}
-
-// drawnParts is the question as it is drawn. A part is open while it is empty
-// or half typed; the part a list query asks for shows "?".
-func (m Model) drawnParts() (user, relation, object viz.Part) {
-	mode := queryModes[m.qmode]
-	u, r, o := m.askedParts()
-	word := func(s, empty string) viz.Part {
-		if s == "" {
-			return viz.Part{Text: empty, Open: true}
-		}
-		return viz.Part{Text: s}
-	}
-	id := func(s, empty string) viz.Part {
-		p := word(s, empty)
-		_, name, _ := strings.Cut(s, ":")
-		p.Open = name == ""
-		return p
-	}
-	// A bare type is all there is to say of the part asked for.
-	asked := func(s, empty string) viz.Part {
-		if text, ok := askedType(s); ok {
-			return viz.Part{Text: text}
-		}
-		return id(s, empty)
-	}
-	user, relation, object = id(u, "who"), word(r, "can what"), id(o, "on what")
-	switch mode {
-	case "list-objects":
-		object = asked(o, "on what")
-	case "list-users":
-		user = asked(u, "who")
-	case "list-relations":
-		relation = viz.Part{Text: "?"}
-	}
-	return user, relation, object
-}
-
-// questionView draws the question on screen, w cells wide, with its
-// answer on the arrow.
-func (m Model) questionView(w int) string {
-	user, relation, object := m.drawnParts()
-	verdict := viz.Unanswered
-	if m.answerShown() {
-		verdict = viz.No
-		if answeredYes(m.result) {
-			verdict = viz.Yes
-		}
-	}
-	return viz.Question(user, relation, object, verdict, w)
 }
 
 // answerShown reports whether the screen shows a finished answer, not an error,
@@ -210,25 +178,17 @@ func (m Model) fieldsAsk(r queryResultMsg) bool {
 	return err == nil && sameContext(qctx, r.qctx)
 }
 
-// questionSentence is the question in words, or "" while a part of it is open.
+// questionSentence is the question of an explained assertion in words, or ""
+// when the fields themselves say what is asked.
 func (m Model) questionSentence() string {
-	if u, r, o := m.drawnParts(); u.Open || r.Open || o.Open {
+	if !m.explaining() {
 		return ""
 	}
-	user, relation, object := m.askedParts()
-	user = viz.Bold(style.TupleUser, safeText(user))
-	relation = viz.Bold(style.TupleRelation, safeText(relation))
-	object = viz.Bold(style.TupleObject, safeText(object))
+	v := m.result.vals
 	say := func(s string) string { return viz.Fg(style.Muted, s) }
-	switch queryModes[m.qmode] {
-	case "list-objects":
-		return say("On which ") + object + say(" does ") + user + say(" have ") + relation + say("?")
-	case "list-users":
-		return say("Which ") + user + say(" has ") + relation + say(" on ") + object + say("?")
-	case "list-relations":
-		return say("Which relations does ") + user + say(" have on ") + object + say("?")
-	}
-	return say("Does ") + user + say(" have ") + relation + say(" on ") + object + say("?")
+	return say("Does ") + viz.Bold(style.TupleUser, safeText(v[0])) +
+		say(" have ") + viz.Bold(style.TupleRelation, safeText(v[1])) +
+		say(" on ") + viz.Bold(style.TupleObject, safeText(v[2])) + say("?")
 }
 
 // fieldErrorOn reports whether form, the fields as drawn, already says the

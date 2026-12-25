@@ -681,15 +681,17 @@ type Form struct {
 	fields    []*Field
 	focus     int
 	completed bool
-	blurred   bool   // no field has the keyboard, so none draws as focused
-	width     int    // content width of the labels
-	height    int    // maximum rendered rows; 0 means unconstrained
-	visible   []bool // per-field visibility; nil means every field is visible
-	offers    bool   // some field has offered completions; every field then gets a note row
-	resting   string // the hint on a blurred form's focused field; "" means no mark
-	drawn     []int  // the field on each row of the last View, -1 for none
-	name      string // names the regions; "" draws none
-	rowFirst  int    // the first of rowN fields drawn side by side
+	blurred   bool     // no field has the keyboard, so none draws as focused
+	width     int      // content width of the labels
+	height    int      // maximum rendered rows; 0 means unconstrained
+	visible   []bool   // per-field visibility; nil means every field is visible
+	offers    bool     // some field has offered completions; every field then gets a note row
+	resting   string   // the hint on a blurred form's focused field; "" means no mark
+	drawn     []int    // the field on each row of the last View, -1 for none
+	name      string   // names the regions; "" draws none
+	words     []string // the words of SetSentence
+	widths    []int    // the width of each field of SetSentence; nil stacks them
+	rowFirst  int      // the first of rowN fields drawn side by side
 	rowN      int
 	start     int  // the first row of the last View
 	pinned    bool // the window stays at held and does not follow the focus
@@ -717,6 +719,9 @@ func (f *Form) resize() {
 		w := f.width
 		if f.inRow(i) {
 			w = f.columnWidth()
+		}
+		if i < len(f.widths) {
+			w = f.widths[i]
 		}
 		fl.setWidth(w)
 	}
@@ -1278,7 +1283,15 @@ func (f *Form) stack() stacked {
 	inputEnds := make([]int, len(f.fields))
 	var lines []string
 	var owners []int
-	for i := 0; i < len(f.fields); {
+	first := len(f.widths)
+	if first > 0 {
+		block, owner := f.sentence()
+		for j := range first {
+			blocks[j], labelRows[j], inputEnds[j] = block, 1, 2
+		}
+		lines, owners = block, owner
+	}
+	for i := first; i < len(f.fields); {
 		n, w := 1, f.width
 		if i == f.rowFirst && f.inRow(i) {
 			n, w = min(f.rowN, len(f.fields)-i), f.columnWidth()

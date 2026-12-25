@@ -55,50 +55,37 @@ func restQueryAt(t *testing.T, w, h int) Model {
 	return press(t, sizedModel(t, w, h), "6")
 }
 
-// onField is the cell of field i's label, found in the fields' own column: the
-// question drawn beside the fields has the labels' words too.
+// onField is the cell of field i's label, over where its text starts.
 func onField(t *testing.T, m Model, i int) (x, y int) {
 	t.Helper()
-	label := []string{"User", "Relation", "Object"}[i]
-	bx, _ := m.sh.MainBodyOrigin()
-	screen := ansi.Strip(m.View().Content)
-	for y, line := range strings.Split(screen, "\n") {
-		body := ansi.TruncateLeft(line, bx, "")
-		if strings.HasPrefix(body, "┃ "+label) || strings.HasPrefix(body, "  "+label) {
-			return bx + 2, y
-		}
+	seen(m)
+	r, ok := m.sh.Regions().Find("field:query:" + itoa(i))
+	if !ok {
+		t.Fatalf("no field %d on screen:\n%s", i, seen(m))
 	}
-	t.Fatalf("no %s field on screen:\n%s", label, screen)
-	return 0, 0
+	return r.X + 2, r.Y
 }
 
-// labelRow is the drawn row holding text, as plain text.
-func labelRow(t *testing.T, m Model, text string) string {
-	t.Helper()
-	_, y := screenAt(t, m, text)
-	return strings.Split(ansi.Strip(m.View().Content), "\n")[y]
-}
-
-// The sizes are the wide layout, the roomy single column and the tight one.
+// The sizes are the sentence, the roomy single column and the tight one.
 var querySizes = [][2]int{{110, 32}, {62, 32}, {70, 20}}
 
-func TestQueryAtRestSaysWhereEnterTypes(t *testing.T) {
+// inputRow is the drawn row of field i's input.
+func inputRow(t *testing.T, m Model, i int) string {
+	t.Helper()
+	_, y := onField(t, m, i)
+	return strings.Split(ansi.Strip(m.View().Content), "\n")[y+1]
+}
+
+func TestQueryAtRestMarksTheFieldEnterTypesIn(t *testing.T) {
 	for _, size := range querySizes {
 		m := restQueryAt(t, size[0], size[1])
-		if row := labelRow(t, m, "User"); !strings.Contains(row, "enter to type") {
-			t.Fatalf("%v: User does not say how to type:\n%s", size, m.View().Content)
+		if row := inputRow(t, m, 0); !strings.Contains(row, "┃") {
+			t.Fatalf("%v: User has no bar:\n%s", size, seen(m))
 		}
-		_, userY := screenAt(t, m, "User")
-		ux, _ := screenAt(t, m, "User")
-		if got := ansi.Strip(m.View().Content); !strings.Contains(strings.Split(got, "\n")[userY], "┃ User") {
-			t.Fatalf("%v: User has no bar:\n%s", size, got)
-		}
+		ux, userY := onField(t, m, 0)
 		editing := press(t, m, "enter")
-		if x, y := screenAt(t, editing, "User"); x != ux || y != userY {
+		if x, y := onField(t, editing, 0); x != ux || y != userY {
 			t.Errorf("%v: enter moved User from %d,%d to %d,%d", size, ux, userY, x, y)
-		}
-		if strings.Contains(ansi.Strip(editing.View().Content), "enter to type") {
-			t.Errorf("%v: the hint stays while typing", size)
 		}
 		if rest, typing := strings.Count(m.queryBody(), "\n"), strings.Count(editing.queryBody(), "\n"); rest != typing {
 			t.Errorf("%v: rows at rest %d, typing %d", size, rest, typing)
@@ -108,14 +95,14 @@ func TestQueryAtRestSaysWhereEnterTypes(t *testing.T) {
 
 func TestQueryMarkStaysOnTheFieldThatWasLeft(t *testing.T) {
 	m := press(t, press(t, press(t, restQueryAt(t, 110, 32), "enter"), "down"), "esc")
-	_, y := onField(t, m, 1)
-	if row := strings.Split(ansi.Strip(m.View().Content), "\n")[y]; !strings.Contains(row, "┃ Relation") || !strings.Contains(row, "enter to type") {
+	x, _ := onField(t, m, 1)
+	if row := inputRow(t, m, 1); !strings.HasPrefix(ansi.Cut(row, x-2, x-1), "┃") {
 		t.Fatalf("the mark should be on Relation: %q", row)
 	}
 	// Another mode's form at rest marks a field too.
 	m = press(t, m, "tab")
-	if !strings.Contains(ansi.Strip(m.View().Content), "enter to type") {
-		t.Fatalf("no mark after switching mode:\n%s", m.View().Content)
+	if !strings.Contains(seen(m), "┃") {
+		t.Fatalf("no mark after switching mode:\n%s", seen(m))
 	}
 }
 
