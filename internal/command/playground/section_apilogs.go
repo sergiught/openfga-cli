@@ -21,8 +21,8 @@ func apiLogActions() []action {
 		moveRows("↑↓ / j k", "select request"),
 		moveRows("pgup/pgdn g/G home/end", "page / jump the list"),
 		{key: "tab", label: "section", name: "Next detail section", words: "headers body request response", help: [2]string{"tab / shift+tab", "cycle detail section"}, panelKey: true, on: onSelected, when: func(m Model) bool { return !m.narrowList() }},
-		{key: "J", shown: "J/K", label: "scroll", name: "Scroll the detail down", help: [2]string{"J / K", "scroll section down / up"}, panelKey: true, on: onSelected, when: func(m Model) bool { return !m.narrowList() }},
-		{key: "K", name: "Scroll the detail up", panelKey: true, on: onSelected, when: func(m Model) bool { return !m.narrowList() }},
+		{key: "J", shown: "J/K", label: "scroll", name: "Scroll the detail down", help: [2]string{"J / K", "scroll section down / up"}, panelKey: true, on: onSelected, when: apiLogDetailScrolls},
+		{key: "K", name: "Scroll the detail up", panelKey: true, on: onSelected, when: apiLogDetailScrolls},
 		moveRows("ctrl+d / ctrl+u", "half-page the section"),
 		moveRows("b/f/space", "page the section"),
 		moveRows("←→", "scroll the URL"),
@@ -30,6 +30,19 @@ func apiLogActions() []action {
 		{key: "x", label: "clear", name: "Clear API logs", words: "delete remove empty", help: [2]string{"x", "clear the log"}, on: onSelected, at: inTitle, asks: true, anywhere: func(m Model) bool { return m.recorder != nil && m.recorder.Len() > 0 }},
 		moveRows("wheel", "scroll list or body"),
 	}
+}
+
+// apiLogDetailScrolls is whether the request's detail has more than it shows.
+func apiLogDetailScrolls(m Model) bool {
+	// Before the first size nothing is measured.
+	if m.sh == nil || m.width == 0 {
+		return true
+	}
+	if m.narrowList() || m.recorder == nil || m.recorder.Len() == 0 {
+		return false
+	}
+	w, h := m.panelSize()
+	return m.sh.PanelMaxScroll(apiLogsPanel(m, w, h)) > 0
 }
 
 func apiLogsPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
