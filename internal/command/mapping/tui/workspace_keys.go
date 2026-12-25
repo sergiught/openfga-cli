@@ -66,7 +66,8 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
-	if dialog == nil && w.focus == shell.FocusPanel && w.active == paneRules && !w.over {
+	// ctrl+t is on the preview, so it works with the keys in the sidebar too.
+	if dialog == nil && (w.focus == shell.FocusPanel || s == "ctrl+t") && w.active == paneRules && !w.over {
 		switch shown := w.previewShown(); {
 		case s == "ctrl+t" && !shown:
 			w.openPreview()

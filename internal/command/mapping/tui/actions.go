@@ -45,8 +45,8 @@ func hintAction(hint string) (action, bool) {
 	switch {
 	case strings.Contains(key, " / "):
 		key = "esc"
-	case key == "↵":
-		key = "enter"
+	case strings.HasSuffix(key, "↵"): // alt+↵ too
+		key = strings.TrimSuffix(key, "↵") + "enter"
 	case key == "ctrl+c/q":
 		key = "ctrl+c"
 	}

@@ -248,6 +248,9 @@ func (st *Stack) FilterApplied() bool {
 // Filter draws the top list's filter in at most w cells, "" while none is
 // typed; nil when the top component has no list to filter.
 func (st *Stack) Filter() func(w int) string {
+	if l := listOf(st.top()); l != nil && len(l.Model.Items()) == 0 {
+		return nil // / does nothing on an empty list
+	}
 	if l, ok := st.top().(filterViewer); ok {
 		return l.filterView
 	}

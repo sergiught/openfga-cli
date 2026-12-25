@@ -50,7 +50,7 @@ func (w *workspace) View() string {
 	beside, _ := w.subtitle()
 	w.sh.SetMainSubtitle(beside)
 	w.sh.SetMainFilter(nil)
-	if !w.paneHidden() {
+	if !w.paneHidden() && !w.covered() {
 		w.sh.SetMainFilter(w.behind(w.active).Filter())
 	}
 	w.sh.SetMainActions(w.titleButtons())
