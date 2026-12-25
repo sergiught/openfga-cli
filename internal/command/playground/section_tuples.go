@@ -27,15 +27,17 @@ func tuplesUI() sectionUI {
 
 func tupleActions() []action {
 	return slices.Concat([]action{
+		// First, so a narrow status row still names it when only a part is loaded.
+		{key: "f", label: "narrow", name: "Server filter", words: "search find query", help: [2]string{"f", "server filter"}, when: capped, anywhere: capped},
 		detailTab,
 		moveRows("↑↓", "move"),
 		{key: "a", label: "add", name: "Add tuple", words: "new create write", help: [2]string{"a", "add"}, at: inTitle, main: true, when: hasStore, anywhere: hasStore},
 		{key: "d", label: "delete", name: "Delete the tuple", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, at: inPanel, danger: true, when: hasStore},
 		filterRows("filter the loaded rows"),
-		{key: "f", label: "server filter", name: "Server filter", words: "search find query", help: [2]string{"f", "server filter"}, when: hasStore, anywhere: hasStore},
+		{key: "f", label: "server filter", name: "Server filter", words: "search find query", help: [2]string{"f", "server filter"}, when: notCapped, anywhere: notCapped},
 		{key: "u", label: "undo", name: "Undo the last tuple delete", words: "restore put back", help: [2]string{"u", "put the deleted tuple back"}, when: canUndo, anywhere: canUndo, run: Model.undoDelete},
 		{key: "F", name: "Clear the server filter", words: "show all reset", help: [2]string{"F", "clear the server filter"}, when: filtered, run: Model.clearTupleFilter},
-	}, compactToggle(hasStore), []action{
+	}, compactToggle(func(m Model) bool { return hasStore(m) && !m.splitNarrow() }), []action{
 		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool { return hasStore(m) && idle(secTuples)(m) }},
 		{key: "c", label: "check", name: "Check this tuple", words: "query test", help: [2]string{"c", "check the selected tuple"}, on: onSelected, at: inPanel, main: true, panelKey: true, when: hasStore, anywhere: func(m Model) bool {
 			_, ok := m.selectedTuple()
@@ -186,6 +188,33 @@ func canUndo(m Model) bool { return m.deletedTuple != nil && !m.tupleMutating }
 
 func filtered(m Model) bool { return m.tupleFilters.applied.Active() }
 
+func capped(m Model) bool { return hasStore(m) && m.tuplesCapped }
+
+func notCapped(m Model) bool { return hasStore(m) && !m.tuplesCapped }
+
+// shortCounts are the heading's count in fewer words, for a row that would
+// otherwise lose the filter chip or a button.
+func (m Model) shortCounts() []string {
+	if m.section != secTuples || m.mutationStatus != "" || !m.tuplesCapped && !filtered(m) {
+		return nil
+	}
+	noun := "tuple"
+	if filtered(m) {
+		noun = "matching"
+	}
+	n := itoa(len(m.tuples))
+	if m.tuplesCapped {
+		n += "+"
+	}
+	if noun == "tuple" {
+		noun += "s"
+	}
+	if shown, ok := filteredRows(m.tuplesList); ok {
+		return []string{itoa(shown) + " of " + n, ""}
+	}
+	return []string{n + " " + noun, ""}
+}
+
 // The list widths and window widths below which the table gives way.
 const (
 	tupleTableFrom   = 58
@@ -266,6 +295,12 @@ func (m Model) undoDelete() (tea.Model, tea.Cmd) {
 	return m, writeTupleCmd(m.ctx, m.client, m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), k, false)
 }
 
+// tupleExists is whether the server refused a write because the tuple is there.
+func tupleExists(err error) bool {
+	var apiErr *openfga.ErrorResponse
+	return errors.As(err, &apiErr) && strings.Contains(apiErr.Message, "already exists")
+}
+
 // worthRetrying is whether a write that failed this way could work if tried
 // again, rather than having been refused for what it says.
 func worthRetrying(err error) bool {
@@ -274,17 +309,20 @@ func worthRetrying(err error) bool {
 		return true
 	}
 	s := apiErr.StatusCode()
-	return s == http.StatusTooManyRequests || s >= http.StatusInternalServerError
+	return s == http.StatusConflict && !tupleExists(err) || s == http.StatusTooManyRequests || s >= http.StatusInternalServerError
 }
 
-// pressTuple selects the loaded tuple at the position a panel row names.
+// pressTuple selects the loaded tuple at the position a panel row names,
+// clearing a "/" filter that hides it.
 func (m Model) pressTuple(at string) (tea.Model, tea.Cmd) {
 	i, err := strconv.Atoi(at)
 	if err != nil || i < 0 || i >= len(m.tuples) {
 		return m, nil
 	}
-	if !m.tuplesList.SelectID(fga.FormatTuple(m.tuples[i].Key)) {
-		m.status = "the / filter hides that tuple"
+	id := fga.FormatTuple(m.tuples[i].Key)
+	if !m.tuplesList.SelectID(id) {
+		m.tuplesList.ResetFilter()
+		m.tuplesList.SelectID(id)
 	}
 	return m, nil
 }

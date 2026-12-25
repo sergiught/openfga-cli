@@ -164,17 +164,6 @@ func (m Model) storePreview() (string, string) {
 	return title, m.storeOverviewBody(s)
 }
 
-// tuplePreview renders the selected tuple's title and details for the
-// tuples master-detail split, or ("", "") when nothing is selected.
-func (m Model) tuplePreview() (string, string) {
-	it, ok := m.tuplesList.Selected()
-	if !ok || it.Index < 0 || it.Index >= len(m.tuples) {
-		return "", ""
-	}
-	t := m.tuples[it.Index]
-	return "Selected tuple", m.tupleBody(t)
-}
-
 // changePreview renders the selected change's title and details for the
 // changes master-detail split, or ("", "") when nothing is selected.
 func (m Model) changePreview() (string, string) {

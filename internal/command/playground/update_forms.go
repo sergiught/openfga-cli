@@ -171,6 +171,10 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = m.mutationStatus
 			return m, createStoreCmd(m.ctx, m.client, m.mutationOrigin("", "", m.storeCreateGen), name)
 		case formWriteTuple:
+			// An undo from the toast can have started since the form opened.
+			if m.tupleMutating {
+				return resume("tuple mutation already in progress")
+			}
 			key, err := tupleKeyFromDraft(vals)
 			if err != nil {
 				return resume(err.Error())

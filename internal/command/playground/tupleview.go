@@ -127,14 +127,6 @@ func (m *Model) receiveObjectTuples(msg objectTuplesLoadedMsg) {
 	m.objects[msg.object] = msg.res
 }
 
-// tupleBody is the Tuples detail: the tuple drawn, what follows from it, and
-// the other tuples on its object.
-func (m Model) tupleBody(t openfga.Tuple) string {
-	w, h := m.detailSize()
-	drawing, facts := m.tupleSections(t)
-	return clip(append(append(drawing, ""), facts...), w, h)
-}
-
 // tupleSections are a tuple's drawing and what is known about it, apart so the
 // panel's buttons can stand between them.
 func (m Model) tupleSections(t openfga.Tuple) (drawing, out []string) {
@@ -263,8 +255,8 @@ func (m Model) otherTupleRows(key openfga.TupleKey, w, room int) []string {
 	// A row pressed selects its tuple, and is underlined only when it can.
 	link := func(k openfga.TupleKey) string {
 		user := ansi.Truncate(safeText(k.User), userW, "…")
-		return m.tupleLink(k, user, style.TupleUser) + strings.Repeat(" ", userW-lipgloss.Width(user)+gap) +
-			viz.Fg(style.TupleRelation, safeText(k.Relation))
+		return m.tupleLink(k, user, style.TupleUser,
+			strings.Repeat(" ", userW-lipgloss.Width(user)+gap)+viz.Fg(style.TupleRelation, safeText(k.Relation)))
 	}
 	if shown > 0 {
 		out = append(out, row(userName, relName, style.Muted, style.Muted))
@@ -312,12 +304,12 @@ func relTrail(rels []string, at func(int) color.Color) string {
 
 // tupleLink is text in c, pressable and underlined when k is among the loaded
 // tuples.
-func (m Model) tupleLink(k openfga.TupleKey, text string, c color.Color) string {
+func (m Model) tupleLink(k openfga.TupleKey, text string, c color.Color, rest ...string) string {
 	i, ok := m.tupleIndex[tupleRowKey(k)]
 	if !ok {
-		return viz.Fg(c, text)
+		return viz.Fg(c, text) + strings.Join(rest, "")
 	}
-	return hit.Mark("do:tuple:"+itoa(i), lipgloss.NewStyle().Foreground(c).Underline(true).Render(text))
+	return hit.Mark("do:tuple:"+itoa(i), lipgloss.NewStyle().Foreground(c).Underline(true).Render(text)+strings.Join(rest, ""))
 }
 
 func tupleRowKey(k openfga.TupleKey) string { return k.User + " " + k.Relation + " " + k.Object }

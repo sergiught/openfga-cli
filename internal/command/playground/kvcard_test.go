@@ -60,7 +60,7 @@ func TestTupleDetailCardWrapsAtNarrowWidths(t *testing.T) {
 		mm := m.(Model)
 		mm.tuples = []openfga.Tuple{{Key: openfga.TupleKey{User: "organization:openfga", Relation: "owner", Object: "repo:openfga/openfga"}}}
 		mm.populateTuples()
-		_, card := mm.tuplePreview()
+		card := drawnTuple(mm)
 		card = ansi.Strip(card)
 		for _, want := range []string{"organization", "openfga", "owner", "repo", "openfga/openfga"} {
 			if !strings.Contains(card, want) {

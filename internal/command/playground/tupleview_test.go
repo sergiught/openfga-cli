@@ -125,8 +125,15 @@ func readObject(t *testing.T, m Model) Model {
 	return m
 }
 
+// drawnTuple is what the panel says about the selected tuple.
+func drawnTuple(m Model) string {
+	w, h := m.panelSize()
+	p := tuplesPanel(m, w, h)
+	return p.Body + "\n" + p.After
+}
+
 func detailText(m Model) string {
-	_, body := m.tuplePreview()
+	body := drawnTuple(m)
 	return ansi.Strip(body)
 }
 
@@ -193,7 +200,7 @@ func TestOtherTuplesComeFromTheServer(t *testing.T) {
 	if !strings.Contains(rows, "User       Relation\nuser:zed   viewer") {
 		t.Errorf("a tuple outside the loaded ones is missing:\n%s", rows)
 	}
-	_, body := m.tuplePreview()
+	body := drawnTuple(m)
 	for _, want := range []string{
 		viz.Bold(style.TupleObject, "document:roadmap"), viz.Fg(style.TupleUser, "user:zed"), viz.Fg(style.TupleRelation, "viewer"),
 	} {
@@ -494,7 +501,7 @@ func TestTupleAndChangeViewsFitTheWindow(t *testing.T) {
 			c.changes[0].TupleKey = tu.Key
 			c.detailFull = c.splitNarrow()
 			for screen, v := range map[string]Model{"tuples": m, "changes": c} {
-				_, body := v.tuplePreview()
+				body := drawnTuple(v)
 				if screen == "changes" {
 					_, body = v.changePreview()
 				}

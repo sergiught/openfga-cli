@@ -45,6 +45,10 @@ func (s *Shell) SetMainFilter(view func(w int) string) { s.mainFilter = view }
 // drops them from the right.
 func (s *Shell) SetMainActions(bs []widget.Button) { s.mainActions = bs }
 
+// SetMainShortMeta gives shorter forms of the count, best first, each tried
+// before a button is dropped from the heading.
+func (s *Shell) SetMainShortMeta(forms ...string) { s.shortMeta = forms }
+
 // SetMainHints names the action keys the heading shows, in place of the
 // subtitle, when the footer has no room for one of them.
 func (s *Shell) SetMainHints(keys ...string) { s.mainHints = keys }
@@ -166,6 +170,21 @@ func (s *Shell) titleRow(title string, name lipgloss.Style, w int) string {
 	}
 
 	n := len(views)
+	narrow := min(filterKey, full)
+	if term > 0 {
+		narrow = least
+	}
+	for _, short := range s.shortMeta {
+		if _, rw := right(narrow, n); fits(headW, rw) {
+			break
+		}
+		count = ""
+		if short != "" {
+			count = style.Faint.Render(short)
+		}
+		head = left(title, count)
+		headW = lipgloss.Width(head)
+	}
 	r, rw := right(full, n)
 	for _, sub := range s.subtitles() {
 		if fits(headW+2+lipgloss.Width(sub), rw) {

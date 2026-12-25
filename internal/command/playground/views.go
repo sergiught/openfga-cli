@@ -83,6 +83,11 @@ func (m Model) viewString() string {
 			st.Mode = "" // the strip already names the mode; the row needs the room
 		}
 	}
+	// The smallest row has room for the way to narrow or for the mode, and the
+	// title already names the section.
+	if m.section == secTuples && m.tuplesCapped && m.width < 50 {
+		st.Mode = ""
+	}
 	dlgTitle, dlgBody := m.dialogContent()
 	// While something is being typed, a pressed hint is that key and no more.
 	if dlgBody != "" || m.editorOpen || m.filterTyping() || m.section == secQuery && m.editing {
@@ -111,6 +116,7 @@ func (m Model) viewString() string {
 		}
 	}
 	m.sh.SetTop("", "", style.Faint.Render(m.headingCount()))
+	m.sh.SetMainShortMeta(m.shortCounts()...)
 	m.sh.SetActions(acts)
 	m.sh.SetTopBar(m.topBarPills())
 	m.sh.SetStatus(st)

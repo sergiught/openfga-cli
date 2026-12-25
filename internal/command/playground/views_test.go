@@ -184,7 +184,7 @@ func TestTuplePreviewUsesTupleNotationAndConditionRows(t *testing.T) {
 	m.populateTuples()
 	m.tuplesList.SelectIndex(0)
 
-	_, card := m.tuplePreview()
+	card := drawnTuple(m)
 	card = ansi.Strip(card)
 	for _, want := range []string{"anne", "── viewer ──", "roadmap", "in_hours", `"tz":"UTC"`} {
 		if !strings.Contains(card, want) {
@@ -204,7 +204,7 @@ func TestTuplePreviewOmitsConditionRowsWhenAbsent(t *testing.T) {
 	m.populateTuples()
 	m.tuplesList.SelectIndex(0)
 
-	if _, card := m.tuplePreview(); strings.Contains(card, "Condition") {
+	if card := drawnTuple(m); strings.Contains(card, "Condition") {
 		t.Fatalf("unconditioned tuple should not render a Condition row, got:\n%s", card)
 	}
 }

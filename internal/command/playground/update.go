@@ -990,8 +990,14 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.tupleDraft = nil
 		undo := !msg.deleted && draft == nil
 		if msg.err != nil {
+			m.pendingTupleSelect = ""
 			if undo && !worthRetrying(msg.err) {
 				m.forgetDelete()
+			}
+			if undo && tupleExists(msg.err) {
+				m.heard(msg.err)
+				m.status = ""
+				return m, m.toasts.Push(toast.Error, "undo: tuple "+msg.label+" already exists")
 			}
 			if draft != nil && !msg.deleted && !isConnErr(msg.err) && m.canReopenForm(m.tupleDraftSection, draft) {
 				dw, _ := m.sh.WideDialogSize()
@@ -1722,7 +1728,7 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 	case "enter", "right", "l":
 		m.focus = shell.FocusPanel
 		return m.descendSection()
-	case "n", "a", "e", "d", "f":
+	case "n", "a", "e", "d", "f", "F":
 		// Empty-state call-to-action keys ("press a to create one") are panel
 		// actions. Enter the panel and replay the key so a new user's very first
 		// keystroke works, instead of being a silent no-op on the sidebar.
@@ -1756,6 +1762,8 @@ func (m Model) sidebarReplays(key string) bool {
 		return m.section == secModel
 	case "f":
 		return m.section == secTuples
+	case "F":
+		return m.section == secTuples && filtered(m)
 	case "a", "y":
 		return m.section != secQuery // they act on the answer, which is the panel's
 	}

@@ -76,6 +76,7 @@ type Shell struct {
 	server  string
 
 	topLeft, topRight, mainMeta string
+	shortMeta                   []string
 	topBar                      *TopBar
 
 	focus Focus

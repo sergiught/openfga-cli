@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -210,4 +211,100 @@ func TestPanelRowsSelectTheTupleTheyName(t *testing.T) {
 	m = clickID(t, m, "do:tuple:1")
 	k, _ := m.selectedTuple()
 	assert.Equal(t, "user:anne", k.User)
+}
+
+func TestACappedFilteredListKeepsTheChipAndNamesTheWayToNarrow(t *testing.T) {
+	for _, size := range [][2]int{{150, 42}, {80, 24}, {60, 16}, {40, 10}} {
+		m := sized(t, tuplesModel(t, &objectStub{}, size[0], size[1], someTuples()...), size[0], size[1])
+		m.tupleFilters.applied = tupleFilter{Object: "repo:openfga/cli"}
+		for _, capped := range []bool{false, true} {
+			m.tuplesCapped = capped
+			screen := seen(m)
+			assert.NotEmpty(t, lineHolding(screen, "Tuples", "× F"), "at %v, capped %v\n%s", size, capped, screen)
+			assert.Contains(t, regionIDs(m), "key:F", "at %v, capped %v", size, capped)
+			assert.Equal(t, capped, strings.Contains(screen, "f narrow"), "at %v, capped %v\n%s", size, capped, screen)
+		}
+	}
+}
+
+func TestALinkTheFindHidesClearsItAndSelects(t *testing.T) {
+	s := &objectStub{users: []string{"user:anne"}}
+	m := sized(t, tuplesModel(t, s, 150, 42, someTuples()...), 150, 42)
+	m = readObject(t, m)
+	m.tuplesList.Model.SetFilterText("beth")
+	m = clickID(t, m, "do:tuple:1")
+	k, _ := m.selectedTuple()
+	assert.Equal(t, "user:anne", k.User)
+	assert.Empty(t, m.tuplesList.Model.FilterValue())
+}
+
+func TestAnywhereOnAnOtherTupleRowSelectsIt(t *testing.T) {
+	s := &objectStub{users: []string{"user:anne"}}
+	m := sized(t, tuplesModel(t, s, 150, 42, someTuples()...), 150, 42)
+	m = readObject(t, m)
+	screen := seen(m)
+	r, ok := m.sh.Regions().Find("do:tuple:1")
+	require.True(t, ok, screen)
+	m = pressAt(t, m, r.X+r.W-1, r.Y)
+	k, _ := m.selectedTuple()
+	assert.Equal(t, "user:anne", k.User)
+	assert.GreaterOrEqual(t, r.W, len("user:anne")+len("viewer"), "the relation is part of the row")
+}
+
+func TestTheToastUndoLeavesAnOpenFormAlone(t *testing.T) {
+	s := &objectStub{}
+	m := deleted(t, sized(t, tuplesModel(t, s, 150, 42, someTuples()...), 150, 42))
+	m = press(t, m, "a")
+	require.Equal(t, formWriteTuple, m.formKind)
+	x, y := regionAt(t, m, "do:undo-tuple")
+	m, cmd := send(t, m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	answer := writeAnswer(t, cmd)
+
+	m.form.SetValues([]string{"user:carl", "viewer", "document:roadmap", "", ""})
+	early, _ := send(t, m, key("ctrl+s"))
+	assert.Equal(t, formWriteTuple, early.formKind, "the form waits for the write in flight")
+	assert.Contains(t, seen(early), "in progress")
+
+	m, _ = send(t, early, answer)
+	assert.Equal(t, formWriteTuple, m.formKind)
+	assert.False(t, m.tupleMutating, "the answer is taken")
+}
+
+func TestAConflictKeepsTheUndoUnlessTheTupleIsBack(t *testing.T) {
+	for message, offered := range map[string]bool{
+		"transactional write failed due to conflict: one or more tuples to write were inserted by another transaction": true,
+		"attempted to write a tuple which already exists with a different condition":                                   false,
+	} {
+		m := deleted(t, sized(t, tuplesModel(t, &objectStub{}, 150, 42, someTuples()...), 150, 42))
+		m, _ = send(t, m, key("u"))
+		m, _ = send(t, m, tupleWrittenMsg{
+			origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen),
+			label:  "user:beth writer document:roadmap",
+			err: &openfga.ErrorResponse{Code: "Aborted", Message: message,
+				Response: &http.Response{StatusCode: http.StatusConflict, Request: &http.Request{URL: &url.URL{}}}},
+		})
+		assert.Equal(t, offered, m.deletedTuple != nil, message)
+		assert.Equal(t, !offered, strings.Contains(seen(m), "undo: tuple user:beth"), message)
+		assert.Empty(t, m.pendingTupleSelect, message)
+	}
+}
+
+func TestClearingTheFilterWorksFromTheSidebar(t *testing.T) {
+	m := sized(t, tuplesModel(t, &objectStub{}, 150, 42, someTuples()...), 150, 42)
+	m.tupleFilters.applied = tupleFilter{Object: "document:roadmap"}
+	m.tupleFilters.wanted = m.tupleFilters.applied
+	m.focus = shell.FocusSidebar
+	m, _ = send(t, m, key("F"))
+	assert.False(t, m.tupleFilters.wanted.Active())
+}
+
+func TestCompactIsOfferedOnlyBesideAPanel(t *testing.T) {
+	for _, size := range tupleSizes {
+		m := sized(t, tuplesModel(t, &objectStub{}, size[0], size[1], someTuples()...), size[0], size[1])
+		offered := false
+		for _, c := range m.sectionCommands() {
+			offered = offered || c.title == "Compact view"
+		}
+		assert.Equal(t, m.sh.SideBySide(), offered, "at %v", size)
+	}
 }
