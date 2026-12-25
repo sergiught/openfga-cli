@@ -935,8 +935,12 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// If the active store was deleted, clear it (a reload then auto-selects
 		// the first remaining store, or leaves the playground store-less).
 		if msg.id == m.storeID {
-			// What was asked about, or listed to pick from, went with it.
-			m.confirm, m.modelPicking, m.historyPicking = nil, false, false
+			// What was asked about, or listed to pick from, went with it. A typed ID
+			// that is not this store's asks about another one, still there.
+			if q := m.confirm; q != nil && (q.require == "" || q.require == msg.id) {
+				m.confirm = nil
+			}
+			m.modelPicking, m.historyPicking = false, false
 			m.stopOptimizer()
 			m.dropResultToasts()
 			m.storeID, m.storeName, m.modelID = "", "", ""

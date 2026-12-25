@@ -145,6 +145,22 @@ func TestNothingIsSentOnceTheOpenStoreIsGone(t *testing.T) {
 	}
 }
 
+// The open store going leaves a question about another store, and the ID typed
+// in it: what follows is still text, not keys.
+func TestDeletingTheOpenStoreKeepsAQuestionAboutAnother(t *testing.T) {
+	m := sectionWith(t, secStores, 150, 42)
+	m = press(t, m, "d")
+	require.NotNil(t, m.confirm)
+	m.confirm.require = "store-1234"
+	m = spell(t, m, "store-1")
+	require.NotEqual(t, m.storeID, m.confirm.require)
+	m = feed(t, m, openStoreDeleted(m))
+	require.NotNil(t, m.confirm)
+	m = spell(t, m, "23")
+	assert.Equal(t, "store-123", m.confirm.input)
+	assert.Equal(t, secStores, m.section)
+}
+
 func TestWhatKeepsALateStoreOut(t *testing.T) {
 	form := func(kind formKind) func(*testing.T, Model) Model {
 		return func(t *testing.T, m Model) Model {
