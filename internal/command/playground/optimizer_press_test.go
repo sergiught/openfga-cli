@@ -2,6 +2,8 @@ package playground
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -11,6 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/optimize/bench"
+	"github.com/sergiught/openfga-cli/internal/optimize/benchfmt"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 // benchChecks is a finished benchmark of n deny checks, the first the costliest.
@@ -99,33 +104,127 @@ func TestOptimizerWheelAndScrollbarLeaveTheSelection(t *testing.T) {
 
 func TestReviewWheelLeavesTheSelection(t *testing.T) {
 	m := sized(t, review(t, referenceDSL(t)).(Model), 60, 12)
+	require.Contains(t, seen(m), "organization#can_view S1")
 	m = wheelID(t, m, "scroll:opt", 1)
 	assert.Zero(t, m.opt.cursor)
-	assert.NotContains(t, seen(m), "Safe rewrites")
+	assert.NotContains(t, seen(m), "organization#can_view S1")
+	assert.Contains(t, seen(m), "0 of 4 accepted", "the count stays")
+
+	// A press where the view was put leaves it there.
+	before := m.opt.top
+	m = clickID(t, m, "do:opt-accept:3")
+	assert.Equal(t, before, m.opt.top)
+
+	// Space brings the rewrite it changes into view.
+	m = wheelID(t, m, "scroll:opt", 10)
+	require.NotContains(t, seen(m), "document#viewer S1")
+	m = feed(t, m, key("space"))
+	assert.Contains(t, seen(m), "document#viewer S1")
+}
+
+func TestReviewCheckMarkWithGlyphsOff(t *testing.T) {
+	icons.Apply(icons.ModeOff)
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	m := sized(t, review(t, referenceDSL(t)).(Model), 80, 24)
+	m = feed(t, m, key("space"))
+	assert.Contains(t, seen(m), "[+] ")
+	assert.NotContains(t, seen(m), "✓]")
 }
 
 func TestBenchmarkTable(t *testing.T) {
-	m := benched(t, 150, 42, 3)
-	for _, size := range [][2]int{{150, 42}, {100, 30}, {80, 24}, {60, 16}, {40, 10}} {
-		m = sized(t, m, size[0], size[1])
+	const long = "probe organization#member (organization#repo_admin)"
+	result := benchChecks(3)
+	result.Checks[2].Name = "deny " + long
+	m := benched(t, 150, 42, 0)
+	m.opt.profile = result
+	for _, tc := range []struct {
+		w, h  int
+		cols  []string
+		wraps bool // the long name is over its numbers
+	}{
+		{150, 42, []string{"READS", "DISPATCHES", "P50 ms"}, false},
+		{100, 30, []string{"READS", "DISPATCHES", "P50 ms"}, false},
+		{80, 24, []string{"READS", "DISPATCHES", "P50 ms"}, true},
+		{60, 16, []string{"READS", "DISPATCHES", "P50 ms"}, true},
+		{40, 10, []string{"READS", "P50 ms"}, true},
+	} {
+		m = sized(t, m, tc.w, tc.h)
 		lines := strings.Split(seen(m), "\n")
-		at := func(s string) (string, int) {
-			for _, l := range lines {
+		// end is the line with s and the column s ends at.
+		end := func(s string) (int, int) {
+			for n, l := range lines {
 				if i := strings.Index(l, s); i >= 0 {
-					return l, ansi.StringWidth(l[:i+len(s)])
+					return n, ansi.StringWidth(l[:i+len(s)])
 				}
 			}
-			return "", -1
+			return -1, -1
 		}
-		row, _ := at("relation_00")
-		require.NotEmpty(t, row, "%v: the name is whole\n%s", size, seen(m))
-		_, head := at("READS")
-		_, num := at("1000")
-		assert.Equal(t, head, num, "%v: the numbers end under their heading", size)
+		row, _ := end("relation_00")
+		require.GreaterOrEqual(t, row, 0, "%d: the name is whole\n%s", tc.w, seen(m))
+		values := map[string]string{"READS": "1000", "DISPATCHES": "3.0", "P50 ms": "1.50"}
+		if tc.w == 150 || tc.h > 10 {
+			for _, c := range []string{"READS", "DISPATCHES", "P50 ms"} {
+				head, at := end(c)
+				if !slices.Contains(tc.cols, c) {
+					assert.Equal(t, -1, head, "%d: %s goes", tc.w, c)
+					continue
+				}
+				v := values[c]
+				if c == "DISPATCHES" {
+					v = benchfmt.Dispatch(3)
+				}
+				i := strings.Index(lines[row], v)
+				require.GreaterOrEqual(t, i, 0, "%d: %s\n%s", tc.w, c, seen(m))
+				assert.Equal(t, at, ansi.StringWidth(lines[row][:i+len(v)]), "%d: %s ends under its heading", tc.w, c)
+			}
+		}
+
+		if tc.h > 10 {
+			name, _ := end("probe organization#member")
+			num, _ := end("998")
+			if tc.wraps {
+				assert.Equal(t, name+1, num, "%d\n%s", tc.w, seen(m))
+			} else {
+				assert.Equal(t, name, num, "%d\n%s", tc.w, seen(m))
+			}
+			// Either line of the row presses it, and both are the selection.
+			seen(m)
+			g, ok := m.sh.Regions().Find("do:opt-row:2")
+			require.True(t, ok, tc.w)
+			assert.Equal(t, 1+num-name, g.H, tc.w)
+			for dy := range g.H {
+				m.guard = hit.Repeat{}
+				p := pressAt(t, m, g.X+10, g.Y+dy)
+				assert.Equal(t, 2, p.opt.cursor, tc.w)
+				assert.Equal(t, g.H, strings.Count(seen(p), "┃"), "%d\n%s", tc.w, seen(p))
+			}
+		}
 
 		m = clickID(t, m, "do:opt-row:1")
-		assert.Equal(t, 1, m.opt.cursor, size)
+		assert.Equal(t, 1, m.opt.cursor, tc.w)
 		m = feed(t, m, key("up"))
+	}
+}
+
+func TestBenchmarkLaysOutOnlyTheRowsInView(t *testing.T) {
+	allocs := func(n int) float64 {
+		m := benched(t, 150, 42, n)
+		return testing.AllocsPerRun(5, func() { m.optimizerBody(120, 30) })
+	}
+	// Each name is still measured, for the width of its column.
+	assert.Less(t, allocs(2000), allocs(117)+3*(2000-117))
+}
+
+func BenchmarkOptimizerBody(b *testing.B) {
+	for _, n := range []int{117, 2000} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			m := newTestModel().(Model)
+			m.opt.view, m.opt.profile = optBench, benchChecks(n)
+			b.ReportAllocs()
+			for b.Loop() {
+				m.optimizerBody(120, 30)
+			}
+		})
 	}
 }
 
@@ -142,10 +241,70 @@ func TestBenchmarkRunAgainKeepsTheSelection(t *testing.T) {
 	assert.Equal(t, 2, m.opt.cursor)
 	assert.Contains(t, seen(m), "Run again")
 
-	m = clickID(t, m, "key:B")
-	m = clickID(t, m, "key:esc")
-	assert.False(t, m.opt.running)
-	assert.Equal(t, optNone, m.opt.view)
+}
+
+// Stopping a second run keeps the first result; a first run has nothing to
+// keep and leaves the view.
+func TestBenchmarkStop(t *testing.T) {
+	for _, press := range []bool{false, true} {
+		m := benched(t, 150, 42, 5)
+		m = feed(t, m, key("down"))
+		nm, msgs := shiftB(t, m, false)
+		m = nm.(Model)
+		loads := m.pendingLoads
+		if press {
+			m = clickID(t, m, "key:esc")
+		} else {
+			m = feed(t, m, key("esc"))
+		}
+		assert.False(t, m.opt.running, press)
+		assert.Equal(t, loads-1, m.pendingLoads, press)
+		assert.Equal(t, optBench, m.opt.view, press)
+		assert.Equal(t, 1, m.opt.cursor, press)
+		assert.Contains(t, seen(m), "relation_00", press)
+		for _, msg := range msgs {
+			m = feed(t, m, msg)
+		}
+		assert.Equal(t, loads-1, m.pendingLoads, press)
+		assert.Contains(t, seen(m), "relation_00", press)
+		m = feed(t, m, key("esc"))
+		assert.Equal(t, optNone, m.opt.view, press)
+	}
+
+	m, _ := shiftB(t, optModel(t, referenceDSL(t)), false)
+	assert.Equal(t, optNone, feed(t, m.(Model), key("esc")).opt.view)
+}
+
+func TestReviewStopsTheSelectionBenchmark(t *testing.T) {
+	for _, size := range [][2]int{{150, 42}, {80, 24}} {
+		for _, press := range []bool{false, true} {
+			m := sized(t, review(t, referenceDSL(t)).(Model), size[0], size[1])
+			m = feed(t, m, key("a"))
+			nm, msgs := shiftB(t, m, false)
+			m = nm.(Model)
+			require.True(t, m.opt.running)
+			assert.Contains(t, seen(m), "Stop")
+			assert.NotContains(t, seen(m), "back to graph")
+			loads := m.pendingLoads
+			if press {
+				m = clickID(t, m, "key:esc")
+			} else {
+				m = feed(t, m, key("esc"))
+			}
+			assert.False(t, m.opt.running, size)
+			assert.Equal(t, loads-1, m.pendingLoads, size)
+			assert.Equal(t, optReview, m.opt.view, size)
+			assert.Len(t, m.opt.accepted, 4, size)
+			assert.NotContains(t, seen(m), "Stop", size)
+			for _, msg := range msgs {
+				m = feed(t, m, msg)
+			}
+			assert.Nil(t, m.opt.selBench, size)
+			assert.Equal(t, loads-1, m.pendingLoads, size)
+			m = feed(t, m, key("esc"))
+			assert.Equal(t, optNone, m.opt.view, size)
+		}
+	}
 }
 
 // A narrow window shows a finished run over the list; a movement key that has

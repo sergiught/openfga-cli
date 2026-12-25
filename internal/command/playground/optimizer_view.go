@@ -42,11 +42,17 @@ func denyRows(r *bench.Result) []bench.CheckResult {
 }
 
 // optDoc is an optimizer view before it is cut to its pane: lines that stay
-// at the top, lines that scroll, and lines that stay at the foot.
+// at the top, lines that scroll, and lines that stay at the foot. What scrolls
+// is body, then a table, then after; a table's lines are made only when they
+// come into view.
 type optDoc struct {
-	head, body, foot []string
-	rows             []int // for each line of body, the row it selects, or -1
-	cur              int   // the line of body with the selection, or -1
+	head, body, after, foot []string
+
+	rows  []int            // for each line of body, the row it selects, or -1
+	table []int            // for each line of the table, the row it belongs to
+	line  func(int) string // the table's line i
+	sel   int              // the selected row
+	cur   int              // the line to keep in view, or -1
 }
 
 // add puts lines that select nothing under the ones there.
@@ -59,9 +65,23 @@ func (d *optDoc) add(lines ...string) {
 // addRow puts the line of row i under the ones there.
 func (d *optDoc) addRow(l string, i int, selected bool) {
 	if selected {
-		d.cur = len(d.body)
+		d.sel, d.cur = i, len(d.body)
 	}
 	d.body, d.rows = append(d.body, l), append(d.rows, i)
+}
+
+// size is how many lines scroll.
+func (d optDoc) size() int { return len(d.body) + len(d.table) + len(d.after) }
+
+// at is scrolling line i and the row it selects, or -1.
+func (d optDoc) at(i int) (string, int) {
+	if i < len(d.body) {
+		return d.body[i], d.rows[i]
+	}
+	if i -= len(d.body); i < len(d.table) {
+		return d.line(i), d.table[i]
+	}
+	return d.after[i-len(d.table)], -1
 }
 
 // room is how many lines of the body fit in h.
@@ -74,7 +94,7 @@ func (d optDoc) start(o optimizer, h int) int {
 	if o.held {
 		top = o.top
 	}
-	return max(0, min(top, len(d.body)-d.room(h)))
+	return max(0, min(top, d.size()-d.room(h)))
 }
 
 // optDocFor is the active view for a w×h pane.
@@ -109,14 +129,23 @@ func (m Model) optView() (optDoc, int) {
 func (m *Model) scrollOpt(rows int) {
 	_, h := m.contentSize()
 	d, top := m.optView()
-	m.opt.top, m.opt.held = max(0, min(top+rows, len(d.body)-d.room(h))), true
+	m.opt.top, m.opt.held = max(0, min(top+rows, d.size()-d.room(h))), true
+}
+
+// revealSel lets go of a held view that does not show the selection.
+func (m *Model) revealSel() {
+	_, h := m.contentSize()
+	d, top := m.optView()
+	if d.cur < top || d.cur >= top+d.room(h) {
+		m.opt.held = false
+	}
 }
 
 // dragOpt puts the scrollbar's thumb at row y of it.
 func (m *Model) dragOpt(y int) {
 	_, h := m.contentSize()
 	d, _ := m.optView()
-	m.opt.top, m.opt.held = widget.ScrollAt(y, d.room(h), len(d.body)), true
+	m.opt.top, m.opt.held = widget.ScrollAt(y, d.room(h), d.size()), true
 }
 
 // optLines cuts a view to its w×h pane and marks what can be pressed.
@@ -124,22 +153,23 @@ func (m Model) optLines(d optDoc, w, h int) []string {
 	room, start := d.room(h), d.start(m.opt, h)
 	rw := w
 	var bar []string
-	if len(d.body) > room {
+	if d.size() > room {
 		rw = max(1, w-2)
-		bar = strings.Split(widget.Scrollbar(room, len(d.body), start), "\n")
+		bar = strings.Split(widget.Scrollbar(room, d.size(), start), "\n")
 	}
 	var out []string
 	for _, l := range d.head {
 		out = append(out, ansi.Truncate(l, w, "…"))
 	}
-	for i := start; i < min(len(d.body), start+room); i++ {
-		l := ansi.Truncate(d.body[i], rw, "…")
+	for i := start; i < min(d.size(), start+room); i++ {
+		l, row := d.at(i)
+		l = ansi.Truncate(l, rw, "…")
 		pad := strings.Repeat(" ", max(0, rw-lipgloss.Width(l)))
-		if i == d.cur {
+		if row >= 0 && row == d.sel {
 			l, pad = m.selFill(l, rw), ""
 		}
-		if d.rows[i] >= 0 {
-			l = hit.Mark("do:opt-row:"+strconv.Itoa(d.rows[i]), l+pad)
+		if row >= 0 {
+			l = hit.Mark("do:opt-row:"+strconv.Itoa(row), l+pad)
 			pad = ""
 		}
 		if bar != nil {
@@ -155,9 +185,13 @@ func (m Model) optLines(d optDoc, w, h int) []string {
 
 // optimizerBody renders the active optimizer view into a w×h pane.
 func (m Model) optimizerBody(w, h int) string {
-	body := strings.Join(m.optLines(m.optDocFor(w, h), w, h), "\n")
-	// Padded, so the wheel works past the end of a line too.
-	return hit.Area("scroll:opt", lipgloss.NewStyle().Width(w).Render(body))
+	lines := m.optLines(m.optDocFor(w, h), w, h)
+	// Padded, so the wheel works past the end of a line too. By hand: a style
+	// with a width would wrap the whole view again on every frame.
+	for i, l := range lines {
+		lines[i] = l + strings.Repeat(" ", max(0, w-lipgloss.Width(l)))
+	}
+	return hit.Area("scroll:opt", strings.Join(lines, "\n"))
 }
 
 func (m Model) profileLines(w, h int) []string {
@@ -189,11 +223,12 @@ func (m Model) profileDoc(w, h int) optDoc {
 		d.add(style.Faint.Render("  no deny checks"))
 		return d
 	}
-	names := make([]string, len(rows))
+	names, widths := make([]string, len(rows)), make([]int, len(rows))
 	nameW, maxReads := len("CHECK"), int64(1)
 	for i, c := range rows {
 		names[i] = safeText(strings.TrimPrefix(c.Name, "deny "))
-		nameW = max(nameW, lipgloss.Width(names[i]))
+		widths[i] = lipgloss.Width(names[i])
+		nameW = max(nameW, widths[i])
 		maxReads = max(maxReads, c.Before.Reads)
 	}
 
@@ -201,67 +236,112 @@ func (m Model) profileDoc(w, h int) optDoc {
 	if h-len(d.head)-1-len(d.foot) < 3 {
 		d.head = slices.DeleteFunc(d.head, func(l string) bool { return l == "" })
 	}
-	// With no room for rows between them, the totals and the footer scroll too.
+	// With no room for rows between them, only the column headings stay, and
+	// the totals and the footer follow the rows.
 	short := h-len(d.head)-1-len(d.foot) < 3
-	tw := w
-	if short || len(rows) > h-len(d.head)-1-len(d.foot) {
-		tw -= 2 // the scrollbar's
+	room := h - len(d.head) - 1 - len(d.foot)
+	if short {
+		room = h - 1
 	}
 
-	// A column goes before a name is cut: dispatches first, then the time.
 	type col struct {
 		title string
 		w     int
 		of    func(bench.Metrics) string
 	}
-	cols := []col{
+	all := []col{
 		{"READS", 6, func(b bench.Metrics) string { return fmt.Sprint(b.Reads) }},
 		{"DISPATCHES", 10, func(b bench.Metrics) string { return benchfmt.Dispatch(b.Dispatches) }},
 		{"P50 ms", 7, func(b bench.Metrics) string { return fmt.Sprintf("%.2f", b.P50Ms) }},
 	}
-	numW := func() (n int) {
+	// A name too long for what the columns leave gets a line of its own above
+	// its numbers. A column goes only when hardly any name would fit beside it.
+	var cols []col
+	var table []int
+	var tw, numW, fitW int
+	layout := func(width int) {
+		tw, cols, numW = width, slices.Clone(all), 0
 		for _, c := range cols {
-			n += 2 + c.w
+			numW += 2 + c.w
 		}
-		return n
-	}
-	for _, drop := range []string{"DISPATCHES", "P50 ms"} {
-		if 2+nameW+numW() > tw {
-			cols = slices.DeleteFunc(cols, func(c col) bool { return c.title == drop })
+		for _, drop := range []string{"DISPATCHES", "P50 ms"} {
+			if tw-2-numW < min(nameW, 12) {
+				i := slices.IndexFunc(cols, func(c col) bool { return c.title == drop })
+				numW -= 2 + cols[i].w
+				cols = slices.Delete(cols, i, i+1)
+			}
+		}
+		fitW = max(1, tw-2-numW)
+		table = make([]int, 0, len(rows))
+		for i := range rows {
+			if widths[i] > fitW {
+				table = append(table, i)
+			}
+			table = append(table, i)
 		}
 	}
-	nameW = min(nameW, max(1, tw-2-numW()))
-	barW := max(0, tw-2-nameW-numW()-2)
+	layout(w)
+	if short || len(table) > room {
+		layout(w - 2) // the scrollbar's
+	}
+	nameW = len("CHECK")
+	for _, n := range widths {
+		if n <= fitW {
+			nameW = max(nameW, n)
+		}
+	}
+	nameW = min(nameW, fitW)
+	barW := max(0, tw-2-nameW-numW-2)
 
-	line := func(lead, name string, value func(col) string) string {
-		name = ansi.Truncate(name, nameW, "…")
-		l := lead + name + strings.Repeat(" ", max(0, nameW-lipgloss.Width(name)))
+	numbers := func(value func(col) string) (l string) {
 		for _, c := range cols {
 			l += fmt.Sprintf("  %*s", c.w, value(c))
 		}
 		return l
 	}
-	d.head = append(d.head, style.TableHeader.Render(line("  ", "CHECK", func(c col) string { return c.title })))
+	pad := func(name string) string {
+		return name + strings.Repeat(" ", max(0, nameW-lipgloss.Width(name)))
+	}
+	title := style.TableHeader.Render("  " + pad("CHECK") + numbers(func(c col) string { return c.title }))
 	foot := d.foot
-	if short { // foot is put back under the rows
-		d.add(d.head...)
+	switch {
+	case !short:
+		d.head = append(d.head, title)
+	case h >= 3:
+		d.after = append(d.head, foot...)
+		d.head, d.foot = []string{title}, nil
+	default:
+		d.add(title)
+		d.after = append(d.head, foot...)
 		d.head, d.foot = nil, nil
 	}
 
 	cur := max(0, min(m.opt.cursor, len(rows)-1))
-	for i, c := range rows {
+	d.table, d.sel = table, cur
+	for i, row := range table {
+		if row == cur {
+			d.cur = len(d.body) + i // the last of its lines
+		}
+	}
+	d.line = func(k int) string {
+		i := table[k]
 		lead := "  "
 		if i == cur {
 			lead = selBar() + " "
 		}
-		l := line(lead, names[i], func(col col) string { return col.of(c.Before) })
+		if k+1 < len(table) && table[k+1] == i {
+			return lead + names[i]
+		}
+		name := pad(names[i])
+		if k > 0 && table[k-1] == i {
+			name = pad("")
+		}
+		c := rows[i]
+		l := lead + name + numbers(func(col col) string { return col.of(c.Before) })
 		if bar := viz.Bar(float64(c.Before.Reads)/float64(maxReads), barW); bar != "" {
 			l += "  " + bar
 		}
-		d.addRow(l, i, i == cur)
-	}
-	if short {
-		d.add(foot...)
+		return l
 	}
 	return d
 }
@@ -284,12 +364,12 @@ func (m Model) reviewDoc(lw int) optDoc {
 		if n := len(applied); n != len(o.accepted) {
 			head += fmt.Sprintf(" (%d apply)", n)
 		}
-		d.add(paneHeading(head))
+		d.head = []string{paneHeading(head)}
 		for i, f := range o.rows {
 			f := displayFinding(f)
 			box := "[ ]"
 			if o.accepted[o.keys[i]] {
-				box = icons.ASCII("[✓]")
+				box = "[" + icons.I().Check + "]"
 			}
 			// The mark and the cell beside it are the thing to press.
 			box = hit.Mark("do:opt-accept:"+strconv.Itoa(i), box+" ")
@@ -336,7 +416,7 @@ func (m Model) reviewDoc(lw int) optDoc {
 	// With no panel beside it, what a run says would be a tab away.
 	if m.splitNarrow() && (o.running || o.err != "") {
 		_, card := m.reviewCard(cur)
-		d.head = wrapLines(card, lw)
+		d.head = append(d.head, wrapLines(card, lw)...)
 	}
 	return d
 }

@@ -65,6 +65,7 @@ type optimizer struct {
 	advice   []optimize.Finding      // findings that are not safe rewrites
 	gated    []optimize.GatedFinding // derived safe rewrites that were not applied; not selectable
 	selBench *bench.Result           // last review-B result; cleared on toggle or cursor move
+	freed    *bool                   // the run in flight's: set once its load slot is given back
 
 	// Write dialog (w).
 	dialog       bool          // the dialog is open over the review
@@ -96,6 +97,7 @@ type optBenchMsg struct {
 	result  *bench.Result
 	noGraph string // builder message when Synthesize returned ErrNoWeightedGraph
 	err     error
+	freed   *bool // the load slot was given back when the run was stopped
 }
 
 // startBench benchmarks before (and after, when non-nil) over tuples
@@ -113,8 +115,10 @@ func (m *Model) startBench(kind optBenchKind, before, after *openfgav1.Authoriza
 	m.beginLoad()
 	origin := m.mutationOrigin(m.storeID, m.modelID, m.opt.gen)
 	rw := m.opt.subset
+	freed := new(bool)
+	m.opt.freed = freed
 	return func() tea.Msg {
-		msg := optBenchMsg{origin: origin, kind: kind}
+		msg := optBenchMsg{origin: origin, kind: kind, freed: freed}
 		src, err := bench.Synthesize(before, bench.SynthOptions{})
 		if reason, ok := optimize.NoWeightedGraphReason(err); ok {
 			msg.noGraph = reason
@@ -130,6 +134,14 @@ func (m *Model) startBench(kind optBenchKind, before, after *openfgav1.Authoriza
 		}
 		return msg
 	}
+}
+
+// stopRun stops the benchmark in flight and stays in the view. The spinner
+// does not wait for the cancelled run to come back.
+func (m *Model) stopRun() {
+	*m.opt.freed = true
+	m.endLoad()
+	m.invalidateSelection()
 }
 
 // stopOptimizer cancels any benchmark and leaves the optimizer views. The
@@ -164,8 +176,10 @@ func (m *Model) openBench() tea.Cmd {
 	if m.opt.view != optBench { // running again keeps the selection
 		m.opt.cursor, m.opt.held = 0, false
 	}
+	if m.opt.view != optBench {
+		m.opt.profile = nil
+	}
 	m.opt.view = optBench
-	m.opt.profile = nil
 	return m.startBench(optKindProfile, lm.Proto, nil)
 }
 
@@ -225,6 +239,8 @@ func (m *Model) moveOptCursor(d int) {
 	n := len(denyRows(m.opt.profile))
 	if m.opt.view == optReview {
 		n = len(m.opt.rows) + len(m.opt.gated) + len(m.opt.advice)
+	} else if m.opt.running {
+		n = 0 // the earlier result is not on screen
 	}
 	m.opt.held = false
 	c := max(0, min(m.opt.cursor+d, n-1))
@@ -262,7 +278,9 @@ func (m Model) pressOpt(do string) (tea.Model, tea.Cmd) {
 // handleOptBench applies a finished benchmark. The slot is freed first, as for
 // every load completion, then stale results are dropped silently.
 func (m *Model) handleOptBench(msg optBenchMsg) {
-	m.endLoad()
+	if msg.freed == nil || !*msg.freed {
+		m.endLoad()
+	}
 	if m.staleMutation(msg.origin, m.opt.gen) || staleCancel(msg.err) {
 		return
 	}
@@ -516,6 +534,7 @@ func (m *Model) handleReviewKey(key string) (tea.Cmd, bool) {
 		d, _ := m.pagingDelta(key)
 		m.moveOptCursor(d)
 	case "space", " ":
+		m.revealSel()
 		if c := m.opt.cursor; c < len(m.opt.keys) {
 			if k := m.opt.keys[c]; m.opt.accepted[k] {
 				delete(m.opt.accepted, k)

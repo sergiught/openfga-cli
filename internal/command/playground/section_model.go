@@ -310,7 +310,6 @@ func modelActions() []action {
 		{key: "B", label: "benchmark selection", name: "Benchmark the selection", when: picked, group: optGroup, help: [2]string{"B", "review: benchmark selection; bench: re-run"}},
 		{key: "o", label: "optimize", name: "Review the optimizations", words: "rewrite", when: func(m Model) bool { return benching(m) && hasModel(m) }, group: optGroup, help: [2]string{"o", "review optimizations"}},
 		{key: "B", label: "re-run", title: "Run again", name: "Run the benchmark again", at: inTitle, main: true, when: func(m Model) bool { return benching(m) && !m.opt.running }},
-		// Leaving the view is what stops a run.
 		{key: "esc", label: "stop", name: "Stop the benchmark", words: "cancel back", at: inTitle, main: true, when: benchRunning},
 		{shown: "↑↓", label: "move", when: benching},
 		{key: "v", label: "graph view", name: "Switch graph view", words: "cost diagram", group: optGroup, help: [2]string{"v", "switch graph view (closes the optimizer)"}, when: func(m Model) bool { return !inEditor(m) && m.opt.view != optNone && len(m.graph.Types) > 0 }},
@@ -367,7 +366,11 @@ func dropTyped(m Model) Model {
 
 func reviewing(m Model) bool { return !m.editorOpen && m.opt.view == optReview && len(m.opt.keys) > 0 }
 
-func benchRunning(m Model) bool { return benching(m) && m.opt.running }
+// benchRunning is a benchmark in flight that can be stopped; the write
+// dialog's answer check goes with the dialog.
+func benchRunning(m Model) bool {
+	return !m.editorOpen && m.opt.view != optNone && m.opt.running && !m.opt.dialog
+}
 
 func allAccepted(m Model) bool { return len(m.opt.accepted) == len(m.opt.keys) }
 
