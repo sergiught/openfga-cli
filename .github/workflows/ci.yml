@@ -75,7 +75,7 @@ jobs:
           export XDG_DATA_HOME="$(mktemp -d)" XDG_RUNTIME_DIR="$(mktemp -d)"
           dbus-run-session -- bash -c '
             echo "" | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1
-            go test -race ./...
+            go test -race -timeout 30m ./...
           '
       # Skipped under the race detector, which makes it ten times slower.
       - name: press every region of the playground
@@ -123,7 +123,8 @@ jobs:
         # ever stops working.
         env:
           OFGA_E2E_REQUIRE_KEYRING: '1'
-        run: go test -race ./...
+        # The playground's tests take longer than go's limit of ten minutes here.
+        run: go test -race -timeout 30m ./...
 
   lint:
     runs-on: ubuntu-latest
