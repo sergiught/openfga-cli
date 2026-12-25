@@ -1436,12 +1436,53 @@ func TestTopBarStoreNameAndLatestTag(t *testing.T) {
 		t.Errorf("the newest model should not be tagged; got:\n%s", bar)
 	}
 
+	// A pinned model is tagged once the store named a newer one, and not where
+	// that is unknown.
+	unlisted := m.(Model)
+	unlisted.models = nil
+	m, _ = unlisted.Update(modelLoadedMsg{modelID: "01HXOLD", graph: sampleGraph(), older: true})
+	if bar = topBarRow(m); !strings.Contains(bar, "01HXOLD (not latest)") {
+		t.Errorf("an older model should be tagged before the models are listed; got:\n%s", bar)
+	}
+	m, _ = m.Update(modelLoadedMsg{modelID: "01HXOLD", graph: sampleGraph()})
+	if bar = topBarRow(m); strings.Contains(bar, "latest") {
+		t.Errorf("a model should not be tagged when nothing newer is known; got:\n%s", bar)
+	}
+
 	// Picking an older model (not models[0]) tags it.
 	m, _ = m.Update(modelsListedMsg{models: []openfga.AuthorizationModel{{ID: "01HXNEW"}, {ID: "01HXOLD"}}})
 	m, _ = m.Update(modelLoadedMsg{modelID: "01HXOLD", graph: sampleGraph()})
 	bar = topBarRow(m)
 	if !strings.Contains(bar, "› "+icons.I().Model+" 01HXOLD (not latest)") {
 		t.Errorf("top bar should show the picked model id, tagged as old; got:\n%s", bar)
+	}
+}
+
+// A model loaded by its ID comes with what the store says of its age.
+func TestLoadingAModelByIDTellsWhetherItIsOlder(t *testing.T) {
+	for newest, want := range map[string]struct{ latest, older bool }{
+		"new": {older: true}, "pinned": {latest: true}, "": {},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/authorization-models/pinned"):
+				_, _ = io.WriteString(w, `{"authorization_model":{"id":"pinned","schema_version":"1.1","type_definitions":[]}}`)
+			case newest == "":
+				w.WriteHeader(http.StatusBadRequest)
+			default:
+				_, _ = io.WriteString(w, `{"authorization_models":[{"id":"`+newest+`","schema_version":"1.1","type_definitions":[]}]}`)
+			}
+		}))
+		cl, err := openfga.NewClient(srv.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg := loadModelByIDCmd(context.Background(), cl, "store-1", "pinned", 1)().(modelLoadedMsg)
+		srv.Close()
+		if msg.err != nil || msg.latest != want.latest || msg.older != want.older {
+			t.Errorf("newest %q: latest %v, older %v, err %v; want %+v", newest, msg.latest, msg.older, msg.err, want)
+		}
 	}
 }
 

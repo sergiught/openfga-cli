@@ -51,7 +51,8 @@ type modelLoadedMsg struct {
 	modelID string
 	graph   fga.Graph
 	dsl     string
-	latest  bool // loaded via ReadLatest (i.e. the store's newest model)
+	latest  bool // the store's newest model
+	older   bool // the store named a newer one; neither is set where it did not say
 	err     error
 }
 
@@ -300,14 +301,15 @@ func loadModelByIDCmd(ctx context.Context, cl *openfga.Client, storeID, modelID 
 		if err != nil {
 			return modelLoadedMsg{storeID: storeID, gen: gen, err: err}
 		}
-		// Learn whether this model is the store's newest so the footer's
-		// "(latest)" tag is correct even before the full model list is loaded
+		// Learn whether this model is the store's newest so the top bar's
+		// "(not latest)" is correct even before the full model list is loaded
 		// (e.g. when restoring a persisted model on startup).
-		latest := false
+		var latest, older bool
 		if newest, lerr := cl.AuthorizationModels.ReadLatest(ctx, openfga.WithStore(storeID)); lerr == nil {
 			latest = newest.ID == m.ID
+			older = !latest
 		}
-		return modelLoadedMsg{storeID: storeID, gen: gen, modelID: m.ID, graph: fga.ParseModel(m), dsl: modelToDSL(m), latest: latest}
+		return modelLoadedMsg{storeID: storeID, gen: gen, modelID: m.ID, graph: fga.ParseModel(m), dsl: modelToDSL(m), latest: latest, older: older}
 	}
 }
 

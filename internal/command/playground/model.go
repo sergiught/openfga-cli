@@ -307,6 +307,7 @@ type Model struct {
 	storeName     string
 	modelID       string
 	modelIsLatest bool // current model is the store's newest
+	modelIsOlder  bool // the store named a newer one when it was loaded
 	profile       string
 	apiURL        string
 
@@ -2337,7 +2338,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.storeName = ""
 	m.applySandboxWorkspace()
 	m.modelID = r.ModelID
-	m.modelIsLatest = false
+	m.modelIsLatest, m.modelIsOlder = false, false
 	m.stores, m.storesLoaded = nil, false
 	m.dropOverviews()
 	m.dropObjectTuples()

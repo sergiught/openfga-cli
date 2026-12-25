@@ -391,7 +391,7 @@ func (m Model) topBar() shell.TopBar {
 	}
 	if m.modelID != "" {
 		t.Model = safeText(m.modelID)
-		if len(m.models) > 0 && !m.modelIsLatest {
+		if !m.modelIsLatest && (m.modelIsOlder || len(m.models) > 0) {
 			t.Suffix = " (not latest)"
 		}
 	}

@@ -424,6 +424,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// ReadLatest flags it directly; a picked model is latest only if it is
 		// the newest in the (already loaded) models list.
 		m.modelIsLatest = msg.latest || (len(m.models) > 0 && msg.modelID == m.models[0].ID)
+		m.modelIsOlder = msg.older
 		m.graph = msg.graph
 		m.modelDSL = msg.dsl
 		m.modelLoaded = true
