@@ -25,6 +25,7 @@ type Button struct {
 	Danger   bool // deletes something: red once it is the main one or focused
 	Focused  bool
 	Disabled bool // drawn faint, not pressable
+	Joined   bool // half of a pair: a heading keeps or drops it with the one before
 }
 
 // View draws the button and marks it. Its width is the same in every state.

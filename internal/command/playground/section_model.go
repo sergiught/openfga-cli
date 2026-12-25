@@ -265,26 +265,32 @@ func modelActions() []action {
 		{key: "enter", label: "collapse", name: "Collapse the type", words: "card close", when: func(m Model) bool { return typeSelected(m) && m.graphEnterLabel() == "collapse" }},
 		{key: "E", name: "Expand or collapse all types", words: "cards", help: [2]string{"E", "expand/collapse all"}, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 }},
 		{key: "a", label: "edges", name: "Show the type's edges", words: "lines relations", help: [2]string{"a", "edges: selected/all lines"}, panelKey: true, when: typeSelected},
-		{key: "v", label: "cost view", title: "Cost view", name: "Cost view", words: "weighted graph heatmap", help: [2]string{"v", "cost view"}, at: inTitle, rank: 3,
-			when:     func(m Model) bool { return modelScreen(m) && m.graphView == 0 && len(m.graph.Types) > 0 },
+		{shown: "J/K", label: "scroll definition", help: [2]string{"J/K", "scroll the definition"}, when: definitionScrolls},
+		// The two views are a pair of buttons, the one that is on lit.
+		{title: "Diagram", at: inTitle, rank: 3, lit: true, when: func(m Model) bool { return viewShown(m, 0) }},
+		{key: "v", label: "cost view", title: "Cost", name: "Cost view", words: "weighted graph heatmap", help: [2]string{"v", "cost view"}, at: inTitle, rank: 3, joined: true,
+			when:     func(m Model) bool { return viewShown(m, 0) },
 			anywhere: func(m Model) bool { return hasStore(m) && m.graphView == 0 }},
-		{key: "v", label: "diagram", name: "Diagram view", words: "graph", at: inTitle, rank: 3,
-			when:     func(m Model) bool { return modelScreen(m) && m.graphView == 1 && len(m.graph.Types) > 0 },
+		{key: "v", label: "diagram", title: "Diagram", name: "Diagram view", words: "graph", at: inTitle, rank: 3,
+			when:     func(m Model) bool { return viewShown(m, 1) },
 			anywhere: func(m Model) bool { return hasStore(m) && m.graphView == 1 }},
+		{title: "Cost", at: inTitle, rank: 3, lit: true, joined: true, when: func(m Model) bool { return viewShown(m, 1) }},
 		{shown: "↑↓←→", label: "pan", panelKey: true, when: func(m Model) bool { return modelScreen(m) && m.graphView == 1 }},
-		{key: "e", label: "edit DSL", title: "Edit DSL", name: "Edit model DSL", words: "change write", help: [2]string{"e", "edit DSL"}, at: inTitle, main: true, when: func(m Model) bool { return modelStore(m) && m.modelLoaded }, anywhere: func(m Model) bool { return hasStore(m) && m.modelLoaded }},
+		{key: "e", label: "edit DSL", title: "Edit", name: "Edit model DSL", words: "change write", help: [2]string{"e", "edit DSL"}, at: inTitle, main: true, when: func(m Model) bool { return modelStore(m) && m.modelLoaded }, anywhere: func(m Model) bool { return hasStore(m) && m.modelLoaded }},
 		{key: "o", label: "optimize", name: "Optimize model", words: "rewrite faster", help: [2]string{"o", "review optimizations"}, at: inTitle, rank: 1, when: func(m Model) bool { return modelScreen(m) && hasModel(m) }, anywhere: hasModel},
 		{key: "m", label: "switch model", name: "Switch model", words: "version", help: [2]string{"m", "switch model"}, at: inTitle, when: modelStore, anywhere: hasStore},
 		{key: "B", label: "benchmark", name: "Benchmark model", words: "cost speed", help: [2]string{"B", "benchmark the model"}, at: inTitle, rank: 2, when: func(m Model) bool { return modelScreen(m) && hasModel(m) }, anywhere: hasModel},
-		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool { return modelStore(m) && idle(secModel)(m) }},
+		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, at: inTitle, rank: 4, when: func(m Model) bool { return modelStore(m) && idle(secModel)(m) }},
 		{key: "y", label: "copy", title: "Copy ID", name: "Copy the model ID", words: "clipboard yank", help: [2]string{"y", "copy the model ID (in the switcher, the highlighted one)"}, at: inPanel, when: func(m Model) bool {
 			text, _ := m.copyText()
 			return modelScreen(m) && text != ""
 		}},
 
-		{key: "ctrl+s", label: "apply", name: "Apply the model", at: inTitle, main: true, on: onTyping, when: inEditor, group: editGroup, help: [2]string{"ctrl+s / :w", "apply the model"}},
+		{key: "ctrl+s", label: "apply", name: "Apply the model", at: inTitle, main: true, on: onTyping, group: editGroup, help: [2]string{"ctrl+s / :w", "apply the model"},
+			when: func(m Model) bool { return inEditor(m) && m.applyWouldWrite() },
+			run:  func(m Model) (tea.Model, tea.Cmd) { return dropTyped(m).applyEditor() }},
 		// Its key only leaves a mode first, so the button does the closing.
-		{key: "esc", label: "close", name: "Close the editor", at: inTitle, on: onTyping, when: inEditor, group: editGroup, help: [2]string{"esc", "insert → normal mode; in normal mode, close"}, run: func(m Model) (tea.Model, tea.Cmd) { return m.closeEditor(false) }},
+		{key: "esc", label: "close", name: "Close the editor", at: inTitle, on: onTyping, when: inEditor, group: editGroup, help: [2]string{"esc", "insert → normal mode; in normal mode, close"}, run: func(m Model) (tea.Model, tea.Cmd) { return dropTyped(m).closeEditor(false) }},
 		editRows("i a o I A O", "insert"),
 		editRows("v V", "visual / visual line"),
 		editRows("hjkl w b e 0 $ gg G %", "move (with counts)"),
@@ -331,6 +337,28 @@ func diagram(m Model) bool { return modelScreen(m) && m.graphView == 0 }
 func typeSelected(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 && m.graphSel != "" }
 
 func inEditor(m Model) bool { return m.editorOpen }
+
+// viewShown is whether the model is on screen as view: 0 the diagram, 1 the cost.
+func viewShown(m Model, view int) bool {
+	return modelScreen(m) && m.graphView == view && len(m.graph.Types) > 0
+}
+
+// definitionScrolls is whether the panel under the diagram holds less than all
+// of the definition.
+func definitionScrolls(m Model) bool {
+	if !diagram(m) || m.graphDetailRows == 0 {
+		return false
+	}
+	w, _ := m.sh.MainSize()
+	return len(m.graphDetail(w)) > m.graphDetailRows-2
+}
+
+// dropTyped ends a command half typed in the editor, so that pressing a button
+// leaves none behind to be finished by a later key.
+func dropTyped(m Model) Model {
+	m.editor.SetCursor(m.editor.Cursor())
+	return m
+}
 
 func reviewing(m Model) bool { return !m.editorOpen && m.opt.view == optReview && len(m.opt.keys) > 0 }
 

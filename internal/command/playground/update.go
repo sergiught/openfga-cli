@@ -2037,7 +2037,7 @@ func (m Model) applyEditor() (tea.Model, tea.Cmd) {
 	// Models are never overwritten, only added, so the newest one as it was read
 	// would only become a second copy of itself. An older one still goes through:
 	// that is how it is made the newest again.
-	if m.modelDSL != "" && m.modelIsLatest && !m.modelEdited() {
+	if !m.applyWouldWrite() {
 		m.editorOpen, m.editorErr = false, ""
 		return m, m.toasts.Push(toast.Info, "no changes to write")
 	}
@@ -2050,6 +2050,12 @@ func (m Model) applyEditor() (tea.Model, tea.Cmd) {
 	m.status = m.mutationStatus
 	return m, applyModelCmd(m.ctx, m.client,
 		m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), m.editor.Value())
+}
+
+// applyWouldWrite is whether applying the editor would add a model. No write can
+// start while one is on its way.
+func (m Model) applyWouldWrite() bool {
+	return !m.modelApplying && (m.modelDSL == "" || !m.modelIsLatest || m.modelEdited())
 }
 
 // modelEdited reports whether the open editor differs from what was loaded.

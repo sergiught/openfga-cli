@@ -209,6 +209,9 @@ func (s *Shell) titleRow(title string, name lipgloss.Style, w int) string {
 	_, rw = right(field, n)
 	for n > 0 && !fits(headW, rw) {
 		n--
+		for n > 0 && s.mainActions[n].Joined { // no half a pair
+			n--
+		}
 		_, rw = right(field, n)
 	}
 	if term > 0 {

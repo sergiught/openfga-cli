@@ -52,13 +52,13 @@ func (m Model) statusKeys() []string {
 		apply, shut := m.hintOf("ctrl+s"), m.hintOf("esc")
 		switch m.editor.Mode() {
 		case vimedit.Insert:
-			return []string{apply, "esc normal mode"}
+			return slices.DeleteFunc([]string{apply, "esc normal mode"}, empty)
 		case vimedit.Command:
 			return []string{"↵ run", "esc cancel"}
 		case vimedit.Visual, vimedit.VisualLine:
 			return []string{"d delete", "y yank", "c change", "esc normal mode"}
 		}
-		return []string{apply, "i insert", "u undo", ": command", shut}
+		return slices.DeleteFunc([]string{apply, "i insert", "u undo", ": command", shut}, empty)
 	case m.section == secTestResults && m.wb.newPromptOpen:
 		return []string{"↵ create", "esc cancel"}
 	case m.section == secTestResults && m.wb.running:
@@ -96,6 +96,8 @@ func (m Model) statusKeys() []string {
 	}
 	return m.sectionKeys()
 }
+
+func empty(s string) bool { return s == "" }
 
 // hintOf is the status row's hint for the section's action on key.
 func (m Model) hintOf(key string) string {
@@ -375,12 +377,12 @@ func (m Model) positionText() string {
 		}
 	case secModel:
 		// Benchmark and the optimize review cover the diagram.
-		if m.opt.view != optNone {
+		if m.opt.view != optNone || m.editorOpen { // the editor counts its own
 			return ""
 		}
 		// The graph runs off the right edge: say so, in the glyph the mode allows.
 		more := ""
-		if len(m.graph.Types) > 0 && !m.editorOpen {
+		if len(m.graph.Types) > 0 {
 			more = scrollCue(m.graphVP)
 			if m.graphView == 1 { // the cost view is panned, like its footer says
 				more = strings.Replace(more, " scroll", " pan", 1)
