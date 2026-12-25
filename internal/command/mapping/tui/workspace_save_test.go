@@ -102,7 +102,7 @@ func TestSaveRefusesAFileChangedOnDisk(t *testing.T) {
 		t.Fatalf("overlay = %v, dirty = %v; want the dialog and the edits kept", h.w.overlay != nil, h.w.dirty)
 	}
 	v := strings.Join(strings.Fields(h.view()), " ")
-	for _, want := range []string{"changed on disk since it was opened", "r reload · o save over it · esc cancel"} {
+	for _, want := range []string{"changed on disk since it was opened", "Reload Save over it ❯ Cancel esc"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("the dialog lacks %q:\n%s", want, h.view())
 		}

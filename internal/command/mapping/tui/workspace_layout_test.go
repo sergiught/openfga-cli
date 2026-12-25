@@ -720,7 +720,7 @@ func TestMappingHelpAndDialogsFoldChromeWithGlyphsOff(t *testing.T) {
 	h.w.helpOff = 0
 	check("help", plain(h.w.helpBody(dw, dh)))
 	h.w.openOverlay(newStack(h.w.sess, newConfirm(h.w.sess, "Discard", "Discard the text?", "discard")), nil)
-	check("confirm", plain(h.w.overlayBody(dw, dh)))
+	check("confirm", h.view())
 	h.w.overlay = nil
 	h.w.help = true
 	check("help over a component", plain(h.w.helpBody(dw, dh)))

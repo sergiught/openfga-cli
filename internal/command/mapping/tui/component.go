@@ -53,6 +53,8 @@ type (
 	// dialog components are modal questions a host draws as a card, with no
 	// preview beside them.
 	dialog interface{ isDialog() }
+	// counted says how much of what it may hold a list holds.
+	counted interface{ count() string }
 )
 
 // Focus is what the preview follows: the rule a component edits, and whether

@@ -14,14 +14,11 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 const (
 	minWidth, minHeight = 60, 16
-	// previewMin is the main width from which the preview sits beside the
-	// Rules stack. Below it the editor needs every column.
-	previewMin    = 100
-	previewGutter = 2
 	// noModel is the model label while none is chosen.
 	noModel = "no model"
 )
@@ -47,21 +44,23 @@ func (w *workspace) View() string {
 	w.sh.SetBrand(w.opts.Version, w.opts.Server)
 	w.sh.SetTop("", "", "")
 	w.sh.SetTopBar(w.topBarPills())
-	w.sh.SetMainDetail("", 0) // mainBody names the preview when it draws it
+	w.sh.SetPanel(nil)
+	panel := w.sidePanel() // before the pane: it takes columns from it
 	w.sh.SetMain(w.mainTitle(), w.mainBody())
 	beside, _ := w.subtitle()
 	w.sh.SetMainSubtitle(beside)
 	w.sh.SetMainFilter(nil)
 	if !w.paneHidden() {
-		w.sh.SetMainFilter(w.stacks[w.active].Filter())
+		w.sh.SetMainFilter(w.behind(w.active).Filter())
 	}
+	w.sh.SetMainActions(w.titleButtons())
+	w.fillPanel(panel)
 	keys := w.keys()
 	_, tail := shell.SplitKeys(keys)
 	acts := w.actions(keys)
 	w.sh.SetActions(acts)
 	w.sh.SetStatus(w.status(acts, tail))
-	// Mappings has no command palette, so the bar takes no press.
-	w.sh.SetCommandBar(shell.CommandBar{Dim: true})
+	w.drawPalette()
 	w.setDialog()
 	w.sh.SetToast(w.toasts.View())
 	w.sh.SetFocus(w.focus)
@@ -71,27 +70,24 @@ func (w *workspace) View() string {
 // mainSize is the room the active pane has under its header.
 func (w *workspace) mainSize() (int, int) {
 	// MainSize already leaves room for the collapsed nav strip.
-	mw, mh := w.sh.MainSize()
+	mw, mh := w.sh.ListSize()
 	return mw, max(mh, 1)
 }
-
-// previewShown is whether the Rules pane has room for the preview beside its
-// stack. A dialog on top is a question about the stack, so it has the pane.
-func (w *workspace) previewShown() bool {
-	mw, _ := w.mainSize()
-	return mw >= previewMin && !w.stacks[paneRules].Dialog()
-}
-
-// editorWidth is the width of the Rules stack when the preview is beside it.
-func editorWidth(mw int) int { return min(max(mw/2-2, 32), 72) }
 
 // mainTitle is the breadcrumb of what is open in the active pane, after a dot
 // when there are unsaved edits. The status bar says so too, but it cuts its
 // left side first, and on a narrow terminal the keys leave it no room.
 func (w *workspace) mainTitle() string {
 	title := paneNames[w.active]
-	if titles := w.stacks[w.active].Titles(); len(titles) > 0 {
+	st := w.behind(w.active)
+	if titles := st.Titles(); len(titles) > 0 {
 		title = icons.ASCII(strings.Join(titles, " › "))
+	}
+	// Beside the title, where no short window drops it.
+	if c, ok := st.top().(counted); ok {
+		if n := c.count(); n != "" {
+			title += icons.ASCII(" · ") + n
+		}
 	}
 	var dot string
 	if w.dirty {
@@ -101,7 +97,7 @@ func (w *workspace) mainTitle() string {
 	// a long breadcrumb goes, never where the user is.
 	if w.active == paneRules && w.previewShown() {
 		mw, _ := w.mainSize()
-		if over := lipgloss.Width(dot+title) - editorWidth(mw); over > 0 {
+		if over := lipgloss.Width(dot+title) - mw; over > 0 {
 			title = ansi.TruncateLeft(title, over+1, icons.ASCII("…"))
 		}
 	}
@@ -126,17 +122,19 @@ func (w *workspace) subtitle() (beside, below string) {
 	if w.paneHidden() {
 		return "", ""
 	}
-	_, sub := w.stacks[w.active].Heading()
+	_, sub := w.behind(w.active).Heading()
 	mw, _ := w.mainSize()
 	narrowed := w.active == paneRules && w.previewShown()
-	if narrowed {
-		mw = editorWidth(mw)
-	}
 	first, rest, _ := strings.Cut(sub, "\n\n")
 	need := lipgloss.Width(w.mainTitle()) + 2 + lipgloss.Width(first)
 	// The heading drops a subtitle that would crowd the filter field.
-	if w.stacks[w.active].Filter() != nil {
+	if w.behind(w.active).Filter() != nil {
 		need += filterRoom
+	}
+	// The buttons may push an explanation out of the heading, never a line
+	// that says something else.
+	if bs := w.titleButtons(); len(bs) > 0 && !w.explains() {
+		need += 2 + lipgloss.Width(widget.ButtonRow(bs, w.width*4))
 	}
 	if strings.Contains(first, "\n") || need > mw {
 		// Filtering types too, but its line takes no help's place, and the
@@ -156,7 +154,7 @@ func (w *workspace) subtitle() (beside, below string) {
 // list or sums it up, so a short heading can do without it. A form's is its
 // help, and Apply's names the store.
 func (w *workspace) explains() bool {
-	switch st := w.stacks[w.active]; w.active {
+	switch st := w.behind(w.active); w.active {
 	case paneRules:
 		return st.Filter() != nil
 	case paneTests:
@@ -169,15 +167,6 @@ func (w *workspace) explains() bool {
 
 func (w *workspace) mainBody() string {
 	mw, mh := w.mainSize()
-	if w.active == paneRules && w.previewShown() {
-		ew := editorWidth(mw)
-		editor := hit.Area("editor", lipgloss.Place(ew+previewGutter, mh, lipgloss.Left, lipgloss.Top, fitHeight(w.paneBody(paneRules, ew, mh), mh)))
-		preview := hit.Area("scroll:preview", lipgloss.Place(mw-ew-previewGutter, mh, lipgloss.Left, lipgloss.Top, w.preview.View(mw-ew-previewGutter, mh)))
-		title, notes := w.preview.Heading()
-		w.sh.SetMainDetail(title, ew)
-		w.sh.SetMainDetailNotes(notes...)
-		return fitHeight(lipgloss.JoinHorizontal(lipgloss.Top, editor, preview), mh)
-	}
 	return hit.Area("editor", lipgloss.Place(mw, mh, lipgloss.Left, lipgloss.Top, fitHeight(w.paneBody(w.active, mw, mh), mh)))
 }
 
@@ -193,7 +182,7 @@ func (w *workspace) paneBody(p pane, width, height int) string {
 	}
 	head := w.paneHead(p, width)
 	rows := max(height-rowsAbove(head), 1)
-	return head + w.stacks[p].View(width, rows)
+	return head + w.behind(p).View(width, rows)
 }
 
 // paneHead is what stands over pane p's component, ending in a newline when
@@ -242,7 +231,7 @@ func (w *workspace) topBarPills() shell.TopBar {
 // overlay or field has the keys, the workspace's, which work in every pane.
 func (w *workspace) actions(keys []string) []shell.Action {
 	acts, _ := shell.SplitKeys(keys)
-	if w.help || w.overlay != nil || w.focus == shell.FocusSidebar || (!w.paneHidden() && w.loadErr == nil && w.stacks[w.active].Typing()) {
+	if _, st := w.dialog(); st != nil || w.help || w.pal != nil || w.covered() || w.focus == shell.FocusSidebar || (!w.paneHidden() && w.loadErr == nil && w.stacks[w.active].Typing()) {
 		return acts
 	}
 	globals := []shell.Action{{Key: "1-4", Label: "panes"}, {Key: "tab", Label: "next pane"}}
@@ -251,7 +240,7 @@ func (w *workspace) actions(keys []string) []shell.Action {
 	}
 	// ctrl+t is the preview's: only where the preview shows and has a section
 	// to switch to (see key).
-	if w.overlay == nil && w.focus == shell.FocusPanel && w.active == paneRules && w.previewShown() {
+	if w.focus == shell.FocusPanel && w.active == paneRules && w.previewShown() {
 		if _, ok := w.preview.Switch(); ok {
 			globals = append(globals, shell.Action{Key: "ctrl+t", Label: "file/event"})
 		}
@@ -410,8 +399,15 @@ func (w *workspace) keys() []string {
 	switch {
 	case w.help:
 		return w.helpKeys()
-	case w.overlay != nil:
-		return w.fitKeys(slices.Clone(w.overlay.Keys()))
+	case w.pal != nil:
+		return []string{"↑↓ move", "↵ choose", "esc close"}
+	case w.covered():
+		return w.panelKeys()
+	}
+	if _, st := w.dialog(); st != nil {
+		return w.fitKeys(slices.Clone(st.Keys()))
+	}
+	switch {
 	case w.focus == shell.FocusSidebar:
 		return []string{"↑↓ move", "↵ open", "q quit", "? help"}
 	case w.loadErr != nil || w.paneHidden():
@@ -507,7 +503,6 @@ func (w *workspace) helpSize() (int, int) {
 }
 
 func (w *workspace) setDialog() {
-	dw, dh := w.sh.DialogSize()
 	switch {
 	case w.help:
 		hw, hh := w.helpSize()
@@ -516,52 +511,13 @@ func (w *workspace) setDialog() {
 		} else {
 			w.sh.SetDialog("Keys", w.helpBody(hw, hh))
 		}
-	case w.overlay != nil:
-		title, _ := w.overlay.Heading()
-		body := w.overlayBody(dw, dh)
-		if w.overlayAlarms() {
-			w.sh.SetDialog(title, body, style.Red)
-		} else {
-			w.sh.SetDialog(title, body)
-		}
 	default:
+		if _, st := w.dialog(); st != nil {
+			w.setStackDialog(st)
+			return
+		}
 		w.sh.SetDialog("", "")
 	}
-}
-
-// overlayAlarms is whether the overlay asks about losing something, which the
-// dialog marks in red.
-func (w *workspace) overlayAlarms() bool {
-	switch w.overlay.top().(type) {
-	case *quitPrompt, *confirm:
-		return true
-	}
-	return false
-}
-
-// overlayBody is the overlay's subtitle, its top component, and its keys.
-// DialogSize's height leaves a row for the keys line, so the component gets
-// the rest less the blank row above that line.
-func (w *workspace) overlayBody(dw, dh int) string {
-	head, keys, rows := w.overlayLayout(dw, dh)
-	return head + w.overlay.View(dw, rows) + "\n\n" + keys
-}
-
-// overlayLayout is what stands above and under the overlay's component in its
-// dialog, and the rows that are left for it.
-func (w *workspace) overlayLayout(dw, dh int) (head, keys string, rows int) {
-	st := w.overlay
-	if _, sub := st.Heading(); sub != "" {
-		head = style.Subtitle.Width(dw).Render(sub) + "\n\n"
-	}
-	// A hint that does not fit goes on a second row, not out of the dialog:
-	// esc cancel is the way out. The extra row comes off the component's room.
-	keys = wrapKeys(st.Keys(), dw)
-	if w.kept {
-		keys = style.Faint.Render(ansi.Truncate("esc discards what you typed", dw, "…"))
-	}
-	rows = max(dh-lipgloss.Height(head)-strings.Count(keys, "\n"), 1)
-	return head, keys, rows
 }
 
 // keysLine is the hints on one line. A hint that does not fit is dropped whole,
@@ -575,15 +531,6 @@ func keysLine(keys []string, width int) string {
 		keys = keys[:len(keys)-1]
 	}
 	return style.Faint.Render(ansi.Truncate(strings.Join(keys, " · "), width, "…"))
-}
-
-// wrapKeys is the hints wrapped between actions to width, none dropped.
-func wrapKeys(keys []string, width int) string {
-	keys = slices.Clone(keys)
-	for i, k := range keys {
-		keys[i] = icons.ASCII(k)
-	}
-	return style.Faint.Render(shell.WrapHint(strings.Join(keys, " · "), width))
 }
 
 // helpBody is what is in front (its keys and what it explains), then the global
@@ -621,8 +568,8 @@ func (w *workspace) helpLines(dw int) []string {
 func (w *workspace) helpFront(dw int) string {
 	st, name := w.stacks[w.active], paneNames[w.active]
 	var keys []string
-	if w.overlay != nil {
-		st = w.overlay
+	if _, over := w.dialog(); over != nil {
+		st = over
 		keys = st.Keys()
 	} else {
 		keys = w.paneKeys()

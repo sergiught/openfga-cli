@@ -376,7 +376,8 @@ func TestUndoGoesBackToTheListDeletedFrom(t *testing.T) {
 		h := loadedWs(t, threeOfEach)
 		before := docText(t, &h.w.doc)
 		deleteRow(h, 0)
-		h.keys("d", "2")
+		h.keys("d")
+		h.w.show(paneCheck) // the question takes every key and press
 		h.undo()
 		h.keys("1")
 		if _, ok := h.topOf(paneRules).(*rulesHub); !ok {

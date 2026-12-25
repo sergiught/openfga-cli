@@ -17,8 +17,10 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 // previewMode is which of the pane's two long sections is on show. They take
@@ -156,15 +158,28 @@ func (c *Preview) View(w, rows int) string {
 	if c.payload != c.payloadShown {
 		c.payloadShown, c.payloadOff = c.payload, 0
 	}
-	if c.at.Rule != c.ruleShown {
-		c.ruleShown, c.docOff = c.at.Rule, ruleRow(string(c.p.YAML), c.at.Rule, w)
+	section := func(w int) []string {
+		if c.showsPayload() {
+			return jsonRows(c.payload, w)
+		}
+		return yamlRows(string(c.p.YAML), w)
 	}
-	body := yamlRows(string(c.p.YAML), w)
-	if c.showsPayload() {
-		body = jsonRows(c.payload, w)
-	}
+	body := section(w)
 	other, _ := c.Switch()
-	window, notes := c.window(body, rows-lipgloss.Height(eval)-2, other)
+	n := rows - lipgloss.Height(eval) - 2
+	// A section that overflows is drawn narrower, beside its scrollbar.
+	cw, overflows := w, n > 0 && len(body) > n
+	if overflows {
+		cw = w - 2
+		body = section(cw)
+	}
+	if c.at.Rule != c.ruleShown {
+		c.ruleShown, c.docOff = c.at.Rule, ruleRow(string(c.p.YAML), c.at.Rule, cw)
+	}
+	window, notes := c.window(body, n, other)
+	if overflows {
+		window = c.withScrollbar(window, w, n, len(body))
+	}
 	c.head, c.notes = filepath.Base(c.title), notes
 	if c.showsPayload() {
 		c.head = c.label
@@ -182,6 +197,24 @@ func (c *Preview) View(w, rows int) string {
 	b.WriteString("\n")
 	b.WriteString(eval)
 	return b.String()
+}
+
+// withScrollbar puts the bar of a section of total rows beside its window.
+func (c *Preview) withScrollbar(window string, w, n, total int) string {
+	bar := strings.Split(widget.Scrollbar(n, total, *c.offset()), "\n")
+	lines := strings.Split(window, "\n")
+	for i := range lines {
+		if i < len(bar) {
+			pad := strings.Repeat(" ", max(w-1-lipgloss.Width(lines[i]), 0))
+			lines[i] += pad + hit.Area("scrollbar:preview", bar[i])
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// dragTo scrolls the section to row y of its scrollbar.
+func (c *Preview) dragTo(y int) {
+	*c.offset() = widget.ScrollAt(y, c.page, c.maxOff+c.page)
 }
 
 // ruleRow is the row rule i starts on in the file drawn w columns wide. The

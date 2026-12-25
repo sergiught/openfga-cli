@@ -100,19 +100,19 @@ func TestTheFilterListNamesThePatchDefault(t *testing.T) {
 
 func TestTheFilterListSaysHowMuchOfTheCapIsSpent(t *testing.T) {
 	h := newHarness(t, filtersDoc(false), nil, openFilters)
-	sub := func() string { _, s := topAs[*filterList](t, h).heading(); return s }
+	count := func() string { return topAs[*filterList](t, h).count() }
 	// Nothing spent yet, and the empty state already has a sentence to say.
-	if strings.Contains(sub(), "of 3 used") {
-		t.Fatalf("an empty filter list carries a budget: %q", sub())
+	if strings.Contains(count(), "of 3 used") {
+		t.Fatalf("an empty filter list carries a budget: %q", count())
 	}
 	addFilter(h)
-	if !strings.Contains(sub(), "1 of 3 used") {
-		t.Fatalf("subtitle = %q, want a filter count", sub())
+	if !strings.Contains(count(), "1 of 3 used") {
+		t.Fatalf("count = %q, want a filter count", count())
 	}
 	addFilter(h)
 	addFilter(h)
-	if !strings.Contains(sub(), "3 of 3 used") {
-		t.Fatalf("subtitle = %q, want a full count", sub())
+	if !strings.Contains(count(), "3 of 3 used") {
+		t.Fatalf("count = %q, want a full count", count())
 	}
 }
 

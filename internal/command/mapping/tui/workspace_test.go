@@ -229,20 +229,16 @@ func TestQuitWhenDirtyAsks(t *testing.T) {
 	if h.w.overlay == nil || h.quit {
 		t.Fatalf("q on unsaved edits: asked = %v, quit = %v", h.w.overlay != nil, h.quit)
 	}
-	v := h.view()
-	for _, want := range []string{"Unsaved edits", "Save them before quitting?", "s save · d discard · esc cancel"} {
+	v := strings.Join(strings.Fields(h.view()), " ")
+	for _, want := range []string{"Unsaved edits", "Save Discard ❯ Cancel esc"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("the prompt lacks %q:\n%s", want, v)
 		}
 	}
-	h.press("enter")
+	h.press("enter") // the focus starts on Cancel
 	h.run()
-	if h.w.overlay == nil || h.quit {
-		t.Fatal("enter answered the prompt")
-	}
-	h.press("esc")
-	if h.w.overlay != nil || h.quit {
-		t.Fatalf("esc: asked = %v, quit = %v; want cancelled", h.w.overlay != nil, h.quit)
+	if h.w.overlay != nil || h.quit || !h.w.dirty {
+		t.Fatalf("enter: asked = %v, quit = %v; want cancelled", h.w.overlay != nil, h.quit)
 	}
 	h.press("q", "d")
 	h.run()
@@ -356,9 +352,9 @@ func TestPreviewShowsBesideAtWideWidthsOnly(t *testing.T) {
 	if v := h.view(); !strings.Contains(v, "preview") {
 		t.Fatalf("no preview at 160 columns:\n%s", v)
 	}
-	h.press("d") // the delete confirm is a dialog: it has the pane
-	if v := h.view(); strings.Contains(v, "preview") {
-		t.Fatalf("the preview shows beside a dialog:\n%s", v)
+	h.press("d") // a dialog is drawn over the frame, which keeps its shape
+	if !h.w.previewShown() {
+		t.Fatalf("the preview left while a dialog is open:\n%s", h.view())
 	}
 	h.press("n")
 	h.resize(105, 40)
@@ -618,8 +614,8 @@ func TestAddingARuleFromTheHubLandsOnTheNewRule(t *testing.T) {
 			if _, ok := h.topOf(paneRules).(*recipeView); !ok {
 				t.Fatalf("top is %T, want the recipe", h.topOf(paneRules))
 			}
-			if h.w.previewShown() {
-				t.Fatalf("a preview beside the recipe of a rule that does not exist yet:\n%s", h.view())
+			if _, st := h.w.dialog(); st == nil {
+				t.Fatalf("the recipe of a rule that does not exist yet is not a dialog:\n%s", h.view())
 			}
 			h.press("m")
 			if h.w.overlay == nil {

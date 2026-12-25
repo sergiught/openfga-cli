@@ -176,13 +176,13 @@ func (w *workspace) onScreen() string {
 	if w.overlay != nil {
 		over = w.overlay.top()
 	}
-	return fmt.Sprintf("%t %d %p %p %d ", w.help, w.active, w.stacks[w.active].top(), over, w.sh.SidebarShown())
+	return fmt.Sprintf("%t %t %t %d %p %p %d ", w.help, w.pal != nil, w.previewShown(), w.active, w.stacks[w.active].top(), over, w.sh.SidebarShown())
 }
 
-// shown is the stack that takes presses: the overlay, else the active pane's.
+// shown is the stack that takes presses: a dialog's, else the active pane's.
 func (w *workspace) shown() (pane, *Stack) {
-	if w.overlay != nil {
-		return overlayPane, w.overlay
+	if p, st := w.dialog(); st != nil {
+		return p, st
 	}
 	return w.active, w.stacks[w.active]
 }
@@ -195,6 +195,9 @@ func (w *workspace) press(m tea.MouseClickMsg) tea.Cmd {
 	if w.guard.Stray(m.X, m.Y, w.onScreen()+h.ID, time.Now()) {
 		return nil
 	}
+	if w.pal != nil {
+		return w.pressPalette(h)
+	}
 	_, st := w.shown()
 	typing := st.FilterTyping()
 	// The filter field starts the typing wherever the keys are, and does no
@@ -203,7 +206,7 @@ func (w *workspace) press(m tea.MouseClickMsg) tea.Cmd {
 		if typing {
 			return nil
 		}
-		if w.overlay == nil {
+		if _, st := w.dialog(); st == nil {
 			w.focus = shell.FocusPanel
 		}
 	}
@@ -230,6 +233,11 @@ func leavesFilter(id string) bool {
 
 // act is what a press on h does.
 func (w *workspace) act(m tea.MouseClickMsg, h hit.Hit) tea.Cmd {
+	// A button of the heading is for the pane, wherever the keys were. It has
+	// a name of its own: the sidebar has an ↵ of its own too.
+	if key, ok := strings.CutPrefix(h.ID, titleRegion); ok {
+		w.focus, h.ID = shell.FocusPanel, "key:"+key
+	}
 	if k, ok := regionKey(h.ID); ok {
 		// Typed into a field, ? would be a letter of it.
 		if h.ID == "key:?" && !w.help {
@@ -253,8 +261,16 @@ func (w *workspace) act(m tea.MouseClickMsg, h hit.Hit) tea.Cmd {
 		return nil
 	case "do:dialog-outside":
 		return w.pressOutside()
+	case "bar":
+		if w.canOpenPalette() {
+			return w.openPalette()
+		}
+		return nil
+	case "do:close-panel":
+		w.closePreview()
+		return nil
 	case "crumb:model":
-		if w.help || w.overlay != nil {
+		if _, st := w.dialog(); w.help || st != nil {
 			return nil
 		}
 		return w.openModelDialog()
@@ -263,8 +279,9 @@ func (w *workspace) act(m tea.MouseClickMsg, h hit.Hit) tea.Cmd {
 		return nil
 	}
 	p, st := w.shown()
+	_, dialog := w.dialog()
 	if strings.HasPrefix(h.ID, "row:") || strings.HasPrefix(h.ID, "field:") || strings.HasPrefix(h.ID, "fill:") {
-		if p != overlayPane {
+		if dialog == nil {
 			w.focus = shell.FocusPanel
 		}
 		return w.pressStack(p, h)
@@ -273,8 +290,8 @@ func (w *workspace) act(m tea.MouseClickMsg, h hit.Hit) tea.Cmd {
 	switch {
 	case strings.HasPrefix(area.ID, "scrollbar:"):
 		w.drag = area.ID
-		scrollBar(st.top(), area.ID, area.Y)
-	case w.overlay != nil || w.typing():
+		w.dragTo(st, area.Y)
+	case dialog != nil || w.typing():
 	case w.sh.InSidebar(m.X) && w.sh.InBody(m.Y):
 		w.focus = shell.FocusSidebar
 	case area.ID == "editor" || strings.HasPrefix(area.ID, "list:"):
@@ -304,7 +321,7 @@ func (w *workspace) pressStack(p pane, h hit.Hit) tea.Cmd {
 // pressOutside is a press beside the dialog: esc, unless that would lose what
 // was typed into it.
 func (w *workspace) pressOutside() tea.Cmd {
-	if !w.help && w.overlay != nil && w.overlay.Typed() {
+	if _, st := w.dialog(); !w.help && st != nil && st.Typed() {
 		w.kept = true
 		return nil
 	}
@@ -316,7 +333,7 @@ func (w *workspace) motion(m tea.MouseMotionMsg) {
 	if w.drag != "" && m.Button == tea.MouseLeft {
 		if r, ok := w.sh.Regions().Find(w.drag); ok {
 			_, st := w.shown()
-			scrollBar(st.top(), w.drag, m.Y-r.Y)
+			w.dragTo(st, m.Y-r.Y)
 		}
 		return
 	}
@@ -340,13 +357,16 @@ func (w *workspace) wheel(m tea.MouseWheelMsg) tea.Cmd {
 		return nil
 	}
 	area, _ := w.sh.Regions().Area(m.X, m.Y)
+	_, dialog := w.dialog()
 	switch {
-	case w.overlay != nil:
+	case w.pal != nil:
+		w.pal.shown.wheel(rows)
+	case dialog != nil:
 		if w.sh.InDialog(m.X, m.Y) {
-			wheelComponent(w.overlay.top(), area.ID, rows)
+			wheelComponent(dialog.top(), area.ID, rows)
 		}
-	case area.ID == "scroll:preview":
-		w.preview.scroll(rows)
+	case area.ID == "panel" || area.ID == "scrollbar:preview" || area.ID == "scrollbar:panel":
+		w.scrollPanel(rows)
 	case area.ID == "editor" || strings.HasPrefix(area.ID, "list:") || strings.HasPrefix(area.ID, "scrollbar:"):
 		if !w.paneHidden() {
 			wheelComponent(w.stacks[w.active].top(), area.ID, rows)

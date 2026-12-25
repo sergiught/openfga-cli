@@ -14,6 +14,7 @@ var globalKeys = [][2]string{
 	{"esc", "back; at the top of a pane, the sidebar"},
 	{"ctrl+t", "the preview: file or event (when it shows)"},
 	{"pgup / pgdown", "page the preview"},
+	{"ctrl+k or :", "the palette: actions, panes and rules"},
 	{"ctrl+s", "save"},
 	{"ctrl+b", "open or close the sidebar"},
 	{"?", "this help"},
@@ -32,11 +33,13 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 	switch s {
 	case "ctrl+b":
 		// Typed into a field, it moves the caret.
-		if !w.help && w.overlay == nil && !w.typing() {
+		if _, st := w.dialog(); !w.help && st == nil && !w.typing() {
+			w.pal = nil
 			return w.toggleSidebar()
 		}
 	case "ctrl+c":
 		w.help = false
+		w.pal = nil
 		return w.quit()
 	case "ctrl+s":
 		return w.saveKey()
@@ -45,14 +48,26 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 		w.helpKey(s)
 		return nil
 	}
+	if w.pal != nil {
+		return w.paletteKey(k)
+	}
+	if w.canOpenPalette() && (s == "ctrl+k" || s == ":" && !w.typing()) {
+		return w.openPalette()
+	}
 	// The preview is not on the stack, so its keys reach it whatever editor is
 	// on top, a form included: none of them is text.
-	if w.overlay == nil && w.focus == shell.FocusPanel && w.active == paneRules && w.previewShown() {
-		switch s {
-		case "ctrl+t", "pgup", "pgdown":
+	if _, st := w.dialog(); st == nil && w.focus == shell.FocusPanel && w.active == paneRules && !w.over {
+		switch shown := w.previewShown(); {
+		case s == "ctrl+t" && !shown:
+			w.openPreview()
+			return nil
+		case shown && (s == "ctrl+t" || s == "pgup" || s == "pgdown"):
 			w.preview.Update(k)
 			return nil
 		}
+	}
+	if w.covered() {
+		return w.coveredKey(s)
 	}
 	if w.over {
 		switch s {
@@ -72,7 +87,7 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 		case "q":
 			// At a panel q backs out one layer, as esc does; from the sidebar,
 			// or while an apply runs, it quits.
-			if (w.overlay != nil || w.focus == shell.FocusPanel) && !w.applying {
+			if _, st := w.dialog(); (st != nil || w.focus == shell.FocusPanel) && !w.applying {
 				k, s = tea.KeyPressMsg{Code: tea.KeyEscape}, "esc"
 			} else {
 				return w.quit()
@@ -82,9 +97,13 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 	}
-	// An overlay is modal: the panes under it keep still.
-	if w.overlay != nil {
-		return w.route(overlayPane, k)
+	// A dialog is modal: the panes under it keep still.
+	if p, st := w.dialog(); st != nil {
+		k, send := w.askKey(st, k)
+		if !send {
+			return nil
+		}
+		return w.route(p, k)
 	}
 	// Ahead of the panes, where u is also a list's page up.
 	if s == "u" && w.undoable() {
@@ -144,9 +163,12 @@ func (w *workspace) planningShown() bool {
 // typing reports whether what has the keys takes text. A hidden pane has
 // none of them, whatever its stack still holds.
 func (w *workspace) typing() bool {
+	if _, st := w.dialog(); st != nil {
+		return st.Typing()
+	}
 	switch {
-	case w.overlay != nil:
-		return w.overlay.Typing()
+	case w.covered():
+		return false
 	case w.focus == shell.FocusPanel:
 		return !w.paneHidden() && w.stacks[w.active].Typing()
 	}

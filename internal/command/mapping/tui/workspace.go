@@ -203,6 +203,13 @@ type workspace struct {
 	over    bool        // the sidebar is open over a narrow screen's content
 	width   int
 	height  int
+
+	pal         *palette  // open, nil when not
+	asking      component // the dialog button belongs to
+	button      int       // its button with the focus
+	previewShut bool      // closed with × beside the list
+	previewUp   bool      // opened over the list of a narrow window
+	panelOff    int       // rows the panel is scrolled, when it is over full
 }
 
 // paneMsg carries a message produced by a pane's command back to that pane, so
@@ -358,7 +365,10 @@ func (w *workspace) update(msg tea.Msg) tea.Cmd {
 	case tea.PasteMsg:
 		// A paste is typing: it goes where the keys go, and nowhere from the
 		// sidebar, or from behind the help.
-		if w.help || w.overlay == nil && w.focus != shell.FocusPanel {
+		switch _, st := w.dialog(); {
+		case w.pal != nil:
+			return w.pal.update(msg)
+		case w.help || st == nil && (w.focus != shell.FocusPanel || w.covered()):
 			return nil
 		}
 	}
@@ -558,6 +568,7 @@ func (w *workspace) show(p pane) tea.Cmd {
 // switchTo is show without taking focus from the sidebar.
 func (w *workspace) switchTo(p pane) tea.Cmd {
 	w.active = p
+	w.previewUp = false
 	if p == paneCheck && w.sess.Quiet {
 		w.sess.Quiet = false
 		w.runCheck()

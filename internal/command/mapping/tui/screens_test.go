@@ -224,7 +224,7 @@ func TestUnsavedEditsKeepsEscCancelAt60x16(t *testing.T) {
 	if !strings.Contains(v, "Unsaved edits") {
 		t.Fatalf("no quit prompt:\n%s", v)
 	}
-	// The status row also says esc cancel; the dialog's own rows are the ones
+	// The status row also names the keys; the dialog's own rows are the ones
 	// between the box's sides.
 	var box []string
 	for _, row := range strings.Split(v, "\n") {
@@ -233,7 +233,7 @@ func TestUnsavedEditsKeepsEscCancelAt60x16(t *testing.T) {
 		}
 	}
 	dlg := strings.Join(box, "\n")
-	if !strings.Contains(dlg, "esc cancel") || !strings.Contains(dlg, "d discard") || !strings.Contains(dlg, "s save") {
+	if !strings.Contains(dlg, "Cancel esc") || !strings.Contains(dlg, "Discard") || !strings.Contains(dlg, "Save") {
 		t.Fatalf("the dialog drops a key:\n%s", v)
 	}
 	for i, row := range strings.Split(h.view(), "\n") {

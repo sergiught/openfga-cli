@@ -14,6 +14,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/mapping/auth0"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
@@ -169,7 +170,7 @@ func TestPagingReachesEveryRowOfThePayload(t *testing.T) {
 	const w, rows = 60, 50
 	p := paneFor(t, "user.updated", Focus{})
 	p.Update(key("ctrl+t"))
-	all := jsonRows(p.payload, w)
+	all := jsonRows(p.payload, w-2) // beside its scrollbar
 
 	first := plain(p.View(w, rows))
 	if p.maxOff == 0 {
@@ -182,8 +183,8 @@ func TestPagingReachesEveryRowOfThePayload(t *testing.T) {
 	// two jumps.
 	seen := map[string]bool{}
 	for {
-		for _, row := range strings.Split(plain(p.View(w, rows)), "\n") {
-			seen[strings.TrimRight(row, " ")] = true
+		for _, row := range strings.Split(plain(hit.Strip(p.View(w, rows))), "\n") {
+			seen[strings.TrimRight(row, " ▐│")] = true
 		}
 		if p.payloadOff >= p.maxOff {
 			break

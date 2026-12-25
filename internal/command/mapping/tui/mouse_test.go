@@ -171,7 +171,7 @@ func TestClickCountsTheRowsAboveTheList(t *testing.T) {
 // The Apply pane's subtitle names the store: too long to sit beside the title
 // on a narrow screen, it moves into the body, over the unsaved note.
 func TestClickCountsTheSubtitleAndTheUnsavedNote(t *testing.T) {
-	for _, width := range []int{130, 60} {
+	for _, width := range []int{220, 60} {
 		for _, dirty := range []bool{false, true} {
 			h := teamWs(t, &fakeStore{}, added(3))
 			h.resize(width, 30)

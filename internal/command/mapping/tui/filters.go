@@ -182,11 +182,14 @@ func (c *filterList) Keys() []string {
 // exists, because on an empty list it is a budget for something the user has
 // not started spending, and the empty state already has a sentence to say.
 func (c *filterList) heading() (string, string) {
-	sub := "Reconcile what this rule writes, or delete outright"
+	return "Tuple filters", "Reconcile what this rule writes, or delete outright"
+}
+
+func (c *filterList) count() string {
 	if r := c.s.rule(c.at.Rule); r != nil && len(r.Filters) > 0 {
-		sub = fmt.Sprintf("%d of %d used · reconcile what this rule writes, or delete outright", len(r.Filters), maxFilters)
+		return fmt.Sprintf("%d of %d used", len(r.Filters), maxFilters)
 	}
-	return "Tuple filters", sub
+	return ""
 }
 
 func (c *filterList) help() (string, string) {
