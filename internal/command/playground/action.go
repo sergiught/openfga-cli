@@ -4,6 +4,7 @@ package playground
 // row, the title's buttons, the palette and ? are all drawn from that list.
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"sync"
@@ -160,9 +161,21 @@ func (m Model) titleButtons() []widget.Button {
 		out = append(out, chip)
 	}
 	for _, a := range m.actionsAt(inTitle) {
-		out = append(out, a.button())
+		b := a.button()
+		if a.key == "esc" && m.escLeavesPanel() {
+			// A press still does it.
+			b.ID, b.Key = cmp.Or(b.ID, "key:esc"), ""
+		}
+		out = append(out, b)
 	}
 	return out
+}
+
+// escLeavesPanel is whether esc goes from the panel back to the list, before it
+// does anything of the section's own.
+func (m Model) escLeavesPanel() bool {
+	return m.section == secModel && !m.editorOpen &&
+		(m.focus != shell.FocusSidebar && m.detailShown() || m.panelFocused())
 }
 
 // runAction does what a's key does in this section.
@@ -212,8 +225,7 @@ func (m Model) actionHints() []string {
 		if a.label == "" {
 			continue
 		}
-		// With a panel in front, esc leaves that first.
-		if a.key == "esc" && m.section == secModel && !m.editorOpen && (detail || m.panelFocused()) {
+		if a.key == "esc" && m.escLeavesPanel() {
 			continue
 		}
 		// From the sidebar "↵" opens the section, whatever the button does.

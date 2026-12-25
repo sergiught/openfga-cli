@@ -62,6 +62,35 @@ func (s *Shell) headRows() int {
 	return 3
 }
 
+// headColumns are the title of the heading's row, w cells wide, the columns it
+// has and those of a detail named beside it.
+func (s *Shell) headColumns(w int) (title string, listW, detailW int, beside bool) {
+	title, listW = s.mainTitle, w
+	detailW = w - s.detailListW - DetailGutter
+	beside = s.detailListW > 0 && detailW > 0
+	if beside {
+		listW = s.detailListW
+	} else if s.detailTitle != "" {
+		title += icons.ASCII(" ▸ ") + s.detailTitle
+	}
+	return title, listW, detailW, beside
+}
+
+// inHeading is whether the heading shows the button that does what a footer
+// hint names. From the sidebar "↵" does something else. A dialog's hints are
+// its own.
+func (s *Shell) inHeading(a Action) bool {
+	key := KeyToken(a.Key + " " + a.Label)
+	if key == "" || s.dialogTitle != "" || s.dialogBody != "" || key == "enter" && s.focus == FocusSidebar {
+		return false
+	}
+	title, listW, _, _ := s.headColumns(max(s.width-s.sideWidth()-2, 1))
+	_, n := s.titleRow(title, lipgloss.NewStyle(), listW)
+	return slices.ContainsFunc(s.mainActions[:n], func(b widget.Button) bool {
+		return b.ID == "key:"+key || b.ID == "" && b.Key == key
+	})
+}
+
 // renderHeading draws the main pane's heading rows, w cells wide.
 func (s *Shell) renderHeading(w int) []string {
 	name := lipgloss.NewStyle().Bold(true).Foreground(style.Fg)
@@ -73,15 +102,8 @@ func (s *Shell) renderHeading(w int) []string {
 		name = name.Bold(false)
 	}
 
-	title, listW := s.mainTitle, w
-	detailW := w - s.detailListW - DetailGutter
-	beside := s.detailListW > 0 && detailW > 0
-	if beside {
-		listW = s.detailListW
-	} else if s.detailTitle != "" {
-		title += icons.ASCII(" ▸ ") + s.detailTitle
-	}
-	head := s.titleRow(title, name, listW)
+	title, listW, detailW, beside := s.headColumns(w)
+	head, _ := s.titleRow(title, name, listW)
 	if beside && s.detailTitle != "" {
 		head += strings.Repeat(" ", max(listW-lipgloss.Width(head), 0)+DetailGutter) +
 			s.detailRow(name, detailW)
@@ -116,8 +138,8 @@ const (
 // titleRow is the heading's one row in w cells: the title, its count and the
 // subtitle, then the filter field and the buttons at the far end. A short row
 // gives up the subtitle, then narrows the field, then drops buttons from the
-// right.
-func (s *Shell) titleRow(title string, name lipgloss.Style, w int) string {
+// right. It also says how many buttons it shows.
+func (s *Shell) titleRow(title string, name lipgloss.Style, w int) (string, int) {
 	views := make([]string, len(s.mainActions))
 	for i, b := range s.mainActions {
 		views[i] = b.View()
@@ -188,7 +210,7 @@ func (s *Shell) titleRow(title string, name lipgloss.Style, w int) string {
 	r, rw := right(full, n)
 	for _, sub := range s.subtitles() {
 		if fits(headW+2+lipgloss.Width(sub), rw) {
-			return join(head+"  "+sub, r, rw)
+			return join(head+"  "+sub, r, rw), n
 		}
 	}
 	// room is what the title, the count and n buttons leave for the field.
@@ -219,7 +241,7 @@ func (s *Shell) titleRow(title string, name lipgloss.Style, w int) string {
 	}
 	r, rw = right(field, n)
 	if fits(headW, rw) {
-		return join(head, r, rw)
+		return join(head, r, rw), n
 	}
 
 	// Not even the title and the field: they share the row.
@@ -231,7 +253,7 @@ func (s *Shell) titleRow(title string, name lipgloss.Style, w int) string {
 		}
 		head = left(ansi.Truncate(title, max(w-countW-2-keep, 1), "…"), count)
 		r, rw = right(min(full, max(w-2-lipgloss.Width(head), 1)), 0)
-		return join(head, r, rw)
+		return join(head, r, rw), 0
 	}
 	avail := w
 	if rw > 0 {
@@ -243,7 +265,7 @@ func (s *Shell) titleRow(title string, name lipgloss.Style, w int) string {
 	} else {
 		title = ansi.Truncate(title, max(avail, 1), "…")
 	}
-	return join(left(title, count), r, rw)
+	return join(left(title, count), r, rw), n
 }
 
 // filterField is the filter as a field w cells wide, its key alone when that is
@@ -271,16 +293,16 @@ func (s *Shell) filterField(w int, term bool) string {
 }
 
 // setHeadHints picks the actions the heading names, given that the footer shows
-// the first n: those named by SetMainHints, all of them once one is missing. A
+// the first n of actions: those named by SetMainHints, all of them once one is missing. A
 // dialog's own keys leave the heading behind it as it was.
-func (s *Shell) setHeadHints(n int) {
+func (s *Shell) setHeadHints(actions []Action, n int) {
 	if s.dialogTitle != "" || s.dialogBody != "" {
 		return
 	}
 	s.headHints = nil
 	named := func(a Action) bool { return slices.Contains(s.mainHints, a.Key) }
-	if slices.ContainsFunc(s.actions[n:], named) {
-		for _, a := range s.actions {
+	if slices.ContainsFunc(actions[n:], named) {
+		for _, a := range actions {
 			if named(a) {
 				s.headHints = append(s.headHints, a)
 			}

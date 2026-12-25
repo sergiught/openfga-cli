@@ -152,7 +152,7 @@ func (s *Shell) renderFoot() string {
 		return s.renderBar() + "\n" + s.renderStatus(s.width)
 	}
 	if s.bar.Typing {
-		s.setHeadHints(0)
+		s.setHeadHints(s.actions, 0)
 		return s.renderBar()
 	}
 	short := s.renderShortBar()
@@ -165,7 +165,7 @@ func (s *Shell) renderStatus(w int) string {
 	if len(s.actions) > 0 {
 		return s.renderStatusActions(w)
 	}
-	s.setHeadHints(0)
+	s.setHeadHints(s.actions, 0)
 	left := ""
 	if s.status.Mode != "" {
 		left = style.Badge(s.status.Mode, style.Primary) + " "
@@ -234,7 +234,7 @@ func fitPosition(pos string, max int) string {
 }
 
 // renderStatusActions draws the footer when actions are set: mode chip,
-// status text, position and the actions, then the exit hint and "? help" from
+// status text, position and the actions the heading has no button for, then the exit hint and "? help" from
 // Status.Keys on the right. Actions drop from the right, whole pairs, before
 // the exit hint or help are touched.
 func (s *Shell) renderStatusActions(w int) string {
@@ -261,9 +261,10 @@ func (s *Shell) renderStatusActions(w int) string {
 	pos := style.Faint.Render(fitPosition(s.status.Position, w-lipgloss.Width(left)-rw-5))
 	pw := lipgloss.Width(pos)
 
-	segs := make([]string, len(s.actions))
-	widths := make([]int, len(s.actions))
-	for i, a := range s.actions {
+	actions := slices.DeleteFunc(slices.Clone(s.actions), s.inHeading)
+	segs := make([]string, len(actions))
+	widths := make([]int, len(actions))
+	for i, a := range actions {
 		key, label := icons.ASCII(a.Key), icons.ASCII(a.Label)
 		segs[i] = s.hintView(a.Key+" "+a.Label, lipgloss.NewStyle().Foreground(style.Primary).Render(key)+" "+
 			lipgloss.NewStyle().Foreground(style.Muted).Render(label))
@@ -312,7 +313,7 @@ func (s *Shell) renderStatusActions(w int) string {
 	}
 	n := fit(ew)
 	// Status text comes and goes; what it pushes out for a moment is not dropped.
-	s.setHeadHints(fit(0))
+	s.setHeadHints(actions, fit(0))
 	if n < len(segs) {
 		right = markMore(right)
 	}

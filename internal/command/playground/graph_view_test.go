@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -35,8 +36,8 @@ func TestGraphViewToggle(t *testing.T) {
 		t.Fatalf("expected the node-link diagram first, got the cost view:\n%s", diagram)
 	}
 
-	// The focused pane footer advertises the toggle (the view you'd switch to).
-	if !strings.Contains(diagram, "v cost view") {
+	// The focused pane offers the toggle (the view you'd switch to).
+	if !slices.Contains(m.(Model).statusKeys(), "v cost view") {
 		t.Errorf("model footer should advertise 'v cost view' on the diagram")
 	}
 
@@ -45,7 +46,7 @@ func TestGraphViewToggle(t *testing.T) {
 	if !strings.Contains(weighted, "cost view") {
 		t.Fatalf("v did not switch to the cost view:\n%s", weighted)
 	}
-	if !strings.Contains(weighted, "v diagram") {
+	if !slices.Contains(m.(Model).statusKeys(), "v diagram") {
 		t.Errorf("model footer should advertise 'v diagram' on the weighted graph")
 	}
 

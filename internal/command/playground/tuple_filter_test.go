@@ -581,10 +581,10 @@ func TestHelpAdvertisesCompactView(t *testing.T) {
 	}
 }
 
-// A narrow status row keeps the way out and the main action; a wide one names
-// the compact view too.
+// A narrow status row keeps the way out and what has no button; a wide one
+// names the compact view too.
 func TestTuplesFooterFitsItsWidth(t *testing.T) {
-	for w, want := range map[int][]string{80: {"a add", "esc back"}, 200: {"f server filter", "v compact", "esc back"}} {
+	for w, want := range map[int][]string{80: {"d delete", "esc back"}, 200: {"/ filter", "v compact", "esc back"}} {
 		nm, _ := tea.Model(tuplesPanelModel()).Update(tea.WindowSizeMsg{Width: w, Height: 30})
 		foot := lastNonEmptyLine(ansi.Strip(nm.(Model).viewString()))
 		for _, k := range want {

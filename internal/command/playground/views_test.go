@@ -401,13 +401,13 @@ func TestClickingAFooterActionFiresItsKey(t *testing.T) {
 	m.resize()
 	frame := strings.Split(ansi.Strip(m.viewString()), "\n")
 	row := len(frame) - 1
-	col := lipgloss.Width(frame[row][:strings.Index(frame[row], "a add")])
-	if m.formKind != formNone {
-		t.Fatal("a form is already open")
+	col := lipgloss.Width(frame[row][:strings.Index(frame[row], "/ filter")])
+	if m.filterTyping() {
+		t.Fatal("already typing a filter")
 	}
 	next, _ := m.Update(tea.MouseClickMsg{X: col + 1, Y: row, Button: tea.MouseLeft})
-	if got := next.(Model).formKind; got == formNone {
-		t.Errorf("clicking \"a add\" in the footer opened no form")
+	if !next.(Model).filterTyping() {
+		t.Errorf("clicking \"/ filter\" in the footer opened no filter")
 	}
 }
 
@@ -430,13 +430,13 @@ func TestFooterCarriesTheSectionActionsAndNoToolbarRow(t *testing.T) {
 	m.width, m.height = 140, 40
 	frame := strings.Split(ansi.Strip(m.viewString()), "\n")
 	foot := frame[len(frame)-1]
-	for _, want := range []string{"a add", "r reload", "esc back", "? help"} { // the panel has the row's own as buttons
+	for _, want := range []string{"/ filter", "r reload", "esc back", "? help"} { // the rest are buttons
 		if !strings.Contains(foot, want) {
 			t.Errorf("footer %q lacks %q", foot, want)
 		}
 	}
 	for y := 0; y < 3; y++ {
-		if strings.Contains(frame[y], "a add") {
+		if strings.Contains(frame[y], "r reload") {
 			t.Errorf("row %d still carries a hint row: %q", y, frame[y])
 		}
 	}
