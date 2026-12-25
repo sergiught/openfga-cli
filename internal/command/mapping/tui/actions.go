@@ -5,6 +5,7 @@ package tui
 // palette and ? are all drawn from them, and choosing one sends its key.
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -84,8 +85,18 @@ func (w *workspace) titleButtons() []widget.Button {
 		return nil
 	}
 	// Under a dialog the heading keeps the buttons of what the dialog is over.
+	hints := slices.Clone(w.keysOf(w.behind(w.active)))
+	// Closed, the preview has nothing on screen to open it with. It goes before
+	// the ways to other screens, which a narrow heading drops first.
+	if st := w.stacks[w.active]; w.active == paneRules && !w.previewShown() && (!st.Typing() || st.FilterTyping()) {
+		at := slices.IndexFunc(hints, func(h string) bool { return h == "t tests" || h == "m model" })
+		if at < 0 {
+			at = len(hints)
+		}
+		hints = slices.Insert(hints, at, "v preview")
+	}
 	var out []widget.Button
-	for _, hint := range w.keysOf(w.behind(w.active)) {
+	for _, hint := range hints {
 		a, ok := hintAction(hint)
 		switch {
 		case !ok, a.key == "esc", a.key == "?", a.key == "/", a.key == "tab", a.key == "u":

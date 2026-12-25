@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -355,5 +356,24 @@ func TestPaletteDialogsAndPreviewFitSixtyBySixteen(t *testing.T) {
 		for i, row := range rows {
 			assert.LessOrEqual(t, lipgloss.Width(row), 60, "%s: row %d", name, i)
 		}
+	}
+}
+
+func TestAClosedPreviewHasAButton(t *testing.T) {
+	for _, size := range [][2]int{{60, 16}, {80, 24}, {100, 30}, {150, 42}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			h := loadedWs(t, twoRules)
+			h.resize(size[0], size[1])
+			if h.w.previewShown() {
+				h.press("v")
+			}
+			require.False(t, h.w.previewShown())
+			assert.Contains(t, h.view(), "Preview")
+			h.clickID(titleRegion + "v")
+			assert.True(t, h.w.previewShown())
+			h.view()
+			_, ok := h.w.sh.Regions().Find(titleRegion + "v")
+			assert.False(t, ok, "the button stays while the preview is open")
+		})
 	}
 }
