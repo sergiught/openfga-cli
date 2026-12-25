@@ -2,7 +2,10 @@ package playground
 
 import (
 	"bytes"
+	"slices"
 	"strings"
+
+	"charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
@@ -83,24 +86,108 @@ func (m *Model) dragTree(y int) {
 	m.scrollTree(widget.ScrollAt(y, h, len(lines)), len(lines), h)
 }
 
+// keepView makes a change and leaves the view of the tree where it is, so that
+// a second press lands on the same row.
+func (m *Model) keepView(change func()) {
+	lines, _, _ := m.wbTreeRowNodes()
+	_, h := m.contentSize()
+	change()
+	m.scrollTree(m.treeView().top, len(lines), h)
+}
+
 // keepTestSelected makes a change to the tree's rows and leaves the same test
-// or file selected, or the file of a test that is folded away.
+// or file selected. A test that is folded away gives its file, a test or file
+// that is gone its nearest neighbour.
 func (m *Model) keepTestSelected(change func()) {
 	path, name := m.selectedTest()
+	was, old := m.wb.treeSel, m.wb.files
 	change()
-	at := -1
-	for i := range m.wbVisibleNodes() {
-		m.wb.treeSel = i
-		p, n := m.selectedTest()
-		if p == path && (n == name || n == "") {
-			at = i
-			if n == name {
-				break
+	m.wb.treeSel = m.nodeNear(path, name, was, old)
+	m.treeView().sel = m.wb.treeSel
+}
+
+// nodeNear is the node to select for the test name of the file path, which was
+// node was of a tree of the files old.
+func (m Model) nodeNear(path, name string, was int, old []*modeltest.TestFile) int {
+	byStem := m.wbResultsByStem()
+	fileAt := make(map[string]int, len(m.wb.files))
+	var tests []modeltest.TestResult
+	last := -1 // the file's last row
+	for i, n := range m.wbVisibleNodesIdx(byStem) {
+		tf := m.wb.files[n.fileIdx]
+		if n.kind == wbNodeFile {
+			fileAt[tf.Path] = i
+		}
+		if tf.Path != path {
+			continue
+		}
+		last = i
+		if n.kind == wbNodeFile {
+			if name == "" {
+				return i
 			}
+			tests = wbFileTestsIdx(byStem, m.wb.workspace, tf)
+		} else if tests[n.testIdx].Name == name {
+			return i
 		}
 	}
-	m.wb.treeSel = max(at, 0)
-	m.treeView().sel = m.wb.treeSel
+	if first, ok := fileAt[path]; ok {
+		if m.wb.collapsed[path] || last == first {
+			return first
+		}
+		return min(max(was, first+1), last)
+	}
+	// The file is gone: the next one that is left, or else the one before.
+	gone := slices.IndexFunc(old, func(tf *modeltest.TestFile) bool { return tf.Path == path })
+	if gone < 0 {
+		return 0
+	}
+	for _, tf := range old[gone+1:] {
+		if at, ok := fileAt[tf.Path]; ok {
+			return at
+		}
+	}
+	for i := gone - 1; i >= 0; i-- {
+		if at, ok := fileAt[old[i].Path]; ok {
+			return at
+		}
+	}
+	return 0
+}
+
+// coverageUnbuttoned is whether the heading has no room for the coverage
+// button, so that the status row has to name its key.
+func (m Model) coverageUnbuttoned() bool {
+	if m.section != secTestResults || m.sh == nil || m.detailShown() ||
+		!slices.ContainsFunc(m.actions(), func(a action) bool { return a.key == "c" }) {
+		return false
+	}
+	// The heading is the title, its count, two cells and the buttons.
+	need := lipgloss.Width(m.mainTitle()) + 1
+	if count := m.headingCount(); count != "" {
+		need += 2 + lipgloss.Width(count)
+	}
+	for _, b := range m.titleButtons() {
+		need += lipgloss.Width(b.View()) + 1
+	}
+	w, _ := m.contentSize()
+	return need > w
+}
+
+// coverageFirst puts an unbuttoned coverage key where a narrow status row keeps
+// it: first, or after the way into the panel.
+func (m Model) coverageFirst(hints []string) []string {
+	i := slices.IndexFunc(hints, func(h string) bool { return strings.HasPrefix(h, "c ") })
+	if i < 0 || !m.coverageUnbuttoned() {
+		return hints
+	}
+	// Short, so that it fits beside that in the narrowest window.
+	h := "c cov"
+	if m.wb.showCoverage {
+		h = "c tree"
+	}
+	hints = slices.Delete(hints, i, i+1)
+	return slices.Insert(hints, slices.Index(hints, detailTab.hint())+1, h)
 }
 
 // selectedTest is the selected node's file and, on a test, its name.

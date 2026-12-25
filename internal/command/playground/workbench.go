@@ -377,14 +377,11 @@ func (m *Model) handleTestFileEdited(msg testFileEditedMsg) (tea.Model, tea.Cmd)
 		warn = status
 	}
 	// Reload the workspace so the parsed test files reflect the edit (a new file
-	// now exists, or an existing one changed), re-clamping the selection in case
-	// the file set changed.
+	// now exists, or an existing one changed), keeping the same test selected.
 	if m.wb.workspace != nil {
 		if ws, err := modeltest.LoadWorkspace(m.wb.workspace.Root); err == nil {
-			m.wb.workspace = ws
-			m.wb.files = ws.TestFiles
+			m.keepTestSelected(func() { m.wb.workspace, m.wb.files = ws, ws.TestFiles })
 			m.rememberSandboxWorkspace()
-			m.clampWbTreeSel()
 		}
 	}
 	// Re-run so the tree/results/coverage reflect the edit. runSuite overwrites
@@ -641,7 +638,9 @@ const (
 // node is highlighted, and the tree scrolls to keep it in view when there are
 // more rows than fit.
 func (m Model) wbTreeBody(w, h int) string {
-	lines, selLine, nodeIdx := m.wbTreeRowNodes()
+	byStem := m.wbResultsByStem()
+	nodes := m.wbVisibleNodesIdx(byStem)
+	lines, selLine, nodeIdx := m.wbTreeLines(byStem, nodes)
 	sel := m.wb.treeSel
 	last := selLine
 	for last+1 < len(lines) && nodeIdx[last] >= 0 && nodeIdx[last+1] == nodeIdx[selLine] {
@@ -654,7 +653,6 @@ func (m Model) wbTreeBody(w, h int) string {
 	if len(lines) > h {
 		rowW = max(w-2, 0)
 	}
-	nodes := m.wbVisibleNodes()
 	rows := slices.Clone(lines[top:min(top+h, len(lines))])
 	for i := range rows {
 		n := nodeIdx[top+i]
@@ -689,30 +687,32 @@ func markFold(row string, n int) string {
 // wbVisibleNodes index (-1 for the non-selectable summary/blank/header
 // lines): the same rows up/k and down/j move between, and a press selects.
 func (m Model) wbTreeRowNodes() (lines []string, selLine int, nodeIdx []int) {
+	byStem := m.wbResultsByStem()
+	return m.wbTreeLines(byStem, m.wbVisibleNodesIdx(byStem))
+}
+
+// wbTreeLines is wbTreeRowNodes for a caller that has the nodes already.
+func (m Model) wbTreeLines(byStem map[string][]modeltest.TestResult, nodes []wbNode) (lines []string, selLine int, nodeIdx []int) {
 	w, h := m.contentSize()
 	// Every node has a row under the three of the heading, so most trees that
 	// need a scrollbar are known to without being built twice.
-	if 3+len(m.wbVisibleNodes()) <= h {
-		if lines, selLine, nodeIdx = m.wbTreeRows(w); len(lines) <= h {
+	if 3+len(nodes) <= h {
+		if lines, selLine, nodeIdx = m.wbTreeRows(byStem, nodes, w); len(lines) <= h {
 			return lines, selLine, nodeIdx
 		}
 	}
-	return m.wbTreeRows(max(w-2, 0))
+	return m.wbTreeRows(byStem, nodes, max(w-2, 0))
 }
 
 // wbTreeRows are the tree's lines in a pane paneW wide.
-func (m Model) wbTreeRows(paneW int) (lines []string, selLine int, nodeIdx []int) {
+func (m Model) wbTreeRows(byStem map[string][]modeltest.TestResult, nodes []wbNode, paneW int) (lines []string, selLine int, nodeIdx []int) {
 	lines = []string{m.wbSummaryLine(paneW), "", style.Faint.Render(safeText(wbTestsDir(m.wb.workspace)) + "/")}
 	nodeIdx = []int{-1, -1, -1}
 	selLine = len(lines) // fall back to the header if nothing is selected
 
-	// Built once and reused for every row below — the linear render path that
-	// keeps this loop O(files+tests) instead of O((files+tests)*results); see
-	// wbResultsByStem.
-	byStem := m.wbResultsByStem()
 	_, hidden := m.wbUnshown()
 	tint := style.SelectionTint(m.focus == shell.FocusPanel)
-	for i, n := range m.wbVisibleNodesIdx(byStem) {
+	for i, n := range nodes {
 		selected := i == m.wb.treeSel
 		var row string
 		switch n.kind {

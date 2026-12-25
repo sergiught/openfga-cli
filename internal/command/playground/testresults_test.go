@@ -2,17 +2,23 @@ package playground
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -304,4 +310,173 @@ func TestTheDeleteDialogSaysTheWholeFileGoes(t *testing.T) {
 	view := seen(m)
 	assert.Contains(t, view, "Delete test file documents.test.yaml?")
 	assert.Contains(t, view, "whole file")
+}
+
+// Every run and fold finds the selected test again, so it has to take one walk
+// of the tree: the limit is far over that and far under a walk for every row.
+func TestKeepingTheSelectedTestOfALargeSuiteIsFast(t *testing.T) {
+	m := longSuite(t, 100, 30)
+	m.wb.results = make([]modeltest.TestResult, 5000)
+	for i := range m.wb.results {
+		m.wb.results[i] = modeltest.TestResult{Name: fmt.Sprintf("documents/case-%04d", i), Passed: true}
+	}
+	m.wb.treeSel = 4000
+	_, name := m.selectedTest()
+
+	start := time.Now()
+	m.keepTestSelected(func() { slices.Reverse(m.wb.results) })
+
+	assert.Less(t, time.Since(start), 3*time.Second)
+	_, after := m.selectedTest()
+	assert.Equal(t, name, after)
+}
+
+func TestAPressAfterTheWheelLeavesTheRowWhereItIs(t *testing.T) {
+	for _, size := range [][2]int{{150, 42}, {100, 30}, {80, 24}, {60, 16}} {
+		m := longSuite(t, size[0], size[1])
+		m.wb.treeSel = 5
+		m = wheelID(t, m, "list:tests", 1) // the file's row is now the top one
+		x, y := regionAt(t, m, "do:node:0")
+		x += 6
+		top := m.treeView().top
+
+		m.guard = hit.Repeat{}
+		m = pressAt(t, m, x, y)
+		require.Zero(t, m.wb.treeSel, size)
+		seen(m)
+		require.Equal(t, top, m.treeView().top, size)
+		m.guard = hit.Repeat{}
+		m = pressAt(t, m, x, y)
+
+		assert.True(t, m.wb.collapsed[m.wb.files[0].Path], size)
+	}
+}
+
+func TestAPanelOpenedWithTabStaysWhenTheWindowWidens(t *testing.T) {
+	m := longSuite(t, 80, 24)
+	m.wb.treeSel = 3
+	m = press(t, m, "tab")
+	require.True(t, m.panelShown())
+
+	m = sized(t, m, 150, 42)
+	assert.True(t, m.panelShown())
+	m = sized(t, m, 80, 24)
+	assert.True(t, m.panelShown())
+}
+
+// twoCaseFiles writes test files of the tests one and two, and returns the
+// playground on their folder with each test run.
+func twoCaseFiles(t *testing.T, names ...string) (Model, func(string), string) {
+	t.Helper()
+	root := t.TempDir()
+	write := func(name, body string) {
+		require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(body), 0o600))
+	}
+	body := "tests:\n" +
+		"  - name: one\n    check:\n      - {user: \"user:a\", object: \"user:b\", assertions: {x: true}}\n" +
+		"  - name: two\n    check:\n      - {user: \"user:a\", object: \"user:b\", assertions: {x: true}}\n"
+	write("ofga.yaml", "version: 1\nmodel: ./m.fga\ntests:\n  - \"*.test.yaml\"\n")
+	write("m.fga", "model\n  schema 1.1\ntype user\n")
+	var results []modeltest.TestResult
+	for _, name := range names {
+		write(name+".test.yaml", body)
+		results = append(results,
+			modeltest.TestResult{Name: name + "/one", Passed: true},
+			modeltest.TestResult{Name: name + "/two", Passed: true})
+	}
+	ws, err := modeltest.LoadWorkspace(root)
+	require.NoError(t, err)
+	m := playground(t, 100, 30)
+	m.wb.workspace, m.wb.files, m.wb.results = ws, ws.TestFiles, results
+	m.section, m.focus = secTestResults, shell.FocusPanel
+	return m, func(name string) { write(name, body) }, root
+}
+
+func selectedRow(m Model) string {
+	path, name := m.selectedTest()
+	return filepath.Base(path) + " " + name
+}
+
+func TestAReloadKeepsTheSelectedTest(t *testing.T) {
+	m, add, root := twoCaseFiles(t, "b", "c")
+	m.wb.treeSel = 5
+	require.Equal(t, "c.test.yaml c/two", selectedRow(m))
+	add("a.test.yaml")
+
+	m = feed(t, m, testFileEditedMsg{path: filepath.Join(root, "b.test.yaml")})
+
+	assert.Equal(t, "c.test.yaml c/two", selectedRow(m))
+}
+
+func TestARemovedFileOrTestSelectsItsNeighbour(t *testing.T) {
+	for _, c := range []struct {
+		sel        int
+		gone, want string
+	}{
+		{sel: 4, gone: "b", want: "c.test.yaml "},
+		{sel: 7, gone: "c", want: "b.test.yaml "},
+	} {
+		m, _, root := twoCaseFiles(t, "a", "b", "c")
+		m.wb.treeSel = c.sel
+		require.NoError(t, os.Remove(filepath.Join(root, c.gone+".test.yaml")))
+
+		m = feed(t, m, testFileEditedMsg{path: filepath.Join(root, "a.test.yaml")})
+
+		assert.Equal(t, c.want, selectedRow(m), c.gone)
+	}
+
+	m, _, _ := twoCaseFiles(t, "a", "b")
+	m.wb.treeSel = 4 // b/one
+	m.keepTestSelected(func() { m.wb.results = slices.Delete(slices.Clone(m.wb.results), 2, 3) })
+	assert.Equal(t, "b.test.yaml b/two", selectedRow(m))
+}
+
+func TestAnotherStoresTreeStartsAtTheTop(t *testing.T) {
+	m := longSuite(t, 100, 30)
+	m = wheelID(t, m, "list:tests", 2)
+	require.Positive(t, m.treeView().top)
+	long := m.wb.workspace
+	other := *long
+	m.sandboxWorkspaces = map[string]*modeltest.Workspace{"other": &other}
+	m.profile, m.storeName = m.ephemeralProfile, "other"
+
+	m.applySandboxWorkspace()
+	seen(m)
+
+	assert.Zero(t, m.treeView().top)
+}
+
+// The status row names the key of a button the heading has no room for, ahead
+// of the hints a narrow row drops.
+func TestCoverageIsNamedWhereItsButtonIsNot(t *testing.T) {
+	m := longSuite(t, 60, 16)
+	assert.Contains(t, seen(m), "c cov")
+	assert.Contains(t, seen(m), "tab detail")
+	m.wb.coverage = &modeltest.Coverage{}
+	on := clickID(t, m, "key:c")
+	assert.Contains(t, seen(on), "c tree")
+	for _, size := range [][2]int{{150, 42}, {100, 30}, {80, 24}} {
+		m = sized(t, m, size[0], size[1])
+		require.Contains(t, seen(m), "Coverage", size)
+		assert.NotContains(t, seen(m), "c cov ", size)
+	}
+}
+
+func TestRunningAndNotRunSaySoWithoutColour(t *testing.T) {
+	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
+	for _, mode := range []icons.Mode{icons.ModeNerdFont, icons.ModeOff} {
+		icons.Apply(mode)
+		for _, size := range [][2]int{{150, 42}, {100, 30}, {80, 24}, {60, 16}} {
+			m := longSuite(t, size[0], size[1])
+			m.wb.results = nil
+			view := ansi.Strip(seen(m))
+			assert.Contains(t, view, "No results yet", size)
+			assert.NotContains(t, view, "running", size)
+
+			m.wb.running = true
+			view = ansi.Strip(seen(m))
+			assert.Contains(t, view, "running tests", size)
+			assert.NotContains(t, view, "No results yet", size)
+		}
+	}
 }

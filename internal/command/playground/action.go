@@ -239,7 +239,7 @@ func (m Model) actionHints() []string {
 		}
 		out = slices.Insert(out, at, "ctrl+k palette")
 	}
-	return append(m.panelHints(), out...)
+	return m.coverageFirst(append(m.panelHints(), out...))
 }
 
 func hasStore(m Model) bool { return m.storeID != "" }

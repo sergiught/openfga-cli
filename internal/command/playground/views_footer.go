@@ -364,7 +364,8 @@ func (m Model) positionText() string {
 			return fmt.Sprintf("request %d/%d", min(max(m.apiLogSel, 0), n-1)+1, n)
 		}
 	case secTestResults:
-		if nodes := m.wbVisibleNodes(); len(nodes) > 0 {
+		// An unbuttoned coverage key needs the room.
+		if nodes := m.wbVisibleNodes(); len(nodes) > 0 && !m.coverageUnbuttoned() {
 			// Before a run the tree lists files alone.
 			noun := "file"
 			if slices.ContainsFunc(nodes, func(n wbNode) bool { return n.kind == wbNodeTest }) {

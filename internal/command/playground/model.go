@@ -1203,6 +1203,9 @@ func (m *Model) applySandboxWorkspace() {
 	m.clock.Play(testRevealID, 0)
 	m.snapReveal()
 	m.wb.treeSel = 0
+	if m.testsTree != nil {
+		*m.testsTree = treeView{}
+	}
 	m.wb.coverage, m.wb.showCoverage, m.wb.coverageErr = nil, false, ""
 	m.wb.covScroll = 0
 	m.wb.running = false

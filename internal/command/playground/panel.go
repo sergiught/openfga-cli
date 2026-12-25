@@ -279,7 +279,7 @@ func (m Model) panelKey(key string) (tea.Model, tea.Cmd, bool) {
 			// Tests keeps its own setting, so the panel stays when the window
 			// gets wide.
 			var cmd tea.Cmd
-			if explain && !m.wb.verbose {
+			if (explain || tests) && !m.wb.verbose {
 				cmd = m.toggleVerbose()
 			}
 			m.openPanel()

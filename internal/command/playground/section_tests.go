@@ -65,16 +65,17 @@ func testsPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
 	case kind == "fold":
 		if nodes := m.wbVisibleNodes(); n < len(nodes) {
 			// The view stays where it is, not where the selection is.
-			lines, _, _ := m.wbTreeRowNodes()
-			_, height := m.contentSize()
-			m.keepTestSelected(func() { m.wbToggleCollapse(m.wb.files[nodes[n].fileIdx].Path) })
-			m.scrollTree(m.treeView().top, len(lines), height)
+			m.keepView(func() {
+				m.keepTestSelected(func() { m.wbToggleCollapse(m.wb.files[nodes[n].fileIdx].Path) })
+			})
 		}
 	case n == m.wb.treeSel:
 		return handled(m.sendKey("enter"))
 	default:
-		m.wb.treeSel = n
-		m.clampWbTreeSel()
+		m.keepView(func() {
+			m.wb.treeSel = n
+			m.clampWbTreeSel()
+		})
 	}
 	return handled(m, nil)
 }
@@ -227,14 +228,15 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 				// deletion. A reload failure (e.g. a bare test-file workspace whose
 				// only file was just deleted, leaving no manifest to re-resolve)
 				// must not crash — fall back to an empty file list.
-				if ws, err := modeltest.LoadWorkspace(m.wb.workspace.Root); err == nil {
-					m.wb.workspace = ws
-					m.wb.files = ws.TestFiles
-					m.rememberSandboxWorkspace()
-				} else {
-					m.wb.files = nil
-				}
-				m.clampWbTreeSel()
+				m.keepTestSelected(func() {
+					if ws, err := modeltest.LoadWorkspace(m.wb.workspace.Root); err == nil {
+						m.wb.workspace = ws
+						m.wb.files = ws.TestFiles
+						m.rememberSandboxWorkspace()
+					} else {
+						m.wb.files = nil
+					}
+				})
 				// Confirm the deletion with a visible toast — the Tests footer shows
 				// no status text, so a status-only line would leave no feedback.
 				done := m.wbStatus(toast.Success, "deleted "+filepath.Base(tf.Path)+m.sandboxTestEditNote())
