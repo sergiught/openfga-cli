@@ -344,10 +344,18 @@ func (s *Shell) scan(view string) (string, hit.Map) {
 // stays visible but recedes.
 func (s *Shell) dim(base string) string {
 	lines := strings.Split(ansi.Strip(base), "\n")
-	dimStyle := lipgloss.NewStyle().Foreground(style.Blend(style.Fg, style.Blend(style.Faintc, style.BgBase, 0.55), s.dialogP))
-	out := strings.Split(dimStyle.Render(strings.Join(lines, "\n")), "\n")
+	scrim := style.Blend(style.Faintc, style.BgBase, 0.55)
+	dimmed := func(c color.Color) lipgloss.Style {
+		return lipgloss.NewStyle().Foreground(style.Blend(style.Fg, c, s.dialogP))
+	}
+	out := strings.Split(dimmed(scrim).Render(strings.Join(lines, "\n")), "\n")
+	// The command bar and the status row say what works here: they stay readable.
+	hints := dimmed(style.Readable(scrim))
 	last := len(out) - 1
-	if row, ok := s.dimStatusBadge(lines[last], dimStyle); ok {
+	for y := max(len(out)-s.bottomRows(), 0); y <= last; y++ {
+		out[y] = hints.Render(lines[y])
+	}
+	if row, ok := s.dimStatusBadge(lines[last], hints); ok {
 		out[last] = row
 	}
 	// The dim took the hover off the status row's hints, which still work.
