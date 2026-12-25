@@ -60,7 +60,10 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	// hints of the typing itself and the moving of the sidebar do not.
 	var left tea.Cmd
 	stays := h.ID == "key:/" || h.ID == "bar" || h.ID == "key:ctrl+k" || h.ID == "sidebar" || h.ID == "do:sidebar-outside" || strings.HasPrefix(h.ID, "type:")
-	if m.filterTyping() && !stays {
+	// A filter with nothing typed draws no selection, so a press on a row must
+	// only select it: List.Press does that while the filter is still open.
+	blankRow := strings.HasPrefix(h.ID, "row:") && m.filterTyping() && m.activeList().Model.FilterValue() == ""
+	if m.filterTyping() && !stays && !blankRow {
 		m, left = m.leaveTyping()
 	}
 	var nm tea.Model
