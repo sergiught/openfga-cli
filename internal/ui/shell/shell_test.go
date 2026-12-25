@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"fmt"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/stretchr/testify/assert"
 	"image/color"
@@ -352,6 +353,33 @@ func TestShell_WideDialogSize(t *testing.T) {
 	s.SetSize(40, 20)
 	if w, _ := s.WideDialogSize(); w != 30 {
 		t.Errorf("width 40: interior %d, want 30", w)
+	}
+	s.SetSize(200, 50)
+	if w, _ := s.WideDialogSize(); w != wideDialog-6 {
+		t.Errorf("width 200: interior %d, want %d", w, wideDialog-6)
+	}
+}
+
+func TestADialogTitleIsFollowedBySlashesInItsAccent(t *testing.T) {
+	s := New()
+	s.SetSize(100, 40)
+	s.SetDialog("Confirm", "Delete it?", style.Red)
+	s.dialogP = 1
+	row := strings.Split(s.renderDialog(), "\n")[1]
+	if plain := stripAnsi(row); !strings.Contains(plain, "Confirm ╱╱╱") || !strings.HasSuffix(strings.TrimRight(plain, " │"), "╱") {
+		t.Errorf("title row %q has no slashes", plain)
+	}
+	r, g, b, _ := style.Blend(style.Red, style.BgBase, 0.35).RGBA()
+	if want := fmt.Sprintf("38;2;%d;%d;%d", r>>8, g>>8, b>>8); !strings.Contains(row, want) {
+		t.Errorf("the slashes are not in the dialog's colour: %q", row)
+	}
+
+	// A title that fills the row, or takes more than one, stands alone.
+	for _, title := range []string{strings.Repeat("a", 44), strings.Repeat("a", 60)} {
+		s.SetDialog(title, "body")
+		if strings.Contains(stripAnsi(s.renderDialog()), "╱") {
+			t.Errorf("slashes after a title of %d cells", len(title))
+		}
 	}
 }
 

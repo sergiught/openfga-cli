@@ -208,7 +208,7 @@ func (s *Shell) panelHeading(w int) string {
 	gap := max(w-lipgloss.Width(title)-closeW, 0)
 	fill := strings.Repeat(" ", gap)
 	if gap > 1 {
-		fill = " " + widget.Filler(gap-1)
+		fill = " " + widget.Filler(gap-1, style.Primary)
 	}
 	return title + fill + closer
 }

@@ -30,7 +30,7 @@ func Menu(v *View, p *Picker, title, note string, width, half, room int) string 
 	var head []string
 	if room >= 6 {
 		head = []string{lipgloss.NewStyle().Bold(true).Foreground(style.Primary).Render(title) + " " +
-			widget.Filler(width-lipgloss.Width(title)-1)}
+			widget.Filler(width-lipgloss.Width(title)-1, style.Primary)}
 		// The empty row under it goes before a choice does.
 		if need+2 <= room {
 			head = append(head, "")

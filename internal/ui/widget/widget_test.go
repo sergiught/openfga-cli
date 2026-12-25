@@ -112,8 +112,8 @@ func TestScrollAtReachesBothEnds(t *testing.T) {
 
 func TestFillerHasTheAskedWidth(t *testing.T) {
 	for _, w := range []int{-1, 0, 1, 7, 12, 90} {
-		assert.Equal(t, max(w, 0), lipgloss.Width(Filler(w)))
+		assert.Equal(t, max(w, 0), lipgloss.Width(Filler(w, style.Primary)))
 	}
 	useASCII(t)
-	assert.Equal(t, "////", plain(Filler(4)))
+	assert.Equal(t, "////", plain(Filler(4, style.Primary)))
 }

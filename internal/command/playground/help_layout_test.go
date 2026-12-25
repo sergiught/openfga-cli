@@ -113,3 +113,18 @@ func TestHelpDescriptionsWrapInTheirColumn(t *testing.T) {
 		}
 	}
 }
+
+func TestHelpNamesNoKeyTwiceForTheSameThing(t *testing.T) {
+	for sec := secProfiles; sec <= secAPILogs; sec++ {
+		seen := map[[2]string]bool{}
+		for _, a := range actionsOf(sec) {
+			if a.help[1] == "" || a.name == detailTab.name {
+				continue
+			}
+			if seen[a.help] {
+				t.Errorf("section %d: the help has %q twice", sec, a.help)
+			}
+			seen[a.help] = true
+		}
+	}
+}

@@ -176,8 +176,8 @@ func ScrollAt(y, height, total int) int {
 	return (y*last + (height-1)/2) / (height - 1)
 }
 
-// Filler is a run of slashes fading out to the right.
-func Filler(w int) string {
+// Filler is a run of slashes in accent, fading out to the right.
+func Filler(w int, accent color.Color) string {
 	if w <= 0 {
 		return ""
 	}
@@ -195,7 +195,7 @@ func Filler(w int) string {
 		if from == to {
 			continue
 		}
-		c := style.Blend(style.Primary, style.BgBase, 0.35+0.6*float64(i)/steps)
+		c := style.Blend(accent, style.BgBase, 0.35+0.6*float64(i)/steps)
 		b.WriteString(lipgloss.NewStyle().Foreground(c).Render(strings.Repeat(slash, to-from)))
 	}
 	return b.String()

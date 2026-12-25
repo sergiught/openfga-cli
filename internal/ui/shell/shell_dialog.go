@@ -263,18 +263,22 @@ func (s *Shell) DialogBodyLines(body string) []string {
 }
 
 // SetWideDialog is SetDialog for content that needs room: the dialog spans
-// the terminal (width-8) instead of half of it.
+// the terminal (width-8, up to wideDialog) instead of half of it.
 func (s *Shell) SetWideDialog(title, body string, accent ...color.Color) {
 	s.SetDialog(title, body, accent...)
 	s.dialogWide = true
 }
 
+// wideDialog is the most columns a wide dialog takes: past it, its fields and
+// lines only get further apart.
+const wideDialog = 120
+
 // dialogOuterWidth is the dialog's outer width: half the terminal (or
-// width-8 when wide), at least 36, at most width-4.
+// width-8 up to wideDialog when wide), at least 36, at most width-4.
 func (s *Shell) dialogOuterWidth(wide bool) int {
 	dw := s.width / 2
 	if wide {
-		dw = s.width - 8
+		dw = max(min(s.width-8, wideDialog), dw)
 	}
 	if dw < 36 {
 		dw = 36
@@ -326,6 +330,9 @@ func (s *Shell) renderDialog() string {
 	}
 	if l.titleRows > 0 {
 		title = lipgloss.NewStyle().Bold(true).Foreground(accent).Render(title)
+		if rest := inner - ansi.StringWidth(title) - 1; l.titleRows == 1 && rest > 0 {
+			title += " " + widget.Filler(rest, accent)
+		}
 		body = title + strings.Repeat("\n", 1+l.titleGap) + body
 	}
 	return hit.Area("scroll:dialog", card(accent, dw, 2, body))

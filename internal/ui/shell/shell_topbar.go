@@ -219,7 +219,7 @@ func filler(n int) string {
 	if n < 3 {
 		return strings.Repeat(" ", n)
 	}
-	return " " + widget.Filler(n-2) + " "
+	return " " + widget.Filler(n-2, style.Primary) + " "
 }
 
 // renderTopBarPlain is the pill-less bar used when SetTopBar was not called.
