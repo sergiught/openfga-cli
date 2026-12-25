@@ -638,7 +638,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.heard(nil)
 		m.loadErr[secAssertions] = nil
 		m.assertionsLoaded = true
-		m.setAssertions(inWrittenOrder(msg.assertions, m.assertOrder))
+		dropped := m.setAssertions(inWrittenOrder(msg.assertions, m.assertOrder))
 		m.assertOrder = m.assertions
 		m.assertResults = nil
 		m.assertSummary = ""
@@ -650,9 +650,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.beginLoad()
 			m.beginAssertRun(-1)
 			m.status = "running assertions…"
-			return m, runAssertionsCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, m.assertions, m.assertGen)
+			return m, tea.Batch(dropped, runAssertionsCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, m.assertions, m.assertGen))
 		}
-		return m, nil
+		return m, dropped
 
 	case assertTestMsg:
 		// assertModelID is the primary comparator (the model the assertions
@@ -784,7 +784,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.assertModelID, m.assertionsLoaded = msg.modelID, true
 			m.loadErr[secAssertions] = nil
 		}
-		m.setAssertions(m.assertOrderNext)
+		dropped := m.setAssertions(m.assertOrderNext)
 		m.assertOrder = m.assertOrderNext
 		m.assertResults, m.assertSummary = nil, ""
 		m.populateAssertions()
@@ -793,7 +793,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.beginLoad()
 		m.assertLoadGen++
 		reload := m.loadAssertions(msg.modelID)
-		return m, tea.Batch(m.toasts.Push(toast.Success, m.status), reload)
+		return m, tea.Batch(m.toasts.Push(toast.Success, m.status), dropped, reload)
 
 	case assertionSavedMsg:
 		m.endLoad()
@@ -833,7 +833,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !msg.opposite {
 			m.toasts.Drop("assertions-result") // the result described the set before this one
 			// What was written is the list from here on, as after any write.
-			m.setAssertions(addedInOrder(msg.assertions, m.assertOrder))
+			cmd = tea.Batch(cmd, m.setAssertions(addedInOrder(msg.assertions, m.assertOrder)))
 			m.assertOrder, m.assertModelID, m.assertionsLoaded = m.assertions, msg.modelID, true
 			m.assertResults, m.assertSummary = nil, ""
 			m.populateAssertions()

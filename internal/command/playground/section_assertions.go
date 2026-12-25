@@ -137,13 +137,20 @@ func (v verdict) look() (sign, word string, c color.Color) {
 }
 
 // setAssertions replaces the set on screen. A run of another set must not land on
-// its rows, so that run and its "running" are dropped.
-func (m *Model) setAssertions(set []openfga.Assertion) {
+// its rows, so that run and its "running" are dropped. The command says so,
+// unless there is no list any more.
+func (m *Model) setAssertions(set []openfga.Assertion) tea.Cmd {
+	var said tea.Cmd
 	if !reflect.DeepEqual(m.assertions, set) {
 		m.assertGen++
 		m.assertExplain = false
+		if m.assertRunGen != 0 && set != nil {
+			said = m.toasts.Push(toast.Info, "the assertions changed: run dropped")
+		}
+		m.assertRunGen = 0
 	}
 	m.assertions = set
+	return said
 }
 
 // beginAssertRun starts a run of row i, or of every row with -1, which
