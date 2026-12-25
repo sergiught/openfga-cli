@@ -576,8 +576,8 @@ func TestAPILogInactiveTabsAreMuted(t *testing.T) {
 	}
 }
 
-// The request list opens with a faint header naming the columns in the order
-// the rows use them.
+// The request list opens with a header naming the columns in the order the rows
+// use them, in the style every other list's header has.
 func TestAPILogsHasColumnHeader(t *testing.T) {
 	m := apiLogModel(sampleEntry())
 	w, h := m.contentSize()
@@ -586,16 +586,16 @@ func TestAPILogsHasColumnHeader(t *testing.T) {
 	lines := strings.Split(out, "\n")
 	plain := ansi.Strip(lines[0])
 	last := -1
-	for _, col := range []string{"time", "method", "path", "status"} {
+	for _, col := range []string{"Time", "Method", "Path", "Status"} {
 		i := strings.Index(plain, col)
 		if i <= last {
 			t.Fatalf("header %q does not list %q after position %d", plain, col, last)
 		}
 		last = i
 	}
-	fr := style.Faint.Render("x")
-	if sgr := fr[:strings.Index(fr, "x")]; !strings.Contains(lines[0], sgr) {
-		t.Errorf("header is not faint (want prefix %q): %q", sgr, lines[0])
+	hd := style.TableHeader.Render("x")
+	if sgr := hd[:strings.Index(hd, "x")]; !strings.Contains(lines[0], sgr) {
+		t.Errorf("header is not a list header (want prefix %q): %q", sgr, lines[0])
 	}
 	if !strings.Contains(ansi.Strip(lines[1]), "POST") {
 		t.Errorf("first request row should follow the header: %q", lines[1])
@@ -786,9 +786,9 @@ func arrive(t *testing.T, m Model, i int) Model {
 
 func TestAPILogColumnsGiveWayToThePath(t *testing.T) {
 	for width, want := range map[int]string{
-		80: "time      method  path                                    status  duration",
-		52: "time      method  path                      status",
-		44: "method  path                        status",
+		80: "Time      Method  Path                                    Status  Duration",
+		52: "Time      Method  Path                      Status",
+		44: "Method  Path                        Status",
 	} {
 		head := strings.TrimRight(ansi.Strip(apiLogHeader(width)), " ")
 		assert.Equal(t, strings.Fields(want), strings.Fields(head), "%d", width)

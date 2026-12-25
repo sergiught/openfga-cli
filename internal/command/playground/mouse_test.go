@@ -279,7 +279,7 @@ func TestClickOnAPILogDetailAndHeadingsSelectsNothing(t *testing.T) {
 	if got := clickAt(m, sx, rowY); got.apiLogSel != 0 {
 		t.Errorf("a click in the detail pane selected %d", got.apiLogSel)
 	}
-	for _, heading := range []string{"API ", "method"} {
+	for _, heading := range []string{"API ", "Method"} {
 		if got := clickOn(t, m, heading); got.apiLogSel != 0 {
 			t.Errorf("a click on %q selected %d", heading, got.apiLogSel)
 		}

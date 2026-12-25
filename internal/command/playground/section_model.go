@@ -308,7 +308,7 @@ func modelActions() []action {
 		{key: "a", label: "all", title: "Clear all", name: "Clear all rewrites", words: "accept none", at: inTitle, when: func(m Model) bool { return reviewing(m) && allAccepted(m) }, group: optGroup},
 		{key: "w", label: "write new model", title: "Write", name: "Write the new model", words: "save apply", at: inTitle, main: true, asks: true, when: picked, group: optGroup, help: [2]string{"w", "review: write new model"}},
 		{key: "B", label: "benchmark selection", name: "Benchmark the selection", when: picked, group: optGroup, help: [2]string{"B", "review: benchmark selection; bench: re-run"}},
-		{key: "o", label: "optimize", name: "Review the optimizations", words: "rewrite", when: func(m Model) bool { return benching(m) && hasModel(m) }, group: optGroup, help: [2]string{"o", "review optimizations"}},
+		{key: "o", label: "optimize", name: "Review the optimizations", words: "rewrite", when: func(m Model) bool { return benching(m) && hasModel(m) }, group: optGroup, help: [2]string{"o", "bench: review optimizations"}},
 		{key: "B", label: "re-run", title: "Run again", name: "Run the benchmark again", at: inTitle, main: true, when: func(m Model) bool { return benching(m) && !m.opt.running }},
 		{key: "esc", label: "stop", name: "Stop the benchmark", words: "cancel back", at: inTitle, main: true, when: benchRunning,
 			// The button stops at once; the key first leaves a panel in front.

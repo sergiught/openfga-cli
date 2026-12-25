@@ -337,21 +337,21 @@ func (m Model) apiLogList(entries []apilog.Entry, sel, width, h int) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// apiLogHeader is the faint column header over the request rows, with the
+// apiLogHeader is the column header over the request rows, with the
 // columns apiLogRow has at this width.
 func apiLogHeader(width int) string {
 	withTime, withDuration, pathW := apiLogColumns(width)
 	if pathW < apiLogMinPathW {
-		return style.Faint.Render(ansi.Truncate(padTo("method path", width-len("status"))+"status", width, ""))
+		return style.TableHeader.Render(ansi.Truncate(padTo("Method Path", width-len("Status"))+"Status", width, ""))
 	}
-	head := padTo("method", apiLogMethodW) + "  " + padTo("path", pathW) + "  " + padTo("status", apiLogStatusW)
+	head := padTo("Method", apiLogMethodW) + "  " + padTo("Path", pathW) + "  " + padTo("Status", apiLogStatusW)
 	if withTime {
-		head = padTo("time", apiLogTimeW) + "  " + head
+		head = padTo("Time", apiLogTimeW) + "  " + head
 	}
 	if withDuration {
-		head += "  duration"
+		head += "  Duration"
 	}
-	return style.Faint.Render(head)
+	return style.TableHeader.Render(head)
 }
 
 // apiLogRow renders one request within width. hscroll shifts the path left so a

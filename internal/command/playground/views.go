@@ -118,7 +118,7 @@ func (m Model) viewString() string {
 			st.Left = m.rateWords()
 		}
 	}
-	m.sh.SetTop("", "", style.Faint.Render(m.headingCount()))
+	m.sh.SetTop("", "", m.headingCount())
 	m.sh.SetMainShortMeta(m.shortCounts()...)
 	m.sh.SetActions(acts)
 	m.sh.SetTopBar(m.topBarPills())

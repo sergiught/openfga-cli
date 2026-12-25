@@ -156,7 +156,7 @@ func TestHelpRowsMatchBindings(t *testing.T) {
 		t.Fatalf("no optimizer block:\n%s", model)
 	}
 	block, _, _ = strings.Cut(block, "MODEL · EDIT DSL")
-	for _, r := range [][2]string{{"↑↓ j/k", "move"}, {"space", "review: accept a rewrite"}, {"a", "review: accept / clear all"}, {"w", "review: write new model"}, {"B", "review: benchmark selection; bench: re-run"}, {"o", "review optimizations"}, {"v", "switch graph view"}, {"esc", "back to graph"}} {
+	for _, r := range [][2]string{{"↑↓ j/k", "move"}, {"space", "review: accept a rewrite"}, {"a", "review: accept / clear all"}, {"w", "review: write new model"}, {"B", "review: benchmark selection; bench: re-run"}, {"o", "bench: review optimizations"}, {"v", "switch graph view"}, {"esc", "back to graph"}} {
 		if !row(block, r[0], r[1]) {
 			t.Errorf("optimizer block lacks %q -> %q:\n%s", r[0], r[1], block)
 		}

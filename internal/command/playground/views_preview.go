@@ -66,7 +66,7 @@ func (m Model) profilePreview() (string, string) {
 	if it.ID == m.ephemeralProfile {
 		title := sparkBadge() + " " + safeText(m.ephemeralProfile)
 		if it.ID == m.profile {
-			title += "  · active"
+			title += " · active"
 		}
 		rows := [][2]string{
 			{"API URL", safeURL(m.ephemeralEndpoint)},
@@ -82,7 +82,7 @@ func (m Model) profilePreview() (string, string) {
 	}
 	title := safeText(it.ID)
 	if it.ID == m.profile {
-		title += "  · active"
+		title += " · active"
 	}
 	rows := [][2]string{{"API URL", safeURL(p.APIURL)}}
 	if u := m.addressInUse(it.ID); u != "" {
