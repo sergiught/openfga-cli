@@ -78,3 +78,25 @@ func TestTheOpenStoreIsMarked(t *testing.T) {
 		assert.Contains(t, screen, "open store")
 	}
 }
+
+// The line that says how to get past an empty filter is never cut short: it is
+// worded to fit.
+func TestTheNoMatchesHintIsNeverCutInTheMiddle(t *testing.T) {
+	configtest.Isolate(t)
+	for _, w := range []int{150, 110, 80, 60, 44} {
+		m := sectionOf(sizedModel(t, w, 24), secTuples)
+		m.tuples, m.tuplesLoaded = nil, true
+		m.populateTuples()
+		m.tupleFilters.request(tupleFilter{Object: "repo:openfga"})
+		m.tupleFilters.applied = tupleFilter{Object: "repo:openfga"}
+		line := screenLine(seen(sized(t, m, w, 24)), "No matches")
+		assert.NotEmpty(t, line, "width %d", w)
+		assert.NotContains(t, line, "…", "width %d", w)
+		if strings.Contains(line, "press f") {
+			assert.Contains(t, line, "server filter", "width %d", w)
+		}
+		if strings.Contains(line, "— f") {
+			assert.Contains(t, line, "the filter", "width %d", w)
+		}
+	}
+}

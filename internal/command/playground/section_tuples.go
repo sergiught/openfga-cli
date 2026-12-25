@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"charm.land/lipgloss/v2"
 	"errors"
 	"image/color"
 	"net/http"
@@ -84,9 +85,13 @@ func (m Model) tupleEmptyBody() string {
 		return body
 	}
 	if m.tupleFilters.applied.Active() {
-		// Shorter than it wants to be: at 80 columns the longer phrasing clipped
-		// exactly the half that says what to do about it.
-		return style.Faint.Render("No matches — press f to edit or clear the server filter")
+		// Never cut short: the half that says what to do would be the first to go.
+		for _, line := range []string{"No matches — press f to edit or clear the server filter", "No matches — f edits the filter"} {
+			if lipgloss.Width(line) <= m.tuplesList.Model.Width() {
+				return style.Faint.Render(line)
+			}
+		}
+		return style.Faint.Render("No matches")
 	}
 	return m.emptyState(icons.I().Tuple, "No tuples yet", "[a] add a tuple")
 }
