@@ -138,24 +138,26 @@ func tuplesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			if rest := strings.TrimPrefix(fga.FormatTuple(k), k.User+" "+k.Relation+" "+k.Object); rest != "" {
 				styled += style.Faint.Render(safeText(rest))
 			}
-			m.confirm = &confirmAction{
+			question := &confirmAction{
 				action:  "Delete tuple",
 				subject: fga.FormatTuple(k),
 				styled:  styled,
-				run: func(m *Model) tea.Cmd {
-					if m.tupleMutating {
-						m.status = "tuple mutation already in progress"
-						return nil
-					}
-					m.beginLoad()
-					m.tupleMutating = true
-					m.tupleMutationGen++
-					m.mutationStatus = "deleting tuple " + fga.FormatTuple(k) + "…"
-					m.status = m.mutationStatus
-					return writeTupleCmd(m.ctx, m.client,
-						m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), k, true)
-				},
 			}
+			question.run = func(m *Model) tea.Cmd {
+				// An undo can still be writing: the question stays for another "y".
+				if m.tupleMutating {
+					m.confirm = question
+					return m.toasts.Push(toast.Info, "tuple mutation already in progress")
+				}
+				m.beginLoad()
+				m.tupleMutating = true
+				m.tupleMutationGen++
+				m.mutationStatus = "deleting tuple " + fga.FormatTuple(k) + "…"
+				m.status = m.mutationStatus
+				return writeTupleCmd(m.ctx, m.client,
+					m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), k, true)
+			}
+			m.confirm = question
 		}
 		return handled(m, nil)
 	case "r":
@@ -203,16 +205,18 @@ func (m Model) shortCounts() []string {
 		noun = "matching"
 	}
 	n := itoa(len(m.tuples))
+	last := ""
 	if m.tuplesCapped {
 		n += "+"
+		last = n // that only part is loaded outlasts the buttons
 	}
 	if noun == "tuple" {
 		noun += "s"
 	}
 	if shown, ok := filteredRows(m.tuplesList); ok {
-		return []string{itoa(shown) + " of " + n, ""}
+		return []string{itoa(shown) + " of " + n, last}
 	}
-	return []string{n + " " + noun, ""}
+	return []string{n + " " + noun, last}
 }
 
 // The list widths and window widths below which the table gives way.
@@ -249,7 +253,11 @@ func (m Model) filterChip() (widget.Button, bool) {
 	if f.User == "" && f.Relation == "" {
 		text = safeText(f.Object)
 	}
-	text = ansi.Truncate(text, max(m.width/5, 12), "…")
+	most := max(m.width/5, 12)
+	if m.tuplesCapped && m.width < 50 {
+		most = 6 // room for the count beside it
+	}
+	text = ansi.Truncate(text, most, "…")
 	return widget.Button{ID: "key:F", Label: text + "  " + icons.ASCII("×") + " F"}, true
 }
 

@@ -31,6 +31,8 @@ type objectStub struct {
 	users      []string // each holds viewer on the object asked for
 	more, fail bool
 	hang       bool
+	refuse     string // the message a write is turned down with
+	status     int    // and its status
 
 	mu     sync.Mutex
 	bodies []string
@@ -55,6 +57,11 @@ func (s *objectStub) client(t *testing.T) *openfga.Client {
 			case <-r.Context().Done():
 			case <-release:
 			}
+			return
+		}
+		if s.refuse != "" && strings.HasSuffix(r.URL.Path, "/write") {
+			w.WriteHeader(s.status)
+			_ = json.NewEncoder(w).Encode(map[string]string{"code": "refused", "message": s.refuse})
 			return
 		}
 		if s.fail {

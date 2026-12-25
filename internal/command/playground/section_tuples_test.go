@@ -271,22 +271,52 @@ func TestTheToastUndoLeavesAnOpenFormAlone(t *testing.T) {
 }
 
 func TestAConflictKeepsTheUndoUnlessTheTupleIsBack(t *testing.T) {
-	for message, offered := range map[string]bool{
-		"transactional write failed due to conflict: one or more tuples to write were inserted by another transaction": true,
-		"attempted to write a tuple which already exists with a different condition":                                   false,
+	for message, want := range map[string]struct {
+		status  int
+		offered bool
+	}{
+		"transactional write failed due to conflict: one or more tuples to write were inserted by another transaction": {http.StatusConflict, true},
+		"attempted to write a tuple which already exists with a different condition":                                   {http.StatusConflict, false},
+		"cannot write a tuple which already exists":                                                                    {http.StatusBadRequest, false},
 	} {
-		m := deleted(t, sized(t, tuplesModel(t, &objectStub{}, 150, 42, someTuples()...), 150, 42))
-		m, _ = send(t, m, key("u"))
-		m, _ = send(t, m, tupleWrittenMsg{
-			origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen),
-			label:  "user:beth writer document:roadmap",
-			err: &openfga.ErrorResponse{Code: "Aborted", Message: message,
-				Response: &http.Response{StatusCode: http.StatusConflict, Request: &http.Request{URL: &url.URL{}}}},
-		})
-		assert.Equal(t, offered, m.deletedTuple != nil, message)
-		assert.Equal(t, !offered, strings.Contains(seen(m), "undo: tuple user:beth"), message)
+		stub := &objectStub{}
+		m := deleted(t, sized(t, tuplesModel(t, stub, 150, 42, someTuples()...), 150, 42))
+		stub.refuse, stub.status = message, want.status
+		m, cmd := send(t, m, key("u"))
+		m, _ = send(t, m, writeAnswer(t, cmd))
+		assert.Equal(t, want.offered, m.deletedTuple != nil, message)
+		assert.Equal(t, !want.offered, strings.Contains(seen(m), "undo: tuple user:beth"), "%s\n%s", message, seen(m))
 		assert.Empty(t, m.pendingTupleSelect, message)
 	}
+}
+
+func TestACappedFilteredTitleStillSaysSoWhenSmall(t *testing.T) {
+	for _, size := range [][2]int{{60, 16}, {49, 16}, {40, 10}} {
+		many := make([]openfga.Tuple, 500)
+		for i := range many {
+			many[i] = tupleOn("user:u"+itoa(i), "repo:openfga/cli")
+		}
+		m := sized(t, tuplesModel(t, &objectStub{}, size[0], size[1], many...), size[0], size[1])
+		m.tupleFilters.applied = tupleFilter{Object: "repo:openfga/cli"}
+		m.tuplesCapped = true
+		screen := seen(m)
+		assert.NotEmpty(t, lineHolding(screen, "Tuples", "500+", "× F"), "at %v\n%s", size, screen)
+	}
+}
+
+func TestDeletingWhileAnUndoRunsLeavesTheQuestionAndSaysWhy(t *testing.T) {
+	m := deleted(t, sized(t, tuplesModel(t, &objectStub{}, 150, 42, someTuples()...), 150, 42))
+	m, undo := send(t, m, key("u"))
+	m = press(t, m, "d")
+	require.NotNil(t, m.confirm)
+	m, _ = send(t, m, key("y"))
+	require.NotNil(t, m.confirm, "the question stays")
+	assert.Contains(t, seen(m), "in progress")
+
+	m, _ = send(t, m, writeAnswer(t, undo))
+	m, cmd := send(t, m, key("y"))
+	assert.Nil(t, m.confirm)
+	assert.True(t, writeAnswer(t, cmd).deleted)
 }
 
 func TestClearingTheFilterWorksFromTheSidebar(t *testing.T) {

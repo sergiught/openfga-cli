@@ -997,7 +997,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if undo && tupleExists(msg.err) {
 				m.heard(msg.err)
 				m.status = ""
-				return m, m.toasts.Push(toast.Error, "undo: tuple "+msg.label+" already exists")
+				return m, m.toasts.Push(toast.Error, "undo: tuple "+fga.FormatTuple(msg.key)+" already exists")
 			}
 			if draft != nil && !msg.deleted && !isConnErr(msg.err) && m.canReopenForm(m.tupleDraftSection, draft) {
 				dw, _ := m.sh.WideDialogSize()

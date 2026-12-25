@@ -171,6 +171,7 @@ func TestAFooterSaveAndAConfirmAnswerToAPress(t *testing.T) {
 	m.form.SetValues([]string{"user:zed", "viewer", "document:zed", "", ""})
 	m = clickID(t, m, "type:ctrl+s")
 	assert.Equal(t, formNone, m.formKind)
+	m.tupleMutating = false // the write has landed
 
 	m = press(t, m, "d")
 	require.NotNil(t, m.confirm)
