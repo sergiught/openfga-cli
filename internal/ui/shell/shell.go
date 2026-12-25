@@ -147,7 +147,7 @@ func (s *Shell) Regions() hit.Map { return s.regions }
 
 // InSidebar reports whether screen cell (x, y) falls in the sidebar or the rail.
 func (s *Shell) InSidebar(x, y int) bool {
-	if y < topRows || y >= topRows+s.sideHeight() {
+	if y < topRows || y >= topRows+s.bodyHeight() {
 		return false
 	}
 	if s.sidebarOver() {
@@ -172,25 +172,15 @@ func (s *Shell) OverlayOrigin(w, h int) (int, int) {
 // topRows is the number of rows above the body: the header.
 const topRows = 1
 
-// shortHeight is the terminal height under which the command bar and the status
-// row share one row.
+// bottomRows is the number of rows below the body: the status row.
+const bottomRows = 1
+
+// shortHeight is the terminal height under which a panel's heading has no row of
+// air below it.
 const shortHeight = 24
 
-// tallHeight is the terminal height from which the command bar has a row of air
-// above and below its prompt, and the heading has its own.
+// tallHeight is the terminal height from which headings have air on both sides.
 const tallHeight = 30
-
-// bottomRows is the number of rows below the panes: the command bar and the
-// status row.
-func (s *Shell) bottomRows() int {
-	switch {
-	case s.height >= tallHeight:
-		return 4
-	case s.height >= shortHeight:
-		return 2
-	}
-	return 1
-}
 
 // New returns an empty shell.
 func New() *Shell { return &Shell{navGlide: -1, dialogP: 1, toastIn: 1, logoP: 1} }
@@ -215,7 +205,7 @@ func (s *Shell) SetSize(w, h int) { s.width, s.height = w, h }
 func (s *Shell) Collapsed() bool { return s.SidebarShown() != SidebarOpen }
 
 func (s *Shell) bodyHeight() int {
-	return max(s.height-s.bottomRows()-topRows, 1)
+	return max(s.height-bottomRows-topRows, 1)
 }
 
 // MainSize returns the drawable interior for main-pane content: the window less
@@ -299,17 +289,11 @@ func (s *Shell) View() string {
 		s.regions = s.regions.Over(top, x, y, lipgloss.Width(view), lipgloss.Height(view))
 		layers = append(layers, lipgloss.NewLayer(view).X(x).Y(y).Z(z))
 	}
-	barX, _ := s.barSpan()
-	addBar := func() { // over a page that receded
-		if s.barBeside() {
-			add(s.renderBar(), barX, s.height-s.bottomRows(), 2)
-		}
-	}
 	if sliding {
-		add(s.sideColumn(side == SidebarWidth, s.sideHeight()), -int(s.entranceFrac*float64(side)), topRows, 1)
+		add(s.sideColumn(side == SidebarWidth, s.bodyHeight()), -int(s.entranceFrac*float64(side)), topRows, 1)
 	}
 	if !dialog && s.sidebarOver() {
-		side := s.sideColumn(true, s.sideHeight())
+		side := s.sideColumn(true, s.bodyHeight())
 		if s.menu != "" {
 			side = style.Recede(side, 1) // and the menu's own cover is what is pressed
 		} else {
@@ -318,14 +302,12 @@ func (s *Shell) View() string {
 		add(side, 0, topRows, 1)
 	}
 	if !dialog && s.menu != "" {
-		// The command bar and the status row stay in reach: the menu is typed
-		// into the one and its keys are in the other.
+		// The status row stays in reach: the menu is typed into it.
 		base = s.recede(base, 1)
 		s.regions = s.regions.Over(hit.Cover("do:menu-outside", s.width, s.height-1), 0, 0, s.width, s.height-1)
-		addBar()
 		menu := s.renderMenu()
-		add(menu, min(barX+menuIndent, max(s.width-lipgloss.Width(menu), 0)),
-			max(s.height-s.bottomRows()-lipgloss.Height(menu), 0), 2)
+		add(menu, min(menuIndent, max(s.width-lipgloss.Width(menu), 0)),
+			max(s.height-bottomRows-lipgloss.Height(menu), 0), 2)
 	}
 	if dialog {
 		dlg := s.renderDialog()
@@ -337,9 +319,6 @@ func (s *Shell) View() string {
 			}
 		}
 		base = s.recede(base, s.dialogP)
-		if s.bar.Typing {
-			addBar()
-		}
 		// The status row's hints work in a dialog too, so the cover stops
 		// short of it.
 		s.regions = s.regions.Over(hit.Cover("do:dialog-outside", s.width, s.height-1), 0, 0, s.width, s.height-1)
@@ -348,7 +327,7 @@ func (s *Shell) View() string {
 	if s.toast != "" && s.message == "" {
 		tw, th := lipgloss.Width(s.toast), lipgloss.Height(s.toast)
 		tx := max(s.width-tw-2, 0)
-		ty := max(s.height-th-s.bottomRows(), 0)
+		ty := max(s.height-th-bottomRows, 0)
 		if s.toastIn < 1 {
 			tx += int((1 - max(s.toastIn, 0)) * float64(tw+2))
 		}
@@ -373,7 +352,7 @@ func (s *Shell) scan(view string) (string, hit.Map) {
 
 // recede turns the base frame into the backdrop of a menu or a dialog: it stays
 // visible in its own colours, p of the way to dim. The status row, which says
-// what works here, stays readable; a bar that is typed into is drawn again on top.
+// what works here, stays readable.
 func (s *Shell) recede(base string, p float64) string {
 	last := strings.LastIndexByte(base, '\n')
 	if last < 0 {
@@ -382,16 +361,10 @@ func (s *Shell) recede(base string, p float64) string {
 	return style.Recede(base[:last], p) + base[last:]
 }
 
-// composeTop lays out the sidebar or rail beside the main pane and the command
-// bar. While it slides in, its columns are left blank for its own layer.
+// composeTop lays out the sidebar or rail beside the main pane. While it slides
+// in, its columns are left blank for its own layer.
 func (s *Shell) composeTop(sliding bool) string {
 	main := s.renderMain(s.bodyHeight())
-	if s.barBeside() {
-		start, end := strings.Repeat(" ", s.startMargin()), strings.Repeat(" ", s.endMargin())
-		for _, row := range strings.Split(s.renderBar(), "\n") {
-			main += "\n" + start + row + end
-		}
-	}
 	side := s.sideWidth()
 	switch {
 	case side == 0:
@@ -399,7 +372,7 @@ func (s *Shell) composeTop(sliding bool) string {
 	case sliding:
 		return joinColumns("", side, main)
 	}
-	return joinColumns(s.sideColumn(side == SidebarWidth, s.sideHeight()), side, main)
+	return joinColumns(s.sideColumn(side == SidebarWidth, s.bodyHeight()), side, main)
 }
 
 // versionLines names the CLI and the OpenFGA server built into it, with their
@@ -415,8 +388,7 @@ func (s *Shell) versionLines() []string {
 	return lines
 }
 
-// VersionsHelp is versionLines as the last group of a help overlay, the one
-// place that shows them.
+// VersionsHelp is versionLines as the last group of a help overlay.
 func (s *Shell) VersionsHelp() string {
 	return style.Faint.Render("VERSIONS") + "\n" + strings.Join(s.versionLines(), "\n")
 }

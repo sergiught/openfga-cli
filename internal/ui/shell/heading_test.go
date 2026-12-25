@@ -37,13 +37,13 @@ func TestTheHeadingHasAirAroundItUnlessTheTerminalIsShort(t *testing.T) {
 	if pane(s, 1) != "" || pane(s, 2) != "Tuples" || pane(s, 3) != "" {
 		t.Errorf("heading rows = %q %q %q", pane(s, 1), pane(s, 2), pane(s, 3))
 	}
-	if _, by := s.MainBodyOrigin(); by != 4 || h != 30-s.bottomRows()-4 {
-		t.Errorf("body starts on row %d and has %d rows, want 4 and %d", by, h, 30-s.bottomRows()-4)
+	if _, by := s.MainBodyOrigin(); by != 4 || h != 30-bottomRows-4 {
+		t.Errorf("body starts on row %d and has %d rows, want 4 and %d", by, h, 30-bottomRows-4)
 	}
 
 	s.SetSize(110, tallHeight-1)
 	_, h = s.MainSize()
-	if _, by := s.MainBodyOrigin(); by != 2 || pane(s, 2) != "BODYCELL" || h != tallHeight-1-s.bottomRows()-2 {
+	if _, by := s.MainBodyOrigin(); by != 2 || pane(s, 2) != "BODYCELL" || h != tallHeight-1-bottomRows-2 {
 		t.Errorf("short: body starts on row %d (%q) with %d rows", by, pane(s, 2), h)
 	}
 }

@@ -1,8 +1,7 @@
 package shell
 
 import (
-	"regexp"
-	"slices"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -32,7 +31,7 @@ func framed(w, h int) *Shell {
 		Conn: ConnOnline, ConnLabel: "connected",
 	})
 	s.SetMain("Tuples", "BODYCELL")
-	s.SetCommandBar(CommandBar{Prompt: "Go to a section", Key: "ctrl+k"})
+	s.SetCommandBar(CommandBar{Prompt: "Go to or run", Key: "ctrl+k"})
 	s.SetStatus(Status{Position: "tuple 1/64", Keys: []string{"↵ close", "a add", "? help"}})
 	return s
 }
@@ -41,17 +40,17 @@ func view(s *Shell) []string { return strings.Split(ansi.Strip(s.View()), "\n") 
 
 func TestSizes(t *testing.T) {
 	for _, tc := range []struct {
-		w, h, side, bar, head int
+		w, h, side, head int
 	}{
-		{150, 42, SidebarWidth, 3, 3},
-		{126, 30, SidebarWidth, 3, 3},
-		{125, 30, RailWidth, 3, 3},
-		{108, 29, RailWidth, 1, 1},
-		{80, 24, RailWidth, 1, 1},
-		{76, 24, RailWidth, 1, 1},
-		{75, 24, RailNarrow, 1, 1},
-		{80, 23, RailWidth, 0, 1},
-		{40, 10, RailNarrow, 0, 1},
+		{150, 42, SidebarWidth, 3},
+		{126, 30, SidebarWidth, 3},
+		{125, 30, RailWidth, 3},
+		{108, 29, RailWidth, 1},
+		{80, 24, RailWidth, 1},
+		{76, 24, RailWidth, 1},
+		{75, 24, RailNarrow, 1},
+		{80, 23, RailWidth, 1},
+		{40, 10, RailNarrow, 1},
 	} {
 		s := framed(tc.w, tc.h)
 		rows := view(s)
@@ -61,21 +60,20 @@ func TestSizes(t *testing.T) {
 			margins = 2
 		}
 		assert.Equalf(t, tc.w-tc.side-margins, w, "%dx%d width", tc.w, tc.h)
-		assert.Equalf(t, tc.h-1-tc.bar-1-tc.head, h, "%dx%d height", tc.w, tc.h)
+		assert.Equalf(t, tc.h-1-1-tc.head, h, "%dx%d height", tc.w, tc.h)
 		assert.Containsf(t, rows[0], "ofga", "%dx%d: the header is row 0", tc.w, tc.h)
 		x, y := s.MainBodyOrigin()
 		assert.Equalf(t, "BODYCELL", ansi.Cut(rows[y], x, x+8), "%dx%d body", tc.w, tc.h)
 
 		bar, ok := s.Regions().Find("bar")
 		require.Truef(t, ok, "%dx%d: no command bar", tc.w, tc.h)
-		switch tc.bar {
-		case 0: // shares the status row
-			assert.Equalf(t, hit.Rect{X: 0, Y: tc.h - 1, W: lipgloss.Width(" › ctrl+k "), H: 1}, bar, "%dx%d", tc.w, tc.h)
-			assert.Containsf(t, rows[tc.h-1], "› ctrl+k", "%dx%d", tc.w, tc.h)
-		default:
-			assert.Equalf(t, hit.Rect{X: x, Y: tc.h - 1 - tc.bar, W: w, H: tc.bar}, bar, "%dx%d: in line with the content", tc.w, tc.h)
-			assert.Containsf(t, rows[tc.h-2-tc.bar/2], "Go to a section", "%dx%d", tc.w, tc.h)
+		text := " › ctrl+k "
+		if tc.w >= OpenFrom {
+			text = "  ›  Go to or run ctrl+k "
+			assert.Equalf(t, SidebarWidth-1, lipgloss.Width(text), "%dx%d: in the sidebar's columns", tc.w, tc.h)
 		}
+		assert.Equalf(t, hit.Rect{X: 0, Y: tc.h - 1, W: lipgloss.Width(text), H: 1}, bar, "%dx%d", tc.w, tc.h)
+		assert.Truef(t, strings.HasPrefix(rows[tc.h-1], text), "%dx%d: starts the status row: %q", tc.w, tc.h, rows[tc.h-1])
 	}
 }
 
@@ -208,20 +206,46 @@ func TestADialogBlocksWhatIsUnderIt(t *testing.T) {
 
 func TestCommandBar(t *testing.T) {
 	s := framed(150, 42)
-	s.SetCommandBar(CommandBar{Prompt: "Go", Input: "typed", Typing: true})
-	all := strings.Join(view(s), "\n")
-	assert.Contains(t, all, "› typed")
-	assert.NotContains(t, all, "› Go")
-
-	s.SetCommandBar(CommandBar{Prompt: "Go", Dim: true})
-	assert.Contains(t, strings.Join(view(s), "\n"), "› Go")
+	hints := strings.Index(view(s)[41], "↵ close")
+	s.SetCommandBar(CommandBar{Prompt: "Go", Key: "ctrl+k", Dim: true})
+	row := view(s)[41]
+	assert.Contains(t, row, "›  Go")
+	assert.NotContains(t, row, "ctrl+k", "a key that does nothing")
+	assert.Equal(t, hints, strings.Index(row, "↵ close"), "the hints stay where they are")
 	assert.NotContains(t, s.Regions().IDs(), "bar")
 
+	s.SetCommandBar(CommandBar{})
+	assert.True(t, strings.HasPrefix(view(s)[41], "  ↵ close"), "without a palette the hints have the row")
+	assert.Equal(t, 150, s.StatusWidth())
+
 	s = framed(80, 20)
-	s.SetCommandBar(CommandBar{Input: "typed", Typing: true})
-	rows := view(s)
-	assert.Contains(t, rows[19], "› typed")
-	assert.NotContains(t, rows[19], "a add")
+	s.SetCommandBar(CommandBar{Prompt: "Go", Key: "ctrl+k", Dim: true})
+	assert.True(t, strings.HasPrefix(view(s)[19], "  ↵ close"), "a small window has no room for a bar that does nothing")
+	assert.Equal(t, 80, s.StatusWidth())
+}
+
+// While it is typed into, the bar has the whole last row: what is typed, and the
+// menu's keys at the far end, "esc close" before the others.
+func TestTheCommandBarHasTheRowWhileTyping(t *testing.T) {
+	for _, tc := range []struct {
+		w, h int
+		keys string
+	}{{150, 42, "↵ run   ↑↓ choose   esc close"}, {80, 20, "esc close"}, {40, 10, "esc close"}} {
+		s := framed(tc.w, tc.h)
+		s.SetStatus(Status{Keys: []string{"↵ run", "↑↓ choose", "esc close"}})
+		s.SetCommandBar(CommandBar{Input: "typed", Typing: true})
+		s.SetMenu("MENUROW")
+		row := view(s)[tc.h-1]
+		assert.Equal(t, tc.w, lipgloss.Width(row))
+		assert.Containsf(t, row, "› typed", "%d columns", tc.w)
+		assert.Truef(t, strings.HasSuffix(row, "  "+tc.keys+"  "), "%d columns: %q", tc.w, row)
+		assert.Containsf(t, s.Regions().IDs(), "key:esc", "%d columns", tc.w)
+
+		s.SetMessage("nothing to save")
+		row = view(s)[tc.h-1]
+		assert.Truef(t, strings.HasSuffix(row, " nothing to save  "), "%d columns: a short message shows: %q", tc.w, row)
+		assert.Containsf(t, row, "› typed", "%d columns", tc.w)
+	}
 }
 
 func TestTypingHints(t *testing.T) {
@@ -290,16 +314,20 @@ func TestTheListStandsClearOfThePanel(t *testing.T) {
 // its keys do.
 func TestADialogDimsTheCommandBar(t *testing.T) {
 	s := framed(150, 42)
-	before := strings.Split(s.View(), "\n")
-	s.SetDialog("Delete", "body")
-	after := strings.Split(s.View(), "\n")
-	assert.Equal(t, ansi.Strip(before[39]), ansi.Strip(after[39]))
-	colours := func(row string) []string {
-		seen := regexp.MustCompile(`[34]8;2;\d+;\d+;\d+`).FindAllString(row, -1)
-		slices.Sort(seen)
-		return slices.Compact(seen)
+	corner := func() (text string, accent bool) {
+		view := s.View()
+		cv := drawn(view)
+		for x := range SidebarWidth - 1 {
+			accent = accent || fmt.Sprint(cv.CellAt(x, 41).Style.Fg) == fmt.Sprint(style.Primary)
+		}
+		return ansi.Cut(strings.Split(ansi.Strip(view), "\n")[41], 0, SidebarWidth-1), accent
 	}
-	assert.Equal(t, colours(style.Recede(before[39], 1)), colours(after[39]))
+	before, accent := corner()
+	assert.True(t, accent)
+	s.SetDialog("Delete", "body")
+	after, accent := corner()
+	assert.False(t, accent)
+	assert.Equal(t, strings.Replace(before, "ctrl+k", "      ", 1), after)
 }
 
 func TestMonoDividesWithALine(t *testing.T) {

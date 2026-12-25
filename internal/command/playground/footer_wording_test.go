@@ -258,7 +258,8 @@ func TestAShortMessageLeavesEveryHintWhole(t *testing.T) {
 		require.True(t, strings.HasSuffix(row, message), "%d: %q", w, row)
 
 		whole := append(m.statusKeys(), "? help", "? more")
-		left := strings.TrimSpace(strings.TrimSuffix(row, icons.I().Check+" "+message))
+		left := ansi.Cut(row, w-m.sh.StatusWidth(), w) // what is after the command bar
+		left = strings.TrimSpace(strings.TrimSuffix(left, icons.I().Check+" "+message))
 		hints := gap.Split(left, -1)
 		assert.Greater(t, len(hints), 1, "%d: %q", w, row)
 		for _, h := range hints {

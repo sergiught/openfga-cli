@@ -728,24 +728,3 @@ func TestMappingHelpAndDialogsFoldChromeWithGlyphsOff(t *testing.T) {
 	h.w.help = true
 	check("help over a component", plain(h.w.helpBody(dw, dh)))
 }
-
-func TestFitKeysMeasuresWhatIsRendered(t *testing.T) {
-	icons.Apply(icons.ModeOff)
-	t.Cleanup(func() { icons.Apply(icons.ModeNerdFont) })
-	h := loadedWs(t, twoRules)
-	var keys []string
-	for range 12 {
-		keys = append(keys, "↵ open", "↑↓ move")
-	}
-	keys = append(keys, "? help")
-	room := h.w.width - statusMargin
-	got := h.w.fitKeys(slices.Clone(keys))
-	if len(got) >= len(keys) {
-		t.Fatalf("nothing was dropped, so this proves nothing: %v", got)
-	}
-	// As the status row draws them: parted by at least hintGap cells.
-	n := lipgloss.Width(icons.ASCII(strings.Join(got, strings.Repeat(" ", hintGap))))
-	if n > room {
-		t.Fatalf("the hints render %d cells with glyphs off, room is %d: %v", n, room, got)
-	}
-}

@@ -476,7 +476,6 @@ func (h *startScreen) View() string {
 		keys = []string{helpCloseHint}
 	}
 	h.sh.SetStatus(shell.Status{Keys: keys})
-	h.sh.SetCommandBar(shell.CommandBar{Prompt: "Pick a mapping file to begin", Dim: true})
 	h.sh.SetDialog("", "")
 	if h.help {
 		h.sh.SetDialog("Keys", h.helpBody())

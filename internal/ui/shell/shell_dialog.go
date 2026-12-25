@@ -40,10 +40,10 @@ func (s *Shell) DialogBodyOrigin() (int, int) {
 
 // dialogOrigin is the top-left screen cell of the dialog box: centred, but
 // never above the first body row (the top bar stays visible) and never so low
-// that it runs into the command bar or the status row.
+// that it runs into the status row.
 func (s *Shell) dialogOrigin(w, h int) (int, int) {
 	x, y := s.OverlayOrigin(w, h)
-	y = min(y, s.height-s.bottomRows()-h)
+	y = min(y, s.height-bottomRows-h)
 	return x, max(y, topRows)
 }
 
@@ -381,7 +381,7 @@ func Card(accent color.Color, w, pad int, content string) string {
 // A menu is a card at the left, over the command bar: this far in, and never
 // wider than this.
 const (
-	menuIndent = 2 // from the start of the command bar
+	menuIndent = 2
 	menuWidest = 78
 )
 
@@ -392,9 +392,8 @@ func (s *Shell) SetMenu(view string) { s.menu = view }
 // MenuSize is the room inside a menu: the columns it is wide and the most rows
 // it can show.
 func (s *Shell) MenuSize() (int, int) {
-	_, w := s.barSpan()
 	// 2 of border.
-	return max(min(w-2*menuIndent, menuWidest)-2, 1), max(s.height-s.bottomRows()-topRows-2, 1)
+	return max(min(s.width-2*menuIndent, menuWidest)-2, 1), max(s.bodyHeight()-2, 1)
 }
 
 func (s *Shell) renderMenu() string {
@@ -408,7 +407,7 @@ func (s *Shell) renderMenu() string {
 }
 
 // DialogSize returns the interior content budget of the modal dialog:
-// renderDialog's width math (half the terminal, min 36, max width-4) minus
+// renderDialog's width math (half the terminal, min leastDialog, max width-4) minus
 // its border+padding, and a height that leaves the dialog fully on-screen.
 func (s *Shell) DialogSize() (int, int) { return s.dialogSize(false) }
 

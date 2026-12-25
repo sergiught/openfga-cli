@@ -106,17 +106,18 @@ func (s *Shell) joinHints(hints []string, gap int) string {
 	return strings.Join(parts, strings.Repeat(" ", gap))
 }
 
-// renderFoot is the status row, which on a short terminal the command bar shares.
+// renderFoot is the last row: the command bar and the status row beside it, or
+// the command bar alone while it is typed into.
 func (s *Shell) renderFoot() string {
-	if s.barBeside() {
-		return s.renderStatus(s.width)
-	}
 	if s.bar.Typing {
 		s.setHeadHints(s.actions, 0)
 		return s.renderBar()
 	}
-	short := s.renderShortBar()
-	return short + s.renderStatus(max(s.width-lipgloss.Width(short), 0))
+	status := s.renderStatus(s.StatusWidth())
+	if s.bar.Key == "" { // there is no palette
+		return status
+	}
+	return s.renderCorner() + status
 }
 
 // fitPosition shortens a footer position text of " · "-separated segments to
@@ -133,16 +134,31 @@ func fitPosition(pos string, max int) string {
 	return pos
 }
 
+// footKeys is the actions of the footer, and the hints after them.
+func (s *Shell) footKeys() ([]Action, []string) {
+	actions, tail := SplitKeys(s.status.Keys)
+	if len(s.actions) > 0 {
+		actions = s.actions
+	}
+	return actions, tail
+}
+
+// hintsOf is actions as status-style hints.
+func hintsOf(as []Action) []string {
+	hints := make([]string, len(as))
+	for i, a := range as {
+		hints[i] = strings.TrimSpace(a.Key + " " + a.Label)
+	}
+	return hints
+}
+
 // renderStatus is the status row, w cells wide: the actions, the exit hint and
 // "? help" from the left, then the status text and the position at the far end.
 // A short row leaves out the actions that are buttons in the heading, closes up
 // the hints, and then drops actions from the right, whole pairs, before the exit
 // hint or help are touched.
 func (s *Shell) renderStatus(w int) string {
-	actions, tail := SplitKeys(s.status.Keys)
-	if len(s.actions) > 0 {
-		actions = s.actions
-	}
+	actions, tail := s.footKeys()
 	margin := 2
 	if w < 60 {
 		margin = 1
@@ -151,13 +167,6 @@ func (s *Shell) renderStatus(w int) string {
 	pos := s.status.Position
 	if s.message != "" {
 		extra, pos = "", ""
-	}
-	hintsOf := func(as []Action) []string {
-		hints := make([]string, len(as))
-		for i, a := range as {
-			hints[i] = strings.TrimSpace(a.Key + " " + a.Label)
-		}
-		return hints
 	}
 	width := func(hints []string, gap int) int { return lipgloss.Width(s.joinHints(hints, gap)) }
 

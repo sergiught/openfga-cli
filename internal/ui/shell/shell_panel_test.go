@@ -522,7 +522,7 @@ func TestSizesAgreeWithWhatIsDrawn(t *testing.T) {
 			menu := s.renderMenu()
 			require.Equal(t, hit.Rect{W: mw, H: mh}, sizedIn(t, menu, "row:m:0"), "%s menu", at)
 			require.LessOrEqual(t, lipgloss.Width(menu), w, "%s menu", at)
-			require.LessOrEqual(t, lipgloss.Height(menu), h-s.bottomRows()-topRows, "%s menu", at)
+			require.LessOrEqual(t, lipgloss.Height(menu), h-bottomRows-topRows, "%s menu", at)
 
 			dw, dh := s.DialogSize()
 			body := hit.Mark("row:d:0", block("d", dw, dh))

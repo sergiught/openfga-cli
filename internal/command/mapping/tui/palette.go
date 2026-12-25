@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	barPrompt     = "Go to a pane, find a rule or run a command"
+	paletteTitle  = "Go to or run"
 	palettePrompt = "type to search"
 )
 
@@ -208,7 +208,7 @@ func (w *workspace) drawPalette() {
 	if w.pal == nil {
 		_, st := w.dialog()
 		typing := w.typing() && !w.stacks[w.active].FilterTyping()
-		w.sh.SetCommandBar(shell.CommandBar{Prompt: barPrompt, Key: "ctrl+k", Dim: w.help || st != nil || typing})
+		w.sh.SetCommandBar(shell.CommandBar{Prompt: paletteTitle, Key: "ctrl+k", Dim: w.help || st != nil || typing})
 		return
 	}
 	mw, mh := w.sh.MenuSize()
@@ -218,5 +218,5 @@ func (w *workspace) drawPalette() {
 	if w.pal.pick.Len() == 0 {
 		note = "No command matches."
 	}
-	w.sh.SetMenu(picker.Menu(&w.pal.shown, w.pal.pick, "Go to or run", note, mw, w.height/2, mh))
+	w.sh.SetMenu(picker.Menu(&w.pal.shown, w.pal.pick, paletteTitle, note, mw, w.height/2, mh))
 }

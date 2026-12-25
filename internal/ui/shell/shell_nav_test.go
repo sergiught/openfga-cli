@@ -190,7 +190,7 @@ func TestTheLogoFitsAHalfHighWindow(t *testing.T) {
 
 // With the menu open the page recedes, and what is typed into does not, not
 // even where the sidebar lies over it.
-func TestTheMenuStandsOnTheCommandBar(t *testing.T) {
+func TestTheMenuStandsOnTheStatusRow(t *testing.T) {
 	for _, tc := range sideShapes {
 		for _, h := range []int{32, 26, 20} {
 			s := New()
@@ -203,12 +203,9 @@ func TestTheMenuStandsOnTheCommandBar(t *testing.T) {
 			rows := strings.Split(stripAnsi(s.View()), "\n")
 			require.Len(t, rows, h)
 			bar, row := region(t, s, "bar"), region(t, s, "do:row")
-			x, w := s.barSpan()
-			assert.Equalf(t, []int{x, w}, []int{bar.X, bar.W}, "%s, %d rows", tc.name, h)
-			assert.Containsf(t, ansi.Cut(rows[bar.Y+bar.H/2], bar.X, bar.X+bar.W), "› typed", "%s, %d rows", tc.name, h)
-			assert.Equalf(t, []int{bar.X + menuIndent + 1, bar.Y - 2}, []int{row.X, row.Y}, "%s, %d rows: the menu's last row", tc.name, h)
-			mw, _ := s.MenuSize()
-			assert.LessOrEqualf(t, row.X+mw+1, bar.X+bar.W, "%s, %d rows: no wider than the bar", tc.name, h)
+			assert.Equalf(t, []int{0, h - 1}, []int{bar.X, bar.Y}, "%s, %d rows", tc.name, h)
+			assert.Containsf(t, rows[bar.Y], "› typed", "%s, %d rows", tc.name, h)
+			assert.Equalf(t, []int{menuIndent + 1, bar.Y - 2}, []int{row.X, row.Y}, "%s, %d rows: the menu's last row", tc.name, h)
 			press, _ := s.Regions().Press(1, 5)
 			assert.Equalf(t, "do:menu-outside", press.ID, "%s, %d rows", tc.name, h)
 		}

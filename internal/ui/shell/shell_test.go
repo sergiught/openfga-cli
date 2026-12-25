@@ -74,7 +74,7 @@ func TestColumnsFillFullWidth(t *testing.T) {
 		s.SetSize(total, 24)
 		s.SetSidebar([]NavItem{{Label: "Model", Active: true}})
 		s.SetMain("Title", "body")
-		side := s.sideColumn(s.SidebarShown() == SidebarOpen, s.sideHeight())
+		side := s.sideColumn(s.SidebarShown() == SidebarOpen, s.bodyHeight())
 		main := s.renderMain(s.bodyHeight())
 		if got := lipgloss.Width(side) + lipgloss.Width(main); got != total {
 			t.Errorf("total=%d: side(%d)+main(%d)=%d, want no gap",
@@ -198,11 +198,11 @@ func TestFocusOnlyRecoloursTheMainHeading(t *testing.T) {
 	s.SetBrand("v1", "v1.23.1")
 
 	s.SetFocus(FocusSidebar)
-	sbSidebar := s.sideColumn(true, s.sideHeight())
+	sbSidebar := s.sideColumn(true, s.bodyHeight())
 	mainSidebar := s.renderMain(s.bodyHeight())
 
 	s.SetFocus(FocusPanel)
-	sbPanel := s.sideColumn(true, s.sideHeight())
+	sbPanel := s.sideColumn(true, s.bodyHeight())
 	mainPanel := s.renderMain(s.bodyHeight())
 
 	// Focus only recolours the main pane's heading.
@@ -422,7 +422,7 @@ func newSidebarShell(w int) *Shell {
 // blank row.
 func TestSidebarStartsWithTheNav(t *testing.T) {
 	s := newSidebarShell(140)
-	sb := strings.Split(stripAnsi(s.sideColumn(true, s.sideHeight())), "\n")
+	sb := strings.Split(stripAnsi(s.sideColumn(true, s.bodyHeight())), "\n")
 	if strings.TrimSpace(sb[0]) != "" || !strings.HasPrefix(sb[1], "  •  Item ") || strings.Contains(strings.Join(sb, "\n"), "openfga") {
 		t.Errorf("sidebar starts %q, want a blank row, the first nav item and no wordmark", sb[:2])
 	}
@@ -436,7 +436,7 @@ func TestSidebarStartsWithTheNav(t *testing.T) {
 func TestBadgesRightAligned(t *testing.T) {
 	s := newSidebarShell(140)
 	s.View()
-	sb := strings.Split(stripAnsi(s.sideColumn(true, s.sideHeight())), "\n")
+	sb := strings.Split(stripAnsi(s.sideColumn(true, s.bodyHeight())), "\n")
 	end := -1
 	for i, n := range []int{2, 5, 6} {
 		ln := strings.TrimRight(sb[n+1], " ") // the first row is blank
@@ -451,7 +451,7 @@ func TestBadgesRightAligned(t *testing.T) {
 func TestRailDoesNotRepeatTheSectionNames(t *testing.T) {
 	s := newSidebarShell(110)
 	s.nav[2].Label = "Tuples"
-	rail := stripAnsi(s.sideColumn(false, s.sideHeight()))
+	rail := stripAnsi(s.sideColumn(false, s.bodyHeight()))
 	if strings.Contains(rail, "Tuples") || strings.Contains(rail, "Item") {
 		t.Errorf("the rail names sections the heading row already shows: %q", rail)
 	}
@@ -465,7 +465,7 @@ func TestMonoNavPillKeepsLabel(t *testing.T) {
 	style.SetTheme("mono")
 	s := newSidebarShell(140)
 	s.nav[2].Label = "Tuples"
-	sb := s.sideColumn(true, s.sideHeight())
+	sb := s.sideColumn(true, s.bodyHeight())
 	if !strings.Contains(stripAnsi(sb), "Tuples") {
 		t.Error("active mono nav row must render its label")
 	}
@@ -801,7 +801,7 @@ func TestMainHeadingRowCarriesMetaRightAligned(t *testing.T) {
 
 func TestNavRowSpansSidebarAndHoldsBadge(t *testing.T) {
 	s := newSidebarShell(140)
-	sb := strings.Split(s.sideColumn(true, s.sideHeight()), "\n")
+	sb := strings.Split(s.sideColumn(true, s.bodyHeight()), "\n")
 	active := ansi.Strip(sb[3])
 	if !strings.Contains(active, "▎") || !strings.Contains(active, "12") {
 		t.Fatalf("active row = %q", active)
@@ -1355,7 +1355,7 @@ func footerShell(w, h int, version string) *Shell {
 }
 
 func sidebarRows(s *Shell) []string {
-	return strings.Split(stripAnsi(s.sideColumn(s.SidebarShown() == SidebarOpen, s.sideHeight())), "\n")
+	return strings.Split(stripAnsi(s.sideColumn(s.SidebarShown() == SidebarOpen, s.bodyHeight())), "\n")
 }
 
 func markRow(rows []string) int {
@@ -1465,7 +1465,7 @@ func TestSidebarFooterIsPlainUnderMono(t *testing.T) {
 	t.Cleanup(func() { style.SetTheme("aurora") })
 	style.SetTheme("mono")
 	s := footerShell(140, 40, "v1")
-	sb := s.sideColumn(true, s.sideHeight())
+	sb := s.sideColumn(true, s.bodyHeight())
 	if markRow(strings.Split(stripAnsi(sb), "\n")) < 0 || styletest.ColourSGR.MatchString(sb) {
 		t.Errorf("mono mark must be present and uncoloured: %q", sb)
 	}
@@ -1869,7 +1869,7 @@ func TestSidebarGroupHeaders(t *testing.T) {
 	s := New()
 	s.SetSize(140, 40)
 	s.SetSidebar(groupedNav())
-	sb, m := column(s, s.sideHeight())
+	sb, m := column(s, s.bodyHeight())
 	rowOf := func(want string) int {
 		for i, ln := range sb {
 			if strings.Contains(ln, want) {
@@ -2276,7 +2276,7 @@ func TestDialogDimsTheScreenBehindIt(t *testing.T) {
 	dw, dh := lipgloss.Width(dlg), lipgloss.Height(dlg)
 	dx, dy := s.dialogOrigin(dw, dh)
 	behind := ""
-	for y := topRows; y < s.height-s.bottomRows(); y++ {
+	for y := topRows; y < s.height-bottomRows; y++ {
 		row := rows[y]
 		if y >= dy && y < dy+dh {
 			row = ansi.Cut(row, 0, dx) + ansi.Cut(row, dx+dw, 140)
@@ -2538,7 +2538,7 @@ func TestDialogGivesUpItsGapsBeforeScrolling(t *testing.T) {
 }
 
 func TestDialogSizeUsesTheGapRowsAtTheSmallestSizes(t *testing.T) {
-	for h, want := range map[int]int{10: 3, 11: 3, 12: 4, 13: 5, 14: 6, 24: 15} {
+	for h, want := range map[int]int{10: 3, 11: 3, 12: 4, 13: 5, 14: 6, 24: 16} {
 		s := New()
 		s.SetSize(40, h)
 		if _, got := s.DialogSize(); got != want {

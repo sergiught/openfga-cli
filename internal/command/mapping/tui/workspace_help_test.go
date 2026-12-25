@@ -97,7 +97,8 @@ func TestHelpKeepsKeysTheFooterDrops(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.resize(60, 16)
 	h.press("3") // Tests has more keys than the row holds
-	if footer := strings.Join(h.w.keys(), "|"); strings.Contains(footer, "/ filter") {
+	rows := strings.Split(h.view(), "\n")
+	if footer := rows[len(rows)-1]; !strings.Contains(footer, "↵ open") || strings.Contains(footer, "/ filter") {
 		t.Fatalf("the footer drops nothing, so this proves nothing: %s", footer)
 	}
 	h.press("?")
@@ -147,5 +148,25 @@ func TestHelpListsOnlyLiveKeys(t *testing.T) {
 	first, all := helpSections(h)
 	if len(first) < 2 || first[0] != "APPLY" || !strings.HasPrefix(first[1], "Apply runs") {
 		t.Errorf("a blocked Apply must list no keys:\n%s", all)
+	}
+}
+
+// While a form is open ctrl+k is the field's own, so the command bar does not
+// name it.
+func TestTheCommandBarGoesQuietUnderAForm(t *testing.T) {
+	for _, size := range [][2]int{{174, 32}, {100, 30}, {80, 24}, {60, 16}} {
+		h := applyWs(t, twoRules, &fakeStore{})
+		h.resize(size[0], size[1])
+		last := func() string {
+			rows := strings.Split(plain(h.w.View()), "\n")
+			return rows[len(rows)-1]
+		}
+		if row := last(); !strings.Contains(row, "ctrl+k") {
+			t.Errorf("%v: the bar misses its key: %q", size, row)
+		}
+		forms["trigger"](h)
+		if row := last(); strings.Contains(row, "ctrl+k") {
+			t.Errorf("%v: the bar names a key the form takes: %q", size, row)
+		}
 	}
 }

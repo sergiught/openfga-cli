@@ -150,12 +150,6 @@ func (m Model) viewString() string {
 	return m.sh.View()
 }
 
-// commandBar is the line that opens the command palette, dim while the DSL
-// editor has the keyboard.
-func commandBar(dim bool) shell.CommandBar {
-	return shell.CommandBar{Prompt: "Go to a section, find a tuple or run a command", Key: "ctrl+k", Dim: dim}
-}
-
 // dialogOpen reports whether a modal dialog is showing.
 func (m Model) dialogOpen() bool {
 	_, body := m.dialogContent()

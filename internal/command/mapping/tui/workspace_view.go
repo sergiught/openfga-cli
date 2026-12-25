@@ -61,8 +61,8 @@ func (w *workspace) View() string {
 	_, tail := shell.SplitKeys(keys)
 	acts := w.actions(keys)
 	w.sh.SetActions(acts)
+	w.drawPalette() // before the status: it takes columns from it
 	w.sh.SetStatus(w.status(acts, tail))
-	w.drawPalette()
 	w.setDialog()
 	w.sh.SetToast(w.toasts.View())
 	w.sh.SetMessage(w.toasts.Line())
@@ -120,15 +120,8 @@ func (w *workspace) count() string {
 	return ""
 }
 
-// The frame's: under barRows the command bar is shortBarWidth cells in front
-// of the status row.
-const (
-	// filterKeyRoom is what the heading's filter key takes, shrunk to "/".
-	filterKeyRoom = 6
-
-	barRows       = 24
-	shortBarWidth = len(" > ctrl+k ")
-)
+// filterKeyRoom is what the heading's filter key takes, shrunk to "/".
+const filterKeyRoom = 6
 
 // filterRoom is the width of the heading's filter field and the gap before it.
 const filterRoom = 32
@@ -312,10 +305,7 @@ const statusMargin, hintGap = 3, 2
 // statusRoom is the cells the row has for st.Left once the first action and the
 // hints after it have theirs.
 func (w *workspace) statusRoom(st shell.Status, acts []shell.Action) int {
-	room := w.width - statusMargin
-	if w.height < barRows {
-		room -= shortBarWidth
-	}
+	room := w.sh.StatusWidth() - statusMargin
 	for _, k := range st.Keys {
 		room -= lipgloss.Width(icons.ASCII(k)) + hintGap
 	}
@@ -374,7 +364,7 @@ const (
 func (w *workspace) helpKeys() []string {
 	dw, dh := w.helpSize()
 	if len(w.helpLines(dw)) > dh { // the scroll keys only when something is out of view
-		return w.fitKeys([]string{helpScrollHint, helpCloseHint})
+		return []string{helpScrollHint, helpCloseHint}
 	}
 	return []string{helpCloseHint}
 }
@@ -388,7 +378,7 @@ func (w *workspace) keys() []string {
 		return []string{"↑↓ choose", "↵ run", "esc close"}
 	}
 	if _, st := w.dialog(); st != nil {
-		return w.fitKeys(slices.Clone(st.Keys()))
+		return slices.Clone(st.Keys())
 	}
 	switch {
 	case w.covered():
@@ -398,7 +388,7 @@ func (w *workspace) keys() []string {
 	case w.loadErr != nil || w.paneHidden():
 		return w.paneKeys()
 	}
-	return w.fitKeys(slices.DeleteFunc(w.paneKeys(), func(k string) bool { return slices.Contains(quietHints, k) }))
+	return slices.DeleteFunc(w.paneKeys(), func(k string) bool { return slices.Contains(quietHints, k) })
 }
 
 // quietHints work but have no place in the status row: the sidebar, the palette
@@ -444,39 +434,6 @@ func (w *workspace) keysOf(st *Stack) []string {
 	if r, ok := st.top().(restorer); ok && w.undoable() {
 		if l, _ := r.restored(w.sess.undo); l != nil {
 			keys = append([]string{undoHint}, keys...)
-		}
-	}
-	return keys
-}
-
-// fitKeys drops whole hints from the end until the keycaps fit what the status
-// row has, so none is cut mid-word. "? help" and the esc
-// hints go last: they are how the user finds the rest and gets out.
-func (w *workspace) fitKeys(keys []string) []string {
-	room := w.width - statusMargin
-	if w.height < barRows {
-		room -= shortBarWidth
-	}
-	// The help's keys share the row with the problem count.
-	if p := w.problems(); w.help && p != "" {
-		room -= lipgloss.Width(p) + hintGap
-	}
-	width := func() int {
-		n := 0
-		for _, k := range keys {
-			n += lipgloss.Width(icons.ASCII(k)) + hintGap
-		}
-		return n
-	}
-	for i := len(keys) - 1; i >= 0 && width() > room; i-- {
-		if keys[i] != "? help" && !strings.HasPrefix(keys[i], "esc ") {
-			keys = slices.Delete(keys, i, i+1)
-		}
-	}
-	// Still too wide: the esc hints are given up too, the last one standing.
-	for i := len(keys) - 1; i > 0 && width() > room; i-- {
-		if keys[i] != "? help" {
-			keys = slices.Delete(keys, i, i+1)
 		}
 	}
 	return keys

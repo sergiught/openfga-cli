@@ -247,7 +247,7 @@ func (m Model) choosePaletteRow() (tea.Model, tea.Cmd) {
 func (m Model) drawPalette() {
 	m.sh.SetMenu("")
 	if m.pal == nil {
-		m.sh.SetCommandBar(commandBar(m.editorOpen || m.sidebarCoversTyping()))
+		m.sh.SetCommandBar(shell.CommandBar{Prompt: paletteTitle, Key: "ctrl+k", Dim: m.editorOpen || m.sidebarCoversTyping()})
 		return
 	}
 	w, h := m.sh.MenuSize()
