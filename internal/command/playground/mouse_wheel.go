@@ -50,57 +50,13 @@ func (m Model) wheelArea(h hit.Hit, rows int) (tea.Model, tea.Cmd) {
 			return nm, cmd
 		}
 	}
-	dir := "down"
-	if rows < 0 {
-		dir = "up"
-	}
-	id := h.ID
-	kind, name, _ := strings.Cut(id, ":")
-	switch {
-	case id == "list:apilog":
-		return m.handleSectionKey(dir, keyMsg(dir))
-	case id == "list:tests":
-		m.wheelTree(rows)
-	case kind == "list" || kind == "scrollbar":
+	kind, name, _ := strings.Cut(h.ID, ":")
+	if kind == "list" || kind == "scrollbar" {
 		if l := m.listNamed(name); l != nil {
 			l.Wheel(rows)
 		}
-	case id == "scroll:apilog" && rows < 0:
-		m.apiLogVP.ScrollUp(wheelRows)
-	case id == "scroll:apilog":
-		m.apiLogVP.ScrollDown(wheelRows)
-	case id == "scroll:detail":
-		_, h := m.contentSize()
-		_, detailH := m.wbLayout(h)
-		_, card := m.wbDetail()
-		for range wheelRows {
-			m.wb.detailScroll = clampScroll(m.wb.detailScroll, rows < 0, card, detailH)
-		}
-	case m.section == secTestResults:
-		m.wheelResults(rows)
 	}
 	return m, nil
-}
-
-func (m *Model) wheelResults(rows int) {
-	switch {
-	case m.wb.running:
-	// The coverage report has no cursor: the wheel scrolls its window of lines.
-	case m.wb.showCoverage && m.wb.coverage != nil:
-		w, h := m.contentSize()
-		for range wheelRows {
-			m.wb.covScroll = clampScroll(m.wb.covScroll, rows < 0, renderWorkbenchCoverage(m.wb.coverage, w), h)
-		}
-	default:
-		m.wheelTree(rows)
-	}
-}
-
-// wheelTree moves through the tests tree, which scrolls only with its selection.
-func (m *Model) wheelTree(rows int) {
-	m.wb.treeSel += rows / wheelRows
-	m.wb.detailScroll = 0
-	m.clampWbTreeSel()
 }
 
 func (m *Model) wheelDialog(rows int) {

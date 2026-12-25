@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
@@ -413,7 +412,7 @@ func TestAPILogPageDownScrollsDetail(t *testing.T) {
 }
 
 func pressAPILog(m Model, key string) Model {
-	nm, _ := m.handleSectionKey(key, tea.KeyPressMsg{})
+	nm, _ := m.handleSectionKey(key, keyMsg(key))
 	return nm.(Model)
 }
 
@@ -459,7 +458,7 @@ func TestAPILogKeysNilRecorderNoPanic(t *testing.T) {
 
 	// A nil recorder must not panic on any recorder-touching key.
 	for _, key := range []string{"x", "down", "up", "c"} {
-		nm, _ := m.handleSectionKey(key, tea.KeyPressMsg{})
+		nm, _ := m.handleSectionKey(key, keyMsg(key))
 		if nm == nil {
 			t.Fatalf("handleSectionKey(%q) returned nil model", key)
 		}

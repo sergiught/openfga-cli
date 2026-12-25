@@ -310,18 +310,8 @@ func (m Model) sidebarNav() []shell.NavItem {
 }
 
 func (m Model) sectionBody() string {
-	var body string
-	if draw := m.ui().body; draw != nil {
-		w, h := m.contentSize()
-		return draw(m, w, h)
-	}
-	switch m.section {
-	case secAPILogs:
-		body = m.apiLogsBody()
-	case secTestResults:
-		body = m.testResultsBody()
-	}
-	return body
+	w, h := m.contentSize()
+	return m.ui().body(m, w, h)
 }
 
 // splitListWidth returns the 40% base share of the list pane in masterDetail's

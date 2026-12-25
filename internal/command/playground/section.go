@@ -33,6 +33,10 @@ func uiOf(s section) sectionUI {
 		return queriesUI()
 	case secAssertions:
 		return assertionsUI()
+	case secTestResults:
+		return testsUI()
+	case secAPILogs:
+		return apiLogsUI()
 	}
 	return sectionUI{}
 }

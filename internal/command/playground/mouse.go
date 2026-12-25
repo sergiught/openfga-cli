@@ -104,25 +104,11 @@ func (m Model) press(h hit.Hit) (tea.Model, tea.Cmd) {
 
 // pressOwn runs the regions that only this screen draws.
 func (m Model) pressOwn(do string) (tea.Model, tea.Cmd) {
-	name, arg, _ := strings.Cut(do, ":")
-	n, _ := strconv.Atoi(arg)
-	switch name {
+	switch do {
 	case "dialog-outside":
 		return m.pressOutside()
 	case "sidebar-outside":
 		m.closeSidebarOver()
-	case "tab":
-		m.apiLogTab, m.focus = n, shell.FocusPanel
-		m.refreshAPILogVP()
-	case "log":
-		return m.pressLogRow(n)
-	case "node":
-		m.focus = shell.FocusPanel
-		if n == m.wb.treeSel {
-			return m.sendKey("enter")
-		}
-		m.wb.treeSel, m.wb.detailScroll = n, 0
-		m.clampWbTreeSel()
 	}
 	return m, nil
 }
@@ -240,41 +226,6 @@ func (m Model) pressRow(name string, h hit.Hit) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m.sendKey("enter")
-}
-
-// pressLogRow selects the API Logs entry drawn on row n of the list. Requests
-// arrive between a draw and a press, so it is found from what was drawn rather
-// than from the log as it now stands.
-func (m Model) pressLogRow(n int) (tea.Model, tea.Cmd) {
-	d := m.apiLogDrawn
-	if m.recorder == nil || d == nil {
-		return m, nil
-	}
-	entries, total := m.recorder.Since(0)
-	idx := d.first + n + total - d.total
-	if idx >= len(entries) {
-		return m, nil
-	}
-	m.focus = shell.FocusPanel
-	if idx == m.apiLogSel && total == m.apiLogTotal {
-		return m.sendKey("enter")
-	}
-	m.selectAPILog(idx)
-	return m, nil
-}
-
-// selectAPILog selects the entry idx places from the newest.
-func (m *Model) selectAPILog(idx int) {
-	_, m.apiLogTotal = m.recorder.Since(0)
-	moved := idx != m.apiLogSel
-	m.apiLogSel = idx
-	if moved {
-		m.apiLogHScroll = 0
-	}
-	m.refreshAPILogVP()
-	if moved {
-		m.apiLogVP.GotoTop()
-	}
 }
 
 func (m Model) pressForm(h hit.Hit) (tea.Model, tea.Cmd) {
