@@ -1,12 +1,18 @@
 package playground
 
 import (
+	"image/color"
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
 
+	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 func changesUI() sectionUI {
@@ -38,6 +44,101 @@ func changesBody(m Model, w, _ int) (body string) {
 func changesPanel(m Model, w, _ int) *shell.Panel {
 	title, card := m.changePreview()
 	return textPanel(title, card, w)
+}
+
+const (
+	tableMinWidth = 58 // a narrower list has two-line rows
+	narrowRowPad  = 3  // the selection bar, its space and the scrollbar
+	nameCap       = 24 // the most one long name asks for before others give way
+)
+
+// tupleColumns is a table of a tuple between a first column and a last one.
+// Room runs out in this order: the last column (dropLast), then the first one's
+// words (short), and only then the names.
+func tupleColumns(users, relations, objects, width int, first, last uilist.Column, dropLast bool) (cols []uilist.Column, short bool) {
+	name := func(title string, w int, tint color.Color) uilist.Column {
+		return uilist.Column{Title: title, Min: max(min(w, nameCap), len(title)), Weight: 1, Tint: tint}
+	}
+	cols = []uilist.Column{
+		first,
+		name("User", users, style.TupleUser),
+		name("Relation", relations, style.TupleRelation),
+		name("Object", objects, style.TupleObject),
+		last,
+	}
+	// Two cells between columns, and the row's own bar and scrollbar.
+	need := narrowRowPad + 2*(len(cols)-1)
+	for _, c := range cols {
+		need += c.Min
+	}
+	if need > width && dropLast {
+		need -= last.Min + 2
+	}
+	if need > width {
+		cols[0].Title, cols[0].Min, short = "", 1, true
+	}
+	return cols, short
+}
+
+// shapeList makes l a table, or two-line rows where it is too narrow for one.
+func shapeList(l *uilist.List, cols []uilist.Column, width int, compact bool) {
+	l.SetCompact(compact)
+	l.SetColumns(cols)
+	l.SetTwoLine(width < tableMinWidth)
+}
+
+func (m *Model) populateChanges() {
+	m.changesDrawn = m.clock.Now()
+	now := m.changesDrawn
+	lw := m.changesList.Model.Width()
+	users, relations, objects := 0, 0, 0
+	for _, c := range m.changes {
+		users = max(users, lipgloss.Width(safeText(c.TupleKey.User)))
+		relations = max(relations, lipgloss.Width(safeText(c.TupleKey.Relation)))
+		objects = max(objects, lipgloss.Width(safeText(c.TupleKey.Object)))
+	}
+	cols, short := tupleColumns(users, relations, objects, lw,
+		uilist.Column{Title: "Change", Min: len("－ deleted") + 1},
+		uilist.Column{Title: "When", Min: len("just now"), Drop: 1}, true)
+
+	items := make([]uilist.Item, len(m.changes))
+	for i, ch := range m.changes {
+		mark, word, tint := changeOp(ch.Operation)
+		user, relation, object := safeText(ch.TupleKey.User), safeText(ch.TupleKey.Relation), safeText(ch.TupleKey.Object)
+		when := ago(now, ch.Timestamp)
+		state := mark + " " + word
+		cell := state
+		if short {
+			cell = mark
+		}
+		it := uilist.Item{
+			TitleText: user, Filter: safeText(fga.FormatTuple(ch.TupleKey)), Index: i,
+			Cells: []string{viz.Bold(tint, cell), user, relation, object, when},
+		}
+		// The row under the user: the age goes first when it is short, then the
+		// state is down to its sign.
+		rest := relation + " " + icons.Arrow() + " " + object
+		age := "  " + when
+		if m.compact {
+			// One-line rows spell the time out.
+			rest, age = it.Filter, localStamp(ch.Timestamp)+"  "
+		}
+		room := lw - narrowRowPad - 2 - lipgloss.Width(rest)
+		if lipgloss.Width(state+age) > room {
+			age = ""
+			if lipgloss.Width(state) > room {
+				state = mark
+			}
+		}
+		it.DescText = viz.Bold(tint, state) + "  " + rest + style.Faint.Render(age)
+		if m.compact {
+			// Plain: the "/" match highlight would tear colour codes apart.
+			it.TitleText, it.DescText = age+state+"  "+rest, ""
+		}
+		items[i] = it
+	}
+	shapeList(m.changesList, cols, lw, m.compact)
+	m.changesList.SetItems(items)
 }
 
 func (m Model) changeEmptyBody() string {

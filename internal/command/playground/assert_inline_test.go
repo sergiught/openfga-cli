@@ -36,8 +36,8 @@ func TestAssertEnterRunsInline(t *testing.T) {
 		t.Fatalf("section changed to %d", mm.section)
 	}
 	body := stripANSIView(mm.viewString())
-	if !strings.Contains(body, "FAIL: expected deny, got allow") || !strings.Contains(body, "FAIL") {
-		t.Fatalf("view must show the verdict against the expectation with a FAIL word; got:\n%s", body)
+	if !strings.Contains(body, "✗ failed") || !strings.Contains(body, "expected deny, got") {
+		t.Fatalf("view must show the verdict against the expectation in words; got:\n%s", body)
 	}
 	if mm.hasResult != before.hasResult || mm.result.ok != before.result.ok || mm.result.badge != before.result.badge {
 		t.Fatal("an inline run must not touch the Tuple Queries result")

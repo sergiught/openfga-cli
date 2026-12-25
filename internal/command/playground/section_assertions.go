@@ -3,6 +3,7 @@ package playground
 import (
 	"slices"
 
+	"image/color"
 	"reflect"
 	"strconv"
 
@@ -13,8 +14,10 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 func assertionsUI() sectionUI {
@@ -30,7 +33,7 @@ func assertionActions() []action {
 		{key: "t", label: "run all", title: "Run all", name: "Run all assertions", words: "check test", help: [2]string{"t", "run all"}, at: inTitle, when: hasAssertions, anywhere: hasStore},
 		{key: "a", label: "add", name: "Add assertion", words: "new create", help: [2]string{"a", "add"}, at: inTitle, main: true, when: func(m Model) bool { return hasStore(m) && m.assertionsLoaded }, anywhere: hasStore},
 		{key: "e", label: "edit", name: "Edit the assertion", words: "change", help: [2]string{"e", "edit"}, on: onSelected, when: hasAssertions, at: inPanel},
-		{key: "d", label: "delete", name: "Delete the assertion", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, when: hasAssertions, at: inPanel, danger: true},
+		{key: "d", label: "delete", name: "Delete the assertion", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, when: hasAssertions, at: inPanel, danger: true, asks: true},
 		assertionFilter(),
 		{key: "r", label: "reload", name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool {
 			return hasStore(m) && idle(secAssertions)(m)
@@ -77,7 +80,137 @@ func (m Model) assertionsBody() string {
 
 func assertionsPanel(m Model, w, _ int) *shell.Panel {
 	title, card := m.assertionPreview()
+	if it, ok := m.assertionsList.Selected(); ok {
+		// The card words a pass and a fail; these two have no answer to word.
+		if v := m.verdict(it.Index); v == verdictRunning || v == verdictError {
+			sign, word, tint := v.look()
+			card += "\n\n" + viz.Fg(tint, sign+" "+word)
+		}
+	}
 	return textPanel(title, card, w)
+}
+
+type verdict int
+
+const (
+	verdictNotRun verdict = iota
+	verdictRunning
+	verdictPassed
+	verdictFailed
+	verdictError
+)
+
+func (m Model) verdict(i int) verdict {
+	var r assertResult
+	if i < len(m.assertResults) {
+		r = m.assertResults[i]
+	}
+	switch {
+	case m.assertRunGen != 0 && m.assertRunGen == m.assertGen && (m.assertRunIdx < 0 || m.assertRunIdx == i):
+		return verdictRunning
+	case r.errored:
+		return verdictError
+	case !r.ran:
+		return verdictNotRun
+	case r.pass:
+		return verdictPassed
+	}
+	return verdictFailed
+}
+
+// look is the sign and word of a verdict, each its own without colour too.
+func (v verdict) look() (sign, word string, c color.Color) {
+	off := icons.Current() == icons.ModeOff
+	pick := func(glyph, plain string) string {
+		if off {
+			return plain
+		}
+		return glyph
+	}
+	switch v {
+	case verdictRunning:
+		return pick("…", "~"), "running", style.Muted
+	case verdictPassed:
+		return icons.I().Check, "passed", style.Green
+	case verdictFailed:
+		return icons.I().Cross, "failed", style.Red
+	case verdictError:
+		return "!", "error", style.Amber
+	}
+	return pick("·", "-"), "not run", style.Faintc
+}
+
+// beginAssertRun starts a run of row i, or of every row with -1, which
+// supersedes any run still on its way.
+func (m *Model) beginAssertRun(i int) {
+	m.assertGen++
+	m.assertRunGen, m.assertRunIdx = m.assertGen, i
+	m.populateAssertions()
+}
+
+// endAssertRun drops the "running" of the run that answered.
+func (m *Model) endAssertRun(gen int) {
+	if !staleGen(gen, m.assertRunGen) {
+		m.assertRunGen = 0
+		m.populateAssertions()
+	}
+}
+
+func (m *Model) populateAssertions() {
+	lw := m.assertionsList.Model.Width()
+	users, relations, objects := 0, 0, 0
+	for _, a := range m.assertions {
+		users = max(users, lipgloss.Width(safeText(a.TupleKey.User)))
+		relations = max(relations, lipgloss.Width(safeText(a.TupleKey.Relation)))
+		objects = max(objects, lipgloss.Width(safeText(a.TupleKey.Object)))
+	}
+	cols, short := tupleColumns(users, relations, objects, lw,
+		uilist.Column{Title: "Verdict", Min: len("· not run")},
+		uilist.Column{Title: "Expected", Min: len("Expected"), Drop: 1}, true)
+
+	items := make([]uilist.Item, len(m.assertions))
+	for i, a := range m.assertions {
+		user, relation, object := safeText(a.TupleKey.User), safeText(a.TupleKey.Relation), safeText(a.TupleKey.Object)
+		expected := "denied"
+		if a.Expectation {
+			expected = "allowed"
+		}
+		sign, word, tint := m.verdict(i).look()
+		tuple := user + " " + relation + " " + object
+		rest := relation + " " + icons.Arrow() + " " + object
+		verdictCell := sign + " " + word
+		if short {
+			verdictCell = sign
+		}
+		it := uilist.Item{
+			TitleText: user, Filter: tuple, ID: tuple, Index: i,
+			Cells: []string{viz.Fg(tint, verdictCell), user, relation, object, expected},
+		}
+		// The row under the user: the expectation goes first when it is short,
+		// then the verdict is down to its sign.
+		verdictText, expect := sign+" "+word, " · expect "+expected
+		if m.compact {
+			rest = tuple
+		}
+		room := lw - narrowRowPad - 1 - lipgloss.Width(rest)
+		if lipgloss.Width(verdictText+expect) > room {
+			expect = ""
+			if lipgloss.Width(verdictText) > room {
+				verdictText = sign
+			}
+		}
+		it.DescText = viz.Fg(tint, verdictText) + " " + rest + style.Faint.Render(expect)
+		if m.compact {
+			it.TitleText, it.DescText = verdictText+" "+rest+expect, ""
+		}
+		items[i] = it
+	}
+	shapeList(m.assertionsList, cols, lw, m.compact)
+	m.assertionsList.SetItems(items)
+	if m.pendingAssertionSelect != "" {
+		m.assertionsList.SelectID(m.pendingAssertionSelect)
+		m.pendingAssertionSelect = ""
+	}
 }
 
 // assertTally is the Tests pass meter over the assertions that ran, followed by
@@ -185,7 +318,7 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		// and its result are untouched.
 		if it, ok := m.assertionsList.Selected(); ok && it.Index < len(m.assertions) {
 			m.beginLoad()
-			m.assertGen++
+			m.beginAssertRun(it.Index)
 			m.assertExplain = false
 			m.status = "running assertion…"
 			return handled(m, runOneAssertionCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, it.Index, m.assertions[it.Index], m.assertGen))
@@ -215,7 +348,7 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			// their own begin so the spinner outlasts whichever lands first.
 			m.beginLoad()
 			m.beginLoad()
-			m.assertGen++
+			m.beginAssertRun(it.Index)
 			// A query still in flight is superseded: its result must not close
 			// this tree or overwrite the result seeded above.
 			m.queryGen++
@@ -235,7 +368,7 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			return handled(m, nil)
 		}
 		m.beginLoad()
-		m.assertGen++
+		m.beginAssertRun(-1)
 		m.status = "running assertions…"
 		return handled(m, runAssertionsCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, m.assertions, m.assertGen))
 	case "r":

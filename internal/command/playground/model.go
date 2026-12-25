@@ -37,7 +37,6 @@ import (
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
-	"github.com/sergiught/openfga-cli/internal/ui/viz"
 	"github.com/sergiught/openfga-cli/internal/version"
 )
 
@@ -661,6 +660,10 @@ type Model struct {
 	editorApplyRev uint64 // editor revision last sent to the server
 	modelDSL       string // DSL of the currently-loaded model, for edit pre-fill
 	opt            optimizer
+
+	// Assertions: the run whose answer is awaited, 0 with none, and the row it
+	// is for, -1 for all of them.
+	assertRunGen, assertRunIdx int
 }
 
 // workbench is the Tests-section state for a seeded `model test --playground`
@@ -808,7 +811,6 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 	}
 	m.sh.SetSidebarMode(m.savedSidebar())
 	m.sh.SetCommandBar(commandBar(false))
-	m.changesList.SetRowLines(3) // who, what on, and what happened to it
 	// The heading shows a section list's filter, so the lists need no row of
 	// their own for it. Each input hints at what it matches on, in few words: it
 	// shares the row with the section's name and the count.
@@ -1225,6 +1227,8 @@ func (m *Model) resize() {
 	m.storesList.SetTwoLine(lw < profileTableMin)
 	m.refreshStoreRows()
 	m.tuplesList.SetSize(lw, h)
+	// What a row holds depends on how wide the list is.
+	changesW, assertionsW := m.changesList.Model.Width(), m.assertionsList.Model.Width()
 	m.changesList.SetSize(lw, h)
 	// The assertions panel reserves one line for the pass/fail tally, but only
 	// once a run has produced one.
@@ -1236,6 +1240,12 @@ func (m *Model) resize() {
 		ah = 1
 	}
 	m.assertionsList.SetSize(lw, ah)
+	if changesW != lw {
+		m.populateChanges()
+	}
+	if assertionsW != lw {
+		m.populateAssertions()
+	}
 	// Dialog-hosted lists (palette, model switcher) must fit the modal's
 	// interior budget, not the full main pane — otherwise the dialog grows
 	// taller than the terminal and its rounded corners clip off-screen.
@@ -1547,66 +1557,6 @@ func (m *Model) populateModels() {
 		items[i] = uilist.Item{TitleText: id, DescText: desc, Filter: id, ID: md.ID, Index: i}
 	}
 	m.modelsList.SetItems(items)
-}
-
-func (m *Model) populateChanges() {
-	m.changesDrawn = m.clock.Now()
-	now := m.changesDrawn
-	items := make([]uilist.Item, len(m.changes))
-	for i, ch := range m.changes {
-		mark, word, opColor := changeOp(ch.Operation)
-		ts := localStamp(ch.Timestamp)
-		tuple := safeText(fga.FormatTuple(ch.TupleKey))
-		// The tuple as a Tuples row has it, then what happened to it.
-		title := safeText(ch.TupleKey.User)
-		desc := safeText(ch.TupleKey.Relation) + " " + icons.Arrow() + " " + safeText(ch.TupleKey.Object) + "\n" +
-			viz.Bold(opColor, mark+" "+word) + style.Faint.Render("  "+ago(now, ch.Timestamp))
-		if m.compact {
-			// Plain: the "/" match highlight would tear colour codes apart.
-			title = ts + "  " + mark + " " + word + "   " + tuple
-			desc = ""
-		}
-		items[i] = uilist.Item{
-			TitleText: title,
-			DescText:  desc,
-			Filter:    tuple,
-			Index:     i,
-		}
-	}
-	m.changesList.SetCompact(m.compact)
-	m.changesList.SetItems(items)
-}
-
-func (m *Model) populateAssertions() {
-	items := make([]uilist.Item, len(m.assertions))
-	for i, a := range m.assertions {
-		exp := "expect allowed"
-		if !a.Expectation {
-			exp = "expect denied"
-		}
-		filter := safeText(a.TupleKey.User) + " " + safeText(a.TupleKey.Relation) + " " + safeText(a.TupleKey.Object)
-		title := filter
-		desc := exp
-		if i < len(m.assertResults) && m.assertResults[i].ran {
-			r := m.assertResults[i]
-			if r.pass {
-				desc = style.Success.Render(icons.I().Check+" PASS") + style.Faint.Render(" · "+exp)
-			} else {
-				desc = style.Failure.Render(icons.I().Cross+" FAIL") + style.Faint.Render(": expected "+boolDenyAllow(r.expected)+", got "+boolDenyAllow(r.got))
-			}
-		}
-		if m.compact {
-			title = desc + "  " + title
-			desc = ""
-		}
-		items[i] = uilist.Item{TitleText: title, DescText: desc, Filter: filter, ID: filter, Index: i}
-	}
-	m.assertionsList.SetCompact(m.compact)
-	m.assertionsList.SetItems(items)
-	if m.pendingAssertionSelect != "" {
-		m.assertionsList.SelectID(m.pendingAssertionSelect)
-		m.pendingAssertionSelect = ""
-	}
 }
 
 // assertHasResults reports whether any assertion has been run (and thus has a

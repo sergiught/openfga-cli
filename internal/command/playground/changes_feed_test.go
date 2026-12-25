@@ -7,10 +7,13 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/sergiught/go-openfga/openfga"
+
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
 var feedNow = time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
@@ -302,5 +305,52 @@ func TestChangesCountWording(t *testing.T) {
 	m.tuplesCapped = true
 	if got := m.sidebarNav()[secTuples].Badge; got != "500+" {
 		t.Errorf("capped tuples badge = %q, want 500+", got)
+	}
+}
+
+// A change says who, what on, whether it was written or deleted, and when; a
+// narrower list gives up the time first and then the word, never a name.
+func TestChangeRowsFitTheirWidth(t *testing.T) {
+	m := agedChangesModel(t, time.Now())
+	for _, size := range []struct {
+		w, h  int
+		table bool
+		state []string
+	}{
+		{150, 42, true, []string{"＋ written", "－ deleted", "When", "just now"}},
+		{100, 30, true, []string{"＋ written", "－ deleted", "When"}},
+		{80, 24, true, []string{"＋ written", "－ deleted"}},
+		{60, 16, false, []string{"＋ written", "－ deleted"}},
+	} {
+		m = sized(t, m, size.w, size.h)
+		got := seen(m)
+		for _, want := range append(size.state, "user:anne", "user:bob", "document:a", "document:b", "viewer") {
+			if !strings.Contains(got, want) {
+				t.Errorf("%dx%d: no %q:\n%s", size.w, size.h, want, got)
+			}
+		}
+		if size.table != strings.Contains(got, "Relation") {
+			t.Errorf("%dx%d: table = %v:\n%s", size.w, size.h, size.table, got)
+		}
+	}
+}
+
+func TestChangeColumnsGiveWayInOrder(t *testing.T) {
+	for _, c := range []struct {
+		width, last int
+		short       bool
+	}{{90, 5, false}, {70, 4, false}, {62, 4, true}} {
+		cols, short := tupleColumns(20, 10, 20, c.width, uilist.Column{Title: "Change", Min: 10}, uilist.Column{Title: "When", Min: 8, Drop: 1}, true)
+		shown := len(cols)
+		need := narrowRowPad + 2*(len(cols)-1)
+		for _, col := range cols {
+			need += col.Min
+		}
+		if need > c.width {
+			shown--
+		}
+		if shown != c.last || short != c.short {
+			t.Errorf("width %d: %d columns, short %v; want %d, %v", c.width, shown, short, c.last, c.short)
+		}
 	}
 }

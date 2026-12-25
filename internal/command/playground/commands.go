@@ -187,6 +187,7 @@ type assertResult struct {
 	pass     bool
 	label    string
 	ms       int64
+	errored  bool // the run ended without an answer
 }
 
 type storeCreatedMsg struct {

@@ -596,7 +596,7 @@ func TestGlyphsOffNoGlyphs(t *testing.T) {
 			view = strings.NewReplacer("◦", "", "◉", "", "●", "", "∞", "", "⇡", "", "▸", "", "←", "", "→", "").Replace(view)
 		}
 		check("section "+k, view)
-		if sm.(Model).section == secAssertions && (!strings.Contains(view, "x FAIL") || !strings.Contains(view, "+ PASS")) {
+		if sm.(Model).section == secAssertions && (!strings.Contains(view, "x failed") || !strings.Contains(view, "+ passed")) {
 			t.Errorf("assertions should show the ASCII fail mark:\n%s", view)
 		}
 		// Assertions: select a row so the detail pane renders its Result row.

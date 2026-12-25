@@ -2067,8 +2067,8 @@ func TestPopulateAssertionsCompactFilterIsClean(t *testing.T) {
 	m.compact = true
 	m.populateAssertions()
 	it, _ := m.assertionsList.Selected()
-	if !strings.Contains(it.TitleText, "PASS") {
-		t.Fatalf("precondition: compact title should carry the PASS badge, got %q", it.TitleText)
+	if !strings.Contains(it.TitleText, icons.I().Check) {
+		t.Fatalf("precondition: compact title should carry the pass sign, got %q", it.TitleText)
 	}
 	if strings.Contains(it.Filter, "PASS") || strings.Contains(it.Filter, "\x1b") {
 		t.Fatalf("compact filter must stay clean of badge/ANSI, got %q", it.Filter)

@@ -22,7 +22,6 @@ import (
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
-	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
@@ -430,32 +429,9 @@ func TestChangeDetailColoursOnlyTheOperation(t *testing.T) {
 			t.Error("the Changes detail lists no other tuples")
 		}
 	}
-	for _, want := range []string{"written  just now", "deleted  just now"} {
-		if rows := ansi.Strip(rowTexts(m)); !strings.Contains(rows, want) {
+	for _, want := range []string{"written", "deleted", "just now"} {
+		if rows := stripANSIView(m.changesList.View()); !strings.Contains(rows, want) {
 			t.Errorf("rows miss %q:\n%s", want, rows)
-		}
-	}
-}
-
-// A change reads like the tuple it is about, with what happened to it below.
-func TestChangeRowsReadLikeTupleRows(t *testing.T) {
-	m := agedChangesModel(t, time.Now())
-	m.tuples = nil
-	for _, ch := range m.changes {
-		m.tuples = append(m.tuples, openfga.Tuple{Key: ch.TupleKey})
-	}
-	m.populateTuples()
-	for i, op := range []string{"＋ written  just now", "－ deleted  just now"} {
-		tu, ch := m.tuplesList.Model.Items()[i].(uilist.Item), m.changesList.Model.Items()[i].(uilist.Item)
-		about, what, _ := strings.Cut(ansi.Strip(ch.DescText), "\n")
-		if ch.TitleText != tu.TitleText || about != tu.DescText || what != op {
-			t.Errorf("change %d = %q, %q, %q; want the tuple's %q, %q and %q", i, ch.TitleText, about, what, tu.TitleText, tu.DescText, op)
-		}
-	}
-	shown := ansi.Strip(m.View().Content)
-	for _, want := range []string{"user:bob", "viewer → document:b", "－ deleted  just now"} {
-		if !strings.Contains(shown, want) {
-			t.Errorf("no %q on screen:\n%s", want, shown)
 		}
 	}
 }

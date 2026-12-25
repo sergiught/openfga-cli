@@ -11,6 +11,8 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // tallyLine is the row over the assertions list, without the detail beside it.
@@ -88,7 +90,7 @@ func twoPassed(t *testing.T) Model {
 	ok := assertResult{ran: true, expected: true, got: true, pass: true}
 	next, _ := m.Update(assertTestMsg{storeID: "s", modelID: "m", results: []assertResult{ok, ok}, passed: 2, total: 2})
 	m = next.(Model)
-	if got := stripANSIView(m.assertionsBody()); !strings.Contains(got, "2/2 passed") || strings.Count(got, "PASS ·") != 2 {
+	if got := stripANSIView(m.assertionsBody()); !strings.Contains(got, "2/2 passed") || strings.Count(got, "✓ passed") != 2 {
 		t.Fatalf("setup: want two passes:\n%s", got)
 	}
 	return m
@@ -107,8 +109,8 @@ func TestAssertionSingleRunErrorDropsItsVerdict(t *testing.T) {
 		t.Errorf("tally line = %q, want the errored one as not run", line)
 	}
 	rows := stripANSIView(m.assertionsList.View())
-	if strings.Count(rows, "PASS ·") != 1 || strings.Count(rows, "expect allowed") != 2 {
-		t.Errorf("want one verdict and two expectations:\n%s", rows)
+	if strings.Count(rows, "✓ passed") != 1 || strings.Count(rows, "! error") != 1 || strings.Count(rows, "allowed") != 2 {
+		t.Errorf("want one verdict, one error and two expectations:\n%s", rows)
 	}
 	if _, card := m.assertionPreview(); strings.Contains(card, "Result") {
 		t.Errorf("the errored assertion's preview still has a result:\n%s", card)
@@ -130,8 +132,8 @@ func TestAssertionRunAllErrorDropsEveryVerdict(t *testing.T) {
 		t.Errorf("a tally is still drawn:\n%s", got)
 	}
 	rows := stripANSIView(m.assertionsList.View())
-	if strings.Contains(rows, "PASS") || strings.Count(rows, "expect allowed") != 2 {
-		t.Errorf("want expectations only:\n%s", rows)
+	if strings.Contains(rows, "passed") || strings.Count(rows, "! error") != 2 || strings.Count(rows, "allowed") != 2 {
+		t.Errorf("want errors and expectations only:\n%s", rows)
 	}
 	if m.assertSummary != "" {
 		t.Errorf("assertSummary = %q, want it cleared", m.assertSummary)
@@ -156,9 +158,91 @@ func TestAssertionStaleErrorKeepsVerdicts(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			next, _ := twoPassed(t).Update(msg)
 			m := next.(Model)
-			if got := stripANSIView(m.assertionsBody()); !strings.Contains(got, "2/2 passed") || strings.Count(got, "PASS ·") != 2 {
+			if got := stripANSIView(m.assertionsBody()); !strings.Contains(got, "2/2 passed") || strings.Count(got, "✓ passed") != 2 {
 				t.Errorf("verdicts changed:\n%s", got)
 			}
 		})
+	}
+}
+
+// threeAssertions is the Assertions screen at w by h, with nothing run yet.
+func threeAssertions(t *testing.T, w, h int) Model {
+	t.Helper()
+	m := sizedModel(t, w, h)
+	m.section, m.focus, m.storeID, m.modelID, m.assertModelID, m.loading = secAssertions, shell.FocusPanel, "s", "m", "m", false
+	m.assertions, m.assertionsLoaded = nil, true
+	for _, u := range []string{"user:anne", "user:bob", "user:cy"} {
+		m.assertions = append(m.assertions, openfga.Assertion{TupleKey: openfga.CheckRequestTupleKey{User: u, Relation: "viewer", Object: "doc:roadmap"}, Expectation: true})
+	}
+	m.populateAssertions()
+	m.resize()
+	return m
+}
+
+func TestAssertionRowsFitTheirWidth(t *testing.T) {
+	configtest.Isolate(t)
+	m := threeAssertions(t, 150, 42)
+	for _, size := range [][2]int{{150, 42}, {100, 30}, {80, 24}, {60, 16}} {
+		m = sized(t, m, size[0], size[1])
+		got := seen(m)
+		for _, want := range []string{"user:anne", "viewer", "doc:roadmap", "not run"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%v: no %q:\n%s", size, want, got)
+			}
+		}
+		if table := m.assertionsList.Model.Width() >= tableMinWidth; table != strings.Contains(got, "Verdict") {
+			t.Errorf("%v: table = %v:\n%s", size, table, got)
+		}
+	}
+}
+
+func TestEveryVerdictReadsApartWithoutColourOrGlyphs(t *testing.T) {
+	configtest.Isolate(t)
+	defer icons.Apply(icons.Current())
+	for _, mode := range []icons.Mode{icons.Current(), icons.ModeOff} {
+		icons.Apply(mode)
+		signs, words := map[string]bool{}, map[string]bool{}
+		for _, v := range []verdict{verdictNotRun, verdictRunning, verdictPassed, verdictFailed, verdictError} {
+			sign, word, _ := v.look()
+			if lipgloss.Width(sign) != 1 {
+				t.Errorf("sign %q is not one cell", sign)
+			}
+			signs[sign], words[word] = true, true
+		}
+		if len(signs) != 5 || len(words) != 5 {
+			t.Errorf("mode %v: %v %v", mode, signs, words)
+		}
+	}
+}
+
+func TestRunningAnAssertionKeepsTheSelectionAndSaysSo(t *testing.T) {
+	configtest.Isolate(t)
+	m := threeAssertions(t, 150, 42)
+	m.assertionsList.SelectIndex(1)
+	for k, want := range map[string]int{"enter": 1, "t": 3} {
+		ran := feed(t, m, key(k))
+		if got := strings.Count(stripANSIView(ran.assertionsList.View()), "running"); got != want {
+			t.Errorf("%s: %d rows are running, want %d", k, got, want)
+		}
+		if ran.assertionsList.Model.Index() != 1 {
+			t.Errorf("%s moved the selection", k)
+		}
+		done := feed(t, ran, assertOneMsg{storeID: "s", modelID: "m", gen: ran.assertGen, idx: 1, result: assertResult{ran: true, expected: true, pass: false}})
+		rows := stripANSIView(done.assertionsList.View())
+		if strings.Contains(rows, "running") || !strings.Contains(rows, "failed") || done.assertionsList.Model.Index() != 1 {
+			t.Errorf("%s: after the answer:\n%s", k, rows)
+		}
+	}
+}
+
+func TestAssertionButtonsActAndDeleteAsks(t *testing.T) {
+	configtest.Isolate(t)
+	m := threeAssertions(t, 150, 42)
+	for _, id := range []string{"key:a", "key:t", "key:enter", "key:w", "key:e", "key:d"} {
+		regionAt(t, m, id)
+	}
+	m = clickID(t, m, "key:d")
+	if m.confirm == nil || len(m.assertions) != 3 {
+		t.Fatalf("delete must ask first: %v", m.confirm)
 	}
 }

@@ -652,7 +652,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if pending.runAssertions && len(m.assertions) > 0 {
 			pending.runAssertions = false
 			m.beginLoad()
-			m.assertGen++
+			m.beginAssertRun(-1)
 			m.status = "running assertions…"
 			return m, runAssertionsCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, m.assertions, m.assertGen)
 		}
@@ -668,12 +668,16 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		stale := staleStore(msg.storeID, m.storeID) || staleModel(msg.modelID, m.assertModelID) ||
 			staleModelKnown(msg.modelID, m.modelID) || staleGen(msg.gen, m.assertGen) || staleCancel(msg.err)
 		m.endLoad()
+		m.endAssertRun(msg.gen)
 		if stale {
 			return m, nil // superseded by a newer assertion run against the same store
 		}
 		if msg.err != nil {
 			// The run ended without verdicts, so the earlier ones are out of date.
-			m.assertResults, m.assertSummary = nil, ""
+			m.assertResults, m.assertSummary = make([]assertResult, len(m.assertions)), ""
+			for i := range m.assertResults {
+				m.assertResults[i].errored = true
+			}
 			m.populateAssertions()
 			m.resize()
 			return m, m.toastErr("assertion test", msg.err)
@@ -698,13 +702,17 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		stale := staleStore(msg.storeID, m.storeID) || staleModel(msg.modelID, m.assertModelID) ||
 			staleModelKnown(msg.modelID, m.modelID) || staleGen(msg.gen, m.assertGen) || staleCancel(msg.err)
 		m.endLoad()
+		m.endAssertRun(msg.gen)
 		if stale {
 			return m, nil // superseded by a newer assertion run against the same store
 		}
 		if msg.err != nil {
 			// Its earlier verdict is out of date; the others still stand.
+			if len(m.assertResults) != len(m.assertions) {
+				m.assertResults = make([]assertResult, len(m.assertions))
+			}
 			if msg.idx < len(m.assertResults) {
-				m.assertResults[msg.idx] = assertResult{}
+				m.assertResults[msg.idx] = assertResult{errored: true}
 				m.populateAssertions()
 				m.resize()
 			}
