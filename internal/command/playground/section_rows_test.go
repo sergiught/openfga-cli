@@ -46,18 +46,23 @@ func TestTheProfileRowFollowsItsStore(t *testing.T) {
 	assert.Equal(t, "two", sel.ID, "the highlighted row stays")
 }
 
-func TestLongNamesAreWholeWhileAColumnCanGo(t *testing.T) {
+func TestALongNameIsCutBeforeItTakesTheColumns(t *testing.T) {
 	const store = "a-store-with-a-very-long-name-for-the-acme-production"
 	const profile = "production-europe-west-primary-cluster-eu1"
 	m := profilesModel(t, 80, 24)
 	m.cli.Config.Set(profile, config.Profile{APIURL: "https://three.example"})
 	m.populateProfiles()
-	assert.Contains(t, ansi.Strip(m.profilesList.View()), profile)
+	list := ansi.Strip(m.profilesList.View())
+	assert.NotContains(t, list, profile)
+	assert.Regexp(t, `produc[a-z-]*…[a-z0-9-]*eu1`, list)
+	assert.Contains(t, list, "Sign-in")
 
 	m.stores = []openfga.Store{{ID: "01MA55ABCDEFGHJKMNPQRSGB9Q", Name: store, CreatedAt: time.Now().Add(-time.Hour)}}
 	m.section = secStores
 	m.populateStores()
-	assert.Contains(t, ansi.Strip(m.storesList.View()), store)
+	list = ansi.Strip(m.storesList.View())
+	assert.Regexp(t, `a-store[a-z-]*…[a-z-]*production`, list)
+	assert.Contains(t, list, "Created")
 }
 
 func TestTheTokenURLIsShownWithoutItsPassword(t *testing.T) {
