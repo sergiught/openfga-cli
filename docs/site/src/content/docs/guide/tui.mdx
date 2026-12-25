@@ -102,13 +102,13 @@ A few keys mean the same everywhere. `j`/`k` and the arrows move the selection, 
 
 **Filters.** A `/` filter shows the rows that contain every word you type, in any order, ignoring case, and keeps them in their order. With a `/` filter applied, the first `esc` clears it and the second leaves the panel.
 
-**Lists.** Every list pages with `pgup`/`pgdn`, `b`/`f`, `u`/`d` and `home`/`end`, `g`/`G`. Where `d` deletes (Profiles, Stores, Tuples, Assertions), neither `d` nor `u` pages; in Tuples `u` undoes a delete and `f` is the server filter. Changes keeps `d`/`u` paging. Tests and API Logs page with `pgup`/`pgdn` and `home`/`end`, `g`/`G`; in API Logs the other paging keys move the detail.
+**Lists.** Every list pages with `pgup`/`pgdn`, `b`/`f`, `u`/`d` and `home`/`end`, `g`/`G`. Where `d` deletes (Profiles, Stores, Tuples, Assertions), neither `d` nor `u` pages; in Tuples `u` undoes a delete and `f` is the server filter. Changes keeps `d`/`u` paging. Tests and API Logs page with `pgup`/`pgdn` and `home`/`end`, `g`/`G`; in API Logs the other paging keys move the detail. What has no selection of its own scrolls with the same keys: a side panel, the coverage report, a long answer in Tuple Queries and its recent queries.
 
 **The query screen.** Tuple Queries writes your question as a sentence with a field for each part, such as `Can [ ] be [ ] of [ ]`. The mode tabs on top change the sentence: `check`, `list-objects`, `list-users` and `list-relations`. The sentence ends with a Run button, and the context switch is under it. Below them come `asking…` while a query runs, then the answer or the error, and your recent questions. The status row has what you can do with the answer, such as `w` why and `a` save assertion.
 
 In a window below about 90 columns, or a very short one, the fields stack one under another, with Run below them. A relation that the object's type does not have is not sent, and the message lists the relations the type has.
 
-**List answers and Recent.** A list query leads its result with how many it found, such as `3 OBJECTS`, or `PUBLIC ACCESS` when the users include `<type>:*`. When it finds nothing it says so in a sentence. A list too long for the screen ends with `⋯ N more`. The Recent list and the `H` picker keep the last five different queries: a check marked `✓` or `✗`, a list by its count, `*` for public access. Asking the same thing again moves it to the front with the new answer. In Recent the part a list asked for reads `?`, as in `user:anne reader repo:?` or `user:anne ? repo:openfga/openfga`.
+**List answers and Recent.** A list query leads its result with how many it found, such as `3 OBJECTS`, or `PUBLIC ACCESS` when the users include `<type>:*`. When it finds nothing it says so in a sentence. A list too long for the screen ends with `⋯ N more`, and `pgup`/`pgdn` scroll it, also while you are typing in a field. The Recent list and the `H` picker keep the last five different queries: a check marked `✓` or `✗`, a list by its count, `*` for public access. Asking the same thing again moves it to the front with the new answer. In Recent the part a list asked for reads `?`, as in `user:anne reader repo:?` or `user:anne ? repo:openfga/openfga`.
 
 **The path behind a check.** When a check in Tuple Queries comes back `ALLOWED`, the result draws one chain of objects and relations that grants the access, from the user to the object, lighting up step by step. It reads left to right where it fits. It shows one path, not every one. A check granted by the very tuple you asked about says `Granted by this exact tuple.` The search makes at most 40 requests, so on a large store it may end with `the path is too big to draw`. It says `the path could not be read` when a request fails (it stops at the first failure), and `no path to draw: the answer depends on context or contextual tuples` when it cannot tell which chain grants, for instance when tuples on the way have conditions. A long path keeps its first and last steps. A `DENIED` check costs no extra request: the result says that no path gives the user that relation and, when a loaded tuple gives the user another relation on the object, names it as the closest. `w` (`ctrl+w` while you are typing in a field) shows where the check stops. The answer goes away, with `w`, as soon as the fields or their context ask a different question; typing the question back brings it back. A new query, or switching store, model or profile, stops a search still running.
 
@@ -223,8 +223,9 @@ The side panel has **Check**, **Copy** and **Delete** buttons. In it, the select
 | `enter` | Tuple Queries (while editing) | Move to the next field. On the last one it runs the query and leaves the fields, so keys such as `w` then act on the answer. With the context switch off, the last one is `Object` (or `Object type`) and `↓` reaches the switch |
 | `→` / `ctrl+n` / `ctrl+p` | Tuple Queries (while editing) | Fields suggest the model's types and relations. An empty field lists them faintly where you type; once you type, ghost text completes the word and a line under the field lists the matches when there is more than one. User offers the types a relation takes directly and Object the types that have relations; you can type any other. `→` at end of text accepts ghost (so does `tab` there while a ghost is shown; with no ghost `tab` moves to the next field), `ctrl+n` / `ctrl+p` cycle matches. Relation and Object narrow each other: once one is filled in, the other offers only what the model has for it. The highlighted relation names the types that have it, until the object's type is known. Mid-text `→` still moves cursor. Object ids not suggested |
 | `]` / `[` / `m` | Tuple Queries | Next / previous query mode (`m` is next). Not available while editing, where `[` and `]` type normally |
+| `↑` `↓` / `k` `j`, `pgup` `pgdn`, `g` `G` / `home` `end` | Tuple Queries | Scroll a long answer, or the recent queries. While editing, `pgup` `pgdn` do |
 | `H` | Tuple Queries | Recent queries: rerun one from history |
-| `↑` `↓` | Model and history pickers (`m`, `H`) | Choose |
+| `↑` `↓`, `pgup` `pgdn`, `home` `end` | Model and history pickers (`m`, `H`) | Choose, page, jump |
 | `/` | Model and history pickers (`m`, `H`) | Filter |
 | `enter` | Model and history pickers (`m`, `H`) | Load the model, or rerun the query |
 | `esc` / `q` | Model and history pickers (`m`, `H`) | Cancel (`q` is a letter while filtering) |
@@ -262,7 +263,7 @@ The side panel has **Check**, **Copy** and **Delete** buttons. In it, the select
 | `d` | Tests | Delete the test file |
 | `t` | Tests | Run all tests |
 | `T` | Tests | Run the selected file |
-| `c` | Tests | Toggle the coverage report |
+| `c` | Tests | Toggle the coverage report; the keys that move the selection scroll it |
 | `v` | Tests | Show panel / hide panel (the explanation) |
 | `ctrl+s` | Model → Edit DSL | Apply the model, from any mode (`:w` does the same in normal mode) |
 | `esc` | Model → Edit DSL | Insert or visual → normal mode; in normal mode, close (confirms first if the buffer has unsaved edits). The editor uses vim keys — see [Editing the model](#editing-the-model) |
