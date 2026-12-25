@@ -270,6 +270,7 @@ func queriesPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
 	case (kind == "field" || kind == "fill") && name == "query":
 		return handled(m.pressQueryForm(h))
 	case kind == "do" && name == "mode":
+		m.focus = shell.FocusPanel
 		switch arg {
 		case "prev":
 			m.cycleQueryMode(-1)
