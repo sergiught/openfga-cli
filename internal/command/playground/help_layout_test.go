@@ -7,6 +7,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 func helpModel(w, h int, sec section) Model {
@@ -76,7 +78,8 @@ func TestHelpWheelScrolls(t *testing.T) {
 	}
 }
 
-// The versions stand only at the end of the help, at every size.
+// The versions stand at the end of the help at every size, and in the sidebar
+// where it is open.
 func TestVersionsAreReachableAtEverySize(t *testing.T) {
 	const cli, server = "ofga v1.2.3", "embedded OpenFGA server v1.23.1"
 	for _, size := range [][2]int{{160, 45}, {110, 32}, {80, 24}, {76, 20}, {60, 24}, {40, 10}} {
@@ -85,8 +88,9 @@ func TestVersionsAreReachableAtEverySize(t *testing.T) {
 			t.Fatal("the model does not know its embedded server's version")
 		}
 		m.version, m.server = "v1.2.3", "v1.23.1"
-		if screen := ansi.Strip(m.viewString()); strings.Contains(screen, cli) || strings.Contains(screen, "v1.23.1") {
-			t.Errorf("%v: a version stands outside the help:\n%s", size, screen)
+		screen, open := ansi.Strip(m.viewString()), size[0] >= shell.OpenFrom
+		if strings.Contains(screen, "v1.2.3") != open || strings.Contains(screen, "v1.23.1") != open {
+			t.Errorf("%v: want the versions in an open sidebar only:\n%s", size, screen)
 		}
 		help := strings.Split(ansi.Strip(m.helpBody()), "\n")
 		for i, ln := range help {

@@ -69,9 +69,9 @@ func (s *Shell) sideWidth() int {
 func (s *Shell) sidebarOver() bool { return len(s.nav) > 0 && s.SidebarShown() == SidebarOver }
 
 // sideColumn draws the open sidebar, or else the rail, in height rows. A short
-// one gives up the air between items, then the mark, then the blank rows between
-// groups, then the group headings; nav rows that still do not fit scroll with
-// the marked one in view. The rail has a gap for a heading.
+// one gives up the air between items, then the mark, then the versions, then the
+// blank rows between groups, then the group headings; nav rows that still do not
+// fit scroll with the marked one in view. The rail has a gap for a heading.
 func (s *Shell) sideColumn(open bool, height int) string {
 	w := SidebarWidth
 	if !open {
@@ -103,15 +103,24 @@ func (s *Shell) sideColumn(open bool, height int) string {
 	roomy := func(rows int) bool { return least+rows <= height }
 	named := roomy(headings)
 	parted := named && roomy(headings+gaps)
-	top := parted && roomy(headings+gaps+1)                  // a blank row under the header
-	mark := open && roomy(headings+gaps+1+logo.MarkHeight+2) // with one above and one below it
-	need := headings + 1 + len(s.nav) - 1 + 1
-	if open {
-		need += logo.MarkHeight + 2
-	} else {
+	top := parted && roomy(headings+gaps+1) // a blank row under the header
+	var foot []string                       // what is under the nav, over the toggle
+	fits := func(rows int) bool { return open && roomy(headings+gaps+2+len(foot)+rows) }
+	if versions := s.sideVersions(inner); fits(len(versions)) {
+		foot = versions
+	}
+	mark := fits(logo.MarkHeight)
+	if mark {
+		if fits(logo.MarkHeight + 1) {
+			foot = append([]string{""}, foot...)
+		}
+		foot = slices.Concat(s.mark(inner), foot)
+	}
+	need := headings + 1 + len(s.nav) - 1 + 1 + len(foot)
+	if !open {
 		need += gaps
 	}
-	airy := parted && roomy(need)
+	airy := parted && (mark || !open) && roomy(need)
 
 	marked := s.markedRow()
 	var rows []string
@@ -157,15 +166,7 @@ func (s *Shell) sideColumn(open bool, height int) string {
 	}
 	label = strings.Repeat(" ", max(min(2, inner-lipgloss.Width(label)-1), 0)) + label
 	label += strings.Repeat(" ", max(inner-lipgloss.Width(label), 0))
-	tail := []string{hit.Mark("sidebar", style.Faint.Render(label))}
-	spare := 1
-	if mark {
-		tail = slices.Concat(s.mark(inner), []string{""}, tail)
-		spare = 2 // the first one is above the mark
-	}
-	if len(rows)+len(tail)+spare <= height {
-		tail = append(tail, "")
-	}
+	tail := append(foot, hit.Mark("sidebar", style.Faint.Render(label)))
 	for len(rows)+len(tail) < height {
 		rows = append(rows, "")
 	}
@@ -185,6 +186,23 @@ func (s *Shell) sideColumn(open bool, height int) string {
 		rows[i] += edge
 	}
 	return strings.Join(rows, "\n")
+}
+
+// sideVersions are the versions of the CLI and of the OpenFGA server in it, in
+// the sidebar's columns: the name, and the version where the counts are.
+func (s *Shell) sideVersions(w int) []string {
+	var rows []string
+	add := func(name, version string) {
+		if version == "" {
+			return
+		}
+		version = ansi.Truncate(version, max(w-4-lipgloss.Width(name), 0), "…")
+		gap := strings.Repeat(" ", max(w-3-lipgloss.Width(name)-lipgloss.Width(version), 1))
+		rows = append(rows, "  "+style.Faint.Render(name+gap+version)+" ")
+	}
+	add(cliName, s.version)
+	add("with OpenFGA", s.server)
+	return rows
 }
 
 // markOf is all the drawn logo depends on.
@@ -282,7 +300,7 @@ func (s *Shell) renderNav(n NavItem, active bool, width int) string {
 	return left + name.Render(label) + pad + style.Faint.Render(badge) + " "
 }
 
-// renderRail renders one row of a rail w cells wide: the icon and the digit, or
+// renderRail renders one row of a rail w cells wide: the digit and the icon, or
 // in a narrow one the icon alone.
 func (s *Shell) renderRail(n NavItem, active bool, w int) string {
 	bar, icon, _ := s.navStyle(active)
@@ -293,13 +311,13 @@ func (s *Shell) renderRail(n NavItem, active bool, w int) string {
 	if w == RailNarrow {
 		return bar + icon.Render(view)
 	}
-	row := bar + " " + icon.Render(view)
+	digit := ""
 	if n.Key != "" && n.Key != view {
 		number := style.Faint
 		if active {
 			number = icon.Underline(false)
 		}
-		row += " " + number.Render(n.Key)
+		digit = number.Render(n.Key) + " "
 	}
-	return row
+	return bar + " " + digit + icon.Render(view)
 }

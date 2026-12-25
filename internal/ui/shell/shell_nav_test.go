@@ -144,8 +144,8 @@ func TestABlankRowPartsTheSidebarFromTheHeader(t *testing.T) {
 	}
 }
 
-// The sidebar goes down to the status row; the command bar is beside it.
-func TestTheSidebarStandsBesideTheCommandBar(t *testing.T) {
+// The sidebar goes down to the status row, and its toggle is its last row.
+func TestTheSidebarGoesDownToTheStatusRow(t *testing.T) {
 	for _, h := range []int{24, 29, 30, 32, 50} {
 		for _, tc := range sideShapes {
 			s := New()
@@ -157,7 +157,7 @@ func TestTheSidebarStandsBesideTheCommandBar(t *testing.T) {
 			view := s.View()
 			require.Equal(t, h, lipgloss.Height(view))
 			r := region(t, s, "sidebar")
-			assert.Equalf(t, h-3, r.Y, "%s, %d rows: only a blank row and the status row are under it", tc.name, h)
+			assert.Equalf(t, h-2, r.Y, "%s, %d rows: only the status row is under it", tc.name, h)
 			cv := drawn(view)
 			surface := fmt.Sprint(style.BgPanel)
 			for y := topRows; y < h; y++ {
@@ -176,16 +176,64 @@ func TestTheLogoFitsAHalfHighWindow(t *testing.T) {
 		s := New()
 		s.SetSize(174, h)
 		s.SetSidebar(groupedNav())
+		s.SetBrand("v1.2.3", "v1.23.0")
 		s.SetMain("Stores", "body")
 		rows := sidebarRows(s)
 		first := markRow(rows)
 		assert.Equalf(t, fits, first >= 0, "%d rows", h)
 		if fits {
 			assert.Empty(t, strings.TrimSpace(rows[first-1]), "a blank row over the logo")
-			assert.Empty(t, strings.TrimSpace(rows[first+logo.MarkHeight]), "and one under it")
-			assert.Equal(t, "« hide", strings.TrimSpace(rows[first+logo.MarkHeight+1]))
+			assert.Regexp(t, `^  ofga +v1.2.3 *$`, rows[first+logo.MarkHeight])
+			assert.Regexp(t, `^  with OpenFGA +v1.23.0 *$`, rows[first+logo.MarkHeight+1])
+			assert.Equal(t, "« hide", strings.TrimSpace(rows[first+logo.MarkHeight+2]))
 		}
 	}
+}
+
+// The versions stand under the logo, a blank row between where there is room.
+// They outlast the logo but not a section or the name of a group.
+func TestTheSidebarNamesTheVersions(t *testing.T) {
+	for _, tc := range []struct {
+		h        int
+		versions bool
+		under    []string // the rows under the logo
+	}{
+		{50, true, []string{"", "ofga v1.2.3", "with OpenFGA v1.23.0", "« hide"}},
+		{33, true, []string{"", "ofga v1.2.3", "with OpenFGA v1.23.0", "« hide"}},
+		{32, true, []string{"ofga v1.2.3", "with OpenFGA v1.23.0", "« hide"}},
+		{23, true, nil},
+		{22, false, nil},
+	} {
+		s := New()
+		s.SetSize(174, tc.h)
+		s.SetSidebar(groupedNav())
+		s.SetBrand("v1.2.3", "v1.23.0")
+		rows := sidebarRows(s)
+		text := strings.Join(rows, "\n")
+		assert.Equalf(t, tc.versions, strings.Contains(text, "v1.2.3"), "%d rows", tc.h)
+		assert.Equalf(t, tc.versions, strings.Contains(text, "v1.23.0"), "%d rows", tc.h)
+		assert.Containsf(t, text, "Verify", "%d rows", tc.h)
+		assert.Containsf(t, text, "D1", "%d rows", tc.h)
+		first := markRow(rows)
+		assert.Equalf(t, tc.under != nil, first >= 0, "%d rows", tc.h)
+		if tc.under != nil {
+			var under []string
+			for _, row := range rows[first+logo.MarkHeight:] {
+				under = append(under, strings.Join(strings.Fields(row), " "))
+			}
+			assert.Equalf(t, tc.under, under, "%d rows", tc.h)
+		}
+	}
+
+	s := New()
+	s.SetSize(174, 40)
+	s.SetSidebar(groupedNav())
+	s.SetBrand("v0.271.1-0.20261225204020-e27792cf1234+dirty", "")
+	rows := strings.Join(sidebarRows(s), "\n")
+	assert.Contains(t, rows, "  ofga v0.271.1-0.20261… ", "a long version is cut")
+	assert.NotContains(t, rows, "with OpenFGA", "a server that is not known")
+	s.SetSidebarMode(SidebarClosed)
+	assert.NotContains(t, strings.Join(sidebarRows(s), "\n"), "v0", "the rail has no room")
 }
 
 // With the menu open the page recedes, and what is typed into does not, not

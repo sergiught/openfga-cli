@@ -97,7 +97,7 @@ func TestRail(t *testing.T) {
 	s := framed(110, 40)
 	rows := view(s)
 	all := strings.Join(rows, "\n")
-	for _, want := range []string{"◉ 1", "▣ 2", "⊞ 4", "»"} {
+	for _, want := range []string{"1 ◉", "2 ▣", "4 ⊞", "»"} {
 		assert.Contains(t, all, want)
 	}
 	for _, no := range []string{"Setup", "Verify", "Profiles"} {
