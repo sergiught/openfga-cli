@@ -223,7 +223,11 @@ func (m *wizardModel) scrollTo(y int) {
 // scrolled draws the list in rows rows, with a scrollbar beside one that does
 // not fit.
 func scrolled(p *picker.Picker, cw, rows int) string {
-	if all, _ := p.Lines(cw); len(all) <= rows {
+	all, _ := p.Lines(cw)
+	if rows > unbounded/2 { // the card is measured, which leaves the window where it is
+		return strings.Join(all, "\n")
+	}
+	if len(all) <= rows {
 		return p.ViewRows(cw, rows)
 	}
 	out := p.ViewRows(cw-2, rows)

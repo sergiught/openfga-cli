@@ -239,6 +239,21 @@ func TestWheelScrollsTheListWithoutMovingTheSelection(t *testing.T) {
 	}
 }
 
+// A card with no room for its header is measured before it is drawn.
+func TestTheListScrollsInATightCard(t *testing.T) {
+	m := toStoreList(t, hundredStores(), 44, 16)
+	r := region(t, m, "row:store:0")
+	m.Update(tea.MouseWheelMsg{X: r.X, Y: r.Y, Button: tea.MouseWheelDown})
+	if out := drawn(m); strings.Contains(out, "team-0 ") {
+		t.Fatalf("the wheel did not scroll\n%s", out)
+	}
+	r = region(t, m, "scrollbar:list")
+	clickAt(m, r.X, r.Y+r.H-1)
+	if out := drawn(m); !strings.Contains(out, "Skip — no store yet") {
+		t.Fatalf("not at the end\n%s", out)
+	}
+}
+
 func TestScrollbarJumpsAndDrags(t *testing.T) {
 	m := toStoreList(t, hundredStores(), 100, 30)
 	r := region(t, m, "scrollbar:list")
