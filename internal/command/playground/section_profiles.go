@@ -1,0 +1,94 @@
+package playground
+
+import (
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
+)
+
+func profilesUI() sectionUI {
+	return sectionUI{noun: "profile", body: profilesBody, keys: profilesKeys}
+}
+
+func profilesBody(m Model, w, h int) string {
+	pt, pb := m.profilePreview()
+	return m.split(m.profilesList.View(), pt, pb, w, h)
+}
+
+func profilesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
+	key := msg.String()
+	switch key {
+	case "enter":
+		if it, ok := m.profilesList.Selected(); ok {
+			// Hoisted: switchProfile reaches activateResolved, which renews
+			// reqCtx. Losing that mutation would leave the model holding a
+			// cancelled context — every later read would fail instantly and
+			// staleCancel would drop it silently. See TUI-F8.
+			cmd := m.switchProfile(it.ID)
+			return handled(m, cmd)
+		}
+	case "a":
+		return handled(m.enterForm(formAddProfile))
+	case "e":
+		if it, ok := m.profilesList.Selected(); ok {
+			if it.ID == m.ephemeralProfile {
+				m.status = "the " + it.ID + " profile is ephemeral and can't be edited"
+				return handled(m, nil)
+			}
+			p, _ := m.cli.Config.Get(it.ID)
+			auth := p.ResolvedAuth()
+			m.profileEditName = it.ID
+			m.profileAuthMethod = auth.Method
+			if m.profileAuthMethod == "" {
+				m.profileAuthMethod = config.AuthNone
+			}
+			nm, cmd := m.enterForm(formEditProfile)
+			mm := nm.(Model)
+			mm.form.SetValues(profileFormValues(false, p.APIURL, p.StoreID, p.ModelID, auth))
+			return handled(mm, cmd)
+		}
+		return handled(m, nil)
+	case "d":
+		if it, ok := m.profilesList.Selected(); ok {
+			id := it.ID
+			if id == m.ephemeralProfile {
+				m.status = "the " + id + " profile is ephemeral and can't be removed"
+				return handled(m, m.toasts.Push(toast.Error, m.status))
+			}
+			if id == m.profile {
+				m.status = "cannot remove the active profile " + id + "; switch first"
+				return handled(m, m.toasts.Push(toast.Error, m.status))
+			}
+			m.confirm = &confirmAction{
+				action:  "Remove profile",
+				subject: id,
+				detail:  "This deletes its saved credentials.",
+				run: func(m *Model) tea.Cmd {
+					prev, _ := m.cli.Config.Get(id)
+					if err := m.cli.Config.Remove(id); err != nil {
+						return m.toastErr("profile", err)
+					}
+					saved, err := m.saveConfigWithSecretCleanup(id, true, prev.Auth.ConfiguredSecretFields()...)
+					if err != nil {
+						if saved {
+							m.populateProfiles()
+							m.status = "profile removed, but saved credentials could not be deleted: " + err.Error()
+							return m.toasts.Push(toast.Error, m.status)
+						}
+						// Roll back the in-memory removal so the profile list stays
+						// consistent with what's actually on disk, and don't claim
+						// success.
+						m.cli.Config.Set(id, prev)
+						return m.configSaveErrCmd(err)
+					}
+					m.populateProfiles()
+					m.status = "removed profile " + id
+					return m.toasts.Push(toast.Success, m.status)
+				},
+			}
+		}
+		return handled(m, nil)
+	}
+	return m, nil, false
+}

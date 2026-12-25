@@ -1,0 +1,94 @@
+package playground
+
+import (
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
+)
+
+func storesUI() sectionUI {
+	return sectionUI{noun: "store", body: storesBody, keys: storesKeys}
+}
+
+func storesBody(m Model, w, h int) (body string) {
+	if len(m.stores) == 0 {
+		switch {
+		case m.loading:
+			body = m.loadingLine("loading stores…", w)
+		case m.loadErr[secStores] != nil:
+			body, _ = m.loadFailed(secStores, "stores")
+		case m.connLost:
+			// The server is unreachable — don't invite a create that will
+			// just fail; point at retry (r) instead.
+			body = style.Failure.Render("Can't reach " + safeURL(m.activeAPIURL()) + " — press r to retry")
+		default:
+			body = m.emptyState(icons.I().Store, "No stores yet", "[a] create a store")
+		}
+	} else {
+		pt, pb := m.storePreview()
+		body = m.split(m.storesList.View(), pt, pb, w, h)
+	}
+	return body
+}
+
+func storesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
+	key := msg.String()
+	switch key {
+	case "y":
+		return handled(m.copySelected())
+	case "enter":
+		if it, ok := m.storesList.Selected(); ok && it.Index < len(m.stores) {
+			// Hoisted: selectStore mutates m through a pointer (renewing
+			// reqCtx among other state), and Go leaves the plain read of m
+			// unordered against that call — see TUI-F8.
+			cmd := m.selectStore(m.stores[it.Index])
+			// Land in the store's model diagram, focused, since that is
+			// where exploring a freshly picked store starts.
+			nm, navCmd := m.gotoSection(secModel)
+			mm := nm.(Model)
+			mm.focus = shell.FocusPanel
+			return handled(mm, tea.Batch(cmd, navCmd))
+		}
+	case "a", "n":
+		return handled(m.enterForm(formCreateStore))
+	case "d":
+		if it, ok := m.storesList.Selected(); ok && it.Index < len(m.stores) {
+			s := m.stores[it.Index]
+			m.confirm = &confirmAction{
+				action:  "Delete store",
+				subject: s.Name,
+				detail:  "This permanently deletes the store and all its models, tuples and assertions.",
+				require: s.ID,
+				run: func(m *Model) tea.Cmd {
+					if m.storeDeleting {
+						m.status = "store deletion already in progress"
+						return nil
+					}
+					m.beginLoad()
+					m.storeDeleting = true
+					m.storeDeleteGen++
+					m.mutationStatus = "deleting store " + s.Name + "…"
+					m.status = m.mutationStatus
+					return deleteStoreCmd(m.ctx, m.client,
+						m.mutationOrigin("", "", m.storeDeleteGen), s.ID)
+				},
+			}
+		}
+		return handled(m, nil)
+	case "r":
+		if m.sectionLoading(secStores) {
+			return handled(m, nil)
+		}
+		m.beginLoad()
+		// A manual reload racing the refresh a create/delete already
+		// triggers (or another manual reload) must not let the older of
+		// the two overwrite the newer list.
+		m.storesGen++
+		m.markLoading(secStores)
+		m.dropOverviews()
+		return handled(m, loadStoresCmd(m.ctx, m.client, m.storesGen))
+	}
+	return m, nil, false
+}

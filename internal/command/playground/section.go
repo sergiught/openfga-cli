@@ -1,0 +1,34 @@
+package playground
+
+import (
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
+)
+
+// sectionUI is what one section draws and how it takes input. A nil hook
+// leaves that to the shared code.
+type sectionUI struct {
+	noun  string // what one of its rows is
+	body  func(m Model, w, h int) string
+	press func(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool)
+	wheel func(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool)
+	keys  func(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool)
+}
+
+// uiOf is the section's own drawing and input.
+func uiOf(s section) sectionUI {
+	switch s {
+	case secProfiles:
+		return profilesUI()
+	case secStores:
+		return storesUI()
+	}
+	return sectionUI{}
+}
+
+// ui is the current section's.
+func (m Model) ui() sectionUI { return uiOf(m.section) }
+
+// handled is what a section's hook answers when the input was its own.
+func handled(m tea.Model, cmd tea.Cmd) (tea.Model, tea.Cmd, bool) { return m, cmd, true }

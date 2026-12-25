@@ -313,31 +313,11 @@ func (m Model) sidebarNav() []shell.NavItem {
 
 func (m Model) sectionBody() string {
 	var body string
-	switch m.section {
-	case secProfiles:
+	if draw := m.ui().body; draw != nil {
 		w, h := m.contentSize()
-		pt, pb := m.profilePreview()
-		body = m.split(m.profilesList.View(), pt, pb, w, h)
-	case secStores:
-		if len(m.stores) == 0 {
-			switch {
-			case m.loading:
-				w, _ := m.contentSize()
-				body = m.loadingLine("loading stores…", w)
-			case m.loadErr[secStores] != nil:
-				body, _ = m.loadFailed(secStores, "stores")
-			case m.connLost:
-				// The server is unreachable — don't invite a create that will
-				// just fail; point at retry (r) instead.
-				body = style.Failure.Render("Can't reach " + safeURL(m.activeAPIURL()) + " — press r to retry")
-			default:
-				body = m.emptyState(icons.I().Store, "No stores yet", "[a] create a store")
-			}
-		} else {
-			w, h := m.contentSize()
-			pt, pb := m.storePreview()
-			body = m.split(m.storesList.View(), pt, pb, w, h)
-		}
+		return draw(m, w, h)
+	}
+	switch m.section {
 	case secModel:
 		if m.editorOpen {
 			body = m.editorBody()

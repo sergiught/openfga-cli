@@ -10,11 +10,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/go-openfga/openfga"
-	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
@@ -61,142 +59,12 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 			m.resize()
 		}
 	}
+	if keys := m.ui().keys; keys != nil {
+		if nm, cmd, ok := keys(m, msg); ok {
+			return nm, cmd
+		}
+	}
 	switch m.section {
-	case secProfiles:
-		switch key {
-		case "enter":
-			if it, ok := m.profilesList.Selected(); ok {
-				// Hoisted: switchProfile reaches activateResolved, which renews
-				// reqCtx. Losing that mutation would leave the model holding a
-				// cancelled context — every later read would fail instantly and
-				// staleCancel would drop it silently. See TUI-F8.
-				cmd := m.switchProfile(it.ID)
-				return m, cmd
-			}
-		case "a":
-			return m.enterForm(formAddProfile)
-		case "e":
-			if it, ok := m.profilesList.Selected(); ok {
-				if it.ID == m.ephemeralProfile {
-					m.status = "the " + it.ID + " profile is ephemeral and can't be edited"
-					return m, nil
-				}
-				p, _ := m.cli.Config.Get(it.ID)
-				auth := p.ResolvedAuth()
-				m.profileEditName = it.ID
-				m.profileAuthMethod = auth.Method
-				if m.profileAuthMethod == "" {
-					m.profileAuthMethod = config.AuthNone
-				}
-				nm, cmd := m.enterForm(formEditProfile)
-				mm := nm.(Model)
-				mm.form.SetValues(profileFormValues(false, p.APIURL, p.StoreID, p.ModelID, auth))
-				return mm, cmd
-			}
-			return m, nil
-		case "d":
-			if it, ok := m.profilesList.Selected(); ok {
-				id := it.ID
-				if id == m.ephemeralProfile {
-					m.status = "the " + id + " profile is ephemeral and can't be removed"
-					return m, m.toasts.Push(toast.Error, m.status)
-				}
-				if id == m.profile {
-					m.status = "cannot remove the active profile " + id + "; switch first"
-					return m, m.toasts.Push(toast.Error, m.status)
-				}
-				m.confirm = &confirmAction{
-					action:  "Remove profile",
-					subject: id,
-					detail:  "This deletes its saved credentials.",
-					run: func(m *Model) tea.Cmd {
-						prev, _ := m.cli.Config.Get(id)
-						if err := m.cli.Config.Remove(id); err != nil {
-							return m.toastErr("profile", err)
-						}
-						saved, err := m.saveConfigWithSecretCleanup(id, true, prev.Auth.ConfiguredSecretFields()...)
-						if err != nil {
-							if saved {
-								m.populateProfiles()
-								m.status = "profile removed, but saved credentials could not be deleted: " + err.Error()
-								return m.toasts.Push(toast.Error, m.status)
-							}
-							// Roll back the in-memory removal so the profile list stays
-							// consistent with what's actually on disk, and don't claim
-							// success.
-							m.cli.Config.Set(id, prev)
-							return m.configSaveErrCmd(err)
-						}
-						m.populateProfiles()
-						m.status = "removed profile " + id
-						return m.toasts.Push(toast.Success, m.status)
-					},
-				}
-			}
-			return m, nil
-		}
-		cmd := m.profilesList.Update(msg)
-		return m, cmd
-
-	case secStores:
-		switch key {
-		case "y":
-			return m.copySelected()
-		case "enter":
-			if it, ok := m.storesList.Selected(); ok && it.Index < len(m.stores) {
-				// Hoisted: selectStore mutates m through a pointer (renewing
-				// reqCtx among other state), and Go leaves the plain read of m
-				// unordered against that call — see TUI-F8.
-				cmd := m.selectStore(m.stores[it.Index])
-				// Land in the store's model diagram, focused, since that is
-				// where exploring a freshly picked store starts.
-				nm, navCmd := m.gotoSection(secModel)
-				mm := nm.(Model)
-				mm.focus = shell.FocusPanel
-				return mm, tea.Batch(cmd, navCmd)
-			}
-		case "a", "n":
-			return m.enterForm(formCreateStore)
-		case "d":
-			if it, ok := m.storesList.Selected(); ok && it.Index < len(m.stores) {
-				s := m.stores[it.Index]
-				m.confirm = &confirmAction{
-					action:  "Delete store",
-					subject: s.Name,
-					detail:  "This permanently deletes the store and all its models, tuples and assertions.",
-					require: s.ID,
-					run: func(m *Model) tea.Cmd {
-						if m.storeDeleting {
-							m.status = "store deletion already in progress"
-							return nil
-						}
-						m.beginLoad()
-						m.storeDeleting = true
-						m.storeDeleteGen++
-						m.mutationStatus = "deleting store " + s.Name + "…"
-						m.status = m.mutationStatus
-						return deleteStoreCmd(m.ctx, m.client,
-							m.mutationOrigin("", "", m.storeDeleteGen), s.ID)
-					},
-				}
-			}
-			return m, nil
-		case "r":
-			if m.sectionLoading(secStores) {
-				return m, nil
-			}
-			m.beginLoad()
-			// A manual reload racing the refresh a create/delete already
-			// triggers (or another manual reload) must not let the older of
-			// the two overwrite the newer list.
-			m.storesGen++
-			m.markLoading(secStores)
-			m.dropOverviews()
-			return m, loadStoresCmd(m.ctx, m.client, m.storesGen)
-		}
-		cmd := m.storesList.Update(msg)
-		return m, cmd
-
 	case secModel:
 		if cmd, ok := m.handleOptKey(key); ok {
 			return m, cmd
@@ -737,6 +605,10 @@ func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea
 
 	case secTestResults:
 		return m.handleTestResultsKey(key)
+	}
+	// What a section leaves alone is its list's.
+	if l := m.activeList(); l != nil {
+		return m, l.Update(msg)
 	}
 	return m, nil
 }
