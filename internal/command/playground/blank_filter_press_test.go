@@ -78,6 +78,7 @@ func TestPressingARowUnderABlankFilterOnlySelectsIt(t *testing.T) {
 					assert.Contains(t, runtime.FuncForPC(reflect.ValueOf(cmd).Pointer()).Name(), "bubbletea/v2.Tick", "nothing is sent")
 				}
 				assert.False(t, m.filterTyping())
+				require.NotNil(t, m.activeList(), "the press left the list:\n%s", seen(m))
 				assert.False(t, m.activeList().FilterApplied())
 				assert.Equal(t, row, m.activeList().Model.Index())
 				assert.Equal(t, "store-1", m.storeID)
