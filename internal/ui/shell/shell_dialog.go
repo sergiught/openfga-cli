@@ -25,10 +25,6 @@ func (s *Shell) InDialog(x, y int) bool {
 	return x >= dx && x < dx+dw && y >= dy && y < dy+dh
 }
 
-// InBody reports whether screen row y is between the header and the command
-// bar, where the sidebar and the panes are.
-func (s *Shell) InBody(y int) bool { return y >= topRows && y < s.height-s.bottomRows() }
-
 // DialogBodyOrigin is the screen cell the open dialog's body starts on, for
 // mouse hit-testing: past the border and padding, under the title.
 func (s *Shell) DialogBodyOrigin() (int, int) {
@@ -385,7 +381,7 @@ func Card(accent color.Color, w, pad int, content string) string {
 // A menu is a card at the left, over the command bar: this far in, and never
 // wider than this.
 const (
-	menuIndent = 2
+	menuIndent = 2 // from the start of the command bar
 	menuWidest = 78
 )
 
@@ -396,8 +392,9 @@ func (s *Shell) SetMenu(view string) { s.menu = view }
 // MenuSize is the room inside a menu: the columns it is wide and the most rows
 // it can show.
 func (s *Shell) MenuSize() (int, int) {
+	_, w := s.barSpan()
 	// 2 of border.
-	return max(min(s.width-2*menuIndent, menuWidest)-2, 1), max(s.height-s.bottomRows()-topRows-2, 1)
+	return max(min(w-2*menuIndent, menuWidest)-2, 1), max(s.height-s.bottomRows()-topRows-2, 1)
 }
 
 func (s *Shell) renderMenu() string {

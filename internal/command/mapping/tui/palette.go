@@ -212,7 +212,7 @@ func (w *workspace) drawPalette() {
 		return
 	}
 	mw, mh := w.sh.MenuSize()
-	w.pal.input.SetWidth(max(w.width-16, 1))
+	w.pal.input.SetWidth(w.sh.InputWidth())
 	w.sh.SetCommandBar(shell.CommandBar{Typing: true, Input: w.pal.input.View()})
 	note := ""
 	if w.pal.pick.Len() == 0 {

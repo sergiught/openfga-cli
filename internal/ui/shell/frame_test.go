@@ -73,7 +73,7 @@ func TestSizes(t *testing.T) {
 			assert.Equalf(t, hit.Rect{X: 0, Y: tc.h - 1, W: lipgloss.Width(" › ctrl+k "), H: 1}, bar, "%dx%d", tc.w, tc.h)
 			assert.Containsf(t, rows[tc.h-1], "› ctrl+k", "%dx%d", tc.w, tc.h)
 		default:
-			assert.Equalf(t, hit.Rect{X: 0, Y: tc.h - 1 - tc.bar, W: tc.w, H: tc.bar}, bar, "%dx%d", tc.w, tc.h)
+			assert.Equalf(t, hit.Rect{X: x, Y: tc.h - 1 - tc.bar, W: w, H: tc.bar}, bar, "%dx%d: in line with the content", tc.w, tc.h)
 			assert.Containsf(t, rows[tc.h-2-tc.bar/2], "Go to a section", "%dx%d", tc.w, tc.h)
 		}
 	}
@@ -185,7 +185,7 @@ func TestSidebarOverTheContent(t *testing.T) {
 	assert.Equal(t, "do:sidebar-outside", h.ID)
 	h, _ = s.Regions().Press(60, 29)
 	assert.Equal(t, "do:sidebar-outside", h.ID, "outside is all of the rest")
-	assert.True(t, s.InSidebar(SidebarWidth-1))
+	assert.True(t, s.InSidebar(SidebarWidth-1, 5))
 }
 
 func TestADialogBlocksWhatIsUnderIt(t *testing.T) {

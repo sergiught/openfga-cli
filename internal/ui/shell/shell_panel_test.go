@@ -407,7 +407,7 @@ func TestTheMenuStandsOverTheCommandBar(t *testing.T) {
 		rows := view(s)
 		first := region(t, s, "row:menu:0")
 		bar := region(t, s, "bar")
-		assert.LessOrEqualf(t, first.X, 4, "%v", size)
+		assert.Equalf(t, bar.X+menuIndent+1, first.X, "%v: near the start of what is typed", size)
 		assert.Equalf(t, "╰", ansi.Cut(rows[bar.Y-1], first.X-1, first.X), "%v: the card sits on the bar", size)
 		assert.Equalf(t, bar.Y-1-h, first.Y, "%v", size)
 
@@ -434,7 +434,8 @@ func TestTheMenuDimsTheScreenAboveTheCommandBar(t *testing.T) {
 	plain := strings.Split(s.View(), "\n")
 	s.SetMenu("MENUROW")
 	rows := strings.Split(s.View(), "\n")
-	bar := region(t, s, "bar").Y
+	field := region(t, s, "bar")
+	bar := field.Y
 
 	colours := func(rows []string) map[string]bool {
 		found := map[string]bool{}
@@ -448,7 +449,17 @@ func TestTheMenuDimsTheScreenAboveTheCommandBar(t *testing.T) {
 	for y, row := range above {
 		assert.Equal(t, strings.TrimSpace(ansi.Strip(plain[y])), strings.TrimSpace(ansi.Strip(row)), "row %d can still be seen", y)
 	}
-	assert.Equal(t, colours(plain[bar:]), colours(rows[bar:]))
+	was, is := drawn(strings.Join(plain, "\n")), drawn(strings.Join(rows, "\n"))
+	for y := bar; y < 42; y++ {
+		for x := range 150 {
+			lit := y == 41 || x >= field.X && x < field.X+field.W
+			if a, b := was.CellAt(x, y), is.CellAt(x, y); lit {
+				require.Equalf(t, a.Style, b.Style, "the bar and the keys stay lit: %d, %d", x, y)
+			} else if a.Style.Bg != nil {
+				require.NotEqualf(t, a.Style.Bg, b.Style.Bg, "what is beside the bar does not: %d, %d", x, y)
+			}
+		}
+	}
 
 	s.SetSize(80, 24)
 	s.SetSidebarMode(SidebarOver)

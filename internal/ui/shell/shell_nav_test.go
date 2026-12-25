@@ -12,7 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/logo"
 )
 
 const modelULID = "01MA55ABCDEFGHJKMNPQRSGB9Q"
@@ -71,6 +73,13 @@ func TestACutModelIDKeepsBothEnds(t *testing.T) {
 	assert.LessOrEqual(t, lipgloss.Width(cutModelID("模型模型模型模型.fga", 10)), 10)
 }
 
+// drawn is view as a terminal has it, cell by cell.
+func drawn(view string) *lipgloss.Canvas {
+	cv := lipgloss.NewCanvas(lipgloss.Width(view), lipgloss.Height(view))
+	cv.Compose(lipgloss.NewLayer(view))
+	return cv
+}
+
 // sideShapes are the forms the sidebar takes, with the columns it paints.
 var sideShapes = []struct {
 	name    string
@@ -88,11 +97,7 @@ var sideShapes = []struct {
 // The rows of the sidebar are lit from its one end to its other, the selected
 // one, the one under the pointer and the one that hides it.
 func TestTheSidebarsRowsAreLitToItsEdge(t *testing.T) {
-	background := func(view string, x, y int) string {
-		cv := lipgloss.NewCanvas(lipgloss.Width(view), lipgloss.Height(view))
-		cv.Compose(lipgloss.NewLayer(view))
-		return fmt.Sprint(cv.CellAt(x, y).Style.Bg)
-	}
+	background := func(view string, x, y int) string { return fmt.Sprint(drawn(view).CellAt(x, y).Style.Bg) }
 	selected := background(lipgloss.NewStyle().Background(New().navTint()).Render("x"), 0, 0)
 	hovered := background(style.HoverPaint("", lipgloss.NewStyle().Background(style.BgPanel).Render("x")), 0, 0)
 	for _, tc := range sideShapes {
@@ -135,6 +140,94 @@ func TestABlankRowPartsTheSidebarFromTheHeader(t *testing.T) {
 			assert.Equalf(t, "  Setup", strings.TrimRight(ansi.Cut(rows[2], 0, tc.painted), " "), "%s", tc.name)
 		} else {
 			assert.NotEmptyf(t, strings.TrimSpace(ansi.Cut(rows[2], 0, tc.painted)), "%s", tc.name)
+		}
+	}
+}
+
+// The sidebar goes down to the status row; the command bar is beside it.
+func TestTheSidebarStandsBesideTheCommandBar(t *testing.T) {
+	for _, h := range []int{24, 29, 30, 32, 50} {
+		for _, tc := range sideShapes {
+			s := New()
+			s.SetSize(tc.w, h)
+			s.SetSidebar(groupedNav())
+			s.SetSidebarMode(tc.mode)
+			s.SetMain("Stores", "body")
+			s.SetCommandBar(CommandBar{Prompt: "Go to a section", Key: "ctrl+k"})
+			view := s.View()
+			require.Equal(t, h, lipgloss.Height(view))
+			r := region(t, s, "sidebar")
+			assert.Equalf(t, h-3, r.Y, "%s, %d rows: only a blank row and the status row are under it", tc.name, h)
+			cv := drawn(view)
+			surface := fmt.Sprint(style.BgPanel)
+			for y := topRows; y < h; y++ {
+				in := y < h-1
+				assert.Equalf(t, in, fmt.Sprint(cv.CellAt(tc.painted-1, y).Style.Bg) == surface || y == region(t, s, "nav:0").Y, "%s, %d rows: row %d", tc.name, h, y)
+				assert.Equalf(t, in, s.InSidebar(1, y), "%s, %d rows: row %d", tc.name, h, y)
+			}
+		}
+	}
+}
+
+// The logo is under the sections of the playground at the height a terminal
+// window of half a screen has.
+func TestTheLogoFitsAHalfHighWindow(t *testing.T) {
+	for h, fits := range map[int]bool{32: true, 28: false} {
+		s := New()
+		s.SetSize(174, h)
+		s.SetSidebar(groupedNav())
+		s.SetMain("Stores", "body")
+		rows := sidebarRows(s)
+		first := markRow(rows)
+		assert.Equalf(t, fits, first >= 0, "%d rows", h)
+		if fits {
+			assert.Empty(t, strings.TrimSpace(rows[first-1]), "a blank row over the logo")
+			assert.Empty(t, strings.TrimSpace(rows[first+logo.MarkHeight]), "and one under it")
+			assert.Equal(t, "« hide", strings.TrimSpace(rows[first+logo.MarkHeight+1]))
+		}
+	}
+}
+
+// With the menu open the page recedes, and what is typed into does not, not
+// even where the sidebar lies over it.
+func TestTheMenuStandsOnTheCommandBar(t *testing.T) {
+	for _, tc := range sideShapes {
+		for _, h := range []int{32, 26, 20} {
+			s := New()
+			s.SetSize(tc.w, h)
+			s.SetSidebar(groupedNav())
+			s.SetSidebarMode(tc.mode)
+			s.SetMain("Stores", "body")
+			s.SetCommandBar(CommandBar{Input: "typed", Typing: true})
+			s.SetMenu(hit.Mark("do:row", "row"))
+			rows := strings.Split(stripAnsi(s.View()), "\n")
+			require.Len(t, rows, h)
+			bar, row := region(t, s, "bar"), region(t, s, "do:row")
+			x, w := s.barSpan()
+			assert.Equalf(t, []int{x, w}, []int{bar.X, bar.W}, "%s, %d rows", tc.name, h)
+			assert.Containsf(t, ansi.Cut(rows[bar.Y+bar.H/2], bar.X, bar.X+bar.W), "› typed", "%s, %d rows", tc.name, h)
+			assert.Equalf(t, []int{bar.X + menuIndent + 1, bar.Y - 2}, []int{row.X, row.Y}, "%s, %d rows: the menu's last row", tc.name, h)
+			mw, _ := s.MenuSize()
+			assert.LessOrEqualf(t, row.X+mw+1, bar.X+bar.W, "%s, %d rows: no wider than the bar", tc.name, h)
+			press, _ := s.Regions().Press(1, 5)
+			assert.Equalf(t, "do:menu-outside", press.ID, "%s, %d rows", tc.name, h)
+		}
+	}
+}
+
+// What is typed fits into the bar, with its cursor after it.
+func TestTheCommandBarHasRoomForItsInput(t *testing.T) {
+	for _, tc := range sideShapes {
+		for _, h := range []int{32, 20} {
+			s := New()
+			s.SetSize(tc.w, h)
+			s.SetSidebar(groupedNav())
+			s.SetSidebarMode(tc.mode)
+			s.SetMain("Stores", "body")
+			text := strings.Repeat("x", s.InputWidth()) + "|"
+			s.SetCommandBar(CommandBar{Input: text, Typing: true})
+			s.SetMenu("row")
+			assert.Containsf(t, stripAnsi(s.View()), text, "%s, %d rows", tc.name, h)
 		}
 	}
 }

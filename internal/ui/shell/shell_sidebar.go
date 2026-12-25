@@ -66,6 +66,10 @@ func (s *Shell) sideWidth() int {
 	return RailWidth
 }
 
+// sideHeight is the rows of the sidebar or rail: all between the header and the
+// status row.
+func (s *Shell) sideHeight() int { return max(s.height-topRows-1, 1) }
+
 func (s *Shell) sidebarOver() bool { return len(s.nav) > 0 && s.SidebarShown() == SidebarOver }
 
 // sideColumn draws the open sidebar, or else the rail, in height rows. A short

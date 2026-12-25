@@ -348,7 +348,7 @@ func (m Model) pressArea(x, y int) (tea.Model, tea.Cmd) {
 	default:
 		m, left := m.leaveTyping()
 		m.focus, m.panelFocus = shell.FocusPanel, false
-		if !ok && m.sh.InSidebar(x) {
+		if !ok && m.sh.InSidebar(x, y) {
 			m.focus = shell.FocusSidebar
 		}
 		return m, left

@@ -32,7 +32,7 @@ func (m Model) handleWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 		if sideways == 0 {
 			m.wheelDialog(rows)
 		}
-	case m.sh.InSidebar(msg.X):
+	case m.sh.InSidebar(msg.X, msg.Y):
 	// A sideways swipe pans the diagram; elsewhere it is ignored rather than
 	// taken for a downward scroll.
 	case sideways != 0:

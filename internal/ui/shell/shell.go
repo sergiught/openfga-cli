@@ -145,9 +145,11 @@ func (s *Shell) SetHover(id string) { s.hover = id }
 // Regions is what can be pressed in the last View.
 func (s *Shell) Regions() hit.Map { return s.regions }
 
-// InSidebar reports whether screen column x falls in the sidebar or the rail
-// (vs the panel).
-func (s *Shell) InSidebar(x int) bool {
+// InSidebar reports whether screen cell (x, y) falls in the sidebar or the rail.
+func (s *Shell) InSidebar(x, y int) bool {
+	if y < topRows || y >= topRows+s.sideHeight() {
+		return false
+	}
 	if s.sidebarOver() {
 		return x < SidebarWidth
 	}
@@ -178,7 +180,7 @@ const shortHeight = 24
 // above and below its prompt, and the heading has its own.
 const tallHeight = 30
 
-// bottomRows is the number of rows below the body: the command bar and the
+// bottomRows is the number of rows below the panes: the command bar and the
 // status row.
 func (s *Shell) bottomRows() int {
 	switch {
@@ -268,11 +270,11 @@ func (s *Shell) SetEntrance(frac float64, ghost bool) {
 }
 
 // View composes the full frame: the header, the sidebar or rail beside the main
-// pane, the command bar and status row; over them the sidebar of a narrow
+// pane and the command bar, the status row; over them the sidebar of a narrow
 // window, or the dialog on a dimmed scrim, and the toast on top. Each layer's
 // regions are read before it is composed, which drops the marks.
 func (s *Shell) View() string {
-	body, side := s.bodyHeight(), s.sideWidth()
+	side := s.sideWidth()
 	dialog := s.dialogTitle != "" || s.dialogBody != ""
 	// Entrance: the sidebar slides in from the left as its own layer; the rest
 	// stays at its final position.
@@ -280,7 +282,7 @@ func (s *Shell) View() string {
 
 	// First: the heading shows what the footer has no room for.
 	foot := s.renderFoot()
-	middle := s.composeTop(body, sliding)
+	middle := s.composeTop(sliding)
 	// Safety net: never emit more than height rows or wider than width. Any
 	// residual overflow would scroll the terminal and corrupt the layout.
 	base, regions := s.scan(clampFrame(s.renderTopBar()+"\n"+middle+"\n"+foot, s.width, s.height))
@@ -297,11 +299,17 @@ func (s *Shell) View() string {
 		s.regions = s.regions.Over(top, x, y, lipgloss.Width(view), lipgloss.Height(view))
 		layers = append(layers, lipgloss.NewLayer(view).X(x).Y(y).Z(z))
 	}
+	barX, _ := s.barSpan()
+	addBar := func() { // over a page that receded
+		if s.barBeside() {
+			add(s.renderBar(), barX, s.height-s.bottomRows(), 2)
+		}
+	}
 	if sliding {
-		add(s.sideColumn(side == SidebarWidth, body), -int(s.entranceFrac*float64(side)), topRows, 1)
+		add(s.sideColumn(side == SidebarWidth, s.sideHeight()), -int(s.entranceFrac*float64(side)), topRows, 1)
 	}
 	if !dialog && s.sidebarOver() {
-		side := s.sideColumn(true, body)
+		side := s.sideColumn(true, s.sideHeight())
 		if s.menu != "" {
 			side = style.Recede(side, 1) // and the menu's own cover is what is pressed
 		} else {
@@ -312,12 +320,11 @@ func (s *Shell) View() string {
 	if !dialog && s.menu != "" {
 		// The command bar and the status row stay in reach: the menu is typed
 		// into the one and its keys are in the other.
-		above := s.height - s.bottomRows()
-		rows := strings.Split(base, "\n")
-		base = style.Recede(strings.Join(rows[:above], "\n"), 1) + "\n" + strings.Join(rows[above:], "\n")
-		s.regions = s.regions.Over(hit.Cover("do:menu-outside", s.width, above), 0, 0, s.width, above)
+		base = s.recede(base, 1)
+		s.regions = s.regions.Over(hit.Cover("do:menu-outside", s.width, s.height-1), 0, 0, s.width, s.height-1)
+		addBar()
 		menu := s.renderMenu()
-		add(menu, min(menuIndent, max(s.width-lipgloss.Width(menu), 0)),
+		add(menu, min(barX+menuIndent, max(s.width-lipgloss.Width(menu), 0)),
 			max(s.height-s.bottomRows()-lipgloss.Height(menu), 0), 2)
 	}
 	if dialog {
@@ -329,7 +336,10 @@ func (s *Shell) View() string {
 				dy-- // rises into place, never above the body area
 			}
 		}
-		base = s.dim(base)
+		base = s.recede(base, s.dialogP)
+		if s.bar.Typing {
+			addBar()
+		}
 		// The status row's hints work in a dialog too, so the cover stops
 		// short of it.
 		s.regions = s.regions.Over(hit.Cover("do:dialog-outside", s.width, s.height-1), 0, 0, s.width, s.height-1)
@@ -361,24 +371,27 @@ func (s *Shell) scan(view string) (string, hit.Map) {
 	return hit.Scan(view, s.hover, style.HoverPaint)
 }
 
-// dim turns the base frame into the backdrop of a dialog: it stays visible in
-// its own colours but recedes. What is being typed into and the status row, which
-// says what works here, stay readable.
-func (s *Shell) dim(base string) string {
-	rows := strings.Split(base, "\n")
-	lit := 1
-	if s.bar.Typing {
-		lit = s.bottomRows()
+// recede turns the base frame into the backdrop of a menu or a dialog: it stays
+// visible in its own colours, p of the way to dim. The status row, which says
+// what works here, stays readable; a bar that is typed into is drawn again on top.
+func (s *Shell) recede(base string, p float64) string {
+	last := strings.LastIndexByte(base, '\n')
+	if last < 0 {
+		return base
 	}
-	above := max(len(rows)-lit, 0)
-	page := style.Recede(strings.Join(rows[:above], "\n"), s.dialogP)
-	return page + "\n" + strings.Join(rows[above:], "\n")
+	return style.Recede(base[:last], p) + base[last:]
 }
 
-// composeTop lays out the sidebar or rail beside the main pane. While it slides
-// in, its columns are left blank for its own layer.
-func (s *Shell) composeTop(body int, sliding bool) string {
-	main := s.renderMain(body)
+// composeTop lays out the sidebar or rail beside the main pane and the command
+// bar. While it slides in, its columns are left blank for its own layer.
+func (s *Shell) composeTop(sliding bool) string {
+	main := s.renderMain(s.bodyHeight())
+	if s.barBeside() {
+		start, end := strings.Repeat(" ", s.startMargin()), strings.Repeat(" ", s.endMargin())
+		for _, row := range strings.Split(s.renderBar(), "\n") {
+			main += "\n" + start + row + end
+		}
+	}
 	side := s.sideWidth()
 	switch {
 	case side == 0:
@@ -386,7 +399,7 @@ func (s *Shell) composeTop(body int, sliding bool) string {
 	case sliding:
 		return joinColumns("", side, main)
 	}
-	return joinColumns(s.sideColumn(side == SidebarWidth, body), side, main)
+	return joinColumns(s.sideColumn(side == SidebarWidth, s.sideHeight()), side, main)
 }
 
 // versionLines names the CLI and the OpenFGA server built into it, with their

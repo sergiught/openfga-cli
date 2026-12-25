@@ -252,7 +252,7 @@ func (m Model) drawPalette() {
 	}
 	w, h := m.sh.MenuSize()
 	field.StyleInput(&m.pal.input) // a theme row previews its theme
-	m.pal.input.SetWidth(max(m.width-16, 1))
+	m.pal.input.SetWidth(m.sh.InputWidth())
 	m.sh.SetCommandBar(shell.CommandBar{Typing: true, Input: m.pal.input.View()})
 	m.sh.SetMenu(picker.Menu(&m.pal.view, m.pal.pick, paletteTitle, m.pal.note, w, m.height/2, h))
 }

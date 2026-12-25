@@ -106,11 +106,10 @@ func (s *Shell) joinHints(hints []string, gap int) string {
 	return strings.Join(parts, strings.Repeat(" ", gap))
 }
 
-// renderFoot is the command bar over the status row, or the one row they share
-// on a short terminal.
+// renderFoot is the status row, which on a short terminal the command bar shares.
 func (s *Shell) renderFoot() string {
-	if s.height >= shortHeight {
-		return s.renderBar() + "\n" + s.renderStatus(s.width)
+	if s.barBeside() {
+		return s.renderStatus(s.width)
 	}
 	if s.bar.Typing {
 		s.setHeadHints(s.actions, 0)

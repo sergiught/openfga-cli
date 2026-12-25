@@ -302,7 +302,7 @@ func (w *workspace) act(m tea.MouseClickMsg, h hit.Hit) tea.Cmd {
 		w.drag = area.ID
 		w.dragTo(st, area.Y)
 	case dialog != nil || w.typing():
-	case w.sh.InSidebar(m.X) && w.sh.InBody(m.Y):
+	case w.sh.InSidebar(m.X, m.Y):
 		w.focus = shell.FocusSidebar
 	case area.ID == "editor" || strings.HasPrefix(area.ID, "list:"):
 		w.focus = shell.FocusPanel
