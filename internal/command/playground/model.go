@@ -727,9 +727,9 @@ type workbench struct {
 	unshown int
 	hidden  map[string]bool
 
-	// verbose toggles ("v") whether the Tests section stacks the selected
-	// node's explanation below the navigator tree. Off by default, so the tree
-	// renders full-width.
+	// verbose toggles ("v") whether the Tests section shows the selected node's
+	// explanation in the side panel. Off by default, so the tree renders
+	// full-width.
 	verbose bool
 
 	// "new test file" prompt: a single-line filename input opened by "n" from

@@ -261,8 +261,8 @@ func capLinesAt(body string, off, h int) string {
 
 // clampScroll adjusts a pane's wheel-scroll offset by one step (up decrements,
 // toward the top), clamped so it can never scroll past body's first or last
-// line given a visible window of h rows. Shared by the coverage report and the
-// verbose detail card in the Tests section (see handleWheel).
+// line given a visible window of h rows. It scrolls the coverage report of the
+// Tests section (see wheelResults).
 func clampScroll(off int, up bool, body string, h int) int {
 	if up {
 		off--
