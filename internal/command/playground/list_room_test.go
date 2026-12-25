@@ -1,0 +1,80 @@
+package playground
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/sergiught/go-openfga/openfga"
+	"github.com/stretchr/testify/assert"
+
+	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
+)
+
+// longName is 42 cells: enough to push every other column off a wide list.
+const longName = "quarterly-access-review-of-the-whole-group"
+
+// screenLine is the line of the screen that has text on it.
+func screenLine(screen, text string) string {
+	for _, line := range strings.Split(screen, "\n") {
+		if strings.Contains(line, text) {
+			return line
+		}
+	}
+	return ""
+}
+
+func storesNamed(t *testing.T, names ...string) Model {
+	t.Helper()
+	configtest.Isolate(t)
+	m := sectionOf(sizedModel(t, 150, 42), secStores)
+	m.stores = nil
+	for i, n := range names {
+		m.stores = append(m.stores, openfga.Store{ID: "01ARZ3NDEKTSV4RRFFQ69G5FA" + string(rune('A'+i)), Name: n})
+	}
+	m.storesLoaded = true
+	m.populateStores()
+	return sized(t, m, 150, 42)
+}
+
+func TestOneLongStoreNameLeavesTheOtherColumns(t *testing.T) {
+	// Short names keep their width and every column.
+	m := storesNamed(t, "demo")
+	assert.Contains(t, seen(m), "Created")
+
+	m = storesNamed(t, longName+longName, "demo")
+	screen := seen(m)
+	assert.Contains(t, screen, "Created")
+	assert.Regexp(t, `quarterly-[a-z-]*…[a-z-]* +01ARZ3`, screen)
+}
+
+func TestOneLongProfileNameLeavesTheOtherColumns(t *testing.T) {
+	configtest.Isolate(t)
+	m := sectionOf(sizedModel(t, 150, 42), secProfiles)
+	m.ephemeralProfile, m.ephemeralEndpoint = longName+longName, "http://localhost:8080"
+	m.populateProfiles()
+	screen := seen(sized(t, m, 150, 42))
+	for _, column := range []string{"API URL", "Sign-in", "Store"} {
+		assert.Contains(t, screen, column)
+	}
+}
+
+// The open store is marked with a sign, not a colour, and the panel says so.
+func TestTheOpenStoreIsMarked(t *testing.T) {
+	for mode, sign := range map[icons.Mode]string{icons.ModeNerdFont: "●", icons.ModeOff: ">"} {
+		was := icons.Current()
+		icons.Apply(mode)
+		t.Cleanup(func() { icons.Apply(was) })
+
+		m := storesNamed(t, "first", "second")
+		assert.NotContains(t, seen(m), "open store")
+		m.selectStore(m.stores[1])
+		m = feed(t, sectionOf(m, secStores), tea.WindowSizeMsg{Width: 150, Height: 42})
+		m.storesList.SelectID(m.stores[1].ID)
+		screen := seen(m)
+		assert.Contains(t, screenLine(screen, "second  "), sign+"  second")
+		assert.NotContains(t, screenLine(screen, "first  "), sign)
+		assert.Contains(t, screen, "open store")
+	}
+}

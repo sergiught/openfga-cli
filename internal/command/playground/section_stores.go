@@ -30,27 +30,28 @@ func storeActions() []action {
 	}, compactToggle(wide)...)
 }
 
-// setStoreColumns sizes the table to the names, which are cut only once the
-// created time has gone.
+// setStoreColumns sizes the table to the names.
 func (m *Model) setStoreColumns(items []uilist.Item) {
 	nameW := len("Name")
 	for _, it := range items {
-		nameW = max(nameW, lipgloss.Width(it.Cells[0]))
+		nameW = max(nameW, lipgloss.Width(it.Cells[1]))
 	}
-	m.storesList.SetColumns([]uilist.Column{
+	m.storesList.SetColumns(capName([]uilist.Column{
+		{Min: 1, Tint: style.Green},
 		{Title: "Name", Min: nameW, Weight: 1},
 		{Title: "ID", Min: 11, Tint: style.Muted},
 		{Title: "Created", Min: 8, Drop: 1, Tint: style.Muted},
-	})
+	}, 1, m.storesList.Model.Width()))
 }
 
-// storeCells are a row's cells: name, ID and how long ago it was made.
+// storeCells are a row's cells: the open store's mark, name, ID and how long ago
+// it was made.
 func (m Model) storeCells(s openfga.Store) []string {
 	created := ""
 	if !s.CreatedAt.IsZero() {
 		created = ago(m.clock.Now(), s.CreatedAt)
 	}
-	return []string{safeText(s.Name), midElide(safeText(s.ID)), created}
+	return []string{activeMark(s.ID == m.storeID), safeText(s.Name), midElide(safeText(s.ID)), created}
 }
 
 func storesBody(m Model, w, _ int) (body string) {

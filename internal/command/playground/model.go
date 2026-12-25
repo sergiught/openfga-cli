@@ -1249,6 +1249,7 @@ func (m *Model) resize() {
 	m.storesList.SetCompact(true)
 	m.profilesList.SetTwoLine(lw < profileTableMin)
 	m.storesList.SetTwoLine(lw < profileTableMin)
+	m.refreshProfileRows() // what a name gets depends on the width
 	m.refreshStoreRows()
 	m.tuplesList.SetSize(lw, h)
 	// What a row holds depends on how wide the list is.
@@ -1463,6 +1464,9 @@ func (m *Model) storeItems() []uilist.Item {
 	for i, s := range m.stores {
 		name, id := safeText(s.Name), safeText(s.ID)
 		title, short := name, midElide(id)
+		if s.ID == m.storeID {
+			title += " " + activeMark(true)
+		}
 		if gap := w - lipgloss.Width(title) - lipgloss.Width(short); gap >= 2 {
 			title += strings.Repeat(" ", gap) + style.Faint.Render(short)
 		}
@@ -1884,6 +1888,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.dropObjectTuples()
 	m.dropResultToasts()
 	m.storeID = s.ID
+	m.refreshStoreRows() // the mark moves
 	m.storeName = s.Name
 	if m.sandboxWorkspaces != nil && m.profile == m.ephemeralProfile {
 		m.ephemeralStoreID = s.ID

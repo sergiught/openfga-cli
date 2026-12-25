@@ -248,6 +248,9 @@ func (m Model) storeOverviewBody(s openfga.Store) string {
 			out = append(out, created)
 		}
 	}
+	if s.ID == m.storeID {
+		out = append(out, style.Faint.Render("open store"))
+	}
 	out = append(out, "")
 
 	if ov := m.overviews[s.ID]; ov == nil {

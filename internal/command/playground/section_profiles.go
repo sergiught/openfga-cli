@@ -42,8 +42,24 @@ func profileSwitchable(m Model) bool {
 // in; below it their rows are drawn as title and description.
 const profileTableMin = 58
 
-// setProfileColumns sizes the table to what the rows hold, so that a name is
-// cut only once the sign-in, the store and the URL have gone.
+// capName keeps one long name from taking the other columns' places: where the
+// columns do not all fit in a list width cells wide, the one at name asks for
+// two fifths of it at most, and for less where that keeps them all.
+func capName(cols []uilist.Column, name, width int) []uilist.Column {
+	others := 2 * len(cols) // the gaps, and the selection's gutter
+	for i, c := range cols {
+		if i != name {
+			others += c.Min
+		}
+	}
+	two := width * 2 / 5
+	if asked := cols[name].Min; asked > two && others+asked > width {
+		cols[name].Min = max(min(two, width-others), width/4, len("Name"))
+	}
+	return cols
+}
+
+// setProfileColumns sizes the table to what the rows hold.
 func (m *Model) setProfileColumns(items []uilist.Item) {
 	nameW, urlW, signW := len("Name"), len("API URL"), len("Sign-in")
 	for _, it := range items {
@@ -51,26 +67,19 @@ func (m *Model) setProfileColumns(items []uilist.Item) {
 		urlW = max(urlW, lipgloss.Width(it.Cells[2]))
 		signW = max(signW, lipgloss.Width(it.Cells[3]))
 	}
-	m.profilesList.SetColumns([]uilist.Column{
+	m.profilesList.SetColumns(capName([]uilist.Column{
 		{Min: 1, Tint: style.Green},
 		{Title: "Name", Min: nameW, Weight: 1},
 		{Title: "API URL", Min: min(urlW, 40), Weight: 2, Drop: 3},
 		{Title: "Sign-in", Min: signW, Drop: 1, Tint: style.Muted},
 		{Title: "Store", Min: 11, Drop: 2, Tint: style.Muted},
-	})
+	}, 1, m.profilesList.Model.Width()))
 }
 
 // profileCells are a row's cells: the active mark, name, URL, sign-in method
 // and store.
 func profileCells(active bool, name, url, method, storeID string) []string {
-	mark := ""
-	switch {
-	case active && icons.Current() == icons.ModeOff:
-		mark = ">" // "*" is the seeded profile's badge
-	case active:
-		mark = "●"
-	}
-	return []string{mark, name, url, cmp.Or(method, config.AuthNone), orDash(midElide(safeText(storeID)))}
+	return []string{activeMark(active), name, url, cmp.Or(method, config.AuthNone), orDash(midElide(safeText(storeID)))}
 }
 
 func profilesBody(m Model, _, _ int) string { return m.profilesList.View() }
@@ -157,4 +166,15 @@ func profilesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return handled(m, nil)
 	}
 	return m, nil, false
+}
+
+// activeMark is the sign of the profile or store in use, nothing for another.
+func activeMark(active bool) string {
+	switch {
+	case !active:
+		return ""
+	case icons.Current() == icons.ModeOff:
+		return ">" // "*" is the seeded profile's badge
+	}
+	return "●"
 }
