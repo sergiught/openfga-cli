@@ -146,7 +146,7 @@ func (m Model) tupleSections(t openfga.Tuple) (drawing, out []string) {
 	if into := m.usedBy(typ, t.Key.Relation); len(into) > 0 {
 		names := make([]string, len(into))
 		for i, r := range into {
-			names[i] = m.tupleLink(openfga.TupleKey{User: t.Key.User, Relation: r, Object: t.Key.Object}, viz.Fg(style.Faintc, safeText(r)))
+			names[i] = m.tupleLink(openfga.TupleKey{User: t.Key.User, Relation: r, Object: t.Key.Object}, viz.Fg(style.TupleRelation, safeText(r)))
 		}
 		notes = append(notes, "Used by "+strings.Join(names, viz.Fg(style.Faintc, ", ")))
 	}
@@ -199,7 +199,7 @@ func (m Model) stampLines(head string, t time.Time, indent, w int) []string {
 // edge which relation.
 func (m Model) otherTupleRows(key openfga.TupleKey, w int) []string {
 	faint := func(s string) string { return viz.Fg(style.Faintc, s) }
-	out := []string{faint(ansi.Truncate(objectHeading+" "+safeText(key.Object), w, "…"))}
+	out := []string{ansi.Truncate(faint(objectHeading+" ")+viz.Fg(style.TupleObject, safeText(key.Object)), w, "…")}
 	res := m.objects[key.Object]
 	switch {
 	case res == nil:
@@ -219,7 +219,7 @@ func (m Model) otherTupleRows(key openfga.TupleKey, w int) []string {
 		rel := ansi.Truncate(safeText(t.Key.Relation), w/2, "…")
 		user := ansi.Truncate(safeText(t.Key.User), max(w-lipgloss.Width(rel)-2, 1), "…")
 		gap := strings.Repeat(" ", max(w-lipgloss.Width(user)-lipgloss.Width(rel), 1))
-		out = append(out, m.tupleLink(t.Key, viz.Fg(style.Muted, user)+gap+faint(rel)))
+		out = append(out, m.tupleLink(t.Key, viz.Fg(style.TupleUser, user)+gap+viz.Fg(style.TupleRelation, rel)))
 	}
 	if res.more {
 		out = append(out, faint("and more"))

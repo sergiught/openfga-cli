@@ -1405,7 +1405,7 @@ func TestPaneHeadingsShareOneStyle(t *testing.T) {
 	drawn("changes", strings.Join(mm.overviewChangeRows(ov, 60), "\n"), "Recent changes")
 	// Beside a tuple the heading is faint: it is context for the drawing.
 	tuple := strings.Join(mm.otherTupleRows(openfga.TupleKey{Object: "document:1"}, 60), "\n")
-	if !strings.Contains(tuple, viz.Fg(style.Faintc, objectHeading+" document:1")) {
+	if !strings.Contains(tuple, viz.Fg(style.Faintc, objectHeading+" ")) {
 		t.Errorf("tuple: the heading is not faint:\n%q", tuple)
 	}
 	drawn("coverage", renderWorkbenchCoverage(&modeltest.Coverage{}, 60), "Coverage")

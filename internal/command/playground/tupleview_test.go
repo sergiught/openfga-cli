@@ -189,6 +189,28 @@ func TestUsedByFollowsComputedRelations(t *testing.T) {
 	}
 }
 
+// The text under the buttons has the colours of the drawing over them: a user, a
+// relation and an object each its own.
+func TestTheDetailsColourUsersRelationsAndObjects(t *testing.T) {
+	s := &objectStub{users: []string{"user:anne", "user:zed"}}
+	m := readObject(t, tuplesModel(t, s, 150, 45, tupleOn("user:anne", "document:roadmap")))
+	m.graph = fga.Graph{Types: []fga.TypeNode{{Name: "document", Relations: []fga.Relation{
+		{Name: "can_share", Edges: []fga.RelationEdge{{Kind: "computed", Label: "viewer"}}}, {Name: "viewer"},
+	}}}}
+	w, h := m.panelSize()
+	after := tuplesPanel(m, w, h).After
+	for what, want := range map[string]string{
+		"object":   viz.Fg(style.TupleObject, "document:roadmap"),
+		"user":     viz.Fg(style.TupleUser, "user:zed"),
+		"relation": viz.Fg(style.TupleRelation, "viewer"),
+		"used by":  viz.Fg(style.TupleRelation, "can_share"),
+	} {
+		if !strings.Contains(after, want) {
+			t.Errorf("the %s has another colour: want %q in\n%q", what, want, after)
+		}
+	}
+}
+
 func TestOtherTuplesComeFromTheServer(t *testing.T) {
 	s := &objectStub{users: []string{"user:anne", "user:zed"}}
 	m := readObject(t, tuplesModel(t, s, 150, 45, tupleOn("user:anne", "document:roadmap")))
@@ -207,15 +229,6 @@ func TestOtherTuplesComeFromTheServer(t *testing.T) {
 	// Who first, and the relation at the far edge of the same row.
 	if !regexp.MustCompile(`(?m)^user:zed +viewer$`).MatchString(rows) {
 		t.Errorf("a tuple outside the loaded ones is missing:\n%s", rows)
-	}
-	body := drawnTuple(m)
-	// The heading names the object, and the list is quieter than the drawing.
-	for _, want := range []string{
-		viz.Fg(style.Faintc, objectHeading+" document:roadmap"), viz.Fg(style.Muted, "user:zed"), viz.Fg(style.Faintc, "viewer"),
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the list misses %q:\n%q", want, body)
-		}
 	}
 	if strings.Contains(rows, "user:anne") {
 		t.Errorf("the selected tuple is listed again:\n%s", rows)
