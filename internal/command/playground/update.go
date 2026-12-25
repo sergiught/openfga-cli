@@ -1753,6 +1753,15 @@ func (m Model) advertisesKey(key string) bool {
 		slices.ContainsFunc(m.actionsAt(inPanel), func(a action) bool { return a.key == key && !a.panelKey }) {
 		return true
 	}
+	if m.section == secQuery && m.storeID != "" && m.sidebarReplays(key) {
+		w, _ := m.sh.MainSize()
+		_, shown := m.bodyButtons(w)
+		if slices.ContainsFunc(m.actionsAt(inBody), func(a action) bool {
+			return a.key == key && !a.panelKey && slices.Contains(shown, a.name)
+		}) {
+			return true
+		}
+	}
 	acts, _ := m.footerActions()
 	for _, a := range acts {
 		if shell.KeyToken(a.Key) == key {

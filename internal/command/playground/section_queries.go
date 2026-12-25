@@ -15,6 +15,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 func queriesUI() sectionUI {
@@ -78,7 +79,13 @@ func (m Model) queryLayout() (body string, formTop int) {
 	if m.showRes && m.resTree != nil {
 		head := m.resHeader()
 		_, h := m.sh.MainSize()
-		return head + "\n" + strings.Repeat("\n", resGap(h)) + hit.Area("scroll:res", m.resVP.View()), -1
+		w, _ := m.sh.MainSize()
+		bar, _ := m.bodyButtons(w)
+		tree := head + "\n" + strings.Repeat("\n", resGap(h)) + hit.Area("scroll:res", m.resVP.View())
+		if bar != "" {
+			tree += "\n" + bar
+		}
+		return tree, -1
 	}
 
 	// Mode selector: every query mode is shown as a strip with the active one
@@ -119,6 +126,10 @@ func (m Model) queryLayout() (body string, formTop int) {
 	// measuring height. The roomy layout shows it whole; the tight one resets it.
 	m.qform.SetHeight(nat)
 	rem := h - 1 // the mode strip takes one row
+	barRows := 0
+	if h >= buttonsMin {
+		barRows, rem = 1, rem-1
+	}
 	onForm := m.result.ofField && m.fieldErrorOn(m.narrowForm(nat, rem))
 	// The answer as it would be with the pane to itself, under the summary.
 	answer := len(m.answerBody(w, rem-1, onForm))
@@ -171,7 +182,8 @@ func (m Model) queryLayout() (body string, formTop int) {
 		room -= strings.Count(rows[len(rows)-1], "\n") + 1
 		onForm = m.fieldErrorOn(rows[len(rows)-1])
 	}
-	if below := m.answerView(w, room-gap, onForm); below != "" {
+	gap = min(gap, max(room, 0))
+	if below := m.answerView(w, room-gap+barRows, onForm); below != "" {
 		if gap > 0 {
 			rows = append(rows, "")
 		}
@@ -314,7 +326,7 @@ func queryActions() []action {
 	return []action{
 		{key: "enter", label: "edit", name: "Edit the query", words: "type input", help: [2]string{"i / ↵", "edit query"}, when: queryForm},
 		{name: "Run a check", words: "query new", when: hasStore, anywhere: hasStore, run: runACheck},
-		{key: "ctrl+s", label: "run", name: "Run the query", words: "submit", help: [2]string{"ctrl+s", "run the query and free the keys (while editing too)"}, panelKey: true, when: queryForm},
+		{key: "ctrl+s", label: "run", name: "Run the query", words: "submit", help: [2]string{"ctrl+s", "run the query and free the keys (while editing too)"}, at: inBody, main: true, panelKey: true, when: queryForm, run: runQuery},
 		moveRows("↵", "while editing: next field; on the last field, run and free the keys"),
 		moveRows("esc", "stop editing (again: back to sections)"),
 		{key: "tab", label: "mode", name: "Next query mode", words: "check expand list", help: [2]string{"tab / shift+tab", "next / previous mode; while editing: next / previous field (tab takes a shown completion first)"}, panelKey: true, when: queryForm},
@@ -322,26 +334,103 @@ func queryActions() []action {
 		moveRows("↑ ↓", "move between fields while editing"),
 		moveRows("→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"),
 		moveRows("ctrl+w", "why, while editing"),
-		{key: "w", label: "why", name: "Why: show the resolution", words: "explain tree", help: [2]string{"w", "why: show the check resolution"}, when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
-		{key: "a", label: "assert", name: "Save as assertion", words: "add expect", help: [2]string{"a", "save the answer as an assertion"}, when: func(m Model) bool {
+		{key: "w", label: "why", name: "Why: show the resolution", words: "explain tree", help: [2]string{"w", "why: show the check resolution"}, at: inBody, run: onAnswer("w"), when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
+		{key: "a", label: "assert", title: "Save assertion", at: inBody, run: onAnswer("a"), name: "Save as assertion", words: "add expect", help: [2]string{"a", "save the answer as an assertion"}, when: func(m Model) bool {
 			return queryForm(m) && m.queryWhyReady() && m.qmode == 0 && !m.assertionsWriting && m.queryPendingGen == 0
 		}},
 		{key: "H", label: "recent", name: "Recent queries", words: "history", help: [2]string{"H", "recent queries"}, when: queryForm, anywhere: hasStore},
-		{key: "y", label: "copy", name: "Copy the answer", words: "clipboard yank", help: [2]string{"y", "copy the check's tuple, or all a list found"}, at: inPanel, panelKey: true, when: func(m Model) bool {
+		{key: "y", label: "copy", name: "Copy the answer", words: "clipboard yank", help: [2]string{"y", "copy the check's tuple, or all a list found"}, at: inBody, run: onAnswer("y"), panelKey: true, when: func(m Model) bool {
 			text, _ := m.copyText()
 			return queryForm(m) && text != ""
 		}},
 		{shown: "↑↓←→", label: "scroll", help: [2]string{"↑↓←→ pgup/pgdn", "resolution tree: scroll"}, when: treeOpen},
-		{key: "p", label: "ACL path", name: "Show the ACL path only", help: [2]string{"p", "resolution tree: full tree / ACL path"}, when: func(m Model) bool { return treeOpen(m) && !m.resPathOnly }},
-		{key: "p", label: "full tree", name: "Show the full tree", when: func(m Model) bool { return treeOpen(m) && m.resPathOnly }},
-		{key: "w", label: "close", when: treeOpen}, // "esc" is the palette's row
-		{key: "esc", label: "close", name: "Close the tree", when: treeOpen},
+		{key: "w", label: "close", name: "Close the tree", at: inBody, run: onAnswer("w"), when: treeOpen},
+		{key: "p", label: "granting path", name: "Show the granting path only", help: [2]string{"p", "resolution tree: full tree / granting path"}, at: inBody, run: onAnswer("p"), when: func(m Model) bool { return treeOpen(m) && !m.resPathOnly }},
+		{key: "p", label: "full tree", name: "Show the full tree", at: inBody, run: onAnswer("p"), when: func(m Model) bool { return treeOpen(m) && m.resPathOnly }},
+		{key: "esc", label: "close", when: treeOpen},
 	}
 }
 
 func queryForm(m Model) bool { return !m.showRes }
 
 func treeOpen(m Model) bool { return m.showRes }
+
+// onAnswer is a button's press of key on the answer or the tree. It leaves the
+// field being typed in first, so that the key is not typed into it.
+func onAnswer(key string) func(Model) (tea.Model, tea.Cmd) {
+	return func(m Model) (tea.Model, tea.Cmd) {
+		m.focus = shell.FocusPanel
+		m.editing = false
+		m.qform.Blur()
+		nm, cmd, _ := queriesKeys(m, keyMsg(key))
+		return nm, cmd
+	}
+}
+
+// runQuery asks what the fields hold, from any side of them.
+func runQuery(m Model) (tea.Model, tea.Cmd) {
+	m.focus = shell.FocusPanel
+	var edit tea.Cmd
+	if !m.editing {
+		if edit = m.enterQueryEdit(); !m.editing {
+			return m, edit
+		}
+	}
+	nm, cmd := m.handleQueryForm(keyMsg("ctrl+s"))
+	if mm, ok := nm.(Model); ok {
+		mm.refreshQuerySuggestions()
+		nm = mm
+	}
+	return nm, tea.Batch(edit, cmd)
+}
+
+// runButton is the query's Run button, which says so while a query is running.
+func (m Model) runButton(a action) widget.Button {
+	if m.queryPendingGen != 0 {
+		return widget.Button{Label: icons.ASCII("Running…"), Disabled: true}
+	}
+	return a.button()
+}
+
+// buttonsMin is the rows the section needs before it gives one to buttons; a
+// shorter one has them all for the answer, and the status row names the keys.
+const buttonsMin = 8
+
+// bodyButtons are the actions with a button in the section's body, in a row w
+// cells wide: what does not fit drops from the end. The sentence has Run after
+// it, so the row under the answer leaves it out.
+func (m Model) bodyButtons(w int) (row string, shown []string) {
+	if _, h := m.sh.MainSize(); h < buttonsMin {
+		return "", nil
+	}
+	var bs []widget.Button
+	for _, a := range m.actionsAt(inBody) {
+		b := a.button()
+		if a.key == "ctrl+s" {
+			if !m.showRes && m.wideQuery() {
+				shown = append(shown, a.name)
+				continue
+			}
+			b = m.runButton(a)
+		}
+		next := widget.ButtonRow(append(bs, b), 1<<20)
+		if lipgloss.Width(next) > w {
+			break
+		}
+		bs, row, shown = append(bs, b), next, append(shown, a.name)
+	}
+	return row, shown
+}
+
+// runAfterSentence is the Run button that ends the sentence.
+func (m Model) runAfterSentence() string {
+	for _, a := range m.actionsAt(inBody) {
+		if a.key == "ctrl+s" {
+			return "  " + m.runButton(a).View()
+		}
+	}
+	return ""
+}
 
 // runACheck opens the check form for typing.
 func runACheck(m Model) (tea.Model, tea.Cmd) {

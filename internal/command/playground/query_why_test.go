@@ -96,7 +96,7 @@ func TestParkedTreeNotRestoredOverForm(t *testing.T) {
 
 func TestWhyHintOnlyAfterACheckResult(t *testing.T) {
 	m := queryAt(t, 85, 24, false, "user:anne", "viewer", "document:roadmap")
-	hint := func(m Model) string { return strings.Join(m.statusKeys(), " | ") }
+	hint := func(m Model) string { return strings.Join(offered(m), " | ") }
 	if h := hint(m); strings.Contains(h, "why") {
 		t.Fatalf("why offered before any check: %s", h)
 	}
@@ -141,7 +141,10 @@ func TestQueryTabsAndRunHintAt41x10(t *testing.T) {
 		}
 		lines := strings.Split(v, "\n")
 		status := lines[len(lines)-1]
-		run, esc := strings.Index(status, "run"), strings.Index(status, "esc")
+		run, esc := strings.Index(status, "↵ next"), strings.Index(status, "esc")
+		if off {
+			run = strings.Index(status, "next")
+		}
 		if run < 0 || esc < 0 || run > esc {
 			t.Fatalf("status lacks run before esc: %q", status)
 		}

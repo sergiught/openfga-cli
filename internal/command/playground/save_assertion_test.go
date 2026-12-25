@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"github.com/stretchr/testify/assert"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -488,42 +489,26 @@ func TestSaveAnExplainedAssertion(t *testing.T) {
 func TestSaveHintOnlyWithACheckAnswer(t *testing.T) {
 	s := newSaveServer(t)
 	m := s.screen(t)
-	hinted := func(m Model) (bool, bool) {
-		acts, _ := m.footerActions()
-		var clickable bool
-		for _, a := range acts {
-			clickable = clickable || a.Key == "a" && a.Label == "assert"
-		}
-		return slices.Contains(m.statusKeys(), "a assert"), clickable
-	}
-	if keys, acts := hinted(m); keys || acts {
-		t.Fatal("hinted before there is an answer")
-	}
+	hinted := func(m Model) bool { return slices.Contains(offered(m), "a assert") }
+	assert.False(t, hinted(m), "hinted before there is an answer")
 	m = answeredCheck(t, m)
-	if keys, acts := hinted(m); !keys || !acts {
-		t.Fatalf("keys = %v, footer = %v", keys, acts)
-	}
+	assert.True(t, hinted(m))
+	assert.NotContains(t, m.statusKeys(), "a assert", "the button names the key")
+	// The button can be pressed from either side, and while typing.
 	side := m
 	side.focus = shell.FocusSidebar
-	if keys, acts := hinted(side); keys || acts {
-		t.Fatal("hinted in the sidebar")
-	}
+	assert.True(t, hinted(side))
 	m.editing = true
-	if keys, acts := hinted(m); keys || acts {
-		t.Fatal("hinted while typing")
-	}
+	assert.True(t, hinted(m))
 }
 
-// The hint is short enough to leave the one after it on the footer.
+// The button leaves the hints after it on the footer.
 func TestSaveHintFitsTheFooter(t *testing.T) {
 	s := newSaveServer(t)
 	m := answeredCheck(t, s.screen(t))
 	tm, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 32})
-	lines := strings.Split(plainView(tm.(Model)), "\n")
-	footer := lines[len(lines)-1]
-	for _, want := range []string{"a assert", "H recent"} {
-		if !strings.Contains(footer, want) {
-			t.Errorf("footer lacks %q: %q", want, footer)
-		}
-	}
+	view := plainView(tm.(Model))
+	lines := strings.Split(view, "\n")
+	assert.Contains(t, view, "Save assertion")
+	assert.Contains(t, lines[len(lines)-1], "H recent")
 }

@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"github.com/stretchr/testify/assert"
 	"io"
 	"regexp"
 	"strings"
@@ -370,7 +371,7 @@ func TestFooterActionsFollowTheModeThatHasTheKeyboard(t *testing.T) {
 		t.Errorf("a focused query form means the panel has focus, got %v", m.focus)
 	}
 	tb := ansi.Strip(footerText(m))
-	for _, want := range []string{"field", "↵ next", "ctrl+s run"} {
+	for _, want := range []string{"field", "↵ next"} {
 		if !strings.Contains(tb, want) {
 			t.Errorf("editing footer %q lacks %q", tb, want)
 		}
@@ -686,16 +687,14 @@ func TestCostViewNaming(t *testing.T) {
 	}
 }
 
-// The tree's header names no keys, so the footer must name both that close it.
+// The tree's Close button names w, so the footer names only the other key.
 func TestResolutionFooterNamesTheCloseKeys(t *testing.T) {
 	q := newTestModel().(Model)
 	q.section, q.focus, q.showRes = secQuery, shell.FocusPanel, true
 	footer := strings.Join(q.statusKeys(), " | ")
-	for _, want := range []string{"w close", "esc close"} {
-		if !strings.Contains(footer, want) {
-			t.Errorf("footer = %q, want %q", footer, want)
-		}
-	}
+	assert.Contains(t, footer, "esc close")
+	assert.NotContains(t, footer, "w close")
+	assert.Contains(t, offered(q), "w close")
 }
 
 func TestSectionSubtitleShownOnWideTitleRow(t *testing.T) {

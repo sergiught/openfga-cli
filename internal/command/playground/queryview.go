@@ -12,8 +12,11 @@ import (
 // sentenceWindow is the narrowest window that reads the question as one line.
 const sentenceWindow = 90
 
-// runPlace is the cells left free at the end of the sentence.
-const runPlace = 9
+// runPlace is the cells left free at the end of the sentence, for Run.
+const runPlace = 16
+
+// runKey is the cells of runPlace that name the key.
+const runKey = 7
 
 // sentenceMin is the narrowest each field of the sentence gets on average.
 const sentenceMin = 16
@@ -42,7 +45,9 @@ func (m Model) sentenceWidths(w int) []int {
 	for _, s := range shares {
 		total += s
 	}
-	if _, h := m.sh.MainSize(); m.width < sentenceWindow || h < 11 || room < sentenceMin*len(shares) {
+	// Run's key takes a few cells more from the fields, but not the sentence
+	// from a window that has room for it.
+	if _, h := m.sh.MainSize(); m.width < sentenceWindow || h < 11 || room+runKey < sentenceMin*len(shares) {
 		return nil
 	}
 	widths, left := make([]int, len(shares)), room
@@ -70,6 +75,7 @@ func (m Model) queryFormWidth() int {
 // questions in the rows left, at most w by rows.
 func (m Model) sentenceView(w, rows int) string {
 	m.qform.SetSentence(querySentence[queryModes[m.qmode]], m.sentenceWidths(w))
+	m.qform.SetAfter(m.runAfterSentence())
 	m.qform.SetHeight(rows)
 	out := strings.Split(m.qform.View(), "\n")
 	onForm := m.fieldErrorOn(strings.Join(out, "\n"))

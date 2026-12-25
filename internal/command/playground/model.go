@@ -1326,6 +1326,9 @@ func (m *Model) resize() {
 	}
 	// Resolution viewport: below the header line and its blank row.
 	rh := h - 1 - resGap(h)
+	if h >= buttonsMin {
+		rh-- // the row of buttons under it
+	}
 	if rh < 1 {
 		rh = 1
 	}

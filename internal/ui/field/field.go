@@ -746,6 +746,7 @@ type Form struct {
 	name      string   // names the regions; "" draws none
 	words     []string // the words of SetSentence
 	widths    []int    // the width of each field of SetSentence; nil stacks them
+	after     string   // what ends the line of SetSentence
 	rowFirst  int      // the first of rowN fields drawn side by side
 	rowN      int
 	start     int  // the first row of the last View

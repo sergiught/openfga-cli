@@ -3,6 +3,7 @@ package playground
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -134,7 +135,7 @@ func TestSidebarHReplayOpensHistory(t *testing.T) {
 	m := sidebarModel(secQuery)
 	m.history = []histEntry{{mode: "check", vals: [3]string{"user:anne", "reader", "doc:1"}, ok: true}}
 	m.hasResult, m.result.badge = true, true // w why is advertised once there is a result
-	if !m.advertisesKey("H") || !m.advertisesKey("w") {
+	if !m.advertisesKey("H") || !slices.Contains(bodyHints(m), "w why") {
 		t.Fatal("the Query footer must advertise w and H")
 	}
 	nm, _ := m.handleSidebarKey("H")
@@ -168,7 +169,7 @@ func TestTypingWHJInFieldsStaysText(t *testing.T) {
 }
 
 func TestSectionHintsUseTheRulingKeymap(t *testing.T) {
-	join := func(m Model) string { return strings.Join(m.statusKeys(), " ") }
+	join := func(m Model) string { return strings.Join(offered(m), " ") }
 
 	tp := tuplesPanelModel()
 	if k := join(tp); !strings.Contains(k, "/ filter") || !strings.Contains(k, "f server filter") {

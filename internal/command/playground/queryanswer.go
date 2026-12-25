@@ -299,7 +299,19 @@ func (m *Model) setResult(r queryResultMsg) {
 // high: the query's progress, its error or answer, and then the recent questions
 // in the rows that leaves. onForm is that the fields already say the error.
 func (m Model) answerView(w, rows int, onForm bool) string {
-	out := m.answerBody(w, rows, onForm)
+	bar, _ := m.bodyButtons(w)
+	body := rows
+	if bar != "" {
+		body--
+	}
+	out := m.answerBody(w, body, onForm)
+	if bar != "" {
+		out = out[:min(len(out), max(body, 0))]
+		if len(out) > 0 && len(out) < body {
+			out = append(out, "")
+		}
+		out = append(out, bar)
+	}
 	gap := 0
 	if len(out) > 0 {
 		gap = 1

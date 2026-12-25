@@ -74,13 +74,11 @@ func (m Model) statusKeys() []string {
 	case m.section == secQuery && m.historyPicking:
 		return []string{"↑↓ choose", "/ filter", "↵ rerun", "esc cancel"}
 	case m.section == secQuery && m.editing:
-		// Enter advances between fields and only runs on the last one; ctrl+s
-		// runs from anywhere. The key that runs leads: at the narrowest widths
-		// only the first action survives, and "how do I run it" outranks "how
-		// do I move".
-		keys := []string{"ctrl+s run", "↵ next"}
+		// Enter advances between fields and only runs on the last one. ctrl+s,
+		// which runs from anywhere, is on the Run button.
+		keys := []string{"↵ next"}
 		if m.enterRuns() {
-			keys = []string{"↵ run", "ctrl+s run"}
+			keys = []string{"↵ run"}
 		}
 		tab := "tab next field"
 		if m.qform.HasGhost() {

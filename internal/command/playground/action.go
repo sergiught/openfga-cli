@@ -32,6 +32,7 @@ const (
 	inStatus actionPlace = iota
 	inTitle
 	inPanel
+	inBody // drawn by the section itself
 )
 
 type action struct {
@@ -196,6 +197,11 @@ func (m Model) actionHints() []string {
 	sidebar := m.focus == shell.FocusSidebar
 	detail := !sidebar && m.detailShown()
 	buttons := m.buttonsInView()
+	var drawn []string
+	if m.section == secQuery && m.storeID != "" {
+		w, _ := m.sh.MainSize()
+		_, drawn = m.bodyButtons(w)
+	}
 	var out []string
 	opens := false
 	for _, a := range m.actions() {
@@ -208,6 +214,9 @@ func (m Model) actionHints() []string {
 		}
 		// From the sidebar "↵" opens the section, whatever the button does.
 		if buttons && a.at == inPanel && (!sidebar || a.key != "enter") {
+			continue
+		}
+		if a.at == inBody && slices.Contains(drawn, a.name) {
 			continue
 		}
 		// The detail alone has no list to filter, reload or redraw.

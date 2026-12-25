@@ -57,7 +57,7 @@ func TestFooterClickReplaysWithoutTyping(t *testing.T) {
 	for _, tc := range []struct {
 		action  string
 		editing bool
-	}{{"↵ edit", true}, {"w why", false}, {"H recent", false}} {
+	}{{"↵ edit", true}, {"H recent", false}} {
 		t.Run(tc.action, func(t *testing.T) {
 			got, _ := clickFooter(t, queryReplayModel(), tc.action)
 			for i, v := range got.qform.Values()[:3] {

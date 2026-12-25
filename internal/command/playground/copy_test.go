@@ -62,7 +62,7 @@ func inPanelOf(t *testing.T, s section, w int) Model {
 func offersCopy(m Model) bool {
 	// The status row's hint, or the panel's button.
 	acts, _ := m.footerActions()
-	return slices.Contains(regionIDs(m), "key:y") ||
+	return slices.Contains(regionIDs(m), "key:y") || slices.Contains(bodyHints(m), "y copy") ||
 		slices.ContainsFunc(acts, func(a shell.Action) bool { return a.Key == "y" && a.Label == "copy" })
 }
 
@@ -151,8 +151,9 @@ func TestCopyFromTheSidebar(t *testing.T) {
 	}
 	m := answeredList(inPanelOf(t, secQuery, 200), "list-objects", "doc:1")
 	m.focus = shell.FocusSidebar
-	if offersCopy(m) {
-		t.Fatal("y copy offered for a query from the sidebar")
+	// The answer's Copy button is pressable there, but the key is the panel's.
+	if slices.Contains(m.statusKeys(), "y copy") {
+		t.Fatal("y copy hinted for a query from the sidebar")
 	}
 	if _, got := pressY(t, m); len(got) != 0 {
 		t.Fatalf("copied %q from the sidebar", got)

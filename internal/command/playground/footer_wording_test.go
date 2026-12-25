@@ -210,7 +210,7 @@ func TestWhyHintOnlyWithResult(t *testing.T) {
 				return true
 			}
 		}
-		return strings.Contains(strings.Join(m.statusKeys(), "|"), "w why")
+		return strings.Contains(strings.Join(offered(m), "|"), "w why")
 	}
 	if has(m) {
 		t.Error("w why is advertised before any result")

@@ -292,6 +292,10 @@ func underLastField(t *testing.T, m Model, label, last string) []string {
 	rows := leftColumn(m)
 	if !m.wideQuery() {
 		rows = strings.Split(ansi.Strip(m.queryBody()), "\n")
+		// One column has Run's row and the blank under it before the rest.
+		if at := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, "Run ctrl+s") }); at >= 0 && at+1 < len(rows) && rows[at+1] == "" {
+			rows = slices.Delete(rows, at, at+2)
+		}
 	}
 	if at := slices.IndexFunc(rows, func(r string) bool { return strings.TrimSpace(r) == label+"  "+last }); at >= 0 && at+2 < len(rows) {
 		return rows[at+1:]
@@ -375,9 +379,10 @@ func TestQueryFieldsUseTheFreedRow(t *testing.T) {
 		t.Fatalf("no terminal height gives a pane of %d rows", want)
 		return m
 	}
-	// The strip and its blank row, the form, the label and one question.
+	// The strip and its blank row, the form, Run and its blank row, the label
+	// and one question.
 	for _, w := range []int{140, 89} {
-		m := at(w, 4)
+		m := at(w, 6)
 		m.history = []histEntry{entry}
 		if body := ansi.Strip(m.queryBody()); !strings.Contains(body, "Recent") || !strings.Contains(body, "doc:new") {
 			t.Errorf("%d wide: Recent should fit:\n%s", w, body)
@@ -565,7 +570,7 @@ func onScreen(t *testing.T, step string, m Model, want bool) {
 		t.Errorf("%s: w ready = %v, want %v", step, got, ok)
 	}
 	acts, _ := m.footerActions()
-	if got := slices.ContainsFunc(acts, func(a shell.Action) bool { return a.Label == "why" }); got != ok {
+	if got := slices.ContainsFunc(acts, func(a shell.Action) bool { return a.Label == "why" }) || slices.Contains(bodyHints(m), "w why"); got != ok {
 		t.Errorf("%s: w why hinted = %v, want %v: %v", step, got, ok, acts)
 	}
 }
@@ -688,8 +693,8 @@ func TestLongListSaysHowManyItLeftOut(t *testing.T) {
 		if m.wideQuery() {
 			rows := strings.Split(body, "\n")
 			_, h := m.contentSize()
-			if len(rows) != h || !more.MatchString(rows[len(rows)-1]) {
-				t.Errorf("%dx%d: want the count on the last row:\n%s", c.w, c.h, body)
+			if len(rows) != h || !more.MatchString(rows[len(rows)-2]) {
+				t.Errorf("%dx%d: want the count on the last row over the buttons:\n%s", c.w, c.h, body)
 			}
 		}
 	}

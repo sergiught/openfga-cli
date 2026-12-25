@@ -1121,7 +1121,9 @@ func TestQueryBodyUsesSubLabels(t *testing.T) {
 	if !found {
 		t.Fatalf("no result below the form:\n%q", raw)
 	}
-	raw = strings.ReplaceAll(form, surface, "") + below
+	drawnBy := m.(Model)
+	bar, _ := drawnBy.bodyButtons(drawnBy.queryFormWidth())
+	raw = strings.ReplaceAll(strings.ReplaceAll(form+below, hit.Strip(bar), ""), surface, "")
 	if strings.Contains(raw, "\x1b[48;") || strings.Contains(raw, ";48;") {
 		t.Fatalf("query body paints a background:\n%q", raw)
 	}

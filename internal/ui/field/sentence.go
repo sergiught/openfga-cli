@@ -22,6 +22,9 @@ func (f *Form) SetSentence(words []string, widths []int) {
 	f.resize()
 }
 
+// SetAfter is what ends the line of SetSentence, after its last word.
+func (f *Form) SetAfter(s string) { f.after = s }
+
 // sentence is the rows of SetSentence's fields: labels, line and note row.
 func (f *Form) sentence() (block []string, owner []int) {
 	var head, line strings.Builder
@@ -43,7 +46,7 @@ func (f *Form) sentence() (block []string, owner []int) {
 		box := fl.box(value, w, focused, marked)[0]
 		line.WriteString(hit.Mark(f.id("field", i), box+strings.Repeat(" ", max(w-lipgloss.Width(box), 0))))
 	}
-	line.WriteString(say.Render(f.words[len(f.widths)]))
+	line.WriteString(say.Render(f.words[len(f.widths)]) + f.after)
 	at := min(f.focus, len(f.widths)-1)
 	return []string{head.String(), line.String(), f.sentenceNote()}, []int{at, at, at}
 }

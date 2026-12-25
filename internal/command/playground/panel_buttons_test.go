@@ -3,6 +3,7 @@ package playground
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -20,7 +21,23 @@ func offered(m Model) []string {
 			keys = append(keys, a.hint())
 		}
 	}
-	return keys
+	return append(keys, bodyHints(m)...)
+}
+
+// bodyHints are the hints of the buttons the section draws in its body.
+func bodyHints(m Model) []string {
+	if m.section != secQuery || m.storeID == "" || m.overlayOpen() {
+		return nil
+	}
+	w, _ := m.sh.MainSize()
+	_, shown := m.bodyButtons(w)
+	var out []string
+	for _, a := range m.actionsAt(inBody) {
+		if slices.Contains(shown, a.name) {
+			out = append(out, a.hint())
+		}
+	}
+	return out
 }
 
 // seeded is one model with something in every section, opened at sec.

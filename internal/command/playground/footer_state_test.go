@@ -22,7 +22,7 @@ func footerStateText(m Model) string {
 			parts = append(parts, a.hint())
 		}
 	}
-	return strings.Join(append(parts, tail...), " | ")
+	return strings.Join(append(append(parts, tail...), bodyHints(m)...), " | ")
 }
 
 func TestFooterFollowsStateAndOverlay(t *testing.T) {

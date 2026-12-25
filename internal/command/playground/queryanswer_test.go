@@ -84,7 +84,7 @@ func TestPathRunsAcrossWhereItFits(t *testing.T) {
 		}
 	}
 	// Too tall for the rows, it says what is left out.
-	assert.Contains(t, drawn(m, 40, 7), "more …")
+	assert.Contains(t, drawn(m, 40, 8), "more …")
 	assert.Contains(t, drawn(m, 40, 3), "3 steps not shown")
 }
 

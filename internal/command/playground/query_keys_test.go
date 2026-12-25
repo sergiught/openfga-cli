@@ -26,7 +26,7 @@ func checkAnswer(m Model, ok bool, err error) Model {
 	return tm.(Model)
 }
 
-func footer(m Model) string { return strings.Join(m.statusKeys(), " | ") }
+func footer(m Model) string { return strings.Join(offered(m), " | ") }
 
 // runCheck is a check just sent with enter from the Object field.
 func runCheck(t *testing.T) Model {

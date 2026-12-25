@@ -282,9 +282,9 @@ func TestResolutionHasOneBlankRowAbove(t *testing.T) {
 func TestWhyFooterNamesTheOtherView(t *testing.T) {
 	m := newTestModel().(Model)
 	m.section, m.focus, m.showRes = secQuery, shell.FocusPanel, true
-	for pathOnly, want := range map[bool]string{true: "p full tree", false: "p ACL path"} {
+	for pathOnly, want := range map[bool]string{true: "p full tree", false: "p granting path"} {
 		m.resPathOnly = pathOnly
-		if keys := m.statusKeys(); !slices.Contains(keys, want) {
+		if keys := offered(m); !slices.Contains(keys, want) {
 			t.Errorf("pathOnly=%v: footer %q, want %q", pathOnly, keys, want)
 		}
 	}
