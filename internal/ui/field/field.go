@@ -56,6 +56,7 @@ type Field struct {
 	oneHint  bool              // kindText: an empty input shows its candidates (see NewSuggested)
 	inline   bool              // kindToggle: drawn beside its label (see NewSwitch)
 	base     string            // value() as Dirty compares it
+	below    bool              // kindText: its candidates are listed under it, never inside
 	fill     string            // the start of its completions' region IDs; "" marks none
 }
 
@@ -322,7 +323,7 @@ func (f *Field) matchesLine(width int) string {
 		return ""
 	}
 	val := f.in.Value()
-	if val == "" && f.oneHint {
+	if val == "" && f.oneHint && !f.below {
 		return "" // the input itself lists them
 	}
 	matches := f.matches()
@@ -591,6 +592,10 @@ func (f *Field) hintView(focused bool) string {
 		return in.View()
 	}
 	if len(f.suggest) == 0 {
+		return in.View()
+	}
+	if f.below {
+		in.Placeholder = ""
 		return in.View()
 	}
 	hint := []rune(ansi.Truncate(strings.Join(f.suggest, "  "), max(in.Width(), 0)+1, "…"))

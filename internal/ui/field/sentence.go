@@ -15,6 +15,10 @@ import (
 // widths stacks the fields again.
 func (f *Form) SetSentence(words []string, widths []int) {
 	f.words, f.widths = words, widths
+	// A field of the line is too narrow to list its candidates in.
+	for i, fl := range f.fields {
+		fl.below = i < len(widths)
+	}
 	f.resize()
 }
 

@@ -1008,3 +1008,54 @@ func TestPressingACompletionUnderTheSentenceFillsTheField(t *testing.T) {
 		t.Errorf("relation = %q, want viewer", got)
 	}
 }
+
+func TestEmptySentenceFieldListsItsCompletionsUnderIt(t *testing.T) {
+	base := atSize(t, 150, 42)
+	base.graph = *dslGraph(t, groupModel)
+	for _, size := range [][2]int{{150, 42}, {100, 30}, {90, 30}} {
+		sm, _ := base.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		for _, field := range []int{1, 2} {
+			m := sm.(Model)
+			m.setQueryMode(0)
+			m.qform.SetValues([]string{"user:anne"})
+			m.enterQueryEdit()
+			m.qform.FocusIndex(field)
+			m.refreshQuerySuggestions()
+			want := m.qform.Completions()
+			if len(want) == 0 {
+				t.Fatalf("field %d has no completions", field)
+			}
+			// Headings, the sentence, then the row under it.
+			rows := strings.Split(ansi.Strip(m.queryBody()), "\n")
+			if all := strings.Join(want, "  "); strings.TrimSpace(rows[4]) != all {
+				t.Errorf("%v field %d: row under the sentence = %q, want %q", size, field, rows[4], all)
+			}
+			for _, c := range want {
+				if regexp.MustCompile(`(^|\s)` + regexp.QuoteMeta(c) + `(\s|…|$)`).MatchString(rows[3]) {
+					t.Errorf("%v field %d: %q is inside the sentence too: %q", size, field, c, rows[3])
+				}
+			}
+			m.View()
+			last := len(want) - 1
+			if got := clickID(t, m, "fill:query:"+itoa(last)).qform.Values()[field]; got != want[last] {
+				t.Errorf("%v field %d = %q, want %q", size, field, got, want[last])
+			}
+		}
+	}
+}
+
+func TestSentenceAsksForABareType(t *testing.T) {
+	for _, c := range []struct {
+		mode string
+		vals []string
+		want string
+	}{
+		{"list-objects", []string{"user:anne", "admin", "repo"}, `user:anne +has +admin +on which +repo +\?`},
+		{"list-users", []string{"team#member", "admin", "repo:x"}, `Which +team#member +has +admin +on +repo:x +\?`},
+	} {
+		m := inMode(t, 140, 34, c.mode, c.vals...)
+		if body := ansi.Strip(m.queryBody()); !regexp.MustCompile(c.want).MatchString(strings.ReplaceAll(body, "┃", " ")) {
+			t.Errorf("%s %q:\n%s", c.mode, c.vals, body)
+		}
+	}
+}

@@ -121,7 +121,7 @@ func (m Model) explaining() bool {
 func (m Model) answerShown() bool { return m.resultShown() && m.result.err == nil }
 
 // resultShown reports whether the screen shows the stored answer or error. In
-// two columns the fields stand beside it, so they must still hold the question
+// the sentence layout the fields stay above it, so they must still hold the question
 // it answers, unless that is an assertion being explained.
 func (m Model) resultShown() bool {
 	switch r := m.result; {
