@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/sergiught/go-openfga/openfga"
@@ -111,7 +112,8 @@ func TestALateStoreDoesNotTakeOverWhatIsOpen(t *testing.T) {
 			assert.Contains(t, m.status, "open it in Stores")
 
 			pump(t, m, key(tc.send))
-			require.NotEmpty(t, log.writes())
+			// pump gives a command 40ms: on a loaded machine the write lands after it.
+			require.Eventually(t, func() bool { return len(log.writes()) > 0 }, 10*time.Second, time.Millisecond)
 			for _, sent := range log.writes() {
 				assert.Contains(t, sent, "/stores/store-1"+tc.path)
 			}
