@@ -203,24 +203,3 @@ func (m Model) fieldErrorOn(form string) bool {
 func droppedAnswerNote(w int) string {
 	return style.Warn.Width(max(w, 1)).Render("The tuples changed, so the last answer is gone.\nctrl+s asks again.")
 }
-
-// answerView is what stands under the drawing, at most w by rows: the query's
-// progress, its error or answer, or else the question in words.
-func (m Model) answerView(w, rows int, onForm bool) string {
-	var s string
-	switch r := m.result; {
-	case m.queryPendingGen != 0:
-		s = m.loadingLine("asking…", w)
-	case m.answersDropped && !m.hasResult:
-		s = droppedAnswerNote(w)
-	case !m.resultShown() || onForm:
-		s = ansi.Wrap(m.questionSentence(), w, "")
-	case r.err != nil:
-		s = style.Failure.Width(w).Render(m.answerError(r))
-	case r.badge:
-		s = m.checkCard(w, rows, false)
-	default:
-		s = listAnswer(m.worded(r), w, rows, false, m.queryCopies())
-	}
-	return clip(strings.Split(s, "\n"), w, rows)
-}
