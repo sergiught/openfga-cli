@@ -170,8 +170,7 @@ func TestTypingWHJInFieldsStaysText(t *testing.T) {
 func TestSectionHintsUseTheRulingKeymap(t *testing.T) {
 	join := func(m Model) string { return strings.Join(offered(m), " ") }
 	filters := func(m Model) bool {
-		return strings.Contains(join(m), "/ filter") &&
-			strings.Contains(strings.Join(working(m), " "), "f server filter")
+		return strings.Contains(join(m), "/ filter") && strings.Contains(join(m), "f server filter")
 	}
 
 	tp := tuplesPanelModel()

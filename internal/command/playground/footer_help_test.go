@@ -487,7 +487,7 @@ func TestFooterHidesStoreKeysWithoutAStore(t *testing.T) {
 		quiet   []string // keys with no footer entry
 	}{
 		{"model", secModel, []string{"e edit", "m switch model", "o optimize"}, []string{"B", "r"}},
-		{"tuples", secTuples, []string{"a add", "d delete"}, []string{"f", "r"}},
+		{"tuples", secTuples, []string{"a add", "d delete", "f server filter"}, []string{"r"}},
 		{"changes", secChanges, nil, []string{"r"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

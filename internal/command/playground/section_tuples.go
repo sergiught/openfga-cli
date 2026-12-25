@@ -38,7 +38,7 @@ func tupleActions() []action {
 			return ok && hasStore(m)
 		}},
 		filterRows("filter the loaded rows"),
-		{key: "f", label: "server filter", quiet: true, name: "Server filter", words: "search find query", help: [2]string{"f", "server filter"}, when: notCapped, anywhere: notCapped},
+		{key: "f", label: "server filter", name: "Server filter", words: "search find query", help: [2]string{"f", "server filter"}, when: notCapped, anywhere: notCapped},
 		{key: "u", label: "undo", name: "Undo the last tuple delete", words: "restore put back", help: [2]string{"u", "put the deleted tuple back"}, when: canUndo, anywhere: canUndo, run: Model.undoDelete},
 		{key: "F", name: "Clear the server filter", words: "show all reset", help: [2]string{"F", "clear the server filter"}, when: filtered, run: Model.clearTupleFilter},
 	}, compactToggle(func(m Model) bool { return hasStore(m) && !m.splitNarrow() }), []action{

@@ -591,7 +591,7 @@ func TestHelpAdvertisesCompactView(t *testing.T) {
 // The status row keeps the main keys at any width; "?" has the ones it leaves
 // out.
 func TestTuplesFooterFitsItsWidth(t *testing.T) {
-	for w, want := range map[int][]string{80: {"d delete", "? help"}, 200: {"d delete", "/ filter", "? help"}} {
+	for w, want := range map[int][]string{80: {"d delete", "/ filter", "? more"}, 200: {"d delete", "/ filter", "f server filter", "? help"}} {
 		nm, _ := tea.Model(tuplesPanelModel()).Update(tea.WindowSizeMsg{Width: w, Height: 30})
 		m := nm.(Model)
 		foot := lastNonEmptyLine(ansi.Strip(m.viewString()))
@@ -609,14 +609,14 @@ func TestTuplesFooterFitsItsWidth(t *testing.T) {
 	}
 }
 
-// f has no hint in the status row, so ? and the palette are where a user finds
-// it, at the default width and at the wide tier.
+// The filter on the server stands beside the one on the loaded rows, and ? and
+// the palette have it too, at the default width and at the wide tier.
 func TestFooterAdvertisesTupleFilterKey(t *testing.T) {
 	m := tuplesPanelModel()
 	for _, w := range []int{m.width, 140} {
 		m.width = w
-		if keys := strings.Join(m.statusKeys(), " "); !strings.Contains(keys, "/ filter") {
-			t.Fatalf("width %d: Tuples footer should call / a filter, got %q", w, keys)
+		if keys := strings.Join(m.statusKeys(), " "); !strings.Contains(keys, "/ filter") || !strings.Contains(keys, "f server filter") {
+			t.Fatalf("width %d: Tuples footer should name both filters, got %q", w, keys)
 		}
 		if help := ansi.Strip(m.helpBody()); !strings.Contains(help, "server filter") {
 			t.Fatalf("width %d: ? must list f, got:\n%s", w, help)

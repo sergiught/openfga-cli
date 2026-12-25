@@ -160,8 +160,8 @@ func TestCappedHeadingKeepsTheName(t *testing.T) {
 	}
 }
 
-// The heading offers the filter, around 80 columns too. The server filter has
-// no place on screen.
+// The heading offers the filter, around 80 columns too, and the server filter
+// where the footer has no room for it.
 func TestHeadingNamesTheFiltersTheFooterCannot(t *testing.T) {
 	for name, want := range map[string]string{
 		"tuples": "/ filter", "stores": "/ filter", "changes": "", "profiles": "/ filter", "assertions": "/ filter",
@@ -172,6 +172,9 @@ func TestHeadingNamesTheFiltersTheFooterCannot(t *testing.T) {
 		head := paneRows(m)[0]
 		if !strings.Contains(head, want) || (want == "" && !strings.Contains(foot, "/ filter")) {
 			t.Errorf("%s: heading = %q, want %q; footer = %q", name, head, want, foot)
+		}
+		if name == "tuples" && (!strings.Contains(head, "f server filter") || strings.Contains(foot, "server filter")) {
+			t.Errorf("heading = %q, footer = %q, want the server filter in the heading alone", head, foot)
 		}
 		wide := paneRows(sectionOf(twoRowsEach(t, 150), listSections[name]))[0]
 		if strings.Contains(wide, "f server filter") {
