@@ -83,13 +83,8 @@ func (m Model) editorPane(width, height int) string {
 		}
 	}
 
-	gutterW := len(strconv.Itoa(m.editor.LineCount()))
-	// gutter marker(1) + number(gutterW) + separator(1).
-	textW := max(1, width-gutterW-2)
-
+	gutterW, textW, xoff := m.editorCols(width)
 	cur := m.editor.Cursor()
-	// Scroll sideways just far enough that the cursor's column is on screen.
-	xoff := max(0, cur.Col-textW+1)
 	sel, hasSel := m.editor.Selection()
 
 	rows := make([]string, 0, height)
@@ -111,6 +106,22 @@ func (m Model) editorPane(width, height int) string {
 	}
 
 	return strings.Join(rows, "\n")
+}
+
+// editorCols lays out a row of the editor pane: the digits of the line number,
+// the columns left for text and the first one shown.
+func (m Model) editorCols(width int) (gutterW, textW, xoff int) {
+	gutterW = len(strconv.Itoa(m.editor.LineCount()))
+	// gutter marker(1) + number(gutterW) + separator(1).
+	textW = max(1, width-gutterW-2)
+	// Scroll sideways just far enough that the cursor's column is on screen.
+	return gutterW, textW, max(0, m.editor.Cursor().Col-textW+1)
+}
+
+// editorColAt is the column of row drawn at cell x of a pane of that width.
+func (m Model) editorColAt(row, x, width int) int {
+	gutterW, _, xoff := m.editorCols(width)
+	return vimedit.ColAt(m.editor.Line(row), xoff, max(x-gutterW-2, 0))
 }
 
 // selectionCols is the inclusive column span of sel on row, or (-1, -1) when

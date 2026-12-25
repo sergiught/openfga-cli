@@ -33,7 +33,7 @@ func (m Model) handleWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	// A sideways swipe pans the diagram; elsewhere it is ignored rather than
 	// taken for a downward scroll.
 	case sideways != 0:
-		if m.section == secModel && m.opt.view == optNone && !m.editorOpen {
+		if h, _ := m.sh.Regions().Area(msg.X, msg.Y); h.ID == "scroll:graph" && m.opt.view == optNone {
 			return m.panGraph(sideways)
 		}
 	default:
@@ -79,7 +79,7 @@ func (m Model) wheelArea(id string, rows int) (tea.Model, tea.Cmd) {
 		m.wheelResults(rows)
 	case m.section == secModel && m.opt.view != optNone:
 		m.moveOptCursor(rows / wheelRows)
-	case m.section == secModel:
+	case id == "scroll:graph":
 		return m.scrollGraph(rows)
 	case m.section == secQuery && m.showRes:
 		m.resVP.SetYOffset(m.resVP.YOffset() + rows)

@@ -396,7 +396,8 @@ func TestQuerySuggestAcceptTakesModelCase(t *testing.T) {
 func TestQueryClickRefreshesMatches(t *testing.T) {
 	m := suggestModel(t)
 	m.qform.FocusIndex(1) // focus moved without a key press
-	tm, _ := m.Update(tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseLeft})
+	x, y := regionAt(t, m, "field:query:1")
+	tm, _ := m.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	v := ansi.Strip(tm.(Model).qform.View())
 	if !strings.Contains(v, "admin") {
 		t.Fatalf("matches line not refreshed after click:\n%s", v)

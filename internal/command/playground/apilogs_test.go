@@ -20,6 +20,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/theme"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -38,6 +39,20 @@ func TestAPILogTabsAnswerToAPress(t *testing.T) {
 			assert.Equal(t, apiLogTabs[i], ansi.Cut(view[r.Y], r.X, r.X+r.W))
 			m = clickID(t, m, id)
 			assert.Equal(t, i, m.apiLogTab)
+		}
+
+		view := seen(m)
+		first, _ := m.sh.Regions().Find("do:tab:0")
+		last, _ := m.sh.Regions().Find("do:tab:" + strconv.Itoa(len(apiLogTabs)-1))
+		if size[0] == 100 {
+			require.Greater(t, last.Y, first.Y, "setup: the strip wraps\n%s", view)
+		}
+		// Above the strip, over the list beside it and below it are no tabs.
+		m.apiLogTab = 2
+		for _, off := range [][2]int{{first.X, first.Y - 1}, {2, first.Y}, {first.X, last.Y + 1}} {
+			m.guard = hit.Repeat{}
+			m = pressAt(t, m, off[0], off[1])
+			assert.Equal(t, 2, m.apiLogTab, "at %v at %v", off, size)
 		}
 	}
 }

@@ -136,38 +136,60 @@ func TestAPressedActionLeavesTheFilterFirst(t *testing.T) {
 	assert.True(t, m.tuplesList.FilterApplied())
 }
 
+// Every hint does what its key does, on every section and in the dialogs.
 func TestEveryHintRegionSendsItsKey(t *testing.T) {
-	var states []Model
-	for _, size := range [][2]int{{150, 42}, {80, 24}, {48, 15}} {
-		for s := range section(len(sectionNames)) {
-			m := playground(t, size[0], size[1])
-			m = clickID(t, sized(t, m, 150, 42), nav(s))
-			m = sized(t, m, size[0], size[1])
-			states = append(states, m)
-			for _, k := range []string{"a", "e", "d", "n", "f", "/", "enter", "m", "o", "w"} {
-				states = append(states, press(t, m, k))
+	var states []func() Model
+	for _, size := range [][2]int{{150, 42}, {80, 24}} {
+		for sec := range section(len(sectionNames)) {
+			// Built anew for every press: copies of a model share their lists.
+			at := func() Model {
+				m := sized(t, playground(t, 150, 42), 150, 42)
+				return sized(t, clickID(t, m, nav(sec)), size[0], size[1])
+			}
+			states = append(states, at)
+			for _, k := range []string{"a", "d", "/", "m", "H"} {
+				states = append(states, func() Model { return press(t, at(), k) })
 			}
 		}
-		m := playground(t, size[0], size[1])
-		states = append(states, press(t, m, "?"), press(t, m, "ctrl+k"))
+		for _, k := range []string{"?", "ctrl+k"} {
+			states = append(states, func() Model { return press(t, playground(t, size[0], size[1]), k) })
+		}
 	}
-	seen := 0
-	for _, m := range states {
-		for _, id := range regionIDs(m) {
+	pressed, changed := 0, 0
+	for _, state := range states {
+		for _, id := range regionIDs(state()) {
 			tok, ok := strings.CutPrefix(id, "key:")
 			if !ok {
 				tok, ok = strings.CutPrefix(id, "type:")
 			}
-			if ok {
-				seen++
-				assert.Equal(t, tok, keyMsg(tok).String())
+			if !ok {
+				continue
+			}
+			before := state()
+			shown := seen(before)
+			// A hint leaves a query field or a filter before it acts.
+			byKey := state()
+			seen(byKey) // the frame the click has seen too
+			if !strings.HasPrefix(id, "type:") {
+				if tok == "/" && byKey.filterTyping() {
+					tok = ""
+				} else {
+					byKey, _ = byKey.leaveTyping()
+				}
+			}
+			if tok != "" {
+				byKey = press(t, byKey, tok)
+			}
+			want := seen(byKey)
+			require.Equal(t, want, seen(clickID(t, before, id)), "%s on\n%s", id, shown)
+			pressed++
+			if want != shown {
+				changed++
 			}
 		}
 	}
-	assert.Greater(t, seen, 100)
-	for _, tok := range []string{"alt+enter", "ctrl+c", "ctrl+s", "shift+tab", "tab", "esc", "space", "enter", "y", "?", "/", ":"} {
-		assert.Equal(t, tok, keyMsg(tok).String())
-	}
+	assert.Greater(t, pressed, 100)
+	assert.Greater(t, changed, 50)
 }
 
 func TestTheRestOfADoubleClickActsOnNothingNew(t *testing.T) {
@@ -321,16 +343,14 @@ func TestAPressedLogRowIsTheOneThatWasDrawn(t *testing.T) {
 
 func TestAServerNameCannotPlantARegion(t *testing.T) {
 	m := playground(t, 150, 42)
-	m = feed(t, m, tuplesLoadedMsg{tuples: []openfga.Tuple{
-		{Key: openfga.TupleKey{User: "user:anne", Relation: "owner", Object: "document:roadmap"}},
-		{Key: openfga.TupleKey{User: "a\x1b[1z", Relation: "owner", Object: "document:roadmap"}},
-	}})
+	// Marked with the program's own marker, which only this process knows.
+	name := "user:" + hit.Mark("do:planted", "eve")
 	m = clickID(t, m, nav(secTuples))
-	m = clickID(t, m, "row:tuples:1")
-	selected, ok := m.tuplesList.Selected()
-	require.True(t, ok)
-	assert.Contains(t, selected.ID+selected.Title(), "a")
-	assert.Equal(t, 1, m.tuplesList.Model.Index())
+	m = feed(t, m, tuplesLoadedMsg{storeID: m.storeID, gen: m.tuplesGen, tuples: []openfga.Tuple{
+		{Key: openfga.TupleKey{User: name, Relation: "owner", Object: "document:roadmap"}},
+	}})
+	require.Contains(t, seen(m), "eve")
+	assert.NotContains(t, regionIDs(m), "do:planted")
 }
 
 func TestADialogCutsADragShort(t *testing.T) {
@@ -454,4 +474,199 @@ func TestAShortTitleRowDropsTheSubtitle(t *testing.T) {
 	m := playground(t, 90, 30)
 	m = clickID(t, m, nav(secStores))
 	assert.NotContains(t, seen(m), "isolated sets")
+}
+
+// The sidebar button moves the sidebar and nothing else: what was being typed
+// is still being typed.
+func TestTheSidebarButtonLeavesTypingAlone(t *testing.T) {
+	for _, width := range []int{150, 90} {
+		for _, what := range []string{"query", "filter"} {
+			m := typing(t, playground(t, width, 30), what)
+			m = clickID(t, m, "sidebar")
+			assert.Equal(t, "z", typedText(m, what), "%s at %d", what, width)
+			m = clickID(t, m, "sidebar")
+			m = press(t, m, "y")
+			assert.Equal(t, "zy", typedText(m, what), "%s at %d", what, width)
+		}
+	}
+}
+
+// typing is m with "z" typed into a query field, a list filter or the DSL editor.
+func typing(t *testing.T, m Model, what string) Model {
+	t.Helper()
+	switch what {
+	case "query":
+		m = press(t, clickID(t, m, nav(secQuery)), "enter")
+	case "filter":
+		m = press(t, clickID(t, m, nav(secTuples)), "/")
+	case "editor insert", "editor normal":
+		m = press(t, press(t, clickID(t, m, nav(secModel)), "e"), "i")
+	}
+	m = press(t, m, "z")
+	if what == "editor normal" {
+		m = press(t, m, "esc")
+	}
+	return m
+}
+
+func typedText(m Model, what string) string {
+	switch what {
+	case "query":
+		return m.qform.Values()[0]
+	case "filter":
+		return m.tuplesList.Model.FilterValue()
+	}
+	return m.editor.Value()
+}
+
+// While the sidebar lies over the content the keys are its own.
+func TestKeysBelongToASidebarLyingOverTheContent(t *testing.T) {
+	for _, what := range []string{"query", "filter", "editor insert", "editor normal"} {
+		m := typing(t, playground(t, 90, 30), what)
+		text, at := typedText(m, what), m.section
+		m = clickID(t, m, "sidebar")
+		require.Equal(t, shell.SidebarOver, m.sh.SidebarShown(), what)
+
+		for _, k := range []string{"q", "x", "d", "i", "a", "j", "r", "/", "enter"} {
+			m = press(t, m, k)
+		}
+		m = feed(t, m, tea.PasteMsg{Content: "pasted"})
+		assert.Equal(t, text, typedText(m, what), what)
+		assert.Equal(t, at, m.section, what)
+		require.Equal(t, shell.SidebarOver, m.sh.SidebarShown(), what)
+
+		m = press(t, m, "esc")
+		assert.Equal(t, shell.SidebarClosed, m.sh.SidebarShown(), what)
+		assert.Equal(t, shell.FocusPanel, m.focus, what)
+		assert.Equal(t, text, typedText(m, what), what)
+	}
+
+	// Over a form at rest no letter reaches the panel either.
+	m := clickID(t, playground(t, 90, 30), nav(secQuery))
+	m = clickID(t, m, "sidebar")
+	for _, k := range []string{"r", "a", "e"} {
+		m = press(t, m, k)
+	}
+	assert.False(t, m.editing)
+	assert.Equal(t, shell.SidebarOver, m.sh.SidebarShown())
+	m = press(t, m, "esc")
+	assert.Equal(t, shell.SidebarClosed, m.sh.SidebarShown())
+}
+
+func TestASectionChosenOverAnEditedModelIsAskedAbout(t *testing.T) {
+	m := typing(t, playground(t, 90, 30), "editor insert")
+	m = clickID(t, m, "sidebar")
+	m = press(t, m, "4")
+	require.NotNil(t, m.confirm)
+	assert.True(t, m.editorOpen)
+}
+
+func TestAPressOnNothingLeavesAQueryField(t *testing.T) {
+	for _, at := range [][2]int{{100, 36}, {5, 30}} {
+		m := typing(t, playground(t, 150, 42), "query")
+		m = pressAt(t, m, at[0], at[1])
+		assert.False(t, m.editing, "at %v", at)
+		assert.Equal(t, "z", m.qform.Values()[0], "at %v", at)
+	}
+}
+
+// The warning is read, not pressed: a second stray press must not discard.
+func TestTheDiscardWarningIsNotAButton(t *testing.T) {
+	for _, form := range []struct {
+		sec  section
+		open string
+	}{{secTuples, "a"}, {secStores, "a"}, {secTestResults, ""}} {
+		m := clickID(t, playground(t, 150, 42), nav(form.sec))
+		if form.open == "" {
+			m.wb.newPromptOpen = true // opening it takes a workspace
+		} else {
+			m = press(t, m, form.open)
+		}
+		m = press(t, m, "u")
+		require.True(t, m.dialogOpen(), "%v", form.sec)
+		m = pressOutside(t, m)
+
+		x, y := cellOf(t, m, "esc discards what you typed")
+		m.guard = hit.Repeat{}
+		m = pressAt(t, m, x, y)
+		assert.True(t, m.dialogOpen(), "%v:\n%s", form.sec, seen(m))
+	}
+}
+
+// cellOf is the screen cell where text first shows.
+func cellOf(t *testing.T, m Model, text string) (x, y int) {
+	t.Helper()
+	view := seen(m)
+	for y, line := range strings.Split(view, "\n") {
+		if i := strings.Index(line, text); i >= 0 {
+			return ansi.StringWidth(line[:i]), y
+		}
+	}
+	t.Fatalf("%q is not on screen:\n%s", text, view)
+	return 0, 0
+}
+
+func TestAResizeGivesTheFocusBack(t *testing.T) {
+	m := clickID(t, playground(t, 90, 30), nav(secTuples))
+	m = clickID(t, m, "sidebar")
+	m = sized(t, m, 88, 30)
+	assert.Equal(t, shell.SidebarClosed, m.sh.SidebarShown())
+	assert.Equal(t, shell.FocusPanel, m.focus)
+}
+
+func TestTheWheelScrollsTheDiagramOnlyOverIt(t *testing.T) {
+	m := clickID(t, playground(t, 100, 10), nav(secModel))
+	_, barY := regionAt(t, m, "bar")
+	for _, y := range []int{0, barY} {
+		for _, b := range []tea.MouseButton{tea.MouseWheelDown, tea.MouseWheelRight} {
+			got := feed(t, m, tea.MouseWheelMsg{X: 60, Y: y, Button: b})
+			assert.Zero(t, got.graphTarget, "row %d, button %v", y, b)
+			assert.Zero(t, got.graphVP.XOffset(), "row %d, button %v", y, b)
+			assert.False(t, got.clock.Animating(), "row %d, button %v", y, b)
+		}
+	}
+	require.NotZero(t, wheelID(t, m, "scroll:graph", 1).graphTarget, "setup: the diagram scrolls")
+}
+
+// A held button with nothing to drag costs no more than a free pointer.
+func TestAHeldButtonDraggingNothingIsFilteredOut(t *testing.T) {
+	m := playground(t, 150, 42)
+	x, y := regionAt(t, m, nav(secTuples))
+	held := func(dx int) tea.Msg {
+		return hit.Filter(m, tea.MouseMotionMsg{X: x + dx, Y: y, Button: tea.MouseLeft})
+	}
+	m = feed(t, m, held(0))
+	assert.Nil(t, held(1))
+
+	m = clickID(t, m, nav(secModel))
+	gx, gy := regionAt(t, m, "scroll:graph")
+	m = feed(t, m, tea.MouseClickMsg{X: gx, Y: gy, Button: tea.MouseLeft})
+	require.NotNil(t, m.drag)
+	assert.NotNil(t, hit.Filter(m, tea.MouseMotionMsg{X: gx, Y: gy, Button: tea.MouseLeft}), "a drag passes")
+}
+
+func TestLeavingASectionEndsADrag(t *testing.T) {
+	m := clickID(t, playground(t, 150, 42), nav(secModel))
+	x, y := regionAt(t, m, "scroll:graph")
+	m.guard = hit.Repeat{}
+	m = feed(t, m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	require.NotNil(t, m.drag)
+	m = press(t, m, "4")
+	require.NotEqual(t, secModel, m.section)
+	assert.Nil(t, m.drag)
+}
+
+// A press lands on the letter drawn under it, in a line scrolled sideways too.
+func TestAPressInTheEditorFindsTheLetterDrawnThere(t *testing.T) {
+	m := clickID(t, playground(t, 90, 30), nav(secModel))
+	m = press(t, press(t, m, "e"), "i")
+	for _, r := range strings.Repeat("abcdefghij", 12) + "KLM" {
+		m = press(t, m, string(r))
+	}
+	row := m.editor.Cursor().Row
+	x, y := cellOf(t, m, "KLM")
+	m.guard = hit.Repeat{}
+	m = pressAt(t, m, x+1, y)
+	assert.Equal(t, row, m.editor.Cursor().Row)
+	assert.Equal(t, 'L', m.editor.Line(row)[m.editor.Cursor().Col])
 }

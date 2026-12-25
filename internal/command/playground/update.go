@@ -256,6 +256,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.width, m.height = msg.Width, msg.Height
 		m.toasts.SetWidth(msg.Width)
+		m.closeSidebarOver() // gives the focus back before the mode changes
 		m.sh.SetSidebarMode(m.savedSidebar())
 		m.resize()
 		m.ready = true
@@ -1155,6 +1156,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Field cursors blink via their own (non-key) messages. An active form
 		// must see every message, not just key presses, or the focused input's
 		// cursor never blinks.
+		// What the sidebar lies over takes no paste.
+		if _, ok := msg.(tea.PasteMsg); ok && m.sh.SidebarShown() == shell.SidebarOver && !m.dialogOpen() {
+			return m, nil
+		}
 		// A dialog over the editor captures input, pastes included.
 		if paste, ok := msg.(tea.PasteMsg); ok && m.editorOpen && !m.helpOpen && m.formErr == "" && m.confirm == nil {
 			m.editor.InsertText(paste.Content)
@@ -1461,6 +1466,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 
+	if m.sh.SidebarShown() == shell.SidebarOver && (m.editorOpen || m.editing || m.filterTyping()) {
+		return m.handleCoveredKey(msg.String())
+	}
+
 	// Editor open: every key goes to the vim engine, except ctrl+s, which
 	// applies from any mode. Its Apply/Close actions map onto the same apply
 	// and discard-confirm paths.
@@ -1605,6 +1614,18 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.gotoSection(section(key[0] - '1'))
 	}
 	return m.handleSectionKey(key, msg)
+}
+
+// handleCoveredKey takes the keys while the sidebar lies over something being
+// typed, so that none changes what cannot be seen.
+func (m Model) handleCoveredKey(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "esc", "ctrl+b":
+		m.closeSidebarOver()
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+		return m.pressSection(section(key[0] - '1'))
+	}
+	return m, nil
 }
 
 // handleSidebarKey handles keys while the sidebar (tab selection) owns focus:

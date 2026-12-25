@@ -1149,7 +1149,11 @@ func TestQueryBodyUsesSubLabels(t *testing.T) {
 	}
 	// The fields stand on a surface of their own.
 	surface, _, _ := strings.Cut(lipgloss.NewStyle().Background(style.BgRaised).Render("|"), "|")
-	raw = strings.ReplaceAll(hit.Strip(raw), surface, "")
+	form, below, found := strings.Cut(hit.Strip(raw), "Result")
+	if !found {
+		t.Fatalf("no result below the form:\n%q", raw)
+	}
+	raw = strings.ReplaceAll(form, surface, "") + below
 	if strings.Contains(raw, "\x1b[48;") || strings.Contains(raw, ";48;") {
 		t.Fatalf("query body paints a background:\n%q", raw)
 	}

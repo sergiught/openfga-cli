@@ -53,10 +53,11 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	if h.ID != "do:dialog-outside" {
 		m.formNote = false
 	}
-	// A press elsewhere leaves a list filter, applying it. The filter field and
-	// the hints of the typing itself speak to it.
+	// A press elsewhere leaves a list filter, applying it. The filter field, the
+	// hints of the typing itself and the moving of the sidebar do not.
 	var left tea.Cmd
-	if m.filterTyping() && h.ID != "key:/" && !strings.HasPrefix(h.ID, "type:") {
+	stays := h.ID == "key:/" || h.ID == "sidebar" || h.ID == "do:sidebar-outside" || strings.HasPrefix(h.ID, "type:")
+	if m.filterTyping() && !stays {
 		m, left = m.leaveTyping()
 	}
 	var nm tea.Model
@@ -83,9 +84,7 @@ func (m Model) press(h hit.Hit) (tea.Model, tea.Cmd) {
 	case "crumb":
 		return m.pressSection(map[string]section{"profile": secProfiles, "store": secStores, "model": secModel}[arg])
 	case "sidebar":
-		m, left := m.leaveTyping()
-		nm, cmd := m.toggleSidebar()
-		return nm, tea.Batch(left, cmd)
+		return m.toggleSidebar()
 	case "bar":
 		return m.sendKey("ctrl+k")
 	case "row":
@@ -327,6 +326,10 @@ type dragState struct {
 	moved                    bool
 }
 
+// Dragging tells the mouse filter whether a move with the button held has
+// anything to move.
+func (m Model) Dragging() bool { return m.drag != nil }
+
 // pressArea is a press on a pane rather than on anything in it: it starts a
 // drag where there is something to drag, and otherwise gives the pane focus.
 func (m Model) pressArea(x, y int) (tea.Model, tea.Cmd) {
@@ -346,11 +349,14 @@ func (m Model) pressArea(x, y int) (tea.Model, tea.Cmd) {
 	case h.ID == "scroll:editor":
 		m.focus = shell.FocusPanel
 		m.pressEditor(h)
-	case !ok && m.dialogOpen(), m.editing:
-	case !ok && m.sh.InSidebar(x):
-		m.focus = shell.FocusSidebar
+	case !ok && m.dialogOpen():
 	default:
+		m, left := m.leaveTyping()
 		m.focus = shell.FocusPanel
+		if !ok && m.sh.InSidebar(x) {
+			m.focus = shell.FocusSidebar
+		}
+		return m, left
 	}
 	return m, nil
 }
@@ -363,10 +369,8 @@ func (m *Model) pressEditor(h hit.Hit) {
 	}
 	// A line is its number, two spaces and then the text, which scrolls
 	// sideways to keep the cursor in sight.
-	gutter := len(strconv.Itoa(m.editor.LineCount())) + 2
 	w, _ := m.contentSize()
-	from := max(0, m.editor.Cursor().Col-max(1, w-gutter)+1)
-	col := vimedit.ColAt(m.editor.Line(row), from, max(h.X-gutter, 0))
+	col := m.editorColAt(row, h.X, w)
 	m.editor.SetCursor(vimedit.Pos{Row: row, Col: col})
 }
 

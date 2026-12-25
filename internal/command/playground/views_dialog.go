@@ -295,7 +295,7 @@ func (m Model) dialogContent() (string, string) {
 		}
 		return "New test file", style.Faint.Render("in "+safeText(m.wb.newPromptDir)+"/") +
 			"\n" + style.Value.Render("> "+safeText(m.wb.newPromptInput)) +
-			"\n" + note + "\n" + style.Faint.Render(icons.ASCII(pressable(m.outsideNote("enter create · esc cancel"))))
+			"\n" + note + "\n" + style.Faint.Render(icons.ASCII(m.outsideNote("enter create · esc cancel")))
 	case m.formKind == formCreateStore:
 		return "Create Store", m.form.View()
 	case m.formKind == formWriteTuple:
@@ -448,15 +448,16 @@ func (m Model) dialogFooter() string {
 		h = fieldOf(at, n) + h
 	}
 	pad := max(m.sh.DialogFooterRows(longest)-m.sh.DialogFooterRows(h), 0)
-	return strings.Repeat("\n", pad) + style.Faint.Render(pressable(m.outsideNote(h)))
+	return strings.Repeat("\n", pad) + style.Faint.Render(m.outsideNote(h))
 }
 
-// outsideNote is the hint of a dialog that a press beside it did not close.
+// outsideNote is the hint line of a dialog: its pressable keys, or, after a
+// press beside it did not close it, a warning that is only read.
 func (m Model) outsideNote(hint string) string {
 	if m.formNote {
 		return "esc discards what you typed"
 	}
-	return hint
+	return pressable(hint)
 }
 
 // fieldOf is the hint's note of which field is focused.

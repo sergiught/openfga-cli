@@ -61,6 +61,11 @@ func TestResolutionHeaderClickActions(t *testing.T) {
 	m.guard = hit.Repeat{}
 	m = pressAt(t, m, x-20, y)
 	assert.True(t, m.showRes && m.resPathOnly)
+
+	// Nor does a press off the header row do anything.
+	m.guard = hit.Repeat{}
+	m = pressAt(t, m, x, y+5)
+	assert.True(t, m.showRes && m.resPathOnly)
 }
 
 // A tree narrower than the pane is centred in it.

@@ -2,54 +2,38 @@ package playground
 
 import (
 	"fmt"
-	"github.com/stretchr/testify/assert"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-
+	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
-	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // --- TUI-F4: mouse wheel must be gated under the takeover-form dialogs and
 // routed to the model picker's own list instead of the graph behind it.
 
-func threeTuples() []openfga.Tuple {
-	return []openfga.Tuple{
-		{Key: openfga.TupleKey{User: "user:anne", Relation: "owner", Object: "document:roadmap"}},
-		{Key: openfga.TupleKey{User: "user:bob", Relation: "viewer", Object: "document:roadmap"}},
-		{Key: openfga.TupleKey{User: "user:carl", Relation: "viewer", Object: "document:other"}},
-	}
-}
-
 func TestWheelGatedUnderTakeoverForm(t *testing.T) {
-	configtest.Isolate(t)
-	mod := newTestModel().(Model)
-	var tm tea.Model = mod
-	tm, _ = tm.Update(tuplesLoadedMsg{tuples: threeTuples()})
-	m := tm.(Model)
-	m.section, m.focus = secTuples, shell.FocusPanel
+	m := playground(t, 150, 20)
+	m = clickID(t, m, nav(secTuples))
+	many := make([]openfga.Tuple, 60)
+	for i := range many {
+		many[i] = openfga.Tuple{Key: openfga.TupleKey{User: fmt.Sprintf("user:%02d", i), Relation: "viewer", Object: "doc:1"}}
+	}
+	m = feed(t, m, tuplesLoadedMsg{storeID: m.storeID, gen: m.tuplesGen, tuples: many})
+	x, y := regionAt(t, m, "list:tuples")
 	m = press(t, m, "a")
 	require.Equal(t, formWriteTuple, m.formKind)
+	before := ansi.Strip(m.tuplesList.View())
 
-	before, ok := m.tuplesList.Selected()
-	if !ok {
-		t.Fatal("expected a selected tuple before the wheel event")
+	for range 3 {
+		m = feed(t, m, tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelDown})
 	}
-
-	got, _ := m.handleWheel(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
-	gm := got.(Model)
-	after, ok := gm.tuplesList.Selected()
-	if !ok {
-		t.Fatal("expected a selected tuple after the wheel event")
-	}
-	if after.ID != before.ID {
-		t.Fatalf("wheel while the Write Tuple dialog is open must not move the underlying list selection; before=%q after=%q", before.ID, after.ID)
-	}
+	assert.Equal(t, before, ansi.Strip(m.tuplesList.View()), "the list behind the form stays where it was")
 }
 
 func TestWheelRoutedToModelPickerList(t *testing.T) {

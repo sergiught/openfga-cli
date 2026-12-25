@@ -149,7 +149,12 @@ func TestCappedTitleMakesRoomForTheFilter(t *testing.T) {
 		m := sectionOf(twoRowsEach(t, w), secTuples)
 		m.tuplesCapped = true
 		head := paneRows(m)[0]
-		if !strings.HasPrefix(head, "Tuples ▸ first 500") || w == 150 && !strings.Contains(head, "press f to narrow") {
+		// At 110 the list column is narrower than the hint, which shares it with "/".
+		hint := "— press f to narrow"
+		if w == 110 {
+			hint = "— press f to"
+		}
+		if !strings.HasPrefix(head, "Tuples ▸ first 500 "+hint) {
 			t.Errorf("width %d: heading = %q", w, head)
 		}
 		m.tuplesList.Model.SetFilterText("bob")
@@ -178,6 +183,10 @@ func TestHeadingNamesTheFiltersTheFooterCannot(t *testing.T) {
 		wide := paneRows(sectionOf(twoRowsEach(t, 150), listSections[name]))[0]
 		if strings.Contains(wide, "f server filter") {
 			t.Errorf("%s: wide heading = %q, want the filter keys left to the footer", name, wide)
+		}
+		// The title stands over the list alone, so the subtitle takes this much.
+		if roomy := paneRows(sectionOf(twoRowsEach(t, 250), listSections[name]))[0]; !strings.Contains(roomy, sectionSubtitles[listSections[name]]) {
+			t.Errorf("%s: heading with room = %q, want the subtitle", name, roomy)
 		}
 	}
 	empty := sectionOf(twoRowsEach(t, 80), secTuples)
