@@ -96,6 +96,8 @@ type Shell struct {
 	toastIn       float64 // toast slide-in progress, 0..1
 	entranceFrac  float64
 	logoP         float64 // sidebar mark entrance progress, 0..1
+	markOf        markOf  // what markRows was drawn for
+	markRows      []string
 	entranceGhost bool
 
 	sidebar SidebarMode

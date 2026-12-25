@@ -1411,6 +1411,29 @@ func assertFrame(t *testing.T, s *Shell, w, h int) {
 	}
 }
 
+// The logo is kept between frames, and still follows all it is drawn from.
+func TestTheKeptMarkFollowsThemeGlyphsAndProgress(t *testing.T) {
+	glyphs := icons.Current()
+	t.Cleanup(func() { icons.Apply(glyphs); style.SetTheme("aurora") })
+	kept := New()
+	for _, step := range []func(){
+		func() { style.SetTheme("aurora") },
+		func() { style.SetTheme("nord") },
+		func() { style.SetTheme("mono") },
+		func() { icons.Apply(icons.ModeOff) },
+		func() { kept.SetLogoProgress(0.5) },
+		func() { kept.SetLogoProgress(1) },
+	} {
+		step()
+		fresh := New()
+		fresh.SetLogoProgress(kept.logoP)
+		for _, w := range []int{SidebarWidth - 1, SidebarWidth + 3} {
+			assert.Equal(t, fresh.mark(w), kept.mark(w))
+			assert.Equal(t, fresh.mark(w), kept.mark(w), "the second time")
+		}
+	}
+}
+
 func TestSidebarFooterOmitsTheMarkWhenItCannotFit(t *testing.T) {
 	for _, tc := range []struct {
 		name string

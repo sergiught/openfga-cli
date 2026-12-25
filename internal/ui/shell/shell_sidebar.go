@@ -2,6 +2,7 @@ package shell
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/theme"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/logo"
@@ -144,11 +146,7 @@ func (s *Shell) sideColumn(open bool, height int) string {
 	}
 	tail := []string{hit.Mark("sidebar", " "+style.Faint.Render(label))}
 	if mark {
-		art := logo.Mark(s.logoP)
-		for i := range art {
-			art[i] = lipgloss.PlaceHorizontal(inner, lipgloss.Center, art[i])
-		}
-		tail = append(append(art, ""), tail...)
+		tail = slices.Concat(s.mark(inner), []string{""}, tail)
 	}
 	if len(rows)+len(tail) < height {
 		tail = append(tail, "")
@@ -171,6 +169,27 @@ func (s *Shell) sideColumn(open bool, height int) string {
 		rows[i] = row + strings.Repeat(" ", max(inner-lipgloss.Width(row), 0)) + edge
 	}
 	return style.TintRows(strings.Join(rows, "\n"), w, style.BgPanel)
+}
+
+// markOf is all the drawn logo depends on.
+type markOf struct {
+	theme    theme.Theme
+	glyphs   icons.Mode
+	progress float64
+	width    int
+}
+
+// mark is the logo centred in w columns. It is the dearest part of the sidebar
+// and seldom changes, so it is kept from one frame to the next.
+func (s *Shell) mark(w int) []string {
+	of := markOf{style.Active, icons.Current(), s.logoP, w}
+	if s.markRows == nil || s.markOf != of {
+		s.markOf, s.markRows = of, logo.Mark(s.logoP)
+		for i, row := range s.markRows {
+			s.markRows[i] = lipgloss.PlaceHorizontal(w, lipgloss.Center, row)
+		}
+	}
+	return s.markRows
 }
 
 // SetLogoProgress sets the mark's entrance progress; 1 (the default) is the
