@@ -163,6 +163,8 @@ func (c *checkView) Update(msg tea.Msg) (component, tea.Cmd) {
 		return c, cmd
 	}
 	switch k.String() {
+	case "esc":
+		clearAppliedFilter(c.list)
 	case "m":
 		c.s.post(doneMsg{result: RequestModel})
 	case "enter":
@@ -374,7 +376,7 @@ func (c *checkView) Keys() []string {
 	if len(c.findings) > 0 {
 		keys = append([]string{"↵ open", "/ filter"}, keys...)
 	}
-	return append(keys, "esc back")
+	return listKeys(c.list, append(keys, "esc back"))
 }
 
 func (c *checkView) heading() (string, string) {
@@ -392,5 +394,7 @@ func (c *checkView) help() (string, string) {
 }
 
 func (c *checkView) filtering() bool { return c.list.SettingFilter() }
+
+func (c *checkView) filterApplied() bool { return c.list.FilterApplied() }
 
 func (c *checkView) filterView(w int) string { return c.list.FilterView(w) }

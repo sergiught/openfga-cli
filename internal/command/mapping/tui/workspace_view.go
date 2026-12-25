@@ -436,13 +436,15 @@ func (w *workspace) paneKeys() []string { return w.keysOf(w.stacks[w.active]) }
 // keysOf is paneKeys with st for the active pane's stack.
 func (w *workspace) keysOf(st *Stack) []string {
 	switch {
-	case w.loadErr != nil:
-		if w.active == paneCheck {
-			return []string{"e editor", "/ filter", "? help"}
-		}
-		return []string{"e editor", "? help"}
+	case w.paneHidden() && w.loadErr != nil:
+		return []string{"e editor", "esc sidebar", "? help"}
 	case w.paneHidden():
-		return []string{"? help"}
+		return []string{"esc sidebar", "? help"}
+	case w.loadErr != nil && !st.Typing(): // only Check is not hidden
+		if st.FilterApplied() {
+			return []string{"e editor", "/ filter", "esc clear filter", "? help"}
+		}
+		return []string{"e editor", "/ filter", "esc sidebar", "? help"}
 	}
 	keys := slices.Clone(st.Keys())
 	// While a field takes text, esc and ? are the field's.

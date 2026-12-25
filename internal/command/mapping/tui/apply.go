@@ -467,7 +467,9 @@ func (c *applyView) key(k tea.KeyPressMsg) tea.Cmd {
 			c.s.post(requestMsg{what: requestResume})
 		}
 	case "esc":
-		c.s.post(doneMsg{})
+		if !clearAppliedFilter(c.list) {
+			c.s.post(doneMsg{})
+		}
 	default:
 		return c.list.Update(k)
 	}
@@ -548,6 +550,8 @@ func (c *applyView) Keys() []string {
 		return []string{"v paste", "o load", "esc back", "? help"}
 	case c.applying:
 		return []string{"ctrl+c/q stop", "? help"}
+	case c.list.SettingFilter():
+		return listKeys(c.list, nil)
 	case c.running != "":
 		return []string{"esc cancel", "space select", "p plan", "? help"}
 	case c.plan != nil:
@@ -555,13 +559,13 @@ func (c *applyView) Keys() []string {
 		if c.plan.plan.Writes+c.plan.plan.Deletes > 0 {
 			keys = append([]string{"a apply"}, keys...)
 		}
-		return keys
+		return listKeys(c.list, keys)
 	}
 	keys := []string{"space select", "v paste", "o load", "d remove", "p plan", "/ filter", "esc back", "? help"}
 	if c.resumeAt > 0 {
 		keys = append([]string{"r resume"}, keys...)
 	}
-	return keys
+	return listKeys(c.list, keys)
 }
 
 func (c *applyView) heading() (string, string) { return "Apply", c.header }
@@ -583,6 +587,8 @@ func (c *applyView) help() (string, string) {
 }
 
 func (c *applyView) filtering() bool { return c.list.SettingFilter() }
+
+func (c *applyView) filterApplied() bool { return c.list.FilterApplied() }
 
 func (c *applyView) filterView(w int) string { return c.list.FilterView(w) }
 

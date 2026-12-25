@@ -209,7 +209,7 @@ func TestApplyOnABrokenFileSaysItMustLoad(t *testing.T) {
 	if st := h.w.stacks[paneApply]; st.Depth() != 1 || st.Typing() {
 		t.Fatalf("the hidden Apply pane took keys: depth %d, typing %v", st.Depth(), st.Typing())
 	}
-	if keys := h.w.keys(); !slices.Equal(keys, []string{"e editor", "? help"}) {
+	if keys := h.w.keys(); !slices.Equal(keys, []string{"e editor", "esc sidebar", "? help"}) {
 		t.Fatalf("keys = %v", keys)
 	}
 	if cmd := h.w.key(wsKey("e")); cmd == nil {

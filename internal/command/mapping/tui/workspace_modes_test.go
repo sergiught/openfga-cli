@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 const anchored = "version: \"1\"\nrules:\n  - name: r\n    tuples:\n      - &t {user: \"user:1\", relation: m, object: \"team:1\"}\n"
@@ -319,5 +320,55 @@ rules:
 	if v := h.view(); h.w.active != paneCheck || strings.Contains(v, "No problems") ||
 		!strings.Contains(v, `object "nope" is not type:id`) {
 		t.Fatalf("Check does not report the object:\n%s", v)
+	}
+}
+
+// A pane that shows only a message still says how to leave it.
+func TestAPaneWithOnlyAMessageNamesTheWayOut(t *testing.T) {
+	noStore := loadedWs(t, twoRules)
+	noStore.press("4")
+	panes := map[string]*wsHarness{"apply without a store": noStore}
+	for _, key := range []string{"1", "2", "3", "4"} {
+		h := brokenWs(t)
+		h.press(key)
+		panes["broken file, "+key] = h
+	}
+	for name, h := range panes {
+		if keys := h.w.keys(); !slices.Contains(keys, "esc sidebar") {
+			t.Errorf("%s: keys = %v", name, keys)
+		}
+		if h.press("esc"); h.w.focus != shell.FocusSidebar {
+			t.Errorf("%s: esc did not go to the sidebar", name)
+		}
+	}
+}
+
+// Check and Apply treat a filter as every other list does: its own hints while
+// it is typed, and the first esc clears it rather than leaving the pane.
+func TestCheckAndApplyClearTheirFilterBeforeLeaving(t *testing.T) {
+	broken := brokenWs(t)
+	broken.press("2")
+	apply := applyWs(t, addedTwice, &fakeStore{})
+	apply.press("4")
+	for name, h := range map[string]*wsHarness{"check": broken, "apply": apply} {
+		before := h.w.keys()
+		h.press("/")
+		if keys := h.w.keys(); !slices.Equal(keys, []string{"esc clear filter"}) {
+			t.Errorf("%s, typing: keys = %v", name, keys)
+		}
+		h.press("e", "enter")
+		st := h.w.stacks[h.w.active]
+		if !st.FilterApplied() || !slices.Contains(h.w.keys(), "esc clear filter") {
+			t.Errorf("%s, applied %v: keys = %v", name, st.FilterApplied(), h.w.keys())
+		}
+		if h.press("esc"); st.FilterApplied() || h.w.focus != shell.FocusPanel {
+			t.Errorf("%s, first esc: applied %v, focus %v", name, st.FilterApplied(), h.w.focus)
+		}
+		if keys := h.w.keys(); !slices.Equal(keys, before) {
+			t.Errorf("%s, cleared: keys = %v, want %v", name, keys, before)
+		}
+		if h.press("esc"); h.w.focus != shell.FocusSidebar {
+			t.Errorf("%s: the second esc did not go to the sidebar", name)
+		}
 	}
 }
