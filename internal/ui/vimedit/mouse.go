@@ -53,15 +53,18 @@ func (e *Editor) Top() int { return e.top }
 func ColAt(line []rune, from, cell int) int {
 	col, x := max(0, min(from, len(line))), 0
 	for ; col < len(line); col++ {
-		if x += cellWidth(line[col]); x > max(cell, 0) {
+		if x += CellWidth(line[col]); x > max(cell, 0) {
 			break
 		}
 	}
 	return col
 }
 
-func cellWidth(r rune) int {
+// CellWidth is the number of cells r is drawn in, as ColAt counts them.
+func CellWidth(r rune) int {
 	switch {
+	case r >= 0x20 && r < 0x7f:
+		return 1
 	case r < 0x20, r >= 0x7f && r <= 0x9f,
 		r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069, r == 0x200b, r == 0xfeff:
 		return 1

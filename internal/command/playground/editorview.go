@@ -111,13 +111,24 @@ func (m Model) editorPane(width, height int) string {
 }
 
 // editorCols lays out a row of the editor pane: the digits of the line number,
-// the columns left for text and the first one shown.
+// the cells left for text and the first column shown.
 func (m Model) editorCols(width int) (gutterW, textW, xoff int) {
 	gutterW = len(strconv.Itoa(m.editor.LineCount()))
 	// gutter marker(1) + number(gutterW) + separator(1).
 	textW = max(1, width-gutterW-2)
-	// Scroll sideways just far enough that the cursor's column is on screen.
-	return gutterW, textW, max(0, m.editor.Cursor().Col-textW+1)
+	// Scroll sideways just far enough that the cursor's cell is on screen.
+	cur := m.editor.Cursor()
+	line := m.editor.Line(cur.Row)
+	xoff = min(cur.Col, len(line))
+	used := 1 // past the end of the line
+	if xoff < len(line) {
+		used = max(1, vimedit.CellWidth(line[xoff]))
+	}
+	for xoff > 0 && used+vimedit.CellWidth(line[xoff-1]) <= textW {
+		xoff--
+		used += vimedit.CellWidth(line[xoff])
+	}
+	return gutterW, textW, xoff
 }
 
 // editorColAt is the column of row drawn at cell x of a pane of that width.
@@ -176,8 +187,8 @@ func renderGutter(lineNum, numW int, hasDiag bool, bg color.Color) string {
 	return st.Foreground(style.Faintc).Render(" "+num) + st.Render(" ")
 }
 
-// lineRender is how one buffer line is drawn: width visible columns starting
-// at column xoff, with the cursor, error and selection columns marked (-1 for
+// lineRender is how one buffer line is drawn: width cells starting at column
+// xoff, with the cursor, error and selection columns marked (-1 for
 // none; the selection span is inclusive).
 type lineRender struct {
 	width, xoff    int
@@ -187,7 +198,7 @@ type lineRender struct {
 	bg             color.Color // raises the whole row; nil for none
 }
 
-// render draws cells, one column per rune, coloring each and marking the
+// render draws cells into exactly width cells, coloring each and marking the
 // cursor (a block past the last rune when it sits at end of line), error and
 // selection columns. Runs of cells that look the same share one escape
 // sequence: styling every rune separately dominated the redraw of a large
@@ -215,9 +226,14 @@ func (lr lineRender) render(cells []dsl.Cell) string {
 		run.WriteRune(r)
 	}
 	drawn := 0
-	for j := lr.xoff; j < len(cells) && drawn < lr.width; j++ {
+	for j := lr.xoff; j < len(cells); j++ {
+		// A wide rune that only half fits is left blank.
+		w := vimedit.CellWidth(cells[j].R)
+		if drawn+w > lr.width {
+			break
+		}
 		put(lr.sgr(j, cells[j].Color), cellRune(cells[j].R))
-		drawn++
+		drawn += w
 	}
 	if drawn < lr.width {
 		switch {
@@ -229,10 +245,13 @@ func (lr lineRender) render(cells []dsl.Cell) string {
 			drawn++
 		}
 	}
+	pad := ""
 	if lr.bg != nil {
-		for ; drawn < lr.width; drawn++ {
-			put(ansi.Style{}.BackgroundColor(lr.bg).String(), ' ')
-		}
+		pad = ansi.Style{}.BackgroundColor(lr.bg).String()
+	}
+	// Padded, so a press past the end of a line still lands on it.
+	for ; drawn < lr.width; drawn++ {
+		put(pad, ' ')
 	}
 	flush()
 	return b.String()

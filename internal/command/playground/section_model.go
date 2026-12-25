@@ -49,16 +49,15 @@ func modelBody(m Model, w, h int) (body string) {
 func (m Model) editorBody() string {
 	w, h := m.contentSize()
 	footer := m.cappedFooter(w, h)
-	rows := m.editorViewportRows()
-	width := m.editorPaneWidth()
+	rows := max(1, h-len(footer))
+	width := m.editorPaneWidth(rows)
 	pane := m.editorPane(width, rows)
 	// A short buffer is padded to the viewport so the mode line stays on the
 	// bottom row whether or not a diagnostic is showing above it.
 	if n := strings.Count(pane, "\n") + 1; n < rows {
-		pane += strings.Repeat("\n", rows-n)
+		pane += strings.Repeat("\n"+strings.Repeat(" ", width), rows-n)
 	}
-	// Padded, so a press past the end of a line still lands on it.
-	pane = hit.Area("scroll:editor", lipgloss.NewStyle().Width(width).Render(pane))
+	pane = hit.Area("scroll:editor", pane)
 	if bar := widget.Scrollbar(rows, m.editor.LineCount(), m.editorTop); bar != "" {
 		pane = lipgloss.JoinHorizontal(lipgloss.Top, pane, hit.Area("scrollbar:editor", bar))
 	}
@@ -66,10 +65,10 @@ func (m Model) editorBody() string {
 }
 
 // editorPaneWidth leaves the last column to the scrollbar when the buffer
-// does not fit.
-func (m Model) editorPaneWidth() int {
+// does not fit in rows.
+func (m Model) editorPaneWidth(rows int) int {
 	w, _ := m.contentSize()
-	if m.editor.LineCount() > m.editorViewportRows() {
+	if m.editor.LineCount() > rows {
 		w--
 	}
 	return w
@@ -207,7 +206,7 @@ func (m *Model) pressEditor(h hit.Hit) {
 	row := min(m.editorTop+h.Y, m.editor.LineCount()-1)
 	// A line is its number, two spaces and then the text, which scrolls
 	// sideways to keep the cursor in sight.
-	width, col := m.editorPaneWidth(), 0
+	width, col := m.editorPaneWidth(m.editorViewportRows()), 0
 	if gutterW, _, _ := m.editorCols(width); h.X >= gutterW+2 {
 		col = m.editorColAt(row, h.X, width)
 	}

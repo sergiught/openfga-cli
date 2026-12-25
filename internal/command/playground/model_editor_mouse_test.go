@@ -133,8 +133,8 @@ func TestTheWheelScrollsTheEditorAndTheCursorFollows(t *testing.T) {
 }
 
 func TestTheWheelBesideTheEditorLeavesIt(t *testing.T) {
-	m := normalMode(t, editorOn(t, numberedModel(200), 150, 42))
-	m = wheelID(t, m, nav(secTuples), 2)
+	m := normalMode(t, editorOn(t, "type\n"+numberedModel(200), 150, 42))
+	m = wheelID(t, m, "do:editor-error", 2)
 	assert.Zero(t, m.editorTop)
 }
 
@@ -203,4 +203,48 @@ func TestTheCursorsLineIsRaised(t *testing.T) {
 	assert.Equal(t, 40, ansi.StringWidth(rows[1]), "raised to the edge")
 	assert.NotContains(t, rows[0], "48;2;")
 	assert.NotContains(t, rows[2], "48;2;")
+}
+
+func TestALongWideLineKeepsOneRowPerLine(t *testing.T) {
+	src := "zz " + strings.Repeat("漢字", 16) + "\nmodel\ntype user"
+	m := normalMode(t, editorOn(t, src, 60, 16))
+	m = textAt(t, m, 2, 1)
+	m = keysIn(t, m, "rQ")
+	assert.Equal(t, "moQel", string(m.editor.Line(1)))
+}
+
+// Whatever the letters take and however far the pane is scrolled, its rows are
+// as wide as the pane and a press on a drawn letter lands on that letter.
+func TestTheEditorIsDrawnByCells(t *testing.T) {
+	for name, line := range map[string]string{
+		"ascii": "abcdefghijklmnopqrstuvwxyz",
+		"wide":  "漢字仮名交文章中国語日本一二三四五六",
+		"marks": "ab\u0301cd\u0302efghij\u0303klmnopq\u0304rstuvw",
+		"mixed": "a漢b字\tc\u200bd仮e\u0301f名gh交ij文kl章",
+	} {
+		for _, width := range []int{12, 13} {
+			m := newPaneModel(line+"\n"+line, 80)
+			normal := vimedit.Key{Name: "esc"}
+			m.editor.HandleKey(normal)
+			for col := range len([]rune(line)) {
+				m.editor.SetCursor(vimedit.Pos{Col: col})
+				for row, drawn := range strings.Split(m.editorPane(width, 2), "\n") {
+					at := []any{"%s, %d wide, cursor %d, row %d: %q", name, width, col, row, ansi.Strip(drawn)}
+					require.Equal(t, width, ansi.StringWidth(drawn), at...)
+					x := 0
+					for _, r := range ansi.Strip(drawn) {
+						// The gutter is three cells: marker, number and space.
+						if x >= 3 && r != ' ' && ansi.StringWidth(string(r)) > 0 {
+							for cell := range ansi.StringWidth(string(r)) {
+								got := m.editorColAt(row, x+cell, width)
+								require.Equal(t, string(r), string(m.editor.Line(row)[got]), at...)
+							}
+						}
+						x += ansi.StringWidth(string(r))
+					}
+				}
+				require.Contains(t, m.editorPane(width, 1), "\x1b[7", "%s: cursor %d is off screen", name, col)
+			}
+		}
+	}
 }
