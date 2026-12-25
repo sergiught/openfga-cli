@@ -240,7 +240,7 @@ func TestRunningAnAssertionKeepsTheSelectionAndSaysSo(t *testing.T) {
 func TestAssertionButtonsActAndDeleteAsks(t *testing.T) {
 	configtest.Isolate(t)
 	m := threeAssertions(t, 150, 42)
-	for _, id := range []string{"key:a", "key:t", "key:enter", "key:w", "key:e", "key:d"} {
+	for _, id := range []string{"key:a", "key:t", "do:action:Run the assertion", "key:w", "key:e", "key:d"} {
 		regionAt(t, m, id)
 	}
 	m = clickID(t, m, "key:d")
