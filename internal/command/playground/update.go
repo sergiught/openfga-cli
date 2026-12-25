@@ -1678,7 +1678,7 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 		}
 		return m.enterPanelAndReplay(key)
 	}
-	// Any other key the footer advertises for this section (r reload, v compact,
+	// Any other key the footer advertises for this section (r reload, v hide panel,
 	// / filter, ...) acts on the panel: descend and replay it. Keys with a sidebar
 	// meaning were claimed above and keep it.
 	if r := []rune(key); len(r) == 1 && m.advertisesKey(key) {

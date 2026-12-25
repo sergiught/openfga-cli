@@ -575,7 +575,7 @@ func TestHelpAdvertisesCompactView(t *testing.T) {
 	for _, sec := range []section{secTuples, secChanges, secAssertions} {
 		m := newTestModel().(Model)
 		m.section = sec
-		if body := m.helpBody(); !strings.Contains(body, "compact view") {
+		if body := m.helpBody(); !strings.Contains(body, "hide or show the side panel") {
 			t.Errorf("section %v should advertise v, got:\n%s", sec, body)
 		}
 	}
@@ -584,7 +584,7 @@ func TestHelpAdvertisesCompactView(t *testing.T) {
 // A narrow status row keeps the way out and what has no button; a wide one
 // names the compact view too.
 func TestTuplesFooterFitsItsWidth(t *testing.T) {
-	for w, want := range map[int][]string{80: {"d delete", "esc back"}, 200: {"/ filter", "v compact", "esc back"}} {
+	for w, want := range map[int][]string{80: {"d delete", "esc back"}, 200: {"/ filter", "v hide panel", "esc back"}} {
 		nm, _ := tea.Model(tuplesPanelModel()).Update(tea.WindowSizeMsg{Width: w, Height: 30})
 		foot := lastNonEmptyLine(ansi.Strip(nm.(Model).viewString()))
 		for _, k := range want {

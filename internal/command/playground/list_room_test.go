@@ -100,3 +100,23 @@ func TestTheNoMatchesHintIsNeverCutInTheMiddle(t *testing.T) {
 		}
 	}
 }
+
+// "v" says what it does, and is still found by the words it had.
+func TestTheSidePanelKeySaysWhatItHides(t *testing.T) {
+	m := storesNamed(t, "demo")
+	m.width, m.height = 150, 42
+	for _, want := range []string{"v hide panel", "v show panel"} {
+		var words string
+		for _, a := range m.actions() {
+			if a.key == "v" && a.label != "" {
+				words = a.words
+				assert.Equal(t, want, a.hint())
+				assert.Contains(t, a.name, "the side panel")
+			}
+		}
+		for _, w := range []string{"compact", "narrow", "detail"} {
+			assert.Contains(t, words, w, want)
+		}
+		m = feed(t, m, key("v"))
+	}
+}

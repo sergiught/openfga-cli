@@ -333,7 +333,7 @@ func TestKeyToken(t *testing.T) {
 		"s":         {"s save"},
 		"t":         {"t run", "t run all", "t tests"},
 		"u":         {"u undo"},
-		"v":         {"v compact", "v cost view", "v detail", "v diagram", "v explain", "v hide", "v paste", "v raw/pretty"},
+		"v":         {"v hide panel", "v cost view", "v show panel", "v diagram", "v show explanation", "v hide explanation", "v paste", "v raw/pretty"},
 		"w":         {"w close", "w why", "w write new model"},
 		"x":         {"x clear"},
 		"y":         {"y confirm", "y copy", "y delete", "y write", "y yank"},

@@ -124,10 +124,10 @@ func TestThePanelHasItsSectionsButtons(t *testing.T) {
 func TestVIsOfferedOnlyWhereItDoesSomething(t *testing.T) {
 	for _, sec := range []section{secProfiles, secStores} {
 		wide := seeded(t, sec, 150, 42)
-		assert.Contains(t, wide.statusKeys(), "v compact", sectionNames[sec])
-		assert.Contains(t, press(t, wide, "v").statusKeys(), "v detail", sectionNames[sec])
+		assert.Contains(t, wide.statusKeys(), "v hide panel", sectionNames[sec])
+		assert.Contains(t, press(t, wide, "v").statusKeys(), "v show panel", sectionNames[sec])
 		narrow := seeded(t, sec, 80, 24)
-		_, ok := paletteRow(narrow, "Compact view")
+		_, ok := paletteRow(narrow, "Hide the side panel")
 		assert.False(t, ok, sectionNames[sec])
 	}
 }

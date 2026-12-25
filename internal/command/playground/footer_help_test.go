@@ -460,8 +460,8 @@ func TestFooterHidesStoreKeysWithoutAStore(t *testing.T) {
 		hints   []string
 	}{
 		{"model", secModel, []string{"e edit DSL", "m switch model", "B benchmark", "r reload"}},
-		{"tuples", secTuples, []string{"a add", "f server filter", "d delete", "v compact", "r reload"}},
-		{"changes", secChanges, []string{"v compact", "r reload"}},
+		{"tuples", secTuples, []string{"a add", "f server filter", "d delete", "v hide panel", "r reload"}},
+		{"changes", secChanges, []string{"v hide panel", "r reload"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := sizedModel(t, 160, 40)

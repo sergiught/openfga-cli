@@ -333,7 +333,7 @@ func TestCompactIsOfferedOnlyBesideAPanel(t *testing.T) {
 		m := sized(t, tuplesModel(t, &objectStub{}, size[0], size[1], someTuples()...), size[0], size[1])
 		offered := false
 		for _, c := range m.sectionCommands() {
-			offered = offered || c.title == "Compact view"
+			offered = offered || c.title == "Hide the side panel"
 		}
 		assert.Equal(t, m.sh.SideBySide(), offered, "at %v", size)
 	}

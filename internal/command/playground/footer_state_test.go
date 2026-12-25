@@ -52,11 +52,11 @@ func TestFooterFollowsStateAndOverlay(t *testing.T) {
 		{"optimizer write dialog", panel(secModel, func(m *Model) { m.opt.dialog, m.opt.writeNoGraph = true, "no graph" }),
 			[]string{"↑↓ scroll", "y write", "esc cancel"}, []string{"e edit DSL", "o optimize"}},
 		{"assertions", panel(secAssertions, nil),
-			[]string{"/ filter", "r reload", "v compact"}, nil},
+			[]string{"/ filter", "r reload", "v hide panel"}, nil},
 		{"assertions empty", panel(secAssertions, func(m *Model) { m.assertions = nil }),
-			[]string{"a add", "r reload", "esc back", "? help"}, []string{"↵ run", "w why", "t run all", "e edit", "d delete", "/ filter", "v compact"}},
+			[]string{"a add", "r reload", "esc back", "? help"}, []string{"↵ run", "w why", "t run all", "e edit", "d delete", "/ filter", "v hide panel"}},
 		{"tests", panel(secTestResults, wbSeedDocuments),
-			[]string{"↵ collapse", "d delete", "v explain"}, nil},
+			[]string{"↵ collapse", "d delete", "v show explanation"}, nil},
 		{"profiles", panel(secProfiles, nil), []string{"/ filter"}, nil},
 		{"stores", panel(secStores, nil), []string{"↵ open"}, []string{"↵ select"}},
 		{"model sidebar", func() Model {
@@ -72,7 +72,7 @@ func TestFooterFollowsStateAndOverlay(t *testing.T) {
 		{"query normal mode", panel(secQuery, nil),
 			[]string{"↵ edit", "ctrl+s run"}, []string{"i edit"}},
 		{"tuples narrow", panel(secTuples, func(m *Model) { m.width = 80 }),
-			[]string{"v compact"}, nil},
+			[]string{"v hide panel"}, nil},
 		{"api logs on a body", panel(secAPILogs, func(m *Model) {
 			m.recorder = apilog.NewRecorder(apiLogHistory)
 			m.recorder.Add(sampleEntry())

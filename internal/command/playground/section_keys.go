@@ -36,9 +36,9 @@ func (m Model) toggleCompact() (tea.Model, tea.Cmd) {
 	m.resize()
 	m.panelFocus = false
 	if m.compact {
-		m.status = "compact view"
+		m.status = "side panel hidden"
 	} else {
-		m.status = "detail view"
+		m.status = "side panel shown"
 	}
 	return m, nil
 }

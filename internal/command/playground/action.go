@@ -306,11 +306,11 @@ func wide(m Model) bool { return !m.splitNarrow() && m.hasDetail() }
 func compactToggle(when func(Model) bool) []action {
 	return []action{
 		{
-			key: "v", label: "compact", name: "Compact view", words: "rows narrow hide detail", help: [2]string{"v", "compact view"},
+			key: "v", label: "hide panel", name: "Hide the side panel", words: "compact narrow detail rows", help: [2]string{"v", "hide or show the side panel"},
 			when: func(m Model) bool { return !m.compact && when(m) },
 		},
 		{
-			key: "v", label: "detail", name: "Detail view", words: "rows compact show",
+			key: "v", label: "show panel", name: "Show the side panel", words: "compact narrow detail rows",
 			when: func(m Model) bool { return m.compact && when(m) },
 		},
 	}
