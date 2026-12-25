@@ -383,7 +383,7 @@ func (m Model) reviewDoc(lw int) optDoc {
 			d.addRow(o.reviewRow(l, i == cur, dep), i, i == cur)
 		}
 	case o.report != nil && o.report.Blocked != "":
-		d.add(strings.Split(ansi.Wrap(style.Warn.Render(o.report.Blocked), max(1, lw), ""), "\n")...)
+		d.add(strings.Split(lipgloss.Wrap(style.Warn.Render(o.report.Blocked), max(1, lw), ""), "\n")...)
 	case o.report != nil && len(o.advice) == 0 && len(o.gated) == 0:
 		d.add(style.Faint.Render("Nothing to optimize"))
 	case o.report != nil && len(o.gated) == 0:
@@ -452,7 +452,7 @@ func (o optimizer) reviewRow(s string, selected, dim bool) string {
 
 // wrapLines wraps s to width w and splits it into lines.
 func wrapLines(s string, w int) []string {
-	return strings.Split(ansi.Wrap(s, max(1, w), ""), "\n")
+	return strings.Split(lipgloss.Wrap(s, max(1, w), ""), "\n")
 }
 
 // adviceNames are the short names shown in an advice card's title.
@@ -564,7 +564,7 @@ func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 	n := len(o.subset.Applied)
 	head = []string{style.Value.Render(fmt.Sprintf("%s · new model version on %s", benchfmt.Plural(n, "rewrite"), safeText(store))), ""}
 	wrap := func(s string) {
-		head = append(head, strings.Split(ansi.Wrap(s, max(1, w), ""), "\n")...)
+		head = append(head, strings.Split(lipgloss.Wrap(s, max(1, w), ""), "\n")...)
 	}
 	switch {
 	case o.running:
@@ -607,7 +607,7 @@ func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 	}
 	// The footer wraps like a shell footer, so `esc cancel` stays readable at
 	// 40 columns, and the rows under the diff are budgeted for it.
-	foot = ansi.Wrap(foot, max(1, w), "")
+	foot = lipgloss.Wrap(foot, max(1, w), "")
 	return head, foot, max(0, h-len(head)-1-strings.Count(foot, "\n")-1)
 }
 

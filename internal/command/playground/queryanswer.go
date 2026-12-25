@@ -94,7 +94,7 @@ func listAnswer(msg queryResultMsg, w, rows int, copies bool) string {
 				continue
 			}
 			note := style.Faint.Render("any " + safeText(typ) + ", unless the model excludes them")
-			for _, r := range strings.Split(ansi.Wrap(row()+"  "+note, max(w, 1), ""), "\n") {
+			for _, r := range strings.Split(lipgloss.Wrap(row()+"  "+note, max(w, 1), ""), "\n") {
 				found = append(found, answerRow{draw: func() string { return r }, first: i, n: 1})
 			}
 		}
@@ -211,7 +211,7 @@ func uncheckedRows(msg queryResultMsg, w, rows int) []string {
 	for i, n := range msg.unchecked {
 		names[i] = viz.Fg(style.TupleRelation, safeText(n))
 	}
-	wrap := func(s string) []string { return strings.Split(ansi.Wrap(s, max(w, 1), ""), "\n") }
+	wrap := func(s string) []string { return strings.Split(lipgloss.Wrap(s, max(w, 1), ""), "\n") }
 	named := wrap("Not checked: " + strings.Join(names, ", "))
 	why := wrap(msg.note)
 	for i := range why {

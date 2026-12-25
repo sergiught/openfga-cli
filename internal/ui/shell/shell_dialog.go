@@ -241,7 +241,7 @@ func (s *Shell) wrapDialogBody(body string) string {
 				break
 			}
 		}
-		lines[i] = ansi.Wrap(l, w, bp)
+		lines[i] = lipgloss.Wrap(l, w, bp)
 	}
 	return strings.Join(lines, "\n")
 }

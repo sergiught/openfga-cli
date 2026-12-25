@@ -1404,3 +1404,30 @@ func TestPaneHeadingsShareOneStyle(t *testing.T) {
 	mm.opt.selBench = &bench.Result{Source: "synthesis"}
 	drawn("selection benchmark", reviewPanel(mm, 60, 30).Body, "Benchmark · synthesis · 0 tuples · 0 checks")
 }
+
+// A heading or note too long for its row keeps its look on the next one.
+func TestWrappedOptimizerTextKeepsItsStyle(t *testing.T) {
+	check := func(where, st string, rows []string) {
+		t.Helper()
+		if len(rows) < 2 {
+			t.Fatalf("%s: did not wrap: %q", where, rows)
+		}
+		for i, r := range rows {
+			if ansi.Strip(r) != "" && !strings.Contains(r, st) {
+				t.Errorf("%s: row %d lost its style: %q", where, i, r)
+			}
+		}
+	}
+	sgr := func(s string) string { open, _, _ := strings.Cut(s, "x"); return open }
+
+	mm := newTestModel().(Model)
+	mm.opt.view = optReview
+	mm.opt.report = &optimize.Report{}
+	mm.opt.advice = []optimize.Finding{{ID: "T1", Weights: map[string]int{"user": -1}}}
+	rows := strings.Split(reviewPanel(mm, 36, 30).Body, "\n")
+	at := func(s string) int {
+		return slices.IndexFunc(rows, func(r string) bool { return strings.HasPrefix(ansi.Strip(r), s) })
+	}
+	check("advice heading", sgr(paneHeading("x")), rows[at("cost per"):at("user: ")])
+	check("note", sgr(style.Faint.Render("x")), wrapLines(style.Faint.Render("nothing to change automatically"), 12))
+}

@@ -520,7 +520,7 @@ func (m Model) deniedWords(user, rel string, w int) []string {
 		}
 		lines = append(lines, say("Press ")+style.Key.Render(k)+say(" to see where it stops."))
 	}
-	return strings.Split(ansi.Wrap(strings.Join(lines, "\n"), max(w, 1), ""), "\n")
+	return strings.Split(lipgloss.Wrap(strings.Join(lines, "\n"), max(w, 1), ""), "\n")
 }
 
 // checkCard is a check's verdict with what grants or withholds it, at most w by

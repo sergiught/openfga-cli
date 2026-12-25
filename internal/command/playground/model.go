@@ -17,7 +17,6 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/apilog"
@@ -1379,7 +1378,7 @@ func (m *Model) refreshResVP() {
 		tree = fga.GrantedPath(tree)
 	}
 	m.resNodes = fga.ResolutionNodes(tree)
-	body := ansi.Wrap(style.Faint.Render("no granting path — this relation doesn't resolve to the user"), m.resVP.Width(), "")
+	body := lipgloss.Wrap(style.Faint.Render("no granting path — this relation doesn't resolve to the user"), m.resVP.Width(), "")
 	if tree != nil {
 		body = fga.RenderResolution(tree, user, object, relation)
 	}

@@ -551,7 +551,7 @@ const wrapBreaks = "/#@:,"
 
 // WrapID wraps s to width cells, preferring to break an identifier after one of
 // its separators (/ # @ : ,) and never cutting it mid-word unless it must.
-func WrapID(s string, width int) string { return ansi.Wrap(s, width, wrapBreaks) }
+func WrapID(s string, width int) string { return lipgloss.Wrap(s, width, wrapBreaks) }
 
 // BreatheMix is how far a breathing dot has faded at phase 0..1: 0 at phase 0,
 // peaking at 0.55 halfway round.

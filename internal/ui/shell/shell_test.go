@@ -2680,6 +2680,23 @@ func TestDialogErrorWrapsAtWords(t *testing.T) {
 	}
 }
 
+// Each row of a wrapped line has its own colour, as each is drawn on its own.
+func TestDialogLinesKeepTheirColourWhenWrapped(t *testing.T) {
+	s := New()
+	s.SetSize(60, 24)
+	line := style.Failure.Render(strings.Repeat("could not write ", 12))
+	sgr, _, _ := strings.Cut(style.Failure.Render("x"), "x")
+	rows := s.DialogBodyLines(line)
+	if len(rows) < 2 {
+		t.Fatalf("the line did not wrap: %q", rows)
+	}
+	for i, r := range rows {
+		if !strings.Contains(r, sgr) {
+			t.Errorf("row %d lost its colour: %q", i, r)
+		}
+	}
+}
+
 func TestTopBarModelIDHasOneEllipsis(t *testing.T) {
 	for w := 40; w <= 60; w++ {
 		s := New()

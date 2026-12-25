@@ -405,3 +405,19 @@ func TestViewBackgroundIsNilUnderMono(t *testing.T) {
 		t.Error("coloured theme ViewBackground = nil, want the base background")
 	}
 }
+
+// A panel draws row by row, so each row of a wrapped text carries its own
+// colour: one that is only opened on the first row is lost on the second.
+func TestWrapIDKeepsTheStyleOnEveryRow(t *testing.T) {
+	st := lipgloss.NewStyle().Bold(true).Foreground(Red)
+	sgr, _, _ := strings.Cut(st.Render("x"), "x")
+	rows := strings.Split(WrapID(st.Render("grows with your data"), 10), "\n")
+	if len(rows) < 2 {
+		t.Fatalf("the text did not wrap: %q", rows)
+	}
+	for i, r := range rows {
+		if !strings.HasPrefix(r, sgr) || !strings.HasSuffix(r, "\x1b[m") {
+			t.Errorf("row %d does not open and close its style: %q", i, r)
+		}
+	}
+}
