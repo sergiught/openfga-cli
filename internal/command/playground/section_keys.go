@@ -9,7 +9,7 @@ import (
 // profiles). Split out of update.go to keep that file focused on the message
 // dispatch loop.
 func (m Model) handleSectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	nm, cmd, ok := m.panelKey(key, msg)
+	nm, cmd, ok := m.panelKey(key)
 	if ok {
 		return nm, cmd
 	}

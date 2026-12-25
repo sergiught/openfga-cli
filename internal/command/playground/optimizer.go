@@ -258,6 +258,10 @@ func (m *Model) handleOptBench(msg optBenchMsg) {
 			m.opt.err, m.opt.errNoGraph = errStr(msg.err), false
 		default:
 			m.opt.selBench = msg.result
+			// A narrow window has no room for it beside the list.
+			if m.section == secModel && m.splitNarrow() {
+				m.openPanel()
+			}
 		}
 	case optKindWrite:
 		switch {

@@ -225,26 +225,44 @@ func (m Model) panelScrollKey(key string) (int, bool) {
 	return 0, false
 }
 
-// panelKey is a key that opens, closes or moves in the panel, and any key while
-// the panel has the keys: nothing typed may then reach the list behind it.
-func (m Model) panelKey(key string, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
+// panelKey is a key that opens, closes or moves in the panel. What it does not
+// claim goes on to the section and its list.
+func (m Model) panelKey(key string) (tea.Model, tea.Cmd, bool) {
+	// The list of a narrow window is full width already.
+	if key == "v" && m.splitNarrow() && (m.section == secProfiles || m.section == secStores) {
+		return handled(m, nil)
+	}
 	if !m.hasDetail() {
 		return m, nil, false
 	}
 	logs, tests := m.section == secAPILogs, m.section == secTestResults
 	node, ok := m.wbSelectedNode()
 	testNode := tests && ok && node.kind == wbNodeTest
+	explain := key == "v" && tests || key == "enter" && testNode
 	switch {
 	case m.splitNarrow() && !m.detailFull:
-		if key == "tab" || key == "enter" && (m.section == secTuples || m.section == secChanges || logs || testNode) || key == "v" && tests {
+		if key == "tab" || key == "enter" && (m.section == secTuples || m.section == secChanges || logs) || explain {
+			// Tests keeps its own setting, so the panel stays when the window
+			// gets wide.
+			var cmd tea.Cmd
+			if explain && !m.wb.verbose {
+				cmd = m.toggleVerbose()
+			}
 			m.openPanel()
-			return handled(m, nil)
+			return handled(m, cmd)
 		}
 		return m, nil, false
 	case m.splitNarrow():
 		switch {
-		case key == "tab" && !logs, key == "enter" && (m.section == secTuples || m.section == secChanges || testNode), key == "v" && tests:
+		case key == "tab" && !logs, key == "enter" && (m.section == secTuples || m.section == secChanges):
 			return handled(m.closePanel())
+		case explain:
+			var cmd tea.Cmd
+			if m.wb.verbose {
+				cmd = m.toggleVerbose()
+			}
+			m.detailFull = false
+			return handled(m, cmd)
 		case key == "v" && !logs && m.section != secModel:
 			m.detailFull = false
 			return handled(m.toggleCompact())
@@ -254,9 +272,13 @@ func (m Model) panelKey(key string, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bo
 			m.detailFull = false
 			m.resize()
 			return m, nil, false
+		case key == "up", key == "k", key == "down", key == "j":
+			// These step through the list under the panel.
+			return m, nil, false
 		}
+		// API Logs keeps its own movement keys over the panel.
 		if logs {
-			return m.sectionKey(key, msg)
+			return m, nil, false
 		}
 	case key == "tab" && !logs && m.panelShown():
 		m.panelFocus = !m.panelFocused()
@@ -270,16 +292,9 @@ func (m Model) panelKey(key string, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bo
 		m.scrollPanel(rows)
 		return handled(m, nil)
 	}
-	if nm, cmd, ok := m.sectionKey(key, msg); ok {
-		return nm, cmd, true
+	// A filter is typed into the list, so the keys go back to it first.
+	if key == "/" {
+		m.panelFocus = false
 	}
-	return handled(m, nil)
-}
-
-// sectionKey gives key to the section's own handling.
-func (m Model) sectionKey(key string, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
-	if key == "esc" || m.ui().keys == nil {
-		return m, nil, false
-	}
-	return m.ui().keys(m, msg)
+	return m, nil, false
 }
