@@ -274,19 +274,6 @@ func TestOtherTuplesStates(t *testing.T) {
 			}
 		})
 	}
-
-	// No room for a row under the heading: no bare heading either.
-	m := tuplesModel(t, &objectStub{}, 150, 45, tupleOn("user:anne", "document:roadmap"))
-	if got := m.otherTupleRows(m.tuples[0].Key, 40, 3); got != nil {
-		t.Errorf("rows in three lines = %q, want none", got)
-	}
-	// Nor names without a row under them.
-	m = readObject(t, tuplesModel(t, &objectStub{users: []string{"user:zed"}}, 150, 45, tupleOn("user:anne", "document:roadmap")))
-	for room, want := range map[int]int{4: 0, 5: 5} {
-		if got := m.otherTupleRows(m.tuples[0].Key, 40, room); len(got) != want {
-			t.Errorf("rows in %d lines = %q, want %d", room, got, want)
-		}
-	}
 }
 
 // Long users give way, so the relation is always read whole.

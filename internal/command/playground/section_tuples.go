@@ -67,10 +67,10 @@ func tuplesPanel(m Model, w, _ int) *shell.Panel {
 	if !ok || it.Index < 0 || it.Index >= len(m.tuples) {
 		return textPanel("", "", w)
 	}
-	cw, ch := m.detailSize()
+	cw := m.kvWidth()
 	drawing, facts := m.tupleSections(m.tuples[it.Index])
-	p := textPanel("Selected tuple", clip(drawing, cw, ch), w)
-	p.After = style.WrapID(clip(facts, cw, ch), w)
+	p := textPanel("Selected tuple", clip(drawing, cw, len(drawing)), w)
+	p.After = style.WrapID(clip(facts, cw, len(facts)), w)
 	return p
 }
 

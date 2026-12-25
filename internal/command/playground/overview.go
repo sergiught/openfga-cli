@@ -237,7 +237,7 @@ func (m *Model) receiveOverview(msg overviewLoadedMsg) tea.Cmd {
 // storeOverviewBody lays the selected store's overview out in the detail card,
 // cut to the card's width.
 func (m Model) storeOverviewBody(s openfga.Store) string {
-	w, h := m.detailSize()
+	w := m.kvWidth()
 
 	out := []string{style.Faint.Render(safeText(s.ID))}
 	if !s.CreatedAt.IsZero() {
@@ -264,10 +264,9 @@ func (m Model) storeOverviewBody(s openfga.Store) string {
 			out = append(out, "")
 		}
 		out = append(out, overviewBarRows(ov, grown, w)...)
-		out = append(out, m.overviewChangeRows(ov, w, h-len(out))...)
+		out = append(out, m.overviewChangeRows(ov, w)...)
 	}
 
-	out = out[:max(min(len(out), h), 0)]
 	for i := range out {
 		out[i] = ansi.Truncate(out[i], w, "…")
 	}
@@ -386,8 +385,8 @@ func overviewBarRows(ov *storeOverview, grown float64, w int) []string {
 	return append(out, "")
 }
 
-// overviewChangeRows are the newest changes, as many as fit in room lines.
-func (m Model) overviewChangeRows(ov *storeOverview, w, room int) []string {
+// overviewChangeRows are the newest changes.
+func (m Model) overviewChangeRows(ov *storeOverview, w int) []string {
 	heading := "Recent changes"
 	if ov.feed.kind == feedOldest {
 		heading = "First changes"
@@ -400,7 +399,7 @@ func (m Model) overviewChangeRows(ov *storeOverview, w, room int) []string {
 		return append(out, style.Faint.Render("none yet"))
 	}
 	now := m.clock.Now()
-	shown := ov.feed.changes[:max(min(len(ov.feed.changes), overviewMaxRows, room-len(out)), 0)]
+	shown := ov.feed.changes[:min(len(ov.feed.changes), overviewMaxRows)]
 	// One form for all of them: where one does not fit on a line, each takes two.
 	split := slices.ContainsFunc(shown, func(ch openfga.TupleChange) bool {
 		return len(changeLines(ch, ago(now, ch.Timestamp), w, false)) > 1

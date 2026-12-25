@@ -1402,8 +1402,8 @@ func TestPaneHeadingsShareOneStyle(t *testing.T) {
 
 	ov := &storeOverview{byType: []typeCount{{"document", 1}}}
 	drawn("overview", strings.Join(overviewBarRows(ov, 1, 60), "\n"), "Tuples by object type")
-	drawn("changes", strings.Join(mm.overviewChangeRows(ov, 60, 10), "\n"), "Recent changes")
-	drawn("tuple", strings.Join(mm.otherTupleRows(openfga.TupleKey{Object: "document:1"}, 60, 10), "\n"), objectHeading)
+	drawn("changes", strings.Join(mm.overviewChangeRows(ov, 60), "\n"), "Recent changes")
+	drawn("tuple", strings.Join(mm.otherTupleRows(openfga.TupleKey{Object: "document:1"}, 60), "\n"), objectHeading)
 	drawn("coverage", renderWorkbenchCoverage(&modeltest.Coverage{}, 60), "Coverage")
 
 	mm.opt.profile = &bench.Result{Source: "synthesis", TupleCount: 2}

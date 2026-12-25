@@ -94,7 +94,7 @@ func TestEveryChangeKeepsItsAgeAndTheyShareAForm(t *testing.T) {
 	m := playground(t, 150, 42)
 	for _, w := range []int{37, 41, 46, 52, 68} {
 		t.Run(fmt.Sprint(w), func(t *testing.T) {
-			lines := m.overviewChangeRows(ov, w, 40)[2:]
+			lines := m.overviewChangeRows(ov, w)[2:]
 			text := ansi.Strip(strings.Join(lines, "\n"))
 			assert.Equal(t, 2, strings.Count(text, "3h ago"), text)
 			assert.NotRegexp(t, `user:a +viewer`, text, "the short one takes two lines too")

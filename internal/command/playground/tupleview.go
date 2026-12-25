@@ -130,7 +130,7 @@ func (m *Model) receiveObjectTuples(msg objectTuplesLoadedMsg) {
 // tupleSections are a tuple's drawing and what is known about it, apart so the
 // panel's buttons can stand between them.
 func (m Model) tupleSections(t openfga.Tuple) (drawing, out []string) {
-	w, h := m.detailSize()
+	w := m.kvWidth()
 	drawing = strings.Split(viz.Tuple(tupleRef(t.Key), w), "\n")
 
 	field := func(k string) string { return viz.Fg(style.Muted, k+strings.Repeat(" ", max(12-len(k), 1))) }
@@ -149,7 +149,7 @@ func (m Model) tupleSections(t openfga.Tuple) (drawing, out []string) {
 		out = append(out, "")
 		out = append(out, strings.Split(m.kvCard(rows), "\n")...)
 	}
-	out = append(out, m.otherTupleRows(t.Key, w, h-len(out))...)
+	out = append(out, m.otherTupleRows(t.Key, w)...)
 	if len(out) > 0 && out[0] == "" {
 		out = out[1:]
 	}
@@ -158,7 +158,7 @@ func (m Model) tupleSections(t openfga.Tuple) (drawing, out []string) {
 
 // changeBody is the Changes detail: what happened and when, above the tuple.
 func (m Model) changeBody(c openfga.TupleChange) string {
-	w, h := m.detailSize()
+	w := m.kvWidth()
 	mark, word, tint := changeOp(c.Operation)
 	out := m.stampLines(viz.Bold(tint, mark+" "+word)+viz.Fg(style.Muted, "  "+ago(m.clock.Now(), c.Timestamp)), c.Timestamp, 0, w)
 	out = append(out, "")
@@ -167,17 +167,11 @@ func (m Model) changeBody(c openfga.TupleChange) string {
 		out = append(out, "")
 		out = append(out, strings.Split(m.kvCard(rows), "\n")...)
 	}
-	return clip(out, w, h)
+	return clip(out, w, len(out))
 }
 
 func tupleRef(k openfga.TupleKey) viz.TupleRef {
 	return viz.TupleRef{User: k.User, Relation: k.Relation, Object: k.Object}
-}
-
-// detailSize is the room a section's detail has: the panel's width, and no end
-// to its rows, since the panel scrolls.
-func (m Model) detailSize() (w, h int) {
-	return m.kvWidth(), 1 << 30
 }
 
 func clip(lines []string, w, h int) string {
@@ -198,9 +192,9 @@ func (m Model) stampLines(head string, t time.Time, indent, w int) []string {
 	return []string{head, strings.Repeat(" ", indent) + stamp}
 }
 
-// otherTupleRows lists the other tuples on key's object in room lines, in the
-// order the drawing has them, or nothing when not even one row fits.
-func (m Model) otherTupleRows(key openfga.TupleKey, w, room int) []string {
+// otherTupleRows lists the other tuples on key's object, in the order the
+// drawing has them.
+func (m Model) otherTupleRows(key openfga.TupleKey, w int) []string {
 	out := []string{"", paneHeading(objectHeading)}
 	object := viz.Bold(style.TupleObject, ansi.Truncate(safeText(key.Object), max(w, 1), "…"))
 	if len(objectHeading)+1+lipgloss.Width(object) <= w {
@@ -209,10 +203,6 @@ func (m Model) otherTupleRows(key openfga.TupleKey, w, room int) []string {
 		out = append(out, object)
 	}
 	out = append(out, "")
-	room -= len(out)
-	if room < 1 {
-		return nil
-	}
 	res := m.objects[key.Object]
 	switch {
 	case res == nil:
@@ -224,26 +214,13 @@ func (m Model) otherTupleRows(key openfga.TupleKey, w, room int) []string {
 	others := slices.DeleteFunc(slices.Clone(res.tuples), func(t openfga.Tuple) bool {
 		return t.Key.User == key.User && t.Key.Relation == key.Relation && t.Key.Object == key.Object
 	})
-	if len(others) > 0 {
-		room-- // the names over the rows
-	}
-	shown, tail := len(others), ""
-	if res.more || shown > room {
-		shown = min(shown, max(room-1, 0))
-		tail = "and more"
-		if !res.more {
-			tail = "and " + itoa(len(others)-shown) + " more"
-		}
-		if shown == 0 && len(others) > 0 {
-			return nil
-		}
-	} else if shown == 0 {
+	if len(others) == 0 && !res.more {
 		return append(out, style.Faint.Render("none"))
 	}
 
 	const userName, relName, gap = "User", "Relation", 3
 	userW, relW := len(userName), len(relName)
-	for _, t := range others[:shown] {
+	for _, t := range others {
 		userW = max(userW, lipgloss.Width(safeText(t.Key.User)))
 		relW = max(relW, lipgloss.Width(safeText(t.Key.Relation)))
 	}
@@ -258,14 +235,14 @@ func (m Model) otherTupleRows(key openfga.TupleKey, w, room int) []string {
 		return m.tupleLink(k, user, style.TupleUser,
 			strings.Repeat(" ", userW-lipgloss.Width(user)+gap)+viz.Fg(style.TupleRelation, safeText(k.Relation)))
 	}
-	if shown > 0 {
+	if len(others) > 0 {
 		out = append(out, row(userName, relName, style.Muted, style.Muted))
 	}
-	for _, t := range others[:shown] {
+	for _, t := range others {
 		out = append(out, link(t.Key))
 	}
-	if tail != "" {
-		out = append(out, style.Faint.Render(tail))
+	if res.more {
+		out = append(out, style.Faint.Render("and more"))
 	}
 	return out
 }

@@ -198,7 +198,7 @@ func TestSectionSwitchShowsContentImmediately(t *testing.T) {
 	if later := mod.sectionBody(); later != first {
 		t.Fatal("first frame after a switch must already equal the settled frame")
 	}
-	if l, _ := mod.sectionList(); l != nil && !strings.Contains(ansi.Strip(l.View()), ansi.Strip(strings.SplitN(l.View(), "\n", 2)[0])) {
+	if l := mod.sectionList(); l != nil && !strings.Contains(ansi.Strip(l.View()), ansi.Strip(strings.SplitN(l.View(), "\n", 2)[0])) {
 		t.Fatal("list rows must be drawn")
 	}
 }

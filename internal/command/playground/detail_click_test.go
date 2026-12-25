@@ -55,7 +55,11 @@ func TestMouseOverTheDetailLeavesTheListAlone(t *testing.T) {
 	for name, sec := range listSections {
 		t.Run(name, func(t *testing.T) {
 			m := sectionOf(twoRowsEach(t, 150), sec)
-			lst, off := m.sectionList()
+			lst := m.sectionList()
+			off := 0 // the rows above the list
+			if sec == secAssertions && m.assertHasResults() {
+				off = 1
+			}
 			bx, by := m.sh.MainBodyOrigin()
 			w, _ := m.contentSize()
 			mw, _ := m.sh.MainSize()

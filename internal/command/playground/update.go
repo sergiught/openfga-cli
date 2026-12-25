@@ -171,7 +171,7 @@ func (m *Model) playTransitions(before motionSnapshot) tea.Cmd {
 	if now.toasts > before.toasts {
 		cmds = append(cmds, m.clock.Play("toast", toastSlide))
 	}
-	if l, _ := m.sectionList(); l != nil {
+	if l := m.sectionList(); l != nil {
 		if from, ok := l.TakeMove(); ok && motion.Enabled() {
 			l.SetMotion(0, from)
 			cmds = append(cmds, m.clock.Play("trail", trailFade))
@@ -1254,28 +1254,21 @@ func (m *Model) toastErr(label string, err error) tea.Cmd {
 	return m.toasts.Push(toast.Error, detail)
 }
 
-// handleWheel routes mouse-wheel scrolling to the active scrollable pane: the
-// model graph and the resolution tree. Other panes (short lists) ignore it.
-// sectionList returns the current section's primary list (or nil) and the number
-// of body rows rendered above it, for mouse row hit-testing.
-func (m Model) sectionList() (*list.List, int) {
+// sectionList returns the current section's primary list, or nil.
+func (m Model) sectionList() *list.List {
 	switch m.section {
 	case secProfiles:
-		return m.profilesList, 0
+		return m.profilesList
 	case secStores:
-		return m.storesList, 0
+		return m.storesList
 	case secTuples:
-		return m.tuplesList, 0
+		return m.tuplesList
 	case secChanges:
-		return m.changesList, 0
+		return m.changesList
 	case secAssertions:
-		off := 0
-		if m.assertHasResults() {
-			off = 1
-		}
-		return m.assertionsList, off
+		return m.assertionsList
 	}
-	return nil, 0
+	return nil
 }
 
 // keyMsg builds the key press a token names, so that a press on a hint goes

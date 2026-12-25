@@ -70,7 +70,7 @@ func (m Model) viewString() string {
 	m.sh.SetMainFilter(nil)
 	m.sh.SetMainHints()
 	m.sh.SetMainActions(m.titleButtons())
-	if lst, _ := m.sectionList(); lst != nil && !m.detailShown() {
+	if lst := m.sectionList(); lst != nil && !m.detailShown() {
 		if len(lst.Model.Items()) > 0 {
 			m.sh.SetMainFilter(lst.FilterView)
 			m.sh.SetMainHints("f") // the field itself names "/"
@@ -368,7 +368,7 @@ func (m Model) emptyState(icon, title, hint string) string {
 }
 
 // findHidesAllHint explains an empty pane that holds rows: the "/" filter is
-// hiding them. The list names the applied term in its own title bar, but this
+// hiding them. The section's heading names the applied term, but this
 // branch replaces the list entirely, so the pane would otherwise be blank.
 func findHidesAllHint(rows int) string {
 	// Lead with the remedy: at 80 columns the other order clipped exactly the
