@@ -22,6 +22,7 @@ type Item struct {
 	Desc  string
 	Value string
 	Group string
+	Key   string // stands at the right edge of a menu's row
 }
 
 // Picker holds the rows and the cursor.
@@ -38,6 +39,7 @@ type Picker struct {
 	last  int    // the lowest top that window allowed
 	total int    // lines that window is cut from
 	held  bool   // the window stays at top instead of following the cursor
+	menu  bool   // rows are drawn as a command menu's
 }
 
 // SetName makes every row of the view a region, "row:<name>:<n>".
@@ -169,8 +171,17 @@ func (p *Picker) mark(width int, lines []string, items []int) {
 func (p *Picker) lines(width int) (lines []string, items []int) {
 	for i, it := range p.items {
 		if it.Group != "" && (i == 0 || p.items[i-1].Group != it.Group) {
-			lines = append(lines, lipgloss.NewStyle().Foreground(style.Faintc).Render(Clamp(it.Group, width)))
+			head := it.Group
+			if p.menu {
+				head = strings.ToUpper(head)
+			}
+			lines = append(lines, lipgloss.NewStyle().Foreground(style.Faintc).Render(Clamp(head, width)))
 			items = append(items, -1)
+		}
+		if p.menu {
+			lines = append(lines, menuRow(it, i == p.cursor, width))
+			items = append(items, i)
+			continue
 		}
 		// A title wider than the row wraps under its own first word, not at
 		// column 0 where it would read as a row of its own.

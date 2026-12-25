@@ -59,19 +59,19 @@ func (w *workspace) openPalette() tea.Cmd {
 
 func (w *workspace) paletteRows() []paletteRow {
 	var rows []paletteRow
-	add := func(group, title, value, words string) {
+	add := func(group, title, key, value, words string) {
 		rows = append(rows, paletteRow{
-			item:  picker.Item{Group: group, Title: title, Value: value},
+			item:  picker.Item{Group: group, Title: title, Key: key, Value: value},
 			words: strings.ToLower(title + " " + words),
 		})
 	}
 	for _, a := range w.paneActions() {
-		add(paneNames[w.active], a.name+"  "+style.Faint.Render(shortcut(a.key)), "key:"+a.key, a.name+" "+a.words+" "+a.key)
+		add(paneNames[w.active], a.name, shortcut(a.key), "key:"+a.key, a.name+" "+a.words+" "+a.key)
 	}
 	for p := range paneCount {
 		if p != w.active {
 			n := strconv.Itoa(int(p) + 1)
-			add("Go to", paneNames[p]+"  "+style.Faint.Render(n), "nav:"+strconv.Itoa(int(p)), paneNames[p])
+			add("Go to", paneNames[p], n, "nav:"+strconv.Itoa(int(p)), paneNames[p])
 		}
 	}
 	if w.loadErr == nil {
@@ -80,7 +80,7 @@ func (w *workspace) paletteRows() []paletteRow {
 			if name == "" {
 				name = "rule " + strconv.Itoa(i+1)
 			}
-			add("Rules in the file", name, "rule:"+strconv.Itoa(i), name)
+			add("Rules in the file", name, "", "rule:"+strconv.Itoa(i), name)
 		}
 	}
 	return rows
@@ -208,9 +208,9 @@ func (w *workspace) drawPalette() {
 	mw, mh := w.sh.MenuSize()
 	w.pal.input.SetWidth(max(w.width-16, 1))
 	w.sh.SetCommandBar(shell.CommandBar{Typing: true, Input: w.pal.input.View(), Key: "esc"})
-	w.pal.pick.Note = ""
+	note := ""
 	if w.pal.pick.Len() == 0 {
-		w.pal.pick.Note = "nothing matches"
+		note = "nothing matches"
 	}
-	w.sh.SetMenu(w.pal.shown.Draw(w.pal.pick, mw, mh))
+	w.sh.SetMenu(picker.Menu(&w.pal.shown, w.pal.pick, "Go to or run", note, mw, w.height/2, mh))
 }

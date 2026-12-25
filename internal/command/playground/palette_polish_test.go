@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -20,15 +21,14 @@ func paletteModel(t *testing.T, h int) tea.Model {
 
 func TestPaletteShowsEightRowsAtHeight40(t *testing.T) {
 	m := paletteModel(t, 40).(Model)
-	plain := stripANSIView(m.viewString())
 	rows := 0
-	for _, name := range sectionNames {
-		if strings.Contains(plain, name) {
+	for _, id := range regionIDs(m) {
+		if strings.HasPrefix(id, "row:palette:") {
 			rows++
 		}
 	}
 	if rows < 8 {
-		t.Fatalf("palette shows %d sections at height 40, want >= 8:\n%s", rows, plain)
+		t.Fatalf("palette shows %d rows at height 40, want >= 8:\n%s", rows, seen(m))
 	}
 }
 
@@ -41,10 +41,10 @@ func TestPaletteFiltersWhileTypingWithoutSlash(t *testing.T) {
 	if !strings.Contains(plain, "› tup") {
 		t.Errorf("the query must show on the prompt row:\n%s", plain)
 	}
-	if !strings.Contains(plain, "Tuples  4") {
+	if !regexp.MustCompile(`Tuples +4 `).MatchString(plain) {
 		t.Errorf("Tuples must match %q:\n%s", "tup", plain)
 	}
-	if strings.Contains(plain, "Profiles  1") {
+	if regexp.MustCompile(`Profiles +1 `).MatchString(plain) {
 		t.Errorf("Profiles must be filtered out:\n%s", plain)
 	}
 	m, _ = m.Update(key("enter"))

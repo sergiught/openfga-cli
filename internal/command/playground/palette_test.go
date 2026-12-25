@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -36,6 +37,7 @@ func TestPaletteListsActions(t *testing.T) {
 	m.section = secTuples
 	m.recorder = apilog.NewRecorder(apiLogHistory)
 	m.recorder.Add(sampleEntry()) // an empty log has nothing to clear
+	wbSeedDocuments(&m)           // and there are tests to run
 	have := map[string]string{}
 	for _, c := range m.paletteCommands() {
 		have[c.title] = c.keyHint
@@ -69,7 +71,7 @@ func TestPaletteShowsTheKeyBesideTheName(t *testing.T) {
 	m := openPalette(t)
 	m.section = secTuples
 	m.openPalette()
-	if v := stripANSIView(m.viewString()); !strings.Contains(v, "Delete the tuple  d") {
+	if v := stripANSIView(m.viewString()); !regexp.MustCompile(`Delete the tuple +d `).MatchString(v) {
 		t.Fatalf("no key beside the name:\n%s", v)
 	}
 }

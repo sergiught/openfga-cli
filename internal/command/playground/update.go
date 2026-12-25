@@ -1168,6 +1168,12 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Field cursors blink via their own (non-key) messages. An active form
 		// must see every message, not just key presses, or the focused input's
 		// cursor never blinks.
+		if fetched, ok := msg.(palettePaste); ok {
+			if m.pal == nil {
+				return m, nil
+			}
+			return m.pastePalette(fetched.msg)
+		}
 		if paste, ok := msg.(tea.PasteMsg); ok && m.pal != nil {
 			return m.pastePalette(paste)
 		}

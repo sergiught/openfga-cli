@@ -31,7 +31,9 @@ func assertionActions() []action {
 		moveRows("↑↓", "move"),
 		{key: "enter", label: "run", name: "Run the assertion", words: "check", help: [2]string{"↵", "run in place"}, on: onSelected, when: hasAssertions, at: inPanel, main: true},
 		{key: "w", label: "why", name: "Why: show the assertion's resolution", words: "explain tree", help: [2]string{"w", "why: show the resolution; esc returns"}, on: onSelected, when: hasAssertions, at: inPanel},
-		{key: "t", label: "run all", title: "Run all", name: "Run all assertions", words: "check test", help: [2]string{"t", "run all"}, at: inTitle, when: hasAssertions, anywhere: hasStore},
+		{key: "t", label: "run all", title: "Run all", name: "Run all assertions", words: "check test", help: [2]string{"t", "run all"}, at: inTitle, when: hasAssertions, anywhere: func(m Model) bool {
+			return hasStore(m) && (hasAssertions(m) || !m.assertionsLoaded)
+		}},
 		{key: "a", label: "add", name: "Add assertion", words: "new create", help: [2]string{"a", "add"}, at: inTitle, main: true, when: func(m Model) bool { return hasStore(m) && m.assertionsLoaded }, anywhere: hasStore},
 		{key: "e", label: "edit", name: "Edit the assertion", words: "change", help: [2]string{"e", "edit"}, on: onSelected, when: hasAssertions, at: inPanel},
 		{key: "d", label: "delete", name: "Delete the assertion", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, when: hasAssertions, at: inPanel, danger: true, asks: true},

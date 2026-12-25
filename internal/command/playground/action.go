@@ -115,17 +115,21 @@ func (m Model) actionsAt(p actionPlace) []action {
 			out = append(out, a)
 		}
 	}
-	rank := func(a action) int {
-		switch {
-		case a.main:
-			return 0
-		case a.danger:
-			return 100
-		}
-		return 1 + a.rank
-	}
-	slices.SortStableFunc(out, func(a, b action) int { return rank(a) - rank(b) })
+	slices.SortStableFunc(out, byUse)
 	return out
+}
+
+// byUse orders actions: the main one first, the deleting ones last.
+func byUse(a, b action) int { return a.place() - b.place() }
+
+func (a action) place() int {
+	switch {
+	case a.main:
+		return 0
+	case a.danger:
+		return 100
+	}
+	return 1 + a.rank
 }
 
 // button draws a as something to press.

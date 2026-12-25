@@ -377,3 +377,11 @@ func TestAClosedPreviewHasAButton(t *testing.T) {
 		})
 	}
 }
+
+func TestThePaletteIsATitledMenuWithItsKeysAtTheRight(t *testing.T) {
+	h := openIn(t, [2]int{150, 42}, func(*wsHarness) {})
+	h.press("ctrl+k")
+	screen := h.view()
+	assert.Contains(t, screen, "Go to or run ╱")
+	assert.Regexp(t, `Check +2 +│`, screen)
+}
