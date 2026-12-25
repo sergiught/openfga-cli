@@ -341,7 +341,7 @@ func (c *start) shownList() *uilist.List { return c.list }
 func (c *start) Keys() []string {
 	if c.filtering() {
 		// o types a letter here, enter keeps the filter and esc clears it.
-		return []string{"↵ accept filter", "esc clear filter"}
+		return listKeys(c.list, nil)
 	}
 	if c.list.FilterApplied() {
 		return []string{"↑↓ move", "↵ open", "o browse", "/ filter", "esc clear filter"}

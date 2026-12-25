@@ -314,7 +314,7 @@ func (w *workspace) pressStack(p pane, h hit.Hit) tea.Cmd {
 	res, cmd, out := st.Press(h)
 	done := w.finish(p, cmd, out)
 	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
-	if accept {
+	if accept && st.FilterTyping() { // the press may have closed a blank filter
 		done = tea.Batch(done, w.key(enter))
 	}
 	if res != ClickAgain {

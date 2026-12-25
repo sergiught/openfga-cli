@@ -9,6 +9,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 )
@@ -359,4 +361,23 @@ func TestSelectingAnotherRowEndsAWheeledView(t *testing.T) {
 	if got := shown(t, l); !slices.Contains(got, "25") {
 		t.Fatalf("view shows %v", got)
 	}
+}
+
+// With nothing typed the filter narrows nothing and draws no selection, so a
+// press or enter closes it.
+func TestBlankFilterClosesOnAPressOrEnter(t *testing.T) {
+	for _, n := range []int{0, 2} {
+		l := oneLine(t, 5, 30, 8)
+		l.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+		require.True(t, l.SettingFilter())
+		assert.Equal(t, PressMoved, l.Press(press(t, l.View(), n)), "row %d does not open on the press that closes the filter", n)
+		assert.False(t, l.SettingFilter())
+		assert.Equal(t, fmt.Sprintf("item%02d", n), selectedID(t, l))
+	}
+
+	l := oneLine(t, 5, 30, 8)
+	l.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+	l.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	assert.False(t, l.SettingFilter())
+	assert.Equal(t, "item00", selectedID(t, l))
 }

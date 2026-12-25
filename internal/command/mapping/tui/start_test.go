@@ -490,7 +490,7 @@ func TestStartFooterListsItsKeys(t *testing.T) {
 func TestStartFooterFollowsTheFilter(t *testing.T) {
 	h := newStartHarness(t, nil)
 	normal := strings.Join(h.s.st.Keys(), "|")
-	h.press("/")
+	h.press("/", "n")
 	keys := strings.Join(h.s.st.Keys(), "|")
 	if strings.Contains(keys, "o browse") || strings.Contains(keys, "esc quit") ||
 		!strings.Contains(keys, "↵ accept filter") || !strings.Contains(keys, "esc clear filter") {

@@ -906,6 +906,10 @@ func TestEveryHintOnScreenPressesAKey(t *testing.T) {
 				if k == "?" && !typed.w.help {
 					typed.w.openHelp()
 				} else {
+					// A press elsewhere closes a filter with nothing typed.
+					if name == "filtering" && k != "esc" {
+						typed.press("enter")
+					}
 					typed.send(hintKey(k))
 				}
 				got, want := screen(pressed), screen(typed)
@@ -1162,4 +1166,17 @@ func TestAShortHeadingDropsAListsExplanation(t *testing.T) {
 		require.NotEmpty(t, help)
 		assert.Contains(t, flat(f.view()), flat(strings.Fields(help)[0]), "%v", size)
 	}
+}
+
+// A filter with nothing typed draws no selection: a press on a row closes it
+// and selects the row, or chooses it where one click chooses.
+func TestPressingARowUnderABlankFilter(t *testing.T) {
+	h := loadedWs(t, twoRules)
+	h.press("/")
+	assert.NotContains(t, footerKeys(h), "↵ accept filter")
+	h.clickID("row:rules:1")
+	assert.False(t, h.w.typing())
+	assert.Equal(t, 1, h.w.stacks[paneRules].Depth(), "the first press only selects")
+	h.clickID("row:rules:1")
+	assert.Equal(t, 2, h.w.stacks[paneRules].Depth(), "the second opens")
 }

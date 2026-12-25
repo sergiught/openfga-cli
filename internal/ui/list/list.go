@@ -517,6 +517,9 @@ func (l *List) DropPageKeys(drop ...string) {
 // SettingFilter reports whether the user is currently typing a filter.
 func (l *List) SettingFilter() bool { return l.Model.SettingFilter() }
 
+// blankFilter is a filter opened with nothing typed in it yet.
+func (l *List) blankFilter() bool { return l.SettingFilter() && l.Model.FilterValue() == "" }
+
 // FilterApplied reports whether an accepted "/" filter is narrowing the rows.
 func (l *List) FilterApplied() bool { return l.Model.FilterState() == list.FilterApplied }
 
@@ -599,9 +602,16 @@ func (l *List) Press(h hit.Hit) Pressed {
 		return PressNone
 	}
 	at := nearest(l.Model.VisibleItems(), l.drawn[n], l.drawnAt+n)
-	switch {
-	case at < 0 || l.drawn[n].Heading: // a heading is not a choice
+	if at < 0 || l.drawn[n].Heading { // a heading is not a choice
 		return PressNone
+	}
+	if l.blankFilter() {
+		// It draws no selection, so the press closes it, and only selects.
+		l.ResetFilter()
+		l.SelectIndex(at)
+		return PressMoved
+	}
+	switch {
 	case at != l.Model.Index():
 		l.SelectIndex(at)
 		return PressMoved
@@ -824,8 +834,13 @@ func sized(line string, width int) string {
 func (l *List) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	before := l.Model.Index()
-	if _, ok := msg.(tea.KeyPressMsg); ok {
+	if k, ok := msg.(tea.KeyPressMsg); ok {
 		l.follow = true // even a key that cannot move it shows the selection
+		// bubbles ignores enter here: there is nothing to accept.
+		if k.String() == "enter" && l.blankFilter() {
+			l.ResetFilter()
+			return nil
+		}
 	}
 	l.Model, cmd = l.Model.Update(msg)
 	l.noteMove(before)

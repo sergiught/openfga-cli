@@ -40,7 +40,7 @@ func wantNoKeys(t *testing.T, label string, got []string, bad ...string) {
 
 func TestRulesFilterTypingFooter(t *testing.T) {
 	h := loadedWs(t, twoRules)
-	h.press("/")
+	h.press("/", "m")
 	if !h.w.typing() {
 		t.Fatal("fixture: / did not start the filter")
 	}
@@ -51,7 +51,7 @@ func TestRulesFilterTypingFooter(t *testing.T) {
 
 func TestTestsFilterTypingFooter(t *testing.T) {
 	h := loadedWs(t, twoRules)
-	h.press("3", "/")
+	h.press("3", "/", "m")
 	if !h.w.typing() || h.w.active != paneTests {
 		t.Fatalf("fixture: typing %v, active %d", h.w.typing(), h.w.active)
 	}
