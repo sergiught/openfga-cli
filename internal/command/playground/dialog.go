@@ -68,6 +68,12 @@ func (m Model) asks() bool {
 	return false
 }
 
+// writeButtons are the write dialog's, before anything disables one. Their
+// labels alone say how many rows they take.
+func writeButtons() []widget.Button {
+	return []widget.Button{{ID: "type:y", Label: "Write", Main: true}, {ID: "type:esc", Label: "Cancel"}}
+}
+
 // dialogButtons are the open dialog's buttons in tab order, the way out last.
 // A button's region is the key it stands for.
 func (m Model) dialogButtons() []widget.Button {
@@ -87,9 +93,9 @@ func (m Model) dialogButtons() []widget.Button {
 		b.Main = true
 		bs = []widget.Button{b}
 	case "write":
-		cancel.Disabled = m.modelApplying
-		bs = pair("Write", "y")
-		bs[0].Disabled = m.modelApplying || !m.opt.canWrite()
+		bs = writeButtons()
+		bs[0].Disabled = m.modelApplying || !m.opt.canWrite() || !m.writeDialogShows()
+		bs[1].Disabled = m.modelApplying
 	case "confirm":
 		verb, _, _ := strings.Cut(m.confirm.action, " ")
 		if m.confirm.require == "" {
@@ -230,18 +236,27 @@ func (m *Model) buttonKey(msg tea.KeyPressMsg) (tea.KeyPressMsg, tea.Cmd, bool) 
 	default:
 		// On a button nothing is typed and no field is walked. A picker's list
 		// still answers, and a long question still scrolls.
-		scrolls := kind == "confirm" && slices.Contains([]string{"up", "down", "pgup", "pgdown", "home", "end"}, k)
-		if at >= 0 && !m.asks() && !scrolls && kind != "models" && kind != "history" {
+		picker := kind == "models" || kind == "history"
+		if picker && msg.Text != "" { // typing is for the list and its filter
+			return msg, m.toContent(), false
+		}
+		scrolls := kind == "confirm" && slices.Contains(scrollKeys, k)
+		if at >= 0 && !m.asks() && !scrolls && !picker {
 			return msg, nil, true
 		}
 	}
 	return msg, nil, false
 }
 
+var scrollKeys = []string{"up", "down", "pgup", "pgdown", "home", "end"}
+
 // pressButton is a press on a dialog's button or hint: its key, whatever has
 // the focus.
 func (m Model) pressButton(key string) (tea.Model, tea.Cmd) {
-	cmd := m.toContent()
+	var cmd tea.Cmd
+	if !slices.Contains(scrollKeys, key) { // scrolling leaves the focus
+		cmd = m.toContent()
+	}
 	nm, sent := m.sendKey(key)
 	return nm, tea.Batch(cmd, sent)
 }
@@ -255,8 +270,24 @@ func buttonHint(hint string) string {
 	return strings.Join(parts, " · ")
 }
 
-// formRoom is the width of a form's dialog and the body rows it has over this
-// footer. It is the wide one, so that fields can stand side by side.
+// sideBySide reports whether a form stands fields beside each other, which
+// takes the wide dialog.
+func sideBySide(kind formKind) bool {
+	return kind == formWriteTuple || kind == formTupleFilter || kind == formWriteAssertion
+}
+
+// formWidth is the width inside the dialog of a form of this kind.
+func (m Model) formWidth(kind formKind) int {
+	size := m.sh.DialogSize
+	if sideBySide(kind) {
+		size = m.sh.WideDialogSize
+	}
+	w, _ := size()
+	return w
+}
+
+// formRoom is the width of the open form's dialog and the body rows it has over
+// this footer.
 func (m Model) formRoom(footer string) (int, int) {
-	return m.sh.DialogRoom(m.dialogButtons(), footer, true)
+	return m.sh.DialogRoom(m.dialogButtons(), footer, sideBySide(m.formKind))
 }

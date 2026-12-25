@@ -310,7 +310,7 @@ func TestHelpOverlayIsCappedAndScrolls(t *testing.T) {
 		m, _ = m.Update(key("down"))
 	}
 	last := ansi.Strip(m.(Model).viewString())
-	if !strings.Contains(last, "ctrl+c") || strings.Contains(last, " more") || !strings.Contains(last, "↑↓ pgup/pgdn scroll · ? / esc / q / ↵ close") {
+	if !strings.Contains(last, "ctrl+c") || strings.Contains(last, " more") || !strings.Contains(last, "↑↓ pgup/pgdn scroll") {
 		t.Fatalf("scrolling down should reach the end of the help, footer kept, no more cue:\n%s", last)
 	}
 	if !strings.Contains(last, "╭") || !strings.Contains(last, "╰") {

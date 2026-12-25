@@ -75,7 +75,7 @@ func TestClippedDialogShowsFieldPosition(t *testing.T) {
 						t.Fatalf("form fits, yet shows %v:\n%s", got, view)
 					case sz.clipped[d.name] && (len(got) != 1 || got[0] != "field "+itoa(at)+"/"+itoa(of)):
 						t.Fatalf("want field %d/%d once, got %v:\n%s", at, of, got, view)
-					case sz.clipped[d.name] && !strings.Contains(view, got[0]+" · tab/↑↓ move"):
+					case sz.clipped[d.name] && !strings.Contains(view, got[0]+" · tab/↑↓ move") && !strings.Contains(view, got[0]+" · ←→ move"):
 						t.Fatalf("position does not lead the hint:\n%s", view)
 					}
 					if rows := dialogBoxRows(view); boxRows == 0 {

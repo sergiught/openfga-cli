@@ -78,7 +78,7 @@ func TestOverlayKeepsTheScreenVisibleBesideTheBox(t *testing.T) {
 func TestHelpShowsItsScrollKeys(t *testing.T) {
 	m := helpModel(110, 32, secTuples)
 	m.helpOpen = true
-	if b := strings.Join(boxText(m), " "); !strings.Contains(b, "scroll · ? / esc / q / ↵ close") {
+	if b := strings.Join(boxText(m), " "); !strings.Contains(b, "↑↓ pgup/pgdn scroll") {
 		t.Fatalf("help overlay names no scroll keys:\n%s", b)
 	}
 }

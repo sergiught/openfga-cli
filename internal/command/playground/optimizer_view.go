@@ -347,7 +347,14 @@ func (m Model) reviewCard(cur int) (string, string) {
 // gives the box every row its gaps would take, so the dialog spends them on
 // content instead of leaving them blank under the box.
 func (m Model) writeDialogSize() (int, int) {
-	return m.sh.DialogRoom(m.dialogButtons(), "", true)
+	return m.sh.DialogRoom(writeButtons(), "", true)
+}
+
+// writeDialogShows reports whether a row of the changes is on screen: nothing
+// is written unseen.
+func (m Model) writeDialogShows() bool {
+	_, _, diffH := m.writeDialogLayout()
+	return diffH > 0
 }
 
 // writeDialogLayout builds the write dialog's fixed lines above the diff and
@@ -399,6 +406,9 @@ func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 	if m.modelApplying {
 		head = append(head, m.spinner.View()+" writing optimized model…")
 		foot = style.Faint.Render("writing… (esc disabled)")
+	}
+	if len(head)+1+strings.Count(ansi.Wrap(foot, max(1, w), ""), "\n")+1 >= h && !m.modelApplying && o.canWrite() {
+		head, foot = append([]string{style.Warn.Render("too small to show the changes")}, head...), ""
 	}
 	// The footer wraps like a shell footer, so `esc cancel` stays readable at
 	// 40 columns, and the rows under the diff are budgeted for it.

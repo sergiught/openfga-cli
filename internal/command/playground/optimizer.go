@@ -434,7 +434,7 @@ func (m *Model) handleDialogKey(key string) tea.Cmd {
 			m.status = "model apply already in progress"
 			return nil
 		}
-		if !m.opt.canWrite() {
+		if !m.opt.canWrite() || !m.writeDialogShows() {
 			return nil
 		}
 		dsl, err := m.opt.subset.After.DSL()

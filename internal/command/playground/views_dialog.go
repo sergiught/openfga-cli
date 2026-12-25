@@ -191,48 +191,41 @@ func (m Model) helpBody() string {
 	return body
 }
 
-// helpFooter is the help overlay's pinned hint line; the shell adds its
-// " · N more" while the overlay still has lines below.
-const helpFooter = "↑↓ pgup/pgdn scroll · ? / esc / q / ↵ close"
+// helpFooter is the pinned hint line of a help that scrolls; the shell adds its
+// " · N more" while there are lines below. The Close button says how to leave.
+const helpFooter = "↑↓ pgup/pgdn scroll"
 
 // helpFooterShorter are the footers tried in turn when the long one would
 // wrap and cost the overlay a body row at the smallest widths.
-var helpFooterShorter = []string{"↑↓ scroll · esc close", "↑↓ scroll · esc", "↑↓ · esc"}
-
-// helpCloseOnly is the footer of a help that fits without scrolling: no
-// scroll keys, since they would do nothing.
-const helpCloseOnly = "? / esc / q / ↵ close"
-
-var helpCloseOnlyShorter = []string{"esc close"}
+var helpFooterShorter = []string{"↑↓ scroll", "↑↓"}
 
 // helpOverflows reports whether the help has more lines than the overlay shows.
 func (m Model) helpOverflows() bool {
-	_, h := m.sh.DialogRoom(m.dialogButtons(), helpFooter, true)
+	_, h := m.sh.DialogRoom(m.dialogButtons(), "", true)
 	return len(m.sh.DialogBodyLines(m.helpBody())) > h
 }
 
 // helpFooterText is the longest footer that stays on one row inside the
-// overlay with the shell's " · 999 more" after it. The scroll keys appear only
-// when the help overflows.
+// overlay with the shell's " · 999 more" after it, and "" when nothing is out
+// of view.
 func (m Model) helpFooterText() string {
-	long, shorter := helpFooter, helpFooterShorter
-	if m.sh != nil && !m.helpOverflows() {
-		long, shorter = helpCloseOnly, helpCloseOnlyShorter
-	}
 	if m.sh == nil {
-		return long
+		return helpFooter
+	}
+	if !m.helpOverflows() {
+		return ""
 	}
 	w, h := m.sh.WideDialogSize()
 	if h > 4 { // only the small regime trades words for a row
-		return long
+		return helpFooter
 	}
 	const more = len(" · 999 more")
-	for _, f := range append([]string{long}, shorter...) {
+	for _, f := range append([]string{helpFooter}, helpFooterShorter...) {
 		if ansi.StringWidth(icons.ASCII(f))+more <= w {
 			return f
 		}
 	}
-	return shorter[len(shorter)-1]
+	return helpFooterShorter[len(helpFooterShorter)-1]
 }
 
 // dialogContent returns the title and body for the current modal state, or
@@ -398,9 +391,26 @@ func formFooterHint(kind formKind) string {
 // more than two rows gives way to the keys that matter, so the form keeps a
 // row for its input beside an error. The other keys still work.
 func (m Model) formHint() string {
+	if m.onFormButton() {
+		return m.buttonsHint()
+	}
 	return m.formHintFor(m.form != nil && m.formKind == formWriteAssertion &&
-		m.buttonAt(m.dialogButtons()) < 0 &&
 		(m.form.FocusedLabel() == "Expect" || m.form.FocusedLabel() == contextToggle))
+}
+
+func (m Model) onFormButton() bool {
+	return m.formDialogActive() && m.buttonAt(m.dialogButtons()) >= 0
+}
+
+// buttonsHint names the keys that work with a button focused. It is only read:
+// pressing one would send its key to the field instead.
+func (m Model) buttonsHint() string {
+	if m.sh != nil {
+		if _, h := m.formRoom(""); h <= 3 {
+			return "←→ · enter · shift+tab"
+		}
+	}
+	return "←→ move · enter press · shift+tab back"
 }
 
 // formHintFor is formHint with or without the toggle key, which only the
@@ -413,7 +423,7 @@ func (m Model) formHintFor(toggle bool) string {
 	if m.sh == nil {
 		return hint
 	}
-	if _, h := m.formRoom(""); h <= 3 && m.sh.DialogFooterRows(hint) > 2 {
+	if _, h := m.formRoom(""); h <= 3 && m.footerRows(hint) > 1 {
 		return ""
 	}
 	return strings.TrimPrefix(hint, " · ")
@@ -444,11 +454,25 @@ func (m Model) dialogFooter() string {
 		at, n := m.form.Position()
 		h = strings.TrimSuffix(fieldOf(at, n)+h, " · ")
 	}
-	if h == "" && !m.formNote {
+	if h == "" && longest == "" && !m.formNote {
 		return ""
 	}
-	pad := max(m.sh.DialogFooterRows(longest)-m.sh.DialogFooterRows(h), 0)
-	return strings.Repeat("\n", pad) + style.Faint.Render(m.outsideNote(h))
+	pad := max(m.footerRows(longest)-m.footerRows(h), 0)
+	note := m.outsideNote(h)
+	switch {
+	case h == "" && !m.formNote:
+		note = " " // the row the buttons' hint will take
+	case m.onFormButton() && !m.formNote:
+		note = h
+	}
+	return strings.Repeat("\n", pad) + style.Faint.Render(note)
+}
+
+// footerRows is the rows hint takes under the open form. The shell's own count
+// is of the box last drawn, which may have had the other width.
+func (m Model) footerRows(hint string) int {
+	w, _ := m.formRoom("")
+	return strings.Count(shell.WrapHint(icons.ASCII(hint), w), "\n") + 1
 }
 
 // outsideNote is the hint line of a dialog: its pressable keys, or, after a
@@ -469,6 +493,10 @@ func (m Model) longestHint() string {
 	if m.form != nil && m.formClipped() {
 		_, n := m.form.Position()
 		hint = strings.TrimSuffix(fieldOf(n, n)+hint, " · ")
+	}
+	// The buttons' hint counts too, so the box keeps its height on them.
+	if b := m.buttonsHint(); m.sh != nil && (hint == "" || m.footerRows(b) > m.footerRows(hint)) {
+		hint = b
 	}
 	if note := m.outsideNote(""); m.formNote && len(note) > len(hint) {
 		return note

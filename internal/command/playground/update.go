@@ -1294,7 +1294,7 @@ func keyMsg(s string) tea.KeyPressMsg {
 	return k
 }
 
-func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	// Ctrl+C is the universal quit. Honor it before any overlay, form, editor,
 	// or list-filter branch below can swallow the key (in raw mode Ctrl+C
 	// arrives as a key press, not a signal), so the user is never trapped.
@@ -1345,6 +1345,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	msg, focusCmd, used := m.buttonKey(msg)
 	if used {
 		return m, focusCmd
+	}
+	if focusCmd != nil { // a button's key went on: the field still wants its cursor
+		defer func() { cmd = tea.Batch(focusCmd, cmd) }()
 	}
 
 	// The help overlay captures input until dismissed.

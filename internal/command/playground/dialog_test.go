@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -331,5 +332,104 @@ func TestTheDialogButtonsFitASmallWindow(t *testing.T) {
 		for _, b := range x.dialogButtons() {
 			assert.Contains(t, regionIDs(x), b.ID, "%s is not on screen:\n%s", b.Label, ansi.Strip(view))
 		}
+	}
+}
+
+// A field left for a button gets its cursor back with the button's key.
+func TestAButtonsKeyKeepsTheFieldsCursorBlinking(t *testing.T) {
+	m := playground(t, 120, 42)
+	nm, _ := m.enterForm(formWriteTuple)
+	m = press(t, nm.(Model), "shift+tab")
+	require.Contains(t, buttons(m), "[")
+	_, cmd := m.Update(key("esc"))
+	assert.NotNil(t, cmd)
+}
+
+func TestAFormsHintSaysWhatWorksOnAButton(t *testing.T) {
+	for _, kind := range []formKind{formWriteTuple, formCreateStore} {
+		m := playground(t, 120, 42)
+		nm, _ := m.enterForm(kind)
+		m = nm.(Model)
+		height := func(m Model) int {
+			view := strings.Split(seen(m), "\n")
+			top, bottom := 0, 0
+			for i, l := range view {
+				if strings.Contains(l, "╭") && top == 0 {
+					top = i
+				}
+				if strings.Contains(l, "╰") {
+					bottom = i
+				}
+			}
+			return bottom - top
+		}
+		field := height(m)
+		assert.NotContains(t, seen(m), "enter press", "%d", kind)
+		on := press(t, m, "shift+tab")
+		assert.Contains(t, seen(on), "←→ move · enter press · shift+tab back", "%d", kind)
+		assert.NotContains(t, seen(on), "enter next", "%d", kind)
+		assert.NotContains(t, regionIDs(on), "type:shift+tab", "%d: only read", kind)
+		assert.Equal(t, field, height(on), "%d: the box keeps its height", kind)
+	}
+}
+
+func TestAWriteDialogWithNoRoomForTheChangesWritesNothing(t *testing.T) {
+	tm, _ := writeDialog(t, referenceDSL(t), true)
+	for _, tc := range []struct {
+		h    int
+		fits bool
+	}{{10, false}, {36, true}} {
+		m := sized(t, tm.(Model), 40, tc.h)
+		assert.Equal(t, !tc.fits, strings.Contains(seen(m), "too small to show the changes"), "%d rows:\n%s", tc.h, seen(m))
+		assert.Equal(t, tc.fits, !m.dialogButtons()[0].Disabled, "%d rows", tc.h)
+		assert.Equal(t, tc.fits, slices.Contains(regionIDs(m), "type:y"), "%d rows", tc.h)
+		_, cmd := m.Update(key("y"))
+		assert.Equal(t, tc.fits, cmd != nil, "%d rows: y", tc.h)
+	}
+}
+
+func TestHelpSaysHowToCloseItOnce(t *testing.T) {
+	m := playground(t, 120, 42)
+	m.helpOpen = true
+	view := seen(m)
+	assert.Contains(t, view, "Close")
+	assert.NotContains(t, view, "? / esc / q")
+}
+
+func TestOnlyFormsWithFieldsSideBySideAreWide(t *testing.T) {
+	m := playground(t, 150, 42)
+	width := func(kind formKind) int {
+		nm, _ := m.enterForm(kind)
+		for _, l := range strings.Split(seen(nm.(Model)), "\n") {
+			if _, rest, ok := strings.Cut(l, "╭"); ok && strings.Contains(rest, "───────────────────────────────") {
+				box, _, _ := strings.Cut(rest, "╮")
+				return ansi.StringWidth(box)
+			}
+		}
+		return 0
+	}
+	narrow, wide := width(formCreateStore), width(formWriteTuple)
+	require.Positive(t, narrow)
+	assert.Less(t, narrow, wide)
+	assert.Equal(t, narrow, width(formAddProfile))
+	assert.Equal(t, wide, width(formTupleFilter))
+	assert.Equal(t, wide, width(formWriteAssertion))
+}
+
+func TestPressingAScrollHintLeavesTheButtonFocused(t *testing.T) {
+	m, _ := deleting(t, "")
+	m = press(t, m, "tab")
+	for _, k := range []string{"up", "down", "pgup", "pgdown"} {
+		nm, _ := m.press(hit.Hit{ID: "type:" + k})
+		assert.Equal(t, "[Delete] Cancel", buttons(nm.(Model)), k)
+	}
+}
+
+func TestTypingOnAPickersButtonGoesBackToTheList(t *testing.T) {
+	for _, k := range []string{"/", "m"} {
+		m := newTestModel().(Model)
+		m.section, m.modelPicking = secModel, true
+		m = press(t, press(t, press(t, m, "tab"), "tab"), k)
+		assert.Equal(t, "Load Cancel", buttons(m), k)
 	}
 }

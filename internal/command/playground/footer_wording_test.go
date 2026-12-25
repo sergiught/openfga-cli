@@ -31,7 +31,7 @@ func boxText(m Model) []string {
 }
 
 func TestHelpFooterSingleLineNoZeroMore(t *testing.T) {
-	const footer = "↑↓ pgup/pgdn scroll · ? / esc / q / ↵ close"
+	const footer = "↑↓ pgup/pgdn scroll"
 	for _, w := range []int{100, 70, 40} {
 		m := helpModel(w, 24, secModel)
 		m.helpOpen = true
