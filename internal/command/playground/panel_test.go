@@ -105,11 +105,11 @@ func TestPanelScrollsToItsLastRow(t *testing.T) {
 			sel := m.tuplesList.Model.Index()
 
 			// The wheel over the panel never moves the list.
-			m = wheelID(t, m, "panel", 500)
+			m = wheelID(t, m, "panel", 150)
 			assert.Contains(t, seen(m), "LASTROW")
 			assert.Equal(t, sel, m.tuplesList.Model.Index())
 			assert.Equal(t, m.sh.PanelMaxScroll(m.sidePanel()), m.panelOff, "the wheel stops at the end")
-			m = wheelID(t, m, "panel", -500)
+			m = wheelID(t, m, "panel", -150)
 			assert.Zero(t, m.panelOff)
 
 			// So do the keys, once the panel has them.

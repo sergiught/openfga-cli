@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -75,7 +76,7 @@ func TestAHiddenPanelCanBePressedBackOpen(t *testing.T) {
 			hidden++
 			opened := false
 			for _, id := range regionIDs(first) {
-				if clickID(t, at(), id).panelShown() {
+				if !strings.HasPrefix(id, "nav:") && clickID(t, at(), id).panelShown() {
 					opened = true
 					break
 				}
