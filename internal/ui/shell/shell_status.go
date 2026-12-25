@@ -276,9 +276,11 @@ func (s *Shell) renderStatusActions(w int) string {
 		room -= pw + 2
 	}
 	// The first action is the main one. The position gives way rather than push
-	// it out, and then it stands alone.
+	// it out, and then it stands alone. A main action that stands in the heading
+	// asks nothing of this row.
 	most := len(segs)
-	if pw > 0 && most > 0 && widths[0] > room {
+	held := most > 0 && !s.inHeading(s.actions[0])
+	if pw > 0 && held && widths[0] > room {
 		room += pw + 2
 		pos, pw, most = "", 0, 1
 	}
@@ -286,7 +288,7 @@ func (s *Shell) renderStatusActions(w int) string {
 	ew := lipgloss.Width(extra)
 	// A status text is left out rather than push the main action out. Its
 	// spinner stays if it can, so the row still shows something running.
-	fits := func(ew int) bool { return most == 0 && ew <= room || most > 0 && ew+2+widths[0] <= room }
+	fits := func(ew int) bool { return !held && ew <= room || held && ew+2+widths[0] <= room }
 	if ew > 0 && !fits(ew) {
 		extra = s.status.Spinner
 		if ew = lipgloss.Width(extra); !fits(ew) {

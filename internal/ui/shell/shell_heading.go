@@ -87,7 +87,7 @@ func (s *Shell) inHeading(a Action) bool {
 	title, listW, _, _ := s.headColumns(max(s.width-s.sideWidth()-2, 1))
 	_, n := s.titleRow(title, lipgloss.NewStyle(), listW)
 	return slices.ContainsFunc(s.mainActions[:n], func(b widget.Button) bool {
-		return b.ID == "key:"+key || b.ID == "" && b.Key == key
+		return b.Key == key || b.ID == "key:"+key
 	})
 }
 

@@ -690,7 +690,7 @@ func TestWorkspaceFooterCarriesItsActions(t *testing.T) {
 	h.press("1")
 	rows := strings.Split(plain(h.view()), "\n")
 	foot := rows[len(rows)-1]
-	for _, want := range []string{"a add", "1-4 panes", "tab next pane"} {
+	for _, want := range []string{"1-4 panes", "tab next pane"} {
 		if !strings.Contains(foot, want) {
 			t.Errorf("footer %q lacks %q", foot, want)
 		}

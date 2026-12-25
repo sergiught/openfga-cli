@@ -148,7 +148,8 @@ func TestTheEditorHasApplyAndClose(t *testing.T) {
 		m = keysIn(t, m, "x")
 		assert.Equal(t, []string{"Apply", "Close"}, titleTexts(m), "at %v", size)
 		assert.Contains(t, headingRow(t, m, "Close"), "Apply", "at %v", size)
-		assert.Contains(t, seen(m), "ctrl+s apply", "at %v", size)
+		assert.Contains(t, headingRow(t, m, "Close"), "Apply ctrl+s", "at %v", size)
+		assert.NotContains(t, seen(m), "ctrl+s apply", "the button names the key, at %v", size)
 	}
 }
 

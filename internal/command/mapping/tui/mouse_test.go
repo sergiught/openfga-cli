@@ -205,7 +205,7 @@ func TestClickOnAFinding(t *testing.T) {
 
 func TestClickOnAFooterKeyPressesIt(t *testing.T) {
 	h := narrowWs(t)
-	h.clickText("? more") // the help key, once hints are dropped
+	h.clickText("? help")
 	if !h.w.help {
 		t.Fatalf("a click on ? more:\n%s", h.view())
 	}
@@ -983,7 +983,7 @@ func TestPressingApplyAsksBeforeItWrites(t *testing.T) {
 	h := teamWs(t, store, added(3))
 	h.planned()
 	h.run()
-	h.clickID("key:a")
+	h.clickID(titleRegion + "a") // the heading has it, so the row does not
 	require.NotNil(t, h.w.overlay, "no question:\n%s", h.view())
 	assert.Zero(t, store.written())
 	h.clickID("key:y")
@@ -1132,7 +1132,8 @@ func TestTheStatusRowKeepsWhatMattersBesideTheRail(t *testing.T) {
 		foot := rows[len(rows)-1]
 		t.Logf("%v %q", size, foot)
 		assert.Contains(t, foot, "3 problems", "%v", size)
-		assert.Contains(t, foot, "a add", "%v", size)
+		assert.True(t, strings.Contains(foot, "a add") != strings.Contains(strings.Join(rows[:4], "\n"), "Add"),
+			"add is said once: %v", size)
 		assert.Regexp(t, `\? (more|help)`, foot, "%v", size)
 		assert.NotContains(t, foot, "…", "%v", size)
 		assert.NotContains(t, foot, "apply –", "%v", size)
