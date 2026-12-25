@@ -347,7 +347,7 @@ func (m *Model) wbStatus(level toast.Level, text string) tea.Cmd {
 // enter/space on a test node, which both mean the same thing. Coverage
 // occupies the same pane as the tree/detail stack (see testResultsBody), so
 // turning verbose on while coverage is showing would otherwise flip the flag
-// with no visible effect — a lying "explanation shown" toast over an
+// with no visible effect — a lying "side panel shown" toast over an
 // unchanged coverage view. Leaving coverage instead makes the explanation
 // actually appear, matching what the toast says.
 func (m *Model) toggleVerbose() tea.Cmd {
