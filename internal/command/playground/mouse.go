@@ -119,9 +119,14 @@ func (m Model) pressOwn(do string) (tea.Model, tea.Cmd) {
 	// A button whose action no key does.
 	if name, ok := strings.CutPrefix(do, "action:"); ok {
 		for _, a := range m.actions() {
-			if a.name == name && a.run != nil {
+			if a.name != name {
+				continue
+			}
+			if a.run != nil {
 				return a.run(m)
 			}
+			m.focus = shell.FocusPanel
+			return m.pressAction(a.key)
 		}
 	}
 	return m, nil
@@ -156,7 +161,8 @@ func (m Model) pressAction(tok string) (tea.Model, tea.Cmd) {
 	case tok == "enter":
 		m.focus = shell.FocusPanel
 		nm, cmd = m.descendSection()
-	case len(tok) > 1 || m.sidebarReplays(tok):
+	case len(tok) > 1 || m.sidebarReplays(tok) ||
+		slices.ContainsFunc(m.actionsAt(inPanel), func(a action) bool { return a.key == tok }):
 		nm, cmd = m.enterPanelAndReplay(tok)
 	}
 	return nm, tea.Batch(left, cmd)

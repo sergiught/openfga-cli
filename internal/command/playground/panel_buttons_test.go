@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"cmp"
 	"fmt"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // offered are the hints of the status row and of the panel's buttons in view.
@@ -136,4 +138,54 @@ func TestLongPanelTextNamesTheKeysThatScrollIt(t *testing.T) {
 		found[want] = true
 	}
 	assert.Len(t, found, 2)
+}
+
+func TestThePanelButtonsWorkWithTheFocusOnTheSidebar(t *testing.T) {
+	cl, writes := writesSent(t)
+	pressed := 0
+	for _, sec := range []section{secProfiles, secStores, secTuples, secAssertions, secTestResults} {
+		at := func(focus shell.Focus) Model {
+			m := seeded(t, sec, 150, 42)
+			m.client = cl
+			if sec == secProfiles { // the active profile cannot be deleted
+				m.cli.Config.Set("alpha", config.Profile{APIURL: "https://alpha.example"})
+				m.populateProfiles()
+				m.profilesList.SelectID("alpha")
+			}
+			m.focus = shell.FocusPanel
+			m.wb.verbose = true // Tests shows its panel only then
+			require.NotNil(t, m.sidePanel(), sectionNames[sec])
+			m.focus = focus
+			seen(m)
+			return m
+		}
+		actions := at(shell.FocusSidebar).actionsAt(inPanel)
+		require.NotEmpty(t, actions, sectionNames[sec])
+		for _, a := range actions {
+			name := sectionNames[sec] + " " + a.name
+			want := press(t, at(shell.FocusPanel), a.key)
+			got := clickID(t, at(shell.FocusSidebar), cmp.Or(a.button().ID, "key:"+a.key))
+			assert.Equal(t, seen(want), seen(got), name)
+			if a.danger {
+				assert.NotNil(t, got.confirm, name)
+			}
+			pressed++
+		}
+	}
+	assert.GreaterOrEqual(t, pressed, 15)
+	assert.Empty(t, writes())
+}
+
+func TestReloadAndViewAreOfferedWhereTheyWork(t *testing.T) {
+	empty := seeded(t, secAssertions, 150, 42)
+	empty.assertions, empty.assertOrder = nil, nil
+	empty.populateAssertions()
+	require.True(t, empty.assertionsLoaded)
+	assert.Contains(t, empty.statusKeys(), "r reload")
+
+	review := seeded(t, secModel, 150, 42)
+	require.NotEqual(t, optNone, review.opt.view)
+	assert.Contains(t, review.statusKeys(), "v graph view")
+	after := press(t, review, "v")
+	assert.Equal(t, optNone, after.opt.view)
 }

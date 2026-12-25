@@ -307,13 +307,14 @@ type Model struct {
 	apiURL        string
 
 	section    section
-	focus      shell.Focus // FocusSidebar (tab selection) or FocusPanel (right pane)
-	overFocus  shell.Focus // the focus a sidebar lying over the content took
-	compact    bool        // the side panel is hidden and rows are dense (session-only)
-	detailFull bool        // narrow windows: the side panel is over the list (esc returns)
-	panelFocus bool        // wide windows: the keys are in the side panel
-	panelOff   int         // rows the side panel is scrolled by
-	panelFor   string      // what the side panel was last about
+	focus      shell.Focus  // FocusSidebar (tab selection) or FocusPanel (right pane)
+	overFocus  shell.Focus  // the focus a sidebar lying over the content took
+	compact    bool         // the side panel is hidden and rows are dense (session-only)
+	detailFull bool         // narrow windows: the side panel is over the list (esc returns)
+	panelFocus bool         // wide windows: the keys are in the side panel
+	panelOff   int          // rows the side panel is scrolled by
+	panelFor   string       // what the side panel was last about
+	drawn      *shell.Panel // the panel of the frame being drawn
 	sh         *shell.Shell
 	version    string
 	server     string // the embedded OpenFGA server's version

@@ -57,6 +57,7 @@ func (m Model) viewString() string {
 	m.feedListFocus()
 	m.sh.SetSidebar(m.sidebarNav())
 	m.sh.SetBrand(m.version, m.server)
+	m.drawn = m.sidePanel() // built once: the hints and the frame both read it
 	title := m.mainTitle()
 	m.sh.SetMain(icons.ASCII(title), m.sectionBody())
 	m.sh.SetMainSubtitle("")
@@ -145,7 +146,7 @@ func (m Model) viewString() string {
 	m.sh.SetEntrance(entrance, entrance > 0.55 || m.clock.Linear("section") < 1)
 	m.sh.SetLogoProgress(m.clock.Linear("logo"))
 	m.sh.SetFocus(m.focus)
-	m.sh.SetPanel(m.sidePanel())
+	m.sh.SetPanel(m.drawn)
 	return m.sh.View()
 }
 

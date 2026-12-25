@@ -97,6 +97,9 @@ func (m Model) panelSize() (int, int) {
 
 // sidePanel is the panel to draw, scrolled to where it was left; nil with none.
 func (m Model) sidePanel() *shell.Panel {
+	if m.drawn != nil {
+		return m.drawn
+	}
 	build := m.ui().panel
 	if build == nil || !m.panelShown() {
 		return nil

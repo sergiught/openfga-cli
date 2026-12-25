@@ -263,7 +263,7 @@ func modelActions() []action {
 		{key: "o", label: "optimize", name: "Review the optimizations", words: "rewrite", when: func(m Model) bool { return benching(m) && hasModel(m) }, group: optGroup, help: [2]string{"o", "review optimizations"}},
 		{key: "B", label: "re-run", title: "Run again", name: "Run the benchmark again", at: inTitle, main: true, when: benching},
 		{shown: "↑↓", label: "move", when: benching},
-		{group: optGroup, help: [2]string{"v", "switch graph view (closes the optimizer)"}},
+		{key: "v", label: "graph view", name: "Switch graph view", words: "cost diagram", group: optGroup, help: [2]string{"v", "switch graph view (closes the optimizer)"}, when: func(m Model) bool { return !inEditor(m) && m.opt.view != optNone && len(m.graph.Types) > 0 }},
 		{key: "esc", label: "back to graph", name: "Back to the graph", words: "close", when: func(m Model) bool { return !inEditor(m) && m.opt.view != optNone }, group: optGroup, help: [2]string{"esc", "back to graph"}},
 	}
 }

@@ -134,7 +134,8 @@ func (a action) button() widget.Button {
 	}
 	b := widget.Button{Label: text, Key: a.key, Main: a.main, Danger: a.danger}
 	switch {
-	case a.run != nil:
+	// "key:enter" is also the sidebar's way into the section.
+	case a.run != nil || a.at == inPanel && a.key == "enter":
 		b.ID = "do:action:" + a.name
 	case a.on == onTyping:
 		b.ID = "type:" + a.key
