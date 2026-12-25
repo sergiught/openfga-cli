@@ -31,7 +31,6 @@ const (
 	overviewChangesKeep   = 100
 	overviewChangesBudget = 10
 
-	overviewMaxBars = 8
 	overviewMaxRows = 10
 	unreadable      = "could not be read"
 )
@@ -256,6 +255,11 @@ func (m Model) storeOverviewBody(s openfga.Store) string {
 	} else {
 		grown := m.clock.Progress("bars")
 		out = append(out, overviewTiles(ov, grown, w)...)
+		if ov.capped {
+			read := "only the first " + itoa(ov.tuples) + " tuples were read"
+			out = append(out, strings.Split(style.Faint.Render(ansi.Wordwrap(read, w, "")), "\n")...)
+			out = append(out, "")
+		}
 		out = append(out, overviewBarRows(ov, grown, w)...)
 		out = append(out, m.overviewChangeRows(ov, w, h-len(out))...)
 	}
@@ -285,11 +289,24 @@ func overviewTiles(ov *storeOverview, grown float64, w int) []string {
 	}
 
 	// Judged on the final numbers, so the layout holds still while they grow.
-	tileW := w / 3
-	big := tileW > len("relations")
-	for _, t := range tiles {
-		if !t.failed && lipgloss.Width(viz.BigNumber(t.final, style.Fg)[0]) >= tileW {
-			big = false
+	// Equal thirds where each number fits one, else each as wide as it needs.
+	widths, used, thirds := make([]int, len(tiles)), 0, true
+	for i, t := range tiles {
+		widths[i] = len(t.label)
+		if !t.failed {
+			widths[i] = max(widths[i], lipgloss.Width(viz.BigNumber(t.final, style.Fg)[0]))
+		}
+		used += widths[i]
+		thirds = thirds && widths[i] < w/3
+	}
+	spare := w - used
+	big := spare >= len(tiles)-1
+	for i := range widths {
+		switch {
+		case thirds:
+			widths[i] = w / 3
+		case big:
+			widths[i] += spare / (len(tiles) - 1)
 		}
 	}
 
@@ -308,7 +325,7 @@ func overviewTiles(ov *storeOverview, grown float64, w int) []string {
 	for i, t := range tiles {
 		var cell []string
 		if t.failed {
-			faint := strings.Split(ansi.Wrap(unreadable, tileW-1, ""), "\n")
+			faint := strings.Split(ansi.Wrap(unreadable, max(widths[i]-1, 1), ""), "\n")
 			for j := range 3 {
 				line := ""
 				if j < len(faint) {
@@ -321,7 +338,10 @@ func overviewTiles(ov *storeOverview, grown float64, w int) []string {
 		}
 		cell = append(cell, viz.Fg(style.Muted, t.label))
 		for j := range rows {
-			rows[j] += cell[j] + strings.Repeat(" ", max(tileW-lipgloss.Width(cell[j]), 0))
+			rows[j] += cell[j]
+			if i < len(tiles)-1 {
+				rows[j] += strings.Repeat(" ", max(widths[i]-lipgloss.Width(cell[j]), 0))
+			}
 		}
 	}
 	return append(rows, "")
@@ -351,11 +371,7 @@ func overviewBarRows(ov *storeOverview, grown float64, w int) []string {
 	}
 	nameW = min(nameW, w/2)
 	barW := max(w-nameW-len(itoa(top))-3, 1)
-	for i, t := range ov.byType {
-		if i == overviewMaxBars {
-			out = append(out, style.Faint.Render("and "+itoa(len(ov.byType)-i)+" more"))
-			break
-		}
+	for _, t := range ov.byType {
 		name := ansi.Truncate(safeText(t.name), nameW, "…")
 		name += strings.Repeat(" ", max(nameW-lipgloss.Width(name), 0))
 		bar := viz.Bar(grown*float64(t.n)/float64(top), barW)
@@ -382,11 +398,37 @@ func (m Model) overviewChangeRows(ov *storeOverview, w, room int) []string {
 	}
 	now := m.clock.Now()
 	for _, ch := range ov.feed.changes[:max(min(len(ov.feed.changes), overviewMaxRows, room-len(out)), 0)] {
-		mark, _, c := changeOp(ch.Operation)
-		when := ago(now, ch.Timestamp)
-		line := viz.Bold(c, mark) + " " + viz.Fg(style.TupleUser, safeText(ch.TupleKey.User)) + " " +
-			viz.Fg(style.TupleRelation, safeText(ch.TupleKey.Relation)) + " " + viz.Fg(style.TupleObject, safeText(ch.TupleKey.Object))
-		out = append(out, viz.Spread(ansi.Truncate(line, max(w-len(when)-1, 0), "…"), style.Faint.Render(when), w))
+		out = append(out, changeLines(ch, ago(now, ch.Timestamp), w)...)
+	}
+	return out
+}
+
+// changeLines draws one change on one line where it fits whole, else the user
+// over the relation and object, so that no name is cut.
+func changeLines(ch openfga.TupleChange, when string, w int) []string {
+	mark, _, c := changeOp(ch.Operation)
+	head := viz.Bold(c, mark) + " " + viz.Fg(style.TupleUser, safeText(ch.TupleKey.User))
+	rest := viz.Fg(style.TupleRelation, safeText(ch.TupleKey.Relation)) + " " +
+		viz.Fg(style.TupleObject, safeText(ch.TupleKey.Object))
+	age := style.Faint.Render(when)
+	fits := func(line string) bool { return lipgloss.Width(line)+1+lipgloss.Width(age) <= w }
+
+	if one := head + " " + rest; fits(one) {
+		return []string{viz.Spread(one, age, w)}
+	}
+	var out []string
+	if fits(head) {
+		out, age = []string{viz.Spread(head, age, w)}, ""
+	} else {
+		out = strings.Split(style.WrapID(head, w), "\n")
+	}
+	indent := strings.Repeat(" ", lipgloss.Width(mark)+1)
+	for _, l := range strings.Split(style.WrapID(rest, max(w-len(indent), 1)), "\n") {
+		out = append(out, indent+l)
+	}
+	// An age that found no room beside the user takes it under the rest.
+	if age != "" && fits(out[len(out)-1]) {
+		out[len(out)-1] = viz.Spread(out[len(out)-1], age, w)
 	}
 	return out
 }

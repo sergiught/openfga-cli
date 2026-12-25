@@ -26,6 +26,8 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // overviewEpoch is when the fake store's first change happened; one follows
@@ -582,6 +584,25 @@ func TestOverviewHasRoomInAWidePanel(t *testing.T) {
 	if rest, _, _ := strings.Cut(body[i+len(row):], "\n"); !strings.HasSuffix(strings.TrimSpace(rest), "ago") && strings.TrimSpace(rest) != "just now" {
 		t.Errorf("row ends %q, want its age", rest)
 	}
+}
+
+// The side panel of a 150-column window is 40 wide.
+func TestOverviewHasRoomInTheNarrowestPanel(t *testing.T) {
+	s := &overviewStub{tuples: 1_000_000, changes: 1_000_000, long: true}
+	m := overviewModel(t, s, 1)
+	m = sized(t, m, 150, 42)
+	now := overviewEpoch.Add(1_000_000 * time.Second)
+	m.clock.SetNow(func() time.Time { return now })
+	m = loaded(t, m)
+	require.LessOrEqual(t, m.kvWidth(), 40, "the narrowest panel beside a list")
+	body := overviewText(m)
+	assert.Contains(t, body, ansi.Strip(viz.BigNumber("500+", style.Fg)[1]), "big numbers")
+	assert.Contains(t, body, "only the first 500 tuples were read")
+	lines := strings.Split(body, "\n")
+	i := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "user:u999999") })
+	require.Positive(t, i, body)
+	assert.Regexp(t, `user:u999999 +(\S+ ago|just now)$`, lines[i], "the age stands beside the user")
+	assert.Equal(t, "viewer document:d142857", strings.TrimSpace(lines[i+1]), body)
 }
 
 func TestAgo(t *testing.T) {
