@@ -101,8 +101,10 @@ func (m Model) editorPane(width, height int) string {
 		if hasSel {
 			lr.selFrom, lr.selTo = selectionCols(sel, row, len(cells))
 		}
-		gutter := renderGutter(row+1, gutterW, hasDiag)
-		rows = append(rows, gutter+" "+lr.render(cells))
+		if row == cur.Row && style.Active.Name != "mono" {
+			lr.bg = style.BgRaised
+		}
+		rows = append(rows, renderGutter(row+1, gutterW, hasDiag, lr.bg)+lr.render(cells))
 	}
 
 	return strings.Join(rows, "\n")
@@ -157,16 +159,21 @@ func splitCellLines(cells []dsl.Cell) [][]dsl.Cell {
 }
 
 // renderGutter renders a line number, right-aligned in numW, prefixed by a red
-// marker on diagnostic lines (a space otherwise) so columns stay aligned.
-func renderGutter(lineNum, numW int, hasDiag bool) string {
+// marker on diagnostic lines (a space otherwise) so columns stay aligned, and
+// followed by the space before the text.
+func renderGutter(lineNum, numW int, hasDiag bool, bg color.Color) string {
 	num := strconv.Itoa(lineNum)
 	if pad := numW - len(num); pad > 0 {
 		num = strings.Repeat(" ", pad) + num
 	}
-	if hasDiag {
-		return style.Failure.Render(icons.ASCII("▸") + num)
+	st := lipgloss.NewStyle()
+	if bg != nil {
+		st = st.Background(bg)
 	}
-	return " " + lipgloss.NewStyle().Foreground(style.Muted).Render(num)
+	if hasDiag {
+		return st.Bold(true).Foreground(style.Red).Render(icons.ASCII("▸")+num) + st.Render(" ")
+	}
+	return st.Foreground(style.Faintc).Render(" "+num) + st.Render(" ")
 }
 
 // lineRender is how one buffer line is drawn: width visible columns starting
@@ -177,6 +184,7 @@ type lineRender struct {
 	cursorCol      int
 	errCol         int
 	selFrom, selTo int
+	bg             color.Color // raises the whole row; nil for none
 }
 
 // render draws cells, one column per rune, coloring each and marking the
@@ -215,8 +223,15 @@ func (lr lineRender) render(cells []dsl.Cell) string {
 		switch {
 		case lr.cursorCol >= len(cells):
 			put(lr.sgr(lr.cursorCol, nil), ' ')
+			drawn++
 		case len(cells) == 0 && lr.selFrom == 0:
 			put(lr.sgr(0, nil), ' ')
+			drawn++
+		}
+	}
+	if lr.bg != nil {
+		for ; drawn < lr.width; drawn++ {
+			put(ansi.Style{}.BackgroundColor(lr.bg).String(), ' ')
 		}
 	}
 	flush()
@@ -226,6 +241,9 @@ func (lr lineRender) render(cells []dsl.Cell) string {
 // sgr is the escape sequence for column j drawn in color fg ("" for plain).
 func (lr lineRender) sgr(j int, fg color.Color) string {
 	var st ansi.Style
+	if lr.bg != nil && j != lr.cursorCol {
+		st = st.BackgroundColor(lr.bg)
+	}
 	switch j {
 	case lr.cursorCol:
 		st = st.Reverse(true)

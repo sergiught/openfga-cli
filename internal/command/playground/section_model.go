@@ -12,11 +12,13 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 func modelUI() sectionUI {
-	return sectionUI{noun: "model", actions: modelActions, body: modelBody, wheel: modelWheel, panel: reviewPanel, keys: modelKeys}
+	return sectionUI{noun: "model", actions: modelActions, body: modelBody, wheel: modelWheel, press: modelPress, panel: reviewPanel, keys: modelKeys}
 }
 
 func modelBody(m Model, w, h int) (body string) {
@@ -48,15 +50,29 @@ func (m Model) editorBody() string {
 	w, h := m.contentSize()
 	footer := m.cappedFooter(w, h)
 	rows := m.editorViewportRows()
-	pane := m.editorPane(w, rows)
+	width := m.editorPaneWidth()
+	pane := m.editorPane(width, rows)
 	// A short buffer is padded to the viewport so the mode line stays on the
 	// bottom row whether or not a diagnostic is showing above it.
 	if n := strings.Count(pane, "\n") + 1; n < rows {
 		pane += strings.Repeat("\n", rows-n)
 	}
 	// Padded, so a press past the end of a line still lands on it.
-	pane = hit.Area("scroll:editor", lipgloss.NewStyle().Width(w).Render(pane))
+	pane = hit.Area("scroll:editor", lipgloss.NewStyle().Width(width).Render(pane))
+	if bar := widget.Scrollbar(rows, m.editor.LineCount(), m.editorTop); bar != "" {
+		pane = lipgloss.JoinHorizontal(lipgloss.Top, pane, hit.Area("scrollbar:editor", bar))
+	}
 	return pane + "\n" + strings.Join(footer, "\n")
+}
+
+// editorPaneWidth leaves the last column to the scrollbar when the buffer
+// does not fit.
+func (m Model) editorPaneWidth() int {
+	w, _ := m.contentSize()
+	if m.editor.LineCount() > m.editorViewportRows() {
+		w--
+	}
+	return w
 }
 
 // editorFooterLines builds the footer: a wrapped error (a live diagnostic, or
@@ -79,6 +95,10 @@ func (m Model) editorFooterLines(w int) []string {
 		return []string{status}
 	}
 	wrapped := style.Failure.Width(w).Render(errMsg)
+	// Only a live diagnostic says where it is.
+	if len(m.editorDiags) > 0 {
+		wrapped = hit.Mark("do:editor-error", wrapped)
+	}
 	return append(strings.Split(wrapped, "\n"), status)
 }
 
@@ -147,7 +167,9 @@ func modelWheel(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool) {
 	kind, _, _ := strings.Cut(h.ID, ":")
 	switch {
 	case m.editorOpen:
-		m.wheelEditor(rows)
+		if h.ID == "scroll:editor" || h.ID == "scrollbar:editor" {
+			m.wheelEditor(rows)
+		}
 	case kind == "list" || kind == "scrollbar" && h.ID != "scrollbar:definition":
 		return m, nil, false
 	case m.opt.view != optNone:
@@ -174,17 +196,34 @@ func (m *Model) wheelEditor(rows int) {
 	m.editorTop = m.editor.Top()
 }
 
-// pressEditor puts the DSL editor's cursor on the pressed letter.
+// dragEditor scrolls to what row y of the editor's scrollbar stands for.
+func (m *Model) dragEditor(y int) {
+	m.wheelEditor(widget.ScrollAt(y, m.editorViewportRows(), m.editor.LineCount()) - m.editorTop)
+}
+
+// pressEditor puts the DSL editor's cursor on the pressed letter, on the last
+// line below the text and at the start of a line in its number.
 func (m *Model) pressEditor(h hit.Hit) {
-	row := m.editorTop + h.Y
-	if row >= m.editor.LineCount() {
-		return
-	}
+	row := min(m.editorTop+h.Y, m.editor.LineCount()-1)
 	// A line is its number, two spaces and then the text, which scrolls
 	// sideways to keep the cursor in sight.
-	w, _ := m.contentSize()
-	col := m.editorColAt(row, h.X, w)
+	width, col := m.editorPaneWidth(), 0
+	if gutterW, _, _ := m.editorCols(width); h.X >= gutterW+2 {
+		col = m.editorColAt(row, h.X, width)
+	}
 	m.editor.SetCursor(vimedit.Pos{Row: row, Col: col})
+}
+
+// modelPress goes to the error pressed under the editor.
+func modelPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
+	if h.ID != "do:editor-error" || len(m.editorDiags) == 0 {
+		return m, nil, false
+	}
+	d := m.editorDiags[0]
+	m.focus = shell.FocusPanel
+	m.editor.SetCursor(vimedit.Pos{Row: d.Line, Col: d.Col})
+	m.reflowEditorScroll()
+	return handled(m, nil)
 }
 
 // cardID begins the region ID of a card on the diagram; its number in the
