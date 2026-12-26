@@ -62,11 +62,8 @@ func plainWords(model string, lines []string, d dsl.Diagnostic) (dsl.Diagnostic,
 		// The parser expects "]" after any item it cannot follow, closed or not.
 		if line, col, ok := openBracket(lines, d.Line, d.Col); ok && !closed(lines, line, col) {
 			// A "]" the user can see may sit in what " #" made a comment.
-			if raw := strings.Split(model, "\n"); d.Line < len(raw) {
-				if m := spacedUserset.FindStringSubmatch(raw[d.Line]); m != nil {
-					d.Msg = fmt.Sprintf(`" #" starts a comment. Write "%s#%s" with no space.`, m[1], m[2])
-					return d, true
-				}
+			if at, ok := usersetCutShort(model, line, col, d.Line); ok {
+				return at, true
 			}
 			return dsl.Diagnostic{Line: line, Col: col, Msg: `"[" is not closed.`}, true
 		}
@@ -114,6 +111,27 @@ func openBracket(lines []string, line, col int) (int, int, bool) {
 	return last[0], last[1], true
 }
 
+// usersetCutShort is the "team #member" in the "[" at line and col that made a
+// comment of the rest of its line. It reads to last, where the parser stopped,
+// which is a later line when more follows the rule.
+func usersetCutShort(model string, line, col, last int) (dsl.Diagnostic, bool) {
+	raw := strings.Split(strings.ReplaceAll(model, "\r\n", "\n"), "\n")
+	raw = raw[:min(last+1, len(raw))]
+	from := string([]rune(raw[line])[col:])
+	text := strings.Join(append([]string{from}, raw[line+1:]...), "\n")
+	m := spacedUserset.FindStringSubmatchIndex(text)
+	if m == nil {
+		return dsl.Diagnostic{}, false
+	}
+	before := strings.Split(text[:m[2]], "\n")
+	at := len([]rune(before[len(before)-1]))
+	if len(before) == 1 {
+		at += col
+	}
+	msg := fmt.Sprintf(`" #" starts a comment. Write "%s#%s" with no space.`, text[m[2]:m[3]], text[m[4]:m[5]])
+	return dsl.Diagnostic{Line: line + len(before) - 1, Col: at, Msg: msg}, true
+}
+
 // bracketEnd is what closes a "[", or shows that nothing will.
 var bracketEnd = regexp.MustCompile(`[\]\[]|(?:^|\s)(?:define|type|condition)(?:\s|$)`)
 
@@ -125,7 +143,7 @@ func closed(lines []string, line, col int) bool {
 
 var (
 	// spacedUserset is "team #member" where "team#member" was meant.
-	spacedUserset = regexp.MustCompile(`\[[^\]]*?([^\s\[\],:#]+)\s+#([\w-]+)\s*[\],]`)
+	spacedUserset = regexp.MustCompile(`^\[[^\[\]]*?([^\s\[\],:#]+)[ \t]+#([\w-]+)\s*[\],]`)
 	// itemThenSpace ends in a whole item of a "[ ]" list and the space after it.
 	itemThenSpace = regexp.MustCompile(`[\[,]\s*([^\s\[\],:#]+(?:#[^\s\[\],:#]+|:\*)?)\s+$`)
 	leadingName   = regexp.MustCompile(`^[^\s\[\],:#*]+`)

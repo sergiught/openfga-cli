@@ -74,3 +74,33 @@ func TestModelDiagnosticsLeaveAGoodModelAlone(t *testing.T) {
 		assert.Empty(t, ModelDiagnostics(model), name)
 	}
 }
+
+// The parser stops a line late when more follows the rule, so the userset has
+// to be found between the bracket and there.
+func TestModelDiagnosticsPointAtASpacedUsersetWhereverItStands(t *testing.T) {
+	for rule, at := range map[string]int{
+		"[team #member]":       1,
+		"[user, team #member]": 7,
+		"[team #member, user]": 1,
+		"[team #member] or v2": 1,
+	} {
+		for name, tc := range map[string]struct {
+			old, define string
+			line        int
+		}{
+			"middle": {"owner: [user]", "owner: ", 14},
+			"end":    {"viewer: [user] or owner", "viewer: ", 15},
+		} {
+			for eol, sep := range map[string]string{"LF": "\n", "CRLF": "\r\n"} {
+				t.Run(rule+" "+name+" "+eol, func(t *testing.T) {
+					model := strings.Replace(wordsModel, tc.old, tc.define+rule, 1)
+					d := ModelDiagnostics(strings.ReplaceAll(model, "\n", sep))
+					require.NotEmpty(t, d)
+					assert.Equal(t, `" #" starts a comment. Write "team#member" with no space.`, d[0].Msg)
+					assert.Equal(t, tc.line, d[0].Line+1)
+					assert.Equal(t, len("    define "+tc.define)+at, d[0].Col)
+				})
+			}
+		}
+	}
+}
