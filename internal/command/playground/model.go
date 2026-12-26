@@ -1394,7 +1394,17 @@ func (m *Model) refreshResVP() {
 	if m.resPathOnly {
 		tree = fga.GrantedPath(tree)
 	}
-	body := lipgloss.Wrap(style.Faint.Render("no granting path — this relation doesn't resolve to the user"), m.resVP.Width(), "")
+	none := "no granting path — this relation doesn't resolve to the user"
+	// A search that stopped short, or an allowed check, can't say there is none.
+	switch p := m.result.path; {
+	case p != nil && p.tooBig:
+		none = notFoundWords()
+	case m.resCut:
+		none = "not every branch was checked"
+	case m.result.ok:
+		none = "no path to draw here"
+	}
+	body := lipgloss.Wrap(style.Faint.Render(none), m.resVP.Width(), "")
 	if tree != nil {
 		body = fga.RenderResolution(tree, user, object, relation)
 	}

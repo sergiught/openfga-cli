@@ -110,8 +110,8 @@ func TestWideCheckAnswer(t *testing.T) {
 		msg   queryResultMsg
 		wants []string
 	}{
-		{queryResultMsg{ms: 7}, []string{"DENIED 7ms", "No path gives user:anne admin."}},
-		{queryResultMsg{ok: true, path: &accessPath{tooBig: true}}, []string{"ALLOWED", "the path is too big to draw"}},
+		{queryResultMsg{ms: 7}, []string{"DENIED 7ms", "No tuple mentions repo:x. Check the spelling."}},
+		{queryResultMsg{ok: true, path: &accessPath{tooBig: true}}, []string{"ALLOWED", "Not found within 40 checks"}},
 		{queryResultMsg{ok: true, path: &accessPath{failed: true}}, []string{"the path could not be read"}},
 		{queryResultMsg{ok: true, path: &accessPath{}}, []string{"depends on context or contextual tuples"}},
 	} {
@@ -543,14 +543,14 @@ func TestWideDeniedSaysSo(t *testing.T) {
 	} {
 		mm := m
 		c.setup(&mm)
-		if got := said(mm); !strings.Contains(got, "No path gives user:anne admin.") {
+		if got := said(mm); !strings.Contains(got, "No tuple mentions repo:x. Check the spelling.") {
 			t.Errorf("%s: denied = %q", c.name, got)
 		}
 		if keys := offered(mm); !slices.Contains(keys, c.key) {
 			t.Errorf("%s: footer %q, want %q", c.name, keys, c.key)
 		}
 	}
-	quiet := strings.TrimSuffix(viz.Fg(style.Muted, "No path gives user:anne admin."), "\x1b[m")
+	quiet := strings.TrimSuffix(viz.Fg(style.Muted, "No tuple mentions repo:x. Check the spelling."), "\x1b[m")
 	if !strings.Contains(m.queryBody(), quiet) {
 		t.Errorf("the refusal is not one quiet sentence:\n%q", m.queryBody())
 	}

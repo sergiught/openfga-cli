@@ -506,18 +506,6 @@ func (p accessPath) isTuple(q [3]string) bool {
 	return !p.borrowed && len(p.nodes) == 2 && p.nodes[1].ref == q[2] && slices.Equal(p.nodes[1].rels, q[1:2])
 }
 
-// deniedWords says that nothing grants a check, and names a relation the user
-// has on the object by a tuple of its own, when one is loaded.
-func (m Model) deniedWords(q [3]string) string {
-	words := "No path gives " + safeText(q[0]) + " " + safeText(q[1]) + "."
-	for _, t := range m.tuples {
-		if k := t.Key; k.User == q[0] && k.Object == q[2] && k.Relation != q[1] {
-			return words + " The closest is " + safeText(k.Relation) + ", written directly on the " + safeText(typeOf(q[2])) + "."
-		}
-	}
-	return words
-}
-
 // pathWords says what the drawing leaves out: that the path is one tuple, or
 // which relations of an object follow from the one a line leads to. "" when the
 // drawing says it all.
@@ -559,12 +547,12 @@ func (m Model) checkCard(w, rows int) string {
 	note := func(s string) { out = append(append(out, gap...), wrap(style.Faint, s)...) }
 	switch p := msg.path; {
 	case !msg.ok:
-		out = append(append(out, gap...), wrap(lipgloss.NewStyle().Foreground(style.Muted), m.deniedWords(msg.vals))...)
+		out = append(append(out, gap...), wrap(lipgloss.NewStyle().Foreground(style.Muted), m.denial(msg).text)...)
 	case msg.finding:
 		note("finding the path…")
 	case p == nil: // no search was made
 	case p.tooBig:
-		note("the path is too big to draw")
+		note(notFoundWords())
 	case p.failed:
 		note("the path could not be read")
 	case len(p.nodes) == 0:
@@ -601,6 +589,10 @@ func (m Model) checkCard(w, rows int) string {
 	}
 	return clip(out, w, rows)
 }
+
+// notFoundWords says that the search stopped at its limit, which is not that
+// there is no path.
+func notFoundWords() string { return "Not found within " + itoa(pathRequestCap) + " checks" }
 
 // roomyCard is the rows from which a check's drawing stands well clear of its
 // verdict.

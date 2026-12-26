@@ -89,13 +89,13 @@ func TestPathRunsAcrossWhereItFits(t *testing.T) {
 	assert.Contains(t, drawn(m, 40, 3), "3 steps not shown")
 }
 
-func TestDeniedSaysNoPath(t *testing.T) {
+func TestDeniedSaysWhy(t *testing.T) {
 	m := checked(t, 150, 42, false)
 	out := drawn(m, 120, 20)
 	assert.Contains(t, out, "DENIED")
-	assert.Contains(t, out, "No path gives user:diane reader.")
+	assert.Contains(t, out, "No tuple mentions repo:openfga/openfga.")
 	// The words stay in a few rows.
-	assert.Contains(t, drawn(m, 120, 5), "No path gives")
+	assert.Contains(t, drawn(m, 120, 5), "No tuple mentions")
 }
 
 func TestUnsureAndFailedSayItInWords(t *testing.T) {

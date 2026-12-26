@@ -555,7 +555,7 @@ func card(m Model) string { return ansi.Strip(shownAnswer(m)) }
 
 var pathLines = []string{
 	"finding the path…",
-	"the path is too big to draw",
+	"Not found within 40 checks",
 	"the path could not be read",
 	"no path to draw: the answer depends on context or contextual tuples",
 }
@@ -596,7 +596,7 @@ func TestCheckCardStates(t *testing.T) {
 	}
 
 	m, _ = send(t, m, checkResult(m, false))
-	wantCard("No path gives user:anne viewer", "ALLOWED")
+	wantCard("The check denies user:anne viewer on document:roadmap.", "ALLOWED")
 	wantCard("DENIED")
 	if m.pathCancel != nil || m.result.finding {
 		t.Error("a denied check must not search")
@@ -604,7 +604,7 @@ func TestCheckCardStates(t *testing.T) {
 
 	// The Assertions screen seeds a verdict without a search.
 	m.result = queryResultMsg{badge: true, ok: true, mode: "check", vals: m.result.vals}
-	wantCard("ALLOWED", "No path gives")
+	wantCard("ALLOWED", "The check denies")
 }
 
 func TestPathComesBackWithItsCheck(t *testing.T) {
@@ -837,7 +837,7 @@ func TestCheckCardColoursTheTuplesParts(t *testing.T) {
 	m, _ = send(t, m, checkResult(m, false))
 	_, denied, _ := strings.Cut(shownAnswer(m), "\n\n")
 	// The refusal is one quiet sentence, not a drawing.
-	want := strings.TrimSuffix(viz.Fg(style.Muted, "No path gives user:anne viewer."), "\x1b[m")
+	want := strings.TrimSuffix(viz.Fg(style.Muted, "The check denies user:anne viewer on document:roadmap."), "\x1b[m")
 	if !strings.Contains(denied, want) {
 		t.Errorf("the refusal misses %q:\n%q", want, denied)
 	}
