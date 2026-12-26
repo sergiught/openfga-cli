@@ -244,6 +244,19 @@ func (m *Model) rebaseProfileForm(current config.Profile) {
 	}
 	kept := slices.ContainsFunc(keys, func(key string) bool { return mine(key) && next[key] != now[key] })
 	switch {
+	case pair && !mine("store_id") && next["store_id"] != now["store_id"]:
+		// The store comes back for the model typed under it, not as something
+		// the person typed.
+		back := "clear their store and keep your model."
+		if next["store_id"] != "" {
+			back = "put back store " + shownValue(next["store_id"]) + " with your model."
+		}
+		if slices.ContainsFunc(keys, func(key string) bool {
+			return key != "store_id" && key != "model_id" && mine(key) && next[key] != now[key]
+		}) {
+			back = "write yours over it and " + back
+		}
+		said += " Save again to " + back
 	case len(over) > 0:
 		said += " Save again to write yours over it."
 	case kept || len(lost) == 0:

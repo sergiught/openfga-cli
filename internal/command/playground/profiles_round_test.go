@@ -255,8 +255,11 @@ func TestASecondSaveKeepsTheStoreAndModelTogether(t *testing.T) {
 	m = retype(m, 2, "01NEW")
 	m, _ = m.Update(ctrlS())
 
-	if msg := m.(Model).formErr; !strings.Contains(msg, "Store ID was changed by another program to THEIRSTORE") {
-		t.Fatalf("want the store named: %q", msg)
+	msg := m.(Model).formErr
+	for _, want := range []string{"Store ID was changed by another program to THEIRSTORE", "Save again to put back store 01STORE with your model."} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("want %q in %q", want, msg)
+		}
 	}
 	m, _ = m.Update(key("enter"))
 	m.Update(ctrlS())
