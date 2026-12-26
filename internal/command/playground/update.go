@@ -431,13 +431,12 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.loadErr[secModel] = msg.err
-			var cmd tea.Cmd
-			// A load that asked for another version says which, and that
-			// the screen did not move.
+			cmd := m.toastLoad(msg.err)
+			// A load that asked for another version says which, and that the
+			// screen did not move. r reads again what is on screen, so the toast
+			// gives the server's words and offers no retry.
 			if m.modelLoaded && msg.modelID != "" && msg.modelID != m.modelID {
-				cmd = m.toastErr("Could not open the "+versionName(msg.modelID)+"; the one before is still open", msg.err)
-			} else {
-				cmd = m.toastLoad(msg.err)
+				cmd = m.toastReason(loadToast, "Could not open the "+versionName(msg.modelID)+"; the one before is still open", msg.err, m.failReason(msg.err))
 			}
 			// A version that is on screen stays there: the one that could
 			// not be read has not replaced it. A store just found deleted is

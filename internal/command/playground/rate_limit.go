@@ -31,6 +31,8 @@ func (m *Model) noteRateLimit() tea.Cmd {
 		switch {
 		case e.Status == 0 || urlOrigin(e.URL) != api:
 		case e.Status == http.StatusTooManyRequests:
+			// Turned away is still an answer.
+			m.answered = true
 			m.rateLimitedUntil = m.clock.Now().Add(m.retryWait(e.RespHeaders.Get("Retry-After")))
 		default:
 			m.rateLimitedUntil = time.Time{}
