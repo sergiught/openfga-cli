@@ -90,7 +90,7 @@ type applyView struct {
 	done      int      // the events behind the running line, of total
 	total     int
 	// earlier is the record of the runs that did not finish on a store since
-	// left, each headed by it. Nothing clears it.
+	// left, each headed by it, until a run on that store goes through.
 	earlier  []pastRun
 	applying bool   // events are being sent: the keys that would change them are refused
 	outcome  string // ✓ or ✗ after an apply, until the next plan
@@ -98,16 +98,18 @@ type applyView struct {
 
 // pastRun is how an apply on another store ended.
 type pastRun struct {
+	store  string   // its ID
 	report []string // headed by the store
 	how    []string // as resumeHow
 }
 
-// leaveStore puts the report of a run on store away from the one now chosen:
-// its lines and command stay, and r, which would write to the new one, goes.
-func (c *applyView) leaveStore(store string) {
+// leaveStore puts the report of a run on the store id away from the one now
+// chosen: its lines and command stay, and r, which would write to the new one,
+// goes. label names the store in the heading.
+func (c *applyView) leaveStore(id, label string) {
 	if len(c.report) > 0 {
 		c.earlier = append(c.earlier, pastRun{
-			report: append([]string{"Run on store " + store}, c.report...), how: c.resumeHow})
+			store: id, report: append([]string{"Run on store " + label}, c.report...), how: c.resumeHow})
 	}
 	c.clearResume()
 }
@@ -289,6 +291,11 @@ func (c *applyView) below(width int) []string {
 	}
 	c.addEarlier(&rows, width)
 	return rows
+}
+
+// forgetRuns drops the records of the store id.
+func (c *applyView) forgetRuns(id string) {
+	c.earlier = slices.DeleteFunc(c.earlier, func(run pastRun) bool { return run.store == id })
 }
 
 // addEarlier puts the earlier runs under what rows already shows.

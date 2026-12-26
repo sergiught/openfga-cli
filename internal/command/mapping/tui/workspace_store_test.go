@@ -305,3 +305,27 @@ func TestTheModelIDHintListsTheChosenStoresModels(t *testing.T) {
 		t.Fatalf("hint:\n%s", body)
 	}
 }
+
+// The record is of a run left unfinished. One that later goes through on that
+// store ends it; one on another store does not.
+func TestASuccessfulRunReplacesItsStoresRecord(t *testing.T) {
+	h := failedAtThree(t, &fakeStore{}, added(4))
+	stores := storeChoices(&fakeStore{}, nil, twoStores...)
+	h.w.opts.Stores, h.w.opts.UseStore = stores.Stores, stores.UseStore
+	h.resize(130, 40)
+	apply := func(key string, recorded bool) {
+		t.Helper()
+		choose(h)
+		h.press(key, "enter")
+		h.run()
+		h.planned()
+		h.confirmApply()
+		h.settleApply()
+		below := flat(strings.Join(h.w.apply.below(0), "\n"))
+		if got := strings.Contains(below, flat("Run on store")); got != recorded {
+			t.Fatalf("after %s: recorded = %v:\n%s", h.w.opts.Apply.StoreID, got, h.view())
+		}
+	}
+	apply("down", true)
+	apply("up", false)
+}

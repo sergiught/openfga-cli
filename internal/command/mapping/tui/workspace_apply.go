@@ -155,7 +155,7 @@ func (w *workspace) useStore(c storeChoice) tea.Cmd {
 		if w.storeName != "" {
 			name = style.SanitizeTerminal(w.storeName + " (" + old.StoreID + ")")
 		}
-		w.apply.leaveStore(name)
+		w.apply.leaveStore(old.StoreID, name)
 	}
 	dropped := w.selectionChanged("the store changed")
 	w.opts.Apply, w.opts.ApplyErr = a, ""
@@ -541,6 +541,7 @@ func (w *workspace) applyDone(msg applyDoneMsg) tea.Cmd {
 	c.setPlan(nil)
 	if msg.err == nil {
 		c.outcome = icons.I().Check
+		c.forgetRuns(w.opts.Apply.StoreID)
 		return w.done(mapping.SentLine(p.plan, w.storeLabel()))
 	}
 	c.outcome = icons.I().Cross
