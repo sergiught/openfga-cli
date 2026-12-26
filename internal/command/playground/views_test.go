@@ -729,6 +729,7 @@ func TestSectionSubtitleShownOnWideTitleRow(t *testing.T) {
 		t.Errorf("Model subtitle missing with nothing to count:\n%s", v)
 	}
 	nm, _ = nm.Update(key("6"))
+	nm, _ = nm.Update(key("esc")) // the section opens typing
 	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Tuple Queries  ask who can access what") {
 		t.Errorf("Tuple Queries subtitle missing at 200:\n%s", v)
 	}
@@ -741,6 +742,7 @@ func TestSectionSubtitleShownOnWideTitleRow(t *testing.T) {
 		t.Errorf("Tuple Queries subtitle = %q, want the plain-language line, not the mode strip's words", got)
 	}
 	nm, _ = nm.Update(key("6"))
+	nm, _ = nm.Update(key("esc")) // the section opens typing
 	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Tuple Queries  ask who can access what") {
 		t.Errorf("Tuple Queries subtitle missing:\n%s", v)
 	}

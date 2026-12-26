@@ -20,6 +20,7 @@ func queryModel(t *testing.T) tea.Model {
 	t.Helper()
 	configtest.Isolate(t)
 	m, _ := newTestModel().Update(key("6"))
+	m, _ = m.Update(key("esc")) // the section opens typing; these start at rest
 	return m
 }
 

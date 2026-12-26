@@ -121,12 +121,12 @@ func TestEnterGoesThroughOpenContextFields(t *testing.T) {
 	if h := footer(m); !strings.Contains(h, "↵ run") {
 		t.Fatalf("last context field: footer = %s", h)
 	}
-	if m, _ = pressCmd(m, "enter"); !sent(m) || m.editing {
+	if m, _ = pressCmd(m, "enter"); !sent(m) || !m.editing {
 		t.Fatalf("last context field: sent=%v editing=%v", sent(m), m.editing)
 	}
 }
 
-func TestARunLetsGoOfTheFields(t *testing.T) {
+func TestARunFromAFieldStaysThere(t *testing.T) {
 	for _, k := range []string{"enter", "ctrl+s", "ctrl+enter"} {
 		m := queryAt(t, 100, 30, false, fullQuery...)
 		m.qform.FocusIndex(2)
@@ -136,7 +136,7 @@ func TestARunLetsGoOfTheFields(t *testing.T) {
 		}
 		tm, _ := m.Update(press)
 		m = tm.(Model)
-		if !sent(m) || m.editing || hasCursor(m.qform.View()) {
+		if !sent(m) || !m.editing || !hasCursor(m.qform.View()) {
 			t.Fatalf("%s: sent=%v editing=%v cursor=%v", k, sent(m), m.editing, hasCursor(m.qform.View()))
 		}
 		if got := m.qform.Values()[:3]; !slices.Equal(got, fullQuery) {
@@ -147,7 +147,7 @@ func TestARunLetsGoOfTheFields(t *testing.T) {
 
 func TestKeysWhileAQueryRuns(t *testing.T) {
 	// A second run, so there is an earlier answer that "w" must not explain.
-	m := checkAnswer(runCheck(t), false, nil)
+	m := press(t, checkAnswer(runCheck(t), false, nil), "esc")
 	m, _ = pressCmd(m, "ctrl+s")
 	if h := footer(m); strings.Contains(h, "why") {
 		t.Fatalf("why offered while the query runs: %s", h)
@@ -168,7 +168,7 @@ func TestKeysWhileAQueryRuns(t *testing.T) {
 }
 
 func TestWAfterACheck(t *testing.T) {
-	m := checkAnswer(runCheck(t), false, nil)
+	m := press(t, checkAnswer(runCheck(t), false, nil), "esc")
 	h := footer(m)
 	if !strings.Contains(h, "↵ edit") || !strings.Contains(h, "w why") || strings.Contains(h, "ctrl+w") {
 		t.Fatalf("after a denied check: footer = %s", h)
@@ -189,7 +189,7 @@ func TestWAfterACheck(t *testing.T) {
 
 func TestAnErrorLeavesTheFieldsAlone(t *testing.T) {
 	m := checkAnswer(runCheck(t), false, errors.New("boom-from-server"))
-	if m.editing || !strings.Contains(plainView(m), "boom-from-server") {
+	if !m.editing || !strings.Contains(plainView(m), "boom-from-server") {
 		t.Fatalf("editing=%v view:\n%s", m.editing, plainView(m))
 	}
 

@@ -469,7 +469,7 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.editing = false
 			m.qform.Blur()
 			m.beginLoad()
-			m.resFromAssert = false
+			m.resFromAssert, m.resTyped = false, true
 			why := m.startWhy(m.modelID, m.result.vals[0], m.result.vals[1], m.result.vals[2], m.result.qctx)
 			return m, why
 		}
@@ -656,12 +656,9 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// sendQuery starts mode's query and lets go of the fields, so single keys act
-// on the answer. They let go now, not when it arrives: the answer must not take
-// the keyboard from a user who has gone back to typing.
+// sendQuery starts mode's query. Whoever has the letters keeps them: a field
+// that took them away would turn the next words typed into commands.
 func (m *Model) sendQuery(mode string, vals [3]string, relations []string, qctx queryCtx) tea.Cmd {
-	m.editing = false
-	m.qform.Blur()
 	m.beginLoad()
 	m.queryGen++
 	m.resFromAssert = false
@@ -716,7 +713,9 @@ func (m Model) fillAndSend(mode string, values [3]string, qctx queryCtx) (tea.Mo
 	}
 	m.qform.SetValues(vals)
 	m.qform.FocusIndex(focus)
-	m.qform.Blur()
+	if !m.editing {
+		m.qform.Blur()
+	}
 	m.refreshQuerySuggestions()
 	var rels []string
 	if mode == "list-relations" {

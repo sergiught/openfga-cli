@@ -126,10 +126,11 @@ func TestListRelationsFormRunsAndRecordsHistory(t *testing.T) {
 	m, _ = m.Update(storesLoadedMsg{stores: []openfga.Store{{ID: "store-1", Name: "demo"}}})
 	m, _ = m.Update(modelLoadedMsg{modelID: "model-1", graph: sampleGraph()}) // document: owner, viewer
 
-	m, _ = m.Update(key("6")) // Query section (mode: check)
-	m, _ = m.Update(key("]")) // -> list-objects
-	m, _ = m.Update(key("]")) // -> list-users
-	m, _ = m.Update(key("]")) // -> list-relations
+	m, _ = m.Update(key("6"))   // Query section (mode: check)
+	m, _ = m.Update(key("esc")) // at rest
+	m, _ = m.Update(key("]"))   // -> list-objects
+	m, _ = m.Update(key("]"))   // -> list-users
+	m, _ = m.Update(key("]"))   // -> list-relations
 	if mode := queryModes[m.(Model).qmode]; mode != "list-relations" {
 		t.Fatalf("expected list-relations mode after three ], got %q", mode)
 	}
@@ -142,8 +143,7 @@ func TestListRelationsFormRunsAndRecordsHistory(t *testing.T) {
 	for _, r := range "document:roadmap" {
 		m = pump(t, m, key(string(r)))
 	}
-	m = pump(t, m, key("enter"))                                                                              // -> context toggle (last field)
-	m = pumpUntil(t, m, "the list-relations result", func(m Model) bool { return m.hasResult }, key("enter")) // submit
+	m = pumpUntil(t, m, "the list-relations result", func(m Model) bool { return m.hasResult }, key("enter")) // the last field sends
 
 	mod := m.(Model)
 	if !mod.hasResult || mod.result.err != nil {

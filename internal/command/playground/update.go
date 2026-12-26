@@ -964,6 +964,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // superseded by a newer resolution request against the same store
 		}
 		if msg.err != nil {
+			if m.resTyped && m.section == secQuery && m.focus == shell.FocusPanel {
+				m.enterQueryEdit()
+			}
 			return m, m.toastErr("resolution", msg.err)
 		}
 		m.heard(nil)
@@ -1765,7 +1768,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	// Digit section-jumps are global: the tabs advertise "[1]"–"[9]", so a
 	// digit must mean the same thing from every panel.
 	if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
-		return m.gotoSection(section(key[0] - '1'))
+		return m.openSection(section(key[0] - '1'))
 	}
 	return m.handleSectionKey(key, msg)
 }
@@ -1826,7 +1829,7 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
 		m.focus = shell.FocusPanel
-		return m.gotoSection(section(key[0] - '1'))
+		return m.openSection(section(key[0] - '1'))
 	case "enter", "right", "l":
 		m.focus = shell.FocusPanel
 		return m.descendSection()
@@ -1907,7 +1910,7 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 	// onEnterSection re-enters the query form either way, so leaving the tree
 	// up would paint it over a focused, invisible form.
 	m.showRes = false
-	m.resFromAssert = false
+	m.resFromAssert, m.resTyped = false, false
 	if to != secModel {
 		m.stopOptimizer()
 	}

@@ -215,12 +215,12 @@ The side panel has **Check**, **Copy** and **Delete** buttons. In it, the select
 | `↑` `↓` | Changes | Move selection |
 | `/` | Changes | Filter |
 | `r` | Changes | Reload |
-| `i` / `enter` | Tuple Queries | Edit the query |
-| `ctrl+s` | Tuple Queries | Run the query, from normal mode or while editing. Like `enter` on the last field, it leaves the fields, so keys such as `w` then act on the answer |
+| `i` / `enter` | Tuple Queries | Edit the query. The section opens this way, and `esc` leaves the fields; after it, a letter that is no command goes back into the field you were in |
+| `ctrl+s` | Tuple Queries | Run the query, from normal mode or while editing. It leaves the letters where they were: typed in a field, they stay there |
 | `tab` / `shift+tab` | Tuple Queries | Next / previous query mode, wrapping, when you are not editing. Every mode asks for user, relation and object in that order (list-users asks for a user type, list-objects for an object type; list-relations has no relation). Values carry over to the field with the same label, and a type field with nothing typed in it takes the type of the user or object |
 | `tab` / `shift+tab` | Tuple Queries (while editing) | Move to the next / previous field, wrapping. `tab` takes a shown completion first, with the cursor at the end of the text |
 | `↑` `↓` | Tuple Queries (while editing) | Move to the previous / next field |
-| `enter` | Tuple Queries (while editing) | Move to the next field. On the last one it runs the query and leaves the fields, so keys such as `w` then act on the answer. With the context switch off, the last one is `Object` (or `Object type`) and `↓` reaches the switch |
+| `enter` | Tuple Queries (while editing) | Move to the next field. On the last one it runs the query and stays in the field (`esc` leaves it, so keys such as `w` then act on the answer). With the context switch off, the last one is `Object` (or `Object type`) and `↓` reaches the switch |
 | `→` / `ctrl+n` / `ctrl+p` | Tuple Queries (while editing) | Fields suggest the model's types and relations. An empty field lists them faintly where you type; once you type, ghost text completes the word and a line under the field lists the matches when there is more than one. User offers the types a relation takes directly and Object the types that have relations; you can type any other. `→` at end of text accepts ghost (so does `tab` there while a ghost is shown; with no ghost `tab` moves to the next field), `ctrl+n` / `ctrl+p` cycle matches. Relation and Object narrow each other: once one is filled in, the other offers only what the model has for it. The highlighted relation names the types that have it, until the object's type is known. Mid-text `→` still moves cursor. Object ids not suggested |
 | `]` / `[` / `m` | Tuple Queries | Next / previous query mode (`m` is next). Not available while editing, where `[` and `]` type normally |
 | `↑` `↓` / `k` `j`, `pgup` `pgdn`, `g` `G` / `home` `end` | Tuple Queries | Scroll a long answer, or the recent queries. While editing, `pgup` `pgdn` do |

@@ -52,7 +52,7 @@ func clickOn(t *testing.T, m Model, text string) Model {
 // restQueryAt is Tuple Queries at rest in a window of the given size.
 func restQueryAt(t *testing.T, w, h int) Model {
 	t.Helper()
-	return press(t, sizedModel(t, w, h), "6")
+	return press(t, press(t, sizedModel(t, w, h), "6"), "esc")
 }
 
 // onField is the cell of field i's label, over where its text starts.

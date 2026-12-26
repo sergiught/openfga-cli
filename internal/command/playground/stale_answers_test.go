@@ -152,7 +152,9 @@ func TestWhyInFlightDuringATupleWriteIsIgnored(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m := answeredModel(t, 140, 38)
 			m = deliver(t, m, key("esc")) // close the open tree
-			m = deliver(t, m, key("enter"))
+			if !m.editing {               // closing a tree asked from a field goes back to it
+				m = deliver(t, m, key("enter"))
+			}
 			m.pendingLoads = 0
 			for _, k := range keys {
 				m = deliver(t, m, key(k))

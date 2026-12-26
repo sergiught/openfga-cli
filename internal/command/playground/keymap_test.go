@@ -88,8 +88,8 @@ func TestQueryWShowsWhyAndRIsInert(t *testing.T) {
 	if cmd == nil || nm.(Model).resGen != gen+1 {
 		t.Fatalf("w should fire the expand command: cmd=%v resGen %d->%d", cmd != nil, gen, nm.(Model).resGen)
 	}
-	nm, cmd = m.handleSectionKey("r", key("r"))
-	if cmd != nil || nm.(Model).resGen != gen {
+	nm, _ = m.handleSectionKey("r", key("r"))
+	if nm.(Model).resGen != gen {
 		t.Fatal("r must no longer expand the resolution")
 	}
 }

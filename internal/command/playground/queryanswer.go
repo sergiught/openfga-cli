@@ -420,10 +420,8 @@ func (m Model) pressRecent(n int) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	h := m.history[n]
-	m, left := m.leaveTyping()
 	m.focus = shell.FocusPanel
-	nm, cmd := m.rerunHistory(h)
-	return nm, tea.Batch(left, cmd)
+	return m.rerunHistory(h)
 }
 
 // answerKey scrolls the list answer, or else the recent questions, for a key that

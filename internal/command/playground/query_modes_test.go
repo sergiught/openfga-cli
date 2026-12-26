@@ -18,6 +18,7 @@ func queryModeModel(t *testing.T) Model {
 	t.Helper()
 	m := newTestModel()
 	m, _ = m.Update(key("6"))
+	m, _ = m.Update(key("esc")) // at rest
 	return m.(Model)
 }
 

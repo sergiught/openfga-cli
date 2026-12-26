@@ -114,7 +114,6 @@ func TestPressingANavRowOpensItsSection(t *testing.T) {
 func TestSectionsAreReachableWhileAQueryIsTyped(t *testing.T) {
 	m := playground(t, 150, 42)
 	m = clickID(t, m, nav(secQuery))
-	m = press(t, m, "enter")
 	require.True(t, m.editing)
 	m = press(t, m, "z")
 
@@ -446,7 +445,7 @@ func typing(t *testing.T, m Model, what string) Model {
 	t.Helper()
 	switch what {
 	case "query":
-		m = press(t, clickID(t, m, nav(secQuery)), "enter")
+		m = clickID(t, m, nav(secQuery))
 	case "filter":
 		m = press(t, clickID(t, m, nav(secTuples)), "/")
 	case "editor insert", "editor normal":
@@ -492,7 +491,7 @@ func TestKeysBelongToASidebarLyingOverTheContent(t *testing.T) {
 	}
 
 	// Over a form at rest no letter reaches the panel either.
-	m := clickID(t, playground(t, 90, 30), nav(secQuery))
+	m := press(t, clickID(t, playground(t, 90, 30), nav(secQuery)), "esc")
 	m = clickID(t, m, "sidebar")
 	for _, k := range []string{"r", "a", "e"} {
 		m = press(t, m, k)

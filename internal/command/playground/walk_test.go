@@ -89,6 +89,9 @@ func walkStates(t *testing.T) map[string]walkState {
 			m := base(t, w, h)
 			nm, _ := m.pressSection(sec)
 			m = sized(t, nm.(Model), w, h)
+			if sec == secQuery {
+				m = press(t, m, "esc") // it opens typing; these states start at rest
+			}
 			for _, f := range then {
 				m = f(t, m)
 			}

@@ -33,6 +33,9 @@ func onSectionAt(t *testing.T, sec section, w, h int, keys ...string) Model {
 	if w != 150 || h != 42 {
 		m = sized(t, m, w, h)
 	}
+	if sec == secQuery {
+		m = press(t, m, "esc") // it opens typing; these screens start at rest
+	}
 	for _, k := range keys {
 		m = press(t, m, k)
 	}

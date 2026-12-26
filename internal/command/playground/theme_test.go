@@ -58,6 +58,7 @@ func themeStates() []themeState {
 		themeState{"why tree", func(t *testing.T) Model {
 			var m tea.Model
 			m, _ = newTestModel().Update(key("6"))
+			m, _ = m.Update(key("esc")) // at rest
 			m, _ = m.Update(queryResultMsg{badge: true, ok: true, vals: [3]string{"user:anne", "viewer", "document:roadmap"}, mode: "check"})
 			// "w" starts the expand request; deliver its answer directly.
 			m, _ = m.Update(resolutionMsg{root: &fga.ResNode{Name: "document:roadmap#viewer", Op: fga.ResUnion, Children: []*fga.ResNode{
@@ -71,6 +72,7 @@ func themeStates() []themeState {
 		themeState{"query form with values and focus", func(t *testing.T) Model {
 			var m tea.Model
 			m, _ = newTestModel().Update(key("6"))
+			m, _ = m.Update(key("esc")) // at rest
 			m, _ = m.Update(key("i"))
 			for _, r := range "user:anne" {
 				m, _ = m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})

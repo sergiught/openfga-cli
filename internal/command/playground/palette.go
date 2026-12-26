@@ -223,6 +223,7 @@ func (m Model) choosePaletteRow() (tea.Model, tea.Cmd) {
 			parked, m.modeKept[0].tree = m.modeKept[0].tree, nil
 		}
 		store := m.storeID
+		before := m
 		m, left := m.leaveTyping()
 		// Leaving the form opened it, and the row's own key would close it.
 		if c.why && m.showRes {
@@ -233,7 +234,7 @@ func (m Model) choosePaletteRow() (tea.Model, tea.Cmd) {
 			mm.modeKept[0].tree = parked
 			nm = mm
 		}
-		return nm, tea.Batch(left, cmd)
+		return keepTyping(before, nm, tea.Batch(left, cmd))
 	}
 	return m, nil
 }
@@ -256,7 +257,11 @@ func (m Model) drawPalette() {
 // hook), then replays key there, the way pressing it in the panel would.
 func inSection(m Model, sec section, key string) (tea.Model, tea.Cmd) {
 	m.focus = shell.FocusPanel
-	nm, cmd := m.gotoSection(sec)
+	jump := m.gotoSection
+	if key == "" {
+		jump = m.openSection
+	}
+	nm, cmd := jump(sec)
 	mm, ok := nm.(Model)
 	if !ok {
 		return nm, cmd

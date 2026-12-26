@@ -8,19 +8,20 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
-func TestDigitJumpIntoQueryDoesNotType(t *testing.T) {
+func TestDigitJumpIntoQueryStartsTyping(t *testing.T) {
 	m := newTestModel().(Model)
 	m.storeID = "store-1"
 	m.section = secStores
 	m.focus = shell.FocusPanel
 
 	got := press(t, m, "6")
-	if got.section != secQuery || got.focus != shell.FocusPanel || got.editing {
-		t.Fatalf("after 6: section=%v focus=%v editing=%v, want query/panel/not editing", got.section, got.focus, got.editing)
+	if got.section != secQuery || got.focus != shell.FocusPanel || !got.editing {
+		t.Fatalf("after 6: section=%v focus=%v editing=%v, want query/panel/editing", got.section, got.focus, got.editing)
 	}
-	got = press(t, got, "7")
+	// Once the fields let go, the digits are sections again.
+	got = press(t, press(t, got, "esc"), "7")
 	if got.section != secAssertions {
-		t.Fatalf("after 7: section=%v, want secAssertions", got.section)
+		t.Fatalf("after esc, 7: section=%v, want secAssertions", got.section)
 	}
 
 	t.Run("descend from sidebar still edits", func(t *testing.T) {

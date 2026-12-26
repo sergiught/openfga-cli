@@ -166,6 +166,7 @@ func (m Model) pressAction(tok string) (tea.Model, tea.Cmd) {
 		}
 		m.focus = shell.FocusPanel
 	}
+	before := m
 	m, left := m.leaveTyping()
 	var nm tea.Model = m
 	var cmd tea.Cmd
@@ -183,7 +184,7 @@ func (m Model) pressAction(tok string) (tea.Model, tea.Cmd) {
 		slices.ContainsFunc(m.actionsAt(inPanel), func(a action) bool { return a.key == tok }):
 		nm, cmd = m.enterPanelAndReplay(tok)
 	}
-	return nm, tea.Batch(left, cmd)
+	return keepTyping(before, nm, tea.Batch(left, cmd))
 }
 
 // leaveTyping leaves a query field or a list filter, keeping what was typed. A
@@ -220,7 +221,7 @@ func (m Model) pressSection(to section) (tea.Model, tea.Cmd) {
 	m, left := m.leaveTyping()
 	m.closeSidebarOver()
 	m.focus = shell.FocusPanel
-	nm, cmd := m.gotoSection(to)
+	nm, cmd := m.openSection(to)
 	return nm, tea.Batch(left, cmd)
 }
 

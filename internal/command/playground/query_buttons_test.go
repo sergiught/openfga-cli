@@ -80,7 +80,7 @@ func TestQueryButtonsArePressedFromAnywhere(t *testing.T) {
 					got = press(t, got, "y")
 				}
 				if from != "sidebar" { // y and a are the panel's
-					assert.False(t, got.editing, at...)
+					assert.Equal(t, from == "a field", got.editing, at...) // letters stay where they were
 					assert.Equal(t, vals, got.qform.Values()[:len(vals)], at...)
 					assert.Contains(t, got.status, "copied", at...)
 				}
@@ -124,7 +124,7 @@ func TestQueryButtonsArePressedFromAnywhere(t *testing.T) {
 					saved = clickID(t, saved, save)
 				}
 				assert.True(t, saved.assertionsWriting, at...)
-				assert.False(t, saved.editing, at...)
+				assert.Equal(t, from == "a field", saved.editing, at...)
 				assert.Equal(t, vals, saved.qform.Values()[:len(vals)], at...)
 			}
 		}

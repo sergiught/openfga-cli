@@ -73,7 +73,7 @@ func TestHelpShowsItsScrollKeys(t *testing.T) {
 
 func TestQueryHelpListsRunStopAndTreeKeys(t *testing.T) {
 	help := ansi.Strip(helpModel(110, 32, secQuery).helpBody())
-	for _, w := range []string{"ctrl+s", "esc", "stop editing", "tree"} {
+	for _, w := range []string{"ctrl+s", "esc", "leave the fields", "tree"} {
 		if !strings.Contains(help, w) {
 			t.Errorf("Tuple Queries help lacks %q", w)
 		}

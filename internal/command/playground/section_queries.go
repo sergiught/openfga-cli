@@ -319,9 +319,10 @@ func queryActions() []action {
 		{name: "List objects", words: "query new list-objects", when: hasStore, anywhere: hasStore, run: runMode(1)},
 		{name: "List users", words: "query new list-users", when: hasStore, anywhere: hasStore, run: runMode(2)},
 		{name: "List relations", words: "query new list-relations", when: hasStore, anywhere: hasStore, run: runMode(3)},
-		{key: "ctrl+s", label: "run", name: runAction, words: "submit", help: [2]string{"ctrl+s", "run the query and free the keys (while editing too)"}, quiet: true, panelKey: true, when: queryForm, run: runQuery},
+		{key: "ctrl+s", label: "run", name: runAction, words: "submit", help: [2]string{"ctrl+s", "run the query (while editing too)"}, quiet: true, panelKey: true, when: queryForm, run: runQuery},
 		moveRows("↵", "while editing: run once every field is filled in, else next field"),
-		moveRows("esc", "stop editing (again: back to sections)"),
+		moveRows("esc", "leave the fields, so letters are commands (again: back)"),
+		moveRows("letters", "type in the fields; after esc, one that is no command goes back to them"),
 		{key: "tab", label: "mode", name: "Next query mode", words: "check expand list", help: [2]string{"tab / shift+tab", "next / previous mode; while editing: next / previous field (tab takes a shown completion first)"}, panelKey: true, when: queryForm},
 		moveRows("[ ]  m", "previous / next mode (not while editing)"),
 		moveRows("↑ ↓", "move between fields while editing"),
@@ -333,7 +334,7 @@ func queryActions() []action {
 			return queryForm(m) && m.queryWhyReady() && m.qmode == 0 && !m.assertionsWriting && m.queryPendingGen == 0
 		}},
 		{key: "H", label: "recent", name: "Recent queries", words: "history", help: [2]string{"H", "recent queries"}, when: queryForm, anywhere: hasStore},
-		{key: "y", label: "copy", name: "Copy the answer", words: "clipboard yank", help: [2]string{"y", "copy the check's tuple, or all a list found"}, quiet: true, run: onAnswer("y"), panelKey: true, when: func(m Model) bool {
+		{key: "y", label: "copy", name: "Copy the answer", words: "clipboard yank", help: [2]string{"y", "copy the check's tuple, or all a list found"}, run: onAnswer("y"), panelKey: true, when: func(m Model) bool {
 			text, _ := m.copyText()
 			return queryForm(m) && text != ""
 		}},
@@ -354,11 +355,12 @@ func treeOpen(m Model) bool { return m.showRes }
 // field being typed in first, so that the key is not typed into it.
 func onAnswer(key string) func(Model) (tea.Model, tea.Cmd) {
 	return func(m Model) (tea.Model, tea.Cmd) {
+		before := m
 		m.focus = shell.FocusPanel
 		m.editing = false
 		m.qform.Blur()
 		nm, cmd, _ := queriesKeys(m, keyMsg(key))
-		return nm, cmd
+		return keepTyping(before, nm, cmd)
 	}
 }
 
@@ -366,7 +368,8 @@ func onAnswer(key string) func(Model) (tea.Model, tea.Cmd) {
 func runQuery(m Model) (tea.Model, tea.Cmd) {
 	m.focus = shell.FocusPanel
 	var edit tea.Cmd
-	if !m.editing {
+	typing := m.editing
+	if !typing {
 		if edit = m.enterQueryEdit(); !m.editing {
 			return m, edit
 		}
@@ -374,6 +377,9 @@ func runQuery(m Model) (tea.Model, tea.Cmd) {
 	nm, cmd := m.handleQueryForm(keyMsg("ctrl+s"))
 	if mm, ok := nm.(Model); ok {
 		mm.refreshQuerySuggestions()
+		if !typing {
+			mm.letGoOnceSent(m.queryGen)
+		}
 		nm = mm
 	}
 	return nm, tea.Batch(edit, cmd)
@@ -484,9 +490,11 @@ func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if !m.editing {
 			return handled(m, nil)
 		}
+		sent := m.queryGen
 		nm, cmd := m.handleQueryForm(msg)
 		if mm, ok := nm.(Model); ok {
 			mm.refreshQuerySuggestions()
+			mm.letGoOnceSent(sent)
 			nm = mm
 		}
 		return handled(nm, tea.Batch(edit, cmd))
@@ -519,8 +527,13 @@ func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.historyPicking = true
 		return handled(m, nil)
 	default:
-		m, ok := m.answerKey(key)
-		return m, nil, ok
+		if mm, ok := m.answerKey(key); ok {
+			return handled(mm, nil)
+		}
+		if typedLetter(msg) && m.focus == shell.FocusPanel {
+			return handled(m.typeInField(msg))
+		}
+		return m, nil, false
 	}
 	return handled(m, nil)
 }

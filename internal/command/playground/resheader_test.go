@@ -159,6 +159,7 @@ func TestResolutionFooterCloseKeysClose(t *testing.T) {
 	open := func() Model {
 		m := newTestModel()
 		m, _ = m.Update(key("6"))
+		m, _ = m.Update(key("esc")) // a tree is never open over the fields
 		mm := m.(Model)
 		mm.focus = shell.FocusPanel
 		mm.showRes = true

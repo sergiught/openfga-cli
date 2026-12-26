@@ -649,7 +649,6 @@ func TestQueryFormEnterNavigationRunsCheck(t *testing.T) {
 	m, _ = m.Update(storesLoadedMsg{stores: []openfga.Store{{ID: "store-1", Name: "demo"}}})
 
 	m, _ = m.Update(key("6")) // Query section (default mode: check)
-	m, _ = m.Update(key("i")) // a digit jump lands on the panel without editing
 	if !m.(Model).editing {
 		t.Fatal("expected the query form to be in editing mode")
 	}
@@ -690,12 +689,11 @@ func TestQueryEntersEditOnFirstField(t *testing.T) {
 	var m tea.Model = mdl
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 96, Height: 26})
 	m, _ = m.Update(storesLoadedMsg{stores: []openfga.Store{{ID: "store-1", Name: "demo"}}})
-	m, _ = m.Update(key("6")) // jump to the section and focus its panel
-	m, _ = m.Update(key("i")) // a jump does not edit; i starts editing the first field
+	m, _ = m.Update(key("6")) // jump to the section: it opens typing
 
 	mod := m.(Model)
 	if !mod.editing {
-		t.Fatal("i in the query panel should begin editing the first field")
+		t.Fatal("opening the query section should begin editing the first field")
 	}
 	if queryModes[mod.qmode] != "check" {
 		t.Fatalf("panel should open on the default mode; got %q", queryModes[mod.qmode])
@@ -796,7 +794,6 @@ func TestDigitKeyJumpsSectionInsteadOfRerunning(t *testing.T) {
 	m, _ = m.Update(storesLoadedMsg{stores: []openfga.Store{{ID: "store-1", Name: "demo"}}})
 
 	m, _ = m.Update(key("6")) // Query section
-	m, _ = m.Update(key("i")) // start editing
 	for _, r := range "user:anne" {
 		m = pump(t, m, key(string(r)))
 	}
@@ -808,8 +805,7 @@ func TestDigitKeyJumpsSectionInsteadOfRerunning(t *testing.T) {
 	for _, r := range "document:roadmap" {
 		m = pump(t, m, key(string(r)))
 	}
-	m = pump(t, m, key("enter"))                                                                           // -> context toggle (off, last field)
-	m = pumpUntil(t, m, "the first run's result", func(m Model) bool { return m.hasResult }, key("enter")) // first run
+	m = pumpUntil(t, m, "the first run's result", func(m Model) bool { return m.hasResult }, key("enter")) // the last field sends
 
 	mod := m.(Model)
 	if len(mod.history) != 1 {
@@ -858,7 +854,6 @@ func TestQueryDigitJumpsSectionWithoutHistory(t *testing.T) {
 func TestDigitTypesIntoQueryFormFieldWhileEditing(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("6")) // Query section
-	m, _ = m.Update(key("i")) // start editing
 	m = pump(t, m, key("2"))
 	mod := m.(Model)
 	if mod.section != secQuery {
@@ -1109,7 +1104,8 @@ var stackedSize = tea.WindowSizeMsg{Width: 89, Height: 32}
 // verdict and the fields' surface: the history chips are foreground-only.
 func TestQueryBodyUsesSubLabels(t *testing.T) {
 	m := newTestModel()
-	m, _ = m.Update(key("6")) // Query
+	m, _ = m.Update(key("6"))   // Query
+	m, _ = m.Update(key("esc")) // at rest: a caret has a background
 	m, _ = m.Update(stackedSize)
 	m, _ = m.Update(queryResultMsg{title: "Check", lines: []string{"user:anne viewer document:roadmap"}, ok: true, badge: true})
 	mm := m.(Model)

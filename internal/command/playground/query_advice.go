@@ -9,7 +9,10 @@ import (
 // noModelsFound is how the server and the SDK both say a store has no model.
 const noModelsFound = "no authorization models found"
 
-const noModelAdvice = "This store has no model: press 3, then e to write one"
+const (
+	noModelAdvice       = "This store has no model: press 3, then e to write one"
+	noModelAdviceTyping = "This store has no model: press esc, then 3, then e to write one"
+)
 
 var missingContextRE = regexp.MustCompile(`missing context parameters '\[([^\]]*)\]'`)
 
@@ -89,6 +92,10 @@ func (m Model) failureText(err error, qc queryCtx) string {
 		if len(missingContext(err)) > 0 {
 			advice += otherFailures(err)
 		}
+		// While typing, 3 would be typed.
+		if advice == noModelAdvice && m.editing {
+			return noModelAdviceTyping
+		}
 		return advice
 	}
 	return "error: " + errStr(err)
@@ -114,10 +121,7 @@ func (m Model) knownNoModel() bool {
 
 // refuseNoModel answers a list-relations question on a store without a model:
 // there are no relations to ask about, so nothing can be sent. The other
-// questions are sent, as a model may have been written since. The fields let go
-// as they do for a sent one, so that 3 opens the model.
+// questions are sent, as a model may have been written since.
 func (m *Model) refuseNoModel() {
-	m.editing = false
-	m.qform.Blur()
 	m.setQueryError(noModelsFound)
 }

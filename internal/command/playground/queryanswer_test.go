@@ -206,7 +206,7 @@ func TestPressingARecentQuestionAsksItAgain(t *testing.T) {
 		assert.Equal(t, "check", queryModes[m.qmode], "editing %v", editing)
 		assert.Equal(t, []string{"user:u1", "reader", "doc:x"}, m.qform.Values()[:3], "editing %v", editing)
 		assert.NotZero(t, m.queryPendingGen, "editing %v", editing)
-		assert.False(t, m.editing, "editing %v", editing)
+		assert.Equal(t, editing, m.editing, "editing %v", editing)
 	}
 }
 

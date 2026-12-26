@@ -29,6 +29,7 @@ import (
 func atSize(t *testing.T, w, h int) Model {
 	t.Helper()
 	m, _ := sizedModel(t, w, h).Update(key("6"))
+	m, _ = m.Update(key("esc")) // at rest
 	return m.(Model)
 }
 

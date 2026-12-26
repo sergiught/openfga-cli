@@ -639,6 +639,9 @@ type Model struct {
 	// to Assertions (the row selection is untouched). assertExplain lets the
 	// matching assertOneMsg write m.result, which an inline run never does.
 	resFromAssert bool
+	// resTyped says the tree was asked for from a query field, so closing it
+	// goes back to typing.
+	resTyped      bool
 	assertExplain bool
 	resPathOnly   bool   // collapse to just the granting branch (ACL path) vs full tree
 	resCut        bool   // not every branch of resTree was checked
@@ -1698,6 +1701,9 @@ func (m *Model) closeRes() {
 		m.resFromAssert = false
 		m.section = secAssertions
 	}
+	if m.resTyped {
+		m.enterQueryEdit()
+	}
 }
 
 func assertResultWord(r assertResult) string {
@@ -1940,7 +1946,7 @@ func (m *Model) enterQueryEdit() tea.Cmd {
 		m.status = "select a store first"
 		return nil
 	}
-	m.editing = true
+	m.editing, m.resTyped = true, false
 	m.resFromAssert = false                           // under the fields, they now decide it
 	cmd := m.qform.FocusIndex(m.qform.FocusedIndex()) // the field last used
 	m.refreshQuerySuggestions()
