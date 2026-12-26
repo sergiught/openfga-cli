@@ -82,7 +82,7 @@ func TestReadableRowsKeepsReadableColours(t *testing.T) {
 }
 
 // Headings are drawn in the gradient, so both ends read on the page and on the
-// panels: at 4:1 where the colours before them did, never under 3:1.
+// panels: at 4:1 where the colours before them did, never under 3.8:1.
 func TestGradientEndsReadAsHeadings(t *testing.T) {
 	t.Cleanup(func() { style.Apply(theme.Default()) })
 	// The ends, as "variant light end surface", that did not reach 4:1 before.
@@ -100,7 +100,7 @@ func TestGradientEndsReadAsHeadings(t *testing.T) {
 				for surface, bg := range map[string]color.Color{"base": style.BgBase, "panel": style.BgPanel} {
 					want := 4.0
 					if underBefore[fmt.Sprintf("%s %v %s %s", name, light, end, surface)] {
-						want = 3.0
+						want = 3.8
 					}
 					assert.GreaterOrEqual(t, style.Contrast(c, bg), want, "%s light=%v %s on %s", name, light, end, surface)
 				}
