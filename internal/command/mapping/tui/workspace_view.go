@@ -287,7 +287,7 @@ func (w *workspace) nav() []shell.NavItem {
 	glyphs := [paneCount]string{ic.Tuple, ic.Query, ic.Check, ic.Change}
 	badges := [paneCount]string{
 		strconv.Itoa(len(w.doc.Rules)),
-		checkBadge(w.findings, w.sess.Index != nil && !w.sess.Quiet),
+		checkBadge(w.counted(), w.sess.Index != nil && !w.sess.Quiet),
 		w.testsBadge(),
 		w.applyBadge(),
 	}
@@ -344,10 +344,18 @@ func (w *workspace) statusRoom(st shell.Status, acts []shell.Action) int {
 	return room
 }
 
+// counted is the findings the badge and the status row count: not those about
+// a new item still as it was added, which leaving it drops.
+func (w *workspace) counted() []mapping.Finding {
+	return slices.DeleteFunc(slices.Clone(w.findings), func(f mapping.Finding) bool {
+		return w.sess.held(f.Field, f.Message) != ""
+	})
+}
+
 // problems is the status row's count of findings, "" with none to say: the
 // Check pane lists them.
 func (w *workspace) problems() string {
-	if n := len(w.findings); n > 0 && w.active != paneCheck {
+	if n := len(w.counted()); n > 0 && w.active != paneCheck {
 		return mapping.Plural(n, "problem")
 	}
 	return ""
