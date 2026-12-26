@@ -983,7 +983,7 @@ func coverageMeter(covered, total, w int) string {
 // capCoverageWidth bounds a single coverage-report line to display-width w,
 // so every line — the heading, the header row, each type/total row and each
 // relation/unreachable line — is capped the same way instead of only the
-// per-relation MISSED lines wrapping while a long type name or heading could
+// per-relation "not tried" lines wrapping while a long type name or heading could
 // still run off the pane. A non-positive w (unbounded/unknown) leaves s as-is.
 func capCoverageWidth(s string, w int) string {
 	if w <= 0 {
@@ -1011,14 +1011,14 @@ func capCoverageHanging(s string, w, indent int) string {
 // section pane (toggled with "c"): a meter per type with its covered/total and
 // percent, a bold total row, and — for every relation with a miss — a line naming the
 // uncovered branches. w bounds every line (via capCoverageWidth) so a long
-// type/relation/MISSED name wraps within the pane instead of one line running
+// type/relation/relation name wraps within the pane instead of one line running
 // off it while the rest stay capped — a consistent width cap, not just the
 // per-relation lines. Mirrors the shape of the CLI's `model test`
 // renderCoverage, but built as a string rather than written to a Writer,
 // since the pane isn't a real terminal.
 func renderWorkbenchCoverage(cov *modeltest.Coverage, w int) string {
 	var b strings.Builder
-	b.WriteString(capCoverageWidth(paneHeading("Coverage"), w) + "\n\n")
+	b.WriteString(capCoverageWidth(paneHeading(coverageHeading), w) + "\n\n")
 
 	typeW := lipgloss.Width("total")
 	for _, tc := range cov.Types {
@@ -1060,13 +1060,17 @@ func renderWorkbenchCoverage(cov *modeltest.Coverage, w int) string {
 			line := "  " + padRight(safeText(tc.Type)+"."+safeText(rc.Relation), relW) + "  " +
 				fracStyle.Render(itoa(rc.Covered)+"/"+itoa(rc.Total))
 			if len(rc.Missed) > 0 {
-				line += "  " + style.Warn.Render("MISSED: "+strings.Join(rc.Missed, ", "))
+				ways := make([]string, len(rc.Missed))
+				for i, label := range rc.Missed {
+					ways[i] = wayWords(label)
+				}
+				line += "  " + style.Warn.Render("not tried: "+safeText(strings.Join(ways, ", ")))
 			}
 			b.WriteString(capCoverageHanging(line, w, 4) + "\n")
 		}
 	}
 	if len(cov.Unreachable) > 0 {
-		b.WriteString(capCoverageHanging(style.Faint.Render("unreachable: "+strings.Join(cov.Unreachable, ", ")), w, 2) + "\n")
+		b.WriteString(capCoverageHanging(style.Faint.Render("no way to get: "+strings.Join(cov.Unreachable, ", ")), w, 2) + "\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

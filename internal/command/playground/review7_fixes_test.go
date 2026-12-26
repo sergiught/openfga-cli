@@ -383,7 +383,7 @@ func TestToggleVerboseWhileCoverageShownLeavesCoverageAndShowsExplanation(t *tes
 	}
 
 	body := stripANSIView(m.sectionBody())
-	if strings.Contains(body, "Coverage") {
+	if strings.Contains(body, coverageHeading) {
 		t.Fatalf("after leaving coverage for the explanation, coverage should no longer render; got:\n%s", body)
 	}
 	if !strings.Contains(body, "anne-cannot-view") {

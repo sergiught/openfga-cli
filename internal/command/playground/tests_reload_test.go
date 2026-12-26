@@ -283,3 +283,24 @@ func TestRunAllIsTheMainButton(t *testing.T) {
 		t.Fatalf("without files the main button is %v", got)
 	}
 }
+
+func TestCoverageUsesWords(t *testing.T) {
+	cov := &modeltest.Coverage{
+		Types: []modeltest.TypeCov{{Type: "document", Total: 6, Relations: []modeltest.RelCov{{
+			Relation: "viewer", Total: 6,
+			Missed: []string{"direct:user", "wildcard:user", "computed:owner", "ttu:parent/viewer", "but-not:banned", "condition:fresh=false"},
+		}}}},
+		Total:       6,
+		Unreachable: []string{"document#ghost"},
+	}
+	got := strings.Join(strings.Fields(ansi.Strip(renderWorkbenchCoverage(cov, 400))), " ")
+	for _, want := range []string{
+		"Ways to get access that the tests tried",
+		"not tried: given to a user, given to every user, through owner, through viewer from parent, taken away by banned, condition fresh not met",
+		"no way to get: document#ghost",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+}

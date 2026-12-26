@@ -623,7 +623,7 @@ func TestWorkbenchCoverageToggle(t *testing.T) {
 		t.Fatal("pressing c should toggle wbShowCoverage on")
 	}
 	body := stripANSIView(m.sectionBody())
-	if !strings.Contains(body, "Coverage") {
+	if !strings.Contains(body, coverageHeading) {
 		t.Fatalf("coverage should be shown under its heading; got:\n%s", body)
 	}
 	if !strings.Contains(body, "document") {
@@ -639,7 +639,7 @@ func TestWorkbenchCoverageToggle(t *testing.T) {
 		t.Fatal("pressing c again should toggle wbShowCoverage off")
 	}
 	body = stripANSIView(m.sectionBody())
-	if strings.Contains(body, "Coverage") {
+	if strings.Contains(body, coverageHeading) {
 		t.Fatalf("coverage should be hidden after the second toggle; got:\n%s", body)
 	}
 }
