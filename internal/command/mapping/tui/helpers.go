@@ -77,7 +77,7 @@ func listOrEmpty(l *uilist.List, width, height int, readOnly bool, what, purpose
 // once applied, the first esc clears it rather than leaving the list.
 func listKeys(l *uilist.List, keys []string) []string {
 	if l.SettingFilter() {
-		if l.Model.FilterValue() == "" {
+		if l.Model.FilterValue() == "" || l.NoHit() {
 			return []string{"esc clear filter"}
 		}
 		return []string{"↵ accept filter", "esc clear filter"}

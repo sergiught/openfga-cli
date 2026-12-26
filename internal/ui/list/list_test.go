@@ -1040,10 +1040,10 @@ func TestAPastedFilterIsOneLine(t *testing.T) {
 	}
 }
 
-// A find with no hit stays as it was typed until esc clears it: the keys that
-// accept a find have nothing to accept.
+// A find with no hit stays as it was typed when the keys that move to a row
+// are pressed: there is none to move to. Enter leaves it.
 func TestAFindWithNoHitIsKept(t *testing.T) {
-	for _, k := range []tea.KeyPressMsg{{Code: tea.KeyDown}, {Code: tea.KeyUp}, {Code: tea.KeyTab}, {Code: tea.KeyEnter}} {
+	for _, k := range []tea.KeyPressMsg{{Code: tea.KeyDown}, {Code: tea.KeyUp}, {Code: tea.KeyTab}, {Code: tea.KeyTab, Mod: tea.ModShift}} {
 		l := New()
 		l.SetSize(40, 10)
 		l.SetItems([]Item{{TitleText: "user:anne owner doc:1"}})
@@ -1058,5 +1058,15 @@ func TestAFindWithNoHitIsKept(t *testing.T) {
 		if l.Model.FilterValue() != "" || l.SettingFilter() {
 			t.Errorf("esc did not clear it")
 		}
+	}
+	l := New()
+	l.SetSize(40, 10)
+	l.SetItems([]Item{{TitleText: "user:anne owner doc:1"}})
+	l.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+	l.Update(tea.PasteMsg{Content: "zzz"})
+	l.ResyncFilter()
+	l.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if l.SettingFilter() {
+		t.Error("enter did not leave the find")
 	}
 }

@@ -529,6 +529,11 @@ func (l *List) SettingFilter() bool { return l.Model.SettingFilter() }
 // blankFilter is a filter opened with nothing typed in it yet.
 func (l *List) blankFilter() bool { return l.SettingFilter() && l.Model.FilterValue() == "" }
 
+// NoHit reports whether the filter being typed matches no row.
+func (l *List) NoHit() bool {
+	return l.SettingFilter() && !l.blankFilter() && len(l.Model.VisibleItems()) == 0
+}
+
 // lineBreaks is a run of blanks with a line break or a tab in it.
 var lineBreaks = regexp.MustCompile(` *[\r\n\t][ \r\n\t]*`)
 
@@ -887,9 +892,9 @@ func (l *List) Update(msg tea.Msg) tea.Cmd {
 			l.ResetFilter()
 			return nil
 		}
-		// bubbles would drop a find with no hit here: only esc does.
-		if l.SettingFilter() && !l.blankFilter() && len(l.Model.VisibleItems()) == 0 &&
-			key.Matches(k, l.Model.KeyMap.AcceptWhileFiltering) {
+		// bubbles would drop a find with no hit on the keys that move to a
+		// row. Enter still leaves it: it is how a click elsewhere does.
+		if l.NoHit() && k.String() != "enter" && key.Matches(k, l.Model.KeyMap.AcceptWhileFiltering) {
 			return nil
 		}
 	}

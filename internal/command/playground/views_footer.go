@@ -42,8 +42,8 @@ func (m Model) statusKeys() []string {
 		return m.formHints()
 	case m.filterTyping():
 		// Every other key types a letter, "?" included.
-		if l := m.activeList(); l != nil && l.Model.FilterValue() == "" {
-			return []string{"esc cancel"} // ↵ only closes a blank filter
+		if l := m.activeList(); l != nil && (l.Model.FilterValue() == "" || l.NoHit() && (m.section != secTuples || !m.cutFindMissed())) {
+			return []string{"esc cancel"} // ↵ only closes it: nothing to apply
 		}
 		return []string{"↵ apply", "esc cancel"}
 	case m.section == secModel && m.editorOpen:
