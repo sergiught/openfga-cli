@@ -45,24 +45,46 @@ func UnreadableUserinfo(raw string) bool {
 // MaskQuery hides the secrets among a URL's query values and leaves the rest of
 // the text as it was, unlike redactURL, which encodes the query again.
 func MaskQuery(s string) string {
-	return querySegment.ReplaceAllStringFunc(s, func(seg string) string {
-		for i := 0; i < len(seg); i++ {
-			// ";" and a second "?" separate parameters for some servers.
-			if seg[i] != '?' && seg[i] != '&' && seg[i] != ';' {
-				continue
-			}
-			name, _, ok := strings.Cut(seg[i+1:], "=")
-			if !ok {
-				break
-			}
-			if decoded, err := url.QueryUnescape(name[strings.LastIndexAny(name, ";?")+1:]); err == nil &&
-				slices.Contains(secretNames, strings.ToLower(decoded)) {
-				// The rest of the piece goes too: it may be part of the value.
-				return seg[:i+1+len(name)+1] + "******"
-			}
+	var out strings.Builder
+	done := 0
+	for _, at := range querySegment.FindAllStringIndex(s, -1) {
+		out.WriteString(s[done:at[0]])
+		out.WriteString(maskSegment(s[:at[0]], s[at[0]:at[1]]))
+		done = at[1]
+	}
+	out.WriteString(s[done:])
+	return out.String()
+}
+
+// maskSegment masks the value of a secret parameter in seg, a piece of the text
+// that follows before.
+func maskSegment(before, seg string) string {
+	for i := 0; i < len(seg); i++ {
+		// ";" and a second "?" separate parameters for some servers.
+		if seg[i] != '?' && seg[i] != '&' && seg[i] != ';' {
+			continue
 		}
-		return seg
-	})
+		name, value, ok := strings.Cut(seg[i+1:], "=")
+		if !ok {
+			break
+		}
+		if decoded, err := url.QueryUnescape(name[strings.LastIndexAny(name, ";?")+1:]); err == nil &&
+			slices.Contains(secretNames, strings.ToLower(decoded)) {
+			// A sentence that only names the parameter has nothing to hide.
+			if strings.Trim(value, "`.,:;!?)]}…") == "" && !inURL(before+seg[:i]) {
+				return seg
+			}
+			// The rest of the piece goes too: it may be part of the value.
+			return seg[:i+1+len(name)+1] + "******"
+		}
+	}
+	return seg
+}
+
+// inURL reports whether the word that ends text looks like part of an address.
+func inURL(text string) bool {
+	word := text[strings.LastIndexAny(text, " \t\r\n\"'`([{<")+1:]
+	return strings.ContainsAny(word, "/.:=")
 }
 
 // MaskUserinfo is u with its secret replaced by mask: the password, or, when
