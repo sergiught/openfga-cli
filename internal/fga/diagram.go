@@ -115,9 +115,11 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 	if cache != nil && cache.matches(g, opts) {
 		r = cache.routed
 	} else {
-		r = g.routeDiagram(opts)
+		made := g.PrepareDiagram(opts)()
+		r = made.routed
 		if cache != nil {
-			*cache = DiagramCache{weighted: cache.weighted, types: g.Types, expanded: maps.Clone(opts.Expanded), height: opts.ViewportHeight, width: opts.Width, focus: focusOf(opts), theme: style.Active.Name, light: style.IsLight(), routed: r}
+			made.weighted = cache.weighted
+			*cache = *made
 		}
 	}
 
@@ -182,10 +184,13 @@ func focusOf(opts DiagramOptions) string {
 	return ""
 }
 
-// routeDiagram lays out the cards and routes the edges between them: every
-// part of a render that does not depend on the selection (beyond which edges
-// FocusEdges keeps).
-func (g Graph) routeDiagram(opts DiagramOptions) *routedDiagram {
+// PrepareDiagram does here all of a layout that reads the theme, and returns
+// the rest of it, to be called once. The rest reads nothing the program writes
+// to, so it may run off the main loop while the theme changes.
+//
+// The layout does not depend on the selection, beyond which edges FocusEdges
+// keeps.
+func (g Graph) PrepareDiagram(opts DiagramOptions) func() *DiagramCache {
 	// Layout always sees every edge, so cards keep their place as the
 	// focused selection moves.
 	edges := g.diagramEdges()
@@ -201,31 +206,37 @@ func (g Graph) routeDiagram(opts DiagramOptions) *routedDiagram {
 		}
 	}
 
-	c := newCanvas(w, h)
-	routeEdges(c, boxes, shown)
-	mirror(c, boxes)
-
 	header := g.DiagramHeader(opts)
-	headerLines := strings.Count(header, "\n") + 2
-	bounds := make([]CardBounds, 0, len(boxes))
-	for _, b := range boxes {
-		bounds = append(bounds, CardBounds{Type: b.typ, X: b.x, Y: b.y + headerLines, W: b.w, H: b.h})
-	}
-	sort.Slice(bounds, func(i, j int) bool {
-		if bounds[i].X != bounds[j].X {
-			return bounds[i].X < bounds[j].X
+	col := edgeColor()
+	made := &DiagramCache{types: g.Types, expanded: maps.Clone(opts.Expanded), height: opts.ViewportHeight, width: opts.Width, focus: focusOf(opts), theme: style.Active.Name, light: style.IsLight()}
+
+	return func() *DiagramCache {
+		c := newCanvas(w, h)
+		routeEdges(c, boxes, shown, col)
+		mirror(c, boxes)
+
+		headerLines := strings.Count(header, "\n") + 2
+		bounds := make([]CardBounds, 0, len(boxes))
+		for _, b := range boxes {
+			bounds = append(bounds, CardBounds{Type: b.typ, X: b.x, Y: b.y + headerLines, W: b.w, H: b.h})
 		}
-		return bounds[i].Y < bounds[j].Y
-	})
-	// The lowest drawn row is an edge's or a card's bottom border.
-	rows := c.h
-	for rows > 0 && !slices.ContainsFunc(c.cells[rows-1], func(s scell) bool { return s.r != ' ' }) {
-		rows--
+		sort.Slice(bounds, func(i, j int) bool {
+			if bounds[i].X != bounds[j].X {
+				return bounds[i].X < bounds[j].X
+			}
+			return bounds[i].Y < bounds[j].Y
+		})
+		// The lowest drawn row is an edge's or a card's bottom border.
+		rows := c.h
+		for rows > 0 && !slices.ContainsFunc(c.cells[rows-1], func(s scell) bool { return s.r != ' ' }) {
+			rows--
+		}
+		for _, b := range boxes {
+			rows = max(rows, b.y+b.h)
+		}
+		made.routed = &routedDiagram{boxes: boxes, edges: c, header: header, bounds: bounds, rows: rows}
+		return made
 	}
-	for _, b := range boxes {
-		rows = max(rows, b.y+b.h)
-	}
-	return &routedDiagram{boxes: boxes, edges: c, header: header, bounds: bounds, rows: rows}
 }
 
 // Rows is how many rows, under its legend, the diagram last drawn through dc
@@ -906,7 +917,7 @@ func drawCard(c *canvas, b *nodeBox, selected bool) {
 
 // drawFrame draws a card's rounded border, clears its inside of any line that
 // runs behind it, and insets the name in the top border as " name ".
-func drawFrame(c *canvas, b *nodeBox, border, name color.Color, bold bool) {
+func drawFrame(c *canvas, b *nodeBox, border, name color.Color, bold, mono bool) {
 	left, right := b.x, b.x+b.w-1
 	top := b.y
 	bottom := b.y + b.h - 1
@@ -931,7 +942,7 @@ func drawFrame(c *canvas, b *nodeBox, border, name color.Color, bold bool) {
 	c.set(x, top, scell{r: ' '})
 	x++
 	for i := 0; i < len(b.title) && x < right-2; i++ {
-		c.set(x, top, scell{r: b.title[i].r, fg: name, bold: bold, ul: style.Active.Name == "mono"})
+		c.set(x, top, scell{r: b.title[i].r, fg: name, bold: bold, ul: mono})
 		x++
 	}
 	c.set(x, top, scell{r: ' '})
@@ -958,7 +969,7 @@ func thickenFrame(c *canvas, b *nodeBox) {
 // --- edge routing (A* around the boxes) ---
 
 // routeEdges draws the edges onto c; edges that cannot be routed are skipped.
-func routeEdges(c *canvas, boxes []*nodeBox, edges []DiagramEdge) {
+func routeEdges(c *canvas, boxes []*nodeBox, edges []DiagramEdge, col color.Color) {
 	grid := newRouteGrid(c, boxes)
 	search := newAStarScratch(c.w * c.h)
 	byType := indexBoxes(boxes)
@@ -1025,7 +1036,7 @@ func routeEdges(c *canvas, boxes []*nodeBox, edges []DiagramEdge) {
 		for x := laneX + 1; x < dst.x; x++ {
 			path = append(path, [2]int{x, ty})
 		}
-		paintPath(c, append([][2]int{arrow}, path...), grid.usedBy, ids[dst.typ], edgeColor())
+		paintPath(c, append([][2]int{arrow}, path...), grid.usedBy, ids[dst.typ], col)
 	}
 }
 

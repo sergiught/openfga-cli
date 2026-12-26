@@ -1048,3 +1048,26 @@ func TestRenderWeightedCachedFollowsTheLook(t *testing.T) {
 		}
 	}
 }
+
+// A layout begun under one theme is all of that theme, whatever the program
+// shows while the rest of it runs.
+func TestAPreparedLayoutKeepsItsColours(t *testing.T) {
+	theme := style.Active.Name
+	t.Cleanup(func() { style.SetTheme(theme) })
+	g := ParseModel(githubModel())
+	opts := DiagramOptions{Width: 120, ViewportHeight: 40}
+
+	want, _ := g.RenderDiagramLayout(opts)
+	wantCost := g.RenderWeightedDiagram()
+	lay, cost := g.PrepareDiagram(opts), g.PrepareWeighted()
+	style.SetTheme("dracula")
+	made, madeCost := lay(), cost()
+	style.SetTheme(theme)
+
+	if got, _ := g.RenderDiagramCached(made, opts); got != want {
+		t.Error("the diagram mixes the colours of two themes")
+	}
+	if got := g.RenderWeightedCached(madeCost); got != wantCost {
+		t.Error("the cost view mixes the colours of two themes")
+	}
+}

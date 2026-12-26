@@ -1,7 +1,6 @@
 package playground
 
 import (
-	"maps"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -63,18 +62,14 @@ func (m *Model) showGraph() tea.Cmd {
 		return nil
 	}
 	m.graphLaying = key
-	g, view, opts := m.graph, m.graphView, m.graphOpts()
-	opts.Expanded = maps.Clone(opts.Expanded)
-	opts.Anim, opts.Mark = nil, nil
-	return func() tea.Msg {
-		cache := &fga.DiagramCache{}
-		if view == 1 {
-			g.RenderWeightedCached(cache)
-		} else {
-			g.RenderDiagramCached(cache, opts)
-		}
-		return graphLaidMsg{key: key, cache: cache}
+	// What the layout takes from the theme is read here, on the loop.
+	var lay func() *fga.DiagramCache
+	if m.graphView == 1 {
+		lay = m.graph.PrepareWeighted()
+	} else {
+		lay = m.graph.PrepareDiagram(m.graphOpts())
 	}
+	return func() tea.Msg { return graphLaidMsg{key: key, cache: lay()} }
 }
 
 func (m *Model) layoutKey() layoutKey {

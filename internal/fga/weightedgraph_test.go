@@ -158,7 +158,7 @@ func TestWeightedGraphNoBoxCollision(t *testing.T) {
 	l.order()
 	w, h := l.position()
 	c := newCanvas(w, h)
-	l.route(c)
+	l.route(c, wgEdgeColor)
 	for _, n := range l.real {
 		for y := n.y + 1; y <= n.y+n.h-2; y++ {
 			for x := n.x + 1; x <= n.x+n.w-2; x++ {
@@ -232,7 +232,7 @@ func TestCostCardsMatchTheModelCards(t *testing.T) {
 						t.Errorf("%s: row %d = %q, want %q", id, y-n.y, got, want)
 					}
 				}
-				drawWeightedBox(c, n.box, styles[id])
+				drawWeightedBox(c, n.box, styles[id], style.Subtle, false)
 				name := c.cells[n.y][n.x+3]
 				if name.fg != names[node.kind] || name.bold != (node.kind != wgOperator) {
 					t.Errorf("%s: name fg=%v bold=%v", id, name.fg, name.bold)
@@ -265,7 +265,7 @@ func TestCostLegendIsOneLine(t *testing.T) {
 func TestCostPortsKeepOffTheName(t *testing.T) {
 	for model, g := range costGraphs(t) {
 		l, c := costLayout(g)
-		for _, mk := range l.route(c) {
+		for _, mk := range l.route(c, wgEdgeColor) {
 			for id, n := range l.real {
 				if mk.x >= n.x && mk.x < n.x+n.w && (mk.y == n.y || mk.y == n.y+n.h-1) {
 					t.Errorf("%s: mark %q on the border of %s at row %d", model, mk.r, id, mk.y-n.y)
@@ -283,7 +283,7 @@ func TestCostLinesInAndOutNeverShareARow(t *testing.T) {
 		// an arrowhead means a line leaves where another arrives.
 		marks := map[[2]int]int{}
 		arrows := map[[2]int]int{}
-		for _, mk := range l.route(c) {
+		for _, mk := range l.route(c, wgEdgeColor) {
 			switch mk.r {
 			case '▸':
 				arrows[[2]int{mk.x + 1, mk.y}]++

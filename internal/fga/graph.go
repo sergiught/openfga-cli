@@ -187,11 +187,20 @@ func (g Graph) RenderWeightedDiagram() string {
 	return buildWeightedGraph(g.src).render()
 }
 
-func (g Graph) renderWeighted() (string, CardBounds) {
+// PrepareWeighted is PrepareDiagram for the cost view.
+func (g Graph) PrepareWeighted() func() *DiagramCache {
+	theme, light := style.Active.Name, style.IsLight()
+	var draw func() (string, CardBounds)
 	if g.src == nil {
-		return g.RenderWeightedDiagram(), CardBounds{}
+		out := g.RenderWeightedDiagram()
+		draw = func() (string, CardBounds) { return out, CardBounds{} }
+	} else {
+		draw = buildWeightedGraph(g.src).prepare()
 	}
-	return buildWeightedGraph(g.src).renderFirst()
+	return func() *DiagramCache {
+		out, first := draw()
+		return &DiagramCache{weighted: weightedDiagram{types: g.Types, theme: theme, light: light, out: out, first: first}}
+	}
 }
 
 // weightedDiagram is the last weighted graph drawn and what it was drawn from.
@@ -215,8 +224,7 @@ func (g Graph) RenderWeightedCached(cache *DiagramCache) string {
 	}
 	w := cache.weighted
 	if len(w.types) != len(g.Types) || &w.types[0] != &g.Types[0] || w.theme != style.Active.Name || w.light != style.IsLight() {
-		out, first := g.renderWeighted()
-		w = weightedDiagram{types: g.Types, theme: style.Active.Name, light: style.IsLight(), out: out, first: first}
+		w = g.PrepareWeighted()().weighted
 		cache.weighted = w
 	}
 	return w.out

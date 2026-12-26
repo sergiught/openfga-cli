@@ -13,6 +13,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 )
 
@@ -121,5 +122,30 @@ func TestDoubleClickOpensACard(t *testing.T) {
 			m = clickID(t, m, cardOf(t, m, "organization"))
 		}
 		assert.True(t, m.graphExpanded["organization"], "started open=%v", open)
+	}
+}
+
+// Run with -race: the palette previews themes while a layout is being made.
+func TestThemeMayChangeWhileALargeModelIsLaidOut(t *testing.T) {
+	theme := style.Active.Name
+	t.Cleanup(func() { style.SetTheme(theme) })
+	for view := range 2 {
+		m := loadedModel(t, chainGraph(120, "t"))
+		m.section, m.graphView = secModel, view
+		lay := m.showGraph()
+		require.NotNil(t, lay)
+		done := make(chan tea.Msg)
+		go func() { done <- lay() }()
+		var laid tea.Msg
+		for laid == nil {
+			require.True(t, m.applyTheme("dracula"))
+			require.True(t, m.applyTheme(theme))
+			select {
+			case laid = <-done:
+			default:
+			}
+		}
+		m = feed(t, m, laid)
+		assert.NotContains(t, seen(m), "laying out")
 	}
 }

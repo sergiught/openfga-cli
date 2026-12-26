@@ -357,17 +357,37 @@ func (g weightedGraph) render() string {
 // renderFirst is render, also saying where the leftmost, topmost card sits: the
 // one the view opens on, framed in the selection's colour.
 func (g weightedGraph) renderFirst() (string, CardBounds) {
+	return g.prepare()()
+}
+
+// prepare reads from the theme all that the drawing takes, and returns the rest
+// of the work, which may run off the main loop while the theme changes.
+func (g weightedGraph) prepare() func() (string, CardBounds) {
 	if len(g.nodes) == 0 {
-		return style.Faint.Render("no authorization model in this store"), CardBounds{}
+		empty := style.Faint.Render("no authorization model in this store")
+		return func() (string, CardBounds) { return empty, CardBounds{} }
 	}
 	boxes, styles, edges := g.toBoxes()
+	header := g.header()
+	colors := map[string]color.Color{}
+	for _, kind := range []wgEdgeKind{wgDirect, wgRewrite, wgTTU, wgLogical} {
+		colors[kind.routeKind()] = wgEdgeColor(kind.routeKind())
+	}
+	subtle, primary, mono := style.Subtle, style.Primary, style.Active.Name == "mono"
+	return func() (string, CardBounds) {
+		return drawCost(boxes, styles, edges, colors, header, subtle, primary, mono)
+	}
+}
+
+func drawCost(boxes []*nodeBox, styles map[string]wgBoxStyle, edges []DiagramEdge, colors map[string]color.Color,
+	header string, subtle, primary color.Color, mono bool) (string, CardBounds) {
 	lay := newLayered(boxes, edges)
 	lay.order()
 	w, h := lay.position()
 	c := newCanvas(w, h)
-	marks := lay.route(c)
+	marks := lay.route(c, func(kind string) color.Color { return colors[kind] })
 	for _, b := range boxes {
-		drawWeightedBox(c, b, styles[b.typ])
+		drawWeightedBox(c, b, styles[b.typ], subtle, mono)
 	}
 	var first *nodeBox
 	for _, b := range boxes {
@@ -377,19 +397,19 @@ func (g weightedGraph) renderFirst() (string, CardBounds) {
 	}
 	for y := first.y; y < first.y+first.h; y++ {
 		for x := first.x; x < first.x+first.w; x++ {
-			if cell := &c.cells[y][x]; cell.fg == style.Subtle {
-				cell.fg = style.Primary
+			if cell := &c.cells[y][x]; cell.fg == subtle {
+				cell.fg = primary
 			}
 		}
 	}
-	if style.Active.Name == "mono" {
+	if mono {
 		thickenFrame(c, first)
 	}
 	// Ports and arrowheads sit on box borders, so stamp them after the boxes.
 	for _, mk := range marks {
 		c.set(mk.x, mk.y, scell{r: mk.r, fg: mk.col})
 	}
-	return g.header() + "\n\n" + c.String(), CardBounds{Type: first.typ, X: first.x, Y: first.y, W: first.w, H: first.h}
+	return header + "\n\n" + c.String(), CardBounds{Type: first.typ, X: first.x, Y: first.y, W: first.w, H: first.h}
 }
 
 // costNote says what the numbers in the cost view count.
@@ -508,8 +528,8 @@ func (k wgEdgeKind) routeKind() string {
 
 // drawWeightedBox draws a card like the model diagram's, its name colored by
 // kind and the weights directly under it.
-func drawWeightedBox(c *canvas, b *nodeBox, st wgBoxStyle) {
-	drawFrame(c, b, style.Subtle, st.name, st.bold)
+func drawWeightedBox(c *canvas, b *nodeBox, st wgBoxStyle, border color.Color, mono bool) {
+	drawFrame(c, b, border, st.name, st.bold, mono)
 	for j, row := range b.rows {
 		for i, s := range row {
 			c.set(b.x+2+i, b.y+1+j, s)
@@ -742,12 +762,12 @@ func (l *layered) position() (int, int) {
 // route paints every edge as a clean orthogonal polyline through its virtual
 // nodes and returns the border marks (source ports + one arrowhead per target).
 // Lines enter a card on its first inner row and leave from its last.
-func (l *layered) route(c *canvas) []portMark {
+func (l *layered) route(c *canvas, colorOf func(kind string) color.Color) []portMark {
 	var marks []portMark
 	seenArrow := map[*lnode]int{} // bitmask: 1 = right entry drawn, 2 = left entry drawn
 	for i := range l.routes {
 		r := &l.routes[i]
-		col := wgEdgeColor(r.kind)
+		col := colorOf(r.kind)
 		src, dst := r.nodes[0], last(*r)
 		entryRow, exitRow := dst.y+1, src.y+src.h-2
 
