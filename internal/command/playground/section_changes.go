@@ -22,7 +22,12 @@ func changesUI() sectionUI {
 func changeActions() []action {
 	return slices.Concat([]action{
 		moveRows("↑↓", "move"),
-	}, detailRow(), []action{filterRows("filter")}, compactToggle(hasStore), []action{
+	}, detailRow(), []action{
+		// The same names as in Tuples: "this" is the change on screen.
+		{key: "c", label: "check", name: "Check this tuple", words: "query test", help: [2]string{"c", "check the selected change's tuple"}, on: onSelected, at: inPanel, main: true, panelKey: true, when: hasStore},
+		{key: "y", label: "copy", quiet: true, name: "Copy the tuple", words: "clipboard yank", help: [2]string{"y", "copy the tuple"}, on: onSelected, at: inPanel},
+		filterRows("filter"),
+	}, compactToggle(hasStore), []action{
 		{key: "r", label: "reload", quiet: true, name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool { return hasStore(m) && idle(secChanges)(m) }},
 	})
 }
@@ -77,6 +82,14 @@ func shapeList(l *uilist.List, cols []uilist.Column, width int, compact bool, it
 	l.SetItems(items)
 	// SetItems keeps only the place within the page under a "/" filter.
 	l.Model.Select(max(min(at, len(l.Model.VisibleItems())-1), 0))
+}
+
+// selectedChange is the tuple of the highlighted row of Changes, if there is one.
+func (m Model) selectedChange() (openfga.TupleKey, bool) {
+	if it, ok := m.changesList.Selected(); ok && it.Index < len(m.changes) {
+		return m.changes[it.Index].TupleKey, true
+	}
+	return openfga.TupleKey{}, false
 }
 
 func (m *Model) populateChanges() {
@@ -162,6 +175,17 @@ func changesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return handled(m.toggleCompact())
 	}
 	switch key {
+	case "y":
+		return handled(m.copySelected())
+	case "c":
+		if m.storeID == "" {
+			m.status = "select a store first"
+			return handled(m, nil)
+		}
+		if k, ok := m.selectedChange(); ok {
+			return handled(m.checkTuple(k))
+		}
+		return handled(m, nil)
 	case "r":
 		if m.sectionLoading(secChanges) {
 			return handled(m, nil)

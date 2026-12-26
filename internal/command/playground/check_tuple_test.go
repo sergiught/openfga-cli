@@ -216,7 +216,6 @@ func TestCheckSelectedTuple(t *testing.T) {
 		s := &checkedServer{}
 		m := s.screen(t, 120, 30, bethsTuple)
 		before := len(s.requests())
-		m.section = secChanges
 		m, cmd := pickPalette(t, openPaletteOn(t, m), "Check this tuple")
 		wantAsked(t, s, m, cmd, before, bethsTuple)
 

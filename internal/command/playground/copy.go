@@ -35,6 +35,10 @@ func (m Model) copyText() (text, what string) {
 			k := m.tuples[it.Index].Key
 			return k.User + " " + k.Relation + " " + k.Object, "the tuple"
 		}
+	case secChanges:
+		if k, ok := m.selectedChange(); ok {
+			return k.User + " " + k.Relation + " " + k.Object, "the tuple"
+		}
 	case secQuery:
 		if !m.answerShown() {
 			break
