@@ -832,6 +832,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.form = buildWriteAssertionForm(dw, m.graph)
 				m.formKind = formWriteAssertion
 				m.assertEditing = m.assertDraftOf
+				if errors.Is(msg.err, errEditGone) {
+					// The entry it was editing is gone: the next save adds it.
+					m.assertEditing = nil
+					said += " " + saveAsNew
+				}
 				m.fitForm()
 				m.form.SetValues(draft)
 				m.form.MarkDirty()

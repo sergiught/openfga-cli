@@ -510,3 +510,19 @@ func TestACopyDoesNotDoubleWhatIsAlreadyThere(t *testing.T) {
 		t.Fatalf("copied %d, kept %d, %v", copied, kept, err)
 	}
 }
+
+// After "nothing saved" the same form can still be saved, as a new one.
+func TestAnEditRefusedAsGoneCanBeSavedAsNew(t *testing.T) {
+	ctrlSave := tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
+	s, tm := loadedAssertions(t, assertionOf("user:b"))
+	m := settleWrite(t, editFirst(t, tm), ctrlSave)
+	if v := plainView(m); !strings.Contains(v, "Save again") {
+		t.Fatalf("not told how to go on:\n%s", v)
+	}
+	tm, _ = m.Update(key("esc"))
+	m = settleWrite(t, tm, ctrlSave)
+	got := s.stored(t, s.older)
+	if u := assertionUsers(got); u != "user:b user:a" || got[1].Expectation {
+		t.Fatalf("stored = %q\n%s", u, plainView(m))
+	}
+}

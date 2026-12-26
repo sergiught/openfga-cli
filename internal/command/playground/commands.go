@@ -663,9 +663,12 @@ func changeAssertionCmd(ctx context.Context, cl *openfga.Client, origin mutation
 }
 
 var (
-	errEditGone   = errors.New("this assertion was changed or deleted on the server; nothing saved")
+	errEditGone   = errors.New("this assertion was changed or deleted on the server; nothing saved.")
 	errDeleteGone = errors.New("this assertion was changed or deleted on the server; nothing deleted")
 )
+
+// saveAsNew follows errEditGone where the form is still open.
+const saveAsNew = "Save again to add yours as a new one."
 
 // addAssertionCmd is the form's add: a goes after the assertions origin's model
 // holds now. A write replaces the whole set, and the list on screen may be

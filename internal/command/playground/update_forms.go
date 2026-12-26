@@ -249,7 +249,8 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				list = slices.Clone(m.assertions)
 				i := indexAssertion(list, *was)
 				if i < 0 {
-					return resume(errEditGone.Error())
+					m.assertEditing = nil
+					return resume(errEditGone.Error() + " " + saveAsNew)
 				}
 				keepConditions(ctxTuples, was.ContextualTuples)
 				list[i] = a
