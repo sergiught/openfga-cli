@@ -281,7 +281,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.sh.SetSidebarMode(m.savedSidebar())
 		m.resize()
 		m.ready = true
-		return m, nil
+		return m, m.leaveHiddenButton()
 
 	case tea.FocusMsg:
 		// Repaint on regaining focus so the UI self-heals after the screen was

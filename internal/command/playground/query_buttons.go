@@ -163,6 +163,19 @@ func (m Model) buttonsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	return m, nil, true
 }
 
+// leaveHiddenButton gives the keys back to the fields when the screen, at its
+// new size, no longer draws the focused button.
+func (m *Model) leaveHiddenButton() tea.Cmd {
+	if m.qbtn == "" || m.section != secQuery || !m.editing {
+		return nil
+	}
+	m.viewString() // the draw says which buttons there are
+	if slices.ContainsFunc(m.queryStops(), func(b widget.Button) bool { return b.ID == m.qbtn }) {
+		return nil
+	}
+	return m.toFields()
+}
+
 // toFields takes the keys back from a button to the field last used.
 func (m *Model) toFields() tea.Cmd {
 	m.qbtn = ""

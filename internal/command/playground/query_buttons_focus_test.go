@@ -3,6 +3,8 @@ package playground
 import (
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/stretchr/testify/assert"
 )
 
@@ -20,4 +22,21 @@ func TestALetterTypedOnAButtonIsNotLostInTheContextToggle(t *testing.T) {
 
 	assert.Empty(t, m.qbtn)
 	assert.Equal(t, before+"x", m.qform.Values()[2])
+}
+
+// A resize that takes the focused button off the screen gives the keys back to
+// a field.
+func TestAButtonAResizeHidesGivesTheFocusBack(t *testing.T) {
+	m := inMode(t, 150, 42, "check", buttonQueries["check"]...)
+	m = press(t, m, "i")
+	for m.qbtn == "" {
+		m = press(t, m, "tab")
+	}
+	kept, _ := send(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
+	assert.Equal(t, m.qbtn, kept.qbtn, "a button still drawn keeps the focus")
+
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 10})
+
+	assert.Empty(t, m.qbtn)
+	assert.NotContains(t, m.statusKeys(), "↵ press")
 }
