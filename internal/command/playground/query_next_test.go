@@ -73,7 +73,7 @@ func TestAWordThatStartsWithACommandKeepsTheQuestionInRecent(t *testing.T) {
 func TestTheHelpSaysTypingStartsTheNextQuestion(t *testing.T) {
 	m := atRest(t, 150, 42, "check")
 	m = press(t, m, "?")
-	assert.Contains(t, plainView(m), "after an answer, typing starts the next question in the first field")
+	assert.Contains(t, plainView(m), "after an answer, a new question")
 }
 
 // Letters are text in Tuple Queries, also where something runs off: the arrows

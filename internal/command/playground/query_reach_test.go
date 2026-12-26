@@ -68,10 +68,15 @@ func TestEnterRunsFromAQuestionFieldOnceTheContextHasText(t *testing.T) {
 func TestHelpSaysHowAFieldIsEmptied(t *testing.T) {
 	front, _ := atSize(t, 150, 42).helpRows()
 	var keys []string
+	var letters int
 	for _, row := range front {
 		keys = append(keys, row[0]+" "+row[1])
+		if row[0] == "letters" {
+			letters++
+		}
 	}
 	assert.Contains(t, strings.Join(keys, "\n"), "ctrl+u empty the field, while editing")
+	assert.Equal(t, 2, letters)
 
 	m := press(t, inMode(t, 150, 42, "check", buttonQueries["check"]...), "i")
 	assert.Empty(t, press(t, m, "ctrl+u").qform.Values()[m.qform.FocusedIndex()])
