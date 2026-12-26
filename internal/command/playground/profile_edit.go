@@ -156,7 +156,7 @@ func (m Model) changedElsewhere(current config.Profile) bool {
 
 var profileLabels = map[string]string{
 	"api_url": "API URL", "store_id": "Store ID", "model_id": "Model ID", "method": "Auth method",
-	"client_id": "Client ID", "token_url": "Token URL", "audience": "Audience", "scopes": "Scopes",
+	"token": "API token", "client_secret": "Client secret", "client_id": "Client ID", "token_url": "Token URL", "audience": "Audience", "scopes": "Scopes",
 	"assertion_audience": "Audience (assertion)", "api_audience": "API audience",
 	"key_file": "Key file", "signing_method": "Signing method",
 }
@@ -188,6 +188,17 @@ func (m *Model) rebaseProfileForm(current config.Profile) {
 		next[key] = now[key]
 		if mine(key) || pair && (key == "store_id" || key == "model_id") {
 			next[key] = typed[key]
+		}
+	}
+	// A method changed elsewhere takes its fields off the form, and what was
+	// typed in them with it.
+	var lost []string
+	if method != typed["method"] {
+		for _, key := range profileFieldKeys(false, typed["method"]) {
+			if _, kept := next[key]; !kept && mine(key) {
+				lost = append(lost, profileLabels[key])
+				delete(typed, key)
+			}
 		}
 	}
 	// A typed secret was meant for the server on screen, not for one that
@@ -231,10 +242,16 @@ func (m *Model) rebaseProfileForm(current config.Profile) {
 		}
 		said += lead + strings.Join(theirs, ", ") + ". The form shows its values now."
 	}
-	if len(over) > 0 {
+	kept := slices.ContainsFunc(keys, func(key string) bool { return mine(key) && next[key] != now[key] })
+	switch {
+	case len(over) > 0:
 		said += " Save again to write yours over it."
-	} else {
+	case kept || len(lost) == 0:
 		said += " Save again to keep your change."
+	}
+	if len(lost) > 0 {
+		said += " What you typed for " + strings.Join(lost, ", ") + " was not kept; " +
+			"set the auth method back and type it again."
 	}
 
 	m.profileBase, m.profileAuthMethod, m.profileTyped = current, method, typed

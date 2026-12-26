@@ -264,3 +264,23 @@ func TestASecondSaveKeepsTheStoreAndModelTogether(t *testing.T) {
 		t.Fatalf("a model under another store: %+v", p)
 	}
 }
+
+func TestASignInMethodChangedElsewhereSaysWhatWasDropped(t *testing.T) {
+	a := config.Auth{Method: config.AuthClientCredentials, ClientID: "c", ClientSecret: "s1", TokenURL: "https://i.example/t"}
+	cfg := savedProfile(t, config.Profile{APIURL: "https://prod.example", Auth: a})
+	m := retype(keepModel(t, cfg, "prod"), 5, "typed-secret")
+	otherProgram(t, theirProd(func(p *config.Profile) {
+		p.Auth = config.Auth{Method: config.AuthAPIToken, Token: "theirs"}
+	}))
+	m, _ = m.Update(ctrlS())
+
+	msg := m.(Model).formErr
+	for _, want := range []string{"Client secret", "type it again"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("want %q in %q", want, msg)
+		}
+	}
+	if strings.Contains(msg, "keep your change") || strings.Contains(msg, "typed-secret") {
+		t.Fatalf("%q", msg)
+	}
+}
