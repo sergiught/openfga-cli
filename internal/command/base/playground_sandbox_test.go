@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -365,5 +366,43 @@ func TestAnInterruptedPlaygroundStillReportsAFailedStop(t *testing.T) {
 	}
 	if err == nil || !strings.Contains(err.Error(), "canceled") || !strings.Contains(err.Error(), "disk full") {
 		t.Errorf("err = %v, want both the interruption and the failure", err)
+	}
+}
+
+// waitingReader is a terminal nobody types at; asked is closed at the first read.
+type waitingReader struct {
+	asked chan struct{}
+	once  sync.Once
+	done  <-chan struct{}
+}
+
+func (w *waitingReader) Read([]byte) (int, error) {
+	w.once.Do(func() { close(w.asked) })
+	<-w.done
+	return 0, io.EOF
+}
+
+func TestPlaygroundQuit_CtrlCAtThePromptIsNo(t *testing.T) {
+	self, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	defer close(done)
+	in := &waitingReader{asked: make(chan struct{}), done: done}
+	res := make(chan keepChoice, 1)
+	// The context does not carry the interrupt: askKeepCtx hears it itself.
+	go func() { res <- askKeepCtx(context.Background(), in, io.Discard) }()
+	<-in.asked
+	if err := self.Signal(os.Interrupt); err != nil {
+		t.Skipf("cannot send an interrupt here: %v", err)
+	}
+	select {
+	case got := <-res:
+		if got != discardChanges {
+			t.Fatalf("choice = %v, want discard", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Ctrl+C did not end the question")
 	}
 }
