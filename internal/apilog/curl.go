@@ -16,19 +16,21 @@ func Curl(e Entry) (string, error) {
 		return "", errors.New("the request body is too long to keep whole")
 	}
 	var parts []string
-	address, user := e.URL, ""
+	address, userinfo := e.URL, ""
 	if u, err := url.Parse(e.URL); err == nil && u.User != nil {
+		// curl asks for no password where the colon ends the value.
+		userinfo = `"$USERNAME:"`
 		if _, ok := u.User.Password(); ok {
-			user = u.User.Username()
-			u.User = nil
-			address = u.String()
+			userinfo = shellQuote(u.User.Username()) + `:"$PASSWORD"`
 		}
+		u.User = nil
+		address = u.String()
 	}
 	// The query's mask is written as it reads everywhere else.
 	address = strings.ReplaceAll(address, url.QueryEscape("******"), "******")
 	parts = append(parts, "curl -X "+e.Method+" "+shellQuote(address))
-	if user != "" {
-		parts = append(parts, "-u "+shellQuote(user)+`:"$PASSWORD"`)
+	if userinfo != "" {
+		parts = append(parts, "-u "+userinfo)
 	}
 	names := make([]string, 0, len(e.ReqHeaders))
 	for name := range e.ReqHeaders {
@@ -38,7 +40,7 @@ func Curl(e Entry) (string, error) {
 	for _, name := range names {
 		for _, v := range e.ReqHeaders[name] {
 			switch {
-			case name == "Authorization" && user != "":
+			case name == "Authorization" && userinfo != "":
 				// -u makes it.
 			case name == "Authorization":
 				parts = append(parts, `-H "Authorization: Bearer $TOKEN"`)

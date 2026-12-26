@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"testing"
@@ -71,4 +72,17 @@ func TestCurlKeepsAPasswordOut(t *testing.T) {
 func TestCurlRefusesACutBody(t *testing.T) {
 	_, err := Curl(Entry{Method: "POST", URL: "http://api.test/x", ReqCut: true})
 	assert.Error(t, err)
+}
+
+// A token given as the user of a URL is a secret like a password.
+func TestAUserWithoutAPasswordIsASecret(t *testing.T) {
+	u, err := url.Parse("http://tok3n@localhost:8080/stores")
+	require.NoError(t, err)
+	masked := redactURL(u)
+	assert.NotContains(t, masked, "tok3n")
+	cmd, err := Curl(Entry{Method: "GET", URL: masked, ReqHeaders: http.Header{"Authorization": {"Bearer ***redacted***"}}})
+	require.NoError(t, err)
+	assert.Contains(t, cmd, `-u "$USERNAME:"`)
+	assert.NotContains(t, cmd, "******")
+	assert.NotContains(t, cmd, "Bearer")
 }

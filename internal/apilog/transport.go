@@ -318,9 +318,12 @@ func redactURL(u *url.URL) string {
 	// url.URL.String() writes userinfo out in full, so an API URL configured
 	// with basic-auth credentials (http://user:pass@host) would otherwise print
 	// its password on every traced line.
+	// A user with no password is often a token, so it is masked whole.
 	if copy.User != nil {
 		if _, hasPassword := copy.User.Password(); hasPassword {
 			copy.User = url.UserPassword(copy.User.Username(), "******")
+		} else {
+			copy.User = url.User("******")
 		}
 	}
 	query := copy.Query()
