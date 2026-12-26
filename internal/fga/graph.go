@@ -23,7 +23,8 @@ type RelationEdge struct {
 type Relation struct {
 	Name  string         `json:"name"`
 	Edges []RelationEdge `json:"edges"`
-	// Weight is the worst-case resolution cost (>=1); -1 when Recursive.
+	// Weight is how many lookups deep a check of the relation goes (>=1), the
+	// number the cost view shows; -1 when Recursive: it grows with the data.
 	Weight    int  `json:"weight"`
 	Recursive bool `json:"recursive"`
 }
