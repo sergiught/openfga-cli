@@ -31,6 +31,8 @@ func TestKeysThatDoNothingSayWhy(t *testing.T) {
 		{"switch the model with no store", secModel, noStore, "m", "Select a store first."},
 		{"check a change with no store", secChanges, noStore, "c", "Select a store first."},
 		{"add an assertion with no store", secAssertions, noStore, "a", "Select a store first."},
+		{"optimize with the store gone", secModel, gone, "o", storeGoneSaid + "."},
+		{"benchmark with the store gone", secModel, gone, "B", storeGoneSaid + "."},
 		{"edit a model that was not read", secModel, func(m *Model) { m.modelLoaded = false }, "e", "The model could not be read. r tries again."},
 		{"add an assertion to a set that was not read", secAssertions, func(m *Model) { m.assertionsLoaded = false }, "a", "The assertions could not be read. r tries again."},
 		{"add an assertion to a set on its way", secAssertions, func(m *Model) { m.assertionsLoaded, m.loading = false, true }, "a", "The assertions are still loading."},

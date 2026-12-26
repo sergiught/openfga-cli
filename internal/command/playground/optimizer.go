@@ -169,7 +169,7 @@ func (m *Model) stopOptimizer() {
 // openBench handles Shift-B on the Model tab: profile the loaded model.
 func (m *Model) openBench() tea.Cmd {
 	if m.storeID == "" {
-		return m.wbStatus(toast.Info, "select a store first")
+		return m.sayNoStore()
 	}
 	if m.modelDSL == "" {
 		return m.wbStatus(toast.Info, "no model loaded")
@@ -348,7 +348,7 @@ func (m *Model) handleOptBench(msg optBenchMsg) {
 // rewrites for the user to accept.
 func (m *Model) openReview() tea.Cmd {
 	if m.storeID == "" {
-		return m.wbStatus(toast.Info, "select a store first")
+		return m.sayNoStore()
 	}
 	if m.modelDSL == "" {
 		return m.wbStatus(toast.Info, "no model loaded")
