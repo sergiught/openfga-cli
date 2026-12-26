@@ -26,7 +26,10 @@ func (m Model) checkButtons() []widget.Button {
 	for _, a := range queryActions() {
 		if (a.name == whyAction || a.name == saveAction) && a.when(m) {
 			b := a.button()
-			b.Focused = m.typingInQuery() && m.qbtn == b.ID
+			if m.typingInQuery() {
+				// Its letter goes to the field now, so it is not marked as a key.
+				b.Key, b.Focused = "", m.qbtn == b.ID
+			}
 			out = append(out, b)
 		}
 	}

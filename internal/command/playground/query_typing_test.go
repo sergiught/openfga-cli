@@ -254,6 +254,14 @@ func TestCheckAnswerHasButtonsReachedWithTab(t *testing.T) {
 		assert.Contains(t, view, "Save assertion", "%v", size)
 		assert.Subset(t, regionIDs(m), []string{runID, whyID, saveID}, "%v", size)
 
+		// Typed letters go to the field, so no button marks one as its key.
+		for _, b := range m.checkButtons() {
+			assert.Empty(t, b.Key, b.Label)
+		}
+		for _, b := range press(t, m, "esc").checkButtons() {
+			assert.NotEmpty(t, b.Key, b.Label)
+		}
+
 		save, passed := onButton(t, m, saveID, "tab")
 		assert.Equal(t, []string{runID, whyID, saveID}, passed, "%v", size)
 		assert.True(t, save.editing)
