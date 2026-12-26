@@ -92,9 +92,10 @@ moves what is under the pointer. `?` lists the keys of the pane you are in.
 ### Check it against your model
 
 A rule can write a type or relation your model does not have. The workspace
-asks for a model when a file opens and offers, in order: the `model.fga` or
-`model.json` beside the mapping, the active profile's store model, another
-model file, or no model. Press `m` on the Rules or Check pane to change it.
+uses a `model.fga` beside the mapping by itself, and says so. Otherwise it asks
+for a model when a file opens and offers, in order: the `model.json` beside the
+mapping, the active profile's store model, another model file, or no model.
+Press `m` on the Rules or Check pane to change it.
 
 The **Check** pane (`2`) lists everything wrong with the mapping, and the model
 types and relations it writes that the model lacks. `enter` on a finding opens
@@ -181,6 +182,7 @@ to paste events, then:
 | Key | Action |
 | --- | --- |
 | `space` | select or deselect an event |
+| `s` | choose the store, for this session only; your profile stays as it is |
 | `p` | plan the selected events; nothing is written yet |
 | `o` | load an events file; its events come in selected |
 | `v` | paste events |
@@ -195,7 +197,8 @@ loads, store set, file saved, events chosen) and how to take the next one. A
 plan's writes are green and its deletes red, and a meter follows the events as
 they are planned or applied.
 
-Apply uses the saved file: save your edits with `ctrl+s` before planning.
+Apply uses the saved file: save your edits with `ctrl+s` before planning. If no
+store is set, or you want another one, press `s` and pick it, or type its ID.
 
 To follow along, create a store with the example model:
 
