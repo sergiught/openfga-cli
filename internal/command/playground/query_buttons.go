@@ -149,6 +149,14 @@ func (m Model) buttonsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return nm, tea.Batch(cmd, sent), true
 	}
 	if typedLetter(msg) {
+		// The context toggle takes no letters: the last text field does.
+		if n := queryFieldCount(queryModes[m.qmode]); m.qform.FocusedIndex() == n {
+			last := len(m.qform.Values()) - 1
+			if last == n { // the context is off
+				last = n - 1
+			}
+			_ = m.qform.FocusIndex(last) // typing focuses it again, with its command
+		}
 		nm, cmd := m.typeInField(msg)
 		return nm, cmd, true
 	}

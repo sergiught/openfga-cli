@@ -296,11 +296,11 @@ func TestCheckAnswerHasButtonsReachedWithTab(t *testing.T) {
 		}
 
 		typed, _ := onButton(t, from(), saveID, "tab")
-		last := typed.qform.FocusedIndex()
 		typed = press(t, typed, "a")
 		assert.False(t, typed.assertionsWriting)
 		assert.Empty(t, typed.qbtn)
-		assert.Equal(t, last, typed.qform.FocusedIndex())
+		// Not the context toggle last used, which takes no letters.
+		assert.Equal(t, queryFieldCount("check")-1, typed.qform.FocusedIndex())
 
 		left, _ := onButton(t, from(), saveID, "tab")
 		assert.False(t, press(t, left, "esc").editing)
