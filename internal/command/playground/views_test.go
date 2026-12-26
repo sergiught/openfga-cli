@@ -746,9 +746,9 @@ func TestSectionSubtitleShownOnWideTitleRow(t *testing.T) {
 	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Tuple Queries  ask who can access what") {
 		t.Errorf("Tuple Queries subtitle missing:\n%s", v)
 	}
-	nm, _ = nm.Update(key("1")) // has no count, so nothing stands between the two
-	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Profiles  servers and their credentials") {
-		t.Errorf("Profiles subtitle missing or set apart by a gap:\n%s", v)
+	nm, _ = nm.Update(key("1"))
+	if v := ansi.Strip(nm.(Model).viewString()); !strings.Contains(v, "Profiles  1  servers and their credentials") {
+		t.Errorf("Profiles subtitle missing:\n%s", v)
 	}
 	if len(sectionSubtitles) != len(sectionNames) {
 		t.Fatalf("%d subtitles for %d sections", len(sectionSubtitles), len(sectionNames))

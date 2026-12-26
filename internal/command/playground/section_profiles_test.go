@@ -47,7 +47,7 @@ func TestProfilesAreATableThatDropsTheSignInFirst(t *testing.T) {
 	assert.Contains(t, row, "api_token")
 	assert.Contains(t, row, "01MA55…GB9Q")
 	assert.Regexp(t, `● +one`, seen(m))
-	assert.NotContains(t, row, "●")
+	assert.NotRegexp(t, `● +two`, row) // the panel beside the row has a mark of its own
 	assert.NotContains(t, seen(m), "hunter2")
 
 	m = sized(t, m, 80, 24)

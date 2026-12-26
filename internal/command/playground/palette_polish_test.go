@@ -44,7 +44,9 @@ func TestPaletteFiltersWhileTypingWithoutSlash(t *testing.T) {
 	if !regexp.MustCompile(`Tuples +4 `).MatchString(plain) {
 		t.Errorf("Tuples must match %q:\n%s", "tup", plain)
 	}
-	if regexp.MustCompile(`Profiles +1 `).MatchString(plain) {
+	// The pane behind the palette is headed by the same name and count.
+	behind := strings.Replace(plain, "Profiles  1  servers", "", 1)
+	if regexp.MustCompile(`Profiles +1 `).MatchString(behind) {
 		t.Errorf("Profiles must be filtered out:\n%s", plain)
 	}
 	m, _ = m.Update(key("enter"))
