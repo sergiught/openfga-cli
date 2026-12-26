@@ -229,9 +229,11 @@ func TestACappedListSaysSoAndKeepsTheTypedID(t *testing.T) {
 }
 
 func TestTheTypedIDRowShowsWithoutScrolling(t *testing.T) {
-	h := loadedWsWith(t, twoRules, storeChoices(&fakeStore{}, nil,
-		Store{ID: applyStoreID, Name: "acme"}, Store{ID: otherStoreID, Name: "staging"},
-		Store{ID: "01CX5ZZKBKACTAV9WEVGEMMVRZ", Name: "production"}))
+	stores := []Store{{ID: applyStoreID, Name: "acme"}}
+	for i := range 8 {
+		stores = append(stores, Store{ID: fmt.Sprintf("01BX5ZZKBKACTAV9WEVGEMM%03d", i), Name: fmt.Sprintf("store-%d", i)})
+	}
+	h := loadedWsWith(t, twoRules, storeChoices(&fakeStore{}, nil, stores...))
 	h.resize(80, 24)
 	choose(h, "4")
 	if view := plain(h.view()); !strings.Contains(view, "Type a store ID") || !strings.Contains(view, "acme") {
