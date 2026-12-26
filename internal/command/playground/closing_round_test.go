@@ -133,3 +133,7 @@ func TestUndoLosesItsKeyWhenTuplesIsLeftDuringAChange(t *testing.T) {
 	m = keyed(t, m, "u", "esc", "5")
 	assert.NotContains(t, toastWords(m), "Undo")
 }
+
+func TestUpperFirstOfNothing(t *testing.T) {
+	assert.Empty(t, upperFirst(""))
+}

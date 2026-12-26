@@ -237,10 +237,10 @@ func TestARefusedUndoOrDeleteReloads(t *testing.T) {
 		want    string
 	}{
 		"delete": {true, refusal("cannot delete a tuple which does not exist: user: 'user:anne'"),
-			"Tuple user:anne owner document:budget [recent] was already deleted elsewhere"},
+			"Could not delete the tuple: user:anne owner document:budget [recent] was already deleted elsewhere"},
 		// The tuple that is there may have another condition, or none.
 		"undo": {false, refusal("cannot write a tuple which already exists: user: 'user:anne'"),
-			"undo: tuple user:anne owner document:budget already exists"},
+			"Could not undo: tuple user:anne owner document:budget already exists"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := newTestModel().(Model)

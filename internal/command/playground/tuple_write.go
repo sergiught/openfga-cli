@@ -183,11 +183,11 @@ func refusedAsStale(msg tupleWrittenMsg, undo bool) string {
 	key := msg.key
 	switch {
 	case msg.deleted && strings.Contains(msg.err.Error(), "tuple which does not exist"):
-		return "tuple " + safeText(fga.FormatTuple(key)) + " was already deleted elsewhere"
+		return "Could not delete the tuple: " + safeText(fga.FormatTuple(key)) + " was already deleted elsewhere"
 	case undo && tupleExists(msg.err):
 		// The one that is there may have another condition, or none.
 		key.Condition = nil
-		return "undo: tuple " + safeText(fga.FormatTuple(key)) + " already exists"
+		return "Could not undo: tuple " + safeText(fga.FormatTuple(key)) + " already exists"
 	}
 	return ""
 }

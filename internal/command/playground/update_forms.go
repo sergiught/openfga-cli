@@ -832,6 +832,9 @@ func (m Model) queryCmd(mode string, vals [3]string, relations []string, qctx qu
 // upperFirst starts s with a capital. Only for a message whose first word is
 // ours: a name that comes first keeps its case.
 func upperFirst(s string) string {
+	if s == "" {
+		return ""
+	}
 	r, n := utf8.DecodeRuneInString(s)
 	return string(unicode.ToUpper(r)) + s[n:]
 }
