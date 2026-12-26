@@ -1,6 +1,7 @@
 package apilog
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -10,6 +11,7 @@ func TestRedactTextHidesTheWholePassword(t *testing.T) {
 		`Get "https://u:p@ss@h/x": EOF`:      `Get "https://u:xxxxx@h/x": EOF`,
 		`parse "https://u:pa'ss@h": bad`:     `parse "https://u:xxxxx@h": bad`,
 		`parse "https://u:pa\"ss@h": bad`:    `parse "https://u:xxxxx@h": bad`,
+		`Get "https://tok@h/x": EOF`:         `Get "https://xxxxx@h/x": EOF`,
 		`mail me@example.com, see https://h`: `mail me@example.com, see https://h`,
 		`{"url":"https://h","by":"me@x"}`:    `{"url":"https://h","by":"me@x"}`,
 	} {
@@ -33,5 +35,15 @@ func TestRedactTextSeesDisguisedQueryNames(t *testing.T) {
 	const plain = `Get 'https://h?a=1;b=2': refused`
 	if got := RedactText(plain); got != plain {
 		t.Errorf("changed %q to %q", plain, got)
+	}
+}
+
+func TestRedactURLHidesAUserThatIsAToken(t *testing.T) {
+	u, err := url.Parse("https://tok@h/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := redactURL(u); strings.Contains(got, "tok") {
+		t.Fatalf("redactURL = %q", got)
 	}
 }

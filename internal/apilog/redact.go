@@ -45,6 +45,18 @@ func MaskQuery(s string) string {
 	})
 }
 
+// MaskUserinfo is u with its secret replaced by mask: the password, or, when
+// there is none, the user, which is then a token.
+func MaskUserinfo(u *url.Userinfo, mask string) *url.Userinfo {
+	if _, ok := u.Password(); ok {
+		return url.UserPassword(u.Username(), mask)
+	}
+	if u.Username() == "" {
+		return u
+	}
+	return url.User(mask)
+}
+
 // RedactText hides the passwords and secret query values of the URLs in s, such
 // as an error message that quotes the request.
 func RedactText(s string) string {
@@ -56,7 +68,7 @@ func RedactText(s string) string {
 		if user, _, ok := strings.Cut(info, ":"); ok {
 			return "://" + user + ":xxxxx@"
 		}
-		return m
+		return "://xxxxx@"
 	})
 	return MaskQuery(s)
 }

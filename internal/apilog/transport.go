@@ -320,11 +320,7 @@ func redactURL(u *url.URL) string {
 	// its password on every traced line.
 	// A user with no password is often a token, so it is masked whole.
 	if copy.User != nil {
-		if _, hasPassword := copy.User.Password(); hasPassword {
-			copy.User = url.UserPassword(copy.User.Username(), "******")
-		} else {
-			copy.User = url.User("******")
-		}
+		copy.User = MaskUserinfo(copy.User, "******")
 	}
 	query := copy.Query()
 	for _, key := range sensitiveBodyFields {
