@@ -693,7 +693,7 @@ type Model struct {
 	formKind      formKind
 	form          *field.Form
 	assertEditing *openfga.Assertion // the one the assertion form edits, as it was; nil = adding
-	lossSaid      string             // the conditions a save would drop, once said
+	lossSaid      string             // the tuples whose conditions a save would drop, once said
 	// assertAsNew: the assertion it edited is gone, so saving adds; it is
 	// kept for its conditions, which the form's text can't carry.
 	assertAsNew bool

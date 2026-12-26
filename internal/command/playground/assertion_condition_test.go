@@ -172,6 +172,28 @@ func TestAddingAsNewAfterTheModelMovedKeepsTheConditions(t *testing.T) {
 	}
 }
 
+// A second save drops only what the first one named: another loss is said too.
+func TestSavingAsksAgainWhenAnotherConditionWouldGo(t *testing.T) {
+	const doc = " viewer document:roadmap"
+	before := []openfga.TupleKey{inHours("user:a", 9), inHours("user:b", 17), inHours("user:c", 3)}
+	s, model, tm := editContextual(t, before,
+		"user:x viewer document:other; user:y viewer document:other; user:c"+doc)
+	tm = save(t, tm)
+	tm, _ = tm.Update(key("enter")) // closes the dialog
+	form := tm.(Model).form
+	vals := form.Values()
+	// b is typed back, and c is replaced instead: two again, the first still a.
+	vals[6] = "user:x viewer document:other; user:b" + doc + "; user:z viewer document:other"
+	form.SetValues(vals)
+	tm = save(t, tm)
+	if m := tm.(Model); m.formKind != formWriteAssertion || m.formErr == "" {
+		t.Fatalf("saved unasked: %s", contextualStored(t, s, model))
+	}
+	if got := contextualStored(t, s, model); got != `user:a {"hour":9}, user:b {"hour":17}, user:c {"hour":3}` {
+		t.Errorf("written before the second save: %s", got)
+	}
+}
+
 // A condition stays with its tuple, or with one retyped where it stands. Every
 // other way it would go is named.
 func TestKeepConditionsByShape(t *testing.T) {

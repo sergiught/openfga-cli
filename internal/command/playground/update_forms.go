@@ -3,6 +3,7 @@ package playground
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -280,9 +281,14 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				// a shares these tuples with list.
 				if lost := keepConditions(ctxTuples, was.ContextualTuples); len(lost) > 0 {
-					if said := conditionsLost(lost); said != m.lossSaid {
-						m.lossSaid = said
-						return resume(said)
+					// The set itself: two losses can read the same.
+					set, err := json.Marshal(lost)
+					if err != nil {
+						return resume(err.Error())
+					}
+					if string(set) != m.lossSaid {
+						m.lossSaid = string(set)
+						return resume(conditionsLost(lost))
 					}
 				}
 			}
