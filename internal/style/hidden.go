@@ -13,7 +13,7 @@ func writeShown(b *strings.Builder, r rune) {
 	if spoofingRune(r) {
 		// Not Fprintf: handing it b would move every caller's builder to the
 		// heap, hidden characters or none.
-		b.WriteString(fmt.Sprintf("<U+%04X>", r))
+		b.Write(fmt.Appendf(nil, "<U+%04X>", r))
 		return
 	}
 	b.WriteRune(r)
@@ -30,7 +30,7 @@ var markPattern = regexp.MustCompile(`<U\+[0-9A-F]{4}>`)
 // for an ordinary character included, stays as typed.
 func Unmark(s string) string {
 	return markPattern.ReplaceAllStringFunc(s, func(m string) string {
-		n, err := strconv.ParseUint(m[3:len(m)-1], 16, 32)
+		n, err := strconv.ParseUint(m[3:len(m)-1], 16, 16) // the pattern allows four digits
 		if err != nil || !spoofingRune(rune(n)) {
 			return m
 		}

@@ -71,7 +71,7 @@ func readableSGR(s string, bg color.Color) string {
 		}
 		return trueFg.ReplaceAllStringFunc(seq, func(m string) string {
 			p := trueFg.FindStringSubmatch(m)
-			channel := func(i int) uint8 { n, _ := strconv.Atoi(p[i]); return uint8(n) }
+			channel := func(i int) uint8 { n, _ := strconv.ParseUint(p[i], 10, 8); return uint8(n) }
 			c := color.RGBA{R: channel(1), G: channel(2), B: channel(3), A: 255}
 			r, g, b, _ := Readable(c, bg).RGBA()
 			return "38;2;" + strconv.Itoa(int(r>>8)) + ";" + strconv.Itoa(int(g>>8)) + ";" + strconv.Itoa(int(b>>8))

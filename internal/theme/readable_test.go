@@ -21,7 +21,7 @@ var fgSeq = regexp.MustCompile(`38;2;(\d+);(\d+);(\d+)`)
 // drawnColor is the foreground a rendered string ends up with.
 func drawnColor(s string) color.Color {
 	p := fgSeq.FindStringSubmatch(s)
-	n := func(i int) uint8 { v, _ := strconv.Atoi(p[i]); return uint8(v) }
+	n := func(i int) uint8 { v, _ := strconv.ParseUint(p[i], 10, 8); return uint8(v) }
 	return color.RGBA{n(1), n(2), n(3), 255}
 }
 
