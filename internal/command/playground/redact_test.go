@@ -17,7 +17,7 @@ func TestErrorTextMasksSecretsInURLs(t *testing.T) {
 
 func TestProfileFormMasksURLsUnlessFocused(t *testing.T) {
 	const raw = "https://u:pw123@h.io/?token=t0k3n"
-	f := buildProfileForm(false, "", 100)
+	f := buildProfileForm(false, "", 100, nil)
 	vals := f.Values()
 	vals[0] = raw
 	f.SetValues(vals)
