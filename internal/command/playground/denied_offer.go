@@ -25,7 +25,7 @@ const (
 // writeUndrawn reports whether there is a tuple to write and no button for it on
 // the screen last drawn.
 func (m Model) writeUndrawn() bool {
-	return (!m.answers.buttons || m.answers.noWrite) && m.offeredTuple() != nil
+	return m.answers != nil && (!m.answers.buttons || m.answers.noWrite) && m.offeredTuple() != nil
 }
 
 // offeredTuple is the tuple that would allow the denied check on screen, nil
