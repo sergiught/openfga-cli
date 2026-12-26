@@ -197,7 +197,9 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.storeCreateGen++
 			m.mutationStatus = "creating store " + name + "…"
 			m.status = m.mutationStatus
-			return m, createStoreCmd(m.ctx, m.client, m.mutationOrigin("", "", m.storeCreateGen), name)
+			origin := m.mutationOrigin("", "", m.storeCreateGen)
+			origin.storeName = name // said if the answer comes late
+			return m, createStoreCmd(m.ctx, m.client, origin, name)
 		case formWriteTuple:
 			// An undo from the toast can have started since the form opened.
 			if m.tupleMutating {

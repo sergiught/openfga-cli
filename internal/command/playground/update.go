@@ -569,10 +569,22 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return m, m.toasts.Push(level, said+m.inStore(msg.origin))
 			}
+			// A failure is said wherever the person is now: nothing else will.
+			// A success over a connection that was left needs no words.
+			switch {
+			case msg.err != nil:
+				return m, m.toasts.Push(toast.Error, "could not apply the model"+m.inStore(msg.origin)+": "+m.lateReason(msg.origin, msg.err))
+			case m.ownLate(msg.origin):
+				return m, m.toasts.Push(toast.Success, "wrote a new version of the model"+m.inStore(msg.origin))
+			}
 			return m, nil
 		}
 		m.modelApplying = false
 		m.mutationStatus = ""
+		// A question about the edits may stand over the write that just ended.
+		if q := m.confirm; q != nil && q.edits && msg.err != nil {
+			q.detail = editsNotApplied
+		}
 		if msg.err != nil && msg.optimized > 0 {
 			// An optimizer write: report in its dialog, leaving the DSL editor alone.
 			m.heard(msg.err)
@@ -599,6 +611,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.modelFollows = true // to the version just written
 		if msg.optimized == 0 && m.editor.Revision() == m.editorApplyRev {
 			m.editorOpen = false // else something was typed since, and was not sent
+			if m.confirm != nil && m.confirm.edits {
+				m.confirm = nil // there are none left to lose
+			}
 		}
 		said, failed := appliedWords(msg)
 		level := toast.Success
@@ -1073,7 +1088,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case storeCreatedMsg:
 		m.endLoad()
 		if m.staleMutation(msg.origin, m.storeCreateGen) {
-			return m, nil
+			return m, m.lateStoreWrite("create", msg.origin, msg.err)
 		}
 		m.storeCreating = false
 		m.mutationStatus = ""
@@ -1131,7 +1146,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.refreshProfileRows()
 		}
 		if m.staleMutation(msg.origin, m.storeDeleteGen) {
-			return m, nil
+			return m, m.lateStoreWrite("delete", msg.origin, msg.err)
 		}
 		m.storeDeleting = false
 		m.mutationStatus = ""
@@ -1604,7 +1619,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 			m.confirm = &confirmAction{
 				title:  "Quit and lose the edits?",
 				action: "Quit",
-				detail: "The changes to the model are not applied yet.",
+				// Quitting leaves a request that was sent with the server.
+				detail: m.editsDetail("If you quit, it may still be written."),
+				edits:  true,
 				run:    func(*Model) tea.Cmd { return tea.Quit },
 			}
 			return m, nil
@@ -2401,6 +2418,18 @@ func (m Model) modelEdited() bool {
 	return m.editorOpen && m.editor.Value() != baseline
 }
 
+// editsNotApplied is what a question about losing the edits says of them.
+const editsNotApplied = "The changes to the model are not applied yet."
+
+// editsDetail is editsNotApplied, unless the buffer is what is being written
+// now; then it says so, and after it what leaving does to the write.
+func (m Model) editsDetail(leaving string) string {
+	if m.modelApplying && m.editor.Revision() == m.editorApplyRev {
+		return "The new version is being written. " + leaving
+	}
+	return editsNotApplied
+}
+
 // closeEditor closes the editor. Unless force is set it confirms first when
 // the buffer differs from what was loaded, so a stray key never discards edits.
 func (m Model) closeEditor(force bool) (tea.Model, tea.Cmd) {
@@ -2408,7 +2437,8 @@ func (m Model) closeEditor(force bool) (tea.Model, tea.Cmd) {
 		m.confirm = &confirmAction{
 			title:  "Discard the edits?",
 			action: "Discard",
-			detail: "The changes to the model are not applied yet.",
+			detail: m.editsDetail("Closing does not stop it."),
+			edits:  true,
 			run: func(m *Model) tea.Cmd {
 				m.editorOpen = false
 				m.editorErr = ""

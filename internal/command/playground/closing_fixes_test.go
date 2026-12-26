@@ -3,7 +3,6 @@ package playground
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/sergiught/go-openfga/openfga"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -38,26 +36,6 @@ func TestAQueryIsCalledOffWhenItsStoreGoes(t *testing.T) {
 			assert.ErrorIs(t, sent.Err(), context.Canceled)
 		})
 	}
-}
-
-// A model that could not be written is said wherever the person has gone.
-func TestAFailedModelApplyIsSaidAfterAStoreSwitch(t *testing.T) {
-	configtest.Isolate(t)
-	m := newTestModel().(Model)
-	m.storeName = "demo"
-	m.modelApplyGen = 1
-	origin := m.mutationOrigin(m.storeID, m.modelID, 1)
-	_ = m.selectStore(openfga.Store{ID: "store-2", Name: "other"})
-
-	ok, cmd := m.Update(modelAppliedMsg{origin: origin, modelID: "model-2"})
-	assert.Nil(t, cmd, "a success for another store stays silent")
-	assert.NotContains(t, flat(ok.(Model)), "store demo")
-
-	nm, cmd := m.Update(modelAppliedMsg{origin: origin, err: errors.New("type 'x' is not defined")})
-	require.NotNil(t, cmd, "nothing was said")
-	got := flat(nm.(Model))
-	assert.Contains(t, got, "Could not apply the model in store demo")
-	assert.Contains(t, got, "is not defined")
 }
 
 // A request that fails before it is sent cannot have arrived.

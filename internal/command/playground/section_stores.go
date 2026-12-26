@@ -161,8 +161,9 @@ func storesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				m.storeDeleteGen++
 				m.mutationStatus = "deleting store " + s.Name + "…"
 				m.status = m.mutationStatus
-				return deleteStoreCmd(m.ctx, m.client,
-					m.mutationOrigin("", "", m.storeDeleteGen), s.ID)
+				origin := m.mutationOrigin("", "", m.storeDeleteGen)
+				origin.storeName = s.Name // said if the answer comes late
+				return deleteStoreCmd(m.ctx, m.client, origin, s.ID)
 			}
 			m.confirm = question
 		}

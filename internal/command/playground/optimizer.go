@@ -527,6 +527,7 @@ func (m *Model) handleDialogKey(key string) tea.Cmd {
 		m.opt.writeErr = ""
 		m.beginLoad()
 		m.modelApplying = true
+		m.editorApplyRev = 0 // what is written is not the editor's text
 		m.modelApplyGen++
 		n := len(m.opt.subset.Applied)
 		m.mutationStatus = "writing optimized model…"

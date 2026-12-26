@@ -142,6 +142,16 @@ func (m Model) lateReason(o mutationOrigin, err error) string {
 	return reason
 }
 
+// lateStoreWrite says that a store could not be created or deleted, when the
+// answer comes after its profile was left. Nobody waits for a success.
+func (m *Model) lateStoreWrite(verb string, o mutationOrigin, err error) tea.Cmd {
+	if err == nil {
+		return nil
+	}
+	store := strings.TrimPrefix(m.inStore(o), " in") // " store x of profile y"
+	return m.toasts.Push(toast.Error, "could not "+verb+store+": "+m.lateReason(o, err))
+}
+
 // reloadAfterWrite reads the tuples again and forgets the change log, which a
 // write to the open store has made old.
 func (m *Model) reloadAfterWrite() tea.Cmd {

@@ -259,6 +259,7 @@ type confirmAction struct {
 	scrolled bool
 	typed    bool   // something was typed or erased, so the input stays in view
 	ofStore  string // the store whose data it is about, and "" for any other
+	edits    bool   // it asks about losing the editor's unapplied text
 }
 
 // verb is the button that says yes.
