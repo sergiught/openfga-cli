@@ -609,7 +609,9 @@ func TestEveryRegionOfThePlaygroundAnswers(t *testing.T) {
 		t.Skip("the race detector makes it ten times slower and has nothing to find in it: it runs in a step of its own")
 	}
 	configtest.Isolate(t)
-	// A screen still moving is not the same screen twice.
+	// A screen still moving is not the same screen twice. A theme preview asks
+	// motion.Auto again, so the environment says it too.
+	t.Setenv("OPENFGA_REDUCED_MOTION", "1")
 	was := motion.Enable(false)
 	t.Cleanup(func() { motion.Enable(was) })
 	states := walkStates(t)
