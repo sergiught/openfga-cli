@@ -79,14 +79,14 @@ func NewInit(c *cli.CLI) *cobra.Command {
 			var wizard *wizardModel
 			// init replaces a file that could not be read; say so once it has.
 			unreadable := c.Config.LoadErr() != nil
-			if wizardEligible(cmd, c, tokenStdin) {
+			if eligible(cmd, c, tokenStdin) {
 				// Interactive terminal: run the guided tour. It collects the API
 				// URL, full auth, and an optional store/model, testing the
 				// connection live. Cancelling leaves the config untouched.
 				seed := seedFor(c, name, apiURL, storeID, modelID)
 				seed.overwrite = needsOverwriteConfirm
 				var err error
-				wizard, err = runInitWizard(cmd, c, seed, func(v wizardValues) error {
+				wizard, err = tour(cmd, c, seed, func(v wizardValues) error {
 					return saveInit(cmd, c, name, v)
 				})
 				if err != nil {
@@ -306,6 +306,12 @@ func saveInit(cmd *cobra.Command, c *cli.CLI, name string, v wizardValues) error
 	}
 	return nil
 }
+
+// The guided tour needs a terminal; these let RunE be tested around it.
+var (
+	eligible = wizardEligible
+	tour     = runInitWizard
+)
 
 // wizardEligible reports whether the guided tour can run: both stdin and stdout
 // must be a terminal, input must be allowed, and no machine-readable output or
