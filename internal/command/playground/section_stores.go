@@ -73,7 +73,25 @@ func storesBody(m Model, w, _ int) (body string) {
 	} else {
 		body = m.storesList.View()
 	}
+	// Under a list, so that no row moves from where a click looks for it; over
+	// an empty one, whose text may fill the pane.
+	switch gone := m.goneNote(w); {
+	case gone == "":
+	case len(m.stores) == 0:
+		body = gone + "\n\n" + body
+	default:
+		body += "\n" + gone
+	}
 	return body
+}
+
+// goneNote says in Stores why no store is open, for as long as that is because
+// the last one is gone.
+func (m Model) goneNote(w int) string {
+	if !m.storeGone || m.storeID != "" {
+		return ""
+	}
+	return style.Failure.Render(ansi.Wordwrap(storeGoneSaid+".", w, ""))
 }
 
 func storesPanel(m Model, w, _ int) *shell.Panel {

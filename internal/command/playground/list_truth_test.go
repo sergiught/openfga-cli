@@ -133,6 +133,31 @@ func TestOpenStoreDeletedElsewhereSaysSoAndOpensStores(t *testing.T) {
 	}
 }
 
+// The toast passes; Stores keeps saying why no store is open.
+func TestStoresSaysTheStoreIsGoneUntilOneIsOpened(t *testing.T) {
+	const said = "This store is gone from the server."
+	for _, sz := range [][2]int{{40, 12}, {110, 32}} {
+		for _, stores := range [][]openfga.Store{nil, {{ID: "store-2", Name: "other"}}} {
+			m := storeIsGone(t, openStore(t, secStores))
+			m, _ = send(t, m, tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+			m = listed(t, m, storesLoadedMsg{gen: m.storesGen, stores: stores})
+			m.toasts = newTestModel().(Model).toasts
+			if view := spoken(plainView(m)); !strings.Contains(view, said) && !strings.Contains(view, "gone from the") {
+				t.Errorf("%v, %d stores: Stores does not say it:\n%s", sz, len(stores), plainView(m))
+			}
+			if len(stores) == 0 {
+				continue
+			}
+			m = press(t, m, "enter")
+			m.toasts = newTestModel().(Model).toasts
+			m = press(t, m, "1")
+			if view := spoken(plainView(m)); strings.Contains(view, "gone from the") {
+				t.Errorf("%v: still said with a store open:\n%s", sz, plainView(m))
+			}
+		}
+	}
+}
+
 func TestStoreNotFoundFromALoadLeavesTheStore(t *testing.T) {
 	m := openStore(t, secTuples)
 	m, _ = send(t, m, tuplesLoadedMsg{storeID: "store-1", gen: m.tuplesGen, err: errors.New("404 store_id_not_found: Store ID not found")})

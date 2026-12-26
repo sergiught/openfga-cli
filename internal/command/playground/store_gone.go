@@ -45,6 +45,7 @@ func (m *Model) loseStore() tea.Cmd {
 	m.dropObjectTuples()
 	m.closeStore()
 	m.storeGone = true
+	m.resize() // Stores gives a row to saying so
 	m.refreshStoreRows()
 	m.refreshProfileRows()
 	m.heard(nil)

@@ -1336,7 +1336,11 @@ func (m *Model) resize() {
 	m.sh.SetPanel(side)
 	lw, _ := m.sh.ListSize()
 	m.profilesList.SetSize(lw, h)
-	m.storesList.SetSize(lw, h)
+	sh := h
+	if gone := m.goneNote(lw); gone != "" {
+		sh = max(h-1-strings.Count(gone, "\n"), 1)
+	}
+	m.storesList.SetSize(lw, sh)
 	m.storesList.SetCompact(true)
 	m.profilesList.SetTwoLine(lw < profileTableMin)
 	m.storesList.SetTwoLine(lw < profileTableMin)
@@ -2045,7 +2049,11 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.clearResourcePending()
 	m.dropObjectTuples()
 	m.dropResultToasts()
+	wasGone := m.storeGone
 	m.storeID, m.storeGone = s.ID, false
+	if wasGone {
+		m.resize()
+	}
 	m.refreshStoreRows() // the mark moves
 	m.storeName = s.Name
 	if m.sandboxWorkspaces != nil && m.profile == m.ephemeralProfile {
