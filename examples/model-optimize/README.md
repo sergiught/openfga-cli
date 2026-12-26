@@ -28,30 +28,31 @@ for what each rule means and why "safe" is a strong word.
 $ ofga model optimize examples/model-optimize/roles.fga
 Safe rewrites (3)
   project#contributor  [S1]  [user] or maintainer or owner → [user] or maintainer
-    reason: operand is already included by another operand of the union
+    reason: Everyone with `owner` already has `maintainer`, so 'or owner' adds nothing.
     proof: project#owner ⊆ project#maintainer
   project#can_release  [S2]  owner and maintainer → owner
-    reason: intersection operand is already implied by the other
+    reason: Everyone with `owner` already has `maintainer`, so 'and maintainer' changes nothing.
     proof: project#owner ⊆ project#maintainer
   project#can_read  [S3]  contributor or contributor → contributor
-    reason: duplicate union operand
+    reason: `can_read` lists `contributor` twice.
     proof: operands are syntactically identical: contributor
 
 Diff
 --- examples/model-optimize/roles.fga
 +++ examples/model-optimize/roles.fga (optimized)
 @@ -5,8 +5,8 @@
- 
+
  type project
    relations
--    define can_read: contributor or contributor
--    define can_release: owner and maintainer
--    define contributor: [user] or maintainer or owner
 +    define can_read: contributor
 +    define can_release: owner
 +    define contributor: [user] or maintainer
-     define maintainer: [user] or owner
++    define maintainer: [user] or owner
      define owner: [user]
+-    define maintainer: [user] or owner
+-    define contributor: [user] or maintainer or owner
+-    define can_release: owner and maintainer
+-    define can_read: contributor or contributor
 ```
 
 Each finding carries its proof. The diff is against the normalized model
@@ -67,7 +68,7 @@ $ ofga model optimize examples/model-optimize/hierarchy.fga
 ● rewrite reformats the model: comments are dropped and relations are sorted
 Safe rewrites (1)
   document#viewer  [S4]  [user] or editor or viewer from parent or editor from parent → [user] or editor or viewer from parent
-    reason: tuple-to-userset operand is already included by another operand of the union
+    reason: Everyone with `editor from parent` already has `editor`, so 'or editor from parent' adds nothing.
     proof: document#editor from parent ⊆ document#editor
 
 Tuple recommendations (2)
@@ -82,28 +83,23 @@ Diff
 --- examples/model-optimize/hierarchy.fga
 +++ examples/model-optimize/hierarchy.fga (optimized)
 @@ -5,14 +5,14 @@
- 
+
  type folder
    relations
--    define parent: [folder]
-+    define editor: [user] or owner or editor from parent
-     define owner: [user]
--    define editor: [user] or owner or editor from parent
--    define viewer: [user] or editor or viewer from parent
--
--type document
--  relations
--    define parent: [folder]
--    define owner: [user]
--    define editor: [user] or owner or editor from parent
-+    define parent: [folder]
-+    define viewer: [user] or editor or viewer from parent
-+
-+type document
-+  relations
 +    define editor: [user] or owner or editor from parent
 +    define owner: [user]
-+    define parent: [folder]
+     define parent: [folder]
+-    define owner: [user]
+-    define editor: [user] or owner or editor from parent
+     define viewer: [user] or editor or viewer from parent
+
+ type document
+   relations
++    define editor: [user] or owner or editor from parent
++    define owner: [user]
+     define parent: [folder]
+-    define owner: [user]
+-    define editor: [user] or owner or editor from parent
 -    define viewer: [user] or editor or viewer from parent or editor from parent
 +    define viewer: [user] or editor or viewer from parent
 ```
@@ -126,18 +122,18 @@ Benchmark · synthesis · 230 tuples · 36 checks · 20 runs
 
   Deny reads       153 → 147   -4%
   Deny dispatches   22 →  21   -5%
-  Answers          all 36 unchanged
+  Answers          all 36 checks and 96 probes unchanged
 
 Deny checks whose cost changed (1)
   CHECK            READS         DISPATCHES       P50 ms
-  document#viewer  77 → 71  -8%  12 → 11     -8%  1.18 → 1.29
+  document#viewer  77 → 71  -8%  12 → 11     -8%  6.27 → 5.96
 
   23 deny checks unchanged · 12 allow checks not compared
   (allow checks stop early, so their read counts are noise)
   in-process, indicative only
 ```
 
-`Answers all 36 unchanged` is the line that matters: if any Check answered
+`Answers all 36 checks and 96 probes unchanged` is the line that matters: if any Check answered
 differently on the rewritten model, the command would exit `3` and write
 nothing.
 
