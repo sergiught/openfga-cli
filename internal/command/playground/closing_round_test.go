@@ -110,3 +110,26 @@ func TestChangesNeverReadAreNotSaidToBeNone(t *testing.T) {
 	m.changes, m.changesLoaded = nil, false
 	assert.NotContains(t, seen(m), "No changes yet")
 }
+
+func TestAnUndoByKeyTakesWriteAnotherAway(t *testing.T) {
+	m := inTuples(t)
+	m.offerUndo(toastKey, "tuple deleted")
+	m.offerAnother(toastKey, "tuple written")
+	m = keyed(t, m, "u")
+	require.True(t, m.tupleMutating)
+	assert.NotContains(t, toastWords(m), "Write another")
+}
+
+func TestUndoLosesItsKeyWhenTuplesIsLeftDuringAChange(t *testing.T) {
+	m := inTuples(t)
+	m.offerUndo(toastKey, "tuple deleted")
+	m.tupleMutating = true
+	m = keyed(t, m, "esc", "5")
+	assert.False(t, namesUndosKey(t, m))
+
+	// The undo on its way has no toast to come back.
+	m = inTuples(t)
+	m.offerUndo(toastKey, "tuple deleted")
+	m = keyed(t, m, "u", "esc", "5")
+	assert.NotContains(t, toastWords(m), "Undo")
+}

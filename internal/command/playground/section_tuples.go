@@ -337,7 +337,7 @@ func (m *Model) offersFollowSection(from section) tea.Cmd {
 	}
 	until := m.undoUntil
 	left := until.Sub(m.clock.Now())
-	if m.deletedTuple == nil || m.tupleMutating || left <= 0 {
+	if m.deletedTuple == nil || left <= 0 {
 		return nil
 	}
 	// Drawn anew, the toast would start its time over: it ends on its first one.
@@ -360,7 +360,11 @@ func (m Model) undoDelete() (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	k := *m.deletedTuple
+	// Both toasts: "written" and "restored" would else stand together. With no
+	// time left, the offer does not come back while this is on its way.
 	m.toasts.Drop(undoToast)
+	m.toasts.Drop(anotherToast)
+	m.undoUntil = time.Time{}
 	m.beginLoad()
 	m.tupleMutating = true
 	m.tupleMutationGen++
