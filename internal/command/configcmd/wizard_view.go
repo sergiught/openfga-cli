@@ -57,7 +57,7 @@ func (m *wizardModel) info() stepInfo {
 			return stepInfo{5, "Review", "Leave without saving?"}
 		}
 		if m.saveErr != nil {
-			return stepInfo{5, "Review", "Not saved yet."}
+			return stepInfo{5, "Review", "Your answers are kept."}
 		}
 		return stepInfo{5, "Review", "Save this profile?"}
 	}

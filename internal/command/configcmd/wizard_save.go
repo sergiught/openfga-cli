@@ -104,7 +104,7 @@ func (m *wizardModel) refusalBody(cw, rows int) string {
 	refused, ok := m.spareable()
 	if !ok {
 		reason := ansi.Wrap(style.SanitizeTerminal(m.saveErr.Error()), cw, "")
-		return clampRows(head+"\n"+text.Render(reason+"\n\nYour answers are still here."), rows)
+		return clampRows(head+"\n"+text.Render(reason), rows)
 	}
 	words := secretWords[refused.Field]
 	why := "The OS keyring did not take the " + words.name + "."
