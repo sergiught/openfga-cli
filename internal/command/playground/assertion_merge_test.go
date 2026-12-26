@@ -420,29 +420,19 @@ func TestACopyLeavesOutContextTheConditionNoLongerTakes(t *testing.T) {
 	}
 }
 
-// Here the two sets together are over the server's size limit.
 func TestARefusedCopyIsSaidInOurWords(t *testing.T) {
 	s := newSaveServer(t)
-	big := func(user string) openfga.Assertion {
-		a := assertionOf(user)
-		a.Context = map[string]any{"note": strings.Repeat("x", 40000)}
-		return a
-	}
 	now := writeModel(t, s, "viewer")
 	m := s.screen(t)
 	m.modelID = now
 	tm, _ := m.Update(key("esc"))
 	err := s.cl.Assertions.Write(t.Context(), s.newer,
-		&openfga.WriteAssertionsRequest{Assertions: []openfga.Assertion{big("user:a")}}, openfga.WithStore(s.store))
+		&openfga.WriteAssertionsRequest{Assertions: []openfga.Assertion{assertionOf("user:a")}}, openfga.WithStore(s.store))
 	if err != nil {
 		t.Fatal(err)
 	}
 	m = pumpUntil(t, tm, "the offer", func(m Model) bool { return !m.loading && len(m.prevSet) > 0 }, key("7")).(Model)
-	err = s.cl.Assertions.Write(t.Context(), now,
-		&openfga.WriteAssertionsRequest{Assertions: []openfga.Assertion{big("user:b")}}, openfga.WithStore(s.store))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s.failing("PUT ")
 	m = settleWrite(t, m, key("c"))
 	for _, want := range []string{"Nothing was copied.", "The server said:"} {
 		if v := plainView(m); !strings.Contains(v, want) {
@@ -699,4 +689,43 @@ func TestTheOriginalOfARefusedEditIsDropped(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Only a refusal or a failed read proves that nothing arrived.
+func TestAFailedCopySaysWhetherItMayHaveArrived(t *testing.T) {
+	const unsure, nothing = "The copy may have arrived: r loads the list again.", "Nothing was copied."
+	for name, tc := range map[string]struct {
+		fail   string
+		status int
+		want   string
+	}{
+		"write, 502":     {"PUT ", http.StatusBadGateway, unsure},
+		"write, 504":     {"PUT ", http.StatusGatewayTimeout, unsure},
+		"write, dropped": {"PUT ", -1, unsure},
+		"write, 403":     {"PUT ", http.StatusForbidden, nothing},
+		"read, 502":      {"/assertions/", http.StatusBadGateway, nothing},
+		"read, dropped":  {"/assertions/", -1, nothing},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSaveServer(t)
+			now := writeModel(t, s, "viewer")
+			err := s.cl.Assertions.Write(t.Context(), s.newer,
+				&openfga.WriteAssertionsRequest{Assertions: []openfga.Assertion{assertionOf("user:a")}}, openfga.WithStore(s.store))
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := s.screen(t)
+			m.modelID = now
+			tm, _ := m.Update(key("esc"))
+			m = pumpUntil(t, tm, "the offer", func(m Model) bool { return !m.loading && len(m.prevSet) > 0 }, key("7")).(Model)
+			s.status = tc.status
+			s.failing(tc.fail)
+			m = settleWrite(t, m, key("c"))
+			v := strings.Join(strings.Fields(strings.ReplaceAll(plainView(m), "│", " ")), " ")
+			other := map[string]string{unsure: nothing, nothing: unsure}[tc.want]
+			if !strings.Contains(v, tc.want) || strings.Contains(v, other) {
+				t.Fatalf("want %q:\n%s", tc.want, plainView(m))
+			}
+		})
+	}
 }

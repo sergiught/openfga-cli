@@ -829,9 +829,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.status = ""
 			said := errStr(msg.err)
-			var refused *openfga.ErrorResponse
-			if msg.copying && errors.As(msg.err, &refused) {
-				said = "Nothing was copied. The server said: " + said
+			if msg.copying {
+				said = copyFailedWords(msg.err)
 			}
 			if m.canReopenForm(secAssertions, draft) {
 				dw, _ := m.sh.WideDialogSize()

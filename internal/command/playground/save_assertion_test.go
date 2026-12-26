@@ -31,6 +31,7 @@ type saveServer struct {
 	mu           sync.Mutex
 	seen         []string
 	fail         string
+	status       int // what failing answers; 0 is 400, -1 drops the connection
 }
 
 func newSaveServer(t *testing.T) *saveServer {
@@ -67,9 +68,16 @@ type document
 		s.mu.Lock()
 		s.seen = append(s.seen, req)
 		fail := s.fail != "" && strings.Contains(req, s.fail)
+		status := s.status
 		s.mu.Unlock()
 		if fail {
-			http.Error(w, `{"code":"validation_error","message":"refused here"}`, http.StatusBadRequest)
+			switch status {
+			case -1:
+				panic(http.ErrAbortHandler) // the connection drops
+			case 0:
+				status = http.StatusBadRequest
+			}
+			http.Error(w, `{"code":"validation_error","message":"refused here"}`, status)
 			return
 		}
 		proxy.ServeHTTP(w, r)

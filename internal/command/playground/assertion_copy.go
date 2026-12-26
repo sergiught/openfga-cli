@@ -6,6 +6,8 @@ package playground
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -98,11 +100,21 @@ func copyAssertions(ctx context.Context, cl *openfga.Client, storeID, modelID st
 	if copied > 0 {
 		req := &openfga.WriteAssertionsRequest{Assertions: set}
 		if err := cl.Assertions.Write(ctx, modelID, req, openfga.WithStore(storeID)); err != nil {
+			// Only a refusal says that nothing was written.
+			var res *openfga.ErrorResponse
+			if !errors.As(err, &res) || res.StatusCode() >= http.StatusInternalServerError {
+				err = unsureWrite{err}
+			}
 			return nil, 0, 0, 0, err
 		}
 	}
 	return set, copied, dropped, kept, nil
 }
+
+// unsureWrite is a failed write that may have arrived.
+type unsureWrite struct{ error }
+
+func (e unsureWrite) Unwrap() error { return e.error }
 
 // copyAssertionsCmd is copyAssertions onto origin's model.
 func copyAssertionsCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigin, from []openfga.Assertion) tea.Cmd {
@@ -185,6 +197,19 @@ func takesContext(model *openfga.AuthorizationModel, cond *openfga.RelationshipC
 	}
 	typed, err := c.CastContextToTypedParameters(fields.GetFields())
 	return err == nil && len(typed) >= len(fields.GetFields())
+}
+
+// copyFailedWords says what a failed copy left behind.
+func copyFailedWords(err error) string {
+	var unsure unsureWrite
+	var answer *openfga.ErrorResponse
+	switch {
+	case errors.As(err, &unsure):
+		return "The copy may have arrived: r loads the list again. " + errStr(err)
+	case errors.As(err, &answer):
+		return "Nothing was copied. The server said: " + errStr(err)
+	}
+	return "Nothing was copied. " + errStr(err)
 }
 
 // copiedWords says what a copy did.
