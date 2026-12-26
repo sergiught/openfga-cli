@@ -927,8 +927,8 @@ func (m Model) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// startModelCmd loads the model to show on startup (or after a profile switch):
-// the specific persisted model when one is configured, otherwise the store's
+// startModelCmd loads the model to show on startup, after a profile switch or on
+// a reload: the specific persisted model when one is configured, otherwise the store's
 // latest. Loading the persisted model keeps a deliberately-chosen older model
 // selected across restarts instead of snapping back to latest.
 //

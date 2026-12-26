@@ -453,7 +453,7 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			m.beginLoad()
 			m.modelGen++
 			m.markLoading(secModel)
-			return handled(m, loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen))
+			return handled(m, m.startModelCmd())
 		}
 	case "v":
 		if len(m.graph.Types) == 0 {
