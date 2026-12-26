@@ -143,6 +143,11 @@ func TestASaveStoppedAtAnyStepLosesNothing(t *testing.T) {
 	db := withLog(t)
 	s := startSession(t, Options{SavedPath: db, Reset: true})
 	createStore(t, s, "new")
+	// The check for another program folds the log in; without it the save has to
+	// do that itself, as when the files can't be locked.
+	check := checkFree
+	t.Cleanup(func() { checkFree = check })
+	checkFree = func(string) error { return nil }
 
 	var states []string
 	sync := syncDir

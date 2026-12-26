@@ -103,7 +103,7 @@ func Start(ctx context.Context, o Options) (_ *Session, err error) {
 	if err != nil {
 		if restore && damaged(err) {
 			file := o.SavedPath
-			if hasLog(file) {
+			if hasLog(realFile(file)) {
 				// SQLite does not say which of the two it is.
 				file += ", or the " + filepath.Base(file) + "-wal beside it,"
 			}
@@ -204,8 +204,9 @@ func (s *Session) Save() error {
 		// The user chose to keep these changes: Close must not delete them.
 		s.keepScratch()
 		advice := "copy it to " + s.savedPath + ", or set OPENFGA_PLAYGROUND_DB to it next time"
-		if hasLog(s.savedPath) {
-			// The old log would go into a file copied beside it.
+		if errors.Is(err, errInUse) || hasLog(realFile(s.savedPath)) {
+			// The old log would go into a file copied beside it, and a copy
+			// over an open database would pull it from under its program.
 			advice = "set OPENFGA_PLAYGROUND_DB to it next time"
 		}
 		return fmt.Errorf("%w\nyour changes are kept in %s: %s", err, s.scratchDB, advice)
@@ -231,13 +232,14 @@ func (s *Session) save() error {
 	if err := checkpointWAL(s.scratchDB); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(s.savedPath), 0o700); err != nil {
+	target := realFile(s.savedPath)
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return fmt.Errorf("create playground data dir: %w", err)
 	}
 	// Another playground may have saved since this one started; overwriting
 	// would silently drop its changes. The lock makes check-and-replace atomic
 	// across processes, so two saves at once cannot both pass the check.
-	unlock, err := filelock.Lock(s.savedPath + ".lock")
+	unlock, err := filelock.Lock(target + ".lock")
 	if err != nil {
 		return err
 	}
@@ -251,10 +253,15 @@ func (s *Session) save() error {
 	if !bytes.Equal(cur, s.savedState) {
 		return fmt.Errorf("%s was saved by another playground session since this one started; not overwriting it", s.savedPath)
 	}
-	return s.replaceSaved()
+	if err := checkFree(target); errors.Is(err, errInUse) {
+		return fmt.Errorf("%s %w", s.savedPath, err)
+	} else if err != nil {
+		return fmt.Errorf("%s: %w", s.savedPath, err)
+	}
+	return s.replaceSaved(target)
 }
 
-// replaceSaved puts the scratch database in savedPath's place. SQLite would put
+// replaceSaved puts the scratch database in the place of the one at saved. SQLite would put
 // the pages of an old write-ahead log into the new file, so the log goes first.
 // In this order a crash at any point leaves the whole old database at savedPath,
 // or the whole new one:
@@ -266,18 +273,18 @@ func (s *Session) save() error {
 //
 // Until all are done the new one is in the scratch folder too, where a later run
 // finds it.
-func (s *Session) replaceSaved() error {
-	dir := filepath.Dir(s.savedPath)
-	if hasLog(s.savedPath) {
+func (s *Session) replaceSaved(saved string) error {
+	dir := filepath.Dir(saved)
+	if hasLog(saved) {
 		old := filepath.Join(s.scratch, oldFile)
-		_, found, err := loadSaved(s.savedPath, old)
+		_, found, err := loadSaved(saved, old)
 		if err != nil {
 			return fmt.Errorf("read saved playground: %w", err)
 		}
 		if found {
 			err = checkpointWAL(old)
 			if err == nil {
-				err = copyAtomic(old, s.savedPath)
+				err = copyAtomic(old, saved)
 			}
 			// Nothing can open a damaged one, with its log or without.
 			if err != nil && !damaged(err) {
@@ -287,12 +294,12 @@ func (s *Session) replaceSaved() error {
 		}
 	}
 	for _, suffix := range []string{"-wal", "-shm"} {
-		if err := os.Remove(s.savedPath + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := os.Remove(saved + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("remove the old write-ahead log: %w", err)
 		}
 	}
 	syncDir(dir)
-	if err := copyAtomic(s.scratchDB, s.savedPath); err != nil {
+	if err := copyAtomic(s.scratchDB, saved); err != nil {
 		return err
 	}
 	syncDir(dir)
@@ -317,6 +324,7 @@ var syncDir = func(dir string) {
 // cannot slip between hash and copy).
 // It reports a nil digest and restored=false when path does not exist.
 func loadSaved(path, dst string) (digest []byte, restored bool, err error) {
+	path = realFile(path)
 	db, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, false, nil
@@ -369,6 +377,7 @@ func copyNew(in io.Reader, dst string) error {
 // by size and time, without reading them.
 func fileStamp(path string) []byte {
 	var b []byte
+	path = realFile(path)
 	for _, p := range []string{path, path + "-wal"} {
 		if fi, err := os.Stat(p); err == nil && fi.Size() > 0 {
 			b = fmt.Appendf(b, "%s %d %d\n", p, fi.Size(), fi.ModTime().UnixNano())
