@@ -513,6 +513,7 @@ func (c *Command) runPlayground(cmd *cobra.Command, ws *modeltest.Workspace, res
 	if err != nil {
 		return err
 	}
+	defer style.ShowHidden()()
 	return playground.RunSeeded(cmd.Context(), c.cli, playground.SeedOptions{
 		Client:    cl,
 		StoreID:   storeID,

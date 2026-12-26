@@ -372,6 +372,7 @@ func wizardEligible(cmd *cobra.Command, c *cli.CLI, tokenStdin bool) bool {
 func runInitWizard(cmd *cobra.Command, c *cli.CLI, seed wizardSeed, save func(wizardValues) error) (*wizardModel, error) {
 	appearance.Detect(c)
 	defer c.HoldWarnings()()
+	defer style.ShowHidden()()
 	m := newWizard(cmd.Context(), c.RequestTimeout, seed)
 	m.save = save
 	final, err := tea.NewProgram(m, tea.WithContext(cmd.Context()), tea.WithFilter(hit.Filter)).Run()

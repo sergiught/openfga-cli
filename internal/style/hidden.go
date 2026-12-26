@@ -15,6 +15,15 @@ import (
 // characters are then handled as they always were, with no marks.
 var DropHidden bool
 
+// ShowHidden turns the marks back on for as long as a screen is up, and returns
+// the call that puts DropHidden back. A screen is read by a person, who has to
+// tell names apart and edit them, whatever the command prints.
+func ShowHidden() (restore func()) {
+	old := DropHidden
+	DropHidden = false
+	return func() { DropHidden = old }
+}
+
 // StripTerminal is SanitizeTerminal for a record a script reads: no marks.
 func StripTerminal(s string) string {
 	s = ansi.Strip(s)

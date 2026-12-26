@@ -16,6 +16,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/command/mapping/tui"
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/version"
@@ -43,6 +44,7 @@ func (c *Command) runWorkspace(cmd *cobra.Command, args []string) error {
 
 	// Before the options: the Apply pane's client is built with them.
 	defer c.cli.HoldWarnings()()
+	defer style.ShowHidden()()
 	opts := c.workspaceOptions(cmd, args)
 	app, err := tui.NewApp(cmd.Context(), opts)
 	if err != nil {

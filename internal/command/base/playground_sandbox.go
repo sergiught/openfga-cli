@@ -19,6 +19,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/command/playground"
 	"github.com/sergiught/openfga-cli/internal/sandbox"
+	"github.com/sergiught/openfga-cli/internal/style"
 )
 
 // Seams so tests can tell which TUI a command launches without starting one.
@@ -30,6 +31,7 @@ var (
 // launchPlayground opens the sandbox for `ofga playground` and the real-profile
 // TUI for bare `ofga`.
 func (c *Command) launchPlayground(cmd *cobra.Command) error {
+	defer style.ShowHidden()()
 	if cmd.Name() != "playground" {
 		return playgroundCanceled(cmd.Context(), runRealPlayground(cmd.Context(), c.cli))
 	}
