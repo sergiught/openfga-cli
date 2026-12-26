@@ -59,8 +59,8 @@ func (m Model) storeCells(s openfga.Store) []string {
 func storesBody(m Model, w, _ int) (body string) {
 	if len(m.stores) == 0 {
 		switch {
-		case m.loading:
-			body = m.loadingLine("loading stores…", w)
+		case m.waiting(secStores):
+			body = m.sectionLoadingLine("loading stores…", w)
 		case m.loadErr[secStores] != nil:
 			body, _ = m.loadFailed(secStores, "stores")
 		case m.connLost:
@@ -178,7 +178,7 @@ func storesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.storesGen++
 		m.markLoading(secStores)
 		m.dropOverviews()
-		cmds := []tea.Cmd{loadStoresCmd(m.ctx, m.client, m.storesGen)}
+		cmds := []tea.Cmd{loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen)}
 		// The open store's count beside the list is read again with it.
 		if m.storeID != "" && !m.sectionLoading(secTuples) {
 			m.beginLoad()

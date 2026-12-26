@@ -34,8 +34,8 @@ func changeActions() []action {
 
 func changesBody(m Model, w, _ int) (body string) {
 	switch {
-	case m.loading && m.storeID != "" && len(m.changes) == 0:
-		body = m.loadingLine("loading changes…", w)
+	case m.waiting(secChanges) && m.storeID != "" && len(m.changes) == 0:
+		body = m.sectionLoadingLine("loading changes…", w)
 	case len(m.changes) == 0:
 		body = m.changeEmptyBody()
 	default:

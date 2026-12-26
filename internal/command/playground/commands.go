@@ -459,7 +459,7 @@ func tupleReadRequest(f tupleFilter) *openfga.ReadRequest {
 // the difference is hard to notice. Callers still own beginLoad and the
 // generation bump, since most of them dispatch several loads at once.
 func (m Model) tuplesReloadCmd() tea.Cmd {
-	return loadTuplesCmd(m.reqCtx, m.client, m.storeID, m.tupleFilters.wanted, m.tuplesGen)
+	return loadTuplesCmd(m.ctxFor(secTuples), m.client, m.storeID, m.tupleFilters.wanted, m.tuplesGen)
 }
 
 func loadTuplesCmd(ctx context.Context, cl *openfga.Client, storeID string, f tupleFilter, gen int) tea.Cmd {
@@ -498,6 +498,7 @@ func (m *Model) startChangesLoad() {
 	m.cancelChangesLoad()
 	m.changesCtx, m.changesCancel = context.WithCancel(m.reqCtx)
 	m.changesLoading = m.changesGen
+	m.loadSince[secChanges] = m.clock.Now()
 	m.changesStale = false
 }
 

@@ -229,6 +229,8 @@ func (m Model) failReason(err error) string {
 	var apiErr *openfga.ErrorResponse
 	var syntax *json.SyntaxError
 	switch {
+	case errors.Is(err, errStopped):
+		return "You stopped waiting"
 	case isConnErr(err):
 		if host, token := tokenServer(err); token {
 			if host == "" {

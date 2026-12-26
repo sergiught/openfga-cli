@@ -466,6 +466,11 @@ type Model struct {
 	loadErr [secAPILogs + 1]error
 	// outage is that a failure is waiting for the server to recover, healDue
 	// that it has just answered, and healing the loads sent because of that.
+	// loadSince is when each section's load was sent; loadCtx and loadStop are
+	// its own context, see startWait.
+	loadSince       [secAPILogs + 1]time.Time
+	loadCtx         [secAPILogs + 1]context.Context
+	loadStop        [secAPILogs + 1]context.CancelFunc
 	outage, healDue bool
 	healing         [secAPILogs + 1]int
 
@@ -978,7 +983,7 @@ const firstRunHint = "1–9 sections · ctrl+k commands · ? help"
 
 // Init kicks off initial loads.
 func (m Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.spinner.Tick, loadStoresCmd(m.ctx, m.client, m.storesGen)}
+	cmds := []tea.Cmd{m.spinner.Tick, loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen)}
 	// Pushed first so the more specific notices below stay on top of it.
 	if m.firstRun {
 		cmds = append(cmds, func() tea.Msg { return bootNoticeMsg{text: icons.ASCII(firstRunHint)} })
@@ -1003,7 +1008,7 @@ func (m Model) Init() tea.Cmd {
 			m.startModelCmd(),
 			m.tuplesReloadCmd(),
 			m.changesCmd(),
-			loadAssertionsCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.assertLoadGen),
+			loadAssertionsCmd(m.ctxFor(secAssertions), m.client, m.storeID, m.modelID, m.assertLoadGen),
 		)
 	}
 	return tea.Batch(cmds...)
@@ -1020,9 +1025,9 @@ func (m Model) Init() tea.Cmd {
 // generation newModel already seeded, matching initialPendingLoads' budget.
 func (m Model) startModelCmd() tea.Cmd {
 	if m.modelID != "" {
-		return loadModelByIDCmd(m.reqCtx, m.client, m.storeID, m.modelID, m.modelGen)
+		return loadModelByIDCmd(m.ctxFor(secModel), m.client, m.storeID, m.modelID, m.modelGen)
 	}
-	return loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen)
+	return loadModelCmd(m.ctxFor(secModel), m.client, m.storeID, m.modelGen)
 }
 
 // modelIDRE matches a ULID, mirroring the SDK's own authorization-model-id
@@ -2129,7 +2134,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.markLoading(secModel, secTuples)
 	changes := m.loadChanges()
 	return tea.Batch(extra,
-		loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen),
+		loadModelCmd(m.ctxFor(secModel), m.client, m.storeID, m.modelGen),
 		m.tuplesReloadCmd(),
 		changes,
 		m.loadAssertions(m.modelID),
@@ -2628,7 +2633,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.cancelWhy()
 	m.assertGen++
 	m.markLoading(secStores)
-	cmds := []tea.Cmd{loadStoresCmd(m.ctx, m.client, m.storesGen)}
+	cmds := []tea.Cmd{loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen)}
 	if m.storeID != "" {
 		m.beginLoad()
 		m.beginLoad()
@@ -2811,6 +2816,7 @@ func (m Model) loadGen(sec section) int {
 func (m *Model) markLoading(secs ...section) {
 	for _, sec := range secs {
 		m.loadingGen[sec] = m.loadGen(sec)
+		m.startWait(sec)
 	}
 }
 
@@ -2819,7 +2825,7 @@ func (m *Model) markLoading(secs ...section) {
 func (m *Model) loadAssertions(modelID string) tea.Cmd {
 	m.markLoading(secAssertions)
 	m.assertAsked = modelID
-	return loadAssertionsCmd(m.reqCtx, m.client, m.storeID, modelID, m.assertLoadGen)
+	return loadAssertionsCmd(m.ctxFor(secAssertions), m.client, m.storeID, modelID, m.assertLoadGen)
 }
 
 // loadLanded clears sec's mark when the answer is that of the marked load.

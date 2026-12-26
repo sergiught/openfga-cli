@@ -420,7 +420,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.beginLoad()
 				m.modelGen++
 				m.markLoading(secModel)
-				return m, loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen)
+				return m, loadModelCmd(m.ctxFor(secModel), m.client, m.storeID, m.modelGen)
 			}
 			if isNoModels(msg.err) {
 				// A store without a model is a normal state, not a failure.
@@ -587,7 +587,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.beginLoad()
 		m.modelGen++
 		m.markLoading(secModel)
-		return m, tea.Batch(m.toasts.Push(toast.Success, m.status), loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen))
+		return m, tea.Batch(m.toasts.Push(toast.Success, m.status), loadModelCmd(m.ctxFor(secModel), m.client, m.storeID, m.modelGen))
 
 	case modelsListedMsg:
 		// A rapid close/reopen of the model switcher can have two list loads in
@@ -1065,7 +1065,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.storeInUse() {
 			m.status += "; open it in Stores"
 			said := m.toasts.Push(toast.Success, m.status)
-			return m, tea.Batch(said, loadStoresCmd(m.ctx, m.client, m.storesGen))
+			return m, tea.Batch(said, loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen))
 		}
 		// Sequenced explicitly: selectStore mutates m through a pointer (renewing
 		// reqCtx among other things), and Go orders only the function calls in an
@@ -1073,7 +1073,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// dependency unambiguous — m must be read after every mutation.
 		toastCmd := m.toasts.Push(toast.Success, m.status)
 		selectCmd := m.selectStore(msg.store)
-		cmds := tea.Batch(toastCmd, selectCmd, loadStoresCmd(m.ctx, m.client, m.storesGen))
+		cmds := tea.Batch(toastCmd, selectCmd, loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen))
 		return m, cmds
 
 	case storeDeletedMsg:
@@ -1123,7 +1123,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// against) another in-flight stores dispatch out of order.
 		m.storesGen++
 		m.markLoading(secStores)
-		cmds = append(cmds, loadStoresCmd(m.ctx, m.client, m.storesGen))
+		cmds = append(cmds, loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen))
 		return m, tea.Batch(cmds...)
 
 	case tupleWrittenMsg:
@@ -1772,6 +1772,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		m.closeSidebarOver()
 		return m, nil
 	}
+	if key == "esc" && m.escStops() {
+		m.stopWaiting()
+		return m, nil
+	}
 	if m.focus == shell.FocusSidebar {
 		return m.handleSidebarKey(key)
 	}
@@ -2020,7 +2024,7 @@ func (m Model) handleModelPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.markLoading(secModel)
 			m.status = "Loading the " + versionName(id) + "…"
 			note := m.toasts.PushKeyed("model-load", toast.Info, m.status)
-			return m, tea.Batch(note, loadModelByIDCmd(m.reqCtx, m.client, m.storeID, id, m.modelGen))
+			return m, tea.Batch(note, loadModelByIDCmd(m.ctxFor(secModel), m.client, m.storeID, id, m.modelGen))
 		}
 		return m, nil
 	case "y":

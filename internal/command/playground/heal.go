@@ -7,7 +7,7 @@ import (
 // outageErr reports a failure that the server's recovery may put right: not the
 // request's own fault, and not a list the profile has no right to.
 func outageErr(err error) bool {
-	return err != nil && !isCallersMistake(err) && !isForbiddenErr(err) && !staleCancel(err)
+	return err != nil && !isCallersMistake(err) && !isForbiddenErr(err) && !staleCancel(err) && err != errStopped
 }
 
 // healAnswer reports the answer to a load that heal sent. Its success starts no
@@ -46,14 +46,14 @@ func (m *Model) heal() tea.Cmd {
 			m.storesGen++
 			m.markLoading(sec)
 			m.dropOverviews()
-			cmds = append(cmds, loadStoresCmd(m.ctx, m.client, m.storesGen))
+			cmds = append(cmds, loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen))
 		case secModel:
 			m.beginLoad()
 			m.modelGen++
 			m.markLoading(sec)
 			m.modelReloadGen = m.modelGen
 			if m.modelFollows {
-				cmds = append(cmds, loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen))
+				cmds = append(cmds, loadModelCmd(m.ctxFor(secModel), m.client, m.storeID, m.modelGen))
 			} else {
 				cmds = append(cmds, m.startModelCmd())
 			}

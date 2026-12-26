@@ -58,9 +58,9 @@ func (m Model) assertionsBody() string {
 	if m.storeID == "" {
 		return m.noStoreBody()
 	}
-	if m.loading && len(m.assertions) == 0 {
+	if m.waiting(secAssertions) && len(m.assertions) == 0 {
 		w, _ := m.contentSize()
-		return m.loadingLine("loading…", w)
+		return m.sectionLoadingLine("loading…", w)
 	}
 	if body, ok := m.loadFailed(secAssertions, "assertions"); ok && len(m.assertions) == 0 {
 		return body

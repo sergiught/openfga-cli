@@ -29,8 +29,8 @@ func modelBody(m Model, w, h int) (body string) {
 		body = m.editorBody()
 	} else if m.storeID == "" {
 		body = m.noStoreBody()
-	} else if m.loading && len(m.graph.Types) == 0 {
-		body = m.loadingLine("loading model…", w)
+	} else if m.waiting(secModel) && len(m.graph.Types) == 0 {
+		body = m.sectionLoadingLine("loading model…", w)
 	} else if failed, ok := m.loadFailed(secModel, "model"); ok && len(m.graph.Types) == 0 {
 		body = failed
 	} else if len(m.graph.Types) == 0 && m.knownNoModel() {
@@ -485,7 +485,7 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			m.markLoading(secModel)
 			m.modelReloadGen = m.modelGen
 			if m.modelFollows {
-				return handled(m, loadModelCmd(m.reqCtx, m.client, m.storeID, m.modelGen))
+				return handled(m, loadModelCmd(m.ctxFor(secModel), m.client, m.storeID, m.modelGen))
 			}
 			return handled(m, m.startModelCmd())
 		}

@@ -47,8 +47,8 @@ func tupleActions() []action {
 
 func tuplesBody(m Model, w, _ int) (body string) {
 	switch {
-	case m.loading && m.storeID != "" && len(m.tuples) == 0:
-		body = m.loadingLine("loading tuples…", w)
+	case m.waiting(secTuples) && m.storeID != "" && len(m.tuples) == 0:
+		body = m.sectionLoadingLine("loading tuples…", w)
 	case len(m.tuples) == 0:
 		body = m.tupleEmptyBody()
 	case m.cutFindMissed():
