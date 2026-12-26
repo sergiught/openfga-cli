@@ -1,0 +1,112 @@
+package playground
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/go-openfga/openfga"
+	"github.com/zalando/go-keyring"
+
+	"github.com/sergiught/openfga-cli/internal/config"
+)
+
+// savedProfile is a config on disk holding prod beside the active default.
+func savedProfile(t *testing.T, p config.Profile) *config.Config {
+	t.Helper()
+	keyring.MockInit()
+	cfg, _ := loadIsolatedConfig(t)
+	cfg.Set("prod", p)
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+// otherProgram changes the file behind the playground's back.
+func otherProgram(t *testing.T, change func(*config.Config)) {
+	t.Helper()
+	c, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	change(c)
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func theirProd(change func(*config.Profile)) func(*config.Config) {
+	return func(c *config.Config) {
+		p, _ := c.Get("prod")
+		change(&p)
+		c.Set("prod", p)
+	}
+}
+
+func onDisk(t *testing.T) config.Profile {
+	t.Helper()
+	c, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := c.Get("prod")
+	return p
+}
+
+// flatScreen is the screen as one line of words, without the dialog's borders.
+func flatScreen(m tea.Model) string {
+	v := ansi.Strip(m.(Model).View().Content)
+	return strings.Join(strings.Fields(strings.ReplaceAll(v, "│", " ")), " ")
+}
+
+// retype opens prod's form and replaces the field tabs down with text.
+func retype(m tea.Model, tabs int, text string) tea.Model {
+	m, _ = m.Update(key("e"))
+	for range tabs {
+		m, _ = m.Update(key("tab"))
+	}
+	for range 60 {
+		m, _ = m.Update(key("backspace"))
+	}
+	return typeInto(m, text)
+}
+
+// The session stays on the server it connected to. Its ids belong to no other.
+func TestAChoiceIsNotWrittenToAProfileThatPointsElsewhere(t *testing.T) {
+	for _, silently := range []bool{false, true} {
+		cfg := savedProfile(t, config.Profile{APIURL: "http://a.example"})
+		if err := cfg.Use("prod"); err != nil {
+			t.Fatal(err)
+		}
+		if err := cfg.Save(); err != nil {
+			t.Fatal(err)
+		}
+		m := keepModel(t, cfg, "prod").(Model)
+		otherProgram(t, theirProd(func(p *config.Profile) { p.APIURL = "http://b.example" }))
+		if silently {
+			m.cli.Config.Theme = "nord"
+			if err := m.saveConfig(); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			m.selectStore(openfga.Store{ID: "01OFA", Name: "a"})
+		}
+		before := len(m.toasts.Levels())
+		m.selectStore(openfga.Store{ID: "02OFA", Name: "b"})
+		m.selectStore(openfga.Store{ID: "03OFA", Name: "c"})
+		nm, _ := m.Update(modelLoadedMsg{storeID: m.storeID, modelID: "01MODELOFA", gen: m.modelGen})
+		m = nm.(Model)
+
+		if p := onDisk(t); p.StoreID != "" || p.ModelID != "" || p.APIURL != "http://b.example" {
+			t.Fatalf("silently=%v: ids of one server beside another's URL: %+v", silently, p)
+		}
+		if n := len(m.toasts.Levels()) - before; n != 1 {
+			t.Fatalf("silently=%v: want it said once, got %d", silently, n)
+		}
+		if v := flatScreen(m); !strings.Contains(v, "was not remembered") {
+			t.Fatalf("silently=%v:\n%s", silently, ansi.Strip(m.View().Content))
+		}
+	}
+}

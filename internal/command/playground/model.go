@@ -465,6 +465,8 @@ type Model struct {
 	profileTyped      map[string]string // the open form's values, by profileFieldKeys
 	// saveRefused: the user has been told that choices are not being saved.
 	saveRefused bool
+	// movedSaid: the same, for a profile that names another server now.
+	movedSaid bool
 
 	// A seeded playground run (`model test --playground`) targets a throwaway,
 	// in-process server. These fields describe that connection as a synthetic,
@@ -2077,6 +2079,10 @@ func (m *Model) clearResourcePending() {
 	m.answersDropped = false
 }
 
+// errServerMoved: the profile no longer names the server connected to, so the
+// ids held are not its own.
+var errServerMoved = errors.New("the profile points at another server")
+
 // persistStore records the selected store on the active profile and saves,
 // clearing the profile's model id (a new store invalidates the old model; the
 // model that loads next re-records it). No-op when the profile already reflects
@@ -2099,6 +2105,9 @@ func (m *Model) persistStore() error {
 	}
 	if p.StoreID == m.storeID && p.ModelID == "" {
 		return nil
+	}
+	if !sameServer(p.APIURL, m.apiURL) {
+		return errServerMoved
 	}
 	prev := p
 	p.StoreID = m.storeID
@@ -2130,6 +2139,9 @@ func (m *Model) persistModel() error {
 	}
 	if p.ModelID == m.modelID {
 		return nil
+	}
+	if !sameServer(p.APIURL, m.apiURL) {
+		return errServerMoved
 	}
 	prev := p
 	p.ModelID = m.modelID
@@ -2182,6 +2194,13 @@ func (m *Model) readAfterClash(err error) {
 // It says so once until a save works again: the file that refused one choice
 // refuses the next, and the session goes on with each.
 func (m *Model) choiceNotSaved(err error) tea.Cmd {
+	if errors.Is(err, errServerMoved) {
+		if m.movedSaid {
+			return nil
+		}
+		m.movedSaid = true
+		return m.wbStatus(toast.Error, "the choice was not remembered: profile "+safeText(m.profile)+" now points at another server")
+	}
 	// A clash is about one value, not the file, so each is said.
 	var clash *config.ConflictError
 	if m.saveRefused && !errors.As(err, &clash) {
@@ -2439,6 +2458,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.client = cl
 	m.profile = r.Profile
 	m.apiURL = r.APIURL
+	m.movedSaid = false
 
 	// Reset every per-connection field, then adopt the profile's store/model.
 	m.dropResultToasts()

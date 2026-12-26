@@ -22,7 +22,7 @@ func profilesModel(t *testing.T, w, h int) Model {
 		Auth: config.Auth{Method: config.AuthAPIToken, Token: "hunter2-secret"},
 	})
 	require.NoError(t, m.cli.Config.Use("one"))
-	m.profile, m.section = "one", secProfiles
+	m.profile, m.apiURL, m.section = "one", "https://one.example", secProfiles
 	m.populateProfiles()
 	return m
 }
