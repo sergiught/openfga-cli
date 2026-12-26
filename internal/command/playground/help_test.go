@@ -199,7 +199,7 @@ func changes(t *testing.T, open walkState, size [2]int, first []string, row [2]s
 		m = nm.(Model)
 		// Only the rows about the fields put the keys into them; opening the
 		// form's section does too.
-		if row[0] != "letters" && !strings.Contains(row[1], "edit query") && row[1] != "open the section" &&
+		if row[0] != "letters" && !strings.Contains(row[1], "edit query") && !strings.HasPrefix(row[1], "open the section") &&
 			(typedIn(typed, fieldText(m), k) || !editing && m.editing && k != "ctrl+s") {
 			continue
 		}
@@ -281,6 +281,9 @@ func withLongLists(states map[string]walkState) map[string]walkState {
 
 // Every key ? lists does something where the person is.
 func TestEveryKeyTheHelpListsWorksThere(t *testing.T) {
+	if underRace {
+		t.Skip("ten times slower under the race detector, which make test and CI run it without")
+	}
 	configtest.Isolate(t)
 	defer icons.Apply(icons.Current())
 	states := withLongLists(walkStates(t))
@@ -307,6 +310,9 @@ func TestEveryKeyTheHelpListsWorksThere(t *testing.T) {
 
 // Beside the list, where there is room for both, the same holds.
 func TestEveryKeyTheHelpListsWorksBesideThePanel(t *testing.T) {
+	if underRace {
+		t.Skip("ten times slower under the race detector, which make test and CI run it without")
+	}
 	configtest.Isolate(t)
 	defer icons.Apply(icons.Current())
 	states := walkStates(t)
