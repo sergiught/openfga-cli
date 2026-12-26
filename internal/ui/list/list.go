@@ -864,6 +864,10 @@ func (l *List) halfPage(msg tea.Msg) int {
 // Update forwards a message to the underlying list model.
 func (l *List) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
+	// A filter is one line, whatever was copied.
+	if p, ok := msg.(tea.PasteMsg); ok && l.Model.SettingFilter() {
+		msg = tea.PasteMsg{Content: strings.Join(strings.Fields(p.Content), " ")}
+	}
 	before := l.Model.Index()
 	if k, ok := msg.(tea.KeyPressMsg); ok {
 		l.follow = true // even a key that cannot move it shows the selection

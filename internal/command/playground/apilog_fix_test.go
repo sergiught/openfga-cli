@@ -71,6 +71,9 @@ func TestAPILogFilterTakesAPaste(t *testing.T) {
 	m = nm.(Model)
 	assert.Equal(t, "check", m.apiLogFilter)
 	assert.Contains(t, seen(m), "1 of 2")
+
+	nm, _ = m.Update(tea.PasteMsg{Content: " POST\r\n\t200"})
+	assert.Equal(t, "checkPOST 200", nm.(Model).apiLogFilter)
 }
 
 // Clear forgets everything, the request still waiting too, and its answer does

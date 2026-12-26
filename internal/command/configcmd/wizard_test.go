@@ -1148,6 +1148,15 @@ func TestWizardFilter(t *testing.T) {
 		}
 	})
 
+	t.Run("pasted lines", func(t *testing.T) {
+		m := toStoreList(t, hundredStores(), 90, 40)
+		send(m, key("/"))
+		send(m, tea.PasteMsg{Content: "team\r\n\t42\n"})
+		if m.query != "team 42" {
+			t.Fatalf("query = %q", m.query)
+		}
+	})
+
 	t.Run("a list cut at its cap says so", func(t *testing.T) {
 		m := toStoreList(t, hundredStores(), 44, 16)
 		m.capped = true

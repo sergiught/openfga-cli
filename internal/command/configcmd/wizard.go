@@ -352,7 +352,7 @@ func (m *wizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, f.Update(msg)
 		}
 		if m.typing {
-			m.typeFilter(msg.Content)
+			m.typeFilter(strings.Join(strings.Fields(msg.Content), " "))
 		}
 	}
 	return m, nil

@@ -1018,3 +1018,15 @@ func TestFilterKeepsRowOrder(t *testing.T) {
 		t.Fatalf("visible = %q, want %q", got, want)
 	}
 }
+
+// A pasted filter is one line: its words are joined by single spaces.
+func TestAPastedFilterIsOneLine(t *testing.T) {
+	l := New()
+	l.SetSize(40, 10)
+	l.SetItems([]Item{{TitleText: "user:anne owner doc:1"}})
+	l.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+	l.Update(tea.PasteMsg{Content: " user:anne\r\n\towner\n"})
+	if got := l.Model.FilterValue(); got != "user:anne owner" {
+		t.Errorf("filter = %q", got)
+	}
+}
