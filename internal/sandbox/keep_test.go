@@ -113,3 +113,24 @@ func TestAKeepThatFailsIsSaidAtTheNextStart(t *testing.T) {
 		t.Fatalf("the cleaning removed it: %v", err)
 	}
 }
+
+func TestTheLockIsHeldUntilTheFolderIsGone(t *testing.T) {
+	for name, end := range map[string]func(*Session) error{
+		"save":  (*Session).Save,
+		"keep":  func(s *Session) error { _, err := s.Keep(); return err },
+		"close": (*Session).Close,
+	} {
+		s := startSession(t, Options{SavedPath: filepath.Join(t.TempDir(), "p.db")})
+		createStore(t, s, "mine")
+		release := s.release
+		s.release = func() {
+			if _, err := os.Stat(filepath.Join(s.scratch, dirtyFile)); err == nil {
+				t.Errorf("%s: unlocked while the changed database is still there", name)
+			}
+			release()
+		}
+		if err := end(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -195,8 +195,9 @@ func (s *Session) Save() error {
 			err, s.scratchDB, s.savedPath)
 	}
 	s.closed = true
-	s.release()
+	// Removed before unlocked: a start in between would keep the work again.
 	_ = os.RemoveAll(s.scratch)
+	s.release()
 	return nil
 }
 

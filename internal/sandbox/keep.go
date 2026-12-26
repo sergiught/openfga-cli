@@ -30,8 +30,9 @@ func (s *Session) Keep() (string, error) {
 		return "", fmt.Errorf("%w\nyour changes are kept in %s", err, s.scratchDB)
 	}
 	s.closed = true
-	s.release()
+	// Removed before unlocked: a start in between would keep the work again.
 	_ = os.RemoveAll(s.scratch)
+	s.release()
 	return path, nil
 }
 
