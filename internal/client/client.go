@@ -496,7 +496,7 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	// The token request's error quotes this one the same way.
 	if a := r.Auth; (a.Method == config.AuthClientCredentials || a.Method == config.AuthPrivateKeyJWT) &&
 		apilog.UnreadableUserinfo(a.TokenURL) {
-		return nil, errors.New("invalid token URL. " + escapeHint)
+		return nil, unreadableURL("token URL", a.TokenURL)
 	}
 	authOpt, err := authOption(r.Auth)
 	if err != nil {
@@ -509,7 +509,7 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	// warning below would name part of one as the server. Without "://" the
 	// message further down says what to add.
 	if strings.Contains(r.APIURL, "://") && apilog.UnreadableUserinfo(r.APIURL) {
-		return nil, errors.New("invalid API URL. " + escapeHint)
+		return nil, unreadableURL("API URL", r.APIURL)
 	}
 	// A full-screen program hears it for every client it builds, so switching to
 	// such a profile says it again.
@@ -535,6 +535,28 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+// unreadableURL is the error for an address apilog.UnreadableUserinfo reports.
+// The address is not quoted. Where it can't be read even without the user and
+// password, and no "@" follows the server, escaping them would not help, so the
+// parser's reason is given: it then quotes nothing of them.
+func unreadableURL(what, raw string) error {
+	if scheme, rest, ok := strings.Cut(raw, "://"); ok {
+		end := strings.IndexAny(rest, "/?#")
+		if end < 0 {
+			end = len(rest)
+		}
+		authority, tail := rest[:end], rest[end:]
+		if !strings.Contains(tail, "@") {
+			_, err := url.Parse(scheme + "://" + authority[strings.LastIndex(authority, "@")+1:] + tail)
+			var bad *url.Error
+			if errors.As(err, &bad) {
+				return fmt.Errorf("invalid %s: %w", what, bad.Err)
+			}
+		}
+	}
+	return errors.New("invalid " + what + ". " + escapeHint)
 }
 
 // escapeHint says how to write an address whose password got in the way of
