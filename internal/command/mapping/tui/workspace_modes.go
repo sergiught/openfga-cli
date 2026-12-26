@@ -33,6 +33,10 @@ func (w *workspace) enterLoadError(fs []mapping.Finding) {
 func (w *workspace) firstLoadError() string {
 	f := w.loadErr[0]
 	msg := style.SanitizeTerminal(f.Message)
+	// "is required" says nothing without what is, as on Check.
+	if f.Field != "" {
+		msg = style.SanitizeTerminal(f.Field) + ": " + msg
+	}
 	if f.Line > 0 {
 		msg = fmt.Sprintf("line %d:%d: %s", f.Line, f.Column, msg)
 	}
