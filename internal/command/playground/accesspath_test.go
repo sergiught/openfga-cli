@@ -633,7 +633,8 @@ func TestLatePathIsDropped(t *testing.T) {
 		},
 		"picking a model": func(t *testing.T, m Model) Model {
 			m.section, m.modelPicking = secModel, true
-			m, _ = send(t, m, key("enter")) // the load is never run: it is slow
+			m, _ = send(t, m, key("enter"))
+			m, _ = send(t, m, modelLoadedMsg{storeID: m.storeID, gen: m.modelGen, modelID: "m2"})
 			return m
 		},
 		"model switch": func(t *testing.T, m Model) Model {
@@ -708,7 +709,8 @@ func TestPathSurvivesAQueryInAnotherMode(t *testing.T) {
 	}
 }
 
-// Picking a model stops Why too, without waiting for the model to load.
+// Picking a model stops Why too, once the picked one has loaded: until then
+// the question belongs to the model on screen.
 func TestPickingAModelStopsWhy(t *testing.T) {
 	m := pathModel(t, &pathStub{hang: true}, 150, 45)
 	why := m.startWhy("m1", "user:anne", "viewer", "document:1", queryCtx{})
@@ -716,7 +718,13 @@ func TestPickingAModelStopsWhy(t *testing.T) {
 	go func() { done <- why() }()
 
 	m.section, m.modelPicking = secModel, true
-	send(t, m, key("enter"))
+	m, _ = send(t, m, key("enter"))
+	select {
+	case <-done:
+		t.Fatal("Why stopped before the picked model loaded")
+	default:
+	}
+	send(t, m, modelLoadedMsg{storeID: m.storeID, gen: m.modelGen, modelID: "m2"})
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
