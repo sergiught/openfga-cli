@@ -78,6 +78,12 @@ func (m *Model) leaveFields() {
 	m.qform.Blur()
 }
 
+// caretDrawn is whether a caret is drawn in a query field, so that a letter is
+// text. The context switch is among the fields and draws none.
+func (m Model) caretDrawn() bool {
+	return m.typingInQuery() && m.qform.FocusedIndex() != queryFieldCount(queryModes[m.qmode])
+}
+
 // typingInQuery is whether a query field has the letters.
 func (m Model) typingInQuery() bool { return m.section == secQuery && m.editing }
 

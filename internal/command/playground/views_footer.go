@@ -111,17 +111,29 @@ func (m Model) statusKeys() []string {
 			tab = "tab complete"
 		}
 		keys = append(keys, tab)
-		if m.untouched() {
-			keys = append(keys, "1–9 sections", "? help")
+		// The keys of the answer: on the context switch they act at once.
+		why, save, write := "ctrl+w why", saveHint, writeHint
+		if !m.caretDrawn() {
+			why, save, write = "w why", "a save assertion", writeKeyHint
+			keys = append(keys, "space toggle", "1–9 sections")
+		}
+		if m.caretDrawn() && m.untouched() {
+			// A narrow row drops hints from its end, and the digits are worth
+			// more there than tab.
+			at := len(keys)
+			if m.width < 80 {
+				at--
+			}
+			keys = append(slices.Insert(keys, at, "1–9 sections"), "? help")
 		}
 		if m.queryWhyReady() {
-			keys = append(keys, "ctrl+w why")
+			keys = append(keys, why)
 		}
 		if !m.answers.buttons && slices.ContainsFunc(m.checkButtons(), func(b widget.Button) bool { return b.ID == "do:action:"+saveAction }) {
-			keys = append(keys, saveHint)
+			keys = append(keys, save)
 		}
 		if m.writeUndrawn() {
-			keys = slices.Insert(keys, 0, writeHint)
+			keys = slices.Insert(keys, 0, write)
 		}
 		if m.answers.tries {
 			keys = append(keys, tryHint)
@@ -387,7 +399,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 // not offer "? help" (nor "? more") there.
 func (m Model) questionIsTyped() bool {
 	return m.formKind != formNone || m.formErr != "" || m.editorOpen ||
-		m.editing && !m.untouched() || m.modelPicking || m.historyPicking || m.wb.newPromptOpen || m.filterTyping()
+		m.editing && !m.untouched() && !(m.section == secQuery && !m.caretDrawn()) || m.modelPicking || m.historyPicking || m.wb.newPromptOpen || m.filterTyping()
 }
 
 // modeOwnsKeyboard is whether a sub-mode of the section (the DSL editor, the

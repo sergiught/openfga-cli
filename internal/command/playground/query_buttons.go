@@ -29,7 +29,7 @@ func (m Model) checkButtons() []widget.Button {
 	for _, a := range queryActions() {
 		if (a.name == whyAction || a.name == writeAction || a.name == saveAction) && a.when(m) {
 			b := a.button()
-			if m.typingInQuery() {
+			if m.caretDrawn() {
 				// Its letter goes to the field now, so it is not marked as a key.
 				b.Key = ""
 			}

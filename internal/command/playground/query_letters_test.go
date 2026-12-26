@@ -173,3 +173,56 @@ func TestTheContextSwitchTakesLettersAsCommands(t *testing.T) {
 	assert.Equal(t, secAssertions, press(t, m, "7").section)
 	assert.True(t, press(t, m, "?").helpOpen)
 }
+
+func TestAnUntouchedQuestionNamesTheDigitsInANarrowRow(t *testing.T) {
+	for _, w := range []int{50, 60, 70, 80, 120} {
+		m := press(t, sizedModel(t, w, 24), "6")
+		require.True(t, m.untouched())
+		rows := strings.Split(plainView(m), "\n")
+		row := rows[len(rows)-1]
+		assert.Contains(t, row, "1–9 sections", "%d", w)
+		if w >= 80 {
+			assert.Less(t, strings.Index(row, "tab next field"), strings.Index(row, "1–9 sections"), "%d", w)
+		}
+	}
+}
+
+// onSwitch is a check's answer on screen with the caret moved on to the
+// context switch.
+func onSwitch(t *testing.T, m Model) Model {
+	t.Helper()
+	m = press(t, m, "i")
+	for range queryFieldCount("check") {
+		if m.qform.FocusedIndex() == queryFieldCount("check") {
+			break
+		}
+		m = press(t, m, "tab")
+	}
+	require.Equal(t, queryFieldCount("check"), m.qform.FocusedIndex())
+	require.True(t, m.editing)
+	return m
+}
+
+func TestTheContextSwitchNamesTheKeysThatActThere(t *testing.T) {
+	m := onSwitch(t, atRest(t, 150, 42, "check"))
+	view := seen(m)
+	for _, b := range m.checkButtons() {
+		assert.NotEmpty(t, b.Key, b.Label)
+	}
+	hints := footer(m)
+	for _, want := range []string{"space toggle", "w why"} {
+		assert.Contains(t, hints, want, view)
+	}
+	_, tail := m.footerActions()
+	assert.Contains(t, tail, "? help", view)
+	assert.NotContains(t, hints, "after esc")
+
+	// A short window draws no buttons, so the row names saving.
+	short := onSwitch(t, atRest(t, 150, 14, "check"))
+	assert.Contains(t, footer(short), "a save assertion", seen(short))
+	assert.NotContains(t, footer(short), "after esc")
+
+	denied := onSwitch(t, deniedAnne(t, 40, 12))
+	assert.Contains(t, footer(denied), "t write tuple", seen(denied))
+	assert.NotContains(t, footer(denied), "after esc")
+}

@@ -1865,8 +1865,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	}
 	// The context switch is among the fields and draws no caret, so a letter
 	// there is a command.
-	if m.section == secQuery && m.editing && typedLetter(msg) && msg.String() != "space" &&
-		m.qform.FocusedIndex() == queryFieldCount(queryModes[m.qmode]) {
+	if m.section == secQuery && m.editing && !m.caretDrawn() && typedLetter(msg) && msg.String() != "space" {
 		m.leaveFields()
 	}
 	if m.section == secQuery && m.editing {
