@@ -97,8 +97,11 @@ func (m *Model) closeStore() tea.Cmd {
 	m.tupleFilters.reset()
 	m.forgetDelete()
 	// As on a store switch: a "/" find belongs to the rows it was typed
-	// against, and those are gone.
-	m.tuplesList.ResetFilter()
+	// against, and those are gone. One still being typed stays, so that the
+	// next letters don't act as commands.
+	if !m.tuplesList.SettingFilter() {
+		m.tuplesList.ResetFilter()
+	}
 	m.history, m.hasResult = nil, false
 	m.answersDropped = false
 	m.cancelPath()
