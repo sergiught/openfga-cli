@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
@@ -124,4 +125,18 @@ func TestTheFooterSaysHowToGetBackInNormalMode(t *testing.T) {
 	m = keysIn(t, m, "d")
 	assert.Contains(t, foot(m), "esc cancel")
 	assert.NotContains(t, foot(m), "esc close")
+}
+
+// The rule a card cuts is read in full in the panel under the diagram.
+func TestALongRuleWrapsInThePanel(t *testing.T) {
+	m := openWithDefinition(t, "github", 80, 24).(Model)
+	for m.graphSel != "repo" {
+		m = press(t, m, "tab")
+	}
+	lines := m.graphDetail(60)
+	for _, l := range lines {
+		assert.LessOrEqual(t, ansi.StringWidth(l), 60, "%q", ansi.Strip(l))
+	}
+	assert.Contains(t, words(strings.Join(lines, "\n")),
+		"define reader: [user, team#member] or triager or repo_reader from owner")
 }
