@@ -362,7 +362,7 @@ func TestReopenedWriteTupleFormMatchesFreshForm(t *testing.T) {
 		if m.formKind != formWriteTuple {
 			t.Fatalf("%v: no write form", size)
 		}
-		m.form.SetValues([]string{"user:anne", "viewer", "document:budget", "", ""})
+		m.form.SetValues([]string{"user:anne", "owner", "document:budget", "", ""})
 		fresh := ansi.Strip(m.View().Content)
 		tm, _ = m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 		m = tm.(Model)

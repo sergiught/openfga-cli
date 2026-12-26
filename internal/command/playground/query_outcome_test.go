@@ -82,7 +82,7 @@ func TestQueryOutcomeVisibleAtEverySize(t *testing.T) {
 		{"contextual parse", func(w, h int) Model {
 			m := queryAt(t, w, h, true, full[0], full[1], full[2], "true", "", "garbage")
 			return submitQuery(m)
-		}, []string{"contextual"}},
+		}, []string{"Write it as"}},
 		{"context json", func(w, h int) Model {
 			m := queryAt(t, w, h, true, full[0], full[1], full[2], "true", "{bad", "")
 			return submitQuery(m)
