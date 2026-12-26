@@ -37,31 +37,33 @@ const areaMaxRows = 6
 // Field is one labeled input: a text entry, a multi-line text area, a
 // two-choice toggle, or a cycle-through select.
 type Field struct {
-	kind     fieldKind
-	marked   bool // filled with hidden characters, held as their marks
-	label    string
-	in       textinput.Model // kindText
-	area     textarea.Model  // kindArea
-	on       bool            // kindToggle value
-	onLabel  string          // kindToggle labels for the two choices
-	offLabel string
-	options  []string // kindSelect choices
-	sel      int      // kindSelect index
-	validate func(string) error
-	atSubmit func(string) error // checked on submit only, never on blur
-	err      string
-	suggest  []string          // kindText candidates; nil means suggestions are off
-	notes    map[string]string // what the matches line says after a highlighted candidate
-	seed     string            // what the last SetValues or Reset gave it
-	set      string            // value() right after that
-	entered  bool              // the caret is placed for editing, not at the start for reading
-	oneHint  bool              // kindText: an empty input shows its candidates (see NewSuggested)
-	inline   bool              // kindToggle: drawn beside its label (see NewSwitch)
-	base     string            // value() as Dirty compares it
-	step     int               // kindText: the candidate stepped to in an empty field, from 1
-	below    bool              // kindText: its candidates are listed under it, never inside
-	fill     string            // the start of its completions' region IDs; "" marks none
-	taken    string            // kindText: a type put in whole, until something else is typed over it
+	kind   fieldKind
+	marked bool // holds hidden characters as their marks
+	// candidates hold marks too, so one taken is read back the same way.
+	markedSuggest bool
+	label         string
+	in            textinput.Model // kindText
+	area          textarea.Model  // kindArea
+	on            bool            // kindToggle value
+	onLabel       string          // kindToggle labels for the two choices
+	offLabel      string
+	options       []string // kindSelect choices
+	sel           int      // kindSelect index
+	validate      func(string) error
+	atSubmit      func(string) error // checked on submit only, never on blur
+	err           string
+	suggest       []string          // kindText candidates; nil means suggestions are off
+	notes         map[string]string // what the matches line says after a highlighted candidate
+	seed          string            // what the last SetValues or Reset gave it
+	set           string            // value() right after that
+	entered       bool              // the caret is placed for editing, not at the start for reading
+	oneHint       bool              // kindText: an empty input shows its candidates (see NewSuggested)
+	inline        bool              // kindToggle: drawn beside its label (see NewSwitch)
+	base          string            // value() as Dirty compares it
+	step          int               // kindText: the candidate stepped to in an empty field, from 1
+	below         bool              // kindText: its candidates are listed under it, never inside
+	fill          string            // the start of its completions' region IDs; "" marks none
+	taken         string            // kindText: a type put in whole, until something else is typed over it
 	// masked is what an unfocused text field draws in place of its value.
 	masked func(string) string
 }
@@ -259,6 +261,13 @@ func (f *Field) enter() tea.Cmd {
 func (f *Field) leave() {
 	f.blur()
 	f.entered = false
+	// A joiner still waiting for its next letter joins nothing now.
+	if f.kind == kindText {
+		if v := f.in.Value(); style.MarkTyped("", v, " ") != v {
+			f.marked = true
+			f.in.SetValue(style.MarkTyped("", v, " "))
+		}
+	}
 	f.caretToEdge()
 }
 
@@ -317,9 +326,10 @@ func (f *Field) update(msg tea.Msg) tea.Cmd {
 		}
 		return nil
 	case kindArea:
-		var cmd tea.Cmd
-		f.area, cmd = f.area.Update(msg)
-		return cmd
+		return f.updateMarked(msg, func(msg tea.Msg) (cmd tea.Cmd) {
+			f.area, cmd = f.area.Update(msg)
+			return cmd
+		})
 	}
 	if f.suggest != nil {
 		// right accepts the shown suggestion only at the end of the text;
@@ -353,8 +363,10 @@ func (f *Field) update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 	}
-	var cmd tea.Cmd
-	f.in, cmd = f.in.Update(msg)
+	cmd := f.updateMarked(msg, func(msg tea.Msg) (cmd tea.Cmd) {
+		f.in, cmd = f.in.Update(msg)
+		return cmd
+	})
 	if f.in.Value() != "" {
 		f.step = 0
 	}
@@ -520,7 +532,7 @@ func (f *Field) value() string {
 // unmarked gives the true text back for a value that was filled with hidden
 // characters, which the input holds as their marks.
 func (f *Field) unmarked(s string) string {
-	if !f.marked {
+	if !f.marked && !f.markedSuggest {
 		return s
 	}
 	return style.Unmark(s)
@@ -557,7 +569,7 @@ func (f *Field) setValue(s string) {
 		return
 	}
 	f.marked = style.HasHidden(s)
-	clean := style.SanitizeTerminal(s)
+	clean := style.SanitizeValue(s)
 	f.taken = "" // a loaded value was not taken
 	// A loaded value is never cut, whatever its length.
 	f.in.CharLimit = max(maxTextRunes, utf8.RuneCountInString(clean))
@@ -612,6 +624,7 @@ func (f *Field) setCursor(pos int) {
 		}
 		f.area.SetCursorColumn(col)
 	}
+	f.snapCaret()
 }
 
 // cursor is the caret's rune offset within the field's text. Non-text fields
@@ -641,7 +654,7 @@ func (f *Field) insert(text string) {
 	if f.kind != kindText {
 		return
 	}
-	clean := []rune(style.SanitizeTerminal(text))
+	clean := []rune(style.SanitizeValue(text))
 	pos := f.in.Position()
 	val := []rune(f.in.Value())
 	f.in.SetValue(string(val[:pos]) + string(clean) + string(val[pos:]))
@@ -1001,6 +1014,12 @@ func (f *Form) SetSuggestions(i int, s []string) {
 	if len(s) > 0 {
 		f.offers = true
 	}
+	shown := make([]string, len(s))
+	for j, c := range s {
+		shown[j] = style.SanitizeValue(c)
+		fl.markedSuggest = fl.markedSuggest || shown[j] != c
+	}
+	s = shown
 	// The playground sets them after each key, so only another list ends the
 	// stepping.
 	if !slices.Equal(fl.suggest, s) {
@@ -1021,7 +1040,7 @@ func (f *Form) SetSuggestions(i int, s []string) {
 		fl.in.KeyMap.NextSuggestion = binding.NewBinding(binding.WithKeys("ctrl+n"))
 		fl.in.KeyMap.PrevSuggestion = binding.NewBinding(binding.WithKeys("ctrl+p"))
 	}
-	fl.suggest = append([]string(nil), s...)
+	fl.suggest = s
 	fl.in.SetSuggestions(fl.suggest)
 }
 
@@ -1032,7 +1051,13 @@ func (f *Form) SetSuggestionNotes(i int, notes map[string]string) {
 	if i < 0 || i >= len(f.fields) || f.fields[i].kind != kindText {
 		return
 	}
-	f.fields[i].notes = notes
+	f.fields[i].notes = nil
+	for c, note := range notes {
+		if f.fields[i].notes == nil {
+			f.fields[i].notes = make(map[string]string, len(notes))
+		}
+		f.fields[i].notes[style.SanitizeValue(c)] = note
+	}
 }
 
 // HasCompletion reports whether the focused field is showing a completion

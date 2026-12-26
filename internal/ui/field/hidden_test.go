@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -37,5 +38,111 @@ func TestFieldKeepsATypedMarkAsText(t *testing.T) {
 	f.Insert(0, "a<U+200B>")
 	if got := f.Values()[0]; got != "a<U+200B>" {
 		t.Errorf("value = %q", got)
+	}
+}
+
+func typed(f *Form, s string) {
+	for _, r := range s {
+		f.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+}
+
+// Pasted, typed and suggested text is marked like a loaded value.
+func TestFieldMarksWhatIsPastedTypedAndSuggested(t *testing.T) {
+	const bad = "user:zoe\u200b\u202ex"
+	const mark = "user:zoe<U+200B><U+202E>x"
+	for name, fill := range map[string]func(*Form){
+		"paste": func(f *Form) { f.Update(tea.PasteMsg{Content: bad}) },
+		"type":  func(f *Form) { typed(f, bad) },
+	} {
+		for kind, fl := range map[string]*Field{"text": New("User", ""), "area": NewArea("Context", "")} {
+			t.Run(name+"/"+kind, func(t *testing.T) {
+				f := NewForm(fl)
+				f.SetWidth(60)
+				f.Init()
+				fill(f)
+				view := ansi.Strip(f.View())
+				if !strings.Contains(view, mark) || strings.ContainsAny(view, "\u200b\u202e") {
+					t.Errorf("not marked:\n%q", view)
+				}
+				if got := f.Values()[0]; got != bad {
+					t.Errorf("value = %q, want %q", got, bad)
+				}
+			})
+		}
+	}
+	t.Run("suggested", func(t *testing.T) {
+		f := NewForm(NewSuggested("User", ""))
+		f.SetWidth(60)
+		f.Init()
+		f.SetSuggestions(0, []string{"user:anne\u200b", "user:bob"})
+		f.SetSuggestionNotes(0, map[string]string{"user:anne\u200b": "seen"})
+		for _, keys := range []string{"", "user:"} {
+			typed(f, keys)
+			view := ansi.Strip(f.View())
+			if !strings.Contains(view, "user:anne<U+200B>") || strings.Contains(view, "\u200b") {
+				t.Errorf("after %q the candidate is not marked:\n%q", keys, view)
+			}
+		}
+		f.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+		if got := f.Values()[0]; got != "user:anne\u200b" {
+			t.Errorf("accepted value = %q", got)
+		}
+	})
+	t.Run("tab", func(t *testing.T) {
+		f := NewForm(New("User", ""))
+		f.SetWidth(60)
+		f.SetValues([]string{"user:an\tne"})
+		if view := ansi.Strip(f.View()); !strings.Contains(view, "user:an<U+0009>ne") {
+			t.Errorf("tab not marked:\n%q", view)
+		}
+		if got := f.Values()[0]; got != "user:an\tne" {
+			t.Errorf("value = %q", got)
+		}
+	})
+}
+
+// A mark is one character to the keys that move and delete.
+func TestAMarkIsEditedAsOneCharacter(t *testing.T) {
+	left, right := tea.KeyPressMsg{Code: tea.KeyLeft}, tea.KeyPressMsg{Code: tea.KeyRight}
+	back, del := tea.KeyPressMsg{Code: tea.KeyBackspace}, tea.KeyPressMsg{Code: tea.KeyDelete}
+	for kind, mk := range map[string]func() *Field{
+		"text": func() *Field { return New("User", "") },
+		"area": func() *Field { return NewArea("Context", "") },
+	} {
+		for name, c := range map[string]struct {
+			keys []tea.KeyPressMsg
+			want string
+		}{
+			"backspace":      {[]tea.KeyPressMsg{back}, "ab"},
+			"left backspace": {[]tea.KeyPressMsg{left, left, back}, "\u200bb"},
+			"left delete":    {[]tea.KeyPressMsg{left, left, del}, "ab"},
+			"right":          {[]tea.KeyPressMsg{left, left, right, back}, "ab"},
+		} {
+			t.Run(kind+"/"+name, func(t *testing.T) {
+				f := NewForm(mk())
+				f.SetWidth(60)
+				f.Init()
+				value := "a\u200bb"
+				if name == "backspace" {
+					value = "ab\u200b"
+				}
+				f.SetValues([]string{value})
+				f.SetCursor(0, 100)
+				for _, k := range c.keys {
+					f.Update(k)
+				}
+				if got := f.Values()[0]; got != c.want {
+					t.Errorf("value = %q, want %q", got, c.want)
+				}
+			})
+		}
+	}
+	// A click inside a mark puts the caret at its start.
+	f := NewForm(New("User", ""))
+	f.SetValues([]string{"a\u200bb"})
+	f.SetCursor(0, 4)
+	if got := f.Cursor(0); got != 1 {
+		t.Errorf("cursor = %d, want 1", got)
 	}
 }
