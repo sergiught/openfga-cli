@@ -41,6 +41,27 @@ type storeModelMsg struct {
 	err   error
 }
 
+// chooseModel settles the model to check against when nothing is chosen yet.
+// A model named by flag goes first, then a model.fga beside the mapping, and
+// with neither the dialog asks.
+func (w *workspace) chooseModel() tea.Cmd {
+	if w.opts.ModelByFlag && w.opts.LoadStoreModel != nil {
+		w.modelDue = false
+		return w.useModel(modelChoice{kind: modelStore})
+	}
+	beside := filepath.Join(filepath.Dir(w.path), "model.fga")
+	if _, err := os.Stat(beside); err != nil {
+		return w.openModelDialog()
+	}
+	used := w.useModel(modelChoice{kind: modelFile, path: beside})
+	// What is wrong with the file has been said; the question still stands.
+	if w.model.path != beside {
+		return tea.Batch(used, w.openModelDialog())
+	}
+	w.modelDue = false
+	return tea.Batch(used, w.toast("Using ./model.fga, found beside the file. m changes it.", false))
+}
+
 // openModelDialog asks which model to check against. Esc keeps the one in use.
 func (w *workspace) openModelDialog() tea.Cmd {
 	// While the file is broken the dialog is still owed: backing out of one

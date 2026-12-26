@@ -292,7 +292,7 @@ func (w *workspace) reload() tea.Cmd {
 	w.sess.ReadOnly = !f.Editable
 	cmds := []tea.Cmd{w.rebuild(), w.done("reloaded " + w.path)}
 	if w.modelDue {
-		cmds = append(cmds, w.openModelDialog())
+		cmds = append(cmds, w.chooseModel())
 	}
 	return tea.Batch(cmds...)
 }

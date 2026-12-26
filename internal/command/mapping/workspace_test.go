@@ -166,6 +166,24 @@ func TestWorkspaceOptionsCarryTheStore(t *testing.T) {
 	}
 }
 
+func TestModelIDFlagIsAModelNamedByFlag(t *testing.T) {
+	configtest.Isolate(t)
+	cfg := config.New()
+	cfg.Set("default", config.Profile{APIURL: "http://localhost:8080", StoreID: applyStoreID})
+	c := New(cli.New(log.New(io.Discard), cfg, "test"))
+	cmd := &cobra.Command{}
+	cmd.Flags().String("model-id", "", "")
+	if c.workspaceOptions(cmd, nil).ModelByFlag {
+		t.Fatal("no flag was given")
+	}
+	if err := cmd.Flags().Set("model-id", "01ARZ3NDEKTSV4RRFFQ69G5FAV"); err != nil {
+		t.Fatal(err)
+	}
+	if !c.workspaceOptions(cmd, nil).ModelByFlag {
+		t.Fatal("--model-id was not seen")
+	}
+}
+
 func TestWorkspaceOptionsWithoutAStoreHaveNoApply(t *testing.T) {
 	configtest.Isolate(t)
 	opts := New(cli.New(log.New(io.Discard), config.New(), "test")).workspaceOptions(&cobra.Command{}, nil)

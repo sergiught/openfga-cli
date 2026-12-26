@@ -37,6 +37,8 @@ type Options struct {
 	// LoadStoreModel reads the store's model: --model-id or the profile's
 	// model when set, else the latest. Nil when Store is "".
 	LoadStoreModel func(ctx context.Context) (*openfga.AuthorizationModel, error)
+	// ModelByFlag is whether --model-id names the store model to check against.
+	ModelByFlag bool
 	// Version and Server are the CLI's version and its embedded OpenFGA
 	// server's, shown at the bottom of the sidebar and in the help.
 	Version, Server string
@@ -287,7 +289,7 @@ func (w *workspace) Init() tea.Cmd {
 		w.modelDue = true
 		return w.initStacks()
 	}
-	return tea.Batch(w.initStacks(), w.openModelDialog(), w.startTestsRun())
+	return tea.Batch(w.initStacks(), w.chooseModel(), w.startTestsRun())
 }
 
 func (w *workspace) initStacks() tea.Cmd {

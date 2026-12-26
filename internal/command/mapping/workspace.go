@@ -85,6 +85,7 @@ func (c *Command) workspaceOptions(cmd *cobra.Command, args []string) tui.Option
 	case r.StoreID != "":
 		opts.Store = fmt.Sprintf("profile %s, store %s", r.Profile, r.StoreID)
 		opts.LoadStoreModel = c.storeModel
+		opts.ModelByFlag = cmd.Flags().Changed("model-id")
 		opts.Apply, opts.ApplyErr = c.applyTarget(cmd, r.Profile)
 	}
 	return opts

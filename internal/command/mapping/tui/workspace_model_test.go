@@ -23,14 +23,12 @@ type organization
     define member: [user]
 `
 
-// modelWs opens a fresh mapping beside a model.fga holding src ("" for none),
-// calling Init as the program does, so the model dialog opens.
+// modelWs opens a fresh mapping calling Init as the program does, then puts a
+// model.fga holding src ("" for none) beside it and asks which model to check
+// against, so the dialog is up with that file offered.
 func modelWs(t *testing.T, src string, opts Options) *wsHarness {
 	t.Helper()
 	dir := t.TempDir()
-	if src != "" {
-		writeFile(t, filepath.Join(dir, "model.fga"), src)
-	}
 	d := &mapping.Document{Rules: []mapping.Rule{{
 		Name: "r", When: `input.type == "organization.member.added"`,
 		Tuples: []mapping.Tuple{{User: "user:{{ input.data.object.user.user_id }}", Relation: "member", Object: "organization:{{ input.data.object.organization.id }}"}},
@@ -40,6 +38,12 @@ func modelWs(t *testing.T, src string, opts Options) *wsHarness {
 	h.cmds = append(h.cmds, h.w.Init())
 	// Init also starts the badge run; let it land so busy counts only the fetch.
 	h.run()
+	if src != "" {
+		writeFile(t, filepath.Join(dir, "model.fga"), src)
+		h.press("esc")
+		h.cmds = append(h.cmds, h.w.openModelDialog())
+		h.run()
+	}
 	return h
 }
 
