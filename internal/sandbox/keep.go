@@ -10,7 +10,8 @@ import (
 )
 
 // The playground's small notes live beside its saved database.
-func keptNote(savedPath string) string { return savedPath + ".kept" }
+func keptNote(savedPath string) string      { return savedPath + ".kept" }
+func lastStoreNote(savedPath string) string { return savedPath + ".store" }
 
 // Keep copies the working database beside SavedPath, for a run that ends with
 // nobody to ask, and notes it for TakeKept. SavedPath is not touched. On failure
@@ -87,4 +88,23 @@ func TakeKept(savedPath string) []string {
 		}
 	}
 	return paths
+}
+
+// LastStore is the store that was open when the last playground ended.
+func LastStore(savedPath string) (id, name string) {
+	b, err := os.ReadFile(lastStoreNote(savedPath))
+	if err != nil {
+		return "", ""
+	}
+	id, name, _ = strings.Cut(strings.TrimSuffix(string(b), "\n"), "\n")
+	return id, name
+}
+
+// SetLastStore notes the open store. The name is what finds it again when the
+// sample stores are built anew and get new IDs.
+func SetLastStore(savedPath, id, name string) error {
+	if err := os.MkdirAll(filepath.Dir(savedPath), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(lastStoreNote(savedPath), []byte(id+"\n"+name+"\n"), 0o600)
 }

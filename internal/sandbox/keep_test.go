@@ -79,3 +79,16 @@ func TestAKeepThatFailsLeavesTheScratchCopy(t *testing.T) {
 		t.Fatalf("the cleaning removed a kept copy: %v", err)
 	}
 }
+
+func TestLastStore(t *testing.T) {
+	saved := filepath.Join(t.TempDir(), "d", "playground.db")
+	if id, name := LastStore(saved); id != "" || name != "" {
+		t.Fatalf("got %q %q before anything was written", id, name)
+	}
+	if err := SetLastStore(saved, "01ABC", "my shop"); err != nil {
+		t.Fatal(err)
+	}
+	if id, name := LastStore(saved); id != "01ABC" || name != "my shop" {
+		t.Fatalf("got %q %q", id, name)
+	}
+}

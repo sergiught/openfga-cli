@@ -263,7 +263,7 @@ func TestPlaygroundKeptNotice(t *testing.T) {
 	}
 }
 
-func TestTheNextPlaygroundSaysWhatWasKept(t *testing.T) {
+func TestTheNextPlaygroundSaysWhatWasKeptAndReopensTheStore(t *testing.T) {
 	configtest.Isolate(t)
 	t.Setenv("TMPDIR", t.TempDir())
 	saved := filepath.Join(t.TempDir(), "playground.db")
@@ -280,6 +280,7 @@ func TestTheNextPlaygroundSaysWhatWasKept(t *testing.T) {
 	t.Cleanup(func() { runSandboxPlayground = old })
 	runSandboxPlayground = func(_ context.Context, _ *cli.CLI, o playground.SandboxOptions) error {
 		got = append(got, o)
+		o.StoreOpened("01X", "slack")
 		return nil
 	}
 	c := &Command{cli: &cli.CLI{}}
@@ -290,6 +291,9 @@ func TestTheNextPlaygroundSaysWhatWasKept(t *testing.T) {
 	}
 	if got[0].Notice != keptNotice(runtime.GOOS, kept) || got[1].Notice != "" {
 		t.Errorf("notices = %q, %q", got[0].Notice, got[1].Notice)
+	}
+	if got[0].StoreName != "" || got[1].StoreName != "slack" || got[1].StoreID != "01X" {
+		t.Errorf("reopen = %q, then %q %q", got[0].StoreName, got[1].StoreID, got[1].StoreName)
 	}
 }
 

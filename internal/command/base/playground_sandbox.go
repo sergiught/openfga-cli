@@ -54,9 +54,18 @@ func (c *Command) runSandbox(ctx context.Context, reset bool) error {
 		opts.Notice = keptNotice(runtime.GOOS, p)
 		_, _ = fmt.Fprintln(os.Stderr, opts.Notice)
 	}
+	if !reset {
+		opts.StoreID, opts.StoreName = sandbox.LastStore(path)
+	}
+	var openID, openName string
+	opts.StoreOpened = func(id, name string) { openID, openName = id, name }
 	// A signal (SIGHUP included, handled in main) cancels ctx and stops the
 	// TUI, so finishSandbox still runs and removes the scratch copy.
 	runErr := runSandboxPlayground(ctx, c.cli, opts)
+	if openName != "" {
+		// Only a convenience: a note that cannot be written costs nothing else.
+		_ = sandbox.SetLastStore(path, openID, openName)
+	}
 	return finishSandbox(ctx, sess, os.Stdin, os.Stderr, runErr)
 }
 

@@ -28,6 +28,29 @@ func reopenModel(t *testing.T, o SandboxOptions) Model {
 	return newSandboxModel(context.Background(), cli.New(log.New(io.Discard), cfg, "test"), cl, o)
 }
 
+func TestSandboxReopensTheStoreThatWasOpen(t *testing.T) {
+	stores := []openfga.Store{{ID: "a", Name: "github"}, {ID: "b", Name: "slack"}, {ID: "c", Name: "slack"}}
+	for _, c := range []struct{ id, name, want string }{
+		{"c", "slack", "c"}, // the saved playground keeps its IDs
+		{"old", "slack", "b"},
+		{"old", "gone", "a"},
+		{"", "", "a"},
+	} {
+		var opened []string
+		m := reopenModel(t, SandboxOptions{
+			StoreID: c.id, StoreName: c.name,
+			StoreOpened: func(id, name string) { opened = append(opened, id+" "+name) },
+		})
+		nm, _ := m.Update(storesLoadedMsg{gen: m.storesGen, stores: stores})
+		if got := nm.(Model); got.storeID != c.want {
+			t.Errorf("%q %q: open = %q, want %q", c.id, c.name, got.storeID, c.want)
+		}
+		if len(opened) != 1 || !strings.HasPrefix(opened[0], c.want+" ") {
+			t.Errorf("%q %q: StoreOpened = %q", c.id, c.name, opened)
+		}
+	}
+}
+
 func TestSandboxShowsTheKeptNotice(t *testing.T) {
 	const notice = "Your last playground was kept: OPENFGA_PLAYGROUND_DB=/d/k.db ofga playground"
 	m := reopenModel(t, SandboxOptions{Notice: notice})

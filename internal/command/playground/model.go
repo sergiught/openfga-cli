@@ -482,6 +482,11 @@ type Model struct {
 	ephemeralEndpoint string
 	ephemeralStoreID  string
 	ephemeralModelID  string
+
+	// A sandbox opens on the store that was open last, told to storeOpened.
+	reopenID, reopenName string
+	storeOpened          func(id, name string)
+
 	// sandboxWorkspaces is non-nil only in a `ofga playground` sandbox session:
 	// per-store sample workspaces keyed by store name, applied on store
 	// selection while the active profile is the sandbox's own.
@@ -1183,6 +1188,10 @@ func (m *Model) adoptEphemeral(name string, cl *openfga.Client, endpoint, storeI
 type SandboxOptions struct {
 	Endpoint   string
 	Workspaces map[string]*modeltest.Workspace
+	// StoreID and StoreName are the store open when the last playground ended,
+	// and StoreOpened hears of each store opened in this one.
+	StoreID, StoreName string
+	StoreOpened        func(id, name string)
 	// Notice, when set, is the startup toast in place of the server's address.
 	Notice string
 }
@@ -1240,6 +1249,7 @@ func newSandboxModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, o Sa
 	if o.Notice != "" {
 		m.bootNotice = o.Notice
 	}
+	m.reopenID, m.reopenName, m.storeOpened = o.StoreID, o.StoreName, o.StoreOpened
 	return m
 }
 
@@ -1975,6 +1985,23 @@ func (m Model) storeInUse() bool {
 		m.opt.view != optNone || m.section == secTuples && m.filterTyping()
 }
 
+// firstStore is the store adopted when none is chosen: the one open when the
+// last sandbox ended, by ID, else by name (fresh samples get new IDs), else the
+// first of the list.
+func (m Model) firstStore() openfga.Store {
+	for _, s := range m.stores {
+		if s.ID == m.reopenID {
+			return s
+		}
+	}
+	for _, s := range m.stores {
+		if s.Name == m.reopenName {
+			return s
+		}
+	}
+	return m.stores[0]
+}
+
 func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	// Every store-scoped read generation is bumped and all four loads
 	// re-dispatched below, so no store-scoped request in flight survives this
@@ -1991,6 +2018,9 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.storeName = s.Name
 	if m.sandboxWorkspaces != nil && m.profile == m.ephemeralProfile {
 		m.ephemeralStoreID = s.ID
+		if m.storeOpened != nil {
+			m.storeOpened(s.ID, s.Name)
+		}
 	}
 	m.applySandboxWorkspace()
 	m.modelID = ""
