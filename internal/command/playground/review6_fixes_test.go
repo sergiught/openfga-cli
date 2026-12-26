@@ -29,8 +29,8 @@ func TestStoresForbiddenShowsWarning(t *testing.T) {
 	if len(mm.stores) != 0 {
 		t.Fatalf("a forbidden stores load must clear the list, got %d stores", len(mm.stores))
 	}
-	if levels := mm.toasts.Levels(); len(levels) == 0 || levels[len(levels)-1] != toast.Info {
-		t.Fatalf("a forbidden stores load must push an Info notice, not an Error toast; got %v", levels)
+	if levels := mm.toasts.Levels(); len(levels) == 0 || levels[len(levels)-1] != toast.Warn {
+		t.Fatalf("a forbidden stores load must push a warning, not an Error toast; got %v", levels)
 	}
 
 	// A later successful load clears the forbidden state.

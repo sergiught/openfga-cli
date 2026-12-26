@@ -1069,7 +1069,7 @@ func renderWorkbenchCoverage(cov *modeltest.Coverage, w int) string {
 				for i, label := range rc.Missed {
 					ways[i] = wayWords(label)
 				}
-				line += "  " + style.Warn.Render("not tried: "+safeText(strings.Join(ways, ", ")))
+				line += "  " + style.Subtitle.Render("not tried: "+safeText(strings.Join(ways, ", ")))
 			}
 			b.WriteString(capCoverageHanging(line, w, 4) + "\n")
 		}

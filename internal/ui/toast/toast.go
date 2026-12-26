@@ -26,6 +26,8 @@ const (
 	Info Level = iota
 	Success
 	Error
+	// Warn is for what went otherwise than asked, without failing.
+	Warn
 )
 
 const (
@@ -157,9 +159,13 @@ func (m Model) Line() string {
 		if t.level == Error || t.sticky || m.width > 0 && lipgloss.Width(text+t.act)+4 > m.width/2 {
 			return ""
 		}
-		line = style.Warn.Render(text)
-		if t.level == Success {
+		switch t.level {
+		case Success:
 			line = lipgloss.NewStyle().Foreground(style.Green).Render(icons.I().Check + " " + text)
+		case Warn:
+			line = style.Warn.Render("! " + text)
+		default:
+			line = lipgloss.NewStyle().Foreground(style.Muted).Render(text)
 		}
 		if t.act != "" {
 			line += "  " + t.act
@@ -214,6 +220,8 @@ func chip(t entry, textW int) string {
 		ic, c = icons.I().Check, style.Green
 	case Error:
 		ic, c = icons.I().Cross, style.Red
+	case Warn:
+		ic, c = "!", style.Amber
 	}
 	mono := style.Active.Name == "mono"
 	bg := lipgloss.NewStyle()

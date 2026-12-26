@@ -357,7 +357,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if isCredentialsErr(msg.err) {
 					m.status = "the server did not accept your credentials"
 				}
-				return m, m.toasts.PushKeyed(loadToast, toast.Info, m.status)
+				return m, m.toasts.PushKeyed(loadToast, toast.Warn, m.status)
 			}
 			return m, m.toastLoad(msg.err)
 		}
@@ -481,7 +481,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.modelID != m.modelID || msg.dsl != m.modelDSL {
 			if m.unwritten() > 0 {
-				reload = tea.Batch(reload, m.wbStatus(toast.Info, "The model changed, so the accepted rewrites were dropped."))
+				reload = tea.Batch(reload, m.wbStatus(toast.Warn, "The model changed, so the accepted rewrites were dropped."))
 			}
 			m.stopOptimizer()
 		}
@@ -701,7 +701,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toasts.Push(toast.Info, m.status)
 		}
 		if m.status != before {
-			return m, m.toasts.Push(toast.Info, m.status)
+			return m, m.toasts.Push(toast.Warn, m.status)
 		}
 		return m, nil
 
@@ -978,7 +978,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.copying {
 			m.status = copiedWords(msg.copied, msg.dropped, msg.kept)
 			if msg.copied == 0 || msg.dropped > 0 || msg.kept > 0 {
-				level = toast.Info
+				level = toast.Warn
 			}
 		}
 		// Reload to confirm the write.
@@ -1366,7 +1366,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.gen == m.wb.coverageGen {
 			m.wb.showCoverage, m.wb.verbose, m.wb.covScroll = m.wb.coverage != nil, false, 0
 			if m.wb.coverage == nil {
-				cmd = tea.Batch(cmd, m.wbStatus(toast.Info, "coverage unavailable: "+cmp.Or(m.wb.coverageErr, "no test could run")))
+				cmd = tea.Batch(cmd, m.wbStatus(toast.Warn, "coverage unavailable: "+cmp.Or(m.wb.coverageErr, "no test could run")))
 			}
 		}
 		return m, tea.Batch(cmd, m.savedFileNote())

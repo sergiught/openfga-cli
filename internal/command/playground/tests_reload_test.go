@@ -11,9 +11,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
 
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -482,4 +484,15 @@ func TestAPendingEditorIsGuarded(t *testing.T) {
 	if _, cmd := m.Update(pending); cmd != nil || m.wb.editorOpening {
 		t.Fatal("the editor of the store before should not open")
 	}
+}
+
+// Only the tally says how well a relation is covered; the ways not tried are
+// read beside it, not warned about.
+func TestCoverageWaysNotTriedAreMuted(t *testing.T) {
+	cov := &modeltest.Coverage{Types: []modeltest.TypeCov{{Type: "document", Total: 1, Relations: []modeltest.RelCov{{
+		Relation: "viewer", Total: 2, Covered: 1, Missed: []string{"direct:user"},
+	}}}}, Total: 2, Covered: 1}
+	got := renderWorkbenchCoverage(cov, 200)
+	assert.Contains(t, got, style.Warn.Render("1/2"))
+	assert.Contains(t, got, style.Subtitle.Render("not tried: given to a user"))
 }

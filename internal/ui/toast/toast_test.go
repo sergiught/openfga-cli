@@ -266,3 +266,36 @@ func TestLineIsTheNewestMessageInOneRow(t *testing.T) {
 		t.Error("a text of half the window fits the row")
 	}
 }
+
+// In the status row a note is muted and only a warning takes the warning
+// colour, with a mark that says so where there is no colour.
+func TestLineColourSaysTheLevel(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	themes := []theme.Theme{theme.Mono()}
+	for _, name := range theme.Names() {
+		for _, light := range []bool{false, true} {
+			th, _ := theme.GetVariant(name, light)
+			themes = append(themes, th)
+		}
+	}
+	for _, th := range themes {
+		style.Apply(th)
+		name, light := th.Name, style.IsLight()
+		line := func(l Level) string {
+			m := New()
+			m.Push(l, "saved")
+			return m.Line()
+		}
+		muted := lipgloss.NewStyle().Foreground(style.Muted).Render("Saved")
+		if got := line(Info); got != muted {
+			t.Errorf("%s light=%v: info line %q, want muted %q", name, light, got, muted)
+		}
+		warn := style.Warn.Render("! Saved")
+		if got := line(Warn); got != warn {
+			t.Errorf("%s light=%v: warning line %q, want %q", name, light, got, warn)
+		}
+		if m := New(); m.Push(Warn, "saved") == nil || !strings.Contains(m.View(), " ! ") {
+			t.Errorf("%s: warning chip has no mark: %q", name, m.View())
+		}
+	}
+}

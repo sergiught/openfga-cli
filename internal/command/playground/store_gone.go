@@ -81,7 +81,7 @@ func (m Model) onProfile() string {
 func (m *Model) closeStore() tea.Cmd {
 	var said tea.Cmd
 	if m.unwritten() > 0 {
-		said = m.wbStatus(toast.Info, "The accepted rewrites were dropped: the store was deleted.")
+		said = m.wbStatus(toast.Warn, "The accepted rewrites were dropped: the store was deleted.")
 	}
 	m.modelPicking, m.historyPicking = false, false
 	m.stopOptimizer()
