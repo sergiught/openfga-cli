@@ -318,6 +318,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.loadErr[secStores] = msg.err
+		deletedOpen := m.deletedOpen
+		m.deletedOpen = false
 		if msg.err != nil {
 			if isPermissionErr(msg.err) {
 				// The server rejected listing stores for lack of permission
@@ -362,6 +364,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			first := m.firstStore()
 			cmd := m.selectStore(first)
 			m.storesList.SelectID(first.ID)
+			if deletedOpen {
+				// A write goes to the open store from here on, so name it.
+				m.toasts.Drop(storeDeletedToast)
+				cmd = tea.Batch(cmd, m.wbStatus(toast.Success, "Store deleted, now on "+safeText(first.Name)))
+			}
 			return m, cmd
 		}
 		return m, nil
@@ -1060,10 +1067,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.heard(nil)
 		m.status = "store deleted"
-		cmds := []tea.Cmd{m.toasts.Push(toast.Success, m.status)}
+		cmds := []tea.Cmd{m.toasts.PushAction(storeDeletedToast, toast.Success, m.status, "")}
 		// If the active store was deleted, clear it (a reload then auto-selects
 		// the first remaining store, or leaves the playground store-less).
 		if msg.id == m.storeID {
+			m.deletedOpen = true
 			// What was asked about, or listed to pick from, went with it. A typed ID
 			// that is not this store's asks about another one, still there.
 			if q := m.confirm; q != nil && (q.require == "" || q.require == msg.id) {

@@ -396,6 +396,9 @@ type Model struct {
 	// storeGone is set when somebody else deleted the open store, until another
 	// is picked.
 	storeGone bool
+	// deletedOpen is set when the open store was deleted here, until the list
+	// says which one is open instead.
+	deletedOpen bool
 	// bootNotice, when set, is surfaced as an info toast once on startup (e.g. a
 	// malformed pinned model id was dropped). Delivered via bootNoticeMsg because
 	// Init's receiver mutations are discarded.

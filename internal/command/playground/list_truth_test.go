@@ -67,3 +67,13 @@ func TestFormOpenWhenTheStoreGoesWritesNowhere(t *testing.T) {
 		t.Errorf("the form does not say why:\n%s", view)
 	}
 }
+
+func TestDeletingTheOpenStoreSaysWhichOneIsOpenNow(t *testing.T) {
+	m := openStore(t, secStores)
+	m, _ = send(t, m, storeDeletedMsg{id: "store-1"})
+	m, _ = send(t, m, otherStores(m))
+	view := plainView(m)
+	if !strings.Contains(view, "Store deleted, now on other") {
+		t.Errorf("the view does not say which store is open now:\n%s", view)
+	}
+}

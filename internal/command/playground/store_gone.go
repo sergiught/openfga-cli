@@ -12,6 +12,8 @@ import (
 
 const storeGoneSaid = "This store is gone from the server"
 
+const storeDeletedToast = "store-deleted"
+
 // storeNotFound is whether the server said it has no such store.
 func storeNotFound(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "store_id_not_found")
