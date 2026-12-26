@@ -473,9 +473,7 @@ func (c *applyView) Update(msg tea.Msg) (component, tea.Cmd) {
 
 func (c *applyView) key(k tea.KeyPressMsg) tea.Cmd {
 	if c.list.SettingFilter() {
-		cmd := c.list.Update(k)
-		c.list.ResyncFilter()
-		return cmd
+		return c.list.Update(k)
 	}
 	s := k.String()
 	if c.applying {

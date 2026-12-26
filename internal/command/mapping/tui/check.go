@@ -157,9 +157,7 @@ func (c *checkView) Update(msg tea.Msg) (component, tea.Cmd) {
 		return c, c.list.Update(msg)
 	}
 	if c.list.SettingFilter() {
-		cmd := c.list.Update(k)
-		c.list.ResyncFilter()
-		return c, cmd
+		return c, c.list.Update(k)
 	}
 	switch k.String() {
 	case "esc":

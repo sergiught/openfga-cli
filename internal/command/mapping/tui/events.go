@@ -179,9 +179,7 @@ func (c *eventPick) Update(msg tea.Msg) (component, tea.Cmd) {
 
 func (c *eventPick) key(k tea.KeyPressMsg) tea.Cmd {
 	if c.list.SettingFilter() {
-		cmd := c.list.Update(k)
-		c.list.ResyncFilter()
-		return cmd
+		return c.list.Update(k)
 	}
 	switch k.String() {
 	case "esc":

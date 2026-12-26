@@ -557,20 +557,14 @@ func OneLine(s string) string {
 // FilterApplied reports whether an accepted "/" filter is narrowing the rows.
 func (l *List) FilterApplied() bool { return l.Model.FilterState() == list.FilterApplied }
 
-// ResyncFilter recomputes the filtered matches synchronously. bubbles hands the
-// re-run back as a command for a running program to execute; a caller driving
-// the list without a bubbletea runtime never runs it, so the visible items would
-// lag a keystroke behind. Safe to reapply inline for the same reason SetItems
-// does it: pure matching over items already set.
-func (l *List) ResyncFilter() {
-	if !l.SettingFilter() {
-		return
-	}
+// matchNow applies the filter text as it stands. bubbles hands that back as a
+// command, which would leave the rows a key behind, and lets the matches for an
+// older text land last.
+func (l *List) matchNow() {
 	caret := l.Model.FilterInput.Position()
 	l.Model.SetFilterText(l.Model.FilterValue())
 	l.Model.SetFilterState(list.Filtering)
 	l.Model.FilterInput.SetCursor(caret)
-	l.nameFilter()
 }
 
 // SetName names the list's regions: "list:<name>" over all of it,
@@ -890,12 +884,17 @@ func (l *List) halfPage(msg tea.Msg) int {
 
 // Update forwards a message to the underlying list model.
 func (l *List) Update(msg tea.Msg) tea.Cmd {
+	// The matches bubbles makes in the background may be for an older text;
+	// matchNow has made those of this one.
+	if _, ok := msg.(list.FilterMatchesMsg); ok {
+		return nil
+	}
 	var cmd tea.Cmd
 	// A filter is one line, whatever was copied.
 	if p, ok := msg.(tea.PasteMsg); ok && l.Model.SettingFilter() {
 		msg = tea.PasteMsg{Content: OneLine(p.Content)}
 	}
-	before := l.Model.Index()
+	before, text := l.Model.Index(), l.Model.FilterValue()
 	if k, ok := msg.(tea.KeyPressMsg); ok {
 		l.follow = true // even a key that cannot move it shows the selection
 		// bubbles ignores enter here: there is nothing to accept.
@@ -913,6 +912,9 @@ func (l *List) Update(msg tea.Msg) tea.Cmd {
 		l.Model.Select(max(min(before+by, len(l.Model.VisibleItems())-1), 0))
 	} else {
 		l.Model, cmd = l.Model.Update(msg)
+		if l.SettingFilter() && l.Model.FilterValue() != text {
+			l.matchNow()
+		}
 	}
 	l.noteMove(before)
 	// This is where the filter is applied and cleared, so it is where the title

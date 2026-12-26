@@ -17,7 +17,6 @@ func typingAFindWithNoHit(t *testing.T) Model {
 	m.tuplesLoaded = true
 	m.populateTuples()
 	m = typed(t, m, "/", "z", "z", "q")
-	m.tuplesList.ResyncFilter() // the list matches in the background
 	_ = plainView(m)
 	return m
 }
@@ -61,5 +60,22 @@ func TestAStoreDeletedLateDoesNotEndTheTyping(t *testing.T) {
 		if m = typed(t, m, "esc"); strings.Contains(plainView(m), "user:anne") {
 			t.Errorf("%s: the rows came back:\n%s", name, plainView(m))
 		}
+	}
+}
+
+// A key pressed right after the text of a find acts on the rows of that text,
+// not on those the list showed before.
+func TestAKeyAfterAFindActsOnItsRows(t *testing.T) {
+	m := sectionOf(sizedModel(t, 130, 34), secTuples)
+	m.storeID, m.storeName = "store-1", "one"
+	m.tuples = []openfga.Tuple{
+		{Key: openfga.TupleKey{User: "user:anne", Relation: "viewer", Object: "doc:1"}},
+		{Key: openfga.TupleKey{User: "user:bob", Relation: "viewer", Object: "doc:2"}},
+	}
+	m.tuplesLoaded = true
+	m.populateTuples()
+	m = typed(t, m, "/", "b", "o", "b", "enter", "d")
+	if m.confirm == nil || !strings.Contains(m.confirm.subject, "user:bob") {
+		t.Errorf("d after /bob asks about %+v\n%s", m.confirm, plainView(m))
 	}
 }

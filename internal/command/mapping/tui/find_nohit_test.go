@@ -8,7 +8,6 @@ func TestAClickLeavesAFindWithNoHit(t *testing.T) {
 	list := func() *rulesHub { return h.w.stacks[paneRules].top().(*rulesHub) }
 	h.press("/")
 	h.typeText("zzq")
-	list().list.ResyncFilter()
 	h.clickID("nav:2")
 	if h.w.stacks[paneRules].FilterTyping() {
 		t.Errorf("still typing %q behind the pane clicked", list().list.Model.FilterValue())

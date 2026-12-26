@@ -132,9 +132,7 @@ func (c *fileBrowse) Update(msg tea.Msg) (component, tea.Cmd) {
 		return c, c.keyPath(k)
 	}
 	if c.list.SettingFilter() {
-		cmd := c.list.Update(k)
-		c.list.ResyncFilter()
-		return c, cmd
+		return c, c.list.Update(k)
 	}
 	switch k.String() {
 	case "esc":

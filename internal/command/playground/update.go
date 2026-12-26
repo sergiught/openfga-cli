@@ -1471,12 +1471,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setAPILogFilter(m.apiLogFilter + list.OneLine(paste.Content))
 			return m, nil
 		}
-		// bubbles/list filtering is asynchronous: Model.Update returns a command
-		// that produces a list.FilterMatchesMsg, which must be fed back to the
-		// list for the filter to actually narrow the rows. Nothing else forwards
-		// it, so without this the "/" filter shows a filter prompt but every row
-		// stays visible — and a following delete would hit the wrong (unfiltered)
-		// row. Forward these async messages to the active section list.
+		// What the list asked for itself comes back here: the blink of its
+		// filter's cursor and what ctrl+v read from the clipboard.
 		if lst := m.activeList(); lst != nil {
 			return m, lst.Update(msg)
 		}

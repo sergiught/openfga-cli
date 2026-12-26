@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
@@ -787,7 +788,6 @@ func headless(w, h, n int) *List {
 func typeInto(l *List, s string) {
 	for _, r := range s {
 		l.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
-		l.ResyncFilter()
 	}
 }
 
@@ -1049,7 +1049,6 @@ func TestAFindWithNoHitIsKept(t *testing.T) {
 		l.SetItems([]Item{{TitleText: "user:anne owner doc:1"}})
 		l.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
 		l.Update(tea.PasteMsg{Content: "zzz"})
-		l.ResyncFilter()
 		l.Update(k)
 		if got := l.Model.FilterValue(); got != "zzz" || !l.SettingFilter() {
 			t.Errorf("%s: filter = %q, typing %v", k.String(), got, l.SettingFilter())
@@ -1064,9 +1063,52 @@ func TestAFindWithNoHitIsKept(t *testing.T) {
 	l.SetItems([]Item{{TitleText: "user:anne owner doc:1"}})
 	l.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
 	l.Update(tea.PasteMsg{Content: "zzz"})
-	l.ResyncFilter()
 	l.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if l.SettingFilter() {
 		t.Error("enter did not leave the find")
 	}
+}
+
+// The rows are those of the text as it stands as soon as it is typed, so that
+// the next key can't act on a row the find has left out.
+func TestAFindIsAppliedAsItIsTyped(t *testing.T) {
+	l := New()
+	l.SetSize(40, 10)
+	l.SetItems([]Item{{ID: "anne", TitleText: "user:anne"}, {ID: "antoinette", TitleText: "user:antoinette"}})
+	l.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+	var later []tea.Cmd
+	for _, r := range "ant" {
+		later = append(later, l.Update(tea.KeyPressMsg{Code: r, Text: string(r)}))
+	}
+	check := func(when string) {
+		t.Helper()
+		if it, ok := l.Selected(); !ok || it.ID != "antoinette" || len(l.Model.VisibleItems()) != 1 {
+			t.Errorf("%s: %q selected of %d rows, want antoinette alone", when, it.ID, len(l.Model.VisibleItems()))
+		}
+	}
+	check("typed")
+	// What bubbles matches in the background lands in any order.
+	var deliver func(tea.Cmd)
+	deliver = func(cmd tea.Cmd) {
+		if cmd == nil {
+			return
+		}
+		done := make(chan tea.Msg, 1)
+		go func() { done <- cmd() }()
+		select {
+		case msg := <-done:
+			if batch, ok := msg.(tea.BatchMsg); ok {
+				for _, c := range batch {
+					deliver(c)
+				}
+			} else if matches, ok := msg.(list.FilterMatchesMsg); ok {
+				l.Update(matches)
+			}
+		case <-time.After(100 * time.Millisecond): // a cursor blink
+		}
+	}
+	for i := len(later) - 1; i >= 0; i-- {
+		deliver(later[i])
+	}
+	check("after the late matches")
 }

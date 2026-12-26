@@ -176,9 +176,7 @@ func (c *rulesHub) Update(msg tea.Msg) (component, tea.Cmd) {
 
 func (c *rulesHub) key(k tea.KeyPressMsg) tea.Cmd {
 	if c.list.SettingFilter() {
-		cmd := c.list.Update(k)
-		c.list.ResyncFilter() // A2
-		return cmd
+		return c.list.Update(k)
 	}
 	switch k.String() {
 	case "a":

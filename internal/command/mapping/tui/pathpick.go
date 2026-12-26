@@ -95,12 +95,7 @@ func (c *pathPicker) Update(msg tea.Msg) (component, tea.Cmd) {
 		return c, c.list.Update(msg)
 	}
 	if c.list.SettingFilter() {
-		// The runtime's FilterMatchesMsg arrives through Update too, but a host
-		// driving keys alone never runs it; resync so enter sees the matches the
-		// user is looking at.
-		cmd := c.list.Update(k)
-		c.list.ResyncFilter()
-		return c, cmd
+		return c, c.list.Update(k)
 	}
 	switch k.String() {
 	case "esc":

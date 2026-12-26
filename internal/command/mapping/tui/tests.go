@@ -340,9 +340,7 @@ func (c *testList) Update(msg tea.Msg) (component, tea.Cmd) {
 
 func (c *testList) key(k tea.KeyPressMsg) tea.Cmd {
 	if c.list.SettingFilter() {
-		cmd := c.list.Update(k)
-		c.list.ResyncFilter() // A2: enter and d act on the rows the user sees
-		return cmd
+		return c.list.Update(k)
 	}
 	switch k.String() {
 	case "a":

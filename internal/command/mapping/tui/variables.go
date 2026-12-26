@@ -67,9 +67,7 @@ func (c *varList) Update(msg tea.Msg) (component, tea.Cmd) {
 
 func (c *varList) key(k tea.KeyPressMsg) tea.Cmd {
 	if c.list.SettingFilter() {
-		cmd := c.list.Update(k)
-		c.list.ResyncFilter() // A2
-		return cmd
+		return c.list.Update(k)
 	}
 	r := c.s.rule(c.at.Rule)
 	switch k.String() {

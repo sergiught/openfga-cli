@@ -230,7 +230,13 @@ func TestFilterTypingFooter(t *testing.T) {
 		if lst := m.activeList(); lst == nil || !lst.SettingFilter() {
 			t.Fatalf("%s: filter not open", sectionNames[sec])
 		}
-		tm, _ = m.Update(key("a")) // there is nothing to apply in a blank filter
+		// There is nothing to apply in a blank filter, nor in one with no hit,
+		// and no store's name has an a.
+		letter := "a"
+		if sec == secStores {
+			letter = "o"
+		}
+		tm, _ = m.Update(key(letter))
 		m = tm.(Model)
 		got := footerKeys(m)
 		if row := statusRow(m); !strings.Contains(got, "↵ apply") || !strings.Contains(row, "esc cancel") {

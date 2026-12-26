@@ -122,9 +122,7 @@ func dropUntouched[T any](s *Session, items *[]T, blank T) {
 
 func (c *tupleList) key(k tea.KeyPressMsg) tea.Cmd {
 	if c.list.SettingFilter() {
-		cmd := c.list.Update(k)
-		c.list.ResyncFilter() // A2: enter and d act on the rows the user sees
-		return cmd
+		return c.list.Update(k)
 	}
 	ts := tuplesAt(c.s, c.at)
 	switch k.String() {
