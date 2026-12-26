@@ -170,3 +170,40 @@ func TestTheCommandBarGoesQuietUnderAForm(t *testing.T) {
 		}
 	}
 }
+
+// GLOBAL lists only the keys that work where the person is.
+func TestHelpGlobalListsOnlyTheKeysThatWorkThere(t *testing.T) {
+	everywhere := []string{"1 2 3 4", "tab / shift+tab", "ctrl+k or :", "ctrl+b"}
+	preview := []string{"v", "ctrl+t", "pgup / pgdown"}
+	for _, tc := range []struct {
+		name      string
+		open      []string
+		has, lack []string
+	}{
+		{"rules", nil, slices.Concat(everywhere, preview), nil},
+		{"check", []string{"2"}, everywhere, preview},
+		{"the model dialog", []string{"m"}, []string{"ctrl+s", "?", "ctrl+c"}, slices.Concat(everywhere, preview, []string{"ctrl+d / ctrl+u"})},
+	} {
+		h := applyWs(t, twoRules, &fakeStore{})
+		h.press(tc.open...)
+		h.press("?")
+		_, all := helpSections(h)
+		_, global, _ := strings.Cut(all, "\n\nGLOBAL\n")
+		global, _, _ = strings.Cut(global, "\n\n")
+		listed := func(key string) bool {
+			return slices.ContainsFunc(strings.Split(global, "\n"), func(row string) bool {
+				return strings.HasPrefix(row, key+" ")
+			})
+		}
+		for _, k := range tc.has {
+			if !listed(k) {
+				t.Errorf("%s: GLOBAL lacks %q:\n%s", tc.name, k, global)
+			}
+		}
+		for _, k := range tc.lack {
+			if listed(k) {
+				t.Errorf("%s: GLOBAL lists %q, which does nothing there:\n%s", tc.name, k, global)
+			}
+		}
+	}
+}

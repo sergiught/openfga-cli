@@ -521,7 +521,7 @@ func (w *workspace) helpBody(dw, dh int) string {
 
 // helpLines is the help text wrapped to the dialog's interior.
 func (w *workspace) helpLines(dw int) []string {
-	body := style.Faint.Render("GLOBAL") + "\n" + shell.KeyTable(globalKeys, dw) + "\n\n" + w.sh.VersionsHelp()
+	body := style.Faint.Render("GLOBAL") + "\n" + shell.KeyTable(w.liveGlobalKeys(), dw) + "\n\n" + w.sh.VersionsHelp()
 	if front := w.helpFront(dw); front != "" {
 		body = front + "\n\n" + body
 	}

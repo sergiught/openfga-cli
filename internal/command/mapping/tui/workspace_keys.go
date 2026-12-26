@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"slices"
+
 	tea "charm.land/bubbletea/v2"
 
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
@@ -22,6 +24,26 @@ var globalKeys = [][2]string{
 	{"?", "this help"},
 	{"q", "back, like esc; at the sidebar, quit"},
 	{"ctrl+c", "quit; asks first when there are unsaved edits, and stops an apply first"},
+}
+
+// liveGlobalKeys are those of globalKeys that do something where the keys are.
+func (w *workspace) liveGlobalKeys() [][2]string {
+	_, dialog := w.dialog()
+	preview := w.active == paneRules && !w.over && w.loadErr == nil
+	return slices.DeleteFunc(slices.Clone(globalKeys), func(row [2]string) bool {
+		if dialog != nil { // a dialog is modal
+			return !slices.Contains([]string{"ctrl+s", "?", "q", "ctrl+c"}, row[0])
+		}
+		switch row[0] {
+		case "v", "ctrl+t":
+			return !preview
+		case "pgup / pgdown":
+			return !preview || !w.previewShown()
+		case "ctrl+d / ctrl+u":
+			return w.focus != shell.FocusPanel || w.covered() || w.paneHidden()
+		}
+		return false
+	})
 }
 
 // key handles a key press. ctrl+c and ctrl+s work anywhere, and the preview's
@@ -67,8 +89,9 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
-	// ctrl+t is on the preview, so it works with the keys in the sidebar too.
-	if dialog == nil && (w.focus == shell.FocusPanel || s == "ctrl+t") && w.active == paneRules && !w.over {
+	// ctrl+t and paging are on the preview alone, so they work with the keys in
+	// the sidebar too.
+	if dialog == nil && w.active == paneRules && !w.over {
 		switch shown := w.previewShown(); {
 		case s == "ctrl+t" && !shown:
 			w.openPreview()
