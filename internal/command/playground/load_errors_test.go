@@ -169,7 +169,12 @@ func TestAFailedLoadSaysSoInsteadOfLookingEmpty(t *testing.T) {
 				s.mode.Store(tc.mode)
 				m := reload(t, s.model(t, 110, 32), sc.sec)
 				got := bodyText(m)
-				for _, want := range []string{"The " + sc.what + " could not be read", tc.reason, tc.advice, "r try again"} {
+				reason := tc.reason
+				// No API lacks the list of stores, so its 404 names the address.
+				if sc.sec == secStores && strings.HasSuffix(tc.mode, "404") {
+					reason = "This address does not look like an OpenFGA API"
+				}
+				for _, want := range []string{"The " + sc.what + " could not be read", reason, tc.advice, "r try again"} {
 					if !strings.Contains(got, want) {
 						t.Errorf("want %q in: %s", want, got)
 					}

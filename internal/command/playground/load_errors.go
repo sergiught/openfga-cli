@@ -92,7 +92,7 @@ func (m Model) connState() (shell.ConnState, string) {
 // connection that carried it works.
 func isCallersMistake(err error) bool {
 	var apiErr *openfga.ErrorResponse
-	if !errors.As(err, &apiErr) || notJSON(err) || (apiErr.Code == "" && apiErr.Message == "") {
+	if !errors.As(err, &apiErr) || notJSON(err) || notAPI(err) || (apiErr.Code == "" && apiErr.Message == "") {
 		return false
 	}
 	if queryAdvice(err) != "" {
@@ -109,6 +109,20 @@ func reachedServer(err error) bool {
 		return true
 	}
 	return errors.As(err, &apiErr) || notJSON(err)
+}
+
+// notAPI reports a 404 that says the address is wrong: no OpenFGA API lacks the
+// list of stores, or calls one of its own endpoints undefined.
+func notAPI(err error) bool {
+	var apiErr *openfga.ErrorResponse
+	if !errors.As(err, &apiErr) || apiErr.StatusCode() != http.StatusNotFound {
+		return false
+	}
+	if apiErr.Code == "undefined_endpoint" {
+		return true
+	}
+	r := apiErr.Response
+	return r != nil && r.Request != nil && strings.HasSuffix(r.Request.URL.Path, "/stores")
 }
 
 // tokenAnswer is what a token server that was reached said instead of giving a
@@ -231,6 +245,8 @@ func (m Model) failReason(err error) string {
 	switch {
 	case errors.Is(err, errStopped):
 		return "You stopped waiting"
+	case notAPI(err):
+		return "This address does not look like an OpenFGA API"
 	case isConnErr(err):
 		if host, token := tokenServer(err); token {
 			if host == "" {
@@ -266,7 +282,7 @@ func (m Model) failAdvice(sec section, err error) string {
 		return "This profile may not list stores. It can still use its own: press 1, then e"
 	case isPermissionErr(err):
 		return "Check this profile's sign-in: press 1, then e"
-	case notJSON(err) && !fromProxy(err):
+	case notAPI(err) || notJSON(err) && !fromProxy(err):
 		return "Is the API URL right? Press 1, then e"
 	}
 	return ""
