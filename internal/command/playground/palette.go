@@ -81,18 +81,15 @@ func (m Model) paletteQuery() []string {
 	return strings.Fields(strings.ToLower(m.pal.input.Value()))
 }
 
-// paletteRows are the rows that have every word typed. Loaded tuples join them
-// once there is a word.
+// paletteRows are the rows the typed words find, the best first. Loaded tuples
+// join them once there is a word.
 func (m Model) paletteRows() []paletteCmd {
 	words := m.paletteQuery()
 	cmds := m.paletteCommands()
-	if len(words) > 0 {
-		cmds = append(cmds, m.tupleCommands()...)
+	if len(words) == 0 {
+		return cmds
 	}
-	return slices.DeleteFunc(cmds, func(c paletteCmd) bool {
-		text := strings.ToLower(c.title + " " + c.words)
-		return slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) })
-	})
+	return matchRows(append(cmds, m.tupleCommands()...), words)
 }
 
 // tupleRowsShown bounds the tuples one search lists.

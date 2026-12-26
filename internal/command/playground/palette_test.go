@@ -130,11 +130,12 @@ func TestPaletteFilterMatchesWords(t *testing.T) {
 			t.Errorf("%q should match %q:\n%s", "tup", w, plain)
 		}
 	}
-	// Every word, in any order: a row that holds only one of them is gone.
+	// Every word, in any order: a row that finds only one of them is gone.
 	for query, want := range map[string][]string{
 		"tuple add":  {"Add tuple"},
 		"add  tuple": {"Add tuple"},
-		"go tuples":  {"Tuples"},
+		// "Tuple Queries" has the letters of "tuples" in order, so it follows.
+		"go tuples": {"Tuples", "Tuple Queries"},
 	} {
 		m := openPalette(t)
 		for _, r := range query {
