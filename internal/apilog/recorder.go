@@ -73,6 +73,7 @@ type Recorder struct {
 	notify  func()
 	ids     uint64
 	version uint64 // counts the changes to what is listed
+	cleared uint64 // the last ID given out before the latest Clear
 	// waiting are the requests sent and not yet answered, oldest first. They
 	// stay out of the ring, which holds finished attempts only.
 	waiting []Entry
@@ -89,6 +90,11 @@ func NewRecorder(capacity int) *Recorder {
 // Add appends e, evicting the oldest entry past capacity, then fires notify.
 func (r *Recorder) Add(e Entry) {
 	r.mu.Lock()
+	// A request answered after a Clear does not come back.
+	if e.ID != 0 && e.ID <= r.cleared {
+		r.mu.Unlock()
+		return
+	}
 	if e.ID == 0 {
 		r.ids++
 		e.ID = r.ids
@@ -225,6 +231,7 @@ func (r *Recorder) Clear() {
 	r.entries = make([]Entry, r.cap)
 	r.index = 0
 	r.full = false
+	r.waiting, r.cleared = nil, r.ids
 	r.version++
 }
 

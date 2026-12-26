@@ -101,3 +101,15 @@ func TestARequestToAnotherHostIsNeverListed(t *testing.T) {
 	assert.Empty(t, waiting)
 	assert.Empty(t, rec.All())
 }
+
+func TestClearForgetsARequestStillWaiting(t *testing.T) {
+	rec := NewRecorder(10)
+	old := Entry{Method: "GET"}
+	old.ID = rec.Start(old)
+	rec.Clear()
+	assert.Empty(t, rec.All())
+	rec.Add(old)
+	assert.Empty(t, rec.All())
+	rec.Add(Entry{ID: rec.Start(Entry{Method: "POST"}), Method: "POST"})
+	assert.Len(t, rec.All(), 1)
+}

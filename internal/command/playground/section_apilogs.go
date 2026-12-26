@@ -30,7 +30,7 @@ func apiLogActions() []action {
 		moveRows("b/f/space", "page the section"),
 		moveRows("←→", "scroll the URL"),
 		{key: "v", label: "raw/pretty", name: "Raw or pretty bodies", words: "json format", help: [2]string{"v", "pretty / raw bodies"}, when: func(m Model) bool { return m.apiLogTabIsBody() && m.apiLogDetailDrawn() }},
-		{key: "x", label: "clear", name: "Clear API logs", words: "delete remove empty", help: [2]string{"x", "clear the log"}, on: onSelected, at: inTitle, asks: true, anywhere: func(m Model) bool { return m.recorder != nil && m.recorder.Len() > 0 }},
+		{key: "x", label: "clear", name: "Clear API logs", words: "delete remove empty", help: [2]string{"x", "clear the log"}, on: onSelected, at: inTitle, asks: true, anywhere: func(m Model) bool { return m.recorder != nil && m.recorder.Held() > 0 }},
 		moveRows("wheel", "scroll list or body"),
 	}...)
 }
@@ -270,10 +270,10 @@ func apiLogsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		nm, cmd := m.copySelected()
 		return handled(nm, cmd)
 	case "x":
-		if len(entries) == 0 {
+		if m.recorder.Held() == 0 {
 			break
 		}
-		m.confirm = &confirmAction{title: "Clear the API log?", action: "Clear", detail: "It forgets " + plural(m.recorder.Len(), "request") + ".", run: func(m *Model) tea.Cmd {
+		m.confirm = &confirmAction{title: "Clear the API log?", action: "Clear", detail: "It forgets " + plural(m.recorder.Held(), "request") + ".", run: func(m *Model) tea.Cmd {
 			m.recorder.Clear()
 			m.apiLogFilter, m.apiLogSeen = "", nil
 			m.apiLogSel, m.apiLogTop, m.apiLogHScroll, m.panelOff = 0, 0, 0, 0

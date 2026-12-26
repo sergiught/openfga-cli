@@ -72,3 +72,19 @@ func TestAPILogFilterTakesAPaste(t *testing.T) {
 	assert.Equal(t, "check", m.apiLogFilter)
 	assert.Contains(t, seen(m), "1 of 2")
 }
+
+// Clear forgets everything, the request still waiting too, and its answer does
+// not bring it back.
+func TestAPILogClearForgetsAWaitingRequest(t *testing.T) {
+	m := logged(t, 150, 42)
+	e := request("POST", "/stores/1/check", 0)
+	e.ID = m.recorder.Start(e)
+	nm, _ := m.Update(apiLogMsg{})
+	m = keyed(t, nm.(Model), "x")
+	assert.Contains(t, seen(m), "It forgets 1 request.")
+	m = keyed(t, m, "y")
+	assert.NotContains(t, seen(m), "/check")
+	e.Status = 200
+	m.recorder.Add(e)
+	assert.Empty(t, m.apiLogEntries())
+}
