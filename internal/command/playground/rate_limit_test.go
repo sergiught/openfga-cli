@@ -346,6 +346,8 @@ func TestAReplacedLoadDoesNotBlockReload(t *testing.T) {
 		s := newLoadServer(t)
 		m := reload(t, s.model(t, 110, 32), secChanges)
 		m, _ = pressR(t, m)
+		// Away from Changes: on screen, the write reads the log again itself.
+		m.section = secTuples
 		tm, _ := m.Update(tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen)})
 		m = tm.(Model)
 		m.section = secChanges

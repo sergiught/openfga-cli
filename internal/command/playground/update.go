@@ -739,12 +739,15 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.loadErr[secChanges] = msg.err
 		if msg.err != nil {
+			// Rows kept over a write are old: the next visit reads them.
+			m.changesStale = true
 			return m, m.toastLoad(msg.err)
 		}
 		m.heard(nil)
 		m.changes, m.changesLoaded = msg.feed.changes, true
 		m.changesKind = msg.feed.kind
 		m.populateChanges()
+		m.selectChange(at)
 		return m, nil
 
 	case assertionsLoadedMsg:

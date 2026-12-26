@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"io"
 	"testing"
 
 	"github.com/sergiught/go-openfga/openfga"
@@ -47,4 +48,65 @@ func TestASwitchToALostServerLeavesNoRowsBehind(t *testing.T) {
 			}
 		})
 	}
+}
+
+// undoneInChanges clicks Undo while Changes is open, and lets the write land.
+func undoneInChanges(t *testing.T, changes []openfga.TupleChange) Model {
+	t.Helper()
+	m := openStore(t, secChanges)
+	m = sized(t, m, 150, 42)
+	m.changesGen++
+	m = feed(t, m, changesLoadedMsg{storeID: m.storeID, gen: m.changesGen, feed: changeFeed{changes: changes}})
+	m.offerUndo(toastKey, "tuple deleted")
+	m = clickID(t, m, "do:undo-tuple")
+	require.True(t, m.tupleMutating)
+	return feed(t, m, tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), key: toastKey})
+}
+
+func TestAnUndoInChangesReadsThemAgain(t *testing.T) {
+	change := func(user string) openfga.TupleChange {
+		k := toastKey
+		k.User = user
+		return openfga.TupleChange{TupleKey: k}
+	}
+	t.Run("no rows", func(t *testing.T) {
+		m := undoneInChanges(t, nil)
+		require.Equal(t, m.changesGen, m.changesLoading, "not read again")
+		assert.NotContains(t, seen(m), "No changes yet")
+		assert.Contains(t, seen(m), "loading changes")
+
+		m = feed(t, m, changesLoadedMsg{storeID: m.storeID, gen: m.changesGen, feed: changeFeed{changes: []openfga.TupleChange{change("user:zoe")}}})
+		assert.Contains(t, seen(m), "user:zoe")
+	})
+	t.Run("the cursor stays on its row", func(t *testing.T) {
+		m := openStore(t, secChanges)
+		m = sized(t, m, 150, 42)
+		m.changesGen++
+		old := []openfga.TupleChange{change("user:bob"), change("user:cat")}
+		m = feed(t, m, changesLoadedMsg{storeID: m.storeID, gen: m.changesGen, feed: changeFeed{changes: old}})
+		m = press(t, m, "down")
+		was, _ := m.selectedChange()
+		m.offerUndo(toastKey, "tuple deleted")
+		m = clickID(t, m, "do:undo-tuple")
+		m = feed(t, m, tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), key: toastKey})
+		assert.Contains(t, seen(m), "user:bob", "the rows stay while they are read")
+		m = feed(t, m, changesLoadedMsg{storeID: m.storeID, gen: m.changesGen, feed: changeFeed{changes: append([]openfga.TupleChange{change("user:new")}, old...)}})
+		now, _ := m.selectedChange()
+		assert.Equal(t, was, now)
+	})
+	t.Run("the load fails", func(t *testing.T) {
+		m := undoneInChanges(t, nil)
+		// The tuples were asked for by the same write.
+		m = feed(t, m, tuplesLoadedMsg{storeID: m.storeID, gen: m.tuplesGen})
+		m = feed(t, m, changesLoadedMsg{storeID: m.storeID, gen: m.changesGen, err: io.ErrUnexpectedEOF})
+		assert.NotContains(t, seen(m), "No changes yet")
+		assert.Contains(t, seen(m), "The changes could not be read")
+	})
+}
+
+func TestChangesNeverReadAreNotSaidToBeNone(t *testing.T) {
+	m := openStore(t, secChanges)
+	m = sized(t, m, 150, 42)
+	m.changes, m.changesLoaded = nil, false
+	assert.NotContains(t, seen(m), "No changes yet")
 }

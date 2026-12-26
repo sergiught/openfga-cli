@@ -34,7 +34,9 @@ func changeActions() []action {
 
 func changesBody(m Model, w, _ int) (body string) {
 	switch {
-	case m.waiting(secChanges) && m.storeID != "" && len(m.changes) == 0:
+	// A read that has failed says so, whatever else is still being loaded.
+	case m.waiting(secChanges) && (m.loadErr[secChanges] == nil || m.sectionLoading(secChanges)) &&
+		m.storeID != "" && len(m.changes) == 0:
 		body = m.sectionLoadingLine("loading changes…", w)
 	case len(m.changes) == 0:
 		body = m.changeEmptyBody()
@@ -90,6 +92,28 @@ func (m Model) selectedChange() (openfga.TupleKey, bool) {
 		return m.changes[it.Index].TupleKey, true
 	}
 	return openfga.TupleKey{}, false
+}
+
+// changeAt is where the change under the cursor stands in changes, or -1.
+func (m Model) changeAt(changes []openfga.TupleChange) int {
+	it, ok := m.changesList.Selected()
+	if !ok || it.Index >= len(m.changes) {
+		return -1
+	}
+	was := m.changes[it.Index]
+	return slices.IndexFunc(changes, func(c openfga.TupleChange) bool {
+		return c.Operation == was.Operation && c.Timestamp.Equal(was.Timestamp) &&
+			fga.FormatTuple(c.TupleKey) == fga.FormatTuple(was.TupleKey)
+	})
+}
+
+// selectChange puts the cursor on the change at i, if a filter leaves it in view.
+func (m *Model) selectChange(i int) {
+	for row, v := range m.changesList.Model.VisibleItems() {
+		if it, ok := v.(uilist.Item); ok && it.Index == i {
+			m.changesList.Model.Select(row)
+		}
+	}
 }
 
 func (m *Model) populateChanges() {
@@ -165,6 +189,9 @@ func (m Model) changeEmptyBody() string {
 	}
 	if body, ok := m.loadFailed(secChanges, "changes"); ok {
 		return body
+	}
+	if !m.changesLoaded {
+		return m.sectionLoadingLine("loading changes…", m.changesList.Model.Width())
 	}
 	if m.knownNoModel() {
 		return m.noModelBody(icons.I().Change, "No changes yet")

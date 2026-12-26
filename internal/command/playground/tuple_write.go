@@ -152,31 +152,28 @@ func (m *Model) lateStoreWrite(verb string, o mutationOrigin, err error) tea.Cmd
 	return m.toasts.Push(toast.Error, "could not "+verb+store+": "+m.lateReason(o, err))
 }
 
-// reloadAfterWrite reads the tuples again and forgets the change log, which a
-// write to the open store has made old.
+// reloadAfterWrite reads the tuples again, and the change log, which a write to
+// the open store has made old.
 func (m *Model) reloadAfterWrite() tea.Cmd {
 	m.dropObjectTuples()
 	m.beginLoad()
 	m.tuplesGen++
 	m.markLoading(secTuples)
-	// A write/delete also changes the store's change log, so the Changes
-	// pane must not keep showing pre-write data. An eager reload would
-	// cost requests after every mutation for a screen nobody has open.
-	// Invalidate instead: clear the stale data and set changesStale so
-	// onEnterSection's lazy load re-fires next time the tab is actually
-	// opened, whether or not the store's own count of changes is zero.
-	// changesGen is still bumped (with no matching beginLoad/dispatch of
-	// its own) purely as a fence: a load already in flight from before
-	// this write (e.g. a manual refresh, or the tab's own first lazy
-	// load) must not land afterward and silently overwrite this
-	// invalidated state with pre-write data — its gen no longer matches,
-	// so the changesLoadedMsg handler's existing staleGen check drops it.
-	m.changes, m.changesLoaded = nil, false
+	// changesGen is a fence too: a load from before this write must not land
+	// and bring the old log back.
+	m.changesLoaded = false
 	m.loadErr[secChanges] = nil
-	m.changesKind = feedExact
-	m.changesStale = true
 	m.changesGen++
 	m.cancelChangesLoad()
+	// On screen the log is read at once, over the rows it has. Elsewhere that
+	// would cost requests nobody looks at: it is read when the tab is opened.
+	if m.section == secChanges {
+		m.beginLoad()
+		return tea.Batch(m.tuplesReloadCmd(), m.loadChanges())
+	}
+	m.changes = nil
+	m.changesKind = feedExact
+	m.changesStale = true
 	return m.tuplesReloadCmd()
 }
 

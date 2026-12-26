@@ -546,10 +546,14 @@ func TestAWriteDuringALoadCancelsItAndEnteringLoadsOnce(t *testing.T) {
 	nm, _ := m.Update(changesLoadedMsg{storeID: m.storeID, gen: m.changesGen, err: errors.New("boom")})
 	m, first := enterChanges(nm.(Model))
 
+	// Away from Changes: on screen, the write reads the log again itself.
+	m.section = secTuples
 	nm, _ = m.Update(tupleWrittenMsg{})
 	wantCancelled(t, first, requests)
 
-	m, second := enterChanges(nm.(Model))
+	m = nm.(Model)
+	m.section = secChanges
+	m, second := enterChanges(m)
 	if second == nil {
 		t.Fatal("entering Changes after a write should load again")
 	}
