@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -281,4 +282,28 @@ type repo
 			t.Fatalf("mutating=%v\n%s", m.tupleMutating, ansi.Strip(m.viewString()))
 		}
 	})
+}
+
+func TestAddAnother(t *testing.T) {
+	configtest.Isolate(t)
+	m := submitTupleForm(t)
+	m.section = secTuples
+	nm, _ := m.Update(tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen),
+		key: openfga.TupleKey{User: "user:anne", Relation: "owner", Object: "document:budget"}})
+	m = nm.(Model)
+	if got := toastText(m); !strings.Contains(got, "Tuple written") || !strings.Contains(got, "Write another") {
+		t.Fatalf("toasts = %q", got)
+	}
+	nm, _ = m.Update(key("A"))
+	m = nm.(Model)
+	if m.formKind != formWriteTuple || !slices.Equal(m.form.Values()[:3], []string{"", "owner", "document:budget"}) || m.form.FocusedLabel() != "User" {
+		t.Fatalf("kind=%v\n%s", m.formKind, ansi.Strip(m.viewString()))
+	}
+	// Another store's relations are not these.
+	m.formKind = formNone
+	_ = m.selectStore(openfga.Store{ID: "store-2", Name: "other"})
+	nm, _ = m.Update(key("A"))
+	if got := nm.(Model); got.formKind == formWriteTuple || strings.Contains(toastText(got), "Write another") {
+		t.Fatalf("still offered: kind=%v toasts %q", got.formKind, toastText(got))
+	}
 }

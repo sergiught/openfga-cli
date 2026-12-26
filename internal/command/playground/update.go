@@ -1082,6 +1082,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			said = m.offerUndo(msg.key, m.status)
 		case undo:
 			m.forgetDelete()
+		case draft != nil:
+			said = m.offerAnother(msg.key, m.status)
 		}
 		cmd := tea.Batch(
 			said,
@@ -1710,7 +1712,7 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 	case "enter", "right", "l":
 		m.focus = shell.FocusPanel
 		return m.descendSection()
-	case "n", "a", "e", "d", "f", "F":
+	case "n", "a", "e", "d", "f", "F", "A":
 		// Empty-state call-to-action keys ("press a to create one") are panel
 		// actions. Enter the panel and replay the key so a new user's very first
 		// keystroke works, instead of being a silent no-op on the sidebar.
@@ -1746,6 +1748,8 @@ func (m Model) sidebarReplays(key string) bool {
 		return m.section == secTuples
 	case "F":
 		return m.section == secTuples && filtered(m)
+	case "A":
+		return m.section == secTuples && canWriteAnother(m)
 	case "a", "y":
 		return m.section != secQuery // they act on the answer, which is the panel's
 	}

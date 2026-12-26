@@ -422,6 +422,9 @@ type Model struct {
 	// form with these, unless they have moved on.
 	tupleDraft        []string
 	tupleDraftSection section
+	// lastWritten is the tuple last written from the form, to start the next
+	// one from.
+	lastWritten *openfga.TupleKey
 	// The same for the create-store form.
 	storeDraft        []string
 	storeDraftSection section
@@ -1896,6 +1899,8 @@ func (m *Model) dropResultToasts() {
 	m.toasts.Drop("query-result")
 	m.toasts.Drop("assertions-result")
 	m.toasts.Drop("tests-result")
+	m.lastWritten = nil
+	m.toasts.Drop(anotherToast)
 }
 
 // storeInUse is whether something is open that belongs to the open store and

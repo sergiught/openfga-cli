@@ -125,6 +125,8 @@ func (m Model) pressOwn(do string) (tea.Model, tea.Cmd) {
 		return m.closePanel()
 	case "undo-tuple":
 		return m.undoDelete()
+	case "write-another":
+		return m.writeAnother()
 	}
 	if at, ok := strings.CutPrefix(do, "tuple:"); ok {
 		return m.pressTuple(at)

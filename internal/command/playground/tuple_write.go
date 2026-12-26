@@ -14,6 +14,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 // This file holds what is said, and done, about a write that did not simply
@@ -225,4 +226,46 @@ func withArticle(name string) string {
 		return "an " + name
 	}
 	return "a " + name
+}
+
+const anotherToast = "tuple-again"
+
+// offerAnother says a tuple from the form was written and offers the next one.
+// The key works in Tuples only, so the button is drawn only there.
+func (m *Model) offerAnother(k openfga.TupleKey, said string) tea.Cmd {
+	m.lastWritten = &k
+	if m.section != secTuples {
+		return m.toasts.Push(toast.Success, said)
+	}
+	again := widget.Button{ID: "do:write-another", Label: "Write another", Key: "A"}
+	return m.toasts.PushAction(anotherToast, toast.Success, said, again.View())
+}
+
+func canWriteAnother(m Model) bool { return m.lastWritten != nil && hasStore(m) && !m.tupleMutating }
+
+// writeAnother opens the form on the last tuple's relation and object: who gets
+// them is what usually changes.
+func (m Model) writeAnother() (tea.Model, tea.Cmd) {
+	if !canWriteAnother(m) {
+		return m, nil
+	}
+	m.toasts.Drop(anotherToast)
+	return m.enterWriteTuple(openfga.TupleKey{Relation: m.lastWritten.Relation, Object: m.lastWritten.Object})
+}
+
+// enterWriteTuple opens the Write Tuple form with k's user, relation and object
+// filled in, and the first one left blank focused.
+func (m Model) enterWriteTuple(k openfga.TupleKey) (tea.Model, tea.Cmd) {
+	next, cmd := m.enterForm(formWriteTuple)
+	m = next.(Model)
+	if m.formKind != formWriteTuple {
+		return m, cmd
+	}
+	vals := []string{k.User, k.Relation, k.Object}
+	m.form.SetValues(vals)
+	if i := slices.Index(vals, ""); i >= 0 {
+		cmd = tea.Batch(cmd, m.form.FocusIndex(i))
+	}
+	m.refreshFormSuggestions()
+	return m, cmd
 }
