@@ -64,11 +64,11 @@ func runWatch(cmd *cobra.Command, a *cli.CLI, path string, wsOpts modeltest.Work
 			_, _ = fmt.Fprintln(cmd.OutOrStdout())
 			return ctx.Err()
 		case err := <-watchErrs:
-			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), style.Failure.Render("● file watcher: "+err.Error()))
+			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), style.Failure.Render("● file watcher: "+sanitizeLines(err.Error())))
 		case <-changed:
 			// A change may have created new subdirectories; watch them too.
 			if err := addDirsRecursive(w, root); err != nil {
-				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), style.Failure.Render("● file watcher: "+err.Error()))
+				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), style.Failure.Render("● file watcher: "+sanitizeLines(err.Error())))
 			}
 			runOnceForWatch(cmd, a, root, path, wsOpts, cfg)
 		}
@@ -101,7 +101,7 @@ func runOnceForWatch(cmd *cobra.Command, a *cli.CLI, root, path string, wsOpts m
 	if output.Interactive {
 		_, _ = fmt.Fprint(out, "\033[2J\033[H") // clear screen + cursor home
 	}
-	header := fmt.Sprintf("watching %s — Ctrl-C to stop (%s)", root, time.Now().Format("15:04:05"))
+	header := fmt.Sprintf("watching %s — Ctrl-C to stop (%s)", style.SanitizeTerminal(root), time.Now().Format("15:04:05"))
 	_, _ = fmt.Fprintf(out, "%s\n\n", style.Faint.Render(header))
 
 	ws, err := modeltest.LoadWorkspaceWith(path, wsOpts)
@@ -116,7 +116,7 @@ func runOnceForWatch(cmd *cobra.Command, a *cli.CLI, root, path string, wsOpts m
 	}
 	eng, err := modeltest.NewEmbeddedEngine(serverOpts)
 	if err != nil {
-		_, _ = fmt.Fprintln(out, style.Failure.Render("● start engine: "+err.Error()))
+		_, _ = fmt.Fprintln(out, style.Failure.Render("● start engine: "+sanitizeLines(err.Error())))
 		return
 	}
 	defer func() { _ = eng.Close() }()
