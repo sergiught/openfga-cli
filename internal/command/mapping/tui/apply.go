@@ -89,8 +89,27 @@ type applyView struct {
 	running   string   // "planning event 2 of 5" or "applying event 1 of 3"; "" when idle
 	done      int      // the events behind the running line, of total
 	total     int
-	applying  bool   // events are being sent: the keys that would change them are refused
-	outcome   string // ✓ or ✗ after an apply, until the next plan
+	// earlier is the record of the runs that did not finish on a store since
+	// left, each headed by it. Nothing clears it.
+	earlier  []pastRun
+	applying bool   // events are being sent: the keys that would change them are refused
+	outcome  string // ✓ or ✗ after an apply, until the next plan
+}
+
+// pastRun is how an apply on another store ended.
+type pastRun struct {
+	report []string // headed by the store
+	how    []string // as resumeHow
+}
+
+// leaveStore puts the report of a run on store away from the one now chosen:
+// its lines and command stay, and r, which would write to the new one, goes.
+func (c *applyView) leaveStore(store string) {
+	if len(c.report) > 0 {
+		c.earlier = append(c.earlier, pastRun{
+			report: append([]string{"Run on store " + store}, c.report...), how: c.resumeHow})
+	}
+	c.clearResume()
 }
 
 func newApplyView(s *Session, dir string) *applyView {
@@ -256,6 +275,7 @@ func (c *applyView) below(width int) []string {
 			}
 			add(l)
 		}
+		c.addEarlier(&rows, width)
 		return rows
 	}
 	add(c.planErr...)
@@ -267,7 +287,24 @@ func (c *applyView) below(width int) []string {
 		rows = append(rows, wrapCommand(c.resumeHow[0], width)...)
 		add(c.resumeHow[1:]...)
 	}
+	c.addEarlier(&rows, width)
 	return rows
+}
+
+// addEarlier puts the earlier runs under what rows already shows.
+func (c *applyView) addEarlier(rows *[]string, width int) {
+	for _, run := range c.earlier {
+		if len(*rows) > 0 {
+			*rows = append(*rows, "")
+		}
+		for _, l := range run.report {
+			*rows = append(*rows, wrapLine(l, width)...)
+		}
+		*rows = append(*rows, wrapCommand(run.how[0], width)...)
+		for _, l := range run.how[1:] {
+			*rows = append(*rows, wrapLine(l, width)...)
+		}
+	}
 }
 
 // planColour is what a line of the plan is drawn in, nil for as it is: green

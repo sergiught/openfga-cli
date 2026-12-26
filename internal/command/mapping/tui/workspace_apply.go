@@ -150,6 +150,13 @@ func (w *workspace) useStore(c storeChoice) tea.Cmd {
 	if a == nil {
 		return w.toast("could not use that store: "+why, true)
 	}
+	if old := w.opts.Apply; old != nil {
+		name := old.StoreID
+		if w.storeName != "" {
+			name = style.SanitizeTerminal(w.storeName + " (" + old.StoreID + ")")
+		}
+		w.apply.leaveStore(name)
+	}
 	dropped := w.selectionChanged("the store changed")
 	w.opts.Apply, w.opts.ApplyErr = a, ""
 	w.storeName, w.storeAsked = c.name, c.name != ""

@@ -160,3 +160,40 @@ func TestMoreStoresThanFitCanAllBeReached(t *testing.T) {
 		}
 	}
 }
+
+// What a run wrote to one store stays on screen, with how to resume there,
+// when another is chosen; r would write to the wrong one and goes.
+func TestAnotherStoreKeepsTheRecordOfAHalfAppliedRun(t *testing.T) {
+	store := &fakeStore{}
+	h := failedAtThree(t, store, added(4))
+	stores := storeChoices(&fakeStore{}, nil, twoStores...)
+	h.w.opts.Stores, h.w.opts.UseStore = stores.Stores, stores.UseStore
+	h.resize(130, 40)
+	old := h.w.storeName
+	resume := h.w.apply.resumeHow[0]
+	for _, key := range []string{"down", "up"} {
+		choose(h)
+		h.press(key, "enter")
+		h.run()
+	}
+	// Back and forth: the record is headed once, by the store it is about.
+	body := strings.ReplaceAll(h.applyBody(), `\`, "")
+	heading := "Run on store " + old + " (" + applyStoreID + ")"
+	for _, want := range []string{heading, "applied events 1-2; event 3 failed", resume} {
+		if !strings.Contains(body, flat(strings.ReplaceAll(want, `\`, ""))) {
+			t.Fatalf("lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Count(body, flat("Run on store")) != 1 {
+		t.Fatalf("headed twice:\n%s", body)
+	}
+	if strings.Contains(body, flat("r resume from")) || slices.Contains(h.w.keys(), "r resume") {
+		t.Fatalf("r is still offered:\n%s", body)
+	}
+	// Planning for the new store does not wipe it.
+	h.press("p")
+	h.run()
+	if h.w.apply.plan == nil || !strings.Contains(flat(strings.Join(h.w.apply.below(0), "\n")), flat(heading)) {
+		t.Fatalf("p lost the record:\n%s", h.view())
+	}
+}
