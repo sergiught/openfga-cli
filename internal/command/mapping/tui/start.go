@@ -547,11 +547,12 @@ const startListRows = 8
 // both sentences keeps the first.
 func startIntro(width, room int) string {
 	wrap := style.Subtitle.Width(max(width, 1))
-	what := wrap.Render(`A mapping turns events, such as "user joined org", into tuples.`)
-	rule := wrap.Render("Each rule says which events it takes and what they write.")
+	const what = `A mapping turns events, such as "user joined org", into tuples.`
+	first := wrap.Render(what)
+	both := wrap.Render(what + " Each rule says which events it takes and what they write.")
 	example := icons.ASCII("user joined org → rule → user:anne member org:acme")
-	for _, parts := range [][]string{{what, rule, style.Faint.Render(example)}, {what, rule}, {what}} {
-		if len(parts) == 3 && lipgloss.Width(example) > width {
+	for _, parts := range [][]string{{both, style.Faint.Render(example)}, {both}, {first}} {
+		if len(parts) == 2 && lipgloss.Width(example) > width {
 			continue
 		}
 		intro := strings.Join(parts, "\n\n")

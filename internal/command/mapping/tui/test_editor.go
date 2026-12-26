@@ -280,7 +280,7 @@ func (c *testEditor) View(width, height int) string {
 	event := c.eventLines()
 	// The rows keep what they need, and the event, which says what they are
 	// about, has the rest; a long list leaves it at least a third.
-	rows := min(len(c.items)+1, max(height-min(len(event)+2, height/3), 1))
+	rows := max(height-min(len(event)+2, height/3), 1)
 	out := lipgloss.NewStyle().MaxWidth(width).Render(c.shown.Draw(c.hub, width, rows))
 	room := height - lipgloss.Height(out) - 2 // a blank line and the heading
 	if len(event) == 0 || room < 1 {
