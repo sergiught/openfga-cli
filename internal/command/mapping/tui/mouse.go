@@ -263,7 +263,8 @@ func (w *workspace) act(m tea.MouseClickMsg, h hit.Hit) tea.Cmd {
 		}
 		// A press on the section already open goes back to its list.
 		if p := pane(i); p == w.active && !w.paneHidden() {
-			w.focus = shell.FocusPanel
+			// The preview over the list would still cover where this goes.
+			w.focus, w.previewUp = shell.FocusPanel, false
 			return w.toRoot(p)
 		}
 		return w.show(pane(i))

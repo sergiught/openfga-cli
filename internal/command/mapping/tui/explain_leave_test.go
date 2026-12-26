@@ -54,3 +54,18 @@ func TestAPressThatWouldDropWhatWasTypedSaysHowToLeave(t *testing.T) {
 		}
 	}
 }
+
+func TestAPressOnRulesPutsAwayThePreviewOverIt(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {60, 20}} {
+		h := loadedWs(t, explainSrc)
+		h.resize(size[0], size[1])
+		h.press("enter", "v")
+		if !h.w.covered() {
+			t.Fatalf("%v: the preview is not over the list:\n%s", size, h.view())
+		}
+		h.clickID("nav:0")
+		if h.w.covered() {
+			t.Errorf("%v: Rules left the preview up:\n%s", size, h.view())
+		}
+	}
+}
