@@ -100,7 +100,7 @@ func TestTreeMarksWhatBlocksADeniedExclusion(t *testing.T) {
 	c := drawnCells(root)
 	out := ansi.Strip(c.String())
 	wantAll(t, out, "but not", "blocks")
-	x, y := find(t, c, "banned of")
+	x, y := find(t, c, "blocks")
 	left := x
 	for left >= 0 && c.cells[y][left].r != '│' {
 		left--
@@ -108,7 +108,6 @@ func TestTreeMarksWhatBlocksADeniedExclusion(t *testing.T) {
 	if got := c.cells[y][left].fg; got != style.Red {
 		t.Errorf("blocker's border = %v, want red\n%s", got, out)
 	}
-	x, y = find(t, c, "blocks")
 	if got := c.cells[y][x].fg; got != style.Red {
 		t.Errorf("the word is %v, want red", got)
 	}
@@ -191,4 +190,24 @@ func TestOnlyWhatDecidedADenialIsSaidToBlock(t *testing.T) {
 	if strings.Contains(out, "block") || strings.Contains(out, "missing") {
 		t.Errorf("an allowed answer names a blocker:\n%s", out)
 	}
+}
+
+func TestTheExclusionBoxSaysWhatDecided(t *testing.T) {
+	blocked := combine("can_read", ResExclusion, computed("can_read", "viewer", "user:anne"), computed("can_read", "banned", "user:anne"))
+	wantAll(t, shown(blocked), "blocked by banned of "+doc)
+	missing := combine("can_read", ResExclusion, computed("can_read", "viewer"), computed("can_read", "banned"))
+	wantAll(t, shown(missing), "missing viewer of "+doc)
+
+	// A long name is cut, so the row does not widen the box without end.
+	long := strings.Repeat("banned_for_a_very_long_reason_", 3)
+	out := shown(combine("can_read", ResExclusion, computed("can_read", "viewer", "user:anne"), computed("can_read", long, "user:anne")))
+	for _, row := range strings.Split(out, "\n") {
+		if strings.Contains(row, "blocked by") {
+			if at := strings.Index(row, "blocked by"); !strings.Contains(row[at:], "…") || ansi.StringWidth(strings.TrimRight(row[at:], " │")) > 48 {
+				t.Errorf("want the row cut: %q", row)
+			}
+			return
+		}
+	}
+	t.Errorf("no blocked row:\n%s", out)
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
@@ -134,6 +135,21 @@ func dispFromRes(n *ResNode, parent, user string, onPath, denial, subtracted boo
 				kid.rows = append(kid.rows, dline{{"missing", style.Red}})
 			}
 			d.kids = append(d.kids, kid)
+		}
+		// The box says the outcome itself: the branch that decided may be
+		// out of the pane.
+		if n.Op == ResExclusion {
+			for _, kid := range d.kids {
+				switch {
+				case kid.blocks:
+					d.rows = append(d.rows, decidedLine("blocked by ", kid))
+				case kid.missing:
+					d.rows = append(d.rows, decidedLine("missing ", kid))
+				}
+				if kid.blocks || kid.missing {
+					break
+				}
+			}
 		}
 	case n.Computed != "":
 		if len(n.Children) == 0 {
@@ -285,6 +301,24 @@ func markSubtracted(d *dispNode, blocks bool) {
 		word, col = "blocks", style.Red
 	}
 	d.rows = append(d.rows, dline{{word, col}})
+}
+
+// dbDecided is the widest a row saying what decided may be.
+const dbDecided = 48
+
+// decidedLine names, after said, the branch kid draws: by the first row of its
+// box, or as its direct users when that row only says "direct".
+func decidedLine(said string, kid *dispNode) dline {
+	name := ""
+	if len(kid.rows) > 0 {
+		for _, t := range kid.rows[0] {
+			name += t.s
+		}
+	}
+	if name == "direct" {
+		name = "its direct users"
+	}
+	return dline{{said, style.Red}, {ansi.Truncate(name, dbDecided-len(said), "…"), style.Red}}
 }
 
 // grouped writes n with a comma every three digits.
