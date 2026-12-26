@@ -252,10 +252,6 @@ func TestLongListScrollsByKey(t *testing.T) {
 		assert.Contains(t, seen(m), "repo:r499", "%v", size)
 		m = press(t, m, "home")
 		assert.Contains(t, seen(m), "repo:r0 ", "%v", size)
-		m = press(t, m, "G")
-		assert.Contains(t, seen(m), "repo:r499", "%v", size)
-		m = press(t, m, "g")
-		assert.Zero(t, m.result.top, "%v", size)
 
 		m.editing = true
 		vals := m.qform.Values()
@@ -274,7 +270,7 @@ func TestRecentScrollsByKey(t *testing.T) {
 	m.history = recentChecks(60)
 	require.Contains(t, seen(m), "more · pgup/pgdn to see")
 	require.NotContains(t, seen(m), "user:u59 ")
-	m = press(t, m, "j")
+	m = press(t, m, "down")
 	assert.Equal(t, 1, m.recentTop)
 	m = press(t, m, "end")
 	assert.Contains(t, seen(m), "user:u59 ")

@@ -76,28 +76,41 @@ func TestTheHelpSaysTypingStartsTheNextQuestion(t *testing.T) {
 	assert.Contains(t, plainView(m), "after an answer, typing starts the next question in the first field")
 }
 
-// g, j and k scroll only what runs off; else a question may start with them.
-func TestALetterThatScrollsStartsAQuestionWhereNothingRunsOff(t *testing.T) {
-	for _, mode := range []string{"check", "list-objects"} {
-		for _, word := range []string{"group:eng", "john", "kim", "Gary"} {
-			m := atRest(t, 150, 42, mode)
-			seen(m)
-			assert.Equal(t, word, fieldType(t, m, word).qform.Values()[0], "%s %s", mode, word)
+// Letters are text in Tuple Queries, also where something runs off: the arrows
+// and paging keys scroll it.
+func TestLettersNeverScrollTheAnswerOrRecent(t *testing.T) {
+	// Built anew each time: copies of a Model share its form.
+	long := func() Model {
+		m := inMode(t, 110, 32, "list-objects", buttonQueries["list-objects"]...)
+		m = press(t, press(t, m, "i"), "ctrl+s")
+		answer := answerFor("list-objects")
+		for i := range 200 {
+			answer.lines = append(answer.lines, "document:"+strconv.Itoa(i))
 		}
+		return reply(t, m, answer)
+	}
+	recent := func() Model {
+		m := checked(t, 150, 42, true)
+		m.history = recentChecks(60)
+		return m
 	}
 
-	m := inMode(t, 110, 32, "list-objects", buttonQueries["list-objects"]...)
-	m = press(t, press(t, m, "i"), "ctrl+s")
-	long := answerFor("list-objects")
-	for i := range 200 {
-		long.lines = append(long.lines, "document:"+strconv.Itoa(i))
-	}
-	m = reply(t, m, long)
-	seen(m)
-	for _, k := range []string{"j", "G"} {
-		got := press(t, m, k)
-		assert.False(t, got.editing, k)
-		assert.Positive(t, got.result.top, k)
+	for name, build := range map[string]func() Model{"long list": long, "long recent": recent} {
+		m := build()
+		seen(m)
+		require.True(t, m.answers.scrolls, name)
+		for _, word := range []string{"group:eng", "john", "kim", "Gary"} {
+			at := build()
+			seen(at)
+			got := fieldType(t, at, word)
+			assert.Equal(t, word, got.qform.Values()[0], "%s %s", name, word)
+			assert.Zero(t, got.result.top+got.recentTop, "%s %s", name, word)
+		}
+		for _, k := range []string{"down", "end"} {
+			got := press(t, m, k)
+			assert.False(t, got.editing, "%s %s", name, k)
+			assert.Positive(t, got.result.top+got.recentTop, "%s %s", name, k)
+		}
 	}
 }
 

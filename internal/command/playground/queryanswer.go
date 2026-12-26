@@ -463,8 +463,9 @@ func (m Model) pressRecent(n int) (tea.Model, tea.Cmd) {
 // answerKey scrolls the list answer, or else the recent questions, for a key that
 // moves along a list, and reports whether there was something to scroll.
 func (m Model) answerKey(key string) (Model, bool) {
-	// A letter moves only what runs off, and else starts a word.
-	if (key == "g" || key == "j" || key == "k" || key == "G") && !m.answers.scrolls {
+	// Letters are text here, also the ones that scroll elsewhere.
+	switch key {
+	case "g", "j", "k", "G":
 		return m, false
 	}
 	for _, id := range []string{"scroll:answer", "scroll:recent"} {
