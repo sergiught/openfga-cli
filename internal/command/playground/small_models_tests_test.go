@@ -32,3 +32,16 @@ func TestCoverageOfOneFileNamesIt(t *testing.T) {
 		t.Fatalf("whole run:\n%s", out)
 	}
 }
+
+// Results of an edited model stay so when the open model no longer loads.
+func TestTheNoteDoesNotClaimAModelThatIsNotLoaded(t *testing.T) {
+	m := sized(t, seedWorkbenchModel(t, copyDocsWorkspace(t)), 150, 42)
+	m.ephemeralProfile, m.profile = "seeded", "seeded"
+	m.wb.ranModel = "model\n  schema 1.1\ntype user\n"
+	m.modelDSL = m.wb.ranModel
+	m.wb.results = failingTestResults()
+	m.modelDSL = "" // the model did not load again
+	if note := m.testModelNote(); strings.Contains(note, "open store's model") {
+		t.Fatalf("modelDSL %q, note %q", m.modelDSL, note)
+	}
+}

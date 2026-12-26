@@ -353,6 +353,10 @@ func (m Model) testModelNote() string {
 	case open != "" && ran != open:
 		return "with another model, t runs them again"
 	}
+	if open == "" {
+		// The open model is gone, so it can't be named for these results.
+		return "with the model loaded when they ran"
+	}
 	return "with the open store's model"
 }
 
