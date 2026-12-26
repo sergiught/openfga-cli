@@ -195,3 +195,31 @@ func TestCostViewShowsWhatIsAroundItsFirstCard(t *testing.T) {
 	require.Greater(t, want, 0, "the card stands at the top of the graph")
 	assert.Equal(t, want, m.graphVP.YOffset(), "card at %d of %d rows", b.Y, h)
 }
+
+func TestDoubleClickNeverShutsAnOpenCard(t *testing.T) {
+	m := openWithDefinition(t, "github", 150, 42).(Model)
+	m.graphExpanded["organization"] = true
+	m.graphSel, m.lastCard = "organization", cardPress{}
+	m.graphVP.SetContent(m.renderGraph())
+	// click is one press on the card; it answers with what it leaves to do.
+	click := func() tea.Cmd {
+		x, y := regionAt(t, m, cardOf(t, m, "organization"))
+		m.guard = hit.Repeat{}
+		m = feed(t, m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+		nm, cmd := m.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+		m = nm.(Model)
+		assert.True(t, m.graphExpanded["organization"], "the press shut the card")
+		return cmd
+	}
+	first := click()
+	require.NotNil(t, first)
+	click()
+	m = feed(t, m, first())
+	assert.True(t, m.graphExpanded["organization"], "a double click shut the card")
+
+	// One press alone shuts it, once no second one can follow.
+	alone := click()
+	require.NotNil(t, alone)
+	m = feed(t, m, alone())
+	assert.False(t, m.graphExpanded["organization"])
+}

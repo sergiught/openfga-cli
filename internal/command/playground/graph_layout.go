@@ -21,6 +21,8 @@ type cardPress struct {
 	at  time.Time
 }
 
+type shutCardMsg struct{ press cardPress }
+
 // layoutKey is what a layout was made for: one that arrives for anything else
 // is dropped.
 type layoutKey struct {
@@ -39,6 +41,7 @@ type graphLaidMsg struct {
 // Model section shows it.
 func (m *Model) staleGraph() {
 	m.initGraphState()
+	m.lastCard = cardPress{}
 	m.graphStale = true
 	m.graphVP.SetContent(m.renderGraph())
 	m.resetGraphScroll()

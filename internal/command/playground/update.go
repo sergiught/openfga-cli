@@ -492,6 +492,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, reload
 
+	case shutCardMsg:
+		m.shutCard(msg)
+		return m, nil
 	case graphLaidMsg:
 		m.graphLaid(msg)
 		return m, nil

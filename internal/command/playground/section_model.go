@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
@@ -274,11 +275,27 @@ func (m Model) handleRelease() (tea.Model, tea.Cmd) {
 			m.graphSel = typ
 			m.graphVP.SetContent(m.renderGraph())
 			m.uncoverGraphCard()
-		} else if !double || !m.graphExpanded[typ] {
+		} else if !m.graphExpanded[typ] {
 			m.toggleGraphCard()
+		} else if !double {
+			// Shut it only once no second press can make this a double click,
+			// which would have to open it again.
+			press := m.lastCard
+			return m, tea.Tick(doubleClick, func(time.Time) tea.Msg { return shutCardMsg{press: press} })
 		}
 	}
 	return m, nil
+}
+
+// shutCard shuts the card one press asked to shut, unless another press on a
+// card followed it, or the card is no longer the one on show.
+func (m *Model) shutCard(msg shutCardMsg) {
+	if m.lastCard != msg.press || m.graphStale || m.section != secModel || m.graphView != 0 ||
+		m.graphSel != msg.press.typ || !m.graphExpanded[msg.press.typ] {
+		return
+	}
+	m.lastCard = cardPress{}
+	m.toggleGraphCard()
 }
 
 // modelActions are the Model section's: the diagram's, the editor's and the
