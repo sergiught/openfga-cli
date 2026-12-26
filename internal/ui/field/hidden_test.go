@@ -198,3 +198,35 @@ func TestAnAreaPasteKeepsItsIndent(t *testing.T) {
 		t.Errorf("value = %q, want %q", got, want)
 	}
 }
+
+// No key of an area rewrites the letters of a mark: the mark's text would be
+// sent in place of the character.
+func TestAnAreaKeyCannotRewriteAMark(t *testing.T) {
+	const loaded = "ab\u200bcd"
+	alt := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModAlt} }
+	transpose := tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl}
+	right := tea.KeyPressMsg{Code: tea.KeyRight}
+	sel := tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModShift}
+	x := tea.KeyPressMsg{Code: 'x', Text: "x"}
+	for how, keys := range map[string][]tea.KeyPressMsg{
+		"transpose":  {right, right, right, transpose},
+		"upper":      {alt('u')},
+		"lower":      {alt('l')},
+		"capitalize": {alt('c')},
+		"select":     {right, right, sel, x},
+	} {
+		t.Run(how, func(t *testing.T) {
+			f := NewForm(NewArea("Expression", ""))
+			f.SetWidth(60)
+			f.Init()
+			f.SetValues([]string{loaded})
+			f.SetCursor(0, 0)
+			for _, k := range keys {
+				f.Update(k)
+			}
+			if got := f.Values()[0]; strings.ReplaceAll(got, "x", "") != loaded {
+				t.Errorf("value = %q", got)
+			}
+		})
+	}
+}

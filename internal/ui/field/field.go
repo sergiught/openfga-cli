@@ -148,6 +148,13 @@ func NewArea(label, placeholder string) *Field {
 	// would be cut short; MaxHeight should only bound what is on screen.
 	a.MaxContentHeight = 10000
 	a.KeyMap.InsertNewline = binding.NewBinding(binding.WithKeys("alt+enter", "shift+enter", "ctrl+j"))
+	// These rewrite letters in place, those of a mark too.
+	for _, b := range []*binding.Binding{
+		&a.KeyMap.UppercaseWordForward, &a.KeyMap.LowercaseWordForward,
+		&a.KeyMap.CapitalizeWordForward, &a.KeyMap.TransposeCharacterBackward,
+	} {
+		b.SetEnabled(false)
+	}
 	f := &Field{kind: kindArea, label: label, area: a}
 	f.styleArea()
 	return f

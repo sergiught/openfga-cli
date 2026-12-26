@@ -35,6 +35,16 @@ func (f *Field) holdsMarks() bool { return f.marked || f.markedSuggest }
 // updateMarked is the text widget's update, with hidden characters that arrive
 // by paste or key drawn as marks, and each mark moved over and deleted whole.
 func (f *Field) updateMarked(msg tea.Msg, widget func(tea.Msg) tea.Cmd) tea.Cmd {
+	if f.kind == kindArea {
+		// A selection could take a part of a mark.
+		k := &f.area.KeyMap
+		for _, b := range []*binding.Binding{
+			&k.SelectCharacterForward, &k.SelectCharacterBackward, &k.SelectWordForward,
+			&k.SelectWordBackward, &k.SelectLineUp, &k.SelectLineDown, &k.SelectAll,
+		} {
+			b.SetEnabled(!f.holdsMarks())
+		}
+	}
 	line, at := f.lineAtCaret()
 	head, tail := string([]rune(line)[:at]), string([]rune(line)[at:])
 	times := 1
