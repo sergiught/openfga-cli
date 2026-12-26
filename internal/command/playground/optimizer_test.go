@@ -788,9 +788,9 @@ func TestOptimizer_WriteWhileApplying(t *testing.T) {
 	m, _ := writeDialog(t, referenceDSL(t), true)
 	mm := m.(Model)
 	mm.modelApplying = true
-	m, cmd := mm.Update(key("y"))
-	if cmd != nil || m.(Model).status != "model apply already in progress" {
-		t.Errorf("cmd=%v status=%q", cmd != nil, m.(Model).status)
+	m, _ = mm.Update(key("y"))
+	if m.(Model).status != "model apply already in progress" || m.(Model).modelApplyGen != mm.modelApplyGen {
+		t.Errorf("applyGen=%d status=%q", m.(Model).modelApplyGen, m.(Model).status)
 	}
 }
 

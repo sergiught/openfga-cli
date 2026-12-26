@@ -12,6 +12,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/optimize"
 	"github.com/sergiught/openfga-cli/internal/optimize/bench"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 // benchIterations is the timed-check count per benchmark run; the CLI default
@@ -166,17 +167,14 @@ func (m *Model) stopOptimizer() {
 // openBench handles Shift-B on the Model tab: profile the loaded model.
 func (m *Model) openBench() tea.Cmd {
 	if m.storeID == "" {
-		m.status = "select a store first"
-		return nil
+		return m.wbStatus(toast.Info, "select a store first")
 	}
 	if m.modelDSL == "" {
-		m.status = "no model loaded"
-		return nil
+		return m.wbStatus(toast.Info, "no model loaded")
 	}
 	lm, err := modeltest.LoadModelBytes([]byte(m.modelDSL))
 	if err != nil {
-		m.status = "benchmark: " + errStr(err)
-		return nil
+		return m.wbStatus(toast.Error, "benchmark: " + errStr(err))
 	}
 	m.opt.proto = lm.Proto
 	m.opt.safeN = 0
@@ -348,17 +346,14 @@ func (m *Model) handleOptBench(msg optBenchMsg) {
 // rewrites for the user to accept.
 func (m *Model) openReview() tea.Cmd {
 	if m.storeID == "" {
-		m.status = "select a store first"
-		return nil
+		return m.wbStatus(toast.Info, "select a store first")
 	}
 	if m.modelDSL == "" {
-		m.status = "no model loaded"
-		return nil
+		return m.wbStatus(toast.Info, "no model loaded")
 	}
 	lm, err := modeltest.LoadModelBytes([]byte(m.modelDSL))
 	if err != nil {
-		m.status = "optimize: " + errStr(err)
-		return nil
+		return m.wbStatus(toast.Error, "optimize: " + errStr(err))
 	}
 	m.stopOptimizer()
 	m.opt.view = optReview
@@ -432,18 +427,15 @@ func (o optimizer) noApplyHint() string {
 // rewrites, gated on an answer check of exactly that selection.
 func (m *Model) openWriteDialog() tea.Cmd {
 	if m.opt.subset == nil || len(m.opt.subset.Applied) == 0 {
-		m.status = m.opt.noApplyHint()
-		return nil
+		return m.wbStatus(toast.Info, m.opt.noApplyHint())
 	}
 	before, err := m.opt.subset.Before.DSL()
 	if err != nil {
-		m.status = "optimize: " + errStr(err)
-		return nil
+		return m.wbStatus(toast.Error, "optimize: "+errStr(err))
 	}
 	after, err := m.opt.subset.After.DSL()
 	if err != nil {
-		m.status = "optimize: " + errStr(err)
-		return nil
+		return m.wbStatus(toast.Error, "optimize: "+errStr(err))
 	}
 	m.opt.dialog, m.opt.dialogScroll = true, 0
 	m.opt.writeBench, m.opt.writeNoGraph, m.opt.writeErr = nil, "", ""
@@ -504,8 +496,7 @@ func (m *Model) handleDialogKey(key string) tea.Cmd {
 		m.scrollDialog(d)
 	case "y":
 		if m.modelApplying {
-			m.status = "model apply already in progress"
-			return nil
+			return m.wbStatus(toast.Info, "model apply already in progress")
 		}
 		if !m.opt.canWrite() || !m.writeDialogShows() {
 			return nil
@@ -573,8 +564,7 @@ func (m *Model) handleReviewKey(key string) (tea.Cmd, bool) {
 		}
 	case "B":
 		if m.opt.subset == nil || len(m.opt.subset.Applied) == 0 {
-			m.status = m.opt.noApplyHint()
-			return nil, true
+			return m.wbStatus(toast.Info, m.opt.noApplyHint()), true
 		}
 		m.opt.selBench = nil
 		return m.startBench(optKindSelection, m.opt.proto, m.opt.subset.After.Proto), true
