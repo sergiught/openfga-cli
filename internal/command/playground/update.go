@@ -363,7 +363,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return m, m.toasts.PushKeyed(loadToast, toast.Warn, m.status)
 			}
-			return m, m.toastLoad(msg.err)
+			return m, m.toastLoad("stores", msg.err)
 		}
 		m.heard(nil)
 		m.stores, m.storesLoaded = msg.stores, true
@@ -451,7 +451,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.loadErr[secModel] = msg.err
-			cmd := m.toastLoad(msg.err)
+			cmd := m.toastLoad("model", msg.err)
 			// A load that asked for another version says which, and that the
 			// screen did not move. r reads again what is on screen, so the toast
 			// gives the server's words and offers no retry.
@@ -671,7 +671,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // a load from a store we've since switched away from, or superseded by a newer list open
 		}
 		if msg.err != nil {
-			return m, m.toastLoad(msg.err)
+			return m, m.toastLoad("models", msg.err)
 		}
 		m.heard(nil)
 		m.models, m.modelsCapped = msg.models, msg.capped
@@ -702,7 +702,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// every r and every write reload with no sign of why. The draft keeps the
 			// user's text, so f offers it back for a fix.
 			m.tupleFilters.reject(!isConnErr(msg.err) && !cutShort(msg.err), errStr(msg.err))
-			return m, m.toastLoad(msg.err)
+			return m, m.toastLoad("tuples", msg.err)
 		}
 		m.heard(nil)
 		// The header breadcrumb and the count noun are the only other signs, and
@@ -745,7 +745,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			// Rows kept over a write are old: the next visit reads them.
 			m.changesStale = true
-			return m, m.toastLoad(msg.err)
+			return m, m.toastLoad("changes", msg.err)
 		}
 		m.heard(nil)
 		at := m.changeAt(msg.feed.changes)
@@ -785,7 +785,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.loadErr[secAssertions] = msg.err
-			cmd := m.toastLoad(msg.err)
+			cmd := m.toastLoad("assertions", msg.err)
 			if !m.connLost {
 				m.setAssertions(nil)
 				m.assertionsLoaded = false
@@ -1553,9 +1553,9 @@ func (m *Model) toastWriteErr(label string, err error) tea.Cmd {
 // all says it once.
 const loadToast = "load"
 
-// toastLoad is toastErr for a load. The section shows its own failure, so the
-// toast does not name one the person may never have opened.
-func (m *Model) toastLoad(err error) tea.Cmd {
+// toastLoad is toastErr for a load of what. It is named: beside the words of a
+// write that worked, a bare failure reads as that write's.
+func (m *Model) toastLoad(what string, err error) tea.Cmd {
 	// Only a read of the open store says that it is the one that is gone.
 	if m.storeID != "" && storeNotFound(err) {
 		m.storesGen++
@@ -1564,7 +1564,7 @@ func (m *Model) toastLoad(err error) tea.Cmd {
 		lost := m.loseStore()
 		return tea.Batch(lost, loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen))
 	}
-	return m.toastReason(loadToast, "", err, m.loadReason(err))
+	return m.toastReason(loadToast, "load the "+what, err, m.loadReason(err))
 }
 
 func (m *Model) toastReason(key, label string, err error, detail string) tea.Cmd {

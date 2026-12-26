@@ -140,7 +140,7 @@ func TestOfflineAdviceInsideThePlaygroundLeadsBackToIt(t *testing.T) {
 
 func TestSwitchingConnectionsDropsTheOldLoadFailure(t *testing.T) {
 	m := playground(t, 150, 42)
-	m.toastLoad(unreachable())
+	m.toastLoad("stores", unreachable())
 	m.toasts.Push(toast.Error, "could not write the tuple: refused")
 	if v := seen(m); !strings.Contains(v, "reach") {
 		t.Fatalf("no load toast:\n%s", v)

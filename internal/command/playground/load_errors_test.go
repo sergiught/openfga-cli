@@ -481,7 +481,7 @@ func TestTheToastForAWebPageReadsAsTheBodyDoes(t *testing.T) {
 	m := s.model(t, 110, 32)
 	tm, _ := m.Update(m.tuplesReloadCmd()())
 	m = tm.(Model)
-	if got := ansi.Strip(m.toasts.View()); !strings.Contains(got, "The reply is not JSON") || strings.Contains(got, "invalid character") {
+	if got := toastWords(m); !strings.Contains(got, "The reply is not JSON") || strings.Contains(got, "invalid character") {
 		t.Errorf("toast: %s", got)
 	}
 }
