@@ -183,3 +183,18 @@ func TestACaretNeverRestsInAMarkOfATakenSuggestion(t *testing.T) {
 		})
 	}
 }
+
+// Indented code pasted into an area keeps its indent as spaces: a tab at the
+// start of a line is layout, not a character of a value.
+func TestAnAreaPasteKeepsItsIndent(t *testing.T) {
+	f := NewForm(NewArea("Expression", ""))
+	f.SetWidth(60)
+	f.Init()
+	f.Update(tea.PasteMsg{Content: "a(\n\tb,\n\t\tc)"})
+	if got := ansi.Strip(f.View()); strings.Contains(got, "<U+") {
+		t.Errorf("indent drawn as a mark:\n%s", got)
+	}
+	if got, want := f.Values()[0], "a(\n    b,\n        c)"; got != want {
+		t.Errorf("value = %q, want %q", got, want)
+	}
+}

@@ -94,7 +94,12 @@ func (f *Field) markPasted(head, s, tail string) string {
 			head = ""
 		}
 		body := strings.TrimRight(part, "\r\n\t ")
-		b.WriteString(style.MarkTyped(head, body, tail) + part[len(body):])
+		// An area draws the tabs that indent a line as spaces.
+		indent := 0
+		if f.kind == kindArea && strings.TrimSpace(head) == "" {
+			indent = len(body) - len(strings.TrimLeft(body, "\t "))
+		}
+		b.WriteString(body[:indent] + style.MarkTyped(head, body[indent:], tail) + part[len(body):])
 	}
 	if out := b.String(); out != s {
 		f.marked = true
