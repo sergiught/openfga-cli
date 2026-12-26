@@ -2885,7 +2885,7 @@ func errStr(err error) string {
 			return safeMultiline(apiErr.Code)
 		}
 	}
-	return safeMultiline(err.Error())
+	return safeMultiline(apilog.RedactText(err.Error()))
 }
 
 // tupleWriteErrStr is errStr for a failed tuple write. When the server says the

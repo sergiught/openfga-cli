@@ -17,6 +17,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/client"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/style"
@@ -240,7 +241,7 @@ func newWizard(ctx context.Context, timeout time.Duration, seed wizardSeed) *wiz
 		apiURL = config.DefaultAPIURL
 	}
 	connForm := field.NewForm(
-		field.New("API URL", config.DefaultAPIURL).WithValidate(validateURL),
+		field.New("API URL", config.DefaultAPIURL).WithValidate(validateURL).Masked(cli.RedactedURL),
 	)
 	connForm.SetValues([]string{apiURL})
 	connForm.SetName("url")
@@ -1286,14 +1287,14 @@ func buildAuthForm(method, keepHint string) *field.Form {
 		return field.NewForm(
 			field.New("Client ID", "required").WithSubmitCheck(required("a client id")),
 			secret("Client secret", "a client secret"),
-			field.New("Token URL", "https://issuer/oauth/token").WithValidate(optionalURL).WithSubmitCheck(validateURL),
+			field.New("Token URL", "https://issuer/oauth/token").WithValidate(optionalURL).WithSubmitCheck(validateURL).Masked(cli.RedactedURL),
 			field.New("API audience", "optional"),
 			field.New("Scopes", "optional, space-separated"),
 		)
 	case config.AuthPrivateKeyJWT:
 		return field.NewForm(
 			field.New("Client ID", "required").WithSubmitCheck(required("a client id")),
-			field.New("Token URL", "https://issuer/oauth/token").WithValidate(optionalURL).WithSubmitCheck(validateURL),
+			field.New("Token URL", "https://issuer/oauth/token").WithValidate(optionalURL).WithSubmitCheck(validateURL).Masked(cli.RedactedURL),
 			keyFile,
 			field.New("API audience", "optional"),
 		)

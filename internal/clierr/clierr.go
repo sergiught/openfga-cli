@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/spf13/pflag"
 	"golang.org/x/oauth2"
 )
@@ -209,7 +210,7 @@ func Friendly(err error) string {
 	if cause != "" {
 		out += "\n  " + cause
 	}
-	return out
+	return apilog.RedactText(out)
 }
 
 // friendlyParts splits Friendly's output into its headline, an optional

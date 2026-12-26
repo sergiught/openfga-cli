@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
@@ -422,7 +423,7 @@ func buildProfileForm(add bool, method string, w int, secret func(string) error)
 		fields = append(fields, field.NewExample("Profile name", "staging").WithSubmitCheck(vRequired("profile name required")))
 	}
 	fields = append(fields,
-		field.New("API URL", config.DefaultAPIURL).WithValidate(vURL),
+		field.New("API URL", config.DefaultAPIURL).WithValidate(vURL).Masked(cli.RedactedURL),
 		field.New("Store ID", "store id (optional)"),
 		field.New("Model ID", "model id (optional)"),
 		field.NewSelect(authMethod, authMethods, authMethodIndex(method)),
@@ -442,14 +443,14 @@ func buildProfileForm(add bool, method string, w int, secret func(string) error)
 		fields = append(fields,
 			field.New("Client ID", "client id"),
 			field.New("Client secret", secretPlaceholder(add, "client secret")).Secret().WithSubmitCheck(secret),
-			field.New("Token URL", "https://issuer/oauth/token").WithValidate(vURL),
+			field.New("Token URL", "https://issuer/oauth/token").WithValidate(vURL).Masked(cli.RedactedURL),
 			field.New("Audience", "https://api.us1.fga.dev/"),
 			field.New("Scopes", "space-separated (optional)"),
 		)
 	case config.AuthPrivateKeyJWT:
 		fields = append(fields,
 			field.New("Client ID", "client id"),
-			field.New("Token URL", "https://issuer/oauth/token").WithValidate(vURL),
+			field.New("Token URL", "https://issuer/oauth/token").WithValidate(vURL).Masked(cli.RedactedURL),
 			field.New("Audience (assertion)", "https://issuer/"),
 			field.New("API audience", "https://api.us1.fga.dev/"),
 			field.New("Key file", "/path/to/key.pem"),

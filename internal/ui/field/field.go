@@ -61,6 +61,8 @@ type Field struct {
 	below    bool              // kindText: its candidates are listed under it, never inside
 	fill     string            // the start of its completions' region IDs; "" marks none
 	taken    string            // kindText: a type put in whole, until something else is typed over it
+	// masked is what an unfocused text field draws in place of its value.
+	masked func(string) string
 }
 
 // maxTextRunes caps what can be typed or pasted into a single-line field,
@@ -195,6 +197,13 @@ func (f *Field) WithValidate(fn func(string) error) *Field {
 // an empty field never nags.
 func (f *Field) WithSubmitCheck(fn func(string) error) *Field {
 	f.atSubmit = fn
+	return f
+}
+
+// Masked draws mask(value) while the field is not focused: the value itself
+// stays what is edited, returned and saved.
+func (f *Field) Masked(mask func(string) string) *Field {
+	f.masked = mask
 	return f
 }
 
@@ -679,6 +688,13 @@ func (f *Field) inputView(focused bool) string {
 	case kindText:
 		if f.oneHint && f.in.Value() == "" {
 			return f.hintView(focused)
+		}
+		if !focused && f.masked != nil {
+			if m := f.masked(f.in.Value()); m != f.in.Value() {
+				shown := *f
+				shown.in.SetValue(m)
+				return shown.textView()
+			}
 		}
 		return f.textView()
 	case kindArea:

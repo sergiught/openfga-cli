@@ -878,7 +878,7 @@ func authRows(a config.Auth) [][2]string {
 		rows = append(rows,
 			[2]string{"client_id", orDash(a.ClientID)},
 			[2]string{"client_secret", tokenState(a.ClientSecret)},
-			[2]string{"token_url", orDash(a.TokenURL)},
+			[2]string{"token_url", orDash(cli.RedactedURL(a.TokenURL))},
 			[2]string{"audience", orDash(a.Audience)},
 		)
 		if len(a.Scopes) > 0 {
@@ -887,7 +887,7 @@ func authRows(a config.Auth) [][2]string {
 	case config.AuthPrivateKeyJWT:
 		rows = append(rows,
 			[2]string{"client_id", orDash(a.ClientID)},
-			[2]string{"token_url", orDash(a.TokenURL)},
+			[2]string{"token_url", orDash(cli.RedactedURL(a.TokenURL))},
 			[2]string{"audience", orDash(a.Audience)},
 			[2]string{"api_audience", orDash(a.APIAudience)},
 			[2]string{"key_file", orDash(a.KeyFile)},

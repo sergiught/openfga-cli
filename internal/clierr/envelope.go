@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/apilog"
 )
 
 // Kind is a stable, machine-readable error category. Agents branch on it
@@ -245,6 +246,7 @@ func NewEnvelope(err error) Envelope {
 			body.Details = append(body.Details, map[string]any{"suggestion": s})
 		}
 	}
+	body.Message = apilog.RedactText(body.Message)
 	return Envelope{Error: body}
 }
 
