@@ -18,13 +18,13 @@ var partByLabel = map[string]questionParts{
 	"User type": partUserType, "Object type": partObjectType,
 }
 
-// withTypes adds the type parts that are filled from an id in parts.
-func withTypes(parts questionParts) questionParts {
-	if parts&partUser != 0 {
-		parts |= partUserType
-	}
-	if parts&partObject != 0 {
-		parts |= partObjectType
+// withTypes adds the type parts that are filled from an id in parts. A type
+// typed by hand does not follow its id.
+func (m Model) withTypes(parts questionParts) questionParts {
+	for label, src := range typeSources {
+		if _, own := m.qmem[label]; !own && parts&partByLabel[src] != 0 {
+			parts |= partByLabel[label]
+		}
 	}
 	return parts
 }
@@ -51,12 +51,12 @@ func (m *Model) noteEdits(before []string) {
 		if i < queryFieldCount(queryModes[m.qmode]) {
 			part = partByLabel[labels[i]]
 		}
-		m.unasked |= withTypes(part)
+		m.unasked |= m.withTypes(part)
 	}
 }
 
 // noteUnanswered marks mode's question, refused or failed, as unfinished.
-func (m *Model) noteUnanswered(mode string) { m.unasked |= withTypes(m.modeParts(mode)) }
+func (m *Model) noteUnanswered(mode string) { m.unasked |= m.withTypes(m.modeParts(mode)) }
 
 // noteAsked marks mode's question as asked.
-func (m *Model) noteAsked(mode string) { m.unasked &^= withTypes(m.modeParts(mode)) }
+func (m *Model) noteAsked(mode string) { m.unasked &^= m.withTypes(m.modeParts(mode)) }
