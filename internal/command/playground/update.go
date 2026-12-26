@@ -822,6 +822,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.heard(msg.err)
 			}
 			m.status = ""
+			said := errStr(msg.err)
+			var refused *openfga.ErrorResponse
+			if msg.copying && errors.As(msg.err, &refused) {
+				said = "Nothing was copied. The server said: " + said
+			}
 			if m.canReopenForm(secAssertions, draft) {
 				dw, _ := m.sh.WideDialogSize()
 				m.form = buildWriteAssertionForm(dw, m.graph)
@@ -832,13 +837,13 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.form.MarkDirty()
 				syncAssertionContext(m.form)
 				m.form.Resume()
-				m.setFormErr(m.writeError(msg.err, errStr(msg.err)))
+				m.setFormErr(m.writeError(msg.err, said))
 				return m, tea.Batch(m.form.Init(), gone)
 			}
 			if m.filterTyping() {
 				return m, tea.Batch(m.toastErr("assertions", msg.err), gone) // a dialog would take the filter's keys
 			}
-			m.setFormErr(errStr(msg.err))
+			m.setFormErr(said)
 			return m, gone
 		}
 		m.heard(nil)

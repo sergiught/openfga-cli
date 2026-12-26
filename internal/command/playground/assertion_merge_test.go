@@ -229,6 +229,11 @@ func writeModel(t *testing.T, s *saveServer, relations ...string) string {
 	for _, r := range relations {
 		dsl += "    define " + r + ": [user]\n"
 	}
+	return writeDSL(t, s, dsl)
+}
+
+func writeDSL(t *testing.T, s *saveServer, dsl string) string {
+	t.Helper()
 	raw, err := transformer.TransformDSLToJSON(dsl)
 	if err != nil {
 		t.Fatal(err)
@@ -372,5 +377,75 @@ func TestAJustSavedAssertionIsNotTakenForAChangedOne(t *testing.T) {
 	got := s.stored(t, s.older)
 	if len(got) != 3 || got[2].Expectation {
 		t.Fatalf("add, then edit: stored = %q\n%s", assertionUsers(got), plainView(m))
+	}
+}
+
+// hoursModel guards viewers with a condition of one parameter.
+func hoursModel(t *testing.T, s *saveServer, param string) string {
+	t.Helper()
+	return writeDSL(t, s, "model\n  schema 1.1\ntype user\ntype document\n  relations\n    define viewer: [user, user with in_hours]\n\n"+
+		"condition in_hours("+param+") {\n  "+strings.Split(param, ":")[0]+" != "+map[bool]string{true: `""`, false: "0"}[strings.HasSuffix(param, "string")]+"\n}\n")
+}
+
+// guarded is user's assertion with a contextual tuple under in_hours.
+func guarded(user string, context map[string]any) openfga.Assertion {
+	a := assertionOf(user)
+	a.ContextualTuples = []openfga.TupleKey{{User: user, Relation: "viewer", Object: "document:roadmap",
+		Condition: &openfga.RelationshipCondition{Name: "in_hours", Context: context}}}
+	return a
+}
+
+func TestACopyLeavesOutContextTheConditionNoLongerTakes(t *testing.T) {
+	for name, param := range map[string]string{"renamed": "minute: int", "retyped": "hour: string"} {
+		s := newSaveServer(t)
+		before := hoursModel(t, s, "hour: int")
+		from := []openfga.Assertion{assertionOf("user:a"), guarded("user:b", map[string]any{"hour": 9}), guarded("user:c", nil)}
+		err := s.cl.Assertions.Write(t.Context(), before, &openfga.WriteAssertionsRequest{Assertions: from}, openfga.WithStore(s.store))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := s.cl.Assertions.Read(t.Context(), before, openfga.WithStore(s.store))
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := hoursModel(t, s, param)
+		_, copied, dropped, err := copyAssertions(t.Context(), s.cl, s.store, now, res.Assertions)
+		if err != nil || copied != 2 || dropped != 1 {
+			t.Fatalf("%s: copied %d, dropped %d, %v", name, copied, dropped, err)
+		}
+		if u := assertionUsers(s.stored(t, now)); u != "user:a user:c" {
+			t.Fatalf("%s: stored = %q", name, u)
+		}
+	}
+}
+
+// Here the two sets together are over the server's size limit.
+func TestARefusedCopyIsSaidInOurWords(t *testing.T) {
+	s := newSaveServer(t)
+	big := func(user string) openfga.Assertion {
+		a := assertionOf(user)
+		a.Context = map[string]any{"note": strings.Repeat("x", 40000)}
+		return a
+	}
+	now := writeModel(t, s, "viewer")
+	m := s.screen(t)
+	m.modelID = now
+	tm, _ := m.Update(key("esc"))
+	err := s.cl.Assertions.Write(t.Context(), s.newer,
+		&openfga.WriteAssertionsRequest{Assertions: []openfga.Assertion{big("user:a")}}, openfga.WithStore(s.store))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = pumpUntil(t, tm, "the offer", func(m Model) bool { return !m.loading && len(m.prevSet) > 0 }, key("7")).(Model)
+	err = s.cl.Assertions.Write(t.Context(), now,
+		&openfga.WriteAssertionsRequest{Assertions: []openfga.Assertion{big("user:b")}}, openfga.WithStore(s.store))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = settleWrite(t, m, key("c"))
+	for _, want := range []string{"Nothing was copied.", "The server said:"} {
+		if v := plainView(m); !strings.Contains(v, want) {
+			t.Fatalf("no %q:\n%s", want, v)
+		}
 	}
 }
