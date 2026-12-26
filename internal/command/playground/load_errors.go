@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"net/url"
@@ -108,8 +109,11 @@ func reachedServer(err error) bool {
 	if _, _, ok := tokenAnswer(err); ok {
 		return true
 	}
-	return errors.As(err, &apiErr) || notJSON(err)
+	return errors.As(err, &apiErr) || notJSON(err) || cutShort(err)
 }
+
+// cutShort reports an answer whose connection closed in the middle of it.
+func cutShort(err error) bool { return errors.Is(err, io.ErrUnexpectedEOF) }
 
 // notAPI reports a 404 that says the address is wrong: no OpenFGA API lacks the
 // list of stores, or calls one of its own endpoints undefined.
@@ -245,6 +249,8 @@ func (m Model) failReason(err error) string {
 	switch {
 	case errors.Is(err, errStopped):
 		return "You stopped waiting"
+	case cutShort(err):
+		return "The connection closed before the answer was complete"
 	case notAPI(err):
 		return "This address does not look like an OpenFGA API"
 	case isConnErr(err):

@@ -73,3 +73,18 @@ func TestAnAddressThatIsNotTheAPISaysSo(t *testing.T) {
 		}
 	}
 }
+
+func TestACutAnswerSaysSo(t *testing.T) {
+	m := serving(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Length", "90")
+		_, _ = io.WriteString(w, `{"stores":[`)
+	})
+	got := reload(t, m, secStores)
+	if body := bodyText(got); !strings.Contains(body, "The connection closed before the answer was complete") {
+		t.Errorf("body: %s", body)
+	}
+	if l := got.topBar().ConnLabel; l != "server error" {
+		t.Errorf("pill = %q", l)
+	}
+}
