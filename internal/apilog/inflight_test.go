@@ -86,3 +86,18 @@ func TestRetriesAreCountedPerMethodAndBody(t *testing.T) {
 	assert.Equal(t, 1, send("POST", "b"), "another body is another call")
 	assert.Equal(t, 1, send("PUT", "b"), "another method is another call")
 }
+
+// The token request goes through the same transport, also while it waits.
+func TestARequestToAnotherHostIsNeverListed(t *testing.T) {
+	rec := NewRecorder(10)
+	var waiting []Entry
+	rt := Transport(rtFunc(func(*http.Request) (*http.Response, error) {
+		waiting = rec.Waiting()
+		return newResp(200, `{"access_token":"s3cret"}`), nil
+	}), rec, "http://api.example", nil)
+	resp, err := rt.RoundTrip(post(t, context.Background(), "http://issuer.example/oauth/token", "client_secret=s3cret"))
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	assert.Empty(t, waiting)
+	assert.Empty(t, rec.All())
+}
