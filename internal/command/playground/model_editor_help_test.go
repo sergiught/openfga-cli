@@ -163,3 +163,14 @@ func TestAnUnknownTypeIsNamedOnceItIsTyped(t *testing.T) {
 	m = normalMode(t, m)
 	assert.Contains(t, seen(m), unknown)
 }
+
+// A narrow footer gives up undo before apply.
+func TestANarrowFooterKeepsApply(t *testing.T) {
+	m := editorOn(t, goodModel, 150, 42)
+	m = normalMode(t, keysIn(t, m, "x"))
+	m = sized(t, m, 48, 16)
+	lines := strings.Split(seen(m), "\n")
+	foot := strings.Join(strings.Fields(lines[len(lines)-1]), " ")
+	assert.Contains(t, foot, "NORMAL: i to type ctrl+s apply")
+	assert.NotContains(t, foot, "u undo")
+}

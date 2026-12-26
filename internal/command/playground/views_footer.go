@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	lipgloss "charm.land/lipgloss/v2"
+
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
@@ -57,7 +59,13 @@ func (m Model) statusKeys() []string {
 		if m.editor.Pending() != "" {
 			shut = "esc cancel"
 		}
-		return slices.DeleteFunc([]string{"NORMAL: i to type", "u undo", apply, shut}, empty)
+		keys := slices.DeleteFunc([]string{"NORMAL: i to type", "u undo", apply, shut}, empty)
+		// A narrow row drops hints from their end, and apply is worth more
+		// than undo. The hints are two columns apart, with a margin of one.
+		if apply != "" && lipgloss.Width(strings.Join(keys, "  "))+2 > m.width {
+			keys[1], keys[2] = keys[2], keys[1]
+		}
+		return keys
 	case m.section == secTestResults && m.wb.newPromptOpen:
 		return []string{"↵ create", "esc cancel"}
 	case m.section == secTestResults && m.wb.running && m.focus == shell.FocusPanel:
