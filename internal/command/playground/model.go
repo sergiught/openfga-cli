@@ -461,7 +461,8 @@ type Model struct {
 	// profile being edited while the edit form is open.
 	profilesList      *uilist.List
 	profileEditName   string
-	profileAuthMethod string // auth method the open add/edit-profile form is built for
+	profileAuthMethod string            // auth method the open add/edit-profile form is built for
+	profileTyped      map[string]string // the open form's values, by profileFieldKeys
 	// saveRefused: the user has been told that choices are not being saved.
 	saveRefused bool
 

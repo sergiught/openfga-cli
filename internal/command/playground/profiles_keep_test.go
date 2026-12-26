@@ -259,6 +259,28 @@ func TestFtpURLIsRefusedAtItsField(t *testing.T) {
 	}
 }
 
+func TestCyclingSignInKeepsTypedText(t *testing.T) {
+	cfg, _ := loadIsolatedConfig(t)
+	m := keepModel(t, cfg, "default")
+	m, _ = m.Update(key("a"))
+	for range 4 {
+		m, _ = m.Update(key("tab"))
+	}
+	m, _ = m.Update(key("right")) // api_token
+	m, _ = m.Update(key("right")) // client_credentials
+	m, _ = m.Update(key("tab"))
+	m = typeInto(m, "my-client")
+	m, _ = m.Update(key("shift+tab"))
+	m, _ = m.Update(key("right")) // private_key_jwt
+	m, _ = m.Update(key("right")) // none
+	m, _ = m.Update(key("right")) // api_token
+	m, _ = m.Update(key("right")) // client_credentials
+
+	if v := ansi.Strip(m.(Model).View().Content); !strings.Contains(v, "my-client") {
+		t.Fatalf("the typed client id is gone:\n%s", v)
+	}
+}
+
 func TestMissingTokenIsShownAtItsField(t *testing.T) {
 	cfg, _ := loadIsolatedConfig(t)
 	m := keepModel(t, cfg, "default")

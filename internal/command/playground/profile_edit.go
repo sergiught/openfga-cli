@@ -89,3 +89,21 @@ func onNewServer(stored, form *config.Profile) bool {
 	}
 	return dropped
 }
+
+// profileFieldKeys names what each field of buildProfileForm holds, in order.
+func profileFieldKeys(add bool, method string) []string {
+	var keys []string
+	if add {
+		keys = append(keys, "name")
+	}
+	keys = append(keys, "api_url", "store_id", "model_id", "method")
+	switch method {
+	case config.AuthAPIToken:
+		keys = append(keys, "token")
+	case config.AuthClientCredentials:
+		keys = append(keys, "client_id", "client_secret", "token_url", "audience", "scopes")
+	case config.AuthPrivateKeyJWT:
+		keys = append(keys, "client_id", "token_url", "assertion_audience", "api_audience", "key_file", "signing_method")
+	}
+	return keys
+}

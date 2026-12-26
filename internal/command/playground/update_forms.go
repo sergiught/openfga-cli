@@ -43,10 +43,12 @@ func (m Model) enterForm(kind formKind) (tea.Model, tea.Cmd) {
 	case formWriteAssertion:
 		m.form = buildWriteAssertionForm(dw, m.graph)
 	case formAddProfile:
+		m.profileTyped = map[string]string{}
 		m.profileAuthMethod = config.AuthNone
 		m.form = m.newProfileForm(true, m.profileAuthMethod, dw)
 	case formEditProfile:
 		// m.profileAuthMethod is set by the caller from the profile being edited.
+		m.profileTyped = map[string]string{}
 		m.form = m.newProfileForm(false, m.profileAuthMethod, dw)
 	}
 	m.fitForm()
@@ -92,15 +94,18 @@ func (m *Model) rebuildProfileForm() tea.Cmd {
 	add := m.formKind == formAddProfile
 	vals, dirty := m.form.Values(), m.form.Dirty()
 	method := m.profileFormMethod()
+	// What was typed is kept by what it is, so that a look at another method
+	// and back loses nothing.
+	for i, key := range profileFieldKeys(add, m.profileAuthMethod) {
+		m.profileTyped[key] = vals[i]
+	}
+	m.profileTyped["method"] = method
 	m.form = m.newProfileForm(add, method, m.formWidth(m.formKind))
 	m.fitForm()
 	var pre []string
-	idx := 0
-	if add {
-		pre = append(pre, vals[0])
-		idx = 1
+	for _, key := range profileFieldKeys(add, method) {
+		pre = append(pre, m.profileTyped[key])
 	}
-	pre = append(pre, vals[idx], vals[idx+1], vals[idx+2], method)
 	m.form.SetValues(pre)
 	if dirty {
 		m.form.MarkDirty()
