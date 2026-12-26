@@ -127,3 +127,26 @@ func TestASecondPressBeforeTheLayoutLandedWins(t *testing.T) {
 	assert.Equal(t, n, m.graphCache.Layouts(), "a state already left was shown")
 	assert.Equal(t, before, m.graphVP.View())
 }
+
+// One layout is made at a time: presses while it is out start none, and when it
+// is back only what is wanted by then is laid out.
+func TestOneLayoutIsMadeAtATime(t *testing.T) {
+	m := largeModel(t)
+	n := m.graphCache.Layouts()
+	m, first := pressForLayout(t, m, "tab")
+	require.NotNil(t, first)
+	for i := range 19 {
+		var more tea.Msg
+		m, more = pressForLayout(t, m, "tab")
+		require.Nil(t, more, "tab %d started a layout beside the one running", i+2)
+	}
+	nm, cmd := m.Update(first)
+	m = nm.(Model)
+	last := layoutIn(cmd)
+	require.NotNil(t, last, "what is wanted now was never laid out")
+	nm, cmd = m.Update(last)
+	m = nm.(Model)
+	assert.Nil(t, layoutIn(cmd))
+	assert.Nil(t, m.graphWant)
+	assert.Equal(t, n+1, m.graphCache.Layouts(), "a state already left was taken")
+}

@@ -101,10 +101,11 @@ func (m *Model) showGraph() tea.Cmd {
 	return m.layoutCmd(m.graphOpts())
 }
 
-// layoutCmd makes the layout for opts, unless it is already being made.
+// layoutCmd makes the layout for opts, one at a time for a model: while one is
+// out nothing is started, and what is wanted when it is back is made then.
 func (m *Model) layoutCmd(opts fga.DiagramOptions) tea.Cmd {
 	key := m.layoutKey(opts)
-	if m.graphLaying == key {
+	if m.graphLaying.types == key.types {
 		return nil
 	}
 	m.graphLaying = key
