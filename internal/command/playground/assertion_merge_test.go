@@ -654,8 +654,14 @@ func TestTheOriginalOfARefusedEditIsDropped(t *testing.T) {
 			m, _ = send(t, m, key("esc"))
 			return m
 		},
-		"store or model changed": func(_ *testing.T, m Model) Model {
+		// The open form still needs the original, for its conditions.
+		"model changed, then form closed": func(t *testing.T, m Model) Model {
 			m.clearResourcePending()
+			if m.assertEditing == nil {
+				t.Fatal("dropped under the open form")
+			}
+			m, _ = send(t, m, key("esc")) // the error
+			m, _ = send(t, m, key("esc"))
 			return m
 		},
 	} {
