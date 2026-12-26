@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/sergiught/openfga-cli/internal/agentmode"
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/command/base"
@@ -121,7 +122,8 @@ func main() {
 				err = clierr.WithCode(clierr.CodeUsage, fmt.Errorf("unknown flag: %s", flag))
 			}
 		}
-		logger.Debugf("command failed: %+v", err)
+		// The error can quote the token URL, secret included.
+		logger.Debugf("command failed: %s", apilog.RedactText(fmt.Sprintf("%+v", err)))
 		machine := machineOutputFromArgs(rootCmd, os.Args[1:], agent.Enabled)
 		if root.OutputResolved() {
 			machine = c.JSON || c.YAML
