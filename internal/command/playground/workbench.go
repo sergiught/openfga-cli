@@ -361,48 +361,40 @@ func (m *Model) toggleVerbose() tea.Cmd {
 }
 
 // handleTestFileEdited resumes after the external editor exits: it surfaces any
-// launch error, then (regardless of whether the saved file is valid) reloads
-// the workspace and re-runs the suite so the tree, results and coverage reflect
-// the edit. An invalid file is warned about but NOT blocked — the user's edit
-// is already on disk, and the re-run surfaces the failing/erroring test.
+// launch error, then re-runs the suite, which reads the files again, so the
+// tree, results and coverage reflect the edit. An invalid file is warned about
+// (savedFileNote) but not blocked: the edit is already on disk.
 func (m *Model) handleTestFileEdited(msg testFileEditedMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
 		// The Tests footer doesn't render status text, so surface the launch
 		// failure as a toast or it would be invisible.
 		return *m, m.wbStatus(toast.Error, "editor: "+msg.err.Error())
 	}
-	status := "saved " + filepath.Base(msg.path)
-	var warn string // a durable toast for a bad save, which the async re-run's status would otherwise bury
-	if buf, err := os.ReadFile(msg.path); err != nil {
-		status = "cannot read " + filepath.Base(msg.path) + ": " + err.Error()
-		warn = status
-	} else if err := modeltest.ValidateTestFile(buf); err != nil {
-		status = "saved with errors: " + err.Error()
-		warn = status
+	m.wb.savedPath = msg.path
+	// runSuite overwrites m.status with a "running…" line, so set ours after it.
+	cmd := m.rerunSuite()
+	m.status = "saved " + filepath.Base(msg.path)
+	return *m, cmd
+}
+
+// savedFileNote says how the file the editor saved turned out, once a run has
+// read it.
+func (m *Model) savedFileNote() tea.Cmd {
+	path := m.wb.savedPath
+	m.wb.savedPath = ""
+	if path == "" {
+		return nil
 	}
-	// Reload the workspace so the parsed test files reflect the edit (a new file
-	// now exists, or an existing one changed), keeping the same test selected.
-	if m.wb.workspace != nil {
-		if ws, err := modeltest.LoadWorkspace(m.wb.workspace.Root); err == nil {
-			m.keepTestSelected(func() { m.wb.workspace, m.wb.files = ws, ws.TestFiles })
-			m.rememberSandboxWorkspace()
+	for _, tf := range m.wb.files {
+		if tf.Path == path && tf.Err != nil {
+			// A toast: the tally alone would not say the save was bad.
+			return m.wbStatus(toast.Error, "saved with errors: "+safeText(tf.Err.Error()))
 		}
 	}
-	// Re-run so the tree/results/coverage reflect the edit. runSuite overwrites
-	// m.status with a "running…" line, so restore our save status after it.
-	cmd := m.rerunSuite()
-	m.status = status
-	// A bad save also raises a durable toast: the async re-run's completion status
-	// ("N/N passed") would otherwise bury the transient status line, and an
-	// invalid reload is skipped — so without the toast the only signal that the
-	// save was rejected would vanish and leave stale-but-green results on screen.
-	if warn != "" {
-		return *m, tea.Batch(cmd, m.toasts.Push(toast.Error, warn))
-	}
 	if note := m.sandboxTestEditNote(); note != "" {
-		return *m, tea.Batch(cmd, m.toasts.Push(toast.Info, status+note))
+		return m.toasts.Push(toast.Info, "saved "+filepath.Base(path)+note)
 	}
-	return *m, cmd
+	return nil
 }
 
 // sandboxTestEditNote is the suffix telling the user a test-file change in a

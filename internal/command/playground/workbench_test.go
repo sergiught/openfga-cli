@@ -1044,6 +1044,8 @@ func TestWorkbenchEditedMsgInvalidWarnsNoBlock(t *testing.T) {
 	var tm tea.Model = mod
 	tm, _ = tm.Update(testFileEditedMsg{path: path})
 	m := tm.(Model)
+	tm, _ = m.Update(runSuiteCmd(m.ctx, m.wb.workspace, "", m.wb.runGen)())
+	m = tm.(Model)
 
 	if !strings.Contains(m.status, "saved with errors") {
 		t.Fatalf("an invalid edit should warn 'saved with errors', got %q", m.status)

@@ -728,6 +728,9 @@ type workbench struct {
 	// runGen tags each hermetic run; a testsRanMsg from an older generation
 	// (its workspace was swapped out mid-run) is dropped.
 	runGen int
+	// savedPath is the test file the editor just saved, until the run that
+	// reads it has landed.
+	savedPath string
 
 	// coverage is the coverage report from the last hermetic run (see
 	// runSuiteCmd, which always computes it), or nil before any run this

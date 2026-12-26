@@ -405,7 +405,7 @@ func TestAReloadKeepsTheSelectedTest(t *testing.T) {
 	require.Equal(t, "c.test.yaml c/two", selectedRow(m))
 	add("a.test.yaml")
 
-	m = feed(t, m, testFileEditedMsg{path: filepath.Join(root, "b.test.yaml")})
+	m = ran(t, m, testFileEditedMsg{path: filepath.Join(root, "b.test.yaml")})
 
 	assert.Equal(t, "c.test.yaml c/two", selectedRow(m))
 }
@@ -422,7 +422,7 @@ func TestARemovedFileOrTestSelectsItsNeighbour(t *testing.T) {
 		m.wb.treeSel = c.sel
 		require.NoError(t, os.Remove(filepath.Join(root, c.gone+".test.yaml")))
 
-		m = feed(t, m, testFileEditedMsg{path: filepath.Join(root, "a.test.yaml")})
+		m = ran(t, m, testFileEditedMsg{path: filepath.Join(root, "a.test.yaml")})
 
 		assert.Equal(t, c.want, selectedRow(m), c.gone)
 	}

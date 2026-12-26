@@ -263,8 +263,7 @@ func TestSandboxModel_EditedWorkspaceSurvivesStoreSwitch(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	nm, _ := m.Update(testFileEditedMsg{path: path})
-	m = nm.(Model)
+	m = ran(t, m, testFileEditedMsg{path: path})
 	if len(m.wb.files) != before+1 {
 		t.Fatalf("files after edit = %d, want %d", len(m.wb.files), before+1)
 	}

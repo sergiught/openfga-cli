@@ -3,6 +3,7 @@ package playground
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -239,19 +240,13 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 				if err := os.Remove(tf.Path); err != nil { //nolint:gosec // G703: withinRoot above confines tf.Path to the workspace
 					return m.wbStatus(toast.Error, "delete failed: "+err.Error())
 				}
-				// Reload the workspace so the parsed test files reflect the
-				// deletion. A reload failure (e.g. a bare test-file workspace whose
-				// only file was just deleted, leaving no manifest to re-resolve)
-				// must not crash — fall back to an empty file list.
+				// Drop the file here; the re-run reads the others again.
 				m.keepTestSelected(func() {
-					if ws, err := modeltest.LoadWorkspace(m.wb.workspace.Root); err == nil {
-						m.wb.workspace = ws
-						m.wb.files = ws.TestFiles
-						m.rememberSandboxWorkspace()
-					} else {
-						m.wb.files = nil
-					}
+					ws := *m.wb.workspace
+					ws.TestFiles = slices.DeleteFunc(slices.Clone(m.wb.files), func(f *modeltest.TestFile) bool { return f.Path == tf.Path })
+					m.wb.workspace, m.wb.files = &ws, ws.TestFiles
 				})
+				m.rememberSandboxWorkspace()
 				// Confirm the deletion with a visible toast — the Tests footer shows
 				// no status text, so a status-only line would leave no feedback.
 				done := m.wbStatus(toast.Success, "deleted "+filepath.Base(tf.Path)+m.sandboxTestEditNote())

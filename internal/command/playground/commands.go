@@ -129,6 +129,8 @@ type testsRanMsg struct {
 	gen     int // the workbench runGen the run started under
 	results *modeltest.Results
 	err     error
+	// ws is the workspace as it was read for this run.
+	ws *modeltest.Workspace
 }
 
 // testFileEditedMsg is delivered when the user's external editor (launched via
@@ -549,25 +551,39 @@ func runOneAssertionCmd(ctx context.Context, cl *openfga.Client, storeID, modelI
 	}
 }
 
-// runSuiteCmd runs ws's tests (or, with filter set, just those matching it —
-// see modeltest.FileStem) against a fresh embedded OpenFGA engine, hermetic
-// from and independent of the seeded/live server this playground session is
-// otherwise connected to. filter is passed straight through to
-// modeltest.Options.Run.
+// runSuiteCmd reads ws's files again and runs its tests (or, with filter set,
+// just those matching it — see modeltest.FileStem) against a fresh embedded
+// OpenFGA engine, hermetic from and independent of the seeded/live server this
+// playground session is otherwise connected to. filter is passed straight
+// through to modeltest.Options.Run.
 func runSuiteCmd(ctx context.Context, ws *modeltest.Workspace, filter string, gen int) tea.Cmd {
 	return func() tea.Msg {
-		var serverOpts map[string]any
-		if ws.Manifest != nil {
-			serverOpts = ws.Manifest.Server
-		}
-		eng, err := modeltest.NewEmbeddedEngine(serverOpts)
+		ws, err := modeltest.Reload(ws)
 		if err != nil {
 			return testsRanMsg{gen: gen, err: err}
 		}
-		defer func() { _ = eng.Close() }()
+		res := &modeltest.Results{}
+		if ws.HasTests(filter) {
+			var serverOpts map[string]any
+			if ws.Manifest != nil {
+				serverOpts = ws.Manifest.Server
+			}
+			eng, err := modeltest.NewEmbeddedEngine(serverOpts)
+			if err != nil {
+				return testsRanMsg{gen: gen, err: err}
+			}
+			defer func() { _ = eng.Close() }()
 
-		res, err := modeltest.Run(ctx, ws, modeltest.Options{Run: filter, Coverage: true, Engine: eng})
-		return testsRanMsg{gen: gen, results: res, err: err}
+			res, err = modeltest.Run(ctx, ws, modeltest.Options{Run: filter, Coverage: true, Engine: eng})
+			if err != nil {
+				return testsRanMsg{gen: gen, err: err}
+			}
+		}
+		unread := ws.Unread(filter)
+		res.Tests = append(res.Tests, unread...)
+		res.Summary.Total += len(unread)
+		res.Summary.Failed += len(unread)
+		return testsRanMsg{gen: gen, ws: ws, results: res}
 	}
 }
 

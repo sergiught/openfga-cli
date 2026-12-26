@@ -1176,18 +1176,27 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.wb.showCoverage = false
 			m.wb.covScroll = 0
 			m.clock.Play(testRevealID, 0) // ends a reveal still running
+			// Results of files that can no longer be read say nothing.
+			m.keepTestSelected(func() { m.wb.results = nil })
+			m.wb.coverage, m.wb.coverageErr, m.wb.savedPath = nil, "", ""
 			m.snapReveal()
 			return m, m.toasts.PushKeyed("tests-result", toast.Error, m.status)
 		}
 		m.toasts.Drop("tests-result") // a finished run supersedes the last failure
-		m.keepTestSelected(func() { m.wb.results = msg.results.Tests })
+		m.keepTestSelected(func() {
+			if msg.ws != nil {
+				m.wb.workspace, m.wb.files = msg.ws, msg.ws.TestFiles
+			}
+			m.wb.results = msg.results.Tests
+		})
+		m.rememberSandboxWorkspace()
 		m.wb.coverage = msg.results.Coverage
 		m.wb.coverageErr = msg.results.CoverageError
 		m.wb.showCoverage = m.wb.showCoverage && m.wb.coverage != nil
 		m.status = strconv.Itoa(msg.results.Summary.Passed) + "/" + strconv.Itoa(msg.results.Summary.Total) + " passed"
 		cmd := m.clock.Play(testRevealID, min(time.Duration(len(m.wb.results))*testReveal, testRevealMax))
 		m.snapReveal()
-		return m, cmd
+		return m, tea.Batch(cmd, m.savedFileNote())
 
 	case testFileEditedMsg:
 		return m.handleTestFileEdited(msg)

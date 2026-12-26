@@ -128,6 +128,7 @@ func loadWorkspaceWithOptions(path string, opts WorkspaceOptions) (*Workspace, e
 	if err != nil {
 		return nil, err
 	}
+	ws.fromFlags = true
 	// A `<name>.test.yaml` (or .test.yml) path argument names a single file to
 	// run, even with flags set — restrict the workspace to it, mirroring
 	// loadSingleTestFile on the no-options branch, so
@@ -159,7 +160,7 @@ func restrictToTestFile(ws *Workspace, path string) error {
 	if err != nil {
 		return err
 	}
-	ws.TestFiles = []*TestFile{tf}
+	ws.TestFiles, ws.only = []*TestFile{tf}, abs
 	return nil
 }
 
@@ -246,7 +247,7 @@ func loadSingleTestFile(path, root string) (*Workspace, error) {
 		return nil, err
 	}
 
-	ws.TestFiles = []*TestFile{tf}
+	ws.TestFiles, ws.only = []*TestFile{tf}, path
 	return ws, nil
 }
 
