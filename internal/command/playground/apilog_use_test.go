@@ -1,10 +1,14 @@
 package playground
 
 import (
+	"context"
+	"errors"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/go-openfga/openfga"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -142,4 +146,35 @@ func TestAPILogDetailsCloseAndTabsAreSegments(t *testing.T) {
 		}
 	}
 	assert.Contains(t, ansi.Strip(apiLogTabStrip(1, 80)), "  Req Body  ")
+}
+
+func TestAKeyOpensTheRequestOfAnAnswer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"allowed":true}`))
+	}))
+	defer srv.Close()
+	m := playground(t, 150, 42)
+	m.recorder = apilog.NewRecorder(apiLogHistory)
+	cl, err := openfga.NewClient(srv.URL,
+		openfga.WithBaseTransport(apilog.Transport(http.DefaultTransport, m.recorder, srv.URL, nil)))
+	require.NoError(t, err)
+	m.client, m.reqCtx = cl, context.Background()
+	m.storeID, m.modelID = "01ARZ3NDEKTSV4RRFFQ69G5FAV", ""
+	m = clickID(t, m, nav(secQuery))
+
+	send := m.sendQuery("check", [3]string{"user:anne", "viewer", "doc:1"}, nil, queryCtx{})
+	m.qform.SetValues([]string{"user:anne", "viewer", "doc:1"})
+	nm, _ := m.Update(send())
+	m = nm.(Model)
+	require.True(t, m.resultShown(), errors.Join(m.result.err))
+	m.recorder.Add(request("GET", "/stores/1/changes", 200)) // newer than the answer's
+	assert.Contains(t, seen(m), "ctrl+o request")
+
+	m = keyed(t, m, "ctrl+o")
+	assert.Equal(t, secAPILogs, m.section)
+	e, ok := m.selectedAPILogEntry()
+	require.True(t, ok)
+	assert.Contains(t, e.URL, "/check")
+	assert.Contains(t, seen(m), "user:anne")
 }

@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -336,6 +337,7 @@ func queryActions() []action {
 			text, _ := m.copyText()
 			return queryForm(m) && text != ""
 		}},
+		{key: "ctrl+o", label: "request", name: "Open the answer's request", words: "api log http curl", help: [2]string{"ctrl+o", "open the answer's request in API Logs"}, run: openAnswerRequest, when: func(m Model) bool { return queryForm(m) && m.answerHasRequest() }},
 		{shown: "↑↓←→", label: "scroll", help: [2]string{"↑↓←→ pgup/pgdn", "resolution tree: scroll"}, when: treeOpen},
 		{key: "w", label: "close", name: "Close the tree", quiet: true, run: onAnswer("w"), when: treeOpen},
 		{key: "p", label: "granting path", name: "Show the granting path only", help: [2]string{"p", "resolution tree: full tree / granting path"}, run: onAnswer("p"), when: func(m Model) bool { return treeOpen(m) && !m.resPathOnly }},
@@ -410,8 +412,46 @@ func runMode(mode int) func(Model) (tea.Model, tea.Cmd) {
 	}
 }
 
+// answerHasRequest is whether the answer or error shown came from a request.
+func (m Model) answerHasRequest() bool { return m.resultShown() && m.result.gen != 0 }
+
+// openAnswerRequest shows, in API Logs, the request that was last sent for the
+// answer on screen.
+func openAnswerRequest(m Model) (tea.Model, tea.Cmd) {
+	if !m.answerHasRequest() || m.recorder == nil {
+		return m, nil
+	}
+	tag := m.result.gen
+	all := m.recorder.All()
+	i := len(all) - 1
+	for i >= 0 && all[i].Tag != tag {
+		i--
+	}
+	if i < 0 {
+		return m, m.wbStatus(toast.Info, "that request is no longer in the log")
+	}
+	m.editing = false
+	m.qform.Blur()
+	nm, cmd := inSection(m, secAPILogs, "")
+	m, ok := nm.(Model)
+	if !ok {
+		return nm, cmd
+	}
+	m.apiLogFilter, m.apiLogFiltering, m.apiLogShut = "", false, false
+	m.selectAPILog(slices.Index(apiLogIDs(m.apiLogEntries()), all[i].ID))
+	m.apiLogTab, m.apiLogHeld = apiLogTabReqBody, true
+	if m.splitNarrow() {
+		m.openPanel()
+	}
+	return m, cmd
+}
+
 func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	key := msg.String()
+	if key == "ctrl+o" && !m.showRes {
+		nm, cmd := openAnswerRequest(m)
+		return handled(nm, cmd)
+	}
 	// While the resolution tree is open it captures navigation.
 	if m.showRes {
 		switch key {

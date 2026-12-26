@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
@@ -741,15 +742,17 @@ func (m Model) fillAndSend(mode string, values [3]string, qctx queryCtx) (tea.Mo
 // relations are the ones list-relations tests.
 func (m Model) queryCmd(mode string, vals [3]string, relations []string, qctx queryCtx, gen int) tea.Cmd {
 	user, relation, object := queryParts(mode, vals)
+	// The log marks the requests with gen, so that the answer can find them.
+	ctx := apilog.WithTag(m.reqCtx, gen)
 	switch mode {
 	case "check":
-		return checkCmd(m.reqCtx, m.client, m.storeID, m.modelID, user, relation, object, qctx, gen)
+		return checkCmd(ctx, m.client, m.storeID, m.modelID, user, relation, object, qctx, gen)
 	case "list-objects":
-		return listObjectsCmd(m.reqCtx, m.client, m.storeID, m.modelID, object, relation, user, qctx, gen)
+		return listObjectsCmd(ctx, m.client, m.storeID, m.modelID, object, relation, user, qctx, gen)
 	case "list-users":
-		return listUsersCmd(m.reqCtx, m.client, m.storeID, m.modelID, object, relation, user, qctx, gen)
+		return listUsersCmd(ctx, m.client, m.storeID, m.modelID, object, relation, user, qctx, gen)
 	case "list-relations":
-		return listRelationsCmd(m.reqCtx, m.client, m.storeID, m.modelID, user, object, relations, qctx, gen)
+		return listRelationsCmd(ctx, m.client, m.storeID, m.modelID, user, object, relations, qctx, gen)
 	}
 	return nil
 }

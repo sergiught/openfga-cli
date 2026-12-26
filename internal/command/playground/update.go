@@ -1658,6 +1658,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		return m, nil
 	}
 	if m.section == secQuery && m.editing {
+		if msg.String() == "ctrl+o" && m.answerHasRequest() {
+			return openAnswerRequest(m)
+		}
 		nm, cmd := m.handleQueryForm(msg)
 		if mm, ok := nm.(Model); ok {
 			mm.refreshQuerySuggestions()
