@@ -111,6 +111,8 @@ func (m Model) dialogScrollOffset() int {
 			return max(0, input-(bodyRows-1))
 		}
 		return c.scroll
+	case m.shownReview() != nil:
+		return m.review.scroll
 	}
 	return 0
 }
@@ -267,6 +269,8 @@ func (m Model) dialogContent() (string, string) {
 			return c.title, m.shortTypedConfirm(c, input)
 		}
 		return c.title, body
+	case m.shownReview() != nil:
+		return "Apply this model?", m.review.body()
 	case m.wb.newPromptOpen:
 		// The note row: the error, else the path the name will become.
 		dw, _ := m.sh.DialogSize()
@@ -351,7 +355,7 @@ func (m Model) dialogContent() (string, string) {
 // (none of the overlays that outrank it in dialogContent is showing).
 func (m Model) formDialogActive() bool {
 	return m.form != nil && m.formKind != formNone && !m.helpOpen && m.formErr == "" &&
-		!m.opt.dialog && m.confirm == nil && m.pal == nil && !m.wb.newPromptOpen
+		!m.opt.dialog && m.confirm == nil && m.shownReview() == nil && m.pal == nil && !m.wb.newPromptOpen
 }
 
 func (m Model) onFormButton() bool {

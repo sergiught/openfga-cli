@@ -44,6 +44,8 @@ func (m Model) dialogID() dialogID {
 		return dialogID{kind: "write"}
 	case m.confirm != nil:
 		return dialogID{kind: "confirm", confirm: m.confirm}
+	case m.shownReview() != nil:
+		return dialogID{kind: "review"}
 	case m.wb.newPromptOpen:
 		return dialogID{kind: "file"}
 	case m.formDialogActive():
@@ -104,6 +106,8 @@ func (m Model) dialogButtons() []widget.Button {
 			bs[0].Disabled = m.confirm.input != m.confirm.require
 		}
 		bs[0].Danger = true
+	case "review":
+		bs = m.review.buttons()
 	case "file":
 		bs = pair("Create", "enter")
 	case "form":
@@ -239,7 +243,8 @@ func (m *Model) buttonKey(msg tea.KeyPressMsg) (tea.KeyPressMsg, tea.Cmd, bool) 
 		if picker && msg.Text != "" { // typing is for the list and its filter
 			return msg, m.toContent(), false
 		}
-		scrolls := kind == "confirm" && slices.Contains(scrollKeys, k)
+		scrolls := kind == "confirm" && slices.Contains(scrollKeys, k) ||
+			kind == "review" && (slices.Contains(scrollKeys, k) || k == "ctrl+d" || k == "ctrl+u")
 		if at >= 0 && !m.asks() && !scrolls && !picker {
 			return msg, nil, true
 		}

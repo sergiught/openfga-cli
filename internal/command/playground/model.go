@@ -431,6 +431,8 @@ type Model struct {
 	storeCreateGen   int
 	storeDeleteGen   int
 	modelApplyGen    int
+	review           *applyReview // shown before a write, nil with none
+	assertReread     string       // model whose assertions are read as it opens
 	tupleMutationGen int
 	// tupleDraft is what the user submitted in the Write Tuple form, and
 	// tupleDraftSection the section they were in: a failed write reopens the

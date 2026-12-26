@@ -224,6 +224,10 @@ type storeDeletedMsg struct {
 }
 
 type modelAppliedMsg struct {
+	copy      *modelCopy // the assertion copy that followed, nil with none
+	behind    int        // assertions the version written over holds
+	wasLatest bool       // that version was the newest
+
 	origin  mutationOrigin
 	modelID string
 	err     error

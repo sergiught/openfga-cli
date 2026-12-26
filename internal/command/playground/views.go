@@ -128,7 +128,7 @@ func (m Model) viewString() string {
 		m.sh.SetDialogProgress(m.clock.Progress("dialog"))
 		if m.formErr != "" || m.confirm != nil {
 			m.sh.SetDialog(dlgTitle, dlgBody, style.Red) // error / destructive: red title + border
-		} else if m.opt.dialog || m.helpOpen || m.formDialogActive() && sideBySide(m.formKind) {
+		} else if m.opt.dialog || m.helpOpen || m.shownReview() != nil || m.formDialogActive() && sideBySide(m.formKind) {
 			m.sh.SetWideDialog(dlgTitle, dlgBody)
 		} else {
 			m.sh.SetDialog(dlgTitle, dlgBody)

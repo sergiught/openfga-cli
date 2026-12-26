@@ -27,6 +27,10 @@ func (m Model) statusKeys() []string {
 		return []string{"↵ " + strings.ToLower(m.confirm.verb()), "esc cancel"}
 	case m.confirm != nil:
 		return []string{"y " + strings.ToLower(m.confirm.verb()), "esc cancel"}
+	case m.shownReview() != nil && m.review.fit > 0:
+		return []string{"↵ apply", "c copy", "esc back"}
+	case m.shownReview() != nil:
+		return []string{"↵ apply", "esc back"}
 	case m.pal != nil:
 		return []string{"↑↓ choose", "↵ run", "esc close"}
 	case m.opt.dialog && m.modelApplying:
@@ -226,7 +230,7 @@ func (m Model) filterTyping() bool {
 // overlayOpen is whether a modal that swallows every key (help, a confirmation,
 // the optimizer's write dialog, the palette) is up, so the footer names its keys.
 func (m Model) overlayOpen() bool {
-	return m.helpOpen || m.confirm != nil || m.opt.dialog || m.pal != nil
+	return m.helpOpen || m.confirm != nil || m.shownReview() != nil || m.opt.dialog || m.pal != nil
 }
 
 // queryWhyReady is whether Tuple Queries shows a check result "w" can explain.

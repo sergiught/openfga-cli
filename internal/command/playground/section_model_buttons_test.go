@@ -162,6 +162,8 @@ func editorAtTheEnd(t *testing.T, w, h int) Model {
 	t.Helper()
 	m := editorOn(t, "model\n  schema 1.1\ntype user", w, h)
 	m.editor.SetCursor(vimedit.Pos{Row: 2, Col: len("type user")})
+	// No open version to compare with, so that renaming the type asks nothing.
+	m.modelDSL = ""
 	return m
 }
 

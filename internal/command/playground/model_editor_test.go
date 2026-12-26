@@ -138,7 +138,9 @@ func TestNavClickWithModelEditorOpen(t *testing.T) {
 }
 
 func TestModelEditorApplySuccessClosesEditor(t *testing.T) {
-	m := newTestModel()
+	// No assertions to leave behind, so that applying asks nothing.
+	tm, _ := newTestModel().Update(assertionsLoadedMsg{modelID: "model-1"})
+	m := tm
 	m, _ = m.Update(key("3"))
 	m, _ = m.Update(key("enter")) // descend into the panel
 	m, _ = m.Update(key("e"))

@@ -21,6 +21,8 @@ func openEditorOn(t *testing.T, dsl string) tea.Model {
 	m, _ = m.Update(key("enter"))
 	mm := m.(Model)
 	mm.modelDSL = dsl
+	// Nothing the change could leave behind, so that applying asks nothing.
+	mm.tuples, mm.assertions = nil, nil
 	m, _ = mm.Update(key("e"))
 	if !m.(Model).editorOpen {
 		t.Fatal("editor did not open")

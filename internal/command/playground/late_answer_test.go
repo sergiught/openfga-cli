@@ -98,8 +98,11 @@ var openWrites = []struct {
 		m = press(t, panelOf(m, secModel), "e")
 		require.True(t, m.editorOpen)
 		m.editor.SetValue("model\n  schema 1.1\n\ntype user\n")
+		// The model has assertions, so the write is asked about first.
+		m = press(t, m, "ctrl+s")
+		require.NotNil(t, m.review)
 		return m
-	}, "ctrl+s", "/authorization-models"},
+	}, "enter", "/authorization-models"},
 }
 
 func TestALateStoreDoesNotTakeOverWhatIsOpen(t *testing.T) {

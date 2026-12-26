@@ -1,0 +1,381 @@
+package playground
+
+// Writing a model is quiet unless it leaves something behind: loaded tuples
+// that stop fitting, types or relations that go, or assertions, which belong to
+// the version they were written on. Then it is shown first.
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
+	"github.com/openfga/language/pkg/go/transformer"
+	"github.com/openfga/openfga/pkg/typesystem"
+	"github.com/sergiught/go-openfga/openfga"
+
+	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/modeldiff"
+	"github.com/sergiught/openfga-cli/internal/modeltest"
+	"github.com/sergiught/openfga-cli/internal/optimize"
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
+)
+
+// misfitsShown is how many of the tuples that stop fitting the review names.
+const misfitsShown = 5
+
+// applyReview is what a write of the editor's model would leave behind.
+type applyReview struct {
+	connGen          int
+	storeID, modelID string // what was compared with
+	latest           bool   // modelID was the store's newest
+
+	compared bool // the open version could be read
+	changes  []modeldiff.Entry
+
+	tuplesRead     bool
+	checked        int
+	partial        bool // the store may hold more than was checked
+	misfits        []openfga.TupleKey
+	assertionsRead bool
+	assertions     []openfga.Assertion // the open version's
+	fit            int                 // how many of them the new model takes
+	copy           bool
+	scroll         int
+}
+
+// needed reports whether there is anything to look at before the write.
+func (r applyReview) needed() bool {
+	removed := slices.ContainsFunc(r.changes, func(e modeldiff.Entry) bool {
+		return e.Kind == modeldiff.TypeRemoved || e.Kind == modeldiff.RelationRemoved
+	})
+	return removed || len(r.misfits) > 0 || len(r.assertions) > 0
+}
+
+// reviewApply compares the editor's model with the open one, using only what is
+// loaded. It is nil when the write needs no look.
+func (m Model) reviewApply() *applyReview {
+	if m.modelID == "" {
+		return nil
+	}
+	next, err := modeltest.LoadModelBytes([]byte(m.editor.Value()))
+	if err != nil {
+		return nil // the write says why
+	}
+	r := &applyReview{
+		connGen: m.connGen, storeID: m.storeID, modelID: m.modelID, latest: m.modelIsLatest,
+		tuplesRead: m.tuplesLoaded, partial: m.tuplesCapped || m.tupleFilters.applied.Active(),
+		assertionsRead: m.assertionsLoaded && m.assertModelID == m.modelID && m.loadErr[secAssertions] == nil,
+	}
+	if m.modelDSL != "" {
+		// Parsed only as far as comparing needs: the check is made on the key.
+		if was, err := transformer.TransformDSLToProto(m.modelDSL); err == nil {
+			res := modeldiff.Diff(&optimize.Model{Proto: was}, &optimize.Model{Proto: next.Proto})
+			r.compared = true
+			r.changes = slices.Concat(res.Breaking, res.Changed, res.Added)
+		}
+	}
+	fits := tupleFitter(next.SDK)
+	if r.tuplesRead {
+		// Against the newest version only what stops fitting counts: what never
+		// fitted would otherwise bring the review up on every edit. An older
+		// version is not what the tuples were written for.
+		var before func(openfga.TupleKey) bool
+		if r.latest && r.compared {
+			// The old model is loaded in full only once a tuple needs it.
+			var old func(openfga.TupleKey) bool
+			before = func(k openfga.TupleKey) bool {
+				if old == nil {
+					was, err := modeltest.LoadModelBytes([]byte(m.modelDSL))
+					if err != nil {
+						old = func(openfga.TupleKey) bool { return true }
+					} else {
+						old = tupleFitter(was.SDK)
+					}
+				}
+				return old(k)
+			}
+		}
+		r.checked = len(m.tuples)
+		for _, t := range m.tuples {
+			if !fits(t.Key) && (before == nil || before(t.Key)) {
+				r.misfits = append(r.misfits, t.Key)
+			}
+		}
+	}
+	if r.assertionsRead {
+		r.assertions = slices.Clone(m.assertions)
+		types := conditionTypes(next.SDK)
+		for _, a := range r.assertions {
+			if fitsModel(next.SDK, types, a) {
+				r.fit++
+			}
+		}
+		r.copy = r.fit > 0
+	}
+	if !r.needed() {
+		return nil
+	}
+	return r
+}
+
+// tupleFitter reports whether model takes a tuple: what the write form asks of
+// one, and of its condition what a contextual tuple is asked. Tuples alike in
+// everything but their ids get one answer, so it is worked out once.
+func tupleFitter(model *openfga.AuthorizationModel) func(openfga.TupleKey) bool {
+	probe := Model{graph: fga.ParseModel(model)}
+	types := conditionTypes(model)
+	check := func(k openfga.TupleKey) bool {
+		if _, misfit := probe.tupleMisfit(k); misfit != "" {
+			return false
+		}
+		return fitsModel(model, types, openfga.Assertion{
+			TupleKey:         openfga.CheckRequestTupleKey{User: k.User, Relation: k.Relation, Object: k.Object},
+			ContextualTuples: []openfga.TupleKey{k},
+		})
+	}
+	seen := map[[5]string]bool{}
+	return func(k openfga.TupleKey) bool {
+		if k.Condition != nil && len(k.Condition.Context) > 0 {
+			return check(k)
+		}
+		name, member, _ := strings.Cut(k.User, "#")
+		userType, id, _ := strings.Cut(name, ":")
+		if id != "*" {
+			id = ""
+		}
+		objectType, _, _ := strings.Cut(k.Object, ":")
+		condition := ""
+		if k.Condition != nil {
+			condition = k.Condition.Name
+		}
+		shape := [5]string{userType + id, member, k.Relation, objectType, condition}
+		fits, ok := seen[shape]
+		if !ok {
+			fits = check(k)
+			seen[shape] = fits
+		}
+		return fits
+	}
+}
+
+// conditionTypes is typeSystemOf for a model that has a context to judge; to
+// build it is most of the cost of a review.
+func conditionTypes(model *openfga.AuthorizationModel) *typesystem.TypeSystem {
+	if len(model.Conditions) == 0 {
+		return nil
+	}
+	return typeSystemOf(model)
+}
+
+// shownReview is the review on screen, nil with none.
+func (m Model) shownReview() *applyReview {
+	if !m.editorOpen {
+		return nil
+	}
+	return m.review
+}
+
+// handleReviewApplyKey answers the open review.
+func (m Model) handleReviewApplyKey(key string) (tea.Model, tea.Cmd) {
+	// Changed on a copy: the model before this key keeps its own.
+	next := *m.review
+	m.review = &next
+	r := m.review
+	switch key {
+	case "esc", "n":
+		m.review = nil
+	case "c":
+		if r.fit > 0 {
+			r.copy = !r.copy
+		}
+	case "enter", "ctrl+s":
+		m.review = nil
+		// Something landed under it: look again.
+		if r.connGen != m.connGen || r.storeID != m.storeID || r.modelID != m.modelID {
+			return m.applyEditor()
+		}
+		return m.writeModel(r)
+	case "j":
+		m.scrollMessageDialog("down")
+	case "k":
+		m.scrollMessageDialog("up")
+	case "ctrl+d":
+		m.scrollMessageDialog("pgdown")
+	case "ctrl+u":
+		m.scrollMessageDialog("pgup")
+	default:
+		m.scrollMessageDialog(key)
+	}
+	return m, nil
+}
+
+// buttons are the review's, the way out last.
+func (r applyReview) buttons() []widget.Button {
+	var bs []widget.Button
+	if r.fit > 0 {
+		box := "[ ] "
+		if r.copy {
+			box = "[x] "
+		}
+		bs = append(bs, widget.Button{ID: "type:c", Label: box + "Copy " + plural(r.fit, "assertion")})
+	}
+	return append(bs, widget.Button{ID: "type:enter", Label: "Apply", Main: true}, widget.Button{ID: "type:esc", Label: "Back"})
+}
+
+// body is the review's text, in the theme in use.
+func (r applyReview) body() string {
+	var out []string
+	head := func(s string) {
+		if len(out) > 0 {
+			out = append(out, "")
+		}
+		out = append(out, lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render(s))
+	}
+	plain := func(s string) { out = append(out, viz.Fg(style.Fg, s)) }
+	faint := func(s string) { out = append(out, viz.Fg(style.Muted, s)) }
+
+	head("Changes")
+	switch {
+	case !r.compared:
+		faint("The open version can't be read, so they are not listed.")
+	case len(r.changes) == 0:
+		faint("No type or relation changes.")
+	}
+	for _, e := range r.changes {
+		line := safeText(changeWords(e))
+		switch e.Kind {
+		case modeldiff.TypeRemoved, modeldiff.RelationRemoved, modeldiff.DirectTypeRemoved, modeldiff.ConditionRemoved:
+			out = append(out, viz.Fg(style.Red, line))
+		default:
+			plain(line)
+		}
+	}
+
+	head("Tuples")
+	loaded := plural(r.checked, "loaded tuple")
+	switch n := len(r.misfits); {
+	case !r.tuplesRead:
+		faint("The tuples were not read, so none were checked.")
+	case r.checked == 0:
+		faint("No tuples are loaded.")
+	case n == 0 && r.latest:
+		plain("No loaded tuple stops fitting.")
+	case n == 0:
+		plain("Every loaded tuple fits the new model.")
+	default:
+		var verb string
+		switch {
+		case r.latest && n == 1:
+			verb = "no longer fits"
+		case r.latest:
+			verb = "no longer fit"
+		case n == 1:
+			verb = "doesn't fit the new model"
+		default:
+			verb = "don't fit the new model"
+		}
+		out = append(out, viz.Fg(style.Amber, itoa(n)+" of the "+loaded+" "+verb+":"))
+		for _, k := range r.misfits[:min(n, misfitsShown)] {
+			plain("  " + safeText(fga.FormatTuple(k)))
+		}
+		if n > misfitsShown {
+			faint("  and " + itoa(n-misfitsShown) + " more")
+		}
+	}
+	if r.tuplesRead && r.partial {
+		was := "were"
+		if r.checked == 1 {
+			was = "was"
+		}
+		faint("Only the " + loaded + " " + was + " checked.")
+	}
+
+	n := len(r.assertions)
+	if r.assertionsRead && n == 0 {
+		return strings.Join(out, "\n")
+	}
+	head("Assertions")
+	if !r.assertionsRead {
+		faint("The assertions of this version were not read, so they can't be copied here. They stay on it.")
+		return strings.Join(out, "\n")
+	}
+	stay := " stay on the old version."
+	if n == 1 {
+		stay = " stays on the old version."
+	}
+	plain(plural(n, "assertion") + stay)
+	switch {
+	case r.fit == 0 && n == 1:
+		faint("It does not fit the new model.")
+	case r.fit == 0:
+		faint("None of them fits the new model.")
+	case r.fit == n && n == 1:
+		faint("It fits the new model.")
+	case r.fit == n:
+		faint("All of them fit the new model.")
+	case r.fit == 1:
+		faint("1 of them fits the new model.")
+	default:
+		faint(itoa(r.fit) + " of them fit the new model.")
+	}
+	return strings.Join(out, "\n")
+}
+
+// changeWords is one difference between the models, in words.
+func changeWords(e modeldiff.Entry) string {
+	if e.Kind == modeldiff.RewriteChanged {
+		return e.Type + "#" + e.Relation + " is defined differently"
+	}
+	return strings.ReplaceAll(e.Detail, "`", "")
+}
+
+// modelCopy is how the copy that follows a write ended.
+type modelCopy struct {
+	copied, dropped, kept int
+	err                   error
+}
+
+// applyAndCopyCmd writes the model and then, only if that succeeded, copies
+// from onto the new version.
+func applyAndCopyCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigin, dsl string, from []openfga.Assertion) tea.Cmd {
+	apply := applyModelCmd(ctx, cl, origin, dsl)
+	return func() tea.Msg {
+		msg, ok := apply().(modelAppliedMsg)
+		if ok && msg.err == nil && len(from) > 0 {
+			var c modelCopy
+			_, c.copied, c.dropped, c.kept, c.err = copyAssertions(ctx, cl, origin.storeID, msg.modelID, from)
+			msg.copy = &c
+		}
+		return msg
+	}
+}
+
+// appliedWords says what a write did with the assertions it was to leave behind
+// or bring along, and whether that went wrong.
+func appliedWords(msg modelAppliedMsg) (string, bool) {
+	const wrote = "Wrote a new version"
+	c := msg.copy
+	switch {
+	case c != nil && c.err != nil:
+		how := "They stay on the older version (m switches)."
+		if msg.wasLatest {
+			how = "c in Assertions copies them."
+		}
+		return wrote + ". " + copyFailedWords(c.err) + " " + how, true
+	case c != nil:
+		said := wrote + ". " + copiedWords(c.copied, c.dropped, c.kept)
+		if c.dropped > 0 {
+			said += " The old version keeps all of them (m switches)."
+		}
+		return said, false
+	case msg.behind == 1:
+		return wrote + ". 1 assertion stays on the old one (m switches)", false
+	case msg.behind > 1:
+		return wrote + ". " + itoa(msg.behind) + " assertions stay on the old one (m switches)", false
+	}
+	return wrote + "; the old one stays (m switches)", false
+}
