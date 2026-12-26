@@ -48,11 +48,16 @@ func writeMark(b *strings.Builder, r rune) {
 	b.Write(fmt.Appendf(nil, "<U+%04X>", r))
 }
 
-// Invisible reports whether r is marked wherever it stands. Joiners and
+// Invisible reports whether r is marked wherever it stands: it cannot be seen,
+// or passes for a plain space. Joiners and
 // direction marks are not: some writing needs them.
 func Invisible(r rune) bool {
 	switch r {
-	case 0x00AD, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x115F, 0x1160, 0x180E, 0x3164, 0xFFA0:
+	case 0x00AD, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x115F, 0x1160, 0x180E, 0x3164, 0xFFA0,
+		0x00A0, 0x202F, 0x205F, 0x3000, 0x2028, 0x2029, 0x2800:
+		return true
+	}
+	if r >= 0x2000 && r <= 0x200A || r >= 0x206A && r <= 0x206F {
 		return true
 	}
 	return spoofingRune(r)
@@ -61,7 +66,7 @@ func Invisible(r rune) bool {
 // markable reports whether r is ever drawn as a mark.
 func markable(r rune) bool {
 	switch r {
-	case '\t', 0x034F, 0x061C, 0x200C, 0x200D, 0x200E, 0x200F:
+	case '\t', 0x034F, 0x061C, 0x200C, 0x200D, 0x200E, 0x200F, 0xFE0E, 0xFE0F:
 		return true
 	}
 	return Invisible(r) || isTag(r)
@@ -82,10 +87,23 @@ func hidden(r rune, before, after string) bool {
 	case r == 0x034F:
 		base := baseRune(before)
 		return !unicode.In(base, joiningScripts...) && !unicode.Is(unicode.Hebrew, base)
+	case r == 0xFE0E || r == 0xFE0F:
+		prev, _ := utf8.DecodeLastRuneInString(before)
+		return !takesSelector(prev)
 	case isTag(r):
 		return !inFlag(r, before, after)
 	}
 	return Invisible(r)
+}
+
+// takesSelector reports whether a variation selector after r picks how it is
+// drawn: emoji and symbols, and the digits, # and * of a keycap.
+func takesSelector(r rune) bool {
+	switch r {
+	case '#', '*', 0x203C, 0x2049, 0x2139, 0x3030, 0x303D:
+		return true
+	}
+	return r >= '0' && r <= '9' || unicode.In(r, unicode.So, unicode.Sm)
 }
 
 var joiningScripts = []*unicode.RangeTable{

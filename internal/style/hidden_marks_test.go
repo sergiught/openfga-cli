@@ -20,6 +20,26 @@ func TestLookAlikesAreMarked(t *testing.T) {
 	assert.Equal(t, "ab", style.SanitizeTerminal("a\tb"), "code text is not a value")
 }
 
+// Spaces and blanks that pass for a plain space, or for nothing at all.
+func TestOddSpacesAndBlanksAreMarked(t *testing.T) {
+	runes := []rune{0x00A0, 0x202F, 0x205F, 0x3000, 0x2028, 0x2029, 0x2800}
+	for r := rune(0x2000); r <= 0x200A; r++ {
+		runes = append(runes, r)
+	}
+	for r := rune(0x206A); r <= 0x206F; r++ {
+		runes = append(runes, r)
+	}
+	// A variation selector after a letter selects nothing.
+	runes = append(runes, 0xFE0E, 0xFE0F)
+	for _, r := range runes {
+		in := "user:an" + string(r) + "ne"
+		got := style.SanitizeValue(in)
+		assert.Containsf(t, got, "<U+", "%q", in)
+		assert.Equalf(t, in, style.Unmark(got), "%q", in)
+		assert.Truef(t, style.HasHidden(in), "%q", in)
+	}
+}
+
 func TestRealWritingStaysAsItIs(t *testing.T) {
 	for _, s := range []string{
 		"مَرْحَبًا بالعالم",
@@ -28,6 +48,8 @@ func TestRealWritingStaysAsItIs(t *testing.T) {
 		"👨\u200d👩\u200d👧 ❤️\u200d🔥 👩🏽\u200d💻",
 		"🏴\U000E0067\U000E0062\U000E0073\U000E0063\U000E0074\U000E007F",
 		"abc \u200fשלום\u200e",
+		"caf\u00e9 cafe\u0301",
+		"❤️ ⚠️ ©️ ℹ️ ‼️ ↔️ 1️⃣ #️⃣ 🏳️\u200d🌈",
 	} {
 		assert.Equalf(t, s, style.SanitizeValue(s), "%q", s)
 	}
