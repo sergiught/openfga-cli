@@ -21,3 +21,18 @@ func (a Auth) WithoutNewSecrets() Auth {
 	}
 	return a
 }
+
+// KeepingStored is a, pointing again at the keyring entry old used for field,
+// when a leaves that field empty and signs in as the same client old did.
+func (a Auth) KeepingStored(old Auth, field string) Auth {
+	if a.Method != old.Method || a.ClientID != old.ClientID || a.TokenURL != old.TokenURL {
+		return a
+	}
+	was := old.secretFields()
+	for i, sf := range a.secretFields() {
+		if sf.name == field && *sf.ptr == "" && *was[i].ptr == keyringSentinel {
+			*sf.ptr = keyringSentinel
+		}
+	}
+	return a
+}

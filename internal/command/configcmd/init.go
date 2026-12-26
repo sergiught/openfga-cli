@@ -3,6 +3,7 @@ package configcmd
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -163,7 +164,12 @@ func NewInit(c *cli.CLI) *cobra.Command {
 				output.Infof(cmd.ErrOrStderr(), "replaced unreadable config")
 			}
 			if wizard != nil && wizard.after != nil {
-				return wizard.after
+				// Leaving a secret out was chosen where there may be no keyring
+				// to tidy, so that alone does not fail init.
+				if wizard.values.withheld == "" {
+					return wizard.after
+				}
+				output.Infof(cmd.ErrOrStderr(), "%s", wizard.after)
 			}
 
 			if c.JSON || c.YAML {
@@ -246,13 +252,17 @@ func commandSignIn(auth config.Auth, passed config.Overrides) (config.Auth, erro
 // say the profile is ready; wizard is nil when flags alone made the profile.
 func lastWords(wizard *wizardModel) string {
 	switch {
-	case wizard != nil && wizard.withheld != "":
-		words := secretWords[wizard.withheld]
+	case wizard != nil && wizard.values.withheld != "":
+		words := secretWords[wizard.values.withheld]
 		give := words.flag + " FILE"
 		if words.env != "" {
 			give += " or " + words.env
 		}
-		return "Saved without the " + words.name + ". Give it with " + give + ", then run ofga."
+		said := "Saved without the " + words.name + ". Give it with " + give + ", then run ofga."
+		if wizard.values.stored {
+			said += " Without it, ofga uses the one already in the keyring, where that can be reached."
+		}
+		return said
 	case wizard != nil && wizard.probed && wizard.connErr == nil:
 		return "Ready. Run ofga to open it, or ofga playground to practise."
 	}
@@ -287,7 +297,10 @@ func saveInit(cmd *cobra.Command, c *cli.CLI, name string, v wizardValues) error
 	_ = c.Config.Use(name)
 	var obsoleteSecrets []string
 	if previousExists {
-		obsoleteSecrets = previous.Auth.ConfiguredSecretFields()
+		// The withheld secret was not replaced, so its entry is not obsolete.
+		obsoleteSecrets = slices.DeleteFunc(previous.Auth.ConfiguredSecretFields(), func(field string) bool {
+			return field == v.withheld
+		})
 	}
 	saved, err := c.SaveConfigWithSecretCleanup(name, false, obsoleteSecrets...)
 	if err != nil {

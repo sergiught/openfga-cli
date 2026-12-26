@@ -3,6 +3,7 @@ package configcmd
 import (
 	"cmp"
 	"errors"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -65,12 +66,14 @@ func (m *wizardModel) afterRefusal(key string) tea.Cmd {
 	case "s":
 		if ok {
 			v := m.values
-			v.auth = v.auth.WithoutNewSecrets()
-			cmd := m.commit(v)
-			if m.done {
-				m.withheld = refused.Field
+			v.auth, v.withheld = v.auth.WithoutNewSecrets(), refused.Field
+			// Another server is never sent the secret stored for this one.
+			if m.seed.existing && m.sameServer() {
+				kept := v.auth.KeepingStored(m.seed.auth, refused.Field)
+				v.stored = !slices.Equal(kept.ConfiguredSecretFields(), v.auth.ConfiguredSecretFields())
+				v.auth = kept
 			}
-			return cmd
+			return m.commit(v)
 		}
 	}
 	return nil

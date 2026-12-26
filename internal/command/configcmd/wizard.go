@@ -70,6 +70,10 @@ type wizardValues struct {
 	auth    config.Auth
 	storeID string
 	modelID string
+	// withheld is the typed secret left out of the file, "" when there is none;
+	// stored says the profile still points at the one the keyring holds.
+	withheld string
+	stored   bool
 }
 
 // wizardSeed pre-fills the tour from CLI flags, the resolved profile name and
@@ -218,8 +222,6 @@ type wizardModel struct {
 	saveErr error
 	spare   bool // "Save all but the secret" has the focus
 	after   error
-	// withheld is the secret left out of the file, "" when there is none.
-	withheld string
 
 	// outcome
 	done      bool

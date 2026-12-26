@@ -92,8 +92,8 @@ func TestWizardSavesAllButTheSecret(t *testing.T) {
 	if strings.Contains(string(file), "s3cret") {
 		t.Fatalf("the secret is in the file:\n%s", file)
 	}
-	if m.withheld != "client_secret" {
-		t.Fatalf("withheld = %q", m.withheld)
+	if m.values.withheld != "client_secret" {
+		t.Fatalf("withheld = %q", m.values.withheld)
 	}
 }
 
@@ -130,12 +130,12 @@ func TestInitLastWords(t *testing.T) {
 	if got, want := lastWords(m), "Ready. Run ofga to open it, or ofga playground to practise."; got != want {
 		t.Errorf("connected: %q", got)
 	}
-	m.withheld = "client_secret"
+	m.values.withheld = "client_secret"
 	if got, want := lastWords(m), "Saved without the client secret. Give it with --auth-client-secret-file FILE "+
 		"or OPENFGA_CLIENT_SECRET, then run ofga."; got != want {
 		t.Errorf("without the secret: %q", got)
 	}
-	m.withheld = "private_key"
+	m.values.withheld = "private_key"
 	if got, want := lastWords(m), "Saved without the private key. Give it with --auth-private-key-file FILE, then run ofga."; got != want {
 		t.Errorf("without the key: %q", got)
 	}
