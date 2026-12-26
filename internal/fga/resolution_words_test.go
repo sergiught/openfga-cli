@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -145,10 +144,13 @@ func TestBigGroupDrawsItsFirstMembersAndCountsTheRest(t *testing.T) {
 	}{{"user:m4321", "user:m4321"}, {"user:nobody", "user:m0007"}} {
 		root := direct("viewer", users...)
 		MarkGranted(root, tc.user, GrantResolver{})
-		start := time.Now()
 		out := ansi.Strip(RenderResolution(root, tc.user, doc, "viewer"))
-		if d := time.Since(start); d > 100*time.Millisecond {
-			t.Errorf("drawing took %v", d)
+		// The work of a drawing is its cells: a box of eight rows, not 5,000.
+		if n := strings.Count(out, "\n") + 1; n > 20 {
+			t.Errorf("%s: %d lines drawn", tc.user, n)
+		}
+		if n := len(buildDisplay(root, tc.user, doc, "viewer").items); n > 9 {
+			t.Errorf("%s: %d rows built for the box", tc.user, n)
 		}
 		wantAll(t, out, "user:m0000", tc.last, "and 4,992 more")
 		if n := strings.Count(out, "user:m"); n != 8 {
@@ -251,4 +253,16 @@ func TestAnUnopenedReferenceIsJoinedToItsBox(t *testing.T) {
 	leaf := &ResNode{Name: doc + "#viewer", Computed: doc + "#owner"}
 	out := shown(&ResNode{Name: doc + "#editor", Computed: doc + "#viewer", Children: []*ResNode{leaf}})
 	wantAll(t, out, "viewer of "+doc, "through owner of "+doc)
+}
+
+// A wildcard entry that did not grant, its own tuple failing, may still be read
+// as holding the user: nothing is claimed about it.
+func TestAPublicEntryLeavesNoTupleUnsaid(t *testing.T) {
+	root := direct("viewer", "user:*")
+	if MarkGranted(root, "user:anne", GrantResolver{Link: func(string, string, string, bool) bool { return false }}) {
+		t.Fatal("setup: want a denied tree")
+	}
+	if out := ansi.Strip(RenderResolution(root, "user:anne", doc, "viewer")); strings.Contains(out, "no tuple") {
+		t.Errorf("claims no tuple beside user:*:\n%s", out)
+	}
 }
