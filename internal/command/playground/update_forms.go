@@ -313,14 +313,8 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			prev := existing
 			_, p := profileFromForm(false, vals)
-			// A blank secret field means "keep the current secret" (we never
-			// pre-fill secrets into the form). Carry the stored secret forward,
-			// but only when the auth method is unchanged, so switching methods
-			// can't smuggle a stale secret across.
 			prevAuth := existing.ResolvedAuth()
-			if p.Auth.Method == prevAuth.Method {
-				preserveProfileSecrets(&p.Auth, prevAuth)
-			}
+			p.Auth = editedAuth(prevAuth, p.Auth)
 			if err := p.Auth.Validate(); err != nil {
 				return resume(err.Error())
 			}
