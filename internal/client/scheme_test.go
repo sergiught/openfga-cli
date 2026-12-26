@@ -1,6 +1,8 @@
 package client
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -24,6 +26,30 @@ func TestAddressWithoutSchemeAndWithAnAtIsLeftOut(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "Start the address with https:// or http://") ||
 			strings.Contains(err.Error(), "@") || strings.Contains(err.Error(), "admin") {
 			t.Errorf("New(%q) = %v", u, err)
+		}
+	}
+}
+
+// A password written as it is in the address can stop it from parsing, and the
+// parse error quotes all of it.
+func TestAddressThatDoesNotParseAndHasAnAtIsLeftOut(t *testing.T) {
+	for _, u := range []string{
+		"https://u:PWaa/SLASH@h",
+		"https://u:PWaa#HASH@h",
+		"https://u:PWaa?QUERY@h",
+		"https://u:PWaa SPACE@h",
+	} {
+		_, err := New(config.Resolved{APIURL: u})
+		if err == nil {
+			t.Fatalf("New(%q) = nil error", u)
+		}
+		for e := err; e != nil; e = errors.Unwrap(e) {
+			if all := fmt.Sprintf("%s %+v", e, e); strings.Contains(all, "PWaa") {
+				t.Errorf("New(%q) tells the password: %s", u, all)
+			}
+		}
+		if got := err.Error(); !strings.Contains(got, "API URL") || !strings.Contains(got, "%2F") || !strings.Contains(got, "%20") {
+			t.Errorf("New(%q) = %q, want what to do", u, got)
 		}
 	}
 }

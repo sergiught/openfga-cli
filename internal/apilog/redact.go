@@ -22,6 +22,17 @@ var (
 	}
 )
 
+// UnreadableUserinfo reports an address that may hold a password where none can
+// be told apart: it has an "@" and doesn't parse. Such an address is not to be
+// quoted, and neither is its parse error, which quotes it.
+func UnreadableUserinfo(raw string) bool {
+	if !strings.Contains(raw, "@") {
+		return false
+	}
+	_, err := url.Parse(raw)
+	return err != nil
+}
+
 // MaskQuery hides the secrets among a URL's query values and leaves the rest of
 // the text as it was, unlike redactURL, which encodes the query again.
 func MaskQuery(s string) string {

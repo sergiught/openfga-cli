@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -497,6 +498,10 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 		}
 		return nil, fmt.Errorf("invalid API URL%s. Start the address with https:// or http://", quoted)
 	}
+	// The SDK quotes an address it can't parse, password and all.
+	if apilog.UnreadableUserinfo(r.APIURL) {
+		return nil, errors.New("invalid API URL. " + passwordEscapes)
+	}
 	c, err := openfga.NewClient(r.APIURL, opts2...)
 	if err != nil {
 		// The SDK's errors are already user-facing (e.g. `invalid store ID …`);
@@ -505,6 +510,10 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	}
 	return c, nil
 }
+
+// passwordEscapes says how to write an address whose password got in the way of
+// reading it.
+const passwordEscapes = "Write /, ?, #, @ and spaces in a password as %2F, %3F, %23, %40 and %20"
 
 // httpWarnOnce guards the plaintext-credentials warning so it prints at most
 // once per process even if New is called repeatedly.
