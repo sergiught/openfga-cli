@@ -136,13 +136,9 @@ func (c *tupleForm) key(k tea.KeyPressMsg) tea.Cmd {
 		c.openPick(tupleField(c.form.FocusedIndex()))
 		return nil
 	case "ctrl+p":
-		p, why := newPathPicker(c.s, c.at)
-		if p == nil {
-			c.s.post(toastMsg{text: why, err: true})
-			return nil
+		if openPathPicker(c.s, c.at) {
+			c.pathField = c.form.FocusedIndex()
 		}
-		c.pathField = c.form.FocusedIndex()
-		c.s.post(openMsg{c: p})
 		return nil
 	}
 	cmd := c.form.Update(k)

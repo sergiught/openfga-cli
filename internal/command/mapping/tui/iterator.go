@@ -194,13 +194,9 @@ func (c *iterForm) key(k tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+p":
 		// The source reads the event, not an item, so the picker is at rule
 		// scope.
-		p, why := newPathPicker(c.s, Focus{Rule: c.at.Rule})
-		if p == nil {
-			c.s.post(toastMsg{text: why, err: true})
-			return nil
+		if openPathPicker(c.s, Focus{Rule: c.at.Rule}) {
+			c.pathField = c.form.FocusedIndex()
 		}
-		c.pathField = c.form.FocusedIndex()
-		c.s.post(openMsg{c: p})
 		return nil
 	}
 	cmd := c.form.Update(k)

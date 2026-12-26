@@ -25,6 +25,17 @@ type pathPicker struct {
 	list *uilist.List
 }
 
+// openPathPicker opens the path picker, or says why there is nothing to pick.
+func openPathPicker(s *Session, at Focus) bool {
+	p, why := newPathPicker(s, at)
+	if p == nil {
+		s.post(toastMsg{text: why, err: true})
+		return false
+	}
+	s.post(openMsg{c: p})
+	return true
+}
+
 // newPathPicker builds the picker, or says why there is nothing to pick.
 func newPathPicker(s *Session, at Focus) (*pathPicker, string) {
 	items := pathItems(s, at)
