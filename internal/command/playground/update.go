@@ -364,7 +364,12 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.applySandboxWorkspace()
+		// A reload nobody asked for leaves the cursor where it was.
+		row, chosen := m.storesList.Selected()
 		m.populateStores()
+		if chosen && m.healing[secStores] == msg.gen {
+			m.storesList.SelectID(row.ID)
+		}
 		m.status = plural(len(msg.stores), "store")
 		// A store not listed is not gone for sure: a server may list only what a
 		// token is allowed to see.

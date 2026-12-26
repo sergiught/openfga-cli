@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/go-openfga/openfga"
 )
 
 // loadAnswers runs cmd and returns the answers of the loads in it. Timers,
@@ -193,5 +194,19 @@ func TestRAsksTheServerWhenNoListFailed(t *testing.T) {
 	}
 	if len(loads) != 1 || m.outage {
 		t.Errorf("loads = %d, outage %v", len(loads), m.outage)
+	}
+}
+
+func TestHealingStoresKeepsTheRowChosen(t *testing.T) {
+	s := newLoadServer(t)
+	m := s.model(t, 110, 32)
+	stores := []openfga.Store{{ID: loadStoreID, Name: "in use"}, {ID: "01ARZ3NDEKTSV4RRFFQ69G5FAW", Name: "other"}}
+	m, _ = feedLoad(m, storesLoadedMsg{gen: m.storesGen, stores: stores})
+	m.storesList.SelectID(stores[1].ID)
+	m.storesGen++
+	m.healing[secStores] = m.storesGen
+	m, _ = feedLoad(m, storesLoadedMsg{gen: m.storesGen, stores: stores})
+	if it, ok := m.storesList.Selected(); !ok || it.ID != stores[1].ID {
+		t.Errorf("row = %q", it.ID)
 	}
 }
