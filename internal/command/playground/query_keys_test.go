@@ -271,16 +271,22 @@ func TestEnterReturnsToTheFieldLastUsed(t *testing.T) {
 }
 
 func TestTabMovesBetweenFieldsWhileTyping(t *testing.T) {
+	// Past the last field tab is on Run, and the field stays the last one used,
+	// both ways round.
 	for _, tc := range []struct {
-		ctx  bool
-		want []int
+		ctx       bool
+		want, way []int
 	}{
-		{false, []int{1, 2, 3, 0}},
-		{true, []int{1, 2, 3, 4, 5, 0}},
+		{false, []int{1, 2, 3, 3, 0}, []int{0, 3, 2, 1, 0}},
+		{true, []int{1, 2, 3, 4, 5, 5, 0}, []int{0, 5, 4, 3, 2, 1, 0}},
 	} {
 		m := queryAt(t, 100, 40, tc.ctx, fullQuery...)
 		press := func(k string, want int) {
-			if h := footer(m); !strings.Contains(h, "tab next field") || strings.Contains(h, "tab mode") {
+			next := "tab next field"
+			if m.qbtn != "" {
+				next = "tab next"
+			}
+			if h := footer(m); !strings.Contains(h, next) || strings.Contains(h, "tab mode") {
 				t.Fatalf("ctx=%v: footer = %s", tc.ctx, h)
 			}
 			m, _ = pressCmd(m, k)
@@ -292,10 +298,9 @@ func TestTabMovesBetweenFieldsWhileTyping(t *testing.T) {
 			press("tab", want)
 		}
 		// shift+tab goes the same way round backwards, from the first field.
-		for i := len(tc.want) - 2; i >= 0; i-- {
-			press("shift+tab", tc.want[i])
+		for _, want := range tc.way {
+			press("shift+tab", want)
 		}
-		press("shift+tab", 0)
 	}
 }
 

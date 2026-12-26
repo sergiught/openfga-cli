@@ -275,8 +275,10 @@ func histRow(h histEntry) string {
 // milliseconds, and the screen is redrawn far more often than they change.
 type answerCache struct {
 	seq int // the last number given to a result
-	key listKey
-	out string
+	// buttons says the last frame drew "Why" and "Save assertion".
+	buttons bool
+	key     listKey
+	out     string
 	// The last denied check's reason, kept for the same cause.
 	denialKey denialKey
 	denial    denial
@@ -316,7 +318,7 @@ func (m *Model) setResult(r queryResultMsg) {
 // high: the query's progress, its error or answer, and then the recent questions
 // in the rows that leaves. onForm is that the fields already say the error.
 func (m Model) answerView(w, rows int, onForm bool) string {
-	bar := m.runRow()
+	bar := m.answerBar(m.runRow(), w, rows, onForm)
 	body := rows
 	if bar != "" {
 		body--

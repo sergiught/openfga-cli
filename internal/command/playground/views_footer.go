@@ -9,6 +9,7 @@ import (
 
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 // statusKeys returns the right-aligned keycap hints for the current state.
@@ -84,6 +85,8 @@ func (m Model) statusKeys() []string {
 		return []string{"↑↓ choose", "↵ ask", "esc done"}
 	case m.section == secQuery && m.tryAt > 0 && len(m.tryQuestions()) > 0 && m.focus == shell.FocusPanel:
 		return []string{"↑↓ choose", "↵ ask", "? help"}
+	case m.section == secQuery && m.editing && m.qbtn != "":
+		return []string{"↵ press", "tab next", "esc done"}
 	case m.section == secQuery && m.editing:
 		keys := []string{"↵ next"}
 		if m.enterRuns() {
@@ -96,6 +99,9 @@ func (m Model) statusKeys() []string {
 		keys = append(keys, tab)
 		if m.queryWhyReady() {
 			keys = append(keys, "ctrl+w why")
+		}
+		if !m.answers.buttons && slices.ContainsFunc(m.checkButtons(), func(b widget.Button) bool { return b.ID == "do:action:"+saveAction }) {
+			keys = append(keys, saveHint)
 		}
 		return append(keys, "esc done")
 	case m.section == secQuery && m.showRes && m.focus == shell.FocusPanel:

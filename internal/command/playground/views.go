@@ -89,6 +89,8 @@ func (m Model) viewString() string {
 		for _, a := range acts {
 			st.Typing = append(st.Typing, a.Key+" "+a.Label)
 		}
+		// Its press leaves the fields, which the key alone would type into.
+		st.Typing = slices.DeleteFunc(st.Typing, func(h string) bool { return h == saveHint })
 	}
 	m.drawPalette()
 	m.sh.SetHover(m.hover)

@@ -642,6 +642,8 @@ type Model struct {
 	// resTyped says the tree was asked for from a query field, so closing it
 	// goes back to typing.
 	resTyped bool
+	// qbtn is the button under the query that has the keys, "" for the fields.
+	qbtn string
 	// tryAt is the offered question picked with up and down, from 1; 0 is none.
 	tryAt int
 	// fromTuple says the question was asked with c in Tuples, so esc goes back.
@@ -1756,7 +1758,7 @@ func (m *Model) rebuildQueryForm() {
 	m.qform.SetHeight(h - 2)
 	m.qform.Init()
 	m.refreshQuerySuggestions()
-	if !m.editing {
+	if !m.editing || m.qbtn != "" {
 		m.qform.Blur()
 	}
 }
@@ -1777,7 +1779,7 @@ func (m *Model) rebuildQueryFormKeeping() {
 	m.qform.SetCarets(carets)
 	m.qform.FocusIndex(focus)
 	m.refreshQuerySuggestions()
-	if !m.editing {
+	if !m.editing || m.qbtn != "" {
 		m.qform.Blur()
 	}
 }
@@ -1828,6 +1830,7 @@ func (m *Model) openRes(tree *fga.ResNode, cut bool) {
 // and carets to the field with the same label and the context fields along. The
 // focus goes with its label too.
 func (m *Model) setQueryMode(i int) {
+	m.qbtn = ""
 	oldMode := queryModes[m.qmode]
 	var oldVals []string
 	var oldCarets []int
@@ -1950,7 +1953,7 @@ func (m *Model) enterQueryEdit() tea.Cmd {
 		m.status = "select a store first"
 		return nil
 	}
-	m.editing, m.resTyped = true, false
+	m.editing, m.resTyped, m.qbtn = true, false, ""
 	m.resFromAssert = false                           // under the fields, they now decide it
 	cmd := m.qform.FocusIndex(m.qform.FocusedIndex()) // the field last used
 	m.refreshQuerySuggestions()

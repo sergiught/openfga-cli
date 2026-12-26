@@ -71,6 +71,7 @@ func (m Model) resView() string {
 // queryLayout draws Tuple Queries, and names the body row its form starts on,
 // or -1 when no field is drawn. Clicks are matched against it.
 func (m Model) queryLayout() (body string, formTop int) {
+	m.answers.buttons = false
 	if m.storeID == "" {
 		return m.noStoreBody(), -1
 	}
@@ -283,7 +284,7 @@ func queriesPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
 func (m Model) pressQueryForm(h hit.Hit) (tea.Model, tea.Cmd) {
 	m.focus = shell.FocusPanel
 	var enter tea.Cmd
-	if !m.editing {
+	if !m.editing || m.qbtn != "" {
 		enter = m.enterQueryEdit()
 	}
 	at, before := m.fieldErrorAt()
@@ -313,6 +314,12 @@ func queriesWheel(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool) {
 // runAction names the action behind the Run button.
 const runAction = "Run the query"
 
+// whyAction and saveAction are what can be done with a check's answer.
+const (
+	whyAction  = "Why: show the resolution"
+	saveAction = "Save as assertion"
+)
+
 // queryActions are Tuple Queries': the form's own, and those of the resolution
 // tree while it is open.
 func queryActions() []action {
@@ -333,8 +340,8 @@ func queryActions() []action {
 		moveRows("↑↓ pgup/pgdn g/G", "scroll a long answer or the recent queries (pgup/pgdn while editing too)"),
 		moveRows("→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"),
 		moveRows("ctrl+w", "why, while editing"),
-		{key: "w", label: "why", name: "Why: show the resolution", words: "explain tree", help: [2]string{"w", "why: show the check resolution"}, run: onAnswer("w"), when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
-		{key: "a", label: "save assertion", run: onAnswer("a"), name: "Save as assertion", words: "add expect", help: [2]string{"a", "save the answer as an assertion"}, when: func(m Model) bool {
+		{key: "w", label: "why", name: whyAction, words: "explain tree", help: [2]string{"w", "why: show the check resolution"}, run: onAnswer("w"), when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
+		{key: "a", label: "save assertion", run: onAnswer("a"), name: saveAction, words: "add expect", help: [2]string{"a", "save the answer as an assertion"}, when: func(m Model) bool {
 			return queryForm(m) && m.queryWhyReady() && m.qmode == 0 && !m.assertionsWriting && m.queryPendingGen == 0
 		}},
 		{key: "H", label: "recent", name: "Recent queries", words: "history", help: [2]string{"H", "recent queries"}, when: queryForm, anywhere: hasStore},
@@ -391,7 +398,8 @@ func runQuery(m Model) (tea.Model, tea.Cmd) {
 
 // runButton is the query's Run button, which waits while a query is running.
 func (m Model) runButton() widget.Button {
-	return widget.Button{ID: "do:action:" + runAction, Label: "Run", Main: true, Disabled: m.queryPendingGen != 0}
+	id := "do:action:" + runAction
+	return widget.Button{ID: id, Label: "Run", Main: true, Disabled: m.queryPendingGen != 0, Focused: m.typingInQuery() && m.qbtn == id}
 }
 
 // buttonsMin is the rows the section needs before it gives one to Run; a

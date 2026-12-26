@@ -1115,9 +1115,10 @@ func TestQueryBodyUsesSubLabels(t *testing.T) {
 	// The mode strip's fill and the ALLOWED/DENIED status badge are painted on
 	// purpose.
 	raw = raw[strings.Index(raw, "\n"):]
-	// So is the Run button.
+	// So are the buttons.
 	raw = strings.Join(slices.DeleteFunc(strings.Split(raw, "\n"), func(l string) bool {
-		return strings.TrimSpace(stripANSIView(l)) == "Run"
+		label := strings.Join(strings.Fields(stripANSIView(l)), " ")
+		return label == "Run" || label == "Why Save assertion" || label == "Run Why Save assertion"
 	}), "\n")
 	if i := strings.Index(raw, "ALLOWED"); i >= 0 {
 		raw = raw[:strings.LastIndex(raw[:i], "\n")] + raw[i+strings.Index(raw[i:], "\n"):]

@@ -213,3 +213,109 @@ func TestLettersStayInTheFieldsUntilTheTreeLands(t *testing.T) {
 		assert.True(t, press(t, open, "w").editing, how)
 	}
 }
+
+// onButton presses tab until the button id has the keys, and says which had them
+// on the way.
+func onButton(t *testing.T, m Model, id, tab string) (Model, []string) {
+	t.Helper()
+	var passed []string
+	for range 12 {
+		seen(m)
+		m = press(t, m, tab)
+		if m.qbtn != "" {
+			passed = append(passed, m.qbtn)
+		}
+		if m.qbtn == id {
+			return m, passed
+		}
+	}
+	t.Fatalf("%s never had the keys, only %v", id, passed)
+	return m, nil
+}
+
+const (
+	whyID  = "do:action:Why: show the resolution"
+	saveID = "do:action:Save as assertion"
+)
+
+func TestCheckAnswerHasButtonsReachedWithTab(t *testing.T) {
+	for _, size := range [][2]int{{150, 42}, {100, 30}} {
+		from := func() Model {
+			m := inMode(t, size[0], size[1], "check", buttonQueries["check"]...)
+			m = press(t, press(t, m, "i"), "ctrl+s")
+			return reply(t, m, answerFor("check"))
+		}
+		m := from()
+		view := seen(m)
+		require.True(t, m.editing)
+		assert.Contains(t, view, "Save assertion", "%v", size)
+		assert.Subset(t, regionIDs(m), []string{runID, whyID, saveID}, "%v", size)
+
+		save, passed := onButton(t, m, saveID, "tab")
+		assert.Equal(t, []string{runID, whyID, saveID}, passed, "%v", size)
+		assert.True(t, save.editing)
+		assert.Contains(t, seen(save), "↵ press", "%v", size)
+		assert.Contains(t, seen(save), "esc done", "%v", size)
+		next := press(t, save, "tab")
+		assert.Empty(t, next.qbtn)
+		assert.Zero(t, next.qform.FocusedIndex())
+		back := press(t, next, "shift+tab")
+		assert.Equal(t, saveID, back.qbtn)
+		back, _ = onButton(t, back, runID, "shift+tab")
+		back = press(t, back, "shift+tab")
+		assert.Empty(t, back.qbtn)
+		assert.Equal(t, len(back.qform.Values())-1, back.qform.FocusedIndex())
+
+		for _, key := range []string{"enter", "space"} {
+			save, _ := onButton(t, from(), saveID, "tab")
+			saved := press(t, save, key)
+			assert.True(t, saved.assertionsWriting, "%v %s", size, key)
+			assert.True(t, saved.editing)
+			assert.Empty(t, saved.qbtn)
+
+			why, _ := onButton(t, from(), whyID, "tab")
+			asked := press(t, why, key)
+			assert.NotEqual(t, why.resGen, asked.resGen, "%v %s", size, key)
+			assert.True(t, asked.editing)
+
+			run, _ := onButton(t, from(), runID, "tab")
+			ran := press(t, run, key)
+			assert.NotZero(t, ran.queryPendingGen, "%v %s", size, key)
+			assert.True(t, ran.editing)
+		}
+
+		typed, _ := onButton(t, from(), saveID, "tab")
+		last := typed.qform.FocusedIndex()
+		typed = press(t, typed, "a")
+		assert.False(t, typed.assertionsWriting)
+		assert.Empty(t, typed.qbtn)
+		assert.Equal(t, last, typed.qform.FocusedIndex())
+
+		left, _ := onButton(t, from(), saveID, "tab")
+		assert.False(t, press(t, left, "esc").editing)
+
+		clicked := clickID(t, from(), saveID)
+		assert.True(t, clicked.assertionsWriting, "%v", size)
+		assert.True(t, clicked.editing)
+	}
+
+	// A list has nothing to press but Run.
+	m := askedFromField(t, "list-objects")
+	assert.NotContains(t, regionIDs(m), saveID)
+	assert.NotContains(t, regionIDs(m), whyID)
+}
+
+// Where the buttons do not fit, the footer still says how to save, and saves on
+// a click.
+func TestSaveIsInTheFooterWhereItsButtonDoesNotFit(t *testing.T) {
+	m := inMode(t, 150, 10, "check", buttonQueries["check"]...)
+	m = press(t, press(t, m, "i"), "ctrl+s")
+	m = reply(t, m, answerFor("check"))
+	view := seen(m)
+	require.NotContains(t, regionIDs(m), saveID)
+	assert.Contains(t, view, "ALLOWED")
+	assert.Contains(t, view, "a save assertion after esc")
+	clicked := clickID(t, m, "key:a")
+	assert.True(t, clicked.assertionsWriting)
+	assert.True(t, clicked.editing)
+}
