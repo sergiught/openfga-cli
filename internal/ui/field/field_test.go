@@ -309,22 +309,25 @@ func TestAResizeRewindowsALongValue(t *testing.T) {
 	}
 }
 
-// A tab shows as a space, so the words it separates stay apart, and Source
-// gives back the value as set until the user edits it.
-func TestAnAreaShowsATabAsASpaceAndGivesBackItsSource(t *testing.T) {
+// A tab shows as a space, so the words it separates stay apart, and is given
+// back as a tab, edited or not.
+func TestAnAreaShowsATabAsASpaceAndGivesItBack(t *testing.T) {
 	const when = "input.enabled\tand\tinput.admin"
 	f := NewForm(NewArea("When", ""), New("Name", ""))
 	f.Init()
 	f.SetValues([]string{when, "r\x1b[2J"})
-	if got := f.Values()[0]; got != "input.enabled and input.admin" {
-		t.Fatalf("value = %q, want the tabs shown as spaces", got)
+	if got := f.Values()[0]; got != when {
+		t.Fatalf("value = %q, want the tabs kept", got)
+	}
+	if got := ansi.Strip(f.View()); !strings.Contains(got, "input.enabled and input.admin") {
+		t.Fatalf("the tabs are not shown as spaces:\n%s", got)
 	}
 	if f.Source(0) != when || f.Source(1) != "r\x1b[2J" {
 		t.Fatalf("source = %q, %q; want the values as set", f.Source(0), f.Source(1))
 	}
 	f.SetCursor(0, 0)
 	f.Insert(0, "x")
-	if got := f.Source(0); got != "xinput.enabled and input.admin" {
+	if got := f.Source(0); got != "x"+when {
 		t.Fatalf("source = %q, want the edit", got)
 	}
 	// Undoing the edit gives the value as set back, not the text shown.

@@ -230,3 +230,25 @@ func TestAnAreaKeyCannotRewriteAMark(t *testing.T) {
 		})
 	}
 }
+
+// An area draws a loaded tab as a space and sends it back as the tab it was, so
+// opening and saving a value changes nothing.
+func TestAnAreaKeepsLoadedTabs(t *testing.T) {
+	const loaded = "a(\n\tb,\n\t\tc\td)"
+	f := NewForm(NewArea("Expression", ""))
+	f.SetWidth(60)
+	f.Init()
+	f.SetValues([]string{loaded})
+	view := ansi.Strip(f.View())
+	if !strings.Contains(view, "  c d)") || strings.ContainsAny(view, "\t\u1680") || strings.Contains(view, "<U+") {
+		t.Errorf("view:\n%s", view)
+	}
+	if got := f.Values()[0]; got != loaded {
+		t.Errorf("value = %q, want %q", got, loaded)
+	}
+	f.SetCursor(0, 0)
+	typed(f, "x")
+	if got := f.Values()[0]; got != "x"+loaded {
+		t.Errorf("value after typing = %q", got)
+	}
+}

@@ -44,6 +44,7 @@ type Field struct {
 	label         string
 	in            textinput.Model // kindText
 	area          textarea.Model  // kindArea
+	tabbed        bool            // the area holds tabStand for loaded tabs
 	on            bool            // kindToggle value
 	onLabel       string          // kindToggle labels for the two choices
 	offLabel      string
@@ -531,7 +532,11 @@ func (f *Field) value() string {
 		}
 		return f.options[f.sel]
 	case kindArea:
-		return f.unmarked(f.area.Value())
+		v := f.area.Value()
+		if f.tabbed {
+			v = strings.ReplaceAll(v, tabStand, "\t")
+		}
+		return f.unmarked(v)
 	}
 	return f.unmarked(f.in.Value())
 }
@@ -544,6 +549,10 @@ func (f *Field) unmarked(s string) string {
 	}
 	return style.Unmark(s)
 }
+
+// tabStand holds a loaded tab's place in an area, whose widget would turn the
+// tab into spaces. It counts as a space to word movement and is drawn as one.
+const tabStand = "\u1680"
 
 // sanitizeLines is style.SanitizeTerminal for each line of s: it keeps the
 // line breaks an area shows and drops every other control. A tab becomes a
@@ -571,6 +580,10 @@ func (f *Field) setValue(s string) {
 		return
 	case kindArea:
 		f.marked = style.HasHidden(s)
+		f.tabbed = strings.Contains(s, "\t") && !strings.Contains(s, tabStand)
+		if f.tabbed {
+			s = strings.ReplaceAll(s, "\t", tabStand)
+		}
 		f.area.SetValue(sanitizeLines(s))
 		f.caretToEdge()
 		return
@@ -735,7 +748,7 @@ func (f *Field) inputView(focused bool) string {
 		}
 		return f.textView()
 	case kindArea:
-		return f.area.View()
+		return strings.ReplaceAll(f.area.View(), tabStand, " ")
 	}
 	base := lipgloss.NewStyle()
 	if f.kind == kindSelect || f.inline {
