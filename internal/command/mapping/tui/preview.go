@@ -319,13 +319,6 @@ func (c *Preview) evaluationLines(w, rows int) string {
 			wrapText(sanitizeKeepingLines(Glyph(icons.I().Cross, c.p.EvalErr.Error())), w)))
 	}
 	head := len(out)
-	for _, op := range c.p.Filters {
-		for _, f := range op.Filters {
-			out = append(out, lipgloss.NewStyle().Foreground(style.Primary).Render(
-				wrapText(style.SanitizeTerminal(Glyph(icons.I().Change,
-					fmt.Sprintf("%-6s %s", f.Action, filterSummary(f)))), w)))
-		}
-	}
 	if line := c.unmatchedLine(w); line != "" {
 		out = append(out, style.Faint.Render(line))
 	}
@@ -336,22 +329,40 @@ func (c *Preview) evaluationLines(w, rows int) string {
 	if c.p.Evaluated && (c.p.OK() || c.p.OverBudget) {
 		out = append(out, budgetLine(c.p, w))
 	}
-	with := func(tuples []string) string {
-		return strings.Join(slices.Concat(out[:head], tuples, out[head:]), "\n")
+	// The rules' own tuples come first, then each filter operation's lines with
+	// the tuples it keeps or writes under them.
+	with := func(form goodForm) (string, bool) {
+		tuples, ok := c.tupleRows(w, c.p.Tuples, form)
+		if !ok {
+			return "", false
+		}
+		for _, op := range c.p.Filters {
+			for _, f := range op.Filters {
+				tuples = append(tuples, lipgloss.NewStyle().Foreground(style.Primary).Render(
+					wrapText(style.SanitizeTerminal(Glyph(icons.I().Change,
+						fmt.Sprintf("%-6s %s", f.Action, filterSummary(f)))), w)))
+			}
+			kept, ok := c.tupleRows(w, op.Tuples, form)
+			if !ok {
+				return "", false
+			}
+			tuples = append(tuples, kept...)
+		}
+		return strings.Join(slices.Concat(out[:head], tuples, out[head:]), "\n"), true
 	}
-	if len(out)+len(c.p.Tuples) == 0 {
+	if len(out)+len(c.p.Tuples)+len(c.p.Filters) == 0 {
 		return style.Faint.Render("no sample event yet")
 	}
 	// The drawings take at most half the pane, counting the section's header,
 	// so the file above them stays readable.
-	if tuples, ok := c.tupleRows(w, drawnTuple); ok && lipgloss.Height(with(tuples))+1 <= rows/2 {
-		return with(tuples)
+	if s, ok := with(drawnTuple); ok && lipgloss.Height(s)+1 <= rows/2 {
+		return s
 	}
-	tuples, ok := c.tupleRows(w, listedTuple)
+	s, ok := with(listedTuple)
 	if !ok {
-		tuples, _ = c.tupleRows(w, textTuple)
+		s, _ = with(textTuple)
 	}
-	return with(tuples)
+	return s
 }
 
 // unmatchedLine counts the rules whose when left the sample out, on one row
@@ -383,11 +394,11 @@ func (c *Preview) unmatchedLine(w int) string {
 // without cutting anything.
 type goodForm func(t language.Tuple, w int) (string, bool)
 
-// tupleRows is the sample's tuples in one form, in their order. It is false
-// when a tuple does not fit that form, so that they never mix.
-func (c *Preview) tupleRows(w int, form goodForm) ([]string, bool) {
+// tupleRows is ts in one form, in their order. It is false when a tuple does
+// not fit that form, so that they never mix.
+func (c *Preview) tupleRows(w int, ts []language.Tuple, form goodForm) ([]string, bool) {
 	var out []string
-	for _, t := range c.p.Tuples {
+	for _, t := range ts {
 		// A tuple FGA would refuse is not a good one, however cleanly it
 		// evaluated, and reads as text with its reason in every form.
 		if err := mapping.CheckTuple(t); err != nil {
