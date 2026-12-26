@@ -562,6 +562,18 @@ func centreIfFits(body string, width int) string {
 // whole (never past the left edge), or, for a box wider than the pane, with its
 // left edge aligned to the pane's.
 func rootScrollX(body string, width int) int {
+	lead, end, ok := topExtent(body)
+	switch {
+	case !ok:
+		return 0
+	case end-lead > width:
+		return lead
+	}
+	return max(min((lead+end)/2-width/2, lead), max(0, end-width))
+}
+
+// topExtent gives the columns the top row of body, the root box, spans.
+func topExtent(body string) (lead, end int, ok bool) {
 	var rows []string
 	for _, l := range strings.Split(body, "\n") {
 		if l = ansi.Strip(l); strings.TrimSpace(l) != "" {
@@ -569,15 +581,27 @@ func rootScrollX(body string, width int) int {
 		}
 	}
 	if len(rows) == 0 {
-		return 0
+		return 0, 0, false
 	}
 	extent := func(l string) (int, int) {
 		lead := len(l) - len(strings.TrimLeft(l, " "))
 		return ansi.StringWidth(l[:lead]), ansi.StringWidth(l[:len(strings.TrimRight(l, " "))])
 	}
-	lead, end := extent(rows[0])
-	if end-lead > width {
-		return lead
+	lead, end = extent(rows[0])
+	return lead, end, true
+}
+
+// openingX is the offset a tree opens at: on its root, moved aside as far as
+// the root stays whole when that brings the columns from..to into the pane too.
+func openingX(body string, width, from, to int) int {
+	x := rootScrollX(body, width)
+	lead, end, ok := topExtent(body)
+	if !ok || to <= from {
+		return x
 	}
-	return max(min((lead+end)/2-width/2, lead), max(0, end-width))
+	low, high := max(end-width, to-width, 0), min(lead, from)
+	if low > high {
+		return x
+	}
+	return min(max(x, low), high)
 }

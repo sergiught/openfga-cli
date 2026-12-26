@@ -429,13 +429,54 @@ func RenderResolution(root *ResNode, user, object, relation string) string {
 	if root == nil {
 		return ""
 	}
+	b := layout(root, user, object, relation)
+	c := newCanvas(b.subW+1, dboxHeight(b))
+	drawDTree(c, b, false)
+	return c.String()
+}
+
+// layout places the boxes of the resolution rooted at object#relation.
+func layout(root *ResNode, user, object, relation string) *dbox {
 	d := buildDisplay(root, user, object, relation)
 	sanitizeDisplay(d)
 	b := layoutDBox(d)
 	placeDBox(b, 0, 0)
-	c := newCanvas(b.subW+1, dboxHeight(b))
-	drawDTree(c, b, false)
-	return c.String()
+	return b
+}
+
+// ResolutionFocus gives the columns, in RenderResolution's drawing, of the box
+// that shows why the answer is what it is: the first that blocks or is missing,
+// or else the first at the end of the granting path. ok is false for none.
+func ResolutionFocus(root *ResNode, user, object, relation string) (from, to int, ok bool) {
+	if root == nil {
+		return 0, 0, false
+	}
+	var find func(b *dbox, want func(*dbox) bool) *dbox
+	find = func(b *dbox, want func(*dbox) bool) *dbox {
+		if want(b) {
+			return b
+		}
+		for _, k := range b.kids {
+			if found := find(k, want); found != nil {
+				return found
+			}
+		}
+		return nil
+	}
+	b := layout(root, user, object, relation)
+	at := find(b, func(b *dbox) bool { return b.node.blocks })
+	if at == nil {
+		at = find(b, func(b *dbox) bool { return b.node.missing })
+	}
+	if at == nil && root.Granted {
+		at = find(b, func(b *dbox) bool {
+			return b.node.lit && slices.ContainsFunc(b.node.items, func(i ditem) bool { return i.granted })
+		})
+	}
+	if at == nil {
+		return 0, 0, false
+	}
+	return at.x, at.x + at.boxW, true
 }
 
 func sanitizeDisplay(n *dispNode) {

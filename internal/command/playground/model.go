@@ -628,8 +628,9 @@ type Model struct {
 	// matching assertOneMsg write m.result, which an inline run never does.
 	resFromAssert bool
 	assertExplain bool
-	resPathOnly   bool // collapse to just the granting branch (ACL path) vs full tree
-	resCut        bool // not every branch of resTree was checked
+	resPathOnly   bool   // collapse to just the granting branch (ACL path) vs full tree
+	resCut        bool   // not every branch of resTree was checked
+	resFocus      [2]int // columns of the tree's box that shows why, 0 0 for none
 
 	// full-panel form takeover
 	formKind      formKind
@@ -1370,7 +1371,7 @@ func (m *Model) resize() {
 			// A tree too wide for both sizes is laid out as before: a reader who
 			// panned it away from its root keeps their place.
 			x := before.XOffset()
-			before.SetXOffset(rootScrollX(before.GetContent(), before.Width()))
+			before.SetXOffset(openingX(before.GetContent(), before.Width(), m.resFocus[0], m.resFocus[1]))
 			if x != before.XOffset() && m.resVP.GetContent() == before.GetContent() {
 				m.resVP.SetXOffset(x)
 			}
@@ -1434,12 +1435,17 @@ func (m *Model) refreshResVP() {
 	if tree != nil {
 		body = fga.RenderResolution(tree, user, object, relation)
 	}
+	m.resFocus = [2]int{}
+	if tree != nil {
+		m.resFocus[0], m.resFocus[1], _ = fga.ResolutionFocus(tree, user, object, relation)
+	}
 	body = centreIfFits(body, m.resVP.Width())
 	m.resVP.SetContent(body)
 	// A tree wider than the pane starts left-aligned (nothing clipped at column
 	// 0) unless that would hide the root, the box the reader looks for first:
-	// then it opens scrolled to the root. A narrower tree is centred instead.
-	m.resVP.SetXOffset(rootScrollX(body, m.resVP.Width()))
+	// then it opens scrolled to the root, and toward the branch that decided as
+	// far as the root allows. A narrower tree is centred instead.
+	m.resVP.SetXOffset(openingX(body, m.resVP.Width(), m.resFocus[0], m.resFocus[1]))
 }
 
 // --- list population ---
