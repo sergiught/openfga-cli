@@ -106,18 +106,21 @@ func TestAServerThatFlapsIsNotReloadedInALoop(t *testing.T) {
 func TestHealingKeepsTheFilterAndTheRowChosen(t *testing.T) {
 	s := newLoadServer(t)
 	m := reload(t, s.model(t, 110, 32), secTuples)
-	m.section = secTuples
 	m.tuplesList.Model.SetFilterText("road")
+	m.tuplesList.Model.Select(1)
 	s.mode.Store("500")
-	m = reload(t, m, secStores)
+	m = reload(t, m, secTuples)
 	s.mode.Store("ok")
-	m.section = secTuples
 	m, healed := feedLoad(m, loadCmd(m, secChanges)())
-	for _, msg := range healed {
-		m, _ = feedLoad(m, msg)
+	if len(healed) != 1 {
+		t.Fatalf("reloads = %d, want the tuples': %T", len(healed), healed)
 	}
+	m, _ = feedLoad(m, healed[0])
 	if got := m.tuplesList.Model.FilterValue(); got != "road" {
 		t.Errorf("filter = %q", got)
+	}
+	if k, ok := m.selectedTuple(); !ok || k.Object != "document:roadtrip" {
+		t.Errorf("row = %q", k.Object)
 	}
 }
 

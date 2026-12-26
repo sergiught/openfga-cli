@@ -96,7 +96,7 @@ func newLoadServer(t *testing.T) *loadServer {
 		case strings.HasSuffix(p, "/authorization-models") && mode != "nomodel":
 			body = `{"authorization_models":[{"id":"` + loadStoreID + `","schema_version":"1.1","type_definitions":[{"type":"user"}]}]}`
 		case strings.HasSuffix(p, "/read"):
-			body = `{"tuples":[{"key":{"user":"user:anne","relation":"owner","object":"document:roadmap"}}]}`
+			body = `{"tuples":[{"key":{"user":"user:anne","relation":"owner","object":"document:roadmap"}},{"key":{"user":"user:bob","relation":"owner","object":"document:roadtrip"}}]}`
 		}
 		_, _ = io.WriteString(w, body)
 	}))
