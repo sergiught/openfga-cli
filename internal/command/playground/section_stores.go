@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/style"
@@ -110,11 +111,24 @@ func storesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "d":
 		if it, ok := m.storesList.Selected(); ok && it.Index < len(m.stores) {
 			s := m.stores[it.Index]
+			// The profile stands beside the name: a title that long would wrap
+			// and leave no room for either in a short window.
+			where := ""
+			if m.profile != "" {
+				where = " on " + m.profile
+			}
+			// Two rows for the name and the profile leave two for the warning
+			// in the shortest window that shows both.
+			w, _ := m.sh.DialogSize()
+			name := s.Name
+			for n := len([]rune(name)) - 1; n > 8 && strings.Count(ansi.Wrap(name+where, w, ""), "\n") > 1; n-- {
+				name = elideMiddle(s.Name, n)
+			}
 			question := &confirmAction{
-				title:   "Delete this store" + m.onProfile(),
+				title:   "Delete this store?",
 				action:  "Delete store",
-				subject: s.Name,
-				detail:  "Its models, tuples and assertions are gone for good.",
+				subject: name + where,
+				detail:  "Gone for good: its models, tuples and assertions.",
 				require: s.ID,
 			}
 			question.run = func(m *Model) tea.Cmd {

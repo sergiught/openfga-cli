@@ -1352,7 +1352,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if paste, ok := msg.(tea.PasteMsg); ok && m.confirm != nil {
 			if m.confirm.require != "" {
 				m.confirm.input += strings.TrimSpace(paste.Content)
-				m.confirm.scrolled = false
+				m.confirm.scrolled, m.confirm.typed = false, true
 			}
 			return m, nil
 		}
@@ -1612,14 +1612,14 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 				runes := []rune(m.confirm.input)
 				if len(runes) > 0 {
 					m.confirm.input = string(runes[:len(runes)-1])
-					m.confirm.scrolled = false
+					m.confirm.scrolled, m.confirm.typed = false, true
 				}
 			case "up", "down", "pgup", "pgdown", "home", "end":
 				m.scrollMessageDialog(msg.String())
 			default:
 				if text := msg.Key().Text; text != "" {
 					m.confirm.input += text
-					m.confirm.scrolled = false
+					m.confirm.scrolled, m.confirm.typed = false, true
 				}
 			}
 			return m, nil

@@ -213,8 +213,10 @@ func TestTypedConfirmQuestionStaysOnScreen(t *testing.T) {
 		if !strings.Contains(got, "Delete this store?") {
 			t.Errorf("%dx%d: the question is not on screen:\n%s", sz[0], sz[1], got)
 		}
-		if !inputRowShown(got, "store-1") {
-			t.Errorf("%dx%d: no input row:\n%s", sz[0], sz[1], got)
+		// A short box opens on what would be deleted; typing brings the input.
+		m = press(t, m, "s")
+		if typed := ansi.Strip(m.viewString()); !inputRowShown(typed, "s") {
+			t.Errorf("%dx%d: no input row:\n%s", sz[0], sz[1], typed)
 		}
 		_, body := m.dialogContent()
 		if strings.Contains(ansi.Strip(body), "Delete this store") {

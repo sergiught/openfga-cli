@@ -327,7 +327,7 @@ func TestDeleteQuestionsNameTheStoreAndTheProfile(t *testing.T) {
 		sec  section
 		want string
 	}{
-		{secStores, "Delete this store on production?"},
+		{secStores, "Delete this store?"},
 		{secTuples, "Delete this tuple from demo on production?"},
 		{secAssertions, "Delete this assertion from demo on production?"},
 	} {
@@ -337,6 +337,51 @@ func TestDeleteQuestionsNameTheStoreAndTheProfile(t *testing.T) {
 		m = press(t, m, "d")
 		if view := words(m.View().Content); !strings.Contains(view, c.want) || strings.Contains(view, "\u200b") {
 			t.Errorf("%s: view does not ask %q: %s", sectionNames[c.sec], c.want, view)
+		}
+	}
+}
+
+// insideFrame is what stands inside the dialog's frame, without any space.
+func insideFrame(view string) string {
+	var out strings.Builder
+	for _, l := range strings.Split(ansi.Strip(view), "\n") {
+		if first, last := strings.Index(l, "│"), strings.LastIndex(l, "│"); first >= 0 && last > first {
+			out.WriteString(strings.Join(strings.Fields(l[first+len("│"):last]), ""))
+		}
+	}
+	return out.String()
+}
+
+// A delete that cannot be undone shows what it deletes before anything else.
+func TestStoreDeleteQuestionOpensOnTheNameAndTheProfile(t *testing.T) {
+	const id = "01HAAAAAAAAAAAAAAAAAAAAAAA"
+	for _, name := range []string{"demo", "acme-customer-portal-authorization-staging-europe-west-000001"} {
+		for _, sz := range [][2]int{{40, 12}, {80, 24}} {
+			t.Run(itoa(sz[0])+"x"+itoa(sz[1])+" "+name, func(t *testing.T) {
+				m := openStore(t, secStores)
+				m.storeID, m.profile = id, "production-eu-west"
+				m.stores = []openfga.Store{{ID: id, Name: name}}
+				m.populateStores()
+				m, _ = send(t, m, tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+				m = press(t, m, "d")
+				// A long name wraps, so compare the box alone, without spaces.
+				shown := insideFrame(m.viewString())
+				// Short of room a long name loses its middle, never its ends.
+				wants := []string{"Deletethisstore?", name[len(name)-4:] + "onproduction-eu-west", "Goneforgood", name[:4]}
+				if sz[0] >= 80 {
+					wants = append(wants, name+"onproduction-eu-west")
+				}
+				for _, want := range wants {
+					if !strings.Contains(shown, want) {
+						t.Errorf("the opening view does not show %q:\n%s", want, plainView(m))
+					}
+				}
+				// Typing brings the answer into view.
+				m = press(t, m, "0")
+				if !inputRowShown(ansi.Strip(m.viewString()), "0") {
+					t.Errorf("what is typed is not shown:\n%s", plainView(m))
+				}
+			})
 		}
 	}
 }

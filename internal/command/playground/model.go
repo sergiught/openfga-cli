@@ -257,6 +257,7 @@ type confirmAction struct {
 	// confirm's opening on its prompt.
 	scroll   int
 	scrolled bool
+	typed    bool // something was typed or erased, so the input stays in view
 }
 
 // verb is the button that says yes.
@@ -1586,6 +1587,16 @@ func midElide(id string) string {
 		return id
 	}
 	return string(r[:6]) + "…" + string(r[len(r)-4:])
+}
+
+// elideMiddle shortens a name to n runes, keeping both of its ends.
+func elideMiddle(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n || n < 3 {
+		return s
+	}
+	head := n / 2
+	return string(r[:head]) + "…" + string(r[len(r)-(n-1-head):])
 }
 
 // refreshStoreRows re-lays the Stores rows for the current pane width, keeping

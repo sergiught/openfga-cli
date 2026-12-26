@@ -52,8 +52,9 @@ func confirmCursor(c *confirmAction) string {
 }
 
 // dialogScrollOffset is how far the open error or confirm dialog is scrolled.
-// A typed-ID confirm that has not been scrolled yet opens on its prompt, so
-// what to type and where is on screen even when the box has a single body row.
+// A typed-ID confirm opens at its top; once something is typed, and until the
+// user scrolls, the input row stays on screen even when the box has a single
+// body row.
 func (m Model) dialogScrollOffset() int {
 	switch {
 	case m.formErr != "":
@@ -62,8 +63,13 @@ func (m Model) dialogScrollOffset() int {
 		return 0
 	case m.confirm != nil:
 		c := m.confirm
+		// Before anything is typed, what would be deleted comes first: a short
+		// window must not open past it, on the input.
+		if c.require != "" && !c.typed && !c.scrolled {
+			return 0
+		}
 		if c.require != "" && !c.scrolled {
-			// Open with the input row last in view: with room for two rows the
+			// The input row is last in view: with room for two rows the
 			// prompt shows above it, with one the input alone shows progress.
 			w, _ := m.sh.DialogSize()
 			_, body := m.dialogContent()
