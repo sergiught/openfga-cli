@@ -16,7 +16,14 @@ import (
 // above the reason the engine gives.
 func whyFailed(a modeltest.AssertionResult) string {
 	var buf bytes.Buffer
-	modeltest.RenderExplainMarked(&buf, a, func(result bool) string {
+	modeltest.RenderExplainMarked(&buf, a, func(result, takesAway bool) string {
+		// What a "but not" takes away grants nothing, so it is not "allowed".
+		switch {
+		case takesAway && result:
+			return style.Failure.Render("blocks")
+		case takesAway:
+			return style.Faint.Render("doesn't block")
+		}
 		if result {
 			return style.Success.Render(saidAs(result))
 		}
