@@ -361,7 +361,7 @@ func queryActions() []action {
 		}},
 		{key: "H", label: "recent", name: "Recent queries", words: "history", help: [2]string{"H", "recent queries"}, when: queryFormWithStore, anywhere: hasStore},
 		{key: "ctrl+o", label: "request", name: "Open the answer's request", words: "api log http curl", help: [2]string{"ctrl+o", "open the answer's request in API Logs"}, run: openAnswerRequest, when: func(m Model) bool { return queryForm(m) && m.answerHasRequest() }},
-		{key: "]", label: "mode", name: "Next query mode", words: "check expand list", help: [2]string{"[ ]  m", "previous / next query mode (not while editing)"}, panelKey: true, when: queryFormWithStore},
+		{key: "m", label: "mode", name: "Next query mode", words: "check expand list", help: [2]string{"[ ]  m", "previous / next query mode (not while editing)"}, panelKey: true, when: queryFormWithStore},
 		{shown: "↑↓←→", label: "scroll", help: [2]string{"↑↓←→ pgup/pgdn", "scroll"}, when: func(m Model) bool { return treeOpen(m) && (graphTall(m.resVP) || graphWide(m.resVP)) }},
 		{key: "w", label: "close", name: "Close the tree", quiet: true, help: [2]string{"w", "close the tree"}, run: onAnswer("w"), when: treeOpen},
 		{key: "p", label: "granting path", name: "Show the granting path only", help: [2]string{"p", "full tree / granting path"}, run: onAnswer("p"), when: func(m Model) bool { return treeOpen(m) && !m.resPathOnly }},

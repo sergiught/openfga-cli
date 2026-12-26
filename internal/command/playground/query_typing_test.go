@@ -54,6 +54,18 @@ func TestTypingAfterAnAnswerGoesIntoTheFields(t *testing.T) {
 	}
 }
 
+func TestTheModeActionIsNotTypedIntoAField(t *testing.T) {
+	for _, typed := range []string{"", "user:an"} {
+		m := inMode(t, 150, 42, "check")
+		m = fieldType(t, press(t, m, "i"), typed)
+		require.True(t, m.caretDrawn())
+		held := m.qform.Values()[0]
+		m, _ = pickPalette(t, press(t, m, "ctrl+k"), "Next query mode")
+		assert.Equal(t, "list-objects", queryModes[m.qmode])
+		assert.Equal(t, held, m.qform.Values()[0])
+	}
+}
+
 func TestARunFreesTheLetterKeys(t *testing.T) {
 	free := func() Model {
 		m := askedFromField(t, "check")
@@ -61,7 +73,7 @@ func TestARunFreesTheLetterKeys(t *testing.T) {
 		return m
 	}
 	view := seen(free())
-	for _, hint := range []string{"w why", "a save assertion", "y copy", "H recent", "mode"} {
+	for _, hint := range []string{"w why", "a save assertion", "y copy", "H recent", "m mode"} {
 		assert.Contains(t, view, hint)
 	}
 	assert.Equal(t, formWriteAssertion, press(t, free(), "a").formKind)
