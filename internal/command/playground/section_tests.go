@@ -126,7 +126,7 @@ func testsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 	if m.wb.running {
 		switch key {
-		case "a", "n", "e", "t", "T", "c", "v", "up", "k", "down", "j", "enter", "space", "d":
+		case "a", "n", "e", "t", "T", "c", "v", "up", "k", "down", "j", "ctrl+d", "ctrl+u", "enter", "space", "d":
 			return m, m.wbStatus(toast.Info, "tests running…")
 		}
 	}
@@ -137,6 +137,14 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 			m.scrollCoverage(rows)
 			return m, nil
 		}
+		switch key {
+		case "ctrl+d":
+			m.scrollCoverage(max(h/2, 1))
+			return m, nil
+		case "ctrl+u":
+			m.scrollCoverage(-max(h/2, 1))
+			return m, nil
+		}
 		// These act on the selected row, which it hides.
 		switch key {
 		case "enter", "space", "T", "e", "d":
@@ -144,7 +152,7 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 		}
 	}
 	switch key {
-	case "up", "k", "down", "j", "pgdown", "pgup", "home", "g", "end", "G", "enter", "space":
+	case "up", "k", "down", "j", "pgdown", "pgup", "home", "g", "end", "G", "ctrl+d", "ctrl+u", "enter", "space":
 		m.treeView().free = false
 	}
 	switch key {
@@ -183,6 +191,14 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 	case "pgdown", "pgup", "home", "g", "end", "G":
 		_, h := m.contentSize()
 		m.wb.treeSel = listJump(key, m.wb.treeSel, len(m.wbVisibleNodes()), h-2)
+		m.clampWbTreeSel()
+	case "ctrl+d", "ctrl+u":
+		_, h := m.contentSize()
+		half := max((h-2)/2, 1)
+		if key == "ctrl+u" {
+			half = -half
+		}
+		m.wb.treeSel += half
 		m.clampWbTreeSel()
 	case "up", "k":
 		m.wb.treeSel--
