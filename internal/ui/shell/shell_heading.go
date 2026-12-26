@@ -16,6 +16,10 @@ import (
 // SetMain sets the main pane title and body.
 func (s *Shell) SetMain(title, body string) { s.mainTitle, s.mainBody = title, body }
 
+// SetMainCrumb makes the first place in the title where text stands take a
+// press, as the region id; "" for none. It holds until the next call.
+func (s *Shell) SetMainCrumb(text, id string) { s.crumb, s.crumbID = text, id }
+
 // SetMainSubtitle sets faint text after the main title, dropped whole when it
 // does not fit. The default, "", draws nothing.
 func (s *Shell) SetMainSubtitle(sub string) { s.mainSub = sub }
@@ -85,6 +89,21 @@ func (s *Shell) renderHeading(w int) []string {
 	name := func(title string) string { return st.Render(title) }
 	if s.focus == FocusPanel && style.Active.Name != "mono" {
 		name = style.Gradient
+	}
+
+	// The mark goes around the drawn text: inside it, the colouring of the
+	// title would cut the mark apart.
+	drawn := name
+	name = func(title string) string {
+		before, after, ok := strings.Cut(title, s.crumb)
+		if s.crumb == "" || !ok {
+			return drawn(title)
+		}
+		out := hit.Mark(s.crumbID, drawn(s.crumb)) + drawn(after)
+		if before != "" {
+			out = drawn(before) + out
+		}
+		return out
 	}
 
 	head, _ := s.titleRow(s.mainTitle, name, w)

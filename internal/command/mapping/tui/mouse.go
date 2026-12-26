@@ -261,6 +261,15 @@ func (w *workspace) act(m tea.MouseClickMsg, h hit.Hit) tea.Cmd {
 		if err != nil || i < 0 || i >= int(paneCount) {
 			return nil
 		}
+		// A press on the section already open goes back to its list.
+		if p := pane(i); p == w.active && !w.paneHidden() {
+			w.focus = shell.FocusPanel
+			cmd, out := w.stacks[p].Root()
+			issued := w.tag(p, cmd)
+			settled := w.settle(p, out)
+			w.follow()
+			return tea.Batch(issued, settled)
+		}
 		return w.show(pane(i))
 	}
 	switch h.ID {

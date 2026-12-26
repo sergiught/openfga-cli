@@ -22,7 +22,7 @@ func TestARecipesParagraphsStayApart(t *testing.T) {
 		if e.Type != "user.updated" {
 			continue
 		}
-		v := spaced(plain((&recipeView{e: e}).body(100)))
+		v := spaced(plain(newRecipeView(loadedWs(t, explainSrc).w.sess, e).body(100)))
 		if strings.Contains(v, "everywhere.If") {
 			t.Errorf("the paragraphs ran together:\n%s", v)
 		}

@@ -178,6 +178,17 @@ func (st *Stack) settle(out *Outcome) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+// Root closes all but the root, unless the top holds text being typed, and
+// returns like Update.
+func (st *Stack) Root() (tea.Cmd, Outcome) {
+	if len(st.items) == 1 || st.Typing() {
+		return nil, Outcome{}
+	}
+	st.items = st.items[:1]
+	st.gen++
+	return st.Resume()
+}
+
 // push opens c on top of the stack from outside, as an openMsg posted from
 // inside would, and returns c's Init when it has one.
 func (st *Stack) push(c component) tea.Cmd {

@@ -48,6 +48,12 @@ func (w *workspace) View() string {
 	w.sh.SetPanel(nil)
 	panel := w.sidePanel() // before the pane: it takes columns from it
 	w.sh.SetMain(w.mainTitle(), w.mainBody())
+	// Inside a section, its name in the breadcrumb is the way back up.
+	crumb := ""
+	if w.behind(w.active).Depth() > 1 {
+		crumb = paneNames[w.active]
+	}
+	w.sh.SetMainCrumb(crumb, "nav:"+strconv.Itoa(int(w.active)))
 	beside, _ := w.subtitle()
 	w.sh.SetMainSubtitle(beside)
 	w.sh.SetMainFilter(nil)
