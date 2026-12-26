@@ -193,8 +193,12 @@ func (s *Session) Save() error {
 	if err := s.save(); err != nil {
 		// The user chose to keep these changes: Close must not delete them.
 		s.keepScratch()
-		return fmt.Errorf("%w\nyour changes are kept in %s: copy it to %s, or set OPENFGA_PLAYGROUND_DB to it next time",
-			err, s.scratchDB, s.savedPath)
+		advice := "copy it to " + s.savedPath + ", or set OPENFGA_PLAYGROUND_DB to it next time"
+		if hasLog(s.savedPath) {
+			// The old log would go into a file copied beside it.
+			advice = "set OPENFGA_PLAYGROUND_DB to it next time"
+		}
+		return fmt.Errorf("%w\nyour changes are kept in %s: %s", err, s.scratchDB, advice)
 	}
 	s.closed = true
 	// Removed before unlocked: a start in between would keep the work again.
@@ -237,7 +241,62 @@ func (s *Session) save() error {
 	if !bytes.Equal(cur, s.savedState) {
 		return fmt.Errorf("%s was saved by another playground session since this one started; not overwriting it", s.savedPath)
 	}
-	return copyAtomic(s.scratchDB, s.savedPath)
+	return s.replaceSaved()
+}
+
+// replaceSaved puts the scratch database in savedPath's place. SQLite would put
+// the pages of an old write-ahead log into the new file, so the log goes first.
+// In this order a crash at any point leaves the whole old database at savedPath,
+// or the whole new one:
+//
+//  1. A copy of the old database with its log folded in replaces it. The log
+//     still beside it changes nothing: the file has its pages already.
+//  2. The log is removed.
+//  3. The new database replaces the old one.
+//
+// Until all are done the new one is in the scratch folder too, where a later run
+// finds it.
+func (s *Session) replaceSaved() error {
+	dir := filepath.Dir(s.savedPath)
+	if hasLog(s.savedPath) {
+		old := filepath.Join(s.scratch, oldFile)
+		_, found, err := loadSaved(s.savedPath, old)
+		if err != nil {
+			return fmt.Errorf("read saved playground: %w", err)
+		}
+		if found {
+			err = checkpointWAL(old)
+			if err == nil {
+				err = copyAtomic(old, s.savedPath)
+			}
+			// Nothing can open a damaged one, with its log or without.
+			if err != nil && !damaged(err) {
+				return err
+			}
+			syncDir(dir)
+		}
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if err := os.Remove(s.savedPath + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove the old write-ahead log: %w", err)
+		}
+	}
+	syncDir(dir)
+	if err := copyAtomic(s.scratchDB, s.savedPath); err != nil {
+		return err
+	}
+	syncDir(dir)
+	return nil
+}
+
+// syncDir puts the renames and removals so far in dir on disk, where the system
+// can, so that a power cut does not keep a later one without them. A variable so
+// that a test can look at the folder after each step of a save.
+var syncDir = func(dir string) {
+	if d, err := os.Open(dir); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
 }
 
 // loadSaved hashes the saved playground at path with its write-ahead log and,
@@ -349,8 +408,7 @@ func (s *Session) shutdown() error {
 // the last SQLite connection normally folds and deletes it; if one is left
 // behind, fold it explicitly, and fail rather than save an incomplete file.
 func checkpointWAL(dbPath string) error {
-	wal := dbPath + "-wal"
-	if fi, err := os.Stat(wal); err != nil || fi.Size() == 0 {
+	if !hasLog(dbPath) {
 		return nil
 	}
 	db, err := sql.Open("sqlite", dbPath)
@@ -364,10 +422,16 @@ func checkpointWAL(dbPath string) error {
 	if err != nil {
 		return fmt.Errorf("checkpoint playground database: %w", err)
 	}
-	if fi, err := os.Stat(wal); err == nil && fi.Size() > 0 {
+	if hasLog(dbPath) {
 		return errors.New("checkpoint playground database: write-ahead log still has content")
 	}
 	return nil
+}
+
+// hasLog reports whether a write-ahead log with content lies beside dbPath.
+func hasLog(dbPath string) bool {
+	fi, err := os.Stat(dbPath + "-wal")
+	return err == nil && fi.Size() > 0
 }
 
 // copyAtomic stages src next to dst and renames it into place (0o600), so dst

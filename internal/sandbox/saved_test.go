@@ -6,6 +6,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -121,11 +123,126 @@ func TestASaveRefusesFilesThatChangedSinceTheStart(t *testing.T) {
 				t.Errorf("%s, reset=%v: saved over it", name, reset)
 				continue
 			}
+			// The log is still there, and would go into a file copied over the old one.
+			if strings.Contains(err.Error(), "copy it to") {
+				t.Errorf("%s, reset=%v: advises a copy beside the old log: %v", name, reset, err)
+			}
 			got := folder(t, db)
 			delete(got, "playground.db.lock")
 			if !sameFiles(got, want) {
 				t.Errorf("%s, reset=%v: the files changed", name, reset)
 			}
 		}
+	}
+}
+
+// A crash can stop a save after any of its steps. What lies at the saved path
+// then must be the old database with its last changes, or the new one, and the
+// new one must still be somewhere.
+func TestASaveStoppedAtAnyStepLosesNothing(t *testing.T) {
+	db := withLog(t)
+	s := startSession(t, Options{SavedPath: db, Reset: true})
+	createStore(t, s, "new")
+
+	var states []string
+	sync := syncDir
+	t.Cleanup(func() { syncDir = sync })
+	syncDir = func(dir string) {
+		sync(dir)
+		if _, err := os.Stat(s.scratchDB); err != nil {
+			t.Errorf("step %d: the scratch copy is gone: %v", len(states)+1, err)
+		}
+		state := t.TempDir()
+		for name, content := range folder(t, db) {
+			if err := os.WriteFile(filepath.Join(state, name), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		states = append(states, filepath.Join(state, "playground.db"))
+	}
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	var seen []string
+	for i, state := range states {
+		stores := storeIDs(t, startSession(t, Options{SavedPath: state}))
+		_, old := stores["mine"]
+		_, now := stores["new"]
+		_, err := os.Stat(state + "-wal")
+		switch log := err == nil; {
+		case old && !now && log:
+			seen = append(seen, "old and log")
+		case old && !now:
+			seen = append(seen, "old")
+		case now && !old && !log:
+			seen = append(seen, "new")
+		default:
+			t.Errorf("after step %d: old store %v, new store %v, old log %v", i+1, old, now, log)
+		}
+	}
+	if want := []string{"old and log", "old", "new"}; !slices.Equal(seen, want) {
+		t.Errorf("steps = %q, want %q", seen, want)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, err := os.Stat(db + suffix); !os.IsNotExist(err) {
+			t.Errorf("%s is still there: %v", suffix, err)
+		}
+	}
+}
+
+func TestASaveKeepsTheChangesFromTheLog(t *testing.T) {
+	db := withLog(t)
+	s := startSession(t, Options{SavedPath: db})
+	createStore(t, s, "new")
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	stores := storeIDs(t, startSession(t, Options{SavedPath: db}))
+	for _, name := range []string{"mine", "new"} {
+		if _, ok := stores[name]; !ok {
+			t.Errorf("%q is not in the save", name)
+		}
+	}
+	if _, err := os.Stat(db + "-wal"); !os.IsNotExist(err) {
+		t.Errorf("the old log is still there: %v", err)
+	}
+}
+
+// The way out of any bad save: start over, change something, keep it.
+func TestAResetCanBeSavedOverBadFiles(t *testing.T) {
+	garbage := []byte(strings.Repeat("not a database ", 1000))
+	bad := map[string]func(t *testing.T, db string){
+		"damaged database": func(t *testing.T, db string) {
+			if err := os.WriteFile(db, garbage, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"damaged log": func(t *testing.T, db string) {
+			if err := os.WriteFile(db+"-wal", garbage, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"log without a database": func(t *testing.T, db string) {
+			if err := os.Remove(db); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"read-only files": func(t *testing.T, db string) { chmod(t, 0o400, db, db+"-wal", db+"-shm") },
+	}
+	for name, spoil := range bad {
+		t.Run(name, func(t *testing.T) {
+			db := withLog(t)
+			spoil(t, db)
+			s := startSession(t, Options{SavedPath: db, Reset: true})
+			createStore(t, s, "new")
+			if err := s.Save(); err != nil {
+				t.Fatal(err)
+			}
+			stores := storeIDs(t, startSession(t, Options{SavedPath: db}))
+			if _, ok := stores["new"]; !ok || len(stores) != 8 {
+				t.Fatalf("the save has %d stores, new: %v", len(stores), ok)
+			}
+		})
 	}
 }

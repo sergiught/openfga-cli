@@ -18,6 +18,8 @@ const (
 	// dirtyFile is made by the first change to the scratch database. It holds
 	// the session's save path and a newline.
 	dirtyFile = "dirty"
+	// oldFile is a save's copy of the database it replaces.
+	oldFile = "old.db"
 )
 
 // RemoveDead removes the scratch folders under root that killed playgrounds left
@@ -112,7 +114,8 @@ func onlyOurs(dir string) bool {
 		case rel == samplesDir || strings.HasPrefix(rel, samplesDir+"/"):
 			ok = ok && isSample(p, path.Clean(rel), d)
 		case d.Type().IsRegular() && (rel == ownerFile || rel == dirtyFile || rel == "playground.db" ||
-			rel == "playground.db-wal" || rel == "playground.db-shm" || rel == "playground.db-journal"):
+			rel == "playground.db-wal" || rel == "playground.db-shm" || rel == "playground.db-journal" ||
+			rel == oldFile || rel == oldFile+"-wal" || rel == oldFile+"-shm"):
 		default:
 			ok = false
 		}

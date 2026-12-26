@@ -20,7 +20,7 @@ func deadScratch(t *testing.T, root, name string) string {
 	if _, err := ExtractSamples(filepath.Join(dir, "samples")); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{ownerFile, "playground.db", "playground.db-wal", "playground.db-shm"} {
+	for _, f := range []string{ownerFile, "playground.db", "playground.db-wal", "playground.db-shm", "old.db", "old.db-wal", "old.db-shm"} {
 		if err := os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
