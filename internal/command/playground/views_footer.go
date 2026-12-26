@@ -158,7 +158,12 @@ func (m Model) sectionKeys() []string {
 		keys = append([]string{"r try again"}, keys...)
 	}
 	if m.shownRows() > 0 && m.escStops() {
-		keys = append([]string{"esc stop"}, keys...)
+		stop := "esc stop"
+		// A narrow row has no room for waitNote, so the key says what it stops.
+		if m.width < 60 && m.waitNote() != "" {
+			stop += " waiting"
+		}
+		keys = append([]string{stop}, keys...)
 	}
 	return keys
 }

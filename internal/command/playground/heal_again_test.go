@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/sergiught/go-openfga/openfga"
@@ -74,6 +75,24 @@ func TestAnOutageThatStartsWhileHealingIsHealedToo(t *testing.T) {
 				t.Errorf("the next success loads %d sections, want %d", len(loads), c.some)
 			}
 		})
+	}
+}
+
+// At 40 columns the status row has no room for how long it has waited, so the
+// key says what it stops.
+func TestANarrowFooterSaysWhatEscStops(t *testing.T) {
+	for _, outage := range []bool{false, true} {
+		s := newLoadServer(t)
+		m := reload(t, s.model(t, 40, 24), secTuples)
+		now := time.Now()
+		m.clock.SetNow(func() time.Time { return now })
+		tm, _ := m.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+		m = tm.(Model)
+		m.outage = outage
+		now = now.Add(8 * time.Second)
+		if got := screenText(m); !strings.Contains(got, "esc stop waiting") {
+			t.Errorf("outage %v: %s", outage, got)
+		}
 	}
 }
 
