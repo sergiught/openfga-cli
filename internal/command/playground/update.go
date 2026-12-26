@@ -1044,10 +1044,14 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if undo && !worthRetrying(msg.err) {
 				m.forgetDelete()
 			}
-			if undo && tupleExists(msg.err) {
+			// The list is not what the store holds: say how, and read it again.
+			if said := refusedAsStale(msg, undo); said != "" {
 				m.heard(msg.err)
 				m.status = ""
-				return m, m.toasts.Push(toast.Error, "undo: tuple "+fga.FormatTuple(msg.key)+" already exists")
+				m.dropOverview(msg.origin.storeID)
+				m.dropAnswers()
+				cmd := tea.Batch(m.toasts.Push(toast.Error, said), m.reloadAfterWrite())
+				return m, cmd
 			}
 			if draft != nil && !msg.deleted && m.canReopenForm(m.tupleDraftSection, draft) {
 				dw, _ := m.sh.WideDialogSize()
@@ -1066,8 +1070,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.heard(nil)
 		m.status = "tuple written"
-		if msg.deleted {
+		switch {
+		case msg.deleted:
 			m.status = "tuple deleted"
+		case undo:
+			m.status = "tuple restored"
 		}
 		said := m.toasts.Push(toast.Success, m.status)
 		switch {

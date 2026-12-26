@@ -167,12 +167,9 @@ func TestDuplicateTupleErrorUsesTupleNotation(t *testing.T) {
 	m := submitTupleForm(t)
 	nm, _ := m.Update(tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), err: dupTupleErr()})
 	got := nm.(Model)
-	first, rest, _ := strings.Cut(got.formErr, "\n")
-	if first != "tuple user:anne owner document:budget already exists" {
-		t.Fatalf("first line = %q", first)
-	}
-	if !strings.Contains(rest, "user: 'user:anne', relation: 'owner'") {
-		t.Fatalf("raw server text missing below: %q", rest)
+	// The server's own text says the same again, in its terms.
+	if got.formErr != "tuple user:anne owner document:budget already exists" {
+		t.Fatalf("formErr = %q", got.formErr)
 	}
 }
 

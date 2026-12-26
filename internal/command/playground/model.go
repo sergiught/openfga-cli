@@ -2705,7 +2705,7 @@ func tupleWriteErrStr(err error, draft []string) string {
 	if perr != nil {
 		return raw
 	}
-	return "tuple " + fga.FormatTuple(key) + " already exists\n\n" + raw
+	return "tuple " + fga.FormatTuple(key) + " already exists"
 }
 
 // tupleKeyFromDraft builds the tuple a Write Tuple form submission stands for,

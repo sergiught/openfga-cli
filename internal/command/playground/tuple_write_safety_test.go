@@ -198,3 +198,48 @@ func TestALateWriteToTheOpenStoreReloads(t *testing.T) {
 		t.Fatalf("gen %d\n%s", got.tuplesGen, ansi.Strip(got.viewString()))
 	}
 }
+
+func TestARefusedUndoOrDeleteReloads(t *testing.T) {
+	configtest.Isolate(t)
+	key := openfga.TupleKey{User: "user:anne", Relation: "owner", Object: "document:budget",
+		Condition: &openfga.RelationshipCondition{Name: "recent"}}
+	refusal := func(s string) error {
+		return &openfga.ErrorResponse{Response: &http.Response{StatusCode: http.StatusBadRequest}, Code: "write_failed_due_to_invalid_input", Message: s}
+	}
+	for name, tc := range map[string]struct {
+		deleted bool
+		err     error
+		want    string
+	}{
+		"delete": {true, refusal("cannot delete a tuple which does not exist: user: 'user:anne'"),
+			"Tuple user:anne owner document:budget [recent] was already deleted elsewhere"},
+		// The tuple that is there may have another condition, or none.
+		"undo": {false, refusal("cannot write a tuple which already exists: user: 'user:anne'"),
+			"undo: tuple user:anne owner document:budget already exists"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestModel().(Model)
+			m.section = secTuples
+			gen := m.tuplesGen
+			nm, _ := m.Update(tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, 0), key: key, deleted: tc.deleted, err: tc.err})
+			got := nm.(Model)
+			if got.tuplesGen == gen {
+				t.Error("the list was not read again")
+			}
+			if !strings.Contains(toastText(got), tc.want) || strings.Contains(toastText(got), "cannot ") {
+				t.Errorf("toasts = %q, want %q", toastText(got), tc.want)
+			}
+		})
+	}
+}
+
+func TestUndoSaysTupleRestored(t *testing.T) {
+	configtest.Isolate(t)
+	m := newTestModel().(Model)
+	m.section = secTuples
+	nm, _ := m.Update(tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, 0),
+		key: openfga.TupleKey{User: "user:anne", Relation: "owner", Object: "document:budget"}})
+	if got := toastText(nm.(Model)); !strings.Contains(got, "Tuple restored") {
+		t.Fatalf("toasts = %q", got)
+	}
+}
