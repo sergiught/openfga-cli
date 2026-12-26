@@ -25,6 +25,8 @@ func (s *Session) Keep() (string, error) {
 	path, err := s.keep()
 	if err != nil {
 		s.keepScratch()
+		// The terminal may be gone: the next start says where they are.
+		noteKept(s.savedPath, s.scratchDB)
 		return "", fmt.Errorf("%w\nyour changes are kept in %s", err, s.scratchDB)
 	}
 	s.closed = true
@@ -71,15 +73,20 @@ func keepDatabase(db, savedPath string) (string, error) {
 		_ = os.Remove(path)
 		return "", err
 	}
-	// The copy is written; a note that cannot be only costs the reminder.
+	noteKept(savedPath, path)
+	return path, nil
+}
+
+// noteKept adds path to what TakeKept reports. A note that cannot be written
+// only costs the reminder.
+func noteKept(savedPath, path string) {
 	if f, err := os.OpenFile(keptNote(savedPath), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
 		_, _ = fmt.Fprintln(f, path)
 		_ = f.Close()
 	}
-	return path, nil
 }
 
-// TakeKept returns the copies Keep made since the last call, oldest first, that
+// TakeKept returns the databases kept since the last call, oldest first, that
 // are still there. Each is reported once.
 func TakeKept(savedPath string) []string {
 	b, err := os.ReadFile(keptNote(savedPath))

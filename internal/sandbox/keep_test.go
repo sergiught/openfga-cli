@@ -92,3 +92,24 @@ func TestLastStore(t *testing.T) {
 		t.Fatalf("got %q %q", id, name)
 	}
 }
+
+func TestAKeepThatFailsIsSaidAtTheNextStart(t *testing.T) {
+	s := startSession(t, Options{})
+	createStore(t, s, "mine")
+	// The note's name fits in the directory; a kept copy's longer one does not.
+	saved := filepath.Join(t.TempDir(), strings.Repeat("p", 245)+".db")
+	s.savedPath = saved
+	if _, err := s.Keep(); err == nil {
+		t.Skip("this file system takes longer names")
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	removeDead(filepath.Dir(s.scratch), saved)
+	if got := TakeKept(saved); len(got) != 1 || got[0] != s.scratchDB {
+		t.Fatalf("TakeKept = %q, want %q", got, s.scratchDB)
+	}
+	if _, err := os.Stat(s.scratchDB); err != nil {
+		t.Fatalf("the cleaning removed it: %v", err)
+	}
+}
