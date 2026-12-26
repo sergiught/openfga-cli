@@ -589,17 +589,27 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.modelApplying = false
 		m.mutationStatus = ""
+		// A question about the write alone has nothing left to ask.
+		if m.confirm != nil && m.confirm.writing {
+			m.confirm = nil
+		}
 		// A question about the edits may stand over the write that just ended.
 		if q := m.confirm; q != nil && q.edits && msg.err != nil {
 			q.detail = editsNotApplied
-			if strings.Contains(m.writeError(msg.err, ""), writeUnsure) {
+			// The optimizer's write sent none of the edits.
+			if msg.optimized == 0 && strings.Contains(m.writeError(msg.err, ""), writeUnsure) {
 				q.detail = writeUnsure
 			}
+		}
+		said := ""
+		if msg.err != nil {
+			said = strings.ReplaceAll(m.writeError(msg.err, m.writeReason(msg.err)), ".\n\n", ". ")
 		}
 		if msg.err != nil && msg.optimized > 0 {
 			// An optimizer write: report in its dialog, leaving the DSL editor alone.
 			m.heard(msg.err)
-			m.opt.writeErr = m.writeReason(msg.err)
+			// Writing again could make a second version.
+			m.opt.writeErr = said
 			if m.opt.dialog {
 				return m, nil
 			}
@@ -607,7 +617,6 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.err != nil {
 			m.heard(msg.err)
-			said := strings.ReplaceAll(m.writeError(msg.err, m.writeReason(msg.err)), ".\n\n", ". ")
 			m.editorErr, m.editorErrRev = said, m.editor.Revision()
 			// While the editor is open the footer already shows this error; a
 			// toast would duplicate it. Toast only when the error would otherwise
@@ -1641,25 +1650,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	// Ctrl+C is the universal quit. Honor it before any overlay, form, editor,
 	// or list-filter branch below can swallow the key (in raw mode Ctrl+C
 	// arrives as a key press, not a signal), so the user is never trapped.
-	// Only unsaved model edits make it ask first, since ctrl+c is also how vim
-	// leaves insert mode; pressed again over that question, it quits.
+	// It asks first only where quit does, about edits and a model write on its
+	// way, since ctrl+c is also how vim leaves insert mode; pressed again over a
+	// question, it quits.
 	if msg.String() == "ctrl+c" {
-		if m.confirm == nil && m.modelEdited() {
-			// Quitting leaves a request that was sent with the server, and ends
-			// the copy that was to follow it.
-			leaving := "If you quit, it may still be written."
-			if m.editorApplyCopies {
-				leaving += " The assertions may then not be copied."
-			}
-			m.confirm = &confirmAction{
-				title:  "Quit and lose the edits?",
-				action: "Quit",
-				detail: m.editsDetail(leaving),
-				edits:  true,
-				run:    func(*Model) tea.Cmd { return tea.Quit },
-			}
-			return m, nil
-		}
 		if m.confirm == nil {
 			return m.quit()
 		}
@@ -2465,7 +2459,7 @@ func (m Model) writeModel(r *applyReview) (tea.Model, tea.Cmd) {
 		}
 	}
 	m.reviewedWrite = r != nil
-	m.editorApplyCopies = len(from) > 0
+	m.applyCopies = len(from) > 0
 	return m, applyAndCopyCmd(m.ctx, m.client,
 		m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), m.editor.Value(), from, behind, latest)
 }

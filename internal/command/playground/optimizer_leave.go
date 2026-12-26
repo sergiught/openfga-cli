@@ -21,8 +21,32 @@ func (m Model) leaving(do func(Model) (tea.Model, tea.Cmd)) (tea.Model, tea.Cmd)
 	return m.askDrop("Discard the accepted rewrites?", "Discard", do)
 }
 
-// quit is leaving the program.
+// quit is leaving the program. Every way out comes through here, so that it asks
+// first about edits and about a model write that is on its way.
 func (m Model) quit() (tea.Model, tea.Cmd) {
+	if edited := m.modelEdited(); edited || m.modelApplying {
+		// Quitting leaves a request that was sent with the server, and ends the
+		// copy that was to follow it.
+		leaving := "If you quit, it may still be written."
+		if m.applyCopies {
+			leaving += " The assertions may then not be copied."
+		}
+		q := &confirmAction{
+			title:  "Quit and lose the edits?",
+			action: "Quit",
+			run:    func(*Model) tea.Cmd { return tea.Quit },
+		}
+		if edited {
+			q.detail, q.edits = m.editsDetail(leaving), true
+		} else {
+			q.title = "Quit while the model is being written?"
+			q.detail, q.writing = "The new version is being written. "+leaving, true
+		}
+		// These take keys before a question does, so they give way to it.
+		m.pal, m.helpOpen = nil, false
+		m.confirm = q
+		return m, nil
+	}
 	return m.askDrop("Quit and lose the accepted rewrites?", "Quit",
 		func(m Model) (tea.Model, tea.Cmd) { return m, tea.Quit })
 }

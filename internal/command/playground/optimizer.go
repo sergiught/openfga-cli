@@ -540,6 +540,7 @@ func (m *Model) handleDialogKey(key string) tea.Cmd {
 				from = r.assertions
 			}
 		}
+		m.applyCopies = len(from) > 0
 		apply := applyAndCopyCmd(m.ctx, m.client, m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), dsl, from, behind, m.modelIsLatest)
 		return func() tea.Msg {
 			msg := apply()

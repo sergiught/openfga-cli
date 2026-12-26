@@ -260,6 +260,7 @@ type confirmAction struct {
 	typed    bool   // something was typed or erased, so the input stays in view
 	ofStore  string // the store whose data it is about, and "" for any other
 	edits    bool   // it asks about losing the editor's unapplied text
+	writing  bool   // it asks only about quitting while a model is written
 }
 
 // verb is the button that says yes.
@@ -611,8 +612,8 @@ type Model struct {
 	lastEditorDSL  string // last DSL value diagnostics were computed for
 	editorDiagRev  uint64 // editor revision diagnostics were last refreshed at
 	editorApplyRev uint64 // editor revision last sent to the server
-	// editorApplyCopies says that assertions follow that write to the new version.
-	editorApplyCopies bool
+	// applyCopies says that assertions follow that write to the new version.
+	applyCopies bool
 	// review is shown before a write, nil with none. It stays with the text
 	// when the store is found gone, so it is not part of storeState.
 	review *applyReview
