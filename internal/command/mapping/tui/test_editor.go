@@ -482,7 +482,7 @@ func newExpectEdit(s *Session, at Focus, i, j int) *expectForm {
 func expectedContext(m map[string]any) string {
 	var entries []mapping.ContextEntry
 	for _, k := range slices.Sorted(maps.Keys(m)) {
-		entries = append(entries, mapping.ContextEntry{Key: k, Template: fmt.Sprint(m[k])})
+		entries = append(entries, mapping.ContextEntry{Key: k, Template: contextText(m[k])})
 	}
 	return joinContext(entries)
 }
@@ -555,7 +555,8 @@ func (c *expectForm) commit() {
 		if t.Context == nil {
 			t.Context = map[string]any{}
 		}
-		t.Context[e.Key] = contextValue(c.was.Context[e.Key], e.Template)
+		old, had := c.was.Context[e.Key]
+		t.Context[e.Key] = contextValue(old, had, e.Template)
 	}
 	tc := &c.s.Doc.Tests[c.idx]
 	if c.edit < 0 || c.edit >= len(tc.ExpectTuples) {
@@ -573,15 +574,24 @@ func (c *expectForm) commit() {
 	c.s.post(toastMsg{text: d.deletedToast()})
 }
 
-// contextValue is text as the value of a context key that held was. The line
+// contextText is a context value as the line shows it: null under its YAML
+// name.
+func contextText(v any) string {
+	if v == nil {
+		return "null"
+	}
+	return fmt.Sprint(v)
+}
+
+// contextValue is text as the value of a context key that held was, if had. The line
 // holds only text, so a value that still reads as it did is kept whole, and an
 // edited number or flag stays one while the text still reads as one.
-func contextValue(was any, text string) any {
+func contextValue(was any, had bool, text string) any {
+	if had && text == contextText(was) {
+		return was
+	}
 	if was == nil {
 		return text
-	}
-	if text == fmt.Sprint(was) {
-		return was
 	}
 	kind := reflect.TypeOf(was)
 	var (
