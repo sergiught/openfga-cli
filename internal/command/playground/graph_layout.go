@@ -159,6 +159,13 @@ func (m *Model) graphLaid(msg graphLaidMsg) {
 			return
 		}
 		m.graphCache.Take(msg.cache)
+		// An E still owes its move, unless the person has moved since.
+		if m.graphReveal == m.graphPlace() {
+			m.graphVP.SetContent(m.renderGraph())
+			m.graphVP.SetXOffset(m.graphVP.XOffset())
+			m.revealAfterAll()
+			return
+		}
 		m.landGraph()
 	}
 }

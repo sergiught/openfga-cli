@@ -479,12 +479,32 @@ func (m *Model) toggleGraphAll() {
 	}
 	m.graphVP.SetContent(m.renderGraph())
 	m.graphVP.SetXOffset(m.graphVP.XOffset())
+	if m.graphWant != nil {
+		// Still the old picture: the view moves when the new one lands.
+		m.graphReveal = m.graphPlace()
+		return
+	}
+	m.revealAfterAll()
+}
+
+// revealAfterAll shows the selected card once every card has its new size.
+// The columns move with them, so it can be outside the visible ones too.
+func (m *Model) revealAfterAll() {
+	m.graphReveal = graphPlace{}
 	if b, ok := m.cardBounds(m.graphSel); ok {
-		// Expanding or collapsing every card moves the columns, so the
-		// selected card can land outside the visible columns too.
 		m.revealGraphColumns(b)
 		m.snapGraphTo(b.Y)
 	}
+}
+
+// graphPlace is where the person is on the diagram, or on their way to.
+type graphPlace struct {
+	sel      string
+	row, col int
+}
+
+func (m *Model) graphPlace() graphPlace {
+	return graphPlace{m.graphSel, int(math.Round(m.graphTarget)), m.graphVP.XOffset()}
 }
 
 // snapGraphTo jumps the vertical scroll to line y with no animation.

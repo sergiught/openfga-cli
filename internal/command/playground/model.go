@@ -590,6 +590,9 @@ type Model struct {
 	graphWant *fga.DiagramOptions
 	// graphAwaited says a layout of the graph on show is wanted, and graphWaits
 	// counts those waits, so that only the current one can put up its note.
+	// graphReveal is where the person was when E asked for a layout, so that
+	// the selected card is shown when that lands.
+	graphReveal  graphPlace
 	graphAwaited bool
 	graphWaits   int
 	// definition keeps the drawn definition between frames.

@@ -150,3 +150,37 @@ func TestALandingLayoutLeavesTheScrollAlone(t *testing.T) {
 		})
 	}
 }
+
+// E shows the selected card once every card has its new size: the view moves
+// when the layout lands, not on the old picture and then again.
+func TestOpeningEveryCardMovesTheViewOnce(t *testing.T) {
+	pressed := func(t *testing.T) (Model, tea.Msg, [2]int) {
+		t.Helper()
+		m := loadedModel(t, columnGraph(41))
+		m, laid := pressForLayout(t, m, "3")
+		m = feed(t, m, laid)
+		for range 4 { // the selected card is now part way off the view
+			m = feed(t, m, key("down"))
+		}
+		at := [2]int{m.graphVP.YOffset(), m.graphVP.XOffset()}
+		m, laid = pressForLayout(t, m, "E")
+		require.NotNil(t, laid)
+		return m, laid, at
+	}
+
+	m, laid, at := pressed(t)
+	assert.Equal(t, at, [2]int{m.graphVP.YOffset(), m.graphVP.XOffset()}, "the old picture moved")
+	m = feed(t, m, laid)
+	b, ok := m.cardBounds(m.graphSel)
+	require.True(t, ok)
+	assert.Equal(t, min(b.Y, m.graphMaxOffset()), m.graphVP.YOffset())
+
+	// Scrolled after E, the person stays where they went.
+	m, laid, _ = pressed(t)
+	m = feed(t, m, key("down"))
+	old, _ := m.cardBounds(m.graphSel)
+	screen := m.graphHeaderHeight() + old.Y - m.graphVP.YOffset() // under the legend
+	m = feed(t, m, laid)
+	b, _ = m.cardBounds(m.graphSel)
+	assert.Equal(t, screen, m.graphHeaderHeight()+b.Y-m.graphVP.YOffset())
+}
