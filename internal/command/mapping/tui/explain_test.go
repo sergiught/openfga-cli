@@ -102,3 +102,13 @@ func TestAPressOnAnEmptyListsKeyActsAsTheKeyDoes(t *testing.T) {
 		t.Errorf("the press on the hint opened nothing:\n%s", h.view())
 	}
 }
+
+func TestAnEmptyRulesListSaysWhatARuleIsOnce(t *testing.T) {
+	for _, size := range [][2]int{{120, 40}, {80, 24}, {60, 20}} {
+		h := freshWs(t, emptyDoc(true))
+		h.resize(size[0], size[1])
+		if v := spaced(h.view()); strings.Count(v, "turns one kind of event") != 1 {
+			t.Errorf("%v: want the sentence once:\n%s", size, h.view())
+		}
+	}
+}

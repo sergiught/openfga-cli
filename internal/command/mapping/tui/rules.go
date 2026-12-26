@@ -244,6 +244,10 @@ func (c *rulesHub) baseKeys() []string {
 func (c *rulesHub) brief() string { return "events into tuples" }
 
 func (c *rulesHub) heading() (string, string) {
+	// The empty list says it itself, and once is enough.
+	if len(c.s.Doc.Rules) == 0 {
+		return "Rules", ""
+	}
 	return "Rules", "each rule turns one kind of event into tuples"
 }
 
