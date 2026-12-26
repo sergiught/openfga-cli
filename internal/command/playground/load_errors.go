@@ -40,6 +40,12 @@ func (m *Model) heard(err error) {
 		m.rateLimitedUntil = time.Time{} // newer news than the 429 before it
 	}
 	switch {
+	case outageErr(err):
+		m.outage = true
+	case err == nil && m.outage:
+		m.healDue = true
+	}
+	switch {
 	case err == nil, isCallersMistake(err):
 		m.answer = answerOK
 	case isPermissionErr(err):
@@ -53,6 +59,7 @@ func (m *Model) heard(err error) {
 func (m *Model) forgetFailures() {
 	m.loadErr = [len(m.loadErr)]error{}
 	m.rateLimitedUntil = time.Time{}
+	m.outage, m.healDue, m.healing = false, false, [len(m.healing)]int{}
 	if m.recorder != nil {
 		_, m.apiSeen = m.recorder.Since(m.apiSeen) // the old answers are not read again
 	}

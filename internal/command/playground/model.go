@@ -464,6 +464,10 @@ type Model struct {
 	assertAsked string
 	// loadErr is why each section's last load failed, nil after a good one.
 	loadErr [secAPILogs + 1]error
+	// outage is that a failure is waiting for the server to recover, healDue
+	// that it has just answered, and healing the loads sent because of that.
+	outage, healDue bool
+	healing         [secAPILogs + 1]int
 
 	// data + lists
 	// profiles are backed by config (no async load); profileEditName holds the

@@ -221,6 +221,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	wasLoading := m.loading
 	nm, cmd := m.dispatch(msg)
 	m2 := nm.(Model)
+	if m2.healDue {
+		m2.healDue = false
+		if !m.healAnswer(msg) {
+			m2.outage = false
+			cmd = tea.Batch(cmd, m2.heal())
+		}
+	}
 	// The spinner only animates while loading. Restart its tick loop once when a
 	// load begins; the loop stops itself when loading ends (see spinner.TickMsg),
 	// so the UI isn't redrawn forever by a hidden spinner.
