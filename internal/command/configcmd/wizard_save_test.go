@@ -66,8 +66,13 @@ func TestWizardStaysOpenWithoutAKeyring(t *testing.T) {
 		t.Fatal("a config file was written")
 	}
 
-	// Enter tries again, and fails the same way.
-	m.Update(key("enter"))
+	// Without a keyring enter rests on what can work.
+	if view := drawn(m); !strings.Contains(view, "❯ Save all but the secret") ||
+		!strings.Contains(view, "s save all but the secret") {
+		t.Fatalf("focus or footer:\n%s", view)
+	}
+	// Trying again fails the same way.
+	m.Update(key("t"))
 	if m.done || !strings.Contains(drawn(m), "Save all but the secret") {
 		t.Fatalf("after trying again:\n%s", drawn(m))
 	}
@@ -244,6 +249,33 @@ func TestWizardNamesTheProfileThatStopsTheSave(t *testing.T) {
 		press(t, m, "key:ctrl+c")
 		if !m.cancelled {
 			t.Error("Quit does not quit")
+		}
+	}
+}
+
+// A locked keyring can be unlocked, so trying again stays first.
+func TestWizardOffersToTryALockedKeyringAgain(t *testing.T) {
+	m, _ := typedSecret(t, nil)
+	m.save = func(wizardValues) error {
+		return &config.SecretStoreError{Profile: "default", Field: "client_secret", Locked: true}
+	}
+	for _, sz := range [][2]int{{100, 30}, {44, 16}} {
+		m.saveErr = nil
+		m.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+		m.Update(key("enter"))
+		view := drawn(m)
+		if !strings.Contains(view, "❯ Try again") {
+			t.Errorf("%dx%d: focus:\n%s", sz[0], sz[1], view)
+		}
+		// The narrow footer says it shorter, and keeps all three keys.
+		want := "s save all but the secret"
+		if sz[0] == 44 {
+			want = "s skip secret"
+		}
+		for _, hint := range []string{want, "t try again", "esc back"} {
+			if !strings.Contains(view, hint) {
+				t.Errorf("%dx%d: no %q:\n%s", sz[0], sz[1], hint, view)
+			}
 		}
 	}
 }

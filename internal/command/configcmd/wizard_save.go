@@ -32,7 +32,10 @@ func (m *wizardModel) commit(v wizardValues) tea.Cmd {
 		if errors.As(err, &written) {
 			m.after = written.error
 		} else if err != nil {
-			m.saveErr, m.spare, m.hover = err, false, ""
+			m.saveErr, m.hover = err, ""
+			// Without a keyring trying again fails, so enter rests on what works.
+			refused, ok := m.spareable()
+			m.spare = ok && refused.Unavailable
 			return nil
 		}
 	}
@@ -112,7 +115,11 @@ func (m *wizardModel) refusalKeys(hint func(key, label string) string) []string 
 	}
 	keys := []string{hint("t", "try again"), hint("esc", "back")}
 	if _, ok := m.spareable(); ok {
-		keys = append([]string{hint("s", "save without")}, keys...)
+		all := append([]string{hint("s", "save all but the secret")}, keys...)
+		if lipgloss.Width(strings.Join(all, " ")) > m.contentWidth()+2 {
+			all[0] = hint("s", "skip secret")
+		}
+		return all
 	}
 	return keys
 }
