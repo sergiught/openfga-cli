@@ -279,7 +279,7 @@ func TestABranchThatHoldsNamesNoBlocker(t *testing.T) {
 	if strings.Contains(out, "block") || strings.Contains(out, "missing") {
 		t.Errorf("blames a branch that holds:\n%s", out)
 	}
-	if _, _, ok := ResolutionFocus(root, "user:anne", doc, "viewer"); ok {
+	if _, _, to := DrawResolution(root, "user:anne", doc, "viewer"); to != 0 {
 		t.Error("opens on a blocker under a branch that holds")
 	}
 }

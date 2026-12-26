@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,7 +28,7 @@ func TestARequestInFlightIsListedUntilItIsAnswered(t *testing.T) {
 	rec := NewRecorder(5)
 	var waiting []Entry
 	rt := Transport(rtFunc(func(r *http.Request) (*http.Response, error) {
-		waiting = rec.Waiting()
+		waiting = unanswered(rec)
 		return newResp(200, "{}"), nil
 	}), rec, "http://api.test", nil)
 
@@ -41,7 +42,7 @@ func TestARequestInFlightIsListedUntilItIsAnswered(t *testing.T) {
 
 	_, _ = io.ReadAll(resp.Body)
 	require.NoError(t, resp.Body.Close())
-	assert.Empty(t, rec.Waiting())
+	assert.Empty(t, unanswered(rec))
 	require.Len(t, rec.Snapshot(), 1)
 	got := rec.Snapshot()[0]
 	assert.False(t, got.Pending)
@@ -92,7 +93,7 @@ func TestARequestToAnotherHostIsNeverListed(t *testing.T) {
 	rec := NewRecorder(10)
 	var waiting []Entry
 	rt := Transport(rtFunc(func(*http.Request) (*http.Response, error) {
-		waiting = rec.Waiting()
+		waiting = unanswered(rec)
 		return newResp(200, `{"access_token":"s3cret"}`), nil
 	}), rec, "http://api.example", nil)
 	resp, err := rt.RoundTrip(post(t, context.Background(), "http://issuer.example/oauth/token", "client_secret=s3cret"))
@@ -112,4 +113,11 @@ func TestClearForgetsARequestStillWaiting(t *testing.T) {
 	assert.Empty(t, rec.All())
 	rec.Add(Entry{ID: rec.Start(Entry{Method: "POST"}), Method: "POST"})
 	assert.Len(t, rec.All(), 1)
+}
+
+// unanswered is the requests sent and not yet answered, oldest first.
+func unanswered(r *Recorder) []Entry {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.waiting)
 }

@@ -158,13 +158,6 @@ func (r *Recorder) Held() int {
 	return n + len(r.waiting)
 }
 
-// Waiting returns the requests still unanswered, oldest first.
-func (r *Recorder) Waiting() []Entry {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return slices.Clone(r.waiting)
-}
-
 // All returns the finished attempts and then the waiting ones, oldest first,
 // taken at one moment so that none is missed or listed twice.
 func (r *Recorder) All() []Entry {

@@ -474,7 +474,7 @@ func RenderResolution(root *ResNode, user, object, relation string) string {
 }
 
 // DrawResolution is RenderResolution with, from the same layout, the columns of
-// the box ResolutionFocus names, 0 0 for none.
+// the box focusColumns names, 0 0 for none.
 func DrawResolution(root *ResNode, user, object, relation string) (drawing string, from, to int) {
 	if root == nil {
 		return "", 0, 0
@@ -502,17 +502,10 @@ func layout(root *ResNode, user, object, relation string) *dbox {
 	return b
 }
 
-// ResolutionFocus gives the columns, in RenderResolution's drawing, of the box
-// that shows why the answer is what it is: the first that blocks or is missing,
-// or else the first at the end of the granting path. ok is false for none.
-func ResolutionFocus(root *ResNode, user, object, relation string) (from, to int, ok bool) {
-	if root == nil {
-		return 0, 0, false
-	}
-	return focusColumns(layout(root, user, object, relation), root.Granted)
-}
-
-// focusColumns is ResolutionFocus over a tree already laid out.
+// focusColumns gives the columns, in the drawing of the tree laid out as b, of
+// the box that shows why the answer is what it is: the first that blocks or is
+// missing, or else the first at the end of the granting path. ok is false for
+// none.
 func focusColumns(b *dbox, granted bool) (from, to int, ok bool) {
 	var find func(b *dbox, want func(*dbox) bool) *dbox
 	find = func(b *dbox, want func(*dbox) bool) *dbox {
