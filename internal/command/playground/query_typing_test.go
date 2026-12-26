@@ -102,3 +102,23 @@ func TestTabCompletesThenMovesOn(t *testing.T) {
 			func(m Model) int { return m.form.FocusedIndex() })
 	})
 }
+
+// A server cuts a list at its limit and says nothing about it.
+func TestListAnswerSaysItMayBeIncomplete(t *testing.T) {
+	const want = "There may be more: a server stops a list at its limit (1,000 by default)"
+	for _, mode := range []string{"list-objects", "list-users"} {
+		for _, size := range [][2]int{{150, 42}, {100, 30}} {
+			for n, told := range map[int]bool{999: false, 1000: true} {
+				m := inMode(t, size[0], size[1], mode, buttonQueries[mode]...)
+				var vals [3]string
+				copy(vals[:], buttonQueries[mode])
+				m = withAnswer(m, queryResultMsg{vals: vals, mode: mode, lines: repos(n)})
+				words := strings.Join(strings.Fields(seen(m)), " ")
+				assert.Equal(t, told, strings.Contains(words, "There may be more: a server stops"), "%s %v %d", mode, size, n)
+				if told && size[0] == 150 {
+					assert.Contains(t, words, want, "%s %d", mode, n)
+				}
+			}
+		}
+	}
+}

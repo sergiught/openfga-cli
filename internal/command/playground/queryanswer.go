@@ -70,6 +70,10 @@ func listAnswer(msg queryResultMsg, w, rows int, copies bool) string {
 	if len(tail) > 0 && rows > 0 && rows-1-len(tail) < 2 {
 		head = head[:1]
 	}
+	// Under the chip, so that the count of the rest stays the last row.
+	if more := limitRows(msg, w); rows <= 0 || rows-len(head)-len(tail) > len(more) {
+		head = slices.Insert(head, 1, more...)
+	}
 	part := style.TupleObject
 	switch msg.mode {
 	case "list-users":
@@ -123,6 +127,22 @@ func listAnswer(msg queryResultMsg, w, rows int, copies bool) string {
 		}
 	}
 	return strings.Join(append(append(head, shown...), tail...), "\n")
+}
+
+// listLimit is where an OpenFGA server stops a list unless told otherwise.
+const listLimit = 1000
+
+// limitRows says that a list as long as the server's limit may have been cut
+// there. list-relations asks about the model's relations, so it has no limit.
+func limitRows(msg queryResultMsg, w int) []string {
+	if msg.mode != "list-objects" && msg.mode != "list-users" || len(msg.lines) < listLimit {
+		return nil
+	}
+	rows := strings.Split(lipgloss.Wrap("There may be more: a server stops a list at its limit (1,000 by default)", max(w, 1), ""), "\n")
+	for i := range rows {
+		rows[i] = style.Warn.Render(rows[i])
+	}
+	return rows
 }
 
 // answerRow is one line of a list answer: which of the found it starts with and
