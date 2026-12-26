@@ -1747,6 +1747,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 			m.closeRes()
 			return m, nil
 		}
+		if m.section == secQuery && m.fromTuple && m.focus == shell.FocusPanel {
+			return m.gotoSection(secTuples)
+		}
 		if m.section == secTestResults && m.wb.showCoverage && !m.wb.running {
 			m.wb.showCoverage = false
 			return m, nil
@@ -1910,7 +1913,7 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 	// onEnterSection re-enters the query form either way, so leaving the tree
 	// up would paint it over a focused, invisible form.
 	m.showRes = false
-	m.resFromAssert, m.resTyped, m.tryAt = false, false, 0
+	m.resFromAssert, m.resTyped, m.tryAt, m.fromTuple = false, false, 0, false
 	if to != secModel {
 		m.stopOptimizer()
 	}

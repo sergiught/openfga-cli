@@ -696,6 +696,7 @@ func (m Model) checkTuple(k openfga.TupleKey) (tea.Model, tea.Cmd) {
 	m.modeKept[0].tree, m.modeKept[0].cut = nil, false
 	nm, enter := m.gotoSection(secQuery)
 	m = nm.(Model)
+	m.fromTuple = true
 	m.setQueryMode(0)
 	if vals := m.qform.Values(); m.qShowContext && len(vals) >= queryFieldCount("check")+3 {
 		m.qCtxJSON, m.qCtxTuples = vals[4], vals[5]

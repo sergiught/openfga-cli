@@ -110,8 +110,8 @@ func TestCheckSelectedTuple(t *testing.T) {
 	t.Run("selected row", func(t *testing.T) {
 		s := &checkedServer{}
 		m := wantChecked(t, s, s.screen(t, 120, 30, bethsTuple, annesTuple), bethsTuple)
-		if m = press(t, m, "esc"); m.focus != shell.FocusSidebar {
-			t.Error("esc should go back to the sections")
+		if m = press(t, m, "esc"); m.section != secTuples || m.focus != shell.FocusPanel {
+			t.Error("esc should go back to the tuple")
 		}
 	})
 	t.Run("relation, wildcard and userset go as they are", func(t *testing.T) {

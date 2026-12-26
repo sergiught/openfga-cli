@@ -643,7 +643,9 @@ type Model struct {
 	// goes back to typing.
 	resTyped bool
 	// tryAt is the offered question picked with up and down, from 1; 0 is none.
-	tryAt         int
+	tryAt int
+	// fromTuple says the question was asked with c in Tuples, so esc goes back.
+	fromTuple     bool
 	assertExplain bool
 	resPathOnly   bool   // collapse to just the granting branch (ACL path) vs full tree
 	resCut        bool   // not every branch of resTree was checked

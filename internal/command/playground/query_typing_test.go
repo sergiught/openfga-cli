@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 func fieldType(t *testing.T, m Model, s string) Model {
@@ -161,4 +162,23 @@ func TestEmptyQueriesOffersQuestions(t *testing.T) {
 
 	m.tuples = nil
 	assert.NotContains(t, regionIDs(m), "do:try:0")
+}
+
+// A check asked from a tuple is a look at that row: esc goes back to it.
+func TestEscAfterCheckFromATupleGoesBack(t *testing.T) {
+	m := press(t, atSize(t, 150, 42), "4")
+	m = press(t, m, "down")
+	row := m.tuplesList.Model.Index()
+	m = press(t, m, "c")
+	require.Equal(t, secQuery, m.section)
+	require.False(t, m.editing)
+	m = press(t, m, "esc")
+	assert.Equal(t, secTuples, m.section)
+	assert.Equal(t, row, m.tuplesList.Model.Index())
+	assert.Equal(t, shell.FocusPanel, m.focus)
+
+	// Gone elsewhere, esc is what it was.
+	m = press(t, press(t, press(t, m, "c"), "7"), "6")
+	m = press(t, press(t, m, "esc"), "esc")
+	assert.Equal(t, secQuery, m.section)
 }
