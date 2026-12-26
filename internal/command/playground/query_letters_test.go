@@ -161,3 +161,18 @@ func TestARefusedRunKeepsTheCaretWhereTheFaultIs(t *testing.T) {
 	assert.True(t, away.editing)
 	assert.Equal(t, m.result.field, away.qform.FocusedIndex())
 }
+
+// The context switch is among the fields and draws no caret.
+func TestTheContextSwitchTakesLettersAsCommands(t *testing.T) {
+	m := press(t, inMode(t, 150, 42, "check", buttonQueries["check"]...), "i")
+	for range len(buttonQueries["check"]) {
+		if m.qform.FocusedIndex() == queryFieldCount("check") {
+			break
+		}
+		m = press(t, m, "tab")
+	}
+	require.Equal(t, queryFieldCount("check"), m.qform.FocusedIndex())
+
+	assert.Equal(t, secAssertions, press(t, m, "7").section)
+	assert.True(t, press(t, m, "?").helpOpen)
+}

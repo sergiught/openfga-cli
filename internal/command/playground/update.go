@@ -1850,6 +1850,12 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		m.openPalette()
 		return m, nil
 	}
+	// The context switch is among the fields and draws no caret, so a letter
+	// there is a command.
+	if m.section == secQuery && m.editing && typedLetter(msg) && msg.String() != "space" &&
+		m.qform.FocusedIndex() == queryFieldCount(queryModes[m.qmode]) {
+		m.leaveFields()
+	}
 	if m.section == secQuery && m.editing {
 		if msg.String() == "ctrl+o" && m.answerHasRequest() {
 			return openAnswerRequest(m)
