@@ -36,3 +36,25 @@ func TestMergeNeverLeavesTheActiveProfileMissing(t *testing.T) {
 		})
 	}
 }
+
+// An empty list is written like no list, so it is not a change.
+func TestAnEmptyListIsNotAChange(t *testing.T) {
+	path, ours, _ := twoLoads(t)
+	ours.Set("cc", Profile{APIURL: "https://a.example", Headers: []string{}, Auth: Auth{
+		Method: AuthClientCredentials, ClientID: "i", ClientSecret: "s", TokenURL: "https://t.example", Scopes: []string{},
+	}})
+	if err := ours.Save(); err != nil {
+		t.Fatal(err)
+	}
+	theirs, _ := LoadFrom(path)
+	p, _ := theirs.Get("cc")
+	p.Auth.ClientID, p.Headers = "rotated", []string{"X-A: 1"}
+	theirs.Set("cc", p)
+	if err := theirs.Save(); err != nil {
+		t.Fatal(err)
+	}
+	ours.Theme = "nord"
+	if err := ours.Save(); err != nil {
+		t.Fatalf("only the theme is ours: %v", err)
+	}
+}

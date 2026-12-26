@@ -5,6 +5,7 @@ package config
 // same thing: then nothing is written and the user is told which.
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"maps"
@@ -65,6 +66,16 @@ func (c *Config) merged(current []byte) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Ours as it would read back: an empty list is written like no list, and
+	// must not count as a change.
+	var written bytes.Buffer
+	if err := toml.NewEncoder(&written).Encode(c); err != nil {
+		return nil, fmt.Errorf("encode config: %w", err)
+	}
+	mine, err := decodeConfig(written.Bytes())
+	if err != nil {
+		return nil, err
+	}
 	next, err := decodeConfig(current)
 	if err != nil {
 		return nil, fmt.Errorf("config %s changed on disk and can't be read: %w", c.path, err)
@@ -74,7 +85,7 @@ func (c *Config) merged(current []byte) (*Config, error) {
 	}
 
 	var conflicts []string
-	b, ours, theirs := reflect.ValueOf(base).Elem(), reflect.ValueOf(c).Elem(), reflect.ValueOf(next).Elem()
+	b, ours, theirs := reflect.ValueOf(base).Elem(), reflect.ValueOf(mine).Elem(), reflect.ValueOf(next).Elem()
 	for i := range b.NumField() {
 		f := b.Type().Field(i)
 		switch {
@@ -85,26 +96,26 @@ func (c *Config) merged(current []byte) (*Config, error) {
 	}
 
 	names := map[string]bool{}
-	for _, held := range []*Config{base, c} {
+	for _, held := range []*Config{base, mine} {
 		for name := range held.Profiles {
 			names[name] = true
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(names)) {
 		was, wasOK := base.Profiles[name]
-		mine, mineOK := c.Profiles[name]
+		ours, mineOK := mine.Profiles[name]
 		there, thereOK := next.Profiles[name]
 		switch {
-		case mineOK == wasOK && reflect.DeepEqual(mine, was), // not ours to say
-			mineOK == thereOK && reflect.DeepEqual(mine, there): // both say the same
+		case mineOK == wasOK && reflect.DeepEqual(ours, was), // not ours to say
+			mineOK == thereOK && reflect.DeepEqual(ours, there): // both say the same
 		case thereOK == wasOK && reflect.DeepEqual(there, was):
 			if mineOK {
-				next.Profiles[name] = mine
+				next.Profiles[name] = ours
 			} else {
 				delete(next.Profiles, name)
 			}
 		case wasOK && mineOK && thereOK:
-			merged, clashes := mergeProfile(was, mine, there)
+			merged, clashes := mergeProfile(was, ours, there)
 			next.Profiles[name] = merged
 			for _, clash := range clashes {
 				conflicts = append(conflicts, fmt.Sprintf("%s of profile %q", clash, name))
