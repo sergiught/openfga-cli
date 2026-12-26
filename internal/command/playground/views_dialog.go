@@ -264,7 +264,7 @@ func (m Model) dialogContent() (string, string) {
 		return "Filter the tuples", style.Faint.Render(strings.Join(sub, "\n")) + gap + m.form.View()
 	case m.formKind == formWriteAssertion:
 		title := "Add an assertion"
-		if m.assertEditing != nil {
+		if m.assertEditing != nil && !m.assertAsNew {
 			title = "Edit the assertion"
 		}
 		return title, m.form.View()

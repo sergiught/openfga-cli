@@ -114,6 +114,7 @@ func (m *Model) rebuildProfileForm() tea.Cmd {
 func (m Model) handleTakeoverForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "esc" {
 		m.formKind = formNone
+		m.dropKeptAssertion()
 		return m, nil
 	}
 	if msg.String() == "tab" && m.form.HasCompletion() {
@@ -246,24 +247,27 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			var list []openfga.Assertion
 			if was := m.assertEditing; was != nil {
-				list = slices.Clone(m.assertions)
-				i := indexAssertion(list, *was)
-				if i < 0 {
-					m.assertEditing = nil
-					return resume(errEditGone.Error() + " " + saveAsNew)
+				if !m.assertAsNew {
+					list = slices.Clone(m.assertions)
+					i := indexAssertion(list, *was)
+					if i < 0 {
+						m.assertAsNew = true
+						return resume(errEditGone.Error() + " " + saveAsNew)
+					}
+					list[i] = a
 				}
+				// a shares these tuples with list.
 				keepConditions(ctxTuples, was.ContextualTuples)
-				list[i] = a
 			}
 			m.beginLoad()
 			m.assertionsWriting = true
 			m.assertionWriteGen++
 			m.assertOrderNext = list
-			m.assertDraft, m.assertDraftOf = vals, m.assertEditing
+			m.assertDraft, m.assertDraftOf, m.assertDraftAsNew = vals, m.assertEditing, m.assertAsNew
 			m.pendingAssertionSelect = a.TupleKey.User + " " + a.TupleKey.Relation + " " + a.TupleKey.Object
 			m.mutationStatus = "writing assertions…"
 			m.status = m.mutationStatus
-			if m.assertEditing == nil {
+			if m.assertEditing == nil || m.assertAsNew {
 				// To the model in the header, not the one the list was read from.
 				return m, addAssertionCmd(m.ctx, m.client,
 					m.mutationOrigin(m.storeID, cmp.Or(m.modelID, m.assertModelID), m.assertionWriteGen), a)

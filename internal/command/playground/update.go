@@ -837,10 +837,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				dw, _ := m.sh.WideDialogSize()
 				m.form = buildWriteAssertionForm(dw, m.graph)
 				m.formKind = formWriteAssertion
-				m.assertEditing = m.assertDraftOf
+				m.assertEditing, m.assertAsNew = m.assertDraftOf, m.assertDraftAsNew
 				if errors.Is(msg.err, errEditGone) {
 					// The entry it was editing is gone: the next save adds it.
-					m.assertEditing = nil
+					m.assertAsNew = true
 					said += " " + saveAsNew
 				}
 				m.fitForm()

@@ -432,6 +432,7 @@ type Model struct {
 	// assertion it was editing, nil for a new one.
 	assertDraft       []string
 	assertDraftOf     *openfga.Assertion
+	assertDraftAsNew  bool
 	assertionWriteGen int
 
 	toasts toast.Model
@@ -634,6 +635,9 @@ type Model struct {
 	formKind      formKind
 	form          *field.Form
 	assertEditing *openfga.Assertion // the one the assertion form edits, as it was; nil = adding
+	// assertAsNew: the assertion it edited is gone, so saving adds; it is
+	// kept for its conditions, which the form's text can't carry.
+	assertAsNew bool
 
 	// Mouse state: the region under the pointer, the button held on something
 	// draggable, the double-click guard, and whether a press beside a dialog was
@@ -2057,6 +2061,7 @@ func (m *Model) clearResourcePending() {
 	m.assertOrder, m.assertionsLoaded = nil, false
 	m.loadErr[secAssertions] = nil
 	m.assertModelID = ""
+	m.dropKeptAssertion()
 	m.forgetAnswers()
 	m.populateAssertions()
 	m.history = nil
@@ -2415,6 +2420,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.assertions, m.assertOrder, m.assertionsLoaded = nil, nil, false
 	m.assertResults = nil
 	m.assertSummary = ""
+	m.dropKeptAssertion()
 	m.history = nil
 	m.hasResult = false
 	m.setResult(queryResultMsg{})
@@ -2816,4 +2822,11 @@ func isConnErr(err error) bool {
 		}
 	}
 	return false
+}
+
+// dropKeptAssertion forgets the original of a refused edit.
+func (m *Model) dropKeptAssertion() {
+	if m.assertAsNew {
+		m.assertEditing, m.assertAsNew = nil, false
+	}
 }

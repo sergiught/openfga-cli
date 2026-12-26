@@ -13,6 +13,7 @@ import (
 	transformer "github.com/openfga/language/pkg/go/transformer"
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/fga"
 )
 
 // loadedAssertions is the Assertions section showing user:a and user:b, after
@@ -597,4 +598,105 @@ func TestVerdictsOfUntouchedAssertionsSurviveAWrite(t *testing.T) {
 	if got := verdicts(m); !slices.Equal(got, []verdict{verdictNotRun, verdictPassed}) {
 		t.Fatalf("after the delete: %v\n%s", got, plainView(m))
 	}
+}
+
+// hoursEntry is the screen on a model with a condition, its one assertion
+// having a conditional contextual tuple, with the edit form open and a
+// colleague's change written behind it.
+func hoursEntry(t *testing.T) (*saveServer, Model) {
+	t.Helper()
+	s := newSaveServer(t)
+	s.older = hoursModel(t, s, "hour: int")
+	s.write(t, guarded("user:a", map[string]any{"hour": 3}))
+	var m tea.Model = s.screen(t)
+	for _, k := range []string{"esc", "7"} {
+		m, _ = m.Update(key(k))
+	}
+	s.write(t, assertionOf("user:mate"))
+	return s, editFirst(t, m)
+}
+
+func conditionOf(a openfga.Assertion) string {
+	if len(a.ContextualTuples) != 1 || a.ContextualTuples[0].Condition == nil {
+		return "none"
+	}
+	c := a.ContextualTuples[0].Condition
+	return c.Name + " " + fga.FormatContextJSON(c.Context)
+}
+
+// Saving a refused edit as a new assertion asks what the original asked: the
+// form's text can't carry conditions.
+func TestASaveAsNewKeepsTheConditions(t *testing.T) {
+	ctrlSave := tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
+	for name, reloaded := range map[string]bool{"refused by the server": false, "refused on screen": true} {
+		t.Run(name, func(t *testing.T) {
+			s, m := hoursEntry(t)
+			if reloaded {
+				m, _ = send(t, m, loadAssertionsCmd(t.Context(), s.cl, s.store, s.older, m.assertLoadGen)())
+			}
+			m = settleWrite(t, m, ctrlSave)
+			if v := plainView(m); !strings.Contains(v, "Save again") {
+				t.Fatalf("not told how to go on:\n%s", v)
+			}
+			m, _ = send(t, m, key("esc")) // the error
+			if v := plainView(m); !strings.Contains(v, "Add an assertion") {
+				t.Fatalf("not an add:\n%s", v)
+			}
+			// A refused add brings the form back with the conditions still held.
+			s.failing("PUT ")
+			m = settleWrite(t, m, ctrlSave)
+			s.failing("")
+			m, _ = send(t, m, key("esc"))
+			m = settleWrite(t, m, ctrlSave)
+			got := s.stored(t, s.older)
+			if len(got) != 2 || conditionOf(got[1]) != `in_hours {"hour":3}` {
+				t.Fatalf("stored %d, condition %s\n%s", len(got), conditionOf(got[len(got)-1]), plainView(m))
+			}
+		})
+	}
+}
+
+func TestTheOriginalOfARefusedEditIsDropped(t *testing.T) {
+	ctrlSave := tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
+	for name, leave := range map[string]func(*testing.T, Model) Model{
+		"form closed": func(t *testing.T, m Model) Model {
+			m, _ = send(t, m, key("esc")) // the error
+			m, _ = send(t, m, key("esc"))
+			return m
+		},
+		"store or model changed": func(_ *testing.T, m Model) Model {
+			m.clearResourcePending()
+			return m
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, m := hoursEntry(t)
+			m = leave(t, settleWrite(t, m, ctrlSave))
+			if m.assertEditing != nil || m.assertAsNew {
+				t.Fatalf("still held: %+v", m.assertEditing)
+			}
+		})
+	}
+	t.Run("another opened", func(t *testing.T) {
+		for _, k := range []string{"a", "e"} {
+			s, m := hoursEntry(t)
+			m = settleWrite(t, m, ctrlSave)
+			m, _ = send(t, m, key("esc"))
+			m, _ = send(t, m, key("esc"))
+			m.assertAsNew = true // as if the close had not dropped it
+			m, _ = send(t, m, key(k))
+			if m.assertAsNew {
+				t.Fatalf("%s: still held", k)
+			}
+			if k == "a" {
+				m.form.SetValues([]string{"user:new", "viewer", "document:roadmap", "true", "true", "", "user:a viewer document:roadmap"})
+				m.form.MarkDirty()
+				m = settleWrite(t, m, ctrlSave)
+				got := s.stored(t, s.older)
+				if c := conditionOf(got[len(got)-1]); c != "none" {
+					t.Fatalf("leaked %s\n%s", c, plainView(m))
+				}
+			}
+		}
+	})
 }
