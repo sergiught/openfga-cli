@@ -27,7 +27,7 @@ func (w *workspace) enterLoadError(fs []mapping.Finding) {
 	// The parser quotes the character it stopped at, and a tab drawn is nothing.
 	fs = slices.Clone(fs)
 	for i := range fs {
-		fs[i].Message = strings.ReplaceAll(fs[i].Message, "'\t'", "a tab")
+		fs[i].Message = strings.ReplaceAll(fs[i].Message, "character '\t'", "a tab")
 	}
 	w.loadErr = fs
 	w.sess.ReadOnly = true

@@ -44,7 +44,7 @@ func TestALoadErrorNamesATab(t *testing.T) {
 	h.resize(150, 42)
 	for _, key := range []string{"1", "2"} {
 		h.press(key)
-		if v := spaced(h.view()); !strings.Contains(v, "found character a tab that cannot start any token") {
+		if v := spaced(h.view()); !strings.Contains(v, "found a tab that cannot start any token") {
 			t.Errorf("pane %s does not name the tab:\n%s", key, h.view())
 		}
 	}
