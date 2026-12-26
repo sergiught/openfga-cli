@@ -555,7 +555,7 @@ func (m Model) reviewCard(cur int) (string, string) {
 		b = append(b, "", paneHeading("why it's safe"), f.Proof)
 		return title, strings.Join(b, "\n")
 	}
-	b = append(b, f.Reason)
+	b = append(b, paneHeading("why it costs"), f.Reason)
 	if len(f.Weights) > 0 {
 		keys := make([]string, 0, len(f.Weights))
 		for k := range f.Weights {

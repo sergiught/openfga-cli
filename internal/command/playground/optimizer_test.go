@@ -1217,7 +1217,7 @@ func TestOptimizer_CardTextIsWrappedOnce(t *testing.T) {
 	checked := 0
 	for i := 0; i+1 < len(body); i++ {
 		a, b := body[i], body[i+1]
-		if a == "" || b == "" {
+		if a == "" || b == "" || a == "why it costs" { // a heading ends where it ends
 			continue
 		}
 		first, _, _ := strings.Cut(b, " ")

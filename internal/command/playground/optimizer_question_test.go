@@ -116,3 +116,15 @@ func TestOptimizer_CancelKeepsTheSidebarFocus(t *testing.T) {
 		}
 	}
 }
+
+// The advice card keeps its finding and the reason behind it apart.
+func TestOptimizer_AdviceCardHeadsTheReason(t *testing.T) {
+	t.Parallel()
+	m := sized(t, review(t, adviceOnlyDSL).(Model), 140, 40)
+	m = feed(t, m, key("down"))
+	out := seen(m)
+	at := strings.Index(out, "why it costs")
+	if at < 0 || at > strings.Index(out, "Exclusion present") {
+		t.Errorf("no heading over the reason:\n%s", out)
+	}
+}
