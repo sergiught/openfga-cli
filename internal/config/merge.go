@@ -113,6 +113,13 @@ func (c *Config) merged(current []byte) (*Config, error) {
 			conflicts = append(conflicts, fmt.Sprintf("profile %q", name))
 		}
 	}
+	// One side using a profile and the other removing it would leave a file
+	// that names a profile it does not hold.
+	if _, ok := next.Profiles[next.Active]; !ok {
+		if !slices.Contains(conflicts, "active_profile") {
+			conflicts = append(conflicts, "active_profile")
+		}
+	}
 	if len(conflicts) > 0 {
 		return nil, &ConflictError{Path: c.path, Values: conflicts}
 	}
