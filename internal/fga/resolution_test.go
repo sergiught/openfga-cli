@@ -113,32 +113,47 @@ func TestMarkGrantedUnion(t *testing.T) {
 	}
 }
 
+// said is a box's lines as text.
+func said(d *dispNode) []string {
+	var out []string
+	for _, l := range d.rows {
+		var b strings.Builder
+		for _, t := range l {
+			b.WriteString(t.s)
+		}
+		out = append(out, b.String())
+	}
+	return out
+}
+
+// userOf is the user an item names, without its indent or "through".
+func userOf(i ditem) string {
+	var b strings.Builder
+	for _, t := range i.line {
+		b.WriteString(t.s)
+	}
+	return strings.TrimPrefix(strings.TrimSpace(b.String()), "through ")
+}
+
 func TestBuildDisplayDirectLeaf(t *testing.T) {
-	// owner := [user:alice] as the resolution root should render as the chain
-	// object -> relation -> "<relation>: direct users" -> user.
+	// owner := [user:alice] as the resolution root is one box: the relation,
+	// that it is direct, and the user.
 	root, _ := ParseResolution(map[string]any{"root": leafUsers("document:roadmap#owner", "user:alice")})
 	MarkGranted(root, "user:alice", GrantResolver{})
 
 	d := buildDisplay(root, "user:alice", "document:roadmap", "owner")
-	if d.kind != dispObject || d.label != "document:roadmap" || !d.granted || len(d.kids) != 1 {
-		t.Fatalf("root should be the granted object node with one child, got %+v", d)
+	want := []string{"owner of document:roadmap", "direct"}
+	if got := said(d); !slices.Equal(got, want) || !d.granted || !d.lit || len(d.kids) != 0 {
+		t.Fatalf("box = %q granted %v lit %v kids %d, want %q", got, d.granted, d.lit, len(d.kids), want)
 	}
-	rel := d.kids[0]
-	if rel.kind != dispRelation || rel.label != "document:roadmap#owner" || rel.edge != "owner from" {
-		t.Fatalf("expected the owner relation box with an 'owner from' edge, got %+v", rel)
-	}
-	if len(rel.kids) != 1 || rel.kids[0].kind != dispGroup || rel.kids[0].label != "owner: direct users" {
-		t.Fatalf("relation should carry a Direct Users group, got %+v", rel.kids)
-	}
-	grp := rel.kids[0]
-	if len(grp.kids) != 1 || grp.kids[0].kind != dispUser || grp.kids[0].label != "user:alice" || !grp.kids[0].granted {
-		t.Fatalf("group should hold the granted user:alice, got %+v", grp.kids)
+	if len(d.items) != 1 || userOf(d.items[0]) != "user:alice" || !d.items[0].granted {
+		t.Fatalf("box should list the granted user:alice, got %+v", d.items)
 	}
 }
 
 func TestBuildDisplayComputedFoldsIntoRelation(t *testing.T) {
 	// viewer resolves through owner; owner's own expansion is a union named the
-	// same. The computed leaf must fold into that box, not stack two #owner boxes.
+	// same. The computed leaf must fold into that box, not stack two boxes.
 	viewer, _ := ParseResolution(map[string]any{"root": map[string]any{
 		"name":  "document:roadmap#viewer",
 		"union": map[string]any{"nodes": []any{leafComputed("document:roadmap#viewer", "document:roadmap#owner")}},
@@ -150,16 +165,15 @@ func TestBuildDisplayComputedFoldsIntoRelation(t *testing.T) {
 	viewer.Children[0].Children = []*ResNode{ownerSub} // simulate ExpandTree splicing owner in
 
 	d := buildDisplay(viewer, "user:alice", "document:roadmap", "viewer")
-	rel := d.kids[0] // document:roadmap#viewer
-	if len(rel.kids) != 1 {
-		t.Fatalf("viewer should have one branch, got %d", len(rel.kids))
+	if len(d.kids) != 1 {
+		t.Fatalf("viewer should have one branch, got %d", len(d.kids))
 	}
-	owner := rel.kids[0]
-	if owner.kind != dispRelation || owner.label != "document:roadmap#owner" {
-		t.Fatalf("branch should be the owner relation box, got %+v", owner)
+	owner := d.kids[0]
+	if got := said(owner); !slices.Equal(got, []string{"owner of document:roadmap"}) {
+		t.Fatalf("branch should be the owner box, got %q", got)
 	}
-	if len(owner.kids) == 1 && owner.kids[0].kind == dispRelation && owner.kids[0].label == owner.label {
-		t.Fatal("owner relation must not be doubled into an identical box-in-box")
+	if len(owner.kids) != 1 || !slices.Equal(said(owner.kids[0]), []string{"direct"}) {
+		t.Fatalf("owner is named once, over its direct users, got %+v", owner.kids)
 	}
 }
 
@@ -167,7 +181,7 @@ func TestRenderResolutionRendersChain(t *testing.T) {
 	root, _ := ParseResolution(map[string]any{"root": leafUsers("document:roadmap#owner", "user:alice")})
 	MarkGranted(root, "user:alice", GrantResolver{})
 	out := ansi.Strip(RenderResolution(root, "user:alice", "document:roadmap", "owner"))
-	for _, want := range []string{"document:roadmap", "owner from", "document:roadmap#owner", "owner: direct users", "user:alice"} {
+	for _, want := range []string{"document:roadmap", "owner of document:roadmap", "direct", "user:alice"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("rendered resolution missing %q\n%s", want, out)
 		}
@@ -544,9 +558,10 @@ func TestGrantedPathKeepsTheGrantingEntry(t *testing.T) {
 	if path == nil || !slices.Equal(path.Users, []string{"team:b#member"}) || len(root.Users) != 3 {
 		t.Fatalf("path = %+v root users = %v, want only team:b in the path", path, root.Users)
 	}
-	for _, g := range buildDisplay(root, "user:anne", "document:1", "viewer").kids[0].kids[0].kids {
-		if g.granted != (g.label == "team:b#member") {
-			t.Errorf("%s granted = %v", g.label, g.granted)
+	for _, g := range buildDisplay(root, "user:anne", "document:1", "viewer").items {
+		// The indented rows are the way on from that entry.
+		if !strings.HasPrefix(g.line[0].s, " ") && g.granted != (userOf(g) == "team:b#member") {
+			t.Errorf("%s granted = %v", userOf(g), g.granted)
 		}
 	}
 }
@@ -590,34 +605,38 @@ func TestLinkIsPartOfTheRule(t *testing.T) {
 	}
 }
 
-// trails lists, for each box named label, the boxes above it up to the nearest
-// direct-users group, top first, with "*" on a granted box.
-func trails(n *ResNode, label string) []string {
+// trails lists, for each mention of user, the direct box that holds it and the
+// matching rows above it there.
+func trails(n *ResNode, user string) []string {
 	var out []string
-	var walk func(d *dispNode, above []string)
-	walk = func(d *dispNode, above []string) {
-		l := d.label
-		if d.granted {
-			l += "*"
+	var walk func(d *dispNode)
+	walk = func(d *dispNode) {
+		star := func(s string, on bool) string {
+			if on {
+				return s + "*"
+			}
+			return s
 		}
-		if d.kind == dispGroup {
-			above = nil
-		}
-		above = append(slices.Clip(above), l)
-		if d.label == label {
-			out = append(out, strings.Join(above, " > "))
+		above := []string{star("direct", d.granted)}
+		for _, i := range d.items {
+			name := userOf(i)
+			if name == user {
+				out = append(out, strings.Join(append(slices.Clip(above), star(name, i.granted)), " > "))
+			}
+			if i.granted {
+				above = append(above, name+"*")
+			}
 		}
 		for _, k := range d.kids {
-			walk(k, above)
+			walk(k)
 		}
 	}
 	if n != nil {
-		walk(buildDisplay(n, "", "doc:2021-roadmap", "can_read"), nil)
+		walk(buildDisplay(n, "", "doc:2021-roadmap", "can_read"))
 	}
 	return out
 }
 
-// memberOf marks tree for user:charles, who holds every userset in holds.
 func memberOf(t *testing.T, tree map[string]any, holds ...string) *ResNode {
 	t.Helper()
 	root, ok := ParseResolution(map[string]any{"root": tree})
@@ -641,15 +660,15 @@ func TestGrantThroughAUsersetEndsAtTheUser(t *testing.T) {
 		leafUsers("doc:2021-roadmap#viewer"),
 		leafUsers("folder:product-2021#viewer", "group:contoso#member", "group:fabrikam#member"),
 	), "group:fabrikam#member")
-	want := []string{"viewer: direct users* > group:fabrikam#member* > user:charles*"}
+	want := []string{"direct* > group:fabrikam#member* > user:charles*"}
 	for name, n := range map[string]*ResNode{"full": root, "path": GrantedPath(root)} {
 		if got := trails(n, "user:charles"); !slices.Equal(got, want) {
 			t.Errorf("%s tree: %q, want %q", name, got, want)
 		}
 	}
-	// The object, can_read, the direct users, the group and now the user.
-	if got := boxesDrawn(GrantedPath(root)); got != 5 {
-		t.Errorf("path nodes = %d, want 5", got)
+	// can_read, and the direct box that lists the group and the user.
+	if got := boxesDrawn(GrantedPath(root)); got != 2 {
+		t.Errorf("path nodes = %d, want 2", got)
 	}
 	if out := ansi.Strip(RenderResolution(GrantedPath(root), "user:charles", "doc:2021-roadmap", "can_read")); !strings.Contains(out, "user:charles") {
 		t.Errorf("user not drawn:\n%s", out)
@@ -663,12 +682,12 @@ func boxesDrawn(root *ResNode) int {
 
 func TestDirectGrantUnchanged(t *testing.T) {
 	root := memberOf(t, leafUsers("doc:1#viewer", "user:charles", "group:a#member"), "doc:1#viewer", "group:a#member")
-	want := []string{"viewer: direct users* > user:charles*"}
+	want := []string{"direct* > user:charles*"}
 	if got := trails(root, "user:charles"); !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}
-	if got := boxesDrawn(root); got != 5 {
-		t.Errorf("nodes = %d, want 5", got)
+	if got := boxesDrawn(root); got != 1 {
+		t.Errorf("nodes = %d, want 1", got)
 	}
 }
 
@@ -679,14 +698,14 @@ func TestNestedUsersets(t *testing.T) {
 		leafUsers("group:outer#member", "group:inner#member"),
 	)
 	root := memberOf(t, tree, "group:outer#member", "group:inner#member")
-	want := "viewer: direct users* > group:outer#member* > group:inner#member* > user:charles*"
+	want := "direct* > group:outer#member* > group:inner#member* > user:charles*"
 	if got := trails(GrantedPath(root), "user:charles"); !slices.Contains(got, want) {
 		t.Errorf("from the tree: %q, want %q among them", got, want)
 	}
 
 	// The tree stops at outer: the user follows it until a chain says more.
 	root = memberOf(t, leafUsers("doc:1#viewer", "group:outer#member"), "group:outer#member")
-	short := []string{"viewer: direct users* > group:outer#member* > user:charles*"}
+	short := []string{"direct* > group:outer#member* > user:charles*"}
 	if got := trails(root, "user:charles"); !slices.Equal(got, short) {
 		t.Errorf("unknown steps: %q, want %q", got, short)
 	}
@@ -694,7 +713,7 @@ func TestNestedUsersets(t *testing.T) {
 	if !AddChain(root, chain) {
 		t.Error("the chain changed nothing")
 	}
-	full := []string{"viewer: direct users* > group:outer#member* > group:inner#member* > group:deep#member* > user:charles*"}
+	full := []string{"direct* > group:outer#member* > group:inner#member* > group:deep#member* > user:charles*"}
 	for name, n := range map[string]*ResNode{"full": root, "path": GrantedPath(root)} {
 		if got := trails(n, "user:charles"); !slices.Equal(got, full) {
 			t.Errorf("%s tree with the chain: %q, want %q", name, got, full)
@@ -714,8 +733,8 @@ func TestWildcardGrant(t *testing.T) {
 	if got := trails(root, "user:charles"); len(got) != 0 {
 		t.Errorf("asked user added under a wildcard: %q", got)
 	}
-	if got := boxesDrawn(GrantedPath(root)); got != 4 {
-		t.Errorf("nodes = %d, want 4", got)
+	if got := boxesDrawn(GrantedPath(root)); got != 1 {
+		t.Errorf("nodes = %d, want 1", got)
 	}
 }
 

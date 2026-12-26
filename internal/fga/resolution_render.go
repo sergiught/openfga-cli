@@ -3,179 +3,324 @@ package fga
 import (
 	"image/color"
 	"slices"
+	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
-// This file renders a Check resolution as a top-down node-link diagram styled
-// after the OpenFGA playground: the queried object on top, the userset
-// relations it resolves through in the middle, a "<relation>: direct users" grouping for
-// directly-assigned users, and the granted users at the bottom. Endpoints (the
-// object and the users) are the tinted nodes; the userset / grouping nodes stay
-// muted; connectors and endpoints on the branch that reaches the queried user
-// are drawn in the success accent.
+// This file renders a Check resolution as a top-down node-link diagram: the
+// queried relation on top, what it resolves through below, and in each box that
+// lists users, the tuples' users as rows. A box says in words how its children
+// combine ("any of", "all of", "but not"). Rows and connectors on the branch
+// that reaches the queried user are drawn in the success accent, and what takes
+// a grant away in the error one.
 
 // --- display tree ---
 //
 // The logical ResNode tree mirrors the raw Expand response, where a relation is
 // a bare union/leaf and computed / tuple-to-userset references are dead-end
-// leaves. For display we transform it into a richer tree that names the object,
-// surfaces every relation as its own box, and groups direct users under an
-// explicit "<rel>: direct users" node.
+// leaves. For display, a relation is named where it changes, a reference folds
+// into what it points at, and the users of a leaf are rows of its box.
 
-type dispKind int
+// dbMembers is how many users a box lists before it counts the rest.
+const dbMembers = 8
 
-const (
-	dispObject   dispKind = iota // the queried object — an endpoint
-	dispRelation                 // an object#relation userset — an intermediate
-	dispGroup                    // a "<relation>: direct users" grouping — an intermediate
-	dispUser                     // a concrete user / userset — an endpoint
-)
+// dtext is one run of a box's line, in one colour.
+type dtext struct {
+	s   string
+	col color.Color
+}
+
+type dline []dtext
+
+func (l dline) width() int {
+	w := 0
+	for _, t := range l {
+		w += lipgloss.Width(t.s)
+	}
+	return w
+}
+
+// ditem is one user a box lists.
+type ditem struct {
+	line    dline
+	granted bool
+}
 
 type dispNode struct {
-	label   string
-	edge    string // label on the edge from the parent to this node ("owner from")
-	kind    dispKind
+	rows  []dline // centred: the relation, where it comes from, how it combines
+	items []ditem // left-aligned under a rule
+	// granted says this node matches the queried user.
 	granted bool
-	kids    []*dispNode
+	// lit is set on the boxes that take the success border: the root and those
+	// listing the match.
+	lit bool
+	// blocks marks the subtracted branch that takes a grant away.
+	blocks bool
+	kids   []*dispNode
 }
 
-// buildDisplay wraps a resolution tree (rooted at object#relation) in the object
-// node and labels the object→relation edge with "<relation> from", matching the
-// playground layout.
-func buildDisplay(root *ResNode, _, object, relation string) *dispNode {
-	rel := asRelation(dispFromRes(root, true), object+"#"+relation, root.Granted)
-	rel.edge = relation + " from"
-	return &dispNode{
-		label:   object,
-		kind:    dispObject,
-		granted: root.Granted,
-		kids:    []*dispNode{rel},
+func words(s string) dline { return dline{{s, style.Muted}} }
+
+// relationLine says "type:id#relation" as "relation of type:id". An id may hold
+// "#", so the relation follows the last one.
+func relationLine(ref string) dline {
+	at := strings.LastIndex(ref, "#")
+	if at < 0 {
+		return dline{{ref, style.TupleRelation}}
+	}
+	return dline{{ref[at+1:], style.TupleRelation}, {" of ", style.Muted}, {ref[:at], style.TupleObject}}
+}
+
+// userLine names a listed user; a userset is one the user may come through.
+func userLine(u string) dline {
+	if strings.Contains(u, "#") {
+		return dline{{"through ", style.Muted}, {u, style.TupleUser}}
+	}
+	return dline{{u, style.TupleUser}}
+}
+
+// buildDisplay turns a resolution tree (rooted at object#relation) into the
+// boxes to draw.
+func buildDisplay(root *ResNode, user, object, relation string) *dispNode {
+	d := dispFromRes(root, "", user, true)
+	if len(d.rows) == 0 {
+		d.rows = []dline{relationLine(object + "#" + relation)}
+	}
+	d.lit = d.lit || root.Granted
+	return d
+}
+
+// dispFromRes maps one resolution node to a box. The box names the node's
+// relation unless it is parent, the one the box above already named. onPath
+// says every node above grants, so a userset that grants here goes on to the
+// user.
+func dispFromRes(n *ResNode, parent, user string, onPath bool) *dispNode {
+	onPath = onPath && n.Granted
+	var head []dline
+	if n.Name != parent && n.Name != "" {
+		head = []dline{relationLine(n.Name)}
+	}
+	d := &dispNode{rows: head, granted: n.Granted}
+	switch {
+	case n.Op != ResLeaf:
+		// The granting path keeps one operand of an "any of" or a "but not",
+		// where the word would have nothing to combine.
+		if len(n.Children) > 1 {
+			word := map[ResOp]string{ResUnion: "any of", ResIntersection: "all of", ResExclusion: "but not"}[n.Op]
+			d.rows = append(d.rows, words(word))
+		}
+		for i, c := range n.Children {
+			subtracted := n.Op == ResExclusion && i > 0
+			// The subtracted side of a "but not" grants nothing.
+			kid := dispFromRes(c, n.Name, user, onPath && !subtracted)
+			if subtracted {
+				markSubtracted(kid, c.Granted && !n.Granted)
+			}
+			d.kids = append(d.kids, kid)
+		}
+	case n.Computed != "":
+		if len(n.Children) == 0 {
+			d.rows = append(d.rows, relationLine(n.Computed))
+			return d
+		}
+		kid := dispFromRes(n.Children[0], n.Name, user, onPath)
+		if head == nil {
+			kid.granted = n.Granted
+			return kid
+		}
+		d.kids = []*dispNode{kid}
+	case n.TTUFrom != "":
+		return dispFromTTU(n, d, head == nil, user, onPath)
+	default:
+		dispUsers(n, d, user, onPath)
+	}
+	return d
+}
+
+// dispUsers lists a direct-users leaf's users, the first few of a long list,
+// and the granting one among them.
+func dispUsers(n *ResNode, d *dispNode, user string, onPath bool) {
+	d.rows = append(d.rows, words("direct"))
+	d.lit = n.Granted
+	shown := n.Users[:min(len(n.Users), dbMembers)]
+	if n.Via != "" && !slices.Contains(shown, n.Via) && slices.Contains(n.Users, n.Via) {
+		shown = append(slices.Clone(shown[:dbMembers-1]), n.Via)
+	}
+	for _, u := range shown {
+		granted := n.Via != "" && u == n.Via
+		d.items = append(d.items, ditem{line: userLine(u), granted: granted})
+		if !onPath || !granted {
+			continue
+		}
+		for i, step := range n.Steps {
+			line := append(words(strings.Repeat("  ", i+1)), userLine(step)...)
+			d.items = append(d.items, ditem{line: line, granted: true})
+		}
+	}
+	if more := len(n.Users) - len(shown); more > 0 {
+		d.items = append(d.items, ditem{line: words("and " + grouped(more) + " more")})
+	}
+	// Said only when the list settles it: a userset or a wildcard in it may
+	// hold the user.
+	switch {
+	case len(n.Users) == 0:
+		d.rows = append(d.rows, words("no tuple"))
+	case !n.Granted && !slices.ContainsFunc(n.Users, func(u string) bool {
+		return u == user || strings.Contains(u, "#") || u == publicWildcard(user)
+	}):
+		d.rows = append(d.rows, dline{{"no tuple for ", style.Muted}, {user, style.TupleUser}})
 	}
 }
 
-// dispFromRes maps one resolution node to a display node. Combinators become
-// relation boxes over their operands; direct-user leaves become a "<rel>: direct users"
-// group over the user boxes; expanded computed / tuple-to-userset leaves become
-// the relation they point at, carrying their expansion below. onPath says every
-// node above grants, so a userset that grants here goes on to the user.
-func dispFromRes(n *ResNode, onPath bool) *dispNode {
-	onPath = onPath && n.Granted
-	switch n.Op {
-	case ResUnion, ResIntersection, ResExclusion:
-		d := &dispNode{label: n.Name, kind: dispRelation, granted: n.Granted}
-		for i, c := range n.Children {
-			// The subtracted side of a "but not" grants nothing.
-			d.kids = append(d.kids, dispFromRes(c, onPath && (n.Op != ResExclusion || i == 0)))
+// dispFromTTU draws a tuple-to-userset leaf: one parent folds into one box
+// ("viewer from parent folder:x"), more hang below "viewer from parent".
+func dispFromTTU(n *ResNode, d *dispNode, folded bool, user string, onPath bool) *dispNode {
+	via := n.TTUFrom[strings.LastIndex(n.TTUFrom, "#")+1:]
+	var rels []string
+	for _, to := range n.TTUTo {
+		if _, rel, ok := splitUserset(to); ok {
+			to = rel
+		}
+		if !slices.Contains(rels, to) {
+			rels = append(rels, to)
+		}
+	}
+	from := func(rel, object string) dline {
+		var l dline
+		if rel != "" {
+			l = dline{{rel, style.TupleRelation}, {" ", style.Muted}}
+		}
+		l = append(l, dtext{"from ", style.Muted}, dtext{via, style.TupleRelation})
+		if object != "" {
+			l = append(l, dtext{" ", style.Muted}, dtext{object, style.TupleObject})
+		}
+		return l
+	}
+	all := strings.Join(rels, ", ")
+	if len(n.Children) == 0 {
+		// Expand named no parent, or the parents were not looked into.
+		if len(n.TTUTo) == 0 {
+			d.rows = append(d.rows, from(all, ""), words("no tuple"))
+			return d
+		}
+		for _, to := range n.TTUTo[:min(len(n.TTUTo), dbMembers)] {
+			if object, rel, ok := splitUserset(to); ok {
+				d.rows = append(d.rows, from(rel, object))
+			} else {
+				d.rows = append(d.rows, from(to, ""))
+			}
+		}
+		if more := len(n.TTUTo) - dbMembers; more > 0 {
+			d.rows = append(d.rows, words("and "+grouped(more)+" more"))
 		}
 		return d
+	}
+	one := len(n.Children) == 1
+	for _, c := range n.Children {
+		kid := dispFromRes(c, c.Name, user, onPath)
+		object, rel, _ := splitUserset(c.Name)
+		if !one {
+			rel = ""
+		}
+		kid.rows = append([]dline{from(rel, object)}, kid.rows...)
+		kid.granted = c.Granted
+		d.kids = append(d.kids, kid)
 	}
 	switch {
-	case n.Computed != "":
-		if len(n.Children) > 0 {
-			// Expanded: fold into the relation it points at so the reference box
-			// and its expansion don't render as two identical stacked boxes.
-			return asRelation(dispFromRes(n.Children[0], onPath), n.Computed, n.Granted)
-		}
-		return &dispNode{label: n.Computed, kind: dispRelation, granted: n.Granted}
-	case n.TTUFrom != "":
-		d := &dispNode{label: ttuLabel(n), kind: dispRelation, granted: n.Granted}
-		for _, c := range n.Children {
-			d.kids = append(d.kids, asRelation(dispFromRes(c, onPath), c.Name, c.Granted))
-		}
-		return d
-	default:
-		// A direct-users leaf (possibly empty).
-		g := &dispNode{label: directUsersLabel(n.Name), kind: dispGroup, granted: n.Granted}
-		for _, u := range n.Users {
-			entry := &dispNode{label: u, kind: dispUser, granted: n.Via != "" && u == n.Via}
-			g.kids = append(g.kids, entry)
-			if !onPath || u != n.Via {
-				continue
-			}
-			for _, step := range n.Steps {
-				next := &dispNode{label: step, kind: dispUser, granted: true}
-				entry.kids = []*dispNode{next}
-				entry = next
-			}
-		}
-		return g
+	case !one:
+		d.rows = append(d.rows, from(all, ""), words("any of"))
+	case folded:
+		d.kids[0].granted = n.Granted
+		return d.kids[0]
 	}
+	return d
 }
 
-// directUsersLabel names a direct-users box after the relation it belongs to
-// ("reader: direct users"), so several boxes on one tree tell apart.
-func directUsersLabel(name string) string {
-	if _, rel, ok := strings.Cut(name, "#"); ok && rel != "" {
-		return rel + ": direct users"
+// markSubtracted says a box is what its "but not" takes away, and whether it
+// did.
+func markSubtracted(d *dispNode, blocks bool) {
+	d.blocks = blocks
+	word, col := "subtracted", style.Muted
+	if blocks {
+		word, col = "blocks", style.Red
 	}
-	return "direct users"
+	d.rows = append(d.rows, dline{{word, col}})
 }
 
-// asRelation guarantees inner is presented as a relation box named `name`,
-// wrapping it when it isn't already one (e.g. a bare "<rel>: direct users" group), so a
-// relation always shows its own labeled box above whatever it resolves to.
-func asRelation(inner *dispNode, name string, granted bool) *dispNode {
-	if inner.kind == dispRelation {
-		return inner
+// grouped writes n with a comma every three digits.
+func grouped(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
 	}
-	return &dispNode{label: name, kind: dispRelation, granted: granted, kids: []*dispNode{inner}}
-}
-
-func ttuLabel(n *ResNode) string {
-	if len(n.TTUTo) == 0 {
-		return "from " + n.TTUFrom
-	}
-	return strings.Join(n.TTUTo, ", ") + " from " + n.TTUFrom
+	return s
 }
 
 // --- layout ---
 
 const (
-	dbBoxH      = 3 // rows per box: top border, label, bottom border
-	dbSiblings  = 3 // horizontal gap between sibling subtrees
-	dbBusEdge   = 1 // connector rows below a node that fans out to several children
-	dbLineEdge  = 2 // connector rows on a plain single-child edge
-	dbLabelEdge = 4 // connector rows on a labeled single-child edge (arrow, label, line)
+	dbSiblings = 3 // horizontal gap between sibling subtrees
+	dbEdge     = 1 // connector rows between a box and its children
 )
 
 type dbox struct {
 	node *dispNode
 	boxW int
+	boxH int
 	subW int
 	kids []*dbox
 	x, y int
 	cx   int
 }
 
-// childGap is the number of connector rows between a box and its children: a
-// single bus row when it branches, a taller lane for a single child so a plain
-// edge breathes and a labeled edge has room for its text.
-func childGap(b *dbox) int {
-	if len(b.kids) == 1 {
-		if b.kids[0].node.edge != "" {
-			return dbLabelEdge
-		}
-		return dbLineEdge
+// itemMark stands before the row that matches the queried user, so a theme
+// without colour still shows it.
+func itemMark() string {
+	if icons.Current() == icons.ModeOff {
+		return "* "
 	}
-	return dbBusEdge
+	return style.IconCheck + " "
+}
+
+// markWidth is the room the list keeps for itemMark, when a row carries one.
+func markWidth(items []ditem) int {
+	if slices.ContainsFunc(items, func(i ditem) bool { return i.granted }) {
+		return 2
+	}
+	return 0
 }
 
 func layoutDBox(n *dispNode) *dbox {
-	// An odd width gives every box a middle cell for its arrow and bus to meet.
-	// Odd boxes also keep every subtree odd, so centring never rounds.
-	b := &dbox{node: n, boxW: (lipgloss.Width(n.label) + 4) | 1}
+	wide := 0
+	for _, l := range n.rows {
+		wide = max(wide, l.width())
+	}
+	mark := markWidth(n.items)
+	for _, i := range n.items {
+		wide = max(wide, mark+i.line.width())
+	}
+	// An odd width gives every box a middle cell for its bus to meet. Odd
+	// boxes also keep every subtree odd, so centring never rounds.
+	b := &dbox{node: n, boxW: (wide + 4) | 1, boxH: 2 + len(n.rows)}
+	if len(n.items) > 0 {
+		b.boxH += len(n.items)
+		if len(n.rows) > 0 {
+			b.boxH++ // the rule
+		}
+	}
 	for _, k := range n.kids {
 		b.kids = append(b.kids, layoutDBox(k))
 	}
-	if len(b.kids) == 0 {
-		b.subW = b.boxW
-		return b
-	}
+	b.subW = max(childrenWidth(b), b.boxW)
+	return b
+}
+
+func childrenWidth(b *dbox) int {
 	total := 0
 	for i, k := range b.kids {
 		if i > 0 {
@@ -183,46 +328,34 @@ func layoutDBox(n *dispNode) *dbox {
 		}
 		total += k.subW
 	}
-	b.subW = max(total, b.boxW)
-	return b
+	return total
 }
 
 func placeDBox(b *dbox, leftX, topY int) {
 	b.y = topY
 	b.x = leftX + (b.subW-b.boxW)/2
 	b.cx = b.x + b.boxW/2
-	if len(b.kids) == 0 {
-		return
-	}
-	childTop := topY + dbBoxH + childGap(b)
-	childrenW := 0
-	for i, k := range b.kids {
-		if i > 0 {
-			childrenW += dbSiblings
-		}
-		childrenW += k.subW
-	}
-	cx := leftX + (b.subW-childrenW)/2
+	cx := leftX + (b.subW-childrenWidth(b))/2
 	for _, k := range b.kids {
-		placeDBox(k, cx, childTop)
+		placeDBox(k, cx, topY+b.boxH+dbEdge)
 		cx += k.subW + dbSiblings
 	}
 }
 
 func dboxHeight(b *dbox) int {
-	if len(b.kids) == 0 {
-		return dbBoxH
-	}
 	ch := 0
 	for _, k := range b.kids {
 		ch = max(ch, dboxHeight(k))
 	}
-	return dbBoxH + childGap(b) + ch
+	if len(b.kids) == 0 {
+		return b.boxH
+	}
+	return b.boxH + dbEdge + ch
 }
 
-// RenderResolution draws the resolution rooted at object#relation as the
-// playground-style node-link diagram. Nodes and connectors on the granting
-// branch, as MarkGranted left them, are tinted; user is the queried user.
+// RenderResolution draws the resolution rooted at object#relation as a
+// node-link diagram. The granting branch, as MarkGranted left it, is tinted;
+// user is the queried user.
 func RenderResolution(root *ResNode, user, object, relation string) string {
 	if root == nil {
 		return ""
@@ -232,13 +365,20 @@ func RenderResolution(root *ResNode, user, object, relation string) string {
 	b := layoutDBox(d)
 	placeDBox(b, 0, 0)
 	c := newCanvas(b.subW+1, dboxHeight(b))
-	drawDTree(c, b)
+	drawDTree(c, b, false)
 	return c.String()
 }
 
 func sanitizeDisplay(n *dispNode) {
-	n.label = style.SanitizeTerminal(n.label)
-	n.edge = style.SanitizeTerminal(n.edge)
+	lines := slices.Clone(n.rows)
+	for _, i := range n.items {
+		lines = append(lines, i.line)
+	}
+	for _, l := range lines {
+		for i := range l {
+			l[i].s = style.SanitizeTerminal(l[i].s)
+		}
+	}
 	for _, child := range n.kids {
 		sanitizeDisplay(child)
 	}
@@ -246,156 +386,122 @@ func sanitizeDisplay(n *dispNode) {
 
 // --- drawing ---
 
-func drawDTree(c *canvas, b *dbox) {
-	drawDBox(c, b)
+// drawDTree draws b and everything below. blocked says b hangs under a branch
+// that takes a grant away, where a match is why the answer is no.
+func drawDTree(c *canvas, b *dbox, blocked bool) {
+	blocked = blocked || b.node.blocks
+	drawDBox(c, b, blocked)
 	for _, k := range b.kids {
-		drawDTree(c, k)
+		drawDTree(c, k, blocked)
 	}
+	if len(b.kids) > 0 {
+		drawBus(c, b, blocked)
+	}
+}
+
+// matchColor tints what matches the queried user: success, or error where the
+// match takes the grant away.
+func matchColor(blocked bool) color.Color {
+	if blocked {
+		return style.Red
+	}
+	return style.Green
+}
+
+func drawDBox(c *canvas, b *dbox, blocked bool) {
+	edge := style.Subtle
 	switch {
-	case len(b.kids) == 1:
-		drawVEdge(c, b, b.kids[0])
-	case len(b.kids) > 1:
-		drawBus(c, b)
+	case b.node.blocks:
+		edge = style.Red
+	case b.node.lit:
+		edge = matchColor(blocked)
 	}
-}
-
-// dboxColors picks a node's border tint and weight: endpoints (object, user)
-// light up green and bold when granted; the userset / grouping intermediates
-// stay subtle, letting the connectors carry the path.
-func dboxColors(n *dispNode) (edge color.Color, bold bool) {
-	if n.granted && (n.kind == dispObject || n.kind == dispUser) {
-		return style.Green, true
-	}
-	return style.Subtle, false
-}
-
-// labelColors gives each rune of a node's label the colour its tuple part has
-// everywhere else. The direct-users grouping is no part, so it stays muted.
-func labelColors(n *dispNode) []color.Color {
-	switch n.kind {
-	case dispObject:
-		return runeColors(n.label, style.TupleObject)
-	case dispUser:
-		return runeColors(n.label, style.TupleUser)
-	case dispRelation:
-		return relationColors(n.label)
-	}
-	return runeColors(n.label, style.Muted)
-}
-
-// relationColors colours a relation box's label. A bare relation name is one
-// part. Otherwise each "type:id#relation" in it is an object and a relation,
-// and the words joining them (ttuLabel's ", " and "from") are muted. Ids hold
-// no whitespace but may hold "," or "#", so words split on spaces and a
-// relation follows its word's last "#".
-func relationColors(label string) []color.Color {
-	if !strings.Contains(label, "#") {
-		return runeColors(label, style.TupleRelation)
-	}
-	cols := make([]color.Color, 0, len(label))
-	for i, word := range strings.Split(label, " ") {
-		if i > 0 {
-			cols = append(cols, style.Muted)
-		}
-		ref, comma := strings.CutSuffix(word, ",")
-		if at := strings.LastIndex(ref, "#"); at >= 0 {
-			cols = append(cols, runeColors(ref[:at], style.TupleObject)...)
-			cols = append(cols, runeColors(ref[at:], style.TupleRelation)...)
-		} else {
-			cols = append(cols, runeColors(ref, style.Muted)...)
-		}
-		if comma {
-			cols = append(cols, style.Muted)
-		}
-	}
-	return cols
-}
-
-func runeColors(s string, col color.Color) []color.Color {
-	return slices.Repeat([]color.Color{col}, utf8.RuneCountInString(s))
-}
-
-func drawDBox(c *canvas, b *dbox) {
-	edge, bold := dboxColors(b.node)
 	l, r := b.x, b.x+b.boxW-1
-	t, bot := b.y, b.y+2
-	c.set(l, t, scell{r: '╭', fg: edge})
-	c.set(r, t, scell{r: '╮', fg: edge})
-	c.set(l, bot, scell{r: '╰', fg: edge})
-	c.set(r, bot, scell{r: '╯', fg: edge})
-	for x := l + 1; x < r; x++ {
-		c.set(x, t, scell{r: '─', fg: edge})
-		c.set(x, bot, scell{r: '─', fg: edge})
-	}
-	c.set(l, t+1, scell{r: '│', fg: edge})
-	c.set(r, t+1, scell{r: '│', fg: edge})
-	inner := b.boxW - 2
-	runes, cols := []rune(b.node.label), labelColors(b.node)
-	pad := (inner - len(runes)) / 2
-	for i := 0; i < inner; i++ {
-		c.set(l+1+i, t+1, scell{r: ' '})
-	}
-	for i, rr := range runes {
-		c.set(l+1+pad+i, t+1, scell{r: rr, fg: cols[i], bold: bold})
-	}
-}
-
-// drawVEdge connects a parent to its single child with a vertical line, an
-// upward arrowhead below the parent, and — for a labeled edge — the label
-// centered on the lane (as in "document:roadmap →owner from→ …#owner").
-func drawVEdge(c *canvas, parent, kid *dbox) {
-	col := connColor(kid.node)
-	x := parent.cx
-	top, bottom := parent.y+dbBoxH, kid.y-1
-	for y := top; y <= bottom; y++ {
-		c.set(x, y, scell{r: '│', fg: col})
-	}
-	c.set(x, top, scell{r: '↑', fg: col})
-	if kid.node.edge != "" {
-		runes := []rune(kid.node.edge)
-		ly := top + (bottom-top+1)/2
-		lx := x - len(runes)/2
-		for i, rr := range runes {
-			c.set(lx+i, ly, scell{r: rr, fg: style.Muted})
+	t, bot := b.y, b.y+b.boxH-1
+	for y := t; y <= bot; y++ {
+		for x := l + 1; x < r; x++ {
+			c.set(x, y, scell{r: ' '})
 		}
+		c.set(l, y, scell{r: '│', fg: edge})
+		c.set(r, y, scell{r: '│', fg: edge})
+	}
+	rule := func(y int, left, right rune) {
+		c.set(l, y, scell{r: left, fg: edge})
+		c.set(r, y, scell{r: right, fg: edge})
+		for x := l + 1; x < r; x++ {
+			c.set(x, y, scell{r: '─', fg: edge})
+		}
+	}
+	rule(t, '╭', '╮')
+	rule(bot, '╰', '╯')
+	write := func(x, y int, line dline, col color.Color, bold bool) {
+		for _, part := range line {
+			for _, rr := range part.s {
+				fg := part.col
+				if col != nil {
+					fg = col
+				}
+				c.set(x, y, scell{r: rr, fg: fg, bold: bold})
+				x++
+			}
+		}
+	}
+	y := t + 1
+	for _, line := range b.node.rows {
+		write(l+1+(b.boxW-2-line.width())/2, y, line, nil, false)
+		y++
+	}
+	if len(b.node.items) == 0 {
+		return
+	}
+	if len(b.node.rows) > 0 {
+		rule(y, '├', '┤')
+		y++
+	}
+	mark := markWidth(b.node.items)
+	for _, item := range b.node.items {
+		if item.granted {
+			write(l+2, y, dline{{itemMark(), nil}}, matchColor(blocked), true)
+		}
+		write(l+2+mark, y, item.line, nil, item.granted)
+		y++
 	}
 }
 
 // drawBus connects a parent to several children through a horizontal bus, one
 // row below the parent, dropping into each child's top border. Only the stretch
 // between the parent and a granting child is tinted.
-func drawBus(c *canvas, b *dbox) {
+func drawBus(c *canvas, b *dbox, blocked bool) {
 	px := b.cx
-	busY := b.y + dbBoxH
+	busY := b.y + b.boxH
 	centers := make([]int, len(b.kids))
 	minC, maxC := px, px
 	for i, k := range b.kids {
 		centers[i] = k.cx
 		minC, maxC = min(minC, k.cx), max(maxC, k.cx)
 	}
-	pcol := connColor(b.node)
-	c.set(px, b.y+2, scell{r: '┬', fg: pcol})
+	c.set(px, busY-1, scell{r: '┬', fg: connColor(b.node, blocked)})
 	for x := minC; x <= maxC; x++ {
 		up := x == px
 		down := slices.Contains(centers, x)
 		fg := style.Subtle
-		if b.node.granted && slices.ContainsFunc(b.kids, func(k *dbox) bool {
-			return k.node.granted && x >= min(px, k.cx) && x <= max(px, k.cx)
-		}) {
-			fg = style.Green
+		for _, k := range b.kids {
+			toKid := x >= min(px, k.cx) && x <= max(px, k.cx)
+			if toKid && k.node.granted && (b.node.granted || k.node.blocks) {
+				fg = matchColor(blocked || k.node.blocks)
+			}
 		}
 		c.set(x, busY, scell{r: busRune(up, down, x > minC, x < maxC), fg: fg})
 	}
 	for i, k := range b.kids {
-		c.set(centers[i], k.y, scell{r: '┴', fg: connColor(k.node)})
+		c.set(centers[i], k.y, scell{r: '┴', fg: connColor(k.node, blocked)})
 	}
 }
 
-// connColor tints a connector: green when it leads to a granted node, otherwise
-// subtle.
-func connColor(n *dispNode) color.Color {
+// connColor tints a connector when it leads to a node that matches.
+func connColor(n *dispNode, blocked bool) color.Color {
 	if n.granted {
-		return style.Green
+		return matchColor(blocked || n.blocks)
 	}
 	return style.Subtle
 }

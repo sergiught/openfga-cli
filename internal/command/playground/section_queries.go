@@ -54,6 +54,19 @@ func (m Model) queryBody() string {
 	return body
 }
 
+// resView is the tree's window. When the tree goes on below it, the last row
+// counts the rows from there down instead.
+func (m Model) resView() string {
+	view := m.resVP.View()
+	if m.resVP.AtBottom() {
+		return view
+	}
+	rows := strings.Split(view, "\n")
+	more := m.resVP.TotalLineCount() - m.resVP.YOffset() - len(rows) + 1
+	rows[len(rows)-1] = style.Faint.Render(ansi.Truncate(strconv.Itoa(more)+" more below", m.resVP.Width(), ""))
+	return strings.Join(rows, "\n")
+}
+
 // queryLayout draws Tuple Queries, and names the body row its form starts on,
 // or -1 when no field is drawn. Clicks are matched against it.
 func (m Model) queryLayout() (body string, formTop int) {
@@ -65,7 +78,7 @@ func (m Model) queryLayout() (body string, formTop int) {
 	if m.showRes && m.resTree != nil {
 		head := m.resHeader()
 		_, h := m.sh.MainSize()
-		return head + "\n" + strings.Repeat("\n", resGap(h)) + hit.Area("scroll:res", m.resVP.View()), -1
+		return head + "\n" + strings.Repeat("\n", resGap(h)) + hit.Area("scroll:res", m.resView()), -1
 	}
 
 	// Every query mode is a tab of one strip; `tab` cycles between them while no

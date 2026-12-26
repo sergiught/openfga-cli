@@ -1,7 +1,10 @@
 package playground
 
 import (
+	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 )
@@ -20,8 +23,11 @@ func TestWhyTreeTakesTheStepsFromThePathUnderTheAnswer(t *testing.T) {
 		fga.MarkGranted(root, "user:anne", fga.GrantResolver{CheckDirectLeaves: true, Check: func(_, _, _ string) bool { return true }})
 		return resolutionMsg{storeID: m.storeID, modelID: m.modelID, gen: m.resGen, root: root}
 	}
-	// Object, relation, group of direct users, outer, the user: then inner too.
-	const short, full = 5, 6
+	// The one box lists outer and the user; the path adds inner between them.
+	rows := func(m Model) int {
+		return strings.Count(ansi.Strip(m.resVP.GetContent()), "team:") + strings.Count(ansi.Strip(m.resVP.GetContent()), "user:anne")
+	}
+	const short, full = 2, 3
 
 	for _, pathFirst := range []bool{true, false} {
 		m := whyModel(t)
@@ -36,14 +42,14 @@ func TestWhyTreeTakesTheStepsFromThePathUnderTheAnswer(t *testing.T) {
 		tm, _ = m.Update(tree(m))
 		m = tm.(Model)
 		if !pathFirst {
-			if n := treeBoxes(m); n != short {
-				t.Fatalf("before the path: %d boxes, want %d", n, short)
+			if n := rows(m); n != short {
+				t.Fatalf("before the path: %d names, want %d", n, short)
 			}
 			tm, _ = m.Update(answer(m, chain))
 			m = tm.(Model)
 		}
-		if n := treeBoxes(m); !m.showRes || n != full {
-			t.Errorf("path first %v: shown %v with %d boxes, want %d", pathFirst, m.showRes, n, full)
+		if n := rows(m); !m.showRes || n != full {
+			t.Errorf("path first %v: shown %v with %d names, want %d", pathFirst, m.showRes, n, full)
 		}
 	}
 }

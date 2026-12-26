@@ -558,9 +558,9 @@ func centreIfFits(body string, width int) string {
 }
 
 // rootScrollX is the horizontal offset that opens the tree on its root box (the
-// top row of the body) and the edge label under it: centred in a pane of the
-// given width while both fit whole (never past the left edge), or, for an
-// extent wider than the pane, with its left edge aligned to the pane's.
+// top row of the body): centred in a pane of the given width while it fits
+// whole (never past the left edge), or, for a box wider than the pane, with its
+// left edge aligned to the pane's.
 func rootScrollX(body string, width int) int {
 	var rows []string
 	for _, l := range strings.Split(body, "\n") {
@@ -576,16 +576,6 @@ func rootScrollX(body string, width int) int {
 		return ansi.StringWidth(l[:lead]), ansi.StringWidth(l[:len(strings.TrimRight(l, " "))])
 	}
 	lead, end := extent(rows[0])
-	// The edge label under the root ("reader from") is often wider than the box
-	// and must stay whole too: widen by the plain rows just below it. Rows with
-	// box or bus runes belong to the next level, not the root.
-	for _, l := range rows[min(3, len(rows)):min(6, len(rows))] {
-		if strings.ContainsAny(l, "╭╮╰╯┬┴─") {
-			continue
-		}
-		ll, le := extent(l)
-		lead, end = min(lead, ll), max(end, le)
-	}
 	if end-lead > width {
 		return lead
 	}

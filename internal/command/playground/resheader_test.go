@@ -315,7 +315,7 @@ func TestThePathDrawsFewerBoxesThanTheTree(t *testing.T) {
 	for _, c := range []struct {
 		pathOnly bool
 		want     int
-	}{{false, 12}, {true, 5}} {
+	}{{false, 4}, {true, 2}} {
 		mm.setResPathOnly(c.pathOnly)
 		if boxes := treeBoxes(mm); boxes != c.want {
 			t.Errorf("path only %v draws %d boxes, want %d", c.pathOnly, boxes, c.want)

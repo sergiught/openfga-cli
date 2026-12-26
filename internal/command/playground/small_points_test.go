@@ -111,10 +111,11 @@ func TestAMissingValueDoesNotHideAnotherError(t *testing.T) {
 func TestALongerChainOpensTheWidenedTreeAtItsRoot(t *testing.T) {
 	m := pathModel(t, &pathStub{}, 100, 40)
 	m, _ = send(t, m, checkResult(m, true))
-	leaf := &fga.ResNode{Name: "document:roadmap#viewer", Op: fga.ResLeaf, Users: []string{"group:a#member"}, Granted: true, Via: "group:a#member", Steps: []string{"user:anne"}}
-	m.openRes(leaf, false)
+	leaf := &fga.ResNode{Name: "document:roadmap#editor", Op: fga.ResLeaf, Users: []string{"group:a#member"}, Granted: true, Via: "group:a#member", Steps: []string{"user:anne"}}
+	// Under a root of its own, so the steps widen a box below it.
+	m.openRes(&fga.ResNode{Name: "document:roadmap#viewer", Computed: "document:roadmap#editor", Granted: true, Children: []*fga.ResNode{leaf}}, false)
 	m.result.finding = true
-	chain := nodes(at("user:anne"), at("group:"+strings.Repeat("deep", 40), "member"), at("group:a", "member"), at("document:roadmap", "viewer"))
+	chain := nodes(at("user:anne"), at("group:"+strings.Repeat("deep", 40), "member"), at("group:a", "member"), at("document:roadmap", "editor"))
 	var tm tea.Model = m
 	tm, _ = tm.Update(answer(m, chain))
 	m = tm.(Model)

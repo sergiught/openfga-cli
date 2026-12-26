@@ -138,12 +138,12 @@ func TestWideResolutionTreeOpensAtItsRoot(t *testing.T) {
 	}
 }
 
-// Direct-user boxes are named after their relation.
+// A box of direct users says its relation.
 func TestDirectUsersBoxNamesItsRelation(t *testing.T) {
 	root := &fga.ResNode{Name: "doc:1#reader", Users: []string{"user:anne"}}
 	out := stripANSIView(fga.RenderResolution(root, "user:anne", "doc:1", "reader"))
-	if !strings.Contains(out, "reader: direct users") {
-		t.Errorf("direct users box should name its relation:\n%s", out)
+	if !strings.Contains(out, "reader of doc:1") || !strings.Contains(out, "direct") {
+		t.Errorf("a direct box should say its relation:\n%s", out)
 	}
 }
 
@@ -245,9 +245,9 @@ func TestChangeCardUsesTheResultTupleNotation(t *testing.T) {
 	}
 }
 
-// The "<relation> from" label under the root is wider than the root box; the
-// opening view must show it whole, not cut by the pane edge.
-func TestWhyTreeEdgeLabelComplete(t *testing.T) {
+// A wide tree opens with the whole of its root box in the pane, the line that
+// says how its branches combine included.
+func TestWhyTreeRootBoxComplete(t *testing.T) {
 	var kids []*fga.ResNode
 	for i := 0; i < 6; i++ {
 		kids = append(kids, &fga.ResNode{Name: "repo:x#branch" + string(rune('a'+i)), Users: []string{"team:engineering#member"}})
@@ -261,8 +261,8 @@ func TestWhyTreeEdgeLabelComplete(t *testing.T) {
 	m.resVP.SetWidth(60)
 	m.resVP.SetHeight(20)
 	m.refreshResVP()
-	if v := stripANSIView(m.resVP.View()); !strings.Contains(v, "reader from") {
-		t.Errorf("the edge label should be whole in the opening view:\n%s", v)
+	if v := stripANSIView(m.resVP.View()); !strings.Contains(v, "reader of repo:x") || !strings.Contains(v, "any of") {
+		t.Errorf("the root box should be whole in the opening view:\n%s", v)
 	}
 }
 
