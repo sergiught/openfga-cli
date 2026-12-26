@@ -220,7 +220,8 @@ ofga model test --playground
 `--playground` runs the suite as usual and then, on a TTY, boots the embedded
 server over HTTP and opens the interactive playground against a failing test's
 seeded world (falling back to the first test when everything passes) so you can
-explore and drill into every result. The seeded data is shown under a clearly
+explore and drill into every result. Its Tests tab keeps running your files
+with the model they name. The seeded data is shown under a clearly
 labeled ephemeral profile (`✦ model-test (seeded)`). Your real profiles stay
 listed and switchable, and nothing about the seeded run is ever written to your
 config. With `--no-tui` (or no TTY) it prints a note and skips the TUI.
