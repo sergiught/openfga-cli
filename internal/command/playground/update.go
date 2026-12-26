@@ -346,9 +346,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if isCredentialsErr(msg.err) {
 					m.status = "the server did not accept your credentials"
 				}
-				return m, m.toasts.Push(toast.Info, m.status)
+				return m, m.toasts.PushKeyed(loadToast, toast.Info, m.status)
 			}
-			return m, m.toastErr("", msg.err)
+			return m, m.toastLoad(msg.err)
 		}
 		m.heard(nil)
 		m.stores, m.storesLoaded = msg.stores, true
@@ -431,13 +431,14 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.loadErr[secModel] = msg.err
-			label := "model"
+			var cmd tea.Cmd
 			// A load that asked for another version says which, and that
 			// the screen did not move.
 			if m.modelLoaded && msg.modelID != "" && msg.modelID != m.modelID {
-				label = "Could not open the " + versionName(msg.modelID) + "; the one before is still open"
+				cmd = m.toastErr("Could not open the "+versionName(msg.modelID)+"; the one before is still open", msg.err)
+			} else {
+				cmd = m.toastLoad(msg.err)
 			}
-			cmd := m.toastErr(label, msg.err)
 			// A version that is on screen stays there: the one that could
 			// not be read has not replaced it. A store just found deleted is
 			// closed, and has no model to miss.
@@ -599,7 +600,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // a load from a store we've since switched away from, or superseded by a newer list open
 		}
 		if msg.err != nil {
-			return m, m.toastErr("models", msg.err)
+			return m, m.toastLoad(msg.err)
 		}
 		m.heard(nil)
 		m.models, m.modelsCapped = msg.models, msg.capped
@@ -630,7 +631,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// every r and every write reload with no sign of why. The draft keeps the
 			// user's text, so f offers it back for a fix.
 			m.tupleFilters.reject(!isConnErr(msg.err), errStr(msg.err))
-			return m, m.toastErr("tuples", msg.err)
+			return m, m.toastLoad(msg.err)
 		}
 		m.heard(nil)
 		// The header breadcrumb and the count noun are the only other signs, and
@@ -671,7 +672,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.loadErr[secChanges] = msg.err
 		if msg.err != nil {
-			return m, m.toastErr("changes", msg.err)
+			return m, m.toastLoad(msg.err)
 		}
 		m.heard(nil)
 		m.changes, m.changesLoaded = msg.feed.changes, true
@@ -710,7 +711,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.loadErr[secAssertions] = msg.err
-			cmd := m.toastErr("assertions", msg.err)
+			cmd := m.toastLoad(msg.err)
 			if !m.connLost {
 				m.setAssertions(nil)
 				m.assertionsLoaded = false
@@ -1436,21 +1437,31 @@ func (m Model) canReopenForm(from section, draft []string) bool {
 // server produces (stores + model + tuples + changes + assertions all fail at
 // once) into one, so the stack isn't flooded with the same outage.
 func (m *Model) toastErr(label string, err error) tea.Cmd {
-	switch label {
-	case "model", "tuples", "changes", "assertions":
-		// Only a read of the open store says that it is the one that is gone.
-		if m.storeID != "" && storeNotFound(err) {
-			m.storesGen++
-			m.beginLoad()
-			m.markLoading(secStores)
-			lost := m.loseStore()
-			return tea.Batch(lost, loadStoresCmd(m.ctx, m.client, m.storesGen))
-		}
+	return m.toastReason("", label, err, m.failReason(err))
+}
+
+// loadToast keys the toasts of failed loads, so that a server which fails them
+// all says it once.
+const loadToast = "load"
+
+// toastLoad is toastErr for a load. The section shows its own failure, so the
+// toast does not name one the person may never have opened.
+func (m *Model) toastLoad(err error) tea.Cmd {
+	// Only a read of the open store says that it is the one that is gone.
+	if m.storeID != "" && storeNotFound(err) {
+		m.storesGen++
+		m.beginLoad()
+		m.markLoading(secStores)
+		lost := m.loseStore()
+		return tea.Batch(lost, loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen))
 	}
+	return m.toastReason(loadToast, "", err, m.failReason(err))
+}
+
+func (m *Model) toastReason(key, label string, err error, detail string) tea.Cmd {
 	wasConnLost := m.connLost
 	m.heard(err)
 	m.status = ""
-	detail := m.failReason(err)
 	if label != "" {
 		detail = label + ": " + detail
 	}
@@ -1466,7 +1477,7 @@ func (m *Model) toastErr(label string, err error) tea.Cmd {
 			return nil
 		}
 	}
-	return m.toasts.Push(toast.Error, detail)
+	return m.toasts.PushKeyed(key, toast.Error, detail)
 }
 
 // sectionList returns the current section's primary list, or nil.
