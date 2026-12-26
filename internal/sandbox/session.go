@@ -238,12 +238,12 @@ func (s *Session) save() error {
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return fmt.Errorf("create playground data dir: %w", err)
 	}
-	// Another playground may have saved since this one started; overwriting
-	// would silently drop its changes. The lock makes check-and-replace atomic
-	// across processes, so two saves at once cannot both pass the check.
 	if !takesFiles(filepath.Dir(target)) {
 		return fmt.Errorf("%s was not saved: %w", s.savedPath, &folderError{filepath.Dir(target)})
 	}
+	// Another playground may have saved since this one started; overwriting
+	// would silently drop its changes. The lock makes check-and-replace atomic
+	// across processes, so two saves at once cannot both pass the check.
 	unlock, err := filelock.Lock(target + ".lock")
 	if err != nil {
 		return err
