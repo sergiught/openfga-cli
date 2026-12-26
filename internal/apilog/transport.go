@@ -60,7 +60,7 @@ func redactBody(b []byte) []byte {
 }
 
 // Transport returns an http.RoundTripper that records each attempt into rec.
-// It sits beneath the SDK's auth/retry chain (installed via WithBaseTransport),
+// It sits beneath the SDK's auth chain (installed via WithBaseTransport),
 // so it sees the fully-decorated request and the raw response, and re-wraps both
 // body streams so the SDK's own reads are never disturbed.
 //
@@ -254,8 +254,9 @@ func (r *recordingBody) Close() error {
 }
 
 // nextAttempt returns 1 for a new request and counts up while consecutive
-// RoundTrips of one call (method, URL and body) follow a failed call, so back-to-back SDK retries roll
-// up as attempts. failed says whether this call is one worth retrying.
+// RoundTrips of one call (method, URL and body) follow a failed call, so
+// back-to-back retries roll up as attempts. failed says whether this call is
+// one worth retrying.
 func (rt *roundTripper) nextAttempt(call string, failed bool) int {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()

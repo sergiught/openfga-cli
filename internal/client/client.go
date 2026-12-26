@@ -14,9 +14,11 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -31,7 +33,7 @@ import (
 const DefaultRequestTimeout = 30 * time.Second
 
 // baseTransport returns the network-level transport placed beneath the SDK's
-// auth/retry chain. It clones the standard transport (keeping proxy, dial, and
+// auth chain. It clones the standard transport (keeping proxy, dial, and
 // TLS defaults) and adds a response-header timeout.
 func baseTransport(timeout time.Duration) http.RoundTripper {
 	t := http.DefaultTransport.(*http.Transport).Clone()
@@ -168,23 +170,16 @@ func (r *cancelReadCloser) Close() error {
 	return r.ReadCloser.Close()
 }
 
-// idempotentRetryMaxAttempts, idempotentRetryMinWait, and idempotentRetryMaxWait
-// mirror the SDK's own retry defaults (see go-openfga's defaultRetryConfig),
-// so 5xx retries on safe RPCs behave the same as the 429 retries the SDK
-// already performs on every request.
+// The attempts and waits are the SDK's own retry defaults.
 const (
-	idempotentRetryMaxAttempts = 3
-	idempotentRetryMinWait     = time.Second
-	idempotentRetryMaxWait     = 30 * time.Second
+	retryMaxAttempts = 3
+	retryMinWait     = time.Second
+	retryMaxWait     = 30 * time.Second
 	// retryPeekLimit is how much of a 500 is read to see what it says.
 	retryPeekLimit = 64 << 10
 )
 
-// idempotentRetryStatus is the set of 5xx statuses retried by
-// idempotentRetryTransport, mirroring the finding's original RetryableStatus
-// list minus 429 (429 is retried for every request by the SDK's own retry
-// transport regardless of idempotency, since rate-limiting is always safe to
-// retry).
+// idempotentRetryStatus is the 5xx statuses after which a read is sent again.
 var idempotentRetryStatus = map[int]bool{
 	http.StatusInternalServerError: true,
 	http.StatusBadGateway:          true,
@@ -192,41 +187,15 @@ var idempotentRetryStatus = map[int]bool{
 	http.StatusGatewayTimeout:      true,
 }
 
-// idempotentRetryTransport retries 5xx responses, but only for requests whose
-// RPC is safe to repeat.
+// retryTransport is the only retry layer: the SDK's is off, since it repeats a
+// request after any network error, a write that may have committed included.
 //
-// The SDK's own WithRetry(RetryConfig{RetryableStatus: ...}) applies its
-// status list to every request uniformly — it has no notion of which RPC is
-// being called, so it cannot tell POST /write from POST /check. Retrying a
-// 5xx on /write is dangerous: if a proxy or the connection fails *after* the
-// server already committed the write, the retry replays the same write and
-// fails with "already exists", turning a successful write into a reported
-// failure while under-counting what was actually committed (CLI-76). So this
-// client does not opt in to the SDK's global 5xx retry at all (see New,
-// below); instead this transport retries 5xx only for requests it can prove
-// are idempotent or read-only by RPC path:
+//   - 429: every API request, after Retry-After or a backoff.
+//   - a failed dial: every API request, since nothing was sent.
+//   - 5xx and other network errors: only what isIdempotentRPC names.
 //
-//   - all GET/HEAD requests
-//   - POST requests to the read-semantics RPCs OpenFGA models as POST:
-//     /check, /expand, /list-objects, /list-users, /batch-check, /read
-//
-// Everything else (POST /write, POST /stores, DELETE /stores/{id}, PUT
-// .../assertions, POST /authorization-models, ...) gets a single attempt for
-// a 5xx and lets the error surface. 429 and transient network failures are
-// retried unconditionally for every request by the SDK's own retry
-// transport, which wraps this one — this transport only ever sees and acts
-// on 5xx status codes.
-//
-// This transport also sees OAuth token-fetch traffic: the SDK wires
-// WithBaseTransport's value as the base for its out-of-band token client too
-// (openfga.go's buildTransport: "tokenClient := &http.Client{Transport: base,
-// ...}"), bypassing the auth/header layers but not this one. That is safe
-// only because isIdempotentRPC requires the /stores/ prefix before matching
-// any suffix — a token endpoint's path is never rooted there, so token
-// fetches always take the non-retry fast path with no body buffering. If the
-// suffix list here is ever broadened, re-verify it can't collide with a
-// plausible token URL path (see TestIsIdempotentRPCExcludesTokenEndpoints).
-type idempotentRetryTransport struct {
+// It is below the SDK's auth layer, and token requests pass through it too.
+type retryTransport struct {
 	base http.RoundTripper
 	// wait is injectable for tests; nil uses the real timer/select wait.
 	wait func(ctx context.Context, d time.Duration) error
@@ -235,9 +204,15 @@ type idempotentRetryTransport struct {
 	jitter func(d time.Duration) time.Duration
 }
 
-func (t *idempotentRetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if !isIdempotentRPC(req) {
+// RoundTrip sends an API request up to retryMaxAttempts times in all, whatever
+// the mix of failures. A token request goes out once, as it came.
+func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if isTokenRequest(req) {
 		return t.base.RoundTrip(req)
+	}
+	getBody, err := replayableBody(req)
+	if err != nil {
+		return nil, err
 	}
 
 	waitFn := t.wait
@@ -248,13 +223,9 @@ func (t *idempotentRetryTransport) RoundTrip(req *http.Request) (*http.Response,
 	if jitterFn == nil {
 		jitterFn = defaultJitter
 	}
-	getBody, err := replayableBody(req)
-	if err != nil {
-		return nil, err
-	}
 
 	var resp *http.Response
-	for attempt := 0; attempt < idempotentRetryMaxAttempts; attempt++ {
+	for attempt := range retryMaxAttempts {
 		r2 := req.Clone(req.Context())
 		if getBody != nil {
 			body, berr := getBody()
@@ -264,23 +235,72 @@ func (t *idempotentRetryTransport) RoundTrip(req *http.Request) (*http.Response,
 			r2.Body = body
 		}
 		resp, err = t.base.RoundTrip(r2)
-		if err != nil {
-			// Transport-level errors (connection resets, timeouts, ...) are
-			// left to the SDK's own retry transport, which retries them for
-			// every request regardless of idempotency.
-			return resp, err
+		if attempt == retryMaxAttempts-1 {
+			break
 		}
-		lastAttempt := attempt == idempotentRetryMaxAttempts-1
-		if lastAttempt || !idempotentRetryStatus[resp.StatusCode] || answerCannotChange(resp) {
+		var d time.Duration
+		switch {
+		case err != nil:
+			if !mayResend(req, err) {
+				return resp, err
+			}
+			d = jitterFn(retryBackoff(attempt))
+		case resp.StatusCode == http.StatusTooManyRequests:
+			// The server refused the request, so a write is safe to repeat.
+			if d = min(retryAfter(resp), retryMaxWait); d <= 0 {
+				d = jitterFn(retryBackoff(attempt))
+			}
+		case idempotentRetryStatus[resp.StatusCode] && isIdempotentRPC(req) && !answerCannotChange(resp):
+			d = jitterFn(retryBackoff(attempt))
+		default:
 			return resp, nil
 		}
-		_, _ = io.Copy(io.Discard, resp.Body)
-		_ = resp.Body.Close()
-		if werr := waitFn(req.Context(), jitterFn(idempotentRetryBackoff(attempt))); werr != nil {
+		if err == nil {
+			// Drain and close the discarded response before retrying.
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+		}
+		if werr := waitFn(req.Context(), d); werr != nil {
 			return nil, werr
 		}
 	}
-	return resp, nil
+	return resp, err
+}
+
+// mayResend reports whether a request that got no answer may be sent again. A
+// dial that failed sent nothing. Anything later may have reached the server, so
+// only a read goes out again. A canceled or expired request never does.
+func mayResend(req *http.Request, err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "dial" {
+		return true
+	}
+	var netErr net.Error
+	return isIdempotentRPC(req) && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) || errors.As(err, &netErr))
+}
+
+// isTokenRequest tells an OAuth token request, a posted form, from an API
+// request, which is JSON or has no body.
+func isTokenRequest(req *http.Request) bool {
+	return strings.HasPrefix(req.Header.Get("Content-Type"), "application/x-www-form-urlencoded")
+}
+
+// retryAfter is the server's Retry-After, in seconds or as a date; 0 if it has
+// none that is still ahead.
+func retryAfter(resp *http.Response) time.Duration {
+	v := resp.Header.Get("Retry-After")
+	if secs, err := strconv.Atoi(v); err == nil {
+		// Capped before the multiplication, which a huge value would overflow.
+		return time.Duration(max(0, min(secs, int(retryMaxWait/time.Second)))) * time.Second
+	}
+	if at, err := http.ParseTime(v); err == nil {
+		return max(0, time.Until(at))
+	}
+	return 0
 }
 
 // finalAnswers are what a 500 says when asking again gets the same answer: a
@@ -304,19 +324,16 @@ func answerCannotChange(resp *http.Response) bool {
 	return slices.ContainsFunc(finalAnswers, func(said []byte) bool { return bytes.Contains(head, said) })
 }
 
-// isIdempotentRPC reports whether req is safe to retry on a 5xx: any GET/HEAD,
-// or a POST to one of the read-semantics RPCs OpenFGA models as POST. This
-// transport also sees OAuth token-fetch requests (see the type's doc
-// comment), which are POSTs to an entirely different host/path — the
-// /stores/ prefix check below exists specifically to keep a token endpoint
-// whose path happens to end in a colliding suffix (e.g. .../v1/read) from
-// being misclassified as a retryable OpenFGA RPC.
+// isIdempotentRPC reports whether req may be sent again when it may have
+// reached the server: a GET or HEAD, or a POST that only reads. The /stores/
+// segment keeps out a token URL that ends like one of these.
 func isIdempotentRPC(req *http.Request) bool {
 	switch req.Method {
 	case http.MethodGet, http.MethodHead:
 		return true
 	case http.MethodPost:
-		if !strings.HasPrefix(req.URL.Path, "/stores/") {
+		// Contains, since the API URL may have a path of its own.
+		if !strings.Contains(req.URL.Path, "/stores/") {
 			return false
 		}
 		for _, suffix := range []string{"/check", "/expand", "/list-objects", "/list-users", "/batch-check", "/read"} {
@@ -328,12 +345,12 @@ func isIdempotentRPC(req *http.Request) bool {
 	return false
 }
 
-// idempotentRetryBackoff returns exponential backoff for the given attempt
-// (0-indexed), capped at idempotentRetryMaxWait.
-func idempotentRetryBackoff(attempt int) time.Duration {
-	d := idempotentRetryMinWait << attempt
-	if d > idempotentRetryMaxWait {
-		d = idempotentRetryMaxWait
+// retryBackoff returns exponential backoff for the given attempt
+// (0-indexed), capped at retryMaxWait.
+func retryBackoff(attempt int) time.Duration {
+	d := retryMinWait << attempt
+	if d > retryMaxWait {
+		d = retryMaxWait
 	}
 	return d
 }
@@ -439,23 +456,14 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	if o.capture != nil {
 		base = apilog.Transport(base, o.capture, r.APIURL, headerNames(hdrs))
 	}
-	// idempotentRetryTransport adds 5xx retries scoped to RPCs that are safe
-	// to repeat (see its doc comment for the full rule and the CLI-76
-	// rationale). It sits below the SDK's own retry/auth/header chain so its
-	// retries are invisible to (and don't double up with) the SDK's 429
-	// handling below.
-	base = &idempotentRetryTransport{base: base}
+	base = &retryTransport{base: base}
 
 	opts2 := []openfga.Option{
 		openfga.WithUserAgent("ofga-cli"),
 		openfga.WithDefaultConsistency(openfga.ConsistencyHigherConsistency),
 		openfga.WithBaseTransport(base),
-		// Deliberately NOT opting the SDK's own retry transport into 5xx via
-		// RetryableStatus: that option applies to every request uniformly
-		// (it can't distinguish POST /write from POST /check), so adding 5xx
-		// there would retry non-idempotent writes. 429 stays covered by the
-		// SDK's default RetryableStatus ({429}); 5xx retry for safe RPCs is
-		// handled by idempotentRetryTransport above instead.
+		// retryTransport does all the retrying.
+		openfga.WithoutRetry(),
 	}
 	// Extra headers for gateways that authenticate OpenFGA themselves. The SDK
 	// applies these only to API traffic — its OAuth token client is built on the

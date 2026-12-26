@@ -350,7 +350,7 @@ func TestIdempotentRetryTransport_GETRetriedOn502(t *testing.T) {
 	srv, attempts := idempotentRetryServer(t, http.StatusBadGateway, 1)
 	defer srv.Close()
 
-	rt := &idempotentRetryTransport{base: http.DefaultTransport, wait: noWait}
+	rt := &retryTransport{base: http.DefaultTransport, wait: noWait}
 	req, err := http.NewRequest(http.MethodGet, srv.URL+"/stores", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -374,7 +374,7 @@ func TestIdempotentRetryTransport_WriteNotRetriedOn502(t *testing.T) {
 	srv, attempts := idempotentRetryServer(t, http.StatusBadGateway, 10)
 	defer srv.Close()
 
-	rt := &idempotentRetryTransport{base: http.DefaultTransport, wait: noWait}
+	rt := &retryTransport{base: http.DefaultTransport, wait: noWait}
 	req, err := http.NewRequest(http.MethodPost, srv.URL+"/stores/01ABC/write", strings.NewReader(`{}`))
 	if err != nil {
 		t.Fatal(err)
@@ -397,7 +397,7 @@ func TestIdempotentRetryTransport_CheckRetriedOn502(t *testing.T) {
 	srv, attempts := idempotentRetryServer(t, http.StatusBadGateway, 1)
 	defer srv.Close()
 
-	rt := &idempotentRetryTransport{base: http.DefaultTransport, wait: noWait}
+	rt := &retryTransport{base: http.DefaultTransport, wait: noWait}
 	req, err := http.NewRequest(http.MethodPost, srv.URL+"/stores/01ABC/check", strings.NewReader(`{}`))
 	if err != nil {
 		t.Fatal(err)
@@ -483,7 +483,7 @@ func TestNewRetriesCheckOn502(t *testing.T) {
 }
 
 // TestIsIdempotentRPCExcludesTokenEndpoints is a regression test for CLI-76
-// fix round 1: idempotentRetryTransport also sees OAuth token-fetch traffic
+// fix round 1: retryTransport also sees OAuth token-fetch traffic
 // (the SDK wires WithBaseTransport's value as the base for its out-of-band
 // token client too), so isIdempotentRPC must never misclassify a token
 // endpoint as a retryable OpenFGA RPC — including a token URL that happens to
@@ -547,7 +547,7 @@ func TestIdempotentRetryTransportAppliesJitterToBackoff(t *testing.T) {
 
 	const fixedJittered = 7 * time.Millisecond
 	var gotWait time.Duration
-	rt := &idempotentRetryTransport{
+	rt := &retryTransport{
 		base: http.DefaultTransport,
 		wait: func(_ context.Context, d time.Duration) error {
 			gotWait = d
@@ -640,7 +640,7 @@ func TestMeterCountsARequestResentByTheRetryLayerTwice(t *testing.T) {
 
 	m := &Meter{}
 	u, _ := url.Parse(srv.URL)
-	rt := &idempotentRetryTransport{base: &meterTransport{base: http.DefaultTransport, meter: m, host: u.Host}, wait: noWait}
+	rt := &retryTransport{base: &meterTransport{base: http.DefaultTransport, meter: m, host: u.Host}, wait: noWait}
 	req, err := http.NewRequest(http.MethodGet, srv.URL+"/stores", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -667,9 +667,9 @@ func TestNoRetryForAnAnswerThatCannotChange(t *testing.T) {
 	}{
 		{"missing context", http.StatusInternalServerError, marker, 1},
 		{"no model", http.StatusInternalServerError, `{"code":2020,"message":"No authorization models found for store '01MAKZ0000000000000000000A'"}`, 1},
-		{"another 500", http.StatusInternalServerError, `{"message":"it broke"}`, idempotentRetryMaxAttempts},
-		{"another status", http.StatusBadGateway, marker, idempotentRetryMaxAttempts},
-		{"longer than the peek", http.StatusInternalServerError, strings.Repeat("x", retryPeekLimit) + marker, idempotentRetryMaxAttempts},
+		{"another 500", http.StatusInternalServerError, `{"message":"it broke"}`, retryMaxAttempts},
+		{"another status", http.StatusBadGateway, marker, retryMaxAttempts},
+		{"longer than the peek", http.StatusInternalServerError, strings.Repeat("x", retryPeekLimit) + marker, retryMaxAttempts},
 		// What was peeked is put back in front of the rest.
 		{"final answer longer than the peek", http.StatusInternalServerError, marker + strings.Repeat("x", retryPeekLimit), 1},
 	} {
@@ -682,7 +682,7 @@ func TestNoRetryForAnAnswerThatCannotChange(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			rt := &idempotentRetryTransport{base: http.DefaultTransport, wait: noWait}
+			rt := &retryTransport{base: http.DefaultTransport, wait: noWait}
 			req, err := http.NewRequest(http.MethodPost, srv.URL+"/stores/s/check", strings.NewReader(`{}`))
 			if err != nil {
 				t.Fatal(err)
