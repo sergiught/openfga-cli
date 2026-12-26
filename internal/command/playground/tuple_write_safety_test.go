@@ -307,3 +307,26 @@ func TestAddAnother(t *testing.T) {
 		t.Fatalf("still offered: kind=%v toasts %q", got.formKind, toastText(got))
 	}
 }
+
+func TestInputErrorsAreInPlainWords(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"a":}`:      "Not valid JSON at character 6: a value is missing",
+		`{"a":1`:      "Not valid JSON at character 6: it ends too soon",
+		`{a:1}`:       "Not valid JSON at character 2: a name in quotes is expected",
+		`{"a" 1}`:     "Not valid JSON at character 6: a colon is missing",
+		`{"a":1 2}`:   "Not valid JSON at character 8: a comma or } is missing",
+		`{"é":[1 2]}`: "Not valid JSON at character 9: a comma or ] is missing",
+		`{} x`:        "Not valid JSON at character 4: there is text after the end",
+	} {
+		if err := vJSON(in); err == nil || err.Error() != want {
+			t.Errorf("vJSON(%s) = %v, want %q", in, err, want)
+		}
+	}
+	_, err := parseContextualTuples("user:anne member")
+	if want := "Write it as: user relation object, e.g. user:anne member team:eng"; err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+	if got, want := queryAdvice(errors.New(missingOneMsg)), "The condition temporal_access needs current_time: turn on Context and add it."; got != want {
+		t.Errorf("advice = %q, want %q", got, want)
+	}
+}

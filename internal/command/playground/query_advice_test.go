@@ -23,8 +23,8 @@ const (
 
 func TestQueryAdvice(t *testing.T) {
 	for _, c := range []struct{ err, want string }{
-		{missingOneMsg, "needs current_time: turn on Context and add it"},
-		{"error: " + missingTwoMsg + " (and more)", "needs current_time, region: turn on Context and add them"},
+		{missingOneMsg, "The condition temporal_access needs current_time: turn on Context and add it."},
+		{"error: " + missingTwoMsg + " (and more)", "The condition temporal_access needs current_time, region: turn on Context and add them."},
 		{"is missing context parameters '[\x1b[31mcurrent_time]'", "needs current_time: turn on Context and add it"},
 		{noModelsMsg, noModelAdvice},
 		{"openfga: no authorization models found", noModelAdvice},
@@ -41,7 +41,7 @@ func TestQueryAdvice(t *testing.T) {
 }
 
 func TestQueryAdviceStandsForTheServerText(t *testing.T) {
-	const turnOn, addIt = "needs current_time: turn on Context and add it", "needs current_time: add it to Context"
+	const turnOn, addIt = "The condition temporal_access needs current_time: turn on Context and add it.", "The condition temporal_access needs current_time: add it to Context."
 	sent := queryCtx{context: map[string]any{"region": "eu"}}
 	for _, size := range [][2]int{{40, 10}, {80, 24}, {120, 34}} {
 		for _, c := range []struct {
@@ -60,7 +60,7 @@ func TestQueryAdviceStandsForTheServerText(t *testing.T) {
 			m.rebuildQueryForm()
 			m.result, m.hasResult = queryResultMsg{err: errors.New(missingOneMsg), qctx: c.qctx}, true
 			got := strings.Join(strings.Fields(ansi.Strip(m.sectionBody())), " ")
-			if !strings.Contains(got, c.want) || strings.Contains(got, "temporal_access") || strings.Contains(got, "error:") {
+			if !strings.Contains(got, c.want) || strings.Contains(got, "relationship condition") || strings.Contains(got, "error:") {
 				t.Errorf("%v context %v: %s", size, c.on, got)
 			}
 		}

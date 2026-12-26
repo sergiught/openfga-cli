@@ -3,8 +3,10 @@ package playground
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 )
@@ -63,10 +65,31 @@ func vJSON(s string) error {
 	if s = strings.TrimSpace(s); s == "" {
 		return nil
 	}
-	if !json.Valid([]byte(s)) {
-		return errors.New("must be valid JSON")
+	var v any
+	err := json.Unmarshal([]byte(s), &v)
+	var syntax *json.SyntaxError
+	if !errors.As(err, &syntax) {
+		return nil // what else is wrong with it is said when it is sent
 	}
-	return nil
+	// Offset counts the bytes read, the one at fault included.
+	at := utf8.RuneCountInString(s[:syntax.Offset])
+	why := "it is not written as JSON"
+	// "after object key:value pair" also starts as "after object key" does.
+	for _, known := range [][2]string{
+		{"unexpected end", "it ends too soon"},
+		{"looking for beginning of value", "a value is missing"},
+		{"object key string", "a name in quotes is expected"},
+		{"after object key:value pair", "a comma or } is missing"},
+		{"after object key", "a colon is missing"},
+		{"after array element", "a comma or ] is missing"},
+		{"after top-level value", "there is text after the end"},
+	} {
+		if strings.Contains(syntax.Error(), known[0]) {
+			why = known[1]
+			break
+		}
+	}
+	return fmt.Errorf("Not valid JSON at character %d: %s", at, why)
 }
 
 // vContextualTuples flags a contextual-tuples list the query would refuse, with

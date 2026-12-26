@@ -3,7 +3,6 @@ package playground
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 
@@ -36,7 +35,7 @@ func parseContextualTuples(s string) ([]openfga.TupleKey, error) {
 		}
 		f := strings.Fields(part)
 		if len(f) != 3 {
-			return nil, fmt.Errorf("contextual tuple %q must be `user relation object`", part)
+			return nil, errContextualShape
 		}
 		k, err := fga.ParseTuple(f[0], f[1], f[2])
 		if err != nil {
@@ -129,6 +128,8 @@ func formatContextJSON(m map[string]any) string {
 	}
 	return string(b)
 }
+
+var errContextualShape = errors.New("Write it as: user relation object, e.g. user:anne member team:eng")
 
 var errContextWithoutCondition = errors.New("This context needs a condition: pick one, or empty the context")
 

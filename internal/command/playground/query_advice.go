@@ -20,7 +20,7 @@ func queryAdvice(err error) string {
 		return ""
 	}
 	if names := missingContext(err); len(names) > 0 {
-		return contextAdvice(names, false)
+		return conditionAdvice(err, names, false)
 	}
 	if strings.Contains(strings.ToLower(err.Error()), noModelsFound) {
 		return noModelAdvice
@@ -40,6 +40,17 @@ func missingContext(err error) []string {
 		}
 	}
 	return names
+}
+
+var failedConditionRE = regexp.MustCompile(`relationship condition: '([^']+)'`)
+
+// conditionAdvice is contextAdvice, naming the condition when the server did.
+func conditionAdvice(err error, names []string, switchedOn bool) string {
+	advice := contextAdvice(names, switchedOn)
+	if found := failedConditionRE.FindStringSubmatch(err.Error()); found != nil {
+		return "The condition " + safeText(found[1]) + " " + advice + "."
+	}
+	return advice
 }
 
 func contextAdvice(names []string, switchedOn bool) string {
@@ -72,7 +83,7 @@ func (m Model) failureText(err error, qc queryCtx) string {
 	// Someone who has the context on is not told to turn it on.
 	on := m.qShowContext || len(qc.context) > 0 || len(qc.contextual) > 0
 	if names := missingContext(err); on && len(names) > 0 {
-		return contextAdvice(names, true) + otherFailures(err)
+		return conditionAdvice(err, names, true) + otherFailures(err)
 	}
 	if advice := queryAdvice(err); advice != "" {
 		if len(missingContext(err)) > 0 {

@@ -78,7 +78,7 @@ func TestContextualTuplesValidatedInline(t *testing.T) {
 	tm, _ = tm.Update(key("x"))
 	tm, _ = tm.Update(key("down"))
 	v := plainView(tm.(Model))
-	if !strings.Contains(v, "must be `user relation object`") {
+	if !strings.Contains(v, "Write it as: user relation object") {
 		t.Fatalf("no parse message under Contextual Tuples:\n%s", v)
 	}
 }
