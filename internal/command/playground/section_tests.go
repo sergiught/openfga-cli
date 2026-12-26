@@ -80,6 +80,11 @@ func testsPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
 			})
 		}
 	case n == m.wb.treeSel:
+		// On a test enter puts the panel away again, and a press only shows. A
+		// file has no details: enter opens and closes its tests.
+		if node, ok := m.wbSelectedNode(); ok && node.kind == wbNodeTest && !m.splitNarrow() && !m.coverageShown() && m.panelShown() {
+			break
+		}
 		return handled(m.sendKey("enter"))
 	default:
 		m.keepView(func() {

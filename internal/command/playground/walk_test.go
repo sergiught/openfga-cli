@@ -443,6 +443,9 @@ func inert(m Model, id string) string {
 	case (id == "row:tuples:0" && m.section == secTuples || id == "row:changes:0" && m.section == secChanges) &&
 		m.activeList().Model.Index() == 0 && !m.splitNarrow() && m.panelShown():
 		return "the selected row, whose details are shown already"
+	case m.section == secTestResults && id == fmt.Sprintf("do:node:%d", m.wb.treeSel) &&
+		m.wbEnterLabel() == "explain" && !m.splitNarrow() && !m.coverageShown() && m.panelShown():
+		return "the selected test, whose details are shown already"
 	case id == fmt.Sprintf("do:log:%d", m.apiLogSel):
 		return "the selected request"
 	case id == fmt.Sprintf("do:opt-row:%d", m.opt.cursor):

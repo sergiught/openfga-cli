@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/modeltest"
 )
 
 // A click on the selected row never puts its details away, and shows them when
@@ -26,6 +27,31 @@ func TestAPressOnTheSelectedRowShowsItsDetails(t *testing.T) {
 				require.True(t, m.panelShown(), "%s at %v\n%s", sectionNames[sec], size, seen(m))
 			}
 			assert.True(t, m.panelShown(), "%s at %v\n%s", sectionNames[sec], size, seen(m))
+		}
+	}
+
+	// A test is a row with details too. A file is not: a press opens and closes
+	// its tests.
+	for _, size := range [][2]int{{150, 42}, {80, 24}} {
+		m := seeded(t, secTestResults, size[0], size[1])
+		file := &modeltest.TestFile{Path: "/w/tests/a.test.yaml", Tests: []modeltest.Test{{Name: "one"}}}
+		m.wb.files = []*modeltest.TestFile{file}
+		m.wb.workspace = &modeltest.Workspace{Root: "/w", TestFiles: m.wb.files}
+		m.wb.results = []modeltest.TestResult{{Name: "one", File: file.Path, Passed: true}}
+		m.wb.verbose, m.wb.collapsed, m.wb.treeSel = true, nil, 1
+		m.resize()
+		m.View()
+		for range 3 {
+			m = clickID(t, m, "do:node:1")
+			if m.splitNarrow() && m.detailFull {
+				break // the panel is over the tree
+			}
+			require.True(t, m.panelShown(), "Tests at %v\n%s", size, seen(m))
+		}
+		assert.True(t, m.panelShown(), "Tests at %v\n%s", size, seen(m))
+		if !m.splitNarrow() {
+			m = clickID(t, clickID(t, m, "do:node:0"), "do:node:0")
+			assert.True(t, m.wb.collapsed[file.Path], "a second press on a file closes it\n%s", seen(m))
 		}
 	}
 
