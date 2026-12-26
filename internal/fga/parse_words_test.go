@@ -118,3 +118,20 @@ func TestModelDiagnosticsAskForACommaOnlyBeforeAType(t *testing.T) {
 	require.NotEmpty(t, d)
 	assert.Equal(t, `A comma is missing after "user".`, d[0].Msg)
 }
+
+// A list half typed above other lines makes the parser stop on one of those.
+func TestModelDiagnosticsFindAnOpenBracketAboveOtherLines(t *testing.T) {
+	for _, rule := range []string{"[", "[user,"} {
+		for name, tail := range map[string]string{
+			"a define":    "\n    define w: [user]\n",
+			"a condition": "\ncondition c(a: int) {\n  a > 0\n}\n",
+			"a type":      "\ntype z\n",
+			"the end":     "\n",
+		} {
+			d := ModelDiagnostics(strings.Replace(wordsModel, "[user] or owner\n", rule+tail, 1))
+			require.NotEmpty(t, d, "%s %s", rule, name)
+			assert.Equal(t, `"[" is not closed.`, d[0].Msg, "%s %s", rule, name)
+			assert.Equal(t, []int{15, len("    define viewer: ")}, []int{d[0].Line + 1, d[0].Col}, "%s %s", rule, name)
+		}
+	}
+}

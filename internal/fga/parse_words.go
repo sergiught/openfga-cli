@@ -71,6 +71,11 @@ func plainWords(model string, lines []string, d dsl.Diagnostic) (dsl.Diagnostic,
 			d.Msg = fmt.Sprintf("A comma is missing after %q.", name)
 			return d, true
 		}
+	case wantsAType.MatchString(d.Msg):
+		// The next line, or the end, stands where a list half typed wants a type.
+		if line, col, ok := openBracket(lines, d.Line, d.Col); ok && !closed(lines, line, col) {
+			return dsl.Diagnostic{Line: line, Col: col, Msg: `"[" is not closed.`}, true
+		}
 	case ends("WHITESPACE") && d.Line < len(lines):
 		f := strings.Fields(lines[d.Line])
 		if len(f) < 3 || f[0] != "define" {
@@ -142,6 +147,8 @@ func closed(lines []string, line, col int) bool {
 }
 
 var (
+	// wantsAType is the parser finding another thing where a type's name goes.
+	wantsAType = regexp.MustCompile(`^mismatched input '(?:define|condition|<EOF>)' expecting \{(?:WHITESPACE, )?IDENTIFIER,`)
 	// spacedUserset is "team #member" where "team#member" was meant.
 	spacedUserset = regexp.MustCompile(`^\[[^\[\]]*?([^\s\[\],:#]+)[ \t]+#([\w-]+)\s*[\],]`)
 	// itemThenSpace ends in a whole item of a "[ ]" list and the space after it.
