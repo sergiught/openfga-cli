@@ -337,8 +337,8 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				m.assertDraft = nil
 				m.mutationStatus = "deleting assertion…"
 				m.status = m.mutationStatus
-				return writeAssertionsCmd(m.ctx, m.client,
-					m.mutationOrigin(m.storeID, m.assertModelID, m.assertionWriteGen), list)
+				return changeAssertionCmd(m.ctx, m.client,
+					m.mutationOrigin(m.storeID, m.assertModelID, m.assertionWriteGen), a, nil)
 			}
 			m.confirm = question
 		}

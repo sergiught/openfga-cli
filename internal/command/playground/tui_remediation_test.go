@@ -91,6 +91,10 @@ func TestAssertionDeleteRevalidatesStableIdentity(t *testing.T) {
 	b := openfga.Assertion{TupleKey: openfga.CheckRequestTupleKey{User: "user:b", Relation: "viewer", Object: "doc:1"}}
 	var body []byte
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet { // the delete reads the set it changes
+			_ = json.NewEncoder(w).Encode(openfga.WriteAssertionsRequest{Assertions: []openfga.Assertion{a, b}})
+			return
+		}
 		body, _ = io.ReadAll(r.Body)
 		w.WriteHeader(http.StatusNoContent)
 	}))

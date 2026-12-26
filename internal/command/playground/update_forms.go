@@ -248,7 +248,7 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				list = slices.Clone(m.assertions)
 				i := slices.IndexFunc(list, func(a openfga.Assertion) bool { return reflect.DeepEqual(a, *was) })
 				if i < 0 {
-					return resume("this assertion was changed or deleted on the server; nothing saved")
+					return resume(errEditGone.Error())
 				}
 				keepConditions(ctxTuples, was.ContextualTuples)
 				list[i] = a
@@ -266,8 +266,8 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, addAssertionCmd(m.ctx, m.client,
 					m.mutationOrigin(m.storeID, cmp.Or(m.modelID, m.assertModelID), m.assertionWriteGen), a)
 			}
-			return m, writeAssertionsCmd(m.ctx, m.client,
-				m.mutationOrigin(m.storeID, m.assertModelID, m.assertionWriteGen), list)
+			return m, changeAssertionCmd(m.ctx, m.client,
+				m.mutationOrigin(m.storeID, m.assertModelID, m.assertionWriteGen), *m.assertEditing, &a)
 		case formAddProfile:
 			name, p := profileFromForm(true, vals)
 			if name == "" {

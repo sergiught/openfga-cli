@@ -20,8 +20,17 @@ import (
 func saveEditedAssertion(t *testing.T, tuples []openfga.TupleKey, edit func(tea.Model) tea.Model) openfga.Assertion {
 	t.Helper()
 	configtest.Isolate(t)
+	loaded := []openfga.Assertion{{
+		TupleKey:         openfga.CheckRequestTupleKey{User: "user:anne", Relation: "viewer", Object: "document:roadmap"},
+		Expectation:      true,
+		ContextualTuples: tuples,
+	}}
 	var sent openfga.WriteAssertionsRequest
-	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet { // the save reads the set it changes
+			_ = json.NewEncoder(w).Encode(openfga.WriteAssertionsRequest{Assertions: loaded})
+			return
+		}
 		body, _ := io.ReadAll(r.Body)
 		if err := json.Unmarshal(body, &sent); err != nil {
 			t.Errorf("write body: %v", err)
@@ -32,11 +41,7 @@ func saveEditedAssertion(t *testing.T, tuples []openfga.TupleKey, edit func(tea.
 	m := newTestModel()
 	mm := m.(Model)
 	mm.client, _ = openfga.NewClient(srv.URL)
-	m, _ = mm.Update(assertionsLoadedMsg{modelID: "model-1", assertions: []openfga.Assertion{{
-		TupleKey:         openfga.CheckRequestTupleKey{User: "user:anne", Relation: "viewer", Object: "document:roadmap"},
-		Expectation:      true,
-		ContextualTuples: tuples,
-	}}})
+	m, _ = mm.Update(assertionsLoadedMsg{modelID: "model-1", assertions: loaded})
 	for _, k := range []string{"7", "e"} {
 		m, _ = m.Update(key(k))
 	}

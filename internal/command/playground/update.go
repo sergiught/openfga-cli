@@ -2,6 +2,7 @@ package playground
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -789,10 +790,19 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil {
 			m.toasts.Drop("assertions-result") // the result described the set before this edit
 		}
+		var gone tea.Cmd
+		if errors.Is(msg.err, errEditGone) || errors.Is(msg.err, errDeleteGone) {
+			// The server answered; show the set it holds now.
+			m.beginLoad()
+			m.assertLoadGen++
+			gone = m.loadAssertions(msg.modelID)
+		}
 		if msg.err != nil {
 			// Surface the API error as a centered modal (dismissed with
 			// enter/esc), not in the footer.
-			m.heard(msg.err)
+			if gone == nil {
+				m.heard(msg.err)
+			}
 			m.status = ""
 			if m.canReopenForm(secAssertions, draft) {
 				dw, _ := m.sh.WideDialogSize()
@@ -805,13 +815,13 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				syncAssertionContext(m.form)
 				m.form.Resume()
 				m.setFormErr(m.writeError(msg.err, errStr(msg.err)))
-				return m, m.form.Init()
+				return m, tea.Batch(m.form.Init(), gone)
 			}
 			if m.filterTyping() {
-				return m, m.toastErr("assertions", msg.err) // a dialog would take the filter's keys
+				return m, tea.Batch(m.toastErr("assertions", msg.err), gone) // a dialog would take the filter's keys
 			}
 			m.setFormErr(errStr(msg.err))
-			return m, nil
+			return m, gone
 		}
 		m.heard(nil)
 		// What was written is the list from here on: another edit made before the
@@ -821,11 +831,18 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.assertModelID, m.assertionsLoaded = msg.modelID, true
 			m.loadErr[secAssertions] = nil
 		}
+		if msg.changed {
+			// What the server holds now, others' entries included.
+			m.assertOrderNext = inWrittenOrder(msg.set, m.assertOrderNext)
+		}
 		dropped := m.setAssertions(m.assertOrderNext)
 		m.assertOrder = m.assertOrderNext
 		m.assertResults, m.assertSummary = nil, ""
 		m.populateAssertions()
-		m.status = "assertions saved"
+		m.status = "Assertion saved"
+		if msg.deleted {
+			m.status = "Assertion deleted"
+		}
 		// Reload to confirm the write and reset the per-row badges.
 		m.beginLoad()
 		m.assertLoadGen++

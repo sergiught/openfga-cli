@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -163,7 +164,10 @@ type assertionsWrittenMsg struct {
 	modelID string
 	// added is the set an add wrote, the new one last. Only the command knows it.
 	added []openfga.Assertion
-	err   error
+	// changed says set is what an edit or a delete wrote over the server's set.
+	changed, deleted bool
+	set              []openfga.Assertion
+	err              error
 }
 
 // assertionSavedMsg reports the outcome of saving a check's answer as an
@@ -598,25 +602,52 @@ func runSuiteCmd(ctx context.Context, ws *modeltest.Workspace, model, filter str
 	}
 }
 
-// writeAssertionsCmd replaces the model's whole assertion set (the OpenFGA API
-// is a full PUT), then the caller reloads to confirm.
-func writeAssertionsCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigin, assertions []openfga.Assertion) tea.Cmd {
+// changeAssertionCmd is an edit or, with now nil, a delete of was. A write
+// replaces the whole set with no version check, so the set is read first and
+// only that entry is changed: what others added meanwhile stays. If was is not
+// there as it was, nothing is written.
+func changeAssertionCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigin, was openfga.Assertion, now *openfga.Assertion) tea.Cmd {
 	return func() tea.Msg {
-		id := origin.modelID
-		if id == "" {
+		out := assertionsWrittenMsg{origin: origin, modelID: origin.modelID, changed: true, deleted: now == nil}
+		if out.modelID == "" {
 			m, err := cl.AuthorizationModels.ReadLatest(ctx, openfga.WithStore(origin.storeID))
 			if err != nil {
-				return assertionsWrittenMsg{origin: origin, err: err}
+				out.err = err
+				return out
 			}
-			id = m.ID
+			out.modelID = m.ID
 		}
-		req := &openfga.WriteAssertionsRequest{Assertions: assertions}
-		if err := cl.Assertions.Write(ctx, id, req, openfga.WithStore(origin.storeID)); err != nil {
-			return assertionsWrittenMsg{origin: origin, modelID: id, err: err}
+		res, err := cl.Assertions.Read(ctx, out.modelID, openfga.WithStore(origin.storeID))
+		if err != nil {
+			out.err = err
+			return out
 		}
-		return assertionsWrittenMsg{origin: origin, modelID: id}
+		set := res.Assertions
+		i := slices.IndexFunc(set, func(a openfga.Assertion) bool { return reflect.DeepEqual(a, was) })
+		switch {
+		case i < 0 && now == nil:
+			out.err = errDeleteGone
+			return out
+		case i < 0:
+			out.err = errEditGone
+			return out
+		case now == nil:
+			set = slices.Delete(set, i, i+1)
+		default:
+			set[i] = *now
+		}
+		req := &openfga.WriteAssertionsRequest{Assertions: set}
+		if out.err = cl.Assertions.Write(ctx, out.modelID, req, openfga.WithStore(origin.storeID)); out.err == nil {
+			out.set = set
+		}
+		return out
 	}
 }
+
+var (
+	errEditGone   = errors.New("this assertion was changed or deleted on the server; nothing saved")
+	errDeleteGone = errors.New("this assertion was changed or deleted on the server; nothing deleted")
+)
 
 // addAssertionCmd is the form's add: a goes after the assertions origin's model
 // holds now. A write replaces the whole set, and the list on screen may be
