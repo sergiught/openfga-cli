@@ -111,3 +111,32 @@ func TestWizardSaveFailureFitsTheSmallestTerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestInitLastWords(t *testing.T) {
+	const next = "next: run `ofga stores list` to check the connection"
+	m := newTestWizard(&fakeProber{})
+	if got := lastWords(nil); got != next {
+		t.Errorf("flags only: %q", got)
+	}
+	// Saved without the test having run, or after it failed.
+	if got := lastWords(m); got != next {
+		t.Errorf("not tested: %q", got)
+	}
+	m.probed, m.connErr = true, io.ErrUnexpectedEOF
+	if got := lastWords(m); got != next {
+		t.Errorf("failed test: %q", got)
+	}
+	m.connErr = nil
+	if got, want := lastWords(m), "Ready. Run ofga to open it, or ofga playground to practise."; got != want {
+		t.Errorf("connected: %q", got)
+	}
+	m.withheld = "client_secret"
+	if got, want := lastWords(m), "Saved without the client secret. Give it with --auth-client-secret-file FILE "+
+		"or OPENFGA_CLIENT_SECRET, then run ofga."; got != want {
+		t.Errorf("without the secret: %q", got)
+	}
+	m.withheld = "private_key"
+	if got, want := lastWords(m), "Saved without the private key. Give it with --auth-private-key-file FILE, then run ofga."; got != want {
+		t.Errorf("without the key: %q", got)
+	}
+}

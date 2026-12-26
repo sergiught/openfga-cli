@@ -173,7 +173,7 @@ func NewInit(c *cli.CLI) *cobra.Command {
 				return output.KeyValues(cmd.OutOrStdout(), [][2]string{{"profile", name}, {"active", "true"}})
 			}
 			output.Successf(cmd.ErrOrStderr(), "configured profile %s (now active)", style.Bold.Render(name))
-			output.Infof(cmd.ErrOrStderr(), "next: run `ofga stores list` to check the connection")
+			output.Infof(cmd.ErrOrStderr(), "%s", lastWords(wizard))
 			return nil
 		},
 	}
@@ -240,6 +240,23 @@ func commandSignIn(auth config.Auth, passed config.Overrides) (config.Auth, erro
 	cfg := config.Config{Profiles: map[string]config.Profile{passed.Profile: {Auth: auth}}}
 	r, err := cfg.Resolve(passed)
 	return r.Auth, err
+}
+
+// lastWords says what to do next. Only a connection test that passed lets it
+// say the profile is ready; wizard is nil when flags alone made the profile.
+func lastWords(wizard *wizardModel) string {
+	switch {
+	case wizard != nil && wizard.withheld != "":
+		words := secretWords[wizard.withheld]
+		give := words.flag + " FILE"
+		if words.env != "" {
+			give += " or " + words.env
+		}
+		return "Saved without the " + words.name + ". Give it with " + give + ", then run ofga."
+	case wizard != nil && wizard.probed && wizard.connErr == nil:
+		return "Ready. Run ofga to open it, or ofga playground to practise."
+	}
+	return "next: run `ofga stores list` to check the connection"
 }
 
 // savedError is a failure met after the profile was written.
