@@ -142,6 +142,18 @@ func TestStoreNotFoundFromALoadLeavesTheStore(t *testing.T) {
 	}
 }
 
+// The read of the model that found the store gone leaves no error behind.
+func TestStoreGoneFromTheModelReadLeavesNoErrorInTheGraph(t *testing.T) {
+	m := openStore(t, secModel)
+	m, _ = send(t, m, modelLoadedMsg{storeID: "store-1", gen: m.modelGen, err: errors.New("404 store_id_not_found: Store ID not found")})
+	if !m.storeGone {
+		t.Fatal("the store was not left")
+	}
+	if pane := ansi.Strip(m.graphVP.View()); strings.Contains(pane, "no model") {
+		t.Errorf("the graph pane holds the error:\n%s", pane)
+	}
+}
+
 func TestFormOpenWhenTheStoreGoesWritesNowhere(t *testing.T) {
 	m := storeIsGone(t, openStore(t, secTuples))
 	m = press(t, m, "a")

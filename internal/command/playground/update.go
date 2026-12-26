@@ -430,8 +430,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			cmd := m.toastErr(label, msg.err)
 			// A version that is on screen stays there: the one that could
-			// not be read has not replaced it.
-			if !m.connLost && !m.modelLoaded {
+			// not be read has not replaced it. A store just found deleted is
+			// closed, and has no model to miss.
+			if !m.connLost && !m.modelLoaded && m.storeID != "" {
 				m.graph, m.modelDSL = fga.Graph{}, ""
 				m.graphVP.SetContent(m.pinGraphHeader(style.Faint.Render("no model: " + errStr(msg.err))))
 			}
