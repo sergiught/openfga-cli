@@ -588,6 +588,10 @@ type Model struct {
 	// graphWant is what a large model should look like while its old layout is
 	// still drawn; nil when the picture is the right one.
 	graphWant *fga.DiagramOptions
+	// graphAwaited says a layout of the graph on show is wanted, and graphWaits
+	// counts those waits, so that only the current one can put up its note.
+	graphAwaited bool
+	graphWaits   int
 	// definition keeps the drawn definition between frames.
 	definition *definitionCache
 	// graphFocusEdges draws only the selected card's edges; large models

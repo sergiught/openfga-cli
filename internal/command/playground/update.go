@@ -521,6 +521,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.graphLaid(msg)
 		return m, nil
 
+	case graphWaitMsg:
+		m.noteLayout(msg)
+		return m, nil
+
 	case optBenchMsg:
 		m.handleOptBench(msg)
 		return m, nil

@@ -3,6 +3,7 @@ package playground
 import (
 	"math"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -14,6 +15,41 @@ import (
 // graphOffLoop is the most types laid out while the screen waits; a larger
 // model is laid out off the main loop.
 const graphOffLoop = 40
+
+// A layout wanted for longer than graphNoteAfter is said to be under way, in
+// the note keyed graphNote.
+const (
+	graphNoteAfter = 150 * time.Millisecond
+	graphNote      = "graph-layout"
+)
+
+type graphWaitMsg struct{ n int }
+
+// noteLayoutWait keeps the note on a layout up for as long as one is wanted.
+// It returns the pause before the note, when a wait has just begun.
+func (m *Model) noteLayoutWait() tea.Cmd {
+	wanted := m.graphWant != nil && !m.graphStale && len(m.graph.Types) > 0
+	if wanted == m.graphAwaited {
+		return nil
+	}
+	m.graphAwaited = wanted
+	if !wanted {
+		m.toasts.Drop(graphNote)
+		return nil
+	}
+	m.graphWaits++
+	n := m.graphWaits
+	return tea.Tick(graphNoteAfter, func(time.Time) tea.Msg { return graphWaitMsg{n} })
+}
+
+// noteLayout puts up the note on the wait that is still on.
+func (m *Model) noteLayout(msg graphWaitMsg) {
+	if m.graphAwaited && msg.n == m.graphWaits {
+		// The command that would expire the note is left unrun: it goes when
+		// the layout is no longer wanted.
+		m.toasts.PushKeyed(graphNote, toast.Info, "Laying out the graph…")
+	}
+}
 
 // layoutKey is what a layout was made for: one that arrives for anything else
 // is dropped.
@@ -43,6 +79,7 @@ func (m *Model) staleGraph() {
 // showGraph lays out a graph on show that has no layout for what it should
 // look like: here for a small model, in a command for a large one.
 func (m *Model) showGraph() tea.Cmd {
+	note := m.noteLayoutWait()
 	if m.section != secModel || m.graphVP.Width() == 0 || len(m.graph.Types) == 0 {
 		return nil
 	}
@@ -52,11 +89,7 @@ func (m *Model) showGraph() tea.Cmd {
 		if m.graphWant == nil {
 			return nil
 		}
-		lay := m.layoutCmd(*m.graphWant)
-		if lay == nil {
-			return nil
-		}
-		return tea.Batch(lay, m.toasts.PushKeyed("graph-layout", toast.Info, "Laying out the graph…"))
+		return tea.Batch(m.layoutCmd(*m.graphWant), note)
 	}
 	// The placeholder stands under the diagram's legend, whose rows the layout
 	// must not count on.

@@ -3,6 +3,7 @@ package playground
 import (
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -31,7 +32,7 @@ func TestALargeModelIsNeverLaidOutAgainOnTheLoop(t *testing.T) {
 		m, laid := pressForLayout(t, m, k)
 		assert.Equal(t, n, m.graphCache.Layouts(), "%s laid the model out on the loop", k)
 		require.NotNil(t, laid, "%s: no command lays the model out", k)
-		assert.Contains(t, seen(m), "Laying out the graph…", "%s says nothing", k)
+		assert.Contains(t, seen(waited(t, m)), layingOut, "%s says nothing", k)
 		assert.Contains(t, seen(m), "t00", "%s took the old picture away", k)
 		m = feed(t, m, laid)
 		assert.Equal(t, n+1, m.graphCache.Layouts(), "%s", k)
@@ -61,6 +62,55 @@ func TestAThemeChangeDoesNotLayALargeModelOutOnTheLoop(t *testing.T) {
 		assert.Equal(t, n+1, m.graphCache.Layouts(), "view %d", view)
 		require.True(t, m.applyTheme(theme))
 	}
+}
+
+const layingOut = "Laying out the graph…"
+
+// waited is m once the pause before the note on a layout is over.
+func waited(t *testing.T, m Model) Model {
+	t.Helper()
+	nm, cmd := m.Update(graphWaitMsg{n: m.graphWaits})
+	m = nm.(Model)
+	// The note must not run out while the layout is still wanted: whatever
+	// this asks for is answered, its expiry too if it has one.
+	var answer func(tea.Cmd)
+	answer = func(cmd tea.Cmd) {
+		if cmd == nil {
+			return
+		}
+		switch msg := cmd().(type) {
+		case tea.BatchMsg:
+			for _, c := range msg {
+				answer(c)
+			}
+		case graphLaidMsg:
+		default:
+			m = feed(t, m, msg)
+		}
+	}
+	answer(cmd)
+	return m
+}
+
+// The note on a layout is up while one is wanted and gone as soon as none is.
+func TestTheNoteOnALayoutStaysAsLongAsTheWait(t *testing.T) {
+	m := largeModel(t)
+	m, laid := pressForLayout(t, m, "enter")
+	assert.NotContains(t, seen(m), layingOut, "a layout done at once flashes no note")
+	m = waited(t, m)
+	require.Contains(t, seen(m), layingOut)
+	assert.NotContains(t, seen(feed(t, m, laid)), layingOut, "the layout landed")
+
+	// Shut again before the card's layout landed: none is wanted any more.
+	back, _ := pressForLayout(t, m, "enter")
+	assert.NotContains(t, seen(back), layingOut, "no layout is wanted")
+
+	// A wait that is over when the note's pause ends says nothing.
+	m, laid = pressForLayout(t, largeModel(t), "enter")
+	n := m.graphWaits
+	m = feed(t, m, laid)
+	m = feed(t, m, graphWaitMsg{n: n})
+	assert.NotContains(t, seen(m), layingOut)
 }
 
 // Keys keep working while a layout is out, and one for a state since left is
