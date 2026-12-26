@@ -22,6 +22,9 @@ type modelState struct {
 	path   string // the file in use, "" otherwise
 	gen    int    // numbers the choices, so a late fetch is told from the current one
 	cancel context.CancelFunc
+	// fromStore is set on a model read from the store, and follows while it is
+	// read again from another one, chosen in Apply.
+	fromStore, follows bool
 }
 
 // name is the model as the top bar has it: a file by its own name, and neither
@@ -85,6 +88,7 @@ func (w *workspace) openModelDialog() tea.Cmd {
 func (w *workspace) useModel(c modelChoice) tea.Cmd {
 	w.cancelModelFetch()
 	w.model.gen++
+	w.model.follows = false
 	switch c.kind {
 	case modelFile:
 		// A pipe would block the read; a folder is no model.
@@ -134,6 +138,10 @@ func (w *workspace) storeModelArrived(msg storeModelMsg) tea.Cmd {
 		if err == nil {
 			err = fmt.Errorf("the store has no model")
 		}
+		if w.model.follows {
+			return w.modelFailed(fmt.Sprintf("could not read the model of store %s: %s. Checking without a model",
+				w.storeLabel(), err))
+		}
 		return w.modelFailed("could not read the store model: " + err.Error())
 	}
 	ix := mapping.IndexModel(msg.model)
@@ -141,7 +149,35 @@ func (w *workspace) storeModelArrived(msg storeModelMsg) tea.Cmd {
 	if msg.model.ID != "" {
 		label += " " + msg.model.ID
 	}
-	return w.modelChanged(ix, fmt.Sprintf("%s (%s)", label, mapping.Plural(len(ix.Types), "type")), "")
+	changed := w.modelChanged(ix, fmt.Sprintf("%s (%s)", label, mapping.Plural(len(ix.Types), "type")), "")
+	w.model.fromStore = true
+	if w.model.follows {
+		return tea.Batch(changed, w.done("Checking against the model of store "+w.storeLabel()))
+	}
+	return changed
+}
+
+// storeChanged makes the store model the one of a, the store now chosen: the
+// dialog's row names it and reads from it, and a model of the store before,
+// loaded or on its way, is read again. A model from a file stays.
+func (w *workspace) storeChanged(a *ApplyTarget) tea.Cmd {
+	w.opts.LoadStoreModel = a.LoadModel
+	// --model-id named a model of the configured store.
+	w.opts.ModelByFlag = false
+	w.opts.Store = ""
+	if a.LoadModel != nil {
+		w.opts.Store = fmt.Sprintf("profile %s, store %s", a.Profile, w.storeLabel())
+	}
+	var dropped tea.Cmd
+	switch {
+	case w.model.fromStore:
+		dropped = w.modelChanged(nil, noModel, "")
+	case w.model.cancel == nil:
+		return nil
+	}
+	read := w.useModel(modelChoice{kind: modelStore})
+	w.model.follows = true
+	return tea.Batch(dropped, read)
 }
 
 // modelFailed says why the choice cannot be used. The model in use stays.
@@ -168,6 +204,7 @@ func (w *workspace) fileLabel(path string, ix *mapping.ModelIndex) string {
 // overlay's answer is handled, the pane is resumed once it is on screen again.
 func (w *workspace) modelChanged(ix *mapping.ModelIndex, label, path string) tea.Cmd {
 	w.sess.Index = ix
+	w.model.fromStore = false
 	w.model.label, w.model.path = label, path
 	var cmd tea.Cmd
 	if !w.closing {

@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
 	"github.com/openfga/mapper/language"
+	"github.com/sergiught/go-openfga/openfga"
 	"github.com/spf13/cobra"
 
 	"github.com/sergiught/openfga-cli/internal/appearance"
@@ -157,9 +158,16 @@ func (c *Command) applyTarget(cmd *cobra.Command, from *cli.CLI, profile string)
 			}
 		}
 	}
+	loadModel := c.storeModel
+	if another {
+		loadModel = func(ctx context.Context) (*openfga.AuthorizationModel, error) {
+			return cl.AuthorizationModels.ReadLatest(ctx)
+		}
+	}
 	return &tui.ApplyTarget{
-		StoreID: r.StoreID,
-		Profile: profile,
+		LoadModel: loadModel,
+		StoreID:   r.StoreID,
+		Profile:   profile,
 		Name: func(ctx context.Context) string {
 			s, err := cl.Stores.Get(ctx, r.StoreID)
 			if err != nil {

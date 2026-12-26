@@ -67,6 +67,9 @@ type ApplyTarget struct {
 	Name   func(ctx context.Context) string
 	Reader mapping.TupleReader
 	Writer mapping.TupleWriter
+	// LoadModel reads this store's model, for Options.LoadStoreModel once the
+	// store is the one chosen.
+	LoadModel func(ctx context.Context) (*openfga.AuthorizationModel, error)
 	// Hints explains an apply failure the way the CLI does (clierr.Friendly,
 	// the condition-conflict hint). It may return nothing.
 	Hints func(err error) []string

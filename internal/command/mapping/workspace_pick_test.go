@@ -89,6 +89,10 @@ func TestAnotherStoreGetsNoModelOfTheConfiguredOne(t *testing.T) {
 			if strings.Contains(resume, modelA) || !strings.HasSuffix(resume, "--store-id "+storeB+" --model-id "+modelB) {
 				t.Errorf("resume = %q, want the other store and its latest model", resume)
 			}
+			other, _ := opts.UseStore(storeB)
+			if m, err := other.LoadModel(t.Context()); err != nil || m.ID != modelB {
+				t.Errorf("the other store's model = %v, %v", m, err)
+			}
 			body, resume = write(applyStoreID)
 			if !strings.Contains(body, modelA) {
 				t.Errorf("the configured store lost its model: %s", body)

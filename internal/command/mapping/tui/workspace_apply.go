@@ -159,7 +159,7 @@ func (w *workspace) useStore(c storeChoice) tea.Cmd {
 		named = c.id
 	}
 	return tea.Batch(dropped, w.applyShown(),
-		w.done("Apply uses store "+named+" for this session"))
+		w.done("Apply uses store "+named+" for this session"), w.storeChanged(a))
 }
 
 // applyShown is what showing the Apply pane does: the events of the file as it
