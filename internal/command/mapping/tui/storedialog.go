@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -30,6 +31,13 @@ type storesMsg struct {
 // ModelIDPlaceholder stands in the resume command where the model ID of a
 // chosen store goes, when it was never read.
 const ModelIDPlaceholder = "MODEL_ID"
+
+// maxStores caps the list; a store past it is typed by its ID. Options.Stores
+// gives one more than this where there are more.
+const maxStores = StoreListLimit - 1
+
+// StoreListLimit is the most stores Options.Stores needs to give.
+const StoreListLimit = 501
 
 const (
 	storeTitle = "Choose a store"
@@ -98,6 +106,7 @@ func (c *noStores) isDialog()                 {}
 // storeList offers the stores by name, and a row to type an ID instead.
 type storeList struct {
 	s     *Session
+	more  bool // the server has stores that are not listed
 	list  *uilist.List
 	names map[string]string
 }
@@ -107,8 +116,13 @@ func newStoreList(s *Session, stores []Store, current string) *storeList {
 	c.list.SetName("stores")
 	c.list.HideTitleBar()
 	c.list.SetFilterPlaceholder("filter stores")
-	items := make([]uilist.Item, 0, len(stores)+1)
-	cursor := 0
+	c.more = len(stores) > maxStores
+	stores = stores[:min(len(stores), maxStores)]
+	// First, so it is in sight however many stores there are.
+	items := make([]uilist.Item, 1, len(stores)+1)
+	items[0] = uilist.Item{TitleText: "Type a store ID…", DescText: "for one not listed here",
+		Filter: "type a store id", ID: typeStoreRow, Pinned: true}
+	cursor := 1
 	for _, st := range stores {
 		if st.ID == current {
 			cursor = len(items)
@@ -122,8 +136,6 @@ func newStoreList(s *Session, stores []Store, current string) *storeList {
 		}
 		items = append(items, uilist.Item{TitleText: name, DescText: desc, Filter: name + " " + id, ID: st.ID, Index: len(items)})
 	}
-	items = append(items, uilist.Item{TitleText: "Type a store ID…", DescText: "for one not listed here",
-		Filter: "type a store id", ID: typeStoreRow, Index: len(items)})
 	c.list.SetItems(items)
 	c.list.SelectIndex(cursor)
 	return c
@@ -167,12 +179,17 @@ func (c *storeList) Update(msg tea.Msg) (component, tea.Cmd) {
 	return c, c.list.Update(k)
 }
 
-func (c *storeList) isMenu()                   {}
-func (c *storeList) shownList() *uilist.List   { return c.list }
-func (c *storeList) filtering() bool           { return c.list.SettingFilter() }
-func (c *storeList) filterView(w int) string   { return c.list.FilterView(w) }
-func (c *storeList) heading() (string, string) { return storeTitle, storeFor }
-func (c *storeList) isDialog()                 {}
+func (c *storeList) isMenu()                 {}
+func (c *storeList) shownList() *uilist.List { return c.list }
+func (c *storeList) filtering() bool         { return c.list.SettingFilter() }
+func (c *storeList) filterView(w int) string { return c.list.FilterView(w) }
+func (c *storeList) heading() (string, string) {
+	if c.more {
+		return storeTitle, fmt.Sprintf("First %d stores. %s", maxStores, storeFor)
+	}
+	return storeTitle, storeFor
+}
+func (c *storeList) isDialog() {}
 
 func (c *storeList) View(width, height int) string {
 	// No taller than its rows: a few stores do not need the whole screen.

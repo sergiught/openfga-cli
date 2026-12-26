@@ -197,3 +197,44 @@ func TestAnotherStoreKeepsTheRecordOfAHalfAppliedRun(t *testing.T) {
 		t.Fatalf("p lost the record:\n%s", h.view())
 	}
 }
+
+// A server with more stores than are listed says so, and the row that takes an
+// ID stays where a filter finds nothing.
+func TestACappedListSaysSoAndKeepsTheTypedID(t *testing.T) {
+	many := func(n int) []Store {
+		var out []Store
+		for i := range n {
+			out = append(out, Store{ID: fmt.Sprintf("01BX5ZZKBKACTAV9WEVGEMM%03d", i), Name: fmt.Sprintf("store-%03d", i)})
+		}
+		return out
+	}
+	for n, capped := range map[int]bool{maxStores: false, maxStores + 1: true} {
+		h := loadedWsWith(t, twoRules, storeChoices(&fakeStore{}, nil, many(n)...))
+		h.resize(80, 24)
+		choose(h, "4")
+		if got := strings.Contains(plain(h.view()), "First 500 stores"); got != capped {
+			t.Fatalf("%d stores: said capped = %v\n%s", n, got, h.view())
+		}
+		h.press("/")
+		h.typeText("nowhere")
+		h.press("enter")
+		if !strings.Contains(plain(h.view()), "Type a store ID") {
+			t.Fatalf("no way to type one:\n%s", h.view())
+		}
+		h.press("enter")
+		if !strings.Contains(plain(h.view()), "Store ID") || h.w.opts.Apply != nil {
+			t.Fatalf("no form:\n%s", h.view())
+		}
+	}
+}
+
+func TestTheTypedIDRowShowsWithoutScrolling(t *testing.T) {
+	h := loadedWsWith(t, twoRules, storeChoices(&fakeStore{}, nil,
+		Store{ID: applyStoreID, Name: "acme"}, Store{ID: otherStoreID, Name: "staging"},
+		Store{ID: "01CX5ZZKBKACTAV9WEVGEMMVRZ", Name: "production"}))
+	h.resize(80, 24)
+	choose(h, "4")
+	if view := plain(h.view()); !strings.Contains(view, "Type a store ID") || !strings.Contains(view, "acme") {
+		t.Fatalf("out of sight:\n%s", view)
+	}
+}

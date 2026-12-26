@@ -40,6 +40,7 @@ type Item struct {
 	Index      int
 	Cells      []string // a table's row, one per column
 	Heading    bool     // names the rows under it, and shows with the first
+	Pinned     bool     // no "/" filter takes it away
 }
 
 // Title implements list.DefaultItem.
@@ -319,8 +320,16 @@ func Matches(term, row string) bool {
 func filterMarkingTitles(items []Item) list.FilterFunc {
 	return func(term string, targets []string) []list.Rank {
 		ranks := matchWords(term, targets)
+		kept := map[int]bool{}
 		for i, r := range ranks {
 			ranks[i].MatchedIndexes = titleMatches(items[r.Index].TitleText, targets[r.Index], r.MatchedIndexes)
+			kept[r.Index] = true
+		}
+		// Below the matches, so the first of them is still the one selected.
+		for i, it := range items {
+			if it.Pinned && !kept[i] {
+				ranks = append(ranks, list.Rank{Index: i})
+			}
 		}
 		return ranks
 	}

@@ -204,9 +204,6 @@ func (w *latestModelWriter) Write(ctx context.Context, writes, deletes []languag
 	return w.storeClient.Write(ctx, writes, deletes)
 }
 
-// maxStores caps the list Apply offers; a store past it is typed by its ID.
-const maxStores = 500
-
 // listStores is the stores the profile can read, by the order the server gives
 // them.
 func (c *Command) listStores(ctx context.Context) ([]tui.Store, error) {
@@ -219,7 +216,7 @@ func (c *Command) listStores(ctx context.Context) ([]tui.Store, error) {
 		if err != nil {
 			return nil, errors.New(clierr.Friendly(err))
 		}
-		if out = append(out, tui.Store{ID: st.ID, Name: st.Name}); len(out) == maxStores {
+		if out = append(out, tui.Store{ID: st.ID, Name: st.Name}); len(out) == tui.StoreListLimit {
 			break
 		}
 	}
