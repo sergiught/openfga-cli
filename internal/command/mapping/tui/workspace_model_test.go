@@ -230,7 +230,7 @@ func TestAModelFetchLandingUnderHelpKeepsHelpOpen(t *testing.T) {
 	if !strings.HasPrefix(h.w.model.label, "store model 01J0 (") || h.w.sess.Index == nil || h.w.busy != 0 {
 		t.Fatalf("model = %+v, busy = %d; want the store model in use", h.w.model, h.w.busy)
 	}
-	if v := h.view(); !strings.Contains(v, "Keys") || !strings.Contains(v, "store model 01J0") {
+	if v := h.view(); !strings.Contains(v, "Help") || !strings.Contains(v, "store model 01J0") {
 		t.Fatalf("the help or the model label is not on screen:\n%s", v)
 	}
 }

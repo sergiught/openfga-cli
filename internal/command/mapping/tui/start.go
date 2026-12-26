@@ -476,7 +476,7 @@ func (h *startScreen) View() string {
 	h.sh.SetStatus(shell.Status{Keys: keys})
 	h.sh.SetDialog("", "")
 	if h.help {
-		h.sh.SetDialog("Keys", h.helpBody())
+		h.sh.SetDialog("Help", h.helpBody())
 		h.sh.SetDialogButtons(helpButtons)
 	}
 	h.sh.SetToast(h.toasts.View())

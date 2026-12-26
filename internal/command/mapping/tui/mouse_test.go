@@ -1044,10 +1044,10 @@ func TestHoverOnlyTints(t *testing.T) {
 func TestTheStartScreenHasHelp(t *testing.T) {
 	h := newStartHarness(t, map[string]string{"found.yaml": miniMapping})
 	h.press("?")
-	assert.Contains(t, h.view(), "Keys")
+	assert.Contains(t, h.view(), "Help")
 	on := h.selected()
 	h.click(1, 1) // outside the box
-	assert.NotContains(t, h.view(), "Keys")
+	assert.NotContains(t, h.view(), "Help")
 	assert.Equal(t, on, h.selected())
 }
 

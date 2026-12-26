@@ -497,9 +497,9 @@ func (w *workspace) setDialog() {
 	case w.help:
 		hw, hh := w.helpSize()
 		if w.helpWide() {
-			w.sh.SetWideDialog("Keys", w.helpBody(hw, hh))
+			w.sh.SetWideDialog("Help", w.helpBody(hw, hh))
 		} else {
-			w.sh.SetDialog("Keys", w.helpBody(hw, hh))
+			w.sh.SetDialog("Help", w.helpBody(hw, hh))
 		}
 		w.sh.SetDialogButtons(helpButtons)
 	default:
