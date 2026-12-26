@@ -124,8 +124,7 @@ func (m Model) handleTakeoverForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if msg.String() == "tab" && m.form.HasCompletion() {
-		// tab accepts a visible completion and keeps focus; with none it moves on.
-		msg = tea.KeyPressMsg{Code: tea.KeyRight}
+		return m.takeFormCompletion(msg)
 	}
 	nm, cmd := m.advanceTakeoverForm(msg)
 	if mm, ok := nm.(Model); ok {
@@ -479,7 +478,7 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// tab takes a completion drawn after the cursor, like right at the end
 		// of the text; otherwise the form moves on to the next field.
 		if m.qform.HasGhost() {
-			msg = tea.KeyPressMsg{Code: tea.KeyRight}
+			return m.takeQueryCompletion(msg)
 		}
 	case "pgup", "pgdown":
 		m, _ = m.answerKey(msg.String())

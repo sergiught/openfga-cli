@@ -323,7 +323,7 @@ func queryActions() []action {
 		moveRows("↵", "while editing: run once every field is filled in, else next field"),
 		moveRows("esc", "leave the fields, so letters are commands (again: back)"),
 		moveRows("letters", "type in the fields; after esc, one that is no command goes back to them"),
-		{key: "tab", label: "mode", name: "Next query mode", words: "check expand list", help: [2]string{"tab / shift+tab", "next / previous mode; while editing: next / previous field (tab takes a shown completion first)"}, panelKey: true, when: queryForm},
+		{key: "tab", label: "mode", name: "Next query mode", words: "check expand list", help: [2]string{"tab / shift+tab", "next / previous mode; while editing: next / previous field (tab takes a shown completion and goes on)"}, panelKey: true, when: queryForm},
 		moveRows("[ ]  m", "previous / next mode (not while editing)"),
 		moveRows("↑ ↓", "move between fields while editing"),
 		moveRows("↑↓ pgup/pgdn g/G", "scroll a long answer or the recent queries (pgup/pgdn while editing too)"),

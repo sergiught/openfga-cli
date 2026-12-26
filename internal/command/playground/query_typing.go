@@ -74,3 +74,43 @@ func (m Model) typeInField(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // typedLetter is whether msg writes something, as opposed to moving or acting.
 func typedLetter(msg tea.KeyPressMsg) bool { return strings.TrimSpace(msg.Text) != "" }
+
+// wantsID reports whether a completed value is only the start of one: a type
+// still without its id, or an object still without its relation.
+func wantsID(v string) bool { return strings.HasSuffix(v, ":") || strings.HasSuffix(v, "#") }
+
+// takeQueryCompletion is tab over a shown completion: it takes it and goes on
+// to the next field, unless what it took still has to be finished.
+func (m Model) takeQueryCompletion(tab tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	nm, took := m.advanceQueryForm(tea.KeyPressMsg{Code: tea.KeyRight})
+	mm, ok := nm.(Model)
+	if !ok || wantsID(mm.qform.Values()[mm.qform.FocusedIndex()]) {
+		return nm, took
+	}
+	nm, moved := mm.advanceQueryForm(tab)
+	return nm, tea.Batch(took, moved)
+}
+
+// takeFormCompletion is takeQueryCompletion for a form in a dialog, where the
+// last field's tab goes to the buttons.
+func (m Model) takeFormCompletion(tab tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	nm, took := m.advanceTakeoverForm(tea.KeyPressMsg{Code: tea.KeyRight})
+	mm, ok := nm.(Model)
+	if !ok {
+		return nm, took
+	}
+	mm.refreshFormSuggestions()
+	if wantsID(mm.form.Values()[mm.form.FocusedIndex()]) {
+		return mm, took
+	}
+	msg, moved, used := mm.buttonKey(tab)
+	if !used {
+		nm, moved = mm.advanceTakeoverForm(msg)
+		if after, ok := nm.(Model); ok {
+			after.refreshFormSuggestions()
+			nm = after
+		}
+		return nm, tea.Batch(took, moved)
+	}
+	return mm, tea.Batch(took, moved)
+}

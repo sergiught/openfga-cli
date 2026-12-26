@@ -71,3 +71,34 @@ func TestEscFromTheFieldsFreesTheLetterKeys(t *testing.T) {
 	assert.Equal(t, at, m.qform.FocusedIndex())
 	assert.Equal(t, before+"u", m.qform.Values()[at])
 }
+
+// tab takes a completion and goes on, so that the next word does not land on the
+// end of this one. A completion that still wants an id keeps the field.
+func TestTabCompletesThenMovesOn(t *testing.T) {
+	check := func(t *testing.T, m Model, values func(Model) []string, at func(Model) int) {
+		t.Helper()
+		m = press(t, fieldType(t, m, "us"), "tab")
+		assert.Equal(t, "user:", values(m)[0])
+		assert.Equal(t, 0, at(m), "it still needs an id")
+		m = press(t, fieldType(t, m, "anne"), "tab")
+		require.Equal(t, 1, at(m), "nothing to complete moves on")
+		m = press(t, fieldType(t, m, "vie"), "tab")
+		assert.Equal(t, "viewer", values(m)[1])
+		assert.Equal(t, 2, at(m))
+		m = fieldType(t, m, "repo:x")
+		assert.Equal(t, []string{"user:anne", "viewer", "repo:x"}, values(m)[:3])
+	}
+	t.Run("query", func(t *testing.T) {
+		check(t, press(t, inMode(t, 150, 42, "check"), "i"),
+			func(m Model) []string { return m.qform.Values() },
+			func(m Model) int { return m.qform.FocusedIndex() })
+	})
+	t.Run("write tuple", func(t *testing.T) {
+		m := press(t, atSize(t, 150, 42), "4")
+		m = press(t, m, "a")
+		require.True(t, m.formDialogActive())
+		check(t, m,
+			func(m Model) []string { return m.form.Values() },
+			func(m Model) int { return m.form.FocusedIndex() })
+	})
+}
