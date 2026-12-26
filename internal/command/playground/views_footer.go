@@ -196,8 +196,14 @@ func (m Model) restKeys() []string {
 		return append(m.actionHints(), "q quit")
 	case m.detailShown():
 		return append(m.actionHints(), "esc list")
-	case m.panelFocused() && m.section == secModel && m.opt.view != optNone:
-		return append(m.actionHints(), "esc list")
+	case m.panelFocused():
+		// esc goes back to the list first, whatever else it does here.
+		keys := slices.DeleteFunc(m.actionHints(), func(h string) bool { return strings.HasPrefix(h, "esc ") })
+		// Unless a request waits for it. tab then, where it stays longest.
+		if m.shownRows() > 0 && m.escStops() {
+			return append([]string{"tab list"}, keys...)
+		}
+		return append(keys, "esc list")
 	case m.section == secModel && m.opt.view != optNone:
 		return m.actionHints() // with its own way back
 	}
