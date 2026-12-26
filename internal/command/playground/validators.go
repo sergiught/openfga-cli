@@ -102,7 +102,7 @@ func vJSON(s string) error {
 		if next == '\'' || unicode.IsLetter(next) {
 			why = textInQuotes
 		}
-	case strings.HasPrefix(why, "a comma or") && before != "" && unicode.IsDigit(rune(before[len(before)-1])) && !unicode.IsSpace(next):
+	case strings.HasPrefix(why, "a comma or") && before != "" && unicode.IsDigit(rune(before[len(before)-1])) && (unicode.IsLetter(next) || strings.ContainsRune("-:.", next)):
 		// A date or a time without quotes reads as a number and then junk.
 		why = textInQuotes
 	}

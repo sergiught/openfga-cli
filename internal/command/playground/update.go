@@ -823,7 +823,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case assertionSavedMsg:
 		m.endLoad()
 		if m.staleMutation(msg.origin, m.assertionWriteGen) {
-			if msg.same {
+			if msg.same || (msg.opposite && msg.err == nil) {
 				return m, nil // nothing was written
 			}
 			cmd := m.lateAssertionWrite(msg.origin, msg.err)

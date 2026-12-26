@@ -355,6 +355,11 @@ func TestInputErrorsAreInPlainWords(t *testing.T) {
 		`{"a":1 2}`:                              "Not valid JSON at character 8: a comma or } is missing",
 		`{"a":,}`:                                "Not valid JSON at character 6: a value is missing",
 		`[1,]`:                                   "Not valid JSON at character 4: a value is missing",
+		`{"a":[1,2}`:                             "Not valid JSON at character 10: a comma or ] is missing",
+		`{"a":1]`:                                "Not valid JSON at character 7: a comma or } is missing",
+		`[1}`:                                    "Not valid JSON at character 3: a comma or ] is missing",
+		`{"a":1"b":2}`:                           "Not valid JSON at character 7: a comma or } is missing",
+		`{"a": 10m}`:                             "Not valid JSON at character 9: text goes in double quotes",
 		`{"a": anne}`:                            "Not valid JSON at character 7: text goes in double quotes",
 		`{"a": fred}`:                            "Not valid JSON at character 8: text goes in double quotes",
 		`{"a": 'x'}`:                             "Not valid JSON at character 7: text goes in double quotes",
@@ -477,5 +482,18 @@ func TestWriteAnotherKeepsTheCondition(t *testing.T) {
 	want := []string{"", "reader", "repo:ofga", "recent", `{"current_time":"2026-01-01T00:00:00Z"}`}
 	if m.formKind != formWriteTuple || !slices.Equal(m.form.Values(), want) || m.form.FocusedLabel() != "User" {
 		t.Fatalf("values %q\n%s", m.form.Values(), ansi.Strip(m.viewString()))
+	}
+}
+
+// A check that was asserted the other way already wrote nothing.
+func TestALateOppositeSaveSaysNothing(t *testing.T) {
+	configtest.Isolate(t)
+	m := newTestModel().(Model)
+	m.assertionWriteGen = 1
+	origin := m.mutationOrigin(m.storeID, m.modelID, 1)
+	_ = m.selectStore(openfga.Store{ID: "store-2", Name: "other"})
+	if _, cmd := m.Update(assertionSavedMsg{origin: origin, opposite: true}); cmd != nil {
+		nm, _ := m.Update(assertionSavedMsg{origin: origin, opposite: true})
+		t.Fatalf("toasts = %q", toastText(nm.(Model)))
 	}
 }
