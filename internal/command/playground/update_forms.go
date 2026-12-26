@@ -628,7 +628,9 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		submitting = k.String() == "ctrl+s" || k.String() == "ctrl+enter"
 	}
 	at, before := m.fieldErrorAt()
+	held := m.qform.Values()
 	cmd := m.qform.Update(msg)
+	m.noteEdits(held)
 	if follow, rebuilt := m.syncQueryForm(at, before); rebuilt {
 		return m, follow
 	}
@@ -723,6 +725,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) sendQuery(mode string, vals [3]string, relations []string, qctx queryCtx) tea.Cmd {
 	m.beginLoad()
 	m.queryGen++
+	m.noteAsked(mode)
 	m.resFromAssert = false
 	if mode == "check" {
 		m.assertExplain = false // this question takes over the result

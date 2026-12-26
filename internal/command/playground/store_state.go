@@ -148,6 +148,9 @@ type storeState struct {
 	// only once the write succeeds, so a failed write leaves the order alone.
 	assertOrderNext []openfga.Assertion
 	hasResult       bool
+	// unasked are the parts of the question changed since they were last
+	// asked, or whose last run was refused or failed.
+	unasked questionParts
 	// modeKept holds each query mode's last result while another mode is shown,
 	// indexed like queryModes; result and hasResult are the current mode's.
 	modeKept [4]keptResult

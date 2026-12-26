@@ -1831,6 +1831,7 @@ func (m *Model) setQueryMode(i int) {
 // call endLoad themselves alongside this.
 func (m *Model) setQueryError(msg string) {
 	m.queryGen++ // an earlier run's answer must not replace the error
+	m.noteUnanswered(queryModes[m.qmode])
 	m.queryPendingGen = 0
 	if m.qmode == 0 {
 		m.cancelPath()

@@ -133,11 +133,11 @@ func (m Model) typeInField(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return nm, tea.Batch(edit, cmd)
 }
 
-// startNextQuestion empties the first field and goes there, where the fields
-// still ask the question the answer on screen is to: what is typed or pasted
-// now starts the next question, and is not glued to the last field.
+// startNextQuestion empties the first field and goes there, unless the question
+// in the fields is unfinished: what is typed or pasted now starts the next one,
+// and is not glued to the last field.
 func (m *Model) startNextQuestion() {
-	if m.caretDrawn() || !m.answerShown() || !m.fieldsAsk(m.result) {
+	if m.caretDrawn() || m.emptyQuestion() || m.unasked&m.modeParts(queryModes[m.qmode]) != 0 {
 		return
 	}
 	vals := m.qform.Values()

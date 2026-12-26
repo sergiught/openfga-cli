@@ -291,10 +291,12 @@ func (m Model) pressQueryForm(h hit.Hit) (tea.Model, tea.Cmd) {
 		enter = m.enterQueryEdit()
 	}
 	at, before := m.fieldErrorAt()
+	held := m.qform.Values()
 	cmd, ok := m.qform.Press(h)
 	if !ok {
 		return m, enter
 	}
+	m.noteEdits(held)
 	follow, _ := m.syncQueryForm(at, before)
 	m.refreshQuerySuggestions()
 	return m, tea.Batch(enter, cmd, follow)

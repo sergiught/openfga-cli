@@ -2,11 +2,14 @@ package playground
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 func TestTypingAfterAnAnswerStartsTheNextQuestion(t *testing.T) {
@@ -56,15 +59,6 @@ func TestGoingBackToTheFieldsKeepsTheirText(t *testing.T) {
 	back, _ := answeredFrom(t, "check", 2).Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	assert.Equal(t, "document:roadma", back.(Model).qform.Values()[2])
 
-	// Without an answer to this question a letter goes on where it was.
-	half := inMode(t, 150, 42, "check", asked...)
-	half.qform.FocusIndex(2)
-	half = press(t, press(t, half, "i"), "esc")
-	assert.Equal(t, "document:roadmapz", fieldType(t, half, "z").qform.Values()[2])
-
-	failed := answeredFrom(t, "check", 2)
-	failed.result.err = assert.AnError
-	assert.Equal(t, "document:roadmapz", fieldType(t, failed, "z").qform.Values()[2])
 }
 
 // A command letter acts, and the question it was asked with is in Recent.
@@ -105,4 +99,82 @@ func TestALetterThatScrollsStartsAQuestionWhereNothingRunsOff(t *testing.T) {
 		assert.False(t, got.editing, k)
 		assert.Positive(t, got.result.top, k)
 	}
+}
+
+// edited is a check asked and answered whose Object was typed on since.
+func edited(t *testing.T) Model {
+	t.Helper()
+	m := press(t, answeredFrom(t, "check", 2), "i")
+	return fieldType(t, m, "z")
+}
+
+func TestTypingStartsTheNextQuestionWheneverThisOneWasAsked(t *testing.T) {
+	asked := func() Model { return answeredFrom(t, "check", 2) }
+	pending := press(t, press(t, fieldType(t, press(t, asked(), "i"), "z"), "ctrl+s"), "u")
+	assert.Equal(t, []string{"u", "viewer", "document:roadmapz"}, pending.qform.Values()[:3])
+	msg := answerFor("check")
+	msg.storeID, msg.modelID, msg.gen = pending.storeID, pending.modelID, pending.queryGen
+	msg.mode, msg.vals = "check", [3]string{"user:anne", "viewer", "document:roadmapz"}
+	late := feed(t, pending, msg)
+	assert.False(t, late.answerShown(), "the old answer beside the new question")
+
+	for name, clear := range map[string]func(*Model){
+		"a tuple was deleted":     (*Model).dropAnswers,
+		"another model picked":    (*Model).forgetAnswers,
+		"the answer went unshown": func(m *Model) { m.hasResult = false },
+	} {
+		m := asked()
+		clear(&m)
+		assert.Equal(t, "u", press(t, m, "u").qform.Values()[0], name)
+	}
+
+	switched := press(t, asked(), "m")
+	assert.Equal(t, "u", press(t, switched, "u").qform.Values()[0], "carried to another mode")
+}
+
+func TestTypingNeverReplacesWhatWasNotAsked(t *testing.T) {
+	kept := func(name string, m Model) {
+		t.Helper()
+		require.False(t, m.editing, name)
+		seen(m)
+		before := m.qform.Values()[0]
+		got := press(t, m, "u").qform.Values()
+		assert.True(t, strings.HasPrefix(got[0], before), "%s: %q", name, got[0])
+		assert.Contains(t, strings.Join(got, "|"), "document:roadmapz", name)
+	}
+	kept("esc", press(t, edited(t), "esc"))
+
+	onButton := edited(t)
+	seen(onButton)
+	for range 4 {
+		if onButton.qbtn == "" {
+			onButton = press(t, onButton, "tab")
+		}
+	}
+	require.NotEmpty(t, onButton.qbtn)
+	got := press(t, onButton, "u").qform.Values()
+	assert.Equal(t, "user:anne", got[0], "button")
+
+	away := press(t, press(t, edited(t), "esc"), "esc")
+	require.Equal(t, shell.FocusSidebar, away.focus)
+	kept("sidebar", press(t, away, "enter"))
+
+	kept("another section", press(t, press(t, press(t, edited(t), "esc"), "7"), "6"))
+	switched := press(t, press(t, edited(t), "esc"), "m")
+	kept("mode switch", press(t, switched, "["))
+	inOther := press(t, switched, "u")
+	assert.Equal(t, "user:anne", inOther.qform.Values()[0], "edited, then carried")
+
+	// Refused, or failed: unfinished too.
+	refused := press(t, press(t, inMode(t, 150, 42, "check", "user:anne", "", "document:x"), "i"), "ctrl+s")
+	require.Error(t, refused.result.err)
+	refused = press(t, refused, "esc")
+	assert.True(t, strings.HasPrefix(press(t, refused, "u").qform.Values()[0], "user:anne"))
+
+	failed := press(t, press(t, inMode(t, 150, 42, "check", buttonQueries["check"]...), "i"), "ctrl+s")
+	bad := answerFor("check")
+	bad.err = assert.AnError
+	failed = reply(t, failed, bad)
+	failed.dropAnswers()
+	assert.Equal(t, "user:anneu", press(t, failed, "u").qform.Values()[0])
 }

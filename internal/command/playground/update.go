@@ -1312,6 +1312,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.queryPendingGen = 0
 		m.answersDropped = false
+		if msg.err != nil && msg.mode != "" {
+			m.noteUnanswered(msg.mode)
+		}
 		// An error from before sending, such as a refused token, has none.
 		msg.logged = msg.gen != 0 && m.recorder != nil && m.recorder.Tagged(msg.gen)
 		// Before the result is stored, so it is stored as being searched.

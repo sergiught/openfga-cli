@@ -12,7 +12,8 @@ import (
 // button goes to the last field that does.
 func TestALetterTypedOnAButtonIsNotLostInTheContextToggle(t *testing.T) {
 	m := inMode(t, 150, 42, "check", buttonQueries["check"]...)
-	m = press(t, m, "i")
+	// Typed and not asked: the question is unfinished.
+	m = press(t, press(t, m, "i"), "u")
 	for m.qbtn == "" {
 		m = press(t, m, "tab")
 	}
