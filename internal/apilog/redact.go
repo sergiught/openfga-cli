@@ -1,21 +1,49 @@
 package apilog
 
 import (
+	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 var (
-	secretParam = regexp.MustCompile(`(?i)([?&](?:client_secret|access_token|refresh_token|id_token|client_assertion|assertion|private_key|token|api_key|apikey|key|secret|password|signature|sig|code)=)[^&#\s"']*`)
+	// querySegment is one "&"-separated piece of a query. A "'" belongs to it
+	// only inside a word, so that the quote closing a quoted URL does not.
+	querySegment = regexp.MustCompile(`([?&])((?:[^&#\s"']|'[A-Za-z0-9])*)`)
 	// urlUserinfo takes all up to the last "@" of the authority, since a
 	// password may hold one. A quote belongs to it only where the error
 	// message escaped it.
 	urlUserinfo = regexp.MustCompile(`://(?:\\"|[^/?#\s"])*@`)
+
+	secretNames = []string{
+		"client_secret", "access_token", "refresh_token", "id_token", "client_assertion", "assertion",
+		"private_key", "token", "api_key", "apikey", "key", "secret", "password", "signature", "sig", "code",
+	}
 )
 
 // MaskQuery hides the secrets among a URL's query values and leaves the rest of
 // the text as it was, unlike redactURL, which encodes the query again.
-func MaskQuery(s string) string { return secretParam.ReplaceAllString(s, "${1}******") }
+func MaskQuery(s string) string {
+	return querySegment.ReplaceAllStringFunc(s, func(seg string) string {
+		for i := 0; i < len(seg); i++ {
+			// ";" and a second "?" separate parameters for some servers.
+			if seg[i] != '?' && seg[i] != '&' && seg[i] != ';' {
+				continue
+			}
+			name, _, ok := strings.Cut(seg[i+1:], "=")
+			if !ok {
+				break
+			}
+			if decoded, err := url.QueryUnescape(name[strings.LastIndexAny(name, ";?")+1:]); err == nil &&
+				slices.Contains(secretNames, strings.ToLower(decoded)) {
+				// The rest of the piece goes too: it may be part of the value.
+				return seg[:i+1+len(name)+1] + "******"
+			}
+		}
+		return seg
+	})
+}
 
 // RedactText hides the passwords and secret query values of the URLs in s, such
 // as an error message that quotes the request.
