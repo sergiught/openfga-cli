@@ -49,3 +49,31 @@ func TestATypeThatFollowsTheIDCountsAsAsked(t *testing.T) {
 	require.Equal(t, "user", m.qform.Values()[0])
 	assert.Equal(t, "u", press(t, m, "u").qform.Values()[0])
 }
+
+func TestTheContextSwitchAloneLeavesTheQuestionAsked(t *testing.T) {
+	for _, times := range []int{1, 2} {
+		m := onSwitch(t, answeredFrom(t, "check", 2))
+		for range times {
+			m = press(t, m, "space")
+		}
+		got := fieldType(t, m, "u").qform.Values()
+		assert.Equal(t, []string{"u", "viewer", "document:roadmap"}, got[:3], times)
+	}
+
+	// With text in them the switch changes what is asked, both ways.
+	for _, sentOn := range []bool{true, false} {
+		m := press(t, onSwitch(t, inMode(t, 150, 42, "check", buttonQueries["check"]...)), "space")
+		m.qform.FocusIndex(4)
+		m = fieldType(t, m, `{"a":1}`)
+		m.qform.FocusIndex(3)
+		if !sentOn {
+			m = press(t, m, "space")
+		}
+		m = press(t, m, "ctrl+s")
+		require.NotZero(t, m.queryPendingGen, "%v", m.result.err)
+		m = reply(t, m, answerFor("check"))
+		m = press(t, onSwitch(t, m), "space")
+		got := fieldType(t, m, "u").qform.Values()
+		assert.Equal(t, "user:anne", got[0], sentOn)
+	}
+}

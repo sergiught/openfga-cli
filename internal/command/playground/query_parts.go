@@ -10,7 +10,7 @@ const (
 	partObject
 	partUserType
 	partObjectType
-	partContext // the switch and what it shows
+	partContext // the text the context switch shows
 )
 
 var partByLabel = map[string]questionParts{
@@ -43,13 +43,24 @@ func (m Model) modeParts(mode string) questionParts {
 // in before.
 func (m *Model) noteEdits(before []string) {
 	labels, _ := queryLabels(queryModes[m.qmode], m.graph)
-	for i, v := range m.qform.Values() {
+	n, vals := queryFieldCount(queryModes[m.qmode]), m.qform.Values()
+	for i, v := range vals {
 		if i >= len(before) || v == before[i] {
 			continue
 		}
 		part := partContext
-		if i < queryFieldCount(queryModes[m.qmode]) {
+		switch {
+		case i < n:
 			part = partByLabel[labels[i]]
+		case i == n:
+			// The switch alone asks nothing new: the text it shows or hides does.
+			text := m.qCtxJSON + m.qCtxTuples
+			if len(vals) > n+2 {
+				text = vals[n+1] + vals[n+2]
+			}
+			if text == "" {
+				continue
+			}
 		}
 		m.unasked |= m.withTypes(part)
 	}
