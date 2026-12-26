@@ -170,8 +170,9 @@ type storeState struct {
 	resTyped bool
 	// tryAt is the offered question picked with up and down, from 1; 0 is none.
 	tryAt int
-	// fromTuple says the question was asked with c in Tuples, so esc goes back.
-	fromTuple      bool
+	// checkedFrom is the section whose c asked the question, so esc goes back to
+	// it, and secProfiles, which has no such c, with none.
+	checkedFrom    section
 	assertExplain  bool
 	resCut         bool   // not every branch of resTree was checked
 	resFocus       [2]int // columns of the tree's box that shows why, 0 0 for none
