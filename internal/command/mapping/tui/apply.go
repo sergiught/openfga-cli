@@ -496,7 +496,7 @@ func (c *applyView) View(width, height int) string {
 	if c.running == "" && len(below) == 0 {
 		c.list.SetSize(width, max(height-2, 1))
 		// What the pane is for and its key, beside the count where it fits.
-		if next := count + style.Subtitle.Render(icons.ASCII(" · p plans the writes to the store, and asks first")); lipgloss.Width(next) <= width {
+		if next := count + style.Subtitle.Render(icons.ASCII(" · p plans the writes; a writes them, after asking")); lipgloss.Width(next) <= width {
 			count = next
 		} else if next := count + style.Subtitle.Render(icons.ASCII(" · p plans the writes")); lipgloss.Width(next) <= width {
 			count = next
