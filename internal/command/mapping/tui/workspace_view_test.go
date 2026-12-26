@@ -31,7 +31,7 @@ func TestNoPaneSubtitleEndsWithAFullStop(t *testing.T) {
 		"path pick":       &pathPicker{},
 		"rule":            &ruleSpoke{s: s},
 		"action":          &actionPick{},
-		"rules":           &rulesHub{},
+		"rules":           &rulesHub{s: s},
 		"start":           &start{},
 		"test name":       &testNameForm{},
 		"expected tuple":  &expectForm{},
