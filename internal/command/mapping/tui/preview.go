@@ -537,7 +537,7 @@ func (c *Preview) isGuidedDiagnostic(d mapper.Diagnostic) bool {
 // the cap mapper fails the whole event and reports no tuples at all, so the
 // count cannot say it; OverBudget does, and the line turns red. The cap is
 // mapper's default, which every ofga command uses; a service running the
-// mapping can configure its own, so the line says whose number it is.
+// mapping can configure its own.
 func budgetLine(p mapping.Preview, w int) string {
 	if p.OverBudget {
 		return lipgloss.NewStyle().Foreground(style.Red).Render(wrapText(fmt.Sprintf(
