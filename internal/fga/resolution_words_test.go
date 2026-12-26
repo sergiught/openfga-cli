@@ -316,3 +316,19 @@ func TestALongListOfParentsIsCounted(t *testing.T) {
 		t.Errorf("lists past the cap:\n%s", out)
 	}
 }
+
+// A base that holds needs no more looking: the ban decided, whatever parent
+// was left shut.
+func TestABlockerIsNamedBesideAnUnopenedParent(t *testing.T) {
+	base := &ResNode{
+		Name: doc + "#viewer", TTUFrom: doc + "#parent",
+		TTUTo:    []string{"folder:a#viewer", "folder:b#viewer"},
+		Children: []*ResNode{{Name: "folder:a#viewer", Users: []string{"user:anne"}}},
+	}
+	root := combine("can_read", ResExclusion, base, computed("can_read", "banned", "user:anne"))
+	out := shown(root)
+	if root.Granted || !base.Granted || !AnyUnopened(base) {
+		t.Fatalf("setup: want a denied tree over a granting, partly opened base: %v %v", root.Granted, base.Granted)
+	}
+	wantAll(t, out, "blocked by banned of "+doc)
+}

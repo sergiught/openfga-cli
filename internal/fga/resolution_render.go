@@ -141,7 +141,7 @@ func dispFromRes(n *ResNode, parent, user string, onPath, denial, subtracted boo
 			case takes:
 				// It decided only when there was something to take away.
 				base := n.Children[0]
-				markSubtracted(kid, denial && c.Granted && base.Granted && checked(c) && checked(base))
+				markSubtracted(kid, denial && c.Granted && base.Granted && checked(c))
 			case n.Op == ResExclusion && denial && !c.Granted && len(n.Children) > 1 && checked(c):
 				kid.missing = true
 				kid.rows = append(kid.rows, dline{{"missing", style.Red}})
