@@ -825,11 +825,13 @@ func headerNames(headers []string) []string {
 }
 
 // maskProfile returns a copy of p whose header values are replaced with
-// "<hidden>" and whose API URL password is hidden, for machine output: a stored
+// "<hidden>" and whose URL secrets are hidden, for machine output: a stored
 // header is there to authenticate against a gateway, so its value is a
 // credential, and so is URL userinfo. The original is untouched.
 func maskProfile(p config.Profile) config.Profile {
 	p.APIURL = cli.RedactedURL(p.APIURL)
+	// Auth is a value in the copy, so this leaves the stored one alone.
+	p.Auth.TokenURL = cli.RedactedURL(p.Auth.TokenURL)
 	if len(p.Headers) == 0 {
 		return p
 	}
