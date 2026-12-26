@@ -399,7 +399,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 // not offer "? help" (nor "? more") there.
 func (m Model) questionIsTyped() bool {
 	return m.formKind != formNone || m.formErr != "" || m.editorOpen ||
-		m.editing && !m.untouched() && !(m.section == secQuery && !m.caretDrawn()) || m.modelPicking || m.historyPicking || m.wb.newPromptOpen || m.filterTyping()
+		m.editing && !m.untouched() && (m.section != secQuery || m.caretDrawn()) || m.modelPicking || m.historyPicking || m.wb.newPromptOpen || m.filterTyping()
 }
 
 // modeOwnsKeyboard is whether a sub-mode of the section (the DSL editor, the
