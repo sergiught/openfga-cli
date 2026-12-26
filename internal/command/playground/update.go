@@ -601,7 +601,6 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.editorOpen = false // else something was typed since, and was not sent
 		}
 		said, failed := appliedWords(msg)
-		m.status = said
 		level := toast.Success
 		if failed {
 			level = toast.Error
@@ -615,16 +614,16 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.stopOptimizer()
 			// What became of the assertions is the more pressing news.
 			if msg.behind == 0 {
-				m.status = fmt.Sprintf("wrote model %s · %s", short(msg.modelID), benchfmt.Plural(msg.optimized, "rewrite"))
+				said = fmt.Sprintf("wrote model %s · %s", short(msg.modelID), benchfmt.Plural(msg.optimized, "rewrite"))
 			}
 		}
+		m.status = said
 		// A fresh reload of the just-applied model follows; begin its slot and
 		// bump modelGen so a slow in-flight model load from before the apply
 		// can't clobber it.
 		m.beginLoad()
 		m.modelGen++
 		m.markLoading(secModel)
-		said = m.status
 		if msg.optimized == 0 || msg.behind > 0 {
 			// The ID is what a client pins.
 			if strings.HasSuffix(said, ".") {
