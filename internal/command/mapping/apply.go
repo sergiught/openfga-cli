@@ -273,15 +273,19 @@ func resumeFlags(cmd *cobra.Command) []string {
 	return flags
 }
 
-// withStoreFlag is flags naming the store id, in place of any other.
-func withStoreFlag(flags []string, id string) []string {
+// withoutFlag is flags, pairs of name and value, without name's.
+func withoutFlag(flags []string, name string) []string {
 	for i := 0; i+1 < len(flags); i += 2 {
-		if flags[i] == "--store-id" {
-			flags = slices.Delete(flags, i, i+2)
-			break
+		if flags[i] == name {
+			return slices.Delete(flags, i, i+2)
 		}
 	}
-	return append(flags, "--store-id", shellQuote(id))
+	return flags
+}
+
+// withStoreFlag is flags naming the store id, in place of any other.
+func withStoreFlag(flags []string, id string) []string {
+	return append(withoutFlag(flags, "--store-id"), "--store-id", shellQuote(id))
 }
 
 // resumeLine is the command that continues applying path's events at event

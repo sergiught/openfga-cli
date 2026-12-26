@@ -27,6 +27,10 @@ type storesMsg struct {
 	err    error
 }
 
+// ModelIDPlaceholder stands in the resume command where the model ID of a
+// chosen store goes, when it was never read.
+const ModelIDPlaceholder = "MODEL_ID"
+
 const (
 	storeTitle = "Choose a store"
 	storeFor   = "Apply uses it for this session; the profile stays as it is"

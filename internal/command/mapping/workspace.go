@@ -1,21 +1,26 @@
 package mapping
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
+	"github.com/openfga/mapper/language"
 	"github.com/spf13/cobra"
 
 	"github.com/sergiught/openfga-cli/internal/appearance"
 	"github.com/sergiught/openfga-cli/internal/cli"
+	"github.com/sergiught/openfga-cli/internal/client"
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/command/mapping/tui"
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
@@ -92,6 +97,9 @@ func (c *Command) workspaceOptions(cmd *cobra.Command, args []string) tui.Option
 		opts.Apply, opts.ApplyErr = c.applyTarget(cmd, c.cli, r.Profile)
 	}
 	opts.UseStore = func(id string) (*tui.ApplyTarget, string) {
+		if id == r.StoreID {
+			return c.applyTarget(cmd, c.cli, r.Profile)
+		}
 		// A copy, so the choice stays in this session's Apply and never
 		// reaches the config or anything else the command does.
 		picked := *c.cli
@@ -119,17 +127,36 @@ func interactive(cmd *cobra.Command, c *cli.CLI) bool {
 // be used, such as a malformed ID. Building the client does no network I/O;
 // the store's name, tuples and writes are only fetched when the pane asks.
 func (c *Command) applyTarget(cmd *cobra.Command, from *cli.CLI, profile string) (*tui.ApplyTarget, string) {
-	cl, r, err := from.ClientWithStore()
+	// A store other than the configured one gets no model ID: the configured
+	// one belongs to the configured store.
+	another := from != c.cli
+	var extra []client.Option
+	if another {
+		extra = append(extra, client.WithoutModel())
+	}
+	cl, r, err := from.ClientWithStore(extra...)
 	if err != nil {
 		return nil, clierr.Friendly(err)
 	}
 	flags := resumeFlags(cmd)
+	sc := storeClient{cl}
+	var writer mapping.TupleWriter = sc
+	resumeFlagsNow := func() []string { return flags }
 	// A store chosen in the editor is in no configuration, so the command to
 	// resume with has to name it.
-	if from != c.cli {
-		flags = withStoreFlag(flags, r.StoreID)
+	if another {
+		flags = withStoreFlag(withoutFlag(flags, "--model-id"), r.StoreID)
+		// Nothing can unset a configured model on the command line, and the
+		// shell it is pasted into still has it, so the command names the
+		// store's latest model instead.
+		if r.ModelID != "" {
+			lw := &latestModelWriter{storeClient: sc}
+			writer = lw
+			resumeFlagsNow = func() []string {
+				return append(slices.Clone(flags), "--model-id", cmp.Or(lw.model, tui.ModelIDPlaceholder))
+			}
+		}
 	}
-	sc := storeClient{cl}
 	return &tui.ApplyTarget{
 		StoreID: r.StoreID,
 		Profile: profile,
@@ -141,12 +168,32 @@ func (c *Command) applyTarget(cmd *cobra.Command, from *cli.CLI, profile string)
 			return s.Name
 		},
 		Reader: sc,
-		Writer: sc,
+		Writer: writer,
 		Hints:  applyHints,
 		Resume: func(path, eventsPath string, from int) string {
-			return resumeLine(path, eventsPath, from, flags)
+			return resumeLine(path, eventsPath, from, resumeFlagsNow())
 		},
 	}, ""
+}
+
+// latestModelWriter notes the store's latest model at the first write, for the
+// command that resumes. The writes themselves name no model. It is read only
+// once the writes are over.
+type latestModelWriter struct {
+	storeClient
+	asked bool
+	model string
+}
+
+func (w *latestModelWriter) Write(ctx context.Context, writes, deletes []language.Tuple) error {
+	if !w.asked {
+		w.asked = true
+		// Without it the command says where one goes.
+		if m, err := w.cl.AuthorizationModels.ReadLatest(ctx); err == nil {
+			w.model = m.ID
+		}
+	}
+	return w.storeClient.Write(ctx, writes, deletes)
 }
 
 // maxStores caps the list Apply offers; a store past it is typed by its ID.

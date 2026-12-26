@@ -53,7 +53,12 @@ type options struct {
 	capture apilog.Sink
 	timeout time.Duration
 	meter   *Meter
+	noModel bool
 }
+
+// WithoutModel sends no authorization model ID, whatever is configured: a
+// model belongs to one store, and the caller is talking to another.
+func WithoutModel() Option { return func(o *options) { o.noModel = true } }
 
 // Meter counts the HTTP requests a client sends to the API and how many of
 // them were answered 429. The zero value is ready to use.
@@ -485,7 +490,7 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	if ValidStoreID(r.StoreID) {
 		opts2 = append(opts2, openfga.WithStoreID(r.StoreID))
 	}
-	if r.ModelID != "" {
+	if r.ModelID != "" && !o.noModel {
 		opts2 = append(opts2, openfga.WithAuthorizationModelID(r.ModelID))
 	}
 	// The token request's error quotes this one the same way.
