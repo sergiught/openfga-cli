@@ -365,6 +365,8 @@ func (c *Command) applyEnvironment() error {
 	output.Terse = a.Agent.Enabled
 	output.Quiet = a.Quiet
 	output.Plain = a.Plain
+	// What a script reads carries no marks: it may feed an ID straight back.
+	style.DropHidden = a.Plain || a.JSON || a.YAML
 	output.JSONL = a.Output == "jsonl"
 	output.Interactive = term.IsTerminal(os.Stdout.Fd())
 
