@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -68,7 +69,8 @@ func NewInit(c *cli.CLI) *cobra.Command {
 			// on-disk config, not the default synthesized on first run. The
 			// guided tour folds this warning into its own screens; the headless
 			// path below uses a plain confirm (which fails safe without a TTY).
-			needsOverwriteConfirm := previousExists && c.Config.Existed() && !force
+			// An unreadable file is guarded too, though nothing in it can be kept.
+			needsOverwriteConfirm := (existing || previousExists && c.Config.LoadErr() != nil) && !force
 
 			if token == "" && tokenStdin {
 				b, err := readlimit.All(cmd.InOrStdin(), readlimit.Secret, "token from stdin")
@@ -205,8 +207,14 @@ func NewInit(c *cli.CLI) *cobra.Command {
 // has things worth keeping. The one made up on a first run, or in place of an
 // unreadable file, does not.
 func hasExisting(c *cli.CLI, name string) bool {
-	_, ok := c.Config.Get(name)
-	return ok && c.Config.Existed() && c.Config.LoadErr() == nil
+	p, ok := c.Config.Get(name)
+	return ok && c.Config.Existed() && c.Config.LoadErr() == nil && !madeUp(name, p)
+}
+
+// madeUp reports whether p is the default profile as ofga makes it up, which
+// any command that saves writes into the file.
+func madeUp(name string, p config.Profile) bool {
+	return name == "default" && reflect.DeepEqual(p, config.New().Profiles[name])
 }
 
 // seedFor is what the guided tour starts from: the flags, and for an existing
