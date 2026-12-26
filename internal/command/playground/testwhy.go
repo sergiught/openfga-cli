@@ -71,3 +71,13 @@ func hangTree(card string, w int) string {
 	}
 	return strings.Join(lines, "\n")
 }
+
+// whatPassed lists each thing a passed test asked, with the answer it got.
+func whatPassed(r modeltest.TestResult) string {
+	var b strings.Builder
+	b.WriteString(style.Success.Render(testPassMark() + " passed"))
+	for _, a := range r.Assertions {
+		b.WriteString("\n" + safeText(strings.TrimPrefix(a.Subject, "check ")+": "+saidAs(a.Got)))
+	}
+	return b.String()
+}

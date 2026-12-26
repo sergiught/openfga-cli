@@ -205,3 +205,15 @@ func TestAReasonWrapsUnderItsBranch(t *testing.T) {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+func TestAPassedTestSaysWhatItChecked(t *testing.T) {
+	m := sized(t, seedWorkbenchModel(t, copyDocsWorkspace(t)), 150, 42)
+	m = ran(t, m, key("t"))
+	m = feed(t, m, key("down"))
+	body := ansi.Strip(testsSidePanel(m, 60, 40).Body)
+	for _, want := range []string{"passed", "user:anne owner document:1: allowed", "user:anne viewer document:1: allowed"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q:\n%s", want, body)
+		}
+	}
+}

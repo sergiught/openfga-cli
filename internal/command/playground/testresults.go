@@ -231,10 +231,10 @@ func (m *Model) scrollCoverage(rows int) {
 
 // testResultDetail renders a single test result's detail pane: for a failed
 // test, each failed assertion's subject and why it failed; for
-// a passing test, a short confirmation.
+// a passed test, what it checked.
 func (m Model) testResultDetail(r modeltest.TestResult) (string, string) {
 	if r.Passed {
-		return safeText(r.Name), style.Success.Render(testPassMark() + " passed")
+		return safeText(r.Name), whatPassed(r)
 	}
 
 	var b strings.Builder
