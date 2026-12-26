@@ -106,6 +106,9 @@ func (m Model) statusKeys() []string {
 		if m.answers.tries {
 			keys = append(keys, tryHint)
 		}
+		if m.answerHasRequest() {
+			keys = append(keys, "ctrl+o request")
+		}
 		return append(keys, "esc done")
 	case m.section == secQuery && m.showRes && m.focus == shell.FocusPanel:
 		return m.actionHints()
