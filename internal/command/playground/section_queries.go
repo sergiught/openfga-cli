@@ -269,6 +269,10 @@ func queriesPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
 	case kind == "do" && name == "recent":
 		n, _ := strconv.Atoi(arg)
 		return handled(m.pressRecent(n))
+	case kind == "do" && name == "try":
+		n, _ := strconv.Atoi(arg)
+		m.focus = shell.FocusPanel
+		return handled(m.askTry(n))
 	default:
 		return m, nil, false
 	}
@@ -475,6 +479,9 @@ func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			return handled(m, cmd)
 		}
 		return handled(m, nil)
+	}
+	if nm, cmd, ok := m.tryKey(key); ok && m.focus == shell.FocusPanel {
+		return handled(nm, cmd)
 	}
 	switch key {
 	case "i", "enter":

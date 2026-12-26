@@ -80,6 +80,10 @@ func (m Model) statusKeys() []string {
 		return append(keys, "esc cancel")
 	case m.section == secQuery && m.historyPicking:
 		return []string{"↑↓ choose", "/ filter", "↵ rerun", "esc cancel"}
+	case m.section == secQuery && m.tryAt > 0 && len(m.tryQuestions()) > 0 && m.editing:
+		return []string{"↑↓ choose", "↵ ask", "esc done"}
+	case m.section == secQuery && m.tryAt > 0 && len(m.tryQuestions()) > 0 && m.focus == shell.FocusPanel:
+		return []string{"↑↓ choose", "↵ ask", "? help"}
 	case m.section == secQuery && m.editing:
 		keys := []string{"↵ next"}
 		if m.enterRuns() {

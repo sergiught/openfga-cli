@@ -641,7 +641,9 @@ type Model struct {
 	resFromAssert bool
 	// resTyped says the tree was asked for from a query field, so closing it
 	// goes back to typing.
-	resTyped      bool
+	resTyped bool
+	// tryAt is the offered question picked with up and down, from 1; 0 is none.
+	tryAt         int
 	assertExplain bool
 	resPathOnly   bool   // collapse to just the granting branch (ACL path) vs full tree
 	resCut        bool   // not every branch of resTree was checked

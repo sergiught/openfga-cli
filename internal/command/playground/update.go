@@ -1910,7 +1910,7 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 	// onEnterSection re-enters the query form either way, so leaving the tree
 	// up would paint it over a focused, invisible form.
 	m.showRes = false
-	m.resFromAssert, m.resTyped = false, false
+	m.resFromAssert, m.resTyped, m.tryAt = false, false, 0
 	if to != secModel {
 		m.stopOptimizer()
 	}

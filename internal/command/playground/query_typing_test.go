@@ -122,3 +122,37 @@ func TestListAnswerSaysItMayBeIncomplete(t *testing.T) {
 		}
 	}
 }
+
+// A first visit offers questions the loaded tuples can answer.
+func TestEmptyQueriesOffersQuestions(t *testing.T) {
+	m := atSize(t, 150, 42)
+	require.NotEmpty(t, m.tuples)
+	view := seen(m)
+	assert.Contains(t, view, "Try")
+	assert.Contains(t, regionIDs(m), "do:try:0")
+	assert.NotContains(t, regionIDs(m), "do:try:3")
+
+	clicked := clickID(t, m, "do:try:0")
+	assert.NotZero(t, clicked.queryPendingGen)
+	assert.Equal(t, m.tuples[0].Key.User, clicked.qform.Values()[0])
+
+	for name, start := range map[string]Model{"letters": m, "typing": press(t, m, "i")} {
+		picked := start
+		for range len(picked.qform.Values()) + 1 {
+			if picked.tryAt > 0 {
+				break
+			}
+			picked = press(t, picked, "down")
+		}
+		require.Equal(t, 1, picked.tryAt, name)
+		assert.Contains(t, seen(picked), "↵ ask", name)
+		back := press(t, picked, "up")
+		assert.Zero(t, back.tryAt, name)
+		asked := press(t, picked, "enter")
+		assert.NotZero(t, asked.queryPendingGen, name)
+		assert.Equal(t, start.editing, asked.editing, name)
+	}
+
+	m.tuples = nil
+	assert.NotContains(t, regionIDs(m), "do:try:0")
+}

@@ -452,6 +452,10 @@ func preserveProfileSecrets(next *config.Auth, previous config.Auth) {
 }
 
 func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if nm, cmd, ok := m.tryKey(msg.String()); ok {
+		return nm, cmd
+	}
+	m.tryAt = 0
 	switch msg.String() {
 	case "esc":
 		// First esc drops to the (non-editing) panel layer, where history /

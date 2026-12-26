@@ -376,6 +376,9 @@ func (m Model) answerBody(w, rows int, onForm bool) []string {
 }
 
 func (m Model) recentRows(w, rows int) []string {
+	if len(m.history) == 0 {
+		return m.tryRows(w, rows)
+	}
 	if len(m.history) == 0 || rows < 2 {
 		return nil
 	}
