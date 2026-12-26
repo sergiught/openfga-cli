@@ -28,6 +28,14 @@ func ModelDiagnostics(model string) []dsl.Diagnostic {
 	}
 	// Names need a reliable token stream, so only a text that parses has them.
 	if diags := dsl.UndefinedTypeDiagnostics(code); len(diags) > 0 {
+		if isModule(lines) {
+			// The type may well be in another file, which only fga.mod names.
+			for i, d := range diags {
+				if name, ok := strings.CutPrefix(d.Msg, "undefined type "); ok {
+					diags[i].Msg = "Type " + name + " is not declared here. The editor reads this module file alone."
+				}
+			}
+		}
 		return diags
 	}
 	return relationDiagnostics(lines)
@@ -244,11 +252,17 @@ func ruleWords(lines []string) (map[string][]word, map[string][]string) {
 
 func delimiter(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("[](),:#*", r) }
 
+// isModule reports whether the text is one file of a modular model.
+func isModule(lines []string) bool {
+	i := slices.IndexFunc(lines, func(l string) bool { return l != "" })
+	return i >= 0 && strings.HasPrefix(lines[i], "module")
+}
+
 // relationDiagnostics names the relations the rules ask for that their type does
 // not have, and a relation defined as nothing but itself.
 func relationDiagnostics(lines []string) []dsl.Diagnostic {
 	// A module's file alone may lean on relations another file declares.
-	if i := slices.IndexFunc(lines, func(l string) bool { return l != "" }); i < 0 || strings.HasPrefix(lines[i], "module") {
+	if isModule(lines) || !slices.ContainsFunc(lines, func(l string) bool { return l != "" }) {
 		return nil
 	}
 	model, err := transformer.TransformDSLToProto(strings.Join(lines, "\n"))

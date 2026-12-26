@@ -135,3 +135,13 @@ func TestModelDiagnosticsFindAnOpenBracketAboveOtherLines(t *testing.T) {
 		}
 	}
 }
+
+// A module's file may name a type that another file declares: say so, and not
+// that the type is undefined.
+func TestATypeOfAnotherModuleIsSaidPlainly(t *testing.T) {
+	got := ModelDiagnostics("# files\nmodule files\n\ntype doc\n  relations\n    define parent: [folder]\n")
+	want := `Type "folder" is not declared here. The editor reads this module file alone.`
+	if len(got) != 1 || got[0].Msg != want || got[0].Line != 5 || got[0].Word != len("folder") {
+		t.Fatalf("got %+v", got)
+	}
+}
