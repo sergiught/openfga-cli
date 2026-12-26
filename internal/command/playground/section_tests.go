@@ -57,7 +57,7 @@ func enterDoes(label string) func(Model) bool {
 
 func testsSidePanel(m Model, w, _ int) *shell.Panel {
 	title, card := m.wbDetail()
-	return textPanel(title, card, w)
+	return textPanel(title, hangTree(card, w), w)
 }
 
 func testsPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
