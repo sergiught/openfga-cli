@@ -1004,6 +1004,8 @@ func listObjectsCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, t
 		}
 		title := user + " can " + relation + " these " + typ + " objects:"
 		vals := [3]string{user, relation, typ}
+		// The server makes a list side by side, in a new order on every run.
+		slices.Sort(res.Objects)
 		return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, title: title, lines: res.Objects, ms: ms, vals: vals, mode: "list-objects", qctx: qc}
 	}
 }
@@ -1034,6 +1036,7 @@ func listUsersCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, obj
 		for _, u := range res.Users {
 			lines = append(lines, formatUserEntry(u))
 		}
+		slices.Sort(lines) // as for list-objects
 		return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, title: title, lines: lines, ms: ms, vals: vals, mode: "list-users", qctx: qc}
 	}
 }
