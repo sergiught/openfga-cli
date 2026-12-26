@@ -309,8 +309,13 @@ func (e *Editor) InsertText(s string) {
 		e.pasteOver(s)
 	default:
 		e.clamp()
+		// What was half typed is dropped, not the paste: vim drops the paste,
+		// which would lose the text without a word.
+		e.cancel()
+		// Vim puts a bracketed paste after the cursor, but before it in the
+		// first column.
 		at := Pos{e.row, e.col}
-		if len(e.lines[e.row]) > 0 {
+		if e.col > 0 {
 			at.Col++
 		}
 		end := e.insertAt(at, s)
