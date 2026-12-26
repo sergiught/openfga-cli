@@ -38,3 +38,28 @@ func TestAConfigThatCannotBeReadIsNotQuoted(t *testing.T) {
 		}
 	}
 }
+
+// A value of the wrong type is named by its key and line, not quoted.
+func TestAValueOfTheWrongTypeIsNamed(t *testing.T) {
+	for _, tc := range []struct{ doc, want string }{
+		{"[profiles.p]\napi_url = 5\n", "api_url at line 2 has the wrong type"},
+		{"[profiles.p]\nheaders = \"X: s3cret\"\n", "headers at line 2 has the wrong type"},
+		{"version = \"1\"\n", "version at line 1 has the wrong type"},
+		{"[profiles.p.auth]\nclient_secret = [\"s3cret\"]\n", "client_secret at line 2 has the wrong type"},
+	} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte(tc.doc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := LoadFrom(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.LoadErr() == nil {
+			t.Fatalf("%q was read", tc.doc)
+		}
+		if msg := c.LoadErr().Error(); !strings.Contains(msg, tc.want) || strings.Contains(msg, "s3cret") {
+			t.Fatalf("want %q and nothing of the value: %q", tc.want, msg)
+		}
+	}
+}

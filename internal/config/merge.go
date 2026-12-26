@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -68,10 +69,37 @@ func decodeConfig(data []byte) (*Config, error) {
 // quote the file, which holds secrets, so none of them are passed on.
 func parsePlace(err error) string {
 	var bad toml.ParseError
-	if !errors.As(err, &bad) {
+	if errors.As(err, &bad) {
+		return fmt.Sprintf(" at line %d, column %d", bad.Position.Line, bad.Position.Col)
+	}
+	// A value of the wrong type is only said in words. A key can be any text
+	// too, so none but a field's own name is passed on.
+	found := wrongType.FindStringSubmatch(err.Error())
+	if found == nil {
 		return ""
 	}
-	return fmt.Sprintf(" at line %d, column %d", bad.Position.Line, bad.Position.Col)
+	name := found[2][strings.LastIndex(found[2], ".")+1:]
+	if !isFieldName(name) {
+		name = "a value"
+	}
+	if found[1] != "" {
+		name += " at line " + found[1]
+	}
+	return ": " + name + " has the wrong type"
+}
+
+var wrongType = regexp.MustCompile(`^toml: (?:line (\d+) )?\(last key "((?:[^"\\]|\\.)*)"\): incompatible types`)
+
+func isFieldName(name string) bool {
+	for _, of := range []any{Config{}, Profile{}, Auth{}, CredentialCleanup{}} {
+		t := reflect.TypeOf(of)
+		for i := range t.NumField() {
+			if f := t.Field(i); f.IsExported() && tomlName(f) == name {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // merged is the file's current content with our changes since the load on top.
