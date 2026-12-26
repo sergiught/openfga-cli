@@ -808,3 +808,42 @@ func TestWhyIsPartlyCheckedWhenAParentLeadsBack(t *testing.T) {
 		t.Fatal("want the tree marked as partly checked")
 	}
 }
+
+// cappedTree is viewer from parent but not banned, over 40 parents each granting
+// through a team: more groups than one tree may check, and only the last, which
+// is not reached, holds the user.
+func cappedTree(allowed bool) *whyStub {
+	const via, banned = "document:roadmap#via", "document:roadmap#banned"
+	s := &whyStub{trees: map[string]map[string]any{banned: usersNode(banned)}}
+	var computed []map[string]any
+	for i := range 40 {
+		ref, team := fmt.Sprintf("folder:f%d#viewer", i+1), fmt.Sprintf("team:t%d", i+1)
+		computed = append(computed, map[string]any{"userset": ref})
+		s.trees[ref] = usersNode(ref, team+"#member")
+	}
+	s.trees[whyRoot] = map[string]any{"name": whyRoot, "difference": map[string]any{
+		"base": map[string]any{"name": whyRoot, "leaf": map[string]any{"tupleToUserset": map[string]any{
+			"tupleset": "document:roadmap#parent", "computed": computed,
+		}}},
+		"subtract": map[string]any{"name": whyRoot, "leaf": map[string]any{"computed": map[string]any{"userset": banned}}},
+	}}
+	if allowed {
+		s.allow = []string{whyQuestion}
+	}
+	return s
+}
+
+// A branch the tree could not check is not said to be missing, whatever the
+// answer.
+func TestWhyClaimsNothingItDidNotCheck(t *testing.T) {
+	for _, allowed := range []bool{true, false} {
+		msg := cappedTree(allowed).why(t, queryCtx{})
+		if !msg.cut {
+			t.Fatal("setup: want a tree cut by the check cap")
+		}
+		out := ansi.Strip(fga.RenderResolution(msg.root, whyUser, "document:roadmap", "viewer"))
+		if strings.Contains(out, "missing") || strings.Contains(out, "block") {
+			t.Errorf("allowed %v: claims what was not checked:\n%s", allowed, out)
+		}
+	}
+}

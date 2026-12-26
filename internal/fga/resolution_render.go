@@ -89,7 +89,7 @@ func userLine(u string) dline {
 // buildDisplay turns a resolution tree (rooted at object#relation) into the
 // boxes to draw.
 func buildDisplay(root *ResNode, user, object, relation string) *dispNode {
-	d := dispFromRes(root, "", user, true, !root.Granted, false)
+	d := dispFromRes(root, "", user, true, !root.Granted && !root.NotDenied, false)
 	if len(d.rows) == 0 {
 		d.rows = []dline{relationLine(object + "#" + relation)}
 	}
@@ -129,8 +129,9 @@ func dispFromRes(n *ResNode, parent, user string, onPath, denial, subtracted boo
 			switch {
 			case takes:
 				// It decided only when there was something to take away.
-				markSubtracted(kid, denial && c.Granted && n.Children[0].Granted)
-			case n.Op == ResExclusion && denial && !c.Granted && len(n.Children) > 1 && !AnyUnopened(c):
+				base := n.Children[0]
+				markSubtracted(kid, denial && c.Granted && base.Granted && checked(c) && checked(base))
+			case n.Op == ResExclusion && denial && !c.Granted && len(n.Children) > 1 && checked(c):
 				kid.missing = true
 				kid.rows = append(kid.rows, dline{{"missing", style.Red}})
 			}
@@ -197,6 +198,9 @@ func partNames(n *ResNode) string {
 	}
 	return strings.Join(names, join)
 }
+
+// checked says nothing under n was left out, so what it shows is all there is.
+func checked(n *ResNode) bool { return !n.Unchecked && !AnyUnopened(n) }
 
 // dispUsers lists a direct-users leaf's users, the first few of a long list,
 // and the granting one among them.

@@ -885,13 +885,19 @@ func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID string,
 		// A branch whose check is over the cap or fails reads as not granting,
 		// and cut says it was not checked.
 		answers := map[openfga.CheckRequestTupleKey]bool{}
+		// missed counts the checks asked for and not answered.
+		missed, failed := 0, map[openfga.CheckRequestTupleKey]bool{}
 		check := func(u, rel, obj string) bool {
 			key := openfga.CheckRequestTupleKey{User: u, Relation: rel, Object: obj}
 			if allowed, ok := answers[key]; ok {
+				if failed[key] {
+					missed++
+				}
 				return allowed
 			}
 			if len(answers) == whyCheckCap {
 				cut = true
+				missed++
 				return false
 			}
 			cr, cerr := cl.Relationships.Check(ctx, &openfga.CheckRequest{
@@ -899,7 +905,10 @@ func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID string,
 				ContextualTuples: contextualTupleKeys(qc.contextual),
 				Context:          qc.context,
 			}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
-			cut = cut || cerr != nil
+			if cerr != nil {
+				cut, failed[key] = true, true
+				missed++
+			}
 			answers[key] = cerr == nil && cr.Allowed
 			return answers[key]
 		}
@@ -913,11 +922,15 @@ func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID string,
 			if model != nil && model.PlainLink(subject, rel, obj) || check(subject, rel, obj) {
 				return true
 			}
-			cut = cut || part
+			if part {
+				cut = true
+				missed++
+			}
 			return false
 		}
-		fga.MarkGranted(root, user, fga.GrantResolver{Check: check, CheckDirectLeaves: true, Link: link})
-		root.Granted = root.Granted && allowed
+		notDenied := allowed || failed[openfga.CheckRequestTupleKey{User: user, Relation: relation, Object: object}]
+		fga.MarkGranted(root, user, fga.GrantResolver{Check: check, CheckDirectLeaves: true, Link: link, Missed: func() int { return missed }})
+		root.Granted, root.NotDenied = root.Granted && allowed, notDenied
 		// A cancelled request leaves a half-checked tree nobody asked to see.
 		if err := ctx.Err(); err != nil {
 			return resolutionMsg{storeID: storeID, modelID: modelID, gen: gen, err: err}

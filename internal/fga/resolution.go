@@ -41,6 +41,12 @@ type ResNode struct {
 	// Steps is set with a userset Via: what is drawn below that entry, the
 	// usersets known to lie between it and the queried user, then the user.
 	Steps []string
+	// Unchecked is set by MarkGranted: a check under this node was left out or
+	// could not be answered, so its not matching says nothing.
+	Unchecked bool
+	// NotDenied is set on the root by a caller whose engine did not answer no,
+	// which the marks of a partly checked tree cannot tell.
+	NotDenied bool
 }
 
 // GrantResolver supplies the live lookups MarkGranted needs. Check reports
@@ -64,6 +70,9 @@ type GrantResolver struct {
 	// relation's rule, under an "and" or on the subtracted side of a "but not".
 	// Nil trusts every link.
 	Link func(subject, relation, object string, part bool) bool
+	// Missed counts the questions Check and Link have so far left unjudged. Nil
+	// says every question gets its answer.
+	Missed func() int
 }
 
 // MarkGranted annotates each node with whether it grants `user`. Direct-user
@@ -148,6 +157,10 @@ func walkGranted(n *ResNode, visit func(*ResNode)) {
 func markGranted(root *ResNode, user string, r GrantResolver, part bool) bool {
 	if root == nil {
 		return false
+	}
+	if r.Missed != nil {
+		before := r.Missed()
+		defer func() { root.Unchecked = r.Missed() > before }()
 	}
 	switch root.Op {
 	case ResLeaf:
