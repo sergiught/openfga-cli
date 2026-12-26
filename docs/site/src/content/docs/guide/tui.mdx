@@ -72,7 +72,7 @@ The server comes preloaded with seven sample stores: `github`, `gdrive`, `slack`
 
 The samples come from [openfga/sample-stores](https://github.com/openfga/sample-stores) (Apache-2.0). Their license and notice are vendored in `internal/sandbox/samples/` and reproduced in the `THIRD_PARTY_LICENSES` file shipped with every release.
 
-**Keeping your changes.** When you quit after changing anything (stores, models, tuples or assertions), the CLI asks `Keep your playground changes? [Y/n]`. Enter means yes. An unrecognised answer asks again, and three in a row count as no. `n`, end of input or `ctrl+c` mean no. Browsing and running checks never trigger the prompt. If the terminal is closed or the run is killed, there is nobody to ask: your changes are kept as a copy beside `playground.db`, and the next start prints the command that opens it.
+**Keeping your changes.** When you quit after changing anything (stores, models, tuples or assertions), the CLI asks `Keep your playground changes? [Y/n]`. Enter means yes. An unrecognised answer asks again, and three in a row count as no. `n`, end of input or `ctrl+c` mean no. Browsing and running checks never trigger the prompt. If the terminal is closed or the run is stopped, there is nobody to ask: your changes are kept as a copy beside `playground.db` at once. After a crash or a forced kill, the next start finds them in the temporary directory and keeps that copy then (macOS and Linux only, and only if the directory was not cleared in between, as a restart can do). Either way, the next start prints the command that opens the copy.
 
 Kept changes are saved to `playground.db` and reopened next time, on the store you had open:
 

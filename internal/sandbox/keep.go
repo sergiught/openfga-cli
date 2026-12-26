@@ -37,10 +37,16 @@ func (s *Session) keep() (string, error) {
 	if err := s.shutdown(); err != nil {
 		return "", err
 	}
-	if err := checkpointWAL(s.scratchDB); err != nil {
+	return keepDatabase(s.scratchDB, s.savedPath)
+}
+
+// keepDatabase copies db, its write-ahead log folded in, under a new name beside
+// savedPath and notes it for TakeKept. db stays.
+func keepDatabase(db, savedPath string) (string, error) {
+	if err := checkpointWAL(db); err != nil {
 		return "", err
 	}
-	saved, err := filepath.Abs(s.savedPath)
+	saved, err := filepath.Abs(savedPath)
 	if err != nil {
 		return "", err
 	}
@@ -61,12 +67,12 @@ func (s *Session) keep() (string, error) {
 		}
 		path = fmt.Sprintf("%s-%d.db", stem, i)
 	}
-	if err := copyAtomic(s.scratchDB, path); err != nil {
+	if err := copyAtomic(db, path); err != nil {
 		_ = os.Remove(path)
 		return "", err
 	}
 	// The copy is written; a note that cannot be only costs the reminder.
-	if f, err := os.OpenFile(keptNote(s.savedPath), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+	if f, err := os.OpenFile(keptNote(savedPath), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
 		_, _ = fmt.Fprintln(f, path)
 		_ = f.Close()
 	}

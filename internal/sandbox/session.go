@@ -119,6 +119,7 @@ func Start(ctx context.Context, o Options) (_ *Session, err error) {
 		// Seeding is not a user change.
 		s.ds.dirty.Store(false)
 	}
+	s.ds.marker = filepath.Join(scratch, dirtyFile)
 
 	s.endpoint, s.stopHTTP, err = modeltest.ServeHTTP(ctx, s.eng)
 	if err != nil {

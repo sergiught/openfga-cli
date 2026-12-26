@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"os"
 	"path"
@@ -14,14 +15,17 @@ const (
 	// ownerFile is locked for as long as its session runs. A scratch folder
 	// without it is never removed.
 	ownerFile = "owner.lock"
+	// dirtyFile is made by the first change to the scratch database.
+	dirtyFile = "dirty"
 )
 
 // RemoveDead removes the scratch folders under root that killed playgrounds left
 // behind. It removes a folder only when it is this user's, holds nothing but what
 // a session writes, and nobody holds its lock. Anything it cannot prove stays.
-func RemoveDead(root string) { removeDead(root) }
+// A changed database is first kept beside savedPath, for TakeKept to report.
+func RemoveDead(root, savedPath string) { removeDead(root, savedPath) }
 
-func removeDead(root string) {
+func removeDead(root, savedPath string) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return
@@ -35,11 +39,25 @@ func removeDead(root string) {
 		if !dead {
 			continue
 		}
-		if onlyOurs(dir) {
+		if keepChanges(dir, savedPath) && onlyOurs(dir) {
 			_ = os.RemoveAll(dir)
 		}
 		release()
 	}
+}
+
+// keepChanges keeps a changed database of the dead session in dir. It reports
+// whether nothing in dir would be lost by removing it.
+func keepChanges(dir, savedPath string) bool {
+	marker := filepath.Join(dir, dirtyFile)
+	if _, err := os.Lstat(marker); err != nil {
+		return errors.Is(err, os.ErrNotExist)
+	}
+	if _, err := keepDatabase(filepath.Join(dir, "playground.db"), savedPath); err != nil {
+		return false
+	}
+	// Kept once: a folder that stays for another reason is not copied again.
+	return os.Remove(marker) == nil
 }
 
 // onlyOurs reports whether dir holds only what a session writes: its lock, the
@@ -60,7 +78,7 @@ func onlyOurs(dir string) bool {
 		case rel == ".":
 		case rel == samplesDir || strings.HasPrefix(rel, samplesDir+"/"):
 			ok = ok && isSample(p, path.Clean(rel), d)
-		case d.Type().IsRegular() && (rel == ownerFile || rel == "playground.db" ||
+		case d.Type().IsRegular() && (rel == ownerFile || rel == dirtyFile || rel == "playground.db" ||
 			rel == "playground.db-wal" || rel == "playground.db-shm" || rel == "playground.db-journal"):
 		default:
 			ok = false

@@ -74,7 +74,7 @@ func TestAKeepThatFailsLeavesTheScratchCopy(t *testing.T) {
 	if _, err := os.Stat(s.scratchDB); err != nil {
 		t.Fatalf("scratch removed: %v", err)
 	}
-	removeDead(filepath.Dir(s.scratch))
+	removeDead(filepath.Dir(s.scratch), filepath.Join(t.TempDir(), "p.db"))
 	if _, err := os.Stat(s.scratchDB); err != nil {
 		t.Fatalf("the cleaning removed a kept copy: %v", err)
 	}
