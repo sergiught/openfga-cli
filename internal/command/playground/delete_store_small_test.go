@@ -23,10 +23,12 @@ func TestDeletingAStoreShowsItsNameAndTheInputAtOnce(t *testing.T) {
 		if sz[1] >= 12 && !strings.Contains(v, "Gone for good") {
 			t.Errorf("%dx%d: no warning:\n%s", sz[0], sz[1], v)
 		}
-		// A wrong letter takes the ghost away, so the ID is named.
+		// A wrong letter takes the ghost away, so the ID is named, and the
+		// store stays on screen.
 		m = typed(t, m, "x")
-		if _, body := m.dialogContent(); !strings.Contains(body, id) {
-			t.Errorf("%dx%d: the ID is gone from the question: %q", sz[0], sz[1], body)
+		v = plainView(m)
+		if !strings.Contains(v, "temporal-access") || !strings.Contains(v, "> x") || !strings.Contains(v, id) {
+			t.Errorf("%dx%d after a wrong letter:\n%s", sz[0], sz[1], v)
 		}
 	}
 }

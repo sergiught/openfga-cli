@@ -38,9 +38,9 @@ func (m Model) confirmLead(c *confirmAction) string {
 // input's ghost text is the ID, so the prompt names it only once something else
 // has been typed.
 func (m Model) shortTypedConfirm(c *confirmAction, input string) string {
-	prompt := "Type this to confirm:"
-	if !strings.HasPrefix(c.require, c.input) {
-		prompt = "Type " + safeText(c.require) + " to confirm:"
+	prompt, mistyped := "Type this to confirm:", !strings.HasPrefix(c.require, c.input)
+	if mistyped {
+		prompt = "ID: " + safeText(c.require) // one row, as the input is
 	} else if m.buttonAt(m.dialogButtons()) >= 0 {
 		// A lit button takes the cursor away, not the text to type.
 		input += field.PlaceholderStyle().Render(safeText(strings.TrimPrefix(c.require, c.input)))
@@ -48,6 +48,9 @@ func (m Model) shortTypedConfirm(c *confirmAction, input string) string {
 	lead := *c
 	lead.require, lead.detail = "", ""
 	lines := []string{style.Faint.Render(prompt), input}
+	if mistyped { // the prompt is longer now, and would push the name away
+		lines[0], lines[1] = lines[1], lines[0]
+	}
 	if head := m.confirmLead(&lead); head != "" {
 		lines = append([]string{head}, lines...)
 	}
