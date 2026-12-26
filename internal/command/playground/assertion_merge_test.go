@@ -203,3 +203,19 @@ func TestFilterByVerdict(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteQuestionShowsContextAndCondition(t *testing.T) {
+	configtest.Isolate(t)
+	m := threeAssertions(t, 150, 42)
+	m.assertions[0].Context = map[string]any{"region": "eu"}
+	m.assertions[0].ContextualTuples = []openfga.TupleKey{{User: "user:anne", Relation: "member", Object: "team:eng",
+		Condition: &openfga.RelationshipCondition{Name: "in_hours", Context: map[string]any{"hour": 9}}}}
+	m.populateAssertions()
+	m, _ = send(t, m, key("d"))
+	v := seen(m)
+	for _, want := range []string{"It expects allowed.", `Context: {"region":"eu"}`, "user:anne member team:eng [in_hours]", `{"hour":9}`} {
+		if !strings.Contains(v, want) {
+			t.Errorf("no %q:\n%s", want, v)
+		}
+	}
+}

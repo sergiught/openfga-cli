@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
 
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
@@ -328,6 +329,18 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			exp := "It expects allowed."
 			if !a.Expectation {
 				exp = "It expects denied."
+			}
+			// Two may differ only in what they are checked with.
+			if ctx := fga.FormatContextJSON(a.Context); ctx != "" {
+				exp += "\nContext: " + ctx
+			}
+			for _, ct := range a.ContextualTuples {
+				exp += "\nContextual tuple: " + fga.FormatTuple(ct)
+				if ct.Condition != nil {
+					if ctx := fga.FormatContextJSON(ct.Condition.Context); ctx != "" {
+						exp += " " + ctx
+					}
+				}
 			}
 			label := a.TupleKey.User + " " + a.TupleKey.Relation + " " + a.TupleKey.Object
 			question := &confirmAction{
