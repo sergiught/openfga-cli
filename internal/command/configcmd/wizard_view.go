@@ -188,6 +188,9 @@ func (m *wizardModel) buttons() []widget.Button {
 		back.Label, next.Label = "Cancel", "Begin"
 	case stepProbe:
 		next.Disabled = !m.probed
+		if m.probed && m.connErr != nil {
+			return []widget.Button{back, {Label: "Retry", Key: "r"}, next}
+		}
 	case stepStore, stepModel:
 		if m.filtered() && m.typing {
 			if _, n := m.matching(); n == 0 {
@@ -324,24 +327,7 @@ func (m *wizardModel) probeBody(cw, rows int) string {
 		return m.spin.View() + " " + style.Value.Render(ansi.Truncate("Connecting to "+host+" …", max(cw-2, 1), "…"))
 	}
 	if m.connErr != nil {
-		head := style.Failure.Render("✗ Couldn't connect")
-		warn := style.Warn.Render(ansi.Wrap("That's OK — you can finish setup and fix the connection later.", max(cw, 1), ""))
-		errLines := strings.Split(ansi.Wrap(reasonOf(m.connErr), max(cw, 1), ""), "\n")
-		for i, l := range errLines {
-			errLines[i] = style.SanitizeTerminal(l)
-		}
-		// The reason gives way to nothing but the blank row: a tight card cuts
-		// it down to the rows left, keeping its first row.
-		room := rows - 1 - lipgloss.Height(warn) - 1
-		if room < len(errLines) {
-			room = max(room, 1)
-			if room < len(errLines) {
-				errLines = errLines[:room]
-				errLines[room-1] = ansi.Truncate(errLines[room-1]+" …", max(cw, 1), "…")
-			}
-		}
-		reason := lipgloss.NewStyle().Foreground(style.Muted).Render(strings.Join(errLines, "\n"))
-		return head + "\n" + reason + "\n\n" + warn
+		return failedProbe(m.connErr, m.values.auth.Method, max(cw, 1), rows)
 	}
 	n := len(m.stores)
 	msg := fmt.Sprintf("✓ Connected · %d store%s found", n, plural(n))
@@ -349,6 +335,36 @@ func (m *wizardModel) probeBody(cw, rows int) string {
 		msg = fmt.Sprintf("✓ Connected · showing first %d stores", n)
 	}
 	return style.Success.Render(ansi.Truncate(msg, max(cw, 1), "…"))
+}
+
+// failedProbe is the test's failure: its cause, the raw reason and that setup
+// can go on. A tight card cuts the reason, then the sentence, then the blank row.
+func failedProbe(err error, method string, cw, rows int) string {
+	name, sentence := causeOf(err, method)
+	head := []string{style.Failure.Render(ansi.Truncate("✗ "+name, cw, "…"))}
+	warn := strings.Split(style.Warn.Render(ansi.Wrap("That's OK — you can finish setup and fix the connection later.", cw, "")), "\n")
+	if sentence != "" {
+		said := strings.Split(style.Value.Render(ansi.Wrap(sentence, cw, "")), "\n")
+		if len(head)+len(said)+len(warn) <= rows {
+			head = append(head, said...)
+		}
+	}
+	reason := strings.Split(ansi.Wrap(reasonOf(err), cw, ""), "\n")
+	room := max(rows-len(head)-len(warn)-1, 0)
+	if room < len(reason) {
+		reason = reason[:room]
+		if room > 0 {
+			reason[room-1] = ansi.Truncate(style.SanitizeTerminal(reason[room-1])+" …", cw, "…")
+		}
+	}
+	for i, l := range reason {
+		reason[i] = lipgloss.NewStyle().Foreground(style.Muted).Render(style.SanitizeTerminal(l))
+	}
+	out := append(head, reason...)
+	if len(out)+1+len(warn) <= rows {
+		out = append(out, "")
+	}
+	return clampRows(strings.Join(append(out, warn...), "\n"), rows)
 }
 
 func (m *wizardModel) storeBody(cw, rows int) string {
@@ -570,6 +586,9 @@ func (m *wizardModel) keys() []string {
 	case stepProbe:
 		if !m.probed {
 			return []string{hint("esc", "back")}
+		}
+		if m.connErr != nil {
+			return []string{hint("↵", "continue"), hint("r", "retry"), hint("esc", "back")}
 		}
 		return []string{hint("↵", "continue"), hint("esc", "back")}
 	case stepReview:

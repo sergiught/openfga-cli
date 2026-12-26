@@ -357,6 +357,7 @@ var pressKeys = map[string]tea.KeyPressMsg{
 	"enter":  {Code: tea.KeyEnter},
 	"esc":    {Code: tea.KeyEsc},
 	"tab":    {Code: tea.KeyTab},
+	"r":      {Code: 'r', Text: "r"},
 	"s":      {Code: 's', Text: "s"},
 	"t":      {Code: 't', Text: "t"},
 	"ctrl+s": {Code: 's', Mod: tea.ModCtrl},
@@ -520,6 +521,9 @@ func (m *wizardModel) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	case stepProbe:
+		if k.String() == "r" && m.probed && m.connErr != nil {
+			return m, m.enter(stepProbe)
+		}
 		if k.String() == "enter" && m.probed {
 			if m.trip != nil && m.trip.first == stepModel {
 				return m, m.enter(stepModel)

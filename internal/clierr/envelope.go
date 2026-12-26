@@ -139,7 +139,7 @@ func Classify(err error) Kind {
 	if IsUsageErr(err) {
 		return KindUsage
 	}
-	if isTokenExchangeRejection(err) {
+	if IsTokenExchangeRejection(err) {
 		return KindUnauthenticated
 	}
 	if IsConnErr(err) {
