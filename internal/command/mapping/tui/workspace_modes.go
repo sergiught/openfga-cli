@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -22,6 +24,11 @@ type editorDoneMsg struct{ err error }
 // enterLoadError shows a file whose YAML did not parse: its findings, on
 // Check, with nothing to edit or save. reload leaves the mode again.
 func (w *workspace) enterLoadError(fs []mapping.Finding) {
+	// The parser quotes the character it stopped at, and a tab drawn is nothing.
+	fs = slices.Clone(fs)
+	for i := range fs {
+		fs[i].Message = strings.ReplaceAll(fs[i].Message, "'\t'", "a tab")
+	}
 	w.loadErr = fs
 	w.sess.ReadOnly = true
 	w.startTestsRun() // clears the badge: nothing loaded to test

@@ -32,3 +32,20 @@ func TestALoadErrorNamesTheFieldItIsAbout(t *testing.T) {
 		}
 	}
 }
+
+func TestALoadErrorNamesATab(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mapping.yaml")
+	writeFile(t, path, "version: \"1\"\nrules:\n\t- name: a\n")
+	o, err := openPath(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newWsHarness(t, o, Options{})
+	h.resize(150, 42)
+	for _, key := range []string{"1", "2"} {
+		h.press(key)
+		if v := spaced(h.view()); !strings.Contains(v, "found character a tab that cannot start any token") {
+			t.Errorf("pane %s does not name the tab:\n%s", key, h.view())
+		}
+	}
+}
