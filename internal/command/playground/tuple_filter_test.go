@@ -533,7 +533,7 @@ func TestFilterDialogDoesNotCryRefusalMidFlight(t *testing.T) {
 	m, _ = m.Update(key("f")) // reopened while the read is still in flight
 	_, body := m.(Model).dialogContent()
 	body = ansi.Strip(body)
-	if !strings.Contains(body, "Asks the server for matching") {
+	if !strings.Contains(body, "The server filters.") {
 		t.Fatalf("mid-flight should show the ordinary subtitle, got:\n%s", body)
 	}
 	for _, blamed := range []string{"refused", "never reached"} {
@@ -929,7 +929,7 @@ func TestFilterDialogExplainsItself(t *testing.T) {
 		t.Fatalf("dialog title = %q", title)
 	}
 	body = ansi.Strip(body + m.dialogFooter())
-	if !strings.Contains(body, "Asks the server for matching") {
+	if !strings.Contains(body, "The server filters.") {
 		t.Fatalf("the dialog must say it re-reads from the server, got:\n%s", body)
 	}
 	if !strings.Contains(ansi.Strip(m.viewString()), "Apply     ") {

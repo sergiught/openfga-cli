@@ -297,7 +297,7 @@ func (m Model) dialogContent() (string, string) {
 	case m.formKind == formTupleFilter:
 		_, _, example := modelExamples(m.graph)
 		kind := typeOf(example) + ":"
-		subtitle := "Asks the server for matching tuples only.\nObject is needed: " + kind + "x, or " + kind + " with a user.\nEmpty all fields to see everything."
+		subtitle := "Object needed: " + kind + "x,\nor " + kind + " with a user.\nThe server filters. Empty all fields to see everything."
 		if m.tupleFilters.draft != m.tupleFilters.wanted {
 			subtitle = "The server refused this filter:\n" + safeText(m.tupleFilters.reason)
 			if !m.tupleFilters.answered {
