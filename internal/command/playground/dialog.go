@@ -74,7 +74,13 @@ func (m Model) asks() bool {
 func (m Model) writeButtons() []widget.Button {
 	bs := []widget.Button{{ID: "type:y", Label: "Write", Main: true}}
 	if r := m.opt.carry; r != nil {
-		bs = append(bs, r.copyButtons()...)
+		box := r.copyButtons()
+		// The full label takes a row of its own in a narrow window, at the cost
+		// of the changes; the lines in the dialog give the count.
+		if w, _ := m.sh.WideDialogSize(); w < 44 && len(box) > 0 {
+			box[0].Label = strings.TrimSuffix(box[0].Label, " "+plural(r.fit, "assertion"))
+		}
+		bs = append(bs, box...)
 	}
 	return append(bs, widget.Button{ID: "type:esc", Label: "Cancel"})
 }

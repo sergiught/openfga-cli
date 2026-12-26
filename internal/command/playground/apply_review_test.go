@@ -269,8 +269,10 @@ func TestASmallWindowStartsWithTheCounts(t *testing.T) {
 	m := editing(t, 40, 12, []openfga.TupleKey{ownerTuple("user:anne")}, []openfga.Assertion{asks("viewer"), asks("viewer")})
 	m, _ = save(t, m, noOwner)
 	require.NotNil(t, m.review)
+	assert.Equal(t, "1 removed · 1 tuple doesn't fit · 2 assertions", m.review.counts())
 	view := seen(m)
-	for _, want := range []string{"1 removed", "1 tuple doesn't fit", "2 assertions"} {
+	// The line wraps here, so only its start is looked for whole.
+	for _, want := range []string{"1 removed · 1 tuple", "2 assertions"} {
 		assert.Contains(t, view, want)
 	}
 }
@@ -438,4 +440,15 @@ func TestTheOptimizerWriteSaysUnreadAssertions(t *testing.T) {
 	assert.Contains(t, seen(m), "were not read")
 	m = feed(t, m, assertionsLoadedMsg{gen: m.assertLoadGen, modelID: "model-1", assertions: m.assertions})
 	assert.NotContains(t, seen(m), "were not read")
+}
+
+// The copy box costs a narrow window no more than one row of the changes.
+func TestTheCopyBoxTakesOneRowAtMost(t *testing.T) {
+	for _, h := range []int{16, 18, 20, 24} {
+		m := feed(t, optWriting(t, true), tea.WindowSizeMsg{Width: 40, Height: h})
+		_, _, with := m.writeDialogLayout()
+		m.opt.carry = nil
+		_, _, without := m.writeDialogLayout()
+		assert.LessOrEqual(t, without-with, 1, "height %d", h)
+	}
 }
