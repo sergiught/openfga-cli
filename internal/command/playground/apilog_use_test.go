@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/apilog"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 // logged is a playground on API Logs that has recorded entries, the last the
@@ -184,4 +185,5 @@ func TestAKeyOpensTheRequestOfAnAnswer(t *testing.T) {
 	m = keyed(t, m, "ctrl+o")
 	assert.Equal(t, secQuery, m.section)
 	assert.Equal(t, "that request is no longer in the log", m.status)
+	assert.Equal(t, toast.Warn, m.toasts.Levels()[len(m.toasts.Levels())-1])
 }

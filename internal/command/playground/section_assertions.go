@@ -166,7 +166,7 @@ func (m *Model) setAssertions(set []openfga.Assertion) tea.Cmd {
 		m.assertGen++
 		m.assertExplain = false
 		if m.assertRunGen != 0 && set != nil {
-			said = m.toasts.Push(toast.Info, "the assertions changed: run dropped")
+			said = m.toasts.Push(toast.Warn, "the assertions changed: run dropped")
 		}
 		m.assertRunGen = 0
 	}

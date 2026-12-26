@@ -454,7 +454,7 @@ func openAnswerRequest(m Model) (tea.Model, tea.Cmd) {
 		i--
 	}
 	if i < 0 {
-		return m, m.wbStatus(toast.Info, "that request is no longer in the log")
+		return m, m.wbStatus(toast.Warn, "that request is no longer in the log")
 	}
 	m.editing = false
 	m.qform.Blur()

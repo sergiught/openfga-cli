@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 func TestARunDroppedForAChangedListIsSaid(t *testing.T) {
@@ -29,4 +30,18 @@ func TestARunDroppedForAChangedListIsSaid(t *testing.T) {
 	m = loaded(m, one)
 	assert.Contains(t, seen(m), "run dropped")
 	assert.NotContains(t, seen(m), "running")
+}
+
+func TestWhatWentOtherwiseIsAWarning(t *testing.T) {
+	warned := func(m Model, words string) {
+		t.Helper()
+		assert.Contains(t, spaced(plainView(m)), words)
+		assert.Equal(t, []toast.Level{toast.Warn}, m.toasts.Levels(), words)
+	}
+	m := openStore(t, secAssertions)
+	m.beginAssertRun(-1)
+	m.toasts = toast.New()
+	m.setAssertions([]openfga.Assertion{})
+	warned(m, "run dropped")
+
 }
