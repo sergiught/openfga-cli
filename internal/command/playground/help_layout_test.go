@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
 
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
@@ -27,11 +28,14 @@ func TestHelpSectionKeysComeFirst(t *testing.T) {
 	}
 }
 
-func TestHelpStartsWithOrientation(t *testing.T) {
-	help := ansi.Strip(helpModel(110, 32, secTuples).helpBody())
-	first, _, _ := strings.Cut(help, "\n")
-	if want := "1–9 sections · ctrl+k commands · esc back · ? close"; first != want {
-		t.Fatalf("first line = %q, want %q", first, want)
+// The ways around are among the keys, after what the section is for.
+func TestHelpStartsWithTheSectionAndKeepsTheWaysAround(t *testing.T) {
+	help := unwrapped(helpModel(110, 32, secTuples).helpBody())
+	if want := "TUPLES A tuple is one fact"; !strings.HasPrefix(help, want) {
+		t.Fatalf("the help starts %q, want %q", help, want)
+	}
+	for _, key := range []string{"1–9", "ctrl+k", "esc / q", "toggle this help"} {
+		assert.Contains(t, help, key)
 	}
 }
 
@@ -106,7 +110,7 @@ func TestVersionsAreReachableAtEverySize(t *testing.T) {
 func TestHelpDescriptionsWrapInTheirColumn(t *testing.T) {
 	m := helpModel(64, 32, secQuery)
 	w, _ := m.sh.WideDialogSize()
-	_, keys, _ := strings.Cut(ansi.Strip(m.helpBody()), "\n\n") // past the summary line
+	_, keys, _ := strings.Cut(ansi.Strip(m.helpBody()), "\n\n") // past the sentences on the section
 	lines := strings.Split(keys, "\n")
 	for i, l := range lines {
 		if lipgloss.Width(l) > w {

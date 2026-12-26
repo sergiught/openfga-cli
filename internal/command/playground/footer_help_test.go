@@ -446,18 +446,19 @@ func TestDeletedAssertionDropsResultToast(t *testing.T) {
 func TestHelpAt41x10ShowsBindingsAndPagesByScreen(t *testing.T) {
 	m := helpModel(41, 10, secTuples)
 	m.helpOpen = true
-	view := ansi.Strip(m.viewString())
-	if !strings.Contains(view, "│  ") || strings.Contains(view, "1–9 sections") {
-		t.Fatalf("the small help drops the preamble:\n%s", view)
+	if view := ansi.Strip(m.viewString()); !strings.Contains(view, "A tuple is one fact") {
+		t.Fatalf("the small help does not open with what a tuple is:\n%s", view)
 	}
+	// The sentences may take the first screens; the keys are a page or two on.
 	hasBinding := false
-	for _, l := range strings.Split(view, "\n") {
-		if strings.Contains(l, "move") || strings.Contains(l, "filter") || strings.Contains(l, "write") {
-			hasBinding = true
+	for range 6 {
+		m = press(t, m, "pgdown")
+		for _, l := range strings.Split(ansi.Strip(m.viewString()), "\n") {
+			hasBinding = hasBinding || strings.Contains(l, "move") || strings.Contains(l, "filter")
 		}
 	}
 	if !hasBinding {
-		t.Fatalf("first screen shows no key binding row:\n%s", view)
+		t.Fatalf("paging reaches no key binding row:\n%s", ansi.Strip(m.viewString()))
 	}
 	_, body := m.dialogContent()
 	rows := len(m.sh.DialogBodyLines(body)) - m.sh.DialogMaxScroll(body)

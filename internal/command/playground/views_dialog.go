@@ -175,13 +175,11 @@ func (m Model) helpBody() string {
 			globalRows = lipgloss.JoinHorizontal(lipgloss.Top, left, "    ", right)
 		}
 	}
-	preamble := style.Faint.Render(icons.ASCII("1–9 sections · ctrl+k commands · esc back · ? close")) + "\n\n"
-	if m.sh != nil {
-		if _, h := m.sh.WideDialogSize(); h <= 3 {
-			preamble = "" // the small layout spends its few rows on the bindings
-		}
+	idea := m.helpIdea()
+	if width > 0 {
+		idea = lipgloss.NewStyle().Width(width).Render(idea)
 	}
-	body := preamble + style.Faint.Render(strings.ToUpper(sectionNames[m.section])) + "\n" + render(section) + modes +
+	body := style.Faint.Render(strings.ToUpper(sectionNames[m.section])) + "\n" + idea + "\n\n" + render(section) + modes +
 		"\n\n" + style.Faint.Render("GLOBAL") + "\n" + globalRows
 	if m.sh != nil {
 		body += "\n\n" + m.sh.VersionsHelp()
