@@ -145,3 +145,34 @@ func TestSandboxTestsRunWithTheEditedModel(t *testing.T) {
 		t.Fatalf("a seeded run keeps the files' model:\n%s", seen(m))
 	}
 }
+
+func TestNewTestStartsFromTheModel(t *testing.T) {
+	root := copyDocsWorkspace(t)
+	writeFile(t, filepath.Join(root, "model.fga"), "model\n  schema 1.1\ntype user\ntype folder\n  relations\n    define keeper: [user]\n")
+	writeFile(t, filepath.Join(root, "openfga.test.yaml"), "model: model.fga\ntest_files:\n  - tests/**/*.test.yaml\n")
+	if err := os.RemoveAll(filepath.Join(root, "tests")); err != nil {
+		t.Fatal(err)
+	}
+	m := sized(t, seedWorkbenchModel(t, root), 150, 42)
+	m.graph = *dslGraph(t, "type folder\n  relations\n    define keeper: [user]\n")
+	t.Setenv("EDITOR", "true")
+
+	m = feed(t, m, key("a"))
+	m.wb.newPromptInput = "mine"
+	tm, cmd := m.submitWorkbenchNewPrompt()
+	m = tm.(Model)
+	path := filepath.Join(root, "tests", "mine.test.yaml")
+	body, err := os.ReadFile(path)
+	if err != nil || cmd == nil {
+		t.Fatalf("no new file: %v", err)
+	}
+	for _, want := range []string{"name: my-test", "user: user:anne", "object: folder:1", "keeper: true"} {
+		if !strings.Contains(string(body), want) {
+			t.Fatalf("template lacks %q:\n%s", want, body)
+		}
+	}
+	m = ran(t, m, testFileEditedMsg{path: path, created: true})
+	if _, name := m.selectedTest(); name != "mine/my-test" || len(m.wb.results) != 1 || !m.wb.results[0].Passed {
+		t.Fatalf("selected %q, results %+v", name, m.wb.results)
+	}
+}

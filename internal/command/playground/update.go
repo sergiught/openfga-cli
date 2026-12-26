@@ -1197,6 +1197,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = strconv.Itoa(msg.results.Summary.Passed) + "/" + strconv.Itoa(msg.results.Summary.Total) + " passed"
 		cmd := m.clock.Play(testRevealID, min(time.Duration(len(m.wb.results))*testReveal, testRevealMax))
 		m.snapReveal()
+		m.selectNewTest()
 		return m, tea.Batch(cmd, m.savedFileNote())
 
 	case testFileEditedMsg:

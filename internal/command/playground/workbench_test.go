@@ -1065,7 +1065,7 @@ func typeText(t *testing.T, tm tea.Model, s string) tea.Model {
 
 // TestWorkbenchNewWritesScaffoldThenEdits drives "n" from the Tests file list,
 // types a filename, and presses enter: the scaffold file should be written to
-// disk immediately (so $EDITOR has a valid file to open) with the wbNewTemplate
+// disk immediately (so $EDITOR has a valid file to open) with the template
 // content, and submit should return a command (the ExecProcess launch).
 func TestWorkbenchNewWritesScaffoldThenEdits(t *testing.T) {
 	t.Setenv("EDITOR", "true")
@@ -1095,8 +1095,8 @@ func TestWorkbenchNewWritesScaffoldThenEdits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("scaffold file should exist on disk before editing: %v", err)
 	}
-	if string(on) != wbNewTemplate {
-		t.Fatalf("scaffold on disk should equal the template;\nwant:\n%s\ngot:\n%s", wbNewTemplate, on)
+	if string(on) != newTestFile(mod.graph) {
+		t.Fatalf("scaffold on disk should equal the template;\nwant:\n%s\ngot:\n%s", newTestFile(mod.graph), on)
 	}
 }
 

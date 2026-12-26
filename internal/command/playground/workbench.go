@@ -397,6 +397,9 @@ func (m *Model) handleTestFileEdited(msg testFileEditedMsg) (tea.Model, tea.Cmd)
 		return *m, m.wbStatus(toast.Error, "editor: "+msg.err.Error())
 	}
 	m.wb.savedPath = msg.path
+	if msg.created {
+		m.wb.selectPath = msg.path
+	}
 	// runSuite overwrites m.status with a "running…" line, so set ours after it.
 	cmd := m.rerunSuite()
 	m.status = "saved " + filepath.Base(msg.path)
@@ -458,7 +461,7 @@ func (m Model) openWorkbenchEditor() (tea.Model, tea.Cmd) {
 	})
 }
 
-// wbNewTemplate is the scaffold written to disk when creating a new test file
+// wbNewTemplate is the scaffold for a new test file when no model is open
 // via "n" — a minimal file that already passes modeltest.ValidateTestFile, so
 // it remains valid even if the user quits the editor without changes.
 const wbNewTemplate = `tests:
@@ -555,14 +558,14 @@ func (m Model) submitWorkbenchNewPrompt() (tea.Model, tea.Cmd) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return m, m.wbStatus(toast.Error, "cannot create "+filepath.Base(path)+": "+err.Error())
 	}
-	if err := os.WriteFile(path, []byte(wbNewTemplate), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(newTestFile(m.graph)), 0o644); err != nil {
 		return m, m.wbStatus(toast.Error, "cannot create "+filepath.Base(path)+": "+err.Error())
 	}
 	m.wb.newPromptOpen = false
 	m.wb.newPromptInput = ""
 	c := exec.Command(editor, append(args, path)...)
 	return m, tea.ExecProcess(c, func(err error) tea.Msg {
-		return testFileEditedMsg{path: path, err: err}
+		return testFileEditedMsg{path: path, created: true, err: err}
 	})
 }
 

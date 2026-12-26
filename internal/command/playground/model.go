@@ -731,6 +731,8 @@ type workbench struct {
 	// savedPath is the test file the editor just saved, until the run that
 	// reads it has landed.
 	savedPath string
+	// selectPath is a new test file whose test is to be selected once it has run.
+	selectPath string
 	// storeModel is set when results are from the open store's model.
 	storeModel bool
 

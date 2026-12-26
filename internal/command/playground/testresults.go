@@ -285,3 +285,21 @@ func testFailMark() string {
 	}
 	return style.IconCross
 }
+
+// selectNewTest moves the selection to the first test of the file that was just
+// made.
+func (m *Model) selectNewTest() {
+	path := m.wb.selectPath
+	m.wb.selectPath = ""
+	if path == "" {
+		return
+	}
+	delete(m.wb.collapsed, path)
+	nodes := m.wbVisibleNodesIdx(m.wbResultsByStem())
+	for i, n := range nodes {
+		if n.kind == wbNodeTest && m.wb.files[n.fileIdx].Path == path {
+			m.wb.treeSel, m.treeView().sel = i, i
+			return
+		}
+	}
+}

@@ -140,7 +140,9 @@ type testsRanMsg struct {
 // was edited; err carries any failure from launching/running the editor.
 type testFileEditedMsg struct {
 	path string
-	err  error
+	// created is set for a file that "new test" has just made.
+	created bool
+	err     error
 }
 
 // mutationOrigin identifies the live connection and resource selection that
