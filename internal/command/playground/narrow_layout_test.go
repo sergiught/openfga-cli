@@ -256,7 +256,7 @@ func TestGraphLegendWrapsAtWidth100(t *testing.T) {
 		h := ansi.Strip(m.graphHeader)
 		words := []string{"assigned", "implied", "inherited", "cheap", "costly", "grows with your data"}
 		if view == 1 {
-			words = []string{"relation", "direct group", "operator", "logical"}
+			words = []string{"relation", "direct group", "operator", "assigned", "implied", "inherited", "part of a rule"}
 		}
 		for _, want := range words {
 			if !strings.Contains(h, want) {

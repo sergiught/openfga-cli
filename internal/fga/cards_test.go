@@ -130,7 +130,7 @@ func TestCostLinesDifferWithoutColour(t *testing.T) {
 	}}
 	out := ansi.Strip(ParseModel(m).RenderWeightedDiagram())
 	header, body, _ := strings.Cut(out, "\n\n")
-	for _, c := range []struct{ name, glyph, upright string }{{"direct", "─", "│"}, {"rewrite", "┄", "┆"}, {"ttu", "━", "┃"}, {"logical", "═", "║"}} {
+	for _, c := range []struct{ name, glyph, upright string }{{"assigned", "─", "│"}, {"implied", "┄", "┆"}, {"inherited", "━", "┃"}, {"part of a rule", "═", "║"}} {
 		if !strings.Contains(header, c.glyph+" "+c.name) {
 			t.Errorf("legend lacks %s %s: %q", c.glyph, c.name, header)
 		}

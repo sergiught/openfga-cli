@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -249,10 +250,17 @@ func TestCostCardsMatchTheModelCards(t *testing.T) {
 func TestCostLegendIsOneLine(t *testing.T) {
 	for model, g := range costGraphs(t) {
 		legend, note, _ := strings.Cut(g.header(), "\n")
-		if strings.Contains(WrapLegend(legend, 108), "\n") {
-			t.Errorf("%s: legend wraps at 108 columns: %q", model, ansi.Strip(legend))
+		if strings.Contains(WrapLegend(legend, 120), "\n") {
+			t.Errorf("%s: legend wraps at 120 columns: %q", model, ansi.Strip(legend))
 		}
-		want := "cost view   ● relation  ● direct group  ● type  ▢ operator   ─ direct  ┄ rewrite  ━ ttu  ═ logical"
+		// Narrower, it takes more rows and keeps every word.
+		for _, width := range []int{108, 60, 36} {
+			got := strings.Fields(ansi.Strip(WrapLegend(legend, width)))
+			if !slices.Equal(got, strings.Fields(ansi.Strip(legend))) {
+				t.Errorf("%s: legend at %d columns lost a word: %q", model, width, got)
+			}
+		}
+		want := "cost view   ● relation  ● direct group  ● type  ▢ operator   ─ assigned  ┄ implied  ━ inherited  ═ part of a rule"
 		if plain := ansi.Strip(legend); plain != want {
 			t.Errorf("%s: legend = %q, want %q", model, plain, want)
 		}

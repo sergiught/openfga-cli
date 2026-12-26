@@ -428,7 +428,9 @@ func (g weightedGraph) header() string {
 	item := func(r rune, fg color.Color, label string) string {
 		return colorRune(r, fg) + " " + style.Faint.Render(label)
 	}
-	line := func(glyph rune, kind string) string { return item(glyph, wgEdgeColor(kind), kind) }
+	// The words the diagram's legend uses for the same kinds. The last one is
+	// every line into and out of an and, or and but-not box.
+	line := func(glyph rune, kind, label string) string { return item(glyph, wgEdgeColor(kind), label) }
 	parts := []string{style.Faint.Render("cost view")}
 	// The node entries share a dot, which only colour tells apart; the cards'
 	// names say their kind without it.
@@ -441,10 +443,10 @@ func (g weightedGraph) header() string {
 		}, "  "))
 	}
 	parts = append(parts, strings.Join([]string{
-		line('─', "direct"),
-		line(wgLine["rewrite"][0], "rewrite"),
-		line(wgLine["ttu"][0], "ttu"),
-		line(wgLine["logical"][0], "logical"),
+		line('─', "direct", "assigned"),
+		line(wgLine["rewrite"][0], "rewrite", "implied"),
+		line(wgLine["ttu"][0], "ttu", "inherited"),
+		line(wgLine["logical"][0], "logical", "part of a rule"),
 	}, "  "))
 	return strings.Join(parts, "   ") + "\n" + style.Faint.Render(costNote)
 }
