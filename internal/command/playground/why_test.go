@@ -793,3 +793,18 @@ func TestWhySaysWhyItsFirstRequestFailed(t *testing.T) {
 		t.Fatalf("err = %v, want the server's answer", msg.err)
 	}
 }
+
+// A parent left out because it leads back was not opened, and the tree says it
+// was only partly checked.
+func TestWhyIsPartlyCheckedWhenAParentLeadsBack(t *testing.T) {
+	s := &whyStub{trees: map[string]map[string]any{
+		whyRoot: {"name": whyRoot, "leaf": map[string]any{"tupleToUserset": map[string]any{
+			"tupleset": "document:roadmap#parent",
+			"computed": []map[string]any{{"userset": whyRoot}, {"userset": "folder:a#viewer"}},
+		}}},
+		"folder:a#viewer": usersNode("folder:a#viewer"),
+	}}
+	if !s.why(t, queryCtx{}).cut {
+		t.Fatal("want the tree marked as partly checked")
+	}
+}

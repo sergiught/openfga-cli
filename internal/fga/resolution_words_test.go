@@ -211,3 +211,38 @@ func TestTheExclusionBoxSaysWhatDecided(t *testing.T) {
 	}
 	t.Errorf("no blocked row:\n%s", out)
 }
+
+// threeParents is viewer from parent over folder:a, b and c.
+func threeParents() *ResNode {
+	return &ResNode{Name: doc + "#viewer", TTUFrom: doc + "#parent", TTUTo: []string{"folder:a#viewer", "folder:b#viewer", "folder:c#viewer"}}
+}
+
+func TestParentsNotOpenedAreListed(t *testing.T) {
+	leaf := func(obj, _ string) *ResNode { return &ResNode{Name: obj + "#viewer"} }
+	root := threeParents()
+	if !ExpandTree(root, doc+"#viewer", leaf, nil, 8, 1) {
+		t.Fatal("setup: want the cap to cut the tree")
+	}
+	out := shown(root)
+	wantAll(t, out, "any of", "from parent folder:a", "from parent folder:b, not opened", "from parent folder:c, not opened")
+
+	// A long list is counted.
+	root = &ResNode{Name: doc + "#viewer", TTUFrom: doc + "#parent", Children: []*ResNode{{Name: "folder:0#viewer"}}}
+	for i := range 21 {
+		root.TTUTo = append(root.TTUTo, fmt.Sprintf("folder:%d#viewer", i))
+	}
+	wantAll(t, shown(root), "from parent folder:8, not opened", "and 12 more, not opened")
+}
+
+// The granting path keeps only the parent that grants, and says nothing about
+// the others.
+func TestTheGrantingPathNamesNoUnopenedParent(t *testing.T) {
+	root := threeParents()
+	root.Children = []*ResNode{{Name: "folder:a#viewer"}, {Name: "folder:b#viewer", Users: []string{"user:anne"}}, {Name: "folder:c#viewer"}}
+	MarkGranted(root, "user:anne", GrantResolver{})
+	out := ansi.Strip(RenderResolution(GrantedPath(root), "user:anne", doc, "viewer"))
+	wantAll(t, out, "viewer from parent folder:b")
+	if strings.Contains(out, "folder:a") || strings.Contains(out, "not opened") {
+		t.Errorf("names another parent:\n%s", out)
+	}
+}

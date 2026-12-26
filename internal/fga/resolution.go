@@ -233,6 +233,14 @@ func GrantedPath(n *ResNode) *ResNode {
 			c.Children = append(c.Children, g)
 		}
 	}
+	// The parents left are those of the subtrees kept: the others are not
+	// unopened, they are off the path.
+	if c.TTUFrom != "" && len(c.Children) > 0 {
+		c.TTUTo = nil
+		for _, k := range c.Children {
+			c.TTUTo = append(c.TTUTo, k.Name)
+		}
+	}
 	return &c
 }
 
@@ -324,6 +332,29 @@ func parentUsersets(n *ResNode, tupleset func(object, relation string) []string)
 		}
 	}
 	return refs
+}
+
+// Unopened lists the parents a tuple-to-userset leaf names that have no subtree
+// beside those of the others: over the budget, a failed Expand or a cycle. A
+// leaf with no subtree at all has none, as its parents were never looked into.
+func Unopened(n *ResNode) []string {
+	if n.TTUFrom == "" || len(n.Children) == 0 {
+		return nil
+	}
+	var missing []string
+	for _, ref := range n.TTUTo {
+		object, _, ok := splitUserset(ref)
+		if ok && strings.Contains(object, ":") && !slices.Contains(missing, ref) &&
+			!slices.ContainsFunc(n.Children, func(c *ResNode) bool { return c.Name == ref }) {
+			missing = append(missing, ref)
+		}
+	}
+	return missing
+}
+
+// AnyUnopened says whether some leaf of the tree has an unopened parent.
+func AnyUnopened(n *ResNode) bool {
+	return len(Unopened(n)) > 0 || slices.ContainsFunc(n.Children, AnyUnopened)
 }
 
 // attachExpansion expands the object#relation `ref` and, on success, appends its

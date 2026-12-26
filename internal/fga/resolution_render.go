@@ -130,7 +130,7 @@ func dispFromRes(n *ResNode, parent, user string, onPath, denial, subtracted boo
 			case takes:
 				// It decided only when there was something to take away.
 				markSubtracted(kid, denial && c.Granted && n.Children[0].Granted)
-			case n.Op == ResExclusion && denial && !c.Granted && len(n.Children) > 1:
+			case n.Op == ResExclusion && denial && !c.Granted && len(n.Children) > 1 && !AnyUnopened(c):
 				kid.missing = true
 				kid.rows = append(kid.rows, dline{{"missing", style.Red}})
 			}
@@ -271,7 +271,8 @@ func dispFromTTU(n *ResNode, d *dispNode, folded bool, user string, onPath, deni
 		}
 		return d
 	}
-	one := len(n.Children) == 1
+	missing := Unopened(n)
+	one := len(n.Children) == 1 && len(missing) == 0
 	for _, c := range n.Children {
 		kid := dispFromRes(c, c.Name, user, onPath, denial, false)
 		object, rel, _ := splitUserset(c.Name)
@@ -285,6 +286,13 @@ func dispFromTTU(n *ResNode, d *dispNode, folded bool, user string, onPath, deni
 	switch {
 	case !one:
 		d.rows = append(d.rows, from(all, ""), words("any of"))
+		for _, to := range missing[:min(len(missing), dbMembers)] {
+			object, _, _ := splitUserset(to)
+			d.rows = append(d.rows, append(from("", object), dtext{", not opened", style.Muted}))
+		}
+		if more := len(missing) - dbMembers; more > 0 {
+			d.rows = append(d.rows, words("and "+grouped(more)+" more, not opened"))
+		}
 	case folded:
 		d.kids[0].granted = n.Granted
 		return d.kids[0]

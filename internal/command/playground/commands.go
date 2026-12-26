@@ -878,6 +878,9 @@ func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID string,
 		if fga.ExpandTree(root, object+"#"+relation, expand, nil, resolveMaxDepth, resolveMaxNodes) {
 			cut = true
 		}
+		// ExpandTree does not count a cycle, but a parent beside opened ones
+		// that was not opened was not checked either.
+		cut = cut || fga.AnyUnopened(root)
 
 		// A branch whose check is over the cap or fails reads as not granting,
 		// and cut says it was not checked.
