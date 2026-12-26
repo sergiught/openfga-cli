@@ -116,12 +116,7 @@ func loadOverviewCmd(ctx context.Context, cl *openfga.Client, storeID string, no
 				}
 			}
 		}
-		for name, n := range counts {
-			ov.byType = append(ov.byType, typeCount{name, n})
-		}
-		slices.SortFunc(ov.byType, func(a, b typeCount) int {
-			return cmp.Or(cmp.Compare(b.n, a.n), cmp.Compare(a.name, b.name))
-		})
+		ov.byType = byCount(counts)
 		return overviewLoadedMsg{storeID: storeID, ov: ov, ctx: ctx}
 	}
 }
@@ -256,6 +251,9 @@ func (m Model) storeOverviewBody(s openfga.Store) string {
 	if ov := m.overviews[s.ID]; ov == nil {
 		out = append(out, style.Faint.Render("reading store…"))
 	} else {
+		if s.ID == m.storeID {
+			ov = m.countedAsListed(ov)
+		}
 		grown := m.clock.Progress("bars")
 		out = append(out, overviewTiles(ov, grown, w)...)
 		if ov.capped {
@@ -271,6 +269,40 @@ func (m Model) storeOverviewBody(s openfga.Store) string {
 		out[i] = ansi.Truncate(out[i], w, "…")
 	}
 	return strings.Join(out, "\n")
+}
+
+// countedAsListed is the open store's overview counting the tuples the list
+// holds, so that the card and the sidebar beside it give one number.
+func (m Model) countedAsListed(ov *storeOverview) *storeOverview {
+	if !m.tuplesLoaded || m.tupleFilters.applied.Active() || m.tuplesCapped && ov.capped {
+		return ov
+	}
+	out := *ov
+	out.tuples, out.capped, out.tuplesErr, out.byType = len(m.tuples), m.tuplesCapped, false, nil
+	if out.capped {
+		return &out // a share of the first tuples would mislead
+	}
+	counts := map[string]int{}
+	for _, t := range ov.byType {
+		counts[t.name] = 0
+	}
+	for _, t := range m.tuples {
+		counts[objectType(t.Key.Object)]++
+	}
+	out.byType = byCount(counts)
+	return &out
+}
+
+// byCount orders counts by type: most first, then by name.
+func byCount(counts map[string]int) []typeCount {
+	var out []typeCount
+	for name, n := range counts {
+		out = append(out, typeCount{name, n})
+	}
+	slices.SortFunc(out, func(a, b typeCount) int {
+		return cmp.Or(cmp.Compare(b.n, a.n), cmp.Compare(a.name, b.name))
+	})
+	return out
 }
 
 // overviewTiles are the three big numbers, or one line each when the card is

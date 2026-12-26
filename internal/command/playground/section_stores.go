@@ -145,7 +145,16 @@ func storesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.storesGen++
 		m.markLoading(secStores)
 		m.dropOverviews()
-		return handled(m, loadStoresCmd(m.ctx, m.client, m.storesGen))
+		cmds := []tea.Cmd{loadStoresCmd(m.ctx, m.client, m.storesGen)}
+		// The open store's count beside the list is read again with it.
+		if m.storeID != "" && !m.sectionLoading(secTuples) {
+			m.beginLoad()
+			m.tuplesGen++
+			m.markLoading(secTuples)
+			m.dropObjectTuples()
+			cmds = append(cmds, m.tuplesReloadCmd())
+		}
+		return handled(m, tea.Batch(cmds...))
 	}
 	return m, nil, false
 }

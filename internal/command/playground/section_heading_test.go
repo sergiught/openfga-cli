@@ -147,13 +147,13 @@ func TestCappedHeadingKeepsTheName(t *testing.T) {
 	for _, w := range []int{150, 110, 80} {
 		m := sectionOf(twoRowsEach(t, w), secTuples)
 		m.tuplesCapped = true
-		if head := paneRows(m)[0]; !strings.HasPrefix(head, "Tuples  first 2 (more exist)") {
+		if head := paneRows(m)[0]; !strings.HasPrefix(head, "Tuples  2+ ") {
 			t.Errorf("width %d: heading = %q", w, head)
 		}
 		m.tuplesList.Model.SetFilterText("bob")
 		for _, state := range []bubbleslist.FilterState{bubbleslist.Filtering, bubbleslist.FilterApplied} {
 			m.tuplesList.Model.SetFilterState(state)
-			if head := paneRows(m)[0]; !strings.HasPrefix(head, "Tuples  1 of first 2 ") || !strings.Contains(head, "/ bob") {
+			if head := paneRows(m)[0]; !strings.HasPrefix(head, "Tuples  1 of 2+ ") || !strings.Contains(head, "/ bob") {
 				t.Errorf("width %d, %s: heading = %q", w, state, head)
 			}
 		}
@@ -203,7 +203,7 @@ func TestTheCountStandsBesideTheTitle(t *testing.T) {
 		t.Errorf("the count stands beside the title: %q", head)
 	}
 	m.section, m.changesKind = secChanges, feedOldest
-	if head := paneRows(m)[0]; !strings.Contains(head, "(more exist)") {
+	if head := paneRows(m)[0]; !strings.Contains(head, "first 2 of 200+") {
 		t.Errorf("a partial history must say so: %q", head)
 	}
 	m.section, m.mutationStatus = secTuples, "saving…"

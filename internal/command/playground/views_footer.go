@@ -261,9 +261,9 @@ func (m Model) sectionStatus() string {
 	case secTuples:
 		if m.tuplesCapped {
 			if shown, ok := filteredRows(m.tuplesList); ok {
-				return fmt.Sprintf("%d of first %d", shown, len(m.tuples))
+				return fmt.Sprintf("%d of %d+", shown, len(m.tuples))
 			}
-			return fmt.Sprintf("first %d (more exist)", len(m.tuples))
+			return itoa(len(m.tuples)) + "+"
 		}
 		return countRows(m.tuplesList, len(m.tuples))
 	case secChanges:
@@ -284,7 +284,7 @@ func (m Model) sectionStatus() string {
 			if filtered {
 				return fmt.Sprintf("%d of first %d", shown, n)
 			}
-			return fmt.Sprintf("first %d (more exist)", n)
+			return fmt.Sprintf("first %d of %d+", n, changesDisplayCap)
 		}
 		return countRows(m.changesList, n)
 	case secAssertions:

@@ -272,7 +272,7 @@ func TestChangesCountWording(t *testing.T) {
 		{feedLatest, 7, "latest 7 of 200+", "1 of latest 7"},
 		{feedRecent, 7, "7 recent of 200+ (newer ones may exist)", "1 of 7 recent"},
 		{feedRecent, 1, "1 recent of 200+ (newer ones may exist)", "1 of 1 recent"},
-		{feedOldest, 7, "first 7 (more exist)", "1 of first 7"},
+		{feedOldest, 7, "first 7 of 200+", "1 of first 7"},
 	}
 	for _, c := range cases {
 		m := sevenRowsModel()

@@ -402,7 +402,7 @@ func TestSectionStatusMarksFilteredTuples(t *testing.T) {
 	}
 	marked()
 	m.tuplesCapped = true
-	if got := m.sectionStatus(); !strings.Contains(got, "more exist") {
+	if got := m.sectionStatus(); !strings.HasSuffix(got, "+") {
 		t.Fatalf("a capped filtered count should say there is more, got %q", got)
 	}
 	marked()

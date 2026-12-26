@@ -287,7 +287,7 @@ func TestCappedHeadersFollowTheFilter(t *testing.T) {
 		filter         func(m *Model)
 		clear          func(m *Model)
 	}{
-		{secTuples, "first 7 (more exist)", "1 of first 7",
+		{secTuples, "7+", "1 of 7+",
 			func(m *Model) { m.tuplesCapped = true },
 			func(m *Model) { m.tuplesList.Model.SetFilterText("qqq") },
 			func(m *Model) { m.tuplesList.Model.SetFilterText("") }},

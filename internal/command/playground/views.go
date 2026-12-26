@@ -256,7 +256,9 @@ func (m Model) sidebarNav() []shell.NavItem {
 				it.Badge = itoa(len(m.stores))
 			}
 		case secTuples:
-			if m.tuplesLoaded {
+			// Under a server filter the list is not the store, so there is no
+			// count of the store to give.
+			if m.tuplesLoaded && !m.tupleFilters.applied.Active() {
 				it.Badge = itoa(len(m.tuples))
 				if m.tuplesCapped {
 					it.Badge = itoa(tuplesDisplayCap) + "+"
