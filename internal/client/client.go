@@ -489,7 +489,13 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	// The SDK's own words for it, "need an http(s) scheme and host", don't say
 	// what to type.
 	if !strings.Contains(r.APIURL, "://") {
-		return nil, fmt.Errorf("invalid API URL %q. Start the address with https:// or http://", apilog.RedactText(r.APIURL))
+		// Without "://" nothing says where a password ends, so an address
+		// that may hold one is not quoted.
+		quoted := ""
+		if !strings.Contains(r.APIURL, "@") {
+			quoted = fmt.Sprintf(" %q", apilog.RedactText(r.APIURL))
+		}
+		return nil, fmt.Errorf("invalid API URL%s. Start the address with https:// or http://", quoted)
 	}
 	c, err := openfga.NewClient(r.APIURL, opts2...)
 	if err != nil {

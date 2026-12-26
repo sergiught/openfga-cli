@@ -165,6 +165,9 @@ func orUnset(s string) string {
 func RedactedURL(raw string) string { return apilog.MaskQuery(redactedPassword(raw)) }
 
 func redactedPassword(raw string) string {
+	if !strings.Contains(raw, "://") && strings.Contains(raw, "@") {
+		return "<malformed URL hidden>"
+	}
 	u, err := url.Parse(raw)
 	if err != nil {
 		if strings.Contains(raw, "@") {

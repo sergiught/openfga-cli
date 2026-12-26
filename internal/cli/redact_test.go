@@ -6,6 +6,7 @@ func TestRedactedURL(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"https://fga.example.com", "https://fga.example.com"},
 		{"https://tok@fga.example.com", "https://xxxxx@fga.example.com"},
+		{"admin:pw@host:8080", "<malformed URL hidden>"},
 		{"https://svc:s3cr3t@fga.example.com", "https://svc:xxxxx@fga.example.com"},
 		// url.Parse rejects this, but `profiles set api_url` stores it as-is.
 		{"https://svc:s3cr3t@fga.example.com/%zz", "<malformed URL hidden>"},
