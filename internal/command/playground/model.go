@@ -2163,8 +2163,12 @@ func (m *Model) saveConfig() error {
 	if m.cli.Config.Path() == "" {
 		return nil
 	}
+	merges := m.cli.Config.Merges()
 	err := m.cli.SaveConfig()
 	m.saveRefused = m.saveRefused && err != nil
+	if m.cli.Config.Merges() != merges {
+		m.refreshProfileRows()
+	}
 	return err
 }
 

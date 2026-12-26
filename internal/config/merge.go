@@ -28,6 +28,10 @@ func (e *ConflictError) Error() string {
 	return fmt.Sprintf("another program changed %s, so your change was not saved", strings.Join(e.Values, ", "))
 }
 
+// Merges counts the saves that had to take in another program's changes, so
+// that whoever shows the config knows to show it again.
+func (c *Config) Merges() int { return c.merges }
+
 // Reload replaces what is held with the file as it is now.
 func (c *Config) Reload() error {
 	fresh, err := LoadFrom(c.path)

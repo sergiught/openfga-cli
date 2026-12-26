@@ -157,3 +157,15 @@ func TestMovingAKeyringKeyProfileSaysWhy(t *testing.T) {
 		t.Fatalf("%s", v)
 	}
 }
+
+func TestAMergedSaveShowsInTheList(t *testing.T) {
+	cfg := savedProfile(t, config.Profile{APIURL: config.DefaultAPIURL})
+	m := keepModel(t, cfg, "prod").(Model)
+	otherProgram(t, func(c *config.Config) { c.Set("staging", config.Profile{APIURL: "https://staging.example"}) })
+
+	m.selectStore(openfga.Store{ID: "01A", Name: "a"})
+
+	if v := flatScreen(m); !strings.Contains(v, "staging.example") {
+		t.Fatalf("the list holds old values:\n%s", ansi.Strip(m.View().Content))
+	}
+}

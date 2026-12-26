@@ -178,6 +178,7 @@ type Config struct {
 	fingerprint    [sha256.Size]byte
 	fingerprintSet bool
 	loaded         []byte // the document the fingerprint is of
+	merges         int    // see Merges
 }
 
 // CredentialCleanup is a durable, config-scoped request to remove obsolete
@@ -595,6 +596,7 @@ func (c *Config) saveLocked() error {
 			}
 			err = next.writeLocked()
 			if err == nil || saveWasCommitted(err) {
+				next.merges = c.merges + 1
 				*c = *next
 			}
 			return err
