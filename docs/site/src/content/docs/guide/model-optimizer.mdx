@@ -96,11 +96,11 @@ An excerpt of the output (`...` marks skipped lines):
 ```text
 Safe rewrites (4)
   organization#can_view  [S1]  member or admin → member
-    reason: operand is already included by another operand of the union
+    reason: Every admin is already a member, so 'or admin' adds nothing.
     proof: organization#admin ⊆ organization#member
   ...
   folder#can_delete  [S2]  owner and editor → owner
-    reason: intersection operand is already implied by the other
+    reason: Every owner is already an editor, so 'and editor' changes nothing.
     proof: folder#owner ⊆ folder#editor
   ...
 

@@ -104,10 +104,10 @@ func TestOptimizerWheelAndScrollbarLeaveTheSelection(t *testing.T) {
 
 func TestReviewWheelLeavesTheSelection(t *testing.T) {
 	m := sized(t, review(t, referenceDSL(t)).(Model), 60, 12)
-	require.Contains(t, seen(m), "organization#can_view S1")
+	require.Contains(t, seen(m), "organization#can_view:")
 	m = wheelID(t, m, "scroll:opt", 1)
 	assert.Zero(t, m.opt.cursor)
-	assert.NotContains(t, seen(m), "organization#can_view S1")
+	assert.NotContains(t, seen(m), "organization#can_view:")
 	assert.Contains(t, seen(m), "0 of 4 accepted", "the count stays")
 
 	// A press where the view was put leaves it there.
@@ -117,9 +117,9 @@ func TestReviewWheelLeavesTheSelection(t *testing.T) {
 
 	// Space brings the rewrite it changes into view.
 	m = wheelID(t, m, "scroll:opt", 10)
-	require.NotContains(t, seen(m), "document#viewer S1")
+	require.NotContains(t, seen(m), "document#viewer: Every")
 	m = feed(t, m, key("space"))
-	assert.Contains(t, seen(m), "document#viewer S1")
+	assert.Contains(t, seen(m), "document#viewer: Every")
 }
 
 func TestReviewCheckMarkWithGlyphsOff(t *testing.T) {

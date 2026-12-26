@@ -263,7 +263,7 @@ func TestOptimizer_ReviewListsRewrites(t *testing.T) {
 	m := review(t, referenceDSL(t))
 	out := view(m)
 	for _, want := range []string{
-		"Safe rewrites · 0 of 4 accepted", "[ ] organization#can_view S1",
+		"Safe rewrites · 0 of 4 accepted", "[ ] organization#can_view:",
 		"Worth a look · ", "why it's safe",
 	} {
 		if !strings.Contains(out, want) {
@@ -459,7 +459,7 @@ func TestOptimizer_GatedRowShown(t *testing.T) {
 	out := view(m) + panelText(m.(Model))
 	// The card hard-wraps, so compare without whitespace.
 	flat := strings.Join(strings.Fields(out), "")
-	for _, want := range []string{"doc#viewer S4 (not applied)", "changes whether OpenFGA can build the weighted graph"} {
+	for _, want := range []string{"doc#viewer:", "S4 (not applied)", "changes whether OpenFGA can build the weighted graph"} {
 		if !strings.Contains(flat, strings.Join(strings.Fields(want), "")) {
 			t.Errorf("view missing %q:\n%s", want, out)
 		}
@@ -1175,11 +1175,15 @@ func TestOptimizer_CursorRowIsAnAccentBar(t *testing.T) {
 	if bars != 1 {
 		t.Fatalf("want exactly one bar row, got %d", bars)
 	}
-	o := optimizer{}
-	if got := o.reviewRow("x", true, false); strings.Contains(got, "\x1b[7m") || !strings.Contains(ansi.Strip(got), icons.Bar()) {
+	row := func(selected, dim bool) string {
+		var d optDoc
+		d.addFinding(0, "", optimize.Finding{Type: "doc", Relation: "v", Reason: "x."}, "S3", selected, dim, 40)
+		return d.body[0]
+	}
+	if got := row(true, false); strings.Contains(got, "\x1b[7m") || !strings.Contains(ansi.Strip(got), icons.Bar()) {
 		t.Errorf("review row selected = %q", got)
 	}
-	if got := ansi.Strip(o.reviewRow("x", false, true)); strings.Contains(got, icons.Bar()) {
+	if got := ansi.Strip(row(false, true)); strings.Contains(got, icons.Bar()) {
 		t.Errorf("review row unselected = %q", got)
 	}
 }

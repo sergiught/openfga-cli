@@ -345,7 +345,7 @@ The Model tab can run the same analysis as [`ofga model optimize`](../model-opti
 **Review (`o`).** Lists the safe rewrites as a checklist you can tick with `space`, or tick or clear all at once with `a`.
 
 - A row that depends on a rewrite you rejected is dimmed with "depends on a rejected rewrite", and it is not applied. When that makes M applied rewrites differ from K ticked, the header shows "(M apply)".
-- "Worth a look" lists the findings the optimizer cannot rewrite safely; they are read-only, and selecting one shows its cost per user type, where `inf` means the cost grows with your data.
+- "Worth a look" lists the findings the optimizer cannot rewrite safely; they are read-only, and selecting one shows its cost per user type, where `∞` means the cost grows with your data.
 - If the model is blocked, the review shows the reason instead of the checklist, and `w` does nothing.
 - `B` in the review benchmarks the selection, and needs at least one applied rewrite.
 

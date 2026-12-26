@@ -364,14 +364,12 @@ func (m Model) reviewDoc(lw int) optDoc {
 			}
 			// The mark and the cell beside it are the thing to press.
 			box = hit.Mark("do:opt-accept:"+strconv.Itoa(i), box+" ")
-			l := box + f.Type + "#" + f.Relation + " " + f.ID
+			tail := f.ID
 			dep := o.accepted[o.keys[i]] && !applied[o.keys[i]]
 			if dep {
-				const suffix = " depends on a rejected rewrite"
-				// The gutter and the scrollbar take their cells too.
-				l = ansi.Truncate(l, max(0, lw-4-lipgloss.Width(suffix)), "…") + suffix
+				tail += " depends on a rejected rewrite"
 			}
-			d.addRow(o.reviewRow(l, i == cur, dep), i, i == cur)
+			d.addFinding(i, box, f, tail, i == cur, dep, lw)
 		}
 	case o.report != nil && o.report.Blocked != "":
 		d.add(strings.Split(lipgloss.Wrap(style.Warn.Render(o.report.Blocked), max(1, lw), ""), "\n")...)
@@ -388,7 +386,7 @@ func (m Model) reviewDoc(lw int) optDoc {
 		for i, g := range o.gated {
 			g := displayFinding(g.Finding)
 			n := len(o.rows) + i
-			d.addRow(o.reviewRow("    "+g.Type+"#"+g.Relation+" "+g.ID+" (not applied)", n == cur, true), n, n == cur)
+			d.addFinding(n, "    ", g, g.ID+" (not applied)", n == cur, true, lw)
 		}
 	}
 	adv := len(o.rows) + len(o.gated)
@@ -399,8 +397,7 @@ func (m Model) reviewDoc(lw int) optDoc {
 		d.add(paneHeading(fmt.Sprintf("Worth a look · %d", len(o.advice))))
 		d.add(wrapLines(style.Faint.Render("can't be rewritten safely — select one for details"), lw)...)
 		for i, f := range o.advice {
-			f := displayFinding(f)
-			d.addRow(o.reviewRow(f.ID+" "+f.Type+"#"+f.Relation, adv+i == cur, false), adv+i, adv+i == cur)
+			d.addFinding(adv+i, "", displayFinding(f), f.ID, adv+i == cur, false, lw)
 		}
 	}
 
@@ -429,32 +426,53 @@ func (m Model) selFill(row string, w int) string {
 	return style.TintRows(ansi.Truncate(row, w, "…"), w, style.SelectionTint(m.focus == shell.FocusPanel))
 }
 
-// reviewRow draws one review line behind a two-column gutter that carries the
+// findingTitle is a finding in one sentence.
+func findingTitle(f optimize.Finding) string {
+	if f.Title != "" {
+		return f.Title
+	}
+	return f.Reason
+}
+
+// addFinding puts the lines of review row i: its relation and what was found,
+// wrapped under mark, then the muted tail. A two-column gutter carries the
 // selection bar, so the text does not shift when the cursor moves.
-func (o optimizer) reviewRow(s string, selected, dim bool) string {
-	switch {
-	case dim:
-		s = style.Faint.Render(s)
-	case selected:
-		s = lipgloss.NewStyle().Foreground(style.Primary).Bold(true).Render(s)
+func (d *optDoc) addFinding(i int, mark string, f optimize.Finding, tail string, selected, dim bool, lw int) {
+	hang := max(2, lipgloss.Width(mark))
+	// The gutter and the scrollbar take their cells.
+	w := max(1, lw-4-hang)
+	lines := strings.Split(lipgloss.Wrap(f.Type+"#"+f.Relation+": "+findingTitle(f), w, ""), "\n")
+	if last := len(lines) - 1; lipgloss.Width(lines[last])+1+lipgloss.Width(tail) <= w {
+		lines[last] += " "
+	} else {
+		lines = append(lines, "")
 	}
-	if selected {
-		return selBar() + " " + s
+	for n, l := range lines {
+		switch {
+		case dim:
+			l = style.Faint.Render(l)
+		case selected:
+			l = lipgloss.NewStyle().Foreground(style.Primary).Bold(true).Render(l)
+		}
+		if n == len(lines)-1 {
+			l += style.Faint.Render(tail)
+		}
+		lead := "  "
+		if selected {
+			lead = selBar() + " "
+		}
+		if n == 0 {
+			l = mark + l
+		} else {
+			l = strings.Repeat(" ", hang) + l
+		}
+		d.addRow(lead+l, i, selected)
 	}
-	return "  " + s
 }
 
 // wrapLines wraps s to width w and splits it into lines.
 func wrapLines(s string, w int) []string {
 	return strings.Split(lipgloss.Wrap(s, max(1, w), ""), "\n")
-}
-
-// adviceNames are the short names shown in an advice card's title.
-var adviceNames = map[string]string{
-	"C1": "recursion under and/but not",
-	"C2": "exclusion",
-	"T1": "recursive relation",
-	"T2": "wide union",
 }
 
 // reviewCard returns the right pane's title and body for the row at cur.
@@ -487,21 +505,16 @@ func (m Model) reviewCard(cur int) (string, string) {
 		return "", ""
 	}
 	f = displayFinding(f)
-	title := f.ID + " " + f.Type + "#" + f.Relation
+	title := f.Type + "#" + f.Relation + " · " + f.ID
+	says := style.Value.Render(findingTitle(f))
 	if gated {
 		title += " (not applied)"
 		return title, strings.Join([]string{
 			style.Warn.Render("Not applied: " + o.gated[cur-len(o.rows)].Gate), "",
-			style.Failure.Render("- " + f.Before), style.Success.Render("+ " + f.After), "", f.Reason,
+			says, "", style.Failure.Render("- " + f.Before), style.Success.Render("+ " + f.After),
 		}, "\n")
 	}
-	if cur >= len(o.rows) {
-		title = f.Type + "#" + f.Relation + " · " + f.ID
-		if n := adviceNames[f.ID]; n != "" {
-			title += " · " + n
-		}
-	}
-	var b []string
+	b := []string{says, ""}
 	if cur < len(o.rows) {
 		for _, l := range strings.Split(f.Before, "\n") {
 			b = append(b, style.Failure.Render("- "+l))
@@ -509,7 +522,7 @@ func (m Model) reviewCard(cur int) (string, string) {
 		for _, l := range strings.Split(f.After, "\n") {
 			b = append(b, style.Success.Render("+ "+l))
 		}
-		b = append(b, "", f.Reason, "", paneHeading("why it's safe"), f.Proof)
+		b = append(b, "", paneHeading("why it's safe"), f.Proof)
 		return title, strings.Join(b, "\n")
 	}
 	b = append(b, f.Reason)
@@ -681,7 +694,7 @@ func (m Model) writeDialogBody() string {
 func displayFinding(f optimize.Finding) optimize.Finding {
 	f.Type, f.Relation = safeText(f.Type), safeText(f.Relation)
 	f.Before, f.After = safeMultiline(f.Before), safeMultiline(f.After)
-	f.Reason, f.Proof = safeText(f.Reason), safeText(f.Proof)
+	f.Reason, f.Proof, f.Title = safeText(f.Reason), safeText(f.Proof), safeText(f.Title)
 	if len(f.Weights) > 0 {
 		w := make(map[string]int, len(f.Weights))
 		for k, v := range f.Weights {
