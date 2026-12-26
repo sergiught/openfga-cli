@@ -216,7 +216,8 @@ func (c *rulesHub) shownList() *uilist.List { return c.list }
 
 func (c *rulesHub) View(width, height int) string {
 	sizeTable(c.list, width, height)
-	return listOrEmpty(c.list, c.s.ReadOnly, "No rules yet.", "a", "add the first one")
+	return listOrEmpty(c.list, width, height, c.s.ReadOnly, "No rules yet.",
+		"A rule turns one kind of event into tuples.", "a", "add the first one")
 }
 
 // Keys leaves out what an empty hub has nothing to act on: offering open,
@@ -236,6 +237,8 @@ func (c *rulesHub) baseKeys() []string {
 	}
 	return []string{"↵ open", "a add", "d delete", "/ filter", "m model", "t tests", "esc quit", "? help"}
 }
+
+func (c *rulesHub) brief() string { return "events into tuples" }
 
 func (c *rulesHub) heading() (string, string) {
 	return "Rules", "each rule turns one kind of event into tuples"

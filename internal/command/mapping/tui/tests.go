@@ -436,7 +436,8 @@ func (c *testList) shownList() *uilist.List { return c.list }
 
 func (c *testList) View(width, height int) string {
 	sizeTable(c.list, width, height)
-	return listOrEmpty(c.list, c.s.ReadOnly, "No tests yet.", "a", "add one")
+	return listOrEmpty(c.list, width, height, c.s.ReadOnly, "No tests yet.",
+		"A test is one event and the tuples it must produce.", "a", "add one")
 }
 
 func (c *testList) Keys() []string { return listKeys(c.list, c.baseKeys()) }
@@ -505,6 +506,20 @@ func (c *testList) headingText() (string, string) {
 		return "Tests", "all pass against the mapping as it is now"
 	}
 	return "Tests", fmt.Sprintf("%d of %d pass against the mapping as it is now", passed, len(c.saved))
+}
+
+// brief is the sum of the runs in a few words.
+func (c *testList) brief() string {
+	if !c.res.Compiled || len(c.saved) == 0 {
+		return ""
+	}
+	passed := 0
+	for _, o := range c.res.Outcomes {
+		if o.Passed {
+			passed++
+		}
+	}
+	return fmt.Sprintf("%d of %d pass", passed, len(c.saved))
 }
 
 // hasSample reports whether r has a sample to generate a test from.

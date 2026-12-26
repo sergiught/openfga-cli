@@ -11,6 +11,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
@@ -35,22 +36,38 @@ func ProblemMark(p mapping.Problem) string {
 	return icons.I().Cross
 }
 
-// emptyState renders "nothing here yet" plus the one key that fixes it, with
-// the key picked out so it reads as an instruction rather than prose.
-func emptyState(what, key, action string) string {
+// emptyState renders "nothing here yet", what goes there, and the one key
+// that fixes it, with the key picked out so it reads as an instruction rather
+// than prose and takes a press as the key does.
+func emptyState(width, height int, what, purpose, key, action string) string {
 	muted := style.Subtitle
-	return muted.Render(what) + "\n\n" +
-		muted.Render("Press") + style.Keycap(key) + muted.Render("to "+action+".")
+	wrap := muted.Width(max(width, 1))
+	head := wrap.Render(what) + "\n\n"
+	press := muted.Render("Press") + style.Keycap(key) + muted.Render("to "+action+".")
+	if lipgloss.Width(press) > width {
+		press = lipgloss.NewStyle().Width(max(width, 1)).Render(press)
+	} else {
+		// The mark has the heading's name, so that the press takes the pane
+		// the keys first, wherever they were.
+		press = hit.Mark(titleRegion+key, press)
+	}
+	// A short pane does without the purpose, never without the key.
+	if purpose != "" {
+		if full := head + wrap.Render(purpose) + "\n\n" + press; lipgloss.Height(full) <= height {
+			return full
+		}
+	}
+	return head + press
 }
 
 // listOrEmpty renders l, or its empty state when it has no items. A read-only
 // session refuses the key that would fix the emptiness, so it gets no hint.
-func listOrEmpty(l *uilist.List, readOnly bool, what, key, action string) string {
+func listOrEmpty(l *uilist.List, width, height int, readOnly bool, what, purpose, key, action string) string {
 	if len(l.Model.Items()) == 0 {
 		if readOnly {
-			return style.Subtitle.Render(what)
+			return style.Subtitle.Width(max(width, 1)).Render(what)
 		}
-		return emptyState(what, key, action)
+		return emptyState(width, height, what, purpose, key, action)
 	}
 	return l.View()
 }

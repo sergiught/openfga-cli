@@ -483,7 +483,7 @@ func (c *applyView) shownList() *uilist.List { return c.list }
 
 func (c *applyView) View(width, height int) string {
 	if len(c.events) == 0 {
-		why := emptyState("No events yet: the file has no tests or samples.", "v", "paste some, or o to load a file")
+		why := emptyState(width, height, "No events yet: the file has no tests or samples.", "", "v", "paste some, or o to load a file")
 		steps := applySteps(width, 3, why, "")
 		if lipgloss.Height(steps) > height {
 			// A short pane gives up the blank line so the keys stay in view.

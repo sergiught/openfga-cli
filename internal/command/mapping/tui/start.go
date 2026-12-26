@@ -490,7 +490,7 @@ func (h *startScreen) View() string {
 func (h *startScreen) body() string {
 	mw, mh := h.sh.MainSize() // already leaves room for the collapsed nav strip
 	mh = max(mh, 1)
-	head := h.head(mw)
+	head := h.head(mw, mh)
 	rows := max(mh-rowsAbove(head), 1)
 	return hit.Area("editor", lipgloss.Place(mw, mh, lipgloss.Left, lipgloss.Top, fitHeight(head+h.st.View(mw, rows), mh)))
 }
@@ -527,9 +527,37 @@ func (h *startScreen) subtitle() (beside, below string) {
 }
 
 // head is what stands above the component.
-func (h *startScreen) head(mw int) string {
+func (h *startScreen) head(mw, mh int) string {
+	var head string
 	if _, sub := h.subtitle(); sub != "" {
-		return style.Subtitle.Width(mw).Render(sub) + "\n\n"
+		head = style.Subtitle.Width(mw).Render(sub) + "\n\n"
+	}
+	if h.st.Depth() == 1 {
+		head += startIntro(mw, mh-rowsAbove(head)-startListRows)
+	}
+	return head
+}
+
+// startListRows is what the files and the two ways to begin keep under the
+// introduction.
+const startListRows = 8
+
+// startIntro says what a mapping is, for someone who has never seen one, as
+// far as room rows allow: the example goes first, and a pane too short for
+// both sentences keeps the first.
+func startIntro(width, room int) string {
+	wrap := style.Subtitle.Width(max(width, 1))
+	what := wrap.Render(`A mapping turns events, such as "user joined org", into tuples.`)
+	rule := wrap.Render("Each rule says which events it takes and what they write.")
+	example := icons.ASCII("user joined org → rule → user:anne member org:acme")
+	for _, parts := range [][]string{{what, rule, style.Faint.Render(example)}, {what, rule}, {what}} {
+		if len(parts) == 3 && lipgloss.Width(example) > width {
+			continue
+		}
+		intro := strings.Join(parts, "\n\n")
+		if lipgloss.Height(intro)+1 <= room {
+			return intro + "\n\n"
+		}
 	}
 	return ""
 }

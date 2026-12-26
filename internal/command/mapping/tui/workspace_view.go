@@ -158,12 +158,27 @@ func (w *workspace) subtitle() (beside, below string) {
 			return "", ""
 		}
 		if w.explains() {
+			// A short form of the line may still stand beside the title.
+			if b, ok := w.behind(w.active).top().(briefly); ok && !narrowed {
+				return b.brief(), rest
+			}
 			return "", rest
 		}
 		return "", sub
 	}
+	// The buttons take their cells from a line that only explains, so its short
+	// form stands where the long one would be pushed out.
+	if b, ok := w.behind(w.active).top().(briefly); ok && w.explains() {
+		if bs := w.titleButtons(); len(bs) > 0 && need+2+lipgloss.Width(widget.ButtonRow(bs, w.width*4, 1)) > mw {
+			return b.brief(), rest
+		}
+	}
 	return first, rest
 }
+
+// briefly is a component whose heading line has a short form, for a heading
+// without the room for the long one.
+type briefly interface{ brief() string }
 
 // explains is whether the first paragraph of the subtitle only explains a
 // list or sums it up, so a short heading can do without it. A form's is its

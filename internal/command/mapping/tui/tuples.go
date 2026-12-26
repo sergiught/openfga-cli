@@ -171,7 +171,7 @@ func (c *tupleList) shownList() *uilist.List { return c.list }
 
 func (c *tupleList) View(width, height int) string {
 	if ts := tuplesAt(c.s, c.at); ts == nil || len(*ts) == 0 {
-		return emptyState("No tuples yet.", "a", "add one")
+		return emptyState(width, height, "No tuples yet.", "A tuple says who has which relation to what.", "a", "add one")
 	}
 	sizeTable(c.list, width, height)
 	return c.list.View()

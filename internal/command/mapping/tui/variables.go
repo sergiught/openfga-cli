@@ -116,7 +116,8 @@ func (c *varList) shownList() *uilist.List { return c.list }
 
 func (c *varList) View(width, height int) string {
 	sizeTable(c.list, width, height)
-	return listOrEmpty(c.list, c.s.ReadOnly, "No variables yet.", "a", "add one")
+	return listOrEmpty(c.list, width, height, c.s.ReadOnly, "No variables yet.",
+		"A variable names an expression so that tuples can reuse it.", "a", "add one")
 }
 
 func (c *varList) Keys() []string {

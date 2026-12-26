@@ -176,7 +176,8 @@ func (c *filterList) shownList() *uilist.List { return c.list }
 
 func (c *filterList) View(width, height int) string {
 	sizeTable(c.list, width, height)
-	return listOrEmpty(c.list, c.s.ReadOnly, "No tuple filters yet.", "a", "add one")
+	return listOrEmpty(c.list, width, height, c.s.ReadOnly, "No tuple filters yet.",
+		"A tuple filter picks existing tuples to delete or keep in step.", "a", "add one")
 }
 
 func (c *filterList) Keys() []string {
