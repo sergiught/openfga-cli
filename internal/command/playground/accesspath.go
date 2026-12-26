@@ -554,6 +554,10 @@ func (m Model) checkCard(w, rows int) string {
 		if offer != "" {
 			lines = append(lines, cut(offer)...)
 		}
+		// The gap gives way before the tuple is cut.
+		if offer != "" && rows-len(out)-len(gap) < len(cut(offer)) {
+			gap = nil
+		}
 		if room := rows - len(out) - len(gap); room > 0 && room < len(lines) {
 			whole := false
 			// Short of rows, the tuple comes before the reason.

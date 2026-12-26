@@ -393,3 +393,18 @@ func TestTheOtherButtonsStayWhereTheWriteHasNoRow(t *testing.T) {
 	}
 	assert.Contains(t, seen(m), "t write after esc")
 }
+
+// Names as long as the demo's still show whole on the smallest screens: the gap
+// above the sentence gives way to them.
+func TestALongTupleIsNotCutOnAShortScreen(t *testing.T) {
+	q := [3]string{"user:anne", "reader", "document:openfga/openfga"}
+	for _, h := range []int{11, 12} {
+		m := offerAsked(t, 40, h, q, queryCtx{}, key3("user:bob", "writer", q[2]))
+		require.True(t, m.typingInQuery())
+		for _, m := range []Model{m, press(t, m, "esc")} {
+			for _, part := range q {
+				assert.Contains(t, drawnOffer(t, m), part, "height %d\n%s", h, seen(m))
+			}
+		}
+	}
+}
