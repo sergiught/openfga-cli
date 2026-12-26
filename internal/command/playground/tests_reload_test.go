@@ -18,19 +18,33 @@ import (
 
 const passingTest = "tests:\n  - name: added\n    check:\n      - user: user:anne\n        object: document:1\n        assertions: {viewer: false}\n"
 
+// landed runs cmd, unpacking batches, and returns the run it carried.
+func landed(cmd tea.Cmd) (testsRanMsg, bool) {
+	if cmd == nil || isTimer(cmd) {
+		return testsRanMsg{}, false
+	}
+	switch msg := cmd().(type) {
+	case testsRanMsg:
+		return msg, true
+	case tea.BatchMsg:
+		for _, c := range msg {
+			if done, ok := landed(c); ok {
+				return done, true
+			}
+		}
+	}
+	return testsRanMsg{}, false
+}
+
 // ran sends msg and lands the run it starts.
 func ran(t *testing.T, m Model, msg tea.Msg) Model {
 	t.Helper()
 	tm, cmd := m.Update(msg)
-	m = tm.(Model)
-	if !m.wb.running || cmd == nil {
+	done, ok := landed(cmd)
+	if !ok {
 		t.Fatalf("%v should start a run", msg)
 	}
-	done, ok := runSuiteCmd(m.ctx, m.wb.workspace, m.testModel(), "", m.wb.runGen)().(testsRanMsg)
-	if !ok {
-		t.Fatal("want testsRanMsg")
-	}
-	tm, _ = m.Update(done)
+	tm, _ = tm.(Model).Update(done)
 	return tm.(Model)
 }
 
@@ -230,14 +244,26 @@ func TestCheckFromATestAfterPlaygroundStart(t *testing.T) {
 	}
 }
 
+// clickRuns clicks on text and returns the run the click started.
+func clickRuns(t *testing.T, m Model, text string) (Model, testsRanMsg) {
+	t.Helper()
+	x, y := screenAt(t, m, text)
+	for _, msg := range []tea.Msg{tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft}} {
+		tm, cmd := m.Update(msg)
+		m = tm.(Model)
+		if done, ok := landed(cmd); ok {
+			return m, done
+		}
+	}
+	t.Fatalf("a click on %q should start a run", text)
+	return m, testsRanMsg{}
+}
+
 func TestUntriedTestsOpenOnClick(t *testing.T) {
 	m := sized(t, seedWorkbenchModel(t, copyDocsWorkspace(t)), 150, 42)
 	m.section, m.focus = secTestResults, shell.FocusPanel
-	m = clickOn(t, m, "stranger-denied")
-	if !m.wb.running {
-		t.Fatal("a click on a test that has not run should run it")
-	}
-	m = feed(t, m, runSuiteCmd(m.ctx, m.wb.workspace, m.testModel(), "", m.wb.runGen)())
+	m, done := clickRuns(t, m, "stranger-denied")
+	m = feed(t, m, done)
 	if _, name := m.selectedTest(); name != "documents/stranger-denied" || !m.wb.verbose {
 		t.Fatalf("selected %q, verbose %v:\n%s", name, m.wb.verbose, seen(m))
 	}
@@ -322,9 +348,12 @@ func TestResultsAreNotTakenForAnotherModel(t *testing.T) {
 	m = ran(t, m, key("t"))
 
 	// A run still going when the store changes must not write its results.
-	late, _ := m.Update(key("t"))
+	late, cmd := m.Update(key("t"))
 	m = late.(Model)
-	done := runSuiteCmd(m.ctx, m.wb.workspace, m.testModel(), "", m.wb.runGen)()
+	done, ok := landed(cmd)
+	if !ok {
+		t.Fatal("t should start a run")
+	}
 	m.selectStore(openfga.Store{ID: "s2", Name: "other"})
 	next, _ := m.Update(done)
 	if m = next.(Model); len(m.wb.results) != 0 {
