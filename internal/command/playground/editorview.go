@@ -291,7 +291,7 @@ func cellRune(r rune) rune {
 	if r >= 0x20 && r < 0x7f {
 		return r
 	}
-	if style.HasHidden(string(r)) {
+	if style.Invisible(r) {
 		return '·'
 	}
 	if r == '\t' || style.SanitizeTerminal(string(r)) == "" {

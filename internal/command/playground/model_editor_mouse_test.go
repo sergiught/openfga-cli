@@ -272,7 +272,7 @@ func TestTheEditorIsDrawnByCells(t *testing.T) {
 							for cell := range ansi.StringWidth(string(r)) {
 								got := m.editorColAt(row, x+cell, width)
 								under := string(m.editor.Line(row)[got])
-								if style.HasHidden(under) {
+								if style.Invisible([]rune(under)[0]) {
 									under = "·" // drawn as a dot, one cell like any letter
 								}
 								require.Equal(t, string(r), under, at...)

@@ -24,9 +24,9 @@ type TupleRef struct{ User, Relation, Object string }
 // measured on what is drawn.
 func (t TupleRef) clean() TupleRef {
 	return TupleRef{
-		User:     style.SanitizeTerminal(t.User),
-		Relation: style.SanitizeTerminal(t.Relation),
-		Object:   style.SanitizeTerminal(t.Object),
+		User:     style.SanitizeValue(t.User),
+		Relation: style.SanitizeValue(t.Relation),
+		Object:   style.SanitizeValue(t.Object),
 	}
 }
 

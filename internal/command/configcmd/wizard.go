@@ -911,7 +911,7 @@ func (m *wizardModel) buildStoreStep() {
 	items := make([]picker.Item, 0, len(m.stores)+2)
 	for _, s := range m.stores {
 		items = append(items, picker.Item{
-			Title: style.SanitizeTerminal(s.Name), Desc: style.SanitizeTerminal(s.ID), Value: s.ID,
+			Title: style.SanitizeValue(s.Name), Desc: style.SanitizeValue(s.ID), Value: s.ID,
 		})
 	}
 	items = append(items,
@@ -920,7 +920,7 @@ func (m *wizardModel) buildStoreStep() {
 	)
 	// The default must be on the list, or Enter would change the store.
 	if def != "" && !slices.ContainsFunc(items, func(it picker.Item) bool { return it.Value == def }) {
-		items = append([]picker.Item{{Title: "Unlisted store", Desc: style.SanitizeTerminal(def), Value: def}}, items...)
+		items = append([]picker.Item{{Title: "Unlisted store", Desc: style.SanitizeValue(def), Value: def}}, items...)
 	}
 	m.items, m.storePick = items, newList("store", items)
 	// Pre-select the flag's or the profile's store; a profile saved with no
@@ -945,12 +945,12 @@ func (m *wizardModel) buildModelPicker() {
 			desc = "latest · schema " + mod.SchemaVersion
 		}
 		items = append(items, picker.Item{
-			Title: style.SanitizeTerminal(mod.ID), Desc: style.SanitizeTerminal(desc), Value: mod.ID,
+			Title: style.SanitizeValue(mod.ID), Desc: style.SanitizeValue(desc), Value: mod.ID,
 		})
 	}
 	def := m.defaultModel()
 	if def != "" && !slices.ContainsFunc(items, func(it picker.Item) bool { return it.Value == def }) {
-		items = append(items, picker.Item{Title: style.SanitizeTerminal(def), Desc: "not in the list", Value: def})
+		items = append(items, picker.Item{Title: style.SanitizeValue(def), Desc: "not in the list", Value: def})
 	}
 	items = append(items, picker.Item{Title: "Enter a model ID manually", Value: valManual})
 	m.items, m.modelPick = items, newList("model", items)

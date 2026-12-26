@@ -91,9 +91,9 @@ func TestUnmark(t *testing.T) {
 func TestSanitizeTerminalKeepsLegitimateJoiners(t *testing.T) {
 	for _, in := range []string{
 		"\U0001F468\u200d\U0001F469\u200d\U0001F467", // family emoji, ZWJ sequence
-		"mi\u200cn", // ZWNJ
-		"a\u200eb",  // LRM
-		"a\u200fb",  // RLM
+		"می\u200cروم",                                // ZWNJ
+		"ש\u200eם",                                   // LRM
+		"ש\u200fa",                                   // RLM
 		"Zoë Ђорђе 山田 مريم",
 	} {
 		if got := SanitizeTerminal(in); got != in {

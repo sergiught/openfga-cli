@@ -98,7 +98,7 @@ func (m *Model) definitionLines(w int) []string {
 		}
 		return lines
 	}
-	highlight := func(s string) string { return dsl.Highlight(safeText(s)) }
+	highlight := func(s string) string { return dsl.Highlight(style.SanitizeTerminal(s)) }
 	out := row(0, highlight("type "+m.graphSel))
 	if !m.hasRelations(m.graphSel) {
 		return append(out, row(2, style.Faint.Render(ansi.Truncate("no relations", max(1, inner-2), "…")))...)

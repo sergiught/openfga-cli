@@ -2930,7 +2930,7 @@ func tupleKeyFromDraft(vals []string) (openfga.TupleKey, error) {
 }
 
 func safeText(s string) string {
-	return style.SanitizeTerminal(s)
+	return style.SanitizeValue(s)
 }
 
 // safeURL is a server's address made safe to draw, without any password in it.

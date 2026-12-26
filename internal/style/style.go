@@ -203,11 +203,8 @@ func Bullet() string { return lipgloss.NewStyle().Foreground(Primary).Render(Ico
 // (zero-width space) and U+FEFF (zero-width no-break space), which can hide a
 // difference between two otherwise identical-looking identifiers.
 //
-// Deliberately NOT included: U+200C/U+200D (ZWNJ/ZWJ) and U+200E/U+200F
-// (LRM/RLM). Those carry real linguistic meaning — emoji ZWJ sequences and
-// Indic/Persian shaping depend on them, and the marks only nudge direction
-// rather than opening an override scope — so removing them would corrupt
-// legitimate names to defend against a weaker attack than the overrides allow.
+// Joiners, direction marks and other unseen characters are judged by what is
+// around them (see hidden).
 func spoofingRune(r rune) bool {
 	return (r >= 0x202A && r <= 0x202E) ||
 		(r >= 0x2066 && r <= 0x2069) ||
@@ -241,7 +238,7 @@ func SanitizeTerminalKeepSGR(s string) string {
 			if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
 				continue
 			}
-			writeShown(&b, r)
+			writeShown(&b, r, b.String(), s[i:])
 			continue
 		}
 		seq, final, n := scanEscape(s[i:])
@@ -309,7 +306,7 @@ func SanitizeTerminal(s string) string {
 		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
 			continue
 		}
-		writeShown(&b, r)
+		writeShown(&b, r, b.String(), s)
 	}
 	return b.String()
 }
