@@ -666,32 +666,8 @@ func (f *Field) hintView(focused bool) string {
 	// draws only the caret's cell.
 	in.Placeholder = string(hint[:1])
 	in.SetWidth(0)
-	// Each candidate is marked on its own; the first starts in the input.
-	var b strings.Builder
-	// The "…" of a cut list is nobody's candidate.
-	names := len(hint)
-	if string(hint) != strings.Join(f.suggest, "  ") {
-		names--
-	}
-	at := 0
-	for i, s := range f.suggest {
-		end := min(at+len([]rune(s)), names)
-		if i == 0 && end == 0 {
-			return in.View()
-		}
-		if i == 0 {
-			b.WriteString(f.mark(i, in.View()+PlaceholderStyle().Render(string(hint[1:end]))))
-		} else {
-			b.WriteString(f.mark(i, PlaceholderStyle().Render(string(hint[at:end]))))
-		}
-		at = min(end+2, len(hint))
-		if at == len(hint) {
-			b.WriteString(PlaceholderStyle().Render(string(hint[end:])))
-			break
-		}
-		b.WriteString(PlaceholderStyle().Render(string(hint[end:at])))
-	}
-	return b.String()
+	// None of the names takes a press: a press in an empty field is for the caret.
+	return in.View() + PlaceholderStyle().Render(string(hint[1:]))
 }
 
 // inputView renders the field's input line (no label), honoring focus.

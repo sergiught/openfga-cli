@@ -194,16 +194,15 @@ func TestAPressTakesAShownCompletion(t *testing.T) {
 		f.SetSuggestions(0, cands)
 		return f
 	}
-	t.Run("from the empty input", func(t *testing.T) {
+	t.Run("not from the empty input", func(t *testing.T) {
 		f := form()
 		for _, c := range cands {
-			f.Reset()
 			x, y := cellOf(t, f, c)
 			press(t, f, x+1, y)
-			assert.Equal(t, c, f.Values()[0])
+			assert.Empty(t, f.Values()[0], "the press on %q only places the caret", c)
 		}
 		f.Update(key("x"))
-		assert.Equal(t, "user:x", f.Values()[0], "the caret goes after it")
+		assert.Equal(t, "x", f.Values()[0])
 	})
 	t.Run("from the matches line", func(t *testing.T) {
 		f := form()
@@ -470,6 +469,7 @@ func TestOnlyADrawnCompletionIsTaken(t *testing.T) {
 	assert.Equal(t, long[:26], f.Values()[0])
 }
 
+// The list of an empty field is all text: cut or whole, none of it is taken.
 func TestTheEllipsisIsNoCandidate(t *testing.T) {
 	for name, cands := range map[string][]string{
 		"a list cut short":      {"team:", "organization:", "user:"},
@@ -483,7 +483,7 @@ func TestTheEllipsisIsNoCandidate(t *testing.T) {
 			press(t, f, x, y)
 			assert.Empty(t, f.Values()[0])
 			press(t, f, x-1, y)
-			assert.NotEmpty(t, f.Values()[0], "the letters before it still take theirs")
+			assert.Empty(t, f.Values()[0], "nor do the letters before it")
 		})
 	}
 }
