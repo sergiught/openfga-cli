@@ -133,3 +133,18 @@ func TestReloadingStoresReadsTheOpenStoresTuplesAgain(t *testing.T) {
 		t.Error("r read the stores and left the open store's count as it was")
 	}
 }
+
+func TestFilterWithNoHitInACutListSaysWhereElseToLook(t *testing.T) {
+	m := cutTuples(t, openStore(t, secTuples))
+	m = press(t, m, "/")
+	for _, r := range "zzz" {
+		var cmd tea.Cmd
+		m, cmd = send(t, m, key(string(r)))
+		for _, msg := range collectMsgs(cmd) {
+			m, _ = send(t, m, msg)
+		}
+	}
+	if view := plainView(m); !strings.Contains(view, "Not in the first 500: f asks the server") {
+		t.Errorf("view:\n%s", view)
+	}
+}

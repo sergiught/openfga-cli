@@ -51,6 +51,9 @@ func tuplesBody(m Model, w, _ int) (body string) {
 		body = m.loadingLine("loading tuples…", w)
 	case len(m.tuples) == 0:
 		body = m.tupleEmptyBody()
+	case m.tuplesCapped && len(m.tuplesList.Model.VisibleItems()) == 0 && m.tuplesList.Model.FilterValue() != "":
+		// "/" looks at what was loaded; the tuple may be past it.
+		body = style.Faint.Render(ansi.Wordwrap("Not in the first "+itoa(len(m.tuples))+": f asks the server", w, ""))
 	case len(m.tuplesList.Model.VisibleItems()) == 0 && !m.tuplesList.SettingFilter():
 		body = style.Faint.Render(findHidesAllHint(len(m.tuples)))
 	default:
