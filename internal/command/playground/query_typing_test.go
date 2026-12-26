@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
 )
 
 func fieldType(t *testing.T, m Model, s string) Model {
@@ -152,6 +153,11 @@ func TestEmptyQueriesOffersQuestions(t *testing.T) {
 		assert.NotZero(t, asked.queryPendingGen, name)
 		assert.Equal(t, start.editing, asked.editing, name)
 	}
+
+	// With no room for them, the arrows leave them alone.
+	small := atSize(t, 80, 20)
+	require.NotContains(t, regionIDs(small), "do:try:0")
+	assert.Zero(t, press(t, small, "down").tryAt)
 
 	m.tuples = nil
 	assert.NotContains(t, regionIDs(m), "do:try:0")

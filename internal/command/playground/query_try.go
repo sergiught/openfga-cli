@@ -20,8 +20,10 @@ func (m Model) tryQuestions() []histEntry {
 	if m.storeID == "" || m.knownNoModel() || m.hasResult || m.queryPendingGen != 0 || len(m.history) > 0 {
 		return nil
 	}
+	// Context fields count too: what is typed there would not go with them.
+	// The toggle that shows them follows the mode's own fields.
 	for i, v := range m.qform.Values() {
-		if i < queryFieldCount(mode) && strings.TrimSpace(v) != "" {
+		if i != queryFieldCount(mode) && strings.TrimSpace(v) != "" {
 			return nil
 		}
 	}
@@ -89,7 +91,14 @@ func (m Model) askTry(n int) (tea.Model, tea.Cmd) {
 // typing, down from the last field goes into them and up from the first comes
 // back.
 func (m Model) tryKey(key string) (tea.Model, tea.Cmd, bool) {
-	n := len(m.tryQuestions())
+	// Only what the last frame had room for can be picked.
+	n := 0
+	for n < len(m.tryQuestions()) {
+		if _, ok := m.sh.Regions().Find("do:try:" + itoa(n)); !ok {
+			break
+		}
+		n++
+	}
 	at := min(m.tryAt, n)
 	switch {
 	case n == 0:
