@@ -149,8 +149,7 @@ func TestCopyFromTheSidebar(t *testing.T) {
 	}
 	m := answeredList(inPanelOf(t, secQuery, 200), "list-objects", "doc:1")
 	m.focus = shell.FocusSidebar
-	// The key is the panel's.
-	if _, got := pressY(t, m); len(got) != 0 {
+	if _, got := pressY(t, m); len(got) != 1 || got[0] != tea.SetClipboard("doc:1")() {
 		t.Fatalf("copied %q from the sidebar", got)
 	}
 }
