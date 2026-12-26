@@ -533,6 +533,7 @@ func (f *Field) setValue(s string) {
 		return
 	}
 	clean := style.SanitizeTerminal(s)
+	f.taken = "" // a loaded value was not taken
 	// A loaded value is never cut, whatever its length.
 	f.in.CharLimit = max(maxTextRunes, utf8.RuneCountInString(clean))
 	f.in.SetValue(clean)

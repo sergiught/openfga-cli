@@ -78,3 +78,27 @@ func TestAChangeElsewhereEndsATakenType(t *testing.T) {
 	}
 	assert.Equal(t, "organization:ac:me", f.Values()[0])
 }
+
+// A loaded or cleared value holds no taken type.
+func TestALoadedValueHoldsNoTakenType(t *testing.T) {
+	form := func() *Form {
+		f := named(NewSuggested("User", ""), New("Other", ""))
+		f.SetSuggestions(0, []string{"organization:", "user:"})
+		for _, k := range []string{"o", "r", "g", "right"} {
+			f.Update(key(k))
+		}
+		assert.Equal(t, "organization:", f.Values()[0])
+		return f
+	}
+	f := form()
+	f.SetValues([]string{"organization:", ""})
+	f.Update(key("right"))
+	for _, r := range "user:x" {
+		f.Update(key(string(r)))
+	}
+	assert.Equal(t, "organization:user:x", f.Values()[0])
+
+	f = form()
+	f.Reset()
+	assert.Empty(t, f.fields[0].taken)
+}
