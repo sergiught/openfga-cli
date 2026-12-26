@@ -48,7 +48,7 @@ func (h *wsHarness) eventLabels() []string { return h.w.apply.labels() }
 
 // saysOnly is whether body holds the blocked message want and no other.
 func saysOnly(body, want string) bool {
-	for _, m := range []string{applyMustLoad, applyNoStore, "The store can't be used", applyMustSave} {
+	for _, m := range []string{applyMustLoad, applyKeepStore, "The store can't be used", applyMustSave} {
 		if m = flat(m); strings.Contains(body, m) != strings.HasPrefix(want, m) {
 			return false
 		}
@@ -108,8 +108,8 @@ func TestApplyWithoutAStoreSaysHowToSetOne(t *testing.T) {
 	h.resize(130, 40) // the rail does not say a dash
 	h.applyBadgeIs("–")
 	h.press("4")
-	want := "No store is set. ofga profiles set store_id <id> keeps one for later."
-	if got := h.applyBody(); !saysOnly(got, flat(want)) {
+	want := "ofga profiles set store_id <id> keeps one for later."
+	if got := h.applyBody(); !saysOnly(got, flat(want)) || strings.Contains(got, "No store is set") {
 		t.Fatalf("body = %q, want %q", got, flat(want))
 	}
 	h.press("v", "o")

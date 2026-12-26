@@ -23,10 +23,11 @@ import (
 
 // What the Apply pane says when it cannot list events, and on unsaved edits.
 const (
-	applyMustLoad = "Apply needs the file to load first. e opens it in your editor."
-	applyNoStore  = "No store is set. ofga profiles set store_id <id> keeps one for later."
-	applyMustSave = "Apply uses the saved file. Save it first with ctrl+s."
-	applyUnsaved  = "Apply uses the saved file, and you have unsaved edits. ctrl+s saves them."
+	applyMustLoad  = "Apply needs the file to load first. e opens it in your editor."
+	applyKeepStore = "ofga profiles set store_id <id> keeps one for later."
+	applyNoStore   = "No store is set. " + applyKeepStore
+	applyMustSave  = "Apply uses the saved file. Save it first with ctrl+s."
+	applyUnsaved   = "Apply uses the saved file, and you have unsaved edits. ctrl+s saves them."
 
 	applyChangedOnDisk = "the file changed on disk: ctrl+s reloads it or saves over it"
 	applyRunning       = "events are being applied: wait, or ctrl+c stops them"
@@ -78,6 +79,10 @@ func (w *workspace) applyBlocked() string {
 // that chooses a store where one can be chosen.
 func (w *workspace) blockedSteps(width int, why string) string {
 	said := style.Subtitle.Render(why)
+	if why == applyNoStore {
+		// The cross by "Store set" has said it already.
+		said = style.Subtitle.Render(applyKeepStore)
+	}
 	var next int
 	var store string
 	switch why {

@@ -411,7 +411,7 @@ func applyStateWs(t *testing.T, mode, state string, width, height int) (h *wsHar
 		if mode == "load-error" {
 			reached(h, applyMustLoad) // a file that does not load comes first
 		} else {
-			reached(h, applyNoStore)
+			reached(h, applyKeepStore)
 		}
 		return h, release
 	case "store unusable":

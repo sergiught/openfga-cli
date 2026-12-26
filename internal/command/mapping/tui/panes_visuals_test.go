@@ -67,7 +67,7 @@ func useIcons(t *testing.T, m icons.Mode) {
 	icons.Apply(m)
 }
 
-const verdict = " ✓ NO PROBLEMS\nmapper accepts the mapping\nevery type and relation it names is in model ./model.fga"
+const verdict = " ✓ NO PROBLEMS\nthe mapping can be used\nevery type and relation it names is in model ./model.fga"
 
 func TestCheckPaneShowsWhatIsWritten(t *testing.T) {
 	useIcons(t, icons.ModeUnicode)
@@ -140,7 +140,7 @@ func TestCheckPaneKeepsTheVerdictWhenShort(t *testing.T) {
 		if n := strings.Count(got, "\n") + 1; n > ht {
 			t.Fatalf("height %d: %d rows", ht, n)
 		}
-		if ht >= 3 && !strings.Contains(got, "mapper accepts the mapping") {
+		if ht >= 3 && !strings.Contains(got, "the mapping can be used") {
 			t.Fatalf("height %d lost the verdict:\n%s", ht, got)
 		}
 		// Verdict 3, blank, heading, meter, one type row and, with more types
@@ -168,7 +168,7 @@ func TestApplyStepsMarkTheNextOne(t *testing.T) {
 		"unusable store": {func(t *testing.T) *wsHarness {
 			return loadedWsWith(t, twoRules, Options{ApplyErr: "bad id"})
 		}, 1, "The store can't be used: bad id", ""},
-		"no store": {func(t *testing.T) *wsHarness { return loadedWs(t, twoRules) }, 1, applyNoStore, ""},
+		"no store": {func(t *testing.T) *wsHarness { return loadedWs(t, twoRules) }, 1, applyKeepStore, ""},
 		"not saved": {func(t *testing.T) *wsHarness {
 			return newWsHarness(t, opened{path: t.TempDir() + "/m.yaml", doc: recipeDoc(t, "organization.member.added")},
 				Options{Apply: applyTarget(&fakeStore{})})
