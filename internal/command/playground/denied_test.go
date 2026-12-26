@@ -46,6 +46,7 @@ type document
     define stale: [user]
     define gated: [user with temporal_access] but not banned
     define nested: gated but not approved
+    define mixed: ([user with temporal_access] or editor) but not banned
 
 condition temporal_access(current_time: timestamp) {
   current_time < timestamp("2023-01-01T00:00:00Z")
@@ -184,6 +185,7 @@ func TestDeniedConditionUnderButNot(t *testing.T) {
 	condBan.Condition = &openfga.RelationshipCondition{Name: "temporal_access"}
 	const off = "user:anne is gated of document:1 only while temporal_access holds, and it does not with this Context."
 	const plain = "The check denies user:anne gated on document:1."
+	const takenGated = "The rule takes gated on document:1 away from user:anne: [user with temporal_access] but not banned."
 	for _, c := range []struct {
 		name, rel string
 		tuples    []openfga.TupleKey
@@ -193,7 +195,11 @@ func TestDeniedConditionUnderButNot(t *testing.T) {
 		{"condition alone", "gated", []openfga.TupleKey{conditioned("gated"), held("editor")}, false, off},
 		{"through a computed base", "nested", []openfga.TupleKey{conditioned("gated")}, false, off},
 		{"banned too", "gated", []openfga.TupleKey{conditioned("gated"), held("editor"), banned}, false,
-			"user:anne is given gated on document:1, but the rule takes it away: [user with temporal_access] but not banned."},
+			takenGated},
+		{"banned with a plain grant too", "mixed", []openfga.TupleKey{conditioned("mixed"), key3("user:anne", "editor", "document:1"), banned}, false,
+			"user:anne is given mixed on document:1, but the rule takes it away: ([user with temporal_access] or editor) but not banned."},
+		// The answer is the same with a false condition, so no grant is claimed.
+		{"banned and the condition false", "gated", []openfga.TupleKey{conditioned("gated"), banned}, false, takenGated},
 		{"a ban that may hold", "gated", []openfga.TupleKey{conditioned("gated"), held("editor"), condBan, key3("user:anne", "member", "team:a")}, false, plain},
 		{"a ban may be cut off", "gated", []openfga.TupleKey{conditioned("gated"), held("editor")}, true, plain},
 	} {
@@ -220,14 +226,14 @@ func TestDeniedNeverNamesABlockerAsTheOtherRelation(t *testing.T) {
 }
 
 func TestDeniedSentenceCutShortSaysSo(t *testing.T) {
-	m := deniedModel(t, [3]string{"user:anne", "gated", "document:1"}, conditioned("gated"), key3("user:anne", "banned", "document:1"))
+	m := deniedModel(t, [3]string{"user:anne", "mixed", "document:1"}, conditioned("mixed"), key3("user:anne", "banned", "document:1"))
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 40, Height: 10})
 	m.qform.SetValues(m.result.vals[:])
 	m.hasResult = true
 	view := ansi.Strip(m.View().Content)
 	require.NotContains(t, view, "not banned.", "the sentence fits, so nothing is tested:\n%s", view)
 	rows := strings.Split(view, "\n")
-	at := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, "user:anne is given") })
+	at := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, "The rule takes") })
 	require.GreaterOrEqual(t, at, 0, view)
 	for at+1 < len(rows) && !strings.Contains(rows[at+1], "ctrl+k") && strings.TrimLeft(rows[at+1], " ▎»✓\uf058\uf022") != "" {
 		at++

@@ -325,7 +325,7 @@ func (f *facts) conditional(user, object, relation string) (sentence string, hel
 				walk(rel, c, unless)
 			}
 		case rule.Difference != nil:
-			walk(rel, rule.Difference.Base, append(slices.Clip(unless), branch{rel, rule.Difference.Subtract}))
+			walk(rel, rule.Difference.Base, append(slices.Clip(unless), branch{rel, rule}))
 		}
 	}
 	follow(relation, nil)
@@ -335,11 +335,18 @@ func (f *facts) conditional(user, object, relation string) (sentence string, hel
 	for _, route := range routes {
 		alone := true
 		for _, b := range route.unless {
-			switch f.judge(user, object, b.relation, b.rule) {
+			d := b.rule.Difference
+			switch f.judge(user, object, b.relation, d.Subtract) {
 			case pathYes:
 				alone = false
 				if def := definition(f.m.modelDSL, typeOf(object), b.relation); def != "" && taken == "" {
-					taken = u + " is given " + safeText(relation) + " on " + o + ", but the rule takes it away: " + safeText(def) + "."
+					// A condition may be false, so only a grant without one
+					// is said to be given.
+					r := safeText(relation)
+					taken = "The rule takes " + r + " on " + o + " away from " + u + ": " + safeText(def) + "."
+					if f.judge(user, object, b.relation, d.Base) == pathYes {
+						taken = u + " is given " + r + " on " + o + ", but the rule takes it away: " + safeText(def) + "."
+					}
 				}
 			case pathMaybe:
 				alone = false
