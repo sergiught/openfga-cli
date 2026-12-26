@@ -555,8 +555,6 @@ type Model struct {
 	// loop, zero for none.
 	graphStale  bool
 	graphLaying layoutKey
-	// lastCard is the last press on a card, to know a double click by.
-	lastCard cardPress
 	// definition keeps the drawn definition between frames.
 	definition *definitionCache
 	// graphFocusEdges draws only the selected card's edges; large models

@@ -112,20 +112,6 @@ func TestCostViewOpensOnItsFirstCard(t *testing.T) {
 	assert.Contains(t, ansi.Strip(m.graphVP.View()), strings.TrimSuffix(first.Type, "…"))
 }
 
-func TestDoubleClickOpensACard(t *testing.T) {
-	m := openWithDefinition(t, "github", 150, 42).(Model)
-	for _, open := range []bool{false, true} {
-		m.graphExpanded["organization"] = open
-		m.graphSel, m.lastCard = "organization", cardPress{}
-		m.graphVP.SetContent(m.renderGraph())
-		for range 2 {
-			m.guard = hit.Repeat{}
-			m = clickID(t, m, cardOf(t, m, "organization"))
-		}
-		assert.True(t, m.graphExpanded["organization"], "started open=%v", open)
-	}
-}
-
 // Run with -race: the palette previews themes while a layout is being made.
 func TestThemeMayChangeWhileALargeModelIsLaidOut(t *testing.T) {
 	theme, moving := style.Active.Name, motion.Enabled()
@@ -201,30 +187,48 @@ func TestCostViewShowsWhatIsAroundItsFirstCard(t *testing.T) {
 	assert.Equal(t, want, m.graphVP.YOffset(), "card at %d of %d rows", b.Y, h)
 }
 
-func TestDoubleClickNeverShutsAnOpenCard(t *testing.T) {
-	m := openWithDefinition(t, "github", 150, 42).(Model)
-	m.graphExpanded["organization"] = true
-	m.graphSel, m.lastCard = "organization", cardPress{}
-	m.graphVP.SetContent(m.renderGraph())
-	// click is one press on the card; it answers with what it leaves to do.
-	click := func() tea.Cmd {
+// A press on a card shows, and never puts away: it selects, then opens. The
+// presses are the drawn view's, those of a double click with nothing between.
+func TestAPressOnACardNeverShutsIt(t *testing.T) {
+	for _, c := range []struct {
+		open     bool
+		presses  int
+		wantOpen bool
+	}{
+		{false, 1, false},
+		{false, 2, true},
+		{true, 1, true},
+		{true, 2, true},
+		{true, 3, true},
+	} {
+		m := openWithDefinition(t, "github", 150, 42).(Model)
+		m.graphExpanded["organization"] = c.open
+		m.graphVP.SetContent(m.renderGraph())
+		require.NotEqual(t, "organization", m.graphSel)
 		x, y := regionAt(t, m, cardOf(t, m, "organization"))
 		m.guard = hit.Repeat{}
-		m = feed(t, m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-		nm, cmd := m.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
-		m = nm.(Model)
-		assert.True(t, m.graphExpanded["organization"], "the press shut the card")
-		return cmd
+		layouts := 0
+		for i := range c.presses {
+			m = feed(t, m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+			nm, cmd := m.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+			m = nm.(Model)
+			assert.Nil(t, cmd, "open=%v: press %d left something to do", c.open, i+1)
+			assert.Equal(t, "organization", m.graphSel)
+			if c.open && i > 0 {
+				assert.Equal(t, layouts, m.graphCache.Layouts(), "press %d laid the graph out", i+1)
+			}
+			layouts = m.graphCache.Layouts()
+		}
+		assert.Equal(t, c.wantOpen, m.graphExpanded["organization"], "open=%v after %d presses", c.open, c.presses)
 	}
-	first := click()
-	require.NotNil(t, first)
-	click()
-	m = feed(t, m, first())
-	assert.True(t, m.graphExpanded["organization"], "a double click shut the card")
+}
 
-	// One press alone shuts it, once no second one can follow.
-	alone := click()
-	require.NotNil(t, alone)
-	m = feed(t, m, alone())
+func TestTheFooterShutsAnOpenCard(t *testing.T) {
+	m := openWithDefinition(t, "github", 150, 42).(Model)
+	x, y := regionAt(t, m, cardOf(t, m, "organization"))
+	m.guard = hit.Repeat{}
+	m = pressAt(t, pressAt(t, m, x, y), x, y)
+	require.True(t, m.graphExpanded["organization"])
+	m = clickID(t, m, "key:enter")
 	assert.False(t, m.graphExpanded["organization"])
 }

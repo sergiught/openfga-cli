@@ -452,6 +452,8 @@ func inert(m Model, id string) string {
 		return "the cursor is on the row; its box is what accepts it"
 	case strings.HasPrefix(id, cardID) && !m.hasRelations(m.graphSel) && cardType(m, id) == m.graphSel:
 		return "the selected type has nothing to expand"
+	case strings.HasPrefix(id, cardID) && m.graphExpanded[m.graphSel] && cardType(m, id) == m.graphSel:
+		return "the selected card is open, and a press never shuts it"
 	case id == "do:dialog-outside" && m.formNote:
 		return "the form keeps what was typed and already says so"
 	}

@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
@@ -254,7 +253,8 @@ func (m Model) shownDiags() []dsl.Diagnostic {
 const cardID = "do:card:"
 
 // handleRelease ends a drag. A press on a card that never moved selects it, and
-// on the selected one expands it.
+// on the selected one opens it. A press never shuts a card, so that a double
+// click cannot either; enter does, and its footer hint.
 func (m Model) handleRelease() (tea.Model, tea.Cmd) {
 	d := m.drag
 	m.drag = nil
@@ -264,38 +264,15 @@ func (m Model) handleRelease() (tea.Model, tea.Cmd) {
 	n, ok := strings.CutPrefix(d.card, cardID)
 	if i, err := strconv.Atoi(n); ok && err == nil && i < len(m.graphBounds) {
 		typ := m.graphBounds[i].Type
-		last := m.lastCard
-		m.lastCard = cardPress{typ: typ, at: m.clock.Now()}
-		// The second press of a double click opens the card and never shuts it.
-		double := last.typ == typ && m.lastCard.at.Sub(last.at) < doubleClick
-		if double {
-			m.lastCard = cardPress{}
-		}
 		if typ != m.graphSel {
 			m.graphSel = typ
 			m.graphVP.SetContent(m.renderGraph())
 			m.uncoverGraphCard()
 		} else if !m.graphExpanded[typ] {
 			m.toggleGraphCard()
-		} else if !double {
-			// Shut it only once no second press can make this a double click,
-			// which would have to open it again.
-			press := m.lastCard
-			return m, tea.Tick(doubleClick, func(time.Time) tea.Msg { return shutCardMsg{press: press} })
 		}
 	}
 	return m, nil
-}
-
-// shutCard shuts the card one press asked to shut, unless another press on a
-// card followed it, or the card is no longer the one on show.
-func (m *Model) shutCard(msg shutCardMsg) {
-	if m.lastCard != msg.press || m.graphStale || m.section != secModel || m.graphView != 0 ||
-		m.graphSel != msg.press.typ || !m.graphExpanded[msg.press.typ] {
-		return
-	}
-	m.lastCard = cardPress{}
-	m.toggleGraphCard()
 }
 
 // modelActions are the Model section's: the diagram's, the editor's and the
@@ -313,7 +290,7 @@ func modelActions() []action {
 		{key: "enter", label: "expand", name: "Expand the type", words: "card open", quiet: true, help: [2]string{"↵", "expand/collapse"}, when: func(m Model) bool {
 			return typeSelected(m) && m.hasRelations(m.graphSel) && m.graphEnterLabel() == "expand"
 		}},
-		{key: "enter", label: "collapse", name: "Collapse the type", words: "card close", quiet: true, when: func(m Model) bool { return typeSelected(m) && m.graphEnterLabel() == "collapse" }},
+		{key: "enter", label: "collapse", name: "Collapse the type", words: "card close", when: func(m Model) bool { return typeSelected(m) && m.graphEnterLabel() == "collapse" }},
 		{key: "E", name: "Expand or collapse all types", words: "cards", help: [2]string{"E", "expand/collapse all"}, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 }},
 		{key: "a", label: "edges", name: "Show the type's edges", words: "lines relations", quiet: true, help: [2]string{"a", "edges: selected/all lines"}, panelKey: true, when: typeSelected},
 		{key: "d", label: "definition", name: "Show the type's definition", words: "relations dsl panel", help: [2]string{"d", "show/hide the type's definition"}, panelKey: true, when: func(m Model) bool { return definitionFits(m) && !m.cli.Config.DefinitionShown() }},

@@ -1,8 +1,6 @@
 package playground
 
 import (
-	"time"
-
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
@@ -12,16 +10,6 @@ import (
 // graphOffLoop is the most types laid out while the screen waits; a larger
 // model is laid out off the main loop.
 const graphOffLoop = 40
-
-// doubleClick is how soon a second press on a card makes a pair with the first.
-const doubleClick = 500 * time.Millisecond
-
-type cardPress struct {
-	typ string
-	at  time.Time
-}
-
-type shutCardMsg struct{ press cardPress }
 
 // layoutKey is what a layout was made for: one that arrives for anything else
 // is dropped.
@@ -41,7 +29,6 @@ type graphLaidMsg struct {
 // Model section shows it.
 func (m *Model) staleGraph() {
 	m.initGraphState()
-	m.lastCard = cardPress{}
 	m.graphStale = true
 	m.graphVP.SetContent(m.renderGraph())
 	m.resetGraphScroll()
