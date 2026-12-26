@@ -320,6 +320,9 @@ func saveInit(cmd *cobra.Command, c *cli.CLI, name string, v wizardValues) error
 			// being set up leaves nothing here to choose.
 			var refused *config.SecretStoreError
 			if errors.As(err, &refused) && refused.Unavailable {
+				// The line may have been taken out since the file was read.
+				// A file that can't be read leaves what is held.
+				_ = c.Config.Reload()
 				if other := c.Config.SecretElsewhere(name); other != nil {
 					return other
 				}

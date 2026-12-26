@@ -80,9 +80,6 @@ func (m *wizardModel) withoutSecret(field string) wizardValues {
 // afterRefusal takes a key while the save's failure is on screen.
 func (m *wizardModel) afterRefusal(key string) tea.Cmd {
 	refused, ok := m.spareable()
-	if _, stuck := m.blocked(); stuck && (key == "t" || key == "enter") {
-		return nil
-	}
 	switch key {
 	case "tab", "shift+tab", "left", "right":
 		m.spare = ok && !m.spare
@@ -105,7 +102,10 @@ func (m *wizardModel) afterRefusal(key string) tea.Cmd {
 
 func (m *wizardModel) refusalButtons() []widget.Button {
 	if _, stuck := m.blocked(); stuck {
-		return []widget.Button{{Label: "Back", Key: "esc"}, {Label: "Quit", Key: "ctrl+c"}}
+		return []widget.Button{
+			{Label: "Back", Key: "esc"}, {Label: "Quit", Key: "ctrl+c"},
+			{Label: "Try again", Key: "t", Main: true, Focused: true},
+		}
 	}
 	bs := []widget.Button{
 		{Label: "Back", Key: "esc"},
@@ -119,7 +119,7 @@ func (m *wizardModel) refusalButtons() []widget.Button {
 
 func (m *wizardModel) refusalKeys(hint func(key, label string) string) []string {
 	if _, stuck := m.blocked(); stuck {
-		return []string{hint("esc", "back"), hint("ctrl+c", "quit")}
+		return []string{hint("t", "try again"), hint("esc", "back"), hint("ctrl+c", "quit")}
 	}
 	keys := []string{hint("t", "try again"), hint("esc", "back")}
 	if _, ok := m.spareable(); ok {
@@ -188,11 +188,11 @@ func (m *wizardModel) refusalBody(cw, rows int) string {
 func blockedText(e *config.SecretStoreError, text lipgloss.Style, rows int) string {
 	profile, name := style.SanitizeTerminal(e.Profile), secretWords[e.Field].name
 	full := text.Render(fmt.Sprintf("Profile %q has its %s written in %s, and without an OS keyring "+
-		"ofga can't rewrite that file.\n\nTake that line out of the file, or run ofga init where there is a keyring.",
+		"ofga can't rewrite that file.\n\nTake that line out of the file, then try again. Or run ofga init where there is a keyring.",
 		profile, name, style.SanitizeTerminal(e.Path)))
 	if lipgloss.Height(full) <= rows {
 		return full
 	}
 	return clampRows(text.Render(fmt.Sprintf("Profile %q has its %s in the config file. "+
-		"Take it out, or run where a keyring is.", profile, name)), rows)
+		"Take it out and try again, or run where a keyring is.", profile, name)), rows)
 }

@@ -226,23 +226,23 @@ func TestWizardNamesTheProfileThatStopsTheSave(t *testing.T) {
 		view := flat(m)
 		wants := []string{"Profile \"old\"", "API token", "Quit", "Back"}
 		if sz[0] == 100 {
-			wants = append(wants, "Take that line out of the file", "where there is a keyring")
+			wants = append(wants, "Take that line out of the file, then try again", "where there is a keyring", "❯ Try again")
 			if !strings.Contains(strings.ReplaceAll(view, " ", ""), "config.toml") {
 				t.Errorf("no file:\n%s", drawn(m))
 			}
 		} else {
-			wants = append(wants, "Take it out", "where a keyring is")
+			wants = append(wants, "Take it out and try again", "where a keyring is", "❯ Try again")
 		}
 		for _, want := range wants {
 			if !strings.Contains(view, want) {
 				t.Errorf("%dx%d: no %q:\n%s", sz[0], sz[1], want, drawn(m))
 			}
 		}
-		if strings.Contains(view, "Try again") || strings.Contains(view, "but the secret") {
+		if strings.Contains(view, "but the secret") {
 			t.Errorf("%dx%d: offers what can't work:\n%s", sz[0], sz[1], drawn(m))
 		}
 		if _, cmd := m.Update(key("enter")); cmd != nil || m.done {
-			t.Error("enter did something")
+			t.Error("enter closed the wizard with the line still there")
 		}
 		if got, err := os.ReadFile(path); err != nil || string(got) != file {
 			t.Fatalf("file changed: %v\n%s", err, got)
@@ -297,5 +297,34 @@ func TestWizardNamesBothWaysToGiveAPrivateKey(t *testing.T) {
 				t.Errorf("%dx%d: no %q:\n%s", sz[0], sz[1], want, view)
 			}
 		}
+	}
+}
+
+// The line can be taken out while the wizard waits, with no need to start over.
+func TestWizardTriesAgainAfterTheFileWasEdited(t *testing.T) {
+	const file = "version = 1\nactive_profile = \"old\"\n\n[profiles.old]\napi_url = \"http://old:8080\"\n\n" +
+		"[profiles.old.auth]\nmethod = \"api_token\"\ntoken = \"plain\"\n"
+	for name, keys := range map[string][]string{"try again": {"t"}, "back and save": {"esc", "enter"}} {
+		t.Run(name, func(t *testing.T) {
+			m, path := typedSecret(t, io.ErrClosedPipe, file)
+			m.Update(key("enter"))
+			another(t, path, "token = \"plain\"\n", "")
+			for _, k := range keys {
+				m.Update(key(k))
+			}
+			// What is left to refuse is our own secret, with its way out.
+			if view := drawn(m); !strings.Contains(view, "❯ Save all but the secret") {
+				t.Fatalf("still blocked:\n%s", view)
+			}
+			m.Update(key("s"))
+			if !m.done {
+				t.Fatalf("not saved:\n%s", drawn(m))
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || !strings.Contains(string(got), "[profiles.old") ||
+				strings.Contains(string(got), "plain") || strings.Contains(string(got), "s3cret") {
+				t.Fatalf("%v\n%s", err, got)
+			}
+		})
 	}
 }
