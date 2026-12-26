@@ -440,6 +440,9 @@ func inert(m Model, id string) string {
 		return "the lit half of the pair"
 	case id == fmt.Sprintf("do:tab:%d", m.apiLogTab):
 		return "the lit tab"
+	case (id == "row:tuples:0" && m.section == secTuples || id == "row:changes:0" && m.section == secChanges) &&
+		m.activeList().Model.Index() == 0 && !m.splitNarrow() && m.panelShown():
+		return "the selected row, whose details are shown already"
 	case id == fmt.Sprintf("do:log:%d", m.apiLogSel):
 		return "the selected request"
 	case id == fmt.Sprintf("do:opt-row:%d", m.opt.cursor):
