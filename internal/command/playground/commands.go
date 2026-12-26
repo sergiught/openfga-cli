@@ -171,6 +171,7 @@ type assertionsWrittenMsg struct {
 	// added, and how many no longer fit.
 	copying         bool
 	copied, dropped int
+	kept            int // asked already, expecting the other answer
 	err             error
 }
 

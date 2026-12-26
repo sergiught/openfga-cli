@@ -868,8 +868,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		level := toast.Success
 		if msg.copying {
-			m.status = copiedWords(msg.copied, msg.dropped)
-			if msg.copied == 0 || msg.dropped > 0 {
+			m.status = copiedWords(msg.copied, msg.dropped, msg.kept)
+			if msg.copied == 0 || msg.dropped > 0 || msg.kept > 0 {
 				level = toast.Info
 			}
 		}

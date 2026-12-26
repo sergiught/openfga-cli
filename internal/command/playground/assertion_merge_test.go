@@ -409,7 +409,7 @@ func TestACopyLeavesOutContextTheConditionNoLongerTakes(t *testing.T) {
 			t.Fatal(err)
 		}
 		now := hoursModel(t, s, param)
-		_, copied, dropped, err := copyAssertions(t.Context(), s.cl, s.store, now, res.Assertions)
+		_, copied, dropped, _, err := copyAssertions(t.Context(), s.cl, s.store, now, res.Assertions)
 		if err != nil || copied != 2 || dropped != 1 {
 			t.Fatalf("%s: copied %d, dropped %d, %v", name, copied, dropped, err)
 		}
@@ -447,5 +447,66 @@ func TestARefusedCopyIsSaidInOurWords(t *testing.T) {
 		if v := plainView(m); !strings.Contains(v, want) {
 			t.Fatalf("no %q:\n%s", want, v)
 		}
+	}
+}
+
+// A colleague has asserted some of the previous set on the new version already.
+func TestACopyDoesNotDoubleWhatIsAlreadyThere(t *testing.T) {
+	denies := assertionOf("user:a")
+	denies.Expectation = false
+	for name, tc := range map[string]struct {
+		theirs openfga.Assertion
+		want   []string
+		stored string
+	}{
+		"same":         {assertionOf("user:a"), []string{"Copied 1 assertion."}, "user:a user:b"},
+		"other answer": {denies, []string{"Copied 1 assertion.", "expecting the other answer", "kept as it is"}, "user:a user:b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSaveServer(t)
+			now := writeModel(t, s, "viewer")
+			m := s.screen(t)
+			m.modelID = now
+			tm, _ := m.Update(key("esc"))
+			err := s.cl.Assertions.Write(t.Context(), s.newer, &openfga.WriteAssertionsRequest{
+				Assertions: []openfga.Assertion{assertionOf("user:a"), assertionOf("user:b")}}, openfga.WithStore(s.store))
+			if err != nil {
+				t.Fatal(err)
+			}
+			m = pumpUntil(t, tm, "the offer", func(m Model) bool { return !m.loading && len(m.prevSet) > 0 }, key("7")).(Model)
+			err = s.cl.Assertions.Write(t.Context(), now,
+				&openfga.WriteAssertionsRequest{Assertions: []openfga.Assertion{tc.theirs}}, openfga.WithStore(s.store))
+			if err != nil {
+				t.Fatal(err)
+			}
+			m = writeAnswered(t, m, key("c"))
+			if v := plainView(m); !strings.Contains(v, "Copied 1") {
+				t.Errorf("no toast:\n%s", v)
+			}
+			got := s.stored(t, now)
+			if u := assertionUsers(got); u != tc.stored || got[0].Expectation != tc.theirs.Expectation {
+				t.Fatalf("stored = %q, first expects %v", u, got[0].Expectation)
+			}
+			said := strings.Join(strings.Fields(m.status), " ")
+			for _, want := range tc.want {
+				if !strings.Contains(said, want) {
+					t.Errorf("no %q in %q", want, said)
+				}
+			}
+		})
+	}
+	for want, got := range map[string]string{
+		"Nothing copied: they are here already.":                                                copiedWords(0, 0, 0),
+		"Nothing copied. 2 are asked here expecting the other answer and are kept as they are.": copiedWords(0, 0, 2),
+	} {
+		if got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	s := newSaveServer(t)
+	s.write(t, denies)
+	_, copied, _, kept, err := copyAssertions(t.Context(), s.cl, s.store, s.older, []openfga.Assertion{assertionOf("user:a")})
+	if err != nil || copied != 0 || kept != 1 {
+		t.Fatalf("copied %d, kept %d, %v", copied, kept, err)
 	}
 }

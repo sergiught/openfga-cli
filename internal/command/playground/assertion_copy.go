@@ -66,17 +66,17 @@ func canCopyAssertions(m Model) bool {
 }
 
 // copyAssertions adds to modelID's assertions those of the given ones that the
-// model still has room for, and reports how many were added and how many do not
-// fit it. It returns the set the model holds afterwards. One asking what is
-// asserted already is neither.
-func copyAssertions(ctx context.Context, cl *openfga.Client, storeID, modelID string, from []openfga.Assertion) (set []openfga.Assertion, copied, dropped int, err error) {
+// model still has room for, and reports how many were added, how many do not
+// fit it, and how many the model already asks expecting the other answer: those
+// stay as they are. It returns the set the model holds afterwards.
+func copyAssertions(ctx context.Context, cl *openfga.Client, storeID, modelID string, from []openfga.Assertion) (set []openfga.Assertion, copied, dropped, kept int, err error) {
 	model, err := cl.AuthorizationModels.Get(ctx, modelID, openfga.WithStore(storeID))
 	if err != nil {
-		return nil, 0, 0, err
+		return nil, 0, 0, 0, err
 	}
 	res, err := cl.Assertions.Read(ctx, modelID, openfga.WithStore(storeID))
 	if err != nil {
-		return nil, 0, 0, err
+		return nil, 0, 0, 0, err
 	}
 	set = res.Assertions
 	asked := map[string]bool{}
@@ -87,7 +87,10 @@ func copyAssertions(ctx context.Context, cl *openfga.Client, storeID, modelID st
 		switch {
 		case !fitsModel(model, a):
 			dropped++
-		case !asked[assertionQuestion(a)]:
+		case indexAssertion(res.Assertions, a) >= 0:
+		case asked[assertionQuestion(a)]:
+			kept++
+		default:
 			set = append(set, a)
 			copied++
 		}
@@ -95,18 +98,18 @@ func copyAssertions(ctx context.Context, cl *openfga.Client, storeID, modelID st
 	if copied > 0 {
 		req := &openfga.WriteAssertionsRequest{Assertions: set}
 		if err := cl.Assertions.Write(ctx, modelID, req, openfga.WithStore(storeID)); err != nil {
-			return nil, 0, 0, err
+			return nil, 0, 0, 0, err
 		}
 	}
-	return set, copied, dropped, nil
+	return set, copied, dropped, kept, nil
 }
 
 // copyAssertionsCmd is copyAssertions onto origin's model.
 func copyAssertionsCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigin, from []openfga.Assertion) tea.Cmd {
 	return func() tea.Msg {
-		set, copied, dropped, err := copyAssertions(ctx, cl, origin.storeID, origin.modelID, from)
+		set, copied, dropped, kept, err := copyAssertions(ctx, cl, origin.storeID, origin.modelID, from)
 		return assertionsWrittenMsg{origin: origin, modelID: origin.modelID, err: err,
-			changed: true, set: set, copying: true, copied: copied, dropped: dropped}
+			changed: true, set: set, copying: true, copied: copied, dropped: dropped, kept: kept}
 	}
 }
 
@@ -185,21 +188,27 @@ func takesContext(model *openfga.AuthorizationModel, cond *openfga.RelationshipC
 }
 
 // copiedWords says what a copy did.
-func copiedWords(copied, dropped int) string {
-	left := ""
+func copiedWords(copied, dropped, kept int) string {
+	var left []string
 	switch {
 	case dropped == 1:
-		left = "1 does not fit this model and was not copied."
+		left = append(left, "1 does not fit this model and was not copied.")
 	case dropped > 1:
-		left = itoa(dropped) + " do not fit this model and were not copied."
+		left = append(left, itoa(dropped)+" do not fit this model and were not copied.")
 	}
 	switch {
-	case copied == 0 && left == "":
-		return "Nothing copied: they are here already."
-	case copied == 0:
-		return "Nothing copied. " + left
-	case left == "":
-		return "Copied " + plural(copied, "assertion")
+	case kept == 1:
+		left = append(left, "1 is asked here expecting the other answer and is kept as it is.")
+	case kept > 1:
+		left = append(left, itoa(kept)+" are asked here expecting the other answer and are kept as they are.")
 	}
-	return "Copied " + plural(copied, "assertion") + ". " + left
+	switch {
+	case copied > 0:
+		left = append([]string{"Copied " + plural(copied, "assertion") + "."}, left...)
+	case len(left) == 0:
+		return "Nothing copied: they are here already."
+	default:
+		left = append([]string{"Nothing copied."}, left...)
+	}
+	return strings.Join(left, " ")
 }
