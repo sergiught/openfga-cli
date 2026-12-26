@@ -340,7 +340,7 @@ The Model tab can run the same analysis as [`ofga model optimize`](../model-opti
 
 <CommandDemo slug="playground-optimize" />
 
-**Benchmark (`B`).** Times the model on a small data set synthesized from the model itself (seed 1, depth 6). Nothing is read from the store, so it is safe on a production profile. It does 20 runs, and the timings are indicative only.
+**Benchmark (`B`).** Times the model on a small data set synthesized from the model itself (seed 1, depth 6). Nothing is read from the store, so it is safe on a production profile. It does 20 runs, and the timings are indicative only. A row such as "document#can_view for everyone with viewer" asks whether all holders of `viewer` on a document also have `can_view` on it, not about one user. A row with 0 reads needed no tuple to be read.
 
 **Review (`o`).** Lists the safe rewrites as a checklist you can tick with `space`, or tick or clear all at once with `a`.
 

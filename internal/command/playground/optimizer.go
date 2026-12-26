@@ -174,7 +174,7 @@ func (m *Model) openBench() tea.Cmd {
 	}
 	lm, err := modeltest.LoadModelBytes([]byte(m.modelDSL))
 	if err != nil {
-		return m.wbStatus(toast.Error, "benchmark: " + errStr(err))
+		return m.wbStatus(toast.Error, "benchmark: "+errStr(err))
 	}
 	m.opt.proto = lm.Proto
 	m.opt.safeN = 0
@@ -353,7 +353,7 @@ func (m *Model) openReview() tea.Cmd {
 	}
 	lm, err := modeltest.LoadModelBytes([]byte(m.modelDSL))
 	if err != nil {
-		return m.wbStatus(toast.Error, "optimize: " + errStr(err))
+		return m.wbStatus(toast.Error, "optimize: "+errStr(err))
 	}
 	m.stopOptimizer()
 	m.opt.view = optReview

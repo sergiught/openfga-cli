@@ -41,6 +41,22 @@ func denyRows(r *bench.Result) []bench.CheckResult {
 	return rows
 }
 
+// checkName is a deny check's name for the screen. The benchmark calls a check
+// "probe T#rel (T#other)" when it asks about everyone who has other on the
+// object rather than about one user; holders is true for those.
+func checkName(name string) (_ string, holders bool) {
+	if rest, ok := strings.CutPrefix(name, "probe "); ok {
+		target, set, ok := strings.Cut(strings.TrimSuffix(rest, ")"), " (")
+		if _, other, found := strings.Cut(set, "#"); ok && found {
+			return target + " for everyone with " + other, true
+		}
+	}
+	return strings.TrimPrefix(name, "deny "), false
+}
+
+// holdersNote explains the rows checkName marks.
+const holdersNote = `"for everyone with" rows ask about all holders of one relation on the same object, not about one user. 0 reads: no tuple had to be read`
+
 // optDoc is an optimizer view before it is cut to its pane: lines that stay
 // at the top, lines that scroll, and lines that stay at the foot. What scrolls
 // is body, then a table, then after; a table's lines are made only when they
@@ -221,11 +237,24 @@ func (m Model) profileDoc(w, h int) optDoc {
 	}
 	names, widths := make([]string, len(rows)), make([]int, len(rows))
 	nameW, maxReads := len("CHECK"), int64(1)
+	var note []string
 	for i, c := range rows {
-		names[i] = safeText(strings.TrimPrefix(c.Name, "deny "))
+		name, holders := checkName(c.Name)
+		if holders && note == nil {
+			note = strings.Split(style.Faint.Render(lipgloss.Wrap(holdersNote, max(1, w-4), "")), "\n")
+		}
+		names[i] = safeText(name)
 		widths[i] = lipgloss.Width(names[i])
 		nameW = max(nameW, widths[i])
 		maxReads = max(maxReads, c.Before.Reads)
+	}
+
+	// The note goes above the table where that leaves room to read the rows,
+	// and after them otherwise.
+	below := note
+	if h-len(d.head)-1-len(note)-len(d.foot) >= 6 {
+		d.head = slices.Insert(d.head, len(d.head)-1, append(note, "")...)
+		below = nil
 	}
 
 	// A short pane gives up its blank lines before its rows.
@@ -311,6 +340,7 @@ func (m Model) profileDoc(w, h int) optDoc {
 		d.after = append(d.head, foot...)
 		d.head, d.foot = nil, nil
 	}
+	d.after = append(d.after, below...)
 
 	cur := max(0, min(m.opt.cursor, len(rows)-1))
 	d.table, d.sel = table, cur
