@@ -413,7 +413,7 @@ func runMode(mode int) func(Model) (tea.Model, tea.Cmd) {
 }
 
 // answerHasRequest is whether the answer or error shown came from a request.
-func (m Model) answerHasRequest() bool { return m.resultShown() && m.result.gen != 0 }
+func (m Model) answerHasRequest() bool { return m.resultShown() && m.result.logged }
 
 // openAnswerRequest shows, in API Logs, the request that was last sent for the
 // answer on screen.

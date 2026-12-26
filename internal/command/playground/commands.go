@@ -242,6 +242,7 @@ type queryResultMsg struct {
 	modelID string // model the query ran against, to drop a stale response
 	gen     int    // request generation, to drop a response superseded by a
 	// newer query submission or rerun against the same store/model
+	logged bool // a request for this answer was in the API log when it came
 	title string
 	lines []string
 	ok    bool

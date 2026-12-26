@@ -124,6 +124,11 @@ func (r *Recorder) Start(e Entry) uint64 {
 	return e.ID
 }
 
+// Tagged is whether a request made WithTag(tag) is listed.
+func (r *Recorder) Tagged(tag int) bool {
+	return slices.ContainsFunc(r.All(), func(e Entry) bool { return e.Tag == tag })
+}
+
 // Waiting returns the requests still unanswered, oldest first.
 func (r *Recorder) Waiting() []Entry {
 	r.mu.Lock()

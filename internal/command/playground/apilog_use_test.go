@@ -177,4 +177,11 @@ func TestAKeyOpensTheRequestOfAnAnswer(t *testing.T) {
 	require.True(t, ok)
 	assert.Contains(t, e.URL, "/check")
 	assert.Contains(t, seen(m), "user:anne")
+
+	// A request the log has since dropped is named as that.
+	m.recorder.Clear()
+	m = clickID(t, m, nav(secQuery))
+	m = keyed(t, m, "ctrl+o")
+	assert.Equal(t, secQuery, m.section)
+	assert.Equal(t, "that request is no longer in the log", m.status)
 }
