@@ -354,6 +354,18 @@ func noModelStore(t *testing.T, sec section) Model {
 	return m
 }
 
+// A 3 pressed while fields are typed in is a 3 in the field.
+func TestTheNextStepWithoutAModelStartsWithEscWhileTyping(t *testing.T) {
+	const said = "This store has no model yet. esc, 3, then e"
+	m := press(t, noModelStore(t, secTuples), "6")
+	if body := spoken(m.sectionBody()); !m.editing || !strings.Contains(body, said) {
+		t.Errorf("editing %v, body: %s", m.editing, body)
+	}
+	if _, got := noModelStore(t, secTuples).tupleMisfit(openfga.TupleKey{User: "user:a", Relation: "r", Object: "doc:1"}); !strings.Contains(got, said) {
+		t.Errorf("the write form says %q", got)
+	}
+}
+
 func TestEverySectionOfAStoreWithoutAModelSaysTheNextStep(t *testing.T) {
 	for _, sec := range []section{secStores, secModel, secTuples, secChanges, secQuery, secAssertions, secTestResults} {
 		for _, size := range [][2]int{{120, 36}, {80, 24}} {

@@ -184,7 +184,7 @@ func noRelation(typ, relation string, has []string) string {
 func (m Model) tupleMisfit(key openfga.TupleKey) (int, string) {
 	const userField, relationField, objectField = 0, 1, 2
 	if m.knownNoModel() {
-		return userField, noModelAdvice
+		return userField, noModelAdviceTyping
 	}
 	if len(m.graph.Types) == 0 {
 		return 0, ""

@@ -94,9 +94,8 @@ func (m Model) failureText(err error, qc queryCtx) string {
 		if len(missingContext(err)) > 0 {
 			advice += otherFailures(err)
 		}
-		// While typing, 3 would be typed.
-		if advice == noModelAdvice && m.editing {
-			return noModelAdviceTyping
+		if advice == noModelAdvice {
+			return m.noModelAdvice()
 		}
 		return advice
 	}
@@ -119,6 +118,15 @@ func otherFailures(err error) string {
 // load that failed, is running or never started says nothing either way.
 func (m Model) knownNoModel() bool {
 	return m.modelLoaded && m.modelID == "" && m.loadErr[secModel] == nil && !m.sectionLoading(secModel)
+}
+
+// noModelAdvice is the way to a first model from Tuple Queries. While the fields
+// are typed in, 3 would be typed.
+func (m Model) noModelAdvice() string {
+	if m.editing {
+		return noModelAdviceTyping
+	}
+	return noModelAdvice
 }
 
 // refuseNoModel answers a list-relations question on a store without a model:
