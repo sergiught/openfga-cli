@@ -26,7 +26,7 @@ func (w *workspace) toRoot(p pane) tea.Cmd {
 		cmds = append(cmds, w.tag(p, cmd), w.settle(p, out))
 	}
 	// Leaving a form can put a question, which going on up would drop.
-	if _, asking := st.top().(*confirm); !asking {
+	if _, asking := st.top().(asker); !asking {
 		cmd, out := st.Root()
 		cmds = append(cmds, w.tag(p, cmd), w.settle(p, out))
 	}

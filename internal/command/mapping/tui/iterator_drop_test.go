@@ -83,3 +83,21 @@ func TestAskingAboutAnIteratorKeepsTheNewAs(t *testing.T) {
 		})
 	}
 }
+
+// A press on Rules applies the form it leaves; the question that raises stays up.
+func TestAPressOnRulesKeepsTheQuestionAboutTheIterator(t *testing.T) {
+	h := loadedWs(t, iteratorRule)
+	h.resize(140, 40)
+	before := docText(t, &h.w.doc)
+	openPart(h, 3)
+	h.press("enter", "ctrl+u")
+	h.clickID("nav:0")
+	h.run()
+	assert.Contains(t, h.view(), "Delete this iterator?")
+	assert.Equal(t, before, docText(t, &h.w.doc), "nothing goes before the answer")
+
+	h.press("esc")
+	h.run()
+	assert.Equal(t, before, docText(t, &h.w.doc))
+	assert.NotContains(t, h.view(), "Delete this iterator?")
+}
