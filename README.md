@@ -111,13 +111,13 @@ Full matrix (AUR, go install, Docker, source), upgrade, and uninstall → [the i
 
 ## 🖥 The interactive TUI
 
-Run `ofga` with no arguments to launch the interactive TUI on your real profile, or `ofga playground` to explore sample stores in a local sandbox that needs no server. It is a keyboard- **and mouse**-driven cockpit covering profiles, stores, the model graph and its editor, tuples, changes, queries with resolution trees, assertions, tests and API logs. Press `?` anywhere you are not typing for help on where you are.
+Run `ofga` with no arguments to launch the interactive TUI on your real profile, or `ofga playground` to explore sample stores in a local sandbox that needs no server. It is a keyboard- **and mouse**-driven cockpit covering profiles, stores, the model graph and its editor, tuples, changes, queries with resolution trees, assertions, tests and API logs. Press `?` anywhere you are not typing for help on the section you are in.
 
 Icons adapt to your terminal automatically. If they render as `?` or boxes,
 press `ctrl+g` to cycle to a plainer set of icons — see
-[terminal glyphs](https://sergiught.github.io/openfga-cli/guide/configuration/#terminal-glyphs).
+[terminal icons](https://sergiught.github.io/openfga-cli/guide/configuration/#terminal-glyphs).
 
-Full TUI guide & keybinding reference → [the TUI guide](https://sergiught.github.io/openfga-cli/guide/tui/)
+Full TUI guide and every key → [the TUI guide](https://sergiught.github.io/openfga-cli/guide/tui/)
 
 ---
 
@@ -131,13 +131,13 @@ Every command has a generated reference page with a live demo recording:
 ## 📚 Documentation
 
 - [Installation](https://sergiught.github.io/openfga-cli/guide/installation/): install methods, upgrade, uninstall
-- [The interactive TUI](https://sergiught.github.io/openfga-cli/guide/tui/): playground tour + full keybinding reference
+- [The interactive TUI](https://sergiught.github.io/openfga-cli/guide/tui/): playground tour and every key
 - [Command reference](https://sergiught.github.io/openfga-cli/reference/): every command and flag
 - [Testing authorization models](https://sergiught.github.io/openfga-cli/guide/model-testing/): the `model test` workspace, coverage, CI
 - [Optimizing authorization models](https://sergiught.github.io/openfga-cli/guide/model-optimizer/): `model optimize` finds provably equivalent rewrites and proves the effect with a before/after benchmark
 - [Syncing events into tuples](https://sergiught.github.io/openfga-cli/guide/mappings/): the `mappings` workspace, tests, applying events to a store
 - [Configuration](https://sergiught.github.io/openfga-cli/guide/configuration/): config file, profiles, env vars
-- [Authentication](https://sergiught.github.io/openfga-cli/guide/authentication/): auth methods, secret files, keyring
+- [Authentication](https://sergiught.github.io/openfga-cli/guide/authentication/): sign-in methods, secret files, keyring
 - [Scripting & automation](https://sergiught.github.io/openfga-cli/guide/scripting/): output formats, exit codes, pagination, `ofga commands` catalog; with `--json` a failure also prints a one-line JSON error with a stable `code` on stderr
 - [Output schemas](https://sergiught.github.io/openfga-cli/guide/output-schemas/): JSON Schemas for what every command prints under `--json`, linked from `ofga commands`
 - [Using ofga with AI agents](https://sergiught.github.io/openfga-cli/guide/ai-agents/): agent mode, error codes, `-o jsonl`, and the installable agent skill (`ofga agent skill install`)
