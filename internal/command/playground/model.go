@@ -1183,6 +1183,8 @@ func (m *Model) adoptEphemeral(name string, cl *openfga.Client, endpoint, storeI
 type SandboxOptions struct {
 	Endpoint   string
 	Workspaces map[string]*modeltest.Workspace
+	// Notice, when set, is the startup toast in place of the server's address.
+	Notice string
 }
 
 // RunSandbox launches the playground against the embedded sandbox server,
@@ -1234,6 +1236,9 @@ func newSandboxModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, o Sa
 	m.firstRun = true
 	if o.Endpoint != "" {
 		m.bootNotice = "playground at " + o.Endpoint
+	}
+	if o.Notice != "" {
+		m.bootNotice = o.Notice
 	}
 	return m
 }

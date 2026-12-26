@@ -1,0 +1,81 @@
+package sandbox
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sergiught/go-openfga/openfga"
+)
+
+func createStore(t *testing.T, s *Session, name string) {
+	t.Helper()
+	c, err := openfga.NewClient(s.Endpoint())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Stores.Create(context.Background(), &openfga.CreateStoreRequest{Name: name}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestKeepWritesACopyBesideTheSaveAndTellsOnce(t *testing.T) {
+	dir := t.TempDir()
+	saved := filepath.Join(dir, "playground.db")
+	s := startSession(t, Options{SavedPath: saved})
+	createStore(t, s, "mine-first")
+	first, err := s.Keep()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2 := startSession(t, Options{SavedPath: saved})
+	createStore(t, s2, "mine-second")
+	second, err := s2.Keep()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first == second || filepath.Dir(first) != dir || !strings.HasSuffix(second, ".db") {
+		t.Fatalf("kept %q and %q", first, second)
+	}
+	if _, err := os.Stat(saved); !os.IsNotExist(err) {
+		t.Fatalf("the save was written: %v", err)
+	}
+	if _, err := os.Stat(s.scratch); !os.IsNotExist(err) {
+		t.Fatalf("scratch left behind: %v", err)
+	}
+	if got := TakeKept(saved); len(got) != 2 || got[0] != first || got[1] != second {
+		t.Fatalf("TakeKept = %q", got)
+	}
+	if got := TakeKept(saved); len(got) != 0 {
+		t.Fatalf("told twice: %q", got)
+	}
+	s3 := startSession(t, Options{SavedPath: second})
+	if _, ok := storeIDs(t, s3)["mine-second"]; !ok {
+		t.Fatal("the kept copy lost the store")
+	}
+}
+
+func TestAKeepThatFailsLeavesTheScratchCopy(t *testing.T) {
+	dir := t.TempDir()
+	blocker := filepath.Join(dir, "file")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := startSession(t, Options{})
+	s.savedPath = filepath.Join(blocker, "playground.db")
+	if _, err := s.Keep(); err == nil || !strings.Contains(err.Error(), s.scratchDB) {
+		t.Fatalf("err = %v, want the scratch path", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.scratchDB); err != nil {
+		t.Fatalf("scratch removed: %v", err)
+	}
+	removeDead(filepath.Dir(s.scratch))
+	if _, err := os.Stat(s.scratchDB); err != nil {
+		t.Fatalf("the cleaning removed a kept copy: %v", err)
+	}
+}

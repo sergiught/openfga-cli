@@ -1,0 +1,90 @@
+package sandbox
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// The playground's small notes live beside its saved database.
+func keptNote(savedPath string) string { return savedPath + ".kept" }
+
+// Keep copies the working database beside SavedPath, for a run that ends with
+// nobody to ask, and notes it for TakeKept. SavedPath is not touched. On failure
+// the scratch copy stays and the error says where.
+func (s *Session) Keep() (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return "", errors.New("playground session already closed")
+	}
+	path, err := s.keep()
+	if err != nil {
+		s.keepScratch()
+		return "", fmt.Errorf("%w\nyour changes are kept in %s", err, s.scratchDB)
+	}
+	s.closed = true
+	s.release()
+	_ = os.RemoveAll(s.scratch)
+	return path, nil
+}
+
+func (s *Session) keep() (string, error) {
+	if err := s.shutdown(); err != nil {
+		return "", err
+	}
+	if err := checkpointWAL(s.scratchDB); err != nil {
+		return "", err
+	}
+	saved, err := filepath.Abs(s.savedPath)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(saved), 0o700); err != nil {
+		return "", fmt.Errorf("create playground data dir: %w", err)
+	}
+	// A new name each time: an earlier kept copy is never written over.
+	stem := strings.TrimSuffix(saved, filepath.Ext(saved)) + "-kept-" + time.Now().Format("20060102-150405")
+	path := stem + ".db"
+	for i := 2; ; i++ {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			_ = f.Close()
+			break
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return "", fmt.Errorf("keep playground database: %w", err)
+		}
+		path = fmt.Sprintf("%s-%d.db", stem, i)
+	}
+	if err := copyAtomic(s.scratchDB, path); err != nil {
+		_ = os.Remove(path)
+		return "", err
+	}
+	// The copy is written; a note that cannot be only costs the reminder.
+	if f, err := os.OpenFile(keptNote(s.savedPath), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+		_, _ = fmt.Fprintln(f, path)
+		_ = f.Close()
+	}
+	return path, nil
+}
+
+// TakeKept returns the copies Keep made since the last call, oldest first, that
+// are still there. Each is reported once.
+func TakeKept(savedPath string) []string {
+	b, err := os.ReadFile(keptNote(savedPath))
+	if err != nil {
+		return nil
+	}
+	_ = os.Remove(keptNote(savedPath))
+	var paths []string
+	for _, p := range strings.Split(string(b), "\n") {
+		if _, err := os.Stat(p); p != "" && err == nil {
+			paths = append(paths, p)
+		}
+	}
+	return paths
+}

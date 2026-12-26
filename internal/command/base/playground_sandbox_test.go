@@ -7,8 +7,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"charm.land/log/v2"
 	"github.com/spf13/cobra"
@@ -43,7 +45,10 @@ type fakeSession struct {
 	stopped, saved, closed int
 	path                   string
 	closeErr               error
+	kept                   int
 }
+
+func (f *fakeSession) Keep() (string, error) { f.kept++; return "/data/playground-kept.db", nil }
 
 func (f *fakeSession) Stop() error {
 	f.stopped++
@@ -214,11 +219,77 @@ func TestPlaygroundQuit_CancelledContextSkipsPrompt(t *testing.T) {
 	if err := finishSandbox(ctx, f, strings.NewReader("y\n"), &out, nil); clierr.Code(err) != 130 || err.Error() != "canceled" {
 		t.Fatalf("err = %v, want canceled (130)", err)
 	}
-	if out.Len() != 0 {
-		t.Fatalf("prompted after cancellation: %q", out.String())
+	if strings.Contains(out.String(), "[Y/n]") || !strings.Contains(out.String(), "kept in /data/playground-kept.db") {
+		t.Fatalf("out = %q, want no prompt and the kept copy's place", out.String())
 	}
-	if f.saved != 0 || f.closed != 1 {
-		t.Fatalf("saved=%d closed=%d, want 0/1", f.saved, f.closed)
+	if f.saved != 0 || f.kept != 1 || f.closed != 1 {
+		t.Fatalf("saved=%d kept=%d closed=%d, want 0/1/1", f.saved, f.kept, f.closed)
+	}
+}
+
+// hangup is a terminal that goes away while the question waits: the read ends
+// and the signal follows.
+type hangup struct{ cancel context.CancelFunc }
+
+func (h hangup) Read([]byte) (int, error) {
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		h.cancel()
+	}()
+	return 0, io.EOF
+}
+
+func TestPlaygroundQuit_TerminalClosedAtThePromptKeepsACopy(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f := &fakeSession{dirty: true}
+	_ = finishSandbox(ctx, f, hangup{cancel}, &bytes.Buffer{}, nil)
+	if f.saved != 0 || f.kept != 1 || f.closed != 1 {
+		t.Fatalf("saved=%d kept=%d closed=%d, want 0/1/1", f.saved, f.kept, f.closed)
+	}
+}
+
+func TestPlaygroundKeptNotice(t *testing.T) {
+	for path, want := range map[string]string{
+		"/d/p-kept.db":      "Your last playground was kept: OPENFGA_PLAYGROUND_DB=/d/p-kept.db ofga playground",
+		"/a b/it's-kept.db": `Your last playground was kept: OPENFGA_PLAYGROUND_DB='/a b/it'\''s-kept.db' ofga playground`,
+	} {
+		if got := keptNotice("linux", path); got != want {
+			t.Errorf("keptNotice(%q) = %q, want %q", path, got, want)
+		}
+	}
+	if got := keptNotice("windows", `C:\d\p.db`); got != `Your last playground was kept: $env:OPENFGA_PLAYGROUND_DB='C:\d\p.db'; ofga playground` {
+		t.Errorf("windows: %q", got)
+	}
+}
+
+func TestTheNextPlaygroundSaysWhatWasKept(t *testing.T) {
+	configtest.Isolate(t)
+	t.Setenv("TMPDIR", t.TempDir())
+	saved := filepath.Join(t.TempDir(), "playground.db")
+	t.Setenv("OPENFGA_PLAYGROUND_DB", saved)
+	kept := filepath.Join(filepath.Dir(saved), "playground-kept.db")
+	if err := os.WriteFile(kept, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(saved+".kept", []byte(kept+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var got []playground.SandboxOptions
+	old := runSandboxPlayground
+	t.Cleanup(func() { runSandboxPlayground = old })
+	runSandboxPlayground = func(_ context.Context, _ *cli.CLI, o playground.SandboxOptions) error {
+		got = append(got, o)
+		return nil
+	}
+	c := &Command{cli: &cli.CLI{}}
+	for range 2 {
+		if err := c.runSandbox(context.Background(), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got[0].Notice != keptNotice(runtime.GOOS, kept) || got[1].Notice != "" {
+		t.Errorf("notices = %q, %q", got[0].Notice, got[1].Notice)
 	}
 }
 
