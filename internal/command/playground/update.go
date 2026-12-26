@@ -1209,6 +1209,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmd, m.savedFileNote())
 
 	case openEditorMsg:
+		if msg.gen != m.wb.editorGen {
+			return m, nil
+		}
 		m.wb.editorOpening = false
 		return m, msg.run
 

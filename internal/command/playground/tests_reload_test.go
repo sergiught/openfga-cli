@@ -287,7 +287,7 @@ func TestEditorNoticeNamesVim(t *testing.T) {
 	if _, cmd := m.Update(key("e")); cmd != nil {
 		t.Fatal("a second e should not open a second editor")
 	}
-	if _, cmd := m.Update(openEditorMsg{run: func() tea.Msg { return nil }}); cmd == nil {
+	if _, cmd := m.Update(openEditorMsg{run: func() tea.Msg { return nil }, gen: m.wb.editorGen}); cmd == nil {
 		t.Fatal("the editor should open after the notice")
 	}
 }
@@ -458,5 +458,28 @@ func TestTheClickedTestIsFollowedByName(t *testing.T) {
 	got := feed(t, clicked, done)
 	if _, name := got.selectedTest(); name != "documents/stranger-denied" {
 		t.Fatalf("selected %q", name)
+	}
+}
+
+// While the way out of the editor is on screen, its file cannot be deleted, and
+// a change of store calls the editor off.
+func TestAPendingEditorIsGuarded(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "vim"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", "")
+	m := sized(t, seedWorkbenchModel(t, copyDocsWorkspace(t)), 150, 42)
+	m.section, m.focus = secTestResults, shell.FocusPanel
+	m = feed(t, m, key("e"))
+	if got := feed(t, m, key("d")); got.confirm != nil {
+		t.Fatal("d should wait for the editor")
+	}
+	pending := openEditorMsg{run: func() tea.Msg { return nil }, gen: m.wb.editorGen}
+	m.selectStore(openfga.Store{ID: "s2", Name: "other"})
+	if _, cmd := m.Update(pending); cmd != nil || m.wb.editorOpening {
+		t.Fatal("the editor of the store before should not open")
 	}
 }

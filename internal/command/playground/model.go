@@ -741,6 +741,7 @@ type workbench struct {
 	explainSelected bool
 	// editorOpening is set while the way out of the editor is being said.
 	editorOpening bool
+	editorGen     int // moves on to call off the pending editor
 	// ranModel is the DSL results ran with, "" for the files' own.
 	ranModel string
 
@@ -2594,6 +2595,7 @@ func (m *Model) renewReqCtx() {
 	}
 	m.reqCtx, m.reqCancel = context.WithCancel(m.ctx)
 	m.cancelPath()
+	m.cancelEditor() // its file belongs to the store or connection before
 }
 
 // beginLoad registers one more in-flight async load, keeping the spinner
