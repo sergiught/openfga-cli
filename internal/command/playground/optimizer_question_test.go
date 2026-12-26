@@ -141,3 +141,28 @@ func TestOptimizer_StoreDeletedUnderTheReviewIsSaid(t *testing.T) {
 		t.Errorf("view=%v:\n%s", m.opt.view, seen(m))
 	}
 }
+
+// So does a store that somebody else deleted.
+func TestOptimizer_StoreGoneUnderTheReviewIsSaid(t *testing.T) {
+	t.Parallel()
+	m := feed(t, review(t, referenceDSL(t)).(Model), key("a"))
+	m.loseStore()
+	out := strings.Join(strings.Fields(strings.NewReplacer("│", " ", "┃", " ").Replace(seen(m))), " ")
+	for _, want := range []string{"accepted rewrites were dropped", "This store is gone from the server"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q:\n%s", want, seen(m))
+		}
+	}
+}
+
+// The question on the way changes nothing about where a digit lands: Tuple
+// Queries opens typing.
+func TestOptimizer_DiscardForTupleQueriesOpensTyping(t *testing.T) {
+	t.Parallel()
+	m := feed(t, review(t, referenceDSL(t)).(Model), key("a"))
+	m.focus = shell.FocusPanel
+	m = feed(t, feed(t, m, key("6")), key("y"))
+	if m.section != secQuery || !m.editing {
+		t.Errorf("section=%v editing=%v", m.section, m.editing)
+	}
+}

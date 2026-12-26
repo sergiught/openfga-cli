@@ -43,7 +43,7 @@ func (m *Model) loseStore() tea.Cmd {
 	m.renewReqCtx()
 	m.clearResourcePending()
 	m.dropObjectTuples()
-	m.closeStore()
+	dropped := m.closeStore()
 	m.storeGone = true
 	m.resize() // Stores gives a row to saying so
 	m.refreshStoreRows()
@@ -51,12 +51,12 @@ func (m *Model) loseStore() tea.Cmd {
 	m.heard(nil)
 	said := m.wbStatus(toast.Error, storeGoneSaid)
 	if typing || m.confirm != nil || m.storeInUse() {
-		return said
+		return tea.Batch(dropped, said)
 	}
 	nm, nav := m.gotoSection(secStores)
 	*m = nm.(Model)
 	m.focus = shell.FocusPanel
-	return tea.Batch(said, nav)
+	return tea.Batch(dropped, said, nav)
 }
 
 // openStoreName is the open store as a question names it. A very long name
@@ -76,8 +76,13 @@ func (m Model) onProfile() string {
 	return " on " + safeText(m.profile) + "?"
 }
 
-// closeStore forgets the open store and all that was read from it.
-func (m *Model) closeStore() {
+// closeStore forgets the open store and all that was read from it, and says
+// when rewrites accepted in a review went with it.
+func (m *Model) closeStore() tea.Cmd {
+	var said tea.Cmd
+	if m.unwritten() > 0 {
+		said = m.wbStatus(toast.Info, "The accepted rewrites were dropped: the store was deleted.")
+	}
 	m.modelPicking, m.historyPicking = false, false
 	m.stopOptimizer()
 	m.dropResultToasts()
@@ -99,4 +104,5 @@ func (m *Model) closeStore() {
 	m.cancelPath()
 	m.cancelWhy()
 	m.resetKeptResults()
+	return said
 }

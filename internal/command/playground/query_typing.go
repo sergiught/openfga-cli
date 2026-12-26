@@ -14,6 +14,9 @@ import (
 // openSection is gotoSection for a jump the user makes into a section's panel:
 // Tuple Queries opens typing.
 func (m Model) openSection(to section) (tea.Model, tea.Cmd) {
+	if to != secModel && m.unwritten() > 0 { // or the question would end in gotoSection
+		return m.leaving(func(m Model) (tea.Model, tea.Cmd) { return m.openSection(to) })
+	}
 	nm, cmd := m.gotoSection(to)
 	mm, ok := nm.(Model)
 	if !ok || to != secQuery || mm.focus != shell.FocusPanel || mm.storeID == "" || mm.showRes {
