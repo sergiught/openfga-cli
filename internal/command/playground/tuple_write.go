@@ -55,6 +55,8 @@ func mayHaveArrived(err error) bool {
 	return true
 }
 
+const writeUnsure = "The write may or may not have arrived."
+
 // writeError is what a form says about a write that failed: that the server is
 // away and whether the write may still have happened, or else other.
 func (m Model) writeError(err error, other string) string {
@@ -64,7 +66,7 @@ func (m Model) writeError(err error, other string) string {
 	if !mayHaveArrived(err) {
 		return m.failReason(err)
 	}
-	return m.failReason(err) + ".\n\nThe write may or may not have arrived."
+	return m.failReason(err) + ".\n\n" + writeUnsure
 }
 
 // ownLate reports whether an outdated reply is for a write sent over the
@@ -137,7 +139,7 @@ func (m Model) lateReason(o mutationOrigin, err error) string {
 		reason = "Can't reach the server."
 	}
 	if (isConnErr(err) || cutShort(err)) && mayHaveArrived(err) {
-		reason += " The write may or may not have arrived."
+		reason += " " + writeUnsure
 	}
 	return reason
 }

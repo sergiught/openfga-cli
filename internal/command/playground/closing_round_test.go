@@ -2,6 +2,7 @@ package playground
 
 import (
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/sergiught/go-openfga/openfga"
@@ -136,4 +137,38 @@ func TestUndoLosesItsKeyWhenTuplesIsLeftDuringAChange(t *testing.T) {
 
 func TestUpperFirstOfNothing(t *testing.T) {
 	assert.Empty(t, upperFirst(""))
+}
+
+func TestQuittingWhileAssertionsAreCopiedSaysSo(t *testing.T) {
+	const notCopied = "The assertions may then not be copied."
+	for _, copies := range []bool{true, false} {
+		m := editing(t, 120, 36, []openfga.TupleKey{ownerTuple("user:anne")}, []openfga.Assertion{{TupleKey: openfga.CheckRequestTupleKey{User: "user:anne", Relation: "owner", Object: "document:plan"}, Expectation: true}})
+		m.client, _ = modelServer(t, reviewOld, "")
+		m.editor.SetValue(reviewOld + "    define editor: [user]\n")
+		nm, _ := m.writeModel(&applyReview{assertions: m.assertions, copy: copies})
+		m = press(t, nm.(Model), "ctrl+c")
+		require.NotNil(t, m.confirm)
+		assert.Equal(t, copies, strings.Contains(flat(m), notCopied), flat(m))
+	}
+}
+
+func TestAnApplyThatMayHaveArrivedIsSaidSoByTheEditorAndTheQuestion(t *testing.T) {
+	const maybe = "The write may or may not have arrived."
+	// The question stands over the write as it fails, or is asked after.
+	for name, askFirst := range map[string]bool{"asked before": true, "asked after": false} {
+		t.Run(name, func(t *testing.T) {
+			m, origin := writingModel(t)
+			if askFirst {
+				m = press(t, m, "ctrl+c")
+			}
+			m = feed(t, m, modelAppliedMsg{origin: origin, err: io.ErrUnexpectedEOF})
+			if !askFirst {
+				assert.Contains(t, flat(m), maybe, "editor")
+				m = press(t, m, "ctrl+c")
+			}
+			require.NotNil(t, m.confirm)
+			assert.Contains(t, flat(m), maybe)
+			assert.NotContains(t, flat(m), notApplied)
+		})
+	}
 }

@@ -611,6 +611,8 @@ type Model struct {
 	lastEditorDSL  string // last DSL value diagnostics were computed for
 	editorDiagRev  uint64 // editor revision diagnostics were last refreshed at
 	editorApplyRev uint64 // editor revision last sent to the server
+	// editorApplyCopies says that assertions follow that write to the new version.
+	editorApplyCopies bool
 	// review is shown before a write, nil with none. It stays with the text
 	// when the store is found gone, so it is not part of storeState.
 	review *applyReview

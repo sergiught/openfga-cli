@@ -592,6 +592,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A question about the edits may stand over the write that just ended.
 		if q := m.confirm; q != nil && q.edits && msg.err != nil {
 			q.detail = editsNotApplied
+			if strings.Contains(m.writeError(msg.err, ""), writeUnsure) {
+				q.detail = writeUnsure
+			}
 		}
 		if msg.err != nil && msg.optimized > 0 {
 			// An optimizer write: report in its dialog, leaving the DSL editor alone.
@@ -604,7 +607,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.err != nil {
 			m.heard(msg.err)
-			m.editorErr, m.editorErrRev = m.writeReason(msg.err), m.editor.Revision()
+			said := strings.ReplaceAll(m.writeError(msg.err, m.writeReason(msg.err)), ".\n\n", ". ")
+			m.editorErr, m.editorErrRev = said, m.editor.Revision()
 			// While the editor is open the footer already shows this error; a
 			// toast would duplicate it. Toast only when the error would otherwise
 			// be invisible (editor closed).
@@ -744,6 +748,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toastLoad(msg.err)
 		}
 		m.heard(nil)
+		at := m.changeAt(msg.feed.changes)
 		m.changes, m.changesLoaded = msg.feed.changes, true
 		m.changesKind = msg.feed.kind
 		m.populateChanges()
@@ -1637,11 +1642,16 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	// leaves insert mode; pressed again over that question, it quits.
 	if msg.String() == "ctrl+c" {
 		if m.confirm == nil && m.modelEdited() {
+			// Quitting leaves a request that was sent with the server, and ends
+			// the copy that was to follow it.
+			leaving := "If you quit, it may still be written."
+			if m.editorApplyCopies {
+				leaving += " The assertions may then not be copied."
+			}
 			m.confirm = &confirmAction{
 				title:  "Quit and lose the edits?",
 				action: "Quit",
-				// Quitting leaves a request that was sent with the server.
-				detail: m.editsDetail("If you quit, it may still be written."),
+				detail: m.editsDetail(leaving),
 				edits:  true,
 				run:    func(*Model) tea.Cmd { return tea.Quit },
 			}
@@ -2453,6 +2463,7 @@ func (m Model) writeModel(r *applyReview) (tea.Model, tea.Cmd) {
 		}
 	}
 	m.reviewedWrite = r != nil
+	m.editorApplyCopies = len(from) > 0
 	return m, applyAndCopyCmd(m.ctx, m.client,
 		m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), m.editor.Value(), from, behind, latest)
 }
@@ -2480,6 +2491,10 @@ const editsNotApplied = "The changes to the model are not applied yet."
 func (m Model) editsDetail(leaving string) string {
 	if m.modelApplying && m.editor.Revision() == m.editorApplyRev {
 		return "The new version is being written. " + leaving
+	}
+	// The editor's error is about the text as it is: an edit clears it.
+	if strings.Contains(m.editorErr, writeUnsure) {
+		return writeUnsure
 	}
 	return editsNotApplied
 }
