@@ -64,6 +64,16 @@ func decodeConfig(data []byte) (*Config, error) {
 	return cfg, nil
 }
 
+// parsePlace says where a config stopped making sense. The parser's own words
+// quote the file, which holds secrets, so none of them are passed on.
+func parsePlace(err error) string {
+	var bad toml.ParseError
+	if !errors.As(err, &bad) {
+		return ""
+	}
+	return fmt.Sprintf(" at line %d, column %d", bad.Position.Line, bad.Position.Col)
+}
+
 // merged is the file's current content with our changes since the load on top.
 func (c *Config) merged(current []byte) (*Config, error) {
 	base, err := decodeConfig(c.loaded)
@@ -82,13 +92,7 @@ func (c *Config) merged(current []byte) (*Config, error) {
 	}
 	next, err := decodeConfig(current)
 	if err != nil {
-		// The parser's own words quote the file, which holds secrets.
-		var bad toml.ParseError
-		if errors.As(err, &bad) {
-			return nil, fmt.Errorf("another program left the config unreadable at line %d, column %d (%s)",
-				bad.Position.Line, bad.Position.Col, c.path)
-		}
-		return nil, fmt.Errorf("another program left the config unreadable (%s)", c.path)
+		return nil, fmt.Errorf("another program left the config unreadable%s (%s)", parsePlace(err), c.path)
 	}
 	if next.Version > SchemaVersion {
 		return nil, fmt.Errorf("config %s changed on disk to schema version %d; please upgrade ofga", c.path, next.Version)

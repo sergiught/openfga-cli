@@ -345,7 +345,7 @@ func LoadFrom(path string) (*Config, error) {
 		broken.existed = true
 		broken.fingerprint = cfg.fingerprint
 		broken.fingerprintSet = true
-		broken.loadErr = fmt.Errorf("parse config %s: %w", path, err)
+		broken.loadErr = fmt.Errorf("could not read the config%s (%s)", parsePlace(err), path)
 		return broken, nil
 	}
 	cfg.existed = true
