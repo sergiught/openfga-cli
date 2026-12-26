@@ -68,3 +68,28 @@ func TestWizardSavesBesideAnotherProgramSChange(t *testing.T) {
 		t.Errorf("mine %q, theirs %q", mine.StoreID, theirs.APIURL)
 	}
 }
+
+// `ofga theme nord` in a second terminal, while init asks its questions on a
+// machine that has no config file yet.
+func TestWizardSavesIntoAConfigMadeSinceItStarted(t *testing.T) {
+	m, _ := typedSecret(t, nil)
+	theirs, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs.Theme = "nord"
+	if err := theirs.Save(); err != nil {
+		t.Fatal(err)
+	}
+	m.Update(key("enter"))
+	if !m.done || m.after != nil {
+		t.Fatalf("stopped: %v\n%s", m.after, drawn(m))
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := cfg.Get("default"); cfg.Theme != "nord" || p.StoreID != "01S1" {
+		t.Errorf("theme %q, profile %+v", cfg.Theme, p)
+	}
+}

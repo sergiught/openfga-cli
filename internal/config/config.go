@@ -587,31 +587,37 @@ func (c *Config) lockForSave() (func(), error) {
 }
 
 func (c *Config) saveLocked() error {
-	if c.existed && c.fingerprintSet {
-		current, err := readlimit.File(c.path, readlimit.Config, "config file")
+	read := c.existed && c.fingerprintSet
+	if !read {
+		info, err := os.Stat(c.path)
+		if errors.Is(err, os.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
+			return c.writeLocked()
+		}
 		if err != nil {
 			return fmt.Errorf("check config before save: %w", err)
 		}
-		if sha256.Sum256(current) != c.fingerprint {
-			// c takes on the other program's values only once they are written,
-			// so that a failed save leaves it as it was.
-			next, err := c.merged(current)
-			if err != nil {
-				return err
-			}
-			err = next.writeLocked()
-			if err == nil || saveWasCommitted(err) {
-				next.merges = c.merges + 1
-				*c = *next
-			}
-			return err
-		}
-	} else if info, err := os.Stat(c.path); err == nil && info.Mode().IsRegular() {
-		return fmt.Errorf("config %s was created by another process since this command started; reload it and retry", c.path)
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+	}
+	// A file made since we found none has changed too: with nothing loaded,
+	// the merge starts from the made-up default, as we did.
+	current, err := readlimit.File(c.path, readlimit.Config, "config file")
+	if err != nil {
 		return fmt.Errorf("check config before save: %w", err)
 	}
-	return c.writeLocked()
+	if read && sha256.Sum256(current) == c.fingerprint {
+		return c.writeLocked()
+	}
+	// c takes on the other program's values only once they are written,
+	// so that a failed save leaves it as it was.
+	next, err := c.merged(current)
+	if err != nil {
+		return err
+	}
+	err = next.writeLocked()
+	if err == nil || saveWasCommitted(err) {
+		next.merges = c.merges + 1
+		*c = *next
+	}
+	return err
 }
 
 // writeLocked replaces the file with what c holds.

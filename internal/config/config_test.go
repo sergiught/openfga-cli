@@ -194,6 +194,8 @@ func TestConcurrentInitialSaveAllowsOnlyOneCreator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Both set the same value, so whoever comes second has a clash.
+	first.Theme, second.Theme = "nord", "dracula"
 	start := make(chan struct{})
 	results := make(chan error, 2)
 	for _, cfg := range []*Config{first, second} {
