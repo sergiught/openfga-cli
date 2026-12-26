@@ -141,6 +141,8 @@ func (m *Model) stopWaiting() tea.Cmd {
 		m.cancelChangesLoad()
 		m.changesGen++
 		m.changesLoading = 0
+		// Rows kept over a write are old: the next visit reads them.
+		m.changesStale = true
 	case secAssertions:
 		m.assertLoadGen++
 		m.assertAsked = ""
