@@ -124,7 +124,9 @@ func TestReloadFollowsTheLatest(t *testing.T) {
 	s := &versionStore{ids: []string{oldModelID}}
 	m := modelChoice(t, s, oldModelID)
 	mm := m.(Model)
-	mm.cli.Config.Set(mm.profile, config.Profile{APIURL: "http://saved.example", StoreID: "store-1", ModelID: oldModelID})
+	mm.apiURL = "http://saved.example"
+	mm.cli.Config.Set(mm.profile, config.Profile{APIURL: mm.apiURL, StoreID: "store-1", ModelID: oldModelID})
+	m = mm
 
 	m = pressReload(t, m)
 	if got := plainView(m.(Model)); strings.Contains(got, "Opened a newer") || strings.Contains(got, "not latest") {
