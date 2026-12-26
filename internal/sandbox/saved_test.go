@@ -246,3 +246,47 @@ func TestAResetCanBeSavedOverBadFiles(t *testing.T) {
 		})
 	}
 }
+
+func TestADamagedSaveIsSaidInPlainWords(t *testing.T) {
+	// Each is called with the content of a whole database.
+	damage := map[string]func(whole []byte) []byte{
+		"garbage":      func([]byte) []byte { return []byte(strings.Repeat("not a database ", 1000)) },
+		"cut short":    func(whole []byte) []byte { return whole[:len(whole)/2] },
+		"beside a log": func(whole []byte) []byte { return whole[:len(whole)/2] },
+	}
+	for name, spoil := range damage {
+		db := filepath.Join(t.TempDir(), "p.db")
+		if err := startSession(t, Options{SavedPath: db}).Save(); err != nil {
+			t.Fatal(err)
+		}
+		whole, err := os.ReadFile(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(db, spoil(whole), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		file := db
+		if name == "beside a log" {
+			file += ", or the p.db-wal beside it,"
+			if err := os.WriteFile(db+"-wal", []byte("a log"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := folder(t, db)
+
+		_, err = Start(context.Background(), Options{SavedPath: db})
+
+		if err == nil {
+			t.Errorf("%s: opened", name)
+			continue
+		}
+		if got, want := err.Error(), "can't open the saved playground: "+file+" is damaged or not a database\n"+
+			"`ofga playground --reset` starts over from the samples; the file stays as it is until you keep your changes"; got != want {
+			t.Errorf("%s: error = %q, want %q", name, got, want)
+		}
+		if !sameFiles(folder(t, db), want) {
+			t.Errorf("%s: the files changed", name)
+		}
+	}
+}

@@ -101,6 +101,15 @@ func Start(ctx context.Context, o Options) (_ *Session, err error) {
 
 	inner, err := OpenDatastore(s.scratchDB)
 	if err != nil {
+		if restore && damaged(err) {
+			file := o.SavedPath
+			if hasLog(file) {
+				// SQLite does not say which of the two it is.
+				file += ", or the " + filepath.Base(file) + "-wal beside it,"
+			}
+			return nil, fmt.Errorf("can't open the saved playground: %s is damaged or not a database\n"+
+				"`ofga playground --reset` starts over from the samples; the file stays as it is until you keep your changes", file)
+		}
 		if restore {
 			return nil, fmt.Errorf("open saved playground %s: %w (run `ofga playground --reset` to start over)", o.SavedPath, err)
 		}
@@ -183,7 +192,8 @@ func (s *Session) Stop() error {
 }
 
 // Save stops the server, then atomically replaces SavedPath with the scratch
-// database and removes the scratch dir. On failure SavedPath is untouched.
+// database and removes the scratch dir. On failure SavedPath still holds the old
+// database.
 func (s *Session) Save() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
