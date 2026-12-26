@@ -323,7 +323,7 @@ func TestOnlyAssertionsThatFitAreCopied(t *testing.T) {
 		"contextual":            {with(&openfga.RelationshipCondition{Name: "in_hours"}), true},
 		"contextual, unguarded": {with(nil), false},
 	} {
-		if got := fitsModel(model, tc.a); got != tc.fits {
+		if got := fitsModel(model, typeSystemOf(model), tc.a); got != tc.fits {
 			t.Errorf("%s: fits = %v", name, got)
 		}
 	}

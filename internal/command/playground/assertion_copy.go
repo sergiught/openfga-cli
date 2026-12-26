@@ -76,6 +76,8 @@ func copyAssertions(ctx context.Context, cl *openfga.Client, storeID, modelID st
 	if err != nil {
 		return nil, 0, 0, 0, err
 	}
+	// Built before the read: the less between it and the write, the better.
+	types := typeSystemOf(model)
 	res, err := cl.Assertions.Read(ctx, modelID, openfga.WithStore(storeID))
 	if err != nil {
 		return nil, 0, 0, 0, err
@@ -87,7 +89,7 @@ func copyAssertions(ctx context.Context, cl *openfga.Client, storeID, modelID st
 	}
 	for _, a := range from {
 		switch {
-		case !fitsModel(model, a):
+		case !fitsModel(model, types, a):
 			dropped++
 		case indexAssertion(res.Assertions, a) >= 0:
 		case asked[assertionQuestion(a)]:
@@ -127,7 +129,7 @@ func copyAssertionsCmd(ctx context.Context, cl *openfga.Client, origin mutationO
 
 // fitsModel reports whether the server would take a onto model: what it asks
 // and each contextual tuple must be something the model defines.
-func fitsModel(model *openfga.AuthorizationModel, a openfga.Assertion) bool {
+func fitsModel(model *openfga.AuthorizationModel, system *typesystem.TypeSystem, a openfga.Assertion) bool {
 	types := map[string]openfga.TypeDefinition{}
 	for _, td := range model.TypeDefinitions {
 		types[td.Type] = td
@@ -163,31 +165,37 @@ func fitsModel(model *openfga.AuthorizationModel, a openfga.Assertion) bool {
 		}) {
 			return false
 		}
-		if t.Condition != nil && !takesContext(model, t.Condition) {
+		if t.Condition != nil && !takesContext(system, t.Condition) {
 			return false
 		}
 	}
 	return true
 }
 
-// takesContext reports whether the condition has a parameter for each key of
-// cond's context, of a type the value can be. It is the server's own check; a
-// model that can't be read here is left for the server to judge.
-func takesContext(model *openfga.AuthorizationModel, cond *openfga.RelationshipCondition) bool {
-	if len(cond.Context) == 0 {
-		return true
-	}
+// typeSystemOf is model as the server's checks read it, nil when it can't be
+// read here.
+func typeSystemOf(model *openfga.AuthorizationModel) *typesystem.TypeSystem {
 	// The SDK's model and the server's share their JSON.
 	raw, err := json.Marshal(model)
 	if err != nil {
-		return true
+		return nil
 	}
 	var pb openfgav1.AuthorizationModel
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(raw, &pb); err != nil {
-		return true
+		return nil
 	}
 	types, err := typesystem.New(&pb)
 	if err != nil {
+		return nil
+	}
+	return types
+}
+
+// takesContext reports whether the condition has a parameter for each key of
+// cond's context, of a type the value can be. It is the server's own check;
+// without the types it is left for the server to judge.
+func takesContext(types *typesystem.TypeSystem, cond *openfga.RelationshipCondition) bool {
+	if types == nil || len(cond.Context) == 0 {
 		return true
 	}
 	c, ok := types.GetCondition(cond.Name)
