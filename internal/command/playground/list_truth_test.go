@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
 
+	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
@@ -59,6 +60,17 @@ func listed(t *testing.T, m Model, msg storesLoadedMsg) Model {
 		m, _ = send(t, m, answer)
 	}
 	return m
+}
+
+// The delete was on the profile left behind, so the new one says nothing of it.
+func TestProfileSwitchForgetsTheStoreDeletedBeforeIt(t *testing.T) {
+	m := openStore(t, secStores)
+	m, _ = send(t, m, storeDeletedMsg{id: "store-1"})
+	m.activateResolved(config.Resolved{Profile: "other", APIURL: "http://other"}, m.client, "switched")
+	m, _ = send(t, m, otherStores(m))
+	if view := plainView(m); strings.Contains(view, "Store deleted, now on") {
+		t.Errorf("the new profile speaks of the delete:\n%s", view)
+	}
 }
 
 // A server may list only the stores a token is allowed to see, so a store that

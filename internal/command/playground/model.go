@@ -2540,7 +2540,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 
 	// Reset every per-connection field, then adopt the profile's store/model.
 	m.dropResultToasts()
-	m.storeID, m.storeGone = r.StoreID, false
+	m.storeID, m.storeGone, m.deletedOpen = r.StoreID, false, false
 	m.storeName = ""
 	m.applySandboxWorkspace()
 	m.modelID = r.ModelID
