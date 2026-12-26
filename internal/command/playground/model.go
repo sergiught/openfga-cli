@@ -286,6 +286,7 @@ type Model struct {
 	apiLogSel     int      // selection index into Snapshot, 0 = newest (top)
 	apiLogSeen    []uint64 // the listed requests, newest first, when apiLogSel was last brought up to date
 	apiLogDrawn   *apiLogFrame
+	apiLogListed  *apiLogListed
 	apiLogHScroll int  // horizontal scroll offset for the selected row's URL
 	apiLogTab     int  // active detail sub-section (index into apiLogTabs)
 	apiLogPretty  bool // pretty-print JSON bodies in the detail pane
@@ -835,6 +836,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		section:       secProfiles,
 		apiLogPretty:  true,
 		apiLogDrawn:   &apiLogFrame{},
+		apiLogListed:  &apiLogListed{},
 		apiLogBody:    &apiLogRendered{},
 		apiLogScrolls: &apiLogScrolls{},
 		apiLogTab:     apiLogTabRespBody,

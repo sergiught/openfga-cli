@@ -72,6 +72,7 @@ type Recorder struct {
 	total   int // entries ever added, cleared ones too
 	notify  func()
 	ids     uint64
+	version uint64 // counts the changes to what is listed
 	// waiting are the requests sent and not yet answered, oldest first. They
 	// stay out of the ring, which holds finished attempts only.
 	waiting []Entry
@@ -96,6 +97,7 @@ func (r *Recorder) Add(e Entry) {
 	r.entries[r.index] = e
 	r.index++
 	r.total++
+	r.version++
 	if r.index >= r.cap {
 		r.index = 0
 		r.full = true
@@ -115,6 +117,7 @@ func (r *Recorder) Start(e Entry) uint64 {
 	r.ids++
 	e.ID, e.Pending = r.ids, true
 	r.waiting = append(r.waiting, e)
+	r.version++
 	n := r.notify
 	r.mu.Unlock()
 
@@ -132,6 +135,21 @@ func (r *Recorder) Tagged(tag int) bool {
 // Has is whether the request with this ID is still listed.
 func (r *Recorder) Has(id uint64) bool {
 	return slices.ContainsFunc(r.All(), func(e Entry) bool { return e.ID == id })
+}
+
+// Version differs whenever All would answer differently.
+func (r *Recorder) Version() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.version
+}
+
+// Held is how many entries All lists, without copying them.
+func (r *Recorder) Held() int {
+	n := r.Len()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return n + len(r.waiting)
 }
 
 // Waiting returns the requests still unanswered, oldest first.
@@ -207,6 +225,7 @@ func (r *Recorder) Clear() {
 	r.entries = make([]Entry, r.cap)
 	r.index = 0
 	r.full = false
+	r.version++
 }
 
 // SetNotify registers a callback fired after each Add (e.g. program.Send).

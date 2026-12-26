@@ -88,15 +88,34 @@ type apiLogFrame struct {
 	ids   []uint64
 }
 
+// apiLogListed is the list as last worked out, and what it was made from.
+type apiLogListed struct {
+	rec     *apilog.Recorder
+	version uint64
+	filter  string
+	entries []apilog.Entry
+}
+
 // apiLogEntries are the listed requests, oldest first: those the filter leaves,
-// with the ones still waiting for an answer last.
+// with the ones still waiting for an answer last. A frame asks for them many
+// times, so they are kept until the log or the filter changes. Callers only read
+// them.
 func (m Model) apiLogEntries() []apilog.Entry {
 	if m.recorder == nil {
 		return nil
 	}
-	all := m.recorder.All()
-	words := strings.Fields(strings.ToLower(m.apiLogFilter))
-	return slices.DeleteFunc(all, func(e apilog.Entry) bool { return !apiLogMatches(e, words) })
+	c := m.apiLogListed
+	if c == nil {
+		c = &apiLogListed{}
+	}
+	// Read before All, so that a change in between is picked up next time.
+	version := m.recorder.Version()
+	if c.rec != m.recorder || c.version != version || c.filter != m.apiLogFilter {
+		words := strings.Fields(strings.ToLower(m.apiLogFilter))
+		entries := slices.DeleteFunc(m.recorder.All(), func(e apilog.Entry) bool { return !apiLogMatches(e, words) })
+		*c = apiLogListed{rec: m.recorder, version: version, filter: m.apiLogFilter, entries: entries}
+	}
+	return c.entries
 }
 
 // apiLogMatches is whether every word is in the request's method, path or
@@ -109,7 +128,7 @@ func apiLogMatches(e apilog.Entry, words []string) bool {
 	if u, err := url.Parse(e.URL); err == nil {
 		path = u.RequestURI()
 	}
-	text := strings.ToLower(e.Method + " " + path + " " + ansi.Strip(statusLabel(e)))
+	text := strings.ToLower(e.Method + " " + path + " " + statusWord(e))
 	return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) })
 }
 
@@ -249,7 +268,7 @@ func (m Model) apiLogCount() string {
 	n := len(m.apiLogEntries())
 	count := itoa(n)
 	if m.apiLogFilter != "" {
-		count += " of " + itoa(len(m.recorder.All()))
+		count += " of " + itoa(m.recorder.Held())
 	}
 	if m.sh == nil {
 		return count
@@ -547,16 +566,27 @@ func methodLabel(method string) string {
 // statusLabel colors the status code by class, or shows ERR on a transport
 // error.
 func statusLabel(e apilog.Entry) string {
+	word := statusWord(e)
+	switch {
+	case e.Pending, e.Stopped:
+		return style.Faint.Render(word)
+	case e.Err != "":
+		return style.Failure.Render(word)
+	}
+	return statusStyle(e.Status).Render(word)
+}
+
+// statusWord is how a row names the request's status.
+func statusWord(e apilog.Entry) string {
 	switch {
 	case e.Pending:
-		return style.Faint.Render("waiting")
+		return "waiting"
 	case e.Stopped:
-		return style.Faint.Render("stopped")
+		return "stopped"
+	case e.Err != "":
+		return "ERR"
 	}
-	if e.Err != "" {
-		return style.Failure.Render("ERR")
-	}
-	return statusStyle(e.Status).Render(fmt.Sprintf("%d", e.Status))
+	return strconv.Itoa(e.Status)
 }
 
 // statusStyle returns the color treatment for an HTTP status class: green for

@@ -243,15 +243,15 @@ type queryResultMsg struct {
 	gen     int    // request generation, to drop a response superseded by a
 	// newer query submission or rerun against the same store/model
 	logged bool // a request for this answer was in the API log when it came
-	title string
-	lines []string
-	ok    bool
-	badge bool
-	err   error
-	ms    int64     // latency of the query, from command build to result
-	vals  [3]string // the three field values the query ran with, in form order
-	mode  string    // mode the query ran under (from queryModes)
-	qctx  queryCtx  // ABAC context + contextual tuples the query ran with (for history rerun)
+	title  string
+	lines  []string
+	ok     bool
+	badge  bool
+	err    error
+	ms     int64     // latency of the query, from command build to result
+	vals   [3]string // the three field values the query ran with, in form order
+	mode   string    // mode the query ran under (from queryModes)
+	qctx   queryCtx  // ABAC context + contextual tuples the query ran with (for history rerun)
 	// What grants an allowed check, kept with its verdict.
 	path    *accessPath
 	finding bool // the search for it is running

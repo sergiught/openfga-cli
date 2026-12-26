@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/apilog"
 )
@@ -42,4 +43,22 @@ func TestAPILogRequestLeavingTheFilterIsNotEvicted(t *testing.T) {
 	m = nm.(Model)
 	assert.False(t, m.apiLogGone)
 	assert.NotContains(t, seen(m), "has left the log")
+}
+
+// The list is worked out once for a log and a filter, not at every call.
+func TestAPILogListIsWorkedOutOncePerChange(t *testing.T) {
+	m := logged(t, 150, 42, request("GET", "/stores", 200), request("POST", "/stores/1/check", 200))
+	m = keyed(t, m, "/", "s", "t", "o", "r", "e", "s", "enter")
+	a := m.apiLogEntries()
+	seen(m)
+	b := m.apiLogEntries()
+	require.Len(t, a, 2)
+	assert.Same(t, &a[0], &b[0])
+
+	m.recorder.Add(request("GET", "/stores/2", 200))
+	assert.Len(t, m.apiLogEntries(), 3)
+	m.setAPILogFilter("check")
+	assert.Len(t, m.apiLogEntries(), 1)
+	m.recorder.Start(request("POST", "/stores/1/check", 0))
+	assert.Len(t, m.apiLogEntries(), 2)
 }

@@ -20,7 +20,7 @@ func apiLogActions() []action {
 	return append(detailRow()[:2], []action{
 		detailTab,
 		{key: "y", label: "copy", title: "Copy as curl", name: "Copy the request as curl", words: "clipboard yank", help: [2]string{"y", "copy the request as a curl command"}, on: onSelected, at: inPanel},
-		{key: "/", label: "filter", name: "Filter the requests", words: "search find", help: [2]string{"/", "filter by method, path and status; esc clears"}, when: func(m Model) bool { return m.recorder != nil && len(m.recorder.All()) > 0 }},
+		{key: "/", label: "filter", name: "Filter the requests", words: "search find", help: [2]string{"/", "filter by method, path and status; esc clears"}, when: func(m Model) bool { return m.recorder != nil && m.recorder.Held() > 0 }},
 		moveRows("↑↓ / j k", "select request"),
 		moveRows("pgup/pgdn g/G home/end", "page / jump the list"),
 		{key: "tab", label: "section", name: "Next detail section", words: "headers body request response", help: [2]string{"tab / shift+tab", "cycle detail section"}, panelKey: true, on: onSelected, when: Model.panelShown},
