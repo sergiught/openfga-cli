@@ -165,9 +165,6 @@ func unionRule(m *Model, l *Lattice, id string, droppable func(Term) bool) []Fin
 					idx := i
 					proof := fmt.Sprintf("%s#%s ⊆ %s#%s", typ, termString(terms[i]), typ, termString(terms[j]))
 					reason := fmt.Sprintf("%s, so 'or %s' adds nothing.", implied(terms[i], terms[j]), termString(terms[i]))
-					if terms[j].Direct != "" {
-						reason = fmt.Sprintf("The direct assignments already include everyone 'or %s' adds.", termString(terms[i]))
-					}
 					f, good := newFinding(m, id, typ, rel, reason, proof, func(mm *Model) { dropOperand(mm, typ, rel, idx) })
 					if good && l.admit != nil && !l.admit(f) {
 						continue // rejected: try the next candidate
