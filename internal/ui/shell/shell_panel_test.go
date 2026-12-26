@@ -586,7 +586,8 @@ func TestPanelMenuAndDialogFitTheWindow(t *testing.T) {
 	}
 }
 
-// Only one title has the focused colour: the panel's while it has the keys.
+// The main title gives up the focused colour while the panel has the keys. At
+// rest it has it, as the panel's title does.
 func TestAFocusedPanelTakesTheTitleColour(t *testing.T) {
 	t.Cleanup(func() { style.Apply(theme.Default()) })
 	mono, ok := theme.Get("mono")
