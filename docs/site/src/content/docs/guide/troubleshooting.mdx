@@ -37,6 +37,14 @@ DEBU ofga: resolved configuration profile=default api_url=http://localhost:8080 
 <   {"allowed":true}
 ```
 
+A request the server turns away with `429`, or one that never reached it, is
+sent again by itself. After a server error or a cut connection only reads are:
+a write may already have arrived, so check before you run it again.
+
+An API URL, or an OAuth token URL, with a raw `@` in its path or query is
+refused; write it as `%40`. In a password, `/`, `?`, `#`, `@` and spaces are
+`%2F`, `%3F`, `%23`, `%40` and `%20`.
+
 This answers the questions a one-line error cannot: which profile and store the
 command actually resolved to, whether a retry happened and how many, whether
 time was spent in the network or in the server, and exactly what the server was
