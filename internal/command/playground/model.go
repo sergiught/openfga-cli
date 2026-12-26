@@ -284,6 +284,9 @@ type Model struct {
 	reqCtx    context.Context
 	reqCancel context.CancelFunc
 
+	// What belongs to the open store is in there, to be replaced as a whole.
+	storeState
+
 	recorder      *apilog.Recorder
 	apiLogSel     int      // selection index into Snapshot, 0 = newest (top)
 	apiLogSeen    []uint64 // the listed requests, newest first, when apiLogSel was last brought up to date
@@ -307,15 +310,6 @@ type Model struct {
 	lastInput     time.Time
 	ambientPaused bool
 
-	storeID       string
-	storeName     string
-	modelID       string
-	modelIsLatest bool // current model is the store's newest
-	modelIsOlder  bool // the store named a newer one when it was loaded
-	// modelFollows is whether the version on screen was the latest when it was
-	// loaded, so a reload moves on to a newer one. A list read since then does
-	// not change it: seeing a newer version is not choosing the old one.
-	modelFollows   bool
 	modelReloadGen int // the modelGen of the last reload asked for
 	profile        string
 	apiURL         string
@@ -395,9 +389,6 @@ type Model struct {
 	spinnerRunning bool
 	status         string
 	mutationStatus string
-	// storeGone is set when somebody else deleted the open store, until another
-	// is picked.
-	storeGone bool
 	// deletedOpen is set when the open store was deleted here, until the list
 	// says which one is open instead.
 	deletedOpen bool
@@ -416,47 +407,15 @@ type Model struct {
 	hintDue    bool
 	hintNotice string
 
-	storeCreating     bool
-	storeDeleting     bool
-	modelApplying     bool
-	tupleMutating     bool
-	assertionsWriting bool
-	// pendingTupleSelect/pendingAssertionSelect hold the id of a row just written,
-	// so the reload that follows re-selects it instead of jumping to the top.
-	pendingTupleSelect     string
-	pendingAssertionSelect string
-	queryPendingGen        int
-	// queryReq is the question out, querySince when it was sent and
-	// queryPendingOne that it is a single request.
-	queryReq         context.Context
-	queryCancel      context.CancelFunc
-	querySince       time.Time
-	queryPendingOne  bool
+	storeCreating    bool
+	storeDeleting    bool
 	storeCreateGen   int
 	storeDeleteGen   int
 	modelApplyGen    int
-	review           *applyReview // shown before a write, nil with none
-	assertReread     string       // model whose assertions are read as it opens
-	reviewedWrite    bool         // the model being written was looked at first
 	tupleMutationGen int
-	// tupleDraft is what the user submitted in the Write Tuple form, and
-	// tupleDraftSection the section they were in: a failed write reopens the
-	// form with these, unless they have moved on.
-	tupleDraft        []string
-	tupleDraftSection section
-	// reask is the denied check the Write Tuple form was opened from.
-	reask *queryResultMsg
-	// lastWritten is the tuple last written from the form, to start the next
-	// one from.
-	lastWritten *openfga.TupleKey
-	// The same for the create-store form.
+	// What the create-store form held, for a failed create to reopen it with.
 	storeDraft        []string
 	storeDraftSection section
-	// assertDraft is the same for the assertion form, and assertDraftOf the
-	// assertion it was editing, nil for a new one.
-	assertDraft       []string
-	assertDraftOf     *openfga.Assertion
-	assertDraftAsNew  bool
 	assertionWriteGen int
 
 	toasts toast.Model
@@ -534,8 +493,9 @@ type Model struct {
 	// These record that the list, or the model, has landed at least once for
 	// this connection/store. They tell loaded-and-empty from not loaded: a
 	// sidebar count of 0 from none, and a set or a model that may be written
-	// from one that would replace what was never read.
-	storesLoaded, tuplesLoaded, changesLoaded, assertionsLoaded, modelLoaded bool
+	// from one that would replace what was never read. The others are in
+	// storeState.
+	storesLoaded bool
 
 	storesList *uilist.List
 	// confirm holds the destructive action awaiting a confirmation modal, or nil
@@ -543,119 +503,45 @@ type Model struct {
 	// assertion, profile) so they all confirm the same way.
 	confirm *confirmAction
 
-	tuples       []openfga.Tuple
-	tuplesList   *uilist.List
-	tuplesCapped bool         // more tuples exist than are shown (hit the display cap)
-	tupleFilters tupleFilters // server-side /read filter; see the type
+	tuplesList *uilist.List
 
-	models       []openfga.AuthorizationModel
-	modelsList   *uilist.List
-	modelPicking bool
-	modelsCapped bool // the picker lists only the newest modelsDisplayCap
+	modelsList *uilist.List
 
-	graph   fga.Graph
 	graphVP viewport.Model
 	// graphView selects the model pane renderer: 0 = node-link diagram,
 	// 1 = weighted graph. Toggled with `v`.
 	graphView int
-	// graphSel is the selected diagram card's type ("" when nothing is
-	// selected, i.e. a small model with no relations); graphExpanded lists the
-	// cards showing their relation detail; graphBounds are the cards of the last
-	// diagram render.
-	graphSel      string
-	graphExpanded map[string]bool
-	graphBounds   []fga.CardBounds
-	// graphHeader is the active view's legend, split off the render and
-	// pinned above the graph viewport so scrolling never hides it.
-	graphHeader string
-	// graphDetailRows is the height of the definition under the diagram, 0
-	// with none; graphDetailTop is its first line in view, and graphDetailOf
-	// the type that was scrolled.
-	graphDetailRows, graphDetailTop int
-	// graphTop is the pane row the diagram starts on while graphHeld, which is
-	// from a card opening or closing until the next model or window size.
-	graphTop      int
-	graphHeld     bool
-	graphDetailOf string
 	// graphCache keeps the routed diagram so moving the selection redraws
 	// without re-routing edges. A pointer, so Model copies share it.
 	graphCache *fga.DiagramCache
-	// graphStale says the model on hand is not laid out yet: that waits for the
-	// Model section to show it. graphLaying is the layout under way off the
-	// loop, zero for none.
-	graphStale  bool
-	graphLaying layoutKey
-	// graphWant is what a large model should look like while its old layout is
-	// still drawn; nil when the picture is the right one.
-	graphWant *fga.DiagramOptions
-	// graphAwaited says a layout of the graph on show is wanted, and graphWaits
-	// counts those waits, so that only the current one can put up its note.
-	// graphReveal is where the person was when E asked for a layout, so that
-	// the selected card is shown when that lands.
-	graphReveal  graphPlace
-	graphAwaited bool
-	graphWaits   int
+	// graphWaits counts the waits for a layout, so that only the current one
+	// can put up its note. It outlives a store: a late timer must not match.
+	graphWaits int
 	// definition keeps the drawn definition between frames.
 	definition *definitionCache
-	// graphFocusEdges draws only the selected card's edges; large models
-	// start with it on, `a` toggles it.
-	graphFocusEdges bool
 
 	// graph viewport spring scrolling: the clock's "graph" spring holds the
 	// animated (fractional) scroll offset and eases toward graphTarget.
 	graphTarget float64
 
-	changesKind feedKind // how the loaded changes relate to the whole history
-	// changesStale is set after a tuple mutation invalidates the changes data
-	// so onEnterSection's lazy load re-fires next time the tab is opened, even
-	// when len(changes) == 0 would otherwise be ambiguous (never loaded vs.
-	// loaded-and-genuinely-empty).
-	changesStale bool
-	// changesLoading is the generation of the changes search in flight, 0 for
-	// none: bumping changesGen leaves it behind. changesCtx is that search's
-	// own context, so replacing it stops it spending requests.
-	changesLoading int
-	changesCtx     context.Context
-	changesCancel  context.CancelFunc
 	// overviews caches what was read about each store. overviewFor is the store
 	// being shown, and overviewSeq tells its pause from an older one.
 	overviews      map[string]*storeOverview
 	overviewFor    string
 	overviewSeq    int
 	overviewCancel context.CancelFunc
-	// objects caches the tuples read on each object of the open store.
-	// objectFor is the object on screen, and objectGen tells its pause and load
-	// from older ones.
-	objects      map[string]*objectTuples
-	objectFor    string
-	objectGen    int
-	objectCancel context.CancelFunc
+	objectGen      int
 	// changesDrawn is when the Changes rows, which spell out each change's age,
 	// were last built, and storesDrawn the Stores rows; changeAgesTicking is
 	// whether a timer will rebuild the ones on screen.
 	changesDrawn      time.Time
 	storesDrawn       time.Time
 	changeAgesTicking bool
-	changes           []openfga.TupleChange
 	changesList       *uilist.List
 
-	assertions     []openfga.Assertion
 	assertionsList *uilist.List
-	assertResults  []assertResult
-	assertSummary  string
-	assertModelID  string
-	verdictsGen    int // the assertion load that keeps the verdicts on screen
-	// prevSet is what the model version before the one in prevKey asserts.
-	prevKey string
-	prevSet []openfga.Assertion
-	// assertOrder is the assertion set as last written. The server hands the set
-	// back in its own order; the list keeps this one, so a new assertion stays at
-	// the end where it was added.
-	assertOrder []openfga.Assertion
-	// assertOrderNext is the set an in-flight write carries; it becomes assertOrder
-	// only once the write succeeds, so a failed write leaves the order alone.
-	assertOrderNext []openfga.Assertion
-	formErr         string // form-validation / write error, shown in a modal for every form
+	verdictsGen    int    // the assertion load that keeps the verdicts on screen
+	formErr        string // form-validation / write error, shown in a modal for every form
 
 	// query
 	qmode        int
@@ -666,45 +552,17 @@ type Model struct {
 	// back on restores what was typed.
 	qCtxJSON, qCtxTuples string
 	editing              bool // a form (query or takeover) is capturing keys
-	hasResult            bool
-	// modeKept holds each query mode's last result while another mode is shown,
-	// indexed like queryModes; result and hasResult are the current mode's.
-	modeKept [4]keptResult
-	// answersDropped says a tuple change took the answers away, until the next
-	// one lands.
-	answersDropped bool
-	// qmem remembers the query form's values by field label across mode
-	// switches, so a value whose label the intermediate mode lacks survives.
-	qmem   map[string]string
-	result queryResultMsg
 	// The one running search for a check's path; pathGen drops late answers.
 	pathCancel context.CancelFunc
 	pathGen    int
 	// The one running Why; resGen drops late answers.
 	whyCancel context.CancelFunc
-	history   []histEntry // rerunnable results, newest first, capped at 5
 
 	// check resolution tree (Expand), shown over the query result
-	resVP   viewport.Model
-	resTree *fga.ResNode
-	showRes bool
-	// resFromAssert marks a tree opened by Assertions `w`; closing it returns
-	// to Assertions (the row selection is untouched). assertExplain lets the
-	// matching assertOneMsg write m.result, which an inline run never does.
-	resFromAssert bool
-	// resTyped says the tree was asked for from a query field, so closing it
-	// goes back to typing.
-	resTyped bool
+	resVP viewport.Model
 	// qbtn is the button under the query that has the keys, "" for the fields.
-	qbtn string
-	// tryAt is the offered question picked with up and down, from 1; 0 is none.
-	tryAt int
-	// fromTuple says the question was asked with c in Tuples, so esc goes back.
-	fromTuple     bool
-	assertExplain bool
-	resPathOnly   bool   // collapse to just the granting branch (ACL path) vs full tree
-	resCut        bool   // not every branch of resTree was checked
-	resFocus      [2]int // columns of the tree's box that shows why, 0 0 for none
+	qbtn        string
+	resPathOnly bool // collapse to just the granting branch (ACL path) vs full tree
 
 	// full-panel form takeover
 	formKind      formKind
@@ -726,13 +584,7 @@ type Model struct {
 
 	pal *palette // open, nil when not
 
-	historyPicking bool
-	historyList    *uilist.List
-	// historyShown is what the open picker's rows were built from. pushHistory
-	// prepends, so a result landing while the picker is open renumbers m.history
-	// under rows the user is already reading; rerunning against this snapshot
-	// keeps "the row I picked" and "the query that ran" the same thing.
-	historyShown []histEntry
+	historyList *uilist.List
 
 	// helpOpen shows the ? keybinding overlay.
 	helpOpen bool
@@ -758,18 +610,8 @@ type Model struct {
 	lastEditorDSL  string // last DSL value diagnostics were computed for
 	editorDiagRev  uint64 // editor revision diagnostics were last refreshed at
 	editorApplyRev uint64 // editor revision last sent to the server
-	modelDSL       string // DSL of the currently-loaded model, for edit pre-fill
 	opt            optimizer
 
-	// Assertions: the run whose answer is awaited, 0 with none, and the row it
-	// is for, -1 for all of them.
-	assertRunGen, assertRunIdx int
-	// Tuples: the last deleted tuple, for u to write back; where each loaded
-	// tuple is; and what the table's columns and ages were built from.
-	deletedTuple    *openfga.TupleKey
-	tupleIndex      map[string]int
-	tupleNameWidths [3]int
-	tuplesDrawn     time.Time
 	// API Logs.
 	apiLogTop     int             // the newest-first place of the list's first row
 	apiLogBody    *apiLogRendered // the body the panel last coloured and wrapped
@@ -786,9 +628,7 @@ type Model struct {
 	// The results index of the frame being drawn.
 	drawnResults map[string][]modeltest.TestResult
 
-	// Tuple Queries: the first of the recent questions in view.
-	recentTop int
-	answers   *answerCache // the last list laid out
+	answers *answerCache // the last list laid out
 }
 
 // workbench is the Tests-section state for a seeded `model test --playground`
@@ -913,8 +753,7 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 		apiLogTab:     apiLogTabRespBody,
 		version:       cli.Version,
 		server:        version.Server(),
-		storeID:       storeID,
-		modelID:       modelID,
+		storeState:    storeState{storeID: storeID, modelID: modelID},
 		profile:       profile,
 		apiURL:        apiURL,
 		graphCache:    &fga.DiagramCache{},
