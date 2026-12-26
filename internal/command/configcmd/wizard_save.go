@@ -3,6 +3,7 @@ package configcmd
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -48,9 +49,21 @@ func (m *wizardModel) spareable() (*config.SecretStoreError, bool) {
 	return refused, ok
 }
 
+// blocked is the secret written in another profile that stops every save here:
+// without a keyring ofga can't move it out of the file.
+func (m *wizardModel) blocked() (*config.SecretStoreError, bool) {
+	var refused *config.SecretStoreError
+	_, ours := m.spareable()
+	ok := !ours && errors.As(m.saveErr, &refused) && refused.Unavailable
+	return refused, ok
+}
+
 // afterRefusal takes a key while the save's failure is on screen.
 func (m *wizardModel) afterRefusal(key string) tea.Cmd {
 	refused, ok := m.spareable()
+	if _, stuck := m.blocked(); stuck && (key == "t" || key == "enter") {
+		return nil
+	}
 	switch key {
 	case "tab", "shift+tab", "left", "right":
 		m.spare = ok && !m.spare
@@ -80,6 +93,9 @@ func (m *wizardModel) afterRefusal(key string) tea.Cmd {
 }
 
 func (m *wizardModel) refusalButtons() []widget.Button {
+	if _, stuck := m.blocked(); stuck {
+		return []widget.Button{{Label: "Back", Key: "esc"}, {Label: "Quit", Key: "ctrl+c"}}
+	}
 	bs := []widget.Button{
 		{Label: "Back", Key: "esc"},
 		{Label: "Try again", Key: "t", Main: !m.spare, Focused: !m.spare},
@@ -91,6 +107,9 @@ func (m *wizardModel) refusalButtons() []widget.Button {
 }
 
 func (m *wizardModel) refusalKeys(hint func(key, label string) string) []string {
+	if _, stuck := m.blocked(); stuck {
+		return []string{hint("esc", "back"), hint("ctrl+c", "quit")}
+	}
 	keys := []string{hint("t", "try again"), hint("esc", "back")}
 	if _, ok := m.spareable(); ok {
 		keys = append([]string{hint("s", "save without")}, keys...)
@@ -104,6 +123,9 @@ func (m *wizardModel) refusalBody(cw, rows int) string {
 	cw = max(cw, 1)
 	text := lipgloss.NewStyle().Foreground(style.Muted).Width(cw)
 	head := style.Failure.Render("✗ Not saved")
+	if other, stuck := m.blocked(); stuck {
+		return head + "\n" + blockedText(other, text, rows-1)
+	}
 	refused, ok := m.spareable()
 	if !ok {
 		// The heading already says that saving is what failed.
@@ -138,4 +160,17 @@ func (m *wizardModel) refusalBody(cw, rows int) string {
 		lines = append(lines, "or "+words.env)
 	}
 	return clampRows(text.Render(strings.Join(lines, "\n")), rows)
+}
+
+// blockedText says which profile holds the secret, and what to do about it.
+func blockedText(e *config.SecretStoreError, text lipgloss.Style, rows int) string {
+	profile, name := style.SanitizeTerminal(e.Profile), secretWords[e.Field].name
+	full := text.Render(fmt.Sprintf("Profile %q has its %s written in %s, and without an OS keyring "+
+		"ofga can't rewrite that file.\n\nTake that line out of the file, or run ofga init where there is a keyring.",
+		profile, name, style.SanitizeTerminal(e.Path)))
+	if lipgloss.Height(full) <= rows {
+		return full
+	}
+	return clampRows(text.Render(fmt.Sprintf("Profile %q has its %s in the config file. "+
+		"Take it out, or run where a keyring is.", profile, name)), rows)
 }

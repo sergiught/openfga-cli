@@ -1,6 +1,7 @@
 package configcmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -313,6 +314,14 @@ func saveInit(cmd *cobra.Command, c *cli.CLI, name string, v wizardValues) error
 				_ = c.Config.Remove(name)
 			}
 			c.Config.Active = previousActive
+			// Which profile was refused first is chance, and one that is not
+			// being set up leaves nothing here to choose.
+			var refused *config.SecretStoreError
+			if errors.As(err, &refused) && refused.Unavailable {
+				if other := c.Config.SecretElsewhere(name); other != nil {
+					return other
+				}
+			}
 			return err
 		}
 		return savedError{err}

@@ -1,10 +1,17 @@
 package config
 
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
 // SecretStoreError is a save refused because the OS keyring did not take a
 // secret. Nothing was written.
 type SecretStoreError struct {
 	Profile, Field      string
-	Unavailable, Locked bool // neither: it failed for a reason only the cause gives
+	Path                string // the config file that could not be written
+	Unavailable, Locked bool   // neither: it failed for a reason only the cause gives
 	err                 error
 }
 
@@ -35,4 +42,23 @@ func (a Auth) KeepingStored(old Auth, field string) Auth {
 		}
 	}
 	return a
+}
+
+// SecretElsewhere is a secret written in a profile other than except, which
+// keeps a save without a keyring from succeeding whatever except holds. It is
+// nil when there is none.
+func (c *Config) SecretElsewhere(except string) *SecretStoreError {
+	for _, name := range slices.Sorted(maps.Keys(c.Profiles)) {
+		if name == except {
+			continue
+		}
+		a := c.Profiles[name].Auth
+		for _, sf := range a.secretFields() {
+			if *sf.ptr != "" && *sf.ptr != keyringSentinel {
+				return &SecretStoreError{Path: c.path, Profile: name, Field: sf.name, Unavailable: true,
+					err: fmt.Errorf("profile %q has a %s written in %s and there is no OS keyring", name, sf.name, c.path)}
+			}
+		}
+	}
+	return nil
 }

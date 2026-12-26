@@ -20,11 +20,16 @@ import (
 
 // typedSecret is a new profile's Review after a client secret was typed, saving
 // as init does.
-func typedSecret(t *testing.T, keyringErr error) (*wizardModel, string) {
+func typedSecret(t *testing.T, keyringErr error, file ...string) (*wizardModel, string) {
 	t.Helper()
 	keyring.MockInitWithError(keyringErr)
 	t.Cleanup(keyring.MockInit)
 	path := configtest.Isolate(t)
+	if len(file) > 0 {
+		if err := os.WriteFile(path, []byte(file[0]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
@@ -200,5 +205,45 @@ func TestWizardCutsALongFailureWithAnEllipsis(t *testing.T) {
 	view := drawn(m)
 	if strings.Contains(view, "save config") || !strings.Contains(view, "…") || !strings.Contains(view, "write config file") {
 		t.Fatalf("cut badly:\n%s", view)
+	}
+}
+
+// Saving moves every profile's secret into the keyring, so without one a secret
+// written in another profile stops it, whatever this setup leaves out.
+func TestWizardNamesTheProfileThatStopsTheSave(t *testing.T) {
+	const file = "active = \"old\"\n\n[profiles.old]\napi_url = \"http://old:8080\"\n\n" +
+		"[profiles.old.auth]\nmethod = \"api_token\"\ntoken = \"plain\"\n"
+	for _, sz := range [][2]int{{100, 30}, {44, 16}} {
+		m, path := typedSecret(t, io.ErrClosedPipe, file)
+		m.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+		m.Update(key("enter"))
+		view := flat(m)
+		wants := []string{"Profile \"old\"", "API token", "Quit", "Back"}
+		if sz[0] == 100 {
+			wants = append(wants, "Take that line out of the file", "where there is a keyring")
+			if !strings.Contains(strings.ReplaceAll(view, " ", ""), "config.toml") {
+				t.Errorf("no file:\n%s", drawn(m))
+			}
+		} else {
+			wants = append(wants, "Take it out", "where a keyring is")
+		}
+		for _, want := range wants {
+			if !strings.Contains(view, want) {
+				t.Errorf("%dx%d: no %q:\n%s", sz[0], sz[1], want, drawn(m))
+			}
+		}
+		if strings.Contains(view, "Try again") || strings.Contains(view, "but the secret") {
+			t.Errorf("%dx%d: offers what can't work:\n%s", sz[0], sz[1], drawn(m))
+		}
+		if _, cmd := m.Update(key("enter")); cmd != nil || m.done {
+			t.Error("enter did something")
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != file {
+			t.Fatalf("file changed: %v\n%s", err, got)
+		}
+		press(t, m, "key:ctrl+c")
+		if !m.cancelled {
+			t.Error("Quit does not quit")
+		}
 	}
 }

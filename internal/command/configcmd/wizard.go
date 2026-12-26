@@ -363,6 +363,7 @@ var pressKeys = map[string]tea.KeyPressMsg{
 	"s":      {Code: 's', Text: "s"},
 	"t":      {Code: 't', Text: "t"},
 	"ctrl+s": {Code: 's', Mod: tea.ModCtrl},
+	"ctrl+c": {Code: 'c', Mod: tea.ModCtrl},
 	"/":      {Code: '/', Text: "/"},
 	"y":      {Code: 'y', Text: "y"},
 	"n":      {Code: 'n', Text: "n"},

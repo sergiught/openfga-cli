@@ -625,7 +625,7 @@ func (c *Config) writeLocked() error {
 				continue
 			}
 			if !secretsAvailable() {
-				return fail(&SecretStoreError{Profile: name, Field: sf.name, Unavailable: true,
+				return fail(&SecretStoreError{Path: c.path, Profile: name, Field: sf.name, Unavailable: true,
 					err: fmt.Errorf("cannot store %s for profile %q securely: the OS keyring is unavailable. "+
 						"Use the matching process-scoped --auth-*-file flag instead, "+
 						"or use key_file for private_key_jwt", sf.name, name)})
@@ -633,12 +633,12 @@ func (c *Config) writeLocked() error {
 			old, getErr := scopedSecretGet(c.path, name, sf.name)
 			hadOld := getErr == nil
 			if getErr != nil && !errors.Is(getErr, keyring.ErrNotFound) {
-				return fail(&SecretStoreError{Profile: name, Field: sf.name, Locked: keyringLocked(getErr),
+				return fail(&SecretStoreError{Path: c.path, Profile: name, Field: sf.name, Locked: keyringLocked(getErr),
 					err: fmt.Errorf("read existing %s for profile %q from keyring: %w", sf.name, name, getErr)})
 			}
 			original := *sf.ptr
 			if err := scopedSecretSet(c.path, name, sf.name, *sf.ptr); err != nil {
-				return fail(&SecretStoreError{Profile: name, Field: sf.name, Locked: keyringLocked(err),
+				return fail(&SecretStoreError{Path: c.path, Profile: name, Field: sf.name, Locked: keyringLocked(err),
 					err: secretStoreError(sf.name, name, err)})
 			}
 			staged = append(staged, stagedSecret{
