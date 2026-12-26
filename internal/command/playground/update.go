@@ -1714,6 +1714,12 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	}
 	// While a list is filtering, route everything to it.
 	if lst := m.activeList(); lst != nil && lst.SettingFilter() {
+		// bubbles drops a find with no hit on enter. In a cut list it stays,
+		// so that "f" can ask the server for what was not loaded.
+		if msg.String() == "enter" && m.section == secTuples && m.cutFindMissed() {
+			lst.KeepFilter()
+			return m, nil
+		}
 		cmd := lst.Update(msg)
 		return m, cmd
 	}

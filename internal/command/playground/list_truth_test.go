@@ -144,8 +144,24 @@ func TestFilterWithNoHitInACutListSaysWhereElseToLook(t *testing.T) {
 			m, _ = send(t, m, msg)
 		}
 	}
-	if view := plainView(m); !strings.Contains(view, "Not in the first 500: f asks the server") {
-		t.Errorf("view:\n%s", view)
+	says := func(want string) {
+		t.Helper()
+		if view := plainView(m); !strings.Contains(view, want) {
+			t.Fatalf("view does not say %q:\n%s", want, view)
+		}
+	}
+	// The keys it names, pressed as it names them.
+	says("Not in the first 500: enter, then f asks the server")
+	m = press(t, m, "enter")
+	says("Not in the first 500: f asks the server")
+	m = press(t, m, "f")
+	if m.formKind != formTupleFilter {
+		t.Fatalf("f did not open the server filter: form %v", m.formKind)
+	}
+	m = press(t, m, "esc") // the form
+	m = press(t, m, "esc") // the find
+	if m.tuplesList.Model.FilterValue() != "" || len(m.tuplesList.Model.VisibleItems()) != tuplesDisplayCap {
+		t.Errorf("esc did not clear the find: %q", m.tuplesList.Model.FilterValue())
 	}
 }
 

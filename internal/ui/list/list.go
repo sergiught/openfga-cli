@@ -398,6 +398,13 @@ func (l *List) ResetFilter() {
 	l.nameFilter()
 }
 
+// KeepFilter accepts the "/" filter being typed even when it matches nothing,
+// which enter would otherwise drop.
+func (l *List) KeepFilter() {
+	l.Model.SetFilterState(list.FilterApplied)
+	l.nameFilter()
+}
+
 // SetFilterPlaceholder sets the example text shown inside the "/" filter input
 // before the user types anything, hinting at what can be matched.
 func (l *List) SetFilterPlaceholder(ph string) {
