@@ -228,8 +228,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m2.healQuiet = false
 	if healed {
 		// What fails while healing waits for a failure of its own, or it would
-		// be read again after every later success.
-		m2.outage, m2.healDue = outage, false
+		// be read again after every later success. A server that is gone again,
+		// or still warming up, is a new outage.
+		m2.outage, m2.healDue = outage || serverAway(m2.loadErr[healSec]), false
 	} else if m2.healDue {
 		m2.healDue, m2.outage = false, false
 		cmd = tea.Batch(cmd, m2.heal())

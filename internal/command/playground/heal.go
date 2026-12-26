@@ -1,13 +1,30 @@
 package playground
 
 import (
+	"errors"
+	"net/http"
+
 	tea "charm.land/bubbletea/v2"
+	"github.com/sergiught/go-openfga/openfga"
 )
 
 // outageErr reports a failure that the server's recovery may put right: not the
 // request's own fault, and not a list the profile has no right to.
 func outageErr(err error) bool {
 	return err != nil && !isCallersMistake(err) && !isForbiddenErr(err) && !staleCancel(err) && err != errStopped
+}
+
+// serverAway reports a failure to reach the server, or to get an answer from
+// behind the gateway in front of it.
+func serverAway(err error) bool {
+	var apiErr *openfga.ErrorResponse
+	if errors.As(err, &apiErr) {
+		switch apiErr.StatusCode() {
+		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return true
+		}
+	}
+	return isConnErr(err) || cutShort(err)
 }
 
 // healAnswer reports the answer to a load that heal sent, and whose it is. It
