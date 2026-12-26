@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/client"
 	"github.com/sergiught/openfga-cli/internal/clierr"
@@ -454,13 +455,12 @@ func oauthAutoSwitchNotice(a config.Auth, key string) string {
 func (c *Command) newServerNotice(name string, was, is config.Profile) string {
 	from, _ := server(was.APIURL)
 	to, host := server(is.APIURL)
-	if from == to {
+	// With no host to name, nothing can be sent there yet.
+	if from == to || host == "" {
 		return ""
 	}
-	flag := ""
-	if name != c.cli.Config.Active {
-		flag = " --profile " + name
-	}
+	// Always named: OPENFGA_PROFILE may pick another profile than the active one.
+	flag := " --profile " + cli.ShellWord(name)
 	var kept, remove []string
 	if a := is.Auth; a.Method != "" && a.Method != config.AuthNone {
 		what := "the sign-in (" + authName(a) + ")"
@@ -481,11 +481,12 @@ func (c *Command) newServerNotice(name string, was, is config.Profile) string {
 		name, strings.Join(kept, " and "), style.SanitizeTerminal(host), strings.Join(remove, " and "))
 }
 
-// server is what tells one server from another, and the host to call it by.
+// server is what tells one server from another, and the host to call it by:
+// "" for an address that can't be read, any part of which may be a password.
 func server(apiURL string) (id, host string) {
 	u, err := url.Parse(cmp.Or(apiURL, config.DefaultAPIURL))
-	if err != nil {
-		return apiURL, apiURL
+	if err != nil || apilog.UnreadableUserinfo(apiURL) {
+		return apiURL, ""
 	}
 	port := u.Port()
 	if port == "" {
