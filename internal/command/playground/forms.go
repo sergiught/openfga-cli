@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"errors"
 	"image/color"
 	"slices"
 	"sort"
@@ -310,6 +311,16 @@ func buildWriteTupleForm(w int, g fga.Graph) *field.Form {
 		)
 	}
 	f := field.NewForm(fields...)
+	if g.HasConditions() {
+		// Said at the Condition field, where it is put right.
+		fields[3].WithSubmitCheck(func(name string) error {
+			_, err := parseCondition(name, f.Values()[4])
+			if errors.Is(err, errContextWithoutCondition) {
+				return err
+			}
+			return nil
+		})
+	}
 	f.SetWidth(w)
 	f.SetRow(30, 20, 32) // user, relation and object, side by side when wide
 	f.SetName("form")

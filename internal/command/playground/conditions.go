@@ -2,6 +2,7 @@ package playground
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -129,11 +130,18 @@ func formatContextJSON(m map[string]any) string {
 	return string(b)
 }
 
+var errContextWithoutCondition = errors.New("This context needs a condition: pick one, or empty the context")
+
 // parseCondition builds a tuple's ABAC condition from a name and optional JSON
-// context. An empty name yields nil (an unconditioned tuple).
+// context. No name and no context yields nil (an unconditioned tuple). A
+// context without a name is refused: dropping it would write a tuple that was
+// meant to be limited as one that always holds.
 func parseCondition(name, contextJSON string) (*openfga.RelationshipCondition, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
+		if strings.TrimSpace(contextJSON) != "" {
+			return nil, errContextWithoutCondition
+		}
 		return nil, nil
 	}
 	ctx, err := parseContextJSON(contextJSON)
