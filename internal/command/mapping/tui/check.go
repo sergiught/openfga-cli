@@ -365,7 +365,7 @@ func (c *checkView) empty() string {
 	if c.model == "" {
 		return muted.Render("– No model: only mapper's checks ran (m to choose one).")
 	}
-	return "✓ No problems.\n" + muted.Render("mapper accepts the mapping\n"+
+	return style.AllowedBadge.Render(icons.I().Check+" NO PROBLEMS") + "\n" + muted.Render("mapper accepts the mapping\n"+
 		"every type and relation it names is in "+style.SanitizeTerminal(c.model))
 }
 

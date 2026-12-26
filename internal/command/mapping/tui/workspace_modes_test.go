@@ -318,7 +318,7 @@ rules:
 `)
 	h.resize(100, 30)
 	h.press("2")
-	if v := h.view(); h.w.active != paneCheck || strings.Contains(v, "No problems") ||
+	if v := h.view(); h.w.active != paneCheck || strings.Contains(v, "NO PROBLEMS") ||
 		!strings.Contains(v, `object "nope" is not type:id`) {
 		t.Fatalf("Check does not report the object:\n%s", v)
 	}

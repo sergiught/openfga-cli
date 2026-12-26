@@ -50,3 +50,12 @@ func TestASaveThatRelaysAHandWrittenFileSaysSoOnce(t *testing.T) {
 		t.Errorf("the second save says it again:\n%s", h.view())
 	}
 }
+
+func TestApplySaysWhatItDoesAndItsKey(t *testing.T) {
+	h := loadedWs(t, explainSrc)
+	c := newApplyView(h.w.sess, t.TempDir())
+	c.setSamples(mapping.Events(&h.w.doc))
+	if v := plain(c.View(80, 20)); !strings.Contains(v, "p plans the writes to the store, and asks first") {
+		t.Errorf("Apply does not say what p does:\n%s", v)
+	}
+}
