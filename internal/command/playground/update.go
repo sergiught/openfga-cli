@@ -945,7 +945,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if msg.copying && !storeNotFound(msg.err) { // the dialog's words, in a toast
 					return m, tea.Batch(m.toasts.Push(toast.Error, said), gone)
 				}
-				return m, tea.Batch(m.toastErr("assertions", msg.err), gone) // a dialog would take the filter's keys
+				return m, tea.Batch(m.toastWriteErr("assertions", msg.err), gone) // a dialog would take the filter's keys
 			}
 			m.setFormErr(said)
 			return m, gone
@@ -1001,7 +1001,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.assertionsWriting = false
 		m.mutationStatus = ""
 		if msg.err != nil {
-			return m, m.toastErr("save assertion", msg.err)
+			return m, m.toastWriteErr("save assertion", msg.err)
 		}
 		m.heard(nil)
 		if msg.same {
@@ -1100,7 +1100,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.setFormErr(m.writeError(msg.err, errStr(msg.err)))
 				return m, m.form.Init()
 			}
-			return m, m.toastErr("create store", msg.err)
+			return m, m.toastWriteErr("create store", msg.err)
 		}
 		m.heard(nil)
 		m.status = "created store " + msg.store.Name
@@ -1144,7 +1144,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.storeDeleting = false
 		m.mutationStatus = ""
 		if msg.err != nil {
-			return m, m.toastErr("delete store", msg.err)
+			return m, m.toastWriteErr("delete store", msg.err)
 		}
 		m.heard(nil)
 		m.status = "store deleted"
@@ -1224,7 +1224,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.status = ""
 				return m, m.form.Init()
 			}
-			return m, m.toastErr("tuple", msg.err)
+			label := "tuple"
+			if msg.deleted {
+				label = "delete tuple"
+			}
+			return m, m.toastWriteErr(label, msg.err)
 		}
 		m.heard(nil)
 		m.status = "tuple written"
@@ -1505,6 +1509,12 @@ func (m *Model) toastErr(label string, err error) tea.Cmd {
 	return m.toastReason("", label, err, m.failReason(err))
 }
 
+// toastWriteErr is toastErr for a write, which may have arrived all the same.
+func (m *Model) toastWriteErr(label string, err error) tea.Cmd {
+	said := strings.ReplaceAll(m.writeError(err, m.failReason(err)), ".\n\n", ". ")
+	return m.toastReason("", label, err, said)
+}
+
 // loadToast keys the toasts of failed loads, so that a server which fails them
 // all says it once.
 const loadToast = "load"
@@ -1539,7 +1549,8 @@ func (m *Model) toastReason(key, label string, err error, detail string) tea.Cmd
 			why = m.failReason(err) // Go's own text quotes the token URL and its query
 		}
 		m.status = "connection failed: " + why
-		if wasConnLost {
+		// The header says the rest about a load. What the person did is said.
+		if wasConnLost && key == loadToast {
 			// Already in a connection-lost state (a concurrent failed load) —
 			// the status line already carries it; don't stack another toast.
 			return nil
