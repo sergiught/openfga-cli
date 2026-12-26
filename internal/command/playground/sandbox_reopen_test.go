@@ -60,7 +60,7 @@ func TestSandboxShowsTheKeptNotice(t *testing.T) {
 	m := reopenModel(t, SandboxOptions{Notice: notice})
 	var tm tea.Model = m
 	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 120, Height: 35})
-	tm, _ = tm.Update(bootNoticeMsg{text: m.bootNotice})
+	tm, _ = tm.Update(storesLoadedMsg{gen: m.storesGen})
 	// The toast wraps: read what stands right of its bar.
 	var said []string
 	for _, line := range strings.Split(ansi.Strip(tm.(Model).View().Content), "\n") {

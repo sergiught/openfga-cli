@@ -61,8 +61,9 @@ func TestSandboxModel_ProfileAndSection(t *testing.T) {
 	if _, ok := a.Config.Get("playground"); ok {
 		t.Fatal("playground profile must not be in cli.Config")
 	}
-	if !strings.Contains(m.bootNotice, "playground at "+sandboxEndpoint) || strings.Contains(m.bootNotice, "seeded") {
-		t.Fatalf("bootNotice = %q", m.bootNotice)
+	// The hint is the one notice: no other says the server's address.
+	if m.bootNotice != "" || !m.hintDue {
+		t.Fatalf("bootNotice = %q, hint due %v", m.bootNotice, m.hintDue)
 	}
 }
 

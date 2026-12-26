@@ -411,6 +411,10 @@ type Model struct {
 	// firstRun asks Init for the one-time "how to get around" hint: the config
 	// file did not exist before this launch, or this is a sandbox session.
 	firstRun bool
+	// hintDue is set until the sandbox's hint has been shown, and hintNotice
+	// is what it says first.
+	hintDue    bool
+	hintNotice string
 
 	storeCreating     bool
 	storeDeleting     bool
@@ -993,15 +997,13 @@ func initialPendingLoads(storeID string) int {
 	return 5 // stores, model, tuples, changes, assertions
 }
 
-// firstRunHint is the one-time startup toast for a new config or a sandbox.
-const firstRunHint = "1–9 sections · ctrl+k commands · ? help"
-
 // Init kicks off initial loads.
 func (m Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{m.spinner.Tick, loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen)}
 	// Pushed first so the more specific notices below stay on top of it.
-	if m.firstRun {
-		cmds = append(cmds, func() tea.Msg { return bootNoticeMsg{text: icons.ASCII(firstRunHint)} })
+	// The sandbox's hint waits for its stores, to count them.
+	if m.firstRun && !m.hintDue {
+		cmds = append(cmds, func() tea.Msg { return bootNoticeMsg{text: icons.ASCII(firstRunHint), stays: true} })
 	}
 	if m.bootNotice != "" {
 		notice := m.bootNotice
@@ -1241,7 +1243,7 @@ type SandboxOptions struct {
 	// and StoreOpened hears of each store opened in this one.
 	StoreID, StoreName string
 	StoreOpened        func(id, name string)
-	// Notice, when set, is the startup toast in place of the server's address.
+	// Notice, when set, is said at startup, ahead of the first-run hint.
 	Notice string
 }
 
@@ -1291,13 +1293,7 @@ func newSandboxModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, o Sa
 		}
 	}
 	m.adoptEphemeral(name, cl, o.Endpoint, "", "")
-	m.firstRun = true
-	if o.Endpoint != "" {
-		m.bootNotice = "playground at " + o.Endpoint
-	}
-	if o.Notice != "" {
-		m.bootNotice = o.Notice
-	}
+	m.firstRun, m.hintDue, m.hintNotice = true, true, o.Notice
 	m.reopenID, m.reopenName, m.storeOpened = o.StoreID, o.StoreName, o.StoreOpened
 	return m
 }

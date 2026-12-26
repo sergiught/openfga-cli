@@ -41,11 +41,12 @@ var word = regexp.MustCompile(`\S+`)
 type expireMsg struct{ id int }
 
 type entry struct {
-	id    int
-	text  string
-	level Level
-	key   string // a keyed toast replaces the live one with the same key
-	act   string // something to press under the text, drawn and marked by the caller
+	sticky bool
+	id     int
+	text   string
+	level  Level
+	key    string // a keyed toast replaces the live one with the same key
+	act    string // something to press under the text, drawn and marked by the caller
 }
 
 // Model holds a stack of active toasts (newest at the bottom).
@@ -67,6 +68,13 @@ func (m *Model) Push(l Level, text string) tea.Cmd { return m.push("", l, text) 
 // PushKeyed is Push for a toast that replaces the live toast with the same key
 // instead of stacking beside it.
 func (m *Model) PushKeyed(key string, l Level, text string) tea.Cmd { return m.push(key, l, text) }
+
+// PushSticky is PushKeyed for a toast that stays until Drop.
+func (m *Model) PushSticky(key string, l Level, text string) {
+	m.push(key, l, text) // its timer is not run
+	m.nextID++           // nor would it find the toast if it were
+	m.items[len(m.items)-1].id, m.items[len(m.items)-1].sticky = m.nextID, true
+}
 
 // PushAction is PushKeyed for a toast with something to press under its text.
 // It stays as long as an error, to leave time to reach it.
@@ -140,13 +148,13 @@ func (m Model) Levels() []Level {
 }
 
 // Line is the newest toast as one row of text for the status row, or "" when
-// a showing toast needs its chip: an error, or a text too long for half the
-// terminal.
+// a showing toast needs its chip: an error, a sticky one, which a newer text
+// would hide here, or one too long for half the terminal.
 func (m Model) Line() string {
 	line := ""
 	for _, t := range m.items {
 		text := said(t.text)
-		if t.level == Error || m.width > 0 && lipgloss.Width(text+t.act)+4 > m.width/2 {
+		if t.level == Error || t.sticky || m.width > 0 && lipgloss.Width(text+t.act)+4 > m.width/2 {
 			return ""
 		}
 		line = style.Warn.Render(text)

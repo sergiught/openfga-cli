@@ -75,7 +75,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !ok {
 		return nm, cmd
 	}
-	cmd = m2.toastHeld(cmd)
+	cmd = tea.Batch(m2.toastHeld(cmd), m2.firstRunNotice(msg))
 	// A sidebar over the content closes once something is chosen.
 	if m2.focus != shell.FocusSidebar {
 		m2.closeSidebarOver()
@@ -318,6 +318,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case bootNoticeMsg:
+		if msg.stays {
+			cmd := m.pushHint(msg.text)
+			return m, cmd
+		}
 		return m, m.toasts.Push(toast.Info, msg.text)
 
 	case storesLoadedMsg:

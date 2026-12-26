@@ -34,7 +34,10 @@ const (
 
 // bootNoticeMsg carries a one-time startup notice to the Update loop, where the
 // toast can actually be pushed (Init's receiver mutations are discarded).
-type bootNoticeMsg struct{ text string }
+type bootNoticeMsg struct {
+	text  string
+	stays bool // until a key or a click, as the first-run hint does
+}
 
 type storesLoadedMsg struct {
 	gen int // stores-list generation the load ran under, to drop a response
