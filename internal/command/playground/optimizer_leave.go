@@ -42,9 +42,7 @@ func (m Model) quit() (tea.Model, tea.Cmd) {
 			q.title = "Quit while the model is being written?"
 			q.detail, q.writing = "The new version is being written. "+leaving, true
 		}
-		// These take keys before a question does, so they give way to it.
-		m.pal, m.helpOpen = nil, false
-		m.confirm = q
+		m.ask(q)
 		return m, nil
 	}
 	return m.askDrop("Quit and lose the accepted rewrites?", "Quit",
@@ -60,9 +58,7 @@ func (m Model) askDrop(title, action string, do func(Model) (tea.Model, tea.Cmd)
 	if n == 1 {
 		were = " was"
 	}
-	// These take keys before a question does, so they give way to it.
-	m.pal, m.helpOpen = nil, false
-	m.confirm = &confirmAction{
+	m.ask(&confirmAction{
 		title:  title,
 		action: action,
 		detail: benchfmt.Plural(n, "accepted rewrite") + were + " not written to a new model version.",
@@ -72,6 +68,13 @@ func (m Model) askDrop(title, action string, do func(Model) (tea.Model, tea.Cmd)
 			*m = nm.(Model)
 			return cmd
 		},
-	}
+	})
 	return m, nil
+}
+
+// ask puts q on screen. The palette, the help and an error dialog take keys
+// before a question does, so they give way to it.
+func (m *Model) ask(q *confirmAction) {
+	m.pal, m.helpOpen, m.formErr, m.errScroll = nil, false, "", 0
+	m.confirm = q
 }
