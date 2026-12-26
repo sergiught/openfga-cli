@@ -110,3 +110,18 @@ func TestAChoiceIsNotWrittenToAProfileThatPointsElsewhere(t *testing.T) {
 		}
 	}
 }
+
+// A stored secret is not sent to a token URL it was not given for.
+func TestChangingTheTokenURLAsksForTheSecretAgain(t *testing.T) {
+	a := config.Auth{Method: config.AuthClientCredentials, ClientID: "c", ClientSecret: "s1", TokenURL: "https://i.example/t"}
+	cfg := savedProfile(t, config.Profile{APIURL: "https://prod.example", Auth: a})
+	m := retype(keepModel(t, cfg, "prod"), 6, "https://elsewhere.example/t")
+	m, _ = m.Update(ctrlS())
+
+	if v := flatScreen(m); !strings.Contains(v, "the token URL changed") {
+		t.Fatalf("want it said at the field:\n%s", ansi.Strip(m.(Model).View().Content))
+	}
+	if got := onDisk(t).Auth.TokenURL; got != a.TokenURL {
+		t.Fatalf("saved all the same: %q", got)
+	}
+}

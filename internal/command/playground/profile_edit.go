@@ -3,6 +3,7 @@ package playground
 import (
 	"cmp"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/sergiught/openfga-cli/internal/config"
@@ -19,8 +20,12 @@ func editedAuth(prev, form config.Auth) config.Auth {
 		return form
 	}
 	// A blank secret field means "keep the current secret": they are never
-	// pre-filled into the form.
+	// pre-filled into the form. A new token URL is not given the old one.
+	typed := form.ClientSecret
 	preserveProfileSecrets(&form, prev)
+	if !sameServer(form.TokenURL, prev.TokenURL) {
+		form.ClientSecret = typed
+	}
 	next := prev
 	switch form.Method {
 	case config.AuthAPIToken:
@@ -59,8 +64,15 @@ func (m Model) newProfileForm(add bool, method string, w int) *field.Form {
 			urlAt = 1
 		}
 		keeps := !add && kept != "" && method == auth.Method && sameServer(f.Values()[urlAt], stored.APIURL)
+		why := missing
+		if keeps && method == config.AuthClientCredentials {
+			at := slices.Index(profileFieldKeys(add, method), "token_url")
+			if keeps = sameServer(f.Values()[at], auth.TokenURL); !keeps {
+				why += ": the token URL changed"
+			}
+		}
 		if typed == "" && !keeps {
-			return errors.New(missing)
+			return errors.New(why)
 		}
 		return nil
 	})
