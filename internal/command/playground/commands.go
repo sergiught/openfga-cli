@@ -131,8 +131,8 @@ type testsRanMsg struct {
 	err     error
 	// ws is the workspace as it was read for this run.
 	ws *modeltest.Workspace
-	// storeModel is set when the tests ran with the open store's model.
-	storeModel bool
+	// model is the DSL the tests ran with, "" for the files' own.
+	model string
 }
 
 // testFileEditedMsg is delivered when the user's external editor (launched via
@@ -594,7 +594,7 @@ func runSuiteCmd(ctx context.Context, ws *modeltest.Workspace, model, filter str
 		res.Tests = append(res.Tests, unread...)
 		res.Summary.Total += len(unread)
 		res.Summary.Failed += len(unread)
-		return testsRanMsg{gen: gen, ws: ws, results: res, storeModel: model != ""}
+		return testsRanMsg{gen: gen, ws: ws, results: res, model: model}
 	}
 }
 

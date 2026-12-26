@@ -304,3 +304,44 @@ func TestCoverageUsesWords(t *testing.T) {
 		}
 	}
 }
+
+// Results stay on screen across a change of model or store, so they must not be
+// taken for the model that is open now.
+func TestResultsAreNotTakenForAnotherModel(t *testing.T) {
+	ws, err := modeltest.LoadWorkspace(copyDocsWorkspace(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _, _ := newTestSandbox(t)
+	m = sized(t, m, 150, 42)
+	m.sandboxWorkspaces = map[string]*modeltest.Workspace{"docs": ws}
+	m.selectStore(openfga.Store{ID: "s1", Name: "docs"})
+	m.section, m.focus = secTestResults, shell.FocusPanel
+	model := "model\n  schema 1.1\ntype user\ntype document\n  relations\n    define owner: [user]\n    define viewer: owner\n"
+	m.modelDSL = model
+	m = ran(t, m, key("t"))
+
+	// A run still going when the store changes must not write its results.
+	late, _ := m.Update(key("t"))
+	m = late.(Model)
+	done := runSuiteCmd(m.ctx, m.wb.workspace, m.testModel(), "", m.wb.runGen)()
+	m.selectStore(openfga.Store{ID: "s2", Name: "other"})
+	next, _ := m.Update(done)
+	if m = next.(Model); len(m.wb.results) != 0 {
+		t.Fatal("the late run wrote over the new store")
+	}
+	m.selectStore(openfga.Store{ID: "s1", Name: "docs"})
+	m.section, m.focus, m.modelDSL = secTestResults, shell.FocusPanel, model
+	m = ran(t, m, key("t"))
+
+	m.modelDSL = strings.Replace(model, "viewer: owner", "viewer: [user]", 1)
+	if view := seen(m); !strings.Contains(view, "with an earlier model, t runs them again") || strings.Contains(view, "open store's model") {
+		t.Fatalf("results of the model before should say so:\n%s", view)
+	}
+
+	m.selectStore(openfga.Store{ID: "s2", Name: "other"})
+	m.selectStore(openfga.Store{ID: "s1", Name: "docs"})
+	if len(m.wb.results) != 0 || m.wb.savedPath != "" || m.wb.selectPath != "" {
+		t.Fatalf("another store's results stayed: %+v", m.wb.results)
+	}
+}

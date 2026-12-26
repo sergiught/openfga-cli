@@ -741,8 +741,8 @@ type workbench struct {
 	explainSelected bool
 	// editorOpening is set while the way out of the editor is being said.
 	editorOpening bool
-	// storeModel is set when results are from the open store's model.
-	storeModel bool
+	// ranModel is the DSL results ran with, "" for the files' own.
+	ranModel string
 
 	// coverage is the coverage report from the last hermetic run (see
 	// runSuiteCmd, which always computes it), or nil before any run this
@@ -1245,6 +1245,7 @@ func (m *Model) applySandboxWorkspace() {
 	}
 	m.wb.coverage, m.wb.showCoverage, m.wb.coverageErr = nil, false, ""
 	m.wb.covScroll = 0
+	m.wb.savedPath, m.wb.selectPath = "", ""
 	m.wb.running = false
 	m.wb.runGen++
 }

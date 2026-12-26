@@ -332,14 +332,18 @@ func (m Model) testModelNote() string {
 	if m.ephemeralProfile == "" || m.profile != m.ephemeralProfile {
 		return ""
 	}
-	storeModel := m.testModel() != ""
+	open := m.testModel()
+	ran := open
 	if len(m.wb.results) > 0 {
-		storeModel = m.wb.storeModel
+		ran = m.wb.ranModel
 	}
-	if storeModel {
-		return "with the open store's model"
+	switch {
+	case ran == "":
+		return "with the model the files name"
+	case open != "" && ran != open:
+		return "with an earlier model, t runs them again"
 	}
-	return "with the model the files name"
+	return "with the open store's model"
 }
 
 // rerunSuite runs the whole suite after its files changed. A run in flight read
