@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -702,7 +703,7 @@ func (m *wizardModel) warnedLines(width int) string {
 		return ""
 	}
 	var out string
-	for _, w := range m.warnings {
+	for _, w := range slices.Concat(m.startWarnings, m.warnings) {
 		w = strings.ToUpper(w[:1]) + w[1:]
 		out += "\n" + style.Warn.Render(ansi.Wrap(style.SanitizeTerminal(w), max(width, 1), ""))
 	}

@@ -30,3 +30,20 @@ func TestAppDrawsHeldWarningsAsToasts(t *testing.T) {
 		}
 	}
 }
+
+func TestAStartScreenToastOutlivesOpeningTheWorkspace(t *testing.T) {
+	t.Cleanup(client.HoldWarnings())
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.yaml"), miniMapping)
+	a, _ := NewApp(context.Background(), Options{Dir: dir})
+	a.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	client.Warn("warning: signing key is readable by others")
+	a.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	a.Update(wsKey("enter"))
+	if a.ws == nil {
+		t.Fatal("the workspace did not open")
+	}
+	if view := ansi.Strip(a.View().Content); !strings.Contains(view, "Signing key is readable") {
+		t.Fatalf("toast lost:\n%s", view)
+	}
+}

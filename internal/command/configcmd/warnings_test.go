@@ -32,3 +32,20 @@ func TestWizardDrawsTheClientWarning(t *testing.T) {
 		t.Fatal("a new test of the server still shows the old warning")
 	}
 }
+
+// A warning held from before the program started is not about one test of the
+// server, so a later test does not clear it.
+func TestWizardKeepsTheStartUpWarning(t *testing.T) {
+	t.Cleanup(client.HoldWarnings())
+	client.Warn(`warning: unknown theme "x" in the config`)
+	m := newTestWizard(&fakeProber{})
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	for range 2 {
+		m.probeStores()
+		m.step = stepProbe
+		m.Update(storesMsg{attempt: m.attempt})
+		if view := ansi.Strip(m.viewString()); !strings.Contains(view, "Unknown theme") {
+			t.Fatalf("warning gone:\n%s", view)
+		}
+	}
+}

@@ -230,6 +230,9 @@ type wizardModel struct {
 
 	// warnings are drawn under the steps that follow a request.
 	warnings []string
+	// startWarnings were raised before the program started, such as an unknown
+	// theme. No later request repeats them, so they stay.
+	startWarnings []string
 }
 
 func newWizard(ctx context.Context, timeout time.Duration, seed wizardSeed) *wizardModel {
@@ -254,13 +257,14 @@ func newWizard(ctx context.Context, timeout time.Duration, seed wizardSeed) *wiz
 	)
 
 	m := &wizardModel{
-		ctx:       ctx,
-		timeout:   timeout,
-		seed:      seed,
-		newProber: newClientProber,
-		connForm:  connForm,
-		authPick:  newAuthPicker(),
-		spin:      sp,
+		startWarnings: client.TakeWarnings(),
+		ctx:           ctx,
+		timeout:       timeout,
+		seed:          seed,
+		newProber:     newClientProber,
+		connForm:      connForm,
+		authPick:      newAuthPicker(),
+		spin:          sp,
 	}
 	m.values.apiURL = apiURL
 	m.row = rowSave
