@@ -121,7 +121,7 @@ func vURL(s string) error {
 		return nil
 	}
 	if !strings.Contains(s, "://") {
-		return errors.New("Start the address with https:// or http://")
+		return errors.New("Start the address with https:// or http://") //nolint:staticcheck // shown under the field as a sentence
 	}
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {

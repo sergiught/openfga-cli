@@ -483,7 +483,7 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	// A full-screen program hears it for every client it builds, so switching to
 	// such a profile says it again.
 	if msg := plaintextCredentialWarning(r.APIURL, r.Auth); msg != "" && !hold(msg) {
-		httpWarnOnce.Do(func() { fmt.Fprintln(warnOut, msg) })
+		httpWarnOnce.Do(func() { _, _ = fmt.Fprintln(warnOut, msg) })
 	}
 
 	// The SDK's own words for it, "need an http(s) scheme and host", don't say
