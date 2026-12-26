@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/go-openfga/openfga"
 )
 
 // slowModel is a model whose stores are being loaded, at a clock the test moves.
@@ -187,4 +188,30 @@ func TestASlowCheckSaysHowLongItWaitsAndEscStopsIt(t *testing.T) {
 // screenText is everything drawn, as one line of words.
 func screenText(m Model) string {
 	return strings.Join(strings.Fields(ansi.Strip(m.View().Content)), " ")
+}
+
+// An answer that was on its way when the person stopped waiting fills nothing.
+func TestASuccessAfterEscFillsNothing(t *testing.T) {
+	m, now := slowModel(t)
+	sent := m.storesGen
+	*now = now.Add(8 * time.Second)
+	tm, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	tm, _ = tm.Update(storesLoadedMsg{gen: sent, stores: []openfga.Store{{ID: loadStoreID, Name: "late"}}})
+	m = tm.(Model)
+	if got := bodyText(m); len(m.stores) != 0 || !strings.Contains(got, "You stopped waiting") {
+		t.Errorf("the late answer filled the list: %s", got)
+	}
+}
+
+func TestALoadStartedAgainCancelsTheOneBefore(t *testing.T) {
+	m, _ := slowModel(t)
+	old := m.ctxFor(secStores)
+	m.storesGen++
+	m.markLoading(secStores)
+	if old.Err() == nil {
+		t.Error("the replaced request goes on")
+	}
+	if m.ctxFor(secStores).Err() != nil {
+		t.Error("the new request is cancelled")
+	}
 }
