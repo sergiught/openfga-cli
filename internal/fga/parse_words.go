@@ -2,6 +2,7 @@ package fga
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -20,7 +21,7 @@ func ModelDiagnostics(model string) []dsl.Diagnostic {
 	code := strings.Join(lines, "\n")
 	if diags := dsl.Diagnostics(code); len(diags) > 0 {
 		// What follows a recognised error is the parser losing its way on it.
-		if d, ok := plainWords(lines, diags[0]); ok {
+		if d, ok := plainWords(model, lines, diags[0]); ok {
 			return []dsl.Diagnostic{d}
 		}
 		return diags
@@ -47,8 +48,9 @@ func codeLines(model string) []string {
 	return lines
 }
 
-// plainWords rewords a parser error; false for one it does not know.
-func plainWords(lines []string, d dsl.Diagnostic) (dsl.Diagnostic, bool) {
+// plainWords rewords a parser error; false for one it does not know. lines are
+// the code of model.
+func plainWords(model string, lines []string, d dsl.Diagnostic) (dsl.Diagnostic, bool) {
 	ends := func(want ...string) bool {
 		return slices.ContainsFunc(want, func(w string) bool { return strings.HasSuffix(d.Msg, "expecting "+w) })
 	}
@@ -57,8 +59,20 @@ func plainWords(lines []string, d dsl.Diagnostic) (dsl.Diagnostic, bool) {
 		d.Msg = `A model starts with "model", then "schema 1.1".`
 		return d, true
 	case ends("{',', WHITESPACE, ']'}", "{',', ']'}"):
-		if line, col, ok := openBracket(lines, d.Line, d.Col); ok {
+		// The parser expects "]" after any item it cannot follow, closed or not.
+		if line, col, ok := openBracket(lines, d.Line, d.Col); ok && !closed(lines, line, col) {
+			// A "]" the user can see may sit in what " #" made a comment.
+			if raw := strings.Split(model, "\n"); d.Line < len(raw) {
+				if m := spacedUserset.FindStringSubmatch(raw[d.Line]); m != nil {
+					d.Msg = fmt.Sprintf(`" #" starts a comment. Write "%s#%s" with no space.`, m[1], m[2])
+					return d, true
+				}
+			}
 			return dsl.Diagnostic{Line: line, Col: col, Msg: `"[" is not closed.`}, true
+		}
+		if name, ok := beforeAMissingComma(lines, d.Line, d.Col); ok {
+			d.Msg = fmt.Sprintf("A comma is missing after %q.", name)
+			return d, true
 		}
 	case ends("WHITESPACE") && d.Line < len(lines):
 		f := strings.Fields(lines[d.Line])
@@ -98,6 +112,39 @@ func openBracket(lines []string, line, col int) (int, int, bool) {
 	}
 	last := open[len(open)-1]
 	return last[0], last[1], true
+}
+
+// bracketEnd is what closes a "[", or shows that nothing will.
+var bracketEnd = regexp.MustCompile(`[\]\[]|(?:^|\s)(?:define|type|condition)(?:\s|$)`)
+
+// closed reports whether the "[" at line and col has its "]".
+func closed(lines []string, line, col int) bool {
+	rest := string([]rune(lines[line])[col+1:]) + "\n" + strings.Join(lines[line+1:], "\n")
+	return bracketEnd.FindString(rest) == "]"
+}
+
+var (
+	// spacedUserset is "team #member" where "team#member" was meant.
+	spacedUserset = regexp.MustCompile(`\[[^\]]*?([^\s\[\],:#]+)\s+#([\w-]+)\s*[\],]`)
+	// itemThenSpace ends in a whole item of a "[ ]" list and the space after it.
+	itemThenSpace = regexp.MustCompile(`[\[,]\s*([^\s\[\],:#]+(?:#[^\s\[\],:#]+|:\*)?)\s+$`)
+	leadingName   = regexp.MustCompile(`^[^\s\[\],:#*]+`)
+)
+
+// beforeAMissingComma is the item of a list that the name at line and col
+// follows with nothing but space between them.
+func beforeAMissingComma(lines []string, line, col int) (string, bool) {
+	if line >= len(lines) || col > len([]rune(lines[line])) {
+		return "", false
+	}
+	runes := []rune(lines[line])
+	next := leadingName.FindString(string(runes[col:]))
+	m := itemThenSpace.FindStringSubmatch(string(runes[:col]))
+	// "with" and "and" join an item to its condition.
+	if m == nil || next == "" || next == "with" || next == "and" {
+		return "", false
+	}
+	return m[1], true
 }
 
 // word is a name or keyword of a relation's rule, and where it stands.
