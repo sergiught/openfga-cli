@@ -286,3 +286,22 @@ func TestAStoreIDInTheFilterFillsTheForm(t *testing.T) {
 		t.Fatalf("not filled in:\n%s", view)
 	}
 }
+
+// "ofga model list" alone lists the configured store's models, so the hint for
+// the placeholder names the one that lists the chosen store's.
+func TestTheModelIDHintListsTheChosenStoresModels(t *testing.T) {
+	store := &fakeStore{failAt: 3}
+	h := teamWs(t, store, added(4))
+	a := h.w.opts.Apply
+	a.ListModels = "ofga model list --store-id " + otherStoreID
+	a.Resume = func(string, string, int) string {
+		return "ofga mappings apply m.yaml --from-event 3 --model-id " + ModelIDPlaceholder
+	}
+	h.resize(130, 40)
+	h.planned()
+	h.confirmApply()
+	h.settleApply()
+	if body := h.applyBody(); !strings.Contains(body, flat("MODEL_ID: ofga model list --store-id "+otherStoreID)) {
+		t.Fatalf("hint:\n%s", body)
+	}
+}

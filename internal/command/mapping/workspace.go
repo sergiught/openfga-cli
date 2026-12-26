@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
@@ -165,9 +166,10 @@ func (c *Command) applyTarget(cmd *cobra.Command, from *cli.CLI, profile string)
 		}
 	}
 	return &tui.ApplyTarget{
-		LoadModel: loadModel,
-		StoreID:   r.StoreID,
-		Profile:   profile,
+		ListModels: strings.Join(append([]string{"ofga model list"}, flags...), " "),
+		LoadModel:  loadModel,
+		StoreID:    r.StoreID,
+		Profile:    profile,
 		Name: func(ctx context.Context) string {
 			s, err := cl.Stores.Get(ctx, r.StoreID)
 			if err != nil {

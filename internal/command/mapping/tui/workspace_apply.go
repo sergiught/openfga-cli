@@ -582,7 +582,7 @@ func (w *workspace) applyReport(p *mapping.Plan, applied int, err error) (report
 	file := w.apply.eventsFile()
 	how = []string{a.Resume(w.path, file, failed)}
 	if strings.Contains(how[0], "--model-id "+ModelIDPlaceholder) {
-		how = append(how, "put the store's latest model ID for "+ModelIDPlaceholder+": ofga model list shows it")
+		how = append(how, "put the store's latest model ID for "+ModelIDPlaceholder+": "+a.ListModels+" shows it")
 	}
 	if file == "" {
 		how = append(how, "put the selected events in a file first")

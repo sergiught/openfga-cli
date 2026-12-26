@@ -82,6 +82,9 @@ func TestAnotherStoreGetsNoModelOfTheConfiguredOne(t *testing.T) {
 			if target, _ := opts.UseStore(storeB); !strings.HasSuffix(target.Resume("m.yaml", "", 2), " --model-id MODEL_ID") {
 				t.Errorf("resume before a write = %q", target.Resume("m.yaml", "", 2))
 			}
+			if target, _ := opts.UseStore(storeB); target.ListModels != "ofga model list --store-id "+storeB {
+				t.Errorf("lists the models with %q", target.ListModels)
+			}
 			body, resume := write(storeB)
 			if strings.Contains(body, "authorization_model_id") {
 				t.Errorf("the write to the other store names a model: %s", body)

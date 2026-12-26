@@ -78,6 +78,9 @@ type ApplyTarget struct {
 	// command then says "EVENTS_FILE". path is the workspace's file, which
 	// Options.Path does not know when the start screen opened it.
 	Resume func(path, eventsPath string, from int) string
+	// ListModels is the CLI command that lists this store's models, for where
+	// Resume has ModelIDPlaceholder.
+	ListModels string
 }
 
 // opened is a file the start screen resolved: loaded, fresh, or broken.
