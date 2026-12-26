@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"reflect"
 	"slices"
 	"strconv"
@@ -201,7 +202,8 @@ type assertResult struct {
 	pass     bool
 	label    string
 	ms       int64
-	errored  bool // the run ended without an answer
+	errored  bool  // the run ended without an answer
+	err      error // why it could not be run, when errored
 }
 
 type storeCreatedMsg struct {
@@ -535,7 +537,11 @@ func runAssertionsCmd(ctx context.Context, cl *openfga.Client, storeID, modelID 
 		for i, a := range assertions {
 			r, err := checkAssertion(ctx, cl, storeID, modelID, a)
 			if err != nil {
-				return assertTestMsg{storeID: storeID, modelID: modelID, gen: gen, err: err}
+				if endsRun(err) {
+					return assertTestMsg{storeID: storeID, modelID: modelID, gen: gen, err: err}
+				}
+				// Only this one could not be evaluated: the others still run.
+				r = assertResult{errored: true, err: err}
 			}
 			results[i] = r
 			if r.pass {
@@ -544,6 +550,14 @@ func runAssertionsCmd(ctx context.Context, cl *openfga.Client, storeID, modelID 
 		}
 		return assertTestMsg{storeID: storeID, modelID: modelID, gen: gen, results: results, passed: passed, total: len(assertions)}
 	}
+}
+
+// endsRun reports a failed check that says nothing about its assertion alone:
+// the others would fail the same way.
+func endsRun(err error) bool {
+	var apiErr *openfga.ErrorResponse
+	return staleCancel(err) || isConnErr(err) || isPermissionErr(err) ||
+		errors.As(err, &apiErr) && apiErr.StatusCode() == http.StatusTooManyRequests
 }
 
 // runOneAssertionCmd runs a single assertion by index and reports its result.

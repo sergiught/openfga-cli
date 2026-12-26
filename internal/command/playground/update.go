@@ -706,15 +706,26 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// The run ended without verdicts, so the earlier ones are out of date.
 			m.assertResults, m.assertSummary = make([]assertResult, len(m.assertions)), ""
 			for i := range m.assertResults {
-				m.assertResults[i].errored = true
+				m.assertResults[i] = assertResult{errored: true, err: msg.err}
 			}
 			m.populateAssertions()
 			m.resize()
 			return m, m.toastErr("assertion test", msg.err)
 		}
-		m.heard(nil)
+		var failed error
+		broken := 0
+		for _, r := range msg.results {
+			if r.errored {
+				broken++
+				failed = r.err
+			}
+		}
+		m.heard(failed)
 		m.assertResults = msg.results
 		m.assertSummary = strconv.Itoa(msg.passed) + "/" + strconv.Itoa(msg.total) + " passed"
+		if broken > 0 {
+			m.assertSummary = fmt.Sprintf("%d of %d passed, %d could not run", msg.passed, msg.total, broken)
+		}
 		m.populateAssertions()
 		m.resize()
 		m.status = m.assertSummary
@@ -742,7 +753,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.assertResults = make([]assertResult, len(m.assertions))
 			}
 			if msg.idx < len(m.assertResults) {
-				m.assertResults[msg.idx] = assertResult{errored: true}
+				m.assertResults[msg.idx] = assertResult{errored: true, err: msg.err}
 				m.populateAssertions()
 				m.resize()
 			}

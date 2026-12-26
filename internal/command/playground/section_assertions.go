@@ -114,6 +114,15 @@ func (m Model) verdict(i int) verdict {
 	return verdictFailed
 }
 
+// whyNotRun is the first line of what kept assertion i from being run, or "".
+func (m Model) whyNotRun(i int) string {
+	if m.verdict(i) != verdictError || m.assertResults[i].err == nil {
+		return ""
+	}
+	why, _, _ := strings.Cut(errStr(m.assertResults[i].err), "\n")
+	return why
+}
+
 // look is the sign and word of a verdict, each its own without colour too.
 func (v verdict) look() (sign, word string, c color.Color) {
 	off := icons.Current() == icons.ModeOff
@@ -212,6 +221,10 @@ func (m *Model) populateAssertions() {
 				verdictText = sign
 			}
 		}
+		// Why it could not run, ahead of the expectation.
+		if why := m.whyNotRun(i); why != "" {
+			rest, expect = rest+" · "+why, ""
+		}
 		it.DescText = viz.Fg(tint, verdictText) + " " + rest + style.Faint.Render(expect)
 		if m.compact {
 			it.TitleText, it.DescText = verdictText+" "+rest+expect, ""
@@ -243,7 +256,7 @@ func (m Model) assertTally(w int) string {
 	}
 	var parts []string
 	if errored > 0 {
-		parts = append(parts, viz.Fg(style.Amber, itoa(errored)+" error"))
+		parts = append(parts, viz.Fg(style.Amber, itoa(errored)+" could not run"))
 	}
 	if n := len(m.assertions) - ran - errored; n > 0 {
 		parts = append(parts, style.Faint.Render(itoa(n)+" not run"))

@@ -1,12 +1,16 @@
 package playground
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/configtest"
 )
 
 // loadedAssertions is the Assertions section showing user:a and user:b, after
@@ -109,5 +113,51 @@ func TestAnAssertionChangedByAColleagueIsNotOverwritten(t *testing.T) {
 				t.Fatalf("on screen = %q", u)
 			}
 		})
+	}
+}
+
+// checkServer allows every check but that of broken, which it can't evaluate.
+func checkServer(t *testing.T, broken string) *openfga.Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(string(body), broken) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"code":"validation_error","message":"context is missing: current_time"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"allowed":true}`))
+	}))
+	t.Cleanup(srv.Close)
+	cl, err := openfga.NewClient(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cl
+}
+
+func runAll(t *testing.T, m Model) Model {
+	t.Helper()
+	m, _ = send(t, m, key("t"))
+	msg := runAssertionsCmd(t.Context(), m.client, m.storeID, m.assertModelID, m.assertions, m.assertGen)()
+	m, _ = send(t, m, msg)
+	return m
+}
+
+func TestOneBrokenAssertionLeavesTheOthersResults(t *testing.T) {
+	configtest.Isolate(t)
+	m := threeAssertions(t, 150, 42)
+	m.client = checkServer(t, "user:bob")
+	m = runAll(t, m)
+	m.assertionsList.Model.Select(1) // the broken one
+	v := seen(m)
+	for _, want := range []string{"2 of 3 passed, 1 could not run", "✓ passed", "! error", "context is missing: current_time"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("no %q:\n%s", want, v)
+		}
+	}
+	if n := strings.Count(stripANSIView(m.assertionsList.View()), "passed"); n != 2 {
+		t.Errorf("%d rows passed", n)
 	}
 }

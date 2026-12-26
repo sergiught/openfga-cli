@@ -199,6 +199,9 @@ func (m Model) assertionPreview() (string, string) {
 		result += style.Faint.Render(": expected " + boolDenyAllow(r.expected) + ", got " + boolDenyAllow(r.got))
 	}
 	rows = append(rows, [2]string{"Result", result})
+	if why := m.whyNotRun(it.Index); why != "" {
+		rows = append(rows, [2]string{"Reason", why})
+	}
 	// Each contextual tuple on its own line; only the first carries the label so
 	// the rest align beneath it.
 	for i, ct := range a.ContextualTuples {

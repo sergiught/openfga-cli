@@ -105,7 +105,7 @@ func TestAssertionSingleRunErrorDropsItsVerdict(t *testing.T) {
 	m = next.(Model)
 
 	line := tallyLine(m)
-	if !strings.HasSuffix(line, "1/1 passed · 1 error") {
+	if !strings.HasSuffix(line, "1/1 passed · 1 could not run") {
 		t.Errorf("tally line = %q, want the errored one as an error", line)
 	}
 	rows := stripANSIView(m.assertionsList.View())
@@ -128,7 +128,7 @@ func TestAssertionRunAllErrorDropsEveryVerdict(t *testing.T) {
 	next, _ := m.Update(assertTestMsg{storeID: "s", modelID: "m", err: errors.New("boom")})
 	m = next.(Model)
 
-	if got := tallyLine(m); got == "" || !strings.HasSuffix(got, "2 error") || strings.Contains(got, "passed") {
+	if got := tallyLine(m); got == "" || !strings.HasSuffix(got, "2 could not run") || strings.Contains(got, "passed") {
 		t.Errorf("tally line = %q, want the errors alone", got)
 	}
 	rows := stripANSIView(m.assertionsList.View())
@@ -273,7 +273,7 @@ func TestAssertionCardAndTallyWordEveryVerdict(t *testing.T) {
 	}
 	m.assertRunGen = 0
 	m.assertResults = []assertResult{{ran: true, pass: true}, {errored: true}, {}}
-	if got := stripANSIView(m.assertTally(80)); !strings.HasSuffix(got, "1/1 passed · 1 error · 1 not run") {
+	if got := stripANSIView(m.assertTally(80)); !strings.HasSuffix(got, "1/1 passed · 1 could not run · 1 not run") {
 		t.Errorf("tally = %q", got)
 	}
 }
