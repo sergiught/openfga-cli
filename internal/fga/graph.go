@@ -2,6 +2,7 @@ package fga
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -127,6 +128,57 @@ func (g Graph) GrantsDirectly(typ, relation string) bool {
 			rule, ok := td.Relations[relation]
 			return ok && directAlone(rule, true)
 		}
+	}
+	return false
+}
+
+// BuiltOn lists the relations of typ whose rule names relation, itself or
+// through others, the nearest first: those that follow from it alone, and those
+// it is only a part of, by an "and" or a "but not".
+func (g Graph) BuiltOn(typ, relation string) (follows, partly []string) {
+	if g.src == nil {
+		return nil, nil
+	}
+	for _, td := range g.src.TypeDefinitions {
+		if td.Type != typ {
+			continue
+		}
+		names := slices.Sorted(maps.Keys(td.Relations))
+		reached := func(alone bool) []string {
+			got := []string{relation}
+			for {
+				before := got
+				for _, name := range names {
+					if !slices.Contains(got, name) && namesOneOf(td.Relations[name], before, alone) {
+						got = append(got, name)
+					}
+				}
+				if len(got) == len(before) {
+					return got[1:]
+				}
+			}
+		}
+		follows = reached(true)
+		partly = slices.DeleteFunc(reached(false), func(name string) bool { return slices.Contains(follows, name) })
+	}
+	return follows, partly
+}
+
+// namesOneOf reports whether rule names one of held where it grants. With alone
+// it also has to be enough: every side of an "and", and no "but not".
+func namesOneOf(rule openfga.Userset, held []string, alone bool) bool {
+	one := func(u openfga.Userset) bool { return namesOneOf(u, held, alone) }
+	switch {
+	case rule.ComputedUserset != nil:
+		return slices.Contains(held, rule.ComputedUserset.Relation)
+	case rule.Union != nil:
+		return slices.ContainsFunc(rule.Union.Child, one)
+	case rule.Intersection != nil && alone:
+		return !slices.ContainsFunc(rule.Intersection.Child, func(u openfga.Userset) bool { return !one(u) })
+	case rule.Intersection != nil:
+		return slices.ContainsFunc(rule.Intersection.Child, one)
+	case rule.Difference != nil:
+		return !alone && one(rule.Difference.Base)
 	}
 	return false
 }

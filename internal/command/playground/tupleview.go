@@ -143,13 +143,9 @@ func (m Model) tupleSections(t openfga.Tuple) (drawing, out []string) {
 		notes = append(notes, "Written "+localStamp(t.Timestamp))
 	}
 	typ, _, _ := strings.Cut(t.Key.Object, ":")
-	if into := m.usedBy(typ, t.Key.Relation); len(into) > 0 {
-		names := make([]string, len(into))
-		for i, r := range into {
-			names[i] = m.tupleLink(openfga.TupleKey{User: t.Key.User, Relation: r, Object: t.Key.Object}, viz.Fg(style.TupleRelation, safeText(r)))
-		}
-		notes = append(notes, "Used by "+strings.Join(names, viz.Fg(style.Faintc, ", ")))
-	}
+	follows, partly := m.graph.BuiltOn(typ, t.Key.Relation)
+	notes = append(notes, m.relationNote(t.Key, "also means", follows, w)...)
+	notes = append(notes, m.relationNote(t.Key, "is only part of", partly, w)...)
 	if len(notes) > 0 {
 		out = append(out, "")
 	}
@@ -227,27 +223,18 @@ func (m Model) otherTupleRows(key openfga.TupleKey, w int) []string {
 	return out
 }
 
-// usedBy lists the relations of typ that are computed from rel, nearest
-// first.
-func (m Model) usedBy(typ, rel string) []string {
-	var rels []fga.Relation
-	for _, t := range m.graph.Types {
-		if t.Name == typ {
-			rels = t.Relations
-		}
+// relationNote is a sentence on key's relation that ends in rels, over as many
+// lines as it takes. A relation the user holds by a tuple of its own selects it.
+func (m Model) relationNote(key openfga.TupleKey, says string, rels []string, w int) []string {
+	if len(rels) == 0 {
+		return nil
 	}
-	seen, queue := map[string]bool{rel: true}, []string{rel}
-	for i := 0; i < len(queue); i++ {
-		for _, r := range rels {
-			for _, e := range r.Edges {
-				if e.Kind == "computed" && e.Label == queue[i] && !seen[r.Name] {
-					seen[r.Name] = true
-					queue = append(queue, r.Name)
-				}
-			}
-		}
+	names := make([]string, len(rels))
+	for i, r := range rels {
+		names[i] = m.tupleLink(openfga.TupleKey{User: key.User, Relation: r, Object: key.Object}, viz.Fg(style.TupleRelation, safeText(r)))
 	}
-	return queue[1:]
+	note := viz.Fg(style.TupleRelation, safeText(key.Relation)) + viz.Fg(style.Faintc, " "+says+" ") + strings.Join(names, viz.Fg(style.Faintc, ", "))
+	return strings.Split(style.WrapID(note, w), "\n")
 }
 
 // relTrail joins relations with arrows, the i-th in at(i).

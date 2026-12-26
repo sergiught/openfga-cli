@@ -17,10 +17,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
 
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/configtest"
-	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
@@ -168,24 +168,40 @@ func TestTupleDetailShowsItsCondition(t *testing.T) {
 	}
 }
 
-func TestUsedByFollowsComputedRelations(t *testing.T) {
-	computed := func(name, from string) fga.Relation {
-		return fga.Relation{Name: name, Edges: []fga.RelationEdge{{Kind: "computed", Label: from}}}
+// A person who reads "writer" learns what else that means on the object, and
+// which relations ask for more than it.
+func TestTheDetailsSayWhatElseTheRelationMeans(t *testing.T) {
+	m := tuplesModel(t, &objectStub{}, 150, 45, openfga.Tuple{Key: openfga.TupleKey{User: "user:anne", Relation: "writer", Object: "repo:1"}})
+	m.graph = *dslGraph(t, `type repo
+  relations
+    define approved: [user]
+    define writer: [user]
+    define triager: writer
+    define reader: triager
+    define can_merge: writer and approved
+`)
+	body := detailText(m) + "\n"
+	assert.Contains(t, body, "writer also means triager, reader\n")
+	assert.Contains(t, body, "writer is only part of can_merge\n")
+
+	m.tuples[0].Key.Relation = "reader"
+	body = detailText(m)
+	assert.NotContains(t, body, "also means")
+	assert.NotContains(t, body, "only part of")
+}
+
+// Nothing of a long list is cut.
+func TestTheDetailsNameEveryRelationThatFollows(t *testing.T) {
+	dsl, names := "type repo\n  relations\n    define writer: [user]\n", []string{}
+	for i := range 12 {
+		names = append(names, "can_do_the_thing_"+strconv.Itoa(10+i))
+		dsl += "    define " + names[i] + ": writer\n"
 	}
-	m := tuplesModel(t, &objectStub{}, 150, 45, openfga.Tuple{Key: openfga.TupleKey{User: "user:anne", Relation: "owner", Object: "document:1"}})
-	m.graph = fga.Graph{Types: []fga.TypeNode{{Name: "document", Relations: []fga.Relation{
-		computed("editor", "owner"),
-		{Name: "owner"},
-		computed("viewer", "editor"),
-		{Name: "blocked", Edges: []fga.RelationEdge{{Kind: "computed", Label: "not owner"}}},
-	}}}}
-	if got := m.usedBy("document", "owner"); !slices.Equal(got, []string{"editor", "viewer"}) {
-		t.Errorf("usedBy = %v, want editor then viewer", got)
-	}
-	// A list, not a trail: one relation can be used by several that have nothing to
-	// do with each other.
-	if body := detailText(m) + "\n"; !strings.Contains(body, "Used by editor, viewer\n") {
-		t.Errorf("detail misses the relations:\n%s", body)
+	m := tuplesModel(t, &objectStub{}, 150, 45, openfga.Tuple{Key: openfga.TupleKey{User: "user:anne", Relation: "writer", Object: "repo:1"}})
+	m.graph = *dslGraph(t, dsl)
+	body := detailText(m)
+	for _, name := range names {
+		assert.Contains(t, body, name)
 	}
 }
 
@@ -194,16 +210,14 @@ func TestUsedByFollowsComputedRelations(t *testing.T) {
 func TestTheDetailsColourUsersRelationsAndObjects(t *testing.T) {
 	s := &objectStub{users: []string{"user:anne", "user:zed"}}
 	m := readObject(t, tuplesModel(t, s, 150, 45, tupleOn("user:anne", "document:roadmap")))
-	m.graph = fga.Graph{Types: []fga.TypeNode{{Name: "document", Relations: []fga.Relation{
-		{Name: "can_share", Edges: []fga.RelationEdge{{Kind: "computed", Label: "viewer"}}}, {Name: "viewer"},
-	}}}}
+	m.graph = *dslGraph(t, "type document\n  relations\n    define viewer: [user]\n    define can_share: viewer\n")
 	w, h := m.panelSize()
 	after := tuplesPanel(m, w, h).After
 	for what, want := range map[string]string{
 		"object":   viz.Fg(style.TupleObject, "document:roadmap"),
 		"user":     viz.Fg(style.TupleUser, "user:zed"),
 		"relation": viz.Fg(style.TupleRelation, "viewer"),
-		"used by":  viz.Fg(style.TupleRelation, "can_share"),
+		"follows":  viz.Fg(style.TupleRelation, "can_share"),
 	} {
 		if !strings.Contains(after, want) {
 			t.Errorf("the %s has another colour: want %q in\n%q", what, want, after)
