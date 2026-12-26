@@ -509,11 +509,6 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.graphView = 1 - m.graphView
 		m.staleGraph()
 		lay := m.showGraph()
-		if m.graphView == 1 {
-			m.status = "cost view — v for diagram"
-		} else {
-			m.status = "model diagram — v for cost view"
-		}
 		return handled(m, lay)
 	case "tab", "shift+tab":
 		if m.graphView != 0 || m.opt.view != optNone || len(m.graphBounds) == 0 {

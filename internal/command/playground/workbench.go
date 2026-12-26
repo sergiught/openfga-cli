@@ -303,7 +303,6 @@ func (m Model) wbFileStatus(tf *modeltest.TestFile) (pass, shown int) {
 // workspace loaded, or a run is already in flight.
 func (m *Model) runSuite(filter string) (tea.Model, tea.Cmd) {
 	if m.wb.workspace == nil {
-		m.status = "no workspace"
 		return *m, nil
 	}
 	if m.wb.running {

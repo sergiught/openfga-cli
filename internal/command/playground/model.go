@@ -975,9 +975,6 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 	}
 	m.qmode = 0
 	m.populateProfiles()
-	if storeID == "" {
-		m.status = "no store selected — pick one in Stores"
-	}
 	return m
 }
 

@@ -276,11 +276,6 @@ func (m *Model) initGraphState() {
 func (m *Model) toggleGraphFocusEdges() {
 	m.graphFocusEdges = !m.graphFocusEdges
 	m.graphVP.SetContent(m.renderGraph())
-	if m.graphFocusEdges {
-		m.status = "showing " + m.graphSel + "'s lines — a for all"
-	} else {
-		m.status = "showing all lines — a for " + m.graphSel + "'s only"
-	}
 }
 
 // cardBounds finds the last-rendered bounds of typ.
@@ -439,11 +434,6 @@ func (m *Model) toggleGraphCard() {
 	if b, ok := m.cardBounds(m.graphSel); ok {
 		m.snapGraphTo(max(0, m.graphHeaderHeight()+b.Y-row))
 	}
-	if m.graphExpanded[m.graphSel] {
-		m.status = "expanded " + m.graphSel
-	} else {
-		m.status = "collapsed " + m.graphSel
-	}
 }
 
 // toggleGraphAll collapses every card when all are expanded, else expands all.
@@ -457,10 +447,8 @@ func (m *Model) toggleGraphAll() {
 	}
 	if all {
 		m.graphExpanded = map[string]bool{}
-		m.status = "collapsed all types"
 	} else {
 		m.graphExpanded = fga.ExpandAll(m.graph)
-		m.status = "expanded all types"
 	}
 	m.graphVP.SetContent(m.renderGraph())
 	m.graphVP.SetXOffset(m.graphVP.XOffset())

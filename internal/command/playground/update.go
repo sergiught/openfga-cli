@@ -372,7 +372,6 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if chosen && (m.healing[secStores] == msg.gen || m.retryStoresGen == msg.gen) {
 			m.storesList.SelectID(row.ID)
 		}
-		m.status = plural(len(msg.stores), "store")
 		// A store not listed is not gone for sure: a server may list only what a
 		// token is allowed to see.
 		if m.storeID != "" && !slices.ContainsFunc(m.stores, func(s openfga.Store) bool { return s.ID == m.storeID }) {
@@ -509,7 +508,6 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A failed persist must never be reported as a clean success — see
 		// persistStore's doc comment for why this can't just be overwritten a
 		// moment later.
-		m.status = "model " + short(msg.modelID) + " · " + m.graph.Summary()
 		if err := m.persistModel(); err != nil {
 			return m, tea.Batch(reload, m.choiceNotSaved(err))
 		}
@@ -721,7 +719,6 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.changes, m.changesLoaded = msg.feed.changes, true
 		m.changesKind = msg.feed.kind
 		m.populateChanges()
-		m.status = plural(len(m.changes), "change")
 		return m, nil
 
 	case assertionsLoadedMsg:
@@ -774,7 +771,6 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.assertSummary = ""
 		m.populateAssertions()
 		m.resize()
-		m.status = plural(len(msg.assertions), "assertion")
 		if pending.runAssertions && len(m.assertions) > 0 {
 			pending.runAssertions = false
 			m.beginLoad()
@@ -1072,11 +1068,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// opening it over what is on screen. It opens when they return
 			// to the panel (showParkedTree).
 			m.modeKept[0].tree, m.modeKept[0].cut = msg.root, msg.cut
-			m.status = "resolution tree"
 			return m, nil
 		}
 		m.openRes(msg.root, msg.cut)
-		m.status = "resolution tree"
 		return m, nil
 
 	case storeCreatedMsg:

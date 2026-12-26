@@ -149,16 +149,16 @@ func TestGraphEnterTogglesExpansion(t *testing.T) {
 	if !strings.Contains(ansi.Strip(mm.graphVP.View()), "←user") {
 		t.Error("expanded card should show relation detail")
 	}
-	if !mm.graphExpanded[sel] || !strings.Contains(mm.status, "expanded") {
-		t.Fatalf("expand failed: %v %q", mm.graphExpanded, mm.status)
+	if !mm.graphExpanded[sel] {
+		t.Fatalf("expand failed: %v", mm.graphExpanded)
 	}
 	m, _ = m.Update(key("enter"))
 	mm = m.(Model)
 	if strings.Contains(ansi.Strip(mm.graphVP.View()), "←user") {
 		t.Error("collapsed card should hide relation detail")
 	}
-	if mm.graphExpanded[sel] || !strings.Contains(mm.status, "collapsed") {
-		t.Fatalf("collapse failed: %v %q", mm.graphExpanded, mm.status)
+	if mm.graphExpanded[sel] {
+		t.Fatalf("collapse failed: %v", mm.graphExpanded)
 	}
 }
 

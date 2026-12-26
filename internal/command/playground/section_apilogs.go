@@ -260,11 +260,6 @@ func apiLogsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		}
 	case "v":
 		m.apiLogPretty, m.panelOff = !m.apiLogPretty, 0
-		if m.apiLogPretty {
-			m.status = "pretty bodies"
-		} else {
-			m.status = "raw bodies"
-		}
 	case "/":
 		m.apiLogFiltering = true
 		if m.detailShown() {
@@ -282,7 +277,6 @@ func apiLogsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			m.apiLogFilter, m.apiLogSeen = "", nil
 			m.apiLogSel, m.apiLogTop, m.apiLogHScroll, m.panelOff = 0, 0, 0, 0
 			m.apiLogHeld, m.apiLogGone, m.detailFull = false, false, false
-			m.status = "cleared API logs"
 			return nil
 		}}
 	default:
