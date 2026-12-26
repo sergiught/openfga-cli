@@ -277,8 +277,9 @@ type answerCache struct {
 	seq int // the last number given to a result
 	// buttons says the last frame drew "Why" and "Save assertion".
 	buttons bool
-	// noWrite says that frame had no room for "Write tuple" among them.
-	noWrite bool
+	// noWrite says that frame had no room for "Write tuple", ownRow that it
+	// drew it under the others.
+	noWrite, ownRow bool
 	// tries says the last frame drew the offered questions.
 	tries bool
 	key   listKey
@@ -325,7 +326,7 @@ func (m Model) answerView(w, rows int, onForm bool) string {
 	bar := m.answerBar(m.runRow(), w, rows, onForm)
 	body := rows
 	if bar != "" {
-		body--
+		body -= lipgloss.Height(bar)
 	}
 	out := m.answerBody(w, body, onForm)
 	if bar != "" {
@@ -333,7 +334,7 @@ func (m Model) answerView(w, rows int, onForm bool) string {
 		if len(out) > 0 && len(out) < body {
 			out = append(out, "")
 		}
-		out = append(out, bar)
+		out = append(out, strings.Split(bar, "\n")...)
 	}
 	gap := 0
 	if len(out) > 0 {

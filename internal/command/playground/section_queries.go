@@ -71,7 +71,7 @@ func (m Model) resView() string {
 // queryLayout draws Tuple Queries, and names the body row its form starts on,
 // or -1 when no field is drawn. Clicks are matched against it.
 func (m Model) queryLayout() (body string, formTop int) {
-	m.answers.buttons, m.answers.noWrite, m.answers.tries = false, false, false
+	m.answers.buttons, m.answers.noWrite, m.answers.ownRow, m.answers.tries = false, false, false, false
 	if m.storeID == "" {
 		return m.noStoreBody(), -1
 	}
@@ -119,6 +119,10 @@ func (m Model) queryLayout() (body string, formTop int) {
 	onForm := m.result.ofField && m.fieldErrorOn(m.narrowForm(nat, rem))
 	// The answer as it would be with the pane to itself, under the summary.
 	answer := len(m.answerBody(w, rem-1, onForm))
+	if barRows == 1 && answer > 0 && m.writeWraps(w) {
+		// The write's own row, so the fields leave it that.
+		barRows, rem = 2, rem-1
+	}
 	gap := m.queryFormGap()
 	formRows, collapse := nat, false
 	// While typing, the blank row under the tabs stays whatever the answer

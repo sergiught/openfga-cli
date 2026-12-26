@@ -52,15 +52,39 @@ func (m Model) answerBar(bar string, w, rows int, onForm bool) string {
 	}
 	row := widget.ButtonRow(bs, w, 1)
 	if lipgloss.Height(row) > 1 {
-		// The write gives up its place first: the footer says it.
-		bs = slices.DeleteFunc(bs, isWriteButton)
+		// The write leaves the row first, for one of its own while the answer
+		// stays whole above both; else the footer says it.
+		at := slices.IndexFunc(bs, isWriteButton)
+		var write widget.Button
+		if at >= 0 {
+			write = bs[at] // before Delete shifts the rest down
+			bs = slices.Delete(bs, at, at+1)
+		}
 		if row = widget.ButtonRow(bs, w, 1); lipgloss.Height(row) > 1 {
 			return bar
 		}
-		m.answers.noWrite = true
+		if at >= 0 {
+			// Under roomyCard rows the card is measured without its spare gaps.
+			if len(m.answerBody(w, roomyCard-1, onForm)) <= rows-2 {
+				row += "\n" + widget.ButtonRow([]widget.Button{write}, w, 1)
+				m.answers.ownRow = true
+			} else {
+				m.answers.noWrite = true
+			}
+		}
 	}
 	m.answers.buttons = true
 	return row
+}
+
+// writeWraps reports whether the write needs a row beside the one the other
+// buttons share.
+func (m Model) writeWraps(w int) bool {
+	bs := m.checkButtons()
+	if _, h := m.sh.MainSize(); h < buttonsMin || !slices.ContainsFunc(bs, isWriteButton) {
+		return false
+	}
+	return lipgloss.Height(widget.ButtonRow(append([]widget.Button{m.runButton()}, bs...), w, 1)) > 1
 }
 
 func isWriteButton(b widget.Button) bool { return b.ID == "do:action:"+writeAction }
@@ -73,8 +97,15 @@ func (m Model) queryStops() []widget.Button {
 	}
 	if m.answers.buttons {
 		out = append(out, m.checkButtons()...)
-		if m.answers.noWrite {
-			out = slices.DeleteFunc(out, isWriteButton)
+		at := slices.IndexFunc(out, isWriteButton)
+		switch {
+		case at < 0:
+		case m.answers.noWrite:
+			out = slices.Delete(out, at, at+1)
+		case m.answers.ownRow: // drawn last
+			write := out[at]
+			out = slices.Delete(out, at, at+1)
+			out = append(out, write)
 		}
 	}
 	return out

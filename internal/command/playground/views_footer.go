@@ -103,8 +103,8 @@ func (m Model) statusKeys() []string {
 		if !m.answers.buttons && slices.ContainsFunc(m.checkButtons(), func(b widget.Button) bool { return b.ID == "do:action:"+saveAction }) {
 			keys = append(keys, saveHint)
 		}
-		if (!m.answers.buttons || m.answers.noWrite) && m.offeredTuple() != nil {
-			keys = append(keys, writeHint)
+		if m.writeUndrawn() {
+			keys = slices.Insert(keys, 0, writeHint)
 		}
 		if m.answers.tries {
 			keys = append(keys, tryHint)
@@ -117,6 +117,9 @@ func (m Model) statusKeys() []string {
 		return m.actionHints()
 	case m.section == secQuery && m.focus == shell.FocusPanel && m.answers != nil && m.answers.tries:
 		return append([]string{tryHint}, m.sectionKeys()...)
+	case m.section == secQuery && m.focus == shell.FocusPanel && m.writeUndrawn():
+		rest := slices.DeleteFunc(m.sectionKeys(), func(k string) bool { return k == writeKeyHint })
+		return append([]string{writeKeyHint}, rest...)
 	}
 	return m.sectionKeys()
 }

@@ -14,8 +14,19 @@ import (
 
 const writeAction = "Write the tuple that would allow it"
 
-// writeHint is the status row's word for writing where the button does not fit.
-const writeHint = "t write tuple after esc"
+// writeHint and writeKeyHint are the status row's words for writing where the
+// button does not fit, while the question is typed and after esc. They go first:
+// the row drops hints from its end.
+const (
+	writeHint    = "t write after esc"
+	writeKeyHint = "t write tuple"
+)
+
+// writeUndrawn reports whether there is a tuple to write and no button for it on
+// the screen last drawn.
+func (m Model) writeUndrawn() bool {
+	return (!m.answers.buttons || m.answers.noWrite) && m.offeredTuple() != nil
+}
 
 // offeredTuple is the tuple that would allow the denied check on screen, nil
 // without proof of one.
@@ -31,15 +42,15 @@ func (m Model) offeredTuple() *openfga.TupleKey {
 	return k
 }
 
-// deniedWords is what a denied check's card says: the reason, then the tuple
-// that would allow it.
-func (m Model) deniedWords(msg queryResultMsg) string {
-	said := m.denial(msg).text
+// deniedWords is what a denied check's card says: the reason, and the tuple
+// that would allow it, "" without one.
+func (m Model) deniedWords(msg queryResultMsg) (why, offer string) {
+	why = m.denial(msg).text
 	k := m.offeredTuple()
 	if k == nil {
-		return said
+		return why, ""
 	}
-	return said + "\nThis tuple would allow it: " + viz.Fg(style.TupleUser, safeText(k.User)) + " " +
+	return why, "This tuple would allow it: " + viz.Fg(style.TupleUser, safeText(k.User)) + " " +
 		viz.Fg(style.TupleRelation, safeText(k.Relation)) + " " + viz.Fg(style.TupleObject, safeText(k.Object))
 }
 

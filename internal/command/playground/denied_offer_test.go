@@ -2,6 +2,7 @@ package playground
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -205,19 +206,6 @@ func TestTIsOfferedOnlyWithProof(t *testing.T) {
 	assert.Contains(t, no.qform.Values()[no.qform.FocusedIndex()], "t")
 }
 
-// Where the button has no room, the status row says the key.
-func TestTheFooterOffersTheWriteWhereTheButtonDoesNotFit(t *testing.T) {
-	m := deniedAnne(t, 40, 12)
-	require.NotContains(t, regionIDs(m), "do:action:"+writeAction)
-	assert.Contains(t, m.statusKeys(), writeHint)
-	m = press(t, m, "esc")
-	assert.Contains(t, m.statusKeys(), "t write tuple")
-
-	side := press(t, m, "esc")
-	require.Equal(t, shell.FocusSidebar, side.focus)
-	assert.NotContains(t, side.statusKeys(), "t write tuple", "t does nothing from the sidebar")
-}
-
 // A tuple changed in the form is written as typed, and the question is still
 // the one asked again.
 func TestAChangedTupleStillAsksTheCheckAgain(t *testing.T) {
@@ -298,20 +286,6 @@ func TestAskingAgainSkipsTheServersCache(t *testing.T) {
 	assert.Equal(t, []openfga.ConsistencyPreference{openfga.ConsistencyHigherConsistency, ""}, asked)
 }
 
-// Where the three don't fit in a row, the buttons that were there stay, and the
-// footer says the write.
-func TestAWriteButtonThatDoesNotFitLeavesTheOthers(t *testing.T) {
-	m := deniedAnne(t, 50, 24)
-	ids := regionIDs(m)
-	assert.Contains(t, ids, "do:action:"+whyAction)
-	assert.Contains(t, ids, "do:action:"+saveAction)
-	assert.NotContains(t, ids, "do:action:"+writeAction)
-	assert.Contains(t, m.statusKeys(), writeHint)
-	for _, b := range m.queryStops() {
-		assert.NotEqual(t, "do:action:"+writeAction, b.ID, "tab only goes to what is drawn")
-	}
-}
-
 // The first denial of an empty store, or of a name no tuple has yet, offers the
 // write too, after the advice on spelling.
 func TestANameNoTupleHasStillOffersTheTuple(t *testing.T) {
@@ -354,4 +328,68 @@ func TestNoOfferOfANameDrawnOtherwise(t *testing.T) {
 		assert.Nil(t, m.offeredTuple(), part)
 		assert.NotContains(t, card(m), offerWords, part)
 	}
+}
+
+// drawnOffer is the screen from the offer's words on, as one line.
+func drawnOffer(t *testing.T, m Model) string {
+	t.Helper()
+	said := strings.Join(strings.Fields(seen(m)), " ")
+	i := strings.Index(said, "would allow it:")
+	require.GreaterOrEqual(t, i, 0, seen(m))
+	return said[i:]
+}
+
+// At every size the drawn screen has the whole tuple and one way to write it,
+// while the question is typed and after esc.
+func TestTheDrawnScreenOffersTheWriteAtEverySize(t *testing.T) {
+	for _, size := range [][2]int{{40, 10}, {40, 12}, {40, 24}, {45, 24}, {48, 24}, {50, 24}, {52, 24}, {55, 24}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			typing := deniedAnne(t, size[0], size[1])
+			require.True(t, typing.typingInQuery())
+			for state, m := range map[string]Model{"typing": typing, "after esc": press(t, typing, "esc")} {
+				for _, part := range []string{"user:anne", "reader", "document:1"} {
+					assert.Contains(t, drawnOffer(t, m), part, "%s\n%s", state, seen(m))
+				}
+				way := []string{"Write tuple", "t write tuple"}
+				if state == "typing" {
+					way = []string{"Write tuple", "t write after esc"}
+				}
+				assert.True(t, strings.Contains(seen(m), way[0]) || strings.Contains(seen(m), way[1]),
+					"%s: no way to write it\n%s", state, seen(m))
+			}
+			side := press(t, press(t, typing, "esc"), "esc")
+			require.Equal(t, shell.FocusSidebar, side.focus)
+			assert.NotContains(t, seen(side), "t write", "t does nothing from the sidebar")
+		})
+	}
+}
+
+// Where the three don't fit in a row and there is height, the write has a row of
+// its own.
+func TestTheWriteButtonTakesItsOwnRow(t *testing.T) {
+	m := deniedAnne(t, 50, 40)
+	ids := regionIDs(m)
+	for _, name := range []string{whyAction, saveAction, writeAction} {
+		assert.Contains(t, ids, "do:action:"+name)
+	}
+	stops := m.queryStops()
+	require.NotEmpty(t, stops)
+	assert.Equal(t, "do:action:"+writeAction, stops[len(stops)-1].ID, "tab goes in the order drawn")
+	got := clickID(t, m, "do:action:"+writeAction)
+	assert.Equal(t, formWriteTuple, got.formKind)
+}
+
+// Without the height for that row the write leaves it to the status row, and
+// the other buttons stay.
+func TestTheOtherButtonsStayWhereTheWriteHasNoRow(t *testing.T) {
+	m := deniedAnne(t, 50, 12)
+	ids := regionIDs(m)
+	for _, name := range []string{whyAction, saveAction} {
+		assert.Contains(t, ids, "do:action:"+name)
+	}
+	assert.NotContains(t, ids, "do:action:"+writeAction)
+	for _, b := range m.queryStops() {
+		assert.NotEqual(t, "do:action:"+writeAction, b.ID, "tab must not stop on it")
+	}
+	assert.Contains(t, seen(m), "t write after esc")
 }

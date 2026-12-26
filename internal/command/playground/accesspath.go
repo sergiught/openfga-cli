@@ -548,11 +548,24 @@ func (m Model) checkCard(w, rows int) string {
 	switch p := msg.path; {
 	case !msg.ok:
 		st := lipgloss.NewStyle().Foreground(style.Muted)
-		lines := strings.Split(ansi.Wordwrap(m.deniedWords(msg), max(w, 1), ""), "\n")
-		// A sentence cut short must not read as whole.
+		why, offer := m.deniedWords(msg)
+		cut := func(s string) []string { return strings.Split(ansi.Wordwrap(s, max(w, 1), ""), "\n") }
+		lines := cut(why)
+		if offer != "" {
+			lines = append(lines, cut(offer)...)
+		}
 		if room := rows - len(out) - len(gap); room > 0 && room < len(lines) {
+			whole := false
+			// Short of rows, the tuple comes before the reason.
+			if offer != "" {
+				first := cut(offer)
+				lines, whole = append(first, cut(why)...), room == len(first)
+			}
 			lines = lines[:room]
-			lines[room-1] = ansi.Truncate(lines[room-1], max(w-1, 0), "") + "…"
+			// A sentence cut short must not read as whole.
+			if !whole {
+				lines[room-1] = ansi.Truncate(lines[room-1], max(w-1, 0), "") + "…"
+			}
 		}
 		out = append(out, gap...)
 		for _, l := range lines {
