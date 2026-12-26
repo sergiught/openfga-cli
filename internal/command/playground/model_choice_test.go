@@ -353,7 +353,7 @@ func TestAVersionNotFoundKeepsTheScreen(t *testing.T) {
 				onScreen = "type_01jf"
 			}
 			got := plainView(m.(Model))
-			if !strings.Contains(got, onScreen) || !strings.Contains(flat(m.(Model)), "no such version") {
+			if !strings.Contains(got, onScreen) || !strings.Contains(strings.ToLower(flat(m.(Model))), "no such version") {
 				t.Errorf("want %q kept and the reason said:\n%s", onScreen, got)
 			}
 			if !strings.Contains(kept(m), "user:anne") {
