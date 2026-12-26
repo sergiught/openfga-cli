@@ -28,7 +28,7 @@ func (m Model) statusKeys() []string {
 	case m.confirm != nil:
 		return []string{"y " + strings.ToLower(m.confirm.verb()), "esc cancel"}
 	case m.shownReview() != nil && m.review.fit > 0:
-		return []string{"↵ apply", "c copy", "esc back"}
+		return []string{"↵ apply", "c toggle copy", "esc back"}
 	case m.shownReview() != nil:
 		return []string{"↵ apply", "esc back"}
 	case m.pal != nil:

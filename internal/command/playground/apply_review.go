@@ -32,6 +32,7 @@ type applyReview struct {
 	connGen          int
 	storeID, modelID string // what was compared with
 	latest           bool   // modelID was the store's newest
+	older            bool   // the store had a newer one
 
 	compared bool // the open version could be read
 	changes  []modeldiff.Entry
@@ -69,7 +70,7 @@ func (m Model) reviewApply() *applyReview {
 		return nil // the write says why
 	}
 	r := &applyReview{
-		connGen: m.connGen, storeID: m.storeID, modelID: m.modelID, latest: m.modelIsLatest,
+		connGen: m.connGen, storeID: m.storeID, modelID: m.modelID, latest: m.modelIsLatest, older: m.modelIsOlder,
 		tuplesRead: m.tuplesLoaded, partial: m.tuplesCapped || m.tupleFilters.applied.Active(),
 		next: next.SDK, waited: !m.assertionsKnown(),
 	}
@@ -250,8 +251,36 @@ func (r applyReview) buttons() []widget.Button {
 	return append(bs, widget.Button{ID: "type:enter", Label: "Apply", Main: true}, widget.Button{ID: "type:esc", Label: "Back"})
 }
 
-// body is the review's text, in the theme in use.
-func (r applyReview) body() string {
+// counts is the review in one line, for a window that shows little more.
+func (r applyReview) counts() string {
+	var parts []string
+	removed := 0
+	for _, e := range r.changes {
+		if e.Kind == modeldiff.TypeRemoved || e.Kind == modeldiff.RelationRemoved {
+			removed++
+		}
+	}
+	if removed > 0 {
+		parts = append(parts, itoa(removed)+" removed")
+	}
+	switch n := len(r.misfits); {
+	case n == 1:
+		parts = append(parts, "1 tuple doesn't fit")
+	case n > 1:
+		parts = append(parts, itoa(n)+" tuples don't fit")
+	}
+	switch {
+	case !r.assertionsRead:
+		parts = append(parts, "assertions not read")
+	case len(r.assertions) > 0:
+		parts = append(parts, plural(len(r.assertions), "assertion"))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// body is the review's text, in the theme in use. A small window starts with the
+// counts, as the rest is below the fold.
+func (r applyReview) body(small bool) string {
 	var out []string
 	head := func(s string) {
 		if len(out) > 0 {
@@ -262,10 +291,23 @@ func (r applyReview) body() string {
 	plain := func(s string) { out = append(out, viz.Fg(style.Fg, s)) }
 	faint := func(s string) { out = append(out, viz.Fg(style.Muted, s)) }
 
-	head("Changes")
+	if small {
+		if c := r.counts(); c != "" {
+			out = append(out, viz.Fg(style.Amber, c))
+		}
+	}
+	plain("Apply writes a new version. The old one stays.")
+
+	if r.older {
+		head("Changes from the older version you opened")
+	} else {
+		head("Changes")
+	}
 	switch {
 	case !r.compared:
 		faint("The open version can't be read, so they are not listed.")
+	case len(r.changes) == 0 && r.older:
+		faint("None. Newer versions are not compared.")
 	case len(r.changes) == 0:
 		faint("No type or relation changes.")
 	}
@@ -309,6 +351,7 @@ func (r applyReview) body() string {
 		if n > misfitsShown {
 			faint("  and " + itoa(n-misfitsShown) + " more")
 		}
+		faint("They are not deleted, but the new version does not count them.")
 	}
 	if r.tuplesRead && r.partial {
 		was := "were"
@@ -331,11 +374,11 @@ func (r applyReview) body() string {
 		plain("This version has no assertions.")
 		return strings.Join(out, "\n")
 	}
-	stay := " stay on the old version."
+	saved := " are saved with the old version."
 	if n == 1 {
-		stay = " stays on the old version."
+		saved = " is saved with the old version."
 	}
-	plain(plural(n, "assertion") + stay)
+	plain(plural(n, "assertion") + saved)
 	switch {
 	case r.fit == 0 && n == 1:
 		faint("It does not fit the new model.")
@@ -368,12 +411,17 @@ type modelCopy struct {
 }
 
 // applyAndCopyCmd writes the model and then, only if that succeeded, copies
-// from onto the new version.
-func applyAndCopyCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigin, dsl string, from []openfga.Assertion) tea.Cmd {
+// from onto the new version. behind and wasLatest go back with the answer, for
+// appliedWords.
+func applyAndCopyCmd(ctx context.Context, cl *openfga.Client, origin mutationOrigin, dsl string, from []openfga.Assertion, behind int, wasLatest bool) tea.Cmd {
 	apply := applyModelCmd(ctx, cl, origin, dsl)
 	return func() tea.Msg {
 		msg, ok := apply().(modelAppliedMsg)
-		if ok && msg.err == nil && len(from) > 0 {
+		if !ok {
+			return msg
+		}
+		msg.behind, msg.wasLatest = behind, wasLatest
+		if msg.err == nil && len(from) > 0 {
 			var c modelCopy
 			_, c.copied, c.dropped, c.kept, c.err = copyAssertions(ctx, cl, origin.storeID, msg.modelID, from)
 			msg.copy = &c

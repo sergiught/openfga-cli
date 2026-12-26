@@ -140,7 +140,7 @@ func TestAssertionsStayingBehindAreReviewed(t *testing.T) {
 	m := editing(t, 120, 36, nil, []openfga.Assertion{asks("viewer"), asks("owner")})
 	m, _ = save(t, m, noOwner)
 	view := seen(m)
-	assert.Contains(t, view, "2 assertions stay on the old version.")
+	assert.Contains(t, view, "2 assertions are saved with the old version.")
 	assert.Contains(t, view, "1 of them fits the new model.")
 	assert.Contains(t, view, "[x] Copy 1 assertion")
 	assert.Contains(t, seen(press(t, m, "c")), "[ ] Copy 1 assertion")
@@ -225,6 +225,54 @@ func TestLateAssertionsThatAreNoneAreSaid(t *testing.T) {
 	m, _ = save(t, m, reviewOld+"    define editor: [user]\n")
 	m = feed(t, m, assertionsLoadedMsg{gen: m.assertLoadGen, modelID: "model-0"})
 	assert.Contains(t, seen(m), "This version has no assertions.")
+}
+
+func TestEnterTwiceInTheReviewTypesNothing(t *testing.T) {
+	m := editing(t, 120, 36, []openfga.TupleKey{ownerTuple("user:anne")}, nil)
+	m, _ = save(t, m, noOwner)
+	require.NotNil(t, m.review)
+	m, _ = send(t, m, key("enter"))
+	require.True(t, m.modelApplying)
+	m = press(t, m, "enter")
+	m = press(t, m, "o")
+	m = feed(t, m, tea.PasteMsg{Content: "pasted"})
+	assert.Equal(t, noOwner, m.editor.Value())
+}
+
+func TestTheReviewSaysWhatApplyDoes(t *testing.T) {
+	m := editing(t, 120, 36, []openfga.TupleKey{ownerTuple("user:anne")}, []openfga.Assertion{asks("viewer"), asks("viewer")})
+	m, _ = save(t, m, noOwner)
+	view := seen(m)
+	for _, want := range []string{
+		"Apply writes a new version. The old one stays.",
+		"They are not deleted, but the new version does not count them.",
+		"2 assertions are saved with the old version.",
+		"c toggle copy",
+	} {
+		assert.Contains(t, view, want)
+	}
+	assert.Less(t, strings.Index(view, "Apply writes"), strings.Index(view, "Changes"))
+}
+
+func TestRestoringAnOlderVersionSaysWhatItWasComparedWith(t *testing.T) {
+	m := switched(t)
+	m = press(t, m, "e")
+	m, _ = save(t, m, reviewOld)
+	require.NotNil(t, m.review)
+	view := seen(m)
+	assert.Contains(t, view, "Changes from the older version you opened")
+	assert.Contains(t, view, "None. Newer versions are not compared.")
+	assert.NotContains(t, view, "No type or relation changes.")
+}
+
+func TestASmallWindowStartsWithTheCounts(t *testing.T) {
+	m := editing(t, 40, 12, []openfga.TupleKey{ownerTuple("user:anne")}, []openfga.Assertion{asks("viewer"), asks("viewer")})
+	m, _ = save(t, m, noOwner)
+	require.NotNil(t, m.review)
+	view := seen(m)
+	for _, want := range []string{"1 removed", "1 tuple doesn't fit", "2 assertions"} {
+		assert.Contains(t, view, want)
+	}
 }
 
 func TestTheReviewScrollsInASmallWindow(t *testing.T) {

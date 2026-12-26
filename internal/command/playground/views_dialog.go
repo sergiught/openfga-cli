@@ -270,7 +270,8 @@ func (m Model) dialogContent() (string, string) {
 		}
 		return c.title, body
 	case m.shownReview() != nil:
-		return "Apply this model?", m.review.body()
+		_, room := m.sh.DialogRoom(m.dialogButtons(), "", true)
+		return "Apply this model?", m.review.body(room < 8)
 	case m.wb.newPromptOpen:
 		// The note row: the error, else the path the name will become.
 		dw, _ := m.sh.DialogSize()

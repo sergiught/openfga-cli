@@ -1422,7 +1422,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if _, ok := msg.(tea.PasteMsg); ok && m.shownReview() != nil {
+		if _, ok := msg.(tea.PasteMsg); ok && (m.shownReview() != nil || m.editorOpen && m.modelApplying && m.reviewedWrite) {
 			return m, nil
 		}
 		if paste, ok := msg.(tea.PasteMsg); ok && m.editorOpen {
@@ -1747,6 +1747,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	if m.editorOpen {
 		if msg.String() == "ctrl+s" {
 			return m.applyEditor()
+		}
+		// A second press of the review's Apply must not land in the text.
+		if m.modelApplying && m.reviewedWrite {
+			return m, nil
 		}
 		m.editor.SetViewportHeight(m.editorViewportRows())
 		m.editor.SetTop(m.editorTop)
@@ -2338,16 +2342,9 @@ func (m Model) writeModel(r *applyReview) (tea.Model, tea.Cmd) {
 			from = r.assertions
 		}
 	}
-	apply := applyAndCopyCmd(m.ctx, m.client,
-		m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), m.editor.Value(), from)
-	return m, func() tea.Msg {
-		msg := apply()
-		if am, ok := msg.(modelAppliedMsg); ok {
-			am.behind, am.wasLatest = behind, latest
-			return am
-		}
-		return msg
-	}
+	m.reviewedWrite = r != nil
+	return m, applyAndCopyCmd(m.ctx, m.client,
+		m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), m.editor.Value(), from, behind, latest)
 }
 
 // applyWouldWrite is whether applying the editor would add a model. No write can
