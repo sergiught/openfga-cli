@@ -254,3 +254,15 @@ func TestWriteInProgressTextIsSanitized(t *testing.T) {
 		t.Errorf("a direction override reached the screen: %q", view)
 	}
 }
+
+func TestOverviewListsTheTenLargestTypes(t *testing.T) {
+	m := openStore(t, secStores)
+	ov := &storeOverview{}
+	for i := range 13 {
+		ov.byType = append(ov.byType, typeCount{"type" + itoa(10+i), 20 - i})
+	}
+	rows := ansi.Strip(strings.Join(overviewBarRows(ov, 1, m.kvWidth()), "\n"))
+	if !strings.Contains(rows, "type19") || strings.Contains(rows, "type20") || !strings.Contains(rows, "and 3 more") {
+		t.Errorf("rows:\n%s", rows)
+	}
+}

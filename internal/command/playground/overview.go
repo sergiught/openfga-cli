@@ -403,13 +403,15 @@ func overviewBarRows(ov *storeOverview, grown float64, w int) []string {
 		return nil
 	}
 
+	// The largest only: a big model would push what follows out of sight.
+	largest := ov.byType[:min(len(ov.byType), overviewMaxRows)]
 	nameW, top := 0, 1
-	for _, t := range ov.byType {
+	for _, t := range largest {
 		nameW, top = max(nameW, lipgloss.Width(safeText(t.name))), max(top, t.n)
 	}
 	nameW = min(nameW, w/2)
 	barW := max(w-nameW-len(itoa(top))-3, 1)
-	for _, t := range ov.byType {
+	for _, t := range largest {
 		name := ansi.Truncate(safeText(t.name), nameW, "…")
 		name += strings.Repeat(" ", max(nameW-lipgloss.Width(name), 0))
 		bar := viz.Bar(grown*float64(t.n)/float64(top), barW)
@@ -417,6 +419,9 @@ func overviewBarRows(ov *storeOverview, grown float64, w int) []string {
 			bar = viz.Fg(style.Subtle, "▏")
 		}
 		out = append(out, viz.Fg(style.Fg, name)+"  "+bar+" "+viz.Fg(style.Muted, itoa(t.n)))
+	}
+	if more := len(ov.byType) - len(largest); more > 0 {
+		out = append(out, style.Faint.Render("and "+itoa(more)+" more"))
 	}
 	return append(out, "")
 }
