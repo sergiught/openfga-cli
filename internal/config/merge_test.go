@@ -88,7 +88,7 @@ func TestConfigChangedTwiceIsNotWrittenAndSaysWhich(t *testing.T) {
 			err := ours.Save()
 			var conflict *ConflictError
 			if !errors.As(err, &conflict) || !strings.Contains(err.Error(), tc.want) ||
-				!strings.Contains(err.Error(), "changed on disk") {
+				!strings.Contains(err.Error(), "another program changed") {
 				t.Fatalf("want a conflict naming %s, got %v", tc.want, err)
 			}
 			if strings.Contains(err.Error(), "s3cret") || strings.Contains(err.Error(), "an0ther") {

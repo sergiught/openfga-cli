@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 )
@@ -56,5 +57,30 @@ func TestAnEmptyListIsNotAChange(t *testing.T) {
 	ours.Theme = "nord"
 	if err := ours.Save(); err != nil {
 		t.Fatalf("only the theme is ours: %v", err)
+	}
+}
+
+// What another program left unreadable is located, never quoted.
+func TestAnUnreadableConfigIsNotQuoted(t *testing.T) {
+	for _, line := range []string{"token = t0ps3cret", "token = \"t0ps3cret", "token = 12t0ps3cret", "t0ps3cret"} {
+		path, ours, _ := twoLoads(t)
+		if err := os.WriteFile(path, []byte("[profiles.prod.auth]\n"+line+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		ours.Theme = "nord"
+		err := ours.Save()
+		if err == nil || !strings.Contains(err.Error(), "line ") {
+			t.Fatalf("%q: want the place named, got %v", line, err)
+		}
+		if msg := err.Error(); strings.Contains(msg, "s3cret") || strings.Contains(msg, "'") || strings.Contains(msg, "expected") {
+			t.Fatalf("%q: the file is quoted: %v", line, err)
+		}
+	}
+}
+
+func TestAConflictStartsWithWhatHappened(t *testing.T) {
+	err := &ConflictError{Path: "/a/long/config.toml", Values: []string{"theme"}}
+	if got := err.Error(); !strings.HasPrefix(got, "another program changed theme") || strings.Contains(got, "/a/long") {
+		t.Fatalf("%q", got)
 	}
 }

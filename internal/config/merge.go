@@ -7,6 +7,7 @@ package config
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -24,8 +25,7 @@ type ConflictError struct {
 }
 
 func (e *ConflictError) Error() string {
-	return fmt.Sprintf("config %s changed on disk since it was loaded, and %s was changed there too, so your change was not saved",
-		e.Path, strings.Join(e.Values, ", "))
+	return fmt.Sprintf("another program changed %s, so your change was not saved", strings.Join(e.Values, ", "))
 }
 
 // Reload replaces what is held with the file as it is now.
@@ -78,7 +78,13 @@ func (c *Config) merged(current []byte) (*Config, error) {
 	}
 	next, err := decodeConfig(current)
 	if err != nil {
-		return nil, fmt.Errorf("config %s changed on disk and can't be read: %w", c.path, err)
+		// The parser's own words quote the file, which holds secrets.
+		var bad toml.ParseError
+		if errors.As(err, &bad) {
+			return nil, fmt.Errorf("another program left the config unreadable at line %d, column %d (%s)",
+				bad.Position.Line, bad.Position.Col, c.path)
+		}
+		return nil, fmt.Errorf("another program left the config unreadable (%s)", c.path)
 	}
 	if next.Version > SchemaVersion {
 		return nil, fmt.Errorf("config %s changed on disk to schema version %d; please upgrade ofga", c.path, next.Version)

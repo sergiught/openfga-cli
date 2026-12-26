@@ -179,7 +179,7 @@ func TestSaveRejectsConcurrentConfigChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	second.Theme = "dracula"
-	if err := second.Save(); err == nil || !strings.Contains(err.Error(), "changed on disk") {
+	if err := second.Save(); err == nil || !strings.Contains(err.Error(), "another program changed theme") {
 		t.Fatalf("stale save should fail clearly, got %v", err)
 	}
 }
