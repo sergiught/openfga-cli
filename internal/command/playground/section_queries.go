@@ -300,7 +300,11 @@ const runAction = "Run the query"
 func queryActions() []action {
 	return []action{
 		{key: "enter", label: "edit", name: "Edit the query", words: "type input", help: [2]string{"i / ↵", "edit query"}, when: queryForm},
-		{name: "Run a check", words: "query new", when: hasStore, anywhere: hasStore, run: runACheck},
+		// A row for each of queryModes.
+		{name: "Run a check", words: "query new check", when: hasStore, anywhere: hasStore, run: runMode(0)},
+		{name: "List objects", words: "query new list-objects", when: hasStore, anywhere: hasStore, run: runMode(1)},
+		{name: "List users", words: "query new list-users", when: hasStore, anywhere: hasStore, run: runMode(2)},
+		{name: "List relations", words: "query new list-relations", when: hasStore, anywhere: hasStore, run: runMode(3)},
 		{key: "ctrl+s", label: "run", name: runAction, words: "submit", help: [2]string{"ctrl+s", "run the query and free the keys (while editing too)"}, quiet: true, panelKey: true, when: queryForm, run: runQuery},
 		moveRows("↵", "while editing: run once every field is filled in, else next field"),
 		moveRows("esc", "stop editing (again: back to sections)"),
@@ -378,17 +382,19 @@ func (m Model) runRow() string {
 	return m.runButton().View()
 }
 
-// runACheck opens the check form for typing.
-func runACheck(m Model) (tea.Model, tea.Cmd) {
-	nm, cmd := inSection(m, secQuery, "")
-	mm, ok := nm.(Model)
-	if !ok {
-		return nm, cmd
+// runMode opens the form of queryModes[mode] for typing.
+func runMode(mode int) func(Model) (tea.Model, tea.Cmd) {
+	return func(m Model) (tea.Model, tea.Cmd) {
+		nm, cmd := inSection(m, secQuery, "")
+		mm, ok := nm.(Model)
+		if !ok {
+			return nm, cmd
+		}
+		if mm.qmode != mode {
+			mm.setQueryMode(mode)
+		}
+		return mm, tea.Batch(cmd, mm.enterQueryEdit())
 	}
-	if mm.qmode != 0 {
-		mm.setQueryMode(0)
-	}
-	return mm, tea.Batch(cmd, mm.enterQueryEdit())
 }
 
 func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
