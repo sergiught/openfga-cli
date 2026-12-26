@@ -55,3 +55,14 @@ func TestEditingAnExpectedTupleKeepsWhatWasNotTouched(t *testing.T) {
 		}
 	}
 }
+
+func TestUndoPutsBackAnEditedExpectedTuple(t *testing.T) {
+	h := editExpected(t, func(line string) string { return strings.Replace(line, "region=eu", "region=us", 1) })
+	if v := h.view(); !strings.Contains(v, "u undo") {
+		t.Fatalf("the edit offers no undo:\n%s", v)
+	}
+	h.press("u")
+	if got := h.w.doc.Tests[0].ExpectTuples[0].Context["region"]; got != "eu" {
+		t.Errorf("after u the region is %v:\n%s", got, h.view())
+	}
+}

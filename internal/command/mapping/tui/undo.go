@@ -13,12 +13,13 @@ import (
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
-// deletion is the last delete, while it can still be taken back. Any other
+// deletion is the last delete, or edit of an expected tuple, while it can still be taken back. Any other
 // change to the document forgets it, so put and index stay exact.
 type deletion struct {
 	kind, name string
 	at         Focus // the rule or iterator a tuple, filter or variable was in
 	index      int
+	edited     bool   // the item was changed in place, not removed
 	put        func() // puts a copy of the item back at index
 }
 
@@ -37,7 +38,13 @@ func (d *deletion) what() string {
 	return d.kind + " " + ansi.Truncate(name, toastNameWidth, "…")
 }
 
-func (d *deletion) deletedToast() string { return "deleted " + d.what() + icons.ASCII(" · "+undoHint) }
+func (d *deletion) deletedToast() string {
+	did := "deleted "
+	if d.edited {
+		did = "changed "
+	}
+	return did + d.what() + icons.ASCII(" · "+undoHint)
+}
 
 // restorer is a list that items are deleted from. restored is the list and the
 // row's ID when d was deleted from it, nil when it was not.

@@ -567,7 +567,10 @@ func (c *expectForm) commit() {
 		return
 	}
 	tc.ExpectTuples[c.edit] = t
-	c.s.post(docChangedMsg{})
+	j, was := c.edit, c.was
+	d := &deletion{kind: "expected tuple", index: j, edited: true, put: func() { tc.ExpectTuples[j] = was }}
+	c.s.post(deletedMsg{d})
+	c.s.post(toastMsg{text: d.deletedToast()})
 }
 
 // contextValue is text as the value of a context key that held was. The line
