@@ -514,7 +514,7 @@ func (m *Model) handleDialogKey(key string) tea.Cmd {
 		}
 	case "y":
 		if m.modelApplying {
-			return m.wbStatus(toast.Info, "model apply already in progress")
+			return m.wbStatus(toast.Info, "The model is still being applied. Wait for it to finish.")
 		}
 		if !m.opt.canWrite() || !m.writeDialogShows() {
 			return nil

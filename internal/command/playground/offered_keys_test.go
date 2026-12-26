@@ -45,13 +45,13 @@ func TestDeleteDuringAWriteKeepsItsQuestion(t *testing.T) {
 		"assertion": {
 			sec:     secAssertions,
 			confirm: func(t *testing.T, m Model) Model { return press(t, m, "y") },
-			want:    "Assertion write already in progress",
+			want:    "An assertion is still being saved. Wait for it to finish.",
 		},
 		"store": {
 			sec:     secStores,
 			confirm: func(t *testing.T, m Model) Model { return press(t, spell(t, m, "store-1"), "enter") },
 			typed:   "store-1",
-			want:    "Store deletion already in progress",
+			want:    "A store is still being deleted. Wait for it to finish.",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -61,7 +61,7 @@ func TestDeleteDuringAWriteKeepsItsQuestion(t *testing.T) {
 			m = tc.confirm(t, press(t, m, "d"))
 			require.NotNil(t, m.confirm)
 			assert.Equal(t, tc.typed, m.confirm.input)
-			assert.Contains(t, ansi.Strip(m.toasts.View()), tc.want)
+			assert.Contains(t, toastWords(m), tc.want)
 		})
 	}
 }
@@ -74,17 +74,17 @@ func TestFormDuringAWriteSaysWhy(t *testing.T) {
 		busy func(m *Model)
 		want string
 	}{
-		"new store":      {secStores, "a", func(m *Model) { m.storeCreating = true }, "Store creation already in progress"},
-		"new tuple":      {secTuples, "a", func(m *Model) { m.tupleMutating = true }, "Tuple mutation already in progress"},
-		"new assertion":  {secAssertions, "a", func(m *Model) { m.assertionsWriting = true }, "Assertion write already in progress"},
-		"edit assertion": {secAssertions, "e", func(m *Model) { m.assertionsWriting = true }, "Assertion write already in progress"},
+		"new store":      {secStores, "a", func(m *Model) { m.storeCreating = true }, "A store is still being created. Wait for it to finish."},
+		"new tuple":      {secTuples, "a", func(m *Model) { m.tupleMutating = true }, "A tuple change is still being sent. Wait for it to finish."},
+		"new assertion":  {secAssertions, "a", func(m *Model) { m.assertionsWriting = true }, "An assertion is still being saved. Wait for it to finish."},
+		"edit assertion": {secAssertions, "e", func(m *Model) { m.assertionsWriting = true }, "An assertion is still being saved. Wait for it to finish."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := sectionWith(t, tc.sec, 150, 42)
 			tc.busy(&m)
 			m = press(t, m, tc.key)
 			assert.Nil(t, m.form)
-			assert.Contains(t, ansi.Strip(m.toasts.View()), tc.want)
+			assert.Contains(t, toastWords(m), tc.want)
 		})
 	}
 }
@@ -191,4 +191,9 @@ func TestEmptyAnswerKeepsItsColourWhenWrapped(t *testing.T) {
 		assert.True(t, strings.HasPrefix(row, "\x1b["), "%q", row)
 		assert.LessOrEqual(t, lipgloss.Width(row), 20)
 	}
+}
+
+// toastWords is what the toasts say, joined where a chip has wrapped it.
+func toastWords(m Model) string {
+	return spaced(strings.ReplaceAll(ansi.Strip(m.toasts.View()), "▎", ""))
 }

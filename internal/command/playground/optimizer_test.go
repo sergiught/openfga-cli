@@ -790,7 +790,7 @@ func TestOptimizer_WriteWhileApplying(t *testing.T) {
 	mm := m.(Model)
 	mm.modelApplying = true
 	m, _ = mm.Update(key("y"))
-	if m.(Model).status != "model apply already in progress" || m.(Model).modelApplyGen != mm.modelApplyGen {
+	if m.(Model).status != "The model is still being applied. Wait for it to finish." || m.(Model).modelApplyGen != mm.modelApplyGen {
 		t.Errorf("applyGen=%d status=%q", m.(Model).modelApplyGen, m.(Model).status)
 	}
 }

@@ -576,7 +576,7 @@ func (m Model) saveAsAssertion() (tea.Model, tea.Cmd) {
 	case !m.queryWhyReady():
 		refusal = "run a check first"
 	case m.assertionsWriting:
-		refusal = "assertion write already in progress"
+		refusal = "An assertion is still being saved. Wait for it to finish."
 	}
 	if refusal != "" {
 		m.status = refusal

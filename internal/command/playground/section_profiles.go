@@ -114,7 +114,7 @@ func profilesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "e":
 		if it, ok := m.profilesList.Selected(); ok {
 			if it.ID == m.ephemeralProfile {
-				cmd := m.wbStatus(toast.Info, "the "+it.ID+" profile is ephemeral and can't be edited")
+				cmd := m.wbStatus(toast.Info, "The "+it.ID+" profile is ephemeral and can't be edited.")
 				return handled(m, cmd)
 			}
 			p, _ := m.cli.Config.Get(it.ID)
@@ -134,11 +134,11 @@ func profilesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if it, ok := m.profilesList.Selected(); ok {
 			id := it.ID
 			if id == m.ephemeralProfile {
-				m.status = "the " + id + " profile is ephemeral and can't be removed"
+				m.status = "The " + id + " profile is ephemeral and can't be removed."
 				return handled(m, m.toasts.Push(toast.Error, m.status))
 			}
 			if id == m.profile {
-				m.status = "cannot remove the active profile " + id + "; switch first"
+				m.status = "Can't remove the active profile " + id + ". Switch first."
 				return handled(m, m.toasts.Push(toast.Error, m.status))
 			}
 			m.confirm = &confirmAction{
@@ -155,7 +155,7 @@ func profilesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 					if err != nil {
 						if saved {
 							m.populateProfiles()
-							m.status = "profile removed, but saved credentials could not be deleted: " + err.Error()
+							m.status = "Profile removed, but saved credentials could not be deleted: " + err.Error()
 							return m.toasts.Push(toast.Error, m.status)
 						}
 						// Roll back the in-memory removal so the profile list stays
@@ -165,7 +165,7 @@ func profilesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 						return m.configSaveErrCmd(err)
 					}
 					m.populateProfiles()
-					m.status = "removed profile " + id
+					m.status = "Removed profile " + id + "."
 					return m.toasts.Push(toast.Success, m.status)
 				},
 			}

@@ -21,7 +21,7 @@ func TestAssertionEditWhileWriteInFlightDoesNothing(t *testing.T) {
 	if m.form != nil {
 		t.Fatal("e opened a form while a write was in flight")
 	}
-	if !strings.Contains(m.status, "in progress") {
-		t.Fatalf("status = %q, want it to say in progress", m.status)
+	if !strings.Contains(m.status, "Wait for it to finish.") {
+		t.Fatalf("status = %q, want it to say to wait", m.status)
 	}
 }

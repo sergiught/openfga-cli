@@ -154,7 +154,7 @@ func storesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				// Another delete can still be on its way: the question stays, ID and all.
 				if m.storeDeleting {
 					m.confirm = question
-					return m.toasts.Push(toast.Info, "store deletion already in progress")
+					return m.toasts.Push(toast.Info, "A store is still being deleted. Wait for it to finish.")
 				}
 				m.beginLoad()
 				m.storeDeleting = true

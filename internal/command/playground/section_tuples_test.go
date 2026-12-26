@@ -268,7 +268,7 @@ func TestTheToastUndoLeavesAnOpenFormAlone(t *testing.T) {
 	m.form.SetValues([]string{"user:carl", "viewer", "document:roadmap", "", ""})
 	early, _ := send(t, m, key("ctrl+s"))
 	assert.Equal(t, formWriteTuple, early.formKind, "the form waits for the write in flight")
-	assert.Contains(t, seen(early), "in progress")
+	assert.Contains(t, seen(early), "still being")
 
 	m, _ = send(t, early, answer)
 	assert.Equal(t, formWriteTuple, m.formKind)
@@ -316,7 +316,7 @@ func TestDeletingWhileAnUndoRunsLeavesTheQuestionAndSaysWhy(t *testing.T) {
 	require.NotNil(t, m.confirm)
 	m, _ = send(t, m, key("y"))
 	require.NotNil(t, m.confirm, "the question stays")
-	assert.Contains(t, seen(m), "in progress")
+	assert.Contains(t, seen(m), "still being")
 
 	m, _ = send(t, m, writeAnswer(t, undo))
 	m, cmd := send(t, m, key("y"))

@@ -314,7 +314,7 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			return m, nil, false
 		}
 		if m.assertionsWriting {
-			return handled(m, m.wbStatus(toast.Info, "assertion write already in progress"))
+			return handled(m, m.wbStatus(toast.Info, "An assertion is still being saved. Wait for it to finish."))
 		}
 		m.beginLoad()
 		m.assertionsWriting = true
@@ -387,7 +387,7 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				// The last write can still be on its way: the question stays for another "y".
 				if m.assertionsWriting {
 					m.confirm = question
-					return m.toasts.Push(toast.Info, "assertion write already in progress")
+					return m.toasts.Push(toast.Info, "An assertion is still being saved. Wait for it to finish.")
 				}
 				idx := indexAssertion(m.assertions, a)
 				if idx < 0 {

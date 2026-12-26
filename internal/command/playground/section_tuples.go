@@ -177,7 +177,7 @@ func tuplesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				// An undo can still be writing: the question stays for another "y".
 				if m.tupleMutating {
 					m.confirm = question
-					return m.toasts.Push(toast.Info, "tuple mutation already in progress")
+					return m.toasts.Push(toast.Info, "A tuple change is still being sent. Wait for it to finish.")
 				}
 				m.beginLoad()
 				m.tupleMutating = true
@@ -318,7 +318,7 @@ func (m Model) undoDelete() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.tupleMutating {
-		cmd := m.wbStatus(toast.Info, "tuple mutation already in progress")
+		cmd := m.wbStatus(toast.Info, "A tuple change is still being sent. Wait for it to finish.")
 		return m, cmd
 	}
 	k := *m.deletedTuple

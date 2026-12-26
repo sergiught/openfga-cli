@@ -356,7 +356,7 @@ func TestSaveRefusals(t *testing.T) {
 		"no answer":    {func(m *Model) { m.hasResult = false }, "run a check first"},
 		"running":      {func(m *Model) { m.queryPendingGen = 9 }, "the query is still running"},
 		"list mode":    {func(m *Model) { m.setQueryMode(1) }, "only a check can be saved as an assertion"},
-		"write going":  {func(m *Model) { m.assertionsWriting = true }, "assertion write already in progress"},
+		"write going":  {func(m *Model) { m.assertionsWriting = true }, "An assertion is still being saved. Wait for it to finish."},
 		"edited field": {func(m *Model) { v := m.qform.Values(); v[0] = "user:bob"; m.qform.SetValues(v) }, "run a check first"},
 	} {
 		m := answered

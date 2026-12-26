@@ -51,7 +51,7 @@ func TestOptimizer_SaysOnScreenWhyNothingHappens(t *testing.T) {
 		mm := m.(Model)
 		mm.modelApplying = true
 		nm, _ := mm.Update(key("y"))
-		if out := view(nm); !strings.Contains(out, "Model apply already in progress") {
+		if out := view(nm); !strings.Contains(out, "model is still being applied") {
 			t.Errorf("y said nothing:\n%s", out)
 		}
 	})

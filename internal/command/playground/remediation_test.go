@@ -232,7 +232,7 @@ func TestRemoveProfileConfigSaveFailureRollsBack(t *testing.T) {
 	if _, ok := cfg.Get("other"); !ok {
 		t.Fatal("a profile removal whose save failed must roll back (profile must still be present)")
 	}
-	if strings.Contains(mm.status, "removed profile") {
+	if strings.Contains(mm.status, "Removed profile") {
 		t.Fatalf("must not show a removed-profile success status when config save failed, got %q", mm.status)
 	}
 	if levels := mm.toasts.Levels(); len(levels) == 0 || levels[len(levels)-1] != toast.Error {
@@ -258,7 +258,7 @@ func TestCannotRemoveEnvironmentSelectedProfile(t *testing.T) {
 	if _, ok := cfg.Get("prod"); !ok {
 		t.Fatal("the effective active profile was removed")
 	}
-	if !strings.Contains(mm.status, "cannot remove the active profile") {
+	if !strings.Contains(mm.status, "Can't remove the active profile") {
 		t.Fatalf("status = %q, want active-profile refusal", mm.status)
 	}
 }

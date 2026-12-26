@@ -269,7 +269,7 @@ func TestTheProfileInUseIsNotOfferedForDelete(t *testing.T) {
 	m.profilesList.SelectID(m.profile)
 	m = press(t, m, "d")
 	assert.Nil(t, m.confirm)
-	assert.Contains(t, m.status, "cannot remove the active profile")
+	assert.Contains(t, m.status, "Can't remove the active profile")
 }
 
 func TestHidingThePanelShutsTheFullDetail(t *testing.T) {

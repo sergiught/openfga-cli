@@ -24,11 +24,11 @@ func (m Model) enterForm(kind formKind) (tea.Model, tea.Cmd) {
 	busy := ""
 	switch {
 	case kind == formCreateStore && m.storeCreating:
-		busy = "store creation already in progress"
+		busy = "A store is still being created. Wait for it to finish."
 	case kind == formWriteTuple && m.tupleMutating:
-		busy = "tuple mutation already in progress"
+		busy = "A tuple change is still being sent. Wait for it to finish."
 	case kind == formWriteAssertion && m.assertionsWriting:
-		busy = "assertion write already in progress"
+		busy = "An assertion is still being saved. Wait for it to finish."
 	}
 	if busy != "" {
 		m.status = busy
@@ -201,7 +201,7 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case formWriteTuple:
 			// An undo from the toast can have started since the form opened.
 			if m.tupleMutating {
-				return resume("tuple mutation already in progress")
+				return resume("A tuple change is still being sent. Wait for it to finish.")
 			}
 			if m.storeID == "" {
 				return resume(m.noStoreReason())

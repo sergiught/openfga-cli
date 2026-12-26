@@ -2305,7 +2305,7 @@ func (m *Model) afterEditorChange() tea.Cmd {
 // applyEditor sends the buffer to the server as a new model version.
 func (m Model) applyEditor() (tea.Model, tea.Cmd) {
 	if m.modelApplying {
-		cmd := m.wbStatus(toast.Info, "model apply already in progress")
+		cmd := m.wbStatus(toast.Info, "The model is still being applied. Wait for it to finish.")
 		return m, cmd
 	}
 	// Models are never overwritten, only added, so the newest one as it was read
