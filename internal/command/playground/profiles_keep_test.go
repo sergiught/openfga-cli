@@ -13,12 +13,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/log/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
 
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/zalando/go-keyring"
 
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
@@ -310,4 +312,19 @@ func TestNewProfileIsSelected(t *testing.T) {
 	if it, ok := m.(Model).profilesList.Selected(); !ok || it.ID != "zeta" {
 		t.Fatalf("selected %+v, want zeta", it)
 	}
+}
+
+// The name in the header does not change, so a save has to be said.
+func TestSavingTheActiveProfileIsConfirmed(t *testing.T) {
+	configtest.Isolate(t)
+	cfg := config.New()
+	cfg.Set("default", config.Profile{APIURL: "http://localhost:8080"})
+	cfg.Active = "default"
+	_ = cli.New(log.New(io.Discard), cfg, "test")
+	m := keepModel(t, cfg, "default").(Model)
+	m.toasts = toast.New() // the setup's enter said its own
+	tm, _ := m.Update(key("e"))
+	tm, _ = tm.Update(ctrlS())
+	assert.Contains(t, spaced(plainView(tm.(Model))), "Updated profile default")
+	assert.Len(t, tm.(Model).toasts.Levels(), 1, "once")
 }

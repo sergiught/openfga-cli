@@ -456,10 +456,8 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// handler: activateResolved renews reqCtx, and that mutation
 				// must reach the returned model.
 				cmd := m.activateResolved(activeResolved, activeClient, said)
-				if dropped || sameKey {
-					cmd = tea.Batch(cmd, m.toasts.Push(toast.Info, said))
-				}
-				return m, cmd
+				// The header's name does not change with a save, so the save is said.
+				return m, tea.Batch(cmd, m.toasts.Push(toast.Success, said))
 			}
 			return m, m.wbStatus(toast.Success, said)
 		}

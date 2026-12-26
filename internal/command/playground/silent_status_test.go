@@ -27,7 +27,7 @@ var quietStatus = map[string]string{
 	`dispatch: strings.ReplaceAll(msg.mode, "-", " ") + " failed"`: "a toast follows, the screen showing another mode",
 	`sendQuery: "running " + mode + "…"`:                           "the answer panel says it is running",
 	`selectStore: "loaded store " + s.Name`:                        "the header names the store",
-	`activateResolved: status`:                                     "the header names the profile",
+	`activateResolved: status`:                                     "a switch: the header names the profile; a save is said by its caller",
 	`assertionsKeys: "running assertion…"`:                         "the row shows it is running",
 	`assertionsKeys: "resolving assertion…"`:                       "Queries opens and loads",
 	`assertionsKeys: "running assertions…"`:                        "the rows show they are running",
