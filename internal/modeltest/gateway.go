@@ -19,6 +19,13 @@ func gatewayError(ctx context.Context, _ *runtime.ServeMux, _ runtime.Marshaler,
 	httpmiddleware.CustomHTTPErrorHandler(ctx, w, r, serverErrors.NewEncodedError(code, err.Error()))
 }
 
+// serving answers /healthz as `openfga run` does. There is no gRPC health
+// service to ask: the server is in this process.
+func serving(w http.ResponseWriter, _ *http.Request, _ map[string]string) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(`{"status":"SERVING"}`))
+}
+
 // localOnly refuses what a web page can send to a loopback port: a Host that is
 // not this machine's (DNS rebinding) and any Origin, which the CLI never sends.
 func localOnly(next http.Handler) http.Handler {

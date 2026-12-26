@@ -82,3 +82,25 @@ func TestServeHTTPRefusesAWebPage(t *testing.T) {
 		}
 	}
 }
+
+func TestServeHTTPAnswersWithARealServersStatusAndHealth(t *testing.T) {
+	endpoint, store := gatewayServer(t)
+	for _, c := range []struct {
+		method, path, body string
+		want               int
+		has                string
+	}{
+		{http.MethodGet, "/healthz", "", http.StatusOK, `"SERVING"`},
+		{http.MethodPost, "/stores", `{"name":"other"}`, http.StatusCreated, `"id"`},
+		{
+			http.MethodPost, "/stores/" + store + "/authorization-models",
+			`{"schema_version":"1.1","type_definitions":[{"type":"user"}]}`, http.StatusCreated, `"authorization_model_id"`,
+		},
+		{http.MethodDelete, "/stores/" + store, "", http.StatusNoContent, ""},
+	} {
+		req, _ := http.NewRequest(c.method, endpoint+c.path, strings.NewReader(c.body))
+		if code, body := call(t, req); code != c.want || !strings.Contains(body, c.has) {
+			t.Errorf("%s %s: code = %d, body = %s; want %d", c.method, c.path, code, body, c.want)
+		}
+	}
+}
