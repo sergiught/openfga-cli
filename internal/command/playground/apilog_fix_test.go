@@ -21,3 +21,25 @@ func TestNoRequestKeyWithoutARequest(t *testing.T) {
 	assert.Contains(t, seen(m), "token endpoint answered 401")
 	assert.NotContains(t, seen(m), "ctrl+o")
 }
+
+// A request that only leaves the filter is still in the log.
+func TestAPILogRequestLeavingTheFilterIsNotEvicted(t *testing.T) {
+	m := playground(t, 150, 42)
+	m.recorder = apilog.NewRecorder(apiLogHistory)
+	for range apiLogHistory {
+		m.recorder.Add(request("GET", "/stores", 200))
+	}
+	m = clickID(t, m, nav(secAPILogs))
+	m = keyed(t, m, "/", "w", "a", "i", "t", "enter")
+	first := request("POST", "/stores/1/check", 0)
+	first.ID = m.recorder.Start(first)
+	m.recorder.Start(request("POST", "/stores/1/write", 0))
+	nm, _ := m.Update(apiLogMsg{})
+	m = keyed(t, nm.(Model), "down")
+	first.Status = 200
+	m.recorder.Add(first)
+	nm, _ = m.Update(apiLogMsg{})
+	m = nm.(Model)
+	assert.False(t, m.apiLogGone)
+	assert.NotContains(t, seen(m), "has left the log")
+}

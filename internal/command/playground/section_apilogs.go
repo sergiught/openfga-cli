@@ -131,7 +131,8 @@ func (m *Model) syncAPILog() {
 	n := len(ids)
 	i := slices.Index(ids, seen[m.apiLogSel])
 	if i < 0 {
-		m.apiLogGone = m.apiLogGone || m.recorder.Len() == apiLogHistory
+		// One that only left the filter is still there.
+		m.apiLogGone = m.apiLogGone || m.recorder.Len() == apiLogHistory && !m.recorder.Has(seen[m.apiLogSel])
 		m.apiLogSel = max(min(m.apiLogSel, n-1), 0)
 		if m.apiLogGone {
 			m.apiLogSel = max(n-1, 0)
