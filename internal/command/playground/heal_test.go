@@ -148,3 +148,50 @@ func TestASectionThatKeepsFailingIsHealedOnce(t *testing.T) {
 		t.Errorf("pill = %q", l)
 	}
 }
+
+// While the server is out the footer names the key that tries again, in every
+// section, and the key works there.
+func TestROffersAndTriesAgainInEverySectionDuringAnOutage(t *testing.T) {
+	s := newLoadServer(t)
+	for _, sec := range []section{secProfiles, secStores, secTuples, secQuery, secAPILogs} {
+		s.mode.Store("500")
+		m := failAll(t, s, s.model(t, 110, 32))
+		m.storesGen++ // nothing of these is on its way
+		m.tuplesGen++
+		m.section = sec
+		if got := screenText(m); !strings.Contains(got, "r try again") {
+			t.Errorf("%s: no hint: %s", sectionNames[sec], got)
+		}
+		s.mode.Store("ok")
+		m, loads := feedLoad(m, tea.KeyPressMsg{Code: 'r', Text: "r"})
+		for i := 0; i < len(loads); i++ {
+			var more []tea.Msg
+			m, more = feedLoad(m, loads[i])
+			loads = append(loads, more...)
+		}
+		for _, sc := range loadedSections {
+			if m.loadErr[sc.sec] != nil {
+				t.Errorf("%s: %s still failed", sectionNames[sec], sc.what)
+			}
+		}
+		if got := strings.Join(m.statusKeys(), ", "); strings.Contains(got, "try again") {
+			t.Errorf("%s: hint after recovery: %s", sectionNames[sec], got)
+		}
+	}
+}
+
+// With nothing failed to load, as after a question the server did not answer,
+// r still asks the server something.
+func TestRAsksTheServerWhenNoListFailed(t *testing.T) {
+	s := newLoadServer(t)
+	m := s.model(t, 110, 32)
+	m.section, m.outage = secQuery, true
+	m.storesGen++
+	m, loads := feedLoad(m, tea.KeyPressMsg{Code: 'r', Text: "r"})
+	for _, msg := range loads {
+		m, _ = feedLoad(m, msg)
+	}
+	if len(loads) != 1 || m.outage {
+		t.Errorf("loads = %d, outage %v", len(loads), m.outage)
+	}
+}

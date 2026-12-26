@@ -154,6 +154,9 @@ func (m Model) hintOf(key string) string {
 // sectionKeys are the hints of a section at rest: its actions, and the way out.
 func (m Model) sectionKeys() []string {
 	keys := m.restKeys()
+	if m.outage && m.section != secTestResults && !m.sectionLoading(m.section) {
+		keys = append([]string{"r try again"}, keys...)
+	}
 	if m.shownRows() > 0 && m.escStops() {
 		keys = append([]string{"esc stop"}, keys...)
 	}

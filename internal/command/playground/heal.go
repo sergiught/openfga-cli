@@ -36,18 +36,47 @@ func (m Model) healAnswer(msg tea.Msg) (section, bool) {
 // heal loads again, once, every section that failed while the server was away.
 // Only reads are repeated.
 func (m *Model) heal() tea.Cmd {
-	var cmds []tea.Cmd
+	cmds, sent := m.reloadFailed()
+	for _, sec := range sent {
+		m.healing[sec] = m.loadGen(sec)
+	}
+	return tea.Batch(cmds...)
+}
+
+// retriesOnR reports that r means "try again" here: the server is out and the
+// section has no reload of its own. In Tests r runs the tests.
+func (m Model) retriesOnR() bool {
+	return m.outage && m.section != secTestResults && !m.advertisesKey("r")
+}
+
+// retry is r for such a section. It loads what failed, or else the stores, to
+// learn whether the server is back. The person asked, so unlike heal's loads
+// these count as any other.
+func (m *Model) retry() tea.Cmd {
+	cmds, sent := m.reloadFailed()
+	if len(sent) == 0 && !m.sectionLoading(secStores) {
+		cmds = append(cmds, m.reloadStores())
+	}
+	return tea.Batch(cmds...)
+}
+
+func (m *Model) reloadStores() tea.Cmd {
+	m.beginLoad()
+	m.storesGen++
+	m.markLoading(secStores)
+	m.dropOverviews()
+	return loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen)
+}
+
+// reloadFailed loads again each section that failed, and names them.
+func (m *Model) reloadFailed() (cmds []tea.Cmd, sent []section) {
 	for sec := secStores; sec <= secAssertions; sec++ {
 		if !outageErr(m.loadErr[sec]) || m.sectionLoading(sec) || sec != secStores && m.storeID == "" {
 			continue
 		}
 		switch sec {
 		case secStores:
-			m.beginLoad()
-			m.storesGen++
-			m.markLoading(sec)
-			m.dropOverviews()
-			cmds = append(cmds, loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen))
+			cmds = append(cmds, m.reloadStores())
 		case secModel:
 			m.beginLoad()
 			m.modelGen++
@@ -78,7 +107,7 @@ func (m *Model) heal() tea.Cmd {
 		default:
 			continue
 		}
-		m.healing[sec] = m.loadGen(sec)
+		sent = append(sent, sec)
 	}
-	return tea.Batch(cmds...)
+	return cmds, sent
 }

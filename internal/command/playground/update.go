@@ -1800,6 +1800,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		cmd := m.stopWaiting()
 		return m, cmd
 	}
+	if key == "r" && m.retriesOnR() {
+		cmd := m.retry()
+		return m, cmd
+	}
 	if m.focus == shell.FocusSidebar {
 		return m.handleSidebarKey(key)
 	}
