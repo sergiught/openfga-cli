@@ -11,7 +11,9 @@ import (
 // changes the reading direction.
 func writeShown(b *strings.Builder, r rune) {
 	if spoofingRune(r) {
-		fmt.Fprintf(b, "<U+%04X>", r)
+		// Not Fprintf: handing it b would move every caller's builder to the
+		// heap, hidden characters or none.
+		b.WriteString(fmt.Sprintf("<U+%04X>", r))
 		return
 	}
 	b.WriteRune(r)
