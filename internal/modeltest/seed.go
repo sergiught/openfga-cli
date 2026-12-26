@@ -123,7 +123,7 @@ func ServeHTTP(ctx context.Context, eng Engine) (endpoint string, stop func(), e
 	// while dribbling out request headers. The listener is loopback-only, so
 	// this is defense in depth rather than an exposure fix; the timeout covers
 	// only the header phase, so it can't cut a slow in-flight query short.
-	httpSrv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	httpSrv := &http.Server{Handler: localOnly(mux), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = httpSrv.Serve(lis) }()
 
 	var stopOnce sync.Once

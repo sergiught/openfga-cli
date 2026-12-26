@@ -52,3 +52,33 @@ func TestServeHTTPAnswersACallersMistakeAsARealServerDoes(t *testing.T) {
 		t.Fatalf("code = %d, body = %s; want 400 with OpenFGA's code", code, body)
 	}
 }
+
+func TestServeHTTPRefusesAWebPage(t *testing.T) {
+	endpoint, _ := gatewayServer(t)
+	port := endpoint[strings.LastIndex(endpoint, ":")+1:]
+	for _, c := range []struct {
+		host, origin string
+		want         int
+	}{
+		{"", "", http.StatusOK},
+		{"127.0.0.1:" + port, "", http.StatusOK},
+		{"localhost:1", "", http.StatusOK},
+		{"localhost", "", http.StatusOK},
+		{"[::1]:" + port, "", http.StatusOK},
+		{"[::1]", "", http.StatusOK},
+		{"evil.example", "", http.StatusForbidden},
+		{"127.0.0.1.evil.example:" + port, "", http.StatusForbidden},
+		{"", "https://evil.example", http.StatusForbidden},
+		{"", "null", http.StatusForbidden},
+		{"", endpoint, http.StatusForbidden},
+	} {
+		req, _ := http.NewRequest(http.MethodGet, endpoint+"/stores", nil)
+		req.Host = c.host
+		if c.origin != "" {
+			req.Header.Set("Origin", c.origin)
+		}
+		if code, body := call(t, req); code != c.want {
+			t.Errorf("Host %q Origin %q: code = %d, want %d (%s)", c.host, c.origin, code, c.want, body)
+		}
+	}
+}
