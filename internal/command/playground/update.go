@@ -1907,7 +1907,7 @@ func (m Model) onEnterSection() (tea.Model, tea.Cmd) {
 		// loaded — otherwise the tab would keep running the first model's set
 		// against a now-different selection. (Skip the model check when no model
 		// is resolved yet, to avoid reloading on every entry.)
-		if m.storeID != "" && (m.assertions == nil || (m.modelID != "" && m.assertModelID != m.modelID)) {
+		if m.storeID != "" && !m.sectionLoading(secAssertions) && (m.assertions == nil || (m.modelID != "" && m.assertModelID != m.modelID)) {
 			m.beginLoad()
 			m.assertLoadGen++
 			cmd := m.loadAssertions(m.modelID)

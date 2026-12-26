@@ -1772,14 +1772,18 @@ func TestAssertionsReloadOnModelSwitch(t *testing.T) {
 	}
 	m, _ = m.Update(key("esc")) // back to the sidebar
 
-	// Switch to a different model, then open Assertions: it must reload.
+	// Switch to a different model: its set is asked for, once, by the switch
+	// itself here, as Assertions is still the section under the sidebar.
 	m, _ = m.Update(modelLoadedMsg{modelID: "model-2", graph: sampleGraph()})
 	if m.(Model).modelID != "model-2" {
 		t.Fatalf("model switch failed: %q", m.(Model).modelID)
 	}
+	if got := m.(Model).assertAsked; got != "model-2" {
+		t.Fatalf("switching models should reload for the new model, asked for %q", got)
+	}
 	m, cmd := m.Update(key("7"))
-	if !m.(Model).loading || cmd == nil {
-		t.Fatal("switching models then opening Assertions should reload for the new model")
+	if !m.(Model).loading || cmd != nil {
+		t.Fatal("opening Assertions while that load is in flight must not send a second one")
 	}
 }
 
