@@ -616,29 +616,33 @@ func computeArmGrants(root *fga.ResNode, user string, check func(user, relation,
 		arms[key][label] = true
 	}
 
-	var visit func(n *fga.ResNode)
-	visit = func(n *fga.ResNode) {
+	// skip is the relation whose "but not" side is being walked: what grants
+	// there takes access away from it, so it is no arm of that relation.
+	var visit func(n *fga.ResNode, skip string)
+	visit = func(n *fga.ResNode, skip string) {
 		if n == nil {
 			return
 		}
 		key, hasKey := relKey(n.Name)
+		hasKey = hasKey && key != skip
 
 		switch n.Op {
 		case fga.ResExclusion:
 			// children[0] is the base (its arms belong to this relation); the rest
 			// are the subtracted ("but not") arms. The but-not branch is exercised
 			// when a subtract arm actually granted — the user is in the excluded set,
-			// so the exclusion did work. Don't descend into the subtract subtree for
-			// arm crediting: enumerateBranches models the whole subtracted expression
-			// as one difference-subtract branch.
+			// so the exclusion did work. enumerateBranches models the whole
+			// subtracted expression as one difference-subtract branch of this
+			// relation, but the relations it resolves through (the ban itself) did
+			// grant, and are credited as their own.
 			if len(n.Children) > 0 {
-				visit(n.Children[0])
-				if hasKey {
-					for _, s := range n.Children[1:] {
-						if s.Granted {
-							subtract[key] = true
-						}
+				visit(n.Children[0], skip)
+				own, _ := relKey(n.Name)
+				for _, s := range n.Children[1:] {
+					if hasKey && s.Granted {
+						subtract[key] = true
 					}
+					visit(s, own)
 				}
 			}
 			return
@@ -659,10 +663,10 @@ func computeArmGrants(root *fga.ResNode, user string, check func(user, relation,
 		// Recurse into arms (union/intersection children) and spliced expansions
 		// (a computed/ttu leaf's resolved subtree).
 		for _, c := range n.Children {
-			visit(c)
+			visit(c, skip)
 		}
 	}
-	visit(root)
+	visit(root, "")
 	return arms, subtract
 }
 
