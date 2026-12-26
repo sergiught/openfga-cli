@@ -350,8 +350,15 @@ func operatorParts(rule openfga.Userset) (name string, children []openfga.Userse
 // names per node kind and lays out and routes its own edges.
 
 func (g weightedGraph) render() string {
+	out, _ := g.renderFirst()
+	return out
+}
+
+// renderFirst is render, also saying where the leftmost, topmost card sits: the
+// one the view opens on, framed in the selection's colour.
+func (g weightedGraph) renderFirst() (string, CardBounds) {
 	if len(g.nodes) == 0 {
-		return style.Faint.Render("no authorization model in this store")
+		return style.Faint.Render("no authorization model in this store"), CardBounds{}
 	}
 	boxes, styles, edges := g.toBoxes()
 	lay := newLayered(boxes, edges)
@@ -362,11 +369,27 @@ func (g weightedGraph) render() string {
 	for _, b := range boxes {
 		drawWeightedBox(c, b, styles[b.typ])
 	}
+	var first *nodeBox
+	for _, b := range boxes {
+		if first == nil || b.x < first.x || b.x == first.x && b.y < first.y {
+			first = b
+		}
+	}
+	for y := first.y; y < first.y+first.h; y++ {
+		for x := first.x; x < first.x+first.w; x++ {
+			if cell := &c.cells[y][x]; cell.fg == style.Subtle {
+				cell.fg = style.Primary
+			}
+		}
+	}
+	if style.Active.Name == "mono" {
+		thickenFrame(c, first)
+	}
 	// Ports and arrowheads sit on box borders, so stamp them after the boxes.
 	for _, mk := range marks {
 		c.set(mk.x, mk.y, scell{r: mk.r, fg: mk.col})
 	}
-	return g.header() + "\n\n" + c.String()
+	return g.header() + "\n\n" + c.String(), CardBounds{Type: first.typ, X: first.x, Y: first.y, W: first.w, H: first.h}
 }
 
 // costNote says what the numbers in the cost view count.

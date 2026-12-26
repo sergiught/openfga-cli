@@ -187,13 +187,25 @@ func (g Graph) RenderWeightedDiagram() string {
 	return buildWeightedGraph(g.src).render()
 }
 
+func (g Graph) renderWeighted() (string, CardBounds) {
+	if g.src == nil {
+		return g.RenderWeightedDiagram(), CardBounds{}
+	}
+	return buildWeightedGraph(g.src).renderFirst()
+}
+
 // weightedDiagram is the last weighted graph drawn and what it was drawn from.
 type weightedDiagram struct {
 	types []TypeNode
 	theme string
 	light bool
 	out   string
+	first CardBounds
 }
+
+// CostFirst is the card the cost view last drawn through dc marks as its first,
+// placed within the view's body, under the legend. Type is the node's name.
+func (dc *DiagramCache) CostFirst() CardBounds { return dc.weighted.first }
 
 // RenderWeightedCached is RenderWeightedDiagram, laid out again only when the
 // model or the theme changed. A nil cache always lays out.
@@ -203,7 +215,8 @@ func (g Graph) RenderWeightedCached(cache *DiagramCache) string {
 	}
 	w := cache.weighted
 	if len(w.types) != len(g.Types) || &w.types[0] != &g.Types[0] || w.theme != style.Active.Name || w.light != style.IsLight() {
-		w = weightedDiagram{types: g.Types, theme: style.Active.Name, light: style.IsLight(), out: g.RenderWeightedDiagram()}
+		out, first := g.renderWeighted()
+		w = weightedDiagram{types: g.Types, theme: style.Active.Name, light: style.IsLight(), out: out, first: first}
 		cache.weighted = w
 	}
 	return w.out

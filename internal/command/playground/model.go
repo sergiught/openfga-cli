@@ -550,6 +550,13 @@ type Model struct {
 	// graphCache keeps the routed diagram so moving the selection redraws
 	// without re-routing edges. A pointer, so Model copies share it.
 	graphCache *fga.DiagramCache
+	// graphStale says the model on hand is not laid out yet: that waits for the
+	// Model section to show it. graphLaying is the layout under way off the
+	// loop, zero for none.
+	graphStale  bool
+	graphLaying layoutKey
+	// lastCard is the last press on a card, to know a double click by.
+	lastCard cardPress
 	// definition keeps the drawn definition between frames.
 	definition *definitionCache
 	// graphFocusEdges draws only the selected card's edges; large models
@@ -1385,8 +1392,7 @@ func (m *Model) resize() {
 		// First time: create the viewport and populate it.
 		m.graphVP = viewport.New(viewport.WithWidth(w), viewport.WithHeight(h))
 		if len(m.graph.Types) > 0 {
-			m.initGraphState()
-			m.graphVP.SetContent(m.renderGraph())
+			m.staleGraph()
 		}
 	} else {
 		// Resize: update dimensions, preserving the scroll offset where the

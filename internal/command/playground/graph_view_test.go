@@ -490,6 +490,7 @@ func TestGraphLoadRevealsSelectedCard(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 10})
 	m, _ = m.Update(modelLoadedMsg{modelID: "stress", graph: stressGraph(t)})
+	m, _ = m.Update(key("3"))
 	mm := m.(Model)
 	b, ok := mm.cardBounds(mm.graphSel)
 	if !ok {

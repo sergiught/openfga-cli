@@ -199,8 +199,9 @@ func TestGraphMoreCueWhenWiderThanPane(t *testing.T) {
 	defer icons.Apply(icons.Current())
 	tm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: 90, Height: 30})
 	tm, _ = tm.Update(modelLoadedMsg{modelID: "m", graph: largeGraph()})
+	tm, _ = tm.Update(key("3"))
 	m := tm.(Model)
-	m.section, m.focus = secModel, shell.FocusPanel
+	m.focus = shell.FocusPanel
 	icons.Apply(icons.ModeUnicode)
 	if v := ansi.Strip(m.viewString()); !strings.Contains(v, "→ scroll") {
 		t.Errorf("a graph wider than the pane needs a more cue:\n%s", v)
@@ -240,8 +241,8 @@ func TestGraphLegendWrapsAtWidth100(t *testing.T) {
 	configtest.Isolate(t)
 	tm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	tm, _ = tm.Update(modelLoadedMsg{modelID: "m", graph: largeGraph()})
+	tm, _ = tm.Update(key("3"))
 	m := tm.(Model)
-	m.section = secModel
 	for _, view := range []int{0, 1} {
 		m.graphView = view
 		m.graphExpanded = fga.ExpandAll(m.graph) // the marks are in expanded cards
@@ -253,7 +254,7 @@ func TestGraphLegendWrapsAtWidth100(t *testing.T) {
 			}
 		}
 		h := ansi.Strip(m.graphHeader)
-		words := []string{"assigned", "implied", "inherited", "cheap", "costly", "recursive"}
+		words := []string{"assigned", "implied", "inherited", "cheap", "costly", "grows with your data"}
 		if view == 1 {
 			words = []string{"relation", "direct group", "operator", "logical"}
 		}

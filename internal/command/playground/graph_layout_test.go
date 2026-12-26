@@ -1,0 +1,125 @@
+package playground
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/go-openfga/openfga"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
+)
+
+// chainGraph is n types, each the parent of the next.
+func chainGraph(n int, prefix string) fga.Graph {
+	tds := []openfga.TypeDefinition{{Type: "user"}}
+	prev := "user"
+	for i := range n - 1 {
+		name := fmt.Sprintf("%s%02d", prefix, i)
+		tds = append(tds, openfga.TypeDefinition{Type: name,
+			Relations: map[string]openfga.Userset{"parent": openfga.This()},
+			Metadata: &openfga.Metadata{Relations: map[string]openfga.RelationMetadata{
+				"parent": {DirectlyRelatedUserTypes: []openfga.RelationReference{openfga.DirectType(prev)}},
+			}}})
+		prev = name
+	}
+	return fga.ParseModel(&openfga.AuthorizationModel{SchemaVersion: "1.1", TypeDefinitions: tds})
+}
+
+func loadedModel(t *testing.T, g fga.Graph) Model {
+	t.Helper()
+	configtest.Isolate(t)
+	return feed(t, newTestModel().(Model), modelLoadedMsg{modelID: "big", graph: g})
+}
+
+// press sends a key and returns what its command answers with, if it is a
+// layout.
+func pressForLayout(t *testing.T, m Model, k string) (Model, tea.Msg) {
+	t.Helper()
+	nm, cmd := m.Update(key(k))
+	return nm.(Model), layoutIn(cmd)
+}
+
+func layoutIn(cmd tea.Cmd) tea.Msg {
+	if cmd == nil {
+		return nil
+	}
+	switch msg := cmd().(type) {
+	case graphLaidMsg:
+		return msg
+	case tea.BatchMsg:
+		for _, c := range msg {
+			if found := layoutIn(c); found != nil {
+				return found
+			}
+		}
+	}
+	return nil
+}
+
+func TestModelIsLaidOutOnlyWhenOpened(t *testing.T) {
+	m := loadedModel(t, chainGraph(6, "t"))
+	assert.Zero(t, m.graphCache.Rows(), "laid out while another section shows")
+	m = feed(t, m, key("3"))
+	assert.NotZero(t, m.graphCache.Rows())
+	assert.Contains(t, seen(m), "t04")
+}
+
+func TestLargeModelIsLaidOutOffTheLoop(t *testing.T) {
+	m := loadedModel(t, chainGraph(graphOffLoop+5, "t"))
+	m, laid := pressForLayout(t, m, "3")
+	require.NotNil(t, laid, "no command lays the model out")
+	assert.Contains(t, seen(m), "laying out the graph…")
+	m = feed(t, m, laid)
+	assert.NotContains(t, seen(m), "laying out")
+	assert.Contains(t, seen(m), "parent")
+}
+
+func TestLayoutOfAReplacedModelIsDropped(t *testing.T) {
+	m := loadedModel(t, chainGraph(graphOffLoop+5, "old"))
+	m, late := pressForLayout(t, m, "3")
+	require.NotNil(t, late)
+	nm, cmd := m.Update(modelLoadedMsg{modelID: "new", graph: chainGraph(graphOffLoop+5, "new")})
+	m, fresh := nm.(Model), layoutIn(cmd)
+	require.NotNil(t, fresh)
+	m = feed(t, m, late)
+	assert.Contains(t, seen(m), "laying out the graph…")
+	m = feed(t, m, fresh)
+	assert.Contains(t, seen(m), "new")
+	assert.NotContains(t, seen(m), "old0")
+}
+
+func TestCostViewOpensOnItsFirstCard(t *testing.T) {
+	m := loadedModel(t, chainGraph(80, "t"))
+	m, laid := pressForLayout(t, m, "3")
+	m = feed(t, m, laid)
+	m, laid = pressForLayout(t, m, "v")
+	require.NotNil(t, laid)
+	m = feed(t, m, laid)
+	first := m.graphCache.CostFirst()
+	require.NotEmpty(t, first.Type)
+	top, x := m.graphVP.YOffset(), m.graphVP.XOffset()
+	assert.True(t, first.Y >= top && first.Y+first.H <= top+m.graphVP.Height(), "card at %d, view from %d", first.Y, top)
+	assert.True(t, first.X >= x && first.X < x+m.graphVP.Width())
+	assert.Contains(t, ansi.Strip(m.graphVP.View()), strings.TrimSuffix(first.Type, "…"))
+}
+
+func TestDoubleClickOpensACard(t *testing.T) {
+	m := openWithDefinition(t, "github", 150, 42).(Model)
+	for _, open := range []bool{false, true} {
+		m.graphExpanded["organization"] = open
+		m.graphSel, m.lastCard = "organization", cardPress{}
+		m.graphVP.SetContent(m.renderGraph())
+		for range 2 {
+			m.guard = hit.Repeat{}
+			m = clickID(t, m, cardOf(t, m, "organization"))
+		}
+		assert.True(t, m.graphExpanded["organization"], "started open=%v", open)
+	}
+}

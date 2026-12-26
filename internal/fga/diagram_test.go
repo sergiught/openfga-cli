@@ -608,7 +608,7 @@ func TestLegendOnlyWhereThereAreMarks(t *testing.T) {
 		"folded":            {DiagramOptions{Expanded: map[string]bool{"repo": false}}, false},
 		"all cards at once": {DiagramOptions{Expanded: ExpandAll(g)}, true},
 	} {
-		if got := strings.Contains(ansi.Strip(g.diagramHeader(tc.opts)), "cheap"); got != tc.want {
+		if got := strings.Contains(ansi.Strip(g.DiagramHeader(tc.opts)), "cheap"); got != tc.want {
 			t.Errorf("%s: legend %v, want %v", name, got, tc.want)
 		}
 	}
@@ -900,7 +900,7 @@ func TestACardHasASurfaceOfItsOwn(t *testing.T) {
 
 func TestDiagramHeaderLegendIsOneLine(t *testing.T) {
 	g := ParseModel(githubModel())
-	h := ansi.Strip(g.diagramHeader(DiagramOptions{Expanded: ExpandAll(g)}))
+	h := ansi.Strip(g.DiagramHeader(DiagramOptions{Expanded: ExpandAll(g)}))
 	if strings.Contains(h, "\n") {
 		t.Errorf("legend must be one line: %q", h)
 	}
@@ -914,7 +914,7 @@ func TestDiagramHeaderLegendIsOneLine(t *testing.T) {
 // Every marker the expanded relation rows use is named on the legend line.
 func TestModelLegendExplainsNotation(t *testing.T) {
 	g := ParseModel(githubModel())
-	h := ansi.Strip(g.diagramHeader(DiagramOptions{Expanded: ExpandAll(g)}))
+	h := ansi.Strip(g.DiagramHeader(DiagramOptions{Expanded: ExpandAll(g)}))
 	if strings.Contains(h, "\n") {
 		t.Errorf("legend must be one line: %q", h)
 	}
@@ -928,7 +928,7 @@ func TestModelLegendExplainsNotation(t *testing.T) {
 	}
 	// The pane is about 108 columns inside a 150-column terminal with the sidebar;
 	// the legend must not wrap there.
-	if w := ansi.StringWidth(ansi.Strip(g.diagramHeader(DiagramOptions{Expanded: ExpandAll(g)}))); w > 108 {
+	if w := ansi.StringWidth(ansi.Strip(g.DiagramHeader(DiagramOptions{Expanded: ExpandAll(g)}))); w > 108 {
 		t.Errorf("legend is %d columns, want at most 108", w)
 	}
 }
@@ -936,7 +936,7 @@ func TestModelLegendExplainsNotation(t *testing.T) {
 // A wrapped legend breaks between items, never between a glyph and its label.
 func TestLegendWrapsByItem(t *testing.T) {
 	g := ParseModel(githubModel())
-	header := g.diagramHeader(DiagramOptions{Expanded: ExpandAll(g)})
+	header := g.DiagramHeader(DiagramOptions{Expanded: ExpandAll(g)})
 	glyphs := map[string]bool{"◦": true, "◉": true, "●": true, "∞": true, "←": true, "=": true, "─": true, "─⇡": true}
 	labels := map[string]bool{"cheap": true, "moderate": true, "costly": true, "recursive": true,
 		"assigned": true, "implied": true, "direct": true, "inherited": true}

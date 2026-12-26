@@ -262,11 +262,19 @@ func (m Model) handleRelease() (tea.Model, tea.Cmd) {
 	}
 	n, ok := strings.CutPrefix(d.card, cardID)
 	if i, err := strconv.Atoi(n); ok && err == nil && i < len(m.graphBounds) {
-		if typ := m.graphBounds[i].Type; typ != m.graphSel {
+		typ := m.graphBounds[i].Type
+		last := m.lastCard
+		m.lastCard = cardPress{typ: typ, at: m.clock.Now()}
+		// The second press of a double click opens the card and never shuts it.
+		double := last.typ == typ && m.lastCard.at.Sub(last.at) < doubleClick
+		if double {
+			m.lastCard = cardPress{}
+		}
+		if typ != m.graphSel {
 			m.graphSel = typ
 			m.graphVP.SetContent(m.renderGraph())
 			m.uncoverGraphCard()
-		} else {
+		} else if !double || !m.graphExpanded[typ] {
 			m.toggleGraphCard()
 		}
 	}
@@ -493,16 +501,14 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		}
 		m.stopOptimizer()
 		m.graphView = 1 - m.graphView
-		m.initGraphState()
-		body := m.renderGraph()
-		m.graphVP.SetContent(body)
-		m.openGraph(body)
+		m.staleGraph()
+		lay := m.showGraph()
 		if m.graphView == 1 {
 			m.status = "cost view — v for diagram"
 		} else {
 			m.status = "model diagram — v for cost view"
 		}
-		return handled(m, nil)
+		return handled(m, lay)
 	case "tab", "shift+tab":
 		if m.graphView != 0 || m.opt.view != optNone || len(m.graphBounds) == 0 {
 			return handled(m, nil)

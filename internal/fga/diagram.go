@@ -1,6 +1,7 @@
 package fga
 
 import (
+	"cmp"
 	"image/color"
 	"maps"
 	"slices"
@@ -204,7 +205,7 @@ func (g Graph) routeDiagram(opts DiagramOptions) *routedDiagram {
 	routeEdges(c, boxes, shown)
 	mirror(c, boxes)
 
-	header := g.diagramHeader(opts)
+	header := g.DiagramHeader(opts)
 	headerLines := strings.Count(header, "\n") + 2
 	bounds := make([]CardBounds, 0, len(boxes))
 	for _, b := range boxes {
@@ -236,10 +237,26 @@ func (dc *DiagramCache) Rows() int {
 	return dc.routed.rows
 }
 
-// diagramHeader explains what the cards and lines alone do not say: the marks
+// CardOrder is the types in the order their cards are drawn (RenderDiagramLayout's
+// order), from placing them alone: no line is routed.
+func (g Graph) CardOrder(opts DiagramOptions) []string {
+	if len(g.Types) == 0 {
+		return nil
+	}
+	boxes, w, h := g.placeBoxes(opts, g.diagramEdges())
+	mirror(newCanvas(w, h), boxes)
+	slices.SortFunc(boxes, func(a, b *nodeBox) int { return cmp.Or(cmp.Compare(a.x, b.x), cmp.Compare(a.y, b.y)) })
+	order := make([]string, len(boxes))
+	for i, b := range boxes {
+		order[i] = b.typ
+	}
+	return order
+}
+
+// DiagramHeader explains what the cards and lines alone do not say: the marks
 // in an expanded card's rows and that only one type's lines are drawn. It is
 // empty when neither is on show.
-func (g Graph) diagramHeader(opts DiagramOptions) string {
+func (g Graph) DiagramHeader(opts DiagramOptions) string {
 	var parts []string
 	if slices.ContainsFunc(g.Types, func(t TypeNode) bool { return opts.Expanded[t.Name] && len(t.Relations) > 0 }) {
 		parts = append(parts,
@@ -367,7 +384,7 @@ func (g Graph) buildBoxes(opts DiagramOptions) []*nodeBox {
 			b.innerW = len(noRelations)
 		}
 		b.innerW = max(b.innerW, len(b.title)+3) // the name keeps air beside it
-		b.w = b.innerW + 4 // borders + one space of padding each side
+		b.w = b.innerW + 4                       // borders + one space of padding each side
 		b.h = cardChrome + max(1, perCol)
 		boxes = append(boxes, b)
 	}

@@ -104,7 +104,8 @@ func footerKeys(m Model) string {
 
 func TestModelFooterWithoutSelectionLeadsWithTab(t *testing.T) {
 	m := newTestModel().(Model)
-	m.section, m.focus = secModel, shell.FocusPanel
+	m = press(t, m, "3") // opening the section lays the model out
+	m.focus = shell.FocusPanel
 	m.graphSel = "" // as on a model none of whose types has relations
 	got := footerKeys(m)
 	if !strings.HasPrefix(got, "tab select") || strings.Contains(got, "↵ ") || strings.Contains(got, "a edges") {

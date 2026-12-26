@@ -181,7 +181,7 @@ func TestCostLegendExplainsInfinity(t *testing.T) {
 		t.Fatal("v should open the cost view")
 	}
 	legend := ansi.Strip(mm.graphHeader)
-	if !strings.Contains(legend, "∞ unbounded") {
+	if !strings.Contains(strings.Join(strings.Fields(legend), " "), "∞ grows with your data") {
 		t.Errorf("the cost legend does not explain ∞:\n%s", legend)
 	}
 }

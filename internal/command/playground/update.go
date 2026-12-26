@@ -94,7 +94,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m2.panelFor, m2.panelOff = item, 0
 	}
 	tc := m2.playTransitions(before)
-	return m2, tea.Batch(cmd, tc, resume, m2.syncAmbient(before.dialogOpen, wasEnabled))
+	lay := m2.showGraph()
+	return m2, tea.Batch(cmd, tc, lay, resume, m2.syncAmbient(before.dialogOpen, wasEnabled))
 }
 
 // noteInput records user input and, if the ambient loops were paused, restarts
@@ -418,7 +419,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// A store without a model is a normal state, not a failure.
 				m.heard(nil)
 				m.loadErr[secModel] = nil
-				m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", true
+				m.graph, m.modelDSL, m.modelLoaded, m.graphStale = fga.Graph{}, "", true, false
 				m.graphVP.SetContent(m.pinGraphHeader(style.Faint.Render("no model")))
 				return m, nil
 			}
@@ -434,7 +435,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// not be read has not replaced it. A store just found deleted is
 			// closed, and has no model to miss.
 			if !m.connLost && !m.modelLoaded && m.storeID != "" {
-				m.graph, m.modelDSL = fga.Graph{}, ""
+				m.graph, m.modelDSL, m.graphStale = fga.Graph{}, "", false
 				m.graphVP.SetContent(m.pinGraphHeader(style.Faint.Render("no model: " + errStr(msg.err))))
 			}
 			return m, cmd
@@ -479,10 +480,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.graph = msg.graph
 		m.modelDSL = msg.dsl
 		m.modelLoaded = true
-		m.initGraphState()
-		body := m.renderGraph()
-		m.graphVP.SetContent(body)
-		m.openGraph(body)
+		m.staleGraph()
 		// The query form's placeholders come from the model.
 		m.rebuildQueryFormKeeping()
 		// A failed persist must never be reported as a clean success — see
@@ -493,6 +491,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(reload, m.choiceNotSaved(err))
 		}
 		return m, reload
+
+	case graphLaidMsg:
+		m.graphLaid(msg)
+		return m, nil
 
 	case optBenchMsg:
 		m.handleOptBench(msg)

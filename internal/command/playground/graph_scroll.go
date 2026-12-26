@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
@@ -57,22 +58,24 @@ func (m *Model) graphAnimating() bool {
 // records card bounds for selection.
 func (m *Model) renderGraph() string {
 	m.graphDetailRows = 0
+	if m.graphStale {
+		m.graphBounds = nil
+		header := ""
+		if m.graphView == 0 {
+			header = m.graph.DiagramHeader(m.graphOpts())
+		}
+		return m.pinGraphHeader(header + "\n\n" + style.Faint.Render("laying out the graph…"))
+	}
 	if m.graphView == 1 {
 		m.graphBounds = nil
 		return m.pinGraphHeader(m.graph.RenderWeightedCached(m.graphCache))
 	}
-	h := m.graphBodyHeight()
+	// The legend goes up first: its height is the layout's to know, and it
+	// does not depend on the layout.
+	m.pinGraphHeader(m.graph.DiagramHeader(m.graphOpts()) + "\n\n")
 	out, bounds := m.graph.RenderDiagramCached(m.graphCache, m.graphOpts())
 	m.graphBounds = bounds
 	body := m.pinGraphHeader(out)
-	if m.graphBodyHeight() != h {
-		// The legend wrapped onto a different number of lines than the
-		// layout assumed (first render, resize, focus hint toggled): lay out
-		// again for the height actually left. The legend doesn't depend on
-		// the height, so once is enough.
-		out, m.graphBounds = m.graph.RenderDiagramCached(m.graphCache, m.graphOpts())
-		body = m.pinGraphHeader(out)
-	}
 	m.fitGraphDetail()
 	pad := m.graphLead()
 	for i := range m.graphBounds {
@@ -178,13 +181,20 @@ func (m *Model) pinGraphHeader(out string) string {
 		return out
 	}
 	removed := strings.Count(header, "\n") + 2
+	legend, note, _ := strings.Cut(header, "\n")
 	for i := range m.graphBounds {
 		m.graphBounds[i].Y -= removed
 	}
 	w, _ := m.sh.MainSize()
 	// Wrapped by legend item, in both views; fitGraphHeader trims what a short
 	// pane cannot spare.
-	m.graphHeader = fga.WrapLegend(header, w)
+	// A note under the legend is a sentence, wrapped by word.
+	m.graphHeader = fga.WrapLegend(legend, w)
+	if note != "" {
+		for line := range strings.SplitSeq(ansi.Wordwrap(ansi.Strip(note), w, ""), "\n") {
+			m.graphHeader += "\n" + style.Faint.Render(line)
+		}
+	}
 	m.fitGraphHeader(w)
 	m.graphVP.SetHeight(m.graphBodyHeight())
 	return body
@@ -250,13 +260,12 @@ func (m *Model) initGraphState() {
 	small := graphIsSmall(m.graph)
 	m.graphExpanded = map[string]bool{}
 	m.graphFocusEdges = !small
-	m.renderGraph()
-	for _, b := range m.graphBounds {
-		if m.graphSel != "" && !m.hasRelations(b.Type) {
+	for _, typ := range m.graph.CardOrder(m.graphOpts()) {
+		if m.graphSel != "" && !m.hasRelations(typ) {
 			continue
 		}
-		m.graphSel = b.Type
-		if !small && m.hasRelations(b.Type) {
+		m.graphSel = typ
+		if !small && m.hasRelations(typ) {
 			break
 		}
 	}
@@ -321,6 +330,14 @@ func (m *Model) selectGraphCard(delta int) fga.CardBounds {
 // screenful. snapGraphTo clamps, so a graph that fits does not move.
 func (m *Model) openGraph(body string) {
 	m.resetGraphScroll()
+	if m.graphView == 1 {
+		b := m.graphCache.CostFirst()
+		m.revealGraphColumns(b)
+		if b.Y+b.H > m.graphVP.Height() {
+			m.snapGraphTo(b.Y)
+		}
+		return
+	}
 	if m.graphSel == "" {
 		// The card rise draws cards a few at a time, so the first drawn row
 		// of an in-flight frame is not where the settled diagram starts.
