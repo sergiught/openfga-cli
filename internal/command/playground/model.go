@@ -483,6 +483,8 @@ type Model struct {
 	// answered is that this server has answered at least once.
 	answered bool
 	healing  [secAPILogs + 1]int
+	// retryStoresGen is the load of the stores that retry last sent.
+	retryStoresGen int
 
 	// data + lists
 	// profiles are backed by config (no async load); profileEditName holds the

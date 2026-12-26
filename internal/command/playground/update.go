@@ -365,10 +365,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.applySandboxWorkspace()
-		// A reload nobody asked for leaves the cursor where it was.
+		// A reload that healing or r from elsewhere asked for leaves the cursor
+		// where it was.
 		row, chosen := m.storesList.Selected()
 		m.populateStores()
-		if chosen && m.healing[secStores] == msg.gen {
+		if chosen && (m.healing[secStores] == msg.gen || m.retryStoresGen == msg.gen) {
 			m.storesList.SelectID(row.ID)
 		}
 		m.status = plural(len(msg.stores), "store")

@@ -70,9 +70,13 @@ func (m Model) retriesOnR() bool {
 // learn whether the server is back. The person asked, so unlike heal's loads
 // these count as any other.
 func (m *Model) retry() tea.Cmd {
+	gen := m.storesGen
 	cmds, sent := m.reloadFailed()
 	if len(sent) == 0 && !m.sectionLoading(secStores) {
 		cmds = append(cmds, m.reloadStores())
+	}
+	if m.storesGen != gen {
+		m.retryStoresGen = m.storesGen
 	}
 	return tea.Batch(cmds...)
 }

@@ -76,3 +76,18 @@ func TestAnOutageThatStartsWhileHealingIsHealedToo(t *testing.T) {
 		})
 	}
 }
+
+func TestRFromAnotherSectionKeepsTheStoreRowChosen(t *testing.T) {
+	s := newLoadServer(t)
+	m := s.model(t, 110, 32)
+	stores := []openfga.Store{{ID: loadStoreID, Name: "in use"}, {ID: "01ARZ3NDEKTSV4RRFFQ69G5FAW", Name: "other"}}
+	m, _ = feedLoad(m, storesLoadedMsg{gen: m.storesGen, stores: stores})
+	m.storesList.SelectID(stores[1].ID)
+	m.section, m.outage = secQuery, true
+	m.storesGen++
+	m, _ = feedLoad(m, tea.KeyPressMsg{Code: 'r', Text: "r"})
+	m, _ = feedLoad(m, storesLoadedMsg{gen: m.storesGen, stores: stores})
+	if it, ok := m.storesList.Selected(); !ok || it.ID != stores[1].ID {
+		t.Errorf("row = %q", it.ID)
+	}
+}
