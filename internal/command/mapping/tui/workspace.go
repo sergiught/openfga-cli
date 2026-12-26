@@ -37,6 +37,11 @@ type Options struct {
 	// LoadStoreModel reads the store's model: --model-id or the profile's
 	// model when set, else the latest. Nil when Store is "".
 	LoadStoreModel func(ctx context.Context) (*openfga.AuthorizationModel, error)
+	// Stores lists the stores the profile can read, and UseStore is Apply with
+	// another of them, or why it can't be used. Both are nil where no store
+	// can be chosen.
+	Stores   func(context.Context) ([]Store, error)
+	UseStore func(id string) (*ApplyTarget, string)
 	// ModelByFlag is whether --model-id names the store model to check against.
 	ModelByFlag bool
 	// Version and Server are the CLI's version and its embedded OpenFGA
@@ -156,6 +161,7 @@ type workspace struct {
 	// apply is the root of stacks[paneApply]. It outlives a rebuild: the events
 	// pasted and loaded are the session's, not the file's.
 	apply      *applyView
+	storesGen  int    // numbers the lists of stores asked for
 	storeName  string // the Apply store's name, once looked up
 	storeAsked bool   // the name lookup has started
 
@@ -342,6 +348,8 @@ func (w *workspace) update(msg tea.Msg) tea.Cmd {
 		return w.storeModelArrived(msg)
 	case storeNameMsg:
 		return w.storeNamed(msg)
+	case storesMsg:
+		return w.storesArrived(msg)
 	case planProgressMsg:
 		return w.planProgress(msg)
 	case planDoneMsg:

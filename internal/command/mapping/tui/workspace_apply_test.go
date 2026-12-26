@@ -108,8 +108,7 @@ func TestApplyWithoutAStoreSaysHowToSetOne(t *testing.T) {
 	h.resize(130, 40) // the rail does not say a dash
 	h.applyBadgeIs("–")
 	h.press("4")
-	want := "No store is set. Apply writes to the active profile's store: set one with ofga profiles " +
-		"set store_id <id>, or start ofga mappings with --store-id."
+	want := "No store is set. ofga profiles set store_id <id> keeps one for later."
 	if got := h.applyBody(); !saysOnly(got, flat(want)) {
 		t.Fatalf("body = %q, want %q", got, flat(want))
 	}

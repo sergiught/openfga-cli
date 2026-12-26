@@ -579,7 +579,8 @@ func (c *applyView) count() string { return rowCount(c.list) }
 func (c *applyView) help() (string, string) {
 	return "Apply", "Apply runs the selected events through the saved file and writes the tuples " +
 		"they make to the store. The list starts with the file's test inputs and its rules' samples. " +
-		"v pastes more events (one JSON object, an array, or JSONL), and o loads them from a file.\n\n" +
+		"v pastes more events (one JSON object, an array, or JSONL), and o loads them from a file. " +
+		"s chooses the store, for this session.\n\n" +
 		"space selects an event, and only the selected ones are sent. d removes a pasted or loaded " +
 		"event; the file's own can only be deselected. p plans the selected events: nothing is " +
 		"written until you have seen the plan and confirmed it.\n\n" +

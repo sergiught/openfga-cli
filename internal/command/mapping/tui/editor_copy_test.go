@@ -152,6 +152,10 @@ func TestEveryDialogNamesItsCancel(t *testing.T) {
 		{"confirmDelete", "esc cancel", newConfirmDelete(s, 0)},
 		{"saveConflict", "esc cancel", newSaveConflict(s, "mapping.yaml", false)},
 		{"recipeView", "esc back", newRecipeView(s, recipeFor(t, "organization.member.added"))},
+		{"storeWait", "esc cancel", &storeWait{s: s}},
+		{"noStores", "esc back", &noStores{s: s}},
+		{"storeList", "esc cancel", newStoreList(s, []Store{{ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV"}}, "")},
+		{"storeForm", "esc back", newStoreForm(s, "")},
 	}
 	for _, r := range rows {
 		if !slices.Contains(r.c.Keys(), r.want) {

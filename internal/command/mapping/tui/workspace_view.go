@@ -438,6 +438,8 @@ func (w *workspace) keysOf(st *Stack) []string {
 	switch {
 	case w.paneHidden() && w.loadErr != nil:
 		return []string{"e editor", "esc sidebar", "? help"}
+	case w.paneHidden() && w.active == paneApply && w.canChooseStore():
+		return []string{"s store", "esc sidebar", "? help"}
 	case w.paneHidden():
 		return []string{"esc sidebar", "? help"}
 	case w.loadErr != nil && !st.Typing(): // only Check is not hidden
@@ -462,6 +464,14 @@ func (w *workspace) keysOf(st *Stack) []string {
 	}
 	if !slices.Contains(keys, "? help") {
 		keys = append(keys, "? help")
+	}
+	// Beside "p plan": a narrow footer drops hints from the end.
+	if w.active == paneApply && st.Depth() == 1 && w.canChooseStore() {
+		at := slices.Index(keys, "p plan") + 1
+		if at == 0 {
+			at = slices.Index(keys, "? help")
+		}
+		keys = slices.Insert(keys, at, "s store")
 	}
 	// Offered in the list deleted from, and first: a narrow footer drops hints
 	// from the end, and this one does not last.

@@ -16,6 +16,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 )
@@ -23,8 +24,7 @@ import (
 // What the Apply pane says when it cannot list events, and on unsaved edits.
 const (
 	applyMustLoad = "Apply needs the file to load first. e opens it in your editor."
-	applyNoStore  = "No store is set. Apply writes to the active profile's store: set one with " +
-		"ofga profiles set store_id <id>, or start ofga mappings with --store-id."
+	applyNoStore  = "No store is set. ofga profiles set store_id <id> keeps one for later."
 	applyMustSave = "Apply uses the saved file. Save it first with ctrl+s."
 	applyUnsaved  = "Apply uses the saved file, and you have unsaved edits. ctrl+s saves them."
 
@@ -53,8 +53,9 @@ type (
 	applyProgressMsg struct{ gen, done, total int }
 )
 
-// storeNameMsg is the store's name arriving: "" when it could not be looked up.
-type storeNameMsg struct{ name string }
+// storeNameMsg is the name of store id arriving: "" when it could not be
+// looked up.
+type storeNameMsg struct{ id, name string }
 
 // applyBlocked is why the Apply pane shows only a message, in order of
 // precedence, or "" when it lists events.
@@ -73,15 +74,92 @@ func (w *workspace) applyBlocked() string {
 	return ""
 }
 
-// blockedSteps is applySteps for why, applyBlocked's reason.
+// blockedSteps is applySteps for why, applyBlocked's reason, and the button
+// that chooses a store where one can be chosen.
 func (w *workspace) blockedSteps(width int, why string) string {
+	said := style.Subtitle.Render(why)
+	var next int
+	var store string
 	switch why {
 	case applyMustLoad:
-		return applySteps(width, 0, style.Subtitle.Render(why), "")
+		next = 0
 	case applyMustSave:
-		return applySteps(width, 2, style.Subtitle.Render(why), style.SanitizeTerminal(w.storeLabel()))
+		next, store = 2, style.SanitizeTerminal(w.storeLabel())
+	default:
+		next = 1
 	}
-	return applySteps(width, 1, style.Subtitle.Render(why), "")
+	out := applySteps(width, next, said, store)
+	if !w.canChooseStore() {
+		return out
+	}
+	label := "s choose a store"
+	if w.opts.Apply != nil || w.opts.ApplyErr != "" {
+		label = "s choose another store"
+	}
+	return out + "\n\n" + hit.Mark(titleRegion+"s", style.Key.Render(label))
+}
+
+// canChooseStore is whether s offers the stores: not while the file is broken,
+// which Apply waits for anyway, and not under an apply.
+func (w *workspace) canChooseStore() bool {
+	return w.opts.Stores != nil && w.opts.UseStore != nil && w.loadErr == nil && !w.applying
+}
+
+// chooseStore asks for the stores and opens the dialog that waits for them.
+func (w *workspace) chooseStore() tea.Cmd {
+	ctx, cancel := context.WithCancel(w.ctx)
+	w.storesGen++
+	w.busy++
+	gen, list := w.storesGen, w.opts.Stores
+	fetch := func() tea.Msg {
+		stores, err := list(ctx)
+		return storesMsg{gen: gen, stores: stores, err: err}
+	}
+	current := ""
+	if a := w.opts.Apply; a != nil {
+		current = a.StoreID
+	}
+	st := newStack(w.sess, &storeWait{s: w.sess, gen: gen, current: current})
+	opened := w.openOverlay(st, func(result any) tea.Cmd {
+		cancel()
+		if c, ok := result.(storeChoice); ok {
+			return w.useStore(c)
+		}
+		return nil
+	})
+	return tea.Batch(opened, w.spin.Tick, fetch)
+}
+
+// storesArrived hands the list to the dialog waiting for it. With the dialog
+// gone, or another asked for since, it is dropped.
+func (w *workspace) storesArrived(msg storesMsg) tea.Cmd {
+	w.busy--
+	if msg.gen != w.storesGen || w.overlay == nil {
+		return nil
+	}
+	return w.route(overlayPane, msg)
+}
+
+// useStore makes c the store Apply writes to, for this session. What was
+// worked out against the store before goes with it.
+func (w *workspace) useStore(c storeChoice) tea.Cmd {
+	if a := w.opts.Apply; w.applying || a != nil && a.StoreID == c.id {
+		return nil
+	}
+	a, why := w.opts.UseStore(c.id)
+	if a == nil {
+		return w.toast("could not use that store: "+why, true)
+	}
+	dropped := w.selectionChanged("the store changed")
+	w.opts.Apply, w.opts.ApplyErr = a, ""
+	w.storeName, w.storeAsked = c.name, c.name != ""
+	w.apply.setHeader(w.applyHeader())
+	named := c.name
+	if named == "" {
+		named = c.id
+	}
+	return tea.Batch(dropped, w.applyShown(),
+		w.done("Apply uses store "+named+" for this session"))
 }
 
 // applyShown is what showing the Apply pane does: the events of the file as it
@@ -94,7 +172,8 @@ func (w *workspace) applyShown() tea.Cmd {
 	}
 	w.storeAsked = true
 	ctx := w.ctx
-	return tea.Batch(synced, func() tea.Msg { return storeNameMsg{name: a.Name(ctx)} })
+	id := a.StoreID
+	return tea.Batch(synced, func() tea.Msg { return storeNameMsg{id: id, name: a.Name(ctx)} })
 }
 
 // syncApply lists the saved file's events in the Apply pane again. A sample
@@ -114,6 +193,10 @@ func (w *workspace) syncApply() tea.Cmd {
 
 // storeNamed takes the store's name for the pane's header.
 func (w *workspace) storeNamed(msg storeNameMsg) tea.Cmd {
+	// Another store may have been chosen while this was looked up.
+	if a := w.opts.Apply; a == nil || msg.id != a.StoreID {
+		return nil
+	}
 	w.storeName = msg.name
 	w.apply.setHeader(w.applyHeader())
 	return nil

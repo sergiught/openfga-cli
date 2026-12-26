@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -270,6 +271,17 @@ func resumeFlags(cmd *cobra.Command) []string {
 		}
 	}
 	return flags
+}
+
+// withStoreFlag is flags naming the store id, in place of any other.
+func withStoreFlag(flags []string, id string) []string {
+	for i := 0; i+1 < len(flags); i += 2 {
+		if flags[i] == "--store-id" {
+			flags = slices.Delete(flags, i, i+2)
+			break
+		}
+	}
+	return append(flags, "--store-id", shellQuote(id))
 }
 
 // resumeLine is the command that continues applying path's events at event

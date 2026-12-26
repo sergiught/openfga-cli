@@ -150,6 +150,9 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 		w.focus = shell.FocusSidebar
 		return nil
 	}
+	if !typing && s == "s" && w.active == paneApply && w.stacks[paneApply].Depth() == 1 && w.canChooseStore() {
+		return w.chooseStore()
+	}
 	if w.paneHidden() {
 		return nil
 	}

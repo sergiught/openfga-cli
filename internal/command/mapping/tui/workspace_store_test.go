@@ -1,0 +1,162 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const otherStoreID = "01BX5ZZKBKACTAV9WEVGEMMVRZ"
+
+// choose presses s, after the keys before it, and lets the list arrive.
+func choose(h *wsHarness, before ...string) {
+	h.press(before...)
+	h.press("s")
+	h.run()
+}
+
+// storeChoices is options whose profile can read the stores given, with
+// Apply on the store that is picked.
+func storeChoices(store *fakeStore, listErr error, stores ...Store) Options {
+	return Options{
+		Stores: func(context.Context) ([]Store, error) { return stores, listErr },
+		UseStore: func(id string) (*ApplyTarget, string) {
+			a := applyTarget(store)
+			a.StoreID, a.Name = id, nil
+			return a, ""
+		},
+	}
+}
+
+var twoStores = []Store{{ID: applyStoreID, Name: "acme"}, {ID: otherStoreID, Name: "staging"}}
+
+func TestApplyWithoutAStoreOffersTheStores(t *testing.T) {
+	h := loadedWsWith(t, twoRules, storeChoices(&fakeStore{}, nil, twoStores...))
+	h.resize(130, 40)
+	h.press("4")
+	if !slices.Contains(h.w.keys(), "s store") {
+		t.Fatalf("keys = %v", h.w.keys())
+	}
+	h.clickID(titleRegion + "s")
+	h.run()
+	view := plain(h.view())
+	for _, want := range []string{"Choose a store", "acme", "staging", applyStoreID, "Type a store ID"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("no %q:\n%s", want, view)
+		}
+	}
+	h.press("down", "enter")
+	if a := h.w.opts.Apply; a == nil || a.StoreID != otherStoreID {
+		t.Fatalf("Apply = %+v\n%s", a, h.view())
+	}
+	if view := plain(h.view()); !strings.Contains(view, "store staging ("+otherStoreID+")") ||
+		!strings.Contains(view, "for this session") {
+		t.Fatalf("does not name the chosen store:\n%s", view)
+	}
+}
+
+func TestAnotherStoreDropsThePlanAndIsNamedBeforeWriting(t *testing.T) {
+	store := &fakeStore{}
+	opts := storeChoices(store, nil, twoStores...)
+	opts.Apply = applyTarget(store)
+	h := loadedWsWith(t, twoRules, opts)
+	h.resize(130, 40)
+	h.press("4", "space", "p")
+	h.run()
+	if h.w.apply.plan == nil {
+		t.Fatalf("no plan:\n%s", h.view())
+	}
+	// The store in use, chosen again, keeps what was worked out for it.
+	choose(h)
+	h.press("enter")
+	if h.w.apply.plan == nil || h.w.opts.Apply.StoreID != applyStoreID {
+		t.Fatalf("the plan went with no change of store:\n%s", h.view())
+	}
+	// The footer's hint is the mouse's way to the list.
+	h.clickID("key:s")
+	h.run()
+	h.press("down", "enter")
+	if h.w.apply.plan != nil {
+		t.Fatalf("the plan of the store before is still up:\n%s", h.view())
+	}
+	// A name arriving late for the store before is not this one's.
+	h.send(storeNameMsg{id: applyStoreID, name: "acme"})
+	if h.w.storeName != "staging" {
+		t.Fatalf("store name = %q", h.w.storeName)
+	}
+	h.press("p")
+	h.run()
+	h.press("a")
+	if view := plain(h.view()); !strings.Contains(view, "staging ("+otherStoreID+")") {
+		t.Fatalf("the question does not name the store:\n%s", view)
+	}
+}
+
+func TestAServerWithoutStoresSaysHowToMakeOne(t *testing.T) {
+	h := loadedWsWith(t, twoRules, storeChoices(&fakeStore{}, nil))
+	h.resize(130, 40)
+	choose(h, "4")
+	if view := plain(h.view()); !strings.Contains(view, "ofga store create") || !strings.Contains(view, "<name>") {
+		t.Fatalf("no way to make one:\n%s", view)
+	}
+	h.press("esc")
+	if h.w.overlay != nil {
+		t.Fatal("esc did not close")
+	}
+}
+
+func TestAListThatCannotBeReadTakesATypedID(t *testing.T) {
+	h := loadedWsWith(t, twoRules, storeChoices(&fakeStore{}, errors.New("403 forbidden")))
+	h.resize(130, 40)
+	choose(h, "4")
+	if view := plain(h.view()); !strings.Contains(view, "Could not list the stores: 403 forbidden") {
+		t.Fatalf("does not say why:\n%s", view)
+	}
+	h.typeText("nonsense")
+	h.press("enter")
+	if h.w.opts.Apply != nil || !strings.Contains(plain(h.view()), "ULID") {
+		t.Fatalf("took a bad ID:\n%s", h.view())
+	}
+	for range len("nonsense") {
+		h.press("backspace")
+	}
+	h.typeText(otherStoreID)
+	h.press("enter")
+	if a := h.w.opts.Apply; a == nil || a.StoreID != otherStoreID {
+		t.Fatalf("Apply = %+v\n%s", a, h.view())
+	}
+}
+
+func TestAStoreListThatArrivesAfterEscIsDropped(t *testing.T) {
+	h := loadedWsWith(t, twoRules, storeChoices(&fakeStore{}, nil, twoStores...))
+	h.resize(130, 40)
+	h.press("4")
+	gen := h.w.storesGen + 1
+	choose(h)
+	h.press("esc")
+	h.send(storesMsg{gen: gen, stores: twoStores})
+	if h.w.overlay != nil || strings.Contains(plain(h.view()), "staging") {
+		t.Fatalf("a late list came back:\n%s", h.view())
+	}
+}
+
+func TestMoreStoresThanFitCanAllBeReached(t *testing.T) {
+	var many []Store
+	for i := range 60 {
+		many = append(many, Store{ID: fmt.Sprintf("01BX5ZZKBKACTAV9WEVGEMMV%02d", i), Name: fmt.Sprintf("store-%02d", i)})
+	}
+	for _, size := range [][2]int{{80, 24}, {60, 16}} {
+		h := loadedWsWith(t, twoRules, storeChoices(&fakeStore{}, nil, many...))
+		h.resize(size[0], size[1])
+		choose(h, "4")
+		h.press("/")
+		h.typeText("store-57")
+		h.press("enter", "enter")
+		if a := h.w.opts.Apply; a == nil || a.StoreID != many[57].ID {
+			t.Fatalf("%v: Apply = %+v\n%s", size, a, h.view())
+		}
+	}
+}
