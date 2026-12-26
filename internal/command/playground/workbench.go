@@ -1011,7 +1011,7 @@ func capCoverageHanging(s string, w, indent int) string {
 // section pane (toggled with "c"): a meter per type with its covered/total and
 // percent, a bold total row, and — for every relation with a miss — a line naming the
 // uncovered branches. w bounds every line (via capCoverageWidth) so a long
-// type/relation/relation name wraps within the pane instead of one line running
+// type or relation name wraps within the pane instead of one line running
 // off it while the rest stay capped — a consistent width cap, not just the
 // per-relation lines. Mirrors the shape of the CLI's `model test`
 // renderCoverage, but built as a string rather than written to a Writer,
