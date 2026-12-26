@@ -156,9 +156,18 @@ func TestPressingCloseInInsertModeKeepsTheText(t *testing.T) {
 	assert.Equal(t, want, m.editor.Value())
 }
 
+// editorAtTheEnd is the editor on a model that stays good as letters are added
+// to its end, so that Apply has something it can write.
+func editorAtTheEnd(t *testing.T, w, h int) Model {
+	t.Helper()
+	m := editorOn(t, "model\n  schema 1.1\ntype user", w, h)
+	m.editor.SetCursor(vimedit.Pos{Row: 2, Col: len("type user")})
+	return m
+}
+
 func TestPressingApplyDropsWhatIsHalfTyped(t *testing.T) {
 	for name, typed := range halfTyped {
-		m := editorOn(t, numberedModel(8), 150, 42)
+		m := editorAtTheEnd(t, 150, 42)
 		m = normalMode(t, keysIn(t, m, "x"))
 		m = keysIn(t, m, typed.keys)
 		require.Equal(t, typed.mode, m.editor.Mode(), name)
@@ -171,7 +180,7 @@ func TestPressingApplyDropsWhatIsHalfTyped(t *testing.T) {
 
 func TestPressingApplyWritesWhileTextIsTyped(t *testing.T) {
 	for _, size := range [][2]int{{150, 42}, {80, 24}} {
-		m := editorOn(t, numberedModel(8), size[0], size[1])
+		m := editorAtTheEnd(t, size[0], size[1])
 		m = keysIn(t, m, "ix")
 		m = clickText(t, m, "Apply")
 		assert.True(t, m.modelApplying, "at %v", size)
