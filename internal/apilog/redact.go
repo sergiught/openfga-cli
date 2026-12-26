@@ -12,9 +12,9 @@ var (
 	// only inside a word, so that the quote closing a quoted URL does not.
 	querySegment = regexp.MustCompile(`([?&])((?:[^&#\s"']|'[A-Za-z0-9])*)`)
 	// urlUserinfo takes all up to the last "@" of the authority, since a
-	// password may hold one. A quote belongs to it only where the error
-	// message escaped it.
-	urlUserinfo = regexp.MustCompile(`://(?:\\"|[^/?#\s"])*@`)
+	// password may hold one. It ends at "|", a quote or a backslash: no address
+	// that parses has them there, and what follows is often somebody's name.
+	urlUserinfo = regexp.MustCompile(`://[^/?#\s"|\\]*@`)
 
 	secretNames = []string{
 		"client_secret", "access_token", "refresh_token", "id_token", "client_assertion", "assertion",

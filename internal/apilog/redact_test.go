@@ -10,7 +10,6 @@ func TestRedactTextHidesTheWholePassword(t *testing.T) {
 	for in, want := range map[string]string{
 		`Get "https://u:p@ss@h/x": EOF`:      `Get "https://u:xxxxx@h/x": EOF`,
 		`parse "https://u:pa'ss@h": bad`:     `parse "https://u:xxxxx@h": bad`,
-		`parse "https://u:pa\"ss@h": bad`:    `parse "https://u:xxxxx@h": bad`,
 		`Get "https://tok@h/x": EOF`:         `Get "https://xxxxx@h/x": EOF`,
 		`mail me@example.com, see https://h`: `mail me@example.com, see https://h`,
 		`{"url":"https://h","by":"me@x"}`:    `{"url":"https://h","by":"me@x"}`,
@@ -45,5 +44,22 @@ func TestRedactURLHidesAUserThatIsAToken(t *testing.T) {
 	}
 	if got := redactURL(u); strings.Contains(got, "tok") {
 		t.Fatalf("redactURL = %q", got)
+	}
+}
+
+// An "@" further along is somebody's name, not the end of a password.
+func TestRedactTextStopsAtTheEndOfTheAddress(t *testing.T) {
+	for _, s := range []string{
+		"user:https://idp.example.com|anne@example.com",
+		`{\"url\":\"https://fga.example.com\",\"user\":\"user:anne@example.com\"}`,
+		`{"url":"https://fga.example.com","user":"user:anne@example.com"}`,
+		"see https://fga.example.com, mail anne@example.com",
+		"https://fga.example.com/users/anne@example.com",
+		"https://fga.example.com?user=anne@example.com",
+		"https://fga.example.com#anne@example.com",
+	} {
+		if got := RedactText(s); got != s {
+			t.Errorf("RedactText(%q) = %q, want it as it was", s, got)
+		}
 	}
 }
