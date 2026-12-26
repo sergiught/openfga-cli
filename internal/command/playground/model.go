@@ -2552,6 +2552,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.dropResultToasts()
 	m.storeID, m.storeGone, m.deletedOpen = r.StoreID, false, false
 	m.storeName = ""
+	m.resize() // Stores takes back the row that said a store was gone
 	m.applySandboxWorkspace()
 	m.modelID = r.ModelID
 	m.modelIsLatest, m.modelIsOlder, m.modelFollows = false, false, false

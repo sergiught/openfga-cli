@@ -512,3 +512,17 @@ func TestOverviewListsTheTenLargestTypes(t *testing.T) {
 		t.Errorf("rows:\n%s", rows)
 	}
 }
+
+func TestProfileSwitchAfterAGoneStoreGivesTheStoresListItsRowBack(t *testing.T) {
+	m := storeIsGone(t, openStore(t, secStores))
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 110, Height: 32})
+	whole := m.storesList.Model.Height()
+	m = listed(t, m, otherStores(m))
+	if m.storesList.Model.Height() >= whole {
+		t.Fatal("the list gave no row to the note")
+	}
+	m.activateResolved(config.Resolved{Profile: "other", APIURL: "http://other"}, m.client, "switched")
+	if got := m.storesList.Model.Height(); got != whole {
+		t.Errorf("the list is %d rows high, want %d", got, whole)
+	}
+}
