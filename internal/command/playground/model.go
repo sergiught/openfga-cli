@@ -578,6 +578,7 @@ type Model struct {
 	assertResults  []assertResult
 	assertSummary  string
 	assertModelID  string
+	verdictsGen    int // the assertion load that keeps the verdicts on screen
 	// prevSet is what the model version before the one in prevKey asserts.
 	prevKey string
 	prevSet []openfga.Assertion

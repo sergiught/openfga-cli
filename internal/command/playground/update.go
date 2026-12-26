@@ -652,6 +652,12 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if stale {
 			return m, nil // a load from a store/model we've since switched away from, or superseded by a newer reload
 		}
+		// The reload that follows a write keeps what keepVerdicts kept.
+		var old []openfga.Assertion
+		var results []assertResult
+		if msg.gen == m.verdictsGen && msg.modelID == m.assertModelID {
+			old, results = m.assertions, m.assertResults
+		}
 		m.assertModelID = msg.modelID
 		if msg.err != nil {
 			if isNoModels(msg.err) {
@@ -674,7 +680,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.assertionsLoaded = true
 		dropped := m.setAssertions(inWrittenOrder(msg.assertions, m.assertOrder))
 		m.assertOrder = m.assertions
-		m.assertResults = nil
+		m.assertResults = keepVerdicts(old, results, m.assertions)
 		m.assertSummary = ""
 		m.populateAssertions()
 		m.resize()
@@ -812,6 +818,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// The server answered; show the set it holds now.
 			m.beginLoad()
 			m.assertLoadGen++
+			m.verdictsGen = m.assertLoadGen
 			gone = m.loadAssertions(msg.modelID)
 		}
 		if msg.err != nil {
@@ -851,6 +858,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, gone
 		}
 		m.heard(nil)
+		// The verdicts of the entries this write leaves alone still hold.
+		old, results := m.assertions, m.assertResults
+		if msg.modelID != m.assertModelID {
+			results = nil
+		}
 		// What was written is the list from here on: another edit made before the
 		// reload lands builds on it, and would otherwise undo this one.
 		if msg.added != nil {
@@ -864,7 +876,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		dropped := m.setAssertions(m.assertOrderNext)
 		m.assertOrder = m.assertOrderNext
-		m.assertResults, m.assertSummary = nil, ""
+		m.assertResults, m.assertSummary = keepVerdicts(old, results, m.assertions), ""
 		m.populateAssertions()
 		m.status = "Assertion saved"
 		if msg.deleted {
@@ -877,9 +889,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				level = toast.Info
 			}
 		}
-		// Reload to confirm the write and reset the per-row badges.
+		// Reload to confirm the write.
 		m.beginLoad()
 		m.assertLoadGen++
+		m.verdictsGen = m.assertLoadGen
 		reload := m.loadAssertions(msg.modelID)
 		return m, tea.Batch(m.toasts.Push(level, m.status), dropped, reload)
 
@@ -2286,4 +2299,19 @@ func (m *Model) setFormErr(text string) {
 		m.errScroll = 0
 	}
 	m.formErr = text
+}
+
+// keepVerdicts is the results of old carried over to set: an entry that was
+// not touched keeps its own, any other has none.
+func keepVerdicts(old []openfga.Assertion, results []assertResult, set []openfga.Assertion) []assertResult {
+	if len(results) == 0 {
+		return nil
+	}
+	out := make([]assertResult, len(set))
+	for i, a := range set {
+		if j := indexAssertion(old, a); j >= 0 && j < len(results) {
+			out[i] = results[j]
+		}
+	}
+	return out
 }

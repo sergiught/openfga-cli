@@ -571,3 +571,30 @@ func TestFilterByCouldNot(t *testing.T) {
 		}
 	}
 }
+
+// A save or a delete says nothing about the entries it did not touch.
+func TestVerdictsOfUntouchedAssertionsSurviveAWrite(t *testing.T) {
+	_, tm := loadedAssertions(t, assertionOf("user:a"), assertionOf("user:b"), assertionOf("user:c"))
+	m := settleWrite(t, tm, key("r"))
+	ok := assertResult{ran: true, expected: true, got: true, pass: true}
+	bad := assertResult{ran: true, expected: true}
+	m, _ = send(t, m, assertTestMsg{storeID: m.storeID, modelID: m.assertModelID, gen: m.assertGen,
+		results: []assertResult{ok, bad, ok}, total: 3, passed: 2})
+	m.assertionsList.Model.Select(0)
+	m = settleWrite(t, editFirst(t, m), tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	verdicts := func(m Model) (got []verdict) {
+		for i := range m.assertions {
+			got = append(got, m.verdict(i))
+		}
+		return got
+	}
+	if got := verdicts(m); !slices.Equal(got, []verdict{verdictNotRun, verdictFailed, verdictPassed}) {
+		t.Fatalf("after the edit: %v\n%s", got, plainView(m))
+	}
+	m.assertionsList.Model.Select(1)
+	tm, _ = m.Update(key("d"))
+	m = settleWrite(t, tm, key("y"))
+	if got := verdicts(m); !slices.Equal(got, []verdict{verdictNotRun, verdictPassed}) {
+		t.Fatalf("after the delete: %v\n%s", got, plainView(m))
+	}
+}
