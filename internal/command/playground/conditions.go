@@ -3,7 +3,9 @@ package playground
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/sergiught/go-openfga/openfga"
@@ -28,17 +30,17 @@ func parseContextualTuples(s string) ([]openfga.TupleKey, error) {
 		return nil, nil
 	}
 	var out []openfga.TupleKey
-	for _, part := range strings.Split(s, ";") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
+	parts := slices.DeleteFunc(strings.Split(s, ";"), func(p string) bool { return strings.TrimSpace(p) == "" })
+	for i, part := range parts {
+		var k openfga.TupleKey
+		err := errContextualShape
+		if f := strings.Fields(part); len(f) == 3 {
+			k, err = fga.ParseTuple(f[0], f[1], f[2])
 		}
-		f := strings.Fields(part)
-		if len(f) != 3 {
-			return nil, errContextualShape
-		}
-		k, err := fga.ParseTuple(f[0], f[1], f[2])
 		if err != nil {
+			if len(parts) > 1 {
+				err = fmt.Errorf("Tuple %d (%s) is wrong. %w", i+1, safeText(strings.TrimSpace(part)), err) //nolint:staticcheck // drawn on screen as it stands
+			}
 			return nil, err
 		}
 		out = append(out, k)

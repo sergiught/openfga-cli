@@ -31,6 +31,30 @@ func toastText(m Model) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
+// dialogText is what the error dialog draws, as one line: the screen behind it
+// shares its rows.
+func dialogText(m Model) string {
+	lines := strings.Split(ansi.Strip(m.viewString()), "\n")
+	for _, l := range lines {
+		before, _, found := strings.Cut(l, "│ Error")
+		if !found {
+			continue
+		}
+		left := len([]rune(before))
+		var words []string
+		for _, row := range lines {
+			r := []rune(row)
+			if len(r) <= left || r[left] != '│' {
+				continue
+			}
+			inside, _, _ := strings.Cut(string(r[left+1:]), "│")
+			words = append(words, strings.Fields(inside)...)
+		}
+		return strings.Join(words, " ")
+	}
+	return ""
+}
+
 // writeForm opens the Write Tuple form in Tuples on a graph, with vals typed.
 func writeForm(t *testing.T, g fga.Graph, vals ...string) Model {
 	t.Helper()
@@ -269,11 +293,25 @@ type repo
 			if m.tupleMutating || m.formKind != formWriteTuple {
 				t.Fatalf("sent: mutating=%v kind=%v", m.tupleMutating, m.formKind)
 			}
-			if m.form.FocusedLabel() != []string{"User", "Relation", "Object"}[tc.at] || !strings.Contains(m.formErr, tc.want) || !strings.Contains(flat(m), "Error") {
+			if m.form.FocusedLabel() != []string{"User", "Relation", "Object"}[tc.at] || !strings.Contains(dialogText(m), tc.want) {
 				t.Fatalf("focus %q, want field %d with %q:\n%s", m.form.FocusedLabel(), tc.at, tc.want, ansi.Strip(m.viewString()))
 			}
 		})
 	}
+	t.Run("type without relations", func(t *testing.T) {
+		for user, want := range map[string]string{
+			"user:anne":        "Nothing can be written on a user: the type has no relations.",
+			"repo:ofga":        "Nothing can be written on a user: the type has no relations. The user and object may be swapped.",
+			"repo:ofga#member": "Nothing can be written on a user: the type has no relations. The user and object may be swapped.",
+		} {
+			m, _ := submit(writeForm(t, *g, user, "owner", "user:anne"))
+			got := dialogText(m)
+			if m.tupleMutating || m.form.FocusedLabel() != "Object" || !strings.Contains(got, want) ||
+				strings.Contains(got, "to test") || strings.Contains(got, "swapped") != strings.Contains(want, "swapped") {
+				t.Errorf("user %s: focus %q, dialog %q, want %q", user, m.form.FocusedLabel(), got, want)
+			}
+		}
+	})
 	t.Run("no model", func(t *testing.T) {
 		m := writeForm(t, fga.Graph{}, "user:anne", "owner", "repo:ofga")
 		m.modelID, m.modelLoaded = "", true
@@ -310,13 +348,21 @@ func TestAddAnother(t *testing.T) {
 
 func TestInputErrorsAreInPlainWords(t *testing.T) {
 	for in, want := range map[string]string{
-		`{"a":}`:      "Not valid JSON at character 6: a value is missing",
-		`{"a":1`:      "Not valid JSON at character 6: it ends too soon",
-		`{a:1}`:       "Not valid JSON at character 2: a name in quotes is expected",
-		`{"a" 1}`:     "Not valid JSON at character 6: a colon is missing",
-		`{"a":1 2}`:   "Not valid JSON at character 8: a comma or } is missing",
-		`{"é":[1 2]}`: "Not valid JSON at character 9: a comma or ] is missing",
-		`{} x`:        "Not valid JSON at character 4: there is text after the end",
+		`{"a":}`:                                 "Not valid JSON at character 6: a value is missing",
+		`{"a":1`:                                 "Not valid JSON at character 6: it ends too soon",
+		`{a:1}`:                                  "Not valid JSON at character 2: a name in quotes is expected",
+		`{"a" 1}`:                                "Not valid JSON at character 6: a colon is missing",
+		`{"a":1 2}`:                              "Not valid JSON at character 8: a comma or } is missing",
+		`{"a":,}`:                                "Not valid JSON at character 6: a value is missing",
+		`[1,]`:                                   "Not valid JSON at character 4: a value is missing",
+		`{"a": anne}`:                            "Not valid JSON at character 7: text goes in double quotes",
+		`{"a": fred}`:                            "Not valid JSON at character 8: text goes in double quotes",
+		`{"a": 'x'}`:                             "Not valid JSON at character 7: text goes in double quotes",
+		`{"a": .5}`:                              "Not valid JSON at character 7: a value is expected here",
+		`{"a": 12:30}`:                           "Not valid JSON at character 9: text goes in double quotes",
+		`{"current_time": 2026-01-01T00:00:00Z}`: "Not valid JSON at character 22: text goes in double quotes",
+		`{"é":[1 2]}`:                            "Not valid JSON at character 9: a comma or ] is missing",
+		`{} x`:                                   "Not valid JSON at character 4: there is text after the end",
 	} {
 		if err := vJSON(in); err == nil || err.Error() != want {
 			t.Errorf("vJSON(%s) = %v, want %q", in, err, want)
@@ -326,7 +372,110 @@ func TestInputErrorsAreInPlainWords(t *testing.T) {
 	if want := "Write it as: user relation object, e.g. user:anne member team:eng"; err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %q", err, want)
 	}
+	// With several, say which one.
+	for in, want := range map[string]string{
+		"user:anne member team:eng; user:bob member":    "Tuple 2 (user:bob member) is wrong. Write it as: user relation object, e.g. user:anne member team:eng",
+		"user:anne member team:eng;bob member team:eng": "Tuple 2 (bob member team:eng) is wrong. ",
+	} {
+		if _, err := parseContextualTuples(in); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("parseContextualTuples(%q) = %v, want %q", in, err, want)
+		}
+	}
 	if got, want := queryAdvice(errors.New(missingOneMsg)), "The condition temporal_access needs current_time: turn on Context and add it."; got != want {
 		t.Errorf("advice = %q, want %q", got, want)
+	}
+}
+
+// A failed write is told even when the connection, profile or model it was sent
+// over has been left.
+func TestALateFailureIsNeverSilent(t *testing.T) {
+	configtest.Isolate(t)
+	key := openfga.TupleKey{User: "user:anne", Relation: "owner", Object: "document:budget"}
+	refused := &openfga.ErrorResponse{Response: &http.Response{StatusCode: http.StatusForbidden}, Code: "forbidden", Message: "not yours"}
+	reconnect := func(m *Model) { m.connGen++ }
+	profile := func(m *Model) { m.connGen++; m.profile = "staging" }
+	model := func(m *Model) { m.clearResourcePending(); m.modelID = "model-2" }
+	for name, tc := range map[string]struct {
+		leave func(m *Model)
+		msg   func(o mutationOrigin, err error) tea.Msg
+		err   error
+		want  []string
+		not   string
+	}{
+		"tuple, reconnected": {reconnect, lateTuple(key), refused,
+			[]string{"Could not write tuple user:anne owner document:budget in store demo:", "not yours"}, "profile"},
+		"tuple, other profile": {profile, lateTuple(key), refused,
+			[]string{"in store demo of profile default:", "not yours"}, ""},
+		// The server in use now is not the one that could not be reached.
+		"tuple, other profile, away": {profile, lateTuple(key), netErr("read"),
+			[]string{"of profile default:", "Can't reach the server.", maybeArrived}, "localhost"},
+		"assertions, other profile": {profile, lateAssertions, refused,
+			[]string{"Could not save the assertions in store demo of profile default:", "not yours"}, ""},
+		"assertions, other model": {model, lateAssertions, refused,
+			[]string{"Could not save the assertions in store demo:", "not yours"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestModel().(Model)
+			m.storeName, m.profile = "demo", "default"
+			m.tupleMutationGen, m.assertionWriteGen = 1, 1
+			origin := m.mutationOrigin(m.storeID, m.modelID, 1)
+			tc.leave(&m)
+			nm, cmd := m.Update(tc.msg(origin, tc.err))
+			got := toastText(nm.(Model))
+			if cmd == nil {
+				t.Fatal("nothing was said")
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("toasts = %q, want %q", got, want)
+				}
+			}
+			if tc.not != "" && strings.Contains(got, tc.not) {
+				t.Errorf("toasts = %q, must not say %q", got, tc.not)
+			}
+			// A success over a connection that was left stays quiet.
+			if _, cmd := m.Update(tc.msg(origin, nil)); cmd != nil {
+				t.Error("a late success was reported")
+			}
+		})
+	}
+}
+
+func lateTuple(k openfga.TupleKey) func(mutationOrigin, error) tea.Msg {
+	return func(o mutationOrigin, err error) tea.Msg { return tupleWrittenMsg{origin: o, key: k, err: err} }
+}
+
+func lateAssertions(o mutationOrigin, err error) tea.Msg {
+	return assertionsWrittenMsg{origin: o, err: err}
+}
+
+func TestALateFailureInTheOpenStoreReloads(t *testing.T) {
+	configtest.Isolate(t)
+	m := newTestModel().(Model)
+	m.tupleMutationGen = 1
+	origin := m.mutationOrigin(m.storeID, m.modelID, 1)
+	m.clearResourcePending()
+	gen := m.tuplesGen
+	nm, _ := m.Update(tupleWrittenMsg{origin: origin, key: openfga.TupleKey{User: "user:anne", Relation: "owner", Object: "document:budget"}, err: netErr("read")})
+	if got := nm.(Model); got.tuplesGen == gen {
+		t.Fatalf("the list was not read again: %q", toastText(got))
+	}
+}
+
+// A limited tuple must not be followed by an unlimited one unnoticed.
+func TestWriteAnotherKeepsTheCondition(t *testing.T) {
+	configtest.Isolate(t)
+	m := newTestModel().(Model)
+	m.graph = conditionGraph(t)
+	m.section = secTuples
+	m.tupleDraft = []string{"user:anne"}
+	nm, _ := m.Update(tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen),
+		key: openfga.TupleKey{User: "user:anne", Relation: "reader", Object: "repo:ofga",
+			Condition: &openfga.RelationshipCondition{Name: "recent", Context: map[string]any{"current_time": "2026-01-01T00:00:00Z"}}}})
+	nm, _ = nm.(Model).Update(key("A"))
+	m = nm.(Model)
+	want := []string{"", "reader", "repo:ofga", "recent", `{"current_time":"2026-01-01T00:00:00Z"}`}
+	if m.formKind != formWriteTuple || !slices.Equal(m.form.Values(), want) || m.form.FocusedLabel() != "User" {
+		t.Fatalf("values %q\n%s", m.form.Values(), ansi.Strip(m.viewString()))
 	}
 }

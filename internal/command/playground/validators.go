@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
@@ -61,6 +62,8 @@ func vType(example string) func(string) error {
 	}
 }
 
+const textInQuotes = "text goes in double quotes"
+
 func vJSON(s string) error {
 	if s = strings.TrimSpace(s); s == "" {
 		return nil
@@ -78,6 +81,7 @@ func vJSON(s string) error {
 	for _, known := range [][2]string{
 		{"unexpected end", "it ends too soon"},
 		{"looking for beginning of value", "a value is missing"},
+		{"in literal", textInQuotes},
 		{"object key string", "a name in quotes is expected"},
 		{"after object key:value pair", "a comma or } is missing"},
 		{"after object key", "a colon is missing"},
@@ -88,6 +92,19 @@ func vJSON(s string) error {
 			why = known[1]
 			break
 		}
+	}
+	// The character at fault, and what stands right before it.
+	before, fault := s[:max(syntax.Offset-1, 0)], s[max(syntax.Offset-1, 0):]
+	switch next, _ := utf8.DecodeRuneInString(fault); {
+	case why == "a value is missing" && !strings.ContainsRune("}],", next):
+		// Something is there, only not written as a value.
+		why = "a value is expected here"
+		if next == '\'' || unicode.IsLetter(next) {
+			why = textInQuotes
+		}
+	case strings.HasPrefix(why, "a comma or") && before != "" && unicode.IsDigit(rune(before[len(before)-1])) && !unicode.IsSpace(next):
+		// A date or a time without quotes reads as a number and then junk.
+		why = textInQuotes
 	}
 	return fmt.Errorf("Not valid JSON at character %d: %s", at, why) //nolint:staticcheck // drawn on screen as it stands
 }

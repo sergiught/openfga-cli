@@ -2,6 +2,7 @@ package playground
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -65,7 +66,10 @@ func (m Model) ownLate(o mutationOrigin) bool {
 // lateTupleWrite says how a tuple write ended after its store or model was
 // left, and reads the list again if that store is still open.
 func (m *Model) lateTupleWrite(msg tupleWrittenMsg) tea.Cmd {
-	if !m.ownLate(msg.origin) {
+	own := m.ownLate(msg.origin)
+	// A success over a connection that was left needs no words. A failure does:
+	// nothing else will ever say the tuple is not there.
+	if !own && (msg.err == nil || msg.origin.storeID == "") {
 		return nil
 	}
 	verb, did := "write", "written"
@@ -73,11 +77,13 @@ func (m *Model) lateTupleWrite(msg tupleWrittenMsg) tea.Cmd {
 		verb, did = "delete", "deleted"
 	}
 	tuple, where := safeText(fga.FormatTuple(msg.key)), m.inStore(msg.origin)
+	var said tea.Cmd
 	if msg.err != nil {
-		return m.toasts.Push(toast.Error, "could not "+verb+" tuple "+tuple+where+": "+m.lateReason(msg.err))
+		said = m.toasts.Push(toast.Error, "could not "+verb+" tuple "+tuple+where+": "+m.lateReason(msg.origin, msg.err))
+	} else {
+		said = m.toasts.Push(toast.Success, "tuple "+did+where+": "+tuple)
 	}
-	said := m.toasts.Push(toast.Success, "tuple "+did+where+": "+tuple)
-	if msg.origin.storeID != m.storeID {
+	if !own || msg.origin.storeID != m.storeID {
 		return said
 	}
 	return tea.Batch(said, m.reloadAfterWrite())
@@ -87,11 +93,14 @@ func (m *Model) lateTupleWrite(msg tupleWrittenMsg) tea.Cmd {
 func (m *Model) lateAssertionWrite(o mutationOrigin, err error) tea.Cmd {
 	// Another model of the open store has its own set: nothing on screen is
 	// about this one.
-	if !m.ownLate(o) || (o.storeID == m.storeID && o.modelID != m.modelID) {
+	if o.storeID == "" {
 		return nil
 	}
 	if err != nil {
-		return m.toasts.Push(toast.Error, "could not save the assertions"+m.inStore(o)+": "+m.lateReason(err))
+		return m.toasts.Push(toast.Error, "could not save the assertions"+m.inStore(o)+": "+m.lateReason(o, err))
+	}
+	if !m.ownLate(o) || (o.storeID == m.storeID && o.modelID != m.modelID) {
+		return nil
 	}
 	said := m.toasts.Push(toast.Success, "assertions saved"+m.inStore(o))
 	if o.storeID != m.storeID {
@@ -103,12 +112,20 @@ func (m *Model) lateAssertionWrite(o mutationOrigin, err error) tea.Cmd {
 }
 
 func (m Model) inStore(o mutationOrigin) string {
-	return " in store " + safeText(cmp.Or(o.storeName, o.storeID))
+	where := " in store " + safeText(cmp.Or(o.storeName, o.storeID))
+	if o.profile != m.profile {
+		where += " of profile " + safeText(o.profile)
+	}
+	return where
 }
 
 // lateReason is the first line of why a write failed.
-func (m Model) lateReason(err error) string {
+func (m Model) lateReason(o mutationOrigin, err error) string {
 	reason, _, _ := strings.Cut(m.writeError(err, errStr(err)), "\n")
+	// failReason names the server in use, which may not be the one written to.
+	if _, token := tokenServer(err); !token && isConnErr(err) && !m.ownLate(o) {
+		reason = "Can't reach the server."
+	}
 	if isConnErr(err) && mayHaveArrived(err) {
 		reason += " The write may or may not have arrived."
 	}
@@ -173,6 +190,14 @@ func (m Model) tupleMisfit(key openfga.TupleKey) (int, string) {
 		return 0, ""
 	}
 	typ, _, _ := strings.Cut(key.Object, ":")
+	if typ, _, ok := strings.Cut(key.Object, ":"); ok && m.takesNoTuples(typ) {
+		why := fmt.Sprintf("Nothing can be written on %s: the type has no relations.", withArticle(typ))
+		userType, _, _ := strings.Cut(key.User, ":")
+		if _, err := m.graph.RelationsForObject(userType + ":"); err == nil {
+			why += " The user and object may be swapped."
+		}
+		return objectField, why
+	}
 	has, err := m.graph.RelationsForObject(key.Object)
 	if err != nil {
 		return objectField, err.Error()
@@ -197,6 +222,11 @@ func (m Model) tupleMisfit(key openfga.TupleKey) (int, string) {
 		return 0, ""
 	}
 	return userField, fmt.Sprintf("%s on %s takes: %s. You typed %s.", key.Relation, withArticle(typ), strings.Join(takes, ", "), withArticle(given))
+}
+
+// takesNoTuples reports whether the model has typ and gives it no relations.
+func (m Model) takesNoTuples(typ string) bool {
+	return slices.ContainsFunc(m.graph.Types, func(t fga.TypeNode) bool { return t.Name == typ && len(t.Relations) == 0 })
 }
 
 // userTypes is what a tuple may name as the user of typ's relation.
@@ -243,25 +273,35 @@ func (m *Model) offerAnother(k openfga.TupleKey, said string) tea.Cmd {
 
 func canWriteAnother(m Model) bool { return m.lastWritten != nil && hasStore(m) && !m.tupleMutating }
 
-// writeAnother opens the form on the last tuple's relation and object: who gets
-// them is what usually changes.
+// writeAnother opens the form on all of the last tuple but its user: who gets
+// it is what usually changes, and a limit left out would go unnoticed.
 func (m Model) writeAnother() (tea.Model, tea.Cmd) {
 	if !canWriteAnother(m) {
 		return m, nil
 	}
 	m.toasts.Drop(anotherToast)
-	return m.enterWriteTuple(openfga.TupleKey{Relation: m.lastWritten.Relation, Object: m.lastWritten.Object})
+	k := *m.lastWritten
+	k.User = ""
+	return m.enterWriteTuple(k)
 }
 
-// enterWriteTuple opens the Write Tuple form with k's user, relation and object
-// filled in, and the first one left blank focused.
+// enterWriteTuple opens the Write Tuple form with k filled in, and the first one left blank focused.
 func (m Model) enterWriteTuple(k openfga.TupleKey) (tea.Model, tea.Cmd) {
 	next, cmd := m.enterForm(formWriteTuple)
 	m = next.(Model)
 	if m.formKind != formWriteTuple {
 		return m, cmd
 	}
-	vals := []string{k.User, k.Relation, k.Object}
+	vals := []string{k.User, k.Relation, k.Object, "", ""}
+	if c := k.Condition; c != nil {
+		vals[3] = c.Name
+		if len(c.Context) > 0 {
+			b, _ := json.Marshal(c.Context) // it was parsed from JSON
+			vals[4] = string(b)
+		}
+	}
+	// A model without conditions has no fields for them.
+	vals = vals[:len(m.form.Values())]
 	m.form.SetValues(vals)
 	if i := slices.Index(vals, ""); i >= 0 {
 		cmd = tea.Batch(cmd, m.form.FocusIndex(i))
