@@ -283,8 +283,9 @@ func (w *workspace) actions(keys []string) []shell.Action {
 
 func (w *workspace) nav() []shell.NavItem {
 	ic := icons.I()
-	// Not ic.Check for Check: a tick beside the name would read as its verdict.
-	glyphs := [paneCount]string{ic.Tuple, ic.Query, ic.Check, ic.Change}
+	// Not ic.Check for Check or Tests: a tick beside the name, or beside the
+	// count on the narrow rail, would read as its verdict.
+	glyphs := [paneCount]string{ic.Tuple, ic.Query, ic.Assert, ic.Change}
 	badges := [paneCount]string{
 		strconv.Itoa(len(w.doc.Rules)),
 		checkBadge(w.counted(), w.sess.Index != nil && !w.sess.Quiet),
