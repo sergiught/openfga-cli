@@ -109,7 +109,7 @@ func ServeHTTP(ctx context.Context, eng Engine) (endpoint string, stop func(), e
 	if !ok {
 		return "", nil, fmt.Errorf("serve http: engine %T has no in-process server", eng)
 	}
-	mux := runtime.NewServeMux()
+	mux := runtime.NewServeMux(runtime.WithErrorHandler(gatewayError))
 	if err = openfgav1.RegisterOpenFGAServiceHandlerServer(ctx, mux, srv); err != nil {
 		return "", nil, fmt.Errorf("register http handlers: %w", err)
 	}
