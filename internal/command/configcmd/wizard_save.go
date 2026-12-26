@@ -24,6 +24,9 @@ var secretWords = map[string]struct{ name, flag, env string }{
 	"private_key":   {"private key", "--auth-private-key-file", "OPENFGA_KEY_FILE"},
 }
 
+// oldSecretStays is said before and after a save that keeps the old secret.
+const oldSecretStays = "Without it, ofga uses the one already in the keyring, where that can be reached."
+
 // commit saves v and ends the tour, or keeps it open on why it could not.
 func (m *wizardModel) commit(v wizardValues) tea.Cmd {
 	if m.save != nil {
@@ -61,6 +64,19 @@ func (m *wizardModel) blocked() (*config.SecretStoreError, bool) {
 	return refused, ok
 }
 
+// withoutSecret is the answers as "Save all but the secret" writes them.
+func (m *wizardModel) withoutSecret(field string) wizardValues {
+	v := m.values
+	v.auth, v.withheld = v.auth.WithoutNewSecrets(), field
+	// Another server is never sent the secret stored for this one.
+	if m.seed.existing && m.sameServer() {
+		kept := v.auth.KeepingStored(m.seed.auth, field)
+		v.stored = !slices.Equal(kept.ConfiguredSecretFields(), v.auth.ConfiguredSecretFields())
+		v.auth = kept
+	}
+	return v
+}
+
 // afterRefusal takes a key while the save's failure is on screen.
 func (m *wizardModel) afterRefusal(key string) tea.Cmd {
 	refused, ok := m.spareable()
@@ -81,15 +97,7 @@ func (m *wizardModel) afterRefusal(key string) tea.Cmd {
 		return m.afterRefusal("s")
 	case "s":
 		if ok {
-			v := m.values
-			v.auth, v.withheld = v.auth.WithoutNewSecrets(), refused.Field
-			// Another server is never sent the secret stored for this one.
-			if m.seed.existing && m.sameServer() {
-				kept := v.auth.KeepingStored(m.seed.auth, refused.Field)
-				v.stored = !slices.Equal(kept.ConfiguredSecretFields(), v.auth.ConfiguredSecretFields())
-				v.auth = kept
-			}
-			return m.commit(v)
+			return m.commit(m.withoutSecret(refused.Field))
 		}
 	}
 	return nil
@@ -160,12 +168,19 @@ func (m *wizardModel) refusalBody(cw, rows int) string {
 	}
 	// The flag stands on a line of its own, so wrapping never splits it.
 	give := words.flag + " FILE\nor " + words.env
+	// A secret typed now is dropped for the old one, which has to be known
+	// before choosing that.
+	kept, short := "", []string{"The keyring did not take it.", "Without it, give commands:"}
+	if m.withoutSecret(refused.Field).stored {
+		kept = "\n" + oldSecretStays
+		short = []string{"The keyring's old one stays in use.", "Or give commands:"}
+	}
 	full := head + "\n" + text.Render(why+"\n\nSave all but the secret keeps the rest. Then give the "+
-		words.name+" to each command with:\n"+give)
+		words.name+" to each command with:\n"+give+kept)
 	if lipgloss.Height(full) <= rows {
 		return full
 	}
-	lines := []string{"The keyring did not take it.", "Without it, give commands:", words.flag + " FILE", "or " + words.env}
+	lines := append(short, words.flag+" FILE", "or "+words.env)
 	return clampRows(text.Render(strings.Join(lines, "\n")), rows)
 }
 

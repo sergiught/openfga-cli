@@ -108,3 +108,31 @@ func TestInitSavesWithoutANewSecretOverAStoredOne(t *testing.T) {
 		})
 	}
 }
+
+// A token has no client ID to tell a new one from the old, so the page has to
+// say that leaving it out keeps the old one, before that is chosen.
+func TestWizardSaysTheOldSecretStaysBeforeTheChoice(t *testing.T) {
+	c := profileCLI(t, oldProfile(signIns()["api token"]))
+	keyring.MockInitWithError(io.ErrClosedPipe)
+	t.Cleanup(keyring.MockInit)
+	for _, sz := range [][2]int{{100, 30}, {44, 16}} {
+		if _, err := initThroughTheTour(t, c, func(m *wizardModel) {
+			m.values.auth.Token = "new-token"
+			m.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+			m.Update(key("enter"))
+			view := flat(m)
+			wants := []string{"ofga uses the one already in the keyring, where that can be reached.", "--auth-token-file"}
+			if sz[0] == 44 {
+				wants[0] = "The keyring's old one stays in use."
+			}
+			for _, want := range wants {
+				if !strings.Contains(view, want) {
+					t.Errorf("%dx%d: no %q:\n%s", sz[0], sz[1], want, drawn(m))
+				}
+			}
+			m.cancelled = true
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
