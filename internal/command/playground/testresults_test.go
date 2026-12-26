@@ -519,3 +519,11 @@ func TestCoverageIsInTheHelpOfANarrowWindow(t *testing.T) {
 		}
 	}
 }
+
+func TestTheCoverageToastIsWrittenAsItsNeighbour(t *testing.T) {
+	m := longSuite(t, 120, 30)
+	m.wb.coverage = &modeltest.Coverage{}
+	m = press(t, m, "c")
+	require.True(t, m.wb.showCoverage)
+	assert.Contains(t, seen(m), "Coverage shown, c to hide")
+}
