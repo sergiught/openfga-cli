@@ -136,3 +136,11 @@ func TestWizardFailedTestFitsTheSmallestTerminal(t *testing.T) {
 		}
 	}
 }
+
+// The cause's sentence and ErrNotOpenFGA say the same thing.
+func TestNotAnOpenFGAServerIsSaidOnce(t *testing.T) {
+	m := probed(t, answering(t, 200, `{"status":"ok"}`), config.Auth{})
+	if view := flat(m); strings.Contains(view, "not like an OpenFGA server") {
+		t.Errorf("said twice:\n%s", view)
+	}
+}

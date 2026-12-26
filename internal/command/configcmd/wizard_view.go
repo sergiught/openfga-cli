@@ -16,6 +16,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/cli"
+	"github.com/sergiught/openfga-cli/internal/client"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
@@ -370,13 +371,21 @@ func failedProbe(err error, method string, cw, rows int) string {
 	name, sentence := causeOf(err, method)
 	head := []string{style.Failure.Render(ansi.Truncate("✗ "+name, cw, "…"))}
 	warn := strings.Split(style.Warn.Render(ansi.Wrap("That's OK — you can finish setup and fix the connection later.", cw, "")), "\n")
+	why := reasonOf(err)
 	if sentence != "" {
 		said := strings.Split(style.Value.Render(ansi.Wrap(sentence, cw, "")), "\n")
 		if len(head)+len(said)+len(warn) <= rows {
 			head = append(head, said...)
+			// The sentence has said it already.
+			if errors.Is(err, client.ErrNotOpenFGA) {
+				why = ""
+			}
 		}
 	}
-	reason := strings.Split(ansi.Wrap(reasonOf(err), cw, ""), "\n")
+	var reason []string
+	if why != "" {
+		reason = strings.Split(ansi.Wrap(why, cw, ""), "\n")
+	}
 	room := max(rows-len(head)-len(warn)-1, 0)
 	if room < len(reason) {
 		reason = reason[:room]
