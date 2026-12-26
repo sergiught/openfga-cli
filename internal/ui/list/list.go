@@ -830,6 +830,25 @@ func sized(line string, width int) string {
 	return line
 }
 
+// halfPage is how far msg moves the selection: half the rows shown for ctrl+d
+// and ctrl+u, which bubbles has no binding for. In a filter being typed they are
+// the field's.
+func (l *List) halfPage(msg tea.Msg) int {
+	k, ok := msg.(tea.KeyPressMsg)
+	if !ok || l.SettingFilter() {
+		return 0
+	}
+	_, fit := l.rows()
+	half := max(fit/2, 1)
+	switch k.String() {
+	case "ctrl+d":
+		return half
+	case "ctrl+u":
+		return -half
+	}
+	return 0
+}
+
 // Update forwards a message to the underlying list model.
 func (l *List) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
@@ -842,7 +861,11 @@ func (l *List) Update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 	}
-	l.Model, cmd = l.Model.Update(msg)
+	if by := l.halfPage(msg); by != 0 {
+		l.Model.Select(max(min(before+by, len(l.Model.VisibleItems())-1), 0))
+	} else {
+		l.Model, cmd = l.Model.Update(msg)
+	}
 	l.noteMove(before)
 	// This is where the filter is applied and cleared, so it is where the title
 	// bar has to be recomputed — driving it from SetItems alone left the title a

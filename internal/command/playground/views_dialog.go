@@ -87,6 +87,7 @@ func (m Model) helpBody() string {
 		{"esc / q", "back, after clearing a filter"},
 		{"q", "quit (from sections)"},
 		{"ctrl+k", "command palette"},
+		{"ctrl+d/u", "half a page in a list"},
 		{"ctrl+b", "show or hide the sidebar"},
 		{"ctrl+l", "redraw the screen"},
 		{"ctrl+g", "change the symbols"},
