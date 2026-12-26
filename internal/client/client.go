@@ -195,6 +195,8 @@ var idempotentRetryStatus = map[int]bool{
 //   - 5xx and other network errors: only what isIdempotentRPC names.
 //
 // It is below the SDK's auth layer, and token requests pass through it too.
+// Those are sent again after a failed dial only, since a signed client
+// assertion may be good for one use.
 type retryTransport struct {
 	base http.RoundTripper
 	// wait is injectable for tests; nil uses the real timer/select wait.
@@ -205,9 +207,11 @@ type retryTransport struct {
 }
 
 // RoundTrip sends an API request up to retryMaxAttempts times in all, whatever
-// the mix of failures. A token request goes out once, as it came.
+// the mix of failures. A token request without GetBody goes out once, as it
+// came: its body is not kept here.
 func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if isTokenRequest(req) {
+	token := isTokenRequest(req)
+	if token && req.GetBody == nil {
 		return t.base.RoundTrip(req)
 	}
 	getBody, err := replayableBody(req)
@@ -245,6 +249,8 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 				return resp, err
 			}
 			d = jitterFn(retryBackoff(attempt))
+		case token:
+			return resp, nil
 		case resp.StatusCode == http.StatusTooManyRequests:
 			// The server refused the request, so a write is safe to repeat.
 			if d = min(retryAfter(resp), retryMaxWait); d <= 0 {
@@ -279,7 +285,7 @@ func mayResend(req *http.Request, err error) bool {
 		return true
 	}
 	var netErr net.Error
-	return isIdempotentRPC(req) && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+	return !isTokenRequest(req) && isIdempotentRPC(req) && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) || errors.As(err, &netErr))
 }
 

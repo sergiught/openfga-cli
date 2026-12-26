@@ -258,3 +258,63 @@ func TestTokenRequestsAreLeftAlone(t *testing.T) {
 		})
 	}
 }
+
+// A token request is sent again only when nothing of it was sent: a signed
+// client assertion may be good for one use.
+func TestATokenRequestIsSentAgainOnlyAfterAFailedDial(t *testing.T) {
+	pem := genTestRSAKeyPEM(t)
+	for _, c := range []struct {
+		name    string
+		refused int // dials of the token endpoint that fail first
+		step    string
+		ok      bool
+	}{
+		{"refused twice", 2, "", true},
+		{"cut", 0, "cut", false},
+		{"429", 0, "429", false},
+		{"502", 0, "502", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var tokens atomic.Int32
+			issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if c.step != "" {
+					scriptHandler(&tokens, c.step, c.step, c.step).ServeHTTP(w, r)
+					return
+				}
+				tokens.Add(1)
+				if err := r.ParseForm(); err != nil || r.PostForm.Get("client_assertion") == "" {
+					t.Errorf("the token request arrived without its body: %v", err)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"access_token":"a","token_type":"Bearer","expires_in":60}`)
+			}))
+			defer issuer.Close()
+			api, _ := scriptServer(t)
+
+			dials := 0
+			base := roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Host == strings.TrimPrefix(issuer.URL, "http://") {
+					if dials++; dials <= c.refused {
+						return nil, &net.OpError{Op: "dial", Err: errors.New("connection refused")}
+					}
+				}
+				return http.DefaultTransport.RoundTrip(r)
+			})
+			auth, err := authOption(config.Auth{Method: config.AuthPrivateKeyJWT, TokenURL: issuer.URL, ClientID: "id", PrivateKey: pem, SigningMethod: "RS256"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cl, err := openfga.NewClient(api.URL, auth, openfga.WithoutRetry(), openfga.WithBaseTransport(&retryTransport{base: base, wait: noWait}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = cl.Stores.Get(context.Background(), retryStore)
+			if (err == nil) != c.ok {
+				t.Errorf("error = %v, want success %v", err, c.ok)
+			}
+			if n := tokens.Load(); n != 1 {
+				t.Errorf("token requests received = %d, want 1", n)
+			}
+		})
+	}
+}
