@@ -2,10 +2,12 @@ package playground
 
 import (
 	"cmp"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -22,7 +24,8 @@ import (
 // succeed where it was made.
 
 // mayHaveArrived reports whether a write that failed for want of a connection
-// could still have reached the server: not when the connection was never made,
+// could still have reached the server: not when nothing could be sent, as no
+// connection or TLS handshake was made or the address has no scheme to send by,
 // or when what failed was a token request or the read before the write.
 func mayHaveArrived(err error) bool {
 	if _, token := tokenServer(err); token {
@@ -36,8 +39,15 @@ func mayHaveArrived(err error) bool {
 	if errors.As(err, &u) && u.Op == "Get" {
 		return false
 	}
+	var cert *tls.CertificateVerificationError
+	// Conn is set only while the first reply of a handshake is being read.
+	var record tls.RecordHeaderError
+	if errors.As(err, &cert) || errors.Is(err, http.ErrSchemeMismatch) || errors.As(err, &record) && record.Conn != nil {
+		return false
+	}
 	msg := strings.ToLower(err.Error())
-	for _, s := range []string{"connection refused", "no such host", "network is unreachable"} {
+	// net/http has no types for the last two.
+	for _, s := range []string{"connection refused", "no such host", "network is unreachable", "tls handshake timeout", "unsupported protocol scheme"} {
 		if strings.Contains(msg, s) {
 			return false
 		}
