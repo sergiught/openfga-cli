@@ -5,6 +5,7 @@ import (
 	"math"
 	"regexp"
 	"strconv"
+	"strings"
 
 	colorful "github.com/lucasb-eyer/go-colorful"
 )
@@ -60,26 +61,38 @@ func Readable(fg, bg color.Color) color.Color {
 
 var sgrPattern = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
-var trueFg = regexp.MustCompile(`38;2;(\d+);(\d+);(\d+)`)
-
 // readableSGR lifts every foreground colour in s that cannot be read on bg.
 // Text that brings a background of its own, such as a chip, is left alone.
 func readableSGR(s string, bg color.Color) string {
 	return sgrPattern.ReplaceAllStringFunc(s, func(seq string) string {
-		if ownBackground.MatchString(seq) {
-			return seq
+		p := strings.Split(seq[2:len(seq)-1], ";")
+		for i := 0; i < len(p); i++ {
+			// 38, 48 and 58 take the numbers after them as a colour, which
+			// must not be read as parameters of their own.
+			switch {
+			case p[i] == "48":
+				return seq
+			case (p[i] == "38" || p[i] == "58") && i+4 < len(p) && p[i+1] == "2":
+				if p[i] == "38" {
+					liftRGB(p[i+2:i+5], bg)
+				}
+				i += 4
+			case (p[i] == "38" || p[i] == "58") && i+2 < len(p) && p[i+1] == "5":
+				i += 2
+			}
 		}
-		return trueFg.ReplaceAllStringFunc(seq, func(m string) string {
-			p := trueFg.FindStringSubmatch(m)
-			channel := func(i int) uint8 { n, _ := strconv.ParseUint(p[i], 10, 8); return uint8(n) }
-			c := color.RGBA{R: channel(1), G: channel(2), B: channel(3), A: 255}
-			r, g, b, _ := Readable(c, bg).RGBA()
-			return "38;2;" + strconv.Itoa(int(r>>8)) + ";" + strconv.Itoa(int(g>>8)) + ";" + strconv.Itoa(int(b>>8))
-		})
+		return "\x1b[" + strings.Join(p, ";") + "m"
 	})
 }
 
-var ownBackground = regexp.MustCompile(`(?:\[|;)48;`)
+// liftRGB makes the colour in rgb, three SGR parameters, readable on bg.
+func liftRGB(rgb []string, bg color.Color) {
+	channel := func(i int) uint8 { n, _ := strconv.ParseUint(rgb[i], 10, 8); return uint8(n) }
+	r, g, b, _ := Readable(color.RGBA{R: channel(0), G: channel(1), B: channel(2), A: 255}, bg).RGBA()
+	for i, v := range []uint32{r, g, b} {
+		rgb[i] = strconv.Itoa(int(v >> 8))
+	}
+}
 
 // ReadableRows is TintRows for a fill with text on it, such as a selection or a
 // field: any colour that would be faint on the fill is lifted until it reads.
