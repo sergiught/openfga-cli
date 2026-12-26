@@ -297,3 +297,15 @@ func TestMissingTokenIsShownAtItsField(t *testing.T) {
 		t.Fatalf("want it at the field, not in a dialog (%q):\n%s", got.formErr, v)
 	}
 }
+
+func TestNewProfileIsSelected(t *testing.T) {
+	cfg, _ := loadIsolatedConfig(t)
+	m := keepModel(t, cfg, "default")
+	m, _ = m.Update(key("a"))
+	m = typeInto(m, "zeta")
+	m, _ = m.Update(ctrlS())
+
+	if it, ok := m.(Model).profilesList.Selected(); !ok || it.ID != "zeta" {
+		t.Fatalf("selected %+v, want zeta", it)
+	}
+}

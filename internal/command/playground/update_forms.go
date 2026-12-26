@@ -307,6 +307,7 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.configSaveErrCmd(err)
 			}
 			m.populateProfiles()
+			m.selectProfile(name)
 			m.status = "created profile " + name
 			return m, m.toasts.Push(toast.Success, m.status)
 		case formEditProfile:

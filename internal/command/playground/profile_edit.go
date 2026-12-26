@@ -7,6 +7,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
 // editedAuth is the sign-in an edit leaves behind. With the method unchanged it
@@ -106,4 +107,13 @@ func profileFieldKeys(add bool, method string) []string {
 		keys = append(keys, "client_id", "token_url", "assertion_audience", "api_audience", "key_file", "signing_method")
 	}
 	return keys
+}
+
+// selectProfile highlights name in the Profiles list.
+func (m *Model) selectProfile(name string) {
+	for i, it := range m.profilesList.Model.VisibleItems() {
+		if item, ok := it.(uilist.Item); ok && item.ID == name {
+			m.profilesList.Model.Select(i)
+		}
+	}
 }
