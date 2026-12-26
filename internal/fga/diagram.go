@@ -15,16 +15,6 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 )
 
-// RenderDiagram draws the authorization model as a node-link diagram: one
-// rounded card per object type (its name over its relations) laid out
-// left→right by dependency depth, so access flows from the users on the left to
-// the types that build on them, with edges routed orthogonally around the cards
-// (never through them). The result is a wide, multi-line string meant to be
-// shown inside a scrollable/pannable viewport.
-func (g Graph) RenderDiagram() string {
-	return g.RenderDiagramWith(DiagramOptions{Expanded: ExpandAll(g)})
-}
-
 // DiagramOptions tunes how RenderDiagramWith draws the model.
 type DiagramOptions struct {
 	// Held draws the layout the cache has of this model, whatever else it was
@@ -61,8 +51,13 @@ func ExpandAll(g Graph) map[string]bool {
 	return m
 }
 
-// RenderDiagramWith is RenderDiagram with per-type expansion, selection
-// highlighting and wrapping of tall cards controlled by opts.
+// RenderDiagramWith draws the authorization model as a node-link diagram: one
+// rounded card per object type (its name over its relations) laid out
+// left→right by dependency depth, so access flows from the users on the left to
+// the types that build on them, with edges routed orthogonally around the cards
+// (never through them). The result is a wide, multi-line string meant to be
+// shown inside a scrollable/pannable viewport. opts controls per-type
+// expansion, selection highlighting and wrapping of tall cards.
 func (g Graph) RenderDiagramWith(opts DiagramOptions) string {
 	out, _ := g.RenderDiagramLayout(opts)
 	return out

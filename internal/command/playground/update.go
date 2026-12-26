@@ -50,10 +50,6 @@ const (
 	sectionFade = 120 * time.Millisecond
 )
 
-type pendingAction struct{ runAssertions bool }
-
-var pending pendingAction
-
 // Update is the central dispatcher. It forwards every message to the toast
 // model first (so its expiry timer advances regardless of which branch below
 // handles the message), then dispatches as before.
@@ -778,13 +774,6 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.assertSummary = ""
 		m.populateAssertions()
 		m.resize()
-		if pending.runAssertions && len(m.assertions) > 0 {
-			pending.runAssertions = false
-			m.beginLoad()
-			m.beginAssertRun(-1)
-			m.status = "running assertions…"
-			return m, tea.Batch(dropped, runAssertionsCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, m.assertions, m.assertGen))
-		}
 		return m, tea.Batch(dropped, m.askPreviousAssertions())
 
 	case previousAssertionsMsg:

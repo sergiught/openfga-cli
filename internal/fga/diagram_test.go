@@ -15,6 +15,11 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 )
 
+// RenderDiagram is the diagram with every type expanded.
+func (g Graph) RenderDiagram() string {
+	return g.RenderDiagramWith(DiagramOptions{Expanded: ExpandAll(g)})
+}
+
 func githubModel() *openfga.AuthorizationModel {
 	direct := func(types ...string) openfga.RelationMetadata {
 		refs := make([]openfga.RelationReference, len(types))

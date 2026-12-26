@@ -5,10 +5,8 @@ package playground
 
 import (
 	"strconv"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
@@ -119,25 +117,6 @@ func (m Model) sidePanel() *shell.Panel {
 	}
 	p.Scroll = min(m.panelOff, m.sh.PanelMaxScroll(p))
 	return p
-}
-
-// buttonsInView is whether the panel is on screen with every one of its buttons
-// in sight, so the status row need not name their keys.
-func (m Model) buttonsInView() bool {
-	if len(m.actionsAt(inPanel)) == 0 {
-		return false
-	}
-	p := m.sidePanel()
-	if p == nil || len(p.Buttons) == 0 {
-		return false
-	}
-	w, h := m.sh.PanelSize()
-	rows := lipgloss.Height(widget.ButtonRow(p.Buttons, w, 1))
-	end := rows
-	if body := strings.TrimRight(p.Body, "\n"); body != "" {
-		end += lipgloss.Height(body) + 1
-	}
-	return end-rows >= p.Scroll && end-p.Scroll <= h
 }
 
 // panelHints are the status row's words for the keys that scroll the panel.

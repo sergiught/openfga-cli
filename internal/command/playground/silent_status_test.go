@@ -33,7 +33,6 @@ var quietStatus = map[string]string{
 	`assertionsKeys: "running assertion…"`:                           "the row shows it is running",
 	`assertionsKeys: "resolving assertion…"`:                         "Queries opens and loads",
 	`assertionsKeys: "running assertions…"`:                          "the rows show they are running",
-	`dispatch: "running assertions…"`:                                "the rows show they are running",
 	`dispatch: assertResultWord(msg.result)`:                         "the row shows the verdict",
 	`dispatch: strconv.Itoa(msg.results.Summary.Passed) + "/" + strconv.Itoa(msg.results.Summary.Total) + " passed"`: "the tree and its tally show it",
 	`toastReason: "connection failed: " + why`:                 "one toast said it, and the header keeps saying it",

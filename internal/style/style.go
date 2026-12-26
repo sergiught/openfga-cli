@@ -19,24 +19,14 @@ import (
 
 // Icons used across the CLI and TUI (Crush-inspired).
 const (
-	IconCheck    = "✓"
-	IconCross    = "✗"
-	IconBullet   = "•"
-	IconArrow    = "→"
-	IconCaret    = "❯"
-	IconDot      = "●"
-	IconCircle   = "○"
-	IconStore    = "▣"
-	IconModel    = "◈"
-	IconTuple    = "≡"
-	IconChange   = "⇅"
-	IconQuery    = "?"
-	IconAssert   = "✦"
-	IconGear     = "✱"
-	IconSpark    = "✦"
-	EdgeDirect   = "←"
-	EdgeComputed = "="
-	EdgeTTU      = "⇡"
+	IconCheck  = "✓"
+	IconCross  = "✗"
+	IconBullet = "•"
+	IconArrow  = "→"
+	IconCaret  = "❯"
+	IconDot    = "●"
+	IconCircle = "○"
+	IconSpark  = "✦"
 )
 
 // Active is the currently applied theme.
@@ -425,20 +415,6 @@ func SectionHeaderTinted(title string, width int, tint color.Color) string {
 // rule. tint colours it (Faintc for the ordinary label), width cuts it.
 func SubLabel(text string, width int, tint color.Color) string {
 	return lipgloss.NewStyle().Foreground(tint).Render(ansi.Truncate(text, max(width, 1), "…"))
-}
-
-// SubLabelNoted is SubLabel with the first of notes that fits set against the
-// right-hand edge, a cell of daylight (two when it can) between the two.
-func SubLabelNoted(title string, width int, notes ...string) string {
-	for _, note := range notes {
-		gap := width - lipgloss.Width(title) - lipgloss.Width(note)
-		if note == "" || gap < 2 {
-			continue
-		}
-		return lipgloss.NewStyle().Foreground(Muted).Render(title) + strings.Repeat(" ", gap) +
-			lipgloss.NewStyle().Foreground(Faintc).Render(note)
-	}
-	return lipgloss.NewStyle().Foreground(Muted).Render(ansi.Truncate(title, max(width, 1), "…"))
 }
 
 // sectionHeader is the shared body: a bold titleColor title followed by a
