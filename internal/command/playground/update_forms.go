@@ -460,7 +460,7 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		// First esc drops to the (non-editing) panel layer, where history /
 		// resolution live; a second esc returns to the tab selection.
-		m.editing = false
+		m.editing, m.resTyped = false, false
 		m.qform.Blur()
 		m.showParkedTree()
 		return m, nil
@@ -469,8 +469,7 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// dropping to the panel (esc then w). Plain "w" can't do this here — it is
 		// a literal character for the query fields.
 		if m.queryWhyReady() {
-			m.editing = false
-			m.qform.Blur()
+			// The fields keep the letters until the tree lands.
 			m.beginLoad()
 			m.resFromAssert, m.resTyped = false, true
 			why := m.startWhy(m.modelID, m.result.vals[0], m.result.vals[1], m.result.vals[2], m.result.qctx)

@@ -28,21 +28,19 @@ func (m Model) typingInQuery() bool { return m.section == secQuery && m.editing 
 
 // keepTyping gives the letters back to the fields after something that was
 // pressed while they had them, unless it opened something that takes the keys.
-// A tree that was asked for is still on its way, so the fields wait for it to
-// close (see resTyped).
+// A tree asked for that way opens over them once it lands, and closing it
+// gives them back (see resTyped).
 func keepTyping(before Model, nm tea.Model, cmd tea.Cmd) (tea.Model, tea.Cmd) {
 	m, ok := nm.(Model)
 	if !ok || !before.typingInQuery() || m.editing || m.section != secQuery || m.focus != shell.FocusPanel {
 		return nm, cmd
 	}
-	if m.resGen != before.resGen {
-		m.resTyped = true
-		return m, cmd
-	}
 	if m.showRes || m.historyPicking || m.dialogOpen() || m.pal != nil || m.helpOpen {
 		return m, cmd
 	}
 	edit := m.enterQueryEdit()
+	// A run starts no tree, so none is pending with one.
+	m.resTyped = m.resGen != before.resGen && m.queryPendingGen == 0
 	return m, tea.Batch(cmd, edit)
 }
 

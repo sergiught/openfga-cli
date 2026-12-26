@@ -20,8 +20,8 @@ func TestQueryEditCtrlWOpensResolution(t *testing.T) {
 
 	got, cmd := m.handleQueryForm(tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
 	mm := got.(Model)
-	if mm.editing {
-		t.Fatal("ctrl+w should drop out of edit mode so the resolution view takes over")
+	if !mm.editing {
+		t.Fatal("ctrl+w should keep the fields until the tree lands")
 	}
 	if cmd == nil {
 		t.Fatal("ctrl+w with a completed check should dispatch the resolution load")

@@ -970,6 +970,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toastErr("resolution", msg.err)
 		}
 		m.heard(nil)
+		// Asked from a field and still there, with the question unchanged.
+		if m.resTyped && m.typingInQuery() && m.answerShown() {
+			m.editing = false
+			m.qform.Blur()
+		}
 		if m.qmode != 0 || m.section != secQuery || m.editing {
 			// The user left check mode, the section or went back to typing
 			// before the tree landed: keep it for check mode rather than

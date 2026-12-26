@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -181,4 +182,34 @@ func TestEscAfterCheckFromATupleGoesBack(t *testing.T) {
 	m = press(t, press(t, press(t, m, "c"), "7"), "6")
 	m = press(t, press(t, m, "esc"), "esc")
 	assert.Equal(t, secQuery, m.section)
+}
+
+// The fields keep the letters while a tree is on its way: none of them may run
+// as a command in the meantime.
+func TestLettersStayInTheFieldsUntilTheTreeLands(t *testing.T) {
+	asks := map[string]func(Model) Model{
+		"ctrl+w": func(m Model) Model { return press(t, m, "ctrl+w") },
+		"click":  func(m Model) Model { return clickID(t, m, "type:ctrl+w") },
+	}
+	land := func(m Model) Model {
+		nm, _ := m.Update(resolutionMsg{storeID: m.storeID, modelID: m.modelID, gen: m.resGen, root: &fga.ResNode{}})
+		return nm.(Model)
+	}
+	for how, ask := range asks {
+		from := askedFromField(t, "check")
+		waiting := ask(from)
+		require.NotEqual(t, from.resGen, waiting.resGen, how)
+		for _, key := range []string{"a", "w", "m", "y", "H", "p", "c", "q", "i", "h", "j", "k", "l", "g", "[", "]", "?"} {
+			m := press(t, ask(askedFromField(t, "check")), key)
+			assert.True(t, m.editing, "%s %s", how, key)
+			assert.Contains(t, strings.Join(m.qform.Values(), "|"), key, "%s %s", how, key)
+			assert.False(t, m.assertionsWriting || m.historyPicking || m.helpOpen || m.showRes, "%s %s", how, key)
+			// Typed past the question: the tree does not jump over it.
+			assert.False(t, land(m).showRes, "%s %s", how, key)
+		}
+		open := land(waiting)
+		require.True(t, open.showRes, how)
+		assert.False(t, open.editing, how)
+		assert.True(t, press(t, open, "w").editing, how)
+	}
 }
