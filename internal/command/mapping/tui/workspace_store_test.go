@@ -429,3 +429,13 @@ func TestTheModelListCommandIsNotSplitInAFlag(t *testing.T) {
 		t.Fatalf("rows:\n%s", strings.Join(rows, "\n"))
 	}
 }
+
+func TestAServerThatCannotBeReachedIsSaidOnce(t *testing.T) {
+	h := loadedWsWith(t, twoRules, storeChoices(&fakeStore{}, errors.New("could not reach the server. Is it running?")))
+	h.resize(130, 40)
+	choose(h, "4")
+	view := plain(h.view())
+	if !strings.Contains(view, "Could not reach the server.") || strings.Contains(view, "Could not list") {
+		t.Fatalf("says it twice:\n%s", view)
+	}
+}

@@ -65,7 +65,7 @@ func (c *storeWait) Update(msg tea.Msg) (component, tea.Cmd) {
 			return c, nil
 		}
 		if m.err != nil {
-			f := newStoreForm(c.s, "Could not list the stores: "+m.err.Error())
+			f := newStoreForm(c.s, noListReason(m.err))
 			return f, f.Init()
 		}
 		if len(m.stores) == 0 {
@@ -83,6 +83,15 @@ func (c *storeWait) View(width, _ int) string {
 func (c *storeWait) Keys() []string            { return []string{"esc cancel"} }
 func (c *storeWait) heading() (string, string) { return storeTitle, storeFor }
 func (c *storeWait) isDialog()                 {}
+
+// noListReason says why there is no list, saying once that something could not
+// be done.
+func noListReason(err error) string {
+	if rest, ok := strings.CutPrefix(err.Error(), "could not "); ok {
+		return "Could not " + rest
+	}
+	return "Could not list the stores: " + err.Error()
+}
 
 // noStores is the dialog for a server that has none.
 type noStores struct{ s *Session }
