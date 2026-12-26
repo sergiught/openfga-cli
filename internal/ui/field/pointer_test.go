@@ -67,3 +67,14 @@ func TestATypeTypedAfterATakenOneReplacesIt(t *testing.T) {
 	f = form()
 	assert.Equal(t, "user:a:b", typed(f, "user:a:b"), "what was typed by hand stays")
 }
+
+// Only what is typed right behind a taken type replaces it: after any other
+// change of the value, a ":" is the user's own.
+func TestAChangeElsewhereEndsATakenType(t *testing.T) {
+	f := named(NewSuggested("User", ""), New("Other", ""))
+	f.SetSuggestions(0, []string{"organization:", "user:"})
+	for _, k := range []string{"o", "r", "g", "right", "a", "c", "m", "e", "left", "left", ":"} {
+		f.Update(key(k))
+	}
+	assert.Equal(t, "organization:ac:me", f.Values()[0])
+}

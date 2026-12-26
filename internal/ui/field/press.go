@@ -144,8 +144,10 @@ func (f *Field) replaceTaken(before string) {
 		f.tookType(v)
 		return
 	}
+	// Only what is typed right behind the type counts. A change anywhere else
+	// makes the value the user's own.
 	rest, ok := strings.CutPrefix(v, f.taken)
-	if f.taken == "" || !ok {
+	if f.taken == "" || !ok || !strings.HasPrefix(before, f.taken) || !strings.HasPrefix(v, before) {
 		f.taken = ""
 		return
 	}
