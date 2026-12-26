@@ -136,7 +136,7 @@ func TestFriendly(t *testing.T) {
 	}
 	conn := errors.New("dial tcp: connect: connection refused")
 	got := Friendly(conn)
-	if !strings.Contains(got, "cannot reach the OpenFGA server") {
+	if !strings.Contains(got, "could not reach the OpenFGA server") {
 		t.Errorf("Friendly(conn) missing hint: %q", got)
 	}
 	if !strings.Contains(got, conn.Error()) {
@@ -184,7 +184,7 @@ func TestFriendlyTokenEndpoint(t *testing.T) {
 			err: &url.Error{Op: "Get", URL: api, Err: &url.Error{
 				Op: "Post", URL: "http://localhost:9999/oauth/token", Err: connRefused(),
 			}},
-			want: "cannot reach the OAuth token endpoint",
+			want: "could not reach the OAuth token endpoint",
 		},
 		{
 			// OUT-26: same, but the token_url path has no "token" substring — the
@@ -193,13 +193,13 @@ func TestFriendlyTokenEndpoint(t *testing.T) {
 			err: &url.Error{Op: "Get", URL: api, Err: &url.Error{
 				Op: "Post", URL: "http://localhost:9999/dead", Err: connRefused(),
 			}},
-			want: "cannot reach the OAuth token endpoint",
+			want: "could not reach the OAuth token endpoint",
 		},
 		{
 			// A direct API dial failure (no nested token POST) is the API server.
 			name: "api server unreachable",
 			err:  &url.Error{Op: "Get", URL: api, Err: connRefused()},
-			want: "cannot reach the OpenFGA server",
+			want: "could not reach the OpenFGA server",
 		},
 	}
 

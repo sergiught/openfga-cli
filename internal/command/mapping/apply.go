@@ -433,7 +433,7 @@ func applyHints(err error) []string {
 	}
 	if conditionConflict(err) {
 		hints = append(hints, "a tuple with that user, relation and object already exists with a different condition; "+
-			"a rule without a tuple_filter cannot replace it — add a tuple_filter, or delete the old tuple first")
+			"a rule without a tuple_filter can't replace it — add a tuple_filter, or delete the old tuple first")
 	}
 	return hints
 }

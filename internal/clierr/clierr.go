@@ -220,7 +220,7 @@ func friendlyParts(err error) (headline, hint, cause string) {
 	var authErr *openfga.AuthenticationError
 	if errors.As(err, &authErr) {
 		return "authentication failed — check your token or credentials with `ofga profiles show`.",
-			"the token may be expired, or the profile's auth method may be wrong.", err.Error()
+			"the token may be expired, or the profile's sign-in may be wrong.", err.Error()
 	}
 	// A token-endpoint credential rejection reaches us wrapped inside the API
 	// request's url.Error (which implements net.Error), so it would otherwise be
@@ -238,10 +238,10 @@ func friendlyParts(err error) (headline, hint, cause string) {
 	}
 	if IsConnErr(err) {
 		if ConnToTokenEndpoint(err) {
-			return "cannot reach the OAuth token endpoint. Is it running, and is token_url correct?",
+			return "could not reach the OAuth token endpoint. Is it running, and is token_url correct?",
 				"set it with OPENFGA_TOKEN_URL or `ofga profiles set token_url <url>`", err.Error()
 		}
-		return "cannot reach the OpenFGA server. Is it running, and is the API URL correct?",
+		return "could not reach the OpenFGA server. Is it running, and is the API URL correct?",
 			"set the URL with OPENFGA_API_URL or `ofga profiles set api_url <url>`", err.Error()
 	}
 	// A WithHint remediation the message does not already spell out is shown

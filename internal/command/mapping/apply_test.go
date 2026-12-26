@@ -1051,7 +1051,7 @@ func TestApplyHintsAtAConditionConflict(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	want := "a tuple with that user, relation and object already exists with a different condition; a rule without a " +
-		"tuple_filter cannot replace it — add a tuple_filter, or delete the old tuple first"
+		"tuple_filter can't replace it — add a tuple_filter, or delete the old tuple first"
 	if !strings.Contains(stderr, want) {
 		t.Errorf("stderr missing the hint:\n%s", stderr)
 	}

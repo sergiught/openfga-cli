@@ -44,6 +44,9 @@ var rightAsItIs = []string{
 	"cannot remove the active profile %q; switch first",
 	"unknown auth method %q (use none, api_token, client_credentials or private_key_jwt)",
 	"weighted graph cannot be built",
+	// Only `ofga mappings drift` and `backfill` print these.
+	"work file at %s cannot be reused (%s); reading the whole store",
+	"--store-read cannot be used with --resume: a resumed run reuses the store read it saved",
 }
 
 func refuseOldWords(t *testing.T, where, text string) {
@@ -61,7 +64,7 @@ func refuseOldWords(t *testing.T, where, text string) {
 // Every text written in the code of both programs, and of what they draw from,
 // so that a message no test brings up is read too.
 func TestNoTextUsesAnOldWord(t *testing.T) {
-	for _, root := range []string{".", "../mapping/tui", "../../ui", "../../mapping", "../../optimize", "../../config"} {
+	for _, root := range []string{".", "../mapping", "../../ui", "../../mapping", "../../optimize", "../../config", "../../clierr"} {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			switch {
 			case err != nil:
