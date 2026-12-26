@@ -130,7 +130,7 @@ func safeCut(lead, word string, w int) (cut int, inQuote bool) {
 }
 
 // commandWords splits a shell command at the spaces between its words: not
-// those escaped with \ or inside '…' (shellQuote's quoting).
+// those escaped with \ or inside '…' (cli.ShellWord's quoting).
 func commandWords(s string) []string {
 	var words []string
 	start, closer, escaped := 0, rune(0), false
