@@ -52,18 +52,18 @@ func TestSanitizeTerminalRemovesEscapeSequencesAndControls(t *testing.T) {
 // than what it is (the Trojan Source class, CVE-2021-42574): the raw bytes say
 // one thing, the terminal draws another. Strip the explicit directional
 // formatting characters so what is displayed is what was returned.
-func TestSanitizeTerminalStripsBidiAndZeroWidth(t *testing.T) {
+func TestSanitizeTerminalMarksBidiAndZeroWidth(t *testing.T) {
 	tests := []struct {
 		name string
 		in   string
 		want string
 	}{
-		{"RLO override", "doc\u202egnp.txt", "docgnp.txt"},
-		{"LRE/PDF pair", "\u202aadmin\u202c", "admin"},
-		{"RLE and LRO", "a\u202bb\u202dc", "abc"},
-		{"isolates", "x\u2066y\u2067z\u2068w\u2069", "xyzw"},
-		{"zero-width space", "ad\u200bmin", "admin"},
-		{"BOM / zero-width no-break space", "\ufeffstore", "store"},
+		{"RLO override", "doc\u202egnp.txt", "doc<U+202E>gnp.txt"},
+		{"LRE/PDF pair", "\u202aadmin\u202c", "<U+202A>admin<U+202C>"},
+		{"RLE and LRO", "a\u202bb\u202dc", "a<U+202B>b<U+202D>c"},
+		{"isolates", "x\u2066y\u2067z\u2068w\u2069", "x<U+2066>y<U+2067>z<U+2068>w<U+2069>"},
+		{"zero-width space", "ad\u200bmin", "ad<U+200B>min"},
+		{"BOM / zero-width no-break space", "\ufeffstore", "<U+FEFF>store"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -74,15 +74,27 @@ func TestSanitizeTerminalStripsBidiAndZeroWidth(t *testing.T) {
 	}
 }
 
+// Unmark gives back what was marked, and leaves what only looks like a mark.
+func TestUnmark(t *testing.T) {
+	const hidden = "a\u200bb\u202ec\ufeff"
+	if got := Unmark(SanitizeTerminal(hidden)); got != hidden {
+		t.Errorf("round trip = %q, want %q", got, hidden)
+	}
+	if got := Unmark("<U+0041> <U+ZZZZ>"); got != "<U+0041> <U+ZZZZ>" {
+		t.Errorf("Unmark = %q", got)
+	}
+}
+
 // ZWJ/ZWNJ and the bidi *marks* carry real linguistic meaning — emoji sequences
 // and Indic/Persian shaping depend on them — so they survive sanitization.
-// Only the explicit override/isolate controls are removed.
+// Only the explicit override/isolate controls and the zero-width space are marked.
 func TestSanitizeTerminalKeepsLegitimateJoiners(t *testing.T) {
 	for _, in := range []string{
 		"\U0001F468\u200d\U0001F469\u200d\U0001F467", // family emoji, ZWJ sequence
 		"mi\u200cn", // ZWNJ
 		"a\u200eb",  // LRM
 		"a\u200fb",  // RLM
+		"Zoë Ђорђе 山田 مريم",
 	} {
 		if got := SanitizeTerminal(in); got != in {
 			t.Errorf("SanitizeTerminal(%q) = %q, want it unchanged", in, got)

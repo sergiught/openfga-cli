@@ -1337,7 +1337,7 @@ func TestWizardReviewSanitizesTheStoreName(t *testing.T) {
 	m := newTestWizard(&fakeProber{})
 	m.stores = []openfga.Store{{ID: "01S1", Name: "ev\x1b]0;owned\x07il\u202e"}}
 	m.values.storeID = "01S1"
-	if got := m.storeLabel(); got != "evil · 01S1" {
+	if got := m.storeLabel(); got != "evil<U+202E> · 01S1" {
 		t.Fatalf("label = %q", got)
 	}
 }

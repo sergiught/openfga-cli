@@ -38,6 +38,7 @@ const areaMaxRows = 6
 // two-choice toggle, or a cycle-through select.
 type Field struct {
 	kind     fieldKind
+	marked   bool // filled with hidden characters, held as their marks
 	label    string
 	in       textinput.Model // kindText
 	area     textarea.Model  // kindArea
@@ -511,9 +512,18 @@ func (f *Field) value() string {
 		}
 		return f.options[f.sel]
 	case kindArea:
-		return f.area.Value()
+		return f.unmarked(f.area.Value())
 	}
-	return f.in.Value()
+	return f.unmarked(f.in.Value())
+}
+
+// unmarked gives the true text back for a value that was filled with hidden
+// characters, which the input holds as their marks.
+func (f *Field) unmarked(s string) string {
+	if !f.marked {
+		return s
+	}
+	return style.Unmark(s)
 }
 
 // sanitizeLines is style.SanitizeTerminal for each line of s: it keeps the
@@ -541,10 +551,12 @@ func (f *Field) setValue(s string) {
 		}
 		return
 	case kindArea:
+		f.marked = style.HasHidden(s)
 		f.area.SetValue(sanitizeLines(s))
 		f.caretToEdge()
 		return
 	}
+	f.marked = style.HasHidden(s)
 	clean := style.SanitizeTerminal(s)
 	f.taken = "" // a loaded value was not taken
 	// A loaded value is never cut, whatever its length.
@@ -621,6 +633,7 @@ func (f *Field) cursor() int {
 // insert splices text into the field's value at its caret, leaving the caret
 // after the inserted text. No-op on non-text fields.
 func (f *Field) insert(text string) {
+	f.marked = f.marked || style.HasHidden(text)
 	if f.kind == kindArea {
 		f.area.InsertString(sanitizeLines(text))
 		return

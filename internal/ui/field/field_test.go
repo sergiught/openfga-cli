@@ -130,8 +130,8 @@ func TestSetValuesSanitizesTerminalControls(t *testing.T) {
 func TestInsertSanitizesTerminalControls(t *testing.T) {
 	f := NewForm(New("Name", ""))
 	f.Insert(0, "doc\u202egnp")
-	if got := f.Values()[0]; got != "docgnp" {
-		t.Fatalf("field retained a bidi-override rune: %q", got)
+	if got := ansi.Strip(f.View()); strings.ContainsRune(got, '\u202e') {
+		t.Fatalf("field drew a bidi-override rune: %q", got)
 	}
 }
 
@@ -353,12 +353,12 @@ func TestAnAreaKeepsLinesAndInsertsAtTheCaret(t *testing.T) {
 		t.Fatalf("cursor = %d, want 4", got)
 	}
 	f.Insert(0, "X\u202e")
-	if got := f.Values()[0]; got != "ab\ncXd" || f.Cursor(0) != 5 {
+	if got := f.Values()[0]; got != "ab\ncX\u202ed" || f.Cursor(0) != 13 {
 		t.Fatalf("value = %q, cursor = %d", got, f.Cursor(0))
 	}
 	f.Update(key("alt+enter"))
 	f.Update(key("y"))
-	if got := f.Values()[0]; got != "ab\ncX\nyd" {
+	if got := f.Values()[0]; got != "ab\ncX\u202e\nyd" {
 		t.Fatalf("value = %q, want alt+enter to start a line", got)
 	}
 }

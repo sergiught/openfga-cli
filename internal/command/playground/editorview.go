@@ -285,10 +285,14 @@ func (lr lineRender) sgr(j int, fg color.Color) string {
 }
 
 // cellRune is the rune drawn for r: a space for a tab, a control rune or
-// anything else the terminal sanitizer drops, so every rune keeps its column.
+// anything else the terminal sanitizer drops, and a dot for a hidden character,
+// so every rune keeps its column.
 func cellRune(r rune) rune {
 	if r >= 0x20 && r < 0x7f {
 		return r
+	}
+	if style.HasHidden(string(r)) {
+		return '·'
 	}
 	if r == '\t' || style.SanitizeTerminal(string(r)) == "" {
 		return ' '

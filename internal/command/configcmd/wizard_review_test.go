@@ -691,7 +691,7 @@ func TestWizardDrawsNoPasswordOrControlCodes(t *testing.T) {
 	if strings.ContainsAny(got, "\a\u202e") || strings.Contains(got, "\x1b[2J") || strings.Contains(got, "owned") {
 		t.Errorf("control codes drawn: %q", got)
 	}
-	if plain := ansi.Strip(got); !strings.Contains(plain, "bad gateway ") || !strings.Contains(plain, "second line ") {
+	if plain := ansi.Strip(got); !strings.Contains(plain, "bad gateway ") || !strings.Contains(plain, "second line<U+202E> ") {
 		t.Errorf("the reason is not all there:\n%s", plain)
 	}
 	m.step = stepReview

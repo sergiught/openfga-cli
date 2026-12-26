@@ -505,7 +505,7 @@ func TestNoWriteBeforeConfirm(t *testing.T) {
 	}
 	body := h.applyBody()
 	for _, want := range []string{"event 1 · added", "+ user:1 member team:a", "event 2 · added",
-		"+ user:2evil member team:a", mapping.PlanSummary(shown)} {
+		"+ user:2<U+202E>evil member team:a", mapping.PlanSummary(shown)} {
 		if !strings.Contains(body, flat(want)) {
 			t.Fatalf("the plan lacks %q:\n%s", want, body)
 		}

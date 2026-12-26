@@ -238,10 +238,10 @@ func SanitizeTerminalKeepSGR(s string) string {
 				b.WriteRune(utf8.RuneError)
 				continue
 			}
-			if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || spoofingRune(r) {
+			if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
 				continue
 			}
-			b.WriteRune(r)
+			writeShown(&b, r)
 			continue
 		}
 		seq, final, n := scanEscape(s[i:])
@@ -290,9 +290,11 @@ func scanEscape(s string) (seq string, final byte, n int) {
 	}
 }
 
-// SanitizeTerminal removes escape sequences, control characters and
-// text-direction spoofing characters from untrusted text before it is styled
-// for an interactive terminal.
+// SanitizeTerminal removes escape sequences and control characters from
+// untrusted text before it is styled for an interactive terminal, and writes
+// hidden and text-direction characters as a visible <U+XXXX> mark, so two
+// names that differ by one never look alike. It is for drawing: what is sent or
+// copied stays the original text (see Unmark).
 func SanitizeTerminal(s string) string {
 	s = ansi.Strip(s)
 	var b strings.Builder
@@ -307,10 +309,7 @@ func SanitizeTerminal(s string) string {
 		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
 			continue
 		}
-		if spoofingRune(r) {
-			continue
-		}
-		b.WriteRune(r)
+		writeShown(&b, r)
 	}
 	return b.String()
 }

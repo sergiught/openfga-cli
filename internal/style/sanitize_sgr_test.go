@@ -23,8 +23,8 @@ func TestSanitizeTerminalKeepSGR(t *testing.T) {
 		// parameter bytes are then ordinary text and stay, matching
 		// SanitizeTerminal.
 		{"drops C1 introducer", "a\u009b31mb", "a31mb"},
-		{"drops bidi override", "doc\u202egnp", "docgnp"},
-		{"drops zero-width space", "ad\u200bmin", "admin"},
+		{"marks bidi override", "doc\u202egnp", "doc<U+202E>gnp"},
+		{"marks zero-width space", "ad\u200bmin", "ad<U+200B>min"},
 		{"lone ESC at end", "ab\x1b", "ab"},
 		{"truncated CSI", "ab\x1b[38;2", "ab"},
 		{"two-byte escape", "a\x1bMb", "ab"},
