@@ -34,6 +34,7 @@ func TestAFocusedPanelNamesTheWayBack(t *testing.T) {
 	}
 }
 
+// A panel with all of it in view has nothing to scroll, so up and down move the
 // list beside it, as in a narrow window.
 func TestArrowsMoveTheListBesideAPanelThatCannotScroll(t *testing.T) {
 	for _, keys := range [][2]string{{"down", "up"}, {"j", "k"}} {
@@ -64,4 +65,12 @@ func TestArrowsScrollAPanelThatCan(t *testing.T) {
 	after, _ := m.selectedTuple()
 	assert.Equal(t, first, after)
 	assert.Equal(t, 1, m.panelOff)
+}
+
+// The first screen names ctrl+k once, in the command bar's corner.
+func TestTheFirstScreenNamesThePaletteOnce(t *testing.T) {
+	for _, size := range [][2]int{{150, 42}, {80, 24}, {40, 12}} {
+		m := playground(t, size[0], size[1])
+		assert.Equal(t, 1, strings.Count(seen(m), "ctrl+k"), "%v\n%s", size, seen(m))
+	}
 }

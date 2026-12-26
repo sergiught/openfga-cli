@@ -142,7 +142,7 @@ func TestSidebarFooterOffersOnlyKeysThatWork(t *testing.T) {
 func TestSidebarFooterSaysItsOwnKeysBesideAnOpenTree(t *testing.T) {
 	m := newTestModel().(Model)
 	m.section, m.focus, m.storeID, m.showRes = secQuery, shell.FocusSidebar, "s", true
-	assert.Equal(t, []string{"↑↓ move", "↵ open", "1–9 jump", "ctrl+k palette", "q quit"}, m.statusKeys())
+	assert.Equal(t, []string{"↑↓ move", "↵ open", "1–9 jump", "q quit"}, m.statusKeys())
 	m.focus = shell.FocusPanel
 	assert.Contains(t, m.statusKeys(), "esc close")
 }

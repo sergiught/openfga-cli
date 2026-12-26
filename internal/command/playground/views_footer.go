@@ -191,7 +191,7 @@ func (m Model) sectionKeys() []string {
 func (m Model) restKeys() []string {
 	switch {
 	case m.focus == shell.FocusSidebar && m.modeOwnsKeyboard():
-		return []string{"↑↓ move", "↵ open", "1–9 jump", "ctrl+k palette", "q quit"}
+		return []string{"↑↓ move", "↵ open", "1–9 jump", "q quit"}
 	case m.focus == shell.FocusSidebar:
 		return append(m.actionHints(), "q quit")
 	case m.detailShown():

@@ -5,7 +5,6 @@ package playground
 
 import (
 	"slices"
-	"strings"
 	"sync"
 	"unicode"
 	"unicode/utf8"
@@ -252,12 +251,6 @@ func (m Model) actionHints() []string {
 		if !opens {
 			out = append([]string{"↵ open"}, out...)
 		}
-		// Copy stays last, so that it never pushes another one out.
-		at := len(out)
-		if at > 0 && strings.HasPrefix(out[at-1], "y ") {
-			at--
-		}
-		out = slices.Insert(out, at, "ctrl+k palette")
 	}
 	return append(m.panelHints(), out...)
 }

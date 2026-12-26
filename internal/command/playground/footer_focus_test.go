@@ -64,22 +64,18 @@ func TestSidebarKeyRunsAdvertisedPanelAction(t *testing.T) {
 	}
 }
 
-func TestSidebarFooterOffersThePalette(t *testing.T) {
+// The command bar's corner names ctrl+k, so no hint beside it does.
+func TestSidebarFooterLeavesThePaletteToTheCommandBar(t *testing.T) {
 	m := sidebarModel(secStores)
 	acts, _ := m.footerActions()
-	// Copying is a button of the panel, so nothing comes after it.
-	if acts[len(acts)-1].Key != "ctrl+k" {
-		t.Fatalf("actions = %+v, want ctrl+k palette last", acts)
-	}
-	got, _ := clickFooter(t, m, "ctrl+k palette")
-	if got.pal == nil {
-		t.Error("clicking ctrl+k palette did not open the palette")
-	}
-	m.focus = shell.FocusPanel
-	for _, a := range func() []shell.Action { a, _ := m.footerActions(); return a }() {
+	for _, a := range acts {
 		if a.Key == "ctrl+k" {
-			t.Error("panel focus should not advertise the palette")
+			t.Fatalf("actions = %+v, want no ctrl+k", acts)
 		}
+	}
+	got := clickID(t, m, "bar")
+	if got.pal == nil {
+		t.Error("clicking the command bar did not open the palette")
 	}
 }
 
