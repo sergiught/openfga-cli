@@ -416,11 +416,11 @@ func TestDeleteQuestionsNameTheStoreAndTheProfile(t *testing.T) {
 		want string
 	}{
 		{secStores, "Delete this store?"},
-		{secTuples, "Delete this tuple from demo on production?"},
-		{secAssertions, "Delete this assertion from demo on production?"},
+		{secTuples, "Delete this tuple from de<U+200B>mo on production?"},
+		{secAssertions, "Delete this assertion from de<U+200B>mo on production?"},
 	} {
 		m := openStore(t, c.sec)
-		// A hidden character in a name from the server is not drawn.
+		// A hidden character in a name from the server is drawn as its mark.
 		m.storeName, m.profile = "de\u200bmo", "production"
 		m = press(t, m, "d")
 		if view := words(m.View().Content); !strings.Contains(view, c.want) || strings.Contains(view, "\u200b") {
