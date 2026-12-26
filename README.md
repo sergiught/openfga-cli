@@ -43,7 +43,7 @@ Manage stores, authorization models, relationship tuples, and run checks from yo
 
 - 🧰 **A scriptable CLI**: create stores, write and inspect authorization models, manage relationship tuples, run `check`/`list-objects`/`list-users`/`list-relations`, and run assertion suites. Read commands provide consistent JSON/YAML output (plus `-o jsonl` for one object per line), tabular commands support `--plain`, and failures return meaningful exit codes.
 - 🤖 **Agent mode**: when run by a coding agent (`CLAUDECODE=1`, `GEMINI_CLI=1`, `OPENFGA_AGENT_MODE=1` or `--agent`), `ofga` defaults to compact JSON, no prompts, no color and JSON errors; set `OPENFGA_AGENT_MODE=0` to opt out.
-- 🖥 **A full-screen TUI**: launch it by running `ofga` with no arguments. Browse stores, visualize a model as a colored relation graph, edit tuples, run queries and expand their resolution trees, and manage assertions, all with the keyboard **or the mouse**.
+- 🖥 **A full-screen TUI**: launch it by running `ofga` with no arguments. Browse stores, draw a model as a colored relation graph and optimize it, edit tuples and see their history, ask who may do what and why, run assertions and tests, and look at every API request, all with the keyboard **or the mouse**. `ofga mappings` is a second one, for turning events into tuples.
 
 It talks to any OpenFGA-compatible server and reuses your connection **profiles** so you can switch between local, staging, and production in one flag.
 
@@ -111,7 +111,7 @@ Full matrix (AUR, go install, Docker, source), upgrade, and uninstall → [the i
 
 ## 🖥 The interactive TUI
 
-Run `ofga` with no arguments to launch the interactive TUI on your real profile, or `ofga playground` to explore sample stores in a local sandbox that needs no server. It is a keyboard- **and mouse**-driven cockpit covering profiles, stores, the model graph, tuples, queries with resolution trees, and assertions. Press `?` anywhere you are not typing for the full, context-aware keybinding overlay.
+Run `ofga` with no arguments to launch the interactive TUI on your real profile, or `ofga playground` to explore sample stores in a local sandbox that needs no server. It is a keyboard- **and mouse**-driven cockpit covering profiles, stores, the model graph and its editor, tuples, changes, queries with resolution trees, assertions, tests and API logs. Press `?` anywhere you are not typing for help on where you are.
 
 Icons adapt to your terminal automatically. If they render as `?` or boxes,
 press `ctrl+g` to cycle to a plainer set of icons — see
