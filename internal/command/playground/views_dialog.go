@@ -112,6 +112,10 @@ func (m Model) helpBody() string {
 		if m.section == secProfiles && a.key == "d" && !a.when(m) {
 			continue
 		}
+		// The offered write is listed only while there is a tuple to offer.
+		if a.name == writeAction && !a.when(m) {
+			continue
+		}
 		if a.help[1] != "" {
 			groups[a.group] = append(groups[a.group], [2]string{a.help[0], strings.ReplaceAll(a.help[1], "→", icons.Arrow())})
 		}

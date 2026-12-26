@@ -964,11 +964,15 @@ func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID string,
 func checkCmd(ctx context.Context, cl *openfga.Client, storeID, modelID, user, relation, object string, qc queryCtx, gen int) tea.Cmd {
 	start := time.Now()
 	return func() tea.Msg {
-		res, err := cl.Relationships.Check(ctx, &openfga.CheckRequest{
+		req := &openfga.CheckRequest{
 			TupleKey:         openfga.CheckRequestTupleKey{User: user, Relation: relation, Object: object},
 			ContextualTuples: contextualTupleKeys(qc.contextual),
 			Context:          qc.context,
-		}, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
+		}
+		if qc.fresh {
+			req.Consistency = openfga.ConsistencyHigherConsistency
+		}
+		res, err := cl.Relationships.Check(ctx, req, openfga.WithStore(storeID), openfga.WithAuthorizationModel(modelID))
 		ms := time.Since(start).Milliseconds()
 		if err != nil {
 			return queryResultMsg{storeID: storeID, modelID: modelID, gen: gen, err: err, ms: ms, vals: [3]string{user, relation, object}, mode: "check", qctx: qc}

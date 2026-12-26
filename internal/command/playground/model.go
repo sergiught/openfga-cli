@@ -437,6 +437,8 @@ type Model struct {
 	// form with these, unless they have moved on.
 	tupleDraft        []string
 	tupleDraftSection section
+	// reask is the denied check the Write Tuple form was opened from.
+	reask *queryResultMsg
 	// lastWritten is the tuple last written from the form, to start the next
 	// one from.
 	lastWritten *openfga.TupleKey

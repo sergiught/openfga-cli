@@ -548,7 +548,7 @@ func (m Model) checkCard(w, rows int) string {
 	switch p := msg.path; {
 	case !msg.ok:
 		st := lipgloss.NewStyle().Foreground(style.Muted)
-		lines := strings.Split(ansi.Wordwrap(m.denial(msg).text, max(w, 1), ""), "\n")
+		lines := strings.Split(ansi.Wordwrap(m.deniedWords(msg), max(w, 1), ""), "\n")
 		// A sentence cut short must not read as whole.
 		if room := rows - len(out) - len(gap); room > 0 && room < len(lines) {
 			lines = lines[:room]

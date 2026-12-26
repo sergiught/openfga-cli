@@ -1,0 +1,80 @@
+package playground
+
+import (
+	tea "charm.land/bubbletea/v2"
+	openfga "github.com/sergiught/go-openfga/openfga"
+
+	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
+)
+
+// This file offers the tuple that would allow a denied check: it opens the form
+// on it, and asks the check again once it is written.
+
+const writeAction = "Write the tuple that would allow it"
+
+// writeHint is the status row's word for writing where the button does not fit.
+const writeHint = "t write tuple after esc"
+
+// offeredTuple is the tuple that would allow the denied check on screen, nil
+// without proof of one.
+func (m Model) offeredTuple() *openfga.TupleKey {
+	if m.storeID == "" || !m.queryWhyReady() || m.result.ok || m.explaining() || m.tupleMutating {
+		return nil
+	}
+	return m.denial(m.result).missing
+}
+
+// deniedWords is what a denied check's card says: the reason, then the tuple
+// that would allow it.
+func (m Model) deniedWords(msg queryResultMsg) string {
+	said := m.denial(msg).text
+	k := m.offeredTuple()
+	if k == nil {
+		return said
+	}
+	return said + "\nThis tuple would allow it: " + viz.Fg(style.TupleUser, safeText(k.User)) + " " +
+		viz.Fg(style.TupleRelation, safeText(k.Relation)) + " " + viz.Fg(style.TupleObject, safeText(k.Object))
+}
+
+// writeOffered opens Write Tuple on the offered tuple. Nothing is sent until the
+// form is.
+func (m Model) writeOffered() (tea.Model, tea.Cmd) {
+	k := m.offeredTuple()
+	if k == nil {
+		return m, nil
+	}
+	m.focus = shell.FocusPanel
+	asked := m.result
+	nm, cmd := m.enterWriteTuple(*k)
+	mm, ok := nm.(Model)
+	if ok && mm.formKind == formWriteTuple {
+		mm.reask = &asked
+		return mm, cmd
+	}
+	return nm, cmd
+}
+
+// askAgain asks the denied check once more after the write it offered, unless
+// the user has gone on to something else.
+func (m *Model) askAgain() tea.Cmd {
+	q := m.reask
+	m.reask = nil
+	if q == nil || m.section != secQuery || m.qmode != 0 || m.queryPendingGen != 0 ||
+		staleStore(q.storeID, m.storeID) || staleModel(q.modelID, m.modelID) || !m.fieldsAsk(*q) {
+		return nil
+	}
+	qc := q.qctx
+	// A cached answer would still be the one from before the write.
+	qc.fresh = true
+	send := m.sendQuery("check", q.vals, nil, qc)
+	return func() tea.Msg {
+		msg := send()
+		if r, ok := msg.(queryResultMsg); ok {
+			r.qctx.fresh = false // only this request needed it
+			return r
+		}
+		return msg
+	}
+}

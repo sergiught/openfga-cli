@@ -1208,6 +1208,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			said,
 			m.reloadAfterWrite(),
 		)
+		if draft != nil && !msg.deleted {
+			cmd = tea.Batch(cmd, m.askAgain())
+		}
 		return m, cmd
 
 	case queryResultMsg:
@@ -1986,7 +1989,7 @@ func (m Model) sidebarReplays(key string) bool {
 		return m.section == secTuples && filtered(m)
 	case "A":
 		return m.section == secTuples && canWriteAnother(m)
-	case "a", "y":
+	case "a", "y", "t":
 		return m.section != secQuery // they act on the answer, which is the panel's
 	}
 	return true

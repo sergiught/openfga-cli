@@ -17,14 +17,15 @@ import (
 // Its key types while the fields have it, so the hint says to leave them.
 const saveHint = "a save assertion after esc"
 
-// checkButtons are "Why" and "Save assertion", as far as they work now.
+// checkButtons are "Why", "Write tuple" and "Save assertion", as far as they
+// work now.
 func (m Model) checkButtons() []widget.Button {
 	if !m.queryWhyReady() {
 		return nil
 	}
 	var out []widget.Button
 	for _, a := range queryActions() {
-		if (a.name == whyAction || a.name == saveAction) && a.when(m) {
+		if (a.name == whyAction || a.name == writeAction || a.name == saveAction) && a.when(m) {
 			b := a.button()
 			if m.typingInQuery() {
 				// Its letter goes to the field now, so it is not marked as a key.
@@ -51,11 +52,18 @@ func (m Model) answerBar(bar string, w, rows int, onForm bool) string {
 	}
 	row := widget.ButtonRow(bs, w, 1)
 	if lipgloss.Height(row) > 1 {
-		return bar
+		// The write gives up its place first: the footer says it.
+		bs = slices.DeleteFunc(bs, isWriteButton)
+		if row = widget.ButtonRow(bs, w, 1); lipgloss.Height(row) > 1 {
+			return bar
+		}
+		m.answers.noWrite = true
 	}
 	m.answers.buttons = true
 	return row
 }
+
+func isWriteButton(b widget.Button) bool { return b.ID == "do:action:"+writeAction }
 
 // queryStops are the buttons tab goes through, in order, as last drawn.
 func (m Model) queryStops() []widget.Button {
@@ -65,6 +73,9 @@ func (m Model) queryStops() []widget.Button {
 	}
 	if m.answers.buttons {
 		out = append(out, m.checkButtons()...)
+		if m.answers.noWrite {
+			out = slices.DeleteFunc(out, isWriteButton)
+		}
 	}
 	return out
 }
@@ -124,6 +135,8 @@ func (m Model) buttonsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			nm, sent = m.handleQueryForm(keyMsg("ctrl+s"))
 		case "do:action:" + whyAction:
 			nm, sent = m.handleQueryForm(keyMsg("ctrl+w"))
+		case "do:action:" + writeAction:
+			nm, sent = m.writeOffered()
 		default:
 			nm, sent = m.pressOwn("action:" + saveAction)
 		}

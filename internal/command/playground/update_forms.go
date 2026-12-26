@@ -37,6 +37,9 @@ func (m Model) enterForm(kind formKind) (tea.Model, tea.Cmd) {
 	dw := m.formWidth(kind)
 	m.formKind = kind
 	focus := 0
+	if kind == formWriteTuple {
+		m.reask = nil // the check this form was offered for, if it was
+	}
 	switch kind {
 	case formCreateStore:
 		m.form = buildCreateStoreForm(dw)

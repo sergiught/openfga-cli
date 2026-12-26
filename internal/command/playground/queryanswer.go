@@ -277,6 +277,8 @@ type answerCache struct {
 	seq int // the last number given to a result
 	// buttons says the last frame drew "Why" and "Save assertion".
 	buttons bool
+	// noWrite says that frame had no room for "Write tuple" among them.
+	noWrite bool
 	// tries says the last frame drew the offered questions.
 	tries bool
 	key   listKey

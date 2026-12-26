@@ -53,6 +53,8 @@ func parseContextualTuples(s string) ([]openfga.TupleKey, error) {
 type queryCtx struct {
 	context    map[string]any
 	contextual []openfga.TupleKey
+	// fresh asks the server not to answer from its cache.
+	fresh bool
 }
 
 // parseQueryCtx parses the query form's optional context (JSON) and contextual

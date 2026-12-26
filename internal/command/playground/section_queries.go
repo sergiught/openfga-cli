@@ -71,7 +71,7 @@ func (m Model) resView() string {
 // queryLayout draws Tuple Queries, and names the body row its form starts on,
 // or -1 when no field is drawn. Clicks are matched against it.
 func (m Model) queryLayout() (body string, formTop int) {
-	m.answers.buttons, m.answers.tries = false, false
+	m.answers.buttons, m.answers.noWrite, m.answers.tries = false, false, false
 	if m.storeID == "" {
 		return m.noStoreBody(), -1
 	}
@@ -341,6 +341,7 @@ func queryActions() []action {
 		moveRows("→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"),
 		moveRows("ctrl+w", "why, while editing"),
 		{key: "w", label: "why", name: whyAction, words: "explain tree", help: [2]string{"w", "why: show the check resolution"}, run: onAnswer("w"), when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
+		{key: "t", label: "write tuple", name: writeAction, title: "Write tuple", words: "add allow fix grant", help: [2]string{"t", "write the tuple that would allow a denied check"}, run: Model.writeOffered, when: func(m Model) bool { return queryForm(m) && m.offeredTuple() != nil }},
 		{key: "a", label: "save assertion", run: onAnswer("a"), name: saveAction, words: "add expect", help: [2]string{"a", "save the answer as an assertion"}, when: func(m Model) bool {
 			return queryForm(m) && m.queryWhyReady() && m.qmode == 0 && !m.assertionsWriting && m.queryPendingGen == 0
 		}},
@@ -493,6 +494,9 @@ func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	}
 	if nm, cmd, ok := m.tryKey(key); ok && m.focus == shell.FocusPanel {
 		return handled(nm, cmd)
+	}
+	if key == "t" && m.focus == shell.FocusPanel && m.offeredTuple() != nil {
+		return handled(m.writeOffered())
 	}
 	switch key {
 	case "i", "enter":

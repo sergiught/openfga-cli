@@ -103,6 +103,9 @@ func (m Model) statusKeys() []string {
 		if !m.answers.buttons && slices.ContainsFunc(m.checkButtons(), func(b widget.Button) bool { return b.ID == "do:action:"+saveAction }) {
 			keys = append(keys, saveHint)
 		}
+		if (!m.answers.buttons || m.answers.noWrite) && m.offeredTuple() != nil {
+			keys = append(keys, writeHint)
+		}
 		if m.answers.tries {
 			keys = append(keys, tryHint)
 		}
