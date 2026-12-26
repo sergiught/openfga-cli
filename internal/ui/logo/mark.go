@@ -39,16 +39,17 @@ const (
 	markDotGlyph = "\ue0b6\ue0b4"
 )
 
-// dotGlyph is the dot's glyph and the cells it takes: the powerline caps, one
-// common dot without a Nerd Font, or plain "()" when glyphs are off.
-func dotGlyph() (string, int) {
+// dotGlyph is the two-cell dot: the powerline caps, a large circle without a
+// Nerd Font, or plain "()" when glyphs are off. Fonts often draw the circle
+// wider than its cell, so the cell after it is its room.
+func dotGlyph() string {
 	switch icons.Current() {
 	case icons.ModeOff:
-		return "()", dotWidth
+		return "()"
 	case icons.ModeUnicode:
-		return "●", 1
+		return "⬤ "
 	}
-	return markDotGlyph, dotWidth
+	return markDotGlyph
 }
 
 // markCol is the first column of the dot in grid column c.
@@ -108,7 +109,7 @@ func Mark(progress float64) []string {
 		cells[row][col] = lipgloss.NewStyle().Foreground(c).Render(glyph)
 	}
 
-	glyph, glyphWidth := dotGlyph()
+	glyph := dotGlyph()
 	d := progress / dotsPhase
 	for _, dot := range markDots {
 		t := gradT(float64(dot.col), float64(dot.row))
@@ -117,15 +118,13 @@ func Mark(progress float64) []string {
 			// cell is emptied so the row stays MarkWidth wide.
 			x, y := markCol(dot.col), dot.row*markRowStep
 			paint(x, y, glyph, t, dot.linked)
-			if glyphWidth == dotWidth {
-				cells[y][x+1] = ""
-			}
+			cells[y][x+1] = ""
 		}
 	}
 	span := (1 - dotsPhase) / float64(len(markLinks))
 	for i, l := range markLinks {
 		f := math.Min(math.Max((progress-dotsPhase-span*float64(i))/span, 0), 1)
-		first := markCol(l.from) + glyphWidth
+		first := markCol(l.from) + dotWidth
 		n := markCol(l.to) - first
 		t := gradT(float64(l.from+l.to)/2, float64(l.row))
 		for k := 0; k < n; k++ {
