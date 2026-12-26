@@ -54,4 +54,22 @@ func TestANewEmptyItemIsNotCountedAsAProblem(t *testing.T) {
 			t.Errorf("part %d: an item typed into is not counted: %v:\n%s", part, now, h.view())
 		}
 	}
+	// What a save writes into the file is counted, typed into or not.
+	for _, part := range []int{2, 4, 5} {
+		h := loadedWs(t, explainSrc)
+		h.resize(150, 40)
+		openPart(h, part)
+		before := counts.FindAllString(spaced(h.view()), -1)
+		h.press("a")
+		h.run()
+		h.press("ctrl+s")
+		h.run()
+		h.settleDebounce()
+		if h.w.dirty {
+			t.Fatalf("part %d: not saved:\n%s", part, h.view())
+		}
+		if now := counts.FindAllString(spaced(h.view()), -1); slices.Equal(before, now) {
+			t.Errorf("part %d: the saved item is not counted: %v:\n%s", part, now, h.view())
+		}
+	}
 }

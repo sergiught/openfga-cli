@@ -132,6 +132,8 @@ func (w *workspace) shownPath() string {
 // wrote is what follows a write: the Apply pane's plan dropped and its events,
 // the recent list, the starting model of an Auth0-built file, and the toasts.
 func (w *workspace) wrote(doc *mapping.Document, first, tidied bool) tea.Cmd {
+	// What is in the file is counted, typed into or not.
+	w.sess.fresh = nil
 	// One save is one toast: the starting model's note joins the saved line.
 	text := fmt.Sprintf("saved %s (%s, %s)", w.shownPath(),
 		mapping.Plural(len(doc.Rules), "rule"), mapping.Plural(len(doc.Tests), "test"))
