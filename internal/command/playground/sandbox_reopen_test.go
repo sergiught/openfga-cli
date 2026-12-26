@@ -45,6 +45,10 @@ func TestSandboxReopensTheStoreThatWasOpen(t *testing.T) {
 		if got := nm.(Model); got.storeID != c.want {
 			t.Errorf("%q %q: open = %q, want %q", c.id, c.name, got.storeID, c.want)
 		}
+		// Enter in Stores, and its detail panel, act on the row of the cursor.
+		if it, ok := nm.(Model).storesList.Selected(); !ok || stores[it.Index].ID != c.want {
+			t.Errorf("%q %q: the cursor is on %+v, want the open store %q", c.id, c.name, it, c.want)
+		}
 		if len(opened) != 1 || !strings.HasPrefix(opened[0], c.want+" ") {
 			t.Errorf("%q %q: StoreOpened = %q", c.id, c.name, opened)
 		}

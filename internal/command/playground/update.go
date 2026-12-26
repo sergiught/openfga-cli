@@ -355,7 +355,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Hoisted for the same reason as the Stores-section enter handler:
 			// selectStore's mutations (including the reqCtx renewal) must be
 			// sequenced before m is read as the return value.
-			cmd := m.selectStore(m.firstStore())
+			first := m.firstStore()
+			cmd := m.selectStore(first)
+			m.storesList.SelectID(first.ID)
 			return m, cmd
 		}
 		return m, nil
