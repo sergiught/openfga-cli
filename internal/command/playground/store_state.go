@@ -213,9 +213,16 @@ func (m *Model) replaceStoreState(storeID, storeName, modelID string) {
 	m.setResult(queryResultMsg{}) // no layout of the old answer is used again
 	// A "/" find belongs to the rows it was typed against. One still being
 	// typed stays, so that the next letters don't act as commands.
-	for _, l := range []*uilist.List{m.tuplesList, m.changesList, m.assertionsList} {
+	for _, l := range m.storeLists() {
 		if !l.SettingFilter() {
 			l.ResetFilter()
 		}
+		// The rows too: the footer offers what a list holds.
+		l.SetItems(nil)
 	}
+}
+
+// storeLists are the lists of what belongs to the open store.
+func (m *Model) storeLists() []*uilist.List {
+	return []*uilist.List{m.tuplesList, m.changesList, m.assertionsList, m.modelsList, m.historyList}
 }

@@ -77,7 +77,9 @@ func (m Model) viewString() string {
 	m.sh.SetMainHints()
 	m.sh.SetMainActions(m.titleButtons())
 	if lst := m.sectionList(); lst != nil && !m.detailShown() {
-		if len(lst.Model.Items()) > 0 {
+		// A find being typed keeps its field when its rows go, as with a store
+		// that is deleted: keys still go to it.
+		if len(lst.Model.Items()) > 0 || lst.SettingFilter() {
 			m.sh.SetMainFilter(lst.FilterView)
 			m.sh.SetMainFilterTyping(lst.SettingFilter())
 			m.sh.SetMainHints("f") // the field itself names "/"
