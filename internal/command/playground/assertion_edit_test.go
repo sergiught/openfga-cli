@@ -85,8 +85,8 @@ func TestEditingAnAssertionKeepsItsContextualTuples(t *testing.T) {
 	}
 }
 
-// A condition stays with the tuple it was on: reordering the list keeps it, and
-// a tuple that was changed or added has none.
+// A condition stays with the tuple it was on: reordering the list keeps it, as
+// does retyping one part of one tuple.
 func TestEditedContextualTuplesOnlyKeepTheirOwnCondition(t *testing.T) {
 	cond := func(region string) *openfga.RelationshipCondition {
 		return &openfga.RelationshipCondition{Name: "in_region", Context: map[string]any{"region": region}}
@@ -101,7 +101,7 @@ func TestEditedContextualTuplesOnlyKeepTheirOwnCondition(t *testing.T) {
 	})
 	want := []openfga.TupleKey{
 		{User: "user:bob", Relation: "member", Object: "team:eng", Condition: cond("us")},
-		{User: "user:anne", Relation: "member", Object: "team:ops"},
+		{User: "user:anne", Relation: "member", Object: "team:ops", Condition: cond("eu")},
 	}
 	if !reflect.DeepEqual(got.ContextualTuples, want) {
 		t.Fatalf("sent %+v, want %+v", got.ContextualTuples, want)

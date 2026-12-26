@@ -108,17 +108,69 @@ func formatContextualTuples(tuples []openfga.TupleKey) string {
 	return strings.Join(parts, "; ")
 }
 
-// keepConditions gives each tuple in edited the condition the same tuple had in
-// before: the text formatContextualTuples makes for the form leaves it out.
-func keepConditions(edited, before []openfga.TupleKey) {
-	for i, e := range edited {
-		for _, b := range before {
-			if b.User == e.User && b.Relation == e.Relation && b.Object == e.Object {
-				edited[i].Condition = b.Condition
-				break
+// keepConditions gives each tuple in edited the condition it had in before: the
+// text formatContextualTuples makes for the form leaves it out. A tuple is the
+// one at the same place with the same text, or else any with the same text. A
+// single tuple with one part retyped is still itself. It returns the tuples
+// whose condition could not be carried over, which a removed tuple's is not.
+func keepConditions(edited, before []openfga.TupleKey) (lost []openfga.TupleKey) {
+	from := make([]int, len(edited)) // 1 + the index in before; 0 = no match
+	used := make([]bool, len(before))
+	match := func(i, j int) {
+		from[i], used[j] = j+1, true
+		edited[i].Condition = before[j].Condition
+	}
+	for i := range min(len(edited), len(before)) {
+		if sharedParts(edited[i], before[i]) == 3 {
+			match(i, i)
+		}
+	}
+	for i := range edited {
+		for j := range before {
+			if from[i] == 0 && !used[j] && sharedParts(edited[i], before[j]) == 3 {
+				match(i, j)
 			}
 		}
 	}
+	i, j := slices.Index(from, 0), slices.Index(used, false)
+	if len(edited) == len(before) && i >= 0 && !slices.Contains(from[i+1:], 0) && sharedParts(edited[i], before[j]) == 2 {
+		match(i, j)
+	}
+	retyped := slices.Contains(from, 0)
+	for j, b := range before {
+		if used[j] || b.Condition == nil {
+			continue
+		}
+		// One of several alike was removed, and they can't be told apart.
+		twin := slices.ContainsFunc(edited, func(e openfga.TupleKey) bool {
+			return sharedParts(e, b) == 3 && !reflect.DeepEqual(e.Condition, b.Condition)
+		})
+		if retyped || twin {
+			lost = append(lost, b)
+		}
+	}
+	return lost
+}
+
+// sharedParts counts the user, relation and object two tuples have in common.
+func sharedParts(a, b openfga.TupleKey) int {
+	n := 0
+	for _, same := range []bool{a.User == b.User, a.Relation == b.Relation, a.Object == b.Object} {
+		if same {
+			n++
+		}
+	}
+	return n
+}
+
+// conditionsLost says what a save is about to drop, before it does.
+func conditionsLost(lost []openfga.TupleKey) string {
+	first := lost[0]
+	on := safeText(first.User + " " + first.Relation + " " + first.Object)
+	if len(lost) == 1 {
+		return fmt.Sprintf("Saving drops the condition %s on %s. Save again to save without it.", safeText(first.Condition.Name), on)
+	}
+	return fmt.Sprintf("Saving drops %d conditions, the first on %s. Save again to save without them.", len(lost), on)
 }
 
 // formatContextJSON renders a context map back to compact JSON for editing.

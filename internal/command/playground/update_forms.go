@@ -279,7 +279,12 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 					list[i] = a
 				}
 				// a shares these tuples with list.
-				keepConditions(ctxTuples, was.ContextualTuples)
+				if lost := keepConditions(ctxTuples, was.ContextualTuples); len(lost) > 0 {
+					if said := conditionsLost(lost); said != m.lossSaid {
+						m.lossSaid = said
+						return resume(said)
+					}
+				}
 			}
 			m.beginLoad()
 			m.assertionsWriting = true

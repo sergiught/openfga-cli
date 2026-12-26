@@ -342,7 +342,7 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "e":
 		if it, ok := m.assertionsList.Selected(); ok && it.Index < len(m.assertions) {
 			a := m.assertions[it.Index]
-			m.assertEditing, m.assertAsNew = &a, false
+			m.assertEditing, m.assertAsNew, m.lossSaid = &a, false, ""
 			nm, cmd := m.enterForm(formWriteAssertion)
 			mm := nm.(Model)
 			if mm.form == nil { // a write is in flight; enterForm said so
