@@ -452,7 +452,8 @@ func (f *Field) matchesLine(width int) string {
 			if cut != note && lipgloss.Width(cut) <= lipgloss.Width(" · …") {
 				cut = ""
 			}
-			b.WriteString(faint.Render(cut))
+			// The note is about this name, so a press on it takes the name too.
+			b.WriteString(f.mark(i, faint.Render(cut)))
 			used += lipgloss.Width(cut)
 			if i == len(matches)-1 {
 				break
