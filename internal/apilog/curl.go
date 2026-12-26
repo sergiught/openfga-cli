@@ -3,6 +3,7 @@ package apilog
 import (
 	"errors"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -23,6 +24,8 @@ func Curl(e Entry) (string, error) {
 			address = u.String()
 		}
 	}
+	// The query's mask is written as it reads everywhere else.
+	address = strings.ReplaceAll(address, url.QueryEscape("******"), "******")
 	parts = append(parts, "curl -X "+e.Method+" "+shellQuote(address))
 	if user != "" {
 		parts = append(parts, "-u "+shellQuote(user)+`:"$PASSWORD"`)
@@ -53,6 +56,32 @@ func Curl(e Entry) (string, error) {
 		parts = append(parts, "--data-raw "+shellQuote(string(e.ReqBody)))
 	}
 	return strings.Join(parts, " \\\n  "), nil
+}
+
+// maskedInBody finds a body field that Transport masked, as JSON or as a form.
+var maskedInBody = func() *regexp.Regexp {
+	field := "(" + strings.Join(sensitiveBodyFields, "|") + ")"
+	return regexp.MustCompile(`(?i)(?:"` + field + `":"|(?:^|&)` + field + `=)\*{6}`)
+}()
+
+// Masked names what was masked in e's query and body. Curl has nowhere to take
+// those values from, so the user has to fill them in.
+func Masked(e Entry) []string {
+	var names []string
+	if u, err := url.Parse(e.URL); err == nil {
+		for name, values := range u.Query() {
+			if slices.Contains(values, "******") {
+				names = append(names, name)
+			}
+		}
+	}
+	slices.Sort(names)
+	for _, m := range maskedInBody.FindAllSubmatch(e.ReqBody, -1) {
+		if name := string(m[1]) + string(m[2]); !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // shellQuote makes s one word that a shell takes as it is.

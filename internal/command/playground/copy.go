@@ -43,7 +43,15 @@ func (m Model) copyText() (text, what string) {
 	case secAPILogs:
 		if e, ok := m.selectedAPILogEntry(); ok {
 			if cmd, err := apilog.Curl(e); err == nil {
-				return cmd, "the request as curl"
+				what := "the request as curl"
+				if names := apilog.Masked(e); len(names) > 0 {
+					value := "value"
+					if len(names) > 1 {
+						value = "values"
+					}
+					what += ": put your own " + value + " for " + strings.Join(names, ", ") + " where it reads ******."
+				}
+				return cmd, what
 			}
 		}
 	case secQuery:
