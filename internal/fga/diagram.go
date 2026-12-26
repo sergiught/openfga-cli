@@ -5,7 +5,6 @@ import (
 	"maps"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	lipgloss "charm.land/lipgloss/v2"
@@ -250,6 +249,11 @@ func (g Graph) diagramHeader(opts DiagramOptions) string {
 				colorRune('=', style.Cyan)+" "+style.Faint.Render("implied")+"  "+
 				colorRune('⇡', style.Amber)+" "+style.Faint.Render("inherited"))
 	}
+	if slices.ContainsFunc(g.Types, func(t TypeNode) bool {
+		return slices.ContainsFunc(t.Relations, func(r Relation) bool { return takesOwnType(t.Name, r) })
+	}) {
+		parts = append(parts, colorRune(ownMark, style.Amber)+" "+style.Faint.Render("takes its own type"))
+	}
 	if focus := focusOf(opts); focus != "" {
 		parts = append(parts, style.Faint.Render("lines of "+style.SanitizeTerminal(focus)+" only · a all"))
 	}
@@ -318,10 +322,11 @@ func (g Graph) buildBoxes(opts DiagramOptions) []*nodeBox {
 		b := &nodeBox{typ: t.Name}
 		b.title = styledRunes(t.Name, nil) // coloured by drawCard
 		for _, r := range t.Relations {
+			own := takesOwnType(t.Name, r)
 			if opts.Expanded[t.Name] {
-				b.rows = append(b.rows, relationRow(r))
+				b.rows = append(b.rows, relationRow(r, own))
 			} else {
-				b.rows = append(b.rows, compactRow(r))
+				b.rows = append(b.rows, compactRow(r, own))
 			}
 			b.rels = append(b.rels, r.Name)
 		}
@@ -361,7 +366,7 @@ func (g Graph) buildBoxes(opts DiagramOptions) []*nodeBox {
 		if len(b.rows) == 0 {
 			b.innerW = len(noRelations)
 		}
-		b.innerW = max(b.innerW, len(b.title)+2+len(strconv.Itoa(len(b.rows))))
+		b.innerW = max(b.innerW, len(b.title)+3) // the name keeps air beside it
 		b.w = b.innerW + 4 // borders + one space of padding each side
 		b.h = cardChrome + max(1, perCol)
 		boxes = append(boxes, b)
@@ -370,7 +375,27 @@ func (g Graph) buildBoxes(opts DiagramOptions) []*nodeBox {
 }
 
 // compactRow renders a relation as its name only.
-func compactRow(r Relation) []scell { return styledRunes(r.Name, style.Muted) }
+func compactRow(r Relation, own bool) []scell {
+	return append(styledRunes(r.Name, style.Muted), ownMarkCells(own)...)
+}
+
+// ownMark follows a relation that takes its own type: no line is drawn from a
+// card back to itself.
+const ownMark = '↻'
+
+// takesOwnType reports whether typ, or a userset of it, is assignable to r.
+func takesOwnType(typ string, r Relation) bool {
+	return slices.ContainsFunc(r.Edges, func(e RelationEdge) bool {
+		return e.Kind == "direct" && typePart(e.Label) == typ
+	})
+}
+
+func ownMarkCells(own bool) []scell {
+	if !own {
+		return nil
+	}
+	return []scell{{r: ' '}, {r: ownMark, fg: style.Amber}}
+}
 
 // firstRow is a card's first relation, under its top border, name and rule.
 const firstRow = 3
@@ -391,10 +416,11 @@ func fillRowIndex(b *nodeBox) {
 
 // relationRow renders one relation line: the relation name followed by compact,
 // colored markers for each of its resolution edges.
-func relationRow(r Relation) []scell {
+func relationRow(r Relation, own bool) []scell {
 	gr, gc := r.heatGlyph()
 	cells := []scell{{r: gr, fg: gc}, {r: ' '}}
 	cells = append(cells, styledRunes(r.Name, style.Cyan)...)
+	cells = append(cells, ownMarkCells(own)...)
 	for _, e := range r.Edges {
 		cells = append(cells, scell{r: ' '})
 		switch e.Kind {
@@ -837,9 +863,6 @@ func drawCard(c *canvas, b *nodeBox, selected bool) {
 	put(x0, b.y+1, title)
 	if len(b.rows) == 0 {
 		put(x0, b.y+firstRow, styledRunes(noRelations, style.Faintc))
-	} else {
-		count := styledRunes(strconv.Itoa(len(b.rows)), style.Faintc)
-		put(right-2-len(count), b.y+1, count)
 	}
 	off := 0
 	for ci, col := range b.cols {

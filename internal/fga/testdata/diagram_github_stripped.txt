@@ -1,8 +1,8 @@
-schema 1.1   ◦ cheap  ◉ moderate  ● costly  ∞ recursive   ← assigned  = implied  ⇡ inherited
+schema 1.1   ◦ cheap  ◉ moderate  ● costly  ∞ grows with your data   ← assigned  = implied  ⇡ inherited
 
                      ╭────────────────────────────────╮
  ╭──────────────╮    │     ╭─────────────────╮        │ ╭──────────────────────────────────╮
- │ user         │    │     │ organization 1  │        │ │ repo                          2  │
+ │ user         │    │     │ organization    │        │ │ repo                             │
  │ ──────────── │    │     │ ─────────────── │        │ │ ──────────────────────────────── │
  │ no relations │────┴────▶│ ◦ member ←user  │────╮   ╰▶│ ◉ admin ←user ⇡member from owner │
  ╰──────────────╯          ╰─────────────────╯    ╰────▶│ ◦ owner ←organization            │
