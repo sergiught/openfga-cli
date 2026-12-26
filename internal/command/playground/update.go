@@ -351,9 +351,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applySandboxWorkspace()
 		m.populateStores()
 		m.status = plural(len(msg.stores), "store")
+		// A store not listed is not gone for sure: a server may list only what a
+		// token is allowed to see.
 		if m.storeID != "" && !slices.ContainsFunc(m.stores, func(s openfga.Store) bool { return s.ID == m.storeID }) {
-			cmd := m.loseStore()
-			return m, cmd
+			return m, checkStoreCmd(m.ctx, m.client, m.storesGen, m.storeID)
 		}
 		// First run with nothing selected yet: adopt the first store (and persist
 		// it) so the playground opens on a live store and the config records it.
@@ -370,6 +371,20 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cmd = tea.Batch(cmd, m.wbStatus(toast.Success, "Store deleted, now on "+safeText(first.Name)))
 			}
 			return m, cmd
+		}
+		return m, nil
+
+	case storeCheckedMsg:
+		if staleGen(msg.gen, m.storesGen) || msg.storeID != m.storeID {
+			return m, nil
+		}
+		// Only "no such store" closes it; any other answer leaves all in place.
+		switch {
+		case storeNotFound(msg.err):
+			cmd := m.loseStore()
+			return m, cmd
+		case msg.err == nil:
+			m.storeName = msg.name
 		}
 		return m, nil
 

@@ -2,6 +2,8 @@ package playground
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -26,9 +28,85 @@ func otherStores(m Model) storesLoadedMsg {
 	return storesLoadedMsg{gen: m.storesGen, stores: []openfga.Store{{ID: "store-2", Name: "other"}}}
 }
 
+// oneStore points the model at a server that answers a read of one store with
+// this status and body.
+func oneStore(t *testing.T, m Model, status int, body string) Model {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	cl, err := openfga.NewClient(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.client = cl
+	return m
+}
+
+func storeIsGone(t *testing.T, m Model) Model {
+	t.Helper()
+	return oneStore(t, m, http.StatusNotFound, `{"code":"store_id_not_found","message":"Store ID not found"}`)
+}
+
+// listed hands the model a list of stores, and then what it asked for.
+func listed(t *testing.T, m Model, msg storesLoadedMsg) Model {
+	t.Helper()
+	m, cmd := send(t, m, msg)
+	for _, answer := range collectMsgs(cmd) {
+		m, _ = send(t, m, answer)
+	}
+	return m
+}
+
+// A server may list only the stores a token is allowed to see, so a store that
+// is not listed is asked for by name before it is given up.
+func TestOpenStoreNotListedStaysUnlessTheServerHasNone(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		stores []openfga.Store
+	}{
+		{"a list without it", http.StatusOK, `{"id":"store-1","name":"demo"}`, []openfga.Store{{ID: "store-2", Name: "other"}}},
+		{"an empty list", http.StatusOK, `{"id":"store-1","name":"demo"}`, nil},
+		{"no right to read the one store", http.StatusForbidden, `{"code":"forbidden","message":"no"}`, []openfga.Store{{ID: "store-2", Name: "other"}}},
+		{"a server error", http.StatusInternalServerError, `{"code":"internal_error","message":"no"}`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := oneStore(t, openStore(t, secTuples), tc.status, tc.body)
+			before := len(m.tuples)
+			m = listed(t, m, storesLoadedMsg{gen: m.storesGen, stores: tc.stores})
+			if m.storeID != "store-1" || m.section != secTuples || len(m.tuples) != before || m.storeGone {
+				t.Errorf("the store was left: store %q, section %v, %d tuples", m.storeID, m.section, len(m.tuples))
+			}
+			if view := plainView(m); strings.Contains(view, "gone from the server") {
+				t.Errorf("a warning for a store that works:\n%s", view)
+			}
+		})
+	}
+}
+
+// A late answer about a store that is not open any more says nothing of the one
+// that is.
+func TestLateAnswerAboutAStoreLeftBehindIsDropped(t *testing.T) {
+	m := storeIsGone(t, openStore(t, secTuples))
+	m, cmd := send(t, m, otherStores(m))
+	answers := collectMsgs(cmd)
+	m.storeID = "store-2"
+	for _, answer := range answers {
+		m, _ = send(t, m, answer)
+	}
+	if m.storeID != "store-2" || m.storeGone {
+		t.Errorf("store %q, gone %v", m.storeID, m.storeGone)
+	}
+}
+
 func TestOpenStoreDeletedElsewhereSaysSoAndOpensStores(t *testing.T) {
-	m := openStore(t, secTuples)
-	m, _ = send(t, m, otherStores(m))
+	m := storeIsGone(t, openStore(t, secTuples))
+	m = listed(t, m, otherStores(m))
 	view := plainView(m)
 	if !strings.Contains(view, "This store is gone from the server") {
 		t.Errorf("the view does not say the store is gone:\n%s", view)
@@ -37,7 +115,7 @@ func TestOpenStoreDeletedElsewhereSaysSoAndOpensStores(t *testing.T) {
 		t.Errorf("section %v, store %q; want Stores with no store open", m.section, m.storeID)
 	}
 	// The next list must not open another store for the person.
-	m, _ = send(t, m, otherStores(m))
+	m = listed(t, m, otherStores(m))
 	if m.storeID != "" {
 		t.Errorf("store %q was opened unasked", m.storeID)
 	}
@@ -53,10 +131,10 @@ func TestStoreNotFoundFromALoadLeavesTheStore(t *testing.T) {
 }
 
 func TestFormOpenWhenTheStoreGoesWritesNowhere(t *testing.T) {
-	m := openStore(t, secTuples)
+	m := storeIsGone(t, openStore(t, secTuples))
 	m = press(t, m, "a")
 	m.form.SetValues([]string{"user:anne", "viewer", "document:x"})
-	m, _ = send(t, m, otherStores(m))
+	m = listed(t, m, otherStores(m))
 	if m.formKind != formWriteTuple || m.section != secTuples {
 		t.Fatalf("the form and what was typed must stay: form %v, section %v", m.formKind, m.section)
 	}

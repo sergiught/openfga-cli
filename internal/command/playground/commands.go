@@ -290,6 +290,26 @@ func loadStoresCmd(ctx context.Context, cl *openfga.Client, gen int) tea.Cmd {
 	}
 }
 
+// storeCheckedMsg is the server's answer about the open store, asked for when
+// a list of stores did not hold it.
+type storeCheckedMsg struct {
+	gen     int // the stores list that raised the question
+	storeID string
+	name    string
+	err     error
+}
+
+func checkStoreCmd(ctx context.Context, cl *openfga.Client, gen int, storeID string) tea.Cmd {
+	return func() tea.Msg {
+		st, err := cl.Stores.Get(ctx, storeID)
+		msg := storeCheckedMsg{gen: gen, storeID: storeID, err: err}
+		if err == nil {
+			msg.name = st.Name
+		}
+		return msg
+	}
+}
+
 func modelToDSL(m *openfga.AuthorizationModel) string {
 	if m == nil {
 		return ""
