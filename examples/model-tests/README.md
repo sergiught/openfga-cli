@@ -215,10 +215,10 @@ Omit `--report-file` to print the report to the terminal instead.
 ### Explore results in the playground
 
 `--playground` runs the suite as usual and then, on a TTY, boots the fixtures
-onto a server that ends when you quit and opens the interactive playground against a
+onto a temporary server, gone when you quit, and opens the interactive playground against a
 failing test's world (or the first test's, if everything passes) so you can
 drill into every result. The seeded connection is shown under a clearly
-labeled profile that ends when you quit (`✦ model-test (seeded)`) — your real profiles stay
+labeled temporary profile (`✦ model-test (seeded)`), gone when you quit — your real profiles stay
 listed and switchable, and nothing about the seeded run touches your config.
 With `--no-tui` (or no TTY, as here) it prints a note and skips the TUI:
 
