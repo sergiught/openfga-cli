@@ -66,10 +66,7 @@ func TestTypingAfterAnAnswerWritesNothing(t *testing.T) {
 			assert.False(t, m.tupleMutating, "%s %s", mode, word)
 			require.NotEmpty(t, m.history, "%s %s", mode, word)
 			assert.Equal(t, buttonQueries[mode][0], m.history[0].vals[0], "%s %s", mode, word)
-			// "a" still saves at once as a first letter.
-			if word != "anne" {
-				assert.False(t, m.assertionsWriting, "%s %s", mode, word)
-			}
+			assert.False(t, m.assertionsWriting, "%s %s", mode, word)
 		}
 	}
 }
