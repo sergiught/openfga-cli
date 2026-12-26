@@ -44,7 +44,7 @@ func TestPaletteListsActions(t *testing.T) {
 	}
 	want := []string{"Add tuple", "Run a check", "Edit model DSL", "Switch model", "Add assertion",
 		"Run all assertions", "Run tests", "New test file", "Reload", "Clear API logs", "Help", "Quit",
-		"Store: demo", "Store: other"}
+		"Store: demo" + currentMark(), "Store: other"}
 	want = append(want, sectionNames...)
 	for _, w := range want {
 		if _, ok := have[w]; !ok {

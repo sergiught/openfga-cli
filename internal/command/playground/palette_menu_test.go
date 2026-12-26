@@ -73,7 +73,7 @@ func TestPaletteRowsAreWhatAppliesNowAndTheRest(t *testing.T) {
 		assertGroupOrder(t, rows, sectionNames[sec])
 		assert.Equal(t, sectionNames, titles(rows, "Go to"), sectionNames[sec])
 		assert.Contains(t, titles(rows, "Do"), "Help", sectionNames[sec])
-		assert.Contains(t, titles(rows, "Switch to"), "Store: "+m.stores[0].Name, sectionNames[sec])
+		assert.Contains(t, titles(rows, "Switch to"), "Store: "+m.stores[0].Name+currentMark(), sectionNames[sec])
 		assert.Empty(t, titles(rows, tupleGroup), "tuples wait for a word")
 	}
 }

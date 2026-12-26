@@ -412,9 +412,18 @@ func (m Model) paletteCommands() []paletteCmd {
 		if names[s.Name] > 1 {
 			title += " (" + shortStoreID(s.ID) + ")"
 		}
+		if s.ID == m.storeID {
+			title += currentMark()
+		}
 		cmds = append(cmds, paletteCmd{group: group, title: title, words: "switch open", id: "store:" + s.ID, run: func(m Model) (tea.Model, tea.Cmd) {
 			cmd := m.selectStore(s)
-			nm, navCmd := inSection(m, secModel, "")
+			// The section stays, to compare two stores. Profiles shows nothing
+			// of a store's, so it gives way to the model.
+			to := m.section
+			if to == secProfiles {
+				to = secModel
+			}
+			nm, navCmd := inSection(m, to, "")
 			return nm, tea.Batch(cmd, navCmd)
 		}})
 	}

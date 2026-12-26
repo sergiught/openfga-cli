@@ -3,6 +3,7 @@ package playground
 import (
 	"testing"
 
+	"github.com/sergiught/go-openfga/openfga"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -34,3 +35,24 @@ func TestPaletteListsTheFourQueryModes(t *testing.T) {
 	}
 }
 
+func TestStoreSwitchFromThePaletteKeepsTheSection(t *testing.T) {
+	for _, sec := range []section{secStores, secModel, secTuples, secChanges, secQuery, secAssertions, secTestResults, secAPILogs} {
+		m := newTestModel().(Model)
+		m.section = sec
+		got, _ := pickPalette(t, openPaletteOn(t, m), "Store: other")
+		assert.Equal(t, "store-2", got.storeID, sectionNames[sec])
+		assert.Equal(t, sec, got.section, sectionNames[sec])
+	}
+	// Profiles has nothing of the store's to show.
+	got, _ := pickPalette(t, openPalette(t), "Store: other")
+	assert.Equal(t, secModel, got.section)
+}
+
+func TestPaletteMarksTheOpenStore(t *testing.T) {
+	m := newTestModel().(Model)
+	m.stores = []openfga.Store{{ID: "store-1", Name: "demo"}, {ID: "store-2", Name: "other"}}
+	m = searching(t, m, "store:")
+	view := stripANSIView(m.viewString())
+	assert.Contains(t, view, "Store: demo"+currentMark())
+	assert.NotContains(t, view, "Store: other"+currentMark())
+}
