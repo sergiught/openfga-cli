@@ -749,6 +749,7 @@ type Form struct {
 	height    int      // maximum rendered rows; 0 means unconstrained
 	visible   []bool   // per-field visibility; nil means every field is visible
 	offers    bool     // some field has offered completions; every field then gets a note row
+	wrapErrs  bool     // errors wrap instead of being cut; see WrapErrors
 	drawn     []int    // the field on each row of the last View, -1 for none
 	name      string   // names the regions; "" draws none
 	words     []string // the words of SetSentence
@@ -1262,6 +1263,13 @@ func (f *Form) Reset() {
 	}
 }
 
+// WrapErrors shows a validation message that is wider than the form on as many
+// rows as it takes, for messages that must be read whole.
+func (f *Form) WrapErrors() *Form {
+	f.wrapErrs = true
+	return f
+}
+
 // errRow is the validation row: err in red, cut to one row with an ellipsis
 // when it is wider than the form, or blank when there is no error.
 func (f *Form) errRow(err string) string {
@@ -1275,7 +1283,11 @@ func (f *Form) errRow(err string) string {
 		mark = "x "
 	}
 	msg := "  " + mark + err // under the typed text
-	if f.width > 0 {
+	switch {
+	case f.wrapErrs && f.width > 4:
+		// Later rows start under the message, past the marker.
+		msg = "  " + mark + strings.ReplaceAll(ansi.Wrap(err, f.width-4, ""), "\n", "\n    ")
+	case f.width > 0:
 		msg = ansi.Truncate(msg, f.width, "…")
 	}
 	return lipgloss.NewStyle().Foreground(style.Red).Render(msg)
@@ -1438,7 +1450,7 @@ func (f *Form) cell(i, w int) cell {
 	if f.hasNoteRow(i) {
 		note := f.errRow(fl.err)
 		// A field beside others has less room than the form.
-		if note != "" && w > 0 {
+		if note != "" && w > 0 && !f.wrapErrs {
 			note = ansi.Truncate(note, w, "…")
 		}
 		if fl.err == "" && focused && f.offers {
@@ -1448,7 +1460,7 @@ func (f *Form) cell(i, w int) cell {
 			}
 		}
 		c.note = note != ""
-		c.lines = append(c.lines, note)
+		c.lines = append(c.lines, strings.Split(note, "\n")...)
 	}
 	return c
 }

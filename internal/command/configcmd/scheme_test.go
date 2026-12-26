@@ -9,7 +9,7 @@ import (
 )
 
 func TestWizardSaysAnAddressNeedsAScheme(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}} {
+	for _, size := range [][2]int{{80, 24}, {44, 16}} {
 		m := newTestWizard(&fakeProber{})
 		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		m.enter(stepConnection)

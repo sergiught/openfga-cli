@@ -244,6 +244,8 @@ func newWizard(ctx context.Context, timeout time.Duration, seed wizardSeed) *wiz
 		field.New("API URL", config.DefaultAPIURL).WithValidate(validateURL).Masked(cli.RedactedURL),
 	)
 	connForm.SetValues([]string{apiURL})
+	// The advice about an address must be read whole on a small terminal too.
+	connForm.WrapErrors()
 	connForm.SetName("url")
 
 	sp := spinner.New(
