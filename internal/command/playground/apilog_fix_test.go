@@ -112,7 +112,12 @@ func TestAFullAPILogWithARequestWaitingIsStillTheLast200(t *testing.T) {
 	}
 	m.recorder.Start(request("POST", "/stores/1/check", 0))
 	m = clickID(t, m, nav(secAPILogs))
-	assert.Contains(t, seen(m), "last 200")
+	assert.Contains(t, seen(m), "last 200 + 1 waiting")
+	assert.NotContains(t, seen(m), "201")
+
+	// Filtered, the total is counted the same way.
+	m.setAPILogFilter("check")
+	assert.Contains(t, seen(m), "1 of 200 + 1 waiting")
 	assert.NotContains(t, seen(m), "201")
 }
 

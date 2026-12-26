@@ -267,8 +267,15 @@ func (m Model) apiLogCount() string {
 	held := m.recorder.Len()
 	n := len(m.apiLogEntries())
 	count := itoa(n)
+	// A full log's waiting requests are listed too, but are not among those
+	// kept: they are named beside them, filtered or not.
+	kept, total := "last "+itoa(held), itoa(m.recorder.Held())
+	if waiting := m.recorder.Held() - held; held == apiLogHistory && waiting > 0 {
+		total = itoa(held) + " + " + itoa(waiting) + " waiting"
+		kept = "last " + total
+	}
 	if m.apiLogFilter != "" {
-		count += " of " + itoa(m.recorder.Held())
+		count += " of " + total
 	}
 	if m.sh == nil {
 		return count
@@ -278,9 +285,12 @@ func (m Model) apiLogCount() string {
 	for _, b := range m.titleButtons() {
 		room -= lipgloss.Width(b.View()) + 2
 	}
-	// A waiting request is listed too, but is not one of those kept.
-	if long := "last " + itoa(held); held == apiLogHistory && m.apiLogFilter == "" && lipgloss.Width(long) <= room {
-		return long
+	if held == apiLogHistory && m.apiLogFilter == "" {
+		for _, long := range []string{kept, "last " + itoa(held)} {
+			if lipgloss.Width(long) <= room {
+				return long
+			}
+		}
 	}
 	if lipgloss.Width(count) <= room {
 		return count
