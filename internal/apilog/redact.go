@@ -9,9 +9,9 @@ import (
 )
 
 var (
-	// querySegment is one "&"-separated piece of a query. A "'" belongs to it
+	// querySegment is one "&"-separated piece of a query or a fragment. A "'" belongs to it
 	// only inside a word, so that the quote closing a quoted URL does not.
-	querySegment = regexp.MustCompile(`([?&])((?:[^&#\s"']|'[A-Za-z0-9])*)`)
+	querySegment = regexp.MustCompile(`([?&#])((?:[^&#\s"']|'[A-Za-z0-9])*)`)
 	// urlUserinfo takes all up to the last "@" of the authority, since a
 	// password may hold one. It ends at "|", a quote or a backslash: no address
 	// that parses has them there, and what follows is often somebody's name.
@@ -61,8 +61,9 @@ func MaskQuery(s string) string {
 // that follows before.
 func maskSegment(before, seg string) string {
 	for i := 0; i < len(seg); i++ {
-		// ";" and a second "?" separate parameters for some servers.
-		if seg[i] != '?' && seg[i] != '&' && seg[i] != ';' {
+		// ";" and a second "?" separate parameters for some servers, and "#"
+		// opens a fragment, where a redirect puts its token.
+		if !strings.ContainsRune("?&;#", rune(seg[i])) {
 			continue
 		}
 		name, value, ok := strings.Cut(seg[i+1:], "=")
