@@ -62,3 +62,14 @@ func TestPlainTextIsLeftAsItWas(t *testing.T) {
 	assert.Equal(t, "ab\u200dc\u2060d\u00adef", style.SanitizeValue("a\u200bb\u200dc\u2060d\u00ade\u202ef\t"))
 	assert.Equal(t, "ab\u200d", style.SanitizeTerminalKeepSGR("a\ufeffb\u200d"))
 }
+
+// Without U+20E3 after it, a selector after a digit, # or * selects nothing that
+// can be told from the bare character.
+func TestASelectorOutsideAKeycapIsMarked(t *testing.T) {
+	for _, in := range []string{"user:1\ufe0f", "user:#\ufe0fx", "user:*\ufe0e"} {
+		got := style.SanitizeValue(in)
+		assert.Containsf(t, got, "<U+FE0", "%q", in)
+		assert.Equalf(t, in, style.Unmark(got), "%q", in)
+	}
+	assert.Equal(t, "1\ufe0f\u20e3 *\ufe0f\u20e3", style.SanitizeValue("1\ufe0f\u20e3 *\ufe0f\u20e3"))
+}

@@ -98,6 +98,10 @@ func hidden(r rune, before, after string) bool {
 		return !unicode.In(base, joiningScripts...) && !unicode.Is(unicode.Hebrew, base)
 	case r == 0xFE0E || r == 0xFE0F:
 		prev, _ := utf8.DecodeLastRuneInString(before)
+		// A keycap's selector counts only with the keycap after it.
+		if prev == '#' || prev == '*' || prev >= '0' && prev <= '9' {
+			return !strings.HasPrefix(after, "\u20e3")
+		}
 		return !takesSelector(prev)
 	case isTag(r):
 		return !inFlag(r, before, after)
@@ -106,13 +110,13 @@ func hidden(r rune, before, after string) bool {
 }
 
 // takesSelector reports whether a variation selector after r picks how it is
-// drawn: emoji and symbols, and the digits, # and * of a keycap.
+// drawn: emoji and symbols.
 func takesSelector(r rune) bool {
 	switch r {
-	case '#', '*', 0x203C, 0x2049, 0x2139, 0x3030, 0x303D:
+	case 0x203C, 0x2049, 0x2139, 0x3030, 0x303D:
 		return true
 	}
-	return r >= '0' && r <= '9' || unicode.In(r, unicode.So, unicode.Sm)
+	return unicode.In(r, unicode.So, unicode.Sm)
 }
 
 var joiningScripts = []*unicode.RangeTable{
