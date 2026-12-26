@@ -150,3 +150,58 @@ func TestOneLayoutIsMadeAtATime(t *testing.T) {
 	assert.Nil(t, m.graphWant)
 	assert.Equal(t, n+1, m.graphCache.Layouts(), "a state already left was taken")
 }
+
+// The note is about the diagram, so another section never shows it.
+func TestTheNoteOnALayoutStaysInTheModelSection(t *testing.T) {
+	// Left before the pause was over.
+	m, laid := pressForLayout(t, largeModel(t), "enter")
+	require.NotNil(t, laid)
+	n := m.graphWaits
+	m = feed(t, m, key("4"))
+	require.Equal(t, secTuples, m.section)
+	m = feed(t, m, graphWaitMsg{n: n})
+	assert.NotContains(t, seen(m), layingOut, "the pause ended after leaving")
+
+	// Left with the note up; a resize then makes the answer too old.
+	m, laid = pressForLayout(t, largeModel(t), "enter")
+	m = waited(t, m)
+	require.Contains(t, seen(m), layingOut)
+	m = feed(t, m, key("4"))
+	assert.NotContains(t, seen(m), layingOut, "left the section")
+	m = feed(t, m, tea.WindowSizeMsg{Width: 130, Height: 32})
+	m = feed(t, m, laid)
+	assert.NotContains(t, seen(m), layingOut, "after a resize")
+}
+
+// A wait that begins while away gets its note once the person is back.
+func TestAWaitBegunAwayFromTheModelGetsItsNote(t *testing.T) {
+	theme, moving := style.Active.Name, motion.Enabled()
+	t.Cleanup(func() {
+		style.SetTheme(theme)
+		motion.Enable(moving)
+	})
+	m := feed(t, largeModel(t), key("4"))
+	require.True(t, m.applyTheme("dracula"))
+	m = feed(t, m, key("x"))
+
+	nm, cmd := m.Update(key("3"))
+	m = nm.(Model)
+	var pause tea.Msg
+	var find func(tea.Cmd)
+	find = func(cmd tea.Cmd) {
+		if cmd == nil {
+			return
+		}
+		switch msg := cmd().(type) {
+		case tea.BatchMsg:
+			for _, c := range msg {
+				find(c)
+			}
+		case graphWaitMsg:
+			pause = msg
+		}
+	}
+	find(cmd)
+	require.NotNil(t, pause, "no pause was started before the note")
+	assert.Contains(t, seen(feed(t, m, pause)), layingOut)
+}

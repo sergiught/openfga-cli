@@ -28,7 +28,7 @@ type graphWaitMsg struct{ n int }
 // noteLayoutWait keeps the note on a layout up for as long as one is wanted.
 // It returns the pause before the note, when a wait has just begun.
 func (m *Model) noteLayoutWait() tea.Cmd {
-	wanted := m.graphWant != nil && !m.graphStale && len(m.graph.Types) > 0
+	wanted := m.section == secModel && m.graphWant != nil && !m.graphStale && len(m.graph.Types) > 0
 	if wanted == m.graphAwaited {
 		return nil
 	}
