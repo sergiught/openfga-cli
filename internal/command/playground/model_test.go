@@ -32,7 +32,8 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
-	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/motion"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 func sampleGraph() fga.Graph {
@@ -914,6 +915,9 @@ func TestSelfDigitJumpClosesStaleResolutionTree(t *testing.T) {
 // digit: the palette's "enter" handler used to be a second, independent
 // implementation of "jump to a section" that never cleared showRes.
 func TestCommandPaletteJumpClosesStaleResolutionTree(t *testing.T) {
+	// A theme row under the cursor is previewed, which switches the motion on.
+	was := motion.Enabled()
+	t.Cleanup(func() { motion.Enable(was) })
 	m := newTestModel().(Model)
 	m.section = secQuery
 	m.focus = shell.FocusPanel

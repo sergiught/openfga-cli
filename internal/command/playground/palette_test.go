@@ -9,11 +9,15 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/apilog"
+	"github.com/sergiught/openfga-cli/internal/ui/motion"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 func openPalette(t *testing.T) Model {
 	t.Helper()
+	// A theme row under the cursor is previewed, which switches the motion on.
+	was := motion.Enabled()
+	t.Cleanup(func() { motion.Enable(was) })
 	m := newTestModel().(Model)
 	m.width, m.height = 140, 50
 	m.resize()
