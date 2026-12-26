@@ -371,6 +371,7 @@ func wizardEligible(cmd *cobra.Command, c *cli.CLI, tokenStdin bool) bool {
 // without reaching the final save.
 func runInitWizard(cmd *cobra.Command, c *cli.CLI, seed wizardSeed, save func(wizardValues) error) (*wizardModel, error) {
 	appearance.Detect(c)
+	defer c.HoldWarnings()()
 	m := newWizard(cmd.Context(), c.RequestTimeout, seed)
 	m.save = save
 	final, err := tea.NewProgram(m, tea.WithContext(cmd.Context()), tea.WithFilter(hit.Filter)).Run()

@@ -226,6 +226,9 @@ type wizardModel struct {
 	// outcome
 	done      bool
 	cancelled bool
+
+	// warnings are drawn under the steps that follow a request.
+	warnings []string
 }
 
 func newWizard(ctx context.Context, timeout time.Duration, seed wizardSeed) *wizardModel {
@@ -293,6 +296,7 @@ func (m *wizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.probed = true
+		m.takeWarnings()
 		m.stores, m.capped, m.connErr = msg.stores, msg.capped, msg.err
 		// A Store or Model row asked for its step, not for the test; only a
 		// failure is worth stopping on.
@@ -306,6 +310,7 @@ func (m *wizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.modelLoading = false
+		m.takeWarnings()
 		m.models, m.modelErr = msg.models, msg.err
 		m.buildModelPicker()
 		return m, nil
@@ -839,12 +844,21 @@ func (m *wizardModel) pickerKey(p *picker.Picker, k tea.KeyPressMsg) (tea.Cmd, b
 	return nil, !p.Key(s) && (s == "enter" || s == "space")
 }
 
+// takeWarnings keeps what the client of the latest request had to say. The
+// card has no toasts, so a line under the step says it.
+func (m *wizardModel) takeWarnings() {
+	if w := client.TakeWarnings(); len(w) > 0 {
+		m.warnings = w
+	}
+}
+
 // --- async command builders ---
 
 func (m *wizardModel) probeStores() tea.Cmd {
 	pr := m.prober()
 	ctx := m.ctx
 	m.attempt++
+	m.warnings = nil
 	attempt := m.attempt
 	return func() tea.Msg {
 		stores, err := pr.stores(ctx)

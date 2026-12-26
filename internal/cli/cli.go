@@ -38,6 +38,9 @@ type CLI struct {
 	YAML bool
 	// Quiet suppresses incidental success/info output.
 	Quiet bool
+	// ThemeWarning says that the config names a theme there is none of. Only a
+	// full-screen program shows it.
+	ThemeWarning string
 	// Agent is the resolved agent-mode decision (set in PersistentPreRunE).
 	Agent agentmode.State
 	// NoInput prevents prompts and the interactive TUI.

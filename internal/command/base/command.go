@@ -418,6 +418,10 @@ func (c *Command) applyEnvironment() error {
 		return nil
 	}
 	name := a.Config.Theme
+	c.cli.ThemeWarning = ""
+	if name != "" && !style.SetTheme(name) {
+		c.cli.ThemeWarning = fmt.Sprintf("unknown theme %q in the config (available: %s)", name, themeList())
+	}
 	if name == "" || !style.SetTheme(name) {
 		style.SetTheme(theme.Default().Name)
 	}

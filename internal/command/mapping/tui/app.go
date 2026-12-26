@@ -10,9 +10,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/sergiught/openfga-cli/internal/client"
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 // App is the program: the start screen, then the workspace.
@@ -103,10 +105,30 @@ func (a *App) Init() tea.Cmd {
 	return a.start.Init()
 }
 
-// Update gives every message to the screen that is up. The workspace's command
-// goes back untouched: tea.ExecProcess (the editor) and tea.Quit only work as
-// the program receives them.
+// Update gives every message to the screen that is up, then shows the warnings
+// held for the program. With none to show, the screen's command goes back
+// untouched: tea.ExecProcess (the editor) and tea.Quit only work as the program
+// receives them.
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	model, cmd := a.update(msg)
+	warnings := client.TakeWarnings()
+	if len(warnings) == 0 {
+		return model, cmd
+	}
+	cmds := []tea.Cmd{cmd}
+	for _, w := range warnings {
+		var toasts *toast.Model
+		if a.ws != nil {
+			toasts = &a.ws.toasts
+		} else {
+			toasts = &a.start.toasts
+		}
+		cmds = append(cmds, toasts.Push(toast.Error, style.SanitizeTerminal(w)))
+	}
+	return model, tea.Batch(cmds...)
+}
+
+func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m, ok := msg.(tea.WindowSizeMsg); ok {
 		a.width, a.height = m.Width, m.Height
 	}

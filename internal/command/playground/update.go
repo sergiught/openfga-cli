@@ -75,6 +75,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !ok {
 		return nm, cmd
 	}
+	cmd = m2.toastHeld(cmd)
 	// A sidebar over the content closes once something is chosen.
 	if m2.focus != shell.FocusSidebar {
 		m2.closeSidebarOver()

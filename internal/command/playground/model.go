@@ -1041,6 +1041,7 @@ func isForbiddenErr(err error) bool {
 
 // Run launches the playground.
 func Run(ctx context.Context, cli *cli.CLI) error {
+	defer cli.HoldWarnings()()
 	appearance.Detect(cli)
 	motion.Auto(style.Active.Name, cli.Config.MotionMode())
 	r, err := cli.Resolve()
@@ -1110,6 +1111,7 @@ func needsGlyphHint(parsed, resolved icons.Mode) bool {
 }
 
 func launch(ctx context.Context, cli *cli.CLI, m Model, rec *apilog.Recorder) error {
+	defer cli.HoldWarnings()()
 	m.recorder = rec
 	mode := icons.Parse(cli.Config.IconsMode())
 	icons.Apply(mode)

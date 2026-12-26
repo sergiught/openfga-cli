@@ -41,6 +41,8 @@ func (c *Command) runWorkspace(cmd *cobra.Command, args []string) error {
 	appearance.Detect(c.cli)
 	icons.Apply(icons.Parse(c.cli.Config.IconsMode()))
 
+	// Before the options: the Apply pane's client is built with them.
+	defer c.cli.HoldWarnings()()
 	opts := c.workspaceOptions(cmd, args)
 	app, err := tui.NewApp(cmd.Context(), opts)
 	if err != nil {
