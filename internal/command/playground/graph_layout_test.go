@@ -15,6 +15,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/motion"
 )
 
 // chainGraph is n types, each the parent of the next.
@@ -127,8 +128,12 @@ func TestDoubleClickOpensACard(t *testing.T) {
 
 // Run with -race: the palette previews themes while a layout is being made.
 func TestThemeMayChangeWhileALargeModelIsLaidOut(t *testing.T) {
-	theme := style.Active.Name
-	t.Cleanup(func() { style.SetTheme(theme) })
+	theme, moving := style.Active.Name, motion.Enabled()
+	// applyTheme turns motion on for the theme it applies.
+	t.Cleanup(func() {
+		style.SetTheme(theme)
+		motion.Enable(moving)
+	})
 	for view := range 2 {
 		m := loadedModel(t, chainGraph(120, "t"))
 		m.section, m.graphView = secModel, view
