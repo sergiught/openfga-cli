@@ -3,11 +3,14 @@ package playground
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
@@ -152,4 +155,74 @@ func refusedAsStale(msg tupleWrittenMsg, undo bool) string {
 		return "undo: tuple " + safeText(fga.FormatTuple(key)) + " already exists"
 	}
 	return ""
+}
+
+func noRelation(typ, relation string, has []string) string {
+	return fmt.Sprintf("%s has no relation %s, it has: %s", typ, relation, strings.Join(has, ", "))
+}
+
+// tupleMisfit is why the model can't take key, and the form field to put right,
+// or "" to send it. A graph with no types is no model to judge by.
+func (m Model) tupleMisfit(key openfga.TupleKey) (int, string) {
+	const userField, relationField, objectField = 0, 1, 2
+	if m.knownNoModel() {
+		return userField, noModelAdvice
+	}
+	if len(m.graph.Types) == 0 {
+		return 0, ""
+	}
+	typ, _, _ := strings.Cut(key.Object, ":")
+	has, err := m.graph.RelationsForObject(key.Object)
+	if err != nil {
+		return objectField, err.Error()
+	}
+	if !slices.Contains(has, key.Relation) {
+		return relationField, noRelation(typ, key.Relation, has)
+	}
+	takes := userTypes(m.graph, typ, key.Relation)
+	if len(takes) == 0 {
+		return relationField, fmt.Sprintf("%s on %s can't be written: the model works it out", key.Relation, withArticle(typ))
+	}
+	userType, id, _ := strings.Cut(key.User, ":")
+	id, userset, isSet := strings.Cut(id, "#")
+	given := userType
+	switch {
+	case isSet:
+		given += "#" + userset
+	case id == "*":
+		given += ":*"
+	}
+	if slices.Contains(takes, given) {
+		return 0, ""
+	}
+	return userField, fmt.Sprintf("%s on %s takes: %s. You typed %s.", key.Relation, withArticle(typ), strings.Join(takes, ", "), withArticle(given))
+}
+
+// userTypes is what a tuple may name as the user of typ's relation.
+func userTypes(g fga.Graph, typ, relation string) []string {
+	var out []string
+	for _, t := range g.Types {
+		if t.Name != typ {
+			continue
+		}
+		for _, r := range t.Relations {
+			if r.Name != relation {
+				continue
+			}
+			for _, e := range r.Edges {
+				if e.Kind == "direct" && !slices.Contains(out, e.Label) {
+					out = append(out, e.Label)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// withArticle puts "a" or "an" before a type's name. "u" takes "a", as in user.
+func withArticle(name string) string {
+	if name != "" && strings.ContainsRune("aeio", rune(name[0])) {
+		return "an " + name
+	}
+	return "a " + name
 }

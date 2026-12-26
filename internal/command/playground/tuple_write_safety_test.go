@@ -243,3 +243,42 @@ func TestUndoSaysTupleRestored(t *testing.T) {
 		t.Fatalf("toasts = %q", got)
 	}
 }
+
+func TestWrongTupleIsCaughtBeforeSending(t *testing.T) {
+	configtest.Isolate(t)
+	g := dslGraph(t, `type organization
+type repo
+  relations
+    define owner: [organization]
+    define can_write: owner
+`)
+	for name, tc := range map[string]struct {
+		vals []string
+		at   int
+		want string
+	}{
+		"relation":    {[]string{"organization:acme", "ownr", "repo:ofga"}, 1, "repo has no relation ownr, it has: can_write, owner"},
+		"user type":   {[]string{"user:anne", "owner", "repo:ofga"}, 0, "owner on a repo takes: organization. You typed a user."},
+		"userset":     {[]string{"organization:acme#member", "owner", "repo:ofga"}, 0, "You typed an organization#member."},
+		"object type": {[]string{"user:anne", "owner", "repos:ofga"}, 2, `type "repos" is not defined in the model`},
+		"computed":    {[]string{"user:anne", "can_write", "repo:ofga"}, 1, "can_write on a repo can't be written: the model works it out"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, _ := submit(writeForm(t, *g, tc.vals...))
+			if m.tupleMutating || m.formKind != formWriteTuple {
+				t.Fatalf("sent: mutating=%v kind=%v", m.tupleMutating, m.formKind)
+			}
+			if m.form.FocusedLabel() != []string{"User", "Relation", "Object"}[tc.at] || !strings.Contains(m.formErr, tc.want) || !strings.Contains(flat(m), "Error") {
+				t.Fatalf("focus %q, want field %d with %q:\n%s", m.form.FocusedLabel(), tc.at, tc.want, ansi.Strip(m.viewString()))
+			}
+		})
+	}
+	t.Run("no model", func(t *testing.T) {
+		m := writeForm(t, fga.Graph{}, "user:anne", "owner", "repo:ofga")
+		m.modelID, m.modelLoaded = "", true
+		m, _ = submit(m)
+		if m.tupleMutating || !strings.Contains(flat(m), "has no model") {
+			t.Fatalf("mutating=%v\n%s", m.tupleMutating, ansi.Strip(m.viewString()))
+		}
+	})
+}

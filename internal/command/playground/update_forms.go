@@ -2,7 +2,6 @@ package playground
 
 import (
 	"cmp"
-	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -185,6 +184,10 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			key, err := tupleKeyFromDraft(vals)
 			if err != nil {
 				return resume(err.Error())
+			}
+			if at, misfit := m.tupleMisfit(key); misfit != "" {
+				m.form.FocusIndex(at)
+				return resume(misfit)
 			}
 			m.tupleDraft, m.tupleDraftSection = vals, m.section
 			m.beginLoad()
@@ -566,7 +569,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return refuse(2, err.Error())
 			}
 			if !slices.Contains(has, b) {
-				return refuse(1, fmt.Sprintf("%s has no relation %s, it has: %s", typ, b, strings.Join(has, ", ")))
+				return refuse(1, noRelation(typ, b, has))
 			}
 		}
 		// list-relations tests every relation on the object's type; resolve them
