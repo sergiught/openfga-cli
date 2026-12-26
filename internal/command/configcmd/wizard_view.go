@@ -128,13 +128,29 @@ func (m *wizardModel) viewString() string {
 	// size alone, so nothing moves from one step to the next. A card taller than
 	// planned grows downwards, and its body is windowed at the bottom edge.
 	top, lead, room := m.frame(inner, mark, name)
-	buttons := lipgloss.NewStyle().Width(inner - 2).Align(lipgloss.Right).Render(widget.ButtonRow(m.buttons(), inner-2, 2))
+	bs := m.buttons()
+	row := widget.ButtonRow(bs, inner-2, 2)
+	// Closer together before they wrap, which would move them up a row.
+	if lipgloss.Height(row) > 1 {
+		if tighter := widget.ButtonRow(bs, inner-2, 1); lipgloss.Height(tighter) == 1 {
+			row = tighter
+		}
+	}
+	buttons := lipgloss.NewStyle().Width(inner - 2).Align(lipgloss.Right).Render(row)
 	room -= lipgloss.Height(buttons) - 1 // buttons that wrap take rows from the body
 	var header string
 	var rows int
+	// The buttons stay where the tallest step puts them, so a shorter one is
+	// padded out to it and a longer list is windowed to it.
+	tall := room
 	if lead != "" {
 		header = lead + head + "\n\n"
-		rows = room - strings.Count(header, "\n")
+		title := lipgloss.Height(ansi.Wrap(authTitle(config.AuthClientCredentials), inner, ""))
+		tall = min(strings.Count(lead, "\n")+2+title+tallest, room)
+		if m.height >= logoRows {
+			tall = min(tall, room-1) // the blank row under the buttons
+		}
+		rows = tall - strings.Count(header, "\n")
 	} else {
 		// With no name to keep in place, a tight card also gives up the blank
 		// row, then the title: the subtitle repeats what the body says.
@@ -148,14 +164,16 @@ func (m *wizardModel) viewString() string {
 	}
 	body := m.stepBody(inner, max(rows, 1))
 
+	body += strings.Repeat("\n", max(rows-lipgloss.Height(body), 0))
+
 	// The buttons take the row of the card's bottom padding, with a blank row
-	// above and then one below when the body leaves them over.
+	// below and then one above when the card has them to spare.
 	gap, end := "\n", ""
-	switch spare := rows - lipgloss.Height(body); {
+	switch spare := room - tall; {
 	case spare > 1:
 		gap, end = "\n\n", "\n"
 	case spare == 1:
-		gap = "\n\n"
+		end = "\n"
 	}
 	// Six columns of border and padding make the card cw + 4 wide.
 	card := shell.Card(style.Blend(style.Primary, style.BgPanel, 0.25), inner+6, 2, "\n"+header+body+gap+buttons+end)
@@ -325,7 +343,7 @@ func reasonOf(err error) string {
 func (m *wizardModel) probeBody(cw, rows int) string {
 	host := cli.RedactedURL(m.values.apiURL)
 	if !m.probed {
-		return m.spin.View() + " " + style.Value.Render(ansi.Truncate("Connecting to "+host+" …", max(cw-2, 1), "…"))
+		return m.spin.View() + " " + style.Value.Render(ansi.Truncate("Connecting to "+host+" …", max(cw-ansi.StringWidth(m.spin.View())-1, 1), "…"))
 	}
 	if m.connErr != nil {
 		return failedProbe(m.connErr, m.values.auth.Method, max(cw, 1), rows)

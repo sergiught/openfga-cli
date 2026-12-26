@@ -172,3 +172,19 @@ func TestWizardSaysAServerHasNoStores(t *testing.T) {
 		t.Fatalf("at 44x16:\n%s", view)
 	}
 }
+
+func TestWizardButtonsStayOnOneRow(t *testing.T) {
+	for _, sz := range [][2]int{{44, 16}, {60, 20}, {80, 24}, {100, 30}, {160, 50}} {
+		rows := map[int][]string{}
+		for _, s := range lookSteps() {
+			configtest.Isolate(t)
+			m := s.open(t, sz[0], sz[1])
+			m.viewString()
+			y := region(t, m, "key:esc").Y
+			rows[y] = append(rows[y], s.name)
+		}
+		if len(rows) != 1 {
+			t.Errorf("%dx%d: the buttons move: %v", sz[0], sz[1], rows)
+		}
+	}
+}
