@@ -245,7 +245,7 @@ func (m Model) graphEnterLabel() string {
 // under way is doing. Profiles and Tuple Queries have nothing to count.
 func (m Model) sectionStatus() string {
 	if m.mutationStatus != "" {
-		return m.mutationStatus
+		return safeText(m.mutationStatus)
 	}
 	// A count of none says as much as an empty body about a list never read.
 	rows := map[section]int{secStores: len(m.stores), secTuples: len(m.tuples), secChanges: len(m.changes), secAssertions: len(m.assertions)}

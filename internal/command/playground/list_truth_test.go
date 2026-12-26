@@ -246,3 +246,11 @@ func TestDeleteQuestionsNameTheStoreAndTheProfile(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteInProgressTextIsSanitized(t *testing.T) {
+	m := openStore(t, secTuples)
+	m.mutationStatus = "deleting tuple user:a\u202eb…"
+	if view := m.View().Content; strings.Contains(view, "\u202e") {
+		t.Errorf("a direction override reached the screen: %q", view)
+	}
+}

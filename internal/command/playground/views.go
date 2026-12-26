@@ -81,7 +81,7 @@ func (m Model) viewString() string {
 	}
 	// Always advertise the help overlay so every binding is discoverable.
 	acts, tail := m.footerActions()
-	st := shell.Status{Left: m.mutationStatus, Keys: tail}
+	st := shell.Status{Left: safeText(m.mutationStatus), Keys: tail}
 	dlgTitle, dlgBody := m.dialogContent()
 	// While something is being typed, a pressed hint is that key and no more.
 	if dlgBody != "" || m.editorOpen || m.filterTyping() || m.section == secQuery && m.editing {
