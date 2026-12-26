@@ -214,3 +214,16 @@ func TestAKilledSessionWhoseSaveDirectoryIsGoneStays(t *testing.T) {
 		t.Fatalf("the directory was made again: %v", err)
 	}
 }
+
+func TestAMarkerThatCouldNotBeWrittenIsTriedAgain(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "scratch")
+	d := &dirtyDatastore{marker: filepath.Join(dir, dirtyFile), saved: filepath.Join(t.TempDir(), "p.db")}
+	d.changed()
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d.changed()
+	if _, err := os.Stat(d.marker); err != nil {
+		t.Fatalf("no marker after the second change: %v", err)
+	}
+}

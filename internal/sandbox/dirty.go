@@ -25,17 +25,23 @@ type dirtyDatastore struct {
 	marker string
 	// saved is the session's save path, written into the marker.
 	saved string
-	mark  sync.Once
+	// mu is held while the marker is written, so no write returns ahead of it.
+	mu     sync.Mutex
+	marked bool
 }
 
 func (d *dirtyDatastore) changed() {
 	d.dirty.Store(true)
 	if d.marker != "" {
-		d.mark.Do(func() {
-			// Now, so that a directory found missing later really was removed.
-			_ = os.MkdirAll(filepath.Dir(d.saved), 0o700)
-			_ = os.WriteFile(d.marker, []byte(d.saved+"\n"), 0o600)
-		})
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if d.marked {
+			return
+		}
+		// Now, so that a directory found missing later really was removed.
+		_ = os.MkdirAll(filepath.Dir(d.saved), 0o700)
+		// A failed write is tried again at the next change.
+		d.marked = os.WriteFile(d.marker, []byte(d.saved+"\n"), 0o600) == nil
 	}
 }
 
