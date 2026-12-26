@@ -474,6 +474,11 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	if r.ModelID != "" {
 		opts2 = append(opts2, openfga.WithAuthorizationModelID(r.ModelID))
 	}
+	// The token request's error quotes this one the same way.
+	if a := r.Auth; (a.Method == config.AuthClientCredentials || a.Method == config.AuthPrivateKeyJWT) &&
+		apilog.UnreadableUserinfo(a.TokenURL) {
+		return nil, errors.New("invalid token URL. " + escapeHint)
+	}
 	authOpt, err := authOption(r.Auth)
 	if err != nil {
 		return nil, err
@@ -485,7 +490,7 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	// warning below would name part of one as the server. Without "://" the
 	// message further down says what to add.
 	if strings.Contains(r.APIURL, "://") && apilog.UnreadableUserinfo(r.APIURL) {
-		return nil, errors.New("invalid API URL. " + passwordEscapes)
+		return nil, errors.New("invalid API URL. " + escapeHint)
 	}
 	// A full-screen program hears it for every client it builds, so switching to
 	// such a profile says it again.
@@ -513,9 +518,9 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	return c, nil
 }
 
-// passwordEscapes says how to write an address whose password got in the way of
+// escapeHint says how to write an address whose password got in the way of
 // reading it.
-const passwordEscapes = "Write /, ?, #, @ and spaces in a password as %2F, %3F, %23, %40 and %20"
+const escapeHint = "Write /, ?, #, @ and spaces in a password as %2F, %3F, %23, %40 and %20"
 
 // httpWarnOnce guards the plaintext-credentials warning so it prints at most
 // once per process even if New is called repeatedly.

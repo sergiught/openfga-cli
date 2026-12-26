@@ -64,3 +64,18 @@ func TestAddressWithAnAtAfterTheServerIsMalformed(t *testing.T) {
 		}
 	}
 }
+
+// The token request fails with the token URL quoted in its error, on the first
+// call.
+func TestTokenURLThatMayHoldAPasswordIsLeftOut(t *testing.T) {
+	for _, method := range []string{config.AuthClientCredentials, config.AuthPrivateKeyJWT} {
+		for _, u := range []string{"https://u:PWaa/SLASH@idp", "https://u:PWaa SPACE@idp", "https://u:12/PWaa@idp", "u:PWaa@idp"} {
+			_, err := New(config.Resolved{APIURL: "https://h", Auth: config.Auth{
+				Method: method, ClientID: "id", ClientSecret: "s", PrivateKey: "-", Audience: "a", TokenURL: u,
+			}})
+			if err == nil || strings.Contains(err.Error(), "PWaa") || !strings.Contains(err.Error(), "token URL") {
+				t.Errorf("New(%s, token URL %q) error = %v, want the address refused and left out", method, u, err)
+			}
+		}
+	}
+}
