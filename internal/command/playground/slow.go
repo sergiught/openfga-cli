@@ -75,10 +75,10 @@ func (m Model) escStops() bool {
 		rows = len(m.assertions)
 	}
 	lst := m.activeList()
+	picking := m.section == secModel && m.modelPicking
+	filtering := lst != nil && (lst.SettingFilter() || lst.FilterApplied())
 	return rows == 0 && !m.dialogOpen() && !m.helpOpen && m.pal == nil && !m.editorOpen &&
-		!(m.section == secModel && m.modelPicking) &&
-		!(lst != nil && (lst.SettingFilter() || lst.FilterApplied())) &&
-		!m.panelFocused() && !m.detailShown() && m.sh.SidebarShown() != shell.SidebarOver
+		!picking && !filtering && !m.panelFocused() && !m.detailShown() && m.sh.SidebarShown() != shell.SidebarOver
 }
 
 // stopWaiting cancels the open section's load.
