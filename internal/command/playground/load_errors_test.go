@@ -77,6 +77,11 @@ func newLoadServer(t *testing.T) *loadServer {
 		case "text404":
 			http.NotFound(w, r)
 			return
+		case "json404": // another service's own 404, with no code
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"message":"Not Found"}`)
+			return
 		case "html404":
 			w.Header().Set("Content-Type", "text/html")
 			w.WriteHeader(http.StatusNotFound)
@@ -159,16 +164,19 @@ var emptyClaims = []string{"No tuples yet", "No authorization model", "No stores
 func TestAFailedLoadSaysSoInsteadOfLookingEmpty(t *testing.T) {
 	const signIn = "Check this profile's sign-in: press 1, then e"
 	const url = "Is the API URL right? Press 1, then e"
+	const notOpenFGA = "This address does not look like an OpenFGA API"
 	s := newLoadServer(t)
 	for _, tc := range []struct{ mode, reason, advice, pill string }{
 		{"401", "bad token", signIn, "access refused"},
 		{"403", "not yours", signIn, "access refused"},
 		{"500", "The server failed. r tries again; details in 9 API Logs.", "", "server error"},
 		{"400", "bad filter", "", "connected"},
-		{"text404", "The server answered 404 Not Found", "Is the API URL right? Press 1, then e", "server error"},
+		// OpenFGA always sends a code with its 404.
+		{"text404", notOpenFGA, url, "server error"},
+		{"json404", notOpenFGA, url, "server error"},
 		{"400bare", "The server answered 400 Bad Request", "", "server error"},
 		{"html", "The reply is not JSON", url, "server error"},
-		{"html404", "The server answered 404 Not Found", url, "server error"},
+		{"html404", notOpenFGA, url, "server error"},
 	} {
 		for _, sc := range loadedSections {
 			if tc.mode == "403" && sc.sec == secStores {
@@ -178,12 +186,7 @@ func TestAFailedLoadSaysSoInsteadOfLookingEmpty(t *testing.T) {
 				s.mode.Store(tc.mode)
 				m := reload(t, s.model(t, 110, 32), sc.sec)
 				got := bodyText(m)
-				reason := tc.reason
-				// No API lacks the list of stores, so its 404 names the address.
-				if sc.sec == secStores && strings.HasSuffix(tc.mode, "404") {
-					reason = "This address does not look like an OpenFGA API"
-				}
-				for _, want := range []string{"The " + sc.what + " could not be read", reason, tc.advice, "r try again"} {
+				for _, want := range []string{"The " + sc.what + " could not be read", tc.reason, tc.advice, "r try again"} {
 					if !strings.Contains(got, want) {
 						t.Errorf("want %q in: %s", want, got)
 					}

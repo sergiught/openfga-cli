@@ -129,14 +129,15 @@ func reachedServer(err error) bool {
 // cutShort reports an answer whose connection closed in the middle of it.
 func cutShort(err error) bool { return errors.Is(err, io.ErrUnexpectedEOF) }
 
-// notAPI reports a 404 that says the address is wrong: no OpenFGA API lacks the
-// list of stores, or calls one of its own endpoints undefined.
+// notAPI reports a 404 that says the address is wrong: OpenFGA always sends a
+// code with one, and no OpenFGA API lacks the list of stores or calls one of
+// its own endpoints undefined.
 func notAPI(err error) bool {
 	var apiErr *openfga.ErrorResponse
 	if !errors.As(err, &apiErr) || apiErr.StatusCode() != http.StatusNotFound {
 		return false
 	}
-	if apiErr.Code == "undefined_endpoint" {
+	if apiErr.Code == "" || apiErr.Code == "undefined_endpoint" {
 		return true
 	}
 	r := apiErr.Response
