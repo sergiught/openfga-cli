@@ -203,7 +203,11 @@ func (m *Model) replaceStoreState(storeID, storeName, modelID string) {
 	m.cancelChangesLoad()
 	m.queryStop()
 	m.dropObjectTuples()
-	m.storeState = storeState{storeID: storeID, storeName: storeName, modelID: modelID}
+	var asked *queryResultMsg
+	if m.formKind == formWriteAssertion {
+		asked = m.assertOf // the open form keeps its title and words
+	}
+	m.storeState = storeState{storeID: storeID, storeName: storeName, modelID: modelID, assertOf: asked}
 	m.setResult(queryResultMsg{}) // no layout of the old answer is used again
 	// A "/" find belongs to the rows it was typed against. One still being
 	// typed stays, so that the next letters don't act as commands.

@@ -158,3 +158,19 @@ func TestSaveFormSaysAConditionWouldBeDropped(t *testing.T) {
 	assert.Contains(t, unboxed(plainView(m)), "Saving drops the condition office_hours")
 	assert.Zero(t, s.puts())
 }
+
+func TestSaveFormKeepsItsWordsWhenTheStoreGoes(t *testing.T) {
+	s := newSaveServer(t)
+	m := openSave(t, answeredCheck(t, s.screen(t)))
+	m.replaceStoreState("", "", "")
+	view := unboxed(plainView(m))
+	assert.Contains(t, view, "Save as an assertion")
+	assert.Contains(t, view, "The answer was denied.")
+	tm, _ := m.Update(key("ctrl+s"))
+	m = tm.(Model)
+	assert.Equal(t, formWriteAssertion, m.formKind)
+	assert.Contains(t, strings.ToLower(unboxed(plainView(m))), m.noStoreReason())
+	m = pump(t, m, key("esc")).(Model)
+	assert.Contains(t, unboxed(plainView(m)), "Save as an assertion")
+	assert.Zero(t, s.puts())
+}
