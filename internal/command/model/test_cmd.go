@@ -570,7 +570,7 @@ func renderSlowest(w io.Writer, res *modeltest.Results, n int) {
 	}
 	_, _ = fmt.Fprintf(w, "\n%s\n", style.Faint.Render(fmt.Sprintf("%d slowest test(s):", n)))
 	for _, t := range tests[:n] {
-		_, _ = fmt.Fprintf(w, "  %s  %s\n", formatDuration(t.DurationMs), t.Name)
+		_, _ = fmt.Fprintf(w, "  %s  %s\n", formatDuration(t.DurationMs), style.SanitizeTerminal(t.Name))
 	}
 }
 
@@ -643,15 +643,15 @@ func renderFailures(w io.Writer, res *modeltest.Results, explain string) error {
 	// writeHeader prints the test name and, when present, its `description:` —
 	// authored docs that would otherwise never be shown.
 	writeHeader := func(t modeltest.TestResult) error {
-		header := t.Name
+		header := style.SanitizeTerminal(t.Name)
 		if t.File != "" && t.Line > 0 {
-			header += fmt.Sprintf(" (%s:%d)", t.File, t.Line)
+			header += fmt.Sprintf(" (%s:%d)", style.SanitizeTerminal(t.File), t.Line)
 		}
 		if _, err := fmt.Fprintf(w, "\n%s\n", style.Heading.Render(header)); err != nil {
 			return err
 		}
 		if t.Description != "" {
-			if _, err := fmt.Fprintf(w, "  %s\n", style.Faint.Render(t.Description)); err != nil {
+			if _, err := fmt.Fprintf(w, "  %s\n", style.Faint.Render(sanitizeLines(t.Description))); err != nil {
 				return err
 			}
 		}
@@ -669,7 +669,7 @@ func renderFailures(w io.Writer, res *modeltest.Results, explain string) error {
 				return err
 			}
 			printedHeader = true
-			if _, err := fmt.Fprintf(w, "  %s %s\n", style.Failure.Render(style.IconCross), style.Failure.Render("error: "+t.Error)); err != nil {
+			if _, err := fmt.Fprintf(w, "  %s %s\n", style.Failure.Render(style.IconCross), style.Failure.Render("error: "+sanitizeLines(t.Error))); err != nil {
 				return err
 			}
 		}
@@ -687,14 +687,14 @@ func renderFailures(w io.Writer, res *modeltest.Results, explain string) error {
 			if a.Passed {
 				marker = style.Success.Render(style.IconCheck)
 			}
-			if _, err := fmt.Fprintf(w, "  %s %s\n", marker, a.Subject); err != nil {
+			if _, err := fmt.Fprintf(w, "  %s %s\n", marker, style.SanitizeTerminal(a.Subject)); err != nil {
 				return err
 			}
 			if a.Explain != nil {
 				modeltest.RenderExplain(w, a)
 				continue
 			}
-			if _, err := fmt.Fprintf(w, "  expected %s, got %s\n", style.Success.Render(fmt.Sprintf("%v", a.Expected)), style.Failure.Render(fmt.Sprintf("%v", a.Got))); err != nil {
+			if _, err := fmt.Fprintf(w, "  expected %s, got %s\n", style.Success.Render(style.SanitizeTerminal(fmt.Sprintf("%v", a.Expected))), style.Failure.Render(style.SanitizeTerminal(fmt.Sprintf("%v", a.Got)))); err != nil {
 				return err
 			}
 		}
@@ -725,7 +725,7 @@ func renderCoverage(w io.Writer, cov *modeltest.Coverage, detail bool) error {
 	rows := make([][]string, 0, len(cov.Types)+1)
 	for _, tc := range cov.Types {
 		pct := modeltest.Percent(tc.Covered, tc.Total)
-		rows = append(rows, []string{tc.Type, fmt.Sprintf("%d", tc.Covered), fmt.Sprintf("%d", tc.Total), style.PercentColor(pct).Render(modeltest.FormatPercent(pct))})
+		rows = append(rows, []string{style.SanitizeTerminal(tc.Type), fmt.Sprintf("%d", tc.Covered), fmt.Sprintf("%d", tc.Total), style.PercentColor(pct).Render(modeltest.FormatPercent(pct))})
 	}
 	rows = append(rows, []string{
 		style.Bold.Render("total"),
@@ -747,9 +747,9 @@ func renderCoverage(w io.Writer, cov *modeltest.Coverage, detail bool) error {
 			if rc.Covered < rc.Total {
 				fractionStyle = style.Failure
 			}
-			line := fmt.Sprintf("  %s.%s  %s", tc.Type, rc.Relation, fractionStyle.Render(fmt.Sprintf("%d/%d", rc.Covered, rc.Total)))
+			line := fmt.Sprintf("  %s.%s  %s", style.SanitizeTerminal(tc.Type), style.SanitizeTerminal(rc.Relation), fractionStyle.Render(fmt.Sprintf("%d/%d", rc.Covered, rc.Total)))
 			if len(rc.Missed) > 0 {
-				line += "   " + style.Warn.Render("MISSED: "+strings.Join(rc.Missed, ", "))
+				line += "   " + style.Warn.Render("MISSED: "+style.SanitizeTerminal(strings.Join(rc.Missed, ", ")))
 			}
 			if _, err := fmt.Fprintln(w, line); err != nil {
 				return err
@@ -763,7 +763,7 @@ func renderCoverage(w io.Writer, cov *modeltest.Coverage, detail bool) error {
 	}
 
 	if len(cov.Unreachable) > 0 {
-		if _, err := fmt.Fprintln(w, style.Faint.Render(fmt.Sprintf("unreachable: %s", strings.Join(cov.Unreachable, ", ")))); err != nil {
+		if _, err := fmt.Fprintln(w, style.Faint.Render(fmt.Sprintf("unreachable: %s", style.SanitizeTerminal(strings.Join(cov.Unreachable, ", "))))); err != nil {
 			return err
 		}
 	}
@@ -783,7 +783,7 @@ func renderCoverage(w io.Writer, cov *modeltest.Coverage, detail bool) error {
 // whether each is covered — the actionable "did your PR add an untested branch"
 // section.
 func renderCoverageDiff(w io.Writer, d *modeltest.CoverageDiff) error {
-	if _, err := fmt.Fprintf(w, "\ncoverage diff vs %s:\n", d.Base); err != nil {
+	if _, err := fmt.Fprintf(w, "\ncoverage diff vs %s:\n", style.SanitizeTerminal(d.Base)); err != nil {
 		return err
 	}
 	if len(d.Added) == 0 {
@@ -795,7 +795,7 @@ func renderCoverageDiff(w io.Writer, d *modeltest.CoverageDiff) error {
 		if !b.Covered {
 			mark = style.Warn.Render(style.IconCircle)
 		}
-		if _, err := fmt.Fprintf(w, "  %s %s.%s  %s\n", mark, b.Type, b.Relation, b.Label); err != nil {
+		if _, err := fmt.Fprintf(w, "  %s %s.%s  %s\n", mark, style.SanitizeTerminal(b.Type), style.SanitizeTerminal(b.Relation), style.SanitizeTerminal(b.Label)); err != nil {
 			return err
 		}
 	}
@@ -816,7 +816,7 @@ func renderCoverageDetail(w io.Writer, rc modeltest.RelCov) error {
 		if b.Covered {
 			mark = style.Success.Render(style.IconCheck)
 		}
-		if _, err := fmt.Fprintf(w, "    %s %s\n", mark, b.Label); err != nil {
+		if _, err := fmt.Fprintf(w, "    %s %s\n", mark, style.SanitizeTerminal(b.Label)); err != nil {
 			return err
 		}
 	}

@@ -240,7 +240,7 @@ func RenderExplain(w io.Writer, ar AssertionResult) {
 		// Unexpected false: show every dead-ended branch, then the suggestion.
 		renderExplainTree(w, flooredRoot(ar.Explain.Tree, ar.Explain.Verdict), "", "")
 		if ar.Explain.NearestMiss != "" {
-			_, _ = fmt.Fprintf(w, "nearest miss: %s\n", ar.Explain.NearestMiss)
+			_, _ = fmt.Fprintf(w, "nearest miss: %s\n", style.SanitizeTerminal(ar.Explain.NearestMiss))
 		}
 	case kindListObjects, kindListUsers:
 		if ar.Explain.SetDiff != nil {
@@ -254,16 +254,21 @@ func RenderExplain(w io.Writer, ar AssertionResult) {
 // comma-separated "[a, b, c]", anything else (a check's bool) via fmt.Sprint.
 func formatExpectedGot(v any) string {
 	if s, ok := v.([]string); ok {
-		return "[" + strings.Join(s, ", ") + "]"
+		return "[" + joinSafe(s) + "]"
 	}
 	return fmt.Sprint(v)
+}
+
+// joinSafe lists values that came from files, made harmless for a terminal.
+func joinSafe(values []string) string {
+	return style.SanitizeTerminal(strings.Join(values, ", "))
 }
 
 // renderExplainTree writes n and its children as an indented ASCII tree,
 // prefix being the accumulated indentation and connector the "├─ "/"└─ "/""
 // glyph that leads into n.
 func renderExplainTree(w io.Writer, n *ExplainNode, prefix, connector string) {
-	_, _ = fmt.Fprintf(w, "%s%s%s [%s]", style.Faint.Render(prefix), style.Faint.Render(connector), n.Label, resultMarker(n.Result))
+	_, _ = fmt.Fprintf(w, "%s%s%s [%s]", style.Faint.Render(prefix), style.Faint.Render(connector), style.SanitizeTerminal(n.Label), resultMarker(n.Result))
 	if n.Reason != "" {
 		_, _ = fmt.Fprintf(w, "%s", style.Faint.Render(fmt.Sprintf(" — %s", n.Reason)))
 	}
@@ -340,9 +345,9 @@ func resultMarker(result bool) string {
 // -missing lines.
 func renderSetDiff(w io.Writer, sd *SetDiff) {
 	if len(sd.Unexpected) > 0 {
-		_, _ = fmt.Fprintf(w, "+unexpected: %s\n", strings.Join(sd.Unexpected, ", "))
+		_, _ = fmt.Fprintf(w, "+unexpected: %s\n", joinSafe(sd.Unexpected))
 	}
 	if len(sd.Missing) > 0 {
-		_, _ = fmt.Fprintf(w, "-missing: %s\n", strings.Join(sd.Missing, ", "))
+		_, _ = fmt.Fprintf(w, "-missing: %s\n", joinSafe(sd.Missing))
 	}
 }

@@ -106,7 +106,7 @@ func runOnceForWatch(cmd *cobra.Command, a *cli.CLI, root, path string, wsOpts m
 
 	ws, err := modeltest.LoadWorkspaceWith(path, wsOpts)
 	if err != nil {
-		_, _ = fmt.Fprintln(out, style.Failure.Render("● load workspace: "+err.Error()))
+		_, _ = fmt.Fprintln(out, style.Failure.Render("● load workspace: "+sanitizeLines(err.Error())))
 		return
 	}
 
@@ -130,7 +130,7 @@ func runOnceForWatch(cmd *cobra.Command, a *cli.CLI, root, path string, wsOpts m
 		Coverage: cfg.coverage,
 	})
 	if err != nil {
-		_, _ = fmt.Fprintln(out, style.Failure.Render("● "+err.Error()))
+		_, _ = fmt.Fprintln(out, style.Failure.Render("● "+sanitizeLines(err.Error())))
 		return
 	}
 	_ = renderTestResults(cmd, a, res, cfg.explain, cfg.coverageDetail, false)
