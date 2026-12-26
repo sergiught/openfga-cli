@@ -735,9 +735,9 @@ type workbench struct {
 	selectPath string
 	// coverageGen is the run whose coverage is to be shown when it lands.
 	coverageGen int
-	// selectTest is which test of selectPath, and explainSelected opens its
-	// explanation too.
-	selectTest      int
+	// selectName is the test of selectPath, "" for its first, and
+	// explainSelected opens its explanation.
+	selectName      string
 	explainSelected bool
 	// editorOpening is set while the way out of the editor is being said.
 	editorOpening bool
@@ -1245,7 +1245,8 @@ func (m *Model) applySandboxWorkspace() {
 	}
 	m.wb.coverage, m.wb.showCoverage, m.wb.coverageErr = nil, false, ""
 	m.wb.covScroll = 0
-	m.wb.savedPath, m.wb.selectPath = "", ""
+	m.wb.savedPath = ""
+	m.forgetSelect()
 	m.wb.running = false
 	m.wb.runGen++
 }

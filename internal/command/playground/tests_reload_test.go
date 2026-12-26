@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -429,5 +430,33 @@ func TestAClickRunsOnlyThatFile(t *testing.T) {
 	_, done := clickRuns(t, m, "stranger-denied")
 	if r := done.results.Tests; done.err != nil || len(r) != 2 {
 		t.Fatalf("want the two tests of documents, got %v %+v", done.err, r)
+	}
+}
+
+// The test that was clicked is remembered by its name, and forgotten when the
+// run fails.
+func TestTheClickedTestIsFollowedByName(t *testing.T) {
+	root := copyDocsWorkspace(t)
+	m := sized(t, seedWorkbenchModel(t, root), 150, 42)
+	m.section, m.focus = secTestResults, shell.FocusPanel
+	clicked, done := clickRuns(t, m, "stranger-denied")
+
+	failed := done
+	failed.err = errors.New("no engine")
+	if got := feed(t, clicked, failed); got.wb.selectPath != "" || got.wb.explainSelected {
+		t.Fatalf("a failed run keeps the click: %q", got.wb.selectPath)
+	}
+
+	// The file gains a test above the clicked one before the run reads it.
+	path := filepath.Join(root, "tests", "documents.test.yaml")
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, strings.Replace(string(body), "tests:\n", "tests:\n  - name: newcomer\n    check:\n      - user: user:anne\n        object: document:1\n        assertions: {viewer: false}\n", 1))
+	clicked, done = clickRuns(t, m, "stranger-denied")
+	got := feed(t, clicked, done)
+	if _, name := got.selectedTest(); name != "documents/stranger-denied" {
+		t.Fatalf("selected %q", name)
 	}
 }

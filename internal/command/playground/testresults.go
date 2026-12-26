@@ -294,29 +294,38 @@ func (m Model) tryTest(arg string) (tea.Model, tea.Cmd) {
 	f, t, _ := strings.Cut(arg, ".")
 	file, _ := strconv.Atoi(f)
 	test, _ := strconv.Atoi(t)
-	if m.wb.running || file >= len(m.wb.files) {
+	if m.wb.running || file >= len(m.wb.files) || test >= len(m.wb.files[file].Tests) {
 		return m, nil
 	}
 	m.focus, m.panelFocus = shell.FocusPanel, false
-	path := m.wb.files[file].Path
+	path, name := m.wb.files[file].Path, m.wb.files[file].Tests[test].Name
 	nm, cmd := m.runSuite(wbFileStem(m.wb.workspace, m.wb.files[file]) + "/**")
 	ran := nm.(Model)
-	ran.wb.selectPath, ran.wb.selectTest, ran.wb.explainSelected = path, test, true
+	ran.wb.selectPath, ran.wb.selectName, ran.wb.explainSelected = path, name, true
 	return ran, cmd
+}
+
+// forgetSelect drops the test that was to be selected once it had run.
+func (m *Model) forgetSelect() {
+	m.wb.selectPath, m.wb.selectName, m.wb.explainSelected = "", "", false
 }
 
 // selectNewTest moves the selection to the test that was asked for: the first of
 // a file that was just made, or the one that was pressed.
 func (m *Model) selectNewTest() {
-	path, test, explain := m.wb.selectPath, m.wb.selectTest, m.wb.explainSelected
-	m.wb.selectPath, m.wb.selectTest, m.wb.explainSelected = "", 0, false
+	path, name, explain := m.wb.selectPath, m.wb.selectName, m.wb.explainSelected
+	m.forgetSelect()
 	if path == "" {
 		return
 	}
 	delete(m.wb.collapsed, path)
 	nodes := m.wbVisibleNodesIdx(m.wbResultsByStem())
 	for i, n := range nodes {
-		if n.kind == wbNodeTest && n.testIdx == test && m.wb.files[n.fileIdx].Path == path {
+		tf := m.wb.files[n.fileIdx]
+		if n.kind != wbNodeTest || tf.Path != path {
+			continue
+		}
+		if name == "" || m.wbFileTests(tf)[n.testIdx].Name == wbFileStem(m.wb.workspace, tf)+"/"+name {
 			m.wb.treeSel, m.treeView().sel = i, i
 			if explain {
 				m.wb.showCoverage, m.wb.verbose = false, true
