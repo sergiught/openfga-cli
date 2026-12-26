@@ -129,9 +129,9 @@ func formatContextJSON(m map[string]any) string {
 	return string(b)
 }
 
-var errContextualShape = errors.New("Write it as: user relation object, e.g. user:anne member team:eng")
+var errContextualShape = errors.New("Write it as: user relation object, e.g. user:anne member team:eng") //nolint:staticcheck // drawn on screen as it stands
 
-var errContextWithoutCondition = errors.New("This context needs a condition: pick one, or empty the context")
+var errContextWithoutCondition = errors.New("This context needs a condition: pick one, or empty the context") //nolint:staticcheck // drawn on screen as it stands
 
 // parseCondition builds a tuple's ABAC condition from a name and optional JSON
 // context. No name and no context yields nil (an unconditioned tuple). A

@@ -89,7 +89,7 @@ func vJSON(s string) error {
 			break
 		}
 	}
-	return fmt.Errorf("Not valid JSON at character %d: %s", at, why)
+	return fmt.Errorf("Not valid JSON at character %d: %s", at, why) //nolint:staticcheck // drawn on screen as it stands
 }
 
 // vContextualTuples flags a contextual-tuples list the query would refuse, with
