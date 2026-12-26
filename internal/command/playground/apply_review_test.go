@@ -503,3 +503,27 @@ func TestLateAssertionsLeaveTheFocusOnItsButton(t *testing.T) {
 		})
 	}
 }
+
+// The box only ticks: unlike a button that answers, it leaves the focus where it
+// was, by mouse as by key.
+func TestTickingTheCopyBoxLeavesTheFocus(t *testing.T) {
+	m := optWriting(t, true)
+	for _, toggled := range []Model{press(t, m, "c"), clickID(t, m, "type:c")} {
+		assert.Equal(t, "Write [ ] Copy 1 assertion [Cancel]", buttons(toggled))
+	}
+	box := press(t, press(t, m, "tab"), "tab")
+	require.Equal(t, "Write [[x] Copy 1 assertion] Cancel", buttons(box))
+	for _, k := range []string{"space", "enter", "c"} {
+		assert.Equal(t, "Write [[ ] Copy 1 assertion] Cancel", buttons(press(t, box, k)), "%s", k)
+	}
+
+	r := editing(t, 100, 30, nil, []openfga.Assertion{asks("viewer")})
+	r, _ = save(t, r, reviewOld+"# a comment\n")
+	require.Equal(t, "[x] Copy 1 assertion Apply Back", buttons(r))
+	apply := press(t, r, "tab")
+	apply = press(t, apply, "tab")
+	require.Equal(t, "[x] Copy 1 assertion [Apply] Back", buttons(apply))
+	for _, toggled := range []Model{press(t, apply, "c"), clickID(t, apply, "type:c")} {
+		assert.Equal(t, "[ ] Copy 1 assertion [Apply] Back", buttons(toggled))
+	}
+}

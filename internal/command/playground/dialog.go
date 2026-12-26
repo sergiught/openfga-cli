@@ -256,6 +256,9 @@ func (m *Model) buttonKey(msg tea.KeyPressMsg) (tea.KeyPressMsg, tea.Cmd, bool) 
 			return msg, nil, true
 		}
 		key := strings.TrimPrefix(bs[at].ID, "type:")
+		if key == copyKey {
+			return keyMsg(key), nil, false
+		}
 		return keyMsg(key), m.toContent(), false
 	case "esc", "ctrl+s":
 		if !m.asks() {
@@ -263,14 +266,14 @@ func (m *Model) buttonKey(msg tea.KeyPressMsg) (tea.KeyPressMsg, tea.Cmd, bool) 
 		}
 	default:
 		// On a button nothing is typed and no field is walked. A picker's list
-		// still answers, and a long question still scrolls.
+		// still answers, a long question still scrolls, and the box still ticks.
 		picker := kind == "models" || kind == "history"
 		if picker && msg.Text != "" { // typing is for the list and its filter
 			return msg, m.toContent(), false
 		}
-		scrolls := kind == "confirm" && slices.Contains(scrollKeys, k) ||
-			kind == "review" && (slices.Contains(scrollKeys, k) || k == "ctrl+d" || k == "ctrl+u")
-		if at >= 0 && !m.asks() && !scrolls && !picker {
+		answers := kind == "confirm" && slices.Contains(scrollKeys, k) ||
+			kind == "review" && (slices.Contains(scrollKeys, k) || k == "ctrl+d" || k == "ctrl+u" || k == copyKey)
+		if at >= 0 && !m.asks() && !answers && !picker {
 			return msg, nil, true
 		}
 	}
@@ -279,11 +282,15 @@ func (m *Model) buttonKey(msg tea.KeyPressMsg) (tea.KeyPressMsg, tea.Cmd, bool) 
 
 var scrollKeys = []string{"up", "down", "pgup", "pgdown", "home", "end"}
 
+// copyKey ticks the box that copies the assertions.
+const copyKey = "c"
+
 // pressButton is a press on a dialog's button or hint: its key, whatever has
 // the focus.
 func (m Model) pressButton(key string) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
-	if !slices.Contains(scrollKeys, key) { // scrolling leaves the focus
+	// Scrolling and ticking answer nothing, so they leave the focus.
+	if !slices.Contains(scrollKeys, key) && key != copyKey {
 		cmd = m.toContent()
 	}
 	nm, sent := m.sendKey(key)

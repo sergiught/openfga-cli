@@ -16,6 +16,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/config"
@@ -256,9 +257,16 @@ func walkStates(t *testing.T) map[string]walkState {
 		}),
 
 		// Optimizer and Benchmark
-		"review":            on(walkData, secModel, withDSL(reference), keys("o")),
-		"review accepted":   on(walkData, secModel, withDSL(reference), keys("o", "space")),
-		"write dialog":      on(walkData, secModel, withDSL(reference), keys("o", "a", "w")),
+		"review":          on(walkData, secModel, withDSL(reference), keys("o")),
+		"review accepted": on(walkData, secModel, withDSL(reference), keys("o", "space")),
+		"write dialog":    on(walkData, secModel, withDSL(reference), keys("o", "a", "w")),
+		// The new model keeps what the assertions ask of, so they can be copied.
+		"apply review": on(walkData, secModel, keys("e"), func(t *testing.T, m Model) Model {
+			m.editor.SetValue(reviewOld)
+			m = press(t, m, "ctrl+s")
+			require.Contains(t, buttons(m), "Copy 2 assertions")
+			return m
+		}),
 		"benchmark idle":    on(walkData, secModel, withDSL(reference), keys("B", "esc")),
 		"benchmark running": on(walkData, secModel, withDSL(reference), keys("B")),
 		"benchmark result": on(walkData, secModel, withDSL(reference), keys("B"), func(t *testing.T, m Model) Model {
