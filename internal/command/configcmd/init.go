@@ -76,21 +76,26 @@ func NewInit(c *cli.CLI) *cobra.Command {
 				token = strings.TrimSpace(string(b))
 			}
 			var final wizardValues
+			var wizard *wizardModel
+			// init replaces a file that could not be read; say so once it has.
+			unreadable := c.Config.LoadErr() != nil
 			if wizardEligible(cmd, c, tokenStdin) {
 				// Interactive terminal: run the guided tour. It collects the API
 				// URL, full auth, and an optional store/model, testing the
 				// connection live. Cancelling leaves the config untouched.
 				seed := seedFor(c, name, apiURL, storeID, modelID)
 				seed.overwrite = needsOverwriteConfirm
-				vals, err := runInitWizard(cmd, c, seed)
+				var err error
+				wizard, err = runInitWizard(cmd, c, seed, func(v wizardValues) error {
+					return saveInit(cmd, c, name, v)
+				})
 				if err != nil {
 					return err
 				}
-				if vals == nil {
+				if wizard == nil {
 					output.Infof(cmd.ErrOrStderr(), "setup cancelled; no changes made")
 					return nil
 				}
-				final = *vals
 			} else {
 				// Non-interactive (CI, pipes, --no-input): fall back to flags and
 				// defaults, prompting only where a TTY still allows it.
@@ -148,8 +153,17 @@ func NewInit(c *cli.CLI) *cobra.Command {
 				}
 			}
 
-			if err := saveInit(cmd, c, name, final); err != nil {
-				return err
+			// The wizard saves while it is open.
+			if wizard == nil {
+				if err := saveInit(cmd, c, name, final); err != nil {
+					return err
+				}
+			}
+			if unreadable {
+				output.Infof(cmd.ErrOrStderr(), "replaced unreadable config")
+			}
+			if wizard != nil && wizard.after != nil {
+				return wizard.after
 			}
 
 			if c.JSON || c.YAML {
@@ -228,6 +242,11 @@ func commandSignIn(auth config.Auth, passed config.Overrides) (config.Auth, erro
 	return r.Auth, err
 }
 
+// savedError is a failure met after the profile was written.
+type savedError struct{ error }
+
+func (e savedError) Unwrap() error { return e.error }
+
 // saveInit writes the profile init arrived at and makes it active. Headers are
 // never asked about, so an existing profile's stay while its API URL does.
 func saveInit(cmd *cobra.Command, c *cli.CLI, name string, v wizardValues) error {
@@ -244,7 +263,6 @@ func saveInit(cmd *cobra.Command, c *cli.CLI, name string, v wizardValues) error
 	// command already warned about the load error itself; just note that
 	// init is replacing it.
 	if c.Config.LoadErr() != nil {
-		output.Infof(cmd.ErrOrStderr(), "replacing unreadable config")
 		c.Config.ClearLoadErr()
 	}
 
@@ -265,8 +283,9 @@ func saveInit(cmd *cobra.Command, c *cli.CLI, name string, v wizardValues) error
 				_ = c.Config.Remove(name)
 			}
 			c.Config.Active = previousActive
+			return err
 		}
-		return err
+		return savedError{err}
 	}
 	return nil
 }
@@ -290,11 +309,13 @@ func wizardEligible(cmd *cobra.Command, c *cli.CLI, tokenStdin bool) bool {
 	return term.IsTerminal(os.Stdout.Fd())
 }
 
-// runInitWizard launches the tour and returns the collected values, or nil if
-// the user cancelled (esc/ctrl+c) without reaching the final save.
-func runInitWizard(cmd *cobra.Command, c *cli.CLI, seed wizardSeed) (*wizardValues, error) {
+// runInitWizard launches the tour, which writes the profile with save. It
+// returns the finished wizard, or nil if the user cancelled (esc/ctrl+c)
+// without reaching the final save.
+func runInitWizard(cmd *cobra.Command, c *cli.CLI, seed wizardSeed, save func(wizardValues) error) (*wizardModel, error) {
 	appearance.Detect(c)
 	m := newWizard(cmd.Context(), c.RequestTimeout, seed)
+	m.save = save
 	final, err := tea.NewProgram(m, tea.WithContext(cmd.Context()), tea.WithFilter(hit.Filter)).Run()
 	if err != nil {
 		return nil, err
@@ -303,5 +324,5 @@ func runInitWizard(cmd *cobra.Command, c *cli.CLI, seed wizardSeed) (*wizardValu
 	if !ok || fm.cancelled || !fm.done {
 		return nil, nil
 	}
-	return &fm.values, nil
+	return fm, nil
 }

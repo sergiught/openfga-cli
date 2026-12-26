@@ -211,6 +211,16 @@ type wizardModel struct {
 	asking bool
 	leave  bool
 
+	// save writes the profile. The wizard stays open until it has, so a refusal
+	// costs no answers. saveErr is the last one, spare moves the focus among the
+	// buttons offered for it, and after is a failure met once the file was written.
+	save    func(wizardValues) error
+	saveErr error
+	spare   bool // "Save all but the secret" has the focus
+	after   error
+	// withheld is the secret left out of the file, "" when there is none.
+	withheld string
+
 	// outcome
 	done      bool
 	cancelled bool
@@ -347,6 +357,8 @@ var pressKeys = map[string]tea.KeyPressMsg{
 	"enter":  {Code: tea.KeyEnter},
 	"esc":    {Code: tea.KeyEsc},
 	"tab":    {Code: tea.KeyTab},
+	"s":      {Code: 's', Text: "s"},
+	"t":      {Code: 't', Text: "t"},
 	"ctrl+s": {Code: 's', Mod: tea.ModCtrl},
 	"/":      {Code: '/', Text: "/"},
 	"y":      {Code: 'y', Text: "y"},
@@ -363,7 +375,7 @@ func (m *wizardModel) click(x, y int) tea.Cmd {
 	h, ok := m.hits.Press(x, y)
 	// The rest of a double click must not act on the screen the first press
 	// brought up, where the same ID may stand again.
-	if m.guard.Stray(x, y, fmt.Sprint(m.step, m.asking, m.filtered(), h.ID), time.Now()) {
+	if m.guard.Stray(x, y, fmt.Sprint(m.step, m.asking, m.saveErr != nil, m.filtered(), h.ID), time.Now()) {
 		return nil
 	}
 	if !ok {
@@ -464,6 +476,9 @@ func (m *wizardModel) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.asking {
 		return m, m.answer(k.String())
 	}
+	if m.saveErr != nil {
+		return m, m.afterRefusal(k.String())
+	}
 	switch k.String() {
 	case "esc":
 		if m.filtered() {
@@ -525,8 +540,7 @@ func (m *wizardModel) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if m.row != rowSave {
 				return m, m.openRow()
 			}
-			m.done = true
-			return m, tea.Quit
+			return m, m.commit(m.values)
 		}
 	}
 	return m, nil

@@ -1,0 +1,113 @@
+package configcmd
+
+import (
+	"io"
+	"os"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/log/v2"
+
+	"github.com/spf13/cobra"
+	"github.com/zalando/go-keyring"
+
+	"github.com/sergiught/openfga-cli/internal/cli"
+	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/configtest"
+)
+
+// typedSecret is a new profile's Review after a client secret was typed, saving
+// as init does.
+func typedSecret(t *testing.T, keyringErr error) (*wizardModel, string) {
+	t.Helper()
+	keyring.MockInitWithError(keyringErr)
+	t.Cleanup(keyring.MockInit)
+	path := configtest.Isolate(t)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := cli.New(log.New(io.Discard), cfg, "test")
+	m := newTestWizard(&fakeProber{})
+	m.save = func(v wizardValues) error { return saveInit(&cobra.Command{}, c, "default", v) }
+	m.values = wizardValues{apiURL: serverA, storeID: "01S1", auth: config.Auth{
+		Method: config.AuthClientCredentials, ClientID: "cid", ClientSecret: "s3cret-typed",
+		TokenURL: "https://issuer.example/token",
+	}}
+	m.step, m.row = stepReview, rowSave
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	return m, path
+}
+
+func TestWizardStaysOpenWithoutAKeyring(t *testing.T) {
+	m, path := typedSecret(t, io.ErrClosedPipe)
+	_, cmd := m.Update(key("enter"))
+	if m.done || cmd != nil {
+		t.Fatal("the wizard closed although nothing was saved")
+	}
+	view := strings.Join(strings.Fields(strings.ReplaceAll(drawn(m), "│", "")), " ")
+	for _, want := range []string{
+		"Not saved", "There is no OS keyring here to keep the client secret",
+		"--auth-client-secret-file FILE", "OPENFGA_CLIENT_SECRET",
+		"Save all but the secret", "Try again",
+	} {
+		if !strings.Contains(view, want) {
+			t.Errorf("no %q:\n%s", want, drawn(m))
+		}
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("a config file was written")
+	}
+
+	// Enter tries again, and fails the same way.
+	m.Update(key("enter"))
+	if m.done || !strings.Contains(drawn(m), "Save all but the secret") {
+		t.Fatalf("after trying again:\n%s", drawn(m))
+	}
+
+	// esc goes back to Review with every answer.
+	m.Update(key("esc"))
+	if view := drawn(m); !strings.Contains(view, serverA) || !strings.Contains(view, "01S1") {
+		t.Fatalf("answers lost:\n%s", view)
+	}
+}
+
+func TestWizardSavesAllButTheSecret(t *testing.T) {
+	m, path := typedSecret(t, io.ErrClosedPipe)
+	m.Update(key("enter"))
+	press(t, m, "key:s")
+	if !m.done {
+		t.Fatalf("not saved:\n%s", drawn(m))
+	}
+	file, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{serverA, "01S1", "cid", "https://issuer.example/token"} {
+		if !strings.Contains(string(file), want) {
+			t.Errorf("no %q in the file:\n%s", want, file)
+		}
+	}
+	if strings.Contains(string(file), "s3cret") {
+		t.Fatalf("the secret is in the file:\n%s", file)
+	}
+	if m.withheld != "client_secret" {
+		t.Fatalf("withheld = %q", m.withheld)
+	}
+}
+
+func TestWizardSaveFailureFitsTheSmallestTerminal(t *testing.T) {
+	m, _ := typedSecret(t, io.ErrClosedPipe)
+	m.Update(tea.WindowSizeMsg{Width: 44, Height: 16})
+	m.Update(key("enter"))
+	view := drawn(m)
+	if n := len(strings.Split(view, "\n")); n != 16 {
+		t.Fatalf("%d rows:\n%s", n, view)
+	}
+	for _, want := range []string{"--auth-client-secret-file", "OPENFGA_CLIENT_SECRET", "all but the secret", "Try again"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("no %q:\n%s", want, view)
+		}
+	}
+}

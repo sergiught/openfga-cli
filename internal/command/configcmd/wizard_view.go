@@ -56,6 +56,9 @@ func (m *wizardModel) info() stepInfo {
 		if m.asking {
 			return stepInfo{5, "Review", "Leave without saving?"}
 		}
+		if m.saveErr != nil {
+			return stepInfo{5, "Review", "Not saved yet."}
+		}
 		return stepInfo{5, "Review", "Save this profile?"}
 	}
 	return stepInfo{}
@@ -125,6 +128,8 @@ func (m *wizardModel) viewString() string {
 	// size alone, so nothing moves from one step to the next. A card taller than
 	// planned grows downwards, and its body is windowed at the bottom edge.
 	top, lead, room := m.frame(inner, mark, name)
+	buttons := lipgloss.NewStyle().Width(inner - 2).Align(lipgloss.Right).Render(widget.ButtonRow(m.buttons(), inner-2, 2))
+	room -= lipgloss.Height(buttons) - 1 // buttons that wrap take rows from the body
 	var header string
 	var rows int
 	if lead != "" {
@@ -152,7 +157,6 @@ func (m *wizardModel) viewString() string {
 	case spare == 1:
 		gap = "\n\n"
 	}
-	buttons := lipgloss.NewStyle().Width(inner - 2).Align(lipgloss.Right).Render(widget.ButtonRow(m.buttons(), inner-2, 2))
 	// Six columns of border and padding make the card cw + 4 wide.
 	card := shell.Card(style.Blend(style.Primary, style.BgPanel, 0.25), inner+6, 2, "\n"+header+body+gap+buttons+end)
 
@@ -170,6 +174,9 @@ func (m *wizardModel) buttons() []widget.Button {
 			{Label: "Stay", Key: "n", Focused: !m.leave},
 			{Label: "Leave", Key: "y", Main: true, Focused: m.leave},
 		}
+	}
+	if m.saveErr != nil {
+		return m.refusalButtons()
 	}
 	back := widget.Button{Label: "Back", Key: "esc"}
 	next := widget.Button{Label: "Next", Key: "enter", Main: true}
@@ -276,6 +283,9 @@ func (m *wizardModel) stepBody(cw, rows int) string {
 		if m.asking {
 			note := lipgloss.NewStyle().Foreground(style.Muted).Width(cw)
 			return clampRows(note.Render("Your changes to this profile are discarded."), rows)
+		}
+		if m.saveErr != nil {
+			return m.refusalBody(cw, rows)
 		}
 		return clampRows(m.reviewBody(cw), rows)
 	}
@@ -528,6 +538,9 @@ func (m *wizardModel) keys() []string {
 	}
 	if m.asking {
 		return []string{hint("y", "leave"), hint("n", "stay")}
+	}
+	if m.saveErr != nil {
+		return m.refusalKeys(hint)
 	}
 	switch m.step {
 	case stepWelcome:
