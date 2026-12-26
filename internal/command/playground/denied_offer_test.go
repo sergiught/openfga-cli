@@ -126,7 +126,6 @@ func TestTheOfferedTupleAllowsTheCheckOnARealServer(t *testing.T) {
 			require.Contains(t, offerFlat(m), offerWords+" "+tuple)
 			before := m.history
 
-			m = press(t, m, "esc")
 			m = press(t, m, "t")
 			require.Equal(t, formWriteTuple, m.formKind, seen(m))
 			assert.Equal(t, []string{"user:anne", c.offer, "document:1"}, m.form.Values()[:3])
@@ -157,7 +156,8 @@ func storedTuples(t *testing.T, m Model) int {
 }
 
 // While the question is typed the offer is a button, and esc in the form leaves
-// the answer and the typing as they were.
+// the answer as it was. A click gives the letters back to the fields; tab had
+// already left them.
 func TestTheOfferIsAButtonWhileTyping(t *testing.T) {
 	ways := map[string]func(*testing.T, Model) Model{
 		"click": func(t *testing.T, m Model) Model { return clickID(t, m, "do:action:"+writeAction) },
@@ -173,7 +173,7 @@ func TestTheOfferIsAButtonWhileTyping(t *testing.T) {
 	}
 	for name, open := range ways {
 		t.Run(name, func(t *testing.T) {
-			m := deniedAnne(t, 150, 45)
+			m := press(t, deniedAnne(t, 150, 45), "i")
 			require.True(t, m.typingInQuery())
 			assert.Contains(t, seen(m), "Write tuple")
 			was := m.result.seq
@@ -183,7 +183,7 @@ func TestTheOfferIsAButtonWhileTyping(t *testing.T) {
 			assert.Equal(t, 1, storedTuples(t, got), "written before the form was sent")
 			got = press(t, got, "esc")
 			assert.Equal(t, formNone, got.formKind)
-			assert.True(t, got.typingInQuery())
+			assert.Equal(t, name == "click", got.typingInQuery())
 			assert.Equal(t, was, got.result.seq)
 			assert.Contains(t, offerFlat(got), offerWords)
 		})
@@ -192,13 +192,12 @@ func TestTheOfferIsAButtonWhileTyping(t *testing.T) {
 
 // Without proof t is a letter like any other, and the help leaves it out.
 func TestTIsOfferedOnlyWithProof(t *testing.T) {
-	m := press(t, deniedAnne(t, 150, 45), "esc")
+	m := deniedAnne(t, 150, 45)
 	assert.Contains(t, footer(m), "t write tuple")
 	assert.Contains(t, seen(press(t, m, "?")), "write the tuple that would allow")
 
 	no := offerAsked(t, 150, 45, [3]string{"user:anne", "timed", "document:1"}, queryCtx{},
 		key3("user:bob", "writer", "document:1"))
-	no = press(t, no, "esc")
 	assert.NotContains(t, seen(no), "Write tuple")
 	assert.NotContains(t, seen(press(t, no, "?")), "write the tuple that would allow")
 	no = press(t, no, "t")
@@ -209,7 +208,7 @@ func TestTIsOfferedOnlyWithProof(t *testing.T) {
 // A tuple changed in the form is written as typed, and the question is still
 // the one asked again.
 func TestAChangedTupleStillAsksTheCheckAgain(t *testing.T) {
-	m := press(t, press(t, deniedAnne(t, 150, 45), "esc"), "t")
+	m := press(t, deniedAnne(t, 150, 45), "t")
 	m.form.SetValues([]string{"user:bob", "reader", "document:1", "", ""})
 	m = offerAnswered(t, m, "ctrl+s")
 	assert.Equal(t, 2, storedTuples(t, m))
@@ -230,7 +229,7 @@ func TestNothingAsksAgainElsewhere(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			m := press(t, press(t, deniedAnne(t, 150, 45), "esc"), "t")
+			m := press(t, deniedAnne(t, 150, 45), "t")
 			m, cmd := send(t, m, key("ctrl+s"))
 			require.NotNil(t, cmd)
 			require.True(t, m.tupleMutating)
@@ -249,7 +248,7 @@ func TestNothingAsksAgainElsewhere(t *testing.T) {
 // A refused write keeps the form and what was typed, and the check is asked
 // once the tuple is put right.
 func TestARefusedWriteKeepsTheFormAndTheQuestion(t *testing.T) {
-	m := press(t, press(t, deniedAnne(t, 150, 45), "esc"), "t")
+	m := press(t, deniedAnne(t, 150, 45), "t")
 	m.form.SetValues([]string{"user:bob", "writer", "document:1", "", ""})
 	m = pumpUntil(t, m, "the refusal", func(m Model) bool { return m.formErr != "" }, key("ctrl+s")).(Model)
 	assert.Equal(t, "user:bob", m.form.Values()[0])
@@ -304,7 +303,7 @@ func TestANameNoTupleHasStillOffersTheTuple(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m := offerAsked(t, 150, 45, c.q, queryCtx{}, c.keys...)
 			require.Contains(t, offerFlat(m), c.words+offerWords+" "+strings.Join(c.q[:], " "))
-			m = offerAnswered(t, press(t, press(t, m, "esc"), "t"), "ctrl+s")
+			m = offerAnswered(t, press(t, m, "t"), "ctrl+s")
 			assert.True(t, m.result.ok, seen(m))
 		})
 	}
@@ -344,7 +343,7 @@ func drawnOffer(t *testing.T, m Model) string {
 func TestTheDrawnScreenOffersTheWriteAtEverySize(t *testing.T) {
 	for _, size := range [][2]int{{40, 10}, {40, 12}, {40, 24}, {45, 24}, {48, 24}, {50, 24}, {52, 24}, {55, 24}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
-			typing := deniedAnne(t, size[0], size[1])
+			typing := press(t, deniedAnne(t, size[0], size[1]), "i")
 			require.True(t, typing.typingInQuery())
 			for state, m := range map[string]Model{"typing": typing, "after esc": press(t, typing, "esc")} {
 				for _, part := range []string{"user:anne", "reader", "document:1"} {
@@ -382,7 +381,7 @@ func TestTheWriteButtonTakesItsOwnRow(t *testing.T) {
 // Without the height for that row the write leaves it to the status row, and
 // the other buttons stay.
 func TestTheOtherButtonsStayWhereTheWriteHasNoRow(t *testing.T) {
-	m := deniedAnne(t, 50, 12)
+	m := press(t, deniedAnne(t, 50, 12), "i")
 	ids := regionIDs(m)
 	for _, name := range []string{whyAction, saveAction} {
 		assert.Contains(t, ids, "do:action:"+name)
@@ -400,6 +399,7 @@ func TestALongTupleIsNotCutOnAShortScreen(t *testing.T) {
 	q := [3]string{"user:anne", "reader", "document:openfga/openfga"}
 	for _, h := range []int{11, 12} {
 		m := offerAsked(t, 40, h, q, queryCtx{}, key3("user:bob", "writer", q[2]))
+		m = press(t, m, "i")
 		require.True(t, m.typingInQuery())
 		for _, m := range []Model{m, press(t, m, "esc")} {
 			for _, part := range q {

@@ -2,15 +2,17 @@ package playground
 
 import (
 	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
-// While a query is typed, Run and what can be done with a check's answer are
-// buttons that tab reaches: m.qbtn is the one that has the keys, and the fields
+// Run and what can be done with a check's answer are buttons that tab reaches:
+// m.qbtn is the one that is highlighted, with no caret drawn, and the fields
 // keep the last one used.
 
 // saveHint is the status row's word for saving where the button does not fit.
@@ -29,8 +31,9 @@ func (m Model) checkButtons() []widget.Button {
 			b := a.button()
 			if m.typingInQuery() {
 				// Its letter goes to the field now, so it is not marked as a key.
-				b.Key, b.Focused = "", m.qbtn == b.ID
+				b.Key = ""
 			}
+			b.Focused = m.onButton(b.ID)
 			out = append(out, b)
 		}
 	}
@@ -111,8 +114,11 @@ func (m Model) queryStops() []widget.Button {
 	return out
 }
 
-// buttonsKey moves between the fields and the buttons while typing, and presses
-// the focused one. It reports false for a key the fields are to have.
+// onButton is whether the button id has the keys.
+func (m Model) onButton(id string) bool { return m.qbtn == id && m.focus == shell.FocusPanel }
+
+// buttonsKey moves between the fields and the buttons, and presses the focused
+// one. It reports false for a key the fields, or else the section, are to have.
 func (m Model) buttonsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	stops := m.queryStops()
 	at := slices.IndexFunc(stops, func(b widget.Button) bool { return b.ID == m.qbtn })
@@ -134,7 +140,7 @@ func (m Model) buttonsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if next < 0 {
 			return m, nil, false
 		}
-		m.qbtn = stops[next].ID
+		m.editing, m.qbtn = false, stops[next].ID
 		m.qform.Blur()
 		return m, nil, true
 	}
@@ -151,64 +157,34 @@ func (m Model) buttonsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if d < 0 {
 			field = len(m.qform.Values()) - 1
 		}
-		m.qbtn = ""
-		return m, m.qform.FocusIndex(field), true
+		cmd := m.enterQueryEdit()
+		return m, tea.Batch(cmd, m.qform.FocusIndex(field)), true
 	case "enter", "space":
 		id := m.qbtn
-		cmd := m.toFields()
+		m.qbtn = ""
 		if at < 0 || stops[at].Disabled {
-			return m, cmd, true
+			return m, nil, true
 		}
-		var nm tea.Model
-		var sent tea.Cmd
-		switch id {
-		case "do:action:" + runAction:
-			nm, sent = m.handleQueryForm(keyMsg("ctrl+s"))
-		case "do:action:" + whyAction:
-			nm, sent = m.handleQueryForm(keyMsg("ctrl+w"))
-		case "do:action:" + writeAction:
-			nm, sent = m.writeOffered()
-		default:
-			nm, sent = m.pressOwn("action:" + saveAction)
-		}
-		return nm, tea.Batch(cmd, sent), true
-	case "pgup", "pgdown":
-		return m, nil, false
-	case "esc", "ctrl+s", "ctrl+w":
-		cmd := m.toFields()
-		nm, sent := m.handleQueryForm(msg)
-		return nm, tea.Batch(cmd, sent), true
-	}
-	if typedLetter(msg) {
-		// The context toggle takes no letters: the last text field does.
-		if n := queryFieldCount(queryModes[m.qmode]); m.qform.FocusedIndex() == n {
-			last := len(m.qform.Values()) - 1
-			if last == n { // the context is off
-				last = n - 1
-			}
-			_ = m.qform.FocusIndex(last) // typing focuses it again, with its command
-		}
-		nm, cmd := m.typeInField(msg)
+		nm, cmd := m.pressOwn(strings.TrimPrefix(id, "do:"))
+		return nm, cmd, true
+	case "esc":
+		m.qbtn = ""
+		return m, nil, true
+	case "ctrl+w":
+		nm, cmd := m.pressOwn("action:" + whyAction)
 		return nm, cmd, true
 	}
-	return m, nil, true
+	return m, nil, false
 }
 
-// leaveHiddenButton gives the keys back to the fields when the screen, at its
-// new size, no longer draws the focused button.
-func (m *Model) leaveHiddenButton() tea.Cmd {
-	if m.qbtn == "" || m.section != secQuery || !m.editing {
-		return nil
+// leaveHiddenButton frees the keys when the screen, at its new size, no longer
+// draws the focused button.
+func (m *Model) leaveHiddenButton() {
+	if m.qbtn == "" || m.section != secQuery {
+		return
 	}
 	m.viewString() // the draw says which buttons there are
-	if slices.ContainsFunc(m.queryStops(), func(b widget.Button) bool { return b.ID == m.qbtn }) {
-		return nil
+	if !slices.ContainsFunc(m.queryStops(), func(b widget.Button) bool { return b.ID == m.qbtn }) {
+		m.qbtn = ""
 	}
-	return m.toFields()
-}
-
-// toFields takes the keys back from a button to the field last used.
-func (m *Model) toFields() tea.Cmd {
-	m.qbtn = ""
-	return m.qform.FocusIndex(m.qform.FocusedIndex())
 }

@@ -30,7 +30,7 @@ func TestNoHelpHintWhereQuestionMarkIsTyped(t *testing.T) {
 		{"tuple form", secTuples, []string{"a"}, nil},
 		{"error dialog", secTuples, nil, func(m *Model) { m.formErr = "the server said no" }},
 		{"dsl editor", secModel, []string{"e"}, nil},
-		{"query editing", secQuery, []string{"enter"}, nil},
+		{"query editing", secQuery, []string{"enter", "x"}, nil},
 		{"model picker", secModel, []string{"m"}, nil},
 		{"history picker", secQuery, []string{"H"}, func(m *Model) {
 			m.history = []histEntry{{mode: "check", vals: [3]string{"user:anne", "viewer", "document:roadmap"}, ok: true}}

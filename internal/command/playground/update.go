@@ -278,7 +278,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.sh.SetSidebarMode(m.savedSidebar())
 		m.resize()
 		m.ready = true
-		return m, m.leaveHiddenButton()
+		m.leaveHiddenButton()
+		return m, nil
 
 	case tea.FocusMsg:
 		// Repaint on regaining focus so the UI self-heals after the screen was
@@ -1479,12 +1480,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.advanceTakeoverForm(msg)
 		}
 		if m.section == secQuery && m.editing {
-			var back tea.Cmd
-			if m.qbtn != "" {
-				back = m.toFields()
-			}
-			nm, cmd := m.advanceQueryForm(msg)
-			return nm, tea.Batch(back, cmd)
+			return m.advanceQueryForm(msg)
 		}
 		// A paste goes back into the field as a typed letter does.
 		if _, ok := msg.(tea.PasteMsg); ok && m.section == secQuery && m.focus == shell.FocusPanel && !m.showRes && !m.historyPicking {
@@ -1858,6 +1854,23 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		if msg.String() == "ctrl+o" && m.answerHasRequest() {
 			return openAnswerRequest(m)
 		}
+		if key := msg.String(); m.actsUntouched(key) {
+			switch key {
+			case "?":
+				m.helpOpen, m.helpScroll = true, 0
+				return m, nil
+			case "[":
+				m.cycleQueryMode(-1)
+			case "]":
+				m.cycleQueryMode(1)
+			default:
+				m, left := m.leaveTyping()
+				nm, cmd := m.openSection(section(key[0] - '1'))
+				return nm, tea.Batch(left, cmd)
+			}
+			cmd := m.enterQueryEdit()
+			return m, cmd
+		}
 		nm, cmd := m.handleQueryForm(msg)
 		if mm, ok := nm.(Model); ok {
 			mm.refreshQuerySuggestions()
@@ -1891,6 +1904,16 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	}
 
 	key := msg.String()
+	// A focused button takes the keys that move and press it. A letter is a
+	// command there, and leaves it.
+	if m.section == secQuery && m.focus == shell.FocusPanel && m.qbtn != "" && !m.showRes {
+		if nm, cmd, ok := m.buttonsKey(msg); ok {
+			return nm, cmd
+		}
+		if typedLetter(msg) && key != "?" {
+			m.qbtn = ""
+		}
+	}
 	// Keys that work in either focus mode. (Ctrl+C is handled at the top of
 	// handleKey so it can never be swallowed by an overlay.)
 	switch key {
@@ -2151,6 +2174,7 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 	// up would paint it over a focused, invisible form.
 	m.showRes = false
 	m.resFromAssert, m.resTyped, m.tryAt, m.fromTuple = false, false, 0, false
+	m.qbtn = ""
 	if to != secModel {
 		m.stopOptimizer()
 	}
@@ -2229,9 +2253,8 @@ func (m Model) handleHistoryPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 // descendSection is onEnterSection for an explicit descent from the sidebar
-// (enter, l, →, the footer "↵ open" click): Tuple Queries additionally starts
-// in its first field, ready to type. A digit/click/palette jump uses gotoSection instead and
-// lands in the panel without editing, so the next digit still navigates.
+// (enter, l, →, the footer "↵ open" click): an empty Tuple Queries also starts
+// with the caret in its first field, as openSection does.
 func (m Model) descendSection() (tea.Model, tea.Cmd) {
 	nm, cmd := m.onEnterSection()
 	if m.section != secQuery || m.focus != shell.FocusPanel {
@@ -2241,10 +2264,10 @@ func (m Model) descendSection() (tea.Model, tea.Cmd) {
 	if !ok {
 		return nm, cmd
 	}
-	// Hoisted: enterQueryEdit mutates mm through a pointer (editing, and status
+	// Hoisted: startTyping mutates mm through a pointer (editing, and status
 	// on the no-store path), and Go leaves a plain read of mm unordered
 	// against that call — see TUI-F8.
-	editCmd := mm.enterQueryEdit()
+	editCmd := mm.startTyping()
 	return mm, tea.Batch(cmd, editCmd)
 }
 

@@ -391,9 +391,9 @@ func keyFor(m Model, id string) string {
 	case id == "do:undo-tuple":
 		return "u"
 	case id == "do:mode:next" && !m.editing:
-		return "tab"
+		return "]"
 	case id == "do:mode:prev" && !m.editing:
-		return "shift+tab"
+		return "["
 	}
 	// In insert mode esc only leaves the mode: closing is the button's alone.
 	if id == "do:action:Close the editor" && m.editor.Mode() == vimedit.Insert {
@@ -420,7 +420,8 @@ func walkKey(t *testing.T, m Model, id, k string) (Model, tea.Cmd) {
 	for _, a := range m.actions() {
 		leaves = leaves || kind == "do" && action && a.name == name && a.run == nil
 	}
-	if leaves && m.pal == nil {
+	// An untouched question takes some of the keys from inside its field.
+	if leaves && m.pal == nil && !m.actsUntouched(k) {
 		m, left = m.leaveTyping()
 	}
 	// The buttons act on the panel, so a press from the sidebar enters it.

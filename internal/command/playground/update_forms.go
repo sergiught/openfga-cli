@@ -712,13 +712,14 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.qform.SetCarets(carets)
 		m.refreshQuerySuggestions()
 		send := m.sendQuery(mode, [3]string{a, b, c}, rels, qctx)
+		m.leaveFields()
 		return m, send
 	}
 	return m, cmd
 }
 
-// sendQuery starts mode's query. Whoever has the letters keeps them: a field
-// that took them away would turn the next words typed into commands.
+// sendQuery starts mode's query. Who has the letters is the caller's: the user
+// sending it frees them, asking again after a write does not.
 func (m *Model) sendQuery(mode string, vals [3]string, relations []string, qctx queryCtx) tea.Cmd {
 	m.beginLoad()
 	m.queryGen++
@@ -801,6 +802,7 @@ func (m Model) fillAndSend(mode string, values [3]string, qctx queryCtx) (tea.Mo
 	// ABAC verdict resolves the same way it did originally; dropping them would
 	// silently flip an ALLOWED result to DENIED.
 	send := m.sendQuery(mode, values, rels, qctx)
+	m.leaveFields()
 	return m, send
 }
 

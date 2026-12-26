@@ -166,6 +166,10 @@ func (m Model) pressAction(tok string) (tea.Model, tea.Cmd) {
 		}
 		m.focus = shell.FocusPanel
 	}
+	// An untouched question takes some keys from inside its field.
+	if m.actsUntouched(tok) {
+		return m.sendKey(tok)
+	}
 	before := m
 	m, left := m.leaveTyping()
 	var nm tea.Model = m

@@ -87,10 +87,11 @@ func TestModelLoadRebuildsQueryPlaceholders(t *testing.T) {
 func TestQueryBracketsTypeWhileEditing(t *testing.T) {
 	tm := queryModel(t)
 	tm, _ = tm.Update(key("i"))
+	tm, _ = tm.Update(key("x"))
 	tm, _ = tm.Update(key("["))
 	tm, _ = tm.Update(key("]"))
 	m := tm.(Model)
-	if m.qmode != 0 || m.qform.Values()[0] != "[]" {
+	if m.qmode != 0 || m.qform.Values()[0] != "x[]" {
 		t.Fatalf("brackets must type while editing: qmode=%d vals=%q", m.qmode, m.qform.Values())
 	}
 }

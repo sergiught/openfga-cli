@@ -135,7 +135,7 @@ func checkAnswered(t *testing.T, m Model) Model {
 func TestAStoreWithoutAModelIsStillAsked(t *testing.T) {
 	s := &modellessServer{}
 	m := checkAnswered(t, s.screen(t))
-	if got := bodyText(m); !strings.Contains(got, "This store has no model yet. esc, 3, then e") {
+	if got := bodyText(m); !strings.Contains(got, "This store has no model yet. 3, then e") {
 		t.Errorf("body: %s", got)
 	}
 	if n := s.checks.Load(); n != 1 {

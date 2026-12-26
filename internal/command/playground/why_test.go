@@ -329,9 +329,8 @@ func TestWhyACancelledRequestStaysCancelled(t *testing.T) {
 }
 
 func TestWhyOpensOnTheGrantingPath(t *testing.T) {
-	m := whyModel(t)
-	tm, _ := m.Update(key("esc"))
-	m, _ = send(t, tm.(Model), key("w"))
+	m := afterRun(whyModel(t))
+	m, _ = send(t, m, key("w"))
 	m, _ = send(t, m, treeReply(m))
 	if !m.showRes || !m.resPathOnly {
 		t.Fatalf("showRes=%v pathOnly=%v, want the granting path", m.showRes, m.resPathOnly)
@@ -341,8 +340,8 @@ func TestWhyOpensOnTheGrantingPath(t *testing.T) {
 	}
 
 	// A tree that waited while the form had focus opens the same way.
-	m = whyModel(t)
-	m, _ = send(t, m, key("ctrl+w"))
+	m = afterRun(whyModel(t))
+	m, _ = send(t, m, key("w"))
 	m, _ = send(t, m, key("enter"))
 	reply := treeReply(m)
 	reply.cut = true

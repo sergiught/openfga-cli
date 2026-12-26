@@ -855,12 +855,13 @@ func TestQueryDigitJumpsSectionWithoutHistory(t *testing.T) {
 func TestDigitTypesIntoQueryFormFieldWhileEditing(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("6")) // Query section
+	m = pump(t, m, key("x"))  // a question begun: digits are text
 	m = pump(t, m, key("2"))
 	mod := m.(Model)
 	if mod.section != secQuery {
 		t.Fatalf("typing a digit while editing must not jump sections; got %v", mod.section)
 	}
-	if got := mod.qform.Values()[0]; got != "2" {
+	if got := mod.qform.Values()[0]; got != "x2" {
 		t.Fatalf("digit should have been typed into the field, got %q", got)
 	}
 }

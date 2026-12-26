@@ -1,18 +1,19 @@
 package playground
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
-// Who owns the letters in Tuple Queries changes only when the user says so:
-// opening the section gives them to the fields, esc takes them back, and
-// running a query or pressing a button leaves them where they were.
+// A letter in Tuple Queries is text only while a caret is drawn in a field. In
+// every other state, on a button or on none, it is a command as elsewhere.
 
 // openSection is gotoSection for a jump the user makes into a section's panel:
-// Tuple Queries opens typing.
+// an empty Tuple Queries opens typing.
 func (m Model) openSection(to section) (tea.Model, tea.Cmd) {
 	if to != secModel && m.unwritten() > 0 { // or the question would end in gotoSection
 		return m.leaving(func(m Model) (tea.Model, tea.Cmd) { return m.openSection(to) })
@@ -22,8 +23,59 @@ func (m Model) openSection(to section) (tea.Model, tea.Cmd) {
 	if !ok || to != secQuery || mm.focus != shell.FocusPanel || mm.storeID == "" || mm.showRes {
 		return nm, cmd
 	}
-	edit := mm.enterQueryEdit()
+	edit := mm.startTyping()
 	return mm, tea.Batch(cmd, edit)
+}
+
+// startTyping puts the caret in the first field of a question nobody has begun.
+// One that is there, or its answer, is left as it was.
+func (m *Model) startTyping() tea.Cmd {
+	if m.storeID != "" {
+		if !m.freshQuestion() {
+			return nil
+		}
+		m.qform.FocusIndex(0)
+	}
+	return m.enterQueryEdit()
+}
+
+// freshQuestion is whether nothing is written, asked or answered.
+func (m Model) freshQuestion() bool {
+	return m.emptyQuestion() && !m.hasResult && m.queryPendingGen == 0
+}
+
+// emptyQuestion is whether no field holds anything. The context switch is not
+// one of them.
+func (m Model) emptyQuestion() bool {
+	if m.qform == nil { // no section has been drawn yet
+		return true
+	}
+	for i, v := range m.qform.Values() {
+		if i != queryFieldCount(queryModes[m.qmode]) && strings.TrimSpace(v) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// untouched is a caret in a part of the question with nothing typed or answered
+// yet. No question starts with a digit, "?" or a bracket, so those still act.
+func (m Model) untouched() bool {
+	return m.typingInQuery() && m.qform.FocusedIndex() < queryFieldCount(queryModes[m.qmode]) &&
+		m.emptyQuestion() && !m.answerShown() && m.queryPendingGen == 0
+}
+
+// actsUntouched is whether key is a command although a field has the caret. A
+// type of the model whose name starts with it is typed.
+func (m Model) actsUntouched(key string) bool {
+	return len(key) == 1 && strings.Contains("123456789?[]", key) && m.untouched() &&
+		!slices.ContainsFunc(m.graph.Types, func(t fga.TypeNode) bool { return strings.HasPrefix(t.Name, key) })
+}
+
+// leaveFields takes the caret, or the focused button, away.
+func (m *Model) leaveFields() {
+	m.editing, m.qbtn = false, ""
+	m.qform.Blur()
 }
 
 // typingInQuery is whether a query field has the letters.
@@ -35,7 +87,8 @@ func (m Model) typingInQuery() bool { return m.section == secQuery && m.editing 
 // gives them back (see resTyped).
 func keepTyping(before Model, nm tea.Model, cmd tea.Cmd) (tea.Model, tea.Cmd) {
 	m, ok := nm.(Model)
-	if !ok || !before.typingInQuery() || m.editing || m.section != secQuery || m.focus != shell.FocusPanel {
+	// Running a query frees the keys, whatever sent it.
+	if !ok || !before.typingInQuery() || m.editing || m.section != secQuery || m.focus != shell.FocusPanel || m.queryGen != before.queryGen {
 		return nm, cmd
 	}
 	// Help takes no typing and gives the keys back when closed.
@@ -48,20 +101,17 @@ func keepTyping(before Model, nm tea.Model, cmd tea.Cmd) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmd, edit)
 }
 
-// letGoOnceSent takes the letters from the fields again after a run started
-// from outside them: since is queryGen from before. A run that was refused
-// stays in the field at fault.
-func (m *Model) letGoOnceSent(since int) {
-	if m.queryPendingGen == 0 || m.queryGen == since {
-		return
-	}
-	m.editing = false
-	m.qform.Blur()
-}
-
-// typeInField sends a letter that is no command back into the field it came
-// from.
+// typeInField sends a letter that is no command, or backspace, back into the
+// field it came from.
 func (m Model) typeInField(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	// The context toggle takes no letters: the last text field does.
+	if n := queryFieldCount(queryModes[m.qmode]); m.qform.FocusedIndex() == n {
+		last := len(m.qform.Values()) - 1
+		if last == n { // the context is off
+			last = n - 1
+		}
+		_ = m.qform.FocusIndex(last) // entering focuses it again, with its command
+	}
 	edit := m.enterQueryEdit()
 	if !m.editing {
 		return m, edit

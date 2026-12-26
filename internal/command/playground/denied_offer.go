@@ -15,8 +15,8 @@ import (
 const writeAction = "Write the tuple that would allow it"
 
 // writeHint and writeKeyHint are the status row's words for writing where the
-// button does not fit, while the question is typed and after esc. They go first:
-// the row drops hints from its end.
+// button does not fit, while the question is typed and outside the fields. They
+// stand near the front: the row drops hints from its end.
 const (
 	writeHint    = "t write after esc"
 	writeKeyHint = "t write tuple"

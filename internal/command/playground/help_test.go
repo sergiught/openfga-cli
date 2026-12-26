@@ -199,7 +199,7 @@ func changes(t *testing.T, open walkState, size [2]int, first []string, row [2]s
 		m = nm.(Model)
 		// Only the rows about the fields put the keys into them; opening the
 		// form's section does too.
-		if row[0] != "letters" && !strings.Contains(row[1], "edit query") && !strings.HasPrefix(row[1], "open the section") &&
+		if row[0] != "letters" && !strings.Contains(row[1], "fields and buttons") && !strings.Contains(row[1], "edit query") && !strings.HasPrefix(row[1], "open the section") &&
 			(typedIn(typed, fieldText(m), k) || !editing && m.editing && k != "ctrl+s") {
 			continue
 		}
@@ -222,6 +222,11 @@ func dead(t *testing.T, open walkState, size [2]int) []string {
 		if strings.Contains(row[1], "while editing") && !strings.Contains(row[1], "not while editing") &&
 			!strings.Contains(row[1], "too)") {
 			first = []string{"enter"} // the key of the fields, not of the answer
+		}
+		// ? also opens over a question nobody has typed in, and lists what
+		// works once the fields are left.
+		if m.typingInQuery() && first == nil {
+			first = []string{"esc"}
 		}
 		if strings.Contains(row[1], "suggested") {
 			first = []string{"enter", "ctrl+u"} // something to complete

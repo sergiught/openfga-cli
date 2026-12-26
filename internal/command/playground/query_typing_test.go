@@ -54,9 +54,9 @@ func TestTypingAfterAnAnswerGoesIntoTheFields(t *testing.T) {
 	}
 }
 
-func TestEscFromTheFieldsFreesTheLetterKeys(t *testing.T) {
+func TestARunFreesTheLetterKeys(t *testing.T) {
 	free := func() Model {
-		m := press(t, askedFromField(t, "check"), "esc")
+		m := askedFromField(t, "check")
 		require.False(t, m.editing)
 		return m
 	}
@@ -156,7 +156,7 @@ func TestEmptyQueriesOffersQuestions(t *testing.T) {
 		assert.Zero(t, back.tryAt, name)
 		asked := press(t, picked, "enter")
 		assert.NotZero(t, asked.queryPendingGen, name)
-		assert.Equal(t, start.editing, asked.editing, name)
+		assert.False(t, asked.editing, name)
 	}
 
 	// With no room for them, the arrows leave them alone.
@@ -199,11 +199,12 @@ func TestLettersStayInTheFieldsUntilTheTreeLands(t *testing.T) {
 		return nm.(Model)
 	}
 	for how, ask := range asks {
-		from := askedFromField(t, "check")
+		typing := func() Model { return press(t, askedFromField(t, "check"), "i") }
+		from := typing()
 		waiting := ask(from)
 		require.NotEqual(t, from.resGen, waiting.resGen, how)
 		for _, key := range []string{"a", "w", "m", "y", "H", "p", "c", "q", "i", "h", "j", "k", "l", "g", "[", "]", "?"} {
-			m := press(t, ask(askedFromField(t, "check")), key)
+			m := press(t, ask(typing()), key)
 			assert.True(t, m.editing, "%s %s", how, key)
 			assert.Contains(t, strings.Join(m.qform.Values(), "|"), key, "%s %s", how, key)
 			assert.False(t, m.assertionsWriting || m.historyPicking || m.helpOpen || m.showRes, "%s %s", how, key)
@@ -248,27 +249,32 @@ func TestCheckAnswerHasButtonsReachedWithTab(t *testing.T) {
 			m = press(t, press(t, m, "i"), "ctrl+s")
 			return reply(t, m, answerFor("check"))
 		}
+		typing := func() Model { return press(t, from(), "i") }
 		m := from()
 		view := seen(m)
-		require.True(t, m.editing)
+		require.False(t, m.editing)
 		assert.Contains(t, view, "Save assertion", "%v", size)
 		assert.Subset(t, regionIDs(m), []string{runID, whyID, saveID}, "%v", size)
 
 		// Typed letters go to the field, so no button marks one as its key.
-		for _, b := range m.checkButtons() {
+		for _, b := range typing().checkButtons() {
 			assert.Empty(t, b.Key, b.Label)
 		}
-		for _, b := range press(t, m, "esc").checkButtons() {
+		for _, b := range m.checkButtons() {
 			assert.NotEmpty(t, b.Key, b.Label)
 		}
 
-		save, passed := onButton(t, m, saveID, "tab")
+		save, passed := onButton(t, typing(), saveID, "tab")
 		assert.Equal(t, []string{runID, whyID, saveID}, passed, "%v", size)
-		assert.True(t, save.editing)
+		assert.False(t, save.editing)
 		assert.Contains(t, seen(save), "↵ press", "%v", size)
 		assert.Contains(t, seen(save), "esc done", "%v", size)
+		for _, b := range save.checkButtons() {
+			assert.NotEmpty(t, b.Key, b.Label)
+		}
 		next := press(t, save, "tab")
 		assert.Empty(t, next.qbtn)
+		assert.True(t, next.editing)
 		assert.Zero(t, next.qform.FocusedIndex())
 		back := press(t, next, "shift+tab")
 		assert.Equal(t, saveID, back.qbtn)
@@ -287,25 +293,37 @@ func TestCheckAnswerHasButtonsReachedWithTab(t *testing.T) {
 			why, _ := onButton(t, from(), whyID, "tab")
 			asked := press(t, why, key)
 			assert.NotEqual(t, why.resGen, asked.resGen, "%v %s", size, key)
-			assert.True(t, asked.editing)
+			assert.False(t, asked.editing)
 
-			run, _ := onButton(t, from(), runID, "tab")
+			run, _ := onButton(t, typing(), runID, "tab")
 			ran := press(t, run, key)
 			assert.NotZero(t, ran.queryPendingGen, "%v %s", size, key)
-			assert.True(t, ran.editing)
+			assert.False(t, ran.editing)
 		}
 
-		typed, _ := onButton(t, from(), saveID, "tab")
-		typed = press(t, typed, "a")
-		assert.False(t, typed.assertionsWriting)
+		// On a button a command is a command.
+		on, _ := onButton(t, from(), whyID, "tab")
+		assert.Equal(t, formWriteAssertion, press(t, on, "a").formKind)
+		assert.NotEqual(t, on.resGen, press(t, on, "w").resGen)
+		assert.Equal(t, secAssertions, press(t, on, "7").section)
+
+		typed, _ := onButton(t, typing(), saveID, "tab")
+		typed = press(t, typed, "x")
+		assert.True(t, typed.editing)
 		assert.Empty(t, typed.qbtn)
 		// Not the context toggle last used, which takes no letters.
 		assert.Equal(t, queryFieldCount("check")-1, typed.qform.FocusedIndex())
 
 		left, _ := onButton(t, from(), saveID, "tab")
-		assert.False(t, press(t, left, "esc").editing)
+		left = press(t, left, "esc")
+		assert.False(t, left.editing)
+		assert.Empty(t, left.qbtn)
+		assert.Equal(t, shell.FocusPanel, left.focus)
 
 		clicked := clickID(t, from(), saveID)
+		assert.Equal(t, formWriteAssertion, clicked.formKind, "%v", size)
+		assert.False(t, clicked.assertionsWriting, "%v", size)
+		clicked = clickID(t, typing(), saveID)
 		assert.Equal(t, formWriteAssertion, clicked.formKind, "%v", size)
 		assert.False(t, clicked.assertionsWriting, "%v", size)
 	}
@@ -325,8 +343,11 @@ func TestSaveIsInTheFooterWhereItsButtonDoesNotFit(t *testing.T) {
 	view := seen(m)
 	require.NotContains(t, regionIDs(m), saveID)
 	assert.Contains(t, view, "ALLOWED")
-	assert.Contains(t, view, "a save assertion after esc")
-	clicked := clickID(t, m, "key:a")
+	assert.Contains(t, view, "a save assertion")
+	assert.NotContains(t, view, "after esc")
+	typing := press(t, m, "i")
+	assert.Contains(t, seen(typing), "a save assertion after esc")
+	clicked := clickID(t, typing, "key:a")
 	assert.Equal(t, formWriteAssertion, clicked.formKind)
 	assert.False(t, clicked.assertionsWriting)
 	back := press(t, clicked, "esc")
@@ -337,7 +358,7 @@ func TestSaveIsInTheFooterWhereItsButtonDoesNotFit(t *testing.T) {
 func TestAPressThatOpensNothingKeepsTheCaret(t *testing.T) {
 	m := inMode(t, 150, 42, "check", buttonQueries["check"]...)
 	m = press(t, press(t, m, "i"), "ctrl+s")
-	m = reply(t, m, answerFor("check"))
+	m = press(t, reply(t, m, answerFor("check")), "i")
 	x, y := regionAt(t, m, "do:action:"+saveAction)
 	m.guard = hit.Repeat{}
 	below := pressAt(t, m, x, y+2)

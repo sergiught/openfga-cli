@@ -8,6 +8,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // whyModel is Tuple Queries at 80x24 holding a check result, form focused.
@@ -18,13 +19,20 @@ func whyModel(t *testing.T) Model {
 	return tm.(Model)
 }
 
+// afterRun is m as running its query leaves it: in the panel, with no caret.
+func afterRun(m Model) Model {
+	m.focus = shell.FocusPanel
+	m.leaveFields()
+	return m
+}
+
 func treeReply(m Model) resolutionMsg {
 	return resolutionMsg{storeID: m.storeID, modelID: m.modelID, gen: m.resGen, root: &fga.ResNode{Name: "TREEROOT#viewer", Granted: true}}
 }
 
 func TestWhyTreeWaitsWhileEditing(t *testing.T) {
 	m := whyModel(t)
-	tm, _ := m.Update(key("ctrl+w"))
+	tm, _ := afterRun(m).Update(key("w"))
 	tm, _ = tm.Update(key("enter")) // edit again before the reply
 	m = tm.(Model)
 	if !m.editing {
@@ -74,7 +82,7 @@ func TestWhyTreeKeptAcrossSectionSwitch(t *testing.T) {
 
 func TestParkedTreeNotRestoredOverForm(t *testing.T) {
 	m := whyModel(t)
-	tm, _ := m.Update(key("ctrl+w"))
+	tm, _ := afterRun(m).Update(key("w"))
 	m = tm.(Model)
 	tm, _ = m.Update(key("enter"))
 	m = tm.(Model)

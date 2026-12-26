@@ -337,12 +337,13 @@ func queryActions() []action {
 		{name: "List objects", words: "query new list-objects", when: hasStore, anywhere: hasStore, run: runMode(1)},
 		{name: "List users", words: "query new list-users", when: hasStore, anywhere: hasStore, run: runMode(2)},
 		{name: "List relations", words: "query new list-relations", when: hasStore, anywhere: hasStore, run: runMode(3)},
-		{key: "ctrl+s", label: "run", name: runAction, words: "submit", help: [2]string{"ctrl+s", "run the query and leave the fields"}, quiet: true, panelKey: true, when: queryForm, run: runQuery},
+		{key: "ctrl+s", label: "run", name: runAction, words: "submit", help: [2]string{"ctrl+s", "run the query"}, quiet: true, panelKey: true, when: queryForm, run: runQuery},
 		formRows("↵", "while editing: run once every field is filled in, else next field"),
 		formRows("esc", "leave the fields, so letters are commands (again: back)"),
-		formRows("letters", "type in the fields; after esc, one that is no command goes back to them"),
-		{key: "tab", label: "mode", name: "Next query mode", words: "check expand list", help: [2]string{"tab / shift+tab", "next / previous mode; while editing: next / previous field (tab takes a shown completion and goes on)"}, panelKey: true, when: queryFormWithStore},
-		formRows("[ ]  m", "previous / next mode (not while editing)"),
+		formRows("letters", "text only while a field has the cursor, else commands"),
+		formRows("letters", "one that is no command, or backspace, goes back to the field"),
+		formRows("letters", "1-9 ? [ ] stay commands in an empty question"),
+		formRows("tab / shift+tab", "move through fields and buttons (tab takes a completion)"),
 		formRows("↑ ↓", "move between fields while editing"),
 		{help: [2]string{"↑↓ pgup/pgdn g/G", "scroll a long answer or the recent queries (pgup/pgdn while editing too)"}, when: func(m Model) bool { return queryForm(m) && m.answers != nil && m.answers.scrolls }},
 		{help: [2]string{"→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"}, when: func(m Model) bool { return queryForm(m) && len(m.graph.Types) > 0 }},
@@ -352,12 +353,13 @@ func queryActions() []action {
 		{key: "a", label: "save assertion", run: onAnswer("a"), name: saveAction, words: "add expect", help: [2]string{"a", "save the check as an assertion: opens a form with the answer filled in"}, when: func(m Model) bool {
 			return queryForm(m) && m.queryWhyReady() && m.qmode == 0 && !m.assertionsWriting && m.queryPendingGen == 0
 		}},
-		{key: "H", label: "recent", name: "Recent queries", words: "history", help: [2]string{"H", "recent queries"}, when: queryFormWithStore, anywhere: hasStore},
 		{key: "y", label: "copy", name: "Copy the answer", words: "clipboard yank", help: [2]string{"y", "copy the check's tuple, or all a list found"}, run: onAnswer("y"), panelKey: true, when: func(m Model) bool {
 			text, _ := m.copyText()
 			return queryForm(m) && text != ""
 		}},
+		{key: "H", label: "recent", name: "Recent queries", words: "history", help: [2]string{"H", "recent queries"}, when: queryFormWithStore, anywhere: hasStore},
 		{key: "ctrl+o", label: "request", name: "Open the answer's request", words: "api log http curl", help: [2]string{"ctrl+o", "open the answer's request in API Logs"}, run: openAnswerRequest, when: func(m Model) bool { return queryForm(m) && m.answerHasRequest() }},
+		{key: "]", label: "mode", name: "Next query mode", words: "check expand list", help: [2]string{"[ ]  m", "previous / next query mode (not while editing)"}, panelKey: true, when: queryFormWithStore},
 		{shown: "↑↓←→", label: "scroll", help: [2]string{"↑↓←→ pgup/pgdn", "scroll"}, when: func(m Model) bool { return treeOpen(m) && (graphTall(m.resVP) || graphWide(m.resVP)) }},
 		{key: "w", label: "close", name: "Close the tree", quiet: true, help: [2]string{"w", "close the tree"}, run: onAnswer("w"), when: treeOpen},
 		{key: "p", label: "granting path", name: "Show the granting path only", help: [2]string{"p", "full tree / granting path"}, run: onAnswer("p"), when: func(m Model) bool { return treeOpen(m) && !m.resPathOnly }},
@@ -381,8 +383,7 @@ func onAnswer(key string) func(Model) (tea.Model, tea.Cmd) {
 	return func(m Model) (tea.Model, tea.Cmd) {
 		before := m
 		m.focus = shell.FocusPanel
-		m.editing = false
-		m.qform.Blur()
+		m.leaveFields()
 		nm, cmd, _ := queriesKeys(m, keyMsg(key))
 		return keepTyping(before, nm, cmd)
 	}
@@ -392,8 +393,7 @@ func onAnswer(key string) func(Model) (tea.Model, tea.Cmd) {
 func runQuery(m Model) (tea.Model, tea.Cmd) {
 	m.focus = shell.FocusPanel
 	var edit tea.Cmd
-	typing := m.editing
-	if !typing {
+	if !m.editing {
 		if edit = m.enterQueryEdit(); !m.editing {
 			return m, edit
 		}
@@ -401,9 +401,6 @@ func runQuery(m Model) (tea.Model, tea.Cmd) {
 	nm, cmd := m.handleQueryForm(keyMsg("ctrl+s"))
 	if mm, ok := nm.(Model); ok {
 		mm.refreshQuerySuggestions()
-		if !typing {
-			mm.letGoOnceSent(m.queryGen)
-		}
 		nm = mm
 	}
 	return nm, tea.Batch(edit, cmd)
@@ -412,7 +409,7 @@ func runQuery(m Model) (tea.Model, tea.Cmd) {
 // runButton is the query's Run button, which waits while a query is running.
 func (m Model) runButton() widget.Button {
 	id := "do:action:" + runAction
-	return widget.Button{ID: id, Label: "Run", Main: true, Disabled: m.queryPendingGen != 0, Focused: m.typingInQuery() && m.qbtn == id}
+	return widget.Button{ID: id, Label: "Run", Main: true, Disabled: m.queryPendingGen != 0, Focused: m.onButton(id)}
 }
 
 // buttonsMin is the rows the section needs before it gives one to Run; a
@@ -512,30 +509,44 @@ func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	}
 	switch key {
 	case "i", "enter":
+		// To the field a refusal is about, else the one last used.
+		if r := m.result; r.ofField && m.resultShown() && r.field < len(m.qform.Values()) {
+			m.qform.FocusIndex(r.field)
+		}
 		// Hoisted: enterQueryEdit mutates m through a pointer (editing, and
 		// status on the no-store path), and Go leaves a plain read of m
 		// unordered against that call — see TUI-F8. Same below.
 		cmd := m.enterQueryEdit()
 		return handled(m, cmd)
+	case "backspace":
+		if m.focus == shell.FocusPanel {
+			return handled(m.typeInField(msg))
+		}
 	case "ctrl+s":
-		// Run from normal mode: enter the form and submit it through the
-		// form's own path, so empty or invalid fields show the same error.
-		edit := m.enterQueryEdit()
+		// Run through the form's own path, so empty or invalid fields show the
+		// same error.
+		return handled(runQuery(m))
+	case "tab", "shift+tab":
+		// To the answer's first button, or else into the first field, and back
+		// into the last one.
+		field := 0
+		if key == "shift+tab" {
+			field = len(m.qform.Values()) - 1
+		} else if stops := m.queryStops(); m.answers.buttons {
+			if i := slices.IndexFunc(stops, func(b widget.Button) bool { return b.ID != "do:action:"+runAction }); i >= 0 {
+				m.qbtn = stops[i].ID
+				return handled(m, nil)
+			}
+		}
+		cmd := m.enterQueryEdit()
 		if !m.editing {
-			return handled(m, nil)
+			return handled(m, cmd)
 		}
-		sent := m.queryGen
-		nm, cmd := m.handleQueryForm(msg)
-		if mm, ok := nm.(Model); ok {
-			mm.refreshQuerySuggestions()
-			mm.letGoOnceSent(sent)
-			nm = mm
-		}
-		return handled(nm, tea.Batch(edit, cmd))
-	case "m", "]", "tab":
+		return handled(m, tea.Batch(cmd, m.qform.FocusIndex(field)))
+	case "m", "]":
 		// Browse modes without entering the form.
 		m.cycleQueryMode(1)
-	case "[", "shift+tab":
+	case "[":
 		m.cycleQueryMode(-1)
 	case "w":
 		// Show why: the Check resolution tree for the last check.

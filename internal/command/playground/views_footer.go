@@ -99,8 +99,8 @@ func (m Model) statusKeys() []string {
 		return []string{"↑↓ choose", "↵ ask", "esc done"}
 	case m.section == secQuery && m.tryAt > 0 && len(m.tryQuestions()) > 0 && m.focus == shell.FocusPanel:
 		return []string{"↑↓ choose", "↵ ask", "? help"}
-	case m.section == secQuery && m.editing && m.qbtn != "":
-		return []string{"↵ press", "tab next", "esc done"}
+	case m.section == secQuery && m.focus == shell.FocusPanel && m.qbtn != "" && !m.showRes:
+		return []string{"↵ press", "tab next", "esc done", "1–9 sections"}
 	case m.section == secQuery && m.editing:
 		keys := []string{"↵ next"}
 		if m.enterRuns() {
@@ -111,6 +111,9 @@ func (m Model) statusKeys() []string {
 			tab = "tab complete"
 		}
 		keys = append(keys, tab)
+		if m.untouched() {
+			keys = append(keys, "1–9 sections", "? help")
+		}
 		if m.queryWhyReady() {
 			keys = append(keys, "ctrl+w why")
 		}
@@ -133,7 +136,13 @@ func (m Model) statusKeys() []string {
 		return append([]string{tryHint}, m.sectionKeys()...)
 	case m.section == secQuery && m.focus == shell.FocusPanel && m.writeUndrawn():
 		rest := slices.DeleteFunc(m.sectionKeys(), func(k string) bool { return k == writeKeyHint })
-		return append([]string{writeKeyHint}, rest...)
+		// After edit and why. A narrow row has no room for those and the write,
+		// so there the write goes first.
+		at := 2
+		if m.width < 60 {
+			at = 0
+		}
+		return slices.Insert(rest, min(at, len(rest)), writeKeyHint)
 	}
 	return m.sectionKeys()
 }
@@ -193,7 +202,12 @@ func (m Model) restKeys() []string {
 	case m.focus == shell.FocusSidebar && m.modeOwnsKeyboard():
 		return []string{"↑↓ move", "↵ open", "1–9 jump", "q quit"}
 	case m.focus == shell.FocusSidebar:
-		return append(m.actionHints(), "q quit")
+		keys := append(m.actionHints(), "q quit")
+		// Opening a question already there leaves the keys free.
+		if i := slices.Index(keys, "↵ edit"); i >= 0 && m.section == secQuery && !m.freshQuestion() {
+			keys[i] = "↵ open"
+		}
+		return keys
 	case m.detailShown():
 		return append(m.actionHints(), "esc list")
 	case m.panelFocused():
@@ -373,7 +387,7 @@ func (m Model) footerActions() ([]shell.Action, []string) {
 // not offer "? help" (nor "? more") there.
 func (m Model) questionIsTyped() bool {
 	return m.formKind != formNone || m.formErr != "" || m.editorOpen ||
-		m.editing || m.modelPicking || m.historyPicking || m.wb.newPromptOpen || m.filterTyping()
+		m.editing && !m.untouched() || m.modelPicking || m.historyPicking || m.wb.newPromptOpen || m.filterTyping()
 }
 
 // modeOwnsKeyboard is whether a sub-mode of the section (the DSL editor, the

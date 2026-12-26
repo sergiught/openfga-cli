@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -13,7 +14,7 @@ func editingQuery(t *testing.T) tea.Model {
 	t.Helper()
 	configtest.Isolate(t)
 	m := newTestModel().(Model)
-	m.section = secQuery
+	m.section, m.focus = secQuery, shell.FocusPanel
 	m.editing = true
 	m.qform.FocusIndex(0)
 	return m
