@@ -287,7 +287,7 @@ func testFailMark() string {
 	return style.IconCross
 }
 
-// tryTest runs the tests for the one that was pressed before it had a result,
+// tryTest runs the file of the test that was pressed before it had a result,
 // named as "file.test" by their places, so that it is selected and explained
 // when the results land.
 func (m Model) tryTest(arg string) (tea.Model, tea.Cmd) {
@@ -299,7 +299,7 @@ func (m Model) tryTest(arg string) (tea.Model, tea.Cmd) {
 	}
 	m.focus, m.panelFocus = shell.FocusPanel, false
 	path := m.wb.files[file].Path
-	nm, cmd := m.runSuite("")
+	nm, cmd := m.runSuite(wbFileStem(m.wb.workspace, m.wb.files[file]) + "/**")
 	ran := nm.(Model)
 	ran.wb.selectPath, ran.wb.selectTest, ran.wb.explainSelected = path, test, true
 	return ran, cmd

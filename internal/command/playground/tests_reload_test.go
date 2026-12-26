@@ -419,3 +419,15 @@ func TestTheNewTestFilePasses(t *testing.T) {
 		})
 	}
 }
+
+// A click on a test that has not run costs its own file's tests, not all.
+func TestAClickRunsOnlyThatFile(t *testing.T) {
+	root := copyDocsWorkspace(t)
+	writeFile(t, filepath.Join(root, "tests", "more.test.yaml"), passingTest)
+	m := sized(t, seedWorkbenchModel(t, root), 150, 42)
+	m.section, m.focus = secTestResults, shell.FocusPanel
+	_, done := clickRuns(t, m, "stranger-denied")
+	if r := done.results.Tests; done.err != nil || len(r) != 2 {
+		t.Fatalf("want the two tests of documents, got %v %+v", done.err, r)
+	}
+}
