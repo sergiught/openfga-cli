@@ -217,6 +217,9 @@ func (m Model) pressSection(to section) (tea.Model, tea.Cmd) {
 		}}
 		return m, nil
 	}
+	if to != secModel && m.unwritten() > 0 { // ask before the focus moves: Cancel leaves it
+		return m.leaving(func(m Model) (tea.Model, tea.Cmd) { return m.pressSection(to) })
+	}
 	m.editorOpen = false
 	m, left := m.leaveTyping()
 	m.closeSidebarOver()

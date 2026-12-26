@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 // ctrl+c over the Write dialog asks in front of it: what is read is what the
@@ -87,6 +88,31 @@ func TestOptimizer_PaletteRowsAskBeforeActing(t *testing.T) {
 			}
 		case yes.section != secQuery || !yes.editing || yes.qmode != slices.Index([]string{"Run a check", "List objects", "List users", "List relations"}, title):
 			t.Errorf("%s: Discard landed in %v editing=%v mode=%d", title, yes.section, yes.editing, yes.qmode)
+		}
+	}
+}
+
+// Cancel after a sidebar digit or click gives the focus back to the sidebar.
+func TestOptimizer_CancelKeepsTheSidebarFocus(t *testing.T) {
+	t.Parallel()
+	for name, act := range map[string]func(*testing.T, Model) Model{
+		"digit": func(t *testing.T, m Model) Model { return feed(t, m, key("4")) },
+		"click": func(t *testing.T, m Model) Model { return clickID(t, m, "nav:3") },
+	} {
+		m := sized(t, review(t, referenceDSL(t)).(Model), 100, 30)
+		m = feed(t, m, key("a"))
+		m.focus = shell.FocusSidebar
+		asked := act(t, m)
+		if asked.confirm == nil {
+			t.Fatalf("%s: no question", name)
+		}
+		no := feed(t, asked, key("n"))
+		if no.focus != shell.FocusSidebar || no.section != secModel || len(no.opt.accepted) != 4 {
+			t.Errorf("%s: after Cancel focus=%v section=%v", name, no.focus, no.section)
+		}
+		yes := feed(t, asked, key("y"))
+		if yes.focus != shell.FocusPanel || yes.section == secModel {
+			t.Errorf("%s: after Discard focus=%v section=%v", name, yes.focus, yes.section)
 		}
 	}
 }

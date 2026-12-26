@@ -1893,8 +1893,12 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 		// tab only cycles inside a panel; it never changes section.
 		return m, nil
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+		to := section(key[0] - '1')
+		if to != secModel && m.unwritten() > 0 { // ask before the focus moves
+			return m.leaving(func(m Model) (tea.Model, tea.Cmd) { return m.handleSidebarKey(key) })
+		}
 		m.focus = shell.FocusPanel
-		return m.openSection(section(key[0] - '1'))
+		return m.openSection(to)
 	case "enter", "right", "l":
 		m.focus = shell.FocusPanel
 		return m.descendSection()
