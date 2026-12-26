@@ -247,6 +247,15 @@ func (m Model) failReason(err error) string {
 	return errStr(err)
 }
 
+// loadReason is failReason for a section's load, which r repeats.
+func (m Model) loadReason(err error) string {
+	var apiErr *openfga.ErrorResponse
+	if errors.As(err, &apiErr) && apiErr.StatusCode() == http.StatusInternalServerError && !isCallersMistake(err) {
+		return "The server failed. r tries again; details in 9 API Logs."
+	}
+	return m.failReason(err)
+}
+
 // failAdvice is what to do about it, or "". The playground's own server has no
 // profile to edit.
 func (m Model) failAdvice(sec section, err error) string {
@@ -279,7 +288,7 @@ func (m Model) loadFailed(sec section, what string) (string, bool) {
 		return strings.Split(ansi.Wrap(s, max(w, 1), ""), "\n")
 	}
 	title := "The " + what + " could not be read"
-	head, reason, advice := wrap(title), wrap(m.failReason(err)), wrap(m.failAdvice(sec, err))
+	head, reason, advice := wrap(title), wrap(m.loadReason(err)), wrap(m.failAdvice(sec, err))
 	// shell.EmptyState shows nothing but the title in a smaller pane than this.
 	centred := h >= 5 && w >= max(24, lipgloss.Width(title))
 	rows := h - 1 // the retry line

@@ -1455,7 +1455,7 @@ func (m *Model) toastLoad(err error) tea.Cmd {
 		lost := m.loseStore()
 		return tea.Batch(lost, loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen))
 	}
-	return m.toastReason(loadToast, "", err, m.failReason(err))
+	return m.toastReason(loadToast, "", err, m.loadReason(err))
 }
 
 func (m *Model) toastReason(key, label string, err error, detail string) tea.Cmd {

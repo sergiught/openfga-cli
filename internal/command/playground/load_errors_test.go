@@ -154,7 +154,7 @@ func TestAFailedLoadSaysSoInsteadOfLookingEmpty(t *testing.T) {
 	for _, tc := range []struct{ mode, reason, advice, pill string }{
 		{"401", "bad token", signIn, "access refused"},
 		{"403", "not yours", signIn, "access refused"},
-		{"500", "it broke", "", "server error"},
+		{"500", "The server failed. r tries again; details in 9 API Logs.", "", "server error"},
 		{"400", "bad filter", "", "connected"},
 		{"text404", "The server answered 404 Not Found", "Is the API URL right? Press 1, then e", "server error"},
 		{"400bare", "The server answered 400 Bad Request", "", "server error"},
