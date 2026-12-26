@@ -291,17 +291,11 @@ func (m Model) pressForm(h hit.Hit) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(back, cmd, follow)
 }
 
-// dragState is what the held button is dragging: a list's scrollbar, or else
-// the model diagram.
+// dragState is what the held button is dragging: a scrollbar, or else the
+// diagram.
 type dragState struct {
-	list             *list.List
-	panel            bool   // the side panel's scrollbar
-	apiLog           bool   // the request list's scrollbar
-	tree             bool   // the tests tree's scrollbar
-	definition       bool   // the scrollbar under the diagram
-	editor           bool   // the DSL editor's scrollbar
-	opt              bool   // an optimizer view's scrollbar
-	card             string // the diagram card pressed, "" for none
+	to               func(m *Model, dy int) // moves the scrollbar; nil on the diagram
+	card             string                 // the diagram card pressed, "" for none
 	section          section
 	x, y, panX, panY int
 	moved            bool
@@ -318,26 +312,30 @@ func (m Model) pressArea(x, y int) (tea.Model, tea.Cmd) {
 	switch {
 	case h.ID == "scrollbar:panel":
 		m.dragPanel(h.Y)
-		m.drag = &dragState{panel: true, section: m.section, y: y - h.Y}
+		m.drag = &dragState{to: (*Model).dragPanel, section: m.section, y: y - h.Y}
 	case h.ID == "scrollbar:apilog":
 		m.dragAPILog(h.Y)
-		m.drag = &dragState{apiLog: true, section: m.section, y: y - h.Y}
+		m.drag = &dragState{to: (*Model).dragAPILog, section: m.section, y: y - h.Y}
 	case h.ID == "scrollbar:tests":
 		m.dragTree(h.Y)
-		m.drag = &dragState{tree: true, section: m.section, y: y - h.Y}
+		m.drag = &dragState{to: (*Model).dragTree, section: m.section, y: y - h.Y}
 	case h.ID == "scrollbar:definition":
 		m.dragDefinition(h.Y)
-		m.drag = &dragState{definition: true, section: m.section, y: y - h.Y}
+		m.drag = &dragState{to: (*Model).dragDefinition, section: m.section, y: y - h.Y}
 	case h.ID == "scrollbar:editor":
 		m.dragEditor(h.Y)
-		m.drag = &dragState{editor: true, section: m.section, y: y - h.Y}
+		m.drag = &dragState{to: func(m *Model, dy int) {
+			if m.editorOpen {
+				m.dragEditor(dy)
+			}
+		}, section: m.section, y: y - h.Y}
 	case h.ID == "scrollbar:opt":
 		m.dragOpt(h.Y)
-		m.drag = &dragState{opt: true, section: m.section, y: y - h.Y}
+		m.drag = &dragState{to: (*Model).dragOpt, section: m.section, y: y - h.Y}
 	case strings.HasPrefix(h.ID, "scrollbar:"):
 		if l := m.listNamed(strings.TrimPrefix(h.ID, "scrollbar:")); l != nil {
 			l.ScrollTo(h.Y)
-			m.drag = &dragState{list: l, section: m.section, y: y - h.Y}
+			m.drag = &dragState{to: func(_ *Model, dy int) { l.ScrollTo(dy) }, section: m.section, y: y - h.Y}
 		}
 	// A press that opens nothing leaves the caret where it was.
 	case m.typingInQuery() && !m.dialogOpen() && !m.sh.InSidebar(x, y):
@@ -375,34 +373,8 @@ func (m Model) handleMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 		m.drag, m.hover = nil, m.HoverAt(msg.X, msg.Y)
 		return m, nil
 	}
-	if d.panel {
-		m.dragPanel(msg.Y - d.y)
-		return m, nil
-	}
-	if d.apiLog {
-		m.dragAPILog(msg.Y - d.y)
-		return m, nil
-	}
-	if d.tree {
-		m.dragTree(msg.Y - d.y)
-		return m, nil
-	}
-	if d.definition {
-		m.dragDefinition(msg.Y - d.y)
-		return m, nil
-	}
-	if d.editor {
-		if m.editorOpen {
-			m.dragEditor(msg.Y - d.y)
-		}
-		return m, nil
-	}
-	if d.opt {
-		m.dragOpt(msg.Y - d.y)
-		return m, nil
-	}
-	if d.list != nil {
-		d.list.ScrollTo(msg.Y - d.y)
+	if d.to != nil {
+		d.to(&m, msg.Y-d.y)
 		return m, nil
 	}
 	d.moved = d.moved || msg.X != d.x || msg.Y != d.y
