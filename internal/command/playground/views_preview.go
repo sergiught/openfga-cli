@@ -196,7 +196,7 @@ func (m Model) assertionPreview() (string, string) {
 	result := viz.Fg(tint, sign+" "+word)
 	if v == verdictFailed {
 		r := m.assertResults[it.Index]
-		result += style.Faint.Render(": expected " + boolDenyAllow(r.expected) + ", got " + boolDenyAllow(r.got))
+		result += style.Faint.Render(": expected " + boolWord(r.expected) + ", got " + boolWord(r.got))
 	}
 	rows = append(rows, [2]string{"Result", result})
 	if why := m.whyNotRun(it.Index); why != "" {

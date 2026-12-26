@@ -1658,14 +1658,6 @@ func (m *Model) closeRes() {
 	}
 }
 
-// boolDenyAllow words an assertion expectation or outcome.
-func boolDenyAllow(b bool) string {
-	if b {
-		return "allow"
-	}
-	return "deny"
-}
-
 func assertResultWord(r assertResult) string {
 	if r.pass {
 		return "assertion passed"
