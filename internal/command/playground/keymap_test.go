@@ -206,20 +206,24 @@ func TestSectionHintsUseTheRulingKeymap(t *testing.T) {
 		t.Fatalf("API Logs footer = %q", k)
 	}
 
-	for _, s := range []section{secQuery, secAPILogs, secTuples, secTestResults} {
-		h := Model{section: s}
-		help := ansi.Strip(h.helpBody())
-		want := map[section][]string{
-			secQuery:       {"w", "H", "m", "shift+tab"},
-			secAPILogs:     {"j k", "J / K", "ctrl+d"},
-			secTuples:      {"server"},
-			secTestResults: {"a / n"},
-		}[s]
+	configtest.Isolate(t)
+	states := walkStates(t)
+	for state, want := range map[string][]string{
+		"query allowed": {"w", "H", "m", "shift+tab"},
+		"API Logs":      {"j k", "ctrl+b"},
+		"Tuples":        {"server"},
+		"Tests":         {"a / n"},
+	} {
+		help := ansi.Strip(states[state](t, 150, 42).helpBody())
 		for _, w := range want {
 			if !strings.Contains(help, w) {
-				t.Fatalf("help for %v lacks %q:\n%s", s, w, help)
+				t.Fatalf("help for %s lacks %q:\n%s", state, w, help)
 			}
 		}
+	}
+	// The detail's scroll keys are named where it scrolls, as in the footer.
+	if help := ansi.Strip(al.helpBody()); !strings.Contains(help, "J / K") || !strings.Contains(help, "ctrl+d") {
+		t.Fatalf("API Logs help lacks the detail's scroll keys:\n%s", help)
 	}
 	if help := ansi.Strip((Model{section: secQuery}).helpBody()); !strings.Contains(help, "↵ / l") {
 		t.Fatalf("global help should list the sidebar's l/→:\n%s", help)
