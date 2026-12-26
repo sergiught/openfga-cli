@@ -245,6 +245,10 @@ func (m Model) storeOverviewBody(s openfga.Store) string {
 	}
 	if s.ID == m.storeID {
 		out = append(out, style.Faint.Render("open store"))
+		if m.knownNoModel() {
+			out = append(out, "")
+			out = append(out, strings.Split(style.Faint.Render(ansi.Wordwrap(noModelAdvice, w, "")), "\n")...)
+		}
 	}
 	out = append(out, "")
 

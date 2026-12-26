@@ -165,3 +165,65 @@ func TestClearingAFilterKeepsTheSelectedRow(t *testing.T) {
 		})
 	}
 }
+
+const noModelSaid = "This store has no model yet. 3, then e: a small example is ready to edit."
+
+// spoken is the drawn view with its frame and line breaks taken out, so that a
+// sentence wrapped by its pane reads as one.
+func spoken(s string) string {
+	return strings.Join(strings.Fields(strings.NewReplacer("│", " ", "┃", " ").Replace(ansi.Strip(s))), " ")
+}
+
+func noModelStore(t *testing.T, sec section) Model {
+	t.Helper()
+	m := openStore(t, sec)
+	m.modelID = ""
+	m.modelGen++
+	m, _ = send(t, m, modelLoadedMsg{storeID: "store-1", gen: m.modelGen, err: errors.New("openfga: no authorization models found")})
+	m, _ = send(t, m, tuplesLoadedMsg{storeID: "store-1", gen: m.tuplesGen})
+	m, _ = send(t, m, changesLoadedMsg{storeID: "store-1", gen: m.changesGen})
+	m, _ = send(t, m, assertionsLoadedMsg{storeID: "store-1", gen: m.assertLoadGen})
+	return m
+}
+
+func TestEverySectionOfAStoreWithoutAModelSaysTheNextStep(t *testing.T) {
+	for _, sec := range []section{secStores, secModel, secTuples, secChanges, secQuery, secAssertions, secTestResults} {
+		for _, size := range [][2]int{{120, 36}, {80, 24}} {
+			t.Run(sectionNames[sec]+" "+itoa(size[0]), func(t *testing.T) {
+				m := noModelStore(t, sec)
+				m, _ = send(t, m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+				if sec == secStores {
+					m, _ = send(t, m, overviewLoadedMsg{storeID: "store-1", ov: &storeOverview{}})
+					if card := spoken(m.storeOverviewBody(m.stores[0])); !strings.Contains(card, noModelSaid) {
+						t.Errorf("overview:\n%s", card)
+					}
+					return
+				}
+				body := spoken(m.sectionBody())
+				if !strings.Contains(body, noModelSaid) {
+					t.Errorf("body: %s", body)
+				}
+			})
+		}
+	}
+}
+
+func TestThreeThenEOpensAnExampleModel(t *testing.T) {
+	for _, sec := range []section{secTuples, secChanges, secQuery, secAssertions, secTestResults} {
+		m := noModelStore(t, sec)
+		m = press(t, press(t, m, "3"), "e")
+		if m.section != secModel || !m.editorOpen || !strings.Contains(m.editor.Value(), "type ") {
+			t.Errorf("from %s: section %v, editor open %v", sectionNames[sec], m.section, m.editorOpen)
+		}
+	}
+}
+
+func TestAddingATupleWithoutAModelSaysSoBeforeTheForm(t *testing.T) {
+	m := press(t, noModelStore(t, secTuples), "a")
+	if m.formKind != formNone {
+		t.Error("the whole form was offered")
+	}
+	if view := spoken(m.View().Content); !strings.Contains(view, "a small example is ready") {
+		t.Errorf("view: %s", view)
+	}
+}

@@ -93,6 +93,9 @@ func (m Model) tupleEmptyBody() string {
 		}
 		return style.Faint.Render("No matches")
 	}
+	if m.knownNoModel() {
+		return m.noModelBody(icons.I().Tuple, "No tuples yet")
+	}
 	return m.emptyState(icons.I().Tuple, "No tuples yet", "[a] add a tuple")
 }
 
@@ -119,6 +122,11 @@ func tuplesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if m.storeID == "" {
 			m.status = "select a store first"
 			return handled(m, nil)
+		}
+		if m.knownNoModel() {
+			// Said before the form is filled in, not after.
+			cmd := m.wbStatus(toast.Info, noModelAdvice)
+			return handled(m, cmd)
 		}
 		return handled(m.enterForm(formWriteTuple))
 	case "f":

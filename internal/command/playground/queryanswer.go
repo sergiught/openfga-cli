@@ -362,6 +362,8 @@ func (m Model) answerBody(w, rows int, onForm bool) []string {
 		s = m.loadingLine("asking…", w)
 	case m.answersDropped && !m.hasResult:
 		s = droppedAnswerNote(w)
+	case !m.resultShown() && m.knownNoModel():
+		s = style.Faint.Width(w).Render(noModelAdvice)
 	case !m.resultShown() || onForm:
 	case r.err != nil:
 		s = style.Failure.Width(w).Render(m.answerError(r))

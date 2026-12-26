@@ -33,6 +33,8 @@ func modelBody(m Model, w, h int) (body string) {
 		body = m.loadingLine("loading model…", w)
 	} else if failed, ok := m.loadFailed(secModel, "model"); ok && len(m.graph.Types) == 0 {
 		body = failed
+	} else if len(m.graph.Types) == 0 && m.knownNoModel() {
+		body = m.noModelBody(icons.I().Model, "No authorization model")
 	} else if len(m.graph.Types) == 0 {
 		body = m.emptyState(icons.I().Model, "No authorization model", "[e] write one in the DSL editor")
 	} else if m.opt.view != optNone {

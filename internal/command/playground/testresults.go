@@ -30,6 +30,9 @@ func firstFailedTest(results []modeltest.TestResult) int {
 // workspace's test files with their tests nested under them (wbTreeBody).
 func (m Model) testResultsBody() string {
 	if m.wb.workspace == nil || len(m.wb.files) == 0 {
+		if m.storeID != "" && m.knownNoModel() {
+			return m.noModelBody(m.testsEmptyIcon(), "No test workspace loaded")
+		}
 		return m.emptyState(m.testsEmptyIcon(), "No test workspace loaded", "Run `ofga model test --playground` to run a workspace's tests")
 	}
 	if m.wb.running {

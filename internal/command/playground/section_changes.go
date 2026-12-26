@@ -166,6 +166,9 @@ func (m Model) changeEmptyBody() string {
 	if body, ok := m.loadFailed(secChanges, "changes"); ok {
 		return body
 	}
+	if m.knownNoModel() {
+		return m.noModelBody(icons.I().Change, "No changes yet")
+	}
 	return m.emptyState(icons.I().Change, "No changes yet", "Changes appear as tuples are written")
 }
 

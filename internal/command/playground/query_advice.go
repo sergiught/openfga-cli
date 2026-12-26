@@ -10,8 +10,8 @@ import (
 const noModelsFound = "no authorization models found"
 
 const (
-	noModelAdvice       = "This store has no model: press 3, then e to write one"
-	noModelAdviceTyping = "This store has no model: press esc, then 3, then e to write one"
+	noModelAdvice       = "This store has no model yet. 3, then e: a small example is ready to edit."
+	noModelAdviceTyping = "This store has no model yet. esc, 3, then e: a small example is ready to edit."
 )
 
 var missingContextRE = regexp.MustCompile(`missing context parameters '\[([^\]]*)\]'`)

@@ -357,6 +357,13 @@ func (m Model) noStoreBody() string {
 	return style.Faint.Render("Select a store first (press 2)")
 }
 
+// noModelBody is what a section says of a store that has no model: the same
+// next step everywhere, wrapped so that none of it is cut off.
+func (m Model) noModelBody(icon, title string) string {
+	w, _ := m.contentSize()
+	return m.emptyState(icon, title, ansi.Wordwrap(noModelAdvice, max(w, 1), ""))
+}
+
 // emptyState sizes a shell.EmptyState to the main pane.
 func (m Model) emptyState(icon, title, hint string) string {
 	w, h := m.contentSize()

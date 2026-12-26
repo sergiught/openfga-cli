@@ -69,6 +69,9 @@ func (m Model) assertionsBody() string {
 		// A reply for a model since left is dropped, so nothing is known.
 		return m.emptyState(icons.I().Assert, "Assertions not read", "[r] read them")
 	}
+	if len(m.assertions) == 0 && m.knownNoModel() {
+		return m.noModelBody(icons.I().Assert, "No assertions yet")
+	}
 	if len(m.assertions) == 0 {
 		hint := "An assertion is a check with an expected answer.\n[a] add an assertion"
 		if canCopyAssertions(m) {
