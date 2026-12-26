@@ -108,7 +108,7 @@ func TestModelDiagnosticsPointAtASpacedUsersetWhereverItStands(t *testing.T) {
 // A comma helps only between two types, so any other word keeps the parser's
 // text, which names it.
 func TestModelDiagnosticsAskForACommaOnlyBeforeAType(t *testing.T) {
-	for _, rule := range []string{"[user or team]", "[user but not team]", "[user from team]", "[user wiht c]", "[user type]"} {
+	for _, rule := range []string{"[user or team]", "[user but not team]", "[user from team]", "[user wth c]", "[user type]"} {
 		d := ModelDiagnostics(strings.Replace(wordsModel, "viewer: [user]", "viewer: "+rule, 1))
 		require.NotEmpty(t, d, rule)
 		assert.NotContains(t, d[0].Msg, "comma", rule)
