@@ -374,3 +374,41 @@ func TestResultsAreNotTakenForAnotherModel(t *testing.T) {
 		t.Fatalf("another store's results stayed: %+v", m.wb.results)
 	}
 }
+
+// The file "new test" writes has to pass as it is, whatever the first relation
+// needs.
+func TestTheNewTestFilePasses(t *testing.T) {
+	const cond = "condition c(x: int) {\n  x > 0\n}\n"
+	for name, tc := range map[string]struct{ types, want string }{
+		"and":           {"type doc\n  relations\n    define a: [user] and b\n    define b: [user]\n", "b: true"},
+		"condition":     {"type doc\n  relations\n    define a: [user with c]\n" + cond, "a: false"},
+		"both kinds":    {"type doc\n  relations\n    define a: [user, user with c]\n" + cond, "a: true"},
+		"computed only": {"type doc\n  relations\n    define a: b\n    define b: [user]\n", "b: true"},
+		"wildcard":      {"type doc\n  relations\n    define a: [user:*]\n", "a: false"},
+		"userset":       {"type doc\n  relations\n    define a: [team#member]\ntype team\n  relations\n    define member: [user]\n", "member: true"},
+		"but not":       {"type doc\n  relations\n    define a: [user] but not b\n    define b: [user]\n", "a: true"},
+		"or":            {"type doc\n  relations\n    define a: [user] or b\n    define b: [user]\n", "a: true"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := newTestFile(*dslGraph(t, tc.types))
+			if !strings.Contains(body, tc.want) {
+				t.Errorf("want %q in:\n%s", tc.want, body)
+			}
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, "ofga.yaml"), "version: 1\nmodel: model.fga\ntests:\n  - new.test.yaml\n")
+			writeFile(t, filepath.Join(root, "model.fga"), "model\n  schema 1.1\ntype user\n"+tc.types)
+			writeFile(t, filepath.Join(root, "new.test.yaml"), body)
+			ws, err := modeltest.LoadWorkspace(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := runSuiteCmd(t.Context(), ws, "", "", 0)().(testsRanMsg)
+			if done.err != nil {
+				t.Fatal(done.err)
+			}
+			if r := done.results.Tests; len(r) != 1 || !r[0].Passed {
+				t.Fatalf("does not pass: %+v\n%s", r, body)
+			}
+		})
+	}
+}

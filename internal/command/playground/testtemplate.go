@@ -3,26 +3,26 @@ package playground
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 )
 
-// newTestFile is what a new test file holds: one test of the first relation of
-// the open model that passes as it is written. Where the relation can be given
-// straight to a type, the test gives it and expects "allowed"; otherwise it
-// gives nothing and expects "denied".
+// newTestFile is what a new test file holds: one test that passes as it is
+// written. It takes the first relation of the open model that one plain tuple
+// grants, gives it and expects "allowed". With no such relation it gives
+// nothing to the first one and expects "denied".
 func newTestFile(g fga.Graph) string {
 	i := slices.IndexFunc(g.Types, func(t fga.TypeNode) bool { return len(t.Relations) > 0 })
 	if i < 0 {
 		return wbNewTemplate
 	}
-	object, rel := g.Types[i].Name+":1", g.Types[i].Relations[0]
-	// A label with "#", ":" or a space is a userset, a wildcard or has a
-	// condition, none of which one plain tuple can stand for.
-	for _, e := range rel.Edges {
-		if e.Kind == "direct" && !strings.ContainsAny(e.Label, "#: ") {
-			user := e.Label + ":anne"
+	for _, t := range g.Types {
+		for _, rel := range t.Relations {
+			userType, ok := g.PlainGrant(t.Name, rel.Name)
+			if !ok {
+				continue
+			}
+			user, object := userType+":anne", t.Name+":1"
 			return fmt.Sprintf(`tests:
   - name: my-test
     tuples:
@@ -37,6 +37,7 @@ func newTestFile(g fga.Graph) string {
 `, user, rel.Name, object, user, object, rel.Name)
 		}
 	}
+	object, rel := g.Types[i].Name+":1", g.Types[i].Relations[0]
 	userType := g.Types[0].Name
 	if j := slices.IndexFunc(g.Types, func(t fga.TypeNode) bool { return len(t.Relations) == 0 }); j >= 0 {
 		userType = g.Types[j].Name
