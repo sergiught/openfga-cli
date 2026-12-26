@@ -561,7 +561,7 @@ func TestLoadSaved_DigestMatchesLoadedContent(t *testing.T) {
 		t.Fatalf("digest %x does not match loaded content %x", digest, loaded)
 	}
 
-	// --reset: hash only, no copy.
+	// Before a save: hash only, no copy.
 	digest, restored, err = loadSaved(src, "")
 	if err != nil || restored || !bytes.Equal(digest, want[:]) {
 		t.Fatalf("hash-only = %x restored %v err %v", digest, restored, err)
