@@ -551,13 +551,19 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // enterRuns reports whether enter runs the query from the focused field: once
 // every part is filled in, and on the last part or the context switch anyway.
-// While the context fields show, only on the last of them.
+// While the context fields show, also on the last of them; the question's own
+// fields go on into them until one has text.
 func (m Model) enterRuns() bool {
 	n, i := queryFieldCount(queryModes[m.qmode]), m.qform.FocusedIndex()
-	if m.qShowContext {
-		return i == n+2
-	}
 	blank := func(v string) bool { return strings.TrimSpace(v) == "" }
+	if m.qShowContext {
+		if i >= n {
+			return i == n+2
+		}
+		if v := m.qform.Values(); blank(v[n+1]) && blank(v[n+2]) {
+			return false
+		}
+	}
 	return i >= n-1 || !slices.ContainsFunc(m.qform.Values()[:n], blank)
 }
 

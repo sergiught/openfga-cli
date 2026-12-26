@@ -39,3 +39,27 @@ func TestTheAnswersKeysActFromTheSidebar(t *testing.T) {
 		assert.Zero(t, got.queryPendingGen, key)
 	}
 }
+
+func TestEnterRunsFromAQuestionFieldOnceTheContextHasText(t *testing.T) {
+	on := func(context string, at int) Model {
+		m := onSwitch(t, inMode(t, 150, 42, "check", buttonQueries["check"]...))
+		m = press(t, m, "space")
+		require.True(t, m.qShowContext)
+		vals := m.qform.Values()
+		vals[queryFieldCount("check")+1] = context
+		m.qform.SetValues(vals)
+		m.qform.FocusIndex(at)
+		return m
+	}
+	for at := range queryFieldCount("check") {
+		m := on(`{"a":1}`, at)
+		assert.Contains(t, m.statusKeys(), "↵ run", at)
+		assert.NotZero(t, press(t, m, "enter").queryPendingGen, at)
+	}
+	// Just turned on: on into the context fields.
+	m := on("", 2)
+	assert.NotContains(t, m.statusKeys(), "↵ run")
+	got := press(t, m, "enter")
+	assert.Zero(t, got.queryPendingGen)
+	assert.Equal(t, 3, got.qform.FocusedIndex())
+}
