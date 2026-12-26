@@ -200,10 +200,18 @@ func (m *Model) landGraph() {
 	}
 	m.graphVP.SetXOffset(x + b.X - old.X)
 	d := float64(m.graphHeaderHeight() + b.Y - head - old.Y)
-	at, to = m.clampGraphRow(at+d), m.clampGraphRow(to+d)
+	// A legend that grew must not come down over a title that was in view.
+	keep := func(was, now float64) float64 {
+		if math.Round(was) <= float64(old.Y) {
+			now = min(now, float64(b.Y))
+		}
+		return m.clampGraphRow(now)
+	}
+	at0, to0 := at, to
+	at, to = keep(at, at+d), keep(to, to+d)
 	m.graphTarget = to
 	m.graphVP.SetYOffset(int(math.Round(at)))
-	if d != 0 || !moving {
+	if !moving || at != at0 || to != to0 {
 		m.clock.Jump("graph", at)
 		if moving {
 			// The frames that carried the scroll so far carry it on.

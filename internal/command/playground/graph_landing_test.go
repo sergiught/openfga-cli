@@ -184,3 +184,50 @@ func TestOpeningEveryCardMovesTheViewOnce(t *testing.T) {
 	b, _ = m.cardBounds(m.graphSel)
 	assert.Equal(t, screen, m.graphHeaderHeight()+b.Y-m.graphVP.YOffset())
 }
+
+// ownedGraph is n types that all take a user, each with an owner and a viewer.
+func ownedGraph(n int) fga.Graph {
+	tds := []openfga.TypeDefinition{{Type: "user"}}
+	direct := openfga.RelationMetadata{DirectlyRelatedUserTypes: []openfga.RelationReference{openfga.DirectType("user")}}
+	for i := range n - 1 {
+		tds = append(tds, openfga.TypeDefinition{Type: fmt.Sprintf("t%02d", i),
+			Relations: map[string]openfga.Userset{"owner": openfga.This(), "viewer": openfga.This()},
+			Metadata: &openfga.Metadata{Relations: map[string]openfga.RelationMetadata{
+				"owner": direct, "viewer": direct,
+			}}})
+	}
+	return fga.ParseModel(&openfga.AuthorizationModel{SchemaVersion: "1.1", TypeDefinitions: tds})
+}
+
+// The pinned legend can grow as a layout lands. A title that was in view must
+// not end up under it.
+func TestALandingLayoutKeepsTheSelectedTitleInView(t *testing.T) {
+	for _, n := range []int{45, 60} {
+		for _, moving := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%d motion %v", n, moving), func(t *testing.T) {
+				r := onShow(t, ownedGraph(n))
+				motion.Enable(moving)
+				inView := func(when string) {
+					t.Helper()
+					b, ok := r.m.cardBounds(r.m.graphSel)
+					require.True(t, ok)
+					top := r.m.graphVP.YOffset()
+					assert.True(t, b.Y >= top && b.Y < top+r.m.graphVP.Height(), "%s: %s at %d, view from %d", when, b.Type, b.Y, top)
+				}
+				for _, step := range []struct {
+					key   string
+					times int
+				}{{"tab", 12}, {"enter", 1}, {"shift+tab", 8}} {
+					for range step.times {
+						r.send(key(step.key))
+					}
+					r.settle()
+					inView(step.key)
+					r.land()
+					r.settle()
+					inView(step.key + ", landed")
+				}
+			})
+		}
+	}
+}
