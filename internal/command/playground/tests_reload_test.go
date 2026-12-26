@@ -217,3 +217,14 @@ func TestAPassedTestSaysWhatItChecked(t *testing.T) {
 		}
 	}
 }
+
+// A playground started by "model test --playground" has results but no
+// coverage yet.
+func TestCheckFromATestAfterPlaygroundStart(t *testing.T) {
+	m := sized(t, seedWorkbenchModel(t, copyDocsWorkspace(t)), 150, 42)
+	m.wb.results = []modeltest.TestResult{{Name: "documents/owner-is-viewer", File: "tests/documents.test.yaml", Passed: true}}
+	m = ran(t, m, key("c"))
+	if !m.coverageShown() {
+		t.Fatalf("c should show the coverage:\n%s", seen(m))
+	}
+}

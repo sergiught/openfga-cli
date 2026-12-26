@@ -172,6 +172,14 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 	case "c":
 		if m.wb.coverage == nil {
 			m.wb.showCoverage = false
+			// Results can be on screen with no coverage: the ones "model test"
+			// handed over. Run them again for it.
+			if m.wb.coverageErr == "" && len(m.wb.results) > 0 {
+				nm, cmd := m.runSuite("")
+				ran := nm.(Model)
+				ran.wb.coverageGen = ran.wb.runGen
+				return ran, cmd
+			}
 			// Distinguish "ran, but coverage couldn't be built" (e.g. a
 			// multi-model workspace) from "not run yet" so the hint is
 			// actionable rather than a misleading "run first".

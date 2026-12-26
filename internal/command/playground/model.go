@@ -733,6 +733,8 @@ type workbench struct {
 	savedPath string
 	// selectPath is a new test file whose test is to be selected once it has run.
 	selectPath string
+	// coverageGen is the run whose coverage is to be shown when it lands.
+	coverageGen int
 	// storeModel is set when results are from the open store's model.
 	storeModel bool
 

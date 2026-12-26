@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -1198,6 +1199,12 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd := m.clock.Play(testRevealID, min(time.Duration(len(m.wb.results))*testReveal, testRevealMax))
 		m.snapReveal()
 		m.selectNewTest()
+		if msg.gen == m.wb.coverageGen {
+			m.wb.showCoverage, m.wb.verbose, m.wb.covScroll = m.wb.coverage != nil, false, 0
+			if m.wb.coverage == nil {
+				cmd = tea.Batch(cmd, m.wbStatus(toast.Info, "coverage unavailable: "+cmp.Or(m.wb.coverageErr, "no test could run")))
+			}
+		}
 		return m, tea.Batch(cmd, m.savedFileNote())
 
 	case testFileEditedMsg:
