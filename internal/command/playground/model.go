@@ -257,7 +257,8 @@ type confirmAction struct {
 	// confirm's opening on its prompt.
 	scroll   int
 	scrolled bool
-	typed    bool // something was typed or erased, so the input stays in view
+	typed    bool   // something was typed or erased, so the input stays in view
+	ofStore  string // the store whose data it is about, and "" for any other
 }
 
 // verb is the button that says yes.

@@ -147,6 +147,31 @@ func TestFormOpenWhenTheStoreGoesWritesNowhere(t *testing.T) {
 	}
 }
 
+// Only a question about what went with the store goes with it.
+func TestStoreGoneDropsOnlyTheQuestionsAboutIt(t *testing.T) {
+	for _, c := range []struct {
+		sec  section
+		keep bool
+	}{{secTuples, false}, {secAssertions, false}, {secStores, false}, {secProfiles, true}} {
+		m := storeIsGone(t, openStore(t, c.sec))
+		if c.sec == secProfiles {
+			m.confirm = &confirmAction{title: "Delete this profile?", action: "Delete profile"}
+		} else {
+			m = press(t, m, "d")
+		}
+		if m.confirm == nil {
+			t.Fatalf("%s: no question was asked", sectionNames[c.sec])
+		}
+		m = listed(t, m, otherStores(m))
+		if !m.storeGone || (m.confirm != nil) != c.keep {
+			t.Errorf("%s: gone %v, question kept %v", sectionNames[c.sec], m.storeGone, m.confirm != nil)
+		}
+		if c.keep && m.section != c.sec {
+			t.Errorf("%s: the question was left for %s", sectionNames[c.sec], sectionNames[m.section])
+		}
+	}
+}
+
 func TestDeletingTheOpenStoreSaysWhichOneIsOpenNow(t *testing.T) {
 	m := openStore(t, secStores)
 	m, _ = send(t, m, storeDeletedMsg{id: "store-1"})

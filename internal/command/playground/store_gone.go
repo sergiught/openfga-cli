@@ -36,7 +36,10 @@ func (m *Model) loseStore() tea.Cmd {
 		m.ephemeralStoreID, m.ephemeralModelID = "", ""
 	}
 	typing := m.formKind != formNone || m.editorOpen || m.editing
-	m.confirm = nil // it asked about what went with the store
+	// A question about what went with the store goes too; any other stays.
+	if m.confirm != nil && m.confirm.ofStore == m.storeID {
+		m.confirm = nil
+	}
 	m.renewReqCtx()
 	m.clearResourcePending()
 	m.dropObjectTuples()
@@ -46,7 +49,7 @@ func (m *Model) loseStore() tea.Cmd {
 	m.refreshProfileRows()
 	m.heard(nil)
 	said := m.wbStatus(toast.Error, storeGoneSaid)
-	if typing || m.storeInUse() {
+	if typing || m.confirm != nil || m.storeInUse() {
 		return said
 	}
 	nm, nav := m.gotoSection(secStores)

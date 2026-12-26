@@ -166,6 +166,7 @@ func tuplesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				styled += style.Faint.Render(safeText(rest))
 			}
 			question := &confirmAction{
+				ofStore: m.storeID,
 				title:   "Delete this tuple from " + m.openStoreName() + m.onProfile(),
 				action:  "Delete tuple",
 				subject: fga.FormatTuple(k),

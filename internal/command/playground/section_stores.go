@@ -125,6 +125,7 @@ func storesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				name = elideMiddle(s.Name, n)
 			}
 			question := &confirmAction{
+				ofStore: s.ID,
 				title:   "Delete this store?",
 				action:  "Delete store",
 				subject: name + where,
