@@ -15,6 +15,7 @@ import (
 	transformer "github.com/openfga/language/pkg/go/transformer"
 
 	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/client"
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 )
@@ -280,7 +281,7 @@ type queryResultMsg struct {
 func loadStoresCmd(ctx context.Context, cl *openfga.Client, gen int) tea.Cmd {
 	return func() tea.Msg {
 		var stores []openfga.Store
-		for st, err := range cl.Stores.All(ctx, nil) {
+		for st, err := range client.AllStores(ctx, cl) {
 			if err != nil {
 				return storesLoadedMsg{gen: gen, err: err}
 			}

@@ -69,6 +69,8 @@ func TestWizardNamesWhyTheConnectionTestFailed(t *testing.T) {
 			[]string{"✗ Sign-in failed", "The token endpoint answered with an error: 500 Internal Server Error."}},
 		"not found":  {answering(t, 404, "404 page not found"), config.Auth{}, []string{"✗ Not an OpenFGA API"}},
 		"a web page": {answering(t, 200, "<!doctype html>"), config.Auth{}, []string{"✗ Not an OpenFGA API"}},
+		"other JSON": {answering(t, 200, `{"status":"ok"}`), config.Auth{},
+			[]string{"✗ Not an OpenFGA API", "Something answered, but not as an OpenFGA server does."}},
 		"key file": {ok, config.Auth{
 			Method: config.AuthPrivateKeyJWT, ClientID: "cid", TokenURL: ok + "/token",
 			KeyFile: filepath.Join(t.TempDir(), "absent.pem"),

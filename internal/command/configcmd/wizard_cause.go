@@ -14,6 +14,7 @@ import (
 	openfga "github.com/sergiught/go-openfga/openfga"
 	"golang.org/x/oauth2"
 
+	"github.com/sergiught/openfga-cli/internal/client"
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/config"
 )
@@ -55,7 +56,7 @@ func causeOf(err error, method string) (head, sentence string) {
 		return "Sign-in refused", "The server asks you to sign in."
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		return "Sign-in refused", "The server did not accept your credentials."
-	case status == http.StatusNotFound || errors.As(err, &syntax) || errors.As(err, &shape):
+	case status == http.StatusNotFound || errors.As(err, &syntax) || errors.As(err, &shape) || errors.Is(err, client.ErrNotOpenFGA):
 		return "Not an OpenFGA API", "Something answered, but not as an OpenFGA server does."
 	case errors.As(err, &file):
 		return "Can't read the key file", ""

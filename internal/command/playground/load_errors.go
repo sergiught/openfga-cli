@@ -17,6 +17,7 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 	"golang.org/x/oauth2"
 
+	"github.com/sergiught/openfga-cli/internal/client"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
@@ -211,6 +212,9 @@ func tokenReason(err error) string {
 // notJSON reports a reply that was not the API's, as a wrong API URL gets: a
 // body that would not decode, or an error page that says it is something else.
 func notJSON(err error) bool {
+	if errors.Is(err, client.ErrNotOpenFGA) {
+		return true
+	}
 	var syntax *json.SyntaxError
 	if errors.As(err, &syntax) {
 		return true

@@ -1221,7 +1221,7 @@ func (p clientProber) stores(ctx context.Context) ([]openfga.Store, error) {
 		return nil, err
 	}
 	var out []openfga.Store
-	for st, err := range cl.Stores.All(ctx, nil) {
+	for st, err := range client.AllStores(ctx, cl) {
 		if err != nil {
 			return out, err
 		}
