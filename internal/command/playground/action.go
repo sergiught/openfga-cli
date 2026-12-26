@@ -229,8 +229,7 @@ func (m Model) actionHints() []string {
 		}
 		hint := a.hint()
 		if sidebar {
-			tok := shell.KeyToken(hint)
-			if a.panelKey || len(tok) == 1 && !m.sidebarReplays(tok) {
+			if !m.sidebarActs(a) {
 				continue
 			}
 			// Enter from the sidebar goes into the panel; only Tuple Queries
@@ -276,8 +275,22 @@ func detailRow() []action {
 	return []action{
 		{key: "enter", label: "open details", name: "Open the details", words: "panel show", on: onSelected, when: func(m Model) bool { return !m.panelShown() && !m.detailShown() }, help: [2]string{"↵", "open or close the details"}},
 		{key: "enter", label: "close details", name: "Close the details", words: "panel hide", help: [2]string{"↵", "open or close the details"}, on: onSelected, when: func(m Model) bool { return m.panelShown() && !m.detailShown() }},
-		moveRows("tab", "to the details and back"),
+		{help: [2]string{"tab", "to the details and back"}, when: hasBothSides},
 	}
+}
+
+// hasBothSides is whether tab goes between a list and its details.
+func hasBothSides(m Model) bool { return m.hasDetail() && (m.splitNarrow() || m.panelShown()) }
+
+// hasRows is whether the list shows a row to move to.
+func hasRows(m Model) bool {
+	lst := m.activeList()
+	return lst != nil && len(lst.Model.VisibleItems()) > 0
+}
+
+// listRows is a way to move about a list, named while it has rows.
+func listRows(keys, words string) action {
+	return action{help: [2]string{keys, words}, when: hasRows}
 }
 
 // hasItems is whether the list has rows to filter; an empty one takes no "/".

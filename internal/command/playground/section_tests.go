@@ -24,8 +24,13 @@ func testsUI() sectionUI {
 func testActions() []action {
 	return []action{
 		detailTab,
-		moveRows("↑↓ j/k", "move"),
-		moveRows("pgup/pgdn g/G", "page / jump"),
+		{help: [2]string{"↑↓ j/k", "move"}, when: treeShown},
+		{help: [2]string{"pgup/pgdn g/G home/end", "page / jump"}, when: treeListed},
+		{help: [2]string{"ctrl+d/u", "half a page"}, when: treeListed},
+		// The coverage has no cursor: the same keys scroll it.
+		{help: [2]string{"↑↓ j/k", "scroll"}, when: coverageRunsOff},
+		{help: [2]string{"pgup/pgdn g/G home/end", "scroll by page / to the ends"}, when: coverageRunsOff},
+		{help: [2]string{"ctrl+d/u", "scroll by half a page"}, when: coverageRunsOff},
 		{key: "enter", label: "expand", name: "Expand the test file", words: "unfold open", help: [2]string{"↵/space", "expand the file"}, when: enterDoes("expand")},
 		{key: "enter", label: "collapse", name: "Collapse the test file", words: "fold close", help: [2]string{"↵/space", "collapse the file"}, when: enterDoes("collapse")},
 		{key: "enter", label: "explain", name: "Explain the test", words: "show why", help: [2]string{"↵", "show test explanation"}, when: enterDoes("explain")},
@@ -52,8 +57,22 @@ func treeShown(m Model) bool { return hasTestFiles(m) && !m.coverageShown() }
 
 func (m Model) coverageShown() bool { return m.wb.showCoverage && m.wb.coverage != nil }
 
+// treeListed is whether the tree is in front, not a detail that pages by itself.
+func treeListed(m Model) bool { return treeShown(m) && !m.detailShown() }
+
+func coverageRunsOff(m Model) bool {
+	if m.sh == nil || !testsIdle(m) || !m.coverageShown() {
+		return false
+	}
+	w, h := m.contentSize()
+	return strings.Count(renderCoverageOf(m.wb.coverage, m.wb.covOf, w), "\n")+1 > h
+}
+
 func enterDoes(label string) func(Model) bool {
-	return func(m Model) bool { return treeShown(m) && m.wbEnterLabel() == label }
+	return func(m Model) bool {
+		// Behind a detail, folding the tree shows nothing.
+		return treeShown(m) && m.wbEnterLabel() == label && (label == "explain" || !m.detailShown())
+	}
 }
 
 func testsSidePanel(m Model, w, _ int) *shell.Panel {

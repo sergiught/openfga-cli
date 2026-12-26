@@ -280,6 +280,8 @@ type answerCache struct {
 	// noWrite says that frame had no room for "Write tuple", ownRow that it
 	// drew it under the others.
 	noWrite, ownRow bool
+	// scrolls says the last frame drew a list that runs off.
+	scrolls bool
 	// tries says the last frame drew the offered questions.
 	tries bool
 	key   listKey
@@ -308,6 +310,7 @@ func (c *answerCache) list(msg queryResultMsg, w, rows int, copies bool) string 
 	if c.out == "" || c.key != key {
 		c.key, c.out = key, listAnswer(msg, w, rows, copies)
 	}
+	c.scrolls = c.scrolls || hit.HasArea(c.out, "scroll:answer")
 	return c.out
 }
 
@@ -431,6 +434,7 @@ func (m Model) recentRows(w, rows int) []string {
 	if left := len(m.history) - view; left > 0 {
 		label += "  " + icons.ASCII("⋯ ") + itoa(left) + " more · pgup/pgdn to see"
 	}
+	m.answers.scrolls = len(m.history) > view
 	area := hit.Area("scroll:recent", strings.Join(lines, "\n"))
 	return append([]string{style.SubLabel(label, w, style.Faintc)}, strings.Split(area, "\n")...)
 }

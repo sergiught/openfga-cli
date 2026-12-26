@@ -22,7 +22,7 @@ func storesUI() sectionUI {
 func storeActions() []action {
 	return append([]action{
 		detailTab,
-		moveRows("↑↓", "move"),
+		listRows("↑↓", "move"),
 		{key: "enter", label: "open", name: "Open the store", words: "use select", help: [2]string{"↵", "open store"}, on: onSelected, at: inPanel, main: true},
 		{key: "a", label: "add", name: "Create store", words: "new add", help: [2]string{"a / n", "add"}, at: inTitle, main: true, anywhere: func(Model) bool { return true }},
 		filterRows("filter"),

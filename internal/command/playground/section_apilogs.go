@@ -21,19 +21,22 @@ func apiLogActions() []action {
 		detailTab,
 		{key: "y", label: "copy", title: "Copy as curl", name: "Copy the request as curl", words: "clipboard yank", help: [2]string{"y", "copy the request as a curl command"}, on: onSelected, at: inPanel},
 		{key: "/", label: "filter", name: "Filter the requests", words: "search find", help: [2]string{"/", "filter by method, path and status; esc clears"}, when: func(m Model) bool { return m.recorder != nil && m.recorder.Held() > 0 }},
-		moveRows("↑↓ / j k", "select request"),
-		moveRows("pgup/pgdn g/G home/end", "page / jump the list"),
+		{help: [2]string{"↑↓ / j k", "select request"}, when: hasRequests},
+		{help: [2]string{"pgup/pgdn g/G home/end", "page / jump the list"}, when: hasRequests},
 		{key: "tab", label: "section", name: "Next detail section", words: "headers body request response", help: [2]string{"tab / shift+tab", "cycle detail section"}, panelKey: true, on: onSelected, when: Model.panelShown},
 		{key: "J", shown: "J/K", label: "scroll", name: "Scroll the detail down", help: [2]string{"J / K", "scroll section down / up"}, panelKey: true, on: onSelected, when: apiLogDetailScrolls},
 		{key: "K", name: "Scroll the detail up", panelKey: true, on: onSelected, when: apiLogDetailScrolls},
 		{help: [2]string{"ctrl+d / ctrl+u", "half-page the section"}, when: apiLogDetailScrolls},
 		{help: [2]string{"b/f/space", "page the section"}, when: apiLogDetailScrolls},
-		moveRows("←→", "scroll the URL"),
+		// A detail in front hides the URL.
+		{help: [2]string{"←→", "scroll the URL"}, when: func(m Model) bool { return hasRequests(m) && !m.detailShown() }},
 		{key: "v", label: "raw/pretty", name: "Raw or pretty bodies", words: "json format", help: [2]string{"v", "pretty / raw bodies"}, when: func(m Model) bool { return m.apiLogTabIsBody() && m.apiLogDetailDrawn() }},
 		{key: "x", label: "clear", name: "Clear API logs", words: "delete remove empty", help: [2]string{"x", "clear the log"}, on: onSelected, at: inTitle, asks: true, anywhere: func(m Model) bool { return m.recorder != nil && m.recorder.Held() > 0 }},
-		moveRows("wheel", "scroll list or body"),
+		{help: [2]string{"wheel", "scroll list or body"}, when: hasRequests},
 	}...)
 }
+
+func hasRequests(m Model) bool { return len(m.apiLogEntries()) > 0 }
 
 // apiLogScrolls is the last answer to whether the detail scrolls, and what it
 // was given for.

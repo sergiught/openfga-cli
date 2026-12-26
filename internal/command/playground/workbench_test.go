@@ -1447,13 +1447,13 @@ func TestWorkbenchDeleteSurfacesSuccessToast(t *testing.T) {
 func TestTestResultsHelpAndFooterAdvertiseKeys(t *testing.T) {
 	m := Model{section: secTestResults, width: 120}
 	wbSeedDocuments(&m)
+	m.focus = shell.FocusPanel // the sidebar has none of these keys
 	help := stripANSIView(m.helpBody())
 	for _, want := range []string{"run all tests", "run selected file", "edit test", "new test", "delete test", "toggle coverage"} {
 		if !strings.Contains(help, want) {
 			t.Fatalf("help overlay should describe %q:\n%s", want, help)
 		}
 	}
-	m.focus = shell.FocusPanel
 	footer := strings.Join(m.statusKeys(), " ")
 	for _, want := range []string{"t run", "T run file", "e edit", "a add", "d delete"} {
 		if !strings.Contains(footer, want) {

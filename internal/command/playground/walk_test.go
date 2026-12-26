@@ -656,7 +656,11 @@ func TestEveryActionOfEveryScreenIsInThePaletteAndTheHelp(t *testing.T) {
 			if a.key == "" {
 				continue
 			}
-			assert.True(t, inHelp(m, a.key), "%s: ? does not name %q", name, a.key)
+			// Under the sidebar ? names what works from there, and enter
+			// among the keys of the program.
+			if m.focus != shell.FocusSidebar || a.key != "enter" && m.sidebarActs(a) {
+				assert.True(t, inHelp(m, a.key), "%s: ? does not name %q", name, a.key)
+			}
 			if !palettable(m, a) {
 				continue
 			}

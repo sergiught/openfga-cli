@@ -2056,6 +2056,25 @@ func (m Model) sidebarReplays(key string) bool {
 	return true
 }
 
+// sidebarActs reports whether a's key does something while the sidebar has the
+// keys. The footer and ? both ask it.
+func (m Model) sidebarActs(a action) bool {
+	tok := a.key
+	if a.shown != "" {
+		tok = a.shown
+	}
+	switch {
+	case a.panelKey:
+		return false
+	case tok == "enter": // it goes into the panel
+		return true
+	case len([]rune(tok)) != 1 || !m.sidebarReplays(tok):
+		return false
+	}
+	// The keys handleSidebarKey names replay; another needs a hint of its own.
+	return a.label != "" || tok == "A" || tok == "F"
+}
+
 // advertisesKey reports whether key is one of the section's actions that apply
 // now and can be used from the sidebar. "?" lists them all.
 func (m Model) advertisesKey(key string) bool {

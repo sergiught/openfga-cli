@@ -81,6 +81,11 @@ func Has(s, id string) bool {
 	return strings.Contains(s, lead+";"+strconv.Itoa(number(name{id: id}))+"z")
 }
 
+// HasArea reports whether s holds an area called id.
+func HasArea(s, id string) bool {
+	return strings.Contains(s, lead+";"+strconv.Itoa(number(name{id: id, area: true}))+"z")
+}
+
 // Strip removes the markers from s.
 func Strip(s string) string {
 	clean, _ := Scan(s, "", nil)

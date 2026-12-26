@@ -29,7 +29,7 @@ func assertionsUI() sectionUI {
 func assertionActions() []action {
 	return slices.Concat([]action{
 		detailTab,
-		moveRows("↑↓", "move"),
+		listRows("↑↓", "move"),
 		{key: "enter", label: "run", name: "Run the assertion", words: "check", help: [2]string{"↵", "run in place"}, on: onSelected, when: hasAssertions, at: inPanel, main: true},
 		{key: "w", label: "why", name: "Why: show the assertion's resolution", words: "explain tree", help: [2]string{"w", "why: show the resolution; esc returns"}, on: onSelected, when: hasAssertions, at: inPanel},
 		{key: "t", label: "run all", title: "Run all", name: "Run all assertions", words: "check test", help: [2]string{"t", "run all"}, at: inTitle, when: hasAssertions, anywhere: func(m Model) bool {

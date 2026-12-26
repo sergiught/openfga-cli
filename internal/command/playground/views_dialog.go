@@ -120,7 +120,8 @@ func (m Model) dialogScrollOffset() int {
 // helpRows are the keys that work where the person is: those of the view in
 // front, then those that work from anywhere.
 func (m Model) helpRows() (front, global [][2]string) {
-	sidebar := m.focus == shell.FocusSidebar
+	// The editor takes the keys wherever they were.
+	sidebar := m.focus == shell.FocusSidebar && !inEditor(m)
 	switch {
 	case m.editorOpen: // every other key is the editor's
 		global = [][2]string{{"ctrl+l", "redraw the screen"}, {"ctrl+g", "change the symbols"}, {"ctrl+c", "quit"}}
@@ -133,7 +134,7 @@ func (m Model) helpRows() (front, global [][2]string) {
 			global = append(global, [2]string{"esc / q", "back, after clearing a filter"})
 		}
 		global = append(global, [2]string{"ctrl+k", "command palette"})
-		if lst := m.activeList(); !sidebar && lst != nil && len(lst.Model.Items()) > 0 {
+		if !sidebar && hasRows(m) {
 			global = append(global, [2]string{"ctrl+d/u", "half a page in a list"})
 		}
 		global = append(global, [2]string{"ctrl+b", "show or hide the sidebar"}, [2]string{"ctrl+l", "redraw the screen"},
@@ -143,8 +144,13 @@ func (m Model) helpRows() (front, global [][2]string) {
 		if a.help[1] == "" || !m.applies(a) {
 			continue
 		}
+		// Under the sidebar only what the footer would name works, and GLOBAL
+		// has enter. A way to move has no key of its own, so none is named.
+		if sidebar && (a.key == "enter" || !m.sidebarActs(a)) {
+			continue
+		}
 		// The detail's "tab" is only named where it opens one.
-		if a.name == detailTab.name && (sidebar || !m.narrowList()) {
+		if a.name == detailTab.name && !m.narrowList() {
 			continue
 		}
 		front = append(front, [2]string{a.help[0], strings.ReplaceAll(a.help[1], "→", icons.Arrow())})
@@ -235,7 +241,7 @@ func (m Model) dialogContent() (string, string) {
 	}
 	switch {
 	case m.helpOpen:
-		return "Keybindings", m.helpBody()
+		return "Help", m.helpBody()
 	case m.formErr != "":
 		w, _ := m.sh.DialogSize()
 		return "Error", style.Failure.Width(w).Render(safeMultiline(m.formErr))

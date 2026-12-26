@@ -71,7 +71,7 @@ func (m Model) resView() string {
 // queryLayout draws Tuple Queries, and names the body row its form starts on,
 // or -1 when no field is drawn. Clicks are matched against it.
 func (m Model) queryLayout() (body string, formTop int) {
-	m.answers.buttons, m.answers.noWrite, m.answers.ownRow, m.answers.tries = false, false, false, false
+	m.answers.buttons, m.answers.noWrite, m.answers.ownRow, m.answers.tries, m.answers.scrolls = false, false, false, false, false
 	if m.storeID == "" {
 		return m.noStoreBody(), -1
 	}
@@ -341,8 +341,8 @@ func queryActions() []action {
 		{key: "tab", label: "mode", name: "Next query mode", words: "check expand list", help: [2]string{"tab / shift+tab", "next / previous mode; while editing: next / previous field (tab takes a shown completion and goes on)"}, panelKey: true, when: queryForm},
 		formRows("[ ]  m", "previous / next mode (not while editing)"),
 		formRows("↑ ↓", "move between fields while editing"),
-		formRows("↑↓ pgup/pgdn g/G", "scroll a long answer or the recent queries (pgup/pgdn while editing too)"),
-		formRows("→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"),
+		{help: [2]string{"↑↓ pgup/pgdn g/G", "scroll a long answer or the recent queries (pgup/pgdn while editing too)"}, when: func(m Model) bool { return queryForm(m) && m.answers != nil && m.answers.scrolls }},
+		{help: [2]string{"→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"}, when: func(m Model) bool { return queryForm(m) && len(m.graph.Types) > 0 }},
 		formRows("ctrl+w", "why, while editing"),
 		{key: "w", label: "why", name: whyAction, words: "explain tree", help: [2]string{"w", "why: show the check resolution"}, run: onAnswer("w"), when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
 		{key: "t", label: "write tuple", name: writeAction, title: "Write tuple", words: "add allow fix grant", help: [2]string{"t", "write the tuple that would allow a denied check"}, run: Model.writeOffered, when: func(m Model) bool { return queryForm(m) && m.offeredTuple() != nil }},

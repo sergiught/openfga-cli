@@ -26,7 +26,7 @@ func TestHelpOverlayKeepsOneFooterRowAndNoBlankWindow(t *testing.T) {
 				title, bottom := -1, -1
 				for y, r := range rows {
 					switch {
-					case strings.Contains(r, "Keybindings"):
+					case strings.Contains(r, "│ Help "):
 						title = y
 					case strings.Contains(r, "╰"):
 						bottom = y
@@ -89,7 +89,7 @@ func TestHelpOverlayShowsSeveralRowsAt40x10(t *testing.T) {
 	rows := strings.Split(ansi.Strip(m.viewString()), "\n")
 	title, bottom := -1, -1
 	for y, r := range rows {
-		if strings.Contains(r, "Keybindings") {
+		if strings.Contains(r, "│ Help ") {
 			title = y
 		}
 		if strings.Contains(r, "╰") {

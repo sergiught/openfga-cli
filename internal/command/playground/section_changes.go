@@ -21,7 +21,7 @@ func changesUI() sectionUI {
 
 func changeActions() []action {
 	return slices.Concat([]action{
-		moveRows("↑↓", "move"),
+		listRows("↑↓", "move"),
 	}, detailRow(), []action{
 		// The same names as in Tuples: "this" is the change on screen.
 		{key: "c", label: "check", name: "Check this tuple", words: "query test", help: [2]string{"c", "check the selected change's tuple"}, on: onSelected, at: inPanel, main: true, panelKey: true, when: hasStore},

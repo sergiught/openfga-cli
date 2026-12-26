@@ -59,8 +59,8 @@ var sectionIdeas = [...]string{
 		"A check combines the facts with the rules of the model, so adding or deleting a tuple can change its answer.",
 	secChanges: "This is the history of the store's tuples: writes and deletes, the newest first. " +
 		"Use it to see what changed and when.",
-	secQuery: "Here you ask the model and the tuples a question. check: may this user do that? " +
-		"list-objects: what can they reach? list-users: who can reach it? list-relations: what are they to it? " +
+	secQuery: "Here you ask the model and the tuples a question: check asks whether a user may do something, " +
+		"list-objects what a user can reach, list-users who can reach an object and list-relations how a user is linked to it. " +
 		"After a check, w shows why.",
 	secAssertions: "An assertion is a check with the answer you expect, stored with this model version. " +
 		"Run them after a change to see that the answers are still the ones you meant.",
