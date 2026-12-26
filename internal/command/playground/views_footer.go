@@ -52,6 +52,8 @@ func (m Model) statusKeys() []string {
 			return []string{"esc cancel"} // ↵ only closes it: nothing to apply
 		}
 		return []string{"↵ apply", "esc cancel"}
+	case m.section == secModel && writingReviewed(m):
+		return []string{"writing…"}
 	case m.section == secModel && m.editorOpen:
 		apply, shut := m.hintOf("ctrl+s"), m.hintOf("esc")
 		switch m.editor.Mode() {

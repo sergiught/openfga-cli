@@ -540,3 +540,21 @@ func TestAFailedCopyEndsTheServersMessage(t *testing.T) {
 		assert.Contains(t, said, want)
 	}
 }
+
+// While the reviewed write is out no key of the editor answers, so nothing on
+// screen offers one.
+func TestTheEditorOffersNothingWhileAReviewedWriteIsOut(t *testing.T) {
+	m := editing(t, 100, 30, []openfga.TupleKey{ownerTuple("user:anne")}, nil)
+	m = press(t, m, "i")
+	m, _ = save(t, m, noOwner)
+	require.NotNil(t, m.review)
+	m, _ = send(t, m, key("enter"))
+	require.True(t, m.modelApplying)
+	assert.Contains(t, statusRow(m), "writing…")
+	assert.NotContains(t, statusRow(m), "esc")
+	assert.Empty(t, titleTexts(m))
+
+	refused := feed(t, m, modelAppliedMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), err: errors.New("no")})
+	assert.Contains(t, statusRow(refused), "esc normal mode")
+	assert.Contains(t, titleTexts(refused), "Close")
+}

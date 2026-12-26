@@ -1424,7 +1424,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if _, ok := msg.(tea.PasteMsg); ok && (m.shownReview() != nil || m.editorOpen && m.modelApplying && m.reviewedWrite) {
+		if _, ok := msg.(tea.PasteMsg); ok && (m.shownReview() != nil || writingReviewed(m)) {
 			return m, nil
 		}
 		if paste, ok := msg.(tea.PasteMsg); ok && m.editorOpen {
@@ -1751,7 +1751,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 			return m.applyEditor()
 		}
 		// A second press of the review's Apply must not land in the text.
-		if m.modelApplying && m.reviewedWrite {
+		if writingReviewed(m) {
 			return m, nil
 		}
 		m.editor.SetViewportHeight(m.editorViewportRows())

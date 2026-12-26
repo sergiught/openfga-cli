@@ -317,7 +317,7 @@ func modelActions() []action {
 			when: func(m Model) bool { return inEditor(m) && m.applyWouldWrite() },
 			run:  func(m Model) (tea.Model, tea.Cmd) { return dropTyped(m).applyEditor() }},
 		// Its key only leaves a mode first, so the button does the closing.
-		{key: "esc", label: "close", name: "Close the editor", at: inTitle, on: onTyping, when: inEditor, group: editGroup, help: [2]string{"esc", "insert → normal mode; in normal mode, close"}, run: func(m Model) (tea.Model, tea.Cmd) { return dropTyped(m).closeEditor(false) }},
+		{key: "esc", label: "close", name: "Close the editor", at: inTitle, on: onTyping, when: func(m Model) bool { return inEditor(m) && !writingReviewed(m) }, group: editGroup, help: [2]string{"esc", "insert → normal mode; in normal mode, close"}, run: func(m Model) (tea.Model, tea.Cmd) { return dropTyped(m).closeEditor(false) }},
 		editRows("i a o I A O", "insert"),
 		editRows("v V", "visual / visual line"),
 		editRows("hjkl w b e 0 $ gg G %", "move (with counts)"),
@@ -368,6 +368,10 @@ func diagram(m Model) bool { return modelScreen(m) && m.graphView == 0 }
 func typeSelected(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 && m.graphSel != "" }
 
 func inEditor(m Model) bool { return m.editorOpen }
+
+// writingReviewed is whether a reviewed write is out under the editor, which
+// answers no key of its own until it lands.
+func writingReviewed(m Model) bool { return m.editorOpen && m.modelApplying && m.reviewedWrite }
 
 // viewShown is whether the model is on screen as view: 0 the diagram, 1 the cost.
 func viewShown(m Model, view int) bool {
