@@ -222,12 +222,10 @@ func (g Graph) RenderWeightedCached(cache *DiagramCache) string {
 	if cache == nil || len(g.Types) == 0 {
 		return g.RenderWeightedDiagram()
 	}
-	w := cache.weighted
-	if len(w.types) != len(g.Types) || &w.types[0] != &g.Types[0] || w.theme != style.Active.Name || w.light != style.IsLight() {
-		w = g.PrepareWeighted()().weighted
-		cache.weighted = w
+	if !g.Holds(cache, true, DiagramOptions{}) {
+		cache.Take(g.PrepareWeighted()())
 	}
-	return w.out
+	return cache.weighted.out
 }
 
 // ParseModel converts an authorization model into a Graph by interpreting the

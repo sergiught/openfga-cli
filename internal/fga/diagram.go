@@ -93,6 +93,34 @@ type DiagramCache struct {
 	light    bool
 	routed   *routedDiagram
 	weighted weightedDiagram
+	layouts  int
+}
+
+// Layouts is how many layouts have been put into dc.
+func (dc *DiagramCache) Layouts() int { return dc.layouts }
+
+// Take keeps a layout made by PrepareDiagram or PrepareWeighted, beside the
+// other view's.
+func (dc *DiagramCache) Take(made *DiagramCache) {
+	n := dc.layouts + 1
+	if made.routed == nil {
+		dc.weighted = made.weighted
+	} else {
+		weighted := dc.weighted
+		*dc = *made
+		dc.weighted = weighted
+	}
+	dc.layouts = n
+}
+
+// Holds reports whether dc already has the layout of the cost view, or else of
+// the diagram with opts.
+func (g Graph) Holds(dc *DiagramCache, cost bool, opts DiagramOptions) bool {
+	if cost {
+		w := dc.weighted
+		return len(w.types) == len(g.Types) && len(w.types) > 0 && &w.types[0] == &g.Types[0] && w.theme == style.Active.Name && w.light == style.IsLight()
+	}
+	return dc.matches(g, opts)
 }
 
 // routedDiagram is a laid-out diagram with its edges drawn but no cards yet.
@@ -118,8 +146,7 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 		made := g.PrepareDiagram(opts)()
 		r = made.routed
 		if cache != nil {
-			made.weighted = cache.weighted
-			*cache = *made
+			cache.Take(made)
 		}
 	}
 

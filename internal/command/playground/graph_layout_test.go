@@ -149,3 +149,37 @@ func TestThemeMayChangeWhileALargeModelIsLaidOut(t *testing.T) {
 		assert.NotContains(t, seen(m), "laying out")
 	}
 }
+
+// Each view keeps its layout: only a model, or a pane, it was not made for lays
+// the graph out again.
+func TestGraphIsLaidOutNoMoreThanItMust(t *testing.T) {
+	m := loadedModel(t, chainGraph(graphOffLoop+5, "t"))
+	n := 0
+	// did is how many layouts the last step made.
+	did := func() int {
+		d := m.graphCache.Layouts() - n
+		n += d
+		return d
+	}
+	press := func(k string) {
+		var laid tea.Msg
+		if m, laid = pressForLayout(t, m, k); laid != nil {
+			m = feed(t, m, laid)
+		}
+	}
+	assert.Equal(t, 0, did(), "load, off the Model section")
+	press("3")
+	assert.Equal(t, 1, did(), "open")
+	m = feed(t, m, tea.WindowSizeMsg{Width: 130, Height: 36})
+	assert.Equal(t, 1, did(), "resize")
+	press("1")
+	press("3")
+	assert.Equal(t, 0, did(), "leave and return")
+	press("v")
+	press("v")
+	assert.Equal(t, 1, did(), "v there and back")
+	assert.NotContains(t, seen(m), "laying out")
+	press("v")
+	press("v")
+	assert.Equal(t, 0, did(), "v there and back again")
+}

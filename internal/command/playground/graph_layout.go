@@ -50,13 +50,13 @@ func (m *Model) showGraph() tea.Cmd {
 	if !m.graphStale || m.section != secModel || m.graphVP.Width() == 0 || len(m.graph.Types) == 0 {
 		return nil
 	}
-	if len(m.graph.Types) <= graphOffLoop {
-		m.layOut()
-		return nil
-	}
 	// The placeholder stands under the diagram's legend, whose rows the layout
 	// must not count on.
 	m.graphVP.SetContent(m.renderGraph())
+	if len(m.graph.Types) <= graphOffLoop || m.graph.Holds(m.graphCache, m.graphView == 1, m.graphOpts()) {
+		m.layOut()
+		return nil
+	}
 	key := m.layoutKey()
 	if m.graphLaying == key {
 		return nil
@@ -86,7 +86,7 @@ func (m *Model) graphLaid(msg graphLaidMsg) {
 	if !m.graphStale || len(m.graph.Types) == 0 || msg.key != m.layoutKey() {
 		return
 	}
-	*m.graphCache = *msg.cache
+	m.graphCache.Take(msg.cache)
 	m.layOut()
 }
 
