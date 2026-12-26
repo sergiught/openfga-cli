@@ -207,3 +207,17 @@ func TestHelpGlobalListsOnlyTheKeysThatWorkThere(t *testing.T) {
 		}
 	}
 }
+
+// The mouse is captured, and ? says how to select text all the same.
+func TestHelpSaysHowToSelectText(t *testing.T) {
+	h := applyWs(t, twoRules, &fakeStore{})
+	start := newStartScreen(context.Background(), Options{})
+	for name, help := range map[string]string{
+		"workspace": strings.Join(h.w.helpLines(60), "\n"),
+		"start":     start.helpBody(),
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(plain(help)), " "), "MOUSE shift+drag selects text (macOS: option or fn)") {
+			t.Errorf("%s:\n%s", name, plain(help))
+		}
+	}
+}

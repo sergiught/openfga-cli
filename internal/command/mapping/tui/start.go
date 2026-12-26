@@ -506,7 +506,7 @@ func (h *startScreen) helpBody() string {
 			lines = append(lines, icons.ASCII(fmt.Sprintf("%-10s%s", key, label)))
 		}
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "\n") + "\n\n" + shell.MouseHelp()
 }
 
 // subtitle is the component's, beside the title when it is one line that fits

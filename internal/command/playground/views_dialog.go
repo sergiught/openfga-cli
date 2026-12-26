@@ -176,6 +176,7 @@ func (m Model) helpBody() string {
 	}
 	body := style.Faint.Render(m.helpTitle()) + "\n" + idea + "\n\n" + render(front) +
 		"\n\n" + style.Faint.Render("GLOBAL") + "\n" + globalRows +
+		"\n\n" + shell.MouseHelp() +
 		"\n\n" + style.Faint.Render("WORDS") + "\n" + render(helpWords) + "\n" + helpMore
 	if m.sh != nil {
 		body += "\n\n" + m.sh.VersionsHelp()

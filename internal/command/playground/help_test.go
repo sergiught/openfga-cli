@@ -242,3 +242,11 @@ func TestHelpDoesNotOpenOverAPickerOrADialog(t *testing.T) {
 		assert.False(t, m.helpOpen, name)
 	}
 }
+
+// The mouse is captured, and ? says how to select text all the same.
+func TestHelpSaysHowToSelectText(t *testing.T) {
+	for sec := range section(len(sectionNames)) {
+		assert.Contains(t, unwrapped(helpModel(110, 32, sec).helpBody()),
+			"MOUSE shift+drag selects text (macOS: option or fn)", sectionNames[sec])
+	}
+}

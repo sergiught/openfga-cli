@@ -390,6 +390,12 @@ func (s *Shell) versionLines() []string {
 	return lines
 }
 
+// MouseHelp is the mouse's part of a help overlay. The program captures the
+// mouse, so selecting text takes a modifier.
+func MouseHelp() string {
+	return style.Faint.Render("MOUSE") + "\nshift+drag selects text (macOS: option or fn)"
+}
+
 // VersionsHelp is versionLines as the last group of a help overlay.
 func (s *Shell) VersionsHelp() string {
 	return style.Faint.Render("VERSIONS") + "\n" + strings.Join(s.versionLines(), "\n")
