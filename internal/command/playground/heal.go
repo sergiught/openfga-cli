@@ -10,9 +10,10 @@ func outageErr(err error) bool {
 	return err != nil && !isCallersMistake(err) && !isForbiddenErr(err) && !staleCancel(err) && err != errStopped
 }
 
-// healAnswer reports the answer to a load that heal sent. Its success starts no
-// other round, so that a server that comes and goes is not asked in a loop.
-func (m Model) healAnswer(msg tea.Msg) bool {
+// healAnswer reports the answer to a load that heal sent, and whose it is. It
+// starts no other round, so that a server that comes and goes is not asked in
+// a loop.
+func (m Model) healAnswer(msg tea.Msg) (section, bool) {
 	var sec section
 	var gen int
 	switch msg := msg.(type) {
@@ -27,9 +28,9 @@ func (m Model) healAnswer(msg tea.Msg) bool {
 	case assertionsLoadedMsg:
 		sec, gen = secAssertions, msg.gen
 	default:
-		return false
+		return 0, false
 	}
-	return m.healing[sec] != 0 && m.healing[sec] == gen
+	return sec, m.healing[sec] != 0 && m.healing[sec] == gen
 }
 
 // heal loads again, once, every section that failed while the server was away.

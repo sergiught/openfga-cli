@@ -1,10 +1,12 @@
 package playground
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // loadAnswers runs cmd and returns the answers of the loads in it. Timers,
@@ -115,5 +117,34 @@ func TestHealingKeepsTheFilterAndTheRowChosen(t *testing.T) {
 	}
 	if got := m.tuplesList.Model.FilterValue(); got != "road" {
 		t.Errorf("filter = %q", got)
+	}
+}
+
+// A section that keeps failing by itself is read again once, not after every
+// later success, and says nothing over another section.
+func TestASectionThatKeepsFailingIsHealedOnce(t *testing.T) {
+	s := newLoadServer(t)
+	s.mode.Store("changes500")
+	m := reload(t, s.model(t, 110, 32), secChanges)
+	m.section = secTuples
+	m.tuplesGen++ // r is ignored while a load of this generation is on its way
+	before := s.changesReads.Load()
+	for range 2 {
+		var loads []tea.Msg
+		m, loads = feedLoad(m, tea.KeyPressMsg{Code: 'r', Text: "r"})
+		for i := 0; i < len(loads); i++ {
+			var more []tea.Msg
+			m, more = feedLoad(m, loads[i])
+			loads = append(loads, more...)
+		}
+	}
+	if got := s.changesReads.Load() - before; got > 1 {
+		t.Errorf("changes read %d more times, want at most 1", got)
+	}
+	if got := ansi.Strip(m.toasts.View()); strings.Contains(got, "server failed") {
+		t.Errorf("toast about a section not on screen: %s", got)
+	}
+	if l := m.topBar().ConnLabel; l != "connected" {
+		t.Errorf("pill = %q", l)
 	}
 }

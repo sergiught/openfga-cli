@@ -36,6 +36,9 @@ const (
 // heard notes how a request ended. An error that never reached a server says
 // nothing about it.
 func (m *Model) heard(err error) {
+	if m.quietFailure(err) {
+		return
+	}
 	m.connLost = isConnErr(err)
 	if m.connLost {
 		m.rateLimitedUntil = time.Time{} // newer news than the 429 before it
@@ -91,6 +94,12 @@ func (m Model) connState() (shell.ConnState, string) {
 		return shell.ConnOffline, "disconnected"
 	}
 	return shell.ConnOnline, "connected"
+}
+
+// quietFailure reports the failure of a heal of a section that is not on screen.
+// Losing the connection is news all the same.
+func (m Model) quietFailure(err error) bool {
+	return m.healQuiet && err != nil && !isConnErr(err)
 }
 
 // isCallersMistake reports an error the server explained as the request's

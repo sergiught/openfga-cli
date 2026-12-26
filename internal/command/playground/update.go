@@ -219,14 +219,20 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	toastCmd := m.toasts.Update(msg)
 	wasLoading := m.loading
+	healSec, healed := m.healAnswer(msg)
+	outage := m.outage
+	// The person did not ask for it, so only the section on screen speaks up.
+	m.healQuiet = healed && healSec != m.section
 	nm, cmd := m.dispatch(msg)
 	m2 := nm.(Model)
-	if m2.healDue {
-		m2.healDue = false
-		if !m.healAnswer(msg) {
-			m2.outage = false
-			cmd = tea.Batch(cmd, m2.heal())
-		}
+	m2.healQuiet = false
+	if healed {
+		// What fails while healing waits for a failure of its own, or it would
+		// be read again after every later success.
+		m2.outage, m2.healDue = outage, false
+	} else if m2.healDue {
+		m2.healDue, m2.outage = false, false
+		cmd = tea.Batch(cmd, m2.heal())
 	}
 	// The spinner only animates while loading. Restart its tick loop once when a
 	// load begins; the loop stops itself when loading ends (see spinner.TickMsg),
@@ -1458,6 +1464,9 @@ func (m *Model) toastLoad(err error) tea.Cmd {
 }
 
 func (m *Model) toastReason(key, label string, err error, detail string) tea.Cmd {
+	if m.quietFailure(err) {
+		return nil
+	}
 	wasConnLost := m.connLost
 	m.heard(err)
 	m.status = ""

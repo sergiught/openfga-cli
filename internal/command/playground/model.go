@@ -464,14 +464,16 @@ type Model struct {
 	assertAsked string
 	// loadErr is why each section's last load failed, nil after a good one.
 	loadErr [secAPILogs + 1]error
-	// outage is that a failure is waiting for the server to recover, healDue
-	// that it has just answered, and healing the loads sent because of that.
 	// loadSince is when each section's load was sent; loadCtx and loadStop are
 	// its own context, see startWait.
-	loadSince       [secAPILogs + 1]time.Time
-	loadCtx         [secAPILogs + 1]context.Context
-	loadStop        [secAPILogs + 1]context.CancelFunc
+	loadSince [secAPILogs + 1]time.Time
+	loadCtx   [secAPILogs + 1]context.Context
+	loadStop  [secAPILogs + 1]context.CancelFunc
+	// outage is that a failure is waiting for the server to recover, healDue
+	// that it has just answered, and healing the loads sent because of that.
+	// healQuiet is set while such a load of a section off screen is handled.
 	outage, healDue bool
+	healQuiet       bool
 	// answered is that this server has answered at least once.
 	answered bool
 	healing  [secAPILogs + 1]int

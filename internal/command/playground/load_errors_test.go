@@ -32,6 +32,8 @@ type loadServer struct {
 	mode atomic.Value
 	cl   *openfga.Client
 	url  string
+
+	changesReads atomic.Int32
 }
 
 func newLoadServer(t *testing.T) *loadServer {
@@ -45,6 +47,13 @@ func newLoadServer(t *testing.T) *loadServer {
 			_, _ = io.WriteString(w, `{"code":"c","message":"`+msg+`"}`)
 		}
 		mode := s.mode.Load().(string)
+		if strings.HasSuffix(r.URL.Path, "/changes") {
+			s.changesReads.Add(1)
+			if mode == "changes500" {
+				fail(http.StatusInternalServerError, "it broke")
+				return
+			}
+		}
 		switch mode {
 		case "400":
 			fail(http.StatusBadRequest, "bad filter")
