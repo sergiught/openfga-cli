@@ -1408,7 +1408,7 @@ func TestPaneHeadingsShareOneStyle(t *testing.T) {
 	if !strings.Contains(tuple, viz.Fg(style.Faintc, objectHeading+" ")) {
 		t.Errorf("tuple: the heading is not faint:\n%q", tuple)
 	}
-	drawn("coverage", renderWorkbenchCoverage(&modeltest.Coverage{}, 60), "Coverage")
+	drawn("coverage", renderWorkbenchCoverage(&modeltest.Coverage{}, 60), coverageHeading)
 
 	mm.opt.profile = &bench.Result{Source: "synthesis", TupleCount: 2}
 	drawn("benchmark", strings.Join(drawnOpt(mm, 100, 30), "\n"),
