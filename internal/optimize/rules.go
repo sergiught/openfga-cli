@@ -125,21 +125,7 @@ func termString(t Term) string {
 
 // implied says that whoever is in a is in b already.
 func implied(a, b Term) string {
-	x, y := termString(a), termString(b)
-	switch {
-	case a.TTU != nil || b.TTU != nil:
-		return fmt.Sprintf("Everyone with '%s' already has '%s'", x, y)
-	case strings.HasPrefix(x, "can_") || strings.HasPrefix(y, "can_"):
-		return fmt.Sprintf("Everyone with %s already has %s", x, y)
-	}
-	return fmt.Sprintf("Every %s is already %s %s", x, article(y), y)
-}
-
-func article(word string) string {
-	if word != "" && strings.ContainsRune("aeiou", rune(word[0])) {
-		return "an"
-	}
-	return "a"
+	return fmt.Sprintf("Everyone with `%s` already has `%s`", termString(a), termString(b))
 }
 
 // unionRule finds union operands (selected by droppable) contained in another

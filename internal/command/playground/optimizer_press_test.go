@@ -117,9 +117,9 @@ func TestReviewWheelLeavesTheSelection(t *testing.T) {
 
 	// Space brings the rewrite it changes into view.
 	m = wheelID(t, m, "scroll:opt", 10)
-	require.NotContains(t, seen(m), "document#viewer: Every")
+	require.NotContains(t, seen(m), "document#viewer: Everyone")
 	m = feed(t, m, key("space"))
-	assert.Contains(t, seen(m), "document#viewer: Every")
+	assert.Contains(t, seen(m), "document#viewer: Everyone")
 }
 
 func TestReviewCheckMarkWithGlyphsOff(t *testing.T) {
