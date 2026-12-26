@@ -146,3 +146,40 @@ func TestAMarkIsEditedAsOneCharacter(t *testing.T) {
 		t.Errorf("cursor = %d, want 1", got)
 	}
 }
+
+// A taken suggestion holds its marks like a loaded value: the caret never rests
+// inside one, however it got there, and what is sent is the true text.
+func TestACaretNeverRestsInAMarkOfATakenSuggestion(t *testing.T) {
+	const name = "user:zoe\u200b"
+	right, left := tea.KeyPressMsg{Code: tea.KeyRight}, tea.KeyPressMsg{Code: tea.KeyLeft}
+	end := tea.KeyPressMsg{Code: tea.KeyEnd}
+	back := tea.KeyPressMsg{Code: tea.KeyBackspace}
+	word := tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModAlt}
+	for how, c := range map[string]struct {
+		do   func(*Form)
+		want string
+	}{
+		"backspace":    {func(f *Form) { f.Update(end); f.Update(back) }, "user:zoe"},
+		"left":         {func(f *Form) { f.Update(left); f.Update(back) }, "user:zo\u200b"},
+		"click":        {func(f *Form) { f.SetCursor(0, 11); typed(f, "-") }, "user:zoe-\u200b"},
+		"word":         {func(f *Form) { f.Update(word); typed(f, "-") }, "-" + name},
+		"loaded click": {func(f *Form) { f.SetValues([]string{name}); f.SetCursor(0, 11); typed(f, "-") }, "user:zoe-\u200b"},
+		"loaded back":  {func(f *Form) { f.SetValues([]string{name}); f.SetCursor(0, 100); f.Update(back) }, "user:zoe"},
+	} {
+		t.Run(how, func(t *testing.T) {
+			f := NewForm(NewSuggested("User", ""))
+			f.SetWidth(60)
+			f.Init()
+			f.SetSuggestions(0, []string{name})
+			typed(f, "user:z")
+			f.Update(right)
+			if got := f.Values()[0]; got != name {
+				t.Fatalf("accepted = %q", got)
+			}
+			c.do(f)
+			if got := f.Values()[0]; got != c.want {
+				t.Errorf("value = %q, want %q", got, c.want)
+			}
+		})
+	}
+}

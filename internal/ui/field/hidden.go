@@ -28,6 +28,10 @@ func (f *Field) text() string {
 	return f.in.Value()
 }
 
+// holdsMarks reports whether the input may hold marks standing for characters:
+// it was filled with them, or a candidate it offers carries them.
+func (f *Field) holdsMarks() bool { return f.marked || f.markedSuggest }
+
 // updateMarked is the text widget's update, with hidden characters that arrive
 // by paste or key drawn as marks, and each mark moved over and deleted whole.
 func (f *Field) updateMarked(msg tea.Msg, widget func(tea.Msg) tea.Cmd) tea.Cmd {
@@ -45,7 +49,7 @@ func (f *Field) updateMarked(msg tea.Msg, widget func(tea.Msg) tea.Cmd) tea.Cmd 
 				f.roomFor(shown)
 				msg = m
 			}
-		} else if f.marked {
+		} else if f.holdsMarks() {
 			keys := f.in.KeyMap
 			back, fwd := []binding.Binding{keys.DeleteCharacterBackward, keys.CharacterBackward},
 				[]binding.Binding{keys.DeleteCharacterForward, keys.CharacterForward}
@@ -138,7 +142,7 @@ func (f *Field) remark() {
 
 // snapCaret takes a caret that landed inside a mark back to its start.
 func (f *Field) snapCaret() {
-	if !f.marked {
+	if !f.holdsMarks() {
 		return
 	}
 	line, at := f.lineAtCaret()

@@ -532,7 +532,7 @@ func (f *Field) value() string {
 // unmarked gives the true text back for a value that was filled with hidden
 // characters, which the input holds as their marks.
 func (f *Field) unmarked(s string) string {
-	if !f.marked && !f.markedSuggest {
+	if !f.holdsMarks() {
 		return s
 	}
 	return style.Unmark(s)
