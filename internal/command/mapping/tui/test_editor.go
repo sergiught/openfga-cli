@@ -43,7 +43,8 @@ type testEditor struct {
 	shown pickerView
 	next  *mapping.TestCase // the expectations a question is out about
 	// evOff is how many lines of the event are scrolled past.
-	evOff int
+	evOff  int
+	evPage int // the lines of the event shown, when not all are
 }
 
 func newTestEditor(s *Session, at Focus, i int) *testEditor {
@@ -162,14 +163,17 @@ func (c *testEditor) key(k tea.KeyPressMsg) {
 		return
 	}
 	row := c.row()
-	switch k.String() {
-	case "pgup", "pgdown":
-		if k.String() == "pgup" {
-			c.evOff = max(c.evOff-eventPage, 0)
-		} else {
-			c.evOff += eventPage // the draw clamps it to what there is
+	// While part of the event is out of view these page it, by what it shows,
+	// so that no line is skipped; otherwise they page the rows.
+	if c.evPage > 0 {
+		switch k.String() {
+		case "pgup":
+			c.evOff = max(c.evOff-c.evPage, 0)
+			return
+		case "pgdown":
+			c.evOff += c.evPage // the draw clamps it to what there is
+			return
 		}
-		return
 	}
 	if c.hub.Key(k.String()) {
 		return
@@ -280,15 +284,18 @@ func (c *testEditor) View(width, height int) string {
 	event := c.eventLines()
 	// The rows keep what they need, and the event, which says what they are
 	// about, has the rest; a long list leaves it at least a third.
-	rows := max(height-min(len(event)+2, height/3), 1)
+	// A short pane still shows a few lines of it.
+	rows := max(height-max(min(len(event)+2, height/3), min(len(event)+2, eventFloor, height/2)), 1)
 	out := lipgloss.NewStyle().MaxWidth(width).Render(c.shown.Draw(c.hub, width, rows))
 	room := height - lipgloss.Height(out) - 2 // a blank line and the heading
+	c.evPage = 0
 	if len(event) == 0 || room < 1 {
 		return out
 	}
 	c.evOff = min(c.evOff, max(len(event)-room, 0))
 	head := "THE EVENT"
 	if len(event) > room {
+		c.evPage = room
 		head += fmt.Sprintf(" · lines %d-%d of %d, pgup pgdn", c.evOff+1, c.evOff+room, len(event))
 	}
 	lines := []string{"", style.Faint.Render(ansi.Truncate(icons.ASCII(head), width, "…"))}
@@ -298,8 +305,9 @@ func (c *testEditor) View(width, height int) string {
 	return out + "\n" + strings.Join(lines, "\n")
 }
 
-// eventPage is how far pgup and pgdn scroll the event.
-const eventPage = 5
+// eventFloor is the rows the event is owed under a long list: a blank line, the
+// heading and four of its own.
+const eventFloor = 6
 
 // eventLines is the test's event as JSON, safe to draw.
 func (c *testEditor) eventLines() []string {
