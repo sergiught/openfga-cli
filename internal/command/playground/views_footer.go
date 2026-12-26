@@ -103,9 +103,14 @@ func (m Model) statusKeys() []string {
 		if !m.answers.buttons && slices.ContainsFunc(m.checkButtons(), func(b widget.Button) bool { return b.ID == "do:action:"+saveAction }) {
 			keys = append(keys, saveHint)
 		}
+		if m.answers.tries {
+			keys = append(keys, tryHint)
+		}
 		return append(keys, "esc done")
 	case m.section == secQuery && m.showRes && m.focus == shell.FocusPanel:
 		return m.actionHints()
+	case m.section == secQuery && m.focus == shell.FocusPanel && m.answers != nil && m.answers.tries:
+		return append([]string{tryHint}, m.sectionKeys()...)
 	}
 	return m.sectionKeys()
 }

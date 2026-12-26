@@ -133,9 +133,9 @@ func listAnswer(msg queryResultMsg, w, rows int, copies bool) string {
 const listLimit = 1000
 
 // limitRows says that a list as long as the server's limit may have been cut
-// there. list-relations asks about the model's relations, so it has no limit.
+// there. A longer one shows the server's limit is not the default. list-relations asks about the model's relations, so it has no limit.
 func limitRows(msg queryResultMsg, w int) []string {
-	if msg.mode != "list-objects" && msg.mode != "list-users" || len(msg.lines) < listLimit {
+	if msg.mode != "list-objects" && msg.mode != "list-users" || len(msg.lines) != listLimit {
 		return nil
 	}
 	rows := strings.Split(lipgloss.Wrap("There may be more: a server stops a list at its limit (1,000 by default)", max(w, 1), ""), "\n")
@@ -277,8 +277,10 @@ type answerCache struct {
 	seq int // the last number given to a result
 	// buttons says the last frame drew "Why" and "Save assertion".
 	buttons bool
-	key     listKey
-	out     string
+	// tries says the last frame drew the offered questions.
+	tries bool
+	key   listKey
+	out   string
 	// The last denied check's reason, kept for the same cause.
 	denialKey denialKey
 	denial    denial

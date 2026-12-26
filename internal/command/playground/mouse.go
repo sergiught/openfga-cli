@@ -332,6 +332,9 @@ func (m Model) pressArea(x, y int) (tea.Model, tea.Cmd) {
 			l.ScrollTo(h.Y)
 			m.drag = &dragState{list: l, section: m.section, y: y - h.Y}
 		}
+	// A press that opens nothing leaves the caret where it was.
+	case m.typingInQuery() && !m.dialogOpen() && !m.sh.InSidebar(x, y):
+		m.focus = shell.FocusPanel
 	case h.ID == "panel":
 		m, left := m.leaveTyping()
 		m.focus, m.panelFocus = shell.FocusPanel, m.section != secAPILogs

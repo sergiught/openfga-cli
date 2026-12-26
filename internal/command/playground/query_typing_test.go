@@ -4,10 +4,13 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+	"github.com/sergiught/go-openfga/openfga"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -111,7 +114,7 @@ func TestListAnswerSaysItMayBeIncomplete(t *testing.T) {
 	const want = "There may be more: a server stops a list at its limit (1,000 by default)"
 	for _, mode := range []string{"list-objects", "list-users"} {
 		for _, size := range [][2]int{{150, 42}, {100, 30}} {
-			for n, told := range map[int]bool{999: false, 1000: true} {
+			for n, told := range map[int]bool{999: false, 1000: true, 1200: false} {
 				m := inMode(t, size[0], size[1], mode, buttonQueries[mode]...)
 				var vals [3]string
 				copy(vals[:], buttonQueries[mode])
@@ -318,4 +321,52 @@ func TestSaveIsInTheFooterWhereItsButtonDoesNotFit(t *testing.T) {
 	clicked := clickID(t, m, "key:a")
 	assert.True(t, clicked.assertionsWriting)
 	assert.True(t, clicked.editing)
+}
+
+func TestAPressThatOpensNothingKeepsTheCaret(t *testing.T) {
+	m := inMode(t, 150, 42, "check", buttonQueries["check"]...)
+	m = press(t, press(t, m, "i"), "ctrl+s")
+	m = reply(t, m, answerFor("check"))
+	x, y := regionAt(t, m, "do:action:"+saveAction)
+	m.guard = hit.Repeat{}
+	below := pressAt(t, m, x, y+2)
+	assert.True(t, below.editing)
+	assert.False(t, press(t, below, "a").assertionsWriting)
+
+	help := fieldType(t, press(t, m, "ctrl+k"), "Help")
+	help = press(t, help, "enter")
+	require.True(t, help.helpOpen)
+	closed := press(t, help, "esc")
+	assert.False(t, closed.helpOpen)
+	assert.True(t, closed.editing)
+}
+
+func TestAPasteWhileTheFieldsAreLeftGoesIntoThem(t *testing.T) {
+	m := atSize(t, 150, 42)
+	require.False(t, m.editing)
+	m = feed(t, m, tea.PasteMsg{Content: "user:anne"})
+	assert.True(t, m.editing)
+	assert.Equal(t, "user:anne", m.qform.Values()[0])
+}
+
+// A question the open model can only refuse is not offered.
+func TestOfferedQuestionsFitTheModel(t *testing.T) {
+	m := atSize(t, 150, 42)
+	m.graph = *dslGraph(t, "type document\n  relations\n    define viewer: [user]\n")
+	m.tuples = []openfga.Tuple{
+		{Key: openfga.TupleKey{User: "user:anne", Relation: "removed", Object: "document:a"}},
+		{Key: openfga.TupleKey{User: "robot:r2", Relation: "viewer", Object: "document:b"}},
+		{Key: openfga.TupleKey{User: "user:beth", Relation: "viewer", Object: "gone:c"}},
+		{Key: openfga.TupleKey{User: "user:carl", Relation: "viewer", Object: "document:d"}},
+	}
+	got := m.tryQuestions()
+	require.Len(t, got, 1)
+	assert.Equal(t, [3]string{"user:carl", "viewer", "document:d"}, got[0].vals)
+}
+
+func TestFooterSaysHowToReachTheQuestions(t *testing.T) {
+	m := atSize(t, 150, 42)
+	seen(m)
+	assert.Contains(t, seen(m), "↓ questions")
+	assert.Contains(t, seen(press(t, m, "i")), "↓ questions")
 }

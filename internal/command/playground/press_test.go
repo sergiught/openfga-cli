@@ -510,11 +510,13 @@ func TestASectionChosenOverAnEditedModelIsAskedAbout(t *testing.T) {
 	assert.True(t, m.editorOpen)
 }
 
-func TestAPressOnNothingLeavesAQueryField(t *testing.T) {
-	for _, at := range [][2]int{{100, 36}, {5, 30}} {
+// Over the answer a press on nothing keeps the letters in the field, where the
+// next one would otherwise act. The sidebar takes the keys as anywhere.
+func TestAPressOnNothingLeavesAQueryFieldOnlyForTheSidebar(t *testing.T) {
+	for at, stays := range map[[2]int]bool{{100, 36}: true, {5, 30}: false} {
 		m := typing(t, playground(t, 150, 42), "query")
 		m = pressAt(t, m, at[0], at[1])
-		assert.False(t, m.editing, "at %v", at)
+		assert.Equal(t, stays, m.editing, "at %v", at)
 		assert.Equal(t, "z", m.qform.Values()[0], "at %v", at)
 	}
 }

@@ -71,7 +71,7 @@ func (m Model) resView() string {
 // queryLayout draws Tuple Queries, and names the body row its form starts on,
 // or -1 when no field is drawn. Clicks are matched against it.
 func (m Model) queryLayout() (body string, formTop int) {
-	m.answers.buttons = false
+	m.answers.buttons, m.answers.tries = false, false
 	if m.storeID == "" {
 		return m.noStoreBody(), -1
 	}

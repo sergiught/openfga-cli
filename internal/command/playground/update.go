@@ -1357,7 +1357,19 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.advanceTakeoverForm(msg)
 		}
 		if m.section == secQuery && m.editing {
-			return m.advanceQueryForm(msg)
+			var back tea.Cmd
+			if m.qbtn != "" {
+				back = m.toFields()
+			}
+			nm, cmd := m.advanceQueryForm(msg)
+			return nm, tea.Batch(back, cmd)
+		}
+		// A paste goes back into the field as a typed letter does.
+		if _, ok := msg.(tea.PasteMsg); ok && m.section == secQuery && m.focus == shell.FocusPanel && !m.showRes && !m.historyPicking {
+			if edit := m.enterQueryEdit(); m.editing {
+				nm, cmd := m.advanceQueryForm(msg)
+				return nm, tea.Batch(edit, cmd)
+			}
 		}
 		if paste, ok := msg.(tea.PasteMsg); ok && m.section == secAPILogs && m.apiLogFiltering {
 			m.setAPILogFilter(m.apiLogFilter + strings.TrimSpace(paste.Content))

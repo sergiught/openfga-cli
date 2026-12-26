@@ -35,7 +35,8 @@ func keepTyping(before Model, nm tea.Model, cmd tea.Cmd) (tea.Model, tea.Cmd) {
 	if !ok || !before.typingInQuery() || m.editing || m.section != secQuery || m.focus != shell.FocusPanel {
 		return nm, cmd
 	}
-	if m.showRes || m.historyPicking || m.dialogOpen() || m.pal != nil || m.helpOpen {
+	// Help takes no typing and gives the keys back when closed.
+	if m.showRes || m.historyPicking || m.dialogOpen() && !m.helpOpen || m.pal != nil {
 		return m, cmd
 	}
 	edit := m.enterQueryEdit()
