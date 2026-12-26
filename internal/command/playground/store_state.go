@@ -52,6 +52,9 @@ type storeState struct {
 	tupleDraftSection section
 	// reask is the denied check the Write Tuple form was opened from.
 	reask *queryResultMsg
+	// assertOf is the check the assertion form was opened from, nil for the
+	// form of Assertions.
+	assertOf *queryResultMsg
 	// lastWritten is the tuple last written from the form, to start the next
 	// one from.
 	lastWritten *openfga.TupleKey

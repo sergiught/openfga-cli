@@ -332,7 +332,25 @@ func (m Model) dialogContent() (string, string) {
 		if m.assertEditing != nil && !m.assertAsNew {
 			title = "Edit the assertion"
 		}
-		return title, m.form.View()
+		sub := m.saveAssertionHead()
+		if sub == nil {
+			return title, m.form.View()
+		}
+		title = "Save as an assertion"
+		head, _ := m.formRows()
+		if head == 0 { // no room above the form at this size
+			return title, m.form.View()
+		}
+		gap := "\n\n"
+		if head <= len(sub) {
+			gap = "\n"
+			if len(sub) > head {
+				sub = sub[:head]
+				w, _ := m.sh.WideDialogSize()
+				sub[head-1] = ansi.Truncate(sub[head-1], max(w-1, 1), "") + "…"
+			}
+		}
+		return title, style.Faint.Render(strings.Join(sub, "\n")) + gap + m.form.View()
 	case m.formKind == formAddProfile:
 		return "Add a profile", m.form.View()
 	case m.formKind == formEditProfile:
@@ -417,7 +435,11 @@ func (m *Model) fitForm() {
 // (label and input) before anything above it does.
 func (m Model) formRows() (head, form int) {
 	_, avail := m.formRoom(m.dialogFooter())
-	head = min(formHeadRows(m.formKind), max(avail-2, 0))
+	want := formHeadRows(m.formKind)
+	if said := m.saveAssertionHead(); said != nil {
+		want = len(said) + 1 // and a blank row
+	}
+	head = min(want, max(avail-2, 0))
 	return head, max(avail-head, 1)
 }
 

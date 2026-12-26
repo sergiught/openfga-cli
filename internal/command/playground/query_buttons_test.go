@@ -123,8 +123,8 @@ func TestQueryButtonsArePressedFromAnywhere(t *testing.T) {
 				default:
 					saved = clickID(t, saved, save)
 				}
-				assert.True(t, saved.assertionsWriting, at...)
-				assert.Equal(t, from == "a field", saved.editing, at...)
+				assert.Equal(t, formWriteAssertion, saved.formKind, at...)
+				assert.False(t, saved.editing, at...)
 				assert.Equal(t, vals, saved.qform.Values()[:len(vals)], at...)
 			}
 		}

@@ -43,6 +43,9 @@ func (m Model) enterForm(kind formKind) (tea.Model, tea.Cmd) {
 	if kind == formWriteTuple {
 		m.reask = nil // the check this form was offered for, if it was
 	}
+	if kind == formWriteAssertion {
+		m.assertOf = nil // likewise
+	}
 	switch kind {
 	case formCreateStore:
 		m.form = buildCreateStoreForm(dw)
@@ -283,6 +286,13 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				Expectation:      vals[3] == "true",
 				ContextualTuples: ctxTuples,
 				Context:          ctxMap,
+			}
+			if m.assertOf != nil {
+				cmd, refusal := m.submitSaveAssertion(a)
+				if refusal != "" {
+					return resume(refusal)
+				}
+				return m, cmd
 			}
 			var list []openfga.Assertion
 			if was := m.assertEditing; was != nil {

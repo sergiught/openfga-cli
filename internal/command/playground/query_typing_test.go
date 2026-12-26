@@ -64,7 +64,7 @@ func TestEscFromTheFieldsFreesTheLetterKeys(t *testing.T) {
 	for _, hint := range []string{"w why", "a save assertion", "y copy", "H recent", "mode"} {
 		assert.Contains(t, view, hint)
 	}
-	assert.True(t, press(t, free(), "a").assertionsWriting)
+	assert.Equal(t, formWriteAssertion, press(t, free(), "a").formKind)
 	assert.NotEqual(t, free().resGen, press(t, free(), "w").resGen)
 	assert.Equal(t, 1, press(t, free(), "m").qmode)
 	assert.True(t, press(t, free(), "H").historyPicking)
@@ -280,8 +280,8 @@ func TestCheckAnswerHasButtonsReachedWithTab(t *testing.T) {
 		for _, key := range []string{"enter", "space"} {
 			save, _ := onButton(t, from(), saveID, "tab")
 			saved := press(t, save, key)
-			assert.True(t, saved.assertionsWriting, "%v %s", size, key)
-			assert.True(t, saved.editing)
+			assert.Equal(t, formWriteAssertion, saved.formKind, "%v %s", size, key)
+			assert.False(t, saved.editing, "the form has the keys")
 			assert.Empty(t, saved.qbtn)
 
 			why, _ := onButton(t, from(), whyID, "tab")
@@ -306,8 +306,8 @@ func TestCheckAnswerHasButtonsReachedWithTab(t *testing.T) {
 		assert.False(t, press(t, left, "esc").editing)
 
 		clicked := clickID(t, from(), saveID)
-		assert.True(t, clicked.assertionsWriting, "%v", size)
-		assert.True(t, clicked.editing)
+		assert.Equal(t, formWriteAssertion, clicked.formKind, "%v", size)
+		assert.False(t, clicked.assertionsWriting, "%v", size)
 	}
 
 	// A list has nothing to press but Run.
@@ -327,8 +327,11 @@ func TestSaveIsInTheFooterWhereItsButtonDoesNotFit(t *testing.T) {
 	assert.Contains(t, view, "ALLOWED")
 	assert.Contains(t, view, "a save assertion after esc")
 	clicked := clickID(t, m, "key:a")
-	assert.True(t, clicked.assertionsWriting)
-	assert.True(t, clicked.editing)
+	assert.Equal(t, formWriteAssertion, clicked.formKind)
+	assert.False(t, clicked.assertionsWriting)
+	back := press(t, clicked, "esc")
+	assert.Equal(t, formNone, back.formKind)
+	assert.True(t, back.queryWhyReady(), "the answer stays")
 }
 
 func TestAPressThatOpensNothingKeepsTheCaret(t *testing.T) {

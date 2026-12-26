@@ -8,7 +8,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
@@ -350,7 +349,7 @@ func queryActions() []action {
 		formRows("ctrl+w", "why, while editing"),
 		{key: "w", label: "why", name: whyAction, words: "explain tree", help: [2]string{"w", "why: show the check resolution"}, run: onAnswer("w"), when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
 		{key: "t", label: "write tuple", name: writeAction, title: "Write tuple", words: "add allow fix grant", help: [2]string{"t", "write the tuple that would allow a denied check"}, run: Model.writeOffered, when: func(m Model) bool { return queryForm(m) && m.offeredTuple() != nil }},
-		{key: "a", label: "save assertion", run: onAnswer("a"), name: saveAction, words: "add expect", help: [2]string{"a", "save the answer as an assertion"}, when: func(m Model) bool {
+		{key: "a", label: "save assertion", run: onAnswer("a"), name: saveAction, words: "add expect", help: [2]string{"a", "save the check as an assertion: opens a form with the answer filled in"}, when: func(m Model) bool {
 			return queryForm(m) && m.queryWhyReady() && m.qmode == 0 && !m.assertionsWriting && m.queryPendingGen == 0
 		}},
 		{key: "H", label: "recent", name: "Recent queries", words: "history", help: [2]string{"H", "recent queries"}, when: queryFormWithStore, anywhere: hasStore},
@@ -573,8 +572,8 @@ func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	return handled(m, nil)
 }
 
-// saveAsAssertion saves the check on screen as an assertion of the model it ran
-// with, expecting the answer it was just given.
+// saveAsAssertion offers to save the check on screen as an assertion of the
+// model it ran with.
 func (m Model) saveAsAssertion() (tea.Model, tea.Cmd) {
 	var refusal string
 	switch {
@@ -591,17 +590,5 @@ func (m Model) saveAsAssertion() (tea.Model, tea.Cmd) {
 		m.status = refusal
 		return m, m.toasts.Push(toast.Info, m.status)
 	}
-	r := m.result
-	a := openfga.Assertion{
-		TupleKey:         openfga.CheckRequestTupleKey{User: r.vals[0], Relation: r.vals[1], Object: r.vals[2]},
-		Expectation:      r.ok,
-		ContextualTuples: r.qctx.contextual,
-		Context:          r.qctx.context,
-	}
-	m.beginLoad()
-	m.assertionsWriting = true
-	m.assertionWriteGen++
-	m.mutationStatus = "saving assertion…"
-	m.status = m.mutationStatus
-	return m, saveAssertionCmd(m.ctx, m.client, m.mutationOrigin(m.storeID, r.modelID, m.assertionWriteGen), a)
+	return m.openSaveAssertion()
 }

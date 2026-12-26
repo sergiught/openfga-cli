@@ -173,7 +173,13 @@ func answeredCheck(t *testing.T, m Model) Model {
 
 func pressSave(t *testing.T, m Model) Model {
 	t.Helper()
-	return pumpUntil(t, m, "the save", func(m Model) bool { return !m.assertionsWriting && !m.loading }, key("a")).(Model)
+	return sendForm(t, openSave(t, m))
+}
+
+// submitSave opens the form and sends it, leaving the write to the caller.
+func submitSave(t *testing.T, m Model) (tea.Model, tea.Cmd) {
+	t.Helper()
+	return openSave(t, m).Update(key("ctrl+s"))
 }
 
 func wantToast(t *testing.T, m Model, level toast.Level, text string) {
@@ -224,7 +230,7 @@ func TestSaveGoesToTheModelOfTheAnswer(t *testing.T) {
 	s := newSaveServer(t)
 	m := answeredCheck(t, s.screen(t))
 	m.modelID = s.newer
-	tm, cmd := m.Update(key("a"))
+	tm, cmd := submitSave(t, m)
 	drive(t, tm, nil, cmd, "the write", func(Model) bool { return s.puts() == 1 })
 
 	// The server has the request before it has stored it.
@@ -262,7 +268,7 @@ func TestSaveOfAnAnswerWithoutAModelResolvesTheLatest(t *testing.T) {
 func TestAModelPickedWhileSavingSaysNothing(t *testing.T) {
 	s := newSaveServer(t)
 	m := answeredCheck(t, s.screen(t))
-	tm, cmd := m.Update(key("a"))
+	tm, cmd := submitSave(t, m)
 	m = tm.(Model)
 	m.clearResourcePending()
 	m.modelID = s.newer
@@ -378,7 +384,7 @@ func TestSaveRefusals(t *testing.T) {
 func TestSaveDuringAWriteLeavesItAlone(t *testing.T) {
 	s := newSaveServer(t)
 	m := answeredCheck(t, s.screen(t))
-	tm, first := m.Update(key("a"))
+	tm, first := submitSave(t, m)
 	tm, _ = tm.Update(key("a"))
 	m = drive(t, tm, nil, first, "the save", func(m Model) bool { return !m.assertionsWriting && !m.loading }).(Model)
 	wantToast(t, m, toast.Success, "Saved as an assertion: expects denied")
@@ -433,7 +439,7 @@ func TestSaveWritesNothingWhenTheReadFails(t *testing.T) {
 func TestASaveThatEndsInALeftStoreSaysWhere(t *testing.T) {
 	s := newSaveServer(t)
 	m := answeredCheck(t, s.screen(t))
-	tm, cmd := m.Update(key("a"))
+	tm, cmd := submitSave(t, m)
 	m = tm.(Model)
 	m.storeID = "store-2"
 	msg := cmd()
