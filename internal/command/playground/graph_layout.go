@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"math"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -125,11 +126,54 @@ func (m *Model) graphLaid(msg graphLaidMsg) {
 			return
 		}
 		m.graphCache.Take(msg.cache)
-		m.redrawGraphAnchored()
-		if b, ok := m.cardBounds(m.graphSel); ok {
-			m.revealGraphColumns(b)
+		m.landGraph()
+	}
+}
+
+// landGraph puts a layout made off the loop in the place of the old picture,
+// and leaves the person where they are: a scroll in flight goes on, and a pan
+// stays. The view moves only as far as the selected card did.
+func (m *Model) landGraph() {
+	moving := m.clock.Moving("graph")
+	at, to := float64(m.graphVP.YOffset()), float64(m.graphVP.YOffset())
+	if moving {
+		at, to = m.clock.Value("graph"), m.graphTarget
+	}
+	old, had := m.cardBounds(m.graphSel)
+	head := m.graphHeaderHeight()
+	// The screen row the card has once the view is where it is going.
+	row := head + old.Y - int(math.Round(to))
+	body := m.renderGraph()
+	b, ok := m.cardBounds(m.graphSel)
+	if had && ok {
+		m.graphTop = row - (b.Y - m.graphLead())
+		m.graphHeld = true
+		body = m.renderGraph()
+		b, _ = m.cardBounds(m.graphSel)
+	}
+	x := m.graphVP.XOffset()
+	m.graphVP.SetContent(body)
+	if !had || !ok {
+		m.graphVP.SetXOffset(x)
+		return
+	}
+	m.graphVP.SetXOffset(x + b.X - old.X)
+	d := float64(m.graphHeaderHeight() + b.Y - head - old.Y)
+	at, to = m.clampGraphRow(at+d), m.clampGraphRow(to+d)
+	m.graphTarget = to
+	m.graphVP.SetYOffset(int(math.Round(at)))
+	if d != 0 || !moving {
+		m.clock.Jump("graph", at)
+		if moving {
+			// The frames that carried the scroll so far carry it on.
+			m.clock.SetTarget("graph", to)
 		}
 	}
+}
+
+// clampGraphRow keeps a scroll row on the diagram.
+func (m *Model) clampGraphRow(y float64) float64 {
+	return min(max(0, y), float64(m.graphMaxOffset()))
 }
 
 // layOut draws the stale graph, from the cache when that holds its layout.
