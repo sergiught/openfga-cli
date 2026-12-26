@@ -109,8 +109,8 @@ func (m Model) askTry(n int) (tea.Model, tea.Cmd) {
 	return m.rerunHistory(qs[n])
 }
 
-// tryKey moves through the offered questions and asks the picked one. While
-// typing, down from the last field goes into them and up from the first comes
+// tryKey moves through the offered questions and asks the picked one. Down
+// goes into them from any field, all being empty, and up from the first comes
 // back.
 func (m Model) tryKey(key string) (tea.Model, tea.Cmd, bool) {
 	// Only what the last frame had room for can be picked.
@@ -128,7 +128,7 @@ func (m Model) tryKey(key string) (tea.Model, tea.Cmd, bool) {
 	case at > 0 && key == "enter":
 		nm, cmd := m.askTry(at - 1)
 		return nm, cmd, true
-	case key == "down" && (at > 0 || !m.editing || m.qform.FocusedIndex() == len(m.qform.Values())-1):
+	case key == "down":
 		m.tryAt = min(at+1, n)
 	case key == "up" && at > 0:
 		m.tryAt = at - 1

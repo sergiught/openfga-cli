@@ -347,7 +347,7 @@ func queryActions() []action {
 		formRows("letters", "1-9 ? [ ] stay commands in an empty question"),
 		formRows("letters", "after an answer, typing starts the next question in the first field"),
 		formRows("tab / shift+tab", "move through fields and buttons (tab takes a completion)"),
-		formRows("↑ ↓", "move between fields while editing"),
+		formRows("↑ ↓", "move between fields while editing; ↓ goes to shown Try questions"),
 		formRows("ctrl+u", "empty the field, while editing"),
 		{help: [2]string{"↑↓ pgup/pgdn home/end", "scroll a long answer or the recent queries (pgup/pgdn while editing too)"}, when: func(m Model) bool { return queryForm(m) && m.answers != nil && m.answers.scrolls }},
 		{help: [2]string{"→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"}, when: func(m Model) bool { return queryForm(m) && len(m.graph.Types) > 0 }},

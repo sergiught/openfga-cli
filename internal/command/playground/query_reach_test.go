@@ -76,3 +76,12 @@ func TestHelpSaysHowAFieldIsEmptied(t *testing.T) {
 	m := press(t, inMode(t, 150, 42, "check", buttonQueries["check"]...), "i")
 	assert.Empty(t, press(t, m, "ctrl+u").qform.Values()[m.qform.FocusedIndex()])
 }
+
+func TestDownGoesStraightToTheOfferedQuestions(t *testing.T) {
+	m := atSize(t, 150, 42)
+	seen(m)
+	m = press(t, m, "i")
+	seen(m)
+	require.Equal(t, 0, m.qform.FocusedIndex())
+	assert.Equal(t, 1, press(t, m, "down").tryAt)
+}
