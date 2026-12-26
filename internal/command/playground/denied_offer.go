@@ -66,7 +66,7 @@ func (m Model) writeOffered() (tea.Model, tea.Cmd) {
 func (m *Model) askAgain() tea.Cmd {
 	q := m.reask
 	m.reask = nil
-	if q == nil || m.section != secQuery || m.qmode != 0 || m.queryPendingGen != 0 ||
+	if q == nil || m.section != secQuery || m.qmode != 0 ||
 		staleStore(q.storeID, m.storeID) || staleModel(q.modelID, m.modelID) || !m.fieldsAsk(*q) {
 		return nil
 	}
