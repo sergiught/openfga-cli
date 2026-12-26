@@ -136,10 +136,10 @@ func TestPressReviewRows(t *testing.T) {
 			t.Errorf("%s: step = %d, want %d", id, m.step, want)
 		}
 	}
-	for _, id := range []string{"row:review:4", "do:save"} {
+	for _, id := range []string{"do:save"} {
 		m, _, _ := existingWizard(t, profileCLI(t, oldProfile(config.Auth{})))
 		m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-		send(m, key("down")) // off the Save row: Save still saves
+		send(m, key("down")) // on a row: Save still saves
 		press(t, m, id)
 		if !m.done {
 			t.Errorf("%s did not save", id)

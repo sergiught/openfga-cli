@@ -140,3 +140,35 @@ func TestInitLastWords(t *testing.T) {
 		t.Errorf("without the key: %q", got)
 	}
 }
+
+func TestWizardReviewShowsEachThingOnce(t *testing.T) {
+	m, _, _ := existingWizard(t, profileCLI(t, oldProfile(config.Auth{})))
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	view := drawn(m)
+	if n := strings.Count(view, "Review"); n != 1 {
+		t.Errorf("Review is written %d times:\n%s", n, view)
+	}
+	// The button alone saves; enter is on it until a row is chosen.
+	if strings.Contains(view, "▎ Save") || !strings.Contains(view, "❯ Save") {
+		t.Errorf("Save is not only the focused button:\n%s", view)
+	}
+	m.Update(key("down"))
+	if view := drawn(m); !strings.Contains(view, "▎ API URL") || strings.Contains(view, "❯ Save") {
+		t.Errorf("on a row:\n%s", view)
+	}
+}
+
+func TestWizardSaysAServerHasNoStores(t *testing.T) {
+	m := newTestWizard(&fakeProber{})
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.Update(reply(t, m.enter(stepProbe)))
+	m.Update(key("enter"))
+	const want = "This server has no stores yet. Leave blank; create one later with ofga stores create."
+	if got := flat(m); m.step != stepStore || !strings.Contains(got, want) {
+		t.Fatalf("no note:\n%s", drawn(m))
+	}
+	m.Update(tea.WindowSizeMsg{Width: 44, Height: 16})
+	if view := drawn(m); !strings.Contains(view, "no stores yet") || !strings.Contains(view, "leave blank to skip") {
+		t.Fatalf("at 44x16:\n%s", view)
+	}
+}

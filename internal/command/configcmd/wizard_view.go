@@ -202,7 +202,8 @@ func (m *wizardModel) buttons() []widget.Button {
 		if m.seed.existing {
 			back.Label = "Cancel"
 		}
-		save := widget.Button{ID: "do:save", Label: "Save", Main: true}
+		// No row saves: the cursor rests on the button itself.
+		save := widget.Button{ID: "do:save", Label: "Save", Main: true, Focused: m.row == rowSave}
 		if m.seed.overwrite && !m.sameServer() {
 			save.Label = "Overwrite"
 		}
@@ -370,6 +371,13 @@ func failedProbe(err error, method string, cw, rows int) string {
 func (m *wizardModel) storeBody(cw, rows int) string {
 	if m.storeManual {
 		body := m.formView(m.storeForm, rows)
+		if m.connErr == nil && len(m.stores) == 0 {
+			note := lipgloss.NewStyle().Foreground(style.Muted).Width(max(cw, 1)).Render(
+				"This server has no stores yet. Leave blank; create one later with ofga stores create.")
+			if left := rows - lipgloss.Height(note) - 1; left >= 2 {
+				return note + "\n\n" + m.formView(m.storeForm, left)
+			}
+		}
 		if m.connErr != nil {
 			warn := style.Warn.Render(ansi.Truncate("Not connected — enter a store ID or leave blank.", cw, "…"))
 			// The note is only worth the rows the form leaves; the form is
@@ -444,7 +452,6 @@ func (m *wizardModel) reviewBody(cw int) string {
 	if n := len(m.seed.headers); n > 0 && m.sameServer() {
 		b.WriteString(line(-1, "Headers", fmt.Sprintf("%d kept", n)) + "\n")
 	}
-	b.WriteString(line(rowSave, "Save", ""))
 	if m.seed.overwrite {
 		text := "⚠ This replaces the existing \"" + m.seed.profile + "\" profile."
 		switch {
@@ -453,9 +460,9 @@ func (m *wizardModel) reviewBody(cw int) string {
 		case m.seed.existing:
 			text = "⚠ New API URL: nothing is carried over from the old \"" + m.seed.profile + "\" profile."
 		}
-		b.WriteString("\n\n" + lipgloss.NewStyle().Foreground(style.Amber).Width(cw).Render(text))
+		b.WriteString("\n" + lipgloss.NewStyle().Foreground(style.Amber).Width(cw).Render(text))
 	}
-	return b.String()
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // fitHints is a list's key hints. On a narrow card the move hint goes, so that
@@ -477,6 +484,14 @@ func (m *wizardModel) footer(info stepInfo) string {
 	hints := m.keys()
 	for i, h := range hints {
 		hints[i] = pressable(h)
+	}
+	// With nothing before them the keys start where the card's text does.
+	if info.phase >= 0 && m.dots(info.phase, true) == "" {
+		// Padded as wide as the other footers, or it would be centred.
+		keys := strings.Join(hints, "   ")
+		if gap := avail - 1 - lipgloss.Width(keys); gap >= 0 {
+			return "   " + keys + strings.Repeat(" ", gap)
+		}
 	}
 	for _, dots := range []string{m.dots(info.phase, true), m.dots(info.phase, false), ""} {
 		for n := len(hints); n >= 1; n-- {
@@ -523,6 +538,9 @@ func (m *wizardModel) dots(active int, label bool) string {
 	// An existing profile does not walk the phases, so dots would show some as
 	// done that never ran.
 	if m.seed.existing {
+		if m.step == stepReview {
+			return "" // the heading already says it
+		}
 		return lipgloss.NewStyle().Foreground(style.Faintc).Render(tourPhases[active])
 	}
 	var parts []string

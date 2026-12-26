@@ -51,7 +51,7 @@ func TestWizardExistingProfileOpensOnReview(t *testing.T) {
 				t.Fatalf("step=%d row=%d", m.step, m.row)
 			}
 			view := ansi.Strip(m.viewString())
-			for _, want := range []string{"▎ Save", "This updates the existing", "2 kept", "01S2", "01M2", "esc cancel", "↵ save"} {
+			for _, want := range []string{"❯ Save", "This updates the existing", "2 kept", "01S2", "01M2", "esc cancel", "↵ save"} {
 				if !strings.Contains(view, want) {
 					t.Errorf("no %q:\n%s", want, view)
 				}
@@ -405,14 +405,14 @@ func TestWizardExistingProfileShowsThePhaseNameWithoutDots(t *testing.T) {
 			}
 			if strings.ContainsAny(view, "●○") || strings.Contains(view, " of 6") ||
 				// Narrow, the name gives way to the key hints, as dots do.
-				(sz[0] > 44 && !strings.HasPrefix(strings.TrimSpace(footer), phase+" ")) {
+				(sz[0] > 44 && phase != "" && !strings.HasPrefix(strings.TrimSpace(footer), phase+" ")) {
 				t.Errorf("%v: want %q without dots:\n%s", sz, phase, view)
 			}
 			if got := len(strings.Split(view, "\n")); got != sz[1] {
 				t.Errorf("%v: %d rows", sz, got)
 			}
 		}
-		check("Review")
+		check("") // Review's heading says it
 		openRow(t, m, rowStore)
 		check("Test")
 	}
@@ -436,8 +436,11 @@ func TestWizardReviewFitsShortTerminals(t *testing.T) {
 						t.Fatalf("wide row %q", l)
 					}
 				}
-				label := []string{"API URL", "Sign-in", "Store", "Model", "Save"}[m.row]
-				for _, want := range []string{"▎ " + label, "⚠", "Save", "esc cancel"} {
+				cursor := "❯ " // on the button
+				if m.row != rowSave {
+					cursor = "▎ " + []string{"API URL", "Sign-in", "Store", "Model"}[m.row]
+				}
+				for _, want := range []string{cursor, "⚠", "esc cancel"} {
 					if !strings.Contains(view, want) {
 						t.Fatalf("no %q:\n%s", want, view)
 					}
