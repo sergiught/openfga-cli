@@ -5,6 +5,7 @@
 package config
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -176,6 +177,7 @@ type Config struct {
 
 	fingerprint    [sha256.Size]byte
 	fingerprintSet bool
+	loaded         []byte // the document the fingerprint is of
 }
 
 // CredentialCleanup is a durable, config-scoped request to remove obsolete
@@ -332,6 +334,7 @@ func LoadFrom(path string) (*Config, error) {
 	}
 	cfg.fingerprint = sha256.Sum256(data)
 	cfg.fingerprintSet = true
+	cfg.loaded = data
 
 	// Reset profiles so the file is authoritative, then decode.
 	cfg.Profiles = map[string]Profile{}
@@ -584,14 +587,28 @@ func (c *Config) saveLocked() error {
 			return fmt.Errorf("check config before save: %w", err)
 		}
 		if sha256.Sum256(current) != c.fingerprint {
-			return fmt.Errorf("config %s changed on disk since it was loaded; reload it and retry", c.path)
+			// c takes on the other program's values only once they are written,
+			// so that a failed save leaves it as it was.
+			next, err := c.merged(current)
+			if err != nil {
+				return err
+			}
+			err = next.writeLocked()
+			if err == nil || saveWasCommitted(err) {
+				*c = *next
+			}
+			return err
 		}
 	} else if info, err := os.Stat(c.path); err == nil && info.Mode().IsRegular() {
 		return fmt.Errorf("config %s was created by another process since this command started; reload it and retry", c.path)
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("check config before save: %w", err)
 	}
+	return c.writeLocked()
+}
 
+// writeLocked replaces the file with what c holds.
+func (c *Config) writeLocked() error {
 	// Move any real secret values into the OS keyring, leaving only the
 	// sentinel in the file. A value already equal to the sentinel came from
 	// disk and is left alone.
@@ -639,8 +656,8 @@ func (c *Config) saveLocked() error {
 		_ = tmp.Close()
 		return fail(fmt.Errorf("secure config file: %w", err))
 	}
-	digest := sha256.New()
-	enc := toml.NewEncoder(io.MultiWriter(tmp, digest))
+	var written bytes.Buffer
+	enc := toml.NewEncoder(io.MultiWriter(tmp, &written))
 	enc.Indent = "  "
 	if err := enc.Encode(c); err != nil {
 		_ = tmp.Close()
@@ -656,7 +673,8 @@ func (c *Config) saveLocked() error {
 	if err := os.Rename(tmpName, c.path); err != nil {
 		return fail(fmt.Errorf("write config file: %w", err))
 	}
-	copy(c.fingerprint[:], digest.Sum(nil))
+	c.loaded = written.Bytes()
+	c.fingerprint = sha256.Sum256(c.loaded)
 	c.fingerprintSet = true
 	c.existed = true
 	if err := syncConfigDir(filepath.Dir(c.path)); err != nil {
