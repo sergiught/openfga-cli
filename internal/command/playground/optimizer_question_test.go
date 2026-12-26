@@ -128,3 +128,16 @@ func TestOptimizer_AdviceCardHeadsTheReason(t *testing.T) {
 		t.Errorf("no heading over the reason:\n%s", out)
 	}
 }
+
+// A late reply that takes the review's store away says what went with it.
+func TestOptimizer_StoreDeletedUnderTheReviewIsSaid(t *testing.T) {
+	t.Parallel()
+	m := review(t, referenceDSL(t)).(Model)
+	m = feed(t, m, key("a"))
+	m.storeDeleteGen++
+	m = feed(t, m, storeDeletedMsg{origin: m.mutationOrigin("", "", m.storeDeleteGen), id: m.storeID})
+	out := strings.Join(strings.Fields(strings.NewReplacer("│", " ", "┃", " ").Replace(seen(m))), " ")
+	if m.opt.view == optReview || !strings.Contains(out, "accepted rewrites were dropped") {
+		t.Errorf("view=%v:\n%s", m.opt.view, seen(m))
+	}
+}

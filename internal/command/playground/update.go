@@ -1099,6 +1099,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if q := m.confirm; q != nil && (q.require == "" || q.require == msg.id) {
 				m.confirm = nil
 			}
+			if m.unwritten() > 0 {
+				cmds = append(cmds, m.wbStatus(toast.Info, "The accepted rewrites were dropped: the store was deleted."))
+			}
 			m.closeStore()
 			// The store itself is genuinely gone (the delete API call already
 			// succeeded) regardless of whether clearing its id from the saved
