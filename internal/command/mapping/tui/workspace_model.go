@@ -53,7 +53,7 @@ func (w *workspace) chooseModel() tea.Cmd {
 		return w.useModel(modelChoice{kind: modelStore})
 	}
 	beside := filepath.Join(filepath.Dir(w.path), "model.fga")
-	if _, err := os.Stat(beside); err != nil {
+	if _, err := os.Stat(beside); err != nil || isModulePart(beside) {
 		return w.openModelDialog()
 	}
 	used := w.useModel(modelChoice{kind: modelFile, path: beside})
@@ -63,6 +63,26 @@ func (w *workspace) chooseModel() tea.Cmd {
 	}
 	w.modelDue = false
 	return tea.Batch(used, w.toast("Using "+w.besideName(beside)+", found beside the file. m changes it.", false))
+}
+
+// isModulePart is whether the file at path is one module of a modular model,
+// which is not to be taken for the whole.
+func isModulePart(path string) bool {
+	// A pipe would block the read; useModel says what is wrong with it.
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "#") {
+			return strings.HasPrefix(line, "module ")
+		}
+	}
+	return false
 }
 
 // besideName is the model found beside the mapping as the toast names it: the

@@ -90,3 +90,12 @@ func TestTheToastNamesTheModelBesideAFileInAnotherFolder(t *testing.T) {
 		t.Fatalf("toast = %q", got)
 	}
 }
+
+// A model.fga that starts with "module" is one part of a modular model, not the
+// model, so the question is asked.
+func TestAModulePartBesideTheFileIsNotTakenAsTheModel(t *testing.T) {
+	h := openBeside(t, map[string]string{"model.fga": "# the organizations\n\nmodule core\n\ntype user\n"}, Options{})
+	if h.w.overlay == nil || h.w.model.path != "" || h.w.sess.Index != nil {
+		t.Fatalf("model = %q\n%s", h.w.model.label, h.view())
+	}
+}
