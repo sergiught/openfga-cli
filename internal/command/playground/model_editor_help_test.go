@@ -152,3 +152,14 @@ func TestPressingTheErrorLineGoesToTheErrorItShows(t *testing.T) {
 	m = clickID(t, m, "do:editor-error")
 	assert.Equal(t, 9, m.editor.Cursor().Row)
 }
+
+func TestAnUnknownTypeIsNamedOnceItIsTyped(t *testing.T) {
+	const unknown = `undefined type "tea"`
+	m := editorOn(t, goodModel, 150, 42)
+	// Between the "r" of user and the "]" of the last rule.
+	m.editor.SetCursor(vimedit.Pos{Row: 8, Col: len("    define viewer: [user")})
+	m = settled(t, m, ", tea")
+	assert.NotContains(t, seen(m), "undefined type", "the word is still being typed")
+	m = normalMode(t, m)
+	assert.Contains(t, seen(m), unknown)
+}
