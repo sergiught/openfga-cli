@@ -49,6 +49,7 @@ func (m Model) enterForm(kind formKind) (tea.Model, tea.Cmd) {
 		m.form = m.newProfileForm(true, m.profileAuthMethod, dw)
 	case formEditProfile:
 		// m.profileAuthMethod is set by the caller from the profile being edited.
+		m.profileBase, _ = m.cli.Config.Get(m.profileEditName)
 		m.profileTyped = map[string]string{}
 		m.form = m.newProfileForm(false, m.profileAuthMethod, dw)
 	}
@@ -304,17 +305,8 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cli.Config.Active = previousActive
 				m.formKind = kind
 				m.form.Resume()
-				var clash *config.ConflictError
-				if errors.As(err, &clash) {
-					m.readAfterClash(err)
-					if _, ok := m.cli.Config.Get(name); !ok {
-						cmd := m.profileGone(name)
-						return m, cmd
-					}
-				}
 				m.setFormErr(err.Error())
-				cmd := m.configSaveErrCmd(err)
-				return m, cmd
+				return m, m.configSaveErrCmd(err)
 			}
 			m.populateProfiles()
 			m.selectProfile(name)
@@ -326,6 +318,11 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !ok {
 				cmd := m.profileGone(name)
 				return m, cmd
+			}
+			if m.changedElsewhere(existing) {
+				m.formKind = kind
+				m.rebaseProfileForm(existing)
+				return m, nil
 			}
 			prev := existing
 			_, p := profileFromForm(false, vals)
@@ -394,9 +391,14 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				var clash *config.ConflictError
 				if errors.As(err, &clash) {
 					m.readAfterClash(err)
-					if _, ok := m.cli.Config.Get(name); !ok {
+					current, ok := m.cli.Config.Get(name)
+					if !ok {
 						cmd := m.profileGone(name)
 						return m, cmd
+					}
+					if m.changedElsewhere(current) {
+						m.rebaseProfileForm(current)
+						return m, nil
 					}
 				}
 				m.setFormErr(err.Error())

@@ -59,7 +59,7 @@ func onDisk(t *testing.T) config.Profile {
 // flatScreen is the screen as one line of words, without the dialog's borders.
 func flatScreen(m tea.Model) string {
 	v := ansi.Strip(m.(Model).View().Content)
-	return strings.Join(strings.Fields(strings.ReplaceAll(v, "│", " ")), " ")
+	return strings.Join(strings.Fields(strings.NewReplacer("│", " ", "▎", " ").Replace(v)), " ")
 }
 
 // retype opens prod's form and replaces the field tabs down with text.
@@ -72,6 +72,18 @@ func retype(m tea.Model, tabs int, text string) tea.Model {
 		m, _ = m.Update(key("backspace"))
 	}
 	return typeInto(m, text)
+}
+
+func TestAMergedSaveShowsInTheList(t *testing.T) {
+	cfg := savedProfile(t, config.Profile{APIURL: config.DefaultAPIURL})
+	m := keepModel(t, cfg, "prod").(Model)
+	otherProgram(t, func(c *config.Config) { c.Set("staging", config.Profile{APIURL: "https://staging.example"}) })
+
+	m.selectStore(openfga.Store{ID: "01A", Name: "a"})
+
+	if v := flatScreen(m); !strings.Contains(v, "staging.example") {
+		t.Fatalf("the list holds old values:\n%s", ansi.Strip(m.View().Content))
+	}
 }
 
 // The session stays on the server it connected to. Its ids belong to no other.
@@ -158,15 +170,52 @@ func TestMovingAKeyringKeyProfileSaysWhy(t *testing.T) {
 	}
 }
 
-func TestAMergedSaveShowsInTheList(t *testing.T) {
-	cfg := savedProfile(t, config.Profile{APIURL: config.DefaultAPIURL})
-	m := keepModel(t, cfg, "prod").(Model)
-	otherProgram(t, func(c *config.Config) { c.Set("staging", config.Profile{APIURL: "https://staging.example"}) })
+// After a clash the form holds their values and what the person changed, so a
+// second save replaces only that.
+func TestASecondSaveReplacesOnlyWhatWasChangedHere(t *testing.T) {
+	a := config.Auth{Method: config.AuthClientCredentials, ClientID: "old", ClientSecret: "s1", TokenURL: "https://old.example/t"}
+	cfg := savedProfile(t, config.Profile{APIURL: "https://prod.example", Auth: a})
+	m := keepModel(t, cfg, "prod")
+	otherProgram(t, theirProd(func(p *config.Profile) {
+		p.StoreID, p.ModelID, p.Auth.ClientID, p.Auth.TokenURL = "THEIRSTORE", "THEIRMODEL", "new-client", "https://new.example/t"
+	}))
+	m = editModelID(t, m)
 
-	m.selectStore(openfga.Store{ID: "01A", Name: "a"})
+	msg := m.(Model).formErr
+	for _, want := range []string{"Model ID was changed by another program to THEIRMODEL", "Store ID", "Client ID", "Token URL"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("want %q in %q", want, msg)
+		}
+	}
+	if v := flatScreen(m); !strings.Contains(v, "Model ID was changed by") {
+		t.Fatalf("want it on screen:\n%s", ansi.Strip(m.(Model).View().Content))
+	}
+	m, _ = m.Update(key("enter")) // closes the message
+	m, _ = m.Update(ctrlS())
+	p := onDisk(t)
+	if p.ModelID != "01NEW" || p.StoreID != "THEIRSTORE" || p.Auth.ClientID != "new-client" || p.Auth.TokenURL != "https://new.example/t" {
+		t.Fatalf("their values did not survive: %+v\n%s", p, ansi.Strip(m.(Model).View().Content))
+	}
+}
 
-	if v := flatScreen(m); !strings.Contains(v, "staging.example") {
-		t.Fatalf("the list holds old values:\n%s", ansi.Strip(m.View().Content))
+// A secret typed for one server does not follow the profile to the server
+// another program named.
+func TestATypedSecretIsDroppedWhenTheURLMovedElsewhere(t *testing.T) {
+	a := config.Auth{Method: config.AuthAPIToken, Token: "t1"}
+	cfg := savedProfile(t, config.Profile{APIURL: "https://prod.example", Auth: a})
+	m := retype(keepModel(t, cfg, "prod"), 4, "typed-for-prod")
+	otherProgram(t, theirProd(func(p *config.Profile) { p.APIURL = "https://moved.example" }))
+	m, _ = m.Update(ctrlS())
+	m, _ = m.Update(key("enter"))
+	m.Update(ctrlS())
+
+	got, _ := config.Load()
+	r, err := got.Resolve(config.Overrides{Profile: "prod"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Auth.Token != "t1" || r.APIURL != "https://moved.example" {
+		t.Fatalf("token %q at %q", r.Auth.Token, r.APIURL)
 	}
 }
 

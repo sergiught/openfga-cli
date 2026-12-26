@@ -222,14 +222,14 @@ func TestTheProfileFormWorksOnAConfigChangedElsewhere(t *testing.T) {
 
 	elsewhere, _ := config.Load()
 	elsewhere.Set("staging", config.Profile{APIURL: "https://staging.example"})
-	elsewhere.Set("prod", config.Profile{APIURL: "https://prod.example", ModelID: "01THEIRS"})
+	elsewhere.Set("prod", config.Profile{APIURL: "https://prod.example", StoreID: "01STORE", ModelID: "01THEIRS"})
 	if err := elsewhere.Save(); err != nil {
 		t.Fatal(err)
 	}
 
 	got := editModelID(t, m)
 	view := strings.Join(strings.Fields(ansi.Strip(got.View().Content)), " ")
-	if !strings.Contains(view, "model_id of profile") {
+	if !strings.Contains(view, "Model ID was changed") {
 		t.Fatalf("want the clash named:\n%s", ansi.Strip(got.View().Content))
 	}
 	if _, ok := cfg.Get("staging"); !ok {
@@ -240,7 +240,7 @@ func TestTheProfileFormWorksOnAConfigChangedElsewhere(t *testing.T) {
 	next, _ = next.Update(ctrlS())
 	onDisk, _ := config.Load()
 	p, _ := onDisk.Get("prod")
-	if _, ok := onDisk.Get("staging"); !ok || p.ModelID != "01NEW" {
+	if _, ok := onDisk.Get("staging"); !ok || p.ModelID != "01NEW" || p.StoreID != "01STORE" {
 		t.Fatalf("second save: %+v, %v\n%s", p, onDisk.ProfileNames(), ansi.Strip(next.(Model).View().Content))
 	}
 }

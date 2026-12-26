@@ -3,6 +3,8 @@ package playground
 import (
 	"cmp"
 	"errors"
+	"maps"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -131,6 +133,126 @@ func (m *Model) selectProfile(name string) {
 			m.profilesList.Model.Select(i)
 		}
 	}
+}
+
+// profileShown is a profile as the edit form shows it, by field. Stored secrets
+// are blank there.
+func profileShown(p config.Profile) map[string]string {
+	auth := p.ResolvedAuth()
+	vals := profileFormValues(false, p.APIURL, p.StoreID, p.ModelID, auth)
+	shown := map[string]string{}
+	for i, key := range profileFieldKeys(false, cmp.Or(auth.Method, config.AuthNone)) {
+		shown[key] = vals[i]
+	}
+	return shown
+}
+
+// changedElsewhere reports whether the profile being edited no longer shows
+// what the form was opened on.
+func (m Model) changedElsewhere(current config.Profile) bool {
+	return !maps.Equal(profileShown(current), profileShown(m.profileBase))
+}
+
+var profileLabels = map[string]string{
+	"api_url": "API URL", "store_id": "Store ID", "model_id": "Model ID", "method": "Auth method",
+	"client_id": "Client ID", "token_url": "Token URL", "audience": "Audience", "scopes": "Scopes",
+	"assertion_audience": "Audience (assertion)", "api_audience": "API audience",
+	"key_file": "Key file", "signing_method": "Signing method",
+}
+
+// rebaseProfileForm lays what was changed here over the profile as another
+// program left it, and says what differs. It writes nothing: a second save
+// does, with the person having seen the values.
+func (m *Model) rebaseProfileForm(current config.Profile) {
+	was, now := profileShown(m.profileBase), profileShown(current)
+	typed := maps.Clone(m.profileTyped)
+	vals := m.form.Values()
+	for i, key := range profileFieldKeys(false, m.profileAuthMethod) {
+		typed[key] = vals[i]
+	}
+	typed["method"] = m.profileFormMethod()
+	mine := func(key string) bool {
+		v, ok := typed[key]
+		return ok && v != was[key]
+	}
+	method := now["method"]
+	if mine("method") {
+		method = typed["method"]
+	}
+	keys := profileFieldKeys(false, method)
+	next := map[string]string{}
+	for _, key := range keys {
+		next[key] = now[key]
+		if mine(key) {
+			next[key] = typed[key]
+		}
+	}
+	// A typed secret was meant for the server on screen, not for one that
+	// another program named.
+	var again string
+	drop := func(key, label, why string) {
+		if typed[key] == "" {
+			return
+		}
+		next[key], typed[key] = "", ""
+		again += " Type the " + label + " again: the " + why + " changed."
+	}
+	if !sameServer(next["api_url"], typed["api_url"]) {
+		drop("token", "API token", "API URL")
+		drop("client_secret", "client secret", "API URL")
+	} else if _, ok := next["token_url"]; ok && !sameServer(next["token_url"], typed["token_url"]) {
+		drop("client_secret", "client secret", "token URL")
+	}
+
+	var over, theirs []string
+	for _, key := range keys {
+		if now[key] == was[key] {
+			continue
+		}
+		label := profileLabels[key]
+		if !mine(key) || typed[key] == now[key] {
+			theirs = append(theirs, label)
+			continue
+		}
+		change := " was changed by another program to " + shownValue(now[key]) + "."
+		if now[key] == "" {
+			change = " was cleared by another program."
+		}
+		over = append(over, label+change)
+	}
+	said := strings.Join(over, " ")
+	if len(theirs) > 0 {
+		lead := "Another program changed "
+		if said != "" {
+			lead = " It also changed "
+		}
+		said += lead + strings.Join(theirs, ", ") + ". The form shows its values now."
+	}
+	if len(over) > 0 {
+		said += " Save again to write yours over it."
+	} else {
+		said += " Save again to keep your change."
+	}
+
+	m.profileBase, m.profileAuthMethod, m.profileTyped = current, method, typed
+	m.form = m.newProfileForm(false, method, m.formWidth(m.formKind))
+	m.fitForm()
+	pre := make([]string, len(keys))
+	for i, key := range keys {
+		pre[i] = next[key]
+	}
+	m.form.SetValues(pre)
+	m.form.MarkDirty()
+	m.setFormErr(said + again)
+}
+
+// shownValue is a profile's value as a message may show it: without the
+// password of a URL.
+func shownValue(v string) string {
+	if u, err := url.Parse(v); err == nil && u.User != nil {
+		v = u.Redacted()
+	}
+	return safeText(v)
 }
 
 // profileGone closes the edit of a profile that another program removed.
