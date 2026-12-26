@@ -14,6 +14,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/mapping/auth0"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 type emptyStore struct{}
@@ -38,18 +39,25 @@ func TestThePreviewShowsEveryTupleApplyWrites(t *testing.T) {
 		c.p = mapping.Evaluate(t.Context(), d, event)
 		filtered += len(c.p.Filters)
 		shown := plain(c.evaluationLines(400, 0))
+		// Each drawn row holds one tuple whole, condition and all, at this width.
+		row := func(tp language.Tuple) string {
+			s, ok := listedTuple(tp, 400)
+			require.True(t, ok, "%s: %+v", label, tp)
+			return strings.TrimSpace(plain(s))
+		}
+		var applied, drawn []string
 		for _, tp := range plan.Events[0].Changes {
-			if tp.Action == language.ActionDelete {
-				continue
-			}
-			for _, part := range []string{tp.User, tp.Relation, tp.Object} {
-				_, id, ok := strings.Cut(part, ":")
-				if !ok {
-					id = part
-				}
-				assert.Contains(t, shown, id, "%s: %+v", label, tp)
+			if tp.Action != language.ActionDelete {
+				applied = append(applied, row(tp))
 			}
 		}
+		write := Glyph(icons.I().Check, "write ")
+		for line := range strings.Lines(shown) {
+			if line = strings.TrimSpace(line); strings.HasPrefix(line, write) {
+				drawn = append(drawn, line)
+			}
+		}
+		assert.ElementsMatch(t, applied, drawn, "%s: %s", label, shown)
 		for _, op := range c.p.Filters {
 			kept += len(op.Tuples)
 		}

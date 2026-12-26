@@ -243,7 +243,7 @@ func (c *iterForm) commit() *confirmDelete {
 			return nil
 		}
 		if len(r.Iterator.Tuples) > 0 {
-			return c.askToDrop(r.Iterator)
+			return c.askToDrop(r.Iterator, as)
 		}
 		r.Iterator = nil
 	// Trimmed, like the form's: a source from a block scalar ends in a newline.
@@ -261,10 +261,11 @@ func (c *iterForm) commit() *confirmDelete {
 
 // askToDrop asks before it goes with its tuples. The source goes back to what
 // the form opened with first: the keys that cleared it were committed on the
-// way, and a "no" must not leave half a source behind.
-func (c *iterForm) askToDrop(it *mapping.Iterator) *confirmDelete {
-	if it.Source != c.openedAt {
-		it.Source = c.openedAt
+// way, and a "no" must not leave half a source behind. As is the form's: it is
+// an edit of its own, and no commit wrote one made after the source went blank.
+func (c *iterForm) askToDrop(it *mapping.Iterator, as string) *confirmDelete {
+	if it.Source != c.openedAt || it.As != as {
+		it.Source, it.As = c.openedAt, as
 		c.s.post(docChangedMsg{})
 	}
 	s, i := c.s, c.at.Rule

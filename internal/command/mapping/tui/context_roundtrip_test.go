@@ -15,7 +15,7 @@ import (
 var contextValues = []string{
 	"eu", "eu, west", `say "hi"`, `"eu"`, `"eu", "west"`, "{a}", `{"a": 1, "b": [2, 3]}`, "[[1, 2], [3]]",
 	"a=b", "a, c=d", "5", "1.5", "true", "null", "", " padded ", "two\nlines", "tab\there", `back\slash`,
-	"}}", "{{ half", `{{ join(x, ",") }}`, `{{ x }}, {{ join(y, ",") }}`, "trailing,",
+	"}}", "{{ half", "x, y={{", "é,é{{", `{{ join(x, ",") }}`, `{{ x }}, {{ join(y, ",") }}`, "trailing,",
 }
 
 func contextDoc(value string) *mapping.Document {

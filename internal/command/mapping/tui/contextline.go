@@ -34,7 +34,7 @@ func needsQuotes(v string) bool {
 	return v == "" || v != strings.TrimSpace(v) || v[0] == '"' ||
 		strings.ContainsFunc(v, func(r rune) bool { return !unicode.IsPrint(r) }) ||
 		// A comma outside {{ }}, or an unclosed {{, would run into the next pair.
-		len(splitOutsideTemplates(v+",", ',')) != 2
+		splitOutsideTemplates(v+",", ',')[0] != v
 }
 
 // splitContext reads the line back. It reads all of it or nothing: a part left

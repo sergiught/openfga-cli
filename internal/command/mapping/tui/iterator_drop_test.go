@@ -50,3 +50,36 @@ func TestClearingAnIteratorSourceAsksAndCanBeUndone(t *testing.T) {
 	assert.Equal(t, before, docText(t, &h.w.doc))
 	assert.Contains(t, h.view(), "2 tuples")
 }
+
+// An As changed in the same form stays, whichever field was edited first and
+// whatever the answer is.
+func TestAskingAboutAnIteratorKeepsTheNewAs(t *testing.T) {
+	for name, keys := range map[string][]string{
+		"as first":     {"tab", "end", "2", "shift+tab", "ctrl+u", "esc"},
+		"source first": {"ctrl+u", "tab", "end", "2", "esc"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := loadedWs(t, iteratorRule)
+			openPart(h, 3)
+			h.press(append([]string{"enter"}, keys...)...)
+			h.run()
+			require.Contains(t, h.view(), "Delete this iterator?")
+			h.press("n")
+			h.run()
+			it := h.w.doc.Rules[0].Iterator
+			assert.Equal(t, "item2", it.As)
+			assert.Equal(t, "input.data.items", it.Source)
+
+			h = loadedWs(t, iteratorRule)
+			openPart(h, 3)
+			h.press(append([]string{"enter"}, keys...)...)
+			h.press("y")
+			h.run()
+			require.Nil(t, h.w.doc.Rules[0].Iterator)
+			h.undo()
+			require.NotNil(t, h.w.doc.Rules[0].Iterator)
+			assert.Equal(t, "item2", h.w.doc.Rules[0].Iterator.As)
+			assert.Equal(t, "input.data.items", h.w.doc.Rules[0].Iterator.Source)
+		})
+	}
+}
