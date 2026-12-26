@@ -6,6 +6,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -175,8 +176,10 @@ func NewInit(c *cli.CLI) *cobra.Command {
 				output.Infof(cmd.ErrOrStderr(), "%s", wizard.after)
 			}
 
+			// A save that merged another program's changes may leave its profile active.
+			active := c.Config.Active == name
 			if c.JSON || c.YAML {
-				return output.Emit(cmd.OutOrStdout(), c.YAML, map[string]any{"profile": name, "active": true})
+				return output.Emit(cmd.OutOrStdout(), c.YAML, map[string]any{"profile": name, "active": active})
 			}
 			if output.Plain {
 				// The pairs on stdout can't say that a secret is still missing.
@@ -184,10 +187,20 @@ func NewInit(c *cli.CLI) *cobra.Command {
 					// Infof says nothing with --plain.
 					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), lastWords(wizard))
 				}
-				return output.KeyValues(cmd.OutOrStdout(), [][2]string{{"profile", name}, {"active", "true"}})
+				return output.KeyValues(cmd.OutOrStdout(), [][2]string{{"profile", name}, {"active", strconv.FormatBool(active)}})
 			}
-			output.Successf(cmd.ErrOrStderr(), "configured profile %s (now active)", style.Bold.Render(name))
-			output.Infof(cmd.ErrOrStderr(), "%s", lastWords(wizard))
+			if active {
+				output.Successf(cmd.ErrOrStderr(), "configured profile %s (now active)", style.Bold.Render(name))
+				output.Infof(cmd.ErrOrStderr(), "%s", lastWords(wizard))
+				return nil
+			}
+			output.Successf(cmd.ErrOrStderr(), "configured profile %s (%s stays active)",
+				style.Bold.Render(name), style.SanitizeTerminal(c.Config.Active))
+			// The other last words are about the active profile.
+			if wizard != nil && wizard.values.withheld != "" {
+				output.Infof(cmd.ErrOrStderr(), "%s", lastWords(wizard))
+			}
+			output.Infof(cmd.ErrOrStderr(), "switch to it with `ofga profiles use %s`", cli.ShellWord(name))
 			return nil
 		},
 	}
