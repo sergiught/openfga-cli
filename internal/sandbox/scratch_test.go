@@ -227,3 +227,38 @@ func TestAMarkerThatCouldNotBeWrittenIsTriedAgain(t *testing.T) {
 		t.Fatalf("no marker after the second change: %v", err)
 	}
 }
+
+// aloneHas opens a copy of db's file alone, without what lies beside it.
+func aloneHas(t *testing.T, db, store string) bool {
+	t.Helper()
+	b, err := os.ReadFile(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alone := filepath.Join(t.TempDir(), "alone.db")
+	if err := os.WriteFile(alone, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, ok := storeIDs(t, startSession(t, Options{SavedPath: alone}))[store]
+	return ok
+}
+
+func TestTheNamedDatabaseOfAStuckFolderHoldsTheChanges(t *testing.T) {
+	data := filepath.Join(t.TempDir(), "data")
+	s := startSession(t, Options{SavedPath: filepath.Join(data, "a.db")})
+	createStore(t, s, "mine")
+	root := t.TempDir()
+	db := filepath.Join(killed(t, s, root), "playground.db")
+	if err := os.RemoveAll(data); err != nil {
+		t.Fatal(err)
+	}
+
+	stuck := RemoveDead(root)
+
+	if len(stuck) != 1 {
+		t.Fatalf("stuck = %v", stuck)
+	}
+	if !aloneHas(t, db, "mine") {
+		t.Fatal("the named file has no store: the change is only in its -wal")
+	}
+}

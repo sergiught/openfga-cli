@@ -43,8 +43,12 @@ func (c *Command) runSandbox(ctx context.Context, reset bool) error {
 		return err
 	}
 	_, _ = fmt.Fprintln(os.Stderr, "Starting playground…")
-	for _, db := range sandbox.RemoveDead(os.TempDir()) {
-		_, _ = fmt.Fprintln(os.Stderr, "Could not keep the changes of an earlier playground. They are in "+db)
+	for _, left := range sandbox.RemoveDead(os.TempDir()) {
+		where := "They are in"
+		if left.Folder {
+			where = "Copy this whole folder:"
+		}
+		_, _ = fmt.Fprintf(os.Stderr, "Could not keep the changes of an earlier playground. %s\n%s\nDelete that folder to stop this message.\n", where, left.Path)
 	}
 	sess, err := sandbox.Start(ctx, sandbox.Options{SavedPath: path, Reset: reset})
 	if err != nil {

@@ -24,11 +24,19 @@ const (
 // behind. It removes a folder only when it is this user's, holds nothing but what
 // a session writes, and nobody holds its lock. Anything it cannot prove stays.
 // A changed database is first kept beside its own session's save, for that
-// save's TakeKept to report. It returns the changed databases it could not
-// keep, which stay where they are.
-func RemoveDead(root string) (stuck []string) { return removeDead(root) }
+// save's TakeKept to report. It returns the changes it could not keep, which
+// stay where they are.
+func RemoveDead(root string) []Stuck { return removeDead(root) }
 
-func removeDead(root string) (stuck []string) {
+// Stuck is where the changes of a dead session are when they could not be kept.
+type Stuck struct {
+	// Path is the database, complete by itself; or the whole scratch folder
+	// when its write-ahead log could not be folded in.
+	Path   string
+	Folder bool
+}
+
+func removeDead(root string) (stuck []Stuck) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil
@@ -42,10 +50,9 @@ func removeDead(root string) (stuck []string) {
 		if !dead {
 			continue
 		}
-		switch {
-		case !keepChanges(dir):
-			stuck = append(stuck, filepath.Join(dir, "playground.db"))
-		case onlyOurs(dir):
+		if left := keepChanges(dir); left != nil {
+			stuck = append(stuck, *left)
+		} else if onlyOurs(dir) {
 			_ = os.RemoveAll(dir)
 		}
 		release()
@@ -53,28 +60,37 @@ func removeDead(root string) (stuck []string) {
 	return stuck
 }
 
-// keepChanges keeps a changed database of the dead session in dir. It reports
-// whether nothing in dir would be lost by removing it.
-func keepChanges(dir string) bool {
+// keepChanges keeps a changed database of the dead session in dir. It returns
+// nil when nothing in dir would be lost by removing it.
+func keepChanges(dir string) *Stuck {
 	marker := filepath.Join(dir, dirtyFile)
 	b, err := os.ReadFile(marker)
-	if err != nil {
-		return errors.Is(err, os.ErrNotExist)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
+	// First, so that the database is complete wherever it ends up being read.
+	db := filepath.Join(dir, "playground.db")
+	if checkpointWAL(db) != nil {
+		return &Stuck{Path: dir, Folder: true}
+	}
+	left := &Stuck{Path: db}
 	// A path cut short by a kill has no newline. A save directory that is gone
 	// is not made again: it may have been on a drive that is not there now.
 	savedPath, whole := strings.CutSuffix(string(b), "\n")
-	if !whole || !filepath.IsAbs(savedPath) {
-		return false
+	if err != nil || !whole || !filepath.IsAbs(savedPath) {
+		return left
 	}
 	if fi, err := os.Stat(filepath.Dir(savedPath)); err != nil || !fi.IsDir() { //nolint:gosec // the path is from our own marker, in our own folder
-		return false
+		return left
 	}
-	if _, err := keepDatabase(filepath.Join(dir, "playground.db"), savedPath); err != nil {
-		return false
+	if _, err := keepDatabase(db, savedPath); err != nil {
+		return left
 	}
 	// Kept once: a folder that stays for another reason is not copied again.
-	return os.Remove(marker) == nil
+	if os.Remove(marker) != nil {
+		return left
+	}
+	return nil
 }
 
 // onlyOurs reports whether dir holds only what a session writes: its lock, the

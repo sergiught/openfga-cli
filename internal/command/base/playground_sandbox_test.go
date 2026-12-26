@@ -418,11 +418,20 @@ func TestThePlaygroundNamesChangesItCouldNotKeep(t *testing.T) {
 		t.Fatal(err)
 	}
 	gone := filepath.Join(t.TempDir(), "gone", "a.db")
-	for name, body := range map[string]string{"owner.lock": "", "dirty": gone + "\n", "playground.db": "x"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
+	seed := func(dir string, files map[string]string) {
+		for name, body := range files {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
+	seed(dir, map[string]string{"owner.lock": "", "dirty": gone + "\n", "playground.db": "x"})
+	// And one whose write-ahead log cannot be folded into the database.
+	broken := filepath.Join(root, "ofga-playground-2")
+	if err := os.Mkdir(broken, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	seed(broken, map[string]string{"owner.lock": "", "dirty": gone + "\n", "playground.db": strings.Repeat("not a database ", 100), "playground.db-wal": "x"})
 	old := runSandboxPlayground
 	t.Cleanup(func() { runSandboxPlayground = old })
 	runSandboxPlayground = func(context.Context, *cli.CLI, playground.SandboxOptions) error { return nil }
@@ -440,8 +449,14 @@ func TestThePlaygroundNamesChangesItCouldNotKeep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "Could not keep the changes of an earlier playground. They are in " + filepath.Join(dir, "playground.db") + "\n"
-	if runtime.GOOS != "windows" && !strings.Contains(string(out), want) {
-		t.Errorf("no %q in:\n%s", want, out)
+	for _, want := range []string{
+		"Could not keep the changes of an earlier playground. They are in\n" +
+			filepath.Join(dir, "playground.db") + "\nDelete that folder to stop this message.\n",
+		"Could not keep the changes of an earlier playground. Copy this whole folder:\n" +
+			broken + "\nDelete that folder to stop this message.\n",
+	} {
+		if runtime.GOOS != "windows" && !strings.Contains(string(out), want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
 	}
 }
