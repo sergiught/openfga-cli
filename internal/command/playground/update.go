@@ -486,7 +486,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Parse off the event loop: on a large model it takes long enough
 		// that a key pressed meanwhile would visibly wait for it.
 		return m, func() tea.Msg {
-			return editorDiagsMsg{rev: msg.rev, dsl: v, diags: editorDiagnostics(v)}
+			return editorDiagsMsg{rev: msg.rev, dsl: v, diags: fga.ModelDiagnostics(v)}
 		}
 
 	case editorDiagsMsg:
@@ -520,7 +520,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.err != nil {
 			m.heard(msg.err)
-			m.editorErr = errStr(msg.err)
+			m.editorErr, m.editorErrRev = errStr(msg.err), m.editor.Revision()
 			// While the editor is open the footer already shows this error; a
 			// toast would duplicate it. Toast only when the error would otherwise
 			// be invisible (editor closed).
@@ -2084,8 +2084,6 @@ func plural(n int, noun string) string {
 // refreshEditorDiagnostics re-parses the editor buffer for diagnostics, but
 // only when the buffer actually changed since the last parse (an undo back to
 // the parsed text needs no re-parse).
-// It first checks for syntax errors; if there are none, it runs the semantic
-// check for undefined types. Syntax errors take precedence.
 func (m *Model) refreshEditorDiagnostics() {
 	m.editorDiagRev = m.editor.Revision()
 	v := m.editor.Value()
@@ -2093,16 +2091,7 @@ func (m *Model) refreshEditorDiagnostics() {
 		return
 	}
 	m.lastEditorDSL = v
-	m.editorDiags = editorDiagnostics(v)
-}
-
-// editorDiagnostics checks v for syntax errors and, when there are none,
-// undefined types: semantic checks need a reliable token stream.
-func editorDiagnostics(v string) []dsl.Diagnostic {
-	if d := dsl.Diagnostics(v); len(d) > 0 {
-		return d
-	}
-	return dsl.UndefinedTypeDiagnostics(v)
+	m.editorDiags = fga.ModelDiagnostics(v)
 }
 
 // editorDiagDelay is how long the buffer must sit unchanged before it is
@@ -2124,6 +2113,10 @@ type editorDiagsMsg struct {
 // afterEditorChange keeps the cursor on screen and, when the buffer changed
 // since diagnostics last ran, schedules a debounced re-parse for this revision.
 func (m *Model) afterEditorChange() tea.Cmd {
+	// A refusal is about the text as it was; the next edit answers it.
+	if m.editorErr != "" && m.editor.Revision() != m.editorErrRev {
+		m.editorErr = ""
+	}
 	m.reflowEditorScroll()
 	rev := m.editor.Revision()
 	if rev == m.editorDiagRev {
@@ -2145,8 +2138,15 @@ func (m Model) applyEditor() (tea.Model, tea.Cmd) {
 		m.editorOpen, m.editorErr = false, ""
 		return m, m.toasts.Push(toast.Info, "no changes to write")
 	}
+	// The server would refuse it, so say where; the check of the last keys may
+	// still be waiting.
+	m.refreshEditorDiagnostics()
+	if len(m.editorDiags) > 0 {
+		m.goToEditorError()
+		return m, m.wbStatus(toast.Error, fmt.Sprintf("Line %d needs fixing first", m.editorDiags[0].Line+1))
+	}
 	if m.storeID == "" {
-		m.editorErr = "no store is open"
+		m.editorErr, m.editorErrRev = "no store is open", m.editor.Revision()
 		return m, nil
 	}
 	m.editorErr = ""

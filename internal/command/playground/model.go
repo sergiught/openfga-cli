@@ -691,6 +691,7 @@ type Model struct {
 	editorTop      int              // first visible logical line, managed by reflowEditorScroll
 	editorErr      string
 	editorDiags    []dsl.Diagnostic
+	editorErrRev   uint64 // the revision editorErr is about
 	lastEditorDSL  string // last DSL value diagnostics were computed for
 	editorDiagRev  uint64 // editor revision diagnostics were last refreshed at
 	editorApplyRev uint64 // editor revision last sent to the server

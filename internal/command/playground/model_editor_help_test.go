@@ -1,0 +1,107 @@
+package playground
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
+)
+
+const brokenModel = `model
+  schema 1.1
+
+type user
+
+type doc
+  relations
+    define viewer: [user] or`
+
+const goodModel = `model
+  schema 1.1
+
+type user
+
+type doc
+  relations
+    define owner: [user]
+    define viewer: [user] or owner`
+
+// settled feeds the keys of s and runs the check of the text they leave.
+func settled(t *testing.T, m Model, s string) Model {
+	t.Helper()
+	m = keysIn(t, m, s)
+	next, cmd := m.Update(editorDiagMsg{rev: m.editor.Revision()})
+	if cmd != nil {
+		next, _ = next.Update(cmd())
+	}
+	return next.(Model)
+}
+
+func TestTheEditorSaysAParserErrorPlainly(t *testing.T) {
+	m := editorOn(t, brokenModel, 150, 42)
+	assert.Contains(t, seen(m), `error line 8, col 29: A relation is missing after "or".`)
+}
+
+func TestTheErrorLineGoesWhenTheTextIsRightAgain(t *testing.T) {
+	m := editorOn(t, goodModel, 150, 42)
+	m.editor.SetCursor(vimedit.Pos{Row: 8, Col: 0})
+	// What a refusal leaves under the editor.
+	next, _ := m.Update(modelAppliedMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.modelApplyGen), err: errors.New("refused by the server")})
+	m = next.(Model)
+	assert.Contains(t, seen(m), "error: refused by the server")
+	m = settled(t, m, " ")
+	assert.NotContains(t, seen(m), "refused by the server")
+}
+
+func TestApplyingABrokenModelGoesToTheError(t *testing.T) {
+	for name, apply := range map[string]func(Model) Model{
+		"ctrl+s": func(m Model) Model { return feed(t, m, key("ctrl+s")) },
+		":w":     func(m Model) Model { return keysIn(t, m, ":w\r") },
+		"button": func(m Model) Model { return clickText(t, m, "Apply") },
+	} {
+		m := editorOn(t, goodModel, 150, 42)
+		m.modelIsLatest = true
+		// Broken and applied before the check of the text has run.
+		m.editor.SetCursor(vimedit.Pos{Row: 8, Col: 99})
+		m = keysIn(t, m, " or")
+		m.editor.SetCursor(vimedit.Pos{})
+		if name == ":w" {
+			m = normalMode(t, m)
+			m = feed(t, keysIn(t, m, ":w"), key("enter"))
+		} else {
+			m = apply(m)
+		}
+		assert.False(t, m.modelApplying, name)
+		assert.True(t, m.editorOpen, name)
+		assert.Equal(t, 8, m.editor.Cursor().Row, name)
+		assert.Contains(t, seen(m), "Line 9 needs fixing first", name)
+	}
+}
+
+func TestAnUnknownRelationIsNamedOnceItIsTyped(t *testing.T) {
+	const unknown = "doc has no relation own, it has: owner, viewer"
+	m := editorOn(t, strings.Replace(goodModel, " or owner", "", 1), 150, 42)
+	m.editor.SetCursor(vimedit.Pos{Row: 8, Col: 99})
+	m.editor.HandleKey(vimedit.Key{Name: "right"})
+	m = settled(t, m, " or own")
+	assert.NotContains(t, seen(m), "no relation", "the word is still being typed")
+	assert.NotContains(t, seen(m), "▸9")
+	m = settled(t, m, " ")
+	assert.Contains(t, seen(m), unknown)
+	m = settled(t, feed(t, m, key("backspace")), "")
+	assert.NotContains(t, seen(m), "no relation", "back on the word")
+	m = normalMode(t, m)
+	assert.Contains(t, seen(m), unknown, "normal mode types nothing")
+}
+
+func TestApplyShowsTheNameUnderTheCursor(t *testing.T) {
+	m := editorOn(t, strings.Replace(goodModel, " or owner", "", 1), 150, 42)
+	m.editor.SetCursor(vimedit.Pos{Row: 8, Col: 99})
+	m.editor.HandleKey(vimedit.Key{Name: "right"})
+	m = keysIn(t, m, " or own")
+	m = feed(t, m, key("ctrl+s"))
+	assert.Contains(t, seen(m), "doc has no relation own, it has: owner, viewer")
+}

@@ -77,7 +77,7 @@ func (m Model) editorPane(width, height int) string {
 	lines := m.editorLines(m.editorTop, height)
 
 	diagByLine := make(map[int]dsl.Diagnostic, len(m.editorDiags))
-	for _, d := range m.editorDiags {
+	for _, d := range m.shownDiags() {
 		if _, seen := diagByLine[d.Line]; !seen {
 			diagByLine[d.Line] = d
 		}

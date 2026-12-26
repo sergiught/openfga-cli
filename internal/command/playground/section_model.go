@@ -2,6 +2,7 @@ package playground
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -9,6 +10,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/openfga-cli/internal/dsl"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
@@ -82,21 +84,22 @@ func (m Model) editorPaneWidth(rows int) int {
 func (m Model) editorFooterLines(w int) []string {
 	status := m.editorStatusLine(w)
 	var errMsg string
+	diags := m.shownDiags()
 	switch {
-	case len(m.editorDiags) > 0:
-		d := m.editorDiags[0]
+	case len(diags) > 0:
+		d := diags[0]
 		errMsg = fmt.Sprintf("error line %d, col %d: %s", d.Line+1, d.Col+1, d.Msg)
-		if len(m.editorDiags) > 1 {
-			errMsg += fmt.Sprintf("  (+%d more)", len(m.editorDiags)-1)
+		if len(diags) > 1 {
+			errMsg += fmt.Sprintf("  (+%d more)", len(diags)-1)
 		}
 	case m.editorErr != "":
 		errMsg = "error: " + m.editorErr
 	default:
 		return []string{status}
 	}
-	wrapped := style.Failure.Width(w).Render(errMsg)
+	wrapped := style.Failure.Width(w).Render(style.SanitizeTerminal(errMsg))
 	// Only a live diagnostic says where it is.
-	if len(m.editorDiags) > 0 {
+	if len(diags) > 0 {
 		wrapped = hit.Mark("do:editor-error", wrapped)
 	}
 	return append(strings.Split(wrapped, "\n"), status)
@@ -219,11 +222,28 @@ func modelPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
 	if h.ID != "do:editor-error" || len(m.editorDiags) == 0 {
 		return m, nil, false
 	}
+	m.goToEditorError()
+	return handled(m, nil)
+}
+
+// goToEditorError puts the cursor on the first error of the model being edited.
+func (m *Model) goToEditorError() {
 	d := m.editorDiags[0]
 	m.focus = shell.FocusPanel
 	m.editor.SetCursor(vimedit.Pos{Row: d.Line, Col: d.Col})
 	m.reflowEditorScroll()
-	return handled(m, nil)
+}
+
+// shownDiags is the errors to draw: not the name still being typed, which is
+// unknown only because it is not finished.
+func (m Model) shownDiags() []dsl.Diagnostic {
+	if m.editor.Mode() != vimedit.Insert {
+		return m.editorDiags
+	}
+	cur := m.editor.Cursor()
+	return slices.DeleteFunc(slices.Clone(m.editorDiags), func(d dsl.Diagnostic) bool {
+		return d.Line == cur.Row && cur.Col > d.Col && cur.Col <= d.Col+d.Word
+	})
 }
 
 // cardID begins the region ID of a card on the diagram; its number in the
