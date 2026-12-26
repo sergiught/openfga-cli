@@ -267,7 +267,7 @@ func lastWords(wizard *wizardModel) string {
 		}
 		return said
 	case wizard != nil && wizard.probed && wizard.connErr == nil:
-		return "Ready. Run ofga to open it, or ofga playground to practise."
+		return "Ready. Run ofga to open it, ofga playground to practise, or ofga mappings to turn events into tuples."
 	}
 	return "next: run `ofga stores list` to check the connection"
 }

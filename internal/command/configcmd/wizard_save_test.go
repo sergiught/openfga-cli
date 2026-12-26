@@ -138,7 +138,7 @@ func TestInitLastWords(t *testing.T) {
 		t.Errorf("failed test: %q", got)
 	}
 	m.connErr = nil
-	if got, want := lastWords(m), "Ready. Run ofga to open it, or ofga playground to practise."; got != want {
+	if got, want := lastWords(m), "Ready. Run ofga to open it, ofga playground to practise, or ofga mappings to turn events into tuples."; got != want {
 		t.Errorf("connected: %q", got)
 	}
 	m.values.withheld = "client_secret"
