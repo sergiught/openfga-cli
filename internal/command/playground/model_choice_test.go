@@ -160,14 +160,41 @@ func TestPickingSaysAVersionIsNoLongerLatest(t *testing.T) {
 	}
 }
 
+// answeredOn is m after a check of user and a list of assertions for the version
+// on screen have landed.
+func answeredOn(t *testing.T, m tea.Model, user string) tea.Model {
+	t.Helper()
+	mm := m.(Model)
+	m = pump(t, m, queryResultMsg{storeID: mm.storeID, modelID: mm.modelID, gen: mm.queryGen, mode: "check", badge: true, ok: true,
+		vals: [3]string{user, "viewer", "document:plan"}})
+	return pump(t, m, assertionsLoadedMsg{storeID: mm.storeID, modelID: mm.modelID, gen: mm.assertLoadGen, assertions: []openfga.Assertion{
+		{TupleKey: openfga.CheckRequestTupleKey{User: "user:asserted", Relation: "viewer", Object: "document:plan"}, Expectation: true},
+	}})
+}
+
+// kept is what the Tuple Queries and Assertions sections draw.
+func kept(m tea.Model) string {
+	mm := m.(Model)
+	mm.section = secQuery
+	got := plainView(mm)
+	mm.section = secAssertions
+	return got + plainView(mm)
+}
+
+// pick opens the picker, moves down to the older version and presses enter,
+// leaving the load it asks for to the caller.
+func pick(t *testing.T, m tea.Model) (tea.Model, tea.Cmd) {
+	t.Helper()
+	m = pump(t, openPicker(t, m), key("down"))
+	return m.Update(key("enter"))
+}
+
 func TestAFailedPickKeepsTheGraph(t *testing.T) {
 	s := &versionStore{ids: []string{newModelID, oldModelID}}
-	m := modelChoice(t, s, newModelID)
+	m := answeredOn(t, modelChoice(t, s, newModelID), "user:anne")
 	s.set(oldModelID, newModelID, oldModelID)
-	m = openPicker(t, m)
-	was := m.(Model).modelGen
-	m = pumpUntil(t, m, "the failed pick", func(m Model) bool { return m.modelGen > was && !m.sectionLoading(secModel) },
-		key("down"), key("enter"))
+	m, cmd := pick(t, m)
+	m = pump(t, m, cmd())
 	got := plainView(m.(Model))
 	for _, want := range []string{newModelID, "type_01jg", "disk is on fire"} {
 		if !strings.Contains(got, want) {
@@ -176,6 +203,38 @@ func TestAFailedPickKeepsTheGraph(t *testing.T) {
 	}
 	if strings.Contains(got, oldModelID) || strings.Contains(got, "not latest") {
 		t.Errorf("the version on screen changed:\n%s", got)
+	}
+	for _, want := range []string{"ALLOWED", "user:anne", "user:asserted"} {
+		if !strings.Contains(kept(m), want) {
+			t.Errorf("a failed pick lost %q:\n%s", want, kept(m))
+		}
+	}
+	if len(m.(Model).history) != 1 {
+		t.Errorf("history: %v", m.(Model).history)
+	}
+}
+
+func TestAPickClearsTheAnswersOnceTheVersionHasLoaded(t *testing.T) {
+	s := &versionStore{ids: []string{newModelID, oldModelID}}
+	m := modelChoice(t, s, newModelID)
+	was := m.(Model)
+	m, cmd := pick(t, m)
+	// An answer for the version still on screen lands before the picked one.
+	m = answeredOn(t, m, "user:between")
+	if !strings.Contains(kept(m), "user:between") {
+		t.Fatalf("the answer is for the version on screen:\n%s", kept(m))
+	}
+	m = pump(t, m, cmd())
+	// And one asked of the old version lands after it.
+	m = pump(t, m, queryResultMsg{storeID: was.storeID, modelID: newModelID, gen: m.(Model).queryGen, mode: "check", badge: true, ok: true,
+		vals: [3]string{"user:late", "viewer", "document:plan"}})
+	for _, gone := range []string{"ALLOWED", "user:between", "user:late", "user:asserted"} {
+		if strings.Contains(kept(m), gone) {
+			t.Errorf("%q is from the version left:\n%s", gone, kept(m))
+		}
+	}
+	if len(m.(Model).history) != 0 {
+		t.Errorf("history: %v", m.(Model).history)
 	}
 }
 

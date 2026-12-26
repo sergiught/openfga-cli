@@ -1145,7 +1145,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 					toastText = m.status + ": ALLOWED"
 				}
 			}
-			cmds = append(cmds, m.toasts.Push(toast.Success, toastText))
+			cmds = append(cmds, m.toasts.PushKeyed("query-result", toast.Success, toastText))
 		}
 		// Record every query — check, list-objects and list-users — so all of
 		// them are rerunnable from the h picker and the Recent rows.
@@ -1802,11 +1802,8 @@ func (m Model) handleModelPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.modelPicking = false
 			id := m.models[it.Index].ID
 			m.status = "loading model " + short(id) + "…"
-			m.clearResourcePending()
-			// Their answers are for the model being left, however long the new
-			// one takes to load.
-			m.dropPath()
-			m.cancelWhy()
+			// The answers belong to the model on screen until the picked one
+			// has loaded, and a load that fails leaves it there.
 			// A rapid re-pick before the previous one lands must not let the
 			// stale response overwrite the newer pick's graph/DSL.
 			m.beginLoad()

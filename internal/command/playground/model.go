@@ -1887,9 +1887,10 @@ func (m *Model) pushHistory(h histEntry) {
 
 // --- store selection ---
 
-// dropResultToasts takes down the assertion and test run results: they describe
+// dropResultToasts takes down the query, assertion and test results: they describe
 // the store and model they ran against, so they must not outlive either.
 func (m *Model) dropResultToasts() {
+	m.toasts.Drop("query-result")
 	m.toasts.Drop("assertions-result")
 	m.toasts.Drop("tests-result")
 }
