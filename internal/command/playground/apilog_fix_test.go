@@ -99,3 +99,16 @@ func TestAPILogCopyNamesWhatWasMasked(t *testing.T) {
 	text, _ := m.copyText()
 	assert.Contains(t, text, "?token=******'")
 }
+
+// A waiting request is not one of the finished ones the log keeps.
+func TestAFullAPILogWithARequestWaitingIsStillTheLast200(t *testing.T) {
+	m := playground(t, 150, 42)
+	m.recorder = apilog.NewRecorder(apiLogHistory)
+	for range apiLogHistory {
+		m.recorder.Add(request("GET", "/stores", 200))
+	}
+	m.recorder.Start(request("POST", "/stores/1/check", 0))
+	m = clickID(t, m, nav(secAPILogs))
+	assert.Contains(t, seen(m), "last 200")
+	assert.NotContains(t, seen(m), "201")
+}

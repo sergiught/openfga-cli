@@ -278,7 +278,8 @@ func (m Model) apiLogCount() string {
 	for _, b := range m.titleButtons() {
 		room -= lipgloss.Width(b.View()) + 2
 	}
-	if long := "last " + count; held == apiLogHistory && m.apiLogFilter == "" && lipgloss.Width(long) <= room {
+	// A waiting request is listed too, but is not one of those kept.
+	if long := "last " + itoa(held); held == apiLogHistory && m.apiLogFilter == "" && lipgloss.Width(long) <= room {
 		return long
 	}
 	if lipgloss.Width(count) <= room {
