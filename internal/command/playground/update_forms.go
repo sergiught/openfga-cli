@@ -2,6 +2,7 @@ package playground
 
 import (
 	"cmp"
+	"errors"
 	"slices"
 	"strings"
 
@@ -303,8 +304,17 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cli.Config.Active = previousActive
 				m.formKind = kind
 				m.form.Resume()
+				var clash *config.ConflictError
+				if errors.As(err, &clash) {
+					m.readAfterClash(err)
+					if _, ok := m.cli.Config.Get(name); !ok {
+						cmd := m.profileGone(name)
+						return m, cmd
+					}
+				}
 				m.setFormErr(err.Error())
-				return m, m.configSaveErrCmd(err)
+				cmd := m.configSaveErrCmd(err)
+				return m, cmd
 			}
 			m.populateProfiles()
 			m.selectProfile(name)
@@ -314,8 +324,8 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			name := m.profileEditName
 			existing, ok := m.cli.Config.Get(name)
 			if !ok {
-				m.status = "profile " + name + " no longer exists"
-				return m, nil
+				cmd := m.profileGone(name)
+				return m, cmd
 			}
 			prev := existing
 			_, p := profileFromForm(false, vals)
@@ -381,8 +391,17 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cli.Config.Set(name, prev)
 				m.formKind = kind
 				m.form.Resume()
+				var clash *config.ConflictError
+				if errors.As(err, &clash) {
+					m.readAfterClash(err)
+					if _, ok := m.cli.Config.Get(name); !ok {
+						cmd := m.profileGone(name)
+						return m, cmd
+					}
+				}
 				m.setFormErr(err.Error())
-				return m, m.configSaveErrCmd(err)
+				cmd := m.configSaveErrCmd(err)
+				return m, cmd
 			}
 			m.populateProfiles()
 			said := "updated profile " + name

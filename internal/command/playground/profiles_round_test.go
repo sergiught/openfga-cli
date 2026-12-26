@@ -169,3 +169,14 @@ func TestAMergedSaveShowsInTheList(t *testing.T) {
 		t.Fatalf("the list holds old values:\n%s", ansi.Strip(m.View().Content))
 	}
 }
+
+func TestEditingAProfileRemovedElsewhereSaysSo(t *testing.T) {
+	cfg := savedProfile(t, config.Profile{APIURL: "https://prod.example"})
+	m := keepModel(t, cfg, "prod")
+	otherProgram(t, func(c *config.Config) { _ = c.Remove("prod") })
+	got := editModelID(t, m)
+
+	if v := flatScreen(got); got.formKind != formNone || !strings.Contains(v, "was removed by another") {
+		t.Fatalf("the edit vanished silently:\n%s", ansi.Strip(got.View().Content))
+	}
+}

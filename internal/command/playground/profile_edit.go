@@ -6,9 +6,12 @@ import (
 	"slices"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 // editedAuth is the sign-in an edit leaves behind. With the method unchanged it
@@ -128,4 +131,11 @@ func (m *Model) selectProfile(name string) {
 			m.profilesList.Model.Select(i)
 		}
 	}
+}
+
+// profileGone closes the edit of a profile that another program removed.
+func (m *Model) profileGone(name string) tea.Cmd {
+	m.formKind = formNone
+	m.populateProfiles()
+	return m.wbStatus(toast.Error, "profile "+safeText(name)+" was removed by another program; your edit was not saved")
 }
