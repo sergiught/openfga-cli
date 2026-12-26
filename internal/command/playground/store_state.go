@@ -193,6 +193,7 @@ type storeState struct {
 // is called off; its generations stay, so that a late answer is dropped.
 func (m *Model) replaceStoreState(storeID, storeName, modelID string) {
 	m.cancelChangesLoad()
+	m.queryStop()
 	m.dropObjectTuples()
 	m.storeState = storeState{storeID: storeID, storeName: storeName, modelID: modelID}
 	m.setResult(queryResultMsg{}) // no layout of the old answer is used again
