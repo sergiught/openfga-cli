@@ -118,6 +118,9 @@ func TestPlaygroundQuit_YesSaves(t *testing.T) {
 
 func TestRootStillOpensRealProfile(t *testing.T) {
 	configtest.Isolate(t)
+	// The sandbox branch starts a real session: keep its files in the test's own folders.
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("OPENFGA_PLAYGROUND_DB", filepath.Join(t.TempDir(), "playground.db"))
 	var real, sb int
 	oldR, oldS := runRealPlayground, runSandboxPlayground
 	t.Cleanup(func() { runRealPlayground, runSandboxPlayground = oldR, oldS })

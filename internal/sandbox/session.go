@@ -48,6 +48,8 @@ type Session struct {
 	closed bool
 	// saveFailed makes Close keep the scratch database after a failed Save.
 	saveFailed bool
+	// release gives up the scratch folder's lock.
+	release func()
 }
 
 // Start launches the embedded server on a scratch database: a copy of
@@ -63,6 +65,7 @@ func Start(ctx context.Context, o Options) (_ *Session, err error) {
 		savedPath: o.SavedPath,
 		scratch:   scratch,
 		scratchDB: filepath.Join(scratch, "playground.db"),
+		release:   holdScratch(scratch),
 	}
 	defer func() {
 		if err != nil {
@@ -179,13 +182,21 @@ func (s *Session) Save() error {
 	}
 	if err := s.save(); err != nil {
 		// The user chose to keep these changes: Close must not delete them.
-		s.saveFailed = true
+		s.keepScratch()
 		return fmt.Errorf("%w\nyour changes are kept in %s: copy it to %s, or set OPENFGA_PLAYGROUND_DB to it next time",
 			err, s.scratchDB, s.savedPath)
 	}
 	s.closed = true
+	s.release()
 	_ = os.RemoveAll(s.scratch)
 	return nil
+}
+
+// keepScratch keeps the scratch folder for good: without its lock file no later
+// run takes it for a dead one.
+func (s *Session) keepScratch() {
+	s.saveFailed = true
+	_ = os.Remove(filepath.Join(s.scratch, ownerFile))
 }
 
 func (s *Session) save() error {
@@ -278,6 +289,7 @@ func (s *Session) Close() error {
 	}
 	s.closed = true
 	err := s.shutdown()
+	defer s.release()
 	if s.saveFailed {
 		// Keep the scratch database: it holds the changes Save could not write.
 		return err
