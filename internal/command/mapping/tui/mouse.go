@@ -410,7 +410,7 @@ func (h *startScreen) press(m tea.MouseClickMsg) tea.Cmd {
 	}
 	if k, ok := regionKey(at.ID); ok {
 		if at.ID == "key:?" && !h.help {
-			h.help = true
+			h.help, h.helpOff = true, 0
 			return nil
 		}
 		return h.Update(k)

@@ -56,3 +56,25 @@ func TestStartHelpExplainsTheRecipe(t *testing.T) {
 		t.Error("the help does not open at the top again")
 	}
 }
+
+func TestStartHelpOpensAtTheTopWithTheMouseToo(t *testing.T) {
+	h := newStartScreen(context.Background(), Options{Dir: t.TempDir()})
+	h.Update(tea.WindowSizeMsg{Width: 60, Height: 16})
+	seen := func() string { return ansi.Strip(h.View()) }
+	h.Update(wsKey("?"))
+	top := seen()
+	h.Update(wsKey("end"))
+	if seen() == top {
+		t.Fatalf("the help fits, so this proves nothing:\n%s", top)
+	}
+	h.Update(wsKey("esc"))
+	seen() // draws the hint to press
+	r, ok := h.sh.Regions().Find("key:?")
+	if !ok {
+		t.Fatalf("no ? hint:\n%s", seen())
+	}
+	h.Update(leftClick(r.X, r.Y))
+	if seen() != top {
+		t.Errorf("not at the top:\n%s", seen())
+	}
+}
