@@ -132,6 +132,10 @@ func (a *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m, ok := msg.(tea.WindowSizeMsg); ok {
 		a.width, a.height = m.Width, m.Height
 	}
+	// Raw mode hands ctrl+z to the program, so it has to suspend itself.
+	if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == "ctrl+z" {
+		return a, tea.Suspend
+	}
 	if a.ws != nil {
 		return a, a.ws.Update(msg)
 	}

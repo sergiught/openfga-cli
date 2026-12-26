@@ -1562,6 +1562,11 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		return m, tea.ClearScreen
 	}
 
+	// Raw mode hands ctrl+z to the program, so it has to suspend itself.
+	if msg.String() == "ctrl+z" {
+		return m, tea.Suspend
+	}
+
 	// Ctrl+G cycles the glyph rung, and is hoisted for the same reason as
 	// Ctrl+L: the user reaches for it precisely when the screen is unreadable
 	// — every tab rendering as "?" because the auto-detected rung guessed a
