@@ -1,0 +1,79 @@
+package playground
+
+import (
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
+)
+
+const storeGoneSaid = "This store is gone from the server"
+
+// storeNotFound is whether the server said it has no such store.
+func storeNotFound(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "store_id_not_found")
+}
+
+// noStoreReason is why a write has no store to go to.
+func (m Model) noStoreReason() string {
+	if m.storeGone {
+		return storeGoneSaid + "."
+	}
+	return "no store is open"
+}
+
+// loseStore leaves the open store, which somebody else has deleted. Stores
+// opens so another can be picked, unless something typed is open: that stays,
+// and has no store to be written to. No other store is opened unasked, and the
+// profile keeps its store ID, so the next run says it again.
+func (m *Model) loseStore() tea.Cmd {
+	if m.ephemeralStoreID == m.storeID {
+		m.ephemeralStoreID, m.ephemeralModelID = "", ""
+	}
+	typing := m.formKind != formNone || m.editorOpen || m.editing
+	m.confirm = nil // it asked about what went with the store
+	m.renewReqCtx()
+	m.clearResourcePending()
+	m.dropObjectTuples()
+	m.closeStore()
+	m.storeGone = true
+	m.refreshStoreRows()
+	m.refreshProfileRows()
+	m.heard(nil)
+	said := m.wbStatus(toast.Error, storeGoneSaid)
+	if typing || m.storeInUse() {
+		return said
+	}
+	nm, nav := m.gotoSection(secStores)
+	*m = nm.(Model)
+	m.focus = shell.FocusPanel
+	return tea.Batch(said, nav)
+}
+
+// closeStore forgets the open store and all that was read from it.
+func (m *Model) closeStore() {
+	m.modelPicking, m.historyPicking = false, false
+	m.stopOptimizer()
+	m.dropResultToasts()
+	m.storeID, m.storeName, m.modelID = "", "", ""
+	m.modelIsLatest = false
+	m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", false
+	m.setAssertions(nil)
+	m.models, m.tuples, m.changes, m.assertResults = nil, nil, nil, nil
+	m.tuplesCapped, m.tuplesLoaded, m.changesLoaded, m.assertionsLoaded = false, false, false, false
+	m.cancelChangesLoad()
+	m.forgetFailures()
+	m.tupleFilters.reset()
+	m.forgetDelete()
+	// As on a store switch: a "/" find belongs to the rows it was typed
+	// against, and those are gone.
+	m.tuplesList.ResetFilter()
+	m.history, m.hasResult = nil, false
+	m.answersDropped = false
+	m.cancelPath()
+	m.cancelWhy()
+	m.resetKeptResults()
+}

@@ -349,9 +349,13 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applySandboxWorkspace()
 		m.populateStores()
 		m.status = plural(len(msg.stores), "store")
+		if m.storeID != "" && !slices.ContainsFunc(m.stores, func(s openfga.Store) bool { return s.ID == m.storeID }) {
+			cmd := m.loseStore()
+			return m, cmd
+		}
 		// First run with nothing selected yet: adopt the first store (and persist
 		// it) so the playground opens on a live store and the config records it.
-		if m.storeID == "" && len(m.stores) > 0 && !m.storeInUse() {
+		if m.storeID == "" && len(m.stores) > 0 && !m.storeInUse() && !m.storeGone {
 			// Hoisted for the same reason as the Stores-section enter handler:
 			// selectStore's mutations (including the reqCtx renewal) must be
 			// sequenced before m is read as the return value.
@@ -1065,27 +1069,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if q := m.confirm; q != nil && (q.require == "" || q.require == msg.id) {
 				m.confirm = nil
 			}
-			m.modelPicking, m.historyPicking = false, false
-			m.stopOptimizer()
-			m.dropResultToasts()
-			m.storeID, m.storeName, m.modelID = "", "", ""
-			m.modelIsLatest = false
-			m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", false
-			m.setAssertions(nil)
-			m.models, m.tuples, m.changes, m.assertResults = nil, nil, nil, nil
-			m.tuplesCapped, m.tuplesLoaded, m.changesLoaded, m.assertionsLoaded = false, false, false, false
-			m.cancelChangesLoad()
-			m.forgetFailures()
-			m.tupleFilters.reset()
-			m.forgetDelete()
-			// As on a store switch: a "/" find belongs to the rows it was typed
-			// against, and those are gone.
-			m.tuplesList.ResetFilter()
-			m.history, m.hasResult = nil, false
-			m.answersDropped = false
-			m.cancelPath()
-			m.cancelWhy()
-			m.resetKeptResults()
+			m.closeStore()
 			// The store itself is genuinely gone (the delete API call already
 			// succeeded) regardless of whether clearing its id from the saved
 			// profile succeeds, so this failure is additive — a separate error
@@ -1415,6 +1399,17 @@ func (m Model) canReopenForm(from section, draft []string) bool {
 // server produces (stores + model + tuples + changes + assertions all fail at
 // once) into one, so the stack isn't flooded with the same outage.
 func (m *Model) toastErr(label string, err error) tea.Cmd {
+	switch label {
+	case "model", "tuples", "changes", "assertions":
+		// Only a read of the open store says that it is the one that is gone.
+		if m.storeID != "" && storeNotFound(err) {
+			m.storesGen++
+			m.beginLoad()
+			m.markLoading(secStores)
+			lost := m.loseStore()
+			return tea.Batch(lost, loadStoresCmd(m.ctx, m.client, m.storesGen))
+		}
+	}
 	wasConnLost := m.connLost
 	m.heard(err)
 	m.status = ""
@@ -2169,7 +2164,7 @@ func (m Model) applyEditor() (tea.Model, tea.Cmd) {
 		return m, m.wbStatus(toast.Error, fmt.Sprintf("Line %d needs fixing first", m.editorDiags[0].Line+1))
 	}
 	if m.storeID == "" {
-		m.editorErr, m.editorErrRev = "no store is open", m.editor.Revision()
+		m.editorErr, m.editorErrRev = m.noStoreReason(), m.editor.Revision()
 		return m, nil
 	}
 	m.editorErr = ""

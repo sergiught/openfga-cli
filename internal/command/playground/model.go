@@ -393,6 +393,9 @@ type Model struct {
 	spinnerRunning bool
 	status         string
 	mutationStatus string
+	// storeGone is set when somebody else deleted the open store, until another
+	// is picked.
+	storeGone bool
 	// bootNotice, when set, is surfaced as an info toast once on startup (e.g. a
 	// malformed pinned model id was dropped). Delivered via bootNoticeMsg because
 	// Init's receiver mutations are discarded.
@@ -2027,7 +2030,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.clearResourcePending()
 	m.dropObjectTuples()
 	m.dropResultToasts()
-	m.storeID = s.ID
+	m.storeID, m.storeGone = s.ID, false
 	m.refreshStoreRows() // the mark moves
 	m.storeName = s.Name
 	if m.sandboxWorkspaces != nil && m.profile == m.ephemeralProfile {
@@ -2522,7 +2525,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 
 	// Reset every per-connection field, then adopt the profile's store/model.
 	m.dropResultToasts()
-	m.storeID = r.StoreID
+	m.storeID, m.storeGone = r.StoreID, false
 	m.storeName = ""
 	m.applySandboxWorkspace()
 	m.modelID = r.ModelID
