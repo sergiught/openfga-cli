@@ -123,9 +123,11 @@ that section writes the key for you:
 definition = "open"
 ```
 
-### Terminal glyphs
+<span id="terminal-glyphs"></span>
 
-`ofga` decorates the TUI with small icons. Nerd Font glyphs look sharpest but
+### Terminal icons
+
+`ofga` decorates the TUI with small icons. Nerd Font icons look sharpest but
 require a terminal configured with such a font — without one, the terminal
 substitutes `?` for every icon.
 
@@ -146,9 +148,9 @@ To override the guess, press `ctrl+g` in the playground — it cycles `nerdfont`
 | Value | Behaviour |
 | --- | --- |
 | `auto` | Detect, falling back to `unicode` (default) |
-| `nerdfont` | Always use Nerd Font glyphs |
-| `unicode` | Widely-supported symbols only |
-| `off` | No decorative glyphs; plain text labels |
+| `nerdfont` | Always use Nerd Font icons |
+| `unicode` | Widely-supported icons only |
+| `off` | No decorative icons; plain text labels |
 
 ```sh
 OPENFGA_ICONS=unicode ofga
