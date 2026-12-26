@@ -18,6 +18,10 @@ func TestRewriteReasonsAreSentences(t *testing.T) {
 			"Every owner is already an editor, so 'and editor' changes nothing."},
 		{"S3", ruleS3, "    define editor: [user]\n    define viewer: editor or editor\n",
 			"`viewer` lists `editor` twice."},
+		{"S3 and", ruleS3, "    define a: [user]\n    define b: [user]\n    define v: (a and b) or (a and b)\n",
+			"`v` has the same part twice."},
+		{"S3 but not", ruleS3, "    define a: [user]\n    define b: [user]\n    define v: (a but not b) or (a but not b)\n",
+			"`v` has the same part twice."},
 		{"S4", ruleS4, "    define parent: [doc]\n    define owner: [user]\n    define editor: [user] or owner from parent\n    define v: editor or owner from parent\n",
 			"Everyone with 'owner from parent' already has 'editor', so 'or owner from parent' adds nothing."},
 	} {

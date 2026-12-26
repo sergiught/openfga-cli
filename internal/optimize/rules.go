@@ -286,8 +286,13 @@ func ruleS3(m *Model, l *Lattice) []Finding {
 						continue
 					}
 					idx := j
-					reason := fmt.Sprintf("`%s` lists `%s` twice.", rel, duplicateName(kids[j]))
-					f, good := newFinding(m, "S3", typ, rel, reason, "operands are syntactically identical: "+duplicateName(kids[j]),
+					reason := fmt.Sprintf("`%s` has the same part twice.", rel)
+					proof := "operands are syntactically identical"
+					if name := duplicateName(kids[j]); name != "" { // "" for a nested operand
+						reason = fmt.Sprintf("`%s` lists `%s` twice.", rel, name)
+						proof += ": " + name
+					}
+					f, good := newFinding(m, "S3", typ, rel, reason, proof,
 						func(mm *Model) { dropOperand(mm, typ, rel, idx) })
 					if good && l.admit != nil && !l.admit(f) {
 						break // rejected: look for a duplicate of another operand
