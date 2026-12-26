@@ -481,6 +481,12 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 	if authOpt != nil {
 		opts2 = append(opts2, authOpt)
 	}
+	// The SDK quotes an address it can't parse, password and all, and the
+	// warning below would name part of one as the server. Without "://" the
+	// message further down says what to add.
+	if strings.Contains(r.APIURL, "://") && apilog.UnreadableUserinfo(r.APIURL) {
+		return nil, errors.New("invalid API URL. " + passwordEscapes)
+	}
 	// A full-screen program hears it for every client it builds, so switching to
 	// such a profile says it again.
 	if msg := plaintextCredentialWarning(r.APIURL, r.Auth); msg != "" && !hold(msg) {
@@ -497,10 +503,6 @@ func New(r config.Resolved, opts ...Option) (*openfga.Client, error) {
 			quoted = fmt.Sprintf(" %q", apilog.RedactText(r.APIURL))
 		}
 		return nil, fmt.Errorf("invalid API URL%s. Start the address with https:// or http://", quoted)
-	}
-	// The SDK quotes an address it can't parse, password and all.
-	if apilog.UnreadableUserinfo(r.APIURL) {
-		return nil, errors.New("invalid API URL. " + passwordEscapes)
 	}
 	c, err := openfga.NewClient(r.APIURL, opts2...)
 	if err != nil {

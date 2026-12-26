@@ -53,3 +53,14 @@ func TestAddressThatDoesNotParseAndHasAnAtIsLeftOut(t *testing.T) {
 		}
 	}
 }
+
+// "https://u:12/x@h" parses, with u:12 as the server and the rest of the
+// password in the path.
+func TestAddressWithAnAtAfterTheServerIsMalformed(t *testing.T) {
+	for _, u := range []string{"https://u:12/PWaa@h", "https://u:12?PWaa@h", "https://u:12#PWaa@h"} {
+		_, err := New(config.Resolved{APIURL: u})
+		if err == nil || strings.Contains(err.Error(), "PWaa") || !strings.Contains(err.Error(), "API URL") {
+			t.Errorf("New(%q) error = %v, want the address refused and left out", u, err)
+		}
+	}
+}

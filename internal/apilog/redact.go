@@ -23,11 +23,20 @@ var (
 )
 
 // UnreadableUserinfo reports an address that may hold a password where none can
-// be told apart: it has an "@" and doesn't parse. Such an address is not to be
-// quoted, and neither is its parse error, which quotes it.
+// be told apart: it has an "@" and no "://", doesn't parse, or has the "@" after
+// the server, as "https://u:12/x@host" does, which reads with u:12 as the
+// server. Such an address is not to be quoted, and neither is its parse error,
+// which quotes it.
 func UnreadableUserinfo(raw string) bool {
 	if !strings.Contains(raw, "@") {
 		return false
+	}
+	_, rest, ok := strings.Cut(raw, "://")
+	if !ok {
+		return true
+	}
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 && strings.Contains(rest[i:], "@") {
+		return true
 	}
 	_, err := url.Parse(raw)
 	return err != nil
