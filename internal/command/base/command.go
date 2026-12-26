@@ -423,7 +423,13 @@ func (c *Command) applyEnvironment() error {
 		c.cli.ThemeWarning = fmt.Sprintf("unknown theme %q in the config (available: %s)", name, themeList())
 	}
 	if name == "" || !style.SetTheme(name) {
-		style.SetTheme(theme.Default().Name)
+		fallback := theme.Default().Name
+		// In 16 colours a theme's shades collapse into one another and text
+		// gets lost; mono stays readable.
+		if c.outW.Profile == colorprofile.ANSI {
+			fallback = theme.Mono().Name
+		}
+		style.SetTheme(fallback)
 	}
 	return nil
 }
