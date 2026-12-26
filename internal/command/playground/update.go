@@ -458,10 +458,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A failed persist must never be reported as a clean success — see
 		// persistStore's doc comment for why this can't just be overwritten a
 		// moment later.
-		if err := m.persistModel(); err != nil {
-			return m, tea.Batch(reload, m.configSaveErrCmd(err))
-		}
 		m.status = "model " + short(msg.modelID) + " · " + m.graph.Summary()
+		if err := m.persistModel(); err != nil {
+			return m, tea.Batch(reload, m.choiceNotSaved(err))
+		}
 		return m, reload
 
 	case optBenchMsg:

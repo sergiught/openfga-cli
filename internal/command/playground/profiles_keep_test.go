@@ -2,7 +2,10 @@ package playground
 
 import (
 	"context"
+	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -130,5 +133,78 @@ func TestEditingTheAPIURLSendsNothingOldToTheNewServer(t *testing.T) {
 	}
 	if v := ansi.Strip(m.(Model).View().Content); !strings.Contains(v, "new server") {
 		t.Fatalf("dropping them must be said:\n%s", v)
+	}
+}
+
+// A choice that can't be written still holds for the session.
+func TestSwitchingWorksWhenTheConfigCannotBeSaved(t *testing.T) {
+	keyring.MockInit()
+	cfg, _ := loadIsolatedConfig(t)
+	cfg.Set("other", config.Profile{APIURL: "http://other.example:8080"})
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	readOnly(t, filepath.Dir(cfg.Path()))
+
+	m := keepModel(t, cfg, "other")
+	m, _ = m.Update(key("enter"))
+
+	got := m.(Model)
+	if got.profile != "other" || got.apiURL != "http://other.example:8080" {
+		t.Fatalf("the session did not switch: profile %q, url %q", got.profile, got.apiURL)
+	}
+	view := strings.Join(strings.Fields(ansi.Strip(got.View().Content)), " ")
+	for _, want := range []string{"for this session", "not saved"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("want %q on screen:\n%s", want, ansi.Strip(got.View().Content))
+		}
+	}
+	if cfg.Active != "default" {
+		t.Fatalf("memory says %q is active, the file says default", cfg.Active)
+	}
+}
+
+// Opening stores on a file that can't be written says so once, not every time.
+func TestAStoreChoiceThatCannotBeSavedIsSaidOnce(t *testing.T) {
+	keyring.MockInit()
+	cfg, _ := loadIsolatedConfig(t)
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	readOnly(t, filepath.Dir(cfg.Path()))
+
+	m := keepModel(t, cfg, "default").(Model)
+	m.selectStore(openfga.Store{ID: "01A", Name: "a"})
+	m.selectStore(openfga.Store{ID: "01B", Name: "b"})
+	if n := len(m.toasts.Levels()); n != 1 {
+		t.Fatalf("want one warning, got %d", n)
+	}
+}
+
+func readOnly(t *testing.T, dir string) {
+	t.Helper()
+	if os.Getuid() == 0 {
+		t.Skip("root writes anywhere")
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+}
+
+// Without a keyring a token written in the file stops every save, not the switch.
+func TestSwitchingWorksWithoutAKeyringForAPlainTextToken(t *testing.T) {
+	keyring.MockInitWithError(errors.New("no secret service"))
+	t.Cleanup(keyring.MockInit)
+	cfg, _ := loadIsolatedConfig(t)
+	cfg.Set("other", config.Profile{
+		APIURL: "http://other.example:8080", Auth: config.Auth{Method: config.AuthAPIToken, Token: "plain"},
+	})
+
+	m := keepModel(t, cfg, "other")
+	m, _ = m.Update(key("enter"))
+
+	if got := m.(Model); got.profile != "other" {
+		t.Fatalf("the session did not switch: %q\n%s", got.profile, ansi.Strip(got.View().Content))
 	}
 }

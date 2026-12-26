@@ -462,6 +462,8 @@ type Model struct {
 	profilesList      *uilist.List
 	profileEditName   string
 	profileAuthMethod string // auth method the open add/edit-profile form is built for
+	// saveRefused: the user has been told that choices are not being saved.
+	saveRefused bool
 
 	// A seeded playground run (`model test --playground`) targets a throwaway,
 	// in-process server. These fields describe that connection as a synthetic,
@@ -2001,10 +2003,9 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	// (and must not be silently clobbered by that status a moment later) — see
 	// persistStore's doc comment.
 	var extra tea.Cmd
+	m.status = "loaded store " + s.Name
 	if err := m.persistStore(); err != nil {
-		extra = m.configSaveErrCmd(err)
-	} else {
-		m.status = "loaded store " + s.Name
+		extra = m.choiceNotSaved(err)
 	}
 	m.refreshProfileRows()
 	// Bump every per-kind generation before dispatching: staleStore alone
@@ -2149,7 +2150,9 @@ func (m *Model) saveConfig() error {
 	if m.cli.Config.Path() == "" {
 		return nil
 	}
-	return m.cli.SaveConfig()
+	err := m.cli.SaveConfig()
+	m.saveRefused = m.saveRefused && err != nil
+	return err
 }
 
 func (m *Model) saveConfigWithSecretCleanup(profile string, all bool, fields ...string) (bool, error) {
@@ -2157,6 +2160,17 @@ func (m *Model) saveConfigWithSecretCleanup(profile string, all bool, fields ...
 		return true, nil
 	}
 	return m.cli.SaveConfigWithSecretCleanup(profile, all, fields...)
+}
+
+// choiceNotSaved says that the store or model opened will not be remembered.
+// It says so once until a save works again: the file that refused one choice
+// refuses the next, and the session goes on with each.
+func (m *Model) choiceNotSaved(err error) tea.Cmd {
+	if m.saveRefused {
+		return nil
+	}
+	m.saveRefused = true
+	return m.configSaveErrCmd(err)
 }
 
 // configSaveErrCmd records a config-save failure as the visible status line
@@ -2345,14 +2359,11 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 		m.cli.Overrides.APIURL = prevAPIURL
 		return m.toastErr("profile", err)
 	}
-	if err := m.saveConfig(); err != nil {
-		// Roll back so the in-memory active profile matches what's actually on
-		// disk, and never proceed to reconnect (a success-looking action) on a
-		// failed save.
+	saveErr := m.saveConfig()
+	if saveErr != nil {
+		// The file still names the old one. The session switches all the same:
+		// it is the choice that was not kept.
 		_ = m.cli.Config.Use(prevActive)
-		m.cli.Overrides.Profile = prevOverride
-		m.cli.Overrides.APIURL = prevAPIURL
-		return m.configSaveErrCmd(err)
 	}
 	// An explicit in-TUI switch is more recent than the process's initial
 	// --profile/OPENFGA_PROFILE selection. Record it as a session override so
@@ -2360,7 +2371,12 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 	// profile while the UI claims the newly selected profile is active.
 	m.cli.Overrides.Profile = name
 	m.profile = name
-	return m.activateResolved(r, cl, "switched to profile "+name)
+	cmd := m.activateResolved(r, cl, "switched to profile "+name)
+	if saveErr != nil {
+		return tea.Batch(cmd, m.wbStatus(toast.Error,
+			"switched to "+name+" for this session; the choice was not saved: "+saveErr.Error()))
+	}
+	return cmd
 }
 
 // switchToEphemeral reconnects the seeded playground back to its throwaway,
