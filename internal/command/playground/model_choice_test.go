@@ -27,7 +27,7 @@ const (
 )
 
 // versionStore is a server holding the versions in ids, newest first. A version
-// in broken is listed but cannot be read.
+// in broken is listed but cannot be read; "list" breaks the list itself.
 type versionStore struct {
 	mu     sync.Mutex
 	ids    []string
@@ -49,7 +49,7 @@ func (s *versionStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	_, id, one := strings.Cut(r.URL.Path, "/authorization-models/")
 	switch {
-	case one && id == s.broken:
+	case one && id == s.broken, !one && s.broken == "list":
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = io.WriteString(w, `{"code":"internal_error","message":"disk is on fire"}`)
 	case one && slices.Contains(s.ids, id):
@@ -117,5 +117,38 @@ func TestReloadSaysAVersionIsNoLongerLatest(t *testing.T) {
 	m = pumpUntil(t, m, "the reload", func(m Model) bool { return m.modelGen > was && !m.sectionLoading(secModel) }, key("r"))
 	if got := plainView(m.(Model)); !strings.Contains(got, oldModelID+" (not latest)") {
 		t.Errorf("the top bar should say a newer version exists:\n%s", got)
+	}
+}
+
+func TestAFailedPickKeepsTheGraph(t *testing.T) {
+	s := &versionStore{ids: []string{newModelID, oldModelID}}
+	m := modelChoice(t, s, newModelID)
+	s.set(oldModelID, newModelID, oldModelID)
+	m = openPicker(t, m)
+	was := m.(Model).modelGen
+	m = pumpUntil(t, m, "the failed pick", func(m Model) bool { return m.modelGen > was && !m.sectionLoading(secModel) },
+		key("down"), key("enter"))
+	got := plainView(m.(Model))
+	for _, want := range []string{newModelID, "type_01jg", "disk is on fire"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("want %q on screen:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, oldModelID) || strings.Contains(got, "not latest") {
+		t.Errorf("the version on screen changed:\n%s", got)
+	}
+}
+
+// The graph kept after a failed read is no longer the store's newest once the
+// editor has written over it, so the same text can be written again.
+func TestAWriteWhoseReloadFailsCanStillBeUndone(t *testing.T) {
+	s := &versionStore{ids: []string{oldModelID}}
+	m := modelChoice(t, s, oldModelID)
+	mm := m.(Model)
+	s.set("list", newModelID, oldModelID)
+	m = pumpUntil(t, m, "the reload", func(m Model) bool { return m.modelGen > mm.modelGen && !m.sectionLoading(secModel) },
+		modelAppliedMsg{origin: mm.mutationOrigin(mm.storeID, mm.modelID, mm.modelApplyGen), modelID: newModelID})
+	if got := m.(Model); !got.applyWouldWrite() || !strings.Contains(plainView(got), oldModelID+" (not latest)") {
+		t.Errorf("the version on screen should count as older:\n%s", plainView(got))
 	}
 }

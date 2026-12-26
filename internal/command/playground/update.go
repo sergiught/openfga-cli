@@ -391,8 +391,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.loadErr[secModel] = msg.err
 			cmd := m.toastErr("model", msg.err)
-			if !m.connLost {
-				m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", false
+			// A version that is on screen stays there: the one that could
+			// not be read has not replaced it.
+			if !m.connLost && !m.modelLoaded {
+				m.graph, m.modelDSL = fga.Graph{}, ""
 				m.graphVP.SetContent(m.pinGraphHeader(style.Faint.Render("no model: " + errStr(msg.err))))
 			}
 			return m, cmd
@@ -507,6 +509,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toasts.Push(toast.Error, "apply model: "+m.editorErr)
 		}
 		m.heard(nil)
+		// Known now, whether or not the reload below gets through.
+		m.modelIsLatest, m.modelIsOlder = false, true
 		if msg.optimized == 0 && m.editor.Revision() == m.editorApplyRev {
 			m.editorOpen = false // else something was typed since, and was not sent
 		}
