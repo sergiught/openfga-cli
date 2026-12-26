@@ -452,3 +452,54 @@ func TestTheCopyBoxTakesOneRowAtMost(t *testing.T) {
 		assert.LessOrEqual(t, without-with, 1, "height %d", h)
 	}
 }
+
+// landing is the assertions arriving under the open dialog.
+func landing(t *testing.T, m Model) Model {
+	t.Helper()
+	return feed(t, m, assertionsLoadedMsg{gen: m.assertLoadGen, modelID: m.modelID, assertions: []openfga.Assertion{
+		{TupleKey: openfga.CheckRequestTupleKey{User: "user:anne", Relation: "can_view", Object: "organization:a"}, Expectation: true},
+		asks("viewer"),
+	}})
+}
+
+func TestLateAssertionsLeaveTheFocusOnItsButton(t *testing.T) {
+	review := func(t *testing.T) Model {
+		m := playground(t, 100, 30)
+		lm, err := modeltest.LoadModelBytes([]byte(reviewOld))
+		require.NoError(t, err)
+		m = feed(t, m, modelLoadedMsg{gen: m.modelGen, modelID: "model-1", dsl: reviewOld, graph: fga.ParseModel(lm.SDK), latest: true})
+		m = feed(t, m, tuplesLoadedMsg{gen: m.tuplesGen})
+		m.assertions, m.assertionsLoaded = nil, false
+		m = press(t, panelOf(m, secModel), "e")
+		m, _ = save(t, m, reviewOld+"# a comment\n")
+		require.NotNil(t, m.review)
+		return m
+	}
+	write := func(t *testing.T) Model { return optWriting(t, false) }
+	for name, tc := range map[string]struct {
+		open func(*testing.T) Model
+		keys []string
+		on   string
+	}{
+		"review, tab to Apply":       {review, []string{"tab"}, "Apply"},
+		"review, tab to Back":        {review, []string{"tab", "tab"}, "Back"},
+		"review, shift+tab to Back":  {review, []string{"shift+tab"}, "Back"},
+		"review, shift+tab to Apply": {review, []string{"shift+tab", "shift+tab"}, "Apply"},
+		"write, on Cancel untouched": {write, nil, "Cancel"},
+		"write, tab to Write":        {write, []string{"tab"}, "Write"},
+		"write, tab to Cancel":       {write, []string{"tab", "tab"}, "Cancel"},
+		"write, shift+tab to Write":  {write, []string{"shift+tab"}, "Write"},
+		"write, shift+tab to Cancel": {write, []string{"shift+tab", "shift+tab"}, "Cancel"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := tc.open(t)
+			for _, k := range tc.keys {
+				m = press(t, m, k)
+			}
+			require.Contains(t, buttons(m), "["+tc.on+"]")
+			m = landing(t, m)
+			require.Contains(t, buttons(m), "Copy", "the box did not come")
+			assert.Contains(t, buttons(m), "["+tc.on+"]")
+		})
+	}
+}

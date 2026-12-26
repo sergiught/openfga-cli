@@ -765,8 +765,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loadErr[secAssertions] = nil
 		m.assertionsLoaded = true
 		dropped := m.setAssertions(inWrittenOrder(msg.assertions, m.assertOrder))
-		m.review = m.review.taking(msg.modelID, m.assertions)
-		m.opt.carry = m.opt.carry.taking(msg.modelID, m.assertions)
+		m.keepFocus(func() {
+			m.review = m.review.taking(msg.modelID, m.assertions)
+			m.opt.carry = m.opt.carry.taking(msg.modelID, m.assertions)
+		})
 		m.assertOrder = m.assertions
 		m.assertResults = keepVerdicts(old, results, m.assertions)
 		m.assertSummary = ""

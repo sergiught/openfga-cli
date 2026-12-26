@@ -172,6 +172,19 @@ func nextButton(bs []widget.Button, at, d int) int {
 	return -1
 }
 
+// keepFocus makes change and leaves the focus on the button it was on: one
+// that comes or goes beside it moves the others along.
+func (m *Model) keepFocus(change func()) {
+	on := ""
+	if bs := m.dialogButtons(); m.dlg.chosen && m.dlg.button >= 0 && len(bs) > 0 {
+		on = bs[m.buttonAt(bs)].ID
+	}
+	change()
+	if on != "" {
+		m.dlg.button = slices.IndexFunc(m.dialogButtons(), func(b widget.Button) bool { return b.ID == on })
+	}
+}
+
 // toContent takes the focus off the buttons.
 func (m *Model) toContent() tea.Cmd {
 	left := m.dlg.chosen && m.dlg.button >= 0
