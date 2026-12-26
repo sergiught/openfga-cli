@@ -24,13 +24,14 @@ const (
 // behind. It removes a folder only when it is this user's, holds nothing but what
 // a session writes, and nobody holds its lock. Anything it cannot prove stays.
 // A changed database is first kept beside its own session's save, for that
-// save's TakeKept to report.
-func RemoveDead(root string) { removeDead(root) }
+// save's TakeKept to report. It returns the changed databases it could not
+// keep, which stay where they are.
+func RemoveDead(root string) (stuck []string) { return removeDead(root) }
 
-func removeDead(root string) {
+func removeDead(root string) (stuck []string) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
-		return
+		return nil
 	}
 	for _, e := range entries {
 		dir := filepath.Join(root, e.Name())
@@ -41,11 +42,15 @@ func removeDead(root string) {
 		if !dead {
 			continue
 		}
-		if keepChanges(dir) && onlyOurs(dir) {
+		switch {
+		case !keepChanges(dir):
+			stuck = append(stuck, filepath.Join(dir, "playground.db"))
+		case onlyOurs(dir):
 			_ = os.RemoveAll(dir)
 		}
 		release()
 	}
+	return stuck
 }
 
 // keepChanges keeps a changed database of the dead session in dir. It reports

@@ -406,3 +406,42 @@ func TestPlaygroundQuit_CtrlCAtThePromptIsNo(t *testing.T) {
 		t.Fatal("Ctrl+C did not end the question")
 	}
 }
+
+func TestThePlaygroundNamesChangesItCouldNotKeep(t *testing.T) {
+	configtest.Isolate(t)
+	root := t.TempDir()
+	t.Setenv("TMPDIR", root)
+	t.Setenv("OPENFGA_PLAYGROUND_DB", filepath.Join(t.TempDir(), "p.db"))
+	// A killed session's folder whose own save directory is gone.
+	dir := filepath.Join(root, "ofga-playground-1")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gone := filepath.Join(t.TempDir(), "gone", "a.db")
+	for name, body := range map[string]string{"owner.lock": "", "dirty": gone + "\n", "playground.db": "x"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := runSandboxPlayground
+	t.Cleanup(func() { runSandboxPlayground = old })
+	runSandboxPlayground = func(context.Context, *cli.CLI, playground.SandboxOptions) error { return nil }
+	said, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := os.Stderr
+	os.Stderr = said
+	t.Cleanup(func() { os.Stderr = stderr })
+	if err := (&Command{cli: &cli.CLI{}}).runSandbox(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.ReadFile(said.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "Could not keep the changes of an earlier playground. They are in " + filepath.Join(dir, "playground.db") + "\n"
+	if runtime.GOOS != "windows" && !strings.Contains(string(out), want) {
+		t.Errorf("no %q in:\n%s", want, out)
+	}
+}
