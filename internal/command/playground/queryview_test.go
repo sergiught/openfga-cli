@@ -586,7 +586,7 @@ func TestWideAnswerGoesWithItsQuestion(t *testing.T) {
 		m.qform.SetValues([]string{"user:anne", "reader", "repo:x"})
 		onScreen(t, name+", another relation", m, false)
 		nm, _ := m.Update(key("w"))
-		if got := nm.(Model).status; got != "run a check first (w shows why)" {
+		if got := nm.(Model).status; got != "Run a check first (w shows why)." {
 			t.Errorf("%s: w says %q", name, got)
 		}
 		m.qform.SetValues([]string{" user:anne ", "admin", "repo:x"})

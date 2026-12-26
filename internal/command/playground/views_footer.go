@@ -257,9 +257,9 @@ func (m Model) queryWhyReady() bool {
 // whyRefusal says why the why key did nothing.
 func (m Model) whyRefusal(key string) string {
 	if m.queryPendingGen != 0 {
-		return "the query is still running"
+		return "The query is still running."
 	}
-	return "run a check first (" + key + " shows why)"
+	return "Run a check first (" + key + " shows why)."
 }
 
 // wbEnterLabel names what enter does on the selected Tests row: a file row

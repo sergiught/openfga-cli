@@ -575,11 +575,11 @@ func (m Model) saveAsAssertion() (tea.Model, tea.Cmd) {
 	var refusal string
 	switch {
 	case m.qmode != 0:
-		refusal = "only a check can be saved as an assertion"
+		refusal = "Only a check can be saved as an assertion."
 	case m.queryPendingGen != 0:
-		refusal = "the query is still running"
+		refusal = "The query is still running."
 	case !m.queryWhyReady():
-		refusal = "run a check first"
+		refusal = "Run a check first."
 	case m.assertionsWriting:
 		refusal = "An assertion is still being saved. Wait for it to finish."
 	}
