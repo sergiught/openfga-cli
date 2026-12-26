@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 
 	"github.com/openfga/mapper/language"
 	"gopkg.in/yaml.v3"
@@ -239,7 +240,7 @@ func mergeNode(orig, upd *yaml.Node) *yaml.Node {
 	}
 	switch upd.Kind {
 	case yaml.ScalarNode:
-		if sameScalar(orig, upd) {
+		if sameScalar(orig, upd) || textLikeNumber(orig, upd) {
 			return orig
 		}
 		copyComments(orig, upd)
@@ -384,6 +385,13 @@ func sameScalar(orig, upd *yaml.Node) bool {
 	}
 	var a, b any
 	return orig.Decode(&a) == nil && upd.Decode(&b) == nil && reflect.DeepEqual(a, b)
+}
+
+// textLikeNumber reports a bare 1e21, which mapper reads as text and yaml.v3
+// as a number: the file's own spelling stays.
+func textLikeNumber(orig, upd *yaml.Node) bool {
+	return orig.Style == 0 && upd.Tag == "!!str" && orig.Value == upd.Value &&
+		orig.ShortTag() == "!!float" && strings.ContainsAny(orig.Value, "eE") && !strings.Contains(orig.Value, ".")
 }
 
 // reorderVariables gives each rule's `variables` the order of the updated

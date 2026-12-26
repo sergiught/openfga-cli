@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"sort"
+	"strconv"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -181,15 +183,27 @@ func anyNode(v any) *yaml.Node {
 		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!null", Value: "null"}
 	case string:
 		return plain(t)
-	default:
-		n := &yaml.Node{}
-		// Non-string scalars (numbers, bools) keep their YAML type; Encode into a
-		// node so the emitter picks the right tag without a type switch per kind.
-		if err := n.Encode(t); err != nil {
-			return plain(fmt.Sprint(t))
+	case float64:
+		// yaml.v3 writes "1e+21", which mapper reads as text: it wants a
+		// point before the exponent to see a number.
+		s := strconv.FormatFloat(t, 'g', -1, 64)
+		if i := strings.IndexByte(s, 'e'); i >= 0 && !strings.Contains(s[:i], ".") {
+			return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: s[:i] + ".0" + s[i:]}
 		}
-		return n
+		return scalarNode(t)
+	default:
+		return scalarNode(t)
 	}
+}
+
+// scalarNode keeps the YAML type of a non-string scalar (a number, a bool):
+// Encode into a node so the emitter picks the right tag.
+func scalarNode(v any) *yaml.Node {
+	n := &yaml.Node{}
+	if err := n.Encode(v); err != nil {
+		return plain(fmt.Sprint(v))
+	}
+	return n
 }
 
 func appendField(parent *yaml.Node, key string, val *yaml.Node) {

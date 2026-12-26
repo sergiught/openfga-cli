@@ -25,7 +25,11 @@ func joinContext(entries []mapping.ContextEntry) string {
 		if needsQuotes(v) {
 			v = strconv.Quote(v)
 		}
-		parts = append(parts, e.Key+"="+v)
+		k := e.Key
+		if keyNeedsQuotes(k) {
+			k = strconv.Quote(k)
+		}
+		parts = append(parts, k+"="+v)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -37,6 +41,23 @@ func needsQuotes(v string) bool {
 		splitOutsideTemplates(v+",", ',')[0] != v
 }
 
+func keyNeedsQuotes(k string) bool {
+	return k != strings.TrimSpace(k) || strings.HasPrefix(k, `"`) || strings.ContainsAny(k, "=,") ||
+		strings.ContainsFunc(k, func(r rune) bool { return !unicode.IsPrint(r) })
+}
+
+// quotedKey reads the key at the head of s when it is written in quotes, giving
+// what follows its "=".
+func quotedKey(s string) (key, rest string, ok bool) {
+	quoted, err := strconv.QuotedPrefix(s)
+	if err != nil || quoted[0] != '"' {
+		return "", "", false
+	}
+	rest, ok = strings.CutPrefix(strings.TrimSpace(s[len(quoted):]), "=")
+	key, _ = strconv.Unquote(quoted) // a quoted prefix always unquotes
+	return key, rest, ok
+}
+
 // splitContext reads the line back. It reads all of it or nothing: a part left
 // out would be dropped from the file.
 func splitContext(s string) ([]mapping.ContextEntry, error) {
@@ -46,12 +67,15 @@ func splitContext(s string) ([]mapping.ContextEntry, error) {
 		if s == "" {
 			return out, nil
 		}
-		i := strings.IndexAny(s, "=,")
-		if i < 0 || s[i] != '=' || strings.TrimSpace(s[:i]) == "" {
-			return nil, errContextPair
+		key, rest, quoted := quotedKey(s)
+		if !quoted {
+			i := strings.IndexAny(s, "=,")
+			if i < 0 || s[i] != '=' || strings.TrimSpace(s[:i]) == "" {
+				return nil, errContextPair
+			}
+			key, rest = strings.TrimSpace(s[:i]), s[i+1:]
 		}
-		key := strings.TrimSpace(s[:i])
-		s = strings.TrimSpace(s[i+1:])
+		s = strings.TrimSpace(rest)
 		var value string
 		if strings.HasPrefix(s, `"`) {
 			quoted, err := strconv.QuotedPrefix(s)

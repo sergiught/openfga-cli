@@ -128,3 +128,19 @@ func TestAnExpectedContextValueMayHoldAComma(t *testing.T) {
 	f.commit()
 	assert.Equal(t, map[string]any{"region": "eu, west", "a": "b=c"}, d.Tests[0].ExpectTuples[1].Context)
 }
+
+// A key may hold what parts the line's pairs, so it is quoted there.
+func TestAContextKeyWithAnEqualsOrACommaReadsBack(t *testing.T) {
+	for _, k := range []string{"a=b", "a, b", `"a"`, "a,b=c", " padded ", "two\nlines"} {
+		want := []mapping.ContextEntry{{Key: k, Template: "1"}, {Key: "z", Template: "2"}}
+		line := joinContext(want)
+		got, err := splitContext(line)
+		require.NoError(t, err, "key %q as %q", k, line)
+		assert.Equal(t, want, got, "shown as %q", line)
+	}
+	d := typedTestDoc()
+	d.Tests[0].ExpectTuples[0].Context = map[string]any{"a=b": "x", "c, d": 5}
+	h := newHarness(t, d, nil, func(s *Session) component { return newTestEditor(s, Focus{}, 0) })
+	h.press("a", "tab", "esc", "esc")
+	assert.Equal(t, map[string]any{"a=b": "x", "c, d": 5}, h.s.Doc.Tests[0].ExpectTuples[0].Context)
+}
