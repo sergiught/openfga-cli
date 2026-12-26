@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	sqlitedriver "modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -37,6 +38,26 @@ func realFile(path string) string {
 }
 
 var errInUse = errors.New("is open in another program, so it was not replaced")
+
+var errFolder = errors.New("the folder can't be written to")
+
+// folderError is errFolder naming the folder.
+type folderError struct{ dir string }
+
+func (e *folderError) Error() string { return "the folder " + e.dir + " can't be written to" }
+
+func (e *folderError) Unwrap() error { return errFolder }
+
+// takesFiles reports whether a file can be made in dir, as a save has to.
+func takesFiles(dir string) bool {
+	f, err := os.CreateTemp(dir, ".ofga-*")
+	if err != nil {
+		return !errors.Is(err, fs.ErrPermission) && !errors.Is(err, syscall.EROFS)
+	}
+	_ = f.Close()
+	_ = os.Remove(f.Name())
+	return true
+}
 
 // checkFree fails unless no other connection holds a lock on the database at
 // path: in WAL mode one that is merely open, otherwise one that is reading or

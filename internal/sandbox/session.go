@@ -204,7 +204,9 @@ func (s *Session) Save() error {
 		// The user chose to keep these changes: Close must not delete them.
 		s.keepScratch()
 		advice := "copy it to " + s.savedPath + ", or set OPENFGA_PLAYGROUND_DB to it next time"
-		if errors.Is(err, errInUse) || hasLog(realFile(s.savedPath)) {
+		if errors.Is(err, errFolder) {
+			advice = "set OPENFGA_PLAYGROUND_DB to it next time"
+		} else if errors.Is(err, errInUse) || hasLog(realFile(s.savedPath)) {
 			// The old log would go into a file copied beside it, and a copy
 			// over an open database would pull it from under its program.
 			advice = "set OPENFGA_PLAYGROUND_DB to it next time"
@@ -239,6 +241,9 @@ func (s *Session) save() error {
 	// Another playground may have saved since this one started; overwriting
 	// would silently drop its changes. The lock makes check-and-replace atomic
 	// across processes, so two saves at once cannot both pass the check.
+	if !takesFiles(filepath.Dir(target)) {
+		return fmt.Errorf("%s was not saved: %w", s.savedPath, &folderError{filepath.Dir(target)})
+	}
 	unlock, err := filelock.Lock(target + ".lock")
 	if err != nil {
 		return err

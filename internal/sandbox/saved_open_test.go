@@ -223,3 +223,32 @@ func TestASaveThroughALinkThatFailsHalfwayLosesNothing(t *testing.T) {
 	wantStores(t, db, "mine")
 	wantStores(t, s.scratchDB, "mine", "new")
 }
+
+// The lock file is there from an earlier save, so only the folder is in the way,
+// and nothing can be copied into it.
+func TestASaveIntoAReadOnlyFolderSaysSo(t *testing.T) {
+	db := saveOne(t)
+	if _, err := os.Stat(db + ".lock"); err != nil {
+		t.Fatalf("no lock file, so this proves nothing: %v", err)
+	}
+	link := filepath.Join(t.TempDir(), "link.db")
+	if err := os.Symlink(db, link); err != nil {
+		t.Fatal(err)
+	}
+	s := savedWithNew(t, link)
+	dir := filepath.Dir(db)
+	chmod(t, 0o500, dir)
+	t.Cleanup(func() { chmod(t, 0o700, dir) })
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = s.Save()
+
+	want := link + " was not saved: the folder " + real + " can't be written to\n" +
+		"your changes are kept in " + s.scratchDB + ": set OPENFGA_PLAYGROUND_DB to it next time"
+	if err == nil || err.Error() != want {
+		t.Errorf("error = %q, want %q", err, want)
+	}
+}
