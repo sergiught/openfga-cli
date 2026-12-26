@@ -302,9 +302,10 @@ ofga model optimize model.json --output-file optimized.fga
   the file and drops comments.** Review the diff first. When the output will
   reformat the model, the command prints `rewrite reformats the model:
   comments are dropped and relations are sorted` on stderr.
-- The diff and the `--write` output are the normalized DSL: relations are
-  sorted and the file is reformatted, so the diff can show lines that moved
-  without a rewrite.
+- The `--write` output is normalized DSL: relations are sorted and the file is
+  reformatted. The diff compares a DSL file as it is with that output, so it can
+  show lines that moved without a rewrite. For stdin and JSON input, both sides of the
+  diff are normalized.
 - When no safe rewrite applies, `--write` leaves the file alone, while
   `--output-file` writes the unchanged model to its destination (the input bytes
   for DSL, the DSL rendering for JSON) and says so on stderr. Nothing is written

@@ -55,8 +55,9 @@ Diff
 -    define can_read: contributor or contributor
 ```
 
-Each finding carries its proof. The diff is against the normalized model
-(relations sorted), which is also what `--write` and `--output-file` produce.
+Each finding carries its proof. The diff compares your file as it is with the
+rewritten model, which has its relations sorted and no comments, as `--write`
+and `--output-file` write it. So some lines only moved.
 
 ### A redundant `from parent`
 
