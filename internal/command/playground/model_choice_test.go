@@ -378,3 +378,19 @@ func TestAPickSaysWhichVersionIsLoading(t *testing.T) {
 		t.Errorf("it has loaded:\n%s", plainView(m.(Model)))
 	}
 }
+
+// The editor opened during a load would hold the old text against the new
+// version, and ctrl+s would write it back.
+func TestEditWaitsForTheModelToLoad(t *testing.T) {
+	s := &versionStore{ids: []string{newModelID, oldModelID}}
+	m, cmd := pick(t, modelChoice(t, s, newModelID))
+	m, _ = m.Update(key("e"))
+	if m.(Model).editorOpen || !strings.Contains(flat(m), "The model is still loading. Press e again once it has.") {
+		t.Errorf("e should be refused, and say so:\n%s", plainView(m.(Model)))
+	}
+	m = land(t, m, cmd)
+	m, _ = m.Update(key("e"))
+	if !m.(Model).editorOpen {
+		t.Errorf("e after the load:\n%s", plainView(m.(Model)))
+	}
+}

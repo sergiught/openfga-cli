@@ -13,6 +13,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
@@ -413,6 +414,11 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if m.storeID == "" {
 			m.status = "select a store first"
 			return handled(m, nil)
+		}
+		// The editor would keep the text on screen while the version under
+		// it changed.
+		if m.sectionLoading(secModel) {
+			return handled(m, m.wbStatus(toast.Info, "The model is still loading. Press e again once it has."))
 		}
 		if !m.modelLoaded {
 			// The template would read as the store's model, one ctrl+s from
