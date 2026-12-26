@@ -508,6 +508,7 @@ func TestOptimizer_EscFromReview(t *testing.T) {
 	m := review(t, referenceDSL(t))
 	m, _ = m.Update(key("a"))
 	m, _ = m.Update(key("esc"))
+	m, _ = m.Update(key("y")) // the accepted rewrites are asked about
 	if m.(Model).opt.view != optNone {
 		t.Fatal("esc stayed in review")
 	}

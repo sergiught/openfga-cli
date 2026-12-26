@@ -308,6 +308,7 @@ func TestReviewStopsTheSelectionBenchmark(t *testing.T) {
 			assert.Nil(t, m.opt.selBench, size)
 			assert.Equal(t, loads-1, m.pendingLoads, size)
 			m = feed(t, m, key("esc"))
+			m = feed(t, m, key("y")) // the accepted rewrites are asked about
 			assert.Equal(t, optNone, m.opt.view, size)
 		}
 	}
@@ -367,6 +368,7 @@ func TestBenchmarkEscOrder(t *testing.T) {
 		assert.Equal(t, optReview, m.opt.view, size)
 		assert.Contains(t, status(m), "esc back to graph", size)
 		m = feed(t, m, key("esc"))
+		m = feed(t, m, key("y")) // the accepted rewrites are asked about
 		assert.Equal(t, optNone, m.opt.view, size)
 
 		m = clickID(t, running(), "do:action:Stop the benchmark")

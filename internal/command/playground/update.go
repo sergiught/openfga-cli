@@ -457,6 +457,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if msg.modelID != m.modelID || msg.dsl != m.modelDSL {
+			if m.unwritten() > 0 {
+				reload = tea.Batch(reload, m.wbStatus(toast.Info, "The model changed, so the accepted rewrites were dropped."))
+			}
 			m.stopOptimizer()
 		}
 		if msg.modelID != m.modelID {
@@ -1519,6 +1522,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 			}
 			return m, nil
 		}
+		if m.confirm == nil {
+			return m.quit()
+		}
 		return m, tea.Quit
 	}
 
@@ -1785,8 +1791,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 			return m, nil
 		}
 		if m.section == secModel && m.opt.view != optNone {
-			m.stopOptimizer()
-			return m, nil
+			return m.leaving(func(m Model) (tea.Model, tea.Cmd) {
+				m.stopOptimizer()
+				return m, nil
+			})
 		}
 		if m.section == secQuery && m.showRes {
 			m.closeRes()
@@ -1876,7 +1884,7 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 	n := section(len(sectionNames))
 	switch key {
 	case "q":
-		return m, tea.Quit
+		return m.quit()
 	case "down", "j":
 		return m.gotoSection((m.section + 1) % n)
 	case "up", "k":
@@ -1959,6 +1967,9 @@ func (m Model) enterPanelAndReplay(key string) (tea.Model, tea.Cmd) {
 // gotoSection moves the highlighted tab (staying in sidebar focus) and lazy-loads the
 // target section's data.
 func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
+	if to != secModel && m.unwritten() > 0 {
+		return m.leaving(func(m Model) (tea.Model, tea.Cmd) { return m.gotoSection(to) })
+	}
 	// The resolution tree is a secQuery sub-mode with its own layered esc
 	// handling (see handleKey). Leaving the section any other way — mouse,
 	// digit, tab cycling — must close it too, or re-entering finds queryBody()

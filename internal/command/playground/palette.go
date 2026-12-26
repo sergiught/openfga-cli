@@ -256,6 +256,10 @@ func (m Model) drawPalette() {
 // inSection jumps to sec with its panel focused (running the section's enter
 // hook), then replays key there, the way pressing it in the panel would.
 func inSection(m Model, sec section, key string) (tea.Model, tea.Cmd) {
+	// Asked here, so that the key below is not typed at the question.
+	if sec != secModel && m.unwritten() > 0 {
+		return m.leaving(func(m Model) (tea.Model, tea.Cmd) { return inSection(m, sec, key) })
+	}
 	m.focus = shell.FocusPanel
 	jump := m.gotoSection
 	if key == "" {
@@ -389,7 +393,7 @@ func (m Model) appCommands() []paletteCmd {
 			m.helpScroll = 0
 			return m, nil
 		}},
-		paletteCmd{title: "Quit", keyHint: "ctrl+c", words: "exit close", run: func(m Model) (tea.Model, tea.Cmd) { return m, tea.Quit }},
+		paletteCmd{title: "Quit", keyHint: "ctrl+c", words: "exit close", run: Model.quit},
 	)
 	for i := range cmds {
 		cmds[i].group = "Do"
@@ -403,9 +407,11 @@ func (m Model) paletteCommands() []paletteCmd {
 	const group = "Switch to"
 	for _, name := range m.cli.Config.ProfileNames() {
 		cmds = append(cmds, paletteCmd{group: group, title: "Profile: " + name, words: "switch use", run: func(m Model) (tea.Model, tea.Cmd) {
-			cmd := m.switchProfile(name)
-			nm, navCmd := inSection(m, secProfiles, "")
-			return nm, tea.Batch(cmd, navCmd)
+			return m.leaving(func(m Model) (tea.Model, tea.Cmd) {
+				cmd := m.switchProfile(name)
+				nm, navCmd := inSection(m, secProfiles, "")
+				return nm, tea.Batch(cmd, navCmd)
+			})
 		}})
 	}
 	names := map[string]int{}
@@ -421,15 +427,17 @@ func (m Model) paletteCommands() []paletteCmd {
 			title += currentMark()
 		}
 		cmds = append(cmds, paletteCmd{group: group, title: title, words: "switch open", id: "store:" + s.ID, run: func(m Model) (tea.Model, tea.Cmd) {
-			cmd := m.selectStore(s)
-			// The section stays, to compare two stores. Profiles shows nothing
-			// of a store's, so it gives way to the model.
-			to := m.section
-			if to == secProfiles {
-				to = secModel
-			}
-			nm, navCmd := inSection(m, to, "")
-			return nm, tea.Batch(cmd, navCmd)
+			return m.leaving(func(m Model) (tea.Model, tea.Cmd) {
+				cmd := m.selectStore(s)
+				// The section stays, to compare two stores. Profiles shows nothing
+				// of a store's, so it gives way to the model.
+				to := m.section
+				if to == secProfiles {
+					to = secModel
+				}
+				nm, navCmd := inSection(m, to, "")
+				return nm, tea.Batch(cmd, navCmd)
+			})
 		}})
 	}
 	return cmds

@@ -493,6 +493,12 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if len(m.graph.Types) == 0 {
 			return handled(m, nil)
 		}
+		if m.unwritten() > 0 {
+			return handled(m.leaving(func(m Model) (tea.Model, tea.Cmd) {
+				nm, cmd, _ := modelKeys(m, msg)
+				return nm, cmd
+			}))
+		}
 		m.stopOptimizer()
 		m.graphView = 1 - m.graphView
 		m.staleGraph()

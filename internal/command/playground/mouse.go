@@ -176,7 +176,7 @@ func (m Model) pressAction(tok string) (tea.Model, tea.Cmd) {
 	// The actions act on the panel, so a press from the sidebar enters it
 	// first, as the same key does there.
 	case tok == "q":
-		cmd = tea.Quit
+		nm, cmd = m.quit()
 	case tok == "enter":
 		m.focus = shell.FocusPanel
 		nm, cmd = m.descendSection()
