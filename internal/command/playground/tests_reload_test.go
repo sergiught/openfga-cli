@@ -3,6 +3,7 @@ package playground
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -261,5 +262,24 @@ func TestEditorNoticeNamesVim(t *testing.T) {
 	}
 	if _, cmd := m.Update(openEditorMsg{run: func() tea.Msg { return nil }}); cmd == nil {
 		t.Fatal("the editor should open after the notice")
+	}
+}
+
+func TestRunAllIsTheMainButton(t *testing.T) {
+	m := sized(t, seedWorkbenchModel(t, copyDocsWorkspace(t)), 150, 42)
+	mains := func(m Model) (keys []string) {
+		for _, a := range testActions() {
+			if a.at == inTitle && a.main && a.when(m) {
+				keys = append(keys, a.key)
+			}
+		}
+		return keys
+	}
+	if got := mains(m); !slices.Equal(got, []string{"t"}) {
+		t.Fatalf("with files the main button is %v", got)
+	}
+	m.wb.files = nil
+	if got := mains(m); !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("without files the main button is %v", got)
 	}
 }
