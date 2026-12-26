@@ -1491,7 +1491,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.advanceQueryForm(msg)
 		}
 		// A paste goes back into the field as a typed letter does.
-		if _, ok := msg.(tea.PasteMsg); ok && m.section == secQuery && m.focus == shell.FocusPanel && !m.showRes && !m.historyPicking {
+		if paste, ok := msg.(tea.PasteMsg); ok && m.section == secQuery && m.focus == shell.FocusPanel && !m.showRes && !m.historyPicking {
+			if strings.TrimSpace(paste.Content) != "" {
+				m.startNextQuestion()
+			}
 			if edit := m.enterQueryEdit(); m.editing {
 				nm, cmd := m.advanceQueryForm(msg)
 				return nm, tea.Batch(edit, cmd)

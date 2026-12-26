@@ -118,6 +118,9 @@ func (m Model) typeInField(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		_ = m.qform.FocusIndex(last) // entering focuses it again, with its command
 	}
+	if typedLetter(msg) {
+		m.startNextQuestion()
+	}
 	edit := m.enterQueryEdit()
 	if !m.editing {
 		return m, edit
@@ -131,6 +134,19 @@ func (m Model) typeInField(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 // typedLetter is whether msg writes something, as opposed to moving or acting.
+// startNextQuestion empties the first field and goes there, where the fields
+// still ask the question the answer on screen is to: what is typed or pasted
+// now starts the next question, and is not glued to the last field.
+func (m *Model) startNextQuestion() {
+	if m.caretDrawn() || !m.answerShown() || !m.fieldsAsk(m.result) {
+		return
+	}
+	vals := m.qform.Values()
+	vals[0] = ""
+	m.qform.SetValues(vals)
+	m.qform.FocusIndex(0)
+}
+
 func typedLetter(msg tea.KeyPressMsg) bool { return strings.TrimSpace(msg.Text) != "" }
 
 // wantsID reports whether a completed value is only the start of one: a type

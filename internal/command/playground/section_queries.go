@@ -343,6 +343,7 @@ func queryActions() []action {
 		formRows("letters", "text only while a field has the cursor, else commands"),
 		formRows("letters", "one that is no command, or backspace, goes back to the field"),
 		formRows("letters", "1-9 ? [ ] stay commands in an empty question"),
+		formRows("letters", "after an answer, typing starts the next question in the first field"),
 		formRows("tab / shift+tab", "move through fields and buttons (tab takes a completion)"),
 		formRows("↑ ↓", "move between fields while editing"),
 		{help: [2]string{"↑↓ pgup/pgdn g/G", "scroll a long answer or the recent queries (pgup/pgdn while editing too)"}, when: func(m Model) bool { return queryForm(m) && m.answers != nil && m.answers.scrolls }},

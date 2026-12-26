@@ -47,8 +47,9 @@ func TestARunFreesTheKeysAsItIsSent(t *testing.T) {
 	assert.Equal(t, secAssertions, press(t, m, "7").section)
 }
 
-// The next question typed straight after an answer sends no write, and the
-// answered question stays.
+// Words typed straight after an answer start no write, of a tuple or of an
+// assertion, and the question asked stays the newest in Recent. A command the
+// word begins with still acts.
 func TestTypingAfterAnAnswerWritesNothing(t *testing.T) {
 	for _, word := range []string{"user:anne", "anne", "team:eng", "writer", "member"} {
 		m := deniedAnne(t, 150, 45)

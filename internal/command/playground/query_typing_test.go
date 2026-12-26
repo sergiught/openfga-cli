@@ -71,11 +71,11 @@ func TestARunFreesTheLetterKeys(t *testing.T) {
 	assert.False(t, press(t, free(), "y").editing)
 
 	m := free()
-	at, before := m.qform.FocusedIndex(), m.qform.Values()[m.qform.FocusedIndex()]
 	m = press(t, m, "u")
 	assert.True(t, m.editing)
-	assert.Equal(t, at, m.qform.FocusedIndex())
-	assert.Equal(t, before+"u", m.qform.Values()[at])
+	// After an answer it starts the next question.
+	assert.Zero(t, m.qform.FocusedIndex())
+	assert.Equal(t, "u", m.qform.Values()[0])
 }
 
 // tab takes a completion and goes on, so that the next word does not land on the
@@ -311,8 +311,9 @@ func TestCheckAnswerHasButtonsReachedWithTab(t *testing.T) {
 		typed = press(t, typed, "x")
 		assert.True(t, typed.editing)
 		assert.Empty(t, typed.qbtn)
-		// Not the context toggle last used, which takes no letters.
-		assert.Equal(t, queryFieldCount("check")-1, typed.qform.FocusedIndex())
+		// The answer is to the question in the fields, so this starts the next.
+		assert.Zero(t, typed.qform.FocusedIndex())
+		assert.Equal(t, "x", typed.qform.Values()[0])
 
 		left, _ := onButton(t, from(), saveID, "tab")
 		left = press(t, left, "esc")
