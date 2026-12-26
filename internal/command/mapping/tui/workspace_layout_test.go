@@ -423,7 +423,7 @@ func applyStateWs(t *testing.T, mode, state string, width, height int) (h *wsHar
 			"it must be a ULID, like 01ARZ3NDEKTSV4RRFFQ69G5FAV"})
 		h.resize(width, height)
 		h.press("4")
-		reached(h, "The store cannot be used: store ID \"my-store\"")
+		reached(h, "The store can't be used: store ID \"my-store\"")
 		return h, release
 	case "must load":
 		h = brokenWs(t)

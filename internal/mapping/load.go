@@ -188,10 +188,10 @@ func editable(orig *language.MappingConfig, doc *Document) (bool, string) {
 	}
 	back, err := language.Parse(src)
 	if err != nil {
-		return false, "the editor cannot represent this file: " + err.Error()
+		return false, "the editor can't represent this file: " + err.Error()
 	}
 	if canonical(orig) != canonical(back) {
-		return false, "the editor cannot represent everything in this file; validate, test and apply still work"
+		return false, "the editor can't represent everything in this file; validate, test and apply still work"
 	}
 	return true, ""
 }

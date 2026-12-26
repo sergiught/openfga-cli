@@ -631,7 +631,7 @@ func (c *Config) writeLocked() error {
 			}
 			if !secretsAvailable() {
 				return fail(&SecretStoreError{Path: c.path, Profile: name, Field: sf.name, Unavailable: true,
-					err: fmt.Errorf("cannot store %s for profile %q securely: the OS keyring is unavailable. "+
+					err: fmt.Errorf("could not store %s for profile %q securely: the OS keyring is unavailable. "+
 						"Use the matching process-scoped --auth-*-file flag instead, "+
 						"or use key_file for private_key_jwt", sf.name, name)})
 			}
@@ -703,7 +703,7 @@ func (c *Config) writeLocked() error {
 // in advance; any other failure keeps the plain wrap (and its cause).
 func secretStoreError(field, profile string, err error) error {
 	if keyringLocked(err) {
-		return fmt.Errorf("cannot store %s for profile %q: the OS login keyring is locked. "+
+		return fmt.Errorf("could not store %s for profile %q: the OS login keyring is locked. "+
 			"Unlock it (e.g. via your desktop keyring or Seahorse) and retry, or avoid "+
 			"persisting it with the process-scoped --auth-%s-file flag or the %s env var",
 			field, profile, authFileFlagName(field), authEnvVar(field))

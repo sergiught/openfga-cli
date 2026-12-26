@@ -157,7 +157,7 @@ func lintTuples(i int, r Rule, ix *ModelIndex) []Problem {
 		}
 		if r.Action != "" && t.Action != "" {
 			ps = append(ps, Problem{Rule: i, Section: "tuple", Field: "action",
-				Message: "a tuple action cannot be combined with a rule-level action"})
+				Message: "a tuple action can't be combined with a rule-level action"})
 		}
 		if t.Action == "" {
 			t.Action = r.Action
@@ -562,7 +562,7 @@ func lintFilterActions(i int, r Rule) []Problem {
 	}
 	if r.Action == "delete" {
 		return []Problem{{Rule: i, Section: "action",
-			Message: "a patch filter keeps the rule's tuples as the desired state, so the rule cannot " +
+			Message: "a patch filter keeps the rule's tuples as the desired state, so the rule can't " +
 				"delete them: set the action to write or per tuple, or make every filter a delete"}}
 	}
 	all := r.Tuples

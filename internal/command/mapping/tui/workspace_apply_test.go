@@ -48,7 +48,7 @@ func (h *wsHarness) eventLabels() []string { return h.w.apply.labels() }
 
 // saysOnly is whether body holds the blocked message want and no other.
 func saysOnly(body, want string) bool {
-	for _, m := range []string{applyMustLoad, applyNoStore, "The store cannot be used", applyMustSave} {
+	for _, m := range []string{applyMustLoad, applyNoStore, "The store can't be used", applyMustSave} {
 		if m = flat(m); strings.Contains(body, m) != strings.HasPrefix(want, m) {
 			return false
 		}
@@ -129,7 +129,7 @@ func TestApplyWithAnUnusableStoreSaysWhy(t *testing.T) {
 	h.resize(130, 40) // the rail does not say a dash
 	h.applyBadgeIs("–")
 	h.press("4")
-	want := `The store cannot be used: store ID "my-store" (from profile) is not valid: it must be a ULID`
+	want := `The store can't be used: store ID "my-store" (from profile) is not valid: it must be a ULID`
 	if got := h.applyBody(); !saysOnly(got, flat(want)) {
 		t.Fatalf("body = %q, want %q", got, flat(want))
 	}

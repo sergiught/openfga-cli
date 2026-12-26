@@ -210,7 +210,7 @@ func TestTheHubMarksWhatMapperWouldReject(t *testing.T) {
 			When: "variables.uid != \"\"", Variables: []mapping.Variable{{Name: "uid", Expr: "input.id"}},
 			Tuples: []mapping.Tuple{tup},
 		}},
-		{"a delete rule with a patch filter", "Action", "cannot delete them", mapping.Rule{
+		{"a delete rule with a patch filter", "Action", "can't delete them", mapping.Rule{
 			Action: "delete", Filters: []mapping.TupleFilter{{Object: "group:g", Relation: "member"}},
 			Tuples: []mapping.Tuple{tup},
 		}},

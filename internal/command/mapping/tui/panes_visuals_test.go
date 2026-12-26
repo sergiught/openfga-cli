@@ -167,7 +167,7 @@ func TestApplyStepsMarkTheNextOne(t *testing.T) {
 		"does not load": {brokenWs, 0, applyMustLoad, ""},
 		"unusable store": {func(t *testing.T) *wsHarness {
 			return loadedWsWith(t, twoRules, Options{ApplyErr: "bad id"})
-		}, 1, "The store cannot be used: bad id", ""},
+		}, 1, "The store can't be used: bad id", ""},
 		"no store": {func(t *testing.T) *wsHarness { return loadedWs(t, twoRules) }, 1, applyNoStore, ""},
 		"not saved": {func(t *testing.T) *wsHarness {
 			return newWsHarness(t, opened{path: t.TempDir() + "/m.yaml", doc: recipeDoc(t, "organization.member.added")},

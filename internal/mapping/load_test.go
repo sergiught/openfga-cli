@@ -129,7 +129,7 @@ func TestLoadRefusesToEditWhatTheDocumentCannotHold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const reason = "the editor cannot represent everything in this file; validate, test and apply still work"
+	const reason = "the editor can't represent everything in this file; validate, test and apply still work"
 	if f.Editable || f.Reason != reason {
 		t.Fatalf("Editable=%v Reason=%q", f.Editable, f.Reason)
 	}

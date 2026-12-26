@@ -217,7 +217,7 @@ func (c *filterList) help() (string, string) {
 		"A patch there would fail the event: mapper reads an empty list as a mistake, not as " +
 		"\"delete everything\".\n\n" +
 		"Key a filter on the object to reach everything on it, or on the user to reach what the " +
-		"event cannot name, such as every organization a deleted user belonged to:\n\n" +
+		"event can't name, such as every organization a deleted user belonged to:\n\n" +
 		"  object: organization:{{ input.data.object.id }}\n" +
 		"  action: delete\n\n" +
 		"  user:   user:{{ fga_escape(input.data.object.user_id) }}\n" +

@@ -30,7 +30,7 @@ const (
 
 	applyChangedOnDisk = "the file changed on disk: ctrl+s reloads it or saves over it"
 	applyRunning       = "events are being applied: wait, or ctrl+c stops them"
-	applyLocksFile     = "the file cannot change while events are applied: wait, or ctrl+c stops them"
+	applyLocksFile     = "the file can't change while events are applied: wait, or ctrl+c stops them"
 )
 
 // planMaxAge is how old a plan may be when a asks for it. An older one is
@@ -65,7 +65,7 @@ func (w *workspace) applyBlocked() string {
 		return applyMustLoad
 	case w.opts.Apply == nil && w.opts.ApplyErr != "":
 		// The reason quotes the configuration, which can hold anything.
-		return strings.Join(sanitizedLines("The store cannot be used: "+w.opts.ApplyErr), "\n")
+		return strings.Join(sanitizedLines("The store can't be used: "+w.opts.ApplyErr), "\n")
 	case w.opts.Apply == nil:
 		return applyNoStore
 	case w.fresh:

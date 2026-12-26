@@ -150,7 +150,7 @@ func Render(w io.Writer, r *bench.Result) error {
 		return err
 	}
 	if err := renderAnswers(w, "Unstable answers",
-		"the original model answered these differently across re-runs, or they cannot reach a rewritten relation; not counted as changed", r.Unstable); err != nil {
+		"the original model answered these differently across re-runs, or they can't reach a rewritten relation; not counted as changed", r.Unstable); err != nil {
 		return err
 	}
 

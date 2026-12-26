@@ -45,7 +45,7 @@ func Check(f *File, ix *ModelIndex) []Finding {
 		for j, fl := range r.Filters {
 			msg := filterObjectShape(fl.Object)
 			if msg == "" && isTypePrefix(fl.Object) && !strings.Contains(fl.Object, "{{") && fl.User == "" {
-				msg = fmt.Sprintf("the filter on %q needs a user: OpenFGA cannot read a whole type without one", fl.Object)
+				msg = fmt.Sprintf("the filter on %q needs a user: OpenFGA can't read a whole type without one", fl.Object)
 			}
 			if msg != "" {
 				line, col := f.ProblemPos(Problem{Rule: i, Section: "filters", Item: j + 1, Field: "object"})

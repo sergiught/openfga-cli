@@ -583,10 +583,10 @@ func (m Model) submitWorkbenchNewPrompt() (tea.Model, tea.Cmd) {
 	// The tests directory may not exist yet; create it, then write the scaffold
 	// so the editor opens a valid file rather than a blank buffer.
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return m, m.wbStatus(toast.Error, "cannot create "+filepath.Base(path)+": "+err.Error())
+		return m, m.wbStatus(toast.Error, "could not create "+filepath.Base(path)+": "+err.Error())
 	}
 	if err := os.WriteFile(path, []byte(newTestFile(m.templateGraph())), 0o644); err != nil {
-		return m, m.wbStatus(toast.Error, "cannot create "+filepath.Base(path)+": "+err.Error())
+		return m, m.wbStatus(toast.Error, "could not create "+filepath.Base(path)+": "+err.Error())
 	}
 	m.wb.newPromptOpen = false
 	m.wb.newPromptInput = ""

@@ -120,7 +120,7 @@ func (c *iterHub) help() (string, string) {
 	return "Iterator", "Some events carry a list — a user's identities, the applications a " +
 		"connection is enabled for — and one relationship per entry in it.\n\n" +
 		"Source is the list. As names one entry, so the tuples below can read from it; it " +
-		"cannot be input or variables, which it would hide. Those tuples are written once per " +
+		"can't be input or variables, which it would hide. Those tuples are written once per " +
 		"item; the rule's own are written once.\n\n" +
 		"  source: input.data.object.identities\n" +
 		"  as: identity\n" +

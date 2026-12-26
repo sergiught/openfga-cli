@@ -133,7 +133,7 @@ func (c *varList) heading() (string, string) {
 func (c *varList) help() (string, string) {
 	return "Variables", "Name an expression once, then reuse it as variables.<name> in tuples, " +
 		"their whens, the iterator source and later variables. Order matters: a variable sees " +
-		"only the ones declared before it. The rule's own when runs first, so it cannot use them.\n\n" +
+		"only the ones declared before it. The rule's own when runs first, so it can't use them.\n\n" +
 		"  org: input.data.object.organization.id\n" +
 		"  plan: lower(input.data.object.app_metadata?.plan ?? \"free\")"
 }
