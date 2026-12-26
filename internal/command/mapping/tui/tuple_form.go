@@ -44,7 +44,7 @@ func buildTupleForm() *field.Form {
 		field.NewArea("When (optional)", `input.data.object.user.user_id != ""`),
 		field.NewSelect("Action", tupleActions, 0),
 		field.New("Condition (optional)", "in_region").WithValidate(vIdent),
-		field.New("Context (key=template, comma separated)", "region={{ input.data.object.region }}").WithValidate(vContextPairs),
+		field.New(`Context (key=template, comma separated; quote "a, b")`, "region={{ input.data.object.region }}").WithValidate(vContextPairs),
 	)
 }
 
