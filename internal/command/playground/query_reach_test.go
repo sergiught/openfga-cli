@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -62,4 +63,16 @@ func TestEnterRunsFromAQuestionFieldOnceTheContextHasText(t *testing.T) {
 	got := press(t, m, "enter")
 	assert.Zero(t, got.queryPendingGen)
 	assert.Equal(t, 3, got.qform.FocusedIndex())
+}
+
+func TestHelpSaysHowAFieldIsEmptied(t *testing.T) {
+	front, _ := atSize(t, 150, 42).helpRows()
+	var keys []string
+	for _, row := range front {
+		keys = append(keys, row[0]+" "+row[1])
+	}
+	assert.Contains(t, strings.Join(keys, "\n"), "ctrl+u empty the field, while editing")
+
+	m := press(t, inMode(t, 150, 42, "check", buttonQueries["check"]...), "i")
+	assert.Empty(t, press(t, m, "ctrl+u").qform.Values()[m.qform.FocusedIndex()])
 }
