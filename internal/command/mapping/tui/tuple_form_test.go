@@ -289,9 +289,9 @@ func TestCtrlPWithoutASampleSaysWhy(t *testing.T) {
 // A6: the validator ignored commas inside {{ }} and the commit did not, so the
 // form accepted a value the document then cut in half.
 func TestContextSplitsOnlyOutsideTemplates(t *testing.T) {
-	got := splitContext(`ids={{ join(x, ",") }}, region={{ input.r }}`)
+	got, err := splitContext(`ids={{ join(x, ",") }}, region={{ input.r }}`)
 	want := []mapping.ContextEntry{{Key: "ids", Template: `{{ join(x, ",") }}`}, {Key: "region", Template: "{{ input.r }}"}}
-	if !reflect.DeepEqual(got, want) {
+	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("splitContext = %+v, want %+v", got, want)
 	}
 	if err := vContextPairs(`ids={{ join(x, ",") }}`); err != nil {

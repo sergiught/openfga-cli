@@ -454,7 +454,8 @@ func (c *expectForm) commit() {
 		Action:    language.TupleAction(keepDefault(v(expectAction), "", tupleActions[0])),
 		Condition: v(expectCondition),
 	}
-	for _, e := range splitContext(v(expectContext)) {
+	entries, _ := splitContext(v(expectContext)) // the field's check read it
+	for _, e := range entries {
 		if t.Context == nil {
 			t.Context = map[string]any{}
 		}

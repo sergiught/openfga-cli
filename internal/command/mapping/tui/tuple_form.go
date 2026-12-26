@@ -60,6 +60,12 @@ type tupleForm struct {
 	shown     pickerView
 	pathField int // the field a ctrl+p path goes into
 	ctxKeys   []string
+
+	// The tuple and the form as they were opened: commit writes only what the
+	// user has changed since.
+	orig        mapping.Tuple
+	openValues  []string
+	openVisible [fieldCount]bool
 }
 
 func newTupleForm(s *Session, at Focus, i int) *tupleForm {
@@ -68,14 +74,26 @@ func newTupleForm(s *Session, at Focus, i int) *tupleForm {
 		return nil
 	}
 	t := (*ts)[i]
-	c := &tupleForm{s: s, at: at, idx: i, form: buildTupleForm()}
+	c := &tupleForm{s: s, at: at, idx: i, form: buildTupleForm(), orig: t}
 	c.form.SetName("f")
 	// Reset before SetValues, never after: Reset clears the values along with
 	// the errors and the focus.
 	c.form.Reset()
 	c.form.SetValues([]string{t.User, t.Relation, t.Object, t.When, t.Action, t.Condition, joinContext(t.Context)})
 	c.syncVisibility()
+	c.openValues = c.values()
+	for f := range c.openVisible {
+		c.openVisible[f] = c.form.Visible(f)
+	}
 	return c
+}
+
+// values is the form's text, with a when as written until edited: the area
+// shows it sanitized.
+func (c *tupleForm) values() []string {
+	vals := c.form.Values()
+	vals[fieldWhen] = c.form.Source(int(fieldWhen))
+	return vals
 }
 
 func (c *tupleForm) Update(msg tea.Msg) (component, tea.Cmd) {
@@ -111,6 +129,7 @@ func (c *tupleForm) key(k tea.KeyPressMsg) tea.Cmd {
 	switch k.String() {
 	case "esc":
 		c.commit()
+		c.sayUnreadContext()
 		c.s.post(doneMsg{})
 		return nil
 	case "ctrl+o":
@@ -143,39 +162,62 @@ func (c *tupleForm) formChanged() tea.Cmd {
 	return nil
 }
 
-// commit writes the form back into the tuple. A hidden field keeps its value
-// so unhiding can restore it, but it does not apply to this tuple.
+// commit writes what the user changed back into the tuple. A field left as it
+// was opened keeps the file's own value, whatever the form's line can show of
+// it. A hidden field does not apply to this tuple, once the user hid it.
 func (c *tupleForm) commit() {
 	ts := tuplesAt(c.s, c.at)
 	if ts == nil || c.idx >= len(*ts) {
 		return
 	}
-	vals := c.form.Values()
-	vals[fieldWhen] = c.form.Source(int(fieldWhen)) // as written until edited: the area shows it sanitized
+	vals := c.values()
 	v := func(f tupleField) string {
 		if !c.form.Visible(int(f)) {
 			return ""
 		}
 		return strings.TrimSpace(vals[f])
 	}
-	next := mapping.Tuple{
-		Object:    v(fieldObject),
-		Relation:  v(fieldRelation),
-		User:      v(fieldUser),
-		When:      v(fieldWhen),
-		Action:    keepDefault(v(fieldAction), (*ts)[c.idx].Action, tupleActions[0]),
-		Condition: v(fieldCondition),
-		Context:   splitContext(v(fieldContext)),
+	changed := func(f tupleField) bool {
+		return vals[f] != c.openValues[f] || c.form.Visible(int(f)) != c.openVisible[f]
 	}
-	// The form trims, and a when from a block scalar ends in a newline:
-	// compare it trimmed, or leaving the form would rewrite it.
-	had := (*ts)[c.idx]
-	had.When = strings.TrimSpace(had.When)
-	if sameTuple(had, next) {
+	next := c.orig
+	set := func(f tupleField, dst *string) {
+		// The form trims, and a when from a block scalar ends in a newline:
+		// compare it trimmed, so that retyping it does not rewrite it.
+		if changed(f) && v(f) != strings.TrimSpace(*dst) {
+			*dst = v(f)
+		}
+	}
+	set(fieldObject, &next.Object)
+	set(fieldRelation, &next.Relation)
+	set(fieldUser, &next.User)
+	set(fieldWhen, &next.When)
+	set(fieldCondition, &next.Condition)
+	if changed(fieldAction) {
+		next.Action = keepDefault(v(fieldAction), c.orig.Action, tupleActions[0])
+	}
+	if changed(fieldContext) {
+		// A line that can't be read leaves the context as it was.
+		if entries, err := splitContext(v(fieldContext)); err == nil {
+			next.Context = entries
+		}
+	}
+	if sameTuple((*ts)[c.idx], next) {
 		return
 	}
 	(*ts)[c.idx] = next
 	c.s.post(docChangedMsg{})
+}
+
+// sayUnreadContext tells the user, on the way out, that what they typed into
+// the context was not taken.
+func (c *tupleForm) sayUnreadContext() {
+	if !c.form.Visible(int(fieldContext)) || c.values()[fieldContext] == c.openValues[fieldContext] {
+		return
+	}
+	if _, err := splitContext(c.values()[fieldContext]); err != nil {
+		c.s.post(toastMsg{text: "The context was not changed: " + err.Error() + ".", err: true})
+	}
 }
 
 // keepDefault turns an action select's value back into what the file says. The
@@ -407,31 +449,4 @@ func isTemplateField(f tupleField) bool {
 	default:
 		return false
 	}
-}
-
-// joinContext and splitContext move context entries between the form's
-// one-line field and the structured entries. One line keeps the form flat;
-// conditions rarely carry more than two or three parameters.
-func joinContext(entries []mapping.ContextEntry) string {
-	parts := make([]string, 0, len(entries))
-	for _, e := range entries {
-		parts = append(parts, e.Key+"="+e.Template)
-	}
-	return strings.Join(parts, ", ")
-}
-
-func splitContext(s string) []mapping.ContextEntry {
-	var out []mapping.ContextEntry
-	for _, part := range splitOutsideTemplates(s, ',') {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		k, v, ok := strings.Cut(part, "=")
-		if !ok {
-			continue
-		}
-		out = append(out, mapping.ContextEntry{Key: strings.TrimSpace(k), Template: strings.TrimSpace(v)})
-	}
-	return out
 }

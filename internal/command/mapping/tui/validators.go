@@ -153,9 +153,9 @@ func vIdent(s string) error {
 	return nil
 }
 
-// vContextPairs validates the condition context's one-line form. Each pair is
-// cut on its first raw = exactly as splitContext cuts it, so the key checked is
-// the key committed; a key is a condition parameter, so it is an identifier.
+// vContextPairs validates the condition context's one-line form. It reads the
+// line with splitContext, so the key checked is the key committed; a key is a
+// condition parameter, so it is an identifier.
 func vContextPairs(s string) error { return contextPairs(s, "key=template") }
 
 // contextPairs is vContextPairs, naming the pair's shape in its error.
@@ -163,18 +163,22 @@ func contextPairs(s, shape string) error {
 	if strings.TrimSpace(s) == "" {
 		return nil
 	}
-	if err := vTemplate(s); err != nil {
+	entries, err := splitContext(s)
+	switch {
+	case errors.Is(err, errContextQuote):
 		return err
+	case err != nil:
+		// An unclosed {{ is what swallows the next pair: name it first.
+		if err := vTemplate(s); err != nil {
+			return err
+		}
+		return errors.New("need " + shape + ", " + shape)
 	}
-	for _, part := range splitOutsideTemplates(s, ',') {
-		if strings.TrimSpace(part) == "" {
-			continue
+	for _, e := range entries {
+		if err := vTemplate(e.Template); err != nil {
+			return err
 		}
-		k, v, ok := strings.Cut(part, "=")
-		if !ok || strings.TrimSpace(k) == "" || strings.TrimSpace(v) == "" {
-			return errors.New("need " + shape + ", " + shape)
-		}
-		if err := vIdent(k); err != nil {
+		if err := vIdent(e.Key); err != nil {
 			return errors.New("key: " + err.Error())
 		}
 	}
