@@ -112,3 +112,13 @@ func TestAFullAPILogWithARequestWaitingIsStillTheLast200(t *testing.T) {
 	assert.Contains(t, seen(m), "last 200")
 	assert.NotContains(t, seen(m), "201")
 }
+
+func TestAClickOnTheSelectedRequestKeepsItsDetails(t *testing.T) {
+	m := logged(t, 150, 42, request("GET", "/stores", 200), request("POST", "/stores/1/check", 200))
+	m = clickID(t, m, "do:log:1")
+	require.True(t, m.panelShown())
+	m = clickID(t, m, "do:log:1")
+	assert.True(t, m.panelShown())
+	m = keyed(t, m, "enter")
+	assert.False(t, m.panelShown())
+}

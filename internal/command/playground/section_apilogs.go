@@ -102,6 +102,10 @@ func (m Model) pressLogRow(n int) (tea.Model, tea.Cmd) {
 	m.focus = shell.FocusPanel
 	m.apiLogHeld, m.apiLogGone = false, false
 	if idx == m.apiLogSel {
+		// Details beside the list stay open: enter and their x close them.
+		if m.panelShown() && !m.splitNarrow() {
+			return m, nil
+		}
 		return m.sendKey("enter")
 	}
 	m.selectAPILog(idx)
