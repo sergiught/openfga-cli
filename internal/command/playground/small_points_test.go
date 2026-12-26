@@ -62,7 +62,7 @@ func TestASetThatWasNotReadIsNotShownAsEmpty(t *testing.T) {
 	m.pendingLoads, m.loading = 0, false
 	m.beginLoad()
 	m, _ = send(t, m, assertionsLoadedMsg{storeID: m.storeID, modelID: "another", gen: m.assertLoadGen})
-	if got := bodyText(m); strings.Contains(got, "No assertions") || !strings.Contains(got, "not read") {
+	if got := bodyText(m); strings.Contains(got, "None on this model") || !strings.Contains(got, "not read") {
 		t.Errorf("body: %s", got)
 	}
 }

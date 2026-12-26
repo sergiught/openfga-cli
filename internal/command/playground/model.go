@@ -578,6 +578,9 @@ type Model struct {
 	assertResults  []assertResult
 	assertSummary  string
 	assertModelID  string
+	// prevSet is what the model version before the one in prevKey asserts.
+	prevKey string
+	prevSet []openfga.Assertion
 	// assertOrder is the assertion set as last written. The server hands the set
 	// back in its own order; the list keeps this one, so a new assertion stays at
 	// the end where it was added.

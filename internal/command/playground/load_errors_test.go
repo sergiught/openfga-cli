@@ -145,7 +145,7 @@ var loadedSections = []struct {
 	{secChanges, "changes"}, {secAssertions, "assertions"},
 }
 
-var emptyClaims = []string{"No tuples yet", "No authorization model", "No stores yet", "No changes", "No assertions"}
+var emptyClaims = []string{"No tuples yet", "No authorization model", "No stores yet", "No changes", "No assertions", "None on this model"}
 
 func TestAFailedLoadSaysSoInsteadOfLookingEmpty(t *testing.T) {
 	const signIn = "Check this profile's sign-in: press 1, then e"

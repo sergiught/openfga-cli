@@ -38,6 +38,7 @@ func assertionActions() []action {
 		{key: "a", label: "add", name: "Add assertion", words: "new create", help: [2]string{"a", "add"}, at: inTitle, main: true, when: func(m Model) bool { return hasStore(m) && m.assertionsLoaded }, anywhere: hasStore},
 		{key: "e", label: "edit", name: "Edit the assertion", words: "change", help: [2]string{"e", "edit"}, on: onSelected, when: hasAssertions, at: inPanel},
 		{key: "d", label: "delete", name: "Delete the assertion", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, when: hasAssertions, at: inPanel, danger: true, asks: true},
+		{key: "c", label: "copy previous", name: "Copy the previous version's assertions", words: "bring over", help: [2]string{"c", "copy the previous version's"}, at: inTitle, when: canCopyAssertions},
 		assertionFilter(),
 		{key: "r", label: "reload", quiet: true, name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool {
 			return hasStore(m) && idle(secAssertions)(m)
@@ -69,8 +70,15 @@ func (m Model) assertionsBody() string {
 		return m.emptyState(icons.I().Assert, "Assertions not read", "[r] read them")
 	}
 	if len(m.assertions) == 0 {
-		return m.emptyState(icons.I().Assert, "No assertions yet",
-			"An assertion is a check with an expected answer.\n[a] add an assertion")
+		hint := "An assertion is a check with an expected answer.\n[a] add an assertion"
+		if canCopyAssertions(m) {
+			them := "them"
+			if len(m.prevSet) == 1 {
+				them = "it"
+			}
+			hint = "The previous one has " + itoa(len(m.prevSet)) + ".\n[c] Copy " + them + " here\n[a] add an assertion"
+		}
+		return m.emptyState(icons.I().Assert, "None on this model version", hint)
 	}
 	list := m.assertionsList.View()
 	// The pass/fail tally sits on top of the list, and only once a run has
@@ -293,6 +301,21 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return handled(m.toggleCompact())
 	}
 	switch key {
+	case "c":
+		if !canCopyAssertions(m) {
+			return m, nil, false
+		}
+		if m.assertionsWriting {
+			return handled(m, m.wbStatus(toast.Info, "assertion write already in progress"))
+		}
+		m.beginLoad()
+		m.assertionsWriting = true
+		m.assertionWriteGen++
+		m.assertOrderNext, m.assertDraft = nil, nil
+		m.mutationStatus = "copying assertions…"
+		m.status = m.mutationStatus
+		return handled(m, copyAssertionsCmd(m.ctx, m.client,
+			m.mutationOrigin(m.storeID, m.assertModelID, m.assertionWriteGen), m.prevSet))
 	case "a":
 		if m.storeID == "" {
 			m.status = "select a store first"
@@ -445,6 +468,7 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			return handled(m, nil)
 		}
 		if m.storeID != "" {
+			m.prevKey = "" // the offer is read again too
 			m.beginLoad()
 			m.assertLoadGen++
 			cmd := m.loadAssertions(m.modelID)

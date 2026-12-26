@@ -686,7 +686,13 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = "running assertions…"
 			return m, tea.Batch(dropped, runAssertionsCmd(m.reqCtx, m.client, m.storeID, m.assertModelID, m.assertions, m.assertGen))
 		}
-		return m, dropped
+		return m, tea.Batch(dropped, m.askPreviousAssertions())
+
+	case previousAssertionsMsg:
+		if msg.key == m.prevKey {
+			m.prevSet = msg.set
+		}
+		return m, nil
 
 	case assertTestMsg:
 		// assertModelID is the primary comparator (the model the assertions
@@ -855,11 +861,18 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.deleted {
 			m.status = "Assertion deleted"
 		}
+		level := toast.Success
+		if msg.copying {
+			m.status = copiedWords(msg.copied, msg.dropped)
+			if msg.copied == 0 || msg.dropped > 0 {
+				level = toast.Info
+			}
+		}
 		// Reload to confirm the write and reset the per-row badges.
 		m.beginLoad()
 		m.assertLoadGen++
 		reload := m.loadAssertions(msg.modelID)
-		return m, tea.Batch(m.toasts.Push(toast.Success, m.status), dropped, reload)
+		return m, tea.Batch(m.toasts.Push(level, m.status), dropped, reload)
 
 	case assertionSavedMsg:
 		m.endLoad()
@@ -1980,6 +1993,8 @@ func (m Model) onEnterSection() (tea.Model, tea.Cmd) {
 			cmd := m.loadAssertions(m.modelID)
 			return m, cmd
 		}
+		cmd := m.askPreviousAssertions()
+		return m, cmd
 	case secAPILogs:
 		m.apiLogSel, m.apiLogTop, m.apiLogHScroll, m.panelOff = 0, 0, 0, 0
 		m.apiLogHeld, m.apiLogGone = false, false

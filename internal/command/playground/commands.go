@@ -168,7 +168,11 @@ type assertionsWrittenMsg struct {
 	// changed says set is what an edit or a delete wrote over the server's set.
 	changed, deleted bool
 	set              []openfga.Assertion
-	err              error
+	// copying says set came from copying the previous version's: how many were
+	// added, and how many no longer fit.
+	copying         bool
+	copied, dropped int
+	err             error
 }
 
 // assertionSavedMsg reports the outcome of saving a check's answer as an

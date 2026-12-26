@@ -63,7 +63,7 @@ func TestAssertionsEmptyStateExplains(t *testing.T) {
 		m.section, m.storeID, m.assertions, m.loading = secAssertions, "s", nil, false
 
 		got := stripANSIView(m.assertionsBody())
-		for _, want := range []string{"No assertions yet", "An assertion is a check with an expected answer.", "a  add an assertion"} {
+		for _, want := range []string{"None on this model version", "An assertion is a check with an expected answer.", "a  add an assertion"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("%v: missing %q:\n%s", size, want, got)
 			}

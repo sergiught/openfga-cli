@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	transformer "github.com/openfga/language/pkg/go/transformer"
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 )
@@ -216,6 +218,107 @@ func TestDeleteQuestionShowsContextAndCondition(t *testing.T) {
 	for _, want := range []string{"It expects allowed.", `Context: {"region":"eu"}`, "user:anne member team:eng [in_hours]", `{"hour":9}`} {
 		if !strings.Contains(v, want) {
 			t.Errorf("no %q:\n%s", want, v)
+		}
+	}
+}
+
+// writeModel writes a model of users and documents with these relations.
+func writeModel(t *testing.T, s *saveServer, relations ...string) string {
+	t.Helper()
+	dsl := "model\n  schema 1.1\ntype user\ntype document\n  relations\n"
+	for _, r := range relations {
+		dsl += "    define " + r + ": [user]\n"
+	}
+	raw, err := transformer.TransformDSLToJSON(dsl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var req openfga.WriteAuthorizationModelRequest
+	if err := json.Unmarshal([]byte(raw), &req); err != nil {
+		t.Fatal(err)
+	}
+	w, err := s.cl.AuthorizationModels.Write(t.Context(), &req, openfga.WithStore(s.store))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w.AuthorizationModelID
+}
+
+func TestEmptyAssertionsOffersThePreviousVersions(t *testing.T) {
+	s := newSaveServer(t)
+	before := writeModel(t, s, "viewer", "editor")
+	edits := assertionOf("user:b")
+	edits.TupleKey.Relation = "editor"
+	err := s.cl.Assertions.Write(t.Context(), before,
+		&openfga.WriteAssertionsRequest{Assertions: []openfga.Assertion{assertionOf("user:a"), edits}}, openfga.WithStore(s.store))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := writeModel(t, s, "viewer")
+
+	m := s.screen(t)
+	m.modelID = now
+	tm, _ := m.Update(key("esc"))
+	m = pumpUntil(t, tm, "the offer", func(m Model) bool { return !m.loading && len(m.prevSet) > 0 }, key("7")).(Model)
+	v := plainView(m)
+	for _, want := range []string{"None on this model version", "The previous one has 2.", "c  Copy them here"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("no %q:\n%s", want, v)
+		}
+	}
+	checkFrame(t, sized(t, m, 40, 10), 40, 10)
+
+	m = settleWrite(t, m, key("c"))
+	if u := assertionUsers(s.stored(t, now)); u != "user:a" {
+		t.Fatalf("stored = %q", u)
+	}
+	if u := assertionUsers(m.assertions); u != "user:a" {
+		t.Fatalf("on screen = %q", u)
+	}
+	if v := plainView(m); !strings.Contains(v, "1 does not fit") {
+		t.Fatalf("not said what was left:\n%s", v)
+	}
+	// One look at the previous version, however often the section is opened.
+	reads := len(s.sent("GET /stores/" + s.store + "/assertions/" + before))
+	for _, k := range []string{"esc", "4", "esc", "7"} {
+		m = pumpUntil(t, m, "back", func(m Model) bool { return !m.loading }, key(k)).(Model)
+	}
+	if reads != 1 || len(s.sent("GET /stores/"+s.store+"/assertions/"+before)) != 1 {
+		t.Fatalf("the previous set was read %v", s.sent("/assertions/"+before))
+	}
+}
+
+func TestOnlyAssertionsThatFitAreCopied(t *testing.T) {
+	model := &openfga.AuthorizationModel{TypeDefinitions: []openfga.TypeDefinition{
+		{Type: "user"},
+		{Type: "team", Relations: map[string]openfga.Userset{"member": {}}, Metadata: &openfga.Metadata{Relations: map[string]openfga.RelationMetadata{
+			"member": {DirectlyRelatedUserTypes: []openfga.RelationReference{{Type: "user", Condition: "in_hours"}}},
+		}}},
+	}}
+	asks := func(user, relation, object string) openfga.Assertion {
+		return openfga.Assertion{TupleKey: openfga.CheckRequestTupleKey{User: user, Relation: relation, Object: object}}
+	}
+	with := func(cond *openfga.RelationshipCondition) openfga.Assertion {
+		a := asks("user:a", "member", "team:x")
+		a.ContextualTuples = []openfga.TupleKey{{User: "user:a", Relation: "member", Object: "team:x", Condition: cond}}
+		return a
+	}
+	for name, tc := range map[string]struct {
+		a    openfga.Assertion
+		fits bool
+	}{
+		"plain":                 {asks("user:a", "member", "team:x"), true},
+		"userset":               {asks("team:y#member", "member", "team:x"), true},
+		"wildcard":              {asks("user:*", "member", "team:x"), true},
+		"relation gone":         {asks("user:a", "admin", "team:x"), false},
+		"object type gone":      {asks("user:a", "member", "org:x"), false},
+		"user type gone":        {asks("bot:a", "member", "team:x"), false},
+		"userset relation gone": {asks("team:y#lead", "member", "team:x"), false},
+		"contextual":            {with(&openfga.RelationshipCondition{Name: "in_hours"}), true},
+		"contextual, unguarded": {with(nil), false},
+	} {
+		if got := fitsModel(model, tc.a); got != tc.fits {
+			t.Errorf("%s: fits = %v", name, got)
 		}
 	}
 }

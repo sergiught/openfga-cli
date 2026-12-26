@@ -66,7 +66,7 @@ func TestAssertionsThatDidNotLoadCannotBeAddedTo(t *testing.T) {
 	fail()
 	m, _ = m.Update(key("7")) // reads them again
 	fail()
-	if v := plainView(m.(Model)); strings.Contains(v, "No assertions yet") || !strings.Contains(v, "could not be read") {
+	if v := plainView(m.(Model)); strings.Contains(v, "None on this model") || !strings.Contains(v, "could not be read") {
 		t.Fatalf("a failed read looks like an empty list:\n%s", v)
 	}
 	m, _ = m.Update(key("a"))
