@@ -558,3 +558,31 @@ func TestTheEditorOffersNothingWhileAReviewedWriteIsOut(t *testing.T) {
 	assert.Contains(t, statusRow(refused), "esc normal mode")
 	assert.Contains(t, titleTexts(refused), "Close")
 }
+
+// A short window has one row to spare for the assertions, and the changes come
+// into view under it.
+func TestAShortWriteDialogShowsAChangeUnderTheAssertions(t *testing.T) {
+	for _, size := range [][2]int{{60, 16}, {40, 18}} {
+		m := feed(t, optWriting(t, true), tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		view := seen(m)
+		assert.Contains(t, view, "1 of 2 assertions fits.", "%v", size)
+		assert.Contains(t, view, "organization#can_view", "%v:\n%s", size, view)
+		assert.Contains(t, statusRow(m), " copy", "%v", size)
+		assert.Contains(t, statusRow(m), "esc cancel", "%v", size)
+	}
+}
+
+// The box is read away from the lines that count the assertions, so it says
+// what it copies.
+func TestTheCopyBoxSaysWhatItCopies(t *testing.T) {
+	for size, want := range map[[2]int]string{
+		{80, 24}: "[x] Copy 1 assertion",
+		{60, 16}: "[x] Copy 1 assertion",
+		{40, 18}: "[x] Assertions",
+		{40, 12}: "[x] Assertions",
+		{40, 10}: "[x] Assertions",
+	} {
+		m := feed(t, optWriting(t, true), tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		assert.Contains(t, seen(m), want, "%v", size)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
@@ -73,16 +74,20 @@ func (m Model) asks() bool {
 // labels alone say how many rows they take.
 func (m Model) writeButtons() []widget.Button {
 	bs := []widget.Button{{ID: "type:y", Label: "Write", Main: true}}
+	cancel := widget.Button{ID: "type:esc", Label: "Cancel"}
 	if r := m.opt.carry; r != nil {
-		box := r.copyButtons()
-		// The full label takes a row of its own in a narrow window, at the cost
-		// of the changes; the lines in the dialog give the count.
-		if w, _ := m.sh.WideDialogSize(); w < 44 && len(box) > 0 {
-			box[0].Label = strings.TrimSuffix(box[0].Label, " "+plural(r.fit, "assertion"))
+		if box := r.copyButtons(); len(box) > 0 {
+			// Where the full label would cost the changes two rows of buttons,
+			// a shorter one still says what the box is about.
+			w, _ := m.sh.WideDialogSize()
+			rows := func(bs ...widget.Button) int { return lipgloss.Height(widget.ButtonRow(bs, w, 2)) }
+			if rows(bs[0], box[0], cancel)-rows(bs[0], cancel) > 1 {
+				box[0].Label = strings.Replace(box[0].Label, "Copy "+plural(r.fit, "assertion"), "Assertions", 1)
+			}
+			bs = append(bs, box...)
 		}
-		bs = append(bs, box...)
 	}
-	return append(bs, widget.Button{ID: "type:esc", Label: "Cancel"})
+	return append(bs, cancel)
 }
 
 // dialogButtons are the open dialog's buttons in tab order, the way out last.

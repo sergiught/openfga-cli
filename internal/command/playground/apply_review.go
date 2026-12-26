@@ -417,6 +417,22 @@ func (r applyReview) assertionLines() []string {
 	return append(out, faint(itoa(r.fit)+" of them fit the new model."))
 }
 
+// assertionRow is assertionLines in one row, for a window with no more.
+func (r applyReview) assertionRow() string {
+	n := len(r.assertions)
+	switch {
+	case !r.assertionsRead:
+		return viz.Fg(style.Muted, "Assertions were not read.")
+	case n == 0:
+		return viz.Fg(style.Fg, "No assertions.")
+	}
+	verb := " fit."
+	if r.fit == 1 {
+		verb = " fits."
+	}
+	return viz.Fg(style.Fg, itoa(r.fit)+" of "+plural(n, "assertion")+verb)
+}
+
 // changeWords is one difference between the models, in words.
 func changeWords(e modeldiff.Entry) string {
 	if e.Kind == modeldiff.RewriteChanged {

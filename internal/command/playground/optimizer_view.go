@@ -599,7 +599,11 @@ func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 		store = m.storeID
 	}
 	n := len(o.subset.Applied)
-	head = []string{style.Value.Render(fmt.Sprintf("%s · new model version on %s", benchfmt.Plural(n, "rewrite"), safeText(store))), ""}
+	short := m.writeDialogShort()
+	head = []string{style.Value.Render(fmt.Sprintf("%s · new model version on %s", benchfmt.Plural(n, "rewrite"), safeText(store)))}
+	if !short {
+		head = append(head, "")
+	}
 	wrap := func(s string) {
 		head = append(head, strings.Split(lipgloss.Wrap(s, max(1, w), ""), "\n")...)
 	}
@@ -634,18 +638,37 @@ func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 	if o.writeErr != "" {
 		wrap(style.Failure.Render("write failed: " + o.writeErr))
 	}
-	foot = style.Faint.Render(icons.ASCII("↑↓ pgup/pgdn scroll"))
+	// A short window leaves the scroll keys to the status row, where there are
+	// changes to make room for.
+	if !short || !o.canWrite() {
+		foot = style.Faint.Render(icons.ASCII("↑↓ pgup/pgdn scroll"))
+	}
 	if m.modelApplying {
 		head = append(head, m.spinner.View()+" writing optimized model…")
 		foot = style.Faint.Render("writing… (esc disabled)")
 	}
-	if len(head)+1+strings.Count(ansi.Wrap(foot, max(1, w), ""), "\n")+1 >= h && !m.modelApplying && o.canWrite() {
+	if len(head)+1+footRows(ansi.Wrap(foot, max(1, w), "")) >= h && !m.modelApplying && o.canWrite() {
 		head, foot = append([]string{style.Warn.Render("too small to show the changes")}, head...), ""
 	}
 	// The footer wraps like a shell footer, so `esc cancel` stays readable at
 	// 40 columns, and the rows under the diff are budgeted for it.
 	foot = lipgloss.Wrap(foot, max(1, w), "")
-	return head, foot, max(0, h-len(head)-1-strings.Count(foot, "\n")-1)
+	return head, foot, max(0, h-len(head)-1-footRows(foot))
+}
+
+// footRows is the rows a write dialog's footer takes, none without one.
+func footRows(foot string) int {
+	if foot == "" {
+		return 0
+	}
+	return strings.Count(foot, "\n") + 1
+}
+
+// writeDialogShort is whether the write dialog has no rows to spare for blank
+// lines, or for a sentence each about the assertions.
+func (m Model) writeDialogShort() bool {
+	_, h := m.writeDialogSize()
+	return h < 12
 }
 
 // newerVersions describes how many model versions are newer than the one
@@ -671,11 +694,15 @@ func (m Model) wrappedDialogBody() []string {
 	// First in what scrolls, so that a small window still has room for the
 	// changes.
 	if r := m.opt.carry; r != nil {
-		if lines := r.assertionLines(); len(lines) > 0 {
-			ww, _ := m.writeDialogSize()
-			for _, l := range lines {
-				out = append(out, strings.Split(lipgloss.Wrap(l, max(1, ww), ""), "\n")...)
-			}
+		lines, short := r.assertionLines(), m.writeDialogShort()
+		if short && len(lines) > 0 {
+			lines = []string{r.assertionRow()}
+		}
+		ww, _ := m.writeDialogSize()
+		for _, l := range lines {
+			out = append(out, strings.Split(lipgloss.Wrap(l, max(1, ww), ""), "\n")...)
+		}
+		if !short && len(lines) > 0 {
 			out = append(out, "")
 		}
 	}
@@ -719,10 +746,12 @@ func (m Model) writeDialogBody() string {
 	start := max(0, min(m.opt.dialogScroll, len(d)-diffH))
 	lines = append(lines, d[start:min(len(d), start+diffH)]...)
 	// At least one content row stays above the footer however tall it wraps.
-	if keep := max(h-(strings.Count(foot, "\n")+1), 1); len(lines) > keep {
+	if keep := max(h-footRows(foot), 1); len(lines) > keep {
 		lines = lines[:keep]
 	}
-	lines = append(lines, strings.Split(foot, "\n")...)
+	if foot != "" {
+		lines = append(lines, strings.Split(foot, "\n")...)
+	}
 	for i, l := range lines {
 		lines[i] = ansi.Truncate(l, w, "…")
 	}

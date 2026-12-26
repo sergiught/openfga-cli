@@ -39,7 +39,13 @@ func (m Model) statusKeys() []string {
 	case m.opt.dialog && (!m.opt.canWrite() || m.opt.subset != nil && !m.writeDialogShows()):
 		return []string{"↑↓ scroll", "esc cancel"}
 	case m.opt.dialog && m.opt.carry != nil && m.opt.carry.fit > 0:
-		return []string{"↑↓ scroll", "y write", "c toggle copy", "esc cancel"}
+		keys := []string{"↑↓ scroll", "y write", "c toggle copy", "esc cancel"}
+		// A narrow row drops hints from their end; two columns lie between
+		// them, with a margin of one.
+		if lipgloss.Width(strings.Join(keys, "  "))+2 > m.width {
+			keys[2] = "c copy"
+		}
+		return keys
 	case m.opt.dialog:
 		return []string{"↑↓ scroll", "y write", "esc cancel"}
 	case m.sidebarCoversTyping():
