@@ -386,6 +386,27 @@ func TestStoreDeleteQuestionOpensOnTheNameAndTheProfile(t *testing.T) {
 	}
 }
 
+func TestLongStoreNameIsCutInTheMiddleOfADeleteQuestion(t *testing.T) {
+	for sec, what := range map[section]string{secTuples: "tuple", secAssertions: "assertion"} {
+		m := openStore(t, sec)
+		m.profile = "production-eu-west"
+		m.storeName = "acme-customer-portal-authorization-staging-europe-west-000001"
+		m, _ = send(t, m, tea.WindowSizeMsg{Width: 40, Height: 12})
+		m = press(t, m, "d")
+		title, _ := m.dialogContent()
+		for _, want := range []string{"Delete this " + what + " from acme-", "…", "-000001 on production-eu-west?"} {
+			if !strings.Contains(title, want) {
+				t.Errorf("title %q lacks %q", title, want)
+			}
+		}
+		// The words and the ends of the name fit in three rows of the box.
+		w, _ := m.sh.DialogSize()
+		if rows := strings.Count(ansi.Wrap(title, w, ""), "\n") + 1; rows > 3 {
+			t.Errorf("title %q takes %d rows", title, rows)
+		}
+	}
+}
+
 func TestWriteInProgressTextIsSanitized(t *testing.T) {
 	m := openStore(t, secTuples)
 	m.mutationStatus = "deleting tuple user:a\u202eb…"

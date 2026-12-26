@@ -55,10 +55,11 @@ func (m *Model) loseStore() tea.Cmd {
 	return tea.Batch(said, nav)
 }
 
-// openStoreName is the open store as the top bar names it.
+// openStoreName is the open store as a question names it. A very long name
+// loses its middle, so that the words around it stay in a small window.
 func (m Model) openStoreName() string {
 	if n := m.currentStoreName(); n != "" {
-		return safeText(n)
+		return elideMiddle(safeText(n), 24)
 	}
 	return midElide(safeText(m.storeID))
 }
