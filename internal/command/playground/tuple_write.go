@@ -48,7 +48,7 @@ func mayHaveArrived(err error) bool {
 // writeError is what a form says about a write that failed: that the server is
 // away and whether the write may still have happened, or else other.
 func (m Model) writeError(err error, other string) string {
-	if !isConnErr(err) {
+	if !isConnErr(err) && !cutShort(err) {
 		return other
 	}
 	if !mayHaveArrived(err) {
@@ -126,7 +126,7 @@ func (m Model) lateReason(o mutationOrigin, err error) string {
 	if _, token := tokenServer(err); !token && isConnErr(err) && !m.ownLate(o) {
 		reason = "Can't reach the server."
 	}
-	if isConnErr(err) && mayHaveArrived(err) {
+	if (isConnErr(err) || cutShort(err)) && mayHaveArrived(err) {
 		reason += " The write may or may not have arrived."
 	}
 	return reason

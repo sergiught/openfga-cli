@@ -140,3 +140,13 @@ func TestAFailedCheckAndApplySayItInPlainWords(t *testing.T) {
 		t.Errorf("write: %s", got)
 	}
 }
+
+func TestAWriteWhoseAnswerWasCutShortMayHaveArrived(t *testing.T) {
+	m := newBareModel(loadStoreID)
+	got := m.writeError(io.ErrUnexpectedEOF, "unexpected EOF")
+	for _, want := range []string{"The connection closed before the answer was complete", "may or may not have arrived"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("want %q in: %s", want, got)
+		}
+	}
+}
