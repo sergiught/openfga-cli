@@ -83,6 +83,10 @@ func (m *wizardModel) View() tea.View {
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeAllMotion
 	v.BackgroundColor = style.ViewBackground()
+	// Text without a colour of its own must show on that background.
+	if v.BackgroundColor != nil {
+		v.ForegroundColor = style.Fg
+	}
 	return v
 }
 

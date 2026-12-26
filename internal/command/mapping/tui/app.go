@@ -172,6 +172,10 @@ func (a *App) View() tea.View {
 	// on the same thing.
 	v.MouseMode = tea.MouseModeAllMotion
 	v.BackgroundColor = style.ViewBackground()
+	// Text without a colour of its own must show on that background.
+	if v.BackgroundColor != nil {
+		v.ForegroundColor = style.Fg
+	}
 	return v
 }
 
