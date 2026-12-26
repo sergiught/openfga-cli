@@ -434,7 +434,7 @@ func (m Model) recentRows(w, rows int) []string {
 	if left := len(m.history) - view; left > 0 {
 		label += "  " + icons.ASCII("⋯ ") + itoa(left) + " more · pgup/pgdn to see"
 	}
-	m.answers.scrolls = len(m.history) > view
+	m.answers.scrolls = m.answers.scrolls || len(m.history) > view
 	area := hit.Area("scroll:recent", strings.Join(lines, "\n"))
 	return append([]string{style.SubLabel(label, w, style.Faintc)}, strings.Split(area, "\n")...)
 }
