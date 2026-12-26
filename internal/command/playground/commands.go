@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -641,7 +640,7 @@ func changeAssertionCmd(ctx context.Context, cl *openfga.Client, origin mutation
 			return out
 		}
 		set := res.Assertions
-		i := slices.IndexFunc(set, func(a openfga.Assertion) bool { return reflect.DeepEqual(a, was) })
+		i := indexAssertion(set, was)
 		switch {
 		case i < 0 && now == nil:
 			out.err = errDeleteGone
@@ -734,6 +733,16 @@ func saveAssertionCmd(ctx context.Context, cl *openfga.Client, origin mutationOr
 		}
 		return out
 	}
+}
+
+// indexAssertion is where set holds a, or -1. Empty and absent are one thing
+// and numbers count by value: what was just saved differs that way from the
+// server's copy of it.
+func indexAssertion(set []openfga.Assertion, a openfga.Assertion) int {
+	want := assertionQuestion(a)
+	return slices.IndexFunc(set, func(b openfga.Assertion) bool {
+		return b.Expectation == a.Expectation && assertionQuestion(b) == want
+	})
 }
 
 // assertionQuestion is what a asks, as one comparable string: its tuple, its

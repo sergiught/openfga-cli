@@ -379,13 +379,7 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 					m.confirm = question
 					return m.toasts.Push(toast.Info, "assertion write already in progress")
 				}
-				idx := -1
-				for i := range m.assertions {
-					if reflect.DeepEqual(m.assertions[i], a) {
-						idx = i
-						break
-					}
-				}
+				idx := indexAssertion(m.assertions, a)
 				if idx < 0 {
 					m.status = "assertion changed; nothing deleted"
 					return m.toasts.Push(toast.Error, m.status)

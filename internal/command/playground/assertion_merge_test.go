@@ -322,3 +322,55 @@ func TestOnlyAssertionsThatFitAreCopied(t *testing.T) {
 		}
 	}
 }
+
+// writeAnswered runs a key's command as far as the write's answer and gives the
+// screen that answer, but not the reload that follows.
+func writeAnswered(t *testing.T, m tea.Model, msg tea.Msg) Model {
+	t.Helper()
+	m, cmd := m.Update(msg)
+	for queue := []tea.Cmd{cmd}; len(queue) > 0; queue = queue[1:] {
+		if queue[0] == nil {
+			continue
+		}
+		switch got := queue[0]().(type) {
+		case tea.BatchMsg:
+			queue = append(queue, got...)
+		case assertionsWrittenMsg:
+			m, _ = m.Update(got)
+			return m.(Model)
+		}
+	}
+	t.Fatal("nothing written")
+	return Model{}
+}
+
+// writeDone is settleWrite for a screen whose last reload never lands.
+func writeDone(t *testing.T, m tea.Model, msg tea.Msg) Model {
+	t.Helper()
+	return pumpUntil(t, m, "the write", func(m Model) bool { return !m.assertionsWriting }, msg).(Model)
+}
+
+// What was just saved has no contextual tuples; the server sends back an empty
+// list of them. It is the same assertion.
+func TestAJustSavedAssertionIsNotTakenForAChangedOne(t *testing.T) {
+	ctrlSave := tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
+	s, tm := loadedAssertions(t, assertionOf("user:a"), assertionOf("user:b"))
+	m := writeAnswered(t, editFirst(t, tm), ctrlSave)
+	tm, _ = m.Update(key("d"))
+	m = writeDone(t, tm, key("y"))
+	if u := assertionUsers(s.stored(t, s.older)); u != "user:b" {
+		t.Fatalf("edit, then delete: stored = %q\n%s", u, plainView(m))
+	}
+
+	s, tm = loadedAssertions(t, assertionOf("user:a"), assertionOf("user:b"))
+	tm, _ = tm.Update(key("a"))
+	form := tm.(Model)
+	form.form.SetValues([]string{"user:new", "viewer", "document:roadmap", "true", "false", "", ""})
+	form.form.MarkDirty()
+	m = writeAnswered(t, form, ctrlSave)
+	m = writeDone(t, editFirst(t, m), ctrlSave)
+	got := s.stored(t, s.older)
+	if len(got) != 3 || got[2].Expectation {
+		t.Fatalf("add, then edit: stored = %q\n%s", assertionUsers(got), plainView(m))
+	}
+}

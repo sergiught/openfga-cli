@@ -2,6 +2,7 @@ package playground
 
 import (
 	"cmp"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -246,7 +247,7 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			var list []openfga.Assertion
 			if was := m.assertEditing; was != nil {
 				list = slices.Clone(m.assertions)
-				i := slices.IndexFunc(list, func(a openfga.Assertion) bool { return reflect.DeepEqual(a, *was) })
+				i := indexAssertion(list, *was)
 				if i < 0 {
 					return resume(errEditGone.Error())
 				}
