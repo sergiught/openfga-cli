@@ -133,7 +133,6 @@ func (m Model) typeInField(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return nm, tea.Batch(edit, cmd)
 }
 
-// typedLetter is whether msg writes something, as opposed to moving or acting.
 // startNextQuestion empties the first field and goes there, where the fields
 // still ask the question the answer on screen is to: what is typed or pasted
 // now starts the next question, and is not glued to the last field.
@@ -147,6 +146,7 @@ func (m *Model) startNextQuestion() {
 	m.qform.FocusIndex(0)
 }
 
+// typedLetter is whether msg writes something, as opposed to moving or acting.
 func typedLetter(msg tea.KeyPressMsg) bool { return strings.TrimSpace(msg.Text) != "" }
 
 // wantsID reports whether a completed value is only the start of one: a type
