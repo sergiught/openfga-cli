@@ -258,7 +258,7 @@ func (c *start) key(k tea.KeyPressMsg) tea.Cmd {
 	}
 	cmd := c.list.Update(k)
 	switch k.String() {
-	case "up", "k", "pgup", "home":
+	case "up", "k", "pgup", "home", "ctrl+u":
 		c.skipHeading(-1)
 	default:
 		c.skipHeading(1)
@@ -498,10 +498,14 @@ func (h *startScreen) body() string {
 // helpBody is what ? lists on the start screen: the keys of the step under it.
 func (h *startScreen) helpBody() string {
 	var lines []string
-	for _, hint := range append(h.st.Keys(), "ctrl+c quit") {
+	hints := h.st.Keys()
+	if h.st.Filter() != nil {
+		hints = append(hints, "ctrl+d/u half a page")
+	}
+	for _, hint := range append(hints, "ctrl+c quit") {
 		key, label := splitHint(hint)
 		if key != "?" {
-			lines = append(lines, icons.ASCII(fmt.Sprintf("%-8s%s", key, label)))
+			lines = append(lines, icons.ASCII(fmt.Sprintf("%-10s%s", key, label)))
 		}
 	}
 	return strings.Join(lines, "\n")

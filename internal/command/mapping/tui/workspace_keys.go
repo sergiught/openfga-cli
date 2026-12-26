@@ -15,6 +15,7 @@ var globalKeys = [][2]string{
 	{"v", "hide or show the preview (Rules)"},
 	{"ctrl+t", "the preview: file or event; opens a closed one"},
 	{"pgup / pgdown", "page the preview"},
+	{"ctrl+d / ctrl+u", "half a page in a list"},
 	{"ctrl+k or :", "the palette: actions, panes and rules"},
 	{"ctrl+s", "save"},
 	{"ctrl+b", "open or close the sidebar"},
