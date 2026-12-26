@@ -169,3 +169,26 @@ func TestParentAndChildAreOneRowApart(t *testing.T) {
 		}
 	}
 }
+
+// computed is an operand of relation rel that names another relation of the
+// document, expanded to the users it holds, as Expand and ExpandTree leave it.
+func computed(rel, to string, users ...string) *ResNode {
+	return &ResNode{Name: doc + "#" + rel, Computed: doc + "#" + to, Children: []*ResNode{direct(to, users...)}}
+}
+
+func TestOnlyWhatDecidedADenialIsSaidToBlock(t *testing.T) {
+	// The base did not match, so taking the ban away would not allow the user.
+	out := shown(combine("can_read", ResExclusion, computed("can_read", "viewer"), computed("can_read", "banned", "user:anne")))
+	wantAll(t, out, "missing", "subtracted")
+	if strings.Contains(out, "block") {
+		t.Errorf("claims the ban blocks:\n%s", out)
+	}
+
+	// Allowed: exempt takes anne out of the banned, which blocks nothing.
+	inner := combine("can_read", ResExclusion, computed("can_read", "banned", "user:anne"), computed("can_read", "exempt", "user:anne"))
+	out = shown(combine("can_read", ResExclusion, computed("can_read", "viewer", "user:anne"), inner))
+	wantAll(t, out, "banned but not exempt")
+	if strings.Contains(out, "block") || strings.Contains(out, "missing") {
+		t.Errorf("an allowed answer names a blocker:\n%s", out)
+	}
+}

@@ -59,9 +59,10 @@ type dispNode struct {
 	// lit is set on the boxes that take the success border: the root and those
 	// listing the match.
 	lit bool
-	// blocks marks the subtracted branch that takes a grant away.
-	blocks bool
-	kids   []*dispNode
+	// blocks marks the subtracted branch that takes a grant away, missing the
+	// base that would have given one.
+	blocks, missing bool
+	kids            []*dispNode
 }
 
 func words(s string) dline { return dline{{s, style.Muted}} }
@@ -87,7 +88,7 @@ func userLine(u string) dline {
 // buildDisplay turns a resolution tree (rooted at object#relation) into the
 // boxes to draw.
 func buildDisplay(root *ResNode, user, object, relation string) *dispNode {
-	d := dispFromRes(root, "", user, true)
+	d := dispFromRes(root, "", user, true, !root.Granted, false)
 	if len(d.rows) == 0 {
 		d.rows = []dline{relationLine(object + "#" + relation)}
 	}
@@ -98,8 +99,9 @@ func buildDisplay(root *ResNode, user, object, relation string) *dispNode {
 // dispFromRes maps one resolution node to a box. The box names the node's
 // relation unless it is parent, the one the box above already named. onPath
 // says every node above grants, so a userset that grants here goes on to the
-// user.
-func dispFromRes(n *ResNode, parent, user string, onPath bool) *dispNode {
+// user. denial says this node's failing to match is part of why the answer is
+// no, which it never is when allowed or on the subtracted side of a "but not".
+func dispFromRes(n *ResNode, parent, user string, onPath, denial, subtracted bool) *dispNode {
 	onPath = onPath && n.Granted
 	var head []dline
 	if n.Name != parent && n.Name != "" {
@@ -112,14 +114,24 @@ func dispFromRes(n *ResNode, parent, user string, onPath bool) *dispNode {
 		// where the word would have nothing to combine.
 		if len(n.Children) > 1 {
 			word := map[ResOp]string{ResUnion: "any of", ResIntersection: "all of", ResExclusion: "but not"}[n.Op]
+			// A subtracted box of parts has no relation of its own to be named
+			// after, so the parts name it.
+			if parts := partNames(n); subtracted && head == nil && parts != "" {
+				word = parts
+			}
 			d.rows = append(d.rows, words(word))
 		}
 		for i, c := range n.Children {
-			subtracted := n.Op == ResExclusion && i > 0
+			takes := n.Op == ResExclusion && i > 0
 			// The subtracted side of a "but not" grants nothing.
-			kid := dispFromRes(c, n.Name, user, onPath && !subtracted)
-			if subtracted {
-				markSubtracted(kid, c.Granted && !n.Granted)
+			kid := dispFromRes(c, n.Name, user, onPath && !takes, denial && !takes, takes)
+			switch {
+			case takes:
+				// It decided only when there was something to take away.
+				markSubtracted(kid, denial && c.Granted && n.Children[0].Granted)
+			case n.Op == ResExclusion && denial && !c.Granted && len(n.Children) > 1:
+				kid.missing = true
+				kid.rows = append(kid.rows, dline{{"missing", style.Red}})
 			}
 			d.kids = append(d.kids, kid)
 		}
@@ -128,18 +140,41 @@ func dispFromRes(n *ResNode, parent, user string, onPath bool) *dispNode {
 			d.rows = append(d.rows, relationLine(n.Computed))
 			return d
 		}
-		kid := dispFromRes(n.Children[0], n.Name, user, onPath)
+		kid := dispFromRes(n.Children[0], n.Name, user, onPath, denial, subtracted)
 		if head == nil {
 			kid.granted = n.Granted
 			return kid
 		}
 		d.kids = []*dispNode{kid}
 	case n.TTUFrom != "":
-		return dispFromTTU(n, d, head == nil, user, onPath)
+		return dispFromTTU(n, d, head == nil, user, onPath, denial)
 	default:
 		dispUsers(n, d, user, onPath)
 	}
 	return d
+}
+
+// partName is a short name for what an operand resolves, or "" for none.
+func partName(n *ResNode) string {
+	switch {
+	case n.Op != ResLeaf:
+		return partNames(n)
+	case n.Computed != "":
+		return n.Computed[strings.LastIndex(n.Computed, "#")+1:]
+	case n.TTUFrom != "":
+		return "from " + n.TTUFrom[strings.LastIndex(n.TTUFrom, "#")+1:]
+	}
+	return "direct"
+}
+
+// partNames says the operands of n in the words that combine them.
+func partNames(n *ResNode) string {
+	join := map[ResOp]string{ResUnion: " or ", ResIntersection: " and ", ResExclusion: " but not "}[n.Op]
+	var names []string
+	for _, c := range n.Children {
+		names = append(names, partName(c))
+	}
+	return strings.Join(names, join)
 }
 
 // dispUsers lists a direct-users leaf's users, the first few of a long list,
@@ -179,7 +214,7 @@ func dispUsers(n *ResNode, d *dispNode, user string, onPath bool) {
 
 // dispFromTTU draws a tuple-to-userset leaf: one parent folds into one box
 // ("viewer from parent folder:x"), more hang below "viewer from parent".
-func dispFromTTU(n *ResNode, d *dispNode, folded bool, user string, onPath bool) *dispNode {
+func dispFromTTU(n *ResNode, d *dispNode, folded bool, user string, onPath, denial bool) *dispNode {
 	via := n.TTUFrom[strings.LastIndex(n.TTUFrom, "#")+1:]
 	var rels []string
 	for _, to := range n.TTUTo {
@@ -222,7 +257,7 @@ func dispFromTTU(n *ResNode, d *dispNode, folded bool, user string, onPath bool)
 	}
 	one := len(n.Children) == 1
 	for _, c := range n.Children {
-		kid := dispFromRes(c, c.Name, user, onPath)
+		kid := dispFromRes(c, c.Name, user, onPath, denial, false)
 		object, rel, _ := splitUserset(c.Name)
 		if !one {
 			rel = ""
@@ -411,7 +446,7 @@ func matchColor(blocked bool) color.Color {
 func drawDBox(c *canvas, b *dbox, blocked bool) {
 	edge := style.Subtle
 	switch {
-	case b.node.blocks:
+	case b.node.blocks, b.node.missing:
 		edge = style.Red
 	case b.node.lit:
 		edge = matchColor(blocked)
