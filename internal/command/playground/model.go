@@ -703,7 +703,7 @@ type workbench struct {
 	// full-width.
 	verbose bool
 
-	// "new test file" prompt: a single-line filename input opened by "n" from
+	// "new test file" prompt: a single-line filename input opened by "a" from
 	// the Tests file list. newPromptInput holds the typed text; newPromptDir is
 	// the tests directory (relative to workspace.Root) resolved from the
 	// manifest's first tests: glob (or "tests" when there is none), shown
@@ -975,10 +975,6 @@ func Run(ctx context.Context, cli *cli.CLI) error {
 	return launch(ctx, cli, m, rec)
 }
 
-// launch applies the icon theme, wires the API-log recorder's repaint notify,
-// and runs the tea program for a fully-built model. Shared by Run and
-// RunSeeded. The program is bound to the interrupt-aware context so Ctrl-C /
-// SIGINT tears the TUI down cleanly and cancels any in-flight requests.
 // needsGlyphHint reports whether startup should advertise ctrl+g.
 //
 // The hint exists because ctrl+g is the recovery key for a UI that looks
@@ -995,6 +991,10 @@ func needsGlyphHint(parsed, resolved icons.Mode) bool {
 	return parsed == icons.ModeAuto && resolved == icons.ModeNerdFont
 }
 
+// launch applies the icon theme, wires the API-log recorder's repaint notify,
+// and runs the tea program for a fully-built model. Shared by Run and
+// RunSeeded. The program is bound to the interrupt-aware context so Ctrl-C /
+// SIGINT tears the TUI down cleanly and cancels any in-flight requests.
 func launch(ctx context.Context, cli *cli.CLI, m Model, rec *apilog.Recorder) error {
 	defer cli.HoldWarnings()()
 	m.recorder = rec
