@@ -563,6 +563,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A model written since the list was asked for is not in it.
 		if i := slices.IndexFunc(m.models, func(a openfga.AuthorizationModel) bool { return a.ID == m.modelID }); i >= 0 {
 			m.modelIsLatest = i == 0
+		} else if m.modelsCapped && len(m.models) > 0 && m.modelID < m.models[len(m.models)-1].ID {
+			// Older than all of a cut list. IDs sort by the time written, so
+			// one written since the list was asked for is not caught.
+			m.modelIsLatest = false
 		}
 		m.populateModels()
 		return m, nil

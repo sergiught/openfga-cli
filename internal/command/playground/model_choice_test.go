@@ -394,3 +394,35 @@ func TestEditWaitsForTheModelToLoad(t *testing.T) {
 		t.Errorf("e after the load:\n%s", plainView(m.(Model)))
 	}
 }
+
+// A list cut at the newest 100 does not hold an old open version, and still
+// says there are newer ones.
+func TestACutListSaysAnOldVersionIsNotLatest(t *testing.T) {
+	id := func(n int) string {
+		return ulid.MustNew(ulid.Timestamp(time.Date(2026, 3, 1, 12, 0, n, 0, time.UTC)), nil).String()
+	}
+	s := &versionStore{ids: []string{id(0)}}
+	m := modelChoice(t, s, id(0))
+	ids := make([]string, 0, 101)
+	for n := 100; n >= 0; n-- {
+		ids = append(ids, id(n))
+	}
+	s.set("", ids...)
+	m = pump(t, openPicker(t, m), key("esc"))
+	if got := plainView(m.(Model)); !strings.Contains(got, id(0)+" (not latest)") {
+		t.Errorf("100 newer versions are listed:\n%s", got)
+	}
+
+	// One written since the list was asked for is not in it either.
+	s = &versionStore{ids: []string{id(101)}}
+	m = modelChoice(t, s, id(101))
+	mm := m.(Model)
+	listed := make([]openfga.AuthorizationModel, 100)
+	for i := range listed {
+		listed[i] = openfga.AuthorizationModel{ID: id(100 - i), SchemaVersion: "1.1"}
+	}
+	m, _ = m.Update(modelsListedMsg{storeID: mm.storeID, gen: mm.modelsGen, models: listed, capped: true})
+	if got := plainView(m.(Model)); strings.Contains(got, "not latest") {
+		t.Errorf("it is newer than every one listed:\n%s", got)
+	}
+}
