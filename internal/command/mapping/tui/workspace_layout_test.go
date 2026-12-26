@@ -290,7 +290,7 @@ func TestTheWorkspaceFollowsTheIconRung(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	icons.Apply(icons.ModeUnicode)
 	ic := icons.I()
-	glyphs := []string{ic.Tuple, ic.Query, ic.Assert, ic.Change}
+	glyphs := []string{ic.Tuple, ic.Query, ic.Change}
 	v := h.view()
 	for _, g := range glyphs {
 		if !strings.Contains(v, g) {

@@ -52,6 +52,16 @@ func (f *File) Render(doc *Document) ([]byte, bool, error) {
 	return f.withEndings(out), changed, nil
 }
 
+// Relays reports whether writing the file again, with nothing edited, would
+// already change its layout.
+func (f *File) Relays() bool {
+	if !f.Editable {
+		return false
+	}
+	out, err := encode(f.root)
+	return err == nil && !bytes.Equal(f.withEndings(out), f.disk)
+}
+
 // withEndings gives out the file's own line endings and BOM.
 func (f *File) withEndings(out []byte) []byte {
 	if f.crlf {

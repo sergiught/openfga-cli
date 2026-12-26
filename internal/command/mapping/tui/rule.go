@@ -41,7 +41,11 @@ func (c *ruleSpoke) rows() []picker.Item {
 	if r == nil {
 		return nil
 	}
-	problems := c.s.withFindings(mapping.Lint(c.s.Doc, c.s.Index))
+	// A blank mapping nobody has touched has done nothing wrong yet.
+	var problems []mapping.Problem
+	if !c.s.Quiet {
+		problems = c.s.withFindings(mapping.Lint(c.s.Doc, c.s.Index))
+	}
 	rows := []struct{ title, section, desc string }{
 		{"Trigger", "trigger", triggerSummary(r)},
 		{"Action", "action", actionSummary(r)},
@@ -53,6 +57,9 @@ func (c *ruleSpoke) rows() []picker.Item {
 	items := make([]picker.Item, 0, len(rows))
 	for _, row := range rows {
 		desc := row.desc
+		if c.s.Quiet && row.section == "tuples" && !r.WritesTuples() && len(r.Filters) == 0 {
+			desc = newRuleGuidance
+		}
 		if p, ok := firstProblem(problems, c.at.Rule, row.section); ok {
 			desc = ProblemMark(p) + " " + p.Message
 			if row.section == "tuples" && isGuided(r) {

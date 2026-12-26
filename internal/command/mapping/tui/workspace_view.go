@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -222,6 +223,10 @@ func (w *workspace) paneHead(p pane, width int) string {
 	if banner := w.readOnlyBanner(width); banner != "" {
 		head = banner + "\n\n"
 	}
+	if p == paneRules && w.fresh && w.stacks[p] != nil && len(w.stacks[p].items) == 1 {
+		text := style.SanitizeTerminal(filepath.Base(w.path)) + " does not exist yet; it is created when you save"
+		head += style.Warn.Width(width).Render(text) + "\n\n"
+	}
 	if _, below := w.subtitle(); below != "" {
 		head += style.Subtitle.Width(width).Render(below) + "\n\n"
 	}
@@ -273,10 +278,10 @@ func (w *workspace) actions(keys []string) []shell.Action {
 func (w *workspace) nav() []shell.NavItem {
 	ic := icons.I()
 	// Not ic.Check for Check: a tick beside the name would read as its verdict.
-	glyphs := [paneCount]string{ic.Tuple, ic.Query, ic.Assert, ic.Change}
+	glyphs := [paneCount]string{ic.Tuple, ic.Query, ic.Check, ic.Change}
 	badges := [paneCount]string{
 		strconv.Itoa(len(w.doc.Rules)),
-		checkBadge(w.findings, w.sess.Index != nil),
+		checkBadge(w.findings, w.sess.Index != nil && !w.sess.Quiet),
 		w.testsBadge(),
 		w.applyBadge(),
 	}

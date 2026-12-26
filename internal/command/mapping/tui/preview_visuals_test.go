@@ -29,7 +29,7 @@ func listed(s string) bool { return !drawn(s) && strings.Contains(s, "─▶") }
 
 func TestPreviewDrawsTuplesThatFit(t *testing.T) {
 	got := evalOf(80, 40, memberOf("user:anne", "organization:acme"))
-	for _, want := range []string{"write", "╭", "anne", "member", "acme", "1 of 40"} {
+	for _, want := range []string{"write", "╭", "anne", "member", "acme", "1 of the 40"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("no %q in the drawn tuple:\n%s", want, got)
 		}

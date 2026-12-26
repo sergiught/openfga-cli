@@ -537,7 +537,7 @@ func budgetLine(p mapping.Preview, w int) string {
 			"more than %d tuples — mapper fails the whole event", mapping.MaxTuples), w))
 	}
 	return lipgloss.NewStyle().Foreground(style.Faintc).Render(wrapText(fmt.Sprintf(
-		"%d of %d tuples per event (mapper's default limit)", p.TupleCount(), mapping.MaxTuples), w))
+		"%d of the %d tuples one event may write", p.TupleCount(), mapping.MaxTuples), w))
 }
 
 func filterSummary(f language.TupleFilter) string {

@@ -40,12 +40,16 @@ func (w *workspace) saveThen(then func() tea.Cmd) (bool, tea.Cmd) {
 		f     *mapping.File
 		wrote = true
 		err   error
+		// tidied is that the save re-laid out what was written by hand.
+		tidied bool
 	)
 	if wasFresh {
 		f, err = mapping.Create(w.path, doc)
 	} else {
 		f = w.file
+		tidies := f.Relays()
 		wrote, err = saveFile(f, doc)
+		tidied = tidies && wrote && err == nil
 	}
 	switch {
 	case wasFresh && errors.Is(err, fs.ErrExist):
@@ -69,7 +73,7 @@ func (w *workspace) saveThen(then func() tea.Cmd) (bool, tea.Cmd) {
 		return true, w.toast("nothing to save", false)
 	}
 	w.file, w.fresh, w.dirty = f, false, false
-	return true, w.wrote(doc, wasFresh)
+	return true, w.wrote(doc, wasFresh, tidied)
 }
 
 // askReformatted offers the save a layout-losing document can still have. Only
@@ -104,7 +108,7 @@ func (w *workspace) saveReformatted(then func() tea.Cmd) tea.Cmd {
 		return w.toast("could not save "+w.path+": "+err.Error(), true)
 	}
 	w.file, w.fresh, w.dirty = f, false, false
-	cmd := w.wrote(doc, false)
+	cmd := w.wrote(doc, false, false)
 	if then != nil {
 		return tea.Batch(cmd, then())
 	}
@@ -127,10 +131,13 @@ func (w *workspace) shownPath() string {
 
 // wrote is what follows a write: the Apply pane's plan dropped and its events,
 // the recent list, the starting model of an Auth0-built file, and the toasts.
-func (w *workspace) wrote(doc *mapping.Document, first bool) tea.Cmd {
+func (w *workspace) wrote(doc *mapping.Document, first, tidied bool) tea.Cmd {
 	// One save is one toast: the starting model's note joins the saved line.
 	text := fmt.Sprintf("saved %s (%s, %s)", w.shownPath(),
 		mapping.Plural(len(doc.Rules), "rule"), mapping.Plural(len(doc.Tests), "test"))
+	if tidied {
+		text += " · layout tidied"
+	}
 	var model tea.Cmd
 	if first && w.auth0 {
 		var note string
@@ -249,7 +256,7 @@ func (w *workspace) overwrite() tea.Cmd {
 		return w.toast("could not save "+w.path+": "+err.Error(), true)
 	}
 	w.file, w.fresh, w.dirty = f, false, false
-	return w.wrote(doc, wasFresh)
+	return w.wrote(doc, wasFresh, false)
 }
 
 // reload replaces the working document with the file on disk.

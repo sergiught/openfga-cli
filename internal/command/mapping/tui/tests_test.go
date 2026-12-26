@@ -699,7 +699,7 @@ func TestTheEditorsKeysFollowTheRow(t *testing.T) {
 	for row, want := range map[string]struct{ edit, remove bool }{
 		"Name":            {edit: true},
 		"Event":           {edit: true},
-		"user:":           {remove: true},
+		"user:":           {edit: true, remove: true},
 		"relation=member": {remove: true},
 		"Filter coverage": {edit: true},
 	} {

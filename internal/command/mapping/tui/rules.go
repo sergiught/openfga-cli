@@ -83,6 +83,9 @@ func (c *rulesHub) sync() {
 		// payload, so both are sanitized before they reach the screen.
 		name := ruleName(r)
 		mark := icons.I().Check
+		if c.s.Quiet && !r.WritesTuples() && len(r.Filters) == 0 {
+			mark = "–" // nothing to judge yet
+		}
 		if p, ok := worstProblem(problems, i); ok {
 			mark = ProblemMark(p)
 		}

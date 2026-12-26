@@ -139,6 +139,7 @@ func TestASubtitleTakesNoBodyRowBesideThePreview(t *testing.T) {
 		{"filter form", newFilterForm(s, Focus{}, 0), true},
 		{"tuple form", newTupleForm(s, Focus{}, 0), true},
 	} {
+		h.w.fresh = false // a new file has a line of its own in the body
 		h.w.stacks[paneRules] = OpenRules(s)
 		st := h.w.stacks[paneRules]
 		if tc.name != "rules" {
