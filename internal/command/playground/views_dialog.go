@@ -33,6 +33,30 @@ func (m Model) confirmLead(c *confirmAction) string {
 	return body
 }
 
+// shortTypedConfirm is a typed-ID confirm in a window too short for all of it:
+// what would be deleted, then the input, then what follows from a yes. The
+// input's ghost text is the ID, so the prompt names it only once something else
+// has been typed.
+func (m Model) shortTypedConfirm(c *confirmAction, input string) string {
+	prompt := "Type this to confirm:"
+	if !strings.HasPrefix(c.require, c.input) {
+		prompt = "Type " + safeText(c.require) + " to confirm:"
+	} else if m.buttonAt(m.dialogButtons()) >= 0 {
+		// A lit button takes the cursor away, not the text to type.
+		input += field.PlaceholderStyle().Render(safeText(strings.TrimPrefix(c.require, c.input)))
+	}
+	lead := *c
+	lead.require, lead.detail = "", ""
+	lines := []string{style.Faint.Render(prompt), input}
+	if head := m.confirmLead(&lead); head != "" {
+		lines = append([]string{head}, lines...)
+	}
+	if c.detail != "" {
+		lines = append(lines, viz.Fg(style.Muted, safeMultiline(c.detail)))
+	}
+	return strings.Join(lines, "\n")
+}
+
 // confirmCursor is the typed-ID input's block cursor and the rest of the
 // required text after it. The cursor is one reverse-video cell holding the next
 // character to type (a space once nothing more is expected), so how much is
@@ -75,7 +99,12 @@ func (m Model) dialogScrollOffset() int {
 			_, body := m.dialogContent()
 			total := strings.Count(ansi.Wrap(body, w, ""), "\n") + 1
 			bodyRows := total - m.sh.DialogMaxScroll(body)
-			input := strings.Count(ansi.Wrap(m.confirmLead(c)+"Type "+safeText(c.require)+" to confirm:\n> x", w, ""), "\n")
+			input := 0
+			for i, row := range strings.Split(ansi.Wrap(body, w, ""), "\n") {
+				if strings.HasPrefix(ansi.Strip(row), "> ") {
+					input = i
+				}
+			}
 			return max(0, input-(bodyRows-1))
 		}
 		return c.scroll
@@ -220,8 +249,14 @@ func (m Model) dialogContent() (string, string) {
 			if m.buttonAt(m.dialogButtons()) >= 0 {
 				cursor = ""
 			}
-			body += style.Faint.Render("Type "+safeText(c.require)+" to confirm:") +
-				"\n" + style.Value.Render("> "+safeText(c.input)) + cursor
+			input := style.Value.Render("> "+safeText(c.input)) + cursor
+			full := body + style.Faint.Render("Type "+safeText(c.require)+" to confirm:") + "\n" + input
+			w, _ := m.sh.DialogSize()
+			_, rows := m.sh.DialogRoom(m.dialogButtons(), m.dialogFooter(), false)
+			if strings.Count(ansi.Wrap(full, w, ""), "\n") < rows {
+				return c.title, full
+			}
+			return c.title, m.shortTypedConfirm(c, input)
 		}
 		return c.title, body
 	case m.wb.newPromptOpen:

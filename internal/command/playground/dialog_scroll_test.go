@@ -259,17 +259,17 @@ func TestPlainConfirmKeepsItsTitle(t *testing.T) {
 
 func TestTypingBringsTheTypedConfirmInputBack(t *testing.T) {
 	m := sizedModel(t, 70, 10)
-	m.confirm = &confirmAction{action: "Delete store", subject: "demo", detail: strings.Repeat("All its tuples go too. ", 6), require: "store-1"}
+	m.confirm = &confirmAction{action: "Delete store", subject: "demo", detail: strings.Repeat("All its tuples go too. ", 12), require: "store-1"}
 	var tm tea.Model = m
-	tm, _ = tm.Update(key("home"))
+	tm, _ = tm.Update(key("end"))
 	if inputRowShown(ansi.Strip(tm.(Model).viewString()), "store-1") {
-		t.Fatal("the input row is still visible after home, so this test proves nothing")
+		t.Fatal("the input row is still visible after end, so this test proves nothing")
 	}
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 	if got := ansi.Strip(tm.(Model).viewString()); !inputRowShown(got, "store-1") {
 		t.Errorf("typing did not bring the input row back:\n%s", got)
 	}
-	tm, _ = tm.Update(key("home"))
+	tm, _ = tm.Update(key("end"))
 	tm, _ = tm.Update(key("backspace"))
 	if got := ansi.Strip(tm.(Model).viewString()); !inputRowShown(got, "store-1") {
 		t.Errorf("backspace did not bring the input row back:\n%s", got)
