@@ -118,7 +118,8 @@ func (s *Shell) topBarRightFor(f topFit) string {
 	var segs []string
 	add := func(name, text string) { segs = append(segs, hit.Mark("crumb:"+name, text)) }
 	if t.File != "" && !f.noFirst {
-		add("file", crumb("", t.File, style.Secondary))
+		// No press does anything with the file, so it is not marked as a button.
+		segs = append(segs, crumb("", t.File, style.Secondary))
 	}
 	if t.Profile != "" && !f.noFirst {
 		add("profile", crumb(ic.Profile, t.Profile, style.Secondary))
