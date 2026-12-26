@@ -2120,6 +2120,11 @@ func (m Model) handleModelPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "enter":
 		if it, ok := m.modelsList.Selected(); ok && it.Index < len(m.models) {
+			// The write's reply loads the version it made, over a pick made
+			// meanwhile.
+			if m.modelApplying {
+				return m, m.wbStatus(toast.Info, "A model is being written. Pick it again once that is done.")
+			}
 			m.modelPicking = false
 			id := m.models[it.Index].ID
 			// The answers belong to the model on screen until the picked one

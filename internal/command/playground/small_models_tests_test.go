@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/go-openfga/openfga"
 )
 
 // The coverage of one file says which file it counted.
@@ -67,5 +68,25 @@ func TestNewTestFollowsTheModelTheRunUses(t *testing.T) {
 	}
 	if !strings.Contains(string(body), "keeper: true") || strings.Contains(string(body), "report") {
 		t.Fatalf("template is not for the files' model:\n%s", body)
+	}
+}
+
+// The reply to a write loads the version it made, so a model picked meanwhile
+// would be dropped: the picker says so instead.
+func TestAModelPickedWhileOneIsWrittenIsAnswered(t *testing.T) {
+	m := sized(t, newTestModel().(Model), 150, 42)
+	m.section, m.modelPicking = secModel, true
+	m.models = []openfga.AuthorizationModel{{ID: "01JOLDOLDOLDOLDOLDOLDOLDOL"}}
+	m.populateModels()
+	m.modelApplying = true
+	gen := m.modelGen
+
+	nm, _ := m.Update(key("enter"))
+	m = nm.(Model)
+	if m.modelGen != gen || !m.modelPicking {
+		t.Fatalf("a load was started (gen %d → %d, picking %v)", gen, m.modelGen, m.modelPicking)
+	}
+	if out := strings.Join(strings.Fields(seen(m)), " "); !strings.Contains(out, "Pick it again once") {
+		t.Fatalf("nothing says why:\n%s", seen(m))
 	}
 }
