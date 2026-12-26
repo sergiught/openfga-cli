@@ -167,6 +167,7 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if name == "" {
 				return resume("store name required")
 			}
+			m.storeDraft, m.storeDraftSection = vals, m.section
 			m.beginLoad()
 			m.storeCreating = true
 			m.storeCreateGen++

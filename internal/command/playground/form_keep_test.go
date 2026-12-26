@@ -42,7 +42,7 @@ func submitTupleForm(t *testing.T) Model {
 	m.section = secTuples
 	nm, _ := m.enterForm(formWriteTuple)
 	m = nm.(Model)
-	m.form.SetValues([]string{"user:anne", "viewer", "document:budget", "", ""})
+	m.form.SetValues([]string{"user:anne", "owner", "document:budget", "", ""})
 	nm, _ = m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	m = nm.(Model)
 	if m.formKind != formNone || !m.tupleMutating {
@@ -60,7 +60,7 @@ func TestFailedTupleWriteReopensForm(t *testing.T) {
 		t.Fatalf("formKind = %v, want formWriteTuple", got.formKind)
 	}
 	vals := got.form.Values()
-	if vals[0] != "user:anne" || vals[1] != "viewer" || vals[2] != "document:budget" {
+	if vals[0] != "user:anne" || vals[1] != "owner" || vals[2] != "document:budget" {
 		t.Fatalf("form values = %q", vals)
 	}
 	if !strings.Contains(got.formErr, "type 'document' not found") {
@@ -82,13 +82,15 @@ func TestFailedTupleWriteAfterLeavingDoesNotReopen(t *testing.T) {
 	}
 }
 
-func TestFailedTupleWriteConnectionErrorDoesNotReopen(t *testing.T) {
+// The form comes back with its values, and says that a request which was sent
+// may have been carried out.
+func TestFailedTupleWriteConnectionErrorReopens(t *testing.T) {
 	configtest.Isolate(t)
 	m := submitTupleForm(t)
-	nm, _ := m.Update(tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), err: errors.New("dial tcp: connection refused")})
+	nm, _ := m.Update(tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), err: errors.New("read: connection reset by peer")})
 	got := nm.(Model)
-	if got.formKind != formNone || !got.connLost {
-		t.Fatalf("kind=%v connLost=%v", got.formKind, got.connLost)
+	if got.formKind != formWriteTuple || !got.connLost || !strings.Contains(got.formErr, maybeArrived) {
+		t.Fatalf("kind=%v connLost=%v err=%q", got.formKind, got.connLost, got.formErr)
 	}
 }
 

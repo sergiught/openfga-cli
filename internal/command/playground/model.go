@@ -422,6 +422,9 @@ type Model struct {
 	// form with these, unless they have moved on.
 	tupleDraft        []string
 	tupleDraftSection section
+	// The same for the create-store form.
+	storeDraft        []string
+	storeDraftSection section
 	// assertDraft is the same for the assertion form, and assertDraftOf the
 	// assertion it was editing, nil for a new one.
 	assertDraft       []string

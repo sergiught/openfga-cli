@@ -781,7 +781,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// enter/esc), not in the footer.
 			m.heard(msg.err)
 			m.status = ""
-			if !m.connLost && m.canReopenForm(secAssertions, draft) {
+			if m.canReopenForm(secAssertions, draft) {
 				dw, _ := m.sh.WideDialogSize()
 				m.form = buildWriteAssertionForm(dw, m.graph)
 				m.formKind = formWriteAssertion
@@ -791,7 +791,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.form.MarkDirty()
 				syncAssertionContext(m.form)
 				m.form.Resume()
-				m.setFormErr(errStr(msg.err))
+				m.setFormErr(m.writeError(msg.err, errStr(msg.err)))
 				return m, m.form.Init()
 			}
 			if m.filterTyping() {
@@ -905,7 +905,21 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.storeCreating = false
 		m.mutationStatus = ""
+		draft := m.storeDraft
+		m.storeDraft = nil
 		if msg.err != nil {
+			if m.canReopenForm(m.storeDraftSection, draft) {
+				m.heard(msg.err)
+				m.status = ""
+				m.form = buildCreateStoreForm(m.formWidth(formCreateStore))
+				m.formKind = formCreateStore
+				m.fitForm()
+				m.form.SetValues(draft)
+				m.form.MarkDirty()
+				m.form.Resume()
+				m.setFormErr(m.writeError(msg.err, errStr(msg.err)))
+				return m, m.form.Init()
+			}
 			return m, m.toastErr("create store", msg.err)
 		}
 		m.heard(nil)
@@ -1029,7 +1043,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.status = ""
 				return m, m.toasts.Push(toast.Error, "undo: tuple "+fga.FormatTuple(msg.key)+" already exists")
 			}
-			if draft != nil && !msg.deleted && !isConnErr(msg.err) && m.canReopenForm(m.tupleDraftSection, draft) {
+			if draft != nil && !msg.deleted && m.canReopenForm(m.tupleDraftSection, draft) {
 				dw, _ := m.sh.WideDialogSize()
 				m.form = buildWriteTupleForm(dw, m.graph)
 				m.formKind = formWriteTuple
@@ -1038,7 +1052,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.form.SetValues(draft)
 				m.form.MarkDirty()
 				m.form.Resume()
-				m.setFormErr(tupleWriteErrStr(msg.err, draft))
+				m.setFormErr(m.writeError(msg.err, tupleWriteErrStr(msg.err, draft)))
 				m.status = ""
 				return m, m.form.Init()
 			}
