@@ -11,7 +11,6 @@ import (
 
 const whatIsAMapping = `A mapping turns events, such as "user joined org", into tuples.`
 
-
 func TestTheStartScreenSaysWhatAMappingIs(t *testing.T) {
 	h := newStartHarness(t, nil)
 	for _, size := range [][2]int{{100, 30}, {60, 20}} {

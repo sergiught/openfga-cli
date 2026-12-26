@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"os/exec"
 	"path/filepath"
 
@@ -26,6 +27,16 @@ func (w *workspace) enterLoadError(fs []mapping.Finding) {
 	w.startTestsRun() // clears the badge: nothing loaded to test
 	w.runCheck()
 	w.active, w.focus = paneCheck, shell.FocusPanel
+}
+
+// firstLoadError is where the file stops loading, and the parser's reason.
+func (w *workspace) firstLoadError() string {
+	f := w.loadErr[0]
+	msg := style.SanitizeTerminal(f.Message)
+	if f.Line > 0 {
+		msg = fmt.Sprintf("line %d:%d: %s", f.Line, f.Column, msg)
+	}
+	return msg
 }
 
 // readOnlyBanner is the line every pane starts with when the file is read-only

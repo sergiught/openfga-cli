@@ -15,7 +15,9 @@ import (
 )
 
 func (w *workspace) previewShown() bool {
-	if w.active != paneRules {
+	// A file that did not load has nothing to preview: the panel would show an
+	// empty mapping as though it were the file.
+	if w.active != paneRules || w.loadErr != nil {
 		return false
 	}
 	if w.sh.SideBySide() {

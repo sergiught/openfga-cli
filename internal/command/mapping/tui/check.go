@@ -58,10 +58,10 @@ func (c *checkView) rebuild() {
 	items := make([]uilist.Item, 0, len(fs))
 	for i, f := range fs {
 		rule, field := "document", ""
-		if f.Rule < 0 && f.Field != "" {
+		if f.Rule < 0 && f.Line > 0 {
+			rule, field = fmt.Sprintf("line %d:%d", f.Line, f.Column), style.SanitizeTerminal(f.Field)
+		} else if f.Rule < 0 && f.Field != "" {
 			rule = style.SanitizeTerminal(f.Field)
-		} else if f.Rule < 0 && f.Line > 0 {
-			rule = fmt.Sprintf("line %d:%d", f.Line, f.Column)
 		}
 		if f.Rule >= 0 {
 			// The field names the subject of mapper's own messages; the

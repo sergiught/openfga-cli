@@ -208,7 +208,7 @@ func (w *workspace) paneBody(p pane, width, height int) string {
 			return w.blockedSteps(width, why)
 		}
 	} else if w.loadErr != nil && p != paneCheck {
-		return style.Subtitle.Width(width).Render(mustLoad)
+		return style.Subtitle.Width(width).Render(mustLoad) + "\n\n" + style.Failure.Width(width).Render(w.firstLoadError())
 	}
 	head := w.paneHead(p, width)
 	rows := max(height-rowsAbove(head), 1)
@@ -264,7 +264,7 @@ func (w *workspace) actions(keys []string) []shell.Action {
 		acts = append(acts, shell.Action{Key: "ctrl+s", Label: "save"})
 	}
 	// Open, the preview has its × to close it with.
-	if w.active == paneRules && !w.previewShown() {
+	if w.active == paneRules && w.loadErr == nil && !w.previewShown() {
 		acts = append(acts, shell.Action{Key: "v", Label: "show preview"})
 	}
 	return acts
