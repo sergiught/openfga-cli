@@ -315,6 +315,17 @@ func (m *Model) runSuite(filter string) (tea.Model, tea.Cmd) {
 	return *m, runSuiteCmd(m.ctx, m.wb.workspace, m.testModel(), filter, m.wb.runGen)
 }
 
+// filteredFile is the label of the test file a run with filter was for, or ""
+// for a run of the whole suite.
+func filteredFile(ws *modeltest.Workspace, files []*modeltest.TestFile, filter string) string {
+	for _, tf := range files {
+		if filter == wbFileStem(ws, tf)+"/**" {
+			return wbFileLabel(ws, tf)
+		}
+	}
+	return ""
+}
+
 // testModel is the DSL of the model the tests run with, or "" for the model the
 // files name. In the sandbox it is the open store's, so that the tests answer
 // for the model as it was edited; each test still has its own tuples.
@@ -1022,8 +1033,23 @@ func capCoverageHanging(s string, w, indent int) string {
 // renderCoverage, but built as a string rather than written to a Writer,
 // since the pane isn't a real terminal.
 func renderWorkbenchCoverage(cov *modeltest.Coverage, w int) string {
+	return renderCoverageOf(cov, "", w)
+}
+
+// renderCoverageOf is renderWorkbenchCoverage for a run of one file, of, whose
+// name the heading then carries; "" is a run of the whole suite.
+func renderCoverageOf(cov *modeltest.Coverage, of string, w int) string {
 	var b strings.Builder
-	b.WriteString(capCoverageWidth(paneHeading(coverageHeading), w) + "\n\n")
+	heading := coverageHeading
+	if of != "" {
+		const lead = "Coverage of "
+		heading = safeText(of)
+		if w > 0 {
+			heading = ansi.Truncate(heading, max(w-len(lead), 1), "…")
+		}
+		heading = lead + heading
+	}
+	b.WriteString(capCoverageWidth(paneHeading(heading), w) + "\n\n")
 
 	typeW := lipgloss.Width("total")
 	for _, tc := range cov.Types {

@@ -40,7 +40,7 @@ func (m Model) testResultsBody() string {
 	}
 	if m.wb.showCoverage && m.wb.coverage != nil {
 		w, h := m.contentSize()
-		return capLinesAt(renderWorkbenchCoverage(m.wb.coverage, w), m.wb.covScroll, h)
+		return capLinesAt(renderCoverageOf(m.wb.coverage, m.wb.covOf, w), m.wb.covScroll, h)
 	}
 	w, h := m.contentSize()
 	return m.wbTreeBody(w, h)
@@ -232,7 +232,7 @@ func capLinesAt(body string, off, h int) string {
 // line.
 func (m *Model) scrollCoverage(rows int) {
 	w, h := m.contentSize()
-	last := strings.Count(renderWorkbenchCoverage(m.wb.coverage, w), "\n") + 1 - h
+	last := strings.Count(renderCoverageOf(m.wb.coverage, m.wb.covOf, w), "\n") + 1 - h
 	m.wb.covScroll = max(min(m.wb.covScroll+rows, last), 0)
 }
 

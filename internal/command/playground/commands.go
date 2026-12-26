@@ -138,6 +138,8 @@ type testsRanMsg struct {
 	ws *modeltest.Workspace
 	// model is the DSL the tests ran with, "" for the files' own.
 	model string
+	// filter is what the run was restricted to, "" for the whole suite.
+	filter string
 }
 
 // testFileEditedMsg is delivered when the user's external editor (launched via
@@ -648,7 +650,7 @@ func runSuiteCmd(ctx context.Context, ws *modeltest.Workspace, model, filter str
 		res.Tests = append(res.Tests, unread...)
 		res.Summary.Total += len(unread)
 		res.Summary.Failed += len(unread)
-		return testsRanMsg{gen: gen, ws: ws, results: res, model: model}
+		return testsRanMsg{gen: gen, ws: ws, results: res, model: model, filter: filter}
 	}
 }
 

@@ -823,6 +823,8 @@ type workbench struct {
 	editorGen     int // moves on to call off the pending editor
 	// ranModel is the DSL results ran with, "" for the files' own.
 	ranModel string
+	// covOf names the one test file coverage counts, "" for the whole suite.
+	covOf string
 
 	// coverage is the coverage report from the last hermetic run (see
 	// runSuiteCmd, which always computes it), or nil before any run this

@@ -1368,6 +1368,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.wb.coverage = msg.results.Coverage
 		m.wb.coverageErr = msg.results.CoverageError
 		m.wb.ranModel = msg.model
+		m.wb.covOf = filteredFile(m.wb.workspace, m.wb.files, msg.filter)
 		m.wb.showCoverage = m.wb.showCoverage && m.wb.coverage != nil
 		m.status = strconv.Itoa(msg.results.Summary.Passed) + "/" + strconv.Itoa(msg.results.Summary.Total) + " passed"
 		cmd := m.clock.Play(testRevealID, min(time.Duration(len(m.wb.results))*testReveal, testRevealMax))
