@@ -1777,7 +1777,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		// An applied "/" filter is layered above the panel: the first esc
 		// clears it, the next leaves.
 		if lst := m.activeList(); lst != nil && lst.FilterApplied() {
-			lst.ResetFilter()
+			clearFind(lst)
 			return m, nil
 		}
 		m.focus = shell.FocusSidebar
@@ -1794,6 +1794,15 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		return m.openSection(section(key[0] - '1'))
 	}
 	return m.handleSectionKey(key, msg)
+}
+
+// clearFind takes a "/" filter off and keeps the row found with it selected.
+func clearFind(l *list.List) {
+	at, found := l.Model.GlobalIndex(), len(l.Model.VisibleItems()) > 0
+	l.ResetFilter()
+	if found {
+		l.Model.Select(at)
+	}
 }
 
 // sidebarCoversTyping is whether the sidebar lies over the editor, a query

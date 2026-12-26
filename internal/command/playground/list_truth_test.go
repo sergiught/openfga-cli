@@ -148,3 +148,20 @@ func TestFilterWithNoHitInACutListSaysWhereElseToLook(t *testing.T) {
 		t.Errorf("view:\n%s", view)
 	}
 }
+
+func TestClearingAFilterKeepsTheSelectedRow(t *testing.T) {
+	for _, sec := range []section{secStores, secTuples, secChanges, secAssertions} {
+		t.Run(sectionNames[sec], func(t *testing.T) {
+			configtest.Isolate(t)
+			m := sevenRowsModel()
+			m.section, m.focus = sec, shell.FocusPanel
+			l := m.activeList()
+			l.Model.SetFilterText("qqq")
+			m = press(t, m, "esc")
+			it, ok := m.activeList().Selected()
+			if !ok || it.Index != 3 || m.activeList().FilterApplied() {
+				t.Errorf("selected row %d after clearing, want 3", it.Index)
+			}
+		})
+	}
+}
