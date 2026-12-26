@@ -39,13 +39,16 @@ const (
 	markDotGlyph = "\ue0b6\ue0b4"
 )
 
-// dotGlyph is the dot's glyph: the powerline caps, or plain "()" (the same two
-// cells) when glyphs are off.
-func dotGlyph() string {
-	if icons.Current() == icons.ModeOff {
-		return "()"
+// dotGlyph is the dot's glyph and the cells it takes: the powerline caps, one
+// common dot without a Nerd Font, or plain "()" when glyphs are off.
+func dotGlyph() (string, int) {
+	switch icons.Current() {
+	case icons.ModeOff:
+		return "()", dotWidth
+	case icons.ModeUnicode:
+		return "●", 1
 	}
-	return markDotGlyph
+	return markDotGlyph, dotWidth
 }
 
 // markCol is the first column of the dot in grid column c.
@@ -95,33 +98,34 @@ func Mark(progress float64) []string {
 			cells[row][col] = glyph
 			return
 		}
-		c := style.Muted
-		if style.IsLight() {
-			// The light muted tone is dark enough for text, which makes
-			// these filled dots heavy; soften them toward the background.
-			c = style.Blend(style.Muted, style.BgBase, 0.45)
-		}
+		// The muted tone is made for text: as filled dots it outshines the
+		// lit path, so soften it toward the background.
+		c := style.Blend(style.Muted, style.BgBase, 0.45)
 		if linked {
-			c = style.Blend(style.Primary, style.Secondary, t)
+			from, to, _ := style.GradientEnds()
+			c = style.Blend(from, to, t)
 		}
 		cells[row][col] = lipgloss.NewStyle().Foreground(c).Render(glyph)
 	}
 
+	glyph, glyphWidth := dotGlyph()
 	d := progress / dotsPhase
 	for _, dot := range markDots {
 		t := gradT(float64(dot.col), float64(dot.row))
 		if d >= t*0.75 && progress > 0 {
-			// The whole two-cell glyph goes in the first cell; the second
+			// A two-cell glyph goes whole in the first cell; the second
 			// cell is emptied so the row stays MarkWidth wide.
 			x, y := markCol(dot.col), dot.row*markRowStep
-			paint(x, y, dotGlyph(), t, dot.linked)
-			cells[y][x+1] = ""
+			paint(x, y, glyph, t, dot.linked)
+			if glyphWidth == dotWidth {
+				cells[y][x+1] = ""
+			}
 		}
 	}
 	span := (1 - dotsPhase) / float64(len(markLinks))
 	for i, l := range markLinks {
 		f := math.Min(math.Max((progress-dotsPhase-span*float64(i))/span, 0), 1)
-		first := markCol(l.from) + dotWidth
+		first := markCol(l.from) + glyphWidth
 		n := markCol(l.to) - first
 		t := gradT(float64(l.from+l.to)/2, float64(l.row))
 		for k := 0; k < n; k++ {
