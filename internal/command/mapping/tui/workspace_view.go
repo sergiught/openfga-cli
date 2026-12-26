@@ -431,10 +431,8 @@ func (w *workspace) keysOf(st *Stack) []string {
 	}
 	// Offered in the list deleted from, and first: a narrow footer drops hints
 	// from the end, and this one does not last.
-	if r, ok := st.top().(restorer); ok && w.undoable() {
-		if l, _ := r.restored(w.sess.undo); l != nil {
-			keys = append([]string{undoHint}, keys...)
-		}
+	if w.undoable() && holdsDeleted(st.top(), w.sess.undo) {
+		keys = append([]string{undoHint}, keys...)
 	}
 	return keys
 }

@@ -80,19 +80,27 @@ func (c *varList) restored(d *deletion) (*uilist.List, string) {
 	return c.list, fmt.Sprintf("var-%d", d.index)
 }
 
+// holdsDeleted is whether d was deleted from what c shows. The iterator is not
+// a row of a list: it goes from the iterator's own screen.
+func holdsDeleted(c component, d *deletion) bool {
+	if h, ok := c.(*iterHub); ok {
+		return d.kind == "iterator" && d.at == h.at
+	}
+	r, ok := c.(restorer)
+	if !ok {
+		return false
+	}
+	l, _ := r.restored(d)
+	return l != nil
+}
+
 // undoKey keys the delete's toast, so that it can be taken down.
 const undoKey = "undo"
 
-// listIn is where in st the list d was deleted from is, -1 when it is not there.
+// listIn is where in st the screen d was deleted from is, -1 when it is not
+// there.
 func (d *deletion) listIn(st *Stack) int {
-	return slices.IndexFunc(st.items, func(c component) bool {
-		r, ok := c.(restorer)
-		if !ok {
-			return false
-		}
-		l, _ := r.restored(d)
-		return l != nil
-	})
+	return slices.IndexFunc(st.items, func(c component) bool { return holdsDeleted(c, d) })
 }
 
 func isForm(c component) bool {
@@ -143,9 +151,12 @@ func (w *workspace) undo() tea.Cmd {
 		}
 		cmd, out := st.Resume()
 		cmds = append(cmds, w.finish(pane(p), cmd, out))
-		if i >= 0 {
+		if i < 0 {
+			continue
+		}
+		if r, ok := st.items[i].(restorer); ok {
 			// A filter that hides the row keeps the cursor where it was.
-			l, id := st.items[i].(restorer).restored(d)
+			l, id := r.restored(d)
 			l.SelectID(id)
 		}
 	}

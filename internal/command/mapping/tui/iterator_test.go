@@ -91,9 +91,9 @@ func TestClearingTheIteratorSourceRemovesIt(t *testing.T) {
 	h := newHarness(t, identitiesDoc(), nil, openIter)
 	h.press("enter")
 	backspace(h, len("input.data.object.identities"))
-	h.press("esc")
+	h.press("esc", "y")
 	if it := h.s.Doc.Rules[0].Iterator; it != nil {
-		t.Fatalf("iterator = %+v, want a blank source to drop it on the way out", it)
+		t.Fatalf("iterator = %+v, want a blank source to drop it once confirmed", it)
 	}
 	topAs[*iterHub](t, h)
 }

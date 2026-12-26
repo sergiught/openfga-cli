@@ -147,6 +147,7 @@ type iterForm struct {
 	at        Focus
 	form      *field.Form
 	pathField int
+	openedAt  string // the source as the form was opened
 }
 
 func newIterForm(s *Session, at Focus, focus int) *iterForm {
@@ -158,7 +159,7 @@ func newIterForm(s *Session, at Focus, focus int) *iterForm {
 	if r.Iterator != nil {
 		src, as = r.Iterator.Source, r.Iterator.As
 	}
-	c := &iterForm{s: s, at: at, form: buildIterForm()}
+	c := &iterForm{s: s, at: at, form: buildIterForm(), openedAt: src}
 	c.form.Reset() // clears values, so it must come first
 	c.form.SetValues([]string{src, as})
 	c.form.FocusIndex(focus)
@@ -188,8 +189,7 @@ func (c *iterForm) Update(msg tea.Msg) (component, tea.Cmd) {
 func (c *iterForm) key(k tea.KeyPressMsg) tea.Cmd {
 	switch k.String() {
 	case "esc":
-		c.commit()
-		c.s.post(doneMsg{})
+		c.leave()
 		return nil
 	case "ctrl+p":
 		// The source reads the event, not an item, so the picker is at rule
@@ -209,20 +209,30 @@ func (c *iterForm) key(k tea.KeyPressMsg) tea.Cmd {
 
 func (c *iterForm) formChanged() tea.Cmd {
 	if c.form.Completed() {
-		c.commit()
-		c.s.post(doneMsg{})
+		c.leave()
 		return nil
 	}
 	c.commitLive()
 	return nil
 }
 
+// leave commits and closes the form. What the commit has to ask opens after
+// that, over the hub.
+func (c *iterForm) leave() {
+	ask := c.commit()
+	c.s.post(doneMsg{})
+	if ask != nil {
+		c.s.post(openMsg{c: ask})
+	}
+}
+
 // commit writes the form back, dropping the iterator when the source is blank:
-// an iterator with no source is the absence of one, and mapper rejects it.
-func (c *iterForm) commit() {
+// an iterator with no source is the absence of one, and mapper rejects it. One
+// with tuples is not dropped here: commit returns the question to ask first.
+func (c *iterForm) commit() *confirmDelete {
 	r := c.s.rule(c.at.Rule)
 	if r == nil {
-		return
+		return nil
 	}
 	v := c.form.Values()
 	v[0] = c.form.Source(0) // as written until edited: the area shows it sanitized
@@ -230,12 +240,15 @@ func (c *iterForm) commit() {
 	switch {
 	case src == "":
 		if r.Iterator == nil {
-			return
+			return nil
+		}
+		if len(r.Iterator.Tuples) > 0 {
+			return c.askToDrop(r.Iterator)
 		}
 		r.Iterator = nil
 	// Trimmed, like the form's: a source from a block scalar ends in a newline.
 	case r.Iterator != nil && strings.TrimSpace(r.Iterator.Source) == src && r.Iterator.As == as:
-		return
+		return nil
 	default:
 		if r.Iterator == nil {
 			r.Iterator = &mapping.Iterator{}
@@ -243,6 +256,31 @@ func (c *iterForm) commit() {
 		r.Iterator.Source, r.Iterator.As = src, as
 	}
 	c.s.post(docChangedMsg{})
+	return nil
+}
+
+// askToDrop asks before it goes with its tuples. The source goes back to what
+// the form opened with first: the keys that cleared it were committed on the
+// way, and a "no" must not leave half a source behind.
+func (c *iterForm) askToDrop(it *mapping.Iterator) *confirmDelete {
+	if it.Source != c.openedAt {
+		it.Source = c.openedAt
+		c.s.post(docChangedMsg{})
+	}
+	s, i := c.s, c.at.Rule
+	return &confirmDelete{
+		s: s, kind: "iterator", at: c.at, index: i,
+		subject: it.Source + " and its " + mapping.Plural(len(it.Tuples), "tuple"),
+		drop: func() func() {
+			r := s.rule(i)
+			if r == nil || r.Iterator == nil {
+				return nil
+			}
+			had := r.Iterator
+			r.Iterator = nil
+			return func() { s.rule(i).Iterator = had }
+		},
+	}
 }
 
 // commitLive commits as the user types, but never the blank-source drop: that
