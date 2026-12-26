@@ -304,6 +304,9 @@ func (e *Editor) InsertText(s string) {
 	case Insert:
 		e.clamp()
 		e.insertKey(Key{Name: pasteKey, Text: s})
+	case Visual, VisualLine:
+		e.clamp()
+		e.pasteOver(s)
 	default:
 		e.clamp()
 		at := Pos{e.row, e.col}
@@ -318,6 +321,21 @@ func (e *Editor) InsertText(s string) {
 		e.dot = dotRec{keys: []Key{{Name: "a", Text: "a"}}, ins: []Key{{Name: pasteKey, Text: s}}}
 	}
 	e.clamp()
+}
+
+// pasteOver replaces the selection with s, as "p" does in Visual mode: what
+// was selected goes to the unnamed register.
+func (e *Editor) pasteOver(s string) {
+	if e.mode == VisualLine {
+		// Whole lines go, so the last newline of s ends no extra line.
+		s = strings.TrimSuffix(s, "\n")
+	}
+	e.reg = register{text: s}
+	e.visualPut()
+	e.cancel()
+	e.dot = dotRec{}
+	e.snapped = false
+	e.want = e.col
 }
 
 // ---- cursor helpers ----

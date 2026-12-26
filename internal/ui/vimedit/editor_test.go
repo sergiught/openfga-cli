@@ -1059,3 +1059,29 @@ func TestOperatorSearchPasteRepeats(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, "foo c")
 	}
 }
+
+// A paste over a selection replaces it, and what was there can be put back.
+func TestPasteOverASelectionReplacesIt(t *testing.T) {
+	for _, tc := range []struct{ keys, paste, want, reg string }{
+		{"ggVG", "new\ntext\n", "new\ntext", "one two\nthree"},
+		{"ggVG", "new", "new", "one two\nthree"},
+		{"ggV", "new\n", "new\nthree", "one two"},
+		{"ggwve", "2", "one 2\nthree", "two"},
+		{"ggv$", "x\ny", "x\ny\nthree", "one two"},
+	} {
+		e := New()
+		e.SetValue("one two\nthree")
+		e.HandleKey(Key{Name: "esc"})
+		for _, r := range tc.keys {
+			e.HandleKey(Key{Name: string(r), Text: string(r)})
+		}
+		e.InsertText(tc.paste)
+		if e.Value() != tc.want || e.Mode() != Normal || e.reg.text != tc.reg {
+			t.Errorf("%s + %q: value %q mode %v register %q", tc.keys, tc.paste, e.Value(), e.Mode(), e.reg.text)
+		}
+		e.HandleKey(Key{Name: "u", Text: "u"})
+		if e.Value() != "one two\nthree" {
+			t.Errorf("%s + %q: after u %q", tc.keys, tc.paste, e.Value())
+		}
+	}
+}
