@@ -1509,7 +1509,7 @@ func (f *Field) box(value string, w int, focused bool) []string {
 		inner := max(w-3, 2) // the input draws two cells at its narrowest
 		l = ansi.Truncate(l, inner, "")
 		l += strings.Repeat(" ", max(inner-lipgloss.Width(l), 0))
-		lines[i] = style.TintRows(ansi.Truncate(bar+open+l+shut, w, ""), w, bg)
+		lines[i] = style.ReadableRows(ansi.Truncate(bar+open+l+shut, w, ""), w, bg)
 	}
 	return lines
 }

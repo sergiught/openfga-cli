@@ -275,7 +275,7 @@ func (s *Shell) filterField(w int, term bool) string {
 		if s.filterTyping {
 			bg = style.BgHighlight
 		}
-		field = style.TintRows(field, w, bg)
+		field = style.ReadableRows(field, w, bg)
 	}
 	return hit.Mark("key:/", field)
 }

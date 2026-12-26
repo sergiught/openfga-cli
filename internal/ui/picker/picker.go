@@ -289,7 +289,7 @@ func columnRow(it Item, names int, selected bool, width int) string {
 	row := bar + " " + title.Render(it.Title) + strings.Repeat(" ", names-lipgloss.Width(it.Title)+columnGap) +
 		desc.Render(ansi.Truncate(it.Desc, width-2-names-columnGap, "…"))
 	if selected {
-		return style.TintRows(row, width, style.SelectionTint(true))
+		return style.ReadableRows(row, width, style.SelectionTint(true))
 	}
 	return row
 }

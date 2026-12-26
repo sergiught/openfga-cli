@@ -409,7 +409,7 @@ func (m Model) apiLogList(entries []apilog.Entry, sel, width, h int) string {
 		row := apiLogRow(entries[n-1-i], cw, hs)
 		if i == sel {
 			tint := style.SelectionTint(m.focus == shell.FocusPanel)
-			row = style.TintRows(apiLogRowSelectedStyle().Render(row), width, tint)
+			row = style.ReadableRows(apiLogRowSelectedStyle().Render(row), width, tint)
 		} else {
 			// Padded, so a press past the end of the row still selects it.
 			row = padTo(apiLogRowNormal.Render(row), width)

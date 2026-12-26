@@ -147,7 +147,7 @@ func (d *motionDelegate) Render(w io.Writer, m list.Model, index int, item list.
 	}
 	var buf bytes.Buffer
 	d.render(&buf, m, index, item)
-	_, _ = io.WriteString(w, style.TintRows(buf.String(), m.Width(), style.SelectionTint(!d.l.unfocused)))
+	_, _ = io.WriteString(w, style.ReadableRows(buf.String(), m.Width(), style.SelectionTint(!d.l.unfocused)))
 }
 
 func (d *motionDelegate) render(w io.Writer, m list.Model, index int, item list.Item) {

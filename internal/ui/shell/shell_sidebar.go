@@ -135,7 +135,7 @@ func (s *Shell) sideColumn(open bool, height int) string {
 		}
 		if i == marked {
 			at = len(rows)
-			row = style.TintRows(row, inner, s.navTint())
+			row = style.ReadableRows(row, inner, s.navTint())
 		}
 		rows = append(rows, hit.Mark("nav:"+strconv.Itoa(i), row+strings.Repeat(" ", max(inner-lipgloss.Width(row), 0))))
 	}

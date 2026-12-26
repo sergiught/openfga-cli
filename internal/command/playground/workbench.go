@@ -748,7 +748,7 @@ func (m Model) wbTreeRows(byStem map[string][]modeltest.TestResult, nodes []wbNo
 			row = m.wbTreeFileRowIdx(byStem, tf, selected, paneW)
 			if selected {
 				selLine = len(lines)
-				row = style.TintRows(row, paneW, tint)
+				row = style.ReadableRows(row, paneW, tint)
 			}
 			// A file name too long for the pane wraps onto rows of the same node.
 			for _, l := range strings.Split(row, "\n") {
@@ -780,7 +780,7 @@ func (m Model) wbTreeRows(byStem map[string][]modeltest.TestResult, nodes []wbNo
 		}
 		if selected {
 			selLine = len(lines)
-			row = style.TintRows(row, paneW, tint)
+			row = style.ReadableRows(row, paneW, tint)
 		}
 		// A test name too long for the pane wraps onto rows of the same node.
 		for _, l := range strings.Split(row, "\n") {

@@ -453,7 +453,7 @@ func selBar() string {
 // selFill cuts the selected row to w columns and fills them with the tint a
 // selected row has in every list.
 func (m Model) selFill(row string, w int) string {
-	return style.TintRows(ansi.Truncate(row, w, "…"), w, style.SelectionTint(m.focus == shell.FocusPanel))
+	return style.ReadableRows(ansi.Truncate(row, w, "…"), w, style.SelectionTint(m.focus == shell.FocusPanel))
 }
 
 // findingTitle is a finding in one sentence.
