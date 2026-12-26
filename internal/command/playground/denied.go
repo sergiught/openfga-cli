@@ -97,7 +97,13 @@ func (m Model) explain(msg queryResultMsg) denial {
 		}
 	}
 	if asked, _, _ := strings.Cut(user, "#"); f.all && !f.named[object] && asked != object {
-		return denial{text: "No tuple mentions " + o + ". Check the spelling."}
+		// The first denial of a new store is this one, and the write is often
+		// the answer to it.
+		d := denial{text: "No tuple mentions " + o + ". Check the spelling."}
+		if g != nil {
+			d.missing = f.missing(user, object, relation, msg.qctx)
+		}
+		return d
 	}
 	// Tuples that allow what the server denied are out of date.
 	if g == nil || f.eval(user, object, relation) == pathYes {

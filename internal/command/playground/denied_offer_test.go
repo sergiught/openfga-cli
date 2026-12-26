@@ -311,3 +311,27 @@ func TestAWriteButtonThatDoesNotFitLeavesTheOthers(t *testing.T) {
 		assert.NotEqual(t, "do:action:"+writeAction, b.ID, "tab only goes to what is drawn")
 	}
 }
+
+// The first denial of an empty store, or of a name no tuple has yet, offers the
+// write too, after the advice on spelling.
+func TestANameNoTupleHasStillOffersTheTuple(t *testing.T) {
+	bob := key3("user:bob", "writer", "document:1")
+	for name, c := range map[string]struct {
+		q     [3]string
+		keys  []openfga.TupleKey
+		words string
+	}{
+		"empty store": {[3]string{"user:anne", "reader", "document:1"}, nil,
+			"No tuple mentions document:1. Check the spelling. "},
+		"new object": {[3]string{"user:anne", "reader", "document:2"}, []openfga.TupleKey{bob},
+			"No tuple mentions document:2. Check the spelling. "},
+		"new user": {[3]string{"user:zed", "reader", "document:1"}, []openfga.TupleKey{bob}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := offerAsked(t, 150, 45, c.q, queryCtx{}, c.keys...)
+			require.Contains(t, offerFlat(m), c.words+offerWords+" "+strings.Join(c.q[:], " "))
+			m = offerAnswered(t, press(t, press(t, m, "esc"), "t"), "ctrl+s")
+			assert.True(t, m.result.ok, seen(m))
+		})
+	}
+}

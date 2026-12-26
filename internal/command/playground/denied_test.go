@@ -104,7 +104,7 @@ func TestDeniedNamesTheReason(t *testing.T) {
 		{"condition", anne("timed", "document:1"), []openfga.TupleKey{timed},
 			"user:anne is timed of document:1 only while temporal_access holds, and it does not with this Context.", ""},
 		{"nothing mentions the object", anne("reader", "document:7"), []openfga.TupleKey{held("writer")},
-			"No tuple mentions document:7. Check the spelling.", ""},
+			"No tuple mentions document:7. Check the spelling.", "reader"},
 		{"another relation", anne("writer", "document:1"), []openfga.TupleKey{held("editor")},
 			"user:anne is editor of document:1, not writer.", "writer"},
 		{"the other relation is the blocker", anne("viewer", "document:1"), []openfga.TupleKey{held("banned")},
