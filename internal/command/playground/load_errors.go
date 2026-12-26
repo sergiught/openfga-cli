@@ -46,6 +46,9 @@ func (m *Model) heard(err error) {
 	case err == nil && m.outage:
 		m.healDue = true
 	}
+	if err == nil || reachedServer(err) {
+		m.answered = true
+	}
 	switch {
 	case err == nil, isCallersMistake(err):
 		m.answer = answerOK
@@ -74,6 +77,8 @@ func (m Model) connState() (shell.ConnState, string) {
 	switch {
 	case !m.rateLimitedUntil.IsZero():
 		return shell.ConnOffline, "rate limited"
+	case m.connLost && !m.answered:
+		return shell.ConnLost, "not connected"
 	case m.connLost:
 		return shell.ConnLost, "connection lost"
 	case m.answer == answerRefused:
@@ -288,6 +293,10 @@ func (m Model) failAdvice(sec section, err error) string {
 		return "This profile may not list stores. It can still use its own: press 1, then e"
 	case isPermissionErr(err):
 		return "Check this profile's sign-in: press 1, then e"
+	case isConnErr(err) && !m.answered:
+		if _, token := tokenServer(err); !token {
+			return "Is the server running? To use another address press 1, then e. To look around without a server, run ofga playground."
+		}
 	case notAPI(err) || notJSON(err) && !fromProxy(err):
 		return "Is the API URL right? Press 1, then e"
 	}

@@ -1,15 +1,16 @@
 package playground
 
 import (
-	"net/http/httptest"
-	"net/http"
 	"io"
-	"github.com/sergiught/go-openfga/openfga"
-	"github.com/sergiught/openfga-cli/internal/ui/toast"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/go-openfga/openfga"
+
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 func TestOneFailureMakesOneToast(t *testing.T) {
@@ -86,5 +87,37 @@ func TestACutAnswerSaysSo(t *testing.T) {
 	}
 	if l := got.topBar().ConnLabel; l != "server error" {
 		t.Errorf("pill = %q", l)
+	}
+}
+
+func TestBeforeAnyAnswerThePillSaysNotConnected(t *testing.T) {
+	const advice = "Is the server running? To use another address press 1, then e. To look around without a server, run ofga playground."
+	dead := httptest.NewServer(http.NotFoundHandler())
+	dead.Close()
+	cl, err := openfga.NewClient(dead.URL, openfga.WithRetry(openfga.RetryConfig{MaxAttempts: 1}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newLoadServer(t)
+	m := s.model(t, 110, 32)
+	live := m.client
+	m.client = cl
+	got := reload(t, m, secStores)
+	if l := got.topBar().ConnLabel; l != "not connected" {
+		t.Errorf("pill = %q", l)
+	}
+	if body := bodyText(got); !strings.Contains(body, advice) {
+		t.Errorf("body: %s", body)
+	}
+	// Once the server has answered, losing it is losing it.
+	got.client = live
+	got = reload(t, got, secStores)
+	got.client = cl
+	got = reload(t, got, secStores)
+	if l := got.topBar().ConnLabel; l != "connection lost" {
+		t.Errorf("pill = %q", l)
+	}
+	if body := bodyText(got); strings.Contains(body, "Is the server running") {
+		t.Errorf("body: %s", body)
 	}
 }

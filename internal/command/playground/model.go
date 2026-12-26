@@ -472,7 +472,9 @@ type Model struct {
 	loadCtx         [secAPILogs + 1]context.Context
 	loadStop        [secAPILogs + 1]context.CancelFunc
 	outage, healDue bool
-	healing         [secAPILogs + 1]int
+	// answered is that this server has answered at least once.
+	answered bool
+	healing  [secAPILogs + 1]int
 
 	// data + lists
 	// profiles are backed by config (no async load); profileEditName holds the
@@ -2594,6 +2596,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.resTree, m.resCut = nil, false
 	m.answersDropped = false
 	m.forgetFailures()
+	m.answered = false
 	m.answer = answerNone // nothing has been heard from this server
 	m.storeCreating = false
 	m.storeDeleting = false

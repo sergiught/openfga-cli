@@ -399,7 +399,7 @@ func TestARefusedTokenRequestIsAboutTheSignIn(t *testing.T) {
 		{"no error code", `secret-in-body`, "The token server refused the sign-in: 403 Forbidden", "access refused",
 			"Check this profile's sign-in: press 1, then e", http.StatusForbidden},
 		{"broken", `oops`, "The token server answered 500 Internal Server Error", "server error", "", http.StatusInternalServerError},
-		{"gone", "", "Can't reach the token server at ", "connection lost", "", 0},
+		{"gone", "", "Can't reach the token server at ", "not connected", "", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
