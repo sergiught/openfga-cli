@@ -479,6 +479,8 @@ func (c *Command) applySecretFiles() error {
 		}
 		if warning := readlimit.SecretPermissionWarning(path, label); warning != "" {
 			_, _ = fmt.Fprintln(c.cmd.ErrOrStderr(), warning)
+			// A full-screen program would cover it, so it is said there too.
+			c.cli.ScreenWarnings = append(c.cli.ScreenWarnings, warning)
 		}
 		value := strings.TrimSpace(string(data))
 		if value == "" {

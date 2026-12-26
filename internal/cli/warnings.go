@@ -9,5 +9,8 @@ func (cli *CLI) HoldWarnings() (release func()) {
 	if cli.ThemeWarning != "" {
 		client.Warn("warning: " + cli.ThemeWarning)
 	}
+	for _, w := range cli.ScreenWarnings {
+		client.Warn(w)
+	}
 	return release
 }

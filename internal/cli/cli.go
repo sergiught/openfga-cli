@@ -40,6 +40,9 @@ type CLI struct {
 	// ThemeWarning says that the config names a theme there is none of. Only a
 	// full-screen program shows it.
 	ThemeWarning string
+	// ScreenWarnings were printed before the command ran; a full-screen program
+	// shows them again.
+	ScreenWarnings []string
 	// Agent is the resolved agent-mode decision (set in PersistentPreRunE).
 	Agent agentmode.State
 	// NoInput prevents prompts and the interactive TUI.
