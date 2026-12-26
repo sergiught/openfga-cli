@@ -73,7 +73,7 @@ func TestModelIsLaidOutOnlyWhenOpened(t *testing.T) {
 }
 
 func TestLargeModelIsLaidOutOffTheLoop(t *testing.T) {
-	m := loadedModel(t, chainGraph(graphOffLoop+5, "t"))
+	m := loadedModel(t, chainGraph(41, "t"))
 	m, laid := pressForLayout(t, m, "3")
 	require.NotNil(t, laid, "no command lays the model out")
 	assert.Contains(t, seen(m), "laying out the graph…")
