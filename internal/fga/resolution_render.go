@@ -63,7 +63,11 @@ type dispNode struct {
 	// blocks marks the subtracted branch that takes a grant away, missing the
 	// base that would have given one.
 	blocks, missing bool
-	kids            []*dispNode
+	// parts names a box that has no relation of its own by its operands.
+	parts string
+	// unnamed marks such a box whose operands have no names either.
+	unnamed bool
+	kids    []*dispNode
 }
 
 func words(s string) dline { return dline{{s, style.Muted}} }
@@ -114,14 +118,18 @@ func dispFromRes(n *ResNode, parent, user string, onPath, denial, subtracted boo
 	d := &dispNode{rows: head, granted: n.Granted}
 	switch {
 	case n.Op != ResLeaf:
+		if head == nil {
+			d.parts = partNames(n)
+			d.unnamed = d.parts == ""
+		}
 		// The granting path keeps one operand of an "any of" or a "but not",
 		// where the word would have nothing to combine.
 		if len(n.Children) > 1 {
 			word := map[ResOp]string{ResUnion: "any of", ResIntersection: "all of", ResExclusion: "but not"}[n.Op]
 			// A subtracted box of parts has no relation of its own to be named
 			// after, so the parts name it.
-			if parts := partNames(n); subtracted && head == nil && parts != "" {
-				word = parts
+			if subtracted && d.parts != "" {
+				word = d.parts
 			}
 			d.rows = append(d.rows, words(word))
 		}
@@ -183,21 +191,29 @@ func dispFromRes(n *ResNode, parent, user string, onPath, denial, subtracted boo
 func partName(n *ResNode) string {
 	switch {
 	case n.Op != ResLeaf:
-		return partNames(n)
+		if names := partNames(n); names != "" {
+			return "(" + names + ")"
+		}
+		return ""
 	case n.Computed != "":
 		return n.Computed[strings.LastIndex(n.Computed, "#")+1:]
 	case n.TTUFrom != "":
 		return "from " + n.TTUFrom[strings.LastIndex(n.TTUFrom, "#")+1:]
 	}
-	return "direct"
+	return "its direct users"
 }
 
-// partNames says the operands of n in the words that combine them.
+// partNames says the operands of n in the words that combine them, or "" when
+// one of them has no name.
 func partNames(n *ResNode) string {
 	join := map[ResOp]string{ResUnion: " or ", ResIntersection: " and ", ResExclusion: " but not "}[n.Op]
 	var names []string
 	for _, c := range n.Children {
-		names = append(names, partName(c))
+		name := partName(c)
+		if name == "" {
+			return ""
+		}
+		names = append(names, name)
 	}
 	return strings.Join(names, join)
 }
@@ -330,12 +346,19 @@ const dbDecided = 48
 // box, or as its direct users when that row only says "direct".
 func decidedLine(said string, kid *dispNode) dline {
 	name := ""
-	if len(kid.rows) > 0 {
+	// Its first row would be the word that combines its parts, which names
+	// nothing.
+	if kid.parts == "" && len(kid.rows) > 0 {
 		for _, t := range kid.rows[0] {
 			name += t.s
 		}
 	}
-	if name == "direct" {
+	switch {
+	case kid.parts != "":
+		name = kid.parts
+	case kid.unnamed:
+		name = "a part of this rule"
+	case name == "direct":
 		name = "its direct users"
 	}
 	return dline{{said, style.Red}, {ansi.Truncate(name, dbDecided-len(said), "…"), style.Red}}

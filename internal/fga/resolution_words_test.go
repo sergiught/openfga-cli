@@ -283,3 +283,23 @@ func TestABranchThatHoldsNamesNoBlocker(t *testing.T) {
 		t.Error("opens on a blocker under a branch that holds")
 	}
 }
+
+// A missing base with no relation of its own is named by what it is made of.
+func TestAMissingBoxOfPartsIsNamedByThem(t *testing.T) {
+	banned := computed("can_read", "banned", "user:anne")
+	part := func(to string) *ResNode { return computed("can_read", to) }
+	but := func(base *ResNode) string { return shown(combine("can_read", ResExclusion, base, banned)) }
+	for _, c := range []struct {
+		base *ResNode
+		want string
+	}{
+		{combine("can_read", ResUnion, part("owner"), part("editor")), "missing owner or editor"},
+		{combine("can_read", ResIntersection, part("owner"), part("editor")), "missing owner and editor"},
+		{combine("can_read", ResExclusion, part("owner"), part("editor")), "missing owner but not editor"},
+		{combine("can_read", ResUnion, direct("can_read"), part("editor")), "missing its direct users or editor"},
+		{combine("can_read", ResIntersection, combine("can_read", ResUnion, part("owner"), part("editor")), part("admin")), "missing (owner or editor) and admin"},
+		{combine("can_read", ResUnion, &ResNode{Name: doc + "#can_read", Op: ResUnion}, part("editor")), "missing a part of this rule"},
+	} {
+		wantAll(t, but(c.base), c.want)
+	}
+}
