@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -478,10 +479,20 @@ func skipBackgroundMsg(msg tea.Msg) bool {
 
 // collectCmd runs a command (recursing into batches) and enqueues the resulting
 // messages, mimicking the Bubble Tea runtime so async command results actually
-// flow back into the model. It gives up on a command that doesn't return within
-// 40ms: the long timer commands we'd discard anyway (cursor blink, ambient
-// drift) block for far longer, so abandoning them keeps the pump fast.
+// flow back into the model. It gives up on a timer (cursor blink, ambient
+// drift, a toast's end) after 40ms, since those block far longer and the pump
+// would discard them anyway; every other command gets replyWait, so a busy
+// machine can't lose the reply of a local server.
 func collectCmd(cmd tea.Cmd, queue *[]tea.Msg) { collectLate(cmd, queue, nil) }
+
+// replyWait is how long the pump waits for a command that is not a timer.
+const replyWait = 500 * time.Millisecond
+
+// isTimer reports whether cmd is a tea.Tick or a cursor's blink.
+func isTimer(cmd tea.Cmd) bool {
+	name := runtime.FuncForPC(reflect.ValueOf(cmd).Pointer()).Name()
+	return strings.Contains(name, "bubbletea/v2.Tick") || strings.Contains(name, "/cursor.")
+}
 
 // collectLate is collectCmd that, when late is non-nil, keeps each command it
 // gave up on there, so drive can still take its result.
@@ -491,10 +502,14 @@ func collectLate(cmd tea.Cmd, queue *[]tea.Msg, late *[]chan tea.Msg) {
 	}
 	done := make(chan tea.Msg, 1)
 	go func() { done <- cmd() }()
+	wait := replyWait
+	if late != nil || isTimer(cmd) {
+		wait = 40 * time.Millisecond
+	}
 	select {
 	case msg := <-done:
 		enqueueMsg(msg, queue, late)
-	case <-time.After(40 * time.Millisecond):
+	case <-time.After(wait):
 		if late != nil {
 			*late = append(*late, done)
 		}
