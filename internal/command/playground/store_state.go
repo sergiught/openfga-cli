@@ -55,6 +55,8 @@ type storeState struct {
 	// assertOf is the check the assertion form was opened from, nil for the
 	// form of Assertions.
 	assertOf *queryResultMsg
+	// saveSent is what that form sent, kept until it is saved.
+	saveSent *saveDraft
 	// lastWritten is the tuple last written from the form, to start the next
 	// one from.
 	lastWritten *openfga.TupleKey

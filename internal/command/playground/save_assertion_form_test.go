@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
@@ -159,6 +160,118 @@ func TestSaveFormSaysAConditionWouldBeDropped(t *testing.T) {
 	assert.Zero(t, s.puts())
 }
 
+// refusedSave opens the form, turns Expect round, changes the relation and
+// sends it to a server that refuses the write.
+func refusedSave(t *testing.T, s *saveServer, m Model) (Model, []string) {
+	t.Helper()
+	m = openSave(t, m)
+	tm, _ := m.Update(key("space"))
+	m = tm.(Model)
+	vals := m.form.Values()
+	vals[2] = "document:other"
+	m.form.SetValues(vals)
+	s.failing("PUT ")
+	return m, vals
+}
+
+func TestARefusedSaveBringsTheFormBack(t *testing.T) {
+	s := newSaveServer(t)
+	ctx := []string{`{"ip":"10.0.0.1"}`, "user:bob viewer document:other"}
+	m, sent := refusedSave(t, s, answeredCheck(t, s.screen(t, ctx...)))
+	m = sendForm(t, m)
+
+	require.Equal(t, formWriteAssertion, m.formKind)
+	assert.Equal(t, sent, m.form.Values())
+	assert.Contains(t, unboxed(plainView(m)), "refused here")
+	tm := pump(t, m, key("esc")) // the reason
+	view := unboxed(plainView(tm.(Model)))
+	assert.Contains(t, view, "Save as an assertion")
+	assert.Contains(t, view, "document:other")
+
+	s.failing("")
+	m = sendForm(t, tm.(Model))
+	got := s.stored(t, s.older)
+	require.Len(t, got, 1)
+	assert.Equal(t, "document:other", got[0].TupleKey.Object)
+	assert.True(t, got[0].Expectation)
+}
+
+func TestARefusedSaveIsKeptWhileAway(t *testing.T) {
+	for name, away := range map[string]func(*Model){
+		"another section": func(m *Model) { m.section = secTuples },
+		"typing":          func(m *Model) { m.enterQueryEdit() },
+	} {
+		s := newSaveServer(t)
+		m, sent := refusedSave(t, s, answeredCheck(t, s.screen(t)))
+		tm, cmd := m.Update(key("ctrl+s"))
+		m = tm.(Model)
+		away(&m)
+		m = drive(t, m, nil, cmd, "the refusal", func(m Model) bool { return !m.assertionsWriting && !m.loading }).(Model)
+		require.Equal(t, formNone, m.formKind, name)
+		wantToast(t, m, toast.Error, "refused here")
+
+		m.section, m.editing = secQuery, false
+		m.qform.Blur()
+		m = openSave(t, m)
+		assert.Equal(t, sent, m.form.Values(), name)
+	}
+}
+
+func TestANewAnswerForgetsARefusedSave(t *testing.T) {
+	s := newSaveServer(t)
+	m, _ := refusedSave(t, s, answeredCheck(t, s.screen(t)))
+	m = sendForm(t, m)
+	tm := pump(t, m, key("esc")) // the reason
+	m = tm.(Model)
+	m.formKind, m.form = formNone, nil // left as it is, not given up
+	m = openSave(t, answeredCheck(t, m))
+	assert.Equal(t, []string{"user:anne", "viewer", "document:roadmap", "false"}, m.form.Values()[:4])
+}
+
+func TestEscForgetsARefusedSave(t *testing.T) {
+	s := newSaveServer(t)
+	m, _ := refusedSave(t, s, answeredCheck(t, s.screen(t)))
+	tm := pump(t, sendForm(t, m), key("esc"), key("esc"))
+	m = openSave(t, tm.(Model))
+	assert.Equal(t, "false", m.form.Values()[expectField])
+}
+
+// A condition warned about is not warned about again after the reopen.
+func TestARefusedSaveRemembersTheConditionWarning(t *testing.T) {
+	s := newSaveServer(t)
+	m := answeredCheck(t, s.screen(t, "", "user:bob viewer document:other"))
+	// As `w` on an assertion leaves it: its tuples have conditions the fields
+	// cannot show.
+	m.resFromAssert, m.showRes = true, false
+	m.result.qctx.contextual[0].Condition = &openfga.RelationshipCondition{Name: "office_hours"}
+	m = openSave(t, m)
+	vals := m.form.Values()
+	vals[6] = "user:carl editor document:other"
+	m.form.SetValues(vals)
+	s.failing("PUT ")
+	tm := pump(t, m, key("ctrl+s"), key("esc")) // the warning
+	m = sendForm(t, tm.(Model))
+	require.Equal(t, formWriteAssertion, m.formKind)
+	assert.Contains(t, unboxed(plainView(m)), "refused here")
+	tm = pump(t, m, key("esc"))
+	tm, _ = tm.Update(key("ctrl+s"))
+	assert.True(t, tm.(Model).assertionsWriting)
+}
+
+// The open model is another than the check's: it has no say.
+func TestSaveForAnOlderModelIsNotJudgedByTheOpenOne(t *testing.T) {
+	s := newSaveServer(t)
+	m := answeredCheck(t, s.screen(t))
+	m.modelID = s.newer
+	m.graph = fga.Graph{Types: []fga.TypeNode{{Name: "user"}, {Name: "document", Relations: []fga.Relation{{Name: "editor"}}}}}
+	m = sendForm(t, openSave(t, m))
+
+	assert.Equal(t, formNone, m.formKind)
+	assert.NotContains(t, unboxed(plainView(m)), "no relation")
+	assert.Len(t, s.stored(t, s.older), 1)
+	wantToast(t, m, toast.Success, "Saved as an assertion")
+}
+
 func TestSaveFormKeepsItsWordsWhenTheStoreGoes(t *testing.T) {
 	s := newSaveServer(t)
 	m := openSave(t, answeredCheck(t, s.screen(t)))
@@ -173,4 +286,40 @@ func TestSaveFormKeepsItsWordsWhenTheStoreGoes(t *testing.T) {
 	m = pump(t, m, key("esc")).(Model)
 	assert.Contains(t, unboxed(plainView(m)), "Save as an assertion")
 	assert.Zero(t, s.puts())
+}
+
+func TestSaveFormSaysTheQuestionChanged(t *testing.T) {
+	const changed = "You changed the question. Set Expect to the answer it should give."
+	s := newSaveServer(t)
+	m := answeredCheck(t, s.screen(t, `{"ip":"10.0.0.1"}`, "user:bob viewer document:other"))
+	for _, size := range [][2]int{{150, 42}, {80, 24}, {60, 16}} {
+		tm, _ := m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		open := openSave(t, tm.(Model))
+		asked := open.form.Values()
+		tall := len(strings.Split(plainView(open), "\n"))
+		rows := func() int { head, form := open.formRows(); return head*100 + form }
+		was := rows()
+		for i, v := range map[int]string{0: "user:bob", 1: "editor", 2: "document:x", 5: `{"ip":"10.0.0.2"}`, 6: ""} {
+			vals := append([]string(nil), asked...)
+			vals[i] = v
+			open.form.SetValues(vals)
+			assert.Contains(t, unboxed(plainView(open)), changed, "%v field %d", size, i)
+			assert.Equal(t, was, rows(), "%v", size)
+			assert.Len(t, strings.Split(plainView(open), "\n"), tall, "%v", size)
+			open.form.SetValues(asked)
+			assert.Contains(t, unboxed(plainView(open)), "The answer was denied.", "%v field %d", size, i)
+		}
+	}
+}
+
+func TestSaveFormHasShortWordsWhereTheSentenceDoesNotFit(t *testing.T) {
+	s := newSaveServer(t)
+	m := answeredCheck(t, s.screen(t))
+	tm, _ := m.Update(tea.WindowSizeMsg{Width: 40, Height: 10})
+	open := openSave(t, tm.(Model))
+	assert.Contains(t, unboxed(plainView(open)), "Answer: denied. Change Expect?")
+	vals := open.form.Values()
+	vals[0] = "user:bob"
+	open.form.SetValues(vals)
+	assert.Contains(t, unboxed(plainView(open)), "Set Expect to the right answer")
 }

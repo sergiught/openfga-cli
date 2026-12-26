@@ -1005,7 +1005,16 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case assertionSavedMsg:
 		m.endLoad()
-		if m.staleMutation(msg.origin, m.assertionWriteGen) {
+		origin := msg.origin
+		var sent *saveDraft
+		if m.saveSent != nil && m.saveSent.gen == origin.gen {
+			sent = m.saveSent
+			origin.modelID = sent.openModel
+			if msg.err == nil {
+				m.saveSent = nil
+			}
+		}
+		if m.staleMutation(origin, m.assertionWriteGen) {
 			if msg.same || (msg.opposite && msg.err == nil) {
 				return m, nil // nothing was written
 			}
@@ -1015,6 +1024,12 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.assertionsWriting = false
 		m.mutationStatus = ""
 		if msg.err != nil {
+			if sent != nil {
+				m.heard(msg.err)
+				if cmd, ok := m.reopenSaveAssertion(*sent, msg.err); ok {
+					return m, cmd
+				}
+			}
 			return m, m.toastWriteErr("save the assertion", msg.err)
 		}
 		m.heard(nil)

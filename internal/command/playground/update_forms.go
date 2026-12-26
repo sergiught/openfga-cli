@@ -142,6 +142,9 @@ func (m *Model) rebuildProfileForm() tea.Cmd {
 
 func (m Model) handleTakeoverForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "esc" {
+		if m.formKind == formWriteAssertion && m.assertOf != nil {
+			m.saveSent = nil // given up
+		}
 		m.formKind = formNone
 		m.dropKeptAssertion()
 		return m, nil
@@ -262,7 +265,8 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if err != nil {
 				return resume(err.Error())
 			}
-			if at, why := m.assertionMisfit(key); why != "" {
+			// The open model has no say over one for another, which the server judges.
+			if at, why := m.assertionMisfit(key); why != "" && (m.assertOf == nil || m.assertOf.modelID == m.modelID) {
 				m.form.FocusIndex(at)
 				next, cmd := resume("")
 				form := next.(Model)
@@ -288,7 +292,7 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				Context:          ctxMap,
 			}
 			if m.assertOf != nil {
-				cmd, refusal := m.submitSaveAssertion(a)
+				cmd, refusal := m.submitSaveAssertion(a, vals)
 				if refusal != "" {
 					return resume(refusal)
 				}

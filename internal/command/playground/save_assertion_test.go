@@ -401,13 +401,10 @@ func TestSaveFailureChangesNothing(t *testing.T) {
 	loads := m.assertLoadGen
 	m = pressSave(t, m)
 
-	if l := m.toasts.Levels(); l[len(l)-1] != toast.Error {
-		t.Fatalf("toasts = %v", l)
+	if m.formKind != formWriteAssertion || !strings.Contains(m.formErr, "refused here") {
+		t.Fatalf("form %d, formErr %q", m.formKind, m.formErr)
 	}
-	if v := ansi.Strip(m.toasts.View()); !strings.Contains(v, "Could not save the assertion") {
-		t.Fatalf("toast:\n%s", v)
-	}
-	if assertionUsers(m.assertions) != "user:a" || m.assertLoadGen != loads || m.formErr != "" || !m.queryWhyReady() || m.mutationStatus != "" {
+	if assertionUsers(m.assertions) != "user:a" || m.assertLoadGen != loads || !m.answerShown() || m.mutationStatus != "" {
 		t.Fatalf("screen changed: %q, load %d->%d, formErr %q", assertionUsers(m.assertions), loads, m.assertLoadGen, m.formErr)
 	}
 }
@@ -423,7 +420,10 @@ func TestSaveWritesNothingWhenTheReadFails(t *testing.T) {
 	if n := s.puts(); n != 1 { // the seeding above
 		t.Fatalf("writes = %d, want only the seeding one", n)
 	}
-	wantToast(t, m, toast.Error, "refused here")
+	if !strings.Contains(m.formErr, "refused here") {
+		t.Fatalf("formErr = %q", m.formErr)
+	}
+	m = pump(t, m, key("esc"), key("esc")).(Model) // the reason, then the form
 
 	s.failing("")
 	if got := assertionUsers(s.stored(t, s.older)); got != "user:a" {
