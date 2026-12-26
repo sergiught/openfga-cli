@@ -146,3 +146,26 @@ func TestSavingSaysWhichConditionsGoBeforeItDropsThem(t *testing.T) {
 		}
 	}
 }
+
+// A model that lands while the form offers to add a lost entry as a new one must
+// not take the original, and its conditions, away.
+func TestAddingAsNewAfterTheModelMovedKeepsTheConditions(t *testing.T) {
+	s, model, tm := editContextual(t, []openfga.TupleKey{inHours("user:a", 9)}, "")
+	// Somebody else removes the entry, so the save offers it as a new one.
+	if err := s.cl.Assertions.Write(t.Context(), model, &openfga.WriteAssertionsRequest{Assertions: []openfga.Assertion{}}, openfga.WithStore(s.store)); err != nil {
+		t.Fatal(err)
+	}
+	tm = save(t, tm)
+	if m := tm.(Model); !m.assertAsNew || m.formKind != formWriteAssertion {
+		t.Fatalf("no offer to add it as new: %q", m.formErr)
+	}
+	newer := hoursModel(t, s, "hour: int")
+	m := tm.(Model)
+	tm = pumpUntil(t, tm, "the newer model", func(m Model) bool { return m.modelID == newer && !m.loading },
+		loadModelCmd(t.Context(), s.cl, s.store, m.modelGen)())
+	tm, _ = tm.Update(key("enter")) // closes the dialog
+	save(t, tm)
+	if got := contextualStored(t, s, newer); got != `user:a {"hour":9}` {
+		t.Errorf("stored %s", got)
+	}
+}

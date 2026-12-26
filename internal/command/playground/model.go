@@ -3005,9 +3005,10 @@ func isConnErr(err error) bool {
 	return false
 }
 
-// dropKeptAssertion forgets the original of a refused edit.
+// dropKeptAssertion forgets the original of a refused edit. Not while its form
+// is open: the save takes the tuples' conditions from it.
 func (m *Model) dropKeptAssertion() {
-	if m.assertAsNew {
+	if m.assertAsNew && m.formKind != formWriteAssertion {
 		m.assertEditing, m.assertAsNew = nil, false
 	}
 }
