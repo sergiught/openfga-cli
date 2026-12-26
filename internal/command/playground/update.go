@@ -553,7 +553,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil && msg.optimized > 0 {
 			// An optimizer write: report in its dialog, leaving the DSL editor alone.
 			m.heard(msg.err)
-			m.opt.writeErr = errStr(msg.err)
+			m.opt.writeErr = m.writeReason(msg.err)
 			if m.opt.dialog {
 				return m, nil
 			}
@@ -561,7 +561,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.err != nil {
 			m.heard(msg.err)
-			m.editorErr, m.editorErrRev = errStr(msg.err), m.editor.Revision()
+			m.editorErr, m.editorErrRev = m.writeReason(msg.err), m.editor.Revision()
 			// While the editor is open the footer already shows this error; a
 			// toast would duplicate it. Toast only when the error would otherwise
 			// be invisible (editor closed).
@@ -871,7 +871,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.heard(msg.err)
 			}
 			m.status = ""
-			said := errStr(msg.err)
+			said := m.writeReason(msg.err)
 			if msg.copying {
 				said = copyFailedWords(msg.err)
 			}

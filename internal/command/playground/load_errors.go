@@ -283,6 +283,15 @@ func (m Model) loadReason(err error) string {
 	return m.failReason(err)
 }
 
+// writeReason is why a question or a write failed: the server's own words,
+// except where it gave none.
+func (m Model) writeReason(err error) string {
+	if isConnErr(err) || cutShort(err) {
+		return m.failReason(err)
+	}
+	return errStr(err)
+}
+
 // failAdvice is what to do about it, or "". The playground's own server has no
 // profile to edit.
 func (m Model) failAdvice(sec section, err error) string {

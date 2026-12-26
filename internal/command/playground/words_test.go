@@ -121,3 +121,22 @@ func TestBeforeAnyAnswerThePillSaysNotConnected(t *testing.T) {
 		t.Errorf("body: %s", body)
 	}
 }
+
+func TestAFailedCheckAndApplySayItInPlainWords(t *testing.T) {
+	dead := httptest.NewServer(http.NotFoundHandler())
+	dead.Close()
+	cl, err := openfga.NewClient(dead.URL, openfga.WithRetry(openfga.RetryConfig{MaxAttempts: 1}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = cl.Stores.List(t.Context(), nil)
+	m := newBareModel(loadStoreID)
+	m.apiURL = dead.URL
+	want := "Can't reach " + dead.URL
+	if got := m.failureText(err, queryCtx{}); got != "error: "+want {
+		t.Errorf("query: %s", got)
+	}
+	if got := m.writeReason(err); got != want {
+		t.Errorf("write: %s", got)
+	}
+}

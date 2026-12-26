@@ -85,6 +85,9 @@ func (m Model) worded(r queryResultMsg) queryResultMsg {
 
 // failureText is the advice for err, or err itself, for a question asked with qc.
 func (m Model) failureText(err error, qc queryCtx) string {
+	if isConnErr(err) || cutShort(err) {
+		return "error: " + m.failReason(err)
+	}
 	// Someone who has the context on is not told to turn it on.
 	on := m.qShowContext || len(qc.context) > 0 || len(qc.contextual) > 0
 	if names := missingContext(err); on && len(names) > 0 {
