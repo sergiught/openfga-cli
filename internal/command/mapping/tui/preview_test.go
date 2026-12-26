@@ -218,7 +218,7 @@ func TestPagingOnePayloadDoesNotMoveTheNext(t *testing.T) {
 	p := paneFor(t, "user.updated", Focus{})
 	p.Update(key("ctrl+t"))
 	p.View(w, rows)
-	for range 3 {
+	for range 4 {
 		p.Update(key("pgdown"))
 	}
 	if p.payloadOff < 20 {

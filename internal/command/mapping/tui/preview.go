@@ -44,6 +44,10 @@ type Preview struct {
 	// label and payload are the focused sample as the pane shows it, worked
 	// out once per Refresh: inside an iterator that means asking mapper.
 	label, payload string
+	// groups is p's output by the rule that produced it, and rest what of it
+	// no rule can be named for. Both are empty unless p is clean.
+	groups []mapping.RuleOutput
+	rest   []language.Tuple
 
 	mode       previewMode
 	docOff     int
@@ -71,6 +75,10 @@ func (c *Preview) Refresh(at Focus) {
 		sample = r.Sample.Event
 	}
 	c.p = mapping.Evaluate(c.s.Ctx, c.s.Doc, sample)
+	c.groups, c.rest = nil, nil
+	if c.p.Evaluated && c.p.OK() {
+		c.groups, c.rest = mapping.ByRule(c.s.Ctx, c.s.Doc, sample, c.p)
+	}
 	c.label, c.payload = c.samplePayload()
 }
 
@@ -336,24 +344,10 @@ func (c *Preview) evaluationLines(w, rows int) string {
 	if c.p.Evaluated && (c.p.OK() || c.p.OverBudget) {
 		out = append(out, budgetLine(c.p, w))
 	}
-	// The rules' own tuples come first, then each filter operation's lines with
-	// the tuples it keeps or writes under them.
 	with := func(form goodForm) (string, bool) {
-		tuples, ok := c.tupleRows(w, c.p.Tuples, form)
+		tuples, ok := c.outputRows(w, form)
 		if !ok {
 			return "", false
-		}
-		for _, op := range c.p.Filters {
-			for _, f := range op.Filters {
-				tuples = append(tuples, lipgloss.NewStyle().Foreground(style.Primary).Render(
-					wrapText(style.SanitizeTerminal(Glyph(icons.I().Change,
-						fmt.Sprintf("%-6s %s", f.Action, filterSummary(f)))), w)))
-			}
-			kept, ok := c.tupleRows(w, op.Tuples, form)
-			if !ok {
-				return "", false
-			}
-			tuples = append(tuples, kept...)
 		}
 		return strings.Join(slices.Concat(out[:head], tuples, out[head:]), "\n"), true
 	}
@@ -370,6 +364,56 @@ func (c *Preview) evaluationLines(w, rows int) string {
 		s, _ = with(textTuple)
 	}
 	return s
+}
+
+// outputRows is what the sample produced in one form: under each rule that
+// produced any, its name, its own tuples, then each filter operation's lines
+// with the tuples it keeps or writes. A preview that is not clean can't be
+// split, and is one list in that order.
+func (c *Preview) outputRows(w int, form goodForm) ([]string, bool) {
+	var out []string
+	add := func(ts []language.Tuple) bool {
+		rows, ok := c.tupleRows(w, ts, form)
+		out = append(out, rows...)
+		return ok
+	}
+	filtered := func(ops []mapper.TupleFilterOperation) bool {
+		for _, op := range ops {
+			for _, f := range op.Filters {
+				out = append(out, lipgloss.NewStyle().Foreground(style.Primary).Render(
+					wrapText(style.SanitizeTerminal(Glyph(icons.I().Change,
+						fmt.Sprintf("%-6s %s", f.Action, filterSummary(f)))), w)))
+			}
+			if !add(op.Tuples) {
+				return false
+			}
+		}
+		return true
+	}
+	if c.groups == nil {
+		return out, add(c.p.Tuples) && filtered(c.p.Filters)
+	}
+	name := func(i int) string { return style.SanitizeTerminal(c.s.Doc.Rules[i].Name) }
+	for _, g := range c.groups {
+		out = append(out, style.Subtitle.Bold(true).Render(ansi.Truncate(name(g.Rule), w, icons.ASCII("…"))))
+		for i, t := range g.Tuples {
+			if !add([]language.Tuple{t}) {
+				return nil, false
+			}
+			if len(g.Also[i]) == 0 {
+				continue
+			}
+			names := make([]string, len(g.Also[i]))
+			for j, r := range g.Also[i] {
+				names[j] = name(r)
+			}
+			out = append(out, style.Faint.Render(wrapText("also from "+strings.Join(names, ", "), w)))
+		}
+		if !filtered(g.Filters) {
+			return nil, false
+		}
+	}
+	return out, add(c.rest)
 }
 
 // unmatchedLine counts the rules whose when left the sample out, on one row
