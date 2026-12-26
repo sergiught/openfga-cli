@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 var (
@@ -70,8 +71,9 @@ func maskSegment(before, seg string) string {
 		}
 		if decoded, err := url.QueryUnescape(name[strings.LastIndexAny(name, ";?")+1:]); err == nil &&
 			slices.Contains(secretNames, strings.ToLower(decoded)) {
-			// A sentence that only names the parameter has nothing to hide.
-			if strings.Trim(value, "`.,:;!?)]}…") == "" && !inURL(before+seg[:i]) {
+			// A sentence that only names the parameter has nothing to hide. A
+			// longer run of punctuation may be a secret.
+			if utf8.RuneCountInString(value) <= 3 && strings.Trim(value, "`.,:;!?)]}…") == "" && !inURL(before+seg[:i]) {
 				return seg
 			}
 			// The rest of the piece goes too: it may be part of the value.

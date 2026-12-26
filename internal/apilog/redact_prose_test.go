@@ -25,6 +25,8 @@ func TestAParameterNamedInASentenceIsLeftAlone(t *testing.T) {
 		"nothing after https://a.example/cb?code=":          "nothing after https://a.example/cb?code=******",
 		"nothing after /cb?key=`":                           "nothing after /cb?key=******",
 		"nothing after localhost:8080?key=":                 "nothing after localhost:8080?key=******",
+		"set &password=!!!!":                                "set &password=******",
+		"set &password=..........":                          "set &password=******",
 		"two: a=1&password=!@#$":                            "two: a=1&password=******#$",
 	} {
 		if got := RedactText(in); got != want {
