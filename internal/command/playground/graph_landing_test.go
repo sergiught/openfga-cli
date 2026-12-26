@@ -231,3 +231,15 @@ func TestALandingLayoutKeepsTheSelectedTitleInView(t *testing.T) {
 		}
 	}
 }
+
+// What E still owes belongs to the diagram it was pressed on.
+func TestAReloadedModelForgetsWhatEOwed(t *testing.T) {
+	m := loadedModel(t, columnGraph(41))
+	m, laid := pressForLayout(t, m, "3")
+	m = feed(t, m, laid)
+	m, laid = pressForLayout(t, m, "E")
+	require.NotNil(t, laid)
+	require.NotZero(t, m.graphReveal)
+	m = feed(t, m, modelLoadedMsg{modelID: "next", graph: columnGraph(41)})
+	assert.Zero(t, m.graphReveal)
+}

@@ -269,7 +269,7 @@ func graphIsSmall(g fga.Graph) bool {
 // first with relations, and the weighted view carries no diagram state.
 func (m *Model) initGraphState() {
 	m.graphSel, m.graphExpanded, m.graphBounds, m.graphFocusEdges = "", nil, nil, false
-	m.graphDetailOf, m.graphDetailTop, m.graphHeld = "", 0, false
+	m.graphDetailOf, m.graphDetailTop, m.graphHeld, m.graphReveal = "", 0, false, graphPlace{}
 	if m.graphView == 1 || len(m.graph.Types) == 0 {
 		return
 	}
