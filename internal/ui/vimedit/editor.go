@@ -58,6 +58,7 @@ const (
 	Apply             // :w, :wq, :x — host validates and applies
 	Close             // :q, or Esc in Normal mode with nothing pending
 	ForceClose        // :q! — close without confirming
+	Help              // :help, :h — the host shows its keys
 )
 
 // Key is one key press, mirroring tea.KeyPressMsg.

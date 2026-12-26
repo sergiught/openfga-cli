@@ -28,7 +28,7 @@ func tuplesUI() sectionUI {
 func tupleActions() []action {
 	return slices.Concat([]action{
 		// First, so a narrow status row still names it when only a part is loaded.
-		{key: "f", label: "narrow", name: "Server filter", words: "search find query", when: capped, anywhere: capped},
+		{key: "f", label: "narrow", name: "Server filter", words: "search find query", help: [2]string{"f", "server filter"}, when: capped, anywhere: capped},
 		moveRows("↑↓", "move"),
 	}, detailRow(), []action{
 		{key: "a", label: "add", name: "Add tuple", words: "new create write", help: [2]string{"a", "add"}, at: inTitle, main: true, when: hasStore, anywhere: hasStore},

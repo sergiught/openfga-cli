@@ -313,9 +313,9 @@ func TestCopyTheAssertionBeingExplained(t *testing.T) {
 }
 
 func TestHelpNamesCopy(t *testing.T) {
-	for _, s := range []section{secStores, secModel, secTuples, secQuery} {
-		if h := ansi.Strip(inPanelOf(t, s, 160).helpBody()); !strings.Contains(h, "copy") {
-			t.Fatalf("section %d help misses y:\n%s", s, h)
+	for _, name := range []string{"Stores", "Model", "Tuples", "query allowed"} {
+		if h := ansi.Strip(walkStates(t)[name](t, 160, 42).helpBody()); !strings.Contains(h, "copy") {
+			t.Fatalf("%s: help misses y:\n%s", name, h)
 		}
 	}
 }

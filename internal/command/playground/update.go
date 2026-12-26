@@ -1773,6 +1773,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 			return m.closeEditor(false)
 		case vimedit.ForceClose:
 			return m.closeEditor(true)
+		case vimedit.Help:
+			m.helpOpen, m.helpScroll = true, 0
+			return m, nil
 		}
 		return m, m.afterEditorChange()
 	}

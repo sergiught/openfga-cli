@@ -150,24 +150,25 @@ func TestHelpRowsMatchBindings(t *testing.T) {
 		return regexp.MustCompile(`(?m)^\s*`+regexp.QuoteMeta(key)+`\s{2,}`+regexp.QuoteMeta(label)+`\s*$`).MatchString(help) ||
 			regexp.MustCompile(`(?m)`+regexp.QuoteMeta(key)+`\s{2,}`+regexp.QuoteMeta(label)).MatchString(help)
 	}
-	global := ansi.Strip(helpModel(80, 32, secTuples).helpBody())
-	for _, r := range [][2]string{{"esc / q", "back, after clearing a filter"}, {"↵ / l / →", "open the section"}} {
-		if !row(global, r[0], r[1]) {
-			t.Errorf("global help lacks %q -> %q:\n%s", r[0], r[1], global)
-		}
+	global := ansi.Strip(inPanelOf(t, secTuples, 80).helpBody())
+	if !row(global, "esc / q", "back, after clearing a filter") {
+		t.Errorf("global help lacks esc / q:\n%s", global)
+	}
+	if side := ansi.Strip(helpModel(80, 32, secTuples).helpBody()); !row(side, "↵ / l / →", "open the section") {
+		t.Errorf("sidebar help lacks ↵ / l / →:\n%s", side)
 	}
 	if stores := ansi.Strip(helpModel(80, 32, secStores).helpBody()); !row(stores, "a / n", "add") {
 		t.Errorf("Stores help lacks the n key:\n%s", stores)
 	}
-	model := ansi.Strip(helpModel(80, 32, secModel).helpBody())
-	_, block, ok := strings.Cut(model, "MODEL · OPTIMIZE")
-	if !ok {
-		t.Fatalf("no optimizer block:\n%s", model)
-	}
-	block, _, _ = strings.Cut(block, "MODEL · EDIT DSL")
-	for _, r := range [][2]string{{"↑↓ j/k", "move"}, {"space", "review: accept a rewrite"}, {"a", "review: accept / clear all"}, {"w", "review: write new model"}, {"B", "review: benchmark selection; bench: re-run"}, {"o", "bench: review optimizations"}, {"v", "switch graph view"}, {"esc", "back to graph"}} {
-		if !row(block, r[0], r[1]) {
-			t.Errorf("optimizer block lacks %q -> %q:\n%s", r[0], r[1], block)
+	for state, rows := range map[string][][2]string{
+		"review accepted":  {{"↑↓ j/k", "move"}, {"space", "accept a rewrite"}, {"a", "accept / clear all"}, {"w", "write new model"}, {"B", "benchmark the accepted rewrites"}, {"v", "switch graph view"}, {"esc", "back to graph"}},
+		"benchmark result": {{"B", "run the benchmark again"}, {"o", "review optimizations"}, {"v", "switch graph view"}, {"esc", "back to graph"}},
+	} {
+		help := ansi.Strip(walkStates(t)[state](t, 150, 42).helpBody())
+		for _, r := range rows {
+			if !row(help, r[0], r[1]) {
+				t.Errorf("%s: the help lacks %q -> %q:\n%s", state, r[0], r[1], help)
+			}
 		}
 	}
 }

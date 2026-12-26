@@ -117,55 +117,50 @@ func (m Model) dialogScrollOffset() int {
 	return 0
 }
 
-// helpBody renders the ? overlay: global keys plus the keys for the current
-// section, formatted as an aligned two-column reference.
-func (m Model) helpBody() string {
-	global := [][2]string{
-		{"1–9", "jump to a section"},
-		{"↑↓ / j k", "move between sections"},
-		{"↵ / l / →", "open the section"},
-		{"esc / q", "back, after clearing a filter"},
-		{"q", "quit (from sections)"},
-		{"ctrl+k", "command palette"},
-		{"ctrl+d/u", "half a page in a list"},
-		{"ctrl+b", "show or hide the sidebar"},
-		{"ctrl+l", "redraw the screen"},
-		{"ctrl+g", "change the symbols"},
-		{"?", "toggle this help"},
-		{"ctrl+c", "quit"},
+// helpRows are the keys that work where the person is: those of the view in
+// front, then those that work from anywhere.
+func (m Model) helpRows() (front, global [][2]string) {
+	sidebar := m.focus == shell.FocusSidebar
+	switch {
+	case m.editorOpen: // every other key is the editor's
+		global = [][2]string{{"ctrl+l", "redraw the screen"}, {"ctrl+g", "change the symbols"}, {"ctrl+c", "quit"}}
+	default:
+		global = [][2]string{{"1–9", "jump to a section"}}
+		if sidebar {
+			global = append(global, [2]string{"↑↓ / j k", "move between sections"},
+				[2]string{"↵ / l / →", "open the section"}, [2]string{"q", "quit (from sections)"})
+		} else {
+			global = append(global, [2]string{"esc / q", "back, after clearing a filter"})
+		}
+		global = append(global, [2]string{"ctrl+k", "command palette"})
+		if lst := m.activeList(); !sidebar && lst != nil && len(lst.Model.Items()) > 0 {
+			global = append(global, [2]string{"ctrl+d/u", "half a page in a list"})
+		}
+		global = append(global, [2]string{"ctrl+b", "show or hide the sidebar"}, [2]string{"ctrl+l", "redraw the screen"},
+			[2]string{"ctrl+g", "change the symbols"}, [2]string{"?", "toggle this help"}, [2]string{"ctrl+c", "quit"})
 	}
-	var section [][2]string
-	// Every key of the section, whether or not it applies now.
-	groups := map[string][][2]string{}
 	for _, a := range actionsOf(m.section) {
+		if a.help[1] == "" || !m.applies(a) {
+			continue
+		}
 		// The detail's "tab" is only named where it opens one.
-		if a.name == detailTab.name && (m.focus != shell.FocusPanel || !m.narrowList()) {
+		if a.name == detailTab.name && (sidebar || !m.narrowList()) {
 			continue
 		}
-		// Nor is removing a profile where it could only refuse.
-		if m.section == secProfiles && a.key == "d" && !a.when(m) {
-			continue
-		}
-		// The offered write is listed only while there is a tuple to offer.
-		if a.name == writeAction && !a.when(m) {
-			continue
-		}
-		if a.help[1] != "" {
-			groups[a.group] = append(groups[a.group], [2]string{a.help[0], strings.ReplaceAll(a.help[1], "→", icons.Arrow())})
-		}
+		front = append(front, [2]string{a.help[0], strings.ReplaceAll(a.help[1], "→", icons.Arrow())})
 	}
-	section = groups[""]
+	return front, global
+}
+
+// helpBody renders the ? overlay: what the view is for, its keys, the keys that
+// work from anywhere and what the words mean.
+func (m Model) helpBody() string {
+	front, global := m.helpRows()
 	width := 0 // not laid out yet
 	if m.sh != nil {
 		width, _ = m.sh.WideDialogSize()
 	}
 	render := func(rows [][2]string) string { return shell.KeyTable(rows, width) }
-	var modes string
-	for _, g := range []string{optGroup, editGroup} {
-		if rows := groups[g]; len(rows) > 0 {
-			modes += "\n\n" + style.Faint.Render(g) + "\n" + render(rows)
-		}
-	}
 	globalRows := render(global)
 	if m.sh != nil {
 		// Two columns when both halves fit the (wide) overlay with a 4-cell gap.
@@ -179,7 +174,7 @@ func (m Model) helpBody() string {
 	if width > 0 {
 		idea = lipgloss.NewStyle().Width(width).Render(idea)
 	}
-	body := style.Faint.Render(strings.ToUpper(sectionNames[m.section])) + "\n" + idea + "\n\n" + render(section) + modes +
+	body := style.Faint.Render(m.helpTitle()) + "\n" + idea + "\n\n" + render(front) +
 		"\n\n" + style.Faint.Render("GLOBAL") + "\n" + globalRows +
 		"\n\n" + style.Faint.Render("WORDS") + "\n" + render(helpWords) + "\n" + helpMore
 	if m.sh != nil {

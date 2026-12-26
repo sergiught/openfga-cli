@@ -601,7 +601,11 @@ func TestTuplesFooterFitsItsWidth(t *testing.T) {
 			}
 		}
 		help := ansi.Strip(m.helpBody())
-		for _, k := range []string{"hide or show the side panel", "esc"} {
+		rows := []string{"esc", "server filter"}
+		if w == 200 { // a narrow screen has no side panel to hide
+			rows = append(rows, "hide or show the side panel")
+		}
+		for _, k := range rows {
 			if !strings.Contains(help, k) {
 				t.Errorf("width %d: ? lacks %q:\n%s", w, k, help)
 			}

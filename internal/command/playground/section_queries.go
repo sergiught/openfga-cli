@@ -335,15 +335,15 @@ func queryActions() []action {
 		{name: "List users", words: "query new list-users", when: hasStore, anywhere: hasStore, run: runMode(2)},
 		{name: "List relations", words: "query new list-relations", when: hasStore, anywhere: hasStore, run: runMode(3)},
 		{key: "ctrl+s", label: "run", name: runAction, words: "submit", help: [2]string{"ctrl+s", "run the query (while editing too)"}, quiet: true, panelKey: true, when: queryForm, run: runQuery},
-		moveRows("↵", "while editing: run once every field is filled in, else next field"),
-		moveRows("esc", "leave the fields, so letters are commands (again: back)"),
-		moveRows("letters", "type in the fields; after esc, one that is no command goes back to them"),
+		formRows("↵", "while editing: run once every field is filled in, else next field"),
+		formRows("esc", "leave the fields, so letters are commands (again: back)"),
+		formRows("letters", "type in the fields; after esc, one that is no command goes back to them"),
 		{key: "tab", label: "mode", name: "Next query mode", words: "check expand list", help: [2]string{"tab / shift+tab", "next / previous mode; while editing: next / previous field (tab takes a shown completion and goes on)"}, panelKey: true, when: queryForm},
-		moveRows("[ ]  m", "previous / next mode (not while editing)"),
-		moveRows("↑ ↓", "move between fields while editing"),
-		moveRows("↑↓ pgup/pgdn g/G", "scroll a long answer or the recent queries (pgup/pgdn while editing too)"),
-		moveRows("→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"),
-		moveRows("ctrl+w", "why, while editing"),
+		formRows("[ ]  m", "previous / next mode (not while editing)"),
+		formRows("↑ ↓", "move between fields while editing"),
+		formRows("↑↓ pgup/pgdn g/G", "scroll a long answer or the recent queries (pgup/pgdn while editing too)"),
+		formRows("→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"),
+		formRows("ctrl+w", "why, while editing"),
 		{key: "w", label: "why", name: whyAction, words: "explain tree", help: [2]string{"w", "why: show the check resolution"}, run: onAnswer("w"), when: func(m Model) bool { return queryForm(m) && m.queryWhyReady() }},
 		{key: "t", label: "write tuple", name: writeAction, title: "Write tuple", words: "add allow fix grant", help: [2]string{"t", "write the tuple that would allow a denied check"}, run: Model.writeOffered, when: func(m Model) bool { return queryForm(m) && m.offeredTuple() != nil }},
 		{key: "a", label: "save assertion", run: onAnswer("a"), name: saveAction, words: "add expect", help: [2]string{"a", "save the answer as an assertion"}, when: func(m Model) bool {
@@ -355,15 +355,20 @@ func queryActions() []action {
 			return queryForm(m) && text != ""
 		}},
 		{key: "ctrl+o", label: "request", name: "Open the answer's request", words: "api log http curl", help: [2]string{"ctrl+o", "open the answer's request in API Logs"}, run: openAnswerRequest, when: func(m Model) bool { return queryForm(m) && m.answerHasRequest() }},
-		{shown: "↑↓←→", label: "scroll", help: [2]string{"↑↓←→ pgup/pgdn", "resolution tree: scroll"}, when: treeOpen},
-		{key: "w", label: "close", name: "Close the tree", quiet: true, run: onAnswer("w"), when: treeOpen},
-		{key: "p", label: "granting path", name: "Show the granting path only", help: [2]string{"p", "resolution tree: full tree / granting path"}, run: onAnswer("p"), when: func(m Model) bool { return treeOpen(m) && !m.resPathOnly }},
-		{key: "p", label: "full tree", name: "Show the full tree", run: onAnswer("p"), when: func(m Model) bool { return treeOpen(m) && m.resPathOnly }},
-		{key: "esc", label: "close", when: treeOpen},
+		{shown: "↑↓←→", label: "scroll", help: [2]string{"↑↓←→ pgup/pgdn", "scroll"}, when: func(m Model) bool { return treeOpen(m) && (graphTall(m.resVP) || graphWide(m.resVP)) }},
+		{key: "w", label: "close", name: "Close the tree", quiet: true, help: [2]string{"w", "close the tree"}, run: onAnswer("w"), when: treeOpen},
+		{key: "p", label: "granting path", name: "Show the granting path only", help: [2]string{"p", "full tree / granting path"}, run: onAnswer("p"), when: func(m Model) bool { return treeOpen(m) && !m.resPathOnly }},
+		{key: "p", label: "full tree", name: "Show the full tree", help: [2]string{"p", "full tree / granting path"}, run: onAnswer("p"), when: func(m Model) bool { return treeOpen(m) && m.resPathOnly }},
+		{key: "esc", label: "close", help: [2]string{"esc", "close the tree"}, when: treeOpen},
 	}
 }
 
 func queryForm(m Model) bool { return !m.showRes }
+
+// formRows is a way of the query's fields and answer, which ? names.
+func formRows(keys, words string) action {
+	return action{help: [2]string{keys, words}, when: queryForm}
+}
 
 func treeOpen(m Model) bool { return m.showRes }
 

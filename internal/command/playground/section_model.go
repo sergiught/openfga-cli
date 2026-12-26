@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"charm.land/bubbles/v2/viewport"
 	"fmt"
 	"slices"
 	"strconv"
@@ -280,30 +281,30 @@ func (m Model) handleRelease() (tea.Model, tea.Cmd) {
 func modelActions() []action {
 	return []action{
 		detailTab,
-		moveRows("↑↓ k/j", "scroll"),
-		moveRows("←→ h/l", "pan"),
-		moveRows("pgup/pgdn b/f/space", "page"),
-		moveRows("g/G home/end", "top/bottom"),
+		graphRows("↑↓ k/j", "scroll", graphTall),
+		graphRows("←→ h/l", "pan", graphWide),
+		graphRows("pgup/pgdn b/f/space", "page", graphTall),
+		graphRows("g/G home/end", "top/bottom", graphTall),
 
 		{key: "tab", label: "select type", name: "Select a type", words: "card next", help: [2]string{"tab/shift+tab", "select type"}, panelKey: true, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 && m.graphSel == "" }},
-		{key: "tab", label: "next type", name: "Select the next type", words: "card move", panelKey: true, when: typeSelected},
+		{key: "tab", label: "next type", name: "Select the next type", words: "card move", help: [2]string{"tab/shift+tab", "select type"}, panelKey: true, when: typeSelected},
 		{key: "enter", label: "expand", name: "Expand the type", words: "card open", quiet: true, help: [2]string{"↵", "expand/collapse"}, when: func(m Model) bool {
 			return typeSelected(m) && m.hasRelations(m.graphSel) && m.graphEnterLabel() == "expand"
 		}},
-		{key: "enter", label: "collapse", name: "Collapse the type", words: "card close", when: func(m Model) bool { return typeSelected(m) && m.graphEnterLabel() == "collapse" }},
+		{key: "enter", label: "collapse", name: "Collapse the type", words: "card close", help: [2]string{"↵", "expand/collapse"}, when: func(m Model) bool { return typeSelected(m) && m.graphEnterLabel() == "collapse" }},
 		{key: "E", name: "Expand or collapse all types", words: "cards", help: [2]string{"E", "expand/collapse all"}, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 }},
 		{key: "a", label: "edges", name: "Show the type's edges", words: "lines relations", quiet: true, help: [2]string{"a", "edges: selected/all lines"}, panelKey: true, when: typeSelected},
 		{key: "d", label: "definition", name: "Show the type's definition", words: "relations dsl panel", help: [2]string{"d", "show/hide the type's definition"}, panelKey: true, when: func(m Model) bool { return definitionFits(m) && !m.cli.Config.DefinitionShown() }},
-		{key: "d", label: "hide definition", name: "Hide the type's definition", words: "relations dsl panel", panelKey: true, when: func(m Model) bool { return definitionFits(m) && m.cli.Config.DefinitionShown() }},
+		{key: "d", label: "hide definition", name: "Hide the type's definition", words: "relations dsl panel", help: [2]string{"d", "show/hide the type's definition"}, panelKey: true, when: func(m Model) bool { return definitionFits(m) && m.cli.Config.DefinitionShown() }},
 		{shown: "J/K", label: "scroll definition", help: [2]string{"J/K", "scroll the definition"}, panelKey: true, when: definitionScrolls},
 		{shown: "↑↓←→", label: "pan", panelKey: true, when: func(m Model) bool { return modelScreen(m) && m.graphView == 1 }},
-		{key: "e", label: "edit", name: "Edit model DSL", words: "change write", help: [2]string{"e", "edit DSL"}, at: inTitle, main: true, when: func(m Model) bool { return modelStore(m) && m.modelLoaded }, anywhere: func(m Model) bool { return hasStore(m) && m.modelLoaded }},
+		{key: "e", label: "edit", name: "Edit model DSL", words: "change write", help: [2]string{"e", "edit DSL; :help in it lists its keys"}, at: inTitle, main: true, when: func(m Model) bool { return modelStore(m) && m.modelLoaded }, anywhere: func(m Model) bool { return hasStore(m) && m.modelLoaded }},
 		{key: "m", label: "switch model", name: "Switch model", words: "version", help: [2]string{"m", "switch model"}, when: modelStore, anywhere: hasStore},
 		{key: "o", label: "optimize", name: "Optimize model", words: "rewrite faster", help: [2]string{"o", "review optimizations"}, when: func(m Model) bool { return modelScreen(m) && hasModel(m) }, anywhere: hasModel},
 		{key: "v", label: "cost view", name: "Cost view", words: "weighted graph heatmap", help: [2]string{"v", "cost view"},
 			when:     func(m Model) bool { return viewShown(m, 0) },
 			anywhere: func(m Model) bool { return hasStore(m) && m.graphView == 0 }},
-		{key: "v", label: "diagram", name: "Diagram view", words: "graph",
+		{key: "v", label: "diagram", name: "Diagram view", words: "graph", help: [2]string{"v", "diagram"},
 			when:     func(m Model) bool { return viewShown(m, 1) },
 			anywhere: func(m Model) bool { return hasStore(m) && m.graphView == 1 }},
 		{key: "B", label: "benchmark", name: "Benchmark model", words: "cost speed", quiet: true, help: [2]string{"B", "benchmark the model"}, when: func(m Model) bool { return modelScreen(m) && hasModel(m) }, anywhere: hasModel},
@@ -313,11 +314,11 @@ func modelActions() []action {
 			return modelScreen(m) && text != ""
 		}},
 
-		{key: "ctrl+s", label: "apply", name: "Apply the model", at: inTitle, main: true, on: onTyping, group: editGroup, help: [2]string{"ctrl+s / :w", "apply the model"},
+		{key: "ctrl+s", label: "apply", name: "Apply the model", at: inTitle, main: true, on: onTyping, help: [2]string{"ctrl+s / :w", "apply the model"},
 			when: func(m Model) bool { return inEditor(m) && m.applyWouldWrite() },
 			run:  func(m Model) (tea.Model, tea.Cmd) { return dropTyped(m).applyEditor() }},
 		// Its key only leaves a mode first, so the button does the closing.
-		{key: "esc", label: "close", name: "Close the editor", at: inTitle, on: onTyping, when: func(m Model) bool { return inEditor(m) && !writingReviewed(m) }, group: editGroup, help: [2]string{"esc", "insert → normal mode; in normal mode, close"}, run: func(m Model) (tea.Model, tea.Cmd) { return dropTyped(m).closeEditor(false) }},
+		{key: "esc", label: "close", name: "Close the editor", at: inTitle, on: onTyping, when: func(m Model) bool { return inEditor(m) && !writingReviewed(m) }, help: [2]string{"esc", "insert → normal mode; in normal mode, close"}, run: func(m Model) (tea.Model, tea.Cmd) { return dropTyped(m).closeEditor(false) }},
 		editRows("i a o I A O", "insert"),
 		editRows("v V", "visual / visual line"),
 		editRows("hjkl w b e 0 $ gg G %", "move (with counts)"),
@@ -325,35 +326,42 @@ func modelActions() []action {
 		editRows("dd yy p u ctrl+r .", "line ops, put, undo, redo, repeat"),
 		editRows("/ ? n N * #", "search"),
 		editRows(":%s/a/b/g  :q  :q!", "substitute, close, discard"),
+		editRows(":help", "this help"),
 
-		{shown: "↑↓", label: "move", when: func(m Model) bool { return m.opt.view == optReview }, group: optGroup, help: [2]string{"↑↓ j/k", "move"}},
-		{group: optGroup, help: [2]string{"pgup/pgdn g/G home/end", "page / jump"}},
-		{key: "space", label: "accept", name: "Accept the rewrite", when: func(m Model) bool { return reviewing(m) && m.opt.cursor < len(m.opt.keys) }, group: optGroup, help: [2]string{"space", "review: accept a rewrite"}},
-		{key: "a", label: "all", title: "Accept all", name: "Accept all rewrites", words: "done", at: inTitle, when: func(m Model) bool { return reviewing(m) && !allAccepted(m) }, group: optGroup, help: [2]string{"a", "review: accept / clear all"}},
-		{key: "a", label: "all", title: "Clear all", name: "Clear all rewrites", words: "accept none", at: inTitle, when: func(m Model) bool { return reviewing(m) && allAccepted(m) }, group: optGroup},
-		{key: "w", label: "write new model", title: "Write", name: "Write the new model", words: "save apply", at: inTitle, main: true, asks: true, when: picked, group: optGroup, help: [2]string{"w", "review: write new model"}},
-		{key: "B", label: "benchmark selection", name: "Benchmark the selection", when: picked, group: optGroup, help: [2]string{"B", "review: benchmark selection; bench: re-run"}},
-		{key: "o", label: "optimize", name: "Review the optimizations", words: "rewrite", when: func(m Model) bool { return benching(m) && hasModel(m) }, group: optGroup, help: [2]string{"o", "bench: review optimizations"}},
-		{key: "B", label: "re-run", title: "Run again", name: "Run the benchmark again", at: inTitle, main: true, when: func(m Model) bool { return benching(m) && !m.opt.running }},
-		{key: "esc", label: "stop", name: "Stop the benchmark", words: "cancel back", at: inTitle, main: true, when: benchRunning,
+		{shown: "↑↓", label: "move", when: func(m Model) bool { return !m.editorOpen && m.opt.view == optReview }, help: [2]string{"↑↓ j/k", "move"}},
+		{help: [2]string{"pgup/pgdn g/G home/end", "page / jump"}, when: func(m Model) bool { return reviewing(m) || benching(m) && !m.opt.running }},
+		{key: "space", label: "accept", name: "Accept the rewrite", when: func(m Model) bool { return reviewing(m) && m.opt.cursor < len(m.opt.keys) }, help: [2]string{"space", "accept a rewrite"}},
+		{key: "a", label: "all", title: "Accept all", name: "Accept all rewrites", words: "done", at: inTitle, when: func(m Model) bool { return reviewing(m) && !allAccepted(m) }, help: [2]string{"a", "accept / clear all"}},
+		{key: "a", label: "all", title: "Clear all", name: "Clear all rewrites", words: "accept none", help: [2]string{"a", "accept / clear all"}, at: inTitle, when: func(m Model) bool { return reviewing(m) && allAccepted(m) }},
+		{key: "w", label: "write new model", title: "Write", name: "Write the new model", words: "save apply", at: inTitle, main: true, asks: true, when: picked, help: [2]string{"w", "write new model"}},
+		{key: "B", label: "benchmark selection", name: "Benchmark the selection", when: picked, help: [2]string{"B", "benchmark the accepted rewrites"}},
+		{key: "o", label: "optimize", name: "Review the optimizations", words: "rewrite", when: func(m Model) bool { return benching(m) && hasModel(m) }, help: [2]string{"o", "review optimizations"}},
+		{key: "B", label: "re-run", title: "Run again", name: "Run the benchmark again", help: [2]string{"B", "run the benchmark again"}, at: inTitle, main: true, when: func(m Model) bool { return benching(m) && !m.opt.running }},
+		{key: "esc", label: "stop", name: "Stop the benchmark", words: "cancel back", help: [2]string{"esc", "stop the benchmark"}, at: inTitle, main: true, when: benchRunning,
 			// The button stops at once; the key first leaves a panel in front.
 			run: func(m Model) (tea.Model, tea.Cmd) { m.stopBench(); return m, nil }},
-		{shown: "↑↓", label: "move", when: benching},
-		{key: "v", label: "graph view", name: "Switch graph view", words: "cost diagram", group: optGroup, help: [2]string{"v", "switch graph view (closes the optimizer)"}, when: func(m Model) bool { return !inEditor(m) && m.opt.view != optNone && len(m.graph.Types) > 0 }},
-		{key: "esc", label: "back to graph", name: "Back to the graph", words: "close", when: func(m Model) bool { return !inEditor(m) && m.opt.view != optNone && !benchRunning(m) }, group: optGroup, help: [2]string{"esc", "back to graph"}},
+		{shown: "↑↓", label: "move", help: [2]string{"↑↓ j/k", "move"}, when: func(m Model) bool { return benching(m) && !m.opt.running }},
+		{key: "v", label: "graph view", name: "Switch graph view", words: "cost diagram", help: [2]string{"v", "switch graph view (closes the optimizer)"}, when: func(m Model) bool { return !inEditor(m) && m.opt.view != optNone && len(m.graph.Types) > 0 }},
+		{key: "esc", label: "back to graph", name: "Back to the graph", words: "close", when: func(m Model) bool { return !inEditor(m) && m.opt.view != optNone && !benchRunning(m) }, help: [2]string{"esc", "back to graph"}},
 	}
 }
 
-// The headings of ? for the modes that take over the Model section's keys.
-const (
-	optGroup  = "MODEL · OPTIMIZE"
-	editGroup = "MODEL · EDIT DSL (vim keys)"
-)
-
 // editRows is a way of the editor's vim keys, which ? names.
 func editRows(keys, words string) action {
-	return action{group: editGroup, help: [2]string{keys, words}}
+	return action{help: [2]string{keys, words}, when: inEditor}
 }
+
+// graphRows is a way of moving about the diagram and the cost view, named while
+// there is more of it that way.
+func graphRows(keys, words string, more func(viewport.Model) bool) action {
+	return action{help: [2]string{keys, words}, when: func(m Model) bool {
+		return modelScreen(m) && len(m.graph.Types) > 0 && more(m.graphVP)
+	}}
+}
+
+func graphTall(vp viewport.Model) bool { return vp.TotalLineCount() > vp.Height() }
+
+func graphWide(vp viewport.Model) bool { return scrollCue(vp) != "" }
 
 // hasModel is whether there is a model to optimize or benchmark.
 func hasModel(m Model) bool { return hasStore(m) && (m.modelDSL != "" || len(m.graph.Types) > 0) }

@@ -54,8 +54,6 @@ type action struct {
 	asks         bool // its key asks before anything changes
 	quiet        bool // not in the status row: ? and the palette have it
 
-	group string // the heading of ? it is listed under, "" for the section's own
-
 	when     func(Model) bool                 // nil: always
 	anywhere func(Model) bool                 // offered in the palette of other sections too
 	run      func(Model) (tea.Model, tea.Cmd) // nil: send key
@@ -277,7 +275,7 @@ var detailTab = action{
 func detailRow() []action {
 	return []action{
 		{key: "enter", label: "open details", name: "Open the details", words: "panel show", on: onSelected, when: func(m Model) bool { return !m.panelShown() && !m.detailShown() }, help: [2]string{"↵", "open or close the details"}},
-		{key: "enter", label: "close details", name: "Close the details", words: "panel hide", on: onSelected, when: func(m Model) bool { return m.panelShown() && !m.detailShown() }},
+		{key: "enter", label: "close details", name: "Close the details", words: "panel hide", help: [2]string{"↵", "open or close the details"}, on: onSelected, when: func(m Model) bool { return m.panelShown() && !m.detailShown() }},
 		moveRows("tab", "to the details and back"),
 	}
 }
@@ -313,7 +311,7 @@ func compactToggle(when func(Model) bool) []action {
 			when: func(m Model) bool { return !m.compact && when(m) },
 		},
 		{
-			key: "v", label: "show panel", name: "Show the side panel", words: "compact narrow detail rows",
+			key: "v", label: "show panel", name: "Show the side panel", words: "compact narrow detail rows", help: [2]string{"v", "hide or show the side panel"},
 			when: func(m Model) bool { return m.compact && when(m) },
 		},
 	}

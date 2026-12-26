@@ -338,6 +338,7 @@ func TestHelpEscRowReadsInGlyphsOff(t *testing.T) {
 	configtest.Isolate(t)
 	defer icons.Apply(icons.Current())
 	m := helpModel(120, 40, secModel)
+	m.editorOpen = true
 	icons.Apply(icons.ModeOff)
 	h := ansi.Strip(m.helpBody())
 	if !strings.Contains(h, "insert -> normal mode") {

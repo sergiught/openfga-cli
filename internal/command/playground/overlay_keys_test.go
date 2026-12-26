@@ -8,6 +8,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
+
+	"github.com/sergiught/openfga-cli/internal/configtest"
 )
 
 // boxRect is the open overlay's screen rectangle, [x0,x1) by [y0,y1), found
@@ -72,14 +75,16 @@ func TestHelpShowsItsScrollKeys(t *testing.T) {
 }
 
 func TestQueryHelpListsRunStopAndTreeKeys(t *testing.T) {
-	help := ansi.Strip(helpModel(110, 32, secQuery).helpBody())
-	for _, w := range []string{"ctrl+s", "esc", "leave the fields", "tree"} {
-		if !strings.Contains(help, w) {
-			t.Errorf("Tuple Queries help lacks %q", w)
+	configtest.Isolate(t)
+	states := walkStates(t)
+	for state, rows := range map[string][]string{
+		"Tuple Queries": {"ctrl+s", "esc", "leave the fields"},
+		"query tree":    {"close the tree", "full tree / granting path"},
+	} {
+		help := ansi.Strip(states[state](t, 150, 42).helpBody())
+		for _, w := range rows {
+			assert.Contains(t, help, w, state)
 		}
-	}
-	if !strings.Contains(help, "p ") {
-		t.Errorf("Tuple Queries help lacks the p key")
 	}
 }
 

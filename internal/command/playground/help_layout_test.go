@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/sergiught/openfga-cli/internal/configtest"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
@@ -30,7 +31,7 @@ func TestHelpSectionKeysComeFirst(t *testing.T) {
 
 // The ways around are among the keys, after what the section is for.
 func TestHelpStartsWithTheSectionAndKeepsTheWaysAround(t *testing.T) {
-	help := unwrapped(helpModel(110, 32, secTuples).helpBody())
+	help := unwrapped(inPanelOf(t, secTuples, 110).helpBody())
 	if want := "TUPLES A tuple is one fact"; !strings.HasPrefix(help, want) {
 		t.Fatalf("the help starts %q, want %q", help, want)
 	}
@@ -53,7 +54,8 @@ func TestHelpTwoColumnsWhenWide(t *testing.T) {
 }
 
 func TestHelpGlobalWording(t *testing.T) {
-	help := ansi.Strip(helpModel(80, 32, secTuples).helpBody())
+	// The keys of the sidebar and those of a pane are listed where they work.
+	help := ansi.Strip(helpModel(80, 32, secTuples).helpBody() + inPanelOf(t, secTuples, 80).helpBody())
 	for _, w := range []string{"jump to a section", "move between sections", "open the section", "back, after clearing a filter", "quit (from sections)"} {
 		if !strings.Contains(help, w) {
 			t.Errorf("help lacks %q:\n%s", w, help)
@@ -123,16 +125,13 @@ func TestHelpDescriptionsWrapInTheirColumn(t *testing.T) {
 }
 
 func TestHelpNamesNoKeyTwiceForTheSameThing(t *testing.T) {
-	for sec := secProfiles; sec <= secAPILogs; sec++ {
+	configtest.Isolate(t)
+	for name, open := range walkStates(t) {
+		front, _ := open(t, 150, 42).helpRows()
 		seen := map[[2]string]bool{}
-		for _, a := range actionsOf(sec) {
-			if a.help[1] == "" || a.name == detailTab.name {
-				continue
-			}
-			if seen[a.help] {
-				t.Errorf("section %d: the help has %q twice", sec, a.help)
-			}
-			seen[a.help] = true
+		for _, r := range front {
+			assert.False(t, seen[r], "%s: the help has %q twice", name, r)
+			seen[r] = true
 		}
 	}
 }

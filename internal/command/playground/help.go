@@ -1,6 +1,26 @@
 package playground
 
+import "strings"
+
 // What ? says before and after the keys.
+
+// helpTitle names the view whose keys ? lists.
+func (m Model) helpTitle() string {
+	name := strings.ToUpper(sectionNames[m.section])
+	switch {
+	case m.editorOpen:
+		return name + " · EDIT DSL (vim keys)"
+	case m.section == secModel && m.opt.view == optReview:
+		return name + " · OPTIMIZE"
+	case m.section == secModel && m.opt.view == optBench:
+		return name + " · BENCHMARK"
+	case m.section == secQuery && m.showRes:
+		return name + " · WHY"
+	case m.section == secTestResults && m.coverageShown():
+		return name + " · COVERAGE"
+	}
+	return name
+}
 
 // helpIdea is what the view in front is for, in words a newcomer has: it names
 // what is shown and what it is good for.
