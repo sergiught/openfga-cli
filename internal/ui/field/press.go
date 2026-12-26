@@ -92,8 +92,13 @@ func (f *Form) pressField(i int, h hit.Hit) tea.Cmd {
 		fl.entered = true
 		place = func() { CaretToCell(&fl.area, top, top+row, col) }
 	default:
+		k := tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
+		// A select starts with "‹ ", which goes back as the left key does.
+		if fl.kind == kindSelect && col < lipgloss.Width("‹ ") {
+			k = tea.KeyPressMsg{Code: tea.KeyLeft}
+		}
 		place = func() {
-			fl.update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+			fl.update(k)
 			fl.err = ""
 		}
 	}
