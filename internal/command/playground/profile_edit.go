@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -293,4 +294,15 @@ func (m *Model) profileGone(name string) tea.Cmd {
 	m.formKind = formNone
 	m.populateProfiles()
 	return m.wbStatus(toast.Error, "profile "+safeText(name)+" was removed by another program; your edit was not saved")
+}
+
+// shellWord is name as it can be typed in a command.
+func shellWord(name string) string {
+	plain := func(r rune) bool {
+		return r == '-' || r == '_' || r == '.' || unicode.IsLetter(r) || unicode.IsDigit(r)
+	}
+	if strings.IndexFunc(name, func(r rune) bool { return !plain(r) }) < 0 {
+		return name
+	}
+	return "'" + strings.ReplaceAll(name, "'", `'\''`) + "'"
 }

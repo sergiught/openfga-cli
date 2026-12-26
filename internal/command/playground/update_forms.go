@@ -346,11 +346,13 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// used for an address it was not given for.
 			if p.Auth.Method == config.AuthPrivateKeyJWT && prevAuth.Method == p.Auth.Method &&
 				prevAuth.PrivateKey != "" && p.Auth.PrivateKey == "" && p.Auth.KeyFile == "" {
-				changed := "token URL"
 				if !sameServer(p.APIURL, existing.APIURL) {
-					changed = "API URL"
+					return resume("the API URL changed, so the stored private key is not used there; name a Key file")
 				}
-				return resume("the " + changed + " changed, so the stored private key is not used there; name a Key file")
+				// The command keeps the key: who runs it names the new issuer
+				// outright.
+				return resume("the token URL changed, so the stored private key is not used there; " +
+					"name a Key file, or run: ofga profiles set token_url URL --profile " + shellWord(safeText(name)))
 			}
 			if err := p.Auth.Validate(); err != nil {
 				return resume(err.Error())

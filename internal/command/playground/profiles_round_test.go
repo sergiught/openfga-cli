@@ -242,6 +242,10 @@ func TestMovingTheTokenURLDoesNotTakeTheKeyringKeyAlong(t *testing.T) {
 			t.Fatalf("want %q in %q", want, m.(Model).formErr)
 		}
 	}
+	nm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if v := flatScreen(nm); !strings.Contains(v, "ofga profiles set token_url URL --profile prod") {
+		t.Fatalf("want the command on screen:\n%s", ansi.Strip(nm.(Model).View().Content))
+	}
 	if got := onDisk(t).Auth.TokenURL; got != a.TokenURL {
 		t.Fatalf("saved all the same: %q", got)
 	}
