@@ -83,7 +83,7 @@ func TakeKept(savedPath string) []string {
 	_ = os.Remove(keptNote(savedPath))
 	var paths []string
 	for _, p := range strings.Split(string(b), "\n") {
-		if _, err := os.Stat(p); p != "" && err == nil {
+		if _, err := os.Stat(p); p != "" && err == nil { //nolint:gosec // our own note beside the save; only stats it
 			paths = append(paths, p)
 		}
 	}
