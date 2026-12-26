@@ -244,7 +244,12 @@ func (lr lineRender) render(cells []dsl.Cell) string {
 		if drawn+w > lr.width {
 			break
 		}
-		put(lr.sgr(j, cells[j].Color), cellRune(cells[j].R))
+		sgr, r := lr.sgr(j, cells[j].Color), cellRune(cells[j].R)
+		put(sgr, r)
+		// The dot of a wide hidden character takes both of its cells.
+		if r == '·' && w == 2 && cells[j].R != '·' {
+			put(sgr, ' ')
+		}
 		drawn += w
 	}
 	if drawn < lr.width {

@@ -1,6 +1,10 @@
 package vimedit
 
-import "github.com/charmbracelet/x/ansi"
+import (
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/sergiught/openfga-cli/internal/style"
+)
 
 // SetCursor puts the cursor on p, clamped to the text. It drops a half-typed
 // command and ends a Visual selection; Insert mode stays.
@@ -68,6 +72,9 @@ func CellWidth(r rune) int {
 	case r < 0x20, r >= 0x7f && r <= 0x9f,
 		r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069, r == 0x200b, r == 0xfeff:
 		return 1
+	case style.Invisible(r):
+		// Drawn as a dot, in as many cells as it takes, one at the least.
+		return max(1, ansi.StringWidth(string(r)))
 	}
 	return ansi.StringWidth(string(r))
 }
