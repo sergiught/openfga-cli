@@ -322,11 +322,21 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			prevAuth := existing.ResolvedAuth()
 			// A new server gets nothing of the old one: no secret or other part
 			// of the sign-in, and none of what onNewServer drops.
-			dropped := false
+			dropped, sameKey := false, false
 			if sameServer(p.APIURL, existing.APIURL) {
 				p.Auth = editedAuth(prevAuth, p.Auth)
 			} else {
 				dropped = onNewServer(&existing, &p)
+				if p.Auth.Method == config.AuthPrivateKeyJWT && prevAuth.Method == p.Auth.Method {
+					switch {
+					case p.Auth.KeyFile == "" && prevAuth.PrivateKey != "":
+						return resume("the API URL changed, so the stored private key is not used at the new server; name a Key file")
+					case p.Auth.KeyFile != "" && p.Auth.KeyFile == prevAuth.KeyFile:
+						// The key file is on screen while the new address is
+						// typed; what describes it goes with it.
+						p.Auth.KeyID, p.Auth.Scopes, sameKey = prevAuth.KeyID, prevAuth.Scopes, true
+					}
+				}
 			}
 			if err := p.Auth.Validate(); err != nil {
 				return resume(err.Error())
@@ -376,6 +386,9 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.populateProfiles()
 			said := "updated profile " + name
+			if sameKey {
+				said += "; it signs in at the new server with the same key file"
+			}
 			if dropped {
 				said += "; the old headers, store and model were not taken to the new server"
 			}
@@ -385,7 +398,7 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// handler: activateResolved renews reqCtx, and that mutation
 				// must reach the returned model.
 				cmd := m.activateResolved(activeResolved, activeClient, said)
-				if dropped {
+				if dropped || sameKey {
 					cmd = tea.Batch(cmd, m.toasts.Push(toast.Info, said))
 				}
 				return m, cmd

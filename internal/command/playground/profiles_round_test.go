@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -123,5 +124,36 @@ func TestChangingTheTokenURLAsksForTheSecretAgain(t *testing.T) {
 	}
 	if got := onDisk(t).Auth.TokenURL; got != a.TokenURL {
 		t.Fatalf("saved all the same: %q", got)
+	}
+}
+
+func TestMovingAKeyFileProfileKeepsItsKeyIDAndScopes(t *testing.T) {
+	a := config.Auth{Method: config.AuthPrivateKeyJWT, ClientID: "c", TokenURL: "https://i.example/t", KeyFile: "/k.pem", KeyID: "kid", Scopes: []string{"s"}}
+	cfg := savedProfile(t, config.Profile{APIURL: "https://prod.example", Auth: a})
+	m := retype(keepModel(t, cfg, "prod"), 0, "https://new.example")
+	m, _ = m.Update(ctrlS())
+
+	if got := onDisk(t); got.APIURL != "https://new.example" || !reflect.DeepEqual(got.Auth, a) {
+		t.Fatalf("%+v", got)
+	}
+	if v := flatScreen(m); !strings.Contains(v, "same key file") {
+		t.Fatalf("want it said:\n%s", ansi.Strip(m.(Model).View().Content))
+	}
+}
+
+func TestMovingAKeyringKeyProfileSaysWhy(t *testing.T) {
+	a := config.Auth{Method: config.AuthPrivateKeyJWT, ClientID: "c", TokenURL: "https://i.example/t", PrivateKey: "PEMSECRET"}
+	cfg := savedProfile(t, config.Profile{APIURL: "https://prod.example", Auth: a})
+	m := retype(keepModel(t, cfg, "prod"), 0, "https://new.example")
+	m, _ = m.Update(ctrlS())
+
+	v := flatScreen(m)
+	for _, want := range []string{"API URL changed", "Key file"} {
+		if !strings.Contains(m.(Model).formErr, want) {
+			t.Fatalf("want %q in %q", want, m.(Model).formErr)
+		}
+	}
+	if strings.Contains(v, "PEMSECRET") || onDisk(t).APIURL != "https://prod.example" {
+		t.Fatalf("%s", v)
 	}
 }
