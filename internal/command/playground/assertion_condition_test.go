@@ -1,6 +1,8 @@
 package playground
 
 import (
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -168,4 +170,50 @@ func TestAddingAsNewAfterTheModelMovedKeepsTheConditions(t *testing.T) {
 	if got := contextualStored(t, s, newer); got != `user:a {"hour":9}` {
 		t.Errorf("stored %s", got)
 	}
+}
+
+// A condition stays with its tuple, or with one retyped where it stands. Every
+// other way it would go is named.
+func TestKeepConditionsByShape(t *testing.T) {
+	a, b := inHours("user:a", 9), inHours("user:b", 0)
+	zed, newer := inHours("user:zed", 0), inHours("user:new", 0)
+	bare := inHours("user:a", 0)
+	a17 := inHours("user:a", 17)
+	for name, c := range map[string]struct {
+		before, edited []openfga.TupleKey
+		kept           []openfga.TupleKey
+		lost           int
+	}{
+		"delete":                  {[]openfga.TupleKey{a, b}, []openfga.TupleKey{b}, []openfga.TupleKey{b}, 0},
+		"delete and append":       {[]openfga.TupleKey{a, b}, []openfga.TupleKey{b, zed}, []openfga.TupleKey{b, zed}, 1},
+		"insert before":           {[]openfga.TupleKey{a, b}, []openfga.TupleKey{newer, a, b}, []openfga.TupleKey{newer, a, b}, 0},
+		"swap":                    {[]openfga.TupleKey{a, b, zed}, []openfga.TupleKey{zed, b, a}, []openfga.TupleKey{zed, b, a}, 0},
+		"retype one":              {[]openfga.TupleKey{a, b}, []openfga.TupleKey{zed, b}, []openfga.TupleKey{inHours("user:zed", 9), b}, 0},
+		"retype and swap":         {[]openfga.TupleKey{a, b}, []openfga.TupleKey{b, zed}, []openfga.TupleKey{b, zed}, 1},
+		"retype and delete":       {[]openfga.TupleKey{a, b, a17}, []openfga.TupleKey{zed, b}, []openfga.TupleKey{zed, b}, 2},
+		"twins, one deleted":      {[]openfga.TupleKey{a, a17}, []openfga.TupleKey{bare}, []openfga.TupleKey{a}, 1},
+		"twins, the bare one too": {[]openfga.TupleKey{bare, a}, []openfga.TupleKey{bare}, []openfga.TupleKey{bare}, 1},
+		// The one left has the text and the condition of the first.
+		"twins, the bare one last": {[]openfga.TupleKey{a, bare}, []openfga.TupleKey{bare}, []openfga.TupleKey{a}, 0},
+	} {
+		// The form's text has no conditions.
+		edited := slices.Clone(c.edited)
+		for i := range edited {
+			edited[i].Condition = nil
+		}
+		lost := keepConditions(edited, c.before)
+		if !reflect.DeepEqual(edited, c.kept) || len(lost) != c.lost {
+			t.Errorf("%s: kept %s, lost %d", name, describeTuples(edited), len(lost))
+		}
+	}
+}
+
+func describeTuples(tuples []openfga.TupleKey) (out []string) {
+	for _, k := range tuples {
+		if k.Condition != nil {
+			k.User += " " + formatContextJSON(k.Condition.Context)
+		}
+		out = append(out, k.User)
+	}
+	return out
 }

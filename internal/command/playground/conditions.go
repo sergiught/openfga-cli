@@ -110,8 +110,9 @@ func formatContextualTuples(tuples []openfga.TupleKey) string {
 
 // keepConditions gives each tuple in edited the condition it had in before: the
 // text formatContextualTuples makes for the form leaves it out. A tuple is the
-// one at the same place with the same text, or else any with the same text. A
-// single tuple with one part retyped is still itself. It returns the tuples
+// one at the same place with the same text, or else any with the same text. One
+// tuple with one part retyped where it stands, all else unchanged, is still
+// itself. It returns the tuples
 // whose condition could not be carried over, which a removed tuple's is not.
 func keepConditions(edited, before []openfga.TupleKey) (lost []openfga.TupleKey) {
 	from := make([]int, len(edited)) // 1 + the index in before; 0 = no match
@@ -132,9 +133,14 @@ func keepConditions(edited, before []openfga.TupleKey) (lost []openfga.TupleKey)
 			}
 		}
 	}
-	i, j := slices.Index(from, 0), slices.Index(used, false)
-	if len(edited) == len(before) && i >= 0 && !slices.Contains(from[i+1:], 0) && sharedParts(edited[i], before[j]) == 2 {
-		match(i, j)
+	if i := slices.Index(from, 0); i >= 0 && len(edited) == len(before) && sharedParts(edited[i], before[i]) == 2 {
+		inPlace := true
+		for k, j := range from {
+			inPlace = inPlace && (k == i || j == k+1)
+		}
+		if inPlace {
+			match(i, i)
+		}
 	}
 	retyped := slices.Contains(from, 0)
 	for j, b := range before {
