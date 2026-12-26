@@ -483,7 +483,9 @@ func (w *workspace) keysOf(st *Stack) []string {
 
 // helpWide is whether the help spans the terminal: below this width half of it
 // is too narrow for a key and its words side by side.
-func (w *workspace) helpWide() bool { return w.width < 80 }
+func (w *workspace) helpWide() bool { return w.width < helpWideBelow }
+
+const helpWideBelow = 80
 
 // helpSize is the interior of the help dialog.
 func (w *workspace) helpSize() (int, int) {

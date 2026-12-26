@@ -214,7 +214,7 @@ func TestHelpSaysHowToSelectText(t *testing.T) {
 	start := newStartScreen(context.Background(), Options{})
 	for name, help := range map[string]string{
 		"workspace": strings.Join(h.w.helpLines(60), "\n"),
-		"start":     start.helpBody(),
+		"start":     start.helpBody(60, 30),
 	} {
 		if !strings.Contains(strings.Join(strings.Fields(plain(help)), " "), "MOUSE shift+drag selects text (macOS: option or fn)") {
 			t.Errorf("%s:\n%s", name, plain(help))

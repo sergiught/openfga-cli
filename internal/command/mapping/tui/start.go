@@ -362,16 +362,17 @@ func (c *start) filterView(w int) string { return c.list.FilterView(w) }
 // startScreen hosts start and the components it opens: the program until a
 // file is chosen.
 type startScreen struct {
-	opts   Options
-	st     *Stack
-	sh     *shell.Shell
-	toasts toast.Model
-	width  int
-	height int
-	help   bool
-	guard  hit.Repeat
-	drag   string // the scrollbar held, "" for none
-	hover  string // the region under the pointer
+	opts    Options
+	st      *Stack
+	sh      *shell.Shell
+	toasts  toast.Model
+	width   int
+	height  int
+	help    bool
+	helpOff int // how far the help is scrolled
+	guard   hit.Repeat
+	drag    string // the scrollbar held, "" for none
+	hover   string // the region under the pointer
 
 	// chosen is what the screen closed with, and quit says it closed with
 	// nothing; App reads chosen, and tea.Quit ends the program for quit.
@@ -402,14 +403,12 @@ func (h *startScreen) Update(msg tea.Msg) tea.Cmd {
 			return tea.Quit
 		}
 		if h.help {
-			switch m.String() {
-			case "?", "esc", "q", "enter":
-				h.help = false
-			}
+			_, dh := h.helpSize()
+			h.help, h.helpOff = helpScroll(m.String(), h.helpOff, helpPage(dh))
 			return toastCmd
 		}
 		if m.String() == "?" && !h.st.Typing() {
-			h.help = true
+			h.help, h.helpOff = true, 0
 			h.setHover("")
 			return toastCmd
 		}
@@ -476,7 +475,12 @@ func (h *startScreen) View() string {
 	h.sh.SetStatus(shell.Status{Keys: keys})
 	h.sh.SetDialog("", "")
 	if h.help {
-		h.sh.SetDialog("Help", h.helpBody())
+		hw, hh := h.helpSize()
+		if h.width < helpWideBelow {
+			h.sh.SetWideDialog("Help", h.helpBody(hw, hh))
+		} else {
+			h.sh.SetDialog("Help", h.helpBody(hw, hh))
+		}
 		h.sh.SetDialogButtons(helpButtons)
 	}
 	h.sh.SetToast(h.toasts.View())
@@ -493,8 +497,14 @@ func (h *startScreen) body() string {
 	return hit.Area("editor", lipgloss.Place(mw, mh, lipgloss.Left, lipgloss.Top, fitHeight(head+h.st.View(mw, rows), mh)))
 }
 
-// helpBody is what ? lists on the start screen: the keys of the step under it.
-func (h *startScreen) helpBody() string {
+// helpSize is the interior of the help dialog.
+func (h *startScreen) helpSize() (int, int) {
+	return h.sh.DialogRoom(helpButtons, "", h.width < helpWideBelow)
+}
+
+// helpBody is what ? shows on the start screen: what the step under it
+// explains, then its keys, scrolled to helpOff.
+func (h *startScreen) helpBody(dw, dh int) string {
 	var lines []string
 	hints := h.st.Keys()
 	if h.st.Filter() != nil {
@@ -506,7 +516,13 @@ func (h *startScreen) helpBody() string {
 			lines = append(lines, icons.ASCII(fmt.Sprintf("%-10s%s", key, label)))
 		}
 	}
-	return strings.Join(lines, "\n") + "\n\n" + shell.MouseHelp()
+	body := strings.Join(lines, "\n") + "\n\n" + shell.MouseHelp()
+	if title, text, ok := h.st.Help(); ok {
+		body = style.Faint.Render(strings.ToUpper(title)) + "\n" + icons.ASCII(text) + "\n\n" + body
+	}
+	lines = strings.Split(lipgloss.NewStyle().Width(dw).Render(body), "\n")
+	h.helpOff = min(h.helpOff, max(len(lines)-dh, 0))
+	return scrolled(lines, h.helpOff, dh)
 }
 
 // subtitle is the component's, beside the title when it is one line that fits

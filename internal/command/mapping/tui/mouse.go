@@ -457,7 +457,11 @@ func (h *startScreen) hoverAt(x, y int) string {
 
 func (h *startScreen) wheel(m tea.MouseWheelMsg) {
 	rows := wheelRows(m.Button)
-	if rows == 0 || h.tooSmall() || h.help {
+	if rows == 0 || h.tooSmall() {
+		return
+	}
+	if h.help {
+		h.helpOff = max(h.helpOff+rows, 0) // the view clamps it to what there is
 		return
 	}
 	if area, ok := h.sh.Regions().Area(m.X, m.Y); ok {

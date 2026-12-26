@@ -43,7 +43,7 @@ func TestHalfPageUpPassesAStartHeading(t *testing.T) {
 
 func TestHelpNamesHalfPages(t *testing.T) {
 	h := newStartHarness(t, map[string]string{"a.yaml": miniMapping})
-	assert.Contains(t, plain(h.s.helpBody()), "ctrl+d/u")
+	assert.Contains(t, plain(h.s.helpBody(60, 30)), "ctrl+d/u")
 
 	w := newWsHarness(t, opened{path: t.TempDir() + "/mapping.yaml", doc: &mapping.Document{}}, Options{})
 	assert.Contains(t, plain(w.w.helpBody(100, 200)), "ctrl+d / ctrl+u")

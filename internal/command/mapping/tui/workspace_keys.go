@@ -230,34 +230,39 @@ func (w *workspace) sidebarKey(s string) tea.Cmd {
 	return nil
 }
 
-// helpKey scrolls the help and closes it. Every other key does nothing, so a
-// key pressed to scroll on a short help does not close it.
+// helpKey scrolls the help and closes it.
 func (w *workspace) helpKey(s string) {
+	_, dh := w.helpSize()
+	w.help, w.helpOff = helpScroll(s, w.helpOff, helpPage(dh))
+}
+
+// helpScroll is what a key does to the open help: whether it stays open and how
+// far it is scrolled, which the view clamps to what there is. Every other key
+// does nothing, so a key pressed to scroll on a short help does not close it.
+func helpScroll(s string, off, page int) (bool, int) {
 	switch s {
 	case "?", "esc", "q", "enter":
-		w.help = false
+		return false, off
 	case "up", "k":
-		w.helpOff = max(w.helpOff-1, 0)
+		off = max(off-1, 0)
 	case "down", "j":
-		w.helpOff++ // the view clamps it to what there is
+		off++
 	case "pgup", "b":
-		w.helpOff = max(w.helpOff-w.helpPage(), 0)
+		off = max(off-page, 0)
 	case "pgdown", "f", "space":
-		w.helpOff += w.helpPage()
+		off += page
 	case "home", "g":
-		w.helpOff = 0
+		off = 0
 	case "end", "G":
-		w.helpOff = 1 << 20
+		off = 1 << 20
 	}
+	return true, off
 }
 
 // helpPage is how far pgup/pgdn move the help: the rows that show text. The
 // first and last visible rows can be "more" markers (see scrolled), so a page
 // that moved further would skip the lines under them.
-func (w *workspace) helpPage() int {
-	_, dh := w.helpSize()
-	return max(dh-3, 1)
-}
+func helpPage(rows int) int { return max(rows-3, 1) }
 
 // saveKey is ctrl+s: a save, unless the file cannot take one.
 func (w *workspace) saveKey() tea.Cmd {
