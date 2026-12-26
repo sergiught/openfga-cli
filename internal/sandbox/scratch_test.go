@@ -262,3 +262,15 @@ func TestTheNamedDatabaseOfAStuckFolderHoldsTheChanges(t *testing.T) {
 		t.Fatal("the named file has no store: the change is only in its -wal")
 	}
 }
+
+func TestOpeningADatabaseTakesItsWriteAheadLog(t *testing.T) {
+	s := startSession(t, Options{})
+	createStore(t, s, "mine")
+	db := filepath.Join(killed(t, s, t.TempDir()), "playground.db")
+
+	s2 := startSession(t, Options{SavedPath: db})
+
+	if _, ok := storeIDs(t, s2)["mine"]; !ok {
+		t.Fatal("the store in the -wal is gone")
+	}
+}

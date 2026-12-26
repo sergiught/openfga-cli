@@ -88,6 +88,15 @@ func Start(ctx context.Context, o Options) (_ *Session, err error) {
 
 	restore := false
 	if o.SavedPath != "" {
+		// A database taken from a killed run has changes in its -wal. They are
+		// folded in first: only the database is copied, and Save must not leave
+		// an old -wal beside a new one.
+		if _, err := os.Stat(o.SavedPath); err == nil {
+			if err := checkpointWAL(o.SavedPath); err != nil {
+				return nil, fmt.Errorf("read saved playground %s: %w", o.SavedPath, err)
+			}
+		}
+
 		dst := ""
 		if !o.Reset {
 			dst = s.scratchDB
