@@ -319,6 +319,13 @@ func saveInit(cmd *cobra.Command, c *cli.CLI, name string, v wizardValues) error
 					return other
 				}
 			}
+			// Trying again writes these answers onto the file as it is now.
+			var conflict *config.ConflictError
+			if errors.As(err, &conflict) {
+				if reload := c.Config.Reload(); reload != nil {
+					return reload
+				}
+			}
 			return err
 		}
 		return savedError{err}
