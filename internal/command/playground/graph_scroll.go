@@ -436,11 +436,6 @@ func (m *Model) toggleGraphCard() {
 	}
 	m.graphExpanded[m.graphSel] = !m.graphExpanded[m.graphSel]
 	m.redrawGraphAnchored()
-	if m.graphExpanded[m.graphSel] {
-		m.status = "expanded " + m.graphSel
-	} else {
-		m.status = "collapsed " + m.graphSel
-	}
 }
 
 // redrawGraphAnchored renders the diagram again with the selected card's title
