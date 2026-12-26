@@ -284,13 +284,28 @@ func TestTheNextPlaygroundSaysWhatWasKeptAndReopensTheStore(t *testing.T) {
 		return nil
 	}
 	c := &Command{cli: &cli.CLI{}}
+	said, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := os.Stderr
+	os.Stderr = said
+	t.Cleanup(func() { os.Stderr = stderr })
 	for range 2 {
 		if err := c.runSandbox(context.Background(), false); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got[0].Notice != keptNotice(runtime.GOOS, kept) || got[1].Notice != "" {
+	if got[0].Notice != keptToast || got[1].Notice != "" {
 		t.Errorf("notices = %q, %q", got[0].Notice, got[1].Notice)
+	}
+	// Before the program takes the screen, and again once it gives it back.
+	out, err := os.ReadFile(said.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(out), keptNotice(runtime.GOOS, kept)); n != 2 {
+		t.Errorf("command printed %d times, want 2:\n%s", n, out)
 	}
 	if got[0].StoreName != "" || got[1].StoreName != "slack" || got[1].StoreID != "01X" {
 		t.Errorf("reopen = %q, then %q %q", got[0].StoreName, got[1].StoreID, got[1].StoreName)

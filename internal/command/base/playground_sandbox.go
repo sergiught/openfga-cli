@@ -49,10 +49,15 @@ func (c *Command) runSandbox(ctx context.Context, reset bool) error {
 		return err
 	}
 	opts := playground.SandboxOptions{Endpoint: sess.Endpoint(), Workspaces: sess.Workspaces()}
-	// Said here, where it stays in the scrollback, and again inside the program.
-	for _, p := range sandbox.TakeKept(path) {
-		opts.Notice = keptNotice(runtime.GOOS, p)
-		_, _ = fmt.Fprintln(os.Stderr, opts.Notice)
+	kept := sandbox.TakeKept(path)
+	sayKept := func() {
+		for _, p := range kept {
+			_, _ = fmt.Fprintln(os.Stderr, keptNotice(runtime.GOOS, p))
+		}
+	}
+	sayKept()
+	if len(kept) > 0 {
+		opts.Notice = keptToast
 	}
 	if !reset {
 		opts.StoreID, opts.StoreName = sandbox.LastStore(path)
@@ -62,6 +67,7 @@ func (c *Command) runSandbox(ctx context.Context, reset bool) error {
 	// A signal (SIGHUP included, handled in main) cancels ctx and stops the
 	// TUI, so finishSandbox still runs and removes the scratch copy.
 	runErr := runSandboxPlayground(ctx, c.cli, opts)
+	sayKept()
 	if openName != "" {
 		// Only a convenience: a note that cannot be written costs nothing else.
 		_ = sandbox.SetLastStore(path, openID, openName)
@@ -89,6 +95,10 @@ type sandboxSession interface {
 	Keep() (string, error)
 	Close() error
 }
+
+// keptToast is the notice inside the program: a toast cuts a long path short,
+// so the command itself is printed around the program.
+const keptToast = "Your last playground was kept. Quit to see how to open it."
 
 // keptNotice tells how to open a copy that was kept with nobody to ask.
 func keptNotice(goos, path string) string {
