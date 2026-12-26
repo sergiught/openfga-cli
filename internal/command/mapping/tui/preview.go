@@ -299,8 +299,15 @@ func (c *Preview) evaluationLines(w, rows int) string {
 		return style.Faint.Render(wrapText("tuples appear here as you add rules", w))
 	}
 	var out []string
-	guided := false
+	guided, asked := false, false
 	for _, d := range c.p.Diagnostics {
+		if say := c.s.held(d.Field, d.Message); say != "" {
+			if !asked {
+				out = append(out, style.Subtitle.Render(wrapText(say, w)))
+			}
+			asked = true
+			continue
+		}
 		if c.isGuidedDiagnostic(d) {
 			if !guided {
 				out = append(out, style.Subtitle.Render(wrapText(newRuleGuidance, w)))

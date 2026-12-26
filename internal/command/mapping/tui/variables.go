@@ -56,7 +56,7 @@ func (c *varList) Update(msg tea.Msg) (component, tea.Cmd) {
 		if r := c.s.rule(c.at.Rule); c.added && r != nil {
 			dropUntouched(c.s, &r.Variables, mapping.Variable{})
 		}
-		c.added = false
+		c.added, c.s.fresh = false, nil
 		c.sync()
 		return c, nil
 	case tea.KeyPressMsg:
@@ -79,6 +79,7 @@ func (c *varList) key(k tea.KeyPressMsg) tea.Cmd {
 			c.sync()
 			c.s.post(docChangedMsg{})
 			c.added = true
+			startFresh(c.s, Focus{Rule: c.at.Rule}, "variables", "Type a name, then an expression that reads the event.", varsOf(c.s, c.at.Rule), len(r.Variables)-1)
 			c.open(len(r.Variables) - 1)
 		}
 		return nil

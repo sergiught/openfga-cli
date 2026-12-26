@@ -97,7 +97,7 @@ func (c *filterList) Update(msg tea.Msg) (component, tea.Cmd) {
 		if r := c.s.rule(c.at.Rule); c.added != nil && r != nil {
 			dropUntouched(c.s, &r.Filters, *c.added)
 		}
-		c.added = nil
+		c.added, c.s.fresh = nil, nil
 		c.sync()
 		return c, nil
 	case tea.KeyPressMsg:
@@ -139,6 +139,12 @@ func (c *filterList) key(k tea.KeyPressMsg) tea.Cmd {
 		r.Filters = append(r.Filters, *c.added)
 		c.sync()
 		c.s.post(docChangedMsg{})
+		startFresh(c.s, Focus{Rule: c.at.Rule}, "tuple_filters", "Type the object type whose tuples this filter picks, such as document:", func() []mapping.TupleFilter {
+			if r := c.s.rule(c.at.Rule); r != nil {
+				return r.Filters
+			}
+			return nil
+		}, len(r.Filters)-1)
 		c.open(len(r.Filters) - 1)
 		return nil
 	case "enter":

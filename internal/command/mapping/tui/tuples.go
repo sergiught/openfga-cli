@@ -102,7 +102,7 @@ func (c *tupleList) Update(msg tea.Msg) (component, tea.Cmd) {
 		if ts := tuplesAt(c.s, c.at); c.added && ts != nil {
 			dropUntouched(c.s, ts, mapping.Tuple{})
 		}
-		c.added = false
+		c.added, c.s.fresh = false, nil
 		c.sync()
 		return c, nil
 	case tea.KeyPressMsg:
@@ -134,6 +134,12 @@ func (c *tupleList) key(k tea.KeyPressMsg) tea.Cmd {
 			c.sync()
 			c.s.post(docChangedMsg{})
 			c.added = true
+			startFresh(c.s, c.at, "tuples", "Type a user, a relation and an object.", func() []mapping.Tuple {
+				if ts := tuplesAt(c.s, c.at); ts != nil {
+					return *ts
+				}
+				return nil
+			}, len(*ts)-1)
 			c.open(len(*ts) - 1)
 		}
 		return nil

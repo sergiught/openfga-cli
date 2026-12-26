@@ -123,6 +123,8 @@ type Session struct {
 
 	posted []tea.Msg
 
+	fresh *freshItem
+
 	undo *deletion // the last delete, while it can be taken back
 }
 
