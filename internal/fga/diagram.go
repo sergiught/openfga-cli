@@ -27,6 +27,9 @@ func (g Graph) RenderDiagram() string {
 
 // DiagramOptions tunes how RenderDiagramWith draws the model.
 type DiagramOptions struct {
+	// Held draws the layout the cache has of this model, whatever else it was
+	// made for, while the one for these options is being made.
+	Held           bool
 	Expanded       map[string]bool // types whose rows show cost and resolutions; nil/empty = names only
 	Selected       string          // type whose border is highlighted; "" none
 	ViewportHeight int             // wrap cards taller than this; 0 = never wrap
@@ -140,7 +143,7 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 	}
 
 	var r *routedDiagram
-	if cache != nil && cache.matches(g, opts) {
+	if cache != nil && (cache.matches(g, opts) || opts.Held && cache.of(g)) {
 		r = cache.routed
 	} else {
 		made := g.PrepareDiagram(opts)()
@@ -191,8 +194,26 @@ func (g Graph) RenderDiagramCached(cache *DiagramCache, opts DiagramOptions) (st
 // cardSpan is where one card was drawn on the canvas.
 type cardSpan struct{ k, x, y, w, h int }
 
+// of reports whether dc has a diagram of this model.
+func (dc *DiagramCache) of(g Graph) bool {
+	return dc.routed != nil && len(dc.types) == len(g.Types) && &dc.types[0] == &g.Types[0]
+}
+
+// HeldView reports whether dc has any layout of this model in the cost view,
+// or else in the diagram.
+func (g Graph) HeldView(dc *DiagramCache, cost bool) bool {
+	if cost {
+		w := dc.weighted.types
+		return len(w) == len(g.Types) && len(w) > 0 && &w[0] == &g.Types[0]
+	}
+	return dc.of(g)
+}
+
+// HeldWeighted is the cost view as dc last drew it.
+func (dc *DiagramCache) HeldWeighted() string { return dc.weighted.out }
+
 func (dc *DiagramCache) matches(g Graph, opts DiagramOptions) bool {
-	if dc.routed == nil || len(dc.types) != len(g.Types) || &dc.types[0] != &g.Types[0] || dc.height != opts.ViewportHeight || dc.width != opts.Width || dc.focus != focusOf(opts) || dc.theme != style.Active.Name || dc.light != style.IsLight() {
+	if !dc.of(g) || dc.height != opts.ViewportHeight || dc.width != opts.Width || dc.focus != focusOf(opts) || dc.theme != style.Active.Name || dc.light != style.IsLight() {
 		return false
 	}
 	for _, t := range g.Types {

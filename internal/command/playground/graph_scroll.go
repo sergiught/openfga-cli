@@ -57,7 +57,7 @@ func (m *Model) graphAnimating() bool {
 // diagram (default) or the weighted graph (toggled with `v`). The diagram path
 // records card bounds for selection.
 func (m *Model) renderGraph() string {
-	m.graphDetailRows = 0
+	m.graphDetailRows, m.graphWant = 0, nil
 	if m.graphStale {
 		m.graphBounds = nil
 		header := ""
@@ -68,12 +68,17 @@ func (m *Model) renderGraph() string {
 	}
 	if m.graphView == 1 {
 		m.graphBounds = nil
+		if opts := m.graphOpts(); m.deferLayout(opts) {
+			return m.pinGraphHeader(m.graphCache.HeldWeighted())
+		}
 		return m.pinGraphHeader(m.graph.RenderWeightedCached(m.graphCache))
 	}
 	// The legend goes up first: its height is the layout's to know, and it
 	// does not depend on the layout.
 	m.pinGraphHeader(m.graph.DiagramHeader(m.graphOpts()) + "\n\n")
-	out, bounds := m.graph.RenderDiagramCached(m.graphCache, m.graphOpts())
+	opts := m.graphOpts()
+	opts.Held = m.deferLayout(opts)
+	out, bounds := m.graph.RenderDiagramCached(m.graphCache, opts)
 	m.graphBounds = bounds
 	body := m.pinGraphHeader(out)
 	m.fitGraphDetail()
@@ -82,6 +87,17 @@ func (m *Model) renderGraph() string {
 		m.graphBounds[i].Y += pad
 	}
 	return strings.Repeat("\n", pad) + body
+}
+
+// deferLayout reports whether a large model has to keep its old picture while
+// the layout for opts is made off the loop, and notes that it is wanted.
+func (m *Model) deferLayout(opts fga.DiagramOptions) bool {
+	cost := m.graphView == 1
+	if len(m.graph.Types) <= graphOffLoop || !m.graph.HeldView(m.graphCache, cost) || m.graph.Holds(m.graphCache, cost, opts) {
+		return false
+	}
+	m.graphWant = &opts
+	return true
 }
 
 // graphLead is the blank rows above the diagram: one shorter than its room sits
@@ -415,13 +431,24 @@ func (m *Model) toggleGraphCard() {
 	if !m.hasRelations(m.graphSel) {
 		return
 	}
-	old, _ := m.cardBounds(m.graphSel)
-	// The screen row counts the pinned legend above the viewport.
-	row := m.graphHeaderHeight() + old.Y - m.graphVP.YOffset()
 	if m.graphExpanded == nil {
 		m.graphExpanded = map[string]bool{}
 	}
 	m.graphExpanded[m.graphSel] = !m.graphExpanded[m.graphSel]
+	m.redrawGraphAnchored()
+	if m.graphExpanded[m.graphSel] {
+		m.status = "expanded " + m.graphSel
+	} else {
+		m.status = "collapsed " + m.graphSel
+	}
+}
+
+// redrawGraphAnchored renders the diagram again with the selected card's title
+// on the screen row it is on now.
+func (m *Model) redrawGraphAnchored() {
+	old, _ := m.cardBounds(m.graphSel)
+	// The screen row counts the pinned legend above the viewport.
+	row := m.graphHeaderHeight() + old.Y - m.graphVP.YOffset()
 	body := m.renderGraph()
 	if b, ok := m.cardBounds(m.graphSel); ok {
 		m.graphTop = row - (b.Y - m.graphLead())

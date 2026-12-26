@@ -1,10 +1,13 @@
 package playground
 
 import (
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 // graphOffLoop is the most types laid out while the screen waits; a larger
@@ -18,6 +21,8 @@ type layoutKey struct {
 	view, w, h int
 	theme      string
 	light      bool
+	// The open cards, and the type whose lines alone are drawn.
+	open, focus string
 }
 
 type graphLaidMsg struct {
@@ -34,11 +39,23 @@ func (m *Model) staleGraph() {
 	m.resetGraphScroll()
 }
 
-// showGraph lays out a stale graph that is on show: here for a small model, in
-// a command for a large one.
+// showGraph lays out a graph on show that has no layout for what it should
+// look like: here for a small model, in a command for a large one.
 func (m *Model) showGraph() tea.Cmd {
-	if !m.graphStale || m.section != secModel || m.graphVP.Width() == 0 || len(m.graph.Types) == 0 {
+	if m.section != secModel || m.graphVP.Width() == 0 || len(m.graph.Types) == 0 {
 		return nil
+	}
+	if !m.graphStale {
+		// renderGraph drew a large model's old layout and left word of the one
+		// it wants.
+		if m.graphWant == nil {
+			return nil
+		}
+		lay := m.layoutCmd(*m.graphWant)
+		if lay == nil {
+			return nil
+		}
+		return tea.Batch(lay, m.toasts.PushKeyed("graph-layout", toast.Info, "Laying out the graph…"))
 	}
 	// The placeholder stands under the diagram's legend, whose rows the layout
 	// must not count on.
@@ -47,7 +64,12 @@ func (m *Model) showGraph() tea.Cmd {
 		m.layOut()
 		return nil
 	}
-	key := m.layoutKey()
+	return m.layoutCmd(m.graphOpts())
+}
+
+// layoutCmd makes the layout for opts, unless it is already being made.
+func (m *Model) layoutCmd(opts fga.DiagramOptions) tea.Cmd {
+	key := m.layoutKey(opts)
 	if m.graphLaying == key {
 		return nil
 	}
@@ -57,27 +79,57 @@ func (m *Model) showGraph() tea.Cmd {
 	if m.graphView == 1 {
 		lay = m.graph.PrepareWeighted()
 	} else {
-		lay = m.graph.PrepareDiagram(m.graphOpts())
+		lay = m.graph.PrepareDiagram(opts)
 	}
 	return func() tea.Msg { return graphLaidMsg{key: key, cache: lay()} }
 }
 
-func (m *Model) layoutKey() layoutKey {
-	w, _ := m.sh.MainSize()
-	return layoutKey{types: &m.graph.Types[0], view: m.graphView, w: w, h: m.graphBodyHeight(), theme: style.Active.Name, light: style.IsLight()}
+func (m *Model) layoutKey(opts fga.DiagramOptions) layoutKey {
+	key := layoutKey{types: &m.graph.Types[0], view: m.graphView, theme: style.Active.Name, light: style.IsLight()}
+	if m.graphView == 1 {
+		// The cost view is the same in any pane.
+		return key
+	}
+	key.w, key.h = opts.Width, opts.ViewportHeight
+	var open strings.Builder
+	for _, t := range m.graph.Types {
+		if opts.Expanded[t.Name] {
+			open.WriteString(t.Name + " ")
+		}
+	}
+	key.open = open.String()
+	if opts.FocusEdges {
+		key.focus = opts.Selected
+	}
+	return key
 }
 
-// graphLaid takes a layout made off the loop, unless the model, the view or the
-// pane changed meanwhile; showGraph then starts another.
+// graphLaid takes a layout made off the loop, unless what it was made for has
+// been left meanwhile; showGraph then starts another.
 func (m *Model) graphLaid(msg graphLaidMsg) {
 	if m.graphLaying == msg.key {
 		m.graphLaying = layoutKey{}
 	}
-	if !m.graphStale || len(m.graph.Types) == 0 || msg.key != m.layoutKey() {
+	if len(m.graph.Types) == 0 {
 		return
 	}
-	m.graphCache.Take(msg.cache)
-	m.layOut()
+	switch {
+	case m.graphStale:
+		if msg.key != m.layoutKey(m.graphOpts()) {
+			return
+		}
+		m.graphCache.Take(msg.cache)
+		m.layOut()
+	case m.graphWant != nil:
+		if msg.key != m.layoutKey(*m.graphWant) {
+			return
+		}
+		m.graphCache.Take(msg.cache)
+		m.redrawGraphAnchored()
+		if b, ok := m.cardBounds(m.graphSel); ok {
+			m.revealGraphColumns(b)
+		}
+	}
 }
 
 // layOut draws the stale graph, from the cache when that holds its layout.
