@@ -664,9 +664,15 @@ func changeAssertionCmd(ctx context.Context, cl *openfga.Client, origin mutation
 	}
 }
 
-var (
-	errEditGone   = errors.New("this assertion was changed or deleted on the server; nothing saved.")
-	errDeleteGone = errors.New("this assertion was changed or deleted on the server; nothing deleted.")
+// goneError is a sentence shown as it is: the entry a write was for is not on
+// the server any more.
+type goneError string
+
+func (e goneError) Error() string { return string(e) }
+
+const (
+	errEditGone   goneError = "This assertion was changed or deleted on the server; nothing saved."
+	errDeleteGone goneError = "This assertion was changed or deleted on the server; nothing deleted."
 )
 
 // saveAsNew follows errEditGone where the form is still open.
