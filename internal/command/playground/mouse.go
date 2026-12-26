@@ -266,6 +266,10 @@ func (m Model) pressRow(name string, h hit.Hit) (tea.Model, tea.Cmd) {
 		if pressed == list.PressMoved {
 			return m, nil
 		}
+		// There enter puts the panel away again, and a press only shows.
+		if (m.section == secTuples || m.section == secChanges) && !m.splitNarrow() && m.panelShown() {
+			return m, nil
+		}
 	}
 	return m.sendKey("enter")
 }
