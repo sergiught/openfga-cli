@@ -153,7 +153,12 @@ func dispFromRes(n *ResNode, parent, user string, onPath, denial, subtracted boo
 		}
 	case n.Computed != "":
 		if len(n.Children) == 0 {
-			d.rows = append(d.rows, relationLine(n.Computed))
+			line := relationLine(n.Computed)
+			// Under the box's own name, a word says how the two are related.
+			if head != nil {
+				line = append(words("through "), line...)
+			}
+			d.rows = append(d.rows, line)
 			return d
 		}
 		kid := dispFromRes(n.Children[0], n.Name, user, onPath, denial, subtracted)

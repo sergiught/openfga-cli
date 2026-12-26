@@ -246,3 +246,9 @@ func TestTheGrantingPathNamesNoUnopenedParent(t *testing.T) {
 		t.Errorf("names another parent:\n%s", out)
 	}
 }
+
+func TestAnUnopenedReferenceIsJoinedToItsBox(t *testing.T) {
+	leaf := &ResNode{Name: doc + "#viewer", Computed: doc + "#owner"}
+	out := shown(&ResNode{Name: doc + "#editor", Computed: doc + "#viewer", Children: []*ResNode{leaf}})
+	wantAll(t, out, "viewer of "+doc, "through owner of "+doc)
+}
