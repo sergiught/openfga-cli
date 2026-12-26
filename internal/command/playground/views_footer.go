@@ -115,6 +115,10 @@ func (m Model) statusKeys() []string {
 		why, save, write := "ctrl+w why", saveHint, writeHint
 		if !m.caretDrawn() {
 			why, save, write = "w why", "a save assertion", writeKeyHint
+			if m.queryWhyReady() {
+				// Ahead of what a narrow row can do without.
+				keys = slices.Insert(keys, len(keys)-1, why)
+			}
 			keys = append(keys, "space toggle", "1–9 sections")
 		}
 		if m.caretDrawn() && m.untouched() {
@@ -126,7 +130,7 @@ func (m Model) statusKeys() []string {
 			}
 			keys = append(slices.Insert(keys, at, "1–9 sections"), "? help")
 		}
-		if m.queryWhyReady() {
+		if m.caretDrawn() && m.queryWhyReady() {
 			keys = append(keys, why)
 		}
 		if !m.answers.buttons && slices.ContainsFunc(m.checkButtons(), func(b widget.Button) bool { return b.ID == "do:action:"+saveAction }) {

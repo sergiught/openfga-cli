@@ -178,3 +178,11 @@ func TestTypingNeverReplacesWhatWasNotAsked(t *testing.T) {
 	failed.dropAnswers()
 	assert.Equal(t, "user:anneu", press(t, failed, "u").qform.Values()[0])
 }
+
+func TestWhyIsNamedOnTheContextSwitchInANarrowRow(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {60, 16}} {
+		m := onSwitch(t, atRest(t, size[0], size[1], "check"))
+		rows := strings.Split(plainView(m), "\n")
+		assert.Contains(t, rows[len(rows)-1], "w why", "%v", size)
+	}
+}
