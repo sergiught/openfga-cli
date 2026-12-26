@@ -471,11 +471,11 @@ func TestHelpAt41x10ShowsBindingsAndPagesByScreen(t *testing.T) {
 }
 
 func TestHelpFooterHidesScrollWhenItFits(t *testing.T) {
-	m := helpModel(148, 39, secProfiles)
+	m := helpModel(148, 60, secProfiles)
 	m.helpOpen = true
 	_ = m.viewString()
 	if got := m.helpFooterText(); strings.Contains(got, "scroll") {
-		t.Fatalf("help fits at 148x39 but the footer offers scrolling: %q", got)
+		t.Fatalf("help fits at 148x60 but the footer offers scrolling: %q", got)
 	}
 	m = helpModel(41, 10, secTuples)
 	m.helpOpen = true

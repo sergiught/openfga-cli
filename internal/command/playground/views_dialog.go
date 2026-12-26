@@ -180,7 +180,8 @@ func (m Model) helpBody() string {
 		idea = lipgloss.NewStyle().Width(width).Render(idea)
 	}
 	body := style.Faint.Render(strings.ToUpper(sectionNames[m.section])) + "\n" + idea + "\n\n" + render(section) + modes +
-		"\n\n" + style.Faint.Render("GLOBAL") + "\n" + globalRows
+		"\n\n" + style.Faint.Render("GLOBAL") + "\n" + globalRows +
+		"\n\n" + style.Faint.Render("WORDS") + "\n" + render(helpWords) + "\n" + helpMore
 	if m.sh != nil {
 		body += "\n\n" + m.sh.VersionsHelp()
 	}

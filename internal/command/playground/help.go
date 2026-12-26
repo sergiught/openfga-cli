@@ -49,3 +49,19 @@ var sectionIdeas = [...]string{
 	secAPILogs: "These are the requests this program sent to the server, each with the reply it got. " +
 		"Use them to see what happened behind a screen, or to copy one as a curl command.",
 }
+
+// helpWords are OpenFGA's words, each with the one meaning the program gives it.
+var helpWords = [][2]string{
+	{"store", "one application's own space on the server"},
+	{"model", "the rules: which relations each type has"},
+	{"type", "a kind of thing, such as user, team or document"},
+	{"relation", "a way a user can be linked to an object, such as viewer"},
+	{"tuple", "one fact: a user has a relation to an object"},
+	{"user", "who has the relation: user:anne, a userset, or user:* for every user"},
+	{"object", "the thing the relation is on, such as document:roadmap"},
+	{"userset", "a group named by a relation: team:eng#member is everyone who is a member of team eng"},
+	{"condition", "a test from the model on a tuple, which counts only while the test holds"},
+	{"assertion", "a check with the answer you expect"},
+}
+
+const helpMore = "Look a word up: ofga docs search <word>"

@@ -44,3 +44,32 @@ func TestHelpOpensWithTheIdeaOfTheView(t *testing.T) {
 		}
 	}
 }
+
+// The words of OpenFGA are one line each, in every section, and the help says
+// where to read more.
+func TestHelpExplainsTheWords(t *testing.T) {
+	for sec := range section(len(sectionNames)) {
+		help := unwrapped(helpModel(110, 32, sec).helpBody())
+		_, words, ok := strings.Cut(help, "WORDS ")
+		if !assert.True(t, ok, "%s:\n%s", sectionNames[sec], help) {
+			continue
+		}
+		words, _, _ = strings.Cut(words, "VERSIONS")
+		for _, w := range []string{
+			"store one application's own space",
+			"model the rules",
+			"type a kind of thing",
+			"relation a way a user can be linked to an object",
+			"tuple one fact",
+			"user who has the relation",
+			"object the thing",
+			"userset ",
+			"team:eng#member is everyone who is a member of team eng",
+			"condition ",
+			"assertion a check with the answer you expect",
+			"ofga docs search <word>",
+		} {
+			assert.Contains(t, words, w, sectionNames[sec])
+		}
+	}
+}
