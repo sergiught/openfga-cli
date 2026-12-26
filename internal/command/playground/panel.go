@@ -316,6 +316,13 @@ func (m Model) panelKey(key string) (tea.Model, tea.Cmd, bool) {
 		return m, nil, false
 	}
 	if rows, ok := m.panelScrollKey(key); ok {
+		// With all of the panel in view, up and down step through the list, as
+		// in a narrow window. The review has no list beside its panel.
+		if (rows == 1 || rows == -1) && m.section != secModel {
+			if p := m.sidePanel(); p != nil && m.sh.PanelMaxScroll(p) == 0 {
+				return m, nil, false
+			}
+		}
 		m.scrollPanel(rows)
 		return handled(m, nil)
 	}

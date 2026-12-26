@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/configtest"
 )
@@ -31,4 +32,36 @@ func TestAFocusedPanelNamesTheWayBack(t *testing.T) {
 				"%s %v: one esc", sectionNames[sec], size)
 		}
 	}
+}
+
+// list beside it, as in a narrow window.
+func TestArrowsMoveTheListBesideAPanelThatCannotScroll(t *testing.T) {
+	for _, keys := range [][2]string{{"down", "up"}, {"j", "k"}} {
+		m := press(t, narrowTuplesModel(t, 150), "tab")
+		first, _ := m.selectedTuple()
+		require.True(t, m.panelFocused())
+		require.Zero(t, m.sh.PanelMaxScroll(m.sidePanel()), "setup: all of the panel in view")
+
+		m = press(t, m, keys[0])
+		second, _ := m.selectedTuple()
+		assert.NotEqual(t, first, second, "%s moves the list", keys[0])
+		assert.True(t, m.panelFocused(), "%s leaves the keys where they are", keys[0])
+		m = press(t, m, keys[1])
+		back, _ := m.selectedTuple()
+		assert.Equal(t, first, back, "%s moves it back", keys[1])
+	}
+}
+
+// A panel that does scroll keeps the arrows.
+func TestArrowsScrollAPanelThatCan(t *testing.T) {
+	m := narrowTuplesModel(t, 150)
+	m = press(t, sized(t, m, 150, 11), "tab")
+	require.True(t, m.panelFocused())
+	require.Positive(t, m.sh.PanelMaxScroll(m.sidePanel()), "setup: more than the panel shows")
+
+	first, _ := m.selectedTuple()
+	m = press(t, m, "down")
+	after, _ := m.selectedTuple()
+	assert.Equal(t, first, after)
+	assert.Equal(t, 1, m.panelOff)
 }
