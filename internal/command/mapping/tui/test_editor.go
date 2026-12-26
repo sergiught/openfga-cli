@@ -8,6 +8,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -554,7 +555,7 @@ func (c *expectForm) commit() {
 		if t.Context == nil {
 			t.Context = map[string]any{}
 		}
-		t.Context[e.Key] = e.Template
+		t.Context[e.Key] = contextValue(c.was.Context[e.Key], e.Template)
 	}
 	tc := &c.s.Doc.Tests[c.idx]
 	if c.edit < 0 || c.edit >= len(tc.ExpectTuples) {
@@ -562,15 +563,44 @@ func (c *expectForm) commit() {
 		c.s.post(docChangedMsg{})
 		return
 	}
-	// The line holds text: a context nobody touched keeps its numbers and flags.
-	if v(expectContext) == expectedContext(c.was.Context) {
-		t.Context = c.was.Context
-	}
 	if reflect.DeepEqual(t, c.was) {
 		return
 	}
 	tc.ExpectTuples[c.edit] = t
 	c.s.post(docChangedMsg{})
+}
+
+// contextValue is text as the value of a context key that held was. The line
+// holds only text, so a value that still reads as it did is kept whole, and an
+// edited number or flag stays one while the text still reads as one.
+func contextValue(was any, text string) any {
+	if was == nil {
+		return text
+	}
+	if text == fmt.Sprint(was) {
+		return was
+	}
+	kind := reflect.TypeOf(was)
+	var (
+		v   any
+		err error
+	)
+	switch {
+	case kind.Kind() == reflect.Bool:
+		v, err = strconv.ParseBool(text)
+	case reflect.ValueOf(was).CanInt():
+		v, err = strconv.ParseInt(text, 10, 64)
+	case reflect.ValueOf(was).CanUint():
+		v, err = strconv.ParseUint(text, 10, 64)
+	case reflect.ValueOf(was).CanFloat():
+		v, err = strconv.ParseFloat(text, 64)
+	default:
+		return text
+	}
+	if err != nil {
+		return text
+	}
+	return reflect.ValueOf(v).Convert(kind).Interface()
 }
 
 func (c *expectForm) shownForm() *field.Form { return c.form }
