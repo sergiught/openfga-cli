@@ -529,3 +529,15 @@ func TestMarkDirtyOutlivesPuttingTextBack(t *testing.T) {
 }
 
 func vNever(string) error { return errors.New("no") }
+
+func TestAPressOnALoneCompletionsNoteTakesIt(t *testing.T) {
+	f := named(New("Relation", ""))
+	f.SetSuggestions(0, []string{"writer", "reader"})
+	f.SetSuggestionNotes(0, map[string]string{"writer": "repo"})
+	for _, r := range "wri" {
+		f.Update(key(string(r)))
+	}
+	x, y := cellOf(t, f, "repo")
+	press(t, f, x+1, y)
+	assert.Equal(t, "writer", f.Values()[0])
+}

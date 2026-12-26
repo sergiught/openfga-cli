@@ -482,6 +482,10 @@ func (f *Field) matchesLine(width int) string {
 			}
 		}
 	}
+	// A lone candidate has the line to itself, so its note takes it too.
+	if len(matches) == 1 {
+		return f.mark(0, b.String())
+	}
 	return b.String()
 }
 
