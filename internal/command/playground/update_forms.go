@@ -2,6 +2,7 @@ package playground
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -686,6 +687,11 @@ func (m *Model) sendQuery(mode string, vals [3]string, relations []string, qctx 
 		m.cancelWhy()
 	}
 	m.queryPendingGen = m.queryGen
+	// Its own context, so that esc can stop it; list-relations asks once per
+	// relation, the other modes once.
+	m.queryStop()
+	m.queryReq, m.queryCancel = context.WithCancel(m.reqCtx)
+	m.querySince, m.queryPendingOne = m.clock.Now(), mode != "list-relations"
 	m.status = "running " + mode + "…"
 	return m.queryCmd(mode, vals, relations, qctx, m.queryGen)
 }
@@ -760,8 +766,12 @@ func (m Model) fillAndSend(mode string, values [3]string, qctx queryCtx) (tea.Mo
 // relations are the ones list-relations tests.
 func (m Model) queryCmd(mode string, vals [3]string, relations []string, qctx queryCtx, gen int) tea.Cmd {
 	user, relation, object := queryParts(mode, vals)
+	ctx := m.queryReq
+	if ctx == nil {
+		ctx = m.reqCtx
+	}
 	// The log marks the requests with gen, so that the answer can find them.
-	ctx := apilog.WithTag(m.reqCtx, gen)
+	ctx = apilog.WithTag(ctx, gen)
 	switch mode {
 	case "check":
 		return checkCmd(ctx, m.client, m.storeID, m.modelID, user, relation, object, qctx, gen)

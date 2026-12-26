@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 // slowAfter is how long a load runs before the screen says how long it has.
@@ -42,14 +44,21 @@ func (m Model) ctxFor(sec section) context.Context {
 	return m.reqCtx
 }
 
-// waited is how long the open section's load has been out, 0 while that is not
-// worth saying.
+// waited is how long the open section's load, or its question, has been out, 0
+// while that is not worth saying.
 func (m Model) waited() time.Duration {
 	sec := m.section
-	if sec < secStores || sec > secAssertions || m.loadSince[sec].IsZero() || !m.sectionLoading(sec) {
+	var since time.Time
+	switch {
+	case sec == secQuery && m.queryPendingGen != 0:
+		since = m.querySince
+	case sec >= secStores && sec <= secAssertions && m.sectionLoading(sec):
+		since = m.loadSince[sec]
+	}
+	if since.IsZero() {
 		return 0
 	}
-	if d := m.clock.Now().Sub(m.loadSince[sec]); d >= slowAfter {
+	if d := m.clock.Now().Sub(since); d >= slowAfter {
 		return d
 	}
 	return 0
@@ -64,39 +73,59 @@ func (m Model) oneRequest() bool {
 		return m.modelID == ""
 	case secAssertions:
 		return m.assertAsked != ""
+	case secQuery:
+		return m.queryPendingOne
 	}
 	return false
 }
 
-// escStops reports that esc would stop the open section's load: it is slow, the
-// loading line is what stands there, and nothing nearer wants the key.
-func (m Model) escStops() bool {
-	if m.waited() == 0 {
-		return false
+// queryStop cancels the question that is out.
+func (m Model) queryStop() {
+	if m.queryCancel != nil {
+		m.queryCancel()
 	}
-	var rows int
+}
+
+// shownRows is how much the open section already shows while it loads.
+func (m Model) shownRows() int {
 	switch m.section {
 	case secStores:
-		rows = len(m.stores)
+		return len(m.stores)
 	case secModel:
-		rows = len(m.graph.Types)
+		return len(m.graph.Types)
 	case secTuples:
-		rows = len(m.tuples)
+		return len(m.tuples)
 	case secChanges:
-		rows = len(m.changes)
+		return len(m.changes)
 	case secAssertions:
-		rows = len(m.assertions)
+		return len(m.assertions)
+	}
+	return 0
+}
+
+// escStops reports that esc would stop what the open section waits for: it is
+// slow and nothing nearer wants the key.
+func (m Model) escStops() bool {
+	if m.waited() == 0 || m.section == secQuery && (m.editing || m.showRes || m.historyPicking) {
+		return false
 	}
 	lst := m.activeList()
 	picking := m.section == secModel && m.modelPicking
 	filtering := lst != nil && (lst.SettingFilter() || lst.FilterApplied())
-	return rows == 0 && !m.dialogOpen() && !m.helpOpen && m.pal == nil && !m.editorOpen &&
+	return !m.dialogOpen() && !m.helpOpen && m.pal == nil && !m.editorOpen &&
 		!picking && !filtering && !m.panelFocused() && !m.detailShown() && m.sh.SidebarShown() != shell.SidebarOver
 }
 
-// stopWaiting cancels the open section's load.
-func (m *Model) stopWaiting() {
+// stopWaiting cancels what the open section waits for. What it already shows
+// stays.
+func (m *Model) stopWaiting() tea.Cmd {
 	sec := m.section
+	if sec == secQuery {
+		m.queryStop()
+		m.setQueryError("You stopped waiting")
+		m.status = ""
+		return nil
+	}
 	if m.loadStop[sec] != nil {
 		m.loadStop[sec]()
 	}
@@ -117,7 +146,11 @@ func (m *Model) stopWaiting() {
 		m.assertAsked = ""
 	}
 	m.loadingGen[sec] = 0
+	if m.shownRows() > 0 {
+		return m.toasts.Push(toast.Info, "You stopped waiting")
+	}
 	m.loadErr[sec] = errStopped
+	return nil
 }
 
 // waiting reports that sec shows its loading line: something is loading, and it
@@ -133,13 +166,28 @@ func (m Model) sectionLoadingLine(words string, w int) string {
 	if d == 0 || !m.rateLimitedUntil.IsZero() {
 		return line
 	}
-	since := fmt.Sprintf("waiting %d s", int(d/time.Second))
-	if limit := m.cli.RequestTimeout; limit > d && m.oneRequest() {
-		since += fmt.Sprintf(", gives up at %d s", int(limit/time.Second))
-	}
-	line += "\n" + ansi.Wrap(since, max(w, 1), "")
+	line += "\n" + ansi.Wrap(m.waitText(d), max(w, 1), "")
 	if m.escStops() {
 		line += "\n" + ansi.Wrap("esc stops it", max(w, 1), "")
 	}
 	return line
+}
+
+// waitText is how long it has been, and when it gives up where that is known.
+func (m Model) waitText(d time.Duration) string {
+	text := fmt.Sprintf("waiting %d s", int(d/time.Second))
+	if limit := m.cli.RequestTimeout; limit > d && m.oneRequest() {
+		text += fmt.Sprintf(", gives up at %d s", int(limit/time.Second))
+	}
+	return text
+}
+
+// waitNote is the status row's word for a slow load over rows, which have no
+// room for a loading line.
+func (m Model) waitNote() string {
+	d := m.waited()
+	if d == 0 || m.shownRows() == 0 || !m.rateLimitedUntil.IsZero() {
+		return ""
+	}
+	return fmt.Sprintf("waiting %d s", int(d/time.Second))
 }

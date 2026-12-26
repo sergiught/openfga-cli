@@ -1797,8 +1797,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		return m, nil
 	}
 	if key == "esc" && m.escStops() {
-		m.stopWaiting()
-		return m, nil
+		cmd := m.stopWaiting()
+		return m, cmd
 	}
 	if m.focus == shell.FocusSidebar {
 		return m.handleSidebarKey(key)

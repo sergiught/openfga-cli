@@ -153,6 +153,14 @@ func (m Model) hintOf(key string) string {
 
 // sectionKeys are the hints of a section at rest: its actions, and the way out.
 func (m Model) sectionKeys() []string {
+	keys := m.restKeys()
+	if m.shownRows() > 0 && m.escStops() {
+		keys = append([]string{"esc stop"}, keys...)
+	}
+	return keys
+}
+
+func (m Model) restKeys() []string {
 	switch {
 	case m.focus == shell.FocusSidebar && m.modeOwnsKeyboard():
 		return []string{"↑↓ move", "↵ open", "1–9 jump", "ctrl+k palette", "q quit"}

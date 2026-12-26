@@ -117,3 +117,74 @@ func TestOnlyALoadOfOneRequestSaysWhenItGivesUp(t *testing.T) {
 		})
 	}
 }
+
+// A reload over rows says so in the footer, and the rows stay as they are.
+func TestASlowReloadOverRowsSaysSoAndEscKeepsTheRows(t *testing.T) {
+	s := newLoadServer(t)
+	m := reload(t, s.model(t, 110, 32), secTuples)
+	now := time.Now()
+	m.clock.SetNow(func() time.Time { return now })
+	body := bodyText(m)
+	tm, _ := m.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	m = tm.(Model)
+	ctx := m.ctxFor(secTuples)
+	if got := screenText(m); strings.Contains(got, "waiting") || strings.Contains(got, "esc stop") {
+		t.Errorf("a reload just started: %s", got)
+	}
+	now = now.Add(8 * time.Second)
+	for _, want := range []string{"waiting 8 s", "esc stop", "roadmap"} {
+		if got := screenText(m); !strings.Contains(got, want) {
+			t.Errorf("want %q in: %s", want, got)
+		}
+	}
+	if got := bodyText(m); got != body {
+		t.Errorf("the list changed: %s", got)
+	}
+	tm, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m = tm.(Model)
+	if ctx.Err() == nil || m.sectionLoading(secTuples) {
+		t.Error("the request goes on")
+	}
+	if got := bodyText(m); got != body {
+		t.Errorf("after esc: %s", got)
+	}
+	if got := screenText(m); strings.Contains(got, "waiting 8 s") || !strings.Contains(got, "You stopped waiting") {
+		t.Errorf("after esc: %s", got)
+	}
+}
+
+func TestASlowCheckSaysHowLongItWaitsAndEscStopsIt(t *testing.T) {
+	s := newLoadServer(t)
+	m := s.model(t, 110, 32)
+	now := time.Now()
+	m.clock.SetNow(func() time.Time { return now })
+	m.cli.RequestTimeout = 30 * time.Second
+	nm, _ := m.gotoSection(secQuery)
+	m = nm.(Model)
+	send := m.sendQuery("check", [3]string{"user:anne", "owner", "document:roadmap"}, nil, queryCtx{})
+	now = now.Add(8 * time.Second)
+	for _, want := range []string{"asking…", "waiting 8 s, gives up at 30 s", "esc stops it"} {
+		if got := screenText(m); !strings.Contains(got, want) {
+			t.Errorf("want %q in: %s", want, got)
+		}
+	}
+	tm, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m = tm.(Model)
+	if m.queryPendingGen != 0 {
+		t.Error("still asking")
+	}
+	// The command sees its context cancelled, and its answer changes nothing.
+	answer := send().(queryResultMsg)
+	if !staleCancel(answer.err) {
+		t.Errorf("the request goes on: %v", answer.err)
+	}
+	tm, _ = m.Update(answer)
+	if got := screenText(tm.(Model)); !strings.Contains(got, "You stopped waiting") {
+		t.Errorf("after esc: %s", got)
+	}
+}
+
+// screenText is everything drawn, as one line of words.
+func screenText(m Model) string {
+	return strings.Join(strings.Fields(ansi.Strip(m.View().Content)), " ")
+}

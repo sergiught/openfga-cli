@@ -359,7 +359,7 @@ func (m Model) answerBody(w, rows int, onForm bool) []string {
 	var s string
 	switch r := m.result; {
 	case m.queryPendingGen != 0:
-		s = m.loadingLine("asking…", w)
+		s = m.sectionLoadingLine("asking…", w)
 	case m.answersDropped && !m.hasResult:
 		s = droppedAnswerNote(w)
 	case !m.resultShown() && m.knownNoModel():

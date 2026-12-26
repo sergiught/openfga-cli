@@ -114,6 +114,9 @@ func (m Model) viewString() string {
 			st.Left = m.rateWords()
 		}
 	}
+	if st.Left == "" {
+		st.Left = m.waitNote()
+	}
 	m.sh.SetTop("", "", m.headingCount())
 	m.sh.SetMainShortMeta(m.shortCounts()...)
 	m.sh.SetActions(acts)

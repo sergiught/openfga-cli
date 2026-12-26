@@ -422,10 +422,16 @@ type Model struct {
 	pendingTupleSelect     string
 	pendingAssertionSelect string
 	queryPendingGen        int
-	storeCreateGen         int
-	storeDeleteGen         int
-	modelApplyGen          int
-	tupleMutationGen       int
+	// queryReq is the question out, querySince when it was sent and
+	// queryPendingOne that it is a single request.
+	queryReq         context.Context
+	queryCancel      context.CancelFunc
+	querySince       time.Time
+	queryPendingOne  bool
+	storeCreateGen   int
+	storeDeleteGen   int
+	modelApplyGen    int
+	tupleMutationGen int
 	// tupleDraft is what the user submitted in the Write Tuple form, and
 	// tupleDraftSection the section they were in: a failed write reopens the
 	// form with these, unless they have moved on.
