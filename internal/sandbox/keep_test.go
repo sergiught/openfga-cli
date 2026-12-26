@@ -74,7 +74,7 @@ func TestAKeepThatFailsLeavesTheScratchCopy(t *testing.T) {
 	if _, err := os.Stat(s.scratchDB); err != nil {
 		t.Fatalf("scratch removed: %v", err)
 	}
-	removeDead(filepath.Dir(s.scratch), filepath.Join(t.TempDir(), "p.db"))
+	removeDead(filepath.Dir(s.scratch))
 	if _, err := os.Stat(s.scratchDB); err != nil {
 		t.Fatalf("the cleaning removed a kept copy: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestAKeepThatFailsIsSaidAtTheNextStart(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	removeDead(filepath.Dir(s.scratch), saved)
+	removeDead(filepath.Dir(s.scratch))
 	if got := TakeKept(saved); len(got) != 1 || got[0] != s.scratchDB {
 		t.Fatalf("TakeKept = %q, want %q", got, s.scratchDB)
 	}

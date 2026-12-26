@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 
@@ -22,13 +23,19 @@ type dirtyDatastore struct {
 	// marker is made by the first change, before that write returns, so a later
 	// run knows that a killed session's database holds work. Empty while seeding.
 	marker string
-	mark   sync.Once
+	// saved is the session's save path, written into the marker.
+	saved string
+	mark  sync.Once
 }
 
 func (d *dirtyDatastore) changed() {
 	d.dirty.Store(true)
 	if d.marker != "" {
-		d.mark.Do(func() { _ = os.WriteFile(d.marker, nil, 0o600) })
+		d.mark.Do(func() {
+			// Now, so that a directory found missing later really was removed.
+			_ = os.MkdirAll(filepath.Dir(d.saved), 0o700)
+			_ = os.WriteFile(d.marker, []byte(d.saved+"\n"), 0o600)
+		})
 	}
 }
 

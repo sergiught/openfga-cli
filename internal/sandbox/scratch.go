@@ -15,17 +15,19 @@ const (
 	// ownerFile is locked for as long as its session runs. A scratch folder
 	// without it is never removed.
 	ownerFile = "owner.lock"
-	// dirtyFile is made by the first change to the scratch database.
+	// dirtyFile is made by the first change to the scratch database. It holds
+	// the session's save path and a newline.
 	dirtyFile = "dirty"
 )
 
 // RemoveDead removes the scratch folders under root that killed playgrounds left
 // behind. It removes a folder only when it is this user's, holds nothing but what
 // a session writes, and nobody holds its lock. Anything it cannot prove stays.
-// A changed database is first kept beside savedPath, for TakeKept to report.
-func RemoveDead(root, savedPath string) { removeDead(root, savedPath) }
+// A changed database is first kept beside its own session's save, for that
+// save's TakeKept to report.
+func RemoveDead(root string) { removeDead(root) }
 
-func removeDead(root, savedPath string) {
+func removeDead(root string) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return
@@ -39,7 +41,7 @@ func removeDead(root, savedPath string) {
 		if !dead {
 			continue
 		}
-		if keepChanges(dir, savedPath) && onlyOurs(dir) {
+		if keepChanges(dir) && onlyOurs(dir) {
 			_ = os.RemoveAll(dir)
 		}
 		release()
@@ -48,10 +50,20 @@ func removeDead(root, savedPath string) {
 
 // keepChanges keeps a changed database of the dead session in dir. It reports
 // whether nothing in dir would be lost by removing it.
-func keepChanges(dir, savedPath string) bool {
+func keepChanges(dir string) bool {
 	marker := filepath.Join(dir, dirtyFile)
-	if _, err := os.Lstat(marker); err != nil {
+	b, err := os.ReadFile(marker)
+	if err != nil {
 		return errors.Is(err, os.ErrNotExist)
+	}
+	// A path cut short by a kill has no newline. A save directory that is gone
+	// is not made again: it may have been on a drive that is not there now.
+	savedPath, whole := strings.CutSuffix(string(b), "\n")
+	if !whole || !filepath.IsAbs(savedPath) {
+		return false
+	}
+	if fi, err := os.Stat(filepath.Dir(savedPath)); err != nil || !fi.IsDir() {
+		return false
 	}
 	if _, err := keepDatabase(filepath.Join(dir, "playground.db"), savedPath); err != nil {
 		return false

@@ -5,6 +5,7 @@ package sandbox
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -60,7 +61,7 @@ func TestRemoveDeadTakesOnlyWhatIsProvablyDead(t *testing.T) {
 	}
 	keep["behind a link"] = linked
 
-	removeDead(root, filepath.Join(t.TempDir(), "p.db"))
+	removeDead(root)
 
 	if _, err := os.Stat(dead); !os.IsNotExist(err) {
 		t.Errorf("the dead folder is still there: %v", err)
@@ -79,7 +80,7 @@ func TestARunningSessionIsNeverRemoved(t *testing.T) {
 	if filepath.Dir(s.scratch) != root {
 		t.Fatalf("scratch %s is not under %s", s.scratch, root)
 	}
-	removeDead(root, filepath.Join(t.TempDir(), "p.db"))
+	removeDead(root)
 	if _, err := os.Stat(s.scratchDB); err != nil {
 		t.Fatalf("removed under a running session: %v", err)
 	}
@@ -109,7 +110,7 @@ func TestAKilledSessionsChangesBecomeAKeptCopy(t *testing.T) {
 		t.Fatalf("the writes are not in the write-ahead log, so this proves nothing: %v", err)
 	}
 
-	RemoveDead(root, saved)
+	RemoveDead(root)
 
 	got := TakeKept(saved)
 	if len(got) != 1 || filepath.Dir(got[0]) != filepath.Dir(saved) {
@@ -131,7 +132,7 @@ func TestAKilledSessionWithNoChangeIsRemoved(t *testing.T) {
 	root := t.TempDir()
 	dir := killed(t, s, root)
 
-	RemoveDead(root, saved)
+	RemoveDead(root)
 
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("the folder is still there: %v", err)
@@ -142,23 +143,74 @@ func TestAKilledSessionWithNoChangeIsRemoved(t *testing.T) {
 }
 
 func TestAKilledSessionThatCannotBeMovedStays(t *testing.T) {
-	blocker := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// The note's name fits in the directory; a kept copy's longer one does not.
+	saved := filepath.Join(t.TempDir(), strings.Repeat("p", 245)+".db")
 	s := startSession(t, Options{})
 	createStore(t, s, "mine")
 	root := t.TempDir()
 	dir := killed(t, s, root)
+	mark := func(path string) {
+		if err := os.WriteFile(filepath.Join(dir, dirtyFile), []byte(path+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mark(saved)
 
-	RemoveDead(root, filepath.Join(blocker, "playground.db"))
+	RemoveDead(root)
+
+	if _, err := os.Stat(filepath.Join(dir, "playground.db")); err != nil {
+		t.Skipf("this file system takes longer names: %v", err)
+	}
+	saved = filepath.Join(t.TempDir(), "playground.db")
+	mark(saved)
+	RemoveDead(root)
+	if got := TakeKept(saved); len(got) != 1 {
+		t.Fatalf("the next start did not try again: %q", got)
+	}
+}
+
+func TestAKilledSessionsCopyStaysWithItsOwnSave(t *testing.T) {
+	// The data directory does not exist yet, as on a first run.
+	a := filepath.Join(t.TempDir(), "data", "a.db")
+	b := filepath.Join(t.TempDir(), "b.db")
+	s := startSession(t, Options{SavedPath: a})
+	createStore(t, s, "mine")
+	root := t.TempDir()
+	dir := killed(t, s, root)
+
+	RemoveDead(root)
+
+	if got := TakeKept(b); len(got) != 0 {
+		t.Fatalf("the other playground is told %q", got)
+	}
+	got := TakeKept(a)
+	if len(got) != 1 || filepath.Dir(got[0]) != filepath.Dir(a) {
+		t.Fatalf("TakeKept(a) = %q", got)
+	}
+	if again := TakeKept(a); len(again) != 0 {
+		t.Fatalf("told twice: %q", again)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the folder is still there: %v", err)
+	}
+}
+
+func TestAKilledSessionWhoseSaveDirectoryIsGoneStays(t *testing.T) {
+	data := filepath.Join(t.TempDir(), "data")
+	s := startSession(t, Options{SavedPath: filepath.Join(data, "a.db")})
+	createStore(t, s, "mine")
+	root := t.TempDir()
+	dir := killed(t, s, root)
+	if err := os.RemoveAll(data); err != nil {
+		t.Fatal(err)
+	}
+
+	RemoveDead(root)
 
 	if _, err := os.Stat(filepath.Join(dir, "playground.db")); err != nil {
 		t.Fatalf("removed: %v", err)
 	}
-	saved := filepath.Join(t.TempDir(), "playground.db")
-	RemoveDead(root, saved)
-	if got := TakeKept(saved); len(got) != 1 {
-		t.Fatalf("the next start did not try again: %q", got)
+	if _, err := os.Stat(data); !os.IsNotExist(err) {
+		t.Fatalf("the directory was made again: %v", err)
 	}
 }

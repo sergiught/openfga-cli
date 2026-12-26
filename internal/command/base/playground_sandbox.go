@@ -43,7 +43,7 @@ func (c *Command) runSandbox(ctx context.Context, reset bool) error {
 		return err
 	}
 	_, _ = fmt.Fprintln(os.Stderr, "Starting playground…")
-	sandbox.RemoveDead(os.TempDir(), path)
+	sandbox.RemoveDead(os.TempDir())
 	sess, err := sandbox.Start(ctx, sandbox.Options{SavedPath: path, Reset: reset})
 	if err != nil {
 		return err
