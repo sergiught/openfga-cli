@@ -1,0 +1,69 @@
+package playground
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/stretchr/testify/assert"
+
+	"github.com/sergiught/go-openfga/openfga"
+)
+
+// TestKeysThatDoNothingSayWhy presses each key that is refused in its state and
+// looks for the reason on the drawn view.
+func TestKeysThatDoNothingSayWhy(t *testing.T) {
+	noStore := func(m *Model) { m.storeID = "" }
+	gone := func(m *Model) { m.storeID, m.storeGone = "", true }
+	for _, tc := range []struct {
+		name  string
+		sec   section
+		setup func(*Model)
+		key   string
+		want  string
+	}{
+		{"add a tuple with no store", secTuples, noStore, "a", "Select a store first."},
+		{"filter with no store", secTuples, noStore, "f", "Select a store first."},
+		{"check a tuple with no store", secTuples, noStore, "c", "Select a store first."},
+		{"add a tuple with the store gone", secTuples, gone, "a", storeGoneSaid + "."},
+		{"edit the model with no store", secModel, noStore, "e", "Select a store first."},
+		{"switch the model with no store", secModel, noStore, "m", "Select a store first."},
+		{"check a change with no store", secChanges, noStore, "c", "Select a store first."},
+		{"add an assertion with no store", secAssertions, noStore, "a", "Select a store first."},
+		{"edit a model that was not read", secModel, func(m *Model) { m.modelLoaded = false }, "e", "The model could not be read. r tries again."},
+		{"add an assertion to a set that was not read", secAssertions, func(m *Model) { m.assertionsLoaded = false }, "a", "The assertions could not be read. r tries again."},
+		{"add an assertion to a set on its way", secAssertions, func(m *Model) { m.assertionsLoaded, m.loading = false, true }, "a", "The assertions are still loading."},
+		{"run no assertions", secAssertions, func(m *Model) { m.assertions = nil; m.populateAssertions() }, "t", "No assertions to run. a adds one."},
+		{"edit the ephemeral profile", secProfiles, func(m *Model) { m.adoptEphemeral("playground", m.client, "", m.storeID, "") }, "e", "The playground profile is ephemeral and can't be edited"},
+		{"switch to the profile in use", secProfiles, func(m *Model) { m.adoptEphemeral("playground", m.client, "", m.storeID, "") }, "enter", "Already on playground."},
+		{"undo while a tuple is being written", secTuples, func(m *Model) {
+			m.deletedTuple, m.tupleMutating = &openfga.TupleKey{User: "user:anne", Relation: "owner", Object: "document:roadmap"}, true
+		}, "u", "Tuple mutation already in progress"},
+		{"apply while a model is being written", secModel, func(m *Model) {
+			m.editorOpen, m.modelApplying = true, true
+		}, "ctrl+s", "Model apply already in progress"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := openStore(t, tc.sec)
+			tm, _ := m.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
+			m = tm.(Model)
+			tc.setup(&m)
+			m, _ = pressCmd(m, tc.key)
+			assert.Contains(t, spaced(plainView(m)), tc.want)
+		})
+	}
+}
+
+// A query that fails while another mode or section is on screen has nowhere to
+// draw its error.
+func TestAQueryThatFailsOutOfSightSaysSo(t *testing.T) {
+	m := openStore(t, secQuery)
+	m.queryGen, m.queryPendingGen = 1, 1
+	m.section = secStores
+	tm, _ := m.Update(queryResultMsg{storeID: m.storeID, modelID: m.modelID, gen: 1, mode: "list-objects", err: errors.New("boom")})
+	assert.Contains(t, spaced(plainView(tm.(Model))), "List objects failed. Queries shows why.")
+}
+
+// spaced is s with every run of blanks as one, for words a chip has wrapped.
+func spaced(s string) string { return strings.Join(strings.Fields(s), " ") }

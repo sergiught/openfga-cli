@@ -440,8 +440,8 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return handled(m, cmd)
 	case "e":
 		if m.storeID == "" {
-			m.status = "select a store first"
-			return handled(m, nil)
+			cmd := m.sayNoStore()
+			return handled(m, cmd)
 		}
 		// The editor would keep the text on screen while the version under
 		// it changed.
@@ -451,11 +451,12 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if !m.modelLoaded {
 			// The template would read as the store's model, one ctrl+s from
 			// replacing it.
-			m.status = "the model could not be read; r tries again"
+			why := "The model could not be read. r tries again."
 			if m.loading {
-				m.status = "the model is still loading"
+				why = "The model is still loading."
 			}
-			return handled(m, nil)
+			cmd := m.wbStatus(toast.Info, why)
+			return handled(m, cmd)
 		}
 		m.editorOpen = true
 		m.editorErr = ""
@@ -470,8 +471,8 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return handled(m, cmd)
 	case "m":
 		if m.storeID == "" {
-			m.status = "select a store first"
-			return handled(m, nil)
+			cmd := m.sayNoStore()
+			return handled(m, cmd)
 		}
 		m.modelPicking = true
 		m.beginLoad()

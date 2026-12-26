@@ -1299,6 +1299,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if parked {
 				m.status = strings.ReplaceAll(msg.mode, "-", " ") + " failed"
 			}
+			if (parked || m.section != secQuery) && !isConnErr(msg.err) { // no panel is showing the error
+				said := strings.ReplaceAll(msg.mode, "-", " ") + " failed. Queries shows why."
+				return m, m.toasts.PushKeyed("query-result", toast.Error, said)
+			}
 			return m, nil
 		}
 		m.heard(nil)
@@ -2300,8 +2304,8 @@ func (m *Model) afterEditorChange() tea.Cmd {
 // applyEditor sends the buffer to the server as a new model version.
 func (m Model) applyEditor() (tea.Model, tea.Cmd) {
 	if m.modelApplying {
-		m.status = "model apply already in progress"
-		return m, nil
+		cmd := m.wbStatus(toast.Info, "model apply already in progress")
+		return m, cmd
 	}
 	// Models are never overwritten, only added, so the newest one as it was read
 	// would only become a second copy of itself. An older one still goes through:

@@ -2005,8 +2005,7 @@ func (m *Model) setQueryError(msg string) {
 // (nil when there is no store yet).
 func (m *Model) enterQueryEdit() tea.Cmd {
 	if m.storeID == "" {
-		m.status = "select a store first"
-		return nil
+		return m.sayNoStore()
 	}
 	m.editing, m.resTyped, m.qbtn = true, false, ""
 	m.resFromAssert = false                           // under the fields, they now decide it
@@ -2487,14 +2486,12 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 	// directly instead.
 	if name == m.ephemeralProfile {
 		if name == m.profile {
-			m.status = "already on " + name
-			return nil
+			return m.wbStatus(toast.Info, "Already on "+name+".")
 		}
 		return m.switchToEphemeral()
 	}
 	if name == m.profile && name == m.cli.Config.Active {
-		m.status = "already on profile " + name
-		return nil
+		return m.wbStatus(toast.Info, "Already on profile "+name+".")
 	}
 	prevOverride := m.cli.Overrides.Profile
 	m.cli.Overrides.Profile = name

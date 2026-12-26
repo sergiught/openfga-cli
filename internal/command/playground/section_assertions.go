@@ -326,16 +326,17 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			m.mutationOrigin(m.storeID, m.assertModelID, m.assertionWriteGen), m.prevSet))
 	case "a":
 		if m.storeID == "" {
-			m.status = "select a store first"
-			return handled(m, nil)
+			cmd := m.sayNoStore()
+			return handled(m, cmd)
 		}
 		if !m.assertionsLoaded {
 			// A write replaces the whole set, including what was never read.
-			m.status = "the assertions could not be read; r tries again"
+			why := "The assertions could not be read. r tries again."
 			if m.loading {
-				m.status = "the assertions are still loading"
+				why = "The assertions are still loading."
 			}
-			return handled(m, nil)
+			cmd := m.wbStatus(toast.Info, why)
+			return handled(m, cmd)
 		}
 		m.assertEditing, m.assertAsNew = nil, false
 		return handled(m.enterForm(formWriteAssertion))
@@ -459,8 +460,8 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return handled(m, nil)
 	case "t":
 		if len(m.assertions) == 0 {
-			m.status = "no assertions to run"
-			return handled(m, nil)
+			cmd := m.wbStatus(toast.Info, "No assertions to run. a adds one.")
+			return handled(m, cmd)
 		}
 		m.beginLoad()
 		m.beginAssertRun(-1)

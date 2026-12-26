@@ -182,8 +182,8 @@ func changesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return handled(m.copySelected())
 	case "c":
 		if m.storeID == "" {
-			m.status = "select a store first"
-			return handled(m, nil)
+			cmd := m.sayNoStore()
+			return handled(m, cmd)
 		}
 		if k, ok := m.selectedChange(); ok {
 			return handled(m.checkTuple(k))

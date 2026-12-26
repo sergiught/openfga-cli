@@ -19,6 +19,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 // keepModel is a playground on cfg, in Profiles with name highlighted.
@@ -174,6 +175,7 @@ func TestAStoreChoiceThatCannotBeSavedIsSaidOnce(t *testing.T) {
 	readOnly(t, filepath.Dir(cfg.Path()))
 
 	m := keepModel(t, cfg, "default").(Model)
+	m.toasts = toast.New() // the setup's enter said it was on that profile already
 	m.selectStore(openfga.Store{ID: "01A", Name: "a"})
 	m.selectStore(openfga.Store{ID: "01B", Name: "b"})
 	if n := len(m.toasts.Levels()); n != 1 {

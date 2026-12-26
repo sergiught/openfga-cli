@@ -148,8 +148,8 @@ func TestCheckSelectedTuple(t *testing.T) {
 		s := &checkedServer{}
 		m := s.screen(t, 120, 30, annesTuple)
 		m.storeID = ""
-		tm, cmd := m.Update(key("c"))
-		if got := tm.(Model); cmd != nil || got.section != secTuples || got.status != "select a store first" {
+		tm, _ := m.Update(key("c"))
+		if got := tm.(Model); got.section != secTuples || got.status != "Select a store first." {
 			t.Errorf("section %d, status %q", got.section, got.status)
 		}
 	})

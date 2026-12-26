@@ -150,7 +150,7 @@ func TestTupleFilterKeyRequiresStore(t *testing.T) {
 	if m.(Model).formKind != formNone {
 		t.Fatal("f without a store must not open the filter form")
 	}
-	if !strings.Contains(m.(Model).status, "select a store") {
+	if !strings.Contains(m.(Model).status, "Select a store") {
 		t.Fatalf("status = %q, want the select-a-store hint", m.(Model).status)
 	}
 }

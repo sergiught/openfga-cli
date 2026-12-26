@@ -131,8 +131,8 @@ func tuplesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return handled(m.copySelected())
 	case "a":
 		if m.storeID == "" {
-			m.status = "select a store first"
-			return handled(m, nil)
+			cmd := m.sayNoStore()
+			return handled(m, cmd)
 		}
 		if m.knownNoModel() {
 			// Said before the form is filled in, not after.
@@ -145,14 +145,14 @@ func tuplesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		// alongside right/l/pgdown, which still page), the same way d is
 		// already shadowed by delete.
 		if m.storeID == "" {
-			m.status = "select a store first"
-			return handled(m, nil)
+			cmd := m.sayNoStore()
+			return handled(m, cmd)
 		}
 		return handled(m.enterForm(formTupleFilter))
 	case "c":
 		if m.storeID == "" {
-			m.status = "select a store first"
-			return handled(m, nil)
+			cmd := m.sayNoStore()
+			return handled(m, cmd)
 		}
 		if k, ok := m.selectedTuple(); ok {
 			return handled(m.checkTuple(k))
@@ -318,8 +318,8 @@ func (m Model) undoDelete() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.tupleMutating {
-		m.status = "tuple mutation already in progress"
-		return m, nil
+		cmd := m.wbStatus(toast.Info, "tuple mutation already in progress")
+		return m, cmd
 	}
 	k := *m.deletedTuple
 	m.toasts.Drop(undoToast)
