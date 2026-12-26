@@ -3,6 +3,8 @@ package mapping
 import (
 	"context"
 	"testing"
+
+	"github.com/openfga/mapper/language"
 )
 
 func TestByRuleSplitsFilterOperationsAmongTheirRules(t *testing.T) {
@@ -36,4 +38,35 @@ func TestByRuleSplitsFilterOperationsAmongTheirRules(t *testing.T) {
 	if n != p.TupleCount() {
 		t.Errorf("groups hold %d tuples, the preview counts %d", n, p.TupleCount())
 	}
+}
+
+// The count the preview shows is what mapper charges against an event's budget,
+// which is more than is written where two filters list one tuple.
+func TestAFilterTupleOfTwoRulesCountsTwiceAndIsWrittenOnce(t *testing.T) {
+	rule := func(name string) Rule {
+		return Rule{
+			Name: name, When: "true",
+			Filters: []TupleFilter{{User: "user:{{ input.id }}", Object: "team:"}},
+			Tuples:  []Tuple{{User: "user:{{ input.id }}", Relation: "member", Object: "team:1"}},
+		}
+	}
+	d := &Document{Rules: []Rule{rule("a"), rule("b")}}
+	event := map[string]any{"id": "anne"}
+	_, m, _, err := Compile(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := PlanEvents(context.Background(), m, []map[string]any{event}, 1, emptyStore{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := Evaluate(context.Background(), d, event).TupleCount(); n != 2 || plan.Writes != 1 || plan.Deletes != 0 {
+		t.Errorf("count %d, writes %d, deletes %d", n, plan.Writes, plan.Deletes)
+	}
+}
+
+type emptyStore struct{}
+
+func (emptyStore) ReadTuples(context.Context, language.TupleFilter) ([]language.Tuple, error) {
+	return nil, nil
 }
