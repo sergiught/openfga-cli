@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -37,11 +38,8 @@ func TestAModelFGABesideTheFileIsUsedWithoutAsking(t *testing.T) {
 	if h.w.model.label != "model ./model.fga (2 types)" {
 		t.Fatalf("model in use: %q", h.w.model.label)
 	}
-	view := plain(h.view())
-	for _, want := range []string{"model.fga", "Using ./model.fga, found beside the file. m changes it."} {
-		if !strings.Contains(view, want) {
-			t.Errorf("no %q:\n%s", want, view)
-		}
+	if got := h.toastText(); !strings.Contains(flat(got), flat("model.fga, found beside the file. m changes it.")) {
+		t.Errorf("toast = %q\n%s", got, h.view())
 	}
 	h.press("m")
 	if h.w.overlay == nil || !strings.Contains(h.view(), "Check against a model") {
@@ -72,5 +70,23 @@ func TestAModelNamedByFlagGoesBeforeTheFileBeside(t *testing.T) {
 	h := openBeside(t, map[string]string{"model.fga": twoTypeModel}, opts)
 	if h.w.overlay != nil || !strings.HasPrefix(h.w.model.label, "store model") {
 		t.Fatalf("model in use: %q\n%s", h.w.model.label, h.view())
+	}
+}
+
+// The toast names the file that was loaded, which is not one in the folder the
+// program was started from.
+func TestTheToastNamesTheModelBesideAFileInAnotherFolder(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "sub", "model.fga"), twoTypeModel)
+	t.Chdir(dir)
+	h := newWsHarness(t, opened{path: filepath.Join("sub", "mapping.yaml"), doc: &mapping.Document{}}, Options{Dir: dir})
+	h.resize(130, 40)
+	h.cmds = append(h.cmds, h.w.Init())
+	h.run()
+	if got := h.toastText(); !strings.Contains(flat(got), flat("Using sub/model.fga, found beside the file.")) {
+		t.Fatalf("toast = %q", got)
 	}
 }

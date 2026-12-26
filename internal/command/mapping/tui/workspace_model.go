@@ -62,7 +62,16 @@ func (w *workspace) chooseModel() tea.Cmd {
 		return tea.Batch(used, w.openModelDialog())
 	}
 	w.modelDue = false
-	return tea.Batch(used, w.toast("Using ./model.fga, found beside the file. m changes it.", false))
+	return tea.Batch(used, w.toast("Using "+w.besideName(beside)+", found beside the file. m changes it.", false))
+}
+
+// besideName is the model found beside the mapping as the toast names it: the
+// path it was read from, shortened as the top bar's is.
+func (w *workspace) besideName(path string) string {
+	if filepath.Dir(path) == "." {
+		return "./" + filepath.Base(path)
+	}
+	return shortPath(style.SanitizeTerminal(path), w.wd, w.home, 40)
 }
 
 // openModelDialog asks which model to check against. Esc keeps the one in use.
