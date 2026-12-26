@@ -15,6 +15,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/output"
 )
 
 // initThroughTheTour runs init for prod with drive at the keys in place of a
@@ -133,6 +134,28 @@ func TestWizardSaysTheOldSecretStaysBeforeTheChoice(t *testing.T) {
 			m.cancelled = true
 		}); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestInitSaysWhatWasLeftOutWithPlainToo(t *testing.T) {
+	was := output.Plain
+	output.Plain = true
+	t.Cleanup(func() { output.Plain = was })
+	c := profileCLI(t, oldProfile(signIns()["api token"]))
+	keyring.MockInitWithError(io.ErrClosedPipe)
+	t.Cleanup(keyring.MockInit)
+	said, err := initThroughTheTour(t, c, func(m *wizardModel) {
+		m.values.auth.Token = "new-token"
+		m.Update(key("enter"))
+		m.Update(key("s"))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Saved without the API token.", "one already in the keyring"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("no %q: %q", want, said)
 		}
 	}
 }

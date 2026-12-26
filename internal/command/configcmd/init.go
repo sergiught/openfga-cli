@@ -177,6 +177,11 @@ func NewInit(c *cli.CLI) *cobra.Command {
 				return output.Emit(cmd.OutOrStdout(), c.YAML, map[string]any{"profile": name, "active": true})
 			}
 			if output.Plain {
+				// The pairs on stdout can't say that a secret is still missing.
+				if wizard != nil && wizard.values.withheld != "" {
+					// Infof says nothing with --plain.
+					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), lastWords(wizard))
+				}
 				return output.KeyValues(cmd.OutOrStdout(), [][2]string{{"profile", name}, {"active", "true"}})
 			}
 			output.Successf(cmd.ErrOrStderr(), "configured profile %s (now active)", style.Bold.Render(name))
