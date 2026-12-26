@@ -162,6 +162,7 @@ func (m *Model) playTransitions(before motionSnapshot) tea.Cmd {
 	if now.section != before.section {
 		cmds = append(cmds, m.clock.SetTarget("nav", float64(now.section)))
 		cmds = append(cmds, m.clock.Play("section", sectionFade))
+		cmds = append(cmds, m.offersFollowSection(before.section))
 	}
 	if now.section == secModel && (before.section != secModel || before.modelDSL != now.modelDSL) {
 		cmds = append(cmds, m.clock.Play("cards", cardsRise))
@@ -311,6 +312,12 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case changeAgesDueMsg:
 		m.changeAgesTicking = false // playTransitions rebuilds and re-arms
+		return m, nil
+
+	case undoExpiredMsg:
+		if msg.until.Equal(m.undoUntil) {
+			m.toasts.Drop(undoToast)
+		}
 		return m, nil
 
 	case bootNoticeMsg:

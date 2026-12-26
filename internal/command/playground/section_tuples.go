@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -300,11 +301,48 @@ func (m Model) clearTupleFilter() (tea.Model, tea.Cmd) {
 
 const undoToast = "tuple-undo"
 
-// offerUndo keeps k to be written back and says so in a toast.
+// offerUndo keeps k to be written back and says so in a toast. It takes the
+// place of the offer to write another: "written" and "restored" would else
+// stand together.
 func (m *Model) offerUndo(k openfga.TupleKey, said string) tea.Cmd {
 	m.deletedTuple = &k
-	undo := widget.Button{ID: "do:undo-tuple", Label: "Undo", Key: "u"}
-	return m.toasts.PushAction(undoToast, toast.Success, said, undo.View())
+	m.toasts.Drop(anotherToast)
+	m.undoSaid, m.undoUntil = said, m.clock.Now().Add(undoDwell)
+	return m.pushUndo()
+}
+
+// undoDwell is how long a toast with a button stays.
+const undoDwell = 12 * time.Second
+
+// pushUndo draws the undo toast. Its key works in Tuples only, so elsewhere the
+// button is drawn without it.
+func (m *Model) pushUndo() tea.Cmd {
+	undo := widget.Button{ID: "do:undo-tuple", Label: "Undo"}
+	if m.section == secTuples {
+		undo.Key = "u"
+	}
+	return m.toasts.PushAction(undoToast, toast.Success, m.undoSaid, undo.View())
+}
+
+// undoExpiredMsg takes the undo toast down at the time it was first given.
+type undoExpiredMsg struct{ until time.Time }
+
+// offersFollowSection keeps the tuple toasts' buttons true to where the person
+// is: from is the section just left.
+func (m *Model) offersFollowSection(from section) tea.Cmd {
+	if from == secTuples {
+		m.toasts.Drop(anotherToast)
+	} else if m.section != secTuples {
+		return nil
+	}
+	until := m.undoUntil
+	left := until.Sub(m.clock.Now())
+	if m.deletedTuple == nil || m.tupleMutating || left <= 0 {
+		return nil
+	}
+	// Drawn anew, the toast would start its time over: it ends on its first one.
+	m.pushUndo()
+	return tea.Tick(left, func(time.Time) tea.Msg { return undoExpiredMsg{until: until} })
 }
 
 func (m *Model) forgetDelete() {

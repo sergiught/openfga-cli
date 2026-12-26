@@ -180,7 +180,10 @@ type storeState struct {
 	assertRunGen, assertRunIdx int
 	// Tuples: the last deleted tuple, for u to write back; where each loaded
 	// tuple is; and what the table's columns and ages were built from.
-	deletedTuple    *openfga.TupleKey
+	deletedTuple *openfga.TupleKey
+	// undoSaid and undoUntil are the words of its toast and when it ends.
+	undoSaid        string
+	undoUntil       time.Time
 	tupleIndex      map[string]int
 	tupleNameWidths [3]int
 	tuplesDrawn     time.Time
