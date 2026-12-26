@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/sergiught/openfga-cli/internal/apilog"
 )
 
 // noModelsFound is how the server and the SDK both say a store has no model.
@@ -107,7 +109,7 @@ func otherFailures(err error) string {
 	var rest string
 	for _, line := range strings.Split(err.Error(), "\n") {
 		if !missingContextRE.MatchString(line) {
-			rest += "\n" + safeText(line)
+			rest += "\n" + safeText(apilog.RedactText(line))
 		}
 	}
 	return rest

@@ -137,7 +137,7 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	e.Attempt = rt.nextAttempt(e.Method+" "+e.URL+"\x00"+string(e.ReqBody), retryable(req, resp, err))
 
 	if err != nil {
-		e.Err = err.Error()
+		e.Err = RedactText(err.Error())
 		e.Stopped = errors.Is(req.Context().Err(), context.Canceled)
 		rt.rec.Add(e)
 		return resp, err
