@@ -576,6 +576,11 @@ func (c *Config) lockForSave() (func(), error) {
 	}
 	unlock, err := filelock.Lock(c.path + ".lock")
 	if err != nil {
+		// The lock's error names the path, and so does the system's under it.
+		var pe *os.PathError
+		if errors.As(err, &pe) {
+			return nil, pe
+		}
 		return nil, err
 	}
 	return unlock, nil

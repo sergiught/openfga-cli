@@ -159,7 +159,7 @@ func main() {
 			// printing a second, redundant message or hint.
 			os.Exit(clierr.Code(err))
 		}
-		output.Errorf(root.ErrWriter(), "%s", clierr.Friendly(err))
+		output.Errorf(root.ErrWriter(), "%s", errorMessage(err, cfg.LoadErr(), !c.Quiet))
 		code := clierr.Code(err)
 		if !root.RanCommand() || code == clierr.CodeUsage {
 			// The error came from flag/arg validation, not the command body: a
@@ -178,6 +178,15 @@ func main() {
 		}
 		os.Exit(code)
 	}
+}
+
+// errorMessage is what a failed command says. warned is whether the config's
+// load error was already printed before the command ran: it is not repeated.
+func errorMessage(err, loadErr error, warned bool) string {
+	if warned && loadErr != nil && errors.Is(err, loadErr) {
+		return "can't run this command until the config file is fixed"
+	}
+	return clierr.Friendly(err)
 }
 
 // reportCanceled prints the "canceled" message for a Ctrl-C/SIGTERM
