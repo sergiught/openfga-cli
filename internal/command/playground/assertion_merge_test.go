@@ -189,3 +189,17 @@ func TestFirstFailureIsSelectedAfterARun(t *testing.T) {
 		}
 	}
 }
+
+func TestFilterByVerdict(t *testing.T) {
+	configtest.Isolate(t)
+	ok := assertResult{ran: true, expected: true, got: true, pass: true}
+	bad := assertResult{ran: true, expected: true}
+	m := threeAssertions(t, 150, 42)
+	m, _ = send(t, m, assertTestMsg{storeID: m.storeID, modelID: m.assertModelID, gen: m.assertGen, results: []assertResult{ok, bad, ok}, total: 3, passed: 2})
+	for term, want := range map[string]int{"failed": 1, "passed": 2} {
+		m.assertionsList.Model.SetFilterText(term)
+		if n := len(m.assertionsList.Model.VisibleItems()); n != want {
+			t.Errorf("/%s leaves %d rows, want %d", term, n, want)
+		}
+	}
+}

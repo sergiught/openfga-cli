@@ -2030,8 +2030,8 @@ func TestPopulateAssertionsCompactFilterIsClean(t *testing.T) {
 	if strings.Contains(it.Filter, "PASS") || strings.Contains(it.Filter, "\x1b") {
 		t.Fatalf("compact filter must stay clean of badge/ANSI, got %q", it.Filter)
 	}
-	if it.Filter != "user:anne owner document:roadmap" {
-		t.Fatalf("compact filter should be the plain tuple, got %q", it.Filter)
+	if it.Filter != "user:anne owner document:roadmap passed allowed" {
+		t.Fatalf("compact filter should be the tuple and its words, got %q", it.Filter)
 	}
 }
 

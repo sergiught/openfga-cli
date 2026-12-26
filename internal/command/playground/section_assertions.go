@@ -205,7 +205,7 @@ func (m *Model) populateAssertions() {
 			verdictCell = sign
 		}
 		it := uilist.Item{
-			TitleText: user, Filter: tuple, ID: tuple, Index: i,
+			TitleText: user, Filter: tuple + " " + word + " " + expected, ID: tuple, Index: i,
 			Cells: []string{viz.Fg(tint, verdictCell), user, relation, object, expected},
 		}
 		// The row under the user: the expectation goes first when it is short,
