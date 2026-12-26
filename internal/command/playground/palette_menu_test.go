@@ -133,7 +133,7 @@ func TestPaletteFindsAnActionByItsOtherWords(t *testing.T) {
 		{"assertions", "why", "Why: show the assertion's resolution"},
 		{"tests", "coverage", "Show coverage"},
 		{"tuples", "copy", "Copy the tuple"},
-		{"tuples", "compact", "Hide the side panel"},
+		{"tuples", "compact", "Hide the details"},
 		{"profiles", "remove", "Remove the profile"},
 		{"stores", "delete", "Delete the store"},
 		{"tuples", "remove", "Delete the tuple"},

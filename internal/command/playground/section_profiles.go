@@ -114,7 +114,7 @@ func profilesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	case "e":
 		if it, ok := m.profilesList.Selected(); ok {
 			if it.ID == m.ephemeralProfile {
-				cmd := m.wbStatus(toast.Info, "The "+it.ID+" profile is ephemeral and can't be edited.")
+				cmd := m.wbStatus(toast.Info, "The "+it.ID+" profile ends when you quit, so it can't be edited.")
 				return handled(m, cmd)
 			}
 			p, _ := m.cli.Config.Get(it.ID)
@@ -134,7 +134,7 @@ func profilesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if it, ok := m.profilesList.Selected(); ok {
 			id := it.ID
 			if id == m.ephemeralProfile {
-				m.status = "The " + id + " profile is ephemeral and can't be removed."
+				m.status = "The " + id + " profile ends when you quit, so it can't be removed."
 				return handled(m, m.toasts.Push(toast.Error, m.status))
 			}
 			if id == m.profile {

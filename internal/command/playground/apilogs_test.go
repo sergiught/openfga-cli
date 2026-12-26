@@ -333,7 +333,7 @@ func TestAPILogHelpAndFooterAdvertiseKeys(t *testing.T) {
 	m := apiLogModel(sampleEntry())
 	m.focus = shell.FocusPanel // the sidebar has none of these keys
 	help := ansi.Strip(m.helpBody())
-	for _, want := range []string{"cycle detail section", "scroll section", "clear the log"} {
+	for _, want := range []string{"cycle the parts of the details", "scroll section", "clear the log"} {
 		if !strings.Contains(help, want) {
 			t.Fatalf("help overlay should describe %q:\n%s", want, help)
 		}

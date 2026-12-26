@@ -146,10 +146,10 @@ func TestThePanelHasItsSectionsButtons(t *testing.T) {
 func TestVIsOfferedOnlyWhereItDoesSomething(t *testing.T) {
 	for _, sec := range []section{secProfiles, secStores} {
 		wide := seeded(t, sec, 150, 42)
-		assert.Contains(t, working(wide), "v hide panel", sectionNames[sec])
-		assert.Contains(t, press(t, wide, "v").statusKeys(), "v show panel", sectionNames[sec])
+		assert.Contains(t, working(wide), "v hide details", sectionNames[sec])
+		assert.Contains(t, press(t, wide, "v").statusKeys(), "v show details", sectionNames[sec])
 		narrow := seeded(t, sec, 80, 24)
-		_, ok := paletteRow(narrow, "Hide the side panel")
+		_, ok := paletteRow(narrow, "Hide the details")
 		assert.False(t, ok, sectionNames[sec])
 	}
 }
@@ -157,7 +157,7 @@ func TestVIsOfferedOnlyWhereItDoesSomething(t *testing.T) {
 func TestTheNarrowReviewNamesTheWayToItsDetail(t *testing.T) {
 	m := seeded(t, secModel, 80, 24)
 	require.True(t, m.narrowList())
-	assert.Contains(t, m.statusKeys(), "tab detail")
+	assert.Contains(t, m.statusKeys(), "tab details")
 }
 
 func TestLongPanelTextNamesTheKeysThatScrollIt(t *testing.T) {

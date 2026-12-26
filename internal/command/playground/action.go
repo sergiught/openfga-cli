@@ -266,8 +266,8 @@ func hasStore(m Model) bool { return m.storeID != "" }
 
 // detailTab opens the detail that a narrow window keeps behind the list.
 var detailTab = action{
-	key: "tab", label: "detail", name: "Show the detail", panelKey: true, when: Model.narrowList,
-	help: [2]string{"tab", "show the detail full-width (narrow windows); esc returns"},
+	key: "tab", label: "details", name: "Show the details full width", panelKey: true, when: Model.narrowList,
+	help: [2]string{"tab", "show the details full width (narrow windows); esc returns"},
 }
 
 // detailRow is what enter does on a row whose only use for it is its details.
@@ -320,11 +320,11 @@ func wide(m Model) bool { return !m.splitNarrow() && m.hasDetail() }
 func compactToggle(when func(Model) bool) []action {
 	return []action{
 		{
-			key: "v", label: "hide panel", quiet: true, name: "Hide the side panel", words: "compact narrow detail rows", help: [2]string{"v", "hide or show the side panel"},
+			key: "v", label: "hide details", quiet: true, name: "Hide the details", words: "compact narrow detail rows", help: [2]string{"v", "hide or show the details"},
 			when: func(m Model) bool { return !m.compact && when(m) },
 		},
 		{
-			key: "v", label: "show panel", name: "Show the side panel", words: "compact narrow detail rows", help: [2]string{"v", "hide or show the side panel"},
+			key: "v", label: "show details", name: "Show the details", words: "compact narrow detail rows", help: [2]string{"v", "hide or show the details"},
 			when: func(m Model) bool { return m.compact && when(m) },
 		},
 	}

@@ -217,7 +217,7 @@ func relationNotes(mode string, idx int, vals []string, g fga.Graph) map[string]
 const contextToggle = "Context + tuples"
 
 // authMethod labels the profile form's choice of one.
-const authMethod = "Auth method"
+const authMethod = "Sign-in"
 
 // tintParts gives the leading fields, which ask for the parts of a tuple, the
 // colour each part has elsewhere on screen.

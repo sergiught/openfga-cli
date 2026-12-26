@@ -156,7 +156,7 @@ func (m Model) changedElsewhere(current config.Profile) bool {
 }
 
 var profileLabels = map[string]string{
-	"api_url": "API URL", "store_id": "Store ID", "model_id": "Model ID", "method": "Auth method",
+	"api_url": "API URL", "store_id": "Store ID", "model_id": "Model ID", "method": "Sign-in",
 	"token": "API token", "client_secret": "Client secret", "client_id": "Client ID", "token_url": "Token URL", "audience": "Audience", "scopes": "Scopes",
 	"assertion_audience": "Audience (assertion)", "api_audience": "API audience",
 	"key_file": "Key file", "signing_method": "Signing method",
@@ -265,7 +265,7 @@ func (m *Model) rebaseProfileForm(current config.Profile) {
 	}
 	if len(lost) > 0 {
 		said += " What you typed for " + strings.Join(lost, ", ") + " was not kept; " +
-			"set the auth method back and type it again."
+			"set the sign-in back and type it again."
 	}
 
 	m.profileBase, m.profileAuthMethod, m.profileTyped = current, method, typed

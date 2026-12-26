@@ -151,7 +151,7 @@ func TestHelpRowsMatchBindings(t *testing.T) {
 			regexp.MustCompile(`(?m)`+regexp.QuoteMeta(key)+`\s{2,}`+regexp.QuoteMeta(label)).MatchString(help)
 	}
 	global := ansi.Strip(inPanelOf(t, secTuples, 80).helpBody())
-	if !row(global, "esc / q", "back, after clearing a filter") {
+	if !row(global, "esc / q", "clear the filter, then go back") {
 		t.Errorf("global help lacks esc / q:\n%s", global)
 	}
 	if side := ansi.Strip(helpModel(80, 32, secTuples).helpBody()); !row(side, "↵ / l / →", "open the section") {

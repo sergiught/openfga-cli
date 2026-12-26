@@ -37,8 +37,8 @@ func TestKeysThatDoNothingSayWhy(t *testing.T) {
 		{"add an assertion to a set that was not read", secAssertions, func(m *Model) { m.assertionsLoaded = false }, "a", "The assertions could not be read. r tries again."},
 		{"add an assertion to a set on its way", secAssertions, func(m *Model) { m.assertionsLoaded, m.loading = false, true }, "a", "The assertions are still loading."},
 		{"run no assertions", secAssertions, func(m *Model) { m.assertions = nil; m.populateAssertions() }, "t", "No assertions to run. a adds one."},
-		{"edit the ephemeral profile", secProfiles, func(m *Model) { m.adoptEphemeral("playground", m.client, "", m.storeID, "") }, "e", "The playground profile is ephemeral and can't be edited."},
-		{"remove the ephemeral profile", secProfiles, func(m *Model) { m.adoptEphemeral("playground", m.client, "", m.storeID, "") }, "d", "can't be removed."},
+		{"edit the ephemeral profile", secProfiles, func(m *Model) { m.adoptEphemeral("playground", m.client, "", m.storeID, "") }, "e", "The playground profile ends when you quit, so it can't be edited."},
+		{"remove the ephemeral profile", secProfiles, func(m *Model) { m.adoptEphemeral("playground", m.client, "", m.storeID, "") }, "d", "so it can't be removed."},
 		{"remove the profile in use", secProfiles, nil, "d", "Can't remove the active profile"},
 		{"switch to the profile in use", secProfiles, func(m *Model) { m.adoptEphemeral("playground", m.client, "", m.storeID, "") }, "enter", "Already on playground."},
 		{"undo while a tuple is being written", secTuples, func(m *Model) {

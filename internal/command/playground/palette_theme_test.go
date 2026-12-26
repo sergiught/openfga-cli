@@ -121,7 +121,7 @@ func TestPaletteGlyphsCycle(t *testing.T) {
 	icons.Apply(icons.ModeUnicode)
 	t.Cleanup(func() { icons.Apply(prev) })
 	m.cli.Config.Icons = "unicode"
-	got, _ := pickPalette(t, openPaletteOn(t, m), "Glyphs: cycle")
+	got, _ := pickPalette(t, openPaletteOn(t, m), "Icons: next style")
 	if got.cli.Config.Icons != "off" {
 		t.Fatalf("Icons = %q, want off (unicode advanced one rung)", got.cli.Config.Icons)
 	}

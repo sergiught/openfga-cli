@@ -160,7 +160,7 @@ func TestNarrowAPILogsKeepEndpointKindAtWidth90(t *testing.T) {
 	m2, _ := m.handleSectionKey("enter", key("enter"))
 	mm := m2.(Model)
 	if !mm.detailFull || !strings.Contains(panelText(mm), "Req Headers") {
-		t.Errorf("enter must show the detail full-width:\n%s", panelText(mm))
+		t.Errorf("enter must show the details full width:\n%s", panelText(mm))
 	}
 	// tab inside the detail still cycles its sections.
 	before := mm.apiLogTab
@@ -272,10 +272,10 @@ func TestGraphLegendWrapsAtWidth100(t *testing.T) {
 func TestHelpNamesTabOnlyWhenNarrow(t *testing.T) {
 	narrow, wide := narrowTuplesModel(t, 85), narrowTuplesModel(t, 120)
 	narrow.section, wide.section = secStores, secStores
-	if h := ansi.Strip(narrow.helpBody()); !strings.Contains(h, "show the detail full-width") {
+	if h := ansi.Strip(narrow.helpBody()); !strings.Contains(h, "show the details full width") {
 		t.Errorf("narrow help must name tab:\n%s", h)
 	}
-	if h := ansi.Strip(wide.helpBody()); strings.Contains(h, "show the detail full-width") {
+	if h := ansi.Strip(wide.helpBody()); strings.Contains(h, "show the details full width") {
 		t.Errorf("wide help must not name tab:\n%s", h)
 	}
 }
@@ -316,7 +316,7 @@ func TestNarrowSlashClosesDetailThenFilters(t *testing.T) {
 // The help's narrow "tab" row applies only to the list in the panel: not under
 // sidebar focus, and not over the API Logs detail (where tab cycles sections).
 func TestHelpTabRowOnlyWhereItApplies(t *testing.T) {
-	const row = "show the detail full-width"
+	const row = "show the details full width"
 	m := narrowTuplesModel(t, 85)
 	m.section = secStores
 	if h := ansi.Strip(m.helpBody()); !strings.Contains(h, row) {

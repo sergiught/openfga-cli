@@ -56,7 +56,7 @@ func TestHelpTwoColumnsWhenWide(t *testing.T) {
 func TestHelpGlobalWording(t *testing.T) {
 	// The keys of the sidebar and those of a pane are listed where they work.
 	help := ansi.Strip(helpModel(80, 32, secTuples).helpBody() + inPanelOf(t, secTuples, 80).helpBody())
-	for _, w := range []string{"jump to a section", "move between sections", "open the section", "back, after clearing a filter", "quit (from sections)"} {
+	for _, w := range []string{"jump to a section", "move between sections", "open the section", "clear the filter, then go back", "quit (from sections)"} {
 		if !strings.Contains(help, w) {
 			t.Errorf("help lacks %q:\n%s", w, help)
 		}

@@ -229,7 +229,7 @@ func TestTheDetailCanBeBroughtBackFromACompactList(t *testing.T) {
 	configtest.Isolate(t)
 	for _, size := range [][2]int{{150, 42}, {110, 32}} {
 		m := onSectionAt(t, secTuples, size[0], size[1], "v")
-		assert.Contains(t, seen(m), "v show panel", "%v", size)
+		assert.Contains(t, seen(m), "v show details", "%v", size)
 	}
 }
 

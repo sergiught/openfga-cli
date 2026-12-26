@@ -334,7 +334,7 @@ func queryActions() []action {
 		{name: "List objects", words: "query new list-objects", when: hasStore, anywhere: hasStore, run: runMode(1)},
 		{name: "List users", words: "query new list-users", when: hasStore, anywhere: hasStore, run: runMode(2)},
 		{name: "List relations", words: "query new list-relations", when: hasStore, anywhere: hasStore, run: runMode(3)},
-		{key: "ctrl+s", label: "run", name: runAction, words: "submit", help: [2]string{"ctrl+s", "run the query (while editing too)"}, quiet: true, panelKey: true, when: queryForm, run: runQuery},
+		{key: "ctrl+s", label: "run", name: runAction, words: "submit", help: [2]string{"ctrl+s", "run the query and leave the fields"}, quiet: true, panelKey: true, when: queryForm, run: runQuery},
 		formRows("↵", "while editing: run once every field is filled in, else next field"),
 		formRows("esc", "leave the fields, so letters are commands (again: back)"),
 		formRows("letters", "type in the fields; after esc, one that is no command goes back to them"),

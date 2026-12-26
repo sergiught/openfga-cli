@@ -364,7 +364,7 @@ func (m Model) appCommands() []paletteCmd {
 			cmd := m.toggleMotion()
 			return m, cmd
 		}},
-		{title: "Glyphs: cycle", keyHint: "ctrl+g", words: "icons nerdfont unicode", stays: true, run: func(m Model) (tea.Model, tea.Cmd) {
+		{title: "Icons: next style", keyHint: "ctrl+g", words: "glyphs symbols nerdfont unicode", stays: true, run: func(m Model) (tea.Model, tea.Cmd) {
 			cmd := m.cycleIcons()
 			return m, cmd
 		}},

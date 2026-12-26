@@ -115,7 +115,7 @@ func assertNoDanglingLabel(t *testing.T, m Model, view string) {
 		last--
 	}
 	switch strings.TrimSpace(rows[last]) {
-	case "Profile name", "API URL", "Store ID", "Model ID", "Auth method", "User", "Relation", "Object",
+	case "Profile name", "API URL", "Store ID", "Model ID", "Sign-in", "User", "Relation", "Object",
 		"Expect", contextToggle, "Context (JSON)", "Contextual Tuples":
 		t.Fatalf("label is the last row without its input:\n%s\n%s", strings.Join(rows, "\n"), view)
 	}

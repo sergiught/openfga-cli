@@ -124,21 +124,21 @@ func (m Model) helpRows() (front, global [][2]string) {
 	sidebar := m.focus == shell.FocusSidebar && !inEditor(m)
 	switch {
 	case m.editorOpen: // every other key is the editor's
-		global = [][2]string{{"ctrl+l", "redraw the screen"}, {"ctrl+g", "change the symbols"}, {"ctrl+c", "quit"}}
+		global = [][2]string{{"ctrl+l", "redraw the screen"}, {"ctrl+g", "change the icons"}, {"ctrl+c", "quit"}}
 	default:
 		global = [][2]string{{"1–9", "jump to a section"}}
 		if sidebar {
 			global = append(global, [2]string{"↑↓ / j k", "move between sections"},
 				[2]string{"↵ / l / →", "open the section"}, [2]string{"q", "quit (from sections)"})
 		} else {
-			global = append(global, [2]string{"esc / q", "back, after clearing a filter"})
+			global = append(global, [2]string{"esc / q", "clear the filter, then go back"})
 		}
 		global = append(global, [2]string{"ctrl+k", "command palette"})
 		if !sidebar && hasRows(m) {
 			global = append(global, [2]string{"ctrl+d/u", "half a page in a list"})
 		}
 		global = append(global, [2]string{"ctrl+b", "show or hide the sidebar"}, [2]string{"ctrl+l", "redraw the screen"},
-			[2]string{"ctrl+g", "change the symbols"}, [2]string{"?", "toggle this help"}, [2]string{"ctrl+c", "quit"})
+			[2]string{"ctrl+g", "change the icons"}, [2]string{"?", "toggle this help"}, [2]string{"ctrl+c", "quit"})
 	}
 	for _, a := range actionsOf(m.section) {
 		if a.help[1] == "" || !m.applies(a) {
@@ -295,7 +295,9 @@ func (m Model) dialogContent() (string, string) {
 	case m.formKind == formWriteTuple:
 		return "Write a tuple", m.form.View() + m.asksLine()
 	case m.formKind == formTupleFilter:
-		subtitle := "Re-reads from the server.\nNeeds an object; blank clears."
+		_, _, example := modelExamples(m.graph)
+		kind := typeOf(example) + ":"
+		subtitle := "Asks the server for matching tuples only.\nObject is needed: " + kind + "x, or " + kind + " with a user.\nEmpty all fields to see everything."
 		if m.tupleFilters.draft != m.tupleFilters.wanted {
 			subtitle = "The server refused this filter:\n" + safeText(m.tupleFilters.reason)
 			if !m.tupleFilters.answered {

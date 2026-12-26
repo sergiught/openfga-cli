@@ -408,13 +408,13 @@ func (m *Model) toggleVerbose() tea.Cmd {
 		if m.splitNarrow() {
 			m.openPanel()
 		}
-		return m.wbToggle("side panel shown (left coverage) — v to hide")
+		return m.wbToggle("details shown (left coverage) — v to hide")
 	}
 	m.wb.verbose = !m.wb.verbose
 	if m.wb.verbose {
-		return m.wbToggle("side panel shown — v to hide")
+		return m.wbToggle("details shown — v to hide")
 	}
-	return m.wbToggle("side panel hidden")
+	return m.wbToggle("details hidden")
 }
 
 // handleTestFileEdited resumes after the external editor exits: it surfaces any

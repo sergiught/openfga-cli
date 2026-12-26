@@ -105,13 +105,13 @@ func TestTheNoMatchesHintIsNeverCutInTheMiddle(t *testing.T) {
 func TestTheSidePanelKeySaysWhatItHides(t *testing.T) {
 	m := storesNamed(t, "demo")
 	m.width, m.height = 150, 42
-	for _, want := range []string{"v hide panel", "v show panel"} {
+	for _, want := range []string{"v hide details", "v show details"} {
 		var words string
 		for _, a := range m.actions() {
 			if a.key == "v" && a.label != "" {
 				words = a.words
 				assert.Equal(t, want, a.hint())
-				assert.Contains(t, a.name, "the side panel")
+				assert.Contains(t, a.name, "the details")
 			}
 		}
 		for _, w := range []string{"compact", "narrow", "detail"} {

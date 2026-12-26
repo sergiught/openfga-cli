@@ -104,7 +104,7 @@ func TestCoverageTakesNoTreeKeys(t *testing.T) {
 		for _, a := range m.actions() {
 			assert.NotContains(t, []string{"enter", "T", "e", "d"}, a.key, "%v: offered %q", size, a.label)
 			if a.key == "v" {
-				assert.Equal(t, "show panel", a.label, "%v", size)
+				assert.Equal(t, "show details", a.label, "%v", size)
 			}
 		}
 		for _, k := range []string{"enter", "space", "T", "e", "d"} {
@@ -127,7 +127,7 @@ func TestPanelKeyLeavesCoverage(t *testing.T) {
 			m = press(t, m, "v")
 			assert.False(t, m.wb.showCoverage, "%v %v", size, verbose)
 			assert.True(t, m.panelShown(), "%v %v", size, verbose)
-			assert.Contains(t, ansi.Strip(m.toasts.View()), "Side panel shown", "%v %v", size, verbose)
+			assert.Contains(t, ansi.Strip(m.toasts.View()), "Details shown", "%v %v", size, verbose)
 		}
 	}
 }

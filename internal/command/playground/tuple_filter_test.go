@@ -533,7 +533,7 @@ func TestFilterDialogDoesNotCryRefusalMidFlight(t *testing.T) {
 	m, _ = m.Update(key("f")) // reopened while the read is still in flight
 	_, body := m.(Model).dialogContent()
 	body = ansi.Strip(body)
-	if !strings.Contains(body, "Re-reads from the server") {
+	if !strings.Contains(body, "Asks the server for matching") {
 		t.Fatalf("mid-flight should show the ordinary subtitle, got:\n%s", body)
 	}
 	for _, blamed := range []string{"refused", "never reached"} {
@@ -582,7 +582,7 @@ func TestHelpAdvertisesCompactView(t *testing.T) {
 	for _, sec := range []section{secTuples, secChanges, secAssertions} {
 		m := newTestModel().(Model)
 		m.section = sec
-		if body := m.helpBody(); !strings.Contains(body, "hide or show the side panel") {
+		if body := m.helpBody(); !strings.Contains(body, "hide or show the details") {
 			t.Errorf("section %v should advertise v, got:\n%s", sec, body)
 		}
 	}
@@ -603,7 +603,7 @@ func TestTuplesFooterFitsItsWidth(t *testing.T) {
 		help := ansi.Strip(m.helpBody())
 		rows := []string{"esc", "server filter"}
 		if w == 200 { // a narrow screen has no side panel to hide
-			rows = append(rows, "hide or show the side panel")
+			rows = append(rows, "hide or show the details")
 		}
 		for _, k := range rows {
 			if !strings.Contains(help, k) {
@@ -929,7 +929,7 @@ func TestFilterDialogExplainsItself(t *testing.T) {
 		t.Fatalf("dialog title = %q", title)
 	}
 	body = ansi.Strip(body + m.dialogFooter())
-	if !strings.Contains(body, "Re-reads from the server") {
+	if !strings.Contains(body, "Asks the server for matching") {
 		t.Fatalf("the dialog must say it re-reads from the server, got:\n%s", body)
 	}
 	if !strings.Contains(ansi.Strip(m.viewString()), "Apply     ") {

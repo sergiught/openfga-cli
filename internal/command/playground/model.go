@@ -865,7 +865,7 @@ func (m Model) Init() tea.Cmd {
 	}
 	if m.glyphHint {
 		cmds = append(cmds, func() tea.Msg {
-			return bootNoticeMsg{text: "glyphs: nerdfont (detected) — press ctrl+g if they show as boxes"}
+			return bootNoticeMsg{text: "icons: nerdfont (detected) — press ctrl+g if they show as boxes"}
 		})
 	}
 	// The clock runs a single tick chain: only the first of these returns a
@@ -2197,7 +2197,7 @@ func (m *Model) cycleIcons() tea.Cmd {
 	if err := m.saveConfig(); err != nil {
 		return m.configSaveErrCmd(err)
 	}
-	m.status = "glyphs: " + name
+	m.status = "icons: " + name
 	return m.toasts.Push(toast.Info, m.status+" — saved")
 }
 

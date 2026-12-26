@@ -154,7 +154,7 @@ func (m Model) formHints() []string {
 	case "Expect", contextToggle:
 		keys = append(keys, "space toggle")
 	case authMethod:
-		keys = append(keys, "←→ auth method")
+		keys = append(keys, "←→ sign-in")
 	}
 	return append(keys, "esc cancel")
 }

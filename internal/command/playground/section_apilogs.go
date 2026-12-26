@@ -23,9 +23,9 @@ func apiLogActions() []action {
 		{key: "/", label: "filter", name: "Filter the requests", words: "search find", help: [2]string{"/", "filter by method, path and status; esc clears"}, when: func(m Model) bool { return m.recorder != nil && m.recorder.Held() > 0 }},
 		{help: [2]string{"↑↓ / j k", "select request"}, when: hasRequests},
 		{help: [2]string{"pgup/pgdn g/G home/end", "page / jump the list"}, when: hasRequests},
-		{key: "tab", label: "section", name: "Next detail section", words: "headers body request response", help: [2]string{"tab / shift+tab", "cycle detail section"}, panelKey: true, on: onSelected, when: Model.panelShown},
-		{key: "J", shown: "J/K", label: "scroll", name: "Scroll the detail down", help: [2]string{"J / K", "scroll section down / up"}, panelKey: true, on: onSelected, when: apiLogDetailScrolls},
-		{key: "K", name: "Scroll the detail up", panelKey: true, on: onSelected, when: apiLogDetailScrolls},
+		{key: "tab", label: "section", name: "Next part of the details", words: "headers body request response", help: [2]string{"tab / shift+tab", "cycle the parts of the details"}, panelKey: true, on: onSelected, when: Model.panelShown},
+		{key: "J", shown: "J/K", label: "scroll", name: "Scroll the details down", help: [2]string{"J / K", "scroll section down / up"}, panelKey: true, on: onSelected, when: apiLogDetailScrolls},
+		{key: "K", name: "Scroll the details up", panelKey: true, on: onSelected, when: apiLogDetailScrolls},
 		{help: [2]string{"ctrl+d / ctrl+u", "half-page the section"}, when: apiLogDetailScrolls},
 		{help: [2]string{"b/f/space", "page the section"}, when: apiLogDetailScrolls},
 		// A detail in front hides the URL.

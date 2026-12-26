@@ -69,7 +69,7 @@ func (m Model) profilePreview() (string, string) {
 			{"API URL", safeURL(m.ephemeralEndpoint)},
 			{"Store", autoField(m.ephemeralStoreID)},
 			{"Model", autoField(m.ephemeralModelID)},
-			{"Auth", "ephemeral — seeded test server (not persisted)"},
+			{"Sign-in", "none; this server ends when you quit"},
 		}
 		return title, m.profileCard(it.ID, rows)
 	}
@@ -111,7 +111,7 @@ func authPreviewRows(a config.Auth) [][2]string {
 	if method == "" {
 		method = config.AuthNone
 	}
-	rows := [][2]string{{"Auth", method}}
+	rows := [][2]string{{"Sign-in", method}}
 	switch a.Method {
 	case config.AuthAPIToken:
 		rows = append(rows, [2]string{"Token", maskToken(a.Token)})
@@ -143,7 +143,7 @@ func orDash(s string) string {
 // tagged "auto", or a dash when unset.
 func autoField(s string) string {
 	if s == "" {
-		return "— (auto)"
+		return "not set, chosen for you"
 	}
 	return s + " (auto)"
 }

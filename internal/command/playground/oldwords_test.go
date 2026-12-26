@@ -24,8 +24,16 @@ var oldWords = []struct {
 	old *regexp.Regexp
 	use string
 }{
+	{regexp.MustCompile(`(?i)\b(symbols?|glyphs?)\b`), "icons"},
+	{regexp.MustCompile(`(?i)\b(side panel|details? pane|detail section|the detail)\b`), "details"},
+	{regexp.MustCompile(`(?i)\bephemeral\b`), "say that it ends when you quit"},
+	{regexp.MustCompile(`(?i)\bauth method\b|^Auth$`), "Sign-in"},
+	{regexp.MustCompile(`\bKeybindings\b`), "Help"},
 	{regexp.MustCompile(`(?i)\bcannot\b`), "can't for what is not possible, could not for what happened"},
 	{regexp.MustCompile(`(?i)\bfailed to\b`), "could not"},
+	{regexp.MustCompile(`— \(auto\)`), "not set, chosen for you"},
+	{regexp.MustCompile(`back, after clearing`), "clear the filter, then go back"},
+	{regexp.MustCompile(`blank clears`), "empty all fields to see everything"},
 }
 
 // rightAsItIs are texts that hold an old word and are not drawn: what a server's
