@@ -149,8 +149,9 @@ var (
 	leadingName   = regexp.MustCompile(`^[^\s\[\],:#*]+`)
 )
 
-// beforeAMissingComma is the item of a list that the name at line and col
-// follows with nothing but space between them.
+// beforeAMissingComma is the item of a list that a declared type, at line and
+// col, follows with nothing but space between them. Before any other word, a
+// comma would not help.
 func beforeAMissingComma(lines []string, line, col int) (string, bool) {
 	if line >= len(lines) || col > len([]rune(lines[line])) {
 		return "", false
@@ -158,11 +159,20 @@ func beforeAMissingComma(lines []string, line, col int) (string, bool) {
 	runes := []rune(lines[line])
 	next := leadingName.FindString(string(runes[col:]))
 	m := itemThenSpace.FindStringSubmatch(string(runes[:col]))
-	// "with" and "and" join an item to its condition.
-	if m == nil || next == "" || next == "with" || next == "and" {
+	if m == nil || !declaresType(lines, next) {
 		return "", false
 	}
 	return m[1], true
+}
+
+func declaresType(lines []string, name string) bool {
+	return slices.ContainsFunc(lines, func(line string) bool {
+		f := strings.Fields(line)
+		if len(f) > 0 && f[0] == "extend" {
+			f = f[1:]
+		}
+		return len(f) > 1 && f[0] == "type" && f[1] == name
+	})
 }
 
 // word is a name or keyword of a relation's rule, and where it stands.
