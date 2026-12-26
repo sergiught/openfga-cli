@@ -238,6 +238,19 @@ func (m *Model) populateAssertions() {
 	}
 }
 
+// selectFirstFailure puts the cursor on the first row on screen that failed or
+// could not run.
+func (m *Model) selectFirstFailure() {
+	for i, row := range m.assertionsList.Model.VisibleItems() {
+		if it, ok := row.(uilist.Item); ok {
+			if v := m.verdict(it.Index); v == verdictFailed || v == verdictError {
+				m.assertionsList.Model.Select(i)
+				return
+			}
+		}
+	}
+}
+
 // assertTally is the Tests pass meter over the assertions that ran, followed by
 // how many errored and how many did not run, on one row of at most w columns.
 func (m Model) assertTally(w int) string {

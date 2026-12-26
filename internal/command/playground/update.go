@@ -728,6 +728,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.populateAssertions()
 		m.resize()
+		m.selectFirstFailure()
 		m.status = m.assertSummary
 		if msg.passed < msg.total {
 			// Some assertions failed — surface it as an error toast, not a green

@@ -161,3 +161,31 @@ func TestOneBrokenAssertionLeavesTheOthersResults(t *testing.T) {
 		t.Errorf("%d rows passed", n)
 	}
 }
+
+func selectedIndex(m Model) int {
+	it, _ := m.assertionsList.Selected()
+	return it.Index
+}
+
+func TestFirstFailureIsSelectedAfterARun(t *testing.T) {
+	configtest.Isolate(t)
+	ok := assertResult{ran: true, expected: true, got: true, pass: true}
+	bad := assertResult{ran: true, expected: true}
+	for name, tc := range map[string]struct {
+		results []assertResult
+		want    int
+	}{
+		"failed":     {[]assertResult{ok, bad, bad}, 1},
+		"could not":  {[]assertResult{ok, ok, {errored: true}}, 2},
+		"all passed": {[]assertResult{ok, ok, ok}, 0},
+	} {
+		m := threeAssertions(t, 150, 42)
+		m, _ = send(t, m, assertTestMsg{storeID: m.storeID, modelID: m.assertModelID, gen: m.assertGen, results: tc.results, total: 3})
+		if got := selectedIndex(m); got != tc.want {
+			t.Errorf("%s: row %d selected, want %d", name, got, tc.want)
+		}
+		if v := seen(m); name == "failed" && !strings.Contains(v, "expected allowed, got") {
+			t.Errorf("the failure is not shown:\n%s", v)
+		}
+	}
+}
