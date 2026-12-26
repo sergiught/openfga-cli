@@ -79,7 +79,7 @@ func (m *Model) fillSaveForm(r queryResultMsg, vals []string, lossSaid string) t
 // reopenSaveAssertion brings back the form of a refused save as it was sent,
 // with the reason, unless the user has gone on to something else.
 func (m *Model) reopenSaveAssertion(d saveDraft, err error) (tea.Cmd, bool) {
-	if !m.canReopenForm(secQuery, d.vals) || m.editing || m.historyPicking || m.modelPicking ||
+	if !m.canReopenForm(secQuery, d.vals) || m.focus != shell.FocusPanel || m.showRes || m.editing || m.historyPicking || m.modelPicking ||
 		!m.answerShown() || !sameAnswer(d.of, m.result) {
 		return nil, false
 	}

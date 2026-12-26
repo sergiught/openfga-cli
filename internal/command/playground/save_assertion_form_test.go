@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
@@ -322,4 +323,48 @@ func TestSaveFormHasShortWordsWhereTheSentenceDoesNotFit(t *testing.T) {
 	vals[0] = "user:bob"
 	open.form.SetValues(vals)
 	assert.Contains(t, unboxed(plainView(open)), "Set Expect to the right answer")
+}
+
+func TestARefusedSaveStaysAMessageWhereTheFormWouldCoverSomething(t *testing.T) {
+	for name, away := range map[string]func(*Model){
+		"the sidebar":  func(m *Model) { m.focus = shell.FocusSidebar },
+		"the Why tree": func(m *Model) { m.showRes = true },
+	} {
+		s := newSaveServer(t)
+		m, _ := refusedSave(t, s, answeredCheck(t, s.screen(t)))
+		tm, cmd := m.Update(key("ctrl+s"))
+		m = tm.(Model)
+		away(&m)
+		m = drive(t, m, nil, cmd, "the refusal", func(m Model) bool { return !m.assertionsWriting && !m.loading }).(Model)
+		assert.Equal(t, formNone, m.formKind, name)
+		wantToast(t, m, toast.Error, "refused here")
+	}
+}
+
+func TestAQuestionExplainedAgainStartsItsOwnSave(t *testing.T) {
+	s := newSaveServer(t)
+	asked := anneAssertion(true)
+	m := s.screen(t)
+	m.assertions, m.assertionsLoaded, m.assertModelID = []openfga.Assertion{asked}, true, m.modelID
+	m.populateAssertions()
+	explain := func(m Model) Model {
+		m.formKind, m.form = formNone, nil
+		m.section, m.focus, m.showRes = secAssertions, shell.FocusPanel, false
+		// The check's own answer, with the tree still on its way.
+		tm, _ := m.Update(key("w"))
+		m = tm.(Model)
+		tm, _ = m.Update(assertOneMsg{storeID: m.storeID, modelID: m.assertModelID, gen: m.assertGen, result: assertResult{got: true}})
+		m = tm.(Model)
+		require.True(t, m.answerShown())
+		m.pendingLoads, m.loading = 0, false // the tree is not waited for
+		return m
+	}
+
+	first, sent := refusedSave(t, s, explain(m))
+	first = sendForm(t, first)
+	first = pump(t, first, key("esc")).(Model) // the reason
+
+	again := openSave(t, explain(first))
+	assert.NotEqual(t, sent, again.form.Values())
+	assert.Equal(t, []string{"user:anne", "viewer", "document:roadmap"}, again.form.Values()[:3])
 }

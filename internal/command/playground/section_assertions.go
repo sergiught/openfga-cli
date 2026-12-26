@@ -443,7 +443,12 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			m.resFromAssert = true
 			m.assertExplain = true
 			qc := queryCtx{context: a.Context, contextual: a.ContextualTuples}
-			m.setResult(queryResultMsg{modelID: m.assertModelID, badge: true, vals: [3]string{u, rel, obj}, mode: "check", qctx: qc})
+			// A number of its own, so that a refused save of an earlier
+			// answer does not come back for this one. It also supersedes a
+			// query still in flight: that result must not close this tree or
+			// overwrite the one seeded here.
+			m.queryGen++
+			m.setResult(queryResultMsg{gen: m.queryGen, modelID: m.assertModelID, badge: true, vals: [3]string{u, rel, obj}, mode: "check", qctx: qc})
 			m.hasResult = false
 			m.answersDropped = false // the note is about another question
 			// Two concurrent commands (the check and its tree) each need
@@ -451,9 +456,6 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			m.beginLoad()
 			m.beginLoad()
 			m.beginAssertRun(it.Index)
-			// A query still in flight is superseded: its result must not close
-			// this tree or overwrite the result seeded above.
-			m.queryGen++
 			m.cancelPath()
 			m.queryPendingGen = 0
 			m.status = "resolving assertion…"
