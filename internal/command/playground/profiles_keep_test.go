@@ -244,3 +244,34 @@ func TestTheProfileFormWorksOnAConfigChangedElsewhere(t *testing.T) {
 		t.Fatalf("second save: %+v, %v\n%s", p, onDisk.ProfileNames(), ansi.Strip(next.(Model).View().Content))
 	}
 }
+
+func TestFtpURLIsRefusedAtItsField(t *testing.T) {
+	cfg, _ := loadIsolatedConfig(t)
+	m := keepModel(t, cfg, "default")
+	m, _ = m.Update(key("a"))
+	m = typeInto(m, "x")
+	m, _ = m.Update(key("tab"))
+	m = typeInto(m, "ftp://x.local")
+	m, _ = m.Update(key("tab"))
+
+	if v := ansi.Strip(m.(Model).View().Content); !strings.Contains(v, "must be an http(s) URL") {
+		t.Fatalf("ftp should be refused at API URL:\n%s", v)
+	}
+}
+
+func TestMissingTokenIsShownAtItsField(t *testing.T) {
+	cfg, _ := loadIsolatedConfig(t)
+	m := keepModel(t, cfg, "default")
+	m, _ = m.Update(key("a"))
+	m = typeInto(m, "x")
+	for range 4 {
+		m, _ = m.Update(key("tab"))
+	}
+	m, _ = m.Update(key("right"))
+	m, _ = m.Update(ctrlS())
+
+	got := m.(Model)
+	if v := ansi.Strip(got.View().Content); got.formErr != "" || !strings.Contains(v, "token required") {
+		t.Fatalf("want it at the field, not in a dialog (%q):\n%s", got.formErr, v)
+	}
+}
