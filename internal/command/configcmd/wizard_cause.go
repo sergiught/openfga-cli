@@ -3,12 +3,16 @@ package configcmd
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
+	"regexp"
+	"strconv"
 	"syscall"
 
 	openfga "github.com/sergiught/go-openfga/openfga"
+	"golang.org/x/oauth2"
 
 	"github.com/sergiught/openfga-cli/internal/clierr"
 	"github.com/sergiught/openfga-cli/internal/config"
@@ -18,8 +22,21 @@ import (
 // there is more to say. The raw reason is shown under both.
 func causeOf(err error, method string) (head, sentence string) {
 	// The sign-in asks a second server, which the person has to know about.
-	rejected := clierr.IsTokenExchangeRejection(err)
+	answered := clierr.IsTokenExchangeRejection(err)
+	rejected := answered
 	token := !rejected && clierr.ConnToTokenEndpoint(err)
+
+	if answered {
+		switch code := tokenStatus(err); code {
+		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden:
+		case http.StatusNotFound:
+			return "Sign-in failed", "The token endpoint answered 404 Not Found, so check the token URL."
+		case 0:
+			return "Sign-in failed", "The token endpoint answered with an error."
+		default:
+			return "Sign-in failed", fmt.Sprintf("The token endpoint answered with an error: %d %s.", code, http.StatusText(code))
+		}
+	}
 
 	var refusal *openfga.ErrorResponse
 	status := 0
@@ -34,7 +51,7 @@ func causeOf(err error, method string) (head, sentence string) {
 	switch {
 	case rejected:
 		return "Sign-in refused", "The token endpoint did not accept your credentials."
-	case status == http.StatusUnauthorized && (method == "" || method == config.AuthNone):
+	case (status == http.StatusUnauthorized || status == http.StatusForbidden) && (method == "" || method == config.AuthNone):
 		return "Sign-in refused", "The server asks you to sign in."
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		return "Sign-in refused", "The server did not accept your credentials."
@@ -59,4 +76,20 @@ func causeOf(err error, method string) (head, sentence string) {
 		return "Connection refused", "Nothing accepted the connection at the server's address."
 	}
 	return "Couldn't connect", ""
+}
+
+// The SDK's own token exchange reports the status only in its message.
+var tokenAnswer = regexp.MustCompile(`token endpoint returned (\d{3})`)
+
+// tokenStatus is what the token endpoint answered, 0 when err does not say.
+func tokenStatus(err error) int {
+	var re *oauth2.RetrieveError
+	if errors.As(err, &re) && re.Response != nil {
+		return re.Response.StatusCode
+	}
+	if found := tokenAnswer.FindStringSubmatch(err.Error()); found != nil {
+		code, _ := strconv.Atoi(found[1])
+		return code
+	}
+	return 0
 }

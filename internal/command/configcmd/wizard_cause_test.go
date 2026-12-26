@@ -60,6 +60,13 @@ func TestWizardNamesWhyTheConnectionTestFailed(t *testing.T) {
 		"no sign-in": {answering(t, 401, `{}`), config.Auth{}, []string{"✗ Sign-in refused", "The server asks you to sign in."}},
 		"token rejected": {ok, oauth(answering(t, 401, `{"error":"invalid_client"}`) + "/token"),
 			[]string{"✗ Sign-in refused", "The token endpoint did not accept your credentials."}},
+		"no sign-in, forbidden": {answering(t, 403, `{}`), config.Auth{}, []string{"✗ Sign-in refused", "The server asks you to sign in."}},
+		"client refused": {ok, oauth(answering(t, 400, `{"error":"invalid_client"}`) + "/token"),
+			[]string{"✗ Sign-in refused", "The token endpoint did not accept your credentials."}},
+		"wrong token URL": {ok, oauth(answering(t, 404, "404 page not found") + "/token"),
+			[]string{"✗ Sign-in failed", "The token endpoint answered 404 Not Found, so check the token URL."}},
+		"token endpoint fault": {ok, oauth(answering(t, 500, "boom") + "/token"),
+			[]string{"✗ Sign-in failed", "The token endpoint answered with an error: 500 Internal Server Error."}},
 		"not found":  {answering(t, 404, "404 page not found"), config.Auth{}, []string{"✗ Not an OpenFGA API"}},
 		"a web page": {answering(t, 200, "<!doctype html>"), config.Auth{}, []string{"✗ Not an OpenFGA API"}},
 		"key file": {ok, config.Auth{
