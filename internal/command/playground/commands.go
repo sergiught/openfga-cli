@@ -308,7 +308,7 @@ func loadModelByIDCmd(ctx context.Context, cl *openfga.Client, storeID, modelID 
 	return func() tea.Msg {
 		m, err := cl.AuthorizationModels.Get(ctx, modelID, openfga.WithStore(storeID))
 		if err != nil {
-			return modelLoadedMsg{storeID: storeID, gen: gen, err: err}
+			return modelLoadedMsg{storeID: storeID, gen: gen, modelID: modelID, err: err}
 		}
 		// Learn whether this model is the store's newest so the top bar's
 		// "(not latest)" is correct even before the full model list is loaded

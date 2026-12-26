@@ -303,3 +303,28 @@ func TestModelPickerKeepsTheMarksWhenNarrow(t *testing.T) {
 		}
 	}
 }
+
+// land runs the load a pick asked for, until it is in.
+func land(t *testing.T, m tea.Model, cmd tea.Cmd) tea.Model {
+	t.Helper()
+	return drive(t, m, nil, cmd, "the picked version", func(m Model) bool { return !m.sectionLoading(secModel) })
+}
+
+// flat is View() as one line, for a message the toast wraps.
+func flat(m tea.Model) string {
+	return strings.Join(strings.Fields(strings.NewReplacer("│", " ", "┃", " ").Replace(plainView(m.(Model)))), " ")
+}
+
+func TestAFailedPickNamesTheVersion(t *testing.T) {
+	s := &versionStore{ids: []string{newModelID, oldModelID}}
+	m := modelChoice(t, s, newModelID)
+	s.set(oldModelID, newModelID, oldModelID)
+	m, cmd := pick(t, m)
+	m = land(t, m, cmd)
+	written := localStamp(ulid.MustParseStrict(oldModelID).Timestamp())
+	for _, want := range []string{"Could not open the model version written", written, "still open", "disk is on fire"} {
+		if got := flat(m); !strings.Contains(got, want) {
+			t.Errorf("want %q:\n%s", want, plainView(m.(Model)))
+		}
+	}
+}

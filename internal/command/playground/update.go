@@ -392,7 +392,13 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.loadErr[secModel] = msg.err
-			cmd := m.toastErr("model", msg.err)
+			label := "model"
+			// A load that asked for another version says which, and that
+			// the screen did not move.
+			if m.modelLoaded && msg.modelID != "" && msg.modelID != m.modelID {
+				label = "Could not open the " + versionName(msg.modelID) + "; the one before is still open"
+			}
+			cmd := m.toastErr(label, msg.err)
 			// A version that is on screen stays there: the one that could
 			// not be read has not replaced it.
 			if !m.connLost && !m.modelLoaded {

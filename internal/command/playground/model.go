@@ -1605,6 +1605,15 @@ func (m *Model) populateTuples() {
 	}
 }
 
+// versionName is what a message calls the model version id: by the time it was
+// written, which its ULID holds.
+func versionName(id string) string {
+	if u, err := ulid.ParseStrict(id); err == nil {
+		return "model version written " + localStamp(u.Timestamp())
+	}
+	return "model version " + short(safeText(id))
+}
+
 func (m *Model) populateModels() {
 	items := make([]uilist.Item, len(m.models))
 	for i, md := range m.models {
