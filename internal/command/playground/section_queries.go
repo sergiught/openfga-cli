@@ -339,7 +339,7 @@ func queryActions() []action {
 		{name: "List objects", words: "query new list-objects", when: hasStore, anywhere: hasStore, run: runMode(1)},
 		{name: "List users", words: "query new list-users", when: hasStore, anywhere: hasStore, run: runMode(2)},
 		{name: "List relations", words: "query new list-relations", when: hasStore, anywhere: hasStore, run: runMode(3)},
-		{key: "ctrl+s", label: "run", name: runAction, words: "submit", help: [2]string{"ctrl+s", "run the query"}, quiet: true, panelKey: true, when: queryForm, run: runQuery},
+		{key: "ctrl+s", label: "run", name: runAction, words: "submit", help: [2]string{"ctrl+s", "run the query"}, quiet: true, when: queryForm, run: runQuery},
 		formRows("↵", "while editing: run once every field is filled in, else next field"),
 		formRows("esc", "leave the fields, so letters are commands (again: back)"),
 		formRows("letters", "text only while a field has the cursor, else commands"),
@@ -356,7 +356,7 @@ func queryActions() []action {
 		{key: "a", label: "save assertion", run: onAnswer("a"), name: saveAction, words: "add expect", help: [2]string{"a", "save the check as an assertion: opens a form with the answer filled in"}, when: func(m Model) bool {
 			return queryForm(m) && m.queryWhyReady() && m.qmode == 0 && !m.assertionsWriting && m.queryPendingGen == 0
 		}},
-		{key: "y", label: "copy", name: "Copy the answer", words: "clipboard yank", help: [2]string{"y", "copy the check's tuple, or all a list found"}, run: onAnswer("y"), panelKey: true, when: func(m Model) bool {
+		{key: "y", label: "copy", name: "Copy the answer", words: "clipboard yank", help: [2]string{"y", "copy the check's tuple, or all a list found"}, run: onAnswer("y"), when: func(m Model) bool {
 			text, _ := m.copyText()
 			return queryForm(m) && text != ""
 		}},

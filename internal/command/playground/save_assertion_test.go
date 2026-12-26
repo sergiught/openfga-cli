@@ -459,9 +459,9 @@ func TestSaveFromTheSidebarSendsNothing(t *testing.T) {
 	s := newSaveServer(t)
 	m := answeredCheck(t, s.screen(t))
 	m.focus = shell.FocusSidebar
-	tm := pump(t, m, key("a"))
-	if got := tm.(Model); got.focus != shell.FocusSidebar || len(s.sent("/assertions/")) != 1 {
-		t.Fatalf("focus = %v, sent %v", got.focus, s.sent("/assertions/"))
+	got := pump(t, m, key("a")).(Model)
+	if got.focus != shell.FocusPanel || got.formKind != formWriteAssertion || len(s.sent("/assertions/")) != 1 {
+		t.Fatalf("focus = %v, form %v, sent %v", got.focus, got.formKind, s.sent("/assertions/"))
 	}
 }
 
@@ -512,11 +512,11 @@ func TestSaveHintOnlyWithACheckAnswer(t *testing.T) {
 	assert.False(t, listed(m), "in the palette before there is an answer")
 	m = answeredCheck(t, m)
 	assert.True(t, hinted(m))
-	// The key is the panel's: from the sidebar and while typing it is the
-	// palette that saves.
+	// The key acts from the sidebar too; while typing it is the palette that
+	// saves.
 	side := m
 	side.focus = shell.FocusSidebar
-	assert.False(t, hinted(side), "the sidebar does nothing on a")
+	assert.True(t, hinted(side))
 	assert.True(t, listed(side))
 	m.editing = true
 	assert.False(t, hinted(m), "a types while editing")

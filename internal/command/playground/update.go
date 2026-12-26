@@ -2082,6 +2082,11 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 	case "tab", "shift+tab", "left", "h":
 		// tab only cycles inside a panel; it never changes section.
 		return m, nil
+	case "ctrl+s":
+		if m.section == secQuery && m.answerShown() {
+			return runQuery(m)
+		}
+		return m, nil
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
 		to := section(key[0] - '1')
 		if to != secModel && m.unwritten() > 0 { // ask before the focus moves
@@ -2131,7 +2136,7 @@ func (m Model) sidebarReplays(key string) bool {
 	case "A":
 		return m.section == secTuples && canWriteAnother(m)
 	case "a", "y", "t":
-		return m.section != secQuery // they act on the answer, which is the panel's
+		return m.section != secQuery || m.answerShown()
 	}
 	return true
 }
@@ -2148,6 +2153,8 @@ func (m Model) sidebarActs(a action) bool {
 		return false
 	case tok == "enter": // it goes into the panel
 		return true
+	case tok == "ctrl+s": // see handleSidebarKey
+		return m.section == secQuery && m.answerShown()
 	case len([]rune(tok)) != 1 || !m.sidebarReplays(tok):
 		return false
 	}

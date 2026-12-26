@@ -76,14 +76,12 @@ func TestQueryButtonsArePressedFromAnywhere(t *testing.T) {
 				case "a field":
 					why = fieldWhy
 					got = usePalette(t, got, "Copy the answer")
-				case "panel":
+				default:
 					got = press(t, got, "y")
 				}
-				if from != "sidebar" { // y and a are the panel's
-					assert.Equal(t, from == "a field", got.editing, at...) // letters stay where they were
-					assert.Equal(t, vals, got.qform.Values()[:len(vals)], at...)
-					assert.Contains(t, got.status, "copied", at...)
-				}
+				assert.Equal(t, from == "a field", got.editing, at...) // letters stay where they were
+				assert.Equal(t, vals, got.qform.Values()[:len(vals)], at...)
+				assert.Contains(t, got.status, "copied", at...)
 
 				answered := reply(t, m, answerFor(mode))
 				set(&answered)
@@ -115,9 +113,6 @@ func TestQueryButtonsArePressedFromAnywhere(t *testing.T) {
 
 				saved := answered
 				switch from {
-				case "sidebar":
-					assert.NotContains(t, regionIDs(saved), save, at...)
-					continue
 				case "a field":
 					saved = usePalette(t, saved, "Save as assertion")
 				default:
