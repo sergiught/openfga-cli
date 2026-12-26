@@ -992,7 +992,11 @@ func (c *Config) Resolve(o Overrides) (Resolved, error) {
 	name := c.ActiveName(o)
 	p, ok := c.Profiles[name]
 	if !ok {
-		return Resolved{}, c.noProfileErr(name)
+		err := c.noProfileErr(name)
+		if o.Profile == "" && name == c.Active && len(c.Profiles) > 0 {
+			err = fmt.Errorf("%w; pick one with `ofga profiles use <name>`", err)
+		}
+		return Resolved{}, err
 	}
 
 	r := Resolved{

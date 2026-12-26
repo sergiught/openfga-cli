@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,5 +27,20 @@ func TestSaveIntoReadOnlyDirNamesThePathOnce(t *testing.T) {
 	err = c.Save()
 	if err == nil || strings.Count(err.Error(), "config.yaml") != 1 {
 		t.Fatalf("Save = %v", err)
+	}
+}
+
+func TestMissingActiveProfileSaysHowToPickOne(t *testing.T) {
+	c := New()
+	c.Profiles = map[string]Profile{"local": {APIURL: "http://localhost:8080"}}
+	c.Active = "gone"
+	_, err := c.Resolve(Overrides{})
+	if !errors.Is(err, ErrNoProfile) || !strings.Contains(err.Error(), "available: local") ||
+		!strings.Contains(err.Error(), "pick one with `ofga profiles use <name>`") {
+		t.Fatalf("Resolve = %v", err)
+	}
+	// A name asked for by flag is not the config's choice to repair.
+	if _, err = c.Resolve(Overrides{Profile: "typo"}); strings.Contains(err.Error(), "profiles use") {
+		t.Fatalf("Resolve = %v", err)
 	}
 }
