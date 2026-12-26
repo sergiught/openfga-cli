@@ -125,14 +125,16 @@ func TestAssertionRunAllErrorDropsEveryVerdict(t *testing.T) {
 
 	m := twoPassed(t)
 	height, listHeight := lipgloss.Height(m.View().Content), m.assertionsList.Model.Height()
-	next, _ := m.Update(assertTestMsg{storeID: "s", modelID: "m", err: errors.New("boom")})
+	boom := errors.New("boom")
+	next, _ := m.Update(assertTestMsg{storeID: "s", modelID: "m", err: boom,
+		results: []assertResult{{errored: true, err: boom}, {}}})
 	m = next.(Model)
 
-	if got := tallyLine(m); got == "" || !strings.HasSuffix(got, "2 could not run") || strings.Contains(got, "passed") {
+	if got := tallyLine(m); got == "" || !strings.HasSuffix(got, "1 could not run · 1 not run") || strings.Contains(got, "passed") {
 		t.Errorf("tally line = %q, want the errors alone", got)
 	}
 	rows := stripANSIView(m.assertionsList.View())
-	if strings.Contains(rows, "passed") || strings.Count(rows, "! error") != 2 || strings.Count(rows, "allowed") != 2 {
+	if strings.Contains(rows, "passed") || strings.Count(rows, "! error") != 1 || strings.Count(rows, "not run") != 1 || strings.Count(rows, "allowed") != 2 {
 		t.Errorf("want errors and expectations only:\n%s", rows)
 	}
 	if m.assertSummary != "" {

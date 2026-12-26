@@ -542,7 +542,9 @@ func runAssertionsCmd(ctx context.Context, cl *openfga.Client, storeID, modelID 
 			r, err := checkAssertion(ctx, cl, storeID, modelID, a)
 			if err != nil {
 				if endsRun(err) {
-					return assertTestMsg{storeID: storeID, modelID: modelID, gen: gen, err: err}
+					// The run stops here: the rest were not tried.
+					results[i] = assertResult{errored: true, err: err}
+					return assertTestMsg{storeID: storeID, modelID: modelID, gen: gen, results: results, err: err}
 				}
 				// Only this one could not be evaluated: the others still run.
 				r = assertResult{errored: true, err: err}

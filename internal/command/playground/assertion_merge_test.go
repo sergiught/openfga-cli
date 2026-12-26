@@ -526,3 +526,34 @@ func TestAnEditRefusedAsGoneCanBeSavedAsNew(t *testing.T) {
 		t.Fatalf("stored = %q\n%s", u, plainView(m))
 	}
 }
+
+// A run stopped halfway: what was answered stands, what was not tried is not
+// run, and only the one that was refused could not run.
+func TestARunStoppedHalfwayKeepsItsAnswers(t *testing.T) {
+	configtest.Isolate(t)
+	m := threeAssertions(t, 150, 42)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(string(body), "user:bob") {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"code":"forbidden","message":"not allowed to check"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"allowed":true}`))
+	}))
+	t.Cleanup(srv.Close)
+	cl, err := openfga.NewClient(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.client = cl
+	m = runAll(t, m)
+	if v := plainView(m); !strings.Contains(v, "1 could not run · 1 not run") {
+		t.Errorf("tally:\n%s", v)
+	}
+	rows := stripANSIView(m.assertionsList.View())
+	if strings.Count(rows, "passed") != 1 || strings.Count(rows, "not run") != 1 || strings.Count(rows, "error") != 1 {
+		t.Errorf("rows:\n%s", rows)
+	}
+}

@@ -709,11 +709,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // superseded by a newer assertion run against the same store
 		}
 		if msg.err != nil {
-			// The run ended without verdicts, so the earlier ones are out of date.
+			// The run stopped: its answers stand, and the earlier verdicts of
+			// the rest are out of date.
 			m.assertResults, m.assertSummary = make([]assertResult, len(m.assertions)), ""
-			for i := range m.assertResults {
-				m.assertResults[i] = assertResult{errored: true, err: msg.err}
-			}
+			copy(m.assertResults, msg.results)
 			m.populateAssertions()
 			m.resize()
 			return m, m.toastErr("assertion test", msg.err)
