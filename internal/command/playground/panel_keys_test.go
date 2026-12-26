@@ -2,12 +2,14 @@ package playground
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/configtest"
 )
 
@@ -46,6 +48,28 @@ func TestArrowsMoveTheListBesideAPanelThatCannotScroll(t *testing.T) {
 		m = press(t, m, keys[0])
 		second, _ := m.selectedTuple()
 		assert.NotEqual(t, first, second, "%s moves the list", keys[0])
+		assert.True(t, m.panelFocused(), "%s leaves the keys where they are", keys[0])
+		m = press(t, m, keys[1])
+		back, _ := m.selectedTuple()
+		assert.Equal(t, first, back, "%s moves it back", keys[1])
+	}
+}
+
+// The keys that go to the ends and by pages move that list too.
+func TestEndAndPageKeysMoveTheListBesideAPanelThatCannotScroll(t *testing.T) {
+	var tuples []openfga.Tuple
+	for i := range 80 {
+		tuples = append(tuples, openfga.Tuple{Key: openfga.TupleKey{User: "user:anne", Relation: "owner", Object: "document:" + strconv.Itoa(i)}})
+	}
+	for _, keys := range [][2]string{{"end", "home"}, {"G", "g"}, {"pgdown", "pgup"}} {
+		tm, _ := narrowTuplesModel(t, 150).Update(tuplesLoadedMsg{tuples: tuples})
+		m := press(t, tm.(Model), "tab")
+		first, _ := m.selectedTuple()
+		require.Zero(t, m.sh.PanelMaxScroll(m.sidePanel()), "setup: all of the panel in view")
+
+		m = press(t, m, keys[0])
+		moved, _ := m.selectedTuple()
+		assert.NotEqual(t, first, moved, "%s moves the list", keys[0])
 		assert.True(t, m.panelFocused(), "%s leaves the keys where they are", keys[0])
 		m = press(t, m, keys[1])
 		back, _ := m.selectedTuple()
