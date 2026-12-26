@@ -53,14 +53,14 @@ func keepDatabase(db, savedPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(saved), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(saved), 0o700); err != nil { //nolint:gosec // the path is from our own marker, in our own folder
 		return "", fmt.Errorf("create playground data dir: %w", err)
 	}
 	// A new name each time: an earlier kept copy is never written over.
 	stem := strings.TrimSuffix(saved, filepath.Ext(saved)) + "-kept-" + time.Now().Format("20060102-150405")
 	path := stem + ".db"
 	for i := 2; ; i++ {
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // the path is from our own marker, in our own folder
 		if err == nil {
 			_ = f.Close()
 			break
@@ -71,7 +71,7 @@ func keepDatabase(db, savedPath string) (string, error) {
 		path = fmt.Sprintf("%s-%d.db", stem, i)
 	}
 	if err := copyAtomic(db, path); err != nil {
-		_ = os.Remove(path)
+		_ = os.Remove(path) //nolint:gosec // the path is from our own marker, in our own folder
 		return "", err
 	}
 	noteKept(savedPath, path)
@@ -81,7 +81,7 @@ func keepDatabase(db, savedPath string) (string, error) {
 // noteKept adds path to what TakeKept reports. A note that cannot be written
 // only costs the reminder.
 func noteKept(savedPath, path string) {
-	if f, err := os.OpenFile(keptNote(savedPath), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+	if f, err := os.OpenFile(keptNote(savedPath), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil { //nolint:gosec // the path is from our own marker, in our own folder
 		_, _ = fmt.Fprintln(f, path)
 		_ = f.Close()
 	}

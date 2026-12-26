@@ -67,7 +67,7 @@ func keepChanges(dir string) bool {
 	if !whole || !filepath.IsAbs(savedPath) {
 		return false
 	}
-	if fi, err := os.Stat(filepath.Dir(savedPath)); err != nil || !fi.IsDir() {
+	if fi, err := os.Stat(filepath.Dir(savedPath)); err != nil || !fi.IsDir() { //nolint:gosec // the path is from our own marker, in our own folder
 		return false
 	}
 	if _, err := keepDatabase(filepath.Join(dir, "playground.db"), savedPath); err != nil {
