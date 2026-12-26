@@ -23,7 +23,12 @@ func (m Model) offeredTuple() *openfga.TupleKey {
 	if m.storeID == "" || !m.queryWhyReady() || m.result.ok || m.explaining() || m.tupleMutating {
 		return nil
 	}
-	return m.denial(m.result).missing
+	k := m.denial(m.result).missing
+	// The words draw a name made safe, and the write would send it as it is.
+	if k != nil && (safeText(k.User) != k.User || safeText(k.Relation) != k.Relation || safeText(k.Object) != k.Object) {
+		return nil
+	}
+	return k
 }
 
 // deniedWords is what a denied check's card says: the reason, then the tuple

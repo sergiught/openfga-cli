@@ -335,3 +335,23 @@ func TestANameNoTupleHasStillOffersTheTuple(t *testing.T) {
 		})
 	}
 }
+
+// What the screen can't draw as it is written is not offered. The fields drop
+// such characters, so the proof is given one by hand.
+func TestNoOfferOfANameDrawnOtherwise(t *testing.T) {
+	q := [3]string{"user:anne", "reader", "document:1"}
+	for part, spoil := range map[string]func(*openfga.TupleKey){
+		"user":     func(k *openfga.TupleKey) { k.User += "\u202e" },
+		"relation": func(k *openfga.TupleKey) { k.Relation += "\u200b" },
+		"object":   func(k *openfga.TupleKey) { k.Object += "\x07" },
+	} {
+		m := deniedModel(t, q, key3("user:bob", "writer", "document:1"))
+		m.section = secQuery
+		m.qform.SetValues(q[:])
+		k := m.offeredTuple()
+		require.NotNil(t, k, part)
+		spoil(k) // the denial is worked out once, and this is that one
+		assert.Nil(t, m.offeredTuple(), part)
+		assert.NotContains(t, card(m), offerWords, part)
+	}
+}
