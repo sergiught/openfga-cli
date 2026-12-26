@@ -1349,6 +1349,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.section == secQuery && m.editing {
 			return m.advanceQueryForm(msg)
 		}
+		if paste, ok := msg.(tea.PasteMsg); ok && m.section == secAPILogs && m.apiLogFiltering {
+			m.setAPILogFilter(m.apiLogFilter + strings.TrimSpace(paste.Content))
+			return m, nil
+		}
 		// bubbles/list filtering is asynchronous: Model.Update returns a command
 		// that produces a list.FilterMatchesMsg, which must be fed back to the
 		// list for the filter to actually narrow the rows. Nothing else forwards

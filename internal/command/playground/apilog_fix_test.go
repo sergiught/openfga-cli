@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -61,4 +62,13 @@ func TestAPILogListIsWorkedOutOncePerChange(t *testing.T) {
 	assert.Len(t, m.apiLogEntries(), 1)
 	m.recorder.Start(request("POST", "/stores/1/check", 0))
 	assert.Len(t, m.apiLogEntries(), 2)
+}
+
+func TestAPILogFilterTakesAPaste(t *testing.T) {
+	m := logged(t, 150, 42, request("GET", "/stores", 200), request("POST", "/stores/1/check", 200))
+	m = keyed(t, m, "/")
+	nm, _ := m.Update(tea.PasteMsg{Content: "check\n"})
+	m = nm.(Model)
+	assert.Equal(t, "check", m.apiLogFilter)
+	assert.Contains(t, seen(m), "1 of 2")
 }
