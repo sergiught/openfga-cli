@@ -228,3 +228,16 @@ func TestCheckFromATestAfterPlaygroundStart(t *testing.T) {
 		t.Fatalf("c should show the coverage:\n%s", seen(m))
 	}
 }
+
+func TestUntriedTestsOpenOnClick(t *testing.T) {
+	m := sized(t, seedWorkbenchModel(t, copyDocsWorkspace(t)), 150, 42)
+	m.section, m.focus = secTestResults, shell.FocusPanel
+	m = clickOn(t, m, "stranger-denied")
+	if !m.wb.running {
+		t.Fatal("a click on a test that has not run should run it")
+	}
+	m = feed(t, m, runSuiteCmd(m.ctx, m.wb.workspace, m.testModel(), "", m.wb.runGen)())
+	if _, name := m.selectedTest(); name != "documents/stranger-denied" || !m.wb.verbose {
+		t.Fatalf("selected %q, verbose %v:\n%s", name, m.wb.verbose, seen(m))
+	}
+}

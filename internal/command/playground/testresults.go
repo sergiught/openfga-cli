@@ -2,11 +2,15 @@ package playground
 
 import (
 	"slices"
+	"strconv"
 	"strings"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
@@ -283,19 +287,43 @@ func testFailMark() string {
 	return style.IconCross
 }
 
-// selectNewTest moves the selection to the first test of the file that was just
-// made.
+// tryTest runs the tests for the one that was pressed before it had a result,
+// named as "file.test" by their places, so that it is selected and explained
+// when the results land.
+func (m Model) tryTest(arg string) (tea.Model, tea.Cmd) {
+	f, t, _ := strings.Cut(arg, ".")
+	file, _ := strconv.Atoi(f)
+	test, _ := strconv.Atoi(t)
+	if m.wb.running || file >= len(m.wb.files) {
+		return m, nil
+	}
+	m.focus, m.panelFocus = shell.FocusPanel, false
+	path := m.wb.files[file].Path
+	nm, cmd := m.runSuite("")
+	ran := nm.(Model)
+	ran.wb.selectPath, ran.wb.selectTest, ran.wb.explainSelected = path, test, true
+	return ran, cmd
+}
+
+// selectNewTest moves the selection to the test that was asked for: the first of
+// a file that was just made, or the one that was pressed.
 func (m *Model) selectNewTest() {
-	path := m.wb.selectPath
-	m.wb.selectPath = ""
+	path, test, explain := m.wb.selectPath, m.wb.selectTest, m.wb.explainSelected
+	m.wb.selectPath, m.wb.selectTest, m.wb.explainSelected = "", 0, false
 	if path == "" {
 		return
 	}
 	delete(m.wb.collapsed, path)
 	nodes := m.wbVisibleNodesIdx(m.wbResultsByStem())
 	for i, n := range nodes {
-		if n.kind == wbNodeTest && m.wb.files[n.fileIdx].Path == path {
+		if n.kind == wbNodeTest && n.testIdx == test && m.wb.files[n.fileIdx].Path == path {
 			m.wb.treeSel, m.treeView().sel = i, i
+			if explain {
+				m.wb.showCoverage, m.wb.verbose = false, true
+				if m.splitNarrow() {
+					m.openPanel()
+				}
+			}
 			return
 		}
 	}

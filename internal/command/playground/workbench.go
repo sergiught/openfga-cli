@@ -760,9 +760,10 @@ func (m Model) wbTreeRows(byStem map[string][]modeltest.TestResult, nodes []wbNo
 			// Before a run a file lists its test names greyed; they are not
 			// selectable until there are results to select.
 			if !m.wb.collapsed[tf.Path] && len(wbFileTestsIdx(byStem, m.wb.workspace, tf)) == 0 {
-				for _, t := range tf.Tests {
+				for j, t := range tf.Tests {
 					for _, l := range strings.Split(wbPendingTestRow(t.Name, paneW), "\n") {
-						lines = append(lines, l)
+						// A click runs the tests and opens this one.
+						lines = append(lines, hit.Mark("do:try:"+itoa(n.fileIdx)+"."+itoa(j), l))
 						nodeIdx = append(nodeIdx, -1)
 					}
 				}

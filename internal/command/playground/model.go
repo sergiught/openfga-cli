@@ -735,6 +735,10 @@ type workbench struct {
 	selectPath string
 	// coverageGen is the run whose coverage is to be shown when it lands.
 	coverageGen int
+	// selectTest is which test of selectPath, and explainSelected opens its
+	// explanation too.
+	selectTest      int
+	explainSelected bool
 	// storeModel is set when results are from the open store's model.
 	storeModel bool
 

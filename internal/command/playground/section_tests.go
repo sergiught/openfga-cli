@@ -62,6 +62,9 @@ func testsSidePanel(m Model, w, _ int) *shell.Panel {
 
 func testsPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
 	kind, arg, _ := strings.Cut(strings.TrimPrefix(h.ID, "do:"), ":")
+	if kind == "try" {
+		return handled(m.tryTest(arg))
+	}
 	if kind != "node" && kind != "fold" {
 		return m, nil, false
 	}
