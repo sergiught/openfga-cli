@@ -133,7 +133,7 @@ func TestAConditionThatNoLongerFitsIsReviewed(t *testing.T) {
 	m := editing(t, 120, 36, []openfga.TupleKey{ownerTuple("user:anne")}, nil)
 	m, _ = save(t, m, strings.Replace(reviewOld, "owner: [user]", "owner: [user with recent]", 1)+
 		"\ncondition recent(age: int) {\n  age < 3\n}\n")
-	assert.Contains(t, seen(m), "1 of the 1 loaded tuple no longer fits")
+	assert.Contains(t, seen(m), "The loaded tuple no longer fits")
 }
 
 func TestAssertionsStayingBehindAreReviewed(t *testing.T) {
@@ -245,7 +245,7 @@ func TestTheReviewSaysWhatApplyDoes(t *testing.T) {
 	view := seen(m)
 	for _, want := range []string{
 		"Apply writes a new version. The old one stays.",
-		"They are not deleted, but the new version does not count them.",
+		"It is not deleted, but the new version does not count it.",
 		"2 assertions are saved with the old version.",
 		"c toggle copy",
 	} {

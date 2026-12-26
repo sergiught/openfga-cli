@@ -866,7 +866,7 @@ func (m Model) Init() tea.Cmd {
 	}
 	if m.glyphHint {
 		cmds = append(cmds, func() tea.Msg {
-			return bootNoticeMsg{text: "icons: nerdfont (detected) — press ctrl+g if they show as boxes"}
+			return bootNoticeMsg{text: "Icons: nerdfont (detected), press ctrl+g if they show as boxes"}
 		})
 	}
 	// The clock runs a single tick chain: only the first of these returns a
@@ -940,7 +940,7 @@ func Run(ctx context.Context, cli *cli.CLI) error {
 	// the Model panel loads the store's latest model, with a one-time notice.
 	bootNotice := ""
 	if r.ModelID != "" && !modelIDRE.MatchString(r.ModelID) {
-		bootNotice = fmt.Sprintf("ignored invalid pinned model id %q — loading the store's latest model", r.ModelID)
+		bootNotice = fmt.Sprintf("ignored invalid pinned model id %q: loading the store's latest model", r.ModelID)
 		if cli.Overrides.APIURL == "" {
 			active := cli.Config.ActiveName(cli.Overrides)
 			if p, ok := cli.Config.Get(active); ok && p.ModelID == r.ModelID {
@@ -1351,7 +1351,7 @@ func (m *Model) refreshResVP() {
 	if m.resPathOnly {
 		tree = fga.GrantedPath(tree)
 	}
-	none := "no granting path — this relation doesn't resolve to the user"
+	none := "no granting path: this relation doesn't resolve to the user"
 	// A search that stopped short, or an allowed check, can't say there is none.
 	switch p := m.result.path; {
 	case p != nil && p.tooBig:
@@ -1546,11 +1546,11 @@ func (m *Model) populateTuples() {
 		if !found && !m.tupleMutating {
 			switch {
 			case !m.tupleContains(id) && m.tupleFilters.applied.Active():
-				m.status = "written — the active filter hides it (press f)"
+				m.status = "written, the active filter hides it (press f)"
 			case m.tupleContains(id):
-				m.status = "written — the / filter hides it"
+				m.status = "written, the / filter hides it"
 			case m.tuplesCapped:
-				m.status = "written — beyond the " + itoa(tuplesDisplayCap) + " rows shown (press f to narrow)"
+				m.status = "written, beyond the " + itoa(tuplesDisplayCap) + " rows shown (press f to narrow)"
 			}
 		}
 	}
@@ -2165,7 +2165,7 @@ func (m *Model) choiceNotSaved(err error) tea.Cmd {
 // success message on the very next line).
 func (m *Model) configSaveErrCmd(err error) tea.Cmd {
 	m.readAfterClash(err)
-	m.status = "config not saved: " + err.Error()
+	m.status = "Could not save the config: " + err.Error()
 	return m.toasts.Push(toast.Error, m.status)
 }
 
@@ -2198,8 +2198,8 @@ func (m *Model) cycleIcons() tea.Cmd {
 	if err := m.saveConfig(); err != nil {
 		return m.configSaveErrCmd(err)
 	}
-	m.status = "icons: " + name
-	return m.toasts.Push(toast.Info, m.status+" — saved")
+	m.status = "Icons: " + name
+	return m.toasts.Push(toast.Info, m.status+", saved")
 }
 
 // setTheme applies the named theme, redraws what caches its colours and
@@ -2212,8 +2212,8 @@ func (m *Model) setTheme(name string) tea.Cmd {
 	if err := m.saveConfig(); err != nil {
 		return m.configSaveErrCmd(err)
 	}
-	m.status = "theme: " + name
-	return m.toasts.Push(toast.Info, m.status+" — saved")
+	m.status = "Theme: " + name
+	return m.toasts.Push(toast.Info, m.status+", saved")
 }
 
 // applyTheme switches the live theme without persisting it (the palette
@@ -2301,8 +2301,8 @@ func (m *Model) toggleMotion() tea.Cmd {
 	if err := m.saveConfig(); err != nil {
 		return tea.Batch(m.configSaveErrCmd(err), start)
 	}
-	m.status = "motion: " + state
-	return tea.Batch(m.toasts.Push(toast.Info, m.status+" — saved"), start)
+	m.status = "Motion: " + state
+	return tea.Batch(m.toasts.Push(toast.Info, m.status+", saved"), start)
 }
 
 // switchProfile makes name the active profile and reconnects to it.
@@ -2334,13 +2334,13 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 	if err != nil {
 		m.cli.Overrides.Profile = prevOverride
 		m.cli.Overrides.APIURL = prevAPIURL
-		return m.toastErr("profile", err)
+		return m.toastErr("switch profile", err)
 	}
 	prevActive := m.cli.Config.Active
 	if err := m.cli.Config.Use(name); err != nil {
 		m.cli.Overrides.Profile = prevOverride
 		m.cli.Overrides.APIURL = prevAPIURL
-		return m.toastErr("profile", err)
+		return m.toastErr("switch profile", err)
 	}
 	saveErr := m.saveConfig()
 	if saveErr != nil {
@@ -2407,6 +2407,9 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 
 	// Reset every per-connection field, then adopt the profile's store/model.
 	m.dropResultToasts()
+	// What could not be loaded was the old connection's; a write's toast stays.
+	m.toasts.Drop(loadToast)
+	m.toasts.Drop("model-load")
 	m.forgetDelete()
 	m.replaceStoreState(r.StoreID, "", r.ModelID)
 	m.deletedOpen = false

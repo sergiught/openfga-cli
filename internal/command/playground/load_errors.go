@@ -318,7 +318,11 @@ func (m Model) failAdvice(sec section, err error) string {
 		return "Check this profile's sign-in: press 1, then e"
 	case isConnErr(err) && !m.answered:
 		if _, token := tokenServer(err); !token {
-			return "Is the server running? To use another address press 1, then e. To look around without a server, run ofga playground."
+			around := "run ofga playground"
+			if m.ephemeralProfile != "" {
+				around = "press 1 and open " + m.ephemeralProfile
+			}
+			return "Is the server running? To use another address press 1, then e. To look around without a server, " + around + "."
 		}
 	case notAPI(err) || notJSON(err) && !fromProxy(err):
 		return "Is the API URL right? Press 1, then e"

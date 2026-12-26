@@ -285,7 +285,7 @@ type repo
 		"relation":    {[]string{"organization:acme", "ownr", "repo:ofga"}, 1, "repo has no relation ownr, it has: can_write, owner"},
 		"user type":   {[]string{"user:anne", "owner", "repo:ofga"}, 0, "owner on a repo takes: organization. You typed a user."},
 		"userset":     {[]string{"organization:acme#member", "owner", "repo:ofga"}, 0, "You typed an organization#member."},
-		"object type": {[]string{"user:anne", "owner", "repos:ofga"}, 2, `type "repos" is not defined in the model`},
+		"object type": {[]string{"user:anne", "owner", "repos:ofga"}, 2, `Type "repos" is not defined in the model`},
 		"computed":    {[]string{"user:anne", "can_write", "repo:ofga"}, 1, "can_write on a repo can't be written: the model works it out"},
 	} {
 		t.Run(name, func(t *testing.T) {

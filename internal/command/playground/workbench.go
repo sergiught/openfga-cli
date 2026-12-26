@@ -415,11 +415,11 @@ func (m *Model) toggleVerbose() tea.Cmd {
 		if m.splitNarrow() {
 			m.openPanel()
 		}
-		return m.wbToggle("details shown (left coverage) — v to hide")
+		return m.wbToggle("details shown (left coverage), v to hide")
 	}
 	m.wb.verbose = !m.wb.verbose
 	if m.wb.verbose {
-		return m.wbToggle("details shown — v to hide")
+		return m.wbToggle("details shown, v to hide")
 	}
 	return m.wbToggle("details hidden")
 }
@@ -432,7 +432,7 @@ func (m *Model) handleTestFileEdited(msg testFileEditedMsg) (tea.Model, tea.Cmd)
 	if msg.err != nil {
 		// The Tests footer doesn't render status text, so surface the launch
 		// failure as a toast or it would be invisible.
-		return *m, m.wbStatus(toast.Error, "editor: "+msg.err.Error())
+		return *m, m.wbStatus(toast.Error, "Could not run the editor: "+msg.err.Error())
 	}
 	m.wb.savedPath = msg.path
 	if msg.created {
@@ -490,7 +490,7 @@ func (m Model) openWorkbenchEditor() (tea.Model, tea.Cmd) {
 	}
 	editor, args := extedit.Command()
 	if editor == "" {
-		return m, m.wbStatus(toast.Info, "no editor found — set $EDITOR")
+		return m, m.wbStatus(toast.Info, "no editor found, set $EDITOR")
 	}
 	return m.editFile(editor, args, tf.Path, false)
 }
@@ -573,7 +573,7 @@ func wbNewRelPath(dir, name string) string {
 func (m Model) submitWorkbenchNewPrompt() (tea.Model, tea.Cmd) {
 	name := strings.TrimSpace(m.wb.newPromptInput)
 	if name == "" {
-		m.wb.newPromptErr = "filename required"
+		m.wb.newPromptErr = "Filename required"
 		return m, nil
 	}
 	path := filepath.Join(m.wb.workspace.Root, wbNewRelPath(m.wb.newPromptDir, name))
@@ -585,7 +585,7 @@ func (m Model) submitWorkbenchNewPrompt() (tea.Model, tea.Cmd) {
 	}
 	editor, args := extedit.Command()
 	if editor == "" {
-		return m, m.wbStatus(toast.Info, "no editor found — set $EDITOR")
+		return m, m.wbStatus(toast.Info, "no editor found, set $EDITOR")
 	}
 	// The tests directory may not exist yet; create it, then write the scaffold
 	// so the editor opens a valid file rather than a blank buffer.
@@ -646,7 +646,7 @@ func passStyle(pass, shown int) lipgloss.Style {
 func (m Model) wbSummaryLine(w int) string {
 	total := len(m.wb.results)
 	if total == 0 {
-		return style.Faint.Render("No results yet — ") + hit.Mark("key:t", style.Faint.Render("press t to run")) + style.Faint.Render(".")
+		return style.Faint.Render("No results yet, ") + hit.Mark("key:t", style.Faint.Render("press t to run")) + style.Faint.Render(".")
 	}
 	unshown, _ := m.wbUnshown()
 	shown := total - unshown
@@ -853,7 +853,7 @@ func (m Model) wbDetail() (string, string) {
 		line := itoa(pass) + "/" + itoa(total) + " passed"
 		switch {
 		case total == 0:
-			line = "Not run yet — " + hit.Mark("key:t", "press t to run") + "."
+			line = "No results yet, " + hit.Mark("key:t", "press t to run") + "."
 		case shown == 0:
 			line = "…" // ran, but none of its results is shown yet
 		}

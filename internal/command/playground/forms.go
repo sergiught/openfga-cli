@@ -286,7 +286,7 @@ func (m *Model) refreshQuerySuggestions() {
 
 // buildCreateStoreForm builds the create-store form. Read with Values()[0].
 func buildCreateStoreForm(w int) *field.Form {
-	f := field.NewForm(field.NewExample("Store name", "my-store").WithValidate(vStoreName).WithSubmitCheck(vRequired("store name required")))
+	f := field.NewForm(field.NewExample("Store name", "my-store").WithValidate(vStoreName).WithSubmitCheck(vRequired("Store name required")))
 	f.SetWidth(w)
 	f.SetName("form")
 	return f
@@ -300,9 +300,9 @@ func buildCreateStoreForm(w int) *field.Form {
 func buildWriteTupleForm(w int, g fga.Graph) *field.Form {
 	u, r, o := modelExamples(g)
 	fields := []*field.Field{
-		field.NewSuggested("User", u).WithValidate(vUser(u)).WithSubmitCheck(vRequired("user required")),
-		field.NewSuggested("Relation", r).WithSubmitCheck(vRequired("relation required")),
-		field.NewSuggested("Object", o).WithValidate(vObject(o)).WithSubmitCheck(vRequired("object required")),
+		field.NewSuggested("User", u).WithValidate(vUser(u)).WithSubmitCheck(vRequired("User required")),
+		field.NewSuggested("Relation", r).WithSubmitCheck(vRequired("Relation required")),
+		field.NewSuggested("Object", o).WithValidate(vObject(o)).WithSubmitCheck(vRequired("Object required")),
 	}
 	tintParts(fields, style.TupleUser, style.TupleRelation, style.TupleObject)
 	if g.HasConditions() {
@@ -390,9 +390,9 @@ func findAsFilter(find string, g fga.Graph) tupleFilter {
 func buildWriteAssertionForm(w int, g fga.Graph) *field.Form {
 	u, r, o := modelExamples(g)
 	fields := []*field.Field{
-		field.NewSuggested("User", u).WithValidate(vUser(u)).WithSubmitCheck(vRequired("user required")),
-		field.NewSuggested("Relation", r).WithSubmitCheck(vRequired("relation required")),
-		field.NewSuggested("Object", o).WithValidate(vObject(o)).WithSubmitCheck(vRequired("object required")),
+		field.NewSuggested("User", u).WithValidate(vUser(u)).WithSubmitCheck(vRequired("User required")),
+		field.NewSuggested("Relation", r).WithSubmitCheck(vRequired("Relation required")),
+		field.NewSuggested("Object", o).WithValidate(vObject(o)).WithSubmitCheck(vRequired("Object required")),
 		field.NewToggle("Expect", "Allowed", "Denied", true),
 		field.NewSwitch(contextToggle, false),
 		field.NewExample("Context (JSON)", `{"current_time":"2023-01-01T00:00:00Z"}`).WithValidate(vJSON),
@@ -441,7 +441,7 @@ func authMethodIndex(m string) int {
 func buildProfileForm(add bool, method string, w int, secret func(string) error) *field.Form {
 	var fields []*field.Field
 	if add {
-		fields = append(fields, field.NewExample("Profile name", "staging").WithSubmitCheck(vRequired("profile name required")))
+		fields = append(fields, field.NewExample("Profile name", "staging").WithSubmitCheck(vRequired("Profile name required")))
 	}
 	fields = append(fields,
 		field.New("API URL", config.DefaultAPIURL).WithValidate(vURL).Masked(cli.RedactedURL),

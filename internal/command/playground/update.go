@@ -455,7 +455,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// screen did not move. r reads again what is on screen, so the toast
 			// gives the server's words and offers no retry.
 			if m.modelLoaded && msg.modelID != "" && msg.modelID != m.modelID {
-				cmd = m.toastReason(loadToast, "Could not open the "+versionName(msg.modelID)+"; the one before is still open", msg.err, m.failReason(msg.err))
+				cmd = m.toastReason(loadToast, "open the "+versionName(msg.modelID)+"; the one before is still open", msg.err, m.failReason(msg.err))
 			}
 			// A version that is on screen stays there: the one that could
 			// not be read has not replaced it. A store just found deleted is
@@ -599,7 +599,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.opt.dialog {
 				return m, nil
 			}
-			return m, m.toasts.Push(toast.Error, "write optimized model: "+m.opt.writeErr)
+			return m, m.toasts.Push(toast.Error, "Could not write the optimized model: "+m.opt.writeErr)
 		}
 		if msg.err != nil {
 			m.heard(msg.err)
@@ -610,7 +610,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.editorOpen {
 				return m, nil
 			}
-			return m, m.toasts.Push(toast.Error, "apply model: "+m.editorErr)
+			return m, m.toasts.Push(toast.Error, "Could not apply the model: "+m.editorErr)
 		}
 		m.heard(nil)
 		// Known now, whether or not the reload below gets through.
@@ -800,7 +800,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case previousAssertionsMsg:
 		if msg.key == m.prevKey {
-			m.prevSet = msg.set
+			m.prevSet, m.prevNoneFit = msg.set, msg.noneFit
 		}
 		return m, nil
 
@@ -825,7 +825,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			copy(m.assertResults, msg.results)
 			m.populateAssertions()
 			m.resize()
-			return m, m.toastErr("assertion test", msg.err)
+			return m, m.toastErr("test the assertions", msg.err)
 		}
 		var failed error
 		broken := 0
@@ -874,7 +874,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.populateAssertions()
 				m.resize()
 			}
-			return m, m.toastErr("assertion", msg.err)
+			return m, m.toastErr("test the assertion", msg.err)
 		}
 		m.heard(nil)
 		if len(m.assertResults) != len(m.assertions) {
@@ -959,7 +959,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if msg.copying && !storeNotFound(msg.err) { // the dialog's words, in a toast
 					return m, tea.Batch(m.toasts.Push(toast.Error, said), gone)
 				}
-				return m, tea.Batch(m.toastWriteErr("assertions", msg.err), gone) // a dialog would take the filter's keys
+				return m, tea.Batch(m.toastWriteErr("save the assertions", msg.err), gone) // a dialog would take the filter's keys
 			}
 			m.setFormErr(said)
 			return m, gone
@@ -1015,7 +1015,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.assertionsWriting = false
 		m.mutationStatus = ""
 		if msg.err != nil {
-			return m, m.toastWriteErr("save assertion", msg.err)
+			return m, m.toastWriteErr("save the assertion", msg.err)
 		}
 		m.heard(nil)
 		if msg.same {
@@ -1073,7 +1073,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.resTyped && m.section == secQuery && m.focus == shell.FocusPanel {
 				m.enterQueryEdit()
 			}
-			return m, m.toastErr("resolution", msg.err)
+			return m, m.toastErr("resolve the check", msg.err)
 		}
 		m.heard(nil)
 		// Asked from a field and still there, with the question unchanged.
@@ -1114,7 +1114,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.setFormErr(m.writeError(msg.err, errStr(msg.err)))
 				return m, m.form.Init()
 			}
-			return m, m.toastWriteErr("create store", msg.err)
+			return m, m.toastWriteErr("create the store", msg.err)
 		}
 		m.heard(nil)
 		m.status = "created store " + msg.store.Name
@@ -1158,7 +1158,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.storeDeleting = false
 		m.mutationStatus = ""
 		if msg.err != nil {
-			return m, m.toastWriteErr("delete store", msg.err)
+			return m, m.toastWriteErr("delete the store", msg.err)
 		}
 		m.heard(nil)
 		m.status = "store deleted"
@@ -1180,7 +1180,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// not a replacement of it (configSaveErrCmd would overwrite m.status,
 			// which must keep reporting the delete's own genuine success).
 			if err := m.persistStore(); err != nil {
-				cmds = append(cmds, m.toasts.Push(toast.Error, "config not saved: "+err.Error()))
+				cmds = append(cmds, m.toasts.Push(toast.Error, "Could not save the config: "+err.Error()))
 			}
 			m.refreshProfileRows()
 		}
@@ -1238,9 +1238,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.status = ""
 				return m, m.form.Init()
 			}
-			label := "tuple"
+			label := "write the tuple"
 			if msg.deleted {
-				label = "delete tuple"
+				label = "delete the tuple"
 			}
 			return m, m.toastWriteErr(label, msg.err)
 		}
@@ -1360,7 +1360,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.wb.running = false
 		if msg.err != nil {
 			m.forgetSelect()
-			m.status = "run failed: " + errStr(msg.err)
+			m.status = "Could not run the tests: " + errStr(msg.err)
 			// The previous run's coverage is now stale; force the view off and
 			// reset its scroll so a failure doesn't keep rendering an old report.
 			m.wb.showCoverage = false
@@ -1553,7 +1553,7 @@ func (m *Model) toastReason(key, label string, err error, detail string) tea.Cmd
 	m.heard(err)
 	m.status = ""
 	if label != "" {
-		detail = label + ": " + detail
+		detail = "Could not " + label + ": " + detail
 	}
 	if m.connLost {
 		why := errStr(err)

@@ -176,7 +176,7 @@ func (m *Model) openBench() tea.Cmd {
 	}
 	lm, err := modeltest.LoadModelBytes([]byte(m.modelDSL))
 	if err != nil {
-		return m.wbStatus(toast.Error, "benchmark: "+errStr(err))
+		return m.wbStatus(toast.Error, "Could not benchmark: "+errStr(err))
 	}
 	m.opt.proto = lm.Proto
 	m.opt.safeN = 0
@@ -355,7 +355,7 @@ func (m *Model) openReview() tea.Cmd {
 	}
 	lm, err := modeltest.LoadModelBytes([]byte(m.modelDSL))
 	if err != nil {
-		return m.wbStatus(toast.Error, "optimize: "+errStr(err))
+		return m.wbStatus(toast.Error, "Could not optimize: "+errStr(err))
 	}
 	m.stopOptimizer()
 	m.opt.view = optReview
@@ -433,11 +433,11 @@ func (m *Model) openWriteDialog() tea.Cmd {
 	}
 	before, err := m.opt.subset.Before.DSL()
 	if err != nil {
-		return m.wbStatus(toast.Error, "optimize: "+errStr(err))
+		return m.wbStatus(toast.Error, "Could not optimize: "+errStr(err))
 	}
 	after, err := m.opt.subset.After.DSL()
 	if err != nil {
-		return m.wbStatus(toast.Error, "optimize: "+errStr(err))
+		return m.wbStatus(toast.Error, "Could not optimize: "+errStr(err))
 	}
 	m.opt.dialog, m.opt.dialogScroll = true, 0
 	m.opt.writeBench, m.opt.writeNoGraph, m.opt.writeErr = nil, "", ""

@@ -60,9 +60,9 @@ func (m Model) newProfileForm(add bool, method string, w int) *field.Form {
 		stored, _ = m.cli.Config.Get(m.profileEditName)
 	}
 	auth := stored.ResolvedAuth()
-	kept, missing := auth.Token, "token required"
+	kept, missing := auth.Token, "Token required"
 	if method == config.AuthClientCredentials {
-		kept, missing = auth.ClientSecret, "client secret required"
+		kept, missing = auth.ClientSecret, "Client secret required"
 	}
 	var f *field.Form
 	f = buildProfileForm(add, method, w, func(typed string) error {

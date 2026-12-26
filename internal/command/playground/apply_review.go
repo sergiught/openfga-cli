@@ -359,14 +359,22 @@ func (r applyReview) body(small bool) string {
 		default:
 			verb = "don't fit the new model"
 		}
-		out = append(out, viz.Fg(style.Amber, itoa(n)+" of the "+loaded+" "+verb+":"))
+		which := itoa(n) + " of the " + loaded
+		kept := "They are not deleted, but the new version does not count them."
+		if n == 1 {
+			kept = "It is not deleted, but the new version does not count it."
+			if r.checked == 1 {
+				which = "The loaded tuple"
+			}
+		}
+		out = append(out, viz.Fg(style.Amber, which+" "+verb+":"))
 		for _, k := range r.misfits[:min(n, misfitsShown)] {
 			plain("  " + safeText(fga.FormatTuple(k)))
 		}
 		if n > misfitsShown {
 			faint("  and " + itoa(n-misfitsShown) + " more")
 		}
-		faint("They are not deleted, but the new version does not count them.")
+		faint(kept)
 	}
 	if r.tuplesRead && r.partial {
 		was := "were"

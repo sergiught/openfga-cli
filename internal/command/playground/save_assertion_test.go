@@ -398,7 +398,7 @@ func TestSaveFailureChangesNothing(t *testing.T) {
 	if l := m.toasts.Levels(); l[len(l)-1] != toast.Error {
 		t.Fatalf("toasts = %v", l)
 	}
-	if v := ansi.Strip(m.toasts.View()); !strings.Contains(v, "Save assertion") {
+	if v := ansi.Strip(m.toasts.View()); !strings.Contains(v, "Could not save the assertion") {
 		t.Fatalf("toast:\n%s", v)
 	}
 	if assertionUsers(m.assertions) != "user:a" || m.assertLoadGen != loads || m.formErr != "" || !m.queryWhyReady() || m.mutationStatus != "" {

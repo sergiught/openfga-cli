@@ -324,11 +324,15 @@ const (
 	saveAction = "Save as assertion"
 )
 
+// queryFormWithStore is the form with something to ask: with no store the pane
+// says only why there is none.
+func queryFormWithStore(m Model) bool { return queryForm(m) && hasStore(m) }
+
 // queryActions are Tuple Queries': the form's own, and those of the resolution
 // tree while it is open.
 func queryActions() []action {
 	return []action{
-		{key: "enter", label: "edit", name: "Edit the query", words: "type input", help: [2]string{"i / ↵", "edit query"}, when: queryForm},
+		{key: "enter", label: "edit", name: "Edit the query", words: "type input", help: [2]string{"i / ↵", "edit query"}, when: queryFormWithStore},
 		// A row for each of queryModes.
 		{name: "Run a check", words: "query new check", when: hasStore, anywhere: hasStore, run: runMode(0)},
 		{name: "List objects", words: "query new list-objects", when: hasStore, anywhere: hasStore, run: runMode(1)},
@@ -338,7 +342,7 @@ func queryActions() []action {
 		formRows("↵", "while editing: run once every field is filled in, else next field"),
 		formRows("esc", "leave the fields, so letters are commands (again: back)"),
 		formRows("letters", "type in the fields; after esc, one that is no command goes back to them"),
-		{key: "tab", label: "mode", name: "Next query mode", words: "check expand list", help: [2]string{"tab / shift+tab", "next / previous mode; while editing: next / previous field (tab takes a shown completion and goes on)"}, panelKey: true, when: queryForm},
+		{key: "tab", label: "mode", name: "Next query mode", words: "check expand list", help: [2]string{"tab / shift+tab", "next / previous mode; while editing: next / previous field (tab takes a shown completion and goes on)"}, panelKey: true, when: queryFormWithStore},
 		formRows("[ ]  m", "previous / next mode (not while editing)"),
 		formRows("↑ ↓", "move between fields while editing"),
 		{help: [2]string{"↑↓ pgup/pgdn g/G", "scroll a long answer or the recent queries (pgup/pgdn while editing too)"}, when: func(m Model) bool { return queryForm(m) && m.answers != nil && m.answers.scrolls }},
@@ -349,7 +353,7 @@ func queryActions() []action {
 		{key: "a", label: "save assertion", run: onAnswer("a"), name: saveAction, words: "add expect", help: [2]string{"a", "save the answer as an assertion"}, when: func(m Model) bool {
 			return queryForm(m) && m.queryWhyReady() && m.qmode == 0 && !m.assertionsWriting && m.queryPendingGen == 0
 		}},
-		{key: "H", label: "recent", name: "Recent queries", words: "history", help: [2]string{"H", "recent queries"}, when: queryForm, anywhere: hasStore},
+		{key: "H", label: "recent", name: "Recent queries", words: "history", help: [2]string{"H", "recent queries"}, when: queryFormWithStore, anywhere: hasStore},
 		{key: "y", label: "copy", name: "Copy the answer", words: "clipboard yank", help: [2]string{"y", "copy the check's tuple, or all a list found"}, run: onAnswer("y"), panelKey: true, when: func(m Model) bool {
 			text, _ := m.copyText()
 			return queryForm(m) && text != ""

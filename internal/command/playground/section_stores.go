@@ -66,7 +66,7 @@ func storesBody(m Model, w, _ int) (body string) {
 		case m.connLost:
 			// The server is unreachable — don't invite a create that will
 			// just fail; point at retry (r) instead.
-			body = style.Failure.Render("Can't reach " + safeURL(m.activeAPIURL()) + " — press r to retry")
+			body = style.Failure.Render("Can't reach " + safeURL(m.activeAPIURL()) + ", press r to try again")
 		default:
 			body = m.emptyState(icons.I().Store, "No stores yet", "[a] create a store")
 		}

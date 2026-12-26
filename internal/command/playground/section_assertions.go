@@ -80,6 +80,12 @@ func (m Model) assertionsBody() string {
 				them = "it"
 			}
 			hint = "The previous one has " + itoa(len(m.prevSet)) + ".\n[c] Copy " + them + " here\n[a] add an assertion"
+		} else if m.prevNoneFit && len(m.prevSet) > 0 && m.prevKey == m.storeID+"/"+m.assertModelID {
+			none := "but it does not fit this model."
+			if len(m.prevSet) > 1 {
+				none = "none of which fits this model."
+			}
+			hint = "The previous one has " + itoa(len(m.prevSet)) + ", " + none + "\n[a] add an assertion"
 		}
 		return m.emptyState(icons.I().Assert, "None on this model version", hint)
 	}

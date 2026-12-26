@@ -104,7 +104,7 @@ func TestOptimizer_ShiftBShowsProfile(t *testing.T) {
 	out := view(m)
 	for _, want := range []string{
 		"Model ▸ Benchmark", "synthesis · ", "Deny reads", "Most expensive deny checks",
-		"safe rewrites available — press o to review", "in-process, indicative only",
+		"safe rewrites available, press o to review", "in-process, indicative only",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("view missing %q:\n%s", want, out)
@@ -641,7 +641,7 @@ func TestOptimizer_MismatchBlocksWrite(t *testing.T) {
 	msgs[0].result.Mismatches = []bench.Mismatch{{Check: bench.Check{Name: "chk-one", User: "user:a", Relation: "viewer", Object: "doc:1"}}}
 	m, _ = m.Update(msgs[0])
 	out := view(m)
-	for _, want := range []string{"1 answer changed — not writing", "chk-one", "please report this as a bug"} {
+	for _, want := range []string{"1 answer changed, not writing", "chk-one", "please report this as a bug"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}
@@ -670,7 +670,7 @@ func TestOptimizer_NoGraphWarnsAndAllowsWrite(t *testing.T) {
 	m, _ = m.Update(optBenchMsg{origin: msgs[0].origin, kind: optKindWrite, noGraph: "tupleset type lacks the relation"})
 	out := strings.Join(strings.Fields(view(m)), " ")
 	// The dialog box borders break the wrapped lines; compare word by word.
-	for _, w := range strings.Fields("couldn't benchmark this model (tupleset type lacks the relation) — rewrites are proven safe by the rules but not double-checked against answers") {
+	for _, w := range strings.Fields("couldn't benchmark this model (tupleset type lacks the relation); rewrites are proven safe by the rules but not double-checked against answers") {
 		if !strings.Contains(out, w) {
 			t.Fatalf("warning word %q missing:\n%s", w, view(m))
 		}
@@ -903,7 +903,7 @@ func TestOptimizer_AdviceOnly(t *testing.T) {
 	m := review(t, adviceOnlyDSL)
 	out := view(m)
 	flat := strings.Join(strings.Fields(out), " ")
-	for _, want := range []string{"No safe rewrites — nothing to change", "Worth a look · 1"} {
+	for _, want := range []string{"No safe rewrites, nothing to change", "Worth a look · 1"} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}

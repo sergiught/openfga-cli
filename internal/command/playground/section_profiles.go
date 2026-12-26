@@ -149,7 +149,7 @@ func profilesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				run: func(m *Model) tea.Cmd {
 					prev, _ := m.cli.Config.Get(id)
 					if err := m.cli.Config.Remove(id); err != nil {
-						return m.toastErr("profile", err)
+						return m.toastErr("remove the profile", err)
 					}
 					saved, err := m.saveConfigWithSecretCleanup(id, true, prev.Auth.ConfiguredSecretFields()...)
 					if err != nil {

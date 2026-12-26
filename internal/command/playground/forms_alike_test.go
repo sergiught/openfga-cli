@@ -424,10 +424,10 @@ func TestBadInputStaysInTheForm(t *testing.T) {
 		vals []string
 		want string
 	}{
-		{"empty store name", formCreateStore, []string{""}, "store name required"},
+		{"empty store name", formCreateStore, []string{""}, "Store name required"},
 		{"short store name", formCreateStore, []string{"ab"}, "3 to 64 characters"},
 		{"long store name", formCreateStore, []string{strings.Repeat("x", 65)}, "3 to 64 characters"},
-		{"empty profile name", formAddProfile, []string{"", "", "", "", "none"}, "profile name required"},
+		{"empty profile name", formAddProfile, []string{"", "", "", "", "none"}, "Profile name required"},
 		{"filter without an object", formTupleFilter, []string{"user:anne", "", ""}, "needs an object"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -459,7 +459,7 @@ func TestNewTestFileEmptyNameStaysInThePrompt(t *testing.T) {
 	if !m.wb.newPromptOpen || m.toasts.Active() {
 		t.Fatalf("open %v, toast %v", m.wb.newPromptOpen, m.toasts.Active())
 	}
-	if _, body := m.dialogContent(); !strings.Contains(ansi.Strip(body), "filename required") {
+	if _, body := m.dialogContent(); !strings.Contains(ansi.Strip(body), "Filename required") {
 		t.Fatalf("no inline message:\n%s", ansi.Strip(body))
 	}
 }

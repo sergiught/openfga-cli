@@ -86,7 +86,7 @@ func (m Model) copySelected() (tea.Model, tea.Cmd) {
 		m.status = "nothing to copy yet"
 		if e, ok := m.selectedAPILogEntry(); ok && m.section == secAPILogs {
 			if _, err := apilog.Curl(e); err != nil {
-				m.status = "can't copy: " + err.Error()
+				m.status = "Can't copy: " + err.Error()
 			}
 		}
 		return m, m.toasts.Push(toast.Info, m.status)

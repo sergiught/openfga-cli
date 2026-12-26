@@ -689,7 +689,7 @@ func TestWorkbenchNewEmptyNameIsInline(t *testing.T) {
 	if !m.wb.newPromptOpen || m.toasts.Active() {
 		t.Fatalf("prompt open %v, toast %v", m.wb.newPromptOpen, m.toasts.Active())
 	}
-	if _, body := m.dialogContent(); !strings.Contains(stripANSIView(body), "filename required") {
+	if _, body := m.dialogContent(); !strings.Contains(stripANSIView(body), "Filename required") {
 		t.Fatalf("the note row should explain the empty name; got:\n%s", stripANSIView(body))
 	}
 }

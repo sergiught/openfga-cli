@@ -415,8 +415,8 @@ func TestQueryRefusesWhatTheModelCannotAnswer(t *testing.T) {
 		{"check", []string{"user:anne", "owner", "repo:api"}, "repo has no relation owner, it has: admin, reader", 1},
 		{"list-objects", []string{"user:anne", "admin", "team"}, "team has no relation admin, it has: member", 1},
 		{"list-users", []string{"user", "admin", "team:core"}, "team has no relation admin, it has: member", 1},
-		{"check", []string{"user:anne", "member", "nope:1"}, `type "nope" is not defined in the model`, 2},
-		{"check", []string{"user:anne", "member", "user:bob"}, `type "user" has no relations to test`, 2},
+		{"check", []string{"user:anne", "member", "nope:1"}, `Type "nope" is not defined in the model`, 2},
+		{"check", []string{"user:anne", "member", "user:bob"}, `Type "user" has no relations to test`, 2},
 		{"list-objects", []string{"user:anne", "admin", "repo:"}, "type only, e.g. team", 2},
 		{"list-objects", []string{"user:anne", "admin", "repo:api"}, "type only, e.g. team", 2},
 	}

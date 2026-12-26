@@ -118,7 +118,7 @@ func TestEditingTheAPIURLSendsNothingOldToTheNewServer(t *testing.T) {
 	m = typeInto(m, ".evil") // the form opens on the end of API URL
 	m, _ = m.Update(ctrlS())
 
-	if v := ansi.Strip(m.(Model).View().Content); !strings.Contains(v, "token required") {
+	if v := ansi.Strip(m.(Model).View().Content); !strings.Contains(v, "Token required") {
 		t.Fatalf("the old token must not follow to a new API URL:\n%s", v)
 	}
 	m, _ = m.Update(key("tab")) // the refused field is focused; type the new one
@@ -297,7 +297,7 @@ func TestMissingTokenIsShownAtItsField(t *testing.T) {
 	m, _ = m.Update(ctrlS())
 
 	got := m.(Model)
-	if v := ansi.Strip(got.View().Content); got.formErr != "" || !strings.Contains(v, "token required") {
+	if v := ansi.Strip(got.View().Content); got.formErr != "" || !strings.Contains(v, "Token required") {
 		t.Fatalf("want it at the field, not in a dialog (%q):\n%s", got.formErr, v)
 	}
 }

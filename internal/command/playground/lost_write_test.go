@@ -21,13 +21,13 @@ func TestAFailedWriteWhileTheConnectionIsLostIsSaid(t *testing.T) {
 	}{
 		"delete a tuple, never sent": {func(m Model) tea.Msg {
 			return tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), deleted: true, err: dial}
-		}, []string{"Delete tuple: Can't reach"}},
+		}, []string{"Could not delete the tuple: Can't reach"}},
 		"delete a tuple, maybe sent": {func(m Model) tea.Msg {
 			return tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), deleted: true, err: cut}
-		}, []string{"Delete tuple:", "may or may not have arrived"}},
+		}, []string{"Could not delete the tuple:", "may or may not have arrived"}},
 		"delete a store": {func(m Model) tea.Msg {
 			return storeDeletedMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.storeDeleteGen), id: m.storeID, err: dial}
-		}, []string{"Delete store: Can't reach"}},
+		}, []string{"Could not delete the store: Can't reach"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := openStore(t, secTuples)

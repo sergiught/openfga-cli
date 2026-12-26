@@ -106,7 +106,7 @@ func TestRequiredMessageNamesTheModeFields(t *testing.T) {
 			t.Fatalf("%s: message %q", c.mode, got)
 		}
 		for _, w := range c.want {
-			if !strings.Contains(got, w) {
+			if !strings.Contains(strings.ToLower(got), w) {
 				t.Fatalf("%s: %q does not name %q", c.mode, got, w)
 			}
 		}

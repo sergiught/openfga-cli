@@ -139,7 +139,7 @@ func TestNothingIsSentOnceTheOpenStoreIsGone(t *testing.T) {
 				return
 			}
 			assert.Empty(t, m.storeID, "no store is taken under what is being typed")
-			assert.Contains(t, seen(m), "no store is open")
+			assert.Contains(t, strings.ToLower(seen(m)), "no store is open")
 			if m.formKind != formNone {
 				assert.Equal(t, "user:bob", m.form.Values()[0])
 			} else {
@@ -221,7 +221,7 @@ func TestAFailedWriteLeavesTheFilterBeingTyped(t *testing.T) {
 			assert.Equal(t, formNone, m.formKind)
 			assert.Empty(t, m.formErr, "no dialog takes the keys")
 			assert.True(t, m.filterTyping())
-			assert.Contains(t, seen(m), "refused by the server")
+			assert.Contains(t, toastWords(m), "refused by the server")
 		})
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -182,14 +184,14 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		resume := func(message string) (tea.Model, tea.Cmd) {
 			m.formKind = kind
 			m.form.Resume()
-			m.setFormErr(message)
+			m.setFormErr(upperFirst(message))
 			return m, nil
 		}
 		switch kind {
 		case formCreateStore:
 			name := strings.TrimSpace(vals[0])
 			if name == "" {
-				return resume("store name required")
+				return resume("Store name required")
 			}
 			m.storeDraft, m.storeDraftSection = vals, m.section
 			m.beginLoad()
@@ -214,7 +216,12 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if at, misfit := m.tupleMisfit(key); misfit != "" {
 				m.form.FocusIndex(at)
-				return resume(misfit)
+				// Not through resume: a misfit may start with a relation or a
+				// type, which keeps its own case.
+				next, cmd := resume("")
+				form := next.(Model)
+				form.setFormErr(misfit)
+				return form, cmd
 			}
 			m.tupleDraft, m.tupleDraftSection = vals, m.section
 			m.beginLoad()
@@ -251,6 +258,13 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			key, err := fga.ParseTuple(vals[0], vals[1], vals[2])
 			if err != nil {
 				return resume(err.Error())
+			}
+			if at, why := m.assertionMisfit(key); why != "" {
+				m.form.FocusIndex(at)
+				next, cmd := resume("")
+				form := next.(Model)
+				form.setFormErr(why)
+				return form, cmd
 			}
 			ctxJSON, ctxText := vals[5], vals[6]
 			if vals[4] != "true" {
@@ -644,7 +658,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if _, err := parseContextJSON(vals[n+1]); err != nil {
 				at = n + 1
 			}
-			return refuse(at, cerr.Error())
+			return refuse(at, upperFirst(cerr.Error()))
 		}
 		if i := slices.IndexFunc(vals[:n], func(v string) bool { return strings.TrimSpace(v) == "" }); i >= 0 {
 			return refuse(i, requiredQueryFields(mode, m.graph))
@@ -663,7 +677,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			typ, _, _ := strings.Cut(c, ":")
 			has, err := m.graph.RelationsForObject(typ + ":")
 			if err != nil {
-				return refuse(2, err.Error())
+				return refuse(2, upperFirst(err.Error()))
 			}
 			if !slices.Contains(has, b) {
 				return refuse(1, noRelation(typ, b, has))
@@ -676,7 +690,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if mode == "list-relations" {
 			var rerr error
 			if rels, rerr = m.graph.RelationsForObject(b); rerr != nil {
-				return refuse(1, rerr.Error())
+				return refuse(1, upperFirst(rerr.Error()))
 			}
 		}
 		// The focus is kept for when the user comes back to the fields.
@@ -799,6 +813,13 @@ func (m Model) queryCmd(mode string, vals [3]string, relations []string, qctx qu
 	return nil
 }
 
+// upperFirst starts s with a capital. Only for a message whose first word is
+// ours: a name that comes first keeps its case.
+func upperFirst(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(r)) + s[n:]
+}
+
 // requiredQueryFields is the message for a submit with a mode's required
 // fields empty. It names the mode's own field labels, so list objects asks for
 // an object type, not an object it has no field for.
@@ -809,5 +830,5 @@ func requiredQueryFields(mode string, g fga.Graph) string {
 		names = append(names, strings.ToLower(l))
 	}
 	last := len(names) - 1
-	return strings.Join(names[:last], ", ") + " and " + names[last] + " are required"
+	return upperFirst(strings.Join(names[:last], ", ") + " and " + names[last] + " are required")
 }

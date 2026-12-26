@@ -199,6 +199,29 @@ func noRelation(typ, relation string, has []string) string {
 	return fmt.Sprintf("%s has no relation %s, it has: %s", typ, relation, strings.Join(has, ", "))
 }
 
+// assertionMisfit is the part of key the model does not have, and the form
+// field to put right, or "". An assertion's user need not be one the relation
+// takes, so this asks less of it than tupleMisfit does.
+func (m Model) assertionMisfit(key openfga.TupleKey) (int, string) {
+	const userField, relationField, objectField = 0, 1, 2
+	if len(m.graph.Types) == 0 {
+		return 0, ""
+	}
+	typ, _, _ := strings.Cut(key.Object, ":")
+	has, err := m.graph.RelationsForObject(key.Object)
+	if err != nil {
+		return objectField, upperFirst(err.Error())
+	}
+	if !slices.Contains(has, key.Relation) {
+		return relationField, noRelation(typ, key.Relation, has)
+	}
+	userType, _, _ := strings.Cut(key.User, ":")
+	if !slices.ContainsFunc(m.graph.Types, func(t fga.TypeNode) bool { return t.Name == userType }) {
+		return userField, fmt.Sprintf("Type %q is not defined in the model", userType)
+	}
+	return 0, ""
+}
+
 // tupleMisfit is why the model can't take key, and the form field to put right,
 // or "" to send it. A graph with no types is no model to judge by.
 func (m Model) tupleMisfit(key openfga.TupleKey) (int, string) {
@@ -220,7 +243,7 @@ func (m Model) tupleMisfit(key openfga.TupleKey) (int, string) {
 	}
 	has, err := m.graph.RelationsForObject(key.Object)
 	if err != nil {
-		return objectField, err.Error()
+		return objectField, upperFirst(err.Error())
 	}
 	if !slices.Contains(has, key.Relation) {
 		return relationField, noRelation(typ, key.Relation, has)

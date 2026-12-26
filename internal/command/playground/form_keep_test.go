@@ -199,7 +199,7 @@ func TestDuplicateTupleErrorKeepsCondition(t *testing.T) {
 // on the first one missing, not in a modal error dialog.
 func TestWriteFormsFlagEmptyPartsInline(t *testing.T) {
 	for name, kind := range map[string]formKind{"tuple": formWriteTuple, "assertion": formWriteAssertion} {
-		for idx, want := range []string{"user required", "relation required", "object required"} {
+		for idx, want := range []string{"User required", "Relation required", "Object required"} {
 			t.Run(name+"/"+want, func(t *testing.T) {
 				m := newTestModel().(Model)
 				nm, _ := m.enterForm(kind)

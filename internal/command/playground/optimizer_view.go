@@ -226,7 +226,7 @@ func (m Model) profileDoc(w, h int) optDoc {
 
 	d.foot = []string{style.Faint.Render("in-process, indicative only")}
 	if m.opt.safeN > 0 {
-		d.foot = append([]string{style.Success.Render(icons.ASCII("●")) + fmt.Sprintf(" %s available — ",
+		d.foot = append([]string{style.Success.Render(icons.ASCII("●")) + fmt.Sprintf(" %s available, ",
 			benchfmt.Plural(m.opt.safeN, "safe rewrite")) + hit.Mark("key:o", "press o to review")}, d.foot...)
 	}
 
@@ -406,7 +406,7 @@ func (m Model) reviewDoc(lw int) optDoc {
 	case o.report != nil && len(o.advice) == 0 && len(o.gated) == 0:
 		d.add(style.Faint.Render("Nothing to optimize"))
 	case o.report != nil && len(o.gated) == 0:
-		d.add(wrapLines(style.Faint.Render("No safe rewrites — nothing to change automatically"), lw)...)
+		d.add(wrapLines(style.Faint.Render("No safe rewrites, nothing to change automatically"), lw)...)
 	}
 	if len(o.gated) > 0 {
 		if len(d.body) > 0 {
@@ -425,7 +425,7 @@ func (m Model) reviewDoc(lw int) optDoc {
 			d.add("")
 		}
 		d.add(paneHeading(fmt.Sprintf("Worth a look · %d", len(o.advice))))
-		d.add(wrapLines(style.Faint.Render("can't be rewritten safely — select one for details"), lw)...)
+		d.add(wrapLines(style.Faint.Render("can't be rewritten safely, select one for details"), lw)...)
 		for i, f := range o.advice {
 			d.addFinding(adv+i, "", displayFinding(f), f.ID, adv+i == cur, false, lw)
 		}
@@ -613,10 +613,10 @@ func (m Model) writeDialogLayout() (head []string, foot string, diffH int) {
 	case o.err != "":
 		wrap(style.Failure.Render(o.err))
 	case o.writeNoGraph != "":
-		wrap(style.Warn.Render(noGraphMsg(o.writeNoGraph) + " — rewrites are proven safe by the rules but not double-checked against answers"))
+		wrap(style.Warn.Render(noGraphMsg(o.writeNoGraph) + "; rewrites are proven safe by the rules but not double-checked against answers"))
 	case o.writeBench != nil && len(o.writeBench.Mismatches) > 0:
 		ms := o.writeBench.Mismatches
-		head = append(head, style.Failure.Render(benchfmt.Plural(len(ms), "answer")+" changed — not writing"))
+		head = append(head, style.Failure.Render(benchfmt.Plural(len(ms), "answer")+" changed, not writing"))
 		for _, mm := range ms[:min(5, len(ms))] {
 			head = append(head, ansi.Truncate(safeText(fmt.Sprintf("  %s: %s %s %s", mm.Name, mm.User, mm.Relation, mm.Object)), w, "…"))
 		}

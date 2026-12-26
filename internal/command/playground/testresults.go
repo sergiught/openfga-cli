@@ -183,7 +183,7 @@ func capLines(body string, h int) string {
 	}
 	if h > 1 {
 		lines = lines[:h-1]
-		lines = append(lines, style.Faint.Render("  ⋯ more — enlarge the window to see it"))
+		lines = append(lines, style.Faint.Render("  ⋯ more, enlarge the window to see it"))
 	} else {
 		lines = lines[:h]
 	}
@@ -223,7 +223,7 @@ func capLinesAt(body string, off, h int) string {
 		win[0] = style.Faint.Render("  ⋯ more above")
 	}
 	if off < max {
-		win[h-1] = style.Faint.Render("  ⋯ more — scroll or enlarge the window")
+		win[h-1] = style.Faint.Render("  ⋯ more, scroll or enlarge the window")
 	}
 	return strings.Join(win, "\n")
 }

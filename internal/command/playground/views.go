@@ -50,7 +50,7 @@ func (m Model) viewString() string {
 		return "\n  " + m.spinner.View() + " starting ofga…"
 	}
 	if m.tooSmall() {
-		msg := "terminal too small — need at least 40×10"
+		msg := "terminal too small, need at least 40×10"
 		if icons.Current() == icons.ModeOff {
 			msg = "terminal too small - need at least 40x10"
 		}
@@ -359,7 +359,7 @@ func localClock(t time.Time) string { return t.Local().Format("15:04:05") }
 // that can't be reached is the reason there is none to select.
 func (m Model) noStoreBody() string {
 	if m.connLost {
-		return style.Failure.Render("Can't reach " + safeURL(m.activeAPIURL()) + " — press 2, then r to retry")
+		return style.Failure.Render("Can't reach " + safeURL(m.activeAPIURL()) + ", press r to try again")
 	}
 	return style.Faint.Render("Select a store first (press 2)")
 }

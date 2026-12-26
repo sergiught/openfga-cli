@@ -55,7 +55,7 @@ func TestAPILogCopiesTheRequestAsCurl(t *testing.T) {
 	e := request("POST", "/stores/1/write", 200)
 	e.ReqCut = true
 	m = keyed(t, logged(t, 150, 42, e), "y")
-	assert.Equal(t, "can't copy: the request body is too long to keep whole", m.status)
+	assert.Equal(t, "Can't copy: the request body is too long to keep whole", m.status)
 }
 
 func TestAPILogFiltersByPathMethodAndStatus(t *testing.T) {

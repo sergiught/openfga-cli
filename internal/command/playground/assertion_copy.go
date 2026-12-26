@@ -23,6 +23,8 @@ import (
 type previousAssertionsMsg struct {
 	key string
 	set []openfga.Assertion
+	// noneFit is that this version's model takes none of them.
+	noneFit bool
 }
 
 // previousAssertionsCmd reads the assertions of the version before modelID. A
@@ -30,20 +32,24 @@ type previousAssertionsMsg struct {
 func previousAssertionsCmd(ctx context.Context, cl *openfga.Client, key, storeID, modelID string) tea.Cmd {
 	return func() tea.Msg {
 		out := previousAssertionsMsg{key: key}
-		found := false
+		var now *openfga.AuthorizationModel
 		// Newest first, so the one before follows.
 		for md, err := range cl.AuthorizationModels.All(ctx, nil, openfga.WithStore(storeID)) {
 			if err != nil {
 				return out
 			}
-			if found {
+			if now != nil {
 				res, err := cl.Assertions.Read(ctx, md.ID, openfga.WithStore(storeID))
 				if err == nil {
 					out.set = res.Assertions
+					types := typeSystemOf(now)
+					out.noneFit = !slices.ContainsFunc(out.set, func(a openfga.Assertion) bool { return fitsModel(now, types, a) })
 				}
 				return out
 			}
-			found = md.ID == modelID
+			if md.ID == modelID {
+				now = &md
+			}
 		}
 		return out
 	}
@@ -57,13 +63,13 @@ func (m *Model) askPreviousAssertions() tea.Cmd {
 		m.storeID == "" || m.assertModelID == "" || m.prevKey == key {
 		return nil
 	}
-	m.prevKey, m.prevSet = key, nil
+	m.prevKey, m.prevSet, m.prevNoneFit = key, nil, false
 	return previousAssertionsCmd(m.reqCtx, m.client, key, m.storeID, m.assertModelID)
 }
 
 // canCopyAssertions is whether there are assertions to bring over.
 func canCopyAssertions(m Model) bool {
-	return m.assertionsLoaded && len(m.assertions) == 0 && len(m.prevSet) > 0 &&
+	return m.assertionsLoaded && len(m.assertions) == 0 && len(m.prevSet) > 0 && !m.prevNoneFit &&
 		m.prevKey == m.storeID+"/"+m.assertModelID
 }
 

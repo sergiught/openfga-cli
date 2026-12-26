@@ -403,11 +403,11 @@ func TestAssertionAddFlow(t *testing.T) {
 		m, _ = m.Update(key(string(r)))
 	}
 	m, _ = m.Update(key("tab"))
-	for _, r := range "admin" {
+	for _, r := range "owner" {
 		m, _ = m.Update(key(string(r)))
 	}
 	m, _ = m.Update(key("tab"))
-	for _, r := range "repo:x" {
+	for _, r := range "document:x" {
 		m, _ = m.Update(key(string(r)))
 	}
 	m, _ = m.Update(key("tab")) // Expect toggle (starts Allowed)

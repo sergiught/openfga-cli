@@ -31,13 +31,13 @@ func sevenRowsModel() Model {
 			tag = "qqq"
 		}
 		m.stores = append(m.stores, openfga.Store{ID: "id-" + tag, Name: "store-" + tag})
-		m.tuples = append(m.tuples, openfga.Tuple{Key: openfga.TupleKey{User: "user:" + tag, Relation: "viewer", Object: "doc:1"}})
+		m.tuples = append(m.tuples, openfga.Tuple{Key: openfga.TupleKey{User: "user:" + tag, Relation: "viewer", Object: "document:1"}})
 		m.changes = append(m.changes, openfga.TupleChange{
-			TupleKey:  openfga.TupleKey{User: "user:" + tag, Relation: "viewer", Object: "doc:1"},
+			TupleKey:  openfga.TupleKey{User: "user:" + tag, Relation: "viewer", Object: "document:1"},
 			Operation: "TUPLE_OPERATION_WRITE",
 		})
 		m.assertions = append(m.assertions, openfga.Assertion{
-			TupleKey:    openfga.CheckRequestTupleKey{User: "user:" + tag, Relation: "viewer", Object: "doc:1"},
+			TupleKey:    openfga.CheckRequestTupleKey{User: "user:" + tag, Relation: "viewer", Object: "document:1"},
 			Expectation: true,
 		})
 	}
@@ -131,11 +131,11 @@ func TestNewAssertionAppendsAtEnd(t *testing.T) {
 		m, _ = m.Update(key(string(r)))
 	}
 	m, _ = m.Update(key("tab"))
-	for _, r := range "admin" {
+	for _, r := range "owner" {
 		m, _ = m.Update(key(string(r)))
 	}
 	m, _ = m.Update(key("tab"))
-	for _, r := range "repo:x" {
+	for _, r := range "document:x" {
 		m, _ = m.Update(key(string(r)))
 	}
 	for range 2 { // Expect and the context switch: leave them as they are
@@ -150,12 +150,12 @@ func TestNewAssertionAppendsAtEnd(t *testing.T) {
 	// An add's reply carries the set it wrote, the new one last.
 	m, _ = m.Update(assertionsWrittenMsg{origin: origin, modelID: "model-1", added: []openfga.Assertion{
 		{TupleKey: openfga.CheckRequestTupleKey{User: "user:anne", Relation: "viewer", Object: "document:roadmap"}, Expectation: true},
-		{TupleKey: openfga.CheckRequestTupleKey{User: "user:zed", Relation: "admin", Object: "repo:x"}, Expectation: true},
+		{TupleKey: openfga.CheckRequestTupleKey{User: "user:zed", Relation: "owner", Object: "document:x"}, Expectation: true},
 	}})
 	mod = m.(Model)
 	// The server hands the set back in its own order, new one first.
 	m, _ = m.Update(assertionsLoadedMsg{storeID: mod.storeID, modelID: "model-1", gen: mod.assertLoadGen, assertions: []openfga.Assertion{
-		{TupleKey: openfga.CheckRequestTupleKey{User: "user:zed", Relation: "admin", Object: "repo:x"}, Expectation: true},
+		{TupleKey: openfga.CheckRequestTupleKey{User: "user:zed", Relation: "owner", Object: "document:x"}, Expectation: true},
 		{TupleKey: openfga.CheckRequestTupleKey{User: "user:anne", Relation: "viewer", Object: "document:roadmap"}, Expectation: true},
 	}})
 	mod = m.(Model)
@@ -203,7 +203,7 @@ func TestEmptyStateGlyphReadableOnLight(t *testing.T) {
 
 func TestFailedAssertionWriteKeepsOrder(t *testing.T) {
 	mk := func(u string) openfga.Assertion {
-		return openfga.Assertion{TupleKey: openfga.CheckRequestTupleKey{User: u, Relation: "viewer", Object: "doc:1"}, Expectation: true}
+		return openfga.Assertion{TupleKey: openfga.CheckRequestTupleKey{User: u, Relation: "viewer", Object: "document:1"}, Expectation: true}
 	}
 	server := []openfga.Assertion{mk("user:c"), mk("user:a"), mk("user:b")} // the server's own order
 	users := func(m Model) string {
@@ -246,7 +246,7 @@ func TestFailedAssertionWriteKeepsOrder(t *testing.T) {
 		},
 		"add": func(m tea.Model) tea.Model {
 			m, _ = m.Update(key("a"))
-			m = fill(m, "user:new", "viewer", "doc:1")
+			m = fill(m, "user:new", "viewer", "document:1")
 			for range 2 {
 				m, _ = m.Update(key("tab"))
 			}
@@ -320,7 +320,7 @@ func TestCappedHeadersFollowTheFilter(t *testing.T) {
 // when the server hands the set back in its own order.
 func TestSuccessfulAssertionSaveAdoptsOrder(t *testing.T) {
 	mk := func(u string) openfga.Assertion {
-		return openfga.Assertion{TupleKey: openfga.CheckRequestTupleKey{User: u, Relation: "viewer", Object: "doc:1"}, Expectation: true}
+		return openfga.Assertion{TupleKey: openfga.CheckRequestTupleKey{User: u, Relation: "viewer", Object: "document:1"}, Expectation: true}
 	}
 	load := func(m tea.Model, as []openfga.Assertion) tea.Model {
 		mod := m.(Model)

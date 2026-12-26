@@ -30,8 +30,8 @@ func TestOptimizer_SaysOnScreenWhyNothingHappens(t *testing.T) {
 		{"B with no rewrites", func(t *testing.T) Model { return review(t, noGraphDSL).(Model) }, []string{"B"}, "no safe rewrites to apply"},
 		{"o without a store", noStore, []string{"o"}, "select a store first."},
 		{"B without a store", noStore, []string{"B"}, "select a store first."},
-		{"o on a model that does not load", broken, []string{"o"}, "optimize: "},
-		{"B on a model that does not load", broken, []string{"B"}, "benchmark: "},
+		{"o on a model that does not load", broken, []string{"o"}, "could not optimize: "},
+		{"B on a model that does not load", broken, []string{"B"}, "could not benchmark: "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

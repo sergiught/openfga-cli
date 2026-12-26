@@ -408,7 +408,7 @@ func TestNoGrantingPathSentenceFitsTheWindow(t *testing.T) {
 	for _, width := range []int{120, 60, 40} {
 		m := resizeTo(resolutionAt(t, 130, denied, true), width)
 		shown := strings.Join(strings.Fields(ansi.Strip(m.resVP.View())), " ")
-		if want := "no granting path — this relation doesn't resolve to the user"; shown != want {
+		if want := "no granting path: this relation doesn't resolve to the user"; shown != want {
 			t.Errorf("at %d columns the pane says %q, want %q", width, shown, want)
 		}
 	}
