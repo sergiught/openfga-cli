@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	openfga "github.com/sergiught/go-openfga/openfga"
 
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/cli"
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/style"
@@ -331,14 +332,15 @@ func clampRows(s string, rows int) string {
 }
 
 // reasonOf is what went wrong, without the "METHOD URL:" a refusal starts with:
-// the URL can hold a password.
+// the URL can hold a password. Other errors quote addresses too, so whatever
+// is left is redacted.
 func reasonOf(err error) string {
 	var refusal *openfga.ErrorResponse
 	if errors.As(err, &refusal) {
 		code := refusal.StatusCode()
-		return fmt.Sprintf("%d %s", code, cmp.Or(refusal.Message, refusal.Code, http.StatusText(code)))
+		return apilog.RedactText(fmt.Sprintf("%d %s", code, cmp.Or(refusal.Message, refusal.Code, http.StatusText(code))))
 	}
-	return err.Error()
+	return apilog.RedactText(err.Error())
 }
 
 func (m *wizardModel) probeBody(cw, rows int) string {

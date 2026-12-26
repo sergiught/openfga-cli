@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/openfga/mapper/language"
 
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
@@ -505,12 +506,13 @@ func (w *workspace) storeLabel() string {
 	return w.opts.Apply.StoreID
 }
 
-// sanitizedLines is lines split at their newlines, each made safe to draw.
+// sanitizedLines is lines split at their newlines, each made safe to draw and
+// with the secrets in any address an error quotes hidden.
 func sanitizedLines(lines ...string) []string {
 	var out []string
 	for _, l := range lines {
 		for _, part := range strings.Split(l, "\n") {
-			out = append(out, style.SanitizeTerminal(part))
+			out = append(out, style.SanitizeTerminal(apilog.RedactText(part)))
 		}
 	}
 	return out

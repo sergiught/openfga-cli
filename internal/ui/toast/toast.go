@@ -14,6 +14,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
@@ -89,6 +90,9 @@ func (m *Model) SetWidth(w int) { m.width = w }
 
 func (m *Model) push(key string, l Level, text string) tea.Cmd {
 	m.Drop(key)
+	// A toast often carries an error, which can quote an address with a secret
+	// in it. All of them come through here.
+	text = apilog.RedactText(text)
 	// A repeat of a toast already showing moves it to newest and restarts its
 	// dwell; the old timer no-ops because its id is gone.
 	for i, t := range m.items {
