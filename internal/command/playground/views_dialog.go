@@ -59,7 +59,7 @@ func (m Model) dialogScrollOffset() int {
 	switch {
 	case m.formErr != "":
 		return m.errScroll
-	case m.opt.dialog:
+	case m.opt.dialog && m.confirm == nil:
 		return 0
 	case m.confirm != nil:
 		c := m.confirm
@@ -206,7 +206,7 @@ func (m Model) dialogContent() (string, string) {
 	case m.formErr != "":
 		w, _ := m.sh.DialogSize()
 		return "Error", style.Failure.Width(w).Render(safeMultiline(m.formErr))
-	case m.opt.dialog:
+	case m.opt.dialog && m.confirm == nil: // ctrl+c asks in front of it
 		return "Write optimized model?", m.writeDialogBody()
 	case m.confirm != nil:
 		c := m.confirm

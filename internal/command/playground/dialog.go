@@ -40,7 +40,7 @@ func (m Model) dialogID() dialogID {
 		return dialogID{kind: "help"}
 	case m.formErr != "":
 		return dialogID{kind: "error"}
-	case m.opt.dialog:
+	case m.opt.dialog && m.confirm == nil:
 		return dialogID{kind: "write"}
 	case m.confirm != nil:
 		return dialogID{kind: "confirm", confirm: m.confirm}
