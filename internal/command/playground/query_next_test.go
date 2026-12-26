@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"strconv"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -79,4 +80,29 @@ func TestTheHelpSaysTypingStartsTheNextQuestion(t *testing.T) {
 	m := atRest(t, 150, 42, "check")
 	m = press(t, m, "?")
 	assert.Contains(t, plainView(m), "after an answer, typing starts the next question in the first field")
+}
+
+// g, j and k scroll only what runs off; else a question may start with them.
+func TestALetterThatScrollsStartsAQuestionWhereNothingRunsOff(t *testing.T) {
+	for _, mode := range []string{"check", "list-objects"} {
+		for _, word := range []string{"group:eng", "john", "kim", "Gary"} {
+			m := atRest(t, 150, 42, mode)
+			seen(m)
+			assert.Equal(t, word, fieldType(t, m, word).qform.Values()[0], "%s %s", mode, word)
+		}
+	}
+
+	m := inMode(t, 110, 32, "list-objects", buttonQueries["list-objects"]...)
+	m = press(t, press(t, m, "i"), "ctrl+s")
+	long := answerFor("list-objects")
+	for i := range 200 {
+		long.lines = append(long.lines, "document:"+strconv.Itoa(i))
+	}
+	m = reply(t, m, long)
+	seen(m)
+	for _, k := range []string{"j", "G"} {
+		got := press(t, m, k)
+		assert.False(t, got.editing, k)
+		assert.Positive(t, got.result.top, k)
+	}
 }
