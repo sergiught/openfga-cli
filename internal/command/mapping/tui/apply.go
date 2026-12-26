@@ -90,7 +90,7 @@ type applyView struct {
 	done      int      // the events behind the running line, of total
 	total     int
 	// earlier is the record of the runs that did not finish on a store since
-	// left, each headed by it, until a run on that store goes through.
+	// left, each headed by it, until a later run writes to that store.
 	earlier  []pastRun
 	applying bool   // events are being sent: the keys that would change them are refused
 	outcome  string // ✓ or ✗ after an apply, until the next plan
@@ -106,8 +106,12 @@ type pastRun struct {
 // leaveStore puts the report of a run on the store id away from the one now
 // chosen: its lines and command stay, and r, which would write to the new one,
 // goes. label names the store in the heading.
+//
+// A record already there is of a run since which nothing was written, or
+// applyDone would have dropped it, so it is still the true one.
 func (c *applyView) leaveStore(id, label string) {
-	if len(c.report) > 0 {
+	recorded := slices.ContainsFunc(c.earlier, func(run pastRun) bool { return run.store == id })
+	if len(c.report) > 0 && !recorded {
 		c.earlier = append(c.earlier, pastRun{
 			store: id, report: append([]string{"Run on store " + label}, c.report...), how: c.resumeHow})
 	}

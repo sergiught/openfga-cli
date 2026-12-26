@@ -329,3 +329,75 @@ func TestASuccessfulRunReplacesItsStoresRecord(t *testing.T) {
 	apply("down", true)
 	apply("up", false)
 }
+
+// A store has one record, of the last run that wrote to it. One that wrote
+// nothing, and one on another store, leave the older record true.
+func TestAStoreKeepsTheRecordOfItsLastRunThatWrote(t *testing.T) {
+	const old, fresh = "applied events 1-2; event 3 failed", "applied event 1; event 2 failed"
+	for name, tc := range map[string]struct {
+		failAt int // the write of the second run that fails, 0 for none
+		cancel bool
+		want   string // what is on record of the store afterwards, "" for nothing
+	}{
+		"fails after writing":              {failAt: 2, want: fresh},
+		"succeeds":                         {},
+		"refused at its first write":       {failAt: 1, want: old},
+		"cancelled before the first event": {cancel: true, want: old},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, b := &fakeStore{}, &fakeStore{failAt: 4}
+			h := failedAtThree(t, a, added(4))
+			stores := storeChoices(a, nil, twoStores...)
+			h.w.opts.Stores = stores.Stores
+			h.w.opts.UseStore = func(id string) (*ApplyTarget, string) {
+				store := a
+				if id == otherStoreID {
+					store = b
+				}
+				return storeChoices(store, nil).UseStore(id)
+			}
+			h.resize(130, 40)
+			use := func(key string) {
+				choose(h)
+				h.press(key, "enter")
+				h.run()
+			}
+			// records is what the pane says of the runs on the first store.
+			records := func(report string, on bool) {
+				t.Helper()
+				below := flat(strings.Join(h.w.apply.below(0), "\n"))
+				if got := strings.Contains(below, flat(report)); got != on {
+					t.Fatalf("%q shown = %v:\n%s", report, got, below)
+				}
+			}
+
+			use("down")
+			records(old, true)
+			h.planned()
+			h.confirmApply()
+			h.settleApply()
+			records(old, true)
+
+			use("up")
+			a.tuples, a.failAt = nil, 0
+			if tc.failAt > 0 {
+				a.failAt = a.written() + tc.failAt
+			}
+			h.planned()
+			h.confirmApply()
+			if tc.cancel {
+				h.press("ctrl+c")
+			}
+			h.settleApply()
+			records(old, tc.want == old)
+			use("down")
+			records(old, tc.want == old)
+			records(fresh, tc.want == fresh)
+			records("no events applied", false)
+			below := flat(strings.Join(h.w.apply.below(0), "\n"))
+			if n, want := strings.Count(below, flat("("+applyStoreID+")")), min(len(tc.want), 1); n != want {
+				t.Fatalf("%d records of the store, want %d:\n%s", n, want, below)
+			}
+		})
+	}
+}

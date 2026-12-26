@@ -539,14 +539,32 @@ func (w *workspace) applyDone(msg applyDoneMsg) tea.Cmd {
 	c.applying = false
 	c.idle()
 	c.setPlan(nil)
+	// An older record of the store holds until something is written to it.
+	if wrote(p.plan, msg.applied, msg.err) {
+		c.forgetRuns(w.opts.Apply.StoreID)
+	}
 	if msg.err == nil {
 		c.outcome = icons.I().Check
-		c.forgetRuns(w.opts.Apply.StoreID)
 		return w.done(mapping.SentLine(p.plan, w.storeLabel()))
 	}
 	c.outcome = icons.I().Cross
 	c.setReport(w.applyReport(p.plan, msg.applied, msg.err))
 	return nil
+}
+
+// wrote is whether an apply of p that got applied events through may have
+// changed the store. A run that went through counts, changes or none.
+func wrote(p *mapping.Plan, applied int, err error) bool {
+	if err == nil {
+		return true
+	}
+	for _, ep := range p.Events[:applied] {
+		if len(ep.Changes) > 0 {
+			return true
+		}
+	}
+	// One that goes out in several requests may be partly written.
+	return !p.Events[applied].Atomic
 }
 
 // stopApply is ctrl+c or q while applying: Execute returns before its next
