@@ -1095,8 +1095,9 @@ func TestWorkbenchNewWritesScaffoldThenEdits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("scaffold file should exist on disk before editing: %v", err)
 	}
-	if string(on) != newTestFile(mod.graph) {
-		t.Fatalf("scaffold on disk should equal the template;\nwant:\n%s\ngot:\n%s", newTestFile(mod.graph), on)
+	want := newTestFile(mod.templateGraph()) // the files' model, not the open one
+	if string(on) != want || want == wbNewTemplate {
+		t.Fatalf("scaffold on disk should equal the template;\nwant:\n%s\ngot:\n%s", want, on)
 	}
 }
 

@@ -1,6 +1,8 @@
 package playground
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -43,5 +45,27 @@ func TestTheNoteDoesNotClaimAModelThatIsNotLoaded(t *testing.T) {
 	m.modelDSL = "" // the model did not load again
 	if note := m.testModelNote(); strings.Contains(note, "open store's model") {
 		t.Fatalf("modelDSL %q, note %q", m.modelDSL, note)
+	}
+}
+
+// Outside the sandbox the tests run with the files' model, so a new test file
+// is written for that one, whatever is open.
+func TestNewTestFollowsTheModelTheRunUses(t *testing.T) {
+	root := copyDocsWorkspace(t)
+	writeFile(t, filepath.Join(root, "model.fga"), "model\n  schema 1.1\ntype user\ntype folder\n  relations\n    define keeper: [user]\n")
+	writeFile(t, filepath.Join(root, "openfga.test.yaml"), "model: model.fga\ntest_files:\n  - tests/**/*.test.yaml\n")
+	m := sized(t, seedWorkbenchModel(t, root), 150, 42)
+	m.graph = *dslGraph(t, "type report\n  relations\n    define reader: [user]\n")
+	t.Setenv("EDITOR", "true")
+
+	m = feed(t, m, key("a"))
+	m.wb.newPromptInput = "mine"
+	m.submitWorkbenchNewPrompt()
+	body, err := os.ReadFile(filepath.Join(root, "tests", "mine.test.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "keeper: true") || strings.Contains(string(body), "report") {
+		t.Fatalf("template is not for the files' model:\n%s", body)
 	}
 }

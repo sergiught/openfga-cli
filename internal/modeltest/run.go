@@ -496,6 +496,15 @@ func taskModel(ws *Workspace, tf *TestFile, opts Options, models *modelCache) (*
 	return models.load(path)
 }
 
+// DefaultModel reads the model of a test file that names none: the manifest's.
+func (ws *Workspace) DefaultModel() (*LoadedModel, error) {
+	path, err := resolveModelPath(ws, &TestFile{})
+	if err != nil {
+		return nil, err
+	}
+	return LoadModel(path)
+}
+
 // resolveModelPath chooses the model path for a test file: the test file's
 // own `model`, resolved relative to the test file's directory, or else the
 // manifest's `model`, resolved relative to the manifest's directory.

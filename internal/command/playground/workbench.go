@@ -13,6 +13,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/extedit"
@@ -326,6 +327,19 @@ func filteredFile(ws *modeltest.Workspace, files []*modeltest.TestFile, filter s
 	return ""
 }
 
+// templateGraph is the model a new test file is written for: the one its run
+// will use. A files' model that can't be read gives the template for none.
+func (m Model) templateGraph() fga.Graph {
+	if m.testModel() != "" {
+		return m.graph
+	}
+	lm, err := m.wb.workspace.DefaultModel()
+	if err != nil {
+		return fga.Graph{}
+	}
+	return fga.ParseModel(lm.SDK)
+}
+
 // testModel is the DSL of the model the tests run with, or "" for the model the
 // files name. In the sandbox it is the open store's, so that the tests answer
 // for the model as it was edited; each test still has its own tuples.
@@ -571,7 +585,7 @@ func (m Model) submitWorkbenchNewPrompt() (tea.Model, tea.Cmd) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return m, m.wbStatus(toast.Error, "cannot create "+filepath.Base(path)+": "+err.Error())
 	}
-	if err := os.WriteFile(path, []byte(newTestFile(m.graph)), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(newTestFile(m.templateGraph())), 0o644); err != nil {
 		return m, m.wbStatus(toast.Error, "cannot create "+filepath.Base(path)+": "+err.Error())
 	}
 	m.wb.newPromptOpen = false
