@@ -369,40 +369,41 @@ func (g weightedGraph) render() string {
 	return g.header() + "\n\n" + c.String()
 }
 
-// hasUnbounded reports whether any node carries an unbounded (∞) weight, the
-// case the legend has to explain.
-func (g weightedGraph) hasUnbounded() bool {
-	for _, n := range g.nodes {
-		for _, w := range n.weights {
-			if w == weightRecursive {
-				return true
-			}
-		}
-	}
-	return false
+// costNote says what the numbers in the cost view count.
+const costNote = "The number is how many lookups deep a check goes. ∞ grows with your data; normal for nested groups."
+
+// wgLine is the flat and the upright glyph of each kind of line but the solid
+// direct one, so that the kinds differ without colour too.
+var wgLine = map[string][2]rune{
+	"rewrite": {'┄', '┆'},
+	"ttu":     {'━', '┃'},
+	"logical": {'═', '║'},
 }
 
+// header is the legend, and under it the note on the numbers.
 func (g weightedGraph) header() string {
 	item := func(r rune, fg color.Color, label string) string {
 		return colorRune(r, fg) + " " + style.Faint.Render(label)
 	}
-	nodes := strings.Join([]string{
-		item('●', style.Primary, "relation"),
-		item('●', style.Violet, "direct group"),
-		item('●', style.Green, "type"),
-		item('▢', style.Muted, "operator"),
-	}, "  ")
-	edges := strings.Join([]string{
-		item('─', style.Green, "direct"),
-		item('─', style.Cyan, "rewrite"),
-		item('─', style.Amber, "ttu"),
-		item('─', style.Violet, "logical"),
-	}, "  ")
-	if !g.hasUnbounded() {
-		return style.Faint.Render("cost view") + "   " + nodes + "   " + edges
+	line := func(glyph rune, kind string) string { return item(glyph, wgEdgeColor(kind), kind) }
+	parts := []string{style.Faint.Render("cost view")}
+	// The node entries share a dot, which only colour tells apart; the cards'
+	// names say their kind without it.
+	if style.Active.Name != "mono" {
+		parts = append(parts, strings.Join([]string{
+			item('●', style.Primary, "relation"),
+			item('●', style.Violet, "direct group"),
+			item('●', style.Green, "type"),
+			item('▢', style.Muted, "operator"),
+		}, "  "))
 	}
-	// The ∞ entry needs the room "view" takes, to stay on one line.
-	return style.Faint.Render("cost") + "   " + nodes + "   " + edges + "   " + item('∞', style.Amber, "unbounded")
+	parts = append(parts, strings.Join([]string{
+		line('─', "direct"),
+		line(wgLine["rewrite"][0], "rewrite"),
+		line(wgLine["ttu"][0], "ttu"),
+		line(wgLine["logical"][0], "logical"),
+	}, "  "))
+	return strings.Join(parts, "   ") + "\n" + style.Faint.Render(costNote)
 }
 
 // wgBoxStyle is how a node kind colors its card's name; the border is the same
@@ -426,6 +427,10 @@ func styleFor(kind wgKind) wgBoxStyle {
 }
 
 func wgEdgeColor(kind string) color.Color {
+	return lineColor(wgEdgeTint(kind))
+}
+
+func wgEdgeTint(kind string) color.Color {
 	switch kind {
 	case "rewrite":
 		return style.Cyan
@@ -724,7 +729,7 @@ func (l *layered) route(c *canvas) []portMark {
 		entryRow, exitRow := dst.y+1, src.y+src.h-2
 
 		pts := l.polyline(r, exitRow, entryRow)
-		paintPolyline(c, pts, col)
+		paintPolyline(c, pts, col, r.kind)
 
 		if dst.col >= src.col { // rightward: exit right, enter left
 			marks = append(marks, portMark{src.x + src.w - 1, exitRow, '├', col})
@@ -824,7 +829,7 @@ func last(r eroute) *lnode { return r.nodes[len(r.nodes)-1] }
 // already holds a line, the two are unioned by their arms (diagram.go's
 // mergeGlyph), so trunks, T-branches, corners and crossings all resolve to the
 // correct box-drawing glyph instead of one line overwriting another.
-func paintPolyline(c *canvas, path [][2]int, col color.Color) {
+func paintPolyline(c *canvas, path [][2]int, col color.Color, kind string) {
 	dirOf := func(a, b [2]int) int {
 		switch {
 		case b[0] > a[0]:
@@ -850,7 +855,15 @@ func paintPolyline(c *canvas, path [][2]int, col color.Color) {
 		default:
 			r = glyphFor(dirOf(path[i-1], p), dirOf(p, path[i+1]))
 		}
-		c.set(p[0], p[1], scell{r: mergeGlyph(c.at(p[0], p[1]), r), fg: col})
+		r = mergeGlyph(c.at(p[0], p[1]), r)
+		// Only straight runs take the kind's glyph; corners and junctions have
+		// none in every weight.
+		if glyphs, ok := wgLine[kind]; ok && r == '─' {
+			r = glyphs[0]
+		} else if ok && r == '│' {
+			r = glyphs[1]
+		}
+		c.set(p[0], p[1], scell{r: r, fg: col})
 	}
 }
 

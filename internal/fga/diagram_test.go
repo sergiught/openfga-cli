@@ -94,7 +94,7 @@ func TestRenderDiagramHeat(t *testing.T) {
 	g := ParseModel(weightModel())
 	out := ansi.Strip(g.RenderDiagram())
 
-	for _, want := range []string{"cheap", "moderate", "costly", "recursive"} {
+	for _, want := range []string{"cheap", "moderate", "costly", "grows with your data"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("diagram missing heat legend %q", want)
 		}
@@ -845,7 +845,7 @@ func TestACardIsItsNameARuleAndItsRelations(t *testing.T) {
 	for name, want := range map[string][]string{
 		"repo": {
 			"╭─────────╮",
-			"│ repo 2  │",
+			"│ repo    │",
 			"│ ─────── │",
 			"│ admin   │",
 			"│ owner   │",

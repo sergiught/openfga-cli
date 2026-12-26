@@ -1428,9 +1428,9 @@ const (
 
 func armsOf(r rune) (int, bool) {
 	switch r {
-	case '─':
+	case '─', '┄', '━', '═':
 		return armE | armW, true
-	case '│':
+	case '│', '┆', '┃', '║':
 		return armN | armS, true
 	case '╭':
 		return armS | armE, true
@@ -1532,7 +1532,7 @@ func indexBoxes(boxes []*nodeBox) map[string]*nodeBox {
 }
 
 // edgeColor is the lines' colour, dimmed so that the cards stand in front.
-func edgeColor() color.Color { return style.Blend(style.BgBase, style.Green, 0.55) }
+func edgeColor() color.Color { return lineColor(style.Blend(style.BgBase, style.Green, 0.55)) }
 
 func colorRune(r rune, fg color.Color) string {
 	return lipgloss.NewStyle().Foreground(fg).Render(string(r))

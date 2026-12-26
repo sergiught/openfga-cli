@@ -128,7 +128,7 @@ func TestWeightedGraphEdgeKinds(t *testing.T) {
 func TestWeightedGraphRender(t *testing.T) {
 	out := ansi.Strip(buildWeightedGraph(wgModel()).render())
 	for _, want := range []string{
-		"cost   ● relation",           // legend
+		"cost view   ● relation",      // legend
 		"document#viewer",             // relation node
 		"union",                       // operator node
 		"document#direct:viewer",      // grouping node
@@ -245,31 +245,20 @@ func TestCostCardsMatchTheModelCards(t *testing.T) {
 	}
 }
 
+// The legend is one line, with the note on the numbers as the second.
 func TestCostLegendIsOneLine(t *testing.T) {
-	bounded := 0
 	for model, g := range costGraphs(t) {
-		header := g.header()
-		if strings.Contains(WrapLegend(header, 120), "\n") {
-			t.Errorf("%s: legend wraps at 120 columns: %q", model, ansi.Strip(header))
+		legend, note, _ := strings.Cut(g.header(), "\n")
+		if strings.Contains(WrapLegend(legend, 108), "\n") {
+			t.Errorf("%s: legend wraps at 108 columns: %q", model, ansi.Strip(legend))
 		}
-		plain := ansi.Strip(header)
-		want := "cost view   ● relation  ● direct group  ● type  ▢ operator   ─ direct  ─ rewrite  ─ ttu  ─ logical"
-		if g.hasUnbounded() {
-			// The longer legend drops "view" to stay on one line in the
-			// 108-column pane of a 145-column terminal.
-			want = strings.Replace(want, "cost view", "cost", 1) + "   ∞ unbounded"
-			if strings.Contains(WrapLegend(header, 108), "\n") {
-				t.Errorf("%s: legend wraps at 108 columns: %q", model, ansi.Strip(header))
-			}
-		} else {
-			bounded++
-		}
-		if plain != want {
+		want := "cost view   ● relation  ● direct group  ● type  ▢ operator   ─ direct  ┄ rewrite  ━ ttu  ═ logical"
+		if plain := ansi.Strip(legend); plain != want {
 			t.Errorf("%s: legend = %q, want %q", model, plain, want)
 		}
-	}
-	if bounded == 0 {
-		t.Error("no model without an unbounded weight was checked")
+		if ansi.Strip(note) != costNote {
+			t.Errorf("%s: note = %q", model, ansi.Strip(note))
+		}
 	}
 }
 

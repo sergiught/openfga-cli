@@ -12,7 +12,7 @@ import (
 )
 
 // weightModel exercises every cost path: a direct terminal (cheap), a computed
-// chain of increasing depth (moderate -> expensive), and a self-referential
+// chain of computed relations (no lookup of their own), and a self-referential
 // nested-group relation (recursive / ∞).
 func weightModel() *openfga.AuthorizationModel {
 	direct := func(types ...string) openfga.RelationMetadata {
@@ -71,11 +71,11 @@ func TestComputeWeights(t *testing.T) {
 		recursive bool
 	}{
 		{"doc", "owner", 1, false},      // direct -> user
-		{"doc", "viewer", 2, false},     // computed owner
-		{"doc", "editor", 3, false},     // computed viewer
-		{"doc", "super", 4, false},      // computed editor
-		{"doc", "both", 4, false},       // intersection(owner=1,editor=3) -> max(inc(1),inc(3))=4
-		{"doc", "restricted", 3, false}, // difference(viewer=2,owner=1) -> max(inc(2),inc(1))=3
+		{"doc", "viewer", 1, false},     // computed owner: no lookup of its own
+		{"doc", "editor", 1, false},     // computed viewer
+		{"doc", "super", 1, false},      // computed editor
+		{"doc", "both", 1, false},       // intersection of two one-lookup relations
+		{"doc", "restricted", 1, false}, // difference of two one-lookup relations
 		{"group", "parent", 1, false},   // direct -> group (terminal)
 		{"group", "member", -1, true},   // member -> member via parent (cycle)
 	}
@@ -115,7 +115,7 @@ func TestCostBuckets(t *testing.T) {
 
 func TestWeightLegend(t *testing.T) {
 	l := weightLegend()
-	for _, want := range []string{"cheap", "moderate", "costly", "recursive"} {
+	for _, want := range []string{"cheap", "moderate", "costly", "grows with your data"} {
 		if !strings.Contains(l, want) {
 			t.Errorf("weightLegend() missing %q: %s", want, l)
 		}
@@ -128,7 +128,7 @@ func TestCostLegendDistinctInMono(t *testing.T) {
 	t.Cleanup(func() { style.Apply(theme.Default()) })
 	style.Apply(theme.Mono())
 	seen := map[rune]string{}
-	for name, b := range map[string]costBucket{"cheap": bucketCheap, "moderate": bucketModerate, "costly": bucketExpensive, "recursive": bucketRecursive} {
+	for name, b := range map[string]costBucket{"cheap": bucketCheap, "moderate": bucketModerate, "costly": bucketExpensive, "grows with your data": bucketRecursive} {
 		g := bucketGlyph(b)
 		if prev, dup := seen[g]; dup {
 			t.Errorf("%s and %s share glyph %q", prev, name, g)

@@ -14,7 +14,7 @@ func TestRenderHeatLegendAndGlyph(t *testing.T) {
 	out := g.Render()
 
 	// Verify the weight legend is present in the header
-	for _, word := range []string{"cheap", "moderate", "costly", "recursive"} {
+	for _, word := range []string{"cheap", "moderate", "costly", "grows with your data"} {
 		if !strings.Contains(out, word) {
 			t.Errorf("weight legend missing %q in output:\n%s", word, out)
 		}
