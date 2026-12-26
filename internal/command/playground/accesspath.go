@@ -547,7 +547,17 @@ func (m Model) checkCard(w, rows int) string {
 	note := func(s string) { out = append(append(out, gap...), wrap(style.Faint, s)...) }
 	switch p := msg.path; {
 	case !msg.ok:
-		out = append(append(out, gap...), wrap(lipgloss.NewStyle().Foreground(style.Muted), m.denial(msg).text)...)
+		st := lipgloss.NewStyle().Foreground(style.Muted)
+		lines := strings.Split(ansi.Wordwrap(m.denial(msg).text, max(w, 1), ""), "\n")
+		// A sentence cut short must not read as whole.
+		if room := rows - len(out) - len(gap); room > 0 && room < len(lines) {
+			lines = lines[:room]
+			lines[room-1] = ansi.Truncate(lines[room-1], max(w-1, 0), "") + "…"
+		}
+		out = append(out, gap...)
+		for _, l := range lines {
+			out = append(out, st.Render(l))
+		}
 	case msg.finding:
 		note("finding the path…")
 	case p == nil: // no search was made

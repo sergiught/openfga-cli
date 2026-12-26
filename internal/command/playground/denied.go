@@ -39,9 +39,37 @@ type facts struct {
 	seen  map[string]bool
 }
 
-// denial words a denied check: the rule, the condition or the ID that decided
-// it, or no more than that it is denied.
+// denialKey is the answer, by its number, and what else its reason rests on. A
+// load replaces the tuples, so their first row and count tell them apart.
+type denialKey struct {
+	seq, rows              int
+	first                  *openfga.Tuple
+	capped, loaded, stale  bool
+	filtered               bool
+	modelID, graphID, text string
+}
+
+// denial is the reason for a denied check, worked out once: a big store takes
+// longer than a redraw may.
 func (m Model) denial(msg queryResultMsg) denial {
+	key := denialKey{
+		seq: msg.seq, rows: len(m.tuples), capped: m.tuplesCapped, loaded: m.tuplesLoaded,
+		stale:    m.loadErr[secTuples] != nil || m.sectionLoading(secTuples),
+		filtered: m.tupleFilters.applied.Active(),
+		modelID:  msg.modelID, graphID: m.graph.ModelID(), text: m.modelDSL,
+	}
+	if len(m.tuples) > 0 {
+		key.first = &m.tuples[0]
+	}
+	if c := m.answers; c.denialKey != key || c.denial.text == "" {
+		c.denialKey, c.denial = key, m.explain(msg)
+	}
+	return m.answers.denial
+}
+
+// explain words a denied check: the rule, the condition or the ID that decided
+// it, or no more than that it is denied.
+func (m Model) explain(msg queryResultMsg) denial {
 	user, relation, object := msg.vals[0], msg.vals[1], msg.vals[2]
 	u, r, o := safeText(user), safeText(relation), safeText(object)
 	plain := denial{text: "The check denies " + u + " " + r + " on " + o + "."}
@@ -231,17 +259,8 @@ func (f *facts) branches(object, relation string) []branch {
 func (f *facts) cause(user, object, relation string) string {
 	u, r, o := safeText(user), safeText(relation), safeText(object)
 	branches := f.branches(object, relation)
-	// A tuple of the user's own that would be enough, were its condition true.
-	for _, b := range branches {
-		if b.rule.This == nil {
-			continue
-		}
-		for _, k := range f.rows[object+"#"+b.relation] {
-			if k.User == user && k.Condition != nil {
-				return u + " is " + safeText(b.relation) + " of " + o + " only while " +
-					safeText(k.Condition.Name) + " holds, and it does not with this Context."
-			}
-		}
+	if s, held := f.conditional(user, object, relation); held {
+		return s
 	}
 	// The check is denied, so a base that holds was taken away.
 	for _, b := range branches {
@@ -257,7 +276,7 @@ func (f *facts) cause(user, object, relation string) string {
 		}
 	}
 	// Another relation the user plainly has, unless it is what takes away.
-	taken := f.subtracted(object, relation)
+	taken := f.blockers(object)
 	for _, t := range f.m.tuples {
 		k := t.Key
 		if k.User != user || k.Object != object || k.Relation == relation || k.Condition != nil || taken[k.Relation] {
@@ -268,6 +287,71 @@ func (f *facts) cause(user, object, relation string) string {
 		}
 	}
 	return ""
+}
+
+// conditionedRoute is a way to a tuple of the user's own that has a condition,
+// with the "but not" rules it has to pass.
+type conditionedRoute struct {
+	relation, condition string
+	unless              []branch
+}
+
+// conditional is the sentence for a tuple of the user's own that would be
+// enough, were its condition true. held says there is such a tuple; the
+// sentence is "" when neither the condition nor what takes it away is proven.
+func (f *facts) conditional(user, object, relation string) (sentence string, held bool) {
+	var routes []conditionedRoute
+	on := map[string]bool{}
+	var walk func(string, openfga.Userset, []branch)
+	follow := func(rel string, unless []branch) {
+		if rule, ok := f.rule(object, rel); ok && !on[rel] {
+			on[rel] = true
+			walk(rel, rule, unless)
+			delete(on, rel)
+		}
+	}
+	walk = func(rel string, rule openfga.Userset, unless []branch) {
+		switch {
+		case rule.This != nil:
+			for _, k := range f.rows[object+"#"+rel] {
+				if k.User == user && k.Condition != nil {
+					routes = append(routes, conditionedRoute{rel, k.Condition.Name, unless})
+				}
+			}
+		case rule.ComputedUserset != nil:
+			follow(rule.ComputedUserset.Relation, unless)
+		case rule.Union != nil:
+			for _, c := range rule.Union.Child {
+				walk(rel, c, unless)
+			}
+		case rule.Difference != nil:
+			walk(rel, rule.Difference.Base, append(slices.Clip(unless), branch{rel, rule.Difference.Subtract}))
+		}
+	}
+	follow(relation, nil)
+
+	u, o := safeText(user), safeText(object)
+	var taken string
+	for _, route := range routes {
+		alone := true
+		for _, b := range route.unless {
+			switch f.judge(user, object, b.relation, b.rule) {
+			case pathYes:
+				alone = false
+				if def := definition(f.m.modelDSL, typeOf(object), b.relation); def != "" && taken == "" {
+					taken = u + " is given " + safeText(relation) + " on " + o + ", but the rule takes it away: " + safeText(def) + "."
+				}
+			case pathMaybe:
+				alone = false
+			}
+		}
+		// The check is denied and nothing takes it away: the condition is false.
+		if alone {
+			return u + " is " + safeText(route.relation) + " of " + o + " only while " +
+				safeText(route.condition) + " holds, and it does not with this Context.", true
+		}
+	}
+	return taken, len(routes) > 0
 }
 
 // lacking names the side of an "and" that is not met: one proven so, or the only
@@ -305,8 +389,9 @@ func (f *facts) lacking(user, object string, b branch) string {
 	return u + " does not have " + side + " on " + o + ", and " + rel + " needs it: " + safeText(def) + "."
 }
 
-// subtracted holds the relations of object that take away from relation.
-func (f *facts) subtracted(object, relation string) map[string]bool {
+// blockers holds the relations of object that take away from some relation of
+// its type.
+func (f *facts) blockers(object string) map[string]bool {
 	out, seen := map[string]bool{}, map[string]bool{}
 	var walk func(openfga.Userset, bool)
 	follow := func(rel string, taking bool) {
@@ -340,7 +425,13 @@ func (f *facts) subtracted(object, relation string) map[string]bool {
 			}
 		}
 	}
-	follow(relation, false)
+	for _, t := range f.m.graph.Types {
+		if t.Name == typeOf(object) {
+			for _, rel := range t.Relations {
+				follow(rel.Name, false)
+			}
+		}
+	}
 	return out
 }
 
@@ -379,11 +470,15 @@ func (f *facts) missing(user, object, relation string, qc queryCtx) *openfga.Tup
 	}
 	follow(relation)
 	for _, rel := range rels {
-		ref := object + "#" + rel
-		held := f.rows[ref]
-		if !f.m.graph.Accepts(user, rel, object, "") || slices.ContainsFunc(held, func(k openfga.TupleKey) bool { return k.User == user }) {
+		// A stored tuple can't be written again, even one the model no longer takes.
+		stored := slices.ContainsFunc(f.m.tuples, func(t openfga.Tuple) bool {
+			return t.Key.User == user && t.Key.Relation == rel && t.Key.Object == object
+		})
+		if stored || !f.m.graph.Accepts(user, rel, object, "") {
 			continue
 		}
+		ref := object + "#" + rel
+		held := f.rows[ref]
 		k := openfga.TupleKey{User: user, Relation: rel, Object: object}
 		f.rows[ref] = append(held, k)
 		allowed := f.eval(user, object, relation) == pathYes

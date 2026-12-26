@@ -257,6 +257,9 @@ type answerCache struct {
 	seq int // the last number given to a result
 	key listKey
 	out string
+	// The last denied check's reason, kept for the same cause.
+	denialKey denialKey
+	denial    denial
 }
 
 // listKey is the answer, by its number, and what else its drawing depends on.

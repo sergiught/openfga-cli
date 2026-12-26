@@ -2,8 +2,11 @@ package playground
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -31,7 +34,7 @@ type folder
 type document
   relations
     define parent: [folder]
-    define banned: [user, team#member]
+    define banned: [user, team#member, team#member with temporal_access]
     define editor: [user]
     define approved: [user]
     define viewer: [user] but not banned
@@ -40,6 +43,9 @@ type document
     define timed: [user with temporal_access]
     define reader: [user, team#member, team#member with temporal_access] or viewer from parent
     define writer: [user]
+    define stale: [user]
+    define gated: [user with temporal_access] but not banned
+    define nested: gated but not approved
 
 condition temporal_access(current_time: timestamp) {
   current_time < timestamp("2023-01-01T00:00:00Z")
@@ -162,4 +168,82 @@ func TestCutSearchNeverSaysNoPath(t *testing.T) {
 	m.setResPathOnly(true)
 	said := strings.Join(strings.Fields(ansi.Strip(m.resVP.GetContent())), " ")
 	assert.Equal(t, "Not found within 40 checks", said)
+}
+
+// conditioned is a tuple of user:anne on document:1 under the model's condition.
+func conditioned(rel string) openfga.TupleKey {
+	k := key3("user:anne", rel, "document:1")
+	k.Condition = &openfga.RelationshipCondition{Name: "temporal_access"}
+	return k
+}
+
+func TestDeniedConditionUnderButNot(t *testing.T) {
+	held := func(rel string) openfga.TupleKey { return key3("user:anne", rel, "document:1") }
+	banned := held("banned")
+	condBan := key3("team:a#member", "banned", "document:1")
+	condBan.Condition = &openfga.RelationshipCondition{Name: "temporal_access"}
+	const off = "user:anne is gated of document:1 only while temporal_access holds, and it does not with this Context."
+	const plain = "The check denies user:anne gated on document:1."
+	for _, c := range []struct {
+		name, rel string
+		tuples    []openfga.TupleKey
+		capped    bool
+		want      string
+	}{
+		{"condition alone", "gated", []openfga.TupleKey{conditioned("gated"), held("editor")}, false, off},
+		{"through a computed base", "nested", []openfga.TupleKey{conditioned("gated")}, false, off},
+		{"banned too", "gated", []openfga.TupleKey{conditioned("gated"), held("editor"), banned}, false,
+			"user:anne is given gated on document:1, but the rule takes it away: [user with temporal_access] but not banned."},
+		{"a ban that may hold", "gated", []openfga.TupleKey{conditioned("gated"), held("editor"), condBan, key3("user:anne", "member", "team:a")}, false, plain},
+		{"a ban may be cut off", "gated", []openfga.TupleKey{conditioned("gated"), held("editor")}, true, plain},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := deniedModel(t, [3]string{"user:anne", c.rel, "document:1"}, c.tuples...)
+			m.tuplesCapped = c.capped
+			assert.Equal(t, c.want, sentence(m))
+		})
+	}
+}
+
+// The server refuses to write a tuple it holds, whatever its condition and
+// whether the model still takes it.
+func TestDeniedNeverOffersAStoredTuple(t *testing.T) {
+	m := deniedModel(t, [3]string{"user:anne", "stale", "document:1"}, conditioned("stale"))
+	assert.Nil(t, m.denial(m.result).missing)
+}
+
+// A relation that takes access away elsewhere on the type reads as broken when
+// offered as what the user is.
+func TestDeniedNeverNamesABlockerAsTheOtherRelation(t *testing.T) {
+	m := deniedModel(t, [3]string{"user:anne", "writer", "document:1"}, key3("user:anne", "banned", "document:1"))
+	assert.Equal(t, "No path makes user:anne writer of document:1.", sentence(m))
+}
+
+func TestDeniedSentenceCutShortSaysSo(t *testing.T) {
+	m := deniedModel(t, [3]string{"user:anne", "gated", "document:1"}, conditioned("gated"), key3("user:anne", "banned", "document:1"))
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 40, Height: 10})
+	m.qform.SetValues(m.result.vals[:])
+	m.hasResult = true
+	view := ansi.Strip(m.View().Content)
+	require.NotContains(t, view, "not banned.", "the sentence fits, so nothing is tested:\n%s", view)
+	rows := strings.Split(view, "\n")
+	at := slices.IndexFunc(rows, func(r string) bool { return strings.Contains(r, "user:anne is given") })
+	require.GreaterOrEqual(t, at, 0, view)
+	for at+1 < len(rows) && !strings.Contains(rows[at+1], "ctrl+k") && strings.TrimLeft(rows[at+1], " ▎»✓\uf058\uf022") != "" {
+		at++
+	}
+	assert.True(t, strings.HasSuffix(strings.TrimRight(rows[at], " "), "…"), view)
+	t.Log("\n" + view)
+}
+
+// The sentence is worked out once, and again when what it rests on changes.
+func TestDeniedIsKeptWithTheAnswer(t *testing.T) {
+	m := deniedModel(t, [3]string{"user:anne", "writer", "document:1"}, key3("user:anne", "editor", "document:1"))
+	first := sentence(m)
+	m.tuples[0].Key.Relation = "reader" // the same rows, so it is not read again
+	assert.Equal(t, first, sentence(m))
+	m.tuples = []openfga.Tuple{{Key: key3("user:anne", "reader", "document:1")}}
+	assert.Equal(t, "user:anne is reader of document:1, not writer.", sentence(m))
+	m.graph = fga.Graph{}
+	assert.Equal(t, "The check denies user:anne writer on document:1.", sentence(m))
 }
