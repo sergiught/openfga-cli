@@ -1368,6 +1368,9 @@ func validateURL(s string) error {
 	if s == "" {
 		return errors.New("enter a URL")
 	}
+	if !strings.Contains(s, "://") {
+		return errors.New("Start the address with https:// or http://")
+	}
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return errors.New("must be an http(s) URL")
