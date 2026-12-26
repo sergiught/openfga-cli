@@ -105,3 +105,23 @@ func TestApplyShowsTheNameUnderTheCursor(t *testing.T) {
 	m = feed(t, m, key("ctrl+s"))
 	assert.Contains(t, seen(m), "doc has no relation own, it has: owner, viewer")
 }
+
+func TestTheFooterSaysHowToGetBackInNormalMode(t *testing.T) {
+	// The footer parts its hints by space.
+	const want = "NORMAL: i to type u undo ctrl+s apply esc close"
+	foot := func(m Model) string {
+		lines := strings.Split(seen(m), "\n")
+		return strings.Join(strings.Fields(lines[len(lines)-1]), " ")
+	}
+	m := editorOn(t, goodModel, 150, 42)
+	m = keysIn(t, m, "x")
+	m = normalMode(t, m)
+	for _, size := range [][2]int{{150, 42}, {80, 24}} {
+		m = sized(t, m, size[0], size[1])
+		assert.Contains(t, foot(m), want, "at %v", size)
+	}
+	// Half a command: esc drops it and closes nothing.
+	m = keysIn(t, m, "d")
+	assert.Contains(t, foot(m), "esc cancel")
+	assert.NotContains(t, foot(m), "esc close")
+}

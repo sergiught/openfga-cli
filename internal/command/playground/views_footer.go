@@ -53,7 +53,11 @@ func (m Model) statusKeys() []string {
 		case vimedit.Visual, vimedit.VisualLine:
 			return []string{"d delete", "y yank", "c change", "esc normal mode"}
 		}
-		return slices.DeleteFunc([]string{apply, "i insert", "u undo", ": command", shut}, empty)
+		// Said as a sentence, for whoever esc took by surprise.
+		if m.editor.Pending() != "" {
+			shut = "esc cancel"
+		}
+		return slices.DeleteFunc([]string{"NORMAL: i to type", "u undo", apply, shut}, empty)
 	case m.section == secTestResults && m.wb.newPromptOpen:
 		return []string{"↵ create", "esc cancel"}
 	case m.section == secTestResults && m.wb.running && m.focus == shell.FocusPanel:
