@@ -462,7 +462,8 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		}
 		m.refreshEditorDiagnostics()
 		m.editorTop = 0
-		return handled(m, nil)
+		cmd := m.readAssertions()
+		return handled(m, cmd)
 	case "m":
 		if m.storeID == "" {
 			m.status = "select a store first"

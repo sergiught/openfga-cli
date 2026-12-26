@@ -470,7 +470,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.dropResultToasts()
 			// The list just dropped is the one on screen, and entering the
 			// section is what would otherwise load it.
-			if m.section == secAssertions || msg.modelID == m.assertReread {
+			if m.section == secAssertions || m.editorOpen || msg.modelID == m.assertReread {
 				m.beginLoad()
 				m.assertLoadGen++
 				reload = m.loadAssertions(msg.modelID)
@@ -762,6 +762,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loadErr[secAssertions] = nil
 		m.assertionsLoaded = true
 		dropped := m.setAssertions(inWrittenOrder(msg.assertions, m.assertOrder))
+		if m.review != nil && !m.review.assertionsRead && m.review.modelID == msg.modelID {
+			next := *m.review
+			next.take(m.assertions)
+			m.review = &next
+		}
 		m.assertOrder = m.assertions
 		m.assertResults = keepVerdicts(old, results, m.assertions)
 		m.assertSummary = ""

@@ -40,7 +40,9 @@ type applyReview struct {
 	checked        int
 	partial        bool // the store may hold more than was checked
 	misfits        []openfga.TupleKey
+	next           *openfga.AuthorizationModel // what would be written
 	assertionsRead bool
+	waited         bool                // they were not read when it opened
 	assertions     []openfga.Assertion // the open version's
 	fit            int                 // how many of them the new model takes
 	copy           bool
@@ -52,7 +54,8 @@ func (r applyReview) needed() bool {
 	removed := slices.ContainsFunc(r.changes, func(e modeldiff.Entry) bool {
 		return e.Kind == modeldiff.TypeRemoved || e.Kind == modeldiff.RelationRemoved
 	})
-	return removed || len(r.misfits) > 0 || len(r.assertions) > 0
+	// Unread ones may be there.
+	return removed || len(r.misfits) > 0 || !r.assertionsRead || len(r.assertions) > 0
 }
 
 // reviewApply compares the editor's model with the open one, using only what is
@@ -68,7 +71,7 @@ func (m Model) reviewApply() *applyReview {
 	r := &applyReview{
 		connGen: m.connGen, storeID: m.storeID, modelID: m.modelID, latest: m.modelIsLatest,
 		tuplesRead: m.tuplesLoaded, partial: m.tuplesCapped || m.tupleFilters.applied.Active(),
-		assertionsRead: m.assertionsLoaded && m.assertModelID == m.modelID && m.loadErr[secAssertions] == nil,
+		next: next.SDK, waited: !m.assertionsKnown(),
 	}
 	if m.modelDSL != "" {
 		// Parsed only as far as comparing needs: the check is made on the key.
@@ -106,20 +109,41 @@ func (m Model) reviewApply() *applyReview {
 			}
 		}
 	}
-	if r.assertionsRead {
-		r.assertions = slices.Clone(m.assertions)
-		types := conditionTypes(next.SDK)
-		for _, a := range r.assertions {
-			if fitsModel(next.SDK, types, a) {
-				r.fit++
-			}
-		}
-		r.copy = r.fit > 0
+	if m.assertionsKnown() {
+		r.take(m.assertions)
 	}
 	if !r.needed() {
 		return nil
 	}
 	return r
+}
+
+// assertionsKnown reports whether the open version's assertions are read.
+func (m Model) assertionsKnown() bool {
+	return m.assertionsLoaded && m.assertModelID == m.modelID && m.loadErr[secAssertions] == nil
+}
+
+// readAssertions asks for them, so that a write knows what it would leave
+// behind. It is nil when they are read or on their way.
+func (m *Model) readAssertions() tea.Cmd {
+	if m.storeID == "" || m.modelID == "" || m.assertionsKnown() || m.sectionLoading(secAssertions) {
+		return nil
+	}
+	m.beginLoad()
+	m.assertLoadGen++
+	return m.loadAssertions(m.modelID)
+}
+
+// take notes the open version's assertions and which of them can be copied.
+func (r *applyReview) take(list []openfga.Assertion) {
+	r.assertionsRead, r.assertions, r.fit = true, slices.Clone(list), 0
+	types := conditionTypes(r.next)
+	for _, a := range r.assertions {
+		if fitsModel(r.next, types, a) {
+			r.fit++
+		}
+	}
+	r.copy = r.fit > 0
 }
 
 // tupleFitter reports whether model takes a tuple: what the write form asks of
@@ -295,12 +319,16 @@ func (r applyReview) body() string {
 	}
 
 	n := len(r.assertions)
-	if r.assertionsRead && n == 0 {
+	if r.assertionsRead && n == 0 && !r.waited {
 		return strings.Join(out, "\n")
 	}
 	head("Assertions")
 	if !r.assertionsRead {
 		faint("The assertions of this version were not read, so they can't be copied here. They stay on it.")
+		return strings.Join(out, "\n")
+	}
+	if n == 0 {
+		plain("This version has no assertions.")
 		return strings.Join(out, "\n")
 	}
 	stay := " stay on the old version."

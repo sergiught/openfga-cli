@@ -2,6 +2,7 @@ package playground
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -155,6 +156,75 @@ func TestUnreadAssertionsAreSaidNotOffered(t *testing.T) {
 	view := seen(m)
 	assert.Contains(t, view, "The assertions of this version were not read")
 	assert.NotContains(t, view, "Copy")
+}
+
+// switched is the Model section on an older version picked after model-1's
+// assertions were read.
+func switched(t *testing.T) Model {
+	t.Helper()
+	m := editing(t, 120, 36, nil, []openfga.Assertion{asks("viewer")})
+	m.editorOpen = false
+	lm, err := modeltest.LoadModelBytes([]byte(reviewOld))
+	require.NoError(t, err)
+	m = feed(t, m, modelLoadedMsg{gen: m.modelGen, modelID: "model-0", dsl: reviewOld, graph: fga.ParseModel(lm.SDK), older: true})
+	return panelOf(m, secModel)
+}
+
+func TestOpeningTheEditorReadsUnreadAssertions(t *testing.T) {
+	m := switched(t)
+	m, cmd := send(t, m, key("e"))
+	require.True(t, m.editorOpen)
+	require.NotNil(t, cmd, "the editor did not ask for the assertions")
+	assert.Equal(t, "model-0", m.assertAsked)
+
+	m = feed(t, m, assertionsLoadedMsg{gen: m.assertLoadGen, modelID: "model-0"})
+	m, _ = save(t, m, reviewOld+"    define editor: [user]\n")
+	assert.True(t, m.modelApplying, "a harmless edit with a known, empty set was held up")
+}
+
+func TestAModelArrivingUnderTheEditorHasItsAssertionsRead(t *testing.T) {
+	m := editing(t, 120, 36, nil, nil)
+	lm, err := modeltest.LoadModelBytes([]byte(reviewOld))
+	require.NoError(t, err)
+	m = feed(t, m, modelLoadedMsg{gen: m.modelGen, modelID: "model-2", dsl: reviewOld, graph: fga.ParseModel(lm.SDK), latest: true})
+	assert.Equal(t, "model-2", m.assertAsked)
+}
+
+func TestAssertionsNotReadOpenTheReview(t *testing.T) {
+	for name, answer := range map[string]error{"in flight": nil, "failed": errors.New("boom")} {
+		t.Run(name, func(t *testing.T) {
+			m := press(t, switched(t), "e")
+			if answer != nil {
+				m = feed(t, m, assertionsLoadedMsg{gen: m.assertLoadGen, modelID: "model-0", err: answer})
+			}
+			m, _ = save(t, m, reviewOld+"    define editor: [user]\n")
+			require.False(t, m.modelApplying, "written without knowing what stays behind")
+			assert.Contains(t, seen(m), "were not read")
+		})
+	}
+}
+
+func TestAssertionsReadUnderTheReviewAreTakenIn(t *testing.T) {
+	m := press(t, switched(t), "e")
+	m, _ = save(t, m, reviewOld+"    define editor: [user]\n")
+	require.NotNil(t, m.review)
+	before := m
+	m = feed(t, m, assertionsLoadedMsg{gen: m.assertLoadGen, modelID: "model-0", assertions: []openfga.Assertion{asks("viewer"), asks("nobody")}})
+	view := seen(m)
+	assert.Contains(t, view, "2 assertions")
+	assert.Contains(t, view, "[x] Copy 1 assertion")
+	assert.NotContains(t, view, "were not read")
+	assert.False(t, before.review.assertionsRead, "the earlier model's review changed")
+
+	m = press(t, m, "esc")
+	assert.Nil(t, m.review)
+}
+
+func TestLateAssertionsThatAreNoneAreSaid(t *testing.T) {
+	m := press(t, switched(t), "e")
+	m, _ = save(t, m, reviewOld+"    define editor: [user]\n")
+	m = feed(t, m, assertionsLoadedMsg{gen: m.assertLoadGen, modelID: "model-0"})
+	assert.Contains(t, seen(m), "This version has no assertions.")
 }
 
 func TestTheReviewScrollsInASmallWindow(t *testing.T) {
