@@ -87,6 +87,9 @@ func Transport(base http.RoundTripper, rec Sink, apiURL string, configuredHeader
 	return &roundTripper{base: base, rec: rec, apiHost: apiHost, configuredHeaders: configuredHeaders}
 }
 
+// starter is a Sink that also lists a request before it is answered.
+type starter interface{ Start(Entry) uint64 }
+
 type roundTripper struct {
 	base              http.RoundTripper
 	rec               Sink
@@ -94,7 +97,7 @@ type roundTripper struct {
 	configuredHeaders []string
 
 	mu         sync.Mutex
-	lastURL    string
+	lastCall   string
 	lastFailed bool
 	attempt    int
 }
@@ -110,22 +113,32 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 		URL:        redactURL(req.URL),
 		ReqHeaders: redactHeaders(req.Header, rt.configuredHeaders),
 	}
+	e.Tag, _ = req.Context().Value(tagKey{}).(int)
+	// A copy of the body is read before sending, so that a request which is
+	// waiting, or never gets through, still shows what it asked.
 	var reqCapture *bodyCapture
-	if req.Body != nil {
+	if c := copyBody(req); c != nil {
+		e.ReqBody, e.ReqCut = c.body(), c.total > maxBodyBytes
+	} else if req.Body != nil {
 		reqCapture = newBodyCapture()
 		req.Body = &capturingReadCloser{ReadCloser: req.Body, capture: reqCapture}
+	}
+
+	if s, ok := rt.rec.(starter); ok {
+		e.ID = s.Start(e)
 	}
 
 	start := time.Now()
 	resp, err := rt.base.RoundTrip(req)
 	e.Elapsed = time.Since(start)
-	e.Attempt = rt.nextAttempt(e.URL, retryable(req, resp, err))
 	if reqCapture != nil {
-		e.ReqBody = reqCapture.body()
+		e.ReqBody, e.ReqCut = reqCapture.body(), reqCapture.total > maxBodyBytes
 	}
+	e.Attempt = rt.nextAttempt(e.Method+" "+e.URL+"\x00"+string(e.ReqBody), retryable(req, resp, err))
 
 	if err != nil {
 		e.Err = err.Error()
+		e.Stopped = errors.Is(req.Context().Err(), context.Canceled)
 		rt.rec.Add(e)
 		return resp, err
 	}
@@ -155,6 +168,24 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	return resp, err
+}
+
+// copyBody captures what req is going to send without using its body up, or
+// returns nil where req can't give a second copy.
+func copyBody(req *http.Request) *bodyCapture {
+	if req.Body == nil || req.GetBody == nil {
+		return nil
+	}
+	r, err := req.GetBody()
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = r.Close() }()
+	c := newBodyCapture()
+	if _, err := io.Copy(io.Discard, &capturingReadCloser{ReadCloser: r, capture: c}); err != nil {
+		return nil
+	}
+	return c
 }
 
 // bodyCapture has a lock because net/http may still be reading a request's body
@@ -223,15 +254,15 @@ func (r *recordingBody) Close() error {
 }
 
 // nextAttempt returns 1 for a new request and counts up while consecutive
-// RoundTrips of one URL follow a failed call, so back-to-back SDK retries roll
+// RoundTrips of one call (method, URL and body) follow a failed call, so back-to-back SDK retries roll
 // up as attempts. failed says whether this call is one worth retrying.
-func (rt *roundTripper) nextAttempt(url string, failed bool) int {
+func (rt *roundTripper) nextAttempt(call string, failed bool) int {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	if url == rt.lastURL && rt.lastFailed {
+	if call == rt.lastCall && rt.lastFailed {
 		rt.attempt++
 	} else {
-		rt.lastURL = url
+		rt.lastCall = call
 		rt.attempt = 1
 	}
 	rt.lastFailed = failed

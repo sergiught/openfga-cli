@@ -4,7 +4,9 @@
 package apilog
 
 import (
+	"context"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 )
@@ -26,6 +28,26 @@ type Entry struct {
 	ServerQueryDuration string
 	Err                 string
 	Attempt             int
+
+	// ID tells one attempt from the others, from the time it is sent.
+	ID uint64
+	// Pending is that no answer has come yet.
+	Pending bool
+	// Stopped is that the program cancelled the request itself: Err is then
+	// no fault of the server's.
+	Stopped bool
+	// Tag is what WithTag put on the request's context.
+	Tag int
+	// ReqCut is that ReqBody is only the start of what was sent.
+	ReqCut bool
+}
+
+type tagKey struct{}
+
+// WithTag marks the requests made with ctx, so that what made them can find
+// their entries.
+func WithTag(ctx context.Context, tag int) context.Context {
+	return context.WithValue(ctx, tagKey{}, tag)
 }
 
 // Sink receives each captured entry as it completes. The playground buffers
@@ -49,6 +71,10 @@ type Recorder struct {
 	full    bool
 	total   int // entries ever added, cleared ones too
 	notify  func()
+	ids     uint64
+	// waiting are the requests sent and not yet answered, oldest first. They
+	// stay out of the ring, which holds finished attempts only.
+	waiting []Entry
 }
 
 // NewRecorder returns a Recorder holding at most capacity entries.
@@ -62,6 +88,11 @@ func NewRecorder(capacity int) *Recorder {
 // Add appends e, evicting the oldest entry past capacity, then fires notify.
 func (r *Recorder) Add(e Entry) {
 	r.mu.Lock()
+	if e.ID == 0 {
+		r.ids++
+		e.ID = r.ids
+	}
+	r.waiting = slices.DeleteFunc(r.waiting, func(w Entry) bool { return w.ID == e.ID })
 	r.entries[r.index] = e
 	r.index++
 	r.total++
@@ -75,6 +106,29 @@ func (r *Recorder) Add(e Entry) {
 	if n != nil {
 		n()
 	}
+}
+
+// Start lists e as sent and not yet answered, and returns the ID under which
+// Add finishes it.
+func (r *Recorder) Start(e Entry) uint64 {
+	r.mu.Lock()
+	r.ids++
+	e.ID, e.Pending = r.ids, true
+	r.waiting = append(r.waiting, e)
+	n := r.notify
+	r.mu.Unlock()
+
+	if n != nil {
+		n()
+	}
+	return e.ID
+}
+
+// Waiting returns the requests still unanswered, oldest first.
+func (r *Recorder) Waiting() []Entry {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.waiting)
 }
 
 // Snapshot returns an independent copy of the buffer, oldest first.
