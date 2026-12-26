@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 )
@@ -139,4 +140,15 @@ func TestALongRuleWrapsInThePanel(t *testing.T) {
 	}
 	assert.Contains(t, words(strings.Join(lines, "\n")),
 		"define reader: [user, team#member] or triager or repo_reader from owner")
+}
+
+// The line under the editor names one error: pressing it goes to that one.
+func TestPressingTheErrorLineGoesToTheErrorItShows(t *testing.T) {
+	m := editorOn(t, goodModel+"\n    define editor: [user] or chief", 150, 42)
+	m.editor.SetCursor(vimedit.Pos{Row: 8, Col: 99})
+	m.editor.HandleKey(vimedit.Key{Name: "right"})
+	m = settled(t, m, " or bos")
+	require.Contains(t, seen(m), "error line 10", "the name being typed is held back")
+	m = clickID(t, m, "do:editor-error")
+	assert.Equal(t, 9, m.editor.Cursor().Row)
 }

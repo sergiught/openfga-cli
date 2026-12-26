@@ -2142,7 +2142,7 @@ func (m Model) applyEditor() (tea.Model, tea.Cmd) {
 	// still be waiting.
 	m.refreshEditorDiagnostics()
 	if len(m.editorDiags) > 0 {
-		m.goToEditorError()
+		m.goToEditorError(m.editorDiags[0])
 		return m, m.wbStatus(toast.Error, fmt.Sprintf("Line %d needs fixing first", m.editorDiags[0].Line+1))
 	}
 	if m.storeID == "" {

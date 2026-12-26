@@ -219,16 +219,16 @@ func (m *Model) pressEditor(h hit.Hit) {
 
 // modelPress goes to the error pressed under the editor.
 func modelPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
-	if h.ID != "do:editor-error" || len(m.editorDiags) == 0 {
+	diags := m.shownDiags()
+	if h.ID != "do:editor-error" || len(diags) == 0 {
 		return m, nil, false
 	}
-	m.goToEditorError()
+	m.goToEditorError(diags[0])
 	return handled(m, nil)
 }
 
-// goToEditorError puts the cursor on the first error of the model being edited.
-func (m *Model) goToEditorError() {
-	d := m.editorDiags[0]
+// goToEditorError puts the cursor on an error of the model being edited.
+func (m *Model) goToEditorError(d dsl.Diagnostic) {
 	m.focus = shell.FocusPanel
 	m.editor.SetCursor(vimedit.Pos{Row: d.Line, Col: d.Col})
 	m.reflowEditorScroll()
