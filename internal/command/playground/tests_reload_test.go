@@ -7,6 +7,10 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/sergiught/go-openfga/openfga"
+	"github.com/sergiught/openfga-cli/internal/modeltest"
+	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
 const passingTest = "tests:\n  - name: added\n    check:\n      - user: user:anne\n        object: document:1\n        assertions: {viewer: false}\n"
@@ -19,7 +23,7 @@ func ran(t *testing.T, m Model, msg tea.Msg) Model {
 	if !m.wb.running || cmd == nil {
 		t.Fatalf("%v should start a run", msg)
 	}
-	done, ok := runSuiteCmd(m.ctx, m.wb.workspace, "", m.wb.runGen)().(testsRanMsg)
+	done, ok := runSuiteCmd(m.ctx, m.wb.workspace, m.testModel(), "", m.wb.runGen)().(testsRanMsg)
 	if !ok {
 		t.Fatal("want testsRanMsg")
 	}
@@ -97,7 +101,8 @@ func TestDeleteWorksBesideABrokenFile(t *testing.T) {
 	}
 	m.confirm.run(&m)
 	m.confirm = nil
-	m = feed(t, m, runSuiteCmd(m.ctx, m.wb.workspace, "", m.wb.runGen)())
+	done := runSuiteCmd(m.ctx, m.wb.workspace, m.testModel(), "", m.wb.runGen)()
+	m = feed(t, m, done)
 	if _, err := os.Stat(first); !os.IsNotExist(err) {
 		t.Fatal("file not deleted")
 	}
@@ -108,5 +113,35 @@ func TestDeleteWorksBesideABrokenFile(t *testing.T) {
 	}
 	if !strings.Contains(seen(m), "zz.test.yaml") {
 		t.Fatal("broken file should stay listed")
+	}
+}
+
+func TestSandboxTestsRunWithTheEditedModel(t *testing.T) {
+	ws, err := modeltest.LoadWorkspace(copyDocsWorkspace(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _, _ := newTestSandbox(t)
+	m = sized(t, m, 150, 42)
+	m.sandboxWorkspaces = map[string]*modeltest.Workspace{"docs": ws}
+	m.selectStore(openfga.Store{ID: "s1", Name: "docs"})
+	m.section, m.focus = secTestResults, shell.FocusPanel
+
+	// The model as edited and applied: nobody is a viewer by owning.
+	m.modelDSL = "model\n  schema 1.1\ntype user\ntype document\n  relations\n    define owner: [user]\n    define viewer: [user]\n"
+	m = ran(t, m, key("t"))
+	if len(m.wb.results) != 2 || m.wb.results[0].Passed == m.wb.results[1].Passed {
+		t.Fatalf("the owner test should fail under the edited model, the other pass: %+v", m.wb.results)
+	}
+	if !strings.Contains(seen(m), "with the open store's model") {
+		t.Fatalf("the section should say which model:\n%s", seen(m))
+	}
+
+	m.profile = "other"
+	m.sandboxWorkspaces = nil
+	m.profile, m.ephemeralProfile = "seeded", "seeded"
+	m = ran(t, m, key("t"))
+	if !m.wb.results[0].Passed || !m.wb.results[1].Passed || !strings.Contains(seen(m), "with the model the files name") {
+		t.Fatalf("a seeded run keeps the files' model:\n%s", seen(m))
 	}
 }

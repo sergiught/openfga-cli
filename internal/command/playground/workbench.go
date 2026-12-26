@@ -314,7 +314,33 @@ func (m *Model) runSuite(filter string) (tea.Model, tea.Cmd) {
 	m.wb.runGen++
 	m.beginLoad()
 	m.status = "running tests…"
-	return *m, runSuiteCmd(m.ctx, m.wb.workspace, filter, m.wb.runGen)
+	return *m, runSuiteCmd(m.ctx, m.wb.workspace, m.testModel(), filter, m.wb.runGen)
+}
+
+// testModel is the DSL of the model the tests run with, or "" for the model the
+// files name. In the sandbox it is the open store's, so that the tests answer
+// for the model as it was edited; each test still has its own tuples.
+func (m Model) testModel() string {
+	if m.sandboxWorkspaces == nil || m.profile != m.ephemeralProfile {
+		return ""
+	}
+	return m.modelDSL
+}
+
+// testModelNote says which model the results on screen, or the next run, are
+// for. It is "" where there is no other model to take them for.
+func (m Model) testModelNote() string {
+	if m.ephemeralProfile == "" || m.profile != m.ephemeralProfile {
+		return ""
+	}
+	storeModel := m.testModel() != ""
+	if len(m.wb.results) > 0 {
+		storeModel = m.wb.storeModel
+	}
+	if storeModel {
+		return "with the open store's model"
+	}
+	return "with the model the files name"
 }
 
 // rerunSuite runs the whole suite after its files changed. A run in flight read
@@ -702,8 +728,12 @@ func (m Model) wbTreeLines(byStem map[string][]modeltest.TestResult, nodes []wbN
 
 // wbTreeRows are the tree's lines in a pane paneW wide.
 func (m Model) wbTreeRows(byStem map[string][]modeltest.TestResult, nodes []wbNode, paneW int) (lines []string, selLine int, nodeIdx []int) {
-	lines = []string{m.wbSummaryLine(paneW), "", style.Faint.Render(safeText(wbTestsDir(m.wb.workspace)) + "/")}
-	nodeIdx = []int{-1, -1, -1}
+	lines = []string{m.wbSummaryLine(paneW)}
+	if note := m.testModelNote(); note != "" {
+		lines = append(lines, style.Faint.Render(ansi.Truncate(note, max(paneW, 0), "…")))
+	}
+	lines = append(lines, "", style.Faint.Render(safeText(wbTestsDir(m.wb.workspace))+"/"))
+	nodeIdx = slices.Repeat([]int{-1}, len(lines))
 	selLine = len(lines) // fall back to the header if nothing is selected
 
 	_, hidden := m.wbUnshown()

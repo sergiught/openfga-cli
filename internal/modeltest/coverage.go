@@ -464,15 +464,17 @@ func buildCoverage(ws *Workspace, tasks []runTask, results []TestResult, opts Op
 		}
 	}
 
-	modelPath, err := resolveCoverageModelPath(ws, tasks)
-	if err != nil {
-		return nil, err
-	}
-	lm, err := models.load(modelPath)
-	if err != nil {
-		// Surface it rather than enumerating against a nil model and reporting an
-		// empty/misleading 0-branch coverage as if it were real.
-		return nil, fmt.Errorf("load model for coverage: %w", err)
+	lm := opts.Model
+	if lm == nil {
+		modelPath, err := resolveCoverageModelPath(ws, tasks)
+		if err != nil {
+			return nil, err
+		}
+		if lm, err = models.load(modelPath); err != nil {
+			// Surface it rather than enumerating against a nil model and reporting
+			// an empty/misleading 0-branch coverage as if it were real.
+			return nil, fmt.Errorf("load model for coverage: %w", err)
+		}
 	}
 
 	branches, unreachable := enumerateBranches(lm)

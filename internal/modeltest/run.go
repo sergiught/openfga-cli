@@ -38,6 +38,9 @@ type Options struct {
 	// their coverage status. DiffBaseName labels it in output (e.g. a git ref).
 	DiffBaseModel *LoadedModel
 	DiffBaseName  string
+	// Model, when set, is the model every test runs with, whatever the
+	// workspace and its test files name.
+	Model *LoadedModel
 }
 
 // runTask is a single matched (file, test) pair to execute.
@@ -420,12 +423,7 @@ func runTest(ctx context.Context, ws *Workspace, tk runTask, opts Options, model
 		defer cancel()
 	}
 
-	modelPath, err := resolveModelPath(ws, tk.tf)
-	if err != nil {
-		return TestResult{}, fmt.Errorf("test %s: %w", tk.name, err)
-	}
-
-	lm, err := models.load(modelPath)
+	lm, err := taskModel(ws, tk.tf, opts, models)
 	if err != nil {
 		return TestResult{}, fmt.Errorf("test %s: %w", tk.name, err)
 	}
@@ -484,6 +482,18 @@ func taskSource(ws *Workspace, tk runTask) (string, int, int, string) {
 	}
 	sourcePath, _ := filepath.Abs(tk.tf.Path)
 	return filepath.ToSlash(file), tk.test.Line, tk.test.Column, sourcePath
+}
+
+// taskModel is the model tf's tests run with.
+func taskModel(ws *Workspace, tf *TestFile, opts Options, models *modelCache) (*LoadedModel, error) {
+	if opts.Model != nil {
+		return opts.Model, nil
+	}
+	path, err := resolveModelPath(ws, tf)
+	if err != nil {
+		return nil, err
+	}
+	return models.load(path)
 }
 
 // resolveModelPath chooses the model path for a test file: the test file's

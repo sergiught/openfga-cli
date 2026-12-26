@@ -131,6 +131,8 @@ type testsRanMsg struct {
 	err     error
 	// ws is the workspace as it was read for this run.
 	ws *modeltest.Workspace
+	// storeModel is set when the tests ran with the open store's model.
+	storeModel bool
 }
 
 // testFileEditedMsg is delivered when the user's external editor (launched via
@@ -555,8 +557,9 @@ func runOneAssertionCmd(ctx context.Context, cl *openfga.Client, storeID, modelI
 // just those matching it — see modeltest.FileStem) against a fresh embedded
 // OpenFGA engine, hermetic from and independent of the seeded/live server this
 // playground session is otherwise connected to. filter is passed straight
-// through to modeltest.Options.Run.
-func runSuiteCmd(ctx context.Context, ws *modeltest.Workspace, filter string, gen int) tea.Cmd {
+// through to modeltest.Options.Run. model, when set, is the DSL of the model the
+// tests run with in place of the files' own.
+func runSuiteCmd(ctx context.Context, ws *modeltest.Workspace, model, filter string, gen int) tea.Cmd {
 	return func() tea.Msg {
 		ws, err := modeltest.Reload(ws)
 		if err != nil {
@@ -574,7 +577,13 @@ func runSuiteCmd(ctx context.Context, ws *modeltest.Workspace, filter string, ge
 			}
 			defer func() { _ = eng.Close() }()
 
-			res, err = modeltest.Run(ctx, ws, modeltest.Options{Run: filter, Coverage: true, Engine: eng})
+			opts := modeltest.Options{Run: filter, Coverage: true, Engine: eng}
+			if model != "" {
+				if opts.Model, err = modeltest.LoadModelBytes([]byte(model)); err != nil {
+					return testsRanMsg{gen: gen, err: err}
+				}
+			}
+			res, err = modeltest.Run(ctx, ws, opts)
 			if err != nil {
 				return testsRanMsg{gen: gen, err: err}
 			}
@@ -583,7 +592,7 @@ func runSuiteCmd(ctx context.Context, ws *modeltest.Workspace, filter string, ge
 		res.Tests = append(res.Tests, unread...)
 		res.Summary.Total += len(unread)
 		res.Summary.Failed += len(unread)
-		return testsRanMsg{gen: gen, ws: ws, results: res}
+		return testsRanMsg{gen: gen, ws: ws, results: res, storeModel: model != ""}
 	}
 }
 

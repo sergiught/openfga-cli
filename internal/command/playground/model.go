@@ -731,6 +731,8 @@ type workbench struct {
 	// savedPath is the test file the editor just saved, until the run that
 	// reads it has landed.
 	savedPath string
+	// storeModel is set when results are from the open store's model.
+	storeModel bool
 
 	// coverage is the coverage report from the last hermetic run (see
 	// runSuiteCmd, which always computes it), or nil before any run this
