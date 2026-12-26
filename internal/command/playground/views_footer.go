@@ -38,6 +38,8 @@ func (m Model) statusKeys() []string {
 		return []string{"↑↓ scroll", "writing…"}
 	case m.opt.dialog && (!m.opt.canWrite() || m.opt.subset != nil && !m.writeDialogShows()):
 		return []string{"↑↓ scroll", "esc cancel"}
+	case m.opt.dialog && m.opt.carry != nil && m.opt.carry.fit > 0:
+		return []string{"↑↓ scroll", "y write", "c toggle copy", "esc cancel"}
 	case m.opt.dialog:
 		return []string{"↑↓ scroll", "y write", "esc cancel"}
 	case m.sidebarCoversTyping():

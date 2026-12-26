@@ -611,7 +611,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.optimized > 0 {
 			m.stopOptimizer()
-			m.status = fmt.Sprintf("wrote model %s · %s", short(msg.modelID), benchfmt.Plural(msg.optimized, "rewrite"))
+			// What became of the assertions is the more pressing news.
+			if msg.behind == 0 {
+				m.status = fmt.Sprintf("wrote model %s · %s", short(msg.modelID), benchfmt.Plural(msg.optimized, "rewrite"))
+			}
 		}
 		// A fresh reload of the just-applied model follows; begin its slot and
 		// bump modelGen so a slow in-flight model load from before the apply
@@ -620,7 +623,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.modelGen++
 		m.markLoading(secModel)
 		said = m.status
-		if msg.optimized == 0 {
+		if msg.optimized == 0 || msg.behind > 0 {
 			// The ID is what a client pins.
 			if strings.HasSuffix(said, ".") {
 				said += " New version " + short(msg.modelID)
@@ -762,11 +765,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loadErr[secAssertions] = nil
 		m.assertionsLoaded = true
 		dropped := m.setAssertions(inWrittenOrder(msg.assertions, m.assertOrder))
-		if m.review != nil && !m.review.assertionsRead && m.review.modelID == msg.modelID {
-			next := *m.review
-			next.take(m.assertions)
-			m.review = &next
-		}
+		m.review = m.review.taking(msg.modelID, m.assertions)
+		m.opt.carry = m.opt.carry.taking(msg.modelID, m.assertions)
 		m.assertOrder = m.assertions
 		m.assertResults = keepVerdicts(old, results, m.assertions)
 		m.assertSummary = ""

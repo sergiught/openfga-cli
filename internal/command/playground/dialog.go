@@ -71,8 +71,12 @@ func (m Model) asks() bool {
 
 // writeButtons are the write dialog's, before anything disables one. Their
 // labels alone say how many rows they take.
-func writeButtons() []widget.Button {
-	return []widget.Button{{ID: "type:y", Label: "Write", Main: true}, {ID: "type:esc", Label: "Cancel"}}
+func (m Model) writeButtons() []widget.Button {
+	bs := []widget.Button{{ID: "type:y", Label: "Write", Main: true}}
+	if r := m.opt.carry; r != nil {
+		bs = append(bs, r.copyButtons()...)
+	}
+	return append(bs, widget.Button{ID: "type:esc", Label: "Cancel"})
 }
 
 // dialogButtons are the open dialog's buttons in tab order, the way out last.
@@ -94,9 +98,11 @@ func (m Model) dialogButtons() []widget.Button {
 		b.Main = true
 		bs = []widget.Button{b}
 	case "write":
-		bs = writeButtons()
+		bs = m.writeButtons()
 		bs[0].Disabled = m.modelApplying || !m.opt.canWrite() || !m.writeDialogShows()
-		bs[1].Disabled = m.modelApplying
+		for i := range bs[1:] {
+			bs[1+i].Disabled = m.modelApplying
+		}
 	case "confirm":
 		verb := m.confirm.verb()
 		if m.confirm.require == "" {

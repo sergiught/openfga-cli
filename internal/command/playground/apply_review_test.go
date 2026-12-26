@@ -385,3 +385,57 @@ func BenchmarkReviewApply(b *testing.B) {
 		}
 	}
 }
+
+// optWriting is the optimizer's write dialog, checked, over a model with one
+// assertion that the optimized one takes and one that it does not.
+func optWriting(t *testing.T, known bool) Model {
+	t.Helper()
+	m := review(t, referenceDSL(t)).(Model)
+	m.assertions = []openfga.Assertion{
+		{TupleKey: openfga.CheckRequestTupleKey{User: "user:anne", Relation: "can_view", Object: "organization:a"}, Expectation: true},
+		asks("nobody"),
+	}
+	m.assertionsLoaded = known
+	m = press(t, m, "a")
+	opened, msgs := pressW(t, m, true)
+	require.Len(t, msgs, 1)
+	return opened.(Model)
+}
+
+func TestTheOptimizerWriteOffersTheAssertions(t *testing.T) {
+	m := optWriting(t, true)
+	view := seen(m)
+	assert.Equal(t, "Write [x] Copy 1 assertion [Cancel]", buttons(m))
+	for _, want := range []string{"2 assertions are saved with the old version.", "1 of them fits the new model.", "[x] Copy 1 assertion", "c toggle copy"} {
+		assert.Contains(t, view, want)
+	}
+	assert.Contains(t, seen(press(t, m, "c")), "[ ] Copy 1 assertion")
+	assert.Contains(t, seen(clickID(t, m, "type:c")), "[ ] Copy 1 assertion")
+	assert.Contains(t, seen(m), "[x] Copy 1 assertion", "the earlier model's box changed")
+
+	after, err := m.opt.subset.After.DSL()
+	require.NoError(t, err)
+	srv, log := modelServer(t, after, "")
+	m.client = srv
+	m, cmd := send(t, m, key("y"))
+	var applied modelAppliedMsg
+	for _, msg := range collectMsgs(cmd) {
+		if a, ok := msg.(modelAppliedMsg); ok {
+			applied = a
+		}
+	}
+	require.NotNil(t, applied.copy)
+	assert.Equal(t, 1, applied.copy.copied)
+	assert.Len(t, log.writes(), 2, "%v", log.writes())
+	m = feed(t, m, applied)
+	assert.Contains(t, m.status, "Copied 1 assertion.")
+	assert.Equal(t, "model-2", m.assertReread)
+}
+
+func TestTheOptimizerWriteSaysUnreadAssertions(t *testing.T) {
+	m := optWriting(t, false)
+	assert.Equal(t, "model-1", m.assertAsked)
+	assert.Contains(t, seen(m), "were not read")
+	m = feed(t, m, assertionsLoadedMsg{gen: m.assertLoadGen, modelID: "model-1", assertions: m.assertions})
+	assert.NotContains(t, seen(m), "were not read")
+}

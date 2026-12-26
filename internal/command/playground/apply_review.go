@@ -147,6 +147,17 @@ func (r *applyReview) take(list []openfga.Assertion) {
 	r.copy = r.fit > 0
 }
 
+// taking is r with the assertions it was still waiting for, on a copy so that
+// the model before keeps its own.
+func (r *applyReview) taking(modelID string, list []openfga.Assertion) *applyReview {
+	if r == nil || r.assertionsRead || r.modelID != modelID {
+		return r
+	}
+	next := *r
+	next.take(list)
+	return &next
+}
+
 // tupleFitter reports whether model takes a tuple: what the write form asks of
 // one, and of its condition what a contextual tuple is asked. Tuples alike in
 // everything but their ids get one answer, so it is worked out once.
@@ -240,15 +251,7 @@ func (m Model) handleReviewApplyKey(key string) (tea.Model, tea.Cmd) {
 
 // buttons are the review's, the way out last.
 func (r applyReview) buttons() []widget.Button {
-	var bs []widget.Button
-	if r.fit > 0 {
-		box := "[ ] "
-		if r.copy {
-			box = "[x] "
-		}
-		bs = append(bs, widget.Button{ID: "type:c", Label: box + "Copy " + plural(r.fit, "assertion")})
-	}
-	return append(bs, widget.Button{ID: "type:enter", Label: "Apply", Main: true}, widget.Button{ID: "type:esc", Label: "Back"})
+	return append(r.copyButtons(), widget.Button{ID: "type:enter", Label: "Apply", Main: true}, widget.Button{ID: "type:esc", Label: "Back"})
 }
 
 // counts is the review in one line, for a window that shows little more.
@@ -276,6 +279,18 @@ func (r applyReview) counts() string {
 		parts = append(parts, plural(len(r.assertions), "assertion"))
 	}
 	return strings.Join(parts, " · ")
+}
+
+// copyButtons is the box that asks for the copy, none where nothing fits.
+func (r applyReview) copyButtons() []widget.Button {
+	if r.fit == 0 {
+		return nil
+	}
+	box := "[ ] "
+	if r.copy {
+		box = "[x] "
+	}
+	return []widget.Button{{ID: "type:c", Label: box + "Copy " + plural(r.fit, "assertion")}}
 }
 
 // body is the review's text, in the theme in use. A small window starts with the
@@ -361,39 +376,45 @@ func (r applyReview) body(small bool) string {
 		faint("Only the " + loaded + " " + was + " checked.")
 	}
 
+	if lines := r.assertionLines(); len(lines) > 0 {
+		head("Assertions")
+		out = append(out, lines...)
+	}
+	return strings.Join(out, "\n")
+}
+
+// assertionLines is what a write does with the open version's assertions, none
+// where it is known that there are none.
+func (r applyReview) assertionLines() []string {
+	plain := func(s string) string { return viz.Fg(style.Fg, s) }
+	faint := func(s string) string { return viz.Fg(style.Muted, s) }
 	n := len(r.assertions)
-	if r.assertionsRead && n == 0 && !r.waited {
-		return strings.Join(out, "\n")
-	}
-	head("Assertions")
-	if !r.assertionsRead {
-		faint("The assertions of this version were not read, so they can't be copied here. They stay on it.")
-		return strings.Join(out, "\n")
-	}
-	if n == 0 {
-		plain("This version has no assertions.")
-		return strings.Join(out, "\n")
+	switch {
+	case !r.assertionsRead:
+		return []string{faint("The assertions of this version were not read, so they can't be copied here. They stay on it.")}
+	case n == 0 && !r.waited:
+		return nil
+	case n == 0:
+		return []string{plain("This version has no assertions.")}
 	}
 	saved := " are saved with the old version."
 	if n == 1 {
 		saved = " is saved with the old version."
 	}
-	plain(plural(n, "assertion") + saved)
+	out := []string{plain(plural(n, "assertion") + saved)}
 	switch {
 	case r.fit == 0 && n == 1:
-		faint("It does not fit the new model.")
+		return append(out, faint("It does not fit the new model."))
 	case r.fit == 0:
-		faint("None of them fits the new model.")
+		return append(out, faint("None of them fits the new model."))
 	case r.fit == n && n == 1:
-		faint("It fits the new model.")
+		return append(out, faint("It fits the new model."))
 	case r.fit == n:
-		faint("All of them fit the new model.")
+		return append(out, faint("All of them fit the new model."))
 	case r.fit == 1:
-		faint("1 of them fits the new model.")
-	default:
-		faint(itoa(r.fit) + " of them fit the new model.")
+		return append(out, faint("1 of them fits the new model."))
 	}
-	return strings.Join(out, "\n")
+	return append(out, faint(itoa(r.fit)+" of them fit the new model."))
 }
 
 // changeWords is one difference between the models, in words.

@@ -579,7 +579,7 @@ func (m Model) reviewCard(cur int) (string, string) {
 // gives the box every row its gaps would take, so the dialog spends them on
 // content instead of leaving them blank under the box.
 func (m Model) writeDialogSize() (int, int) {
-	return m.sh.DialogRoom(writeButtons(), "", true)
+	return m.sh.DialogRoom(m.writeButtons(), "", true)
 }
 
 // writeDialogShows reports whether a row of the changes is on screen: nothing
@@ -668,6 +668,17 @@ func (m Model) newerVersions() string {
 func (m Model) wrappedDialogBody() []string {
 	w, _ := m.sh.WideDialogSize()
 	var out []string
+	// First in what scrolls, so that a small window still has room for the
+	// changes.
+	if r := m.opt.carry; r != nil {
+		if lines := r.assertionLines(); len(lines) > 0 {
+			ww, _ := m.writeDialogSize()
+			for _, l := range lines {
+				out = append(out, strings.Split(lipgloss.Wrap(l, max(1, ww), ""), "\n")...)
+			}
+			out = append(out, "")
+		}
+	}
 	for _, l := range m.opt.dialogDiff {
 		pair := strings.HasPrefix(l, "- ") || strings.HasPrefix(l, "+ ")
 		render := func(s string) string { return s }
