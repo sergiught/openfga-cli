@@ -1207,6 +1207,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(cmd, m.savedFileNote())
 
+	case openEditorMsg:
+		m.wb.editorOpening = false
+		return m, msg.run
+
 	case testFileEditedMsg:
 		return m.handleTestFileEdited(msg)
 

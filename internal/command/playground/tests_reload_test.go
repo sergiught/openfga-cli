@@ -241,3 +241,25 @@ func TestUntriedTestsOpenOnClick(t *testing.T) {
 		t.Fatalf("selected %q, verbose %v:\n%s", name, m.wb.verbose, seen(m))
 	}
 }
+
+func TestEditorNoticeNamesVim(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "vim"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", "")
+	m := sized(t, seedWorkbenchModel(t, copyDocsWorkspace(t)), 150, 42)
+	m.section, m.focus = secTestResults, shell.FocusPanel
+	m = feed(t, m, key("e"))
+	if !strings.Contains(seen(m), "Opening vim, :q to come back") {
+		t.Fatalf("no way out said:\n%s", seen(m))
+	}
+	if _, cmd := m.Update(key("e")); cmd != nil {
+		t.Fatal("a second e should not open a second editor")
+	}
+	if _, cmd := m.Update(openEditorMsg{run: func() tea.Msg { return nil }}); cmd == nil {
+		t.Fatal("the editor should open after the notice")
+	}
+}

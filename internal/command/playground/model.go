@@ -739,6 +739,8 @@ type workbench struct {
 	// explanation too.
 	selectTest      int
 	explainSelected bool
+	// editorOpening is set while the way out of the editor is being said.
+	editorOpening bool
 	// storeModel is set when results are from the open store's model.
 	storeModel bool
 

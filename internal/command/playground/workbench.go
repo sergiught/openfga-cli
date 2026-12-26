@@ -3,7 +3,6 @@ package playground
 import (
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -454,16 +453,12 @@ func (m Model) openWorkbenchEditor() (tea.Model, tea.Cmd) {
 	if editor == "" {
 		return m, m.wbStatus(toast.Info, "no editor found — set $EDITOR")
 	}
-	path := tf.Path
-	c := exec.Command(editor, append(args, path)...)
-	return m, tea.ExecProcess(c, func(err error) tea.Msg {
-		return testFileEditedMsg{path: path, err: err}
-	})
+	return m.editFile(editor, args, tf.Path, false)
 }
 
 // wbNewTemplate is the scaffold for a new test file when no model is open
-// via "n" — a minimal file that already passes modeltest.ValidateTestFile, so
-// it remains valid even if the user quits the editor without changes.
+// (see newTestFile). It passes modeltest.ValidateTestFile, so it stays valid
+// even if the user quits the editor without changes.
 const wbNewTemplate = `tests:
   - name: my-test
     check:
@@ -563,10 +558,7 @@ func (m Model) submitWorkbenchNewPrompt() (tea.Model, tea.Cmd) {
 	}
 	m.wb.newPromptOpen = false
 	m.wb.newPromptInput = ""
-	c := exec.Command(editor, append(args, path)...)
-	return m, tea.ExecProcess(c, func(err error) tea.Msg {
-		return testFileEditedMsg{path: path, created: true, err: err}
-	})
+	return m.editFile(editor, args, path, true)
 }
 
 // withinRoot reports whether path resolves to a location inside root — the

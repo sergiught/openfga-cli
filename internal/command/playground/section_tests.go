@@ -159,6 +159,9 @@ func (m Model) handleTestResultsKey(key string) (tea.Model, tea.Cmd) {
 	case "up", "k", "down", "j", "pgdown", "pgup", "home", "g", "end", "G", "ctrl+d", "ctrl+u", "enter", "space":
 		m.treeView().free = false
 	}
+	if m.wb.editorOpening && (key == "a" || key == "n" || key == "e") {
+		return m, nil
+	}
 	switch key {
 	case "a", "n":
 		return m.openWorkbenchNewPrompt()
