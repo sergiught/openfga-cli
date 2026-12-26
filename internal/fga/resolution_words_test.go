@@ -266,3 +266,20 @@ func TestAPublicEntryLeavesNoTupleUnsaid(t *testing.T) {
 		t.Errorf("claims no tuple beside user:*:\n%s", out)
 	}
 }
+
+// What holds is no part of why the answer is no, whatever lies under it.
+func TestABranchThatHoldsNamesNoBlocker(t *testing.T) {
+	held := combine("can_read", ResUnion, computed("can_read", "owner", "user:anne"),
+		combine("can_read", ResExclusion, computed("can_read", "viewer", "user:anne"), computed("can_read", "banned", "user:anne")))
+	root := combine("viewer", ResIntersection, held, computed("viewer", "approved"))
+	out := shown(root)
+	if root.Granted {
+		t.Fatal("setup: want a denied tree")
+	}
+	if strings.Contains(out, "block") || strings.Contains(out, "missing") {
+		t.Errorf("blames a branch that holds:\n%s", out)
+	}
+	if _, _, ok := ResolutionFocus(root, "user:anne", doc, "viewer"); ok {
+		t.Error("opens on a blocker under a branch that holds")
+	}
+}

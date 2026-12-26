@@ -101,9 +101,12 @@ func buildDisplay(root *ResNode, user, object, relation string) *dispNode {
 // relation unless it is parent, the one the box above already named. onPath
 // says every node above grants, so a userset that grants here goes on to the
 // user. denial says this node's failing to match is part of why the answer is
-// no, which it never is when allowed or on the subtracted side of a "but not".
+// no, which it never is when allowed, under a node that holds, or on the
+// subtracted side of a "but not".
 func dispFromRes(n *ResNode, parent, user string, onPath, denial, subtracted bool) *dispNode {
 	onPath = onPath && n.Granted
+	// Nothing under a node that holds is why the answer is no.
+	denial = denial && !n.Granted
 	var head []dline
 	if n.Name != parent && n.Name != "" {
 		head = []dline{relationLine(n.Name)}
