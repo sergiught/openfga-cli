@@ -30,6 +30,7 @@ type Column struct {
 const (
 	gutter    = 2 // the selection bar and the space after it
 	columnGap = 2
+	rowPad    = 2 // left after the last column, when no column pays for it
 )
 
 // placed is a column that fits the pane, with its width.
@@ -58,6 +59,15 @@ func (l *List) table() bool { return len(l.cols) > 0 && !l.twoLine }
 func (l *List) reshape() {
 	l.Model.SetDelegate(l.md)
 	l.SetSize(l.Model.Width(), l.height)
+}
+
+// fits is whether every column gets the cells it asks for.
+func fits(cols []Column, width int) bool {
+	need := columnGap * max(len(cols)-1, 0)
+	for _, c := range cols {
+		need += max(c.Min, 1)
+	}
+	return need <= width
 }
 
 // place fits the columns into width cells.

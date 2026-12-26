@@ -280,3 +280,15 @@ func TestFilterLineNeverWiderThanItsPane(t *testing.T) {
 		}
 	}
 }
+
+// A row's last word keeps clear of the end of its fill, unless the two cells
+// would cost a column.
+func TestTableRowsHaveRoomAtTheEnd(t *testing.T) {
+	for w, pad := range map[int]int{60: 2, 120: 2} {
+		for _, line := range plainLines(t, tupleTable(t, w))[1:4] {
+			if got := len(line) - len(strings.TrimRight(line, " ")); got < pad {
+				t.Errorf("width %d: %d cells after the row, want %d: %q", w, got, pad, line)
+			}
+		}
+	}
+}

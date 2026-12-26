@@ -765,7 +765,11 @@ func (l *List) View() string {
 		out = append(out, sized(l.titleBar(), width))
 	}
 	if l.table() {
-		l.layout = place(l.cols, rowWidth-gutter)
+		room := rowWidth - gutter
+		if fits(l.cols, room-rowPad) {
+			room -= rowPad
+		}
+		l.layout = place(l.cols, room)
 		out = append(out, sized(l.header(), width))
 	}
 	body := len(out)
