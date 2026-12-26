@@ -83,7 +83,8 @@ func matchRows(cmds []paletteCmd, words []string) []paletteCmd {
 	typed := strings.Join(words, " ")
 rows:
 	for _, c := range cmds {
-		title, more := strings.ToLower(c.title), strings.ToLower(c.words)
+		// The mark of the current row is not part of its name.
+		title, more := strings.ToLower(strings.TrimSuffix(c.title, currentMark())), strings.ToLower(c.words)
 		score := 0
 		if strings.HasPrefix(title, typed) {
 			score = matchWholeName
