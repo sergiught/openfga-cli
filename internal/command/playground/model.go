@@ -18,6 +18,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 
+	"github.com/oklog/ulid/v2"
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/appearance"
@@ -488,6 +489,7 @@ type Model struct {
 	models       []openfga.AuthorizationModel
 	modelsList   *uilist.List
 	modelPicking bool
+	modelsCapped bool // the picker lists only the newest modelsDisplayCap
 
 	graph   fga.Graph
 	graphVP viewport.Model
@@ -1567,10 +1569,19 @@ func (m *Model) populateTuples() {
 func (m *Model) populateModels() {
 	items := make([]uilist.Item, len(m.models))
 	for i, md := range m.models {
-		desc := "schema " + safeText(md.SchemaVersion)
-		if i == 0 {
-			desc += "  · latest"
+		var parts []string
+		// A version's ID is a ULID, so it holds the time it was written.
+		if u, err := ulid.ParseStrict(md.ID); err == nil {
+			parts = append(parts, localStamp(u.Timestamp()))
 		}
+		if i == 0 {
+			parts = append(parts, "latest")
+		}
+		if md.ID == m.modelID {
+			parts = append(parts, "open")
+		}
+		// The schema last: it is what a narrow dialog can best do without.
+		desc := strings.Join(append(parts, "schema "+safeText(md.SchemaVersion)), " · ")
 		id := safeText(md.ID)
 		items[i] = uilist.Item{TitleText: id, DescText: desc, Filter: id, ID: md.ID, Index: i}
 	}

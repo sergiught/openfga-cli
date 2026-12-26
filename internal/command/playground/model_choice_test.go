@@ -9,9 +9,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/log/v2"
+	"github.com/oklog/ulid/v2"
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/cli"
@@ -53,7 +55,7 @@ func (s *versionStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = io.WriteString(w, `{"code":"internal_error","message":"disk is on fire"}`)
 	case one && slices.Contains(s.ids, id):
-		_, _ = io.WriteString(w, `{"authorization_model":`+body(id)+`}`)
+		_, _ = io.WriteString(w, `{"authorization_model":`+body(s.ids[slices.Index(s.ids, id)])+`}`)
 	case strings.HasSuffix(r.URL.Path, "/authorization-models"):
 		all := make([]string, len(s.ids))
 		for i, id := range s.ids {
@@ -150,5 +152,43 @@ func TestAWriteWhoseReloadFailsCanStillBeUndone(t *testing.T) {
 		modelAppliedMsg{origin: mm.mutationOrigin(mm.storeID, mm.modelID, mm.modelApplyGen), modelID: newModelID})
 	if got := m.(Model); !got.applyWouldWrite() || !strings.Contains(plainView(got), oldModelID+" (not latest)") {
 		t.Errorf("the version on screen should count as older:\n%s", plainView(got))
+	}
+}
+
+func TestModelPickerShowsWhenEachWasWritten(t *testing.T) {
+	written := func(n int) time.Time { return time.Date(2026, 3, 1, 12, 0, n, 0, time.UTC) }
+	id := func(n int) string { return ulid.MustNew(ulid.Timestamp(written(n)), nil).String() }
+	ids := make([]string, 0, 101)
+	for n := 100; n >= 0; n-- {
+		ids = append(ids, id(n))
+	}
+
+	for _, size := range [][2]int{{120, 36}, {40, 10}} {
+		s := &versionStore{ids: ids[99:]} // the two oldest
+		m := modelChoice(t, s, id(0))
+		m, _ = m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		m = openPicker(t, m)
+		got := plainView(m.(Model))
+		if strings.Contains(got, "newest 100") {
+			t.Errorf("%v: nothing was left out:\n%s", size, got)
+		}
+		if size[0] < 100 {
+			continue
+		}
+		for _, want := range []string{localStamp(written(1)) + " · latest · schema 1.1", localStamp(written(0)) + " · open · schema 1.1"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("want %q:\n%s", want, got)
+			}
+		}
+	}
+
+	for _, size := range [][2]int{{120, 36}, {40, 10}} {
+		s := &versionStore{ids: ids}
+		m := modelChoice(t, s, ids[0])
+		m, _ = m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		m = openPicker(t, m)
+		if got := plainView(m.(Model)); !strings.Contains(got, "the newest 100") || len(m.(Model).models) != 100 {
+			t.Errorf("%v: %d versions listed:\n%s", size, len(m.(Model).models), got)
+		}
 	}
 }

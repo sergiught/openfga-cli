@@ -282,7 +282,11 @@ func (m Model) dialogContent() (string, string) {
 		if n := len(m.modelsList.Model.Items()); n > 0 {
 			inner = clipRows(inner, 1+3*n)
 		}
-		return "Switch model", m.pickerBody(inner)
+		title := "Switch model"
+		if m.modelsCapped && len(m.models) > 0 {
+			title += " · the newest " + itoa(modelsDisplayCap)
+		}
+		return title, m.pickerBody(inner)
 	case m.section == secQuery && m.historyPicking:
 		return "Recent queries", m.pickerBody(m.historyList.View())
 	}

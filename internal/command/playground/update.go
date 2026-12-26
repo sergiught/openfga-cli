@@ -540,7 +540,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toastErr("models", msg.err)
 		}
 		m.heard(nil)
-		m.models = msg.models
+		m.models, m.modelsCapped = msg.models, msg.capped
 		// A model written since the list was asked for is not in it.
 		if i := slices.IndexFunc(m.models, func(a openfga.AuthorizationModel) bool { return a.ID == m.modelID }); i >= 0 {
 			m.modelIsLatest = i == 0

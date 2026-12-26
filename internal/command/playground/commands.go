@@ -65,6 +65,7 @@ type modelsListedMsg struct {
 	// in-flight list request, and vice versa
 	models []openfga.AuthorizationModel
 	err    error
+	capped bool // the store holds older ones than these
 }
 
 type tuplesLoadedMsg struct {
@@ -313,16 +314,25 @@ func loadModelByIDCmd(ctx context.Context, cl *openfga.Client, storeID, modelID 
 	}
 }
 
+// modelsDisplayCap is the most versions the model picker lists. The store gives
+// them newest first, each one whole, so reading them all can take seconds.
+const modelsDisplayCap = 100
+
 func loadModelsCmd(ctx context.Context, cl *openfga.Client, storeID string, gen int) tea.Cmd {
 	return func() tea.Msg {
 		var models []openfga.AuthorizationModel
+		capped := false
 		for m, err := range cl.AuthorizationModels.All(ctx, nil, openfga.WithStore(storeID)) {
 			if err != nil {
 				return modelsListedMsg{storeID: storeID, gen: gen, err: err}
 			}
+			if len(models) == modelsDisplayCap {
+				capped = true
+				break
+			}
 			models = append(models, m)
 		}
-		return modelsListedMsg{storeID: storeID, gen: gen, models: models}
+		return modelsListedMsg{storeID: storeID, gen: gen, models: models, capped: capped}
 	}
 }
 
