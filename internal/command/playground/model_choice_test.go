@@ -313,11 +313,6 @@ func land(t *testing.T, m tea.Model, cmd tea.Cmd) tea.Model {
 	return drive(t, m, nil, cmd, "the picked version", func(m Model) bool { return !m.sectionLoading(secModel) })
 }
 
-// flat is View() as one line, for a message the toast wraps.
-func flat(m tea.Model) string {
-	return strings.Join(strings.Fields(strings.NewReplacer("│", " ", "┃", " ").Replace(plainView(m.(Model)))), " ")
-}
-
 func TestAFailedPickNamesTheVersion(t *testing.T) {
 	s := &versionStore{ids: []string{newModelID, oldModelID}}
 	m := modelChoice(t, s, newModelID)
@@ -326,7 +321,7 @@ func TestAFailedPickNamesTheVersion(t *testing.T) {
 	m = land(t, m, cmd)
 	written := localStamp(ulid.MustParseStrict(oldModelID).Timestamp())
 	for _, want := range []string{"Could not open the model version written", written, "still open", "disk is on fire"} {
-		if got := flat(m); !strings.Contains(got, want) {
+		if got := flat(m.(Model)); !strings.Contains(got, want) {
 			t.Errorf("want %q:\n%s", want, plainView(m.(Model)))
 		}
 	}
@@ -356,7 +351,7 @@ func TestAVersionNotFoundKeepsTheScreen(t *testing.T) {
 				onScreen = "type_01jf"
 			}
 			got := plainView(m.(Model))
-			if !strings.Contains(got, onScreen) || !strings.Contains(flat(m), "no such version") {
+			if !strings.Contains(got, onScreen) || !strings.Contains(flat(m.(Model)), "no such version") {
 				t.Errorf("want %q kept and the reason said:\n%s", onScreen, got)
 			}
 			if !strings.Contains(kept(m), "user:anne") {
@@ -370,11 +365,11 @@ func TestAPickSaysWhichVersionIsLoading(t *testing.T) {
 	s := &versionStore{ids: []string{newModelID, oldModelID}}
 	m, cmd := pick(t, modelChoice(t, s, newModelID))
 	want := "Loading the model version written " + localStamp(ulid.MustParseStrict(oldModelID).Timestamp())
-	if got := flat(m); !strings.Contains(got, want) {
+	if got := flat(m.(Model)); !strings.Contains(got, want) {
 		t.Errorf("want %q:\n%s", want, plainView(m.(Model)))
 	}
 	m = land(t, m, cmd)
-	if got := flat(m); strings.Contains(got, "Loading the model") {
+	if got := flat(m.(Model)); strings.Contains(got, "Loading the model") {
 		t.Errorf("it has loaded:\n%s", plainView(m.(Model)))
 	}
 }
@@ -385,7 +380,7 @@ func TestEditWaitsForTheModelToLoad(t *testing.T) {
 	s := &versionStore{ids: []string{newModelID, oldModelID}}
 	m, cmd := pick(t, modelChoice(t, s, newModelID))
 	m, _ = m.Update(key("e"))
-	if m.(Model).editorOpen || !strings.Contains(flat(m), "The model is still loading. Press e again once it has.") {
+	if m.(Model).editorOpen || !strings.Contains(flat(m.(Model)), "The model is still loading. Press e again once it has.") {
 		t.Errorf("e should be refused, and say so:\n%s", plainView(m.(Model)))
 	}
 	m = land(t, m, cmd)
