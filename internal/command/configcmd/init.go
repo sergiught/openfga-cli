@@ -255,10 +255,7 @@ func lastWords(wizard *wizardModel) string {
 	switch {
 	case wizard != nil && wizard.values.withheld != "":
 		words := secretWords[wizard.values.withheld]
-		give := words.flag + " FILE"
-		if words.env != "" {
-			give += " or " + words.env
-		}
+		give := words.flag + " FILE or " + words.env
 		said := "Saved without the " + words.name + ". Give it with " + give + ", then run ofga."
 		if wizard.values.stored {
 			said += " Without it, ofga uses the one already in the keyring, where that can be reached."

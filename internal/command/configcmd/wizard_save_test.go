@@ -147,7 +147,8 @@ func TestInitLastWords(t *testing.T) {
 		t.Errorf("without the secret: %q", got)
 	}
 	m.values.withheld = "private_key"
-	if got, want := lastWords(m), "Saved without the private key. Give it with --auth-private-key-file FILE, then run ofga."; got != want {
+	if got, want := lastWords(m), "Saved without the private key. Give it with --auth-private-key-file FILE "+
+		"or OPENFGA_KEY_FILE, then run ofga."; got != want {
 		t.Errorf("without the key: %q", got)
 	}
 }
@@ -275,6 +276,25 @@ func TestWizardOffersToTryALockedKeyringAgain(t *testing.T) {
 		for _, hint := range []string{want, "t try again", "esc back"} {
 			if !strings.Contains(view, hint) {
 				t.Errorf("%dx%d: no %q:\n%s", sz[0], sz[1], hint, view)
+			}
+		}
+	}
+}
+
+func TestWizardNamesBothWaysToGiveAPrivateKey(t *testing.T) {
+	m, _ := typedSecret(t, io.ErrClosedPipe)
+	m.values.auth = config.Auth{
+		Method: config.AuthPrivateKeyJWT, ClientID: "cid", PrivateKey: "s3cret-typed",
+		TokenURL: "https://issuer.example/token",
+	}
+	for _, sz := range [][2]int{{100, 30}, {44, 16}} {
+		m.saveErr = nil
+		m.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+		m.Update(key("enter"))
+		view := drawn(m)
+		for _, want := range []string{"--auth-private-key-file FILE", "or OPENFGA_KEY_FILE", "all but the secret"} {
+			if !strings.Contains(view, want) {
+				t.Errorf("%dx%d: no %q:\n%s", sz[0], sz[1], want, view)
 			}
 		}
 	}

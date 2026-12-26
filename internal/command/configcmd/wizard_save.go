@@ -21,7 +21,7 @@ import (
 var secretWords = map[string]struct{ name, flag, env string }{
 	"token":         {"API token", "--auth-token-file", "OPENFGA_API_TOKEN"},
 	"client_secret": {"client secret", "--auth-client-secret-file", "OPENFGA_CLIENT_SECRET"},
-	"private_key":   {"private key", "--auth-private-key-file", ""},
+	"private_key":   {"private key", "--auth-private-key-file", "OPENFGA_KEY_FILE"},
 }
 
 // commit saves v and ends the tour, or keeps it open on why it could not.
@@ -153,19 +153,13 @@ func (m *wizardModel) refusalBody(cw, rows int) string {
 		why = "The OS keyring is locked, so it did not take the " + words.name + "."
 	}
 	// The flag stands on a line of its own, so wrapping never splits it.
-	give := words.flag + " FILE"
-	if words.env != "" {
-		give += "\nor " + words.env
-	}
+	give := words.flag + " FILE\nor " + words.env
 	full := head + "\n" + text.Render(why+"\n\nSave all but the secret keeps the rest. Then give the "+
 		words.name+" to each command with:\n"+give)
 	if lipgloss.Height(full) <= rows {
 		return full
 	}
-	lines := []string{"The keyring did not take it.", "Without it, give commands:", words.flag + " FILE"}
-	if words.env != "" {
-		lines = append(lines, "or "+words.env)
-	}
+	lines := []string{"The keyring did not take it.", "Without it, give commands:", words.flag + " FILE", "or " + words.env}
 	return clampRows(text.Render(strings.Join(lines, "\n")), rows)
 }
 
