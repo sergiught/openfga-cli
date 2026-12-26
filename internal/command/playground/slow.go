@@ -55,6 +55,19 @@ func (m Model) waited() time.Duration {
 	return 0
 }
 
+// oneRequest reports that the open section's load is a single request, so that
+// the request timeout is the load's too. Lists are read page by page, and a
+// chosen model is read and then compared with the newest.
+func (m Model) oneRequest() bool {
+	switch m.section {
+	case secModel:
+		return m.modelID == ""
+	case secAssertions:
+		return m.assertAsked != ""
+	}
+	return false
+}
+
 // escStops reports that esc would stop the open section's load: it is slow, the
 // loading line is what stands there, and nothing nearer wants the key.
 func (m Model) escStops() bool {
@@ -121,7 +134,7 @@ func (m Model) sectionLoadingLine(words string, w int) string {
 		return line
 	}
 	since := fmt.Sprintf("waiting %d s", int(d/time.Second))
-	if limit := m.cli.RequestTimeout; limit > d {
+	if limit := m.cli.RequestTimeout; limit > d && m.oneRequest() {
 		since += fmt.Sprintf(", gives up at %d s", int(limit/time.Second))
 	}
 	line += "\n" + ansi.Wrap(since, max(w, 1), "")
