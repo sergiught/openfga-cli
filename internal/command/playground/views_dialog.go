@@ -252,9 +252,14 @@ func (m Model) dialogContent() (string, string) {
 			if m.buttonAt(m.dialogButtons()) >= 0 {
 				cursor = ""
 			}
-			input := style.Value.Render("> "+safeText(c.input)) + cursor
-			full := body + style.Faint.Render("Type "+safeText(c.require)+" to confirm:") + "\n" + input
 			w, _ := m.sh.DialogSize()
+			// One row: a longer text shows its end.
+			shown := safeText(c.input)
+			if over := ansi.StringWidth(shown) - (w - 3); over > 0 {
+				shown = ansi.TruncateLeft(shown, over+1, "…")
+			}
+			input := style.Value.Render("> "+shown) + cursor
+			full := body + style.Faint.Render("Type "+safeText(c.require)+" to confirm:") + "\n" + input
 			_, rows := m.sh.DialogRoom(m.dialogButtons(), m.dialogFooter(), false)
 			if strings.Count(ansi.Wrap(full, w, ""), "\n") < rows {
 				return c.title, full
