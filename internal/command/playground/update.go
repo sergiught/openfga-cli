@@ -370,6 +370,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if stale {
 			return m, nil
 		}
+		m.toasts.Drop("model-load")
 		if msg.err != nil {
 			// A pinned model id the store doesn't have (e.g. the store was switched
 			// via `ofga profiles set store` without clearing model_id, or a config
@@ -1843,7 +1844,6 @@ func (m Model) handleModelPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if it, ok := m.modelsList.Selected(); ok && it.Index < len(m.models) {
 			m.modelPicking = false
 			id := m.models[it.Index].ID
-			m.status = "loading model " + short(id) + "…"
 			// The answers belong to the model on screen until the picked one
 			// has loaded, and a load that fails leaves it there.
 			// A rapid re-pick before the previous one lands must not let the
@@ -1851,7 +1851,9 @@ func (m Model) handleModelPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.beginLoad()
 			m.modelGen++
 			m.markLoading(secModel)
-			return m, loadModelByIDCmd(m.reqCtx, m.client, m.storeID, id, m.modelGen)
+			m.status = "Loading the " + versionName(id) + "…"
+			note := m.toasts.PushKeyed("model-load", toast.Info, m.status)
+			return m, tea.Batch(note, loadModelByIDCmd(m.reqCtx, m.client, m.storeID, id, m.modelGen))
 		}
 		return m, nil
 	case "y":

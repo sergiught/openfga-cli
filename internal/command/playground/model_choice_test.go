@@ -197,7 +197,7 @@ func TestAFailedPickKeepsTheGraph(t *testing.T) {
 	m := answeredOn(t, modelChoice(t, s, newModelID), "user:anne")
 	s.set(oldModelID, newModelID, oldModelID)
 	m, cmd := pick(t, m)
-	m = pump(t, m, cmd())
+	m = land(t, m, cmd)
 	got := plainView(m.(Model))
 	for _, want := range []string{newModelID, "type_01jg", "disk is on fire"} {
 		if !strings.Contains(got, want) {
@@ -227,7 +227,7 @@ func TestAPickClearsTheAnswersOnceTheVersionHasLoaded(t *testing.T) {
 	if !strings.Contains(kept(m), "user:between") {
 		t.Fatalf("the answer is for the version on screen:\n%s", kept(m))
 	}
-	m = pump(t, m, cmd())
+	m = land(t, m, cmd)
 	// And one asked of the old version lands after it.
 	m = pump(t, m, queryResultMsg{storeID: was.storeID, modelID: newModelID, gen: m.(Model).queryGen, mode: "check", badge: true, ok: true,
 		vals: [3]string{"user:late", "viewer", "document:plan"}})
@@ -363,5 +363,18 @@ func TestAVersionNotFoundKeepsTheScreen(t *testing.T) {
 				t.Errorf("the answers are gone:\n%s", kept(m))
 			}
 		})
+	}
+}
+
+func TestAPickSaysWhichVersionIsLoading(t *testing.T) {
+	s := &versionStore{ids: []string{newModelID, oldModelID}}
+	m, cmd := pick(t, modelChoice(t, s, newModelID))
+	want := "Loading the model version written " + localStamp(ulid.MustParseStrict(oldModelID).Timestamp())
+	if got := flat(m); !strings.Contains(got, want) {
+		t.Errorf("want %q:\n%s", want, plainView(m.(Model)))
+	}
+	m = land(t, m, cmd)
+	if got := flat(m); strings.Contains(got, "Loading the model") {
+		t.Errorf("it has loaded:\n%s", plainView(m.(Model)))
 	}
 }
