@@ -147,6 +147,8 @@ type mutationOrigin struct {
 	profile string
 	storeID string
 	modelID string
+	// storeName is for saying where a write went once the store has been left.
+	storeName string
 }
 
 // assertionsWrittenMsg reports the outcome of replacing a model's assertion set.

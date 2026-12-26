@@ -422,13 +422,12 @@ func TestSaveWritesNothingWhenTheReadFails(t *testing.T) {
 	}
 }
 
-func TestLeavingTheStoreDropsTheSaveReply(t *testing.T) {
+func TestASaveThatEndsInALeftStoreSaysWhere(t *testing.T) {
 	s := newSaveServer(t)
 	m := answeredCheck(t, s.screen(t))
 	tm, cmd := m.Update(key("a"))
 	m = tm.(Model)
 	m.storeID = "store-2"
-	before := m.toasts.Levels()
 	msg := cmd()
 	var queue []tea.Msg
 	enqueueMsg(msg, &queue, nil)
@@ -436,8 +435,9 @@ func TestLeavingTheStoreDropsTheSaveReply(t *testing.T) {
 		tm, _ = m.Update(msg)
 		m = tm.(Model)
 	}
-	if got := m.toasts.Levels(); !slices.Equal(got, before) || len(m.assertions) != 0 {
-		t.Fatalf("toasts = %v (were %v), assertions %+v", got, before, m.assertions)
+	wantToast(t, m, toast.Success, "Assertions saved in store")
+	if len(m.assertions) != 0 {
+		t.Fatalf("assertions %+v", m.assertions)
 	}
 }
 

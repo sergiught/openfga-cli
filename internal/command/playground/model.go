@@ -2510,12 +2510,17 @@ func (m Model) mutationOrigin(storeID, modelID string, gen ...int) mutationOrigi
 	if len(gen) > 0 {
 		mutationGen = gen[0]
 	}
+	name := ""
+	if storeID == m.storeID {
+		name = m.storeName
+	}
 	return mutationOrigin{
-		connGen: m.connGen,
-		gen:     mutationGen,
-		profile: m.profile,
-		storeID: storeID,
-		modelID: modelID,
+		storeName: name,
+		connGen:   m.connGen,
+		gen:       mutationGen,
+		profile:   m.profile,
+		storeID:   storeID,
+		modelID:   modelID,
 	}
 }
 

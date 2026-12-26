@@ -282,8 +282,8 @@ func TestReselectionDropsOldMutationWithoutClearingNewerOne(t *testing.T) {
 
 	nm, cmd := m.Update(tupleWrittenMsg{origin: old})
 	got := nm.(Model)
-	if cmd != nil {
-		t.Fatal("old mutation completion triggered UI work")
+	if cmd == nil {
+		t.Fatal("the old write to the open store was not reported")
 	}
 	if !got.tupleMutating || got.tupleMutationGen != newGen {
 		t.Fatalf("old completion cleared newer mutation: pending=%v gen=%d want=%d",

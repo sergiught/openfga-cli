@@ -158,7 +158,7 @@ func TestOutsideClickActsAsEsc(t *testing.T) {
 // exists, captured from a real double write.
 func dupTupleErr() error {
 	return &openfga.InternalError{ErrorResponse: &openfga.ErrorResponse{
-		Message: "cannot write a tuple which already exists: user: 'user:anne', relation: 'viewer', object: 'document:budget': tuple to be written already existed or the tuple to be deleted did not exist",
+		Message: "cannot write a tuple which already exists: user: 'user:anne', relation: 'owner', object: 'document:budget': tuple to be written already existed or the tuple to be deleted did not exist",
 	}}
 }
 
@@ -168,10 +168,10 @@ func TestDuplicateTupleErrorUsesTupleNotation(t *testing.T) {
 	nm, _ := m.Update(tupleWrittenMsg{origin: m.mutationOrigin(m.storeID, m.modelID, m.tupleMutationGen), err: dupTupleErr()})
 	got := nm.(Model)
 	first, rest, _ := strings.Cut(got.formErr, "\n")
-	if first != "tuple user:anne viewer document:budget already exists" {
+	if first != "tuple user:anne owner document:budget already exists" {
 		t.Fatalf("first line = %q", first)
 	}
-	if !strings.Contains(rest, "user: 'user:anne', relation: 'viewer'") {
+	if !strings.Contains(rest, "user: 'user:anne', relation: 'owner'") {
 		t.Fatalf("raw server text missing below: %q", rest)
 	}
 }

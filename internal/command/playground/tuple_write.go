@@ -1,10 +1,16 @@
 package playground
 
 import (
+	"cmp"
 	"errors"
 	"net"
 	"net/url"
 	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/sergiught/openfga-cli/internal/fga"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 // This file holds what is said, and done, about a write that did not simply
@@ -44,4 +50,91 @@ func (m Model) writeError(err error, other string) string {
 		return m.failReason(err)
 	}
 	return m.failReason(err) + ".\n\nThe write may or may not have arrived."
+}
+
+// ownLate reports whether an outdated reply is for a write sent over the
+// connection in use. One from another profile's server is left alone.
+func (m Model) ownLate(o mutationOrigin) bool {
+	return o.connGen == m.connGen && o.profile == m.profile && o.storeID != ""
+}
+
+// lateTupleWrite says how a tuple write ended after its store or model was
+// left, and reads the list again if that store is still open.
+func (m *Model) lateTupleWrite(msg tupleWrittenMsg) tea.Cmd {
+	if !m.ownLate(msg.origin) {
+		return nil
+	}
+	verb, did := "write", "written"
+	if msg.deleted {
+		verb, did = "delete", "deleted"
+	}
+	tuple, where := safeText(fga.FormatTuple(msg.key)), m.inStore(msg.origin)
+	if msg.err != nil {
+		return m.toasts.Push(toast.Error, "could not "+verb+" tuple "+tuple+where+": "+m.lateReason(msg.err))
+	}
+	said := m.toasts.Push(toast.Success, "tuple "+did+where+": "+tuple)
+	if msg.origin.storeID != m.storeID {
+		return said
+	}
+	return tea.Batch(said, m.reloadAfterWrite())
+}
+
+// lateAssertionWrite is lateTupleWrite for the assertions.
+func (m *Model) lateAssertionWrite(o mutationOrigin, err error) tea.Cmd {
+	// Another model of the open store has its own set: nothing on screen is
+	// about this one.
+	if !m.ownLate(o) || (o.storeID == m.storeID && o.modelID != m.modelID) {
+		return nil
+	}
+	if err != nil {
+		return m.toasts.Push(toast.Error, "could not save the assertions"+m.inStore(o)+": "+m.lateReason(err))
+	}
+	said := m.toasts.Push(toast.Success, "assertions saved"+m.inStore(o))
+	if o.storeID != m.storeID {
+		return said
+	}
+	m.beginLoad()
+	m.assertLoadGen++
+	return tea.Batch(said, m.loadAssertions(m.modelID))
+}
+
+func (m Model) inStore(o mutationOrigin) string {
+	return " in store " + safeText(cmp.Or(o.storeName, o.storeID))
+}
+
+// lateReason is the first line of why a write failed.
+func (m Model) lateReason(err error) string {
+	reason, _, _ := strings.Cut(m.writeError(err, errStr(err)), "\n")
+	if isConnErr(err) && mayHaveArrived(err) {
+		reason += " The write may or may not have arrived."
+	}
+	return reason
+}
+
+// reloadAfterWrite reads the tuples again and forgets the change log, which a
+// write to the open store has made old.
+func (m *Model) reloadAfterWrite() tea.Cmd {
+	m.dropObjectTuples()
+	m.beginLoad()
+	m.tuplesGen++
+	m.markLoading(secTuples)
+	// A write/delete also changes the store's change log, so the Changes
+	// pane must not keep showing pre-write data. An eager reload would
+	// cost requests after every mutation for a screen nobody has open.
+	// Invalidate instead: clear the stale data and set changesStale so
+	// onEnterSection's lazy load re-fires next time the tab is actually
+	// opened, whether or not the store's own count of changes is zero.
+	// changesGen is still bumped (with no matching beginLoad/dispatch of
+	// its own) purely as a fence: a load already in flight from before
+	// this write (e.g. a manual refresh, or the tab's own first lazy
+	// load) must not land afterward and silently overwrite this
+	// invalidated state with pre-write data — its gen no longer matches,
+	// so the changesLoadedMsg handler's existing staleGen check drops it.
+	m.changes, m.changesLoaded = nil, false
+	m.loadErr[secChanges] = nil
+	m.changesKind = feedExact
+	m.changesStale = true
+	m.changesGen++
+	m.cancelChangesLoad()
+	return m.tuplesReloadCmd()
 }

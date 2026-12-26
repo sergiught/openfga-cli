@@ -767,7 +767,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case assertionsWrittenMsg:
 		m.endLoad()
 		if m.staleMutation(msg.origin, m.assertionWriteGen) {
-			return m, nil
+			cmd := m.lateAssertionWrite(msg.origin, msg.err)
+			return m, cmd
 		}
 		m.assertionsWriting = false
 		m.mutationStatus = ""
@@ -822,7 +823,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case assertionSavedMsg:
 		m.endLoad()
 		if m.staleMutation(msg.origin, m.assertionWriteGen) {
-			return m, nil
+			if msg.same {
+				return m, nil // nothing was written
+			}
+			cmd := m.lateAssertionWrite(msg.origin, msg.err)
+			return m, cmd
 		}
 		m.assertionsWriting = false
 		m.mutationStatus = ""
@@ -1026,7 +1031,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if m.staleMutation(msg.origin, m.tupleMutationGen) {
-			return m, nil
+			cmd := m.lateTupleWrite(msg)
+			return m, cmd
 		}
 		m.tupleMutating = false
 		m.mutationStatus = ""
@@ -1059,7 +1065,6 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toastErr("tuple", msg.err)
 		}
 		m.heard(nil)
-		m.dropObjectTuples()
 		m.status = "tuple written"
 		if msg.deleted {
 			m.status = "tuple deleted"
@@ -1071,31 +1076,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case undo:
 			m.forgetDelete()
 		}
-		m.beginLoad()
-		m.tuplesGen++
-		m.markLoading(secTuples)
-		// A write/delete also changes the store's change log, so the Changes
-		// pane must not keep showing pre-write data. An eager reload would
-		// cost requests after every mutation for a screen nobody has open.
-		// Invalidate instead: clear the stale data and set changesStale so
-		// onEnterSection's lazy load re-fires next time the tab is actually
-		// opened, whether or not the store's own count of changes is zero.
-		// changesGen is still bumped (with no matching beginLoad/dispatch of
-		// its own) purely as a fence: a load already in flight from before
-		// this write (e.g. a manual refresh, or the tab's own first lazy
-		// load) must not land afterward and silently overwrite this
-		// invalidated state with pre-write data — its gen no longer matches,
-		// so the changesLoadedMsg handler's existing staleGen check drops it.
-		m.changes, m.changesLoaded = nil, false
-		m.loadErr[secChanges] = nil
-		m.changesKind = feedExact
-		m.changesStale = true
-		m.changesGen++
-		m.cancelChangesLoad()
-		return m, tea.Batch(
+		cmd := tea.Batch(
 			said,
-			m.tuplesReloadCmd(),
+			m.reloadAfterWrite(),
 		)
+		return m, cmd
 
 	case queryResultMsg:
 		stale := staleStore(msg.storeID, m.storeID) || staleModel(msg.modelID, m.modelID) ||
