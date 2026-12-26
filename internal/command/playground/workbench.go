@@ -361,6 +361,13 @@ func (m Model) testModelNote() string {
 	if len(m.wb.results) > 0 {
 		ran = m.wb.ranModel
 	}
+	// Before a run nothing stands beside it, so it is a sentence.
+	if len(m.wb.results) == 0 {
+		if ran == "" {
+			return "Tests run with the model the files name."
+		}
+		return "Tests run with the open store's model."
+	}
 	switch {
 	case ran == "":
 		return "with the model the files name"
