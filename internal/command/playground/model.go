@@ -1952,6 +1952,8 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	// A "/" find belongs to the rows it was typed against, the same as the /read
 	// filter cleared beside it.
 	m.tuplesList.ResetFilter()
+	m.changesList.ResetFilter()
+	m.assertionsList.ResetFilter()
 	m.changes, m.changesLoaded, m.changesKind = nil, false, feedExact
 	m.assertions, m.assertOrder, m.assertionsLoaded = nil, nil, false
 	m.assertResults = nil
