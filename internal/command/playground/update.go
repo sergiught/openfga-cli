@@ -831,12 +831,13 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resize()
 		m.selectFirstFailure()
 		m.status = m.assertSummary
+		level := toast.Success
 		if msg.passed < msg.total {
 			// Some assertions failed — surface it as an error toast, not a green
 			// success, mirroring the CLI's non-zero exit on assertion failure.
-			return m, m.toasts.PushKeyed("assertions-result", toast.Error, m.status)
+			level = toast.Error
 		}
-		return m, m.toasts.PushKeyed("assertions-result", toast.Success, m.status)
+		return m, m.toasts.PushKeyed("assertions-result", level, m.status)
 
 	case assertOneMsg:
 		// Same rationale as assertTestMsg: check both assertModelID and the
@@ -1111,18 +1112,20 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.beginLoad()
 		m.storesGen++
 		m.markLoading(secStores)
-		if m.storeInUse() {
+		inUse := m.storeInUse()
+		if inUse {
 			m.status += "; open it in Stores"
-			said := m.toasts.Push(toast.Success, m.status)
+		}
+		said := m.toasts.Push(toast.Success, m.status)
+		if inUse {
 			return m, tea.Batch(said, loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen))
 		}
 		// Sequenced explicitly: selectStore mutates m through a pointer (renewing
 		// reqCtx among other things), and Go orders only the function calls in an
 		// expression, not the plain read of m among them. Statements make the
 		// dependency unambiguous — m must be read after every mutation.
-		toastCmd := m.toasts.Push(toast.Success, m.status)
 		selectCmd := m.selectStore(msg.store)
-		cmds := tea.Batch(toastCmd, selectCmd, loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen))
+		cmds := tea.Batch(said, selectCmd, loadStoresCmd(m.ctxFor(secStores), m.client, m.storesGen))
 		return m, cmds
 
 	case storeDeletedMsg:

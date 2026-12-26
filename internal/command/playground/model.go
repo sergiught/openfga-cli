@@ -2362,10 +2362,10 @@ func (m *Model) cycleIcons() tea.Cmd {
 	name := names[next]
 
 	m.cli.Config.Icons = name
-	m.status = "glyphs: " + name
 	if err := m.saveConfig(); err != nil {
 		return m.configSaveErrCmd(err)
 	}
+	m.status = "glyphs: " + name
 	return m.toasts.Push(toast.Info, m.status+" — saved")
 }
 
@@ -2376,10 +2376,10 @@ func (m *Model) setTheme(name string) tea.Cmd {
 		return nil
 	}
 	m.cli.Config.Theme = name
-	m.status = "theme: " + name
 	if err := m.saveConfig(); err != nil {
 		return m.configSaveErrCmd(err)
 	}
+	m.status = "theme: " + name
 	return m.toasts.Push(toast.Info, m.status+" — saved")
 }
 
@@ -2465,10 +2465,10 @@ func (m *Model) toggleMotion() tea.Cmd {
 			start = m.clock.StartLoop("breathe", breathePeriod)
 		}
 	}
-	m.status = "motion: " + state
 	if err := m.saveConfig(); err != nil {
 		return tea.Batch(m.configSaveErrCmd(err), start)
 	}
+	m.status = "motion: " + state
 	return tea.Batch(m.toasts.Push(toast.Info, m.status+" — saved"), start)
 }
 
