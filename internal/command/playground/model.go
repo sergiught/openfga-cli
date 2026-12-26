@@ -610,7 +610,10 @@ type Model struct {
 	lastEditorDSL  string // last DSL value diagnostics were computed for
 	editorDiagRev  uint64 // editor revision diagnostics were last refreshed at
 	editorApplyRev uint64 // editor revision last sent to the server
-	opt            optimizer
+	// review is shown before a write, nil with none. It stays with the text
+	// when the store is found gone, so it is not part of storeState.
+	review *applyReview
+	opt    optimizer
 
 	// API Logs.
 	apiLogTop     int             // the newest-first place of the list's first row
@@ -1925,13 +1928,13 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 	m.clearResourcePending()
 	m.dropObjectTuples()
 	m.dropResultToasts()
+	m.forgetDelete()
 	wasGone := m.storeGone
-	m.storeID, m.storeGone = s.ID, false
+	m.replaceStoreState(s.ID, s.Name, "")
 	if wasGone {
 		m.resize()
 	}
 	m.refreshStoreRows() // the mark moves
-	m.storeName = s.Name
 	if m.sandboxWorkspaces != nil && m.profile == m.ephemeralProfile {
 		m.ephemeralStoreID = s.ID
 		if m.storeOpened != nil {
@@ -1939,26 +1942,7 @@ func (m *Model) selectStore(s openfga.Store) tea.Cmd {
 		}
 	}
 	m.applySandboxWorkspace()
-	m.modelID = ""
-	m.modelIsLatest = false
-	m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", false
-	m.models = nil // the previous store's models must not linger in the picker
-	m.tuples, m.tuplesCapped, m.tuplesLoaded = nil, false, false
-	m.tupleFilters.reset()
-	m.forgetDelete()
-	// A "/" find belongs to the rows it was typed against, the same as the /read
-	// filter cleared beside it.
-	m.tuplesList.ResetFilter()
-	m.changesList.ResetFilter()
-	m.assertionsList.ResetFilter()
-	m.changes, m.changesLoaded, m.changesKind = nil, false, feedExact
-	m.assertions, m.assertOrder, m.assertionsLoaded = nil, nil, false
-	m.assertResults = nil
 	m.forgetFailures()
-	m.history = nil
-	m.hasResult = false
-	m.setResult(queryResultMsg{})
-	m.resetKeptResults()
 	m.rebuildQueryForm()
 	// A failed persist must never be reported as a clean "loaded store" success
 	// (and must not be silently clobbered by that status a moment later) — see
@@ -2422,46 +2406,20 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 
 	// Reset every per-connection field, then adopt the profile's store/model.
 	m.dropResultToasts()
-	m.storeID, m.storeGone, m.deletedOpen = r.StoreID, false, false
-	m.storeName = ""
+	m.forgetDelete()
+	m.replaceStoreState(r.StoreID, "", r.ModelID)
+	m.deletedOpen = false
 	m.resize() // Stores takes back the row that said a store was gone
 	m.applySandboxWorkspace()
-	m.modelID = r.ModelID
-	m.modelIsLatest, m.modelIsOlder, m.modelFollows = false, false, false
 	m.stores, m.storesLoaded = nil, false
 	m.dropOverviews()
-	m.dropObjectTuples()
-	m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", false
-	m.models = nil
-	m.tuples, m.tuplesCapped, m.tuplesLoaded = nil, false, false
-	m.tupleFilters.reset()
-	m.forgetDelete()
-	// A "/" find belongs to the rows it was typed against, the same as the /read
-	// filter cleared beside it.
-	m.tuplesList.ResetFilter()
-	m.changes, m.changesLoaded, m.changesKind = nil, false, feedExact
-	m.assertions, m.assertOrder, m.assertionsLoaded = nil, nil, false
-	m.assertResults = nil
-	m.assertSummary = ""
 	m.dropKeptAssertion()
-	m.history = nil
-	m.hasResult = false
-	m.setResult(queryResultMsg{})
-	m.resetKeptResults()
-	m.showRes = false
-	m.resFromAssert = false
-	m.resTree, m.resCut = nil, false
-	m.answersDropped = false
 	m.forgetFailures()
 	m.answered = false
 	m.answer = answerNone // nothing has been heard from this server
 	m.storeCreating = false
 	m.storeDeleting = false
-	m.modelApplying = false
-	m.tupleMutating = false
-	m.assertionsWriting = false
 	m.mutationStatus = ""
-	m.queryPendingGen = 0
 	m.rebuildQueryForm()
 	m.populateProfiles()
 	m.populateStores()

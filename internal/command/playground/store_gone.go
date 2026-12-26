@@ -5,7 +5,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
@@ -83,29 +82,13 @@ func (m *Model) closeStore() tea.Cmd {
 	if m.unwritten() > 0 {
 		said = m.wbStatus(toast.Warn, "The accepted rewrites were dropped: the store was deleted.")
 	}
-	m.modelPicking, m.historyPicking = false, false
 	m.stopOptimizer()
 	m.dropResultToasts()
-	m.storeID, m.storeName, m.modelID = "", "", ""
-	m.modelIsLatest = false
-	m.graph, m.modelDSL, m.modelLoaded = fga.Graph{}, "", false
-	m.setAssertions(nil)
-	m.models, m.tuples, m.changes, m.assertResults = nil, nil, nil, nil
-	m.tuplesCapped, m.tuplesLoaded, m.changesLoaded, m.assertionsLoaded = false, false, false, false
-	m.cancelChangesLoad()
-	m.forgetFailures()
-	m.tupleFilters.reset()
+	m.setAssertions(nil) // a run of them is called off
 	m.forgetDelete()
-	// As on a store switch: a "/" find belongs to the rows it was typed
-	// against, and those are gone. One still being typed stays, so that the
-	// next letters don't act as commands.
-	if !m.tuplesList.SettingFilter() {
-		m.tuplesList.ResetFilter()
-	}
-	m.history, m.hasResult = nil, false
-	m.answersDropped = false
 	m.cancelPath()
 	m.cancelWhy()
-	m.resetKeptResults()
+	m.replaceStoreState("", "", "")
+	m.forgetFailures()
 	return said
 }

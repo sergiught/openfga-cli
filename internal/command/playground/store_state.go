@@ -7,6 +7,7 @@ import (
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
+	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
 )
 
 // storeState is all that belongs to the open store: what was read from it,
@@ -41,9 +42,8 @@ type storeState struct {
 	queryCancel     context.CancelFunc
 	querySince      time.Time
 	queryPendingOne bool
-	review          *applyReview // shown before a write, nil with none
-	assertReread    string       // model whose assertions are read as it opens
-	reviewedWrite   bool         // the model being written was looked at first
+	assertReread    string // model whose assertions are read as it opens
+	reviewedWrite   bool   // the model being written was looked at first
 
 	// tupleDraft is what the user submitted in the Write Tuple form, and
 	// tupleDraftSection the section they were in: a failed write reopens the
@@ -186,4 +186,21 @@ type storeState struct {
 	tuplesDrawn     time.Time
 	// Tuple Queries: the first of the recent questions in view.
 	recentTop int
+}
+
+// replaceStoreState forgets all that belongs to the store that was open, and
+// takes storeID, "" for none, for the open one. What still runs for the old one
+// is called off; its generations stay, so that a late answer is dropped.
+func (m *Model) replaceStoreState(storeID, storeName, modelID string) {
+	m.cancelChangesLoad()
+	m.dropObjectTuples()
+	m.storeState = storeState{storeID: storeID, storeName: storeName, modelID: modelID}
+	m.setResult(queryResultMsg{}) // no layout of the old answer is used again
+	// A "/" find belongs to the rows it was typed against. One still being
+	// typed stays, so that the next letters don't act as commands.
+	for _, l := range []*uilist.List{m.tuplesList, m.changesList, m.assertionsList} {
+		if !l.SettingFilter() {
+			l.ResetFilter()
+		}
+	}
 }

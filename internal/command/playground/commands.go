@@ -452,11 +452,6 @@ func (s *tupleFilters) reject(answered bool, reason string) {
 	s.wanted, s.answered, s.reason = s.applied, answered, reason
 }
 
-// reset drops the filter entirely — for a store switch, a reconnect or the
-// deletion of the store it was written for, all of which invalidate the types
-// and ids it names.
-func (s *tupleFilters) reset() { *s = tupleFilters{} }
-
 // tupleReadRequest builds the tuples pane's /read request — the same shape the
 // CLI's `tuples read` sends.
 func tupleReadRequest(f tupleFilter) *openfga.ReadRequest {
