@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,11 +47,15 @@ func LoadModel(path string) (*LoadedModel, error) {
 	return lm, nil
 }
 
+// TrimBOM drops the UTF-8 byte order mark some editors put at the start of a
+// file, which the model parser can't read.
+func TrimBOM(data []byte) []byte { return bytes.TrimPrefix(data, []byte("\ufeff")) }
+
 // LoadModelBytes decodes an authorization model from raw bytes (DSL or JSON),
 // autodetecting the format. It backs LoadModel and lets callers load a model
 // that isn't on disk (e.g. one fetched from a git ref for coverage diffing).
 func LoadModelBytes(data []byte) (*LoadedModel, error) {
-	jsonStr := string(data)
+	jsonStr := string(TrimBOM(data))
 	// JSON models start with '{'; anything else is treated as DSL.
 	if !strings.HasPrefix(strings.TrimSpace(jsonStr), "{") {
 		transformed, err := transformer.TransformDSLToJSON(jsonStr)

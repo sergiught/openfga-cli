@@ -1441,7 +1441,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if paste, ok := msg.(tea.PasteMsg); ok && m.editorOpen {
-			m.editor.InsertText(paste.Content)
+			// A copied file may bring its byte order mark along.
+			m.editor.InsertText(strings.TrimPrefix(paste.Content, "\ufeff"))
 			return m, m.afterEditorChange()
 		}
 		if m.formKind != formNone {
