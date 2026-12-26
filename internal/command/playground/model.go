@@ -2162,11 +2162,28 @@ func (m *Model) saveConfigWithSecretCleanup(profile string, all bool, fields ...
 	return m.cli.SaveConfigWithSecretCleanup(profile, all, fields...)
 }
 
+// readAfterClash reads the config again after another program changed what we
+// were saving, so that the list shows its values and the next save applies to
+// them. Every caller has put its own change back by then.
+func (m *Model) readAfterClash(err error) {
+	var clash *config.ConflictError
+	if !errors.As(err, &clash) {
+		return
+	}
+	// A file that can't be read now leaves what is held, and the next save says
+	// why.
+	if m.cli.Config.Reload() == nil {
+		m.populateProfiles()
+	}
+}
+
 // choiceNotSaved says that the store or model opened will not be remembered.
 // It says so once until a save works again: the file that refused one choice
 // refuses the next, and the session goes on with each.
 func (m *Model) choiceNotSaved(err error) tea.Cmd {
-	if m.saveRefused {
+	// A clash is about one value, not the file, so each is said.
+	var clash *config.ConflictError
+	if m.saveRefused && !errors.As(err, &clash) {
 		return nil
 	}
 	m.saveRefused = true
@@ -2180,6 +2197,7 @@ func (m *Model) choiceNotSaved(err error) tea.Cmd {
 // used to set this status and then unconditionally overwrite it with a
 // success message on the very next line).
 func (m *Model) configSaveErrCmd(err error) tea.Cmd {
+	m.readAfterClash(err)
 	m.status = "config not saved: " + err.Error()
 	return m.toasts.Push(toast.Error, m.status)
 }
@@ -2373,6 +2391,7 @@ func (m *Model) switchProfile(name string) tea.Cmd {
 	m.profile = name
 	cmd := m.activateResolved(r, cl, "switched to profile "+name)
 	if saveErr != nil {
+		m.readAfterClash(saveErr)
 		return tea.Batch(cmd, m.wbStatus(toast.Error,
 			"switched to "+name+" for this session; the choice was not saved: "+saveErr.Error()))
 	}

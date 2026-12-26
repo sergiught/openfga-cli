@@ -338,6 +338,9 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			var activeResolved config.Resolved
 			var activeClient *openfga.Client
 			if name == m.profile {
+				// By name: another program may have made a different one the
+				// active profile in the file.
+				m.cli.Overrides.Profile = name
 				var err error
 				activeResolved, activeClient, err = m.resolvedClient()
 				if err != nil {

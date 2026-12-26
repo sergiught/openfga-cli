@@ -208,3 +208,39 @@ func TestSwitchingWorksWithoutAKeyringForAPlainTextToken(t *testing.T) {
 		t.Fatalf("the session did not switch: %q\n%s", got.profile, ansi.Strip(got.View().Content))
 	}
 }
+
+// Someone else's edit of the file is kept, ours is added to it, and where both
+// changed one thing the file is read again, so the next save works.
+func TestTheProfileFormWorksOnAConfigChangedElsewhere(t *testing.T) {
+	keyring.MockInit()
+	cfg, _ := loadIsolatedConfig(t)
+	cfg.Set("prod", config.Profile{APIURL: "https://prod.example"})
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	m := keepModel(t, cfg, "prod")
+
+	elsewhere, _ := config.Load()
+	elsewhere.Set("staging", config.Profile{APIURL: "https://staging.example"})
+	elsewhere.Set("prod", config.Profile{APIURL: "https://prod.example", ModelID: "01THEIRS"})
+	if err := elsewhere.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	got := editModelID(t, m)
+	view := strings.Join(strings.Fields(ansi.Strip(got.View().Content)), " ")
+	if !strings.Contains(view, "model_id of profile") {
+		t.Fatalf("want the clash named:\n%s", ansi.Strip(got.View().Content))
+	}
+	if _, ok := cfg.Get("staging"); !ok {
+		t.Fatal("the file should have been read again")
+	}
+	// Saving again, having been told, writes ours.
+	next, _ := got.Update(key("enter")) // closes the message
+	next, _ = next.Update(ctrlS())
+	onDisk, _ := config.Load()
+	p, _ := onDisk.Get("prod")
+	if _, ok := onDisk.Get("staging"); !ok || p.ModelID != "01NEW" {
+		t.Fatalf("second save: %+v, %v\n%s", p, onDisk.ProfileNames(), ansi.Strip(next.(Model).View().Content))
+	}
+}
