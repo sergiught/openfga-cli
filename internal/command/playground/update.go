@@ -376,7 +376,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// was hand-edited) must not strand the Model view claiming the store has
 			// no model. Drop the stale pin and load the store's latest model once;
 			// if that also fails the pin is already cleared, so this can't loop.
-			if m.modelID != "" && strings.Contains(msg.err.Error(), "authorization_model_not_found") {
+			if !m.modelLoaded && m.modelID != "" && strings.Contains(msg.err.Error(), "authorization_model_not_found") {
 				m.modelID = ""
 				m.beginLoad()
 				m.modelGen++

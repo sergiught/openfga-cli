@@ -54,7 +54,10 @@ func (s *versionStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case one && id == s.broken, !one && s.broken == "list":
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = io.WriteString(w, `{"code":"internal_error","message":"disk is on fire"}`)
-	case one && slices.Contains(s.ids, id):
+	case one && !slices.Contains(s.ids, id):
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"code":"authorization_model_not_found","message":"no such version"}`)
+	case one:
 		_, _ = io.WriteString(w, `{"authorization_model":`+body(s.ids[slices.Index(s.ids, id)])+`}`)
 	case strings.HasSuffix(r.URL.Path, "/authorization-models"):
 		all := make([]string, len(s.ids))
@@ -326,5 +329,39 @@ func TestAFailedPickNamesTheVersion(t *testing.T) {
 		if got := flat(m); !strings.Contains(got, want) {
 			t.Errorf("want %q:\n%s", want, plainView(m.(Model)))
 		}
+	}
+}
+
+// A version the store does not know is no reason to open another once one is on
+// screen.
+func TestAVersionNotFoundKeepsTheScreen(t *testing.T) {
+	for name, ask := range map[string]func(*testing.T, *versionStore) tea.Model{
+		"a pick": func(t *testing.T, s *versionStore) tea.Model {
+			m := answeredOn(t, modelChoice(t, s, newModelID), "user:anne")
+			m = pump(t, openPicker(t, m), key("down"))
+			s.set("", newModelID)
+			m, cmd := m.Update(key("enter"))
+			return land(t, m, cmd)
+		},
+		"r": func(t *testing.T, s *versionStore) tea.Model {
+			m := answeredOn(t, modelChoice(t, s, oldModelID), "user:anne")
+			s.set("", newModelID)
+			return pressReload(t, m)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := ask(t, &versionStore{ids: []string{newModelID, oldModelID}})
+			onScreen := "type_01jg"
+			if name == "r" {
+				onScreen = "type_01jf"
+			}
+			got := plainView(m.(Model))
+			if !strings.Contains(got, onScreen) || !strings.Contains(flat(m), "no such version") {
+				t.Errorf("want %q kept and the reason said:\n%s", onScreen, got)
+			}
+			if !strings.Contains(kept(m), "user:anne") {
+				t.Errorf("the answers are gone:\n%s", kept(m))
+			}
+		})
 	}
 }
