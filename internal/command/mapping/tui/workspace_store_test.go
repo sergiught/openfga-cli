@@ -301,7 +301,7 @@ func TestTheModelIDHintListsTheChosenStoresModels(t *testing.T) {
 	h.planned()
 	h.confirmApply()
 	h.settleApply()
-	if body := h.applyBody(); !strings.Contains(body, flat("MODEL_ID: ofga model list --store-id "+otherStoreID)) {
+	if body := h.applyBody(); !strings.Contains(body, flat("MODEL_ID, which this lists: ofga model list --store-id "+otherStoreID)) {
 		t.Fatalf("hint:\n%s", body)
 	}
 }
@@ -399,5 +399,33 @@ func TestAStoreKeepsTheRecordOfItsLastRunThatWrote(t *testing.T) {
 				t.Fatalf("%d records of the store, want %d:\n%s", n, want, below)
 			}
 		})
+	}
+}
+
+func TestTheModelListCommandIsNotSplitInAFlag(t *testing.T) {
+	store := &fakeStore{failAt: 3}
+	h := teamWs(t, store, added(4))
+	a := h.w.opts.Apply
+	a.ListModels = "ofga model list --store-id " + otherStoreID
+	a.Resume = func(string, string, int) string {
+		return "ofga mappings apply m.yaml --from-event 3 --model-id " + ModelIDPlaceholder
+	}
+	h.resize(80, 24)
+	h.planned()
+	h.confirmApply()
+	h.settleApply()
+	// Its own line, and wrapped as a command: every row but the last goes on.
+	rows := h.w.apply.below(40)
+	i := slices.IndexFunc(rows, func(r string) bool { return strings.HasPrefix(r, "ofga model list") })
+	var got []string
+	for ; i >= 0 && i < len(rows); i++ {
+		row, more := strings.CutSuffix(rows[i], ` \`)
+		got = append(got, strings.TrimSpace(row))
+		if !more {
+			break
+		}
+	}
+	if strings.Join(got, " ") != a.ListModels {
+		t.Fatalf("rows:\n%s", strings.Join(rows, "\n"))
 	}
 }

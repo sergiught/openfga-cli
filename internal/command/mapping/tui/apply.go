@@ -290,8 +290,7 @@ func (c *applyView) below(width int) []string {
 		add(fmt.Sprintf("r resume from event %d", c.resumeAt))
 	}
 	if len(c.resumeHow) > 0 {
-		rows = append(rows, wrapCommand(c.resumeHow[0], width)...)
-		add(c.resumeHow[1:]...)
+		rows = append(rows, wrapHow(c.resumeHow, width)...)
 	}
 	c.addEarlier(&rows, width)
 	return rows
@@ -311,11 +310,22 @@ func (c *applyView) addEarlier(rows *[]string, width int) {
 		for _, l := range run.report {
 			*rows = append(*rows, wrapLine(l, width)...)
 		}
-		*rows = append(*rows, wrapCommand(run.how[0], width)...)
-		for _, l := range run.how[1:] {
-			*rows = append(*rows, wrapLine(l, width)...)
+		*rows = append(*rows, wrapHow(run.how, width)...)
+	}
+}
+
+// wrapHow wraps the lines that say how to resume: a command on a line of its
+// own wraps as one, so that it can be copied.
+func wrapHow(how []string, width int) []string {
+	var rows []string
+	for _, l := range how {
+		if strings.HasPrefix(l, "ofga ") {
+			rows = append(rows, wrapCommand(l, width)...)
+		} else {
+			rows = append(rows, wrapLine(l, width)...)
 		}
 	}
+	return rows
 }
 
 // planColour is what a line of the plan is drawn in, nil for as it is: green
