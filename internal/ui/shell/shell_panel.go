@@ -220,7 +220,13 @@ func (s *Shell) panelHeading(w int) string {
 		closer = hit.Mark("do:close-panel", " "+lipgloss.NewStyle().Foreground(style.Muted).Render(x))
 		closeW = 2
 	}
-	title := style.Gradient(ansi.Truncate(style.SanitizeTerminal(s.panel.Title), max(w-closeW, 1), "…"))
+	name := style.Gradient
+	if style.Active.Name == "mono" {
+		// As in the main heading, only the focused title is bold.
+		st := lipgloss.NewStyle().Bold(s.panel.Focused).Foreground(style.Fg)
+		name = func(title string) string { return st.Render(title) }
+	}
+	title := name(ansi.Truncate(style.SanitizeTerminal(s.panel.Title), max(w-closeW, 1), "…"))
 	gap := max(w-lipgloss.Width(title)-closeW, 0)
 	fill := strings.Repeat(" ", gap)
 	if gap > 1 {

@@ -80,14 +80,16 @@ func plainName(title string) string { return title }
 
 // renderHeading draws the main pane's heading rows, w cells wide.
 func (s *Shell) renderHeading(w int) []string {
+	// One title has the focused colour, the panel's while it has the keys.
+	focused := s.focus == FocusPanel && (s.panel == nil || !s.panel.Focused)
 	st := lipgloss.NewStyle().Bold(true).Foreground(style.Fg)
 	if style.Active.Name == "mono" {
 		// No colour to show which region has focus: only the focused title
 		// stays bold.
-		st = st.Bold(s.focus == FocusPanel)
+		st = st.Bold(focused)
 	}
 	name := func(title string) string { return st.Render(title) }
-	if s.focus == FocusPanel && style.Active.Name != "mono" {
+	if focused && style.Active.Name != "mono" {
 		name = style.Gradient
 	}
 

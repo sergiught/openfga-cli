@@ -585,3 +585,28 @@ func TestPanelMenuAndDialogFitTheWindow(t *testing.T) {
 		}
 	}
 }
+
+// Only one title has the focused colour: the panel's while it has the keys.
+func TestAFocusedPanelTakesTheTitleColour(t *testing.T) {
+	t.Cleanup(func() { style.Apply(theme.Default()) })
+	mono, ok := theme.Get("mono")
+	require.True(t, ok)
+	for name, th := range map[string]theme.Theme{"default": theme.Default(), "mono": mono} {
+		style.Apply(th)
+		s, p := panelled(150, 30, 1)
+		s.SetFocus(FocusPanel)
+		lit := style.Gradient("Tuples")
+		if name == "mono" {
+			lit = lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render("Tuples")
+		}
+		assert.Contains(t, s.View(), lit, "%s: the list has the keys", name)
+
+		p.Focused = true
+		assert.NotContains(t, s.View(), lit, "%s: the panel has the keys", name)
+		if name == "mono" {
+			assert.Contains(t, s.View(), lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render("Selected tuple"), "mono: the panel's title is the bold one")
+			p.Focused = false
+			assert.NotContains(t, s.View(), lipgloss.NewStyle().Bold(true).Foreground(style.Fg).Render("Selected tuple"), "mono: and only while it has the keys")
+		}
+	}
+}
