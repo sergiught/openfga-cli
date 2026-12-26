@@ -62,7 +62,7 @@ func (m Model) handleClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	stays := h.ID == "key:/" || h.ID == "bar" || h.ID == "key:ctrl+k" || h.ID == "sidebar" || h.ID == "do:sidebar-outside" || strings.HasPrefix(h.ID, "type:")
 	// A filter with nothing typed draws no selection, so a press on a row must
 	// only select it: List.Press does that while the filter is still open.
-	blankRow := strings.HasPrefix(h.ID, "row:") && m.filterTyping() && m.activeList().Model.FilterValue() == ""
+	blankRow := strings.HasPrefix(h.ID, "row:") && m.filterTyping() && m.activeList() != nil && m.activeList().Model.FilterValue() == ""
 	if m.filterTyping() && !stays && !blankRow {
 		m, left = m.leaveTyping()
 	}
@@ -160,7 +160,7 @@ func (m Model) sendKey(token string) (tea.Model, tea.Cmd) {
 func (m Model) pressAction(tok string) (tea.Model, tea.Cmd) {
 	// The filter field: a press starts typing from either side, and does no more
 	// once it is being typed in.
-	if tok == "/" && m.activeList() != nil {
+	if tok == "/" && (m.activeList() != nil || m.section == secAPILogs) {
 		if m.filterTyping() {
 			return m, nil
 		}

@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
@@ -39,6 +40,12 @@ func (m Model) copyText() (text, what string) {
 		if k, ok := m.selectedChange(); ok {
 			return k.User + " " + k.Relation + " " + k.Object, "the tuple"
 		}
+	case secAPILogs:
+		if e, ok := m.selectedAPILogEntry(); ok {
+			if cmd, err := apilog.Curl(e); err == nil {
+				return cmd, "the request as curl"
+			}
+		}
 	case secQuery:
 		if !m.answerShown() {
 			break
@@ -69,6 +76,11 @@ func (m Model) copySelected() (tea.Model, tea.Cmd) {
 	text, what := m.copyText()
 	if text == "" {
 		m.status = "nothing to copy yet"
+		if e, ok := m.selectedAPILogEntry(); ok && m.section == secAPILogs {
+			if _, err := apilog.Curl(e); err != nil {
+				m.status = "can't copy: " + err.Error()
+			}
+		}
 		return m, m.toasts.Push(toast.Info, m.status)
 	}
 	m.status = "copied " + safeText(what)

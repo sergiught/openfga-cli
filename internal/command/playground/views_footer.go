@@ -164,6 +164,9 @@ func (m Model) apiLogDetailDrawn() bool {
 
 // filterTyping is whether the active list's "/" filter is taking the keys.
 func (m Model) filterTyping() bool {
+	if m.section == secAPILogs && m.apiLogFiltering {
+		return true
+	}
 	lst := m.activeList()
 	return lst != nil && lst.SettingFilter()
 }

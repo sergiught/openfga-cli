@@ -258,7 +258,7 @@ func panelCases() []panelCase {
 			m.recorder.Add(sampleEntry())
 			m.syncAPILog()
 			return sized(t, m, 150, 42)
-		}, stays: true, enterNarrow: true},
+		}, enterWide: true, enterNarrow: true},
 		{name: "review", model: func(t *testing.T) Model {
 			t.Helper()
 			configtest.Isolate(t)
@@ -288,9 +288,12 @@ func TestEverySectionPanel(t *testing.T) {
 			assert.Equal(t, !c.stays, closable)
 			if !c.stays {
 				assert.False(t, clickID(t, m, "do:close-panel").panelShown(), "×")
-				shut := press(t, m, "v")
-				assert.False(t, shut.panelShown(), "v")
-				assert.True(t, press(t, shut, "v").panelShown(), "v again")
+				// In API Logs "v" is for the bodies; enter does this there.
+				if c.name != "api logs" {
+					shut := press(t, m, "v")
+					assert.False(t, shut.panelShown(), "v")
+					assert.True(t, press(t, shut, "v").panelShown(), "v again")
+				}
 			}
 			if c.enterWide {
 				assert.False(t, press(t, m, "enter").panelShown(), "enter")

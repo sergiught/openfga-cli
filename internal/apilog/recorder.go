@@ -131,11 +131,22 @@ func (r *Recorder) Waiting() []Entry {
 	return slices.Clone(r.waiting)
 }
 
+// All returns the finished attempts and then the waiting ones, oldest first,
+// taken at one moment so that none is missed or listed twice.
+func (r *Recorder) All() []Entry {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append(r.snapshot(), r.waiting...)
+}
+
 // Snapshot returns an independent copy of the buffer, oldest first.
 func (r *Recorder) Snapshot() []Entry {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.snapshot()
+}
 
+func (r *Recorder) snapshot() []Entry {
 	var result []Entry
 	if !r.full {
 		result = make([]Entry, r.index)

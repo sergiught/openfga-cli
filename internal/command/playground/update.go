@@ -1675,6 +1675,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		return m.handleHistoryPicker(msg)
 	}
 
+	if m.section == secAPILogs && m.apiLogFiltering {
+		return m.apiLogFilterKey(msg), nil
+	}
 	// While a list is filtering, route everything to it.
 	if lst := m.activeList(); lst != nil && lst.SettingFilter() {
 		cmd := lst.Update(msg)
@@ -1712,6 +1715,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		}
 		if m.detailShown() {
 			m.detailFull = false
+			return m, nil
+		}
+		if m.section == secAPILogs && m.apiLogFilter != "" {
+			m.setAPILogFilter("")
 			return m, nil
 		}
 		if m.section == secModel && benchRunning(m) {

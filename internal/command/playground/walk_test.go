@@ -359,6 +359,9 @@ func keyFor(m Model, id string) string {
 		return "shift+tab"
 	case id == "do:close-panel" && m.splitNarrow():
 		return "esc"
+	// In API Logs "v" is for the bodies.
+	case id == "do:close-panel" && m.section == secAPILogs:
+		return "enter"
 	case id == "do:close-panel":
 		return "v"
 	// The keys act on the row under the cursor: another row's box or fold
@@ -535,6 +538,11 @@ func walk(t *testing.T, kind string, done *sync.Map, size [2]int, name string, o
 			if nm, _ := from.Update(keyMsg(k)); state(nm.(Model)) == state(typed) {
 				typed.focus = shell.FocusPanel
 			}
+		}
+		// From the sidebar "enter" only enters the panel; the second one is
+		// what the press on its "×" does.
+		if id == "do:close-panel" && typed.section == secAPILogs {
+			typed.focus = shell.FocusPanel
 		}
 		typed, cmd2 := walkKey(t, typed, id, k)
 		want := look(t, typed, at+" after the key of "+id)

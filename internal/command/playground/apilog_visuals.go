@@ -25,7 +25,7 @@ func latencySpark(entries []apilog.Entry, w int) string {
 	// A call without an answer is left out: one timeout would flatten the rest.
 	var ms []float64
 	for _, e := range entries {
-		if e.Err == "" {
+		if e.Err == "" && !e.Pending {
 			ms = append(ms, float64(e.Elapsed.Microseconds())/1000)
 		}
 	}

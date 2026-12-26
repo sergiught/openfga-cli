@@ -283,8 +283,8 @@ type Model struct {
 	reqCancel context.CancelFunc
 
 	recorder      *apilog.Recorder
-	apiLogSel     int // selection index into Snapshot, 0 = newest (top)
-	apiLogTotal   int // requests recorded when apiLogSel was last brought up to date
+	apiLogSel     int      // selection index into Snapshot, 0 = newest (top)
+	apiLogSeen    []uint64 // the listed requests, newest first, when apiLogSel was last brought up to date
 	apiLogDrawn   *apiLogFrame
 	apiLogHScroll int  // horizontal scroll offset for the selected row's URL
 	apiLogTab     int  // active detail sub-section (index into apiLogTabs)
@@ -706,6 +706,10 @@ type Model struct {
 	apiLogScrolls *apiLogScrolls
 	apiLogHeld    bool // the panel was pressed, so its request stays
 	apiLogGone    bool // the request being read has left the log
+	apiLogShut    bool // the details were closed
+
+	apiLogFilter    string // words a listed request has to hold
+	apiLogFiltering bool   // the filter is being typed
 
 	// Tests: which part of the tree is on screen.
 	testsTree *treeView

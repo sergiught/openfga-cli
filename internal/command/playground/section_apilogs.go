@@ -1,7 +1,7 @@
 package playground
 
 import (
-	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,11 +17,13 @@ func apiLogsUI() sectionUI {
 }
 
 func apiLogActions() []action {
-	return []action{
+	return append(detailRow()[:2], []action{
 		detailTab,
+		{key: "y", label: "copy", title: "Copy as curl", name: "Copy the request as curl", words: "clipboard yank", help: [2]string{"y", "copy the request as a curl command"}, on: onSelected, at: inPanel},
+		{key: "/", label: "filter", name: "Filter the requests", words: "search find", help: [2]string{"/", "filter by method, path and status; esc clears"}, when: func(m Model) bool { return m.recorder != nil && len(m.recorder.All()) > 0 }},
 		moveRows("↑↓ / j k", "select request"),
 		moveRows("pgup/pgdn g/G home/end", "page / jump the list"),
-		{key: "tab", label: "section", name: "Next detail section", words: "headers body request response", help: [2]string{"tab / shift+tab", "cycle detail section"}, panelKey: true, on: onSelected, when: func(m Model) bool { return !m.narrowList() }},
+		{key: "tab", label: "section", name: "Next detail section", words: "headers body request response", help: [2]string{"tab / shift+tab", "cycle detail section"}, panelKey: true, on: onSelected, when: Model.panelShown},
 		{key: "J", shown: "J/K", label: "scroll", name: "Scroll the detail down", help: [2]string{"J / K", "scroll section down / up"}, panelKey: true, on: onSelected, when: apiLogDetailScrolls},
 		{key: "K", name: "Scroll the detail up", panelKey: true, on: onSelected, when: apiLogDetailScrolls},
 		moveRows("ctrl+d / ctrl+u", "half-page the section"),
@@ -30,14 +32,16 @@ func apiLogActions() []action {
 		{key: "v", label: "raw/pretty", name: "Raw or pretty bodies", words: "json format", help: [2]string{"v", "pretty / raw bodies"}, when: func(m Model) bool { return m.apiLogTabIsBody() && m.apiLogDetailDrawn() }},
 		{key: "x", label: "clear", name: "Clear API logs", words: "delete remove empty", help: [2]string{"x", "clear the log"}, on: onSelected, at: inTitle, asks: true, anywhere: func(m Model) bool { return m.recorder != nil && m.recorder.Len() > 0 }},
 		moveRows("wheel", "scroll list or body"),
-	}
+	}...)
 }
 
 // apiLogScrolls is the last answer to whether the detail scrolls, and what it
 // was given for.
 type apiLogScrolls struct {
-	total, held, sel, tab, w, h int
-	pretty, gone, scrolls       bool
+	id                    uint64
+	tab, w, h             int
+	pretty, gone, waiting bool
+	scrolls               bool
 }
 
 // apiLogDetailScrolls is whether the request's detail has more than it shows.
@@ -46,14 +50,14 @@ func apiLogDetailScrolls(m Model) bool {
 	if m.sh == nil || m.width == 0 {
 		return true
 	}
-	if m.narrowList() || m.recorder == nil || m.recorder.Len() == 0 {
+	e, ok := m.selectedAPILogEntry()
+	if !ok || !m.panelShown() {
 		return false
 	}
 	w, h := m.panelSize()
 	// Asked several times a frame, and building the detail to count its rows
 	// is too much work for that.
-	_, total := m.recorder.Since(math.MaxInt)
-	now := apiLogScrolls{total: total, held: m.recorder.Len(), sel: m.apiLogSel, tab: m.apiLogTab, w: w, h: h, pretty: m.apiLogPretty, gone: m.apiLogGone}
+	now := apiLogScrolls{id: e.ID, waiting: e.Pending, tab: m.apiLogTab, w: w, h: h, pretty: m.apiLogPretty, gone: m.apiLogGone}
 	if c := m.apiLogScrolls; c != nil {
 		now.scrolls = c.scrolls
 		if *c == now {
@@ -87,13 +91,12 @@ func apiLogsPress(m Model, h hit.Hit) (tea.Model, tea.Cmd, bool) {
 // than from the log as it now stands.
 func (m Model) pressLogRow(n int) (tea.Model, tea.Cmd) {
 	d := m.apiLogDrawn
-	if m.recorder == nil || d == nil {
+	if m.recorder == nil || d == nil || d.first+n >= len(d.ids) {
 		return m, nil
 	}
 	m.syncAPILog()
-	entries, total := m.recorder.Since(0)
-	idx := d.first + n + total - d.total
-	if idx >= len(entries) {
+	idx := slices.Index(apiLogIDs(m.apiLogEntries()), d.ids[d.first+n])
+	if idx < 0 {
 		return m, nil
 	}
 	m.focus = shell.FocusPanel
@@ -112,19 +115,31 @@ func (m *Model) syncAPILog() {
 	if m.recorder == nil {
 		return
 	}
-	_, total := m.recorder.Since(m.apiLogTotal)
-	added := total - m.apiLogTotal
-	m.apiLogTotal = total
-	if m.section != secAPILogs || added == 0 {
+	entries := m.apiLogEntries()
+	seen, ids := m.apiLogSeen, apiLogIDs(entries)
+	m.apiLogSeen = ids
+	if m.section != secAPILogs || slices.Equal(seen, ids) {
 		return
 	}
 	if m.apiLogSel == 0 && m.apiLogTop == 0 && m.panelOff == 0 && !m.apiLogHeld && !m.detailShown() {
 		return
 	}
-	n := m.recorder.Len()
-	m.apiLogGone = m.apiLogGone || n == apiLogHistory && m.apiLogSel+added >= n
-	m.apiLogSel = max(min(m.apiLogSel+added, n-1), 0)
-	m.apiLogTop += added
+	// The selection is a request, not a place: find the same one again.
+	if m.apiLogSel >= len(seen) {
+		return
+	}
+	n := len(ids)
+	i := slices.Index(ids, seen[m.apiLogSel])
+	if i < 0 {
+		m.apiLogGone = m.apiLogGone || m.recorder.Len() == apiLogHistory
+		m.apiLogSel = max(min(m.apiLogSel, n-1), 0)
+		if m.apiLogGone {
+			m.apiLogSel = max(n-1, 0)
+		}
+		return
+	}
+	m.apiLogTop += i - m.apiLogSel
+	m.apiLogSel = i
 }
 
 // apiLogListRows is how many requests the list shows at once.
@@ -147,8 +162,9 @@ func (m *Model) selectAPILog(idx int) {
 		m.apiLogSel, m.apiLogHScroll = idx, 0
 	}
 	rows := m.apiLogListRows()
-	start := m.apiLogStart(m.recorder.Len(), rows)
+	start := m.apiLogStart(len(m.apiLogEntries()), rows)
 	m.apiLogTop = max(min(start, idx), idx-rows+1)
+	m.apiLogSeen = apiLogIDs(m.apiLogEntries())
 }
 
 // apiLogSelInView is whether the list is showing the selected request.
@@ -157,14 +173,14 @@ func (m Model) apiLogSelInView() bool {
 		return false
 	}
 	rows := m.apiLogListRows()
-	start := m.apiLogStart(m.recorder.Len(), rows)
+	start := m.apiLogStart(len(m.apiLogEntries()), rows)
 	return m.apiLogSel >= start && m.apiLogSel < start+rows
 }
 
 // dragAPILog puts the list's scrollbar thumb at row y of it.
 func (m *Model) dragAPILog(y int) {
 	if m.recorder != nil {
-		m.apiLogTop = widget.ScrollAt(y, m.apiLogListRows(), m.recorder.Len())
+		m.apiLogTop = widget.ScrollAt(y, m.apiLogListRows(), len(m.apiLogEntries()))
 	}
 }
 
@@ -172,7 +188,7 @@ func apiLogsWheel(m Model, h hit.Hit, rows int) (tea.Model, tea.Cmd, bool) {
 	if m.recorder == nil || h.ID != "list:apilog" && h.ID != "scrollbar:apilog" {
 		return m, nil, false
 	}
-	n, shown := m.recorder.Len(), m.apiLogListRows()
+	n, shown := len(m.apiLogEntries()), m.apiLogListRows()
 	m.apiLogTop = max(min(m.apiLogStart(n, shown)+rows, n-shown), 0)
 	return handled(m, nil)
 }
@@ -191,7 +207,7 @@ func apiLogsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return handled(m, nil)
 	}
 	m.syncAPILog()
-	entries := m.recorder.Snapshot()
+	entries := m.apiLogEntries()
 	switch key {
 	case "up", "k", "down", "j", "pgdown", "pgup", "home", "g", "end", "G":
 		m.apiLogHeld, m.apiLogGone = false, false
@@ -244,12 +260,21 @@ func apiLogsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		} else {
 			m.status = "raw bodies"
 		}
+	case "/":
+		m.apiLogFiltering = true
+		if m.detailShown() {
+			m.detailFull = false
+		}
+	case "y":
+		nm, cmd := m.copySelected()
+		return handled(nm, cmd)
 	case "x":
 		if len(entries) == 0 {
 			break
 		}
-		m.confirm = &confirmAction{title: "Clear the API log?", action: "Clear", detail: "It forgets " + plural(len(entries), "request") + ".", run: func(m *Model) tea.Cmd {
+		m.confirm = &confirmAction{title: "Clear the API log?", action: "Clear", detail: "It forgets " + plural(m.recorder.Len(), "request") + ".", run: func(m *Model) tea.Cmd {
 			m.recorder.Clear()
+			m.apiLogFilter, m.apiLogSeen = "", nil
 			m.apiLogSel, m.apiLogTop, m.apiLogHScroll, m.panelOff = 0, 0, 0, 0
 			m.apiLogHeld, m.apiLogGone, m.detailFull = false, false, false
 			m.status = "cleared API logs"
@@ -259,4 +284,41 @@ func apiLogsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		return m, nil, false
 	}
 	return handled(m, nil)
+}
+
+// apiLogFilterKey takes a key while the filter is typed.
+func (m Model) apiLogFilterKey(msg tea.KeyPressMsg) Model {
+	switch msg.String() {
+	case "enter":
+		m.apiLogFiltering = false
+	case "esc":
+		m.apiLogFiltering = false
+		m.setAPILogFilter("")
+	case "backspace":
+		if r := []rune(m.apiLogFilter); len(r) > 0 {
+			m.setAPILogFilter(string(r[:len(r)-1]))
+		}
+	default:
+		if text := msg.Key().Text; text != "" {
+			m.setAPILogFilter(m.apiLogFilter + text)
+		}
+	}
+	return m
+}
+
+// setAPILogFilter lists what words leaves, staying on the selected request if
+// it is one of them.
+func (m *Model) setAPILogFilter(words string) {
+	e, had := m.selectedAPILogEntry()
+	m.apiLogFilter = words
+	ids := apiLogIDs(m.apiLogEntries())
+	i := 0
+	if had {
+		i = max(slices.Index(ids, e.ID), 0)
+	}
+	m.apiLogSel, m.apiLogTop, m.apiLogHScroll, m.panelOff = 0, 0, 0, 0
+	m.apiLogGone, m.apiLogSeen = false, ids
+	if i > 0 {
+		m.selectAPILog(i)
+	}
 }

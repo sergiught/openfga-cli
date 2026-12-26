@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -80,9 +81,55 @@ func (m Model) apiLogOriginLabel(e apilog.Entry) string {
 	return origin
 }
 
-// apiLogFrame is what the request list last drew: the first entry's place
-// counted from the newest, and how many requests had been recorded by then.
-type apiLogFrame struct{ first, total int }
+// apiLogFrame is what the request list last drew: the first row's place
+// counted from the newest, and the listed requests.
+type apiLogFrame struct {
+	first int
+	ids   []uint64
+}
+
+// apiLogEntries are the listed requests, oldest first: those the filter leaves,
+// with the ones still waiting for an answer last.
+func (m Model) apiLogEntries() []apilog.Entry {
+	if m.recorder == nil {
+		return nil
+	}
+	all := m.recorder.All()
+	words := strings.Fields(strings.ToLower(m.apiLogFilter))
+	return slices.DeleteFunc(all, func(e apilog.Entry) bool { return !apiLogMatches(e, words) })
+}
+
+// apiLogMatches is whether every word is in the request's method, path or
+// status.
+func apiLogMatches(e apilog.Entry, words []string) bool {
+	if len(words) == 0 {
+		return true
+	}
+	path := e.URL
+	if u, err := url.Parse(e.URL); err == nil {
+		path = u.RequestURI()
+	}
+	text := strings.ToLower(e.Method + " " + path + " " + ansi.Strip(statusLabel(e)))
+	return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) })
+}
+
+// apiLogIDs are the entries' IDs, newest first, as the list shows them.
+func apiLogIDs(entries []apilog.Entry) []uint64 {
+	ids := make([]uint64, len(entries))
+	for i, e := range entries {
+		ids[len(entries)-1-i] = e.ID
+	}
+	return ids
+}
+
+// selectedAPILogEntry is the request the selection is on.
+func (m Model) selectedAPILogEntry() (apilog.Entry, bool) {
+	entries := m.apiLogEntries()
+	if len(entries) == 0 {
+		return apilog.Entry{}, false
+	}
+	return entries[len(entries)-1-max(min(m.apiLogSel, len(entries)-1), 0)], true
+}
 
 // apiLogMsg is sent (via Recorder.SetNotify -> program.Send) whenever a new
 // request is captured, so the API Logs view re-renders.
@@ -113,11 +160,11 @@ func (m Model) apiLogsBody() string {
 	if m.recorder == nil {
 		return m.emptyState(icons.I().APILog, "No API calls yet", "Requests appear here as they happen")
 	}
-	entries, total := m.recorder.Since(0)
+	entries := m.apiLogEntries()
 	if m.apiLogDrawn != nil {
-		*m.apiLogDrawn = apiLogFrame{total: total}
+		*m.apiLogDrawn = apiLogFrame{ids: apiLogIDs(entries)}
 	}
-	if len(entries) == 0 {
+	if len(entries) == 0 && m.apiLogFilter == "" && !m.apiLogFiltering {
 		return m.emptyState(icons.I().APILog, "No API calls yet", "Requests appear here as they happen")
 	}
 	w, h := m.contentSize()
@@ -131,7 +178,13 @@ func (m Model) apiLogsBody() string {
 	// The base API URL is shown once above the list, so rows and the detail
 	// title only carry the path; that header takes apiLogURLHeaderLines rows.
 	list := m.apiLogList(entries, sel, w, h-apiLogURLHeaderLines)
-	e := entries[len(entries)-1-sel]
+	var e apilog.Entry
+	if len(entries) > 0 {
+		e = entries[len(entries)-1-sel]
+	} else {
+		e = apilog.Entry{URL: m.activeAPIURL()}
+		list = apiLogRowNormal.Render(style.Faint.Render("No request matches"))
+	}
 	// m.cli is nil in unit tests that build a Model directly; only production
 	// (via Run) has a resolved API URL to show.
 	urlHeader := ""
@@ -143,13 +196,26 @@ func (m Model) apiLogsBody() string {
 			urlHeader = viz.Spread(urlHeader, spark, w)
 		}
 	}
-	return hit.Area("list:apilog", lipgloss.NewStyle().Width(w).Height(h).Render(ansi.Truncate(urlHeader, w, "…")+"\n\n"+list))
+	// The filter takes the blank row under the header.
+	filter := ""
+	if m.apiLogFiltering || m.apiLogFilter != "" {
+		text := safeText(m.apiLogFilter)
+		if m.apiLogFiltering {
+			text += icons.Bar()
+		}
+		// Its end is what is being typed.
+		if over := lipgloss.Width(text) - (w - 10); over > 0 {
+			text = ansi.TruncateLeft(text, over+1, "…")
+		}
+		filter = "  " + style.Faint.Render("Filter: ") + text
+	}
+	return hit.Area("list:apilog", lipgloss.NewStyle().Width(w).Height(h).Render(ansi.Truncate(urlHeader, w, "…")+"\n"+ansi.Truncate(filter, w, "…")+"\n"+list))
 }
 
 // apiLogsPanel is the selected request: its status line and section tabs, which
 // stay, over the section's content, which scrolls.
-func apiLogsPanel(m Model, w, _ int) *shell.Panel {
-	entries, _ := m.recorder.Since(0)
+func apiLogsPanel(m Model, w, h int) *shell.Panel {
+	entries := m.apiLogEntries()
 	if len(entries) == 0 {
 		return nil
 	}
@@ -171,7 +237,7 @@ func apiLogsPanel(m Model, w, _ int) *shell.Panel {
 	}
 	return &shell.Panel{
 		Title: method + " " + short,
-		Head:  style.WrapID(apiLogDetailHeader(e, m.apiLogTab, w), w),
+		Head:  style.WrapID(apiLogDetailHeader(e, m.apiLogTab, w, h), w),
 		Body:  body,
 	}
 }
@@ -179,8 +245,12 @@ func apiLogsPanel(m Model, w, _ int) *shell.Panel {
 // apiLogCount is the heading's count. Once the log is full it says that older
 // requests are gone. It gives up words, then itself, before a button goes.
 func (m Model) apiLogCount() string {
-	n := m.recorder.Len()
+	held := m.recorder.Len()
+	n := len(m.apiLogEntries())
 	count := itoa(n)
+	if m.apiLogFilter != "" {
+		count += " of " + itoa(len(m.recorder.All()))
+	}
 	if m.sh == nil {
 		return count
 	}
@@ -189,7 +259,7 @@ func (m Model) apiLogCount() string {
 	for _, b := range m.titleButtons() {
 		room -= lipgloss.Width(b.View()) + 2
 	}
-	if long := "last " + count; n == apiLogHistory && lipgloss.Width(long) <= room {
+	if long := "last " + count; held == apiLogHistory && m.apiLogFilter == "" && lipgloss.Width(long) <= room {
 		return long
 	}
 	if lipgloss.Width(count) <= room {
@@ -218,7 +288,7 @@ func (m Model) apiLogContent(e apilog.Entry, w int) string {
 		raw = e.RespBody
 	}
 	c := m.apiLogBody
-	if c == nil || e.Err != "" || !m.apiLogTabIsBody() {
+	if c == nil || e.Err != "" || e.Pending || !m.apiLogTabIsBody() {
 		return wrap()
 	}
 	theme := colorJSON(`{"a":"",1}`) // changes with the colours
@@ -234,12 +304,12 @@ const apiLogMinPathW = 8
 
 // apiLogPathRoom is the path columns below which a column is dropped for the
 // path's sake: the duration first, then the time.
-const apiLogPathRoom = 26
+const apiLogPathRoom = 25
 
 const (
 	apiLogTimeW     = 8 // 15:04:05
 	apiLogMethodW   = 6 // DELETE
-	apiLogStatusW   = 6 // "status", or "200 ×2"
+	apiLogStatusW   = 7 // "waiting", "stopped" or "200 ×2"
 	apiLogDurationW = 8 // "duration"
 )
 
@@ -376,7 +446,7 @@ func apiLogRow(e apilog.Entry, width, hscroll int) string {
 	if withTime {
 		prefix = style.Faint.Render(localClock(e.Time)) + "  " + prefix
 	}
-	if withDuration {
+	if withDuration && !e.Pending {
 		d := millis(float64(e.Elapsed.Microseconds()) / 1000)
 		tail = "  " + strings.Repeat(" ", max(apiLogDurationW-len(d), 0)) + style.Faint.Render(d)
 	}
@@ -477,6 +547,12 @@ func methodLabel(method string) string {
 // statusLabel colors the status code by class, or shows ERR on a transport
 // error.
 func statusLabel(e apilog.Entry) string {
+	switch {
+	case e.Pending:
+		return style.Faint.Render("waiting")
+	case e.Stopped:
+		return style.Faint.Render("stopped")
+	}
 	if e.Err != "" {
 		return style.Failure.Render("ERR")
 	}
@@ -503,17 +579,23 @@ var apiLogTabs = []string{"Req Headers", "Req Body", "Resp Headers", "Resp Body"
 // what people come to the log for.
 const apiLogTabRespBody = 3
 
-// apiLogTabsWidth is the width of all the tabs on one row.
-var apiLogTabsWidth = lipgloss.Width(strings.Join(apiLogTabs, apiLogTabSep))
+// apiLogShortTabs are the tabs' names where the long ones do not fit.
+var apiLogShortTabs = []string{"Req head", "Req body", "Resp head", "Resp body"}
 
 // apiLogTabReqBody is the request body's tab.
 const apiLogTabReqBody = 1
 
 // apiLogStatusLine renders the bold "Status:" label with the color-coded status
-// text and faint timing / request-id, or the transport error for a failed call.
+// text and faint timing / request-id, or how a call without an answer stands.
 func apiLogStatusLine(e apilog.Entry) string {
-	if e.Err != "" {
-		return style.Bold.Render("Status:") + " " + style.Failure.Render("transport error")
+	label := style.Bold.Render("Status:") + " "
+	switch {
+	case e.Pending:
+		return label + style.Faint.Render("waiting for the answer")
+	case e.Stopped:
+		return label + style.Faint.Render("stopped by the playground")
+	case e.Err != "":
+		return label + style.Failure.Render("transport error")
 	}
 	timing := millis(float64(e.Elapsed.Microseconds()) / 1000)
 	if e.ServerQueryDuration != "" {
@@ -526,79 +608,73 @@ func apiLogStatusLine(e apilog.Entry) string {
 	if statusText == "" {
 		statusText = fmt.Sprintf("%d", e.Status)
 	}
-	return style.Bold.Render("Status:") + " " +
-		statusStyle(e.Status).Render(statusText) + "  " + style.Faint.Render(timing)
+	return label + statusStyle(e.Status).Render(statusText) + "  " + style.Faint.Render(timing)
 }
 
-// apiLogTabSep is the gap between two tab labels on the same row.
-const apiLogTabSep = "  "
-
-// apiLogTabLayout packs the tab labels into rows no wider than width, returning
-// the label indices on each row. The full strip is 46 columns: a narrower pane
-// has the request's two above the response's.
+// apiLogTabLayout picks the tabs' names and packs them into rows no wider than
+// width, returning the label indices on each row. Narrower than one row of the
+// long names they shorten, and narrower still the request's two go above the
+// response's.
 //
 // The rows are laid out here, not by the pane word-wrapping the joined string,
 // so a label is never cut in two and its press region stays whole.
-func apiLogTabLayout(width int) [][]int {
-	var (
-		rows [][]int
-		cur  []int
-		used int
-	)
-	for i, name := range apiLogTabs {
-		segW := lipgloss.Width(name)
-		next := segW
-		if len(cur) > 0 {
-			next += len(apiLogTabSep)
+func apiLogTabLayout(width int) (names []string, rows [][]int) {
+	size := func(names []string, row ...int) (w int) {
+		for _, i := range row {
+			w += lipgloss.Width(widget.Tab(names[i], false))
 		}
-		if len(cur) > 0 && (used+next > width || i == 2 && width < apiLogTabsWidth) {
-			rows = append(rows, cur)
-			cur, used = nil, 0
-			next = segW
+		return w
+	}
+	for _, names = range [][]string{apiLogTabs, apiLogShortTabs} {
+		if size(names, 0, 1, 2, 3) <= width {
+			return names, [][]int{{0, 1, 2, 3}}
 		}
-		cur = append(cur, i)
-		used += next
 	}
-	if len(cur) > 0 {
-		rows = append(rows, cur)
+	for _, names = range [][]string{apiLogTabs, apiLogShortTabs} {
+		if size(names, 0, 1) <= width && size(names, 2, 3) <= width {
+			return names, [][]int{{0, 1}, {2, 3}}
+		}
 	}
-	return rows
+	return names, [][]int{{0}, {1}, {2}, {3}}
 }
 
-// apiLogTabStrip renders the sub-section labels with the active one bold and
-// accented and the rest faint. It stays compact (no chip padding) so it fits
-// the detail pane, wrapping to a second line only on a very narrow terminal.
+// apiLogTabStrip draws the sub-sections as the same segments the query modes
+// are.
 func apiLogTabStrip(active, width int) string {
-	rows := apiLogTabLayout(width)
+	names, rows := apiLogTabLayout(width)
 	lines := make([]string, len(rows))
 	for r, row := range rows {
-		segs := make([]string, len(row))
-		for j, i := range row {
-			tab := lipgloss.NewStyle().Foreground(style.Muted)
-			if i == active {
-				tab = lipgloss.NewStyle().Bold(true).Foreground(style.Secondary)
-			}
-			segs[j] = hit.Mark("do:tab:"+strconv.Itoa(i), tab.Render(apiLogTabs[i]))
+		for _, i := range row {
+			lines[r] += hit.Mark("do:tab:"+strconv.Itoa(i), widget.Tab(names[i], i == active))
 		}
-		lines[r] = strings.Join(segs, apiLogTabSep)
 	}
 	return strings.Join(lines, "\n")
 }
 
 // apiLogDetailHeader is the fixed header above the scrollable section content:
-// the status line and (for a non-error entry) the sub-section tab strip.
-func apiLogDetailHeader(e apilog.Entry, tab, width int) string {
-	if e.Err != "" {
-		return apiLogStatusLine(e)
+// the status line and the sub-section tabs, set apart where the pane has the
+// rows.
+func apiLogDetailHeader(e apilog.Entry, tab, width, height int) string {
+	gap := "\n"
+	if height >= 12 {
+		gap = "\n\n"
 	}
-	return apiLogStatusLine(e) + "\n" + apiLogTabStrip(tab, width)
+	return apiLogStatusLine(e) + gap + apiLogTabStrip(tab, width)
 }
 
 // apiLogSection renders the content of the active detail sub-section, with JSON
 // bodies pretty-printed when pretty is true.
 func apiLogSection(e apilog.Entry, pretty bool, tab int) string {
-	if e.Err != "" {
-		return style.Failure.Render("transport error: " + safeMultiline(e.Err))
+	// What was sent is shown however the request ended.
+	if tab >= 2 {
+		switch {
+		case e.Pending:
+			return style.Faint.Render("No answer yet.")
+		case e.Stopped:
+			return style.Faint.Render("Stopped before an answer came.")
+		case e.Err != "":
+			return style.Failure.Render("transport error: " + safeMultiline(e.Err))
+		}
 	}
 	switch tab {
 	case 1:

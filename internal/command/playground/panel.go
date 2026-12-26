@@ -34,7 +34,7 @@ func (m Model) hasDetail() bool {
 	case secTestResults:
 		return len(m.wb.files) > 0 && !m.wb.showCoverage
 	case secAPILogs:
-		return m.recorder != nil && m.recorder.Len() > 0
+		return len(m.apiLogEntries()) > 0
 	}
 	return false
 }
@@ -46,7 +46,9 @@ func (m Model) panelShut() bool {
 	switch m.section {
 	case secTestResults:
 		return !m.wb.verbose
-	case secAPILogs, secModel:
+	case secAPILogs:
+		return m.apiLogShut
+	case secModel:
 		return false
 	}
 	return m.compact
@@ -109,8 +111,8 @@ func (m Model) sidePanel() *shell.Panel {
 	if p == nil {
 		return nil
 	}
-	// In a wide window the API Logs and review panels stay.
-	p.Closable = m.splitNarrow() || m.section != secAPILogs && m.section != secModel
+	// In a wide window the review panel stays.
+	p.Closable = m.splitNarrow() || m.section != secModel
 	p.Focused = m.focus == shell.FocusPanel && (m.splitNarrow() || m.panelFocus)
 	for _, a := range m.actionsAt(inPanel) {
 		p.Buttons = append(p.Buttons, a.button())
@@ -198,7 +200,8 @@ func (m Model) panelItem() string {
 		item = strconv.Itoa(m.wb.treeSel)
 	case secAPILogs:
 		// Counted from the first request, so it stays as newer ones arrive.
-		item = strconv.Itoa(m.apiLogTotal - m.apiLogSel)
+		e, _ := m.selectedAPILogEntry()
+		item = strconv.FormatUint(e.ID, 10)
 	}
 	return strconv.Itoa(int(m.section)) + " " + item
 }
@@ -233,7 +236,9 @@ func (m Model) closePanel() (tea.Model, tea.Cmd) {
 	case m.section == secTestResults:
 		cmd := m.toggleVerbose()
 		return m, cmd
-	case m.section != secAPILogs && m.section != secModel:
+	case m.section == secAPILogs:
+		m.apiLogShut = true
+	case m.section != secModel:
 		return m.toggleCompact()
 	}
 	return m, nil
@@ -325,6 +330,9 @@ func (m Model) panelKey(key string) (tea.Model, tea.Cmd, bool) {
 		return handled(m, nil)
 	case key == "enter" && (m.section == secTuples || m.section == secChanges):
 		return handled(m.toggleCompact())
+	case key == "enter" && logs:
+		m.apiLogShut = !m.apiLogShut
+		return handled(m, nil)
 	case !m.panelFocused():
 		return m, nil, false
 	}

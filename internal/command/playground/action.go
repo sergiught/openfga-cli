@@ -68,7 +68,7 @@ func (m Model) hasRow() bool {
 		_, _, ok := m.wbSelectedFile()
 		return ok
 	case secAPILogs:
-		return m.recorder != nil && m.recorder.Len() > 0
+		return len(m.apiLogEntries()) > 0
 	}
 	if lst := m.activeList(); lst != nil {
 		_, ok := lst.Selected()

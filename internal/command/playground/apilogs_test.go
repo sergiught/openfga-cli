@@ -25,6 +25,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 func TestAPILogTabsAnswerToAPress(t *testing.T) {
@@ -42,7 +43,7 @@ func TestAPILogTabsAnswerToAPress(t *testing.T) {
 			view := strings.Split(seen(m), "\n")
 			r, ok := m.sh.Regions().Find(id)
 			require.True(t, ok, "no %s at %v\n%s", id, size, seen(m))
-			assert.Equal(t, apiLogTabs[i], ansi.Cut(view[r.Y], r.X, r.X+r.W))
+			assert.Contains(t, []string{apiLogTabs[i], apiLogShortTabs[i]}, strings.TrimSpace(ansi.Cut(view[r.Y], r.X, r.X+r.W)))
 			m = clickID(t, m, id)
 			assert.Equal(t, i, m.apiLogTab)
 		}
@@ -168,7 +169,7 @@ func TestAPILogRenderingSanitizesTerminalControls(t *testing.T) {
 }
 
 func TestAPILogDetailHeaderShowsTabStrip(t *testing.T) {
-	header := ansi.Strip(apiLogDetailHeader(sampleEntry(), 0, 80))
+	header := ansi.Strip(apiLogDetailHeader(sampleEntry(), 0, 80, 40))
 	for _, want := range apiLogTabs {
 		if !strings.Contains(header, want) {
 			t.Fatalf("detail header should list sub-section tab %q:\n%s", want, header)
@@ -571,7 +572,7 @@ func TestElideULIDsLeavesLongerRunsAlone(t *testing.T) {
 
 func TestAPILogInactiveTabsAreMuted(t *testing.T) {
 	strip := apiLogTabStrip(0, 120)
-	want := lipgloss.NewStyle().Foreground(style.Muted).Render(apiLogTabs[1])
+	want := widget.Tab(apiLogTabs[1], false)
 	if !strings.Contains(strip, want) {
 		t.Errorf("inactive tab %q is not rendered in style.Muted: %q", apiLogTabs[1], strip)
 	}
