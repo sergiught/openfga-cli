@@ -272,7 +272,7 @@ func TestModelPickerShowsWhenEachWasWritten(t *testing.T) {
 		if size[0] < 100 {
 			continue
 		}
-		for _, want := range []string{localStamp(written(1)) + " · latest · schema 1.1", localStamp(written(0)) + " · open · schema 1.1"} {
+		for _, want := range []string{"latest · " + localStamp(written(1)) + " · schema 1.1", "open · " + localStamp(written(0)) + " · schema 1.1"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("want %q:\n%s", want, got)
 			}
@@ -286,6 +286,20 @@ func TestModelPickerShowsWhenEachWasWritten(t *testing.T) {
 		m = openPicker(t, m)
 		if got := plainView(m.(Model)); !strings.Contains(got, "the newest 100") || len(m.(Model).models) != 100 {
 			t.Errorf("%v: %d versions listed:\n%s", size, len(m.(Model).models), got)
+		}
+	}
+}
+
+func TestModelPickerKeepsTheMarksWhenNarrow(t *testing.T) {
+	s := &versionStore{ids: []string{newModelID, oldModelID}}
+	for _, open := range []struct{ id, marks string }{{newModelID, "latest · open · "}, {oldModelID, "open · "}} {
+		m, _ := modelChoice(t, s, open.id).Update(tea.WindowSizeMsg{Width: 40, Height: 10})
+		m = openPicker(t, m)
+		if open.id == oldModelID {
+			m = pump(t, m, key("down"))
+		}
+		if got := plainView(m.(Model)); !strings.Contains(got, open.marks) {
+			t.Errorf("want %q whole:\n%s", open.marks, got)
 		}
 	}
 }

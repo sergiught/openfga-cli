@@ -1608,16 +1608,17 @@ func (m *Model) populateTuples() {
 func (m *Model) populateModels() {
 	items := make([]uilist.Item, len(m.models))
 	for i, md := range m.models {
+		// The marks first: a narrow dialog cuts the row from the right.
 		var parts []string
-		// A version's ID is a ULID, so it holds the time it was written.
-		if u, err := ulid.ParseStrict(md.ID); err == nil {
-			parts = append(parts, localStamp(u.Timestamp()))
-		}
 		if i == 0 {
 			parts = append(parts, "latest")
 		}
 		if md.ID == m.modelID {
 			parts = append(parts, "open")
+		}
+		// A version's ID is a ULID, so it holds the time it was written.
+		if u, err := ulid.ParseStrict(md.ID); err == nil {
+			parts = append(parts, localStamp(u.Timestamp()))
 		}
 		// The schema last: it is what a narrow dialog can best do without.
 		desc := strings.Join(append(parts, "schema "+safeText(md.SchemaVersion)), " · ")
