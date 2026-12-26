@@ -224,17 +224,29 @@ func (m Model) otherTupleRows(key openfga.TupleKey, w int) []string {
 }
 
 // relationNote is a sentence on key's relation that ends in rels, over as many
-// lines as it takes. A relation the user holds by a tuple of its own selects it.
+// lines of w cells as it takes. A relation the user holds by a tuple of its own
+// selects it: the names are broken into lines first, so that each piece can be
+// pressed.
 func (m Model) relationNote(key openfga.TupleKey, says string, rels []string, w int) []string {
 	if len(rels) == 0 {
 		return nil
 	}
-	names := make([]string, len(rels))
+	lines := strings.Split(style.WrapID(viz.Fg(style.TupleRelation, safeText(key.Relation))+viz.Fg(style.Faintc, " "+says), w), "\n")
 	for i, r := range rels {
-		names[i] = m.tupleLink(openfga.TupleKey{User: key.User, Relation: r, Object: key.Object}, viz.Fg(style.TupleRelation, safeText(r)))
+		pieces := strings.Split(style.WrapID(safeText(r), w-1), "\n")
+		for j, piece := range pieces {
+			word := m.tupleLink(openfga.TupleKey{User: key.User, Relation: r, Object: key.Object}, viz.Fg(style.TupleRelation, piece))
+			if j == len(pieces)-1 && i < len(rels)-1 {
+				word += viz.Fg(style.Faintc, ",")
+			}
+			if last := len(lines) - 1; j == 0 && lipgloss.Width(lines[last])+1+lipgloss.Width(word) <= w {
+				lines[last] += " " + word
+			} else {
+				lines = append(lines, word)
+			}
+		}
 	}
-	note := viz.Fg(style.TupleRelation, safeText(key.Relation)) + viz.Fg(style.Faintc, " "+says+" ") + strings.Join(names, viz.Fg(style.Faintc, ", "))
-	return strings.Split(style.WrapID(note, w), "\n")
+	return lines
 }
 
 // relTrail joins relations with arrows, the i-th in at(i).

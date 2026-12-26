@@ -18,6 +18,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/configtest"
@@ -202,6 +203,48 @@ func TestTheDetailsNameEveryRelationThatFollows(t *testing.T) {
 	body := detailText(m)
 	for _, name := range names {
 		assert.Contains(t, body, name)
+	}
+}
+
+// A name is one press wherever its line ends, also one with hyphens, which text
+// may wrap after, and one that is wider than the panel.
+func TestEveryRelationThatFollowsCanBePressed(t *testing.T) {
+	tuples := []openfga.Tuple{{Key: openfga.TupleKey{User: "user:anne", Relation: "writer", Object: "repo:1"}}}
+	dsl, names := "type repo\n  relations\n    define writer: [user]\n", []string{}
+	for i := range 9 {
+		names = append(names, "can-do-"+strings.Repeat("a-", i)+"thing-"+strconv.Itoa(10+i))
+	}
+	names = append(names, strings.Repeat("very_", 9)+"long")
+	for _, name := range names {
+		dsl += "    define " + name + ": [user] or writer\n"
+		tuples = append(tuples, openfga.Tuple{Key: openfga.TupleKey{User: "user:anne", Relation: name, Object: "repo:1"}})
+	}
+	fresh := func() Model {
+		m := tuplesModel(t, &objectStub{}, 150, 60, tuples...)
+		m.graph = *dslGraph(t, dsl)
+		return m
+	}
+	m := fresh()
+	require.Greater(t, len(names[9]), m.kvWidth())
+
+	lines := strings.Split(seen(m), "\n")
+	top := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "also means") })
+	require.Positive(t, top)
+	for i, name := range names {
+		end := name
+		if i == 9 {
+			end = "_long"
+		}
+		pressed := false
+		for y := top; y < len(lines); y++ {
+			if at := strings.LastIndex(lines[y], end); at >= 0 {
+				got := clickAt(fresh(), ansi.StringWidth(lines[y][:at+len(end)])-1, y)
+				row, _ := got.tuplesList.Selected()
+				assert.Equal(t, name, got.tuples[row.Index].Key.Relation)
+				pressed = true
+			}
+		}
+		assert.True(t, pressed, "%s is not whole on one line", name)
 	}
 }
 
