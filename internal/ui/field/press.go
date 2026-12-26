@@ -136,11 +136,11 @@ func (f *Field) tookType(s string) {
 
 // replaceTaken drops a type that was put in when a type of its own is typed or
 // pasted after it: "organization:user:beth" names nothing. before is what the
-// input held ahead of this change.
-func (f *Field) replaceTaken(before string) {
+// input held ahead of this change, and msg is what made it.
+func (f *Field) replaceTaken(before string, msg tea.Msg) {
 	v := f.in.Value()
-	// Put in by a key: one change brought the whole of a candidate.
-	if len(v)-len(before) > 1 && slices.Contains(f.suggest, v) {
+	// Completed by key: a key that types nothing brought the rest of a candidate.
+	if k, ok := msg.(tea.KeyPressMsg); ok && k.Text == "" && len(v) > len(before) && slices.Contains(f.suggest, v) {
 		f.tookType(v)
 		return
 	}

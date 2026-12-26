@@ -102,3 +102,13 @@ func TestALoadedValueHoldsNoTakenType(t *testing.T) {
 	f.Reset()
 	assert.Empty(t, f.fields[0].taken)
 }
+
+// A type completed by key is taken too when only its ":" was missing.
+func TestATypeCompletedByOneLetterIsTaken(t *testing.T) {
+	f := named(NewSuggested("User", ""), New("Other", ""))
+	f.SetSuggestions(0, []string{"organization:", "user:"})
+	for _, k := range []string{"u", "s", "e", "r", "right", "g", "r", "o", "u", "p", ":", "x"} {
+		f.Update(key(k))
+	}
+	assert.Equal(t, "group:x", f.Values()[0])
+}

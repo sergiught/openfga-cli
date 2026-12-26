@@ -888,7 +888,7 @@ func (f *Form) Update(msg tea.Msg) tea.Cmd {
 	typed := fl.in.Value()
 	cmd := fl.update(msg)
 	if fl.kind == kindText {
-		fl.replaceTaken(typed)
+		fl.replaceTaken(typed, msg)
 	}
 	if fl.err != "" && fl.value() != before {
 		fl.err = "" // an error shows after leaving a field or on submit, never while typing
