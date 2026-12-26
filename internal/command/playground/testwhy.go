@@ -16,7 +16,12 @@ import (
 // above the reason the engine gives.
 func whyFailed(a modeltest.AssertionResult) string {
 	var buf bytes.Buffer
-	modeltest.RenderExplain(&buf, a)
+	modeltest.RenderExplainMarked(&buf, a, func(result bool) string {
+		if result {
+			return style.Success.Render(saidAs(result))
+		}
+		return style.Failure.Render(saidAs(result))
+	})
 	// The first line says both answers as Go prints them.
 	_, reason, _ := strings.Cut(buf.String(), "\n")
 	out := "expected " + style.Success.Render(saidAs(a.Expected)) + ", got " + style.Failure.Render(saidAs(a.Got))

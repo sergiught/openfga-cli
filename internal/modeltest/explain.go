@@ -221,6 +221,12 @@ func findRelationNode(t *fga.TypeNode, name string) *fga.Relation {
 // just the granting path when it unexpectedly came back true. For
 // list_objects/list_users it renders ar.Explain.SetDiff.
 func RenderExplain(w io.Writer, ar AssertionResult) {
+	RenderExplainMarked(w, ar, resultMarker)
+}
+
+// RenderExplainMarked is RenderExplain with the tag of each node of a check's
+// tree said by mark.
+func RenderExplainMarked(w io.Writer, ar AssertionResult, mark func(bool) string) {
 	_, _ = fmt.Fprintf(w, "expected: %s    got: %s\n", style.Success.Render(formatExpectedGot(ar.Expected)), style.Failure.Render(formatExpectedGot(ar.Got)))
 
 	if ar.Explain == nil {
@@ -234,11 +240,11 @@ func RenderExplain(w io.Writer, ar AssertionResult) {
 		}
 		if ar.Explain.Verdict {
 			// Unexpected true: show only the path that granted it.
-			renderExplainTree(w, flooredRoot(grantingPathNode(ar.Explain.Tree), ar.Explain.Verdict), "", "")
+			renderExplainTree(w, flooredRoot(grantingPathNode(ar.Explain.Tree), ar.Explain.Verdict), "", "", mark)
 			return
 		}
 		// Unexpected false: show every dead-ended branch, then the suggestion.
-		renderExplainTree(w, flooredRoot(ar.Explain.Tree, ar.Explain.Verdict), "", "")
+		renderExplainTree(w, flooredRoot(ar.Explain.Tree, ar.Explain.Verdict), "", "", mark)
 		if ar.Explain.NearestMiss != "" {
 			_, _ = fmt.Fprintf(w, "nearest miss: %s\n", style.SanitizeTerminal(ar.Explain.NearestMiss))
 		}
@@ -267,8 +273,8 @@ func joinSafe(values []string) string {
 // renderExplainTree writes n and its children as an indented ASCII tree,
 // prefix being the accumulated indentation and connector the "├─ "/"└─ "/""
 // glyph that leads into n.
-func renderExplainTree(w io.Writer, n *ExplainNode, prefix, connector string) {
-	_, _ = fmt.Fprintf(w, "%s%s%s [%s]", style.Faint.Render(prefix), style.Faint.Render(connector), style.SanitizeTerminal(n.Label), resultMarker(n.Result))
+func renderExplainTree(w io.Writer, n *ExplainNode, prefix, connector string, mark func(bool) string) {
+	_, _ = fmt.Fprintf(w, "%s%s%s [%s]", style.Faint.Render(prefix), style.Faint.Render(connector), style.SanitizeTerminal(n.Label), mark(n.Result))
 	if n.Reason != "" {
 		_, _ = fmt.Fprintf(w, "%s", style.Faint.Render(fmt.Sprintf(" — %s", n.Reason)))
 	}
@@ -285,7 +291,7 @@ func renderExplainTree(w io.Writer, n *ExplainNode, prefix, connector string) {
 		if i == len(n.Children)-1 {
 			conn = "└─ "
 		}
-		renderExplainTree(w, c, childPrefix, conn)
+		renderExplainTree(w, c, childPrefix, conn, mark)
 	}
 }
 
