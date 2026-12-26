@@ -364,8 +364,15 @@ func TestResultsAreNotTakenForAnotherModel(t *testing.T) {
 	m = ran(t, m, key("t"))
 
 	m.modelDSL = strings.Replace(model, "viewer: owner", "viewer: [user]", 1)
-	if view := seen(m); !strings.Contains(view, "with an earlier model, t runs them again") || strings.Contains(view, "open store's model") {
+	if view := seen(m); !strings.Contains(view, "with another model, t runs them again") || strings.Contains(view, "open store's model") {
 		t.Fatalf("results of the model before should say so:\n%s", view)
+	}
+
+	// At 40 columns the key and what it does are still both there.
+	narrow := sized(t, m, 40, 30)
+	narrow.panelFocus = false
+	if view := strings.Join(strings.Fields(seen(narrow)), " "); !strings.Contains(view, "with another model, t runs them") || !strings.Contains(view, "again") {
+		t.Fatalf("the note is cut at 40 columns:\n%s", seen(narrow))
 	}
 
 	m.selectStore(openfga.Store{ID: "s2", Name: "other"})

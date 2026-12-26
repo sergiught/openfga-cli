@@ -341,7 +341,7 @@ func (m Model) testModelNote() string {
 	case ran == "":
 		return "with the model the files name"
 	case open != "" && ran != open:
-		return "with an earlier model, t runs them again"
+		return "with another model, t runs them again"
 	}
 	return "with the open store's model"
 }
@@ -729,7 +729,9 @@ func (m Model) wbTreeLines(byStem map[string][]modeltest.TestResult, nodes []wbN
 func (m Model) wbTreeRows(byStem map[string][]modeltest.TestResult, nodes []wbNode, paneW int) (lines []string, selLine int, nodeIdx []int) {
 	lines = []string{m.wbSummaryLine(paneW)}
 	if note := m.testModelNote(); note != "" {
-		lines = append(lines, style.Faint.Render(ansi.Truncate(note, max(paneW, 0), "…")))
+		for _, l := range strings.Split(ansi.Wordwrap(note, max(paneW, 1), ""), "\n") {
+			lines = append(lines, style.Faint.Render(l))
+		}
 	}
 	lines = append(lines, "", style.Faint.Render(safeText(wbTestsDir(m.wb.workspace))+"/"))
 	nodeIdx = slices.Repeat([]int{-1}, len(lines))
