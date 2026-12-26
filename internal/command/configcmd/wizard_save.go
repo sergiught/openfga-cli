@@ -106,8 +106,14 @@ func (m *wizardModel) refusalBody(cw, rows int) string {
 	head := style.Failure.Render("✗ Not saved")
 	refused, ok := m.spareable()
 	if !ok {
-		reason := ansi.Wrap(style.SanitizeTerminal(m.saveErr.Error()), cw, "")
-		return clampRows(head+"\n"+text.Render(reason), rows)
+		// The heading already says that saving is what failed.
+		reason := strings.TrimPrefix(style.SanitizeTerminal(m.saveErr.Error()), "save config: ")
+		lines := strings.Split(ansi.Wrap(reason, cw, ""), "\n")
+		if keep := max(rows-1, 1); len(lines) > keep {
+			lines = lines[:keep]
+			lines[keep-1] = ansi.Truncate(strings.TrimRight(lines[keep-1], " "), cw-1, "") + "…"
+		}
+		return head + "\n" + text.Render(strings.Join(lines, "\n"))
 	}
 	words := secretWords[refused.Field]
 	why := "The OS keyring did not take the " + words.name + "."

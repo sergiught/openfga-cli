@@ -1,6 +1,7 @@
 package configcmd
 
 import (
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -186,5 +187,18 @@ func TestWizardButtonsStayOnOneRow(t *testing.T) {
 		if len(rows) != 1 {
 			t.Errorf("%dx%d: the buttons move: %v", sz[0], sz[1], rows)
 		}
+	}
+}
+
+func TestWizardCutsALongFailureWithAnEllipsis(t *testing.T) {
+	m, _ := typedSecret(t, nil)
+	m.save = func(wizardValues) error {
+		return errors.New("save config: write config file: " + strings.Repeat("the disk said no; ", 30))
+	}
+	m.Update(tea.WindowSizeMsg{Width: 44, Height: 16})
+	m.Update(key("enter"))
+	view := drawn(m)
+	if strings.Contains(view, "save config") || !strings.Contains(view, "…") || !strings.Contains(view, "write config file") {
+		t.Fatalf("cut badly:\n%s", view)
 	}
 }
