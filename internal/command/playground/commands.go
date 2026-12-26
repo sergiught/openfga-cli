@@ -666,7 +666,7 @@ func changeAssertionCmd(ctx context.Context, cl *openfga.Client, origin mutation
 
 var (
 	errEditGone   = errors.New("this assertion was changed or deleted on the server; nothing saved.")
-	errDeleteGone = errors.New("this assertion was changed or deleted on the server; nothing deleted")
+	errDeleteGone = errors.New("this assertion was changed or deleted on the server; nothing deleted.")
 )
 
 // saveAsNew follows errEditGone where the form is still open.

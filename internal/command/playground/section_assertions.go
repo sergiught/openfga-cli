@@ -213,8 +213,13 @@ func (m *Model) populateAssertions() {
 		if short {
 			verdictCell = sign
 		}
+		// Found by what the tally calls it, too.
+		also := ""
+		if m.verdict(i) == verdictError {
+			also = " could not run"
+		}
 		it := uilist.Item{
-			TitleText: user, Filter: tuple + " " + word + " " + expected, ID: tuple, Index: i,
+			TitleText: user, Filter: tuple + " " + word + " " + expected + also, ID: tuple, Index: i,
 			Cells: []string{viz.Fg(tint, verdictCell), user, relation, object, expected},
 		}
 		// The row under the user: the expectation goes first when it is short,
@@ -381,7 +386,7 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 				}
 				idx := indexAssertion(m.assertions, a)
 				if idx < 0 {
-					m.status = "assertion changed; nothing deleted"
+					m.status = "This assertion changed since you asked; nothing deleted."
 					return m.toasts.Push(toast.Error, m.status)
 				}
 				list := append([]openfga.Assertion{}, m.assertions...)

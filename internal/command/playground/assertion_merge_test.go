@@ -108,7 +108,7 @@ func TestAnAssertionChangedByAColleagueIsNotOverwritten(t *testing.T) {
 			if s.puts() != writes {
 				t.Fatal("written")
 			}
-			if v := plainView(m); !strings.Contains(v, "nothing deleted") || strings.Contains(v, "server error") {
+			if v := plainView(m); !strings.Contains(v, "nothing deleted.") || strings.Contains(v, "server error") {
 				t.Fatalf("not said:\n%s", v)
 			}
 			if u := assertionUsers(m.assertions); u != assertionUsers(then) {
@@ -555,5 +555,19 @@ func TestARunStoppedHalfwayKeepsItsAnswers(t *testing.T) {
 	rows := stripANSIView(m.assertionsList.View())
 	if strings.Count(rows, "passed") != 1 || strings.Count(rows, "not run") != 1 || strings.Count(rows, "error") != 1 {
 		t.Errorf("rows:\n%s", rows)
+	}
+}
+
+func TestFilterByCouldNot(t *testing.T) {
+	configtest.Isolate(t)
+	ok := assertResult{ran: true, expected: true, got: true, pass: true}
+	m := threeAssertions(t, 150, 42)
+	m, _ = send(t, m, assertTestMsg{storeID: m.storeID, modelID: m.assertModelID, gen: m.assertGen,
+		results: []assertResult{ok, {errored: true}, {}}, total: 3, passed: 1})
+	for _, term := range []string{"could not", "error"} {
+		m.assertionsList.Model.SetFilterText(term)
+		if n := len(m.assertionsList.Model.VisibleItems()); n != 1 || selectedIndex(m) != 1 {
+			t.Errorf("/%s leaves %d rows", term, n)
+		}
 	}
 }
