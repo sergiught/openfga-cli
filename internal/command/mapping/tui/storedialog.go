@@ -169,7 +169,12 @@ func (c *storeList) Update(msg tea.Msg) (component, tea.Cmd) {
 	case "enter":
 		if it, ok := c.list.Selected(); ok {
 			if it.ID == typeStoreRow {
-				c.s.post(openMsg{c: newStoreForm(c.s, "")})
+				form := newStoreForm(c.s, "")
+				// An ID that was typed to filter for is not typed again.
+				if id := strings.TrimSpace(c.list.Model.FilterValue()); client.ValidStoreID(id) {
+					form.form.SetValues([]string{id})
+				}
+				c.s.post(openMsg{c: form})
 			} else {
 				c.pick(it.ID, c.names[it.ID])
 			}

@@ -240,3 +240,49 @@ func TestTheTypedIDRowShowsWithoutScrolling(t *testing.T) {
 		t.Fatalf("out of sight:\n%s", view)
 	}
 }
+
+// The typed-ID row stays under a filter, but a store that matches comes first
+// and is what enter takes.
+func TestAFilterPicksAStoreBeforeTheTypedID(t *testing.T) {
+	stores := []Store{{ID: applyStoreID, Name: "acme"}, {ID: otherStoreID, Name: "staging"}}
+	for i := range 5 {
+		stores = append(stores, Store{ID: fmt.Sprintf("01BX5ZZKBKACTAV9WEVGEMM%03d", i), Name: fmt.Sprintf("store-%02d", i)})
+	}
+	for term, want := range map[string]string{
+		"store": stores[2].ID, "st": otherStoreID, "a": applyStoreID, "staging": otherStoreID,
+	} {
+		var picked string
+		opts := storeChoices(&fakeStore{}, nil, stores...)
+		use := opts.UseStore
+		opts.UseStore = func(id string) (*ApplyTarget, string) {
+			picked = id
+			return use(id)
+		}
+		h := loadedWsWith(t, twoRules, opts)
+		h.resize(80, 24)
+		choose(h, "4")
+		h.press("/")
+		h.typeText(term)
+		h.press("enter")
+		h.press("end")
+		if !strings.Contains(plain(h.view()), "Type a store ID") {
+			t.Fatalf("%q: no way to type one:\n%s", term, h.view())
+		}
+		h.press("home", "enter")
+		h.run()
+		if picked != want {
+			t.Errorf("%q: picked %q, want %q\n%s", term, picked, want, h.view())
+		}
+	}
+}
+
+func TestAStoreIDInTheFilterFillsTheForm(t *testing.T) {
+	h := loadedWsWith(t, twoRules, storeChoices(&fakeStore{}, nil, Store{ID: applyStoreID, Name: "acme"}))
+	choose(h, "4")
+	h.press("/")
+	h.typeText(otherStoreID)
+	h.press("enter", "enter")
+	if view := plain(h.view()); !strings.Contains(view, "Store ID") || !strings.Contains(view, otherStoreID) {
+		t.Fatalf("not filled in:\n%s", view)
+	}
+}

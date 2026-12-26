@@ -40,7 +40,7 @@ type Item struct {
 	Index      int
 	Cells      []string // a table's row, one per column
 	Heading    bool     // names the rows under it, and shows with the first
-	Pinned     bool     // no "/" filter takes it away
+	Pinned     bool     // no "/" filter takes it away, and it goes below the matches
 }
 
 // Title implements list.DefaultItem.
@@ -319,18 +319,20 @@ func Matches(term, row string) bool {
 // titles, the text a row draws, instead of on their filter text.
 func filterMarkingTitles(items []Item) list.FilterFunc {
 	return func(term string, targets []string) []list.Rank {
-		ranks := matchWords(term, targets)
-		kept := map[int]bool{}
-		for i, r := range ranks {
-			ranks[i].MatchedIndexes = titleMatches(items[r.Index].TitleText, targets[r.Index], r.MatchedIndexes)
-			kept[r.Index] = true
-		}
-		// Below the matches, so the first of them is still the one selected.
-		for i, it := range items {
-			if it.Pinned && !kept[i] {
-				ranks = append(ranks, list.Rank{Index: i})
+		var ranks, pinned []list.Rank
+		for _, r := range matchWords(term, targets) {
+			if !items[r.Index].Pinned {
+				r.MatchedIndexes = titleMatches(items[r.Index].TitleText, targets[r.Index], r.MatchedIndexes)
+				ranks = append(ranks, r)
 			}
 		}
+		for i, it := range items {
+			if it.Pinned {
+				pinned = append(pinned, list.Rank{Index: i})
+			}
+		}
+		// Below the matches, so the first of them is still the one selected.
+		ranks = append(ranks, pinned...)
 		return ranks
 	}
 }
