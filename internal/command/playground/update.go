@@ -1301,7 +1301,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.status = strings.ReplaceAll(msg.mode, "-", " ") + " failed"
 			}
 			if (parked || m.section != secQuery) && !isConnErr(msg.err) { // no panel is showing the error
-				said := strings.ReplaceAll(msg.mode, "-", " ") + " failed. Queries shows why."
+				where := "Queries"
+				if parked && m.section == secQuery {
+					where = "The " + msg.mode + " tab"
+				}
+				said := strings.ReplaceAll(msg.mode, "-", " ") + " failed. " + where + " shows why."
 				return m, m.toasts.PushKeyed("query-result", toast.Error, said)
 			}
 			return m, nil

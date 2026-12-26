@@ -73,3 +73,12 @@ func TestAQueryThatFailsOutOfSightSaysSo(t *testing.T) {
 
 // spaced is s with every run of blanks as one, for words a chip has wrapped.
 func spaced(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+func TestAFailedQueryOfAnotherModeNamesItsTab(t *testing.T) {
+	m := openStore(t, secQuery)
+	m.queryGen, m.queryPendingGen = 1, 1
+	tm, _ := m.Update(queryResultMsg{storeID: m.storeID, modelID: m.modelID, gen: 1, mode: "list-objects", err: errors.New("boom")})
+	// The chip wraps the sentence in two.
+	assert.Contains(t, plainView(tm.(Model)), "List objects failed. The list-objects")
+	assert.Contains(t, plainView(tm.(Model)), "tab shows why.")
+}
