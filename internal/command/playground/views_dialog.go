@@ -155,6 +155,10 @@ func (m Model) helpRows() (front, global [][2]string) {
 		}
 		front = append(front, [2]string{a.help[0], strings.ReplaceAll(a.help[1], "→", icons.Arrow())})
 	}
+	// A list of next to nothing says where the rest of the keys are.
+	if sidebar && len(front) <= 1 {
+		front = append([][2]string{{"↵", "open the section for its keys"}}, front...)
+	}
 	return front, global
 }
 
