@@ -906,6 +906,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Batch(m.form.Init(), gone)
 			}
 			if m.filterTyping() {
+				if msg.copying && !storeNotFound(msg.err) { // the dialog's words, in a toast
+					return m, tea.Batch(m.toasts.Push(toast.Error, said), gone)
+				}
 				return m, tea.Batch(m.toastErr("assertions", msg.err), gone) // a dialog would take the filter's keys
 			}
 			m.setFormErr(said)
