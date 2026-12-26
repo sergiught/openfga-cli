@@ -44,10 +44,10 @@ func (m Model) enterForm(kind formKind) (tea.Model, tea.Cmd) {
 		m.form = buildWriteAssertionForm(dw, m.graph)
 	case formAddProfile:
 		m.profileAuthMethod = config.AuthNone
-		m.form = buildProfileForm(true, m.profileAuthMethod, dw)
+		m.form = m.newProfileForm(true, m.profileAuthMethod, dw)
 	case formEditProfile:
 		// m.profileAuthMethod is set by the caller from the profile being edited.
-		m.form = buildProfileForm(false, m.profileAuthMethod, dw)
+		m.form = m.newProfileForm(false, m.profileAuthMethod, dw)
 	}
 	m.fitForm()
 	m.refreshFormSuggestions()
@@ -92,7 +92,7 @@ func (m *Model) rebuildProfileForm() tea.Cmd {
 	add := m.formKind == formAddProfile
 	vals, dirty := m.form.Values(), m.form.Dirty()
 	method := m.profileFormMethod()
-	m.form = buildProfileForm(add, method, m.formWidth(m.formKind))
+	m.form = m.newProfileForm(add, method, m.formWidth(m.formKind))
 	m.fitForm()
 	var pre []string
 	idx := 0
@@ -314,7 +314,14 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			prev := existing
 			_, p := profileFromForm(false, vals)
 			prevAuth := existing.ResolvedAuth()
-			p.Auth = editedAuth(prevAuth, p.Auth)
+			// A new server gets nothing of the old one: no secret or other part
+			// of the sign-in, and none of what onNewServer drops.
+			dropped := false
+			if sameServer(p.APIURL, existing.APIURL) {
+				p.Auth = editedAuth(prevAuth, p.Auth)
+			} else {
+				dropped = onNewServer(&existing, &p)
+			}
 			if err := p.Auth.Validate(); err != nil {
 				return resume(err.Error())
 			}
@@ -359,16 +366,22 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.configSaveErrCmd(err)
 			}
 			m.populateProfiles()
+			said := "updated profile " + name
+			if dropped {
+				said += "; the old headers, store and model were not taken to the new server"
+			}
 			// Editing the active profile changes the live connection — reconnect.
 			if name == m.profile {
 				// Hoisted for the same reason as the Profiles-section enter
 				// handler: activateResolved renews reqCtx, and that mutation
 				// must reach the returned model.
-				cmd := m.activateResolved(activeResolved, activeClient, "updated profile "+name)
+				cmd := m.activateResolved(activeResolved, activeClient, said)
+				if dropped {
+					cmd = tea.Batch(cmd, m.toasts.Push(toast.Info, said))
+				}
 				return m, cmd
 			}
-			m.status = "updated profile " + name
-			return m, m.toasts.Push(toast.Success, m.status)
+			return m, m.wbStatus(toast.Success, said)
 		}
 	}
 	return m, cmd

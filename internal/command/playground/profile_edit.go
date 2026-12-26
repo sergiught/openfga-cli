@@ -1,6 +1,13 @@
 package playground
 
-import "github.com/sergiught/openfga-cli/internal/config"
+import (
+	"cmp"
+	"errors"
+	"strings"
+
+	"github.com/sergiught/openfga-cli/internal/config"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
+)
 
 // editedAuth is the sign-in an edit leaves behind. With the method unchanged it
 // is the stored one with only the form's fields replaced, so that what the form
@@ -30,4 +37,55 @@ func editedAuth(prev, form config.Auth) config.Auth {
 		next.PrivateKey = form.PrivateKey
 	}
 	return next
+}
+
+// newProfileForm builds the add or edit profile form, asking for a secret where
+// there is none that the edit could keep.
+func (m Model) newProfileForm(add bool, method string, w int) *field.Form {
+	var stored config.Profile
+	if !add {
+		stored, _ = m.cli.Config.Get(m.profileEditName)
+	}
+	auth := stored.ResolvedAuth()
+	kept, missing := auth.Token, "token required"
+	if method == config.AuthClientCredentials {
+		kept, missing = auth.ClientSecret, "client secret required"
+	}
+	var f *field.Form
+	f = buildProfileForm(add, method, w, func(typed string) error {
+		urlAt := 0
+		if add {
+			urlAt = 1
+		}
+		keeps := !add && kept != "" && method == auth.Method && sameServer(f.Values()[urlAt], stored.APIURL)
+		if typed == "" && !keeps {
+			return errors.New(missing)
+		}
+		return nil
+	})
+	return f
+}
+
+// sameServer reports whether two API URLs name one server. A profile without a
+// URL uses the default one.
+func sameServer(a, b string) bool {
+	trim := func(u string) string {
+		return strings.TrimSuffix(strings.TrimSpace(cmp.Or(u, config.DefaultAPIURL)), "/")
+	}
+	return trim(a) == trim(b)
+}
+
+// onNewServer drops what belongs to the server a profile leaves: its headers,
+// and the store and model unless the form now names others. It reports whether
+// there was anything to drop.
+func onNewServer(stored, form *config.Profile) bool {
+	dropped := len(stored.Headers) > 0
+	stored.Headers = nil
+	if form.StoreID == stored.StoreID {
+		dropped, form.StoreID = dropped || form.StoreID != "", ""
+	}
+	if form.ModelID == stored.ModelID {
+		dropped, form.ModelID = dropped || form.ModelID != "", ""
+	}
+	return dropped
 }

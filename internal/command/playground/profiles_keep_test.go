@@ -4,10 +4,12 @@ import (
 	"context"
 	"io"
 	"reflect"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/log/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/zalando/go-keyring"
@@ -90,5 +92,43 @@ func TestEditingAPrivateKeyProfileKeepsKeyIDAndScopes(t *testing.T) {
 				t.Fatalf("editing lost what the form does not show:\n got %+v\nwant %+v", got, want)
 			}
 		})
+	}
+}
+
+// Moving a profile to another server takes nothing of the old one along.
+func TestEditingTheAPIURLSendsNothingOldToTheNewServer(t *testing.T) {
+	keyring.MockInit()
+	cfg, _ := loadIsolatedConfig(t)
+	old := config.Profile{
+		APIURL: "https://old.example", StoreID: "01OLD", ModelID: "01OLDM", Headers: []string{"X-Key: k"},
+		Auth: config.Auth{Method: config.AuthAPIToken, Token: "old-token"},
+	}
+	cfg.Set("prod", old)
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	m := keepModel(t, cfg, "prod")
+	m, _ = m.Update(key("e"))
+	m = typeInto(m, ".evil") // the form opens on the end of API URL
+	m, _ = m.Update(ctrlS())
+
+	if v := ansi.Strip(m.(Model).View().Content); !strings.Contains(v, "token required") {
+		t.Fatalf("the old token must not follow to a new API URL:\n%s", v)
+	}
+	m, _ = m.Update(key("tab")) // the refused field is focused; type the new one
+	m, _ = m.Update(key("shift+tab"))
+	m = typeInto(m, "new-token")
+	m, _ = m.Update(ctrlS())
+
+	onDisk, _ := config.Load()
+	got, _ := onDisk.Get("prod")
+	if got.APIURL != "https://old.example.evil" {
+		t.Fatalf("not saved: %+v", got)
+	}
+	if got.StoreID != "" || got.ModelID != "" || len(got.Headers) != 0 {
+		t.Fatalf("old store, model or headers went to the new server: %+v", got)
+	}
+	if v := ansi.Strip(m.(Model).View().Content); !strings.Contains(v, "new server") {
+		t.Fatalf("dropping them must be said:\n%s", v)
 	}
 }
