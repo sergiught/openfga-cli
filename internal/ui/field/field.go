@@ -60,6 +60,7 @@ type Field struct {
 	step     int               // kindText: the candidate stepped to in an empty field, from 1
 	below    bool              // kindText: its candidates are listed under it, never inside
 	fill     string            // the start of its completions' region IDs; "" marks none
+	taken    string            // kindText: a type put in whole, until something else is typed over it
 }
 
 // maxTextRunes caps what can be typed or pasted into a single-line field,
@@ -882,7 +883,11 @@ func (f *Form) Update(msg tea.Msg) tea.Cmd {
 	}
 	fl := f.fields[f.focus]
 	before := fl.value()
+	typed := fl.in.Value()
 	cmd := fl.update(msg)
+	if fl.kind == kindText {
+		fl.replaceTaken(typed)
+	}
 	if fl.err != "" && fl.value() != before {
 		fl.err = "" // an error shows after leaving a field or on submit, never while typing
 	}

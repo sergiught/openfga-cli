@@ -1,6 +1,7 @@
 package field
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -123,6 +124,36 @@ func (f *Form) take(s string) {
 	fl.in.SetValue(s)
 	fl.in.CursorEnd()
 	fl.entered, fl.err, f.pinned = true, "", false
+	fl.tookType(s)
+}
+
+// tookType remembers a bare type, such as "user:", that was put in whole.
+func (f *Field) tookType(s string) {
+	if strings.HasSuffix(s, ":") {
+		f.taken = s
+	}
+}
+
+// replaceTaken drops a type that was put in when a type of its own is typed or
+// pasted after it: "organization:user:beth" names nothing. before is what the
+// input held ahead of this change.
+func (f *Field) replaceTaken(before string) {
+	v := f.in.Value()
+	// Put in by a key: one change brought the whole of a candidate.
+	if len(v)-len(before) > 1 && slices.Contains(f.suggest, v) {
+		f.tookType(v)
+		return
+	}
+	rest, ok := strings.CutPrefix(v, f.taken)
+	if f.taken == "" || !ok {
+		f.taken = ""
+		return
+	}
+	if typ, _, found := strings.Cut(rest, ":"); found && typ != "" && !strings.ContainsAny(typ, "# ") {
+		f.taken = ""
+		f.in.SetValue(rest)
+		f.in.CursorEnd()
+	}
 }
 
 // ghostAt reports whether cell col of the focused input is on the completion
