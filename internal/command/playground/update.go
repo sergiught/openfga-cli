@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/oklog/ulid/v2"
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/sergiught/openfga-cli/internal/dsl"
 	"github.com/sergiught/openfga-cli/internal/fga"
@@ -422,11 +423,20 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.dropPath()
 			m.cancelWhy()
 		}
+		// A reload that moved on says so: the ID in the header is easy to miss.
+		if msg.gen == m.modelReloadGen && msg.latest && m.modelID != "" && msg.modelID != m.modelID {
+			note := "Opened a newer model version."
+			if u, err := ulid.ParseStrict(msg.modelID); err == nil {
+				note = "Opened a newer model version, written " + localStamp(u.Timestamp()) + "."
+			}
+			reload = tea.Batch(reload, m.toasts.Push(toast.Info, note))
+		}
 		m.modelID = msg.modelID
 		// ReadLatest flags it directly; a picked model is latest only if it is
 		// the newest in the (already loaded) models list.
 		m.modelIsLatest = msg.latest || (!msg.older && len(m.models) > 0 && msg.modelID == m.models[0].ID)
 		m.modelIsOlder = msg.older
+		m.modelFollows = m.modelIsLatest
 		m.graph = msg.graph
 		m.modelDSL = msg.dsl
 		m.modelLoaded = true
@@ -511,6 +521,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.heard(nil)
 		// Known now, whether or not the reload below gets through.
 		m.modelIsLatest, m.modelIsOlder = false, true
+		m.modelFollows = true // to the version just written
 		if msg.optimized == 0 && m.editor.Revision() == m.editorApplyRev {
 			m.editorOpen = false // else something was typed since, and was not sent
 		}

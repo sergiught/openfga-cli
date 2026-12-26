@@ -309,8 +309,13 @@ type Model struct {
 	modelID       string
 	modelIsLatest bool // current model is the store's newest
 	modelIsOlder  bool // the store named a newer one when it was loaded
-	profile       string
-	apiURL        string
+	// modelFollows is whether the version on screen was the latest when it was
+	// loaded, so a reload moves on to a newer one. A list read since then does
+	// not change it: seeing a newer version is not choosing the old one.
+	modelFollows   bool
+	modelReloadGen int // the modelGen of the last reload asked for
+	profile        string
+	apiURL         string
 
 	section    section
 	focus      shell.Focus  // FocusSidebar (tab selection) or FocusPanel (right pane)
@@ -2349,7 +2354,7 @@ func (m *Model) activateResolved(r config.Resolved, cl *openfga.Client, status s
 	m.storeName = ""
 	m.applySandboxWorkspace()
 	m.modelID = r.ModelID
-	m.modelIsLatest, m.modelIsOlder = false, false
+	m.modelIsLatest, m.modelIsOlder, m.modelFollows = false, false, false
 	m.stores, m.storesLoaded = nil, false
 	m.dropOverviews()
 	m.dropObjectTuples()

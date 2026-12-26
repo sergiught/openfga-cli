@@ -89,6 +89,13 @@ func modelChoice(t *testing.T, s *versionStore, open string) tea.Model {
 	return mm
 }
 
+// pressReload presses r and waits for the model.
+func pressReload(t *testing.T, m tea.Model) tea.Model {
+	t.Helper()
+	was := m.(Model).modelGen
+	return pumpUntil(t, m, "the reload", func(m Model) bool { return m.modelGen > was && !m.sectionLoading(secModel) }, key("r"))
+}
+
 // openPicker presses m and waits for the list of versions.
 func openPicker(t *testing.T, m tea.Model) tea.Model {
 	t.Helper()
@@ -98,25 +105,56 @@ func openPicker(t *testing.T, m tea.Model) tea.Model {
 
 func TestReloadKeepsTheChosenVersion(t *testing.T) {
 	s := &versionStore{ids: []string{newModelID, oldModelID}}
-	m := modelChoice(t, s, oldModelID)
-	was := m.(Model).modelGen
-	m = pumpUntil(t, m, "the reload", func(m Model) bool { return m.modelGen > was && !m.sectionLoading(secModel) }, key("r"))
+	m := pressReload(t, modelChoice(t, s, oldModelID))
 	got := plainView(m.(Model))
 	if !strings.Contains(got, oldModelID+" (not latest)") || !strings.Contains(got, "type_01jf") {
 		t.Errorf("r left the chosen version:\n%s", got)
 	}
+	if strings.Contains(got, "Opened a newer") {
+		t.Errorf("nothing was opened:\n%s", got)
+	}
+}
+
+// The latest version is saved in the profile like any other, and saved it is
+// still followed.
+func TestReloadFollowsTheLatest(t *testing.T) {
+	s := &versionStore{ids: []string{oldModelID}}
+	m := modelChoice(t, s, oldModelID)
+	mm := m.(Model)
+	mm.cli.Config.Set(mm.profile, config.Profile{APIURL: "http://saved.example", StoreID: "store-1", ModelID: oldModelID})
+
+	m = pressReload(t, m)
+	if got := plainView(m.(Model)); strings.Contains(got, "Opened a newer") || strings.Contains(got, "not latest") {
+		t.Errorf("nothing newer was written:\n%s", got)
+	}
+
+	// Seeing the newer one in the picker and leaving it is not choosing the old.
+	s.set("", newModelID, oldModelID)
+	m = pump(t, openPicker(t, m), key("esc"))
+	m = pressReload(t, m)
+	written := localStamp(ulid.MustParseStrict(newModelID).Timestamp())
+	got := plainView(m.(Model))
+	for _, want := range []string{newModelID, "type_01jg", "Opened a newer model version, written", written} {
+		if !strings.Contains(got, want) {
+			t.Errorf("want %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "not latest") {
+		t.Errorf("the newest is open:\n%s", got)
+	}
+	if p, _ := mm.cli.Config.Get(mm.profile); p.ModelID != newModelID {
+		t.Errorf("the profile holds %q", p.ModelID)
+	}
 }
 
 // The list on hand was read before the newer version was written, so it must
-// not outvote what the reload was told.
-func TestReloadSaysAVersionIsNoLongerLatest(t *testing.T) {
+// not outvote what the load of the picked one was told.
+func TestPickingSaysAVersionIsNoLongerLatest(t *testing.T) {
 	s := &versionStore{ids: []string{oldModelID}}
-	m := modelChoice(t, s, oldModelID)
-	m = openPicker(t, m)
-	m = pump(t, m, key("esc"))
+	m := openPicker(t, modelChoice(t, s, oldModelID))
 	s.set("", newModelID, oldModelID)
 	was := m.(Model).modelGen
-	m = pumpUntil(t, m, "the reload", func(m Model) bool { return m.modelGen > was && !m.sectionLoading(secModel) }, key("r"))
+	m = pumpUntil(t, m, "the pick", func(m Model) bool { return m.modelGen > was && !m.sectionLoading(secModel) }, key("enter"))
 	if got := plainView(m.(Model)); !strings.Contains(got, oldModelID+" (not latest)") {
 		t.Errorf("the top bar should say a newer version exists:\n%s", got)
 	}
