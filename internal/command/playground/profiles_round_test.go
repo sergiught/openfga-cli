@@ -193,7 +193,7 @@ func TestASecondSaveReplacesOnlyWhatWasChangedHere(t *testing.T) {
 	m, _ = m.Update(key("enter")) // closes the message
 	m, _ = m.Update(ctrlS())
 	p := onDisk(t)
-	if p.ModelID != "01NEW" || p.StoreID != "THEIRSTORE" || p.Auth.ClientID != "new-client" || p.Auth.TokenURL != "https://new.example/t" {
+	if p.ModelID != "01NEW" || p.StoreID != "" || p.Auth.ClientID != "new-client" || p.Auth.TokenURL != "https://new.example/t" {
 		t.Fatalf("their values did not survive: %+v\n%s", p, ansi.Strip(m.(Model).View().Content))
 	}
 }
@@ -244,5 +244,23 @@ func TestMovingTheTokenURLDoesNotTakeTheKeyringKeyAlong(t *testing.T) {
 	}
 	if got := onDisk(t).Auth.TokenURL; got != a.TokenURL {
 		t.Fatalf("saved all the same: %q", got)
+	}
+}
+
+// A model id means nothing without its store.
+func TestASecondSaveKeepsTheStoreAndModelTogether(t *testing.T) {
+	cfg := savedProfile(t, config.Profile{APIURL: "https://prod.example", StoreID: "01STORE", ModelID: "01OLD"})
+	m := keepModel(t, cfg, "prod")
+	otherProgram(t, theirProd(func(p *config.Profile) { p.StoreID = "THEIRSTORE" }))
+	m = retype(m, 2, "01NEW")
+	m, _ = m.Update(ctrlS())
+
+	if msg := m.(Model).formErr; !strings.Contains(msg, "Store ID was changed by another program to THEIRSTORE") {
+		t.Fatalf("want the store named: %q", msg)
+	}
+	m, _ = m.Update(key("enter"))
+	m.Update(ctrlS())
+	if p := onDisk(t); p.StoreID != "01STORE" || p.ModelID != "01NEW" {
+		t.Fatalf("a model under another store: %+v", p)
 	}
 }

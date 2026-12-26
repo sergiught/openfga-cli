@@ -240,7 +240,7 @@ func TestTheProfileFormWorksOnAConfigChangedElsewhere(t *testing.T) {
 	next, _ = next.Update(ctrlS())
 	onDisk, _ := config.Load()
 	p, _ := onDisk.Get("prod")
-	if _, ok := onDisk.Get("staging"); !ok || p.ModelID != "01NEW" || p.StoreID != "01STORE" {
+	if _, ok := onDisk.Get("staging"); !ok || p.ModelID != "01NEW" || p.StoreID != "" {
 		t.Fatalf("second save: %+v, %v\n%s", p, onDisk.ProfileNames(), ansi.Strip(next.(Model).View().Content))
 	}
 }

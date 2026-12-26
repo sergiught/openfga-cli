@@ -181,10 +181,12 @@ func (m *Model) rebaseProfileForm(current config.Profile) {
 		method = typed["method"]
 	}
 	keys := profileFieldKeys(false, method)
+	// A model id means nothing without its store, so the two go together.
+	pair := mine("store_id") || mine("model_id")
 	next := map[string]string{}
 	for _, key := range keys {
 		next[key] = now[key]
-		if mine(key) {
+		if mine(key) || pair && (key == "store_id" || key == "model_id") {
 			next[key] = typed[key]
 		}
 	}
@@ -211,7 +213,7 @@ func (m *Model) rebaseProfileForm(current config.Profile) {
 			continue
 		}
 		label := profileLabels[key]
-		if !mine(key) || typed[key] == now[key] {
+		if next[key] == now[key] {
 			theirs = append(theirs, label)
 			continue
 		}
