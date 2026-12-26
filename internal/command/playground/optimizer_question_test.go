@@ -1,10 +1,12 @@
 package playground
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/sergiught/go-openfga/openfga"
 )
 
 // ctrl+c over the Write dialog asks in front of it: what is read is what the
@@ -34,6 +36,57 @@ func TestOptimizer_QuitQuestionCoversTheWriteDialog(t *testing.T) {
 		_, cmd := asked.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 		if cmd == nil {
 			t.Errorf("%v: a press on Quit did nothing", size)
+		}
+	}
+}
+
+// A palette row that does more than change section asks before it does any of
+// it: Cancel leaves all as it was, Discard lands where the row said.
+func TestOptimizer_PaletteRowsAskBeforeActing(t *testing.T) {
+	t.Parallel()
+	accepted := func(t *testing.T) Model {
+		m := review(t, referenceDSL(t)).(Model)
+		m = feed(t, m, key("a"))
+		m.tuples = []openfga.Tuple{{Key: openfga.TupleKey{User: "user:anne", Relation: "owner", Object: "document:1"}}}
+		return m
+	}
+	rows := map[string]func(Model) []paletteCmd{
+		"Run a check":    (Model).paletteCommands,
+		"List objects":   (Model).paletteCommands,
+		"List users":     (Model).paletteCommands,
+		"List relations": (Model).paletteCommands,
+		"user:anne":      (Model).tupleCommands,
+	}
+	for title, cmds := range rows {
+		m := accepted(t)
+		var row paletteCmd
+		for _, c := range cmds(m) {
+			if strings.HasPrefix(c.title, title) {
+				row = c
+			}
+		}
+		if row.run == nil {
+			t.Fatalf("no palette row %q", title)
+		}
+		m.tuplesList.Model.SetFilterText("zzz")
+		nm, _ := row.run(m)
+		asked := nm.(Model)
+		if asked.confirm == nil || asked.editing || !asked.tuplesList.FilterApplied() {
+			t.Errorf("%s: acted before the answer: confirm=%v editing=%v", title, asked.confirm != nil, asked.editing)
+			continue
+		}
+		no := feed(t, asked, key("n"))
+		if no.section != secModel || no.editing || no.opt.view != optReview || !no.tuplesList.FilterApplied() {
+			t.Errorf("%s: Cancel left section=%v editing=%v view=%v", title, no.section, no.editing, no.opt.view)
+		}
+		yes := feed(t, asked, key("y"))
+		switch {
+		case title == "user:anne":
+			if yes.section != secTuples || yes.tuplesList.FilterApplied() {
+				t.Errorf("%s: Discard landed in %v", title, yes.section)
+			}
+		case yes.section != secQuery || !yes.editing || yes.qmode != slices.Index([]string{"Run a check", "List objects", "List users", "List relations"}, title):
+			t.Errorf("%s: Discard landed in %v editing=%v mode=%d", title, yes.section, yes.editing, yes.qmode)
 		}
 	}
 }

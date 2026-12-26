@@ -452,17 +452,25 @@ func (m Model) tupleCommands() []paletteCmd {
 			group: tupleGroup,
 			title: safeText(t.Key.User) + " " + safeText(t.Key.Relation) + " " + safeText(t.Key.Object),
 			words: safeText(key), id: "tuple:" + key,
-			run: func(m Model) (tea.Model, tea.Cmd) {
-				nm, cmd := inSection(m, secTuples, "")
-				if mm, ok := nm.(Model); ok {
-					mm.tuplesList.ResetFilter()
-					mm.tuplesList.SelectID(key)
-				}
-				return nm, cmd
-			},
+			run: showTuple(key),
 		})
 	}
 	return cmds
+}
+
+// showTuple selects the tuple key in Tuples.
+func showTuple(key string) func(Model) (tea.Model, tea.Cmd) {
+	return func(m Model) (tea.Model, tea.Cmd) {
+		if m.unwritten() > 0 { // ask before the list's filter is touched
+			return m.leaving(showTuple(key))
+		}
+		nm, cmd := inSection(m, secTuples, "")
+		if mm, ok := nm.(Model); ok {
+			mm.tuplesList.ResetFilter()
+			mm.tuplesList.SelectID(key)
+		}
+		return nm, cmd
+	}
 }
 
 // shortStoreID is the last few characters of a store ID, enough to tell two

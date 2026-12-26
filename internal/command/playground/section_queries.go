@@ -418,6 +418,9 @@ func (m Model) runRow() string {
 // runMode opens the form of queryModes[mode] for typing.
 func runMode(mode int) func(Model) (tea.Model, tea.Cmd) {
 	return func(m Model) (tea.Model, tea.Cmd) {
+		if m.unwritten() > 0 { // ask before any of it: Cancel must leave all as it was
+			return m.leaving(runMode(mode))
+		}
 		nm, cmd := inSection(m, secQuery, "")
 		mm, ok := nm.(Model)
 		if !ok {
