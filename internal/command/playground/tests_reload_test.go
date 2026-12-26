@@ -286,9 +286,9 @@ func TestRunAllIsTheMainButton(t *testing.T) {
 
 func TestCoverageUsesWords(t *testing.T) {
 	cov := &modeltest.Coverage{
-		Types: []modeltest.TypeCov{{Type: "document", Total: 6, Relations: []modeltest.RelCov{{
+		Types: []modeltest.TypeCov{{Type: "document", Total: 7, Relations: []modeltest.RelCov{{
 			Relation: "viewer", Total: 6,
-			Missed: []string{"direct:user", "wildcard:user", "computed:owner", "ttu:parent/viewer", "but-not:banned", "condition:fresh=false"},
+			Missed: []string{"direct:user", "direct:organization", "wildcard:user", "computed:owner", "ttu:parent/viewer", "but-not:banned", "condition:fresh=false"},
 		}}}},
 		Total:       6,
 		Unreachable: []string{"document#ghost"},
@@ -296,7 +296,7 @@ func TestCoverageUsesWords(t *testing.T) {
 	got := strings.Join(strings.Fields(ansi.Strip(renderWorkbenchCoverage(cov, 400))), " ")
 	for _, want := range []string{
 		"Ways to get access that the tests tried",
-		"not tried: given to a user, given to every user, through owner, through viewer from parent, taken away by banned, condition fresh not met",
+		"not tried: given to a user, given to an organization, given to every user, through owner, through viewer from parent, taken away by banned, condition fresh not met",
 		"no way to get: document#ghost",
 	} {
 		if !strings.Contains(got, want) {

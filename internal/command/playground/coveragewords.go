@@ -11,6 +11,10 @@ func wayWords(label string) string {
 	kind, rest, _ := strings.Cut(label, ":")
 	switch kind {
 	case "direct":
+		// "a user", as that u is said "you".
+		if strings.ContainsAny(rest[:min(len(rest), 1)], "aeio") {
+			return "given to an " + rest
+		}
 		return "given to a " + rest
 	case "wildcard":
 		return "given to every " + rest
