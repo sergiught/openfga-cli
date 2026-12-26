@@ -786,7 +786,8 @@ func (l *List) View() string {
 		if it, ok := items[l.offset+n].(Item); ok {
 			l.drawn = append(l.drawn, it)
 		}
-		if l.name != "" {
+		// A heading is no choice, so it takes no press and never lights.
+		if l.name != "" && !heading(items[l.offset+n]) {
 			rows = strings.Split(hit.Mark("row:"+l.name+":"+strconv.Itoa(n), strings.Join(rows, "\n")), "\n")
 		}
 		out = append(out, rows...)
