@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"image/color"
 	"io"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -528,6 +529,15 @@ func (l *List) SettingFilter() bool { return l.Model.SettingFilter() }
 // blankFilter is a filter opened with nothing typed in it yet.
 func (l *List) blankFilter() bool { return l.SettingFilter() && l.Model.FilterValue() == "" }
 
+// lineBreaks is a run of blanks with a line break or a tab in it.
+var lineBreaks = regexp.MustCompile(` *[\r\n\t][ \r\n\t]*`)
+
+// OneLine joins the lines of a pasted text with one space. Spaces at its ends
+// stay, as they part it from what was typed; line breaks there go.
+func OneLine(s string) string {
+	return lineBreaks.ReplaceAllString(strings.Trim(s, "\r\n\t"), " ")
+}
+
 // FilterApplied reports whether an accepted "/" filter is narrowing the rows.
 func (l *List) FilterApplied() bool { return l.Model.FilterState() == list.FilterApplied }
 
@@ -867,7 +877,7 @@ func (l *List) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	// A filter is one line, whatever was copied.
 	if p, ok := msg.(tea.PasteMsg); ok && l.Model.SettingFilter() {
-		msg = tea.PasteMsg{Content: strings.Join(strings.Fields(p.Content), " ")}
+		msg = tea.PasteMsg{Content: OneLine(p.Content)}
 	}
 	before := l.Model.Index()
 	if k, ok := msg.(tea.KeyPressMsg); ok {

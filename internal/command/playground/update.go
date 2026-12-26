@@ -1412,7 +1412,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if paste, ok := msg.(tea.PasteMsg); ok && m.section == secAPILogs && m.apiLogFiltering {
-			m.setAPILogFilter(m.apiLogFilter + strings.Join(strings.Fields(paste.Content), " "))
+			m.setAPILogFilter(m.apiLogFilter + list.OneLine(paste.Content))
 			return m, nil
 		}
 		// bubbles/list filtering is asynchronous: Model.Update returns a command

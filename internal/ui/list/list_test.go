@@ -1021,13 +1021,22 @@ func TestFilterKeepsRowOrder(t *testing.T) {
 
 // A pasted filter is one line: its words are joined by single spaces.
 func TestAPastedFilterIsOneLine(t *testing.T) {
-	l := New()
-	l.SetSize(40, 10)
-	l.SetItems([]Item{{TitleText: "user:anne owner doc:1"}})
-	l.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
-	l.Update(tea.PasteMsg{Content: " user:anne\r\n\towner\n"})
-	if got := l.Model.FilterValue(); got != "user:anne owner" {
-		t.Errorf("filter = %q", got)
+	for paste, want := range map[string]string{
+		" user:anne\r\n\towner\n": "check user:anne owner",
+		" POST":                   "check POST",
+		"a  b ":                   "checka  b ",
+		"\r\nPOST \n":             "checkPOST ",
+		"a \n b":                  "checka b",
+	} {
+		l := New()
+		l.SetSize(40, 10)
+		l.SetItems([]Item{{TitleText: "user:anne owner doc:1"}})
+		l.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+		l.Update(tea.PasteMsg{Content: "check"})
+		l.Update(tea.PasteMsg{Content: paste})
+		if got := l.Model.FilterValue(); got != want {
+			t.Errorf("%q: filter = %q, want %q", paste, got, want)
+		}
 	}
 }
 

@@ -23,6 +23,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/list"
 	"github.com/sergiught/openfga-cli/internal/ui/picker"
 )
 
@@ -352,7 +353,7 @@ func (m *wizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, f.Update(msg)
 		}
 		if m.typing {
-			m.typeFilter(strings.Join(strings.Fields(msg.Content), " "))
+			m.typeFilter(list.OneLine(msg.Content))
 		}
 	}
 	return m, nil
