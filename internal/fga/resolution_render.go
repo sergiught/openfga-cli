@@ -469,17 +469,32 @@ func dboxHeight(b *dbox) int {
 // node-link diagram. The granting branch, as MarkGranted left it, is tinted;
 // user is the queried user.
 func RenderResolution(root *ResNode, user, object, relation string) string {
+	drawing, _, _ := DrawResolution(root, user, object, relation)
+	return drawing
+}
+
+// DrawResolution is RenderResolution with, from the same layout, the columns of
+// the box ResolutionFocus names, 0 0 for none.
+func DrawResolution(root *ResNode, user, object, relation string) (drawing string, from, to int) {
 	if root == nil {
-		return ""
+		return "", 0, 0
 	}
 	b := layout(root, user, object, relation)
 	c := newCanvas(b.subW+1, dboxHeight(b))
 	drawDTree(c, b, false)
-	return c.String()
+	from, to, _ = focusColumns(b, root.Granted)
+	return c.String(), from, to
 }
+
+// ResolutionLaidOut, when set, is called each time a tree is laid out, so a
+// test can count it.
+var ResolutionLaidOut func()
 
 // layout places the boxes of the resolution rooted at object#relation.
 func layout(root *ResNode, user, object, relation string) *dbox {
+	if ResolutionLaidOut != nil {
+		ResolutionLaidOut()
+	}
 	d := buildDisplay(root, user, object, relation)
 	sanitizeDisplay(d)
 	b := layoutDBox(d)
@@ -494,6 +509,11 @@ func ResolutionFocus(root *ResNode, user, object, relation string) (from, to int
 	if root == nil {
 		return 0, 0, false
 	}
+	return focusColumns(layout(root, user, object, relation), root.Granted)
+}
+
+// focusColumns is ResolutionFocus over a tree already laid out.
+func focusColumns(b *dbox, granted bool) (from, to int, ok bool) {
 	var find func(b *dbox, want func(*dbox) bool) *dbox
 	find = func(b *dbox, want func(*dbox) bool) *dbox {
 		if want(b) {
@@ -506,12 +526,11 @@ func ResolutionFocus(root *ResNode, user, object, relation string) (from, to int
 		}
 		return nil
 	}
-	b := layout(root, user, object, relation)
 	at := find(b, func(b *dbox) bool { return b.node.blocks })
 	if at == nil {
 		at = find(b, func(b *dbox) bool { return b.node.missing })
 	}
-	if at == nil && root.Granted {
+	if at == nil && granted {
 		at = find(b, func(b *dbox) bool {
 			return b.node.lit && slices.ContainsFunc(b.node.items, func(i ditem) bool { return i.granted })
 		})

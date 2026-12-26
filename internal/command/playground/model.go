@@ -1507,12 +1507,9 @@ func (m *Model) refreshResVP() {
 		none = "no path to draw here"
 	}
 	body := lipgloss.Wrap(style.Faint.Render(none), m.resVP.Width(), "")
-	if tree != nil {
-		body = fga.RenderResolution(tree, user, object, relation)
-	}
 	m.resFocus = [2]int{}
 	if tree != nil {
-		m.resFocus[0], m.resFocus[1], _ = fga.ResolutionFocus(tree, user, object, relation)
+		body, m.resFocus[0], m.resFocus[1] = fga.DrawResolution(tree, user, object, relation)
 	}
 	body = centreIfFits(body, m.resVP.Width())
 	m.resVP.SetContent(body)
