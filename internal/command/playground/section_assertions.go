@@ -375,7 +375,7 @@ func assertionsKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			}
 			label := a.TupleKey.User + " " + a.TupleKey.Relation + " " + a.TupleKey.Object
 			question := &confirmAction{
-				title:   "Delete this assertion?",
+				title:   "Delete this assertion from " + m.openStoreName() + m.onProfile(),
 				action:  "Delete assertion",
 				subject: label,
 				styled:  askedTuple(a.TupleKey.User, a.TupleKey.Relation, a.TupleKey.Object),

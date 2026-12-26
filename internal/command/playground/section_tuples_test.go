@@ -371,11 +371,11 @@ func TestTheTupleDeleteQuestionShowsTheTupleAndTakesAPress(t *testing.T) {
 	m = press(t, m, "d")
 	require.NotNil(t, m.confirm)
 	title, body := m.dialogContent()
-	assert.Equal(t, "Delete this tuple?", title)
+	assert.Equal(t, "Delete this tuple from demo on default?", title)
 	for _, want := range []string{k.User, k.Relation, k.Object} {
 		assert.Contains(t, ansi.Strip(body), want)
 	}
-	assert.Contains(t, seen(m), "Delete this tuple?")
+	assert.Contains(t, seen(m), "Delete this tuple from demo on default?")
 
 	x, y := cellOf(t, m, "y delete")
 	m.guard = hit.Repeat{}

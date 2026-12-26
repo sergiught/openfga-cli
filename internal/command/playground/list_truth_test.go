@@ -227,3 +227,22 @@ func TestAddingATupleWithoutAModelSaysSoBeforeTheForm(t *testing.T) {
 		t.Errorf("view: %s", view)
 	}
 }
+
+func TestDeleteQuestionsNameTheStoreAndTheProfile(t *testing.T) {
+	for _, c := range []struct {
+		sec  section
+		want string
+	}{
+		{secStores, "Delete this store on production?"},
+		{secTuples, "Delete this tuple from demo on production?"},
+		{secAssertions, "Delete this assertion from demo on production?"},
+	} {
+		m := openStore(t, c.sec)
+		// A hidden character in a name from the server is not drawn.
+		m.storeName, m.profile = "de\u200bmo", "production"
+		m = press(t, m, "d")
+		if view := words(m.View().Content); !strings.Contains(view, c.want) || strings.Contains(view, "\u200b") {
+			t.Errorf("%s: view does not ask %q: %s", sectionNames[c.sec], c.want, view)
+		}
+	}
+}

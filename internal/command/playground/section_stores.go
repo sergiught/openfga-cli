@@ -111,7 +111,7 @@ func storesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		if it, ok := m.storesList.Selected(); ok && it.Index < len(m.stores) {
 			s := m.stores[it.Index]
 			question := &confirmAction{
-				title:   "Delete this store?",
+				title:   "Delete this store" + m.onProfile(),
 				action:  "Delete store",
 				subject: s.Name,
 				detail:  "Its models, tuples and assertions are gone for good.",

@@ -1637,7 +1637,7 @@ func TestStoreDeleteConfirmFlow(t *testing.T) {
 	if m.(Model).confirm == nil {
 		t.Fatal("d should open the delete-confirmation modal")
 	}
-	if title, body := m.(Model).dialogContent(); !strings.Contains(title, "Delete this store?") {
+	if title, body := m.(Model).dialogContent(); !strings.Contains(title, "Delete this store on default?") {
 		t.Fatalf("modal should confirm the store deletion; got title %q:\n%s", title, stripANSIView(body))
 	}
 	// esc cancels without deleting.

@@ -55,6 +55,22 @@ func (m *Model) loseStore() tea.Cmd {
 	return tea.Batch(said, nav)
 }
 
+// openStoreName is the open store as the top bar names it.
+func (m Model) openStoreName() string {
+	if n := m.currentStoreName(); n != "" {
+		return safeText(n)
+	}
+	return midElide(safeText(m.storeID))
+}
+
+// onProfile ends a question about deleting with the profile it goes to.
+func (m Model) onProfile() string {
+	if m.profile == "" {
+		return "?"
+	}
+	return " on " + safeText(m.profile) + "?"
+}
+
 // closeStore forgets the open store and all that was read from it.
 func (m *Model) closeStore() {
 	m.modelPicking, m.historyPicking = false, false
