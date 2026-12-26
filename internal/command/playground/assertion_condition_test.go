@@ -47,7 +47,7 @@ func editContextual(t *testing.T, tuples []openfga.TupleKey, text string) (*save
 }
 
 // save presses ctrl+s and waits for the write, if one started.
-func save(t *testing.T, tm tea.Model) tea.Model {
+func saveForm(t *testing.T, tm tea.Model) tea.Model {
 	t.Helper()
 	return pumpUntil(t, tm, "the save", func(m Model) bool { return !m.assertionsWriting },
 		tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
@@ -96,7 +96,7 @@ func TestSavingKeepsTheConditionOfEachContextualTuple(t *testing.T) {
 		},
 	} {
 		s, model, tm := editContextual(t, c.tuples, c.text)
-		tm = save(t, tm)
+		tm = saveForm(t, tm)
 		if e := tm.(Model).formErr; e != "" {
 			t.Errorf("%s: %s", name, e)
 			continue
@@ -130,7 +130,7 @@ func TestSavingSaysWhichConditionsGoBeforeItDropsThem(t *testing.T) {
 		},
 	} {
 		s, model, tm := editContextual(t, c.tuples, c.text)
-		tm = save(t, tm)
+		tm = saveForm(t, tm)
 		m := tm.(Model)
 		m.width, m.height = 140, 40
 		m.resize()
@@ -142,7 +142,7 @@ func TestSavingSaysWhichConditionsGoBeforeItDropsThem(t *testing.T) {
 			t.Errorf("%s: written before the second save: %s", name, got)
 		}
 		tm, _ = tm.Update(key("enter")) // closes the dialog
-		save(t, tm)
+		saveForm(t, tm)
 		if got := contextualStored(t, s, model); got != c.want {
 			t.Errorf("%s: stored %s, want %s", name, got, c.want)
 		}
@@ -157,7 +157,7 @@ func TestAddingAsNewAfterTheModelMovedKeepsTheConditions(t *testing.T) {
 	if err := s.cl.Assertions.Write(t.Context(), model, &openfga.WriteAssertionsRequest{Assertions: []openfga.Assertion{}}, openfga.WithStore(s.store)); err != nil {
 		t.Fatal(err)
 	}
-	tm = save(t, tm)
+	tm = saveForm(t, tm)
 	if m := tm.(Model); !m.assertAsNew || m.formKind != formWriteAssertion {
 		t.Fatalf("no offer to add it as new: %q", m.formErr)
 	}
@@ -166,7 +166,7 @@ func TestAddingAsNewAfterTheModelMovedKeepsTheConditions(t *testing.T) {
 	tm = pumpUntil(t, tm, "the newer model", func(m Model) bool { return m.modelID == newer && !m.loading },
 		loadModelCmd(t.Context(), s.cl, s.store, m.modelGen)())
 	tm, _ = tm.Update(key("enter")) // closes the dialog
-	save(t, tm)
+	saveForm(t, tm)
 	if got := contextualStored(t, s, newer); got != `user:a {"hour":9}` {
 		t.Errorf("stored %s", got)
 	}
@@ -178,14 +178,14 @@ func TestSavingAsksAgainWhenAnotherConditionWouldGo(t *testing.T) {
 	before := []openfga.TupleKey{inHours("user:a", 9), inHours("user:b", 17), inHours("user:c", 3)}
 	s, model, tm := editContextual(t, before,
 		"user:x viewer document:other; user:y viewer document:other; user:c"+doc)
-	tm = save(t, tm)
+	tm = saveForm(t, tm)
 	tm, _ = tm.Update(key("enter")) // closes the dialog
 	form := tm.(Model).form
 	vals := form.Values()
 	// b is typed back, and c is replaced instead: two again, the first still a.
 	vals[6] = "user:x viewer document:other; user:b" + doc + "; user:z viewer document:other"
 	form.SetValues(vals)
-	tm = save(t, tm)
+	tm = saveForm(t, tm)
 	if m := tm.(Model); m.formKind != formWriteAssertion || m.formErr == "" {
 		t.Fatalf("saved unasked: %s", contextualStored(t, s, model))
 	}
