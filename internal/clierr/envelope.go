@@ -1,6 +1,7 @@
 package clierr
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -246,8 +247,53 @@ func NewEnvelope(err error) Envelope {
 			body.Details = append(body.Details, map[string]any{"suggestion": s})
 		}
 	}
+	// Every text in the envelope can quote a request, so all of it is redacted
+	// here, once, whoever put it there.
 	body.Message = apilog.RedactText(body.Message)
+	body.Hint = apilog.RedactText(body.Hint)
+	for i, d := range body.Details {
+		body.Details[i] = redactValue(d).(map[string]any)
+	}
 	return Envelope{Error: body}
+}
+
+// redactValue returns v with the secrets in its texts hidden, leaving v itself
+// untouched.
+func redactValue(v any) any {
+	switch v := v.(type) {
+	case string:
+		return apilog.RedactText(v)
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, e := range v {
+			out[k] = redactValue(e)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, e := range v {
+			out[i] = redactValue(e)
+		}
+		return out
+	case nil, bool, int, int64, float64:
+		return v
+	}
+	// Any other shape is read as the JSON it will be written as.
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return v
+	}
+	var generic any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&generic); err != nil {
+		return v
+	}
+	switch generic.(type) {
+	case map[string]any, []any, string:
+		return redactValue(generic)
+	}
+	return v
 }
 
 // lineColumnRE matches the "line=N, column=M" position the DSL parser reports.
