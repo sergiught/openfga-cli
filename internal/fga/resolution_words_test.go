@@ -303,3 +303,16 @@ func TestAMissingBoxOfPartsIsNamedByThem(t *testing.T) {
 		wantAll(t, but(c.base), c.want)
 	}
 }
+
+// With nothing read below them, only so many parents are listed.
+func TestALongListOfParentsIsCounted(t *testing.T) {
+	leaf := &ResNode{Name: doc + "#viewer", Op: ResLeaf, TTUFrom: doc + "#parent"}
+	for i := range dbMembers + 3 {
+		leaf.TTUTo = append(leaf.TTUTo, fmt.Sprintf("folder:f%d#viewer", i))
+	}
+	out := shown(leaf)
+	wantAll(t, out, "folder:f0", fmt.Sprintf("folder:f%d", dbMembers-1), "and 3 more")
+	if strings.Contains(out, fmt.Sprintf("folder:f%d", dbMembers)) {
+		t.Errorf("lists past the cap:\n%s", out)
+	}
+}
