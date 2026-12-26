@@ -462,7 +462,8 @@ func appliedWords(msg modelAppliedMsg) (string, bool) {
 		if msg.wasLatest {
 			how = "c in Assertions copies them."
 		}
-		return wrote + ". " + copyFailedWords(c.err) + " " + how, true
+		// The server ends its message how it likes.
+		return wrote + ". " + strings.TrimRight(copyFailedWords(c.err), ".") + ". " + how, true
 	case c != nil:
 		said := wrote + ". " + copiedWords(c.copied, c.dropped, c.kept)
 		if c.dropped > 0 {

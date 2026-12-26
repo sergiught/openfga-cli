@@ -322,7 +322,7 @@ func TestTheReviewCopiesAfterTheWrite(t *testing.T) {
 			}
 			assert.Equal(t, "model-2", m.assertReread)
 			if tc.fail != "" {
-				assert.Contains(t, m.status, "c in Assertions copies them.")
+				assert.Contains(t, m.status, "The server said: no. c in Assertions copies them.")
 			}
 		})
 	}
@@ -525,5 +525,18 @@ func TestTickingTheCopyBoxLeavesTheFocus(t *testing.T) {
 	require.Equal(t, "[x] Copy 1 assertion [Apply] Back", buttons(apply))
 	for _, toggled := range []Model{press(t, apply, "c"), clickID(t, apply, "type:c")} {
 		assert.Equal(t, "[ ] Copy 1 assertion [Apply] Back", buttons(toggled))
+	}
+}
+
+// The server's message ends how it likes; the sentence after it starts after a
+// stop either way.
+func TestAFailedCopyEndsTheServersMessage(t *testing.T) {
+	for message, want := range map[string]string{
+		"invalid thing":  "invalid thing. They stay",
+		"invalid thing.": "invalid thing. They stay",
+	} {
+		said, failed := appliedWords(modelAppliedMsg{copy: &modelCopy{err: errors.New(message)}})
+		assert.True(t, failed)
+		assert.Contains(t, said, want)
 	}
 }
