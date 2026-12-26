@@ -29,7 +29,7 @@ func KeyTable(rows [][2]string, width int) string {
 		if dw := width - kw - 2; dw >= keyTableMin {
 			desc = ansi.Wrap(desc, dw, "")
 		}
-		lead := style.Key.Render(key) + indent[lipgloss.Width(key):]
+		lead := lipgloss.NewStyle().Foreground(style.Primary).Render(key) + indent[lipgloss.Width(key):]
 		for _, line := range strings.Split(desc, "\n") {
 			out = append(out, lead+style.Subtitle.Render(line))
 			lead = indent

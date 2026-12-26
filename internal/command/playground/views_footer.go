@@ -242,7 +242,7 @@ func (m Model) graphEnterLabel() string {
 }
 
 // sectionStatus is the count beside the section's title, or what a write that is
-// under way is doing. Profiles and Tuple Queries have nothing to count.
+// under way is doing. Tuple Queries has nothing to count.
 func (m Model) sectionStatus() string {
 	if m.mutationStatus != "" {
 		return safeText(m.mutationStatus)
@@ -254,6 +254,8 @@ func (m Model) sectionStatus() string {
 		return ""
 	}
 	switch m.section {
+	case secProfiles:
+		return countRows(m.profilesList, len(m.profilesList.Model.Items()))
 	case secStores:
 		return countRows(m.storesList, len(m.stores))
 	case secModel:

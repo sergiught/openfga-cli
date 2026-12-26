@@ -10,7 +10,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
-// keyValueCard renders aligned key/value lines using style.Key/style.Value,
+// keyValueCard renders aligned key/value lines using style.Subtitle/style.Value,
 // mirroring output.KeyValues's alignment but returning a string for use as a
 // masterDetail preview body instead of writing to an io.Writer. When width is
 // positive, a value too long for the room beside its label wraps onto the
@@ -33,7 +33,7 @@ func keyValueCard(pairs [][2]string, width int) string {
 		indent := strings.Repeat(" ", valueCol)
 		for i, v := range strings.Split(value, "\n") {
 			if i == 0 {
-				lines = append(lines, style.Key.Render(key)+pad+"  "+style.Value.Render(v))
+				lines = append(lines, style.Subtitle.Render(key)+pad+"  "+style.Value.Render(v))
 				continue
 			}
 			lines = append(lines, indent+style.Value.Render(v))
@@ -65,25 +65,19 @@ func (m Model) profilePreview() (string, string) {
 	// Model's seeded-connection fields instead.
 	if it.ID == m.ephemeralProfile {
 		title := sparkBadge() + " " + safeText(m.ephemeralProfile)
-		if it.ID == m.profile {
-			title += " · active"
-		}
 		rows := [][2]string{
 			{"API URL", safeURL(m.ephemeralEndpoint)},
 			{"Store", autoField(m.ephemeralStoreID)},
 			{"Model", autoField(m.ephemeralModelID)},
 			{"Auth", "ephemeral — seeded test server (not persisted)"},
 		}
-		return title, m.kvCard(rows)
+		return title, m.profileCard(it.ID, rows)
 	}
 	p, ok := m.cli.Config.Get(it.ID)
 	if !ok {
 		return "", ""
 	}
 	title := safeText(it.ID)
-	if it.ID == m.profile {
-		title += " · active"
-	}
 	rows := [][2]string{{"API URL", safeURL(p.APIURL)}}
 	if u := m.addressInUse(it.ID); u != "" {
 		rows = [][2]string{{"API URL", safeURL(u)}, {"In profile", safeURL(p.APIURL)}}
@@ -93,7 +87,21 @@ func (m Model) profilePreview() (string, string) {
 		{"Model", autoField(p.ModelID)},
 	}...)
 	rows = append(rows, authPreviewRows(p.ResolvedAuth())...)
-	return title, m.kvCard(rows)
+	return title, m.profileCard(it.ID, rows)
+}
+
+// profileCard is a profile's details, headed by the mark when it is in use.
+func (m Model) profileCard(name string, rows [][2]string) string {
+	if name != m.profile {
+		return m.kvCard(rows)
+	}
+	return inUseLine() + "\n" + m.kvCard(rows)
+}
+
+// inUseLine heads the panel of the profile or store in use: the lists' mark and
+// the same two words.
+func inUseLine() string {
+	return style.Success.Render(activeMark(true)) + " " + style.Faint.Render("in use")
 }
 
 // authPreviewRows renders a profile's auth for the master-detail preview, with

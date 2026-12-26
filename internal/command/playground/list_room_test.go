@@ -68,14 +68,14 @@ func TestTheOpenStoreIsMarked(t *testing.T) {
 		t.Cleanup(func() { icons.Apply(was) })
 
 		m := storesNamed(t, "first", "second")
-		assert.NotContains(t, seen(m), "open store")
+		assert.NotContains(t, seen(m), "in use")
 		m.selectStore(m.stores[1])
 		m = feed(t, sectionOf(m, secStores), tea.WindowSizeMsg{Width: 150, Height: 42})
 		m.storesList.SelectID(m.stores[1].ID)
 		screen := seen(m)
 		assert.Contains(t, screenLine(screen, "second  "), sign+"  second")
 		assert.NotContains(t, screenLine(screen, "first  "), sign)
-		assert.Contains(t, screen, "open store")
+		assert.Contains(t, screen, "in use")
 	}
 }
 

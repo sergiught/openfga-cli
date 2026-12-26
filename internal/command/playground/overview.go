@@ -234,21 +234,22 @@ func (m *Model) receiveOverview(msg overviewLoadedMsg) tea.Cmd {
 func (m Model) storeOverviewBody(s openfga.Store) string {
 	w := m.kvWidth()
 
-	out := []string{style.Faint.Render(safeText(s.ID))}
+	var out []string
+	if s.ID == m.storeID {
+		out = append(out, inUseLine())
+	}
+	out = append(out, style.Faint.Render(safeText(s.ID)))
 	if !s.CreatedAt.IsZero() {
 		created := style.Faint.Render("created " + ago(m.clock.Now(), s.CreatedAt))
-		if lipgloss.Width(out[0])+lipgloss.Width(created) < w {
-			out[0] = viz.Spread(out[0], created, w)
+		if at := len(out) - 1; lipgloss.Width(out[at])+lipgloss.Width(created) < w {
+			out[at] = viz.Spread(out[at], created, w)
 		} else {
 			out = append(out, created)
 		}
 	}
-	if s.ID == m.storeID {
-		out = append(out, style.Faint.Render("open store"))
-		if m.knownNoModel() {
-			out = append(out, "")
-			out = append(out, strings.Split(style.Faint.Render(ansi.Wordwrap(noModelAdvice, w, "")), "\n")...)
-		}
+	if s.ID == m.storeID && m.knownNoModel() {
+		out = append(out, "")
+		out = append(out, strings.Split(style.Faint.Render(ansi.Wordwrap(noModelAdvice, w, "")), "\n")...)
 	}
 	out = append(out, "")
 
