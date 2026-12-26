@@ -1,10 +1,13 @@
 package playground
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/sergiught/openfga-cli/internal/fga"
 )
 
 // A click on the selected row never puts its details away, and shows them when
@@ -56,5 +59,30 @@ func TestALoneCompletionTakesAPress(t *testing.T) {
 		m = open()
 		x, y = screenAt(t, m, "viewer")
 		assert.Equal(t, "viewer", clickAt(m, x+4, y).form.Values()[1], "the ghost at %v\n%s", size, seen(m))
+	}
+}
+
+// The key an empty section names does, on a press, what the key does.
+func TestTheKeyOfAnEmptySectionTakesAPress(t *testing.T) {
+	for sec, hint := range map[section]string{
+		secStores:     "create a store",
+		secModel:      "write one in the DSL editor",
+		secTuples:     "add a tuple",
+		secAssertions: "add an assertion",
+	} {
+		m := playground(t, 150, 42)
+		m.storeID, m.modelID = "st", "model-1"
+		m.stores, m.tuples, m.assertions = nil, nil, nil
+		m.modelDSL, m.graph = "", fga.Graph{}
+		m.populateStores()
+		m.populateTuples()
+		m.populateAssertions()
+		m = press(t, m, strconv.Itoa(int(sec)+1))
+		m.loading, m.assertionsLoaded = false, true
+		x, y := screenAt(t, m, hint)
+		byKey := press(t, m, map[section]string{secModel: "e"}[sec]+map[bool]string{true: "a"}[sec != secModel])
+		byPress := clickAt(m, x, y)
+		assert.NotEqual(t, m.screenID(), byKey.screenID(), "%s: the key does something", sectionNames[sec])
+		assert.Equal(t, byKey.screenID(), byPress.screenID(), "%s\n%s", sectionNames[sec], seen(m))
 	}
 }

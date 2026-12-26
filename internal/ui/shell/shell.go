@@ -555,7 +555,12 @@ func EmptyState(icon, title, hint string, w, h int) string {
 		block = append(block, center(lipgloss.NewStyle().Bold(true).Foreground(style.Muted).Render(title)))
 		if hint != "" {
 			for _, line := range strings.Split(hint, "\n") {
-				block = append(block, center(emptyHint(line)))
+				// A hint with a keycap is a button for that key.
+				s := ansi.Truncate(emptyHint(line), w, "…")
+				if key, _, ok := hintKey(line); ok {
+					s = hit.Mark("key:"+key, s)
+				}
+				block = append(block, center(s))
 			}
 		}
 	}
@@ -578,11 +583,17 @@ func EmptyState(icon, title, hint string, w, h int) string {
 	return strings.Join(lines[:h], "\n")
 }
 
-// emptyHint styles an empty-state hint, turning a leading "[k]" into a keycap.
-func emptyHint(hint string) string {
+// hintKey splits an empty-state hint that starts with "[k]" into k and the rest.
+func hintKey(hint string) (key, after string, ok bool) {
 	rest, ok := strings.CutPrefix(hint, "[")
 	key, after, found := strings.Cut(rest, "]")
-	if !ok || !found {
+	return key, after, ok && found
+}
+
+// emptyHint styles an empty-state hint, turning a leading "[k]" into a keycap.
+func emptyHint(hint string) string {
+	key, after, ok := hintKey(hint)
+	if !ok {
 		return style.Faint.Render(hint)
 	}
 	keycap := lipgloss.NewStyle().Bold(true).Foreground(style.Primary).Background(style.BgHighlight).Padding(0, 1)
