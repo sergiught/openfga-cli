@@ -183,3 +183,15 @@ func TestGraphIsLaidOutNoMoreThanItMust(t *testing.T) {
 	press("v")
 	assert.Equal(t, 0, did(), "v there and back again")
 }
+
+func TestCostViewShowsWhatIsAroundItsFirstCard(t *testing.T) {
+	m := openWithDefinition(t, "github", 150, 24).(Model)
+	m = feed(t, m, key("v"))
+	require.Equal(t, 1, m.graphView)
+	b, h := m.graphCache.CostFirst(), m.graphVP.Height()
+	require.Greater(t, m.graphMaxOffset(), 0, "the graph fits the pane")
+	// In the middle, or as near to it as the graph's edges allow.
+	want := min(max(0, b.Y+b.H/2-h/2), m.graphMaxOffset())
+	require.Greater(t, want, 0, "the card stands at the top of the graph")
+	assert.Equal(t, want, m.graphVP.YOffset(), "card at %d of %d rows", b.Y, h)
+}

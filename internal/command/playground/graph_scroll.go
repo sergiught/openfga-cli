@@ -333,9 +333,8 @@ func (m *Model) openGraph(body string) {
 	if m.graphView == 1 {
 		b := m.graphCache.CostFirst()
 		m.revealGraphColumns(b)
-		if b.Y+b.H > m.graphVP.Height() {
-			m.snapGraphTo(b.Y)
-		}
+		// In the middle, so that its neighbours show around it.
+		m.snapGraphTo(b.Y + b.H/2 - m.graphVP.Height()/2)
 		return
 	}
 	if m.graphSel == "" {
