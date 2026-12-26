@@ -229,3 +229,20 @@ func TestEditingAProfileRemovedElsewhereSaysSo(t *testing.T) {
 		t.Fatalf("the edit vanished silently:\n%s", ansi.Strip(got.View().Content))
 	}
 }
+
+// The key in the keyring signs for the token URL it was given for.
+func TestMovingTheTokenURLDoesNotTakeTheKeyringKeyAlong(t *testing.T) {
+	a := config.Auth{Method: config.AuthPrivateKeyJWT, ClientID: "c", TokenURL: "https://i.example/t", PrivateKey: "PEMSECRET"}
+	cfg := savedProfile(t, config.Profile{APIURL: "https://prod.example", Auth: a})
+	m := retype(keepModel(t, cfg, "prod"), 5, "https://elsewhere.example/t")
+	m, _ = m.Update(ctrlS())
+
+	for _, want := range []string{"token URL changed", "Key file"} {
+		if !strings.Contains(m.(Model).formErr, want) {
+			t.Fatalf("want %q in %q", want, m.(Model).formErr)
+		}
+	}
+	if got := onDisk(t).Auth.TokenURL; got != a.TokenURL {
+		t.Fatalf("saved all the same: %q", got)
+	}
+}

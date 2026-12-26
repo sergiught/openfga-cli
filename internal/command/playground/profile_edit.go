@@ -25,11 +25,12 @@ func editedAuth(prev, form config.Auth) config.Auth {
 		return form
 	}
 	// A blank secret field means "keep the current secret": they are never
-	// pre-filled into the form. A new token URL is not given the old one.
+	// pre-filled into the form. A new token URL is given neither the old secret
+	// nor the stored key.
 	typed := form.ClientSecret
 	preserveProfileSecrets(&form, prev)
 	if !sameServer(form.TokenURL, prev.TokenURL) {
-		form.ClientSecret = typed
+		form.ClientSecret, form.PrivateKey = typed, ""
 	}
 	next := prev
 	switch form.Method {

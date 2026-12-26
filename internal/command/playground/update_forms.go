@@ -335,15 +335,22 @@ func (m Model) advanceTakeoverForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				dropped = onNewServer(&existing, &p)
 				if p.Auth.Method == config.AuthPrivateKeyJWT && prevAuth.Method == p.Auth.Method {
-					switch {
-					case p.Auth.KeyFile == "" && prevAuth.PrivateKey != "":
-						return resume("the API URL changed, so the stored private key is not used at the new server; name a Key file")
-					case p.Auth.KeyFile != "" && p.Auth.KeyFile == prevAuth.KeyFile:
-						// The key file is on screen while the new address is
-						// typed; what describes it goes with it.
+					// The key file is on screen while the new address is
+					// typed; what describes it goes with it.
+					if p.Auth.KeyFile != "" && p.Auth.KeyFile == prevAuth.KeyFile {
 						p.Auth.KeyID, p.Auth.Scopes, sameKey = prevAuth.KeyID, prevAuth.Scopes, true
 					}
 				}
+			}
+			// A key held in the keyring can't be typed into the form, and is not
+			// used for an address it was not given for.
+			if p.Auth.Method == config.AuthPrivateKeyJWT && prevAuth.Method == p.Auth.Method &&
+				prevAuth.PrivateKey != "" && p.Auth.PrivateKey == "" && p.Auth.KeyFile == "" {
+				changed := "token URL"
+				if !sameServer(p.APIURL, existing.APIURL) {
+					changed = "API URL"
+				}
+				return resume("the " + changed + " changed, so the stored private key is not used there; name a Key file")
 			}
 			if err := p.Auth.Validate(); err != nil {
 				return resume(err.Error())
