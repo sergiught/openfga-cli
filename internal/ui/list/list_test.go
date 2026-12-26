@@ -1030,3 +1030,24 @@ func TestAPastedFilterIsOneLine(t *testing.T) {
 		t.Errorf("filter = %q", got)
 	}
 }
+
+// A find with no hit stays as it was typed until esc clears it: the keys that
+// accept a find have nothing to accept.
+func TestAFindWithNoHitIsKept(t *testing.T) {
+	for _, k := range []tea.KeyPressMsg{{Code: tea.KeyDown}, {Code: tea.KeyUp}, {Code: tea.KeyTab}, {Code: tea.KeyEnter}} {
+		l := New()
+		l.SetSize(40, 10)
+		l.SetItems([]Item{{TitleText: "user:anne owner doc:1"}})
+		l.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+		l.Update(tea.PasteMsg{Content: "zzz"})
+		l.ResyncFilter()
+		l.Update(k)
+		if got := l.Model.FilterValue(); got != "zzz" || !l.SettingFilter() {
+			t.Errorf("%s: filter = %q, typing %v", k.String(), got, l.SettingFilter())
+		}
+		l.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+		if l.Model.FilterValue() != "" || l.SettingFilter() {
+			t.Errorf("esc did not clear it")
+		}
+	}
+}

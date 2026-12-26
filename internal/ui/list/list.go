@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
@@ -874,6 +875,11 @@ func (l *List) Update(msg tea.Msg) tea.Cmd {
 		// bubbles ignores enter here: there is nothing to accept.
 		if k.String() == "enter" && l.blankFilter() {
 			l.ResetFilter()
+			return nil
+		}
+		// bubbles would drop a find with no hit here: only esc does.
+		if l.SettingFilter() && !l.blankFilter() && len(l.Model.VisibleItems()) == 0 &&
+			key.Matches(k, l.Model.KeyMap.AcceptWhileFiltering) {
 			return nil
 		}
 	}
