@@ -742,8 +742,8 @@ func TestShellQuote(t *testing.T) {
 		"it's.yaml":       `'it'\''s.yaml'`,
 		"":                "''",
 	} {
-		if got := shellQuote(in); got != want {
-			t.Errorf("shellQuote(%q) = %s, want %s", in, got, want)
+		if got := cli.ShellWord(in); got != want {
+			t.Errorf("cli.ShellWord(%q) = %s, want %s", in, got, want)
 		}
 	}
 }

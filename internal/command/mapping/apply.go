@@ -267,7 +267,7 @@ func resumeFlags(cmd *cobra.Command) []string {
 			if name == "api-url" {
 				v = cli.RedactedURL(v)
 			}
-			flags = append(flags, "--"+name, shellQuote(v))
+			flags = append(flags, "--"+name, cli.ShellWord(v))
 		}
 	}
 	return flags
@@ -285,7 +285,7 @@ func withoutFlag(flags []string, name string) []string {
 
 // withStoreFlag is flags naming the store id, in place of any other.
 func withStoreFlag(flags []string, id string) []string {
-	return append(withoutFlag(flags, "--store-id"), "--store-id", shellQuote(id))
+	return append(withoutFlag(flags, "--store-id"), "--store-id", cli.ShellWord(id))
 }
 
 // resumeLine is the command that continues applying path's events at event
@@ -294,9 +294,9 @@ func resumeLine(path, eventsPath string, from int, flags []string) string {
 	if eventsPath == "" {
 		eventsPath = "EVENTS_FILE"
 	} else {
-		eventsPath = shellQuote(eventsPath)
+		eventsPath = cli.ShellWord(eventsPath)
 	}
-	parts := []string{"ofga mappings apply", shellQuote(path), "--events", eventsPath, "--from-event", strconv.Itoa(from)}
+	parts := []string{"ofga mappings apply", cli.ShellWord(path), "--events", eventsPath, "--from-event", strconv.Itoa(from)}
 	return strings.Join(append(parts, flags...), " ")
 }
 
@@ -314,15 +314,6 @@ func resumeHint(cmd *cobra.Command, eventsPath, command string) string {
 		}
 	}
 	return hint
-}
-
-// shellQuote single-quotes s for a POSIX shell unless it is plainly safe.
-func shellQuote(s string) string {
-	const safe = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./:@%+=,"
-	if s != "" && strings.Trim(s, safe) == "" { // every byte is in safe
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // readEvents opens and parses the --events source: a file, or stdin for "-".
