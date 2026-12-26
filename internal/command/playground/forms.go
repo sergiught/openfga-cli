@@ -363,6 +363,27 @@ func tupleFilterFromForm(vals []string) tupleFilter {
 	return fga.NewReadFilter(vals[0], vals[1], vals[2])
 }
 
+// findAsFilter is the server filter that asks for what "/" looked for, with the
+// text in the field it belongs to, and the zero filter when that can't be told.
+func findAsFilter(find string, g fga.Graph) tupleFilter {
+	find = strings.TrimSpace(find)
+	typ, _, typed := strings.Cut(find, ":")
+	switch {
+	case strings.ContainsAny(find, " \t"):
+	case typed && (strings.Contains(find, "#") || slices.ContainsFunc(g.Types, func(t fga.TypeNode) bool {
+		return t.Name == typ && len(t.Relations) == 0
+	})):
+		return tupleFilter{User: find}
+	case typed:
+		return tupleFilter{Object: find}
+	case slices.ContainsFunc(g.Types, func(t fga.TypeNode) bool {
+		return slices.ContainsFunc(t.Relations, func(r fga.Relation) bool { return r.Name == find })
+	}):
+		return tupleFilter{Relation: find}
+	}
+	return tupleFilter{}
+}
+
 // buildWriteAssertionForm builds the add/edit-assertion form. The context
 // fields stay hidden until their switch is on, as in the query form.
 // Values() = [user, relation, object, expect, show_context, context_json, contextual_tuples].

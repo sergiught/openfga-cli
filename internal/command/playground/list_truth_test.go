@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/configtest"
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
 
@@ -524,5 +526,69 @@ func TestProfileSwitchAfterAGoneStoreGivesTheStoresListItsRowBack(t *testing.T) 
 	m.activateResolved(config.Resolved{Profile: "other", APIURL: "http://other"}, m.client, "switched")
 	if got := m.storesList.Model.Height(); got != whole {
 		t.Errorf("the list is %d rows high, want %d", got, whole)
+	}
+}
+
+func TestFindTextAsAServerFilter(t *testing.T) {
+	g := fga.Graph{Types: []fga.TypeNode{
+		{Name: "user"},
+		{Name: "document", Relations: []fga.Relation{{Name: "viewer"}}},
+	}}
+	for find, want := range map[string]tupleFilter{
+		"user:anne":          {User: "user:anne"},
+		"document:roadmap":   {Object: "document:roadmap"},
+		"folder:x":           {Object: "folder:x"},
+		"document:x#viewer":  {User: "document:x#viewer"},
+		"viewer":             {Relation: "viewer"},
+		"anne":               {},
+		"user:anne viewer":   {},
+		"":                   {},
+		" document:roadmap ": {Object: "document:roadmap"},
+	} {
+		if got := findAsFilter(find, g); got != want {
+			t.Errorf("%q: %+v, want %+v", find, got, want)
+		}
+	}
+}
+
+// What was typed after "/" is not typed again after "f".
+func TestServerFilterStartsFromAFindWithNoHit(t *testing.T) {
+	graph := fga.Graph{Types: []fga.TypeNode{
+		{Name: "user"},
+		{Name: "document", Relations: []fga.Relation{{Name: "viewer"}}},
+	}}
+	for _, c := range []struct {
+		find    string
+		applied tupleFilter
+		want    []string
+		focus   int
+	}{
+		{find: "user:zzz", want: []string{"user:zzz", "", ""}, focus: 2},
+		{find: "document:zzz", want: []string{"", "", "document:zzz"}, focus: 0},
+		{find: "zzz", want: []string{"", "", ""}, focus: 0},
+		{find: "user:zzz", applied: tupleFilter{Object: "document:a"}, want: []string{"", "", "document:a"}, focus: 0},
+	} {
+		m := cutTuples(t, openStore(t, secTuples))
+		m.graph = graph
+		if c.applied.Active() {
+			m.tupleFilters.request(c.applied)
+			m.tupleFilters.draft, m.tupleFilters.applied = c.applied, c.applied
+		}
+		m = press(t, m, "/")
+		for _, r := range c.find {
+			var cmd tea.Cmd
+			m, cmd = send(t, m, key(string(r)))
+			for _, msg := range collectMsgs(cmd) {
+				m, _ = send(t, m, msg)
+			}
+		}
+		m = press(t, m, "enter")
+		m = press(t, m, "f")
+		if m.formKind != formTupleFilter {
+			t.Fatalf("%q: no filter form", c.find)
+		}
+		if got := m.form.Values(); !slices.Equal(got, c.want) || m.form.FocusedIndex() != c.focus {
+			t.Errorf("%q: fields %q, caret in %d; want %q, %d", c.find, got, m.form.FocusedIndex(), c.want, c.focus)
+		}
 	}
 }

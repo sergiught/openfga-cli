@@ -35,13 +35,22 @@ func (m Model) enterForm(kind formKind) (tea.Model, tea.Cmd) {
 	}
 	dw := m.formWidth(kind)
 	m.formKind = kind
+	focus := 0
 	switch kind {
 	case formCreateStore:
 		m.form = buildCreateStoreForm(dw)
 	case formWriteTuple:
 		m.form = buildWriteTupleForm(dw, m.graph)
 	case formTupleFilter:
-		m.form = buildTupleFilterForm(dw, m.tupleFilters.draft, m.graph)
+		draft := m.tupleFilters.draft
+		// What "/" did not find is what the server is to be asked for.
+		if m.cutFindMissed() && !m.tupleFilters.applied.Active() {
+			draft = findAsFilter(m.tuplesList.Model.FilterValue(), m.graph)
+			if draft.Active() && draft.Object == "" {
+				focus = 2 // the server needs an object
+			}
+		}
+		m.form = buildTupleFilterForm(dw, draft, m.graph)
 	case formWriteAssertion:
 		m.form = buildWriteAssertionForm(dw, m.graph)
 	case formAddProfile:
@@ -55,8 +64,12 @@ func (m Model) enterForm(kind formKind) (tea.Model, tea.Cmd) {
 		m.form = m.newProfileForm(false, m.profileAuthMethod, dw)
 	}
 	m.fitForm()
+	cmd := m.form.Init()
+	if focus > 0 {
+		cmd = tea.Batch(cmd, m.form.FocusIndex(focus))
+	}
 	m.refreshFormSuggestions()
-	return m, m.form.Init()
+	return m, cmd
 }
 
 // refreshFormSuggestions gives the focused field of the Write Tuple, Add
