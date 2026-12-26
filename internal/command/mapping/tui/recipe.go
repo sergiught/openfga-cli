@@ -187,7 +187,7 @@ func (c *recipeView) body(cw int) string {
 	// what this mapping misses, read with the mapping in view.
 	if c.e.Recipe.Warn != "" {
 		parts = append(parts, style.Warn.Render("! the gap this leaves")+"\n"+
-			style.Subtitle.Width(cw).Render(clean(c.e.Recipe.Warn)))
+			style.Subtitle.Width(cw).Render(sanitizeKeepingLines(c.e.Recipe.Warn)))
 	}
 	if c.e.Recipe.Maps() {
 		parts = append(parts, style.Faint.Render("? why this mapping"))

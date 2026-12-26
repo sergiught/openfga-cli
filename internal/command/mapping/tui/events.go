@@ -137,9 +137,15 @@ func newEventPick(s *Session, at Focus, fork bool) *eventPick {
 		uilist.Item{TitleText: "Load from file", DescText: "read an event payload from disk", Filter: "load file", ID: fileID, Index: 1},
 	)
 	for i, e := range cat {
+		// The note says what the recipe writes, which only a new rule gets: a
+		// pick for a rule or a test there already takes the event alone.
+		title := e.Type
+		if fork {
+			title = fmt.Sprintf("%s · %s", e.Type, recipeNote(e.Recipe))
+		}
 		items = append(items, uilist.Item{
 			// The note rides on the title: compact never draws the description.
-			TitleText: fmt.Sprintf("%s · %s", e.Type, recipeNote(e.Recipe)),
+			TitleText: title,
 			DescText:  fmt.Sprintf("%s · %s", e.Group, e.Summary),
 			Filter:    e.Type + " " + e.Group + " " + e.Summary,
 			ID:        e.Type,
