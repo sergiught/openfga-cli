@@ -26,7 +26,7 @@ Show
 # --- visible demo ---
 # `ofga init` runs an interactive bubbletea wizard whenever stdin/stdout are a
 # real terminal — which they are under vhs — so this drives the guided tour's
-# steps (Welcome, Server, Auth, Test, Store, Model, Review), not the plain
+# steps (Welcome, Server, Sign-in, Test, Store, Model, Review), not the plain
 # flag-prompt fallback used in non-interactive shells. The keystrokes below:
 # accept the default API URL, pick "OAuth2 client credentials" (2nd option in
 # the auth-method picker) and fill in the demo stack's real creds so the

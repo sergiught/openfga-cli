@@ -1265,7 +1265,7 @@ func newList(name string, items []picker.Item) *picker.Picker {
 
 func authItems() []picker.Item {
 	return []picker.Item{
-		{Title: "API token", Desc: "a static bearer token (FGA_API_TOKEN)", Value: config.AuthAPIToken},
+		{Title: "API token", Desc: "a static bearer token (OPENFGA_API_TOKEN)", Value: config.AuthAPIToken},
 		{Title: "OAuth2 client credentials", Desc: "client id + secret exchanged for a token", Value: config.AuthClientCredentials},
 		{Title: "Private-key JWT", Desc: "signed assertion (client id + PEM key)", Value: config.AuthPrivateKeyJWT},
 		{Title: "None", Desc: "no authentication (local / dev servers)", Value: config.AuthNone},

@@ -37,7 +37,7 @@ type stepInfo struct {
 	subtitle string
 }
 
-var tourPhases = []string{"Connect", "Auth", "Test", "Store", "Model", "Review"}
+var tourPhases = []string{"Connect", "Sign-in", "Test", "Store", "Model", "Review"}
 
 func (m *wizardModel) info() stepInfo {
 	switch m.step {
@@ -46,9 +46,9 @@ func (m *wizardModel) info() stepInfo {
 	case stepConnection:
 		return stepInfo{0, "Server", "Where does your OpenFGA API live?"}
 	case stepAuthMethod:
-		return stepInfo{1, "Authentication", "How should the CLI authenticate?"}
+		return stepInfo{1, "Sign-in", "How should the CLI authenticate?"}
 	case stepAuthDetails:
-		return stepInfo{1, "Authentication", authTitle(m.method)}
+		return stepInfo{1, "Sign-in", authTitle(m.method)}
 	case stepProbe:
 		return stepInfo{2, "Connection test", "Checking we can reach the server."}
 	case stepStore:
@@ -655,7 +655,9 @@ func (m *wizardModel) keys() []string {
 		if m.seed.existing {
 			esc = "cancel"
 		}
-		return []string{hint("↵", enter), hint("↑↓", "move"), hint("esc", esc)}
+		// The arrows go through the rows and on to Save, never between the two
+		// buttons: esc is the other one.
+		return []string{hint("↵", enter), hint("↑↓", "rows"), hint("esc", esc)}
 	default:
 		if f := m.activeForm(); f != nil {
 			if _, of := f.Position(); of > 1 {
