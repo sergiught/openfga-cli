@@ -1061,3 +1061,32 @@ func TestAPreparedLayoutKeepsItsColours(t *testing.T) {
 		t.Error("the cost view mixes the colours of two themes")
 	}
 }
+
+// armsOf reads a line glyph back into its arms.
+func armsOf(r rune) (int, bool) {
+	switch r {
+	case '─', '┄', '━', '═':
+		return armE | armW, true
+	case '│', '┆', '┃', '║':
+		return armN | armS, true
+	case '╭':
+		return armS | armE, true
+	case '╮':
+		return armS | armW, true
+	case '╰':
+		return armN | armE, true
+	case '╯':
+		return armN | armW, true
+	case '├':
+		return armN | armS | armE, true
+	case '┤':
+		return armN | armS | armW, true
+	case '┬':
+		return armS | armE | armW, true
+	case '┴':
+		return armN | armE | armW, true
+	case '┼':
+		return armN | armS | armE | armW, true
+	}
+	return 0, false
+}

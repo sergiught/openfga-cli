@@ -60,6 +60,10 @@ type router struct {
 	// cell it starts or ends in plus one; arms is what is drawn there.
 	tail, head []int
 	arms       []uint8
+	// axisTail and axisHead are the same for the lines that run flat through a
+	// cell and for those that run upright; a turn does both, and marks it.
+	axisTail, axisHead [2][]int
+	turned             []bool
 	// greed is how much a way favours getting there over being cheap: 1 finds
 	// the cheapest.
 	greed int
@@ -81,8 +85,11 @@ func newRouter(boxes []*nodeBox, w, h int) *router {
 		w: w, h: h, reach: reach, greed: 1, boxes: indexBoxes(boxes),
 		blocked: make([]bool, w*h), kept: make([]int, w*h),
 		tail: make([]int, w*h), head: make([]int, w*h),
-		arms:  make([]uint8, w*h),
+		arms: make([]uint8, w*h), turned: make([]bool, w*h),
 		tails: map[int]int{}, heads: map[int]int{},
+	}
+	for axis := range r.axisTail {
+		r.axisTail[axis], r.axisHead[axis] = make([]int, w*h), make([]int, w*h)
 	}
 	for _, b := range boxes {
 		for y := max(0, b.y); y < min(b.y+b.h, h); y++ {
@@ -196,18 +203,27 @@ func (r *router) add(path [][2]int) {
 	tail, head := cell(path[0])+1, cell(path[len(path)-1])+1
 	r.tails[tail] += len(path)
 	r.heads[head] += len(path)
+	note := func(at *int, end int) {
+		switch *at {
+		case 0:
+			*at = end
+		case end:
+		default:
+			*at = mixed
+		}
+	}
 	for i, p := range path {
-		c := cell(p)
-		if r.arms[c] == 0 {
-			r.tail[c], r.head[c] = tail, head
+		c, arms := cell(p), armsAt(path, i)
+		note(&r.tail[c], tail)
+		note(&r.head[c], head)
+		for axis, mask := range [2]uint8{armE | armW, armN | armS} {
+			if arms&mask != 0 {
+				note(&r.axisTail[axis][c], tail)
+				note(&r.axisHead[axis][c], head)
+			}
 		}
-		if r.tail[c] != tail {
-			r.tail[c] = mixed
-		}
-		if r.head[c] != head {
-			r.head[c] = mixed
-		}
-		r.arms[c] |= armsAt(path, i)
+		r.arms[c] |= arms
+		r.turned[c] = r.turned[c] || arms != armE|armW && arms != armN|armS
 	}
 }
 
@@ -225,8 +241,9 @@ func turnsLeft(dx, dy, dir int) int {
 
 // find is the cheapest way that starts with lead, the first cells of a line, and
 // ends at the arrow beside a card, or nil. A used cell takes a line that has its
-// tail or its head in common with every line there; any other may only go
-// straight across a straight one. With force it may go anywhere outside the
+// tail or its head in common with every line there; where lines only cross, it
+// may also go straight on along those it has one in common with. Any other may
+// only go straight across a straight one. With force it may go anywhere outside the
 // cards, at a price.
 func (r *router) find(lead [][2]int, to [2]int, force bool) [][2]int {
 	from := lead[len(lead)-1]
@@ -258,6 +275,9 @@ func (r *router) find(lead [][2]int, to [2]int, force bool) [][2]int {
 	// The estimate is never more than what is left: only the cells of the lines
 	// it can share cost less than a fresh one.
 	cheap := r.tails[tail] + r.heads[head]
+	along := func(c, axis int) bool {
+		return !r.turned[c] && (r.axisTail[axis][c] == tail || r.axisHead[axis][c] == head)
+	}
 	estimate := func(x, y, dir int) int {
 		dx, dy := to[0]-x, to[1]-y
 		n := abs(dx) + abs(dy)
@@ -270,6 +290,8 @@ func (r *router) find(lead [][2]int, to [2]int, force bool) [][2]int {
 
 	width := right - left
 	if n := width * r.h * 4; n > len(r.stamp) {
+		// Ever wider searches would otherwise build them anew each time.
+		n = max(n, min(2*len(r.stamp), r.w*r.h*4))
 		r.stamp, r.closed = make([]uint32, n), make([]uint32, n)
 		r.best, r.parent = make([]int, n), make([]int, n)
 		r.gen = 0
@@ -316,7 +338,7 @@ func (r *router) find(lead [][2]int, to [2]int, force bool) [][2]int {
 			case crossing && d != cur.dir: // only with force
 				step = forcedCost
 			case r.arms[n] == 0:
-			case shares(n):
+			case shares(n), along(n, d/south):
 				step = sharedCost
 			case d < south && r.arms[n] == armN|armS, d >= south && r.arms[n] == armE|armW:
 				step += crossCost
@@ -351,6 +373,14 @@ func (r *router) walkBack(key, left, width int) [][2]int {
 	return path
 }
 
+// moveDown moves a card and the rows its lines go to.
+func moveDown(b *nodeBox, rows int) {
+	b.y += rows
+	for name := range b.rowY {
+		b.rowY[name] += rows
+	}
+}
+
 // widen moves the columns of cards two cells further apart and leaves rows more
 // above and below, and a column more at each side, without building the cards
 // again.
@@ -363,8 +393,7 @@ func widen(boxes []*nodeBox, w, h, rows int) (int, int) {
 	columns = slices.Compact(columns)
 	for _, b := range boxes {
 		b.x += 2*slices.Index(columns, b.x) + 1
-		b.y += rows
-		fillRowIndex(b)
+		moveDown(b, rows)
 	}
 	return w + 2*len(columns), h + 2*rows
 }
@@ -382,8 +411,7 @@ func trim(boxes []*nodeBox, lines []routedLine, h int) int {
 	}
 	up := top - margin
 	for _, b := range boxes {
-		b.y -= up
-		fillRowIndex(b)
+		moveDown(b, -up)
 	}
 	for _, l := range lines {
 		for i := range l.path {
@@ -522,6 +550,8 @@ type lineLook struct {
 	level int
 	fg    color.Color
 	bold  bool
+	// straight is the flat and the upright glyph in place of ─ and │, or none.
+	straight [2]rune
 }
 
 // paintLines draws the lines, the dim ones first. Lines in one cell join.
@@ -539,6 +569,13 @@ func paintLines(c *canvas, lines []routedLine, look func(line) lineLook) {
 			at := p[1]*c.w + p[0]
 			arms[at] |= armsAt(path, j)
 			glyph := glyphOfArms(int(arms[at]))
+			// Corners and junctions have no glyph in every weight.
+			switch s := looks[i].straight; {
+			case glyph == '─' && s[0] != 0:
+				glyph = s[0]
+			case glyph == '│' && s[1] != 0:
+				glyph = s[1]
+			}
 			if j == len(path)-1 {
 				glyph = '▶'
 			}

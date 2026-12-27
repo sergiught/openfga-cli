@@ -911,13 +911,6 @@ func (c *canvas) set(x, y int, s scell) {
 	c.cells[y][x] = s
 }
 
-func (c *canvas) at(x, y int) rune {
-	if x < 0 || y < 0 || x >= c.w || y >= c.h {
-		return ' '
-	}
-	return c.cells[y][x].r
-}
-
 func (c *canvas) String() string { return c.marked(nil, nil) }
 
 // marked is String with each line of each card passed through mark.
@@ -1221,21 +1214,30 @@ type aStarNode struct {
 // first, which favours the deeper of equally promising states.
 type bucketQueue struct {
 	buckets [][]aStarNode
-	cur, n  int
+	// used are the buckets that have had a state. Among very many lines costs
+	// run into the hundred thousands, and going through all of them for every
+	// line takes seconds.
+	used   []int
+	cur, n int
 }
 
 func (q *bucketQueue) reset() {
-	for i := range q.buckets {
-		q.buckets[i] = q.buckets[i][:0]
+	for _, f := range q.used {
+		q.buckets[f] = q.buckets[f][:0]
 	}
-	q.cur, q.n = 0, 0
+	q.used, q.cur, q.n = q.used[:0], 0, 0
 }
 
 func (q *bucketQueue) push(n aStarNode) {
 	for n.f >= len(q.buckets) {
 		q.buckets = append(q.buckets, nil)
 	}
-	if n.f < q.cur { // cannot happen with a consistent heuristic; stay safe
+	if len(q.buckets[n.f]) == 0 {
+		q.used = append(q.used, n.f)
+	}
+	// An empty queue starts at its first state, not at nothing. Below cur cannot
+	// happen with a consistent heuristic; stay safe.
+	if q.n == 0 || n.f < q.cur {
 		q.cur = n.f
 	}
 	q.buckets[n.f] = append(q.buckets[n.f], n)
@@ -1260,34 +1262,6 @@ const (
 	armE
 	armW
 )
-
-func armsOf(r rune) (int, bool) {
-	switch r {
-	case '─', '┄', '━', '═':
-		return armE | armW, true
-	case '│', '┆', '┃', '║':
-		return armN | armS, true
-	case '╭':
-		return armS | armE, true
-	case '╮':
-		return armS | armW, true
-	case '╰':
-		return armN | armE, true
-	case '╯':
-		return armN | armW, true
-	case '├':
-		return armN | armS | armE, true
-	case '┤':
-		return armN | armS | armW, true
-	case '┬':
-		return armS | armE | armW, true
-	case '┴':
-		return armN | armE | armW, true
-	case '┼':
-		return armN | armS | armE | armW, true
-	}
-	return 0, false
-}
 
 func glyphOfArms(a int) rune {
 	switch a {
@@ -1315,45 +1289,6 @@ func glyphOfArms(a int) rune {
 		return '┼'
 	}
 	return 0
-}
-
-// mergeGlyph unions the arms of two line glyphs into a single junction, falling
-// back to the incoming glyph when either side is not a plain line (e.g. an
-// arrowhead terminal keeps its shape).
-func mergeGlyph(cur, next rune) rune {
-	ca, ok1 := armsOf(cur)
-	na, ok2 := armsOf(next)
-	if !ok1 || !ok2 {
-		return next
-	}
-	if g := glyphOfArms(ca | na); g != 0 {
-		return g
-	}
-	return next
-}
-
-func lineFor(dir int) rune {
-	if dir == 0 || dir == 1 {
-		return '─'
-	}
-	return '│'
-}
-
-func glyphFor(in, out int) rune {
-	if in == out {
-		return lineFor(out)
-	}
-	switch {
-	case (in == 0 && out == 2) || (in == 3 && out == 1):
-		return '╮'
-	case (in == 0 && out == 3) || (in == 2 && out == 1):
-		return '╯'
-	case (in == 1 && out == 2) || (in == 3 && out == 0):
-		return '╭'
-	case (in == 1 && out == 3) || (in == 2 && out == 0):
-		return '╰'
-	}
-	return lineFor(out)
 }
 
 // --- helpers ---
