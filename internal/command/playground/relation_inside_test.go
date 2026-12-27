@@ -236,18 +236,22 @@ func TestAShorterWindowKeepsTheKeysOnARowOfThePanel(t *testing.T) {
 	for i := range 40 {
 		dsl += fmt.Sprintf("    define use%02d: base\n", i)
 	}
-	m := playground(t, 141, 38)
-	m = feed(t, m, modelLoadedMsg{modelID: "m", graph: *dslGraph(t, dsl)})
-	m.graphSel = "doc"
-	m = pressAll(t, m, "3", "enter")
-	require.Equal(t, "doc#base", relationShown(m))
-	m = press(t, m, "right")
+	low := playground(t, 141, 38)
+	low = feed(t, low, modelLoadedMsg{modelID: "m", graph: *dslGraph(t, dsl)})
+	low.graphSel = "doc"
+	low = pressAll(t, low, "3", "enter")
+	require.Equal(t, "doc#base", relationShown(low))
+	low = press(t, low, "right")
 	for range 12 {
-		m = press(t, m, "down")
+		low = press(t, low, "down")
 	}
-	require.Equal(t, 12, m.rel.at)
+	require.Equal(t, 12, low.rel.at)
 
-	m = resizedTo(m, 141, 20)
+	// The window may get shorter while another section is on screen.
+	away := press(t, resizedTo(press(t, low, "4"), 141, 20), "3")
+	assert.Equal(t, len(away.leads())-1, away.rel.at)
+
+	m := resizedTo(low, 141, 20)
 	require.True(t, m.rel.inside)
 	assert.Equal(t, len(m.leads())-1, m.rel.at, "the last row there is")
 	m = press(t, m, "enter")

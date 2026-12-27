@@ -12,11 +12,8 @@ import (
 // still grants: the server only answered for the whole relation.
 func TestWhyMarksTheDirectBoxThatAButNotOverrules(t *testing.T) {
 	const ref = "document:roadmap#viewer"
-	g := dslGraph(t, `type document
-  relations
-    define banned: [user]
-    define viewer: [user] but not banned
-`)
+	const rule = "type document\n  relations\n    define banned: [user]\n    define viewer: "
+	g := dslGraph(t, rule+"[user, user with in_hours] but not banned\ncondition in_hours(hour: int) {\n  hour < 18\n}\n")
 	given := tupleOn("user:anne", "document:roadmap")
 	conditional := given
 	conditional.Key.Condition = &openfga.RelationshipCondition{Name: "in_hours"}
@@ -44,4 +41,7 @@ func TestWhyMarksTheDirectBoxThatAButNotOverrules(t *testing.T) {
 	assert.False(t, why(nil, true), "no such tuple")
 	assert.False(t, why([]openfga.Tuple{conditional}, true), "its condition may be false")
 	assert.False(t, why([]openfga.Tuple{given}, false), "the tuples are not loaded")
+
+	g = dslGraph(t, rule+"[user] but not banned\n")
+	assert.True(t, why(nil, false), "the server lists the tuple, and the model has no condition for it")
 }

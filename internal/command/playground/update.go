@@ -2286,6 +2286,10 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 	if m.connLost && m.shownFailure() != nil {
 		m.toasts.Drop(loadToast)
 	}
+	// The window may have got shorter since the relation panel was last drawn.
+	if m.relationOpen() && m.rel.inside {
+		m.enterPanel(m.rel.at)
+	}
 	nm, cmd := m.onEnterSection()
 	if mm, ok := nm.(Model); ok && mm.focus == shell.FocusPanel {
 		mm.showParkedTree() // not while the sidebar merely passes over the section
@@ -2607,7 +2611,7 @@ func (m Model) editsDetail(leaving string) string {
 // keepUnapplied holds on to text whose write failed with the editor closed, so
 // that e opens it with the reason under it, and says so.
 func (m *Model) keepUnapplied() string {
-	m.editorKept = keptText{store: m.storeID, text: m.editorSent, why: m.editorErr}
+	m.keep(m.storeID, keptText{text: m.editorSent, why: m.editorErr})
 	e := m.editorKey()
 	// A write nobody answered is not said to have failed.
 	if strings.Contains(m.editorErr, writeUnsure) {
@@ -2618,7 +2622,7 @@ func (m *Model) keepUnapplied() string {
 
 // keepLate is keepUnapplied for a write whose store or version has been left.
 func (m *Model) keepLate(msg modelAppliedMsg) string {
-	m.editorKept = keptText{store: msg.origin.storeID, text: msg.sent, why: m.lateReason(msg.origin, msg.err)}
+	m.keep(msg.origin.storeID, keptText{text: msg.sent, why: m.lateReason(msg.origin, msg.err)})
 	if msg.origin.storeID != m.storeID {
 		return "Your text is kept: e opens it in that store."
 	}
@@ -2635,8 +2639,15 @@ func (m Model) editorKey() string {
 
 // keptText is a model that was sent from the editor and not applied.
 type keptText struct {
-	store, text string
-	why         string // it was not applied
+	text, why string // why it was not applied
+}
+
+// keep holds on to text until e opens it in its store.
+func (m *Model) keep(store string, text keptText) {
+	if m.editorKept == nil {
+		m.editorKept = map[string]keptText{}
+	}
+	m.editorKept[store] = text
 }
 
 // closeEditor closes the editor. Unless force is set it confirms first when

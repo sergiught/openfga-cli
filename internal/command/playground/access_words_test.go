@@ -58,9 +58,7 @@ func TestDeniedWhyBlamesAButNotOnlyWhereItDecides(t *testing.T) {
 			op(fga.ResIntersection, listed(), side(false, "b")),
 			op(fga.ResUnion, side(false, "a"), side(false, "b")),
 			op(fga.ResExclusion, listed(), side(true, "b")),
-		},
-		// The tuple is there, and its condition may hold.
-		"banned keeps reader from user:zed.": {
+			// The tuple is there, and its condition does not hold.
 			listed(),
 			op(fga.ResIntersection, side(true, "a"), listed()),
 			op(fga.ResUnion, side(false, "a"), listed()),
@@ -134,17 +132,14 @@ func carlWhen(rel, condition string) openfga.TupleKey {
 	return k
 }
 
-// With two conditions that would each be enough, neither is the only one.
-func TestDeniedByTwoConditionsDoesNotSayOnly(t *testing.T) {
-	const only = "user:carl is a reader of document:1 only while temporal_access holds."
-	assert.Contains(t, twoWaysSays(t, "reader", carlWhen("reader", "temporal_access")), only)
-
-	both := twoWaysSays(t, "reader", carlWhen("reader", "temporal_access"), carlWhen("owner", "in_office_hours"))
-	assert.Contains(t, both, "user:carl is a reader of document:1 while temporal_access holds. The condition is false for this Context.")
-
-	// The ban takes the other one away, so it is not a way.
-	banned := twoWaysSays(t, "opener", carlWhen("opener", "temporal_access"), carlWhen("taken", "in_office_hours"), carl("banned"))
-	assert.Contains(t, banned, "document:1 only while temporal_access holds.")
+// Another way in may be enough too, and not all of them are looked for, so no
+// condition is said to be the only one.
+func TestDeniedByAConditionDoesNotSayOnly(t *testing.T) {
+	const want = "user:carl is a reader of document:1 while temporal_access holds. The condition is false for this Context."
+	assert.Contains(t, twoWaysSays(t, "reader", carlWhen("reader", "temporal_access")), want)
+	assert.Contains(t, twoWaysSays(t, "reader", carlWhen("reader", "temporal_access"), carlWhen("owner", "in_office_hours")), want)
+	assert.Contains(t, twoWaysSays(t, "opener", carlWhen("opener", "temporal_access"), carlWhen("taken", "in_office_hours"), carl("banned")),
+		"document:1 while temporal_access holds.")
 }
 
 // A tuple that the model no longer accepts is in the store all the same.

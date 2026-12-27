@@ -438,7 +438,6 @@ func (f *facts) conditional(user, object, relation string) (sentence string, hel
 
 	u, o := safeText(user), safeText(object)
 	var taken string
-	var open []conditionedRoute // those that nothing takes away
 	for _, route := range routes {
 		alone := true
 		for _, b := range route.unless {
@@ -459,28 +458,23 @@ func (f *facts) conditional(user, object, relation string) (sentence string, hel
 				alone = false
 			}
 		}
-		if alone {
-			open = append(open, route)
+		if !alone {
+			continue
 		}
-	}
-	if len(open) > 0 {
 		// The check is denied and nothing takes it away: the condition is false.
-		route, while := open[0], " only while "
-		if slices.ContainsFunc(open, func(r conditionedRoute) bool { return r.condition != route.condition }) {
-			while = " while " // another condition would be enough too
-		}
+		// It is not said to be the only way in: not every other one is known.
 		rel, cond := safeText(route.relation), safeText(route.condition)
 		who, of := safeText(route.subject), " of "+safeText(route.object)
 		if typ, public := strings.CutSuffix(who, ":*"); public && route.subject != user {
 			who = "Every " + typ
 		}
 		if route.needs == "" {
-			return who + " is " + asRelation(rel) + of + while + cond + " holds. The condition is false for this Context.", true
+			return who + " is " + asRelation(rel) + of + " while " + cond + " holds. The condition is false for this Context.", true
 		}
 		if route.object == object && route.subject == user {
 			of = ""
 		}
-		return who + " is " + asRelation(rel) + of + while + cond + " holds, and it does not. " + route.needs, true
+		return who + " is " + asRelation(rel) + of + " while " + cond + " holds, and it does not. " + route.needs, true
 	}
 	return taken, len(routes) > 0
 }

@@ -79,7 +79,7 @@ func timedKey(k openfga.TupleKey) openfga.TupleKey {
 
 func TestDeniedNamesTheConditionDeeper(t *testing.T) {
 	parent := key3("folder:f", "parent", "document:1")
-	const editor = "user:carl is an editor only while in_office_hours holds, and it does not. "
+	const editor = "user:carl is an editor while in_office_hours holds, and it does not. "
 	for _, c := range []struct {
 		name, rel string
 		tuples    []openfga.TupleKey
@@ -92,22 +92,22 @@ func TestDeniedNamesTheConditionDeeper(t *testing.T) {
 		{"a side that is a choice", "exporter", []openfga.TupleKey{timedKey(carl("editor")), carl("paid")},
 			editor + "exporter needs (editor or viewer from parent)."},
 		{"the side is the direct grant", "publisher", []openfga.TupleKey{timedKey(carl("publisher")), carl("editor"), carl("paid")},
-			"user:carl is a publisher of document:1 only while in_office_hours holds. The condition is false for this Context."},
+			"user:carl is a publisher of document:1 while in_office_hours holds. The condition is false for this Context."},
 		{"on the parent, under an and", "exporter",
 			[]openfga.TupleKey{parent, timedKey(key3("user:carl", "viewer", "folder:f")), carl("paid")},
-			"user:carl is a viewer of folder:f only while in_office_hours holds, and it does not. " +
+			"user:carl is a viewer of folder:f while in_office_hours holds, and it does not. " +
 				"exporter needs (editor or viewer from parent)."},
 		{"on the parent", "inherit", []openfga.TupleKey{parent, timedKey(key3("user:carl", "viewer", "folder:f"))},
-			"user:carl is a viewer of folder:f only while in_office_hours holds. The condition is false for this Context."},
+			"user:carl is a viewer of folder:f while in_office_hours holds. The condition is false for this Context."},
 		{"in a group", "editor",
 			[]openfga.TupleKey{key3("team:a#member", "editor", "document:1"), timedKey(key3("user:carl", "member", "team:a"))},
-			"user:carl is a member of team:a only while in_office_hours holds. The condition is false for this Context."},
+			"user:carl is a member of team:a while in_office_hours holds. The condition is false for this Context."},
 		// Another way is enough on its own, so the "and" is not said to be needed.
 		{"one way of two", "either", []openfga.TupleKey{timedKey(carl("editor")), carl("approved")},
-			"user:carl is an editor of document:1 only while in_office_hours holds. The condition is false for this Context."},
+			"user:carl is an editor of document:1 while in_office_hours holds. The condition is false for this Context."},
 		// The "and" around the side is one way of two, so it is not needed.
 		{"an and inside a choice", "nested", []openfga.TupleKey{timedKey(carl("editor")), carl("approved"), carl("paid")},
-			"user:carl is an editor of document:1 only while in_office_hours holds. The condition is false for this Context."},
+			"user:carl is an editor of document:1 while in_office_hours holds. The condition is false for this Context."},
 		// Neither condition is proven false, so neither is named.
 		{"two conditions", "can_publish", []openfga.TupleKey{timedKey(carl("editor")), timedKey(carl("approved"))},
 			"The check denies user:carl can_publish on document:1."},
@@ -164,8 +164,8 @@ func TestDeniedNamesTheConditionOnTheTupleThatCarriesIt(t *testing.T) {
 	grouped := timedKey(key3("team:a#member", "grouped", "document:1"))
 	linked := timedKey(key3("folder:f", "linked", "document:1"))
 	member, viewer := key3("user:carl", "member", "team:a"), key3("user:carl", "viewer", "folder:f")
-	const fails = " only while in_office_hours holds, and it does not. "
-	const isFalse = " only while in_office_hours holds. The condition is false for this Context."
+	const fails = " while in_office_hours holds, and it does not. "
+	const isFalse = " while in_office_hours holds. The condition is false for this Context."
 	for _, c := range []struct {
 		name, rel string
 		tuples    []openfga.TupleKey

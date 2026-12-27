@@ -26,6 +26,8 @@ func openModel(t *testing.T, m Model, id string) Model {
 func TestTheTextOfALateFailureWaitsInItsStore(t *testing.T) {
 	m, origin := writingModel(t)
 	sent, home := m.editor.Value(), m.storeID
+	closed, _ := m.closeEditor(true)
+	m = closed.(Model)
 	_ = m.selectStore(openfga.Store{ID: "store-2", Name: "other"})
 	refused := modelAppliedMsg{origin: origin, sent: sent, err: errors.New("refused by the server")}
 	m = feed(t, m, refused)
@@ -36,7 +38,7 @@ func TestTheTextOfALateFailureWaitsInItsStore(t *testing.T) {
 	m = press(t, m, "e")
 	require.True(t, m.editorOpen, seen(m))
 	assert.NotEqual(t, sent, m.editor.Value())
-	closed, _ := m.closeEditor(true)
+	closed, _ = m.closeEditor(true)
 	m = closed.(Model)
 
 	_ = m.selectStore(openfga.Store{ID: home, Name: "demo"})
@@ -49,6 +51,27 @@ func TestTheTextOfALateFailureWaitsInItsStore(t *testing.T) {
 	closed, _ = m.closeEditor(true)
 	m = press(t, closed.(Model), "e")
 	assert.NotEqual(t, sent, m.editor.Value())
+}
+
+// Each store keeps its own text.
+func TestAnotherStoresFailureLeavesTheKeptTextAlone(t *testing.T) {
+	m, origin := writingModel(t)
+	sent, home := m.editor.Value(), m.storeID
+	closed, _ := m.closeEditor(true)
+	m = closed.(Model)
+	_ = m.selectStore(openfga.Store{ID: "store-2", Name: "other"})
+	m = feed(t, m, modelAppliedMsg{origin: origin, sent: sent, err: errors.New("refused by the server")})
+	m.editorSent, m.editorErr = "the text of store-2", "refused as well"
+	m.keepUnapplied()
+
+	for store, want := range map[string]string{home: sent, "store-2": "the text of store-2"} {
+		_ = m.selectStore(openfga.Store{ID: store, Name: store})
+		m = press(t, openModel(t, panelOf(m, secModel), "model-1"), "e")
+		require.True(t, m.editorOpen, seen(m))
+		assert.Equal(t, want, m.editor.Value())
+		closed, _ := m.closeEditor(true)
+		m = closed.(Model)
+	}
 }
 
 func TestTheTextOfAFailedWriteOutlivesANewerVersion(t *testing.T) {

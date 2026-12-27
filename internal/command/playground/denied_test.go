@@ -102,7 +102,7 @@ func TestDeniedNamesTheReason(t *testing.T) {
 		{"and", anne("can_publish", "document:1"), []openfga.TupleKey{held("editor")},
 			"user:anne does not have approved on document:1, and can_publish needs it: editor and approved.", "approved"},
 		{"condition", anne("timed", "document:1"), []openfga.TupleKey{timed},
-			"user:anne is timed of document:1 only while temporal_access holds. The condition is false for this Context.", ""},
+			"user:anne is timed of document:1 while temporal_access holds. The condition is false for this Context.", ""},
 		{"nothing mentions the object", anne("reader", "document:7"), []openfga.TupleKey{held("writer")},
 			"No tuple mentions document:7. Check the spelling.", "reader"},
 		{"another relation", anne("writer", "document:1"), []openfga.TupleKey{held("editor")},
@@ -183,7 +183,7 @@ func TestDeniedConditionUnderButNot(t *testing.T) {
 	banned := held("banned")
 	condBan := key3("team:a#member", "banned", "document:1")
 	condBan.Condition = &openfga.RelationshipCondition{Name: "temporal_access"}
-	const off = "user:anne is gated of document:1 only while temporal_access holds. The condition is false for this Context."
+	const off = "user:anne is gated of document:1 while temporal_access holds. The condition is false for this Context."
 	const plain = "The check denies user:anne gated on document:1."
 	const takenGated = "The rule takes gated on document:1 away from user:anne: [user with temporal_access] but not banned."
 	for _, c := range []struct {

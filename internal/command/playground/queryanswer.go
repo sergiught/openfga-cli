@@ -41,13 +41,6 @@ func (m Model) noneLine(w int) string {
 		article, _, _ := strings.Cut(asRelation(relation), relation)
 		line = who + say(" would be "+article) + viz.Fg(style.TupleRelation, safeText(relation)) +
 			say(", but "+takerName(n.Children[1])+" takes that away.")
-	case n.Op == fga.ResExclusion && len(n.Children) == 2 && n.Children[1].Granted && mayGive(n.Children[0], user):
-		// The first side lists the user, but a condition may stand in the way.
-		taker := takerName(n.Children[1])
-		if taker == theRule {
-			taker = upperFirst(taker)
-		}
-		line = say(taker+" keeps ") + viz.Fg(style.TupleRelation, safeText(relation)) + say(" from ") + who + say(".")
 	case inSomeBranch(n, user) || listsGroup(n):
 		line = say("None of these branches gives ") + who + " " +
 			viz.Fg(style.TupleRelation, safeText(relation)) + say(".")
@@ -84,25 +77,6 @@ func inSomeBranch(n *fga.ResNode, user string) bool {
 func listsGroup(n *fga.ResNode) bool {
 	return slices.ContainsFunc(n.Users, func(entry string) bool { return strings.Contains(entry, "#") }) ||
 		slices.ContainsFunc(n.Children, listsGroup)
-}
-
-// mayGive reports whether n gives user the relation, or would if the condition
-// of a tuple that names them held.
-func mayGive(n *fga.ResNode, user string) bool {
-	if n.Granted {
-		return true
-	}
-	may := func(c *fga.ResNode) bool { return mayGive(c, user) }
-	switch n.Op {
-	case fga.ResUnion:
-		return slices.ContainsFunc(n.Children, may)
-	case fga.ResIntersection:
-		return !slices.ContainsFunc(n.Children, func(c *fga.ResNode) bool { return !may(c) })
-	case fga.ResExclusion:
-		return len(n.Children) == 2 && may(n.Children[0]) && !n.Children[1].Granted
-	}
-	// The server judged the relations this one refers to, conditions and all.
-	return slices.ContainsFunc(n.Users, func(entry string) bool { return fga.Names(entry, user) })
 }
 
 // resHeader builds the resolution-view header line: the checked tuple, the two
