@@ -248,9 +248,13 @@ func newWizard(ctx context.Context, timeout time.Duration, seed wizardSeed) *wiz
 	if apiURL == "" {
 		apiURL = config.DefaultAPIURL
 	}
-	connForm := field.NewForm(
-		field.New("API URL", config.DefaultAPIURL).WithValidate(optionalURL(validateURL)).Masked(cli.RedactedURL),
-	)
+	address := field.New("API URL", config.DefaultAPIURL).WithValidate(optionalURL(validateURL)).Masked(cli.RedactedURL)
+	// Only a new profile takes an empty address as the default: on one that
+	// exists it would change the server and drop the sign-in that goes with it.
+	if seed.existing {
+		address.WithSubmitCheck(validateURL)
+	}
+	connForm := field.NewForm(address)
 	// The advice about an address must be read whole on a small terminal too.
 	connForm.WrapErrors()
 	connForm.SetName("url")
@@ -942,7 +946,7 @@ func (m *wizardModel) buildStoreStep() {
 	if len(m.stores) == 0 {
 		// Going on is all there is to do here, so it comes first.
 		items = append(items,
-			picker.Item{Title: "Continue without a store", Desc: "create one later with ofga stores create", Value: valNone},
+			picker.Item{Title: "Continue without a store", Desc: "later: ofga stores create", Value: valNone},
 			manual,
 		)
 		unlisted = 1

@@ -1,6 +1,7 @@
 package benchfmt
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -22,12 +23,20 @@ func SourceLabel(source string) string {
 	return source
 }
 
-// ScreenSummary is Summary for the playground.
-func ScreenSummary(r *bench.Result) []string {
+// answersHead starts the line of the playground's totals about the answers.
+const answersHead = "  Answers     "
+
+// ScreenSummary is Summary for the playground, for lines of width columns.
+func ScreenSummary(r *bench.Result, width int) []string {
 	head := header(r)
 	head[1] = SourceLabel(r.Source)
+	// More answers than checks were compared: where the Answers line does not
+	// say so, the heading says what its own count is of.
+	if r.Probes > 0 && checksAndMore(r, width) == "" {
+		head[3] = Plural(len(r.Checks), "timed check")
+	}
 	lines := []string{style.Heading.Render(strings.Join(head, " · "))}
-	lines = append(lines, ScreenTotals(r)...)
+	lines = append(lines, ScreenTotals(r, width)...)
 	if len(r.Unstable) > 0 {
 		lines = append(lines, style.Faint.Render(UnstableNote))
 	}
@@ -36,7 +45,7 @@ func ScreenSummary(r *bench.Result) []string {
 
 // ScreenTotals is Totals for the playground. A comparison folds the figures
 // that are zero before and after into one line.
-func ScreenTotals(r *bench.Result) []string {
+func ScreenTotals(r *bench.Result, width int) []string {
 	t := r.Totals
 	if len(r.Checks) > 0 && r.Checks[0].After == nil {
 		subs := Dispatch(t.DenyDispatchesBefore) + " sub-check"
@@ -68,20 +77,26 @@ func ScreenTotals(r *bench.Result) []string {
 	if same > 0 {
 		lines = append(lines, "   "+Plural(same, "figure")+" without a change")
 	}
-	return append(lines, "  Answers     "+screenAnswers(r))
+	return append(lines, answersHead+screenAnswers(r, width))
 }
 
 // screenAnswers is answersLabel without its words for the engine's parts;
 // unstable answers get a sentence of their own, UnstableNote.
-func screenAnswers(r *bench.Result) string {
-	compared := len(r.Checks) + r.Probes
-	switch {
-	case compared == 0:
-		return style.Failure.Render("none compared")
-	case len(r.Mismatches) > 0:
-		return style.Failure.Render(fmt.Sprintf("%d changed", len(r.Mismatches)))
-	case len(r.Unstable) > 0:
-		return fmt.Sprintf("%d unchanged", compared-len(r.Unstable))
+func screenAnswers(r *bench.Result, width int) string {
+	all := "all " + Plural(len(r.Checks)+r.Probes, "answer") + " unchanged"
+	return answers(r, cmp.Or(checksAndMore(r, width), all))
+}
+
+// checksAndMore says that every answer is unchanged in a way that also names
+// the checks counted above it. It is "" when there is nothing more than the
+// checks, not every answer is unchanged, or the line has no room for it.
+func checksAndMore(r *bench.Result, width int) string {
+	if r.Probes == 0 || len(r.Mismatches) > 0 || len(r.Unstable) > 0 {
+		return ""
 	}
-	return fmt.Sprintf("all %d unchanged", compared)
+	said := fmt.Sprintf("all %s and %d more unchanged", Plural(len(r.Checks), "check"), r.Probes)
+	if len(answersHead)+len(said) > width {
+		return ""
+	}
+	return said
 }

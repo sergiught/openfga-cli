@@ -133,7 +133,7 @@ func TestLightVariantContrast(t *testing.T) {
 		check("OnAccent on Error", th.OnAccent, th.Error, 3.0)
 		for _, h := range []string{th.GradStartHex, th.GradEndHex} {
 			if h != "" {
-				check("gradient "+h+" on BgBase", col(h), th.BgBase, 3.0)
+				check("gradient "+h+" on BgBase", col(h), th.BgBase, 4.5)
 			}
 		}
 	}

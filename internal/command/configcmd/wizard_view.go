@@ -53,6 +53,9 @@ func (m *wizardModel) info() stepInfo {
 	case stepProbe:
 		return stepInfo{2, "Connection test", testSubtitle[m.testResult()]}
 	case stepStore:
+		if m.connErr == nil && len(m.stores) == 0 {
+			return stepInfo{3, "Store", "You can go on without one."}
+		}
 		return stepInfo{3, "Store", "Pick the store to work in."}
 	case stepModel:
 		return stepInfo{4, "Model", "Pick an authorization model."}

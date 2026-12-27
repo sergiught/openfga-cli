@@ -164,7 +164,7 @@ func unionRule(m *Model, l *Lattice, id string, droppable func(Term) bool) []Fin
 					}
 					idx := i
 					proof := fmt.Sprintf("%s#%s ⊆ %s#%s", typ, termString(terms[i]), typ, termString(terms[j]))
-					reason := fmt.Sprintf("%s, so 'or %s' adds nothing.", implied(terms[i], terms[j]), termString(terms[i]))
+					reason := fmt.Sprintf("%s, so `or %s` adds nothing.", implied(terms[i], terms[j]), termString(terms[i]))
 					f, good := newFinding(m, id, typ, rel, reason, proof, func(mm *Model) { dropOperand(mm, typ, rel, idx) })
 					if good && l.admit != nil && !l.admit(f) {
 						continue // rejected: try the next candidate
@@ -224,7 +224,7 @@ func ruleS2(m *Model, l *Lattice) []Finding {
 				kept, other = b, a
 			}
 			proof := fmt.Sprintf("%s#%s ⊆ %s#%s", typ, kept.Computed, typ, other.Computed)
-			reason := fmt.Sprintf("%s, so 'and %s' changes nothing.", implied(kept, other), other.Computed)
+			reason := fmt.Sprintf("%s, so `and %s` changes nothing.", implied(kept, other), other.Computed)
 			f, good := newFinding(m, "S2", typ, rel, reason, proof, func(mm *Model) {
 				for _, d := range mm.Proto.GetTypeDefinitions() {
 					if d.GetType() == typ {

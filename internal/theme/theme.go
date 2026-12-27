@@ -303,7 +303,7 @@ var lightRegistry = map[string]Theme{
 		Info:         col("#13788A"),
 		OnAccent:     col("#FFFFFF"),
 		GradStartHex: "#8839EF",
-		GradEndHex:   "#0B7A8C",
+		GradEndHex:   "#0B788A",
 	},
 	"dracula": {
 		Name:         "dracula",
@@ -354,7 +354,7 @@ var lightRegistry = map[string]Theme{
 		Error:        col("#A8424C"),
 		Info:         col("#4C6A92"),
 		OnAccent:     col("#FFFFFF"),
-		GradStartHex: "#52719A",
+		GradStartHex: "#506E96",
 		GradEndHex:   "#8A5E86",
 	},
 	"tokyonight": {
@@ -380,8 +380,8 @@ var lightRegistry = map[string]Theme{
 		Error:        col("#A80032"),
 		Info:         col("#2161C4"),
 		OnAccent:     col("#FFFFFF"),
-		GradStartHex: "#2264C9",
-		GradEndHex:   "#8648DB",
+		GradStartHex: "#2161C4",
+		GradEndHex:   "#7D43CD",
 	},
 	"gruvbox": {
 		Name:        "gruvbox",
