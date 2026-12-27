@@ -122,7 +122,10 @@ func TestLightVariantContrast(t *testing.T) {
 			"Success": th.Success, "Warning": th.Warning, "Error": th.Error, "Info": th.Info,
 		}
 		for an, c := range accents {
-			check(an+" on BgBase", c, th.BgBase, 3.0)
+			// These colour words on the page and the panels, so they read
+			// as text does.
+			check(an+" on BgBase", c, th.BgBase, 4.5)
+			check(an+" on BgPanel", c, th.BgPanel, 4.0)
 			check(an+" on BgRaised", c, th.BgRaised, 3.0)
 		}
 		check("OnAccent on Primary", th.OnAccent, th.Primary, 4.5)
