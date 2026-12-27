@@ -41,6 +41,20 @@ type accessPath struct {
 	// and the two draw the same.
 	borrowed       bool
 	tooBig, failed bool
+	// needs holds, by "object#relation", the rules on the way that ask for more
+	// than the chain shows. also holds the chains through the other sides of the
+	// "and" nearest the queried object.
+	needs map[string]pathNeed
+	also  [][]pathNode
+}
+
+// pathNeed is what an "and" or a "but not" asks for.
+type pathNeed struct {
+	sides, unless []string
+	// choice marks an "and" that is one side of an "or": it is enough, and not
+	// needed.
+	choice bool
+	others []*fga.ResNode // the sides the chain does not go through
 }
 
 type pathClient struct {
@@ -56,7 +70,10 @@ type pathFoundMsg struct {
 	path             accessPath
 }
 
-type pathHop struct{ obj, rel string }
+type pathHop struct {
+	obj, rel string
+	need     *pathNeed
+}
 
 // pathTruth is what is known of one part of an answer. The order matters.
 type pathTruth int
@@ -73,6 +90,7 @@ type pathVerdict struct {
 	truth pathTruth
 	drawn bool
 	hops  []pathHop
+	need  *pathNeed // of the rule just judged, until its hop takes it
 }
 
 type pathTuple struct{ found, conditioned bool }
@@ -115,19 +133,56 @@ func findPath(c pathClient, user, relation, object string, budget int) accessPat
 	case !v.drawn:
 		return accessPath{}
 	}
-	p := accessPath{nodes: []pathNode{{ref: user}}}
-	for _, h := range slices.Backward(v.hops) {
-		if last := &p.nodes[len(p.nodes)-1]; last.ref == h.obj {
-			last.rels = append(last.rels, h.rel)
-			continue
-		}
-		p.nodes = append(p.nodes, pathNode{ref: h.obj, rels: []string{h.rel}})
-	}
+	p := accessPath{nodes: chainNodes(user, v.hops)}
 	if len(p.nodes) == 2 && len(p.nodes[1].rels) == 1 {
 		own := s.tuples[[3]string{user, relation, object}]
 		p.borrowed = !own.found || (own.conditioned && s.wildcarded[object+"#"+relation])
 	}
+	s.addNeeds(&p, v.hops)
 	return p
+}
+
+// chainNodes joins the hops, the queried end first, into nodes, the user first.
+func chainNodes(user string, hops []pathHop) []pathNode {
+	nodes := []pathNode{{ref: user}}
+	for _, h := range slices.Backward(hops) {
+		if last := &nodes[len(nodes)-1]; last.ref == h.obj {
+			last.rels = append(last.rels, h.rel)
+			continue
+		}
+		nodes = append(nodes, pathNode{ref: h.obj, rels: []string{h.rel}})
+	}
+	return nodes
+}
+
+// addNeeds notes what the rules on the way ask for, and walks the other sides of
+// the "and" nearest the queried object. The chain is already found, so a side
+// that runs out of requests is left out and nothing else.
+func (s *pathSearch) addNeeds(p *accessPath, hops []pathHop) {
+	walked := false
+	for i, h := range hops {
+		if h.need == nil {
+			continue
+		}
+		if p.needs == nil {
+			p.needs = map[string]pathNeed{}
+		}
+		p.needs[h.obj+"#"+h.rel] = *h.need
+		if walked || len(h.need.others) == 0 {
+			continue
+		}
+		walked = true
+		for _, k := range h.need.others {
+			side := s.judge(k, h.obj, h.rel, true, true)
+			if s.stopped() {
+				return
+			}
+			if side.drawn {
+				chain := append(slices.Clone(hops[:i+1]), side.hops...)
+				p.also = append(p.also, chainNodes(p.nodes[0].ref, chain))
+			}
+		}
+	}
 }
 
 func (s *pathSearch) stopped() bool { return s.tooBig || s.failed }
@@ -201,10 +256,17 @@ func (s *pathSearch) visit(obj, rel string) pathVerdict {
 	v := pathVerdict{truth: pathYes}
 	own := s.tuple(s.user, rel, obj)
 	typ, _, _ := strings.Cut(obj, ":")
+	// Under an "and" or a "but not" the tuple is not the whole grant, and Expand
+	// names the rest.
+	var rule openfga.Userset
+	if s.model != nil {
+		rule, _ = s.model.Rule(typ, rel)
+	}
 	switch {
 	case s.stopped():
 		return v
 	case own.found && !own.conditioned && s.model != nil && s.model.GrantsDirectly(typ, rel) &&
+		rule.Intersection == nil && rule.Difference == nil &&
 		s.model.AcceptsUnconditioned(s.user, rel, obj):
 		v.drawn = true
 	default:
@@ -218,8 +280,9 @@ func (s *pathSearch) visit(obj, rel string) pathVerdict {
 		v = s.judge(tree, obj, rel, true, true)
 	}
 	if v.drawn {
-		v.hops = append([]pathHop{{obj, rel}}, v.hops...)
+		v.hops = append([]pathHop{{obj, rel, v.need}}, v.hops...)
 	}
+	v.need = nil
 	s.visited[ref] = v
 	return v
 }
@@ -245,8 +308,12 @@ func (s *pathSearch) judge(n *fga.ResNode, obj, rel string, known, walk bool) pa
 func (s *pathSearch) judgeAll(kids []*fga.ResNode, obj, rel string, known, walk bool) pathVerdict {
 	if known {
 		// They all hold: the first with a route to draw will do.
-		for _, k := range kids {
-			if v := s.judge(k, obj, rel, true, walk); v.drawn || s.stopped() {
+		for i, k := range kids {
+			v := s.judge(k, obj, rel, true, walk)
+			if v.drawn {
+				v.need = s.needAll(kids, i, obj, rel)
+			}
+			if v.drawn || s.stopped() {
 				return v
 			}
 		}
@@ -262,11 +329,81 @@ func (s *pathSearch) judgeAll(kids []*fga.ResNode, obj, rel string, known, walk 
 	if v.truth == pathNo {
 		return pathVerdict{}
 	}
+	if v.drawn {
+		v.need = s.needAll(kids, 0, obj, rel)
+	}
 	return v
+}
+
+// needAll is the "and" of kids, the chain going through the one at i.
+func (s *pathSearch) needAll(kids []*fga.ResNode, i int, obj, rel string) *pathNeed {
+	need := &pathNeed{others: slices.Concat(kids[:i], kids[i+1:])}
+	for _, k := range kids {
+		need.sides = append(need.sides, s.ruleWords(k, obj, rel))
+	}
+	return need
+}
+
+// ruleWords writes one side of the rule of obj#rel the way the model language
+// does. A tuple has no name there.
+func (s *pathSearch) ruleWords(n *fga.ResNode, obj, rel string) string {
+	join := map[fga.ResOp]string{fga.ResUnion: " or ", fga.ResIntersection: " and ", fga.ResExclusion: " but not "}
+	if op, ok := join[n.Op]; ok {
+		parts := make([]string, len(n.Children))
+		for i, k := range n.Children {
+			parts[i] = s.ruleWords(k, obj, rel)
+		}
+		return "(" + strings.Join(parts, op) + ")"
+	}
+	if _, name, ok := strings.Cut(n.Computed, "#"); ok {
+		return name
+	}
+	_, tupleset, ok := strings.Cut(n.TTUFrom, "#")
+	if !ok {
+		return "this tuple"
+	}
+	var target string
+	if len(n.TTUTo) > 0 {
+		_, target, _ = strings.Cut(n.TTUTo[0], "#")
+	}
+	// With no parent to name it, only the model knows what is taken from it.
+	if target == "" && s.model != nil {
+		rule, _ := s.model.Rule(typeOf(obj), rel)
+		target = fromTarget(rule, tupleset)
+	}
+	return target + " from " + tupleset
+}
+
+// fromTarget is the x of the first "x from tupleset" in rule.
+func fromTarget(rule openfga.Userset, tupleset string) string {
+	if t := rule.TupleToUserset; t != nil && t.Tupleset.Relation == tupleset {
+		return t.ComputedUserset.Relation
+	}
+	var kids []openfga.Userset
+	for _, set := range []*openfga.Usersets{rule.Union, rule.Intersection} {
+		if set != nil {
+			kids = append(kids, set.Child...)
+		}
+	}
+	if d := rule.Difference; d != nil {
+		kids = append(kids, d.Base, d.Subtract)
+	}
+	for _, k := range kids {
+		if target := fromTarget(k, tupleset); target != "" {
+			return target
+		}
+	}
+	return ""
 }
 
 func (s *pathSearch) judgeButNot(base, subtract *fga.ResNode, obj, rel string, known, walk bool) pathVerdict {
 	v := s.judge(base, obj, rel, known, walk)
+	if v.drawn {
+		if v.need == nil {
+			v.need = &pathNeed{sides: []string{s.ruleWords(base, obj, rel)}}
+		}
+		v.need.unless = append(v.need.unless, s.ruleWords(subtract, obj, rel))
+	}
 	if known || v.truth == pathNo || s.stopped() {
 		return v
 	}
@@ -292,7 +429,7 @@ func (s *pathSearch) judgeAny(n *fga.ResNode, obj, rel string, known, walk bool)
 		}
 		if v.truth != pathNo {
 			candidates++
-			only = pathVerdict{truth: max(only.truth, v.truth), drawn: v.drawn, hops: v.hops}
+			only = pathVerdict{truth: max(only.truth, v.truth), drawn: v.drawn, hops: v.hops, need: v.need}
 		}
 		return s.stopped()
 	}
@@ -334,7 +471,11 @@ func (s *pathSearch) judgeAny(n *fga.ResNode, obj, rel string, known, walk bool)
 	}
 	if !leaf() {
 		for _, k := range n.Children {
-			if try(s.judge(k, obj, rel, false, walk)) {
+			v := s.judge(k, obj, rel, false, walk)
+			if v.need != nil && n.Op == fga.ResUnion {
+				v.need.choice = true
+			}
+			if try(v) {
 				break
 			}
 		}
@@ -506,20 +647,74 @@ func (p accessPath) isTuple(q [3]string) bool {
 	return !p.borrowed && len(p.nodes) == 2 && p.nodes[1].ref == q[2] && slices.Equal(p.nodes[1].rels, q[1:2])
 }
 
-// pathWords says what the drawing leaves out: that the path is one tuple, or
-// which relations of an object follow from the one a line leads to. "" when the
-// drawing says it all.
+// pathWords says what the drawing leaves out: what an "and" or a "but not" asks
+// for, which relations of an object follow from the one a line leads to, or that
+// the path is one tuple. "" when the drawing says it all.
 func pathWords(p accessPath, q [3]string) string {
-	if p.isTuple(q) {
-		return "Granted by this exact tuple."
-	}
 	var out []string
 	for _, nd := range p.nodes {
-		if n := len(nd.rels); n > 1 {
-			out = append(out, safeText(nd.rels[0])+" of the "+safeText(typeOf(nd.ref))+" also gives the user "+safeText(nd.rels[n-1]))
+		from := 0
+		follows := func(to int) {
+			if to > from {
+				out = append(out, safeText(nd.rels[from])+" of the "+safeText(typeOf(nd.ref))+" also gives the user "+safeText(nd.rels[to]))
+			}
 		}
+		for i, rel := range nd.rels {
+			if need, ok := p.needs[nd.ref+"#"+rel]; ok {
+				follows(i - 1)
+				out = append(out, needWords(need, rel, nd.ref, q[2], p.isTuple(q)))
+				from = i
+			}
+		}
+		follows(len(nd.rels) - 1)
 	}
-	return strings.Join(out, " · ")
+	said := strings.Join(out, " · ")
+	switch {
+	case len(p.needs) > 0:
+		return said + "."
+	case p.isTuple(q):
+		return "Granted by this exact tuple."
+	}
+	return said
+}
+
+// needWords says what rel on obj asks for, without the closing period. asked is
+// the queried object, and tuple says the chain is nothing but the asked tuple.
+func needWords(need pathNeed, rel, obj, asked string, tuple bool) string {
+	all := slices.Clone(need.sides)
+	for _, u := range need.unless {
+		all = append(all, "not "+u)
+	}
+	list := all[0]
+	if last := len(all) - 1; last > 0 {
+		list = strings.Join(all[:last], ", ") + " and " + all[last]
+	}
+	both := len(all) == 2 && len(need.unless) == 0
+	rel = safeText(rel)
+	if at := slices.Index(all, "this tuple"); tuple && both && at >= 0 {
+		list = "This tuple and " + safeText(all[1-at]) + " of " + safeText(obj)
+		if need.choice {
+			return list + " together give " + rel
+		}
+		return list + ". " + rel + " needs both"
+	}
+	list = safeText(list)
+	if need.choice {
+		if rest, ok := strings.CutPrefix(list, "this tuple"); ok {
+			list = "This tuple" + rest
+		}
+		return list + " together give " + rel
+	}
+	switch {
+	case both:
+		list = "both " + list
+	case len(all) > 2:
+		list = "all of " + list
+	}
+	if obj != asked {
+		rel += " on " + safeText(obj)
+	}
+	return rel + " needs " + list
 }
 
 // checkCard is a check's verdict with what grants it or that nothing does, at
@@ -585,27 +780,31 @@ func (m Model) checkCard(w, rows int) string {
 	case len(p.nodes) == 0:
 		note("no path to draw: the answer depends on context or contextual tuples")
 	default:
-		direct := p.isTuple(msg.vals)
+		// The words stay where the drawing cannot say them.
+		keep := p.isTuple(msg.vals) || len(p.needs) > 0
 		words := []string(nil)
 		if s := pathWords(*p, msg.vals); s != "" {
 			words = append([]string{""}, wrap(style.Faint, s)...)
 		}
 		across, room := m.pathAcross(*p, w), rows-len(out)-len(gap)
+		every := m.pathSides(*p, w, room-len(words))
 		switch {
+		case every != nil:
+			out = append(append(append(out, gap...), every...), words...)
 		case across != nil && room-len(words) >= len(across):
 			out = append(append(append(out, gap...), across...), words...)
 		// A longer path cut to size takes five rows.
 		// Before the note, it takes what it needs of the note's rows.
 		case room >= min(5, 2*len(p.nodes)-1):
 			tail := 0
-			if direct {
+			if keep {
 				tail = len(words)
 			}
 			out = append(append(out, gap...), m.pathRows(*p, w, max(room-tail, min(3, room)))...)
-			if direct { // the rows name every relation themselves
+			if keep { // else the rows name every relation themselves
 				out = append(out, words...)
 			}
-		case direct: // the note says all there is of a direct grant
+		case keep: // the note says what matters most
 			out = append(out, words...)
 		default:
 			if across != nil && room >= 0 {
@@ -741,6 +940,34 @@ func (m Model) pathAcross(p accessPath, w int) []string {
 		boxes = append(boxes, pathBox(name, border))
 	}
 	return across(boxes, arrows, w)
+}
+
+// pathSides draws every side of an "and", one chain under the other; nil when
+// there is one chain only or they do not all fit w by room.
+func (m Model) pathSides(p accessPath, w, room int) []string {
+	if len(p.also) == 0 {
+		return nil
+	}
+	chains := append([][]pathNode{p.nodes}, p.also...)
+	var out []string
+	for _, c := range chains {
+		out = append(out, m.pathAcross(accessPath{nodes: c}, w)...)
+	}
+	// Three rows each: every one fitted the width.
+	if len(out) == 3*len(chains) && len(out) <= room {
+		return out
+	}
+	out = nil
+	for i, c := range chains {
+		if i > 0 {
+			out = append(out, "") // or two chains read as one
+		}
+		out = append(out, m.pathRows(accessPath{nodes: c}, w, 2*len(c)-1)...)
+	}
+	if len(out) > room {
+		return nil
+	}
+	return out
 }
 
 // pathRows draws the chain from the user down, lit as far as the animation has
