@@ -98,3 +98,23 @@ func TestTheSelectedCardIsWholeAtTheStart(t *testing.T) {
 		assertCardWhole(t, onModel(t, customRolesGraph(t), size[0], size[1]))
 	}
 }
+
+// Enter on a type with nothing to open says why nothing happens.
+func TestEnterOnATypeWithoutRelationsSaysSo(t *testing.T) {
+	m := onModel(t, sampleGraph(), 141, 38)
+	for range 2 {
+		if m.graphSel == "user" {
+			break
+		}
+		m = feed(t, m, key("tab"))
+	}
+	require.Equal(t, "user", m.graphSel)
+	m = feed(t, m, key("enter"))
+	assert.Equal(t, "user has no relations.", m.status)
+	assert.Contains(t, seen(m), "user has no relations.")
+
+	// With every card opened there is still nothing of user's to close.
+	m = feed(t, m, key("E"))
+	require.Equal(t, "user", m.graphSel)
+	assert.NotContains(t, seen(m), "↵ collapse")
+}

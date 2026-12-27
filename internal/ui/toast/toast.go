@@ -155,7 +155,7 @@ func (m Model) Levels() []Level {
 func (m Model) Line() string {
 	line := ""
 	for _, t := range m.items {
-		text := said(t.text)
+		text := t.said()
 		if t.level == Error || t.sticky || m.width > 0 && lipgloss.Width(text+t.act)+4 > m.width/2 {
 			return ""
 		}
@@ -191,6 +191,17 @@ func (m Model) View() string {
 
 // lead is a message's first word when it is a plain one, not a name or a path.
 var lead = regexp.MustCompile(`^[a-z]+( |$)`)
+
+// Named is the key of a toast that begins with a name from the person's data,
+// which keeps its own case. One such toast replaces another.
+const Named = "named"
+
+func (t entry) said() string {
+	if t.key == Named {
+		return style.SanitizeTerminal(t.text)
+	}
+	return said(t.text)
+}
 
 // said is a toast's text as it is shown: a sentence, safe to print.
 func said(text string) string {
@@ -231,7 +242,7 @@ func chip(t entry, textW int) string {
 	} else {
 		bg = bg.Background(style.Blend(style.BgRaised, c, 0.14))
 	}
-	text := said(t.text)
+	text := t.said()
 	if t.level != Error {
 		text = word.ReplaceAllStringFunc(text, func(w string) string {
 			n := lipgloss.Width(w)
