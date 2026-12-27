@@ -374,7 +374,12 @@ func (m Model) dialogContent() (string, string) {
 		if m.modelsCapped && len(m.models) > 0 {
 			title += " · the newest " + itoa(modelsDisplayCap)
 		}
-		return title, m.pickerBody(inner)
+		body := m.pickerBody(inner)
+		if room := m.versionNoteRoom(); room > 0 && len(m.models) > 0 {
+			// The last version's own blank row goes, so that one is left.
+			body = clipRows(body, min(room, 3*len(m.modelsList.Model.Items()))) + "\n\n" + m.versionNote()
+		}
+		return title, body
 	case m.section == secQuery && m.historyPicking:
 		return "Recent queries", m.pickerBody(m.historyList.View())
 	}

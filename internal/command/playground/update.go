@@ -686,7 +686,8 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toastLoad("models", msg.err)
 		}
 		m.heard(nil)
-		m.models, m.modelsCapped = msg.models, msg.capped
+		m.models, m.modelsCapped, m.modelBefore = msg.models, msg.capped, msg.before
+		m.versionDiffs = map[string]versionDiff{}
 		// A model written since the list was asked for is not in it.
 		if i := slices.IndexFunc(m.models, func(a openfga.AuthorizationModel) bool { return a.ID == m.modelID }); i >= 0 {
 			m.modelIsLatest = i == 0
@@ -2221,6 +2222,10 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 func (m Model) handleModelPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "enter":
+		if m.pickedOpenVersion() {
+			m.modelPicking = false
+			return m, nil
+		}
 		if it, ok := m.modelsList.Selected(); ok && it.Index < len(m.models) {
 			// The write's reply loads the version it made, over a pick made
 			// meanwhile.

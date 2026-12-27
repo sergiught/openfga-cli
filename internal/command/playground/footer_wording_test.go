@@ -127,7 +127,7 @@ func TestPickerFooterMatchesDialogVerbs(t *testing.T) {
 		setup func(m *Model)
 		verb  string
 	}{
-		{"models", func(m *Model) { m.section = secModel; m.modelPicking = true }, "load"},
+		{"models", func(m *Model) { m.section, m.modelPicking, m.modelID = secModel, true, "model-0" }, "load"},
 		{"history", func(m *Model) { m.section = secQuery; m.historyPicking = true }, "rerun"},
 	} {
 		m := helpModel(140, 32, secModel)

@@ -1261,7 +1261,11 @@ func (m *Model) resize() {
 	if dh > 12 {
 		dh = 12
 	}
-	m.modelsList.SetSize(dw, dh)
+	mh := dh
+	if room := m.versionNoteRoom(); room > 0 {
+		mh = min(dh, room)
+	}
+	m.modelsList.SetSize(dw, mh)
 	m.historyList.SetSize(dw, dh)
 	if m.form != nil {
 		m.fitForm()
@@ -1579,7 +1583,7 @@ func (m *Model) populateModels() {
 			parts = append(parts, "latest")
 		}
 		if md.ID == m.modelID {
-			parts = append(parts, "open")
+			parts = append(parts, "open now")
 		}
 		// A version's ID is a ULID, so it holds the time it was written.
 		if u, err := ulid.ParseStrict(md.ID); err == nil {

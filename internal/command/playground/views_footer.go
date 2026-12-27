@@ -100,7 +100,11 @@ func (m Model) statusKeys() []string {
 		// whole playground rather than just the in-flight suite.
 		return []string{"running…", "esc back", "ctrl+c quit"}
 	case m.section == secModel && m.modelPicking:
-		keys := []string{"↑↓ choose", "/ filter", "↵ load"}
+		enter := "↵ load"
+		if m.pickedOpenVersion() {
+			enter = "↵ close"
+		}
+		keys := []string{"↑↓ choose", "/ filter", enter}
 		if text, _ := m.copyText(); text != "" {
 			keys = append(keys, "y copy")
 		}

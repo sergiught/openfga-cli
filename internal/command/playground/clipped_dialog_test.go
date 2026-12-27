@@ -203,8 +203,8 @@ func TestSwitchModelDialogFitsItsList(t *testing.T) {
 		t.Errorf("%d blank rows under one model:\n%s", got, ansi.Strip(one.viewString()))
 	}
 	many := open(t, 30)
-	// The list's twelve rows.
-	if got, want := height(many), 12; got != want {
+	// The list's twelve rows, and three for what the version changed.
+	if got, want := height(many), 15; got != want {
 		t.Errorf("30 models: body is %d rows, want %d", got, want)
 	}
 	three := open(t, 3)

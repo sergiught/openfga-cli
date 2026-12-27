@@ -277,6 +277,7 @@ func TestAWideFormStandsUserRelationAndObjectSideBySide(t *testing.T) {
 func TestAPickersButtonsAreItsKeys(t *testing.T) {
 	m := newTestModel().(Model)
 	m.section, m.modelPicking = secModel, true
+	m.modelID = "model-0" // on the open version there is nothing to load
 	assert.Equal(t, "Load Cancel", buttons(m), "the keys start in the list")
 	m = press(t, m, "tab")
 	assert.Equal(t, "[Load] Cancel", buttons(m))
@@ -430,6 +431,7 @@ func TestTypingOnAPickersButtonGoesBackToTheList(t *testing.T) {
 	for _, k := range []string{"/", "m"} {
 		m := newTestModel().(Model)
 		m.section, m.modelPicking = secModel, true
+		m.modelID = "model-0" // on the open version there is nothing to load
 		m = press(t, press(t, press(t, m, "tab"), "tab"), k)
 		assert.Equal(t, "Load Cancel", buttons(m), k)
 	}

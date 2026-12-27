@@ -142,6 +142,11 @@ func (m Model) dialogButtons() []widget.Button {
 		bs = pair(label, "ctrl+s")
 	case "models":
 		bs = pair("Load", "enter")
+		if m.pickedOpenVersion() {
+			b := button("Close", "enter")
+			b.Main = true
+			bs = []widget.Button{b}
+		}
 	case "history":
 		bs = pair("Rerun", "enter")
 	default:
