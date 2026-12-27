@@ -154,8 +154,9 @@ func TestMovesTypingNeverJoinsTwoObjects(t *testing.T) {
 	require.Equal(t, 1, m.qform.FocusedIndex())
 	require.Equal(t, repo, m.qform.Values()[1], "the mode change keeps the object")
 	assert.Equal(t, repo+"-2", fieldType(t, m, "-2").qform.Values()[1], "the cursor is at its end")
-	assert.Equal(t, "repo:other", fieldType(t, m, "repo:other").qform.Values()[1])
-	assert.Equal(t, "team:core", fieldType(t, m, "team:core").qform.Values()[1])
+	// The models share one form, so each case starts its own.
+	assert.Equal(t, "repo:other", fieldType(t, listRelations(), "repo:other").qform.Values()[1])
+	assert.Equal(t, "team:core", fieldType(t, listRelations(), "team:core").qform.Values()[1])
 
 	pasted := feed(t, listRelations(), tea.PasteMsg{Content: "team:core"})
 	assert.Equal(t, "team:core", pasted.qform.Values()[1])

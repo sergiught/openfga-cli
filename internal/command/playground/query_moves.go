@@ -2,11 +2,13 @@ package playground
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
@@ -52,9 +54,11 @@ func (m *Model) focusAsked() {
 	m.qform.SetCursor(i, len([]rune(m.qform.Values()[i])))
 }
 
-// unjoin drops the user or object that another was typed or pasted after. No id
-// holds a ":", so "repo:arepo:" can only be two of them.
-func (m *Model) unjoin() {
+// unjoin drops kept, the user or object that another was typed or pasted
+// after. No id holds a ":", so a type and a ":" right after a whole one begin
+// the next. Anything else stays as typed: the ":" after "user:superuser" is a
+// slip, not a new "user:".
+func (m *Model) unjoin(kept string) {
 	mode := queryModes[m.qmode]
 	i := m.qform.FocusedIndex()
 	labels, _ := queryLabels(mode, m.graph)
@@ -63,24 +67,16 @@ func (m *Model) unjoin() {
 	}
 	vals := m.qform.Values()
 	v := vals[i]
-	last := strings.LastIndex(v, ":")
-	if last < 0 || m.qform.Cursor(i) < len([]rune(v)) {
+	if !strings.Contains(kept, ":") || !strings.HasPrefix(v, kept) || m.qform.Cursor(i) < len([]rune(v)) {
 		return
 	}
-	// Where the second one starts: at the longest type of the model that ends
-	// before its ":".
-	at := last
-	for _, t := range m.graph.Types {
-		if strings.HasSuffix(v[:last], t.Name) {
-			at = min(at, last-len(t.Name))
-		}
-	}
-	if at == last || !strings.Contains(v[:at], ":") {
+	next := v[len(kept):]
+	if !slices.ContainsFunc(m.graph.Types, func(t fga.TypeNode) bool { return strings.HasPrefix(next, t.Name+":") }) {
 		return
 	}
-	vals[i] = v[at:]
+	vals[i] = next
 	m.qform.SetValues(vals)
-	m.qform.SetCursor(i, len([]rune(vals[i])))
+	m.qform.SetCursor(i, len([]rune(next)))
 }
 
 // vAskedObject is vObject for a question. What the server would refuse as no
