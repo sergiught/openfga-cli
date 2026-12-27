@@ -174,7 +174,7 @@ func expandedCount(m Model) int {
 	return n
 }
 
-// A sample opens with names only, its whole diagram inside the pane.
+// A sample opens with no card opened, its whole diagram inside the pane.
 func TestSmallModelsOpenFitted(t *testing.T) {
 	for _, name := range []string{"expenses", "github", "slack", "temporal-access", "custom-roles", "gdrive", "multitenant-rbac"} {
 		t.Run(name, func(t *testing.T) {

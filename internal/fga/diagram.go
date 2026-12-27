@@ -335,8 +335,10 @@ func (g Graph) DiagramHeader(opts DiagramOptions) string {
 		// An expanded row also marks what "but not" takes away.
 		for _, r := range t.Relations {
 			for _, e := range r.Edges {
-				used[1] = used[1] || e.Kind == "computed"
-				used[2] = used[2] || e.Kind == "ttu"
+				mark := map[string]rune{"computed": '=', "ttu": '⇡'}[e.Kind]
+				if i := slices.IndexFunc(ways, func(k kind) bool { return k.mark == mark }); i >= 0 {
+					used[i] = true
+				}
 			}
 		}
 	}
@@ -394,12 +396,13 @@ func (g Graph) placeBoxes(opts DiagramOptions, edges []DiagramEdge) (boxes []*no
 	}
 	look := cardLook{longExcept: true, cost: true}
 	place(look)
-	if opts.Width > 0 && w > opts.Width {
-		if opts.Plain {
-			look.cost = false
-		} else {
-			look.longExcept = false
-		}
+	wide := opts.Width > 0 && w > opts.Width
+	switch {
+	case opts.Plain && wide:
+		look.cost = false
+		place(look)
+	case !opts.Plain && (wide || slices.ContainsFunc(boxes, func(b *nodeBox) bool { return b.overlong })):
+		look.longExcept = false
 		place(look)
 	}
 	return boxes, w, h
@@ -431,11 +434,14 @@ type nodeBox struct {
 	lane   int // columns between the card and the lane its edges share
 	col    int
 	order  int // position within its column
+	// overlong: a row is wider than a card should be with "except" spelled out.
+	overlong bool
 }
 
 const (
 	hgap         = 10 // horizontal space between columns
 	minGap       = 6  // the least, when the pane is narrow
+	tightGap     = 5  // one less, where that alone keeps the drawing in the pane
 	maxGap       = 28 // the most, when it is wide
 	vgap         = 3  // vertical space between stacked boxes (edge lanes)
 	maxVgap      = 6  // the most, when the pane is tall
@@ -689,6 +695,9 @@ func setWidths(cols map[int][]*nodeBox, maxCol, width int) (gap int) {
 		return hgap
 	case maxCol == 0:
 		return minGap
+	case room+margin < minGap*maxCol && room+margin >= tightGap*maxCol:
+		// The margin at the right may go too: nothing is drawn there.
+		return tightGap
 	}
 	return min(max(room/maxCol, minGap), maxGap)
 }

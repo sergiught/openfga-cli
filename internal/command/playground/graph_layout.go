@@ -58,6 +58,8 @@ type layoutKey struct {
 	view, w, h int
 	theme      string
 	light      bool
+	// The panel is open: the cards say less.
+	plain bool
 	// The open cards, and the type whose lines alone are drawn.
 	open, focus string
 }
@@ -125,7 +127,7 @@ func (m *Model) layoutKey(opts fga.DiagramOptions) layoutKey {
 		// The cost view is laid out the same in any pane and for any type.
 		return key
 	}
-	key.w, key.h = opts.Width, opts.ViewportHeight
+	key.w, key.h, key.plain = opts.Width, opts.ViewportHeight, opts.Plain
 	var open strings.Builder
 	for _, t := range m.graph.Types {
 		if opts.Expanded[t.Name] {
