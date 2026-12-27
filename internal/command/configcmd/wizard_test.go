@@ -353,10 +353,19 @@ func TestWizardEscFromManualStoreGoesBackToProbe(t *testing.T) {
 			msg.attempt = m.attempt
 			send(m, msg)
 			goOn(m) // -> store step
+			if msg.err == nil {
+				send(m, key("down"))  // without stores, going on comes first
+				send(m, key("enter")) // -> manual entry
+				send(m, key("esc"))   // back to the list
+				send(m, key("enter")) // the cursor is still on manual entry
+			}
 			if m.step != stepStore || !m.storeManual {
 				t.Fatalf("setup: step=%d manual=%v", m.step, m.storeManual)
 			}
 			send(m, key("esc"))
+			if msg.err == nil {
+				send(m, key("esc")) // manual entry backs out to the list first
+			}
 			if m.step != stepProbe {
 				t.Fatalf("step = %d, want stepProbe", m.step)
 			}
@@ -409,10 +418,14 @@ func TestWizardBackToEveryFormStepIsEditable(t *testing.T) {
 		m.authPick.SetCursor(3) // None
 		send(m, key("enter"))   // None -> probe
 		send(m, storesMsg{attempt: m.attempt})
-		send(m, key("enter")) // -> manual store step
+		send(m, key("enter")) // -> store step
+		send(m, key("down"))  // without stores, going on comes first
+		send(m, key("enter")) // -> manual entry
 		send(m, key("a"))
 		send(m, key("enter")) // -> model step (offline: manual model)
-		send(m, key("esc"))   // back to store
+		send(m, key("esc"))   // back to the list
+		send(m, key("down"))
+		send(m, key("enter")) // -> manual entry again
 		send(m, key("x"))
 		if m.step != stepStore || !strings.HasSuffix(typed(m.storeForm.Values), "x") {
 			t.Fatalf("step = %d, values = %q", m.step, m.storeForm.Values())
@@ -453,11 +466,11 @@ func TestWizardDownKeepsTheTokenError(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
 	toAuthDetails(m)
 	send(m, key("enter")) // empty token -> inline error
-	if !strings.Contains(m.viewString(), "enter an API token") {
+	if !strings.Contains(m.viewString(), "Enter the API token.") {
 		t.Fatalf("setup: no error shown:\n%s", m.viewString())
 	}
 	send(m, key("down"))
-	if !strings.Contains(m.viewString(), "enter an API token") {
+	if !strings.Contains(m.viewString(), "Enter the API token.") {
 		t.Fatalf("down cleared the error:\n%s", m.viewString())
 	}
 }
@@ -468,14 +481,14 @@ func TestAuthFormRequiredChecksRunOnSubmitNotOnTab(t *testing.T) {
 			f := buildAuthForm(method, "")
 			f.Init()
 			f.Update(key("tab"))
-			if e := f.View(); strings.Contains(e, "enter a") || strings.Contains(e, "enter an") {
+			if e := f.View(); strings.Contains(e, "Enter the") {
 				t.Fatalf("tabbing past an empty field nagged:\n%s", e)
 			}
 			f.FocusIndex(0)
-			for i := 0; i < 6 && !strings.Contains(f.FocusedError(), "enter a"); i++ {
+			for i := 0; i < 6 && !strings.Contains(f.FocusedError(), "Enter the"); i++ {
 				f.Update(key("enter"))
 			}
-			if !strings.Contains(f.FocusedError(), "enter a") {
+			if !strings.Contains(f.FocusedError(), "Enter the") {
 				t.Fatalf("submit must flag the empty required field, got %q", f.FocusedError())
 			}
 		})
@@ -1366,7 +1379,7 @@ func TestTheWizardIsACard(t *testing.T) {
 		assert.Containsf(t, strings.Join(rows[top:foot], "\n"), " ╱╱╱", "%v: title", size)
 		require.Positivef(t, buttons, "%v: buttons", size)
 		end := strings.TrimRight(ansi.Cut(rows[buttons], left+1, right), " ")
-		assert.Truef(t, strings.HasSuffix(end, "Begin"), "%v: %q", size, end)
+		assert.Truef(t, strings.HasSuffix(end, "Cancel"), "%v: %q", size, end)
 		if size[1] >= 30 {
 			assert.Emptyf(t, strings.Trim(ansi.Cut(rows[foot-1], left+1, right), " "), "%v: no room under the buttons", size)
 		}

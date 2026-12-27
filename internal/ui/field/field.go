@@ -791,6 +791,10 @@ func (f *Field) inputView(focused bool) string {
 
 // Form owns focus order and completion state for its fields.
 type Form struct {
+	// StayOnEmpty keeps enter on a blank field that has a submit check, with
+	// what that check says under it.
+	StayOnEmpty bool
+
 	fields    []*Field
 	focus     int
 	completed bool
@@ -933,6 +937,12 @@ func (f *Form) Update(msg tea.Msg) tea.Cmd {
 			// submits. The last field can be hidden, and moveFocus wraps past
 			// hidden fields, so measuring from the last field alone never
 			// submitted.
+			if fl := f.fields[f.focus]; f.StayOnEmpty && fl.atSubmit != nil && strings.TrimSpace(fl.value()) == "" {
+				if err := fl.atSubmit(fl.value()); err != nil {
+					fl.err = err.Error()
+					return nil
+				}
+			}
 			last := len(f.fields) - 1
 			for last > 0 && !f.Visible(last) {
 				last--

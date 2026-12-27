@@ -23,7 +23,7 @@ import (
 // list is the store or model list on screen, or nil when there is none to filter.
 func (m *wizardModel) list() *picker.Picker {
 	switch {
-	case m.step == stepStore && !m.storeManual:
+	case m.step == stepStore && !m.storeManual && len(m.stores) > 0:
 		return m.storePick
 	case m.step == stepModel && !m.modelManual && !m.modelLoading && len(m.models) > 0:
 		return m.modelPick
@@ -244,7 +244,13 @@ func (m *wizardModel) listView(p *picker.Picker, cw, rows int) string {
 	want := min(lipgloss.Height(picker.New(m.items).View(cw)), rows)
 	var out string
 	if _, n := m.matching(); n == 0 {
-		out = lipgloss.NewStyle().Foreground(style.Faintc).Render("  no match") + "\n" + scrolled(p, cw, rows-1)
+		note := lipgloss.NewStyle().Foreground(style.Faintc).Render("  no match")
+		// Only the first stores were loaded, so the one wanted may well exist.
+		if m.step == stepStore && m.capped {
+			note = lipgloss.NewStyle().Foreground(style.Muted).PaddingLeft(2).Width(cw).Render(
+				fmt.Sprintf("Not in the first %d stores. Enter its ID instead.", storeProbeCap))
+		}
+		out = note + "\n" + scrolled(p, cw, max(rows-lipgloss.Height(note), 1))
 	} else {
 		out = scrolled(p, cw, rows)
 	}

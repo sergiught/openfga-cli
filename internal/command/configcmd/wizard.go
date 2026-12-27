@@ -924,8 +924,8 @@ func (m *wizardModel) buildStoreStep() {
 	if def != "" {
 		m.storeForm.SetValues([]string{def})
 	}
-	if m.connErr != nil || len(m.stores) == 0 {
-		// Nothing to pick from — go straight to manual entry.
+	if m.connErr != nil {
+		// Nothing is known of the stores — go straight to manual entry.
 		m.storeManual = true
 		m.storePick = nil // one built for an earlier server must not come back
 		m.applyWidth()
@@ -937,13 +937,21 @@ func (m *wizardModel) buildStoreStep() {
 			Title: style.SanitizeValue(s.Name), Desc: style.SanitizeValue(s.ID), Value: s.ID,
 		})
 	}
-	items = append(items,
-		picker.Item{Title: "Enter a store ID manually", Value: valManual},
-		picker.Item{Title: "Skip — no store yet", Value: valNone},
-	)
+	manual := picker.Item{Title: "Enter a store ID manually", Value: valManual}
+	unlisted := 0 // where a default that is not listed goes
+	if len(m.stores) == 0 {
+		// Going on is all there is to do here, so it comes first.
+		items = append(items,
+			picker.Item{Title: "Continue without a store", Desc: "create one later with ofga stores create", Value: valNone},
+			manual,
+		)
+		unlisted = 1
+	} else {
+		items = append(items, manual, picker.Item{Title: "Skip — no store yet", Value: valNone})
+	}
 	// The default must be on the list, or Enter would change the store.
 	if def != "" && !slices.ContainsFunc(items, func(it picker.Item) bool { return it.Value == def }) {
-		items = append([]picker.Item{{Title: "Unlisted store", Desc: style.SanitizeValue(def), Value: def}}, items...)
+		items = slices.Insert(items, unlisted, picker.Item{Title: "Unlisted store", Desc: style.SanitizeValue(def), Value: def})
 	}
 	m.items, m.storePick = items, newList("store", items)
 	// Pre-select the flag's or the profile's store; a profile saved with no
@@ -1281,6 +1289,7 @@ func newAuthPicker() *picker.Picker { return newList("auth", authItems()) }
 // newList is a picker whose rows can be pressed.
 func newList(name string, items []picker.Item) *picker.Picker {
 	p := picker.New(items)
+	p.Tint = true
 	p.SetName(name)
 	return p
 }
@@ -1303,32 +1312,40 @@ func buildAuthForm(method, keepHint string) *field.Form {
 		}
 		return field.New(label, "required").Secret().WithSubmitCheck(required(what))
 	}
-	keyFile := field.New("Key file", "path to a PEM signing key").WithSubmitCheck(required("a key file path"))
+	keyFile := field.New("Key file", "path to a PEM signing key").WithSubmitCheck(required("Enter the key file path."))
 	if keepHint != "" {
 		keyFile = field.New("Key file", keepHint)
 	}
 	switch method {
 	case config.AuthAPIToken:
-		return field.NewForm(
-			secret("API token", "an API token"),
+		return stayingForm(
+			secret("API token", "Enter the API token."),
 		)
 	case config.AuthClientCredentials:
-		return field.NewForm(
-			field.New("Client ID", "required").WithSubmitCheck(required("a client id")),
-			secret("Client secret", "a client secret"),
+		return stayingForm(
+			field.New("Client ID", "required").WithSubmitCheck(required("Enter the client ID.")),
+			secret("Client secret", "Enter the client secret."),
 			field.New("Token URL", issuerURLExample).WithValidate(optionalURL(validateTokenURL)).WithSubmitCheck(validateTokenURL).Masked(cli.RedactedURL),
 			field.New("API audience", "optional"),
 			field.New("Scopes", "optional, space-separated"),
 		)
 	case config.AuthPrivateKeyJWT:
-		return field.NewForm(
-			field.New("Client ID", "required").WithSubmitCheck(required("a client id")),
+		return stayingForm(
+			field.New("Client ID", "required").WithSubmitCheck(required("Enter the client ID.")),
 			field.New("Token URL", issuerURLExample).WithValidate(optionalURL(validateTokenURL)).WithSubmitCheck(validateTokenURL).Masked(cli.RedactedURL),
 			keyFile,
 			field.New("API audience", "optional"),
 		)
 	}
 	return field.NewForm()
+}
+
+// stayingForm is a form where enter does not walk past a field that must be
+// filled.
+func stayingForm(fields ...*field.Field) *field.Form {
+	f := field.NewForm(fields...)
+	f.StayOnEmpty = true
+	return f
 }
 
 // assembleAuth folds a form's values back into an Auth, in the field order
@@ -1374,10 +1391,11 @@ func splitScopes(s string) []string {
 
 // --- field validators ---
 
-func required(what string) func(string) error {
+// required refuses a blank field with says, the sentence shown under it.
+func required(says string) func(string) error {
 	return func(s string) error {
 		if strings.TrimSpace(s) == "" {
-			return errors.New("enter " + what)
+			return errors.New(says)
 		}
 		return nil
 	}
@@ -1397,7 +1415,12 @@ func optionalURL(check func(string) error) func(string) error {
 
 func validateURL(s string) error { return checkURL(s, config.DefaultAPIURL) }
 
-func validateTokenURL(s string) error { return checkURL(s, issuerURLExample) }
+func validateTokenURL(s string) error {
+	if strings.TrimSpace(s) == "" {
+		return errors.New("Enter the token URL.") //nolint:staticcheck // shown under the field as a sentence
+	}
+	return checkURL(s, issuerURLExample)
+}
 
 // checkURL quotes example, an address of the kind the field asks for.
 func checkURL(s, example string) error {

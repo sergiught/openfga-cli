@@ -133,6 +133,7 @@ func TestWizardHeaderStaysPut(t *testing.T) {
 		{120, 32, 0, "logo"},
 		{160, 50, 9, "logo"},
 	} {
+		// The large logo is the first step's; the others have the name in its place.
 		headerRow := -1
 		if sz.header != "none" {
 			headerRow = sz.top + 2 // under the card's border and padding
@@ -141,9 +142,13 @@ func TestWizardHeaderStaysPut(t *testing.T) {
 			configtest.Isolate(t)
 			m := s.open(t, sz.w, sz.h)
 			top, header, row := frameShape(t, m, sz.w, sz.h)
-			if top != sz.top || header != sz.header || row != headerRow {
+			want := sz.header
+			if want == "logo" && m.step != stepWelcome {
+				want = "name"
+			}
+			if top != sz.top || header != want || row != headerRow {
 				t.Errorf("%dx%d %s: card at %d, %s at %d; want %d, %s at %d\n%s", sz.w, sz.h, s.name,
-					top, header, row, sz.top, sz.header, headerRow, ansi.Strip(m.viewString()))
+					top, header, row, sz.top, want, headerRow, ansi.Strip(m.viewString()))
 			}
 		}
 	}
@@ -199,13 +204,19 @@ func TestWizardKeyColours(t *testing.T) {
 	}
 }
 
-// At 100x30 the logo takes rows the OAuth form would need, so that form scrolls
-// and nothing else gives anything up.
+// At 100x30 every body is whole, under the logo on the first step and under the
+// name on the others. A shorter screen scrolls the OAuth form.
 func TestWizardFitsUnderTheLogo(t *testing.T) {
-	draw := func(t *testing.T, m *wizardModel) string {
+	draw := func(t *testing.T, m *wizardModel, w, h int) string {
 		t.Helper()
-		_, header, _ := frameShape(t, m, 100, 30)
-		if header != "logo" {
+		want := "name"
+		switch {
+		case h < 20:
+			want = "none"
+		case m.step == stepWelcome && h >= 30:
+			want = "logo"
+		}
+		if _, header, _ := frameShape(t, m, w, h); header != want {
 			t.Fatalf("header = %s\n%s", header, ansi.Strip(m.viewString()))
 		}
 		return ansi.Strip(m.viewString())
@@ -221,7 +232,7 @@ func TestWizardFitsUnderTheLogo(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			configtest.Isolate(t)
 			m := steps[name].open(t, 100, 30)
-			out := draw(t, m)
+			out := draw(t, m, 100, 30)
 			for _, row := range strings.Split(ansi.Strip(m.stepBody(m.contentWidth()-2, 0)), "\n") {
 				if !strings.Contains(out, strings.TrimRight(row, " ")) {
 					t.Errorf("body row %q is missing\n%s", row, out)
@@ -232,14 +243,14 @@ func TestWizardFitsUnderTheLogo(t *testing.T) {
 
 	t.Run("oauth scrolls", func(t *testing.T) {
 		configtest.Isolate(t)
-		m := steps["oauth"].open(t, 100, 30)
+		m := steps["oauth"].open(t, 80, 18)
 		for range 5 { // submitting it empty lands on the first field, with its error
 			send(m, key("enter"))
 		}
-		if out := draw(t, m); !strings.Contains(out, "Client ID") || !strings.Contains(out, "a client id") {
+		if out := draw(t, m, 80, 18); !strings.Contains(out, "Client ID") || !strings.Contains(out, "client ID.") {
 			t.Fatalf("focused field or its error is out of view\n%s", out)
 		}
-		t.Log("\n" + draw(t, m))
+		t.Log("\n" + draw(t, m, 80, 18))
 		typeText(m, "id")
 		send(m, tea.KeyPressMsg{Code: tea.KeyTab})
 		typeText(m, "secret")
@@ -248,7 +259,7 @@ func TestWizardFitsUnderTheLogo(t *testing.T) {
 		for range 2 {
 			send(m, tea.KeyPressMsg{Code: tea.KeyTab})
 		}
-		out := draw(t, m)
+		out := draw(t, m, 80, 18)
 		for _, want := range []string{"Scopes", "optional, space-separated"} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("%q is out of view\n%s", want, out)
@@ -265,7 +276,7 @@ func TestWizardFitsUnderTheLogo(t *testing.T) {
 			{"Client ID"},
 		} {
 			send(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-			out := draw(t, m)
+			out := draw(t, m, 80, 18)
 			for _, w := range want {
 				if !strings.Contains(out, w) {
 					t.Fatalf("back on %q: %q is out of view\n%s", want[0], w, out)
@@ -281,12 +292,12 @@ func TestWizardFitsUnderTheLogo(t *testing.T) {
 		fake.storeList = fake.storeList[:16]
 		m := toStoreList(t, fake, 100, 30)
 		stores := func(out string) int { return strings.Count(out, "01S0") }
-		if out := draw(t, m); stores(out) < 4 {
+		if out := draw(t, m, 100, 30); stores(out) < 4 {
 			t.Fatalf("%d stores\n%s", stores(out), out)
 		}
-		t.Log("\n" + draw(t, m))
+		t.Log("\n" + draw(t, m, 100, 30))
 		send(m, key("up")) // wraps to the last row
-		out := draw(t, m)
+		out := draw(t, m, 100, 30)
 		if stores(out) < 4 || !strings.Contains(out, "Enter a store ID manually") || !strings.Contains(out, "Skip — no store yet") {
 			t.Fatalf("%d stores beside the action rows\n%s", stores(out), out)
 		}
