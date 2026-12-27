@@ -1,7 +1,6 @@
 package playground
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/sergiught/go-openfga/openfga"
@@ -28,9 +27,6 @@ func unanswered(t *testing.T, m Model) Model {
 	t.Helper()
 	return feed(t, m, storesLoadedMsg{gen: m.storesGen, err: unreachable()})
 }
-
-// oneLine is the screen on one line, so that wrapping does not split a sentence.
-func oneLine(m Model) string { return strings.Join(strings.Fields(seen(m)), " ") }
 
 func TestEverySectionShowsADeadServerTheSameWay(t *testing.T) {
 	for k, what := range map[string]string{"2": "stores", "3": "model", "4": "tuples", "5": "changes", "6": "stores", "7": "assertions"} {

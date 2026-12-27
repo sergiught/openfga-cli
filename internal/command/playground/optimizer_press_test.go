@@ -142,10 +142,10 @@ func TestBenchmarkTable(t *testing.T) {
 		cols  []string
 		wraps bool // the long name is over its numbers
 	}{
-		{150, 42, []string{"READS", "DISPATCHES", "P50 ms"}, false},
-		{100, 30, []string{"READS", "DISPATCHES", "P50 ms"}, false},
-		{80, 24, []string{"READS", "DISPATCHES", "P50 ms"}, true},
-		{60, 16, []string{"READS", "DISPATCHES", "P50 ms"}, true},
+		{150, 42, []string{"READS", "SUB-CHECKS", "P50 ms"}, false},
+		{100, 30, []string{"READS", "SUB-CHECKS", "P50 ms"}, false},
+		{80, 24, []string{"READS", "SUB-CHECKS", "P50 ms"}, true},
+		{60, 16, []string{"READS", "SUB-CHECKS", "P50 ms"}, true},
 		{40, 10, []string{"READS", "P50 ms"}, true},
 	} {
 		m = sized(t, m, tc.w, tc.h)
@@ -161,16 +161,16 @@ func TestBenchmarkTable(t *testing.T) {
 		}
 		row, _ := end("relation_00")
 		require.GreaterOrEqual(t, row, 0, "%d: the name is whole\n%s", tc.w, seen(m))
-		values := map[string]string{"READS": "1000", "DISPATCHES": "3.0", "P50 ms": "1.50"}
+		values := map[string]string{"READS": "1000", "SUB-CHECKS": "3.0", "P50 ms": "1.50"}
 		if tc.w == 150 || tc.h > 10 {
-			for _, c := range []string{"READS", "DISPATCHES", "P50 ms"} {
+			for _, c := range []string{"READS", "SUB-CHECKS", "P50 ms"} {
 				head, at := end(c)
 				if !slices.Contains(tc.cols, c) {
 					assert.Equal(t, -1, head, "%d: %s goes", tc.w, c)
 					continue
 				}
 				v := values[c]
-				if c == "DISPATCHES" {
+				if c == "SUB-CHECKS" {
 					v = benchfmt.Dispatch(3)
 				}
 				i := strings.Index(lines[row], v)
@@ -290,7 +290,7 @@ func TestReviewStopsTheSelectionBenchmark(t *testing.T) {
 			m = nm.(Model)
 			require.True(t, m.opt.running)
 			assert.Contains(t, seen(m), "Stop")
-			assert.NotContains(t, seen(m), "back to graph")
+			assert.NotContains(t, seen(m), "back to the model")
 			loads := m.pendingLoads
 			if press {
 				m = clickID(t, m, "do:action:Stop the benchmark")
@@ -366,7 +366,7 @@ func TestBenchmarkEscOrder(t *testing.T) {
 		m = feed(t, m, key("esc"))
 		assert.False(t, m.opt.running, size)
 		assert.Equal(t, optReview, m.opt.view, size)
-		assert.Contains(t, status(m), "esc back to graph", size)
+		assert.Contains(t, status(m), "esc back to the model", size)
 		m = feed(t, m, key("esc"))
 		m = feed(t, m, key("y")) // the accepted rewrites are asked about
 		assert.Equal(t, optNone, m.opt.view, size)

@@ -224,7 +224,7 @@ func TestReloadAndViewAreOfferedWhereTheyWork(t *testing.T) {
 
 	review := seeded(t, secModel, 150, 42)
 	require.NotEqual(t, optNone, review.opt.view)
-	assert.Contains(t, review.statusKeys(), "v graph view")
+	assert.NotContains(t, review.statusKeys(), "v graph view")
 	after := press(t, review, "v")
 	assert.Equal(t, optNone, after.opt.view)
 }

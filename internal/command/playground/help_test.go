@@ -387,8 +387,8 @@ func TestHelpOfASubViewLeavesOutTheSectionBelow(t *testing.T) {
 		title     string
 		has, lack []string
 	}{
-		"review":           {"MODEL · OPTIMIZE", []string{"accept a rewrite", "back to graph"}, []string{"edit DSL", "switch model", "insert → normal", "substitute"}},
-		"benchmark result": {"MODEL · BENCHMARK", []string{"run the benchmark again", "back to graph"}, []string{"edit DSL", "accept a rewrite", "substitute"}},
+		"review":           {"MODEL · OPTIMIZE", []string{"accept a rewrite", "back to the model"}, []string{"edit DSL", "switch model", "insert → normal", "substitute"}},
+		"benchmark result": {"MODEL · BENCHMARK", []string{"run the benchmark again", "back to the model"}, []string{"edit DSL", "accept a rewrite", "substitute"}},
 		"query tree":       {"TUPLE QUERIES · WHY", []string{"close the tree", "granting path"}, []string{"edit query", "recent queries", "next / previous mode"}},
 		"tests coverage":   {"TESTS · COVERAGE", []string{"run all tests"}, []string{"show test explanation"}},
 		"Model":            {"MODEL", []string{"edit DSL", ":help"}, []string{"accept a rewrite", "substitute", "insert → normal"}},
