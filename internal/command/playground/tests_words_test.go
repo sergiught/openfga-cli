@@ -126,7 +126,7 @@ func TestTheExplanationColoursTheTuple(t *testing.T) {
 	m, _ := folderRun(t, 141, 38)
 	m.focus = shell.FocusPanel
 	m = press(t, m, "v")
-	view := m.View().Content
+	view := m.viewString()
 	for name, want := range map[string]string{
 		"the cross":  style.Failure.Render(testFailMark()),
 		"a user":     viz.Fg(style.TupleUser, "user:bob"),

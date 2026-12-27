@@ -170,7 +170,7 @@ func (a *App) View() tea.View {
 	} else {
 		s = a.start.View()
 	}
-	v := tea.NewView(s)
+	v := tea.NewView(style.PaintScreen(s, a.width, a.height))
 	v.AltScreen = true
 	// Every motion, for the tint under the pointer. hit.Filter drops what stays
 	// on the same thing.

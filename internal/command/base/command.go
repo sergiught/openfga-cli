@@ -361,6 +361,7 @@ func (c *Command) resolveAgent(cmd *cobra.Command) {
 
 func (c *Command) applyEnvironment() error {
 	a := c.cli
+	style.SetSixteenColours(c.outW.Profile == colorprofile.ANSI)
 	output.Compact = a.Agent.Enabled
 	output.Terse = a.Agent.Enabled
 	output.Quiet = a.Quiet

@@ -536,3 +536,66 @@ func ViewBackground() color.Color {
 	}
 	return BgBase
 }
+
+// sixteenColours is whether the terminal shows only its own 16 colours.
+var sixteenColours bool
+
+// SetSixteenColours records whether the terminal has only 16 colours.
+func SetSixteenColours(on bool) { sixteenColours = on }
+
+// PaintScreen gives every cell of a full-screen frame the theme's background,
+// and its text colour to text that has none: not every terminal takes the ones
+// a view asks for. Mono keeps the terminal's own colours, and so do 16 colours,
+// where the nearest one can be far off (Gruvbox's cream becomes bright yellow).
+func PaintScreen(s string, width, height int) string {
+	bg := ViewBackground()
+	if bg == nil || sixteenColours {
+		return s
+	}
+	if short := height - lipgloss.Height(s); short > 0 {
+		s += strings.Repeat("\n", short)
+	}
+	fg, back := sgrParams(lipgloss.NewStyle().Foreground(Fg)), sgrParams(lipgloss.NewStyle().Background(bg))
+	seen := map[string]string{} // a screen has few colours and many cells
+	paint := func(params string) string {
+		out, ok := seen[params]
+		if !ok {
+			out = paintSGR(params, fg, back)
+			seen[params] = out
+		}
+		return out
+	}
+	lines := strings.Split(GlassRows(s, width), "\n")
+	for i, line := range lines {
+		lines[i] = "\x1b[" + fg + ";" + back + "m" + rewriteSGR(line, paint) + "\x1b[m"
+	}
+	return strings.Join(lines, "\n")
+}
+
+// paintSGR is one colour sequence with fg and bg, themselves parameters, where
+// it goes back to the terminal's own.
+func paintSGR(params, fg, bg string) string {
+	p := strings.Split(params, ";")
+	out := make([]string, 0, len(p)+2)
+	for i := 0; i < len(p); i++ {
+		switch p[i] {
+		case "38", "48", "58": // the numbers after it are its colour
+			size := 1
+			if i+1 < len(p) {
+				size = max(map[string]int{"2": 5, "5": 3}[p[i+1]], 1)
+			}
+			end := min(i+size, len(p))
+			out = append(out, p[i:end]...)
+			i = end - 1
+		case "", "0":
+			out = append(out, "0", fg, bg)
+		case "39":
+			out = append(out, fg)
+		case "49":
+			out = append(out, bg)
+		default:
+			out = append(out, p[i])
+		}
+	}
+	return "\x1b[" + strings.Join(out, ";") + "m"
+}

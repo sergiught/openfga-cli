@@ -1,12 +1,14 @@
 package style
 
 import (
+	"fmt"
 	"image/color"
 	"strings"
 	"testing"
 
 	lipgloss "charm.land/lipgloss/v2"
 
+	"github.com/sergiught/openfga-cli/internal/style/styletest"
 	"github.com/sergiught/openfga-cli/internal/theme"
 )
 
@@ -387,4 +389,50 @@ func TestWrapIDKeepsTheStyleOnEveryRow(t *testing.T) {
 			t.Errorf("row %d does not open and close its style: %q", i, r)
 		}
 	}
+}
+
+func TestPaintScreenFillsEveryCell(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()) })
+	for _, th := range []theme.Theme{theme.Default(), mustVariant(t, "gruvbox", true)} {
+		Apply(th)
+		red := lipgloss.NewStyle().Foreground(Red).Render("red")
+		styletest.Painted(t, th.Name, PaintScreen("plain "+red+" plain\n\nx", 20, 6), 20, 6)
+		// The ways back to the terminal's colours, alone and in a longer
+		// sequence, beside colours whose own numbers look like them.
+		for _, seq := range []string{"\x1b[0;1m", "\x1b[49m", "\x1b[39m", "\x1b[39;49;1m", "\x1b[38;2;0;39;49;49m", "\x1b[48;5;49;39m"} {
+			styletest.Painted(t, fmt.Sprintf("%s after %q", th.Name, seq), PaintScreen(red+seq+"x", 8, 1), 8, 1)
+		}
+	}
+	// A fill of its own keeps its colour.
+	panel := lipgloss.NewStyle().Background(BgPanel).Render("ab")
+	c := lipgloss.NewCanvas(4, 1)
+	c.Compose(lipgloss.NewLayer(PaintScreen(panel, 4, 1)))
+	if got := c.CellAt(1, 0).Style.Bg; !sameColor(got, BgPanel) {
+		t.Errorf("a panel's cell = %v, want its own fill %v", got, BgPanel)
+	}
+	if got := c.CellAt(2, 0).Style.Bg; !sameColor(got, BgBase) {
+		t.Errorf("the cell beside it = %v, want the theme's background %v", got, BgBase)
+	}
+}
+
+func TestPaintScreenLeavesTheTerminalsColours(t *testing.T) {
+	t.Cleanup(func() { Apply(theme.Default()); SetSixteenColours(false) })
+	Apply(theme.Mono())
+	if got := PaintScreen("x", 3, 2); got != "x" {
+		t.Errorf("mono = %q, want it untouched", got)
+	}
+	Apply(theme.Default())
+	SetSixteenColours(true)
+	if got := PaintScreen("x", 3, 2); got != "x" {
+		t.Errorf("16 colours = %q, want it untouched", got)
+	}
+}
+
+func mustVariant(t *testing.T, name string, light bool) theme.Theme {
+	t.Helper()
+	th, ok := theme.GetVariant(name, light)
+	if !ok {
+		t.Fatalf("no theme %q", name)
+	}
+	return th
 }

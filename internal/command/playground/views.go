@@ -22,7 +22,7 @@ import (
 // View implements tea.Model in v2, owning terminal background and alt-screen
 // state.
 func (m Model) View() tea.View {
-	v := tea.NewView(m.viewString())
+	v := tea.NewView(style.PaintScreen(m.viewString(), m.width, m.height))
 	v.AltScreen = true
 	// Ask the terminal for focus events so Update can repaint when we come back
 	// to the foreground, recovering from a screen cleared behind our back (see

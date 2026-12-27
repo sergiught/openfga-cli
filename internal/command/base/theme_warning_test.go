@@ -31,6 +31,7 @@ func TestUnknownConfigThemeIsHeldForFullScreenPrograms(t *testing.T) {
 }
 
 func TestSixteenColourTerminalGetsMonoUnlessAThemeWasChosen(t *testing.T) {
+	t.Cleanup(func() { style.SetSixteenColours(false) })
 	for _, tc := range []struct {
 		term, colorterm, chosen, want string
 	}{
@@ -58,6 +59,11 @@ func TestSixteenColourTerminalGetsMonoUnlessAThemeWasChosen(t *testing.T) {
 		}
 		if style.Active.Name != tc.want {
 			t.Errorf("TERM=%s COLORTERM=%s theme=%q: got %q, want %q", tc.term, tc.colorterm, tc.chosen, style.Active.Name, tc.want)
+		}
+		// 16 colours have no shade of a theme's background to paint with.
+		sixteen := c.outW.Profile == colorprofile.ANSI
+		if painted := style.PaintScreen("x", 1, 1) != "x"; painted == sixteen {
+			t.Errorf("TERM=%s COLORTERM=%s theme=%q: screens painted = %v, want %v", tc.term, tc.colorterm, tc.chosen, painted, !sixteen)
 		}
 	}
 }
