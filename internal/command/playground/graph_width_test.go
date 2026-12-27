@@ -339,13 +339,13 @@ func TestSmallModelOpensWithACardSelected(t *testing.T) {
 		if m.graphFocusEdges {
 			t.Errorf("%s: a small model must draw every edge", name)
 		}
-		// Enter and a work without a place in the status row, which ? covers.
+		// ↵ opens a relation and a shows the lines of the selected card.
 		for _, hint := range []string{"↵ open", "a edges"} {
 			if got := working(m); !slices.Contains(got, hint) {
 				t.Errorf("%s: %q does not work: %q", name, hint, got)
 			}
 		}
-		if got := footerKeys(m); !strings.Contains(got, "v cost view") || !strings.Contains(got, "tab next type") {
+		if got := footerKeys(m); !strings.Contains(got, "v cost") || !strings.Contains(got, "tab next type") {
 			t.Errorf("%s: footer: %s", name, got)
 		}
 	}

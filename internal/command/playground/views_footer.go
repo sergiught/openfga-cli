@@ -286,8 +286,9 @@ func (m Model) restKeys() []string {
 		keys := slices.DeleteFunc(m.actionHints(), func(h string) bool { return strings.HasPrefix(h, "esc ") })
 		return append(keys, "esc back")
 	case m.relationOpen():
-		// esc closes the panel; there is no list to go back to.
-		keys := slices.DeleteFunc(m.actionHints(), func(h string) bool { return strings.HasPrefix(h, "esc ") })
+		// The keys that walk the card; the panel's buttons name their own.
+		keys := []string{"↑↓ relation", "tab next type"}
+		keys = append(keys, m.panelHints()...)
 		return append(keys, "esc close")
 	case m.detailShown():
 		return append(m.actionHints(), "esc list")

@@ -47,7 +47,7 @@ func TestTheDiagramHasItsButtons(t *testing.T) {
 	m := openSampleWithDSL(t, "github", 150, 42).(Model)
 	assert.Equal(t, []string{"Edit"}, titleTexts(m))
 	assert.Contains(t, headingRow(t, m, "Edit"), "Model")
-	for _, hint := range []string{"e edit", "m switch model", "o optimize", "v cost view"} {
+	for _, hint := range []string{"↵ open", "m versions", "o optimize", "v cost"} {
 		assert.Contains(t, statusRow(m), hint)
 	}
 	for _, name := range []string{"Switch model", "Optimize model", "Benchmark model", "Cost view", "Reload"} {
@@ -55,7 +55,7 @@ func TestTheDiagramHasItsButtons(t *testing.T) {
 		assert.True(t, ok, "no palette row %q", name)
 	}
 
-	m = clickText(t, m, "v cost view")
+	m = clickText(t, m, "v cost")
 	require.Equal(t, 1, m.graphView)
 	m = clickText(t, m, "v diagram")
 	assert.Equal(t, 0, m.graphView)

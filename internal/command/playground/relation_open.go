@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	openfga "github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
@@ -42,11 +43,39 @@ func relationSidePanel(m Model, w, h int) *shell.Panel {
 	if m.rel.inside {
 		at = m.rel.at
 	}
+	p := &shell.Panel{Title: safeText(e.Type) + "#" + safeText(e.Relation), Foot: m.panelButtons()}
 	var lines []string
-	for _, row := range relationRows(e, w, h, at) {
+	for _, row := range relationRows(e, w, m.sh.PanelRows(p), at) {
 		lines = append(lines, row.text)
 	}
-	return &shell.Panel{Title: safeText(e.Type) + "#" + safeText(e.Relation), Body: strings.Join(lines, "\n")}
+	p.Body = strings.Join(lines, "\n")
+	return p
+}
+
+// tupleCanName is whether a tuple can be written on the open relation.
+func (m Model) tupleCanName() bool {
+	facts := m.graph.Facts(m.graphSel)
+	i := factAt(facts, m.rel.rel)
+	return i >= 0 && facts[i].Assigned
+}
+
+// checkRelation is c: Tuple Queries in Check with the open relation and its
+// object type filled in, nothing asked yet, and esc back to the model.
+func (m Model) checkRelation() (tea.Model, tea.Cmd) {
+	typ, rel := m.graphSel, m.rel.rel
+	nm, enter := m.gotoSection(secQuery)
+	m = nm.(Model)
+	m.checkedFrom, m.focus = secModel, shell.FocusPanel
+	m.setQueryMode(queryModeIndex("check"))
+	m.qform.SetValues([]string{"", rel, typ + ":"})
+	m.qform.FocusIndex(m.firstField()) // the user, which is left to type
+	edit := m.enterQueryEdit()
+	return m, tea.Batch(enter, edit)
+}
+
+// writeOnRelation is w: the tuple form with the same two filled in.
+func (m Model) writeOnRelation() (tea.Model, tea.Cmd) {
+	return m.enterWriteTuple(openfga.TupleKey{Relation: m.rel.rel, Object: m.graphSel + ":"})
 }
 
 // factAt is where rel stands among the facts of its type, -1 when not there.

@@ -30,6 +30,7 @@ func TestGraphViewToggle(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("3"))     // model graph section
 	m, _ = m.Update(key("enter")) // focus the pane
+	m, _ = m.Update(key("esc"))   // and close the relation ↵ opened, whose footer is its own
 
 	diagram := ansi.Strip(m.(Model).viewString())
 	if strings.Contains(diagram, "v diagram") {
@@ -37,8 +38,8 @@ func TestGraphViewToggle(t *testing.T) {
 	}
 
 	// The focused pane offers the toggle (the view you'd switch to).
-	if !slices.Contains(m.(Model).statusKeys(), "v cost view") {
-		t.Errorf("model footer should advertise 'v cost view' on the diagram")
+	if !slices.Contains(m.(Model).statusKeys(), "v cost") {
+		t.Errorf("model footer should advertise 'v cost' on the diagram")
 	}
 
 	m, _ = m.Update(key("v"))

@@ -352,7 +352,7 @@ func (s *relationSheet) usedBy(users []fga.RelationRef, height int) {
 		if u.Type != s.typ {
 			name = safeText(u.Type) + "#" + name
 		}
-		s.add(u.Type+"#"+u.Relation, "  "+paint(style.Primary, name))
+		s.add(u.Type+"#"+u.Relation, "  "+paint(style.Primary, style.CutMiddle(name, s.w-2)))
 	}
 	if more := len(users) - len(shown); more > 0 {
 		s.add("", paint(style.Faintc, fmt.Sprintf("  %d more", more)))

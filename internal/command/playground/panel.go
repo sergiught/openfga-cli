@@ -116,11 +116,20 @@ func (m Model) sidePanel() *shell.Panel {
 	if m.relationOpen() {
 		p.Focused = m.rel.inside // the keys walk the card until then
 	}
-	for _, a := range m.actionsAt(inPanel) {
-		p.Buttons = append(p.Buttons, a.button())
+	if !m.relationOpen() { // whose buttons are at its foot
+		p.Buttons = append(p.Buttons, m.panelButtons()...)
 	}
 	p.Scroll = min(m.panelOff, m.sh.PanelMaxScroll(p))
 	return p
+}
+
+// panelButtons are what can be pressed in the panel.
+func (m Model) panelButtons() []widget.Button {
+	var out []widget.Button
+	for _, a := range m.actionsAt(inPanel) {
+		out = append(out, a.button())
+	}
+	return out
 }
 
 // panelHints are the status row's words for the keys that scroll the panel.

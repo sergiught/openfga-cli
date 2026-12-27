@@ -65,7 +65,7 @@ func TestFooterFollowsStateAndOverlay(t *testing.T) {
 		{"model panel, no selection", panel(secModel, func(m *Model) { m.graphSel = "" }),
 			[]string{"tab select"}, []string{"↵ expand", "a edges"}, nil, []string{"enter", "a"}},
 		{"model cost view", panel(secModel, func(m *Model) { m.graphView = 1 }),
-			[]string{"v diagram", "↑↓←→ pan", "? help"}, []string{"↵ expand", "a edges", "v cost view"}, nil, []string{"enter", "a"}},
+			[]string{"v diagram", "↑↓←→ pan", "? help"}, []string{"↵ expand", "a edges", "v cost"}, nil, []string{"enter", "a"}},
 		{"query normal mode", panel(secQuery, nil),
 			[]string{"↵ edit"}, []string{"i edit"}, []string{"ctrl+s"}, nil},
 		{"tuples narrow", panel(secTuples, func(m *Model) { m.width = 80 }),

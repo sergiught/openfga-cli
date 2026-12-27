@@ -509,7 +509,7 @@ func TestModelFooterLabels(t *testing.T) {
 	m, _ = m.Update(key("3"))
 	m, _ = m.Update(key("tab")) // edges act on a selected card
 	foot := footerText(m.(Model))
-	for _, want := range []string{"tab next type", "v cost view"} {
+	for _, want := range []string{"tab next type", "v cost"} {
 		if !strings.Contains(foot, want) {
 			t.Errorf("model footer missing %q: %q", want, foot)
 		}
