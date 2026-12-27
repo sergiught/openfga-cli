@@ -42,6 +42,13 @@ type document
     define either: (editor and approved) or owner
     define inherit: viewer from parent
     define trimmed: (editor but not banned) and paid
+    define nested: ((editor and approved) or owner) and paid
+    define everyone: [user:* with in_office_hours]
+    define grouped: [team#member with in_office_hours]
+    define linked: [folder with in_office_hours]
+    define by_all: everyone and paid
+    define by_group: grouped and paid
+    define by_link: viewer from linked and paid
 
 condition in_office_hours(current_time: timestamp) {
   current_time < timestamp("2023-01-01T00:00:00Z")
@@ -98,6 +105,9 @@ func TestDeniedNamesTheConditionDeeper(t *testing.T) {
 		// Another way is enough on its own, so the "and" is not said to be needed.
 		{"one way of two", "either", []openfga.TupleKey{timedKey(carl("editor")), carl("approved")},
 			"user:carl is editor of document:1 only while in_office_hours holds. The condition is false for this Context."},
+		// The "and" around the side is one way of two, so it is not needed.
+		{"an and inside a choice", "nested", []openfga.TupleKey{timedKey(carl("editor")), carl("approved"), carl("paid")},
+			"user:carl is editor of document:1 only while in_office_hours holds. The condition is false for this Context."},
 		// Neither condition is proven false, so neither is named.
 		{"two conditions", "can_publish", []openfga.TupleKey{timedKey(carl("editor")), timedKey(carl("approved"))},
 			"The check denies user:carl can_publish on document:1."},
@@ -140,6 +150,43 @@ func TestDeniedNamesEveryMissingSide(t *testing.T) {
 			"user:carl does not meet the rule for trimmed on document:1: (editor but not banned) and paid."},
 		{"one side without a name", "trimmed", []openfga.TupleKey{carl("paid")},
 			"user:carl does not meet one side of the rule for trimmed on document:1: (editor but not banned) and paid."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			assert.Equal(t, c.want, deeperSays(t, c.rel, c.tuples...))
+		})
+	}
+}
+
+// The condition may sit on a tuple that is not the user's own: a public one, a
+// group link or a parent link.
+func TestDeniedNamesTheConditionOnTheTupleThatCarriesIt(t *testing.T) {
+	everyone := timedKey(key3("user:*", "everyone", "document:1"))
+	grouped := timedKey(key3("team:a#member", "grouped", "document:1"))
+	linked := timedKey(key3("folder:f", "linked", "document:1"))
+	member, viewer := key3("user:carl", "member", "team:a"), key3("user:carl", "viewer", "folder:f")
+	const fails = " only while in_office_hours holds, and it does not. "
+	const isFalse = " only while in_office_hours holds. The condition is false for this Context."
+	for _, c := range []struct {
+		name, rel string
+		tuples    []openfga.TupleKey
+		want      string
+	}{
+		{"public, under an and", "by_all", []openfga.TupleKey{everyone, carl("paid")},
+			"Every user is everyone of document:1" + fails + "by_all needs everyone."},
+		{"public", "everyone", []openfga.TupleKey{everyone},
+			"Every user is everyone of document:1" + isFalse},
+		{"group link, under an and", "by_group", []openfga.TupleKey{grouped, member, carl("paid")},
+			"team:a#member is grouped of document:1" + fails + "by_group needs grouped."},
+		{"group link", "grouped", []openfga.TupleKey{grouped, member},
+			"team:a#member is grouped of document:1" + isFalse},
+		{"parent link, under an and", "by_link", []openfga.TupleKey{linked, viewer, carl("paid")},
+			"folder:f is linked of document:1" + fails + "by_link needs viewer from linked."},
+		// Two conditions on one way: neither is proven false, and the side is
+		// not said to be missing.
+		{"group link and membership", "by_group", []openfga.TupleKey{grouped, timedKey(member), carl("paid")},
+			"The check denies user:carl by_group on document:1."},
+		{"parent link and grant", "by_link", []openfga.TupleKey{linked, timedKey(viewer), carl("paid")},
+			"The check denies user:carl by_link on document:1."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			assert.Equal(t, c.want, deeperSays(t, c.rel, c.tuples...))
