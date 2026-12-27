@@ -144,14 +144,16 @@ func TestAnOlderModelIsReviewedWhenNothingGoes(t *testing.T) {
 	m, cmd := save(t, m, added)
 	require.False(t, m.modelApplying)
 	m = newestAnswered(t, m, cmd)
-	assert.Contains(t, oneLine(m), "You opened version model-0. Nothing of the newest version will be gone.")
+	// The box alone: the sentence wraps, and the editor's line numbers show beside it.
+	assert.Contains(t, strings.Join(strings.Fields(strings.Join(boxText(m), " ")), " "),
+		"You opened version model-0. No type, relation or condition of the newest version will be gone.")
 }
 
 func TestARedefinedRelationIsNotCalledNothing(t *testing.T) {
 	m, _ := olderEditing(t, 120, 36, strings.Replace(reviewOld, "[user] or owner", "[user, user:*]", 1), nil)
 	m, cmd := save(t, m, added)
 	view := oneLine(newestAnswered(t, m, cmd))
-	assert.Contains(t, view, "how document#viewer is defined")
+	assert.Contains(t, view, "the newest definition of document#viewer")
 	assert.Contains(t, view, "user:* as a user of document#viewer")
 }
 
@@ -164,7 +166,7 @@ func TestAnUnreadNewestVersionIsSaidAndCanBeTriedAgain(t *testing.T) {
 	view := oneLine(m)
 	assert.Contains(t, view, "The newest version could not be read, so what will be gone is not known. r tries again.")
 	assert.Contains(t, view, "r try again")
-	assert.NotContains(t, view, "Nothing of the newest")
+	assert.NotContains(t, view, "No type, relation or condition")
 	assert.True(t, press(t, m, "y").modelApplying, "writing stays possible")
 
 	down.Store(false)

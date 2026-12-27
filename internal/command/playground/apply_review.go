@@ -187,17 +187,14 @@ func goneWords(res modeldiff.Result) []string {
 		case modeldiff.RelationRemoved:
 			s = "relation " + e.Type + "#" + e.Relation
 		case modeldiff.DirectTypeRemoved:
-			// The user type is the first thing the detail quotes.
-			_, rest, _ := strings.Cut(e.Detail, "`")
-			user, _, _ := strings.Cut(rest, "`")
-			s = user + " as a user of " + e.Type + "#" + e.Relation
+			s = e.User + " as a user of " + e.Type + "#" + e.Relation
 		case modeldiff.RewriteChanged:
-			s = "how " + e.Type + "#" + e.Relation + " is defined"
+			s = "the newest definition of " + e.Type + "#" + e.Relation
 		case modeldiff.ConditionRemoved:
 			s = "condition " + e.Condition
 		case modeldiff.ConditionParamRemoved, modeldiff.ConditionParamTypeChanged,
 			modeldiff.ConditionParamAdded, modeldiff.ConditionExpressionChanged:
-			s = "how condition " + e.Condition + " is defined"
+			s = "the newest definition of condition " + e.Condition
 		default:
 			continue
 		}
@@ -373,7 +370,7 @@ func (r applyReview) counts() string {
 		}
 	}
 	if n := len(r.gone); n > 0 {
-		parts = append(parts, itoa(n)+" of the newest gone")
+		parts = append(parts, plural(n, "thing")+" will be gone")
 	} else if removed > 0 && r.latest {
 		parts = append(parts, itoa(removed)+" removed")
 	}
@@ -435,14 +432,19 @@ func (r applyReview) body(small bool) string {
 			plain(opened)
 			out = append(out, viz.Fg(style.Amber, "The newest version could not be read, so what will be gone is not known. r tries again."))
 		case len(r.gone) == 0:
-			plain(opened + " Nothing of the newest version will be gone.")
+			plain(opened + " No type, relation or condition of the newest version will be gone.")
 		default:
 			plain(opened + " The newest version has these, and they will be gone:")
 			for _, line := range r.gone {
 				out = append(out, viz.Fg(style.Red, safeText(line)))
 			}
 		}
-		head("Changes from the older version you opened")
+		// Until the newest is read, that this one is older may not be known.
+		if r.reading || r.unread {
+			head("Changes from the version you opened")
+		} else {
+			head("Changes from the older version you opened")
+		}
 	}
 	switch {
 	case !r.compared:
@@ -452,10 +454,9 @@ func (r applyReview) body(small bool) string {
 	}
 	for _, e := range r.changes {
 		line := safeText(changeWords(e))
-		switch e.Kind {
-		case modeldiff.TypeRemoved, modeldiff.RelationRemoved, modeldiff.DirectTypeRemoved, modeldiff.ConditionRemoved:
+		if removesSomething(e.Kind) {
 			out = append(out, viz.Fg(style.Red, line))
-		default:
+		} else {
 			plain(line)
 		}
 	}
@@ -571,6 +572,16 @@ func changeWords(e modeldiff.Entry) string {
 		return e.Type + "#" + e.Relation + " is defined differently"
 	}
 	return strings.ReplaceAll(e.Detail, "`", "")
+}
+
+// removesSomething reports whether a difference of this kind takes something
+// away, so that it is drawn red.
+func removesSomething(kind string) bool {
+	switch kind {
+	case modeldiff.TypeRemoved, modeldiff.RelationRemoved, modeldiff.DirectTypeRemoved, modeldiff.ConditionRemoved:
+		return true
+	}
+	return false
 }
 
 // modelCopy is how the copy that follows a write ended.

@@ -311,7 +311,10 @@ func (m Model) dialogContent() (string, string) {
 	case m.shownReview() != nil:
 		_, room := m.sh.DialogRoom(m.dialogButtons(), "", true)
 		title := "Apply this model?"
-		if !m.review.latest {
+		// Older only if that is known: the store said so when the version was
+		// loaded, or the newest has been read since.
+		known := m.modelIsOlder || !m.review.reading && !m.review.unread
+		if !m.review.latest && known {
 			title = "Write an older model as the newest?"
 		}
 		return title, m.review.body(room < 8)
