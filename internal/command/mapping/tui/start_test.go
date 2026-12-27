@@ -503,7 +503,7 @@ func TestAppKeepsStartToastsForTheWorkspace(t *testing.T) {
 func TestStartFooterListsItsKeys(t *testing.T) {
 	h := newStartHarness(t, nil)
 	keys := strings.Join(h.s.st.Keys(), "|")
-	for _, want := range []string{"↑↓ move", "↵ open", "o browse", "/ filter", "esc quit"} {
+	for _, want := range []string{"↑↓ move", "↵ open", "o browse", "/ filter", "q quit"} {
 		if !strings.Contains(keys, want) {
 			t.Errorf("footer %q lacks %q", keys, want)
 		}
@@ -515,7 +515,7 @@ func TestStartFooterFollowsTheFilter(t *testing.T) {
 	normal := strings.Join(h.s.st.Keys(), "|")
 	h.press("/", "n")
 	keys := strings.Join(h.s.st.Keys(), "|")
-	if strings.Contains(keys, "o browse") || strings.Contains(keys, "esc quit") ||
+	if strings.Contains(keys, "o browse") || strings.Contains(keys, "q quit") ||
 		!strings.Contains(keys, "↵ accept filter") || !strings.Contains(keys, "esc clear filter") {
 		t.Fatalf("filter footer = %q", keys)
 	}
@@ -534,7 +534,7 @@ func TestStartEscClearsAnAppliedFilterBeforeQuitting(t *testing.T) {
 	h.typeText("Auth0")
 	h.press("enter")
 	keys := strings.Join(h.s.st.Keys(), "|")
-	if !strings.Contains(keys, "esc clear filter") || strings.Contains(keys, "esc quit") {
+	if !strings.Contains(keys, "esc clear filter") || strings.Contains(keys, "q quit") {
 		t.Fatalf("applied-filter footer = %q", keys)
 	}
 	h.press("esc")

@@ -327,8 +327,9 @@ func TestUndoNeverWritesOverAnotherItem(t *testing.T) {
 			}
 			// A field takes u as text, so only what takes none is asked.
 			if !h.w.stacks[p].Typing() {
-				if got := flat(plain(h.w.helpFront(80))); strings.Contains(got, "uundo") == c.waits {
-					t.Fatalf("u should wait: %v, and the help says:\n%s", c.waits, plain(h.w.helpFront(80)))
+				keys, _ := h.w.helpFront(80)
+				if got := flat(plain(keys)); strings.Contains(got, "uundo") == c.waits {
+					t.Fatalf("u should wait: %v, and the help says:\n%s", c.waits, plain(keys))
 				}
 				h.keys("u")
 			}

@@ -260,6 +260,7 @@ type eventPaste struct {
 func newEventPaste(s *Session) *eventPaste {
 	a := textarea.New()
 	a.Placeholder = `{"type": "...", "data": {"object": {}}}`
+	field.StyleArea(&a)
 	return &eventPaste{s: s, area: a}
 }
 

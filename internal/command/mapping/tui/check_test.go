@@ -27,7 +27,7 @@ func TestCheckRowsJumpToTheRule(t *testing.T) {
 	}
 	h := newHarness(t, d, nil, openCheck(fs, "model.fga", "model.fga", nil))
 	v := plain(h.view(80, 14))
-	for _, want := range []string{"document — no file", "rule 2 › tuple — bad relation", "first › trigger — bad when"} {
+	for _, want := range []string{"document — no file", "rule 2 ▸ tuple — bad relation", "first ▸ trigger — bad when"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("view lacks %q:\n%s", want, v)
 		}
@@ -55,13 +55,13 @@ func TestCheckEmptyWithAndWithoutAModel(t *testing.T) {
 	d := &mapping.Document{}
 	h := newHarness(t, d, nil, openCheck(nil, "model.fga", "", nil))
 	v := plain(h.view(80, 10))
-	for _, want := range []string{"✓ NO PROBLEMS", "the mapping can be used", "every type and relation it names is in model.fga"} {
+	for _, want := range []string{"✓ NO PROBLEMS", "the mapping can be used", "every type and relation it names is in the model"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("with a model lacks %q:\n%s", want, v)
 		}
 	}
 	h = newHarness(t, d, nil, openCheck(nil, "", "", nil))
-	if v := plain(h.view(80, 10)); !strings.Contains(v, "– No model: only mapper's checks ran (m to choose one).") {
+	if v := plain(h.view(80, 10)); !strings.Contains(v, "– Only the mapping itself was checked.") {
 		t.Fatalf("without a model:\n%s", v)
 	}
 }
@@ -152,7 +152,7 @@ func TestCheckRowsNameTheFieldInTheRule(t *testing.T) {
 		t.Fatalf("no finding for the missing user: %+v", h.w.findings)
 	}
 	h.press("2")
-	if v := flat(h.view()); !strings.Contains(v, flat("r › tuples[0].user — is required")) {
+	if v := flat(h.view()); !strings.Contains(v, flat("r ▸ tuples[0].user — is required")) {
 		t.Fatalf("the row lacks its field:\n%s", h.view())
 	}
 }
@@ -165,7 +165,7 @@ func TestCheckRowsFallBackToTheSectionAndShowADocumentField(t *testing.T) {
 	}
 	h := newHarness(t, d, nil, openCheck(fs, "", "", nil))
 	v := plain(h.view(80, 10))
-	for _, want := range []string{"a › trigger — no sample", "version — bad"} {
+	for _, want := range []string{"a ▸ trigger — no sample", "version — bad"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("view lacks %q:\n%s", want, v)
 		}
@@ -188,7 +188,7 @@ func TestANarrowCheckRowKeepsItsMessage(t *testing.T) {
 		return ""
 	}
 	// 60 columns: the field is cut to nothing, and the message keeps its 20.
-	if row := rowAt(60); !strings.Contains(row, name+" › … — "+msg[:20]) {
+	if row := rowAt(60); !strings.Contains(row, name+" ▸ … — "+msg[:20]) {
 		t.Fatalf("60 columns: %q", row)
 	}
 	// A little wider, the field is cut in the middle and keeps its start.

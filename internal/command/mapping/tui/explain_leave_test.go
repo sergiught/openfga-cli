@@ -16,7 +16,7 @@ func TestAPressOnRulesLeavesAFormThatKeepsAsItIsTyped(t *testing.T) {
 		{"filter", func(h *wsHarness) { openPart(h, 4); h.press("a") }},
 		{"tuple", func(h *wsHarness) { openPart(h, 5); h.press("enter") }},
 	} {
-		for _, text := range []string{"Rules ›", "Rules"} {
+		for _, text := range []string{"Rules ▸", "Rules"} {
 			h := loadedWs(t, explainSrc)
 			h.resize(140, 40)
 			tc.open(h)
@@ -45,7 +45,7 @@ func TestAPressThatWouldDropWhatWasTypedSaysHowToLeave(t *testing.T) {
 		h.press(keys...)
 		h.typeText("x")
 		depth := h.w.stacks[paneTests].Depth()
-		h.clickText("Tests ›")
+		h.clickText("Tests ▸")
 		if h.w.stacks[paneTests].Depth() != depth {
 			t.Errorf("%s: the press dropped the form:\n%s", name, h.view())
 		}

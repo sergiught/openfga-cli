@@ -108,6 +108,6 @@ func TestTheTuplesOfAFilterStandUnderIt(t *testing.T) {
 		got := plain(previewOn(d, Focus{}).evaluationLines(size[0], size[1]))
 		patch, tuple := strings.Index(got, "patch"), strings.Index(got, "admin")
 		assert.True(t, patch >= 0 && tuple > patch, "%v: %s", size, got)
-		assert.Contains(t, got, "1 of the 40")
+		assert.Contains(t, got, "1 tuple,")
 	}
 }

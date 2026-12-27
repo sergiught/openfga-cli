@@ -90,7 +90,7 @@ func (w *workspace) mainTitle() string {
 	title := paneNames[w.active]
 	st := w.behind(w.active)
 	if titles := st.Titles(); len(titles) > 0 {
-		title = icons.ASCII(strings.Join(titles, " › "))
+		title = icons.ASCII(strings.Join(titles, " ▸ "))
 	}
 	var dot string
 	if w.dirty {
@@ -161,6 +161,10 @@ func (w *workspace) subtitle() (beside, below string) {
 		// Filtering types too, but its line takes no help's place, and the
 		// list must not move when / is pressed.
 		if st := w.stacks[paneRules]; narrowed && (!st.Typing() || st.Filtering()) {
+			// A short form of the line may still stand beside the title.
+			if b, ok := w.behind(w.active).top().(briefly); ok && need-lipgloss.Width(first)+lipgloss.Width(b.brief()) <= mw {
+				return b.brief(), ""
+			}
 			return "", ""
 		}
 		if w.explains() {
@@ -525,25 +529,26 @@ func (w *workspace) helpBody(dw, dh int) string {
 
 // helpLines is the help text wrapped to the dialog's interior.
 func (w *workspace) helpLines(dw int) []string {
-	body := style.Faint.Render("GLOBAL") + "\n" + shell.KeyTable(w.liveGlobalKeys(), dw) + "\n\n" + shell.MouseHelp() + "\n\n" + w.sh.VersionsHelp()
-	if front := w.helpFront(dw); front != "" {
-		body = front + "\n\n" + body
-	}
+	keys, about := w.helpFront(dw)
+	parts := []string{keys, style.Faint.Render("GLOBAL") + "\n" + shell.KeyTable(w.liveGlobalKeys(), dw),
+		about, shell.MouseHelp(), w.sh.VersionsHelp()}
+	body := strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), "\n\n")
 	// Measured as the dialog will wrap it, or the scroll would count rows that
 	// are not the ones on screen.
 	return strings.Split(lipgloss.NewStyle().Width(dw).Render(body), "\n")
 }
 
-// helpFront is the help's first section, for the overlay or else the pane: its
-// name, the keys it takes now and what it explains.
-func (w *workspace) helpFront(dw int) string {
+// helpFront is the help of the overlay or else the pane, each part under its
+// name: the keys it takes now, and what it explains, which comes after every
+// key.
+func (w *workspace) helpFront(dw int) (keys, about string) {
 	st, name := w.stacks[w.active], paneNames[w.active]
-	var keys []string
+	var hints []string
 	if _, over := w.dialog(); over != nil {
 		st = over
-		keys = st.Keys()
+		hints = st.Keys()
 	} else {
-		keys = w.paneKeys()
+		hints = w.paneKeys()
 	}
 	title, text, explained := st.Help()
 	if !explained {
@@ -553,7 +558,7 @@ func (w *workspace) helpFront(dw int) string {
 		name = title
 	}
 	var rows [][2]string
-	for _, k := range keys {
+	for _, k := range hints {
 		// Keys GLOBAL already lists with the same meaning.
 		if k == "? help" || k == "esc back" || k == "esc sidebar" {
 			continue
@@ -564,21 +569,17 @@ func (w *workspace) helpFront(dw int) string {
 		}
 	}
 	// u works away from the list it is offered in, so the help says so there too.
-	if w.undoable() && !slices.Contains(keys, undoHint) {
+	if w.undoable() && !slices.Contains(hints, undoHint) {
 		key, label := splitHint(undoHint)
 		rows = append(rows, [2]string{key, label})
 	}
-	var parts []string
 	if len(rows) > 0 {
-		parts = append(parts, shell.KeyTable(rows, dw))
+		keys = style.Faint.Render(strings.ToUpper(name)) + "\n" + shell.KeyTable(rows, dw)
 	}
 	if explained {
-		parts = append(parts, icons.ASCII(text))
+		about = style.Faint.Render("ABOUT "+strings.ToUpper(name)) + "\n" + icons.ASCII(text)
 	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return style.Faint.Render(strings.ToUpper(name)) + "\n" + strings.Join(parts, "\n\n")
+	return keys, about
 }
 
 // scrolled is h lines of lines from off, a marker replacing the first or last

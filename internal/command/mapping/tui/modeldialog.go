@@ -125,7 +125,12 @@ func (c *modelDialog) shownPicker() (*picker.Picker, *pickerView) { return c.pic
 func (c *modelDialog) View(width, height int) string { return c.shown.Draw(c.picks, width, height) }
 
 func (c *modelDialog) Keys() []string {
-	return []string{"↑↓ choose", "↵ select", "esc keep current"}
+	// There is nothing to keep until a model is in use.
+	leave := "esc keep current"
+	if c.s.Index == nil {
+		leave = "esc skip"
+	}
+	return []string{"↑↓ choose", "↵ select", leave}
 }
 
 func (c *modelDialog) heading() (string, string) {

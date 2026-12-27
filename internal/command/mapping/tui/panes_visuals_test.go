@@ -68,7 +68,7 @@ func useIcons(t *testing.T, m icons.Mode) {
 	icons.Apply(m)
 }
 
-const verdict = " ✓ NO PROBLEMS\nthe mapping can be used\nevery type and relation it names is in model ./model.fga"
+const verdict = " ✓ NO PROBLEMS\nthe mapping can be used\nevery type and relation it names is in the model"
 
 func TestCheckPaneShowsWhatIsWritten(t *testing.T) {
 	useIcons(t, icons.ModeUnicode)

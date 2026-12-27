@@ -85,13 +85,13 @@ func (c *checkView) rebuild() {
 	c.list.SetItems(items)
 }
 
-// fitRow words a row "rule › field — message". When width is known and the row
+// fitRow words a row "rule ▸ field — message". When width is known and the row
 // would not fit, the field is cut first, from the middle, then the rule name,
 // so that the message keeps at least minMessage columns.
 func fitRow(rule, field, msg string, width int) string {
 	row := func(r, f string) string {
 		if f != "" {
-			r += icons.ASCII(" › ") + f
+			r += icons.ASCII(" ▸ ") + f
 		}
 		return r + " — " + msg
 	}
@@ -348,10 +348,10 @@ func (c *checkView) lacks(shown int) string {
 func (c *checkView) empty() string {
 	muted := style.Subtitle
 	if c.model == "" {
-		return muted.Render("– No model: only mapper's checks ran (m to choose one).")
+		return muted.Render("– Only the mapping itself was checked.\nm chooses a model.")
 	}
 	return style.AllowedBadge.Render(icons.I().Check+" NO PROBLEMS") + "\n" + muted.Render("the mapping can be used\n"+
-		"every type and relation it names is in "+style.SanitizeTerminal(c.model))
+		"every type and relation it names is in the model")
 }
 
 func (c *checkView) Keys() []string {
@@ -364,7 +364,7 @@ func (c *checkView) Keys() []string {
 
 func (c *checkView) heading() (string, string) {
 	if c.model == "" {
-		return "Check", "without a model, only the mapping itself is checked"
+		return "Check", "without a model"
 	}
 	return "Check", "against " + style.SanitizeTerminal(c.model)
 }

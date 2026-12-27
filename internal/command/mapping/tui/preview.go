@@ -54,10 +54,9 @@ type Preview struct {
 	payloadOff int
 	maxOff     int // how far the section on show scrolls, measured by View
 	page       int // the rows that section had at the last View
-	// head and notes are the section's name and what may stand beside it, from
-	// the last View; the host draws them on its heading row.
+	// head is the section's name, from the last View; the host draws it on its
+	// heading row.
 	head         string
-	notes        []string
 	payloadShown string
 	ruleShown    int // the rule docOff was last moved to
 }
@@ -125,8 +124,8 @@ func (c *Preview) Keys() []string {
 	return nil
 }
 
-// Switch is what ctrl+t leads to, in the words the section header uses: the
-// file from the payload, the payload from the file, nothing without a sample.
+// Switch is what ctrl+t leads to, in the words the hints use: the file from
+// the payload, the payload from the file, nothing without a sample.
 func (c *Preview) Switch() (string, bool) {
 	if c.showsPayload() {
 		return "file", true
@@ -150,9 +149,22 @@ func (c *Preview) offset() *int {
 	return &c.docOff
 }
 
-// Heading is the name of the section the last View drew, and the notes on it,
-// longest first.
-func (c *Preview) Heading() (string, []string) { return c.head, c.notes }
+// Heading is the name of the section the last View drew, and the file/event
+// switch under it, "" with no row of it drawn or nothing to switch to.
+func (c *Preview) Heading() (string, string) {
+	if _, ok := c.Switch(); !ok || c.head == "" {
+		return c.head, ""
+	}
+	onEvent := c.showsPayload()
+	file, event := widget.Tab("file", !onEvent), widget.Tab("event", onEvent)
+	// Only the other half is pressed: a press on this one must not leave it.
+	if onEvent {
+		file = hit.Mark("key:ctrl+t", file)
+	} else {
+		event = hit.Mark("key:ctrl+t", event)
+	}
+	return c.head, file + event + "  " + style.Faint.Render("ctrl+t")
+}
 
 // View draws one long section, then the evaluation pinned under it. The
 // section's name is not part of it: see Heading.
@@ -173,7 +185,6 @@ func (c *Preview) View(w, rows int) string {
 		return yamlRows(string(c.p.YAML), w)
 	}
 	body := section(w)
-	other, _ := c.Switch()
 	n := rows - lipgloss.Height(eval) - 2
 	// A section that overflows is drawn narrower, beside its scrollbar.
 	cw, overflows := w, n > 0 && len(body) > n
@@ -184,11 +195,11 @@ func (c *Preview) View(w, rows int) string {
 	if c.at.Rule != c.ruleShown {
 		c.ruleShown, c.docOff = c.at.Rule, ruleRow(string(c.p.YAML), c.at.Rule, cw)
 	}
-	window, notes := c.window(body, n, other)
+	window := c.window(body, n)
 	if overflows {
 		window = c.withScrollbar(window, w, n, len(body))
 	}
-	c.head, c.notes = filepath.Base(c.title), notes
+	c.head = filepath.Base(c.title)
 	if c.showsPayload() {
 		c.head = c.label
 	}
@@ -245,26 +256,21 @@ func ruleRow(file string, i, w int) int {
 	return 0
 }
 
-// window is the slice of the section scrolled to, and the notes its header may
-// carry, longest first. The ceiling and the page are recorded here because
-// only the render knows how many rows the section came to.
-func (c *Preview) window(rows []string, n int, other string) (string, []string) {
+// window is the slice of the section scrolled to. The ceiling and the page are
+// recorded here because only the render knows how many rows the section came
+// to.
+func (c *Preview) window(rows []string, n int) string {
 	c.page, c.maxOff = n, 0
 	if n < 1 || len(rows) == 0 {
-		return "", nil
+		return ""
 	}
 	off := c.offset()
 	c.maxOff = max(len(rows)-n, 0)
 	*off = min(*off, c.maxOff)
-
-	var switchNote string
-	if other != "" {
-		switchNote = "ctrl+t " + other
-	}
 	if c.maxOff == 0 {
-		return strings.Join(rows, "\n"), []string{switchNote}
+		return strings.Join(rows, "\n")
 	}
-	return strings.Join(rows[*off:*off+n], "\n"), []string{switchNote}
+	return strings.Join(rows[*off:*off+n], "\n")
 }
 
 // samplePayload is the focused rule's sample as indented JSON, and the name to
@@ -594,10 +600,10 @@ func (c *Preview) isGuidedDiagnostic(d mapper.Diagnostic) bool {
 func budgetLine(p mapping.Preview, w int) string {
 	if p.OverBudget {
 		return lipgloss.NewStyle().Foreground(style.Red).Render(wrapText(fmt.Sprintf(
-			"more than %d tuples — mapper fails the whole event", mapping.MaxTuples), w))
+			"More than %d tuples. The whole event fails.", mapping.MaxTuples), w))
 	}
 	return lipgloss.NewStyle().Foreground(style.Faintc).Render(wrapText(fmt.Sprintf(
-		"%d of the %d tuples one event may write", p.TupleCount(), mapping.MaxTuples), w))
+		"%s, of at most %d per event", mapping.Plural(p.TupleCount(), "tuple"), mapping.MaxTuples), w))
 }
 
 func filterSummary(f language.TupleFilter) string {

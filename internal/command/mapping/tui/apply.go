@@ -19,6 +19,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/field"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	uilist "github.com/sergiught/openfga-cli/internal/ui/list"
@@ -762,6 +763,7 @@ type applyPaste struct {
 func newApplyPaste(s *Session) *applyPaste {
 	a := textarea.New()
 	a.Placeholder = `{"type": "...", "data": {"object": {}}}`
+	field.StyleArea(&a)
 	return &applyPaste{s: s, area: a}
 }
 
