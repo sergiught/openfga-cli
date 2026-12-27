@@ -147,8 +147,8 @@ func TestModelPickerIsNoTallerThanItsRows(t *testing.T) {
 		m := modelPickerOf(t, n)
 		_, body := m.dialogContent()
 		lines := strings.Split(ansi.Strip(body), "\n")
-		// The filter's row, then two per model.
-		if len(lines) != 1+2*n || strings.TrimSpace(lines[len(lines)-1]) == "" {
+		// The filter's row, two per model, then the note on what the version changed.
+		if last := 2 * n; len(lines) != 1+last+versionNoteRows || strings.TrimSpace(lines[last]) == "" {
 			t.Errorf("%d models in %d lines:\n%s", n, len(lines), ansi.Strip(body))
 		}
 	}
