@@ -153,8 +153,11 @@ func recedeSGR(params, plain string, text, back float64) string {
 			if i+4 < len(p) && p[i+1] == "2" {
 				var c [3]uint8
 				for j := range c {
-					n, _ := strconv.Atoi(p[i+2+j])
-					c[j] = uint8(min(max(n, 0), 255))
+					n, err := strconv.ParseUint(p[i+2+j], 10, 8)
+					if err != nil {
+						return "\x1b[" + params + "m" // not a colour: leave it
+					}
+					c[j] = uint8(n)
 				}
 				from := color.RGBA{R: c[0], G: c[1], B: c[2], A: 0xff}
 				if p[i] == "38" {
