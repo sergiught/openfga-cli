@@ -358,12 +358,13 @@ func localClock(t time.Time) string { return t.Local().Format("15:04:05") }
 // --- helpers ---
 
 // noStoreBody is what a section that needs a store shows without one. A server
-// that can't be reached is the reason there is none to select.
-func (m Model) noStoreBody() string {
+// that can't be reached is the reason there is none to select, and what names
+// what could not be read for it.
+func (m Model) noStoreBody(sec section, what string) string {
 	if m.connLost {
-		return style.Failure.Render("Can't reach " + safeURL(m.activeAPIURL()) + ", press r to try again")
+		return m.unreachedBody(sec, what)
 	}
-	return style.Faint.Render("Select a store first (press 2)")
+	return style.Faint.Render("Select a store first: 2 opens Stores")
 }
 
 // noModelBody is what a section says of a store that has no model: the same

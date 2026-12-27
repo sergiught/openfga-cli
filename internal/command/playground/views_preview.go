@@ -95,7 +95,11 @@ func (m Model) profileCard(name string, rows [][2]string) string {
 	if name != m.profile {
 		return m.kvCard(rows)
 	}
-	return inUseLine() + "\n" + m.kvCard(rows)
+	head := inUseLine() + "\n"
+	if m.connLost {
+		head += m.noAnswer() + "\n\n"
+	}
+	return head + m.kvCard(rows)
 }
 
 // inUseLine heads the panel of the profile or store in use: the lists' mark and

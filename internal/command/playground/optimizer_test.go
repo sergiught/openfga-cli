@@ -104,7 +104,7 @@ func TestOptimizer_ShiftBShowsProfile(t *testing.T) {
 	out := view(m)
 	for _, want := range []string{
 		"Model ▸ Benchmark", "synthesis · ", "Deny reads", "Most expensive deny checks",
-		"safe rewrites available, press o to review", "in-process, indicative only",
+		"safe rewrites available, o reviews them", "in-process, indicative only",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("view missing %q:\n%s", want, out)

@@ -23,14 +23,14 @@ func TestKeysThatDoNothingSayWhy(t *testing.T) {
 		key   string
 		want  string
 	}{
-		{"add a tuple with no store", secTuples, noStore, "a", "Select a store first."},
-		{"filter with no store", secTuples, noStore, "f", "Select a store first."},
-		{"check a tuple with no store", secTuples, noStore, "c", "Select a store first."},
+		{"add a tuple with no store", secTuples, noStore, "a", "Select a store first: 2 opens Stores"},
+		{"filter with no store", secTuples, noStore, "f", "Select a store first: 2 opens Stores"},
+		{"check a tuple with no store", secTuples, noStore, "c", "Select a store first: 2 opens Stores"},
 		{"add a tuple with the store gone", secTuples, gone, "a", storeGoneSaid + "."},
-		{"edit the model with no store", secModel, noStore, "e", "Select a store first."},
-		{"switch the model with no store", secModel, noStore, "m", "Select a store first."},
-		{"check a change with no store", secChanges, noStore, "c", "Select a store first."},
-		{"add an assertion with no store", secAssertions, noStore, "a", "Select a store first."},
+		{"edit the model with no store", secModel, noStore, "e", "Select a store first: 2 opens Stores"},
+		{"switch the model with no store", secModel, noStore, "m", "Select a store first: 2 opens Stores"},
+		{"check a change with no store", secChanges, noStore, "c", "Select a store first: 2 opens Stores"},
+		{"add an assertion with no store", secAssertions, noStore, "a", "Select a store first: 2 opens Stores"},
 		{"optimize with the store gone", secModel, gone, "o", storeGoneSaid + "."},
 		{"benchmark with the store gone", secModel, gone, "B", storeGoneSaid + "."},
 		{"edit a model that was not read", secModel, func(m *Model) { m.modelLoaded = false }, "e", "The model could not be read. r tries again."},

@@ -346,7 +346,7 @@ func TestTupleFilterEscLeavesFilterUntouched(t *testing.T) {
 	}
 }
 
-// The Tuples empty state tells the user to "press f"; that must work from the
+// The Tuples empty state tells the user f edits the filter; that must work from the
 // sidebar too, like the a/d call-to-action keys, not only once the panel is
 // focused.
 func TestTupleFilterKeyReachesPanelFromSidebar(t *testing.T) {
@@ -444,7 +444,7 @@ func TestWriteHiddenByFilterStaysQuietOtherwise(t *testing.T) {
 	capped.tuplesCapped = true
 	capped.pendingTupleSelect = fga.FormatTuple(openfga.TupleKey{User: "user:zed", Relation: "viewer", Object: "folder:secret"})
 	capped.populateTuples()
-	if !strings.Contains(capped.status, "beyond the 500") || !strings.Contains(capped.status, "press f to narrow") {
+	if !strings.Contains(capped.status, "beyond the 500") || !strings.Contains(capped.status, "f narrows them") {
 		t.Fatalf("a row past the cap should say so, got %q", capped.status)
 	}
 
@@ -502,7 +502,7 @@ func TestFilteredEmptyPaneNamesF(t *testing.T) {
 	mm.tupleFilters.confirm(tupleFilter{Object: "document:roadmap"})
 	mm.tuples = nil
 	mm.populateTuples()
-	if body := ansi.Strip(mm.sectionBody()); !strings.Contains(body, "press f") {
+	if body := ansi.Strip(mm.sectionBody()); !strings.Contains(body, "f edits or clears") {
 		t.Fatalf("a filtered empty pane must point at f, got:\n%s", body)
 	}
 }
@@ -549,11 +549,11 @@ func TestTupleHintFilterAware(t *testing.T) {
 		t.Fatalf("unfiltered empty hint should suggest adding, got %q", got)
 	}
 	m.tupleFilters.applied = tupleFilter{User: "user:anne"}
-	if got := ansi.Strip(m.tupleEmptyBody()); !strings.Contains(got, "press f") {
+	if got := ansi.Strip(m.tupleEmptyBody()); !strings.Contains(got, "f edits or clears") {
 		t.Fatalf("filtered empty hint should point at f, got %q", got)
 	}
 	m.storeID = ""
-	if got := ansi.Strip(m.tupleEmptyBody()); got != "Select a store first (press 2)" {
+	if got := ansi.Strip(m.tupleEmptyBody()); got != "Select a store first: 2 opens Stores" {
 		t.Fatalf("no-store hint must win, got %q", got)
 	}
 }

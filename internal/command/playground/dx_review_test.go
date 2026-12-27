@@ -237,6 +237,8 @@ func TestNoScreenDrawsThePasswordInTheAPIURL(t *testing.T) {
 				t.Errorf("reason = %q", got)
 			}
 			m.storeID, m.storesLoaded, m.stores = "", false, nil
+			m.tuples = nil
+			m.tuplesList.SetItems(nil)
 			tm, _ := m.Update(storesLoadedMsg{err: down})
 			m = tm.(Model)
 			for _, sec := range []section{secStores, secTuples} {
@@ -261,11 +263,11 @@ func TestNoStoreSaysWhy(t *testing.T) {
 		conn, stores string
 		tuples       string
 	}{
-		{"no stores", nil, "connected", "No stores yet", "Select a store first (press 2)"},
+		{"no stores", nil, "connected", "No stores yet", "Select a store first: 2 opens Stores"},
 		{"server down", &url.Error{Op: "Post", URL: "http://localhost:8080", Err: errors.New("connection refused")},
 			"connection lost", "Can't reach", "Can't reach"},
-		{"bad credentials", refused(http.StatusUnauthorized), "access refused", "press 1, then e", "Select a store first (press 2)"},
-		{"no permission", refused(http.StatusForbidden), "access refused", "The stores could not be read", "Select a store first (press 2)"},
+		{"bad credentials", refused(http.StatusUnauthorized), "access refused", "1, then e", "Select a store first: 2 opens Stores"},
+		{"no permission", refused(http.StatusForbidden), "access refused", "The stores could not be read", "Select a store first: 2 opens Stores"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base := newTestModel().(Model)

@@ -361,6 +361,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if isCredentialsErr(msg.err) {
 					m.status = "the server did not accept your credentials"
 				}
+				if m.explained(msg.err) {
+					m.toasts.Drop(loadToast)
+					return m, nil
+				}
 				return m, m.toasts.PushKeyed(loadToast, toast.Warn, m.status)
 			}
 			return m, m.toastLoad("stores", msg.err)
@@ -1595,12 +1599,17 @@ func (m *Model) toastReason(key, label string, err error, detail string) tea.Cmd
 			why = m.failReason(err) // Go's own text quotes the token URL and its query
 		}
 		m.status = "connection failed: " + why
-		// The header says the rest about a load. What the person did is said.
-		if wasConnLost && key == loadToast {
-			// Already in a connection-lost state (a concurrent failed load) —
-			// the status line already carries it; don't stack another toast.
-			return nil
-		}
+	}
+	// The screen may only now have come to say what an earlier toast said.
+	if key == loadToast && m.explained(err) {
+		m.toasts.Drop(loadToast)
+		return nil
+	}
+	// The header says the rest about a load. What the person did is said.
+	if m.connLost && wasConnLost && key == loadToast {
+		// Already in a connection-lost state (a concurrent failed load) —
+		// the status line already carries it; don't stack another toast.
+		return nil
 	}
 	return m.toasts.PushKeyed(key, toast.Error, detail)
 }
@@ -2205,6 +2214,10 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 	}
 	m.section = to
 	m.detailFull, m.panelFocus = false, false
+	// With the server gone a toast about a load says what this screen says.
+	if m.connLost && m.shownFailure() != nil {
+		m.toasts.Drop(loadToast)
+	}
 	nm, cmd := m.onEnterSection()
 	if mm, ok := nm.(Model); ok && mm.focus == shell.FocusPanel {
 		mm.showParkedTree() // not while the sidebar merely passes over the section

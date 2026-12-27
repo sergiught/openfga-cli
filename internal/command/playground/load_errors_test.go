@@ -162,8 +162,8 @@ var loadedSections = []struct {
 var emptyClaims = []string{"No tuples yet", "No authorization model", "No stores yet", "No changes", "No assertions", "None on this model"}
 
 func TestAFailedLoadSaysSoInsteadOfLookingEmpty(t *testing.T) {
-	const signIn = "Check this profile's sign-in: press 1, then e"
-	const url = "Is the API URL right? Press 1, then e"
+	const signIn = "1, then e edits this profile's sign-in"
+	const url = "Is the API URL right? 1, then e changes it"
 	const notOpenFGA = "This address does not look like an OpenFGA API"
 	s := newLoadServer(t)
 	for _, tc := range []struct{ mode, reason, advice, pill string }{
@@ -186,7 +186,7 @@ func TestAFailedLoadSaysSoInsteadOfLookingEmpty(t *testing.T) {
 				s.mode.Store(tc.mode)
 				m := reload(t, s.model(t, 110, 32), sc.sec)
 				got := bodyText(m)
-				for _, want := range []string{"The " + sc.what + " could not be read", tc.reason, tc.advice, "r try again"} {
+				for _, want := range []string{"The " + sc.what + " could not be read", tc.reason, tc.advice, "r tries again"} {
 					if !strings.Contains(got, want) {
 						t.Errorf("want %q in: %s", want, got)
 					}
@@ -199,7 +199,7 @@ func TestAFailedLoadSaysSoInsteadOfLookingEmpty(t *testing.T) {
 				if st := m.sectionStatus(); st != "" {
 					t.Errorf("the heading counts what was never read: %q", st)
 				}
-				if tc.advice == "" && strings.Contains(got, "press 1") {
+				if tc.advice == "" && strings.Contains(got, "1, then e") {
 					t.Errorf("no advice expected: %s", got)
 				}
 				if l := m.topBar().ConnLabel; l != tc.pill {
@@ -289,7 +289,7 @@ func TestTheEmbeddedServerGetsNoProfileAdvice(t *testing.T) {
 	m := s.model(t, 110, 32)
 	m.ephemeralProfile = m.profile
 	m = reload(t, m, secTuples)
-	if got := bodyText(m); strings.Contains(got, "press 1") || !strings.Contains(got, "bad token") {
+	if got := bodyText(m); strings.Contains(got, "1, then e") || !strings.Contains(got, "bad token") {
 		t.Errorf("body: %s", got)
 	}
 }
@@ -321,7 +321,7 @@ func TestAFailedLoadFitsSmallTerminals(t *testing.T) {
 						t.Errorf("%v %s %s: body row too wide: %q", size, mode, sc.what, l)
 					}
 				}
-				for _, want := range []string{"could not", "try again"} {
+				for _, want := range []string{"could not", "tries again"} {
 					if !strings.Contains(bodyText(m), want) {
 						t.Errorf("%v %s %s: %q missing: %s", size, mode, sc.what, want, bodyText(m))
 					}
@@ -335,7 +335,7 @@ func TestAFailedLoadFitsSmallTerminals(t *testing.T) {
 }
 
 func TestARefusedStoreList(t *testing.T) {
-	const advice = "This profile may not list stores. It can still use its own: press 1, then e"
+	const advice = "This profile may not list stores. It can still use its own: 1, then e names it"
 	s := newLoadServer(t)
 	s.mode.Store("403")
 
@@ -363,7 +363,7 @@ func TestARefusedStoreList(t *testing.T) {
 
 	m = s.model(t, 110, 32)
 	m.ephemeralProfile = m.profile
-	if got := bodyText(reload(t, m, secStores)); strings.Contains(got, "press 1") {
+	if got := bodyText(reload(t, m, secStores)); strings.Contains(got, "1, then e") {
 		t.Errorf("embedded server: %s", got)
 	}
 
@@ -372,7 +372,7 @@ func TestARefusedStoreList(t *testing.T) {
 		w, h := m.contentSize()
 		body := ansi.Strip(m.sectionBody())
 		rows := strings.Split(body, "\n")
-		if len(rows) > h || !strings.Contains(body, "try again") {
+		if len(rows) > h || !strings.Contains(body, "tries again") {
 			t.Errorf("%v: %d rows in %d:\n%s", size, len(rows), h, body)
 		}
 		for _, l := range rows {
@@ -407,9 +407,9 @@ func TestARefusedTokenRequestIsAboutTheSignIn(t *testing.T) {
 	}{
 		{"refused", `{"error":"invalid_client","error_description":"Client authentication failed"}`,
 			"The token server refused the sign-in: invalid_client: Client authentication failed", "access refused",
-			"Check this profile's sign-in: press 1, then e", http.StatusUnauthorized},
+			"1, then e edits this profile's sign-in", http.StatusUnauthorized},
 		{"no error code", `secret-in-body`, "The token server refused the sign-in: 403 Forbidden", "access refused",
-			"Check this profile's sign-in: press 1, then e", http.StatusForbidden},
+			"1, then e edits this profile's sign-in", http.StatusForbidden},
 		{"broken", `oops`, "The token server answered 500 Internal Server Error", "server error", "", http.StatusInternalServerError},
 		{"gone", "", "Can't reach the token server at ", "not connected", "", 0},
 	} {

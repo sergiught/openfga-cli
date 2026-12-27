@@ -382,7 +382,7 @@ func TestEditWaitsForTheModelToLoad(t *testing.T) {
 	s := &versionStore{ids: []string{newModelID, oldModelID}}
 	m, cmd := pick(t, modelChoice(t, s, newModelID))
 	m, _ = m.Update(key("e"))
-	if m.(Model).editorOpen || !strings.Contains(flat(m.(Model)), "The model is still loading. Press e again once it has.") {
+	if m.(Model).editorOpen || !strings.Contains(flat(m.(Model)), "The model is still loading. e edits it once it has.") {
 		t.Errorf("e should be refused, and say so:\n%s", plainView(m.(Model)))
 	}
 	m = land(t, m, cmd)

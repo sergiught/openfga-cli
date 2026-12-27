@@ -646,7 +646,7 @@ func passStyle(pass, shown int) lipgloss.Style {
 func (m Model) wbSummaryLine(w int) string {
 	total := len(m.wb.results)
 	if total == 0 {
-		return style.Faint.Render("No results yet, ") + hit.Mark("key:t", style.Faint.Render("press t to run")) + style.Faint.Render(".")
+		return style.Faint.Render("No results yet, ") + hit.Mark("key:t", style.Faint.Render("t runs the tests")) + style.Faint.Render(".")
 	}
 	unshown, _ := m.wbUnshown()
 	shown := total - unshown
@@ -853,7 +853,7 @@ func (m Model) wbDetail() (string, string) {
 		line := itoa(pass) + "/" + itoa(total) + " passed"
 		switch {
 		case total == 0:
-			line = "No results yet, " + hit.Mark("key:t", "press t to run") + "."
+			line = "No results yet, " + hit.Mark("key:t", "t runs the tests") + "."
 		case shown == 0:
 			line = "…" // ran, but none of its results is shown yet
 		}

@@ -95,7 +95,7 @@ func TestWorkbenchFilesEmptyWorkspace(t *testing.T) {
 
 // TestWorkbenchFilesNotRunYet covers a loaded workspace with no results yet
 // (never run this session): the file list should still render, with a
-// "press t to run" hint rather than a bogus 0/0 status.
+// "t runs the tests" hint rather than a bogus 0/0 status.
 func TestWorkbenchFilesNotRunYet(t *testing.T) {
 	configtest.Isolate(t)
 
@@ -113,7 +113,7 @@ func TestWorkbenchFilesNotRunYet(t *testing.T) {
 	if !strings.Contains(body, "documents") {
 		t.Fatalf("body should still list the file; got:\n%s", body)
 	}
-	if !strings.Contains(body, "press t to run") {
+	if !strings.Contains(body, "t runs the tests") {
 		t.Fatalf("body should hint that the workspace hasn't been run yet; got:\n%s", body)
 	}
 }

@@ -92,7 +92,7 @@ func TestTheNoMatchesHintIsNeverCutInTheMiddle(t *testing.T) {
 		line := screenLine(seen(sized(t, m, w, 24)), "No matches")
 		assert.NotEmpty(t, line, "width %d", w)
 		assert.NotContains(t, line, "…", "width %d", w)
-		if strings.Contains(line, "press f") {
+		if strings.Contains(line, "f edits or clears") {
 			assert.Contains(t, line, "server filter", "width %d", w)
 		}
 		if strings.Contains(line, "— f") {

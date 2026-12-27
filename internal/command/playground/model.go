@@ -869,7 +869,7 @@ func (m Model) Init() tea.Cmd {
 	}
 	if m.glyphHint {
 		cmds = append(cmds, func() tea.Msg {
-			return bootNoticeMsg{text: "Icons: nerdfont (detected), press ctrl+g if they show as boxes"}
+			return bootNoticeMsg{text: "Icons: nerdfont (detected), ctrl+g changes them if they show as boxes"}
 		})
 	}
 	// The clock runs a single tick chain: only the first of these returns a
@@ -1549,11 +1549,11 @@ func (m *Model) populateTuples() {
 		if !found && !m.tupleMutating {
 			switch {
 			case !m.tupleContains(id) && m.tupleFilters.applied.Active():
-				m.status = "written, the active filter hides it (press f)"
+				m.status = "written, the active filter hides it (f edits it)"
 			case m.tupleContains(id):
 				m.status = "written, the / filter hides it"
 			case m.tuplesCapped:
-				m.status = "written, beyond the " + itoa(tuplesDisplayCap) + " rows shown (press f to narrow)"
+				m.status = "written, beyond the " + itoa(tuplesDisplayCap) + " rows shown (f narrows them)"
 			}
 		}
 	}

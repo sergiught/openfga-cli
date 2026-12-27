@@ -72,7 +72,7 @@ func (m Model) resView() string {
 func (m Model) queryLayout() (body string, formTop int) {
 	m.answers.buttons, m.answers.noWrite, m.answers.ownRow, m.answers.tries, m.answers.scrolls = false, false, false, false, false
 	if m.storeID == "" {
-		return m.noStoreBody(), -1
+		return m.noStoreBody(secQuery, "stores"), -1
 	}
 
 	// Resolution tree takes over the panel when open.

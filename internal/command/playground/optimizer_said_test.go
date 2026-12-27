@@ -28,8 +28,8 @@ func TestOptimizer_SaysOnScreenWhyNothingHappens(t *testing.T) {
 		{"B with nothing accepted", func(t *testing.T) Model { return review(t, referenceDSL(t)).(Model) }, []string{"B"}, "accept a rewrite first"},
 		{"w with nothing accepted", func(t *testing.T) Model { return review(t, referenceDSL(t)).(Model) }, []string{"w"}, "accept a rewrite first"},
 		{"B with no rewrites", func(t *testing.T) Model { return review(t, noGraphDSL).(Model) }, []string{"B"}, "no safe rewrites to apply"},
-		{"o without a store", noStore, []string{"o"}, "select a store first."},
-		{"B without a store", noStore, []string{"B"}, "select a store first."},
+		{"o without a store", noStore, []string{"o"}, "select a store first: 2 opens stores"},
+		{"B without a store", noStore, []string{"B"}, "select a store first: 2 opens stores"},
 		{"o on a model that does not load", broken, []string{"o"}, "could not optimize: "},
 		{"B on a model that does not load", broken, []string{"B"}, "could not benchmark: "},
 	} {

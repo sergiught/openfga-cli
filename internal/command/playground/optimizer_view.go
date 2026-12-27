@@ -227,7 +227,7 @@ func (m Model) profileDoc(w, h int) optDoc {
 	d.foot = []string{style.Faint.Render("in-process, indicative only")}
 	if m.opt.safeN > 0 {
 		d.foot = append([]string{style.Success.Render(icons.ASCII("●")) + fmt.Sprintf(" %s available, ",
-			benchfmt.Plural(m.opt.safeN, "safe rewrite")) + hit.Mark("key:o", "press o to review")}, d.foot...)
+			benchfmt.Plural(m.opt.safeN, "safe rewrite")) + hit.Mark("key:o", "o reviews them")}, d.foot...)
 	}
 
 	rows := denyRows(r)
