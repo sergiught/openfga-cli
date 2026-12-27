@@ -176,11 +176,19 @@ func (m Model) helpBody() string {
 		idea = lipgloss.NewStyle().Width(width).Render(idea)
 	}
 	shared := helpColumns(front, global)
+	// Where the shared widths leave no room for two columns, GLOBAL goes by its
+	// own, so as not to lose its second one to the view's long descriptions. The
+	// first key width stays shared.
+	globalCols := shared
+	if _, _, two := columnDescs(shared, width); !two {
+		globalCols = helpColumns(global)
+		globalCols[0].key = shared[0].key
+	}
 	body := style.Faint.Render(m.helpTitle())
 	if len(front) > 0 {
 		body += "\n" + keyColumns(front, shared, width)
 	}
-	body += "\n\n" + style.Faint.Render("GLOBAL") + "\n" + keyColumns(global, shared, width) +
+	body += "\n\n" + style.Faint.Render("GLOBAL") + "\n" + keyColumns(global, globalCols, width) +
 		"\n\n" + style.Faint.Render("ABOUT") + "\n" + idea +
 		"\n\n" + shell.MouseHelp() +
 		"\n\n" + style.Faint.Render("WORDS") + "\n" + shell.KeyTable(helpWords, width) + "\n" + helpMore
@@ -192,18 +200,18 @@ func (m Model) helpBody() string {
 
 // helpColumnMin is the narrowest a description is folded to for the sake of a
 // second column.
-const helpColumnMin = 30
+const helpColumnMin = 29
 
-// keyColumns lays rows out in two columns where the descriptions of both stay
-// readable in width, and in one where they would not. cols are the widths every
-// group of the help goes by, so that their columns start in the same places.
-func keyColumns(rows [][2]string, cols [2]columnWidth, width int) string {
-	const gap = 4
-	left, right := halves(rows)
-	lk, ld, rk, rd := cols[0].key, cols[0].desc, cols[1].key, cols[1].desc
+// columnGap is the space between the two columns of keys.
+const columnGap = 4
+
+// columnDescs is how wide the two columns' descriptions are drawn in width,
+// and whether both stay readable side by side.
+func columnDescs(cols [2]columnWidth, width int) (l, r int, two bool) {
+	ld, rd := cols[0].desc, cols[1].desc
 	// What the descriptions share, the two cells after each key taken off.
-	room := width - gap - lk - rk - 4
-	l, r := ld, rd
+	room := width - columnGap - cols[0].key - cols[1].key - 4
+	l, r = ld, rd
 	switch {
 	case ld+rd <= room:
 	case rd <= room/2:
@@ -213,7 +221,18 @@ func keyColumns(rows [][2]string, cols [2]columnWidth, width int) string {
 	default:
 		l, r = room/2, room-room/2
 	}
-	if l < min(ld, helpColumnMin) || r < min(rd, helpColumnMin) {
+	return l, r, l >= min(ld, helpColumnMin) && r >= min(rd, helpColumnMin)
+}
+
+// keyColumns lays rows out in two columns where the descriptions of both stay
+// readable in width, and in one where they would not. cols are the widths the
+// group goes by; the help's groups share them where they can, so that their
+// columns start in the same places.
+func keyColumns(rows [][2]string, cols [2]columnWidth, width int) string {
+	left, right := halves(rows)
+	lk, rk := cols[0].key, cols[1].key
+	l, r, two := columnDescs(cols, width)
+	if !two {
 		return shell.KeyTable(padKeys(rows, max(lk, rk)), width)
 	}
 	if len(right) == 0 {
@@ -221,7 +240,7 @@ func keyColumns(rows [][2]string, cols [2]columnWidth, width int) string {
 	}
 	table := shell.KeyTable(padKeys(left, lk), lk+2+l)
 	return lipgloss.JoinHorizontal(lipgloss.Top,
-		lipgloss.NewStyle().Width(lk+2+l).Render(table), strings.Repeat(" ", gap),
+		lipgloss.NewStyle().Width(lk+2+l).Render(table), strings.Repeat(" ", columnGap),
 		shell.KeyTable(padKeys(right, rk), rk+2+r))
 }
 

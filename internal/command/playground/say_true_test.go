@@ -84,7 +84,7 @@ func TestDeniedWhyOfAButNotSaysWhatTakesItAway(t *testing.T) {
 
 // Both groups of keys share their columns, the keys and what they do.
 func TestHelpGroupsShareColumns(t *testing.T) {
-	for _, sec := range []section{secStores, secTuples, secAPILogs} {
+	for _, sec := range []section{secStores, secModel, secTuples, secQuery, secAPILogs} {
 		for _, size := range [][2]int{{141, 38}, {80, 24}} {
 			m := sized(t, inPanelOf(t, sec, size[0]), size[0], size[1])
 			front, global := m.helpRows()
@@ -107,12 +107,25 @@ func TestHelpGroupsShareColumns(t *testing.T) {
 				}
 				return out
 			}
-			all := startsOf(append(front, global...))
+			// The descriptions of the first column start in one place in both.
+			first := startsOf(global[:(len(global)+1)/2])
+			assert.Len(t, first, 1, "section %v at %v\n%s", sec, size, body)
+			if len(front) > 0 { // API Logs has no keys of its own
+				assert.Equal(t, first, startsOf(front[:(len(front)+1)/2]), "section %v at %v\n%s", sec, size, body)
+			}
+			// A wide window has room for a second column, a narrow one has none
+			// in GLOBAL.
 			columns := 1
 			if size[0] == 141 {
 				columns = 2
+				if sec != secQuery { // its front group is one column
+					assert.Len(t, startsOf(append(front, global...)), 2, "section %v at %v\n%s", sec, size, body)
+					if len(front) > 0 {
+						assert.Len(t, startsOf(front), 2, "section %v at %v\n%s", sec, size, body)
+					}
+				}
 			}
-			assert.Len(t, all, columns, "section %v at %v: %v\n%s", sec, size, all, body)
+			assert.Len(t, startsOf(global), columns, "section %v at %v\n%s", sec, size, body)
 		}
 	}
 }
