@@ -240,12 +240,12 @@ func TestGraphMoreCueWhenWiderThanPane(t *testing.T) {
 func TestGraphLegendWrapsAtWidth100(t *testing.T) {
 	configtest.Isolate(t)
 	tm, _ := newTestModel().Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	tm, _ = tm.Update(modelLoadedMsg{modelID: "m", graph: largeGraph()})
+	tm, _ = tm.Update(modelLoadedMsg{modelID: "m", graph: stressGraph(t)}) // a model with many marks
 	tm, _ = tm.Update(key("3"))
 	m := tm.(Model)
 	for _, view := range []int{0, 1} {
 		m.graphView = view
-		m.graphExpanded = fga.ExpandAll(m.graph) // the marks are in expanded cards
+		m.graphExpanded = fga.ExpandAll(m.graph)
 		m.graphVP.SetContent(m.renderGraph())
 		w, _ := m.contentSize()
 		for _, l := range strings.Split(ansi.Strip(m.graphHeader), "\n") {
@@ -254,7 +254,7 @@ func TestGraphLegendWrapsAtWidth100(t *testing.T) {
 			}
 		}
 		h := ansi.Strip(m.graphHeader)
-		words := []string{"assigned", "implied", "inherited", "cheap", "costly", "grows with your data"}
+		words := []string{"assigned", "implied", "inherited", "cheap", "moderate", "grows with your data"}
 		if view == 1 {
 			words = []string{"relation", "direct group", "type", "assigned", "implied", "inherited", "part of a rule"}
 		}
