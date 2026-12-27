@@ -51,7 +51,7 @@ func Tuple(t TupleRef, w int) string {
 		// Both cards are as wide as the widest part.
 		full := min(max(li+4, ri+4, relW, sideFrom), max(w, 5))
 		out := append([]string{centred(name(userName), full)}, card(t.User, style.TupleUser, full-4)...)
-		for _, row := range []string{Fg(style.Green, bar()), ansi.Truncate(rel, full, "…"), Fg(style.Green, head("▼", "v"))} {
+		for _, row := range []string{Fg(style.Green, bar()), style.CutMiddle(rel, full), Fg(style.Green, head("▼", "v"))} {
 			out = append(out, centred(row, full))
 		}
 		out = append(out, card(t.Object, style.TupleObject, full-4)...)
@@ -112,32 +112,13 @@ func bar() string { return head("│", "|") }
 // centred pads s on both sides to w cells.
 func centred(s string, w int) string { return lipgloss.PlaceHorizontal(w, lipgloss.Center, s) }
 
-// card boxes an id, centred in inner cells and cut when it is longer.
+// card boxes an id, centred in inner cells and cut in its middle when it is
+// longer.
 func card(id string, c color.Color, inner int) []string {
 	edge := Fg(c, "│")
 	return []string{
 		Fg(c, "╭"+strings.Repeat("─", inner+2)+"╮"),
-		edge + " " + centred(Bold(c, CutMiddle(id, inner)), inner) + " " + edge,
+		edge + " " + centred(Bold(c, style.CutMiddle(id, inner)), inner) + " " + edge,
 		Fg(c, "╰"+strings.Repeat("─", inner+2)+"╯"),
 	}
-}
-
-// CutMiddle shortens s to w columns with … in its middle: its end tells it from
-// its neighbours as much as its start does. The start keeps the longer half.
-func CutMiddle(s string, w int) string {
-	if lipgloss.Width(s) <= w {
-		return s
-	}
-	if w <= 1 {
-		return "…"
-	}
-	// Cut by columns, not runes: a wide character takes two. Truncate drops
-	// one its cut would split; TruncateLeft keeps it, so it cuts once more.
-	head, tail := w/2, (w-1)/2 // head + tail + 1 = w
-	sw := lipgloss.Width(s)
-	end := ansi.TruncateLeft(s, sw-tail, "")
-	for cut := sw - tail + 1; lipgloss.Width(end) > tail; cut++ {
-		end = ansi.TruncateLeft(s, cut, "")
-	}
-	return ansi.Truncate(s, head, "") + "…" + end
 }

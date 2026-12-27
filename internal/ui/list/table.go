@@ -238,16 +238,7 @@ func fit(s string, w int, center bool) string {
 		if strings.ContainsRune(ansi.Strip(s), ' ') {
 			s = ansi.Truncate(s, w, "…")
 		} else {
-			head := w / 2
-			tail := w - 1 - head
-			end := ""
-			// A wide character astride the cut would overrun by one.
-			for skip := n - tail; ; skip++ {
-				if end = ansi.TruncateLeft(s, skip, ""); lipgloss.Width(end) <= tail {
-					break
-				}
-			}
-			s = ansi.Truncate(s, head, "") + "…" + end
+			s = style.CutMiddle(s, w)
 		}
 		n = lipgloss.Width(s)
 	}

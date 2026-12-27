@@ -142,6 +142,7 @@ func (m Model) dialogButtons() []widget.Button {
 		bs = pair(label, "ctrl+s")
 	case "models":
 		bs = pair("Load", "enter")
+		bs[1].ID = "type:" + closeKey
 		if m.pickedOpenVersion() {
 			b := button("Close", "enter")
 			b.Main = true
@@ -149,6 +150,7 @@ func (m Model) dialogButtons() []widget.Button {
 		}
 	case "history":
 		bs = pair("Rerun", "enter")
+		bs[1].ID = "type:" + closeKey
 	default:
 		return nil
 	}
@@ -271,6 +273,10 @@ func (m *Model) buttonKey(msg tea.KeyPressMsg) (tea.KeyPressMsg, tea.Cmd, bool) 
 		if key == copyKey {
 			return keyMsg(key), nil, false
 		}
+		if key == closeKey {
+			m.dropPickerFilter()
+			key = "esc"
+		}
 		return keyMsg(key), m.toContent(), false
 	case "esc", "ctrl+s":
 		if !m.asks() {
@@ -297,6 +303,10 @@ var scrollKeys = []string{"up", "down", "pgup", "pgdown", "home", "end"}
 // copyKey ticks the box that copies the assertions.
 const copyKey = "c"
 
+// closeKey is a picker's Cancel: an esc that closes at once, filter or not. The
+// key and its hint in the footer clear the filter first.
+const closeKey = "close"
+
 // pressButton is a press on a dialog's button or hint: its key, whatever has
 // the focus.
 func (m Model) pressButton(key string) (tea.Model, tea.Cmd) {
@@ -305,8 +315,23 @@ func (m Model) pressButton(key string) (tea.Model, tea.Cmd) {
 	if !slices.Contains(scrollKeys, key) && key != copyKey {
 		cmd = m.toContent()
 	}
+	if key == closeKey {
+		m.dropPickerFilter()
+		key = "esc"
+	}
 	nm, sent := m.sendKey(key)
 	return nm, tea.Batch(cmd, sent)
+}
+
+// dropPickerFilter takes the filter off an open picker, so that the next esc
+// closes it.
+func (m *Model) dropPickerFilter() {
+	switch m.dialogID().kind {
+	case "models":
+		m.modelsList.ResetFilter()
+	case "history":
+		m.historyList.ResetFilter()
+	}
 }
 
 // sideBySide reports whether a form stands fields beside each other, which

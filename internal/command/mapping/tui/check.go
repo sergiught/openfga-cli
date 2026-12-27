@@ -109,12 +109,12 @@ func fitRow(rule, field, msg string, width int) string {
 	}
 	if field != "" {
 		if fr := room - lipgloss.Width(rule) - 3; fr >= 1 {
-			return row(rule, viz.CutMiddle(field, fr))
+			return row(rule, style.CutMiddle(field, fr))
 		}
 		field = "…"
 		room -= 4
 	}
-	return row(viz.CutMiddle(rule, max(room, 1)), field)
+	return row(style.CutMiddle(rule, max(room, 1)), field)
 }
 
 func (c *checkView) ruleName(i int) string {

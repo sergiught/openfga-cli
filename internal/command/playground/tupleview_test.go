@@ -301,7 +301,7 @@ func TestOtherTuplesHeadingNamesTheObject(t *testing.T) {
 		{150, "document:roadmap", objectHeading + " document:roadmap\n"},
 		{36, "document:roadmap", objectHeading + " document:roadmap\n"},
 		{150, long, objectHeading + " document:xxx"},
-		{36, long, "x…\n"},
+		{36, long, "x…x"},
 	} {
 		m := tuplesModel(t, &objectStub{}, tc.w, 45, tupleOn("user:anne", tc.object))
 		body := detailText(m)
@@ -352,7 +352,7 @@ func TestOtherTuplesStates(t *testing.T) {
 func TestOtherTuplesKeepTheRelation(t *testing.T) {
 	m := readObject(t, tuplesModel(t, &objectStub{users: []string{"user:" + strings.Repeat("x", 200)}}, 110, 45, tupleOn("user:anne", "document:roadmap")))
 	_, rows, _ := strings.Cut(detailText(m), objectHeading)
-	if !strings.Contains(rows, "x…  viewer") {
+	if !strings.Contains(rows, "x…x") || !strings.Contains(rows, "x  viewer") {
 		t.Errorf("rows:\n%s", rows)
 	}
 }

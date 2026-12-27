@@ -494,7 +494,34 @@ const wrapBreaks = "/#@:,"
 
 // WrapID wraps s to width cells, preferring to break an identifier after one of
 // its separators (/ # @ : ,) and never cutting it mid-word unless it must.
-func WrapID(s string, width int) string { return lipgloss.Wrap(s, width, wrapBreaks) }
+func WrapID(s string, width int) string {
+	// The wrap underneath can count a closing separator a cell too late, so ask
+	// for less until every line fits.
+	out := lipgloss.Wrap(s, width, wrapBreaks)
+	for w := width - 1; w > 0 && lipgloss.Width(out) > width; w-- {
+		out = lipgloss.Wrap(s, w, wrapBreaks)
+	}
+	return out
+}
+
+// CutMiddle cuts s to w cells with a "…" in its middle: names often differ only
+// at the end, so both ends stay.
+func CutMiddle(s string, w int) string {
+	n := lipgloss.Width(s)
+	if n <= w {
+		return s
+	}
+	head := max(w, 1) / 2
+	tail := max(w-1-head, 0)
+	end := ""
+	// A wide character astride the cut would overrun by one.
+	for skip := n - tail; ; skip++ {
+		if end = ansi.TruncateLeft(s, skip, ""); lipgloss.Width(end) <= tail {
+			break
+		}
+	}
+	return ansi.Truncate(s, head, "") + "…" + end
+}
 
 // BreatheMix is how far a breathing dot has faded at phase 0..1: 0 at phase 0,
 // peaking at 0.55 halfway round.

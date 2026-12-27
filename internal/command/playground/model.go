@@ -554,6 +554,7 @@ type Model struct {
 	changesDrawn      time.Time
 	storesDrawn       time.Time
 	changeAgesTicking bool
+	changeAgesAt      time.Time // when the pending timer is due
 	changesList       *uilist.List
 
 	assertionsList *uilist.List

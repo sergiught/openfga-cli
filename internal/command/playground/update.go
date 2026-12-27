@@ -326,7 +326,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case changeAgesDueMsg:
-		m.changeAgesTicking = false // playTransitions rebuilds and re-arms
+		// An earlier timer may have taken this one's place.
+		if msg.at.Equal(m.changeAgesAt) {
+			m.changeAgesTicking = false // playTransitions rebuilds and re-arms
+		}
 		return m, nil
 
 	case undoExpiredMsg:
@@ -1277,7 +1280,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.status = ""
 				m.dropOverview(msg.origin.storeID)
 				m.dropAnswers()
-				cmd := tea.Batch(m.toasts.Push(toast.Error, said), m.reloadAfterWrite())
+				cmd := tea.Batch(m.toasts.Push(toast.Error, said), m.reloadAfterWrite(0))
 				return m, cmd
 			}
 			if draft != nil && !msg.deleted && m.canReopenForm(m.tupleDraftSection, draft) {
@@ -1318,7 +1321,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		cmd := tea.Batch(
 			said,
-			m.reloadAfterWrite(),
+			m.reloadAfterWrite(1),
 		)
 		if draft != nil && !msg.deleted {
 			cmd = tea.Batch(cmd, m.askAgain())
@@ -2260,7 +2263,8 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 }
 
 // handleModelPicker handles keys while the Model section's model-switcher
-// overlay is open: enter loads the picked model, esc closes the overlay.
+// overlay is open: enter loads the picked model, esc clears the filter and then
+// closes the overlay.
 func (m Model) handleModelPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "enter":
@@ -2297,6 +2301,10 @@ func (m Model) handleModelPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if msg.String() == "q" && m.modelsList.SettingFilter() {
 			break // typed into the filter
 		}
+		if l := m.modelsList; l.SettingFilter() || l.FilterApplied() {
+			clearFind(l)
+			return m, nil
+		}
 		m.modelPicking = false
 		return m, nil
 	}
@@ -2305,7 +2313,8 @@ func (m Model) handleModelPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 // handleHistoryPicker handles keys while the Tuple Queries rerun overlay is
-// open: enter reruns the picked query, esc closes the overlay.
+// open: enter reruns the picked query, esc clears the filter and then closes
+// the overlay.
 func (m Model) handleHistoryPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "enter":
@@ -2319,6 +2328,10 @@ func (m Model) handleHistoryPicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "esc", "q":
 		if msg.String() == "q" && m.historyList.SettingFilter() {
 			break // typed into the filter
+		}
+		if l := m.historyList; l.SettingFilter() || l.FilterApplied() {
+			clearFind(l)
+			return m, nil
 		}
 		m.historyPicking = false
 		return m, nil

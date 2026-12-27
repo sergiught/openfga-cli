@@ -254,11 +254,11 @@ func TestCounts(t *testing.T) {
 	}
 }
 
-// Title over description, with a blank row between items.
+// Title over description, each item right under the last.
 func TestTwoLineRowsScrollAndPress(t *testing.T) {
 	l := New()
 	l.SetName("t")
-	l.SetSize(30, 9) // a title bar, then three items of two lines and two gaps
+	l.SetSize(30, 7) // a title bar, then three items of two lines
 	l.SetItems(numbered(10))
 	if got := shown(t, l); !slices.Equal(got, []string{"00", "01", "02"}) {
 		t.Fatalf("first view shows %v", got)
@@ -267,16 +267,13 @@ func TestTwoLineRowsScrollAndPress(t *testing.T) {
 		l.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	}
 	view, m := hit.Scan(l.View(), "", nil)
-	if got := shown(t, l); !slices.Equal(got, []string{"01", "02", "03"}) || lipgloss.Height(view) != 9 {
+	if got := shown(t, l); !slices.Equal(got, []string{"01", "02", "03"}) || lipgloss.Height(view) != 7 {
 		t.Fatalf("one past the bottom shows %v:\n%s", got, ansi.Strip(view))
 	}
-	for y, want := range map[int]string{1: "row:t:0", 2: "row:t:0", 4: "row:t:1", 8: "row:t:2"} {
+	for y, want := range map[int]string{1: "row:t:0", 2: "row:t:0", 3: "row:t:1", 6: "row:t:2"} {
 		if h, ok := m.Press(5, y); !ok || h.ID != want {
 			t.Errorf("line %d = %+v, %t; want %s", y, h, ok, want)
 		}
-	}
-	if _, ok := m.Press(5, 3); ok {
-		t.Error("the blank line between items is not a row")
 	}
 	if got := l.Press(hit.Hit{ID: "row:t:1"}); got != PressMoved || selectedID(t, l) != "item02" {
 		t.Fatalf("press: %v, selected %s", got, selectedID(t, l))

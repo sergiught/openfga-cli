@@ -125,11 +125,13 @@ func (d *motionDelegate) Height() int {
 	return d.l.delegate.Height()
 }
 
+// Spacing is a blank line between rows of three lines and more. One line or two
+// read as one row without it, and a short window shows more of them.
 func (d *motionDelegate) Spacing() int {
-	if d.l.table() {
-		return 0
+	if d.Height() > 2 {
+		return 1
 	}
-	return d.l.delegate.Spacing()
+	return 0
 }
 func (d *motionDelegate) Update(msg tea.Msg, m *list.Model) tea.Cmd {
 	return d.l.delegate.Update(msg, m)
@@ -220,10 +222,8 @@ func New() *List {
 func (l *List) Restyle() {
 	if l.compact {
 		l.delegate.ShowDescription = false
-		l.delegate.SetSpacing(0)
 	} else {
 		l.delegate.ShowDescription = true
-		l.delegate.SetSpacing(1)
 	}
 	width := l.Model.Width()
 	// The delegate cuts a row to the width before styling it. MaxWidth only keeps
@@ -501,7 +501,7 @@ func (l *List) SetSize(width, height int) {
 	l.Restyle()
 }
 
-// SetCompact toggles single-line rows (title only, no inter-row spacing) and
+// SetCompact toggles single-line rows (title only) and
 // restyles. Callers that want the description folded into the row build a
 // combined single-line title before SetItems; this only controls the delegate.
 func (l *List) SetCompact(b bool) {
@@ -826,7 +826,13 @@ func (l *List) View() string {
 	}
 	// bubbles leaves the body blank while a filter is typed over no items.
 	if len(items) == 0 && (l.Model.FilterState() != list.Filtering || len(l.Model.Items()) > 0) {
-		out = append(out, sized(l.Model.Styles.NoItems.Render("No items."), width))
+		if term := l.Model.FilterValue(); term != "" && len(l.Model.Items()) > 0 {
+			for _, line := range noMatch(term, width) {
+				out = append(out, sized(line, width))
+			}
+		} else {
+			out = append(out, sized(l.Model.Styles.NoItems.Render("No items."), width))
+		}
 	}
 	for len(out) < body+lines {
 		out = append(out, blank)
@@ -845,6 +851,20 @@ func (l *List) View() string {
 		v = hit.Area("list:"+l.name, v)
 	}
 	return v
+}
+
+// noMatch says that the filter matches nothing and how to get the rows back, in
+// the column the rows' text starts in.
+func noMatch(term string, width int) []string {
+	const lead, tail = `Nothing matches "`, `". esc clears the filter.`
+	// The term gives way first, so that the key stays on the line.
+	room := max(width-gutter-len(lead)-len(tail), 8)
+	text := ansi.Wrap(lead+style.CutMiddle(term, room)+tail, max(width-gutter, 1), "")
+	lines := strings.Split(text, "\n")
+	for i := range lines {
+		lines[i] = strings.Repeat(" ", gutter) + style.Faint.Render(lines[i])
+	}
+	return lines
 }
 
 func heading(row list.Item) bool {

@@ -775,7 +775,7 @@ func TestFindHidingEveryRowExplainsItself(t *testing.T) {
 		t.Fatalf("the stale find should hide every row, got %d visible", got)
 	}
 	body := ansi.Strip(mm.viewString())
-	if !strings.Contains(body, "esc clear filter (hiding 1 row)") {
+	if !strings.Contains(body, `Nothing matches "anne". esc clears the filter.`) {
 		t.Fatalf("an empty-by-find pane must say so, got:\n%s", body)
 	}
 }

@@ -279,9 +279,13 @@ func (m Model) sidebarNav() []shell.NavItem {
 				}
 			}
 		case secChanges:
-			if m.changesLoaded {
-				it.Badge = itoa(len(m.changes))
-				if m.changesKind != feedExact {
+			n, capped := len(m.changes), m.changesKind != feedExact
+			if !m.changesLoaded {
+				n, capped = m.changesCount, m.changesCount > changesDisplayCap
+			}
+			if m.changesLoaded || m.changesCounted {
+				it.Badge = itoa(n)
+				if capped {
 					it.Badge = itoa(changesDisplayCap) + "+"
 				}
 			}
@@ -394,15 +398,6 @@ func (m Model) noModelBody(icon, title string) string {
 func (m Model) emptyState(icon, title, hint string) string {
 	w, h := m.contentSize()
 	return shell.EmptyState(icon, title, hint, w, h)
-}
-
-// findHidesAllHint explains an empty pane that holds rows: the "/" filter is
-// hiding them. The section's heading names the applied term, but this
-// branch replaces the list entirely, so the pane would otherwise be blank.
-func findHidesAllHint(rows int) string {
-	// Lead with the remedy: at 80 columns the other order clipped exactly the
-	// half that says what to do, which is what shortened the sibling hint above.
-	return "esc clear filter (hiding " + plural(rows, "row") + ")"
 }
 
 // topBar is where the playground is, the profile, the store and the model, and

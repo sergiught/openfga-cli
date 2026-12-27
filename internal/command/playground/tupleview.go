@@ -195,7 +195,8 @@ func (m Model) stampLines(head string, t time.Time, indent, w int) []string {
 // edge which relation.
 func (m Model) otherTupleRows(key openfga.TupleKey, w int) []string {
 	faint := func(s string) string { return viz.Fg(style.Faintc, s) }
-	out := []string{ansi.Truncate(faint(objectHeading+" ")+viz.Fg(style.TupleObject, safeText(key.Object)), w, "…")}
+	object := style.CutMiddle(safeText(key.Object), max(w-lipgloss.Width(objectHeading)-1, 1))
+	out := []string{ansi.Truncate(faint(objectHeading+" ")+viz.Fg(style.TupleObject, object), w, "…")}
 	res := m.objects[key.Object]
 	switch {
 	case res == nil:
@@ -212,8 +213,8 @@ func (m Model) otherTupleRows(key openfga.TupleKey, w int) []string {
 	}
 	for _, t := range others {
 		// Users give way before relations, down to half of the row.
-		rel := ansi.Truncate(safeText(t.Key.Relation), w/2, "…")
-		user := ansi.Truncate(safeText(t.Key.User), max(w-lipgloss.Width(rel)-2, 1), "…")
+		rel := style.CutMiddle(safeText(t.Key.Relation), w/2)
+		user := style.CutMiddle(safeText(t.Key.User), max(w-lipgloss.Width(rel)-2, 1))
 		gap := strings.Repeat(" ", max(w-lipgloss.Width(user)-lipgloss.Width(rel), 1))
 		out = append(out, m.tupleLink(t.Key, viz.Fg(style.TupleUser, user)+gap+viz.Fg(style.TupleRelation, rel)))
 	}
@@ -270,41 +271,92 @@ func (m Model) tupleLink(k openfga.TupleKey, text string) string {
 
 func tupleRowKey(k openfga.TupleKey) string { return k.User + " " + k.Relation + " " + k.Object }
 
-type changeAgesDueMsg struct{}
+type changeAgesDueMsg struct{ at time.Time }
 
 // dated reports whether a store's row spells out an age.
 func dated(s openfga.Store) bool { return !s.CreatedAt.IsZero() }
 
+// ageHolds is how long after now ago(now, t) keeps its words.
+func ageHolds(now, t time.Time) time.Duration {
+	const day, month, year = 24 * time.Hour, 30 * 24 * time.Hour, 365 * 24 * time.Hour
+	switch d := now.Sub(t); {
+	case d < time.Minute:
+		return time.Minute - d
+	case d < time.Hour:
+		return time.Minute - d%time.Minute
+	case d < day:
+		return time.Hour - d%time.Hour
+	case d < month:
+		return day - d%day
+	case d < year:
+		return min(month-d%month, year-d)
+	default:
+		return year - d%year
+	}
+}
+
+// firstAgeChange is when the first of the ages drawn at drawn reads differently.
+func firstAgeChange(drawn time.Time, stamps []time.Time) time.Time {
+	holds := ageHolds(drawn, stamps[0])
+	for _, t := range stamps[1:] {
+		holds = min(holds, ageHolds(drawn, t))
+	}
+	return drawn.Add(holds)
+}
+
 // syncChangeAges rebuilds the rows that show ages, of Stores, Changes or
-// Tuples, once they are a minute old, and keeps one timer running while they
-// are on screen.
+// Tuples, as soon as one of them reads differently, so they agree with the
+// panel beside them, and keeps a timer for the next time while they are on
+// screen.
 func (m *Model) syncChangeAges() tea.Cmd {
 	var drawn time.Time
+	var stamps []time.Time
 	var rebuild func()
-	switch {
-	case m.section == secStores && slices.ContainsFunc(m.stores, dated):
+	switch m.section {
+	case secStores:
 		drawn, rebuild = m.storesDrawn, m.refreshStoreRows
-	case m.section == secChanges && len(m.changes) > 0:
+		for _, s := range m.stores {
+			if dated(s) {
+				stamps = append(stamps, s.CreatedAt)
+			}
+		}
+	case secChanges:
 		drawn, rebuild = m.changesDrawn, m.populateChanges
-	case m.section == secTuples && len(m.tuples) > 0:
-		// A write still in flight keeps the row it wants selected.
+		for _, c := range m.changes {
+			stamps = append(stamps, c.Timestamp)
+		}
+	case secTuples:
+		// A write still in flight keeps the row it wants selected, and a "/"
+		// filter would else go back to its first page.
 		drawn, rebuild = m.tuplesDrawn, func() {
-			want := m.pendingTupleSelect
+			want, at := m.pendingTupleSelect, m.tuplesList.Model.Index()
 			m.pendingTupleSelect = ""
 			m.populateTuples()
 			m.pendingTupleSelect = want
+			m.tuplesList.Model.Select(max(min(at, len(m.tuplesList.Model.VisibleItems())-1), 0))
 		}
-	default:
+		for _, t := range m.tuples {
+			if !t.Timestamp.IsZero() {
+				stamps = append(stamps, t.Timestamp)
+			}
+		}
+	}
+	if len(stamps) == 0 {
 		return nil
 	}
-	age := m.clock.Now().Sub(drawn)
-	if age >= time.Minute {
+	now := m.clock.Now()
+	next := firstAgeChange(drawn, stamps)
+	if !now.Before(next) {
 		rebuild()
-		age = 0
+		next = firstAgeChange(now, stamps)
 	}
-	if m.changeAgesTicking {
+	// Rows written together change within moments of each other: once a second
+	// is often enough.
+	wait := max(next.Sub(now), time.Second)
+	at := now.Add(wait)
+	if m.changeAgesTicking && !at.Before(m.changeAgesAt) {
 		return nil
 	}
-	m.changeAgesTicking = true
-	return tea.Tick(time.Minute-age, func(time.Time) tea.Msg { return changeAgesDueMsg{} })
+	m.changeAgesTicking, m.changeAgesAt = true, at
+	return tea.Tick(wait, func(time.Time) tea.Msg { return changeAgesDueMsg{at} })
 }

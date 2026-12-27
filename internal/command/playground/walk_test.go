@@ -414,6 +414,12 @@ func keyFor(m Model, id string) string {
 // walkKey does on m what the key k behind region id does.
 func walkKey(t *testing.T, m Model, id, k string) (Model, tea.Cmd) {
 	t.Helper()
+	// A picker's Cancel, and a press beside it, are esc with the filter taken
+	// off first.
+	if id == "type:"+closeKey || id == "do:dialog-outside" {
+		m.dropPickerFilter()
+		k = "esc"
+	}
 	var left tea.Cmd
 	kind, name, _ := strings.Cut(id, ":")
 	name, action := strings.CutPrefix(name, "action:")
