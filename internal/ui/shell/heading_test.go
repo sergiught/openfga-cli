@@ -10,6 +10,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/hit"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 // headedShell is a shell with a sidebar on a 30-row terminal, showing Tuples.
@@ -217,5 +218,41 @@ func TestTheFilterBrightensWhileItIsTypedIn(t *testing.T) {
 	s.SetMainFilter(view)
 	if painted(style.BgHighlight) {
 		t.Error("a new filter starts as if it were typed in")
+	}
+}
+
+// Over a panel beside the list, the filter and the buttons span the panel.
+func TestTheFilterIsAsWideAsThePanelUnderIt(t *testing.T) {
+	for _, w := range []int{120, 141, 180} {
+		for _, buttons := range [][]widget.Button{nil, {{Key: "a", Label: "Add"}}} {
+			s := headedShell(w)
+			s.SetMainFilter(func(int) string { return "" })
+			s.SetMainActions(buttons)
+			s.SetPanel(&Panel{Title: "Details", Body: "BODY"})
+			if !s.SideBySide() {
+				t.Fatalf("%d columns: the panel covers the list", w)
+			}
+			s.View()
+			field, ok := s.Regions().Find("key:/")
+			if !ok {
+				t.Fatalf("%d columns: no filter", w)
+			}
+			if got, want := field.X, w-s.panelWidth(); got != want {
+				t.Errorf("%d columns, %d buttons: the filter starts at %d, the panel at %d", w, len(buttons), got, want)
+			}
+			if len(buttons) == 0 && field.X+field.W != w {
+				t.Errorf("%d columns: the filter ends at %d", w, field.X+field.W)
+			}
+			for _, row := range frame(s) {
+				if ansi.StringWidth(row) > w {
+					t.Errorf("%d columns: a row is %d wide", w, ansi.StringWidth(row))
+				}
+			}
+			s.SetPanel(nil)
+			s.View()
+			if field, _ = s.Regions().Find("key:/"); field.W != filterWidth {
+				t.Errorf("%d columns: without a panel the filter is %d wide", w, field.W)
+			}
+		}
 	}
 }

@@ -507,7 +507,9 @@ func (s *Shell) renderMain(height int) string {
 	for len(lines) < boxH {
 		lines = append(lines, "")
 	}
-	lines = append(s.renderHeading(innerW), lines...)
+	headW := s.headingWidth()
+	headEnd := strings.Repeat(" ", innerW+s.endMargin()-headW)
+	lines = append(s.renderHeading(headW), lines...)
 	out := make([]string, height)
 	for i := range out {
 		ln := ""
@@ -515,7 +517,9 @@ func (s *Shell) renderMain(height int) string {
 			ln = lines[i]
 		}
 		switch {
-		case i < head || panel == nil:
+		case i < head:
+			out[i] = start + padLine(ln, headW) + headEnd
+		case panel == nil:
 			out[i] = start + padLine(ln, innerW) + end
 		case listW == 0:
 			out[i] = panel[i-head]

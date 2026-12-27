@@ -62,8 +62,7 @@ func (s *Shell) headButtons() []widget.Button {
 	if s.dialogTitle != "" || s.dialogBody != "" || s.menu != "" || len(s.mainActions) == 0 {
 		return nil
 	}
-	w, _ := s.MainSize()
-	_, n := s.titleRow(s.mainTitle, plainName, w)
+	_, n := s.titleRow(s.mainTitle, plainName, s.headingWidth())
 	return s.mainActions[:n]
 }
 
@@ -81,6 +80,19 @@ func (s *Shell) inHeading(buttons []widget.Button, a Action) bool {
 
 // plainName is a title as it is measured.
 func plainName(title string) string { return title }
+
+// panelBeside is whether the panel stands beside the list.
+func (s *Shell) panelBeside() bool { return s.panel != nil && s.SideBySide() }
+
+// headingWidth is the room for the heading's row, which ends where a panel
+// under it does.
+func (s *Shell) headingWidth() int {
+	w, _ := s.MainSize()
+	if s.panelBeside() {
+		w += s.endMargin()
+	}
+	return w
+}
 
 // renderHeading draws the main pane's heading rows, w cells wide.
 func (s *Shell) renderHeading(w int) []string {
@@ -147,8 +159,18 @@ func (s *Shell) titleRow(title string, name func(string) string, w int) (string,
 	if s.mainFilter != nil {
 		term = lipgloss.Width(s.mainFilter(w))
 		full, least = filterWidth, filterLeast
+		// Over a panel the field and the buttons are as wide as the panel.
+		if s.panelBeside() {
+			over := s.panelWidth()
+			if len(views) > 0 {
+				over -= lipgloss.Width(strings.Join(views, " ")) + 2
+			}
+			if over >= filterLeast {
+				full = over
+			}
+		}
 		if term > 0 {
-			full = max(filterWidth, term+2)
+			full = max(full, term+2)
 			least = min(term+2, filterLeast+6)
 		}
 	}
