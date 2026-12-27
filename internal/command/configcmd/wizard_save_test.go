@@ -134,7 +134,7 @@ func TestInitLastWords(t *testing.T) {
 		t.Errorf("not tested: %q", got)
 	}
 	m.probed, m.connErr = true, io.ErrUnexpectedEOF
-	if got := lastWords(m); got != next {
+	if got, want := lastWords(m), "The connection test failed. Run ofga init again."; got != want {
 		t.Errorf("failed test: %q", got)
 	}
 	m.connErr = nil

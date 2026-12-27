@@ -193,6 +193,7 @@ type wizardModel struct {
 	stores  []openfga.Store
 	capped  bool
 	connErr error
+	onward  bool // after a failed test, Next has the focus and not Retry
 
 	// store step
 	storePick   *picker.Picker
@@ -409,6 +410,9 @@ func (m *wizardModel) click(x, y int) tea.Cmd {
 		return m.press(key)
 	}
 	switch h.ID {
+	case "do:next":
+		m.onward = true
+		return m.press("enter")
 	case "do:save":
 		m.row = rowSave
 		return m.press("enter")
@@ -540,7 +544,12 @@ func (m *wizardModel) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	case stepProbe:
-		if k.String() == "r" && m.probed && m.connErr != nil {
+		failed := m.probed && m.connErr != nil
+		switch k.String() {
+		case "tab", "shift+tab", "left", "right":
+			m.onward = failed && !m.onward
+		}
+		if failed && (k.String() == "r" || k.String() == "enter" && !m.onward) {
 			return m, m.enter(stepProbe)
 		}
 		if k.String() == "enter" && m.probed {
@@ -757,7 +766,7 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 		return m.authForm.Init()
 
 	case stepProbe:
-		m.probed, m.connErr, m.capped = false, nil, false
+		m.probed, m.connErr, m.capped, m.onward = false, nil, false, false
 		m.stores, m.models, m.modelErr = nil, nil, nil
 		return tea.Batch(m.spin.Tick, m.probeStores())
 

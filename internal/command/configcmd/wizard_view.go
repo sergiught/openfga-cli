@@ -50,7 +50,7 @@ func (m *wizardModel) info() stepInfo {
 	case stepAuthDetails:
 		return stepInfo{1, "Sign-in", authTitle(m.method)}
 	case stepProbe:
-		return stepInfo{2, "Connection test", "Checking we can reach the server."}
+		return stepInfo{2, "Connection test", testSubtitle[m.testResult()]}
 	case stepStore:
 		return stepInfo{3, "Store", "Pick the store to work in."}
 	case stepModel:
@@ -65,6 +65,15 @@ func (m *wizardModel) info() stepInfo {
 		return stepInfo{5, "Review", "Save this profile?"}
 	}
 	return stepInfo{}
+}
+
+// testSubtitle is the Connection test's second line.
+var testSubtitle = map[testResult]string{
+	testNotRun:   "Checking we can reach the server.",
+	testPassed:   "The server answered.",
+	testNoAnswer: "The server did not answer.",
+	testRefused:  "The sign-in was refused.",
+	testFailed:   "The connection test failed.",
 }
 
 func authTitle(method string) string {
@@ -215,7 +224,10 @@ func (m *wizardModel) buttons() []widget.Button {
 	case stepProbe:
 		next.Disabled = !m.probed
 		if m.probed && m.connErr != nil {
-			return []widget.Button{back, {Label: "Retry", Key: "r"}, next}
+			// Enter presses the button with the focus, so Next has its own ID.
+			next.ID, next.Main, next.Focused = "do:next", m.onward, m.onward
+			retry := widget.Button{Label: "Retry", Key: "r", Main: !m.onward, Focused: !m.onward}
+			return []widget.Button{back, retry, next}
 		}
 	case stepStore, stepModel:
 		if m.filtered() && m.typing {
@@ -369,6 +381,9 @@ func (m *wizardModel) probeBody(cw, rows int) string {
 // can go on. A tight card cuts the reason, then the sentence, then the blank row.
 func failedProbe(err error, method string, cw, rows int) string {
 	name, sentence := causeOf(err, method)
+	if sentence == testSubtitle[testNoAnswer] {
+		sentence = "" // the step's second line says it
+	}
 	head := []string{style.Failure.Render(ansi.Truncate("✗ "+name, cw, "…"))}
 	warn := strings.Split(style.Warn.Render(ansi.Wrap("That's OK — you can finish setup and fix the connection later.", cw, "")), "\n")
 	why := reasonOf(err)
@@ -462,6 +477,11 @@ func (m *wizardModel) reviewBody(cw int) string {
 		{"Store", m.storeLabel()},
 		{"Model", modelSummary(m.values.modelID)},
 	}
+	// The last place to catch a mistyped address.
+	unreached := ""
+	if m.testResult() == testNoAnswer {
+		unreached = "  not reached"
+	}
 	// line draws one row of the list, with the picker's cursor on the chosen one.
 	line := func(row int, label, value string) string {
 		mark, key := "  ", lipgloss.NewStyle().Foreground(style.Muted).Width(10)
@@ -471,7 +491,12 @@ func (m *wizardModel) reviewBody(cw int) string {
 		}
 		s := mark + key.UnsetWidth().Render(label)
 		if value != "" {
-			s = mark + key.Render(label) + "  " + style.Value.Render(picker.Clamp(value, cw-14))
+			note := ""
+			if row == rowURL {
+				note = unreached
+			}
+			s = mark + key.Render(label) + "  " + style.Value.Render(picker.Clamp(value, cw-14-len(note))) +
+				style.Warn.Render(note)
 		}
 		if row < 0 {
 			return s
@@ -641,7 +666,11 @@ func (m *wizardModel) keys() []string {
 			return []string{hint("esc", "back")}
 		}
 		if m.connErr != nil {
-			return []string{hint("↵", "continue"), hint("r", "retry"), hint("esc", "back")}
+			enter, tab := "retry", "next"
+			if m.onward {
+				enter, tab = "continue", "retry"
+			}
+			return []string{hint("↵", enter), hint("tab", tab), hint("esc", "back")}
 		}
 		return []string{hint("↵", "continue"), hint("esc", "back")}
 	case stepReview:

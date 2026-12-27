@@ -158,7 +158,7 @@ func TestWizardProbeFailureFallsBackToManual(t *testing.T) {
 	if m.connErr == nil {
 		t.Fatal("expected a connection error")
 	}
-	send(m, key("enter")) // continue despite failure -> store step
+	goOn(m) // continue despite failure -> store step
 
 	if m.step != stepStore || !m.storeManual {
 		t.Fatalf("expected manual store entry, got step=%d manual=%v", m.step, m.storeManual)
@@ -352,7 +352,7 @@ func TestWizardEscFromManualStoreGoesBackToProbe(t *testing.T) {
 			send(m, key("enter"))   // None -> probe
 			msg.attempt = m.attempt
 			send(m, msg)
-			send(m, key("enter")) // -> store step
+			goOn(m) // -> store step
 			if m.step != stepStore || !m.storeManual {
 				t.Fatalf("setup: step=%d manual=%v", m.step, m.storeManual)
 			}
@@ -425,7 +425,7 @@ func TestWizardBackToEveryFormStepIsEditable(t *testing.T) {
 		m.authPick.SetCursor(3) // None
 		send(m, key("enter"))
 		send(m, storesMsg{attempt: m.attempt, err: errors.New("down")})
-		send(m, key("enter"))
+		goOn(m)
 		send(m, key("a"))
 		send(m, key("enter")) // -> manual model
 		send(m, key("b"))
@@ -635,7 +635,7 @@ func TestWizardEscNeverOffersAnotherServersStores(t *testing.T) {
 			send(m, key("enter")) // -> A's store picker
 			escTo(t, m, stepConnection)
 			send(m, connect(t, m, serverB))
-			send(m, key("enter")) // -> manual store entry
+			goOn(m) // -> manual store entry
 			send(m, key("esc"))
 			if m.step != stepProbe || strings.Contains(m.viewString(), "from-a") {
 				t.Fatalf("step = %d, want the probe step and none of A's stores:\n%s", m.step, m.viewString())
@@ -691,7 +691,7 @@ func TestWizardOfflineModelEntryAfterAnAbandonedLoad(t *testing.T) {
 	send(m, key("enter")) // pick 01A; the model load stays unanswered
 	escTo(t, m, stepConnection)
 	send(m, connect(t, m, serverB))
-	send(m, key("enter")) // -> manual store entry
+	goOn(m) // -> manual store entry
 	send(m, key("s"))
 	send(m, key("enter")) // -> manual model entry
 	send(m, key("x"))
@@ -736,6 +736,8 @@ func enterToReview(t *testing.T, m *wizardModel, fake *fakeProber) {
 			send(m, storesMsg{attempt: m.attempt, stores: fake.storeList})
 		case m.step == stepModel && m.modelLoading:
 			send(m, modelsMsg{attempt: m.attempt, models: fake.modelList})
+		case m.step == stepProbe:
+			goOn(m)
 		default:
 			send(m, key("enter"))
 		}

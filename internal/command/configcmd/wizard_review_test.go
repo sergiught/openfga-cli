@@ -281,7 +281,7 @@ func TestWizardReviewStoreRowProbesFirst(t *testing.T) {
 					t.Fatalf("esc: step = %d", m.step)
 				}
 				send(m, reply(t, openRow(t, m, tc.row)))
-				send(m, key("enter"))
+				goOn(m)
 			}
 			if m.step != tc.want {
 				t.Fatalf("step = %d, want %d", m.step, tc.want)

@@ -80,7 +80,7 @@ func TestWizardNamesWhyTheConnectionTestFailed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m := probed(t, tc.url, tc.auth)
 			view := flat(m)
-			for _, want := range append(tc.wants, "Retry", "r retry", "finish setup") {
+			for _, want := range append(tc.wants, "Retry", "↵ retry", "finish setup") {
 				if !strings.Contains(view, want) {
 					t.Errorf("no %q:\n%s", want, drawn(m))
 				}
