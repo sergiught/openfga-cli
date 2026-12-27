@@ -464,14 +464,14 @@ func buildProfileForm(add bool, method string, w int, secret func(string) error)
 		fields = append(fields,
 			field.New("Client ID", "client id"),
 			field.New("Client secret", secretPlaceholder(add, "client secret")).Secret().WithSubmitCheck(secret),
-			field.New("Token URL", "https://issuer/oauth/token").WithValidate(vURL).Masked(cli.RedactedURL),
+			field.New("Token URL", issuerURLExample).WithValidate(vTokenURL).Masked(cli.RedactedURL),
 			field.New("Audience", "https://api.us1.fga.dev/"),
 			field.New("Scopes", "space-separated (optional)"),
 		)
 	case config.AuthPrivateKeyJWT:
 		fields = append(fields,
 			field.New("Client ID", "client id"),
-			field.New("Token URL", "https://issuer/oauth/token").WithValidate(vURL).Masked(cli.RedactedURL),
+			field.New("Token URL", issuerURLExample).WithValidate(vTokenURL).Masked(cli.RedactedURL),
 			field.New("Audience (assertion)", "https://issuer/"),
 			field.New("API audience", "https://api.us1.fga.dev/"),
 			field.New("Key file", "/path/to/key.pem"),

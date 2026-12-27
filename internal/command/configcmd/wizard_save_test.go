@@ -134,7 +134,7 @@ func TestInitLastWords(t *testing.T) {
 		t.Errorf("not tested: %q", got)
 	}
 	m.probed, m.connErr = true, io.ErrUnexpectedEOF
-	if got := lastWords(m); got != next {
+	if got, want := lastWords(m), "The connection test failed. Run ofga init again."; got != want {
 		t.Errorf("failed test: %q", got)
 	}
 	m.connErr = nil
@@ -175,12 +175,12 @@ func TestWizardSaysAServerHasNoStores(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m.Update(reply(t, m.enter(stepProbe)))
 	m.Update(key("enter"))
-	const want = "This server has no stores yet. Leave blank; create one later with ofga stores create."
-	if got := flat(m); m.step != stepStore || !strings.Contains(got, want) {
+	const want = "This server has no stores yet."
+	if got := flat(m); m.step != stepStore || !strings.Contains(got, want) || !strings.Contains(got, "Continue without a store") {
 		t.Fatalf("no note:\n%s", drawn(m))
 	}
 	m.Update(tea.WindowSizeMsg{Width: 44, Height: 16})
-	if view := drawn(m); !strings.Contains(view, "no stores yet") || !strings.Contains(view, "leave blank to skip") {
+	if view := drawn(m); !strings.Contains(view, "no stores yet") || !strings.Contains(view, "Continue without a store") {
 		t.Fatalf("at 44x16:\n%s", view)
 	}
 }

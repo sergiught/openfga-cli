@@ -36,6 +36,8 @@ type Picker struct {
 	// Columns puts each description beside its title, in a column of its own,
 	// where the view is wide enough.
 	Columns bool
+	// Tint fills the selected row's lines, as a table's selected row is.
+	Tint bool
 
 	items  []Item
 	cursor int
@@ -245,6 +247,11 @@ func (p *Picker) lines(width int) (lines []string, items []int) {
 		}
 		if it.Desc != "" {
 			lines = append(lines, "    "+lipgloss.NewStyle().Foreground(style.Faintc).Render(Clamp(it.Desc, width-4)))
+		}
+		if p.Tint && i == p.cursor {
+			for at := len(items); at < len(lines); at++ {
+				lines[at] = style.ReadableRows(lines[at], width, style.SelectionTint(true))
+			}
 		}
 		for len(items) < len(lines) {
 			items = append(items, i)

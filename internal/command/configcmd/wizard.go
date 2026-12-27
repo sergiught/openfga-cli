@@ -35,6 +35,9 @@ const (
 	modelProbeCap = 50
 )
 
+// issuerURLExample is the placeholder of the Token URL fields.
+const issuerURLExample = "https://issuer/oauth/token"
+
 // Sentinel picker values that select an action rather than a concrete ID.
 // Empty string is used directly for "no store" / "always latest model".
 const (
@@ -190,6 +193,7 @@ type wizardModel struct {
 	stores  []openfga.Store
 	capped  bool
 	connErr error
+	onward  bool // after a failed test, Next has the focus and not Retry
 
 	// store step
 	storePick   *picker.Picker
@@ -245,9 +249,8 @@ func newWizard(ctx context.Context, timeout time.Duration, seed wizardSeed) *wiz
 		apiURL = config.DefaultAPIURL
 	}
 	connForm := field.NewForm(
-		field.New("API URL", config.DefaultAPIURL).WithValidate(validateURL).Masked(cli.RedactedURL),
+		field.New("API URL", config.DefaultAPIURL).WithValidate(optionalURL(validateURL)).Masked(cli.RedactedURL),
 	)
-	connForm.SetValues([]string{apiURL})
 	// The advice about an address must be read whole on a small terminal too.
 	connForm.WrapErrors()
 	connForm.SetName("url")
@@ -268,6 +271,7 @@ func newWizard(ctx context.Context, timeout time.Duration, seed wizardSeed) *wiz
 		spin:          sp,
 	}
 	m.values.apiURL = apiURL
+	m.connForm.SetValues([]string{m.urlText(apiURL)})
 	m.row = rowSave
 	// An existing profile is already filled in, so it opens on Review. Nothing
 	// is asked of the server until a row needs it.
@@ -406,6 +410,9 @@ func (m *wizardModel) click(x, y int) tea.Cmd {
 		return m.press(key)
 	}
 	switch h.ID {
+	case "do:next":
+		m.onward = true
+		return m.press("enter")
 	case "do:save":
 		m.row = rowSave
 		return m.press("enter")
@@ -513,7 +520,7 @@ func (m *wizardModel) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case stepConnection:
 		cmd := m.connForm.Update(k)
 		if m.connForm.Completed() {
-			m.values.apiURL = strings.TrimSpace(m.connForm.Values()[0])
+			m.values.apiURL = cmp.Or(strings.TrimSpace(m.connForm.Values()[0]), config.DefaultAPIURL)
 			m.presetAuthPick()
 			return m, m.enter(stepAuthMethod)
 		}
@@ -537,7 +544,12 @@ func (m *wizardModel) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	case stepProbe:
-		if k.String() == "r" && m.probed && m.connErr != nil {
+		failed := m.probed && m.connErr != nil
+		switch k.String() {
+		case "tab", "shift+tab", "left", "right":
+			m.onward = failed && !m.onward
+		}
+		if failed && (k.String() == "r" || k.String() == "enter" && !m.onward) {
 			return m, m.enter(stepProbe)
 		}
 		if k.String() == "enter" && m.probed {
@@ -601,7 +613,7 @@ func (m *wizardModel) openRow() tea.Cmd {
 	switch m.row {
 	case rowURL:
 		m.trip.first = stepConnection
-		m.connForm.SetValues([]string{m.values.apiURL})
+		m.connForm.SetValues([]string{m.urlText(m.values.apiURL)})
 	case rowSignIn:
 		m.trip.first = stepAuthMethod
 		m.authPickURL = "" // open on today's method
@@ -616,6 +628,16 @@ func (m *wizardModel) openRow() tea.Cmd {
 		return m.enter(stepProbe)
 	}
 	return m.enter(m.trip.first)
+}
+
+// urlText is what the URL field holds for url. A new profile on the default
+// leaves it empty, under the placeholder that names it: text already there
+// would have the typed address added to it.
+func (m *wizardModel) urlText(url string) string {
+	if !m.seed.existing && url == config.DefaultAPIURL {
+		return ""
+	}
+	return url
 }
 
 // leavesTrip reports whether esc on the current step goes back to Review: it is
@@ -641,7 +663,7 @@ func (m *wizardModel) undoTrip() {
 	m.attempt++ // drop whatever is still in flight
 	m.values, m.method = t.values, t.method
 	m.stores, m.capped, m.probed, m.connErr = t.stores, t.capped, t.probed, t.connErr
-	m.connForm.SetValues([]string{t.values.apiURL})
+	m.connForm.SetValues([]string{m.urlText(t.values.apiURL)})
 	m.authPick.SetCursor(t.authCursor)
 	m.authForm, m.authFormFor, m.authPickURL = t.authForm, t.authFormFor, t.authPickURL
 	m.modelLoading = false
@@ -744,7 +766,7 @@ func (m *wizardModel) enter(s step) tea.Cmd {
 		return m.authForm.Init()
 
 	case stepProbe:
-		m.probed, m.connErr, m.capped = false, nil, false
+		m.probed, m.connErr, m.capped, m.onward = false, nil, false, false
 		m.stores, m.models, m.modelErr = nil, nil, nil
 		return tea.Batch(m.spin.Tick, m.probeStores())
 
@@ -902,8 +924,8 @@ func (m *wizardModel) buildStoreStep() {
 	if def != "" {
 		m.storeForm.SetValues([]string{def})
 	}
-	if m.connErr != nil || len(m.stores) == 0 {
-		// Nothing to pick from — go straight to manual entry.
+	if m.connErr != nil {
+		// Nothing is known of the stores — go straight to manual entry.
 		m.storeManual = true
 		m.storePick = nil // one built for an earlier server must not come back
 		m.applyWidth()
@@ -915,13 +937,21 @@ func (m *wizardModel) buildStoreStep() {
 			Title: style.SanitizeValue(s.Name), Desc: style.SanitizeValue(s.ID), Value: s.ID,
 		})
 	}
-	items = append(items,
-		picker.Item{Title: "Enter a store ID manually", Value: valManual},
-		picker.Item{Title: "Skip — no store yet", Value: valNone},
-	)
+	manual := picker.Item{Title: "Enter a store ID manually", Value: valManual}
+	unlisted := 0 // where a default that is not listed goes
+	if len(m.stores) == 0 {
+		// Going on is all there is to do here, so it comes first.
+		items = append(items,
+			picker.Item{Title: "Continue without a store", Desc: "create one later with ofga stores create", Value: valNone},
+			manual,
+		)
+		unlisted = 1
+	} else {
+		items = append(items, manual, picker.Item{Title: "Skip — no store yet", Value: valNone})
+	}
 	// The default must be on the list, or Enter would change the store.
 	if def != "" && !slices.ContainsFunc(items, func(it picker.Item) bool { return it.Value == def }) {
-		items = append([]picker.Item{{Title: "Unlisted store", Desc: style.SanitizeValue(def), Value: def}}, items...)
+		items = slices.Insert(items, unlisted, picker.Item{Title: "Unlisted store", Desc: style.SanitizeValue(def), Value: def})
 	}
 	m.items, m.storePick = items, newList("store", items)
 	// Pre-select the flag's or the profile's store; a profile saved with no
@@ -1259,6 +1289,7 @@ func newAuthPicker() *picker.Picker { return newList("auth", authItems()) }
 // newList is a picker whose rows can be pressed.
 func newList(name string, items []picker.Item) *picker.Picker {
 	p := picker.New(items)
+	p.Tint = true
 	p.SetName(name)
 	return p
 }
@@ -1281,32 +1312,40 @@ func buildAuthForm(method, keepHint string) *field.Form {
 		}
 		return field.New(label, "required").Secret().WithSubmitCheck(required(what))
 	}
-	keyFile := field.New("Key file", "path to a PEM signing key").WithSubmitCheck(required("a key file path"))
+	keyFile := field.New("Key file", "path to a PEM signing key").WithSubmitCheck(required("Enter the key file path."))
 	if keepHint != "" {
 		keyFile = field.New("Key file", keepHint)
 	}
 	switch method {
 	case config.AuthAPIToken:
-		return field.NewForm(
-			secret("API token", "an API token"),
+		return stayingForm(
+			secret("API token", "Enter the API token."),
 		)
 	case config.AuthClientCredentials:
-		return field.NewForm(
-			field.New("Client ID", "required").WithSubmitCheck(required("a client id")),
-			secret("Client secret", "a client secret"),
-			field.New("Token URL", "https://issuer/oauth/token").WithValidate(optionalURL).WithSubmitCheck(validateURL).Masked(cli.RedactedURL),
+		return stayingForm(
+			field.New("Client ID", "required").WithSubmitCheck(required("Enter the client ID.")),
+			secret("Client secret", "Enter the client secret."),
+			field.New("Token URL", issuerURLExample).WithValidate(optionalURL(validateTokenURL)).WithSubmitCheck(validateTokenURL).Masked(cli.RedactedURL),
 			field.New("API audience", "optional"),
 			field.New("Scopes", "optional, space-separated"),
 		)
 	case config.AuthPrivateKeyJWT:
-		return field.NewForm(
-			field.New("Client ID", "required").WithSubmitCheck(required("a client id")),
-			field.New("Token URL", "https://issuer/oauth/token").WithValidate(optionalURL).WithSubmitCheck(validateURL).Masked(cli.RedactedURL),
+		return stayingForm(
+			field.New("Client ID", "required").WithSubmitCheck(required("Enter the client ID.")),
+			field.New("Token URL", issuerURLExample).WithValidate(optionalURL(validateTokenURL)).WithSubmitCheck(validateTokenURL).Masked(cli.RedactedURL),
 			keyFile,
 			field.New("API audience", "optional"),
 		)
 	}
 	return field.NewForm()
+}
+
+// stayingForm is a form where enter does not walk past a field that must be
+// filled.
+func stayingForm(fields ...*field.Field) *field.Form {
+	f := field.NewForm(fields...)
+	f.StayOnEmpty = true
+	return f
 }
 
 // assembleAuth folds a form's values back into an Auth, in the field order
@@ -1352,25 +1391,39 @@ func splitScopes(s string) []string {
 
 // --- field validators ---
 
-func required(what string) func(string) error {
+// required refuses a blank field with says, the sentence shown under it.
+func required(says string) func(string) error {
 	return func(s string) error {
 		if strings.TrimSpace(s) == "" {
-			return errors.New("enter " + what)
+			return errors.New(says)
 		}
 		return nil
 	}
 }
 
-// optionalURL checks a URL only once something is typed, so tabbing past an
-// empty field never nags; validateURL still requires it on submit.
-func optionalURL(s string) error {
-	if strings.TrimSpace(s) == "" {
-		return nil
+// optionalURL runs check only once something is typed, so tabbing past an
+// empty field never nags. A field that must be filled adds the check as its
+// submit check too.
+func optionalURL(check func(string) error) func(string) error {
+	return func(s string) error {
+		if strings.TrimSpace(s) == "" {
+			return nil
+		}
+		return check(s)
 	}
-	return validateURL(s)
 }
 
-func validateURL(s string) error {
+func validateURL(s string) error { return checkURL(s, config.DefaultAPIURL) }
+
+func validateTokenURL(s string) error {
+	if strings.TrimSpace(s) == "" {
+		return errors.New("Enter the token URL.") //nolint:staticcheck // shown under the field as a sentence
+	}
+	return checkURL(s, issuerURLExample)
+}
+
+// checkURL quotes example, an address of the kind the field asks for.
+func checkURL(s, example string) error {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return errors.New("enter a URL")
@@ -1380,7 +1433,7 @@ func validateURL(s string) error {
 	}
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return errors.New("must be an http(s) URL")
+		return errors.New("Write one address, like " + example) //nolint:staticcheck // shown under the field as a sentence
 	}
 	return nil
 }

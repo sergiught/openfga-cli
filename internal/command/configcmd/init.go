@@ -190,8 +190,14 @@ func NewInit(c *cli.CLI) *cobra.Command {
 				return output.KeyValues(cmd.OutOrStdout(), [][2]string{{"profile", name}, {"active", strconv.FormatBool(active)}})
 			}
 			if active {
-				output.Successf(cmd.ErrOrStderr(), "configured profile %s (now active)", style.Bold.Render(name))
-				output.Infof(cmd.ErrOrStderr(), "%s", lastWords(wizard))
+				done := "configured profile %s (now active)"
+				if wizard != nil && wizard.values.withheld == "" && wizard.connErr != nil {
+					done = "Saved profile %s."
+				}
+				output.Successf(cmd.ErrOrStderr(), done, style.Bold.Render(name))
+				for line := range strings.SplitSeq(lastWords(wizard), "\n") {
+					output.Infof(cmd.ErrOrStderr(), "%s", line)
+				}
 				return nil
 			}
 			output.Successf(cmd.ErrOrStderr(), "configured profile %s (%s stays active)",
@@ -287,8 +293,22 @@ func lastWords(wizard *wizardModel) string {
 			said += " " + oldSecretStays
 		}
 		return said
-	case wizard != nil && wizard.probed && wizard.connErr == nil:
+	case wizard != nil && wizard.testResult() == testPassed:
 		return "Ready. Run ofga to open it, ofga playground to practise, or ofga mappings to turn events into tuples."
+	case wizard != nil && wizard.testResult() == testNoAnswer:
+		url := style.SanitizeTerminal(cli.RedactedURL(wizard.values.apiURL))
+		return "The server at " + url + " did not answer. Start it, then run ofga.\n" +
+			"No server yet? Run ofga playground."
+	case wizard != nil && wizard.probed:
+		again := "ofga init"
+		if name := wizard.seed.profile; name != "" && name != "default" {
+			again += " " + cli.ShellWord(name)
+		}
+		said := "The connection test failed."
+		if result := wizard.testResult(); result == testRefused || result == testNoSignIn {
+			said = testSubtitle[result]
+		}
+		return said + " Run " + again + " again."
 	}
 	return "next: run `ofga stores list` to check the connection"
 }

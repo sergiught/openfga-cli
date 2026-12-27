@@ -97,7 +97,7 @@ func TestPressFieldsAndSubmitsAForm(t *testing.T) {
 		t.Fatalf("focused %q\n%s", got, drawn(m))
 	}
 	press(t, m, "key:ctrl+s") // Next submits the whole form
-	if m.step != stepAuthDetails || !strings.Contains(drawn(m), "enter a client id") {
+	if m.step != stepAuthDetails || !strings.Contains(drawn(m), "Enter the client ID.") {
 		t.Fatalf("step = %d\n%s", m.step, drawn(m))
 	}
 	for i, v := range []string{"id", "secret", "https://idp.example/token"} {
@@ -114,6 +114,7 @@ func TestPressPutsTheCaretInAField(t *testing.T) {
 	m := newTestWizard(&fakeProber{})
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	press(t, m, "key:enter")
+	typeText(m, "http://a.example")
 	r := region(t, m, "field:url:0")
 	clickAt(m, r.X+2, r.Y+r.H-1) // on the first letter of the URL
 	typeText(m, "x")

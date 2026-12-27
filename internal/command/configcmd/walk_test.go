@@ -21,6 +21,7 @@ import (
 var inertRegions = map[string]string{
 	// Next, on a form that was refused: its errors are on screen already.
 	"oauth errors key:ctrl+s": "the fields are still empty, and say so",
+	"oauth errors key:enter":  "the field is still empty, and says so",
 	"server error key:enter":  "the URL is still wrong, and says so",
 }
 

@@ -57,10 +57,10 @@ func TestWizardNamesWhyTheConnectionTestFailed(t *testing.T) {
 		"sign-in": {answering(t, 401, `{"code":"unauthenticated","message":"bad token"}`),
 			config.Auth{Method: config.AuthAPIToken, Token: "x"},
 			[]string{"✗ Sign-in refused", "The server did not accept your credentials."}},
-		"no sign-in": {answering(t, 401, `{}`), config.Auth{}, []string{"✗ Sign-in refused", "The server asks you to sign in."}},
+		"no sign-in": {answering(t, 401, `{}`), config.Auth{}, []string{"✗ Sign-in needed", "The server asks you to sign in."}},
 		"token rejected": {ok, oauth(answering(t, 401, `{"error":"invalid_client"}`) + "/token"),
 			[]string{"✗ Sign-in refused", "The token endpoint did not accept your credentials."}},
-		"no sign-in, forbidden": {answering(t, 403, `{}`), config.Auth{}, []string{"✗ Sign-in refused", "The server asks you to sign in."}},
+		"no sign-in, forbidden": {answering(t, 403, `{}`), config.Auth{}, []string{"✗ Sign-in needed", "The server asks you to sign in."}},
 		"client refused": {ok, oauth(answering(t, 400, `{"error":"invalid_client"}`) + "/token"),
 			[]string{"✗ Sign-in refused", "The token endpoint did not accept your credentials."}},
 		"wrong token URL": {ok, oauth(answering(t, 404, "404 page not found") + "/token"),
@@ -80,7 +80,7 @@ func TestWizardNamesWhyTheConnectionTestFailed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m := probed(t, tc.url, tc.auth)
 			view := flat(m)
-			for _, want := range append(tc.wants, "Retry", "r retry", "finish setup") {
+			for _, want := range append(tc.wants, "Retry", "↵ retry", "finish setup") {
 				if !strings.Contains(view, want) {
 					t.Errorf("no %q:\n%s", want, drawn(m))
 				}

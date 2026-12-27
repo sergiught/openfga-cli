@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"image/color"
 	"net/http"
 	"slices"
 	"strconv"
@@ -50,7 +51,7 @@ func (m *wizardModel) info() stepInfo {
 	case stepAuthDetails:
 		return stepInfo{1, "Sign-in", authTitle(m.method)}
 	case stepProbe:
-		return stepInfo{2, "Connection test", "Checking we can reach the server."}
+		return stepInfo{2, "Connection test", testSubtitle[m.testResult()]}
 	case stepStore:
 		return stepInfo{3, "Store", "Pick the store to work in."}
 	case stepModel:
@@ -62,9 +63,23 @@ func (m *wizardModel) info() stepInfo {
 		if m.saveErr != nil {
 			return stepInfo{5, "Review", "Your answers are kept."}
 		}
+		// A profile opens here, so this line says the rows can be changed.
+		if m.seed.existing {
+			return stepInfo{5, "Review", "Choose a row to change it, or save."}
+		}
 		return stepInfo{5, "Review", "Save this profile?"}
 	}
 	return stepInfo{}
+}
+
+// testSubtitle is the Connection test's second line.
+var testSubtitle = map[testResult]string{
+	testNotRun:   "Checking we can reach the server.",
+	testPassed:   "The server answered.",
+	testNoAnswer: "The server did not answer.",
+	testRefused:  "The sign-in was refused.",
+	testNoSignIn: "The server asks you to sign in.",
+	testFailed:   "The connection test failed.",
 }
 
 func authTitle(method string) string {
@@ -129,8 +144,8 @@ func (m *wizardModel) viewString() string {
 	mark := lipgloss.JoinHorizontal(lipgloss.Center, strings.Join(logo.Mark(1), "\n"), "   ",
 		name+"\n"+style.Faint.Render("set up the CLI"))
 	// Header forms, richest first: the logo beside the name, the name on one
-	// line, or neither. The form and the card's top row depend on the terminal's
-	// size alone, so nothing moves from one step to the next. A card taller than
+	// line, or neither. The card's size and top row depend on the terminal's size
+	// alone, so nothing moves from one step to the next. A card taller than
 	// planned grows downwards, and its body is windowed at the bottom edge.
 	top, lead, room := m.frame(inner, mark, name)
 	bs := m.buttons()
@@ -149,12 +164,16 @@ func (m *wizardModel) viewString() string {
 	// padded out to it and a longer list is windowed to it.
 	tall := room
 	if lead != "" {
-		header = lead + head + "\n\n"
 		title := lipgloss.Height(ansi.Wrap(authTitle(config.AuthClientCredentials), inner, ""))
 		tall = min(strings.Count(lead, "\n")+2+title+tallest, room)
 		if m.height >= logoRows {
 			tall = min(tall, room-1) // the blank row under the buttons
 		}
+		// The logo welcomes. After that the name alone leaves its rows to the body.
+		if m.step != stepWelcome {
+			lead = name + "\n\n"
+		}
+		header = lead + head + "\n\n"
 		rows = tall - strings.Count(header, "\n")
 	} else {
 		// With no name to keep in place, a tight card also gives up the blank
@@ -209,10 +228,14 @@ func (m *wizardModel) buttons() []widget.Button {
 	switch m.step {
 	case stepWelcome:
 		back.Label, next.Label = "Cancel", "Begin"
+		return []widget.Button{next, back} // the main button comes before Cancel
 	case stepProbe:
 		next.Disabled = !m.probed
 		if m.probed && m.connErr != nil {
-			return []widget.Button{back, {Label: "Retry", Key: "r"}, next}
+			// Enter presses the button with the focus, so Next has its own ID.
+			next.ID, next.Main, next.Focused = "do:next", m.onward, m.onward
+			retry := widget.Button{Label: "Retry", Key: "r", Main: !m.onward, Focused: !m.onward}
+			return []widget.Button{back, retry, next}
 		}
 	case stepStore, stepModel:
 		if m.filtered() && m.typing {
@@ -222,13 +245,14 @@ func (m *wizardModel) buttons() []widget.Button {
 		}
 		next.Disabled = m.step == stepModel && m.modelLoading
 	case stepReview:
-		if m.seed.existing {
-			back.Label = "Cancel"
-		}
 		// No row saves: the cursor rests on the button itself.
 		save := widget.Button{ID: "do:save", Label: "Save", Main: true, Focused: m.row == rowSave}
 		if m.seed.overwrite && !m.sameServer() {
 			save.Label = "Overwrite"
+		}
+		if m.seed.existing {
+			back.Label = "Cancel"
+			return []widget.Button{save, back}
 		}
 		return []widget.Button{back, save}
 	}
@@ -241,7 +265,7 @@ func (m *wizardModel) buttons() []widget.Button {
 	return []widget.Button{back, next}
 }
 
-// logoRows is the terminal height from which every step shows the logo.
+// logoRows is the terminal height from which the first step shows the logo.
 const logoRows = 30
 
 // tallest is the rows of the tallest step's body, the OAuth form.
@@ -250,7 +274,7 @@ var tallest = lipgloss.Height(buildAuthForm(config.AuthClientCredentials, "").Vi
 // frame places the card: the rows above it, what the header holds above the
 // title ("" when there is no room for the name), and the rows left for the
 // header and body. It plans for the tallest step, the OAuth form; from
-// logoRows up the logo comes first and that form scrolls in what is left.
+// logoRows up it plans for the logo, which only the first step draws.
 func (m *wizardModel) frame(inner int, mark, name string) (top int, lead string, room int) {
 	// Rows around them: card border and padding (4) and the footer (1).
 	const chrome = 5
@@ -366,6 +390,9 @@ func (m *wizardModel) probeBody(cw, rows int) string {
 // can go on. A tight card cuts the reason, then the sentence, then the blank row.
 func failedProbe(err error, method string, cw, rows int) string {
 	name, sentence := causeOf(err, method)
+	if sentence == testSubtitle[testNoAnswer] || sentence == testSubtitle[testNoSignIn] {
+		sentence = "" // the step's second line says it
+	}
 	head := []string{style.Failure.Render(ansi.Truncate("✗ "+name, cw, "…"))}
 	warn := strings.Split(style.Warn.Render(ansi.Wrap("That's OK — you can finish setup and fix the connection later.", cw, "")), "\n")
 	why := reasonOf(err)
@@ -403,13 +430,6 @@ func failedProbe(err error, method string, cw, rows int) string {
 func (m *wizardModel) storeBody(cw, rows int) string {
 	if m.storeManual {
 		body := m.formView(m.storeForm, rows)
-		if m.connErr == nil && len(m.stores) == 0 {
-			note := lipgloss.NewStyle().Foreground(style.Muted).Width(max(cw, 1)).Render(
-				"This server has no stores yet. Leave blank; create one later with ofga stores create.")
-			if left := rows - lipgloss.Height(note) - 1; left >= 2 {
-				return note + "\n\n" + m.formView(m.storeForm, left)
-			}
-		}
 		if m.connErr != nil {
 			warn := style.Warn.Render(ansi.Truncate("Not connected — enter a store ID or leave blank.", cw, "…"))
 			// The note is only worth the rows the form leaves; the form is
@@ -422,7 +442,10 @@ func (m *wizardModel) storeBody(cw, rows int) string {
 	}
 	head := lipgloss.NewStyle().Foreground(style.Faintc).Render(
 		fmt.Sprintf("%d store%s available", len(m.stores), plural(len(m.stores))))
-	if m.filtered() {
+	switch {
+	case len(m.stores) == 0:
+		head = lipgloss.NewStyle().Foreground(style.Muted).Render("This server has no stores yet.")
+	case m.filtered():
 		head = m.filterLine(cw)
 	}
 	if rows < unbounded && rows >= 4 {
@@ -459,6 +482,11 @@ func (m *wizardModel) reviewBody(cw int) string {
 		{"Store", m.storeLabel()},
 		{"Model", modelSummary(m.values.modelID)},
 	}
+	// The last place to catch a mistyped address.
+	unreached := ""
+	if m.testResult() == testNoAnswer {
+		unreached = "  not reached"
+	}
 	// line draws one row of the list, with the picker's cursor on the chosen one.
 	line := func(row int, label, value string) string {
 		mark, key := "  ", lipgloss.NewStyle().Foreground(style.Muted).Width(10)
@@ -468,12 +496,21 @@ func (m *wizardModel) reviewBody(cw int) string {
 		}
 		s := mark + key.UnsetWidth().Render(label)
 		if value != "" {
-			s = mark + key.Render(label) + "  " + style.Value.Render(picker.Clamp(value, cw-14))
+			note := ""
+			if row == rowURL {
+				note = unreached
+			}
+			s = mark + key.Render(label) + "  " + style.Value.Render(picker.Clamp(value, cw-14-len(note))) +
+				style.Warn.Render(note)
 		}
 		if row < 0 {
 			return s
 		}
-		return hit.Mark("row:review:"+strconv.Itoa(row), style.GlassRows(s, cw))
+		var tint color.Color // none but on the chosen row
+		if row == m.row {
+			tint = style.SelectionTint(true)
+		}
+		return hit.Mark("row:review:"+strconv.Itoa(row), style.ReadableRows(s, cw, tint))
 	}
 	var b strings.Builder
 	for i, r := range rows {
@@ -638,7 +675,11 @@ func (m *wizardModel) keys() []string {
 			return []string{hint("esc", "back")}
 		}
 		if m.connErr != nil {
-			return []string{hint("↵", "continue"), hint("r", "retry"), hint("esc", "back")}
+			enter, tab := "retry", "next"
+			if m.onward {
+				enter, tab = "continue", "retry"
+			}
+			return []string{hint("↵", enter), hint("tab", tab), hint("esc", "back")}
 		}
 		return []string{hint("↵", "continue"), hint("esc", "back")}
 	case stepReview:

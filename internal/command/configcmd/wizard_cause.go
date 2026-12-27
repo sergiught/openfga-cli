@@ -19,6 +19,43 @@ import (
 	"github.com/sergiught/openfga-cli/internal/config"
 )
 
+// testResult is what the connection test found out, as far as it knows.
+type testResult int
+
+const (
+	testNotRun testResult = iota // or still running
+	testPassed
+	testNoAnswer // nothing came back from the server
+	testRefused  // the sign-in was turned down
+	testNoSignIn // the server wants a sign-in and none was made
+	testFailed   // anything else
+)
+
+func (m *wizardModel) testResult() testResult {
+	switch {
+	case !m.probed:
+		return testNotRun
+	case m.connErr == nil:
+		return testPassed
+	}
+	head, sentence := causeOf(m.connErr, m.values.auth.Method)
+	// A silent token endpoint says nothing about the server.
+	token := clierr.ConnToTokenEndpoint(m.connErr)
+	var network *net.OpError
+	switch {
+	case sentence == testSubtitle[testNoSignIn]:
+		return testNoSignIn
+	case head == "Sign-in refused":
+		return testRefused
+	case token || head == "Not an OpenFGA API":
+		return testFailed
+	case head == "Connection refused" || head == "Unknown address" || head == "No answer in time" ||
+		errors.As(m.connErr, &network):
+		return testNoAnswer
+	}
+	return testFailed
+}
+
 // causeOf names why the connection test failed, with a sentence for it where
 // there is more to say. The raw reason is shown under both.
 func causeOf(err error, method string) (head, sentence string) {
@@ -53,7 +90,7 @@ func causeOf(err error, method string) (head, sentence string) {
 	case rejected:
 		return "Sign-in refused", "The token endpoint did not accept your credentials."
 	case (status == http.StatusUnauthorized || status == http.StatusForbidden) && (method == "" || method == config.AuthNone):
-		return "Sign-in refused", "The server asks you to sign in."
+		return "Sign-in needed", "The server asks you to sign in."
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		return "Sign-in refused", "The server did not accept your credentials."
 	case status == http.StatusNotFound || errors.As(err, &syntax) || errors.As(err, &shape) || errors.Is(err, client.ErrNotOpenFGA):
