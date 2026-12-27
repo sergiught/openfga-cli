@@ -258,6 +258,27 @@ func isModule(lines []string) bool {
 	return i >= 0 && strings.HasPrefix(lines[i], "module")
 }
 
+const noRelationWords = " has no relation "
+
+// listSoundRelations ends each "has no relation" with what the type does have.
+// It waits for every rule to be read: a relation that is itself in error is not
+// one to offer.
+func listSoundRelations(out []dsl.Diagnostic, order map[string][]string, broken map[string]bool) {
+	for i := range out {
+		typ, _, found := strings.Cut(out[i].Msg, noRelationWords)
+		if !found {
+			continue
+		}
+		sound := slices.DeleteFunc(slices.Clone(order[typ]), func(rel string) bool { return broken[typ+"#"+rel] })
+		switch {
+		case len(sound) > 0:
+			out[i].Msg += ", it has: " + strings.Join(sound, ", ")
+		case len(order[typ]) == 0:
+			out[i].Msg += ", it has: none"
+		}
+	}
+}
+
 // relationDiagnostics names the relations the rules ask for that their type does
 // not have, and a relation defined as nothing but itself.
 func relationDiagnostics(lines []string) []dsl.Diagnostic {
@@ -275,6 +296,7 @@ func relationDiagnostics(lines []string) []dsl.Diagnostic {
 	}
 	rules, order := ruleWords(lines)
 	var out []dsl.Diagnostic
+	broken := map[string]bool{} // "type#relation" of every rule in error
 	for _, td := range model.GetTypeDefinitions() {
 		typ := td.GetType()
 		for _, rel := range order[typ] {
@@ -283,6 +305,7 @@ func relationDiagnostics(lines []string) []dsl.Diagnostic {
 			report := func(match func(i int, w word) bool, msg string) {
 				for i, w := range words {
 					if match(i, w) {
+						broken[typ+"#"+rel] = true
 						out = append(out, dsl.Diagnostic{Line: w.line, Col: w.col, Word: len([]rune(w.text)), Msg: msg})
 						return
 					}
@@ -299,11 +322,7 @@ func relationDiagnostics(lines []string) []dsl.Diagnostic {
 				if _, has := t.GetRelations()[name]; !declared || has {
 					return "", false
 				}
-				has := "none"
-				if len(order[typ]) > 0 {
-					has = strings.Join(order[typ], ", ")
-				}
-				return fmt.Sprintf("%s has no relation %s, it has: %s", typ, name, has), true
+				return typ + noRelationWords + name, true
 			}
 			direct := td.GetMetadata().GetRelations()[rel].GetDirectlyRelatedUserTypes()
 			for _, ref := range direct {
@@ -368,6 +387,7 @@ func relationDiagnostics(lines []string) []dsl.Diagnostic {
 			walk(rule)
 		}
 	}
+	listSoundRelations(out, order, broken)
 	slices.SortFunc(out, func(a, b dsl.Diagnostic) int {
 		if a.Line != b.Line {
 			return a.Line - b.Line
