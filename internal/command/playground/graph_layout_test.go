@@ -211,7 +211,7 @@ func TestAPressOnACardNeverShutsIt(t *testing.T) {
 		m.graphExpanded["organization"] = open
 		m.graphVP.SetContent(m.renderGraph())
 		require.NotEqual(t, "organization", m.graphSel)
-		x, y := regionAt(t, m, cardOf(t, m, "organization"))
+		x, y := cardName(t, m, "organization") // a relation's row would open it at once
 		m.guard = hit.Repeat{}
 		for i := range 2 {
 			m = feed(t, m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})

@@ -59,6 +59,15 @@ func KeyToken(hint string) string {
 	switch {
 	case key == "↵":
 		return "enter"
+	// "→ scroll" says there is more that way and is not a key to press.
+	case (key == "←" || key == "→") && strings.HasSuffix(hint, "scroll"):
+		return ""
+	case key == "←":
+		return "left"
+	case key == "→":
+		return "right"
+	case key == "⌫":
+		return "backspace"
 	case key == "ctrl+c/q": // two keys for one thing: the first will do
 		return "ctrl+c"
 	case key == "esc", key == "tab", key == "shift+tab", key == "space":

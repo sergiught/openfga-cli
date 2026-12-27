@@ -14,13 +14,14 @@ import (
 
 // Panel is what stands beside the list, or over it in a narrow window: a
 // heading, and under it Head, which stays, and Body, Buttons and After, which
-// scroll together under it. Head, Body and After are wrapped by the caller to
-// PanelSize; wider lines are cut.
+// scroll together under it. Foot are buttons that stay at the bottom. Head, Body
+// and After are wrapped by the caller to PanelSize; wider lines are cut.
 type Panel struct {
 	Title, Body string
 	Head        string
 	Buttons     []widget.Button
 	After       string
+	Foot        []widget.Button
 	Closable    bool // the heading has a ×
 	Focused     bool // it has the keys
 	Scroll      int  // rows of content scrolled off the top
@@ -110,7 +111,21 @@ func (s *Shell) PanelMaxScroll(p *Panel) int {
 // PanelRows is how many rows of p's content are in view at once.
 func (s *Shell) PanelRows(p *Panel) int {
 	_, h := s.PanelSize()
-	return h - len(s.panelHead(p))
+	return h - len(s.panelHead(p)) - len(s.panelFoot(p))
+}
+
+// panelFoot is the rows of p's Foot with the blank over them, and one under them
+// where the window has a row to give. One row of content is left.
+func (s *Shell) panelFoot(p *Panel) []string {
+	if p == nil || len(p.Foot) == 0 {
+		return nil
+	}
+	w, h := s.PanelSize()
+	rows := append([]string{""}, strings.Split(widget.ButtonRow(p.Foot, w, 1), "\n")...)
+	if s.height >= shortHeight {
+		rows = append(rows, "")
+	}
+	return rows[:min(len(rows), h-len(s.panelHead(p))-1)]
 }
 
 // panelHead is the rows of p that stay, with a blank under them, cut so that one
@@ -141,12 +156,12 @@ func panelContent(p *Panel, w int) []string {
 // renderPanel is the panel in exactly rows rows, each panelWidth cells.
 func (s *Shell) renderPanel(rows int) []string {
 	p, pw := s.panel, s.panelWidth()
-	w, h := s.PanelSize()
+	w, _ := s.PanelSize()
 	over, under, below := s.panelChrome()
 
 	content := panelContent(p, w)
-	head := s.panelHead(p)
-	h -= len(head)
+	head, foot := s.panelHead(p), s.panelFoot(p)
+	h := s.PanelRows(p)
 	offset := min(max(p.Scroll, 0), max(len(content)-h, 0))
 	var bar []string
 	if v := widget.Scrollbar(h, len(content), offset); v != "" {
@@ -186,6 +201,9 @@ func (s *Shell) renderPanel(rows int) []string {
 			end = hit.Area("scrollbar:panel", bar[i])
 		}
 		out = append(out, row(text, end))
+	}
+	for _, line := range foot {
+		out = append(out, row(line, " "))
 	}
 	out = out[:min(len(out), max(rows-below, 0))]
 

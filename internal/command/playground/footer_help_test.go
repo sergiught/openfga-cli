@@ -494,7 +494,7 @@ func TestFooterHidesStoreKeysWithoutAStore(t *testing.T) {
 		hints   []string
 		quiet   []string // keys with no footer entry
 	}{
-		{"model", secModel, []string{"e edit", "m switch model", "o optimize"}, []string{"B", "r"}},
+		{"model", secModel, []string{"m versions", "o optimize"}, []string{"e", "B", "r"}},
 		{"tuples", secTuples, []string{"a add", "d delete", "f server filter"}, []string{"r"}},
 		{"changes", secChanges, nil, []string{"r"}},
 	} {
@@ -522,7 +522,7 @@ func TestFooterHidesStoreKeysWithoutAStore(t *testing.T) {
 				}
 			}
 			keys := strings.Join(m.statusKeys(), " | ")
-			for _, h := range []string{"e edit", "m switch", "f server filter", "a add", "r reload"} {
+			for _, h := range []string{"e edit", "m versions", "f server filter", "a add", "r reload"} {
 				if strings.Contains(keys, h) {
 					t.Errorf("no store: status keys %q still advertise %q", keys, h)
 				}

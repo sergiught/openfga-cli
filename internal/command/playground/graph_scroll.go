@@ -28,6 +28,9 @@ func (m *Model) graphOpts() fga.DiagramOptions {
 		Expanded: m.graphExpanded, Selected: m.graphSel, Width: m.graphWidth(), ViewportHeight: m.graphBodyHeight(),
 		FocusEdges: m.graphFocusEdges, Anim: m.graphAnim(), From: m.costFrom,
 		Mark: func(k int, line string) string { return hit.Mark(cardID+strconv.Itoa(k), line) },
+		MarkRow: func(k, i int, cells string) string {
+			return hit.Mark(cardID+strconv.Itoa(k)+":"+strconv.Itoa(i), cells)
+		},
 	}
 	if m.rel.open {
 		// Beside the panel every card is plain; those opened by E come back.
@@ -121,7 +124,7 @@ func (m *Model) fitGraphDetail() {
 	if m.graphDetailOf != m.graphSel {
 		m.graphDetailOf, m.graphDetailTop = m.graphSel, 0
 	}
-	if m.cli.Config.DefinitionShown() {
+	if m.definitionShown() {
 		m.graphDetailRows = m.definitionHeight()
 	}
 	if m.graphDetailRows > 0 {
@@ -138,6 +141,10 @@ func (m *Model) fitGraphDetail() {
 		m.graphVP.SetHeight(avail - m.graphDetailRows - blank)
 	}
 }
+
+// definitionShown is whether the selected type's definition is wanted under the
+// diagram. An open relation takes its place, so there is one panel at a time.
+func (m Model) definitionShown() bool { return m.cli.Config.DefinitionShown() && !m.rel.open }
 
 // definitionHeight is the rows the selected type's definition has under the
 // diagram, 0 with no room for it.
@@ -161,7 +168,7 @@ func (m *Model) definitionHeight() int {
 // the choice.
 func (m Model) toggleDefinition() (tea.Model, tea.Cmd) {
 	word := "closed"
-	if !m.cli.Config.DefinitionShown() {
+	if !m.definitionShown() {
 		if word = "open"; m.definitionHeight() == 0 {
 			return m, m.toasts.Push(toast.Info, "no room for the definition")
 		}

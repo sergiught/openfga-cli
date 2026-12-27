@@ -819,13 +819,19 @@ func (m Model) askAbout(mode string, vals [3]string) (tea.Model, tea.Cmd) {
 	nm, enter := m.gotoSection(secQuery)
 	m = nm.(Model)
 	m.checkedFrom = from
+	m.askPlainly(mode)
+	nm, send := m.fillAndSend(mode, vals, queryCtx{})
+	return nm, tea.Batch(enter, send)
+}
+
+// askPlainly turns to mode with the context switch off. What was typed under it
+// is kept for when it is switched on again.
+func (m *Model) askPlainly(mode string) {
 	m.setQueryMode(queryModeIndex(mode))
 	if held, n := m.qform.Values(), queryFieldCount(mode); m.qShowContext && len(held) >= n+3 {
 		m.qCtxJSON, m.qCtxTuples = held[n+1], held[n+2]
 	}
 	m.qShowContext = false
-	nm, send := m.fillAndSend(mode, vals, queryCtx{})
-	return nm, tea.Batch(enter, send)
 }
 
 // fillAndSend fills mode's form, which must be the one shown, with vals and the

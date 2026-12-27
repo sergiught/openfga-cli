@@ -30,6 +30,7 @@ func TestGraphViewToggle(t *testing.T) {
 	m := newTestModel()
 	m, _ = m.Update(key("3"))     // model graph section
 	m, _ = m.Update(key("enter")) // focus the pane
+	m, _ = m.Update(key("esc"))   // and close the relation ↵ opened, whose footer is its own
 
 	diagram := ansi.Strip(m.(Model).viewString())
 	if strings.Contains(diagram, "v diagram") {
@@ -37,8 +38,8 @@ func TestGraphViewToggle(t *testing.T) {
 	}
 
 	// The focused pane offers the toggle (the view you'd switch to).
-	if !slices.Contains(m.(Model).statusKeys(), "v cost view") {
-		t.Errorf("model footer should advertise 'v cost view' on the diagram")
+	if !slices.Contains(m.(Model).statusKeys(), "v cost") {
+		t.Errorf("model footer should advertise 'v cost' on the diagram")
 	}
 
 	m, _ = m.Update(key("v"))
@@ -827,7 +828,7 @@ func TestCardsAreSelectedHoveredAndOpenedByPointer(t *testing.T) {
 
 	// Hover tints the card and changes nothing else.
 	plain := m.View().Content
-	x, y := regionAt(t, m, org)
+	x, y := cardName(t, m, "organization") // a relation's row lights alone
 	hovered := feed(t, m, tea.MouseMotionMsg{X: x, Y: y})
 	assert.Equal(t, org, hovered.hover)
 	assert.NotEqual(t, plain, hovered.View().Content)
@@ -835,7 +836,9 @@ func TestCardsAreSelectedHoveredAndOpenedByPointer(t *testing.T) {
 	assert.Equal(t, m.graphSel, hovered.graphSel)
 
 	compact := m.graphExpanded["organization"]
-	m = clickID(t, m, org)
+	x, y = cardName(t, m, "organization") // a relation's row would open it
+	m.guard = hit.Repeat{}
+	m = pressAt(t, m, x, y)
 	assert.Equal(t, "organization", m.graphSel)
 	assert.Equal(t, compact, m.graphExpanded["organization"])
 	assert.Contains(t, belowDiagram(m), "type organization")

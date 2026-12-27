@@ -1682,7 +1682,7 @@ func keyMsg(s string) tea.KeyPressMsg {
 	}
 	named := map[string]rune{
 		"tab": tea.KeyTab, "enter": tea.KeyEnter, "esc": tea.KeyEsc, "up": tea.KeyUp, "down": tea.KeyDown,
-		"space": tea.KeySpace, "backspace": tea.KeyBackspace,
+		"space": tea.KeySpace, "backspace": tea.KeyBackspace, "left": tea.KeyLeft, "right": tea.KeyRight,
 	}
 	if code, ok := named[s]; ok {
 		k := tea.KeyPressMsg{Code: code, Mod: mod}
