@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	openfga "github.com/sergiught/go-openfga/openfga"
+
+	"github.com/sergiught/openfga-cli/internal/fga"
 )
 
 // This file says why a check was denied, from the model and the tuples already
@@ -77,8 +79,7 @@ func (m Model) explain(msg queryResultMsg) denial {
 	user, relation, object := msg.vals[0], msg.vals[1], msg.vals[2]
 	u, r, o := safeText(user), safeText(relation), safeText(object)
 	plain := denial{text: "The check denies " + u + " " + r + " on " + o + "."}
-	// Rows that a load is about to replace prove nothing.
-	if !m.tuplesLoaded || m.loadErr[secTuples] != nil || m.sectionLoading(secTuples) {
+	if !m.tuplesRead() {
 		return plain
 	}
 
@@ -88,11 +89,7 @@ func (m Model) explain(msg queryResultMsg) denial {
 		seen: map[string]bool{},
 	}
 	g := m.graphFor(msg.modelID)
-	keys := slices.Clone(msg.qctx.contextual)
-	for _, t := range m.tuples {
-		keys = append(keys, t.Key)
-	}
-	for _, k := range keys {
+	for _, k := range m.knownTuples(msg.qctx.contextual) {
 		subject, _, _ := strings.Cut(k.User, "#")
 		f.named[subject], f.named[k.Object] = true, true
 		if g != nil && g.Accepts(k.User, k.Relation, k.Object, conditionName(k)) {
@@ -125,6 +122,24 @@ func (m Model) explain(msg queryResultMsg) denial {
 		d.text = "No path makes " + u + " " + r + " of " + o + "."
 	}
 	return d
+}
+
+// tuplesRead reports whether the loaded rows prove anything: rows that a load
+// is about to replace do not.
+func (m Model) tuplesRead() bool {
+	return m.tuplesLoaded && m.loadErr[secTuples] == nil && !m.sectionLoading(secTuples)
+}
+
+// knownTuples are the tuples on hand for a question: those that go with it and,
+// where they can be trusted, the loaded ones.
+func (m Model) knownTuples(contextual []openfga.TupleKey) []openfga.TupleKey {
+	keys := slices.Clone(contextual)
+	if m.tuplesRead() {
+		for _, t := range m.tuples {
+			keys = append(keys, t.Key)
+		}
+	}
+	return keys
 }
 
 func conditionName(k openfga.TupleKey) string {
@@ -171,7 +186,7 @@ func (f *facts) judge(user, object, relation string, rule openfga.Userset) pathT
 		v := absent
 		for _, k := range f.rows[object+"#"+relation] {
 			switch {
-			case k.User == user || isWildcardFor(k.User, user):
+			case fga.Names(k.User, user):
 				v = max(v, f.link(k))
 			case strings.Contains(k.User, "#"):
 				group, member, _ := strings.Cut(k.User, "#")

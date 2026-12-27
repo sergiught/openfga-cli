@@ -55,6 +55,8 @@ type queryCtx struct {
 	contextual []openfga.TupleKey
 	// fresh asks the server not to answer from its cache.
 	fresh bool
+	// known are the tuples on hand when a Why tree is asked for.
+	known []openfga.TupleKey
 }
 
 // parseQueryCtx parses the query form's optional context (JSON) and contextual

@@ -859,6 +859,7 @@ func (m *Model) startWhy(modelID, user, relation, object string, qc queryCtx) te
 	m.cancelWhy()
 	ctx, cancel := context.WithCancel(m.reqCtx)
 	m.whyCancel = cancel
+	qc.known = m.knownTuples(qc.contextual)
 	return expandCmd(ctx, m.client, m.storeID, modelID, m.graphFor(modelID), user, relation, object, qc, m.resGen)
 }
 
@@ -963,7 +964,7 @@ func expandCmd(ctx context.Context, cl *openfga.Client, storeID, modelID string,
 			return false
 		}
 		notDenied := allowed || failed[openfga.CheckRequestTupleKey{User: user, Relation: relation, Object: object}]
-		fga.MarkGranted(root, user, fga.GrantResolver{Check: check, CheckDirectLeaves: true, Link: link, Missed: func() int { return missed }})
+		fga.MarkGranted(root, user, fga.GrantResolver{Check: check, CheckDirectLeaves: true, Link: link, Missed: func() int { return missed }, Tuples: qc.known})
 		root.Granted, root.NotDenied = root.Granted && allowed, notDenied
 		// A cancelled request leaves a half-checked tree nobody asked to see.
 		if err := ctx.Err(); err != nil {
