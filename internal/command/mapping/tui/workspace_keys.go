@@ -66,6 +66,11 @@ func (w *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 		w.pal = nil
 		return w.quit()
 	case "ctrl+s":
+		// On a filled expected tuple it adds the tuple first: a save would
+		// leave out what is on screen.
+		if w.formTakesCtrlS() {
+			return w.route(w.active, k)
+		}
 		return w.saveKey()
 	}
 	if w.help {
@@ -263,6 +268,22 @@ func helpScroll(s string, off, page int) (bool, int) {
 // first and last visible rows can be "more" markers (see scrolled), so a page
 // that moved further would skip the lines under them.
 func helpPage(rows int) int { return max(rows-3, 1) }
+
+// formTakesCtrlS is whether ctrl+s is the key of the form that has the keys,
+// not the save.
+func (w *workspace) formTakesCtrlS() bool {
+	_, st := w.dialog()
+	return st == nil && !w.help && w.pal == nil && w.formAdds()
+}
+
+// formAdds is whether the pane being typed in is a filled expected tuple.
+func (w *workspace) formAdds() bool {
+	if !w.typing() {
+		return false
+	}
+	c, ok := w.stacks[w.active].top().(*expectForm)
+	return ok && c.ready()
+}
 
 // saveKey is ctrl+s: a save, unless the file cannot take one.
 func (w *workspace) saveKey() tea.Cmd {

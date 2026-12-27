@@ -831,11 +831,11 @@ func TestClickOnTheFocusedFieldKeepsItsError(t *testing.T) {
 	h := narrowWs(t)
 	formCases["expect"].open(h)
 	p := h.w.active
-	h.press("backspace")                         // the typed x: the object is empty
+	h.press("backspace")                         // nothing typed: the user is empty
 	h.press("tab", "tab", "tab", "tab", "enter") // submit from the last field
 	f := h.formOnTop(p)
 	before := h.view()
-	x, y := cellOf(t, before, "Object")
+	x, y := cellOf(t, before, "User")
 	h.click(x, y+1)
 	if f.FocusedIndex() != 0 || !strings.Contains(before, "required") || h.view() != before {
 		t.Errorf("the click changed the form:\n%s\nfrom:\n%s", h.view(), before)

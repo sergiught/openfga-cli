@@ -79,8 +79,9 @@ func throwsAway(name string) bool {
 const titleRegion = "do:act-"
 
 // noButton are the keys the heading has no button for: a row is pressed itself,
-// and the way out, the help and the filter have their own places.
-var noButton = []string{"esc", "?", "/", "tab", "u", "enter", "alt+enter", "space", "d"}
+// and the way out, the help and the filter have their own places. A form's
+// ctrl+s stays in the footer, by the ↵ it stands in for.
+var noButton = []string{"esc", "?", "/", "tab", "u", "enter", "alt+enter", "space", "d", "ctrl+s"}
 
 // titleButtons is the one button of the heading: what the pane is for. The
 // status row and the palette have the rest of its actions.
@@ -115,7 +116,7 @@ func (w *workspace) paneActions() []action {
 		}
 	}
 	// As saveKey has it: ctrl+s does nothing but complain otherwise.
-	if w.loadErr == nil && (w.file == nil || w.file.Editable) && !w.applying {
+	if w.loadErr == nil && (w.file == nil || w.file.Editable) && !w.applying && !has(out, "ctrl+s") && !w.formAdds() {
 		out = append(out, newAction("ctrl+s", "save"))
 	}
 	if w.undoable() && !w.covered() && !has(out, "u") {
