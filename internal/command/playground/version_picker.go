@@ -2,6 +2,7 @@ package playground
 
 import (
 	"slices"
+	"strings"
 
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -11,6 +12,7 @@ import (
 	"github.com/sergiught/openfga-cli/internal/modeldiff"
 	"github.com/sergiught/openfga-cli/internal/optimize"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/viz"
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
@@ -40,14 +42,16 @@ func (m Model) pickedOpenVersion() bool {
 }
 
 // versionNoteRoom is the rows the picker's list has over the note, 0 where
-// there is no room for the note and still for the filter and one version.
+// there is no room for the note and still for the filter and two versions.
 func (m Model) versionNoteRoom() int {
 	// One row of buttons, whichever they are.
 	_, h := m.sh.DialogRoom([]widget.Button{{Label: "Load"}}, "", false)
-	if h < versionNoteRows+4 {
+	// The filter's row and three per version, the last one's blank row left over.
+	if h < versionNoteRows+6 {
 		return 0
 	}
-	return h - versionNoteRows
+	// Whole versions only: the list pads what is left of one with blank rows.
+	return (h - versionNoteRows) / 3 * 3
 }
 
 // versionNote says what the highlighted version changed, in two rows however
@@ -80,8 +84,17 @@ func (m Model) versionNote() string {
 func changesRow(changes []versionChange, w int) string {
 	const gap = "  "
 	row, used := "", 0
+	cut, plainly := "…", icons.Current() == icons.ModeOff
+	if plainly {
+		cut = "..."
+	}
 	for i, c := range changes {
-		word, rest := c.sign+" "+c.name, ""
+		sign, name := c.sign, c.name
+		if plainly {
+			// The minus and a schema change's arrow are not ASCII.
+			sign, name = strings.ReplaceAll(sign, "−", "-"), strings.ReplaceAll(name, "→", "->")
+		}
+		word, rest := sign+" "+name, ""
 		if left := len(changes) - i - 1; left > 0 {
 			rest = gap + "+" + itoa(left) + " more"
 		}
@@ -98,7 +111,7 @@ func changesRow(changes []versionChange, w int) string {
 				return row + viz.Fg(style.Muted, gap+"+"+itoa(len(changes)-i)+" more")
 			}
 			// Not even one fits: it is cut, and the rest still counted.
-			return viz.Fg(fg, ansi.Truncate(word, max(w-len(rest), 1), "…")) + viz.Fg(style.Muted, rest)
+			return viz.Fg(fg, ansi.Truncate(word, max(w-len(rest), 1), cut)) + viz.Fg(style.Muted, rest)
 		}
 		if i > 0 {
 			row, used = row+gap, used+len(gap)
@@ -121,7 +134,7 @@ func (m Model) versionDiff(before, after *openfga.AuthorizationModel) versionDif
 	was, errWas := transformer.TransformDSLToProto(modelToDSL(before))
 	is, errIs := transformer.TransformDSLToProto(modelToDSL(after))
 	if errWas == nil && errIs == nil {
-		res := modeldiff.Diff(&optimize.Model{Proto: was}, &optimize.Model{Proto: is})
+		res := modeldiff.DiffShape(&optimize.Model{Proto: was}, &optimize.Model{Proto: is})
 		d = versionDiff{read: true, changes: versionChanges(slices.Concat(res.Added, res.Changed, res.Breaking))}
 	}
 	if m.versionDiffs != nil {
@@ -136,7 +149,7 @@ func versionChanges(entries []modeldiff.Entry) []versionChange {
 	var out []versionChange
 	at := map[string]int{}
 	for _, e := range entries {
-		c := versionChange{sign: "~"}
+		c := versionChange{sign: "~", removes: removesSomething(e.Kind)}
 		switch {
 		case e.Condition != "":
 			c.name = "condition " + e.Condition
@@ -151,9 +164,7 @@ func versionChanges(entries []modeldiff.Entry) []versionChange {
 		case modeldiff.TypeAdded, modeldiff.RelationAdded, modeldiff.ConditionAdded:
 			c.sign = "+"
 		case modeldiff.TypeRemoved, modeldiff.RelationRemoved, modeldiff.ConditionRemoved:
-			c.sign, c.removes = "−", true
-		case modeldiff.DirectTypeRemoved:
-			c.removes = true
+			c.sign = "−"
 		}
 		c.name = safeText(c.name)
 		if i, ok := at[c.name]; ok {
