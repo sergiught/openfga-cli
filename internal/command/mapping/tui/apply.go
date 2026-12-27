@@ -13,6 +13,7 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/openfga/mapper/language"
 
@@ -86,9 +87,13 @@ type applyView struct {
 	report    []string
 	resumeAt  int      // the event r plans again from; 0 when r is not offered
 	resumeHow []string // the CLI command that resumes, then what it needs, sanitized
-	running   string   // "planning event 2 of 5" or "applying event 1 of 3"; "" when idle
-	done      int      // the events behind the running line, of total
-	total     int
+	next      string   // what r does after a lost server; "" for "r resume from event N"
+	cause     string   // why the server was lost, sanitized, drawn faint
+	// sent is the plan the report says was written; nil after a failure.
+	sent    *mapping.Plan
+	running string // "planning event 2 of 5" or "applying event 1 of 3"; "" when idle
+	done    int    // the events behind the running line, of total
+	total   int
 	// earlier is the record of the runs that did not finish on a store since
 	// left, each headed by it, until a later run writes to that store.
 	earlier  []pastRun
@@ -101,6 +106,7 @@ type pastRun struct {
 	store  string   // its ID
 	report []string // headed by the store
 	how    []string // as resumeHow
+	cause  string
 }
 
 // leaveStore puts the report of a run on the store id away from the one now
@@ -111,9 +117,9 @@ type pastRun struct {
 // applyDone would have dropped it, so it is still the true one.
 func (c *applyView) leaveStore(id, label string) {
 	recorded := slices.ContainsFunc(c.earlier, func(run pastRun) bool { return run.store == id })
-	if len(c.report) > 0 && !recorded {
+	if len(c.report) > 0 && c.sent == nil && !recorded {
 		c.earlier = append(c.earlier, pastRun{
-			store: id, report: append([]string{"Run on store " + label}, c.report...), how: c.resumeHow})
+			store: id, report: append([]string{"Run on store " + label}, c.report...), how: c.resumeHow, cause: c.cause})
 	}
 	c.clearResume()
 }
@@ -236,6 +242,7 @@ func (c *applyView) setPlan(p *applyPlan) {
 // must be sanitized already.
 func (c *applyView) setReport(lines []string, resumeAt int, how []string) {
 	c.report, c.resumeAt, c.resumeHow, c.off = lines, resumeAt, how, 0
+	c.next, c.cause, c.sent = "", "", nil
 }
 
 // clearResume forgets how the last apply ended: the report, r, and the badge.
@@ -266,33 +273,85 @@ func (c *applyView) below(width int) []string {
 		}
 	}
 	if c.plan != nil {
-		// The changes' lines are the plan's changes, in order. Colour adds no
-		// cells, so the text wraps and scrolls as it does without it.
-		var changes []language.Tuple
-		for _, ep := range c.plan.plan.Events {
-			changes = append(changes, ep.Changes...)
-		}
-		for _, l := range c.planText {
-			switch fg := planColour(l); {
-			case strings.HasPrefix(l, "  ") && fg != nil:
-				l, changes = paintTuple(l, changes[0], fg), changes[1:]
-			case fg != nil:
-				l = viz.Fg(fg, l)
-			}
-			add(l)
+		add(paintPlan(c.planText, c.plan.plan)...)
+		// Planning reads the store only for rules with a filter.
+		if c.plan.plan.Writes > 0 {
+			add(style.Faint.Render("The store may have some of these already."))
 		}
 		c.addEarlier(&rows, width)
 		return rows
 	}
 	add(c.planErr...)
-	add(c.report...)
-	if c.resumeAt > 0 {
+	rows = append(rows, wrapReport(c.report, width)...)
+	switch {
+	case c.next != "":
+		add(c.next)
+	case c.resumeAt > 0:
 		add(fmt.Sprintf("r resume from event %d", c.resumeAt))
 	}
 	if len(c.resumeHow) > 0 {
 		rows = append(rows, wrapHow(c.resumeHow, width)...)
 	}
+	rows = append(rows, wrapCause(c.cause, width)...)
+	if c.sent != nil {
+		add(paintPlan(mapping.PlanText(c.sent, style.SanitizeTerminal), c.sent)...)
+	}
 	c.addEarlier(&rows, width)
+	return rows
+}
+
+// paintPlan colours the lines of p, as PlanText words them.
+func paintPlan(lines []string, p *mapping.Plan) []string {
+	// The changes' lines are the plan's changes, in order. Colour adds no
+	// cells, so the text wraps and scrolls as it does without it.
+	var changes []language.Tuple
+	for _, ep := range p.Events {
+		changes = append(changes, ep.Changes...)
+	}
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		switch fg := planColour(l); {
+		case strings.HasPrefix(l, "  ") && fg != nil:
+			l, changes = paintTuple(l, changes[0], fg), changes[1:]
+		case fg != nil:
+			l = viz.Fg(fg, l)
+		}
+		out[i] = l
+	}
+	return out
+}
+
+// wrapReport wraps a report's lines, the outcome in green or red after its mark.
+func wrapReport(lines []string, width int) []string {
+	var rows []string
+	for _, l := range lines {
+		wrapped := wrapLine(l, width)
+		var fg color.Color
+		switch {
+		case strings.HasPrefix(l, icons.I().Check+" "):
+			fg = style.Green
+		case strings.HasPrefix(l, icons.I().Cross+" "):
+			fg = style.Red
+		}
+		if fg != nil {
+			for i := range wrapped {
+				wrapped[i] = viz.Fg(fg, wrapped[i])
+			}
+		}
+		rows = append(rows, wrapped...)
+	}
+	return rows
+}
+
+// wrapCause wraps why the server was lost, faint; nothing for "".
+func wrapCause(cause string, width int) []string {
+	if cause == "" {
+		return nil
+	}
+	rows := wrapLine(cause, width)
+	for i := range rows {
+		rows[i] = style.Faint.Render(rows[i])
+	}
 	return rows
 }
 
@@ -307,10 +366,9 @@ func (c *applyView) addEarlier(rows *[]string, width int) {
 		if len(*rows) > 0 {
 			*rows = append(*rows, "")
 		}
-		for _, l := range run.report {
-			*rows = append(*rows, wrapLine(l, width)...)
-		}
+		*rows = append(*rows, wrapReport(run.report, width)...)
 		*rows = append(*rows, wrapHow(run.how, width)...)
+		*rows = append(*rows, wrapCause(run.cause, width)...)
 	}
 }
 
@@ -346,11 +404,15 @@ func planColour(line string) color.Color {
 // be done, in the order applyBlocked checks it. next is the one needed now and
 // why is shown under it; store names the store once that step is done, "" when
 // the subtitle does already.
-func applySteps(width, next int, why, store string) string {
+func applySteps(width, next int, wrong, why, store string) string {
 	var out []string
 	for i, name := range []string{"File loads", "Store set", "File saved", "Events chosen"} {
-		if i == 1 && i < next && store != "" {
-			name += ": " + store
+		switch {
+		case i == next:
+			// The one needed now says what is wrong, not what should be.
+			name = wrong
+		case i == 1 && i < next && store != "":
+			name = "Store: " + store
 		}
 		switch {
 		case i < next:
@@ -380,7 +442,8 @@ func (c *applyView) refresh() {
 	for i, e := range c.events {
 		// Labels carry test, rule and file names, and the type is the payload's.
 		text := style.SanitizeTerminal(e.label)
-		if typ, ok := e.payload["type"].(string); ok && typ != "" {
+		// A test is often named after its event's type, which then reads once.
+		if typ, ok := e.payload["type"].(string); ok && typ != "" && !slices.Contains(strings.Fields(e.label), typ) {
 			text += " · " + style.SanitizeTerminal(typ)
 		}
 		mark := "○ "
@@ -540,10 +603,10 @@ func (c *applyView) shownList() *uilist.List { return c.list }
 func (c *applyView) View(width, height int) string {
 	if len(c.events) == 0 {
 		why := emptyState(width, height, "No events yet: the file has no tests or samples.", "", "v", "paste some, or o to load a file")
-		steps := applySteps(width, 3, why, "")
+		steps := applySteps(width, 3, "No events chosen", why, "")
 		if lipgloss.Height(steps) > height {
 			// A short pane gives up the blank line so the keys stay in view.
-			steps = applySteps(width, 3, strings.Replace(why, "\n\n", "\n", 1), "")
+			steps = applySteps(width, 3, "No events chosen", strings.Replace(why, "\n\n", "\n", 1), "")
 		}
 		return steps
 	}
@@ -557,7 +620,7 @@ func (c *applyView) View(width, height int) string {
 		} else if next := count + style.Subtitle.Render(icons.ASCII(" · p plans the writes")); lipgloss.Width(next) <= width {
 			count = next
 		}
-		return c.list.View() + "\n\n" + count
+		return trimBlankRows(c.list.View()) + "\n\n" + count
 	}
 	// Under the list: a blank, the count, a blank, the progress line, then the
 	// plan or the report. The list keeps a third of the rows when that is too
@@ -581,17 +644,28 @@ func (c *applyView) View(width, height int) string {
 	}
 	listH := max(min(len(c.events)+listChrome, max(room-len(below), room/3)), floor)
 	c.list.SetSize(width, listH)
-	c.page = max(room-listH, 1)
+	shown := c.list.View()
+	if listH < listMin {
+		shown = fitHeight(shown, listH) // the list draws three rows at the fewest
+	}
+	shown = trimBlankRows(shown)
+	c.page = max(room-lipgloss.Height(shown), 1)
 	c.off = min(c.off, max(len(below)-c.page, 0))
 	var rest string
 	if len(below) > 0 {
 		rest = scrolled(slices.Clone(below), c.off, c.page)
 	}
-	shown := c.list.View()
-	if listH < listMin {
-		shown = fitHeight(shown, listH) // the list draws three rows at the fewest
-	}
 	return shown + "\n\n" + head + rest
+}
+
+// trimBlankRows drops the blank rows under a list's last row, which it keeps
+// for its page dots: with them, what follows stands apart from the list.
+func trimBlankRows(s string) string {
+	rows := strings.Split(s, "\n")
+	for len(rows) > 1 && strings.TrimSpace(ansi.Strip(rows[len(rows)-1])) == "" {
+		rows = rows[:len(rows)-1]
+	}
+	return strings.Join(rows, "\n")
 }
 
 const (
@@ -646,7 +720,9 @@ func (c *applyView) help() (string, string) {
 		"change, and one older than five minutes is made again before the question.\n\n" +
 		"While events are sent, ctrl+c or q stops them between requests, and nothing quits until " +
 		"the stop is reported. After a failure or a stop, r plans again from the event that did " +
-		"not finish, and the CLI command that does the same is shown."
+		"not finish. Where the server refused an event, or you stopped, the CLI command that " +
+		"does the same is shown.\n\n" +
+		"After a write, the plan that was sent stays on screen until the selection changes."
 }
 
 func (c *applyView) filtering() bool { return c.list.SettingFilter() }

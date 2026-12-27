@@ -16,9 +16,9 @@ import (
 	"github.com/sergiught/openfga-cli/internal/apilog"
 	"github.com/sergiught/openfga-cli/internal/mapping"
 	"github.com/sergiught/openfga-cli/internal/style"
-	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
 // What the Apply pane says when it cannot list events, and on unsaved edits.
@@ -84,24 +84,26 @@ func (w *workspace) blockedSteps(width int, why string) string {
 		said = style.Subtitle.Render(applyKeepStore)
 	}
 	var next int
-	var store string
+	var store, wrong string
 	switch why {
 	case applyMustLoad:
-		next = 0
+		next, wrong = 0, "File does not load"
 	case applyMustSave:
-		next, store = 2, style.SanitizeTerminal(w.storeLabel())
+		next, wrong, store = 2, "Not saved yet", style.SanitizeTerminal(w.storeLabel())
+	case applyNoStore:
+		next, wrong = 1, "No store chosen"
 	default:
-		next = 1
+		next, wrong = 1, "Store not usable"
 	}
-	out := applySteps(width, next, said, store)
+	out := applySteps(width, next, wrong, said, store)
 	if !w.canChooseStore() {
 		return out
 	}
-	label := "s choose a store"
+	label := "Choose a store"
 	if w.opts.Apply != nil || w.opts.ApplyErr != "" {
-		label = "s choose another store"
+		label = "Choose another store"
 	}
-	return out + "\n\n" + hit.Mark(titleRegion+"s", style.Key.Render(label))
+	return out + "\n\n" + widget.Button{ID: titleRegion + "s", Label: label, Key: "s", Main: true}.View()
 }
 
 // canChooseStore is whether s offers the stores: not while the file is broken,
@@ -210,6 +212,8 @@ func (w *workspace) storeNamed(msg storeNameMsg) tea.Cmd {
 		return nil
 	}
 	w.storeName = msg.name
+	// A server that did not answer is asked again when the pane is shown next.
+	w.storeAsked = msg.name != ""
 	w.apply.setHeader(w.applyHeader())
 	return nil
 }
@@ -550,9 +554,17 @@ func (w *workspace) applyDone(msg applyDoneMsg) tea.Cmd {
 	}
 	if msg.err == nil {
 		c.outcome = icons.I().Check
-		return w.done(mapping.SentLine(p.plan, w.storeLabel()))
+		sent := mapping.SentLine(p.plan, w.storeLabel())
+		// The plan stays under its outcome, so that the write is seen.
+		c.setReport(sanitizedLines(icons.I().Check+" Sent"+strings.TrimPrefix(sent, "sent")), 0, nil)
+		c.sent = p.plan
+		return w.done(sent)
 	}
 	c.outcome = icons.I().Cross
+	if f, ok := serverFailure(msg.err); ok {
+		c.setLost(f, p.plan, msg.applied)
+		return nil
+	}
 	c.setReport(w.applyReport(p.plan, msg.applied, msg.err))
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image/color"
+	"slices"
 	"strings"
 	"testing"
 
@@ -156,7 +157,9 @@ func TestCheckPaneKeepsTheVerdictWhenShort(t *testing.T) {
 
 func TestApplyStepsMarkTheNextOne(t *testing.T) {
 	useIcons(t, icons.ModeUnicode)
-	names := []string{"File loads", "Store set", "File saved", "Events chosen"}
+	// The step that is needed now says what is wrong.
+	steps := []string{"File loads", "Store", "File saved", "Events chosen"}
+	failing := []string{"File does not load", "No store chosen", "Not saved yet", "No events chosen"}
 	noEvents := "version: \"1\"\nrules:\n- name: r\n  when: input.type == \"x\"\n  tuples:\n  - {user: \"user:1\", relation: member, object: \"organization:1\"}\n"
 	for name, tc := range map[string]struct {
 		h    func(t *testing.T) *wsHarness
@@ -172,12 +175,17 @@ func TestApplyStepsMarkTheNextOne(t *testing.T) {
 		"not saved": {func(t *testing.T) *wsHarness {
 			return newWsHarness(t, opened{path: t.TempDir() + "/m.yaml", doc: recipeDoc(t, "organization.member.added")},
 				Options{Apply: applyTarget(&fakeStore{})})
-		}, 2, applyMustSave, "Store set: " + applyStoreID},
+		}, 2, applyMustSave, "Store: " + applyStoreID},
 		"no events": {func(t *testing.T) *wsHarness { return applyWs(t, noEvents, &fakeStore{}) }, 3,
 			"No events yet: the file has no tests or samples.", "Store set"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := tc.h(t)
+			names := slices.Clone(steps)
+			names[tc.next] = failing[tc.next]
+			if name == "unusable store" {
+				names[1] = "Store not usable"
+			}
 			h.press("4")
 			mw, mh := h.w.mainSize()
 			raw := strings.Split(h.w.paneBody(paneApply, mw, mh), "\n")
