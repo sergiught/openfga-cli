@@ -176,17 +176,17 @@ func (m Model) helpBody() string {
 		idea = lipgloss.NewStyle().Width(width).Render(idea)
 	}
 	shared := helpColumns(front, global)
-	// Where the shared widths leave no room for two columns, GLOBAL goes by its
-	// own, so as not to lose its second one to the view's long descriptions. The
-	// first key width stays shared.
-	globalCols := shared
+	frontCols, globalCols := shared, shared
+	// Where the shared widths leave no room for two columns, each group goes by
+	// its own, so as not to lose its second one to the other's long keys and
+	// descriptions. The first key width stays shared.
 	if _, _, two := columnDescs(shared, width); !two {
-		globalCols = helpColumns(global)
-		globalCols[0].key = shared[0].key
+		frontCols, globalCols = helpColumns(front), helpColumns(global)
+		frontCols[0].key, globalCols[0].key = shared[0].key, shared[0].key
 	}
 	body := style.Faint.Render(m.helpTitle())
 	if len(front) > 0 {
-		body += "\n" + keyColumns(front, shared, width)
+		body += "\n" + keyColumns(front, frontCols, width)
 	}
 	body += "\n\n" + style.Faint.Render("GLOBAL") + "\n" + keyColumns(global, globalCols, width) +
 		"\n\n" + style.Faint.Render("ABOUT") + "\n" + idea +
