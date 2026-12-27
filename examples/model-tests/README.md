@@ -164,7 +164,7 @@ at relation granularity) over the manifest model.
 
 The `structural-relations` test in `inheritance.test.yaml` exists purely to
 pull branch coverage to 100%: it asserts the `parent` links and organization
-`member`/`admin` directly. Delete it and branch coverage drops to 82.6%, with
+`member`/`admin` directly. Delete it and branch coverage drops to 78.3%, with
 `○` markers and `MISSED: ...` lines on the now-uncovered branches — a good
 illustration of exactly what the coverage report surfaces (relations only
 ever reached through a TTU userset still count their own uncovered branch):
@@ -176,13 +176,16 @@ $ ofga model test examples/model-tests --coverage --coverage-detail
 coverage:
 TYPE           COVERED   TOTAL   PERCENT
 document       12        13      92.3%
-folder         7         8       87.5%
+folder         6         8       75%
 organization   0         2       0%
-total          19        23      82.6%
+total          18        23      78.3%
 
   ...
   document.parent  0/1   MISSED: direct:folder
     ○ direct:folder
+  ...
+  folder.editor  2/3   MISSED: direct:user
+    ○ direct:user
   ...
   folder.parent  0/1   MISSED: direct:folder
     ○ direct:folder
@@ -233,13 +236,14 @@ note: --playground needs an interactive terminal and human output; ignoring it
 Every committed assertion passes. To see the explanation machinery, flip one
 assertion to the wrong value — e.g. claim `carol` can view the roadmap
 (`inheritance.test.yaml`, `document-inherits-from-folder`) — and the run
-prints the full resolution tree plus a nearest-miss suggestion:
+prints the full resolution tree plus a tuple that would allow it, where one would:
 
 ```console
 $ ofga model test examples/model-tests --run 'inheritance/document-inherits-from-folder'
 ● 1/1 test(s) failed (0.01s)
 
-inheritance/document-inherits-from-folder
+inheritance/document-inherits-from-folder (tests/inheritance.test.yaml:31)
+  roadmap's parent is eng, so eng access flows into the document.
   ✗ check user:carol viewer document:roadmap
 expected: true    got: false
 document:roadmap#viewer [false] — union
@@ -271,7 +275,7 @@ document:roadmap#viewer [false] — union
             ├─ folder:root#owner [false]
             │  └─ folder:root#owner [user:anne] [false]
             └─ folder:root#parent [false]
-nearest miss: a tuple (user:carol, viewer, document:roadmap) would grant it
+This tuple would allow it: user:carol viewer document:roadmap
 ```
 
 The exit code is `3` when a test fails (`0` when all pass). Revert the

@@ -64,7 +64,7 @@ ofga mappings
      holder
      membership:org_1234567890abcdef|auth0|507f1f77bc
      f86cd799439020
-   2 of 40 tuples per event (mapper's default limit)
+   2 tuples, of at most 40 per event
    ```
 
    When there is room, each tuple is drawn as a small diagram instead.
@@ -822,7 +822,7 @@ These keys work on every pane while you are not typing; in a form or a filter, `
 | `ctrl+t` | the preview: file or event; opens a closed one |
 | `pgup / pgdown` | page the preview (when it shows) or, in a list, a recipe or the palette, the rows |
 | `home / end` or `g / G` | first / last row of a list or a recipe |
-| `ctrl+s` | save the file, even while typing in a form |
+| `ctrl+s` | save the file, even while typing in a form; in a filled expected-tuple form it adds or saves that tuple instead |
 | `ctrl+k` or `:` | the command palette: actions, panes and rules |
 | `ctrl+b` | open or close the sidebar |
 | `?` | this help; scrolls with `↑ ↓` / `j k`, `pgup / pgdown`, `home / end`, and `?`, `esc` or `q` closes it |
@@ -838,9 +838,10 @@ pane's keys and what they do. The Rules list filters with `/`; there is no
 separate save key there, `ctrl+s` saves.
 
 Three things differ from the [playground](../tui/). `tab` here switches panes,
-where the playground's `tab` stays inside the section. `esc` in a trigger or tuple
+where the playground's `tab` stays inside the section. `esc` in a rule's trigger or tuple
 form keeps what you typed ("esc done"); in the playground it discards. And
-`ctrl+s` saves the whole mapping file, not just the form.
+`ctrl+s` saves the whole mapping file, not just the form, except in a filled
+expected-tuple form in Tests.
 
 Some letters mean something else in the playground:
 
