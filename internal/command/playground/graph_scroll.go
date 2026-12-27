@@ -97,7 +97,7 @@ func (m *Model) renderGraph() string {
 // the layout for opts is made off the loop, and notes that it is wanted.
 func (m *Model) deferLayout(opts fga.DiagramOptions) bool {
 	cost := m.graphView == 1
-	if len(m.graph.Types) <= graphOffLoop || !m.graph.HeldView(m.graphCache, cost) || m.graph.Holds(m.graphCache, cost, opts) {
+	if !m.largeModel() || !m.graph.HeldView(m.graphCache, cost) || m.graph.Holds(m.graphCache, cost, opts) {
 		return false
 	}
 	m.graphWant = &opts

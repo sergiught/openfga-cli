@@ -12,9 +12,21 @@ import (
 	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
-// graphOffLoop is the most types laid out while the screen waits; a larger
-// model is laid out off the main loop.
-const graphOffLoop = 40
+// The most types laid out while the screen waits, and in the cost view, which
+// has a card for each, relations. A larger model is laid out off the main loop.
+const (
+	graphOffLoop = 40
+	costOffLoop  = 60
+)
+
+// largeModel is whether the view on show is laid out off the main loop.
+func (m Model) largeModel() bool {
+	relations := 0
+	for _, t := range m.graph.Types {
+		relations += len(t.Relations)
+	}
+	return len(m.graph.Types) > graphOffLoop || m.graphView == 1 && relations > costOffLoop
+}
 
 // A layout wanted for longer than graphNoteAfter is said to be under way, in
 // the note keyed graphNote.
@@ -100,7 +112,7 @@ func (m *Model) showGraph() tea.Cmd {
 	// The placeholder stands under the diagram's legend, whose rows the layout
 	// must not count on.
 	m.graphVP.SetContent(m.renderGraph())
-	if len(m.graph.Types) <= graphOffLoop || m.graph.Holds(m.graphCache, m.graphView == 1, m.graphOpts()) {
+	if !m.largeModel() || m.graph.Holds(m.graphCache, m.graphView == 1, m.graphOpts()) {
 		m.layOut()
 		return nil
 	}

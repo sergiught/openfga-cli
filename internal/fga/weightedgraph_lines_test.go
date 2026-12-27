@@ -70,10 +70,11 @@ func TestCostLinesFollowTheModel(t *testing.T) {
 // Every line has its own way from its card to an arrow at the card it names:
 // two share a cell only when they start or end at one place, or cross there.
 func TestCostLinesAreDrawnTheRightWay(t *testing.T) {
-	for _, name := range []string{"github", "docs", "custom-roles"} {
+	graphs := costGraphs(t)
+	graphs["docs"] = costSample(t, "docs")
+	for name, g := range graphs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			g := costSample(t, name)
 			boxes, _, edges := g.toBoxes()
 			lines, _, _ := routeCost(boxes, edges)
 			require.Len(t, lines, len(edges))
@@ -228,10 +229,11 @@ const docsCostLines = `
 // Lines of different kinds can run together for a stretch. Each still shows its
 // own kind somewhere on its way, or it would read as the other one.
 func TestCostLinesShowTheirKind(t *testing.T) {
-	for _, name := range []string{"github", "docs", "custom-roles"} {
+	graphs := costGraphs(t)
+	graphs["docs"] = costSample(t, "docs")
+	for name, g := range graphs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			g := costSample(t, name)
 			boxes, _, edges := g.toBoxes()
 			lines, _, _ := routeCost(boxes, edges)
 			_, body, _ := strings.Cut(ansi.Strip(g.render()), "\n\n")

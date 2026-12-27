@@ -659,7 +659,8 @@ func twoWays(edges []DiagramEdge) map[[2]string]bool {
 // routeCost places the cards in columns and gives every line its way. Each
 // leaves its card at the right and points into the left of the one it names,
 // and two share a cell only when they start or end at one place, or cross
-// there, so that every line can be followed.
+// there, so that every line can be followed. Among more than manyLines they may
+// share more, as in the model diagram.
 func routeCost(boxes []*nodeBox, edges []DiagramEdge) ([]routedLine, int, int) {
 	lay := newLayered(boxes, edges)
 	lay.order()

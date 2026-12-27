@@ -83,6 +83,19 @@ func TestLargeModelIsLaidOutOffTheLoop(t *testing.T) {
 	assert.Contains(t, seen(m), "parent")
 }
 
+// Few types with very many relations take seconds in the cost view.
+func TestCostViewOfManyRelationsIsLaidOutOffTheLoop(t *testing.T) {
+	doc := openfga.TypeDefinition{Type: "doc", Relations: map[string]openfga.Userset{}, Metadata: &openfga.Metadata{Relations: map[string]openfga.RelationMetadata{}}}
+	for i := range costOffLoop + 1 {
+		name := fmt.Sprintf("rel%02d", i)
+		doc.Relations[name] = openfga.This()
+		doc.Metadata.Relations[name] = openfga.RelationMetadata{DirectlyRelatedUserTypes: []openfga.RelationReference{openfga.DirectType("user")}}
+	}
+	m := loadedModel(t, fga.ParseModel(&openfga.AuthorizationModel{SchemaVersion: "1.1", TypeDefinitions: []openfga.TypeDefinition{{Type: "user"}, doc}}))
+	_, laid := pressForLayout(t, press(t, m, "3"), "v")
+	require.NotNil(t, laid, "the cost view is laid out while the screen waits")
+}
+
 func TestLayoutOfAReplacedModelIsDropped(t *testing.T) {
 	m := loadedModel(t, chainGraph(graphOffLoop+5, "old"))
 	m, late := pressForLayout(t, m, "3")
