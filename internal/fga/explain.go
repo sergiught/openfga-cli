@@ -2,6 +2,7 @@ package fga
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strings"
 
@@ -111,11 +112,26 @@ func alwaysNeeds(rule openfga.Userset, excepts *[]openfga.Userset) int {
 
 // exceptText writes what several "but not" take away.
 func exceptText(excepts []openfga.Userset, refs []openfga.RelationReference) string {
-	taken := make([]string, len(excepts))
-	for i, u := range excepts {
-		taken[i] = ruleText(u, refs, len(excepts) > 1)
+	return orTaken(addTaken(nil, refs, excepts...))
+}
+
+// addTaken writes what each rule takes away and adds it to texts, a rule of
+// several parts in brackets, and nothing twice.
+func addTaken(texts []string, refs []openfga.RelationReference, rules ...openfga.Userset) []string {
+	for _, rule := range rules {
+		if text := ruleText(rule, refs, true); !slices.Contains(texts, text) {
+			texts = append(texts, text)
+		}
 	}
-	return strings.Join(taken, " or ")
+	return texts
+}
+
+// orTaken says texts as one. A single one needs no brackets.
+func orTaken(texts []string) string {
+	if len(texts) == 1 {
+		return strings.TrimSuffix(strings.TrimPrefix(texts[0], "("), ")")
+	}
+	return strings.Join(texts, " or ")
 }
 
 // ruleText writes a rule as the model language does. refs are what "[...]"
@@ -195,7 +211,7 @@ func (g Graph) read(typ string) (all []*ruled, links map[string]bool) {
 
 // inOrder places one group's relations, given by name: each after those it is
 // computed from, and right after it those that were only waiting for it. In a
-// circle none is free, so the first by name goes in.
+// circle none is free, so one on the circle goes in.
 func inOrder(group []*ruled) []Fact {
 	at := map[string]int{} // where each relation was placed, -1 before that
 	for _, r := range group {
@@ -247,8 +263,18 @@ func inOrder(group []*ruled) []Fact {
 				left = append(left, r)
 			}
 		}
-		i := slices.IndexFunc(left, func(r *ruled) bool { _, free := since(r); return free })
-		place(left[max(i, 0)])
+		if i := slices.IndexFunc(left, func(r *ruled) bool { _, free := since(r); return free }); i >= 0 {
+			place(left[i])
+			continue
+		}
+		// None is free. Going from one to what it waits for ends on the circle,
+		// and starting there puts it before those that only depend on it.
+		r := left[0]
+		for seen := map[*ruled]bool{}; !seen[r]; {
+			seen[r] = true
+			r = left[slices.IndexFunc(left, func(o *ruled) bool { return o != r && slices.Contains(r.on, o.Name) })]
+		}
+		place(r)
 	}
 	return out
 }
@@ -296,6 +322,7 @@ type Step struct {
 	Again          bool // it is already on the way here: "and so on up"
 	Above          bool // it was opened out before: "as above"
 	Kids           []Step
+	taken          []string // the parts of Except
 }
 
 // RelationRef names a relation of a type.
@@ -363,7 +390,7 @@ func (g Graph) Explain(typ, relation string) (Explanation, bool) {
 	if !x.has(root) {
 		return Explanation{}, false
 	}
-	e := Explanation{Type: typ, Relation: relation, Cause: x.cause(root), UsedBy: x.usedBy(root)}
+	e := Explanation{Type: typ, Relation: relation, UsedBy: x.usedBy(root)}
 	for _, t := range g.Types {
 		for _, r := range t.Relations {
 			if t.Name == typ && r.Name == relation {
@@ -371,11 +398,18 @@ func (g Graph) Explain(typ, relation string) (Explanation, bool) {
 			}
 		}
 	}
+	if e.Recursive {
+		e.Cause = x.cause(root)
+	}
 	x.onWay[root.key()], x.opened[root.key()] = true, true
 	var never []openfga.Userset
 	e.Sources, e.Steps, e.Needs, never = x.comesFrom(root)
+	var said []string
 	for _, rule := range never {
-		e.Never = append(e.Never, x.ways(root, rule, false, nil)...)
+		if text := ruleText(rule, x.refs(root), true); !slices.Contains(said, text) {
+			said = append(said, text)
+			e.Never = append(e.Never, x.ways(root, rule, false, nil)...)
+		}
 	}
 	return e, true
 }
@@ -451,17 +485,11 @@ func (x explainer) ways(r RelationRef, rule openfga.Userset, always bool, never 
 		if len(steps) != 1 {
 			steps = []Step{{Kids: steps}}
 		}
-		steps[0].Except = orText(steps[0].Except, ruleText(rule.Difference.Subtract, x.refs(r), false))
+		steps[0].taken = addTaken(steps[0].taken, x.refs(r), rule.Difference.Subtract)
+		steps[0].Except = orTaken(steps[0].taken)
 		return steps
 	}
 	return nil
-}
-
-func orText(a, b string) string {
-	if a == "" || b == "" {
-		return a + b
-	}
-	return a + " or " + b
 }
 
 // step leads through r, and opens it out the first time.
@@ -476,16 +504,18 @@ func (x explainer) step(r RelationRef) Step {
 		x.onWay[key], x.opened[key] = true, true
 		var never []openfga.Userset
 		s.Sources, s.Kids, s.Needs, never = x.comesFrom(r)
-		s.Except = exceptText(never, x.refs(r))
+		s.taken = addTaken(nil, x.refs(r), never...)
+		s.Except = orTaken(s.taken)
 		x.onWay[key] = false
 	}
 	return s
 }
 
-// links calls relation for every relation the rule of r names, and typ, when
-// given, for every type a tuple on it can name. taken includes what "but not"
-// takes away.
-func (x explainer) links(r RelationRef, taken bool, relation func(RelationRef), typ func(string)) {
+// links calls relation for every relation the rule of r leads to, and, when
+// given, tupleset for the y of every "x from y" and typ for every type a tuple
+// can name on the way to r: on r itself, or as a y that has x. taken includes
+// what "but not" takes away.
+func (x explainer) links(r RelationRef, taken bool, relation, tupleset func(RelationRef), typ func(string)) {
 	var walk func(rule openfga.Userset)
 	walk = func(rule openfga.Userset) {
 		if rule.This != nil {
@@ -503,9 +533,14 @@ func (x explainer) links(r RelationRef, taken bool, relation func(RelationRef), 
 		}
 		if ttu := rule.TupleToUserset; ttu != nil {
 			from := RelationRef{r.Type, ttu.Tupleset.Relation}
-			relation(from)
+			if tupleset != nil {
+				tupleset(from)
+			}
 			for _, parent := range x.parents(from) {
 				if to := (RelationRef{parent, ttu.ComputedUserset.Relation}); x.has(to) {
+					if typ != nil {
+						typ(parent)
+					}
 					relation(to)
 				}
 			}
@@ -527,7 +562,8 @@ func (x explainer) links(r RelationRef, taken bool, relation func(RelationRef), 
 	walk(x.types[r.Type].Relations[r.Relation])
 }
 
-// reached is from and every relation it leads to, the nearest first.
+// reached is from and every relation it leads to, the nearest first. The y of
+// an "x from y" is not one of them: it only says where to go.
 func (x explainer) reached(from []RelationRef, taken bool) []RelationRef {
 	seen := map[RelationRef]bool{}
 	var all []RelationRef
@@ -541,7 +577,7 @@ func (x explainer) reached(from []RelationRef, taken bool) []RelationRef {
 		add(r)
 	}
 	for i := 0; i < len(all); i++ {
-		x.links(all[i], taken, add, nil)
+		x.links(all[i], taken, add, nil, nil)
 	}
 	return all
 }
@@ -549,14 +585,46 @@ func (x explainer) reached(from []RelationRef, taken bool) []RelationRef {
 // cause is the nearest relation r leads to, itself first, that leads back to
 // itself: why the cost of r grows with the data.
 func (x explainer) cause(r RelationRef) string {
+	circled := x.onCircle(r)
 	for _, near := range x.reached([]RelationRef{r}, true) {
-		var next []RelationRef
-		x.links(near, true, func(n RelationRef) { next = append(next, n) }, nil)
-		if slices.Contains(x.reached(next, true), near) {
+		if circled[near] {
 			return near.key()
 		}
 	}
 	return ""
+}
+
+// onCircle is which of the relations r leads to lead back to themselves. It is
+// Tarjan's search for strongly connected components, which walks the model
+// once: the panel asks on every move of the cursor.
+func (x explainer) onCircle(r RelationRef) map[RelationRef]bool {
+	circled := map[RelationRef]bool{}
+	at := map[RelationRef]int{} // the order of the visit, MaxInt once its component is known
+	var stack []RelationRef
+	var visit func(RelationRef) int
+	visit = func(r RelationRef) int {
+		n, from := len(at), len(stack)
+		at[r], stack = n, append(stack, r)
+		low, self := n, false // low is the earliest relation r gets back to
+		x.links(r, true, func(next RelationRef) {
+			self = self || next == r
+			i, seen := at[next]
+			if !seen {
+				i = visit(next)
+			}
+			low = min(low, i)
+		}, nil, nil)
+		if low == n { // the rest of the stack from r on is one component
+			for _, member := range stack[from:] {
+				circled[member] = self || len(stack)-from > 1
+				at[member] = math.MaxInt
+			}
+			stack = stack[:from]
+		}
+		return low
+	}
+	visit(r)
+	return circled
 }
 
 // usedBy lists the relations whose rule names r, by type and name.
@@ -565,7 +633,8 @@ func (x explainer) usedBy(r RelationRef) []RelationRef {
 	for typ, td := range x.types {
 		for name := range td.Relations {
 			user, names := RelationRef{typ, name}, false
-			x.links(user, true, func(n RelationRef) { names = names || n == r }, nil)
+			named := func(n RelationRef) { names = names || n == r }
+			x.links(user, true, named, named, nil)
 			if names && user != r {
 				by = append(by, user)
 			}
@@ -586,9 +655,10 @@ func (g Graph) Path(typ, relation string) map[string]bool {
 	if !x.has(root) {
 		return path
 	}
+	mark := func(r RelationRef) { path[r.key()] = true }
 	for _, r := range x.reached([]RelationRef{root}, false) {
-		path[r.key()] = true
-		x.links(r, false, func(RelationRef) {}, func(t string) { path[t] = true })
+		mark(r)
+		x.links(r, false, func(RelationRef) {}, mark, func(t string) { path[t] = true })
 	}
 	return path
 }

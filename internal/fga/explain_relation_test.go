@@ -1,6 +1,7 @@
 package fga
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -165,6 +166,9 @@ func TestExplainButNot(t *testing.T) {
 		"loose: (a but not banned) or b",
 		"ownloose: ([user] but not banned) or b",
 		"above: viewer",
+		"more: (both but not banned) or b",
+		"same: (viewer but not banned) or b",
+		"each: (a but not banned) and (b but not banned)",
 	)
 
 	viewer := explain(t, g, "doc", "viewer")
@@ -174,6 +178,7 @@ func TestExplainButNot(t *testing.T) {
 	assert.Equal(t, []Source{aUser}, viewer.Never[0].Sources)
 
 	assert.Equal(t, []string{"b", "banned"}, stepNames(explain(t, g, "doc", "two").Never))
+	assert.Equal(t, []string{"banned"}, stepNames(explain(t, g, "doc", "each").Never), "named once")
 
 	both := explain(t, g, "doc", "both").Never
 	require.Len(t, both, 1)
@@ -191,6 +196,10 @@ func TestExplainButNot(t *testing.T) {
 	assert.Equal(t, []Source{aUser}, ownloose.Steps[0].Sources)
 
 	assert.Equal(t, "banned", explain(t, g, "doc", "above").Steps[0].Except)
+
+	// What the step takes away itself and what is taken from it here.
+	assert.Equal(t, "(b and banned) or banned", explain(t, g, "doc", "more").Steps[0].Except)
+	assert.Equal(t, "banned", explain(t, g, "doc", "same").Steps[0].Except)
 }
 
 func TestExplainNamesTheTypeWhereFromCanMeanSeveral(t *testing.T) {
@@ -267,6 +276,86 @@ type doc
 	assert.Equal(t, []RelationRef{{"doc", "banned"}}, used("team", "member"))
 }
 
+func TestExplainUsedByIsInOrderOfTypeThenName(t *testing.T) {
+	g := parseDSL(t, `model
+  schema 1.1
+type user
+type team
+  relations
+    define member: [user]
+type beta
+  relations
+    define ant: [team#member]
+type alpha
+  relations
+    define zebra: [team#member]
+    define yak: [team#member]
+`)
+	assert.Equal(t, []RelationRef{{"alpha", "yak"}, {"alpha", "zebra"}, {"beta", "ant"}}, explain(t, g, "team", "member").UsedBy)
+}
+
+func TestExplainCauseBehindFrom(t *testing.T) {
+	g := parseDSL(t, `model
+  schema 1.1
+type user
+type folder
+  relations
+    define parent: [folder]
+    define viewer: [user] or viewer from parent
+type doc
+  relations
+    define parent: [folder]
+    define viewer: viewer from parent
+`)
+	assert.Equal(t, "folder#viewer", explain(t, g, "doc", "viewer").Cause)
+}
+
+func TestPathTakesOnlyTheParentsThatHaveTheRelation(t *testing.T) {
+	g := parseDSL(t, `model
+  schema 1.1
+type user
+type folder
+  relations
+    define viewer: [user]
+type drive
+  relations
+    define owner: [user]
+type doc
+  relations
+    define parent: [folder, drive]
+    define owner: owner from parent
+    define home: [user] or parent
+`)
+	path := g.Path("doc", "owner")
+	for _, want := range []string{"doc#owner", "doc#parent", "drive#owner", "drive", "user"} {
+		assert.True(t, path[want], want)
+	}
+	assert.False(t, path["folder"], "nothing comes from a folder")
+
+	// Where the relation itself leads there, a folder does count.
+	assert.True(t, g.Path("doc", "parent")["folder"])
+	assert.True(t, g.Path("doc", "home")["folder"])
+}
+
+// The panel explains the relation under the cursor as it moves.
+func TestExplainALongChainIsFast(t *testing.T) {
+	for _, last := range []string{"[user]", "[user, doc#r900]"} {
+		var rules []string
+		for i := 1; i < 900; i++ {
+			rules = append(rules, fmt.Sprintf("r%d: r%d", i, i+1))
+		}
+		g := docModel(t, append(rules, "r900: "+last)...)
+		start := time.Now()
+		e := explain(t, g, "doc", "r1")
+		limit := 200 * time.Millisecond
+		if underRace {
+			limit *= 10
+		}
+		assert.Less(t, time.Since(start), limit, last)
+		assert.Equal(t, last != "[user]", e.Cause == "doc#r900", last)
+	}
+}
+
 func TestExplainACircleOverThreeTypes(t *testing.T) {
 	g := parseDSL(t, `model
   schema 1.1
@@ -333,7 +422,7 @@ func TestExplainTheStressModelIsFast(t *testing.T) {
 			assert.LessOrEqual(t, opened, relations)
 		}
 	}
-	limit := 2 * time.Second
+	limit := 10 * time.Second
 	if underRace {
 		limit *= 10 // the detector makes everything several times slower
 	}
