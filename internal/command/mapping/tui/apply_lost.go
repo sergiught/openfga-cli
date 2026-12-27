@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"syscall"
 
 	"github.com/sergiught/go-openfga/openfga"
@@ -78,7 +79,7 @@ func serverFailure(err error) (f lostServer, ok bool) {
 	case f.unsent:
 		f.cause = "could not connect to " + where
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, syscall.ECONNRESET),
-		errors.Is(err, syscall.EPIPE):
+		errors.Is(err, syscall.EPIPE), cutByProtocol(why):
 		f.cause = "the connection to " + where + " was cut"
 	default:
 		f.cause = why.Error()
@@ -98,7 +99,20 @@ func lostOnTheWay(why error) bool {
 	var name *net.DNSError
 	var slow net.Error
 	return errors.As(why, &name) || errors.As(why, &slow) && slow.Timeout() ||
-		errors.Is(why, io.EOF) || errors.Is(why, io.ErrUnexpectedEOF) || errors.Is(why, syscall.ECONNRESET)
+		errors.Is(why, io.EOF) || errors.Is(why, io.ErrUnexpectedEOF) || errors.Is(why, syscall.ECONNRESET) || cutByProtocol(why)
+}
+
+// cutByProtocol is whether HTTP gave up on a request it had sent. net/http does
+// not export these types, so only their text tells, at any depth of err.
+func cutByProtocol(err error) bool {
+	for ; err != nil; err = errors.Unwrap(err) {
+		text := err.Error()
+		if strings.HasPrefix(text, "stream error:") || strings.HasPrefix(text, "connection error:") ||
+			strings.HasPrefix(text, "http2:") || text == "http: server closed idle connection" {
+			return true
+		}
+	}
+	return false
 }
 
 // mayBeApplied is the doubt about an event whose request was not heard of.
