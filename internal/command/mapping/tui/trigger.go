@@ -54,8 +54,10 @@ type triggerForm struct {
 	form      *field.Form
 	pathField int
 
-	// What is wrong with When, and what it was worked out from.
-	wrong, wrongWhen, wrongSample string
+	// What is wrong with When, and what it was worked out from. A new sample
+	// is always a new pointer, while its label may be the old one.
+	wrong, wrongWhen string
+	wrongSample      *mapping.Sample
 }
 
 func newTriggerForm(s *Session, at Focus) *triggerForm {
@@ -82,15 +84,14 @@ func (c *triggerForm) whenFault() string {
 	if r == nil {
 		return ""
 	}
-	var label string
-	var event map[string]any
-	if r.Sample != nil {
-		label, event = r.Sample.Label, r.Sample.Event
-	}
-	if r.When == c.wrongWhen && label == c.wrongSample {
+	if r.When == c.wrongWhen && r.Sample == c.wrongSample {
 		return c.wrong
 	}
-	c.wrong, c.wrongWhen, c.wrongSample = "", r.When, label
+	c.wrong, c.wrongWhen, c.wrongSample = "", r.When, r.Sample
+	var event map[string]any
+	if r.Sample != nil {
+		event = r.Sample.Event
+	}
 	// Alone, with a tuple that cannot fail, so the only expression is When.
 	alone := &mapping.Document{Rules: []mapping.Rule{{Name: "r", When: r.When,
 		Tuples: []mapping.Tuple{{User: "user:a", Relation: "r", Object: "o:b"}}}}}

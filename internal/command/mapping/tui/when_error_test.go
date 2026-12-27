@@ -31,6 +31,7 @@ func TestABrokenExpressionIsSaidInOneSentence(t *testing.T) {
 		`input.type + 1 == 2`:      `"+" does not work between text and a number (column 12).`,
 		`input.type == "abc`:       "A quote is not closed (column 19).",
 		`input.type = "x"`:         `Unexpected token Operator("=") (column 12).`,
+		`!input.type`:              "It needs true or false here, not text (column 1).",
 		"true &&\n  input.type ==": "The expression ends too early (line 2, column 15).",
 	} {
 		c := previewOn(brokenDoc(when), Focus{})

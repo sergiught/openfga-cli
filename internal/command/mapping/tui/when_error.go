@@ -23,10 +23,12 @@ var (
 	nothingThere = regexp.MustCompile(`^cannot fetch (.+) from <nil>$`)
 	mismatched   = regexp.MustCompile(`^invalid operation: (\S+) \(mismatched types (.+) and (.+)\)$`)
 	badOperands  = regexp.MustCompile(`^invalid operation: (.+?) ([-+*/%<>=!^]+) (.+)$`)
+	wrongKind    = regexp.MustCompile(`^interface conversion: interface \{\} is (.+), not (.+)$`)
 )
 
 // expressionFault reads msg as a failed expression: what is wrong in one
-// sentence, the line at fault and the column in it, from 1.
+// sentence, the line at fault and the column in it, from 1. The reason quotes
+// values of the sample event, so the sentence is made safe to show here.
 func expressionFault(msg string) (say, code string, column int, ok bool) {
 	m := exprFault.FindStringSubmatch(msg)
 	if m == nil {
@@ -38,7 +40,7 @@ func expressionFault(msg string) (say, code string, column int, ok bool) {
 	if line > 1 {
 		at = fmt.Sprintf("line %d, %s", line, at)
 	}
-	return fmt.Sprintf("%s (%s).", faultWords(m[1]), at), m[4], column, true
+	return style.SanitizeTerminal(fmt.Sprintf("%s (%s).", faultWords(m[1]), at)), m[4], column, true
 }
 
 // faultWords puts the expression library's reason in plain words. One it has no
@@ -54,6 +56,9 @@ func faultWords(reason string) string {
 	}
 	if m := nothingThere.FindStringSubmatch(reason); m != nil {
 		return fmt.Sprintf("There is nothing to read %q from", m[1])
+	}
+	if m := wrongKind.FindStringSubmatch(reason); m != nil {
+		return fmt.Sprintf("It needs %s here, not %s", valueKind(m[2]), valueKind(m[1]))
 	}
 	op, a, b := "", "", ""
 	if m := mismatched.FindStringSubmatch(reason); m != nil {
