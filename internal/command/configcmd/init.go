@@ -299,7 +299,7 @@ func lastWords(wizard *wizardModel) string {
 	case wizard != nil && wizard.testResult() == testNoAnswer:
 		// Starting a server does not help with a name nobody knows.
 		var dns *net.DNSError
-		if errors.As(wizard.connErr, &dns) && !dns.IsTimeout {
+		if errors.As(wizard.connErr, &dns) && dns.IsNotFound {
 			return noSuchHost(dns) + " Run " + initAgain(wizard) + " again."
 		}
 		url := style.SanitizeTerminal(cli.RedactedURL(wizard.values.apiURL))

@@ -67,4 +67,13 @@ func TestAnUnknownHostAsksForTheAddressToBeChecked(t *testing.T) {
 	if got := lastWords(slow); !strings.Contains(got, "did not answer. Start it, then run ofga.") {
 		t.Errorf("last words = %q", got)
 	}
+
+	// Nor does a resolver that failed or could not be reached.
+	broken := tested(t, lookup(net.DNSError{Err: "server misbehaving", IsTemporary: true}))
+	if view := flat(broken); !strings.Contains(view, "The host name could not be found.") || strings.Contains(view, "No server is known") {
+		t.Errorf("the card:\n%s", drawn(broken))
+	}
+	if got := lastWords(broken); !strings.Contains(got, "did not answer. Start it, then run ofga.") {
+		t.Errorf("last words = %q", got)
+	}
 }

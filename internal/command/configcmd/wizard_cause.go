@@ -107,6 +107,10 @@ func causeOf(err error, method string) (head, sentence string) {
 		if token {
 			return "Unknown address", "The token endpoint's host name could not be found."
 		}
+		if !dns.IsNotFound {
+			// The look-up failed: the name itself may well be right.
+			return "Unknown address", "The host name could not be found."
+		}
 		return "Unknown address", noSuchHost(dns)
 	case errors.Is(err, syscall.ECONNREFUSED):
 		if token {
@@ -117,7 +121,7 @@ func causeOf(err error, method string) (head, sentence string) {
 	return "Couldn't connect", ""
 }
 
-// noSuchHost names the server's host name that could not be looked up.
+// noSuchHost names the server's host name that nobody knows.
 func noSuchHost(dns *net.DNSError) string {
 	return "No server is known as " + style.SanitizeTerminal(dns.Name) + ". Check the address."
 }
