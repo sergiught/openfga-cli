@@ -38,7 +38,7 @@ func tupleActions() []action {
 		{key: "A", label: "another like it", name: "Write another tuple", words: "add again next", help: [2]string{"A", "write another like the last"}, when: offeringAnother, run: Model.writeAnother},
 		{key: "d", label: "delete", name: "Delete the tuple", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, at: inPanel, danger: true, when: hasStore},
 		{key: "c", label: "check", name: "Check this tuple", words: "query test", help: [2]string{"c", "check the selected tuple"}, on: onSelected, at: inPanel, main: true, panelKey: true, when: hasStore},
-		{key: "C", name: "Who can access this object", words: "list users query", help: [2]string{"C", "who can access the selected tuple's object"}, on: onSelected, panelKey: true, when: hasStore},
+		{key: "C", name: "Who can access this object", words: "list users query", help: [2]string{"C", "list who has access"}, on: onSelected, panelKey: true, when: hasStore},
 		filterRows("filter the loaded rows"),
 		{key: "f", label: "server filter", name: "Server filter", words: "search find query", help: [2]string{"f", "server filter"}, when: notCapped, anywhere: notCapped},
 		{key: "u", label: "undo", name: "Undo the last tuple delete", words: "restore put back", help: [2]string{"u", "put the deleted tuple back"}, when: canUndo, anywhere: canUndo, run: Model.undoDelete},
