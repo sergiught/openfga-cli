@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
 
 	"github.com/sergiught/openfga-cli/internal/fga"
@@ -199,7 +200,8 @@ func TestCheckSelectedTuple(t *testing.T) {
 				t.Errorf("%dx%d: nothing to press for c:\n%s", size[0], size[1], plainView(m))
 			}
 			m.helpOpen = true
-			if !strings.Contains(m.helpBody(), "check the selected tuple") {
+			// The key column is as wide as GLOBAL's, so a narrow window wraps.
+			if !strings.Contains(strings.Join(strings.Fields(ansi.Strip(m.helpBody())), " "), "check the selected tuple") {
 				t.Errorf("help: %s", m.helpBody())
 			}
 		}

@@ -34,11 +34,31 @@ func (m Model) noneLine(w int) string {
 	say := func(s string) string { return viz.Fg(style.Muted, s) }
 	who := viz.Fg(style.TupleUser, safeText(user))
 	line := who + say(" is in none of these.")
-	if inSomeBranch(m.resTree, user) {
+	switch n := m.resTree; {
+	case n.Op == fga.ResExclusion && len(n.Children) == 2 && n.Children[1].Granted &&
+		(n.Children[0].Granted || m.denial(m.result).takenAway):
+		// The first side does give it, and the second takes it away.
+		article, _, _ := strings.Cut(asRelation(relation), relation)
+		line = who + say(" would be "+article) + viz.Fg(style.TupleRelation, safeText(relation)) +
+			say(", but "+takerName(n.Children[1])+" takes that away.")
+	case inSomeBranch(n, user):
 		line = say("None of these branches gives ") + who + " " +
 			viz.Fg(style.TupleRelation, safeText(relation)) + say(".")
 	}
 	return ansi.Truncate(line, max(w, 0), "…")
+}
+
+// takerName is the name of the side a "but not" takes away with, as the model
+// writes it, or "the rule" where it has no short one.
+func takerName(n *fga.ResNode) string {
+	if _, rel, ok := strings.Cut(n.Computed, "#"); ok {
+		return safeText(rel)
+	}
+	if _, tupleset, ok := strings.Cut(n.TTUFrom, "#"); ok && len(n.TTUTo) > 0 {
+		_, rel, _ := strings.Cut(n.TTUTo[0], "#")
+		return safeText(rel + " from " + tupleset)
+	}
+	return "the rule"
 }
 
 // inSomeBranch reports whether some part of the tree holds user or lists them,
@@ -52,27 +72,29 @@ func inSomeBranch(n *fga.ResNode, user string) bool {
 // resHeader builds the resolution-view header line: the checked tuple, the two
 // views as tabs and, at the right edge, the way out.
 func (m Model) resHeader() string {
-	views := hit.Mark("do:path:full", widget.Tab(resToggleFull, !m.resPathOnly))
-	// A denied check has no granting path to offer.
+	const gap = "   "
+	// A denied check has no granting path to offer, so there is nothing to
+	// switch between.
+	views := ""
 	if !m.resDenied() {
-		views += hit.Mark("do:path:acl", widget.Tab(resTogglePath, m.resPathOnly))
+		views = gap + hit.Mark("do:path:full", widget.Tab(resToggleFull, !m.resPathOnly)) +
+			hit.Mark("do:path:acl", widget.Tab(resTogglePath, m.resPathOnly))
 	}
 	cross := "×"
 	if icons.Current() == icons.ModeOff {
 		cross = "x"
 	}
 	shut := hit.Mark("key:w", style.Faint.Render(" "+cross+" "))
-	const gap = "   "
 	// The tabs and × are always shown whole, so they can be clicked at any
 	// width: the tuple gives way to them and to the note, and then the note to it.
 	w, _ := m.sh.MainSize()
-	room := max(0, w-lipgloss.Width(gap+views+shut))
+	room := max(0, w-lipgloss.Width(views+shut))
 	checked, note := tupleParts(m.result.vals[0], m.result.vals[1], m.result.vals[2]), ""
 	if m.resCut {
 		note = style.Faint.Render(" · partly checked")
 	}
 	checked = ansi.Truncate(checked, max(1, room-lipgloss.Width(note)), "…")
-	left := ansi.Truncate(checked+note, room, "…") + gap + views
+	left := ansi.Truncate(checked+note, room, "…") + views
 	return left + strings.Repeat(" ", max(0, w-lipgloss.Width(left+shut))) + shut
 }
 

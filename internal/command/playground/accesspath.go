@@ -47,8 +47,8 @@ type accessPath struct {
 	// and the two draw the same.
 	borrowed       bool
 	tooBig, failed bool
-	// added marks a check that was asked with tuples of its own: what it found
-	// may not be in the store.
+	// added marks a path that goes through a tuple added to the question: that
+	// part of it may not be in the store.
 	added bool
 	// needs holds, by "object#relation", the rules on the way that ask for more
 	// than the chain shows. also holds the chains through the other sides of the
@@ -606,9 +606,34 @@ func findPathCmd(ctx context.Context, cl *openfga.Client, storeID, modelID strin
 			},
 		}
 		p := findPath(c, q[0], q[1], q[2], pathRequestCap)
-		p.added = len(qc.contextual) > 0
+		p.added = usesAny(append(p.also, p.nodes), qc.contextual)
 		return pathFoundMsg{storeID: storeID, modelID: modelID, gen: gen, path: p}
 	}
+}
+
+// usesAny reports whether a step of one of the chains is one of the tuples.
+func usesAny(chains [][]pathNode, tuples []openfga.TupleKey) bool {
+	for _, c := range chains {
+		for i := 1; i < len(c); i++ {
+			nd, below := c[i], c[i-1]
+			user := below.ref
+			if len(below.rels) > 0 { // a userset, not the user itself
+				user += "#" + below.rels[len(below.rels)-1]
+			}
+			for j, rel := range nd.rels {
+				if j == 0 && nd.via != "" { // the tuple links the parent
+					user, rel = below.ref, nd.via
+				}
+				if slices.ContainsFunc(tuples, func(t openfga.TupleKey) bool {
+					return t.User == user && t.Relation == rel && t.Object == nd.ref
+				}) {
+					return true
+				}
+				user = nd.ref + "#" + nd.rels[j]
+			}
+		}
+	}
+	return false
 }
 
 // startPath begins the search behind an allowed check, marking msg so the card
