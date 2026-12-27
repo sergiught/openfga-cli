@@ -102,32 +102,12 @@ func fitRow(rule, field, msg string, width int) string {
 	}
 	if field != "" {
 		if fr := room - lipgloss.Width(rule) - 3; fr >= 1 {
-			return row(rule, middleCut(field, fr))
+			return row(rule, viz.CutMiddle(field, fr))
 		}
 		field = "…"
 		room -= 4
 	}
-	return row(middleCut(rule, max(room, 1)), field)
-}
-
-// middleCut shortens s to w columns with a middle "…", keeping the longer half
-// at the start, where a field's name is.
-func middleCut(s string, w int) string {
-	if lipgloss.Width(s) <= w {
-		return s
-	}
-	if w <= 1 {
-		return "…"
-	}
-	// Cut by columns, not runes: a wide character takes two. Truncate drops
-	// one its cut would split; TruncateLeft keeps it, so it cuts once more.
-	head, tail := w/2, (w-1)/2 // head + tail + 1 = w
-	sw := lipgloss.Width(s)
-	end := ansi.TruncateLeft(s, sw-tail, "")
-	for cut := sw - tail + 1; lipgloss.Width(end) > tail; cut++ {
-		end = ansi.TruncateLeft(s, cut, "")
-	}
-	return ansi.Truncate(s, head, "") + "…" + end
+	return row(viz.CutMiddle(rule, max(room, 1)), field)
 }
 
 func (c *checkView) ruleName(i int) string {
