@@ -25,10 +25,11 @@ type relationPanel struct {
 	back   []fga.RelationRef //nolint:unused // nothing leads to another relation yet
 }
 
-// relationOpen is whether the panel is the Model section's to draw: the editor
-// and the optimizer take its place for a while.
+// relationOpen is whether the panel is the Model section's to draw: it stays
+// open behind the other sections, and the editor and the optimizer take its place
+// for a while.
 func (m Model) relationOpen() bool {
-	return m.rel.open && diagram(m) && len(m.graph.Types) > 0
+	return m.section == secModel && m.rel.open && diagram(m) && len(m.graph.Types) > 0
 }
 
 // relationSidePanel explains the open relation in w by h cells.
