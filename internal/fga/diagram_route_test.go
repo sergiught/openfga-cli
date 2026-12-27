@@ -17,6 +17,8 @@ func routeGraphs(t *testing.T) map[string]Graph {
 	t.Helper()
 	graphs := maps.Clone(sampleGraphs(t))
 	graphs["docs"] = docsGraph(t)
+	// So dense that it gets to the last pass, where lines may share cells.
+	graphs["dense"] = ParseModel(fixtureModel(t, "dense_model.fga"))
 	graphs["large"] = ParseModel(largeModel(t))
 	graphs["stacked"] = ParseModel(stackedModel(t))
 	return graphs

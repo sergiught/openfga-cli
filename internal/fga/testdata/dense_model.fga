@@ -1,0 +1,33 @@
+model
+  schema 1.1
+type user
+type t0
+  relations
+    define r0: [t3#r0, user, t2#r1]
+    define r1: [t0#r0, t1#r0, t1]
+    define r2: [t4#r0, t4, t2]
+    define r3: [t3, t0#r2, t0]
+type t1
+  relations
+    define r0: [user, t2]
+    define r1: [t3]
+    define r2: [t4, t2, user]
+    define r3: [t3#r1, t1#r3, user]
+    define r4: [t4#r1, t3#r1, t3]
+type t2
+  relations
+    define r0: [t0#r0, t2]
+    define r1: [t3#r1, user]
+    define r2: [t0#r1, t2, user]
+    define r3: [user]
+    define r4: [t4, t4#r0]
+type t3
+  relations
+    define r0: [t2#r2, t2]
+    define r1: [t3#r2]
+    define r2: [t2]
+type t4
+  relations
+    define r0: [t1#r1]
+    define r1: [t1#r4]
+    define r2: [t3]

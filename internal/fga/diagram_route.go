@@ -118,7 +118,8 @@ func (r *router) ports(l line, walked string) (from, to [2]int) {
 
 // route gives each line its way: those of first ahead, then the short ones. It
 // stops at a line that finds none and returns it, or -1. With force no line stops
-// it: each may share cells against the rules.
+// it: one with no way by the rules may share cells against them, and among more
+// than manyLines every line may.
 func (r *router) route(lines []routedLine, first []int, force bool) int {
 	rank := func(i int) int {
 		if k := slices.Index(first, i); k >= 0 {
@@ -137,9 +138,17 @@ func (r *router) route(lines []routedLine, first []int, force bool) int {
 	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(rank(a), rank(b)) })
 	for _, i := range order {
 		from, to := r.ports(lines[i].line, "")
-		path := r.find([][2]int{from}, to, force)
-		if path == nil && !force {
-			return i
+		var path [][2]int
+		// Among very many lines looking by the rules first takes over a second,
+		// and they share cells anyway.
+		if !force || len(lines) <= manyLines {
+			path = r.find([][2]int{from}, to, false)
+		}
+		if path == nil {
+			if !force {
+				return i
+			}
+			path = r.find([][2]int{from}, to, true)
 		}
 		lines[i].path = path
 		r.add(path)
