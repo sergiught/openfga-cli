@@ -29,7 +29,7 @@ func modelBody(m Model, w, h int) (body string) {
 	if m.editorOpen {
 		body = m.editorBody()
 	} else if m.storeID == "" {
-		body = m.noStoreBody()
+		body = m.noStoreBody(secModel, "model")
 	} else if m.waiting(secModel) && len(m.graph.Types) == 0 {
 		body = m.sectionLoadingLine("loading model…", w)
 	} else if failed, ok := m.loadFailed(secModel, "model"); ok && len(m.graph.Types) == 0 {
@@ -459,7 +459,7 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		// The editor would keep the text on screen while the version under
 		// it changed.
 		if m.sectionLoading(secModel) {
-			return handled(m, m.wbStatus(toast.Info, "The model is still loading. Press e again once it has."))
+			return handled(m, m.wbStatus(toast.Info, "The model is still loading. e edits it once it has."))
 		}
 		if !m.modelLoaded {
 			// The template would read as the store's model, one ctrl+s from
@@ -472,14 +472,26 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			return handled(m, cmd)
 		}
 		m.editorOpen = true
-		m.editorErr = ""
-		if m.modelDSL != "" {
+		kept := m.editorKept == m.editorFor()
+		m.editorKept = ""
+		switch {
+		case kept: // the text that was not applied, and why
+			// e may have loaded other text while the write was on its way.
+			// Unchanged text is left alone, with its cursor and undo.
+			if m.editor.Value() != m.editorSent {
+				m.editorTop = 0
+				m.editor.SetValue(m.editorSent)
+			}
+			m.editorErrRev = m.editor.Revision()
+			m.reflowEditorScroll()
+		case m.modelDSL != "":
+			m.editorErr, m.editorTop = "", 0
 			m.editor.SetValue(m.modelDSL)
-		} else {
+		default:
+			m.editorErr, m.editorTop = "", 0
 			m.editor.SetValue(modelTemplate)
 		}
 		m.refreshEditorDiagnostics()
-		m.editorTop = 0
 		cmd := m.readAssertions()
 		return handled(m, cmd)
 	case "m":

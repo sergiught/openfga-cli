@@ -397,7 +397,9 @@ func TestStoreSelectionKeepsUsableRequestContext(t *testing.T) {
 			mm := m.(Model)
 			mm.section = secStores
 			mm.focus = shell.FocusPanel // section keys only fire with the panel focused
-			out, _ := mm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			// Move off the store in use first: enter on it only shows its model.
+			down, _ := mm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+			out, _ := down.(Model).Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 			return out
 		}},
 		{"store created", newTestModel, func(m tea.Model) tea.Model {

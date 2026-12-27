@@ -43,7 +43,7 @@ func TestASlowLoadSaysHowLongItWaitsAndEscStopsIt(t *testing.T) {
 	if ctx.Err() == nil {
 		t.Error("the request goes on")
 	}
-	if got := bodyText(m); !strings.Contains(got, "You stopped waiting") || !strings.Contains(got, "r try again") {
+	if got := bodyText(m); !strings.Contains(got, "You stopped waiting") || !strings.Contains(got, "r tries again") {
 		t.Errorf("after esc: %s", got)
 	}
 	if m.focus == 0 {

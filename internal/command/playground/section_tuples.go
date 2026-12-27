@@ -91,14 +91,14 @@ func tuplesPanel(m Model, w, _ int) *shell.Panel {
 // centred empty state.
 func (m Model) tupleEmptyBody() string {
 	if m.storeID == "" {
-		return m.noStoreBody()
+		return m.noStoreBody(secTuples, "tuples")
 	}
 	if body, ok := m.loadFailed(secTuples, "tuples"); ok {
 		return body
 	}
 	if m.tupleFilters.applied.Active() {
 		// Never cut short: the half that says what to do would be the first to go.
-		for _, line := range []string{"No matches, press f to edit or clear the server filter", "No matches, f edits the filter"} {
+		for _, line := range []string{"No matches, f edits or clears the server filter", "No matches, f edits the filter"} {
 			if lipgloss.Width(line) <= m.tuplesList.Model.Width() {
 				return style.Faint.Render(line)
 			}

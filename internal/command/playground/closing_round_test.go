@@ -39,8 +39,8 @@ func TestASwitchToALostServerLeavesNoRowsBehind(t *testing.T) {
 			m = feed(t, m, storesLoadedMsg{gen: m.storesGen, err: unreachable()})
 			m = keyed(t, m, k)
 
-			v := seen(m)
-			assert.Contains(t, v, "press r to try again")
+			v := strings.Join(strings.Fields(seen(m)), " ")
+			assert.Contains(t, v, "r tries again")
 			for _, no := range []string{"open details", "/ filter"} {
 				assert.NotContains(t, v, no)
 			}

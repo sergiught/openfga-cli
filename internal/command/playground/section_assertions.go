@@ -56,7 +56,7 @@ func hasAssertions(m Model) bool { return len(m.assertions) > 0 }
 
 func (m Model) assertionsBody() string {
 	if m.storeID == "" {
-		return m.noStoreBody()
+		return m.noStoreBody(secAssertions, "assertions")
 	}
 	if m.waiting(secAssertions) && len(m.assertions) == 0 {
 		w, _ := m.contentSize()

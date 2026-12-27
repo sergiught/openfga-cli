@@ -4,6 +4,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sergiught/openfga-cli/internal/optimize/benchfmt"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 )
 
 // unwritten is how many rewrites are accepted in a review and not written; a
@@ -21,9 +22,21 @@ func (m Model) leaving(do func(Model) (tea.Model, tea.Cmd)) (tea.Model, tea.Cmd)
 	return m.askDrop("Discard the accepted rewrites?", "Discard", do)
 }
 
+const quitToast = "quit-while-writing"
+
+// writeOnItsWay is whether a write other than a model's waits for its answer. A
+// model's has a question of its own in quit.
+func (m Model) writeOnItsWay() bool {
+	return m.tupleMutating || m.assertionsWriting || m.storeCreating || m.storeDeleting
+}
+
 // quit is leaving the program. Every way out comes through here, so that it asks
-// first about edits and about a model write that is on its way.
+// first about edits and about a write that is on its way.
 func (m Model) quit() (tea.Model, tea.Cmd) {
+	if m.writeOnItsWay() && !m.quitWarned {
+		m.quitWarned = true
+		return m, m.toasts.PushKeyed(quitToast, toast.Warn, "A write is still on its way. ctrl+c again quits.")
+	}
 	if edited := m.modelEdited(); edited || m.modelApplying {
 		// Quitting leaves a request that was sent with the server, and ends the
 		// copy that was to follow it.

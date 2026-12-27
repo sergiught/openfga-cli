@@ -55,7 +55,7 @@ func (m Model) kvWidth() int {
 
 // profilePreview renders the selected profile's title and details for the
 // profiles master-detail split, or ("", "") when nothing is selected. Store and
-// model are tagged auto (they are managed for you); the token is masked.
+// model are chosen for you when unset; the token is masked.
 func (m Model) profilePreview() (string, string) {
 	it, ok := m.profilesList.Selected()
 	if !ok {
@@ -90,12 +90,21 @@ func (m Model) profilePreview() (string, string) {
 	return title, m.profileCard(it.ID, rows)
 }
 
-// profileCard is a profile's details, headed by the mark when it is in use.
+// profileCard is a profile's details, headed by the mark when it is in use and
+// by what the built-in one's sign stands for.
 func (m Model) profileCard(name string, rows [][2]string) string {
-	if name != m.profile {
-		return m.kvCard(rows)
+	head := ""
+	if name == m.ephemeralProfile {
+		head = style.Faint.Render("Built-in sandbox") + "\n"
 	}
-	return inUseLine() + "\n" + m.kvCard(rows)
+	if name != m.profile {
+		return head + m.kvCard(rows)
+	}
+	head = inUseLine() + "\n" + head
+	if m.connLost {
+		head += m.noAnswer() + "\n\n"
+	}
+	return head + m.kvCard(rows)
 }
 
 // inUseLine heads the panel of the profile or store in use: the lists' mark and
@@ -139,13 +148,13 @@ func orDash(s string) string {
 	return s
 }
 
-// autoField renders an auto-managed profile value (store/model id): the value
-// tagged "auto", or a dash when unset.
+// autoField renders a profile value the program manages (store or model id), or
+// says that it will be chosen.
 func autoField(s string) string {
 	if s == "" {
 		return "not set, chosen for you"
 	}
-	return s + " (auto)"
+	return s
 }
 
 // maskToken renders a secret as a fixed dot mask (never a plaintext fragment,

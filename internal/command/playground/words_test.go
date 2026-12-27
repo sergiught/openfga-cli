@@ -64,7 +64,7 @@ func TestAnAddressThatIsNotTheAPISaysSo(t *testing.T) {
 	})
 	for _, sec := range []section{secStores, secTuples} {
 		got := reload(t, m, sec)
-		for _, want := range []string{"This address does not look like an OpenFGA API", "Is the API URL right? Press 1, then e"} {
+		for _, want := range []string{"This address does not look like an OpenFGA API", "Is the API URL right? 1, then e changes it"} {
 			if body := bodyText(got); !strings.Contains(body, want) {
 				t.Errorf("want %q in: %s", want, body)
 			}
@@ -91,7 +91,7 @@ func TestACutAnswerSaysSo(t *testing.T) {
 }
 
 func TestBeforeAnyAnswerThePillSaysNotConnected(t *testing.T) {
-	const advice = "Is the server running? To use another address press 1, then e. To look around without a server, run ofga playground."
+	const advice = "Is the server running? 1, then e changes the address. To look around without a server, run ofga playground."
 	dead := httptest.NewServer(http.NotFoundHandler())
 	dead.Close()
 	cl, err := openfga.NewClient(dead.URL, openfga.WithRetry(openfga.RetryConfig{MaxAttempts: 1}))

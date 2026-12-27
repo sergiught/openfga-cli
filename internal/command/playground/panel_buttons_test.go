@@ -105,7 +105,7 @@ func TestAHiddenPanelCanBePressedBackOpen(t *testing.T) {
 func TestThePanelHasItsSectionsButtons(t *testing.T) {
 	for sec, want := range map[section][]string{
 		secProfiles:    {"Switch", "Edit", "Delete"},
-		secStores:      {"Open", "Copy ID", "Delete"},
+		secStores:      {"See model", "Copy ID", "Delete"}, // on the store in use
 		secTuples:      {"Check", "Copy", "Delete"},
 		secAssertions:  {"Run", "Why", "Edit", "Delete"},
 		secTestResults: {"Run file", "Edit", "Delete"},

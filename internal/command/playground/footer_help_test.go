@@ -377,7 +377,7 @@ func TestToggleHintOnlyOnToggleField(t *testing.T) {
 }
 
 func TestSelectStoreFirstWordingIsUniform(t *testing.T) {
-	const want = "Select a store first (press 2)"
+	const want = "Select a store first (press 2)."
 	for sec := range sectionNames {
 		m := newTestModel().(Model)
 		m.storeID = ""

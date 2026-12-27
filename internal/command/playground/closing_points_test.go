@@ -108,8 +108,8 @@ func TestNoStoreOverALostServerSaysOneThing(t *testing.T) {
 			m = sized(t, m, 150, 42)
 			m = feed(t, m, storesLoadedMsg{gen: m.storesGen, err: unreachable()})
 			m = keyed(t, m, k)
-			v := seen(m)
-			if !strings.Contains(v, "press r to try again") {
+			v := strings.Join(strings.Fields(seen(m)), " ")
+			if !strings.Contains(v, "r tries again") {
 				t.Fatalf("advice:\n%s", v)
 			}
 			for _, no := range []string{"press 2", "open details", "↵ edit", "tab mode", "H recent"} {
@@ -133,13 +133,13 @@ func TestOfflineAdviceInsideThePlaygroundLeadsBackToIt(t *testing.T) {
 	m = feed(t, m, storesLoadedMsg{gen: m.storesGen, err: unreachable()})
 	m = keyed(t, m, "2")
 	v := strings.Join(strings.Fields(seen(m)), " ")
-	if strings.Contains(v, "run ofga playground") || !strings.Contains(v, "open playground") || !strings.Contains(v, "press 1 and") {
+	if strings.Contains(v, "run ofga playground") || !strings.Contains(v, "1, then e changes the address") || !strings.Contains(v, "open playground on 1 Profiles") {
 		t.Fatalf("advice:\n%s", seen(m))
 	}
 }
 
 func TestSwitchingConnectionsDropsTheOldLoadFailure(t *testing.T) {
-	m := playground(t, 150, 42)
+	m := keyed(t, playground(t, 150, 42), "2")
 	m.toastLoad("stores", unreachable())
 	m.toasts.Push(toast.Error, "could not write the tuple: refused")
 	if v := seen(m); !strings.Contains(v, "reach") {

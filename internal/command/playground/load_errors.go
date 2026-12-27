@@ -19,6 +19,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/client"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/hit"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
 )
@@ -306,6 +307,9 @@ func (m Model) writeReason(err error) string {
 	return errStr(err)
 }
 
+// changeAddress is where the profile's address is changed.
+const changeAddress = "1, then e changes the address"
+
 // failAdvice is what to do about it, or "". The playground's own server has no
 // profile to edit.
 func (m Model) failAdvice(sec section, err error) string {
@@ -313,19 +317,20 @@ func (m Model) failAdvice(sec section, err error) string {
 	case m.ephemeralProfile != "" && m.profile == m.ephemeralProfile:
 		return ""
 	case sec == secStores && isForbiddenErr(err):
-		return "This profile may not list stores. It can still use its own: press 1, then e"
+		return "This profile may not list stores. It can still use its own: 1, then e names it"
 	case isPermissionErr(err):
-		return "Check this profile's sign-in: press 1, then e"
-	case isConnErr(err) && !m.answered:
-		if _, token := tokenServer(err); !token {
+		return "1, then e edits this profile's sign-in"
+	case isConnErr(err):
+		if _, token := tokenServer(err); !token && !m.answered {
 			around := "run ofga playground"
 			if m.ephemeralProfile != "" {
-				around = "press 1 and open " + m.ephemeralProfile
+				around = "open " + m.ephemeralProfile + " on 1 Profiles"
 			}
-			return "Is the server running? To use another address press 1, then e. To look around without a server, " + around + "."
+			return "Is the server running? " + changeAddress + ". To look around without a server, " + around + "."
 		}
+		return changeAddress
 	case notAPI(err) || notJSON(err) && !fromProxy(err):
-		return "Is the API URL right? Press 1, then e"
+		return "Is the API URL right? 1, then e changes it"
 	}
 	return ""
 }
@@ -338,6 +343,78 @@ func (m Model) loadFailed(sec section, what string) (string, bool) {
 	if err == nil {
 		return "", false
 	}
+	return m.failedBody(sec, what, m.loadReason(err), m.failAdvice(sec, err)), true
+}
+
+// unreachedBody is the body of a section with no store to read because the
+// server did not answer. It says so as a failed load does.
+func (m Model) unreachedBody(sec section, what string) string {
+	// The connection may have been lost by something other than the store list.
+	why, advice := "Can't reach "+safeURL(m.activeAPIURL()), changeAddress
+	if err := m.loadErr[secStores]; isConnErr(err) {
+		why, advice = m.loadReason(err), m.failAdvice(secStores, err)
+	}
+	return m.failedBody(sec, what, why, advice)
+}
+
+// shownFailure is the failed load that the body on screen explains, or nil.
+func (m Model) shownFailure() error {
+	var empty bool
+	switch m.section {
+	case secStores:
+		empty = len(m.stores) == 0
+	case secModel:
+		empty = (m.storeID == "" || len(m.graph.Types) == 0) && !m.editorOpen
+	case secTuples:
+		empty = len(m.tuples) == 0
+	case secChanges:
+		empty = len(m.changes) == 0
+	case secAssertions:
+		// Rows from before a failure that reached the server are dropped.
+		empty = m.storeID == "" || len(m.assertions) == 0 || !m.connLost
+	case secQuery:
+		empty = m.storeID == "" // with a store, the form stays
+	default:
+		return nil
+	}
+	switch {
+	case !empty:
+		return nil
+	case m.section == secStores || m.storeID != "":
+		return m.loadErr[m.section]
+	case m.connLost:
+		return m.loadErr[secStores]
+	}
+	return nil
+}
+
+// explained reports that the screen already says why a load failed, so that a
+// toast would only say it again.
+func (m Model) explained(err error) bool {
+	if m.section == secProfiles {
+		it, ok := m.profilesList.Selected()
+		return ok && it.ID == m.profile && m.connLost && m.panelShown()
+	}
+	shown := m.shownFailure()
+	return shown != nil && m.loadReason(shown) == m.loadReason(err)
+}
+
+// noAnswer is what the panel of the profile in use says of a server that did
+// not answer.
+func (m Model) noAnswer() string {
+	said := "The server did not answer"
+	// A token server that is out is not the server of this profile's address.
+	if _, token := tokenServer(m.loadErr[secStores]); token {
+		said = m.failReason(m.loadErr[secStores])
+	}
+	w, _ := m.panelSize()
+	return style.Failure.Render(ansi.Wordwrap(said+".", max(w, 1), "")) + "\n" +
+		hit.Mark("key:r", style.Faint.Render("r tries again"))
+}
+
+// failedBody draws a failed load: what could not be read, why, what to do about
+// it, and the key that reads again.
+func (m Model) failedBody(sec section, what, why, todo string) string {
 	w, h := m.contentSize()
 	wrap := func(s string) []string {
 		if s == "" {
@@ -346,7 +423,7 @@ func (m Model) loadFailed(sec section, what string) (string, bool) {
 		return strings.Split(ansi.Wrap(s, max(w, 1), ""), "\n")
 	}
 	title := "The " + what + " could not be read"
-	head, reason, advice := wrap(title), wrap(m.loadReason(err)), wrap(m.failAdvice(sec, err))
+	head, reason, advice := wrap(title), wrap(why), wrap(todo)
 	// shell.EmptyState shows nothing but the title in a smaller pane than this.
 	centred := h >= 5 && w >= max(24, lipgloss.Width(title))
 	rows := h - 1 // the retry line
@@ -365,21 +442,23 @@ func (m Model) loadFailed(sec section, what string) (string, bool) {
 			advice[keep-1] = ansi.Truncate(advice[keep-1], max(w-1, 0), "") + icons.ASCII("…")
 		}
 	}
-	lines := append(append(reason, advice...), "[r] try again")
+	lines := append(reason, advice...)
 	if centred {
 		icon := sectionIcon(sec)
-		if len(lines)+3 > h {
+		if len(lines)+4 > h {
 			icon = ""
 		}
-		return shell.EmptyState(icon, title, strings.Join(lines, "\n"), w, h), true
+		// The keycap makes the line a button too.
+		lines = append(lines, "[r] tries again")
+		return shell.EmptyState(icon, title, strings.Join(lines, "\n"), w, h)
 	}
-	lines = append(head, lines...)
+	lines = append(append(head, lines...), "r tries again")
 	// Too short even so: the heading gives way, not the way to retry.
 	lines = lines[max(len(lines)-h, 0):]
 	for i := range lines {
 		lines[i] = ansi.Truncate(style.Faint.Render(lines[i]), max(w, 0), icons.ASCII("…"))
 	}
-	return strings.Join(lines, "\n"), true
+	return strings.Join(lines, "\n")
 }
 
 func sectionIcon(sec section) string {
@@ -393,6 +472,8 @@ func sectionIcon(sec section) string {
 		return ic.Tuple
 	case secChanges:
 		return ic.Change
+	case secQuery:
+		return ic.Query
 	}
 	return ic.Assert
 }

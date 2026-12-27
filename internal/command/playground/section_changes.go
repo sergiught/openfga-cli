@@ -185,7 +185,7 @@ func (m Model) changeObject(k openfga.TupleKey) string {
 
 func (m Model) changeEmptyBody() string {
 	if m.storeID == "" {
-		return m.noStoreBody()
+		return m.noStoreBody(secChanges, "changes")
 	}
 	if body, ok := m.loadFailed(secChanges, "changes"); ok {
 		return body
