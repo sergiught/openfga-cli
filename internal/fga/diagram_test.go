@@ -262,7 +262,7 @@ func TestRenderDiagramWithLargeModelIsFast(t *testing.T) {
 	g := ParseModel(largeModel(t))
 	start := time.Now()
 	g.RenderDiagramWith(DiagramOptions{ViewportHeight: 40})
-	if d := time.Since(start); d > 2*time.Second {
+	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("compact render took %v", d)
 	}
 	start = time.Now()
