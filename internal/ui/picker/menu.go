@@ -52,7 +52,7 @@ func Menu(v *View, p *Picker, title, note string, width, half, room int) string 
 // choiceLines is how many lines of p's rows hold the first menuChoices of them,
 // with the mark that says there are more.
 func choiceLines(p *Picker, width int) int {
-	_, items := p.lines(width)
+	_, items := p.lines(width, []int{})
 	seen := 0
 	for at, i := range items {
 		if i < 0 {

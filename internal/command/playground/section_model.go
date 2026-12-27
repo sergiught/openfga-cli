@@ -343,6 +343,7 @@ func modelActions() []action {
 		{key: "w", label: "write tuple", title: "Write a tuple", name: "Write a tuple on the open relation", words: "add grant", quiet: true, at: inPanel, help: [2]string{"w", "write a tuple on it"}, when: func(m Model) bool { return m.relationOpen() && m.tupleCanName() }},
 		{key: "tab", label: "select type", name: "Select a type", words: "card next", help: [2]string{"tab/shift+tab", "select type"}, panelKey: true, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 && m.graphSel == "" }},
 		{key: "tab", label: "next type", name: "Select the next type", words: "card move", help: [2]string{"tab/shift+tab", "select type"}, panelKey: true, when: typeSelected},
+		{key: "/", label: "find", name: "Find a type or relation", words: "search go to card", help: [2]string{"/", "find a type or relation"}, panelKey: true, when: func(m Model) bool { return viewShown(m, 0) }},
 		{key: "E", name: "Expand or collapse all types", words: "cards", help: [2]string{"E", "expand/collapse all"}, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 && !m.rel.open }},
 		{key: "a", label: "edges", name: "Show the type's edges", words: "lines relations", quiet: true, help: [2]string{"a", "edges: selected/all lines"}, panelKey: true, when: typeSelected},
 		{key: "d", label: "definition", name: "Show the type's definition", words: "relations dsl panel", help: [2]string{"d", "show/hide the type's definition"}, panelKey: true, when: func(m Model) bool { return definitionFits(m) && !m.definitionShown() }},
@@ -699,6 +700,11 @@ func graphKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		}
 		cmd := m.openCard(m.graphSel)
 		return handled(m, cmd)
+	case "/":
+		if viewShown(m, 0) {
+			m.openFind()
+			return handled(m, nil)
+		}
 	case "a":
 		if m.graphView != 0 || m.opt.view != optNone || m.graphSel == "" {
 			return handled(m, nil)

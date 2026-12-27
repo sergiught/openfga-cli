@@ -127,10 +127,10 @@ func TestARelationNoTupleCanNameOffersNoWrite(t *testing.T) {
 
 func TestTheModelFooter(t *testing.T) {
 	m := githubOpen(t, 141, 38)
-	assert.Equal(t, "↵ open   tab next type   d definition   m versions   o optimize   v cost   ? help", statusHints(m))
+	assert.Equal(t, "↵ open   tab next type   / find   d definition   m versions   o optimize   v cost   ? help", statusHints(m))
 
 	m = press(t, m, "enter")
-	assert.Equal(t, "↑↓ relation   → look inside   tab next type   esc close   ? help", statusHints(m))
+	assert.Equal(t, "↑↓ relation   → look inside   tab next type   / find   esc close   ? help", statusHints(m))
 }
 
 // statusHints is the status row right of the command bar's hint.

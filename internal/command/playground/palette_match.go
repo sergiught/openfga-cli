@@ -26,7 +26,7 @@ func wordScore(word, title, more string, scattered bool) int {
 	switch at := strings.Index(title, word); {
 	case at == 0:
 		return matchPrefix
-	case at > 0 && strings.Contains(title, " "+word):
+	case at > 0 && (strings.Contains(title, " "+word) || scattered && strings.Contains(title, "#"+word)):
 		return matchWordStart
 	case at > 0:
 		return matchInName

@@ -5,6 +5,7 @@
 package picker
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -151,7 +152,7 @@ func (p *Picker) View(width int) string { return p.ViewRows(width, 0) }
 // they do not all fit it windows them around the selected row, or where Wheel
 // or Press left the window.
 func (p *Picker) ViewRows(width, rows int) string {
-	lines, items := p.lines(width)
+	lines, items := p.lines(width, nil)
 	p.last, p.total = 0, len(lines)
 	// All of it shows, so there is no window to keep: a smaller one that comes
 	// later follows the cursor.
@@ -184,7 +185,7 @@ func (p *Picker) ViewRows(width, rows int) string {
 // Lines is every line of the view, and the row each one belongs to (-1 for a
 // group heading): what a host that windows or clicks the picker needs.
 func (p *Picker) Lines(width int) (lines []string, items []int) {
-	lines, items = p.lines(width)
+	lines, items = p.lines(width, nil)
 	p.mark(width, lines, items)
 	return lines, items
 }
@@ -202,12 +203,17 @@ func (p *Picker) mark(width int, lines []string, items []int) {
 		if len(p.drawn) == 0 || p.drawn[len(p.drawn)-1] != i {
 			p.drawn = append(p.drawn, i)
 		}
+		if lines[at] == "" { // a menu's, out of its window
+			continue
+		}
 		pad := strings.Repeat(" ", max(width-lipgloss.Width(lines[at]), 0))
 		lines[at] = hit.Mark("row:"+p.name+":"+strconv.Itoa(len(p.drawn)-1), lines[at]+pad)
 	}
 }
 
-func (p *Picker) lines(width int) (lines []string, items []int) {
+// lines is what Lines says. A menu's can be a great many, so those not in rows,
+// unless that is nil, are left empty.
+func (p *Picker) lines(width int, rows []int) (lines []string, items []int) {
 	names := p.nameColumn(width)
 	for i, it := range p.items {
 		if it.Group != "" && (i == 0 || p.items[i-1].Group != it.Group) {
@@ -219,7 +225,11 @@ func (p *Picker) lines(width int) (lines []string, items []int) {
 			items = append(items, -1)
 		}
 		if p.menu {
-			lines = append(lines, menuRow(it, p.Find, i == p.cursor, width))
+			line := ""
+			if rows == nil || slices.Contains(rows, len(lines)) {
+				line = menuRow(it, p.Find, i == p.cursor, width)
+			}
+			lines = append(lines, line)
 			items = append(items, i)
 			continue
 		}

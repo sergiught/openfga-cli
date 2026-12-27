@@ -92,20 +92,7 @@ type View struct {
 
 // Draw shows p within height rows around its cursor.
 func (v *View) Draw(p *Picker, width, height int) string {
-	lines, items := p.Lines(width)
-	// A painted title ends each part in a reset, which would end the selected
-	// row's bold with it.
-	for i, l := range lines {
-		if items[i] == p.Cursor() {
-			const bold = "\x1b[1m"
-			l = strings.ReplaceAll(l, ansi.ResetStyle, ansi.ResetStyle+bold)
-			// The last one has nothing left to embolden, and would stay open.
-			if j := strings.LastIndex(l, ansi.ResetStyle+bold); j >= 0 {
-				l = l[:j] + ansi.ResetStyle + l[j+len(ansi.ResetStyle+bold):]
-			}
-			lines[i] = l
-		}
-	}
+	lines, items := p.lines(width, []int{})
 	at := max(slices.Index(items, p.Cursor()), 0)
 	rows := windowRows(len(lines), at, height)
 	v.last = max(len(lines)-height, 0)
@@ -128,6 +115,21 @@ func (v *View) Draw(p *Picker, width, height int) string {
 	pad := ""
 	if p.menu {
 		pad = "  "
+		lines, _ = p.lines(width, rows)
+	}
+	p.mark(width, lines, items)
+	// A painted title ends each part in a reset, which would end the selected
+	// row's bold with it.
+	for i, l := range lines {
+		if items[i] == p.Cursor() {
+			const bold = "\x1b[1m"
+			l = strings.ReplaceAll(l, ansi.ResetStyle, ansi.ResetStyle+bold)
+			// The last one has nothing left to embolden, and would stay open.
+			if j := strings.LastIndex(l, ansi.ResetStyle+bold); j >= 0 {
+				l = l[:j] + ansi.ResetStyle + l[j+len(ansi.ResetStyle+bold):]
+			}
+			lines[i] = l
+		}
 	}
 	return windowed(lines, rows, pad)
 }
