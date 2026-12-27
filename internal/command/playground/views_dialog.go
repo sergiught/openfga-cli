@@ -305,7 +305,7 @@ func (m Model) dialogContent() (string, string) {
 		if m.tupleFilters.draft != m.tupleFilters.wanted {
 			subtitle = "The server refused this filter:\n" + safeText(m.tupleFilters.reason)
 			if !m.tupleFilters.answered {
-				subtitle = "The last read never reached the server.\nenter tries again."
+				subtitle = "The last read never reached the server.\nctrl+s tries again."
 			}
 		}
 		// Clamp the subtitle to the rows fitForm budgets for it, so a long

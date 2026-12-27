@@ -123,3 +123,17 @@ func TestAToastDoesNotFollowToASectionThatExplainsTheFailure(t *testing.T) {
 	assert.Contains(t, got, "The model could not be read")
 	assert.NotContains(t, got, "Could not load")
 }
+
+// The filter dialog opens on User, so the key it names has to send from there.
+func TestTheFilterDialogNamesAKeyThatSendsAgain(t *testing.T) {
+	m := rejectedFilterModel(t, nil, errUnreachable)
+	m = feed(t, m, key("f"))
+	require.Equal(t, formTupleFilter, m.formKind)
+	// Two rows of the dialog, with its border between them on one line.
+	require.Contains(t, oneLine(m), "The last read never reached the server.")
+	require.Contains(t, oneLine(m), "ctrl+s tries again.")
+	gen := m.tuplesGen
+	tm, cmd := m.Update(key("ctrl+s"))
+	assert.NotEqual(t, gen, tm.(Model).tuplesGen, "no read sent:\n%s", seen(tm.(Model)))
+	assert.NotNil(t, cmd)
+}
