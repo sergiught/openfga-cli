@@ -136,6 +136,22 @@ func (s *relationSheet) beside(head, under string, items ...string) []string {
 	return lines
 }
 
+// wrap puts text after lead. What does not fit goes to rows below that start
+// with under.
+func (s *relationSheet) wrap(lead, under, text string) []string {
+	if lipgloss.Width(lead)+lipgloss.Width(text) <= s.w {
+		return []string{lead + text}
+	}
+	under = ansi.Truncate(under, s.w/2, "") // as in beside
+	room := s.w - max(lipgloss.Width(lead), lipgloss.Width(under))
+	var lines []string
+	for piece := range strings.SplitSeq(style.WrapID(text, room), "\n") {
+		lines = append(lines, lead+piece)
+		lead = under
+	}
+	return lines
+}
+
 // cost is the first row: what the relation costs, and why when that grows.
 func (s *relationSheet) cost(e fga.Explanation) {
 	mark, c := fga.Relation{Weight: e.Weight, Recursive: e.Recursive}.CostMark()
@@ -189,17 +205,18 @@ func sourceTo(src fga.Source) string {
 
 // source is one row of what a tuple can name on the relation itself.
 func (s *relationSheet) source(src fga.Source) {
-	lines := []string{paint(style.Green, "← ") + sourceName(src, style.Green)}
+	lines := s.wrap(paint(style.Green, "← "), "  ", sourceName(src, style.Green))
+	last := len(lines) - 1 // of the name
 	if cond := condition(src); cond != "" {
-		if lipgloss.Width(lines[0])+1+lipgloss.Width(cond) <= s.w {
-			lines[0] += " " + cond
+		if lipgloss.Width(lines[last])+1+lipgloss.Width(cond) <= s.w {
+			lines[last] += " " + cond
 		} else {
-			lines = append(lines, "  "+cond)
+			lines = append(lines, s.wrap("  ", "  ", cond)...)
 		}
 	}
 	if src.Everyone {
 		all := paint(style.Faintc, safeText(src.Type)+":*")
-		lines = append(s.beside(lines[0], "", all), lines[1:]...)
+		lines = slices.Replace(lines, last, last+1, s.beside(lines[last], "", all)...)
 	}
 	s.add(sourceTo(src), lines...)
 }
@@ -235,25 +252,31 @@ func (s *relationSheet) step(step fga.Step, branch, under string, never bool) {
 		sources = append(sources, name)
 	}
 
-	var head, to string
+	var head []string
+	var to string
 	var items, rest []string // rest are whole rows that follow
 	switch {
 	case step.Relation != "":
-		head = branch
+		lead := branch
 		if !never {
 			if step.From != "" {
-				head += paint(style.Amber, "⇡ ")
+				lead += paint(style.Amber, "⇡ ")
 			} else {
-				head += paint(style.Cyan, "= ")
+				lead += paint(style.Cyan, "= ")
 			}
 		}
 		name := safeText(step.Relation)
 		if step.Qualified {
 			name = safeText(step.Type) + "#" + name
 		}
-		head += paint(style.Primary, name)
+		head = s.wrap(lead, under, paint(style.Primary, name))
 		if step.From != "" {
-			head += paint(style.Violet, " from ") + paint(style.Fg, safeText(step.From))
+			from := paint(style.Violet, "from ") + paint(style.Fg, safeText(step.From))
+			if last := len(head) - 1; lipgloss.Width(head[last])+1+lipgloss.Width(from) <= s.w {
+				head[last] += " " + from
+			} else {
+				head = append(head, s.wrap(under, under, from)...)
+			}
 		}
 		to, items = step.Type+"#"+step.Relation, sources
 		switch {
@@ -265,33 +288,40 @@ func (s *relationSheet) step(step fga.Step, branch, under string, never bool) {
 			items = []string{needsWords(step.Needs)}
 		}
 	case len(sources) > 0: // the rule's own tuple, inside a group
-		head = branch + paint(green, "← ")
-		if all := strings.Join(sources, paint(style.Faintc, ", ")); lipgloss.Width(head)+lipgloss.Width(all) <= s.w {
-			head += all
-		} else { // one to a row, under the name
-			head += sources[0]
-			for _, more := range sources[1:] {
-				rest = append(rest, under+more)
+		lead := branch + paint(green, "← ")
+		all := strings.Join(sources, paint(style.Faintc, ", "))
+		// One row for them all, unless one of several is a relation to follow.
+		followed := len(sources) > 1 && slices.ContainsFunc(step.Sources, func(src fga.Source) bool { return src.Relation != "" })
+		if !followed && lipgloss.Width(lead)+lipgloss.Width(all) <= s.w {
+			head = []string{lead + all}
+			if len(step.Sources) == 1 {
+				to = sourceTo(step.Sources[0])
 			}
+			break
 		}
-		if len(step.Sources) == 1 {
-			to = sourceTo(step.Sources[0])
+		for i, source := range sources { // one to a row, under the name
+			if i > 0 {
+				s.add(to, head...)
+				lead = under
+			}
+			head, to = s.wrap(lead, under, source), sourceTo(step.Sources[i])
 		}
 	default:
-		head = branch + needsWords(step.Needs)
+		head = []string{branch + needsWords(step.Needs)}
 	}
 
 	if step.Except != "" {
 		text := "except " + safeText(step.Except)
-		if lipgloss.Width(head)+1+lipgloss.Width(text) <= s.w {
-			head += " " + paint(style.Amber, text)
+		if last := len(head) - 1; lipgloss.Width(head[last])+1+lipgloss.Width(text) <= s.w {
+			head[last] += " " + paint(style.Amber, text)
 		} else {
 			for line := range strings.SplitSeq(style.WrapID(text, max(s.w/2, s.w-lipgloss.Width(under))), "\n") {
 				rest = append(rest, under+paint(style.Amber, line))
 			}
 		}
 	}
-	s.add(to, slices.Concat(s.beside(head, under, items...), rest)...)
+	last := len(head) - 1
+	s.add(to, slices.Concat(head[:last], s.beside(head[last], under, items...), rest)...)
 }
 
 // needsWords is what a group of steps asks for.

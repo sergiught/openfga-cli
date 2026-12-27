@@ -332,4 +332,5 @@ type doc
 		"│   department#member",
 		"└ = approved        user",
 	}, plainRows(rows)[2:])
+	assert.Equal(t, []string{"department#member", "doc#approved"}, leads(rows))
 }
