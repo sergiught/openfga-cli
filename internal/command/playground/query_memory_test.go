@@ -169,6 +169,32 @@ func TestSuggestionsKeepARowOverTheContextSwitch(t *testing.T) {
 	}
 }
 
+// The row over the switch is there with or without the caret, or the switch and
+// everything under it would jump as the focus moves.
+func TestTheContextSwitchKeepsItsRow(t *testing.T) {
+	row := func(m Model) int {
+		rows := strings.Split(ansi.Strip(hit.Strip(m.queryBody())), "\n")
+		return slices.IndexFunc(rows, func(r string) bool { return strings.HasPrefix(strings.TrimSpace(r), contextToggle) })
+	}
+	for _, size := range [][2]int{{141, 38}, {80, 24}} {
+		for _, mode := range []string{"check", "list-objects", "list-users"} {
+			m := playground(t, size[0], size[1])
+			m = press(t, press(t, m, "6"), "esc")
+			m.setQueryMode(slices.Index(queryModes, mode))
+			rest := row(m)
+			require.Positive(t, rest, "%v %s", size, mode)
+
+			m.enterQueryEdit()
+			// The three parts of the question, then the switch.
+			for i := range 4 {
+				m.qform.FocusIndex(i)
+				m.refreshQuerySuggestions()
+				assert.Equal(t, rest, row(m), "%v %s: field %d", size, mode, i)
+			}
+		}
+	}
+}
+
 func TestListObjectsAsksForTheTypeFirst(t *testing.T) {
 	m := playground(t, 141, 38)
 	m = press(t, press(t, m, "6"), "esc")
