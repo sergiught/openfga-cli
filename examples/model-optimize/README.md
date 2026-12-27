@@ -28,10 +28,10 @@ for what each rule means and why "safe" is a strong word.
 $ ofga model optimize examples/model-optimize/roles.fga
 Safe rewrites (3)
   project#contributor  [S1]  [user] or maintainer or owner → [user] or maintainer
-    reason: Everyone with `owner` already has `maintainer`, so 'or owner' adds nothing.
+    reason: Everyone with `owner` already has `maintainer`, so `or owner` adds nothing.
     proof: project#owner ⊆ project#maintainer
   project#can_release  [S2]  owner and maintainer → owner
-    reason: Everyone with `owner` already has `maintainer`, so 'and maintainer' changes nothing.
+    reason: Everyone with `owner` already has `maintainer`, so `and maintainer` changes nothing.
     proof: project#owner ⊆ project#maintainer
   project#can_read  [S3]  contributor or contributor → contributor
     reason: `can_read` lists `contributor` twice.
@@ -69,7 +69,7 @@ $ ofga model optimize examples/model-optimize/hierarchy.fga
 ● rewrite reformats the model: comments are dropped and relations are sorted
 Safe rewrites (1)
   document#viewer  [S4]  [user] or editor or viewer from parent or editor from parent → [user] or editor or viewer from parent
-    reason: Everyone with `editor from parent` already has `editor`, so 'or editor from parent' adds nothing.
+    reason: Everyone with `editor from parent` already has `editor`, so `or editor from parent` adds nothing.
     proof: document#editor from parent ⊆ document#editor
 
 Tuple recommendations (2)
