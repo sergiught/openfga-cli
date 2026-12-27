@@ -428,3 +428,13 @@ func TestExplainTheStressModelIsFast(t *testing.T) {
 	}
 	assert.Less(t, time.Since(start), limit)
 }
+
+// The rows of "Used by" are asked for again when one is opened, so their order
+// may not change, even between names that sort as equal.
+func TestUsedByKeepsItsOrder(t *testing.T) {
+	g := docModel(t, "base: [user]", "level1: base", "level01: base", "level001: base")
+	first := explain(t, g, "doc", "base")
+	for range 100 {
+		require.Equal(t, first, explain(t, g, "doc", "base"))
+	}
+}

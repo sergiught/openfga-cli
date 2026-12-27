@@ -641,7 +641,8 @@ func (x explainer) usedBy(r RelationRef) []RelationRef {
 		}
 	}
 	slices.SortFunc(by, func(a, b RelationRef) int {
-		return cmp.Or(compareNames(a.Type, b.Type), compareNames(a.Relation, b.Relation))
+		// level1 and level01 compare as equal, and the map has no order.
+		return cmp.Or(compareNames(a.Type, b.Type), compareNames(a.Relation, b.Relation), cmp.Compare(a.key(), b.key()))
 	})
 	return by
 }
