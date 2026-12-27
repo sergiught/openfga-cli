@@ -55,11 +55,7 @@ func (g Graph) Facts(typ string) []Fact {
 		if n := alwaysNeeds(td.Relations[r.Name], &excepts); n > 1 {
 			rel.Needs = n
 		}
-		taken := make([]string, len(excepts))
-		for k, u := range excepts {
-			taken[k] = ruleText(u, refs, len(excepts) > 1)
-		}
-		rel.Except = strings.Join(taken, " or ")
+		rel.Except = exceptText(excepts, refs)
 		all = append(all, rel)
 	}
 
@@ -134,6 +130,15 @@ func alwaysNeeds(rule openfga.Userset, excepts *[]openfga.Userset) int {
 		return alwaysNeeds(rule.Union.Child[0], excepts)
 	}
 	return 1
+}
+
+// exceptText writes what several "but not" take away.
+func exceptText(excepts []openfga.Userset, refs []openfga.RelationReference) string {
+	taken := make([]string, len(excepts))
+	for i, u := range excepts {
+		taken[i] = ruleText(u, refs, len(excepts) > 1)
+	}
+	return strings.Join(taken, " or ")
 }
 
 // ruleText writes a rule as the model language does. refs are what "[...]"
@@ -261,4 +266,319 @@ func compareNames(a, b string) int {
 // digits is how many digits s starts with.
 func digits(s string) int {
 	return len(s) - len(strings.TrimLeft(s, "0123456789"))
+}
+
+// Source is something a tuple can name: a type, a userset, or everyone of a type.
+type Source struct {
+	Type, Relation string // "team", "member" for team#member
+	Everyone       bool   // user:*
+	Condition      string
+}
+
+// Step is one way to a relation.
+type Step struct {
+	Type, Relation string   // the relation it leads through; empty on a group and on the rule's own tuple
+	From           string   // the y of "x from y", "" when it is the same object
+	Qualified      bool     // y may be of several types, so the type has to be named
+	Sources        []Source // what a tuple can name there
+	Needs          int      // Kids are all needed, this many; 0 when any one is enough
+	Except         string
+	Again          bool // it is already on the way here: "and so on up"
+	Above          bool // it was opened out before: "as above"
+	Kids           []Step
+}
+
+// RelationRef names a relation of a type.
+type RelationRef struct{ Type, Relation string }
+
+func (r RelationRef) key() string { return r.Type + "#" + r.Relation }
+
+// Explanation is what leads to one relation.
+type Explanation struct {
+	Type, Relation string
+	Weight         int
+	Recursive      bool
+	Cause          string   // the nearest relation on a circle, "team#member"; "" without one
+	Sources        []Source // what a tuple can name directly
+	Steps          []Step
+	Needs          int    // the steps are all needed, this many
+	Never          []Step // what "but not" takes away
+	UsedBy         []RelationRef
+}
+
+// explainer follows the rules of a model.
+type explainer struct {
+	types         map[string]openfga.TypeDefinition
+	onWay, opened map[string]bool // relations, by key, of the tree being built
+}
+
+func (g Graph) explainer() explainer {
+	x := explainer{types: map[string]openfga.TypeDefinition{}, onWay: map[string]bool{}, opened: map[string]bool{}}
+	if g.src != nil {
+		for _, td := range g.src.TypeDefinitions {
+			x.types[td.Type] = td
+		}
+	}
+	return x
+}
+
+func (x explainer) has(r RelationRef) bool {
+	_, ok := x.types[r.Type].Relations[r.Relation]
+	return ok
+}
+
+// refs is what a tuple on r can name.
+func (x explainer) refs(r RelationRef) []openfga.RelationReference {
+	if meta := x.types[r.Type].Metadata; meta != nil {
+		return meta.Relations[r.Relation].DirectlyRelatedUserTypes
+	}
+	return nil
+}
+
+// parents is the types the tupleset of an "x from y" can name, each once.
+func (x explainer) parents(tupleset RelationRef) []string {
+	var types []string
+	for _, ref := range x.refs(tupleset) {
+		if !slices.Contains(types, ref.Type) {
+			types = append(types, ref.Type)
+		}
+	}
+	return types
+}
+
+// Explain says what leads to typ#relation, false when the model has no such
+// relation. Each relation on the way is opened out once.
+func (g Graph) Explain(typ, relation string) (Explanation, bool) {
+	x, root := g.explainer(), RelationRef{typ, relation}
+	if !x.has(root) {
+		return Explanation{}, false
+	}
+	e := Explanation{Type: typ, Relation: relation, Cause: x.cause(root), UsedBy: x.usedBy(root)}
+	for _, t := range g.Types {
+		for _, r := range t.Relations {
+			if t.Name == typ && r.Name == relation {
+				e.Weight, e.Recursive = r.Weight, r.Recursive
+			}
+		}
+	}
+	x.onWay[root.key()], x.opened[root.key()] = true, true
+	var never []openfga.Userset
+	e.Sources, e.Steps, e.Needs, never = x.comesFrom(root)
+	for _, rule := range never {
+		e.Never = append(e.Never, x.ways(root, rule, false, nil)...)
+	}
+	return e, true
+}
+
+// comesFrom is the tree of one relation: what a tuple can name on it, the steps
+// to it, how many of them are needed, and what it always takes away.
+func (x explainer) comesFrom(r RelationRef) (sources []Source, steps []Step, needs int, never []openfga.Userset) {
+	ways := x.ways(r, x.types[r.Type].Relations[r.Relation], true, &never)
+	if len(ways) == 1 && ways[0].Relation == "" && ways[0].Needs > 0 {
+		return nil, ways[0].Kids, ways[0].Needs, never
+	}
+	for _, s := range ways {
+		if s.Relation == "" && s.Kids == nil && s.Except == "" {
+			sources = append(sources, s.Sources...)
+		} else {
+			steps = append(steps, s)
+		}
+	}
+	return sources, steps, 0, never
+}
+
+// ways lists the steps of a rule of r, any one of which is enough. always is
+// true while the rule holds for the whole of r: what is taken away there is
+// added to never, and elsewhere it is said on the step.
+func (x explainer) ways(r RelationRef, rule openfga.Userset, always bool, never *[]openfga.Userset) []Step {
+	switch {
+	case rule.This != nil:
+		var sources []Source
+		for _, ref := range x.refs(r) {
+			sources = append(sources, Source{Type: ref.Type, Relation: ref.Relation, Everyone: ref.Wildcard != nil, Condition: ref.Condition})
+		}
+		return []Step{{Sources: sources}}
+	case rule.ComputedUserset != nil:
+		return []Step{x.step(RelationRef{r.Type, rule.ComputedUserset.Relation})}
+	case rule.TupleToUserset != nil:
+		from := rule.TupleToUserset.Tupleset.Relation
+		parents := x.parents(RelationRef{r.Type, from})
+		var steps []Step
+		for _, parent := range parents {
+			if to := (RelationRef{parent, rule.TupleToUserset.ComputedUserset.Relation}); x.has(to) {
+				s := x.step(to)
+				s.From, s.Qualified = from, len(parents) > 1
+				steps = append(steps, s)
+			}
+		}
+		return steps
+	case rule.Union != nil:
+		var steps []Step
+		for _, child := range rule.Union.Child {
+			steps = append(steps, x.ways(r, child, always && len(rule.Union.Child) == 1, never)...)
+		}
+		return steps
+	case rule.Intersection != nil:
+		group := Step{}
+		for _, child := range rule.Intersection.Child {
+			switch ways := x.ways(r, child, always, never); {
+			case len(ways) != 1:
+				group.Kids = append(group.Kids, Step{Kids: ways})
+			case ways[0].Relation == "" && ways[0].Needs > 0 && ways[0].Except == "":
+				group.Kids = append(group.Kids, ways[0].Kids...) // an "and" in an "and"
+			default:
+				group.Kids = append(group.Kids, ways[0])
+			}
+		}
+		group.Needs = len(group.Kids)
+		return []Step{group}
+	case rule.Difference != nil:
+		steps := x.ways(r, rule.Difference.Base, always, never)
+		if always {
+			*never = append(*never, rule.Difference.Subtract)
+			return steps
+		}
+		if len(steps) != 1 {
+			steps = []Step{{Kids: steps}}
+		}
+		steps[0].Except = orText(steps[0].Except, ruleText(rule.Difference.Subtract, x.refs(r), false))
+		return steps
+	}
+	return nil
+}
+
+func orText(a, b string) string {
+	if a == "" || b == "" {
+		return a + b
+	}
+	return a + " or " + b
+}
+
+// step leads through r, and opens it out the first time.
+func (x explainer) step(r RelationRef) Step {
+	s := Step{Type: r.Type, Relation: r.Relation}
+	switch key := r.key(); {
+	case x.onWay[key]:
+		s.Again = true
+	case x.opened[key]:
+		s.Above = true
+	default:
+		x.onWay[key], x.opened[key] = true, true
+		var never []openfga.Userset
+		s.Sources, s.Kids, s.Needs, never = x.comesFrom(r)
+		s.Except = exceptText(never, x.refs(r))
+		x.onWay[key] = false
+	}
+	return s
+}
+
+// links calls relation for every relation the rule of r names, and typ, when
+// given, for every type a tuple on it can name. taken includes what "but not"
+// takes away.
+func (x explainer) links(r RelationRef, taken bool, relation func(RelationRef), typ func(string)) {
+	var walk func(rule openfga.Userset)
+	walk = func(rule openfga.Userset) {
+		if rule.This != nil {
+			for _, ref := range x.refs(r) {
+				if typ != nil {
+					typ(ref.Type)
+				}
+				if ref.Relation != "" {
+					relation(RelationRef{ref.Type, ref.Relation})
+				}
+			}
+		}
+		if cu := rule.ComputedUserset; cu != nil {
+			relation(RelationRef{r.Type, cu.Relation})
+		}
+		if ttu := rule.TupleToUserset; ttu != nil {
+			from := RelationRef{r.Type, ttu.Tupleset.Relation}
+			relation(from)
+			for _, parent := range x.parents(from) {
+				if to := (RelationRef{parent, ttu.ComputedUserset.Relation}); x.has(to) {
+					relation(to)
+				}
+			}
+		}
+		for _, set := range []*openfga.Usersets{rule.Union, rule.Intersection} {
+			if set != nil {
+				for _, child := range set.Child {
+					walk(child)
+				}
+			}
+		}
+		if diff := rule.Difference; diff != nil {
+			walk(diff.Base)
+			if taken {
+				walk(diff.Subtract)
+			}
+		}
+	}
+	walk(x.types[r.Type].Relations[r.Relation])
+}
+
+// reached is from and every relation it leads to, the nearest first.
+func (x explainer) reached(from []RelationRef, taken bool) []RelationRef {
+	seen := map[RelationRef]bool{}
+	var all []RelationRef
+	add := func(r RelationRef) {
+		if !seen[r] {
+			seen[r] = true
+			all = append(all, r)
+		}
+	}
+	for _, r := range from {
+		add(r)
+	}
+	for i := 0; i < len(all); i++ {
+		x.links(all[i], taken, add, nil)
+	}
+	return all
+}
+
+// cause is the nearest relation r leads to, itself first, that leads back to
+// itself: why the cost of r grows with the data.
+func (x explainer) cause(r RelationRef) string {
+	for _, near := range x.reached([]RelationRef{r}, true) {
+		var next []RelationRef
+		x.links(near, true, func(n RelationRef) { next = append(next, n) }, nil)
+		if slices.Contains(x.reached(next, true), near) {
+			return near.key()
+		}
+	}
+	return ""
+}
+
+// usedBy lists the relations whose rule names r, by type and name.
+func (x explainer) usedBy(r RelationRef) []RelationRef {
+	var by []RelationRef
+	for typ, td := range x.types {
+		for name := range td.Relations {
+			user, names := RelationRef{typ, name}, false
+			x.links(user, true, func(n RelationRef) { names = names || n == r }, nil)
+			if names && user != r {
+				by = append(by, user)
+			}
+		}
+	}
+	slices.SortFunc(by, func(a, b RelationRef) int {
+		return cmp.Or(compareNames(a.Type, b.Type), compareNames(a.Relation, b.Relation))
+	})
+	return by
+}
+
+// Path lists what leads to a relation as "type" and "type#relation", itself
+// included, without what "but not" takes away. A type is in it when a tuple on
+// the way can name it.
+func (g Graph) Path(typ, relation string) map[string]bool {
+	x, root := g.explainer(), RelationRef{typ, relation}
+	path := map[string]bool{}
+	if !x.has(root) {
+		return path
+	}
+	for _, r := range x.reached([]RelationRef{root}, false) {
+		path[r.key()] = true
+		x.links(r, false, func(RelationRef) {}, func(t string) { path[t] = true })
+	}
+	return path
 }
