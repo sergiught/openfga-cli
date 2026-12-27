@@ -41,6 +41,13 @@ func (m Model) noneLine(w int) string {
 		article, _, _ := strings.Cut(asRelation(relation), relation)
 		line = who + say(" would be "+article) + viz.Fg(style.TupleRelation, safeText(relation)) +
 			say(", but "+takerName(n.Children[1])+" takes that away.")
+	case n.Op == fga.ResExclusion && len(n.Children) == 2 && n.Children[1].Granted && inSomeBranch(n.Children[0], user):
+		// The first side lists the user, but a condition may stand in the way.
+		taker := takerName(n.Children[1])
+		if taker == theRule {
+			taker = upperFirst(taker)
+		}
+		line = say(taker+" keeps ") + viz.Fg(style.TupleRelation, safeText(relation)) + say(" from ") + who + say(".")
 	case inSomeBranch(n, user):
 		line = say("None of these branches gives ") + who + " " +
 			viz.Fg(style.TupleRelation, safeText(relation)) + say(".")
@@ -48,8 +55,11 @@ func (m Model) noneLine(w int) string {
 	return ansi.Truncate(line, max(w, 0), "…")
 }
 
+// theRule stands for a side of a rule that has no short name.
+const theRule = "the rule"
+
 // takerName is the name of the side a "but not" takes away with, as the model
-// writes it, or "the rule" where it has no short one.
+// writes it, or theRule where it has no short one.
 func takerName(n *fga.ResNode) string {
 	if _, rel, ok := strings.Cut(n.Computed, "#"); ok {
 		return safeText(rel)
@@ -58,14 +68,14 @@ func takerName(n *fga.ResNode) string {
 		_, rel, _ := strings.Cut(n.TTUTo[0], "#")
 		return safeText(rel + " from " + tupleset)
 	}
-	return "the rule"
+	return theRule
 }
 
 // inSomeBranch reports whether some part of the tree holds user or lists them,
 // which a failing condition or the other side of an "and" can leave them in.
 func inSomeBranch(n *fga.ResNode, user string) bool {
 	return n.Granted ||
-		slices.ContainsFunc(n.Users, func(entry string) bool { return entry == user || isWildcardFor(entry, user) }) ||
+		slices.ContainsFunc(n.Users, func(entry string) bool { return fga.Names(entry, user) }) ||
 		slices.ContainsFunc(n.Children, func(c *fga.ResNode) bool { return inSomeBranch(c, user) })
 }
 

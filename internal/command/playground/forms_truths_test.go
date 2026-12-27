@@ -124,6 +124,8 @@ func TestAPickerSaysWhatEnterDoesUnderAFilter(t *testing.T) {
 		m.section, m.focus = c.sec, shell.FocusPanel
 		m.history = []histEntry{{mode: "check", vals: [3]string{"user:anne", "viewer", "document:roadmap"}}}
 		m = fieldType(t, press(t, press(t, m, c.open), "/"), "zzzz")
+		require.True(t, m.filterTyping(), c.name)
+		assert.Contains(t, footer(m), "esc cancel", c.name)
 		assert.NotContains(t, footer(m), "↵", "%s: no row, nothing for enter to take", c.name)
 	}
 }

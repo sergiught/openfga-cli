@@ -75,3 +75,17 @@ func TestAParentLinkAddedToTheQuestionDoesNotSayEveryoneHasIt(t *testing.T) {
 	wantSaid(t, m, "With the tuples you added, user:* owner folder:f counts for every user.", "Everyone has this")
 	wantBoxes(t, m, "user:*", "folder:f", "document:1")
 }
+
+// The public tuple is stored here, but only the added userset leads to it.
+func TestAUsersetAddedToTheQuestionDoesNotSayEveryoneHasIt(t *testing.T) {
+	m := askedWithAdded(t, [3]string{"user:anne", "viewer", "document:1"}, map[string]map[string]any{
+		"document:1#viewer": {"name": "document:1#viewer", "union": map[string]any{"nodes": []any{
+			usersNode("document:1#viewer", "team:core#member"),
+			ttuNode("document:1#viewer", "document:1#parent"),
+		}}},
+		"team:core#member": usersNode("team:core#member", "user:*"),
+	}, []string{"user:* member team:core"},
+		openfga.TupleKey{User: "team:core#member", Relation: "viewer", Object: "document:1"})
+	wantSaid(t, m, "With the tuples you added, user:* member team:core counts for every user.", "Everyone has this")
+	wantBoxes(t, m, "user:*", "team:core", "document:1")
+}

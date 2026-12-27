@@ -175,8 +175,8 @@ func TestDeniedWhyOfAServerTreeSaysWhatTakesItAway(t *testing.T) {
 		want     string
 	}{
 		{"viewer", held, "user:anne would be a viewer, but banned takes that away."},
-		// A condition that may be false leaves nothing to take away.
-		{"gated", timed, "None of these branches gives user:anne gated."},
+		// A condition may be false, so nothing says anne would have it.
+		{"gated", timed, "banned keeps gated from user:anne."},
 	} {
 		m := deniedModel(t, [3]string{"user:anne", c.relation, doc}, c.tuple, banned)
 		m, _ = send(t, m, key("w"))

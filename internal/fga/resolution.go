@@ -75,13 +75,15 @@ type GrantResolver struct {
 	// Missed counts the questions Check and Link have so far left unjudged. Nil
 	// says every question gets its answer.
 	Missed func() int
-	// Tuples are those on hand, loaded or contextual. Under a "but not" they
-	// say that a direct box grants: the Check of the whole relation cannot.
+	// Tuples are those on hand, loaded or contextual. Under an "and" or a "but
+	// not" they say that a direct box grants: the Check of the whole relation
+	// cannot.
 	// Nil, as when none are read, keeps the server's answer.
 	Tuples []openfga.TupleKey
 
-	// butNot says the relation being marked has a "but not" in its rule.
-	butNot bool
+	// narrowed says the relation being marked has an "and" or a "but not" in its
+	// rule.
+	narrowed bool
 }
 
 // MarkGranted annotates each node with whether it grants `user`. Direct-user
@@ -89,7 +91,7 @@ type GrantResolver struct {
 // and tuple-to-userset leaves Check the computed relation on each parent. It
 // returns the root's grant status.
 func MarkGranted(root *ResNode, user string, r GrantResolver) bool {
-	r.butNot = hasButNot(root)
+	r.narrowed = hasNarrowing(root)
 	granted := markGranted(root, user, r, false)
 	// The tree itself may list a group within a group, when the outer one's own
 	// rule was expanded elsewhere on the way.
@@ -103,10 +105,12 @@ func MarkGranted(root *ResNode, user string, r GrantResolver) bool {
 	return granted
 }
 
-// hasButNot reports whether the rule of n's own relation has a "but not". What
+// hasNarrowing reports whether the rule of n's own relation has an "and" or a
+// "but not", so that one side of it can grant while the relation does not. What
 // a leaf expands into belongs to other relations.
-func hasButNot(n *ResNode) bool {
-	return n != nil && n.Op != ResLeaf && (n.Op == ResExclusion || slices.ContainsFunc(n.Children, hasButNot))
+func hasNarrowing(n *ResNode) bool {
+	return n != nil && n.Op != ResLeaf &&
+		(n.Op == ResExclusion || n.Op == ResIntersection || slices.ContainsFunc(n.Children, hasNarrowing))
 }
 
 // Names reports whether entry, the user of a tuple, stands for user: the user
@@ -200,9 +204,9 @@ func markGranted(root *ResNode, user string, r GrantResolver, part bool) bool {
 			root.Granted = false
 			for _, c := range root.Children {
 				// An expanded subtree resolves another relation, so part
-				// and butNot start again.
+				// and narrowed start again.
 				other := r
-				other.butNot = hasButNot(c)
+				other.narrowed = hasNarrowing(c)
 				if !markGranted(c, user, other, false) {
 					continue
 				}
@@ -442,7 +446,7 @@ func leafGrants(n *ResNode, user string, r GrantResolver, part bool) bool {
 		}
 		if slices.Contains(n.Users, entry) {
 			obj, rel, named := splitUserset(n.Name)
-			if r.butNot && named && r.given(user, rel, obj) {
+			if r.narrowed && named && r.given(user, rel, obj) {
 				n.Via = entry
 				return true
 			}

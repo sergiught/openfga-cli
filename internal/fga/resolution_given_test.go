@@ -71,3 +71,20 @@ func TestMarkGrantedReadsADirectBoxFromTheTuplesUnderAButNot(t *testing.T) {
 	MarkGranted(above, "user:anne", GrantResolver{Check: banned, CheckDirectLeaves: true, Tuples: append(editor, given)})
 	assert.False(t, above.Children[0].Granted)
 }
+
+// Nor can the check of a whole relation say which side of an "and" is missing.
+func TestMarkGrantedReadsADirectBoxFromTheTuplesUnderAnAnd(t *testing.T) {
+	const ref = "document:roadmap#viewer"
+	root := &ResNode{Name: ref, Op: ResIntersection, Children: []*ResNode{
+		{Name: ref, Users: []string{"user:anne"}},
+		{Name: ref, Computed: "document:roadmap#paid"},
+	}}
+	granted := MarkGranted(root, "user:anne", GrantResolver{
+		Check:             func(_, _, _ string) bool { return false },
+		CheckDirectLeaves: true,
+		Tuples:            []openfga.TupleKey{{User: "user:anne", Relation: "viewer", Object: "document:roadmap"}},
+	})
+	assert.False(t, granted, "the check stays denied")
+	assert.True(t, root.Children[0].Granted, "the tuple is there")
+	assert.False(t, root.Children[1].Granted, "paid is what is missing")
+}

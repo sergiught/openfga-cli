@@ -238,12 +238,6 @@ func (f *facts) link(k openfga.TupleKey) pathTruth {
 	return pathYes
 }
 
-// isWildcardFor reports whether entry is the public wildcard of user's type.
-func isWildcardFor(entry, user string) bool {
-	typ, _, ok := strings.Cut(user, ":")
-	return ok && !strings.Contains(user, "#") && entry == typ+":*"
-}
-
 // branch is one rule that would be enough on its own, and the relation of the
 // object it belongs to.
 type branch struct {
@@ -374,7 +368,7 @@ func (f *facts) conditional(user, object, relation string) (sentence string, hel
 			for _, k := range f.rows[way.object+"#"+way.relation] {
 				group, member, isGroup := strings.Cut(k.User, "#")
 				switch {
-				case (k.User == user || isWildcardFor(k.User, user)) && k.Condition != nil:
+				case fga.Names(k.User, user) && k.Condition != nil:
 					keep(way, k)
 				case isGroup && k.Condition == nil:
 					next := way
