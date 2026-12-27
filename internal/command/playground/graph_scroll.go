@@ -278,6 +278,7 @@ func graphIsSmall(g fga.Graph) bool {
 func (m *Model) initGraphState() {
 	m.graphSel, m.graphExpanded, m.graphBounds, m.graphFocusEdges = "", nil, nil, false
 	m.graphDetailOf, m.graphDetailTop, m.graphHeld, m.graphReveal = "", 0, false, graphPlace{}
+	m.graphWidened = graphPlace{}
 	m.costFrom = ""
 	if m.graphView == 1 || len(m.graph.Types) == 0 {
 		return
@@ -448,7 +449,8 @@ func (m *Model) toggleGraphCard() {
 }
 
 // redrawGraphAnchored renders the diagram again with the selected card's title
-// on the screen row it is on now.
+// on the screen row it is on now, and its whole width on show: an opened card
+// grows to the right.
 func (m *Model) redrawGraphAnchored() {
 	old, _ := m.cardBounds(m.graphSel)
 	// The screen row counts the pinned legend above the viewport.
@@ -464,6 +466,11 @@ func (m *Model) redrawGraphAnchored() {
 	m.graphVP.SetXOffset(m.graphVP.XOffset())
 	if b, ok := m.cardBounds(m.graphSel); ok {
 		m.snapGraphTo(max(0, m.graphHeaderHeight()+b.Y-row))
+		m.revealGraphColumns(b)
+	}
+	if m.graphWant != nil {
+		// Still the old picture: the width is shown when the new one lands.
+		m.graphWidened = m.graphPlace()
 	}
 }
 
