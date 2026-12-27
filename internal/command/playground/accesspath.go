@@ -47,6 +47,9 @@ type accessPath struct {
 	// and the two draw the same.
 	borrowed       bool
 	tooBig, failed bool
+	// added marks a check that was asked with tuples of its own: what it found
+	// may not be in the store.
+	added bool
 	// needs holds, by "object#relation", the rules on the way that ask for more
 	// than the chain shows. also holds the chains through the other sides of the
 	// "and" nearest the queried object.
@@ -602,7 +605,9 @@ func findPathCmd(ctx context.Context, cl *openfga.Client, storeID, modelID strin
 				return res.Allowed, nil
 			},
 		}
-		return pathFoundMsg{storeID: storeID, modelID: modelID, gen: gen, path: findPath(c, q[0], q[1], q[2], pathRequestCap)}
+		p := findPath(c, q[0], q[1], q[2], pathRequestCap)
+		p.added = len(qc.contextual) > 0
+		return pathFoundMsg{storeID: storeID, modelID: modelID, gen: gen, path: p}
 	}
 }
 
@@ -738,6 +743,8 @@ func pathWords(p accessPath, q [3]string) string {
 			add(&whole, tuple+" counts for every user, but a condition on the way has to hold.")
 		case len(p.needs) > 0: // not everyone passes the rest of the rule
 			add(&whole, tuple+" counts for every user.")
+		case p.added: // nobody asking without those tuples has it
+			add(&whole, "With the tuples you added, "+tuple+" counts for every user.")
 		default:
 			add(&whole, "Everyone has this: "+tuple+".")
 		}

@@ -497,6 +497,12 @@ func (s *pathStub) client(t *testing.T) *openfga.Client {
 	return cl
 }
 
+// withAdded is p as found by a check asked with tuples of its own.
+func withAdded(p accessPath) accessPath {
+	p.added = true
+	return p
+}
+
 // A contextual tuple for the question itself answers without a request; the
 // other requests carry the question's context and contextual tuples.
 func TestPathUsesAContextualTuple(t *testing.T) {
@@ -509,14 +515,14 @@ func TestPathUsesAContextualTuple(t *testing.T) {
 	}
 	model := dslGraph(t, groupModel)
 	msg := findPathCmd(t.Context(), cl, "s", "m", model, q, qc, 7)().(pathFoundMsg)
-	wantPath(t, msg.path, nodes(at("user:anne"), at("document:1", "viewer")))
+	wantPath(t, msg.path, withAdded(nodes(at("user:anne"), at("document:1", "viewer"))))
 	if len(s.bodies) != 0 || msg.gen != 7 || msg.storeID != "s" || msg.modelID != "m" {
 		t.Errorf("requests %q, msg %+v", s.bodies, msg)
 	}
 
 	qc.contextual = []openfga.TupleKey{{User: "user:anne", Relation: "member", Object: "team:eng"}}
 	msg = findPathCmd(t.Context(), cl, "s", "m", model, q, qc, 8)().(pathFoundMsg)
-	wantPath(t, msg.path, nodes(at("user:anne"), at("team:eng", "member"), at("document:1", "viewer")))
+	wantPath(t, msg.path, withAdded(nodes(at("user:anne"), at("team:eng", "member"), at("document:1", "viewer"))))
 	for _, b := range s.bodies {
 		if !strings.Contains(b, "/read ") && !strings.Contains(b, "contextual_tuples") {
 			t.Errorf("request without the contextual tuples: %s", b)
