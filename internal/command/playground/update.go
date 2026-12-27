@@ -1425,6 +1425,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd := m.clock.Play(testRevealID, min(time.Duration(len(m.wb.results))*testReveal, testRevealMax))
 		m.snapReveal()
 		m.selectNewTest()
+		if m.wb.selectFailed {
+			m.wb.selectFailed = false
+			m.selectFirstFailed()
+		}
 		if msg.gen == m.wb.coverageGen {
 			m.wb.showCoverage, m.wb.verbose, m.wb.covScroll = m.wb.coverage != nil, false, 0
 			if m.wb.coverage == nil {
@@ -2096,6 +2100,10 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 		return m.openSection(to)
 	case "enter", "right", "l":
 		m.focus = shell.FocusPanel
+		// The button shows enter, so enter presses it from here too.
+		if key == "enter" && m.section == secTestResults && folderTestsOffered(m) {
+			return m.openFolderTests()
+		}
 		return m.descendSection()
 	case "n", "a", "e", "d", "f", "F", "A":
 		// Empty-state call-to-action keys ("press a to create one") are panel

@@ -382,7 +382,12 @@ func TestEverySectionOfAStoreWithoutAModelSaysTheNextStep(t *testing.T) {
 					return
 				}
 				body := spoken(m.sectionBody())
-				if !strings.Contains(body, noModelSaid) {
+				// A test file brings its own model, so Tests names its own step.
+				want := noModelSaid
+				if sec == secTestResults {
+					want = "ofga model test init"
+				}
+				if !strings.Contains(body, want) {
 					t.Errorf("body: %s", body)
 				}
 			})
