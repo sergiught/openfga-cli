@@ -244,6 +244,7 @@ func TestPasteBehindTheHelpIsDropped(t *testing.T) {
 	if _, ok := h.topOf(paneRules).(*triggerForm); !ok {
 		t.Fatalf("top is %T", h.topOf(paneRules))
 	}
+	h.press("shift+tab") // to Rule name
 	before := h.w.doc.Rules[0].Name
 	h.w.help = true
 	h.send(tea.PasteMsg{Content: "pasted"})

@@ -99,6 +99,9 @@ type closedMsg struct{ result any }
 type Jump struct {
 	Rule    int
 	Section string
+	// Field is the part of the section at fault, where the editor has a field
+	// of its own for it; "" when unknown.
+	Field string
 }
 
 // RuleAdded is what a rule fork closes with: the index of the first rule it
@@ -141,7 +144,11 @@ func (s *Session) withFindings(ps []mapping.Problem) []mapping.Problem {
 	for _, f := range s.Findings {
 		told := slices.ContainsFunc(ps, func(p mapping.Problem) bool { return p.Rule == f.Rule && p.Section == f.Section })
 		if f.Rule >= 0 && !told {
-			out = append(out, mapping.Problem{Rule: f.Rule, Section: f.Section, Message: f.Message})
+			msg := f.Message
+			if say, _, _, ok := expressionFault(msg); ok {
+				msg = say
+			}
+			out = append(out, mapping.Problem{Rule: f.Rule, Section: f.Section, Message: msg})
 		}
 	}
 	return out

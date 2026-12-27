@@ -679,7 +679,7 @@ var formCases = map[string]struct {
 	label string // of the field to click
 	want  int
 }{
-	"trigger":  {paneRules, func(h *wsHarness) { openPart(h, 0) }, "When (expression)", 1},
+	"trigger":  {paneRules, func(h *wsHarness) { openPart(h, 0); h.press("shift+tab") }, "When (expression)", 1},
 	"variable": {paneRules, func(h *wsHarness) { openPart(h, 2); h.press("a") }, "Expression", 1},
 	"iterator": {paneRules, func(h *wsHarness) { openPart(h, 3); h.press("down", "enter") }, "Source (expression)", 0},
 	"filter":   {paneRules, func(h *wsHarness) { openPart(h, 4); h.press("a") }, "Object", 2},

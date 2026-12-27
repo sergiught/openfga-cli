@@ -141,8 +141,7 @@ func TestRuleHubSummariesReflectEverySection(t *testing.T) {
 // A child's edit shows on the spoke when the child closes.
 func TestTheRowsFollowAChildsEdit(t *testing.T) {
 	h := newHarness(t, freshRule(), nil, openSpoke)
-	h.press("enter")
-	h.press("tab")
+	h.press("enter") // the form of an existing rule opens in When
 	h.typeText("true")
 	h.press("esc")
 	if got := rowDesc(t, topAs[*ruleSpoke](t, h), "Trigger"); got != "true" {

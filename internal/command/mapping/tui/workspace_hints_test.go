@@ -132,6 +132,7 @@ func TestEscClearsAppliedFilterInDeeperLists(t *testing.T) {
 func TestNewLineHintOnlyOnMultiLineField(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.press("enter", "enter") // trigger form: Rule name (line), When (area)
+	h.press("shift+tab")      // an existing rule opens in When
 	f := topAsWs[*triggerForm](t, h)
 	if f.form.FocusedIndex() != 0 {
 		t.Fatalf("fixture: focus %d", f.form.FocusedIndex())
