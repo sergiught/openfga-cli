@@ -90,6 +90,10 @@ func (m Model) queryLayout() (body string, formTop int) {
 	for i, name := range queryModes {
 		segs[i] = hit.Mark("do:mode:"+strconv.Itoa(i), widget.Tab(name, i == m.qmode))
 	}
+	onModes := m.onButton(modeRow)
+	if onModes {
+		segs[m.qmode] = hit.Mark("do:mode:"+strconv.Itoa(m.qmode), onModeRow(queryModes[m.qmode]))
+	}
 	w, h := m.sh.MainSize()
 	if m.wideQuery() {
 		return strings.Join(segs, "") + "\n\n" + m.sentenceView(w, h-2), 2
@@ -100,8 +104,12 @@ func (m Model) queryLayout() (body string, formTop int) {
 		// modes sit either side (tab / shift+tab outside the fields, or a click
 		// on a cue).
 		cue := style.Faint
-		strip = hit.Mark("do:mode:prev", cue.Render(icons.ASCII("‹"))) + segs[m.qmode] +
-			hit.Mark("do:mode:next", cue.Render(icons.ASCII("›")))
+		prev, next := icons.ASCII("‹"), icons.ASCII("›")
+		if onModes {
+			prev, next = " ", " " // the tab itself has them then
+		}
+		strip = hit.Mark("do:mode:prev", cue.Render(prev)) + segs[m.qmode] +
+			hit.Mark("do:mode:next", cue.Render(next))
 	}
 	m.qform.SetSentence(nil, nil)
 	// The form's natural height, to tell whether everything fits at once.
@@ -124,16 +132,18 @@ func (m Model) queryLayout() (body string, formTop int) {
 	}
 	gap := m.queryFormGap()
 	formRows, collapse := nat, false
+	// On the modes the fields are one key away, so they stay as while typing.
+	typing := m.editing || onModes
 	// While typing, the blank row under the tabs stays whatever the answer
 	// does, so the form does not move under the caret.
 	blank := nat+1 <= rem
 	free := rem
-	if m.editing && blank {
+	if typing && blank {
 		free--
 	}
 	switch {
 	case answer > 0 && nat+gap+answer <= free:
-	case !m.editing:
+	case !typing:
 		// The answer takes the pane from fields that would cut it.
 		collapse = answer > 0 || nat > rem
 	case answer > 0:
@@ -160,7 +170,7 @@ func (m Model) queryLayout() (body string, formTop int) {
 	} else {
 		formTop = 2
 		// The blank row under the tabs is for when everything has room.
-		if !blank || !m.editing && answer > 0 && nat+1+gap+answer > rem {
+		if !blank || !typing && answer > 0 && nat+1+gap+answer > rem {
 			formTop = 1
 		} else {
 			rows = append(rows, "")
@@ -354,6 +364,7 @@ func queryActions() []action {
 		formRows("letters", "no command, or backspace: types; after an answer, a new question"),
 		formRows("tab / shift+tab", "move through fields and buttons (tab takes a completion)"),
 		formRows("↑ ↓", "move between fields while editing; ↓ goes to shown Try questions"),
+		formRows("↑", "while editing, on the first field: the modes, where ←→ change them"),
 		formRows("ctrl+u", "empty the field, while editing"),
 		{help: [2]string{"↑↓ pgup/pgdn home/end", "scroll a long answer or the recent queries (pgup/pgdn while editing too)"}, when: func(m Model) bool { return queryForm(m) && m.answers != nil && m.answers.scrolls }},
 		{help: [2]string{"→ ctrl+n/p", "accept / cycle suggested type or relation (end of text)"}, when: func(m Model) bool { return queryForm(m) && len(m.graph.Types) > 0 }},
@@ -473,10 +484,14 @@ func openAnswerRequest(m Model) (tea.Model, tea.Cmd) {
 	}
 	m.editing = false
 	m.qform.Blur()
+	back := &queryBack{from: m.checkedFrom, walk: m.walk}
 	nm, cmd := inSection(m, secAPILogs, "")
 	m, ok := nm.(Model)
 	if !ok {
 		return nm, cmd
+	}
+	if m.section == secAPILogs {
+		m.queryBack = back
 	}
 	m.apiLogFilter, m.apiLogFiltering, m.apiLogShut = "", false, false
 	m.selectAPILog(slices.Index(apiLogIDs(m.apiLogEntries()), all[i].ID))
@@ -522,9 +537,12 @@ func queriesKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	}
 	switch key {
 	case "i", "enter":
-		// To the field a refusal is about, else the one last used.
+		// To the field a refusal is about, after an answer the one that is
+		// changed next, else the one last used.
 		if r := m.result; r.ofField && m.resultShown() && r.field < len(m.qform.Values()) {
 			m.qform.FocusIndex(r.field)
+		} else if m.answerShown() {
+			m.focusAsked()
 		}
 		// Hoisted: enterQueryEdit mutates m through a pointer (editing, and
 		// status on the no-store path), and Go leaves a plain read of m

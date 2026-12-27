@@ -515,6 +515,12 @@ func (m Model) handleQueryForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if nm, cmd, ok := m.buttonsKey(msg); ok {
 		return nm, cmd
 	}
+	// Up from the first field goes on to the modes.
+	if msg.String() == "up" && m.qform.FocusedIndex() == 0 {
+		m.leaveFields()
+		m.qbtn = modeRow
+		return m, nil
+	}
 	// Down from the last field goes on into the list under it.
 	if msg.String() == "down" && m.onLastField() && m.listShown() {
 		if i, ok := m.firstDrawn(); ok {
@@ -642,6 +648,7 @@ func (m Model) advanceQueryForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	at, before := m.fieldErrorAt()
 	held := m.qform.Values()
 	cmd := m.qform.Update(msg)
+	m.unjoin()
 	m.noteEdits(held)
 	if follow, rebuilt := m.syncQueryForm(at, before); rebuilt {
 		return m, follow

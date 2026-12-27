@@ -144,6 +144,11 @@ func (m Model) buttonsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		m.qform.Blur()
 		return m, nil, true
 	}
+	if m.qbtn == modeRow {
+		if nm, cmd, ok := m.modeRowKey(key); ok {
+			return nm, cmd, true
+		}
+	}
 	switch key {
 	case "tab", "shift+tab", "left", "right":
 		if key == "left" {
@@ -180,7 +185,7 @@ func (m Model) buttonsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 // leaveHiddenButton frees the keys when the screen, at its new size, no longer
 // draws the focused button.
 func (m *Model) leaveHiddenButton() {
-	if m.qbtn == "" || m.section != secQuery {
+	if m.qbtn == "" || m.qbtn == modeRow || m.section != secQuery {
 		return
 	}
 	m.viewString() // the draw says which buttons there are

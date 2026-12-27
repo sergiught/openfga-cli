@@ -1967,6 +1967,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 	// is section-specific logic. The query resolution view is a sub-mode, so Esc
 	// closes it first (layered).
 	if key == "esc" {
+		// Before the panel: on a narrow window ctrl+o itself opened it.
+		if m.requestShown() {
+			return m.backToAnswer()
+		}
 		// A focused panel gives the keys back first, and the panel over the
 		// list of a narrow window closes.
 		if m.panelFocused() {
@@ -2211,7 +2215,7 @@ func (m Model) gotoSection(to section) (tea.Model, tea.Cmd) {
 	// up would paint it over a focused, invisible form.
 	m.showRes = false
 	m.resFromAssert, m.resTyped, m.tryAt, m.checkedFrom = false, false, 0, secProfiles
-	m.walk = nil
+	m.walk, m.queryBack = nil, nil
 	m.qbtn = ""
 	if to != secModel {
 		m.stopOptimizer()

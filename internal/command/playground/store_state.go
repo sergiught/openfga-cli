@@ -175,7 +175,9 @@ type storeState struct {
 	tryAt int
 	// checkedFrom is the section whose c asked the question, so esc goes back to
 	// it, and secProfiles, which has no such c, with none.
-	checkedFrom    section
+	checkedFrom section
+	// queryBack is set while API Logs shows the request of an answer.
+	queryBack      *queryBack
 	walk           *walkBack // the list the check on screen was asked from, if it was
 	assertExplain  bool
 	resCut         bool   // not every branch of resTree was checked

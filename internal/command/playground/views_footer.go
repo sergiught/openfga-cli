@@ -101,6 +101,8 @@ func (m Model) statusKeys() []string {
 		return []string{"↑↓ choose", "↵ ask", "esc done"}
 	case m.section == secQuery && m.tryAt > 0 && len(m.tryQuestions()) > 0 && m.focus == shell.FocusPanel:
 		return []string{"↑↓ choose", "↵ ask", "? help"}
+	case m.section == secQuery && m.onButton(modeRow) && !m.showRes:
+		return []string{"←→ mode", "↵ edit", "esc done", "1–9 sections"}
 	case m.section == secQuery && m.focus == shell.FocusPanel && m.qbtn != "" && !m.showRes:
 		return []string{"↵ press", "tab next", "esc done", "1–9 sections"}
 	case m.section == secQuery && m.editing:
@@ -111,6 +113,10 @@ func (m Model) statusKeys() []string {
 		tab := "tab next field"
 		if m.qform.HasGhost() {
 			tab = "tab complete"
+		}
+		// The letters are text in a field, so up is the way to the modes.
+		if m.caretDrawn() {
+			keys = append(keys, "↑ mode")
 		}
 		keys = append(keys, tab)
 		if m.onLastField() && m.listShown() {
@@ -128,10 +134,10 @@ func (m Model) statusKeys() []string {
 		}
 		if m.caretDrawn() && m.untouched() {
 			// A narrow row drops hints from its end, and the digits are worth
-			// more there than tab.
+			// more there than the way to the modes or tab.
 			at := len(keys)
 			if m.width < 80 {
-				at--
+				at = 1
 			}
 			keys = append(slices.Insert(keys, at, "1–9 sections"), "? help")
 		}
@@ -234,6 +240,9 @@ func (m Model) restKeys() []string {
 			keys[i] = "↵ open"
 		}
 		return keys
+	case m.requestShown():
+		keys := slices.DeleteFunc(m.actionHints(), func(h string) bool { return strings.HasPrefix(h, "esc ") })
+		return append(keys, "esc back")
 	case m.detailShown():
 		return append(m.actionHints(), "esc list")
 	case m.panelFocused():

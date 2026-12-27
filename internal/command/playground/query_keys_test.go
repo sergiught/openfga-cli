@@ -240,9 +240,11 @@ func TestAnUnsendableQuestionKeepsTheFields(t *testing.T) {
 func TestEnterReturnsToTheFieldLastUsed(t *testing.T) {
 	m := checkAnswer(runCheck(t), true, nil)
 	m, _ = pressCmd(m, "enter")
-	if m.qform.FocusedIndex() != 2 || !hasCursor(m.qform.View()) {
-		t.Fatalf("after a run: field = %d", m.qform.FocusedIndex())
+	if m.qform.FocusedIndex() != 0 || !hasCursor(m.qform.View()) {
+		t.Fatalf("after an answer: field = %d, want User", m.qform.FocusedIndex())
 	}
+	m.hasResult = false // with no answer on screen, the field last used it is
+	m.qform.FocusIndex(2)
 	m, _ = pressCmd(m, "up")
 	m, _ = pressCmd(m, "esc")
 	m, _ = pressCmd(m, "i")
