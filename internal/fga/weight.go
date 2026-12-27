@@ -92,6 +92,10 @@ func (r Relation) heatGlyph() (rune, color.Color) {
 	return bucketGlyph(b), bucketColor(b)
 }
 
+// CostMark is the mark a card puts before the relation and its colour, for
+// views drawn outside this package.
+func (r Relation) CostMark() (rune, color.Color) { return r.heatGlyph() }
+
 // weightLegend labels the heat colors; shared by the tree and diagram headers so
 // the two views describe the same buckets.
 func weightLegend() string {
