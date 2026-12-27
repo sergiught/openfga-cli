@@ -362,9 +362,9 @@ func (m Model) dialogContent() (string, string) {
 			inner = m.loadingLine("loading models…", w)
 		}
 		// As tall as all the models need, filtered or not, so the box does not
-		// move while a filter is typed: the filter's row, then three per model.
+		// move while a filter is typed: the filter's row, then two per model.
 		if n := len(m.modelsList.Model.Items()); n > 0 {
-			inner = clipRows(inner, 1+3*n)
+			inner = clipRows(inner, 1+2*n)
 		}
 		title := "Switch model"
 		if m.modelsCapped && len(m.models) > 0 {

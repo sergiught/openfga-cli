@@ -206,7 +206,7 @@ func (c *storeList) isDialog() {}
 func (c *storeList) View(width, height int) string {
 	// No taller than its rows: a few stores do not need the whole screen.
 	_, rows := c.list.Counts()
-	c.list.SetSize(width, min(height, 3*rows))
+	c.list.SetSize(width, min(height, 2*rows))
 	return c.list.View()
 }
 

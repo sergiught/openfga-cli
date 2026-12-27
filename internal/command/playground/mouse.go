@@ -243,6 +243,7 @@ func (m Model) pressOutside() (tea.Model, tea.Cmd) {
 		m.formNote = true
 		return m, nil
 	}
+	m.dropPickerFilter()
 	return m.sendKey("esc")
 }
 

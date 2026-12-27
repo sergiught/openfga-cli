@@ -202,8 +202,8 @@ func TestHistoryPickerRerunsTheRowShown(t *testing.T) {
 }
 
 // TestHistoryPickerReopensUnfiltered pins that a filter does not outlive the
-// picker: handleHistoryPicker takes esc before the list sees it, so the list
-// never cancels its own filter and the next open would show a narrowed subset
+// picker: handleHistoryPicker takes esc before the list sees it, so it must
+// take the filter off itself, or the next open would show a narrowed subset
 // with no visible filter prompt to explain it.
 func TestHistoryPickerReopensUnfiltered(t *testing.T) {
 	tm := queryModelWithHistory()
@@ -216,6 +216,7 @@ func TestHistoryPickerReopensUnfiltered(t *testing.T) {
 	if got := len(tm.(Model).historyList.Model.VisibleItems()); got != 1 {
 		t.Fatalf("precondition: filtering \"bob\" should narrow to 1 row, got %d", got)
 	}
+	tm = pump(t, tm, key("esc")) // clears the filter
 	tm = pump(t, tm, key("esc"))
 	if tm.(Model).historyPicking {
 		t.Fatal("precondition: esc should have closed the picker")

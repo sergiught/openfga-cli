@@ -7,6 +7,7 @@ import (
 
 	lipgloss "charm.land/lipgloss/v2"
 
+	"github.com/sergiught/openfga-cli/internal/ui/list"
 	shell "github.com/sergiught/openfga-cli/internal/ui/shell"
 	"github.com/sergiught/openfga-cli/internal/ui/vimedit"
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
@@ -92,9 +93,9 @@ func (m Model) statusKeys() []string {
 		if text, _ := m.copyText(); text != "" {
 			keys = append(keys, "y copy")
 		}
-		return append(keys, "esc cancel")
+		return append(keys, pickerEsc(m.modelsList))
 	case m.section == secQuery && m.historyPicking:
-		return []string{"↑↓ choose", "/ filter", "↵ rerun", "esc cancel"}
+		return []string{"↑↓ choose", "/ filter", "↵ rerun", pickerEsc(m.historyList)}
 	case m.section == secQuery && m.tryAt > 0 && len(m.tryQuestions()) > 0 && m.editing:
 		return []string{"↑↓ choose", "↵ ask", "esc done"}
 	case m.section == secQuery && m.tryAt > 0 && len(m.tryQuestions()) > 0 && m.focus == shell.FocusPanel:
@@ -161,6 +162,14 @@ func (m Model) statusKeys() []string {
 		return slices.Insert(rest, min(at, len(rest)), writeKeyHint)
 	}
 	return m.sectionKeys()
+}
+
+// pickerEsc names what esc does in a picker: it takes a filter off first.
+func pickerEsc(l *list.List) string {
+	if l.FilterApplied() {
+		return "esc clear filter"
+	}
+	return "esc cancel"
 }
 
 // formHints are the keys of the open form, those of the focused field included.
