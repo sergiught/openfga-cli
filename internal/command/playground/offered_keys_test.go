@@ -164,11 +164,11 @@ func TestAcceptOnlyOnARewrite(t *testing.T) {
 }
 
 // A type with no relations has nothing to expand.
-func TestExpandOnlyWithRelations(t *testing.T) {
+func TestOpenOnlyWithRelations(t *testing.T) {
 	m := sectionWith(t, secModel, 150, 42)
 	for typ, want := range map[string]bool{"user": false, "doc": true} {
 		m.graphSel = typ
-		assert.Equal(t, want, slices.Contains(labels(m), "expand") || slices.Contains(labels(m), "collapse"), typ)
+		assert.Equal(t, want, slices.Contains(labels(m), "open"), typ)
 	}
 }
 

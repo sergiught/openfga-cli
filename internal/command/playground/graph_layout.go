@@ -72,7 +72,11 @@ type graphLaidMsg struct {
 // staleGraph starts the model pane afresh; showGraph lays it out once the
 // Model section shows it.
 func (m *Model) staleGraph() {
+	typ := m.graphSel
 	m.initGraphState()
+	if m.rel.open {
+		m.keepRelation(typ)
+	}
 	m.graphStale = true
 	m.graphVP.SetContent(m.renderGraph())
 	m.resetGraphScroll()
@@ -169,13 +173,8 @@ func (m *Model) graphLaid(msg graphLaidMsg) {
 			m.revealAfterAll()
 			return
 		}
-		// So does an opened card.
-		widened := m.graphWidened == m.graphPlace()
-		m.graphWidened = graphPlace{}
 		m.landGraph()
-		if b, ok := m.cardBounds(m.graphSel); ok && widened {
-			m.revealGraphColumns(b)
-		}
+		m.keepWalkedInView()
 	}
 }
 

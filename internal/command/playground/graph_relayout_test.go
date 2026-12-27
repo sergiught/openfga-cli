@@ -118,10 +118,10 @@ func TestTheNoteOnALayoutStaysAsLongAsTheWait(t *testing.T) {
 func TestASecondPressBeforeTheLayoutLandedWins(t *testing.T) {
 	m := largeModel(t)
 	before := m.graphVP.View()
-	m, opened := pressForLayout(t, m, "enter")
+	m, opened := pressForLayout(t, m, "E")
 	require.NotNil(t, opened)
-	m, back := pressForLayout(t, m, "enter")
-	assert.Nil(t, back, "the shut card's layout is still held")
+	m, back := pressForLayout(t, m, "E")
+	assert.Nil(t, back, "the shut cards' layout is still held")
 	n := m.graphCache.Layouts()
 	m = feed(t, m, opened)
 	assert.Equal(t, n, m.graphCache.Layouts(), "a state already left was shown")

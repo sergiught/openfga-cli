@@ -105,7 +105,7 @@ type storeState struct {
 	// the type that was scrolled.
 	graphDetailRows, graphDetailTop int
 	// graphTop is the pane row the diagram starts on while graphHeld, which is
-	// from a card opening or closing until the next model or window size.
+	// from a new layout of a large model until the next model or window size.
 	graphTop      int
 	graphHeld     bool
 	graphDetailOf string
@@ -122,9 +122,6 @@ type storeState struct {
 	// shown when that lands.
 	graphReveal  graphPlace
 	graphAwaited bool
-	// graphWidened is the same for an opened card, whose whole width is shown
-	// when its layout lands.
-	graphWidened graphPlace
 	// graphFocusEdges draws only the selected card's edges; large models
 	// start with it on, `a` toggles it.
 	graphFocusEdges bool
@@ -232,7 +229,11 @@ func (m *Model) replaceStoreState(storeID, storeName, modelID string) {
 	if m.formKind == formWriteAssertion {
 		asked = m.assertOf // the open form keeps its title and words
 	}
+	typ := m.graphSel
 	m.storeState = storeState{storeID: storeID, storeName: storeName, modelID: modelID, storeProfile: m.profile, assertOf: asked}
+	if m.rel.open {
+		m.graphSel = typ // the next model may have the open relation too
+	}
 	m.setResult(queryResultMsg{}) // no layout of the old answer is used again
 	// A "/" find belongs to the rows it was typed against. One still being
 	// typed stays, so that the next letters don't act as commands.

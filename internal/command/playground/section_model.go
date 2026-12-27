@@ -22,7 +22,15 @@ import (
 )
 
 func modelUI() sectionUI {
-	return sectionUI{noun: "model", actions: modelActions, body: modelBody, wheel: modelWheel, press: modelPress, panel: reviewPanel, keys: modelKeys}
+	return sectionUI{noun: "model", actions: modelActions, body: modelBody, wheel: modelWheel, press: modelPress, panel: modelPanel, keys: modelKeys}
+}
+
+// modelPanel is the optimizer's review, or else the open relation.
+func modelPanel(m Model, w, h int) *shell.Panel {
+	if m.opt.view == optNone {
+		return relationSidePanel(m, w, h)
+	}
+	return reviewPanel(m, w, h)
 }
 
 func modelBody(m Model, w, h int) (body string) {
@@ -255,8 +263,7 @@ func (m Model) shownDiags() []dsl.Diagnostic {
 const cardID = "do:card:"
 
 // handleRelease ends a drag. A press on a card that never moved selects it, and
-// on the selected one opens it. A press never shuts a card, so that a double
-// click cannot either; enter does, and its footer hint.
+// on the selected one, or with the panel open, opens a relation of it.
 func (m Model) handleRelease() (tea.Model, tea.Cmd) {
 	d := m.drag
 	m.drag = nil
@@ -266,13 +273,18 @@ func (m Model) handleRelease() (tea.Model, tea.Cmd) {
 	n, ok := strings.CutPrefix(d.card, cardID)
 	if i, err := strconv.Atoi(n); ok && err == nil && i < len(m.graphBounds) {
 		typ := m.graphBounds[i].Type
-		if typ != m.graphSel {
-			m.graphSel = typ
+		switch {
+		case typ == m.graphSel:
+		case !m.rel.open:
+			m.graphSel, m.rel.rel = typ, ""
 			m.graphVP.SetContent(m.renderGraph())
 			m.uncoverGraphCard()
-		} else if !m.graphExpanded[typ] {
-			m.toggleGraphCard()
+			if m.hasRelations(typ) {
+				return m, nil
+			}
 		}
+		cmd := m.openCard(typ)
+		return m, cmd
 	}
 	return m, nil
 }
@@ -289,13 +301,10 @@ func modelActions() []action {
 
 		{key: "tab", label: "select type", name: "Select a type", words: "card next", help: [2]string{"tab/shift+tab", "select type"}, panelKey: true, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 && m.graphSel == "" }},
 		{key: "tab", label: "next type", name: "Select the next type", words: "card move", help: [2]string{"tab/shift+tab", "select type"}, panelKey: true, when: typeSelected},
-		{key: "enter", label: "expand", name: "Expand the type", words: "card open", quiet: true, help: [2]string{"↵", "expand/collapse"}, when: func(m Model) bool {
-			return typeSelected(m) && m.hasRelations(m.graphSel) && m.graphEnterLabel() == "expand"
+		{key: "enter", label: "open", name: "Open a relation", words: "card relation panel", quiet: true, help: [2]string{"↵", "open a relation"}, when: func(m Model) bool {
+			return typeSelected(m) && m.hasRelations(m.graphSel) && !m.rel.open
 		}},
-		{key: "enter", label: "collapse", name: "Collapse the type", words: "card close", help: [2]string{"↵", "expand/collapse"}, when: func(m Model) bool {
-			return typeSelected(m) && m.hasRelations(m.graphSel) && m.graphEnterLabel() == "collapse"
-		}},
-		{key: "E", name: "Expand or collapse all types", words: "cards", help: [2]string{"E", "expand/collapse all"}, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 }},
+		{key: "E", name: "Expand or collapse all types", words: "cards", help: [2]string{"E", "expand/collapse all"}, when: func(m Model) bool { return diagram(m) && len(m.graph.Types) > 0 && !m.rel.open }},
 		{key: "a", label: "edges", name: "Show the type's edges", words: "lines relations", quiet: true, help: [2]string{"a", "edges: selected/all lines"}, panelKey: true, when: typeSelected},
 		{key: "d", label: "definition", name: "Show the type's definition", words: "relations dsl panel", help: [2]string{"d", "show/hide the type's definition"}, panelKey: true, when: func(m Model) bool { return definitionFits(m) && !m.cli.Config.DefinitionShown() }},
 		{key: "d", label: "hide definition", name: "Hide the type's definition", words: "relations dsl panel", help: [2]string{"d", "show/hide the type's definition"}, panelKey: true, when: func(m Model) bool { return definitionFits(m) && m.cli.Config.DefinitionShown() }},
@@ -446,6 +455,41 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			return handled(m, nil)
 		}
 	}
+	if m.relationOpen() {
+		var cmd tea.Cmd
+		switch key {
+		case "up", "k":
+			cmd = m.walkRelation(-1)
+		case "down", "j":
+			cmd = m.walkRelation(1)
+		case "tab":
+			cmd = m.walkType(1)
+		case "shift+tab":
+			cmd = m.walkType(-1)
+		case "pgup", "pgdown":
+			rows, _ := m.panelScrollKey(key)
+			m.scrollPanel(rows)
+		case "enter", "E": // it is open, and E's cards are not on show
+		case "d":
+			// The definition takes the panel's place, and ↵ comes back to this relation.
+			if m.definitionHeight() > 0 {
+				rel := m.rel.rel
+				cmd = m.closeRelation()
+				m.rel.rel = rel
+			}
+			nm, toggle := m.toggleDefinition()
+			return handled(nm, tea.Batch(cmd, toggle))
+		default:
+			return graphKeys(m, msg)
+		}
+		return handled(m, cmd)
+	}
+	return graphKeys(m, msg)
+}
+
+// graphKeys are the Model section's keys with no relation open.
+func graphKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
+	key := msg.String()
 	switch key {
 	case "y":
 		return handled(m.copySelected())
@@ -538,6 +582,7 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			}))
 		}
 		m.stopOptimizer()
+		m.dropRelation()
 		// The type selected on the diagram goes to the cost view and back.
 		from := m.graphSel
 		if m.graphView == 1 {
@@ -566,15 +611,11 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		}
 		return handled(m.scrollGraphTo(float64(b.Y)))
 	case "enter":
-		if m.graphView != 0 || m.opt.view != optNone || m.graphSel == "" {
+		if m.graphView != 0 || m.opt.view != optNone || m.graphSel == "" || len(m.graph.Types) == 0 {
 			return handled(m, nil)
 		}
-		if !m.hasRelations(m.graphSel) {
-			m.status = safeText(m.graphSel) + " has no relations."
-			return handled(m, m.toasts.PushKeyed(toast.Named, toast.Info, m.status))
-		}
-		m.toggleGraphCard()
-		return handled(m, nil)
+		cmd := m.openCard(m.graphSel)
+		return handled(m, cmd)
 	case "a":
 		if m.graphView != 0 || m.opt.view != optNone || m.graphSel == "" {
 			return handled(m, nil)

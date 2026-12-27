@@ -348,7 +348,8 @@ func (m Model) pressArea(x, y int) (tea.Model, tea.Cmd) {
 		m.focus = shell.FocusPanel
 	case h.ID == "panel":
 		m, left := m.leaveTyping()
-		m.focus, m.panelFocus = shell.FocusPanel, m.section != secAPILogs
+		// An open relation is walked on its card, so a click leaves the keys there.
+		m.focus, m.panelFocus = shell.FocusPanel, m.section != secAPILogs && !m.relationOpen()
 		m.apiLogHeld = m.section == secAPILogs
 		return m, left
 	case h.ID == "scroll:graph":

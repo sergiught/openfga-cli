@@ -208,10 +208,10 @@ func TestResizeLeavesExpansionToTheUser(t *testing.T) {
 		}
 	}
 	resize(100)
-	m, _ = m.Update(key("enter"))
+	m, _ = m.Update(key("E"))
 	chosen := maps.Clone(m.(Model).graphExpanded)
-	if expandedCount(m.(Model)) != 1 {
-		t.Fatalf("setup: enter left %v", chosen)
+	if expandedCount(m.(Model)) == 0 {
+		t.Fatalf("setup: E left %v", chosen)
 	}
 	for _, w := range []int{160, 100} {
 		if got := resize(w).graphExpanded; !maps.Equal(got, chosen) {
@@ -340,7 +340,7 @@ func TestSmallModelOpensWithACardSelected(t *testing.T) {
 			t.Errorf("%s: a small model must draw every edge", name)
 		}
 		// Enter and a work without a place in the status row, which ? covers.
-		for _, hint := range []string{"↵ expand", "a edges"} {
+		for _, hint := range []string{"↵ open", "a edges"} {
 			if got := working(m); !slices.Contains(got, hint) {
 				t.Errorf("%s: %q does not work: %q", name, hint, got)
 			}
@@ -348,34 +348,5 @@ func TestSmallModelOpensWithACardSelected(t *testing.T) {
 		if got := footerKeys(m); !strings.Contains(got, "v cost view") || !strings.Contains(got, "tab next type") {
 			t.Errorf("%s: footer: %s", name, got)
 		}
-	}
-}
-
-func TestCollapsingKeepsTheDiagramInPlace(t *testing.T) {
-	m := openSample(t, "github", 160, 45)
-	at := func(mm Model) int {
-		t.Helper()
-		b, ok := mm.cardBounds(mm.graphSel)
-		if !ok {
-			t.Fatalf("no bounds for %q", mm.graphSel)
-		}
-		return mm.graphHeaderHeight() + b.Y - mm.graphVP.YOffset()
-	}
-	row := at(m.(Model))
-	m, _ = m.Update(key("enter"))
-	before := m.(Model)
-	if !before.graphExpanded[before.graphSel] {
-		t.Fatal("setup: enter did not expand the card")
-	}
-	if r := at(before); r != row {
-		t.Errorf("expanding moved the title row %d -> %d", row, r)
-	}
-	m, _ = m.Update(key("enter"))
-	after := m.(Model)
-	if after.graphExpanded[after.graphSel] {
-		t.Fatal("setup: enter did not collapse the card")
-	}
-	if r := at(after); r != row {
-		t.Errorf("collapsing moved the title row %d -> %d", row, r)
 	}
 }

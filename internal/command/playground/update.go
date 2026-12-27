@@ -468,6 +468,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.heard(nil)
 				m.loadErr[secModel] = nil
 				m.graph, m.modelDSL, m.modelLoaded, m.graphStale = fga.Graph{}, "", true, false
+				m.dropRelation()
 				m.graphVP.SetContent(m.pinGraphHeader(style.Faint.Render("no model")))
 				return m, nil
 			}
@@ -484,6 +485,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// closed, and has no model to miss.
 			if !m.connLost && !m.modelLoaded && m.storeID != "" {
 				m.graph, m.modelDSL, m.graphStale = fga.Graph{}, "", false
+				m.dropRelation()
 				m.graphVP.SetContent(m.pinGraphHeader(style.Faint.Render("no model: " + errStr(msg.err))))
 			}
 			return m, cmd
@@ -2012,6 +2014,11 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (_ tea.Model, cmd tea.Cmd) {
 		// Before the panel: on a narrow window ctrl+o itself opened it.
 		if m.requestShown() {
 			return m.backToAnswer()
+		}
+		if m.relationOpen() {
+			m.panelFocus = false
+			cmd := m.closeRelation()
+			return m, cmd
 		}
 		// A focused panel gives the keys back first, and the panel over the
 		// list of a narrow window closes.

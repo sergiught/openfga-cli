@@ -298,6 +298,10 @@ func (m Model) restKeys() []string {
 	case m.requestShown():
 		keys := slices.DeleteFunc(m.actionHints(), func(h string) bool { return strings.HasPrefix(h, "esc ") })
 		return append(keys, "esc back")
+	case m.relationOpen():
+		// esc closes the panel; there is no list to go back to.
+		keys := slices.DeleteFunc(m.actionHints(), func(h string) bool { return strings.HasPrefix(h, "esc ") })
+		return append(keys, "esc close")
 	case m.detailShown():
 		return append(m.actionHints(), "esc list")
 	case m.panelFocused():
@@ -370,14 +374,6 @@ func (m Model) wbEnterLabel() string {
 	case ok && node.kind == wbNodeTest:
 		return "explain"
 	case ok && !m.wb.collapsed[m.wb.files[node.fileIdx].Path]:
-		return "collapse"
-	}
-	return "expand"
-}
-
-// graphEnterLabel says what enter does to the selected card.
-func (m Model) graphEnterLabel() string {
-	if m.graphExpanded[m.graphSel] {
 		return "collapse"
 	}
 	return "expand"
@@ -503,7 +499,8 @@ func (m Model) positionText() string {
 	switch {
 	case m.section == secQuery && m.showRes && m.resTree != nil:
 		return scrollCue(m.resVP)
-	case m.section == secModel && len(m.graph.Types) > 0 && m.opt.view == optNone && !m.editorOpen:
+	// In a narrow window an open relation hides the diagram.
+	case m.section == secModel && len(m.graph.Types) > 0 && m.opt.view == optNone && !m.editorOpen && (!m.relationOpen() || !m.splitNarrow()):
 		cue := scrollCue(m.graphVP)
 		if m.graphView == 1 { // the cost view is panned, like its footer says
 			cue = strings.Replace(cue, " scroll", " pan", 1)

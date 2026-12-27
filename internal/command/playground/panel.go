@@ -22,7 +22,7 @@ func (m Model) hasDetail() bool {
 	case secStores:
 		return len(m.stores) > 0
 	case secModel:
-		return m.opt.view == optReview
+		return m.opt.view == optReview || m.relationOpen()
 	case secTuples:
 		return len(m.tuples) > 0 && m.tuplesList != nil && len(m.tuplesList.Model.VisibleItems()) > 0
 	case secChanges:
@@ -60,7 +60,8 @@ func (m Model) panelShown() bool {
 	if m.sh.SideBySide() {
 		return !m.panelShut()
 	}
-	return m.detailFull
+	// An open relation covers a narrow window without being asked to.
+	return m.detailFull || m.relationOpen()
 }
 
 // splitNarrow reports whether a panel would cover the list.
@@ -68,7 +69,7 @@ func (m Model) splitNarrow() bool { return m.sh != nil && !m.sh.SideBySide() }
 
 // narrowList is whether the section shows a bare list with its detail one tab
 // away.
-func (m Model) narrowList() bool { return m.splitNarrow() && m.hasDetail() && !m.detailFull }
+func (m Model) narrowList() bool { return m.splitNarrow() && m.hasDetail() && !m.panelShown() }
 
 // detailShown is whether the panel has replaced the list.
 func (m Model) detailShown() bool { return m.splitNarrow() && m.panelShown() }
@@ -110,8 +111,11 @@ func (m Model) sidePanel() *shell.Panel {
 		return nil
 	}
 	// In a wide window the review panel stays.
-	p.Closable = m.splitNarrow() || m.section != secModel
+	p.Closable = m.splitNarrow() || m.section != secModel || m.relationOpen()
 	p.Focused = m.focus == shell.FocusPanel && (m.splitNarrow() || m.panelFocus)
+	if m.relationOpen() {
+		p.Focused = m.rel.inside // the keys walk the card until then
+	}
 	for _, a := range m.actionsAt(inPanel) {
 		p.Buttons = append(p.Buttons, a.button())
 	}
@@ -157,6 +161,9 @@ func (m Model) panelItem() string {
 		}
 	case secModel:
 		item = strconv.Itoa(m.opt.cursor)
+		if m.relationOpen() {
+			item = m.graphSel + "#" + m.rel.rel
+		}
 	case secTuples:
 		if k, ok := m.selectedTuple(); ok {
 			item = fga.FormatTuple(k)
@@ -210,6 +217,9 @@ func (m *Model) openPanel() {
 func (m Model) closePanel() (tea.Model, tea.Cmd) {
 	m.panelFocus = false
 	switch {
+	case m.relationOpen():
+		cmd := m.closeRelation()
+		return m, cmd
 	case m.splitNarrow():
 		m.detailFull = false
 	case m.section == secTestResults:
@@ -256,7 +266,8 @@ func (m Model) panelKey(key string) (tea.Model, tea.Cmd, bool) {
 	if key == "v" && m.splitNarrow() && (m.section == secProfiles || m.section == secStores) {
 		return handled(m, nil)
 	}
-	if !m.hasDetail() {
+	// The keys of an open relation are the graph's.
+	if !m.hasDetail() || m.relationOpen() {
 		return m, nil, false
 	}
 	logs, tests := m.section == secAPILogs, m.section == secTestResults

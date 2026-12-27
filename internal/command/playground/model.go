@@ -290,6 +290,10 @@ type Model struct {
 	// What belongs to the open store is in there, to be replaced as a whole.
 	storeState
 
+	// rel is the relation panel of the Model section. It is not the store's, so
+	// that another store's model can keep the relation open.
+	rel relationPanel
+
 	recorder      *apilog.Recorder
 	apiLogSel     int      // selection index into Snapshot, 0 = newest (top)
 	apiLogSeen    []uint64 // the listed requests, newest first, when apiLogSel was last brought up to date
@@ -1311,11 +1315,11 @@ func (m *Model) resize() {
 		// Resize: update dimensions, preserving the scroll offset where the
 		// diagram is laid out as before.
 		oldW, oldExpanded := m.graphVP.Width(), maps.Clone(m.graphExpanded)
-		m.graphVP.SetWidth(w)
+		m.graphVP.SetWidth(m.graphWidth())
 		m.graphVP.SetHeight(m.graphBodyHeight())
 		if len(m.graph.Types) > 0 {
 			m.graphVP.SetContent(m.renderGraph())
-			m.keepGraphInView(oldW != w || !maps.Equal(oldExpanded, m.graphExpanded))
+			m.keepGraphInView(oldW != m.graphVP.Width() || !maps.Equal(oldExpanded, m.graphExpanded))
 		}
 	}
 	// A resize can shrink the editor height enough to push the cursor's line

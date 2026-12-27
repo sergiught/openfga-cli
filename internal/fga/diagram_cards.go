@@ -159,3 +159,7 @@ func factWords(f Fact, longExcept bool) []scell {
 	}
 	return out
 }
+
+// RowY is the line of the card's i-th relation, counted as Facts lists them. A
+// tall card has them in columns.
+func (b CardBounds) RowY(i int) int { return b.Y + firstRow + i%(b.H-cardChrome) }

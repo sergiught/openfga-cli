@@ -140,16 +140,16 @@ func TestGraphPanIsClampedAfterExpandAndCollapse(t *testing.T) {
 		m, _ = m.Update(key("E"))
 		check(t, m, "E twice")
 	})
-	t.Run("one card", func(t *testing.T) {
+	t.Run("relation panel", func(t *testing.T) {
 		m := openSample(t, "github", 68, 24)
 		for range len(m.(Model).graphBounds) {
 			m, _ = m.Update(key("tab"))
-			for range 2 {
+			for _, k := range []string{"enter", "esc"} {
 				for range 20 {
 					m, _ = m.Update(key("l"))
 				}
-				m, _ = m.Update(key("enter"))
-				check(t, m, "enter on "+m.(Model).graphSel)
+				m, _ = m.Update(key(k))
+				check(t, m, k+" on "+m.(Model).graphSel)
 			}
 		}
 	})
