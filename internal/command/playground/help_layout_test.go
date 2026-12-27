@@ -29,10 +29,10 @@ func TestHelpSectionKeysComeFirst(t *testing.T) {
 	}
 }
 
-// The ways around are among the keys, after what the section is for.
+// The help is headed by its section and lists the ways around among the keys.
 func TestHelpStartsWithTheSectionAndKeepsTheWaysAround(t *testing.T) {
 	help := unwrapped(inPanelOf(t, secTuples, 110).helpBody())
-	if want := "TUPLES A tuple is one fact"; !strings.HasPrefix(help, want) {
+	if want := "TUPLES ↑↓ move"; !strings.HasPrefix(help, want) {
 		t.Fatalf("the help starts %q, want %q", help, want)
 	}
 	for _, key := range []string{"1–9", "ctrl+k", "esc / q", "toggle this help"} {

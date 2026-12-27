@@ -11,7 +11,7 @@ const (
 	// firstRunHint is the one-time startup toast for a new config, and
 	// sandboxHint ends the one for the sandbox.
 	firstRunHint = "1–9 sections · ctrl+k commands · ? help"
-	sandboxHint  = "3 see who may do what · 6 ask a question · ? help"
+	sandboxHint  = "Press 3 to see a model, 6 to ask a question, ? for help."
 
 	hintToast = "first-run"
 	// hintStaysFrom is the screen height from which the hint can stay without
@@ -30,7 +30,7 @@ func (m *Model) pushHint(text string) tea.Cmd {
 }
 
 // firstRunNotice takes the hint down once the person acts, and shows the sandbox's
-// when the stores it counts have been listed, or could not be.
+// when the stores it speaks of have been listed, or could not be.
 func (m *Model) firstRunNotice(msg tea.Msg) tea.Cmd {
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg:
@@ -40,30 +40,23 @@ func (m *Model) firstRunNotice(msg tea.Msg) tea.Cmd {
 		return nil
 	}
 	m.hintDue = false
-	text := sandboxHint
-	if m.storesLoaded {
-		text = m.sandboxStores() + ". " + text
-	}
+	text := m.sandboxGreeting() + " " + sandboxHint
 	if m.hintNotice != "" {
 		text = m.hintNotice + " " + text
 	}
-	return m.pushHint(icons.ASCII(text))
+	cmd := m.pushHint(icons.ASCII(text))
+	// A bare digit in a sentence does not read as a key without its colour.
+	m.toasts.Light(hintToast, "3", "6", "?")
+	return cmd
 }
 
-// sandboxStores counts the stores listed, calling them samples only when every
-// one of them is.
-func (m Model) sandboxStores() string {
-	kind := "sample store"
+// sandboxGreeting says what this is, and that it holds sample data only when a
+// sample store was listed: a kept sandbox may have none left.
+func (m Model) sandboxGreeting() string {
 	for _, s := range m.stores {
-		if _, ok := m.sandboxWorkspaces[s.Name]; !ok {
-			kind = "store"
+		if _, ok := m.sandboxWorkspaces[s.Name]; ok {
+			return "This is a sandbox with sample data."
 		}
 	}
-	switch len(m.stores) {
-	case 0:
-		return "Sandbox with no stores"
-	case 1:
-		return "Sandbox with 1 " + kind
-	}
-	return "Sandbox with " + itoa(len(m.stores)) + " " + kind + "s"
+	return "This is a sandbox."
 }

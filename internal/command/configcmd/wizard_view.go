@@ -95,10 +95,7 @@ func (m *wizardModel) View() tea.View {
 func (m *wizardModel) viewString() string {
 	m.hits = hit.Map{}
 	if m.width < 44 || m.height < 16 {
-		msg := "terminal too small — need at least 44×16"
-		if icons.Current() == icons.ModeOff {
-			msg = "terminal too small - need at least 44x16"
-		}
+		msg := "Terminal too small. It needs 44x16."
 		// Wrapped on word boundaries, so a narrow terminal still reads the size.
 		return lipgloss.Place(max(m.width, 1), max(m.height, 1),
 			lipgloss.Center, lipgloss.Center,

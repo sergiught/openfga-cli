@@ -163,12 +163,12 @@ func TestTooSmall(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	for _, size := range [][2]int{{59, 24}, {80, 15}, {20, 5}} {
 		h.resize(size[0], size[1])
-		if v := h.view(); !strings.Contains(v, "terminal too small") {
+		if v := h.view(); !strings.Contains(v, "Terminal too small") {
 			t.Fatalf("%dx%d: %s", size[0], size[1], v)
 		}
 	}
 	h.resize(60, 16)
-	if v := h.view(); strings.Contains(v, "terminal too small") {
+	if v := h.view(); strings.Contains(v, "Terminal too small") {
 		t.Fatalf("60x16 is the minimum and must draw:\n%s", v)
 	}
 }
@@ -693,10 +693,14 @@ func TestWorkspaceFooterCarriesItsActions(t *testing.T) {
 	h.rename(0, "mine") // so there is something to save
 	rows := strings.Split(plain(h.view()), "\n")
 	foot := rows[len(rows)-1]
-	for _, want := range []string{"↵ open", "a add", "d delete", "ctrl+s save"} {
+	for _, want := range []string{"↵ open", "d delete", "ctrl+s save"} {
 		if !strings.Contains(foot, want) {
 			t.Errorf("footer %q lacks %q", foot, want)
 		}
+	}
+	// Adding is the heading's button.
+	if strings.Contains(foot, "a add") {
+		t.Errorf("footer %q says what the Add button says", foot)
 	}
 	// Help is "? more" when the row had to hide actions.
 	if !strings.Contains(foot, "? help") && !strings.Contains(foot, "? more") {

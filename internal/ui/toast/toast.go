@@ -47,8 +47,9 @@ type entry struct {
 	id     int
 	text   string
 	level  Level
-	key    string // a keyed toast replaces the live one with the same key
-	act    string // something to press under the text, drawn and marked by the caller
+	key    string   // a keyed toast replaces the live one with the same key
+	act    string   // something to press under the text, drawn and marked by the caller
+	keys   []string // words of the text that name keys, coloured as such
 }
 
 // Model holds a stack of active toasts (newest at the bottom).
@@ -85,6 +86,21 @@ func (m *Model) PushAction(key string, l Level, text, action string) tea.Cmd {
 	m.items[len(m.items)-1].act = action
 	id := m.nextID
 	return tea.Tick(errorDwell, func(time.Time) tea.Msg { return expireMsg{id: id} })
+}
+
+// Light colours the words of the live toast with key that name keys to press.
+// Each is the last place it stands, after any count or name said before it.
+func (m *Model) Light(key string, keys ...string) {
+	for i := range m.items {
+		if m.items[i].key == key {
+			m.items[i].keys = keys
+		}
+	}
+}
+
+// Has reports whether a toast with key is showing.
+func (m Model) Has(key string) bool {
+	return slices.ContainsFunc(m.items, func(t entry) bool { return t.key == key })
 }
 
 // Drop removes the live toast with key, if any.
@@ -210,6 +226,19 @@ func (m Model) textWidth() int {
 	return min(wrapWidth, max(m.width-chromeWidth, 1))
 }
 
+// lit is text with each of keys in the footer's key colour. Only the foreground
+// changes, so the chip's fill runs on behind it.
+func lit(text string, keys []string) string {
+	on, _, _ := strings.Cut(lipgloss.NewStyle().Foreground(style.Primary).Render("x"), "x")
+	off, _, _ := strings.Cut(lipgloss.NewStyle().Foreground(style.Fg).Render("x"), "x")
+	for _, k := range keys {
+		if i := strings.LastIndex(text, k+" "); i >= 0 {
+			text = text[:i] + on + k + off + text[i+len(k):]
+		}
+	}
+	return text
+}
+
 // chip renders one toast: a level-coloured bar column, the icon, then wrapped
 // text, on a background tinted toward the level colour with one column of right padding. Under mono
 // the bar is a plain "│" and there is no fill.
@@ -242,7 +271,7 @@ func chip(t entry, textW int) string {
 			return ansi.Truncate(w, head, "") + "…" + ansi.TruncateLeft(w, n-(textW-1-head), "")
 		})
 	}
-	body := bg.Foreground(style.Fg).Width(textW).Render(text)
+	body := bg.Foreground(style.Fg).Width(textW).Render(lit(text, t.keys))
 	if t.act != "" {
 		body = lipgloss.JoinVertical(lipgloss.Left, body, bg.Width(textW).Align(lipgloss.Right).Render(t.act))
 	}

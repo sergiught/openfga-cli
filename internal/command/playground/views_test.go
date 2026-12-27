@@ -448,7 +448,7 @@ func TestFooterCarriesTheSectionActionsAndNoToolbarRow(t *testing.T) {
 	m.width, m.height = 140, 40
 	frame := strings.Split(ansi.Strip(m.viewString()), "\n")
 	foot := frame[len(frame)-1]
-	for _, want := range []string{"a add", "d delete", "/ filter", "? help"} {
+	for _, want := range []string{"d delete", "/ filter", "? help"} {
 		if !strings.Contains(foot, want) {
 			t.Errorf("footer %q lacks %q", foot, want)
 		}
@@ -755,7 +755,7 @@ func TestSectionSubtitleShownOnWideTitleRow(t *testing.T) {
 	}
 }
 
-var tuplesHelpRow = regexp.MustCompile(`│\s+(?:up/down|/|f)\s{2,}(move|filter the loaded rows|server filter)\s*│`)
+var tuplesHelpRow = regexp.MustCompile(`│\s+(?:up/down|enter|tab)\s{2,}(move|open or close|to the details)`)
 
 const foldedChromeRunes = "↑↓←→↵⏎●▸▾▏›"
 

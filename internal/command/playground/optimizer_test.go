@@ -656,7 +656,7 @@ func TestOptimizer_UnstableDoesNotBlock(t *testing.T) {
 	m, msgs := writeDialog(t, referenceDSL(t), false)
 	msgs[0].result.Unstable = []bench.Mismatch{{Check: bench.Check{Name: "flaky"}}}
 	m, _ = m.Update(msgs[0])
-	if out := view(m); !strings.Contains(out, "1 unstable") {
+	if out := view(m); !strings.Contains(out, "Some answers differ from run to run.") {
 		t.Errorf("unstable note missing:\n%s", out)
 	}
 	if _, cmd := m.Update(key("y")); cmd == nil {
@@ -670,7 +670,7 @@ func TestOptimizer_NoGraphWarnsAndAllowsWrite(t *testing.T) {
 	m, _ = m.Update(optBenchMsg{origin: msgs[0].origin, kind: optKindWrite, noGraph: "tupleset type lacks the relation"})
 	out := strings.Join(strings.Fields(view(m)), " ")
 	// The dialog box borders break the wrapped lines; compare word by word.
-	for _, w := range strings.Fields("couldn't benchmark this model (tupleset type lacks the relation); rewrites are proven safe by the rules but not double-checked against answers") {
+	for _, w := range strings.Fields("couldn't benchmark this model (tupleset type lacks the relation). These changes are safe by the rules. Answers were not compared.") {
 		if !strings.Contains(out, w) {
 			t.Fatalf("warning word %q missing:\n%s", w, view(m))
 		}

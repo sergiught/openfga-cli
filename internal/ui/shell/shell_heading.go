@@ -35,6 +35,10 @@ func (s *Shell) SetMainFilterTyping(on bool) { s.filterTyping = on }
 // drops them from the right.
 func (s *Shell) SetMainActions(bs []widget.Button) { s.mainActions = bs }
 
+// SetSaidByButton names the footer labels that are left out while a button of
+// the heading says the same.
+func (s *Shell) SetSaidByButton(labels ...string) { s.saidByButton = labels }
+
 // SetMainShortMeta gives shorter forms of the count, best first, each tried
 // before a button is dropped from the heading.
 func (s *Shell) SetMainShortMeta(forms ...string) { s.shortMeta = forms }

@@ -28,10 +28,7 @@ func TestTooSmallNoticeWrapsAndKeepsItsSize(t *testing.T) {
 					t.Errorf("width %d: line is %d columns wide: %q", w, lw, line)
 				}
 			}
-			want := "40×10"
-			if mode == icons.ModeOff {
-				want = "40x10"
-			}
+			want := "40x10"
 			if !strings.Contains(flat, want) {
 				t.Errorf("mode %v width %d: size %q cut:\n%s", mode, w, want, view)
 			}

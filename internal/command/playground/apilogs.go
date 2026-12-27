@@ -311,7 +311,13 @@ type apiLogRendered struct {
 // apiLogContent is the open section of e, wrapped to w columns.
 func (m Model) apiLogContent(e apilog.Entry, w int) string {
 	wrap := func() string {
-		return wrapKeepIndent(strings.ReplaceAll(apiLogSection(e, m.apiLogPretty, m.apiLogTab), "\t", "    "), w)
+		s := strings.ReplaceAll(apiLogSection(e, m.apiLogPretty, m.apiLogTab), "\t", "    ")
+		// A transport error is a sentence with an address in it, not JSON: it
+		// breaks between words, or after a slash.
+		if e.Err != "" && m.apiLogTab >= 2 {
+			return lipgloss.Wrap(s, w, "/")
+		}
+		return wrapKeepIndent(s, w)
 	}
 	raw := e.ReqBody
 	if m.apiLogTab == apiLogTabRespBody {
@@ -623,6 +629,13 @@ const apiLogTabRespBody = 3
 // apiLogShortTabs are the tabs' names where the long ones do not fit.
 var apiLogShortTabs = []string{"Req head", "Req body", "Resp head", "Resp body"}
 
+// apiLogTightTabs are shorter again, for a panel a few cells under those.
+var apiLogTightTabs = []string{"Req hdr", "Req body", "Res hdr", "Res body"}
+
+// apiLogPairTabs are for the narrowest panel: a body is the one of the head
+// before it.
+var apiLogPairTabs = []string{"Req head", "Body", "Resp head", "Body"}
+
 // apiLogTabReqBody is the request body's tab.
 const apiLogTabReqBody = 1
 
@@ -640,7 +653,11 @@ func apiLogStatusLine(e apilog.Entry) string {
 	}
 	timing := millis(float64(e.Elapsed.Microseconds()) / 1000)
 	if e.ServerQueryDuration != "" {
-		timing += "  server " + safeText(e.ServerQueryDuration) + "ms"
+		server := safeText(e.ServerQueryDuration) + "ms"
+		if v, err := strconv.ParseFloat(e.ServerQueryDuration, 64); err == nil {
+			server = millis(v)
+		}
+		timing += "  server " + server
 	}
 	if e.RequestID != "" {
 		timing += "  req-id " + safeText(e.RequestID)
@@ -652,41 +669,51 @@ func apiLogStatusLine(e apilog.Entry) string {
 	return label + statusStyle(e.Status).Render(statusText) + "  " + style.Faint.Render(timing)
 }
 
-// apiLogTabLayout picks the tabs' names and packs them into rows no wider than
-// width, returning the label indices on each row. Narrower than one row of the
-// long names they shorten, and narrower still the request's two go above the
-// response's.
+// apiLogTabLayout picks the tabs' names and padding and packs them into rows no
+// wider than width, returning the label indices on each row. They stay on one
+// row as long as shorter names or less padding allow it; narrower still the
+// request's two go above the response's.
 //
 // The rows are laid out here, not by the pane word-wrapping the joined string,
 // so a label is never cut in two and its press region stays whole.
-func apiLogTabLayout(width int) (names []string, rows [][]int) {
-	size := func(names []string, row ...int) (w int) {
+func apiLogTabLayout(width int) (names []string, tab func(string, bool) string, rows [][]int) {
+	size := func(row ...int) (w int) {
 		for _, i := range row {
-			w += lipgloss.Width(widget.Tab(names[i], false))
+			w += lipgloss.Width(tab(names[i], false))
 		}
 		return w
 	}
-	for _, names = range [][]string{apiLogTabs, apiLogShortTabs} {
-		if size(names, 0, 1, 2, 3) <= width {
-			return names, [][]int{{0, 1, 2, 3}}
+	for _, try := range []struct {
+		names []string
+		tab   func(string, bool) string
+	}{
+		{apiLogTabs, widget.Tab},
+		{apiLogShortTabs, widget.Tab},
+		{apiLogShortTabs, widget.TightTab},
+		{apiLogTightTabs, widget.TightTab},
+		{apiLogPairTabs, widget.TightTab},
+	} {
+		if names, tab = try.names, try.tab; size(0, 1, 2, 3) <= width {
+			return names, tab, [][]int{{0, 1, 2, 3}}
 		}
 	}
+	tab = widget.Tab
 	for _, names = range [][]string{apiLogTabs, apiLogShortTabs} {
-		if size(names, 0, 1) <= width && size(names, 2, 3) <= width {
-			return names, [][]int{{0, 1}, {2, 3}}
+		if size(0, 1) <= width && size(2, 3) <= width {
+			return names, tab, [][]int{{0, 1}, {2, 3}}
 		}
 	}
-	return names, [][]int{{0}, {1}, {2}, {3}}
+	return names, tab, [][]int{{0}, {1}, {2}, {3}}
 }
 
 // apiLogTabStrip draws the sub-sections as the same segments the query modes
 // are.
 func apiLogTabStrip(active, width int) string {
-	names, rows := apiLogTabLayout(width)
+	names, tab, rows := apiLogTabLayout(width)
 	lines := make([]string, len(rows))
 	for r, row := range rows {
 		for _, i := range row {
-			lines[r] += hit.Mark("do:tab:"+strconv.Itoa(i), widget.Tab(names[i], i == active))
+			lines[r] += hit.Mark("do:tab:"+strconv.Itoa(i), tab(names[i], i == active))
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -787,10 +814,23 @@ func wrapKeepIndent(s string, w int) string {
 		if lipgloss.Width(indent) > w/2 {
 			indent, rest = "", l
 		}
-		wrapped := strings.Split(closeRows(ansi.Hardwrap(rest, w-lipgloss.Width(indent), true)), "\n")
+		room := w - lipgloss.Width(indent)
+		cut := ansi.Hardwrap(rest, room, true)
+		// A comma does not stand on a row of its own, nor with just the quote it
+		// follows: a narrower cut takes the end of the value down with it.
+		for n := room - 1; n > room/2 && endsInPunctuation(cut); n-- {
+			cut = ansi.Hardwrap(rest, n, true)
+		}
+		wrapped := strings.Split(closeRows(cut), "\n")
 		lines[i] = indent + strings.Join(wrapped, "\n"+indent)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// endsInPunctuation is whether the last row of s holds only quotes and commas.
+func endsInPunctuation(s string) bool {
+	s = ansi.Strip(s)
+	return strings.Trim(s[strings.LastIndexByte(s, '\n')+1:], `",`) == ""
 }
 
 // closeRows ends each row's colour and starts it again on the next, so it

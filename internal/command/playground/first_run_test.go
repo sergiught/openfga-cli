@@ -20,8 +20,6 @@ import (
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 )
 
-const wantHint = "Sandbox with 7 sample stores. 3 see who may do what · 6 ask a question · ? help"
-
 // hinted is a sandbox of the given size whose stores have just been listed.
 func hinted(t *testing.T, w, h int, o SandboxOptions, msg func(Model) tea.Msg) Model {
 	t.Helper()
@@ -33,7 +31,7 @@ func hinted(t *testing.T, w, h int, o SandboxOptions, msg func(Model) tea.Msg) M
 		o.Workspaces[n] = sandboxWS()
 	}
 	m := newSandboxModel(context.Background(), cli.New(log.New(io.Discard), config.New(), "test"), cl, o)
-	require.Empty(t, bootNoticeTexts(m.Init()), "the hint waits for the stores, to count them")
+	require.Empty(t, bootNoticeTexts(m.Init()), "the hint waits for the stores, to look for samples")
 	var tm tea.Model = m
 	tm, _ = tm.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	tm, _ = tm.Update(msg(tm.(Model)))
@@ -72,7 +70,7 @@ func TestFirstRunHintIsSeen(t *testing.T) {
 	for _, w := range []int{80, 120, 160, 220} {
 		m := hinted(t, w, 40, SandboxOptions{}, samples)
 		assert.Len(t, m.toasts.Levels(), 1, "%d columns: one notice", w)
-		assert.Equal(t, wantHint, chipWords(t, m), "%d columns", w)
+		assert.Equal(t, firstMessage, chipWords(t, m), "%d columns", w)
 
 		// Only a key or a click takes it away.
 		tm, _ := m.Update(samples(m))
@@ -88,24 +86,13 @@ func TestFirstRunHintIsSeen(t *testing.T) {
 	}
 }
 
-func TestFirstRunHintCountsTheStoresThereAre(t *testing.T) {
-	for want, names := range map[string][]string{
-		"Sandbox with 8 stores. 3 see":        {"a", "b", "c", "d", "e", "f", "g", "mine"},
-		"Sandbox with 2 sample stores. 3 see": {"a", "b"},
-		"Sandbox with 1 store. 3 see":         {"mine"},
-		"Sandbox with no stores. 3 see":       {},
-	} {
-		assert.Contains(t, chipWords(t, hinted(t, 120, 40, SandboxOptions{}, storesCalled(names...))), want)
-	}
-}
-
 // A kept copy or a damaged database is said with the hint, ahead of it, and
 // still said when the stores can't be listed.
 func TestFirstRunHintKeepsTheNotice(t *testing.T) {
 	o := SandboxOptions{Notice: "Your last playground was kept. Quit to see how to open it."}
 	m := hinted(t, 80, 24, o, samples)
 	assert.Len(t, m.toasts.Levels(), 1)
-	assert.Equal(t, o.Notice+" "+wantHint, chipWords(t, m))
+	assert.Equal(t, o.Notice+" "+firstMessage, chipWords(t, m))
 
 	m = hinted(t, 120, 40, o, func(m Model) tea.Msg { return storesLoadedMsg{gen: m.storesGen, err: errors.New("boom")} })
 	assert.Contains(t, spaced(plainView(m)), "Your last playground")

@@ -30,7 +30,7 @@ import (
 
 func TestAPILogTabsAnswerToAPress(t *testing.T) {
 	// The narrower window wraps the strip onto a second row.
-	for _, size := range [][2]int{{150, 42}, {44, 30}} {
+	for _, size := range [][2]int{{150, 42}, {44, 30}, {40, 30}} {
 		m := playground(t, size[0], size[1])
 		m.recorder = apilog.NewRecorder(apiLogHistory)
 		m.recorder.Add(sampleEntry())
@@ -43,7 +43,7 @@ func TestAPILogTabsAnswerToAPress(t *testing.T) {
 			view := strings.Split(seen(m), "\n")
 			r, ok := m.sh.Regions().Find(id)
 			require.True(t, ok, "no %s at %v\n%s", id, size, seen(m))
-			assert.Contains(t, []string{apiLogTabs[i], apiLogShortTabs[i]}, strings.TrimSpace(ansi.Cut(view[r.Y], r.X, r.X+r.W)))
+			assert.Contains(t, []string{apiLogTabs[i], apiLogShortTabs[i], apiLogTightTabs[i], apiLogPairTabs[i]}, strings.TrimSpace(ansi.Cut(view[r.Y], r.X, r.X+r.W)))
 			m = clickID(t, m, id)
 			assert.Equal(t, i, m.apiLogTab)
 		}
@@ -51,7 +51,7 @@ func TestAPILogTabsAnswerToAPress(t *testing.T) {
 		view := seen(m)
 		first, _ := m.sh.Regions().Find("do:tab:0")
 		last, _ := m.sh.Regions().Find("do:tab:" + strconv.Itoa(len(apiLogTabs)-1))
-		if size[0] == 44 {
+		if size[0] == 40 {
 			require.Greater(t, last.Y, first.Y, "setup: the strip wraps\n%s", view)
 		}
 		// Above the strip, over the list beside it and below it are no tabs.
@@ -180,7 +180,7 @@ func TestAPILogDetailHeaderShowsTabStrip(t *testing.T) {
 // The full strip is wider than a narrow detail pane, so it has to wrap — and
 // every label must survive the wrap rather than being clipped.
 func TestAPILogTabStripWrapsWithoutLosingLabels(t *testing.T) {
-	const narrow = 45
+	const narrow = 30
 	strip := ansi.Strip(apiLogTabStrip(0, narrow))
 	lines := strings.Split(strip, "\n")
 	if len(lines) < 2 {

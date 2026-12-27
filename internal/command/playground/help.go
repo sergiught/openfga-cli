@@ -2,7 +2,7 @@ package playground
 
 import "strings"
 
-// What ? says before and after the keys.
+// What ? says besides the keys.
 
 // helpTitle names the view whose keys ? lists.
 func (m Model) helpTitle() string {
@@ -81,7 +81,9 @@ var helpWords = [][2]string{
 	{"object", "the thing the relation is on, such as document:roadmap"},
 	{"userset", "a group named by a relation: team:eng#member is everyone who is a member of team eng"},
 	{"condition", "a test from the model on a tuple, which counts only while the test holds"},
-	{"assertion", "a check with the answer you expect"},
+	{"assertion", "a check with the answer you expect, kept on the server, with this model version"},
+	{"test", "A question with its expected answer, kept in a file. Runs on its own tuples, without a server."},
+	{"workspace", "A folder with an ofga.yaml: the model and its tests."},
 }
 
 const helpMore = "Look a word up: ofga docs search <word>"

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sergiught/go-openfga/openfga"
 	"github.com/stretchr/testify/assert"
@@ -137,11 +138,11 @@ func TestAPILogDetailsCloseAndTabsAreSegments(t *testing.T) {
 	assert.True(t, m.panelShown())
 
 	for _, w := range []int{40, 60, 100, 150, 200} {
-		names, rows := apiLogTabLayout(w - 4)
+		names, tab, rows := apiLogTabLayout(w - 4)
 		for _, row := range rows {
 			width := 0
 			for _, i := range row {
-				width += len(names[i]) + 4
+				width += lipgloss.Width(tab(names[i], false))
 			}
 			assert.LessOrEqual(t, width, max(w-4, 15), "at %d", w)
 		}

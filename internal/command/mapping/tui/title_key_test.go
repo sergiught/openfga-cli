@@ -8,16 +8,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// "a Add" stands in the heading, so the status row does not say it again.
+// The Add button stands in the heading with its key underlined, so the status
+// row does not say it again.
 func TestAKeyOnAHeadingButtonIsNotRepeated(t *testing.T) {
 	h := loadedWs(t, twoRules)
 	h.resize(150, 42)
 	rows := strings.Split(h.view(), "\n")
-	// The button draws no key, so the status row is the one place naming it.
 	head := plain(strings.Join(rows[:4], "\n"))
 	assert.Contains(t, head, "Add")
 	assert.NotContains(t, head, "a add")
-	assert.Equal(t, 1, strings.Count(plain(rows[len(rows)-1]), "a add"))
+	assert.NotContains(t, plain(rows[len(rows)-1]), "a add")
 	h.w.dirty = true
 	rows = strings.Split(h.view(), "\n")
 	assert.Contains(t, rows[len(rows)-1], "ctrl+s save")

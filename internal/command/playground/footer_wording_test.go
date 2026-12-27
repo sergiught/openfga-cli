@@ -71,7 +71,7 @@ func TestHelpFooterSingleLineNoZeroMore(t *testing.T) {
 
 func TestDialogOpenHidesSectionCounters(t *testing.T) {
 	m := helpModel(110, 32, secTuples)
-	if got := statusRow(m); !strings.Contains(got, "a add") {
+	if got := statusRow(m); !strings.Contains(got, "f server filter") {
 		t.Fatalf("fixture: status row without a dialog lacks the section's keys: %q", got)
 	}
 	open := map[string]func(Model) Model{
