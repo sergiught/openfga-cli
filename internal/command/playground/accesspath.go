@@ -91,6 +91,7 @@ type pathVerdict struct {
 	drawn bool
 	hops  []pathHop
 	need  *pathNeed // of the rule just judged, until its hop takes it
+	tuple bool      // the way down is the user's own tuple on this userset
 }
 
 type pathTuple struct{ found, conditioned bool }
@@ -98,6 +99,7 @@ type pathTuple struct{ found, conditioned bool }
 type pathSearch struct {
 	pathClient
 	user, wildcard string
+	asked          string // the object#relation the check was about
 	left           int
 	conditions     bool // links may have one, so they are read
 	tooBig, failed bool
@@ -108,6 +110,8 @@ type pathSearch struct {
 	tuples  map[[3]string]pathTuple
 	// wildcarded holds the usersets that list the user's wildcard.
 	wildcarded map[string]bool
+	// targets holds the x of each "x from y" node, as the model writes it.
+	targets map[*fga.ResNode]string
 }
 
 // findPath looks for one chain that grants user the relation on object, which a
@@ -121,6 +125,8 @@ func findPath(c pathClient, user, relation, object string, budget int) accessPat
 		checked:    map[string]bool{},
 		tuples:     map[[3]string]pathTuple{},
 		wildcarded: map[string]bool{},
+		targets:    map[*fga.ResNode]string{},
+		asked:      object + "#" + relation,
 	}
 	// A wildcard stands for plain users only, not for usersets of the type.
 	if typ, _, ok := strings.Cut(user, ":"); ok && !strings.Contains(user, "#") {
@@ -178,6 +184,11 @@ func (s *pathSearch) addNeeds(p *accessPath, hops []pathHop) {
 				return
 			}
 			if side.drawn {
+				for _, d := range side.hops {
+					if d.need != nil {
+						p.needs[d.obj+"#"+d.rel] = *d.need
+					}
+				}
 				chain := append(slices.Clone(hops[:i+1]), side.hops...)
 				p.also = append(p.also, chainNodes(p.nodes[0].ref, chain))
 			}
@@ -277,6 +288,7 @@ func (s *pathSearch) visit(obj, rel string) pathVerdict {
 		if s.failed = err != nil; s.failed {
 			return v
 		}
+		s.nameParents(tree, rule)
 		v = s.judge(tree, obj, rel, true, true)
 	}
 	if v.drawn {
@@ -311,7 +323,7 @@ func (s *pathSearch) judgeAll(kids []*fga.ResNode, obj, rel string, known, walk 
 		for i, k := range kids {
 			v := s.judge(k, obj, rel, true, walk)
 			if v.drawn {
-				v.need = s.needAll(kids, i, obj, rel)
+				v.need = s.needAll(kids, i, obj, rel, v.tuple)
 			}
 			if v.drawn || s.stopped() {
 				return v
@@ -330,28 +342,30 @@ func (s *pathSearch) judgeAll(kids []*fga.ResNode, obj, rel string, known, walk 
 		return pathVerdict{}
 	}
 	if v.drawn {
-		v.need = s.needAll(kids, 0, obj, rel)
+		v.need = s.needAll(kids, 0, obj, rel, v.tuple)
 	}
 	return v
 }
 
-// needAll is the "and" of kids, the chain going through the one at i.
-func (s *pathSearch) needAll(kids []*fga.ResNode, i int, obj, rel string) *pathNeed {
+// needAll is the "and" of kids, the chain going through the one at i, by the
+// user's own tuple when own.
+func (s *pathSearch) needAll(kids []*fga.ResNode, i int, obj, rel string, own bool) *pathNeed {
 	need := &pathNeed{others: slices.Concat(kids[:i], kids[i+1:])}
-	for _, k := range kids {
-		need.sides = append(need.sides, s.ruleWords(k, obj, rel))
+	for j, k := range kids {
+		need.sides = append(need.sides, s.ruleWords(k, obj, rel, own && i == j))
 	}
 	return need
 }
 
 // ruleWords writes one side of the rule of obj#rel the way the model language
-// does. A tuple has no name there.
-func (s *pathSearch) ruleWords(n *fga.ResNode, obj, rel string) string {
+// does. A direct side has no name there: it is "this tuple" only when the chain
+// goes through it by the tuple the check asked about.
+func (s *pathSearch) ruleWords(n *fga.ResNode, obj, rel string, own bool) string {
 	join := map[fga.ResOp]string{fga.ResUnion: " or ", fga.ResIntersection: " and ", fga.ResExclusion: " but not "}
 	if op, ok := join[n.Op]; ok {
 		parts := make([]string, len(n.Children))
 		for i, k := range n.Children {
-			parts[i] = s.ruleWords(k, obj, rel)
+			parts[i] = s.ruleWords(k, obj, rel, own)
 		}
 		return "(" + strings.Join(parts, op) + ")"
 	}
@@ -360,49 +374,50 @@ func (s *pathSearch) ruleWords(n *fga.ResNode, obj, rel string) string {
 	}
 	_, tupleset, ok := strings.Cut(n.TTUFrom, "#")
 	if !ok {
-		return "this tuple"
+		if own && obj+"#"+rel == s.asked && slices.Contains(n.Users, s.user) {
+			return "this tuple"
+		}
+		return "a direct grant"
 	}
-	var target string
+	// With no parent to name it, only the model knows what is taken from it.
+	target := s.targets[n]
 	if len(n.TTUTo) > 0 {
 		_, target, _ = strings.Cut(n.TTUTo[0], "#")
 	}
-	// With no parent to name it, only the model knows what is taken from it.
-	if target == "" && s.model != nil {
-		rule, _ := s.model.Rule(typeOf(obj), rel)
-		target = fromTarget(rule, tupleset)
+	if target == "" {
+		target = "a grant"
 	}
 	return target + " from " + tupleset
 }
 
-// fromTarget is the x of the first "x from tupleset" in rule.
-func fromTarget(rule openfga.Userset, tupleset string) string {
-	if t := rule.TupleToUserset; t != nil && t.Tupleset.Relation == tupleset {
-		return t.ComputedUserset.Relation
-	}
+// nameParents walks the rule beside its Expand tree, which lists the operands in
+// the same order, and keeps the x of each "x from y".
+func (s *pathSearch) nameParents(n *fga.ResNode, rule openfga.Userset) {
 	var kids []openfga.Userset
-	for _, set := range []*openfga.Usersets{rule.Union, rule.Intersection} {
-		if set != nil {
-			kids = append(kids, set.Child...)
+	switch {
+	case rule.TupleToUserset != nil:
+		s.targets[n] = rule.TupleToUserset.ComputedUserset.Relation
+	case rule.Union != nil:
+		kids = rule.Union.Child
+	case rule.Intersection != nil:
+		kids = rule.Intersection.Child
+	case rule.Difference != nil:
+		kids = []openfga.Userset{rule.Difference.Base, rule.Difference.Subtract}
+	}
+	if len(kids) == len(n.Children) {
+		for i, k := range kids {
+			s.nameParents(n.Children[i], k)
 		}
 	}
-	if d := rule.Difference; d != nil {
-		kids = append(kids, d.Base, d.Subtract)
-	}
-	for _, k := range kids {
-		if target := fromTarget(k, tupleset); target != "" {
-			return target
-		}
-	}
-	return ""
 }
 
 func (s *pathSearch) judgeButNot(base, subtract *fga.ResNode, obj, rel string, known, walk bool) pathVerdict {
 	v := s.judge(base, obj, rel, known, walk)
 	if v.drawn {
 		if v.need == nil {
-			v.need = &pathNeed{sides: []string{s.ruleWords(base, obj, rel)}}
+			v.need = &pathNeed{sides: []string{s.ruleWords(base, obj, rel, v.tuple)}}
 		}
-		v.need.unless = append(v.need.unless, s.ruleWords(subtract, obj, rel))
+		v.need.unless = append(v.need.unless, s.ruleWords(subtract, obj, rel, false))
 	}
 	if known || v.truth == pathNo || s.stopped() {
 		return v
@@ -429,7 +444,7 @@ func (s *pathSearch) judgeAny(n *fga.ResNode, obj, rel string, known, walk bool)
 		}
 		if v.truth != pathNo {
 			candidates++
-			only = pathVerdict{truth: max(only.truth, v.truth), drawn: v.drawn, hops: v.hops, need: v.need}
+			only = pathVerdict{truth: max(only.truth, v.truth), drawn: v.drawn, hops: v.hops, need: v.need, tuple: v.tuple}
 		}
 		return s.stopped()
 	}
@@ -442,7 +457,7 @@ func (s *pathSearch) judgeAny(n *fga.ResNode, obj, rel string, known, walk bool)
 				if s.tuple(u, rel, obj).conditioned {
 					truth = pathMaybe
 				}
-				if try(pathVerdict{truth: truth, drawn: walk}) {
+				if try(pathVerdict{truth: truth, drawn: walk, tuple: walk}) {
 					return true
 				}
 			case s.wildcard:
@@ -501,7 +516,7 @@ func (s *pathSearch) follow(ref, link, linkRel, linkObj string, walk bool) pathV
 	if walk {
 		v = s.visit(obj, rel)
 	}
-	v.truth = truth
+	v.truth, v.tuple = truth, false // a tuple further down is not this userset's
 	return v
 }
 
@@ -652,21 +667,28 @@ func (p accessPath) isTuple(q [3]string) bool {
 // the path is one tuple. "" when the drawing says it all.
 func pathWords(p accessPath, q [3]string) string {
 	var out []string
-	for _, nd := range p.nodes {
-		from := 0
-		follows := func(to int) {
-			if to > from {
-				out = append(out, safeText(nd.rels[from])+" of the "+safeText(typeOf(nd.ref))+" also gives the user "+safeText(nd.rels[to]))
-			}
+	say := func(words string) {
+		if !slices.Contains(out, words) {
+			out = append(out, words)
 		}
-		for i, rel := range nd.rels {
-			if need, ok := p.needs[nd.ref+"#"+rel]; ok {
-				follows(i - 1)
-				out = append(out, needWords(need, rel, nd.ref, q[2], p.isTuple(q)))
-				from = i
+	}
+	for _, nodes := range append([][]pathNode{p.nodes}, p.also...) {
+		for _, nd := range nodes {
+			from := 0
+			follows := func(to int) {
+				if to > from {
+					say(safeText(nd.rels[from]) + " of the " + safeText(typeOf(nd.ref)) + " also gives the user " + safeText(nd.rels[to]))
+				}
 			}
+			for i, rel := range nd.rels {
+				if need, ok := p.needs[nd.ref+"#"+rel]; ok {
+					follows(i - 1)
+					say(needWords(need, rel, nd.ref, q[2], p.isTuple(q)))
+					from = i
+				}
+			}
+			follows(len(nd.rels) - 1)
 		}
-		follows(len(nd.rels) - 1)
 	}
 	said := strings.Join(out, " · ")
 	switch {
@@ -700,8 +722,9 @@ func needWords(need pathNeed, rel, obj, asked string, tuple bool) string {
 	}
 	list = safeText(list)
 	if need.choice {
-		if rest, ok := strings.CutPrefix(list, "this tuple"); ok {
-			list = "This tuple" + rest
+		// A relation keeps its name as written; these two are plain words.
+		if strings.HasPrefix(list, "this tuple") || strings.HasPrefix(list, "a direct grant") {
+			list = strings.ToUpper(list[:1]) + list[1:]
 		}
 		return list + " together give " + rel
 	}

@@ -7,9 +7,15 @@ import (
 	"github.com/sergiught/openfga-cli/internal/fga"
 )
 
-const rulesModel = `type folder
+const rulesModel = `type team
+  relations
+    define member: [user]
+type folder
   relations
     define viewer: [user]
+    define admin: [user]
+    define blocked: [user]
+    define banned: [user]
 type document
   relations
     define parent: [folder]
@@ -27,6 +33,16 @@ type document
     define view: (writer and approved) or editor
     define ship: writer and approved and paid
     define export: (editor or viewer from parent) and paid
+    define shared: [user, team#member] and editor
+    define seen: ([user, team#member] or editor) but not banned
+    define pick: editor but not (viewer from parent or blocked from parent)
+    define manage: (admin from parent or editor) but not banned from parent
+    define open: ([user] and editor) or paid
+    define reviewer: [user]
+    define cleared: reviewer but not banned
+    define launch: writer and cleared
+    define checked: reviewer
+    define deploy: writer and checked
 `
 
 // ruled asks for a check anne passes and returns the model showing it: trees are
@@ -191,4 +207,77 @@ func TestAnAndKeepsItsFirstRouteWhenTheOtherCostsTooMuch(t *testing.T) {
 	p := find(g, "publish", "document:1")
 	wantPath(t, p, nodes(at("user:anne"), at("document:1", "writer", "publish")))
 	wantSaid(t, shownPath(t, 150, 45, "publish", p), "publish needs both writer and approved.", "Not found")
+}
+
+// "this tuple" is a tuple of the asked user's that the route goes through; a
+// direct side held another way has none to point at.
+func TestADirectSideHeldWithoutATupleIsNotCalledThisTuple(t *testing.T) {
+	m := ruled(t, 150, 45, "seen", map[string]*fga.ResNode{
+		"seen": butNot(union(users("team:eng#member"), computed("editor")), computed("banned")),
+	}, "editor")
+	wantSaid(t, m, "seen needs (a direct grant or editor) and not banned.", "this tuple")
+
+	g := &fakeGraph{
+		model:  dslGraph(t, rulesModel),
+		tuples: map[string]bool{"user:anne editor document:1": false},
+		allowed: map[string]bool{
+			"user:anne shared document:1": true,
+			"user:anne editor document:1": true,
+			"user:anne member team:eng":   true,
+		},
+		trees: map[string]*fga.ResNode{
+			"document:1#shared": both(users("team:eng#member"), computed("editor")),
+			"document:1#editor": users("user:anne"),
+			"team:eng#member":   users("user:anne"),
+		},
+	}
+	m = shownPath(t, 150, 45, "shared", find(g, "shared", "document:1"))
+	wantSaid(t, m, "shared needs both a direct grant and editor.", "this tuple")
+
+	m = ruled(t, 150, 45, "open", map[string]*fga.ResNode{
+		"open": union(both(users("user:*"), computed("editor")), computed("paid")),
+	}, "editor")
+	wantSaid(t, m, "A direct grant and editor together give open.", "his tuple")
+}
+
+// Each "x from y" is named from its own place in the rule.
+func TestEveryFromAParentIsNamedFromItsOwnPlace(t *testing.T) {
+	m := ruled(t, 150, 45, "pick", map[string]*fga.ResNode{
+		"pick": butNot(computed("editor"), union(fromParent(""), fromParent(""))),
+	}, "editor")
+	wantSaid(t, m, "pick needs editor and not (viewer from parent or blocked from parent).")
+
+	m = ruled(t, 150, 45, "manage", map[string]*fga.ResNode{
+		"manage": butNot(union(fromParent(""), computed("editor")), fromParent("")),
+	}, "editor")
+	wantSaid(t, m, "manage needs (admin from parent or editor) and not banned from parent.")
+}
+
+// Without the model there is no name for what a parent would give.
+func TestAFromAParentWithNoModelNamesNoRelation(t *testing.T) {
+	g := &fakeGraph{
+		tuples:  map[string]bool{},
+		allowed: map[string]bool{"user:anne manage document:1": true, "user:anne editor document:1": true},
+		trees: map[string]*fga.ResNode{
+			"document:1#manage": butNot(computed("editor"), fromParent("")),
+			"document:1#editor": users("user:anne"),
+		},
+	}
+	m := shownPath(t, 150, 45, "manage", find(g, "manage", "document:1"))
+	wantSaid(t, m, "manage needs editor and not a grant from parent.")
+}
+
+// The route through another side of an "and" gets its words too.
+func TestTheOtherSideOfAnAndIsExplained(t *testing.T) {
+	m := ruled(t, 150, 45, "launch", map[string]*fga.ResNode{
+		"launch":  both(computed("writer"), computed("cleared")),
+		"cleared": butNot(computed("reviewer"), computed("banned")),
+	}, "writer", "reviewer")
+	wantSaid(t, m, "launch needs both writer and cleared · cleared needs reviewer and not banned.")
+
+	m = ruled(t, 150, 45, "deploy", map[string]*fga.ResNode{
+		"deploy":  both(computed("writer"), computed("checked")),
+		"checked": computed("reviewer"),
+	}, "writer", "reviewer")
+	wantSaid(t, m, "deploy needs both writer and checked · reviewer of the document also gives the user checked.")
 }
