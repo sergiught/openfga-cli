@@ -7,6 +7,7 @@ type line struct {
 	from, fromRel string // "team", "member" for team#member; fromRel "" for the type itself
 	to            string
 	rels          []string // the relations of to that accept it, in the cards' order
+	kind          string   // cost view: which of its kinds of line
 }
 
 // lines is one line for each pair of what a tuple can name and the type that

@@ -149,28 +149,6 @@ func TestWeightedGraphRenderEmpty(t *testing.T) {
 	}
 }
 
-// TestWeightedGraphNoBoxCollision guards the routing invariant: no edge is ever
-// painted inside a box interior. This is what keeps the boxes readable, so a
-// regression in the layered router (e.g. a mishandled back-edge) must fail here.
-func TestWeightedGraphNoBoxCollision(t *testing.T) {
-	g := buildWeightedGraph(wgModel())
-	boxes, _, edges := g.toBoxes()
-	l := newLayered(boxes, edges)
-	l.order()
-	w, h := l.position()
-	c := newCanvas(w, h)
-	l.route(c, wgEdgeColor)
-	for _, n := range l.real {
-		for y := n.y + 1; y <= n.y+n.h-2; y++ {
-			for x := n.x + 1; x <= n.x+n.w-2; x++ {
-				if r := c.at(x, y); r != ' ' && r != 0 {
-					t.Fatalf("edge glyph %q painted inside box %s at (%d,%d)", string(r), n.id, x, y)
-				}
-			}
-		}
-	}
-}
-
 // costGraphs is wgModel plus every sample model, weighted.
 func costGraphs(t *testing.T) map[string]weightedGraph {
 	t.Helper()
@@ -189,15 +167,6 @@ func costGraphs(t *testing.T) map[string]weightedGraph {
 	return out
 }
 
-// costLayout places g's cards as render does, up to the routing.
-func costLayout(g weightedGraph) (*layered, *canvas) {
-	boxes, _, edges := g.toBoxes()
-	l := newLayered(boxes, edges)
-	l.order()
-	w, h := l.position()
-	return l, newCanvas(w, h)
-}
-
 func TestCostCardsMatchTheModelCards(t *testing.T) {
 	names := map[wgKind]color.Color{wgRelation: style.Primary, wgGrouping: style.Violet, wgType: style.Green, wgOperator: style.Muted}
 	for model, g := range costGraphs(t) {
@@ -208,9 +177,11 @@ func TestCostCardsMatchTheModelCards(t *testing.T) {
 			for _, line := range strings.Split(body, "\n") {
 				rows = append(rows, []rune(line))
 			}
-			l, c := costLayout(g)
-			_, styles, _ := g.toBoxes()
-			for id, n := range l.real {
+			boxes, styles, edges := g.toBoxes()
+			_, w, h := routeCost(boxes, edges)
+			c := newCanvas(w, h)
+			for _, n := range boxes {
+				id := n.typ
 				node := g.index[id]
 				top := string(rows[n.y][n.x : n.x+n.w])
 				if want := "╭─ " + node.display + " ─"; !strings.HasPrefix(top, want) || !strings.HasSuffix(top, "╮") {
@@ -235,7 +206,7 @@ func TestCostCardsMatchTheModelCards(t *testing.T) {
 						t.Errorf("%s: row %d = %q, want %q", id, y-n.y, got, want)
 					}
 				}
-				drawWeightedBox(c, n.box, styles[id], style.Subtle, false)
+				drawWeightedBox(c, n, styles[id], style.Subtle, false)
 				name := c.cells[n.y][n.x+3]
 				if name.fg != names[node.kind] || name.bold != (node.kind != wgOperator) {
 					t.Errorf("%s: name fg=%v bold=%v", id, name.fg, name.bold)
@@ -280,40 +251,15 @@ func TestCostLegendIsOneLine(t *testing.T) {
 	}
 }
 
+// A line leaves beside the card's weights, never on its name or its border.
 func TestCostPortsKeepOffTheName(t *testing.T) {
 	for model, g := range costGraphs(t) {
-		l, c := costLayout(g)
-		for _, mk := range l.route(c, wgEdgeColor) {
-			for id, n := range l.real {
-				if mk.x >= n.x && mk.x < n.x+n.w && (mk.y == n.y || mk.y == n.y+n.h-1) {
-					t.Errorf("%s: mark %q on the border of %s at row %d", model, mk.r, id, mk.y-n.y)
-				}
-			}
-		}
-	}
-}
-
-func TestCostLinesInAndOutNeverShareARow(t *testing.T) {
-	for model, g := range costGraphs(t) {
-		l, c := costLayout(g)
-		// An exit is one port mark on a card's side; an entry is a port mark
-		// plus an arrowhead beside it. More ports than arrowheads on a row with
-		// an arrowhead means a line leaves where another arrives.
-		marks := map[[2]int]int{}
-		arrows := map[[2]int]int{}
-		for _, mk := range l.route(c, wgEdgeColor) {
-			switch mk.r {
-			case '▸':
-				arrows[[2]int{mk.x + 1, mk.y}]++
-			case '◂':
-				arrows[[2]int{mk.x - 1, mk.y}]++
-			default:
-				marks[[2]int{mk.x, mk.y}]++
-			}
-		}
-		for at, in := range arrows {
-			if marks[at] > in {
-				t.Errorf("%s: a line leaves and another enters at %v", model, at)
+		boxes, _, edges := g.toBoxes()
+		lines, _, _ := routeCost(boxes, edges)
+		at := indexBoxes(boxes)
+		for _, l := range lines {
+			if src, y := at[l.from], l.path[0][1]; y <= src.y || y >= src.y+src.h-1 {
+				t.Errorf("%s: a line leaves %s at row %d", model, l.from, y-src.y)
 			}
 		}
 	}

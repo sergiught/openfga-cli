@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"image/color"
 	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,9 +17,8 @@ import (
 // in the style of openfga/model-visualizer: relation nodes, operator nodes
 // (union/intersection/exclusion), logical-direct-grouping nodes, tuple-to-userset
 // targets and terminal type nodes, each annotated with per-terminal-type weights
-// (1..∞). It reuses the low-level canvas and glyph helpers from diagram.go, but
-// lays the graph out (Sugiyama-style, with virtual routing nodes) and paints the
-// edges here so long edges travel in clean lanes rather than across the boxes.
+// (1..∞). It lays the graph out here (Sugiyama-style) and has the lines routed
+// and painted as the model diagram's are.
 
 // wgKind classifies a node, mirroring model-visualizer's NodeType.
 type wgKind int
@@ -364,8 +364,8 @@ func operatorParts(rule openfga.Userset) (name string, children []openfga.Userse
 
 // --- rendering ---
 //
-// Reuses diagram.go's low-level canvas, card frame and glyph helpers, but colors
-// names per node kind and lays out and routes its own edges.
+// Reuses diagram.go's low-level canvas, card frame and line router, but colors
+// names per node kind and lines per edge kind, and places the cards itself.
 
 func (g weightedGraph) render() string {
 	out, _ := g.prepare()()("")
@@ -427,11 +427,15 @@ func opensOn(boxes []*nodeBox, from string) *nodeBox {
 
 func drawCost(boxes []*nodeBox, styles map[string]wgBoxStyle, edges []DiagramEdge, colors map[string]color.Color,
 	header string, look costLook) costMark {
-	lay := newLayered(boxes, edges)
-	lay.order()
-	w, h := lay.position()
+	lines, w, h := routeCost(boxes, edges)
+	// Where lines of two kinds run together one covers the other. The shorter
+	// goes on top: it is the one with no stretch of its own to show its kind on.
+	slices.SortStableFunc(lines, func(a, b routedLine) int { return cmp.Compare(len(b.path), len(a.path)) })
 	c := newCanvas(w, h)
-	marks := lay.route(c, func(kind string) color.Color { return colors[kind] })
+	paintLines(c, lines, func(l line) lineLook {
+		return lineLook{fg: colors[l.kind], straight: wgLine[l.kind]}
+	})
+	at := indexBoxes(boxes)
 	for _, b := range boxes {
 		drawWeightedBox(c, b, styles[b.typ], look.subtle, look.mono)
 	}
@@ -449,9 +453,18 @@ func drawCost(boxes []*nodeBox, styles map[string]wgBoxStyle, edges []DiagramEdg
 		if look.mono {
 			thickenFrame(c, first)
 		}
-		// Ports and arrowheads sit on box borders, so stamp them after the boxes.
-		for _, mk := range marks {
-			c.set(mk.x, mk.y, scell{r: mk.r, fg: mk.col})
+		// Ports sit on box borders, so stamp them after the boxes.
+		for _, l := range lines {
+			src, y := at[l.from], l.path[0][1]
+			c.set(src.x+src.w-1, y, scell{r: '├', fg: colors[l.kind]})
+			if l.fromRel != takenRow {
+				continue
+			}
+			// The branch taken away is named on the row its line leaves from.
+			x := src.x + src.w - 2 - len([]rune(src.taken))
+			for i, ch := range []rune(src.taken) {
+				c.set(x+i, y, scell{r: ch, fg: colors[l.kind]})
+			}
 		}
 		// Last, as the ports stamped on the borders are part of the surface too.
 		for _, b := range boxes {
@@ -610,22 +623,46 @@ func drawWeightedBox(c *canvas, b *nodeBox, st wgBoxStyle, border color.Color, m
 	}
 }
 
-// portMark is a glyph stamped onto a box border after the boxes are drawn: a
-// source port, a target port, or a single arrowhead per target.
-type portMark struct {
-	x, y int
-	r    rune
-	col  color.Color
+// The rows of an exclusion's card that its two kinds of line leave from.
+const (
+	baseRow  = "base"
+	takenRow = "taken"
+)
+
+// routeCost places the cards in columns and gives every line its way. Each
+// leaves its card at the right and points into the left of the one it names,
+// and two share a cell only when they start or end at one place, or cross
+// there, so that every line can be followed.
+func routeCost(boxes []*nodeBox, edges []DiagramEdge) ([]routedLine, int, int) {
+	lay := newLayered(boxes, edges)
+	lay.order()
+	w, h := lay.position()
+	at := indexBoxes(boxes)
+	for _, b := range boxes {
+		if b.taken != "" {
+			b.rowY = map[string]int{baseRow: b.y + 2, takenRow: b.y + 3}
+		}
+	}
+	lines := make([]line, 0, len(edges))
+	for _, e := range edges {
+		l := line{from: e.From, to: e.To, kind: e.Kind}
+		if at[e.From].taken != "" {
+			// The other branches of an exclusion leave above the one taken away.
+			l.fromRel = baseRow
+			if e.Via != "" {
+				l.fromRel = takenRow
+			}
+		}
+		lines = append(lines, l)
+	}
+	return routeDiagram(boxes, w, h, lines)
 }
 
-// --- layered layout (Sugiyama-style with virtual routing nodes) ---
+// --- layered layout (Sugiyama-style) ---
 //
-// The primary diagram's A* router lets long edges span many columns, so their
-// trunks run alongside boxes and every box exit crosses them (the ├┼┼ mess).
-// Here each edge that spans more than one column is broken into unit-length
-// segments through virtual nodes, one per intermediate column. Virtual nodes
-// reserve their own row slot, so a long edge travels in a clear lane and never
-// runs adjacent to a box.
+// An edge that spans more than one column is broken into unit-length segments
+// through virtual nodes, one per intermediate column. They keep the ordering
+// honest about where long edges run, and leave a row free for them there.
 
 type lnode struct {
 	id    string   // real node id, or "" for a virtual routing node
@@ -638,8 +675,6 @@ type lnode struct {
 
 type eroute struct {
 	nodes []*lnode // real source, virtual nodes…, real target
-	kind  string
-	taken string // the "but not" of the line's row, "" for any other line
 }
 
 type layered struct {
@@ -647,8 +682,6 @@ type layered struct {
 	byCol  map[int][]*lnode
 	routes []eroute
 	maxCol int
-	colX   []int
-	colW   []int
 }
 
 func newLayered(boxes []*nodeBox, edges []DiagramEdge) *layered {
@@ -720,14 +753,7 @@ func newLayered(boxes []*nodeBox, edges []DiagramEdge) *layered {
 		if a == nil || b == nil {
 			continue
 		}
-		r := eroute{kind: e.Kind, taken: e.Via, nodes: []*lnode{a}}
-		if a.col > b.col {
-			// A line going back leaves where this card's lines arrive and
-			// arrives where they leave, so both ends need a second row.
-			a.h = max(a.h, 4)
-			b.h = max(b.h, 4)
-			a.box.h, b.box.h = a.h, b.h
-		}
+		r := eroute{nodes: []*lnode{a}}
 		if a.col != b.col {
 			step := 1
 			if b.col < a.col {
@@ -806,8 +832,7 @@ func (l *layered) order() {
 // position assigns pixel coordinates: columns left-to-right, nodes stacked and
 // vertically centred within each column, virtual nodes taking a 1-row slot.
 func (l *layered) position() (int, int) {
-	l.colX = make([]int, l.maxCol+1)
-	l.colW = make([]int, l.maxCol+1)
+	colX := make([]int, l.maxCol+1)
 	x := margin
 	for c := 0; c <= l.maxCol; c++ {
 		cw := 3 // minimum for a virtual-only column
@@ -816,7 +841,7 @@ func (l *layered) position() (int, int) {
 				cw = n.w
 			}
 		}
-		l.colX[c], l.colW[c] = x, cw
+		colX[c] = x
 		x += cw + hgap
 	}
 	canvasH := 0
@@ -838,11 +863,9 @@ func (l *layered) position() (int, int) {
 	for c := 0; c <= l.maxCol; c++ {
 		y := margin + (canvasH-colH[c])/2
 		for _, n := range l.byCol[c] {
-			n.x, n.y = l.colX[c], y
+			n.x, n.y = colX[c], y
 			if n.box != nil {
 				n.box.x, n.box.y = n.x, n.y
-			} else {
-				n.w = l.colW[c] // virtual node spans its column for a clean pass-through
 			}
 			if r := n.x + n.w; r > maxX {
 				maxX = r
@@ -851,169 +874,6 @@ func (l *layered) position() (int, int) {
 		}
 	}
 	return maxX + margin, canvasH + 2*margin
-}
-
-// route paints every edge as a clean orthogonal polyline through its virtual
-// nodes and returns the border marks (source ports + one arrowhead per target).
-// Lines enter a card on its first inner row and leave from its last.
-func (l *layered) route(c *canvas, colorOf func(kind string) color.Color) []portMark {
-	var marks []portMark
-	seenArrow := map[*lnode]int{} // bitmask: 1 = right entry drawn, 2 = left entry drawn
-	for i := range l.routes {
-		r := &l.routes[i]
-		col := colorOf(r.kind)
-		src, dst := r.nodes[0], last(*r)
-		entryRow, exitRow := dst.y+1, src.y+src.h-2
-		// The other branches of an exclusion leave above the one taken away.
-		if src.box.taken != "" && r.taken == "" {
-			exitRow--
-		}
-
-		pts := l.polyline(r, exitRow, entryRow)
-		paintPolyline(c, pts, col, r.kind)
-
-		for i, ch := range []rune(r.taken) {
-			x := src.x + src.w - 2 - len([]rune(r.taken)) + i
-			if dst.col < src.col {
-				x = src.x + 2 + i
-			}
-			marks = append(marks, portMark{x, exitRow, ch, col})
-		}
-
-		if dst.col >= src.col { // rightward: exit right, enter left
-			marks = append(marks, portMark{src.x + src.w - 1, exitRow, '├', col})
-			if seenArrow[dst]&1 == 0 {
-				seenArrow[dst] |= 1
-				marks = append(marks,
-					portMark{dst.x - 1, entryRow, '▸', col},
-					portMark{dst.x, entryRow, '┤', col},
-				)
-			}
-		} else { // leftward back-edge: exit left, enter right
-			marks = append(marks, portMark{src.x, exitRow, '┤', col})
-			if seenArrow[dst]&2 == 0 {
-				seenArrow[dst] |= 2
-				marks = append(marks,
-					portMark{dst.x + dst.w, entryRow, '◂', col},
-					portMark{dst.x + dst.w - 1, entryRow, '├', col},
-				)
-			}
-		}
-	}
-	return marks
-}
-
-// polyline builds the orthogonal cell path for one edge. For a rightward edge it
-// exits the source's right side and enters each node from the left; for a
-// leftward (back) edge — e.g. the recursion union → group#member — it mirrors
-// onto the opposite sides so the line never runs back through the boxes.
-func (l *layered) polyline(r *eroute, startRow, entryRow int) [][2]int {
-	src, dst := r.nodes[0], last(*r)
-	dir := 1
-	if dst.col < src.col {
-		dir = -1
-	}
-	pts := [][2]int{}
-	x := src.x + src.w // exit right…
-	if dir < 0 {
-		x = src.x - 1 // …or left for a back-edge
-	}
-	y := startRow
-	pts = append(pts, [2]int{x, y})
-	push := func(nx, ny int) {
-		for x != nx {
-			if nx > x {
-				x++
-			} else {
-				x--
-			}
-			pts = append(pts, [2]int{x, y})
-		}
-		for y != ny {
-			if ny > y {
-				y++
-			} else {
-				y--
-			}
-			pts = append(pts, [2]int{x, y})
-		}
-	}
-	for i := 1; i < len(r.nodes); i++ {
-		n := r.nodes[i]
-		lastNode := i == len(r.nodes)-1
-		row := n.y
-		if lastNode {
-			row = entryRow
-		}
-		var bendX, endX int
-		if dir > 0 {
-			bendX = n.x - 2
-			if bendX <= x {
-				bendX = x + 1
-			}
-			endX = n.x + n.w
-			if lastNode {
-				endX = n.x - 1
-			}
-		} else {
-			bendX = n.x + n.w + 1
-			if bendX >= x {
-				bendX = x - 1
-			}
-			endX = n.x - 1
-			if lastNode {
-				endX = n.x + n.w
-			}
-		}
-		push(bendX, y)
-		push(bendX, row)
-		push(endX, row)
-	}
-	return pts
-}
-
-func last(r eroute) *lnode { return r.nodes[len(r.nodes)-1] }
-
-// paintPolyline stamps a cell path with line/corner glyphs. Wherever a cell
-// already holds a line, the two are unioned by their arms (diagram.go's
-// mergeGlyph), so trunks, T-branches, corners and crossings all resolve to the
-// correct box-drawing glyph instead of one line overwriting another.
-func paintPolyline(c *canvas, path [][2]int, col color.Color, kind string) {
-	dirOf := func(a, b [2]int) int {
-		switch {
-		case b[0] > a[0]:
-			return 0
-		case b[0] < a[0]:
-			return 1
-		case b[1] > a[1]:
-			return 2
-		default:
-			return 3
-		}
-	}
-	for i, p := range path {
-		var r rune
-		switch {
-		case len(path) == 1:
-			r = '─'
-		case i == len(path)-1:
-			in := dirOf(path[i-1], p)
-			r = glyphFor(in, in)
-		case i == 0:
-			r = lineFor(dirOf(p, path[i+1]))
-		default:
-			r = glyphFor(dirOf(path[i-1], p), dirOf(p, path[i+1]))
-		}
-		r = mergeGlyph(c.at(p[0], p[1]), r)
-		// Only straight runs take the kind's glyph; corners and junctions have
-		// none in every weight.
-		if glyphs, ok := wgLine[kind]; ok && r == '─' {
-			r = glyphs[0]
-		} else if ok && r == '│' {
-			r = glyphs[1]
-		}
-		c.set(p[0], p[1], scell{r: r, fg: col})
-	}
 }
 
 // formatWeights renders "user: 2, employee: ∞" with terminal types sorted.

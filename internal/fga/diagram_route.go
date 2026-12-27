@@ -346,6 +346,14 @@ func (r *router) walkBack(key, left, width int) [][2]int {
 	return path
 }
 
+// moveDown moves a card and the rows its lines go to.
+func moveDown(b *nodeBox, rows int) {
+	b.y += rows
+	for name := range b.rowY {
+		b.rowY[name] += rows
+	}
+}
+
 // widen moves the columns of cards two cells further apart and leaves rows more
 // above and below, and a column more at each side, without building the cards
 // again.
@@ -358,8 +366,7 @@ func widen(boxes []*nodeBox, w, h, rows int) (int, int) {
 	columns = slices.Compact(columns)
 	for _, b := range boxes {
 		b.x += 2*slices.Index(columns, b.x) + 1
-		b.y += rows
-		fillRowIndex(b)
+		moveDown(b, rows)
 	}
 	return w + 2*len(columns), h + 2*rows
 }
@@ -377,8 +384,7 @@ func trim(boxes []*nodeBox, lines []routedLine, h int) int {
 	}
 	up := top - margin
 	for _, b := range boxes {
-		b.y -= up
-		fillRowIndex(b)
+		moveDown(b, -up)
 	}
 	for _, l := range lines {
 		for i := range l.path {
@@ -517,6 +523,8 @@ type lineLook struct {
 	level int
 	fg    color.Color
 	bold  bool
+	// straight is the flat and the upright glyph in place of ─ and │, or none.
+	straight [2]rune
 }
 
 // paintLines draws the lines, the dim ones first. Lines in one cell join.
@@ -534,6 +542,13 @@ func paintLines(c *canvas, lines []routedLine, look func(line) lineLook) {
 			at := p[1]*c.w + p[0]
 			arms[at] |= armsAt(path, j)
 			glyph := glyphOfArms(int(arms[at]))
+			// Corners and junctions have no glyph in every weight.
+			switch s := looks[i].straight; {
+			case glyph == '─' && s[0] != 0:
+				glyph = s[0]
+			case glyph == '│' && s[1] != 0:
+				glyph = s[1]
+			}
 			if j == len(path)-1 {
 				glyph = '▶'
 			}
