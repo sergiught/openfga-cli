@@ -113,3 +113,35 @@ func TestMarkGrantedDoesNotJudgeAGroupThatIsTakenAway(t *testing.T) {
 		assert.Equal(t, banned, root.Children[0].Unchecked, name)
 	}
 }
+
+// Nor does it judge a tuple of the user's own there: its condition is asked
+// about by itself.
+func TestMarkGrantedDoesNotJudgeATupleThatIsTakenAway(t *testing.T) {
+	const ref = "document:roadmap#viewer"
+	for _, entry := range []string{"user:anne", "user:*"} {
+		for _, op := range []ResOp{ResExclusion, ResIntersection} {
+			root := &ResNode{Name: ref, Op: op, Children: []*ResNode{
+				{Name: ref, Users: []string{entry}},
+				{Name: ref, Computed: "document:roadmap#other"},
+			}}
+			check := func(_, rel, _ string) bool { return rel == "other" && op == ResExclusion }
+			missed := 0
+			unknown := func(_, _, _ string, part bool) bool {
+				if part {
+					missed++
+				}
+				return false
+			}
+			mark := func(link func(_, _, _ string, part bool) bool) bool {
+				return MarkGranted(root, "user:anne", GrantResolver{Check: check, CheckDirectLeaves: true, Link: link, Missed: func() int { return missed }})
+			}
+			assert.False(t, mark(unknown), entry)
+			assert.False(t, root.Children[0].Granted, entry)
+			assert.True(t, root.Children[0].Unchecked, entry)
+
+			// A tuple the model never conditions holds.
+			assert.False(t, mark(func(_, _, _ string, _ bool) bool { return true }), entry)
+			assert.True(t, root.Children[0].Granted, entry)
+		}
+	}
+}

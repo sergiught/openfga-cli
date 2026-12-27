@@ -465,14 +465,15 @@ func leafGrants(n *ResNode, user string, r GrantResolver, part bool) bool {
 			// resolver that does not opt in — the default — trusts the direct
 			// membership from the Expand tree and skips the extra Check, keeping
 			// the cheap, context-free behavior.
-			if r.CheckDirectLeaves && r.Check != nil {
-				if named && !r.Check(user, rel, obj) {
-					return false
-				}
+			// That Check covers the whole relation, so under an "and" or a "but
+			// not" its no does not judge the tuple: Link does.
+			no := r.CheckDirectLeaves && r.Check != nil && named && !r.Check(user, rel, obj)
+			if no && (!part || r.Link == nil) {
+				return false
 			}
 			// A public entry also needs its own tuple to hold; when it does
 			// not, a group listed beside it may still grant.
-			if entry == user || linkHolds(r, entry, n.Name, part) {
+			if entry == user && !no || linkHolds(r, entry, n.Name, part) {
 				n.Via = entry
 				return true
 			}
