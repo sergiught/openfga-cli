@@ -312,7 +312,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case changeAgesDueMsg:
-		m.changeAgesTicking = false // playTransitions rebuilds and re-arms
+		// An earlier timer may have taken this one's place.
+		if msg.at.Equal(m.changeAgesAt) {
+			m.changeAgesTicking = false // playTransitions rebuilds and re-arms
+		}
 		return m, nil
 
 	case undoExpiredMsg:
@@ -1255,7 +1258,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.status = ""
 				m.dropOverview(msg.origin.storeID)
 				m.dropAnswers()
-				cmd := tea.Batch(m.toasts.Push(toast.Error, said), m.reloadAfterWrite())
+				cmd := tea.Batch(m.toasts.Push(toast.Error, said), m.reloadAfterWrite(0))
 				return m, cmd
 			}
 			if draft != nil && !msg.deleted && m.canReopenForm(m.tupleDraftSection, draft) {
@@ -1296,7 +1299,7 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		cmd := tea.Batch(
 			said,
-			m.reloadAfterWrite(),
+			m.reloadAfterWrite(1),
 		)
 		if draft != nil && !msg.deleted {
 			cmd = tea.Batch(cmd, m.askAgain())

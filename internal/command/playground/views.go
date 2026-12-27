@@ -274,9 +274,13 @@ func (m Model) sidebarNav() []shell.NavItem {
 				}
 			}
 		case secChanges:
-			if m.changesLoaded {
-				it.Badge = itoa(len(m.changes))
-				if m.changesKind != feedExact {
+			n, capped := len(m.changes), m.changesKind != feedExact
+			if !m.changesLoaded {
+				n, capped = m.changesCount, m.changesCount > changesDisplayCap
+			}
+			if m.changesLoaded || m.changesCounted {
+				it.Badge = itoa(n)
+				if capped {
 					it.Badge = itoa(changesDisplayCap) + "+"
 				}
 			}

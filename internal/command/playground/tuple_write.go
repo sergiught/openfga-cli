@@ -98,7 +98,11 @@ func (m *Model) lateTupleWrite(msg tupleWrittenMsg) tea.Cmd {
 	if !own || msg.origin.storeID != m.storeID {
 		return said
 	}
-	return tea.Batch(said, m.reloadAfterWrite())
+	made := 1
+	if msg.err != nil {
+		made = 0
+	}
+	return tea.Batch(said, m.reloadAfterWrite(made))
 }
 
 // lateAssertionWrite is lateTupleWrite for the assertions.
@@ -155,8 +159,17 @@ func (m *Model) lateStoreWrite(verb string, o mutationOrigin, err error) tea.Cmd
 }
 
 // reloadAfterWrite reads the tuples again, and the change log, which a write to
-// the open store has made old.
-func (m *Model) reloadAfterWrite() tea.Cmd {
+// the open store has made old. made is how many changes are known to have been
+// added to it.
+func (m *Model) reloadAfterWrite(made int) tea.Cmd {
+	// The sidebar keeps its count until the log is read again.
+	if m.changesLoaded {
+		m.changesCount, m.changesCounted = len(m.changes), true
+		if m.changesKind != feedExact {
+			m.changesCount = changesDisplayCap + 1 // shown as "200+"
+		}
+	}
+	m.changesCount += made
 	m.dropObjectTuples()
 	m.beginLoad()
 	m.tuplesGen++
@@ -309,6 +322,7 @@ func (m *Model) offerAnother(k openfga.TupleKey, said string) tea.Cmd {
 	if m.section != secTuples {
 		return m.toasts.Push(toast.Success, said)
 	}
+	m.offerAgain = true
 	again := widget.Button{ID: "do:write-another", Label: "Write another", Key: "A"}
 	return m.toasts.PushAction(anotherToast, toast.Success, said, again.View())
 }

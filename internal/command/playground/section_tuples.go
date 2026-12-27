@@ -33,12 +33,15 @@ func tupleActions() []action {
 		listRows("↑↓", "move"),
 	}, detailRow(), []action{
 		{key: "a", label: "add", name: "Add tuple", words: "new create write", help: [2]string{"a", "add"}, at: inTitle, main: true, when: hasStore, anywhere: hasStore},
+		// Named in the status row only right after a write; ? and the palette
+		// have it for as long as there is a last one.
+		{key: "A", label: "another like it", name: "Write another tuple", words: "add again next", help: [2]string{"A", "write another like the last"}, when: offeringAnother, run: Model.writeAnother},
 		{key: "d", label: "delete", name: "Delete the tuple", words: "remove", help: [2]string{"d", "delete"}, on: onSelected, at: inPanel, danger: true, when: hasStore},
 		{key: "c", label: "check", name: "Check this tuple", words: "query test", help: [2]string{"c", "check the selected tuple"}, on: onSelected, at: inPanel, main: true, panelKey: true, when: hasStore},
 		filterRows("filter the loaded rows"),
 		{key: "f", label: "server filter", name: "Server filter", words: "search find query", help: [2]string{"f", "server filter"}, when: notCapped, anywhere: notCapped},
 		{key: "u", label: "undo", name: "Undo the last tuple delete", words: "restore put back", help: [2]string{"u", "put the deleted tuple back"}, when: canUndo, anywhere: canUndo, run: Model.undoDelete},
-		{key: "A", name: "Write another tuple", words: "add again next", help: [2]string{"A", "write another like the last"}, when: canWriteAnother, run: Model.writeAnother},
+		{key: "A", name: "Write another tuple", words: "add again next", help: [2]string{"A", "write another like the last"}, when: func(m Model) bool { return !m.offerAgain && canWriteAnother(m) }, run: Model.writeAnother},
 		{key: "F", name: "Clear the server filter", words: "show all reset", help: [2]string{"F", "clear the server filter"}, when: filtered, run: Model.clearTupleFilter},
 	}, compactToggle(func(m Model) bool { return hasStore(m) && !m.splitNarrow() }), []action{
 		{key: "r", label: "reload", quiet: true, name: "Reload", words: "refresh", help: [2]string{"r", "reload"}, when: func(m Model) bool { return hasStore(m) && idle(secTuples)(m) }},
@@ -215,6 +218,8 @@ func (m Model) selectedTuple() (openfga.TupleKey, bool) {
 	return openfga.TupleKey{}, false
 }
 
+func offeringAnother(m Model) bool { return m.offerAgain && canWriteAnother(m) }
+
 func canUndo(m Model) bool { return m.deletedTuple != nil && !m.tupleMutating }
 
 func filtered(m Model) bool { return m.tupleFilters.applied.Active() }
@@ -304,6 +309,7 @@ const undoToast = "tuple-undo"
 // stand together.
 func (m *Model) offerUndo(k openfga.TupleKey, said string) tea.Cmd {
 	m.deletedTuple = &k
+	m.offerAgain = false
 	m.toasts.Drop(anotherToast)
 	m.undoSaid, m.undoUntil = said, m.clock.Now().Add(undoDwell)
 	return m.pushUndo()
@@ -328,6 +334,7 @@ type undoExpiredMsg struct{ until time.Time }
 // offersFollowSection keeps the tuple toasts' buttons true to where the person
 // is: from is the section just left.
 func (m *Model) offersFollowSection(from section) tea.Cmd {
+	m.offerAgain = false
 	if from == secTuples {
 		m.toasts.Drop(anotherToast)
 	} else if m.section != secTuples {

@@ -60,6 +60,9 @@ type storeState struct {
 	// lastWritten is the tuple last written from the form, to start the next
 	// one from.
 	lastWritten *openfga.TupleKey
+	// offerAgain is whether the status row names the key for it: from the write
+	// until the next delete or change of section.
+	offerAgain bool
 
 	// assertDraft is the same for the assertion form, and assertDraftOf the
 	// assertion it was editing, nil for a new one.
@@ -69,6 +72,10 @@ type storeState struct {
 
 	// As storesLoaded, for what is read from the open store.
 	tuplesLoaded, changesLoaded, assertionsLoaded, modelLoaded bool
+	// changesCount is the sidebar's count of a log that a write has made old,
+	// until it is read again; changesCounted is whether there is one.
+	changesCount   int
+	changesCounted bool
 
 	tuples       []openfga.Tuple
 	tuplesCapped bool         // more tuples exist than are shown (hit the display cap)
