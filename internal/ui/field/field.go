@@ -1401,6 +1401,11 @@ func (f *Form) hasNoteRow(i int) bool {
 	if f.inRow(i) {
 		last = len(f.shares) - 1
 	}
+	// A switch shows no message, so as the last field it needs no row under
+	// it: the one that parts it from the list above is over it.
+	if i > 0 && f.listsOverSwitch(i-1) && !f.hasVisibleAfter(i) {
+		return false
+	}
 	return f.hasVisibleAfter(last) || fl.validate != nil || fl.atSubmit != nil || fl.err != "" || f.offers
 }
 
@@ -1421,11 +1426,12 @@ func (f *Form) EndsWithNoteRow() bool {
 	return false
 }
 
-// listsOverSwitch reports whether the focused field lists candidates in the row
-// after field i, right over a switch. A blank row then parts the two, and it
-// stays while the field is typed in, so that the switch does not move.
+// listsOverSwitch reports whether field i is one that lists candidates under
+// itself, right over a switch. A blank row then parts the two. It is there
+// wherever the caret is, or the switch would move with it. The candidates are set
+// only once a field has the caret, so this asks how the field was made.
 func (f *Form) listsOverSwitch(i int) bool {
-	if !f.offers || f.blurred || f.completed || f.fields[f.focus].suggest == nil {
+	if !f.fields[i].oneHint {
 		return false
 	}
 	for i++; i < len(f.fields); i++ {
@@ -1575,7 +1581,7 @@ func (f *Form) cell(i, w int) cell {
 		}
 		c.note = note != ""
 		c.lines = append(c.lines, strings.Split(note, "\n")...)
-		if focused && f.listsOverSwitch(i) {
+		if f.listsOverSwitch(i) {
 			c.lines = append(c.lines, "")
 		}
 	}

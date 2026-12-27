@@ -370,7 +370,8 @@ func TestQueryFieldsUseTheFreedRow(t *testing.T) {
 	at := func(w, extra int) Model {
 		m := inMode(t, w, 30, "check")
 		m.qform.SetHeight(1 << 20)
-		want := lipgloss.Height(m.qform.View()) + extra
+		// The form with the blank row under it, its own or the pane's.
+		want := lipgloss.Height(m.qform.View()) + m.queryFormGap() + extra
 		for th := 10; th <= 50; th++ {
 			sm, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: th})
 			sized := sm.(Model)

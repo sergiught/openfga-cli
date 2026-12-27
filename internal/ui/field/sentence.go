@@ -54,7 +54,7 @@ func (f *Form) sentence() (block []string, owner []int) {
 	line.WriteString(say.Render(f.words[len(f.widths)]) + f.after)
 	at := min(f.focus, len(f.widths)-1)
 	block, owner = []string{head.String(), line.String(), f.sentenceNote()}, []int{at, at, at}
-	if f.focus < len(f.widths) && f.listsOverSwitch(len(f.widths)-1) {
+	if f.listsOverSwitch(len(f.widths) - 1) {
 		block, owner = append(block, ""), append(owner, at)
 	}
 	return block, owner
