@@ -284,9 +284,17 @@ func TestWalkChoiceIsForgotten(t *testing.T) {
 		assert.Empty(t, chosen(tm.(Model), names...))
 	})
 	t.Run("a mode change", func(t *testing.T) {
-		m := keys(t, walking(t), "m")
-		m.setQueryMode(2)
+		m := walking(t)
+		m.setQueryMode(2) // list-users
+		m.setQueryMode(1) // and back to list-objects
+		require.True(t, m.listShown())
 		assert.Empty(t, chosen(m, names...))
+	})
+	t.Run("a mode change after why", func(t *testing.T) {
+		m := keys(t, walking(t), "enter")
+		m.setQueryMode(2)
+		m = keys(t, m, "esc")
+		assert.Equal(t, "list-users", queryModes[m.qmode], "there is no walk to return to")
 	})
 	t.Run("an edited field", func(t *testing.T) {
 		m := keys(t, walking(t), "i")
@@ -299,4 +307,21 @@ func TestWalkChoiceIsForgotten(t *testing.T) {
 		m = keys(t, m, "i", "x", "esc", "esc")
 		assert.Equal(t, "check", queryModes[m.qmode], "there is no walk to return to")
 	})
+}
+
+func TestWalkWayBackOutlastsTheEmptyContextSwitch(t *testing.T) {
+	const ulid = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	cl, _ := walkServer(t)
+	names := []string{"document:a", "document:b"}
+	m := walkList(t, 100, 30, "list-objects", objectsAsked, names...)
+	m.client, m.storeID, m.modelID = cl, ulid, ulid
+	m = keys(t, m, "down", "right")
+	m = pumpUntil(t, m, "why is open", func(m Model) bool { return m.showRes }, key("enter")).(Model)
+	m = keys(t, m, "esc", "i")
+	m.qform.FocusIndex(3)
+	m = keys(t, m, "space")
+	require.True(t, m.qShowContext, "the switch is on")
+	m = keys(t, m, "esc", "esc")
+	assert.Equal(t, "list-objects", queryModes[m.qmode])
+	assert.Equal(t, "document:b", chosen(m, names...))
 }
