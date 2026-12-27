@@ -601,23 +601,26 @@ func graphKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			return handled(m, cmd)
 		}
 		m.editorOpen = true
-		kept := m.editorKept == m.editorFor()
-		m.editorKept = ""
 		// An optimizer write sends none of the editor's text.
 		writing := m.modelApplying && m.editorApplyRev != 0
 		switch {
-		case kept, writing: // the text that was sent, and why it was not applied
+		case writing: // the text that was sent
 			// The editor may still hold text typed after the write and discarded.
 			// Unchanged text is left alone, with its cursor and undo.
 			if m.editor.Value() != m.editorSent {
 				m.editorTop = 0
 				m.editor.SetValue(m.editorSent)
 			}
-			m.editorErrRev = m.editor.Revision()
-			if writing {
-				// What is on screen is what is being written, however it got back.
-				m.editorApplyRev = m.editor.Revision()
+			// What is on screen is what is being written, however it got back.
+			m.editorErrRev, m.editorApplyRev = m.editor.Revision(), m.editor.Revision()
+			m.reflowEditorScroll()
+		case m.editorKept.store == m.storeID: // and why it was not applied
+			if m.editor.Value() != m.editorKept.text {
+				m.editorTop = 0
+				m.editor.SetValue(m.editorKept.text)
 			}
+			m.editorErr, m.editorErrRev = m.editorKept.why, m.editor.Revision()
+			m.editorKept = keptText{}
 			m.reflowEditorScroll()
 		case m.modelDSL != "":
 			m.editorErr, m.editorTop = "", 0

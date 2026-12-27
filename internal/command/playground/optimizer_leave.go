@@ -35,7 +35,12 @@ func (m Model) writeOnItsWay() bool {
 func (m Model) quit() (tea.Model, tea.Cmd) {
 	if m.writeOnItsWay() && !m.quitWarned {
 		m.quitWarned = true
-		return m, m.toasts.PushKeyed(quitToast, toast.Warn, "A write is still on its way. ctrl+c again quits.")
+		said := "A write is still on its way."
+		// Else the next one asks about what would be lost, unless a question is up.
+		if m.confirm != nil || !m.modelEdited() && !m.modelApplying && m.unwritten() == 0 {
+			said += " ctrl+c again quits."
+		}
+		return m, m.toasts.PushKeyed(quitToast, toast.Warn, said)
 	}
 	if edited := m.modelEdited(); edited || m.modelApplying {
 		// Quitting leaves a request that was sent with the server, and ends the

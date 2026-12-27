@@ -604,7 +604,11 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// A success over a connection that was left needs no words.
 			switch {
 			case msg.err != nil:
-				return m, m.toasts.Push(toast.Error, "could not apply the model"+m.inStore(msg.origin)+": "+m.lateReason(msg.origin, msg.err))
+				said := "could not apply the model" + m.inStore(msg.origin) + ": " + m.lateReason(msg.origin, msg.err)
+				if msg.sent != "" && msg.optimized == 0 {
+					said = strings.TrimRight(said, ".") + ". " + m.keepLate(msg)
+				}
+				return m, m.toasts.Push(toast.Error, said)
 			case m.ownLate(msg.origin):
 				return m, m.toasts.Push(toast.Success, "wrote a new version of the model"+m.inStore(msg.origin))
 			}
@@ -1005,6 +1009,9 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, tea.Batch(m.toasts.Push(toast.Error, said), gone)
 				}
 				return m, tea.Batch(m.toastWriteErr("save the assertions", msg.err), gone) // a dialog would take the filter's keys
+			}
+			if !msg.copying { // whose words say it already
+				said = m.writeError(msg.err, said)
 			}
 			m.setFormErr(said)
 			return m, gone
@@ -2600,11 +2607,8 @@ func (m Model) editsDetail(leaving string) string {
 // keepUnapplied holds on to text whose write failed with the editor closed, so
 // that e opens it with the reason under it, and says so.
 func (m *Model) keepUnapplied() string {
-	m.editorKept = m.editorFor()
-	e := "e"
-	if m.section != secModel {
-		e = "3, then e"
-	}
+	m.editorKept = keptText{store: m.storeID, text: m.editorSent, why: m.editorErr}
+	e := m.editorKey()
 	// A write nobody answered is not said to have failed.
 	if strings.Contains(m.editorErr, writeUnsure) {
 		return m.editorErr + " " + e + " opens your text again."
@@ -2612,8 +2616,28 @@ func (m *Model) keepUnapplied() string {
 	return "Could not apply the model. " + e + " opens it again."
 }
 
-// editorFor names the store and version the editor's text belongs to.
-func (m Model) editorFor() string { return m.storeID + " " + m.modelID }
+// keepLate is keepUnapplied for a write whose store or version has been left.
+func (m *Model) keepLate(msg modelAppliedMsg) string {
+	m.editorKept = keptText{store: msg.origin.storeID, text: msg.sent, why: m.lateReason(msg.origin, msg.err)}
+	if msg.origin.storeID != m.storeID {
+		return "Your text is kept: e opens it in that store."
+	}
+	return m.editorKey() + " opens your text again."
+}
+
+// editorKey is what opens the editor from the section on screen.
+func (m Model) editorKey() string {
+	if m.section != secModel {
+		return "3, then e"
+	}
+	return "e"
+}
+
+// keptText is a model that was sent from the editor and not applied.
+type keptText struct {
+	store, text string
+	why         string // it was not applied
+}
 
 // closeEditor closes the editor. Unless force is set it confirms first when
 // the buffer differs from what was loaded, so a stray key never discards edits.

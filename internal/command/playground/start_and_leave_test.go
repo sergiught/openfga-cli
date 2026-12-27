@@ -92,11 +92,14 @@ func TestOpeningTheEditorDuringTheWriteKeepsTheSentText(t *testing.T) {
 	}
 }
 
-// Another version on screen is what e edits.
-func TestTheKeptTextGivesWayToAnotherVersion(t *testing.T) {
+// Another version on screen is what e edits once the kept text has been seen.
+func TestTheKeptTextComesBeforeAnotherVersion(t *testing.T) {
 	m := refusedAfterDiscard(t, apiErr())
 	m.modelID = "model-2"
 	m = keyed(t, m, "e")
+	require.True(t, m.editorOpen, seen(m))
+	assert.Contains(t, seen(m), "# mine")
+	m = keyed(t, m, "esc", "y", "e")
 	require.True(t, m.editorOpen, seen(m))
 	assert.NotContains(t, seen(m), "# mine")
 }

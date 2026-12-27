@@ -236,6 +236,7 @@ type modelAppliedMsg struct {
 	wasLatest bool       // that version was the newest
 
 	origin  mutationOrigin
+	sent    string // the model as it was sent
 	modelID string
 	err     error
 	// optimized is the number of optimizer rewrites written; 0 for an editor apply.

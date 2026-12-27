@@ -311,9 +311,8 @@ type Model struct {
 	// connected-dot "breathe" loop, and the graph scroll ("graph" spring). A pointer, so Model copies share it.
 	clock *motion.Clock
 
-	// editorKept is editorFor of text that was not applied and waits in the
-	// closed editor, or "".
-	editorKept string
+	// editorKept is text that was not applied and waits for e in its store.
+	editorKept keptText
 	// editorSent is what the last write sent from the editor, which may have
 	// been reloaded since.
 	editorSent string

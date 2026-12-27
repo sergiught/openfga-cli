@@ -383,6 +383,7 @@ func (m Model) undoDelete() (tea.Model, tea.Cmd) {
 	m.undoUntil = time.Time{}
 	m.beginLoad()
 	m.tupleMutating = true
+	m.tupleDraft = nil // of a write that was left, which this is not
 	m.tupleMutationGen++
 	m.mutationStatus = "restoring tuple " + fga.FormatTuple(k) + "…"
 	m.status = m.mutationStatus

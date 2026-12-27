@@ -606,7 +606,7 @@ func applyAndCopyCmd(ctx context.Context, cl *openfga.Client, origin mutationOri
 		if !ok {
 			return msg
 		}
-		msg.behind, msg.wasLatest = behind, wasLatest
+		msg.sent, msg.behind, msg.wasLatest = dsl, behind, wasLatest
 		if msg.err == nil && len(from) > 0 {
 			var c modelCopy
 			_, c.copied, c.dropped, c.kept, c.err = copyAssertions(ctx, cl, origin.storeID, msg.modelID, from)
