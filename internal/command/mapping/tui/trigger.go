@@ -4,9 +4,12 @@ import (
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/field"
+	"github.com/sergiught/openfga-cli/internal/ui/icons"
 )
 
 // SetSample attaches event to r as its sample and, when the event names its
@@ -50,6 +53,11 @@ type triggerForm struct {
 	at        Focus
 	form      *field.Form
 	pathField int
+
+	// What is wrong with When, and what it was worked out from. A new sample
+	// is always a new pointer, while its label may be the old one.
+	wrong, wrongWhen string
+	wrongSample      *mapping.Sample
 }
 
 func newTriggerForm(s *Session, at Focus) *triggerForm {
@@ -60,8 +68,40 @@ func newTriggerForm(s *Session, at Focus) *triggerForm {
 	c.form.Reset()
 	if r := s.rule(at.Rule); r != nil {
 		c.form.SetValues([]string{r.Name, r.When})
+		// An existing rule is opened to change what it matches, and typing into
+		// the name would rename it. A new one is named first.
+		if !r.New {
+			c.form.FocusIndex(1)
+		}
 	}
 	return c
+}
+
+// whenFault is the sentence for what is wrong with the rule's When, "" when
+// nothing is. The rule's sample is run too: an unknown name only fails then.
+func (c *triggerForm) whenFault() string {
+	r := c.s.rule(c.at.Rule)
+	if r == nil {
+		return ""
+	}
+	if r.When == c.wrongWhen && r.Sample == c.wrongSample {
+		return c.wrong
+	}
+	c.wrong, c.wrongWhen, c.wrongSample = "", r.When, r.Sample
+	var event map[string]any
+	if r.Sample != nil {
+		event = r.Sample.Event
+	}
+	// Alone, with a tuple that cannot fail, so the only expression is When.
+	alone := &mapping.Document{Rules: []mapping.Rule{{Name: "r", When: r.When,
+		Tuples: []mapping.Tuple{{User: "user:a", Relation: "r", Object: "o:b"}}}}}
+	for _, d := range mapping.Evaluate(c.s.Ctx, alone, event).Diagnostics {
+		if say, _, _, ok := expressionFault(d.Message); ok {
+			c.wrong = say
+			break
+		}
+	}
+	return c.wrong
 }
 
 func (c *triggerForm) Update(msg tea.Msg) (component, tea.Cmd) {
@@ -142,8 +182,16 @@ func (c *triggerForm) shownForm() *field.Form { return c.form }
 
 func (c *triggerForm) View(width, height int) string {
 	c.form.SetWidth(width)
+	var under string
+	if say := c.whenFault(); say != "" {
+		// When is the last field, so this is right under it.
+		under = lipgloss.NewStyle().Foreground(style.Red).Render(
+			wrapText("  "+Glyph(icons.I().Cross, say), width))
+		height -= lipgloss.Height(under)
+		under = "\n" + under
+	}
 	c.form.SetHeight(height)
-	return c.form.View()
+	return c.form.View() + under
 }
 
 func (c *triggerForm) Keys() []string {

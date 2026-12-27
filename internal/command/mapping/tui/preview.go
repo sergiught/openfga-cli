@@ -323,6 +323,15 @@ func (c *Preview) evaluationLines(w, rows int) string {
 			guided = true
 			continue
 		}
+		if say, code, column, ok := expressionFault(d.Message); ok {
+			if d.Field != "" {
+				say = d.Field + ": " + say
+			}
+			out = append(out, style.Failure.Render(wrapText(style.SanitizeTerminal(Glyph(icons.I().Cross, say)), w)))
+			// Two in, under the words and past the mark.
+			out = append(out, "  "+strings.ReplaceAll(pointedAt(code, column, w-2), "\n", "\n  "))
+			continue
+		}
 		line := Glyph(icons.I().Cross, diagLocation(d)+d.Message)
 		if d.Field != "" {
 			line = Glyph(icons.I().Cross, diagLocation(d)+d.Field+": "+d.Message)

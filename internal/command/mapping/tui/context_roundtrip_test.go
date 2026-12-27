@@ -123,7 +123,7 @@ func TestAnExpectedContextValueMayHoldAComma(t *testing.T) {
 	d := typedTestDoc()
 	h := newHarness(t, d, nil, func(s *Session) component { return newExpectForm(s, Focus{}, 0) })
 	f := topAs[*expectForm](t, h)
-	f.form.SetValues([]string{"organization:1", "member", "user:2", "write", "in_region", `region="eu, west", a=b=c`})
+	f.form.SetValues([]string{"user:2", "member", "organization:1", "write", "in_region", `region="eu, west", a=b=c`})
 	f.syncVisibility()
 	f.commit()
 	assert.Equal(t, map[string]any{"region": "eu, west", "a": "b=c"}, d.Tests[0].ExpectTuples[1].Context)

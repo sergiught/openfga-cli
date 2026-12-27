@@ -469,6 +469,7 @@ func TestCtrlSInAFormSavesAndTheFormKeepsTakingKeys(t *testing.T) {
 	if _, ok := h.topOf(paneRules).(*triggerForm); !ok {
 		t.Fatalf("top is %T, want the trigger form", h.topOf(paneRules))
 	}
+	h.press("shift+tab") // to Rule name
 	h.typeText("x")
 	h.press("ctrl+s")
 	if got := readFile(t, h.w.path); !strings.Contains(got, "name: member-addedx") {

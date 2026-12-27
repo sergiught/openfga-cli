@@ -32,7 +32,7 @@ func TestAnExpectedTupleCanBeEdited(t *testing.T) {
 	if v := h.view(); !strings.Contains(v, "organization:other") {
 		t.Fatalf("the form does not hold the tuple:\n%s", v)
 	}
-	h.press("end")
+	h.press("tab", "tab", "end") // to the object
 	h.press("backspace", "backspace", "backspace", "backspace", "backspace")
 	h.typeText("acme")
 	h.press("enter", "enter", "enter", "enter", "enter", "enter")

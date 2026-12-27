@@ -679,7 +679,7 @@ var formCases = map[string]struct {
 	label string // of the field to click
 	want  int
 }{
-	"trigger":  {paneRules, func(h *wsHarness) { openPart(h, 0) }, "When (expression)", 1},
+	"trigger":  {paneRules, func(h *wsHarness) { openPart(h, 0); h.press("shift+tab") }, "When (expression)", 1},
 	"variable": {paneRules, func(h *wsHarness) { openPart(h, 2); h.press("a") }, "Expression", 1},
 	"iterator": {paneRules, func(h *wsHarness) { openPart(h, 3); h.press("down", "enter") }, "Source (expression)", 0},
 	"filter":   {paneRules, func(h *wsHarness) { openPart(h, 4); h.press("a") }, "Object", 2},
@@ -831,11 +831,11 @@ func TestClickOnTheFocusedFieldKeepsItsError(t *testing.T) {
 	h := narrowWs(t)
 	formCases["expect"].open(h)
 	p := h.w.active
-	h.press("backspace")                         // the typed x: the object is empty
+	h.press("backspace")                         // nothing typed: the user is empty
 	h.press("tab", "tab", "tab", "tab", "enter") // submit from the last field
 	f := h.formOnTop(p)
 	before := h.view()
-	x, y := cellOf(t, before, "Object")
+	x, y := cellOf(t, before, "User")
 	h.click(x, y+1)
 	if f.FocusedIndex() != 0 || !strings.Contains(before, "required") || h.view() != before {
 		t.Errorf("the click changed the form:\n%s\nfrom:\n%s", h.view(), before)

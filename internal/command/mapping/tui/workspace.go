@@ -562,7 +562,14 @@ func (w *workspace) goTo(j Jump) tea.Cmd {
 	var next component
 	switch j.Section {
 	case "trigger":
-		next = newTriggerForm(w.sess, at)
+		form := newTriggerForm(w.sess, at)
+		switch j.Field {
+		case "name":
+			form.form.FocusIndex(0)
+		case "when":
+			form.form.FocusIndex(1)
+		}
+		next = form
 	case "action":
 		next = newActionPick(w.sess, at)
 	case "variables":

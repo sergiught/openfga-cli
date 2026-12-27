@@ -73,6 +73,13 @@ func (c *checkView) rebuild() {
 		}
 		msg := style.SanitizeTerminal(f.Message)
 		text := fitRow(rule, field, msg, c.width)
+		// A failed expression leads its row: after the names it would be cut.
+		if say, _, _, ok := expressionFault(f.Message); ok {
+			if field != "" {
+				rule += icons.ASCII(" › ") + field
+			}
+			text = say + " — " + rule
+		}
 		items = append(items, uilist.Item{TitleText: text, Filter: text, ID: fmt.Sprintf("finding-%d", i), Index: i})
 	}
 	c.list.SetItems(items)
@@ -147,7 +154,7 @@ func (c *checkView) Update(msg tea.Msg) (component, tea.Cmd) {
 	case "enter":
 		if it, ok := c.list.Selected(); ok && it.Index < len(c.findings) {
 			if f := c.findings[it.Index]; f.Rule >= 0 {
-				c.s.post(doneMsg{result: Jump{Rule: f.Rule, Section: f.Section}})
+				c.s.post(doneMsg{result: Jump{Rule: f.Rule, Section: f.Section, Field: mapping.FieldInRule(f.Field)}})
 			}
 		}
 	default:

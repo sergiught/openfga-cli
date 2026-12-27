@@ -122,6 +122,7 @@ func TestCtrlCAsksEvenWhileTyping(t *testing.T) {
 	if _, ok := h.topOf(paneRules).(*triggerForm); !ok {
 		t.Fatalf("top is %T, want the trigger form", h.topOf(paneRules))
 	}
+	h.press("shift+tab") // to Rule name
 	h.typeText("x")
 	h.press("ctrl+c")
 	h.run()

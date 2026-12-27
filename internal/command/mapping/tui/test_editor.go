@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/color"
 	"maps"
 	"reflect"
 	"slices"
@@ -443,9 +444,9 @@ func (c *testNameForm) focus() Focus { return c.at }
 type expectField int
 
 const (
-	expectObject expectField = iota
+	expectUser expectField = iota
 	expectRelation
-	expectUser
+	expectObject
 	expectAction
 	expectCondition
 	expectContext
@@ -462,6 +463,8 @@ type expectForm struct {
 	// is what it held when the form opened.
 	edit int
 	was  language.Tuple
+	// opened is what the form held when it opened: esc asks about what differs.
+	opened []string
 }
 
 // newExpectEdit is the form holding expected tuple j of test i.
@@ -472,8 +475,9 @@ func newExpectEdit(s *Session, at Focus, i, j int) *expectForm {
 	}
 	t := s.Doc.Tests[i].ExpectTuples[j]
 	c.edit, c.was = j, t
-	c.form.SetValues([]string{t.Object, t.Relation, t.User,
+	c.form.SetValues([]string{t.User, t.Relation, t.Object,
 		cmp.Or(string(t.Action), tupleActions[0]), t.Condition, expectedContext(t.Context)})
+	c.opened = c.form.Values()
 	c.syncVisibility()
 	return c
 }
@@ -488,28 +492,90 @@ func expectedContext(m map[string]any) string {
 }
 
 func newExpectForm(s *Session, at Focus, i int) *expectForm {
-	c := &expectForm{s: s, at: at, idx: i, edit: -1, form: field.NewForm(
-		field.New("Object", "organization:acme").WithValidate(vLiteral(vObjectRef)).WithSubmitCheck(vRequiredTuplePart(nil)),
-		field.New("Relation", "member").WithValidate(vLiteral(nil)).WithSubmitCheck(vRequiredTuplePart(nil)),
-		field.New("User", "user:alice").WithValidate(vLiteral(vUserRef)).WithSubmitCheck(vRequiredTuplePart(nil)),
+	user, relation, object := exampleTuple(s.Index)
+	// The order, names and colours of every other form that asks for a tuple.
+	parts := []*field.Field{
+		field.NewExample("User", user).WithValidate(vLiteral(vUserRef)).WithSubmitCheck(vRequiredTuplePart(nil)),
+		field.NewExample("Relation", relation).WithValidate(vLiteral(nil)).WithSubmitCheck(vRequiredTuplePart(nil)),
+		field.NewExample("Object", object).WithValidate(vLiteral(vObjectRef)).WithSubmitCheck(vRequiredTuplePart(nil)),
+	}
+	for j, tint := range []color.Color{style.TupleUser, style.TupleRelation, style.TupleObject} {
+		parts[j].SetTint(tint)
+	}
+	c := &expectForm{s: s, at: at, idx: i, edit: -1, form: field.NewForm(append(parts,
 		field.NewSelect("Action", tupleActions, 0),
-		field.New("Condition (optional)", "in_region").WithValidate(vLiteral(vIdent)),
-		field.New(`Context (key=value, comma separated; quote "a, b")`, "region=eu").WithValidate(vExpectedContext),
-	)}
+		field.NewExample("Condition", "non_expired_grant").WithValidate(vLiteral(vIdent)),
+		field.NewExample(`Condition context (key=value, comma separated; quote "a, b")`, "grant_duration=10m").WithValidate(vExpectedContext),
+	)...)}
 	c.form.SetName("f")
+	c.opened = c.form.Values()
 	c.syncVisibility()
 	return c
+}
+
+// exampleTuple is what the empty fields show: names from the model when it has
+// a relation a plain type can be written to, as in the playground's forms.
+func exampleTuple(ix *mapping.ModelIndex) (user, relation, object string) {
+	safe := func(n string) bool { return style.SanitizeTerminal(n) == n }
+	for _, typ := range ix.TypeNames() {
+		for _, rel := range ix.RelationsFor(typ) {
+			for _, u := range ix.UserTypesFor(typ, rel) {
+				if !strings.ContainsAny(u, "#*") && safe(u) && safe(rel) && safe(typ) {
+					return u + ":anne", rel, typ + ":roadmap"
+				}
+			}
+		}
+	}
+	return "user:anne", "viewer", "document:roadmap"
 }
 
 func (c *expectForm) Init() tea.Cmd { return c.form.Init() }
 
 func (c *expectForm) Update(msg tea.Msg) (component, tea.Cmd) {
+	if m, ok := msg.(closedMsg); ok {
+		// The discard question answered; only y drops what was typed.
+		if m.result == true {
+			c.s.post(doneMsg{})
+		}
+		return c, nil
+	}
 	if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == "esc" {
-		c.s.post(doneMsg{})
+		switch {
+		case !c.typed():
+			c.s.post(doneMsg{})
+		case c.edit < 0:
+			c.s.post(openMsg{c: newConfirm(c.s, "Discard this tuple?", "It has not been added to the test.", "discard")})
+		default:
+			c.s.post(openMsg{c: newConfirm(c.s, "Discard the changes?", "The test keeps the tuple as it was.", "discard")})
+		}
 		return c, nil
 	}
 	cmd := c.form.Update(msg)
 	return c, tea.Batch(cmd, c.formChanged())
+}
+
+// typed is whether the form holds something closing it would lose.
+func (c *expectForm) typed() bool { return !slices.Equal(c.form.Values(), c.opened) }
+
+// ready is whether ctrl+s has a tuple to add, or a change to keep: the three
+// parts are there and something was typed.
+func (c *expectForm) ready() bool {
+	vals := c.form.Values()
+	for _, f := range []expectField{expectUser, expectRelation, expectObject} {
+		if strings.TrimSpace(vals[f]) == "" {
+			return false
+		}
+	}
+	return c.typed()
+}
+
+// onLast is whether the focus is on the last field shown, where ↵ submits.
+func (c *expectForm) onLast() bool {
+	last := int(expectContext)
+	for last > 0 && !c.form.Visible(last) {
+		last--
+	}
+	return c.form.FocusedIndex() >= last
 }
 
 func (c *expectForm) formChanged() tea.Cmd {
@@ -625,11 +691,17 @@ func (c *expectForm) View(width, height int) string {
 }
 
 func (c *expectForm) Keys() []string {
-	save := "↵ add"
+	verb := "add"
 	if c.edit >= 0 {
-		save = "↵ save"
+		verb = "save"
 	}
-	return []string{"tab next", save, "esc cancel"}
+	switch {
+	case c.onLast():
+		return []string{"↵ " + verb, "esc cancel"}
+	case c.ready():
+		return []string{"↵ next", "ctrl+s " + verb, "esc cancel"}
+	}
+	return []string{"↵ next", "esc cancel"}
 }
 
 func (c *expectForm) heading() (string, string) {
