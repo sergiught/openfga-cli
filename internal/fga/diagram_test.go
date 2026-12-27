@@ -992,18 +992,18 @@ func TestRenderWeightedCachedLaysOutOnce(t *testing.T) {
 	g := ParseModel(githubModel())
 	cache := &DiagramCache{}
 	want := g.RenderWeightedDiagram()
-	if got := g.RenderWeightedCached(cache); got != want {
+	if got := g.RenderWeightedCached(cache, ""); got != want {
 		t.Error("cached drawing differs")
 	}
 	cache.weighted.out = "kept"
 	g.RenderDiagramCached(cache, DiagramOptions{})
-	if got := g.RenderWeightedCached(cache); got != "kept" {
+	if got := g.RenderWeightedCached(cache, ""); got != "kept" {
 		t.Error("laid out again")
 	}
-	if got := ParseModel(githubModel()).RenderWeightedCached(cache); got != want {
+	if got := ParseModel(githubModel()).RenderWeightedCached(cache, ""); got != want {
 		t.Error("another model got the old drawing")
 	}
-	if got := g.RenderWeightedCached(nil); got != want {
+	if got := g.RenderWeightedCached(nil, ""); got != want {
 		t.Error("nil cache")
 	}
 }
@@ -1039,7 +1039,7 @@ func TestRenderWeightedCachedFollowsTheLook(t *testing.T) {
 		style.SetLight(light)
 		style.Apply(was)
 	})
-	g.RenderWeightedCached(cache)
+	g.RenderWeightedCached(cache, "")
 	for _, look := range []struct {
 		theme string
 		light bool
@@ -1048,7 +1048,7 @@ func TestRenderWeightedCachedFollowsTheLook(t *testing.T) {
 		if !style.SetTheme(look.theme) {
 			t.Fatalf("no theme %q", look.theme)
 		}
-		if got := g.RenderWeightedCached(cache); got != g.RenderWeightedDiagram() {
+		if got := g.RenderWeightedCached(cache, ""); got != g.RenderWeightedDiagram() {
 			t.Errorf("%+v: the old colours stayed", look)
 		}
 	}
@@ -1064,7 +1064,7 @@ func TestAPreparedLayoutKeepsItsColours(t *testing.T) {
 
 	want, _ := g.RenderDiagramLayout(opts)
 	wantCost := g.RenderWeightedDiagram()
-	lay, cost := g.PrepareDiagram(opts), g.PrepareWeighted()
+	lay, cost := g.PrepareDiagram(opts), g.PrepareWeighted("")
 	style.SetTheme("dracula")
 	made, madeCost := lay(), cost()
 	style.SetTheme(theme)
@@ -1072,7 +1072,7 @@ func TestAPreparedLayoutKeepsItsColours(t *testing.T) {
 	if got, _ := g.RenderDiagramCached(made, opts); got != want {
 		t.Error("the diagram mixes the colours of two themes")
 	}
-	if got := g.RenderWeightedCached(madeCost); got != wantCost {
+	if got := g.RenderWeightedCached(madeCost, ""); got != wantCost {
 		t.Error("the cost view mixes the colours of two themes")
 	}
 }

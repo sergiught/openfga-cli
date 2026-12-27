@@ -28,6 +28,8 @@ type DiagramOptions struct {
 	// with every edge drawn. Ignored when Selected is "".
 	FocusEdges bool
 	Width      int // cells the diagram should fit; 0 = no limit
+	// From is the type the cost view opens on, "" its first card.
+	From string
 	// Anim draws one frame of the model graph's motion; nil is the static
 	// diagram. It is render-time only: the cached layout and routing ignore it.
 	Anim *DiagramAnim
@@ -116,7 +118,7 @@ func (dc *DiagramCache) Take(made *DiagramCache) {
 func (g Graph) Holds(dc *DiagramCache, cost bool, opts DiagramOptions) bool {
 	if cost {
 		w := dc.weighted
-		return len(w.types) == len(g.Types) && len(w.types) > 0 && &w.types[0] == &g.Types[0] && w.theme == style.Active.Name && w.light == style.IsLight()
+		return len(w.types) == len(g.Types) && len(w.types) > 0 && &w.types[0] == &g.Types[0] && w.from == opts.From && w.theme == style.Active.Name && w.light == style.IsLight()
 	}
 	return dc.matches(g, opts)
 }
@@ -361,6 +363,7 @@ type nodeBox struct {
 	title  []scell
 	rows   [][]scell
 	rels   []string    // relation names, parallel to rows
+	taken  string      // cost view: the branch an exclusion takes away
 	cols   [][][]scell // rows arranged into interior columns
 	colW   []int
 	rowY   map[string]int // relation name -> absolute canvas row; title keyed by ""

@@ -112,7 +112,7 @@ func (m *Model) layoutCmd(opts fga.DiagramOptions) tea.Cmd {
 	// What the layout takes from the theme is read here, on the loop.
 	var lay func() *fga.DiagramCache
 	if m.graphView == 1 {
-		lay = m.graph.PrepareWeighted()
+		lay = m.graph.PrepareWeighted(opts.From)
 	} else {
 		lay = m.graph.PrepareDiagram(opts)
 	}
@@ -123,6 +123,7 @@ func (m *Model) layoutKey(opts fga.DiagramOptions) layoutKey {
 	key := layoutKey{types: &m.graph.Types[0], view: m.graphView, theme: style.Active.Name, light: style.IsLight()}
 	if m.graphView == 1 {
 		// The cost view is the same in any pane.
+		key.focus = opts.From
 		return key
 	}
 	key.w, key.h = opts.Width, opts.ViewportHeight

@@ -514,8 +514,17 @@ func modelKeys(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 			}))
 		}
 		m.stopOptimizer()
+		// The type selected on the diagram goes to the cost view and back.
+		from := m.graphSel
+		if m.graphView == 1 {
+			from = m.costFrom
+		}
 		m.graphView = 1 - m.graphView
 		m.staleGraph()
+		m.costFrom = from
+		if m.graphView == 0 && from != "" {
+			m.graphSel = from
+		}
 		lay := m.showGraph()
 		return handled(m, lay)
 	case "tab", "shift+tab":

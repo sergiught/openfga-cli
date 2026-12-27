@@ -129,7 +129,7 @@ func TestWeightedGraphEdgeKinds(t *testing.T) {
 func TestWeightedGraphRender(t *testing.T) {
 	out := ansi.Strip(buildWeightedGraph(wgModel()).render())
 	for _, want := range []string{
-		"cost view   ● relation",      // legend
+		"cost view  ● relation",       // legend
 		"document#viewer",             // relation node
 		"union",                       // operator node
 		"document#direct:viewer",      // grouping node
@@ -203,9 +203,6 @@ func TestCostCardsMatchTheModelCards(t *testing.T) {
 	for model, g := range costGraphs(t) {
 		t.Run(model, func(t *testing.T) {
 			out := g.render()
-			if strings.Contains(out, "48;2;") {
-				t.Error("cost view paints a background colour")
-			}
 			_, body, _ := strings.Cut(ansi.Strip(out), "\n\n")
 			var rows [][]rune
 			for _, line := range strings.Split(body, "\n") {
@@ -229,7 +226,12 @@ func TestCostCardsMatchTheModelCards(t *testing.T) {
 					if y == n.y+1 {
 						want = weights
 					}
-					if got := strings.TrimSpace(string(rows[y][n.x+1 : n.x+n.w-1])); got != want {
+					got := strings.TrimSpace(string(rows[y][n.x+1 : n.x+n.w-1]))
+					// The exclusion names the row its second line leaves from.
+					if strings.HasPrefix(got, "but not") && node.display == "exclusion" {
+						continue
+					}
+					if got != want {
 						t.Errorf("%s: row %d = %q, want %q", id, y-n.y, got, want)
 					}
 				}
@@ -241,6 +243,14 @@ func TestCostCardsMatchTheModelCards(t *testing.T) {
 				if corner := c.cells[n.y][n.x]; corner.fg != style.Subtle {
 					t.Errorf("%s: border fg=%v, want subtle", id, corner.fg)
 				}
+				// Filled like a card of the model; the view's first is tinted.
+				fill := []string{bgCode(style.BgPanel), bgCode(style.Blend(style.BgBase, style.Primary, 0.1))}
+				_, coloured, _ := strings.Cut(out, "\n\n")
+				for _, x := range []int{n.x, n.x + n.w - 1} {
+					if got := cellStyle(coloured, x, n.y); !strings.Contains(got, fill[0]) && !strings.Contains(got, fill[1]) {
+						t.Errorf("%s: corner at column %d is not filled: %q", id, x, got)
+					}
+				}
 			}
 		})
 	}
@@ -250,17 +260,17 @@ func TestCostCardsMatchTheModelCards(t *testing.T) {
 func TestCostLegendIsOneLine(t *testing.T) {
 	for model, g := range costGraphs(t) {
 		legend, note, _ := strings.Cut(g.header(), "\n")
-		if strings.Contains(WrapLegend(legend, 120), "\n") {
-			t.Errorf("%s: legend wraps at 120 columns: %q", model, ansi.Strip(legend))
+		if strings.Contains(WrapLegend(legend, 100), "\n") {
+			t.Errorf("%s: legend wraps at 100 columns: %q", model, ansi.Strip(legend))
 		}
 		// Narrower, it takes more rows and keeps every word.
-		for _, width := range []int{108, 60, 36} {
+		for _, width := range []int{98, 60, 36} {
 			got := strings.Fields(ansi.Strip(WrapLegend(legend, width)))
 			if !slices.Equal(got, strings.Fields(ansi.Strip(legend))) {
 				t.Errorf("%s: legend at %d columns lost a word: %q", model, width, got)
 			}
 		}
-		want := "cost view   ● relation  ● direct group  ● type  ▢ operator   ─ assigned  ┄ implied  ━ inherited  ═ part of a rule"
+		want := "cost view  ● relation  ● direct group  ● type  ─ assigned  ┄ implied  ━ inherited  ═ part of a rule"
 		if plain := ansi.Strip(legend); plain != want {
 			t.Errorf("%s: legend = %q, want %q", model, plain, want)
 		}
