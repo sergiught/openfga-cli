@@ -381,6 +381,10 @@ func (m Model) sectionStatus() string {
 		}
 		return m.apiLogCount()
 	case secTestResults:
+		// With no folder open there is nothing to count.
+		if m.wb.workspace == nil {
+			return ""
+		}
 		return plural(len(m.wb.files), "file") + " · " + plural(m.testCount(), "test")
 	}
 	return ""

@@ -336,6 +336,7 @@ func TestEverySectionHasHeadingAndStatusCounters(t *testing.T) {
 	m.recorder = apilog.NewRecorder(10)
 	m.recorder.Add(apilog.Entry{Method: "GET", URL: "http://x/stores", Status: 200})
 	m.recorder.Add(apilog.Entry{Method: "GET", URL: "http://x/models", Status: 200})
+	m.wb.workspace = &modeltest.Workspace{}
 	m.wb.files = []*modeltest.TestFile{{Path: "a.test.yaml", Tests: []modeltest.Test{{Name: "t1"}, {Name: "t2"}, {Name: "t3"}}}}
 	m.history = []histEntry{{mode: "check", vals: [3]string{"user:a", "r", "doc:b"}}}
 	for _, c := range []struct {

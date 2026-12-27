@@ -173,6 +173,7 @@ func TestTupleDialogsUsePartColours(t *testing.T) {
 func TestTestsHeadingCountsFilesBeforeARun(t *testing.T) {
 	m := newTestModel().(Model)
 	m.section = secTestResults
+	m.wb.workspace = &modeltest.Workspace{}
 	m.wb.files = []*modeltest.TestFile{{Path: "a.test.yaml", Tests: []modeltest.Test{{Name: "t1"}}}}
 	if got := m.headingCount(); got != "1 file · 1 test" {
 		t.Errorf("before a run = %q, want 1 file · 1 test", got)

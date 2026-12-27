@@ -84,6 +84,7 @@ func testsPanel(t *testing.T) Model {
 // The heading counts files as well as tests.
 func TestTestsHeadingCountsFiles(t *testing.T) {
 	m := testsPanel(t)
+	m.wb.workspace = &modeltest.Workspace{}
 	if got, want := m.sectionStatus(), "1 file · 2 tests"; got != want {
 		t.Errorf("heading = %q, want %q", got, want)
 	}
