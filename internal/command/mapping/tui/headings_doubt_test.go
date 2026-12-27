@@ -24,6 +24,22 @@ func TestAReasonOverTwoLinesIsStillSaidInOneSentence(t *testing.T) {
 	}
 }
 
+// A sample value can hold what reads as a position. The position of the fault is
+// the one before the source line.
+func TestAPositionInASampleValueIsNotTheFaultsPosition(t *testing.T) {
+	const when = `int(input.data.n) > 0`
+	d := brokenDoc(when)
+	d.Rules[0].Sample.Event = map[string]any{"data": map[string]any{"n": "build (2:14) failed"}}
+	ds := mapping.Evaluate(t.Context(), d, d.Rules[0].Sample.Event).Diagnostics
+	if len(ds) == 0 {
+		t.Fatal("no diagnostic")
+	}
+	say, code, column, ok := expressionFault(ds[0].Message)
+	if !ok || column != 1 || code != when || !strings.Contains(say, "build (2:14) failed") {
+		t.Fatalf("ok = %v, column = %d, line %q, sentence %q", ok, column, code, say)
+	}
+}
+
 // cutInStatus is the error of a server that reads the request and closes the
 // connection partway through its status line.
 func cutInStatus(t *testing.T, sent string) error {
