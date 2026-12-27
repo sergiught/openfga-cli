@@ -589,7 +589,7 @@ func TestGraphLegendStaysOnScreen(t *testing.T) {
 		t.Fatal("fixture should be taller than the viewport")
 	}
 	view := ansi.Strip(m.viewString())
-	for _, want := range []string{"inherited", "costly"} {
+	for _, want := range []string{"inherited", "moderate"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("legend %q scrolled out of view", want)
 		}

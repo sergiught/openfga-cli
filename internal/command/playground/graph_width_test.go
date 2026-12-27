@@ -178,7 +178,11 @@ func expandedCount(m Model) int {
 func TestSmallModelsOpenFitted(t *testing.T) {
 	for _, name := range []string{"expenses", "github", "slack", "temporal-access", "custom-roles", "gdrive", "multitenant-rbac"} {
 		t.Run(name, func(t *testing.T) {
-			m := openSample(t, name, 160, 45).(Model)
+			width := 160
+			if name == "custom-roles" {
+				width = 170 // six columns of cards that each carry their marks
+			}
+			m := openSample(t, name, width, 45).(Model)
 			pw, _ := m.contentSize()
 			if got := diagramWidth(m); got > pw {
 				t.Errorf("diagram is %d cells, pane %d", got, pw)

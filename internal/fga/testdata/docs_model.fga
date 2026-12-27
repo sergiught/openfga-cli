@@ -1,0 +1,28 @@
+model
+  schema 1.1
+
+type user
+
+type group
+  relations
+    define member: [user, group#member]
+
+type folder
+  relations
+    define parent: [folder]
+    define owner: [user]
+    define viewer: [user, user:*, group#member] or owner or viewer from parent
+
+type document
+  relations
+    define parent: [folder]
+    define approved: [user]
+    define banned: [user]
+    define editor: [user, user with in_office_hours, group#member with in_office_hours]
+    define viewer: ([user, user:*] or editor or viewer from parent) but not banned
+    define can_share: [user] and editor
+    define can_publish: editor and approved
+
+condition in_office_hours(hour: int) {
+  hour >= 9 && hour < 17
+}

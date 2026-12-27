@@ -99,7 +99,7 @@ func TestRenderDiagramHeat(t *testing.T) {
 	g := ParseModel(weightModel())
 	out := ansi.Strip(g.RenderDiagram())
 
-	for _, want := range []string{"cheap", "moderate", "costly", "grows with your data"} {
+	for _, want := range []string{"cheap", "grows with your data"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("diagram missing heat legend %q", want)
 		}
@@ -211,7 +211,7 @@ func TestRenderDiagramWithMixedForms(t *testing.T) {
 	for _, l := range card {
 		if strings.Contains(l, "member") {
 			found = true
-			if strings.Contains(l, "←") {
+			if strings.Contains(l, "←user") {
 				t.Errorf("compact organization member row carries detail: %q", l)
 			}
 		}
@@ -457,7 +457,7 @@ func TestLinesRunFromTheAssignedToTheRelation(t *testing.T) {
 	}
 }
 
-func TestLeafLinesLeaveTheFirstRow(t *testing.T) {
+func TestATypesLineLeavesItsTitle(t *testing.T) {
 	g := ParseModel(portModel())
 	out := ansi.Strip(g.RenderDiagram())
 	lines := strings.Split(out, "\n")
@@ -465,7 +465,7 @@ func TestLeafLinesLeaveTheFirstRow(t *testing.T) {
 	ul, top := cardLines(t, out, "user")
 	for y := top; y < top+len(ul); y++ {
 		want := ' '
-		if y == top+firstRow {
+		if y == top+1 {
 			want = '─'
 		}
 		if r := runeAt(lines, y, x); r != want {
@@ -514,31 +514,28 @@ func TestATupleToUsersetIsOneLineIntoItsTupleset(t *testing.T) {
 	x = cardRight(t, plain, "folder") + 1
 	fl, top := cardLines(t, plain, "folder")
 	for y := top; y < top+len(fl); y++ {
-		if r := runeAt(lines, y, x); (r == '─') != (y == top+firstRow) {
-			t.Errorf("right of folder's row %d: %q; one line leaves the card, from its first row", y-top, r)
+		if r := runeAt(lines, y, x); (r == '─') != (y == top+1) {
+			t.Errorf("right of folder's row %d: %q; one line leaves the card, from its title", y-top, r)
 		}
 	}
 
 	// Every line has the one colour, whatever kind of edge it is.
-	for what, x := range map[string]int{"head": cardLeft(t, plain, "doc") - 1, "start": cardRight(t, plain, "folder") + 1} {
-		if got := cellStyle(colored, x, heads[0]); !strings.Contains(got, fgCode(edgeColor())) {
+	for what, at := range map[string][2]int{"head": {cardLeft(t, plain, "doc") - 1, heads[0]}, "start": {cardRight(t, plain, "folder") + 1, top + 1}} {
+		if got := cellStyle(colored, at[0], at[1]); !strings.Contains(got, fgCode(edgeColor())) {
 			t.Errorf("the %s of the line has the style %q, want the lines' colour", what, got)
 		}
 	}
 }
 
-func TestMissingViaFallsBackToTheFirstRow(t *testing.T) {
-	g := Graph{
-		Types: []TypeNode{
-			{Name: "a", Relations: []Relation{{Name: "x"}}},
-			{Name: "b", Relations: []Relation{{Name: "y"}}},
-		},
-		Edges: []DiagramEdge{{From: "a", To: "b", Kind: "ttu", Via: "nope"}},
-	}
-	out := ansi.Strip(g.RenderDiagram())
-	_, top := cardLines(t, out, "a")
-	if r := runeAt(strings.Split(out, "\n"), top+firstRow, cardLeft(t, out, "a")-1); r != '▶' {
-		t.Errorf("the line should end at a's first row, got %q", r)
+func TestATypeThatAcceptsItselfDrawsNoLine(t *testing.T) {
+	g := parseDSL(t, `model
+  schema 1.1
+type folder
+  relations
+    define parent: [folder]
+`)
+	if out := ansi.Strip(g.RenderDiagram()); strings.Contains(out, "▶") {
+		t.Errorf("a folder in a folder got a line:\n%s", out)
 	}
 }
 
@@ -555,13 +552,10 @@ func TestUsersetAndTypeLinesLeaveSeparately(t *testing.T) {
 	lines := strings.Split(out, "\n")
 	x := cardRight(t, out, "group") + 1
 	_, top := cardLines(t, out, "group")
-	if r := runeAt(lines, top+firstRow, x); r != '─' {
-		t.Errorf("the type's own line should leave the first row, got %q", r)
+	if r := runeAt(lines, top+1, x); r != '─' {
+		t.Errorf("the type's own line should leave the title row, got %q", r)
 	}
 	member := rowOf(t, out, "group", "member")
-	if member == top+firstRow {
-		t.Fatal("member must not be the first row")
-	}
 	if r := runeAt(lines, member, x); r != '─' {
 		t.Errorf("the userset's line should leave the member row, got %q", r)
 	}
@@ -599,33 +593,35 @@ func TestRenderDiagramLayoutOrder(t *testing.T) {
 	}
 }
 
-// The compact cards carry no marks, so there is nothing to explain; one
-// expanded card with relations is enough for the legend.
+// The compact cards carry marks, so the legend is there with every card folded;
+// a model without relations has nothing to explain.
 func TestLegendOnlyWhereThereAreMarks(t *testing.T) {
 	g := ParseModel(githubModel())
-	for name, tc := range map[string]struct {
-		opts DiagramOptions
-		want bool
-	}{
-		"compact":           {DiagramOptions{Selected: "repo"}, false},
-		"expanded":          {DiagramOptions{Expanded: map[string]bool{"repo": true}}, true},
-		"no relations":      {DiagramOptions{Expanded: map[string]bool{"user": true}}, false},
-		"folded":            {DiagramOptions{Expanded: map[string]bool{"repo": false}}, false},
-		"all cards at once": {DiagramOptions{Expanded: ExpandAll(g)}, true},
+	for name, opts := range map[string]DiagramOptions{
+		"compact":  {Selected: "repo"},
+		"expanded": {Expanded: map[string]bool{"repo": true}},
+		"plain":    {Plain: true},
 	} {
-		if got := strings.Contains(ansi.Strip(g.DiagramHeader(tc.opts)), "cheap"); got != tc.want {
-			t.Errorf("%s: legend %v, want %v", name, got, tc.want)
+		if !strings.Contains(ansi.Strip(g.DiagramHeader(opts)), "cheap") {
+			t.Errorf("%s: no legend", name)
 		}
+	}
+	empty := ParseModel(&openfga.AuthorizationModel{SchemaVersion: "1.1", TypeDefinitions: []openfga.TypeDefinition{{Type: "user"}}})
+	if h := empty.DiagramHeader(DiagramOptions{}); h != "" {
+		t.Errorf("a model without relations has a legend: %q", h)
 	}
 }
 
-func TestBothTupleRelationsGetALine(t *testing.T) {
+// Two relations that accept the same thing share one line, which ends at the
+// title since it is for neither alone.
+func TestALineTwoRelationsAcceptEndsAtTheTitle(t *testing.T) {
 	plain := ansi.Strip(ParseModel(twoTupleModel()).RenderDiagram())
 	lines := strings.Split(plain, "\n")
 	x := cardLeft(t, plain, "doc") - 1
-	for _, rel := range []string{"parent", "owner_folder"} {
-		if r := runeAt(lines, rowOf(t, plain, "doc", string(bucketGlyph(bucketCheap))+" "+rel), x); r != '▶' {
-			t.Errorf("a line should end at the %s row, got %q", rel, r)
+	card, top := cardLines(t, plain, "doc")
+	for y := top; y < top+len(card); y++ {
+		if r := runeAt(lines, y, x); (r == '▶') != (y == top+1) {
+			t.Errorf("left of doc's row %d: %q; one line ends at it, at the title", y-top, r)
 		}
 	}
 }
@@ -728,13 +724,9 @@ type b
 	}
 }
 
-// Every line out of a card rides one trunk, in the lane right of it: the
-// columns between the two hold only the lines' first steps, each fed into the
-// lane, and no second trunk one cell further out takes one over (a ┤ there is
-// a parallel trunk; a ┼ is just through traffic crossing a line). The column
-// left of a card holds only arrowheads.
-func TestLinesOutOfACardShareOneTrunk(t *testing.T) {
-	const lane = hgap / 2
+// Beside a card there is only a line's first step, to its right, and arrowheads,
+// to its left: no line runs along a card's side.
+func TestNoLineRunsAlongACard(t *testing.T) {
 	large, stacked := ParseModel(largeModel(t)), ParseModel(stackedModel(t))
 	for name, tc := range map[string]struct {
 		g   Graph
@@ -749,7 +741,6 @@ func TestLinesOutOfACardShareOneTrunk(t *testing.T) {
 		lines := strings.Split(ansi.Strip(out), "\n")
 		heads, starts := 0, 0
 		for _, b := range cards {
-			right := b.X + b.W - 1
 			for y := b.Y; y < b.Y+b.H; y++ {
 				switch r := runeAt(lines, y, b.X-1); r {
 				case ' ', 0:
@@ -758,21 +749,12 @@ func TestLinesOutOfACardShareOneTrunk(t *testing.T) {
 				default:
 					t.Errorf("%s: %s row %d: %q in the arrowheads' column", name, b.Type, y, r)
 				}
-				first := runeAt(lines, y, right+1)
-				for x := right + 1; x < right+lane; x++ {
-					if r := runeAt(lines, y, x); r != first || r != ' ' && r != 0 && r != '─' {
-						t.Errorf("%s: %s row %d: %q between the card and its trunk", name, b.Type, y, r)
-					}
-				}
-				if first != '─' {
-					continue
-				}
-				starts++
-				if arms, _ := armsOf(runeAt(lines, y, right+lane)); arms&armW == 0 {
-					t.Errorf("%s: %s row %d: its line does not reach the trunk", name, b.Type, y)
-				}
-				if arms, _ := armsOf(runeAt(lines, y, right+lane+1)); arms == armN|armS|armW {
-					t.Errorf("%s: %s row %d: a second trunk outside the lane", name, b.Type, y)
+				switch r := runeAt(lines, y, b.X+b.W); r {
+				case ' ', 0:
+				case '─':
+					starts++
+				default:
+					t.Errorf("%s: %s row %d: %q beside the card", name, b.Type, y, r)
 				}
 			}
 		}
@@ -782,10 +764,9 @@ func TestLinesOutOfACardShareOneTrunk(t *testing.T) {
 	}
 }
 
-// TestDiagramKeepsDirectEdgeOfNonTuplesetRelation: ParseModel folds direct
-// edges to one type into one, and the diagram drops a direct edge over a
-// tupleset; reader's own [folder] assignment must survive both.
-func TestDiagramKeepsDirectEdgeOfNonTuplesetRelation(t *testing.T) {
+// A tupleset and an assignment that accept the same type are one line into the
+// card. The CLI's JSON edges keep their one-per-target aggregation.
+func TestATuplesetAndAnAssignmentShareALine(t *testing.T) {
 	g := ParseModel(dslModel(t, `model
   schema 1.1
 type user
@@ -798,11 +779,15 @@ type doc
     define parent: [folder]
     define reader: [folder]
 `))
-	want := DiagramEdge{From: "doc", To: "folder", Kind: "direct", Via: "reader"}
-	if !slices.Contains(g.diagramEdges(), want) {
-		t.Fatalf("diagram edges %v lack %v", g.diagramEdges(), want)
+	out := ansi.Strip(g.RenderDiagram())
+	lines := strings.Split(out, "\n")
+	x := cardLeft(t, out, "doc") - 1
+	card, top := cardLines(t, out, "doc")
+	for y := top; y < top+len(card); y++ {
+		if r := runeAt(lines, y, x); (r == '▶') != (y == top+1) {
+			t.Errorf("left of doc's row %d: %q; one line ends at it, at the title", y-top, r)
+		}
 	}
-	// The CLI's JSON edges keep their one-per-target aggregation.
 	if cli := (DiagramEdge{From: "doc", To: "folder", Kind: "direct", Via: "parent"}); !slices.Contains(g.Edges, cli) {
 		t.Fatalf("graph edges %v changed, want %v", g.Edges, cli)
 	}
@@ -849,12 +834,12 @@ func TestACardIsItsNameARuleAndItsRelations(t *testing.T) {
 	out := ansi.Strip(g.RenderDiagramWith(DiagramOptions{}))
 	for name, want := range map[string][]string{
 		"repo": {
-			"╭─────────╮",
-			"│ repo    │",
-			"│ ─────── │",
-			"│ admin   │",
-			"│ owner   │",
-			"╰─────────╯",
+			"╭─────────────╮",
+			"│ repo        │",
+			"│ ─────────── │",
+			"│ ◦ owner ←   │",
+			"│ ◉ admin ← ⇡ │",
+			"╰─────────────╯",
 		},
 		"user": {
 			"╭──────────────╮",
@@ -909,7 +894,7 @@ func TestDiagramHeaderLegendIsOneLine(t *testing.T) {
 	if strings.Contains(h, "\n") {
 		t.Errorf("legend must be one line: %q", h)
 	}
-	for _, want := range []string{"schema", "assigned", "inherited"} {
+	for _, want := range []string{"cost", "assigned", "inherited"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("legend missing %q: %q", want, h)
 		}
@@ -923,7 +908,7 @@ func TestModelLegendExplainsNotation(t *testing.T) {
 	if strings.Contains(h, "\n") {
 		t.Errorf("legend must be one line: %q", h)
 	}
-	for _, want := range []string{"← assigned", "= implied", "⇡ inherited"} {
+	for _, want := range []string{"← assigned", "⇡ inherited"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("legend missing %q: %q", want, h)
 		}
