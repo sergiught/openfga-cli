@@ -325,8 +325,13 @@ func (m Model) dialogContent() (string, string) {
 			}
 			note = lipgloss.NewStyle().Foreground(style.Red).Render(mark + m.wb.newPromptErr)
 		}
+		// The text is the workbench's; the form only draws it as the others do.
+		file := field.NewForm(field.New("File", "documents.test.yaml"))
+		file.SetWidth(dw)
+		file.SetValues([]string{safeText(m.wb.newPromptInput)})
+		file.Init() // focus, with the caret at the end
 		body := style.Faint.Render("in "+safeText(m.wb.newPromptDir)+"/") +
-			"\n" + style.Value.Render("> "+safeText(m.wb.newPromptInput)) + "\n" + note
+			"\n" + strings.TrimRight(file.View(), "\n") + "\n" + note
 		return "New test file", body
 	case m.formKind == formCreateStore:
 		return "Create a store", m.form.View()

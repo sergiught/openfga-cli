@@ -251,9 +251,9 @@ func TestCoverageMeters(t *testing.T) {
 	// The relation column is aligned, and coloured by how much is covered.
 	col := -1
 	for prefix, st := range map[string]string{
-		"  document.viewer":             style.Success.Render("2/2"),
-		"  folder.a_long_relation_name": style.Warn.Render("1/2"),
-		"  group.member":                style.Failure.Render("0/2"),
+		"  document#viewer":             style.Success.Render("2/2"),
+		"  folder#a_long_relation_name": style.Warn.Render("1/2"),
+		"  group#member":                style.Failure.Render("0/2"),
 	} {
 		r := row(prefix)
 		if !strings.Contains(r, st) {

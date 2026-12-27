@@ -7,6 +7,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/sergiught/openfga-cli/internal/mapping"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 func openCheck(fs []mapping.Finding, model, modelPath string, missing []string) func(*Session) component {
@@ -214,8 +215,8 @@ func TestAWideCharacterRowKeepsItsMessage(t *testing.T) {
 	}
 	for _, s := range []string{strings.Repeat("界", 10) + "b", "e\u0301" + strings.Repeat("👍🏽", 8)} {
 		for w := 1; w < lipgloss.Width(s); w++ {
-			if got := middleCut(s, w); lipgloss.Width(got) > w {
-				t.Fatalf("middleCut(%q, %d) = %q, %d columns", s, w, got, lipgloss.Width(got))
+			if got := viz.CutMiddle(s, w); lipgloss.Width(got) > w {
+				t.Fatalf("CutMiddle(%q, %d) = %q, %d columns", s, w, got, lipgloss.Width(got))
 			}
 		}
 	}

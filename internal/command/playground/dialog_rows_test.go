@@ -64,7 +64,7 @@ func TestDialogsKeepTheirKeyRowAtTheSmallestSizes(t *testing.T) {
 			m.section = secTestResults
 			m.wb.newPromptOpen, m.wb.newPromptDir, m.wb.newPromptInput = true, "tests", "zqname"
 			return *m
-		}, []string{"> zqname"}},
+		}, []string{"zqname "}},
 		dialog{"write dialog", func(m *Model) Model {
 			m.section = secModel
 			m.opt.subset = &optimize.RewriteResult{}

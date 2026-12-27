@@ -161,7 +161,7 @@ func TestSandboxTestsRunWithTheEditedModel(t *testing.T) {
 	m.sandboxWorkspaces = nil
 	m.profile, m.ephemeralProfile = "seeded", "seeded"
 	m = ran(t, m, key("t"))
-	if !m.wb.results[0].Passed || !m.wb.results[1].Passed || !strings.Contains(seen(m), "with the model the files name") {
+	if !m.wb.results[0].Passed || !m.wb.results[1].Passed || !strings.Contains(seen(m), "Model: the one each test file names") {
 		t.Fatalf("a seeded run keeps the files' model:\n%s", seen(m))
 	}
 }

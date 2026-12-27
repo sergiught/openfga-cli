@@ -649,6 +649,10 @@ type workbench struct {
 	workspace *modeltest.Workspace
 	files     []*modeltest.TestFile
 	results   []modeltest.TestResult
+	// folderTests is whether the folder the program was started in has tests to
+	// open, and selectFailed that the run of them is to select what failed.
+	folderTests  bool
+	selectFailed bool
 
 	// treeSel is a flat cursor over the visible selectable rows (file rows +
 	// test rows; the tests-dir header is a non-selectable label); see
@@ -671,6 +675,8 @@ type workbench struct {
 	selectPath string
 	// coverageGen is the run whose coverage is to be shown when it lands.
 	coverageGen int
+	// againGen is a run asked for over results already on screen.
+	againGen int
 	// selectName is the test of selectPath, "" for its first, and
 	// explainSelected opens its explanation.
 	selectName      string
@@ -837,6 +843,9 @@ func newModel(ctx context.Context, cli *cli.CLI, cl *openfga.Client, storeID, mo
 	}
 	m.qmode = 0
 	m.populateProfiles()
+	// Where "ofga model test" looks, and no further.
+	_, err := modeltest.FindWorkspaceRoot(".")
+	m.wb.folderTests = err == nil
 	return m
 }
 
@@ -1055,15 +1064,9 @@ func newSeededModel(ctx context.Context, cli *cli.CLI, o SeedOptions) Model {
 		m.wb.files = o.Workspace.TestFiles
 	}
 	if len(o.Results) > 0 {
-		m.section = secTestResults
-		// Open the navigator on the first failing test's node (its file is
-		// expanded by default), so the most actionable test is highlighted the
-		// moment the panel opens; an all-pass suite lands on the first node.
-		m.wb.treeSel = 0
-		if failIdx := firstFailedTest(o.Results); !o.Results[failIdx].Passed {
-			m.wb.treeSel = m.wbNodeForTest(o.Results[failIdx].Name)
-		}
-		m.clampWbTreeSel()
+		// The arrows move in the tests at once, not in the sidebar.
+		m.section, m.focus = secTestResults, shell.FocusPanel
+		m.selectFirstFailed()
 	}
 	// Present the seeded connection as a distinct EPHEMERAL profile and make it
 	// the active one, so the Profiles panel doesn't show the user's real saved

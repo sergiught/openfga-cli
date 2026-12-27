@@ -195,10 +195,7 @@ func (m Model) assertionPreview() (string, string) {
 	if a.Expectation {
 		exp = "allowed"
 	}
-	rows := [][2]string{
-		{"Tuple", a.TupleKey.User + " " + a.TupleKey.Relation + " " + a.TupleKey.Object},
-		{"Expect", exp},
-	}
+	rows := [][2]string{{"Expect", exp}}
 	v := m.verdict(it.Index)
 	sign, word, tint := v.look()
 	result := viz.Fg(tint, sign+" "+word)
@@ -222,5 +219,7 @@ func (m Model) assertionPreview() (string, string) {
 	if ctx := fga.FormatContextJSON(a.Context); ctx != "" {
 		rows = append(rows, [2]string{"Context", ctx})
 	}
-	return "Selected assertion", m.kvCard(rows)
+	// The tuple is drawn as Tuples draws it.
+	drawing := viz.Tuple(viz.TupleRef{User: a.TupleKey.User, Relation: a.TupleKey.Relation, Object: a.TupleKey.Object}, m.kvWidth())
+	return "Selected assertion", drawing + "\n\n" + m.kvCard(rows)
 }

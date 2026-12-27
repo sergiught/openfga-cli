@@ -181,7 +181,8 @@ func (m Model) pressAction(tok string) (tea.Model, tea.Cmd) {
 	// first, as the same key does there.
 	case tok == "q":
 		nm, cmd = m.quit()
-	case tok == "enter":
+	// Where enter has a button to press, the replay below presses it.
+	case tok == "enter" && (m.section != secTestResults || !folderTestsOffered(m)):
 		m.focus = shell.FocusPanel
 		nm, cmd = m.descendSection()
 	case len(tok) > 1 || m.sidebarReplays(tok) ||

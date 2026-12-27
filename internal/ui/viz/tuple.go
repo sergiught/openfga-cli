@@ -117,7 +117,27 @@ func card(id string, c color.Color, inner int) []string {
 	edge := Fg(c, "│")
 	return []string{
 		Fg(c, "╭"+strings.Repeat("─", inner+2)+"╮"),
-		edge + " " + centred(Bold(c, ansi.Truncate(id, inner, "…")), inner) + " " + edge,
+		edge + " " + centred(Bold(c, CutMiddle(id, inner)), inner) + " " + edge,
 		Fg(c, "╰"+strings.Repeat("─", inner+2)+"╯"),
 	}
+}
+
+// CutMiddle shortens s to w columns with … in its middle: its end tells it from
+// its neighbours as much as its start does. The start keeps the longer half.
+func CutMiddle(s string, w int) string {
+	if lipgloss.Width(s) <= w {
+		return s
+	}
+	if w <= 1 {
+		return "…"
+	}
+	// Cut by columns, not runes: a wide character takes two. Truncate drops
+	// one its cut would split; TruncateLeft keeps it, so it cuts once more.
+	head, tail := w/2, (w-1)/2 // head + tail + 1 = w
+	sw := lipgloss.Width(s)
+	end := ansi.TruncateLeft(s, sw-tail, "")
+	for cut := sw - tail + 1; lipgloss.Width(end) > tail; cut++ {
+		end = ansi.TruncateLeft(s, cut, "")
+	}
+	return ansi.Truncate(s, head, "") + "…" + end
 }

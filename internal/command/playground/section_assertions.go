@@ -73,19 +73,20 @@ func (m Model) assertionsBody() string {
 		return m.noModelBody(icons.I().Assert, "No assertions yet")
 	}
 	if len(m.assertions) == 0 {
-		hint := "An assertion is a check with an expected answer.\n[a] add an assertion"
+		example := askedTuple("user:anne", "viewer", "document:1") + style.Faint.Render("  should be allowed")
+		hint := "An assertion is a check with an expected answer.\n" + example
 		if canCopyAssertions(m) {
 			them := "them"
 			if len(m.prevSet) == 1 {
 				them = "it"
 			}
-			hint = "The previous one has " + itoa(len(m.prevSet)) + ".\n[c] Copy " + them + " here\n[a] add an assertion"
+			hint = "The previous one has " + itoa(len(m.prevSet)) + ".\n[c] Copy " + them + " here"
 		} else if m.prevNoneFit && len(m.prevSet) > 0 && m.prevKey == m.storeID+"/"+m.assertModelID {
 			none := "but it does not fit this model."
 			if len(m.prevSet) > 1 {
 				none = "none of which fits this model."
 			}
-			hint = "The previous one has " + itoa(len(m.prevSet)) + ", " + none + "\n[a] add an assertion"
+			hint = "The previous one has " + itoa(len(m.prevSet)) + ", " + none
 		}
 		return m.emptyState(icons.I().Assert, "None on this model version", hint)
 	}

@@ -268,7 +268,7 @@ func TestTestsFooterCoverageLabelFlips(t *testing.T) {
 		t.Errorf("coverage hidden: %q", got)
 	}
 	m.wb.showCoverage = true
-	if got := titleTexts(m); !slices.Contains(got, "* Coverage") || slices.Contains(got, "Coverage") {
+	if got := titleTexts(m); !slices.Contains(got, "Coverage") || !coverageFilled(t, m) {
 		t.Errorf("coverage shown: %q", got)
 	}
 }

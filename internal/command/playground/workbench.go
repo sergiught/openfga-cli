@@ -350,6 +350,9 @@ func (m Model) testModel() string {
 	return m.modelDSL
 }
 
+// filesModelNote is the note for a run with the models of the test files.
+const filesModelNote = "Model: the one each test file names"
+
 // testModelNote says which model the results on screen, or the next run, are
 // for. It is "" where there is no other model to take them for.
 func (m Model) testModelNote() string {
@@ -364,13 +367,13 @@ func (m Model) testModelNote() string {
 	// Before a run nothing stands beside it, so it is a sentence.
 	if len(m.wb.results) == 0 {
 		if ran == "" {
-			return "Tests run with the model the files name."
+			return filesModelNote
 		}
 		return "Tests run with the open store's model."
 	}
 	switch {
 	case ran == "":
-		return "with the model the files name"
+		return filesModelNote
 	case open != "" && ran != open:
 		return "with another model, t runs them again"
 	}
@@ -1100,7 +1103,7 @@ func renderCoverageOf(cov *modeltest.Coverage, of string, w int) string {
 	relW := 0
 	for _, tc := range cov.Types {
 		for _, rc := range tc.Relations {
-			relW = max(relW, lipgloss.Width(safeText(tc.Type)+"."+safeText(rc.Relation)))
+			relW = max(relW, lipgloss.Width(safeText(tc.Type)+"#"+safeText(rc.Relation)))
 		}
 	}
 	relW = min(relW, max(w-12, 0)) // a very long name does not push the others off
@@ -1113,7 +1116,7 @@ func renderCoverageOf(cov *modeltest.Coverage, of string, w int) string {
 			case rc.Covered < rc.Total:
 				fracStyle = style.Warn
 			}
-			line := "  " + padRight(safeText(tc.Type)+"."+safeText(rc.Relation), relW) + "  " +
+			line := "  " + padRight(safeText(tc.Type)+"#"+safeText(rc.Relation), relW) + "  " +
 				fracStyle.Render(itoa(rc.Covered)+"/"+itoa(rc.Total))
 			if len(rc.Missed) > 0 {
 				ways := make([]string, len(rc.Missed))

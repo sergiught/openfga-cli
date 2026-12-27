@@ -1409,6 +1409,10 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toasts.PushKeyed("tests-result", toast.Error, m.status)
 		}
 		m.toasts.Drop("tests-result") // a finished run supersedes the last failure
+		var again string              // read off the old results, before they go
+		if msg.gen == m.wb.againGen {
+			again = m.ranAgain(msg.results)
+		}
 		m.keepTestSelected(func() {
 			if msg.ws != nil {
 				m.wb.workspace, m.wb.files = msg.ws, msg.ws.TestFiles
@@ -1425,11 +1429,18 @@ func (m Model) dispatch(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd := m.clock.Play(testRevealID, min(time.Duration(len(m.wb.results))*testReveal, testRevealMax))
 		m.snapReveal()
 		m.selectNewTest()
+		if m.wb.selectFailed {
+			m.wb.selectFailed = false
+			m.selectFirstFailed()
+		}
 		if msg.gen == m.wb.coverageGen {
 			m.wb.showCoverage, m.wb.verbose, m.wb.covScroll = m.wb.coverage != nil, false, 0
 			if m.wb.coverage == nil {
 				cmd = tea.Batch(cmd, m.wbStatus(toast.Warn, "coverage unavailable: "+cmp.Or(m.wb.coverageErr, "no test could run")))
 			}
+		}
+		if again != "" {
+			cmd = tea.Batch(cmd, m.toasts.PushKeyed("ran", toast.Info, again))
 		}
 		return m, tea.Batch(cmd, m.savedFileNote())
 
@@ -2096,6 +2107,10 @@ func (m Model) handleSidebarKey(key string) (tea.Model, tea.Cmd) {
 		return m.openSection(to)
 	case "enter", "right", "l":
 		m.focus = shell.FocusPanel
+		// The button shows enter, so enter presses it from here too.
+		if key == "enter" && m.section == secTestResults && folderTestsOffered(m) {
+			return m.openFolderTests()
+		}
 		return m.descendSection()
 	case "n", "a", "e", "d", "f", "F", "A":
 		// Empty-state call-to-action keys ("press a to create one") are panel

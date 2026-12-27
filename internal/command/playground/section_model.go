@@ -35,7 +35,8 @@ func modelBody(m Model, w, h int) (body string) {
 	} else if failed, ok := m.loadFailed(secModel, "model"); ok && len(m.graph.Types) == 0 {
 		body = failed
 	} else if len(m.graph.Types) == 0 && m.knownNoModel() {
-		body = m.noModelBody(icons.I().Model, "No authorization model")
+		// "3, then e" leads here: the Write a model button is the next step.
+		body = m.emptyState(icons.I().Model, "No authorization model", "This store has no model yet.")
 	} else if len(m.graph.Types) == 0 {
 		body = m.emptyState(icons.I().Model, "No authorization model", "[e] write one in the DSL editor")
 	} else if m.opt.view != optNone {
@@ -298,7 +299,8 @@ func modelActions() []action {
 		{key: "d", label: "hide definition", name: "Hide the type's definition", words: "relations dsl panel", help: [2]string{"d", "show/hide the type's definition"}, panelKey: true, when: func(m Model) bool { return definitionFits(m) && m.cli.Config.DefinitionShown() }},
 		{shown: "J/K", label: "scroll definition", help: [2]string{"J/K", "scroll the definition"}, panelKey: true, when: definitionScrolls},
 		{shown: "↑↓←→", label: "pan", panelKey: true, when: func(m Model) bool { return modelScreen(m) && m.graphView == 1 }},
-		{key: "e", label: "edit", name: "Edit model DSL", words: "change write", help: [2]string{"e", "edit DSL; :help in it lists its keys"}, at: inTitle, main: true, when: func(m Model) bool { return modelStore(m) && m.modelLoaded }, anywhere: func(m Model) bool { return hasStore(m) && m.modelLoaded }},
+		{key: "e", label: "edit", name: "Edit model DSL", words: "change write", help: [2]string{"e", "edit DSL; :help in it lists its keys"}, at: inTitle, main: true, when: func(m Model) bool { return modelStore(m) && m.modelLoaded && !noModelYet(m) }, anywhere: func(m Model) bool { return hasStore(m) && m.modelLoaded && !noModelYet(m) }},
+		{key: "e", label: "write a model", title: "Write a model", name: "Write a model", words: "edit dsl new first", help: [2]string{"e", "write a model; :help in the editor lists its keys"}, at: inTitle, main: true, when: func(m Model) bool { return modelStore(m) && noModelYet(m) }, anywhere: func(m Model) bool { return hasStore(m) && noModelYet(m) }},
 		{key: "m", label: "switch model", name: "Switch model", words: "version", help: [2]string{"m", "switch model"}, when: modelStore, anywhere: hasStore},
 		{key: "o", label: "optimize", name: "Optimize model", words: "rewrite faster", help: [2]string{"o", "review optimizations"}, when: func(m Model) bool { return modelScreen(m) && hasModel(m) }, anywhere: hasModel},
 		{key: "v", label: "cost view", name: "Cost view", words: "weighted graph heatmap", help: [2]string{"v", "cost view"},
@@ -362,6 +364,9 @@ func graphRows(keys, words string, more func(viewport.Model) bool) action {
 func graphTall(vp viewport.Model) bool { return vp.TotalLineCount() > vp.Height() }
 
 func graphWide(vp viewport.Model) bool { return scrollCue(vp) != "" }
+
+// noModelYet is a store known to have no model, so there is none to edit.
+func noModelYet(m Model) bool { return len(m.graph.Types) == 0 && m.knownNoModel() }
 
 // hasModel is whether there is a model to optimize or benchmark.
 func hasModel(m Model) bool { return hasStore(m) && (m.modelDSL != "" || len(m.graph.Types) > 0) }

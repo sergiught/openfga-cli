@@ -1,16 +1,19 @@
 package playground
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
 	"github.com/sergiught/openfga-cli/internal/ui/icons"
 	"github.com/sergiught/openfga-cli/internal/ui/shell"
+	"github.com/sergiught/openfga-cli/internal/ui/toast"
 	"github.com/sergiught/openfga-cli/internal/ui/widget"
 )
 
@@ -30,10 +33,7 @@ func firstFailedTest(results []modeltest.TestResult) int {
 // workspace's test files with their tests nested under them (wbTreeBody).
 func (m Model) testResultsBody() string {
 	if m.wb.workspace == nil || len(m.wb.files) == 0 {
-		if m.storeID != "" && m.knownNoModel() {
-			return m.noModelBody(m.testsEmptyIcon(), "No test workspace loaded")
-		}
-		return m.emptyState(m.testsEmptyIcon(), "No test workspace loaded", "Run `ofga model test --playground` to run a workspace's tests")
+		return m.noTestsBody()
 	}
 	if m.wb.running {
 		return m.spinner.View() + " running tests…"
@@ -252,7 +252,7 @@ func (m Model) testResultDetail(r modeltest.TestResult) (string, string) {
 		if a.Passed {
 			continue
 		}
-		b.WriteString(style.Failure.Render(testFailMark()+" "+safeText(a.Subject)) + "\n")
+		b.WriteString(style.Failure.Render(testFailMark()) + " " + paintSubject(a) + "\n")
 		b.WriteString(whyFailed(a) + "\n\n")
 	}
 	if b.Len() == 0 {
@@ -269,6 +269,57 @@ func (m Model) testsEmptyIcon() string {
 		return ""
 	}
 	return icons.I().Check
+}
+
+// noTestsBody says what a test file is and how to get one. A test needs nothing
+// from the store, so a store without a model changes nothing here.
+func (m Model) noTestsBody() string {
+	w, _ := m.contentSize()
+	rows := [][2]string{{"ofga model test init", "makes a starter folder"}, {"ofga model test --playground", "opens it here"}}
+	var cmdW, wordW int
+	for _, r := range rows {
+		cmdW, wordW = max(cmdW, len(r[0])), max(wordW, len(r[1]))
+	}
+	lines := []string{"A test file holds its own tuples and the answers you expect."}
+	for _, r := range rows {
+		// Padded alike, the centred lines make two columns.
+		if cmdW+2+wordW <= w {
+			r[0], r[1] = fmt.Sprintf("%-*s", cmdW, r[0]), fmt.Sprintf("%-*s", wordW, r[1])
+		}
+		lines = append(lines, style.Key.Render(r[0])+"  "+style.Faint.Render(r[1]))
+	}
+	for i, l := range lines {
+		lines[i] = ansi.Wordwrap(l, max(w, 1), "")
+	}
+	return m.emptyState(m.testsEmptyIcon(), "No tests here yet", strings.Join(lines, "\n"))
+}
+
+// folderTestsOffered is whether there are tests to open where the program was
+// started. The sandbox has its own, one set for each store.
+func folderTestsOffered(m Model) bool {
+	return m.wb.folderTests && m.wb.workspace == nil && m.sandboxWorkspaces == nil
+}
+
+// openFolderTests loads the tests of the folder the program was started in and
+// runs them.
+func (m Model) openFolderTests() (tea.Model, tea.Cmd) {
+	ws, err := modeltest.LoadWorkspace(".")
+	if err != nil {
+		return m, m.wbStatus(toast.Error, "Could not open this folder's tests: "+errStr(err))
+	}
+	m.wb.workspace, m.wb.files = ws, ws.TestFiles
+	m.wb.selectFailed = true
+	return m.runSuite("")
+}
+
+// selectFirstFailed selects the first failed test, so the tree opens on what
+// needs a look. A suite that passed stays on its first row.
+func (m *Model) selectFirstFailed() {
+	m.wb.treeSel = 0
+	if i := firstFailedTest(m.wb.results); len(m.wb.results) > 0 && !m.wb.results[i].Passed {
+		m.wb.treeSel = m.wbNodeForTest(m.wb.results[i].Name)
+	}
+	m.clampWbTreeSel()
 }
 
 // testErrorMark marks a test that could not run.
@@ -306,6 +357,63 @@ func (m Model) tryTest(arg string) (tea.Model, tea.Cmd) {
 	ran := nm.(Model)
 	ran.wb.selectPath, ran.wb.selectName, ran.wb.explainSelected = path, name, true
 	return ran, cmd
+}
+
+// runAgain is runSuite for a press of t or T. Over results already there, the
+// outcome is said when the run lands: with nothing changed, the tree looks the
+// same as before.
+func (m Model) runAgain(filter string) (tea.Model, tea.Cmd) {
+	had := len(m.wb.results) > 0
+	nm, cmd := m.runSuite(filter)
+	ran := nm.(Model)
+	if had {
+		ran.wb.againGen = ran.wb.runGen
+	}
+	return ran, cmd
+}
+
+// ranAgain is what to say of a run of res over the results still on screen: how
+// the selected test went, or on a file's row how many passed. It is "" for a
+// test that had no result.
+func (m Model) ranAgain(res *modeltest.Results) string {
+	node, ok := m.wbSelectedNode()
+	if !ok {
+		return ""
+	}
+	if node.kind == wbNodeFile {
+		s := res.Summary
+		line := "Ran " + plural(s.Total, "test") + ": " + itoa(s.Passed) + " passed"
+		if s.Total > s.Passed {
+			line += ", " + itoa(s.Total-s.Passed) + " failed"
+		}
+		return line + ", " + itoa(int(res.Summary.DurationMs)) + "ms"
+	}
+	tf := m.wb.files[node.fileIdx]
+	tests := m.wbFileTests(tf)
+	if node.testIdx >= len(tests) {
+		return ""
+	}
+	was := tests[node.testIdx]
+	i := slices.IndexFunc(res.Tests, func(r modeltest.TestResult) bool { return wbResultKey(r) == wbResultKey(was) })
+	if i < 0 {
+		return ""
+	}
+	now := res.Tests[i]
+	var how string
+	switch {
+	case now.Error != "":
+		how = "could not run"
+	case now.Passed && was.Passed:
+		how = "still passes"
+	case now.Passed:
+		how = "passes now"
+	case was.Passed:
+		how = "fails now"
+	default:
+		how = "still fails"
+	}
+	name := safeText(wbTestLabel(now.Name, wbFileStem(m.wb.workspace, tf)))
+	return "Ran " + name + ": " + how + ", " + itoa(int(now.DurationMs)) + "ms"
 }
 
 // forgetSelect drops the test that was to be selected once it had run.

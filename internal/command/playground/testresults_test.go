@@ -292,12 +292,12 @@ func TestCoverageShowsAsSwitchedOn(t *testing.T) {
 	for _, size := range [][2]int{{150, 42}, {100, 30}, {80, 24}} {
 		m = sized(t, m, size[0], size[1])
 		m.wb.coverage, m.wb.showCoverage = &modeltest.Coverage{}, false
-		assert.NotContains(t, seen(m), "* Coverage", size)
+		assert.False(t, coverageFilled(t, m), size)
 
 		m = clickID(t, m, "key:c")
 
 		assert.True(t, m.wb.showCoverage, size)
-		assert.Contains(t, seen(m), "* Coverage", size)
+		assert.True(t, coverageFilled(t, m), size)
 	}
 }
 

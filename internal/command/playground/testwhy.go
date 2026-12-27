@@ -3,6 +3,7 @@ package playground
 import (
 	"bytes"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/sergiught/openfga-cli/internal/modeltest"
 	"github.com/sergiught/openfga-cli/internal/style"
+	"github.com/sergiught/openfga-cli/internal/ui/viz"
 )
 
 // whyFailed is the answer an assertion expected and the one it got, in words,
@@ -28,14 +30,93 @@ func whyFailed(a modeltest.AssertionResult) string {
 			return style.Success.Render(saidAs(result))
 		}
 		return style.Failure.Render(saidAs(result))
-	})
+	}, paintLabel)
 	// The first line says both answers as Go prints them.
 	_, reason, _ := strings.Cut(buf.String(), "\n")
 	out := "expected " + style.Success.Render(saidAs(a.Expected)) + ", got " + style.Failure.Render(saidAs(a.Got))
 	if reason = strings.TrimRight(reason, "\n"); reason != "" {
-		out += "\n" + reason
+		out += "\n" + paintReason(a.Kind, reason)
 	}
-	return safeMultiline(out)
+	// The colours stay: what came from a file was made safe as it was drawn in.
+	lines := strings.Split(out, "\n")
+	for i := range lines {
+		lines[i] = style.SanitizeTerminalKeepSGR(lines[i])
+	}
+	return strings.Join(lines, "\n")
+}
+
+// The parts of a tuple wear the colours they have on the answer to a query.
+func paintUser(s string) string     { return viz.Fg(style.TupleUser, safeText(s)) }
+func paintRelation(s string) string { return viz.Fg(style.TupleRelation, safeText(s)) }
+func paintObject(s string) string   { return viz.Fg(style.TupleObject, safeText(s)) }
+
+// paintRef colours "object#relation".
+func paintRef(ref string) string {
+	object, relation, ok := strings.Cut(ref, "#")
+	if !ok {
+		return paintObject(ref)
+	}
+	return paintObject(object) + "#" + paintRelation(relation)
+}
+
+// paintEach colours each of a list apart by sep.
+func paintEach(s, sep string, paint func(string) string) string {
+	parts := strings.Split(s, sep)
+	for i := range parts {
+		parts[i] = paint(parts[i])
+	}
+	return strings.Join(parts, sep)
+}
+
+// paintLabel colours a label of the reason's tree: "object#relation", one
+// leading "→" to others, one with its users in brackets, or users alone.
+func paintLabel(label string) string {
+	if head, users, ok := strings.Cut(label, " ["); ok && strings.HasSuffix(users, "]") {
+		return paintRef(head) + " [" + paintEach(strings.TrimSuffix(users, "]"), ", ", paintUser) + "]"
+	}
+	if from, to, ok := strings.Cut(label, " → "); ok {
+		return paintRef(from) + " → " + paintEach(to, ", ", paintRef)
+	}
+	if !strings.Contains(label, ", ") && strings.Contains(label, "#") {
+		return paintRef(label)
+	}
+	return paintEach(label, ", ", paintUser)
+}
+
+// suggestedTuple is a "(user, relation, object)" of the nearest miss.
+var suggestedTuple = regexp.MustCompile(`\(([^(),]+), ([^(),]+), ([^(),]+)\)`)
+
+// paintReason colours the lines under a reason's tree: the tuple that would
+// grant it, and the values a list lacks or has too many of.
+func paintReason(kind, reason string) string {
+	value := paintObject
+	if kind == "list_users" {
+		value = paintUser
+	}
+	lines := strings.Split(reason, "\n")
+	for i, line := range lines {
+		if head, list, ok := strings.Cut(line, ": "); ok && (head == "+unexpected" || head == "-missing") {
+			lines[i] = head + ": " + paintEach(list, ", ", value)
+		} else if strings.HasPrefix(line, "nearest miss: ") {
+			lines[i] = suggestedTuple.ReplaceAllStringFunc(line, func(t string) string {
+				p := suggestedTuple.FindStringSubmatch(t)
+				return "(" + paintUser(p[1]) + ", " + paintRelation(p[2]) + ", " + paintObject(p[3]) + ")"
+			})
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// paintSubject colours what an assertion asked, as its test file's keys name it.
+func paintSubject(a modeltest.AssertionResult) string {
+	p := strings.Fields(a.Subject)
+	switch {
+	case len(p) == 4 && p[0] != "list_users":
+		return style.Faint.Render(p[0]) + " " + paintUser(p[1]) + " " + paintRelation(p[2]) + " " + paintObject(p[3])
+	case len(p) == 3 && p[0] == "list_users":
+		return style.Faint.Render(p[0]) + " " + paintObject(p[1]) + " " + paintRelation(p[2])
+	}
+	return safeText(a.Subject)
 }
 
 // saidAs says an answer of a check or of a list in words.
@@ -50,9 +131,14 @@ func saidAs(v any) string {
 		if len(v) == 0 {
 			return "nothing"
 		}
-		return strings.Join(v, ", ")
+		// The values come from a test file, and the line keeps its colours.
+		safe := make([]string, len(v))
+		for i := range v {
+			safe[i] = safeText(v[i])
+		}
+		return strings.Join(safe, ", ")
 	}
-	return fmt.Sprint(v)
+	return safeText(fmt.Sprint(v))
 }
 
 // treeGlyphs draw the branches of a reason.

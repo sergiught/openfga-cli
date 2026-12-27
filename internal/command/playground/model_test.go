@@ -1424,8 +1424,7 @@ func TestAssertionAddFormErrorShowsDialog(t *testing.T) {
 	for _, r := range "document:roadmap" {
 		m = pump(t, m, key(string(r)))
 	}
-	m = pump(t, m, key("enter")) // -> toggle field
-	m = pump(t, m, key("enter")) // -> context switch (off)
+	m = pump(t, m, key("enter")) // -> Expect
 	// submit -> write -> 400
 	m = pumpUntil(t, m, "the failed write to populate the error modal", func(m Model) bool { return m.formErr != "" }, key("enter"))
 
