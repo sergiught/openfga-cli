@@ -394,8 +394,12 @@ func (g Graph) Explain(typ, relation string) (Explanation, bool) {
 	x.onWay[root.key()], x.opened[root.key()] = true, true
 	var never []openfga.Userset
 	e.Sources, e.Steps, e.Needs, never = x.comesFrom(root)
+	var said []string
 	for _, rule := range never {
-		e.Never = append(e.Never, x.ways(root, rule, false, nil)...)
+		if text := ruleText(rule, x.refs(root), true); !slices.Contains(said, text) {
+			said = append(said, text)
+			e.Never = append(e.Never, x.ways(root, rule, false, nil)...)
+		}
 	}
 	return e, true
 }
@@ -497,10 +501,10 @@ func (x explainer) step(r RelationRef) Step {
 	return s
 }
 
-// links calls relation for every relation the rule of r leads to, tupleset for
-// the y of every "x from y", and typ, when given, for every type a tuple can
-// name on the way to r: on r itself, or as a y that has x. taken includes what
-// "but not" takes away.
+// links calls relation for every relation the rule of r leads to, and, when
+// given, tupleset for the y of every "x from y" and typ for every type a tuple
+// can name on the way to r: on r itself, or as a y that has x. taken includes
+// what "but not" takes away.
 func (x explainer) links(r RelationRef, taken bool, relation, tupleset func(RelationRef), typ func(string)) {
 	var walk func(rule openfga.Userset)
 	walk = func(rule openfga.Userset) {
@@ -519,7 +523,9 @@ func (x explainer) links(r RelationRef, taken bool, relation, tupleset func(Rela
 		}
 		if ttu := rule.TupleToUserset; ttu != nil {
 			from := RelationRef{r.Type, ttu.Tupleset.Relation}
-			tupleset(from)
+			if tupleset != nil {
+				tupleset(from)
+			}
 			for _, parent := range x.parents(from) {
 				if to := (RelationRef{parent, ttu.ComputedUserset.Relation}); x.has(to) {
 					if typ != nil {
@@ -561,7 +567,7 @@ func (x explainer) reached(from []RelationRef, taken bool) []RelationRef {
 		add(r)
 	}
 	for i := 0; i < len(all); i++ {
-		x.links(all[i], taken, add, func(RelationRef) {}, nil)
+		x.links(all[i], taken, add, nil, nil)
 	}
 	return all
 }
@@ -597,7 +603,7 @@ func (x explainer) onCircle(r RelationRef) map[RelationRef]bool {
 				i = visit(next)
 			}
 			low = min(low, i)
-		}, func(RelationRef) {}, nil)
+		}, nil, nil)
 		if low == n { // the rest of the stack from r on is one component
 			for _, member := range stack[from:] {
 				circled[member] = self || len(stack)-from > 1

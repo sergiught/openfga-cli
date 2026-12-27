@@ -168,6 +168,7 @@ func TestExplainButNot(t *testing.T) {
 		"above: viewer",
 		"more: (both but not banned) or b",
 		"same: (viewer but not banned) or b",
+		"each: (a but not banned) and (b but not banned)",
 	)
 
 	viewer := explain(t, g, "doc", "viewer")
@@ -177,6 +178,7 @@ func TestExplainButNot(t *testing.T) {
 	assert.Equal(t, []Source{aUser}, viewer.Never[0].Sources)
 
 	assert.Equal(t, []string{"b", "banned"}, stepNames(explain(t, g, "doc", "two").Never))
+	assert.Equal(t, []string{"banned"}, stepNames(explain(t, g, "doc", "each").Never), "named once")
 
 	both := explain(t, g, "doc", "both").Never
 	require.Len(t, both, 1)
