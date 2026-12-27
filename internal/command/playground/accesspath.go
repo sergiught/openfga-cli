@@ -1,6 +1,7 @@
 package playground
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"image/color"
@@ -32,6 +33,11 @@ const (
 type pathNode struct {
 	ref  string
 	rels []string
+	// via is the relation whose tuple links the node before to this one, its
+	// "parent"; "" when this node's own relation names the step.
+	via string
+	// conditional marks a path from a wildcard with a condition on the way.
+	conditional bool
 }
 
 type accessPath struct {
@@ -73,6 +79,13 @@ type pathFoundMsg struct {
 type pathHop struct {
 	obj, rel string
 	need     *pathNeed
+	pathLink
+}
+
+// pathLink is how a hop is joined to the one below it.
+type pathLink struct {
+	via         string
+	conditional bool // it, or the tuple itself, hangs on a condition
 }
 
 // pathTruth is what is known of one part of an answer. The order matters.
@@ -92,6 +105,9 @@ type pathVerdict struct {
 	hops  []pathHop
 	need  *pathNeed // of the rule just judged, until its hop takes it
 	tuple bool      // the way down is the user's own tuple on this userset
+	// wildcard says the way down ends in the wildcard's tuple, not the user's.
+	wildcard bool
+	link     pathLink // to the userset above, until its hop takes it
 }
 
 type pathTuple struct{ found, conditioned bool }
@@ -139,7 +155,7 @@ func findPath(c pathClient, user, relation, object string, budget int) accessPat
 	case !v.drawn:
 		return accessPath{}
 	}
-	p := accessPath{nodes: chainNodes(user, v.hops)}
+	p := accessPath{nodes: s.chainNodes(v.hops, v.wildcard)}
 	if len(p.nodes) == 2 && len(p.nodes[1].rels) == 1 {
 		own := s.tuples[[3]string{user, relation, object}]
 		p.borrowed = !own.found || (own.conditioned && s.wildcarded[object+"#"+relation])
@@ -148,15 +164,24 @@ func findPath(c pathClient, user, relation, object string, budget int) accessPat
 	return p
 }
 
-// chainNodes joins the hops, the queried end first, into nodes, the user first.
-func chainNodes(user string, hops []pathHop) []pathNode {
-	nodes := []pathNode{{ref: user}}
+// chainNodes joins the hops, the queried end first, into nodes: the user first,
+// or the wildcard when its tuple is what grants.
+func (s *pathSearch) chainNodes(hops []pathHop, wildcard bool) []pathNode {
+	start := pathNode{ref: s.user}
+	if wildcard {
+		start.ref = s.wildcard
+	}
+	// A wildcard can be the user asked about, too.
+	if strings.HasSuffix(start.ref, ":*") {
+		start.conditional = slices.ContainsFunc(hops, func(h pathHop) bool { return h.conditional })
+	}
+	nodes := []pathNode{start}
 	for _, h := range slices.Backward(hops) {
 		if last := &nodes[len(nodes)-1]; last.ref == h.obj {
 			last.rels = append(last.rels, h.rel)
 			continue
 		}
-		nodes = append(nodes, pathNode{ref: h.obj, rels: []string{h.rel}})
+		nodes = append(nodes, pathNode{ref: h.obj, rels: []string{h.rel}, via: h.via})
 	}
 	return nodes
 }
@@ -190,7 +215,8 @@ func (s *pathSearch) addNeeds(p *accessPath, hops []pathHop) {
 					}
 				}
 				chain := append(slices.Clone(hops[:i+1]), side.hops...)
-				p.also = append(p.also, chainNodes(p.nodes[0].ref, chain))
+				chain[i].pathLink = side.link // this side's way into the "and"
+				p.also = append(p.also, s.chainNodes(chain, side.wildcard))
 			}
 		}
 	}
@@ -292,9 +318,9 @@ func (s *pathSearch) visit(obj, rel string) pathVerdict {
 		v = s.judge(tree, obj, rel, true, true)
 	}
 	if v.drawn {
-		v.hops = append([]pathHop{{obj, rel, v.need}}, v.hops...)
+		v.hops = append([]pathHop{{obj, rel, v.need, v.link}}, v.hops...)
 	}
-	v.need = nil
+	v.need, v.link = nil, pathLink{}
 	s.visited[ref] = v
 	return v
 }
@@ -444,7 +470,8 @@ func (s *pathSearch) judgeAny(n *fga.ResNode, obj, rel string, known, walk bool)
 		}
 		if v.truth != pathNo {
 			candidates++
-			only = pathVerdict{truth: max(only.truth, v.truth), drawn: v.drawn, hops: v.hops, need: v.need, tuple: v.tuple}
+			v.truth = max(only.truth, v.truth)
+			only = v
 		}
 		return s.stopped()
 	}
@@ -457,12 +484,15 @@ func (s *pathSearch) judgeAny(n *fga.ResNode, obj, rel string, known, walk bool)
 				if s.tuple(u, rel, obj).conditioned {
 					truth = pathMaybe
 				}
-				if try(pathVerdict{truth: truth, drawn: walk, tuple: walk}) {
+				link := pathLink{conditional: truth != pathYes}
+				if try(pathVerdict{truth: truth, drawn: walk, tuple: walk, link: link}) {
 					return true
 				}
 			case s.wildcard:
 				s.wildcarded[obj+"#"+rel] = true
-				if try(pathVerdict{truth: s.link(u, rel, obj), drawn: walk}) {
+				truth := s.link(u, rel, obj)
+				link := pathLink{conditional: truth != pathYes}
+				if try(pathVerdict{truth: truth, drawn: walk, wildcard: walk, link: link}) {
 					return true
 				}
 			}
@@ -478,7 +508,9 @@ func (s *pathSearch) judgeAny(n *fga.ResNode, obj, rel string, known, walk bool)
 		_, tupleset, _ := strings.Cut(n.TTUFrom, "#")
 		for _, to := range n.TTUTo {
 			parent, _, _ := strings.Cut(to, "#")
-			if try(s.follow(to, parent, tupleset, obj, walk)) {
+			v := s.follow(to, parent, tupleset, obj, walk)
+			v.link.via = tupleset
+			if try(v) {
 				return true
 			}
 		}
@@ -517,6 +549,7 @@ func (s *pathSearch) follow(ref, link, linkRel, linkObj string, walk bool) pathV
 		v = s.visit(obj, rel)
 	}
 	v.truth, v.tuple = truth, false // a tuple further down is not this userset's
+	v.link = pathLink{conditional: truth != pathYes}
 	return v
 }
 
@@ -618,7 +651,7 @@ func (m *Model) receivePath(msg pathFoundMsg) tea.Cmd {
 	m.cancelPath()
 	res.path = &msg.path
 	// A tree that landed first gains the chain's steps, where it was scrolled to.
-	if res == &m.result && fga.AddChain(m.resTree, msg.path.chain()) {
+	if res == &m.result && fga.AddChain(m.resTree, msg.path.chain(res.vals[0])) {
 		x, y, wide := m.resVP.XOffset(), m.resVP.YOffset(), lipgloss.Width(m.resVP.GetContent())
 		m.refreshResVP()
 		// A wider tree is a new layout: it opens at its root, as on a resize.
@@ -633,12 +666,13 @@ func (m *Model) receivePath(msg pathFoundMsg) tea.Cmd {
 	return m.clock.Play("path", min(time.Duration(msg.path.hops())*pathHopDraw, pathDraw))
 }
 
-// chain is the path as usersets, the user first.
-func (p accessPath) chain() []string {
+// chain is the path as usersets, the asked user first, also where the drawing
+// starts at a wildcard.
+func (p accessPath) chain(user string) []string {
 	var out []string
 	for i, nd := range p.nodes {
 		if i == 0 {
-			out = append(out, nd.ref)
+			out = append(out, user)
 		}
 		for _, rel := range nd.rels {
 			out = append(out, nd.ref+"#"+rel)
@@ -659,20 +693,24 @@ func (p accessPath) hops() int {
 // isTuple reports whether the path is nothing but the tuple of the question q
 // (user, relation, object).
 func (p accessPath) isTuple(q [3]string) bool {
-	return !p.borrowed && len(p.nodes) == 2 && p.nodes[1].ref == q[2] && slices.Equal(p.nodes[1].rels, q[1:2])
+	return !p.borrowed && len(p.nodes) == 2 && p.nodes[1].via == "" &&
+		p.nodes[1].ref == q[2] && slices.Equal(p.nodes[1].rels, q[1:2])
 }
 
 // pathWords says what the drawing leaves out: what an "and" or a "but not" asks
-// for, which relations of an object follow from the one a line leads to, or that
-// the path is one tuple. "" when the drawing says it all.
+// for, which relations of an object follow from the one a line leads to, that a
+// wildcard's tuple covers every user, what links a parent, or that the path is
+// one tuple. "" when the drawing says it all.
 func pathWords(p accessPath, q [3]string) string {
-	var out []string
-	say := func(words string) {
-		if !slices.Contains(out, words) {
-			out = append(out, words)
+	var out, whole []string // clauses, and sentences of their own
+	add := func(list *[]string, words string) {
+		if !slices.Contains(*list, words) {
+			*list = append(*list, words)
 		}
 	}
-	for _, nodes := range append([][]pathNode{p.nodes}, p.also...) {
+	say := func(words string) { add(&out, words) }
+	chains := append([][]pathNode{p.nodes}, p.also...)
+	for _, nodes := range chains {
 		for _, nd := range nodes {
 			from := 0
 			follows := func(to int) {
@@ -690,15 +728,54 @@ func pathWords(p accessPath, q [3]string) string {
 			follows(len(nd.rels) - 1)
 		}
 	}
+	for _, c := range chains {
+		if !fromWildcard(c) {
+			continue
+		}
+		tuple := safeText(c[0].ref + " " + c[1].rels[0] + " " + c[1].ref)
+		switch {
+		case c[0].conditional:
+			add(&whole, tuple+" counts for every user, but a condition on the way has to hold.")
+		case len(p.needs) > 0: // not everyone passes the rest of the rule
+			add(&whole, tuple+" counts for every user.")
+		default:
+			add(&whole, "Everyone has this: "+tuple+".")
+		}
+	}
+	// The line to a child is named by the link alone, so the parent's half is
+	// said here.
+	who := q[0]
+	if _, id, ok := strings.Cut(who, ":"); ok && !strings.Contains(who, "#") {
+		who = id
+	}
+	if who == "*" {
+		who = "every user"
+	}
+	for _, c := range chains {
+		for i := 2; i < len(c); i++ {
+			if via := c[i].via; via != "" {
+				parent := safeText(c[i-1].ref)
+				add(&whole, parent+" is the "+safeText(via)+" of "+safeText(c[i].ref)+", and "+
+					safeText(who)+" is "+safeText(c[i-1].rels[0])+" of "+parent+".")
+			}
+		}
+	}
 	said := strings.Join(out, " · ")
 	switch {
-	case len(p.needs) > 0:
-		return said + "."
-	case p.isTuple(q):
+	case len(p.needs) == 0 && p.isTuple(q) && len(whole) == 0:
 		return "Granted by this exact tuple."
+	case said != "" && (len(p.needs) > 0 || len(whole) > 0):
+		said += "."
 	}
-	return said
+	// The sentences come first: a short pane cuts from the bottom.
+	if said != "" {
+		whole = append(whole, said)
+	}
+	return strings.Join(whole, " ")
 }
+
+// fromWildcard reports whether the chain starts at a wildcard's tuple.
+func fromWildcard(c []pathNode) bool { return len(c) > 1 && strings.HasSuffix(c[0].ref, ":*") }
 
 // needWords says what rel on obj asks for, without the closing period. asked is
 // the queried object, and tuple says the chain is nothing but the asked tuple.
@@ -804,7 +881,7 @@ func (m Model) checkCard(w, rows int) string {
 		note("no path to draw: the answer depends on context or contextual tuples")
 	default:
 		// The words stay where the drawing cannot say them.
-		keep := p.isTuple(msg.vals) || len(p.needs) > 0
+		keep := p.isTuple(msg.vals) || len(p.needs) > 0 || fromWildcard(p.nodes)
 		words := []string(nil)
 		if s := pathWords(*p, msg.vals); s != "" {
 			words = append([]string{""}, wrap(style.Faint, s)...)
@@ -939,12 +1016,14 @@ func (m Model) pathAcross(p accessPath, w int) []string {
 		step += max(len(nd.rels), 1)
 		_, on := paint(start)
 		if i > 0 {
+			// The link to a child says more than the relation it then gives.
+			name := safeText(cmp.Or(nd.via, nd.rels[0]))
 			a := pathArrow{
-				label: viz.Fg(style.Faintc, safeText(nd.rels[0])),
+				label: viz.Fg(style.Faintc, name),
 				line:  func(n int) string { return viz.Fg(style.Faintc, strings.Repeat(faint, n-1)+tip) },
 			}
 			if on {
-				a.label = viz.Fg(viz.GradAt(1), safeText(nd.rels[0]))
+				a.label = viz.Fg(viz.GradAt(1), name)
 				a.line = func(n int) string { return style.Gradient(strings.Repeat(line, n-1) + tip) }
 			}
 			arrows = append(arrows, a)
@@ -1034,6 +1113,9 @@ func (m Model) pathRows(p accessPath, w, room int) []string {
 			rail := "│"
 			if on {
 				rail = "┃"
+			}
+			if nd.via != "" && !hidden {
+				rail = ansi.Truncate(rail+" "+safeText(nd.via), w, "…")
 			}
 			out = append(out, viz.Fg(c, rail))
 		}

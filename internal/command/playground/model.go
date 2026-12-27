@@ -1348,7 +1348,7 @@ func (m *Model) refreshResVP() {
 	// vals carry the query the resolution ran for: [user, relation, object].
 	user, relation, object := m.result.vals[0], m.result.vals[1], m.result.vals[2]
 	if p := m.result.path; p != nil {
-		fga.AddChain(m.resTree, p.chain())
+		fga.AddChain(m.resTree, p.chain(user))
 	}
 	tree := m.resTree
 	if m.resPathOnly {
