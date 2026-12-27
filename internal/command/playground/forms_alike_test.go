@@ -336,7 +336,6 @@ func TestQueryCheckFormFitsEightyByTwentyFour(t *testing.T) {
 		t.Errorf("the form is cut off at 80x24:\n%s", v)
 	}
 	// Each field is its label, its input and one note row: no stretched gaps.
-	// Over the switch one row more stays, to part it from the suggestions.
 	rows := map[string]int{}
 	x, _ := m.(Model).sh.MainBodyOrigin()
 	for i, l := range strings.Split(v, "\n") {
@@ -347,8 +346,8 @@ func TestQueryCheckFormFitsEightyByTwentyFour(t *testing.T) {
 			}
 		}
 	}
-	if rows["Relation"]-rows["User"] != 3 || rows["Object"]-rows["Relation"] != 3 || rows[contextToggle]-rows["Object"] != 4 {
-		t.Errorf("fields are not evenly apart (%v):\n%s", rows, v)
+	if rows["Relation"]-rows["User"] != 3 || rows["Object"]-rows["Relation"] != 3 || rows[contextToggle]-rows["Object"] != 3 {
+		t.Errorf("fields are not three rows apart (%v):\n%s", rows, v)
 	}
 }
 

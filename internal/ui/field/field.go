@@ -1427,7 +1427,8 @@ func (f *Form) EndsWithNoteRow() bool {
 }
 
 // listsOverSwitch reports whether field i is one that lists candidates under
-// itself, right over a switch. A blank row then parts the two. It is there
+// itself, right over a switch. In a sentence a blank row then parts the two; in
+// a column the switch keeps the distance the fields have. The row is there
 // wherever the caret is, or the switch would move with it. The candidates are set
 // only once a field has the caret, so this asks how the field was made.
 func (f *Form) listsOverSwitch(i int) bool {
@@ -1581,9 +1582,6 @@ func (f *Form) cell(i, w int) cell {
 		}
 		c.note = note != ""
 		c.lines = append(c.lines, strings.Split(note, "\n")...)
-		if f.listsOverSwitch(i) {
-			c.lines = append(c.lines, "")
-		}
 	}
 	return c
 }

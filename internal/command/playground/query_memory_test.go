@@ -143,30 +143,19 @@ func TestAListUsersQuestionReadsAsASentenceInRecent(t *testing.T) {
 }
 
 func TestSuggestionsKeepARowOverTheContextSwitch(t *testing.T) {
-	for _, size := range [][2]int{{141, 38}, {80, 24}} {
-		m := playground(t, size[0], size[1])
-		m = press(t, press(t, m, "6"), "esc")
-		m.setQueryMode(0)
-		m.qform.SetValues([]string{"user:anne", "", "document:roadmap"})
-		m.enterQueryEdit()
-		m.qform.FocusIndex(1)
-		m.refreshQuerySuggestions()
-		if size[0] < sentenceWindow {
-			// The fields stack, so the row is under the field next to the switch.
-			m.setQueryMode(slices.Index(queryModes, "list-objects"))
-			m.qform.SetValues([]string{"user:anne", "owner", ""})
-			require.Equal(t, []string{"user:anne", "owner", ""}, m.qform.Values()[:3])
-			m.qform.FocusIndex(2)
-			m.refreshQuerySuggestions()
-		}
-		rows := strings.Split(ansi.Strip(hit.Strip(m.queryBody())), "\n")
-		at := slices.IndexFunc(rows, func(r string) bool { return strings.HasPrefix(strings.TrimSpace(r), contextToggle) })
-		require.Greater(t, at, 1)
-		assert.Empty(t, strings.TrimSpace(rows[at-1]), "%v: %q", size, rows[:at+1])
-		if size[0] >= sentenceWindow {
-			assert.NotEmpty(t, strings.TrimSpace(rows[at-2]), "%v: the suggestions: %q", size, rows[:at+1])
-		}
-	}
+	m := playground(t, 141, 38)
+	m = press(t, press(t, m, "6"), "esc")
+	m.setQueryMode(0)
+	m.qform.SetValues([]string{"user:anne", "", "document:roadmap"})
+	m.enterQueryEdit()
+	m.qform.FocusIndex(1)
+	m.refreshQuerySuggestions()
+
+	rows := strings.Split(ansi.Strip(hit.Strip(m.queryBody())), "\n")
+	at := slices.IndexFunc(rows, func(r string) bool { return strings.HasPrefix(strings.TrimSpace(r), contextToggle) })
+	require.Greater(t, at, 1)
+	assert.Empty(t, strings.TrimSpace(rows[at-1]))
+	assert.NotEmpty(t, strings.TrimSpace(rows[at-2]), "the suggestions")
 }
 
 // The row over the switch is there with or without the caret, or the switch and
