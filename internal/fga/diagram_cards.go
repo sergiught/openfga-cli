@@ -53,6 +53,8 @@ func fillRows(b *nodeBox, t TypeNode, facts []Fact, opts DiagramOptions, look ca
 			row = plainRow(r, f, look.cost)
 		default:
 			row, tail = factRow(r, f, used, look.longExcept)
+			// What is taken away is spelled out only on a row that stays a card's width.
+			b.overlong = b.overlong || look.longExcept && f.Except != "" && len(row)+1+len(tail) > cardMaxInner
 		}
 		b.rows = append(b.rows, row)
 		b.tails = append(b.tails, tail)
@@ -60,12 +62,14 @@ func fillRows(b *nodeBox, t TypeNode, facts []Fact, opts DiagramOptions, look ca
 	}
 }
 
-// nameCells is a relation's name, white when a tuple can name the relation.
-func nameCells(f Fact) []scell {
+// nameCells is a relation's name, white when a tuple can name the relation,
+// and that colour: a name can have nothing to print.
+func nameCells(f Fact) ([]scell, color.Color) {
+	fg := style.Muted
 	if f.Assigned {
-		return asName(styledRunes(f.Name, style.Fg))
+		fg = style.Fg
 	}
-	return asName(styledRunes(f.Name, style.Muted))
+	return asName(styledRunes(f.Name, fg)), fg
 }
 
 // cut shortens cells to n, the last of them "…".
@@ -83,9 +87,9 @@ func costCells(r Relation) []scell {
 
 // plainRow is a row beside an open panel, which says the rest.
 func plainRow(r Relation, f Fact, cost bool) []scell {
-	name := nameCells(f)
+	name, fg := nameCells(f)
 	// The same cut with and without the icon.
-	name = cut(name, cardMaxInner-2, name[0].fg)
+	name = cut(name, cardMaxInner-2, fg)
 	if !cost {
 		return name
 	}
@@ -119,8 +123,8 @@ func factRow(r Relation, f Fact, used []kind, longExcept bool) (row, tail []scel
 	// The name is cut as if "except" stood alone: naming what is taken away
 	// widens the card and never shortens a name.
 	room := cardMaxInner - len(row) - len(own) - 1 - len(join(factWords(f, false)))
-	name := nameCells(f)
-	name = cut(name, max(room, minName), name[0].fg)
+	name, fg := nameCells(f)
+	name = cut(name, max(room, minName), fg)
 	return append(append(row, name...), own...), tail
 }
 

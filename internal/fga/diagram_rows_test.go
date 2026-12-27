@@ -79,7 +79,7 @@ type report
   relations
     define parent: [document]
     define suspended: [user]
-    define can_read_and_export: [user] but not suspended
+    define can_read_and_log: [user] but not suspended
 `
 
 func TestExceptNamesWhatIsTakenAwayOnlyWhereItFits(t *testing.T) {

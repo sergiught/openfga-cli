@@ -67,7 +67,9 @@ func TestDiagramGapFollowsTheWidth(t *testing.T) {
 	g := sampleGraphs(t)["github"]
 	// layout is the free columns left of the cards, the gap between them and
 	// their right edge.
+	gaps := 0
 	layout := func(width int, expanded map[string]bool) (left, gap, right int) {
+		gaps = 0
 		_, cards := g.RenderDiagramLayout(DiagramOptions{Expanded: expanded, ViewportHeight: 34, Width: width})
 		left, right = cards[0].X, cards[0].X+cards[0].W
 		for _, b := range cards {
@@ -78,6 +80,7 @@ func TestDiagramGapFollowsTheWidth(t *testing.T) {
 				t.Fatalf("width %d: gaps of %d and %d columns", width, gap, b.X-right)
 			}
 			gap, right = b.X-right, b.X+b.W
+			gaps++
 		}
 		return left, gap, right
 	}
@@ -92,7 +95,12 @@ func TestDiagramGapFollowsTheWidth(t *testing.T) {
 			left, gap, right := layout(width, expanded)
 			narrowest, widest = min(narrowest, gap), max(widest, gap)
 			if width < least+margin {
-				if left != margin || gap != minGap || right != least {
+				want, end := minGap, least
+				// A cell less in each gap, where that keeps the drawing in.
+				if width < least && width >= least-gaps {
+					want, end = tightGap, least-gaps
+				}
+				if left != margin || gap != want || right != end {
 					t.Errorf("%s: width %d: %d left, gap %d, right edge %d; too narrow, want the smallest layout", name, width, left, gap, right)
 				}
 				continue
@@ -101,8 +109,8 @@ func TestDiagramGapFollowsTheWidth(t *testing.T) {
 				t.Errorf("%s: width %d: %d columns left of the cards, %d right of them", name, width, left, width-right)
 			}
 		}
-		if narrowest != minGap || widest != maxGap {
-			t.Errorf("%s: gaps from %d to %d, want %d to %d", name, narrowest, widest, minGap, maxGap)
+		if narrowest != tightGap || widest != maxGap {
+			t.Errorf("%s: gaps from %d to %d, want %d to %d", name, narrowest, widest, tightGap, maxGap)
 		}
 	}
 	if got := widestLine(g.RenderDiagramWith(DiagramOptions{Expanded: ExpandAll(g), ViewportHeight: 34, Width: 118})); got > 118 {
