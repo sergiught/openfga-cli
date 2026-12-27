@@ -31,6 +31,9 @@ type facts struct {
 	m *Model
 	// rows are the tuples on each "object#relation" that the model takes.
 	rows map[string][]openfga.TupleKey
+	// unfit marks each "object#relation" where a tuple names the user and the
+	// model no longer takes it.
+	unfit map[string]bool
 	// named holds every object some tuple names.
 	named map[string]bool
 	// all says that no tuple is missing from rows: none cut off, filtered out,
@@ -86,15 +89,17 @@ func (m Model) explain(msg queryResultMsg) denial {
 	f := facts{
 		m: &m, rows: map[string][]openfga.TupleKey{}, named: map[string]bool{},
 		all:  !m.tuplesCapped && !m.tupleFilters.applied.Active(),
-		seen: map[string]bool{},
+		seen: map[string]bool{}, unfit: map[string]bool{},
 	}
 	g := m.graphFor(msg.modelID)
 	for _, k := range m.knownTuples(msg.qctx.contextual) {
 		subject, _, _ := strings.Cut(k.User, "#")
 		f.named[subject], f.named[k.Object] = true, true
+		ref := k.Object + "#" + k.Relation
 		if g != nil && g.Accepts(k.User, k.Relation, k.Object, conditionName(k)) {
-			ref := k.Object + "#" + k.Relation
 			f.rows[ref] = append(f.rows[ref], k)
+		} else if fga.Names(k.User, user) {
+			f.unfit[ref] = true
 		}
 	}
 	if asked, _, _ := strings.Cut(user, "#"); f.all && !f.named[object] && asked != object {
@@ -433,6 +438,7 @@ func (f *facts) conditional(user, object, relation string) (sentence string, hel
 
 	u, o := safeText(user), safeText(object)
 	var taken string
+	var open []conditionedRoute // those that nothing takes away
 	for _, route := range routes {
 		alone := true
 		for _, b := range route.unless {
@@ -453,22 +459,28 @@ func (f *facts) conditional(user, object, relation string) (sentence string, hel
 				alone = false
 			}
 		}
-		if !alone {
-			continue
+		if alone {
+			open = append(open, route)
 		}
+	}
+	if len(open) > 0 {
 		// The check is denied and nothing takes it away: the condition is false.
+		route, while := open[0], " only while "
+		if slices.ContainsFunc(open, func(r conditionedRoute) bool { return r.condition != route.condition }) {
+			while = " while " // another condition would be enough too
+		}
 		rel, cond := safeText(route.relation), safeText(route.condition)
 		who, of := safeText(route.subject), " of "+safeText(route.object)
 		if typ, public := strings.CutSuffix(who, ":*"); public && route.subject != user {
 			who = "Every " + typ
 		}
 		if route.needs == "" {
-			return who + " is " + asRelation(rel) + of + " only while " + cond + " holds. The condition is false for this Context.", true
+			return who + " is " + asRelation(rel) + of + while + cond + " holds. The condition is false for this Context.", true
 		}
 		if route.object == object && route.subject == user {
 			of = ""
 		}
-		return who + " is " + asRelation(rel) + of + " only while " + cond + " holds, and it does not. " + route.needs, true
+		return who + " is " + asRelation(rel) + of + while + cond + " holds, and it does not. " + route.needs, true
 	}
 	return taken, len(routes) > 0
 }
@@ -529,6 +541,9 @@ func (f *facts) lacking(user, object string, b branch) (sentence string, behind 
 		side := sideName(kids[i])
 		if kids[i].This != nil {
 			side = "a " + rel + " tuple"
+			if f.unfit[object+"#"+b.relation] {
+				side += " that fits the model"
+			}
 		}
 		if side == "" {
 			part := "the rule"

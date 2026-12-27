@@ -3,7 +3,6 @@ package playground
 import (
 	"bytes"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -68,6 +67,15 @@ func paintEach(s, sep string, paint func(string) string) string {
 	return strings.Join(parts, sep)
 }
 
+// paintTuple colours a "user relation object".
+func paintTuple(tuple string) string {
+	p := strings.Fields(tuple)
+	if len(p) != 3 {
+		return safeText(tuple)
+	}
+	return paintUser(p[0]) + " " + paintRelation(p[1]) + " " + paintObject(p[2])
+}
+
 // paintLabel colours a label of the reason's tree: "object#relation", one
 // leading "→" to others, one with its users in brackets, or users alone.
 func paintLabel(label string) string {
@@ -83,9 +91,6 @@ func paintLabel(label string) string {
 	return paintEach(label, ", ", paintUser)
 }
 
-// suggestedTuple is a "(user, relation, object)" of the nearest miss.
-var suggestedTuple = regexp.MustCompile(`\(([^(),]+), ([^(),]+), ([^(),]+)\)`)
-
 // paintReason colours the lines under a reason's tree: the tuple that would
 // grant it, and the values a list lacks or has too many of.
 func paintReason(kind, reason string) string {
@@ -97,11 +102,8 @@ func paintReason(kind, reason string) string {
 	for i, line := range lines {
 		if head, list, ok := strings.Cut(line, ": "); ok && (head == "+unexpected" || head == "-missing") {
 			lines[i] = head + ": " + paintEach(list, ", ", value)
-		} else if strings.HasPrefix(line, "nearest miss: ") {
-			lines[i] = suggestedTuple.ReplaceAllStringFunc(line, func(t string) string {
-				p := suggestedTuple.FindStringSubmatch(t)
-				return "(" + paintUser(p[1]) + ", " + paintRelation(p[2]) + ", " + paintObject(p[3]) + ")"
-			})
+		} else if ok && (head == "This tuple would allow it" || head == "These tuples would allow it") {
+			lines[i] = head + ": " + paintEach(list, " and ", paintTuple)
 		}
 	}
 	return strings.Join(lines, "\n")

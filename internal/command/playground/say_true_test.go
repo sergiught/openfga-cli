@@ -24,7 +24,7 @@ func TestAStoredPublicTupleStillSaysEveryoneHasIt(t *testing.T) {
 		map[string]map[string]any{"document:1#public_viewer": usersNode("document:1#public_viewer", "user:*")},
 		[]string{"user:* public_viewer document:1"},
 		openfga.TupleKey{User: "user:bob", Relation: "viewer", Object: "document:2"})
-	wantSaid(t, m, "Everyone has this: user:* public_viewer document:1.", "tuples you added")
+	wantSaid(t, m, "Every user has this: user:* public_viewer document:1.", "tuples you added")
 }
 
 // There is no second view of a denied check, so there is nothing to switch.

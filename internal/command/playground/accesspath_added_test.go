@@ -57,7 +57,7 @@ func TestAPublicTupleAddedToTheQuestionDoesNotSayEveryoneHasIt(t *testing.T) {
 	m := askedWithAdded(t, [3]string{"user:anne", "public_viewer", "document:1"},
 		map[string]map[string]any{"document:1#public_viewer": usersNode("document:1#public_viewer", "user:*")},
 		nil, openfga.TupleKey{User: "user:*", Relation: "public_viewer", Object: "document:1"})
-	wantSaid(t, m, "With the tuples you added, user:* public_viewer document:1 counts for every user.", "Everyone has this")
+	wantSaid(t, m, "With the tuples you added, user:* public_viewer document:1 counts for every user.", "has this")
 	wantBoxes(t, m, "user:*", "document:1")
 }
 
@@ -72,7 +72,7 @@ func TestAParentLinkAddedToTheQuestionDoesNotSayEveryoneHasIt(t *testing.T) {
 		"folder:f#owner":  usersNode("folder:f#owner", "user:*"),
 	}, []string{"user:* owner folder:f"},
 		openfga.TupleKey{User: "folder:f", Relation: "parent", Object: "document:1"})
-	wantSaid(t, m, "With the tuples you added, user:* owner folder:f counts for every user.", "Everyone has this")
+	wantSaid(t, m, "With the tuples you added, user:* owner folder:f counts for every user.", "has this")
 	wantBoxes(t, m, "user:*", "folder:f", "document:1")
 }
 
@@ -86,6 +86,6 @@ func TestAUsersetAddedToTheQuestionDoesNotSayEveryoneHasIt(t *testing.T) {
 		"team:core#member": usersNode("team:core#member", "user:*"),
 	}, []string{"user:* member team:core"},
 		openfga.TupleKey{User: "team:core#member", Relation: "viewer", Object: "document:1"})
-	wantSaid(t, m, "With the tuples you added, user:* member team:core counts for every user.", "Everyone has this")
+	wantSaid(t, m, "With the tuples you added, user:* member team:core counts for every user.", "has this")
 	wantBoxes(t, m, "user:*", "team:core", "document:1")
 }

@@ -83,7 +83,7 @@ func TestAccessThroughAPublicTupleSaysEveryoneHasIt(t *testing.T) {
 	m := asked(t, 150, [3]string{"user:anne", "public_viewer", "document:1"},
 		map[string]*fga.ResNode{"document:1#public_viewer": users("user:*")},
 		[]string{"user:* public_viewer document:1"})
-	wantSaid(t, m, "Everyone has this: user:* public_viewer document:1.", "exact tuple")
+	wantSaid(t, m, "Every user has this: user:* public_viewer document:1.", "exact tuple")
 	wantBoxes(t, m, "user:*", "document:1")
 	if strings.Contains(card(m), "│ user:anne │") {
 		t.Errorf("the drawing starts at the asked user:\n%s", card(m))
@@ -96,7 +96,7 @@ func TestAPublicTupleOnAParentSaysEveryoneHasIt(t *testing.T) {
 		"folder:f#viewer":   {Computed: "folder:f#owner"},
 		"folder:f#owner":    users("user:*"),
 	}, []string{"user:* owner folder:f", "folder:f parent document:1"})
-	wantSaid(t, m, "Everyone has this: user:* owner folder:f.")
+	wantSaid(t, m, "Every user has this: user:* owner folder:f.")
 	wantSaid(t, m, "folder:f is the parent of document:1, and anne is an owner of folder:f.")
 	wantBoxes(t, m, "user:*", "folder:f", "document:1")
 }
@@ -106,7 +106,7 @@ func TestAPublicTupleInAGroupSaysEveryoneHasIt(t *testing.T) {
 		"document:1#viewer": users("team:eng#member"),
 		"team:eng#member":   users("user:*"),
 	}, []string{"user:* member team:eng", "team:eng#member viewer document:1"})
-	wantSaid(t, m, "Everyone has this: user:* member team:eng.")
+	wantSaid(t, m, "Every user has this: user:* member team:eng.")
 	wantBoxes(t, m, "user:*", "team:eng", "document:1")
 }
 
@@ -116,7 +116,7 @@ func TestAPublicTupleUnderAnAndDoesNotSayEveryoneHasIt(t *testing.T) {
 		"document:1#can_share": both(users("user:*"), computed("editor")),
 		"document:1#editor":    users("user:anne"),
 	}, []string{"user:* can_share document:1", "user:anne editor document:1"})
-	wantSaid(t, m, "can_share needs both a direct grant and editor.", "Everyone has this")
+	wantSaid(t, m, "can_share needs both a direct grant and editor.", "has this")
 	wantSaid(t, m, "user:* can_share document:1 counts for every user.")
 	// Each side starts where its own tuple does.
 	wantBoxes(t, m, "user:*", "document:1")
@@ -128,7 +128,7 @@ func TestAPublicTupleWithAConditionDoesNotSayEveryoneHasIt(t *testing.T) {
 		map[string]*fga.ResNode{"document:1#public_viewer": users("user:*")},
 		nil, "user:* public_viewer document:1")
 	wantSaid(t, m, "user:* public_viewer document:1 counts for every user, but a condition on the way has to hold.",
-		"Everyone has this")
+		"has this")
 	wantBoxes(t, m, "user:*", "document:1")
 }
 

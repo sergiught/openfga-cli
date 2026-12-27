@@ -763,15 +763,16 @@ func pathWords(p accessPath, q [3]string) string {
 			continue
 		}
 		tuple := safeText(c[0].ref + " " + c[1].rels[0] + " " + c[1].ref)
+		every := "every " + safeText(typeOf(c[0].ref))
 		switch {
 		case c[0].conditional:
-			add(&whole, tuple+" counts for every user, but a condition on the way has to hold.")
+			add(&whole, tuple+" counts for "+every+", but a condition on the way has to hold.")
 		case len(p.needs) > 0: // not everyone passes the rest of the rule
-			add(&whole, tuple+" counts for every user.")
+			add(&whole, tuple+" counts for "+every+".")
 		case p.added: // nobody asking without those tuples has it
-			add(&whole, "With the tuples you added, "+tuple+" counts for every user.")
+			add(&whole, "With the tuples you added, "+tuple+" counts for "+every+".")
 		default:
-			add(&whole, "Everyone has this: "+tuple+".")
+			add(&whole, upperFirst(every)+" has this: "+tuple+".")
 		}
 	}
 	// The line to a child is named by the link alone, so the parent's half is
@@ -781,7 +782,7 @@ func pathWords(p accessPath, q [3]string) string {
 		who = id
 	}
 	if who == "*" {
-		who = "every user"
+		who = "every " + typeOf(q[0])
 	}
 	for _, c := range chains {
 		for i := 2; i < len(c); i++ {
