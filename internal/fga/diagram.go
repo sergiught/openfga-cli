@@ -460,12 +460,16 @@ func (g Graph) placeBoxes(opts DiagramOptions) (boxes []*nodeBox, w, h int) {
 	look := cardLook{longExcept: true, cost: true}
 	place(look)
 	// Nothing is drawn in the margin at the right, so it may be cut off.
-	wide := opts.Width > 0 && w-margin > opts.Width
+	wide := func() bool { return opts.Width > 0 && w-margin > opts.Width }
 	switch {
-	case opts.Plain && wide:
+	case opts.Plain && wide():
 		look.cost = false
 		place(look)
-	case !opts.Plain && (wide || slices.ContainsFunc(boxes, func(b *nodeBox) bool { return b.overlong })):
+		if wide() { // it scrolls either way, so the icons stay
+			look.cost = true
+			place(look)
+		}
+	case !opts.Plain && (wide() || slices.ContainsFunc(boxes, func(b *nodeBox) bool { return b.overlong })):
 		look.longExcept = false
 		place(look)
 	}

@@ -290,7 +290,12 @@ func (r *router) find(lead [][2]int, to [2]int, force bool) [][2]int {
 		}
 		r.closed[key] = r.gen
 		if c == goal {
-			return append(slices.Clone(lead[:len(lead)-1]), r.walkBack(key, left, width)...)
+			path := append(slices.Clone(lead[:len(lead)-1]), r.walkBack(key, left, width)...)
+			short := withoutLoops(path)
+			if !force && len(short) < len(path) { // to cross itself is against the rules
+				return nil
+			}
+			return short
 		}
 		shared := shares(c)
 		crossing := r.arms[c] != 0 && !shared
@@ -461,16 +466,16 @@ func (r *router) prefix(path [][2]int, to [2]int) [][2]int {
 	return path[:n]
 }
 
-// loops reports whether a way passes a cell twice.
-func loops(path [][2]int) bool {
-	seen := map[[2]int]bool{}
+// withoutLoops is the way with what lies between two visits of a cell left out.
+func withoutLoops(path [][2]int) [][2]int {
+	var out [][2]int
 	for _, p := range path {
-		if seen[p] {
-			return true
+		if i := slices.Index(out, p); i >= 0 {
+			out = out[:i]
 		}
-		seen[p] = true
+		out = append(out, p)
 	}
-	return false
+	return out
 }
 
 // walkedLines are the lines with those into typ that accept the walked relation
@@ -496,7 +501,7 @@ func (r *routedDiagram) walkedLines(typ, walked string) []routedLine {
 			_, to := router.ports(l.line, walked)
 			router.reach = lead
 			path := router.find(router.prefix(l.path, to), to, false)
-			if path == nil || loops(path) {
+			if path == nil {
 				// Nothing tidy from there: the whole line is routed anew.
 				router.reach = reach
 				path = router.find(l.path[:1], to, false)

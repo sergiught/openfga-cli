@@ -137,7 +137,7 @@ func TestPlainRowsShowTheNameAndTheCostWhereItFits(t *testing.T) {
 	assert.Equal(t, "∞ viewer", strings.TrimRight(cardRows(t, wide, "document")[4], " "))
 	assert.Equal(t, "◦ parent", strings.TrimRight(cardRows(t, wide, "folder")[0], " "))
 
-	narrow := ansi.Strip(g.RenderDiagramWith(DiagramOptions{Plain: true, Width: 50}))
+	narrow := ansi.Strip(g.RenderDiagramWith(DiagramOptions{Plain: true, Width: 72}))
 	assert.Equal(t, "viewer", strings.TrimRight(cardRows(t, narrow, "document")[4], " "))
 	for _, out := range []string{wide, narrow} {
 		_, cards, _ := strings.Cut(out, "\n\n")
@@ -157,6 +157,12 @@ func TestPlainCardsThatFillTheWidthKeepTheirCostIcons(t *testing.T) {
 		require.LessOrEqual(t, ansi.StringWidth(strings.TrimRight(line, " ")), 62)
 	}
 	assert.Contains(t, cardRows(t, out, "repo")[0], "◦")
+}
+
+// A graph that scrolls either way loses its icons for nothing.
+func TestPlainCardsKeepTheirCostIconsWhereDroppingThemDoesNotHelp(t *testing.T) {
+	out := ansi.Strip(docsGraph(t).RenderDiagramWith(DiagramOptions{Plain: true, Width: 50}))
+	assert.Equal(t, "∞ viewer", strings.TrimRight(cardRows(t, out, "document")[4], " "))
 }
 
 func TestPlainIsAnotherLayout(t *testing.T) {
