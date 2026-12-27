@@ -380,12 +380,12 @@ func TestWizardBackToServerKeepsTheURLEditable(t *testing.T) {
 	send(m, key("enter"))
 	send(m, key("enter"))
 	send(m, key("esc"))
-	send(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	send(m, key("x"))
 	if m.step != stepConnection {
 		t.Fatalf("step = %d, want stepConnection", m.step)
 	}
-	if got, want := m.connForm.Values()[0], config.DefaultAPIURL[:len(config.DefaultAPIURL)-1]; got != want {
-		t.Fatalf("url = %q, want %q", got, want)
+	if got := m.connForm.Values()[0]; got != "x" {
+		t.Fatalf("url = %q, want x", got)
 	}
 }
 
@@ -445,17 +445,6 @@ func TestWizardAcceptsPaste(t *testing.T) {
 	send(m, tea.PasteMsg{Content: "https://pasted.example"})
 	if got := m.connForm.Values()[0]; !strings.Contains(got, "https://pasted.example") {
 		t.Fatalf("url = %q", got)
-	}
-}
-
-func TestWizardTypingAfterTheDefaultURLAppends(t *testing.T) {
-	m := newTestWizard(&fakeProber{})
-	send(m, key("enter"))
-	for _, c := range "abc" {
-		send(m, key(string(c)))
-	}
-	if got, want := m.connForm.Values()[0], config.DefaultAPIURL+"abc"; got != want {
-		t.Fatalf("url = %q, want %q", got, want)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sergiught/openfga-cli/internal/config"
 	"github.com/sergiught/openfga-cli/internal/fga"
 )
 
@@ -61,6 +62,9 @@ func vType(example string) func(string) error {
 		return nil
 	}
 }
+
+// issuerURLExample is the placeholder of the Token URL fields.
+const issuerURLExample = "https://issuer/oauth/token"
 
 const textInQuotes = "text goes in double quotes"
 
@@ -116,7 +120,12 @@ func vContextualTuples(s string) error {
 	return err
 }
 
-func vURL(s string) error {
+func vURL(s string) error { return checkURL(s, config.DefaultAPIURL) }
+
+func vTokenURL(s string) error { return checkURL(s, issuerURLExample) }
+
+// checkURL quotes example, an address of the kind the field asks for.
+func checkURL(s, example string) error {
 	if s = strings.TrimSpace(s); s == "" {
 		return nil
 	}
@@ -125,7 +134,7 @@ func vURL(s string) error {
 	}
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return errors.New("must be an http(s) URL")
+		return errors.New("Write one address, like " + example) //nolint:staticcheck // shown under the field as a sentence
 	}
 	return nil
 }

@@ -258,7 +258,7 @@ func TestFtpURLIsRefusedAtItsField(t *testing.T) {
 	m = typeInto(m, "ftp://x.local")
 	m, _ = m.Update(key("tab"))
 
-	if v := ansi.Strip(m.(Model).View().Content); !strings.Contains(v, "must be an http(s) URL") {
+	if v := ansi.Strip(m.(Model).View().Content); !strings.Contains(v, "Write one address, like http://localhost:8080") {
 		t.Fatalf("ftp should be refused at API URL:\n%s", v)
 	}
 }

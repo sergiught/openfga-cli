@@ -114,6 +114,7 @@ func TestPressPutsTheCaretInAField(t *testing.T) {
 	m := newTestWizard(&fakeProber{})
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	press(t, m, "key:enter")
+	typeText(m, "http://a.example")
 	r := region(t, m, "field:url:0")
 	clickAt(m, r.X+2, r.Y+r.H-1) // on the first letter of the URL
 	typeText(m, "x")
