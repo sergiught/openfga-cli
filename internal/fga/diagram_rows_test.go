@@ -150,6 +150,15 @@ func TestPlainRowsShowTheNameAndTheCostWhereItFits(t *testing.T) {
 	assert.NotContains(t, cards, "∞")
 }
 
+// Nothing is drawn in the free column at the right, so it takes no icon away.
+func TestPlainCardsThatFillTheWidthKeepTheirCostIcons(t *testing.T) {
+	out := ansi.Strip(sampleGraphs(t)["github"].RenderDiagramWith(DiagramOptions{Plain: true, Width: 62}))
+	for _, line := range strings.Split(out, "\n") {
+		require.LessOrEqual(t, ansi.StringWidth(strings.TrimRight(line, " ")), 62)
+	}
+	assert.Contains(t, cardRows(t, out, "repo")[0], "◦")
+}
+
 func TestPlainIsAnotherLayout(t *testing.T) {
 	g := docsGraph(t)
 	cache := &DiagramCache{}

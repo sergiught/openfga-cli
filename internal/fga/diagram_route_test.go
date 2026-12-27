@@ -134,10 +134,11 @@ func mostFedType(g Graph) string {
 
 func TestLinesKeepToTheRules(t *testing.T) {
 	for name, g := range routeGraphs(t) {
-		t.Run(name, func(t *testing.T) {
-			selected := mostFedType(g)
-			for _, width := range []int{60, 100, 138, 180} {
-				for _, height := range []int{20, 34} {
+		selected := mostFedType(g)
+		for _, width := range []int{60, 100, 138, 180} {
+			for _, height := range []int{20, 34} {
+				t.Run(fmt.Sprintf("%s %dx%d", name, width, height), func(t *testing.T) {
+					t.Parallel()
 					base := DiagramOptions{Width: width, ViewportHeight: height, Selected: selected}
 					all := []DiagramOptions{base}
 					open := base
@@ -155,9 +156,9 @@ func TestLinesKeepToTheRules(t *testing.T) {
 							t.Errorf("%dx%d walked %q open %v: %d wrong, first %v", width, height, opts.Walked, opts.Expanded != nil, len(wrong), wrong[:min(4, len(wrong))])
 						}
 					}
-				}
+				})
 			}
-		})
+		}
 	}
 }
 
@@ -166,16 +167,19 @@ func TestNoLineIsLeftOut(t *testing.T) {
 	graphs["stress"] = ParseModel(stressModel(t))
 	for name, g := range graphs {
 		for _, opts := range []DiagramOptions{{}, {Width: 60, ViewportHeight: 20}, {Width: 138, ViewportHeight: 34, Expanded: ExpandAll(g)}} {
-			_, lines, _ := routedFor(g, &DiagramCache{}, opts)
-			found := 0
-			for _, l := range lines {
-				if len(l.path) > 0 {
-					found++
+			t.Run(fmt.Sprintf("%s %d", name, opts.Width), func(t *testing.T) {
+				t.Parallel()
+				_, lines, _ := routedFor(g, &DiagramCache{}, opts)
+				found := 0
+				for _, l := range lines {
+					if len(l.path) > 0 {
+						found++
+					}
 				}
-			}
-			if want := len(g.lines()); found != want {
-				t.Errorf("%s %d: %d lines drawn, want %d", name, opts.Width, found, want)
-			}
+				if want := len(g.lines()); found != want {
+					t.Errorf("%d lines drawn, want %d", found, want)
+				}
+			})
 		}
 	}
 }
@@ -302,14 +306,17 @@ func TestTheSelectedCardsLinesAreBright(t *testing.T) {
 
 func TestDrawingTwiceGivesTheSameBytes(t *testing.T) {
 	for name, g := range routeGraphs(t) {
-		selected := mostFedType(g)
-		cache := &DiagramCache{}
-		for _, f := range g.Facts(selected) {
-			opts := DiagramOptions{Width: 138, ViewportHeight: 34, Selected: selected, Plain: true, Walked: f.Name}
-			cached, _ := g.RenderDiagramCached(cache, opts)
-			fresh, _ := g.RenderDiagramLayout(opts)
-			require.Equal(t, fresh, cached, "%s walked %s", name, f.Name)
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			selected := mostFedType(g)
+			cache := &DiagramCache{}
+			for _, f := range g.Facts(selected) {
+				opts := DiagramOptions{Width: 138, ViewportHeight: 34, Selected: selected, Plain: true, Walked: f.Name}
+				cached, _ := g.RenderDiagramCached(cache, opts)
+				fresh, _ := g.RenderDiagramLayout(opts)
+				require.Equal(t, fresh, cached, "walked %s", f.Name)
+			}
+		})
 	}
 }
 

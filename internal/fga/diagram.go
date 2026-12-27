@@ -459,7 +459,8 @@ func (g Graph) placeBoxes(opts DiagramOptions) (boxes []*nodeBox, w, h int) {
 	}
 	look := cardLook{longExcept: true, cost: true}
 	place(look)
-	wide := opts.Width > 0 && w > opts.Width
+	// Nothing is drawn in the margin at the right, so it may be cut off.
+	wide := opts.Width > 0 && w-margin > opts.Width
 	switch {
 	case opts.Plain && wide:
 		look.cost = false
