@@ -544,7 +544,7 @@ func wbTestsDir(ws *modeltest.Workspace) string {
 func (m Model) openWorkbenchNewPrompt() (tea.Model, tea.Cmd) {
 	if m.wb.workspace == nil {
 		if folderTestsOffered(m) {
-			return m, m.wbStatus(toast.Info, "Open this folder's tests first (press ↵).")
+			return m, m.wbStatus(toast.Info, "Press ↵ to open this folder's tests first.")
 		}
 		return m, m.wbStatus(toast.Info, "There is no test folder yet. ofga model test init makes one.")
 	}

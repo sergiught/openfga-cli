@@ -26,13 +26,13 @@ func TestNoOpenFolderCountsNoFiles(t *testing.T) {
 
 func TestAddingWithNoOpenFolderNamesTheNextStep(t *testing.T) {
 	for want, dir := range map[string]string{
-		"Open this folder's tests first (press ↵).":                    testFolder(t, goodManifest),
+		"Press ↵ to open this folder's tests first.":                   testFolder(t, goodManifest),
 		"There is no test folder yet. ofga model test init makes one.": t.TempDir(),
 	} {
 		t.Chdir(dir)
 		m := press(t, onTests(t, 141, 38), "a")
 		assert.Equal(t, want, m.status)
-		assert.Contains(t, spoken(plainView(m)), strings.Fields(want)[0])
+		assert.Contains(t, spoken(plainView(m)), strings.Join(strings.Fields(want)[:3], " "))
 	}
 }
 
